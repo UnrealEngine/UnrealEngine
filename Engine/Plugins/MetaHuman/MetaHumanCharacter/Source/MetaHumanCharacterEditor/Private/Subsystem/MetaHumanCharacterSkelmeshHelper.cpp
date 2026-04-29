@@ -644,7 +644,7 @@ namespace UE::MetaHuman::Build
 				int32 TargetBoneIdx = TargetRefSkeleton.FindBoneIndex(SourceBoneName);
 				if (TargetBoneIdx == INDEX_NONE)
 				{
-					UE_LOGFMT(LogMetaHumanCharacterEditor, Warning,
+					UE_LOGFMT(LogMetaHumanCharacterEditor, Verbose,
 						"Bone '{0}' from source mesh '{1}' not found in target skeleton. Skin weights will be remapped to the root bone.",
 						SourceBoneName, SourceMesh->GetName());
 					TargetBoneIdx = 0;
