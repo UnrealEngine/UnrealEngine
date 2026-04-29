@@ -61,7 +61,9 @@ public:
 	//~ End USubsystem Interface.
 
 	// Containers
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	void TraceContainerStateChange(uint64 InContainerId, UE::WorldStreamingTrace::EStreamingContainerState InState);
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	void EnsureContainerDescribed(uint64 InContainerId, uint64 InParentId, FStringView InName, FStringView InPackageName, const FBox& InBounds, const TArray<uint64>& InTags);
 	bool IsContainerDescribed(uint64 InContainerId) const;
 
