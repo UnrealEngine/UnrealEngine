@@ -526,42 +526,39 @@ namespace PerfSummaries
 			return niceStrides[niceStrides.Length - 1];
 		}
 
-		static void DrawMarkerLines(HtmlSection htmlSection, List<TrackMarker> markers, double xOffset, double innerTrackWidth, double startTime, double endTime, double topY, double bottomY)
+		static void DrawMarkers(HtmlSection htmlSection, List<TrackMarker> markers, double xOffset, double innerTrackWidth, double startTime, double endTime, double topY, double bottomY, double labelY)
 		{
 			if (markers.Count == 0)
 			{
 				return;
 			}
 			double trackDuration = endTime - startTime;
+			const double fontSize = 11.0;
+			string textStyle = $"font-family:verdana;font-size:{fontSize}px;fill:#404040";
+			string labeledLineStyle = "stroke:#606060;stroke-width:1";
+			string unlabeledLineStyle = "stroke:#c0c0c0;stroke-width:1";
+			// Verdana digits at this size are ~0.7 * fontSize wide. Add a gap so adjacent labels don't touch.
+			int maxDigits = markers[markers.Count - 1].label.Length;
+			double minLabelSpacing = maxDigits * fontSize * 0.7 + 4.0;
 			int stride = PickMarkerStride(markers.Count, innerTrackWidth, 10.0);
-			string lineStyle = "stroke:#a0a0a0;stroke-width:1";
+			double lastLabelX = double.NegativeInfinity;
+			double lastLineX = double.NegativeInfinity;
 			for (int i = 0; i < markers.Count; i += stride)
 			{
 				double t = markers[i].timestamp - startTime;
 				double x = Math.Round(xOffset + innerTrackWidth * t / trackDuration, 0);
-				htmlSection.WriteLine($"<line x1='{x}' y1='{topY}' x2='{x}' y2='{bottomY}' style='{lineStyle}' stroke-dasharray='2,3'/>");
-			}
-		}
-
-		static void DrawMarkerLabels(HtmlSection htmlSection, List<TrackMarker> markers, double xOffset, double innerTrackWidth, double startTime, double endTime, double labelY)
-		{
-			if (markers.Count == 0)
-			{
-				return;
-			}
-			double trackDuration = endTime - startTime;
-			string textStyle = "font-family:verdana;font-size:11px;fill:#404040";
-			const double minLabelSpacing = 40.0;
-			int stride = PickMarkerStride(markers.Count, innerTrackWidth, 10.0);
-			double lastLabelRight = double.NegativeInfinity;
-			for (int i = 0; i < markers.Count; i += stride)
-			{
-				double t = markers[i].timestamp - startTime;
-				double x = Math.Round(xOffset + innerTrackWidth * t / trackDuration, 0);
-				if (x - lastLabelRight >= minLabelSpacing)
+				bool labeled = x - lastLabelX >= minLabelSpacing;
+				if (!labeled && x - lastLineX < 1)
 				{
-				    htmlSection.WriteLine($"<text x='{x + 2}' y='{labelY}' style='{textStyle}' pointer-events='none'>{markers[i].label}</text>");
-				    lastLabelRight = x;
+					continue;
+				}
+				string lineStyle = labeled ? labeledLineStyle : unlabeledLineStyle;
+				htmlSection.WriteLine($"<line x1='{x}' y1='{topY}' x2='{x}' y2='{bottomY}' style='{lineStyle}' stroke-dasharray='2,3'/>");
+				lastLineX = x;
+				if (labeled)
+				{
+					htmlSection.WriteLine($"<text x='{x}' y='{labelY}' text-anchor='middle' style='{textStyle}' pointer-events='none'>{markers[i].label}</text>");
+					lastLabelX = x;
 				}
 			}
 		}
@@ -655,10 +652,10 @@ namespace PerfSummaries
 					track.DrawBackgroundAndHeader(htmlSection, headerWidth, rightEdgeX);
 				}
 
-				// Frame marker lines (above backgrounds, under regions)
+				// Frame marker lines and bottom labels (above backgrounds, under regions)
 				if (bHasMarkers)
 				{
-					DrawMarkerLines(htmlSection, frameMarkers, headerWidth, markerWidth, startTime, endTime, 0, tracksHeight);
+					DrawMarkers(htmlSection, frameMarkers, headerWidth, markerWidth, startTime, endTime, 0, tracksHeight, tracksHeight + 12);
 				}
 
 				// Region rects and clipped text per track
@@ -671,12 +668,6 @@ namespace PerfSummaries
 				string edgeStyle = "stroke:#808080;stroke-width:2";
 				htmlSection.WriteLine($"<line x1='{headerWidth-1}' y1='0' x2='{headerWidth-1}' y2='{tracksHeight}' style='{edgeStyle}' stroke-dasharray='5,5'/>");
 				htmlSection.WriteLine($"<line x1='{rightEdgeX}' y1='0' x2='{rightEdgeX}' y2='{tracksHeight}' style='{edgeStyle}' stroke-dasharray='5,5'/>");
-
-				// Frame marker labels at the bottom
-				if (bHasMarkers)
-				{
-					DrawMarkerLabels(htmlSection, frameMarkers, headerWidth, markerWidth, startTime, endTime, tracksHeight + 12);
-				}
 
 				htmlSection.WriteLine("</svg>");
 			}
@@ -759,6 +750,10 @@ namespace PerfSummaries
 				document.addEventListener('click', function(e) {
 					var el = e.target && e.target.closest ? e.target.closest('.timing-region-rect') : null;
 					if (!el) return;
+					if (el === selectedRect) {
+						hidePopup();
+						return;
+					}
 					clearSelection();
 					selectedRect = el;
 					selectedFill = el.style.fill;
