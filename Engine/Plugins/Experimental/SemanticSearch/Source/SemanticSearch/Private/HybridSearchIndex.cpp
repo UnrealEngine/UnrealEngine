@@ -231,7 +231,7 @@ void FHybridSearchIndex::StopCommandQueue()
 
 void FHybridSearchIndex::EnsureProcessingTask(UE::Tasks::ETaskPriority Priority)
 {
-	if (QueueData->bShutdownRequested.load(std::memory_order_acquire))
+	if (QueueData->bShutdownRequested.load(std::memory_order_acquire) || IsEngineExitRequested())
 	{
 		return;
 	}
@@ -410,6 +410,24 @@ void FHybridSearchIndex::DiscardPendingMutations()
 void FHybridSearchIndex::ProcessCommandBatch()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FHybridSearchIndex::ProcessCommandBatch);
+
+	// Engine teardown can begin between the EnsureProcessingTask launch and now.
+	// Anything below that calls USemanticSearchSettings::Get (IsHybridEnabled,
+	// EnsureInitialized, SearchDirect, SerializeIndexForSave) crashes if the CDO
+	// has been destroyed. Drop queued work and unwind cleanly.
+	if (QueueData->bShutdownRequested.load(std::memory_order_acquire) || IsEngineExitRequested())
+	{
+		FPendingQuery DiscardedQuery;
+		while (QueueData->PendingQueries.Dequeue(DiscardedQuery))
+		{
+		}
+		FPendingMutation DiscardedMutation;
+		while (QueueData->PendingMutations.Dequeue(DiscardedMutation))
+		{
+		}
+		QueueData->bTaskInFlight.store(false, std::memory_order_release);
+		return;
+	}
 
 	// --- High priority: drain and process all queued queries ---
 	{
@@ -667,6 +685,15 @@ void FHybridSearchIndex::ProcessCommandBatch()
 				{
 					BatchPurgePreProcValidSets.Add(MoveTemp(Purge->ValidIDs));
 				}
+			}
+
+			// Engine teardown may have begun during the accumulation loop above; bail
+			// before the batched executes (AddDirect / IsHybridEnabled / SerializeIndexForSave
+			// all read USemanticSearchSettings::Get, unsafe after UObject teardown).
+			if (QueueData->bShutdownRequested.load(std::memory_order_acquire) || IsEngineExitRequested())
+			{
+				QueueData->bTaskInFlight.store(false, std::memory_order_release);
+				return;
 			}
 
 			// Execute batched operations

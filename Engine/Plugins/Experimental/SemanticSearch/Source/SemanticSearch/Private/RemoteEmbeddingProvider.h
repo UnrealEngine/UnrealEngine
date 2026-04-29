@@ -79,7 +79,7 @@ private:
 	FRemoteEmbeddingConfig Config;
 
 	/** HTTP retry configuration */
-	int32 MaxRetries = 3;
+	int32 MaxRetries = 1;
 	double RetryTimeoutSeconds = 300.0;
 	int32 MaxConcurrentCaptionRequests = 2000;
 	int32 MaxConcurrentEmbedRequests = 2000;
