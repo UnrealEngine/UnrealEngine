@@ -192,6 +192,11 @@ bool FLayeredMove_AnimRootMotion_SimDriven::GenerateMove_Async(const FMoverTickS
 		return false;
 	}
 
+	if (!MontageState.Montage)
+	{
+		return false;
+	}
+
 	// Compute elapsed simulation time since the montage started using frame-based arithmetic
 	// when possible. Note that Montage 'position' equates to seconds when PlayRate is 1.
 	const float MontageRateScale = (MontageState.Montage ? MontageState.Montage->RateScale : 1.0f);
@@ -203,7 +208,7 @@ bool FLayeredMove_AnimRootMotion_SimDriven::GenerateMove_Async(const FMoverTickS
 	const float ExtractionEndPosition = ExtractionStartPosition + (DeltaSeconds * MontageState.PlayRate * MontageRateScale);
 
 	// Read the local transform directly from the montage. Non-const so warping can modify it in place.
-	FTransform LocalRootMotion = MontageState.Montage ? UMotionWarpingUtilities::ExtractRootMotionFromAnimation(MontageState.Montage, ExtractionStartPosition, ExtractionEndPosition) : FTransform::Identity;
+	FTransform LocalRootMotion = UMotionWarpingUtilities::ExtractRootMotionFromAnimation(MontageState.Montage, ExtractionStartPosition, ExtractionEndPosition);
 
 	// Note that we're forcing the use of the sync state's actor transform data. This is necessary when the movement simulation
 	// is running ahead of the actor's visual representation and may be rotated differently, such as in an async physics sim.
@@ -268,8 +273,8 @@ bool FLayeredMove_AnimRootMotion_SimDriven::GenerateMove_Async(const FMoverTickS
 				continue;
 			}
 
-			// Total remaining root motion from the current frame start to the end of the warp window,
-			// used by WarpTranslation to determine the correct scale and skew angles.
+			// Total remaining root motion from the substep start to the window end. Matches RootMotionTotal
+			// in URootMotionModifier_SkewWarp::ProcessRootMotion.
 			const FTransform TotalRootMotion = UMotionWarpingUtilities::ExtractRootMotionFromAnimation(
 				MontageState.Montage, ExtractionStartPosition, Window.EndTime);
 			const FVector TotalTranslation = TotalRootMotion.GetTranslation();
@@ -280,10 +285,27 @@ bool FLayeredMove_AnimRootMotion_SimDriven::GenerateMove_Async(const FMoverTickS
 				// the same space in which LocalRootMotion is expressed.
 				const FVector LocalTargetLocation = ComponentTransform.InverseTransformPositionNoScale(ResolvedTarget->Location);
 
+				// Mirrors URootMotionModifier_SkewWarp::ProcessRootMotion: clamp delta to the window boundary
+				// and accumulate post-window remainder as unwarped PostWarpingWindowRootMotion. Without clamping,
+				// when the substep straddles the window end InWarpingWindowRootMotion > TotalTranslation, which
+				// inflates ProjectedScale in WarpTranslation and produces arbitrarily large output translations.
+				// When straddling, InWarpingWindowRootMotion == TotalTranslation so we reuse that result directly.
+				const bool bStraddles = ExtractionEndPosition > Window.EndTime;
+				const FVector InWarpingWindowRootMotion = bStraddles ? TotalTranslation : LocalRootMotion.GetTranslation();
+				const FVector PostWarpingWindowRootMotion = bStraddles
+					? UMotionWarpingUtilities::ExtractRootMotionFromAnimation(MontageState.Montage, Window.EndTime, ExtractionEndPosition).GetTranslation()
+					: FVector::ZeroVector;
+
 				// WarpTranslation is a public static on URootMotionModifier_SkewWarp: no instance needed.
 				const FVector WarpedTranslation = URootMotionModifier_SkewWarp::WarpTranslation(
-					FTransform::Identity, LocalRootMotion.GetTranslation(), TotalTranslation, LocalTargetLocation);
+					FTransform::Identity, InWarpingWindowRootMotion, TotalTranslation, LocalTargetLocation)
+					+ PostWarpingWindowRootMotion;
 
+				// Intentional stomp: matches UMotionWarpingComponent's last-modifier-wins behavior. Each modifier in
+				// UMotionWarpingComponent independently re-extracts InWarpingWindowRootMotion from the montage and
+				// overwrites the result via SetTranslation, so if two windows overlap the last one wins.
+				// InWarpingWindowRootMotion above is likewise extracted fresh from the montage each iteration,
+				// not from the previous window's warped output.
 				LocalRootMotion.SetTranslation(WarpedTranslation);
 			}
 		}
