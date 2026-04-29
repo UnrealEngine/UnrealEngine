@@ -31,15 +31,6 @@ enum class EMaterialAggregateAttributeType
 	Float3,
 	Float4,
 
-	// This is needed because of the way materials and material attributes sadly work. The normal attribute
-	// default value is automatically assigned to (0, 0, 1) or VertexNormal depending on whether the material
-	// is in tangent or world space normals. If one day this mechanism changes or is removed, remove this entrys 
-	// and make Normals simple float3s.
-	Normal,
-
-	// Attribute is a shading mode. Used in by MaterialAttributes aggregate.
-	ShadingModel,
-
 	// Attribute is of type MaterialAttributes aggregate.
 	MaterialAttributes,
 

@@ -530,14 +530,12 @@ FType FEmitter::GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggr
 		case EMaterialAggregateAttributeType::Bool2: return FType::MakeVector(EScalarKind::Boolean, 2);
 		case EMaterialAggregateAttributeType::Bool3: return FType::MakeVector(EScalarKind::Boolean, 3);
 		case EMaterialAggregateAttributeType::Bool4: return FType::MakeVector(EScalarKind::Boolean, 4);
-		case EMaterialAggregateAttributeType::ShadingModel: return FType::MakeIntScalar();
 		case EMaterialAggregateAttributeType::UInt1: return FType::MakeVector(EScalarKind::Integer, 1);
 		case EMaterialAggregateAttributeType::UInt2: return FType::MakeVector(EScalarKind::Integer, 2);
 		case EMaterialAggregateAttributeType::UInt3: return FType::MakeVector(EScalarKind::Integer, 3);
 		case EMaterialAggregateAttributeType::UInt4: return FType::MakeVector(EScalarKind::Integer, 4);
 		case EMaterialAggregateAttributeType::Float1: return FType::MakeVector(EScalarKind::Float, 1);
 		case EMaterialAggregateAttributeType::Float2: return FType::MakeVector(EScalarKind::Float, 2);
-		case EMaterialAggregateAttributeType::Normal:
 		case EMaterialAggregateAttributeType::Float3: return FType::MakeVector(EScalarKind::Float, 3);
 		case EMaterialAggregateAttributeType::Float4: return FType::MakeVector(EScalarKind::Float, 4);
 		case EMaterialAggregateAttributeType::MaterialAttributes: return FType::MakeAggregate(MaterialAttributesAggregate::Get());
@@ -1681,21 +1679,7 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate)
 	return Aggregate(InAggregate, {}, TConstArrayView<FValueRef>{});
 }
 
-// This is a necessary, sad special case. See 'EMaterialAggregateAttributeType::Normal' for more info.
-static FValueRef EmitNormalDefaultValue(FEmitter& Em)
-{
-	if (Em.GetBaseMaterial()->bTangentSpaceNormal)
-	{
-		return Em.ConstantFloat3({ 0.0f, 0.f, 1.f });
-	}
-	else
-	{
-		static const FName NAME_VertexNormal = TEXT("VertexNormal");
-		return Em.Extern<MIR::FExternFromMaterialDecl>(NAME_VertexNormal);
-	}
-}
-
-static FValueRef EmitAttributeDefaultValue(FEmitter& Em, UMaterialInterface* Material, const FMaterialAggregateAttribute& Attribute)
+static FValueRef EmitAttributeDefaultValue(FEmitter& Em, const FMaterialAggregateAttribute& Attribute)
 {
 	switch (Attribute.Type)
 	{
@@ -1711,8 +1695,6 @@ static FValueRef EmitAttributeDefaultValue(FEmitter& Em, UMaterialInterface* Mat
 		case EMaterialAggregateAttributeType::Float2: return Em.ConstantFloat2({ (TFloat)Attribute.DefaultValue.X, (TFloat)Attribute.DefaultValue.Y });
 		case EMaterialAggregateAttributeType::Float3: return Em.ConstantFloat3({ (TFloat)Attribute.DefaultValue.X, (TFloat)Attribute.DefaultValue.Y, (TFloat)Attribute.DefaultValue.Z });
 		case EMaterialAggregateAttributeType::Float4: return Em.ConstantFloat4(UE::Math::TVector4<TFloat>{ Attribute.DefaultValue.X, Attribute.DefaultValue.Y, Attribute.DefaultValue.Z, Attribute.DefaultValue.W });
-		case EMaterialAggregateAttributeType::Normal: return EmitNormalDefaultValue(Em);
-		case EMaterialAggregateAttributeType::ShadingModel: return Em.ConstantInt((TInteger)Material->GetShadingModels().GetFirstShadingModel());
 		case EMaterialAggregateAttributeType::MaterialAttributes: return Em.Aggregate(MaterialAttributesAggregate::Get());
 		case EMaterialAggregateAttributeType::SubstrateData: return Em.SubstrateDefaultSlab();
 		case EMaterialAggregateAttributeType::Aggregate: return Em.Aggregate(Attribute.Aggregate);
@@ -1720,7 +1702,45 @@ static FValueRef EmitAttributeDefaultValue(FEmitter& Em, UMaterialInterface* Mat
 	}
 }
 
-static FValueRef EmitAggregateCompositeImpl(FEmitter& Em, UMaterialInterface* Material, const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues)
+// Same as EmitAttributeDefaultValue but for the MaterialAttributes aggregate, where a few
+// properties have legacy defaults that don't fall out of the attribute's type. Anything not
+// special-cased here falls through to the generic per-type default.
+static FValueRef EmitMaterialAttributeDefaultValue(FEmitter& Em, const FMaterialAggregateAttribute& Attribute, EMaterialProperty Property)
+{
+	switch (Property)
+	{
+		case MP_Normal:
+			if (Em.GetBaseMaterial()->bTangentSpaceNormal)
+			{
+				return Em.ConstantFloat3({ 0.0f, 0.f, 1.f });
+			}
+			else
+			{
+				static const FName NAME_VertexNormal = TEXT("VertexNormal");
+				return Em.Extern<MIR::FExternFromMaterialDecl>(NAME_VertexNormal);
+			}
+			break;
+
+		case MP_ShadingModel:
+			return Em.ConstantInt((TInteger)Em.GetMaterialInterface()->GetShadingModels().GetFirstShadingModel());
+
+		case MP_SubsurfaceColor:
+			// TWOSIDEDFOLIAGE_SUBSURFACECOLOR_HACK
+			if (Em.GetMaterialInterface()->GetShadingModels().HasShadingModel(MSM_TwoSidedFoliage))
+			{
+				return Em.ConstantFloat3({ 0.0f, 0.0f, 0.0f });
+			}
+			break;
+	}
+
+	// Default to generic default values by type.
+	return EmitAttributeDefaultValue(Em, Attribute);
+}
+
+// Builds a composite value for an arbitrary non MaterialAttributes aggregate from per-attribute values.
+// For each slot, an explicitly assigned value wins; otherwise the matching field of InPrototype (if any)
+// is subscripted; otherwise the attribute's type-based default fills in. The result is always fully populated (no nullptr components).
+static FValueRef EmitAggregateCompositeImpl(FEmitter& Em, const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues)
 {
 	FComposite* AggregateValue = MakeCompositePrototype(Em, FType::MakeAggregate(InAggregate), InAggregate->Attributes.Num());
 
@@ -1728,7 +1748,6 @@ static FValueRef EmitAggregateCompositeImpl(FEmitter& Em, UMaterialInterface* Ma
 	for (int32 i = 0; i < Components.Num(); ++i)
 	{
 		FType AttributeType = Em.GetMaterialAggregateAttributeType(InAggregate, i);
-
 		if (i < AttributeValues.Num() && AttributeValues[i])
 		{
 			Components[i] = Em.Cast(AttributeValues[i], AttributeType);
@@ -1739,62 +1758,64 @@ static FValueRef EmitAggregateCompositeImpl(FEmitter& Em, UMaterialInterface* Ma
 		}
 		else
 		{
-			// TWOSIDEDFOLIAGE_SUBSURFACECOLOR_HACK
-			// For TwoSidedFoliage we default SubsurfaceColor to (0,0,0).
-			if (InAggregate == MaterialAttributesAggregate::Get() &&
-				Material &&
-				Material->GetShadingModels().HasShadingModel(MSM_TwoSidedFoliage) &&
-				MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i) == MP_SubsurfaceColor)
-			{
-				Components[i] = Em.ConstantFloat3({0.0f, 0.0f, 0.0f});
-			}
-			else
-			{
-				Components[i] = EmitAttributeDefaultValue(Em, Material, InAggregate->Attributes[i]);
-			}
+			Components[i] = EmitAttributeDefaultValue(Em, InAggregate->Attributes[i]);
 		}
 	}
 
 	return EmitPrototype(Em, *AggregateValue);
 }
 
-// For the MaterialAttributes aggregate, emit two composites: a vertex-stage one with only
-// vertex-stage attributes (WPO, custom UVs) set, and a pixel/compute-stage one with everything
-// else. Wrap them in a StageSwitch so each stage only pulls in the subgraph it needs.
-static FValueRef EmitMaterialAttributesAggregateImpl(FEmitter& Em, UMaterialInterface* Material, const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues)
+// Emit one stage-pure composite of the MaterialAttributes aggregate. Attributes that don't
+// belong to Stage are left as nullptr; in-stage values are projected to their stage-pure form
+// before being cast into the composite. Unassigned in-stage slots fall back to the aggregate's
+// per-property default, or to the prototype if one is supplied.
+static FValueRef EmitMaterialAttributesAggregateCompositeImpl(FEmitter& Em, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues, EStage Stage)
 {
-	const int32 NumAttributes = InAggregate->Attributes.Num();
-	TTemporaryArray<FValueRef> VertexValues{ NumAttributes };
-	TTemporaryArray<FValueRef> PixelValues{ NumAttributes };
-	TTemporaryArray<FValueRef> ComputeValues{ NumAttributes };
-	VertexValues.Zero();
-	PixelValues.Zero();
-	ComputeValues.Zero();
+	const UMaterialAggregate* InAggregate = MaterialAttributesAggregate::Get();
+	FComposite* AggregateValue = MakeCompositePrototype(Em, FType::MakeAggregate(InAggregate), InAggregate->Attributes.Num());
 
-	// Route each incoming attribute value into its stage bucket with its stage-pure arm, so that
-	// each per-stage composite holds values native to that stage and no StageSwitch survives in the result.
-	for (int32 i = 0; i < NumAttributes; ++i)
+	TArrayView<FValue*> Components = AggregateValue->GetMutableComponents();
+	for (int32 i = 0; i < Components.Num(); ++i)
 	{
-		if (i >= AttributeValues.Num() || !AttributeValues[i])
-		{
-			continue;
-		}
-		FValueRef Value = AttributeValues[i];
 		EMaterialProperty Property = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i);
-		if (IsVertexStageMaterialProperty(Property))
+		const bool bAttrInStage = (Stage == Stage_Vertex) == IsVertexStageMaterialProperty(Property);
+		if (!bAttrInStage)
 		{
-			VertexValues[i] = Value.To(Value->GetStageValue(MIR::Stage_Vertex));
+			Components[i] = nullptr;
 			continue;
 		}
-		PixelValues[i] = Value.To(Value->GetStageValue(MIR::Stage_Pixel));
-		ComputeValues[i] = Value.To(Value->GetStageValue(MIR::Stage_Compute));
+
+		FType AttributeType = Em.GetMaterialAggregateAttributeType(InAggregate, i);
+		FValueRef Value = AttributeValues.IsValidIndex(i) ? AttributeValues[i] : FValueRef{};
+		if (Value)
+		{
+			Components[i] = Em.Cast(Value.To(Value->GetStageValue(Stage)), AttributeType);
+		}
+		else if (InPrototype)
+		{
+			Components[i] = Em.Subscript(InPrototype, i);
+		}
+		else
+		{
+			Components[i] = EmitMaterialAttributeDefaultValue(Em, InAggregate->Attributes[i], Property);
+		}
 	}
 
+	return EmitPrototype(Em, *AggregateValue);
+}
+
+// Emit per-stage MaterialAttributes composites and wrap them in a StageSwitch so each stage
+// only pulls in the subgraph it needs.
+static FValueRef EmitMaterialAttributesAggregateImpl(FEmitter& Em, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues)
+{
 	TStaticArray<FValueRef, NumStages> PerStage;
-	PerStage[Stage_Vertex] = EmitAggregateCompositeImpl(Em, Material, InAggregate, InPrototype, VertexValues);
-	PerStage[Stage_Pixel] = EmitAggregateCompositeImpl(Em, Material, InAggregate, InPrototype, PixelValues);
-	PerStage[Stage_Compute] = EmitAggregateCompositeImpl(Em, Material, InAggregate, InPrototype, ComputeValues);
-	return Em.StageSwitch(FType::MakeAggregate(InAggregate), PerStage);
+	for (int32 i = 0; i < NumStages; ++i)
+	{
+		const EStage Stage = (EStage)i;
+		FValueRef StagePrototype = InPrototype ? InPrototype.To(InPrototype->GetStageValue(Stage)) : FValueRef{};
+		PerStage[i] = EmitMaterialAttributesAggregateCompositeImpl(Em, StagePrototype, AttributeValues, Stage);
+	}
+	return Em.StageSwitch(FType::MakeAggregate(MaterialAttributesAggregate::Get()), PerStage);
 }
 
 FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues)
@@ -1810,8 +1831,8 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef I
 
 	// MaterialAttributes gets split into per-stage composites wrapped in a StageSwitch, so each stage only pulls in the subgraph it needs.
 	return InAggregate == MaterialAttributesAggregate::Get()
-		? EmitMaterialAttributesAggregateImpl(*this, MaterialInterface, InAggregate, InPrototype, AttributeValues)
-		: EmitAggregateCompositeImpl(*this, MaterialInterface, InAggregate, InPrototype, AttributeValues);
+		? EmitMaterialAttributesAggregateImpl(*this, InPrototype, AttributeValues)
+		: EmitAggregateCompositeImpl(*this, InAggregate, InPrototype, AttributeValues);
 }
 
 FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FAttributeAssignment> AttributeAssignments)

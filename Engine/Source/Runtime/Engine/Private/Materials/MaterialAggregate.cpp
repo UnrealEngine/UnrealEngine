@@ -33,8 +33,6 @@ EMaterialValueType FMaterialAggregateAttribute::ToMaterialValueType() const
 		case EMaterialAggregateAttributeType::Float3: return MCT_Float3;
 		case EMaterialAggregateAttributeType::Float4: return MCT_Float4;
 		
-		case EMaterialAggregateAttributeType::Normal: return MCT_Float3;
-		case EMaterialAggregateAttributeType::ShadingModel: return MCT_ShadingModel;
 		case EMaterialAggregateAttributeType::MaterialAttributes: return MCT_MaterialAttributes;
 		case EMaterialAggregateAttributeType::SubstrateData: return MCT_Substrate;
 
@@ -175,7 +173,7 @@ static EMaterialAggregateAttributeType MaterialValueTypeToMaterialAggregateAttri
 
 		case MCT_Bool: return EMaterialAggregateAttributeType::Bool1;
 
-		case MCT_ShadingModel: return EMaterialAggregateAttributeType::ShadingModel;
+		case MCT_ShadingModel: return EMaterialAggregateAttributeType::UInt1;
 		case MCT_MaterialAttributes: return EMaterialAggregateAttributeType::MaterialAttributes;
 		case MCT_Substrate: return EMaterialAggregateAttributeType::SubstrateData;
 
@@ -189,7 +187,6 @@ static EMaterialAggregateAttributeType GetPropertyType(EMaterialProperty Propert
 {
 	switch (Property)
 	{
-		case MP_Normal: return EMaterialAggregateAttributeType::Normal;
 		case MP_SubsurfaceColor: return EMaterialAggregateAttributeType::Float4;
 		default: return MaterialValueTypeToMaterialAggregateAttributeType(FMaterialAttributeDefinitionMap::GetValueType(Property));
 	}
