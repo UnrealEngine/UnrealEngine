@@ -5,6 +5,7 @@
 #include "ISequencerDecorationEditor.h"
 #include "ISequencerSection.h"
 #include "Channels/MovieSceneChannel.h"
+#include "Delegates/IDelegateInstance.h"
 #include "UObject/WeakObjectPtr.h"
 
 class UMovieSceneRootMotionSettingsDecoration;
@@ -33,6 +34,8 @@ public:
 		UMovieSceneSection& Section,
 		UObject& Decoration,
 		TWeakPtr<ISequencer> Sequencer) override;
+
+	virtual void Tick(float DeltaTime) override;
 
 	virtual void BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 		UMovieSceneSection& Section,
@@ -90,22 +93,25 @@ private:
 		UMovieSceneRootMotionSettingsDecoration* Settings,
 		TWeakPtr<ISequencer> Sequencer);
 
-	// Bone match channel event handlers
 	void HandleBoneMatchKeyMoved(FMovieSceneChannel* Channel, const TArray<FKeyMoveEventItem>& Items);
 	void HandleBoneMatchKeyDeleted(FMovieSceneChannel* Channel, const TArray<FKeyAddOrDeleteEventItem>& Items);
+	void HandleDecorationSignatureChanged(TWeakObjectPtr<UMovieSceneRootMotionSettingsDecoration> WeakDecoration);
 
 	struct FTrackedSectionInfo
 	{
 		TWeakObjectPtr<UMovieSceneSection> Section;
+		FDelegateHandle DecorationSigHandle;
+		FGuid LastSignature;
 	};
 
-	// Find the tracked entry whose decoration's BoneMatchChannel matches the
-	// event channel. Returns the info and sets OutDecoration to the live decoration.
 	FTrackedSectionInfo* FindTrackedInfoForChannel(FMovieSceneChannel* Channel, UMovieSceneRootMotionSettingsDecoration*& OutDecoration);
 
 	TMap<TWeakObjectPtr<UMovieSceneRootMotionSettingsDecoration>, FTrackedSectionInfo> TrackedDecorations;
-
+	TSet<TWeakObjectPtr<UMovieSceneRootMotionSettingsDecoration>> PendingRematches;
 	TWeakPtr<ISequencer> WeakSequencer;
+
+	// Guards Tick from re-entering when PropagateRematch's Modify() fires signature events on dependents.
+	bool bHandlingSignatureChange = false;
 };
 
 } // namespace UE::Sequencer

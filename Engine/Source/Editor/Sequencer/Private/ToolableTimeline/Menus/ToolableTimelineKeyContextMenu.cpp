@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ToolableTimelineKeyContextMenu.h"
+#include "Channels/MovieSceneChannelEditorData.h"
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Channels/MovieSceneTimeWarpChannel.h"
@@ -263,7 +264,8 @@ namespace KeyContextMenu
 	};
 
 	void CreateToolableTimelineKeyStructForSelection(const TWeakPtr<ISequencer>& InWeakSequencer
-		, TSharedPtr<FStructOnScope>& OutKeyStruct, TWeakObjectPtr<UMovieSceneSection>& OutKeyStructSection)
+		, TSharedPtr<FStructOnScope>& OutKeyStruct, TWeakObjectPtr<UMovieSceneSection>& OutKeyStructSection
+		, TWeakObjectPtr<UObject>& OutKeyStructOwningObject)
 	{
 		using namespace UE::Sequencer;
 
@@ -283,6 +285,10 @@ namespace KeyContextMenu
 				{
 					OutKeyStruct = Channel->GetKeyArea()->GetKeyStruct(Key);
 					OutKeyStructSection = Channel->GetSection();
+					if (const FMovieSceneChannelMetaData* MetaData = Channel->GetKeyArea()->GetChannel().GetMetaData())
+					{
+						OutKeyStructOwningObject = MetaData->WeakOwningObject;
+					}
 					return;
 				}
 			}
@@ -394,7 +400,8 @@ TSharedRef<SWidget> FToolableTimelineKeyContextMenu::GenerateWidget(const FMouse
 	{
 		TSharedPtr<FStructOnScope> KeyStruct;
 		TWeakObjectPtr<UMovieSceneSection> KeyStructSection;
-		CreateToolableTimelineKeyStructForSelection(WeakSequencer, KeyStruct, KeyStructSection);
+		TWeakObjectPtr<UObject> KeyStructOwningObject;
+		CreateToolableTimelineKeyStructForSelection(WeakSequencer, KeyStruct, KeyStructSection, KeyStructOwningObject);
 
 		if (KeyStruct.IsValid())
 		{
@@ -413,7 +420,7 @@ TSharedRef<SWidget> FToolableTimelineKeyContextMenu::GenerateWidget(const FMouse
 						.EditData_Lambda([WeakSequencer]
 							{
 								FKeyEditData EditData;
-								CreateToolableTimelineKeyStructForSelection(WeakSequencer, EditData.KeyStruct, EditData.OwningSection);
+								CreateToolableTimelineKeyStructForSelection(WeakSequencer, EditData.KeyStruct, EditData.OwningSection, EditData.OwningObject);
 								return EditData;
 							});
 					SubMenuBuilder.AddWidget(KeyEditWidget, FText::GetEmpty(), /*bInNoIndent=*/true);
