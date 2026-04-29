@@ -33,7 +33,9 @@ public:
 	ENGINE_API static void TraceStreamingContainerPriorities(const UWorld* InWorld, TArrayView<const TPair<FGuid, float>> InCellPriorities);
 #endif
 
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	ENGINE_API static UE::WorldStreamingTrace::EStreamingContainerState GetStreamingContainerState(ELevelStreamingState InState);
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 private:
 	static void EnsureContainerHierarchyDescribed(UWorldStreamingTraceSubsystem* InSubsystem, uint64 InCellId, const UWorldPartitionRuntimeCell* InCell);
