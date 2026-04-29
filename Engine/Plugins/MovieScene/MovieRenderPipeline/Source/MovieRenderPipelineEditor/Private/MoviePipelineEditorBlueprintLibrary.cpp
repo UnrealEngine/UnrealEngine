@@ -269,6 +269,20 @@ bool UMoviePipelineEditorBlueprintLibrary::GetDisplayOutputPathFromJob(UMoviePip
 
 FString UMoviePipelineEditorBlueprintLibrary::ResolveOutputDirectoryFromJob(UMoviePipelineExecutorJob* InJob)
 {
+	FText DiscardedError;
+	return TryResolveOutputDirectoryFromJob(InJob, DiscardedError);
+}
+
+FString UMoviePipelineEditorBlueprintLibrary::TryResolveOutputDirectoryFromJob(UMoviePipelineExecutorJob* InJob, FText& OutError)
+{
+	OutError = FText::GetEmpty();
+
+	if (!InJob)
+	{
+		OutError = LOCTEXT("ResolveOutputDir_NullJob", "No job was provided.");
+		return FString();
+	}
+
 	UMovieGraphEvaluatedConfig* EvaluatedGraph = nullptr;
 	FString FormatString;
 	
@@ -278,15 +292,34 @@ FString UMoviePipelineEditorBlueprintLibrary::ResolveOutputDirectoryFromJob(UMov
 	// continuously from the UI, we can take a slower approach here and ensure that the fully correct path is fetched. This needs the evaluated graph.
 	if (InJob->IsUsingGraphConfiguration())
 	{
+		UMovieGraphConfig* GraphPreset = InJob->GetGraphPreset();
+		if (!GraphPreset)
+		{
+			OutError = LOCTEXT("ResolveOutputDir_MissingGraphPreset", "The job is set to use a Movie Render Graph but no graph asset is assigned.");
+			return FString();
+		}
+
 		FString OutTraversalError;
 		FMovieGraphTraversalContext TraversalContext;
 		TraversalContext.Job = InJob;
 
-		EvaluatedGraph = InJob->GetGraphPreset()->CreateFlattenedGraph(TraversalContext, OutTraversalError);
+		EvaluatedGraph = GraphPreset->CreateFlattenedGraph(TraversalContext, OutTraversalError);
+		if (!EvaluatedGraph)
+		{
+			// Traversal failed (e.g. an invalid connection in the graph, a node from an unloaded plugin exists, etc).
+			OutError = FText::Format(LOCTEXT("ResolveOutputDir_TraversalFailed", "Could not evaluate the Movie Render Graph for this job: {0}"),
+				FText::FromString(OutTraversalError));
+			return FString();
+		}
 
 		constexpr bool bIncludeCDOs = true;
 		constexpr bool bExactMatch = true;
 		UMovieGraphGlobalOutputSettingNode* OutputSettings = EvaluatedGraph->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs, bExactMatch);
+		if (!OutputSettings)
+		{
+			OutError = LOCTEXT("ResolveOutputDir_MissingOutputSettings", "Could not find the Global Output Settings node in the evaluated graph.");
+			return FString();
+		}
 		FormatString = OutputSettings->OutputDirectory.Path;
 	}
 	else
