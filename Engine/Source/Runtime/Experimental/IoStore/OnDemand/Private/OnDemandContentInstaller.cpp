@@ -69,13 +69,6 @@ namespace UE::IoStore
 			);
 #endif // !UE_BUILD_SHIPPING
 
-		static bool bContentInstallerFlushOnIdle = false;
-		static FAutoConsoleVariableRef CVar_ContentInstallerFlushOnIdle(
-			TEXT("iostore.ContentInstallerFlushOnIdle"), 
-			bContentInstallerFlushOnIdle,
-			TEXT("When the content installer runs out of tasks, it will flush any pending iochunks to disk.")
-			);
-
 		static bool bAllowAllMissingDependencies = false;
 		static FAutoConsoleVariableRef CVar_AllowAllMissingDependencies(
 			TEXT("iostore.AllowAllMissingDependencies"),
@@ -104,22 +97,6 @@ namespace UE::IoStore
 			TEXT("When enabled, chunks are pinned as soon as they are downloaded instead of waiting until the request is complete.")
 			);
 
-		static TAutoConsoleVariable<bool> CVar_MMapShadersEnabled(
-			TEXT("iostore.MMapShadersEnabled"),
-			false,
-			TEXT("Whether shader code and shader libraries should be stored in the memory mapped CAS backend."),
-			ECVF_SaveForNextBoot
-			);
-
-		static bool MemoryMappedShadersEnabled()
-		{
-#if USE_MMAPPED_SHADERARCHIVE
-			static bool bMmapShadersEnabled = CVar_MMapShadersEnabled.GetValueOnAnyThread();
-			return bMmapShadersEnabled;
-#else
-			return false;
-#endif
-		}
 	}
 
 namespace Private
@@ -428,15 +405,12 @@ FOnDemandContentInstaller::FRequest::FInstall::FInstall(
 {
 }
 
-FOnDemandContentInstaller::FOnDemandContentInstaller(FOnDemandIoStore& InIoStore, const FOnDemandInstallCacheConfig& CacheConfig)
+FOnDemandContentInstaller::FRequest::FInstall::~FInstall() = default;
+
+FOnDemandContentInstaller::FOnDemandContentInstaller(FOnDemandIoStore& InIoStore)
 	: IoStore(InIoStore)
 	, InstallerPipe(TEXT("IoStoreOnDemandInstallerPipe"))
 {
-	for (const FOnDemandInstallCasConfig& CasConfig : CacheConfig.CasConfig)
-	{
-		CasData[CasConfig.Type].bEnabled = true;
-		CasData[CasConfig.Type].bEagerDefragEnabled = CasConfig.EagerDefragBlockCount > 0;
-	}
 }
 
 FOnDemandContentInstaller::~FOnDemandContentInstaller()
@@ -456,7 +430,9 @@ FSharedInternalInstallRequest FOnDemandContentInstaller::EnqueueInstallRequest(
 	}
 
 	new(Request) FRequest(MoveTemp(Args), MoveTemp(OnCompleted), MoveTemp(OnProgress));
-	Request->AsInstall().Request->IoStore = IoStore.AsWeak();
+	FRequest::FInstall& InstallData = Request->AsInstall();
+	InstallData.Request->IoStore = IoStore.AsWeak();
+	InstallData.CacheHandle = IoStore.InstallCache->BeginInstall();
 
 	FOnDemandContentInstallerStats::OnRequestEnqueued();
 
@@ -465,8 +441,7 @@ FSharedInternalInstallRequest FOnDemandContentInstaller::EnqueueInstallRequest(
 		[this, Request] { ProcessInstallRequest(*Request); },
 		UE::Tasks::ETaskPriority::BackgroundLow);
 
-	FRequest::FInstall& InstallRequest = Request->AsInstall();
-	return InstallRequest.Request;
+	return InstallData.Request;
 }
 
 void FOnDemandContentInstaller::EnqueuePurgeRequest(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
@@ -527,6 +502,8 @@ void FOnDemandContentInstaller::ScheduleReleaseContentRequestTask(UPTRINT Handle
 				{
 					continue;
 				}
+
+				TUniqueLock RefsLock(Container->ReferencesMutex);
 
 				const int32 RemoveIndex = Container->ChunkEntryReferences.IndexOfByPredicate(
 					[HandleId](const FOnDemandChunkEntryReferences& Refs)
@@ -727,24 +704,6 @@ void FOnDemandContentInstaller::ReportAnalytics(TArray<FAnalyticsEventAttribute>
 	FOnDemandContentInstallerStats::ReportAnalytics(OutAnalyticsArray);
 }
 
-EOnDemandInstallCasType FOnDemandContentInstaller::GetCasType(EIoChunkType ChunkType) const
-{
-	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::General;
-	const bool bMMapCasEnabled = CasData[EOnDemandInstallCasType::MMap].bEnabled;
-	if (bMMapCasEnabled)
-	{
-		if (ChunkType == EIoChunkType::MemoryMappedBulkData)
-		{
-			CasType = EOnDemandInstallCasType::MMap;
-		}
-		else if (CVars::MemoryMappedShadersEnabled() && (ChunkType == EIoChunkType::ShaderCode || ChunkType == EIoChunkType::ShaderCodeLibrary))
-		{
-			CasType = EOnDemandInstallCasType::MMap;
-		}
-	}
-	return CasType;
-}
-
 bool FOnDemandContentInstaller::CanExecuteRequest(FRequest& Request) const
 {
 	// Allow multiple install requests XOR any other request
@@ -800,49 +759,6 @@ void FOnDemandContentInstaller::TryExecuteNextRequest()
 			break;
 		}
 	}
-
-
-	if (bRequestQueueIsEmpty && UE::IoStore::CVars::bContentInstallerFlushOnIdle)
-	{		
-		bool bRunningRequestsIsEmpty = false;
-		{
-			TUniqueLock Lock(Mutex);
-			bRunningRequestsIsEmpty = RunningRequests.IsEmpty();
-		}
-
-		if (bRunningRequestsIsEmpty)
-		{
-			// Flush any pending chunks, but only if the installer is otherwise idle
-			InstallerPipe.Launch(
-				TEXT("OnDemandContentInstaller::Flush"),
-				[this]
-				{
-					bool bExecuteFlush = false;
-					{
-						TUniqueLock Lock(Mutex);
-						bExecuteFlush = RequestQueue.IsEmpty() && RunningRequests.IsEmpty();
-					}
-
-					if (bExecuteFlush)
-					{
-						for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
-						{
-							if (!CasData[CasType].bEnabled)
-							{
-								continue;
-							}
-
-							FResult Result = IoStore.InstallCache->Flush(CasType);
-							if (Result.HasError())
-							{
-								UE_LOGF(LogIoStoreOnDemand, Error, "Failed to flush pending chunks from %ls, Reason %ls", LexToString(CasType), *LexToString(Result.GetError()));
-							}
-						}
-					}
-				},
-				UE::Tasks::ETaskPriority::BackgroundLow);
-		}
-	}
 }
 
 void FOnDemandContentInstaller::ExecuteRequest(FRequest& Request)
@@ -888,108 +804,22 @@ void FOnDemandContentInstaller::ExecuteRequest(FRequest& Request)
 }
 
 void FOnDemandContentInstaller::PinCachedChunks(
-	FOnDemandContentInstaller::FRequest::FInstall& InstallRequest, 
-	TFunctionRef<void(int32, int32, bool)> OnChunkFound,
-	FEagerDefragChunks* OutEagerDefragChunks) const
+	FOnDemandContentInstaller::FRequest::FInstall& InstallRequest,
+	TFunctionRef<void(int32, int32, bool)> OnChunkFound) const
 {
 	const TSharedPtr<FOnDemandInternalContentHandle>& ContentHandle = InstallRequest.Args.ContentHandle.Handle;
 
-	// Find all chunks we need to fetch from the resolved chunk(s)
-
 	for (int32 ContainerIndex = 0; FOnDemandChunkInfoList& ResolvedChunks : InstallRequest.ResolvedChunks)
 	{
-		TStaticArray<int32, EOnDemandInstallCasType::Count> DefragContainerChunksIndex(EInPlace::InPlace, INDEX_NONE);
-
-		TArray<int32, TInlineAllocator<64>> CachedEntryIndices;
-		for (int32 EntryIndex : ResolvedChunks.Indices)
-		{
-			const FOnDemandChunkHash& Hash = ResolvedChunks.Hash(EntryIndex);
-			bool bIsPendingWrite = false;
-			const bool bCached = IoStore.InstallCache->IsChunkCached(Hash, &bIsPendingWrite);
-			if (bCached)
+		IoStore.InstallCache->PinCachedChunks(*InstallRequest.CacheHandle, *ContentHandle, ResolvedChunks,
+			[OnChunkFound, ContainerIndex](int32 EntryIndex, bool bCached)
 			{
-				CachedEntryIndices.Add(EntryIndex);
-
-				const FIoChunkId& ChunkId = ResolvedChunks.Id(EntryIndex);
-				const EOnDemandInstallCasType CasType = GetCasType(ChunkId.GetChunkType());
-
-				InstallRequest.bUsesMMapCas = InstallRequest.bUsesMMapCas || CasType == EOnDemandInstallCasType::MMap;
-
-				if (OutEagerDefragChunks && !bIsPendingWrite && CasData[CasType].bEagerDefragEnabled)
-				{
-					TArray<FEagerDefragChunkList>& DefragContainerChunks = OutEagerDefragChunks->CandidateChunks[CasType];
-					int32& DefragContainerIndex = DefragContainerChunksIndex[CasType];
-					if (DefragContainerIndex == INDEX_NONE)
-					{
-						DefragContainerIndex = DefragContainerChunks.Emplace(ResolvedChunks.SharedContainer);
-					}
-					FEagerDefragChunkList& DefragChunks = DefragContainerChunks[DefragContainerIndex];
-					DefragChunks.Indices.Add(EntryIndex);
-				}
+				OnChunkFound(ContainerIndex, EntryIndex, bCached);
 			}
-
-			OnChunkFound(ContainerIndex, EntryIndex, bCached);
-		}
-
-		// Add references to existing chunk(s)
-		if (CachedEntryIndices.IsEmpty() == false)
-		{
-			TUniqueLock Lock(IoStore.ContainerMutex);
-
-			FOnDemandChunkEntryReferences& References = ResolvedChunks.SharedContainer->FindOrAddChunkEntryReferences(*ContentHandle);
-			for (int32 EntryIndex : CachedEntryIndices)
-			{
-				References.Indices[EntryIndex] = true;
-			}
-		}
+		);
 
 		ContainerIndex++;
 	}
-}
-
-void FOnDemandContentInstaller::EagerDefrag(const FEagerDefragChunks& EagerDefragChunks) const
-{
-	for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
-	{
-		if (!CasData[CasType].bEagerDefragEnabled)
-		{
-			continue;
-		}
-
-		const TArray<FEagerDefragChunkList>& CandidateChunks = EagerDefragChunks.CandidateChunks[CasType];
-		if (CandidateChunks.IsEmpty())
-		{
-			continue;
-		}
-
-		FResult DefragResult = IoStore.InstallCache->EagerDefrag(CasType, CandidateChunks);
-		if (!ensure(DefragResult.HasValue()))
-		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Eager Degfrag failed for CAS %ls: %ls",
-				LexToString(CasType), *DefragResult.GetError().GetErrorMessage(true).ToString());
-		}
-	}
-}
-
-bool FOnDemandContentInstaller::IsEagerDefragRequired(const FEagerDefragChunks& EagerDefragChunks) const
-{
-	bool bResult = false;
-	for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
-	{
-		if (!CasData[CasType].bEagerDefragEnabled)
-		{
-			continue;
-		}
-
-		const TArray<FEagerDefragChunkList>& CandidateChunks = EagerDefragChunks.CandidateChunks[CasType];
-		if (CandidateChunks.IsEmpty())
-		{
-			continue;
-		}
-
-		bResult = true;
-	}
-	return bResult;
 }
 
 void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
@@ -1160,7 +990,6 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 
 	uint64 TotalContentSize	= 0;
 	uint64 TotalInstallSize	= 0;
-	FEagerDefragChunks EagerDefragChunks;
 
 	// Pin any already cached chunks while waiting for execution
 	PinCachedChunks(
@@ -1176,8 +1005,8 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 			}
 		
 			TotalInstallSize += DiskSize;
-		}, 
-		&EagerDefragChunks);
+		}
+	);
 
 	InstallRequest.Progress.TotalContentSize	= TotalContentSize;
 	InstallRequest.Progress.TotalInstallSize	= TotalInstallSize;
@@ -1185,7 +1014,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 
 	if (TotalInstallSize == 0)
 	{
-		if (!IsEagerDefragRequired(EagerDefragChunks))
+		if (!IoStore.InstallCache->IsEagerDefragRequired(*InstallRequest.CacheHandle))
 		{
 			return CompleteInstallRequest(Request);
 		}
@@ -1222,7 +1051,6 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 
 	uint64 TotalContentSize = 0;
 	uint64 TotalInstallSize	= 0;
-	FEagerDefragChunks EagerDefragChunks;
 
 	PinCachedChunks(
 		InstallRequest, [&Request, &TotalContentSize, &TotalInstallSize](const int32 ContainerIndex, const int32 EntryIndex, const bool bCached)
@@ -1243,8 +1071,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 				.EntryIndex		= EntryIndex
 			});
 			TotalInstallSize += DiskSize;
-		},
-		&EagerDefragChunks
+		}
 	);
 
 	// TotalInstallSize may be different now
@@ -1254,7 +1081,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 
 	if (InstallRequest.HttpRequestHandles.IsEmpty())
 	{
-		EagerDefrag(EagerDefragChunks);
+		IoStore.InstallCache->EagerDefrag(*InstallRequest.CacheHandle);
 		return CompleteInstallRequest(Request);
 	}
 
@@ -1337,10 +1164,10 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 	}
 
 	Batch.Issue();
-	
+
 	InstallRequest.bHttpRequestsIssued = true;
 
-	EagerDefrag(EagerDefragChunks);
+	IoStore.InstallCache->EagerDefrag(*InstallRequest.CacheHandle);
 }
 
 void FOnDemandContentInstaller::ExecutePurgeRequest(FRequest& Request)
@@ -1500,25 +1327,27 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 		{
 			TRACE_COUNTER_INCREMENT(OnDemandContentInstaller_HttpRequestsSuccess);
 
-			// Peek the first request waiting on the chunk to determine CasType
-			EOnDemandInstallCasType CasType = EOnDemandInstallCasType::General;
+			// Peek the first request waiting on the chunk to determine chunk type
+			EIoChunkType ChunkType = EIoChunkType::Invalid;
 			{
 				const FChunkHttpRequestHandle& HttpRequest = *ChunkRequest.ChunkRequestHttpHandles.PeekHead();
 				const FRequest& Request = *HttpRequest.OwnerRequest;
 				const FRequest::FInstall& InstallRequest = Request.AsInstall();
 				const FOnDemandChunkInfoList& Container = InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex];
 				const FIoChunkId& ChunkId = Container.Id(HttpRequest.EntryIndex);
-				CasType = GetCasType(ChunkId.GetChunkType());
+				ChunkType = ChunkId.GetChunkType();
 			}
 
-			TResult<bool> PutResult = IoStore.InstallCache->PutChunk(CasType, MoveTemp(Chunk), ChunkHash);
-			if (PutResult.HasError())
+			using namespace UE::UnifiedError::IoStoreOnDemand;
+
+			FResult PutResult = IoStore.InstallCache->PutChunk(ChunkType, MoveTemp(Chunk), ChunkHash);
+			if (PutResult.HasError() && !InstallerCacheFullError::OfType(PutResult.GetError()))
 			{
-				Result = MakeError(PutResult.StealError());
+				Result = MoveTemp(PutResult);
 			}
-			else if (PutResult.GetValue() == false)
+			else if (PutResult.HasError() && InstallerCacheFullError::OfType(PutResult.GetError()))
 			{
-				uint64 PendingDownloadSize = 0;
+				FInstallCachePurgeHandle PurgeHandle = IoStore.InstallCache->BeginPurge(ChunkType);
 				for (const TPair<FOnDemandChunkHash, FChunkDownloadRequest>& Kv : PendingChunkDownloads)
 				{
 					const FChunkDownloadRequest& PendingChunkRequest = Kv.Value;
@@ -1539,25 +1368,22 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 					const FRequest::FInstall& InstallRequest = Request.AsInstall();
 					const FOnDemandChunkInfoList& Container = InstallRequest.ResolvedChunks[ChunkHttpRequestHandle->ContainerIndex];
 					const FIoChunkId& ChunkId = Container.Id(ChunkHttpRequestHandle->EntryIndex);
-
-					const EOnDemandInstallCasType PendingCasType = GetCasType(ChunkId.GetChunkType());
-					if (PendingCasType == CasType)
-					{
-						PendingDownloadSize += Container.DiskSize(ChunkHttpRequestHandle->EntryIndex);
-					}
+					IoStore.InstallCache->AddToPurge(PurgeHandle, ChunkId.GetChunkType(), Container.DiskSize(ChunkHttpRequestHandle->EntryIndex));
 				}
 
-				Result = IoStore.InstallCache->Purge(CasType, PendingDownloadSize);
+				Result = IoStore.InstallCache->Purge(PurgeHandle);
 				if (Result.HasValue())
 				{
-					PutResult = IoStore.InstallCache->PutChunk(CasType, MoveTemp(Chunk), ChunkHash);
+					PutResult = IoStore.InstallCache->PutChunk(ChunkType, MoveTemp(Chunk), ChunkHash);
 					if (PutResult.HasError())
 					{
-						Result = MakeError(PutResult.StealError());
-					}
-					else if (PutResult.GetValue() == false)
-					{
-						Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallerCacheFullError::MakeError(CasType));
+						if (InstallerCacheFullError::OfType(PutResult.GetError()))
+						{
+							UE_LOGF(LogIoStoreOnDemand, Error, "Insuffucient cache space after purge, this should never happen. ChunkType: %ls", *LexToString(ChunkType));
+							ensure(false);
+						}
+
+						Result = MoveTemp(PutResult);
 					}
 				}
 			}
@@ -1649,7 +1475,7 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
 			FOnDemandChunkInfoList& ChunkInfoList = InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex];
 
 			{
-				TUniqueLock Lock(IoStore.ContainerMutex);
+				TUniqueLock Lock(ChunkInfoList.SharedContainer->ReferencesMutex);
 				const FSharedOnDemandContainer& C = ChunkInfoList.SharedContainer;
 				FOnDemandChunkEntryReferences& References = C->FindOrAddChunkEntryReferences(*ContentHandle.Handle);
 				References.Indices[HttpRequest.EntryIndex] = true;
@@ -1682,7 +1508,7 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
 			TEXT("OK"));
 	}
 
-	InstallRequest.bUsesMMapCas = InstallRequest.bUsesMMapCas || GetCasType(ChunkId.GetChunkType()) == EOnDemandInstallCasType::MMap;
+	IoStore.InstallCache->PostPutChunk(*InstallRequest.CacheHandle, ChunkId.GetChunkType());
 	const bool bCompleted = ++InstallRequest.DownloadedChunkCount >= InstallRequest.HttpRequestHandles.Num();
 	if (bCompleted)
 	{
@@ -1810,14 +1636,12 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 
 	FRequest::FInstall& InstallRequest = Request.AsInstall();
 
-	// Cannot read from pending buffer for MMap chunks, must flush to disk
 	// This must be called in CompleteInstallRequest so it gets called 
 	// even if a reqeust doesn't queue up any downloads because some chunks may still be
 	// in the pending buffer.
-	if (Request.IsOk() && InstallRequest.bUsesMMapCas)
+	if (Request.IsOk())
 	{
-		// TODO: this could be a partial flush if pending chunks was sorted by request
-		Request.Result = IoStore.InstallCache->Flush(EOnDemandInstallCasType::MMap);
+		Request.Result = IoStore.InstallCache->ConditionallyFlushInstall(*InstallRequest.CacheHandle);
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -1836,25 +1660,24 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 	// Mark all resolved chunk(s) as referenced by the content handle and notify the package store to update
 	if (Request.IsOk() && ResolvedChunkCount > 0)
 	{
-		{
-			FOnDemandContentHandle& ContentHandle = InstallRequest.Args.ContentHandle;
+		FOnDemandContentHandle& ContentHandle = InstallRequest.Args.ContentHandle;
 
-			TUniqueLock Lock(IoStore.ContainerMutex);
-			for (FOnDemandChunkInfoList& ResolvedChunks : InstallRequest.ResolvedChunks)
-			{
-				const FSharedOnDemandContainer& Container = ResolvedChunks.SharedContainer;
-				FOnDemandChunkEntryReferences& References = Container->FindOrAddChunkEntryReferences(*ContentHandle.Handle);
-				for (int32 EntryIndex : ResolvedChunks.Indices)
-				{
-					References.Indices[EntryIndex] = true;
+		for (const FOnDemandChunkInfoList& ResolvedChunks : InstallRequest.ResolvedChunks)
+		{
 #if !UE_BUILD_SHIPPING
+			const FSharedOnDemandContainer& Container = ResolvedChunks.SharedContainer;
+			IoStore.InstallCache->PinChunks(*InstallRequest.CacheHandle, *ContentHandle.Handle, ResolvedChunks,
+				[&DebugInfo, &Container](int32 EntryIndex)
+				{
 					if (UE_LOG_ACTIVE(LogIoStoreOnDemand, Verbose))
 					{
-						DebugInfo.Add(FString::Printf(TEXT("ID:%s, Size:%d"), *LexToString(Container->ChunkEntries[EntryIndex].Hash), Container->ChunkEntries[EntryIndex].GetDiskSize() ));
+						DebugInfo.Add(FString::Printf(TEXT("ID:%s, Size:%d"), *LexToString(Container->ChunkEntries[EntryIndex].Hash), Container->ChunkEntries[EntryIndex].GetDiskSize()));
 					}
-#endif
 				}
-			}
+			);
+#else
+			IoStore.InstallCache->PinChunks(*InstallRequest.CacheHandle, *ContentHandle.Handle, ResolvedChunks, [](int32){});
+#endif
 		}
 
 		IoStore.PackageStoreBackend->NeedsUpdate(EOnDemandPackageStoreUpdateMode::ReferencedPackages);
