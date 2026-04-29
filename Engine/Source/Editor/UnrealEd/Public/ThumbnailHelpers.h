@@ -431,8 +431,9 @@ public:
 							if (ScenesToDelete.IsEmpty())
 							{
 								ScenesToDelete.Shrink();
-								GEditor->GetTimerManager()->ClearTimer(SceneDeleteTimerHandle); // TimerManager owns this lambda and clearing the timer will destroy it
+								FTimerHandle LocalHandle = SceneDeleteTimerHandle;
 								SceneDeleteTimerHandle.Invalidate();
+								GEditor->GetTimerManager()->ClearTimer(LocalHandle); // TimerManager owns this lambda and clearing the timer will destroy it
 							}
 						}), 2.0f/*InRate*/, true /*bInLoop*/, 1.0f/*InFirstDelay*/);
 				}
