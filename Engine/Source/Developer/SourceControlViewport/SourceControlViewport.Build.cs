@@ -6,10 +6,16 @@ public class SourceControlViewport : ModuleRules
 {
 	public SourceControlViewport(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PublicDependencyModuleNames.AddRange(
+			new string[] {
+				"CoreUObject",
+				"DeveloperSettings",
+			}
+		);
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
-				"CoreUObject",
 				"Engine",
 				"InputCore",
 				"LevelEditor",

@@ -3,6 +3,7 @@
 #include "Compatibility/TedsActorViewportProcessors.h"
 
 #include "Components/PrimitiveComponent.h"
+#include "Editor.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementViewportColumns.h"
@@ -13,6 +14,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorViewportProcessors)
 
@@ -219,6 +221,7 @@ void UActorViewportDataStorageFactory::RegisterOverlayColorColumnToActor(UE::Edi
 						PrimitiveComponent->SetOverlayColor(ViewportColor.OverlayColor);
 						PrimitiveComponent->MarkRenderStateDirty();
 					});
+				GEditor->RedrawLevelEditingViewports();
 			}
 		};
 
@@ -273,6 +276,7 @@ void UActorViewportDataStorageFactory::RegisterOverlayColorColumnToActor(UE::Edi
 						PrimitiveComponent->RemoveOverlayColor();
 						PrimitiveComponent->MarkRenderStateDirty();
 					});
+					GEditor->RedrawLevelEditingViewports();
 				}
 			})
 		.From(StandardActorTableName)
