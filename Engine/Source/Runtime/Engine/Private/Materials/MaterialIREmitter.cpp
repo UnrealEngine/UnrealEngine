@@ -1720,20 +1720,14 @@ static FValueRef EmitAttributeDefaultValue(FEmitter& Em, const FMaterialAggregat
 // special-cased here falls through to the generic per-type default.
 static FValueRef EmitMaterialAttributeDefaultValue(FEmitter& Em, const FMaterialAggregateAttribute& Attribute, EMaterialProperty Property)
 {
+	static const FName NAME_VertexNormal = TEXT("VertexNormal");
 	switch (Property)
 	{
 		case MP_Normal:
-			if (Em.GetBaseMaterial()->bTangentSpaceNormal)
-			{
-				return Em.ConstantFloat3({ 0.0f, 0.f, 1.f });
-			}
-			else
-			{
-				static const FName NAME_VertexNormal = TEXT("VertexNormal");
-				return Em.Extern<MIR::FExternFromMaterialDecl>(NAME_VertexNormal);
-			}
-			break;
-
+			return Em.GetBaseMaterial()->bTangentSpaceNormal
+				? Em.ConstantFloat3({ 0.0f, 0.f, 1.f })
+				: Em.Extern<MIR::FExternFromMaterialDecl>(NAME_VertexNormal);
+				
 		case MP_ShadingModel:
 			return Em.ConstantInt((TInteger)Em.GetMaterialInterface()->GetShadingModels().GetFirstShadingModel());
 
