@@ -923,7 +923,19 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 
 ///////////////////////////////////////////////////////////////////////////////
 
-void PrintDiff(FUtf8StringBuilderBase& Out, FDiffObjectContext& Ctx)
+const FDiffObjectNode* GetObjectDiffNode(const FDiffObjectContext& Ctx)
+{
+	for (const FDiffObjectNode& Node : Ctx.Diffs)
+	{
+		if (Node.Type == EDiffObjectNodeType::Object || Node.Type == EDiffObjectNodeType::Class)
+		{
+			return &Node;
+		}
+	}
+	return nullptr;
+}
+
+void PrintDiff(FUtf8StringBuilderBase& Out, const FDiffObjectContext& Ctx)
 {
 	check(Ctx.Diffs.Num());
 	const FDiffObjectNode& LeafNode = Ctx.Diffs[0];

@@ -86,8 +86,13 @@ static FString GetSavePackageFilename(UPackage* Package, const TCHAR* SubDir=TEX
 	return FPaths::Combine(*FPaths::ProjectSavedDir(), SubDir, MountView, TEXT("Content"), PathView) + Extension;
 }
 
-static void StringifyUObjectToJsonFile(const UObject* Object)
+static void StringifyUObjectToJsonFile(const UObject* Object, bool bUseLoadedPathForSave = false)
 {
+	if (!Object)
+	{
+		return;
+	}
+
 	EJsonStringifyFlags StringifyFlags = EJsonStringifyFlags::DisableDeltaEncoding | EJsonStringifyFlags::DisableNativeSerializers;
 	if (FUtf8String Json(::UE::JsonObjectGraph::Stringify({Object}, {StringifyFlags})); Json.Len())
 	{
@@ -95,10 +100,14 @@ static void StringifyUObjectToJsonFile(const UObject* Object)
 		Object->GetPackage()->GetFName().AppendString(PackageName);
 		
 		TStringBuilder<256> StringifyPath;
-		Object->GetPackage()->GetLoadedPath().AppendLocalBaseFilenameWithPath(StringifyPath);
-		// keep path, but replace base name with the in-memory name that includs 8848/8849 roundtrip numbers
-		StringifyPath.RemoveSuffix(FPathViews::GetBaseFilename(StringifyPath.ToView()).Len());
-		StringifyPath.Append(FPathViews::GetBaseFilename(PackageName));
+		if (bUseLoadedPathForSave)
+		{
+			Object->GetPackage()->GetLoadedPath().AppendLocalBaseFilenameWithPath(StringifyPath);
+		}
+		else
+		{
+			StringifyPath << FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlainProps"), Object->GetPackage()->GetName());
+		}
 		if (Object->GetOuter())
 		{
 			StringifyPath.AppendChar('.');
@@ -2592,15 +2601,13 @@ int32 RoundtripViaLinkerBatch(
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(StringifyToJson);
 						const FDiffObjectNode& RootNode = Ctx.Diffs.Last();
-						const UObject* A = static_cast<const UObject*>(RootNode.A);
-						const UObject* B = static_cast<const UObject*>(RootNode.B);
-						if (A)
+						const FDiffObjectNode* ObjectDiffNode = GetObjectDiffNode(Ctx);
+						StringifyUObjectToJsonFile(static_cast<const UObject*>(RootNode.A));
+						StringifyUObjectToJsonFile(static_cast<const UObject*>(RootNode.B));
+						if (ObjectDiffNode && ObjectDiffNode != &RootNode)
 						{
-							StringifyUObjectToJsonFile(A);
-						}
-						if (B)
-						{
-							StringifyUObjectToJsonFile(B);
+							StringifyUObjectToJsonFile(static_cast<const UObject*>(ObjectDiffNode->A));
+							StringifyUObjectToJsonFile(static_cast<const UObject*>(ObjectDiffNode->B));
 						}
 					}
 				}
@@ -2812,7 +2819,7 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 		{
 			if (EnumHasAnyFlags(Options, EResave::Stringify))
 			{
-				StringifyUObjectToJsonFile(Package);
+				StringifyUObjectToJsonFile(Package, /*bUseLoadedPathForSave*/ true);
 			}
 			if (EnumHasAnyFlags(Options, EResave::Yaml))
 			{

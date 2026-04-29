@@ -91,6 +91,8 @@ struct FDiffObjectContext
 
 bool DiffObjects(FDiffObjectContext& Ctx);
 
-void PrintDiff(FUtf8StringBuilderBase& Out, FDiffObjectContext& Ctx);
+const FDiffObjectNode* GetObjectDiffNode(const FDiffObjectContext& Ctx);
+
+void PrintDiff(FUtf8StringBuilderBase& Out, const FDiffObjectContext& Ctx);
 
 }
