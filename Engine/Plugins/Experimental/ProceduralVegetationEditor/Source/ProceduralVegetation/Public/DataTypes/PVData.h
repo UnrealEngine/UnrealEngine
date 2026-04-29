@@ -71,6 +71,9 @@ struct FPVVisualizationSettings
 
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "VisualizationMode==EPVDebugValueVisualizationMode::Point || bShowAnchorPoints"))
 	bool bDrawPointAsMesh = true;
+	
+	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "VisualizationMode==EPVDebugValueVisualizationMode::Sphere"))
+	bool bDrawSphereAsMesh = false;
 
 	// If true, then the AttributeToFilter will be used as point scale and the CustomPivotPositionAttributeName will be used for the point position. If false then AttributeToFilter is used for position and pivot attribute is ignored. 
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "DebugType==EPVDebugType::Custom && VisualizationMode==EPVDebugValueVisualizationMode::Point"))

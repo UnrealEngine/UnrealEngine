@@ -580,16 +580,31 @@ void FPVDebugVisualizationBase::DrawAttributes(FVisualizerDrawContext& InContext
 				break;
 			}
 
-			TObjectPtr<UPVLineBatchComponent> LineBatchComponent = GetOrCreateLineComponent(InContext.SceneSetupParams);
-
-			for (int32 i = 0; i < NumElements; i++)
+			if (VisualizationSettings.bDrawSphereAsMesh)
 			{
-				FVector3f OutPos;
-				float OutScale;
-				GetPivot(Collection, i, OutPos, OutScale);
-
-				const FColor DrawColor = VisualizationSettings.bRandomizeColors ? FColor::MakeRandomColor() : VisualizationSettings.Color;
-				DrawAsSphere(LineBatchComponent, FVector(OutPos), AttributeAsScalar[i] * VisualizationSettings.GizmoScale * OutScale, DrawColor, VisualizationSettings.DepthPriorityGroup);
+				TArray<FSphere> SpheresToDraw;
+				SpheresToDraw.Reserve(NumElements);
+				for (int32 i = 0; i < NumElements; i++)
+				{
+					FVector3f OutPos;
+					float OutScale;
+					GetPivot(Collection, i, OutPos, OutScale);
+					const FLinearColor DrawColor = VisualizationSettings.bRandomizeColors ? FLinearColor(FColor::MakeRandomColor()) : FLinearColor(VisualizationSettings.Color);
+					SpheresToDraw.Add({ FVector(OutPos), static_cast<float>(AttributeAsScalar[i]) * VisualizationSettings.GizmoScale * OutScale, DrawColor });
+				}
+				DrawAsMeshSpheres(GetOrCreateSphereComponent(InContext.SceneSetupParams), SpheresToDraw);
+			}
+			else
+			{
+				TObjectPtr<UPVLineBatchComponent> LineBatchComponent = GetOrCreateLineComponent(InContext.SceneSetupParams);
+				for (int32 i = 0; i < NumElements; i++)
+				{
+					FVector3f OutPos;
+					float OutScale;
+					GetPivot(Collection, i, OutPos, OutScale);
+					const FColor DrawColor = VisualizationSettings.bRandomizeColors ? FColor::MakeRandomColor() : VisualizationSettings.Color;
+					DrawAsSphere(LineBatchComponent, FVector(OutPos), AttributeAsScalar[i] * VisualizationSettings.GizmoScale * OutScale, DrawColor, VisualizationSettings.DepthPriorityGroup);
+				}
 			}
 			break;
 		}
@@ -655,7 +670,7 @@ void FPVDebugVisualizationBase::DrawAttributes(FVisualizerDrawContext& InContext
 		const bool bCanDrawAsMeshPoints = VisualizationSettings.VisualizationMode != EPVDebugValueVisualizationMode::ColorRamp;
 		if (VisualizationSettings.bDrawPointAsMesh && bCanDrawAsMeshPoints)
 		{
-			DrawAsMeshPoints(GetOrCreatePointComponent(InContext.SceneSetupParams), PointsToDraw);
+			DrawAsMeshPoints(GetOrCreateSphereComponent(InContext.SceneSetupParams), PointsToDraw);
 		}
 		else
 		{
@@ -715,23 +730,19 @@ void FPVDebugVisualizationBase::DrawAsPoints(UPVLineBatchComponent* LineBatchCom
 	LineBatchComponent->AddPoints(PointsToDraw);
 }
 
-void FPVDebugVisualizationBase::DrawAsMeshPoints(UInstancedStaticMeshComponent* InstancedStaticMeshComponent, const TArray<FTransform>& InTransforms, const FLinearColor& InColor)
-{
-	if (InTransforms.Num() == 0)
-	{
-		return;
-	}
-	
-	check(InstancedStaticMeshComponent != nullptr);
-	InstancedStaticMeshComponent->AddInstances(InTransforms, false);
-}
-
 void FPVDebugVisualizationBase::DrawAsMeshPoints(UInstancedStaticMeshComponent* InstancedStaticMeshComponent, const TArray<FPoint>& InPoints)
 {
 	check(InstancedStaticMeshComponent != nullptr);
+	// BasicShapes/Sphere has a radius of 50 units in mesh space, so scale = desired_radius / 50
+	constexpr float SphereMeshRadius = 50.f;
 	for (const auto& [Position, Size, Color] : InPoints)
 	{
-		const int32 InstanceIndex = InstancedStaticMeshComponent->AddInstance(FTransform(FRotator::ZeroRotator, Position, FVector(Size * 0.005f)));
+		if (Size <= 0)
+		{
+			continue;
+		}
+
+		const int32 InstanceIndex = InstancedStaticMeshComponent->AddInstance(FTransform(FRotator::ZeroRotator, Position, FVector(Size / SphereMeshRadius)));
 		InstancedStaticMeshComponent->SetCustomDataValue(InstanceIndex, 0, Color.R, false);
 		InstancedStaticMeshComponent->SetCustomDataValue(InstanceIndex, 1, Color.G, false);
 		InstancedStaticMeshComponent->SetCustomDataValue(InstanceIndex, 2, Color.B, false);
@@ -755,14 +766,34 @@ UPVLineBatchComponent* FPVDebugVisualizationBase::GetOrCreateLineComponent(FPCGS
 	return LineComponent;
 }
 
-UInstancedStaticMeshComponent* FPVDebugVisualizationBase::GetOrCreatePointComponent(FPCGSceneSetupParams& InOutParams)
+void FPVDebugVisualizationBase::DrawAsMeshSpheres(UInstancedStaticMeshComponent* SphereComponent, const TArray<FSphere>& InSpheres)
+{
+	check(SphereComponent != nullptr);
+	// BasicShapes/Sphere has a radius of 50 units in mesh space, so scale = desired_radius / 50
+	constexpr float SphereMeshRadius = 50.f;
+	for (const auto& [Position, Radius, Color] : InSpheres)
+	{
+		if (Radius <= 0)
+		{
+			continue;
+		}
+
+		const int32 InstanceIndex = SphereComponent->AddInstance(FTransform(FRotator::ZeroRotator, Position, FVector(Radius / SphereMeshRadius)));
+		SphereComponent->SetCustomDataValue(InstanceIndex, 0, Color.R, false);
+		SphereComponent->SetCustomDataValue(InstanceIndex, 1, Color.G, false);
+		SphereComponent->SetCustomDataValue(InstanceIndex, 2, Color.B, false);
+	}
+	SphereComponent->MarkRenderStateDirty();
+}
+
+UInstancedStaticMeshComponent* FPVDebugVisualizationBase::GetOrCreateSphereComponent(FPCGSceneSetupParams& InOutParams)
 {
 	UInstancedStaticMeshComponent* InstancedStaticMeshComponent = nullptr;
 	InOutParams.ManagedResources.FindItemByClass<UInstancedStaticMeshComponent>(&InstancedStaticMeshComponent);
 
 	if (!InstancedStaticMeshComponent)
 	{
-		UStaticMesh* PointSphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/EditorMeshes/EditorSphere"));
+		UStaticMesh* PointSphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere"));
 		
 		InstancedStaticMeshComponent = NewObject<UInstancedStaticMeshComponent>(GetTransientPackage(), NAME_None);
 		InstancedStaticMeshComponent->SetStaticMesh(PointSphere);
