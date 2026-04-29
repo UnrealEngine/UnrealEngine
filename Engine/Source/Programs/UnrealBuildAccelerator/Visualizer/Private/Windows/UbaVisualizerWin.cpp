@@ -7,17 +7,39 @@
 #include <algorithm>
 #include <uxtheme.h>
 #include <dwmapi.h>
+#include <imm.h>
 #include <shellscalingapi.h>
 #include <shlobj_core.h>
 
 #pragma comment (lib, "Shcore.lib")
 #pragma comment (lib, "UxTheme.lib")
 #pragma comment (lib, "Dwmapi.lib")
+#pragma comment (lib, "Imm32.lib")
 #define WM_NEWTRACE WM_USER+1
 #define WM_SETTITLE WM_USER+2
 
 namespace uba
 {
+	// Returns true if any window in the parent chain belongs to a Java AWT host
+	static bool IsAWTHost(HWND hwnd)
+	{
+		wchar_t className[256];
+		HWND cur = hwnd;
+		HWND desktop = GetDesktopWindow();
+		while (cur && cur != desktop)
+		{
+			if (GetClassNameW(cur, className, sizeof(className) / sizeof(wchar_t)) > 0 &&
+				wcsncmp(className, L"SunAwt", 6) == 0)
+				return true;
+
+			HWND next = GetWindow(cur, GW_OWNER);
+			if (!next)
+				next = GetAncestor(cur, GA_PARENT);
+			cur = next;
+		}
+		return false;
+	}
+
 #if PLATFORM_WINDOWS
 	extern bool g_isInAssertMessageBox;
 #endif
@@ -341,6 +363,9 @@ namespace uba
 		HWND hwnd = CreateWindowEx(exStyle, windowClassName, title.data, windowStyle, winPosX, winPosY, winWidth, winHeight, NULL, NULL, hInstance, this);
 		m_hwnd = hwnd;
 
+		if (hwnd)
+			ImmAssociateContextEx(hwnd, NULL, IACE_CHILDREN);
+
 		auto destroyWin = [&]()
 			{
 				if (m_hwnd)
@@ -388,12 +413,23 @@ namespace uba
 		{
 			exitCloak.Execute();
 
-			// If not child it will not propagate keyboard presses etc to parent
-			SetWindowLong(hwnd, GWL_STYLE, WS_CHILD | scrollbarFlags);
-
 			m_parentHwnd = (HWND)(uintptr_t)m_config.parent;
-			if (!SetParent(hwnd, m_parentHwnd))
-				m_logger.Error(L"SetParent failed using parentHwnd 0x%llx", m_parentHwnd);
+
+			if (IsAWTHost(m_parentHwnd))
+			{
+				// AWT host  use OWNED top-level window.
+				LONG curExStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+				SetWindowLong(hwnd, GWL_EXSTYLE, curExStyle | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+				SetWindowLongPtr(hwnd, GWLP_HWNDPARENT, (LONG_PTR)m_parentHwnd);
+			}
+			else
+			{
+				// Non-AWT host (UnrealVS / WPF, plain Win32, …): WS_CHILD path.
+				// If not child it will not propagate keyboard presses etc to parent.
+				SetWindowLong(hwnd, GWL_STYLE, WS_CHILD | scrollbarFlags);
+				if (!SetParent(hwnd, m_parentHwnd))
+					m_logger.Error(L"SetParent failed using parentHwnd 0x%llx", m_parentHwnd);
+			}
 
 			UpdateWindow(m_hwnd);
 			UpdateScrollbars(true);
