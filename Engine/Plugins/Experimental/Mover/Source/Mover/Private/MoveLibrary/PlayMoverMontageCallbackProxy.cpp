@@ -27,7 +27,8 @@ UPlayMoverMontageCallbackProxy* UPlayMoverMontageCallbackProxy::CreateProxyObjec
 	float StartingPosition,
 	FName StartingSection,
 	bool bShouldStopAllMontages,
-	float BlendOutOverride)
+	float BlendOutOverride,
+	EMoveMixMode MixMode)
 {
 	USkeletalMeshComponent* SkelMeshComp = nullptr; 
 	
@@ -43,7 +44,7 @@ UPlayMoverMontageCallbackProxy* UPlayMoverMontageCallbackProxy::CreateProxyObjec
 
 	UPlayMoverMontageCallbackProxy* Proxy = NewObject<UPlayMoverMontageCallbackProxy>();
 	Proxy->SetFlags(RF_StrongRefOnFrame);
-	Proxy->PlayMoverMontage(InMoverComponent, SkelMeshComp, MontageToPlay, PlayRate, StartingPosition, StartingSection, bShouldStopAllMontages, BlendOutOverride);
+	Proxy->PlayMoverMontage(InMoverComponent, SkelMeshComp, MontageToPlay, PlayRate, StartingPosition, StartingSection, bShouldStopAllMontages, BlendOutOverride, MixMode);
 
 	return Proxy;
 }
@@ -57,7 +58,8 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 	float StartingPosition,
 	FName StartingSection,
 	bool bShouldStopAllMontages,
-	float BlendOutOverride)
+	float BlendOutOverride,
+	EMoveMixMode MixMode)
 {
 	UE_CLOGF(!MontageToPlay, LogMover, Warning, "PlayMoverMontage: MontageToPlay is null");
 
@@ -85,6 +87,7 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 					ConsumerMove->MontageState.PlayRate = PlayRate;
 					ConsumerMove->MontageState.StartingMontagePosition = StartingMontagePosition;
 					ConsumerMove->MontageState.CurrentPosition = StartingMontagePosition;
+					ConsumerMove->MixMode = MixMode;
 
 					InMoverComponent->QueueLayeredMove(ConsumerMove);
 
@@ -127,6 +130,7 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 					}
 
 					AnimRootMotionMove->DurationMs = (RemainingUnscaledMontageSeconds / FMath::Abs(PlayRate)) * (1.0 / MontageToPlay->RateScale) * 1000.f;
+					AnimRootMotionMove->MixMode = MixMode;
 
 					InMoverComponent->QueueLayeredMove(AnimRootMotionMove);
 				}
