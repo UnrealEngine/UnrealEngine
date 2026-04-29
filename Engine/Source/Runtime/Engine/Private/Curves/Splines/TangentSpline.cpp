@@ -435,6 +435,16 @@ bool FTangentSpline::Serialize(FArchive& Ar)
 		// Do not serialize legacy curves, only generate if loading.
 		RebuildLegacyCurves();
 
+		// Legacy fixup: closed parents were historically serialized with open user channels
+		// and arbitrary (LoopKnotDelta=1) closing knots. Close any open children and derive
+		// each closing knot so the velocity invariant holds (constant child-step per unit
+		// parent-step across mapped and unmapped regions).
+		if (IsClosedLoop())
+		{
+			PropagateClosedToChildren(true);
+			DeriveAllChannelClosingKnots();
+		}
+
 		// We want to bump the version when loading a spline while transacting
 		// so that this is detected by various systems that lazily track changes
 		// using the version.
@@ -520,9 +530,14 @@ void FTangentSpline::SetClosedLoop(bool bInClosedLoop)
 	SetClosedLoop(bInClosedLoop, true);
 }
 
+bool FTangentSpline::IsClosedLoop() const
+{
+	return GetSpline().GetClosingSegmentParameterizations().Num() > 0;
+}
+
 void FTangentSpline::SetClosedLoop(bool bInClosedLoop, bool bUpdateSpline)
 {
-	if (bInClosedLoop == GetSpline().IsClosedLoop())
+	if (bInClosedLoop == IsClosedLoop())
 	{
 		return;
 	}
@@ -531,16 +546,25 @@ void FTangentSpline::SetClosedLoop(bool bInClosedLoop, bool bUpdateSpline)
 	MarkReparamTableDirty();
 	MarkLegacyCurvesDirty();
 
-	GetSpline().SetClosedLoop(bInClosedLoop);
-
-	if (UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName))
+	// Primary -- FTangentBezierSpline3d has concrete Set/Remove methods (forwarded to TPolyBezier).
+	if (bInClosedLoop)
 	{
-		ScaleChild->SetClosedLoop(bInClosedLoop);
+		GetSpline().SetLoopKnotDelta();
+	}
+	else
+	{
+		GetSpline().RemoveClosingSegment();
 	}
 
-	if (UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName))
+	// Children -- typed dispatch (IClosable is gone; each channel type has concrete Set/Remove).
+	PropagateClosedToChildren(bInClosedLoop);
+
+	if (bInClosedLoop)
 	{
-		RotChild->SetClosedLoop(bInClosedLoop);
+		// Derive each closed channel's closing-segment length from the current parent mapping so
+		// that unit steps in parent space produce a constant step in child space across both the
+		// mapped and unmapped regions.
+		DeriveAllChannelClosingKnots();
 	}
 
 	if (bUpdateSpline)
@@ -595,6 +619,89 @@ void FTangentSpline::ResetScale()
 	}
 
 	MarkLegacyCurvesDirty();
+}
+
+namespace
+{
+	/**
+	 * Iterate every attribute channel of AttrType on Self and derive its closing-segment parametric
+	 * length so that a unit step in parent space produces a constant step in child space across both
+	 * the mapped and unmapped regions. Per-channel no-op if the channel is open or degenerate.
+	 */
+	template <typename AttrType>
+	void DeriveClosingKnotsForChannelsOfType(FTangentSpline& Self, const UE::Geometry::FInterval1f& FullParentSpace)
+	{
+		using AttrSplineType = UE::Geometry::Spline::TTangentBezierSpline<AttrType>;
+		for (const FName& Name : Self.GetAttributeChannelNamesOfType<AttrType>())
+		{
+			AttrSplineType* Channel = Self.GetTypedAttributeChannel<AttrSplineType>(Name);
+			if (!Channel || !Channel->IsClosedLoop())
+			{
+				continue;
+			}
+
+			const int32 NumPoints = Channel->GetNumPoints();
+			if (NumPoints < 2)
+			{
+				continue;
+			}
+
+			const float OpenChildLen = Channel->GetParameter(NumPoints - 1) - Channel->GetParameter(0);
+			const UE::Geometry::FInterval1f MappedParentRange = Self.GetMappedChildSpace(Name);
+			const float MappedParentLen = MappedParentRange.Length();
+			const float UnmappedParentLen = FullParentSpace.Length() - MappedParentLen;
+
+			if (OpenChildLen <= 0.f || MappedParentLen <= 0.f || UnmappedParentLen <= 0.f)
+			{
+				continue;
+			}
+
+			/**
+			 * Update LoopKnotDelta directly rather than round-tripping the full knot vector through
+			 * SetKnotVector. SetKnotVector re-validates every knot pair for monotonicity, which can trip
+			 * on interior malformation that exists in legacy on-disk channel data and has nothing to do
+			 * with the closing-segment math we're performing here.
+			 */
+			const float DerivedClosingLen = OpenChildLen * UnmappedParentLen / MappedParentLen;
+			Channel->SetLoopKnotDelta(DerivedClosingLen);
+		}
+	}
+
+	/** Iterate every attribute channel of AttrType on Self and open or close it. */
+	template <typename AttrType>
+	void PropagateClosedForChannelsOfType(FTangentSpline& Self, bool bClosed)
+	{
+		using AttrSplineType = UE::Geometry::Spline::TTangentBezierSpline<AttrType>;
+		for (const FName& Name : Self.GetAttributeChannelNamesOfType<AttrType>())
+		{
+			if (AttrSplineType* Channel = Self.GetTypedAttributeChannel<AttrSplineType>(Name))
+			{
+				if (bClosed)
+				{
+					Channel->SetLoopKnotDelta();
+				}
+				else
+				{
+					Channel->RemoveClosingSegment();
+				}
+			}
+		}
+	}
+}
+
+void FTangentSpline::DeriveAllChannelClosingKnots()
+{
+	const UE::Geometry::FInterval1f FullParentSpace = GetSpline().GetParameterSpace();
+	DeriveClosingKnotsForChannelsOfType<FQuat>(*this, FullParentSpace);
+	DeriveClosingKnotsForChannelsOfType<FVector>(*this, FullParentSpace);
+	DeriveClosingKnotsForChannelsOfType<float>(*this, FullParentSpace);
+}
+
+void FTangentSpline::PropagateClosedToChildren(bool bClosed)
+{
+	PropagateClosedForChannelsOfType<FQuat>(*this, bClosed);
+	PropagateClosedForChannelsOfType<FVector>(*this, bClosed);
+	PropagateClosedForChannelsOfType<float>(*this, bClosed);
 }
 
 void FTangentSpline::AddPoint(const FSplinePoint& Point)
@@ -666,20 +773,28 @@ void FTangentSpline::AddPoint(const FSplinePoint& Point)
 	{
 		/* Insert Case */
 
-		int32 InsertedIndex = GetSpline().InsertPoint(ConvertToTangentBezierControlPoint(Point), Parameter);
-		const TArray<FKnot> NewKnotVector = GetSpline().GetKnotVector();
-
 		if (TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName))
 		{
 			float ScaleParam = MapParameterToChildSpace(ScaleAttrName, Parameter);
 			ScaleChild->InsertPoint(TTangentBezierSpline<FVector>::FTangentBezierControlPoint(Point.Scale), ScaleParam);
-			ScaleChild->SetKnotVector(NewKnotVector);
 		}
 
 		if (TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName))
 		{
 			float RotParam = MapParameterToChildSpace(RotationAttrName, Parameter);
 			RotChild->InsertPoint(TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(Point.Rotation.Quaternion()), RotParam);
+		}
+
+		int32 InsertedIndex = GetSpline().InsertPoint(ConvertToTangentBezierControlPoint(Point), Parameter);
+		const TArray<FKnot> NewKnotVector = GetSpline().GetKnotVector();
+
+		if (TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName))
+		{
+			ScaleChild->SetKnotVector(NewKnotVector);
+		}
+
+		if (TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName))
+		{
 			RotChild->SetKnotVector(NewKnotVector);
 		}
 	}
@@ -764,6 +879,18 @@ void FTangentSpline::InsertPoint(const FSplinePoint& Point, int32 Index)
 		const int32 SplitSegmentIndex = Index - 1;
 		const float Parameter = GetSpline().GetSegmentParameterRange(SplitSegmentIndex).Interpolate(0.5f);
 
+		if (TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName))
+		{
+			float ScaleParam = MapParameterToChildSpace(ScaleAttrName, Parameter);
+			ScaleChild->InsertPoint(TTangentBezierSpline<FVector>::FTangentBezierControlPoint(Point.Scale), ScaleParam);
+		}
+
+		if (TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName))
+		{
+			float RotParam = MapParameterToChildSpace(RotationAttrName, Parameter);
+			RotChild->InsertPoint(TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(Point.Rotation.Quaternion()), RotParam);
+		}
+
 		int32 InsertedIndex = GetSpline().InsertPoint(ControlPoint, Parameter);
 		const TArray<FKnot> NewKnotVector = GetSpline().GetKnotVector();
 
@@ -772,15 +899,11 @@ void FTangentSpline::InsertPoint(const FSplinePoint& Point, int32 Index)
 
 		if (TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName))
 		{
-			float ScaleParam = MapParameterToChildSpace(ScaleAttrName, Parameter);
-			ScaleChild->InsertPoint(TTangentBezierSpline<FVector>::FTangentBezierControlPoint(Point.Scale), ScaleParam);
 			ScaleChild->SetKnotVector(NewKnotVector);
 		}
 
 		if (TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName))
 		{
-			float RotParam = MapParameterToChildSpace(RotationAttrName, Parameter);
-			RotChild->InsertPoint(TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(Point.Rotation.Quaternion()), RotParam);
 			RotChild->SetKnotVector(NewKnotVector);
 		}
 	}

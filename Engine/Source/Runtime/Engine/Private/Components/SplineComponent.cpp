@@ -872,15 +872,9 @@ FSplineCurves FSplineCurves::FromSplineInterface(const FSpline& InProxy)
 bool FSplineCurves::ValidateRotScale() const
 {
 	const int32 N = Position.Points.Num();
-	if (Rotation.Points.Num() != N || Scale.Points.Num() != N)
-	{
-		UE_LOGF(LogSplineComponent, Warning, "%ls: FSplineCurves point count mismatch: Position=%d Rotation=%d Scale=%d",
-			GetDebugOwnerNameForLog(),
-			N, Rotation.Points.Num(), Scale.Points.Num());
-		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
-		return false;
-	}
-	return true;
+	return ensureMsgf(Rotation.Points.Num() == N && Scale.Points.Num() == N,
+		TEXT("%s: FSplineCurves point count mismatch: Position=%d Rotation=%d Scale=%d"),
+		GetDebugOwnerNameForLog(), N, Rotation.Points.Num(), Scale.Points.Num());
 }
 
 bool FSplineCurves::ValidateMonotonicity() const
@@ -888,20 +882,10 @@ bool FSplineCurves::ValidateMonotonicity() const
 	bool bValid = true;
 	for (int32 Index = 1; Index < Position.Points.Num(); Index++)
 	{
-		if (Position.Points[Index - 1].InVal >= Position.Points[Index].InVal)
-		{
-			UE_LOGF(LogSplineComponent, Warning, "%ls: FSplineCurves: Position input keys not strictly ascending at index %d (%f >= %f)",
-				GetDebugOwnerNameForLog(),
-				Index, Position.Points[Index - 1].InVal, Position.Points[Index].InVal);
-			bValid = false;
-		}
+		bValid &= ensureMsgf(Position.Points[Index - 1].InVal < Position.Points[Index].InVal,
+			TEXT("%s: FSplineCurves position input keys not strictly ascending at index %d (%f >= %f)"),
+			GetDebugOwnerNameForLog(), Index, Position.Points[Index - 1].InVal, Position.Points[Index].InVal);
 	}
-
-	if (!bValid)
-	{
-		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
-	}
-
 	return bValid;
 }
 
@@ -911,12 +895,10 @@ void FSplineCurves::UpdateSpline(bool bClosedLoop, bool bStationaryEndpoints, in
 
 	const int32 NumPoints = Position.Points.Num();
 
-	if (Rotation.Points.Num() != NumPoints || Scale.Points.Num() != NumPoints)
+	if (!ensureMsgf(Rotation.Points.Num() == NumPoints && Scale.Points.Num() == NumPoints,
+		TEXT("%s: FSplineCurves::UpdateSpline: point count mismatch (Position=%d Rotation=%d Scale=%d). Skipping update."),
+		GetDebugOwnerNameForLog(), NumPoints, Rotation.Points.Num(), Scale.Points.Num()))
 	{
-		UE_LOGF(LogSplineComponent, Warning, "%ls: FSplineCurves::UpdateSpline: Point count mismatch (Position=%d Rotation=%d Scale=%d). Skipping update.",
-			GetDebugOwnerNameForLog(),
-			NumPoints, Rotation.Points.Num(), Scale.Points.Num());
-		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		return;
 	}
 
@@ -1458,6 +1440,18 @@ bool CreatePropertyChannel(const USplineMetadata* Metadata, FSpline& Spline, FNa
 				{
 					NewAttrChannel->SetPreInfinityMode(UE::Geometry::Spline::EOutOfBoundsHandlingMode::Constant);
 					NewAttrChannel->SetPostInfinityMode(UE::Geometry::Spline::EOutOfBoundsHandlingMode::Constant);
+
+					/**
+					 * Match parent's closed state so that channels created at runtime on an already-closed
+					 * parent behave the same as channels that pre-existed a SetClosedLoop(true) transition.
+					 * LoopKnotDelta derivation has nothing to work with at zero anchors and is left at the
+					 * struct default; the first AddAttributeValue past the two-anchor threshold will refine
+					 * it if the channel transitions through SetLoopKnotDelta again.
+					 */
+					if (TangentSpline->IsClosedLoop())
+					{
+						NewAttrChannel->SetLoopKnotDelta();
+					}
 
 					return true;
 				}

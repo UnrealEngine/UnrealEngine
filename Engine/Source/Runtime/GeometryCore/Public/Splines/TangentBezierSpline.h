@@ -809,6 +809,26 @@ public:
 		return InternalSpline.GetNumAnchorPoints();
     }
 
+    bool IsClosedLoop() const
+    {
+        return InternalSpline.GetClosedLoopFlag();
+    }
+
+    void SetLoopKnotDelta(float NewDelta)
+    {
+        InternalSpline.SetLoopKnotDelta(NewDelta);
+    }
+
+    void SetLoopKnotDelta(EParameterizationPolicy ParameterizationPolicy = EParameterizationPolicy::Centripetal)
+    {
+        InternalSpline.SetLoopKnotDelta(ParameterizationPolicy);
+    }
+
+    void RemoveClosingSegment()
+    {
+        InternalSpline.RemoveClosingSegment();
+    }
+
 	virtual int32 GetNumberOfSegments() const override
 	{
 		return InternalSpline.GetNumberOfSegments();
