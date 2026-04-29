@@ -357,7 +357,7 @@ namespace PerfSummaries
 				htmlSection.WriteLine($"<rect x='{xOffset}' y='{yOffset}' width='{innerTrackWidth}' height='{trackHeight}' style='fill:{backgroundColor}'/>");
 			}
 
-			public void DrawRegions(HtmlSection htmlSection, string trackIdPrefix, double xOffset)
+			public void DrawRegions(HtmlSection htmlSection, string trackIdPrefix, double xOffset, bool bShowFrameRange)
 			{
 				string textStyle = "font-family:verdana;font-size:12px";
 				string arrowTextStyle = "font-family:verdana;font-size:18px";
@@ -397,12 +397,19 @@ namespace PerfSummaries
 					string categoryAttr = SanitizeHtmlAttr(beginEvent.category);
 					bool bTruncated = (beginEvent.rangeType == ERangeType.Before && beginEvent.timestamp > 0) || endEvent.rangeType == ERangeType.After;
 					string durationAttr = duration.ToString("0.000") + "s" + (bTruncated ? " (truncated)" : "");
+					string frameAttr = "";
+					if (bShowFrameRange && beginEvent.frameNumber >= 0 && endEvent.frameNumber >= 0)
+					{
+						frameAttr = beginEvent.frameNumber == endEvent.frameNumber
+							? beginEvent.frameNumber.ToString()
+							: beginEvent.frameNumber + "-" + endEvent.frameNumber;
+					}
 
 					double rectX = x - overlap;
 					double rectWidth = width + overlap;
 					string clipId = trackIdPrefix + "_" + eventIndex;
 					htmlSection.WriteLine($"<clipPath id='{clipId}'><rect x='{rectX}' y='{yOffset}' width='{rectWidth}' height='{trackHeight}'/></clipPath>");
-					htmlSection.WriteLine($"<rect class='timing-region-rect' data-trn='{nameAttr}' data-trc='{categoryAttr}' data-trd='{durationAttr}' x='{rectX}' y='{yOffset}' width='{rectWidth}' height='{trackHeight}' style='{style}'>");
+					htmlSection.WriteLine($"<rect class='timing-region-rect' data-trn='{nameAttr}' data-trc='{categoryAttr}' data-trd='{durationAttr}' data-trf='{frameAttr}' x='{rectX}' y='{yOffset}' width='{rectWidth}' height='{trackHeight}' style='{style}'>");
 					htmlSection.WriteLine(titleStr+"</rect>");
 					if (width > 20)
 					{
@@ -539,7 +546,7 @@ namespace PerfSummaries
 			string unlabeledLineStyle = "stroke:#c0c0c0;stroke-width:1";
 			// Verdana digits at this size are ~0.7 * fontSize wide. Add a gap so adjacent labels don't touch.
 			int maxDigits = markers[markers.Count - 1].label.Length;
-			double minLabelSpacing = maxDigits * fontSize * 0.7 + 4.0;
+			double minLabelSpacing = maxDigits * fontSize * 0.7 + 6.0;
 			int stride = PickMarkerStride(markers.Count, innerTrackWidth, 10.0);
 			double lastLabelX = double.NegativeInfinity;
 			double lastLineX = double.NegativeInfinity;
@@ -637,7 +644,19 @@ namespace PerfSummaries
 				tracks.Sort();
 				double tracksHeight = ComputeTrackLayout(tracks);
 
-				List<TrackMarker> frameMarkers = bShowFrameMarkers ? ComputeFrameMarkers(frameTimeStat, startTime, endTime) : null;
+				List<TrackMarker> frameMarkers = null;
+				if (bShowFrameMarkers)
+				{
+					double frametimeSumSeconds = frameTimeStat.total / 1000.0;
+					if (frametimeSumSeconds < endTime * 0.95)
+					{
+						Console.WriteLine($"Warning: TimingRegionSummary frame markers disabled: frametime sum ({frametimeSumSeconds:0.00}s) is significantly shorter than the region end time ({endTime:0.00}s)");
+					}
+					else
+					{
+						frameMarkers = ComputeFrameMarkers(frameTimeStat, startTime, endTime);
+					}
+				}
 				bool bHasMarkers = frameMarkers != null && frameMarkers.Count > 0;
 
 				double rightEdgeX = imageWidth - 25;
@@ -661,7 +680,7 @@ namespace PerfSummaries
 				// Region rects and clipped text per track
 				for (int i = 0; i < tracks.Count; i++)
 				{
-					tracks[i].DrawRegions(htmlSection, sectionId + "_t" + i, headerWidth);
+					tracks[i].DrawRegions(htmlSection, sectionId + "_t" + i, headerWidth, bHasMarkers);
 				}
 
 				// Vertical dashed lines marking the left and right edges of the track area
@@ -737,7 +756,7 @@ namespace PerfSummaries
 				var popup = document.createElement('div');
 				popup.id = 'timingRegionPopup';
 				popup.style.cssText = 'display:none;position:absolute;background:white;border:2px solid #333;border-radius:6px;box-shadow:0 4px 20px rgba(0,0,0,0.3);padding:22px;min-width:320px;max-width:80vw;max-height:80vh;overflow:auto;z-index:10000;font-family:verdana;font-size:13px;';
-				popup.innerHTML = '<button id=""timingRegionPopupClose"" aria-label=""Close"" style=""position:absolute;top:4px;right:6px;background:none;border:none;font-size:20px;cursor:pointer;line-height:1;color:#555;padding:2px 6px;"">&times;</button><div style=""word-break:break-all;padding-right:22px;""><span id=""timingRegionPopupName""></span></div><div id=""timingRegionPopupCategoryRow"" style=""margin-top:10px;""><strong>Category:</strong> <span id=""timingRegionPopupCategory""></span></div><div style=""margin-top:10px;""><strong>Duration:</strong> <span id=""timingRegionPopupDuration""></span></div>';
+				popup.innerHTML = '<button id=""timingRegionPopupClose"" aria-label=""Close"" style=""position:absolute;top:4px;right:6px;background:none;border:none;font-size:20px;cursor:pointer;line-height:1;color:#555;padding:2px 6px;"">&times;</button><div style=""word-break:break-all;padding-right:22px;""><span id=""timingRegionPopupName""></span></div><div id=""timingRegionPopupCategoryRow"" style=""margin-top:10px;""><strong>Category:</strong> <span id=""timingRegionPopupCategory""></span></div><div style=""margin-top:10px;""><strong>Duration:</strong> <span id=""timingRegionPopupDuration""></span></div><div id=""timingRegionPopupFrameRow"" style=""margin-top:10px;""><strong id=""timingRegionPopupFrameLabel""></strong> <span id=""timingRegionPopupFrame""></span></div>';
 				document.body.appendChild(popup);
 				var selectedRect = null, selectedFill = null;
 				function clearSelection() {
@@ -763,6 +782,10 @@ namespace PerfSummaries
 					var category = el.getAttribute('data-trc') || '';
 					document.getElementById('timingRegionPopupCategory').textContent = category;
 					document.getElementById('timingRegionPopupCategoryRow').style.display = category ? '' : 'none';
+					var frame = el.getAttribute('data-trf') || '';
+					document.getElementById('timingRegionPopupFrameLabel').textContent = frame.indexOf('-') >= 0 ? 'Frames:' : 'Frame:';
+					document.getElementById('timingRegionPopupFrame').textContent = frame;
+					document.getElementById('timingRegionPopupFrameRow').style.display = frame ? '' : 'none';
 					var cursorOffset = 12;
 					popup.style.visibility = 'hidden';
 					popup.style.left = '0px';
