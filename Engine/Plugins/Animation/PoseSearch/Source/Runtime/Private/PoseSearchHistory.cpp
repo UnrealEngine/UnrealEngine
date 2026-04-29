@@ -1110,6 +1110,12 @@ void FMemStackPoseHistory::ExtractAndAddFuturePoses(const UAnimationAsset* Anima
 #endif //WITH_EDITORONLY_DATA
 )
 {
+	if (!ensure(AnimationAsset))
+	{
+		UE_LOGF(LogPoseSearch, Error, "FMemStackPoseHistory::ExtractAndAddFuturePose - input AnimationAsset is null");
+		return;
+	}
+
 	FMemMark Mark(FMemStack::Get());
 
 	check(FiniteDeltaTime >= 0.f);

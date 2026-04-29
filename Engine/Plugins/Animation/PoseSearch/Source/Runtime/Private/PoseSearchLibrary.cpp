@@ -6,14 +6,14 @@
 #include "ObjectTrace.h"
 #endif
 #include "Animation/AnimationAsset.h"
+#include "Animation/AnimComposite.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimNode_SequencePlayer.h"
-#include "Animation/AnimComposite.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSubsystem_Tag.h"
-#include "Animation/BlendSpace.h"
 #include "Animation/AnimTrace.h"
+#include "Animation/BlendSpace.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "PoseSearch/AnimNode_MotionMatching.h"
@@ -22,10 +22,10 @@
 #include "PoseSearch/PoseSearchAnimNotifies.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
-#include "PoseSearch/PoseSearchSchema.h"
-#include "PoseSearch/PoseSearchFeatureChannel_Trajectory.h"
-#include "PoseSearch/Trace/PoseSearchTraceLogger.h"
 #include "PoseSearch/PoseSearchFeatureChannel_PermutationTime.h"
+#include "PoseSearch/PoseSearchFeatureChannel_Trajectory.h"
+#include "PoseSearch/PoseSearchSchema.h"
+#include "PoseSearch/Trace/PoseSearchTraceLogger.h"
 #include "UObject/FastReferenceCollector.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchLibrary)
@@ -1077,7 +1077,6 @@ void UPoseSearchLibrary::MotionMatch(
 	const FPoseSearchFutureProperties Future,
 	FPoseSearchBlueprintResult& Result)
 {
-	//using namespace UE::Anim;
 	using namespace UE::PoseSearch;
 
 	Result = FPoseSearchBlueprintResult();
@@ -1094,7 +1093,7 @@ void UPoseSearchLibrary::MotionMatch(
 		return;
 	}
 
-	// @todo: improve this apprach, perhaps promoting UAnimInstance::GetProxyOnAnyThread from protected to public
+	// @todo: improve this approach, perhaps promoting UAnimInstance::GetProxyOnAnyThread from protected to public
 	// making sure there're no flying animation tasks when on game thread by calling GetProxyOnAnyThread so it's safe to access animinstance variables etc
 	class UFinishFlyingAnimInstanceTasks : public UAnimInstance
 	{
@@ -1270,10 +1269,6 @@ void UPoseSearchLibrary::MotionMatch(
 						if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(Future.Animation))
 						{
 							AnimationAsset = MultiAnimAsset->GetAnimationAsset(Roles[RoleIndex]);
-						}
-						else
-						{
-							ensure(false);
 						}
 					}
 
@@ -1494,6 +1489,43 @@ void UPoseSearchLibrary::ClearPoseSearchDatabasesManagement()
 
 	FAsyncPoseSearchDatabasesManagement::Clear();
 #endif // WITH_EDITOR
+}
+
+const AActor* UPoseSearchLibrary::GetActor(const FPoseSearchBlueprintResult& Result)
+{
+	using namespace UE::PoseSearch;
+
+	if (ensure(Result.AnimContexts.IsValidIndex(Result.RoleIndex)))
+	{
+		return GetContextOwningActor(Result.AnimContexts[Result.RoleIndex]);
+	}
+	return nullptr;
+}
+
+const AActor* UPoseSearchLibrary::GetActorForRole(const FPoseSearchBlueprintResult& Result, const FName& Role)
+{
+	using namespace UE::PoseSearch;
+
+	if (const UMultiAnimAsset* MultiAnimAsset = Cast<const UMultiAnimAsset>(Result.SelectedAnim))
+	{
+		const int32 NumRoles = MultiAnimAsset->GetNumRoles();
+		for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
+		{
+			if (MultiAnimAsset->GetRole(RoleIndex) == Role)
+			{
+				if (ensure(Result.AnimContexts.IsValidIndex(RoleIndex)))
+				{
+					return GetContextOwningActor(Result.AnimContexts[RoleIndex]);
+				}
+			}
+		}
+	}
+	else if (Result.Role == Role)
+	{
+		return GetActor(Result);
+	}
+
+	return nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE
