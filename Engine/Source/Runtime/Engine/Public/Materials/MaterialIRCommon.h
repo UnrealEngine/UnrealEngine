@@ -53,6 +53,7 @@ namespace ERHIFeatureLevel { enum Type : int; }
 namespace MIR
 {
 	class FEmitter;
+	struct FMaterialIRMetadataBuilder;
 	struct FBlock;
 	struct FExtern;
 	struct FExternImpl;

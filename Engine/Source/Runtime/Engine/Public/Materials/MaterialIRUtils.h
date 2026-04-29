@@ -25,6 +25,13 @@ struct FSimpleStringView
 	const TCHAR* operator*() const { return Ptr; }
 };
 
+// Creates a T instance using specified memstack allocator.
+template<typename T>
+T* MemStackAlloc(FMemStackBase& Allocator)
+{
+	return new (Allocator.PushBytes(sizeof(T), alignof(T))) T{};
+}
+
 // Use this to efficiently allocate a temporary array using MemStack, instead
 // of using TArray and going through the global allocator. Only declare local variable
 // of this struct (i.e. do not "new TTemporaryArray")

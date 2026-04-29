@@ -2,11 +2,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/MemStack.h"
 #include "Shader/ShaderTypes.h"
 
 struct FExpressionInput;
 struct FExpressionOutput;
 class UMaterialExpression;
+
+namespace MIR { struct FValue; }
 
 /**
  * @brief A structure that holds reflection information about a material.
@@ -55,11 +58,38 @@ struct FMaterialInsights
 		FName ParameterName;								///< The parameter name
 	};
 
-	/// Array of connection insights.
+	/**
+	* @brief One frame of the subgraph-call chain (material function inlining) under which a
+	* MIR value was emitted.
+	*/
+	struct FValueContextInsight
+	{
+		const FValueContextInsight* Parent{};            ///< Enclosing scope; null at the material root.
+		const UMaterialExpression* SubgraphExpression{}; ///< Expression that declared this scope, e.g. a function call expression.
+	};
+
+	/**
+	* @brief Identifies which UMaterialExpression originated a MIR value and in which
+	* subgraph-call scope. OriginExpression is null for values synthesized by the translator
+	* itself; Context is null when the value was emitted at the material root.
+	*/
+	struct FValueOriginInsight
+	{
+		const UMaterialExpression* OriginExpression{};
+		const FValueContextInsight* Context{};
+	};
+
+	/// Storage of dynamically allocated insight bits.
+	FMemStackBase Allocator;
+
+	/// Expression-to-expression edges recorded during translation.
     TArray<FConnectionInsight> ConnectionInsights;
-	
-	/// Array of parameter allocation insights.
+
+	/// Uniform parameter placements in the preshader buffer.
     TArray<FUniformParameterAllocationInsight> UniformParameterAllocationInsights;
+
+	/// Maps each MIR value to the expression and scope that emitted it.
+	TMultiMap<const MIR::FValue*, const FValueOriginInsight*> ValueOriginInsights;
 
 	/// String of the IR after translation.
 	FString IRString;

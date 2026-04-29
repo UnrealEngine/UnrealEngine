@@ -5,6 +5,7 @@
 #if WITH_EDITOR
 
 #include "Materials/MaterialIRValueAnalyzer.h"
+#include "Materials/MaterialIRMetadataBuilder.h"
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRDebug.h"
 #include "Materials/MaterialIR.h"
@@ -115,6 +116,9 @@ struct FMaterialIRModuleBuilderImpl
 	// IR value emitter used by expression Build() methods.
 	MIR::FEmitter Emitter;
 
+	// Receives translation events and populates the target FMaterialInsights.
+	MIR::FMaterialIRMetadataBuilder MetadataBuilder;
+
 	// Preshader manager for CPU-side uniform expressions.
 	FMaterialIRPreshader Preshader;
 
@@ -191,14 +195,19 @@ struct FMaterialIRModuleBuilderImpl
 		Emitter.Module = Module;
 		Emitter.StaticParameterSet = Builder->StaticParameters;
 		Emitter.SubstrateTranslatorData = &SubstrateTranslatorData;
+		Emitter.MetadataBuilder = &MetadataBuilder;
+		MetadataBuilder.Setup(Builder->TargetInsights);
+
+		// Root scope for values emitted at the material level.
+		RootContext = FSubgraphContext::Create(ContextAllocator, nullptr, nullptr, 0, {});
+		CurrentContext = RootContext;
+		MetadataBuilder.OnSubgraphContextCreated(RootContext, nullptr, nullptr);
+		MetadataBuilder.OnEnteredExpression(nullptr, RootContext);
+
 		Emitter.Initialize();
 
 		// Create an IR value to hold the material attributes aggregate default
 		DefaultMaterialAggregate = Emitter.Aggregate(MaterialAttributesAggregate::Get());
-
-		// Create the root subgraph context
-		RootContext = FSubgraphContext::Create(ContextAllocator, nullptr, nullptr, 0, {});
-		CurrentContext = RootContext;
 
 		// Set the preview input expression
 		PreviewInput.Expression = Builder->PreviewExpression;
@@ -366,6 +375,11 @@ struct FMaterialIRModuleBuilderImpl
 	// Produces the Substrate front material custom output, then re-processes BSDFs for the fully-simplified pass.
 	bool Step_BuildSubstrateFrontMaterialOutput()
 	{
+		// Emissions in this step are synthesized by the translator; attribute them at root.
+		Emitter.Expression = nullptr;
+		CurrentContext = RootContext;
+		MetadataBuilder.OnEnteredExpression(/*OriginExpression*/ nullptr, RootContext);
+		
 		// Helper to retrieve the resolved FrontMaterial IR value via RequestInputValue, which can resolve through subgraph expressions.
 		auto GetFrontMaterialValue = [this]() -> MIR::FValue*
 		{
@@ -472,6 +486,7 @@ struct FMaterialIRModuleBuilderImpl
 		const auto& Top = ExpressionStack.Last();
 		Emitter.Expression = Top.Key;
 		CurrentContext = Top.Value;
+		MetadataBuilder.OnEnteredExpression(Top.Key, Top.Value);
 
 		// If expression is already built in this context, nothing to be done.
 		if (BuiltExpressions.Contains( { Emitter.Expression, CurrentContext }))
@@ -724,6 +739,7 @@ struct FMaterialIRModuleBuilderImpl
 	{
 		FSubgraphContext* Ctx = FSubgraphContext::Create(ContextAllocator, Emitter.Expression, CurrentContext, NumInputs, Outputs, ParameterOwner);
 		SubgraphContexts.Add({Emitter.Expression, CurrentContext}, Ctx);
+		MetadataBuilder.OnSubgraphContextCreated(Ctx, CurrentContext, Emitter.Expression);
 	}
 
 	// Returns the parameter owner of the nearest ancestor subgraph context with a non-global association,
@@ -771,7 +787,7 @@ struct FMaterialIRModuleBuilderImpl
 			if ((BitFieldPage & (1ull << BitFieldPageOffset)) == 0)
 			{
 				BitFieldPage |= (1ull << BitFieldPageOffset);
-				PushConnectionInsight(SubgraphCtx->SubgraphExpression, InputIndex, SubgraphInput->Expression, SubgraphInput->OutputIndex, Result.GetValue()->Type);
+				MetadataBuilder.OnConnection(SubgraphCtx->SubgraphExpression, InputIndex, SubgraphInput->Expression, SubgraphInput->OutputIndex, Result.GetValue()->Type);
 			}
 		}
 
@@ -793,6 +809,11 @@ struct FMaterialIRModuleBuilderImpl
 	// Bridges the expression graph to the shader, assigns built values to material output properties.
 	bool Step_EmitSetMaterialPropertyInstructions()
 	{
+		// Emissions in this step are synthesized by the translator; attribute them at root.
+		Emitter.Expression = nullptr;
+		CurrentContext = RootContext;
+		MetadataBuilder.OnEnteredExpression(nullptr, RootContext);
+
 		// First, if the material is flagged to use the material attributes aggregate, read its value now
 		// so that we can extract its individual attributes later.
 		MIR::FValue* MaterialAttributesValue = nullptr;
@@ -817,7 +838,7 @@ struct FMaterialIRModuleBuilderImpl
 			}
 
 			// Push insight for the MaterialAttributes connection itself so the edge colorizes.
-			PushConnectionInsight(Builder->MaterialInterface->GetMaterial(), (int32)MP_MaterialAttributes, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, MaterialAttributesValue->Type);
+			MetadataBuilder.OnConnection(Builder->MaterialInterface->GetMaterial(), (int32)MP_MaterialAttributes, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, MaterialAttributesValue->Type);
 		}
 
 		for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
@@ -960,7 +981,7 @@ struct FMaterialIRModuleBuilderImpl
 			Emitter.Private_SetMaterialOutput(Property, PropertyValue);
 
 			// Finally, push this connection insight
-			PushConnectionInsight(Builder->MaterialInterface->GetMaterial(), (int32)Property, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, PropertyValue->Type);
+			MetadataBuilder.OnConnection(Builder->MaterialInterface->GetMaterial(), (int32)Property, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, PropertyValue->Type);
 		}
 
 		return Module->IsValid();
@@ -1497,7 +1518,7 @@ struct FMaterialIRModuleBuilderImpl
 		}
 
 		// Dump the module IR to string and store it inside the material insights.
-		Builder->TargetInsights->IRString = MIR::DebugDumpIR(Builder->MaterialInterface->GetFullName(), *Module);
+		Builder->TargetInsights->IRString = MIR::DebugDumpIR(Builder->MaterialInterface->GetFullName(), *Module, Builder->TargetInsights);
 		
 		// Dump the requested debugging information
 		switch (CVarMaterialIRDebugDumpLevel.GetValueOnGameThread())
@@ -1575,30 +1596,11 @@ struct FMaterialIRModuleBuilderImpl
 			MIR::FValue** ValuePtr = OutputValues.Find({Output, Context});
 			if (ValuePtr)
 			{
-				PushConnectionInsight(Expression, It.Index, It->Expression, It->OutputIndex, (*ValuePtr)->Type);
+				MetadataBuilder.OnConnection(Expression, It.Index, It->Expression, It->OutputIndex, (*ValuePtr)->Type);
 			}
 		}
 	}
 	
-	// Adds a connection insight to the MaterialInsights instance, if any.
-	void PushConnectionInsight(const UObject* InputObject, int InputIndex, const UMaterialExpression* OutputExpression, int OutputIndex, MIR::FType Type)
-	{
-		if (!Builder->TargetInsights || Type.IsPoison() || !OutputExpression)
-		{
-			return;
-		}
-
-		FMaterialInsights::FConnectionInsight Insight {
-			.InputObject = InputObject,
-			.OutputExpression = OutputExpression,
-			.InputIndex = InputIndex,
-			.OutputIndex = OutputIndex,
-			.ValueType = Type.ToValueType(),
-		};
-		
-		Builder->TargetInsights->ConnectionInsights.Push(Insight);
-	}
-
 	// Returns whether a material property (e.g. MP_BaseColor) has a value assigned that isn't a constant zero.
 	// Used to determine if a property is being used.
 	bool MaterialPropertyHasNonZeroValue(EMaterialProperty InProperty)

@@ -3659,10 +3659,17 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 		.QualityLevel = InShaderMapId.QualityLevel,
 		.BlendMode = GetBlendMode(),
 		.StaticParameters = &InStaticParameters,
-		.TargetInsights = GetMaterialInterface()->MaterialInsight.Get(),
 		.PreviewExpression = GetMaterialGraphNodePreviewExpression(),
 		.bIsPreviewMaterial = IsPreview(),
 	};
+
+	// If this is a preview material, tell the translator to generate the material insights
+	// metadata for the editor to display additional UI information (e.g. semantic edge
+	// coloring) and other debug facilities.
+	if (IsPreview())
+	{
+		Builder.TargetInsights = GetMaterialInterface()->MaterialInsight.Get();
+	}
 
 	if (!Builder.Build(&Module))
 	{

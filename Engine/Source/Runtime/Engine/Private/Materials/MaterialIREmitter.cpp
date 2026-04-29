@@ -11,6 +11,7 @@
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialIRExtern.h"
+#include "Materials/MaterialIRMetadataBuilder.h"
 #include "Shader/Preshader2.h"
 #include "Shader/ShaderTypes.h"
 #include "MaterialShared.h"
@@ -135,6 +136,16 @@ struct FEmitter::FPrivate
 	{
 		Emitter.Module->AddValue(Value);
 		Emitter.ValueSet.Add(Value);
+		NotifyValueEmitted(Emitter, Value);
+	}
+
+	// Tags the given value with its originating expression for debug dumps.
+	static void NotifyValueEmitted(FEmitter& Emitter, const FValue* Value)
+	{
+		if (Emitter.MetadataBuilder)
+		{
+			Emitter.MetadataBuilder->OnValueEmitted(Value);
+		}
 	}
 };
 
@@ -227,9 +238,11 @@ static FValueRef EmitPrototype(FEmitter& Emitter, FValue& Prototype)
 
 	// Optimization: See if we emitted this value before, and if so, since MIR is SSA, with
 	// instructions having being the equivalent of "pure functions" with no side effects,
-	// simply return the existing value which holds the already computed result.
+	// simply return the existing value which holds the already computed result. Still record
+	// the current scope as an additional origin so the debug dump attributes the reuse.
 	if (FValue* Existing = FEmitter::FPrivate::FindValue(Emitter, &Prototype))
 	{
+		FEmitter::FPrivate::NotifyValueEmitted(Emitter, Existing);
 		return Existing;
 	}
 

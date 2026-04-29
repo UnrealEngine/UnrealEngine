@@ -1009,6 +1009,9 @@ private:
 	// calculations.
 	TSet<FValue*, FValueKeyFuncs> ValueSet{};
 
+	// Receives translation events so the FMaterialInsights can be populated alongside emission.
+	FMaterialIRMetadataBuilder* MetadataBuilder{};
+
 	// Key funcs for deduplicating HLSL functions by content.
 	struct FFunctionHLSLKeyFuncs : DefaultKeyFuncs<const FFunctionHLSL*>
 	{

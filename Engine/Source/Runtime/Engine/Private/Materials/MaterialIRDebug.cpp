@@ -5,7 +5,9 @@
 #include "Materials/MaterialIR.h"
 #include "Materials/MaterialIRTypes.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
+#include "Materials/MaterialInsights.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "Engine/Texture.h"
@@ -235,6 +237,18 @@ struct FDebugDumpIRState
 	// Stage we're currently emitting to.
 	MIR::EStage CurrentStage{};
 
+	// Material name, displayed as the root of the subgraph-call chain in metadata lines.
+	FStringView MaterialName{};
+
+	// Source of value origin information. When null, metadata rendering is skipped.
+	const FMaterialInsights* Insights{};
+
+	// Distinct origin nodes referenced by the emitted !N tags, in !N order.
+	TArray<const FMaterialInsights::FValueOriginInsight*> ValueOriginsList{};
+
+	// ValueOrigin tag (!N) assigned to each origin; equal origins share a tag.
+	TMap<const FMaterialInsights::FValueOriginInsight*, int32> ValueOriginToIndex{};
+
 	// Prints a block of instructions to `Out`. Indentation indicates how many levels of indentation to put
 	// to the left of printed instruction.
 	void AppendBlock(const FBlock& Block, int32 Indentation)
@@ -303,6 +317,8 @@ struct FDebugDumpIRState
 			// Dump the instruction properties.
 			AppendInstructionProperties(Instr);
 			Out.Appendf(TEXT(" <Users=%d>"), Instr->Linkage[CurrentEntryPointIndex].NumUsers);
+
+			AppendValueOriginTag(Instr);
 
 			Out.Append(TEXT("\n"));
 		}
@@ -531,6 +547,30 @@ struct FDebugDumpIRState
 			Offset += WordsToPrint;
 		}
 	}
+	
+	// Appends a !N tag for each origin associated with this instruction.
+	void AppendValueOriginTag(const FInstruction* Instr)
+	{
+		if (!Insights)
+		{
+			return;
+		}
+
+		TArray<const FMaterialInsights::FValueOriginInsight*, TInlineAllocator<4>> Origins;
+		Insights->ValueOriginInsights.MultiFind(static_cast<const FValue*>(Instr), Origins);
+
+		for (const FMaterialInsights::FValueOriginInsight* Origin : Origins)
+		{
+			int32 Id;
+			if (!MIR::Find(ValueOriginToIndex, Origin, Id))
+			{
+				Id = ValueOriginsList.Num();
+				ValueOriginsList.Add(Origin);
+				ValueOriginToIndex.Add(Origin, Id);
+			}
+			Out.Appendf(TEXT(" !%d"), Id);
+		}
+	}
 
 	// Prints the parameter recap section.
 	void DumpReferencedParameters()
@@ -609,8 +649,6 @@ struct FDebugDumpIRState
 			Out.Append(Instruction);
 			Out.Append(TEXT("\n"));
 		}
-
-		Out.Append(TEXT("\n"));
 	}
 
 	void DumpFunctionHLSLs()
@@ -635,14 +673,100 @@ struct FDebugDumpIRState
 			}
 		}
 	}
+	
+	// Prints the metadata recap: per !N, the origin expression and a bulleted context chain
+	// from the root material down to the innermost subgraph scope.
+	void DumpValueOriginMetadata()
+	{
+		if (ValueOriginsList.IsEmpty())
+		{
+			return;
+		}
+
+		Out.Append(TEXT("\n; Value origin\n"));
+		for (int32 Id = 0; Id < ValueOriginsList.Num(); ++Id)
+		{
+			const FMaterialInsights::FValueOriginInsight& Origin = *ValueOriginsList[Id];
+
+			// Header: the originating expression, or a placeholder for translator-synthesized values.
+			if (Origin.OriginExpression)
+			{
+				Out.Appendf(TEXT("!%d = \""), Id);
+
+				// Print the expression name
+				TArray<FString> Captions;
+				Origin.OriginExpression->GetCaption(Captions);
+				if (Captions.IsEmpty())
+				{
+					Out.Append(Origin.OriginExpression->GetClass()->GetName());
+				}
+				else
+				{
+					for (int32 i = 0; i < Captions.Num(); ++i)
+					{
+						if (i > 0) { Out.Append(TEXT(" ")); }
+						Out.Append(Captions[i]);
+					}
+				}
+
+				Out.Append(TEXT("\" "));
+				Out.Append(Origin.OriginExpression->GetClass()->GetName());
+				Out.Appendf(TEXT(" \"0x%p\"\n"), Origin.OriginExpression);
+			}
+			else
+			{
+				Out.Appendf(TEXT("!%d = <builder-internal>\n"), Id);
+			}
+
+			// Root of every chain is the material itself.
+			Out.Appendf(TEXT("     | %.*s\n"), MaterialName.Len(), MaterialName.GetData());
+
+			// Subgraph scopes, outermost first.
+			for (const FMaterialInsights::FValueContextInsight* Ctx = Origin.Context; Ctx; Ctx = Ctx->Parent)
+			{
+				const UMaterialExpression* SubExpr = Ctx->SubgraphExpression;
+
+				Out.Append(TEXT("     | "));
+
+				if (!SubExpr)
+				{
+					Out.Append(TEXT("<null>\n"));
+					continue;
+				}
+
+				// Prints the context. Example: "Multiply" MaterialExpressionMultiply "0x00007FFEDEADBEEF"
+				Out.Append(TEXT("\""));
+				TArray<FString> Captions;
+				SubExpr->GetCaption(Captions);
+				if (Captions.IsEmpty())
+				{
+					Out.Append(SubExpr->GetClass()->GetName());
+				}
+				else
+				{
+					for (int32 i = 0; i < Captions.Num(); ++i)
+					{
+						if (i > 0) { Out.Append(TEXT(" ")); }
+						Out.Append(Captions[i]);
+					}
+				}
+
+				Out.Append(TEXT("\" "));
+				Out.Append(SubExpr->GetClass()->GetName());
+				Out.Appendf(TEXT(" \"0x%p\"\n"), SubExpr);
+			}
+		}
+	}
 };
 
-FString DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module)
+FString DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module, const FMaterialInsights* Insights)
 {
 	FDebugDumpIRState State{};
 	State.Module = &Module;
+	State.MaterialName = MaterialName;
+	State.Insights = Insights;
 	State.Out.Append(TEXT("; Material IR module dump.\n"));
-	State.Out.Appendf(TEXT(";    Material: %s\n"), MaterialName.GetData());
+	State.Out.Appendf(TEXT(";    Material: %.*s\n"), MaterialName.Len(), MaterialName.GetData());
 
 	// Dump the IR instructions in the root block.
 	static const TCHAR* Header = TEXT("; Material \"%s\" translated IR dump\n\n");
@@ -660,6 +784,7 @@ FString DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module)
 	State.DumpReferencedParameters();
 	State.DumpPreshader();
 	State.DumpFunctionHLSLs();
+	State.DumpValueOriginMetadata();
 	return State.Out;
 }
 
