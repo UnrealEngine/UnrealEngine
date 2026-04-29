@@ -320,6 +320,7 @@ FTedsOutlinerImpl::FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, IScene
 	, SceneOutlinerMode(InMode)
 	, SceneOutliner(InParams.SceneOutliner)
 	, bHybridMode(bInHybridMode)
+	, ExpansionStateBridge(InParams.ExpansionStateBridge)
 {
 	// Initialize the TEDS constructs
 	using namespace UE::Editor::DataStorage;
@@ -918,6 +919,11 @@ int32 FTedsOutlinerImpl::GetTotalRowCount() const
 		return FinalCombinedRowNode->GetRows().Num() + ForceShownParentRows.Num();
 	}
 	return 0;
+}
+
+const FTedsOutlinerExpansionStateBridge& FTedsOutlinerImpl::GetExpansionStateBridge() const
+{
+	return ExpansionStateBridge;
 }
 
 void FTedsOutlinerImpl::CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& OutItems, ISceneOutlinerMode* InMode)

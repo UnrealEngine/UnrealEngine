@@ -13,6 +13,7 @@
 #include "Columns/TedsOutlinerColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 
 
@@ -30,7 +31,10 @@ FTedsOutlinerTreeItem::FTedsOutlinerTreeItem(const DataStorage::RowHandle& InRow
 	, RowHandle(InRowHandle)
 	, TedsOutlinerImpl(InTedsOutlinerImpl)
 {
-	
+	if (const TSharedPtr<const FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
+	{
+		Flags.bIsExpanded = TedsOutlinerImplPin->GetExpansionStateBridge().GetExpansionState(RowHandle);
+	}
 }
 
 bool FTedsOutlinerTreeItem::IsValid() const
@@ -139,6 +143,14 @@ void FTedsOutlinerTreeItem::GenerateContextMenu(UToolMenu* Menu, SSceneOutliner&
 		{
 			Column->OnCreateContextMenu.Execute(Menu, Outliner);
 		}
+	}
+}
+
+void FTedsOutlinerTreeItem::OnExpansionChanged()
+{
+	if (TSharedPtr<const FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
+	{
+		TedsOutlinerImplPin->GetExpansionStateBridge().SetExpansionState(RowHandle, Flags.bIsExpanded);
 	}
 }
 

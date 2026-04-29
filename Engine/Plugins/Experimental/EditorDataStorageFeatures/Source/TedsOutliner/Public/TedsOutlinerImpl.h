@@ -143,6 +143,13 @@ protected:
 	// array and ColumnParams map are never mutated when a column is excluded.
 	TSet<TWeakObjectPtr<const UScriptStruct>> ExcludedColumns;
 };
+	
+UE_EXPERIMENTAL(5.8, "This struct is a temporary bridge for expansion state introp until we have persistent expansion state in TEDS")
+struct FTedsOutlinerExpansionStateBridge
+{
+	TFunction<bool(RowHandle)> GetExpansionState;
+	TFunction<void(RowHandle, bool)> SetExpansionState;
+};
 
 struct FTedsOutlinerParams
 {
@@ -174,6 +181,9 @@ struct FTedsOutlinerParams
 
 	// Delegate called before the default double-click behavior. Return true if handled.
 	FOnOutlinerItemDoubleClick OnItemDoubleClick;
+	
+	// Expansion state bridge (temporary)
+	FTedsOutlinerExpansionStateBridge ExpansionStateBridge;
 
 	// Delegate used by the SSceneOutliner to decide whether to populate
 	FOnCanPopulate OnCanPopulate;
@@ -305,6 +315,8 @@ public:
 	UE_API void IncludeExcludeColumns(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> IncludedColumns, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ExcludedColumns);
 
 	UE_API int32 GetTotalRowCount() const;
+	
+	UE_API const FTedsOutlinerExpansionStateBridge& GetExpansionStateBridge() const;
 
 protected:
 	
@@ -454,6 +466,9 @@ protected:
 
 	// Whether this is a hybrid outliner, i.e it is displaying TEDS rows and some non-TEDS items
 	bool bHybridMode;
+	
+	// Expansion state bridge (temporary)
+	FTedsOutlinerExpansionStateBridge ExpansionStateBridge;
 };
 } // namespace UE::Editor::Outliner
 
