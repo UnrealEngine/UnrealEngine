@@ -208,6 +208,7 @@ public:
 	virtual FLinearColor GetWorldCentricTabColorScale() const override;
 
 	/** ICustomizableObjectInstanceEditor interface */
+	virtual FEditorModeTools* GetEditorModeTools() override;
 	virtual UCustomizableObjectInstance* GetPreviewInstance() override;
 	virtual void RefreshTool() override;
 	virtual TSharedPtr<SCustomizableObjectEditorViewportTabBody> GetViewport() override;

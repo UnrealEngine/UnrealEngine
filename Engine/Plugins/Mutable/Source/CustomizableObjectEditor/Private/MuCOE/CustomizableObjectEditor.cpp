@@ -222,6 +222,10 @@ void FCustomizableObjectEditor::InitCustomizableObjectEditor(const EToolkitMode:
 	ObjectDetailsView = PropPlugin.CreateDetailView( DetailsViewArgs );
 	CustomizableInstanceDetailsView = PropPlugin.CreateDetailView( DetailsViewArgs );
 
+	// Create EditorModeManager before viewport construction so viewport clients
+	// receive the editor's ModeTools instead of creating their own.
+	CreateEditorModeManager();
+
 	// Viewport Panel
 	Viewport = SNew(SCustomizableObjectEditorViewportTabBody).CustomizableObjectEditor(SharedThis(this));
 	Viewport->SetCustomizableObject(CustomizableObject);
@@ -1719,6 +1723,12 @@ const UObject* FCustomizableObjectEditor::GetObjectBeingEdited()
 	return (*GetObjectsCurrentlyBeingEdited())[0];
 }
 
+FEditorModeTools* FCustomizableObjectEditor::GetEditorModeTools()
+{
+	// EditorModeManager may not be created yet during early widget construction
+	// (viewport is built in InitCustomizableObjectEditor before InitAssetEditor calls CreateEditorModeManager)
+	return EditorModeManager.IsValid() ? EditorModeManager.Get() : nullptr;
+}
 
 void FCustomizableObjectEditor::OnPostCompile()
 {
