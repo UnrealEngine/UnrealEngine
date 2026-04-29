@@ -2,13 +2,15 @@
 
 #pragma once
 
-#include "IDetailCustomization.h"
+#include "CompositeLayerCustomization.h"
 
+class IDetailLayoutBuilder;
 class SCompositePassTreePanel;
+
 /**
  * Customization for the composite scene capture layer, primary for displaying a custom widget for picking actors
  */
-class FCompositeLayerSceneCaptureCustomization : public IDetailCustomization
+class FCompositeLayerSceneCaptureCustomization : public FCompositeLayerCustomization
 {
 public:
 	/** Makes a new instance of the details customization */
@@ -19,16 +21,14 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 	// End of IDetailCustomization interface
 
-	/** Gets whether the specified object is one of the objects being customized by this details panel customization */
-	bool IsCustomizingObject(UObject* InObject) const;
+	// ICompositeLayerPassPanelHost
+	virtual TSharedPtr<SCompositePassTreePanel> GetPassPanelWidget() const override;
+	virtual bool IsCustomizingObject(UObject* InObject) const override;
 
-	/** Gets the pass panel widget the details panel is displaying */
-	TSharedPtr<SCompositePassTreePanel> GetPassPanelWidget() const;
-	
 private:
 	/** Raised when the custom widgets' layout size may have changed */
 	void OnLayoutSizeChanged();
-	
+
 private:
 	TWeakPtr<IDetailLayoutBuilder> CachedDetailBuilder;
 	TWeakPtr<SCompositePassTreePanel> PassPanel;

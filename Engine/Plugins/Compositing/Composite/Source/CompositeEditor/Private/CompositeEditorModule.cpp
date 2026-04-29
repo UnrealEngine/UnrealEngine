@@ -30,8 +30,8 @@
 #include "Customizations/CompositeActorCustomization.h"
 #include "Customizations/CompositeViewProjectionComponentCustomization.h"
 #include "Customizations/CompositeLayerBaseCustomization.h"
-#include "Customizations/CompositeLayerPassesCustomization.h"
 #include "Customizations/CompositeLayerPlateCustomization.h"
+#include "Customizations/CompositeLayerSimplePassesCustomization.h"
 #include "Customizations/CompositeLayerSceneCaptureCustomization.h"
 #include "Customizations/CompositeLayerPlanarReflectionCustomization.h"
 #include "Customizations/CompositeLayerShadowReflectionCustomization.h"
@@ -265,12 +265,12 @@ void FCompositeEditorModule::RegisterCustomizations()
 
 	PropertyModule.RegisterCustomClassLayout(
 		UCompositeLayerMainRender::StaticClass()->GetFName(),
-		FOnGetDetailCustomizationInstance::CreateStatic(&TCompositeLayerPassesCustomization<UCompositeLayerMainRender>::MakeInstance)
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerSimplePassesCustomization::MakeInstance)
 	);
 
 	PropertyModule.RegisterCustomClassLayout(
 		UCompositeLayerProcessing::StaticClass()->GetFName(),
-		FOnGetDetailCustomizationInstance::CreateStatic(&TCompositeLayerPassesCustomization<UCompositeLayerProcessing>::MakeInstance)
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerSimplePassesCustomization::MakeInstance)
 	);
 
 	PropertyModule.RegisterCustomClassLayout(

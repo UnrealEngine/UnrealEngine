@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "IDetailCustomization.h"
+#include "CompositeLayerCustomization.h"
 #include "AssetRegistry/AssetData.h"
 #include "Materials/Material.h"
 #include "UObject/SoftObjectPtr.h"
@@ -11,6 +11,7 @@
 
 class SWidget;
 class IDetailPropertyRow;
+class IDetailLayoutBuilder;
 class IPropertyHandle;
 class SCompositeActorPickerTable;
 class SCompositePassTreePanel;
@@ -19,7 +20,7 @@ class FMenuBuilder;
 /**
  * Customization for the composite plate layer, primary for displaying a custom widget for passes and composite meshes
  */
-class FCompositeLayerPlateCustomization : public IDetailCustomization
+class FCompositeLayerPlateCustomization : public FCompositeLayerCustomization
 {
 public:
 	/** Makes a new instance of the details customization */
@@ -30,8 +31,10 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 	// End of IDetailCustomization interface
 
-	bool IsCustomizingObject(UObject* InObject) const;
-	TSharedPtr<SCompositePassTreePanel> GetPassPanelWidget() const;
+	// ICompositeLayerPassPanelHost
+	virtual TSharedPtr<SCompositePassTreePanel> GetPassPanelWidget() const override;
+	virtual bool IsCustomizingObject(UObject* InObject) const override;
+
 	TSharedPtr<SCompositeActorPickerTable> GetCompositeMeshPickerWidget() const;
 	
 private:
