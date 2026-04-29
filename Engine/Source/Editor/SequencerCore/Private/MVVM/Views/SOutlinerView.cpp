@@ -136,6 +136,14 @@ void SOutlinerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 		UpdatePhysicalGeometry(true);
 		bRefreshPhysicalGeometry = false;
 	}
+
+	if (bWasPendingRefresh && TrackArea)
+	{
+		// Rows retired by the generation pass that just ran in STreeView::Tick may
+		// have dropped the last strong reference to their track lanes. Remove the
+		// resulting empty slots from the track area so they don't accumulate.
+		TrackArea->PurgeDeadTrackSlots();
+	}
 }
 
 TSharedPtr<FOutlinerViewModel> SOutlinerView::GetOutlinerModel() const
@@ -913,7 +921,12 @@ void SOutlinerView::Refresh()
 		STreeView::OnExpansionChanged.BindSP(this, &SOutlinerView::OnExpansionChanged);
 	}
 
-	RebuildList();
+	// Run an incremental generation pass on the next tick rather than discarding every
+	// row widget. The pass reuses rows whose models are still present and retires the
+	// rest, which keeps section widgets, keys, decoration backgrounds, and column key
+	// editors painted continuously when the tree is refreshed for state-only changes
+	// such as toggling mute, solo, or deactivate.
+	RequestListRefresh();
 
 	for (TSharedPtr<SOutlinerView> PinnedTreeView : PinnedTreeViews)
 	{

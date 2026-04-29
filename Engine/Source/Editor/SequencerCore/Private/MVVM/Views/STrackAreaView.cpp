@@ -156,6 +156,25 @@ void STrackAreaView::Empty()
 	Children.Empty();
 }
 
+void STrackAreaView::PurgeDeadTrackSlots()
+{
+	for (auto It = TrackSlots.CreateIterator(); It; ++It)
+	{
+		if (!It.Value().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	for (int32 ChildIndex = Children.Num() - 1; ChildIndex >= 0; --ChildIndex)
+	{
+		if (!Children[ChildIndex].TrackLane.IsValid())
+		{
+			Children.RemoveAt(ChildIndex);
+		}
+	}
+}
+
 void STrackAreaView::AddTrackSlot(const TViewModelPtr<IOutlinerExtension>& InModel, const TSharedPtr<STrackLane>& InSlot)
 {
 	TrackSlots.Add(InModel, InSlot);
@@ -199,6 +218,7 @@ void STrackAreaView::OnArrangeChildren( const FGeometry& AllottedGeometry, FArra
 		{
 			continue;
 		}
+
 
 		const float PhysicalPosition = PinnedTrackLane->GetVerticalPosition();
 		const FMargin Padding(0, PhysicalPosition, 0, 0);
