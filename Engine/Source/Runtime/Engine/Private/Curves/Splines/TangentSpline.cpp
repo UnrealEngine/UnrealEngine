@@ -1671,57 +1671,56 @@ bool FTangentSpline::ValidateRotScale(bool bValidateParameterMapping) const
 	const TCHAR* OwnerName = GetDebugOwnerNameForLog();
 	bool bValid = true;
 
-	// Validate child existence
-	UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotSpline = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
-	UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleSpline = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
-	if (!RotSpline || !ScaleSpline)
-	{
-		UE_LOGF(LogTangentSpline, Warning, "%ls: FTangentSpline: Missing rotation or scale attribute channel", OwnerName);
-		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
-		return false;
-	}
+	// Missing channels are not an error -- consumers may strip Rotation/Scale for perf. Validate
+	// each present channel independently so a missing one doesn't mask a real problem in the other.
+	using FRotationChannel = UE::Geometry::Spline::TTangentBezierSpline<FQuat>;
+	using FScaleChannel    = UE::Geometry::Spline::TTangentBezierSpline<FVector>;
+	FRotationChannel* RotSpline   = GetTypedAttributeChannel<FRotationChannel>(RotationAttrName);
+	FScaleChannel*    ScaleSpline = GetTypedAttributeChannel<FScaleChannel>(ScaleAttrName);
 
-	// Validate number of points
 	const int32 NumControlPoints = GetNumberOfPoints();
-	const int32 NumRotPoints = RotSpline->GetNumPoints();
-	const int32 NumScalePoints = ScaleSpline->GetNumPoints();
-	if (NumControlPoints != NumRotPoints || NumControlPoints != NumScalePoints)
+
+	if (RotSpline)
 	{
-		UE_LOGF(LogTangentSpline, Warning, "%ls: FTangentSpline point count mismatch: Position=%d Rotation=%d Scale=%d",
-			OwnerName, NumControlPoints, NumRotPoints, NumScalePoints);
-		bValid = false;
+		const int32 NumRotPoints = RotSpline->GetNumPoints();
+		bValid &= ensureMsgf(NumControlPoints == NumRotPoints,
+			TEXT("%s: FTangentSpline rotation point count mismatch: Position=%d Rotation=%d"),
+			OwnerName, NumControlPoints, NumRotPoints);
 	}
 
-	// Optionally validate control point -> attr point mapping (expensive, CVar gated)
+	if (ScaleSpline)
+	{
+		const int32 NumScalePoints = ScaleSpline->GetNumPoints();
+		bValid &= ensureMsgf(NumControlPoints == NumScalePoints,
+			TEXT("%s: FTangentSpline scale point count mismatch: Position=%d Scale=%d"),
+			OwnerName, NumControlPoints, NumScalePoints);
+	}
+
+	// Optionally validate control point -> attr point mapping (expensive, CVar gated).
 	if (bValidateParameterMapping && UE::Spline::GValidateRotScale)
 	{
 		for (int32 i = 0; i < NumControlPoints; i++)
 		{
-			float InternalParam = GetSpline().GetParameter(i);
+			const float InternalParam = GetSpline().GetParameter(i);
 
-			float ExpectedRotParam = MapParameterToChildSpace(RotationAttrName, InternalParam);
-			float ActualRotParam = RotSpline->GetParameter(i);
-			if (!FMath::IsNearlyEqual(ExpectedRotParam, ActualRotParam, UE_KINDA_SMALL_NUMBER))
+			if (RotSpline && i < RotSpline->GetNumPoints())
 			{
-				UE_LOGF(LogTangentSpline, Warning, "%ls: FTangentSpline: Rotation parameter mismatch at index %d (expected %f, actual %f)",
+				const float ExpectedRotParam = MapParameterToChildSpace(RotationAttrName, InternalParam);
+				const float ActualRotParam   = RotSpline->GetParameter(i);
+				bValid &= ensureMsgf(FMath::IsNearlyEqual(ExpectedRotParam, ActualRotParam, UE_KINDA_SMALL_NUMBER),
+					TEXT("%s: FTangentSpline rotation parameter mismatch at index %d (expected %f, actual %f)"),
 					OwnerName, i, ExpectedRotParam, ActualRotParam);
-				bValid = false;
 			}
 
-			float ExpectedScaleParam = MapParameterToChildSpace(ScaleAttrName, InternalParam);
-			float ActualScaleParam = ScaleSpline->GetParameter(i);
-			if (!FMath::IsNearlyEqual(ExpectedScaleParam, ActualScaleParam, UE_KINDA_SMALL_NUMBER))
+			if (ScaleSpline && i < ScaleSpline->GetNumPoints())
 			{
-				UE_LOGF(LogTangentSpline, Warning, "%ls: FTangentSpline: Scale parameter mismatch at index %d (expected %f, actual %f)",
+				const float ExpectedScaleParam = MapParameterToChildSpace(ScaleAttrName, InternalParam);
+				const float ActualScaleParam   = ScaleSpline->GetParameter(i);
+				bValid &= ensureMsgf(FMath::IsNearlyEqual(ExpectedScaleParam, ActualScaleParam, UE_KINDA_SMALL_NUMBER),
+					TEXT("%s: FTangentSpline scale parameter mismatch at index %d (expected %f, actual %f)"),
 					OwnerName, i, ExpectedScaleParam, ActualScaleParam);
-				bValid = false;
 			}
 		}
-	}
-
-	if (!bValid)
-	{
-		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 	}
 
 	return bValid;
