@@ -696,13 +696,7 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetBody()
 	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
 	BodyState->Reset();
 
-	FSharedBuffer BodyStateData;
-	BodyState->Serialize(BodyStateData);
-	MetaHumanCharacter->SetBodyTargetPoseStateData(GetTargetMeshKey(), BodyStateData);
-
-	TArray<float> FaceModelCoefficients;
-	FaceState->GetFaceModelCoefficients(FaceModelCoefficients);
-	MetaHumanCharacter->SetFaceModelCoefficientsAtTargetPose(GetTargetMeshKey(), FaceModelCoefficients);
+	OwnerTool->SetTargetPoseData(BodyState, FaceState);
 
 	Subsystem->CommitBodyState(MetaHumanCharacter, BodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
 	TUniquePtr<FMetaHumanCharacterEditorStateCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorStateCommandChange>(
@@ -734,6 +728,8 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetHead()
 	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
 	FaceState->Reset();
 	Subsystem->CommitFaceState(MetaHumanCharacter, FaceState);
+	
+	OwnerTool->SetTargetPoseData(BodyState, FaceState);
 
 	TUniquePtr<FMetaHumanCharacterEditorStateCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorStateCommandChange>(
 			OwnerTool->GetToolManager(),
@@ -1343,6 +1339,19 @@ void UMetaHumanCharacterEditorMeshImportTool::SetShowAPose(bool bSetToAPose)
 
 	Subsystem->ApplyBodyState(MetaHumanCharacter, BodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
 	Subsystem->ApplyFaceState(MetaHumanCharacter, FaceState);
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::SetTargetPoseData(TSharedRef<FMetaHumanCharacterBodyIdentity::FState> InBodyState, TSharedRef<FMetaHumanCharacterIdentity::FState> InFaceState)
+{
+	FMetaHumanCharacterTargetMeshKey TargetMeshKey = MeshImportProperties->GetTargetMeshKey();
+	FSharedBuffer BodyStateData;
+	InBodyState->Serialize(BodyStateData);
+	MetaHumanCharacter->SetBodyTargetPoseStateData(TargetMeshKey, BodyStateData);
+
+	TArray<float> FaceModelCoefficients;
+	InFaceState->GetFaceModelCoefficients(FaceModelCoefficients);
+	MetaHumanCharacter->SetFaceModelCoefficientsAtTargetPose(TargetMeshKey, FaceModelCoefficients);
+	MetaHumanCharacter->MarkPackageDirty();
 }
 
 void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InPropertySet, FProperty* InProperty)
