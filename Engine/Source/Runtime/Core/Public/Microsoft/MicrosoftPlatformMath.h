@@ -84,31 +84,17 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 
 	#pragma intrinsic(_BitScanReverse64)
 
-	static constexpr inline uint64 FloorLog2_64(uint64 Value)
+	static inline uint64 FloorLog2_64(uint64 Value)
 	{
-		UE_IF_CONSTEVAL
-		{
-			return FGenericPlatformMath::FloorLog2_64(Value);
-		}
-		else
-		{
-			unsigned long BitIndex;
-			return _BitScanReverse64(&BitIndex, Value) ? BitIndex : 0;
-		}
+		unsigned long BitIndex;
+		return _BitScanReverse64(&BitIndex, Value) ? BitIndex : 0;
 	}
 
-	static constexpr inline uint64 FloorLog2NonZero_64(uint64 Value)
+	static inline uint64 FloorLog2NonZero_64(uint64 Value)
 	{
-		UE_IF_CONSTEVAL
-		{
-			return FGenericPlatformMath::FloorLog2NonZero_64(Value);
-		}
-		else
-		{
-			unsigned long BitIndex = 0;
-			_BitScanReverse64(&BitIndex, Value);
-			return BitIndex;
-		}
+		unsigned long BitIndex = 0;
+		_BitScanReverse64(&BitIndex, Value);
+		return BitIndex;
 	}
 
 	static inline uint64 CeilLogTwo64(uint64 Arg)

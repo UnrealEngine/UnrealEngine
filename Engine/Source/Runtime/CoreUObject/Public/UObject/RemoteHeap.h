@@ -2,7 +2,6 @@
 #pragma once
 #include "CoreTypes.h"
 #include "AutoRTFM.h"
-#include "HAL/PlatformMath.h"
 #include "UObject/RemoteExecutor.h"
 #include "RemoteHeap.generated.h"
 
@@ -21,13 +20,11 @@ extern TDelegate<void(uint64 /*Address*/, FRemoteServerId /*ExpectedOwner*/,
 	RemoteHeapRequestLineReadDelegate;
 
 // Requests a cache line for exclusive (write) access
-// HasDataAtVersion: the line version the requester currently holds; 0 means
-// the requester has no data. An ack-server must send the line data iff its
-// LocalLineVersion > HasDataAtVersion. Line versions start at 1 (see the
-// allocator), so 0 is an unambiguous "no data" sentinel.
+// bNeedsData: true if the requester needs the line data (Remote -> Exclusive),
+// false if the requester already has a Shared copy (Shared -> Exclusive)
 extern TDelegate<void(uint64 /*Address*/, FRemoteServerId /*ExpectedOwner*/,
 	FRemoteWorkPriority /*Priority*/, FRemoteServerId /*Destination*/,
-	uint64 /*HasDataAtVersion*/)>
+	bool /*bNeedsData*/)>
 	RemoteHeapRequestLineExclusiveDelegate;
 
 // Acknowledge eviction of a cache line for exclusive request
@@ -44,20 +41,12 @@ extern TDelegate<void(uint64 /*Address*/, FRemoteServerId /*Destination*/)>
 	RemoteHeapNotifyLineDeallocatedDelegate;
 
 const uint64 RemoteHeapSizePerServer = 0x0000000400000000ull; // 16GiB
-constexpr uint64 RemoteHeapLineSize = 128;
 
-class FRemoteHeapBuddyAllocator
+struct FRemoteHeapAllocatorOverride
 {
-	static constexpr int32 MinBlockSizeLog2 = (int32)FPlatformMath::FloorLog2_64(RemoteHeapLineSize);
-	static constexpr int32 OrderCount = (int32)FPlatformMath::FloorLog2_64(RemoteHeapSizePerServer) - MinBlockSizeLog2 + 1;
-
-	uint64 Base = 0;
-	TArray<uint64> FreeBitmaps[OrderCount];
-
-public:
-	void SetBase(uint64 InBase);
-	uint64 Allocate(uint64 Size);
-	void Free(uint64 Address, uint64 Size);
+	void* (*Allocate)(void* Context, size_t Size) = nullptr;
+	void  (*Deallocate)(void* Context, void* Ptr) = nullptr;
+	void* Context = nullptr;
 };
 
 enum class ERemoteHeapLineState : uint8
@@ -66,17 +55,6 @@ enum class ERemoteHeapLineState : uint8
 	Shared,
 	Remote,
 };
-
-inline const TCHAR* LexToString(ERemoteHeapLineState State)
-{
-	switch (State)
-	{
-	case ERemoteHeapLineState::Exclusive: return TEXT("Exclusive");
-	case ERemoteHeapLineState::Shared:    return TEXT("Shared");
-	case ERemoteHeapLineState::Remote:    return TEXT("Remote");
-	default:                              return TEXT("Unknown");
-	}
-}
 
 struct SRemoteHeapLineData
 {
@@ -94,21 +72,6 @@ struct SRemoteHeapLineEntry : SRemoteHeapLineData
 	uint64 AllocationSize = 0;
 };
 
-struct FRemoteHeapSpeculativeLine
-{
-	static constexpr int32 NumMaskWords = (RemoteHeapLineSize + 63) / 64;
-
-	uint64 Address = 0;
-	TArray<uint8> Data;
-	uint64 WrittenMask[NumMaskWords] = {};
-
-	// Sets the bits in WrittenMask covering bytes [Offset, Offset+Count). Count > 0.
-	void MarkBytesWritten(uint64 Offset, uint64 Count);
-
-	// Returns true iff every bit covering bytes [Offset, Offset+Count) is set. Count > 0.
-	bool TestAllBytesWritten(uint64 Offset, uint64 Count) const;
-};
-
 class FRemoteHeapRequest
 {
 public:
@@ -117,15 +80,8 @@ public:
 
 	TMap<uint64, ERemoteHeapLineState> RequestedLines;
 
-	// Exclusive heap lines copied here for mutation. Also receives Shared lines
-	// promoted speculatively (in which case bHasSpeculativeWrites is set).
-	TMap<uint64, SRemoteHeapLineData> LocalMutatedLines;
-
-	// Lines written speculatively because we did not have Exclusive and don't
-	// have any of the line data. Reads of bytes not set in WrittenMask abort.
-	TMap<uint64, FRemoteHeapSpeculativeLine> LocalSpeculativeMutatedLines;
-
-	bool bHasSpeculativeWrites = false;
+	// can only copy Exclusive heap lines here
+	TArray<SRemoteHeapLineData> LocalMutatedLines;
 };
 
 class FRemoteHeapOutgoingLineRequest
@@ -135,16 +91,16 @@ public:
 	FRemoteServerId DestinationServerId;
 	FRemoteWorkPriority RequestPriority;
 	ERemoteHeapLineState RequestedAccess;
-	uint64 HasDataAtVersion = 0;
+	bool bNeedsData = false;
 
 	FString ToString() const
 	{
-		return FString::Format(TEXT("[address %llx dest %s %s %s has-data-v%llu]"),
+		return FString::Format(TEXT("[address %llx dest %s %s %s%s]"),
 			{Address,
 			*DestinationServerId.ToString(),
 			*RequestPriority.ToString(),
 			RequestedAccess == ERemoteHeapLineState::Exclusive ? TEXT("exclusive") : TEXT("read"),
-			HasDataAtVersion});
+			bNeedsData ? TEXT(" needs-data") : TEXT("")});
 	}
 };
 
@@ -188,9 +144,9 @@ class FRemoteHeap : public FRemoteSubsystem<FRemoteHeap, FRemoteHeapRequest>
 {
 	using FRemoteSubsystem::FRemoteSubsystem;
 
-	FRemoteHeapBuddyAllocator BuddyAllocator;
+	FRemoteHeapAllocatorOverride* AllocatorOverride = nullptr; // non-owning, must outlive this heap
 
-	TMap<uint64, SRemoteHeapLineEntry> HeapLines;
+	TArray<SRemoteHeapLineEntry> HeapLines;
 
 	// this is a list of heap lines that we have locally that 
 	// other servers are asking for
@@ -201,7 +157,7 @@ class FRemoteHeap : public FRemoteSubsystem<FRemoteHeap, FRemoteHeapRequest>
 	TArray<FRemoteHeapLineRequest> PendingLineRequests;
 
 	void NotifyIndividualRequestsDeallocated(const TArray<FRemoteHeapOutgoingLineRequest>& IndividualRequests);
-	void ForwardIndividualRequests(FRemoteServerId DestinationServer, const TArray<FRemoteHeapOutgoingLineRequest>& IndividualRequests);
+	void ForwardIndividualRequests(FRemoteServerId DestinationServer, const TArray<FRemoteHeapOutgoingLineRequest>& IndividualRequests, bool bForceNeedsData);
 
 	enum class ELineRequestAction { Consumed, Advance, Retry };
 	SRemoteHeapLineEntry* FindHeapLine(uint64 Address);
@@ -211,16 +167,15 @@ class FRemoteHeap : public FRemoteSubsystem<FRemoteHeap, FRemoteHeapRequest>
 
 
 public:
-	static void CreateInstance(class FRemoteExecutor* Executor, FRemoteServerId LocalServerId);
+	static void CreateInstance(class FRemoteExecutor* Executor, FRemoteServerId LocalServerId, FRemoteHeapAllocatorOverride* AllocatorOverride = nullptr);
 	static uint64 GetRemoteHeapBaseAddressForServerId(FRemoteServerId ServerId);
 
-	const TMap<uint64, SRemoteHeapLineEntry>& GetHeapLinesForTesting() const { return HeapLines; }
+	const TArray<SRemoteHeapLineEntry>& GetHeapLinesForTesting() const { return HeapLines; }
 
 	const TCHAR* NameForDebug() final { return TEXT("RemoteHeap"); }
 	void BeginRequest() final;
 	void TickSubsystem() final;
 	void TickRequest() final;
-	void TickRequestPreCommit() final;
 	void TickAbortedRequest() final;
 	bool AreDependenciesSatisfied() const final;
 	void EndRequest(bool bTransactionCommitted) final;
@@ -238,7 +193,7 @@ public:
 		FRemoteServerId Destination);
 
 	void OnExclusiveRequested(uint64 Address, FRemoteWorkPriority Priority,
-		FRemoteServerId Destination, uint64 HasDataAtVersion);
+		FRemoteServerId Destination, bool bNeedsData);
 
 	void OnExclusiveAck(uint64 Address, uint64 LineVersion,
 		FRemoteServerId AckingServer,
@@ -274,7 +229,7 @@ void RemoteHeapOnLineReceived(uint64 Address, const TArray<uint8>& Data,
 void RemoteHeapOnLineRequested(uint64 Address, FRemoteWorkPriority Priority,
 	FRemoteServerId Destination);
 void RemoteHeapOnExclusiveRequested(uint64 Address, FRemoteWorkPriority Priority,
-	FRemoteServerId Destination, uint64 HasDataAtVersion);
+	FRemoteServerId Destination, bool bNeedsData);
 void RemoteHeapOnExclusiveAck(uint64 Address, uint64 LineVersion,
 	FRemoteServerId AckingServer,
 	const TArray<FRemoteServerId>& ForwardedServers);
@@ -355,21 +310,9 @@ struct FRemoteHeapAllocator
 	enum { NeedsElementType = false };
 	enum { RequireRangeCheck = true };
 
-	template <typename ElementType>
-	struct AllocatorAlignment
-	{
-		static constexpr size_t Value = RemoteHeapLineSize;
-	};
-
-	template<int32 ElementSize>
-	using ElementAllocator = FRemoteHeapAllocator;
-
-	COREUOBJECT_API static void* Allocate(uint32 Size);
-	COREUOBJECT_API static void Deallocate(void* Pointer);
-
 	struct ForAnyElementType
 	{
-		COREUOBJECT_API ~ForAnyElementType();
+		~ForAnyElementType();
 
 		void* GetAllocation() const
 		{
