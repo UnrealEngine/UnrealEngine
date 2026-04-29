@@ -133,6 +133,9 @@ void FDecorationOutlinerModel::OnConstruct()
 	// Clear old channel proxy before rebuilding
 	ChannelDecorationProxy.Reset();
 
+	// Weak refs only; the categories themselves are unparented above via TrackedSectionChildModels.
+	TopLevelAggregateCategories.Reset();
+
 	// Clear section model list
 	FViewModelChildren SectionChildren = GetChildrenForList(&SectionModelList);
 	SectionChildren.Empty();
@@ -263,6 +266,12 @@ void FDecorationOutlinerModel::OnConstruct()
 		TMap<FName, TSharedPtr<FCategoryModel>> CategoryModels;
 		TMap<FName, TSharedPtr<FViewModel>> CategoryGroupTails;
 
+		// When the decoration shares its section with another outliner item, a track-area
+		// FCategoryModel is needed to aggregate top-level channel keys on the decoration row.
+		// When the decoration owns its section, SSequencerSection already aggregates on collapse.
+		const bool bNeedsTopLevelAggregate = (ParentSection != nullptr) && (Cast<UMovieSceneSection>(WeakDecorationContainer.Get()) == ParentSection);
+		TSharedPtr<FCategoryModel> TopLevelAggregateCategory;
+
 		TSharedPtr<FViewModel> ChannelTail;
 		for (const FChannelSortData& ChannelData : SortedChannels)
 		{
@@ -349,11 +358,22 @@ void FDecorationOutlinerModel::OnConstruct()
 			ChannelModel->SetLinkedOutlinerItem(ChannelGroupModel.ToSharedRef());
 			ChannelModel->Initialize(SectionInterface, ChannelHandle);
 
-			// Parent under the track-area category model if this channel belongs to
-			// a sub-group, otherwise add directly to the section model.
 			if (bIsSubGroup)
 			{
 				CategoryModels[GroupName]->GetChildList(EViewModelListType::Generic).AddChild(ChannelModel);
+			}
+			else if (bNeedsTopLevelAggregate)
+			{
+				if (!TopLevelAggregateCategory)
+				{
+					// NAME_None: this category exists only as a track-area lane and has no outliner presence.
+					TopLevelAggregateCategory = MakeShared<FCategoryModel>(NAME_None);
+					TopLevelAggregateCategory->SetLinkedOutlinerItem(CastViewModel<IOutlinerExtension>(AsShared()));
+					SectionModel->GetChildList(FTrackModel::GetTopLevelChannelType()).AddChild(TopLevelAggregateCategory);
+					TrackedSectionChildModels.Add(TopLevelAggregateCategory);
+					TopLevelAggregateCategories.Add(TopLevelAggregateCategory);
+				}
+				TopLevelAggregateCategory->GetChildList(EViewModelListType::Generic).AddChild(ChannelModel);
 			}
 			else
 			{
@@ -529,7 +549,9 @@ FViewModelVariantIterator FDecorationOutlinerModel::GetTrackAreaModelList() cons
 
 FViewModelVariantIterator FDecorationOutlinerModel::GetTopLevelChildTrackAreaModels() const
 {
-	return &DecoratorList;
+	// These implement ITrackLaneExtension so STrackLane can construct an SChannelView
+	// for them on the decoration row.
+	return &TopLevelAggregateCategories;
 }
 
 /*------------------------------------------------------------------------------------

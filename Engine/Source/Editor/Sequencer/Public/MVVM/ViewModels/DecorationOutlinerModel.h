@@ -10,6 +10,7 @@
 #include "MVVM/Extensions/ISectionOwnerExtension.h"
 #include "MVVM/Extensions/ITopLevelChannelHolderExtension.h"
 #include "MVVM/Extensions/ITrackAreaExtension.h"
+#include "MVVM/ViewModels/CategoryModel.h"
 
 struct FMovieSceneChannelProxy;
 
@@ -123,6 +124,10 @@ private:
 
 	// Tracks models (channel and category) added to section models so they can be removed during cleanup.
 	TArray<TWeakPtr<FViewModel>> TrackedSectionChildModels;
+
+	// Track-area aggregate categories for top-level (non-sub-group) channels.
+	// Weak because actual ownership is via the host section's top-level channel list.
+	TArray<TWeakViewModelPtr<FCategoryModel>> TopLevelAggregateCategories;
 
 	// Handle for this decoration's on signature changed delegate.
 	FDelegateHandle SignatureChangedHandle;
