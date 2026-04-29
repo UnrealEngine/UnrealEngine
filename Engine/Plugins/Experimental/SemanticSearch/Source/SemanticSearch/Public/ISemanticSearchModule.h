@@ -52,6 +52,9 @@ namespace UE::SemanticSearch
 		/** Cancel all in-flight indexing tasks, drop the job queue, and dismiss progress UI. */
 		virtual void CancelIndexing() = 0;
 
+		/** Returns true while a batch indexing operation is in flight (safe to call from any thread). */
+		virtual bool IsIndexingInProgress() const = 0;
+
 		/**
 		 * Mark an indexing-related operation as pending. Call from UI button handlers immediately
 		 * on click so `FSemanticSearchIndexStats::bIsIndexing` flips true synchronously (before the
