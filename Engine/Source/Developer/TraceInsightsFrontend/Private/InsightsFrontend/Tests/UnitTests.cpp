@@ -2,10 +2,15 @@
 
 #include "CoreTypes.h"
 #include "Misc/AutomationTest.h"
+#include "TestUtils.h"
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTraceInsightsFrontendUnitTest, "System.Insights.Frontend.UnitTest", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 
-bool FTraceInsightsFrontendUnitTest::RunTest(const FString& Parameters)
+namespace UE::Insights::Automation
 {
-	return true;
-}
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTraceInsightsFrontendUnitTest, TestNames::GetFrontendUnitTestBaseName(), EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+
+	bool FTraceInsightsFrontendUnitTest::RunTest(const FString& Parameters)
+	{
+		return true;
+	}
+} //namespace UE::Insights::Automation

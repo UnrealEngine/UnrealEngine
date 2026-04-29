@@ -4,9 +4,12 @@
 #include "Misc/AutomationTest.h"
 #include "TraceServices/Containers/SlabAllocator.h"
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPagedArrayFilteringTest, "System.Insights.Analysis.PagedArrayFiltering", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+namespace UE::Insights::Automation
+{
 
-bool operator!=(const FInt32Interval& lhs, const FInt32Interval& rhs)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPagedArrayFilteringTest, "UnrealInsights.UnitTests.Trace.Analysis.PagedArrayFiltering", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+
+	bool operator!=(const FInt32Interval& lhs, const FInt32Interval& rhs)
 {
 	return lhs.Min != rhs.Min || lhs.Max != rhs.Max;
 }
@@ -79,4 +82,5 @@ bool FPagedArrayFilteringTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Overlaps for interval inside to after element-range"), Result, { 5,6 });
 
 	return !HasAnyErrors();
-}
+	}
+}// namespace UE::Insights::Automation

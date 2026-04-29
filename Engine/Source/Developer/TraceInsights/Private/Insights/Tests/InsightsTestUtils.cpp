@@ -257,6 +257,8 @@
 				continue;
 			}
 			Test->AddInfo(TEXT("UTS is ready"));
+			FPlatformProcess::ClosePipe(PipeOutput, PipeWriteChild);
+			FPlatformProcess::CloseProc(UTSHandle);
 			return true;
 		}
 
@@ -268,6 +270,11 @@
 			FPlatformProcess::GetProcReturnCode(UTSHandle, &ExitCode);
 			Test->AddError(FString::Printf(TEXT("UTS exitcode=%d stdout:\n%s"), ExitCode, *StringOutput));
 		}
+
+		//cleanup
+		FPlatformProcess::TerminateProc(UTSHandle);
+		FPlatformProcess::ClosePipe(PipeOutput, PipeWriteChild);
+		FPlatformProcess::CloseProc(UTSHandle);
 		return false;
 	}
 
@@ -301,11 +308,13 @@
 			if (!FPlatformProcess::IsApplicationRunning(*UnrealTraceServerName))
 			{
 				Test->AddInfo(TEXT("The UTS successfully killed"));
+				FPlatformProcess::CloseProc(UTSHandle);
 				return true;
 			}
 		}
 
 		Test->AddError(TEXT("UTS failed to kill"));
+		FPlatformProcess::CloseProc(UTSHandle);
 		return false;
 	}
 

@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Trace/StoreClient.h"
 #include "Containers/UnrealString.h"
+#include "Containers/StringView.h"
 #include "ProfilingDebugging/TraceAuxiliary.h" // for FTraceAuxiliary::EConnectionType
 #include "TraceServices/Model/AnalysisSession.h"
 
@@ -16,7 +17,6 @@ namespace UE::Insights::Automation::TestNames
 	const FStringView ClientTests = TEXTVIEW("UnrealInsights.Client.");
 	const FStringView ViewerStaticTraceTests = TEXTVIEW("UnrealInsights.Trace.Analysis.");
 	const FStringView ViewerLiveTraceTests = TEXTVIEW("UnrealInsights.Analysis.");
-	const FStringView HubTests = TEXTVIEW("UnrealInsights.Hub.");
 	const FStringView UnitTests = TEXTVIEW("UnrealInsights.UnitTest.");
 }
 
