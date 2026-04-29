@@ -6,6 +6,9 @@
 #include "Windows/UbaVisualizerWin.h"
 #include <tlhelp32.h>
 #include <psapi.h>
+#include <imm.h>
+
+#pragma comment (lib, "Imm32.lib")
 
 using namespace uba;
 
@@ -81,6 +84,9 @@ struct MessageBoxLogWriter : public LogWriter
 
 int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, _In_ PWSTR pCmdLine, _In_ int nShowCmd)
 {
+	// Disable IME process-wide before any window is created.
+	ImmDisableIME(static_cast<DWORD>(-1));
+
 	StringBuffer<> host; // 192.168.86.49
 	StringBuffer<> named;
 	StringBuffer<> file;
