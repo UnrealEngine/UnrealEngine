@@ -478,7 +478,6 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 
 		if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::ProxyReuse))
 		{
-			ObjectData.CloseReason = ECloseReplicationReason::ProxyReuse;
 			ObjectData.InternalDetachReason = EInternalDetachReason::ProxyReuse;
 		}
 

@@ -57,7 +57,7 @@ struct FReplicationBridgeCreateNetRefHandleResult
 
 
 //------------------------------------------------------------------------
-// Will be deprecated soon
+//TODO: Delete this when deprecating 5.8
 enum class EReplicationBridgeDestroyInstanceReason : uint32
 {
 	DoNotDestroy,
@@ -65,10 +65,15 @@ enum class EReplicationBridgeDestroyInstanceReason : uint32
 	Destroy,
 	ProxyReuse,
 };
-IRISCORE_API const TCHAR* LexToString(EReplicationBridgeDestroyInstanceReason Reason);
+
+UE_DEPRECATED(5.8, "Enum is deprecated")
+inline const TCHAR* LexToString(EReplicationBridgeDestroyInstanceReason Reason)
+{
+	return TEXT("Deprecated");
+}
 
 //------------------------------------------------------------------------
-// Will be deprecated soon
+//TODO: Delete this when deprecating 5.8
 enum class EReplicationBridgeDestroyInstanceFlags : uint32
 {
 	None = 0U,
@@ -77,5 +82,10 @@ enum class EReplicationBridgeDestroyInstanceFlags : uint32
 };
 ENUM_CLASS_FLAGS(EReplicationBridgeDestroyInstanceFlags);
 
-IRISCORE_API const TCHAR* LexToString(EReplicationBridgeDestroyInstanceFlags DestroyFlags);
+UE_DEPRECATED(5.8, "Enum is deprecated")
+inline const TCHAR* LexToString(EReplicationBridgeDestroyInstanceFlags DestroyFlags)
+{
+	return TEXT("Deprecated");
+}
+
 

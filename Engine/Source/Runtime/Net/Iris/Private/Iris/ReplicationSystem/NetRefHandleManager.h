@@ -68,22 +68,6 @@ enum class ERemoveDependentObjectFlags : uint32
 };
 ENUM_CLASS_FLAGS(ERemoveDependentObjectFlags);
 
-/** The reason that is replicated to clients when an on object is removed from the replication system. */
-//TODO: Make this deprecated
-enum class ECloseReplicationReason : uint8
-{
-	None = 0,
-	/** An object is removed from a server but the client should keep it and maintain its internal data, expecting to receive object updates from another server later. Only supported by clients with replication systems configured to use UE::Net::EProxyType::Backend. */
-	ProxyReuse = 1U,
-	/** The number of bits required to hold the largest value above. */
-	MaxBits = 1U
-};
-
-consteval uint32 GetCloseReasonBits()
-{
-	return static_cast<uint32>(ECloseReplicationReason::MaxBits);
-}
-
 // Internal class to manage NetHandles and their internal data
 class FNetRefHandleManager
 {
@@ -143,9 +127,6 @@ public:
 
 		/** The async loading priority for references collected from this object */
 		EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Default;
-
-		//Deprecated reason
-		ECloseReplicationReason CloseReason = ECloseReplicationReason::None;
 
 		/** Stores the detach reason while the object is stopping replication */
 		EInternalDetachReason InternalDetachReason = EInternalDetachReason::Normal;
