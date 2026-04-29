@@ -2,8 +2,11 @@
 
 #include "TedsTableViewerModel.h"
 
+#include "TedsRowFilterNode.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
+#include "Elements/Framework/TypedElementQueryCapabilities.h"
+#include "Elements/Framework/TypedElementQueryContext.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "TedsRowOrderInversionNode.h"
@@ -23,6 +26,7 @@ namespace UE::Editor::DataStorage
 		, HeaderWidgetPurpose(Args.HeaderWidgetPurpose)
 		, IsItemVisible(Args.IsItemVisibleDelegate)
 		, PrimaryColumn(Args.PrimaryColumn)
+		, bShowHiddenRows(Args.bShowHiddenRows)
 	{
 		if (!GenericMetaData.IsValid())
 		{
@@ -53,21 +57,13 @@ namespace UE::Editor::DataStorage
 		
 		for(const RowHandle RowHandle : Rows)
 		{
-			if(IsRowDisplayable(RowHandle))
-			{
-				FTedsRowHandle TedsRowHandle{ .RowHandle = RowHandle };
-				Items.Add(TedsRowHandle);
-			}
+			FTedsRowHandle TedsRowHandle{ .RowHandle = RowHandle };
+			Items.Add(TedsRowHandle);
 		}
 
 		CachedRowQueryStackRevision = RowQueryStack->GetRevision();
 
 		OnModelChanged.Broadcast();
-	}
-
-	bool FTedsTableViewerModel::IsRowDisplayable(RowHandle InRowHandle) const
-	{
-		return !Storage->HasColumns<FHideRowFromUITag>(InRowHandle);
 	}
 
 	TSharedPtr<QueryStack::IRowNode> FTedsTableViewerModel::GetRowNode() const
@@ -170,8 +166,22 @@ namespace UE::Editor::DataStorage
 	void FTedsTableViewerModel::SetQueryStack(const TSharedPtr<QueryStack::IRowNode>& InRowQueryStack, bool bUpdateExecutor /*= true*/)
 	{
 		checkf(InRowQueryStack, TEXT("The TEDS Table Viewer requires a valid query stack to provide it with rows to process."));
+				
+		using namespace UE::Editor::DataStorage::Queries;
+		
+		TSharedPtr<QueryStack::IRowNode> QueryStack = InRowQueryStack;
+
+		if (!bShowHiddenRows)
+		{
+			QueryStack = MakeShared<QueryStack::FRowFilterNode>(Storage, QueryStack, 
+			[](TConstQueryContext<SingleRowInfo, CurrentTableInfo> Context)
+			{
+				return !Context.CurrentTableHasColumns<FHideRowFromUITag>();
+			});
+		}
+		
 		// If the sorting nodes have been made and are just being reset to a new query stack, persist the sorting state
-		RowSecondarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, InRowQueryStack, RowSecondarySortingNode ? RowSecondarySortingNode->GetColumnSorter() : nullptr);
+		RowSecondarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, QueryStack, RowSecondarySortingNode ? RowSecondarySortingNode->GetColumnSorter() : nullptr);
 		RowSecondaryInversionNode = MakeShared<QueryStack::FRowOrderInversionNode>(RowSecondarySortingNode, RowSecondaryInversionNode ? RowSecondaryInversionNode->IsEnabled() : false);
 		RowPrimarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, RowSecondaryInversionNode, RowPrimarySortingNode ? RowPrimarySortingNode->GetColumnSorter() : nullptr);
 		RowPrimaryInversionNode = MakeShared<QueryStack::FRowOrderInversionNode>(RowPrimarySortingNode, RowPrimaryInversionNode ? RowPrimaryInversionNode->IsEnabled() : false);
