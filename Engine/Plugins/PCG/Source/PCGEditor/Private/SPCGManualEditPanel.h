@@ -5,6 +5,7 @@
 #include "DeltaViewportExtensions/PCGDeltaViewportExtension.h"
 #include "Graph/PCGSourceDataContainer.h"
 #include "Graph/DataOverride/PCGDataOverride.h"
+#include "Graph/DataOverride/PCGDataOverrideHelpers.h"
 
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
@@ -40,7 +41,7 @@ struct FPCGManualEditNodeConfiguration
 	bool bSignaturePosition = true;
 	bool bSignatureRotation = false;
 	bool bSignatureScale = false;
-	double SignatureTolerance = 10.0;
+	double SignatureTolerance = PCG::DataOverride::Constants::SpatialToleranceDefault;
 };
 
 class SPCGManualEditPanel : public SCompoundWidget
@@ -126,9 +127,6 @@ private:
 
 	/** Collapsible section containing node specific configuration widgets. */
 	TSharedPtr<SVerticalBox> ConfigurationSection;
-
-	/** Container for the signature checkbox row. */
-	TSharedPtr<SVerticalBox> SignatureSlot;
 
 	/** Container for the active delta type extension's widget. Swapped when the delta type combo changes. */
 	TSharedPtr<SVerticalBox> DeltaTypeWidgetSlot;
