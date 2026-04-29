@@ -42,13 +42,16 @@ static const TCHAR* GProjectPackagingSettingConfigSection = TEXT("/Script/Unreal
 // Returns true if the project being packaged is meant to generate chunks for the specified platform.
 // Without chunks being generated, there is nothing to re-assign shader chunks to.
 // This might even fail if attempting to re-assign shaders to a single large (> 4 GB) consecutive buffer.
-static bool IsGenerateChunksEnabled()
+static bool IsGenerateChunksEnabled(const FString& ProjectDir)
 {
 	FString PlatformIniName;
-	if (FParse::Value(FCommandLine::Get(), TEXT("platform="), PlatformIniName, false))
+	if (!ProjectDir.IsEmpty() && FParse::Value(FCommandLine::Get(), TEXT("platform="), PlatformIniName, false))
 	{
 		FConfigFile PlatformIniFile;
-		FConfigCacheIni::LoadLocalIniFile(PlatformIniFile, TEXT("Game"), true, *PlatformIniName);
+		FConfigCacheIni::LoadExternalIniFile(PlatformIniFile, TEXT("Game"),
+			*FPaths::EngineConfigDir(),
+			*FPaths::Combine(ProjectDir, TEXT("Config/")),
+			true, *PlatformIniName);
 		bool bGenerateChunks = false;
 		if (PlatformIniFile.GetBool(GProjectPackagingSettingConfigSection, TEXT("bGenerateChunks"), bGenerateChunks))
 		{
@@ -68,18 +71,14 @@ static FString GetPrimaryContainerForOnDemandShaderLibTOC()
 
 // Returns true if shader code chunk override is enabled, via CVar `r.ShaderCodeLibrary.PakChunkOverride` or commandline `-OverrideShaderChunks`.
 // This also requires that the project being packaged is configured to generate chunks, i.e. `[/Script/UnrealEd.ProjectPackagingSettings]:bGenerateChunks=True`.
-static bool IsChunkOverrideEnabled()
+static bool IsChunkOverrideEnabled(const FString& ProjectDir)
 {
-	static bool bIsChunkOverrideEnabled = []()
-		{
-			if (IsGenerateChunksEnabled())
-			{
-				const bool bIsChunkOverrideEnabledByCmdLine = FParse::Param(FCommandLine::Get(), TEXT("OverrideShaderChunks"));
-				return bIsChunkOverrideEnabledByCmdLine || CVarShaderLibraryPakChunkOverride.GetValueOnAnyThread();
-			}
-			return false;
-		}();
-	return bIsChunkOverrideEnabled;
+	if (IsGenerateChunksEnabled(ProjectDir))
+	{
+		const bool bIsChunkOverrideEnabledByCmdLine = FParse::Param(FCommandLine::Get(), TEXT("OverrideShaderChunks"));
+		return bIsChunkOverrideEnabledByCmdLine || CVarShaderLibraryPakChunkOverride.GetValueOnAnyThread();
+	}
+	return false;
 }
 
 static bool IsChunkOverrideDebugEnabled()
@@ -89,17 +88,20 @@ static bool IsChunkOverrideDebugEnabled()
 
 // Returns whether shader group compression is enabled for the specified container target chunk.
 // Defaults to true, but some platforms only allow it for selected chunks.
-static bool ShouldCompressShaderGroups(FStringView ContainerTargetChunkName)
+static bool ShouldCompressShaderGroups(FStringView ContainerTargetChunkName, const FString& InProjectDir)
 {
 	struct FShaderGroupCompressionConfig
 	{
-		FShaderGroupCompressionConfig()
+		FShaderGroupCompressionConfig(const FString& ProjectDir)
 		{
 			FString PlatformIniName;
-			if (FParse::Value(FCommandLine::Get(), TEXT("platform="), PlatformIniName, false))
+			if (!ProjectDir.IsEmpty() && FParse::Value(FCommandLine::Get(), TEXT("platform="), PlatformIniName, false))
 			{
 				FConfigFile PlatformIniFile;
-				FConfigCacheIni::LoadLocalIniFile(PlatformIniFile, TEXT("Game"), true, *PlatformIniName);
+				FConfigCacheIni::LoadExternalIniFile(PlatformIniFile, TEXT("Game"),
+					*FPaths::EngineConfigDir(),
+					*FPaths::Combine(ProjectDir, TEXT("Config/")),
+					true, *PlatformIniName);
 				if (PlatformIniFile.GetBool(GProjectPackagingSettingConfigSection, TEXT("bFilterShaderGroupCompression"), bIsFiltered) && bIsFiltered)
 				{
 					PlatformIniFile.GetArray(GProjectPackagingSettingConfigSection, TEXT("FilteredShaderGroupCompressionContainers"), FilteredContainerNames);
@@ -112,7 +114,7 @@ static bool ShouldCompressShaderGroups(FStringView ContainerTargetChunkName)
 	};
 
 	// Compress shader groups if filtering is disabled or if the container chunk name is included in the list of filtered containers
-	static FShaderGroupCompressionConfig ShaderGroupCompressionConfig;
+	static FShaderGroupCompressionConfig ShaderGroupCompressionConfig(InProjectDir);
 	return !ShaderGroupCompressionConfig.bIsFiltered || ShaderGroupCompressionConfig.FilteredContainerNames.Contains(ContainerTargetChunkName);
 }
 
@@ -535,7 +537,7 @@ static TArray<uint8> CompressShaderGroup(
 	return CompressedGroupMemory;
 }
 
-bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTargetFile& TargetFile, const FSerializedShaderArchiveBuffer& SerializedShaders)
+bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTargetFile& TargetFile, const FSerializedShaderArchiveBuffer& SerializedShaders, const FString& ProjectDir)
 {
 	const TCHAR* InFilename = *TargetFile.NormalizedSourcePath;
 
@@ -562,7 +564,7 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 	CodeIoChunks.SetNum(GroupCount);
 	
 	// Is shader group compression for this container target file enabled?
-	const bool bCompressShaderGroup = ShouldCompressShaderGroups(LibraryNameInfo.ChunkName);
+	const bool bCompressShaderGroup = ShouldCompressShaderGroups(LibraryNameInfo.ChunkName, ProjectDir);
 
 	// Compute the library's own ChunkId once so it can be captured by the parallel lambda below.
 	// This is the same value that will be assigned to TargetFile.ChunkId after the ParallelFor.
@@ -833,9 +835,10 @@ static bool HasContainerShaderLibraryFormat(const FContainerTargetSpec& InContai
 }
 
 // Returns the name of the project that is being packaged and all target shader-platform formats.
-static bool GetPackagedProjectNameAndTargetFormats(TArrayView<FContainerTargetSpec*> InContainerTargets, FString& OutProjectName, TArray<FString>& OutFormatAndPlatformNames)
+static bool GetPackagedProjectNameAndTargetFormats(TArrayView<FContainerTargetSpec*> InContainerTargets, FString& OutProjectName, FString& OutProjectDir, TArray<FString>& OutFormatAndPlatformNames)
 {
 	OutProjectName.Empty();
+	OutProjectDir.Empty();
 	OutFormatAndPlatformNames.Empty();
 
 	// Read project name from command line, since FApp::GetProjectName() returns "UnrealPak" instead of the project that is being packaged and `-ProjectName=` is not a required command line argument.
@@ -846,6 +849,7 @@ static bool GetPackagedProjectNameAndTargetFormats(TArrayView<FContainerTargetSp
 		if (FParse::Token(CmdLine, ProjectFilename, false, TEXT(' ')))
 		{
 			OutProjectName = FPaths::GetBaseFilename(ProjectFilename);
+			OutProjectDir = FPaths::GetPath(ProjectFilename);
 		}
 		else
 		{
@@ -870,15 +874,21 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 
 	const double LibraryStart = FPlatformTime::Seconds();
 	TArray<FString> FormatAndPlatformNames;
+	FString ProjectName;
+	FString ProjectDir;
 
 	// Cache input arguments
 	PackageStore = Arguments.PackageStore.Get();
 	ShaderOodleCompressor = Arguments.ShaderOodleCompressor;
 	ShaderOodleLevel = Arguments.ShaderOodleLevel;
 
+	// Resolve the packaged project name and directory from the .uproject path on the command line.
+	// FApp::GetProjectName() returns "UnrealPak" in this context, so we must derive it from the command line.
+	GetPackagedProjectNameAndTargetFormats(ContainerTargets, ProjectName, ProjectDir, FormatAndPlatformNames);
+
 	FContainerTargetFileIterator TargetFileIterator;
 
-	if (IsChunkOverrideEnabled())
+	if (IsChunkOverrideEnabled(ProjectDir))
 	{
 #if WITH_EDITORONLY_DATA
 		UE_LOGF(LogIoStore, Display, "Shader library chunk override is enabled");
@@ -893,9 +903,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 		{
 			IOSTORE_CPU_SCOPE(ProxyShaderLibraryTargets);
 
-			// Get project name that is being packaged and target formats to generate specific names for the proxy shader library target files.
-			FString ProjectName;
-			if (GetPackagedProjectNameAndTargetFormats(ContainerTargets, ProjectName, FormatAndPlatformNames))
+			if (!ProjectName.IsEmpty() && !FormatAndPlatformNames.IsEmpty())
 			{
 				// Add proxy target files for all containers that don't contain a shader library yet.
 				// This provides the shader library targets for pakchunks that were overridden but didn't have an assigned shader library previously.
@@ -965,8 +973,8 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 
 	{
 		IOSTORE_CPU_SCOPE(ConvertShaderLibraries);
-		TargetFileIterator.ForEachTargetFile([this, &Arguments, &Output](FContainerTargetFile& TargetFile) -> void {
-			if (!ProcessShaderLibraryFromTargetFile(Arguments, TargetFile, Output))
+		TargetFileIterator.ForEachTargetFile([this, &Arguments, &Output, &ProjectDir](FContainerTargetFile& TargetFile) -> void {
+			if (!ProcessShaderLibraryFromTargetFile(Arguments, TargetFile, Output, ProjectDir))
 			{
 				UE_LOGF(LogIoStore, Warning, "Failed converting shader library '%ls'", *TargetFile.NormalizedSourcePath);
 			}
@@ -997,7 +1005,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 	// This ensures the header (or table-of-content rather) is installed before any shaders are loaded on-demand.
 	// The alternative would be to install the header from the OnDemand container as soon as its mounted,
 	// but that eliminates the purpose of OnDemand data and would unnecessarily increase download sizes.
-	if (IsChunkOverrideEnabled())
+	if (IsChunkOverrideEnabled(ProjectDir))
 	{
 		IOSTORE_CPU_SCOPE(MoveShaderLibraryTOCsToInstalledContainers);
 
@@ -1088,7 +1096,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 
 #if WITH_EDITORONLY_DATA
 	// Dump shader chunk re-assignment to text file if debug information is enabled
-	if (IsChunkOverrideEnabled() && IsChunkOverrideDebugEnabled())
+	if (IsChunkOverrideEnabled(ProjectDir) && IsChunkOverrideDebugEnabled())
 	{
 		for (const FString& FormatAndPlatformName : FormatAndPlatformNames)
 		{
@@ -1112,20 +1120,20 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 	UE_LOGF(LogIoStore, Display, "Shaders processed in %.2f seconds", LibraryEnd - LibraryStart);
 }
 
-bool FIoStoreShaderLibraryProcessor::ProcessShaderLibraryFromTargetFile(const FIoStoreArguments& Arguments, FContainerTargetFile& TargetFile, FIoStoreShaderLibraryOutput& Output)
+bool FIoStoreShaderLibraryProcessor::ProcessShaderLibraryFromTargetFile(const FIoStoreArguments& Arguments, FContainerTargetFile& TargetFile, FIoStoreShaderLibraryOutput& Output, const FString& ProjectDir)
 {
 	IOSTORE_CPU_SCOPE(ConvertShaderLibrary);
 
 	FContainerTargetSpec* ContainerTarget = TargetFile.ContainerTarget;
 	checkf(ContainerTarget, TEXT("Target file for shader library '%s' is missing its parent node (ContainerTarget is null)"), *TargetFile.NormalizedSourcePath);
 
-	if (IsChunkOverrideEnabled() && !IsTargetFileExcludedFromChunkReassignment(TargetFile))
+	if (IsChunkOverrideEnabled(ProjectDir) && !IsTargetFileExcludedFromChunkReassignment(TargetFile))
 	{
 #if WITH_EDITORONLY_DATA
 		// Find shader archive that was assigned to the current target file and convert it into an IoStore shader library
 		if (TUniquePtr<FSerializedShaderArchiveBuffer> const* SerializedShaders = AllAssignedSerializedShaders.Find(&TargetFile))
 		{
-			if (!ConvertToIoStoreShaderLibrary(TargetFile, **SerializedShaders))
+			if (!ConvertToIoStoreShaderLibrary(TargetFile, **SerializedShaders, ProjectDir))
 			{
 				return false;
 			}
@@ -1156,7 +1164,7 @@ bool FIoStoreShaderLibraryProcessor::ProcessShaderLibraryFromTargetFile(const FI
 			AddShaderMapsToPakChunkDebugInfo(TargetFile, SerializedShaders, FName(LibraryNameInfo.GetFormatAndPlatformName()), ChunkAssignment_Old | ChunkAssignment_New);
 		}
 
-		if (!ConvertToIoStoreShaderLibrary(TargetFile, SerializedShaders))
+		if (!ConvertToIoStoreShaderLibrary(TargetFile, SerializedShaders, ProjectDir))
 		{
 			return false;
 		}
