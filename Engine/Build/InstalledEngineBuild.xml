@@ -1018,7 +1018,7 @@
 		</Agent>
 	</Macro>
 
-	<Expand Name="BuildDataSmithPlugins" Platform="Win64" Plugins="DatasmithCADImporter;DatasmithC4DImporter;AxFImporter;MDLImporter" If="$(WithWin64) And $(CompileDatasmithPlugins)" CompileArgs="$(ExtraCompileArgs)"/>
+	<Expand Name="BuildDataSmithPlugins" Platform="Win64" Plugins="DatasmithCADImporter;DatasmithC4DImporter;AxFImporter;MDLImporter" If="$(WithWin64) And $(CompileDatasmithPlugins)" CompileArgs="$(ExtraCompileArgs) $(VS2022Arg)"/>
 	<Expand Name="BuildDataSmithPlugins" Platform="Mac" Plugins="DatasmithC4DImporter;MDLImporter" If="$(WithMac) And $(CompileDatasmithPlugins)" CompileArgs="$(MacArchitectureArg) $(ExtraCompileArgsMac)"/>
 	<Expand Name="BuildDataSmithPlugins" Platform="Linux" Plugins="DatasmithCADImporter;MDLImporter" If="$(WithLinux) And $(CompileDatasmithPlugins)" CompileArgs="$(ExtraCompileArgs)"/>
 
