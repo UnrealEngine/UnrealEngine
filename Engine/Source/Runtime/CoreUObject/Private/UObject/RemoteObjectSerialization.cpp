@@ -632,6 +632,7 @@ public:
 			}
 			else
 			{
+				checkf(!Info.Id.IsAsset(), TEXT("Non-local asset %s"), *Info.Id.ToString(ERemoteIdToStringVerbosity::PathName));
 				Info.Type = ERemoteReferenceType::IdOnly;
 			}
 		}
@@ -1019,7 +1020,7 @@ class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader
 				}
 				else
 				{
-					checkf(Type == ERemoteReferenceType::PathName, TEXT("Received an asset reference %ls without a serialized pathname"), *ObjId.ToString(ERemoteIdToStringVerbosity::Id));
+					checkf(Type == ERemoteReferenceType::PathName, TEXT("Received an asset reference %ls without a serialized pathname (ref type: %d"), *ObjId.ToString(ERemoteIdToStringVerbosity::Id), (int32)Type);
 
 					// Try to resolve path name immediately as we expect the object to exist in memory.
 					UObject* Obj = ResolvedPathNameObjects[PathNameIndex];
