@@ -5,6 +5,9 @@
 #include "ClassViewerModule.h"
 #include "ContextObjectStore.h"
 #include "InteractiveToolManager.h"
+#include "StateCentricView/StateCentricViewSettings.h"
+#include "StateCentricView/View/SStateCentricToolbar.h"
+#include "StateCentricView/View/SStateCentricViewMainStateNode.h"
 #include "StateTreeEditorCommands.h"
 #include "StateTreeEditorWorkspaceTabHost.h"
 #include "Blueprint/StateTreeConditionBlueprintBase.h"
@@ -46,7 +49,8 @@ void FStateTreeEditorModeToolkit::RequestModeUITabs()
 	TSharedPtr<FWorkspaceTabHost> TabHost = EditorHost->GetTabHost();
 	check(TabHost);
 
-	if (EditorHost->CanToolkitSpawnWorkspaceTab())
+	// These default tabs are empty and may not be desired by all StateTree users
+	if (EditorHost->ShouldCreateDefaultToolkitTab() && EditorHost->CanToolkitSpawnWorkspaceTab())
 	{
 		FModeToolkit::RequestModeUITabs();
 	}
@@ -184,6 +188,11 @@ void FStateTreeEditorModeToolkit::HandleTabSpawned(UE::StateTreeEditor::FSpawned
 		WeakDebuggerTab = SpawnedTab.DockTab;
 		UpdateDebuggerView();
 #endif // WITH_STATETREE_TRACE_DEBUGGER
+	}
+	else if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::StateCentricViewTabId)
+	{
+		WeakStateCentricViewTab = SpawnedTab.DockTab;
+		UpdateStateCentricView();
 	}
 }
 
@@ -456,6 +465,7 @@ void FStateTreeEditorModeToolkit::OnStateTreeChanged()
 {
 	// Update underlying state tree state
 	UpdateStateTreeOutliner();
+	UpdateStateCentricView();
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	UpdateDebuggerView();
@@ -641,7 +651,7 @@ void FStateTreeEditorModeToolkit::UpdateStateTreeOutliner()
 	StateTreeOutliner = SNullWidget::NullWidget;
 	if (UStateTreeEditorMode* EditorMode = WeakEditorMode.Get())
 	{
-		if (EditorMode && EditorMode->GetStateTree())
+		if (EditorMode->GetStateTree())
 		{
 			if (UStateTreeEditingSubsystem* Subsystem = GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>())
 			{
@@ -653,6 +663,59 @@ void FStateTreeEditorModeToolkit::UpdateStateTreeOutliner()
 	if(TSharedPtr<SDockTab> SharedOutlinerTab = WeakOutlinerTab.Pin())
 	{
 		SharedOutlinerTab->SetContent(StateTreeOutliner.ToSharedRef());
+	}
+}
+
+void FStateTreeEditorModeToolkit::UpdateStateCentricView()
+{
+	UStateTreeEditorMode* EditorMode = WeakEditorMode.Get();
+	if (!EditorMode)
+	{
+		return;
+	}
+
+	UStateTree* StateTree = nullptr;
+	StateTree = EditorMode->GetStateTree();
+	if (!StateTree)
+	{
+		return;
+	}
+
+	UStateTreeEditingSubsystem* StateTreeEditingSubsystem = GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>();
+	if (!StateTreeEditingSubsystem)
+	{
+		return;
+	}
+
+	const TSharedRef<FStateTreeViewModel> ViewModel = StateTreeEditingSubsystem->FindOrAddViewModel(StateTree);
+	UStateTreeState* StateCentricViewState = ViewModel->GetViewState();
+	if (TSharedPtr<SDockTab> StateCentricViewTab = WeakStateCentricViewTab.Pin())
+	{
+		TSharedRef<SSplitter> StateCentricViewAndBar = SNew(SSplitter)
+			.Orientation(EOrientation::Orient_Vertical)
+			+ SSplitter::Slot()
+			.SizeRule(SSplitter::ESizeRule::SizeToContent)
+			[
+				SNew(UE::StateTree::Editor::StateCentricView::SStateCentricToolbar, ViewModel)
+			]
+			+ SSplitter::Slot()
+			.Value(1.0f)
+			[
+				SNew(SScrollBox)
+				.Orientation(Orient_Vertical)
+				+ SScrollBox::Slot()
+				.FillSize(1.0f)
+				[
+					SNew(SBorder)
+					.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
+					.Padding(FMargin(2.0, 4.0))
+					[
+						SNew(UE::StateTree::Editor::StateCentricView::SStateCentricViewMainStateNode, ViewModel, StateCentricViewState)
+					]
+				]
+			];
+
+		StateCentricViewTab->SetContent(StateCentricViewAndBar);
 	}
 }
 

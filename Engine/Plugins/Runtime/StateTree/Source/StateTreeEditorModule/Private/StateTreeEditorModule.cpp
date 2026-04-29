@@ -22,9 +22,11 @@
 #include "Debugger/StateTreeDebuggerCommands.h"
 #include "Debugger/StateTreeRewindDebuggerExtensions.h"
 #include "Debugger/StateTreeRewindDebuggerTrack.h"
+#include "Framework/Docking/LayoutExtender.h"
 #include "IRewindDebuggerExtension.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "StateCentricView/StateCentricViewSettings.h"
 #include "StateTree.h"
 #include "StateTreeCompilerLog.h"
 #include "StateTreeCompilerManager.h"
@@ -37,6 +39,7 @@
 #include "StateTreeEditorDataExtension.h"
 #include "StateTreeEditorSchema.h"
 #include "StateTreeEditorStyle.h"
+#include "StateTreeEditorWorkspaceTabHost.h"
 #include "StateTreeModule.h"
 #include "StateTreeNodeClassCache.h"
 #include "StateTreePropertyFunctionBase.h"
@@ -276,6 +279,19 @@ void FStateTreeEditorModule::StartupModule()
 	PropertyModule.RegisterCustomPropertyTypeLayout("StateTreeEnumValueScorePairs", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FStateTreeEnumValueScorePairsDetails::MakeInstance));
 	PropertyModule.RegisterCustomClassLayout("StateTreeState", FOnGetDetailCustomizationInstance::CreateStatic(&FStateTreeStateDetails::MakeInstance));
 	PropertyModule.RegisterCustomClassLayout("StateTreeEditorData", FOnGetDetailCustomizationInstance::CreateStatic(&FStateTreeEditorDataDetails::MakeInstance));
+
+	// Register state centric view as an extension. 
+	// State Centric is intended to behave as an additional optional view, so we do not include it in the default layout.
+	// Always register. But no-op if state centric is disabled. This allows state centric to be toggled without editor restart.
+	auto StateCentricViewExtension = [](FLayoutExtender& InExtender)
+	{
+		if (UStateCentricViewSettings::IsStateCentricViewEnabled())
+		{
+			FTabManager::FTab StateCentricViewTab(FTabId(UE::StateTreeEditor::FWorkspaceTabHost::StateCentricViewTabId), ETabState::OpenedTab);
+			InExtender.ExtendLayout(FStateTreeEditor::StateTreeViewTabId, ELayoutExtensionPosition::Below, StateCentricViewTab);
+		}
+	};
+	OnRegisterLayoutExtensions().AddLambda(StateCentricViewExtension);
 
 	PropertyModule.NotifyCustomizationModuleChanged();
 }

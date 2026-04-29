@@ -596,6 +596,18 @@ void FWorkspaceEditor::SetFocusedDocument(const UE::Workspace::FWorkspaceDocumen
 			}
 		}
 
+		if (LastDocument != Document && LastDocument.IsSet())
+		{
+			if (const FObjectDocumentArgs* LastArgs = WorkspaceEditorModule.FindObjectDocumentType(LastDocument.GetValue()))
+			{
+				LastArgs->OnDismissDocument.ExecuteIfBound(FWorkspaceEditorContext(SharedThis(this), { FWorkspaceOutlinerItemExport(), LastDocument.GetValue().GetObject() }));
+				if (LastArgs->bShouldAutoDismissEditorMode)
+				{
+					ModeManager->DeactivateMode(LastArgs->DocumentEditorMode);
+				}
+			}
+		}
+
 		LastDocument = Document;
 	}
 	else

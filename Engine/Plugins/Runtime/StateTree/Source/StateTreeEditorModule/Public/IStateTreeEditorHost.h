@@ -27,6 +27,7 @@ public:
 	virtual FName GetCompilerTabName() const = 0;
 	virtual bool ShouldShowCompileButton() const = 0;
 	virtual bool CanToolkitSpawnWorkspaceTab() const = 0;
+	virtual bool ShouldCreateDefaultToolkitTab() const = 0;
 
 	virtual UStateTree* GetStateTree() const = 0;
 	virtual FSimpleMulticastDelegate& OnStateTreeChanged() = 0;

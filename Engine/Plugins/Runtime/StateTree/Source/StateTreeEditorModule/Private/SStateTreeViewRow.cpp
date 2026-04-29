@@ -27,10 +27,6 @@
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Input/SButton.h"
 
-// @TODO: Dependency onto state centric to enable hierarchy driven colors. 
-// Should instead be driven by view model.
-#include "StateCentricView/StateCentricViewSettings.h"
-
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
 namespace UE::StateTree::Editor
@@ -1298,13 +1294,6 @@ FSlateColor SStateTreeViewRow::GetTitleColor(const float Alpha, const float Ligh
 	if (State && StateTreeViewModel)
 	{
 		Color = StateTreeViewModel->GetStateColor(State);
-
-		// @TODO: Dependency onto state centric to enable hierarchy driven colors. 
-		// Should instead be driven by view model.
-		if (UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(StateTreeViewModel.Get()).bEnableHierarchyDrivenColors)
-		{
-			Color = StateTreeViewModel->GetHierarchyBasedBackgroundColor(State);
-		}
 
 		if (IsRootState() || State->Type == EStateTreeStateType::Subtree)
 		{

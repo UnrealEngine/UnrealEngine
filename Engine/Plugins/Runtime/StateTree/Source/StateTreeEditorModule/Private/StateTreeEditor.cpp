@@ -172,7 +172,7 @@ void FStateTreeEditor::InitEditor( const EToolkitMode::Type Mode, const TSharedP
 	CompilerResultsListing = MessageLogModule.GetLogListing(CompilerLogListingName);
 	CompilerResults = MessageLogModule.CreateLogListingWidget(CompilerResultsListing.ToSharedRef());
 
-	TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_StateTree_Layout_v5")
+	TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_StateTree_Layout_v6a")
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
@@ -195,9 +195,14 @@ void FStateTreeEditor::InitEditor( const EToolkitMode::Type Mode, const TSharedP
 				->SetSizeCoefficient(0.5f)
 				->Split
 				(
-					FTabManager::NewStack()
+					FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)
 					->SetSizeCoefficient(0.75f)
-					->AddTab(StateTreeViewTabId, ETabState::OpenedTab)
+					->Split
+					(
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.2f)
+						->AddTab(StateTreeViewTabId, ETabState::OpenedTab)
+					)
 				)
 				->Split
 				(

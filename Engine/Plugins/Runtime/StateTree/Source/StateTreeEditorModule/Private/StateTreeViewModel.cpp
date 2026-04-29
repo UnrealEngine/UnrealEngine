@@ -28,13 +28,6 @@
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
-bool bEnableSimpleHierarchyDrivenColors = false;
-FAutoConsoleVariableRef CVarEnableSimpleHierarchyDrivenColors(
-	TEXT("StateTree.Editor.Experimental.EnableSimpleHierarchyDrivenColors"),
-	bEnableSimpleHierarchyDrivenColors,
-	TEXT("Set true to use a straightforward approach of replacing base colors for hierarchy colors. Disable hierarchy colors in settings to use.")
-);
-
 namespace UE::StateTree::Editor
 {
 	static const FLinearColor DefaultStateColor = FLinearColor(FColor(31, 151, 167));
@@ -1487,6 +1480,11 @@ void FStateTreeViewModel::SetSelection(const TArray<TWeakObjectPtr<UStateTreeSta
 
 	OnSelectionChanged.Broadcast(InSelectedStates);
 
+	if (UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(this).bDoubleClickToChangeViewState)
+	{
+		SelectionInfo.bSkipUpdatingViewState = true;
+	}
+
 	if (!SelectionInfo.bSkipUpdatingViewState
 		&& !SelectionInfo.bIsMultiSelecting
 		&& !SelectionInfo.bIsDragSelecting)
@@ -2352,9 +2350,10 @@ void FStateTreeViewModel::RemoveTransition(TNotNull<UStateTreeState*> State, con
 
 FLinearColor FStateTreeViewModel::GetStateColor(TNotNull<const UStateTreeState*> State, EStateTreeViewModelColorAdjustment ColorAdjustment) const
 {
-	if (bEnableSimpleHierarchyDrivenColors)
+	// @TODO: Migrate hierachy color settings into base StateTree settings
+	if (UStateCentricViewSettings::IsStateCentricViewEnabled() && UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(this).bEnableHierarchyDrivenColors)
 	{
-		return GetColorAdjusted(GetHierarchyBasedBackgroundColor(State), ColorAdjustment);
+		return GetHierarchyBasedBackgroundColor(State, ColorAdjustment);
 	}
 
 	FLinearColor Result = UE::StateTree::Editor::DefaultStateColor;

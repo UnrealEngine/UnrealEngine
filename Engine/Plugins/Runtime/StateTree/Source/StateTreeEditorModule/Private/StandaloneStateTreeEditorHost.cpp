@@ -39,6 +39,11 @@ bool FStandaloneStateTreeEditorHost::CanToolkitSpawnWorkspaceTab() const
 	return false;
 }
 
+bool FStandaloneStateTreeEditorHost::ShouldCreateDefaultToolkitTab() const
+{
+	return true;
+}
+
 FSimpleMulticastDelegate& FStandaloneStateTreeEditorHost::OnStateTreeChanged()
 {
 	return OnStateTreeChangedDelegate;

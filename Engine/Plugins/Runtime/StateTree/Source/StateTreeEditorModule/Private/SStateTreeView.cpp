@@ -22,12 +22,6 @@
 #include "IDetailsView.h"
 #include "PropertyEditorModule.h"
 
-// @TODO: Dependency onto state centric to enable view toggling. 
-// Long term plan is to have this in a separate tab.
-#include "StateCentricView/StateCentricViewSettings.h"
-#include "StateCentricView/View/SStateCentricToolbar.h"
-#include "StateCentricView/View/SStateCentricViewMainStateNode.h"
-
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
 SStateTreeView::SStateTreeView()
@@ -175,56 +169,10 @@ void SStateTreeView::Construct(const FArguments& InArgs, TSharedRef<FStateTreeVi
 			HorizontalScrollBar
 		];
 
-	if (!UStateCentricViewSettings::Get().IsStateCentricViewEnabled())
-	{
-		// No state centric view, only tree view
-		ChildSlot
-		[
-			StateTreeView
-		];
-	}
-	else
-	{
-		// @TODO: Wrap main state centric view with something that accepts a null state
-		UStateTreeState* StateCentricViewState = StateTreeViewModel->GetViewState();
-		ensure(StateCentricViewState);
-		ChildSlot
-		[
-			SNew(SSplitter)
-			+ SSplitter::Slot()
-			.Value(0.15f)
-			[
-				StateTreeView
-			]
-			+SSplitter::Slot()
-			.Value(0.85f)
-			[
-				SNew(SSplitter)
-				.Orientation(EOrientation::Orient_Vertical)
-				+ SSplitter::Slot()
-				.SizeRule(SSplitter::ESizeRule::SizeToContent)
-				[
-					SNew(UE::StateTree::Editor::StateCentricView::SStateCentricToolbar, InStateTreeViewModel)
-				]
-				+ SSplitter::Slot()
-				.Value(1.0f)
-				[
-					SNew(SScrollBox)
-					.Orientation(Orient_Vertical)
-					+ SScrollBox::Slot()
-					.FillSize(1.0f)
-					[
-						SNew(SBorder)
-						.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
-						.Padding(FMargin(2.0, 4.0))
-						[
-							SNew(UE::StateTree::Editor::StateCentricView::SStateCentricViewMainStateNode, InStateTreeViewModel, StateCentricViewState)
-						]
-					]
-				]
-			]
-		];
-	}
+	ChildSlot
+	[
+		StateTreeView
+	];
 
 	UpdateTree(true);
 
@@ -607,11 +555,6 @@ void SStateTreeView::HandleTreeSelectionChanged(TWeakObjectPtr<UStateTreeState> 
 		}
 	}
 
-	if (UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(StateTreeViewModel.Get()).bDoubleClickToChangeViewState)
-	{
-		SelectionInfo.bSkipUpdatingViewState = true;
-	}
-
 	bUpdatingSelection = true;
 	StateTreeViewModel->SetSelection(SelectedItems, SelectionInfo);
 	bUpdatingSelection = false;
@@ -624,11 +567,8 @@ void SStateTreeView::HandleTreeItemDoubleClicked(TWeakObjectPtr<UStateTreeState>
 		return;
 	}
 
-	if (UStateCentricViewSettings::Get().IsStateCentricViewEnabled())
-	{
-		// No need to set selection, it's already set from prior clicks. Just update view state.
-		StateTreeViewModel->SetViewState(StateTreeViewModel->GetLastSelectedState());
-	}
+	// We update the view state on double click
+	StateTreeViewModel->SetViewState(StateTreeViewModel->GetLastSelectedState());
 }
 
 void SStateTreeView::HandleTreeExpansionChanged(TWeakObjectPtr<UStateTreeState> InSelectedItem, bool bExpanded)

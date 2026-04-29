@@ -31,6 +31,7 @@ public:
 	static const FName LayoutBottomMiddleStackId;
 	static const FName CompilerLogListingName;
 	static const FName CompilerResultsTabId;
+	static const FName StateTreeViewTabId;
 	
 	FStateTreeEditor() : TreeViewCommandList(new FUICommandList()) {}
 
@@ -103,7 +104,6 @@ private:
 	TSharedPtr<FWorkspaceItem> WorkspaceMenuCategory;
 	TSharedPtr<FStandaloneStateTreeEditorHost> EditorHost;
 
-	static const FName StateTreeViewTabId;
 	static const FName SelectionDetailsTabId;
 	static const FName AssetDetailsTabId;
 };

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateTreeEditorWorkspaceTabHost.h"
+
+#include "StateCentricView/StateCentricViewSettings.h"
 #include "Toolkits/AssetEditorModeUILayer.h"
 
 #include "Widgets/Docking/SDockTab.h"
@@ -16,23 +18,34 @@ const FLazyName FWorkspaceTabHost::DebuggerTabId = "StateTreeEditor_Debugger";
 const FLazyName FWorkspaceTabHost::OutlinerTabId = "StateTreeEditor_StateTreeOutliner";
 const FLazyName FWorkspaceTabHost::SearchTabId = "StateTreeEditor_StateTreeSearch";
 const FLazyName FWorkspaceTabHost::StatisticsTabId = "StateTreeEditor_StateTreeStatistics";
+const FLazyName FWorkspaceTabHost::StateCentricViewTabId = "StateTreeEditor_StateCentricView";
+
+FWorkspaceTabHost::FWorkspaceTabHost()
+{
+	TabConfigs.Emplace(BindingTabId.Resolve(), LOCTEXT("StateTreeBindingTab", "Bindings"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Link"), UAssetEditorUISubsystem::BottomRightTabID);
+	TabConfigs.Emplace(OutlinerTabId.Resolve(), LOCTEXT("StateTreeOutlinerTab", "Outliner"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"), UAssetEditorUISubsystem::TopLeftTabID);
+	TabConfigs.Emplace(SearchTabId.Resolve(), LOCTEXT("StateTreeSearchTab", "Find"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "BlueprintEditor.FindInBlueprints.MenuIcon"), UAssetEditorUISubsystem::BottomLeftTabID);
+	TabConfigs.Emplace(StatisticsTabId.Resolve(), LOCTEXT("StatisticsTitle", "Statistics"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "AssetEditor.ToggleStats"), UAssetEditorUISubsystem::BottomRightTabID);
+#if WITH_STATETREE_TRACE_DEBUGGER
+	TabConfigs.Emplace(DebuggerTabId.Resolve(), LOCTEXT("DebuggerTab", "Debugger"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Debug"), UAssetEditorUISubsystem::BottomRightTabID);
+#endif
+	if (UStateCentricViewSettings::IsStateCentricViewEnabled())
+	{
+		TabConfigs.Emplace(StateCentricViewTabId.Resolve(), LOCTEXT("StateCentricViewTab", "State Centric View"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Debug"), UAssetEditorUISubsystem::BottomRightTabID);
+	}
+}
 
 TConstArrayView<FMinorWorkspaceTabConfig> FWorkspaceTabHost::GetTabConfigs() const
 {
-	auto BuildTabConfigs = []()
-		{
-			TArray<FMinorWorkspaceTabConfig> TabConfigs;
-			TabConfigs.Emplace(BindingTabId.Resolve(), LOCTEXT("StateTreeBindingTab", "Bindings"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Link"), UAssetEditorUISubsystem::BottomRightTabID);
-			TabConfigs.Emplace(OutlinerTabId.Resolve(), LOCTEXT("StateTreeOutlinerTab", "Outliner"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"), UAssetEditorUISubsystem::TopLeftTabID);
-			TabConfigs.Emplace(SearchTabId.Resolve(), LOCTEXT("StateTreeSearchTab", "Find"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "BlueprintEditor.FindInBlueprints.MenuIcon"), UAssetEditorUISubsystem::BottomLeftTabID);
-			TabConfigs.Emplace(StatisticsTabId.Resolve(), LOCTEXT("StatisticsTitle", "Statistics"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "AssetEditor.ToggleStats"), UAssetEditorUISubsystem::BottomRightTabID);
-#if WITH_STATETREE_TRACE_DEBUGGER
-			TabConfigs.Emplace(DebuggerTabId.Resolve(), LOCTEXT("DebuggerTab", "Debugger"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Debug"), UAssetEditorUISubsystem::BottomRightTabID);
-#endif
-			return TabConfigs;
-		};
-	static TArray<FMinorWorkspaceTabConfig> TabConfigs = BuildTabConfigs();
 	return TabConfigs;
+}
+
+void FWorkspaceTabHost::RemoveTabConfig(FName TabID)
+{
+	TabConfigs.RemoveAll([TabID](const FMinorWorkspaceTabConfig& TabConfig)
+	{ 
+		return TabConfig.ID == TabID;
+	});
 }
 
 FOnSpawnTab FWorkspaceTabHost::CreateSpawnDelegate(FName TabID)

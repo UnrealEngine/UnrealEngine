@@ -27,6 +27,7 @@
 #include "AnimNextStateTreeSchema.h"
 #include "StateTreeAssetCompilationHandler.h"
 #include "StateTreeEditorModule.h"
+#include "StateTreeEditorWorkspaceTabHost.h"
 #include "UAFStateTreeEditorSchema.h"
 #include "UAFAnimNodeEditor/Public/UAFAnimNodeDataFactory.h"
 #include "AnimNode/UAFStateTreeNode.h"
@@ -59,6 +60,9 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 
 		FTabManager::FTab DebuggerTab(FTabId(UAssetEditorUISubsystem::TopRightTabID), ETabState::ClosedTab);
 		InLayoutExtender.ExtendLayout(FTabId(Workspace::WorkspaceTabs::BottomMiddleDocumentArea), ELayoutExtensionPosition::After, DebuggerTab);		
+
+		FTabManager::FTab StateCentricViewTab(FTabId(UE::StateTreeEditor::FWorkspaceTabHost::StateCentricViewTabId), ETabState::OpenedTab);
+		InLayoutExtender.ExtendLayout(FTabId(Workspace::WorkspaceTabs::TopMiddleDocumentArea), ELayoutExtensionPosition::Below, StateCentricViewTab);
 	});
 
 	WorkspaceEditorModule.OnExtendToolMenuContext().AddLambda([](const TWeakPtr<Workspace::IWorkspaceEditor>& InWorkspaceEditor, FToolMenuContext& InContext)

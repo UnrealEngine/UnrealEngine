@@ -103,6 +103,8 @@ using FOnRedirectWorkspaceContext = TDelegate<UObject*(const FWorkspaceDocument&
 
 using FOnMakeDocumentWidget = TDelegate<TSharedRef<SWidget>(const FWorkspaceEditorContext&)>;
 
+using FOnDismissDocument = TDelegate<void(const FWorkspaceEditorContext&)>;
+
 using FOnGetTabIcon = TDelegate<const FSlateBrush*(const FWorkspaceEditorContext&)>;
 
 using FOnGetTabName = TDelegate<TAttribute<FText>(const FWorkspaceEditorContext&)>;
@@ -137,6 +139,9 @@ struct FObjectDocumentArgs
 	// Delegate called to generate a widget for the supplied object
 	FOnMakeDocumentWidget OnMakeDocumentWidget;
 
+	// Delegate called whenver a document is switched from / dismmissed. Note: bShouldAutoDismissEditorMode handles EdMode changes.
+	FOnDismissDocument OnDismissDocument;
+
 	// Delegate called to build a struct used to store the document's state
 	FOnGetDocumentState OnGetDocumentState;
 
@@ -157,6 +162,9 @@ struct FObjectDocumentArgs
 
 	// EditorMode ID to be associated with this asset, will be used to try and activate matching editor mode when this asset is focused
 	FEditorModeID DocumentEditorMode = NAME_None;
+
+	// True if we should automatically dismiss our document editor mode when switching from this document. Without dismiss tabs will linger across modes.
+	bool bShouldAutoDismissEditorMode = true;
 };
 
 // Arguments used to open documents for specific subobject types

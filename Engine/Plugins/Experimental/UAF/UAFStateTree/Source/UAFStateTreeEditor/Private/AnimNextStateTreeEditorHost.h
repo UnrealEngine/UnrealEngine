@@ -23,6 +23,7 @@ public:
 	virtual FName GetCompilerTabName() const override;
 	virtual bool ShouldShowCompileButton() const override;
 	virtual bool CanToolkitSpawnWorkspaceTab() const override;
+	virtual bool ShouldCreateDefaultToolkitTab() const override;
 	virtual FSimpleMulticastDelegate& OnStateTreeChanged() override;
 	virtual TSharedPtr<IDetailsView> GetAssetDetailsView() override;
 	virtual TSharedPtr<IDetailsView> GetDetailsView() override;

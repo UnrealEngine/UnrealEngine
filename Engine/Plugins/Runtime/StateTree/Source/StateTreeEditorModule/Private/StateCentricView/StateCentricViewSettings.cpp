@@ -6,11 +6,13 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateCentricViewSettings)
 
+// @TODO: Readonly for now to prevent badly cached layouts. Remove readonly once on by default.
 bool bEnableStateCentricView = false;
 FAutoConsoleVariableRef CVarEnableStateCentricView(
 	TEXT("StateTree.Editor.Experimental.EnableStateCentricView"),
 	bEnableStateCentricView,
-	TEXT("Set true to enable state centric view")
+	TEXT("Set true to enable state centric view"),
+	ECVF_ReadOnly
 );
 
 UStateCentricViewSettings::UStateCentricViewSettings()

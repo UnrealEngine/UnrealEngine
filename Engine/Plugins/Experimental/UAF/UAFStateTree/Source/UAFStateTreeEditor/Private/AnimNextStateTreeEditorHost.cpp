@@ -9,12 +9,15 @@
 
 #include "IWorkspaceEditor.h"
 #include "IWorkspaceEditorModule.h"
+#include "Toolkits/AssetEditorModeUILayer.h"
 
 void FAnimNextStateTreeEditorHost::Init(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& InWeakWorkspaceEditor)
 {
 	WeakWorkspaceEditor = InWeakWorkspaceEditor;
 	TabHost = MakeShared<UE::StateTreeEditor::FWorkspaceTabHost>();
-	
+	TabHost->RemoveTabConfig(UE::StateTreeEditor::FWorkspaceTabHost::DebuggerTabId);
+	TabHost->RemoveTabConfig(UE::StateTreeEditor::FWorkspaceTabHost::OutlinerTabId);
+
 	TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedEditor = InWeakWorkspaceEditor.Pin();
 	check(SharedEditor.IsValid());
 	SharedEditor->OnFocusedDocumentChanged().AddSP(this, &FAnimNextStateTreeEditorHost::OnWorkspaceFocusedDocumentChanged);
@@ -50,6 +53,11 @@ bool FAnimNextStateTreeEditorHost::ShouldShowCompileButton() const
 bool FAnimNextStateTreeEditorHost::CanToolkitSpawnWorkspaceTab() const
 {
 	return true;
+}
+
+bool FAnimNextStateTreeEditorHost::ShouldCreateDefaultToolkitTab() const
+{
+	return false;
 }
 
 void FAnimNextStateTreeEditorHost::OnWorkspaceFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument) const

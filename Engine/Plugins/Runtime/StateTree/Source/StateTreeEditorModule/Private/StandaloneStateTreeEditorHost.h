@@ -19,6 +19,7 @@ public:
 	virtual TSharedPtr<UE::StateTreeEditor::FWorkspaceTabHost> GetTabHost() const override;
 	virtual bool ShouldShowCompileButton() const override;
 	virtual bool CanToolkitSpawnWorkspaceTab() const override;
+	virtual bool ShouldCreateDefaultToolkitTab() const override;
 	virtual FName GetCompilerLogName() const override;
 	virtual FName GetCompilerTabName() const override;
 
