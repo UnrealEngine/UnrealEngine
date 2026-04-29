@@ -134,8 +134,6 @@ private:
 	/** Pending decoration key operations collected during ProcessKeyArea. */
 	struct FDecorationKeyOp
 	{
-		ISequencerDecorationEditor* Editor;
-		UObject* Decoration;
 		UMovieSceneSection* Section;
 		FMovieSceneChannelHandle ChannelHandle;
 	};

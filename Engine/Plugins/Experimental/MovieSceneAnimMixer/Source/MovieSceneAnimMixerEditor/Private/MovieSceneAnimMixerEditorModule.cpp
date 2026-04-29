@@ -437,21 +437,38 @@ namespace UE::MovieScene
 		BusSectionMenuProvider = MakeUnique<FAnimBusSectionMenuProvider>();
 		IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), BusSectionMenuProvider.Get());
 
-		// Register decoration editors
-		RootMotionTargetDecorationEditor = MakeUnique<UE::Sequencer::FRootMotionTargetDecorationEditor>();
-		IModularFeatures::Get().RegisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), RootMotionTargetDecorationEditor.Get());
+		// Register decoration editor factories (per-Sequencer instances).
+		ISequencerModule& SequencerModuleForDecorations = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
 
-		RootMotionSettingsDecorationEditor = MakeUnique<UE::Sequencer::FRootMotionSettingsDecorationEditor>();
-		IModularFeatures::Get().RegisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), RootMotionSettingsDecorationEditor.Get());
+		RootMotionTargetDecorationEditorHandle = SequencerModuleForDecorations.RegisterDecorationEditor(
+			FOnCreateDecorationEditor::CreateLambda([](TSharedRef<ISequencer>) -> TSharedRef<ISequencerDecorationEditor>
+			{
+				return MakeShared<UE::Sequencer::FRootMotionTargetDecorationEditor>();
+			}));
 
-		AnimMaskingDecorationEditor = MakeUnique<FMovieSceneAnimationMaskDecorationEditor>();
-		IModularFeatures::Get().RegisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), AnimMaskingDecorationEditor.Get());
+		RootMotionSettingsDecorationEditorHandle = SequencerModuleForDecorations.RegisterDecorationEditor(
+			FOnCreateDecorationEditor::CreateLambda([](TSharedRef<ISequencer> InSequencer) -> TSharedRef<ISequencerDecorationEditor>
+			{
+				return MakeShared<UE::Sequencer::FRootMotionSettingsDecorationEditor>(InSequencer);
+			}));
 
-		LayerWeightDecorationEditor = MakeUnique<UE::Sequencer::FLayerWeightDecorationEditor>();
-		IModularFeatures::Get().RegisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), LayerWeightDecorationEditor.Get());
+		AnimMaskingDecorationEditorHandle = SequencerModuleForDecorations.RegisterDecorationEditor(
+			FOnCreateDecorationEditor::CreateLambda([](TSharedRef<ISequencer>) -> TSharedRef<ISequencerDecorationEditor>
+			{
+				return MakeShared<FMovieSceneAnimationMaskDecorationEditor>();
+			}));
 
-		MirroringDecorationEditor = MakeUnique<FMirroringDecorationEditor>();
-		IModularFeatures::Get().RegisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), MirroringDecorationEditor.Get());
+		LayerWeightDecorationEditorHandle = SequencerModuleForDecorations.RegisterDecorationEditor(
+			FOnCreateDecorationEditor::CreateLambda([](TSharedRef<ISequencer>) -> TSharedRef<ISequencerDecorationEditor>
+			{
+				return MakeShared<UE::Sequencer::FLayerWeightDecorationEditor>();
+			}));
+
+		MirroringDecorationEditorHandle = SequencerModuleForDecorations.RegisterDecorationEditor(
+			FOnCreateDecorationEditor::CreateLambda([](TSharedRef<ISequencer>) -> TSharedRef<ISequencerDecorationEditor>
+			{
+				return MakeShared<FMirroringDecorationEditor>();
+			}));
 
 		// Register decoration menu providers
 		MaskDecorationMenuProvider = MakeUnique<FMaskDecorationMenuProvider>();
@@ -468,27 +485,30 @@ namespace UE::MovieScene
 		IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimSequenceBakeScope::GetModularFeatureName(), &BakeScope);
 		IModularFeatures::Get().UnregisterModularFeature(IMovieSceneRootMotionOffsetProvider::GetModularFeatureName(), &AnimMixerRootMotionProvider);
 
-		// Unregister decoration editors
-		if (RootMotionSettingsDecorationEditor)
+		// Unregister decoration editor factories.
+		if (FModuleManager::Get().IsModuleLoaded("Sequencer"))
 		{
-			RootMotionSettingsDecorationEditor->UnsubscribeAll();
-			IModularFeatures::Get().UnregisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), RootMotionSettingsDecorationEditor.Get());
-		}
-		if (RootMotionTargetDecorationEditor)
-		{
-			IModularFeatures::Get().UnregisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), RootMotionTargetDecorationEditor.Get());
-		}
-		if (AnimMaskingDecorationEditor)
-		{
-			IModularFeatures::Get().UnregisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), AnimMaskingDecorationEditor.Get());
-		}
-		if (LayerWeightDecorationEditor)
-		{
-			IModularFeatures::Get().UnregisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), LayerWeightDecorationEditor.Get());
-		}
-		if (MirroringDecorationEditor)
-		{
-			IModularFeatures::Get().UnregisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), MirroringDecorationEditor.Get());
+			ISequencerModule& SequencerModuleForDecorations = FModuleManager::GetModuleChecked<ISequencerModule>("Sequencer");
+			if (RootMotionSettingsDecorationEditorHandle.IsValid())
+			{
+				SequencerModuleForDecorations.UnRegisterDecorationEditor(RootMotionSettingsDecorationEditorHandle);
+			}
+			if (RootMotionTargetDecorationEditorHandle.IsValid())
+			{
+				SequencerModuleForDecorations.UnRegisterDecorationEditor(RootMotionTargetDecorationEditorHandle);
+			}
+			if (AnimMaskingDecorationEditorHandle.IsValid())
+			{
+				SequencerModuleForDecorations.UnRegisterDecorationEditor(AnimMaskingDecorationEditorHandle);
+			}
+			if (LayerWeightDecorationEditorHandle.IsValid())
+			{
+				SequencerModuleForDecorations.UnRegisterDecorationEditor(LayerWeightDecorationEditorHandle);
+			}
+			if (MirroringDecorationEditorHandle.IsValid())
+			{
+				SequencerModuleForDecorations.UnRegisterDecorationEditor(MirroringDecorationEditorHandle);
+			}
 		}
 
 		// Unregister decoration menu providers

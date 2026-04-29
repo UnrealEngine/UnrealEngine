@@ -8,6 +8,7 @@
 #include "Decorations/IMovieSceneChannelDecoration.h"
 #include "Decorations/IMovieSceneSectionProviderDecoration.h"
 #include "Decorations/MovieSceneDecorationContainer.h"
+#include "ISequencer.h"
 #include "ISequencerDecorationEditor.h"
 
 namespace UE::Sequencer
@@ -64,7 +65,8 @@ TSharedPtr<FDecorationOutlinerModel> FDecorationModelStorageExtension::FindModel
 void FDecorationModelStorageExtension::SyncDecorationModels(
 	UMovieSceneDecorationContainerObject* Container,
 	UMovieSceneTrack* ParentTrack,
-	FViewModelChildren& OutlinerChildren)
+	FViewModelChildren& OutlinerChildren,
+	ISequencer* InSequencer)
 {
 	if (!Container || !ParentTrack)
 	{
@@ -80,9 +82,12 @@ void FDecorationModelStorageExtension::SyncDecorationModels(
 			continue;
 		}
 
+		const bool bHasDecorationEditor = InSequencer
+			&& InSequencer->FindDecorationEditor(Decoration->GetClass()) != nullptr;
+
 		if (Cast<IMovieSceneChannelDecoration>(Decoration.Get()) ||
 			Cast<IMovieSceneSectionProviderDecoration>(Decoration.Get()) ||
-			ISequencerDecorationEditor::FindDecorationEditor(Decoration->GetClass()) != nullptr)
+			bHasDecorationEditor)
 		{
 			VisibleDecorations.Add(Decoration.Get());
 		}

@@ -59,6 +59,7 @@ class FCurveEditor;
 class ISequencerEditTool;
 class FSequencerKeyCollection;
 class FObjectBindingTagCache;
+class ISequencerDecorationEditor;
 class ISequencerTrackEditor;
 class ISequencerEditorObjectBinding;
 class SSequencer;
@@ -151,7 +152,7 @@ public:
 	 * @param TrackEditorDelegates Delegates to call to create auto-key handlers for this sequencer.
 	 * @param EditorObjectBindingDelegates Delegates to call to create object bindings for this sequencer.
 	 */
-	void InitSequencer(const FSequencerInitParams& InitParams, const TSharedRef<ISequencerObjectChangeListener>& InObjectChangeListener, const TArray<FOnCreateTrackEditor>& TrackEditorDelegates, const TArray<FOnCreateEditorObjectBinding>& EditorObjectBindingDelegatess, const TArray<FOnCreateOutlinerColumn>& OutlinerColumnDelegates, const TArray<FOnCreateOutlinerIndicator>& OutlinerIndicatorDelegates);
+	void InitSequencer(const FSequencerInitParams& InitParams, const TSharedRef<ISequencerObjectChangeListener>& InObjectChangeListener, const TArray<FOnCreateTrackEditor>& TrackEditorDelegates, const TArray<FOnCreateDecorationEditor>& DecorationEditorDelegates, const TArray<FOnCreateEditorObjectBinding>& EditorObjectBindingDelegatess, const TArray<FOnCreateOutlinerColumn>& OutlinerColumnDelegates, const TArray<FOnCreateOutlinerIndicator>& OutlinerIndicatorDelegates);
 
 	/**
 	 * Reinitializes sequencer after the playback context has changed
@@ -322,6 +323,17 @@ public:
 	{
 		return TrackEditors;
 	}
+
+	/** @return Decoration editors created for this sequencer */
+	const TArray<TSharedPtr<ISequencerDecorationEditor>>& GetDecorationEditors() const
+	{
+		return DecorationEditors;
+	}
+
+	virtual ISequencerDecorationEditor* FindDecorationEditor(UClass* DecorationClass) const override;
+	virtual TTuple<ISequencerDecorationEditor*, UObject*> FindDecorationOwner(
+		const FMovieSceneChannelHandle& ChannelHandle,
+		UMovieSceneSection* Section) const override;
 
 	/**
 	* @return Outliner Columns registered to the sequencer by column name
@@ -1374,6 +1386,9 @@ private:
 	/** List of tools we own */
 	TArray<TSharedPtr<ISequencerTrackEditor>> TrackEditors;
 	TMap<FObjectKey, TSharedPtr<ISequencerTrackEditor>> TrackEditorsByType;
+
+	/** Decoration editors owned by this sequencer */
+	TArray<TSharedPtr<ISequencerDecorationEditor>> DecorationEditors;
 
 	/** List of Outliner column creators that are supported by the Sequencer. */
 	TMap<FName, TSharedPtr<UE::Sequencer::IOutlinerColumn>> OutlinerColumns;

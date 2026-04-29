@@ -198,7 +198,8 @@ void FAnimationMixerTrackModel::ForceUpdate()
 	FDecorationModelStorageExtension* DecorationModelStorage = SequenceModel->CastDynamic<FDecorationModelStorageExtension>();
 	if (DecorationModelStorage)
 	{
-		DecorationModelStorage->SyncDecorationModels(MixerTrack, MixerTrack, OutlinerChildren);
+		TSharedPtr<ISequencer> SequencerPtr = SequenceModel->GetSequencer();
+		DecorationModelStorage->SyncDecorationModels(MixerTrack, MixerTrack, OutlinerChildren, SequencerPtr.Get());
 	}
 }
 

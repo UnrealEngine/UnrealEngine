@@ -144,7 +144,7 @@ void FDecorationOutlinerModel::OnConstruct()
 	if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration);
 		SectionProvider && !Cast<IMovieSceneChannelDecoration>(Decoration))
 	{
-		ISequencerDecorationEditor* DecorationEditor = ISequencerDecorationEditor::FindDecorationEditor(Decoration->GetClass());
+		ISequencerDecorationEditor* DecorationEditor = Sequencer->FindDecorationEditor(Decoration->GetClass());
 		if (!DecorationEditor)
 		{
 			UE_LOGF(LogSequencer, Warning, "No decoration editor registered for decoration class %ls. Sections will not be displayed.", *Decoration->GetClass()->GetName());
@@ -457,14 +457,17 @@ TSharedPtr<SWidget> FDecorationOutlinerModel::CreateOutlinerViewForColumn(const 
 	{
 		if (UObject* Decoration = WeakDecoration.Get())
 		{
-			if (ISequencerDecorationEditor* DecorationEditor = ISequencerDecorationEditor::FindDecorationEditor(Decoration->GetClass()))
+			TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
+			TWeakPtr<ISequencer> WeakSequencer = SequenceModel ? SequenceModel->GetSequencer() : nullptr;
+			if (TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin())
 			{
-				TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
-				TWeakPtr<ISequencer> Sequencer = SequenceModel ? SequenceModel->GetSequencer() : nullptr;
-				TSharedPtr<SWidget> Widget = DecorationEditor->CreateOutlinerWidget(*Decoration, Sequencer);
-				if (Widget)
+				if (ISequencerDecorationEditor* DecorationEditor = SequencerPtr->FindDecorationEditor(Decoration->GetClass()))
 				{
-					return Widget;
+					TSharedPtr<SWidget> Widget = DecorationEditor->CreateOutlinerWidget(*Decoration, WeakSequencer);
+					if (Widget)
+					{
+						return Widget;
+					}
 				}
 			}
 		}
@@ -490,9 +493,16 @@ const FSlateBrush* FDecorationOutlinerModel::GetIconBrush() const
 {
 	if (UObject* Decoration = WeakDecoration.Get())
 	{
-		if (ISequencerDecorationEditor* DecorationEditor = ISequencerDecorationEditor::FindDecorationEditor(Decoration->GetClass()))
+		TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
+		if (SequenceModel)
 		{
-			return DecorationEditor->GetIconBrush();
+			if (TSharedPtr<ISequencer> SequencerPtr = SequenceModel->GetSequencer())
+			{
+				if (ISequencerDecorationEditor* DecorationEditor = SequencerPtr->FindDecorationEditor(Decoration->GetClass()))
+				{
+					return DecorationEditor->GetIconBrush();
+				}
+			}
 		}
 	}
 	return nullptr;

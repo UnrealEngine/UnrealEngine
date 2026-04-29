@@ -299,7 +299,7 @@ public:
 
 		OnPreSequencerInit.Broadcast(Sequencer, ObjectChangeListener, InitParams);
 
-		Sequencer->InitSequencer(InitParams, ObjectChangeListener, TrackEditorDelegates, EditorObjectBindingDelegates, OutlinerColumnDelegates, OutlinerIndicatorDelegates);
+		Sequencer->InitSequencer(InitParams, ObjectChangeListener, TrackEditorDelegates, DecorationEditorDelegates, EditorObjectBindingDelegates, OutlinerColumnDelegates, OutlinerIndicatorDelegates);
 
 		OnSequencerCreated.Broadcast(Sequencer);
 
@@ -340,6 +340,17 @@ public:
 			}
 			AnimatedTypeCache.RemoveAtSwap(CacheIndex);
 		}
+	}
+
+	virtual FDelegateHandle RegisterDecorationEditor(FOnCreateDecorationEditor InOnCreateDecorationEditor) override
+	{
+		DecorationEditorDelegates.Add(InOnCreateDecorationEditor);
+		return DecorationEditorDelegates.Last().GetHandle();
+	}
+
+	virtual void UnRegisterDecorationEditor(FDelegateHandle InHandle) override
+	{
+		DecorationEditorDelegates.RemoveAll([=](const FOnCreateDecorationEditor& Delegate) { return Delegate.GetHandle() == InHandle; });
 	}
 
 	virtual FDelegateHandle RegisterTrackModel(FOnCreateTrackModel InCreator) override
@@ -730,6 +741,9 @@ private:
 
 	/** List of auto-key handler delegates sequencers will execute when they are created */
 	TArray< FOnCreateTrackEditor > TrackEditorDelegates;
+
+	/** List of decoration editor factory delegates sequencers will execute when they are created */
+	TArray< FOnCreateDecorationEditor > DecorationEditorDelegates;
 
 	/** List of object binding handler delegates sequencers will execute when they are created */
 	TArray< FOnCreateEditorObjectBinding > EditorObjectBindingDelegates;

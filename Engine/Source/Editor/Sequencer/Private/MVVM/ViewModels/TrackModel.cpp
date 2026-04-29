@@ -313,7 +313,8 @@ void FTrackModel::ForceUpdate()
 	// Handle track-level decorations
 	if (DecorationModelStorage)
 	{
-		DecorationModelStorage->SyncDecorationModels(Track, Track, OutlinerChildren);
+		TSharedPtr<ISequencer> SequencerPtr = SequenceModel->GetSequencer();
+		DecorationModelStorage->SyncDecorationModels(Track, Track, OutlinerChildren, SequencerPtr.Get());
 	}
 
 	PreviousLayoutNumRows = NumRows;
