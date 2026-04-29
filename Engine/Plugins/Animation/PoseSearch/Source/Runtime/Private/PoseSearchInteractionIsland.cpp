@@ -176,7 +176,7 @@ static bool IsPoseSearchResultUsable(int32 SearchIndex, TConstArrayView<FSearchR
 	{
 		if (const UObject* ValidSearchAnimContext = SearchContexts[SearchIndex].GetAnimContext(AnimContextIndex))
 		{
-			if (VisitedAnimContexts.Find(ValidSearchAnimContext))
+			if (VisitedAnimContexts.Contains(ValidSearchAnimContext))
 			{
 				return false;
 			}
