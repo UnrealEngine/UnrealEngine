@@ -4159,7 +4159,8 @@ void FCsvProfiler::EndFrame()
 
 		const uint64 CurrentTimeStamp = FPlatformTime::Cycles64();
 
-		if (CVarCsvUseLegacyFrameTime->GetBool())
+		// If we're doing a boot capture, just use the legacy frametime method, otherwise the initial EngineInit frames won't be set
+		if (EnumHasAnyFlags(CurrentFlags, ECsvProfilerFlags::BootCapture) || CVarCsvUseLegacyFrameTime->GetBool())
 		{
 			// Record the frametime (measured since the last EndFrame)
 			uint64 ElapsedCycles = CurrentTimeStamp - LastEndFrameTimestamp;
@@ -4367,7 +4368,8 @@ void FCsvProfiler::BeginFrameEOP()
 
 void FCsvProfiler::UpdateFrameTime()
 {
-	if (!CVarCsvUseLegacyFrameTime->GetBool())
+	// If we're doing a boot capture, just use the legacy frametime method, otherwise the initial EngineInit frames won't be set
+	if (!EnumHasAnyFlags(CurrentFlags, ECsvProfilerFlags::BootCapture) && !CVarCsvUseLegacyFrameTime->GetBool())
 	{
 		// This is called right after UpdateTimeAndHandleMaxTickRate() in the engine loop which is the point at which
 		// we've finished waiting when a frame rate limit is enabled. Computing the frame time here means it does not 
