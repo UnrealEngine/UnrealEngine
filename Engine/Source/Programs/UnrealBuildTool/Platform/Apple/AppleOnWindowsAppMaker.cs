@@ -82,6 +82,10 @@ namespace UnrealBuildTool
 			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsITunesFileSharing", out bool bSupportsITunesFileSharing);
 			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsFilesApp", out bool bSupportsFilesApp);
 
+			// device family — controls install eligibility on iPhone vs iPad
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsIPhone", out bool bSupportsIPhone);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsIPad", out bool bSupportsIPad);
+			
 			// bundle display name
 			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleDisplayName", out string BundleDisplayName);
 
@@ -226,9 +230,20 @@ namespace UnrealBuildTool
 					Text.AppendLine(Line);
 				}
 			}
-
 			Text.AppendLine("\t</array>");
 
+			Text.AppendLine("\t<key>UIDeviceFamily</key>");
+			Text.AppendLine("\t<array>");
+			if (bSupportsIPhone)
+			{
+				Text.AppendLine("\t\t<integer>1</integer>");
+			}
+			if (bSupportsIPad)
+			{
+				Text.AppendLine("\t\t<integer>2</integer>");
+			}
+			Text.AppendLine("\t</array>");
+			
 			Text.AppendLine("\t<key>CFBundleIcons</key>");
 			Text.AppendLine("\t<dict>");
 			Text.AppendLine("\t\t<key>CFBundlePrimaryIcon</key>");

@@ -247,6 +247,10 @@ namespace UnrealBuildTool
 			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsITunesFileSharing", out bool bSupportsITunesFileSharing);
 			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsFilesApp", out bool bSupportsFilesApp);
 
+			// device family — controls install eligibility on iPhone vs iPad
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsIPhone", out bool bSupportsIPhone);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsIPad", out bool bSupportsIPad);
+
 			// disable https requirement
 			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bDisableHTTPS", out bool bDisableHTTPS);
 
@@ -340,6 +344,18 @@ namespace UnrealBuildTool
 
 			Text.AppendLine("\t<key>UILaunchStoryboardName</key>");
 			Text.AppendLine("\t<string>LaunchScreen</string>");
+
+			Text.AppendLine("\t<key>UIDeviceFamily</key>");
+			Text.AppendLine("\t<array>");
+			if (bSupportsIPhone)
+			{
+				Text.AppendLine("\t\t<integer>1</integer>");
+			}
+			if (bSupportsIPad)
+			{
+				Text.AppendLine("\t\t<integer>2</integer>");
+			}
+			Text.AppendLine("\t</array>");
 
 			// Support high refresh rates (iPhone only)
 			// https://developer.apple.com/documentation/quartzcore/optimizing_promotion_refresh_rates_for_iphone_13_pro_and_ipad_pro
