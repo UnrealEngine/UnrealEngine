@@ -605,8 +605,8 @@ namespace UE::CoreUObject::Private
 			// TargetSchema is accepted but not yet consulted; migration against it is wired up in a follow-up.
 			(void)TargetSchema;
 
-			UE::Core::Private::FDelegatePayloadSchema Schema;
-			Ar << Schema.Fields;
+			UE::Core::Private::FDelegatePayloadSchema SerializedSchema;
+			Ar << SerializedSchema.Fields;
 			if (Ar.IsError())
 			{
 				return nullptr;
@@ -616,7 +616,7 @@ namespace UE::CoreUObject::Private
 			// removed enums, unknown TypeNames) is deferred to the full migration implementation (Step 3).
 			// Until then, stale serialized schemas referencing types that no longer exist will crash via
 			// checkf inside BuildStructFromSchema/CreatePropertyFromFieldDesc.
-			UScriptStruct* PayloadStruct = UE::CoreUObject::Private::BuildStructFromSchema(Schema);
+			UScriptStruct* PayloadStruct = UE::CoreUObject::Private::BuildStructFromSchema(SerializedSchema);
 
 			// Allocate and deserialize the data
 			uint8* PayloadData = (uint8*)FMemory::Malloc(PayloadStruct->GetStructureSize(), PayloadStruct->GetMinAlignment());
@@ -636,7 +636,7 @@ namespace UE::CoreUObject::Private
 				return nullptr;
 			}
 
-			TSharedPtr<FDynamicDelegatePropertyPayload> Result = MakeShared<FDynamicDelegatePropertyPayload>(MoveTemp(Schema), PayloadStruct, PayloadData);
+			TSharedPtr<FDynamicDelegatePropertyPayload> Result = MakeShared<FDynamicDelegatePropertyPayload>(MoveTemp(SerializedSchema), PayloadStruct, PayloadData);
 			PayloadData = nullptr; // null the payload to ensure it doesn't get destroyed, since we've transferred ownership of it to FDynamicDelegatePropertyPayload
 			return Result;
 		}
