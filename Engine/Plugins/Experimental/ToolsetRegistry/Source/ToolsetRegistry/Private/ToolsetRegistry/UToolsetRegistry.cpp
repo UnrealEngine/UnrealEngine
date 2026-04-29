@@ -12,6 +12,7 @@
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
+#include "ToolsetRegistry/ToolCallAsyncResultString.h"
 
 bool UToolsetRegistry::IsAvailable()
 {
@@ -114,37 +115,36 @@ bool UToolsetRegistry::IsToolsetRegistered(const FString& InToolsetName)
 	return false;
 }
 
-void UToolsetRegistry::ExecuteTool(
-	const FString& ToolsetName, const FString& ToolName, const FString& JsonInput, FString& OutResult, FString& OutError)
+UToolCallAsyncResultString* UToolsetRegistry::ExecuteTool(
+	const FString& ToolsetName, const FString& ToolName, const FString& JsonInput)
 {
-	OutResult.Empty();
-	OutError.Empty();
+	TStrongObjectPtr<UToolCallAsyncResultString> AsyncResult =
+		TStrongObjectPtr(NewObject<UToolCallAsyncResultString>());
 
 	auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("ExecuteTool"));
 	if (ToolsetRegistrySubsystem.HasError())
 	{
-		OutError = ToolsetRegistrySubsystem.StealError();
-		return;
+		AsyncResult->SetError(ToolsetRegistrySubsystem.StealError());
+		return AsyncResult.Get();
 	}
-
-	if (ToolsetRegistrySubsystem.HasValue())
-	{
-		UE::ToolsetRegistry::FToolDescriptor ToolDescriptor;
-		ToolDescriptor.ToolsetName = ToolsetName;
-		ToolDescriptor.ToolName = ToolName;
-		TFuture<TValueOrError<FString, FString>> Future =
-			ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.ExecuteTool(ToolDescriptor, JsonInput);
-		// TODO: Block for now, will do proper async handling soon.
-		TValueOrError<FString, FString> Result = Future.Get();
-		if (Result.HasError())
+	check(ToolsetRegistrySubsystem.HasValue());
+	UE::ToolsetRegistry::FToolDescriptor ToolDescriptor;
+	ToolDescriptor.ToolsetName = ToolsetName;
+	ToolDescriptor.ToolName = ToolName;
+	auto& ToolsetRegistry = ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry;
+	ToolsetRegistry.ExecuteTool(ToolDescriptor, JsonInput).Next(
+		[AsyncResult](TValueOrError<FString, FString>&& ToolResult) -> void
 		{
-			OutError = Result.StealError();
-		}
-		else if (Result.HasValue())
-		{
-			OutResult = Result.StealValue();
-		}
-	}
+			if (ToolResult.HasError())
+			{
+				AsyncResult->SetError(ToolResult.StealError());
+			}
+			else
+			{
+				AsyncResult->SetValue(ToolResult.StealValue());
+			}
+		});
+	return AsyncResult.Get();
 }
 
 FString UToolsetRegistry::GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> InToolsetClass)
