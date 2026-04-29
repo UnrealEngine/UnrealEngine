@@ -14,7 +14,7 @@
 #include "Utils.h"
 
 class FCanvas;
-class FCascade;
+class FCascadeEditor;
 class FEditorCommonDrawHelper;
 class FPrimitiveDrawInterface;
 class FReferenceCollector;
@@ -33,7 +33,7 @@ class FCascadeEdPreviewViewportClient : public FEditorViewportClient
 {
 public:
 	/** Constructor */
-	FCascadeEdPreviewViewportClient(TWeakPtr<FCascade> InCascade, const TSharedRef<SCascadePreviewViewport>& InCascadeViewport);
+	FCascadeEdPreviewViewportClient(TWeakPtr<FCascadeEditor> InCascade, const TSharedRef<SCascadePreviewViewport>& InCascadeViewport);
 	virtual ~FCascadeEdPreviewViewportClient() override;
 
 	/** FEditorViewportClient interface */
@@ -81,10 +81,10 @@ public:
 	FEditorCommonDrawHelper& GetDrawHelper();
 	float& GetWireSphereRadius();
 
-	FCascade* GetCascade(){ return CascadePtr.IsValid() ? CascadePtr.Pin().Get() : nullptr; }
+	FCascadeEditor* GetCascade(){ return CascadePtr.IsValid() ? CascadePtr.Pin().Get() : nullptr; }
 private:
 	/** Pointer back to the ParticleSystem editor tool that owns us */
-	TWeakPtr<FCascade> CascadePtr;
+	TWeakPtr<FCascadeEditor> CascadePtr;
 	
 	/** Preview mesh */
 	UStaticMeshComponent* FloorComponent;
@@ -94,7 +94,7 @@ private:
 	float PreviewDistance;
 
 	/** If true, will take screenshot for thumbnail on next draw call */
-	float bCaptureScreenShot;
+	bool bCaptureScreenShot;
 
 	/** User input state info */
 	FVector WorldManipulateDir;

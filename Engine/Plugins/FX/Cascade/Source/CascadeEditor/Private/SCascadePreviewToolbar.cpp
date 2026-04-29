@@ -2,7 +2,7 @@
 
 #include "SCascadePreviewToolbar.h"
 
-#include "Cascade.h"
+#include "CascadeEditor.h"
 #include "CascadeActions.h"
 #include "CascadePreviewViewportClient.h"
 #include "Delegates/Delegate.h"

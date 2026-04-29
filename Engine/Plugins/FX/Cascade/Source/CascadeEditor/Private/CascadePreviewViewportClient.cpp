@@ -17,7 +17,7 @@
 #include "SEditorViewport.h"
 #include "Components/VectorFieldComponent.h"
 #include "CascadeParticleSystemComponent.h"
-#include "Cascade.h"
+#include "CascadeEditor.h"
 #include "SCascadePreviewViewport.h"
 #include "Particles/Spawn/ParticleModuleSpawn.h"
 #include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
@@ -30,7 +30,7 @@
 
 #define LOCTEXT_NAMESPACE "CascadeViewportClient"
 
-FCascadeEdPreviewViewportClient::FCascadeEdPreviewViewportClient(TWeakPtr<FCascade> InCascade, const TSharedRef<SCascadePreviewViewport>& InCascadeViewport)
+FCascadeEdPreviewViewportClient::FCascadeEdPreviewViewportClient(TWeakPtr<FCascadeEditor> InCascade, const TSharedRef<SCascadePreviewViewport>& InCascadeViewport)
 	: FEditorViewportClient(nullptr, nullptr, StaticCastSharedRef<SEditorViewport>(InCascadeViewport))
 	, CascadePtr(InCascade)
 	, CascadePreviewScene(FPreviewScene::ConstructionValues()
@@ -202,7 +202,8 @@ FCascadeEdPreviewViewportClient::~FCascadeEdPreviewViewportClient()
 
 void FCascadeEdPreviewViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 {
-	if (!CascadePtr.IsValid())
+	FCascadeEditor* Cascade = CascadePtr.Pin().Get();
+	if (!Cascade)
 	{
 		return;
 	}
@@ -286,7 +287,7 @@ void FCascadeEdPreviewViewportClient::Draw(FViewport* InViewport, FCanvas* Canva
 		const int32 XPosition = ScaledViewportSize.X - 5;
 		int32 YPosition = ScaledViewportSize.Y - (GetDrawElement(ParticleMemory) ? 15 : 5);
 
-		UParticleSystemComponent* PartComp = CascadePtr.Pin()->GetParticleSystemComponent();
+		UParticleSystemComponent* PartComp = Cascade->GetParticleSystemComponent();
 
 		int32 iWidth, iHeight;
 
@@ -430,9 +431,9 @@ void FCascadeEdPreviewViewportClient::Draw(FViewport* InViewport, FCanvas* Canva
 	float MiscMessageY = ScaledViewportSize.Y - 75.0f;
 	float MisMessageYSep = 15;
 	//Display a warning message in the preview window if the system has no fixed bounding-box and contains a GPU emitter.
-	if(CascadePtr.Pin()->GetParticleSystem()->bUseFixedRelativeBoundingBox == false)
+	if (Cascade->GetParticleSystem() && Cascade->GetParticleSystem()->bUseFixedRelativeBoundingBox == false)
 	{
-		UParticleSystemComponent* PartComp = CascadePtr.Pin()->GetParticleSystemComponent();
+		UParticleSystemComponent* PartComp = Cascade->GetParticleSystemComponent();
 		if (PartComp->EmitterInstances.Num())
 		{
 			//We iterate over the emitter instances to find any that contain a GPU Sprite TypeData module. If found, we draw the warning message.
@@ -466,7 +467,7 @@ void FCascadeEdPreviewViewportClient::Draw(FViewport* InViewport, FCanvas* Canva
 		}
 	}
 
-	int32 DetailMode = CascadePtr.Pin()->GetDetailMode();
+	int32 DetailMode = Cascade->GetDetailMode();
 	
 	if (DetailMode != DM_Epic)
 	{
@@ -485,7 +486,7 @@ void FCascadeEdPreviewViewportClient::Draw(FViewport* InViewport, FCanvas* Canva
 		MiscMessageY -= MisMessageYSep;
 	}
 
-	EParticleSignificanceLevel ReqSignificance = CascadePtr.Pin()->GetRequiredSignificance();
+	EParticleSignificanceLevel ReqSignificance = Cascade->GetRequiredSignificance();
 	if (ReqSignificance != EParticleSignificanceLevel::Low)
 	{
 		FString ReqSigOutput = FString::Printf(TEXT("REQUIRED SIGNIFICANCE: %s"), (ReqSignificance == EParticleSignificanceLevel::Medium) ? TEXT("MEDIUM") : ((ReqSignificance == EParticleSignificanceLevel::High) ? TEXT("HIGH") : TEXT("CRITICAL")));
@@ -495,7 +496,7 @@ void FCascadeEdPreviewViewportClient::Draw(FViewport* InViewport, FCanvas* Canva
 		MiscMessageY -= MisMessageYSep;
 	}
 	
-	if(UParticleSystem* PSys = CascadePtr.Pin()->GetParticleSystem())
+	if(UParticleSystem* PSys = Cascade->GetParticleSystem())
 	{
 		if (!PSys->CanTickInAnyThread())
 		{
@@ -510,7 +511,7 @@ void FCascadeEdPreviewViewportClient::Draw(FViewport* InViewport, FCanvas* Canva
 
 	if (bCaptureScreenShot)
 	{
-		UParticleSystem* ParticleSystem = CascadePtr.Pin()->GetParticleSystem();
+		UParticleSystem* ParticleSystem = Cascade->GetParticleSystem();
 		int32 SrcWidth = InViewport->GetSizeXY().X;
 		int32 SrcHeight = InViewport->GetSizeXY().Y;
 		// Read the contents of the viewport into an array.

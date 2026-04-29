@@ -101,7 +101,7 @@ namespace ParticleEditorPromotionTestHelper
 	struct FParticleEditorPromotionTest
 	{
 		/** Pointer to the execution info of this test */
-		FAutomationTestExecutionInfo* TestExecutionInfo;
+		FAutomationTestExecutionInfo* TestExecutionInfo = nullptr;
 
 		/** Function definition for the test stage functions */
 		typedef bool(ParticleEditorPromotionTestHelper::FParticleEditorPromotionTest::*TestStageFn)();
@@ -110,21 +110,18 @@ namespace ParticleEditorPromotionTestHelper
 		TArray<TestStageFn> TestStages;
 
 		/** The index of the test stage we are on */
-		int32 CurrentStage;
+		int32 CurrentStage = 0;
 
 		// Test assets
 
 		/** Particle created from the "Creating a Particle" stage */
-		UParticleSystem* CreatedPS;
+		UParticleSystem* CreatedPS = nullptr;
 
 		/**
 		* Constructor
 		*/
-		FParticleEditorPromotionTest(FAutomationTestExecutionInfo* InExecutionInfo) :
-			CurrentStage(0)
+		FParticleEditorPromotionTest(FAutomationTestExecutionInfo* InExecutionInfo)
 		{
-			FMemory::Memzero(this, sizeof(FParticleEditorPromotionTest));
-
 			TestExecutionInfo = InExecutionInfo;
 
 			//Add test stage functions to array in order of execution

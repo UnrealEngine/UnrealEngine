@@ -7,10 +7,10 @@
 
 
 /*-----------------------------------------------------------------------------
-   ICascade
+   ICascadeEditor
 -----------------------------------------------------------------------------*/
 
-class ICascade : public FAssetEditorToolkit
+class ICascadeEditor : public FAssetEditorToolkit
 {
 
 };

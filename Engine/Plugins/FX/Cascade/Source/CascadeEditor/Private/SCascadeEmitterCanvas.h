@@ -7,7 +7,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
-class FCascade;
+class FCascadeEditor;
 class FCascadeEmitterCanvasClient;
 class FSceneViewport;
 class SDockTab;
@@ -24,7 +24,7 @@ public:
 	SLATE_BEGIN_ARGS(SCascadeEmitterCanvas)
 		{}
 
-		SLATE_ARGUMENT(TWeakPtr<FCascade>, Cascade)
+		SLATE_ARGUMENT(TWeakPtr<FCascadeEditor>, Cascade)
 	SLATE_END_ARGS()
 
 	/** Destructor */
@@ -61,7 +61,7 @@ protected:
 
 private:
 	/** Pointer back to the Texture editor tool that owns us */
-	TWeakPtr<FCascade> CascadePtr;
+	TWeakPtr<FCascadeEditor> CascadePtr;
 	
 	/** Level viewport client */
 	TSharedPtr<FCascadeEmitterCanvasClient> ViewportClient;

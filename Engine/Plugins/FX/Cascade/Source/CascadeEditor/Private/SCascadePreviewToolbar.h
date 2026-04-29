@@ -11,14 +11,14 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
-class FCascade;
+class FCascadeEditor;
 class SWidget;
 
 class SCascadePreviewViewportToolBar : public SViewportToolBar
 {
 public:
 	SLATE_BEGIN_ARGS(SCascadePreviewViewportToolBar){}
-		SLATE_ARGUMENT(TWeakPtr<FCascade>, CascadePtr)
+		SLATE_ARGUMENT(TWeakPtr<FCascadeEditor>, CascadePtr)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -32,5 +32,5 @@ private:
 
 private:
 	/** The viewport that we are in */
-	TWeakPtr<FCascade> CascadePtr;
+	TWeakPtr<FCascadeEditor> CascadePtr;
 };

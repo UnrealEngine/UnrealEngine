@@ -2,7 +2,7 @@
 
 #include "SCascadePreviewViewport.h"
 
-#include "Cascade.h"
+#include "CascadeEditor.h"
 #include "CascadeParticleSystemComponent.h"
 #include "CascadePreviewViewportClient.h"
 #include "Containers/EnumAsByte.h"

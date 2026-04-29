@@ -2,7 +2,7 @@
 
 #include "AssetDefinition_ParticleSystem.h"
 
-#include "CascadeModule.h"
+#include "CascadeEditorModule.h"
 #include "ContentBrowserMenuContexts.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/FeedbackContext.h"
@@ -21,7 +21,7 @@ EAssetCommandResult UAssetDefinition_ParticleSystem::OpenAssets(const FAssetOpen
 		UParticleSystem* ParticleSystem = Cast<UParticleSystem>(*ObjIt);
 		if (ParticleSystem != nullptr)
 		{
-			ICascadeModule* CascadeModule = &FModuleManager::LoadModuleChecked<ICascadeModule>("Cascade");
+			ICascadeModule* CascadeModule = &FModuleManager::LoadModuleChecked<ICascadeModule>("CascadeEditor");
 			CascadeModule->CreateCascade(Mode, OpenArgs.ToolkitHost, ParticleSystem);
 		}
 	}
@@ -98,7 +98,7 @@ namespace MenuExtension::ParticleSystem
 
 		const TArray<UParticleSystem*> Objects = CBContext->LoadSelectedObjects<UParticleSystem>();
 
-		ICascadeModule* CascadeModule = &FModuleManager::LoadModuleChecked<ICascadeModule>("Cascade");
+		ICascadeModule* CascadeModule = &FModuleManager::LoadModuleChecked<ICascadeModule>("CascadeEditor");
 
 		if(Objects.Num() > 0)
 		{

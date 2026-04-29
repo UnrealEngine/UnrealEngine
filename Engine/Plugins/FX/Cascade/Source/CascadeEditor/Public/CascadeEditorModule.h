@@ -10,8 +10,8 @@
 #include "UObject/NameTypes.h"
 
 class IAssetTypeActions;
-class FCascade;
-class ICascade;
+class FCascadeEditor;
+class ICascadeEditor;
 class IToolkitHost;
 class UParticleSystem;
 
@@ -26,10 +26,10 @@ class ICascadeModule : public IModuleInterface,
 {
 public:
 	/** Creates a new Cascade instance */
-	virtual TSharedRef<ICascade> CreateCascade(const EToolkitMode::Type Mode, const TSharedPtr< IToolkitHost >& InitToolkitHost, UParticleSystem* ParticleSystem) = 0;
+	virtual TSharedRef<ICascadeEditor> CreateCascade(const EToolkitMode::Type Mode, const TSharedPtr< IToolkitHost >& InitToolkitHost, UParticleSystem* ParticleSystem) = 0;
 
 	/** Removes the specified instance from the list of open Cascade toolkits */
-	virtual void CascadeClosed(FCascade* CascadeInstance) = 0;
+	virtual void CascadeClosed(FCascadeEditor* CascadeInstance) = 0;
 
 	/** Refreshes the toolkit inspecting the specified particle system */
 	virtual void RefreshCascade(UParticleSystem* ParticleSystem) = 0;

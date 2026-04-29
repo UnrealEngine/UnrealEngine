@@ -8,7 +8,7 @@
 #include "CascadeConfiguration.h"
 #include "Materials/MaterialInstance.h"
 #include "Particles/ParticleSystem.h"
-#include "Cascade.h"
+#include "CascadeEditor.h"
 #include "SCascadeEmitterCanvas.h"
 #include "Misc/MessageDialog.h"
 #include "Layout/WidgetPath.h"
@@ -38,7 +38,7 @@
 #include "TextureResource.h"
 
 
-FCascadeEmitterCanvasClient::FCascadeEmitterCanvasClient(TSharedPtr<FCascade> InCascade, TWeakPtr<SCascadeEmitterCanvas> InCascadeViewport)
+FCascadeEmitterCanvasClient::FCascadeEmitterCanvasClient(TSharedPtr<FCascadeEditor> InCascade, TWeakPtr<SCascadeEmitterCanvas> InCascadeViewport)
 	: FEditorViewportClient(nullptr)
 	, CascadePtr(InCascade)
 	, CascadeViewportPtr(InCascadeViewport)
@@ -1946,7 +1946,7 @@ TSharedRef<SWidget> FCascadeEmitterCanvasClient::BuildMenuWidgetModule()
 								FText::FromString( DisplayString ),
 								FText(),
 								FSlateIcon(),
-								FUIAction(FExecuteAction::CreateSP(CascadePtr.Pin().ToSharedRef(), &FCascade::OnCustomModuleOption, EntryIdx)));
+								FUIAction(FExecuteAction::CreateSP(CascadePtr.Pin().ToSharedRef(), &FCascadeEditor::OnCustomModuleOption, EntryIdx)));
 						}
 					}
 				}
@@ -2065,7 +2065,7 @@ TSharedRef<SWidget> FCascadeEmitterCanvasClient::BuildMenuWidgetEmitter()
 								FText::FromString( TypeDataModuleEntries[i] ),
 								FText(),
 								FSlateIcon(),
-								FUIAction(FExecuteAction::CreateSP(CascadePtr.Pin().ToSharedRef(), &FCascade::OnNewModule, TypeDataModuleIndices[i])));
+								FUIAction(FExecuteAction::CreateSP(CascadePtr.Pin().ToSharedRef(), &FCascadeEditor::OnNewModule, TypeDataModuleIndices[i])));
 						}
 					}
 					else
@@ -2090,7 +2090,7 @@ TSharedRef<SWidget> FCascadeEmitterCanvasClient::BuildMenuWidgetEmitter()
 							FText::FromString( ModuleEntries[i] ),
 							FText(),
 							FSlateIcon(),
-							FUIAction(FExecuteAction::CreateSP(CascadePtr.Pin().ToSharedRef(), &FCascade::OnNewModule, ModuleIndices[i])));
+							FUIAction(FExecuteAction::CreateSP(CascadePtr.Pin().ToSharedRef(), &FCascadeEditor::OnNewModule, ModuleIndices[i])));
 					}
 				}
 				else
@@ -2131,7 +2131,7 @@ TSharedRef<SWidget> FCascadeEmitterCanvasClient::BuildMenuWidgetBackround()
 		MenuBuilder.AddMenuEntry( FText::Format( NSLOCTEXT("Cascade", "NewSoundEmitter", "New {ClassName}"), Args ), 
 			FText::GetEmpty(), 
 			FSlateIcon(), 
-			FUIAction(FExecuteAction::CreateSP(CascadePtr.Pin().ToSharedRef(), &FCascade::OnNewEmitter)));
+			FUIAction(FExecuteAction::CreateSP(CascadePtr.Pin().ToSharedRef(), &FCascadeEditor::OnNewEmitter)));
 	}
 
 	return MenuBuilder.MakeWidget();
@@ -2148,7 +2148,7 @@ void FCascadeEmitterCanvasClient::BuildNewModuleDataTypeMenu(FMenuBuilder& Menu)
 				FText::FromString( TypeDataModuleEntries[i] ),
 				FText(),
 				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSP(CascadePtr.Pin().ToSharedRef(), &FCascade::OnNewModule, TypeDataModuleIndices[i])));
+				FUIAction(FExecuteAction::CreateSP(CascadePtr.Pin().ToSharedRef(), &FCascadeEditor::OnNewModule, TypeDataModuleIndices[i])));
 		}
 	}
 	Menu.EndSection();
@@ -2195,7 +2195,7 @@ void FCascadeEmitterCanvasClient::BuildNewModuleSubMenu(FMenuBuilder& Menu, int3
 					FText::FromString( ParticleModuleClasses[j]->GetDescription() ),
 					FText(),
 					FSlateIcon(),
-					FUIAction(FExecuteAction::CreateSP(CascadePtr.Pin().ToSharedRef(), &FCascade::OnNewModule, j)));
+					FUIAction(FExecuteAction::CreateSP(CascadePtr.Pin().ToSharedRef(), &FCascadeEditor::OnNewModule, j)));
 			}
 		}
 	}

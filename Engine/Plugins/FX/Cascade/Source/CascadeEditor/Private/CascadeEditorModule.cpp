@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CascadeModule.h"
+#include "CascadeEditorModule.h"
 
-#include "Cascade.h"
+#include "CascadeEditor.h"
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
 #include "HAL/Platform.h"
@@ -34,7 +34,7 @@ public:
 		MenuExtensibilityManager = MakeShareable(new FExtensibilityManager);
 		ToolBarExtensibilityManager = MakeShareable(new FExtensibilityManager);
 
-		UParticleSystemComponent::OnSystemPreActivationChange.AddStatic(&FCascade::OnComponentActivationChange);
+		UParticleSystemComponent::OnSystemPreActivationChange.AddStatic(&FCascadeEditor::OnComponentActivationChange);
 	}
 
 	/** Called before the module is unloaded, right before the module object is destroyed. */
@@ -44,15 +44,15 @@ public:
 		ToolBarExtensibilityManager.Reset();
 	}
 
-	virtual TSharedRef<ICascade> CreateCascade(const EToolkitMode::Type Mode, const TSharedPtr< IToolkitHost >& InitToolkitHost, UParticleSystem* ParticleSystem) override
+	virtual TSharedRef<ICascadeEditor> CreateCascade(const EToolkitMode::Type Mode, const TSharedPtr< IToolkitHost >& InitToolkitHost, UParticleSystem* ParticleSystem) override
 	{
-		TSharedRef<FCascade> NewCascade(new FCascade());
+		TSharedRef<FCascadeEditor> NewCascade(new FCascadeEditor());
 		NewCascade->InitCascade(Mode, InitToolkitHost, ParticleSystem);
 		CascadeToolkits.Add(&*NewCascade);
 		return NewCascade;
 	}
 
-	virtual void CascadeClosed(FCascade* CascadeInstance) override
+	virtual void CascadeClosed(FCascadeEditor* CascadeInstance) override
 	{
 		CascadeToolkits.Remove(CascadeInstance);
 	}
@@ -74,7 +74,7 @@ public:
 		FParticleResetContext ResetCtx;
 		ResetCtx.AddTemplate(ParticleSystem);
 
-		FCascade::ConvertAllModulesToSeeded( ParticleSystem );
+		FCascadeEditor::ConvertAllModulesToSeeded( ParticleSystem );
 	}
 
 	/** Gets the extensibility managers for outside entities to extend static mesh editor's menus and toolbars */
@@ -86,7 +86,7 @@ private:
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
 
 	/** List of open Cascade toolkits */
-	TArray<FCascade*> CascadeToolkits;
+	TArray<FCascadeEditor*> CascadeToolkits;
 };
 
-IMPLEMENT_MODULE(FCascadeModule, Cascade);
+IMPLEMENT_MODULE(FCascadeModule, CascadeEditor);

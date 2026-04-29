@@ -7,7 +7,7 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
-class FCascade;
+class FCascadeEditor;
 class FCascadeEdPreviewViewportClient;
 class FEditorViewportClient;
 class FSceneViewport;
@@ -27,7 +27,7 @@ public:
 	SLATE_BEGIN_ARGS(SCascadePreviewViewport)
 		{}
 
-		SLATE_ARGUMENT(TWeakPtr<FCascade>, Cascade)
+		SLATE_ARGUMENT(TWeakPtr<FCascadeEditor>, Cascade)
 	SLATE_END_ARGS()
 
 	/** Destructor */
@@ -61,7 +61,7 @@ public:
 
 private:
 	/** Pointer back to the ParticleSystem editor tool that owns us */
-	TWeakPtr<FCascade> CascadePtr;
+	TWeakPtr<FCascadeEditor> CascadePtr;
 	
 	/** Level viewport client */
 	TSharedPtr<FCascadeEdPreviewViewportClient> ViewportClient;

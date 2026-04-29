@@ -9,7 +9,7 @@
 #include "EditorUndoClient.h"
 #include "Engine/EngineBaseTypes.h"
 #include "HAL/Platform.h"
-#include "ICascade.h"
+#include "ICascadeEditor.h"
 #include "IDistCurveEditor.h"
 #include "Internationalization/Text.h"
 #include "Logging/LogMacros.h"
@@ -77,17 +77,17 @@ typedef TMap<TWeakObjectPtr<UParticleEmitter>, FParticleEmitterThumbnail> FParti
    FCascade
 -----------------------------------------------------------------------------*/
 
-class FCascade : public ICascade, public FGCObject, public FTickableEditorObject, public FNotifyHook, public FCurveEdNotifyInterface, public FEditorUndoClient
+class FCascadeEditor : public ICascadeEditor, public FGCObject, public FTickableEditorObject, public FNotifyHook, public FCurveEdNotifyInterface, public FEditorUndoClient
 {
 public:
-	FCascade();
+	FCascadeEditor();
 
 	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
 	virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
 	TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& SpawnTabArgs, FName TabIdentifier);
 
 	/** Destructor */
-	virtual ~FCascade();
+	virtual ~FCascadeEditor();
 
 	/** Edits the specified ParticleSystem object */
 	void InitCascade(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UObject* ObjectToEdit);

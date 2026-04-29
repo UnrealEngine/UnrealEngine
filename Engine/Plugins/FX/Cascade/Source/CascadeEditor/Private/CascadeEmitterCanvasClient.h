@@ -14,7 +14,7 @@
 #include "Types/SlateEnums.h"
 
 class FCanvas;
-class FCascade;
+class FCascadeEditor;
 class FMenuBuilder;
 class FTexture;
 class FViewport;
@@ -32,7 +32,7 @@ class FCascadeEmitterCanvasClient : public FEditorViewportClient
 {
 public:
 	/** Constructor */
-	FCascadeEmitterCanvasClient(TSharedPtr<FCascade> InCascade, TWeakPtr<SCascadeEmitterCanvas> InCascadeViewport);
+	FCascadeEmitterCanvasClient(TSharedPtr<FCascadeEditor> InCascade, TWeakPtr<SCascadeEmitterCanvas> InCascadeViewport);
 	~FCascadeEmitterCanvasClient();
 
 	/** FViewportClient interface */
@@ -148,7 +148,7 @@ private:
 	virtual float UpdateViewportClientWindowDPIScale() const override;
 private:
 	/** Pointer back to the Particle editor tool that owns us */
-	TWeakPtr<FCascade> CascadePtr;
+	TWeakPtr<FCascadeEditor> CascadePtr;
 
 	/** Pointer back to the Particle viewport control that owns us */
 	TWeakPtr<SCascadeEmitterCanvas> CascadeViewportPtr;

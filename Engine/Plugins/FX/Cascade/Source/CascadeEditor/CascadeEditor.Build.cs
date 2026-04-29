@@ -2,9 +2,9 @@
 
 using UnrealBuildTool;
 
-public class Cascade : ModuleRules
+public class CascadeEditor : ModuleRules
 {
-	public Cascade(ReadOnlyTargetRules Target) : base(Target)
+	public CascadeEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PublicIncludePathModuleNames.AddRange(
 			new string[] {

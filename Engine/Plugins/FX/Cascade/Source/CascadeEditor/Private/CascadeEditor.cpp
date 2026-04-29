@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Cascade.h"
+#include "CascadeEditor.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "EngineGlobals.h"
@@ -28,7 +28,7 @@
 #include "Distributions/DistributionVectorUniformCurve.h"
 #include "UObject/UObjectHash.h"
 #include "Engine/Selection.h"
-#include "CascadeModule.h"
+#include "CascadeEditorModule.h"
 #include "FXSystem.h"
 #include "ObjectTools.h"
 #include "DistCurveEditorModule.h"
@@ -74,9 +74,9 @@ static const FName Cascade_CurveEditorTab("Cascade_CurveEditor");
 
 DEFINE_LOG_CATEGORY(LogCascade);
 
-FRandomStream FCascade::RandomStream(FPlatformTime::Cycles());
+FRandomStream FCascadeEditor::RandomStream(FPlatformTime::Cycles());
 
-FCascade::FCascade()
+FCascadeEditor::FCascadeEditor()
 	: ParticleSystem(nullptr)
 	, ParticleSystemComponent(nullptr)
 	, LocalVectorFieldPreviewComponent(nullptr)
@@ -90,35 +90,35 @@ FCascade::FCascade()
 {
 }
 
-void FCascade::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
+void FCascadeEditor::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
 {
 	WorkspaceMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(NSLOCTEXT("Cascade", "WorkspaceMenu_Cascade", "Cascade"));
 	auto WorkspaceMenuCategoryRef = WorkspaceMenuCategory.ToSharedRef();
 
 	FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
 
-	InTabManager->RegisterTabSpawner( Cascade_PreviewViewportTab, FOnSpawnTab::CreateSP( this, &FCascade::SpawnTab, Cascade_PreviewViewportTab ) )
+	InTabManager->RegisterTabSpawner( Cascade_PreviewViewportTab, FOnSpawnTab::CreateSP( this, &FCascadeEditor::SpawnTab, Cascade_PreviewViewportTab ) )
 		.SetDisplayName(NSLOCTEXT("Cascade", "SummonViewport", "Viewport"))
 		.SetGroup( WorkspaceMenuCategoryRef )
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"));
 
-	InTabManager->RegisterTabSpawner( Cascade_EmmitterCanvasTab, FOnSpawnTab::CreateSP( this, &FCascade::SpawnTab, Cascade_EmmitterCanvasTab ) )
+	InTabManager->RegisterTabSpawner( Cascade_EmmitterCanvasTab, FOnSpawnTab::CreateSP( this, &FCascadeEditor::SpawnTab, Cascade_EmmitterCanvasTab ) )
 		.SetDisplayName(NSLOCTEXT("Cascade", "SummonCanvas", "Emitters"))
 		.SetGroup( WorkspaceMenuCategoryRef )
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Emitter"));
 
-	InTabManager->RegisterTabSpawner( Cascade_PropertiesTab, FOnSpawnTab::CreateSP( this, &FCascade::SpawnTab, Cascade_PropertiesTab ) )
+	InTabManager->RegisterTabSpawner( Cascade_PropertiesTab, FOnSpawnTab::CreateSP( this, &FCascadeEditor::SpawnTab, Cascade_PropertiesTab ) )
 		.SetDisplayName(NSLOCTEXT("Cascade", "SummonProperties", "Details"))
 		.SetGroup( WorkspaceMenuCategoryRef )
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
 
-	InTabManager->RegisterTabSpawner( Cascade_CurveEditorTab, FOnSpawnTab::CreateSP( this, &FCascade::SpawnTab, Cascade_CurveEditorTab ) )
+	InTabManager->RegisterTabSpawner( Cascade_CurveEditorTab, FOnSpawnTab::CreateSP( this, &FCascadeEditor::SpawnTab, Cascade_CurveEditorTab ) )
 		.SetDisplayName(NSLOCTEXT("Cascade", "SummonCurveEditor", "CurveEditor"))
 		.SetGroup( WorkspaceMenuCategoryRef )
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.CurveBase"));
 }
 
-void FCascade::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
+void FCascadeEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
 {
 	FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
 
@@ -128,7 +128,7 @@ void FCascade::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabM
 	InTabManager->UnregisterTabSpawner( Cascade_CurveEditorTab );
 }
 
-FCascade::~FCascade()
+FCascadeEditor::~FCascadeEditor()
 {
 	UE_LOGF(LogCascade,Log,"Quitting Cascade. FXSystem=0x%p",GetFXSystem());
 
@@ -204,11 +204,11 @@ FCascade::~FCascade()
 		}
 	}
 
-	ICascadeModule* CascadeModule = &FModuleManager::GetModuleChecked<ICascadeModule>("Cascade");
+	ICascadeModule* CascadeModule = &FModuleManager::GetModuleChecked<ICascadeModule>("CascadeEditor");
 	CascadeModule->CascadeClosed(this);
 }
 
-void FCascade::OnComponentActivationChange(UParticleSystemComponent* PSC, bool bActivated)
+void FCascadeEditor::OnComponentActivationChange(UParticleSystemComponent* PSC, bool bActivated)
 {
 	check(PSC);
 
@@ -216,7 +216,7 @@ void FCascade::OnComponentActivationChange(UParticleSystemComponent* PSC, bool b
 
 	if (CPSC && CPSC->CascadePreviewViewportPtr)
 	{
-		if (FCascade* Cascade = CPSC->CascadePreviewViewportPtr->GetCascade())
+		if (FCascadeEditor* Cascade = CPSC->CascadePreviewViewportPtr->GetCascade())
 		{
 			PSC->SetManagingSignificance(true);
 			PSC->SetRequiredSignificance(Cascade->GetRequiredSignificance());
@@ -224,7 +224,7 @@ void FCascade::OnComponentActivationChange(UParticleSystemComponent* PSC, bool b
 	}
 }
 
-void FCascade::InitCascade(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UObject* ObjectToEdit)
+void FCascadeEditor::InitCascade(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UObject* ObjectToEdit)
 {
 	ParticleSystem = CastChecked<UParticleSystem>(ObjectToEdit);
 
@@ -378,7 +378,7 @@ void FCascade::InitCascade(const EToolkitMode::Type Mode, const TSharedPtr< clas
 	const bool bCreateDefaultToolbar = true;
 	FAssetEditorToolkit::InitAssetEditor(Mode, InitToolkitHost, CascadeAppIdentifier, StandaloneDefaultLayout, bCreateDefaultStandaloneMenu, bCreateDefaultToolbar, ObjectToEdit);
 
-	ICascadeModule* CascadeModule = &FModuleManager::LoadModuleChecked<ICascadeModule>( "Cascade" );
+	ICascadeModule* CascadeModule = &FModuleManager::LoadModuleChecked<ICascadeModule>( "CascadeEditor" );
 	AddMenuExtender(CascadeModule->GetMenuExtensibilityManager()->GetAllExtenders(GetToolkitCommands(), GetEditingObjects()));
 
 	ExtendToolbar();
@@ -395,22 +395,22 @@ void FCascade::InitCascade(const EToolkitMode::Type Mode, const TSharedPtr< clas
 	}*/
 }
 
-UParticleSystem* FCascade::GetParticleSystem() const
+UParticleSystem* FCascadeEditor::GetParticleSystem() const
 {
 	return ParticleSystem;
 }
 
-UCascadeParticleSystemComponent* FCascade::GetParticleSystemComponent() const
+UCascadeParticleSystemComponent* FCascadeEditor::GetParticleSystemComponent() const
 {
 	return ParticleSystemComponent;
 }
 
-UVectorFieldComponent* FCascade::GetLocalVectorFieldComponent() const
+UVectorFieldComponent* FCascadeEditor::GetLocalVectorFieldComponent() const
 {
 	return LocalVectorFieldPreviewComponent;
 }
 
-FFXSystemInterface* FCascade::GetFXSystem() const
+FFXSystemInterface* FCascadeEditor::GetFXSystem() const
 {
 	check(PreviewViewport.IsValid());
 	auto World = PreviewViewport->GetViewportClient()->GetPreviewScene().GetWorld();
@@ -418,22 +418,22 @@ FFXSystemInterface* FCascade::GetFXSystem() const
 	return World->FXSystem.Get();
 }
 
-UParticleEmitter* FCascade::GetSelectedEmitter() const
+UParticleEmitter* FCascadeEditor::GetSelectedEmitter() const
 {
 	return SelectedEmitter;
 }
 
-UParticleModule* FCascade::GetSelectedModule() const
+UParticleModule* FCascadeEditor::GetSelectedModule() const
 {
 	return SelectedModule;
 }
 
-int32 FCascade::GetSelectedModuleIndex()
+int32 FCascadeEditor::GetSelectedModuleIndex()
 {
 	return SelectedModuleIndex;
 }
 
-int32 FCascade::GetCurrentlySelectedLODLevelIndex() const
+int32 FCascadeEditor::GetCurrentlySelectedLODLevelIndex() const
 {
 	int32 SetLODLevelIndex = CurrentLODIdx;
 	if (SetLODLevelIndex < 0)
@@ -462,7 +462,7 @@ int32 FCascade::GetCurrentlySelectedLODLevelIndex() const
 	return SetLODLevelIndex;
 }
 
-UParticleLODLevel* FCascade::GetCurrentlySelectedLODLevel() const
+UParticleLODLevel* FCascadeEditor::GetCurrentlySelectedLODLevel() const
 {
 	int32 CurrentLODLevel = GetCurrentlySelectedLODLevelIndex();
 	if ((CurrentLODLevel >= 0) && SelectedEmitter)
@@ -473,7 +473,7 @@ UParticleLODLevel* FCascade::GetCurrentlySelectedLODLevel() const
 	return NULL;
 }
 
-UParticleLODLevel* FCascade::GetCurrentlySelectedLODLevel(UParticleEmitter* InEmitter)
+UParticleLODLevel* FCascadeEditor::GetCurrentlySelectedLODLevel(UParticleEmitter* InEmitter)
 {
 	if (InEmitter)
 	{
@@ -487,47 +487,47 @@ UParticleLODLevel* FCascade::GetCurrentlySelectedLODLevel(UParticleEmitter* InEm
 	return NULL;
 }
 
-UCascadeOptions* FCascade::GetEditorOptions() const
+UCascadeOptions* FCascadeEditor::GetEditorOptions() const
 {
 	return EditorOptions;
 }
 
-UCascadeConfiguration* FCascade::GetEditorConfiguration() const
+UCascadeConfiguration* FCascadeEditor::GetEditorConfiguration() const
 {
 	return EditorConfig;
 }
 
-TSharedPtr<IDistributionCurveEditor> FCascade::GetCurveEditor()
+TSharedPtr<IDistributionCurveEditor> FCascadeEditor::GetCurveEditor()
 {
 	return CurveEditor;
 }
 
-TSharedPtr<SCascadePreviewViewport> FCascade::GetPreviewViewport()
+TSharedPtr<SCascadePreviewViewport> FCascadeEditor::GetPreviewViewport()
 {
 	return PreviewViewport;
 }
 
-bool FCascade::GetIsSoloing() const
+bool FCascadeEditor::GetIsSoloing() const
 {
 	return bIsSoloing;
 }
 
-void FCascade::SetIsSoloing(bool bInIsSoloing)
+void FCascadeEditor::SetIsSoloing(bool bInIsSoloing)
 {
 	bIsSoloing = bInIsSoloing;
 }
 
-int32 FCascade::GetDetailMode() const
+int32 FCascadeEditor::GetDetailMode() const
 {
 	return DetailMode;
 }
 
-EParticleSignificanceLevel FCascade::GetRequiredSignificance() const
+EParticleSignificanceLevel FCascadeEditor::GetRequiredSignificance() const
 {
 	return RequiredSignificance;
 }
 
-bool FCascade::GetIsModuleShared(UParticleModule* Module)
+bool FCascadeEditor::GetIsModuleShared(UParticleModule* Module)
 {
 	int32 FindCount = 0;
 
@@ -602,7 +602,7 @@ bool FCascade::GetIsModuleShared(UParticleModule* Module)
 	return false;
 }
 
-void FCascade::ToggleEnableOnSelectedEmitter(UParticleEmitter* InEmitter)
+void FCascadeEditor::ToggleEnableOnSelectedEmitter(UParticleEmitter* InEmitter)
 {
 	if (!InEmitter)
 	{
@@ -649,7 +649,7 @@ void FCascade::ToggleEnableOnSelectedEmitter(UParticleEmitter* InEmitter)
 	}
 }
 
-bool FCascade::AddSelectedToGraph(TArray<const FCurveEdEntry*>& OutCurveEntries)
+bool FCascadeEditor::AddSelectedToGraph(TArray<const FCurveEdEntry*>& OutCurveEntries)
 {
 	bool bNewCurve = false;
 	if (SelectedEmitter)
@@ -674,7 +674,7 @@ bool FCascade::AddSelectedToGraph(TArray<const FCurveEdEntry*>& OutCurveEntries)
 	return bNewCurve;
 }
 
-void FCascade::ShowDesiredCurvesOnly(const TArray<const FCurveEdEntry*>& InCurveEntries)
+void FCascadeEditor::ShowDesiredCurvesOnly(const TArray<const FCurveEdEntry*>& InCurveEntries)
 {
 	CurveEditor->ClearAllVisibleCurves();
 	for( int32 CurveIndex = 0; CurveIndex < InCurveEntries.Num(); CurveIndex++ )
@@ -686,7 +686,7 @@ void FCascade::ShowDesiredCurvesOnly(const TArray<const FCurveEdEntry*>& InCurve
 	CurveEditor->CurveChanged();
 }
 
-void FCascade::SetSelectedEmitter(UParticleEmitter* NewSelectedEmitter, bool bIsSimpleAssignment/* = false*/)
+void FCascadeEditor::SetSelectedEmitter(UParticleEmitter* NewSelectedEmitter, bool bIsSimpleAssignment/* = false*/)
 {
 	if (!bIsSimpleAssignment)
 	{
@@ -698,12 +698,12 @@ void FCascade::SetSelectedEmitter(UParticleEmitter* NewSelectedEmitter, bool bIs
 	}
 }
 
-void FCascade::SetSelectedModule(UParticleModule* NewSelectedModule)
+void FCascadeEditor::SetSelectedModule(UParticleModule* NewSelectedModule)
 {
 	SelectedModule = NewSelectedModule;
 }
 
-void FCascade::SetSelectedModule(UParticleEmitter* NewSelectedEmitter, UParticleModule* NewSelectedModule)
+void FCascadeEditor::SetSelectedModule(UParticleEmitter* NewSelectedEmitter, UParticleModule* NewSelectedModule)
 {
 	bool bIsNewEmitter = SelectedEmitter != NewSelectedEmitter;
 	bool bIsNewModule = SelectedModule != NewSelectedModule;
@@ -860,7 +860,7 @@ void FCascade::SetSelectedModule(UParticleEmitter* NewSelectedEmitter, UParticle
 	}
 }
 
-void FCascade::SetSelection(TArray<UObject*> SelectedObjects)
+void FCascadeEditor::SetSelection(TArray<UObject*> SelectedObjects)
 {
 	if (Details.IsValid())
 	{
@@ -876,17 +876,17 @@ void FCascade::SetSelection(TArray<UObject*> SelectedObjects)
 	}
 }
 
-TArray<UClass*>& FCascade::GetParticleModuleBaseClasses()
+TArray<UClass*>& FCascadeEditor::GetParticleModuleBaseClasses()
 {
 	return ParticleModuleBaseClasses;
 }
 
-TArray<UClass*>& FCascade::GetParticleModuleClasses()
+TArray<UClass*>& FCascadeEditor::GetParticleModuleClasses()
 {
 	return ParticleModuleClasses;
 }
 
-void FCascade::OnCustomModuleOption(int32 Idx)
+void FCascadeEditor::OnCustomModuleOption(int32 Idx)
 {
 	if (SelectedModule != NULL)
 	{
@@ -900,7 +900,7 @@ void FCascade::OnCustomModuleOption(int32 Idx)
 	}
 }
 
-void FCascade::OnNewModule(int32 Idx)
+void FCascadeEditor::OnNewModule(int32 Idx)
 {
 	if (SelectedEmitter == NULL)
 	{
@@ -1029,7 +1029,7 @@ void FCascade::OnNewModule(int32 Idx)
 	}
 }
 
-void FCascade::OnNewEmitter()
+void FCascadeEditor::OnNewEmitter()
 {
 	FText Transaction = NSLOCTEXT("UnrealEd", "NewEmitter", "Create New Emitter");
 
@@ -1192,23 +1192,23 @@ void FCascade::OnNewEmitter()
 	}
 }
 
-void FCascade::SetCopyEmitter(UParticleEmitter* NewEmitter)
+void FCascadeEditor::SetCopyEmitter(UParticleEmitter* NewEmitter)
 {
 	CopyEmitter = NewEmitter;
 }
 
-void FCascade::SetCopyModule(UParticleEmitter* NewEmitter, UParticleModule* NewModule)
+void FCascadeEditor::SetCopyModule(UParticleEmitter* NewEmitter, UParticleModule* NewModule)
 {
 	CopyEmitter = NewEmitter;
 	CopyModule = NewModule;
 }
 
-TArray<UParticleModule*>& FCascade::GetDraggedModuleList()
+TArray<UParticleModule*>& FCascadeEditor::GetDraggedModuleList()
 {
 	return DraggedModuleList;
 }
 
-bool FCascade::InsertModule(UParticleModule* Module, UParticleEmitter* TargetEmitter, int32 TargetIndex, bool bSetSelected)
+bool FCascadeEditor::InsertModule(UParticleModule* Module, UParticleEmitter* TargetEmitter, int32 TargetIndex, bool bSetSelected)
 {
 	if (!Module || !TargetEmitter || TargetIndex == INDEX_NONE)
 	{
@@ -1368,7 +1368,7 @@ bool FCascade::InsertModule(UParticleModule* Module, UParticleEmitter* TargetEmi
 	return true;
 }
 
-void FCascade::CopyModuleToEmitter(UParticleModule* pkSourceModule, UParticleEmitter* pkTargetEmitter, UParticleSystem* pkTargetSystem, int32 TargetIndex)
+void FCascadeEditor::CopyModuleToEmitter(UParticleModule* pkSourceModule, UParticleEmitter* pkTargetEmitter, UParticleSystem* pkTargetSystem, int32 TargetIndex)
 {
 	check(pkSourceModule);
 	check(pkTargetEmitter);
@@ -1423,27 +1423,27 @@ void FCascade::CopyModuleToEmitter(UParticleModule* pkSourceModule, UParticleEmi
 	}
 }
 
-FName FCascade::GetToolkitFName() const
+FName FCascadeEditor::GetToolkitFName() const
 {
 	return FName("Cascade");
 }
 
-FText FCascade::GetBaseToolkitName() const
+FText FCascadeEditor::GetBaseToolkitName() const
 {
 	return NSLOCTEXT("Cascade", "AppLabel", "Cascade" );
 }
 
-FString FCascade::GetWorldCentricTabPrefix() const
+FString FCascadeEditor::GetWorldCentricTabPrefix() const
 {
 	return NSLOCTEXT("Cascade", "WorldCentricTabPrefix", "Cascade ").ToString();
 }
 
-FLinearColor FCascade::GetWorldCentricTabColorScale() const
+FLinearColor FCascadeEditor::GetWorldCentricTabColorScale() const
 {
 	return FLinearColor(0.3f, 0.2f, 0.5f, 0.5f);
 }
 
-TSharedRef<SDockTab> FCascade::SpawnTab(const FSpawnTabArgs& SpawnTabArgs, FName TabIdentifier)
+TSharedRef<SDockTab> FCascadeEditor::SpawnTab(const FSpawnTabArgs& SpawnTabArgs, FName TabIdentifier)
 {
 	if (TabIdentifier == FName(TEXT("Cascade_PreviewViewport")))
 	{
@@ -1504,7 +1504,7 @@ TSharedRef<SDockTab> FCascade::SpawnTab(const FSpawnTabArgs& SpawnTabArgs, FName
 	}
 }
 
-void FCascade::AddReferencedObjects(FReferenceCollector& Collector)
+void FCascadeEditor::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	if (PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid())
 	{
@@ -1528,12 +1528,12 @@ void FCascade::AddReferencedObjects(FReferenceCollector& Collector)
 	}
 }
 
-FString FCascade::GetReferencerName() const
+FString FCascadeEditor::GetReferencerName() const
 {
 	return TEXT("FCascade");
 }
 
-void FCascade::Tick(float DeltaTime)
+void FCascadeEditor::Tick(float DeltaTime)
 {
 	// This is a bit of a hack. In order to not tick all open Cascade editors (which tick through engine tick) even when not visible,
 	// the preview viewport keeps track of whether it has been ticked in the last frame. Slate widgets aren't ticked if invisible, so 
@@ -1682,17 +1682,17 @@ void FCascade::Tick(float DeltaTime)
 	}
 }
 
-TStatId FCascade::GetStatId() const
+TStatId FCascadeEditor::GetStatId() const
 {
 	RETURN_QUICK_DECLARE_CYCLE_STAT(FCascade, STATGROUP_Tickables);
 }
 
-void FCascade::PostUndo(bool bSuccess)
+void FCascadeEditor::PostUndo(bool bSuccess)
 {
 	ForceUpdate();
 }
 
-TSharedRef<SWidget> FCascade::GenerateAnimSpeedMenuContent(TSharedRef<FUICommandList> InCommandList)
+TSharedRef<SWidget> FCascadeEditor::GenerateAnimSpeedMenuContent(TSharedRef<FUICommandList> InCommandList)
 {
 	const bool bShouldCloseWindowAfterMenuSelection = true;
 	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, InCommandList);
@@ -1706,7 +1706,7 @@ TSharedRef<SWidget> FCascade::GenerateAnimSpeedMenuContent(TSharedRef<FUICommand
 	return MenuBuilder.MakeWidget();
 }
 
-void FCascade::NotifyPostChange( const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
+void FCascadeEditor::NotifyPostChange( const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
 {
 	FPropertyChangedEvent Event = PropertyChangedEvent;
 	if (SelectedModule)
@@ -1725,7 +1725,7 @@ void FCascade::NotifyPostChange( const FPropertyChangedEvent& PropertyChangedEve
 	OnRestartInLevel();
 }
 
-void FCascade::NotifyPreChange(FEditPropertyChain* PropertyChain)
+void FCascadeEditor::NotifyPreChange(FEditPropertyChain* PropertyChain)
 {
 	//Needs to stay in-sync with the text in NotifyPostChange
 	FText Transaction = NSLOCTEXT("UnrealEd", "CascadePropertyChange", "Change Property");
@@ -1799,7 +1799,7 @@ void FCascade::NotifyPreChange(FEditPropertyChain* PropertyChain)
 
 }
 
-void FCascade::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FEditPropertyChain* PropertyChain)
+void FCascadeEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FEditPropertyChain* PropertyChain)
 {
 	UParticleModuleParameterDynamic* DynParamModule = Cast<UParticleModuleParameterDynamic>(SelectedModule);
 	if (DynParamModule)
@@ -1983,7 +1983,7 @@ void FCascade::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEven
 }
 
 
-void FCascade::PreEditCurve(TArray<UObject*> CurvesAboutToChange)
+void FCascadeEditor::PreEditCurve(TArray<UObject*> CurvesAboutToChange)
 {
 	FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::Mouse);
 
@@ -2011,7 +2011,7 @@ void FCascade::PreEditCurve(TArray<UObject*> CurvesAboutToChange)
 	}
 }
 
-void FCascade::PostEditCurve()
+void FCascadeEditor::PostEditCurve()
 {
 	ParticleSystem->BuildEmitters();
 
@@ -2019,21 +2019,21 @@ void FCascade::PostEditCurve()
 	EndTransaction( NSLOCTEXT("UnrealEd", "EditCurve", "Edit Curve") );
 }
 
-void FCascade::MovedKey()
+void FCascadeEditor::MovedKey()
 {
 }
 
-void FCascade::DesireUndo()
+void FCascadeEditor::DesireUndo()
 {
 	OnUndo();
 }
 
-void FCascade::DesireRedo()
+void FCascadeEditor::DesireRedo()
 {
 	OnRedo();
 }
 
-void FCascade::CreateInternalWidgets()
+void FCascadeEditor::CreateInternalWidgets()
 {
 	PreviewViewport =
 	SNew(SCascadePreviewViewport)
@@ -2061,7 +2061,7 @@ void FCascade::CreateInternalWidgets()
 }
 
 #define LOCTEXT_NAMESPACE "CascadeToolbar"
-void FCascade::ExtendToolbar()
+void FCascadeEditor::ExtendToolbar()
 {
 	struct Local
 	{
@@ -2092,7 +2092,7 @@ void FCascade::ExtendToolbar()
 				ToolbarBuilder.AddToolBarButton(FCascadeCommands::Get().ToggleBounds);
 				ToolbarBuilder.AddComboButton(
 					FUIAction(),
-					FOnGetContent::CreateStatic(&FCascade::GenerateBoundsMenuContent, ToolkitCommands),
+					FOnGetContent::CreateStatic(&FCascadeEditor::GenerateBoundsMenuContent, ToolkitCommands),
 					LOCTEXT( "BoundsMenuCombo_Label", "Bounds Options" ),
 					LOCTEXT( "BoundsMenuCombo_ToolTip", "Bounds options"),
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Cascade.ToggleBounds"),
@@ -2144,11 +2144,11 @@ void FCascade::ExtendToolbar()
 					SNew(SNumericEntryBox<int32>)
 					.AllowSpin(true)
 					.MinValue(0)
-					.MaxValue(this, &FCascade::GetMaxLOD)
+					.MaxValue(this, &FCascadeEditor::GetMaxLOD)
 					.MinSliderValue(0)
-					.MaxSliderValue(this, &FCascade::GetMaxLOD)
-					.Value(this, &FCascade::GetCurrentLOD)
-					.OnValueChanged(this, &FCascade::OnCurrentLODChanged)
+					.MaxSliderValue(this, &FCascadeEditor::GetMaxLOD)
+					.Value(this, &FCascadeEditor::GetCurrentLOD)
+					.OnValueChanged(this, &FCascadeEditor::OnCurrentLODChanged)
 				]
 			];
 
@@ -2161,391 +2161,391 @@ void FCascade::ExtendToolbar()
 
 	AddToolbarExtender(ToolbarExtender);
 
-	ICascadeModule* CascadeModule = &FModuleManager::LoadModuleChecked<ICascadeModule>( "Cascade" );
+	ICascadeModule* CascadeModule = &FModuleManager::LoadModuleChecked<ICascadeModule>( "CascadeEditor" );
 	AddToolbarExtender(CascadeModule->GetToolBarExtensibilityManager()->GetAllExtenders(GetToolkitCommands(), GetEditingObjects()));
 }
 #undef LOCTEXT_NAMESPACE
 
-void FCascade::BindCommands()
+void FCascadeEditor::BindCommands()
 {
 	const FCascadeCommands& Commands = FCascadeCommands::Get();
 
 	ToolkitCommands->MapAction(
 		Commands.ToggleOriginAxis,
-		FExecuteAction::CreateSP(this, &FCascade::OnViewOriginAxis),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnViewOriginAxis),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsViewOriginAxisChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsViewOriginAxisChecked));
 
 	ToolkitCommands->MapAction(
 		Commands.View_ParticleCounts,
-		FExecuteAction::CreateSP(this, &FCascade::OnViewParticleCounts),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnViewParticleCounts),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsViewParticleCountsChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsViewParticleCountsChecked));
 
 	ToolkitCommands->MapAction(
 		Commands.View_ParticleEventCounts,
-		FExecuteAction::CreateSP(this, &FCascade::OnViewParticleEventCounts),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnViewParticleEventCounts),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsViewParticleEventCountsChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsViewParticleEventCountsChecked));
 
 	ToolkitCommands->MapAction(
 		Commands.View_ParticleTimes,
-		FExecuteAction::CreateSP(this, &FCascade::OnViewParticleTimes),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnViewParticleTimes),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsViewParticleTimesChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsViewParticleTimesChecked));
 	
 	ToolkitCommands->MapAction(
 		Commands.View_ParticleMemory,
-		FExecuteAction::CreateSP(this, &FCascade::OnViewParticleMemory),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnViewParticleMemory),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsViewParticleMemoryChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsViewParticleMemoryChecked));
 
 	ToolkitCommands->MapAction(
 		Commands.View_SystemCompleted,
-		FExecuteAction::CreateSP(this, &FCascade::OnViewSystemCompleted),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnViewSystemCompleted),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsViewSystemCompletedChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsViewSystemCompletedChecked));
 
 	ToolkitCommands->MapAction(
 		Commands.View_EmitterTickTimes,
-		FExecuteAction::CreateSP(this, &FCascade::OnViewEmitterTickTimes),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnViewEmitterTickTimes),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsViewEmitterTickTimesChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsViewEmitterTickTimesChecked));
 
 	ToolkitCommands->MapAction(
 		Commands.ToggleGeometry,
-		FExecuteAction::CreateSP(this, &FCascade::OnViewGeometry),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnViewGeometry),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsViewGeometryChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsViewGeometryChecked));
 
 	ToolkitCommands->MapAction(
 		Commands.ToggleGeometry_Properties,
-		FExecuteAction::CreateSP(this, &FCascade::OnViewGeometryProperties));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnViewGeometryProperties));
 
 	ToolkitCommands->MapAction(
 		Commands.ToggleLocalVectorFields,
-		FExecuteAction::CreateSP(this, &FCascade::OnViewLocalVectorFields),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnViewLocalVectorFields),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsViewLocalVectorFieldsChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsViewLocalVectorFieldsChecked));
 
 	ToolkitCommands->MapAction(
 		Commands.RestartSimulation,
-		FExecuteAction::CreateSP(this, &FCascade::OnRestartSimulation));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnRestartSimulation));
 
 	ToolkitCommands->MapAction(
 		Commands.RestartInLevel,
-		FExecuteAction::CreateSP(this, &FCascade::OnRestartInLevel));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnRestartInLevel));
 
 	ToolkitCommands->MapAction(
 		Commands.SaveThumbnailImage,
-		FExecuteAction::CreateSP(this, &FCascade::OnSaveThumbnailImage));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnSaveThumbnailImage));
 
 	ToolkitCommands->MapAction(
 		Commands.ToggleOrbitMode,
-		FExecuteAction::CreateSP(this, &FCascade::OnToggleOrbitMode),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnToggleOrbitMode),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsToggleOrbitModeChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsToggleOrbitModeChecked));
 
 	ToolkitCommands->MapAction(
 		Commands.ToggleMotion,
-		FExecuteAction::CreateSP(this, &FCascade::OnToggleMotion),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnToggleMotion),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsToggleMotionChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsToggleMotionChecked));
 
 	ToolkitCommands->MapAction(
 		Commands.SetMotionRadius,
-		FExecuteAction::CreateSP(this, &FCascade::OnSetMotionRadius));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnSetMotionRadius));
 
 	ToolkitCommands->MapAction(
 		Commands.ViewMode_Wireframe,
-		FExecuteAction::CreateSP(this, &FCascade::OnViewMode, VMI_Wireframe),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnViewMode, VMI_Wireframe),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsViewModeChecked, VMI_Wireframe));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsViewModeChecked, VMI_Wireframe));
 
 	ToolkitCommands->MapAction(
 		Commands.ViewMode_Unlit,
-		FExecuteAction::CreateSP(this, &FCascade::OnViewMode, VMI_Unlit),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnViewMode, VMI_Unlit),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsViewModeChecked, VMI_Unlit));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsViewModeChecked, VMI_Unlit));
 
 	ToolkitCommands->MapAction(
 		Commands.ViewMode_Lit,
-		FExecuteAction::CreateSP(this, &FCascade::OnViewMode, VMI_Lit),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnViewMode, VMI_Lit),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsViewModeChecked, VMI_Lit));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsViewModeChecked, VMI_Lit));
 
 	ToolkitCommands->MapAction(
 		Commands.ViewMode_ShaderComplexity,
-		FExecuteAction::CreateSP(this, &FCascade::OnViewMode, VMI_ShaderComplexity),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnViewMode, VMI_ShaderComplexity),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsViewModeChecked, VMI_ShaderComplexity));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsViewModeChecked, VMI_ShaderComplexity));
 
 	ToolkitCommands->MapAction(
 		Commands.ToggleBounds,
-		FExecuteAction::CreateSP(this, &FCascade::OnToggleBounds),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnToggleBounds),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsToggleBoundsChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsToggleBoundsChecked));
 
 	ToolkitCommands->MapAction(
 		Commands.ToggleBounds_SetFixedBounds,
-		FExecuteAction::CreateSP(this, &FCascade::OnToggleBoundsSetFixedBounds));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnToggleBoundsSetFixedBounds));
 
 	ToolkitCommands->MapAction(
 		Commands.TogglePostProcess,
-		FExecuteAction::CreateSP(this, &FCascade::OnTogglePostProcess),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnTogglePostProcess),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsTogglePostProcessChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsTogglePostProcessChecked));
 
 	ToolkitCommands->MapAction(
 		Commands.ToggleGrid,
-		FExecuteAction::CreateSP(this, &FCascade::OnToggleGrid),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnToggleGrid),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsToggleGridChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsToggleGridChecked));
 
 	ToolkitCommands->MapAction(
 		Commands.CascadePlay,
-		FExecuteAction::CreateSP(this, &FCascade::OnPlay),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnPlay),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsPlayChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsPlayChecked));
 
 	ToolkitCommands->MapAction(
 		Commands.AnimSpeed_100,
-		FExecuteAction::CreateSP(this, &FCascade::OnAnimSpeed, 1.0f),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnAnimSpeed, 1.0f),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsAnimSpeedChecked, 1.0f));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsAnimSpeedChecked, 1.0f));
 
 	ToolkitCommands->MapAction(
 		Commands.AnimSpeed_50,
-		FExecuteAction::CreateSP(this, &FCascade::OnAnimSpeed, 0.5f),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnAnimSpeed, 0.5f),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsAnimSpeedChecked, 0.5f));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsAnimSpeedChecked, 0.5f));
 
 	ToolkitCommands->MapAction(
 		Commands.AnimSpeed_25,
-		FExecuteAction::CreateSP(this, &FCascade::OnAnimSpeed, 0.25f),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnAnimSpeed, 0.25f),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsAnimSpeedChecked, 0.25f));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsAnimSpeedChecked, 0.25f));
 
 	ToolkitCommands->MapAction(
 		Commands.AnimSpeed_10,
-		FExecuteAction::CreateSP(this, &FCascade::OnAnimSpeed, 0.1f),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnAnimSpeed, 0.1f),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsAnimSpeedChecked, 0.1f));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsAnimSpeedChecked, 0.1f));
 
 	ToolkitCommands->MapAction(
 		Commands.AnimSpeed_1,
-		FExecuteAction::CreateSP(this, &FCascade::OnAnimSpeed, 0.01f),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnAnimSpeed, 0.01f),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsAnimSpeedChecked, 0.01f));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsAnimSpeedChecked, 0.01f));
 
 	ToolkitCommands->MapAction(
 		Commands.ToggleLoopSystem,
-		FExecuteAction::CreateSP(this, &FCascade::OnToggleLoopSystem),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnToggleLoopSystem),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsToggleLoopSystemChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsToggleLoopSystemChecked));
 
 	ToolkitCommands->MapAction(
 		Commands.ToggleRealtime,
-		FExecuteAction::CreateSP(this, &FCascade::OnToggleRealtime),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnToggleRealtime),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsToggleRealtimeChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsToggleRealtimeChecked));
 
 	ToolkitCommands->MapAction(
 		Commands.CascadeBackgroundColor,
-		FExecuteAction::CreateSP(this, &FCascade::OnBackgroundColor));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnBackgroundColor));
 
 	ToolkitCommands->MapAction(
 		Commands.ToggleWireframeSphere,
-		FExecuteAction::CreateSP(this, &FCascade::OnToggleWireframeSphere),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnToggleWireframeSphere),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsToggleWireframeSphereChecked));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsToggleWireframeSphereChecked));
 
 	ToolkitCommands->MapAction(
 		FGenericCommands::Get().Undo,
-		FExecuteAction::CreateSP(this, &FCascade::OnUndo));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnUndo));
 
 	ToolkitCommands->MapAction(
 		FGenericCommands::Get().Redo,
-		FExecuteAction::CreateSP(this, &FCascade::OnRedo));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnRedo));
 
 	ToolkitCommands->MapAction(
 		Commands.DetailMode_Low,
-		FExecuteAction::CreateSP(this, &FCascade::OnDetailMode, DM_Low),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnDetailMode, DM_Low),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsDetailModeChecked, DM_Low));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsDetailModeChecked, DM_Low));
 
 	ToolkitCommands->MapAction(
 		Commands.DetailMode_Medium,
-		FExecuteAction::CreateSP(this, &FCascade::OnDetailMode, DM_Medium),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnDetailMode, DM_Medium),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsDetailModeChecked, DM_Medium));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsDetailModeChecked, DM_Medium));
 
 	ToolkitCommands->MapAction(
 		Commands.DetailMode_High,
-		FExecuteAction::CreateSP(this, &FCascade::OnDetailMode, DM_High),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnDetailMode, DM_High),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsDetailModeChecked, DM_High));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsDetailModeChecked, DM_High));
 
 	ToolkitCommands->MapAction(
 		Commands.DetailMode_Epic,
-		FExecuteAction::CreateSP(this, &FCascade::OnDetailMode, DM_Epic),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnDetailMode, DM_Epic),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsDetailModeChecked, DM_Epic));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsDetailModeChecked, DM_Epic));
 
 	ToolkitCommands->MapAction(
 		Commands.Significance_Critical,
-		FExecuteAction::CreateSP(this, &FCascade::OnSignificance, EParticleSignificanceLevel::Critical),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnSignificance, EParticleSignificanceLevel::Critical),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsSignificanceChecked, EParticleSignificanceLevel::Critical));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsSignificanceChecked, EParticleSignificanceLevel::Critical));
 
 	ToolkitCommands->MapAction(
 		Commands.Significance_High,
-		FExecuteAction::CreateSP(this, &FCascade::OnSignificance, EParticleSignificanceLevel::High),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnSignificance, EParticleSignificanceLevel::High),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsSignificanceChecked, EParticleSignificanceLevel::High));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsSignificanceChecked, EParticleSignificanceLevel::High));
 
 	ToolkitCommands->MapAction(
 		Commands.Significance_Medium,
-		FExecuteAction::CreateSP(this, &FCascade::OnSignificance, EParticleSignificanceLevel::Medium),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnSignificance, EParticleSignificanceLevel::Medium),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsSignificanceChecked, EParticleSignificanceLevel::Medium));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsSignificanceChecked, EParticleSignificanceLevel::Medium));
 
 	ToolkitCommands->MapAction(
 		Commands.Significance_Low,
-		FExecuteAction::CreateSP(this, &FCascade::OnSignificance, EParticleSignificanceLevel::Low),
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnSignificance, EParticleSignificanceLevel::Low),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCascade::IsSignificanceChecked, EParticleSignificanceLevel::Low));
+		FIsActionChecked::CreateSP(this, &FCascadeEditor::IsSignificanceChecked, EParticleSignificanceLevel::Low));
 
 	ToolkitCommands->MapAction(
 		Commands.RegenerateLowestLODDuplicatingHighest,
-		FExecuteAction::CreateSP(this, &FCascade::OnRegenerateLowestLODDuplicatingHighest));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnRegenerateLowestLODDuplicatingHighest));
 
 	ToolkitCommands->MapAction(
 		Commands.RegenerateLowestLOD,
-		FExecuteAction::CreateSP(this, &FCascade::OnRegenerateLowestLOD));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnRegenerateLowestLOD));
 
 	ToolkitCommands->MapAction(
 		Commands.JumpToHighestLOD,
-		FExecuteAction::CreateSP(this, &FCascade::OnJumpToHighestLOD));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnJumpToHighestLOD));
 
 	ToolkitCommands->MapAction(
 		Commands.JumpToHigherLOD,
-		FExecuteAction::CreateSP(this, &FCascade::OnJumpToHigherLOD));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnJumpToHigherLOD));
 
 	ToolkitCommands->MapAction(
 		Commands.AddLODBeforeCurrent,
-		FExecuteAction::CreateSP(this, &FCascade::OnAddLODBeforeCurrent));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnAddLODBeforeCurrent));
 
 	ToolkitCommands->MapAction(
 		Commands.AddLODAfterCurrent,
-		FExecuteAction::CreateSP(this, &FCascade::OnAddLODAfterCurrent));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnAddLODAfterCurrent));
 
 	ToolkitCommands->MapAction(
 		Commands.JumpToLowerLOD,
-		FExecuteAction::CreateSP(this, &FCascade::OnJumpToLowerLOD));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnJumpToLowerLOD));
 
 	ToolkitCommands->MapAction(
 		Commands.JumpToLowestLOD,
-		FExecuteAction::CreateSP(this, &FCascade::OnJumpToLowestLOD));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnJumpToLowestLOD));
 
 	ToolkitCommands->MapAction(
 		Commands.DeleteLOD,
-		FExecuteAction::CreateSP(this, &FCascade::OnDeleteLOD));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnDeleteLOD));
 
 	ToolkitCommands->MapAction(
 		Commands.JumpToLOD0,
-		FExecuteAction::CreateSP(this, &FCascade::OnJumpToLODIndex, 0));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnJumpToLODIndex, 0));
 
 	ToolkitCommands->MapAction(
 		Commands.JumpToLOD1,
-		FExecuteAction::CreateSP(this, &FCascade::OnJumpToLODIndex, 1));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnJumpToLODIndex, 1));
 
 	ToolkitCommands->MapAction(
 		Commands.JumpToLOD2,
-		FExecuteAction::CreateSP(this, &FCascade::OnJumpToLODIndex, 2));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnJumpToLODIndex, 2));
 
 	ToolkitCommands->MapAction(
 		Commands.JumpToLOD3,
-		FExecuteAction::CreateSP(this, &FCascade::OnJumpToLODIndex, 3));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnJumpToLODIndex, 3));
 
 	ToolkitCommands->MapAction(
 		Commands.DeleteModule,
-		FExecuteAction::CreateSP(this, &FCascade::OnDeleteModule, true));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnDeleteModule, true));
 
 	ToolkitCommands->MapAction(
 		Commands.RefreshModule,
-		FExecuteAction::CreateSP(this, &FCascade::OnRefreshModule));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnRefreshModule));
 
 	ToolkitCommands->MapAction(
 		Commands.SyncMaterial,
-		FExecuteAction::CreateSP(this, &FCascade::OnSyncMaterial));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnSyncMaterial));
 
 	ToolkitCommands->MapAction(
 		Commands.UseMaterial,
-		FExecuteAction::CreateSP(this, &FCascade::OnUseMaterial));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnUseMaterial));
 
 	ToolkitCommands->MapAction(
 		Commands.DupeFromHigher,
-		FExecuteAction::CreateSP(this, &FCascade::OnDupeFromHigher));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnDupeFromHigher));
 
 	ToolkitCommands->MapAction(
 		Commands.ShareFromHigher,
-		FExecuteAction::CreateSP(this, &FCascade::OnShareFromHigher));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnShareFromHigher));
 
 	ToolkitCommands->MapAction(
 		Commands.DupeFromHighest,
-		FExecuteAction::CreateSP(this, &FCascade::OnDupeFromHighest));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnDupeFromHighest));
 
 	ToolkitCommands->MapAction(
 		Commands.SetRandomSeed,
-		FExecuteAction::CreateSP(this, &FCascade::OnSetRandomSeed));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnSetRandomSeed));
 
 	ToolkitCommands->MapAction(
 		Commands.ConvertToSeeded,
-		FExecuteAction::CreateSP(this, &FCascade::OnConvertToSeeded));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnConvertToSeeded));
 
 	ToolkitCommands->MapAction(
 		Commands.RenameEmitter,
-		FExecuteAction::CreateSP(this, &FCascade::OnRenameEmitter));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnRenameEmitter));
 
 	ToolkitCommands->MapAction(
 		Commands.DuplicateEmitter,
-		FExecuteAction::CreateSP(this, &FCascade::OnDuplicateEmitter, false));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnDuplicateEmitter, false));
 
 	ToolkitCommands->MapAction(
 		Commands.DuplicateShareEmitter,
-		FExecuteAction::CreateSP(this, &FCascade::OnDuplicateEmitter, true));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnDuplicateEmitter, true));
 
 	ToolkitCommands->MapAction(
 		Commands.DeleteEmitter,
-		FExecuteAction::CreateSP(this, &FCascade::OnDeleteEmitter));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnDeleteEmitter));
 
 	ToolkitCommands->MapAction(
 		Commands.ExportEmitter,
-		FExecuteAction::CreateSP(this, &FCascade::OnExportEmitter));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnExportEmitter));
 
 	ToolkitCommands->MapAction(
 		Commands.ExportAllEmitters,
-		FExecuteAction::CreateSP(this, &FCascade::OnExportAll));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnExportAll));
 
 	ToolkitCommands->MapAction(
 		Commands.SelectParticleSystem,
-		FExecuteAction::CreateSP(this, &FCascade::OnSelectParticleSystem));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnSelectParticleSystem));
 
 	ToolkitCommands->MapAction(
 		Commands.NewEmitterBefore,
-		FExecuteAction::CreateSP(this, &FCascade::OnNewEmitterBefore));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnNewEmitterBefore));
 
 	ToolkitCommands->MapAction(
 		Commands.NewEmitterAfter,
-		FExecuteAction::CreateSP(this, &FCascade::OnNewEmitterAfter));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnNewEmitterAfter));
 
 	ToolkitCommands->MapAction(
 		Commands.RemoveDuplicateModules,
-		FExecuteAction::CreateSP(this, &FCascade::OnRemoveDuplicateModules));
+		FExecuteAction::CreateSP(this, &FCascadeEditor::OnRemoveDuplicateModules));
 }
 
-void FCascade::InitParticleModuleClasses()
+void FCascadeEditor::InitParticleModuleClasses()
 {
 	if (bParticleModuleClassesInitialized)
 		return;
@@ -2569,18 +2569,18 @@ void FCascade::InitParticleModuleClasses()
 	bParticleModuleClassesInitialized = true;
 }
 
-TOptional<int32> FCascade::GetMaxLOD() const
+TOptional<int32> FCascadeEditor::GetMaxLOD() const
 {
 	int32 LODCount = ParticleSystem ? (ParticleSystem->Emitters.Num() > 0) ? (ParticleSystem->Emitters[0]->LODLevels.Num() > 0 ) ? ParticleSystem->Emitters[0]->LODLevels.Num() - 1 : 0 : 0 : 0;
 	return LODCount;
 }
 
-TOptional<int32> FCascade::GetCurrentLOD() const
+TOptional<int32> FCascadeEditor::GetCurrentLOD() const
 {
 	return CurrentLODIdx;
 }
 
-void FCascade::OnCurrentLODChanged(int32 NewLOD)
+void FCascadeEditor::OnCurrentLODChanged(int32 NewLOD)
 {
 	SetLODValue(NewLOD);
 	
@@ -2595,7 +2595,7 @@ void FCascade::OnCurrentLODChanged(int32 NewLOD)
 	}
 }
 
-void FCascade::MotionRadiusCommitted(const FText& CommentText, ETextCommit::Type CommitInfo)
+void FCascadeEditor::MotionRadiusCommitted(const FText& CommentText, ETextCommit::Type CommitInfo)
 {
 	if (CommitInfo == ETextCommit::OnEnter)
 	{
@@ -2605,7 +2605,7 @@ void FCascade::MotionRadiusCommitted(const FText& CommentText, ETextCommit::Type
 	CloseEntryPopup();
 }
 
-void FCascade::SphereRadiusCommitted(const FText& CommentText, ETextCommit::Type CommitInfo)
+void FCascadeEditor::SphereRadiusCommitted(const FText& CommentText, ETextCommit::Type CommitInfo)
 {
 	if (CommitInfo == ETextCommit::OnEnter)
 	{
@@ -2616,7 +2616,7 @@ void FCascade::SphereRadiusCommitted(const FText& CommentText, ETextCommit::Type
 	CloseEntryPopup();
 }
 
-void FCascade::EmitterNameCommitted(const FText& CommentText, ETextCommit::Type CommitInfo)
+void FCascadeEditor::EmitterNameCommitted(const FText& CommentText, ETextCommit::Type CommitInfo)
 {
 	if ((CommitInfo == ETextCommit::OnEnter) && SelectedEmitter)
 	{
@@ -2645,13 +2645,13 @@ void FCascade::EmitterNameCommitted(const FText& CommentText, ETextCommit::Type 
 	CloseEntryPopup();
 }
 
-void FCascade::UpdateLODLevel()
+void FCascadeEditor::UpdateLODLevel()
 {
 	int32 CurrentLODLevel = GetCurrentlySelectedLODLevelIndex();
 	SetLODValue(CurrentLODLevel);
 }
 
-void FCascade::SetLODValue(int32 LODSetting)
+void FCascadeEditor::SetLODValue(int32 LODSetting)
 {
 	if (LODSetting >= 0)
 	{
@@ -2682,7 +2682,7 @@ void FCascade::SetLODValue(int32 LODSetting)
 	}
 }
 
-void FCascade::ReassociateParticleSystem() const
+void FCascadeEditor::ReassociateParticleSystem() const
 {
 	if (ParticleSystemComponent)
 	{
@@ -2694,7 +2694,7 @@ void FCascade::ReassociateParticleSystem() const
 	}
 }
 
-void FCascade::RestartParticleSystem()
+void FCascadeEditor::RestartParticleSystem()
 {
 	if (ParticleSystemComponent)
 	{
@@ -2726,7 +2726,7 @@ void FCascade::RestartParticleSystem()
 	PreviewViewport->RefreshViewport();
 }
 
-void FCascade::ForceUpdate()
+void FCascadeEditor::ForceUpdate()
 {
 	// Touch the module lists in each emitter.
 	ParticleSystem->UpdateAllModuleLists();
@@ -2757,7 +2757,7 @@ void FCascade::ForceUpdate()
 	}
 }
 
-bool FCascade::PromptForCancellingSoloingMode( const FText& InOperationDesc)
+bool FCascadeEditor::PromptForCancellingSoloingMode( const FText& InOperationDesc)
 {
 	FText DisplayMessage = FText::Format( NSLOCTEXT("UnrealEd", "CASCADE_CancelSoloing", "Disable soloing to perform the following:\n{0}"), InOperationDesc );
 
@@ -2772,7 +2772,7 @@ bool FCascade::PromptForCancellingSoloingMode( const FText& InOperationDesc)
 	return bCancelSoloing;
 }
 
-bool FCascade::DuplicateEmitter(UParticleEmitter* SourceEmitter, UParticleSystem* DestSystem, bool bShare)
+bool FCascadeEditor::DuplicateEmitter(UParticleEmitter* SourceEmitter, UParticleSystem* DestSystem, bool bShare)
 {
 	if (bIsSoloing == true)
 	{
@@ -3023,7 +3023,7 @@ bool FCascade::DuplicateEmitter(UParticleEmitter* SourceEmitter, UParticleSystem
 	return true;
 }
 
-void FCascade::MoveSelectedEmitter(int32 MoveAmount)
+void FCascadeEditor::MoveSelectedEmitter(int32 MoveAmount)
 {
 	if (!SelectedEmitter)
 		return;
@@ -3069,7 +3069,7 @@ void FCascade::MoveSelectedEmitter(int32 MoveAmount)
 	ParticleSystem->MarkPackageDirty();
 }
 
-void FCascade::AddNewEmitter(int32 PositionOffset)
+void FCascadeEditor::AddNewEmitter(int32 PositionOffset)
 {
 	if (SelectedEmitter == NULL)
 	{
@@ -3107,7 +3107,7 @@ void FCascade::AddNewEmitter(int32 PositionOffset)
 	}
 }
 
-void FCascade::DuplicateModule(bool bDoShare, bool bUseHighest)
+void FCascadeEditor::DuplicateModule(bool bDoShare, bool bUseHighest)
 {
 	if (!SelectedModule && !SelectedEmitter)
 	{
@@ -3209,7 +3209,7 @@ void FCascade::DuplicateModule(bool bDoShare, bool bUseHighest)
 	}
 }
 
-void FCascade::ExportSelectedEmitter()
+void FCascadeEditor::ExportSelectedEmitter()
 {
 	if (!SelectedEmitter)
 	{
@@ -3341,13 +3341,13 @@ void FCascade::ExportSelectedEmitter()
 				}
 			}
 
-			ICascadeModule* CascadeModule = &FModuleManager::GetModuleChecked<ICascadeModule>("Cascade");
+			ICascadeModule* CascadeModule = &FModuleManager::GetModuleChecked<ICascadeModule>("CascadeEditor");
 			CascadeModule->RefreshCascade(DestPartSys);
 		}
 	}
 }
 
-void FCascade::RegenerateLowestLOD(bool bDupeHighest)
+void FCascadeEditor::RegenerateLowestLOD(bool bDupeHighest)
 {
 	if ((ParticleSystem == NULL) || (ParticleSystem->Emitters.Num() == 0))
 	{
@@ -3436,7 +3436,7 @@ void FCascade::RegenerateLowestLOD(bool bDupeHighest)
 	UpdateLODLevel();
 }
 
-void FCascade::AddLOD(bool bBeforeCurrent)
+void FCascadeEditor::AddLOD(bool bBeforeCurrent)
 {
 	if (bIsSoloing == true)
 	{
@@ -3529,7 +3529,7 @@ void FCascade::AddLOD(bool bBeforeCurrent)
 	}
 }
 
-void FCascade::SetSelectedInCurveEditor()
+void FCascadeEditor::SetSelectedInCurveEditor()
 {
 	if (!CurveEditor.IsValid())
 	{
@@ -3555,7 +3555,7 @@ void FCascade::SetSelectedInCurveEditor()
 	CurveEditor->RefreshViewport();
 }
 
-bool FCascade::BeginTransaction(const FText& Description)
+bool FCascadeEditor::BeginTransaction(const FText& Description)
 {
 	if (bTransactionInProgress)
 	{
@@ -3572,7 +3572,7 @@ bool FCascade::BeginTransaction(const FText& Description)
 	return true;
 }
 
-bool FCascade::EndTransaction(const FText& Description)
+bool FCascadeEditor::EndTransaction(const FText& Description)
 {
 	if (!bTransactionInProgress)
 	{
@@ -3596,7 +3596,7 @@ bool FCascade::EndTransaction(const FText& Description)
 	return true;
 }
 
-void FCascade::ModifySelectedObjects()
+void FCascadeEditor::ModifySelectedObjects()
 {
 	if (SelectedEmitter)
 	{
@@ -3608,7 +3608,7 @@ void FCascade::ModifySelectedObjects()
 	}
 }
 
-void FCascade::ModifyParticleSystem(bool bInModifyEmitters)
+void FCascadeEditor::ModifyParticleSystem(bool bInModifyEmitters)
 {
 	ParticleSystem->Modify();
 	if (bInModifyEmitters == true)
@@ -3625,7 +3625,7 @@ void FCascade::ModifyParticleSystem(bool bInModifyEmitters)
 	ParticleSystemComponent->Modify();
 }
 
-void FCascade::ModifyEmitter(UParticleEmitter* Emitter)
+void FCascadeEditor::ModifyEmitter(UParticleEmitter* Emitter)
 {
 	if (Emitter)
 	{
@@ -3641,7 +3641,7 @@ void FCascade::ModifyEmitter(UParticleEmitter* Emitter)
 	}
 }
 
-TSharedRef<SWidget> FCascade::GenerateBoundsMenuContent(TSharedRef<FUICommandList> InCommandList)
+TSharedRef<SWidget> FCascadeEditor::GenerateBoundsMenuContent(TSharedRef<FUICommandList> InCommandList)
 {
 	const bool bShouldCloseWindowAfterMenuSelection = true;
 	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, InCommandList);
@@ -3651,7 +3651,7 @@ TSharedRef<SWidget> FCascade::GenerateBoundsMenuContent(TSharedRef<FUICommandLis
 	return MenuBuilder.MakeWidget();
 }
 
-void FCascade::ToggleDrawOption(int32 Element)
+void FCascadeEditor::ToggleDrawOption(int32 Element)
 {
 	if (PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid())
 	{
@@ -3660,7 +3660,7 @@ void FCascade::ToggleDrawOption(int32 Element)
 	}
 }
 
-bool FCascade::IsDrawOptionEnabled(int32 Element) const
+bool FCascadeEditor::IsDrawOptionEnabled(int32 Element) const
 {
 	if (PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid())
 	{
@@ -3672,78 +3672,78 @@ bool FCascade::IsDrawOptionEnabled(int32 Element) const
 	}
 }
 
-void FCascade::OnViewEmitterTickTimes()
+void FCascadeEditor::OnViewEmitterTickTimes()
 {
 	ToggleDrawOption(FCascadeEdPreviewViewportClient::EmitterTickTimes);
 }
 
-bool FCascade::IsViewEmitterTickTimesChecked() const
+bool FCascadeEditor::IsViewEmitterTickTimesChecked() const
 {
 	return IsDrawOptionEnabled(FCascadeEdPreviewViewportClient::EmitterTickTimes);
 }
 
 
-void FCascade::OnViewOriginAxis()
+void FCascadeEditor::OnViewOriginAxis()
 {
 	ToggleDrawOption(FCascadeEdPreviewViewportClient::OriginAxis);
 }
 
-bool FCascade::IsViewOriginAxisChecked() const
+bool FCascadeEditor::IsViewOriginAxisChecked() const
 {
 	return IsDrawOptionEnabled(FCascadeEdPreviewViewportClient::OriginAxis);
 }
 
-void FCascade::OnViewParticleCounts()
+void FCascadeEditor::OnViewParticleCounts()
 {
 	ToggleDrawOption(FCascadeEdPreviewViewportClient::ParticleCounts);
 }
 
-bool FCascade::IsViewParticleCountsChecked() const
+bool FCascadeEditor::IsViewParticleCountsChecked() const
 {
 	return IsDrawOptionEnabled(FCascadeEdPreviewViewportClient::ParticleCounts);
 }
 
-void FCascade::OnViewParticleEventCounts()
+void FCascadeEditor::OnViewParticleEventCounts()
 {
 	ToggleDrawOption(FCascadeEdPreviewViewportClient::ParticleEvents);
 }
 
-bool FCascade::IsViewParticleEventCountsChecked() const
+bool FCascadeEditor::IsViewParticleEventCountsChecked() const
 {
 	return IsDrawOptionEnabled(FCascadeEdPreviewViewportClient::ParticleEvents);
 }
 
-void FCascade::OnViewParticleTimes()
+void FCascadeEditor::OnViewParticleTimes()
 {
 	ToggleDrawOption(FCascadeEdPreviewViewportClient::ParticleTimes);
 }
 
-bool FCascade::IsViewParticleTimesChecked() const
+bool FCascadeEditor::IsViewParticleTimesChecked() const
 {
 	return IsDrawOptionEnabled(FCascadeEdPreviewViewportClient::ParticleTimes);
 }
 
-void FCascade::OnViewParticleMemory()
+void FCascadeEditor::OnViewParticleMemory()
 {
 	ToggleDrawOption(FCascadeEdPreviewViewportClient::ParticleMemory);
 }
 
-bool FCascade::IsViewParticleMemoryChecked() const
+bool FCascadeEditor::IsViewParticleMemoryChecked() const
 {
 	return IsDrawOptionEnabled(FCascadeEdPreviewViewportClient::ParticleMemory);
 }
 
-void FCascade::OnViewSystemCompleted()
+void FCascadeEditor::OnViewSystemCompleted()
 {
 	ToggleDrawOption(FCascadeEdPreviewViewportClient::ParticleSystemCompleted);
 }
 
-bool FCascade::IsViewSystemCompletedChecked() const
+bool FCascadeEditor::IsViewSystemCompletedChecked() const
 {
 	return IsDrawOptionEnabled(FCascadeEdPreviewViewportClient::ParticleSystemCompleted);
 }
 
-void FCascade::OnViewGeometry()
+void FCascadeEditor::OnViewGeometry()
 {
 	if ((PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid()) &&
 		PreviewViewport->GetViewportClient()->GetFloorComponent())
@@ -3764,7 +3764,7 @@ void FCascade::OnViewGeometry()
 	}
 }
 
-bool FCascade::IsViewGeometryChecked() const
+bool FCascadeEditor::IsViewGeometryChecked() const
 {
 	if ((PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid()) &&
 		PreviewViewport->GetViewportClient()->GetFloorComponent())
@@ -3777,7 +3777,7 @@ bool FCascade::IsViewGeometryChecked() const
 	}
 }
 
-void FCascade::OnViewGeometryProperties()
+void FCascadeEditor::OnViewGeometryProperties()
 {
 	TSharedPtr<SWindow> PinnedGeometryPropertiesWindow = GeometryPropertiesWindow.Pin();
 
@@ -3797,22 +3797,22 @@ void FCascade::OnViewGeometryProperties()
 	}
 }
 
-void FCascade::OnViewLocalVectorFields()
+void FCascadeEditor::OnViewLocalVectorFields()
 {
 	ToggleDrawOption(FCascadeEdPreviewViewportClient::VectorFields);
 }
 
-bool FCascade::IsViewLocalVectorFieldsChecked() const
+bool FCascadeEditor::IsViewLocalVectorFieldsChecked() const
 {
 	return IsDrawOptionEnabled(FCascadeEdPreviewViewportClient::VectorFields);
 }
 
-void FCascade::OnRestartSimulation()
+void FCascadeEditor::OnRestartSimulation()
 {
 	RestartParticleSystem();
 }
 
-void FCascade::OnRestartInLevel()
+void FCascadeEditor::OnRestartInLevel()
 {
 	RestartParticleSystem();
 
@@ -3840,7 +3840,7 @@ void FCascade::OnRestartInLevel()
 	}
 }
 
-void FCascade::OnSaveThumbnailImage()
+void FCascadeEditor::OnSaveThumbnailImage()
 {
 	if (PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid())
 	{
@@ -3848,34 +3848,34 @@ void FCascade::OnSaveThumbnailImage()
 	}
 }
 
-void FCascade::OnToggleOrbitMode()
+void FCascadeEditor::OnToggleOrbitMode()
 {
 	ToggleDrawOption(FCascadeEdPreviewViewportClient::Orbit);
 }
 
-bool FCascade::IsToggleOrbitModeChecked() const
+bool FCascadeEditor::IsToggleOrbitModeChecked() const
 {
 	return IsDrawOptionEnabled(FCascadeEdPreviewViewportClient::Orbit);
 }
 
-void FCascade::OnToggleMotion()
+void FCascadeEditor::OnToggleMotion()
 {
 	bIsToggleMotion = !bIsToggleMotion;
 }
 
-bool FCascade::IsToggleMotionChecked() const
+bool FCascadeEditor::IsToggleMotionChecked() const
 {
 	return bIsToggleMotion;
 }
 
-void FCascade::OnSetMotionRadius()
+void FCascadeEditor::OnSetMotionRadius()
 {
 	FString DefaultText = FString::Printf(TEXT("%.2f"), MotionModeRadius);
 	TSharedRef<STextEntryPopup> TextEntry = 
 		SNew(STextEntryPopup)
 		.Label(NSLOCTEXT("Cascade", "MotionRadius", "Motion Radius: "))
 		.DefaultText(FText::FromString( DefaultText ) )
-		.OnTextCommitted(this, &FCascade::MotionRadiusCommitted)
+		.OnTextCommitted(this, &FCascadeEditor::MotionRadiusCommitted)
 		.SelectAllTextWhenFocused(true)
 		.ClearKeyboardFocusOnCommit(false);
 
@@ -3888,7 +3888,7 @@ void FCascade::OnSetMotionRadius()
 		);
 }
 
-void FCascade::OnViewMode(EViewModeIndex ViewMode)
+void FCascadeEditor::OnViewMode(EViewModeIndex ViewMode)
 {
 	if (PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid())
 	{
@@ -3900,7 +3900,7 @@ void FCascade::OnViewMode(EViewModeIndex ViewMode)
 	}
 }
 
-bool FCascade::IsViewModeChecked(EViewModeIndex ViewMode) const
+bool FCascadeEditor::IsViewModeChecked(EViewModeIndex ViewMode) const
 {
 	if (PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid())
 	{
@@ -3912,17 +3912,17 @@ bool FCascade::IsViewModeChecked(EViewModeIndex ViewMode) const
 	}
 }
 
-void FCascade::OnToggleBounds()
+void FCascadeEditor::OnToggleBounds()
 {
 	ToggleDrawOption(FCascadeEdPreviewViewportClient::Bounds);
 }
 
-bool FCascade::IsToggleBoundsChecked() const
+bool FCascadeEditor::IsToggleBoundsChecked() const
 {
 	return IsDrawOptionEnabled(FCascadeEdPreviewViewportClient::Bounds);
 }
 
-void FCascade::OnToggleBoundsSetFixedBounds()
+void FCascadeEditor::OnToggleBoundsSetFixedBounds()
 {
 	FText Transaction = NSLOCTEXT("UnrealEd", "CascadeSetFixedBounds", "Set Fixed Bounds");
 
@@ -3952,7 +3952,7 @@ void FCascade::OnToggleBoundsSetFixedBounds()
 	ReassociateParticleSystem();
 }
 
-void FCascade::OnTogglePostProcess()
+void FCascadeEditor::OnTogglePostProcess()
 {
 	if (PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid())
 	{
@@ -3961,7 +3961,7 @@ void FCascade::OnTogglePostProcess()
 	}
 }
 
-bool FCascade::IsTogglePostProcessChecked() const
+bool FCascadeEditor::IsTogglePostProcessChecked() const
 {
 	if (PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid())
 	{
@@ -3973,7 +3973,7 @@ bool FCascade::IsTogglePostProcessChecked() const
 	}
 }
 
-void FCascade::OnToggleGrid()
+void FCascadeEditor::OnToggleGrid()
 {
 	if (PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid())
 	{
@@ -3989,7 +3989,7 @@ void FCascade::OnToggleGrid()
 	}
 }
 
-bool FCascade::IsToggleGridChecked() const
+bool FCascadeEditor::IsToggleGridChecked() const
 {
 	if (PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid())
 	{
@@ -4001,7 +4001,7 @@ bool FCascade::IsToggleGridChecked() const
 	}
 }
 
-void FCascade::OnPlay()
+void FCascadeEditor::OnPlay()
 {
 	if (!FMath::IsNearlyZero(TimeScale))
 	{
@@ -4014,17 +4014,17 @@ void FCascade::OnPlay()
 	}
 }
 
-bool FCascade::IsPlayChecked() const
+bool FCascadeEditor::IsPlayChecked() const
 {
 	return TimeScale > KINDA_SMALL_NUMBER;
 }
 
-void FCascade::OnAnimSpeed(float Speed)
+void FCascadeEditor::OnAnimSpeed(float Speed)
 {
 	TimeScale = Speed;
 }
 
-bool FCascade::IsAnimSpeedChecked(float Speed) const
+bool FCascadeEditor::IsAnimSpeedChecked(float Speed) const
 {
 	if (TimeScale > KINDA_SMALL_NUMBER)
 	{
@@ -4036,7 +4036,7 @@ bool FCascade::IsAnimSpeedChecked(float Speed) const
 	}
 }
 
-void FCascade::OnToggleLoopSystem()
+void FCascadeEditor::OnToggleLoopSystem()
 {
 	bIsToggleLoopSystem = !bIsToggleLoopSystem;
 
@@ -4046,12 +4046,12 @@ void FCascade::OnToggleLoopSystem()
 	}
 }
 
-bool FCascade::IsToggleLoopSystemChecked() const
+bool FCascadeEditor::IsToggleLoopSystemChecked() const
 {
 	return bIsToggleLoopSystem;
 }
 
-void FCascade::OnToggleRealtime()
+void FCascadeEditor::OnToggleRealtime()
 {
 	if (PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid())
 	{
@@ -4059,7 +4059,7 @@ void FCascade::OnToggleRealtime()
 	}
 }
 
-bool FCascade::IsToggleRealtimeChecked() const
+bool FCascadeEditor::IsToggleRealtimeChecked() const
 {
 	if (PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid())
 	{
@@ -4071,7 +4071,7 @@ bool FCascade::IsToggleRealtimeChecked() const
 	}
 }
 
-void FCascade::OnBackgroundColor()
+void FCascadeEditor::OnBackgroundColor()
 {
 	if (PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid())
 	{
@@ -4094,7 +4094,7 @@ void FCascade::OnBackgroundColor()
 	}
 }
 
-void FCascade::OnToggleWireframeSphere()
+void FCascadeEditor::OnToggleWireframeSphere()
 {
 	if (!IsDrawOptionEnabled(FCascadeEdPreviewViewportClient::WireSphere))
 	{
@@ -4103,7 +4103,7 @@ void FCascade::OnToggleWireframeSphere()
 			SNew(STextEntryPopup)
 			.Label(NSLOCTEXT("Cascade", "SphereRadius", "Sphere Radius: "))
 			.DefaultText(FText::FromString(DefaultText))
-			.OnTextCommitted(this, &FCascade::SphereRadiusCommitted)
+			.OnTextCommitted(this, &FCascadeEditor::SphereRadiusCommitted)
 			.SelectAllTextWhenFocused(true)
 			.ClearKeyboardFocusOnCommit(false);
 
@@ -4121,12 +4121,12 @@ void FCascade::OnToggleWireframeSphere()
 	}
 }
 
-bool FCascade::IsToggleWireframeSphereChecked() const
+bool FCascadeEditor::IsToggleWireframeSphereChecked() const
 {
 	return IsDrawOptionEnabled(FCascadeEdPreviewViewportClient::WireSphere);
 }
 
-void FCascade::OnUndo()
+void FCascadeEditor::OnUndo()
 {
 	if (GEditor->Trans->Undo())
 	{
@@ -4135,7 +4135,7 @@ void FCascade::OnUndo()
 	}
 }
 
-void FCascade::OnRedo()
+void FCascadeEditor::OnRedo()
 {
 	if (GEditor->Trans->Redo())
 	{
@@ -4144,19 +4144,19 @@ void FCascade::OnRedo()
 	}
 }
 
-void FCascade::OnRegenerateLowestLODDuplicatingHighest()
+void FCascadeEditor::OnRegenerateLowestLODDuplicatingHighest()
 {
 	bool bDupeHighest = true;
 	RegenerateLowestLOD(bDupeHighest);
 }
 
-void FCascade::OnRegenerateLowestLOD()
+void FCascadeEditor::OnRegenerateLowestLOD()
 {
 	bool bDupeHighest = false;
 	RegenerateLowestLOD(bDupeHighest);
 }
 
-void FCascade::OnDetailMode(EDetailMode InDetailMode)
+void FCascadeEditor::OnDetailMode(EDetailMode InDetailMode)
 {
 	if (PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid())
 	{
@@ -4180,12 +4180,12 @@ void FCascade::OnDetailMode(EDetailMode InDetailMode)
 	}
 }
 
-bool FCascade::IsDetailModeChecked(EDetailMode InDetailMode) const
+bool FCascadeEditor::IsDetailModeChecked(EDetailMode InDetailMode) const
 {
 	return DetailMode == InDetailMode;
 }
 
-void FCascade::OnSignificance(EParticleSignificanceLevel InSignificance)
+void FCascadeEditor::OnSignificance(EParticleSignificanceLevel InSignificance)
 {
 	if (PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid())
 	{
@@ -4208,12 +4208,12 @@ void FCascade::OnSignificance(EParticleSignificanceLevel InSignificance)
 	}
 }
 
-bool FCascade::IsSignificanceChecked(EParticleSignificanceLevel InSignificance) const
+bool FCascadeEditor::IsSignificanceChecked(EParticleSignificanceLevel InSignificance) const
 {
 	return RequiredSignificance == InSignificance;
 }
 
-void FCascade::OnJumpToLowestLOD()
+void FCascadeEditor::OnJumpToLowestLOD()
 {
 	if (ParticleSystem->Emitters.Num() == 0)
 	{
@@ -4236,7 +4236,7 @@ void FCascade::OnJumpToLowestLOD()
 	}
 }
 
-void FCascade::OnJumpToLowerLOD()
+void FCascadeEditor::OnJumpToLowerLOD()
 {
 	if (ParticleSystem->Emitters.Num() == 0)
 	{
@@ -4278,19 +4278,19 @@ void FCascade::OnJumpToLowerLOD()
 	}
 }
 
-void FCascade::OnAddLODAfterCurrent()
+void FCascadeEditor::OnAddLODAfterCurrent()
 {
 	bool bBeforeCurrent = false;
 	AddLOD(bBeforeCurrent);
 }
 
-void FCascade::OnAddLODBeforeCurrent()
+void FCascadeEditor::OnAddLODBeforeCurrent()
 {
 	bool bBeforeCurrent = true;
 	AddLOD(bBeforeCurrent);
 }
 
-void FCascade::OnJumpToHigherLOD()
+void FCascadeEditor::OnJumpToHigherLOD()
 {
 	if (ParticleSystem->Emitters.Num() == 0)
 	{
@@ -4330,7 +4330,7 @@ void FCascade::OnJumpToHigherLOD()
 	}
 }
 
-void FCascade::OnJumpToHighestLOD()
+void FCascadeEditor::OnJumpToHighestLOD()
 {
 	if (ParticleSystem->Emitters.Num() == 0)
 	{
@@ -4353,7 +4353,7 @@ void FCascade::OnJumpToHighestLOD()
 	}
 }
 
-void FCascade::OnJumpToLODIndex(int32 LODLevel)
+void FCascadeEditor::OnJumpToLODIndex(int32 LODLevel)
 {
 	if (ParticleSystem->Emitters.Num() == 0)
 	{
@@ -4376,7 +4376,7 @@ void FCascade::OnJumpToLODIndex(int32 LODLevel)
 	}
 }
 
-void FCascade::OnDeleteLOD()
+void FCascadeEditor::OnDeleteLOD()
 {
 	UParticleEmitter* Emitter = ParticleSystem->Emitters[0];
 	if (Emitter == NULL)
@@ -4497,7 +4497,7 @@ void FCascade::OnDeleteLOD()
 	OnRestartInLevel();
 }
 
-void FCascade::OnDeleteModule(bool bConfirm)
+void FCascadeEditor::OnDeleteModule(bool bConfirm)
 {
 	if (!SelectedModule || !SelectedEmitter)
 	{
@@ -4684,7 +4684,7 @@ void FCascade::OnDeleteModule(bool bConfirm)
 	ParticleSystem->MarkPackageDirty();
 }
 
-void FCascade::OnRefreshModule()
+void FCascadeEditor::OnRefreshModule()
 {
 	if (SelectedModule && SelectedEmitter)
 	{
@@ -4692,7 +4692,7 @@ void FCascade::OnRefreshModule()
 	}
 }
 
-void FCascade::OnSyncMaterial()
+void FCascadeEditor::OnSyncMaterial()
 {
 	TArray<UObject*> Objects;
 
@@ -4709,7 +4709,7 @@ void FCascade::OnSyncMaterial()
 	GEditor->SyncBrowserToObjects(Objects);
 }
 
-void FCascade::OnUseMaterial()
+void FCascadeEditor::OnUseMaterial()
 {
 	if (SelectedModule && SelectedEmitter)
 	{
@@ -4731,28 +4731,28 @@ void FCascade::OnUseMaterial()
 	}
 }
 
-void FCascade::OnDupeFromHigher()
+void FCascadeEditor::OnDupeFromHigher()
 {
 	bool bDoShare = false;
 	bool bUseHighest = false;
 	DuplicateModule(bDoShare, bUseHighest);
 }
 
-void FCascade::OnShareFromHigher()
+void FCascadeEditor::OnShareFromHigher()
 {
 	bool bDoShare = true;
 	bool bUseHighest = false;
 	DuplicateModule(bDoShare, bUseHighest);
 }
 
-void FCascade::OnDupeFromHighest()
+void FCascadeEditor::OnDupeFromHighest()
 {
 	bool bDoShare = false;
 	bool bUseHighest = true;
 	DuplicateModule(bDoShare, bUseHighest);
 }
 
-void FCascade::OnSetRandomSeed()
+void FCascadeEditor::OnSetRandomSeed()
 {
 	if ((SelectedModule != NULL) && (SelectedModule->SupportsRandomSeed()))
 	{
@@ -4782,7 +4782,7 @@ void FCascade::OnSetRandomSeed()
 	}
 }
 
-void FCascade::OnConvertToSeeded()
+void FCascadeEditor::OnConvertToSeeded()
 {
 	if ((SelectedModule != NULL) && (SelectedModule->SupportsRandomSeed() == false))
 	{
@@ -4883,7 +4883,7 @@ void ParticleSystem_DumpInfo(UParticleSystem* InParticleSystem)
 #endif
 }
 
-bool FCascade::ConvertModuleToSeeded(UParticleSystem* ParticleSystem, UParticleEmitter* InEmitter, int32 InModuleIdx, UClass* InSeededClass, bool bInUpdateModuleLists)
+bool FCascadeEditor::ConvertModuleToSeeded(UParticleSystem* ParticleSystem, UParticleEmitter* InEmitter, int32 InModuleIdx, UClass* InSeededClass, bool bInUpdateModuleLists)
 {
 	ParticleSystem_DumpInfo(ParticleSystem);
 	// 
@@ -4972,7 +4972,7 @@ bool FCascade::ConvertModuleToSeeded(UParticleSystem* ParticleSystem, UParticleE
 	return true;
 }
 
-bool FCascade::ConvertAllModulesToSeeded(UParticleSystem* ParticleSystem)
+bool FCascadeEditor::ConvertAllModulesToSeeded(UParticleSystem* ParticleSystem)
 {
 	bool bResult = true;
 	for (int32 EmitterIdx = 0; EmitterIdx < ParticleSystem->Emitters.Num(); EmitterIdx++)
@@ -5039,7 +5039,7 @@ bool FCascade::ConvertAllModulesToSeeded(UParticleSystem* ParticleSystem)
 	return bResult;
 }
 
-void FCascade::OnRenameEmitter()
+void FCascadeEditor::OnRenameEmitter()
 {
 	if (!SelectedEmitter)
 	{
@@ -5050,7 +5050,7 @@ void FCascade::OnRenameEmitter()
 		SNew(STextEntryPopup)
 		.Label(NSLOCTEXT("Cascade", "SetEmitterName", "Emitter Name: "))
 		.DefaultText(FText::FromName( SelectedEmitter->GetEmitterName() ))
-		.OnTextCommitted(this, &FCascade::EmitterNameCommitted)
+		.OnTextCommitted(this, &FCascadeEditor::EmitterNameCommitted)
 		.SelectAllTextWhenFocused(true)
 		.ClearKeyboardFocusOnCommit(false);
 
@@ -5063,7 +5063,7 @@ void FCascade::OnRenameEmitter()
 		);
 }
 
-void FCascade::OnDuplicateEmitter(bool bIsShared)
+void FCascadeEditor::OnDuplicateEmitter(bool bIsShared)
 {
 	// Make sure there is a selected emitter
 	if (!SelectedEmitter)
@@ -5092,7 +5092,7 @@ void FCascade::OnDuplicateEmitter(bool bIsShared)
 	}
 }
 
-void FCascade::OnDeleteEmitter()
+void FCascadeEditor::OnDeleteEmitter()
 {
 	if (!SelectedEmitter)
 	{
@@ -5201,12 +5201,12 @@ void FCascade::OnDeleteEmitter()
 	}
 }
 
-void FCascade::OnExportEmitter()
+void FCascadeEditor::OnExportEmitter()
 {
 	ExportSelectedEmitter();
 }
 
-void FCascade::OnExportAll()
+void FCascadeEditor::OnExportAll()
 {
 	if (ParticleSystem->Emitters.Num() <= 0)
 	{
@@ -5242,24 +5242,24 @@ void FCascade::OnExportAll()
 	SelectedEmitter = SaveSelectedEmitter;
 }
 
-void FCascade::OnSelectParticleSystem()
+void FCascadeEditor::OnSelectParticleSystem()
 {
 	SetSelectedEmitter(NULL);
 }
 
-void FCascade::OnNewEmitterBefore()
+void FCascadeEditor::OnNewEmitterBefore()
 {
 	int32 PositionOffset = 0;
 	AddNewEmitter(PositionOffset);
 }
 
-void FCascade::OnNewEmitterAfter()
+void FCascadeEditor::OnNewEmitterAfter()
 {
 	int32 PositionOffset = 1;
 	AddNewEmitter(PositionOffset);
 }
 
-void FCascade::OnRemoveDuplicateModules()
+void FCascadeEditor::OnRemoveDuplicateModules()
 {
 	FText Transaction = NSLOCTEXT("UnrealEd", "RemoveDuplicateModules", "Remove Duplicate Modules");
 
@@ -5277,7 +5277,7 @@ void FCascade::OnRemoveDuplicateModules()
 	OnRestartInLevel();
 }
 
-void FCascade::CloseEntryPopup()
+void FCascadeEditor::CloseEntryPopup()
 {
 	if (EntryMenu.IsValid())
 	{
