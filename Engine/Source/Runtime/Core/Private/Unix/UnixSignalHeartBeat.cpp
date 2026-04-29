@@ -180,11 +180,11 @@ void FUnixSignalGameHitchHeartBeat::FrameStart(bool bSkipThisFrame)
 #if USE_HITCH_DETECTION
 	check(IsInGameThread());
 
-	UE_LOGF(LogUnixHeartBeat, VeryVerbose, "bDisabled:%ls SuspendCount:%d bTimerCreated:%ls TimerId:%d timer:%d",
+	UE_LOGF(LogUnixHeartBeat, VeryVerbose, "bDisabled:%ls SuspendCount:%d bTimerCreated:%ls TimerId:%" UINT64_FMT " timer:%ld",
 		bDisabled ? TEXT("true") : TEXT("false"), 
 		SuspendCount, 
 		bTimerCreated ? TEXT("true") : TEXT("false"),
-		TimerId, 
+		(uint64)TimerId, 
 		bTimerCreated ? TimerGetTime(TimerId).tv_nsec : 0);
 
 	if (!bDisabled && SuspendCount == 0 && bTimerCreated)
