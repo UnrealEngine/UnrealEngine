@@ -168,7 +168,8 @@ void FAnimationMixerLayerModel::OnChildTrackChanged()
 		if (ParentTrack)
 		{
 			FViewModelChildren OutlinerChildren = GetChildList(EViewModelListType::Outliner);
-			DecorationModelStorage->SyncDecorationModels(ChildTrack, ParentTrack, OutlinerChildren);
+			TSharedPtr<ISequencer> SequencerPtr = SequenceModel->GetSequencer();
+			DecorationModelStorage->SyncDecorationModels(ChildTrack, ParentTrack, OutlinerChildren, SequencerPtr.Get());
 		}
 	}
 
@@ -347,7 +348,8 @@ void FAnimationMixerLayerModel::RefreshLayout(bool bChildrenNeedLayout)
 			UMovieSceneAnimationMixerTrack* ParentTrack = WeakParentTrack.Get();
 			if (ParentTrack)
 			{
-				DecorationModelStorage->SyncDecorationModels(ChildTrack, ParentTrack, OutlinerChildren);
+				TSharedPtr<ISequencer> SequencerPtr = SequenceModel->GetSequencer();
+				DecorationModelStorage->SyncDecorationModels(ChildTrack, ParentTrack, OutlinerChildren, SequencerPtr.Get());
 			}
 		}
 	}
@@ -396,7 +398,8 @@ void FAnimationMixerLayerModel::RefreshLayout(bool bChildrenNeedLayout)
 			// RefreshDecorations() on each section outliner (called from LayoutSections).
 			if (FDecorationModelStorageExtension* DecorationModelStorage = SequenceModel->CastDynamic<FDecorationModelStorageExtension>())
 			{
-				DecorationModelStorage->SyncDecorationModels(Layer, ParentTrack, OutlinerChildren);
+				TSharedPtr<ISequencer> SequencerPtr = SequenceModel->GetSequencer();
+				DecorationModelStorage->SyncDecorationModels(Layer, ParentTrack, OutlinerChildren, SequencerPtr.Get());
 			}
 		}
 	}

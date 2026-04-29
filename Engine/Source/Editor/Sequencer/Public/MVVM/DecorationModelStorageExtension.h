@@ -10,6 +10,7 @@
 
 #define UE_API SEQUENCER_API
 
+class ISequencer;
 class UMovieSceneTrack;
 class UMovieSceneDecorationContainerObject;
 
@@ -50,7 +51,8 @@ public:
 	UE_API void SyncDecorationModels(
 		UMovieSceneDecorationContainerObject* Container,
 		UMovieSceneTrack* ParentTrack,
-		FViewModelChildren& OutlinerChildren);
+		FViewModelChildren& OutlinerChildren,
+		ISequencer* InSequencer);
 
 	UE_API virtual void OnReinitialize() override;
 

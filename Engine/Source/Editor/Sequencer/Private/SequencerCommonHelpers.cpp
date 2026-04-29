@@ -1267,9 +1267,12 @@ void SequencerHelpers::BuildDecorationMenu(
 
 			// Let a registered decoration editor supply an icon for the menu entry.
 			FSlateIcon MenuIcon;
-			if (ISequencerDecorationEditor* DecorationEditor = ISequencerDecorationEditor::FindDecorationEditor(DecorationClass))
+			if (TSharedPtr<ISequencer> PinnedSequencer = InSequencer.Pin())
 			{
-				MenuIcon = DecorationEditor->GetMenuIcon();
+				if (ISequencerDecorationEditor* DecorationEditor = PinnedSequencer->FindDecorationEditor(DecorationClass))
+				{
+					MenuIcon = DecorationEditor->GetMenuIcon();
+				}
 			}
 
 			if (!ExistingDecoration)

@@ -81,7 +81,7 @@ void FRootMotionSettingsDecorationEditor::OnSectionInterfaceCreated(
 	Settings->BoneMatchChannel.OnKeyMovedEvent().AddRaw(this, &FRootMotionSettingsDecorationEditor::HandleBoneMatchKeyMoved);
 	Settings->BoneMatchChannel.OnKeyDeletedEvent().AddRaw(this, &FRootMotionSettingsDecorationEditor::HandleBoneMatchKeyDeleted);
 
-	TrackedDecorations.Add(Settings, { &Section, Sequencer });
+	TrackedDecorations.Add(Settings, { &Section });
 }
 
 FRootMotionSettingsDecorationEditor::FTrackedSectionInfo* FRootMotionSettingsDecorationEditor::FindTrackedInfoForChannel(
@@ -100,7 +100,7 @@ FRootMotionSettingsDecorationEditor::FTrackedSectionInfo* FRootMotionSettingsDec
 	return nullptr;
 }
 
-void FRootMotionSettingsDecorationEditor::UnsubscribeAll()
+FRootMotionSettingsDecorationEditor::~FRootMotionSettingsDecorationEditor()
 {
 	for (TPair<TWeakObjectPtr<UMovieSceneRootMotionSettingsDecoration>, FTrackedSectionInfo>& Pair : TrackedDecorations)
 	{
@@ -110,7 +110,6 @@ void FRootMotionSettingsDecorationEditor::UnsubscribeAll()
 			Decoration->BoneMatchChannel.OnKeyDeletedEvent().RemoveAll(this);
 		}
 	}
-	TrackedDecorations.Empty();
 }
 
 void FRootMotionSettingsDecorationEditor::HandleBoneMatchKeyMoved(FMovieSceneChannel* Channel, const TArray<FKeyMoveEventItem>& Items)
@@ -125,7 +124,7 @@ void FRootMotionSettingsDecorationEditor::HandleBoneMatchKeyMoved(FMovieSceneCha
 	}
 
 	UMovieSceneSection* Section = Info->Section.Get();
-	TSharedPtr<ISequencer> SequencerPtr = Info->Sequencer.Pin();
+	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
 	if (!Section || !SequencerPtr || !Decoration || Items.IsEmpty())
 	{
 		return;
@@ -234,7 +233,7 @@ void FRootMotionSettingsDecorationEditor::HandleBoneMatchKeyDeleted(FMovieSceneC
 	}
 
 	UMovieSceneSection* Section = Info->Section.Get();
-	TSharedPtr<ISequencer> SequencerPtr = Info->Sequencer.Pin();
+	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
 	if (!Section || !SequencerPtr)
 	{
 		return;
@@ -510,11 +509,11 @@ void FRootMotionSettingsDecorationEditor::PopulateRootTransformMenu(
 void FRootMotionSettingsDecorationEditor::RecenterRootTransform(
 	UMovieSceneSection* Section,
 	UMovieSceneRootMotionSettingsDecoration* Settings,
-	TWeakPtr<ISequencer> WeakSequencer)
+	TWeakPtr<ISequencer> InSequencer)
 {
 	using namespace UE::MovieScene;
 
-	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
+	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
 	if (!SequencerPtr || !Section || !Settings)
 	{
 		return;
@@ -550,9 +549,9 @@ void FRootMotionSettingsDecorationEditor::OpenBoneMatchDialog(
 	UMovieSceneSection* Section,
 	UMovieSceneRootMotionSettingsDecoration* Settings,
 	FGuid ObjectBinding,
-	TWeakPtr<ISequencer> WeakSequencer)
+	TWeakPtr<ISequencer> InSequencer)
 {
-	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
+	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
 	if (!Section || !SequencerPtr || !Settings)
 	{
 		return;
@@ -572,7 +571,7 @@ void FRootMotionSettingsDecorationEditor::OpenBoneMatchDialog(
 		.ObjectBinding(ObjectBinding)
 		.OnAccepted(FOnBoneMatchAccepted::CreateStatic(
 			&FRootMotionSettingsDecorationEditor::OnBoneMatchAccepted,
-			Section, Settings, WeakSequencer));
+			Section, Settings, InSequencer));
 
 	Dialog->OpenDialog(true);
 }
@@ -581,11 +580,11 @@ void FRootMotionSettingsDecorationEditor::OnBoneMatchAccepted(
 	const FMovieSceneBoneMatchData& MatchSettings,
 	UMovieSceneSection* Section,
 	UMovieSceneRootMotionSettingsDecoration* Settings,
-	TWeakPtr<ISequencer> WeakSequencer)
+	TWeakPtr<ISequencer> InSequencer)
 {
 	using namespace UE::MovieScene;
 
-	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
+	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
 	if (!Section || !SequencerPtr || !Settings)
 	{
 		return;
@@ -629,22 +628,22 @@ void FRootMotionSettingsDecorationEditor::OnBoneMatchAccepted(
 void FRootMotionSettingsDecorationEditor::RematchBone(
 	UMovieSceneSection* Section,
 	UMovieSceneRootMotionSettingsDecoration* Settings,
-	TWeakPtr<ISequencer> WeakSequencer)
+	TWeakPtr<ISequencer> InSequencer)
 {
 	if (!Section || !Settings || !Settings->HasBoneMatch())
 	{
 		return;
 	}
 
-	OnBoneMatchAccepted(Settings->GetBoneMatchData(), Section, Settings, WeakSequencer);
+	OnBoneMatchAccepted(Settings->GetBoneMatchData(), Section, Settings, InSequencer);
 }
 
 void FRootMotionSettingsDecorationEditor::ClearBoneMatch(
 	UMovieSceneSection* Section,
 	UMovieSceneRootMotionSettingsDecoration* Settings,
-	TWeakPtr<ISequencer> WeakSequencer)
+	TWeakPtr<ISequencer> InSequencer)
 {
-	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
+	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
 	if (!SequencerPtr || !Section || !Settings)
 	{
 		return;
@@ -687,7 +686,7 @@ TSharedPtr<SWidget> FRootMotionSettingsDecorationEditor::CreateKeyFrameWidget(
 
 	TWeakObjectPtr<UMovieSceneSection> WeakSection = &Section;
 	TWeakObjectPtr<UMovieSceneRootMotionSettingsDecoration> WeakSettings = Settings;
-	TWeakPtr<ISequencer> WeakSequencer = Sequencer;
+	TWeakPtr<ISequencer> InSequencer = Sequencer;
 	FGuid ObjectBinding = ObjectBindingID;
 
 	auto CanMatchBone = [WeakSection]() -> bool
@@ -705,13 +704,13 @@ TSharedPtr<SWidget> FRootMotionSettingsDecorationEditor::CreateKeyFrameWidget(
 		.AddKeyToolTip(Tooltip)
 		.IsEnabled_Lambda(CanMatchBone)
 		.OnAddKey(SKeyNavigationButtons::FOnAddKey::CreateLambda(
-			[this, WeakSection, WeakSettings, ObjectBinding, WeakSequencer](FFrameTime, TSharedPtr<FViewModel>)
+			[this, WeakSection, WeakSettings, ObjectBinding, InSequencer](FFrameTime, TSharedPtr<FViewModel>)
 			{
 				UMovieSceneSection* Section = WeakSection.Get();
 				UMovieSceneRootMotionSettingsDecoration* Settings = WeakSettings.Get();
 				if (Section && Settings)
 				{
-					OpenBoneMatchDialog(Section, Settings, ObjectBinding, WeakSequencer);
+					OpenBoneMatchDialog(Section, Settings, ObjectBinding, InSequencer);
 				}
 			}));
 }
@@ -744,7 +743,7 @@ TSharedPtr<SWidget> FRootMotionSettingsDecorationEditor::CreateKeyEditor(
 
 	TWeakObjectPtr<UMovieSceneRootMotionSettingsDecoration> WeakSettings = Settings;
 	TWeakObjectPtr<UMovieSceneSection> WeakSection = &Section;
-	TWeakPtr<ISequencer> WeakSequencer = Sequencer;
+	TWeakPtr<ISequencer> InSequencer = Sequencer;
 
 	return MovieSceneToolHelpers::MakeEnumComboBox(
 		Enum,
@@ -757,7 +756,7 @@ TSharedPtr<SWidget> FRootMotionSettingsDecorationEditor::CreateKeyEditor(
 			return 0;
 		}),
 		SEnumComboBox::FOnEnumSelectionChanged::CreateLambda(
-			[WeakSettings, WeakSection, WeakSequencer, ObjectBindingID](int32 Selection, ESelectInfo::Type)
+			[WeakSettings, WeakSection, InSequencer, ObjectBindingID](int32 Selection, ESelectInfo::Type)
 			{
 				UMovieSceneRootMotionSettingsDecoration* Settings = WeakSettings.Get();
 				UMovieSceneSection* Section = WeakSection.Get();
@@ -773,7 +772,7 @@ TSharedPtr<SWidget> FRootMotionSettingsDecorationEditor::CreateKeyEditor(
 					&& !Settings->HasBoneMatch())
 				{
 					FRootMotionSettingsDecorationEditor::OpenBoneMatchDialog(
-						Section, Settings, ObjectBindingID, WeakSequencer);
+						Section, Settings, ObjectBindingID, InSequencer);
 					return;
 				}
 
@@ -782,7 +781,7 @@ TSharedPtr<SWidget> FRootMotionSettingsDecorationEditor::CreateKeyEditor(
 				Settings->InvalidateDecorationChannelProxy();
 				Settings->Modify();
 				Settings->TransformMode.SetDefault((uint8)Selection);
-				if (TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin())
+				if (TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin())
 				{
 					SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 				}

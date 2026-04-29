@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 #include "Channels/MovieSceneChannelHandle.h"
 #include "Curves/KeyHandle.h"
-#include "Features/IModularFeatures.h"
 #include "Textures/SlateIcon.h"
 
 class FMenuBuilder;
@@ -19,9 +18,12 @@ struct FSlateBrush;
 namespace UE::Sequencer { class FViewModel; }
 
 /**
- * Editor-side counterpart for section decorations, registered via modular features.
+ * Editor-side counterpart for section decorations. Created per-Sequencer via
+ * FOnCreateDecorationEditor factories registered through ISequencerModule, so
+ * each FSequencer instance owns its own decoration editors and ticks them
+ * directly (mirroring ISequencerTrackEditor).
  *
- * Decoration editors can create section interfaces for decorations that provide their own
+ * Decoration editors create section interfaces for decorations that provide their own
  * sections (via IMovieSceneSectionProviderDecoration), add entries to section context menus,
  * and provide custom key editor and keyframe widgets for decoration channels.
  *
@@ -33,9 +35,14 @@ namespace UE::Sequencer { class FViewModel; }
  *     virtual TSharedPtr<ISequencerSection> MakeSectionInterface(...) override { return MakeShared<FMySectionInterface>(...); }
  * };
  *
- * IModularFeatures::Get().RegisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), MyDecorationEditorPtr);
+ * ISequencerModule& Module = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
+ * Module.RegisterDecorationEditor(FOnCreateDecorationEditor::CreateLambda(
+ *     [](TSharedRef<ISequencer> InSequencer)
+ *     {
+ *         return MakeShared<FMyDecorationEditor>(InSequencer);
+ *     }));
  */
-class ISequencerDecorationEditor : public IModularFeature
+class ISequencerDecorationEditor
 {
 public:
 	virtual ~ISequencerDecorationEditor() = default;
@@ -87,6 +94,13 @@ public:
 		TWeakPtr<ISequencer> Sequencer) {}
 
 	/**
+	 * Called once per Sequencer tick on every registered decoration editor.
+	 * Override to drain deferred work (e.g. coalesced channel-edit propagation).
+	 * Default implementation is a no-op.
+	 */
+	virtual void Tick(float DeltaTime) {}
+
+	/**
 	 * Optionally create a custom widget for the KeyFrame outliner column
 	 * (the "add key" button) for one of this decoration's channels.
 	 * The ChannelGroupModel is the outliner view model for the channel group -
@@ -131,45 +145,4 @@ public:
 		FFrameNumber Time,
 		const FGuid& ObjectBindingID,
 		ISequencer& InSequencer);
-
-	/**
-	 * Find the decoration editor and owning decoration for a channel that may be
-	 * owned by a decoration rather than its section. Returns {nullptr, nullptr}
-	 * if the channel is section-owned or has no registered decoration editor.
-	 */
-	SEQUENCER_API static TTuple<ISequencerDecorationEditor*, UObject*> FindDecorationOwner(
-		const FMovieSceneChannelHandle& ChannelHandle,
-		UMovieSceneSection* Section);
-
-	/**
-	 * Get the modular feature name for decoration editors.
-	 */
-	static FName GetModularFeatureName()
-	{
-		static FName Name(TEXT("SequencerDecorationEditor"));
-		return Name;
-	}
-
-	/**
-	 * Find a decoration editor for the given decoration class.
-	 * Returns nullptr if none is registered.
-	 */
-	static ISequencerDecorationEditor* FindDecorationEditor(UClass* DecorationClass)
-	{
-		if (!DecorationClass)
-		{
-			return nullptr;
-		}
-
-		TArray<ISequencerDecorationEditor*> Editors = IModularFeatures::Get().GetModularFeatureImplementations<ISequencerDecorationEditor>(GetModularFeatureName());
-		for (ISequencerDecorationEditor* Editor : Editors)
-		{
-			if (Editor && Editor->GetDecorationClass() == DecorationClass)
-			{
-				return Editor;
-			}
-		}
-
-		return nullptr;
-	}
 };
