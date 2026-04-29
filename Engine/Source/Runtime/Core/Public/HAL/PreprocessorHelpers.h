@@ -52,16 +52,6 @@
 // Expands to nothing when used as a function - used as a placeholder
 #define UE_EMPTY_FUNCTION(...)
 
-// Expands to a comma to allow passing a comma as a parameter to a macro
-#define UE_COMMA ,
-
-// Expands to a left parenthesis.
-#define UE_LPAREN (
-// Expands to a right parenthesis 
-#define UE_RPAREN )
-// Expands the arguments within parentheses. 
-#define UE_ADD_PARENS(...) (__VA_ARGS__)
-
 // Removes a single layer of parentheses from a macro argument if they are present - used to allow
 // brackets to be optionally added when the argument contains commas, e.g.:
 //
@@ -72,77 +62,6 @@
 #define UE_REMOVE_OPTIONAL_PARENS(...) UE_JOIN_FIRST(UE_PRIVATE_PREPROCESSOR_REMOVE_OPTIONAL_PARENS,UE_PRIVATE_PREPROCESSOR_REMOVE_OPTIONAL_PARENS __VA_ARGS__)
 #define UE_PRIVATE_PREPROCESSOR_REMOVE_OPTIONAL_PARENS(...) UE_PRIVATE_PREPROCESSOR_REMOVE_OPTIONAL_PARENS __VA_ARGS__
 #define UE_PRIVATE_PREPROCESSOR_REMOVE_OPTIONAL_PARENSUE_PRIVATE_PREPROCESSOR_REMOVE_OPTIONAL_PARENS
-
-// Removes a single layer of parentheses from a macro argument unconditionally
-// Note that this macro accepts any number of arguments but will only remove parentheses from the first
-// e.g. UE_REMOVE_PARENS((1,2), (3,4)) will expand to 1,2,(3,4)
-#define UE_REMOVE_PARENS(...) UE_PRIVATE_REMOVE_PARENS __VA_ARGS__
-#define UE_PRIVATE_REMOVE_PARENS(...) __VA_ARGS__ 
-
-// Expand the given macro with each following parenthesized argument or set of arguments, with an optional separator.
-// Supports up to 26 arguments, matching the suffixes supported by UE_APPEND_VA_ARG_COUNT at time of writing. 
-//
-// e.g. 
-// 	UE_FOR_EACH(UE_STRINGIZE, (One), (Two), (Three)) 
-// is equivalent to
-//  UE_STRINGIZE(One) UE_STRINGIZE(Two) UE_STRINGIZE(Three)
-// And will result in a single string literal "OneTwoThree" after the adjacent literals are combined in a later phase.
-// 
-// To expand macro arguments as a comma-separated list, use UE_COMMA as the separator
-// e.g.
-//  SomeFunction(UE_FOR_EACH_WITH_SEPARATOR(UE_STRINGIZE, UE_COMMA, One, Two, Three))
-// is equivalent to
-//  SomeFunction(UE_STRINGIZE(One), UE_STRINGIZE(Two), UE_STRINGIZE(Three))
-// or 
-//	SomeFunction("One", "Two", "Three")
-#define UE_FOR_EACH(Macro, ...) UE_FOR_EACH_WITH_SEPARATOR(Macro, UE_EMPTY, ## __VA_ARGS__)
-#define UE_FOR_EACH_WITH_SEPARATOR(Macro, Separator, ...) UE_APPEND_VA_ARG_COUNT(UE_PRIVATE_FOR_EACH_, __VA_ARGS__)(Macro, Separator, ## __VA_ARGS__)
-
-#define UE_PRIVATE_FOR_EACH_0(Macro, Separator) 
-#define UE_PRIVATE_FOR_EACH_1(Macro, Separator, Args) Macro Args
-#define UE_PRIVATE_FOR_EACH_2(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_1(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_3(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_2(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_4(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_3(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_5(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_4(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_6(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_5(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_7(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_6(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_8(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_7(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_9(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_8(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_10(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_9(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_11(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_10(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_12(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_11(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_13(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_12(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_14(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_13(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_15(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_14(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_16(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_15(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_17(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_16(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_18(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_17(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_19(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_18(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_20(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_19(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_21(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_20(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_22(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_21(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_23(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_22(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_24(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_23(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_25(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_24(Macro, Separator, __VA_ARGS__)
-#define UE_PRIVATE_FOR_EACH_26(Macro, Separator, Args, ...) Macro Args Separator UE_PRIVATE_FOR_EACH_25(Macro, Separator, __VA_ARGS__)
-
-// Performs macro expansion on the given arguments which will allow the preprocessor to then apply further macro
-// expansion to the result.
-// Used in cases where expansion needs to be performed for the preprocessor to recognize the first parameter as a
-// function macro rather than an object macro, or cases where expansion must be performed to produce the correct
-// number of arguments for a macro
-// 
-// e.g.
-// #define ADD(a, b) a + b
-//
-// #define ARGS (1, 2)
-//
-// const TCHAR Str1[] = UE_STRINGIZE(ADD ARGS); // "ADD (1, 2)"
-// const TCHAR Str2[] = UE_STRINGIZE(UE_EXPAND(ADD ARGS)); // "1 + 2"
-// 
-// UE_ADD_PARENS can also be used
-// UE_EXPAND(MYMACRO UE_ADD_PARENS(UE_REMOVE_OPTIONAL_PARENS(FIRST), UE_REMOVE_OPTIONAL_PARENS(SECOND)))
-#define UE_EXPAND(...) __VA_ARGS__
 
 // setup standardized way of including platform headers from the "uber-platform" headers like PlatformFile.h
 #ifdef OVERRIDE_PLATFORM_HEADER_NAME
