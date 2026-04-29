@@ -19,9 +19,6 @@ namespace UE::UAF
 	 */
 	struct FUAFModifierAnimNode : public FUAFAnimNode
 	{
-		// FUAFAnimNode impl
-		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
-
 		// Returns whether or not this modifier has a valid child
 		bool HasChild() const;
 

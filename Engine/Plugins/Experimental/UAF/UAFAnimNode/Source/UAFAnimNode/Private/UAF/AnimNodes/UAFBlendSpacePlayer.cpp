@@ -199,17 +199,17 @@ namespace UE::UAF
 		}
 	}
 
-	void* FUAFBlendSpacePlayer::GetInterface(FUAFAnimNodeInterfaceId Id)
+	void* FUAFBlendSpacePlayer::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 	{
-		if (Id == IUAFAnimNodeTimeline::InterfaceId)
+		if (FindHighestWeightedChildIndex() != INDEX_NONE)
 		{
-			if (FindHighestWeightedChildIndex() != INDEX_NONE)
+			if (Id == IUAFAnimNodeTimeline::InterfaceId)
 			{
 				return static_cast<IUAFAnimNodeTimeline*>(this);
 			}
 		}
 
-		return nullptr;
+		return FUAFAnimNode::GetInterface(Id, VisitorStack);
 	}
 
 	void FUAFBlendSpacePlayer::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)

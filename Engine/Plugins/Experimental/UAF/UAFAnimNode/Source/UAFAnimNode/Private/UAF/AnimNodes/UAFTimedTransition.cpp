@@ -141,22 +141,20 @@ namespace UE::UAF
 			}
 		}
 	}
-	
-	void* FUAFTimedTransition::GetInterface(FUAFAnimNodeInterfaceId Id)
+
+	void* FUAFTimedTransition::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 	{
 		if (Id == IUAFTransitionNode::InterfaceId)
 		{
 			return static_cast<IUAFTransitionNode*>(this);
 		}
+
 		if (Id == IUAFTransitionContainerNode::InterfaceId)
 		{
 			return static_cast<IUAFTransitionContainerNode*>(this);
-		} 
-
-		if (const FUAFAnimNodePtr& Target = GetChildAt(TargetChildIndex))
-		{
-			return Target->GetInterface(Id);
 		}
+
+		VisitorStack.Add(GetChildAt(TargetChildIndex));
 
 		return nullptr;
 	}

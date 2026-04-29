@@ -73,27 +73,12 @@ namespace UE::UAF
 		}
 	}
 
-	void* FUAFApplyAdditiveNode::GetInterface(FUAFAnimNodeInterfaceId Id)
+	void* FUAFApplyAdditiveNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 	{
 		// For now forward any interface calls to the base first and if invalid then to the additive 
-		if (const FUAFAnimNodePtr Base = GetChildAt(BaseChildIndex))
-		{
-			void* BaseInterface = Base->GetInterface(Id);
-			if (BaseInterface != nullptr)
-			{
-				return BaseInterface;
-			}
-		}
-		
-		if (const FUAFAnimNodePtr Additive = GetChildAt(AdditiveChildIndex))
-		{
-			void* AdditiveInterface = Additive->GetInterface(Id);
-			if (AdditiveInterface != nullptr)
-			{
-				return AdditiveInterface;
-			}
-		}
-		
+		VisitorStack.Add(GetChildAt(BaseChildIndex));
+		VisitorStack.Add(GetChildAt(AdditiveChildIndex));
+
 		return nullptr;
 	}
 

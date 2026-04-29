@@ -48,7 +48,7 @@ namespace UE::UAF
 		
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
-		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
+		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 		
 #if UAF_TRACE_ENABLED

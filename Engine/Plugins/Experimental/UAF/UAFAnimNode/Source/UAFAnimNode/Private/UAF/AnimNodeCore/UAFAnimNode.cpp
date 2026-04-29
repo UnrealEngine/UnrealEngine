@@ -226,6 +226,18 @@ namespace UE::UAF
 		Children.Reset();
 	}
 
+	void* FUAFAnimNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
+	{
+		// Append our children in bulk
+		int32 ChildIndex = VisitorStack.AddUninitialized(Children.Num());
+		for (const FUAFAnimNodePtr& Child : Children)
+		{
+			VisitorStack[ChildIndex++] = Child;
+		}
+
+		return nullptr;
+	}
+
 	void FUAFAnimNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	{
 		// Don't inline to ensure that we have a unique branch target for derived types that don't override this
@@ -248,6 +260,30 @@ namespace UE::UAF
 
 		// We queue ourself for destruction to avoid recursive tear down
 		UpdateContext->QueueForDestruction(this);
+	}
+
+	void* FUAFAnimNode::GetInterfaceImpl(FUAFAnimNodeInterfaceId Id)
+	{
+		FUAFAnimNodeVisitorStack VisitorStack;
+		VisitorStack.Add(this);
+
+		while (!VisitorStack.IsEmpty())
+		{
+			FUAFAnimNode* AnimNode = VisitorStack.Pop(EAllowShrinking::No);
+			if (AnimNode == nullptr) [[unlikely]]
+			{
+				// Skip null entries
+				continue;
+			}
+
+			if (void* Result = AnimNode->GetInterface(Id, VisitorStack))
+			{
+				return Result;
+			}
+		}
+
+		// Interface not found
+		return nullptr;
 	}
 
 #if UAF_TRACE_ENABLED

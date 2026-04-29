@@ -33,9 +33,9 @@ struct FUAFInputValueAnimOp : public FUAFAnimOp
 	GENERATED_BODY()
 	UAF_DECLARE_ANIMOP(FUAFInputValueAnimOp)
 
-	FUAFInputValueAnimOp();
+	UE_API FUAFInputValueAnimOp();
 
-	virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
+	UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
 
 	/**
 	 * Cached data set by FUAFInputValueAnimNode::PreUpdate each frame.
@@ -56,7 +56,7 @@ struct FUAFInputValueAnimOp : public FUAFAnimOp
  * Serializable data for the input value anim node.
  */
 USTRUCT(DisplayName = "Input Value")
-struct UE_API FUAFInputValueAnimNodeData : public FUAFAnimNodeData
+struct FUAFInputValueAnimNodeData : public FUAFAnimNodeData
 {
 	GENERATED_BODY()
 
@@ -64,24 +64,24 @@ struct UE_API FUAFInputValueAnimNodeData : public FUAFAnimNodeData
 	UPROPERTY(EditAnywhere, Category = "Input Value", meta = (AllowedType = FUAFValueBundle))
 	FAnimNextVariableReference Input;
 
-	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+	UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 };
 
 /**
  * FUAFInputValueAnimNode
  * An AnimNode leaf that reads a FUAFValueBundle from a graph variable during PreUpdate and pushes it onto the evaluation stack via FUAFInputValueAnimOp.
  */
-struct UE_API FUAFInputValueAnimNode : public FUAFAnimNode
+struct FUAFInputValueAnimNode : public FUAFAnimNode
 {
-	FUAFInputValueAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFInputValueAnimNodeData& InData);
+	UE_API FUAFInputValueAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFInputValueAnimNodeData& InData);
 
 	// FUAFAnimNode interface
-	virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override { return nullptr; }
-	virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+	virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override { return nullptr; }
+	UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
 
 #if UAF_TRACE_ENABLED
-	virtual FString GetDebugName() const override;
-	virtual UStruct* GetDebugStruct() const override;
+	UE_API virtual FString GetDebugName() const override;
+	UE_API virtual UStruct* GetDebugStruct() const override;
 #endif
 
 private:

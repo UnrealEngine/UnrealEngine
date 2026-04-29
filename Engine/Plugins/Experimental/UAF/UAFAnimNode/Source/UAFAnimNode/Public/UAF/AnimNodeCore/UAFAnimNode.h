@@ -38,6 +38,9 @@ namespace UE::UAF
 	};
 #endif
 
+	// An Anim Node visitor stack using the MemStack as a backing allocator and a small inline amount
+	using FUAFAnimNodeVisitorStack = TArray<FUAFAnimNode*, TInlineAllocator<16, TMemStackAllocator<>>>;
+
 	/**
 	 * FUAFAnimNode
 	 *
@@ -101,7 +104,7 @@ namespace UE::UAF
 		// Returns a pointer to the specified interface or nullptr if the interface is not supported by the current node data
 		template<typename InterfaceType> [[nodiscard]] InterfaceType* GetInterface();
 		template<typename InterfaceType> [[nodiscard]] const InterfaceType* GetInterface() const;
-		[[nodiscard]] virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) = 0;
+		[[nodiscard]] UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack);
 
 		// Called when garbage collection requests hard/strong object references
 		// @see UObject::AddReferencedObjects
@@ -194,6 +197,9 @@ namespace UE::UAF
 		
 		// Sets this node's parent (should only be called by SetChild/AddChild functions)
 		void SetParent(FUAFAnimNode* Parent);
+
+		// Internal implementation of GetInterface call
+		UE_API void* GetInterfaceImpl(FUAFAnimNodeInterfaceId Id);
 
 		// A pointer to this node's parent
 		// This pointer is valid if the node is attached to a parent - do not modify directly, always call SetParent/ClearParent
@@ -446,13 +452,13 @@ namespace UE::UAF
 	template<typename InterfaceType>
 	inline InterfaceType* FUAFAnimNode::GetInterface()
 	{
-		return static_cast<InterfaceType*>(GetInterface(InterfaceType::InterfaceId));
+		return static_cast<InterfaceType*>(GetInterfaceImpl(InterfaceType::InterfaceId));
 	}
 
 	template<typename InterfaceType>
 	inline const InterfaceType* FUAFAnimNode::GetInterface() const
 	{
-		return static_cast<const InterfaceType*>(const_cast<FUAFAnimNode*>(this)->GetInterface(InterfaceType::InterfaceId));
+		return const_cast<FUAFAnimNode*>(this)->GetInterface<InterfaceType>();
 	}
 
 	inline void FUAFAnimNode::AddRef() const

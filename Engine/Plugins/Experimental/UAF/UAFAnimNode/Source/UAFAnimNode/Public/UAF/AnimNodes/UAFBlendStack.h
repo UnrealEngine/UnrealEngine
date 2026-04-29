@@ -28,7 +28,7 @@ public:
 
 	// FAnimNode
 	UAFANIMNODE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
-	UAFANIMNODE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
+	UAFANIMNODE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 
 	// IUAFTransitionContainerNode interface
 	UAFANIMNODE_API virtual void NotifyTransitionComplete(const IUAFTransitionNode& TransitionNode) override;

@@ -102,13 +102,13 @@ void FUAFBlendStack::ValidateSingleChild()
 	}
 }
 
-void* FUAFBlendStack::GetInterface(FUAFAnimNodeInterfaceId Id)
+void* FUAFBlendStack::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 {
 	if (Id == IUAFTransitionContainerNode::InterfaceId)
 	{
 		return static_cast<IUAFTransitionContainerNode*>(this);
 	}
-	
+
 	if (Id == IUAFTransitionNode::InterfaceId)
 	{
 		// temp fix until we add interface "Search Depth" parameter:
@@ -116,13 +116,8 @@ void* FUAFBlendStack::GetInterface(FUAFAnimNodeInterfaceId Id)
 		// make sure the Transition Interface is never passed back from this node's child
 		return nullptr;
 	}
-	
-	if (const FUAFAnimNodePtr& Child = GetChild())
-	{
-		return Child->GetInterface(Id);
-	}
 
-	return nullptr;
+	return FUAFAnimNode::GetInterface(Id, VisitorStack);
 }
 
 void FUAFBlendStack::NotifyTransitionComplete(const IUAFTransitionNode& TransitionNode)

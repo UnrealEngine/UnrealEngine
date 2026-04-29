@@ -51,16 +51,11 @@ namespace UE::UAF
 		}
 	}
 
-	void* FUAFMakeDynamicAdditiveNode::GetInterface(FUAFAnimNodeInterfaceId Id)
+	void* FUAFMakeDynamicAdditiveNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 	{
-		if (!HasChildren())
+		if (HasChildren())
 		{
-			return nullptr;
-		}
-
-		if (const FUAFAnimNodePtr& Source = GetChildAt(SourceChildIndex))
-		{
-			return Source->GetInterface(Id);
+			VisitorStack.Add(GetChildAt(SourceChildIndex));
 		}
 
 		return nullptr;

@@ -32,7 +32,7 @@ namespace UE::UAF
 
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
-		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
+		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 		
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;

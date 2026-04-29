@@ -84,7 +84,7 @@ namespace UE::UAF
 		DecompressAnimOp.AdvanceTime(DeltaTime);
 	}
 
-	void* FUAFSequencePlayer::GetInterface(FUAFAnimNodeInterfaceId Id)
+	void* FUAFSequencePlayer::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 	{
 		if (Id == IUAFAnimNodeTimeline::InterfaceId)
 		{

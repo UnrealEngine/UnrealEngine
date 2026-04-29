@@ -47,14 +47,4 @@ namespace UE::UAF
 			SetPostAnimOp(FUAFNullAnimOp::Get());
 		}
 	}
-
-	void* FUAFModifierAnimNode::GetInterface(FUAFAnimNodeInterfaceId Id)
-	{
-		if (const FUAFAnimNodePtr& Child = GetFirstChild())
-		{
-			return Child->GetInterface(Id);
-		}
-
-		return nullptr;
-	}
 }

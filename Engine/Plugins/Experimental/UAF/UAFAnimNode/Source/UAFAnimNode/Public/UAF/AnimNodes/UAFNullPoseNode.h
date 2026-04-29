@@ -18,10 +18,10 @@ namespace UE::UAF
 	public:
 		UE_API explicit FUAFNullPoseNode(FUAFAnimGraphUpdateContext& Context);
 
-		virtual void* GetInterface(FUAFAnimNodeInterfaceId Id)
+		virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 		{
 			return nullptr;
-		};
+		}
 
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;

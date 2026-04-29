@@ -157,9 +157,9 @@ void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	}
 }
 
-void* FUAFChooserPlayerNode::GetInterface(FUAFAnimNodeInterfaceId Id)
+void* FUAFChooserPlayerNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 {
-	return BlendStack->GetInterface(Id);
+	return BlendStack->GetInterface(Id, VisitorStack);
 }
 
 void FUAFChooserPlayerNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
