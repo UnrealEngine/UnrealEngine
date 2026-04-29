@@ -1165,11 +1165,11 @@ void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutd
 
 	if (bNeedsFullUpdate)
 	{
-		MetaHumanSubsystem->CommitBodyState(MetaHumanCharacter, MetaHumanSubsystem->GetBodyState(MetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
+		MetaHumanSubsystem->CommitPosedStateAsAPose(MetaHumanCharacter);
 	}
 	else
 	{
-		MetaHumanSubsystem->CommitBodyState(MetaHumanCharacter, MetaHumanSubsystem->GetBodyState(MetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+		MetaHumanSubsystem->ApplyBodyState(MetaHumanCharacter, MetaHumanSubsystem->GetBodyState(MetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
 	}
 
 	KeyPointsMechanic3D->Shutdown();
@@ -1323,6 +1323,28 @@ void UMetaHumanCharacterEditorMeshImportTool::OnEndDrag(const FRay& InRay)
 	}
 }
 
+void UMetaHumanCharacterEditorMeshImportTool::SetShowAPose(bool bSetToAPose)
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	Subsystem->SetEvaluateBodyPose(MetaHumanCharacter, !bSetToAPose);
+	
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
+	BodyState->SetEvaluatePose(!bSetToAPose);
+	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	
+	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = BodyState->GetVerticesAndVertexNormals();	
+	FaceState->SetBodyJointsAndBodyFaceVertices(BodyState->CopyBindPose(), VerticesAndVertexNormals.Vertices);
+	FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, BodyState->GetNumVerticesPerLOD());
+				
+	FFitToTargetOptions Options;
+	Options.AlignmentOptions = EAlignmentOptions::None;
+	FaceState->FitFromBodyVertices(VerticesAndVertexNormals.Vertices, Options);
+
+	Subsystem->ApplyBodyState(MetaHumanCharacter, BodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+	Subsystem->ApplyFaceState(MetaHumanCharacter, FaceState);
+}
+
 void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InPropertySet, FProperty* InProperty)
 {
 	if (InPropertySet != MeshImportProperties || !InProperty)
@@ -1400,7 +1422,7 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowMetaHumanAPose))
 	{
-		Subsystem->SetEvaluateBodyPose(MetaHumanCharacter, !MeshImportProperties->bShowMetaHumanAPose);
+		SetShowAPose(MeshImportProperties->bShowMetaHumanAPose);
 	}
 	else if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, KeyPointsScale))
 	{
