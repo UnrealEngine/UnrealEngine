@@ -98,11 +98,11 @@ public:
 	 * By default, the relativistic effects are considered (time taken for the light to reach the Observer body location)
 	 * This function therefore returns the location of the Planetary Body as if it was seen from the Observer Body Location at this JulianDate
 	 * With bIgnoreRelativisticEffect=true, one can ignore this and have the instant location. It can also save some computation cycles for close bodies like Moon.
-	 * With bGeoCentric=true, the observer is expected to be at the Earth center, and the Latitude/longitude are ignored. 
+	 * With bGeoCentricObserver=true, the observer is expected to be at the Earth center, and the Latitude/longitude are ignored. 
      * **/
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Planetary bodies")
-    static void GetBodyCelestialCoordinatesAU(double JulianDate, EVSOP87BodyType VSOP87BodyType, double ObserverLatitude, double ObserverLongitude, bool bGeoCentric,
-                                              bool bIgnoreRelativisticEffect, double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU);
+    static void GetBodyCelestialCoordinatesAU(double JulianDate, EVSOP87BodyType VSOP87BodyType, double ObserverLatitude, double ObserverLongitude, bool bGeoCentricObserver,
+                                              bool bIgnoreRelativisticEffect, double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& RAGeocentricHours, double& DECGeocentricDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU);
 
 	/** Return the location of a Planetary Body relative to the Earth, expressed in Celestial Coordinates (RA, DEC, Distance)
 	 * It requires the Observer location on Earth for more precise computations
@@ -111,12 +111,13 @@ public:
 	 * By default, the relativistic effects are considered (time taken for the light to reach the Observer body location)
 	 * This function therefore returns the location of the Planetary Body as if it was seen from the Observer Body Location at this JulianDate
 	 * With bIgnoreRelativisticEffect=true, one can ignore this and have the instant location. It can also save some computation cycles for close bodies like Moon. 
-	 *
+	 * With bGeoCentricObserver=true, the observer is expected to be at the Earth center, and the Latitude/longitude are ignored. 
+     *
 	 * This override can run faster if we provide it with a cache of the Earth Location and Velocity, because it won't recompute it. 
 	 * **/
 	UFUNCTION(BlueprintCallable, Category="Celestial Vault|Planetary bodies")
-	static void GetBodyCelestialCoordinatesAU_UsingKnownState(double JulianDate, EVSOP87BodyType VSOP87BodyType, const FPlanetaryBodyKinematicState& EarthKinematicState, double ObserverLatitude, double ObserverLongitude, bool bGeoCentric,
-	                                                          bool bIgnoreRelativisticEffect, double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU);
+	static void GetBodyCelestialCoordinatesAU_UsingKnownState(double JulianDate, EVSOP87BodyType VSOP87BodyType, const FPlanetaryBodyKinematicState& EarthKinematicState, double ObserverLatitude, double ObserverLongitude, bool bGeoCentricObserver,
+	                                                          bool bIgnoreRelativisticEffect, double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& RAGeocentricHours, double& DECGeocentricDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU);
 	
     /** Return the Magnitude of a Planetary Body as seen from the Earth **/
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Planetary bodies")

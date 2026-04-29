@@ -58,6 +58,12 @@ public: // Properties
 	TObjectPtr<USceneComponent> CelestialVaultComponent;
 
 	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category= "Celestial Vault", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<USceneComponent> TopocentricVaultComponent;
+
+	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category= "Celestial Vault", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<USceneComponent> TopocentricSiderealComponent;
+	
+	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category= "Celestial Vault", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UDirectionalLightComponent> SunLightComponent;
 
 	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category= "Celestial Vault", meta = (AllowPrivateAccess = "true"))
@@ -160,14 +166,14 @@ public: // Properties
 	* if false, the UE origin is assuming to be defined at one specific point of the planet surface, defined by the Latitude and Longitude properties.
 	**/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Location")
-	bool bGeocentric = false;
+	bool bLevelIsGeocentric = false;
 	
 	/** Latitude of Level Origin on planet */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Location", meta = (ForceUnits="Degrees", ClampMin = "-90", ClampMax = "90", EditConditionHides, EditCondition = "bGeocentric==false"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Location", meta = (ForceUnits="Degrees", ClampMin = "-90", ClampMax = "90", EditConditionHides, EditCondition = "bLevelIsGeocentric==false"))
 	double Latitude = 45.0;
 
 	/** Longitude of Level Origin on planet */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Location", meta = (ForceUnits="Degrees", ClampMin = "-180", ClampMax = "180", EditConditionHides, EditCondition = "bGeocentric==false"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Location", meta = (ForceUnits="Degrees", ClampMin = "-180", ClampMax = "180", EditConditionHides, EditCondition = "bLevelIsGeocentric==false"))
 	double Longitude = -73.0;
 
 	/**
@@ -219,11 +225,14 @@ public: // Properties
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault")
 	bool bAdjustSkyAtmosphereToLocalRadius = false;
 
-	/** We don't need to adust the radius everyframe. On earth, a rought order of magnitude says that the ellipsoid changes by 2.2 meters each km. 
+	/** Some effects are based on the Observer location. (SkyAtmosphere Radius, Light Directions, DeepSky Parallax-avoidance Location) 
+	 * We don't need to adjust them every frame, so we trigger an update only if the observer has moved by more than this threshold since the last update. 
+	 * 
+	 * FYI, on earth, a rough order of magnitude says that the ellipsoid radius changes by 2.2 meters each km. 
 	 * It's fine to adjust the radius only if we have moved by some dozens of km... 
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault", meta=( ForceUnits="Km", ClampMin = "1", ClampMax = "2000", EditConditionHides, EditCondition = "bAdjustSkyAtmosphereToLocalRadius==true"))
-	float AdjustSkyAtmosphereMovementThreshold = 10;
+	float ObserverBasedEffectsMovementThreshold = 10;
 
 	/** For visualization at high altitudes, using the theoretical ellipsoidal radius below the camera is not sufficient, as we can see other areas of the earth.
 	 * Between the AdjustSkyAtmosphereFadeMinAltitude and AdjustSkyAtmosphereFadeMaxAltitude values, we'll progressly scale the SkyAtmosphere radius toward the Ellipsoid major radius to avoid artifacts
@@ -446,9 +455,9 @@ private:
 	double BodyMotionCacheMax = 0.0;
 	FInterpCurve<FVector>  MoonDiscLocationCurve;
 	FInterpCurve<FQuat>  MoonDiscRotationCurve;
-	FInterpCurve<FQuat>  MoonLightRotationCurve;
 	FInterpCurve<float>  MoonAgeCurve;
-	FInterpCurve<FQuat>  SunLightRotationCurve;
+	FInterpCurve<FVector>  SunLocationCurve;
+	
 	FVector LastViewportCameraLocation = FVector::ZeroVector;
 	
 #if CELESTIAL_VAULT_ENABLE_DRAW_DEBUG

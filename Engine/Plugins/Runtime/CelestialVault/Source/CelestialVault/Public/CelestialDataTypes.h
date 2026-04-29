@@ -48,21 +48,37 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault")
 	EOrbitType OrbitType = EOrbitType::Elliptic;
 	
-	/** The Body J2000 Right Ascension in the Celestial Frame - In hours! */
+	/** The Body J2000 Right Ascension (topocentric, from observer lat/lon) - In hours! 
+	 * 
+	 * Note: The "true" catalog J2000 is always geocentric;
+	 * We decided to express this value in the topocentric variant for validation against JPL Horizons or Stellarium, which use data generated with a surface observer.
+	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(ForceUnits="Hours", DisplayName="Right Ascension J2000", MakeStructureDefaultValue="0.000000"))
 	double RAJ2000 = 0.0;
 
-	/** The Body J2000 Declination in the Celestial Frame - In Degrees */
+	/** The Body J2000 Declination (topocentric, from observer lat/lon) - In Degrees 
+	 * 
+	 * Note: The "true" catalog J2000 is always geocentric;
+	 * We decided to express this value in the topocentric variant for validation against JPL Horizons or Stellarium, which use data generated with a surface observer.
+	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(ForceUnits="Degrees", DisplayName="Declination J2000", MakeStructureDefaultValue="0.000000"))
 	double DECJ2000 = 0.0;
 	
-	/** The Body Right Ascension of date in the Celestial Frame - In hours! */
+	/** The Body Right Ascension of date (topocentric, from observer lat/lon)*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(ForceUnits="Hours"))
 	double RA = 0.0;
 
-	/** The Body Declination of date in the Celestial Frame - In Degrees */
+	/** The Body Declination of date (topocentric, from observer lat/lon)*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(ForceUnits="Degrees"))
-	double DEC  = 0.0;
+	double DEC = 0.0;
+
+	/** The Body Right Ascension of date (geocentric) - used for 3D scene placement. In hours. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(ForceUnits="Hours"))
+	double RAGeocentric = 0.0;
+
+	/** The Body Declination of date (geocentric) - used for 3D scene placement. In Degrees. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(ForceUnits="Degrees"))
+	double DECGeocentric = 0.0;
 
 	/** The Body distance to Earth - In Astronomical Units! */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault")
