@@ -316,6 +316,11 @@ void UMetaHumanCharacterEditorPipelineTool::Setup()
 
 	PropertyObject->RestoreProperties(this, Character->GetName());
 
+	if (UMetaHumanCharacterEditorSettings* Settings = GetMutableDefault<UMetaHumanCharacterEditorSettings>())
+	{
+		UseVirtualTexturesChangedHandle = Settings->OnUseVirtualTexturesChanged.AddUObject(this, &UMetaHumanCharacterEditorPipelineTool::UpdateToolMessage);
+	}
+
 	UpdateToolMessage();
 }
 
@@ -370,6 +375,15 @@ void UMetaHumanCharacterEditorPipelineTool::Shutdown(EToolShutdownType ShutdownT
 	}
 
 	PropertyObject->OnPipelineSelectionChanged.Unbind();
+
+	if (UseVirtualTexturesChangedHandle.IsValid())
+	{
+		if (UMetaHumanCharacterEditorSettings* Settings = GetMutableDefault<UMetaHumanCharacterEditorSettings>())
+		{
+			Settings->OnUseVirtualTexturesChanged.Remove(UseVirtualTexturesChangedHandle);
+		}
+		UseVirtualTexturesChangedHandle.Reset();
+	}
 }
 
 void UMetaHumanCharacterEditorPipelineTool::OnPropertyModified(UObject* InPropertySet, FProperty* InProperty)
