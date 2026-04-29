@@ -5111,7 +5111,7 @@ namespace AutomationScripts
 			GlobalContainerOutputRelativeLocation = SC.StageTargetPlatform.Remap(GlobalContainerOutputRelativeLocation);
 			FileReference GlobalContainerOutputLocation = FileReference.Combine(SC.RuntimeRootDir, GlobalContainerOutputRelativeLocation.Name);
 
-			string CommandletParams = String.Empty;
+			string CommandletParams = $"{Params.RawProjectPath} ";
 			if (Params.HasDLCName)
 			{
 				CommandletParams += String.Format("-CreateDLCContainer={0}", MakePathSafeToUseWithCommandLine(Params.DLCFile.FullName));
