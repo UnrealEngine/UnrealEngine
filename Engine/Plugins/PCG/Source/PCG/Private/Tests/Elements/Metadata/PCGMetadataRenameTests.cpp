@@ -12,21 +12,32 @@
 
 #if WITH_EDITOR
 
+struct FPCGMetadataRenameTestState
+{
+	TArray<FName> ExistingAttributes = {TEXT(""), TEXT("Attr1"), TEXT("Attr2")};
+	FPCGAttributePropertyInputSelector InSelector;
+	FName ExpectedAttributeToBeRenamed;
+	FPCGMetadataDomainID ExpectedDomain = PCGMetadataDomainID::Default;
+	FName OutName = TEXT("NewAttr");
+	bool bDeprecation = false;
+	bool bValid = true;
+};
+
 class FPCGMetadataRenameTest : public FPCGTestBaseClass
 {
 	using FPCGTestBaseClass::FPCGTestBaseClass;
 
 protected:
-	bool Run()
+	bool Run(const FPCGMetadataRenameTestState& State)
 	{
 		PCGTestsCommon::FTestData TestData;
 		PCGTestsCommon::GenerateSettings<UPCGMetadataRenameSettings>(TestData);
 		UPCGMetadataRenameSettings* Settings = CastChecked<UPCGMetadataRenameSettings>(TestData.Settings);
 
-		Settings->AttributeToRename = InSelector;
-		Settings->NewAttributeName = OutName;
+		Settings->AttributeToRename = State.InSelector;
+		Settings->NewAttributeName = State.OutName;
 
-		if (bDeprecation)
+		if (State.bDeprecation)
 		{
 			// Apply the deprecation on the settings, by forcing a previous version and calling postload
 			Settings->DataVersion = FPCGCustomVersion::AttributePropertySelectorDeprecatePointProperties;
@@ -38,12 +49,12 @@ protected:
 		UPCGParamData* ParamData = NewObject<UPCGParamData>();
 		check(ParamData);
 		UPCGMetadata* Metadata = ParamData->MutableMetadata();
-		FPCGMetadataDomain* MetadataDomain = Metadata ? Metadata->GetMetadataDomain(ExpectedDomain) : nullptr;
-		check(MetadataDomain || ExpectedDomain == PCGMetadataDomainID::Invalid);
+		FPCGMetadataDomain* MetadataDomain = Metadata ? Metadata->GetMetadataDomain(State.ExpectedDomain) : nullptr;
+		check(MetadataDomain || State.ExpectedDomain == PCGMetadataDomainID::Invalid);
 
-		if (ExpectedDomain != PCGMetadataDomainID::Invalid)
+		if (State.ExpectedDomain != PCGMetadataDomainID::Invalid)
 		{
-			for (const FName Attribute : ExistingAttributes)
+			for (const FName Attribute : State.ExistingAttributes)
 			{
 				MetadataDomain->CreateAttribute<float>(Attribute, 0.0f, /*bAllowInterpolation=*/true, /*bOverrideParent=*/true);
 			}
@@ -65,9 +76,9 @@ protected:
 		check(OutputParamData);
 
 		const UPCGMetadata* OutputMetadata = OutputParamData->ConstMetadata();
-		const FPCGMetadataDomain* OutputMetadataDomain = OutputMetadata ? OutputMetadata->GetConstMetadataDomain(ExpectedDomain) : nullptr;
+		const FPCGMetadataDomain* OutputMetadataDomain = OutputMetadata ? OutputMetadata->GetConstMetadataDomain(State.ExpectedDomain) : nullptr;
 
-		if (!OutputMetadataDomain && ExpectedDomain == PCGMetadataDomainID::Invalid)
+		if (!OutputMetadataDomain && State.ExpectedDomain == PCGMetadataDomainID::Invalid)
 		{
 			return true;
 		}
@@ -77,30 +88,22 @@ protected:
 		TArray<FName> AttributeNames;
 		TArray<EPCGMetadataTypes> AttributeTypes;
 		OutputMetadataDomain->GetAttributes(AttributeNames, AttributeTypes);
-		
-		UTEST_EQUAL(*FString::Printf(TEXT("Metadata has %d attributes"), ExistingAttributes.Num()), AttributeNames.Num(), ExistingAttributes.Num())
-		const int32 NumAttributesMatchExisting = Algo::CountIf(AttributeNames, [this](const FName AttributeName) { return ExistingAttributes.Contains(AttributeName); });
 
-		if (bValid)
+		UTEST_EQUAL(*FString::Printf(TEXT("Metadata has %d attributes"), State.ExistingAttributes.Num()), AttributeNames.Num(), State.ExistingAttributes.Num())
+		const int32 NumAttributesMatchExisting = Algo::CountIf(AttributeNames, [&State](const FName AttributeName) { return State.ExistingAttributes.Contains(AttributeName); });
+
+		if (State.bValid)
 		{
-			UTEST_TRUE("Attribute was renamed correctly", OutputMetadataDomain->HasAttribute(OutName) && !OutputMetadataDomain->HasAttribute(ExpectedAttributeToBeRenamed));
-			UTEST_EQUAL("Other attributes are untouched", NumAttributesMatchExisting, ExistingAttributes.Num() - 1);
+			UTEST_TRUE("Attribute was renamed correctly", OutputMetadataDomain->HasAttribute(State.OutName) && !OutputMetadataDomain->HasAttribute(State.ExpectedAttributeToBeRenamed));
+			UTEST_EQUAL("Other attributes are untouched", NumAttributesMatchExisting, State.ExistingAttributes.Num() - 1);
 		}
 		else
 		{
-			UTEST_EQUAL("Attributes are untouched", NumAttributesMatchExisting, ExistingAttributes.Num());
+			UTEST_EQUAL("Attributes are untouched", NumAttributesMatchExisting, State.ExistingAttributes.Num());
 		}
 
 		return true;
 	}
-
-	TArray<FName> ExistingAttributes = {TEXT(""), TEXT("Attr1"), TEXT("Attr2")};
-	FPCGAttributePropertyInputSelector InSelector;
-	FName ExpectedAttributeToBeRenamed;
-	FPCGMetadataDomainID ExpectedDomain = PCGMetadataDomainID::Default;
-	FName OutName = TEXT("NewAttr");
-	bool bDeprecation = false;
-	bool bValid = true;
 };
 
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGMetadataRenameNoneTest, FPCGMetadataRenameTest, "Plugins.PCG.Metadata.Rename.None", PCGTestsCommon::TestFlags)
@@ -113,58 +116,63 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGMetadataRenameDeprecationTest, FPCGM
 
 bool FPCGMetadataRenameNoneTest::RunTest(const FString& Parameters)
 {
-	InSelector.SetAttributeName(NAME_None);
-	ExpectedAttributeToBeRenamed = NAME_None;
-	
-	return Run();
+	FPCGMetadataRenameTestState State;
+	State.InSelector.SetAttributeName(NAME_None);
+	State.ExpectedAttributeToBeRenamed = NAME_None;
+
+	return Run(State);
 }
 
 bool FPCGMetadataRenameAtLastTest::RunTest(const FString& Parameters)
 {
-	InSelector.SetAttributeName(TEXT("@Last"));
-	ExpectedAttributeToBeRenamed = TEXT("Attr2");
-	
-	return Run();
+	FPCGMetadataRenameTestState State;
+	State.InSelector.SetAttributeName(TEXT("@Last"));
+	State.ExpectedAttributeToBeRenamed = TEXT("Attr2");
+
+	return Run(State);
 }
 
 bool FPCGMetadataRenameNormalTest::RunTest(const FString& Parameters)
 {
-	InSelector.SetAttributeName(TEXT("Attr1"));
-	ExpectedAttributeToBeRenamed = TEXT("Attr1");
-	
-	return Run();
+	FPCGMetadataRenameTestState State;
+	State.InSelector.SetAttributeName(TEXT("Attr1"));
+	State.ExpectedAttributeToBeRenamed = TEXT("Attr1");
+
+	return Run(State);
 }
 
 bool FPCGMetadataRenameInvalidTest::RunTest(const FString& Parameters)
 {
+	FPCGMetadataRenameTestState State;
+	State.bValid = false;
+
 	// Property are not supported
 	AddInfo(TEXT("Testing property in selector is not supported."));
-	InSelector.SetPropertyName("Position");
-	bValid = false;
+	State.InSelector.SetPropertyName("Position");
 
 	AddExpectedError(TEXT("Attribute to rename '$Position' is not an attribute."), EAutomationExpectedMessageFlags::Contains, 1, /*bIsRegex=*/false);
-	
-	if (!Run())
+
+	if (!Run(State))
 	{
 		return false;
 	}
 
 	// Extra names are not supported
 	AddInfo(TEXT("Testing extra names in selector is not supported."));
-	InSelector.SetAttributeName("Attr1");
-	InSelector.GetExtraNamesMutable().Emplace(TEXT("Foo"));
+	State.InSelector.SetAttributeName("Attr1");
+	State.InSelector.GetExtraNamesMutable().Emplace(TEXT("Foo"));
 
 	AddExpectedError(TEXT("Attribute to rename 'Attr1.Foo' is not an attribute."), EAutomationExpectedMessageFlags::Contains, 1, /*bIsRegex=*/false);
-	
-	if (!Run())
+
+	if (!Run(State))
 	{
 		return false;
 	}
 
 	// If the attribute doesn't exist, nothing is done.
 	AddInfo(TEXT("Testing non-existing attribute is ignored."));
-	InSelector.SetAttributeName("Foo");
-	if (!Run())
+	State.InSelector.SetAttributeName("Foo");
+	if (!Run(State))
 	{
 		return false;
 	}
@@ -174,61 +182,65 @@ bool FPCGMetadataRenameInvalidTest::RunTest(const FString& Parameters)
 	
 	AddExpectedError(TEXT("Failed to rename attribute from 'Attr1' to 'Foo#'"), EAutomationExpectedMessageFlags::Contains, 1, /*bIsRegex=*/false);
 	AddExpectedError(TEXT("New attribute name Foo# is not valid"), EAutomationExpectedMessageFlags::Contains, 1, /*bIsRegex=*/false);
-	InSelector.SetAttributeName("Attr1");
-	OutName = TEXT("Foo#");
-	return Run();
+	State.InSelector.SetAttributeName("Attr1");
+	State.OutName = TEXT("Foo#");
+	return Run(State);
 }
 
 bool FPCGMetadataRenameDataDomainTest::RunTest(const FString& Parameters)
 {
-	InSelector.Update(TEXT("@Data.Attr1"));
-	ExpectedAttributeToBeRenamed = TEXT("Attr1");
-	ExpectedDomain = PCGMetadataDomainID::Data;
-	
-	return Run();
+	FPCGMetadataRenameTestState State;
+	State.InSelector.Update(TEXT("@Data.Attr1"));
+	State.ExpectedAttributeToBeRenamed = TEXT("Attr1");
+	State.ExpectedDomain = PCGMetadataDomainID::Data;
+
+	return Run(State);
 }
 
 bool FPCGMetadataRenameInvalidDataDomainTest::RunTest(const FString& Parameters)
 {
-	InSelector.Update(TEXT("@Foo.Attr1"));
-	ExpectedAttributeToBeRenamed = TEXT("Attr1");
-	ExpectedDomain = PCGMetadataDomainID::Invalid;
-	bValid = false;
-	
+	FPCGMetadataRenameTestState State;
+	State.InSelector.Update(TEXT("@Foo.Attr1"));
+	State.ExpectedAttributeToBeRenamed = TEXT("Attr1");
+	State.ExpectedDomain = PCGMetadataDomainID::Invalid;
+	State.bValid = false;
+
 	AddExpectedError(TEXT("Metadata domain Foo is invalid for this data."), EAutomationExpectedMessageFlags::Contains, 1, /*bIsRegex=*/false);
-	
-	return Run();
+
+	return Run(State);
 }
 
 bool FPCGMetadataRenameDeprecationTest::RunTest(const FString& Parameters)
 {
+	FPCGMetadataRenameTestState State;
+	State.bDeprecation = true;
+
 	// If the attribute to rename is not None, it should work as-is
 	AddInfo(TEXT("Testing deprecation with multiple attribute and not None as input."));
-	InSelector.SetAttributeName(TEXT("Attr1"));
-	ExpectedAttributeToBeRenamed = TEXT("Attr1");
-	bDeprecation = true;
+	State.InSelector.SetAttributeName(TEXT("Attr1"));
+	State.ExpectedAttributeToBeRenamed = TEXT("Attr1");
 
-	if (!Run())
+	if (!Run(State))
 	{
 		return false;
 	}
 	
 	// If there are multiple attributes, InSelector is None and deprecation is on, it acts like @LastCreated
-	InSelector.SetAttributeName(NAME_None);
-	ExpectedAttributeToBeRenamed = TEXT("Attr2");
+	State.InSelector.SetAttributeName(NAME_None);
+	State.ExpectedAttributeToBeRenamed = TEXT("Attr2");
 
 	AddInfo(TEXT("Testing deprecation with multiple attributes and None as input."));
-	if (!Run())
+	if (!Run(State))
 	{
 		return false;
 	}
 
 	// If there is just None, it should be None
-	ExistingAttributes = {NAME_None};
-	ExpectedAttributeToBeRenamed = NAME_None;
-	
+	State.ExistingAttributes = {NAME_None};
+	State.ExpectedAttributeToBeRenamed = NAME_None;
+
 	AddInfo(TEXT("Testing deprecation with single attribute and None as input."));
-	return Run();
+	return Run(State);
 }
 
 #endif // WITH_EDITOR
