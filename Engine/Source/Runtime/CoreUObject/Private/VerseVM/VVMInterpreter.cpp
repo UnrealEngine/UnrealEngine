@@ -2991,7 +2991,11 @@ class AUTORTFM_DISABLE FInterpreter
 		// TODO: Native functions should require this shape (and by proxy the UClass) to be concrete before being called.
 		REQUIRE_CONCRETE(Class.NativeType.Follow());
 		UStruct* Struct = Class.GetOrCreateNativeType(Context);
-		VShape* Shape = Class.BindNativeClass(Context, Op.bImported);
+		FOpResult ShapeResult = Class.BindNativeClass(Context, Op.bImported);
+		if (!ShapeResult.IsReturn())
+		{
+			return ShapeResult;
+		}
 
 		VRestValue* StructShape = nullptr;
 		if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
@@ -3005,14 +3009,15 @@ class AUTORTFM_DISABLE FInterpreter
 
 		if (StructShape)
 		{
-			ECompares Compares = DefTrailed(GetTrailFor(Op), *StructShape, *Shape);
+			VShape& Shape = ShapeResult.Value.StaticCast<VShape>();
+			ECompares Compares = DefTrailed(GetTrailFor(Op), *StructShape, Shape);
 			V_DIE_UNLESS(Compares == ECompares::Eq);
 
 			if (GUObjectArray.IsDisregardForGC(Struct))
 			{
 				// Placeholders between the field and the shape will not be traced- just bypass them now that the shape is concrete.
-				StructShape->SetTrailed(Context, GetTrailFor(Op), *Shape);
-				Shape->AddRef(Context);
+				StructShape->SetTrailed(Context, GetTrailFor(Op), Shape);
+				Shape.AddRef(Context);
 			}
 		}
 

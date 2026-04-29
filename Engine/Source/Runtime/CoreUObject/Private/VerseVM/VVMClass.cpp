@@ -1022,7 +1022,7 @@ UStruct* VClass::GetOrCreateNativeType(FAllocationContext Context)
 	return Struct;
 }
 
-VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
+FOpResult VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 {
 	IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();
 	check(Environment);
@@ -1040,7 +1040,7 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 			{
 				// We don't currently validate imported non-Verse types.
 				CastChecked<UScriptStruct>(NativeStruct);
-				return nullptr;
+				return {FOpResult::Return};
 			}
 
 			check(VerseStruct->IsUHTNative());
@@ -1063,7 +1063,7 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 			{
 				// We don't currently validate imported non-Verse types.
 				CastChecked<UClass>(NativeStruct);
-				return nullptr;
+				return {FOpResult::Return};
 			}
 
 			check(VerseClass->IsUHTNative());
@@ -1179,16 +1179,16 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 	}
 	if (bImported)
 	{
-		return Shape;
+		V_RETURN(*Shape);
 	}
 
 	// UVerseClass and UVerseStruct also do native binding in Link.
 	NativeStruct->Bind();
 	NativeStruct->StaticLink(/*bRelinkExistingProperties =*/true);
 
+	TArray<FString> Errors;
 	if (Attributes)
 	{
-		TArray<FString> Errors;
 		V_DIE_UNLESS(Attributes->GetArrayType() == Verse::EArrayType::VValue || Attributes->GetArrayType() == Verse::EArrayType::None);
 		VValue* AttributeValues = Attributes->GetData<VValue>();
 
@@ -1220,13 +1220,6 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 			}
 		}
 
-		TStringBuilder<0> ErrorMessages;
-		for (const FString& Error : Errors)
-		{
-			ErrorMessages.Append(Error);
-		}
-		V_DIE_UNLESS_MSG(Errors.IsEmpty(), "%s", *ErrorMessages);
-
 		// If a property has attributes, it might have changed replication settings.
 		if (UClass* NativeClass = Cast<UClass>(NativeStruct))
 		{
@@ -1250,7 +1243,19 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 		VerseClass->AssembleReferenceTokenStream(/*bForce=*/true);
 	}
 
-	return Shape;
+	if (Errors.Num() > 0)
+	{
+		TStringBuilder<128> ErrorMessages;
+		for (const FString& Error : Errors)
+		{
+			ErrorMessages.Append(Error);
+			ErrorMessages.Append("\n");
+		}
+		Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_Internal, FText::FromString(*ErrorMessages));
+		return {FOpResult::Error};
+	}
+
+	V_RETURN(*Shape);
 }
 
 namespace
