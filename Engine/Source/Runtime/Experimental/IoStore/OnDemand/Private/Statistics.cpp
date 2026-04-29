@@ -357,13 +357,90 @@ private:
 
 } static GDeltaTracking;
 
+class FDiskWriteRate
+{
+public:
+	FDiskWriteRate(double InWindowSpanSeconds = 5.0, double InBucketWidthSeconds = 0.050)
+		: WindowSpan(InWindowSpanSeconds)
+		, BucketWidth(InBucketWidthSeconds)
+		, StartTime(FPlatformTime::Seconds())
+		, NumBuckets(FMath::Max(1, FMath::CeilToInt32(InWindowSpanSeconds / InBucketWidthSeconds)))
+	{
+		Buckets.SetNumZeroed(NumBuckets);
+	}
+
+	void SubmitWrite(uint64 Bytes)
+	{
+		TUniqueLock Lock(BucketCS);
+		const int64 Idx = CurrentIndex();
+		Advance(Idx);
+		Buckets[Idx % NumBuckets] += Bytes;
+		TotalBytes += Bytes;
+	}
+
+	double GetBytesPerSecond()
+	{
+		TUniqueLock Lock(BucketCS);
+		Advance(CurrentIndex());
+		return static_cast<double>(TotalBytes) / WindowSpan;
+	}
+
+	double GetMegabytesPerSecond()
+	{
+		return GetBytesPerSecond() / (1024.0 * 1024.0);
+	}
+
+private:
+	int64 CurrentIndex() const
+	{
+		return static_cast<int64>((FPlatformTime::Seconds() - StartTime) / BucketWidth);
+	}
+
+	void Advance(int64 Idx)
+	{
+		if (Idx <= LastBucketIndex)
+		{
+			return;
+		}
+
+		const int64 Delta = Idx - LastBucketIndex;
+		if (Delta >= NumBuckets)
+		{
+			FMemory::Memzero(Buckets.GetData(), Buckets.Num() * sizeof(Buckets[0]));
+			TotalBytes = 0;
+		}
+		else
+		{
+			for (int64 i = LastBucketIndex + 1; i <= Idx; ++i)
+			{
+				const int32 Slot = i % NumBuckets;
+				TotalBytes -= Buckets[Slot];
+				Buckets[Slot] = 0;
+			}
+		}
+
+		LastBucketIndex = Idx;
+	}
+
+private:
+	double WindowSpan;
+	double BucketWidth;
+	double StartTime;
+	int32 NumBuckets;
+	int64 LastBucketIndex = 0;
+	uint64 TotalBytes = 0;
+	TArray<uint64> Buckets;
+	FMutex BucketCS;
+} static GWriteRate;
+
 ////////////////////////////////////////////////////////////////////////////////
 // TRACE STATS
 
 #if COUNTERSTRACE_ENABLED
-	using FCounterInt		= FCountersTrace::FCounterInt;
-	using FCounterFloat		= FCountersTrace::FCounterFloat;
-	using FCounterAtomicInt = FCountersTrace::FCounterAtomicInt;
+	using FCounterInt			= FCountersTrace::FCounterInt;
+	using FCounterFloat			= FCountersTrace::FCounterFloat;
+	using FCounterAtomicInt		= FCountersTrace::FCounterAtomicInt;
+	using FCounterAtomicFloat	= FCountersTrace::FCounterAtomicFloat;
 #else
 	template <typename Type>
 	struct TCounterInt
@@ -388,9 +465,22 @@ private:
 		Type Get() const { return V;}
 		Type V = 0;
 	};
+
+	template<typename Type>
+	struct TCounterFloat<std::atomic<Type>>
+	{
+		TCounterFloat(...) {}
+		void Set(Type i) { V.store(i , std::memory_order_relaxed); }
+		void Add(Type d) { V.fetch_add(d, std::memory_order_relaxed); }
+		void Increment() { V.fetch_add(1, std::memory_order_relaxed); }
+		void Decrement() { V.fetch_add(-1, std::memory_order_relaxed); }
+		Type Get() const { return V.load(std::memory_order_relaxed); }
+		std::atomic<Type> V{ Type(0) };
+	};
 	using FCounterInt		= TCounterInt<int64>;
 	using FCounterFloat		= TCounterFloat<double>;
 	using FCounterAtomicInt = TCounterInt<std::atomic<int64>>;
+	using FCounterAtomicFloat = TCounterFloat<std::atomic<double>>;
 #endif
 
 #define UE_IAX_COUNTER(Name, Type) Type G##Name[(uint8)EHttpRequestType::NUM_SOURCES] = {{TEXT(UE_STRINGIZE(Ias/Name)), TraceCounterDisplayHint_None}, {TEXT(UE_STRINGIZE(Iad/Name)), TraceCounterDisplayHint_None}};
@@ -416,6 +506,7 @@ FCounterAtomicInt		GCacheReadBytes(TEXT("Iax/StreamingCache/ReadBytes"), TraceCo
 FCounterAtomicInt		GCacheReadMemory(TEXT("Iax/StreamingCache/ReadMemoryBytes"), TraceCounterDisplayHint_Memory);
 FCounterAtomicInt		GCacheReadDisk(TEXT("Iax/StreamingCache/ReadDiskBytes"), TraceCounterDisplayHint_Memory);
 FCounterAtomicInt		GCacheRejectBytes(TEXT("Iax/StreamingCache/PutRejectBytes"), TraceCounterDisplayHint_Memory);
+FCounterAtomicFloat		GCacheWriteRate(TEXT("Iax/DiskWriteMegabytesPerSecond"), TraceCounterDisplayHint_None);
 // general stats
 double					GAnalyticsStartTiming = 0.0;
 // http stats
@@ -728,6 +819,7 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 	{
 		UpdateCSVValues();
 		PrintPeriodicLogging();
+		GCacheWriteRate.Set(GWriteRate.GetMegabytesPerSecond());
 	});
 
 #if UE_ENABLE_ONSCREEN_STATISTICS
@@ -1525,6 +1617,7 @@ void FOnDemandIoBackendStats::OnCacheWriteBytes(uint64 WriteSize)
 {
 	GCacheWriteCount.Increment();
 	GCacheWrittenBytes.Add(WriteSize);
+	GWriteRate.SubmitWrite(WriteSize);
 }
 
 void FOnDemandIoBackendStats::OnCacheEvictedBytes(uint64 EvictedSize)
@@ -1920,6 +2013,8 @@ void FOnDemandInstallCacheStats::OnFlush(EOnDemandInstallCasType CasType, const 
 
 	InstallCacheCounters.FlushedBytes.Add(ByteCount);
 	InstallCacheCounters.FlushCount.Increment();
+
+	GWriteRate.SubmitWrite(ByteCount);
 
 	UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
 	FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
