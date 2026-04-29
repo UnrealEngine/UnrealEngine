@@ -86,6 +86,8 @@ public:
 	TEDSOUTLINER_API virtual void GetOnCanPopulate(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
 	/** Binds the delegate that injects entries into the "Options" section of the View Menu */
 	TEDSOUTLINER_API virtual void GetInitializeOptionsMenuExtender(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams, UE::Editor::DataStorage::ICoreProvider* DataStorage);
+	/** Binds the delegate called on item expansion state change */
+	TEDSOUTLINER_API virtual void GetExpansionStateBridge(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
 	/** Whether we should add the Row Handle column to the Outliner, by default this is controlled by a CVar */
 	TEDSOUTLINER_API virtual bool ShowRowHandleColumn() const;
 	/** Whether Parent rows should be force added back when filtered or searched out */
