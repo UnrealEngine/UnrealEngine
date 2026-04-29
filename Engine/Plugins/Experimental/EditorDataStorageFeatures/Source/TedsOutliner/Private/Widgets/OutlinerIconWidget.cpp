@@ -5,6 +5,7 @@
 #include "Elements/Columns/TypedElementOverrideColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
+#include "TedsOutlinerHelpers.h"
 #include "TedsTableViewerUtils.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Images/SLayeredImage.h"
@@ -122,7 +123,7 @@ TSharedPtr<SWidget> FOutlinerIconWidgetConstructor::CreateWidget(UE::Editor::Dat
 		{
 			return Logic.GetOverrideTooltip(*DataStorage, TargetRow);
 		})
-		.ColorAndOpacity(FSlateColor::UseForeground());
+		.ColorAndOpacity(UE::Editor::Outliner::Helpers::GetLabelWidgetForegroundColor(DataStorage, TargetRow, WidgetRow));
 
 	LayeredImageWidget->AddLayer(TAttribute<const FSlateBrush*>::CreateLambda([&Logic, DataStorage, TargetRow]()
 		{
