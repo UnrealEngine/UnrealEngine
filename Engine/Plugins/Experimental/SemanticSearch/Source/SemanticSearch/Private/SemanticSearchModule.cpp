@@ -1267,6 +1267,12 @@ void FSemanticSearchModule::RetrainIndex()
 
 void FSemanticSearchModule::SaveIndex()
 {
+	// Commandlet runs push to DDC only; no local .bin needed.
+	if (IsRunningCommandlet())
+	{
+		return;
+	}
+
 	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
 	if (!Index.GetCachedIndexStats().bIsInitialized)
 	{
