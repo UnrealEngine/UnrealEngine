@@ -490,6 +490,8 @@ FIoStatus UploadContainer(
 {
 	using namespace UE::IoStore::Serialization;
 
+	UE_LOGF(LogIoStoreOnDemand, Display, "Uploading container '%ls'...", *Container.Name);
+
 	check(Container.Reader.IsValid());
 	FIoStoreReader& Reader = *Container.Reader;
 
@@ -541,8 +543,16 @@ FIoStatus UploadContainer(
 		ContainerFlags,
 		Container.Header);
 
+	// Streaming on demand (IAS) does not support memory mapped payloads
+	const bool bAllowMemoryMapped = !EnumHasAnyFlags(ContainerFlags, EOnDemandContainerEntryFlags::StreamOnDemand);
+
 	for (const FIoStoreTocChunkInfo& ChunkInfo : Container.ChunkInfos)
 	{
+		if (!bAllowMemoryMapped && ChunkInfo.ChunkType == EIoChunkType::MemoryMappedBulkData)
+		{
+			return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Found memory mapped bulkdata which is not supported for streaming on demand."));
+		}
+
 		const bool bDecrypt = false;
 		TIoStatusOr<FIoStoreCompressedReadResult> ReadStatus = Reader.ReadCompressed(
 			ChunkInfo.Id,
