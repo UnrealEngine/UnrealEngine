@@ -3,11 +3,13 @@
 #include "MuCOE/Nodes/CONodeSkeletalMeshMake.h"
 
 #include "CONodeMutableSkeletalMeshMake.h"
+#include "CustomizableObjectNodeComponent.h"
 #include "CustomizableObjectNodeStaticString.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 
 #include "ScopedTransaction.h"
+#include "MuCO/CustomizableObjectCustomVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeSkeletalMeshMake)
 
@@ -90,6 +92,48 @@ void UCONodeSkeletalMeshMake::PostEditChangeProperty(FPropertyChangedEvent& Prop
 	{
 		LODReductionSettings.SetNum(NumLODs);
 	}
+}
+
+
+void UCONodeSkeletalMeshMake::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+	
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::CopySKMComponentNameToMakeSKMNode)
+	{
+		const UEdGraphPin* OutputPin = PassthroughSkeletalMeshPin.Get();
+		check(OutputPin);
+		
+		// Only proceed if the output pin is connected to a Skeletal Mesh component node
+		if (const UEdGraphPin* ConnectedPin = FollowOutputPin(*OutputPin))
+		{
+			const UEdGraphNode* OwningNode = ConnectedPin->GetOwningNode();
+			if (const UCustomizableObjectNodeComponent* SkeletalMeshComponentNode = Cast<UCustomizableObjectNodeComponent>(OwningNode))
+			{
+				const UEdGraphPin* MeshNamePinPtr = MeshNamePin.Get();
+				check(MeshNamePinPtr);
+				
+				// The name to be used as an override for the skeletal mesh name
+				const FString ComponentName = SkeletalMeshComponentNode->GetComponentName(nullptr).ToString();
+				
+				const UEdGraphPin* ConnectedNamePin = FollowInputPin(*MeshNamePinPtr);
+
+				// Set the name stored in the local property if no node is found to be connected to the string input pin
+				if (!ConnectedNamePin)
+				{
+					SkeletalMeshName = ComponentName;
+				}
+				// Set the name in the connected node if that node can be resolved to a UCustomizableObjectNodeStaticString
+				else
+				{
+					if (UCustomizableObjectNodeStaticString* StringNode = Cast<UCustomizableObjectNodeStaticString>(ConnectedNamePin->GetOwningNode()))
+					{
+						StringNode->Value = ComponentName;
+					}
+				}
+			}
+		}
+	}	
 }
 
 
