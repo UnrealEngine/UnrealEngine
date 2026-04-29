@@ -32,9 +32,10 @@ int32 ASDMain()
 		UE_LOGF(LogASDTool, Display, "Usage: ASDTool <command> [options]");
 		UE_LOGF(LogASDTool, Display, "");
 		UE_LOGF(LogASDTool, Display, "Commands:");
-		UE_LOGF(LogASDTool, Display, "  generatesodb    Generate State Object Database (.sodb) for compute and graphics shaders");
-		UE_LOGF(LogASDTool, Display, "  compilepsdbs    Compile SODBs into Precompiled Shader Databases (.psdb)");
-		UE_LOGF(LogASDTool, Display, "  registerpsdbs   Register PSDBs with the D3D12 shader cache runtime");
+		UE_LOGF(LogASDTool, Display, "  generatesodb      Generate State Object Database (.sodb) for compute and graphics shaders");
+		UE_LOGF(LogASDTool, Display, "  setupcompilejobs  Discover plugins + adapters, apply compile profile, write a compile job list");
+		UE_LOGF(LogASDTool, Display, "  compilepsdbs      Compile a single job from a compile job list into a .psdb (worker)");
+		UE_LOGF(LogASDTool, Display, "  registerpsdbs     Register PSDBs with the D3D12 shader cache runtime");
 		UE_LOGF(LogASDTool, Display, "");
 		UE_LOGF(LogASDTool, Display, "Use 'ASDTool <command> -help' for more information on a specific command.");
 		return 1;
@@ -46,6 +47,10 @@ int32 ASDMain()
 	if (!FCString::Stricmp(Command, TEXT("generatesodb")))
 	{
 		RetCode = ASDTool::GenerateSODBs();
+	}
+	else if (!FCString::Stricmp(Command, TEXT("setupcompilejobs")))
+	{
+		RetCode = ASDTool::SetupCompileJobs();
 	}
 	else if (!FCString::Stricmp(Command, TEXT("compilepsdbs")))
 	{

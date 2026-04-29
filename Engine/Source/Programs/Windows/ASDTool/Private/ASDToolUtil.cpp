@@ -166,17 +166,6 @@ FString FindAgilitySDKFile(const FString& Filename)
 	return FString();
 }
 
-FString FindDefaultCompilerPluginDir()
-{
-	FString Path = FPaths::ConvertRelativePathToFull(
-		FPaths::EngineDir() / TEXT("Binaries/ThirdParty/D3D12CompilerPlugins"));
-	if (FPaths::DirectoryExists(Path))
-	{
-		return Path;
-	}
-	return FString();
-}
-
 //--------------------------------------------------------------------------------------------------
 // Kraken compression
 //--------------------------------------------------------------------------------------------------

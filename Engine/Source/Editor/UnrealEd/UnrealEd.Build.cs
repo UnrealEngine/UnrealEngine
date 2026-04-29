@@ -22,6 +22,7 @@ public class UnrealEd : ModuleRules
 		PrivateIncludePathModuleNames.AddRange(
 			new string[]
 			{
+				"DistributedBuildInterface",
 				"StructViewer",
 				"MainFrame",
 				"TurnkeySupport",
@@ -105,6 +106,7 @@ public class UnrealEd : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"ASDCore",
 				"AutoRTFM",
 				"ImageCore",
 				"AssetRegistry",

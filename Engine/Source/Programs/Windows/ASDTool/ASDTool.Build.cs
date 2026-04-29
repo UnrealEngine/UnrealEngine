@@ -24,7 +24,8 @@ public class ASDTool : ModuleRules
 			"RHICore",
 			"PakFile",
 			"PakFileUtilities",
-			"SQLiteCore"
+			"SQLiteCore",
+			"ASDCore"
 		});
 
 		bEnableExceptions = true;

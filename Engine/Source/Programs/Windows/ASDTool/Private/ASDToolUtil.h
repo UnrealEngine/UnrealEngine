@@ -19,22 +19,13 @@ int32 RunProcess(const FString& ExePath, const FString& Args, FString& OutOutput
 // AgilitySDK path helpers
 //
 // AGILITY_SDK_VERSION_STRING is injected by ASDTool.Build.cs from AgilitySDK.DefaultVersion,
-// keeping it in sync with the rest of the engine without hardcoding here.
-//
-// For normal D3D12 device creation, D3D12Core.dll does NOT need a path helper -- the OS loader
-// finds it automatically via the D3D12SDKPath export declared in UnrealAgilitySDKLink.inl.
-// However, FSODBFactory::Initialize() loads D3D12Core.dll directly (bypassing D3D12.dll) to
-// access ID3D12StateObjectDatabaseFactory, which is only exposed in the Agility SDK build.
-// FindAgilitySDKFile("D3D12Core.dll") is used for that case, keeping all Agility SDK binary
-// resolution on a single code path.
+// keeping it in sync with the rest of the engine without hardcoding the version here.
 //--------------------------------------------------------------------------------------------------
 
-/** Returns the absolute path to a named file in the AgilitySDK x64 binaries directory,
- *  or empty string if not found. Use for D3D12StateObjectCompiler.exe and .dll. */
+/** Returns the absolute path to a named file in the AgilitySDK x64 binaries directory, or empty
+ *  string if not found. Used for D3D12StateObjectCompiler.exe / .dll and for D3D12Core.dll when
+ *  loaded directly (e.g. FSODBFactory::Initialize) bypassing the D3D12SDKPath export. */
 FString FindAgilitySDKFile(const FString& Filename);
-
-/** Returns the absolute path to the default IHV compiler plugin directory, or empty string if not found. */
-FString FindDefaultCompilerPluginDir();
 
 //--------------------------------------------------------------------------------------------------
 // Kraken compression
