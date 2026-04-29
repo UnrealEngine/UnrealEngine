@@ -100,7 +100,7 @@ DLLEXPORT FAVResult FAVExtension::TransformConfig(FVideoEncoderConfigVT& OutConf
 			case EH264Profile::ConstrainedHigh:
 				return kVTProfileLevel_H264_ConstrainedHigh_AutoLevel;
 			default:
-				return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("H264 profile %d is not supported"), Profile), TEXT("VT"));
+				return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("H264 profile %d is not supported"), EnumToUnderlyingType(Profile)), TEXT("VT"));
 			}
 		};
 
@@ -129,7 +129,7 @@ DLLEXPORT FAVResult FAVExtension::TransformConfig(FVideoEncoderConfigVT& OutConf
 			case EH265Profile::Main422_10:
 				return kVTProfileLevel_HEVC_Main42210_AutoLevel;
 			default:
-				return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("H265 profile %d is not supported"), Profile), TEXT("VT"));
+				return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("H265 profile %d is not supported"), EnumToUnderlyingType(Profile)), TEXT("VT"));
 			}
 		};
 
