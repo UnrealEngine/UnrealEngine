@@ -125,6 +125,14 @@ public:
 	 * Useful for rejecting adjacent hits when finding a floor or landing spot.
 	 */
 	static UE_API bool IsWithinEdgeTolerance(const FVector& CapsuleLocation, const FVector& TestImpactPoint, float CapsuleRadius, const FVector& UpDirection);
+
+
+	/** 
+	 * Try to find a floor underneath a Mover actor. Requires use of UCommonLegacyMovementSettings. 
+	 */
+	UFUNCTION(BlueprintCallable, Category=Mover)
+	static UE_API void TryFindFloor(UMoverComponent* MoverComp, bool& DidFindWalkableFloor, FFloorCheckResult& FloorResult);
+
 };
 
 #undef UE_API

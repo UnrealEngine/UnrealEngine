@@ -2,10 +2,11 @@
 
 #include "MoveLibrary/FloorQueryUtils.h"
 
-#include "MoverComponent.h"
-#include "Components/CapsuleComponent.h"
-#include "MoveLibrary/MovementUtils.h"
 #include "Engine/World.h"
+#include "Components/CapsuleComponent.h"
+#include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
+#include "MoveLibrary/MovementUtils.h"
+#include "MoverComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FloorQueryUtils)
 
@@ -231,6 +232,25 @@ bool UFloorQueryUtils::IsWithinEdgeTolerance(const FVector& CapsuleLocation, con
 	const float ReducedRadiusSq = FMath::Square(FMath::Max(UE::FloorQueryUtility::SWEEP_EDGE_REJECT_DISTANCE + UE_KINDA_SMALL_NUMBER, CapsuleRadius - UE::FloorQueryUtility::SWEEP_EDGE_REJECT_DISTANCE));
 	return DistFromCenterSq < ReducedRadiusSq;
 }
+
+
+void UFloorQueryUtils::TryFindFloor(UMoverComponent* MoverComp, OUT bool& DidFindWalkableFloor, OUT FFloorCheckResult& OutFloorResult)
+{
+	DidFindWalkableFloor = false;
+
+	if (MoverComp && MoverComp->GetUpdatedComponent())
+	{
+		if (const UCommonLegacyMovementSettings* CommonLegacySettings = MoverComp->FindSharedSettings<UCommonLegacyMovementSettings>())
+		{
+			const FVector Location = MoverComp->GetUpdatedComponent()->GetComponentLocation();
+			const FMovingComponentSet MovingComps(MoverComp);
+			UFloorQueryUtils::FindFloor(MovingComps, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks, Location, OutFloorResult);
+
+			DidFindWalkableFloor = OutFloorResult.IsWalkableFloor();
+		}
+	}
+}
+
 
 void FFloorCheckResult::SetFromSweep(const FHitResult& InHit, const float InSweepFloorDist, const bool bIsWalkableFloor)
 {
