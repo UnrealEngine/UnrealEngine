@@ -539,15 +539,71 @@ public:
 #endif // UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING
 };
 
+/**
+ * Helper class used to generate remote object data look up tables containing unique FNames and FRemoteObjectIds
+ * used when serializing objects that are being migrated to another server.
+ * Look up tables are used to minimize the size of data being serialized by storing a list of unique FNames/FRemoteObjectIds
+ * and replacing them with a look up table index (uint16) when serializing the object properties.
+ */
+class FRemoteObjectTableGenerator
+{
+protected:
+
+	/** Temporary map for quick access to the index of an already stored FName */
+	TMap<FName, FNameIndexType> NameMap;
+	/** Temporary map for quick access to the index of an already stored FRemoteObjectId */
+	TMap<FRemoteObjectId, FNameIndexType> RemoteIdMap;
+	/** Reference to FRemoteObjectData's tables where the unique FNames and FRemoteObjectIds are stored */
+	FRemoteObjectTables& Tables;
+
+public:
+
+	explicit FRemoteObjectTableGenerator(FRemoteObjectTables& InTables)
+		: Tables(InTables)
+	{
+	}
+
+	FNameIndexType AddNameToNameMap(const FName& Name)
+	{
+		FNameIndexType NameIndex = TNumericLimits<FNameIndexType>::Max();
+		if (FNameIndexType* ExistingNameIndex = NameMap.Find(Name))
+		{
+			NameIndex = *ExistingNameIndex;
+		}
+		else
+		{
+			int32 NewIndex = Tables.Names.Add(Name);
+			NameIndex = IntCastChecked<FNameIndexType>(NewIndex);
+			NameMap.Add(Name, NameIndex);
+		}
+		return NameIndex;
+	}
+
+	FNameIndexType AddRemoteIdToIdMap(FRemoteObjectId RemoteId)
+	{
+		FNameIndexType IdIndex = TNumericLimits<FNameIndexType>::Max();
+		if (FNameIndexType* ExistingIdIndex = RemoteIdMap.Find(RemoteId))
+		{
+			IdIndex = *ExistingIdIndex;
+		}
+		else
+		{
+			int32 NewIndex = Tables.RemoteIds.Add(RemoteId);
+			IdIndex = IntCastChecked<FNameIndexType>(NewIndex);
+			RemoteIdMap.Add(RemoteId, IdIndex);
+		}
+		return IdIndex;
+	}
+};
+
 class FArchiveRemoteObjectWriter : public TArchiveRemoteObjectBase<FMemoryWriter>
 {
 protected:
 
 	TArray<UObject*> ObjectsToSerialize;
 	TSet<UObject*> SerializedObjects;
-	TMap<FName, FNameIndexType> NameMap;
+	FRemoteObjectTableGenerator TableGenerator;
 	TMap<UObject*, FNameIndexType> PathNameMap;
-	TMap<FRemoteObjectId, FNameIndexType> RemoteIdMap;
 	TSet<UObject*>* ReferencedObjectsSet = nullptr;
 	ERemoteObjectSerializationFlags RemoteSerializationFlags = ERemoteObjectSerializationFlags::None;
 public:
@@ -588,8 +644,8 @@ public:
 		using namespace UE::RemoteObject::Private;
 		using namespace UE::CoreUObject::Private;
 
-		OutHeader.Name = AddNameToNameMap(Object->GetFName());
-		OutHeader.RemoteId = AddRemoteIdToIdMap(FRemoteObjectId(Object));
+		OutHeader.Name = TableGenerator.AddNameToNameMap(Object->GetFName());
+		OutHeader.RemoteId = TableGenerator.AddRemoteIdToIdMap(FRemoteObjectId(Object));
 		OutHeader.Class = Object->GetClass();
 		UObject* Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object);
 		OutHeader.Outer = Outer;
@@ -627,7 +683,7 @@ protected:
 		FNameIndexType IdIndex = 0;
 		if (RefInfo.Type != ERemoteReferenceType::None)
 		{
-			IdIndex = AddRemoteIdToIdMap(RefInfo.Id);
+			IdIndex = TableGenerator.AddRemoteIdToIdMap(RefInfo.Id);
 			*this << IdIndex;
 
 			if (RefInfo.Type == ERemoteReferenceType::PathName)
@@ -681,7 +737,8 @@ public:
 		const FUObjectMigrationContext* InMigrationContext, 
 		const TCHAR* ArchiveName = nullptr, TSet<UObject*>* OutReferencedObjectsSet = nullptr,
 		ERemoteObjectSerializationFlags Flags = ERemoteObjectSerializationFlags::None)
-		: TArchiveRemoteObjectBase<FMemoryWriter>(OutObjectData, InMigrationContext, ArchiveName ? ArchiveName : TEXT("RemoteObjectWriter"))
+		: TArchiveRemoteObjectBase<FMemoryWriter>(OutObjectData, InMigrationContext, ArchiveName ? ArchiveName : TEXT("RemoteObjectWriter"))		
+		, TableGenerator(OutObjectData.Tables)
 		, RemoteSerializationFlags(Flags)
 	{
 		static_assert(sizeof(FNameIndexType) == sizeof(FRemoteObjectTables::FNameIndexType), "Name Index type must match the type used for storing remote object path name indices");
@@ -695,38 +752,6 @@ public:
 	virtual UObject* GetArchetypeFromLoader(const UObject* Obj) override
 	{
 		return FindArchetype(Obj);
-	}
-
-	FNameIndexType AddNameToNameMap(const FName& Name)
-	{
-		FNameIndexType NameIndex = TNumericLimits<FNameIndexType>::Max();
-		if (FNameIndexType* ExistingNameIndex = NameMap.Find(Name))
-		{
-			NameIndex = *ExistingNameIndex;
-		}
-		else
-		{
-			int32 NewIndex = ObjectData.Tables.Names.Add(Name);
-			NameIndex = IntCastChecked<FNameIndexType>(NewIndex);
-			NameMap.Add(Name, NameIndex);
-		}
-		return NameIndex;
-	}
-
-	FNameIndexType AddRemoteIdToIdMap(FRemoteObjectId RemoteId)
-	{
-		FNameIndexType IdIndex = TNumericLimits<FNameIndexType>::Max();
-		if (FNameIndexType* ExistingIdIndex = RemoteIdMap.Find(RemoteId))
-		{
-			IdIndex = *ExistingIdIndex;
-		}
-		else
-		{
-			int32 NewIndex = ObjectData.Tables.RemoteIds.Add(RemoteId);
-			IdIndex = IntCastChecked<FNameIndexType>(NewIndex);
-			RemoteIdMap.Add(RemoteId, IdIndex);
-		}
-		return IdIndex;
 	}
 
 	FNameIndexType AddPathNameToNameMap(UObject* Object)
@@ -746,8 +771,8 @@ public:
 			// Store individual indices of FNames of every object in this object's outer chain
 			for (UObject* OuterChain = Object; OuterChain; OuterChain = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(OuterChain))
 			{
-				NewPathName.RemoteIds.Add(AddRemoteIdToIdMap(FRemoteObjectId(OuterChain)));
-				NewPathName.Names.Add(AddNameToNameMap(OuterChain->GetFName()));
+				NewPathName.RemoteIds.Add(TableGenerator.AddRemoteIdToIdMap(FRemoteObjectId(OuterChain)));
+				NewPathName.Names.Add(TableGenerator.AddNameToNameMap(OuterChain->GetFName()));
 			}
 			PathNameMap.Add(Object, PathNameIndex);
 		}
@@ -762,7 +787,7 @@ public:
 
 	virtual FArchive& operator<<(FName& Name) override
 	{
-		FNameIndexType NameIndex = AddNameToNameMap(Name);
+		FNameIndexType NameIndex = TableGenerator.AddNameToNameMap(Name);
 		*this << NameIndex;
 		return *this;
 	}
@@ -1459,7 +1484,7 @@ void ResetRemoteObjects(const TArray<UObject*>& ObjectHierarchy)
 			ERemoteObjectSerializationFlags DeserializationFlags = ERemoteObjectSerializationFlags::PreserveRemoteReferences | ERemoteObjectSerializationFlags::UseExistingObjects | ERemoteObjectSerializationFlags::Resetting;
 			FArchiveRemoteObjectReader Ar(ArchetypeDelta, /*MigrationContext*/ nullptr, DeserializationFlags, TEXT("RemoteArchetypeDeltaReader"));
 			DeserializeObjectDataInternal(Ar, ArchetypeDelta, /*MigrationContext*/ nullptr, DeserializedIds, DeserializedObjects, DeserializationFlags);
-			check(DeserializedObjects.Num() == 1 && DeserializedObjects[0] ==ObjectToReset);
+			check(DeserializedObjects.Num() == 1 && DeserializedObjects[0] == ObjectToReset);
 		}
 	}
 }
