@@ -203,10 +203,29 @@ namespace UE::CoreUObject::Private
 		{
 			Result.ExtendedTypeName = *StructProp->Struct->GetPathName();
 		}
+		else if (const FClassProperty* ClassProp = CastField<FClassProperty>(Prop))
+		{
+			// FClassProperty (TSubclassOf<UFoo>) has PropertyClass invariably UClass and a separate
+			// MetaClass identifying the bound subclass restriction.  We capture only MetaClass here
+			// because PropertyClass is implicit; the rebuild side reinstates PropertyClass = UClass.
+			if (ClassProp->MetaClass)
+			{
+				Result.ExtendedTypeName = *ClassProp->MetaClass->GetPathName();
+			}
+		}
+		else if (const FSoftClassProperty* SoftClassProp = CastField<FSoftClassProperty>(Prop))
+		{
+			// FSoftClassProperty (TSoftClassPtr<UFoo>) has the same shape as FClassProperty:
+			// PropertyClass invariably UClass, MetaClass identifies the bound subclass restriction.
+			if (SoftClassProp->MetaClass)
+			{
+				Result.ExtendedTypeName = *SoftClassProp->MetaClass->GetPathName();
+			}
+		}
 		else if (const FObjectPropertyBase* ObjProp = CastField<FObjectPropertyBase>(Prop))
 		{
-			// Covers FObjectProperty, FClassProperty, FSoftObjectProperty, FSoftClassProperty,
-			// FWeakObjectProperty, FLazyObjectProperty — all use PropertyClass for the referent class.
+			// Covers FObjectProperty, FSoftObjectProperty, FWeakObjectProperty, FLazyObjectProperty
+			// — all use PropertyClass for the referent class with no MetaClass.
 			Result.ExtendedTypeName = *ObjProp->PropertyClass->GetPathName();
 		}
 		else if (const FInterfaceProperty* InterfaceProp = CastField<FInterfaceProperty>(Prop))
@@ -346,6 +365,20 @@ namespace UE::CoreUObject::Private
 			Result->PropertyClass = Class;
 			return Result;
 		}
+		else if (TypeName == NAME_ClassProperty)
+		{
+			// FClassProperty's PropertyClass is invariably UClass; ExtendedTypeName carries MetaClass
+			// (the bound subclass restriction).  MetaClass may be absent for unbounded TSubclassOf.
+			FClassProperty* Result = new FClassProperty(InOuter, PropName);
+			Result->PropertyClass = UClass::StaticClass();
+			if (Desc.ExtendedTypeName != NAME_None)
+			{
+				UClass* MetaClass = FindObject<UClass>(nullptr, *Desc.ExtendedTypeName.ToString());
+				checkf(MetaClass, TEXT("Failed to find MetaClass '%s' for ClassProperty payload field '%s'"), *Desc.ExtendedTypeName.ToString(), *PropName.ToString());
+				Result->MetaClass = MetaClass;
+			}
+			return Result;
+		}
 		else if (TypeName == NAME_SoftObjectProperty)
 		{
 			checkf(Desc.ExtendedTypeName != NAME_None, TEXT("FSoftObjectProperty requires an ExtendedTypeName identifying the property class"));
@@ -357,11 +390,16 @@ namespace UE::CoreUObject::Private
 		}
 		else if (TypeName == NAME_SoftClassProperty)
 		{
-			checkf(Desc.ExtendedTypeName != NAME_None, TEXT("FSoftClassProperty requires an ExtendedTypeName identifying the property class"));
-			UClass* Class = FindObject<UClass>(nullptr, *Desc.ExtendedTypeName.ToString());
-			checkf(Class, TEXT("Failed to find '%s' for %s payload field '%s'"), *Desc.ExtendedTypeName.ToString(), *TypeName.ToString(), *PropName.ToString());
+			// FSoftClassProperty's PropertyClass is invariably UClass; ExtendedTypeName carries MetaClass
+			// (the bound subclass restriction).  MetaClass may be absent for unbounded TSoftClassPtr.
 			FSoftClassProperty* Result = new FSoftClassProperty(InOuter, PropName);
-			Result->PropertyClass = Class;
+			Result->PropertyClass = UClass::StaticClass();
+			if (Desc.ExtendedTypeName != NAME_None)
+			{
+				UClass* MetaClass = FindObject<UClass>(nullptr, *Desc.ExtendedTypeName.ToString());
+				checkf(MetaClass, TEXT("Failed to find MetaClass '%s' for SoftClassProperty payload field '%s'"), *Desc.ExtendedTypeName.ToString(), *PropName.ToString());
+				Result->MetaClass = MetaClass;
+			}
 			return Result;
 		}
 		else if (TypeName == NAME_WeakObjectProperty)
