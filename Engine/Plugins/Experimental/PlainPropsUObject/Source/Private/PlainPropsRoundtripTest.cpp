@@ -2528,7 +2528,7 @@ int32 RoundtripViaLinkerBatch(
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(DropPlainPropsPackages);
-			DropPackages(CopyTemp(PlainPropsPackages), DropPackagesFunc, 8849);
+			DropPackages(CopyTemp(PlainPropsPackages), DropPackagesFunc, FPlainPropsLinkerSandbox::PPNumber);
 		}
 
 		{
@@ -2554,7 +2554,7 @@ int32 RoundtripViaLinkerBatch(
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(DropBaselinePackages);
-			DropPackages(CopyTemp(BaselinePackages), DropPackagesFunc, 8848);
+			DropPackages(CopyTemp(BaselinePackages), DropPackagesFunc, FPlainPropsLinkerSandbox::BaseNumber);
 		}
 
 		{
@@ -2575,7 +2575,12 @@ int32 RoundtripViaLinkerBatch(
 
 			std::atomic<uint32> NumDiffs = 0;
 			std::atomic<uint32> NumIgnored = 0;
-			ParallelFor(TEXT("DiffPackage"), NumPackages, /*MinBatchSize*/1,
+
+			FGCScopeGuard GCGuard;
+			// Make batches big enough to dispatch to around the number of allowed reference collector worker context
+			constexpr int32 MaxConcurrentBatches = 16;
+			const int32 DiffMinBatchSize = FMath::Max(128, FMath::DivideAndRoundUp(NumPackages, MaxConcurrentBatches));
+			ParallelFor(TEXT("DiffPackage"), NumPackages, DiffMinBatchSize,
 				[&NumDiffs, &NumIgnored, &PackageNames, &BaselinePackages, &PlainPropsPackages, &Filter, Options](int32 I)
 			{
 				FDiffObjectContext Ctx = { BaselinePackages[I], PlainPropsPackages[I], Filter };

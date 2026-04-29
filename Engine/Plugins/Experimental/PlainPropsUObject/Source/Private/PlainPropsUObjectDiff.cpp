@@ -4,7 +4,9 @@
 #include "PlainPropsInternalPrivateMemberPtr.h"
 #include "PlainPropsSaveOverridableInternal.h"
 #include "UObject/Class.h"
+#include "UObject/FastReferenceCollector.h"
 #include "UObject/FieldPathProperty.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
@@ -864,6 +866,34 @@ static bool DiffOverrides(const FOverriddenPropertySet* A, const FOverriddenProp
 	return A != B;
 }
 
+// FastReferenceCollector Processor
+struct FPackageReferenceProcessor : public FSimpleReferenceProcessorBase
+{
+	const UObject* Root;
+	TMap<FString, const UObject*>& OutObjects;
+	TSet<const UObject*>& Visited;
+
+	FPackageReferenceProcessor(const UObject* InRoot, TMap<FString, const UObject*>& InOutObjects, TSet<const UObject*>& InVisited)
+		: Root(InRoot), OutObjects(InOutObjects), Visited(InVisited)
+	{}
+
+	FORCEINLINE void HandleTokenStreamObjectReference(FWorkerContext& Context, UObject* ReferencingObject, UObject*& Object, FMemberId, EOrigin, bool)
+	{
+		if (!Object || Object == Root || !Object->IsIn(Root))
+		{
+			return;
+		}
+		bool bAlreadyInSet = false;
+		Visited.Add(Object, &bAlreadyInSet);
+		if (bAlreadyInSet)
+		{
+			return;
+		}
+		OutObjects.Emplace(GetRelativePathName(Object), Object);
+		Context.ObjectsToSerialize.Add<Options>(Object);
+	}
+};
+
 bool DiffObjects(FDiffObjectContext& Ctx)
 {
 	TMap<FString, const UObject*> ObjectsA;
@@ -879,8 +909,34 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 			return true;
 		});
 	};
-	FillObjectMap(Ctx.RootA, ObjectsA);
-	FillObjectMap(Ctx.RootB, ObjectsB);
+	auto FillObjectMapFromRoots = [](const UObject* Root, TMap<FString, const UObject*>& OutObjects)
+	{
+		OutObjects.Reserve(256);
+		TSet<const UObject*> Visited;
+		TArray<UObject*> InitialObjects;
+		ForEachObjectWithOuter(Root, [&InitialObjects, &OutObjects, &Visited](UObject* Obj)
+		{
+			if (Obj->HasAnyFlags(RF_Standalone|RF_HasExternalPackage))
+			{
+				InitialObjects.Add(Obj);
+				OutObjects.Emplace(GetRelativePathName(Obj), Obj);
+				Visited.Add(Obj);
+			}
+		});
+
+		if (InitialObjects.IsEmpty())
+		{
+			return;
+		}
+
+		FPackageReferenceProcessor Processor(Root, OutObjects, Visited);
+		FSimpleReferenceProcessorBase::FWorkerContext WorkerCtx;
+		WorkerCtx.SetInitialObjectsUnpadded(InitialObjects);
+		CollectReferences(Processor, WorkerCtx);
+	};
+
+	FillObjectMapFromRoots(Ctx.RootA, ObjectsA);
+	FillObjectMapFromRoots(Ctx.RootB, ObjectsB);
 
 	FOverridableManager& OverrideManager = FOverridableManager::Get();
 
@@ -968,7 +1024,7 @@ void PrintDiff(FUtf8StringBuilderBase& Out, const FDiffObjectContext& Ctx)
 	}
 	Out << "') in ";
 
-	// Build path root elemeent from the last/outermost UObject
+	// Build path root element from the last/outermost UObject
 	check(RootNode.Type != EDiffObjectNodeType::Property);
 	if (&LeafNode != &RootNode)
 	{
