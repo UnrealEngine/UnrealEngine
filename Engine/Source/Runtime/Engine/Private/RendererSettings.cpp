@@ -489,9 +489,10 @@ bool URendererSettings::CanEditChange(const FProperty* InProperty) const
 
 void URendererSettings::CheckForMissingShaderModels()
 {
+	static bool bWarnedAboutMissingShaderModel = false;
 	// Don't show the SM6 toasts on non-Windows/Linux platforms to avoid confusion around platform requirements.
 #if PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_MAC
-	if (GIsEditor && (ShadowMapMethod == EShadowMapMethod::VirtualShadowMaps || bEnableRayTracing))
+	if (GIsEditor && (ShadowMapMethod == EShadowMapMethod::VirtualShadowMaps || bEnableRayTracing) && !bWarnedAboutMissingShaderModel)
 	{
 		auto CopySM6Format = [](const TCHAR* ShaderFormatName, const TArray<FString>& SrcArray, TArray<FString>& DstArray)
 		{
@@ -553,6 +554,8 @@ void URendererSettings::CheckForMissingShaderModels()
 
 		if (bProjectMissingD3DSM6 || bProjectMissingWindowsVulkanSM6 || bProjectMissingLinuxVulkanSM6 || bProjectMissingMacSM6)
 		{
+			bWarnedAboutMissingShaderModel = true;
+
 			auto DismissNotification = [This = TStrongObjectPtr(this)]
 			{
 				if (URendererSettings* Settings = This.Get())
