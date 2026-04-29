@@ -61,12 +61,6 @@ static FAutoConsoleVariableRef CVarTimerManagerGuaranteeEngineTickDelay(
 	GuaranteeEngineTickDelay,
 	TEXT("If true, timers delayed until next tick will guarantee the engine tick has advanced. If false, these could run during the same engine tick (default behavior prior to 5.5)."));
 
-static bool bEnableTransactionalTimers = true;
-static FAutoConsoleVariableRef CVarTimerManagerEnableTransactionalTimers(
-	TEXT("TimerManager.EnableTransactionalTimers"),
-	bEnableTransactionalTimers,
-	TEXT("If false, the AutoRTFM transactional timer path will be disabled."));
-
 #ifndef UE_ENABLE_DUMPALLTIMERLOGSTHRESHOLD
 #define UE_ENABLE_DUMPALLTIMERLOGSTHRESHOLD !UE_BUILD_SHIPPING
 #endif
@@ -692,7 +686,7 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 
 		FTimerHandle NewTimerHandle;
 #if UE_AUTORTFM
-		if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
+		if (AutoRTFM::IsClosed())
 		{
 			// Reserve a slot in Timers for this transactional timer.
 			NewTimerHandle = GenerateReservedHandleForTransaction();
@@ -761,7 +755,7 @@ FTimerHandle FTimerManager::InternalSetTimerForNextTick(FTimerUnifiedDelegate&& 
 	FTimerHandle NewTimerHandle;
 	
 #if UE_AUTORTFM
-	if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
+	if (AutoRTFM::IsClosed())
 	{
 		// Reserve a slot in Timers for this transactional timer.
 		NewTimerHandle = GenerateReservedHandleForTransaction();
@@ -805,7 +799,7 @@ void FTimerManager::InternalClearTimer(FTimerHandle InHandle)
 	check(IsInGameThread());
 
 #if UE_AUTORTFM
-	if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
+	if (AutoRTFM::IsClosed())
 	{
 		// Add or replace the transactional timer with the canceled status.
 		FTransactionalTimer& Timer = TransactionalTimers.FindOrAdd(InHandle);
@@ -877,7 +871,7 @@ void FTimerManager::InternalClearAllTimers(void const* Object)
 	}
 
 #if UE_AUTORTFM
-	if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
+	if (AutoRTFM::IsClosed())
 	{
 		for (TTuple<FTimerHandle, FTransactionalTimer>& It : TransactionalTimers)
 		{
@@ -966,7 +960,7 @@ void FTimerManager::PauseTimer(FTimerHandle InHandle)
 	check(IsInGameThread());
 
 #if UE_AUTORTFM
-	if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
+	if (AutoRTFM::IsClosed())
 	{
 		// Add or replace the transactional timer with the paused status (if it
 		// didn't exist with a canceled status).
@@ -1049,7 +1043,7 @@ void FTimerManager::UnPauseTimer(FTimerHandle InHandle)
 	check(IsInGameThread());
 
 #if UE_AUTORTFM
-	if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
+	if (AutoRTFM::IsClosed())
 	{
 		// Add or replace the transactional timer with the pending status (if it
 		// didn't exist with a canceled status).
@@ -1501,7 +1495,7 @@ void FTimerManager::RemoveTimer(FTimerHandle Handle)
 	}
 
 #if UE_AUTORTFM
-	if (bEnableTransactionalTimers && AutoRTFM::IsTransactional() && TransactionalTimers.Find(Handle))
+	if (AutoRTFM::IsTransactional() && TransactionalTimers.Find(Handle))
 	{
 		// Removing a timer in the transactional open that has been modified in
 		// the transaction. The timer slot cannot be released until the
