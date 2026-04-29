@@ -12,16 +12,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigDynamicsSolverExecution)
 
-TAutoConsoleVariable<int32> CVarControlRigDynamicsAllowVisualization(
-	TEXT("ControlRig.Dynamics.AllowVisualization"),
-#if WITH_EDITOR
-	1,
-#elif UE_BUILD_SHIPPING || UE_BUILD_TEST
-	0,
-#else
-	1,
-#endif
-	TEXT("Master allow-switch for control rig dynamics visualization. Set to 0 to suppress all debug drawing globally (e.g. for profiling). Defaults to 1 in editor and dev builds, 0 in shipping/test."));
+TAutoConsoleVariable<int32> CVarControlRigDynamicsVisualizationOverride(
+	TEXT("ControlRig.Dynamics.VisualizationOverride"), -1,
+	TEXT("-1 uses the visualization settings from Step Dynamics Solver, 0 forces visualization to be disabled, 1 forces it to be enabled."));
 
 TAutoConsoleVariable<int> CVarControlRigDynamicsEnableStepSolver(
 	TEXT("ControlRig.Dynamics.EnableStepSolver"), 1,
@@ -173,13 +166,16 @@ FRigUnit_StepDynamicsSolver_Execute()
 					ExecuteContext, Hierarchy, *SolverComponent, OwningActorPtr,
 					DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha, bTrackVelocitiesDuringPassThrough);
 
-				if (Alpha > 0.0f
-					&& CVarControlRigDynamicsAllowVisualization.GetValueOnAnyThread() != 0
-					&& RigDynamicsShouldVisualize(VisualizationSettings))
+				if (Alpha > 0.0f)
 				{
-					Solver->Draw(
-						ExecuteContext.GetDrawInterface(), Hierarchy,
-						ExecuteContext.GetWorld(), VisualizationSettings);
+					int32 VisualizationOverride = CVarControlRigDynamicsVisualizationOverride.GetValueOnAnyThread();
+					if (VisualizationOverride == 1 || 
+						(VisualizationOverride < 0 && VisualizationSettings.bEnableVisualization))
+					{
+						Solver->Draw(
+							ExecuteContext.GetDrawInterface(), Hierarchy,
+							ExecuteContext.GetWorld(), VisualizationSettings);
+					}
 				}
 			}
 		}

@@ -66,33 +66,6 @@ inline ERigDynamicsParticleValueDisplay GetControlRigDynamicsParticleValueDispla
 }
 
 //======================================================================================================================
-// True if any per-element draw would actually emit geometry, given the rig's bShow* flags AND the
-// per-element Show*Override CVars (plus the ParticleValueDisplay enum override - the per-particle text
-// overlay can be force-enabled via the override CVar with all bShow* off). 
-bool RigDynamicsShouldVisualize(const FRigDynamicsVisualizationSettings& VisualizationSettings)
-{
-	return GetControlRigDynamicsShow(
-		VisualizationSettings.bShowParticles, CVarControlRigDynamicsShowParticlesOverride)
-		|| GetControlRigDynamicsShow(
-			VisualizationSettings.bShowColliders, CVarControlRigDynamicsShowCollidersOverride)
-		|| GetControlRigDynamicsShow(
-			VisualizationSettings.bShowConfiners, CVarControlRigDynamicsShowConfinersOverride)
-		|| GetControlRigDynamicsShow(
-			VisualizationSettings.bShowSkeletalConstraints, CVarControlRigDynamicsShowSkeletalConstraintsOverride)
-		|| GetControlRigDynamicsShow(
-			VisualizationSettings.bShowHardConstraints, CVarControlRigDynamicsShowHardConstraintsOverride)
-		|| GetControlRigDynamicsShow(
-			VisualizationSettings.bShowSoftConstraints, CVarControlRigDynamicsShowSoftConstraintsOverride)
-		|| GetControlRigDynamicsShow(
-			VisualizationSettings.bShowAngleLimits, CVarControlRigDynamicsShowAngleLimitsOverride)
-		|| GetControlRigDynamicsShow(
-			VisualizationSettings.bShowConeLimits, CVarControlRigDynamicsShowConeLimitsOverride)
-		|| GetControlRigDynamicsParticleValueDisplay(
-			VisualizationSettings.ParticleValueDisplay, CVarControlRigDynamicsParticleValueDisplayOverride)
-			!= ERigDynamicsParticleValueDisplay::None;
-}
-
-//======================================================================================================================
 namespace RigDynamicsSolverDraw
 {
 	const FLinearColor SimulatedParticleColor = FColor::Yellow;
@@ -276,28 +249,8 @@ void FRigDynamicsSolver::Draw(
 		return;
 	}
 
-	const bool bShowParticles = GetControlRigDynamicsShow(
-		VisualizationSettings.bShowParticles, CVarControlRigDynamicsShowParticlesOverride);
-	const bool bShowColliders = GetControlRigDynamicsShow(
-		VisualizationSettings.bShowColliders, CVarControlRigDynamicsShowCollidersOverride);
-	const bool bShowConfiners = GetControlRigDynamicsShow(
-		VisualizationSettings.bShowConfiners, CVarControlRigDynamicsShowConfinersOverride);
-	const bool bShowSkeletalConstraints = GetControlRigDynamicsShow(
-		VisualizationSettings.bShowSkeletalConstraints, CVarControlRigDynamicsShowSkeletalConstraintsOverride);
-	const bool bShowHardConstraints = GetControlRigDynamicsShow(
-		VisualizationSettings.bShowHardConstraints, CVarControlRigDynamicsShowHardConstraintsOverride);
-	const bool bShowSoftConstraints = GetControlRigDynamicsShow(
-		VisualizationSettings.bShowSoftConstraints, CVarControlRigDynamicsShowSoftConstraintsOverride);
-	const bool bShowAngleLimits = GetControlRigDynamicsShow(
-		VisualizationSettings.bShowAngleLimits, CVarControlRigDynamicsShowAngleLimitsOverride);
-	const bool bShowConeLimits = GetControlRigDynamicsShow(
-		VisualizationSettings.bShowConeLimits, CVarControlRigDynamicsShowConeLimitsOverride);
-	const ERigDynamicsParticleValueDisplay EffectiveValueDisplay =
-		GetControlRigDynamicsParticleValueDisplay(
-			VisualizationSettings.ParticleValueDisplay, CVarControlRigDynamicsParticleValueDisplayOverride);
-
 	// Draw colliders at their current positions, converting from simulation space to component space
-	if (bShowColliders)
+	if (GetControlRigDynamicsShow(VisualizationSettings.bShowColliders, CVarControlRigDynamicsShowCollidersOverride))
 	{
 		for (const RigParticleSimulation::FShapeCollection& Collider : SimulationState.Colliders)
 		{
@@ -341,7 +294,7 @@ void FRigDynamicsSolver::Draw(
 
 	// Draw confiners. Shape layout mirrors colliders; the distinct colour marks them as
 	// containment volumes (particles are pushed inside them rather than outside).
-	if (bShowConfiners)
+	if (GetControlRigDynamicsShow(VisualizationSettings.bShowConfiners, CVarControlRigDynamicsShowConfinersOverride))
 	{
 		for (const RigParticleSimulation::FShapeCollection& Confiner : SimulationState.Confiners)
 		{
@@ -384,26 +337,30 @@ void FRigDynamicsSolver::Draw(
 	}
 
 	// Distance constraints (skeletal/hard/soft).
-	if (bShowSkeletalConstraints)
+	if (GetControlRigDynamicsShow(
+		VisualizationSettings.bShowSkeletalConstraints, CVarControlRigDynamicsShowSkeletalConstraintsOverride))
 	{
 		RigDynamicsSolverDraw::DrawConstraintSet(
 			DI, SimulationState, SimulationSpaceState, SimulationState.SkeletalConstraintInfos,
 			SimulationState.SkeletalConstraints, VisualizationSettings.LineThickness);
 	}
-	if (bShowHardConstraints)
+	if (GetControlRigDynamicsShow(
+		VisualizationSettings.bShowHardConstraints, CVarControlRigDynamicsShowHardConstraintsOverride))
 	{
 		RigDynamicsSolverDraw::DrawConstraintSet(
 			DI, SimulationState, SimulationSpaceState, SimulationState.HardDistanceConstraintInfos,
 			SimulationState.HardDistanceConstraints, VisualizationSettings.LineThickness);
 	}
-	if (bShowSoftConstraints)
+	if (GetControlRigDynamicsShow(
+		VisualizationSettings.bShowSoftConstraints, CVarControlRigDynamicsShowSoftConstraintsOverride))
 	{
 		RigDynamicsSolverDraw::DrawConstraintSet(
 			DI, SimulationState, SimulationSpaceState, SimulationState.SoftDistanceConstraintInfos,
 			SimulationState.SoftDistanceConstraints, VisualizationSettings.LineThickness);
 	}
 
-	if (bShowAngleLimits)
+	if (GetControlRigDynamicsShow(
+		VisualizationSettings.bShowAngleLimits, CVarControlRigDynamicsShowAngleLimitsOverride))
 	{
 		const int32 NumParticles = SimulationState.Particles.Num();
 		for (int32 Index = 0; Index < NumParticles; ++Index)
@@ -442,7 +399,8 @@ void FRigDynamicsSolver::Draw(
 	// Cone limits (triple-particle grandparent/parent/child angular constraint). Apex at the parent,
 	// axis along the incoming bone direction (grandparent->parent), slant = current parent->child
 	// length so the child sits exactly on the rim when its direction is at the limit.
-	if (bShowConeLimits)
+	if (GetControlRigDynamicsShow(
+		VisualizationSettings.bShowConeLimits, CVarControlRigDynamicsShowConeLimitsOverride))
 	{
 		const int32 NumConeLimits = SimulationState.ConeLimits.Num();
 		for (int32 Index = 0; Index < NumConeLimits; ++Index)
@@ -480,7 +438,7 @@ void FRigDynamicsSolver::Draw(
 		}
 	}
 
-	if (bShowParticles)
+	if (GetControlRigDynamicsShow(VisualizationSettings.bShowParticles, CVarControlRigDynamicsShowParticlesOverride))
 	{
 		const int32 NumParticles = SimulationState.Particles.Num();
 		for (int32 Index = 0; Index != NumParticles; ++Index)
@@ -499,6 +457,10 @@ void FRigDynamicsSolver::Draw(
 				VisualizationSettings.LineThickness, VisualizationSettings.ShapeDetail);
 		}
 	}
+
+	const ERigDynamicsParticleValueDisplay EffectiveValueDisplay =
+		GetControlRigDynamicsParticleValueDisplay(
+			VisualizationSettings.ParticleValueDisplay, CVarControlRigDynamicsParticleValueDisplayOverride);
 
 	if (EffectiveValueDisplay != ERigDynamicsParticleValueDisplay::None)
 	{
