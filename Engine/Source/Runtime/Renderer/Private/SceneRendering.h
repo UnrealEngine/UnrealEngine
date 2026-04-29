@@ -1732,12 +1732,6 @@ public:
 	 */
 	FIntRect ViewRectWithSecondaryViews;
 
-#if WITH_EDITOR
-	TArray<Nanite::FInstanceDraw, SceneRenderingAllocator> EditorVisualizeLevelInstancesNanite;
-	TArray<Nanite::FInstanceDraw, SceneRenderingAllocator> EditorSelectedInstancesNanite;
-	TArray<uint32, SceneRenderingAllocator> EditorSelectedNaniteHitProxyIds;
-#endif
-
 	/** 
 	 * Initialization constructor. Passes all parameters to FSceneView constructor
 	 */

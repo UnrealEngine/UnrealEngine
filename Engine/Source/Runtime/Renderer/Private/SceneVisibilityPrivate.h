@@ -742,12 +742,6 @@ private:
 	FMeshPassMask VisibleDynamicMeshesPassMask;
 	FTranslucenyPrimCount TranslucentPrimCount;
 	FRelevancePrimSet<FPrimitiveSceneInfo*> DirtyIndirectLightingCacheBufferPrimitives;
-#if WITH_EDITOR
-	TArray<Nanite::FInstanceDraw> EditorVisualizeLevelInstancesNanite;
-	TArray<Nanite::FInstanceDraw> EditorSelectedInstancesNanite;
-	TArray<Nanite::FInstanceDraw> EditorOverlaidInstancesNanite;
-	TArray<uint32> EditorSelectedNaniteHitProxyIds;
-#endif
 
 	TArray<FVolumetricMeshBatch, SceneRenderingAllocator> VolumetricMeshBatches;
 	TArray<FVolumetricMeshBatch, SceneRenderingAllocator> HeterogeneousVolumesMeshBatches;
