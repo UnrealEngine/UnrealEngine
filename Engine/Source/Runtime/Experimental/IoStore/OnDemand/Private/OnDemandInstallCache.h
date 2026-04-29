@@ -32,19 +32,40 @@ struct FOnDemandInstallCacheStorageUsage
 	uint64 ReferencedBlockSize = 0;
 };
 
-class IOnDemandInstallCache 
+class FInstallCacheHandle
+{
+public:
+	virtual ~FInstallCacheHandle();
+};
+
+class FInstallCachePurgeHandle
+{
+private:
+	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
+	uint64 BytesToPurge = 0;
+
+	friend class FOnDemandInstallCache;
+};
+
+class IOnDemandInstallCache
 	: public IIoDispatcherBackend
 {
 public:
 	virtual										~IOnDemandInstallCache() = default;
-	virtual bool								IsChunkCached(const FCasAddr& CasAddr, bool* bOutIsPendingWrite = nullptr) = 0;
-	virtual TResult<bool>						PutChunk(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& CasAddr) = 0;
-	virtual FResult								Purge(EOnDemandInstallCasType CasType, uint64 BytesToInstall) = 0;
+	virtual TUniquePtr<FInstallCacheHandle>		BeginInstall() = 0;
+	virtual void								PinCachedChunks(FInstallCacheHandle& Handle, const FOnDemandInternalContentHandle& ContentHandle, const FOnDemandChunkInfoList& Chunks, TFunctionRef<void(int32, bool)> OnChunkFound) = 0;
+	virtual void								PinChunks(FInstallCacheHandle& Handle, const FOnDemandInternalContentHandle& ContentHandle, const FOnDemandChunkInfoList& Chunks, TFunctionRef<void(int32)> OnChunkFound) = 0;
+	virtual FResult								PutChunk(EIoChunkType ChunkType, FIoBuffer&& Chunk, const FCasAddr& CasAddr) = 0;
+	virtual void								PostPutChunk(FInstallCacheHandle& Handle, EIoChunkType ChunkType) = 0;
+	virtual FInstallCachePurgeHandle			BeginPurge(EIoChunkType ChunkType) = 0;
+	virtual void								AddToPurge(FInstallCachePurgeHandle& Handle, EIoChunkType ChunkType, uint64 Size) = 0;
+	virtual FResult								Purge(const FInstallCachePurgeHandle& Handle) = 0;
 	virtual FResult								PurgeAllUnreferenced(EOnDemandInstallCasType CasType, bool bDefrag, const uint64* BytesToPurge = nullptr) = 0;
 	virtual FResult								DefragAll(EOnDemandInstallCasType CasType, const uint64* BytesToFree = nullptr) = 0;
-	virtual FResult								EagerDefrag(EOnDemandInstallCasType CasType, TConstArrayView<FEagerDefragChunkList> ChunkHahses) = 0;
+	virtual FResult								EagerDefrag(FInstallCacheHandle& Handle) = 0;
+	virtual bool								IsEagerDefragRequired(FInstallCacheHandle& Handle) = 0;
+	virtual FResult								ConditionallyFlushInstall(FInstallCacheHandle& Handle) = 0;
 	virtual FResult								Verify() = 0;
-	virtual FResult								Flush(EOnDemandInstallCasType CasType) = 0;
 	virtual FResult								FlushLastAccess(const TStaticArray<bool, EOnDemandInstallCasType::Count>& bFlushCasLastAccess) = 0;
 	virtual void								UpdateLastAccess(TConstArrayView<FCasAddr> CasAddrs, TStaticArray<bool, EOnDemandInstallCasType::Count>& bInOutLastAccessDirty) = 0;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage() = 0;

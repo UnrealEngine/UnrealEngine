@@ -35,6 +35,7 @@
 #include "String/ParseTokens.h"
 #include "String/Split.h"
 #include "Tasks/Task.h"
+#include "Templates/Projection.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
 
 #if !UE_BUILD_SHIPPING
@@ -146,6 +147,23 @@ namespace CVars
 
 		static const TStaticArray<int32, EOnDemandInstallCasType::Count> Values = GetFromCVar();
 		return Values;
+	}
+
+	static TAutoConsoleVariable<bool> CVar_MMapShadersEnabled(
+		TEXT("iostore.MMapShadersEnabled"),
+		false,
+		TEXT("Whether shader code and shader libraries should be stored in the memory mapped CAS backend."),
+		ECVF_SaveForNextBoot
+	);
+
+	static bool MemoryMappedShadersEnabled()
+	{
+#if USE_MMAPPED_SHADERARCHIVE
+		static bool bMmapShadersEnabled = CVar_MMapShadersEnabled.GetValueOnAnyThread();
+		return bMmapShadersEnabled;
+#else
+		return false;
+#endif
 	}
 }
 
@@ -2497,6 +2515,16 @@ FResult FCas::ApplyJournalEntry(const FCasJournal::FEntry& JournalEntry)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+FInstallCacheHandle::~FInstallCacheHandle() = default;
+
+class FInstallCacheHandleImpl : public FInstallCacheHandle
+{
+public:
+	TStaticArray<TArray<FEagerDefragChunkList>, EOnDemandInstallCasType::Count> EagerDefragCandidateChunks;
+	TStaticArray<bool, EOnDemandInstallCasType::Count> bUsed{ InPlace, false };
+};
+
+///////////////////////////////////////////////////////////////////////////////
 class FOnDemandInstallCache final
 	: public IOnDemandInstallCache 
 {
@@ -2659,14 +2687,20 @@ public:
 	virtual const TCHAR*						GetName() const override;
 
 	// IOnDemandInstallCache
-	virtual bool								IsChunkCached(const FCasAddr& ChunkAddr, bool* bOutIsPendingWrite = nullptr) override;
-	virtual TResult<bool>						PutChunk(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr) override;
-	virtual FResult								Purge(EOnDemandInstallCasType CasType, uint64 BytesToInstall) override;
+	virtual TUniquePtr<FInstallCacheHandle>		BeginInstall() override;
+	virtual void								PinCachedChunks(FInstallCacheHandle& Handle, const FOnDemandInternalContentHandle& ContentHandle, const FOnDemandChunkInfoList& Chunks, TFunctionRef<void(int32, bool)> OnChunkFound) override;
+	virtual void								PinChunks(FInstallCacheHandle& Handle, const FOnDemandInternalContentHandle& ContentHandle, const FOnDemandChunkInfoList& Chunks, TFunctionRef<void(int32)> OnChunkFound) override;
+	virtual FResult								PutChunk(EIoChunkType ChunkType, FIoBuffer&& Chunk, const FCasAddr& ChunkHash) override;
+	virtual void								PostPutChunk(FInstallCacheHandle& Handle, EIoChunkType ChunkType) override;
+	virtual FInstallCachePurgeHandle			BeginPurge(EIoChunkType ChunkType) override;
+	virtual void								AddToPurge(FInstallCachePurgeHandle& Handle, EIoChunkType ChunkType, uint64 Size) override;
+	virtual FResult								Purge(const FInstallCachePurgeHandle& Handle) override;
 	virtual FResult								PurgeAllUnreferenced(EOnDemandInstallCasType CasType, bool bDefrag, const uint64* BytesToPurge = nullptr) override;
 	virtual FResult								DefragAll(EOnDemandInstallCasType CasType, const uint64* BytesToFree = nullptr) override;
-	virtual FResult								EagerDefrag(EOnDemandInstallCasType CasType, TConstArrayView<FEagerDefragChunkList> ChunkHahses) override;
+	virtual FResult								EagerDefrag(FInstallCacheHandle& Handle) override;
+	virtual bool								IsEagerDefragRequired(FInstallCacheHandle& Handle) override;
+	virtual FResult								ConditionallyFlushInstall(FInstallCacheHandle& Handle) override;
 	virtual FResult								Verify() override;
-	virtual FResult								Flush(EOnDemandInstallCasType CasType) override;
 	virtual FResult								FlushLastAccess(const TStaticArray<bool, EOnDemandInstallCasType::Count>& bFlushCasLastAccess) override;
 	virtual void								UpdateLastAccess(
 													TConstArrayView<FCasAddr> ChunkAddrs,
@@ -2698,12 +2732,17 @@ private:
 	bool										Resolve(FIoRequestImpl* Request);
 	bool										ResolveFromCas(FCacheState& CacheState, FIoRequestImpl* Request);
 	void										CompleteRequest(FIoRequestImpl* Request, EIoErrorCode Status);
+	FResult										Flush(EOnDemandInstallCasType CasType);
 	FResult										FlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks, int64 UtcAccessTicks = 0, int64 UtcModificationTicks = 0);
 	FResult										FlushPendingChunksImpl(FCacheState& CacheState, const FPendingChunks& Chunks, int64 UtcAccessTicks = 0, int64 UtcModificationTicks = 0);
 	FString										GetJournalFilename() const { return CacheDirectory / TEXT("cas.jrn"); }
 	FString										GetSnapshotFilename() const { return CacheDirectory / TEXT("cas.snp"); }
 	FCacheState*								GetCacheState(EOnDemandInstallCasType CacheType);
 	const FCacheState*							GetCacheState(EOnDemandInstallCasType CacheType) const;
+	EOnDemandInstallCasType						GetCasType(EIoChunkType ChunkType) const;
+	FResult										PurgeInternal(EOnDemandInstallCasType CasType, uint64 BytesToInstall);
+	FResult										EagerDefragInternal(EOnDemandInstallCasType CasType, TConstArrayView<FEagerDefragChunkList> ChunkHahses);
+	FResult										PutChunkInternal(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr);
 	UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext MakeInstallCacheErrorContext(FCacheState& CacheState, uint64 TotalCachedBytes = 0, uint64 RequestedBytes = 0, uint32 LineNo = __builtin_LINE());
 
 	FOnDemandIoStore&			IoStore;
@@ -3538,54 +3577,134 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 	return true;
 }
 
-bool FOnDemandInstallCache::IsChunkCached(const FCasAddr& ChunkAddr, bool* bOutIsPendingWrite)
+EOnDemandInstallCasType FOnDemandInstallCache::GetCasType(EIoChunkType ChunkType) const
 {
-	for (FCacheState& CacheState : CacheStates)
+	if (ChunkType == EIoChunkType::MemoryMappedBulkData ||
+		(CVars::MemoryMappedShadersEnabled() && (ChunkType == EIoChunkType::ShaderCode || ChunkType == EIoChunkType::ShaderCodeLibrary)))
 	{
-		// Do not check for EOnDemandInstallCasFlags::AllowReadFromPendingChunks here because if the chunk
-		// is pending we don't want to make another request for it regardless of the CAS its in.
-
+		if (GetCacheState(EOnDemandInstallCasType::MMap) != nullptr)
 		{
-			TSharedLock SharedLock(CacheState.PendingChunks.SharedMutex);
-
-			if (CacheState.PendingChunks.ContainsChunk(ChunkAddr))
-			{
-				if (bOutIsPendingWrite)
-				{
-					*bOutIsPendingWrite = true;
-				}
-
-				return true;
-			}
-		}
-
-		const FCasLocation Loc = CacheState.Cas.FindChunk(ChunkAddr);
-		if (Loc.IsValid())
-		{
-			if (bOutIsPendingWrite)
-			{
-				*bOutIsPendingWrite = false;
-			}
-
-			return true;
+			return EOnDemandInstallCasType::MMap;
 		}
 	}
-
-	if (bOutIsPendingWrite)
-	{
-		*bOutIsPendingWrite = false;
-	}
-
-	return false;
+	return EOnDemandInstallCasType::General;
 }
 
-TResult<bool> FOnDemandInstallCache::PutChunk(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr)
+TUniquePtr<FInstallCacheHandle> FOnDemandInstallCache::BeginInstall()
+{
+	return MakeUnique<FInstallCacheHandleImpl>();
+}
+
+void FOnDemandInstallCache::PinCachedChunks(FInstallCacheHandle& InHandle, const FOnDemandInternalContentHandle& ContentHandle, const FOnDemandChunkInfoList& Chunks, TFunctionRef<void(int32, bool)> OnChunkFound)
+{
+	FInstallCacheHandleImpl* Handle = static_cast<FInstallCacheHandleImpl*>(&InHandle);
+
+	for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
+	{
+		Handle->EagerDefragCandidateChunks[CasType].Reset();
+	}
+
+	TArray<int32, TInlineAllocator<64>> CachedEntryIndices;
+
+	TStaticArray<int32, EOnDemandInstallCasType::Count> DefragContainerChunksIndex(EInPlace::InPlace, INDEX_NONE);
+
+	for (int32 EntryIndex : Chunks.Indices)
+	{
+		const FOnDemandChunkHash& Hash = Chunks.Hash(EntryIndex);
+
+		const FCacheState* FoundCacheState = nullptr;
+		for (const FCacheState& CacheState : CacheStates)
+		{
+			// Do not check for EOnDemandInstallCasFlags::AllowReadFromPendingChunks here because if the chunk
+			// is pending we don't want to make another request for it regardless of the CAS its in.
+
+			TSharedLock SharedLock(CacheState.PendingChunks.SharedMutex);
+			if (CacheState.PendingChunks.ContainsChunk(Hash))
+			{
+				FoundCacheState = &CacheState;
+				break;
+			}
+
+			const FCasLocation Loc = CacheState.Cas.FindChunk(Hash);
+			if (Loc.IsValid())
+			{
+				FoundCacheState = &CacheState;
+
+				if (CacheState.EagerDefragBlockCount > 0)
+				{
+					const EOnDemandInstallCasType CasType = CacheState.Cas.GetType();
+					int32& DefragContainerIndex = DefragContainerChunksIndex[CasType];
+					if (DefragContainerIndex == INDEX_NONE)
+					{
+						DefragContainerIndex = Handle->EagerDefragCandidateChunks[CasType].Emplace(Chunks.SharedContainer);
+					}
+					Handle->EagerDefragCandidateChunks[CasType][DefragContainerIndex].Indices.Add(EntryIndex);
+				}
+				
+				break;
+			}
+		}
+
+		if (FoundCacheState)
+		{
+			const EOnDemandInstallCasType CasType = FoundCacheState->Cas.GetType();
+			Handle->bUsed[CasType] = true;
+			CachedEntryIndices.Add(EntryIndex);
+		}
+
+		const bool bCached = !!FoundCacheState;
+		OnChunkFound(EntryIndex, bCached);
+	}
+
+	if (CachedEntryIndices.IsEmpty() == false)
+	{
+		TUniqueLock Lock(Chunks.SharedContainer->ReferencesMutex);
+
+		FOnDemandChunkEntryReferences& References = Chunks.SharedContainer->FindOrAddChunkEntryReferences(ContentHandle);
+		for (int32 EntryIndex : CachedEntryIndices)
+		{
+			References.Indices[EntryIndex] = true;
+		}
+	}
+}
+
+void FOnDemandInstallCache::PinChunks(FInstallCacheHandle& Handle, const FOnDemandInternalContentHandle& ContentHandle, const FOnDemandChunkInfoList& Chunks, TFunctionRef<void(int32)> OnChunkFound)
+{
+	const FSharedOnDemandContainer& Container = Chunks.SharedContainer;
+
+	for (int32 EntryIndex : Chunks.Indices)
+	{
+		OnChunkFound(EntryIndex);
+	}
+
+	TUniqueLock Lock(Container->ReferencesMutex);
+	FOnDemandChunkEntryReferences& References = Container->FindOrAddChunkEntryReferences(ContentHandle);
+	for (int32 EntryIndex : Chunks.Indices)
+	{
+		References.Indices[EntryIndex] = true;
+	}
+}
+
+FResult FOnDemandInstallCache::PutChunk(EIoChunkType ChunkType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr)
+{
+	const EOnDemandInstallCasType CasType = GetCasType(ChunkType);
+	return PutChunkInternal(CasType, MoveTemp(Chunk), ChunkAddr);
+}
+
+void FOnDemandInstallCache::PostPutChunk(FInstallCacheHandle& InHandle, EIoChunkType ChunkType)
+{
+	FInstallCacheHandleImpl* Handle = static_cast<FInstallCacheHandleImpl*>(&InHandle);
+	const EOnDemandInstallCasType CasType = GetCasType(ChunkType);
+	Handle->bUsed[CasType] = true;
+}
+
+FResult FOnDemandInstallCache::PutChunkInternal(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr)
 {
 	FCacheState* CacheState = GetCacheState(CasType);
 	if (CacheState == nullptr)
 	{
 		using namespace UE::UnifiedError::IoStoreOnDemand;
-		return MakeCasError<bool>(
+		return MakeCasError<void>(
 			CasType, ECasErrorCode::WriteBlockFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
 	}
 
@@ -3594,26 +3713,50 @@ TResult<bool> FOnDemandInstallCache::PutChunk(EOnDemandInstallCasType CasType, F
 		const uint64 TotalBlockSize = CacheState->Cas.GetTotalBlockSize();
 		if (TotalBlockSize + CacheState->PendingChunks.TotalSize > CacheState->MaxCacheSize)
 		{
-			// The calling code needs to decide if this is an error.
-			// Cache being full isn't necessarily an error, but we can't put the chunk.
-			return MakeValue(false);
+			// Special error for a full cache so the calling code can decide what to do
+			return MakeError(UE::UnifiedError::IoStoreOnDemand::InstallerCacheFullError::MakeError(CasType));
 		}
 
 		if (FResult Result = FlushPendingChunks(*CacheState, CacheState->PendingChunks); Result.HasError())
 		{
-			return MakeError(Result.StealError());
+			return Result;
 		}
 		check(CacheState->PendingChunks.IsEmpty());
 	}
 
-	TUniqueLock Lock(CacheState->PendingChunks.SharedMutex);
-
 	FOnDemandInstallCacheStats::OnPutChunk(CasType, Chunk.GetSize());
-	CacheState->PendingChunks.Append(MoveTemp(Chunk), ChunkAddr);
-	return MakeValue(true);
+
+	{
+		TUniqueLock Lock(CacheState->PendingChunks.SharedMutex);
+		CacheState->PendingChunks.Append(MoveTemp(Chunk), ChunkAddr);
+	}
+
+	return MakeValue();
 }
 
-FResult FOnDemandInstallCache::Purge(EOnDemandInstallCasType CasType, const uint64 BytesToInstall)
+FInstallCachePurgeHandle FOnDemandInstallCache::BeginPurge(EIoChunkType ChunkType)
+{
+	const EOnDemandInstallCasType CasType = GetCasType(ChunkType);
+	FInstallCachePurgeHandle Handle;
+	Handle.CasType = CasType;
+	return Handle;
+}
+
+void FOnDemandInstallCache::AddToPurge(FInstallCachePurgeHandle& Handle, EIoChunkType ChunkType, uint64 Size)
+{
+	const EOnDemandInstallCasType CasType = GetCasType(ChunkType);
+	if (CasType == Handle.CasType)
+	{
+		Handle.BytesToPurge += Size;
+	}
+}
+
+FResult FOnDemandInstallCache::Purge(const FInstallCachePurgeHandle& Handle)
+{
+	return PurgeInternal(Handle.CasType, Handle.BytesToPurge);
+}
+
+FResult FOnDemandInstallCache::PurgeInternal(EOnDemandInstallCasType CasType, uint64 BytesToInstall)
 {
 	using namespace UE::UnifiedError::IoStoreOnDemand;
 
@@ -3825,7 +3968,52 @@ FResult FOnDemandInstallCache::DefragAll(EOnDemandInstallCasType CasType, const 
 	return Defrag(*CacheState, Containers, ChunkEntryIndices, BlockInfo, BytesToFree);
 }
 
-FResult FOnDemandInstallCache::EagerDefrag(EOnDemandInstallCasType CasType, TConstArrayView<FEagerDefragChunkList> ChunkHahses)
+FResult FOnDemandInstallCache::EagerDefrag(FInstallCacheHandle& InHandle)
+{
+	FInstallCacheHandleImpl* Handle = static_cast<FInstallCacheHandleImpl*>(&InHandle);
+
+	FResult Result = MakeValue();
+	for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
+	{
+		const TArray<FEagerDefragChunkList>& EagerDefragCandidateChunks = Handle->EagerDefragCandidateChunks[CasType];
+		if (EagerDefragCandidateChunks.IsEmpty())
+		{
+			continue;
+		}
+
+		if (FResult TypeResult = EagerDefragInternal(CasType, EagerDefragCandidateChunks); TypeResult.HasError())
+		{
+			if (!Result.HasError())
+			{
+				Result = MoveTemp(TypeResult);
+			}
+			else if (TypeResult.HasError())
+			{
+				// TODO: This doesn't work right. I can only have one of each context type?
+				// How do I not lose other error codes?  What if I don't know the type?
+				//Result.GetError().PushErrorContext(*TypeResult.GetError().GetErrorContext())
+			}
+		}
+	}
+	return Result;
+}
+
+bool FOnDemandInstallCache::IsEagerDefragRequired(FInstallCacheHandle& InHandle)
+{
+	FInstallCacheHandleImpl* Handle = static_cast<FInstallCacheHandleImpl*>(&InHandle);
+
+	for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
+	{
+		if (!Handle->EagerDefragCandidateChunks[CasType].IsEmpty())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasType, TConstArrayView<FEagerDefragChunkList> ChunkHahses)
 {
 	// Move any chunks that are in the oldest EagerDefragBlockCount blocks to the current block
 
@@ -3882,8 +4070,8 @@ FResult FOnDemandInstallCache::EagerDefrag(EOnDemandInstallCasType CasType, TCon
 		return false;
 	};
 
-	// TODO: PinCachedChunks already looks up the CasLocation when it calls IsChunkCached.
-	// If FCasLocation was public, we could avoid this double lookup
+	// TODO: PinCachedChunks already looks up the CasLocation.
+	// We could avoid this double lookup but it might be less safe
 
 	struct FDefragChunk
 	{
@@ -4017,12 +4205,12 @@ FResult FOnDemandInstallCache::EagerDefrag(EOnDemandInstallCasType CasType, TCon
 		
 		// Let the normal PutChunk path update the CAS
 		FResult Result = MakeValue();
-		TResult<bool> PutResult = PutChunk(CasType, MoveTemp(Buffer), Chunk.Hash);
-		if (PutResult.HasError())
+		FResult PutResult = PutChunkInternal(CasType, MoveTemp(Buffer), Chunk.Hash);
+		if (PutResult.HasError() && !InstallerCacheFullError::OfType(PutResult.GetError()))
 		{
 			Result = MakeError(PutResult.StealError());
 		}
-		else if (PutResult.GetValue() == false)
+		else if (PutResult.HasError() && InstallerCacheFullError::OfType(PutResult.GetError()))
 		{
 			uint64 PendingSize = 0;
 			for (const FDefragChunk& PendingChunk : DefragChunksView)
@@ -4030,17 +4218,20 @@ FResult FOnDemandInstallCache::EagerDefrag(EOnDemandInstallCasType CasType, TCon
 				PendingSize += PendingChunk.DiskSize;
 			}
 
-			Result = Purge(CasType, PendingSize);
+			// TODO: does this need to be here? Can we move the installer code that does this into the cache and just have this code once?
+			Result = PurgeInternal(CasType, PendingSize);
 			if (Result.HasValue())
 			{
-				PutResult = PutChunk(CasType, MoveTemp(Buffer), Chunk.Hash);
+				PutResult = PutChunkInternal(CasType, MoveTemp(Buffer), Chunk.Hash);
 				if (PutResult.HasError())
 				{
-					Result = MakeError(PutResult.StealError());
-				}
-				else if (PutResult.GetValue() == false)
-				{
-					Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallerCacheFullError::MakeError(CasType));
+					if (InstallerCacheFullError::OfType(PutResult.GetError()))
+					{
+						UE_LOGF(LogIoStoreOnDemand, Error, "Insuffucient cache space after purge, this should never happen. CasType: %ls", LexToString(CasType));
+						ensure(false);
+					}
+
+					Result = MoveTemp(PutResult);
 				}
 			}
 		}
@@ -4057,6 +4248,22 @@ FResult FOnDemandInstallCache::EagerDefrag(EOnDemandInstallCasType CasType, TCon
 	}
 
 	return MakeValue();
+}
+
+FResult FOnDemandInstallCache::ConditionallyFlushInstall(FInstallCacheHandle& InHandle)
+{
+	FInstallCacheHandleImpl* Handle = static_cast<FInstallCacheHandleImpl*>(&InHandle);
+
+	FResult Result = MakeValue();
+
+	// Cannot read from pending buffer for MMap chunks, must flush to disk
+	if (Handle->bUsed[EOnDemandInstallCasType::MMap])
+	{
+		// TODO: this could be a partial flush if pending chunks was sorted by request
+		Result = Flush(EOnDemandInstallCasType::MMap);
+	}
+
+	return Result;
 }
 
 FResult FOnDemandInstallCache::Verify()
@@ -4456,9 +4663,10 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 
 			const uint64 ChunkDiskSize = Entry.GetDiskSize();
 			
-			// TODO: this should only be counted if for InCacheState.Cas.GetType() == GetType(Container->ChunkIds[EntryIndex].GetChunkType())
-			// but GetCasType() is part of FOnDemandContentInstaller. Will need to refactor that first.
-			OutTotalReferencedBytes += ChunkDiskSize;
+			if (InCacheState.Cas.GetType() == GetCasType(Container->ChunkIds[EntryIndex].GetChunkType()))
+			{
+				OutTotalReferencedBytes += ChunkDiskSize;
+			}
 
 			auto VisitChunk = 
 				[&InCacheState, &BlockInfoMap, &Container, EntryIndex, ChunkDiskSize]
@@ -4482,7 +4690,7 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 						}
 					}
 				}
-				else if(bSearchPending)
+				else if (bSearchPending)
 				{
 					// Check pending list
 					TSharedLock SharedLock(CacheState.PendingChunks.SharedMutex);
@@ -5036,27 +5244,6 @@ FResult FOnDemandInstallCache::Defrag(
 	return Result;
 }
 
-FResult FOnDemandInstallCache::Flush(EOnDemandInstallCasType CasType)
-{
-	using namespace UE::UnifiedError::IoStoreOnDemand;
-
-	FCacheState* CacheState = GetCacheState(CasType);
-	if (CacheState == nullptr)
-	{
-		return MakeCasError<void>(
-			CasType, ECasErrorCode::WriteBlockFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
-	}
-
-	if (FResult Result = FlushPendingChunks(*CacheState, CacheState->PendingChunks); Result.HasError())
-	{
-		return Result;
-	}
-	check(CacheState->PendingChunks.IsEmpty());
-
-	CacheState->Cas.Compact();
-	return MakeValue();
-}
-
 FResult FOnDemandInstallCache::FlushLastAccess(const TStaticArray<bool, EOnDemandInstallCasType::Count>& bFlushCasLastAccess)
 {
 	for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
@@ -5181,6 +5368,27 @@ FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage()
 	}
 
 	return CacheUsage;
+}
+
+FResult FOnDemandInstallCache::Flush(EOnDemandInstallCasType CasType)
+{
+	using namespace UE::UnifiedError::IoStoreOnDemand;
+
+	FCacheState* CacheState = GetCacheState(CasType);
+	if (CacheState == nullptr)
+	{
+		return MakeCasError<void>(
+			CasType, ECasErrorCode::WriteBlockFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
+	}
+
+	if (FResult Result = FlushPendingChunks(*CacheState, CacheState->PendingChunks); Result.HasError())
+	{
+		return Result;
+	}
+	check(CacheState->PendingChunks.IsEmpty());
+
+	CacheState->Cas.Compact();
+	return MakeValue();
 }
 
 FResult FOnDemandInstallCache::FlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks, int64 UtcAccessTicks, int64 UtcModificationTicks)
