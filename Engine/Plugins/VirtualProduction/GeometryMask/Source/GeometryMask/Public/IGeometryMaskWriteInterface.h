@@ -26,6 +26,10 @@ class IGeometryMaskWriteInterface
 	GENERATED_BODY()
 
 public:
+	virtual bool IsMaskWriterEnabled() const
+	{
+		return true;
+	}
 	virtual const FGeometryMaskWriteParameters& GetParameters() const = 0;
 	virtual void SetParameters(FGeometryMaskWriteParameters& InParameters) = 0;
 	virtual void DrawToCanvas(FCanvas* InCanvas) = 0;

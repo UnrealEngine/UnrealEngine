@@ -28,6 +28,7 @@ public:
 	UE_API UGeometryMaskWriteMeshComponent();
 
 	//~ Begin IGeometryMaskWriteInterface
+	UE_API virtual bool IsMaskWriterEnabled() const override;
 	UE_API virtual void SetParameters(FGeometryMaskWriteParameters& InParameters) override;
 	virtual const FGeometryMaskWriteParameters& GetParameters() const override
 	{
