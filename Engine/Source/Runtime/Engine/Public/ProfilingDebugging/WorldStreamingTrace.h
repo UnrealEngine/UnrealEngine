@@ -7,7 +7,7 @@
 
 #include "WorldStreamingTrace.generated.h"
 
-// EXPERIMENTAL: The compile guards (UE_TRACE_WORLD_STREAMING_*_ENABLED) and trace channel (WorldStreamingChannel) declared in this header are subject to change without deprecation.
+// EXPERIMENTAL: The compile guards (UE_TRACE_WORLD_STREAMING_*_ENABLED) and trace channels (WorldStreamingChannel, WorldStreamingPriorityChannel, WorldStreamingDependenciesChannel) declared in this header are subject to change without deprecation.
 // Code, build scripts, or capture commands depending on these names may need updates between engine versions.
 
 #ifndef UE_TRACE_WORLD_STREAMING_ENABLED
@@ -27,6 +27,14 @@
 #if UE_TRACE_WORLD_STREAMING_ENABLED
 ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogWorldStreamingTrace, Log, All);
 UE_TRACE_MINIMAL_CHANNEL_EXTERN(WorldStreamingChannel, ENGINE_API)
+#endif
+
+#if UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
+UE_TRACE_MINIMAL_CHANNEL_EXTERN(WorldStreamingPriorityChannel, ENGINE_API)
+#endif
+
+#if UE_TRACE_WORLD_STREAMING_DEPENDENCIES_ENABLED
+UE_TRACE_MINIMAL_CHANNEL_EXTERN(WorldStreamingDependenciesChannel, ENGINE_API)
 #endif
 
 namespace UE::WorldStreamingTrace
