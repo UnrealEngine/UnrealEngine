@@ -193,7 +193,8 @@ void UMetasoundEditorGraphInputNode::Validate(const FMetaSoundFrontendDocumentBu
 		if (Vertex->IsInterfaceMember(&InterfaceToValidate))
 		{
 			FText RequiredText;
-			if (InterfaceToValidate.IsMemberOutputRequired(Vertex->GetMemberName(), RequiredText))
+			// This function checks there's a node output connected to the inspected Input, so it calls IsMemberInputRequired and considers what Outputs are connected.
+			if (InterfaceToValidate.IsMemberInputRequired(Vertex->GetMemberName(), RequiredText))
 			{
 				if (const FMetasoundFrontendNode* Node = GetFrontendNode())
 				{
