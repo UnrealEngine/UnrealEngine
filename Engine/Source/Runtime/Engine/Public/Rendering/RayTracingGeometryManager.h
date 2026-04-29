@@ -76,7 +76,7 @@ private:
 		bool bReleaseBuffersAfterBuild = false;
 	};
 
-	void SetupBuildParams(const FBuildRequest& InBuildRequest, TArray<FRayTracingGeometryBuildParams>& InBuildParams, TArray<FRayTracingGeometry*>& InReleaseBuffers, bool bRemoveFromRequestArray = true);
+	void SetupBuildParams(const FBuildRequest& InBuildRequest, TArray<FRayTracingGeometryBuildParams>& InBuildParams, TArray<FRayTracingGeometry*>& InReleaseBuffers);
 
 	void ReleaseRayTracingGeometryGroupReference(RayTracing::FGeometryGroupHandle Handle);
 
