@@ -923,15 +923,19 @@ public:
 
 	UFUNCTION()
 	bool ShowToolDataOverrides() const { return IsAsset(); }
-	
+
 	UE_API virtual UObject* GetUserParameterHierarchyRoot() const override;
+
+	UFUNCTION()
+	virtual bool ShouldShowGraphProperty() const { return true; }
+	virtual bool CanSaveAsAsset() const { return true; }
 #endif // WITH_EDITOR
 
 	/** Because subgraph nodes hold graph instances, delegation of the selection can't be done elsewhere, so this function gets called when the dialog is opened and will forward to the graph customization if filtering is applied. */
 	UFUNCTION()
 	UE_API bool GraphAssetFilter(const FAssetData& AssetData) const;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Instance, AssetRegistrySearchable, meta = (GetAssetFilter = "GraphAssetFilter"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Instance, AssetRegistrySearchable, meta = (GetAssetFilter = "GraphAssetFilter", EditCondition = "ShouldShowGraphProperty", EditConditionHides))
 	TObjectPtr<UPCGGraphInterface> Graph;
 
 	UPROPERTY(EditAnywhere, Category = Instance, meta = (NoResetToDefault, PropertyBagSchemaClass="/Script/PCGEditor.PCGGraphParametersSchema"))

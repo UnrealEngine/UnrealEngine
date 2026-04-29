@@ -89,6 +89,8 @@ public:
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual bool ShouldShowGraphProperty() const override { return false; }
+	virtual bool CanSaveAsAsset() const override { return false; }
 #endif
 };
 

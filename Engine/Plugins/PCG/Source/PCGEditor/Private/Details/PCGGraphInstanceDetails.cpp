@@ -41,7 +41,7 @@ void FPCGGraphInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 		}
 	}
 
-	if (SelectedGraphInstances.Num() == 1)
+	if (SelectedGraphInstances.Num() == 1 && SelectedGraphInstances[0]->CanSaveAsAsset())
 	{
 		NewRow.ValueContent()
 		.MaxDesiredWidth(120.f)
