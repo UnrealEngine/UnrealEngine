@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Protocol/CPSDataStream.h"
+#include "CPSDataStream.h"
 
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
