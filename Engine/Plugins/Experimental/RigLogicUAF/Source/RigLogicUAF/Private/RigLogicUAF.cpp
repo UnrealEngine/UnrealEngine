@@ -8,10 +8,16 @@ namespace UE::UAF
 {
     void FRigLogicModule::StartupModule()
     {
+        PostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddLambda([this]()
+        {
+            DataPoolDeprecated.GarbageCollect();
+            DataPool.GarbageCollect();
+        });
     }
 
     void FRigLogicModule::ShutdownModule()
     {
+        FCoreUObjectDelegates::GetPostGarbageCollect().Remove(PostGarbageCollectHandle);
     }
 } // namespace UE::UAF
 

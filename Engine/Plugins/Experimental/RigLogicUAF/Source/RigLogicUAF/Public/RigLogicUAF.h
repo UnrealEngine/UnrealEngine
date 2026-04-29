@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Modules/ModuleManager.h"
+#include "UObject/UObjectGlobals.h"
 #include "RigLogicInstanceDataPool.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogRigLogicUAF, Log, All);
@@ -16,6 +17,10 @@ namespace UE::UAF
 		virtual void StartupModule() override;
 		virtual void ShutdownModule() override;
 
+		UE::UAF::FRigLogicInstanceDataPool_DEPRECATED DataPoolDeprecated;
 		UE::UAF::FRigLogicInstanceDataPool DataPool;
+
+	private:
+		FDelegateHandle PostGarbageCollectHandle;
 	};
 } // namespace UE::UAF

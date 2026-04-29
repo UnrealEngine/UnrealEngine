@@ -33,7 +33,7 @@ namespace UE::UAF
 		}
 
 		FRigLogicModule& Module = FModuleManager::GetModuleChecked<FRigLogicModule>("RigLogicUAF");
-		Module.DataPool.GarbageCollect();
+		Module.DataPoolDeprecated.GarbageCollect();
 	}
 
 	void FRigLogicTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const

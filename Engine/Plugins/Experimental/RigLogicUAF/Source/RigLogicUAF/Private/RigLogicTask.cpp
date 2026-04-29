@@ -44,7 +44,7 @@ void FUAFRigLogicTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 	// Lazy-init instance data.
 	UE::UAF::FRigLogicModule& Module = FModuleManager::GetModuleChecked<UE::UAF::FRigLogicModule>("RigLogicUAF");
-	TSharedPtr<UE::UAF::FRigLogicInstanceData> PoolInstanceData = Module.DataPool.RequestData(Keyframe->Pose.RefPose);
+	TSharedPtr<UE::UAF::FRigLogicInstanceData_DEPRECATED> PoolInstanceData = Module.DataPoolDeprecated.RequestData(Keyframe->Pose.RefPose);
 
 	if (const FSharedRigRuntimeContext* RigRuntimeContext = PoolInstanceData->CachedRigRuntimeContext.Get())
 	{
@@ -80,7 +80,7 @@ void FUAFRigLogicTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 				// 3. Update UAF bone transforms and curves with RigLogic output.
 				TArrayView<const uint16> VariableJointIndices = RigRuntimeContext->VariableJointIndicesPerLOD[LODLevel].Values;
-				const TArrayView<const UE::UAF::FRigLogicBoneMapping> RigLogicIndexToMeshIndexMapping = PoolInstanceData->RigLogicToSkeletonBoneIndexMappingPerLOD[LODLevel];
+				const TArrayView<const UE::UAF::FRigLogicBoneMapping_DEPRECATED> RigLogicIndexToMeshIndexMapping = PoolInstanceData->RigLogicToSkeletonBoneIndexMappingPerLOD[LODLevel];
 				UpdateJoints(RigLogicIndexToMeshIndexMapping,
 					VariableJointIndices,
 					NeutralJointValues,
@@ -93,7 +93,7 @@ void FUAFRigLogicTask::Execute(UE::UAF::FEvaluationVM& VM) const
 		}
 	}
 
-	Module.DataPool.FreeData(Keyframe->Pose.RefPose->SkeletalMesh, PoolInstanceData);
+	Module.DataPoolDeprecated.FreeData(Keyframe->Pose.RefPose->SkeletalMesh, PoolInstanceData);
 
 	// Push our result back
 	VM.PushValue(UE::UAF::KEYFRAME_STACK_NAME, MoveTemp(Keyframe));
@@ -104,8 +104,8 @@ void FUAFRigLogicTask::UpdateControlCurves(FRigInstance* InRigInstance,
 	const FCachedIndexedCurve& ControlAttributeCurves,
 	const FCachedIndexedCurve& MLMaskCurves,
 	const TArrayView<const float> NeutralJointValues,
-	const TArrayView<const UE::UAF::FPoseBoneControlAttributeMapping> SparseDriverJointsToControlAttributesMap,
-	const TArrayView<const UE::UAF::FPoseBoneControlAttributeMapping> DenseDriverJointsToControlAttributesMap,
+	const TArrayView<const UE::UAF::FPoseBoneControlAttributeMapping_DEPRECATED> SparseDriverJointsToControlAttributesMap,
+	const TArrayView<const UE::UAF::FPoseBoneControlAttributeMapping_DEPRECATED> DenseDriverJointsToControlAttributesMap,
 	const UE::UAF::FLODPoseStack& InputPose) const
 {
 	// Combine control attribute curve with input curve to get indexed curve to apply to rig
@@ -135,7 +135,7 @@ void FUAFRigLogicTask::UpdateControlCurves(FRigInstance* InRigInstance,
 	// The sparse mapping is NOT guaranteed to supply all quaternion attributes, so checks for each attribute mapping are present
 	for (int32 MappingIndex = 0; MappingIndex < SparseDriverJointsToControlAttributesMap.Num(); ++MappingIndex)
 	{
-		const UE::UAF::FPoseBoneControlAttributeMapping& Mapping = SparseDriverJointsToControlAttributesMap[MappingIndex];
+		const UE::UAF::FPoseBoneControlAttributeMapping_DEPRECATED& Mapping = SparseDriverJointsToControlAttributesMap[MappingIndex];
 		const int32 PoseBoneIndex = Mapping.PoseBoneIndex;
 
 		const UE::UAF::FTransformSoAAdapterConst TransformAdapter = InputPose.LocalTransforms[PoseBoneIndex];
@@ -170,7 +170,7 @@ void FUAFRigLogicTask::UpdateControlCurves(FRigInstance* InRigInstance,
 	// The dense mapping is guaranteed to supply all quaternion attributes, so NO checks for each attribute mapping are present
 	for (int32 MappingIndex = 0; MappingIndex < DenseDriverJointsToControlAttributesMap.Num(); ++MappingIndex)
 	{
-		const UE::UAF::FPoseBoneControlAttributeMapping& Mapping = DenseDriverJointsToControlAttributesMap[MappingIndex];
+		const UE::UAF::FPoseBoneControlAttributeMapping_DEPRECATED& Mapping = DenseDriverJointsToControlAttributesMap[MappingIndex];
 		const int32 PoseBoneIndex = Mapping.PoseBoneIndex;
 
 		const UE::UAF::FTransformSoAAdapterConst TransformAdapter = InputPose.LocalTransforms[PoseBoneIndex];
@@ -204,7 +204,7 @@ void FUAFRigLogicTask::UpdateControlCurves(FRigInstance* InRigInstance,
 	}
 }
 
-void FUAFRigLogicTask::UpdateJoints(const TArrayView<const UE::UAF::FRigLogicBoneMapping> RigLogicIndexToMeshIndexMapping,
+void FUAFRigLogicTask::UpdateJoints(const TArrayView<const UE::UAF::FRigLogicBoneMapping_DEPRECATED> RigLogicIndexToMeshIndexMapping,
 	const TArrayView<const uint16> VariableJointIndices,
 	const TArrayView<const float> NeutralJointValues,
 	const TArrayView<const float> DeltaJointValues,
@@ -213,7 +213,7 @@ void FUAFRigLogicTask::UpdateJoints(const TArrayView<const UE::UAF::FRigLogicBon
 	const float* N = NeutralJointValues.GetData();
 	const float* D = DeltaJointValues.GetData();
 
-	for (const UE::UAF::FRigLogicBoneMapping& Mapping : RigLogicIndexToMeshIndexMapping)
+	for (const UE::UAF::FRigLogicBoneMapping_DEPRECATED& Mapping : RigLogicIndexToMeshIndexMapping)
 	{
 		const uint16 RigLogicJointIndex = Mapping.RigLogicJointIndex;
 		const int32 PoseBoneIndex = Mapping.PoseBoneIndex;

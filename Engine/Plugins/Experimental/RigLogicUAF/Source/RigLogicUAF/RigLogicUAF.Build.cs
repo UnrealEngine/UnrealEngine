@@ -29,7 +29,8 @@ public class RigLogicUAF : ModuleRules
 				"Engine",
 				"RigLogicModule",
 				"UAF",
-				"UAFAnimGraph"
+				"UAFAnimGraph",
+				"UAFAnimNode"
 			}
 			);
 			
@@ -38,9 +39,9 @@ public class RigLogicUAF : ModuleRules
 			new string[]
 			{
 				"CoreUObject",
-				"Engine",
 				"Slate",
 				"SlateCore",
+				"StructUtils",
 			}
 			);
 		

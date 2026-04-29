@@ -14,7 +14,7 @@
 #include "RigLogicTrait.generated.h"
 
 USTRUCT(meta = (DisplayName = "RigLogic"))
-struct RIGLOGICUAF_API FUAFRigLogicTraitSharedData : public FAnimNextTraitSharedData
+struct FUAFRigLogicTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
 
@@ -44,7 +44,7 @@ namespace UE::UAF
 	 * 
 	 * A trait that can run RigLogic.
 	 */
-	struct RIGLOGICUAF_API FRigLogicTrait : FBaseTrait, IEvaluate, IUpdate, IUpdateTraversal, IHierarchy
+	struct FRigLogicTrait : FBaseTrait, IEvaluate, IUpdate, IUpdateTraversal, IHierarchy
 	{
 		DECLARE_ANIM_TRAIT(FRigLogicTrait, FBaseTrait)
 
