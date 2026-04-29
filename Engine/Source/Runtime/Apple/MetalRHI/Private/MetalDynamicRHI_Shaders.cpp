@@ -172,7 +172,7 @@ FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Pl
 	MapShaderLibraryFile(BinaryShaderFile, *MemOwner);
 	if (MemOwner->MappedRegion.IsValid())
 	{
-		UE_LOGF(LogMetal, Display, "mmapping %ls, %d bytes", *BinaryShaderFile, MemOwner->MappedCacheFile->GetFileSize());
+		UE_LOGF(LogMetal, Display, "mmapping %ls, %" INT64_FMT " bytes", *BinaryShaderFile, MemOwner->MappedCacheFile->GetFileSize());
 		BinaryShaderAr = new FStaticMemoryReader(MemOwner->MappedRegion->GetMappedPtr(), MemOwner->MappedCacheFile->GetFileSize());
 	}
 
