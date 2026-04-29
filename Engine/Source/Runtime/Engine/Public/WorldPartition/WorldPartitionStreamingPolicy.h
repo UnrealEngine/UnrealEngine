@@ -12,6 +12,7 @@
 #include "Async/TaskGraphFwd.h"
 #include "Containers/Set.h"
 #include "Misc/CoreDelegates.h"
+#include "ProfilingDebugging/WorldStreamingTrace.h"
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
 #include "WorldPartition/WorldPartitionStreamingSource.h"
@@ -66,6 +67,10 @@ struct FWorldPartitionUpdateStreamingTargetState
 	bool bBlockOnSlowStreaming = false;
 
 	bool bUpdateServerEpoch = false;
+
+#if UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
+	TArray<TPair<FGuid, float>> DeferredPriorityTraceData;
+#endif
 
 	bool IsEmpty() const;
 	void Reset();
@@ -177,6 +182,9 @@ private:
 		const bool bIsPlaybackEnabled;
 		const bool bMatchStarted;
 		const bool bShouldMergeStreamingSourceInfo;
+#if UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
+		const bool bShouldTraceContainerPriorities;
+#endif
 		const int32 PolicyUpdateStreamingStateEpoch;
 		const EWorldPartitionDataLayersLogicOperator DataLayersLogicOperator;
 		const FTransform WorldPartitionInstanceTransform;
@@ -260,9 +268,11 @@ private:
 	static FAutoConsoleVariableRef CVarAsyncUpdateStreamingStateEnabled;
 	static FAutoConsoleVariableRef CVarForceUpdateFrameCount;
 
-#if !UE_BUILD_SHIPPING
-	static void UpdateDebugCellsStreamingPriority(const TSet<const UWorldPartitionRuntimeCell*>& InActivateStreamingCells, const TSet<const UWorldPartitionRuntimeCell*>& InLoadStreamingCells, bool bInShouldMergeStreamingSourceInfo);
+#if !UE_BUILD_SHIPPING || UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
+	static void UpdateDebugCellsStreamingPriority(const TSet<const UWorldPartitionRuntimeCell*>& InActivateStreamingCells, const TSet<const UWorldPartitionRuntimeCell*>& InLoadStreamingCells, bool bInShouldMergeStreamingSourceInfo, TArray<TPair<FGuid, float>>* OutTraceData);
+#endif
 
+#if !UE_BUILD_SHIPPING
 	double OnScreenMessageStartTime;
 	EWorldPartitionStreamingPerformance  OnScreenMessageStreamingPerformance;
 	bool bOnScreenMessageShouldBlock;
