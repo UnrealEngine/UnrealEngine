@@ -953,9 +953,11 @@ void UMeshTarget3DKeyPointMechanic::OnBeginDrag(bool bCtrlModifier, bool bRightC
         {
             SelectManipulator(HoveredManipulator);
         }
+        bWasPresetKeyPointClick = true;
         // Don't set dragging manipulator or store begin drag state
         return;
     }
+    bWasPresetKeyPointClick = false;
 
     if (HoveredManipulator != INDEX_NONE)
     {
@@ -1162,13 +1164,15 @@ bool UMeshTarget3DKeyPointMechanic::OnEndDrag(const FMetaHumanTargetHitResult& I
 			bCommitCommandChange = true;
 		}
 	}
-	// Handle deselection on empty click without modifiers
-	else if (!bCtrlToggledOnBeginDrag && !bShiftToggledOnBeginDrag &&
+	// Handle deselection on empty click without modifiers.
+	else if (!bWasPresetKeyPointClick &&
+	         !bCtrlToggledOnBeginDrag && !bShiftToggledOnBeginDrag &&
 	         InHitResult.HitMeshType == EHitMeshType::None && SelectedManipulator != INDEX_NONE)
 	{
 		// Clicked empty space without modifiers - deselect
 		DeselectAll();
 	}
+	bWasPresetKeyPointClick = false;
 
 	if (bCommitCommandChange)
 	{
