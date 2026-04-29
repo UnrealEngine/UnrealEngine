@@ -64,6 +64,12 @@ public:
 					MetaHumanSubsystem->CancelMeshAsyncProcess(Tool->MetaHumanCharacter);
 					return true;
 				}
+				
+				if (Tool->KeyPointsMechanic3D)
+	            {
+	                Tool->KeyPointsMechanic3D->DeselectAll();
+	                return true;
+	            }
 			}
 			else if (InKeyEvent.GetKey() == EKeys::Delete)
 			{
