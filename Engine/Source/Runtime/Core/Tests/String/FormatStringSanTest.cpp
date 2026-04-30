@@ -213,7 +213,8 @@ TEST_CASE_NAMED(FFormatStringValidatorTest, "System::Core::String::FormatStringS
 
 	SECTION("%c")
 	{
-		enum class EFakeChar : uint8 {};
+		enum EUnscopedChar : uint8 {};
+		enum class EScopedChar : uint8 {};
 
 		// Test passing non-integer numbers
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::CNeedsCharArgOnNarrowString,          "Hello %c",  42.0));
@@ -224,9 +225,12 @@ TEST_CASE_NAMED(FFormatStringValidatorTest, "System::Core::String::FormatStringS
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::CNeedsCharArgOnWideString,   WIDETEXT("Hello %c"), 42.0f));
 
 		// Test passing an enum that isn't UTF8CHAR
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::CNeedsCharArgOnNarrowString,          "Hello %c",  EFakeChar{}));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::CNeedsCharArgOnNarrowString, UTF8TEXT("Hello %c"), EFakeChar{}));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::CNeedsCharArgOnWideString,   WIDETEXT("Hello %c"), EFakeChar{}));
+		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::CNeedsCharArgOnNarrowString,          "Hello %c",  EUnscopedChar{}));
+		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::CNeedsCharArgOnNarrowString, UTF8TEXT("Hello %c"), EUnscopedChar{}));
+		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::CNeedsCharArgOnWideString,   WIDETEXT("Hello %c"), EUnscopedChar{}));
+		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::CNeedsCharArgOnNarrowString,          "Hello %c",  EScopedChar{}));
+		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::CNeedsCharArgOnNarrowString, UTF8TEXT("Hello %c"), EScopedChar{}));
+		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::CNeedsCharArgOnWideString,   WIDETEXT("Hello %c"), EScopedChar{}));
 
 		// Test passing a 64-bit integer
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::CNeedsCharArgOnNarrowString,          "Hello %c",  2147483648));
@@ -255,6 +259,9 @@ TEST_CASE_NAMED(FFormatStringValidatorTest, "System::Core::String::FormatStringS
 
 	SECTION("%d")
 	{
+		enum EUnscopedInt : int32 {};
+		enum class EScopedInt : int32 {};
+
 		// Test passing non-integer numbers
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsIntegerArg,          "Hello %d",  42.0));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsIntegerArg, UTF8TEXT("Hello %d"), 42.0));
@@ -262,6 +269,14 @@ TEST_CASE_NAMED(FFormatStringValidatorTest, "System::Core::String::FormatStringS
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsIntegerArg,          "Hello %d",  42.0f));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsIntegerArg, UTF8TEXT("Hello %d"), 42.0f));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsIntegerArg, WIDETEXT("Hello %d"), 42.0f));
+
+		// Test passing an enum - unscoped should be allowed, scoped should not
+		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok,                        "Hello %d",  EUnscopedInt{}));
+		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok,               UTF8TEXT("Hello %d"), EUnscopedInt{}));
+		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok,               WIDETEXT("Hello %d"), EUnscopedInt{}));
+		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsIntegerArg,          "Hello %d",  EScopedInt{}));
+		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsIntegerArg, UTF8TEXT("Hello %d"), EScopedInt{}));
+		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsIntegerArg, WIDETEXT("Hello %d"), EScopedInt{}));
 
 		// Test passing a 64-bit integer - should be rejected
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsSmallerIntegerArg,          "Hello %d",  2147483648));
@@ -372,7 +387,7 @@ TEST_CASE_NAMED(FFormatStringValidatorTest, "System::Core::String::FormatStringS
 		}
 		{
 			enum class MyEnum { Value };
-			STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("enum class %d value"), MyEnum::Value));
+			STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("enum class %d value"), EnumToUnderlyingType(MyEnum::Value)));
 		}
 
 		{

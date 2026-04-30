@@ -3,6 +3,7 @@
 
 #include <type_traits>
 #include "CoreTypes.h"
+#include "Concepts/UnscopedEnum.h"
 #include "Templates/Requires.h"
 #include "Templates/Identity.h"
 #include "Templates/IsValidVariadicFunctionArg.h"
@@ -76,7 +77,7 @@ namespace UE::Core::Private
 		inline constexpr bool TIsFloatOrDouble_V = std::is_same_v<float, T> || std::is_same_v<double, T>;
 
 		template <typename T>
-		inline constexpr bool TIsIntegralEnum_V = std::is_enum_v<T> || TIsTEnumAsByte_V<T>;
+		inline constexpr bool TIsIntegralEnum_V = UE::CUnscopedEnum<T> || TIsTEnumAsByte_V<T>;
 
 		template <typename CharType, typename...>
 		struct TCheckFormatString;
@@ -432,8 +433,8 @@ namespace UE::Core::Private
 						}
 						else
 						{
-							return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 2);
-						}
+						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 2);
+					}
 					}
 					else if (Fmt[1] != (CharType)'h')
 					{
