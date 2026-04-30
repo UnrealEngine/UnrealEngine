@@ -72,12 +72,23 @@ FString GenerateRelativePath(const UCustomizableObject& Object, UE::Mutable::Pri
 }
 
 
-ICookPackageSplitter::FGenerationManifest FCustomizableObjectCookPackageSplitter::ReportGenerationManifest(const UPackage* OwnerPackage, const UObject* OwnerObject)
+void FCustomizableObjectCookPackageSplitter::Initialize(UPackage* /*OwnerPackage*/, UObject* OwnerObject)
 {
 	const UCustomizableObject* Object = CastChecked<UCustomizableObject>(OwnerObject);
+
+	// FindModelResources was called during ShouldSplit, and found a ModelResources. No GC is possible in between
+	// ShouldSplit returning true and this call to Initialize, so the OwnerObject could not have been GC'd and it
+	// should still have the ModelResources on it. We store a StrongPtr to OwnerObject to prevent it from being GC'd
+	// until our splitter is destroyed, so we can rely on the continuing existence of ModelResources.
+	const UModelResources* ModelResources = FindModelResources(*Object);
+	check(ModelResources);
 	StrongObject = TStrongObjectPtr(Object);
-	
+}
+
+ICookPackageSplitter::FGenerationManifest FCustomizableObjectCookPackageSplitter::ReportGenerationManifest(const UPackage* OwnerPackage, const UObject* OwnerObject)
+{
 	// All platforms should have the same resources
+	const UCustomizableObject* Object = CastChecked<UCustomizableObject>(OwnerObject);
 
 	const UModelResources* ModelResources = FindModelResources(*Object);
 	check(ModelResources);
