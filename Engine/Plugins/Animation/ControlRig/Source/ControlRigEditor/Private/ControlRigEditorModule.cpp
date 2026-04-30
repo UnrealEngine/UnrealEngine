@@ -77,6 +77,7 @@
 #include "LevelSequenceAnimSequenceLink.h"
 #include "Rigs/FKControlRig.h"
 #include "SBakeToControlRigDialog.h"
+#include "SModifyLevelSequenceLinkDialog.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
 #include "Units/Execution/RigUnit_DynamicHierarchy.h"
 #include "Widgets/SRigVMGraphPinVariableBinding.h"
@@ -1117,6 +1118,30 @@ TSharedRef< SWidget > FControlRigEditorModule::GenerateAnimationMenu(TWeakPtr<IA
 
 			);
 
+			FUIAction ModifyLinkSettingsAction(
+				FExecuteAction::CreateStatic(&FControlRigEditorModule::ModifyLevelSequenceLinkSettings, AnimSequence),
+				FCanExecuteAction::CreateLambda([AnimSequence]()
+					{
+						if (AnimSequence)
+						{
+							if (IInterface_AssetUserData* AnimAssetUserData = Cast< IInterface_AssetUserData >(AnimSequence))
+							{
+								UAnimSequenceLevelSequenceLink* AnimLevelLink = AnimAssetUserData->GetAssetUserData< UAnimSequenceLevelSequenceLink >();
+								if (AnimLevelLink)
+								{
+									ULevelSequence* LevelSequence = AnimLevelLink->ResolveLevelSequence();
+									if (LevelSequence)
+									{
+										return true;
+									}
+								}
+							}
+						}
+						return false;
+					}
+				)
+			);
+
 			FUIAction ToggleFilterAssetBySkeleton(
 				FExecuteAction::CreateLambda([this]()
 					{
@@ -1174,6 +1199,9 @@ TSharedRef< SWidget > FControlRigEditorModule::GenerateAnimationMenu(TWeakPtr<IA
 
 			MenuBuilder.AddMenuEntry(LOCTEXT("UnlinkLevelSequence", "Unlink Level Sequence"),
 				FText(), FSlateIcon(), UnLinkIt, NAME_None, EUserInterfaceActionType::Button);
+
+			MenuBuilder.AddMenuEntry(LOCTEXT("ModifyLevelSequenceLinkSettings", "Modify Existing Link Settings"),
+				FText(), FSlateIcon(), ModifyLinkSettingsAction, NAME_None, EUserInterfaceActionType::Button);
 
 		}
 	}
@@ -1515,7 +1543,79 @@ void FControlRigEditorModule::UnLinkLevelSequence(UAnimSequence* AnimSequence)
 	}
 }
 
-void FControlRigEditorModule::OpenLevelSequence(UAnimSequence* AnimSequence) 
+void FControlRigEditorModule::ModifyLevelSequenceLinkSettings(UAnimSequence* AnimSequence)
+{
+	if (IInterface_AssetUserData* AnimAssetUserData = Cast<IInterface_AssetUserData>(AnimSequence))
+	{
+		UAnimSequenceLevelSequenceLink* AnimLevelLink = AnimAssetUserData->GetAssetUserData<UAnimSequenceLevelSequenceLink>();
+		if (!AnimLevelLink)
+		{
+			return;
+		}
+		ULevelSequence* LevelSequence = AnimLevelLink->ResolveLevelSequence();
+		if (!LevelSequence)
+		{
+			return;
+		}
+		IInterface_AssetUserData* LSUserData = Cast<IInterface_AssetUserData>(LevelSequence);
+		if (!LSUserData)
+		{
+			return;
+		}
+		ULevelSequenceAnimSequenceLink* LevelAnimLink = LSUserData->GetAssetUserData<ULevelSequenceAnimSequenceLink>();
+		if (!LevelAnimLink)
+		{
+			return;
+		}
+
+		FLevelSequenceAnimSequenceLinkItem* FoundItem = nullptr;
+		for (FLevelSequenceAnimSequenceLinkItem& Item : LevelAnimLink->AnimSequenceLinks)
+		{
+			if (Item.ResolveAnimSequence() == AnimSequence)
+			{
+				FoundItem = &Item;
+				break;
+			}
+		}
+		if (!FoundItem)
+		{
+			return;
+		}
+
+		TWeakObjectPtr<UAnimSequence> WeakAnimSeq = AnimSequence;
+		TWeakObjectPtr<ULevelSequence> WeakLevelSeq = LevelSequence;
+		TWeakObjectPtr<ULevelSequenceAnimSequenceLink> WeakLevelAnimLink = LevelAnimLink;
+
+		FModifyLevelSequenceLinkDelegate Delegate;
+		Delegate.BindLambda([WeakAnimSeq, WeakLevelSeq, WeakLevelAnimLink](const FLevelSequenceAnimSequenceLinkItem& EditedItem)
+		{
+			if (!WeakAnimSeq.IsValid() || !WeakLevelSeq.IsValid() || !WeakLevelAnimLink.IsValid())
+			{
+				return;
+			}
+			const FScopedTransaction Transaction(LOCTEXT("ModifyLevelSequenceLinkSettings", "Modify Level Sequence Link Settings"));
+			WeakLevelSeq->Modify();
+			for (FLevelSequenceAnimSequenceLinkItem& Item : WeakLevelAnimLink->AnimSequenceLinks)
+			{
+				if (Item.ResolveAnimSequence() == WeakAnimSeq.Get())
+				{
+					const FGuid SavedGuid = Item.SkelTrackGuid;
+					const FSoftObjectPath SavedPath = Item.PathToAnimSequence;
+					Item = EditedItem;
+					Item.SkelTrackGuid = SavedGuid;
+					Item.PathToAnimSequence = SavedPath;
+					break;
+				}
+			}
+			WeakLevelSeq->MarkPackageDirty();
+		});
+
+		FSlateApplication::Get().DismissAllMenus();
+		ModifyLevelSequenceLinkDialog::ShowDialog(*FoundItem, MoveTemp(Delegate));
+	}
+}
+
+void FControlRigEditorModule::OpenLevelSequence(UAnimSequence* AnimSequence)
 {
 	if (IInterface_AssetUserData* AnimAssetUserData = Cast< IInterface_AssetUserData >(AnimSequence))
 	{
