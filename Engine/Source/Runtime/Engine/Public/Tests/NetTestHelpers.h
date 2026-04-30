@@ -117,6 +117,9 @@ private:
 	FScopedCVarOverrideInt RepGraphBandwidthThrottlingDisabled;
 	FScopedCVarOverrideInt RandomNetUpdateDelayDisabled;
 	FScopedCVarOverrideInt GameplayDebuggerDisabled;
+#if WITH_EDITOR
+	FScopedCVarOverrideInt ClientsShareAudioDevice;
+#endif
 
 	FDelegateHandle NetDriverCreatedHandle;
 };
