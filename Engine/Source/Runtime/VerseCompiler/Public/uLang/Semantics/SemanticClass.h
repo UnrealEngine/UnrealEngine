@@ -57,7 +57,34 @@ public:
 
     TArray<STypeVariableSubstitution> _TypeVariableSubstitutions;
 
-    TURefArray<CClass> _InstantiatedClasses;
+    struct Key final
+    {
+        const TArray<STypeVariableSubstitution>& _TypeVariableSubstitutions;
+
+        friend bool operator==(const Key& Left, const Key& Right)
+        {
+            return
+                Left._TypeVariableSubstitutions == Right._TypeVariableSubstitutions;
+        }
+
+        friend bool operator!=(const Key& Left, const Key& Right)
+        {
+            return
+                Left._TypeVariableSubstitutions != Right._TypeVariableSubstitutions;
+        }
+
+        friend bool operator<(const Key& Left, const Key& Right)
+        {
+            return Left._TypeVariableSubstitutions < Right._TypeVariableSubstitutions;
+        }
+    };
+
+    operator Key() const
+    {
+        return { _TypeVariableSubstitutions };
+    }
+
+    TURefSet<CClass, CClass::Key> _InstantiatedClasses;
 
     TUPtr<CClass> _OwnedNegativeClass;
 

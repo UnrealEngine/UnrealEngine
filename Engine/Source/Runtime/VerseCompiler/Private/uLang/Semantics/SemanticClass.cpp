@@ -614,20 +614,6 @@ const CNormalType& CInstantiatedClass::CreateNormalType() const
     return *_Class;
 }
 
-static CClass* FindInstantiatedClass(const TURefArray<CClass>& InstClasses, const TArray<STypeVariableSubstitution>& InstTypeVariables)
-{
-    auto Last = InstClasses.end();
-    auto I = uLang::FindIf(InstClasses.begin(), Last, [&](CClass* InstClass)
-    {
-        return InstClass->_TypeVariableSubstitutions == InstTypeVariables;
-    });
-    if (I == Last)
-    {
-        return nullptr;
-    }
-    return *I;
-}
-
 CClass* InstantiatePositiveClass(const CClass& Class, const TArray<STypeVariableSubstitution>& Substitutions)
 {
     if (Class.Definition()->_EnclosingScope.GetKind() != CScope::EKind::Function)
@@ -639,9 +625,8 @@ CClass* InstantiatePositiveClass(const CClass& Class, const TArray<STypeVariable
         Class._TypeVariableSubstitutions,
         Substitutions);
 
-    CClass* GeneralizedClass = Class._GeneralizedClass;
-    TURefArray<CClass>& InstClasses = GeneralizedClass->_InstantiatedClasses;
-    if (CClass* InstClass = FindInstantiatedClass(InstClasses, InstTypeVariables))
+    CClass* const GeneralizedClass = Class._GeneralizedClass;
+    if (CClass* const InstClass = GeneralizedClass->_InstantiatedClasses.Find(CClass::Key{ InstTypeVariables }))
     {
         return InstClass;
     }
@@ -655,7 +640,7 @@ CClass* InstantiatePositiveClass(const CClass& Class, const TArray<STypeVariable
         }
     }
 
-    int32_t I = InstClasses.AddNew(
+    int32_t I = GeneralizedClass->_InstantiatedClasses.AddNew(
         Class.GetParentScope(),
         Class._Definition,
         Class._StructOrClass,
@@ -664,7 +649,7 @@ CClass* InstantiatePositiveClass(const CClass& Class, const TArray<STypeVariable
         Class._ConstructorEffects,
         GeneralizedClass,
         Move(InstTypeVariables));
-    CClass* InstClass = InstClasses[I];
+    CClass* InstClass = GeneralizedClass->_InstantiatedClasses[I];
 
     Class.InstantiateMembers(*InstClass, *InstClass->_NegativeClass, *InstClass, Substitutions);
 

@@ -1224,6 +1224,29 @@ struct STypeVariableSubstitution
             Left._NegativeType == Right._NegativeType &&
             Left._PositiveType == Right._PositiveType;
     }
+
+    friend bool operator<(const STypeVariableSubstitution& Left, const STypeVariableSubstitution& Right)
+    {
+        if (Left._TypeVariable < Right._TypeVariable)
+        {
+            return true;
+        }
+        else if (Right._TypeVariable < Left._TypeVariable)
+        {
+            return false;
+        }
+
+        if (Left._NegativeType < Right._NegativeType)
+        {
+            return true;
+        }
+        else if (Right._NegativeType < Left._NegativeType)
+        {
+            return false;
+        }
+
+        return Left._PositiveType < Right._PositiveType;
+    }
 };
 
 struct SInstantiatedTypeVariable
