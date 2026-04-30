@@ -464,7 +464,7 @@ D3D12_GPU_DESCRIPTOR_HANDLE FD3D12DescriptorCache::BuildSRVTable(EShaderFrequenc
 			FD3D12RayTracingScene* RayTracingScene = SRV->GetRayTracingScene();
 			if (RayTracingScene)
 			{
-				RayTracingScene->UpdateResidency(Context);
+				RayTracingScene->UpdateResidency(Context, true);
 			}
 #endif
 		}
@@ -521,7 +521,7 @@ void FD3D12DescriptorCache::PrepareBindlessViews(EShaderFrequency ShaderStage, T
 			FD3D12RayTracingScene* RayTracingScene = SRV->GetRayTracingScene();
 			if (RayTracingScene)
 			{
-				RayTracingScene->UpdateResidency(Context);
+				RayTracingScene->UpdateResidency(Context, true);
 			}
 #endif
 		}
