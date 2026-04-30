@@ -224,10 +224,6 @@ public:
 	FOnGetRigElementTransform& OnGetRigElementTransform() { return OnGetRigElementTransformDelegate; }
 	FOnSetRigElementTransform& OnSetRigElementTransform() { return OnSetRigElementTransformDelegate; }
 
-	/** Direct Manipulation Delegates */
-	FSimpleDelegate& OnCycleDirectManipulationTargetNext() { return OnCycleDirectManipulationTargetNextDelegate; }
-	FSimpleDelegate& OnCycleDirectManipulationTargetPrev() { return OnCycleDirectManipulationTargetPrevDelegate; }
-
 	/** Context Menu Delegates */
 	FOnGetContextMenu& OnGetContextMenu() { return OnGetContextMenuDelegate; }
 	FNewMenuCommandsDelegate& OnContextMenuCommands() { return OnContextMenuCommandsDelegate; }
@@ -503,8 +499,6 @@ protected:
 
 	FOnGetRigElementTransform OnGetRigElementTransformDelegate;
 	FOnSetRigElementTransform OnSetRigElementTransformDelegate;
-	FSimpleDelegate OnCycleDirectManipulationTargetNextDelegate;
-	FSimpleDelegate OnCycleDirectManipulationTargetPrevDelegate;
 	FOnGetContextMenu OnGetContextMenuDelegate;
 	FNewMenuCommandsDelegate OnContextMenuCommandsDelegate;
 	FSimpleMulticastDelegate OnAnimSystemInitializedDelegate;

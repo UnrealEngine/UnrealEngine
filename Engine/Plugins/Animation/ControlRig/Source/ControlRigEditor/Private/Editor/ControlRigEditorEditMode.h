@@ -51,6 +51,18 @@ public:
 
 	// Elements which have been modified (e.g. controls moved)
 	TArray<FRigElementKey> ModifiedRigElements;
+
+	/** Direct Manipulation Delegates */
+	FSimpleDelegate& OnCycleDirectManipulationTargetNext() { return OnCycleDirectManipulationTargetNextDelegate; }
+	FSimpleDelegate& OnCycleDirectManipulationTargetPrev() { return OnCycleDirectManipulationTargetPrevDelegate; }
+	
+private:
+	/** Bind keyboard commands */
+	void BindEditorCommands() const;
+	
+	/** Direct Manipulation Delegates */
+	FSimpleDelegate OnCycleDirectManipulationTargetNextDelegate;
+	FSimpleDelegate OnCycleDirectManipulationTargetPrevDelegate;
 };
 
 class FModularRigEditorEditMode : public FControlRigEditorEditMode

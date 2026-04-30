@@ -6,7 +6,7 @@
 #include "AssetEditorModeManager.h"
 #include "ControlRig.h"
 #include "ControlRigBlueprintLegacy.h"
-#include "ControlRigGizmoActor.h"
+#include "ControlRigEditorCommands.h"
 #include "Preferences/PersonaOptions.h"
 #include "Settings/ControlRigSettings.h"
 #include "EditMode/ControlRigEditModeSettings.h"
@@ -15,6 +15,7 @@
 FControlRigEditorEditMode::FControlRigEditorEditMode()
 {
 	bShowControlsAsOverlay = IsControlsAsOverlayEnabled();
+	BindEditorCommands();
 }
 
 void FControlRigEditorEditMode::Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI)
@@ -360,4 +361,23 @@ void FControlRigEditorEditMode::ToggleDisplayAxesOnSelection()
 float FControlRigEditorEditMode::GetAxesOnSelectionScale() const
 {
 	return GetDefault<UControlRigEditorSettings>()->AxisScale;
+}
+
+void FControlRigEditorEditMode::BindEditorCommands() const
+{
+	const FControlRigEditorCommands& Commands = FControlRigEditorCommands::Get();
+	
+	CommandBindings->MapAction(
+		Commands.CycleDirectManipulationTargetNext,
+		FExecuteAction::CreateLambda([this]()
+		{
+			OnCycleDirectManipulationTargetNextDelegate.ExecuteIfBound();
+		}));
+	
+	CommandBindings->MapAction(
+		Commands.CycleDirectManipulationTargetPrev,
+		FExecuteAction::CreateLambda([this]()
+		{
+			OnCycleDirectManipulationTargetPrevDelegate.ExecuteIfBound();
+		}));
 }

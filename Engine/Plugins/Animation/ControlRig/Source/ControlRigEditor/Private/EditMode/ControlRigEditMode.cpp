@@ -3316,20 +3316,6 @@ void FControlRigEditMode::BindCommands()
 	CommandBindings->MapAction(
 		Commands.ToggleMotionTrails,
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::ToggleMotionTrails));
-
-	CommandBindings->MapAction(
-		Commands.CycleDirectManipulationTargetNext,
-		FExecuteAction::CreateLambda([this]()
-		{
-			OnCycleDirectManipulationTargetNextDelegate.ExecuteIfBound();
-		}));
-
-	CommandBindings->MapAction(
-		Commands.CycleDirectManipulationTargetPrev,
-		FExecuteAction::CreateLambda([this]()
-		{
-			OnCycleDirectManipulationTargetPrevDelegate.ExecuteIfBound();
-		}));
 }
 
 void FControlRigEditMode::IsolateLinkedAnimTracksForAllBindings(bool bIsolate)
