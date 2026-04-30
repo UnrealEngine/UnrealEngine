@@ -1,0 +1,66 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "UAF/AnimNodes/UAFBlendLayerNode.h"
+
+namespace UE::UAF
+{
+	FUAFAnimNodePtr FUAFBlendLayerNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+	{
+		return MakeAnimNode<FUAFBlendLayerNode>(Context, this);
+	}
+
+	FUAFBlendLayerNode::FUAFBlendLayerNode(FUAFAnimGraphUpdateContext& Context, const TNonNullPtr<const FUAFBlendLayerNodeData> InData)
+		: FUAFAnimNode(Context)
+		, Data(InData)
+	{
+		InitializeAs<FUAFBlendLayerNode>(Context);
+		
+		FUAFAnimNodePtr BaseChild = Data->BaseNode.IsValid()
+			? Data->BaseNode.Get()->CreateInstance(Context)
+			: nullptr;
+
+		FUAFAnimNodePtr LayerChild = Data->LayerNode.IsValid()
+			? Data->LayerNode.Get()->CreateInstance(Context)
+			: nullptr;
+		
+		AddChild(BaseChild);
+		AddChild(LayerChild);
+		
+		SetPostAnimOp(&AnimOp);
+
+		// Currently Blend option is not bindable. (There's no reason it has to be this way.)
+		AnimOp.SetBlendOption(Data->BlendOption);
+	}
+	
+	void FUAFBlendLayerNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
+	{
+		const float LayerNodeWeight = Data->LayerNodeWeight.GetValue(Context.GetVariablesOwner());
+	
+		UUAFBlendMask* BlendMask = Data->BlendMask.GetValue<UUAFBlendMask>(Context.GetVariablesOwner());
+		AnimOp.SetBlendMask(BlendMask);
+
+		AnimOp.SetLinearWeightB(LayerNodeWeight);
+	}
+	
+	void* FUAFBlendLayerNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
+	{
+		VisitorStack.Add(GetChildAt(BaseChildIndex));
+
+		return nullptr;
+	}
+
+#if UAF_TRACE_ENABLED
+	
+	FString FUAFBlendLayerNode::GetDebugName() const
+	{
+		static FString BlendLayerName("Blend Layer");
+    	return BlendLayerName;
+	}
+	
+    UStruct* FUAFBlendLayerNode::GetDebugStruct() const
+    {
+    	return FUAFBlendLayerNodeData::StaticStruct();
+    }
+    
+#endif // UAF_TRACE_ENABLED
+}
