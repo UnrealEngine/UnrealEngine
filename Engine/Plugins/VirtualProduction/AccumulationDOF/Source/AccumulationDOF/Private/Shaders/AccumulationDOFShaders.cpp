@@ -7,6 +7,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "PipelineStateCache.h"
 #include "PixelShaderUtils.h"
+#include "PostProcess/LensDistortion.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderTargetPool.h"
@@ -469,7 +470,8 @@ void InjectToSceneColor(
 	float OverscanFraction,
 	bool bDrawPreviewLabel,
 	bool bIsFrozen,
-	bool bApplyAspectFit
+	bool bApplyAspectFit,
+	const FLensDistortionLUT* LensDistortionLUT
 )
 {
 	check(AccumulatedRDG);
@@ -517,6 +519,19 @@ void InjectToSceneColor(
 	PassParameters->bDrawPreviewLabel = bDrawPreviewLabel ? 1u : 0u;
 	PassParameters->bIsFrozen = bIsFrozen ? 1u : 0u;
 	PassParameters->bApplyAspectFit = bApplyAspectFit ? 1u : 0u;
+
+	// Lens distortion LUT. When non-null and IsEnabled(), the inject shader
+	// applies the undistorting displacement so distortion shows through ADOF inject paths
+	// that bypass the engine's normal LUT consumer (TSR).
+
+	const bool bApplyLensDistortion = (LensDistortionLUT != nullptr) && LensDistortionLUT->IsEnabled();
+
+	PassParameters->bApplyLensDistortion = bApplyLensDistortion ? 1u : 0u;
+	PassParameters->UndistortingDisplacementTexture = bApplyLensDistortion
+		? LensDistortionLUT->UndistortingDisplacementTexture
+		: GSystemTextures.GetBlackDummy(GraphBuilder);
+
+	PassParameters->UndistortingDisplacementSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
 	// MiniFont texture for preview label text rendering
 	PassParameters->MiniFontTexture = GSystemTextures.AsciiTexture ? GSystemTextures.AsciiTexture->GetRHI() : GSystemTextures.WhiteDummy->GetRHI();
