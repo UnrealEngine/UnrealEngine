@@ -8,7 +8,6 @@
 #include "Chaos/PBDSoftsSolverParticles.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
 #include "Chaos/PBDStiffness.h"
-#include "Chaos/Deformable/DeformableDebugDraw.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "ChaosStats.h"
 
@@ -77,31 +76,6 @@ namespace Chaos::Softs
 
 		// Return the damping input values used by the constraint
 		FSolverVec2 GetDamping() const { return Damping.GetWeightedValue(); }
-
-#if CHAOS_DEBUG_DRAW
-		void DebugDraw(
-			const FSolverParticlesRange& Particles,
-			const TConstArrayView<FSolverVec3>& InAnimationPositions,
-			Chaos::IDebugDrawInterface& Draw,
-			const FDeformableDebugDrawParams& Params) const
-		{
-			const FSolverVec2 StiffnessRange = Stiffness.GetWeightedValue();
-			const FSolverReal StiffnessOffset = StiffnessRange[0];
-			const FSolverReal StiffnessDelta = StiffnessRange[1] - StiffnessRange[0];
-			static const FLinearColor BaseColor = FLinearColor(FColor::Cyan);
-
-			for (int32 ParticleIndex = 0; ParticleIndex < Particles.Size(); ++ParticleIndex)
-			{
-				if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, ParticleIndex))
-				{
-					continue;
-				}
-				const FSolverReal StiffnessValue = StiffnessOffset + Stiffness[ParticleIndex] * StiffnessDelta;
-				Draw.SetColor(BaseColor * StiffnessValue);
-				Draw.DrawLine(DeformableDebugDraw::GetWorldPosition(Params, FVector(InAnimationPositions[ParticleIndex])), DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.P(ParticleIndex))));
-			}
-		}
-#endif
 
 		void SetProperties(
 			const FCollectionPropertyConstFacade& PropertyCollection,

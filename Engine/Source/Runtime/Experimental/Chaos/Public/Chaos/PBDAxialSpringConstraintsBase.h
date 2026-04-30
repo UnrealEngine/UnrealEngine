@@ -7,7 +7,6 @@
 #include "Chaos/PBDSoftsSolverParticles.h"
 #include "Chaos/PBDStiffness.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
-#include "Chaos/Deformable/DeformableDebugDraw.h"
 #include "Containers/Array.h"
 
 namespace Chaos::Softs
@@ -81,22 +80,6 @@ public:
 
 	const TArray<TVec3<int32>>& GetConstraints() const { return Constraints; }
 	const TArray<FSolverReal>& GetBarys() const { return Barys; }
-
-#if CHAOS_DEBUG_DRAW
-	void DebugDraw(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const
-	{
-		Draw.SetColor(DeformableDebugDraw::DynamicColor);
-		for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
-		{
-			const TVec3<int32>& Constraint = Constraints[ConstraintIndex];
-			if (!DeformableDebugDrawFilter::ShouldDrawElement(Params.Filter, Constraint[0], Constraint[1], Constraint[2]))
-			{
-				continue;
-			}
-			DeformableDebugDraw::DrawWireTriangle(Draw, DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[0]))), DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[1]))), DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[2]))));
-		}
-	}
-#endif
 
 	void ResetRestLengths(const TConstArrayView<FSolverVec3>& Positions)
 	{

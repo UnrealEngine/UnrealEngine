@@ -185,21 +185,4 @@ namespace Chaos::Softs
 	}
 	template CHAOS_API void FPBDBendingConstraintsBase::Init(const FSolverParticles& InParticles);
 	template CHAOS_API void FPBDBendingConstraintsBase::Init(const FSolverParticlesRange& InParticles);
-#if CHAOS_DEBUG_DRAW
-void FPBDBendingConstraintsBase::DebugDraw(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const
-{
-	Draw.SetColor(DeformableDebugDraw::DynamicColor);
-	for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
-	{
-		const TVec4<int32>& Constraint = Constraints[ConstraintIndex];
-		if (!DeformableDebugDrawFilter::ShouldDrawEdge(Params.Filter, Constraint[0], Constraint[1]))
-		{
-			continue;
-		}
-		// Draw the shared edge (first two indices)
-		Draw.DrawLine(DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[0]))), DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[1]))));
-	}
-}
-#endif // CHAOS_DEBUG_DRAW
-
 }  // End namespace Chaos::Softs

@@ -4,7 +4,6 @@
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
-#include "Chaos/Deformable/DeformableDebugDraw.h"
 #include "Chaos/Utilities.h"
 #include "Containers/Array.h"
 
@@ -119,10 +118,6 @@ public:
 	* @param Threshold edge ratio threshold to trigger detection.
 	*/
 	CHAOS_API TArray<TVec2<int32>> GetExtremelyDeformedEdges(TConstArrayView<Softs::FSolverVec3> Positions) const;
-
-#if CHAOS_DEBUG_DRAW
-	CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const;
-#endif
 
 	/**
 	* Returns edges that are deformed above threshold compared to reference positions.

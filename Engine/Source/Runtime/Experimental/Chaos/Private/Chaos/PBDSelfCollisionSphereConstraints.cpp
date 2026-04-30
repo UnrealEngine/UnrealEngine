@@ -156,37 +156,6 @@ namespace Chaos::Softs
 			Stiffness = (FSolverReal)FMath::Clamp(GetSelfCollisionSphereStiffness(PropertyCollection), 0.f, 1.f);
 		}
 	}
-#if CHAOS_DEBUG_DRAW
-void FPBDSelfCollisionSphereConstraintsBase::DebugDraw(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const
-{
-	static const FLinearColor ConstraintColor(0.1f, 0.05f, 0.f);
-	Draw.SetColor(ConstraintColor);
-	for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
-	{
-		const TVec2<int32>& Constraint = Constraints[ConstraintIndex];
-		if (!DeformableDebugDrawFilter::ShouldDrawEdge(Params.Filter, Constraint[0], Constraint[1]))
-		{
-			continue;
-		}
-		Draw.DrawLine(DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[0]))), DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[1]))));
-	}
-
-	if (VertexSetNoOffset)
-	{
-		Draw.SetColor(FLinearColor(FColor::Orange));
-		const double SphereRadius = (double)Radius * Params.LocalSpaceScale;
-		for (const int32 VertexIndex : *VertexSetNoOffset)
-		{
-			if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, VertexIndex))
-			{
-				continue;
-			}
-			DeformableDebugDraw::DrawWireSphere(Draw, DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(VertexIndex))), SphereRadius, 6);
-		}
-	}
-}
-#endif // CHAOS_DEBUG_DRAW
-
 }  // End namespace Chaos::Softs
 
 #endif

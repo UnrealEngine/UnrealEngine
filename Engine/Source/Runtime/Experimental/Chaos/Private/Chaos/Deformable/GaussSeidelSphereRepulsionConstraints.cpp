@@ -5,9 +5,8 @@
 namespace Chaos::Softs
 {
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FGaussSeidelParticleSphereRepulsionConstraints::FGaussSeidelParticleSphereRepulsionConstraints(FSolverReal InRadius, FSolverReal InStiffness, const FSolverParticles& InParticles, const FDeformableXPBDWeightedSpringConstraintParams& InParams)
-	: Radius(InRadius), Stiffness(InStiffness)
+	: Radius(InRadius), Stiffness(InStiffness), DebugDrawParams(InParams)
 {
 	const TArrayCollectionArray<FPAndInvM>& PAndInvM = InParticles.GetPAndInvM();
 	ReferencePositions.SetNum(PAndInvM.Num());
@@ -16,7 +15,6 @@ FGaussSeidelParticleSphereRepulsionConstraints::FGaussSeidelParticleSphereRepuls
 		ReferencePositions[Index] = PAndInvM[Index].P;
 	}
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FGaussSeidelParticleSphereRepulsionConstraints::AddSphereRepulsionResidualAndHessian(const FSolverParticlesRange& InParticles, const int32 ConstraintIndex, const int32 LocalIndex, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
 {
@@ -45,8 +43,8 @@ void FGaussSeidelParticleSphereRepulsionConstraints::VisualizeAllBindings(const 
 		const FVector3d SourcePos = DoubleVert(InParticles.P(Constraints[I][0]));
 		const FVector3d TargetPos = DoubleVert(InParticles.P(Constraints[I][1]));
 
-		const float ParticleThickness = 20.f;
-		const float LineThickness = 5.f;
+		const float ParticleThickness = DebugDrawParams.DebugParticleWidth;
+		const float LineThickness = DebugDrawParams.DebugLineWidth;
 
 		Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(SourcePos, FColor::Red, false, Dt, 0, ParticleThickness);
 		Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(TargetPos, FColor::Red, false, Dt, 0, ParticleThickness);
@@ -57,6 +55,10 @@ void FGaussSeidelParticleSphereRepulsionConstraints::VisualizeAllBindings(const 
 
 void FGaussSeidelParticleSphereRepulsionConstraints::Init(const FSolverParticles& InParticles, const FSolverReal Dt) const
 {
+	if (DebugDrawParams.bVisualizeBindings)
+	{
+		VisualizeAllBindings(InParticles, Dt);
+	}
 }
 
 void FGaussSeidelParticleSphereRepulsionConstraints::UpdateSphereRepulsionConstraints(const FSolverParticles& Particles, const TArray<int32>& SurfaceVertices, const TArray<int32>& ComponentIndex)

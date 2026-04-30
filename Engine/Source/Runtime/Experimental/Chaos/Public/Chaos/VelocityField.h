@@ -8,7 +8,6 @@
 #include "Chaos/TriangleMesh.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Chaos/PBDFlatWeightMap.h"
-#include "Chaos/Deformable/DeformableDebugDraw.h"
 
 namespace Chaos::Softs
 {
@@ -193,16 +192,6 @@ public:
 
 	TConstArrayView<TVector<int32, 3>> GetElements() const { return TConstArrayView<TVector<int32, 3>>(Elements); }
 	TConstArrayView<FSolverVec3> GetForces() const { return TConstArrayView<FSolverVec3>(Forces); }
-
-#if CHAOS_DEBUG_DRAW
-	CHAOS_API void DebugDraw(
-		const TConstArrayView<FSolverVec3>& Positions,
-		const TConstArrayView<FSolverVec3>& Velocities,
-		const TConstArrayView<FSolverReal>& InvMasses,
-		FSolverReal ForceScale,
-		Chaos::IDebugDrawInterface& Draw,
-		const FDeformableDebugDrawParams& Params) const;
-#endif
 
 	// This method is currently used for debug drawing.
 	CHAOS_API FSolverVec3 CalculateForce(const TConstArrayView<FSolverVec3>& Xs, const TConstArrayView<FSolverVec3>& Vs, int32 ElementIndex) const;

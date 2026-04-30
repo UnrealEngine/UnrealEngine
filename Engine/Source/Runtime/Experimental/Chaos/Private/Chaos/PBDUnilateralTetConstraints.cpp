@@ -248,34 +248,4 @@ namespace Chaos::Softs
 		}
 		return ResultVolumes;
 	}
-#if CHAOS_DEBUG_DRAW
-void FPBDUnilateralTetConstraints::DebugDraw(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const
-{
-	static const FLinearColor ActiveColor = FLinearColor(FColor::Turquoise);
-	static const FLinearColor InactiveColor = FLinearColor(FColor::Silver);
-
-	for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
-	{
-		const TVec4<int32>& Constraint = Constraints[ConstraintIndex];
-		if (!DeformableDebugDrawFilter::ShouldDrawElement(Params.Filter, Constraint[0], Constraint[1], Constraint[2], Constraint[3]))
-		{
-			continue;
-		}
-		const FVector P1 = DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[0])));
-		const FVector P2 = DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[1])));
-		const FVector P3 = DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[2])));
-		const FVector P4 = DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(Constraint[3])));
-
-		// Closest point on triangle P2P3P4 to P1
-		const FVector ClosestPoint = FMath::ClosestPointOnTriangleToPoint(P1, P2, P3, P4);
-
-		const bool bIsActive = ConstraintIsActive.IsValidIndex(ConstraintIndex) && ConstraintIsActive[ConstraintIndex];
-		Draw.SetColor(bIsActive ? ActiveColor : InactiveColor);
-		Draw.DrawLine(P1, ClosestPoint);
-		Draw.DrawPoint(P1);
-		Draw.DrawPoint(ClosestPoint);
-	}
-}
-#endif // CHAOS_DEBUG_DRAW
-
 } // End namespace Chaos::Softs

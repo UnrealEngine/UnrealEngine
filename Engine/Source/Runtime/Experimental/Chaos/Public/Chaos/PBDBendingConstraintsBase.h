@@ -6,7 +6,6 @@
 #include "Chaos/SoftsSolverParticlesRange.h"
 #include "Chaos/PBDStiffness.h"
 #include "Chaos/ParticleRule.h"
-#include "Chaos/Deformable/DeformableDebugDraw.h"
 #include "Containers/StaticArray.h"
 
 namespace Chaos::Softs
@@ -295,10 +294,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	const TArray<FSolverReal>& GetRestAngles() const { return RestAngles; }
 	const TArray<TVec4<int32>>& GetConstraints() const { return Constraints; }
 	const TArray<bool>& GetIsBuckled() const { return IsBuckled; }
-
-#if CHAOS_DEBUG_DRAW
-	CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const;
-#endif
 
 protected:
 	template<class TNum>

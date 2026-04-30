@@ -8,7 +8,6 @@
 #include "Chaos/PBDSoftsSolverParticles.h"
 #include "Chaos/PBDFlatWeightMap.h"
 #include "Chaos/PBDWeightMap.h"
-#include "Chaos/Deformable/DeformableDebugDraw.h"
 #include "Chaos/PBDPlanarConstraints.h"
 #include "Chaos/SoftsSolverCollisionParticles.h"
 #include "Chaos/SoftsSolverCollisionParticlesRange.h"
@@ -137,11 +136,6 @@ public:
 	{
 		return InnerCollisionThickness.GetValue(ParticleIndex);
 	}
-
-#if CHAOS_DEBUG_DRAW
-	CHAOS_API void DebugDrawClothCollisionThickness(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const;
-	CHAOS_API void DebugDrawInnerCollisionThickness(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const;
-#endif
 
 private:
 
