@@ -14824,8 +14824,8 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 	EnvironmentDefines->UsedSceneTextures = MaterialCompilationOutput.UsedSceneTextures;
 	EnvironmentDefines->bUsesEyeAdaptation = MaterialCompilationOutput.bUsesEyeAdaptation;
 	EnvironmentDefines->bVirtualTextureOutput = MaterialCompilationOutput.bHasRuntimeVirtualTextureOutputNode;
-	EnvironmentDefines->bUsesPerInstanceCustomData = MaterialCompilationOutput.bUsesPerInstanceCustomData && Material->IsUsedWithInstancedStaticMeshes();
-	EnvironmentDefines->bUsesPerInstanceRandomPS = bUsesPerInstanceRandomPS && Material->IsUsedWithInstancedStaticMeshes();
+	EnvironmentDefines->bUsesPerInstanceCustomData = MaterialCompilationOutput.bUsesPerInstanceCustomData && (Material->IsUsedWithInstancedStaticMeshes() || Material->IsUsedWithInstancedSkinnedMesh());
+	EnvironmentDefines->bUsesPerInstanceRandomPS = bUsesPerInstanceRandomPS && (Material->IsUsedWithInstancedStaticMeshes() || Material->IsUsedWithInstancedSkinnedMesh());
 	EnvironmentDefines->bUsesPerInstanceFadeAmount = bUsesPerInstanceFadeAmount && Material->IsUsedWithInstancedStaticMeshes();
 	EnvironmentDefines->bUsesVertexInterpolator = MaterialCompilationOutput.bUsesVertexInterpolator;
 	EnvironmentDefines->bUsesSkyAtmosphere = bUsesSkyAtmosphere;
