@@ -202,6 +202,9 @@ namespace UE::Audio::Insights
 
 		TDeviceDataMapTraceProvider(FName InName)
 			: FTraceProviderBase(InName)
+#if WITH_EDITOR
+			, bIsTraceActive(FTraceAuxiliary::IsConnected())
+#endif // WITH_EDITOR
 		{
 			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(*InName.ToString(), 0.0f, [this](float DeltaTime)
 			{
