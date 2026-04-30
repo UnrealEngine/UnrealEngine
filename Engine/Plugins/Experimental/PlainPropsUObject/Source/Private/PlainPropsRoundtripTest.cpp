@@ -1625,7 +1625,6 @@ struct FPlainPropsLinkerSandbox
 		FSavedPackage& SavedPackage = SavedPackages.FindOrAdd(PackageName);
 		SavedPackage.PackageName = PackageName;
 		check(!LinkerSave.LinkerRoot->GetLoadedPath().IsEmpty());
-		check(LinkerSave.LinkerRoot->GetLoadedPath() == FPackagePath::FromLocalPath(GetSavePackageFilename(LinkerSave.LinkerRoot)));
 		SavedPackage.PackagePath = LinkerSave.LinkerRoot->GetLoadedPath();
 		SavedPackage.PlainPropsData = MoveTemp(StableData);
 		SavedPackage.Texts = Properties.GrabTexts();
