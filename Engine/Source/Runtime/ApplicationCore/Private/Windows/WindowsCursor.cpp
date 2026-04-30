@@ -286,7 +286,7 @@ static TOptional<RECT> ClipBounds;
 
 static void HandleDynamicClipTask(const TOptional<RECT>& InClipBounds)
 {
-	bool bAllowClip = ClipBounds.IsSet();
+	bool bAllowClip = InClipBounds.IsSet();
 	if (bAllowClip)
 	{
 		static const DWORD ProcessId = GetCurrentProcessId();
@@ -298,14 +298,14 @@ static void HandleDynamicClipTask(const TOptional<RECT>& InClipBounds)
 			RECT WindowRect;
 			if (GetWindowRect(hWnd, &WindowRect))
 			{
-				const RECT& ClipRect = ClipBounds.GetValue();
+				const RECT& ClipRect = InClipBounds.GetValue();
 				bAllowClip =
 					(FMath::Max(WindowRect.left, ClipRect.left) < FMath::Min(WindowRect.right, ClipRect.right)) &&
 					(FMath::Max(WindowRect.top, ClipRect.top) < FMath::Min(WindowRect.bottom, ClipRect.bottom));
 			}
 		}
 	}
-	::ClipCursor(bAllowClip ? &ClipBounds.GetValue() : nullptr);
+	::ClipCursor(bAllowClip ? &InClipBounds.GetValue() : nullptr);
 }
 
 static void HandleDynamicClip()
