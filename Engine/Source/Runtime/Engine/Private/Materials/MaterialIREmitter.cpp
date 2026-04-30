@@ -283,24 +283,51 @@ static FName SlowFindInputName(UMaterialExpression* Expression, const FExpressio
 
 /*------------------------------------- FValueRef --------------------------------------*/
 
-static inline bool IsAnyNotValid()
+// Helpers for the standard FEmitter argument propagation invariant: an emitter API
+// taking FValueRef arguments returns null when any required argument is null, and
+// poison when any argument is poison. Use them at the start of every public API:
+//
+//    if (IsAnyNull(A, B, C))    return {};
+//    if (IsAnyPoison(A, B, C))  return FPoison::Get();
+//
+// Null wins over poison: a missing argument means the caller has no data to act on,
+// so the result is also missing rather than poisoned. Forward poison via FPoison::Get()
+// rather than FEmitter::Poison() so we don't retrigger the poison-debug-break for what
+// is just propagation of an upstream error.
+
+// Returns whether any of the values is null.
+template <typename... TArgs>
+static bool IsAnyNull(TArgs... Args)
 {
-	return false;
+	return ((!FValueRef{ Args }) || ...);
 }
 
-// Returns whether any of the values is invalid (null or poison).
-template <typename... TTail>
-static bool IsAnyNotValid(FValueRef Head, TTail... Tail)
-{
-	return !Head.IsValid() || IsAnyNotValid(Tail...);
-}
-
-// Returns whether any of the values is invalid (null or poison).
-static inline bool IsAnyNotValid(TConstArrayView<FValueRef> Values)
+// Returns whether any of the values is null.
+static inline bool IsAnyNull(TConstArrayView<FValueRef> Values)
 {
 	for (FValueRef Value : Values)
 	{
-		if (!Value.IsValid())
+		if (!Value)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// Returns whether any of the values holds a poison value.
+template <typename... TArgs>
+static bool IsAnyPoison(TArgs... Args)
+{
+	return (FValueRef{ Args }.IsPoison() || ...);
+}
+
+// Returns whether any of the values holds a poison value.
+static inline bool IsAnyPoison(TConstArrayView<FValueRef> Values)
+{
+	for (FValueRef Value : Values)
+	{
+		if (Value.IsPoison())
 		{
 			return true;
 		}
@@ -1217,6 +1244,11 @@ FValueRef FEmitter::MaterialParameterCollection(UMaterialParameterCollection* Co
 
 FValueRef FEmitter::NamedPrimitiveUniform(FName Name, FValueRef DefaultConstant)
 {
+	if (IsAnyNull(DefaultConstant) || IsAnyPoison(DefaultConstant))
+	{
+		return DefaultConstant;
+	}
+
 	if (!DefaultConstant->Type.AsPrimitive())
 	{
 		Error(TEXT("Default value must have primitive type."));
@@ -1351,6 +1383,11 @@ FValueRef FEmitter::PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FVa
 		TEXT("Preshader opcode (0x%X) not supported for parameters in new material translator"), (int32)Opcode
 	);
 
+	if (IsAnyNull(SourceParameter) || IsAnyPoison(SourceParameter))
+	{
+		return SourceParameter;
+	}
+
 	UObject* SourceParameterTexture = SourceParameter->GetTextureObject();
 	if (!SourceParameterTexture)
 	{
@@ -1477,8 +1514,8 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 		}
 	}
 
-	// Avoid work if some error occurred.
-	if (IsInvalid() || IsAnyNotValid(Args))
+	// Avoid work if some error occurred or any argument is null/poison.
+	if (IsInvalid() || IsAnyNull(Args) || IsAnyPoison(Args))
 	{
 		return;
 	}
@@ -1540,6 +1577,15 @@ static void InvalidVectorConstructionError(FEmitter& Em, int32 DesiredVectorDime
 
 FValueRef FEmitter::Vector2(FValueRef X, FValueRef Y)
 {
+	if (IsAnyNull(X, Y))
+	{
+		return {};
+	}
+	if (IsAnyPoison(X, Y))
+	{
+		return FPoison::Get();
+	}
+
 	// Vector2 has only one constructor from two scalars, for better error reporting, check arguments are scalars first.
 	X = CheckIsScalar(X);
 	Y = CheckIsScalar(Y);
@@ -1555,6 +1601,16 @@ FValueRef FEmitter::Vector2(FValueRef X, FValueRef Y)
 
 FValueRef FEmitter::Vector3(FValueRef A, FValueRef B, FValueRef C)
 {
+	// A and B are always required; C is optional (a null C means the caller assembled the vector from A and B alone).
+	if (IsAnyNull(A, B))
+	{
+		return {};
+	}
+	if (IsAnyPoison(A, B, C))
+	{
+		return FPoison::Get();
+	}
+
 	FValueRef Result = Vector(A, B, C);
 	if (Result.IsValid() && Result->Type.AsPrimitive()->NumComponents() != 3)
 	{
@@ -1566,6 +1622,16 @@ FValueRef FEmitter::Vector3(FValueRef A, FValueRef B, FValueRef C)
 
 FValueRef FEmitter::Vector4(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 {
+	// A and B are always required; C and D are optional (a null arg means "absent").
+	if (IsAnyNull(A, B))
+	{
+		return {};
+	}
+	if (IsAnyPoison(A, B, C, D))
+	{
+		return FPoison::Get();
+	}
+
 	FValueRef Result = Vector(A, B, C, D);
 	if (Result.IsValid() && Result->Type.AsPrimitive()->NumComponents() != 4)
 	{
@@ -1578,6 +1644,16 @@ FValueRef FEmitter::Vector4(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 FValueRef FEmitter::Vector(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 {
 	check(!D || C); // If D is provided, then C must be provided too.
+
+	// A and B are required; C and D are optional and a null arg means "absent".
+	if (IsAnyNull(A, B))
+	{
+		return {};
+	}
+	if (IsAnyPoison(A, B, C, D))
+	{
+		return FPoison::Get();
+	}
 
 	// Push a StageSwitch up through the vector construction so each recursive Vector call
 	// operates on primitive arms. Non-switch args are shared across the per-stage calls.
@@ -3247,9 +3323,14 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 		return Transpose(A);
 	}
 
-	if (!A.IsValid() || (B && !B.IsValid()) || (C && !C.IsValid()))
+	// A is always required. B is required for binary/ternary operators. C is required for ternary operators.
+	if (IsAnyNull(A) || (IsBinaryOperator(Op) && IsAnyNull(B)) || (IsTernaryOperator(Op) && IsAnyNull(B, C)))
 	{
-		return Poison();
+		return {};
+	}
+	if (IsAnyPoison(A, B, C))
+	{
+		return FPoison::Get();
 	}
 
 	// Push a StageSwitch up through the operator so each recursive Operator call operates on
@@ -3303,9 +3384,13 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 
 FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 {
-	if (IsAnyNotValid(Condition, True, False))
+	if (IsAnyNull(Condition, True, False))
 	{
-		return Poison();
+		return {};
+	}
+	if (IsAnyPoison(Condition, True, False))
+	{
+		return FPoison::Get();
 	}
 
 	// Condition must be of type bool
@@ -3967,11 +4052,15 @@ FValueRef FEmitter::Nop(FValueRef Arg)
 
 FValueRef FEmitter::SideEffect(FValueRef InPassthroughValue, FValueRef InSideEffectValue)
 {
-	if (IsAnyNotValid(InPassthroughValue, InSideEffectValue))
+	if (IsAnyNull(InPassthroughValue, InSideEffectValue))
 	{
-		return InPassthroughValue;
+		return {};
 	}
-	
+	if (IsAnyPoison(InPassthroughValue, InSideEffectValue))
+	{
+		return FPoison::Get();
+	}
+
 	// Only accept void side effects.
 	CheckTypeIsKind(InSideEffectValue, ETypeKind::Void);
 
@@ -4042,13 +4131,9 @@ static FValueRef VTPageTableLoadFromSamplerSource(FEmitter& Em, FValueRef Textur
 }
 
 // Cast the given texture coordinate to the type necessary for sampling given texture.
+// Texture and TexCoord must both be valid; callers check first via IsAnyNull / IsAnyPoison.
 static void CastTexCoord(FEmitter& Em, FValueRef Texture, FValueRef& TexCoord)
 {
-	if (IsAnyNotValid(Texture, TexCoord))
-	{
-		return;
-	}
-
 	MIR::ETypeKind Kind = Texture->Type.GetKind();
 	if (Kind == MIR::ETypeKind::TextureCube || Kind == MIR::ETypeKind::Texture2DArray || Kind == MIR::ETypeKind::TextureCubeArray || Kind == MIR::ETypeKind::Texture3D)
 	{
@@ -4064,12 +4149,22 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 {
 	check(GatherMode >= ETextureReadMode::GatherRed && GatherMode <= ETextureReadMode::GatherAlpha);
 
-	// Cast the texture coordinate to the type necessary for sampling given texture.
-	CastTexCoord(*this, Texture, TexCoord);
-	
-	if (IsAnyNotValid(Texture, TexCoord))
+	if (IsAnyNull(Texture, TexCoord))
 	{
-		return Poison();
+		return {};
+	}
+	if (IsAnyPoison(Texture, TexCoord))
+	{
+		return FPoison::Get();
+	}
+
+	// Cast the texture coordinate to the type necessary for sampling given texture. Texture is unchanged;
+	// only TexCoord can be turned into poison if the cast fails.
+	CastTexCoord(*this, Texture, TexCoord);
+
+	if (IsAnyPoison(TexCoord))
+	{
+		return FPoison::Get();
 	}
 
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
@@ -4091,12 +4186,22 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 
 FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
-	// Cast the texture coordinate to the type necessary for sampling given texture.
-	CastTexCoord(*this, Texture, TexCoord);
-	
-	if (IsAnyNotValid(Texture, TexCoord))
+	if (IsAnyNull(Texture, TexCoord))
 	{
-		return Poison();
+		return {};
+	}
+	if (IsAnyPoison(Texture, TexCoord))
+	{
+		return FPoison::Get();
+	}
+
+	// Cast the texture coordinate to the type necessary for sampling given texture. Texture is unchanged;
+	// only TexCoord can be turned into poison if the cast fails.
+	CastTexCoord(*this, Texture, TexCoord);
+
+	if (IsAnyPoison(TexCoord))
+	{
+		return FPoison::Get();
 	}
 
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
@@ -4161,12 +4266,21 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 
 FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FValueRef MipLevel, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
+	if (IsAnyNull(Texture, TexCoord, MipLevel))
+	{
+		return {};
+	}
+	if (IsAnyPoison(Texture, TexCoord, MipLevel))
+	{
+		return FPoison::Get();
+	}
+
 	// Cast the texture coordinate to the type necessary for sampling given texture.
 	CastTexCoord(*this, Texture, TexCoord);
-	
-	if (IsAnyNotValid(Texture, TexCoord))
+
+	if (IsAnyPoison(TexCoord))
 	{
-		return Poison();
+		return FPoison::Get();
 	}
 
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
@@ -4194,12 +4308,21 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 
 FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
+	if (IsAnyNull(Texture, TexCoord, MipBias))
+	{
+		return {};
+	}
+	if (IsAnyPoison(Texture, TexCoord, MipBias))
+	{
+		return FPoison::Get();
+	}
+
 	// Cast the texture coordinate to the type necessary for sampling given texture.
 	CastTexCoord(*this, Texture, TexCoord);
-	
-	if (IsAnyNotValid(Texture, TexCoord))
+
+	if (IsAnyPoison(TexCoord))
 	{
-		return Poison();
+		return FPoison::Get();
 	}
 
 	if (bAutomaticViewMipBias)
@@ -4248,12 +4371,21 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 
 FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
+	if (IsAnyNull(Texture, TexCoord, TexCoordDdx, TexCoordDdy))
+	{
+		return {};
+	}
+	if (IsAnyPoison(Texture, TexCoord, TexCoordDdx, TexCoordDdy))
+	{
+		return FPoison::Get();
+	}
+
 	// Cast the texture coordinate to the type necessary for sampling given texture.
 	CastTexCoord(*this, Texture, TexCoord);
-	
-	if (IsAnyNotValid(Texture, TexCoord))
+
+	if (IsAnyPoison(TexCoord))
 	{
-		return Poison();
+		return FPoison::Get();
 	}
 
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
@@ -4877,6 +5009,15 @@ FValueRef FEmitter::Call(FFunction* Function, TConstArrayView<FValueRef> InputAr
 		return Poison();
 	}
 
+	if (IsAnyNull(InputArguments))
+	{
+		return {};
+	}
+	if (IsAnyPoison(InputArguments))
+	{
+		return FPoison::Get();
+	}
+
 	FCall Call = MakePrototype<FCall>(Function->ReturnType);
 	Call.Function = Function;
 	Call.NumArguments = InputArguments.Num();
@@ -4891,9 +5032,9 @@ FValueRef FEmitter::Call(FFunction* Function, TConstArrayView<FValueRef> InputAr
 
 FValueRef FEmitter::CallParameterOutput(FValueRef InCall, uint32 ParameterIndex)
 {
-	if (IsAnyNotValid(InCall))
+	if (IsAnyNull(InCall) || IsAnyPoison(InCall))
 	{
-		return InCall.ToPoison();
+		return InCall;
 	}
 
 	FCall* Call = InCall->As<FCall>();
@@ -4925,6 +5066,15 @@ FValueRef FEmitter::SubstrateDefaultSlab()
 
 FValueRef FEmitter::SubstratePromoteToOperator(FValueRef SubstrateData, FValueRef OperatorIndex, FValueRef BSDFIndex, FValueRef LayerDepth, FValueRef bIsBottom)
 {
+	if (IsAnyNull(SubstrateData, OperatorIndex, BSDFIndex, LayerDepth, bIsBottom))
+	{
+		return {};
+	}
+	if (IsAnyPoison(SubstrateData, OperatorIndex, BSDFIndex, LayerDepth, bIsBottom))
+	{
+		return FPoison::Get();
+	}
+
 	FSubstratePromoteToOperator Prototype = MakePrototype<FSubstratePromoteToOperator>(FType::MakeSubstrateData());
 	Prototype.SubstrateDataInput = SubstrateData;
 	Prototype.OperatorIndex = OperatorIndex;
@@ -5027,6 +5177,15 @@ FValueRef FEmitter::SubstrateToon(const FSubstrateToonDesc& Desc)
 
 FValueRef FEmitter::SubstrateHorizontalMixing(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves)
 {
+	if (IsAnyNull(Background, Foreground, Mix, OperatorIndex, MaxDistanceFromLeaves))
+	{
+		return {};
+	}
+	if (IsAnyPoison(Background, Foreground, Mix, OperatorIndex, MaxDistanceFromLeaves))
+	{
+		return FPoison::Get();
+	}
+
 	FSubstrateHorizontalMixing Prototype = MakePrototype<FSubstrateHorizontalMixing>(FType::MakeSubstrateData());
 	Prototype.Background = Background;
 	Prototype.Foreground = Foreground;
@@ -5051,6 +5210,15 @@ FValueRef FEmitter::SubstrateHorizontalMixing(FValueRef Background, FValueRef Fo
 
 FValueRef FEmitter::SubstrateHorizontalMixingParameterBlending(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef NormalMix, FValueRef SharedLocalBasisIndexMacro, FValueRef BackgroundNoV, FValueRef ForegroundNoV)
 {
+	if (IsAnyNull(Background, Foreground, Mix, NormalMix, SharedLocalBasisIndexMacro, BackgroundNoV, ForegroundNoV))
+	{
+		return {};
+	}
+	if (IsAnyPoison(Background, Foreground, Mix, NormalMix, SharedLocalBasisIndexMacro, BackgroundNoV, ForegroundNoV))
+	{
+		return FPoison::Get();
+	}
+
 	FSubstrateHorizontalMixing Prototype = MakePrototype<FSubstrateHorizontalMixing>(FType::MakeSubstrateData());
 	Prototype.Background = Background;
 	Prototype.Foreground = Foreground;
@@ -5075,6 +5243,15 @@ FValueRef FEmitter::SubstrateHorizontalMixingParameterBlending(FValueRef Backgro
 
 FValueRef FEmitter::SubstrateVerticalLayering(FValueRef Top, FValueRef Base, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves)
 {
+	if (IsAnyNull(Top, Base, OperatorIndex, MaxDistanceFromLeaves))
+	{
+		return {};
+	}
+	if (IsAnyPoison(Top, Base, OperatorIndex, MaxDistanceFromLeaves))
+	{
+		return FPoison::Get();
+	}
+
 	FSubstrateVerticalLayering Prototype = MakePrototype<FSubstrateVerticalLayering>(FType::MakeSubstrateData());
 	Prototype.Top = Top;
 	Prototype.Base = Base;
@@ -5097,6 +5274,15 @@ FValueRef FEmitter::SubstrateVerticalLayering(FValueRef Top, FValueRef Base, FVa
 
 FValueRef FEmitter::SubstrateVerticalLayeringParameterBlending(FValueRef Top, FValueRef Base, FValueRef SharedLocalBasisIndexMacro, FValueRef TopNoV, FValueRef BaseNoV)
 {
+	if (IsAnyNull(Top, Base, SharedLocalBasisIndexMacro, TopNoV, BaseNoV))
+	{
+		return {};
+	}
+	if (IsAnyPoison(Top, Base, SharedLocalBasisIndexMacro, TopNoV, BaseNoV))
+	{
+		return FPoison::Get();
+	}
+
 	FSubstrateVerticalLayering Prototype = MakePrototype<FSubstrateVerticalLayering>(FType::MakeSubstrateData());
 	Prototype.Top = Top;
 	Prototype.Base = Base;
@@ -5119,6 +5305,15 @@ FValueRef FEmitter::SubstrateVerticalLayeringParameterBlending(FValueRef Top, FV
 
 FValueRef FEmitter::SubstrateCoverageWeight(FValueRef A, FValueRef Weight, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves)
 {
+	if (IsAnyNull(A, Weight, OperatorIndex, MaxDistanceFromLeaves))
+	{
+		return {};
+	}
+	if (IsAnyPoison(A, Weight, OperatorIndex, MaxDistanceFromLeaves))
+	{
+		return FPoison::Get();
+	}
+
 	FSubstrateCoverageWeight Prototype = MakePrototype<FSubstrateCoverageWeight>(FType::MakeSubstrateData());
 	Prototype.A = A;
 	Prototype.Weight = Weight;
@@ -5136,6 +5331,15 @@ FValueRef FEmitter::SubstrateCoverageWeight(FValueRef A, FValueRef Weight, FValu
 
 FValueRef FEmitter::SubstrateCoverageWeightParameterBlending(FValueRef A, FValueRef Weight)
 {
+	if (IsAnyNull(A, Weight))
+	{
+		return {};
+	}
+	if (IsAnyPoison(A, Weight))
+	{
+		return FPoison::Get();
+	}
+
 	FSubstrateCoverageWeight Prototype = MakePrototype<FSubstrateCoverageWeight>(FType::MakeSubstrateData());
 	Prototype.A = A;
 	Prototype.Weight = Weight;
@@ -5153,6 +5357,15 @@ FValueRef FEmitter::SubstrateCoverageWeightParameterBlending(FValueRef A, FValue
 
 FValueRef FEmitter::SubstrateAdd(FValueRef A, FValueRef B, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves)
 {
+	if (IsAnyNull(A, B, OperatorIndex, MaxDistanceFromLeaves))
+	{
+		return {};
+	}
+	if (IsAnyPoison(A, B, OperatorIndex, MaxDistanceFromLeaves))
+	{
+		return FPoison::Get();
+	}
+
 	FSubstrateAdd Prototype = MakePrototype<FSubstrateAdd>(FType::MakeSubstrateData());
 	Prototype.A = A;
 	Prototype.B = B;
@@ -5176,6 +5389,15 @@ FValueRef FEmitter::SubstrateAdd(FValueRef A, FValueRef B, FValueRef OperatorInd
 
 FValueRef FEmitter::SubstrateAddParameterBlending(FValueRef A, FValueRef B, FValueRef NormalMix, FValueRef SharedLocalBasisIndexMacro, FValueRef ANoV, FValueRef BNoV)
 {
+	if (IsAnyNull(A, B, NormalMix, SharedLocalBasisIndexMacro, ANoV, BNoV))
+	{
+		return {};
+	}
+	if (IsAnyPoison(A, B, NormalMix, SharedLocalBasisIndexMacro, ANoV, BNoV))
+	{
+		return FPoison::Get();
+	}
+
 	FSubstrateAdd Prototype = MakePrototype<FSubstrateAdd>(FType::MakeSubstrateData());
 	Prototype.A = A;
 	Prototype.B = B;
@@ -5199,6 +5421,15 @@ FValueRef FEmitter::SubstrateAddParameterBlending(FValueRef A, FValueRef B, FVal
 
 FValueRef FEmitter::SubstrateSelectParameterBlending(FValueRef A, FValueRef B, FValueRef SelectValue, FValueRef SharedLocalBasisIndexMacro)
 {
+	if (IsAnyNull(A, B, SelectValue, SharedLocalBasisIndexMacro))
+	{
+		return {};
+	}
+	if (IsAnyPoison(A, B, SelectValue, SharedLocalBasisIndexMacro))
+	{
+		return FPoison::Get();
+	}
+
 	FSubstrateSelect Prototype = MakePrototype<FSubstrateSelect>(FType::MakeSubstrateData());
 	Prototype.A = A;
 	Prototype.B = B;

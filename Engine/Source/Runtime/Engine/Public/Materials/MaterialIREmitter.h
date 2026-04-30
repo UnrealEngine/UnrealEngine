@@ -64,9 +64,10 @@ struct FSwizzleMask
 // returned by the FEmitter::TryInput() value to indicate a missing value. An invalid reference
 // is either null or has a poison value. It is usually generated as the result of an invalid
 // operation.
-// Important: The Emitter APIs can safely take both null and poison values. Operations that
-// take a single argument simply return the argument if it is invalid (null or poison),
-// whereas operations that take multiple arguments return poison if any is invalid.
+// Important: The Emitter APIs can safely take both null and poison values, and propagate
+// invalid arguments according to a uniform rule: if any argument is null, the operation
+// returns null (the caller is missing data); otherwise if any argument is poison, the
+// operation returns poison (an earlier error tainted the result).
 //
 // When your intention is to test for whether a value is not-null (available), leverage the
 // operator bool()
@@ -1148,9 +1149,14 @@ FValueRef FEmitter::Extern(TDefinition DefinitionPrototype, TArguments... Argume
 {
 	if constexpr (sizeof...(Arguments) > 0)
 	{
-		if ((!FValueRef{ Arguments }.IsValid() || ...))
+		// Standard null/poison propagation: null in any arg yields null, poison yields poison.
+		if ((!FValueRef{ Arguments } || ...))
 		{
-			return Poison();
+			return FValueRef{};
+		}
+		if ((FValueRef{ Arguments }.IsPoison() || ...))
+		{
+			return FPoison::Get();
 		}
 	}
 
