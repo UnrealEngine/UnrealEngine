@@ -230,14 +230,15 @@ namespace AutomationTool.Tasks
 		{
 			(string pdbIdentifier, int pdbAge) = ExtractModuleInformation(moduleName, stream);
 			byte[] putSymbolsPayload = CreatePutSymbolsPayload(chunks, moduleName, pdbIdentifier, pdbAge, stream.Length);
-    
+			Uri requestUri = new Uri($"api/v1/symbols/{_parameters.Namespace}/{moduleName}", UriKind.Relative);
+
 			using HttpResponseMessage response = await CallWithRetriesAsync(async () =>
 			{
 				using ByteArrayContent requestContent = new ByteArrayContent(putSymbolsPayload);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
-				return await httpClient.PutAsync(new Uri($"api/v1/symbols/{_parameters.Namespace}/{moduleName}", UriKind.Relative), requestContent);
-			});
-    
+				return await httpClient.PutAsync(requestUri, requestContent);
+			}, requestUri);
+
 			return await response.Content.ReadAsCompactBinaryAsync<NeedsResponse>();
 		}
 
@@ -246,16 +247,17 @@ namespace AutomationTool.Tasks
 			using MemoryStream compressedStream = new MemoryStream();
 			CompressedBuffer.CompressContent(compressedStream, OodleCompressorType.Mermaid, OodleCompressionLevel.VeryFast, chunk);
 			byte[] compressedChunk = compressedStream.ToArray();
-			
+			Uri requestUri = new Uri($"api/v1/symbols/{_parameters.Namespace}/{moduleName}/blobs/{hash}", UriKind.Relative);
+
 			using HttpResponseMessage response = await CallWithRetriesAsync(async () =>
 			{
 				using ByteArrayContent requestContent = new ByteArrayContent(compressedChunk);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
-				return await httpClient.PutAsync(new Uri($"api/v1/symbols/{_parameters.Namespace}/{moduleName}/blobs/{hash}", UriKind.Relative), requestContent);
-			});
+				return await httpClient.PutAsync(requestUri, requestContent);
+			}, requestUri);
 		}
 
-		private static async Task<HttpResponseMessage> CallWithRetriesAsync(Func<Task<HttpResponseMessage>> func, int maxAttempts = 10, double initialBackoffSeconds = 0.5, double maxBackoffSeconds = 60.0)
+		private static async Task<HttpResponseMessage> CallWithRetriesAsync(Func<Task<HttpResponseMessage>> func, Uri requestUri, int maxAttempts = 10, double initialBackoffSeconds = 0.5, double maxBackoffSeconds = 60.0)
 		{
 			TimeSpan backoff = TimeSpan.FromSeconds(initialBackoffSeconds);
 			TimeSpan maxBackoff = TimeSpan.FromSeconds(maxBackoffSeconds);
@@ -282,7 +284,16 @@ namespace AutomationTool.Tasks
 						case HttpStatusCode.BadGateway:
 						case HttpStatusCode.ServiceUnavailable:
 						case HttpStatusCode.GatewayTimeout:
-							break;
+							{
+								Logger.LogDebug(
+									"Failed to call {Uri} with error {Error} status code {StatusCode} on attempt {Attempt} of {MaxAttempts}",
+									requestUri,
+									e.HttpRequestError,
+									e.StatusCode?.ToString() ?? "<none>",
+									attempt + 1,
+									maxAttempts);
+								break;
+							}
 						default:
 							throw new AutomationException("Response with status code {0} cannot be retried", e.StatusCode ?? 0);
 					}
