@@ -86,37 +86,55 @@ static FString GetSavePackageFilename(UPackage* Package, const TCHAR* SubDir=TEX
 	return FPaths::Combine(*FPaths::ProjectSavedDir(), SubDir, MountView, TEXT("Content"), PathView) + Extension;
 }
 
-static void StringifyUObjectToJsonFile(const UObject* Object, bool bUseLoadedPathForSave = false)
+static void SetLoadedPath(UPackage* Package, FStringView SavePackageFilename)
+{
+	// We need a valid path to be set on the package for when we load it back.
+	FPackagePath PackagePath = FPackagePath::FromLocalPath(SavePackageFilename);
+	Package->SetLoadedPath(PackagePath);
+}
+
+static FString GetMarkupPackageFilename(
+	FName PackageName, const FPackagePath& PackagePath, EMarkupFormat MarkupFormat, FStringView Suffix = {})
+{
+	TStringBuilder<256> NameStr;
+	PackageName.AppendString(NameStr);
+	
+	TStringBuilder<256> Path;
+	PackagePath.AppendLocalBaseFilenameWithPath(Path);
+	// keep path, but replace base name with the in-memory name that may include 8848/8849 roundtrip numbers
+	Path.RemoveSuffix(FPathViews::GetBaseFilename(Path.ToView()).Len());
+	Path.Append(FPathViews::GetBaseFilename(NameStr));
+	if (Suffix.Len())
+	{
+		Path << Suffix;
+	}
+	Path << GetMarkupExtension(MarkupFormat);
+	return Path.ToString();
+}
+
+static void StringifyUObjectToJsonFile(const UObject* Object)
 {
 	if (!Object)
 	{
 		return;
 	}
 
-	EJsonStringifyFlags StringifyFlags = EJsonStringifyFlags::DisableDeltaEncoding | EJsonStringifyFlags::DisableNativeSerializers;
+	EJsonStringifyFlags StringifyFlags =
+		EJsonStringifyFlags::DisableDeltaEncoding | EJsonStringifyFlags::DisableNativeSerializers;
 	if (FUtf8String Json(::UE::JsonObjectGraph::Stringify({Object}, {StringifyFlags})); Json.Len())
 	{
-		TStringBuilder<256> PackageName;
-		Object->GetPackage()->GetFName().AppendString(PackageName);
-		
-		TStringBuilder<256> StringifyPath;
-		if (bUseLoadedPathForSave)
-		{
-			Object->GetPackage()->GetLoadedPath().AppendLocalBaseFilenameWithPath(StringifyPath);
-		}
-		else
-		{
-			StringifyPath << FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlainProps"), Object->GetPackage()->GetName());
-		}
+		UPackage* Package = Object->GetPackage();
+		TStringBuilder<256> Suffix;
 		if (Object->GetOuter())
 		{
-			StringifyPath.AppendChar('.');
-			Object->GetFName().AppendString(StringifyPath);
+			Suffix.AppendChar('.');
+			Object->GetFName().AppendString(Suffix);
 		}
-		StringifyPath << ".Stringify.json";
-
+		Suffix << ".Stringify";
+		FString StringifyPath = GetMarkupPackageFilename(
+			Package->GetFName(), Package->GetLoadedPath(), EMarkupFormat::Json, Suffix.ToView());
 		UE_LOGFMT(LogPlainPropsUObject, Log, "Writing {StringifyPath} ({KB}KB)...", *StringifyPath, Json.Len() >> 10);
-		if (TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(StringifyPath.ToString())); Ar)
+		if (TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*StringifyPath)); Ar)
 		{
 			Ar->Serialize((void*)Json.GetCharArray().GetData(), Json.GetCharArray().Num() - 1);
 		}
@@ -1131,7 +1149,7 @@ public:
 		return PlainProps::UE::RoundtripText(*BatchIds, Objects, {}, Format, MarkupFormat, Markup);
 	}
 
-	void PrintPackageToFile(const FPackagePath& PackagePath) const
+	void PrintPackageToFile(FName PackageName, const FPackagePath& PackagePath) const
 	{
 		TUtf8StringBuilder<64> Markup;
 		Markup.Reserve(2 << 10);
@@ -1140,10 +1158,7 @@ public:
 		case EMarkupFormat::Yaml: PrintYamlBatch(Markup, *BatchIds, Objects); break;
 		case EMarkupFormat::Json: PrintJsonBatch(Markup, *BatchIds, Objects); break;
 		}
-		TStringBuilder<256> MarkupPath;
-		PackagePath.AppendLocalBaseFilenameWithPath(MarkupPath);
-		MarkupPath << GetMarkupExtension(MarkupFormat);
-		WriteTextFile(Markup.ToView(), MarkupPath.ToString());
+		WriteTextFile(Markup.ToView(), *GetMarkupPackageFilename(PackageName, PackagePath, MarkupFormat));
 	}
 
 private:
@@ -1609,9 +1624,9 @@ struct FPlainPropsLinkerSandbox
 
 		FSavedPackage& SavedPackage = SavedPackages.FindOrAdd(PackageName);
 		SavedPackage.PackageName = PackageName;
-		SavedPackage.PackagePath = !LinkerSave.LinkerRoot->GetLoadedPath().IsEmpty() ?
-			LinkerSave.LinkerRoot->GetLoadedPath() :
-			FPackagePath::FromLocalPath(GetSavePackageFilename(LinkerSave.LinkerRoot));
+		check(!LinkerSave.LinkerRoot->GetLoadedPath().IsEmpty());
+		check(LinkerSave.LinkerRoot->GetLoadedPath() == FPackagePath::FromLocalPath(GetSavePackageFilename(LinkerSave.LinkerRoot)));
+		SavedPackage.PackagePath = LinkerSave.LinkerRoot->GetLoadedPath();
 		SavedPackage.PlainPropsData = MoveTemp(StableData);
 		SavedPackage.Texts = Properties.GrabTexts();
 	}
@@ -1731,7 +1746,7 @@ struct FPlainPropsLinkerSandbox
 		if (FSavedPackage* SavedData = SavedPackages.Find(PackageName))
 		{
 			FBatchTextRoundtripper StableBatch(MakeMemoryView(SavedData->PlainPropsData), ESchemaFormat::StableNames, MarkupFormat);
-			StableBatch.PrintPackageToFile(SavedData->PackagePath);
+			StableBatch.PrintPackageToFile(PackageName, SavedData->PackagePath);
 		}
 	}
 
@@ -2448,6 +2463,7 @@ int32 RoundtripViaLinkerBatch(
 				SaveArgs.SaveFlags |= SAVE_Unversioned_Properties;
 			}
 			FString SaveFilename = GetSavePackageFilename(Package);
+			SetLoadedPath(Package, SaveFilename);
 			FSavePackageResultStruct Result = UPackage::Save(Package, Asset, *SaveFilename, SaveArgs);
 			if (Result.Result == ESavePackageResult::Success)
 			{
@@ -2696,9 +2712,7 @@ bool SaveTestPackage(UPackage* Package, const FString& Filename, const FSavePack
 	FScopeSaveTestPackage SaveScope;
 
 	// We need a valid path to be set on the package for when we load it back.
-	FPackagePath PackagePath;
-	PackagePath = FPackagePath::FromLocalPath(Filename);
-	Package->SetLoadedPath(PackagePath);
+	SetLoadedPath(Package, Filename);
 
 	const FSavePackageResultStruct SavePackageResult = UPackage::Save(Package, nullptr, *Filename, SaveArgs);
 
@@ -2754,9 +2768,7 @@ static bool RoundtripSavePackagesInner(UPackage* Package, const FString& Filenam
 	FScopeSaveTestPackage SaveScope;
 
 	// We need a valid path to be set on the package for when we load it back.
-	FPackagePath PackagePath;
-	PackagePath = FPackagePath::FromLocalPath(Filename);
-	Package->SetLoadedPath(PackagePath);
+	SetLoadedPath(Package, Filename);
 
 	const FSavePackageResultStruct SavePackageResult = UPackage::Save(Package, nullptr, *Filename, SaveArgs);
 
@@ -2824,7 +2836,7 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 		{
 			if (EnumHasAnyFlags(Options, EResave::Stringify))
 			{
-				StringifyUObjectToJsonFile(Package, /*bUseLoadedPathForSave*/ true);
+				StringifyUObjectToJsonFile(Package);
 			}
 			if (EnumHasAnyFlags(Options, EResave::Yaml))
 			{
