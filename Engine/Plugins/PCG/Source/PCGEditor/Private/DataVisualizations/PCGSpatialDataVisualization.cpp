@@ -422,7 +422,8 @@ TArray<FPCGMetadataDomainID> IPCGSpatialDataVisualization::GetAllSupportedDomain
 
 FPCGSetupSceneFunc IPCGSpatialDataVisualization::GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const
 {
-	return [this, WeakData=TWeakObjectPtr<const UPCGData>(Data)](FPCGSceneSetupParams& InOutParams)
+	return [this, WeakData=TWeakObjectPtr<const UPCGData>(Data), 
+		WeakSettingsInterface=TWeakObjectPtr<const UPCGSettingsInterface>(SettingsInterface)](FPCGSceneSetupParams& InOutParams)
 	{
 		check(InOutParams.Scene);
 		check(InOutParams.EditorViewportClient);
@@ -438,7 +439,7 @@ FPCGSetupSceneFunc IPCGSpatialDataVisualization::GetViewportSetupFunc(const UPCG
 
 		ExecuteDebugDisplayHelper(
 			WeakData.Get(),
-			FPCGDebugVisualizationSettings(),
+			WeakSettingsInterface.IsValid() ? WeakSettingsInterface->DebugSettings : FPCGDebugVisualizationSettings(),
 			nullptr,
 			nullptr,
 			FPCGCrc(),
