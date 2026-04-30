@@ -1535,7 +1535,10 @@ static void BuildHairAccelerationStructure_Strands(
 	Initializer.Segments.Add(Segment);
 
 	OutRayTracingGeometry->SetInitializer(Initializer);
-	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Immediate);
+
+	// Build inline rather than queuing through the geometry manager so the same-frame dynamic RT instance gather sees this geometry as built.
+	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
+	UpdateHairAccelerationStructure(RHICmdList, OutRayTracingGeometry, EAccelerationStructureBuildMode::Build);
 }
 
 static void BuildHairAccelerationStructure_Cards(FRHICommandList& RHICmdList,
@@ -1581,7 +1584,10 @@ static void BuildHairAccelerationStructure_Cards(FRHICommandList& RHICmdList,
 	Initializer.Segments.Add(Segment);
 
 	OutRayTracingGeometry->SetInitializer(Initializer);
-	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Immediate);
+
+	// Build inline rather than queuing through the geometry manager so the same-frame dynamic RT instance gather sees this geometry as built.
+	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
+	UpdateHairAccelerationStructure(RHICmdList, OutRayTracingGeometry, EAccelerationStructureBuildMode::Build);
 }
 
 static void BuildHairAccelerationStructure_Meshes(FRHICommandList& RHICmdList,
@@ -1622,7 +1628,10 @@ static void BuildHairAccelerationStructure_Meshes(FRHICommandList& RHICmdList,
 	Initializer.Segments.Add(Segment);
 
 	OutRayTracingGeometry->SetInitializer(Initializer);
-	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Immediate);
+
+	// Build inline rather than queuing through the geometry manager so the same-frame dynamic RT instance gather sees this geometry as built.
+	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
+	UpdateHairAccelerationStructure(RHICmdList, OutRayTracingGeometry, EAccelerationStructureBuildMode::Build);
 }
 
 void AddBuildStrandsAccelerationStructurePass(
