@@ -155,7 +155,7 @@ namespace UE::UAF
 				}
 			}
 			
-			Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, PerValueWeights, LinearGlobalWeightB, OutputRef.GetMutable());
+			Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, PerValueWeights, LinearGlobalWeightB, 1.0f, OutputRef.GetMutable());
 			Transformers::FSanitize::Apply(Evaluator.GetTransformerMap(), OutputRef.GetMutable());
 
 			Evaluator.GetEvaluationStack().Push(MoveTemp(OutputRef));
