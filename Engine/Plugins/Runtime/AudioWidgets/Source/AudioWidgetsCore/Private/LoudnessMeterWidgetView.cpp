@@ -987,7 +987,7 @@ namespace AudioWidgetsCore
 													FColorPickerArgs PickerArgs(Color.Get(), OnColorChanged);
 													PickerArgs.ParentWidget = ParentWidget.Pin();
 													PickerArgs.bUseAlpha = true;
-													PickerArgs.bIsModal = true;
+													PickerArgs.bOnlyRefreshOnMouseUp = true;
 													PickerArgs.OnColorPickerWindowClosed = OnColorPickerWindowClosed;
 													OpenColorPicker(PickerArgs);
 												}),
