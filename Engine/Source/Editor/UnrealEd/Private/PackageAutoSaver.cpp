@@ -540,8 +540,12 @@ bool FPackageAutoSaver::AttemptAutoSave(const bool bForceAutoSave)
 
 									if (FilesToRevertAndDelete.Num() > 0)
 									{
-										Provider.Execute(ISourceControlOperation::Create<FRevert>(), FilesToRevertAndDelete);
-										Provider.Execute(ISourceControlOperation::Create<FDelete>(), FilesToRevertAndDelete);
+										TSharedRef<FRevert, ESPMode::ThreadSafe> RevertOperation = ISourceControlOperation::Create<FRevert>();
+										RevertOperation->SetSoftRevert(Provider.UsesSoftRevertOnDelete());
+										Provider.Execute(RevertOperation, FilesToRevertAndDelete);
+
+										TSharedRef<FDelete, ESPMode::ThreadSafe> DeleteOperation = ISourceControlOperation::Create<FDelete>();
+										Provider.Execute(DeleteOperation, FilesToRevertAndDelete);
 
 										// Make sure the source control operations didn't leave any files on disk
 										for (const FString& PackageFilename : FilesToRevertAndDelete)

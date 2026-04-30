@@ -55,6 +55,7 @@ public:
 	virtual bool UsesCheckout() const override;
 	virtual bool UsesFileRevisions() const override;
 	virtual bool UsesSnapshots() const override;
+	virtual bool UsesSoftRevertOnDelete() const override;
 	virtual bool AllowsDiffAgainstDepot() const override;
 	virtual TOptional<bool> HasChangesToSync() const override;
 	virtual TOptional<bool> HasChangesToCheckIn() const override;
