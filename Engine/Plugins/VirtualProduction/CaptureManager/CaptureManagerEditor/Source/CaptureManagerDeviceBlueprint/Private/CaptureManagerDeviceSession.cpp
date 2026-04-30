@@ -224,7 +224,7 @@ bool UCaptureManagerDeviceSession::Connect(const FString& IpAddress, int32 Port,
 	if (!NewImpl->Device)
 	{
 		OutErrorCode = ECaptureManagerDeviceError::Unknown;
-		OutErrorMessage = LOCTEXT("FailedToCreateDevice", "Failed to create CPS device");
+		OutErrorMessage = LOCTEXT("FailedToCreateDevice", "Failed to create device connection");
 		return false;
 	}
 

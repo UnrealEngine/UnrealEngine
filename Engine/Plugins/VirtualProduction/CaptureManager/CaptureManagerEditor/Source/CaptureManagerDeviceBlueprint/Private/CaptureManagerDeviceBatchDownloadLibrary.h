@@ -56,7 +56,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Device",
 		meta = (DisplayName = "Download Device Takes (Batch)",
-			Keywords = "iphone ipad livelink cps batch"))
+			Keywords = "iphone ipad livelink batch"))
 	static void DownloadDeviceTakesBatch(
 		UCaptureManagerDeviceSession* Session,
 		const TArray<FCaptureManagerDeviceTakeInfo>& Takes,
@@ -77,7 +77,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Device|Blocking",
 		meta = (DisplayName = "Download Device Takes (Batch)",
 			ReturnDisplayName = "Results",
-			Keywords = "iphone ipad livelink cps batch"))
+			Keywords = "iphone ipad livelink batch"))
 	static TArray<FCaptureManagerBatchDownloadResult> DownloadDeviceTakesBatchSync(
 		UCaptureManagerDeviceSession* Session,
 		const TArray<FCaptureManagerDeviceTakeInfo>& Takes,
