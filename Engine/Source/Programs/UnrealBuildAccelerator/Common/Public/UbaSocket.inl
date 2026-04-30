@@ -111,13 +111,10 @@ int SocketSetNoDelay(Socket s)
 
 int SocketSetLinger(Socket s, int lingerSeconds)
 {
-#if PLATFORM_MAC // Mac does not seem to automatically close the socket if the process crashes
 	struct linger so_linger;
 	so_linger.l_onoff = 1;
 	so_linger.l_linger = u16(lingerSeconds);
 	return setsockopt(ToPlatformSocket(s), SOL_SOCKET, SO_LINGER, (const char*)&so_linger, sizeof(so_linger));
-#endif
-	return 0;
 }
 
 int SocketSetTimeout(Socket s, int timeoutMs)
