@@ -119,7 +119,7 @@ void FMulticastDelegateTracker::CheckForStaleDelegatesInModules(TConstArrayView<
 			TrackedDelegateInstances += ModuleAndRegistrations.Value.Num();
 		}
 
-		UE_LOGF(LogDelegates, Verbose, "CheckForStaleDelegatesInModules: %d modules, %d tracked registrations, %dKB used for tracking",
+		UE_LOGF(LogDelegates, Verbose, "CheckForStaleDelegatesInModules: %d modules, %d tracked registrations, %" SIZE_T_FMT "KB used for tracking",
 			TrackerData.LiveRegistrationsPerModule.Num(), TrackedDelegateInstances, AllocatedSize / 1024);
 
 #endif // !UE_BUILD_SHIPPING
