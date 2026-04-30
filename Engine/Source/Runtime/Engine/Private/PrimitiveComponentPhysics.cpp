@@ -408,7 +408,7 @@ void UPrimitiveComponent::SetPhysicsLinearVelocity(FVector NewVel, bool bAddToCu
 	}
 }
 
-FVector UPrimitiveComponent::GetPhysicsLinearVelocity(FName BoneName)
+FVector UPrimitiveComponent::GetPhysicsLinearVelocity(FName BoneName) const
 {
 	if (FBodyInstance* BI = GetBodyInstance(BoneName))
 	{
@@ -422,7 +422,7 @@ FVector UPrimitiveComponent::GetPhysicsLinearVelocity(FName BoneName)
 	return FVector(0,0,0);
 }
 
-FVector UPrimitiveComponent::GetPhysicsLinearVelocityAtPoint(FVector Point, FName BoneName)
+FVector UPrimitiveComponent::GetPhysicsLinearVelocityAtPoint(FVector Point, FName BoneName) const
 {
 	if (FBodyInstance* BI = GetBodyInstance(BoneName))
 	{
