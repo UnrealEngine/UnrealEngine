@@ -28,9 +28,9 @@ int32 FLinkedFilterFactoryViewModel::GetFilterFeatureUseCount() const
 
 TSharedRef<FLinkedFilterViewModel> FLinkedFilterFactoryViewModel::MakeFilteringModelImpl(const FMakeLinkedFilterViewModelArgs& InArgs)
 {
-	const TSharedRef<FSequencerFilterBar> InstancedFilterBar = FSequencerFilterBar::Make(
-		FFilterBarInitArgs(Sequencer, InArgs.ConfigSubIdentifier, InArgs.UnlinkedFilterFlags)
-		);
+	FFilterBarInitArgs InstancedFilterBarArgs(Sequencer, InArgs.ConfigSubIdentifier, InArgs.UnlinkedFilterFlags);
+	InstancedFilterBarArgs.FilterAreaConfigId = InArgs.FilterAreaConfigId;
+	const TSharedRef<FSequencerFilterBar> InstancedFilterBar = FSequencerFilterBar::Make(InstancedFilterBarArgs);
 	const TSharedRef<FLinkedFilterViewModel> ViewModel = MakeShared<FLinkedFilterViewModel>(SharedFilterBar, InstancedFilterBar, FilterEvaluator);
 	FeatureUsers.Emplace(ViewModel.ToWeakPtr());
 	return ViewModel;
