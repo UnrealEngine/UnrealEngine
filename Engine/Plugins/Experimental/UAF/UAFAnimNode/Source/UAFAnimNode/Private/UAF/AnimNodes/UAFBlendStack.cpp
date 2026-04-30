@@ -33,7 +33,7 @@ void FUAFBlendStack::PruneTransitions()
 	{
 		if (const FUAFAnimNodePtr& Child = GetChild())
 		{
-			if (IUAFTransitionNode* TransitionInstance = Child->GetInterface<IUAFTransitionNode>())
+			if (IUAFTransitionNode* TransitionInstance = Cast<IUAFTransitionNode>(Child))
 			{
 				if (TransitionInstance->IsComplete())
 				{
@@ -107,14 +107,6 @@ void* FUAFBlendStack::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisit
 	if (Id == IUAFTransitionContainerNode::InterfaceId)
 	{
 		return static_cast<IUAFTransitionContainerNode*>(this);
-	}
-
-	if (Id == IUAFTransitionNode::InterfaceId)
-	{
-		// temp fix until we add interface "Search Depth" parameter:
-		// because this node may contain Transitions, and we call GetInterface to check for Transitions to prune...
-		// make sure the Transition Interface is never passed back from this node's child
-		return nullptr;
 	}
 
 	return FUAFAnimNode::GetInterface(Id, VisitorStack);

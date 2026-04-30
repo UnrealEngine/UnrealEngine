@@ -22,8 +22,8 @@ FUAFSteeringNode::FUAFSteeringNode(FUAFAnimGraphUpdateContext& Context, const FU
 	if (FUAFAnimNodePtr Child = GetChild())
 	{
 		// Update interfaces
-		SteeringAnimOp.RootMotionProvider = Child->GetInterface<IUAFRootMotionProvider>();
-		SteeringAnimOp.Timeline = Child->GetInterface<IUAFAnimNodeTimeline>();
+		SteeringAnimOp.RootMotionProvider = Child->FindInterface<IUAFRootMotionProvider>();
+		SteeringAnimOp.Timeline = Child->FindInterface<IUAFAnimNodeTimeline>();
 	}
 
 	SetPostAnimOp(&SteeringAnimOp);
@@ -71,8 +71,8 @@ void FUAFSteeringNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	if (FUAFAnimNodePtr Child = GetChild())
 	{
 		// Update interfaces: they can change in PreUpdate for e.g. transitions
-		SteeringAnimOp.RootMotionProvider = Child->GetInterface<IUAFRootMotionProvider>();
-		SteeringAnimOp.Timeline = Child->GetInterface<IUAFAnimNodeTimeline>();
+		SteeringAnimOp.RootMotionProvider = Child->FindInterface<IUAFRootMotionProvider>();
+		SteeringAnimOp.Timeline = Child->FindInterface<IUAFAnimNodeTimeline>();
 	}
 }
 }

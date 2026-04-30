@@ -13,7 +13,7 @@ void FUAFStateTreeNodeContext::QueryPlaybackInfo(FPlaybackInfo& OutPlaybackInfo)
 	if (AnimNode)
 	{
 		// todo: make templated GetInterface calls work correctly when called on a specific node type.
-		if (const UE::UAF::IUAFAnimNodeTimeline* Timeline = AnimNode->FUAFAnimNode::GetInterface<IUAFAnimNodeTimeline>())
+		if (const UE::UAF::IUAFAnimNodeTimeline* Timeline = AnimNode->FindInterface<IUAFAnimNodeTimeline>())
 		{
 			FUAFAnimNodeTimelineState TimelineState;
 			Timeline->GetState(TimelineState);

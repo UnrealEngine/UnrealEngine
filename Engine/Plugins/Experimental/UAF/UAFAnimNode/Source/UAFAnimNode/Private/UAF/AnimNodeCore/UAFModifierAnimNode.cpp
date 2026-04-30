@@ -13,6 +13,7 @@ namespace UE::UAF
 	{
 		// We reserve a child pointer to simplify the API into get/set
 		AddChild(nullptr);
+		SetIsModifier(true);
 	}
 
 	void FUAFModifierAnimNode::InitializeModifier(FUAFAnimGraphUpdateContext& Context, const FUAFModifierAnimNodeData& ModifierData)

@@ -245,7 +245,7 @@ namespace UE::UAF
 		const int32 HighestWeightIndex = FindHighestWeightedChildIndex();
 		if (ensure(HighestWeightIndex != INDEX_NONE))
 		{
-			if (const IUAFAnimNodeTimeline* Timeline = GetChildAt(HighestWeightIndex)->GetInterface<IUAFAnimNodeTimeline>())
+			if (const IUAFAnimNodeTimeline* Timeline = GetChildAt(HighestWeightIndex)->FindInterface<IUAFAnimNodeTimeline>())
 			{
 				return Timeline->GetState(OutTimelineState);
 			}

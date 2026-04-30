@@ -76,8 +76,9 @@ namespace UE::UAF
 	void* FUAFApplyAdditiveNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 	{
 		// For now forward any interface calls to the base first and if invalid then to the additive 
-		VisitorStack.Add(GetChildAt(BaseChildIndex));
+		// Appended in reverse order since the next entry visited should be on top of the stack
 		VisitorStack.Add(GetChildAt(AdditiveChildIndex));
+		VisitorStack.Add(GetChildAt(BaseChildIndex));
 
 		return nullptr;
 	}

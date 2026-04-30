@@ -228,11 +228,13 @@ namespace UE::UAF
 
 	void* FUAFAnimNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 	{
-		// Append our children in bulk
-		int32 ChildIndex = VisitorStack.AddUninitialized(Children.Num());
-		for (const FUAFAnimNodePtr& Child : Children)
+		const int32 NumChildren = Children.Num();
+
+		// Append our children in bulk in reverse order so that they are traversed in the order added
+		int32 AppendIndex = VisitorStack.AddUninitialized(NumChildren);
+		for (int32 ChildIndex = NumChildren - 1; ChildIndex >= 0; --ChildIndex)
 		{
-			VisitorStack[ChildIndex++] = Child;
+			VisitorStack[AppendIndex++] = Children[ChildIndex];
 		}
 
 		return nullptr;
@@ -262,7 +264,7 @@ namespace UE::UAF
 		UpdateContext->QueueForDestruction(this);
 	}
 
-	void* FUAFAnimNode::GetInterfaceImpl(FUAFAnimNodeInterfaceId Id)
+	void* FUAFAnimNode::FindInterfaceImpl(FUAFAnimNodeInterfaceId Id, EUAFAnimNodeSearchMode SearchMode)
 	{
 		FUAFAnimNodeVisitorStack VisitorStack;
 		VisitorStack.Add(this);
@@ -279,6 +281,12 @@ namespace UE::UAF
 			if (void* Result = AnimNode->GetInterface(Id, VisitorStack))
 			{
 				return Result;
+			}
+
+			if (SearchMode == EUAFAnimNodeSearchMode::TraverseModifiers && !AnimNode->bIsModifier)
+			{
+				// We've encountered a node that isn't a modifier, stop searching
+				break;
 			}
 		}
 

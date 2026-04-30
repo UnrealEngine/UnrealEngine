@@ -92,7 +92,7 @@ namespace UE::UAF
 				if (FUAFAnimNode* ParentNode = GetParent())
 				{
 					// if our parent implements IUAFTransitionContainerNode notify it that we can be pruned
-					if (IUAFTransitionContainerNode* ParentContainer = ParentNode->GetInterface<IUAFTransitionContainerNode>())
+					if (IUAFTransitionContainerNode* ParentContainer = ParentNode->FindInterface<IUAFTransitionContainerNode>())
 					{
 						ParentContainer->NotifyTransitionComplete(*this);
 					}
@@ -106,7 +106,7 @@ namespace UE::UAF
 					if (FUAFAnimNode* SourceChild = GetChildAt(SourceChildIndex))
 					{
 						// If we have a nested transition as our source, prune it when it completes
-						if (IUAFTransitionNode* NestedTransition = SourceChild->GetInterface<IUAFTransitionNode>())
+						if (IUAFTransitionNode* NestedTransition = Cast<IUAFTransitionNode>(SourceChild))
 						{
 							if (NestedTransition->IsComplete())
 							{
@@ -134,7 +134,7 @@ namespace UE::UAF
 				// if we are here, we've already notified our parent that we can be pruned, but have not been pruned.
 				// notify again, as this can happen if this node was re-parented before it's parent had a chance to prune it.
                 			
-				if (IUAFTransitionContainerNode* ParentContainer = ParentNode->GetInterface<IUAFTransitionContainerNode>())
+				if (IUAFTransitionContainerNode* ParentContainer = ParentNode->FindInterface<IUAFTransitionContainerNode>())
 				{
 					ParentContainer->NotifyTransitionComplete(*this);
 				}

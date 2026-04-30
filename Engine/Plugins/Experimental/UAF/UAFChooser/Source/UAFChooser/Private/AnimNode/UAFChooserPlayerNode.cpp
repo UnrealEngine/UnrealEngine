@@ -66,7 +66,7 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 		}
 	}
 
-	if (const IUAFAnimNodeTimeline* Timeline = BlendStack->FUAFAnimNode::GetInterface<IUAFAnimNodeTimeline>())
+	if (const IUAFAnimNodeTimeline* Timeline = BlendStack->FindInterface<IUAFAnimNodeTimeline>())
 	{
 		// @TODO: This won't work well with blendspaces and Motion Matching.
 		FUAFAnimNodeTimelineState TimelineState;
@@ -110,7 +110,7 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 
 			if (ensure(TargetChild))
 			{
-				if (IUAFAnimNodeTimeline* Timeline = TargetChild->GetInterface<IUAFAnimNodeTimeline>())
+				if (IUAFAnimNodeTimeline* Timeline = TargetChild->FindInterface<IUAFAnimNodeTimeline>())
 				{
 					// todo: move this to controller creation parameters
 					Timeline->SetCurrentTime(Settings.StartTime);
@@ -144,7 +144,7 @@ void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 		}
 		else if (EvaluationFrequency == EChooserEvaluationFrequency::OnLoop)
 		{
-			if (const IUAFAnimNodeTimeline* Timeline = BlendStack->FUAFAnimNode::GetInterface<IUAFAnimNodeTimeline>())
+			if (const IUAFAnimNodeTimeline* Timeline = BlendStack->FindInterface<IUAFAnimNodeTimeline>())
 			{
 				FUAFAnimNodeTimelineState TimelineState;
 				Timeline->GetState(TimelineState);
@@ -236,7 +236,7 @@ FUAFAnimNodePtr FUAFChooserPlayerNode::CreateInstance(FUAFAnimGraphUpdateContext
 			
 			if (Instance)
 			{
-				if (IUAFAnimNodeTimeline* Timeline = Instance->GetInterface<IUAFAnimNodeTimeline>())
+				if (IUAFAnimNodeTimeline* Timeline = Instance->FindInterface<IUAFAnimNodeTimeline>())
 				{
 					Timeline->SetCurrentTime(Settings.StartTime);
 				}

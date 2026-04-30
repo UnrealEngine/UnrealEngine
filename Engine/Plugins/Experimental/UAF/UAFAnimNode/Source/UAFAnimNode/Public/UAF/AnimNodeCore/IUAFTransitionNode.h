@@ -49,8 +49,8 @@ namespace UE::UAF
 
 			while(Target)
 			{
-				// If we contain any finished transtions prune all of them
-				if (IUAFTransitionNode* TransitionInstance = Target->GetInterface<IUAFTransitionNode>())
+				// If we contain any finished transitions prune all of them
+				if (IUAFTransitionNode* TransitionInstance = Cast<IUAFTransitionNode>(Target))
 				{
 					if (TransitionInstance->IsComplete())
 					{

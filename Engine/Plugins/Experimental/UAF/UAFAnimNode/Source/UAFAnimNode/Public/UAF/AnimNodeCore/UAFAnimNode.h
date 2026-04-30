@@ -38,6 +38,16 @@ namespace UE::UAF
 	};
 #endif
 
+	// Controls how to search when querying for an interface
+	enum class EUAFAnimNodeSearchMode : uint8
+	{
+		// Search traverses all children it finds
+		TraverseAll,
+
+		// Search stops after the first non-modifier anim node is encountered
+		TraverseModifiers,
+	};
+
 	// An Anim Node visitor stack using the MemStack as a backing allocator and a small inline amount
 	using FUAFAnimNodeVisitorStack = TArray<FUAFAnimNode*, TInlineAllocator<16, TMemStackAllocator<>>>;
 
@@ -101,9 +111,13 @@ namespace UE::UAF
 		[[nodiscard]] FUAFAnimOp* GetPostAnimOp();
 		[[nodiscard]] const FUAFAnimOp* GetPostAnimOp() const;
 
-		// Returns a pointer to the specified interface or nullptr if the interface is not supported by the current node data
-		template<typename InterfaceType> [[nodiscard]] InterfaceType* GetInterface();
-		template<typename InterfaceType> [[nodiscard]] const InterfaceType* GetInterface() const;
+		// Returns a pointer to the specified interface or nullptr if the interface is not supported by the current node
+		template<typename InterfaceType> [[nodiscard]] InterfaceType* FindInterface(EUAFAnimNodeSearchMode SearchMode = EUAFAnimNodeSearchMode::TraverseAll);
+		template<typename InterfaceType> [[nodiscard]] const InterfaceType* FindInterface(EUAFAnimNodeSearchMode SearchMode = EUAFAnimNodeSearchMode::TraverseAll) const;
+
+		// Returns a pointer to the specified interface or nullptr if the interface is not supported by the current node
+		// Nodes should implement this to return interfaces they support and/or to control the traversal order of their children
+		// By default, all children are traversed in the order in which they were added
 		[[nodiscard]] UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack);
 
 		// Called when garbage collection requests hard/strong object references
@@ -179,6 +193,9 @@ namespace UE::UAF
 		// Must be used by leaf nodes to produce an output
 		void SetPostAnimOp(FUAFAnimOp* AnimOp);
 
+		// Sets whether or not this node is a modifier
+		void SetIsModifier(bool bIsModifier);
+
 	private:
 		// Increments the reference count
 		// TRefCountPtr API
@@ -198,8 +215,8 @@ namespace UE::UAF
 		// Sets this node's parent (should only be called by SetChild/AddChild functions)
 		void SetParent(FUAFAnimNode* Parent);
 
-		// Internal implementation of GetInterface call
-		UE_API void* GetInterfaceImpl(FUAFAnimNodeInterfaceId Id);
+		// Internal implementation of FindInterface call
+		UE_API void* FindInterfaceImpl(FUAFAnimNodeInterfaceId Id, EUAFAnimNodeSearchMode SearchMove);
 
 		// A pointer to this node's parent
 		// This pointer is valid if the node is attached to a parent - do not modify directly, always call SetParent/ClearParent
@@ -217,6 +234,9 @@ namespace UE::UAF
 		// The cluster that contains us, if any
 		FUAFAnimNodeClusterHandle ClusterHandle;
 #endif
+
+		// Whether or not this node is a modifier
+		bool bIsModifier : 1 = false;
 
 		// Whether or not we are blending out
 		// Nodes with a single child will automatically propagate this value
@@ -280,6 +300,14 @@ namespace UE::UAF
 	template<class AnimNodeType, typename... ArgTypes>
 	FUAFAnimNodePtr MakeAnimNode(FUAFAnimGraphUpdateContext& UpdateContext, ArgTypes&&... Args);
 
+	// Casts an anim node to the specified interface type, returns null if the node doesn't implement it
+	template<class InterfaceType> InterfaceType* Cast(FUAFAnimNode* Node);
+	template<class InterfaceType> const InterfaceType* Cast(const FUAFAnimNode* Node);
+
+	// Casts an anim node to the specified interface type, asserts if the node doesn't implement it
+	template<class InterfaceType> InterfaceType* CastChecked(FUAFAnimNode* Node);
+	template<class InterfaceType> const InterfaceType* CastChecked(const FUAFAnimNode* Node);
+
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
 
@@ -290,6 +318,10 @@ namespace UE::UAF
 	template<class AnimNodeType>
 	inline void FUAFAnimNode::InitializeAs(FUAFAnimGraphUpdateContext& UpdateContext)
 	{
+#if DO_CHECK
+		checkf(PreUpdateCounter == 0, TEXT("InitializeAs(..) can only be called during node construction."));
+#endif
+
 		// Cannot use std::same_v with static functions since their signature is the same
 		bHasAddReferencedObjects = std::conditional_t<&AnimNodeType::AddReferencedObjects != &FUAFAnimNode::AddReferencedObjects, std::true_type, std::false_type>::value;
 
@@ -449,16 +481,25 @@ namespace UE::UAF
 		PostAnimOp = AnimOp;
 	}
 
-	template<typename InterfaceType>
-	inline InterfaceType* FUAFAnimNode::GetInterface()
+	inline void FUAFAnimNode::SetIsModifier(bool bInIsModifier)
 	{
-		return static_cast<InterfaceType*>(GetInterfaceImpl(InterfaceType::InterfaceId));
+#if DO_CHECK
+		checkf(PreUpdateCounter == 0, TEXT("SetIsModifier(..) can only be called during node construction."));
+#endif
+
+		bIsModifier = bInIsModifier;
 	}
 
 	template<typename InterfaceType>
-	inline const InterfaceType* FUAFAnimNode::GetInterface() const
+	inline InterfaceType* FUAFAnimNode::FindInterface(EUAFAnimNodeSearchMode SearchMode)
 	{
-		return const_cast<FUAFAnimNode*>(this)->GetInterface<InterfaceType>();
+		return static_cast<InterfaceType*>(FindInterfaceImpl(InterfaceType::InterfaceId, SearchMode));
+	}
+
+	template<typename InterfaceType>
+	inline const InterfaceType* FUAFAnimNode::FindInterface(EUAFAnimNodeSearchMode SearchMode) const
+	{
+		return const_cast<FUAFAnimNode*>(this)->FindInterface<InterfaceType>(SearchMode);
 	}
 
 	inline void FUAFAnimNode::AddRef() const
@@ -493,6 +534,47 @@ namespace UE::UAF
 		// No need to increment the reference, it initializes to 1 already for us
 		constexpr bool bAddRef = false;
 		return FUAFAnimNodePtr(new AnimNodeType(UpdateContext, Forward<ArgTypes>(Args)...), bAddRef);
+	}
+
+	template<class InterfaceType>
+	inline InterfaceType* Cast(FUAFAnimNode* Node)
+	{
+		if (!Node)
+		{
+			return nullptr;
+		}
+
+		FUAFAnimNodeVisitorStack VisitorStack;
+		void* Result = Node->GetInterface(InterfaceType::InterfaceId, VisitorStack);
+
+		return Result != nullptr ? static_cast<InterfaceType*>(Result) : nullptr;
+	}
+
+	template<class InterfaceType>
+	inline const InterfaceType* Cast(const FUAFAnimNode* Node)
+	{
+		return Cast<InterfaceType>(const_cast<FUAFAnimNode*>(Node));
+	}
+
+	template<class InterfaceType>
+	inline InterfaceType* CastChecked(FUAFAnimNode* Node)
+	{
+		if (Node == nullptr)
+		{
+			return nullptr;
+		}
+
+		FUAFAnimNodeVisitorStack VisitorStack;
+		void* Result = Node->GetInterface(InterfaceType::InterfaceId, VisitorStack);
+		checkf(Result != nullptr, TEXT("Attempted to cast an anim node to an interface it does not implement."));
+
+		return Result != nullptr ? static_cast<InterfaceType*>(Result) : nullptr;
+	}
+
+	template<class InterfaceType>
+	inline const InterfaceType* CastChecked(const FUAFAnimNode* Node)
+	{
+		return CastChecked<InterfaceType>(const_cast<FUAFAnimNode*>(Node));
 	}
 }
 
