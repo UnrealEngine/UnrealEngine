@@ -49,7 +49,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	return RowId.HasValidIndex() ?
-		FText::Format(LOCTEXT("TableTreeNode_RowFmt", "row_{0}"), RowId.RowIndex) :
+		FText::FromString(FString::Printf(TEXT("row_%d"), RowId.RowIndex)) :
 		LOCTEXT("TableTreeNode_InvalidRow", "invalid_row");
 }
 
