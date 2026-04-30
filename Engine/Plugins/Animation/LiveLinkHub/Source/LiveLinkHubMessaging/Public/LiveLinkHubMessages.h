@@ -111,6 +111,10 @@ struct FLiveLinkHubCustomTimeStepSettings
 	/** Corresponds to bErrorIfTimecodeProviderChanged in UTimecodeCustomTimeStep. Used when Kind == Timecode. */
 	UPROPERTY()
 	bool bErrorIfTimecodeProviderChanged = false;
+	
+	/** Corresponds to bIgnoreSubframes in UTimecodeCustomTimeStep. Used when Kind == Timecode. */
+	UPROPERTY()
+	bool bIgnoreSubframes = false;
 
 	/** Corresponds to MaxDeltaTime in UTimecodeCustomTimeStep. Used when Kind == Timecode. */
 	UPROPERTY()
