@@ -67,6 +67,11 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "RetargetComponent.h"
 #include "Retargeter/IKRetargeter.h"
+#include "PropertyCustomizationHelpers.h"
+#include "CameraCalibration.h"
+#include "MetaHumanCalibrationPickerOptions.h"
+#include "SWarningOrErrorBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 
 #include "ImageSequenceTimecodeUtils.h"
 #include "MetaHumanPerformanceExportUtils.h"
@@ -2183,7 +2188,124 @@ void FMetaHumanPerformanceEditorToolkit::HandleImageReviewFocus()
 	}
 }
 
-bool FMetaHumanPerformanceEditorToolkit::DisplayWarningsBeforeProcessing(bool bInDeviceModelIsSet, bool bHasDepthData, bool bInConsistentRGBAndDepthCameras) const
+bool FMetaHumanPerformanceEditorToolkit::ShowCalibrationPickerForDepthGeneration()
+{
+	check(Performance);
+	check(Performance->FootageCaptureData);
+
+	bool bUserAccepted = false;
+
+	TStrongObjectPtr<UMetaHumanCalibrationPickerOptions> Options(NewObject<UMetaHumanCalibrationPickerOptions>());
+
+	FDetailsViewArgs DetailsViewArgs;
+	DetailsViewArgs.bLockable = false;
+	DetailsViewArgs.bUpdatesFromSelection = false;
+	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::ENameAreaSettings::HideNameArea;
+	DetailsViewArgs.bShowPropertyMatrixButton = false;
+
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	TSharedPtr<IDetailsView> CalibrationDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+	CalibrationDetailsView->SetObject(Options.Get(), true);
+
+	TSharedRef<SWindow> PickerWindow = SNew(SWindow)
+		.Title(LOCTEXT("CalibrationPickerTitle", "Camera Calibration Required"))
+		.SupportsMinimize(false)
+		.SupportsMaximize(false)
+		.ClientSize(FVector2D(500, 350));
+
+	TWeakPtr<SWindow> WeakPickerWindow = PickerWindow;
+
+	PickerWindow->SetContent(
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SWarningOrErrorBox)
+			.MessageStyle(EMessageStyle::Warning)
+			.Message(LOCTEXT("CalibrationPickerMessage",
+				"The footage has stereo RGB cameras but no depth sequences. "
+				"Depth can be generated automatically from the stereo pair, but this "
+				"requires a Camera Calibration asset.\n\n"
+				"Please select a Camera Calibration to assign to the Capture Data:"))
+		]
+		+ SVerticalBox::Slot()
+		.FillHeight(1.0f)
+		[
+			SNew(SScrollBox)
+			+ SScrollBox::Slot()
+			[
+				CalibrationDetailsView->AsShared()
+			]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Right)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.Padding(2.0f)
+				.AutoWidth()
+				[
+					SNew(SButton)
+					.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"))
+					.ContentPadding(FAppStyle::Get().GetMargin("StandardDialog.ContentPadding"))
+					.Text(LOCTEXT("CalibrationPickerContinue", "Continue Processing"))
+					.HAlign(HAlign_Center)
+					.IsEnabled_Lambda([&Options]() { return Options.IsValid() && IsValid(Options->CameraCalibration); })
+					.OnClicked_Lambda([&bUserAccepted, &WeakPickerWindow]()
+					{
+						bUserAccepted = true;
+						if (TSharedPtr<SWindow> Window = WeakPickerWindow.Pin())
+						{
+							Window->RequestDestroyWindow();
+						}
+						return FReply::Handled();
+					})
+				]
+				+ SHorizontalBox::Slot()
+				.Padding(2.0f)
+				.AutoWidth()
+				[
+					SNew(SButton)
+					.ContentPadding(FAppStyle::Get().GetMargin("StandardDialog.ContentPadding"))
+					.Text(LOCTEXT("CalibrationPickerCancel", "Cancel"))
+					.HAlign(HAlign_Center)
+					.OnClicked_Lambda([&WeakPickerWindow]()
+					{
+						if (TSharedPtr<SWindow> Window = WeakPickerWindow.Pin())
+						{
+							Window->RequestDestroyWindow();
+						}
+						return FReply::Handled();
+					})
+				]
+			]
+		]
+	);
+
+	GEditor->EditorAddModalWindow(PickerWindow);
+
+	if (bUserAccepted && IsValid(Options->CameraCalibration))
+	{
+		FScopedTransaction Transaction(LOCTEXT("AssignCalibrationForDepthGeneration", "Assign Camera Calibration for Depth Generation"));
+		Performance->FootageCaptureData->Modify();
+		Performance->FootageCaptureData->CameraCalibrations.Add(Options->CameraCalibration);
+
+		// Notify that capture data internals changed
+		FPropertyChangedEvent PropertyChangedEvent(UFootageCaptureData::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UFootageCaptureData, CameraCalibrations)));
+		Performance->FootageCaptureData->PostEditChangeProperty(PropertyChangedEvent);
+
+		return true;
+	}
+
+	return false;
+}
+
+bool FMetaHumanPerformanceEditorToolkit::DisplayWarningsBeforeProcessing(bool bInDeviceModelIsSet, bool bHasDepthData, bool bInConsistentRGBAndDepthCameras)
 {
 	FText PerformanceWarningMessage;
 
@@ -2194,15 +2316,44 @@ bool FMetaHumanPerformanceEditorToolkit::DisplayWarningsBeforeProcessing(bool bI
 
 	if (!bHasDepthData)
 	{
-		FText NoDepthMessage = FText(LOCTEXT("NoDepthDialog_Message", "No Depth image sequence was found in the selected Capture Data. You can continue processing, and depth images will be generated automatically as needed. These depth images are created temporarily in memory for each frame and are not saved to disk."));
-
-		if (PerformanceWarningMessage.ToString().Len() > 0)
+		// If calibration is also missing, prompt the user to assign one first.
+		// The calibration picker dialog already explains that depth will be generated from stereo,
+		// so we skip the separate no-depth warning when it was shown.
+		if (Performance->NeedsCalibrationForDepthGeneration())
 		{
-			PerformanceWarningMessage = FText::FromString(PerformanceWarningMessage.ToString() + TEXT("\n\n") + NoDepthMessage.ToString());
+			if (!ShowCalibrationPickerForDepthGeneration())
+			{
+				return false; // User cancelled the calibration picker
+			}
+			// Calibration was assigned - the picker dialog already informed the user
+			// about stereo depth generation, so no additional no-depth warning is needed.
 		}
 		else
 		{
-			PerformanceWarningMessage = NoDepthMessage;
+			FText NoDepthMessage;
+			if (Performance->FootageCaptureData && Performance->FootageCaptureData->ImageSequences.Num() >= 2)
+			{
+				NoDepthMessage = FText(LOCTEXT("NoDepthStereoDialog_Message",
+					"No Depth image sequence was found in the selected Capture Data. "
+					"Depth will be generated automatically from the stereo camera pair using the assigned calibration. "
+					"These depth images are created temporarily in memory for each frame and are not saved to disk."));
+			}
+			else
+			{
+				NoDepthMessage = FText(LOCTEXT("NoDepthDialog_Message",
+					"No Depth image sequence was found in the selected Capture Data. "
+					"You can continue processing, and depth images will be generated automatically as needed. "
+					"These depth images are created temporarily in memory for each frame and are not saved to disk."));
+			}
+
+			if (PerformanceWarningMessage.ToString().Len() > 0)
+			{
+				PerformanceWarningMessage = FText::FromString(PerformanceWarningMessage.ToString() + TEXT("\n\n") + NoDepthMessage.ToString());
+			}
+			else
+			{
+				PerformanceWarningMessage = NoDepthMessage;
+			}
 		}
 	}
 
@@ -2219,12 +2370,19 @@ bool FMetaHumanPerformanceEditorToolkit::DisplayWarningsBeforeProcessing(bool bI
 			PerformanceWarningMessage = SlowDiagnosticsMessage;
 		}
 	}
+	// If no warnings remain (e.g. only the calibration picker was needed), skip the dialog
+	if (PerformanceWarningMessage.IsEmpty())
+	{
+		return true;
+	}
+
 	FSuppressableWarningDialog::FSetupInfo Info(
 		PerformanceWarningMessage,
-		LOCTEXT("PerformanceProcessingWarningDialog_Title", "Processing Warning"),
+		LOCTEXT("PerformanceProcessingWarningDialog_Title", "Processing Info"),
 		TEXT("PerformanceProcessingWarningDialog"));
 	Info.ConfirmText = LOCTEXT("PerformanceProcessingWarningDialog_ConfirmText", "Continue Processing");
 	Info.CancelText = LOCTEXT("PerformanceProcessingWarningDialog_CancelText", "Cancel");
+	Info.Image = const_cast<FSlateBrush*>(FAppStyle::GetBrush("Icons.InfoWithColor"));
 
 	FSuppressableWarningDialog ShouldRecordDialog(Info);
 	FSuppressableWarningDialog::EResult UserInput = ShouldRecordDialog.ShowModal();
