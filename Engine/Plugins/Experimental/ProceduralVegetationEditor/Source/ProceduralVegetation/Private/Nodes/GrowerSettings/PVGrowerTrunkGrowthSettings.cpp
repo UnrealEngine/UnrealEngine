@@ -12,7 +12,7 @@
 #if WITH_EDITOR
 FText UPVGrowerTrunkGrowthSettings::GetDefaultNodeTitle() const
 { 
-	return LOCTEXT("NodeTitle", "Grower Trunk Growth Settings"); 
+	return LOCTEXT("NodeTitle", "Grower Growth Settings"); 
 }
 #endif
 

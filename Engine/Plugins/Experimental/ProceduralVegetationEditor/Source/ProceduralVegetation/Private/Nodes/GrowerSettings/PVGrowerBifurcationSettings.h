@@ -4,16 +4,16 @@
 #include "CoreMinimal.h"
 #include "PVGrowerBaseSettings.h"
 #include "DataTypes/PVGrowerParams.h"
-#include "PVGrowerBranchingSettings.generated.h"
+#include "PVGrowerBifurcationSettings.generated.h"
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVGrowerBranchingSettings : public UPVGrowerBaseSettings
+class UPVGrowerBifurcationSettings : public UPVGrowerBaseSettings
 {
 	GENERATED_BODY()
 
 public:
 #if WITH_EDITOR
-	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GrowerBranchingSettings")); }
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GrowerBifurcationSettings")); }
 	virtual FText GetDefaultNodeTitle() const override;
 #endif
 
@@ -28,11 +28,11 @@ protected:
 #endif
 
 public:
-	UPROPERTY(EditAnywhere, Category="BranchingSettings", meta=(ShowOnlyInnerProperties, PCG_Overridable))
-	FPVGrowerBranchingWithTargets ParamsWithTargets;
+	UPROPERTY(EditAnywhere, Category="BifurcationSettings", meta=(ShowOnlyInnerProperties, PCG_Overridable, InnerCategoryToggle))
+	FPVGrowerBifurcationWithTargets ParamsWithTargets;
 };
 
-class FPVGrowerBranchingElement : public FPVBaseElement
+class FPVGrowerBifurcationElement : public FPVBaseElement
 {
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;

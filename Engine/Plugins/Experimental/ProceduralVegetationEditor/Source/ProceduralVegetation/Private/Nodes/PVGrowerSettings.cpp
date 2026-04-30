@@ -26,9 +26,9 @@ void UPVGrowerSettings::PostInitProperties()
 
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
 	{
-		GrowerParams.LeafMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(
+		GrowerParams.FoliageMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(
 			TEXT("/ProceduralVegetationEditor/DefaultAssets/Visualization/SM_SM_LeafScaled.SM_SM_LeafScaled")));
-		GrowerParams.LeafMesh.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([](const FSoftObjectPath& Path, UObject* Object){}));
+		GrowerParams.FoliageMesh.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([](const FSoftObjectPath& Path, UObject* Object){}));
 	}
 }
 
@@ -70,10 +70,10 @@ void UPVGrowerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 
 	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPVGrowerSettings, GrowerParams)
 		&& PropertyChangedEvent.Property
-		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, LeafMesh))
+		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, FoliageMesh))
 	{
 		GrowerParams.CachedLeafMeshGeometry.Reset();
-		if (UStaticMesh* Mesh = GrowerParams.LeafMesh.LoadSynchronous())
+		if (UStaticMesh* Mesh = GrowerParams.FoliageMesh.LoadSynchronous())
 		{
 			FPVLightDetection::BuildLeafMeshGeometry(Mesh, GrowerParams.CachedLeafMeshGeometry);
 		}
@@ -97,41 +97,41 @@ TArray<FPCGPinProperties> UPVGrowerSettings::InputPinProperties() const
 	PhyllotaxyPin.SetAllowMultipleConnections(true);
 	PhyllotaxyPin.SetAdvancedPin();
 
-	FPCGPinProperties& AxialPin = Properties.Emplace_GetRef(PV::Pins::GrowerAxialInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerAxial::AsId()});
-	AxialPin.SetAllowMultipleConnections(false);
-	AxialPin.SetAdvancedPin();
+	FPCGPinProperties& GrowthPin = Properties.Emplace_GetRef(PV::Pins::GrowerGrowthInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerTrunkGrowth::AsId()});
+	GrowthPin.SetAllowMultipleConnections(false);
+	GrowthPin.SetAdvancedPin();
 
 	FPCGPinProperties& PhototropismPin = Properties.Emplace_GetRef(PV::Pins::GrowerPhototropismInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerPhototropism::AsId()});
 	PhototropismPin.SetAllowMultipleConnections(true);
 	PhototropismPin.SetAdvancedPin();
 
-	FPCGPinProperties& LateralPin = Properties.Emplace_GetRef(PV::Pins::GrowerLateralInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerLateral::AsId()});
-	LateralPin.SetAllowMultipleConnections(false);
-	LateralPin.SetAdvancedPin();
+	FPCGPinProperties& LightSenescencePin = Properties.Emplace_GetRef(PV::Pins::GrowerLightSenescenceInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerLightSenescence::AsId()});
+	LightSenescencePin.SetAllowMultipleConnections(false);
+	LightSenescencePin.SetAdvancedPin();
 
-	FPCGPinProperties& BranchingPin = Properties.Emplace_GetRef(PV::Pins::GrowerBranchingInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerBranching::AsId()});
-	BranchingPin.SetAllowMultipleConnections(true);
-	BranchingPin.SetAdvancedPin();
+	FPCGPinProperties& GravityPin = Properties.Emplace_GetRef(PV::Pins::GrowerGravityInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerGravity::AsId()});
+	GravityPin.SetAllowMultipleConnections(false);
+	GravityPin.SetAdvancedPin();
 
 	FPCGPinProperties& AgeSenescencePin = Properties.Emplace_GetRef(PV::Pins::GrowerAgeSenescenceInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerAgeSenescence::AsId()});
 	AgeSenescencePin.SetAllowMultipleConnections(false);
 	AgeSenescencePin.SetAdvancedPin();
 
-	FPCGPinProperties& RandomAnglePin = Properties.Emplace_GetRef(PV::Pins::GrowerRandomAngleInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerRandomAngle::AsId()});
-	RandomAnglePin.SetAllowMultipleConnections(true);
-	RandomAnglePin.SetAdvancedPin();
+	FPCGPinProperties& BifurcationPin = Properties.Emplace_GetRef(PV::Pins::GrowerBifurcationInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerBifurcation::AsId()});
+    BifurcationPin.SetAllowMultipleConnections(false);
+    BifurcationPin.SetAdvancedPin();
 
-	FPCGPinProperties& LeafGrowthPin = Properties.Emplace_GetRef(PV::Pins::GrowerLeafGrowthInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerLeafGrowth::AsId()});
-	LeafGrowthPin.SetAllowMultipleConnections(false);
-	LeafGrowthPin.SetAdvancedPin();
+	FPCGPinProperties& DirectionalPin = Properties.Emplace_GetRef(PV::Pins::GrowerDirectionalInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerDirectional::AsId()});
+	DirectionalPin.SetAllowMultipleConnections(true);
+	DirectionalPin.SetAdvancedPin();
 
-	FPCGPinProperties& GravityPin = Properties.Emplace_GetRef(PV::Pins::GrowerGravityInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerGravity::AsId()});
-	GravityPin.SetAllowMultipleConnections(false);
-	GravityPin.SetAdvancedPin();
-	
-	FPCGPinProperties& TrunkGrowthPin = Properties.Emplace_GetRef(PV::Pins::GrowerTrunkGrowthInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerTrunkGrowth::AsId()});
-	TrunkGrowthPin.SetAllowMultipleConnections(false);
-	TrunkGrowthPin.SetAdvancedPin();
+	FPCGPinProperties& FoliageGrowthPin = Properties.Emplace_GetRef(PV::Pins::GrowerFoliageInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerFoliage::AsId()});
+	FoliageGrowthPin.SetAllowMultipleConnections(false);
+	FoliageGrowthPin.SetAdvancedPin();
+
+	FPCGPinProperties& AuxinPin = Properties.Emplace_GetRef(PV::Pins::GrowerAuxinInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerAuxin::AsId()});
+	AuxinPin.SetAllowMultipleConnections(true);
+	AuxinPin.SetAdvancedPin();
 	
 	return Properties;
 }
@@ -204,36 +204,36 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 		}
 
-		for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(PV::Pins::GrowerBranchingInputLabel))
+		for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(PV::Pins::GrowerAuxinInputLabel))
 		{
-			if (const UPVGrowerBranchingData* Data = Cast<UPVGrowerBranchingData>(TaggedData.Data))
+			if (const UPVGrowerAuxinData* Data = Cast<UPVGrowerAuxinData>(TaggedData.Data))
 			{
 				if (Data->ParamsWithTargets.Targets.bTrunk)
 				{
-					GrowerParams.Branching = Data->ParamsWithTargets.Params;
+					GrowerParams.Auxin = Data->ParamsWithTargets.Params;
 				}
 
 				if (Data->ParamsWithTargets.Targets.bBranch)
 				{
-					GrowerParams.bBranchBranchingConditionSameAsTrunk = false;
-					GrowerParams.BranchBranching = Data->ParamsWithTargets.Params;
+					GrowerParams.bBranchAuxinConditionSameAsTrunk = false;
+					GrowerParams.BranchAuxin = Data->ParamsWithTargets.Params;
 				}
 			}
 		}
 
-		for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(PV::Pins::GrowerLateralInputLabel))
-		{
-			if (const UPVGrowerLateralData* Data = Cast<UPVGrowerLateralData>(TaggedData.Data))
-			{
-				GrowerParams.LateralParams = Data->Params;
-			}
-		}
-
-		for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(PV::Pins::GrowerTrunkGrowthInputLabel))
+		for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(PV::Pins::GrowerGrowthInputLabel))
 		{
 			if (const UPVGrowerTrunkGrowthData* Data = Cast<UPVGrowerTrunkGrowthData>(TaggedData.Data))
 			{
 				GrowerParams.TrunkGrowth = Data->Params;
+			}
+		}
+
+		for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(PV::Pins::GrowerLightSenescenceInputLabel))
+		{
+			if (const UPVGrowerLightSenescenceData* Data = Cast<UPVGrowerLightSenescenceData>(TaggedData.Data))
+			{
+				GrowerParams.LightSenescence = Data->Params;
 			}
 		}
 
@@ -245,19 +245,19 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 		}
 
-		for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(PV::Pins::GrowerRandomAngleInputLabel))
+		for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(PV::Pins::GrowerDirectionalInputLabel))
 		{
-			if (const UPVGrowerRandomAngleData* Data = Cast<UPVGrowerRandomAngleData>(TaggedData.Data))
+			if (const UPVGrowerDirectionalData* Data = Cast<UPVGrowerDirectionalData>(TaggedData.Data))
 			{
 				if (Data->ParamsWithTargets.Targets.bTrunk)
 				{
-					GrowerParams.RandomAngle = Data->ParamsWithTargets.Params;
+					GrowerParams.Directional = Data->ParamsWithTargets.Params;
 				}
 
 				if (Data->ParamsWithTargets.Targets.bBranch)
 				{
-					GrowerParams.bBranchRandomAngleSameAsTrunk = false;
-					GrowerParams.BranchRandomAngle = Data->ParamsWithTargets.Params;
+					GrowerParams.bBranchDirectionalSameAsTrunk = false;
+					GrowerParams.BranchDirectional = Data->ParamsWithTargets.Params;
 				}
 			}
 		}
@@ -270,11 +270,19 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 		}
 
-		for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(PV::Pins::GrowerAxialInputLabel))
+		for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(PV::Pins::GrowerBifurcationInputLabel))
 		{
-			if (const UPVGrowerAxialData* Data = Cast<UPVGrowerAxialData>(TaggedData.Data))
+			if (const UPVGrowerBifurcationData* Data = Cast<UPVGrowerBifurcationData>(TaggedData.Data))
 			{
-				GrowerParams.AxialParams = Data->Params;
+				if (Data->ParamsWithTargets.Targets.bTrunk)
+				{
+					GrowerParams.Bifurcation = Data->ParamsWithTargets.Params;	
+				}
+				
+				if (Data->ParamsWithTargets.Targets.bBranch)
+				{
+					GrowerParams.BranchBifurcation = Data->ParamsWithTargets.Params;
+				}
 			}
 		}
 
@@ -295,11 +303,11 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 		}
 
-		for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(PV::Pins::GrowerLeafGrowthInputLabel))
+		for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(PV::Pins::GrowerFoliageInputLabel))
 		{
-			if (const UPVGrowerLeafGrowthData* Data = Cast<UPVGrowerLeafGrowthData>(TaggedData.Data))
+			if (const UPVGrowerFoliageData* Data = Cast<UPVGrowerFoliageData>(TaggedData.Data))
 			{
-				GrowerParams.LeafGrowth = Data->Params;
+				GrowerParams.Foliage = Data->Params;
 			}
 		}
 

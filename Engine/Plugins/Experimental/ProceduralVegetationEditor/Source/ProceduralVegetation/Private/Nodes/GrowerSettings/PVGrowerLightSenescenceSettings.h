@@ -4,17 +4,18 @@
 #include "CoreMinimal.h"
 #include "PVGrowerBaseSettings.h"
 #include "DataTypes/PVGrowerParams.h"
-#include "PVGrowerAxialSettings.generated.h"
+#include "Nodes/PVBaseSettings.h"
+#include "PVGrowerLightSenescenceSettings.generated.h"
 
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVGrowerAxialSettings : public UPVGrowerBaseSettings
+class UPVGrowerLightSenescenceSettings : public UPVGrowerBaseSettings
 {
 	GENERATED_BODY()
 
 public:
 #if WITH_EDITOR
-	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GrowerAxialSettings")); }
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GrowerLightSenescence")); }
 	virtual FText GetDefaultNodeTitle() const override;
 #endif
 
@@ -24,11 +25,11 @@ protected:
 	virtual void OnPresetChanged() override;
 
 public:
-	UPROPERTY(EditAnywhere, Category="AxialSettings", meta=(ShowOnlyInnerProperties, PCG_Overridable))
-	FPVAxialParams Params;
+	UPROPERTY(EditAnywhere, Category="LightSenescence", meta=(ShowOnlyInnerProperties, PCG_Overridable, InnerCategoryToggle))
+	FPVLightSenescenceParams Params;
 };
 
-class FPVGrowerAxialElement : public FPVBaseElement
+class FPVLightSenescenceElement : public FPVBaseElement
 {
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
