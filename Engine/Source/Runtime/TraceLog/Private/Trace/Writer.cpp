@@ -1090,7 +1090,12 @@ static void Writer_WorkerThread()
 	ThreadRegister(TEXT("Trace"), 0, INT_MAX);
 
 	// Don't set GBlockPoolMaxSize until the spawning thread is fully done
-	while (!AtomicCompareExchangeAcquire(&GUpdateInProgress, 1u, 0u)) {}
+	while (!AtomicCompareExchangeAcquire(&GUpdateInProgress, 1u, 0u)) {
+		if (AtomicLoadRelaxed(&GWorkerThreadQuit))
+		{
+			return;
+		}
+	}
 
 	// Enable the pool limit when the worker thread is running
 	Writer_SetBlockPoolLimit(GBlockPoolMaxSize);
@@ -1116,7 +1121,7 @@ static void Writer_WorkerThread()
 ////////////////////////////////////////////////////////////////////////////////
 void Writer_WorkerCreate()
 {
-	if (GWorkerThread)
+	if (GWorkerThread || AtomicLoadRelaxed(&GWorkerThreadQuit))
 	{
 		return;
 	}
@@ -1672,11 +1677,11 @@ void Writer_Panic()
 	if (GWorkerThread && GWorkerThread != Writer_GetThreadId())
 	{
 		ThreadDestroy(GWorkerThread);
-		// Set the update in progress to make sure updates cannot be executed
-		// and snapshots cannot be written.
-		AtomicStoreRelease(&GUpdateInProgress, 1u);
-		GWorkerThread = 0;
 	}
+	// Set the update in progress to make sure updates cannot be executed
+	// and snapshots cannot be written.
+	AtomicStoreRelease(&GUpdateInProgress, 1u);
+	GWorkerThread = 0;
 	UE_TRACE_MESSAGE(PanicError, "Trace has encountered a catastrophic failure. Tracing will be unavailable for the rest of the process lifetime.");
 }
 
