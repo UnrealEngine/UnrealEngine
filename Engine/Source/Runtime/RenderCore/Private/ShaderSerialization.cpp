@@ -10,10 +10,34 @@
 #include "Serialization/MemoryWriter.h"
 #include "ShaderCore.h"
 
+FShaderCacheSerializeContext::FShaderCacheSerializeContext()
+{
+	ShaderCode = OwnedShaderCode;
+	ShaderSymbolFiles = OwnedShaderSymbolFiles;
+
+	checkf(ShaderCode.Num() == ShaderSymbolFiles.Num(), TEXT("It is required to serialize a (possibly empty, but non-null) symbol file array for every code buffer."));
+}
+
+FShaderCacheSerializeContext::~FShaderCacheSerializeContext() = default;
+
+void FShaderCacheSerializeContext::MoveCode(TArray<FCompositeBuffer>& TargetCode, TArray<TArray<FShaderSymbolFile>>& TargetSymbolFiles)
+{
+	TargetCode = MoveTemp(OwnedShaderCode);
+	ShaderCode = TargetCode;
+	TargetSymbolFiles = MoveTemp(OwnedShaderSymbolFiles);
+	ShaderSymbolFiles = TargetSymbolFiles;
+
+	checkf(ShaderCode.Num() == ShaderSymbolFiles.Num(), TEXT("It is required to serialize a (possibly empty, but non-null) symbol file array for every code buffer."));
+}
+
 FShaderCacheSaveContext::FShaderCacheSaveContext()
 {
 	Reset();
 }
+
+FShaderCacheSaveContext::~FShaderCacheSaveContext() = default;
+FShaderCacheLoadContext::FShaderCacheLoadContext() = default;
+FShaderCacheLoadContext::~FShaderCacheLoadContext() = default;
 
 #if WITH_EDITOR
 const UE::DerivedData::FValueId ShaderObjectDataValue = UE::DerivedData::FValueId::FromName(TEXT("ShaderObjectData"));
@@ -30,23 +54,23 @@ void FShaderCacheSaveContext::SerializeCode(FShaderCodeResource& Resource, int32
 	// and setting it there since not all code paths (i.e. single job cache records) call reserve
 	ShaderCode = OwnedShaderCode;
 
-	OwnedShaderSymbols.Add(Resource.GetSymbolsBuffer());
-	ShaderSymbols = OwnedShaderSymbols;
+	OwnedShaderSymbolFiles.Add(TArray<FShaderSymbolFile>(Resource.GetSymbolFiles()));
+	ShaderSymbolFiles = OwnedShaderSymbolFiles;
 
-	checkf(ShaderCode.Num() == ShaderSymbols.Num(), TEXT("It is required to serialize a (possibly empty, but non-null) symbols buffer for every code buffer."));
+	checkf(ShaderCode.Num() == ShaderSymbolFiles.Num(), TEXT("It is required to serialize a (possibly empty, but non-null) symbol file array for every code buffer."));
 }
 
 void FShaderCacheSaveContext::ReserveCode(int32 Count)
 {
 	OwnedShaderCode.Reserve(Count);
-	OwnedShaderSymbols.Reserve(Count);
+	OwnedShaderSymbolFiles.Reserve(Count);
 }
 
 void FShaderCacheSaveContext::Reset()
 {
 	ShaderObjectData.Reset();
 	OwnedShaderCode.Reset();
-	OwnedShaderSymbols.Reset();
+	OwnedShaderSymbolFiles.Reset();
 	Writer = MakeUnique<FMemoryWriter64>(ShaderObjectRawData);
 	Ar = Writer.Get();
 }
@@ -67,25 +91,38 @@ UE::DerivedData::FCacheRecord FShaderCacheSaveContext::BuildCacheRecord(const UE
 	UE::DerivedData::FCacheRecordBuilder RecordBuilder(Key);
 	RecordBuilder.AddValue(ShaderObjectDataValue, ShaderObjectData);
 	int32 CodeIndex = 0;
-	// Code buffers are already compressed, don't waste cycles attempting (and failing) to recompress them
-	const ECompressedBufferCompressor CodeComp = ECompressedBufferCompressor::NotSet;
-	const ECompressedBufferCompressionLevel CodeCompLevel = ECompressedBufferCompressionLevel::None;
+	// Code buffers and per-file symbol payloads are already compressed, don't waste cycles attempting (and failing) to recompress them
+	const ECompressedBufferCompressor SkipCompression = ECompressedBufferCompressor::NotSet;
+	const ECompressedBufferCompressionLevel SkipCompressionLevel = ECompressedBufferCompressionLevel::None;
 
 	// Use a meta field to indicate whether we are adding symbol values to this record; we do so to prevent per-value overhead of symbol buffers if they are empty
 	// (each value in a cache record has a 64 byte overhead, which can be significant when we're pushing millions of individual shader cache records)
 	bool bHasSymbols = false;
-	for (FCompressedBuffer& SymbolsBuf : ShaderSymbols)
+	for (const TArray<FShaderSymbolFile>& Files : ShaderSymbolFiles)
 	{
-		bHasSymbols |= (SymbolsBuf.GetRawSize() > 0);
+		if (Files.Num() > 0)
+		{
+			bHasSymbols = true;
+			break;
+		}
 	}
 
 	for (FCompositeBuffer& CodeBuf : ShaderCode)
 	{
-		RecordBuilder.AddValue(ShaderCodeDataValue.MakeIndexed(CodeIndex), UE::DerivedData::FValue(FCompressedBuffer::Compress(CodeBuf, CodeComp, CodeCompLevel)));
+		RecordBuilder.AddValue(ShaderCodeDataValue.MakeIndexed(CodeIndex), UE::DerivedData::FValue(FCompressedBuffer::Compress(CodeBuf, SkipCompression, SkipCompressionLevel)));
+
 		if (bHasSymbols)
 		{
-			RecordBuilder.AddValue(ShaderSymbolsDataValue.MakeIndexed(CodeIndex), UE::DerivedData::FValue(ShaderSymbols[CodeIndex]));
+			// Serialize each shader's symbol files into a single value: a serialized TArray<FShaderSymbolFile>
+			TArray<uint8> SymbolFilesBlob;
+			FMemoryWriter BlobWriter(SymbolFilesBlob, /*bIsPersistent*/ true);
+			BlobWriter << ShaderSymbolFiles[CodeIndex];
+			RecordBuilder.AddValue(ShaderSymbolsDataValue.MakeIndexed(CodeIndex),
+				UE::DerivedData::FValue(FCompressedBuffer::Compress(
+					FSharedBuffer::Clone(SymbolFilesBlob.GetData(), SymbolFilesBlob.Num()),
+					SkipCompression, SkipCompressionLevel)));
 		}
+
 		CodeIndex++;
 	}
 
@@ -102,18 +139,18 @@ UE::DerivedData::FCacheRecord FShaderCacheSaveContext::BuildCacheRecord(const UE
 #endif
 
 
-FShaderCacheLoadContext::FShaderCacheLoadContext(FSharedBuffer InShaderObjectData, TArrayView<FCompositeBuffer> InCodeBuffers, TArrayView<FCompressedBuffer> InSymbolBuffers)
+FShaderCacheLoadContext::FShaderCacheLoadContext(FSharedBuffer InShaderObjectData, TArrayView<FCompositeBuffer> InCodeBuffers, TArrayView<TArray<FShaderSymbolFile>> InSymbolFiles)
 {
-	Reset(InShaderObjectData, InCodeBuffers, InSymbolBuffers);
+	Reset(InShaderObjectData, InCodeBuffers, InSymbolFiles);
 }
 
-void FShaderCacheLoadContext::Reset(FSharedBuffer InShaderObjectData, TArrayView<FCompositeBuffer> InCodeBuffers, TArrayView<FCompressedBuffer> InSymbolBuffers)
+void FShaderCacheLoadContext::Reset(FSharedBuffer InShaderObjectData, TArrayView<FCompositeBuffer> InCodeBuffers, TArrayView<TArray<FShaderSymbolFile>> InSymbolFiles)
 {
 	ShaderObjectData = InShaderObjectData;
 	ShaderCode = InCodeBuffers;
-	ShaderSymbols = InSymbolBuffers;
+	ShaderSymbolFiles = InSymbolFiles;
 
-	checkf(ShaderCode.Num() == ShaderSymbols.Num(), TEXT("It is required to serialize a (possibly empty, but non-null) symbols buffer for every code buffer."));
+	checkf(ShaderCode.Num() == ShaderSymbolFiles.Num(), TEXT("It is required to serialize a (possibly empty, but non-null) symbol file array for every code buffer."));
 
 	Reader = MakeUnique<FMemoryReaderView>(ShaderObjectData);
 	Ar = Reader.Get();
@@ -121,7 +158,7 @@ void FShaderCacheLoadContext::Reset(FSharedBuffer InShaderObjectData, TArrayView
 
 void FShaderCacheLoadContext::SerializeCode(FShaderCodeResource& Resource, int32 Index)
 {
-	Resource.PopulateFromComposite(ShaderCode[Index], ShaderSymbols[Index]);
+	Resource.PopulateFromComposite(ShaderCode[Index], MoveTemp(ShaderSymbolFiles[Index]));
 }
 
 void FShaderCacheLoadContext::Reuse()
@@ -133,38 +170,37 @@ void FShaderCacheLoadContext::Reuse()
 void FShaderCacheLoadContext::ReadFromRecord(const UE::DerivedData::FCacheRecord& Record, bool bIsPersistent)
 {
 	ShaderObjectData = Record.GetValue(ShaderObjectDataValue).GetData().Decompress();
-	
+
 	// Must initialize a memory reader (and the base class archive pointer) after reading the base shadermap data buffer
 	// from the DDC record
 	Reader = MakeUnique<FMemoryReaderView>(ShaderObjectData, bIsPersistent);
 	Ar = Reader.Get();
-	
-	int32 CodeCount = Record.GetMeta()[CodeCountMetaField].AsInt32();
-	OwnedShaderCode.Reserve(CodeCount);
-	OwnedShaderSymbols.Reserve(CodeCount);
 
+	int32 CodeCount = Record.GetMeta()[CodeCountMetaField].AsInt32();
 	const bool bHasSymbols = Record.GetMeta()[HasSymbolsMetaField].AsBool();
+	OwnedShaderCode.Reserve(CodeCount);
+	OwnedShaderSymbolFiles.Reserve(CodeCount);
 
 	for (int32 CodeIndex = 0; CodeIndex < CodeCount; ++CodeIndex)
 	{
 		FSharedBuffer CombinedBuffer = Record.GetValue(ShaderCodeDataValue.MakeIndexed(CodeIndex)).GetData().Decompress();
 		OwnedShaderCode.Add(FShaderCodeResource::Unpack(CombinedBuffer));
+
 		if (bHasSymbols)
 		{
-			UE::DerivedData::FValueWithId Value = Record.GetValue(ShaderSymbolsDataValue.MakeIndexed(CodeIndex));
-			FCompressedBuffer SymbolsBuffer = Value.GetData();
-			OwnedShaderSymbols.Add(SymbolsBuffer);
+			FSharedBuffer SymbolsBlob = Record.GetValue(ShaderSymbolsDataValue.MakeIndexed(CodeIndex)).GetData().Decompress();
+			TArray<FShaderSymbolFile> Files;
+			FMemoryReaderView BlobReader(SymbolsBlob, /*bIsPersistent*/ true);
+			BlobReader << Files;
+			OwnedShaderSymbolFiles.Add(MoveTemp(Files));
 		}
 		else
 		{
-			// We need to set an empty symbol buffer if symbols were not saved to the cache, instead of a null one
-			// This is due to FCompressedBuffer serialization not supporting null buffers
-			static FCompressedBuffer Empty = FCompressedBuffer::Compress(FUniqueBuffer::Alloc(0).MoveToShared());
-			OwnedShaderSymbols.Add(Empty);
+			OwnedShaderSymbolFiles.AddDefaulted();
 		}
 	}
 	ShaderCode = OwnedShaderCode;
-	ShaderSymbols = OwnedShaderSymbols;
+	ShaderSymbolFiles = OwnedShaderSymbolFiles;
 }
 #endif
 

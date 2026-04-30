@@ -50,6 +50,7 @@ public class RenderCore : ModuleRules
 		if (Target.bBuildEditor == true)
 		{
 			PrivateDependencyModuleNames.Add("DerivedDataCache");
+			PrivateDependencyModuleNames.Add("FileUtilities");
 		}
 		else
 		{

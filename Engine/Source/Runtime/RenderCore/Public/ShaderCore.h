@@ -1194,6 +1194,44 @@ class FShaderCode;
 
 RENDERCORE_API FArchive& operator<<(FArchive& Ar, FSharedBuffer& Buffer);
 
+/** A single symbol file produced by a shader compilation. The name is platform-specific
+ *  (typically a bytecode hash) and serves as the deduplication key when exporting.
+ *  Contents are optional (empty in info-only mode), and stored compressed to minimize memory  
+ *  overhead in the job cache and data transfer from remote compilation processes. */
+struct FShaderSymbolFile
+{
+	FString Name;
+	FCompressedBuffer CompressedContents;
+
+	FShaderSymbolFile() = default;
+
+	/** Construct from a name with empty contents. Used for symbols-info mode where only the filename is tracked. */
+	explicit FShaderSymbolFile(FString InName)
+		: Name(MoveTemp(InName))
+		, CompressedContents(FCompressedBuffer::Compress(FUniqueBuffer::Alloc(0).MoveToShared()))
+	{
+	}
+
+	/** Construct from a name and raw (uncompressed) contents. Contents are compressed immediately. */
+	FShaderSymbolFile(FString InName, TConstArrayView<uint8> RawContents)
+		: Name(MoveTemp(InName))
+		, CompressedContents(FCompressedBuffer::Compress(
+			RawContents.Num() > 0
+				? FSharedBuffer::Clone(RawContents.GetData(), RawContents.Num())
+				: FUniqueBuffer::Alloc(0).MoveToShared()))
+	{
+	}
+
+	bool HasData() const { return CompressedContents.GetRawSize() > 0; }
+
+	friend FArchive& operator<<(FArchive& Ar, FShaderSymbolFile& File)
+	{
+		Ar << File.Name;
+		Ar << File.CompressedContents;
+		return Ar;
+	}
+};
+
 class FShaderCodeResource
 {
 	struct FHeader
@@ -1210,7 +1248,7 @@ class FShaderCodeResource
 
 	FSharedBuffer Header;		// The above FHeader struct persisted in a shared buffer
 	FSharedBuffer Code;			// The bytecode buffer as constructed by FShaderCode::FinalizeShaderCode
-	FCompressedBuffer Symbols;	// Buffer containing the symbols for this bytecode; will be empty if symbols are disabled
+	TArray<FShaderSymbolFile> SymbolFiles;	// Named symbol files with compressed contents
 
 	friend class FShaderCode;
 	friend RENDERCORE_API FArchive& operator<<(FArchive& Ar, FShaderCode& Code);
@@ -1232,10 +1270,10 @@ public:
 		return Code;
 	}
 
-	/* Return the buffer storing the (compressed) symbols for this resource */
-	FCompressedBuffer GetSymbolsBuffer() const
+	/* Return the named symbol files for this resource. */
+	TConstArrayView<FShaderSymbolFile> GetSymbolFiles() const
 	{
-		return Symbols;
+		return SymbolFiles;
 	}
 
 	/* Returns a single composite buffer referencing both the header and code data to be cached. */
@@ -1256,16 +1294,14 @@ public:
 			MonolithicBuffer.MakeView(FullBufferView.RightChop(sizeof(FHeader)), MonolithicBuffer));
 	}
 	
-	/* Sets the Header and Code shared buffer references in this resource to the segments referenced
-	 * by the given composite buffer.
-	 */
-	void PopulateFromComposite(FCompositeBuffer CacheBuffer, FCompressedBuffer SymbolsBuffer)
+	/* Sets the Header, Code, and SymbolFiles from the given composite buffer and symbol files. */
+	void PopulateFromComposite(FCompositeBuffer CacheBuffer, TArray<FShaderSymbolFile> InSymbolFiles)
 	{
 		check(CacheBuffer.GetSegments().Num() == 2);
 		Header = CacheBuffer.GetSegments()[0];
 		check(Header.GetSize() == sizeof(FHeader));
 		Code = CacheBuffer.GetSegments()[1];
-		Symbols = SymbolsBuffer;
+		SymbolFiles = MoveTemp(InSymbolFiles);
 	}
 
 	/* Populates the header for this code resource with the given sizes and frequency. 
@@ -1309,7 +1345,8 @@ class FShaderCode
 	// access through class methods
 	mutable TArray<uint8> ShaderCodeWithOptionalData;
 
-	mutable TArray<uint8> SymbolData;
+	// Structured symbol files populated via SetSymbolFiles().
+	mutable TArray<FShaderSymbolFile> PendingSymbolFiles;
 
 	mutable FShaderCodeResource ShaderCodeResource;
 
@@ -1340,8 +1377,8 @@ public:
 	{
 	}
 
-	// converts code and symbols into shared buffer representations, optionally overriding the symbols buffer with the given input
-	void FinalizeShaderCode(FCompressedBuffer OverrideSymbolsBuffer = FCompressedBuffer()) const
+	// Converts the shader code into a shared buffer representation and moves the pending symbol files onto the resource.
+	void FinalizeShaderCode() const
 	{
 		if (OptionalDataSize != -1)
 		{
@@ -1350,11 +1387,8 @@ public:
 			ShaderCodeWithOptionalData.Append((const uint8*)&OptionalDataSize, sizeof(OptionalDataSize));
 			OptionalDataSize = -1;
 
-			// sanity check: the override symbol buffer is only used currently when merging multiple code outputs into a single one, and in this
-			// case we expect the symbols to be empty (as merging the symbols currently needs to be handled differently in each shader format)
-			check(OverrideSymbolsBuffer.IsNull() || SymbolData.IsEmpty());
 			ShaderCodeResource.Code = MakeSharedBufferFromArray(MoveTemp(ShaderCodeWithOptionalData));
-			ShaderCodeResource.Symbols = !OverrideSymbolsBuffer.IsNull() ? OverrideSymbolsBuffer : FCompressedBuffer::Compress(MakeSharedBufferFromArray(MoveTemp(SymbolData)));
+			ShaderCodeResource.SymbolFiles = MoveTemp(PendingSymbolFiles);
 		}
 	}
 
@@ -1368,16 +1402,27 @@ public:
 		return ShaderCodeWithOptionalData;
 	}
 
-	TArray<uint8>& GetSymbolWriteAccess()
+	/** Set the symbol files for this shader. Names should be platform-specific symbol filenames
+	 *  (typically derived from the bytecode hash). */
+	void SetSymbolFiles(std::initializer_list<FShaderSymbolFile> Files)
 	{
-		checkf(OptionalDataSize != -1, TEXT("Tried to add shader symbols after being finalized!"));
-		return SymbolData;
+		checkf(OptionalDataSize != -1, TEXT("Tried to set shader symbols after being finalized!"));
+		PendingSymbolFiles = TArray<FShaderSymbolFile>(Files);
 	}
 
-	TConstArrayView<uint8> GetSymbolReadView() const
+	/** Set the symbol files for this shader (move overload for dynamic counts). */
+	void SetSymbolFiles(TArray<FShaderSymbolFile>&& Files)
 	{
-		checkf(OptionalDataSize != -1, TEXT("Tried to read uncompressed symbol data from bytecode after FinalizeShaderCode was called (which compresses the symbol data)"));
-		return SymbolData;
+		checkf(OptionalDataSize != -1, TEXT("Tried to set shader symbols after being finalized!"));
+		PendingSymbolFiles = MoveTemp(Files);
+	}
+
+	/** Returns the symbol files attached to this shader. Pre-finalize, the pending files are returned;
+	 *  post-finalize, the files stored on the resource (moved in by FinalizeShaderCode()) are returned.
+	 */
+	TConstArrayView<FShaderSymbolFile> GetSymbolFiles() const
+	{
+		return OptionalDataSize != -1 ? TConstArrayView<FShaderSymbolFile>(PendingSymbolFiles) : TConstArrayView<FShaderSymbolFile>(ShaderCodeResource.SymbolFiles);
 	}
 
 	int32 GetShaderCodeSize() const

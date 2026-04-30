@@ -9,13 +9,12 @@
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
-#include "Interfaces/IShaderFormat.h"
-#include "Interfaces/IShaderFormatModule.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "SceneTypes.h"
 #include "ShaderCompiler.h"
+#include "ShaderSymbolExport.h"
 
 #include "UObject/UObjectIterator.h"
 
@@ -509,11 +508,7 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 				RecompileShadersForRemote(Arguments, OutputDir);
 			}
 
-			const IShaderFormat* ShaderFormat = GetTargetPlatformManagerRef().FindShaderFormat(DesiredShaderFormats[FormatIndex]);
-			if(ShaderFormat)
-			{ 
-				ShaderFormat->NotifyShaderCompilersShutdown(DesiredShaderFormats[FormatIndex]);
-			}
+			FShaderSymbolExport::Shutdown(DesiredShaderFormats[FormatIndex]);
 		}
 	}
 

@@ -519,12 +519,11 @@ public:
 #if WITH_EDITORONLY_DATA
 	struct FShaderEditorOnlyDataEntry
 	{
-		// Sets the symbols for this entry to the given buffer if either unset or the hash of the new buffer is "less" than the hash of the stored buffer.
-		// This is done purely for determinism's sake (we always want to store the same copy of symbols in the editoronly data for any given shader bytecode).
-		void ConditionalSetSymbolBuffer(FCompressedBuffer InSymbols);
-	
-		uint64 SymbolHash = 0u; // Used only to ensure the copy of symbols saved is stable for determinism's sake; does not need to be serialized.
-		FCompressedBuffer SymbolBuffer;
+		// Sets the symbols for this entry to the given set of symbol files; hashes every file in the input set and keeps the lowest-hash version, for determinism.
+		void ConditionalSetSymbolFiles(TConstArrayView<FShaderSymbolFile> InSymbolFiles);
+
+		uint64 SymbolFilesHash = 0u; // Cached hash of SymbolFiles used for determinism selection; does not need to be serialized.
+		TArray<FShaderSymbolFile> SymbolFiles;
 
 		/** This field contains a debug string stored in a ShaderSymbols.info file when using r.Shaders.SymbolInfo=1
 		*   Used to facilitate reverse lookup of a shader from a platform shader hash when no full shader symbol 
@@ -576,8 +575,8 @@ public:
 	int32 FindShaderIndex(const FShaderHash& InHash) const;
 
 #if WITH_EDITORONLY_DATA
-	void AddEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo = FString());
-	void UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, const FString& DebugInfo);
+	void AddEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo = FString());
+	void UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, const FString& DebugInfo);
 
 	UE_DEPRECATED(5.8, "Shader compiler warnings are no longer stored with shadermap data, and so cannot be logged via this API; please force a recompile of any shaders you wish to see warnings for.")
 	inline void LogShaderCompilerWarnings() {}

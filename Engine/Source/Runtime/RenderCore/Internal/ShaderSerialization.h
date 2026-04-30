@@ -7,11 +7,12 @@
 #include "Memory/SharedBuffer.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
-#include "UObject/NameTypes.h" 
+#include "UObject/NameTypes.h"
 
 class FMemoryReaderView;
 class FMemoryWriter64;
 class FShaderCodeResource;
+struct FShaderSymbolFile;
 
 #if WITH_EDITOR
 namespace UE::DerivedData
@@ -64,15 +65,9 @@ struct FShaderSerializeContext
  */
 struct FShaderCacheSerializeContext : public FShaderSerializeContext
 {
-	FShaderCacheSerializeContext() : FShaderSerializeContext() 
-	{
-		ShaderCode = OwnedShaderCode;
-		ShaderSymbols = OwnedShaderSymbols;
+	RENDERCORE_API FShaderCacheSerializeContext();
 
-		checkf(ShaderCode.Num() == ShaderSymbols.Num(), TEXT("It is required to serialize a (possibly empty, but non-null) symbols buffer for every code buffer."));
-	}
-
-	virtual ~FShaderCacheSerializeContext() = default;
+	RENDERCORE_API virtual ~FShaderCacheSerializeContext();
 
 	/* Buffer which stores the main object data for a cache entry - i.e. a shadermap or job structure */
 	FSharedBuffer ShaderObjectData;
@@ -82,20 +77,20 @@ struct FShaderCacheSerializeContext : public FShaderSerializeContext
 	 */
 	TArrayView<FCompositeBuffer> ShaderCode;
 
-	/* View on array of compressed buffers which store the symbols for the object, one per shader/stage.
-	 * Note that this may or may not point to the OwnedShaderSymbols array below, depending on usage.
+	/* View on array of symbol file arrays, one per shader/stage. Each inner array holds the named
+	 * symbol files for that shader (typically 1-2 files). May or may not point to OwnedShaderSymbolFiles.
 	 */
-	TArrayView<FCompressedBuffer> ShaderSymbols;
+	TArrayView<TArray<FShaderSymbolFile>> ShaderSymbolFiles;
 
 	/* Array of code buffers actually owned by this context object; it is valid for this to be empty in cases
 	 * where the array of ShaderCode buffers is stored externally.
 	 */
 	TArray<FCompositeBuffer> OwnedShaderCode;
 
-	/* Array of symbol buffers actually owned by this context object; it is valid for this to be empty in cases
-	 * where the array of ShaderSymbols buffers is stored externally.
+	/* Array of symbol file arrays actually owned by this context object; it is valid for this to be empty in cases
+	 * where the array of ShaderSymbolFiles is stored externally.
 	 */
-	TArray<FCompressedBuffer> OwnedShaderSymbols;
+	TArray<TArray<FShaderSymbolFile>> OwnedShaderSymbolFiles;
 
 	/* Subclasses of this type must implement custom code serialization function */
 	virtual bool EnableCustomCodeSerialize() override { return true; }
@@ -119,15 +114,7 @@ struct FShaderCacheSerializeContext : public FShaderSerializeContext
 	}
 
 	/* Populates the given code array (transfering ownership) and resets the internal view to point to the new owning array's data */
-	void MoveCode(TArray<FCompositeBuffer>& TargetCode, TArray<FCompressedBuffer>& TargetSymbols)
-	{
-		TargetCode = MoveTemp(OwnedShaderCode);
-		ShaderCode = TargetCode;
-		TargetSymbols = MoveTemp(OwnedShaderSymbols);
-		ShaderSymbols = TargetSymbols;
-
-		checkf(ShaderCode.Num() == ShaderSymbols.Num(), TEXT("It is required to serialize a (possibly empty, but non-null) symbols buffer for every code buffer."));
-	}
+	RENDERCORE_API void MoveCode(TArray<FCompositeBuffer>& TargetCode, TArray<TArray<FShaderSymbolFile>>& TargetSymbolFiles);
 
 	/* Returns true if there is valid serialized data referenced by this context. */
 	bool HasData() const { return ShaderObjectData && !ShaderCode.IsEmpty(); }
@@ -139,7 +126,7 @@ struct FShaderCacheSaveContext : public FShaderCacheSerializeContext
 	/* Default constructor; sets up base class FArchive pointing to the owned memory writer. */
 	RENDERCORE_API FShaderCacheSaveContext();
 
-	virtual ~FShaderCacheSaveContext() = default;
+	RENDERCORE_API virtual ~FShaderCacheSaveContext();
 
 	/* Converts the raw serialized object data into the ShaderObjectData FSharedBuffer.
 	 * Note that this is called by BuildCacheRecord as well, calls subsequent to the first will have no effect.
@@ -173,15 +160,15 @@ struct FShaderCacheSaveContext : public FShaderCacheSerializeContext
 struct FShaderCacheLoadContext : public FShaderCacheSerializeContext
 {
 	/*	Default constructor, use when array of code buffers will be allocated via ReadFromRecord */
-	FShaderCacheLoadContext() = default;
+	RENDERCORE_API FShaderCacheLoadContext();
 
 	/* Constructor which references buffers (and an array of code buffers) owned elsewhere, does not allocate the OwnedShaderCode array */
-	RENDERCORE_API FShaderCacheLoadContext(FSharedBuffer ShaderObjectData, TArrayView<FCompositeBuffer> CodeBuffers, TArrayView<FCompressedBuffer> SymbolBuffers);
+	RENDERCORE_API FShaderCacheLoadContext(FSharedBuffer ShaderObjectData, TArrayView<FCompositeBuffer> CodeBuffers, TArrayView<TArray<FShaderSymbolFile>> SymbolFiles);
 
-	virtual ~FShaderCacheLoadContext() = default;
+	RENDERCORE_API virtual ~FShaderCacheLoadContext();
 
 	/* Resets internal state to point to the given buffers and recreates the owned memoryreader */
-	RENDERCORE_API void Reset(FSharedBuffer ShaderObjectData, TArrayView<FCompositeBuffer> CodeBuffers, TArrayView<FCompressedBuffer> SymbolBuffers);
+	RENDERCORE_API void Reset(FSharedBuffer ShaderObjectData, TArrayView<FCompositeBuffer> CodeBuffers, TArrayView<TArray<FShaderSymbolFile>> SymbolFiles);
 
 	/* Call to reset reader to start position so the same load context can be used to populate multiple objects. */
 	RENDERCORE_API void Reuse();

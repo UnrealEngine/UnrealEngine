@@ -2,7 +2,7 @@
 
 #include "ShaderSymbolExport.h"
 
-#if WITH_ENGINE
+#if WITH_EDITOR
 
 #include "FileUtilities/ZipArchiveReader.h"
 #include "FileUtilities/ZipArchiveWriter.h"
@@ -17,6 +17,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/PathViews.h"
+#include "ShaderCore.h"
 #include "ShaderCompilerCore.h"
 
 DECLARE_LOG_CATEGORY_CLASS(LogShaderSymbolExport, Display, Display);
@@ -38,6 +39,50 @@ FShaderSymbolExport::FShaderSymbolExport(FName InShaderFormat)
 }
 
 FShaderSymbolExport::~FShaderSymbolExport() = default;
+
+namespace UE::Shaders::Private
+{
+	static FRWLock GSymbolExportLock;
+	static TMap<FName, TUniquePtr<FShaderSymbolExport>> GSymbolExports;
+}
+
+FShaderSymbolExport& FShaderSymbolExport::GetOrCreate(FName ShaderFormat)
+{
+	using namespace UE::Shaders::Private;
+
+	// Fast path: read-lock lookup for the common case where the export already exists.
+	{
+		FRWScopeLock ReadLock(GSymbolExportLock, SLT_ReadOnly);
+		if (TUniquePtr<FShaderSymbolExport>* Entry = GSymbolExports.Find(ShaderFormat))
+		{
+			return **Entry;
+		}
+	}
+
+	// Slow path: promote to write-lock and re-check before creating.
+	FRWScopeLock WriteLock(GSymbolExportLock, SLT_Write);
+	TUniquePtr<FShaderSymbolExport>& Entry = GSymbolExports.FindOrAdd(ShaderFormat);
+	if (!Entry)
+	{
+		Entry = MakeUnique<FShaderSymbolExport>(ShaderFormat);
+	}
+	return *Entry;
+}
+
+void FShaderSymbolExport::Shutdown(FName ShaderFormat)
+{
+	using namespace UE::Shaders::Private;
+
+	TUniquePtr<FShaderSymbolExport> Export;
+	{
+		FRWScopeLock WriteLock(GSymbolExportLock, SLT_Write);
+		GSymbolExports.RemoveAndCopyValue(ShaderFormat, Export);
+	}
+	if (Export)
+	{
+		Export->Finalize();
+	}
+}
 
 static void DeleteExisting(IPlatformFile& PlatformFile, const FString& Directory, const FString& BaseLeafName, const TCHAR* Extension)
 {
@@ -371,7 +416,47 @@ void FShaderSymbolExport::CoalesceDeterministicSymbols()
 	}
 }
 
-void FShaderSymbolExport::NotifyShaderCompilersShutdown()
+void FShaderSymbolExport::ExportSymbols(TConstArrayView<FShaderSymbolFile> SymbolFiles, const FString& DebugInfo)
+{
+	// Double-checked locking: atomic acquire load on the fast path, InitCs taken only on first call
+	if (!bInitialized.load(std::memory_order_acquire))
+	{
+		FScopeLock Lock(&InitCs);
+		if (!bInitialized.load(std::memory_order_relaxed))
+		{
+			Initialize();
+			bInitialized.store(true, std::memory_order_release);
+		}
+	}
+
+	if (!bExportShaderSymbols)
+	{
+		return;
+	}
+
+	// Copy the symbol files for the async task (they use FCompressedBuffer which is ref-counted, so this is cheap).
+	TArray<FShaderSymbolFile> SymbolFilesCopy(SymbolFiles);
+
+	PendingTaskCount.fetch_add(1, std::memory_order_relaxed);
+
+	UE::Tasks::Launch(TEXT("ShaderSymbolExport::WriteSymbolData"),
+		[this, SymbolFilesCopy = MoveTemp(SymbolFilesCopy), DebugInfo]()
+		{
+			for (const FShaderSymbolFile& File : SymbolFilesCopy)
+			{
+				FSharedBuffer Decompressed = File.HasData() ? File.CompressedContents.Decompress() : FSharedBuffer();
+				WriteSymbolData(File.Name, DebugInfo, MakeArrayView(reinterpret_cast<const uint8*>(Decompressed.GetData()), static_cast<int32>(Decompressed.GetSize())));
+			}
+
+			if (PendingTaskCount.fetch_sub(1, std::memory_order_acq_rel) == 1)
+			{
+				AllTasksDoneEvent->Trigger();
+			}
+		},
+		UE::Tasks::ETaskPriority::BackgroundLow);
+}
+
+void FShaderSymbolExport::Finalize()
 {
 	// Wait for all in-flight write tasks to complete before finalizing artifacts.
 	AllTasksDoneEvent->Reset();
@@ -492,7 +577,6 @@ void FShaderSymbolExport::NotifyShaderCompilersShutdown()
 				return !FPathViews::GetPathLeaf(FileName).StartsWith(WorkerName);
 			});
 
-#if WITH_EDITOR // FZipArchiveReader is only available in editor
 		for (const FString& ZipFile : ZipsToMergeIn)
 		{
 			{
@@ -521,12 +605,8 @@ void FShaderSymbolExport::NotifyShaderCompilersShutdown()
 			}
 			PlatformFile.DeleteFile(*ZipFile);
 		}
-#else
-		UE_CLOGF(!ZipsToMergeIn.IsEmpty(), LogShaderSymbolExport, Error,
-			"Cannot merge zips from multiprocess instances in %ls; merging is only available in editor.", *ExportPath);
-#endif
 	}
 	ZipWriter.Reset();
 }
 
-#endif // WITH_ENGINE
+#endif // WITH_EDITOR

@@ -49,6 +49,7 @@
 #if WITH_EDITOR
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/StringBuilder.h"
+#include "ShaderSymbolExport.h"
 #endif
 
 #if PLATFORM_WINDOWS
@@ -1905,13 +1906,15 @@ public:
 		CombinedSource.Append(PrimaryCode);
 		CombinedSource.Append(SecondaryCode);
 
-		// this could be cleaner, but we currently require backends with secondary outputs to manually merge their symbols during the compilation process
-		// as such we need to save off the symbol buffer before we reset the shader code struct below, then re-set the buffer when finalizing the new combined code
-		FCompressedBuffer SymbolsBuffer = Job.Output.GetFinalizedCodeResource().GetSymbolsBuffer();
+		// Combine symbol files from both outputs; we save them off before resetting the shader code struct below,
+		// then re-set them on the new combined code prior to finalizing.
+		TArray<FShaderSymbolFile> CombinedSymbolFiles(Job.Output.ShaderCode.GetSymbolFiles());
+		CombinedSymbolFiles.Append(Job.SecondaryOutput->ShaderCode.GetSymbolFiles());
 		// Replace Output shader code with the combined result; need to reset first since the code struct is in the finalized state and write access is disallowed
 		Job.Output.ShaderCode = {};
 		Job.Output.ShaderCode.GetWriteAccess() = MoveTemp(CombinedSource);
-		Job.Output.ShaderCode.FinalizeShaderCode(SymbolsBuffer);
+		Job.Output.ShaderCode.SetSymbolFiles(MoveTemp(CombinedSymbolFiles));
+		Job.Output.ShaderCode.FinalizeShaderCode();
 
 		// note: we intentionally keep the secondary output object around so duplicate/cache hit jobs can also dump debug info. it's a bit of memory overhead but preferable
 		// to requiring that enabling/disabling debug information mutates the DDC key (which would be necessary if we cleared it, since we output separate debug information 
@@ -4418,7 +4421,7 @@ FArchive& operator<<(FArchive& Ar, FShaderCodeResource& Resource)
 {
 	Ar << Resource.Header;
 	Ar << Resource.Code;
-	Ar << Resource.Symbols;
+	Ar << Resource.SymbolFiles;
 	return Ar;
 }
 
@@ -4437,8 +4440,7 @@ FArchive& operator<<(FArchive& Ar, FShaderCode& Output)
 	FSharedBuffer& CodeBuffer = Output.ShaderCodeResource.Code;
 	Ar << CodeBuffer;
 
-	FCompressedBuffer& SymbolsBuffer = Output.ShaderCodeResource.Symbols;
-	Ar << SymbolsBuffer;
+	Ar << Output.ShaderCodeResource.SymbolFiles;
 
 	Ar << Output.UncompressedSize;
 	{
@@ -4683,11 +4685,10 @@ void FShaderCompileJob::SerializeOutput(FShaderCacheSerializeContext& Ctx, int32
 void FShaderCompileJob::OnComplete(FShaderDebugDataContext& Ctx)
 {
 	const IShaderFormat* ShaderFormat = nullptr;
-	FCompressedBuffer SymbolsBuffer = Output.bSucceeded ? Output.GetFinalizedCodeResource().GetSymbolsBuffer() : FCompressedBuffer();
+
 	bool bHasSecondary = SecondaryOutput.IsValid();
 
-	const bool bHasSymbols = SymbolsBuffer.GetRawSize() > 0;
-	if (bHasSymbols || Input.DumpDebugInfoEnabled() || bHasSecondary)
+	if (Input.DumpDebugInfoEnabled() || bHasSecondary)
 	{
 		// don't bother looking up the shader format unless needed, this can have non-trivial cost due to thread safety
 		// and the possibility of available target platforms needing to be refreshed
@@ -4786,11 +4787,13 @@ void FShaderCompileJob::OnComplete(FShaderDebugDataContext& Ctx)
 		}
 	}
 
-	if (bHasSymbols)
+#if WITH_EDITOR
+	TConstArrayView<FShaderSymbolFile> SymbolFiles = Output.bSucceeded ? Output.GetFinalizedCodeResource().GetSymbolFiles() : TConstArrayView<FShaderSymbolFile>();
+	if (SymbolFiles.Num() > 0)
 	{
-		check(ShaderFormat);
-		ShaderFormat->NotifyShaderCompiled(SymbolsBuffer, Input.ShaderFormat, Input.GenerateDebugInfo());
+		FShaderSymbolExport::GetOrCreate(Input.ShaderFormat).ExportSymbols(SymbolFiles, Input.GenerateDebugInfo());
 	}
+#endif // WITH_EDITOR
 }
 
 void FShaderCompileJob::AppendDebugName(FStringBuilderBase& OutName) const

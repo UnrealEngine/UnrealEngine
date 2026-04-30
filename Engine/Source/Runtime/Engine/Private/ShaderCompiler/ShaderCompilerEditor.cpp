@@ -11,7 +11,7 @@
 
 #include "CoreMinimal.h"
 #include "GlobalShader.h"
-#include "Interfaces/IShaderFormat.h"
+#include "ShaderSymbolExport.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Logging/StructuredLog.h"
@@ -496,18 +496,13 @@ void RecompileShadersForRemote(
 
 void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms)
 {
-	ITargetPlatformManagerModule& PlatformManager = GetTargetPlatformManagerRef();
 	for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
 	{
 		TArray<FName> DesiredShaderFormats;
 		TargetPlatform->GetAllTargetedShaderFormats(DesiredShaderFormats);
 		for (FName FormatName : DesiredShaderFormats)
 		{
-			const IShaderFormat* ShaderFormat = PlatformManager.FindShaderFormat(FormatName);
-			if (ShaderFormat)
-			{
-				ShaderFormat->NotifyShaderCompilersShutdown(FormatName);
-			}
+			FShaderSymbolExport::Shutdown(FormatName);
 		}
 	}
 }

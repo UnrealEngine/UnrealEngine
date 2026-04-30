@@ -773,22 +773,20 @@ bool CompileAndProcessD3DShaderDXC(
 	if ((bWriteSymbols || bWriteSymbolsInfo) && !PdbName.IsEmpty())
 	{
 		check(!bWriteSymbols || (PdbBlob.IsValid() && (PdbBlob->GetBufferSize() > 0)));
-		FD3DShaderDebugData DebugData;
-		FD3DShaderDebugData::FFile& PdbFile = DebugData.Files.AddDefaulted_GetRef();
-		PdbFile.Name = PdbName;
 
 		if (bWriteSymbols)
 		{
-			PdbFile.Contents = MakeArrayViewFromBlob(PdbBlob);
-
-			// also export the .dxil file alongside the .pdb if symbols are on
-			FD3DShaderDebugData::FFile& DxilFile = DebugData.Files.AddDefaulted_GetRef();
-			DxilFile.Name = FPaths::ChangeExtension(PdbName, TEXT(".dxil"));
-			DxilFile.Contents = MakeArrayViewFromBlob(ShaderBlob);
+			Output.ShaderCode.SetSymbolFiles({
+				{ PdbName, MakeArrayViewFromBlob(PdbBlob) },
+				// also export the .dxil file alongside the .pdb if symbols are on
+				{ FPaths::ChangeExtension(PdbName, TEXT(".dxil")), MakeArrayViewFromBlob(ShaderBlob) }
+			});
 		}
-		
-		FMemoryWriter Ar(Output.ShaderCode.GetSymbolWriteAccess());
-		Ar << DebugData;
+		else
+		{
+			// SymbolsInfo mode: symbol filename is tracked for info output but no contents are written.
+			Output.ShaderCode.SetSymbolFiles({ FShaderSymbolFile(PdbName) });
+		}
 	}
 
 	if (DxcErrorBlob && DxcErrorBlob->GetBufferSize())

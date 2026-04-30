@@ -15,7 +15,6 @@
 #include "ShaderCompilerDefinitions.h"
 #include "ShaderPreprocessor.h"
 #include "ShaderPreprocessTypes.h"
-#include "ShaderSymbolExport.h"
 #include "ShaderMinifier.h"
 #include "Algo/Sort.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"

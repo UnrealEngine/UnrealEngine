@@ -1236,16 +1236,14 @@ static bool CompileAndProcessD3DShaderFXCExt(
 					const ShaderDebugName* DebugNameData = reinterpret_cast<const ShaderDebugName*>(DebugNameBlob->GetBufferPointer());
 					const char* Name = reinterpret_cast<const char*>(DebugNameData + 1);
 
-					FD3DShaderDebugData DebugData;
-					FD3DShaderDebugData::FFile& PdbFile = DebugData.Files.AddDefaulted_GetRef();
-					PdbFile.Name = Name;
+					FString PdbName(Name);
 
 					if (bGenerateSymbols)
 					{
 						Result = D3DGetBlobPartFunc(Shader->GetBufferPointer(), Shader->GetBufferSize(), D3D_BLOB_PDB, 0u, DebugDataBlob.GetInitReference());
 						if (SUCCEEDED(Result) && DebugDataBlob->GetBufferSize() > 0)
 						{
-							PdbFile.Contents = MakeArrayViewFromBlob(DebugDataBlob);
+							Output.ShaderCode.SetSymbolFiles({ { PdbName, MakeArrayViewFromBlob(DebugDataBlob) } });
 						}
 						else
 						{
@@ -1254,9 +1252,11 @@ static bool CompileAndProcessD3DShaderFXCExt(
 							Output.bSucceeded = false;
 						}
 					}
-
-					FMemoryWriter Ar(Output.ShaderCode.GetSymbolWriteAccess());
-					Ar << DebugData;
+					else
+					{
+						// SymbolsInfo mode: symbol filename is tracked for info output but no contents are written.
+						Output.ShaderCode.SetSymbolFiles({ FShaderSymbolFile(PdbName) });
+					}
 				}
 				else
 				{
