@@ -41,7 +41,6 @@ public class RigLogicUAF : ModuleRules
 				"CoreUObject",
 				"Slate",
 				"SlateCore",
-				"StructUtils",
 			}
 			);
 		
