@@ -1189,12 +1189,9 @@ void UMoverComponent::UpdateBasedMovementScheduling(const FMoverTickEndData& Sim
 		UBasedMovementUtils::RemoveTickDependency(BasedMovementTickFunction, MovementBaseDependency);
 		MovementBaseDependency = nullptr;
 
-		// Denote that there is no active movement base transform changes, since we no longer have a base
-		FMovementBaseTransformDelta InvalidBaseDelta;
-		InvalidBaseDelta.BaseTransformDelta = FTransform::Identity;
-		InvalidBaseDelta.TimeStep = GetLastTimeStep();
-		RollbackBlackboardExternalWrapper.TrySet(CommonBlackboard::LastMovementBaseDelta, InvalidBaseDelta);
-		OnBasedMovementUpdated.Broadcast(InvalidBaseDelta);
+		// Denote that there will no longer be based movement changes, since we no longer have a base
+		RollbackBlackboardExternalWrapper.TrySet(CommonBlackboard::AccumulatedBasedTransformDelta, FTransform::Identity);
+		OnBasedMovementApplied.Broadcast(FTransform::Identity, GetLastTimeStep());
 	}
 
 	// Set up current dependencies
