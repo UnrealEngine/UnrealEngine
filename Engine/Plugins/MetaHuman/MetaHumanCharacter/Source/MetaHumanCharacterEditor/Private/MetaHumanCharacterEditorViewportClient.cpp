@@ -411,7 +411,11 @@ bool FMetaHumanCharacterViewportClient::ShouldOrbitCamera() const
 
 bool FMetaHumanCharacterViewportClient::ShouldScaleCameraSpeedByDistance() const
 {
-	return GetDefault<UMetaHumanCharacterEditorSettings>()->bScaleCameraSpeedByDistance;
+	if (const UMetaHumanCharacter* Character = WeakCharacter.Get())
+	{
+		return Character->ViewportSettings.bUseDistanceScaledCameraSpeed;
+	}
+	return FEditorViewportClient::ShouldScaleCameraSpeedByDistance();
 }
 
 void FMetaHumanCharacterViewportClient::OverridePostProcessSettings(FSceneView& View)

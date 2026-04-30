@@ -105,7 +105,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	EMetaHumanCharacterCameraFrame CameraFrame = EMetaHumanCharacterCameraFrame::Face;
-	
+
+	/** When enabled, scales the perspective camera speed based on the distance between the camera and its look-at position. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport", Transient)
+	bool bUseDistanceScaledCameraSpeed = true;
+
 	UE_DEPRECATED(5.8, "RenderingQuality is deprecated, please use RenderingQualityProfileIndex instead.")
 	UPROPERTY(BlueprintReadWrite, Transient, Category = "Viewport", meta = (DeprecatedProperty, DeprecationMessage = "RenderingQuality is deprecated, please use RenderingQualityProfileIndex instead."))
 	EMetaHumanCharacterRenderingQuality RenderingQuality = EMetaHumanCharacterRenderingQuality::Epic;
