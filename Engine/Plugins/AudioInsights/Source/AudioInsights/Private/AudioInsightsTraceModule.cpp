@@ -361,9 +361,14 @@ namespace UE::Audio::Insights
 		}
 
 #if WITH_EDITOR
+		// A trace already being connected means we are latching onto one started elsewhere
+		// (e.g. the regular Insights record button). In that case the user picked their own
+		// channels and we must not override them - just additively enable the audio channels.
+		const bool bIsExternalTrace = FTraceAuxiliary::IsConnected();
+
 		CacheCurrentlyEnabledTraceChannels();
 
-		if (bInOnlyTraceAudioChannels)
+		if ((bInOnlyTraceAudioChannels) && (!bIsExternalTrace))
 		{
 			DisableAllTraceChannels();
 		}
@@ -373,7 +378,7 @@ namespace UE::Audio::Insights
 
 		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 
-		if (FTraceAuxiliary::IsConnected())
+		if (bIsExternalTrace)
 		{
 			// Start analysis with already connected live session
 			const FString& TraceDestination = FTraceAuxiliary::GetTraceDestinationString();
@@ -454,7 +459,14 @@ namespace UE::Audio::Insights
 		{
 			// Re-cache the current settings for enabled channels. This may have changed since Audio Insights began.
 			CacheCurrentlyEnabledTraceChannels();
-			DisableAllTraceChannels();
+
+			// Don't disable other channels when we're piggybacking on an externally-started trace -
+			// the user picked those channels for their own profiling and we'd silently break it.
+			if (bIsAudioInsightsTrace)
+			{
+				DisableAllTraceChannels();
+			}
+
 			EnableAudioInsightsTraceChannels();
 		}
 		else
