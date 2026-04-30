@@ -2634,6 +2634,12 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 					break;
 			}
 		}
+
+		if (GetMaterialSimulateMobileForLowQuality(Platform))
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("MATSIMMOB"));
+		}
 	}
 
 	{
