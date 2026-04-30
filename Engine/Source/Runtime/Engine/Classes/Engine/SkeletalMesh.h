@@ -2070,13 +2070,7 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	void SetRefSkeleton(const FReferenceSkeleton& InRefSkeleton)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::RefSkeleton);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		RefSkeleton = InRefSkeleton;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	ENGINE_API void SetRefSkeleton(const FReferenceSkeleton& InRefSkeleton);
 
 	/** Map of morph target name to index into USkeletalMesh::MorphTargets**/
 	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetMorphTargetIndexMap() or USkeletalMesh::SetMorphTargetIndexMap().")
