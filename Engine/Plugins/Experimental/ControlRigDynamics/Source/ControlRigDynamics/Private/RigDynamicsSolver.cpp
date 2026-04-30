@@ -1104,7 +1104,7 @@ void FRigDynamicsSolver::StepSimulation(
 		// Pre-step reset: if any kinematic particle's sim-space target speed has spiked (e.g. from
 		// an animation teleport), zero every particle's velocity so the spike doesn't propagate
 		// into the dynamic neighbours via the constraint solver.
-		if (SolverSettings.KinematicSpeedThresholdForReset > 0.0f &&
+		if (SolverSettings.bResetFromKinematicSpeed &&
 			AnyKinematicExceedsSpeed(SolverSettings.KinematicSpeedThresholdForReset))
 		{
 			ResetPoseFromAnimation(Hierarchy);
@@ -1115,7 +1115,7 @@ void FRigDynamicsSolver::StepSimulation(
 
 		// Post-step reset: if any particle has blown out past the distance threshold, snap the
 		// whole simulation back to the animation pose with zero velocity before the writeback.
-		if (SolverSettings.PositionThresholdForReset > 0.0f &&
+		if (SolverSettings.bResetFromPosition &&
 			AnyParticleExceedsDistanceFromOrigin(SolverSettings.PositionThresholdForReset))
 		{
 			ResetPoseFromAnimation(Hierarchy);
