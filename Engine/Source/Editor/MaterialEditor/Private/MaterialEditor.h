@@ -20,6 +20,7 @@
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 #include "IMaterialEditor.h"
 #include "IDetailsView.h"
+#include "MaterialEditorActions.h"
 #include "SMaterialEditorViewport.h"
 #include "Materials/Material.h"
 #include "Tickable.h"
@@ -811,10 +812,8 @@ private:
 
 	/** Command for using currently selected texture */
 	void OnUseCurrentTexture();
-	/** Command for converting nodes to objects */
-	void OnConvertObjects();
-	/** Command for converting nodes to textures */
-	void OnConvertTextures();
+	/** Command for converting selected expressions to a target type (parameter, constant, function input, texture object/sample). */
+	void OnConvertObjects(EMaterialEditorConvertTarget Target);
 	/** Command for collapsing nodes to a function */
 	void OnCollapseToFunction();
 	bool CanCollapseToFunction() const;

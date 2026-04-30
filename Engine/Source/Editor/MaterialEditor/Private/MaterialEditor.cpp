@@ -3421,7 +3421,7 @@ void FMaterialEditor::BindCommands()
 
 	ToolkitCommands->MapAction(
 		Commands.ConvertObjects,
-		FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertObjects));
+		FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertObjects, EMaterialEditorConvertTarget::ToParameter));
 
 	ToolkitCommands->MapAction(
 		Commands.PromoteToDouble,
@@ -3433,15 +3433,19 @@ void FMaterialEditor::BindCommands()
 
 	ToolkitCommands->MapAction(
 		Commands.ConvertToTextureObjects,
-		FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertTextures));
+		FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertObjects, EMaterialEditorConvertTarget::ToTextureObject));
 
 	ToolkitCommands->MapAction(
 		Commands.ConvertToTextureSamples,
-		FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertTextures));
+		FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertObjects, EMaterialEditorConvertTarget::ToTextureSample));
 
 	ToolkitCommands->MapAction(
 		Commands.ConvertToConstant,
-		FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertObjects));
+		FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertObjects, EMaterialEditorConvertTarget::ToConstant));
+
+	ToolkitCommands->MapAction(
+		Commands.ConvertToFunctionInput,
+		FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertObjects, EMaterialEditorConvertTarget::ToFunctionInput));
 	ToolkitCommands->MapAction(
 		Commands.SelectNamedRerouteDeclaration,
 		FExecuteAction::CreateSP(this, &FMaterialEditor::OnSelectNamedRerouteDeclaration));
@@ -4007,43 +4011,80 @@ void FMaterialEditor::OnPromoteObjects()
 	}
 }
 
-void FMaterialEditor::OnConvertObjects()
+void FMaterialEditor::OnConvertObjects(EMaterialEditorConvertTarget Target)
 {
 	const FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
-	if (SelectedNodes.Num() > 0)
+	if (SelectedNodes.Num() == 0)
 	{
-		const FScopedTransaction Transaction( LOCTEXT("MaterialEditorConvert", "Material Editor: Convert") );
-		FScopedMaterialChecker Checker{ this, __FUNCTION__ };
-		ModifyMaterial();
+		return;
+	}
 
-		TArray<class UEdGraphNode*> NodesToDelete;
-		TArray<class UEdGraphNode*> NodesToSelect;
+	FText TransactionText;
+	switch (Target)
+	{
+		case EMaterialEditorConvertTarget::ToParameter:
+			TransactionText = LOCTEXT("MaterialEditorConvertToParameter", "Material Editor: Convert to Parameter");
+			break;
+		case EMaterialEditorConvertTarget::ToConstant:
+			TransactionText = LOCTEXT("MaterialEditorConvertToConstant", "Material Editor: Convert to Constant");
+			break;
+		case EMaterialEditorConvertTarget::ToFunctionInput:
+			TransactionText = LOCTEXT("MaterialEditorConvertToFunctionInput", "Material Editor: Convert to Function Input");
+			break;
+		case EMaterialEditorConvertTarget::ToTextureObject:
+			TransactionText = LOCTEXT("MaterialEditorConvertToTextureObject", "Material Editor: Convert to Texture Object");
+			break;
+		case EMaterialEditorConvertTarget::ToTextureSample:
+			TransactionText = LOCTEXT("MaterialEditorConvertToTextureSample", "Material Editor: Convert to Texture Sample");
+			break;
+	}
 
-		for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
+	const FScopedTransaction Transaction(TransactionText);
+	FScopedMaterialChecker Checker{ this, __FUNCTION__ };
+	ModifyMaterial();
+
+	TArray<UEdGraphNode*> NodesToDelete;
+	TArray<UEdGraphNode*> NodesToSelect;
+	bool bAnyNonTextureChange = false;
+
+	for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
+	{
+		UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(*NodeIt);
+		if (!GraphNode)
 		{
-			UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(*NodeIt);
-			if (GraphNode)
-			{
-				// Look for the supported classes to convert from
-				UMaterialExpression* CurrentSelectedExpression = GraphNode->MaterialExpression;
-				UMaterialExpressionConstant* Constant1Expression = Cast<UMaterialExpressionConstant>(CurrentSelectedExpression);
-				UMaterialExpressionConstant2Vector* Constant2Expression = Cast<UMaterialExpressionConstant2Vector>(CurrentSelectedExpression);
-				UMaterialExpressionConstant3Vector* Constant3Expression = Cast<UMaterialExpressionConstant3Vector>(CurrentSelectedExpression);
-				UMaterialExpressionConstant4Vector* Constant4Expression = Cast<UMaterialExpressionConstant4Vector>(CurrentSelectedExpression);
-				UMaterialExpressionTextureSample* TextureSampleExpression = Cast<UMaterialExpressionTextureSample>(CurrentSelectedExpression);
-				UMaterialExpressionTextureObject* TextureObjectExpression = Cast<UMaterialExpressionTextureObject>(CurrentSelectedExpression);
-				UMaterialExpressionComponentMask* ComponentMaskExpression = Cast<UMaterialExpressionComponentMask>(CurrentSelectedExpression);
-				UMaterialExpressionParticleSubUV* ParticleSubUVExpression = Cast<UMaterialExpressionParticleSubUV>(CurrentSelectedExpression);
-				UMaterialExpressionScalarParameter* ScalarParameterExpression = Cast<UMaterialExpressionScalarParameter>(CurrentSelectedExpression);
-				UMaterialExpressionVectorParameter* VectorParameterExpression = Cast<UMaterialExpressionVectorParameter>(CurrentSelectedExpression);
-				UMaterialExpressionTextureObjectParameter* TextureObjectParameterExpression = Cast<UMaterialExpressionTextureObjectParameter>(CurrentSelectedExpression);
-				UMaterialExpressionRuntimeVirtualTextureSample* RuntimeVirtualTextureSampleExpression = Cast<UMaterialExpressionRuntimeVirtualTextureSample>(CurrentSelectedExpression);
-				UMaterialExpressionSparseVolumeTextureSample* SparseVolumeTextureSampleExpression = Cast<UMaterialExpressionSparseVolumeTextureSample>(CurrentSelectedExpression);
-				UMaterialExpressionSparseVolumeTextureObject* SparseVolumeTextureObjectExpression = Cast<UMaterialExpressionSparseVolumeTextureObject>(CurrentSelectedExpression);
-				UMaterialExpressionSparseVolumeTextureObjectParameter* SparseVolumeTextureObjectParameterExpression = Cast<UMaterialExpressionSparseVolumeTextureObjectParameter>(CurrentSelectedExpression);
+			continue;
+		}
 
-				// Setup the class to convert to
-				UClass* ClassToCreate = NULL;
+		UMaterialExpression* CurrentSelectedExpression = GraphNode->MaterialExpression;
+		if (!FMaterialEditorUtilities::CanConvertExpression(CurrentSelectedExpression, Target))
+		{
+			continue;
+		}
+
+		// Source-class casts shared by all branches.
+		UMaterialExpressionConstant* Constant1Expression = Cast<UMaterialExpressionConstant>(CurrentSelectedExpression);
+		UMaterialExpressionConstant2Vector* Constant2Expression = Cast<UMaterialExpressionConstant2Vector>(CurrentSelectedExpression);
+		UMaterialExpressionConstant3Vector* Constant3Expression = Cast<UMaterialExpressionConstant3Vector>(CurrentSelectedExpression);
+		UMaterialExpressionConstant4Vector* Constant4Expression = Cast<UMaterialExpressionConstant4Vector>(CurrentSelectedExpression);
+		UMaterialExpressionTextureSample* TextureSampleExpression = Cast<UMaterialExpressionTextureSample>(CurrentSelectedExpression);
+		UMaterialExpressionTextureObject* TextureObjectExpression = Cast<UMaterialExpressionTextureObject>(CurrentSelectedExpression);
+		UMaterialExpressionComponentMask* ComponentMaskExpression = Cast<UMaterialExpressionComponentMask>(CurrentSelectedExpression);
+		UMaterialExpressionParticleSubUV* ParticleSubUVExpression = Cast<UMaterialExpressionParticleSubUV>(CurrentSelectedExpression);
+		UMaterialExpressionScalarParameter* ScalarParameterExpression = Cast<UMaterialExpressionScalarParameter>(CurrentSelectedExpression);
+		UMaterialExpressionVectorParameter* VectorParameterExpression = Cast<UMaterialExpressionVectorParameter>(CurrentSelectedExpression);
+		UMaterialExpressionStaticBoolParameter* BoolParameterExpression = Cast<UMaterialExpressionStaticBoolParameter>(CurrentSelectedExpression);
+		UMaterialExpressionTextureObjectParameter* TextureObjectParameterExpression = Cast<UMaterialExpressionTextureObjectParameter>(CurrentSelectedExpression);
+		UMaterialExpressionRuntimeVirtualTextureSample* RuntimeVirtualTextureSampleExpression = Cast<UMaterialExpressionRuntimeVirtualTextureSample>(CurrentSelectedExpression);
+		UMaterialExpressionSparseVolumeTextureSample* SparseVolumeTextureSampleExpression = Cast<UMaterialExpressionSparseVolumeTextureSample>(CurrentSelectedExpression);
+		UMaterialExpressionSparseVolumeTextureObject* SparseVolumeTextureObjectExpression = Cast<UMaterialExpressionSparseVolumeTextureObject>(CurrentSelectedExpression);
+		UMaterialExpressionSparseVolumeTextureObjectParameter* SparseVolumeTextureObjectParameterExpression = Cast<UMaterialExpressionSparseVolumeTextureObjectParameter>(CurrentSelectedExpression);
+		UMaterialExpressionFunctionInput* FunctionInputExpression = Cast<UMaterialExpressionFunctionInput>(CurrentSelectedExpression);
+
+		// Decide which class to spawn based on the requested target.
+		UClass* ClassToCreate = nullptr;
+		switch (Target)
+		{
+			case EMaterialEditorConvertTarget::ToParameter:
 				if (Constant1Expression)
 				{
 					ClassToCreate = UMaterialExpressionScalarParameter::StaticClass();
@@ -4072,10 +4113,6 @@ void FMaterialEditor::OnConvertObjects()
 				{
 					ClassToCreate = UMaterialExpressionTextureObjectParameter::StaticClass();
 				}
-				else if (TextureObjectParameterExpression) // Has to come before TextureSample comparison 
-				{
-					ClassToCreate = UMaterialExpressionTextureObject::StaticClass();
-				}
 				else if (TextureSampleExpression)
 				{
 					ClassToCreate = UMaterialExpressionTextureSampleParameter2D::StaticClass();
@@ -4083,10 +4120,6 @@ void FMaterialEditor::OnConvertObjects()
 				else if (RuntimeVirtualTextureSampleExpression)
 				{
 					ClassToCreate = UMaterialExpressionRuntimeVirtualTextureSampleParameter::StaticClass();
-				}
-				else if (SparseVolumeTextureObjectParameterExpression) // Has to come before SparseVolumeTextureSample comparison 
-				{
-					ClassToCreate = UMaterialExpressionSparseVolumeTextureObject::StaticClass();
 				}
 				else if (SparseVolumeTextureSampleExpression)
 				{
@@ -4100,6 +4133,28 @@ void FMaterialEditor::OnConvertObjects()
 				{
 					ClassToCreate = UMaterialExpressionStaticComponentMaskParameter::StaticClass();
 				}
+				else if (FunctionInputExpression)
+				{
+					switch (FunctionInputExpression->InputType)
+					{
+						case FunctionInput_Scalar:	ClassToCreate = UMaterialExpressionScalarParameter::StaticClass(); break;
+						case FunctionInput_Vector2:	ClassToCreate = UMaterialExpressionVectorParameter::StaticClass(); break;
+						case FunctionInput_Vector3:	ClassToCreate = UMaterialExpressionVectorParameter::StaticClass(); break;
+						case FunctionInput_Vector4:	ClassToCreate = UMaterialExpressionVectorParameter::StaticClass(); break;
+						default: break;
+					}
+				}
+				break;
+
+			case EMaterialEditorConvertTarget::ToConstant:
+				if (TextureObjectParameterExpression)
+				{
+					ClassToCreate = UMaterialExpressionTextureObject::StaticClass();
+				}
+				else if (SparseVolumeTextureObjectParameterExpression)
+				{
+					ClassToCreate = UMaterialExpressionSparseVolumeTextureObject::StaticClass();
+				}
 				else if (ScalarParameterExpression)
 				{
 					ClassToCreate = UMaterialExpressionConstant::StaticClass();
@@ -4108,266 +4163,358 @@ void FMaterialEditor::OnConvertObjects()
 				{
 					ClassToCreate = UMaterialExpressionConstant4Vector::StaticClass();
 				}
-
-				if (ClassToCreate)
+				else if (FunctionInputExpression)
 				{
-					UMaterialExpression* NewExpression = CreateNewMaterialExpression(ClassToCreate, FVector2D(GraphNode->NodePosX, GraphNode->NodePosY), true, true );
-					if (NewExpression)
+					switch (FunctionInputExpression->InputType)
 					{
-						UMaterialGraphNode* NewGraphNode = CastChecked<UMaterialGraphNode>(NewExpression->GraphNode);
-						NewGraphNode->ReplaceNode(GraphNode);
-
-						bool bNeedsRefresh = false;
-
-						// Copy over any common values
-						if (GraphNode->NodeComment.Len() > 0)
-						{
-							bNeedsRefresh = true; 
-							NewGraphNode->NodeComment = GraphNode->NodeComment;
-						}
-
-						// Copy over expression-specific values
-						if (Constant1Expression)
-						{
-							bNeedsRefresh = true;
-							CastChecked<UMaterialExpressionScalarParameter>(NewExpression)->DefaultValue = Constant1Expression->R;
-						}
-						else if (Constant2Expression)
-						{
-							bNeedsRefresh = true;
-							CastChecked<UMaterialExpressionVectorParameter>(NewExpression)->DefaultValue = FLinearColor(Constant2Expression->R, Constant2Expression->G, 0);
-						}
-						else if (Constant3Expression)
-						{
-							bNeedsRefresh = true;
-							CastChecked<UMaterialExpressionVectorParameter>(NewExpression)->DefaultValue = Constant3Expression->Constant;
-							CastChecked<UMaterialExpressionVectorParameter>(NewExpression)->DefaultValue.A = 1.0f;
-						}
-						else if (Constant4Expression)
-						{
-							bNeedsRefresh = true;
-							CastChecked<UMaterialExpressionVectorParameter>(NewExpression)->DefaultValue = Constant4Expression->Constant;
-						}
-						else if (TextureSampleExpression && !TextureObjectParameterExpression)
-						{
-							bNeedsRefresh = true;
-							UMaterialExpressionTextureSampleParameter* NewTextureExpr = CastChecked<UMaterialExpressionTextureSampleParameter>(NewExpression);
-							NewTextureExpr->Texture = TextureSampleExpression->Texture;
-							NewTextureExpr->Coordinates = TextureSampleExpression->Coordinates;
-							NewTextureExpr->AutoSetSampleType();
-							NewTextureExpr->IsDefaultMeshpaintTexture = TextureSampleExpression->IsDefaultMeshpaintTexture;
-							NewTextureExpr->TextureObject = TextureSampleExpression->TextureObject;
-							NewTextureExpr->MipValue = TextureSampleExpression->MipValue;
-							NewTextureExpr->CoordinatesDX = TextureSampleExpression->CoordinatesDX;
-							NewTextureExpr->CoordinatesDY = TextureSampleExpression->CoordinatesDY;
-							NewTextureExpr->MipValueMode = TextureSampleExpression->MipValueMode;
-							NewGraphNode->ReconstructNode();
-						}
-						else if (TextureObjectExpression && !TextureObjectParameterExpression)
-						{
-							bNeedsRefresh = true;
-							UMaterialExpressionTextureObjectParameter* NewTextureObjectParameterExpression = CastChecked<UMaterialExpressionTextureObjectParameter>(NewExpression);
-							NewTextureObjectParameterExpression->Texture = TextureObjectExpression->Texture;
-							NewTextureObjectParameterExpression->AutoSetSampleType();
-							NewTextureObjectParameterExpression->IsDefaultMeshpaintTexture = TextureObjectExpression->IsDefaultMeshpaintTexture;
-						}	
-						else if (TextureObjectParameterExpression && (!TextureObjectExpression || !TextureSampleExpression))
-						{
-							bNeedsRefresh = true;
-							UMaterialExpressionTextureObject* NewTextureObjectExpression = CastChecked<UMaterialExpressionTextureObject>(NewExpression);
-							NewTextureObjectExpression->Texture = TextureObjectParameterExpression->Texture;
-							NewTextureObjectExpression->AutoSetSampleType();
-							NewTextureObjectExpression->IsDefaultMeshpaintTexture = TextureObjectParameterExpression->IsDefaultMeshpaintTexture;
-						}
-						else if (RuntimeVirtualTextureSampleExpression)
-						{
-							bNeedsRefresh = true;
-							UMaterialExpressionRuntimeVirtualTextureSampleParameter* NewRuntimeVirtualTextureExpression = CastChecked<UMaterialExpressionRuntimeVirtualTextureSampleParameter>(NewExpression);
-							NewRuntimeVirtualTextureExpression->VirtualTexture = RuntimeVirtualTextureSampleExpression->VirtualTexture;
-							NewRuntimeVirtualTextureExpression->MaterialType = RuntimeVirtualTextureSampleExpression->MaterialType;
-							NewRuntimeVirtualTextureExpression->MipValueMode = RuntimeVirtualTextureSampleExpression->MipValueMode;
-							NewGraphNode->ReconstructNode();
-						}
-						else if (SparseVolumeTextureSampleExpression && !SparseVolumeTextureObjectParameterExpression) // Sample -> SampleParameter
-						{
-							bNeedsRefresh = true;
-							UMaterialExpressionSparseVolumeTextureSampleParameter* NewSparseVolumeTextureExpression = CastChecked<UMaterialExpressionSparseVolumeTextureSampleParameter>(NewExpression);
-							NewSparseVolumeTextureExpression->SparseVolumeTexture = SparseVolumeTextureSampleExpression->SparseVolumeTexture;
-							NewGraphNode->ReconstructNode();
-						}
-						else if (SparseVolumeTextureObjectExpression && !SparseVolumeTextureObjectParameterExpression) // Object -> ObjectParameter
-						{
-							bNeedsRefresh = true;
-							UMaterialExpressionSparseVolumeTextureObjectParameter* NewSparseVolumeTextureObjectParameterExpression = CastChecked<UMaterialExpressionSparseVolumeTextureObjectParameter>(NewExpression);
-							NewSparseVolumeTextureObjectParameterExpression->SparseVolumeTexture = SparseVolumeTextureObjectExpression->SparseVolumeTexture;
-						}
-						else if (SparseVolumeTextureObjectParameterExpression) // ObjectParameter -> Object
-						{
-							bNeedsRefresh = true;
-							UMaterialExpressionSparseVolumeTextureObject* NewTextureObjectExpression = CastChecked<UMaterialExpressionSparseVolumeTextureObject>(NewExpression);
-							NewTextureObjectExpression->SparseVolumeTexture = SparseVolumeTextureObjectParameterExpression->SparseVolumeTexture;
-						}
-						else if (ComponentMaskExpression)
-						{
-							bNeedsRefresh = true;
-							UMaterialExpressionStaticComponentMaskParameter* ComponentMask = CastChecked<UMaterialExpressionStaticComponentMaskParameter>(NewExpression);
-							ComponentMask->DefaultR = ComponentMaskExpression->R;
-							ComponentMask->DefaultG = ComponentMaskExpression->G;
-							ComponentMask->DefaultB = ComponentMaskExpression->B;
-							ComponentMask->DefaultA = ComponentMaskExpression->A;
-						}
-						else if (ParticleSubUVExpression)
-						{
-							bNeedsRefresh = true;
-							CastChecked<UMaterialExpressionTextureSampleParameterSubUV>(NewExpression)->Texture = ParticleSubUVExpression->Texture;
-						}
-						else if (ScalarParameterExpression)
-						{
-							bNeedsRefresh = true;
-							CastChecked<UMaterialExpressionConstant>(NewExpression)->R = ScalarParameterExpression->DefaultValue;
-						}
-						else if (VectorParameterExpression)
-						{
-							bNeedsRefresh = true;
-							CastChecked<UMaterialExpressionConstant4Vector>(NewExpression)->Constant = VectorParameterExpression->DefaultValue;
-						}
-
-						if (bNeedsRefresh)
-						{
-							// Refresh the expression preview if we changed its properties after it was created
-							NewExpression->bNeedToUpdatePreview = true;
-							RefreshExpressionPreview( NewExpression, true );
-							
-							UpdateGenerator();
-						}
-
-						NodesToDelete.AddUnique(GraphNode);
-						NodesToSelect.Add(NewGraphNode);
+						case FunctionInput_Scalar:  ClassToCreate = UMaterialExpressionConstant::StaticClass(); break;
+						case FunctionInput_Vector2: ClassToCreate = UMaterialExpressionConstant2Vector::StaticClass(); break;
+						case FunctionInput_Vector3: ClassToCreate = UMaterialExpressionConstant3Vector::StaticClass(); break;
+						case FunctionInput_Vector4: ClassToCreate = UMaterialExpressionConstant4Vector::StaticClass(); break;
+						default: break;
 					}
 				}
-			}
-		}
+				break;
 
-		// Delete the replaced nodes
-		DeleteNodes(NodesToDelete);
+			case EMaterialEditorConvertTarget::ToFunctionInput:
+				ClassToCreate = UMaterialExpressionFunctionInput::StaticClass();
+				break;
 
-		// Select each of the newly converted expressions
-		if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
-		{
-		for ( TArray<UEdGraphNode*>::TConstIterator NodeIter(NodesToSelect); NodeIter; ++NodeIter )
-		{
-				FocusedGraphEd->SetNodeSelection(*NodeIter, true);
-			}
-		}
-	}
-}
-
-void FMaterialEditor::OnConvertTextures()
-{
-	const FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
-	if (SelectedNodes.Num() > 0)
-	{
-		const FScopedTransaction Transaction( LOCTEXT("MaterialEditorConvertTexture", "Material Editor: Convert to Texture") );
-		FScopedMaterialChecker Checker{ this, __FUNCTION__ };
-		ModifyMaterial();
-		TArray<class UEdGraphNode*> NodesToDelete;
-		TArray<class UEdGraphNode*> NodesToSelect;
-
-		for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
-		{
-			UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(*NodeIt);
-			if (GraphNode)
-			{
-				// Look for the supported classes to convert from
-				UMaterialExpression* CurrentSelectedExpression = GraphNode->MaterialExpression;
-				UMaterialExpressionTextureSample* TextureSampleExpression = Cast<UMaterialExpressionTextureSample>(CurrentSelectedExpression);
-				UMaterialExpressionTextureObject* TextureObjectExpression = Cast<UMaterialExpressionTextureObject>(CurrentSelectedExpression);
-				UMaterialExpressionSparseVolumeTextureSample* SparseVolumeTextureSampleExpression = Cast<UMaterialExpressionSparseVolumeTextureSample>(CurrentSelectedExpression);
-				UMaterialExpressionSparseVolumeTextureObject* SparseVolumeTextureObjectExpression = Cast<UMaterialExpressionSparseVolumeTextureObject>(CurrentSelectedExpression);
-
-				// Setup the class to convert to
-				UClass* ClassToCreate = NULL;
+			case EMaterialEditorConvertTarget::ToTextureObject:
 				if (TextureSampleExpression)
 				{
 					ClassToCreate = UMaterialExpressionTextureObject::StaticClass();
-				}
-				else if (TextureObjectExpression)
-				{
-					ClassToCreate = UMaterialExpressionTextureSample::StaticClass();
 				}
 				else if (SparseVolumeTextureSampleExpression)
 				{
 					ClassToCreate = UMaterialExpressionSparseVolumeTextureObject::StaticClass();
 				}
+				break;
+
+			case EMaterialEditorConvertTarget::ToTextureSample:
+				if (TextureObjectExpression)
+				{
+					ClassToCreate = UMaterialExpressionTextureSample::StaticClass();
+				}
 				else if (SparseVolumeTextureObjectExpression)
 				{
 					ClassToCreate = UMaterialExpressionSparseVolumeTextureSample::StaticClass();
 				}
-
-				if (ClassToCreate)
-				{
-					UMaterialExpression* NewExpression = CreateNewMaterialExpression(ClassToCreate, FVector2D(GraphNode->NodePosX, GraphNode->NodePosY), false, true);
-					if (NewExpression)
-					{
-						UMaterialGraphNode* NewGraphNode = CastChecked<UMaterialGraphNode>(NewExpression->GraphNode);
-						NewGraphNode->ReplaceNode(GraphNode);
-						bool bNeedsRefresh = false;
-
-						// Copy over expression-specific values
-						if (TextureSampleExpression)
-						{
-							bNeedsRefresh = true;
-							UMaterialExpressionTextureObject* NewTextureExpr = CastChecked<UMaterialExpressionTextureObject>(NewExpression);
-							NewTextureExpr->Texture = TextureSampleExpression->Texture;
-							NewTextureExpr->AutoSetSampleType();
-							NewTextureExpr->IsDefaultMeshpaintTexture = TextureSampleExpression->IsDefaultMeshpaintTexture;
-						}
-						else if (TextureObjectExpression)
-						{
-							bNeedsRefresh = true;
-							UMaterialExpressionTextureSample* NewTextureExpr = CastChecked<UMaterialExpressionTextureSample>(NewExpression);
-							NewTextureExpr->Texture = TextureObjectExpression->Texture;
-							NewTextureExpr->AutoSetSampleType();
-							NewTextureExpr->IsDefaultMeshpaintTexture = TextureObjectExpression->IsDefaultMeshpaintTexture;
-							NewTextureExpr->MipValueMode = TMVM_None;
-						}
-						else if (SparseVolumeTextureSampleExpression)
-						{
-							bNeedsRefresh = true;
-							UMaterialExpressionSparseVolumeTextureObject* NewTextureExpr = CastChecked<UMaterialExpressionSparseVolumeTextureObject>(NewExpression);
-							NewTextureExpr->SparseVolumeTexture = SparseVolumeTextureSampleExpression->SparseVolumeTexture;
-						}
-						else if (SparseVolumeTextureObjectExpression)
-						{
-							bNeedsRefresh = true;
-							UMaterialExpressionSparseVolumeTextureSample* NewTextureExpr = CastChecked<UMaterialExpressionSparseVolumeTextureSample>(NewExpression);
-							NewTextureExpr->SparseVolumeTexture = SparseVolumeTextureObjectExpression->SparseVolumeTexture;
-						}
-
-						if (bNeedsRefresh)
-						{
-							// Refresh the expression preview if we changed its properties after it was created
-							NewExpression->bNeedToUpdatePreview = true;
-							RefreshExpressionPreview( NewExpression, true );
-						}
-
-						NodesToDelete.AddUnique(GraphNode);
-						NodesToSelect.Add(NewGraphNode);
-					}
-				}
-			}
+				break;
 		}
 
-		// Delete the replaced nodes
-		DeleteNodes(NodesToDelete);
+		if (!ClassToCreate)
+		{
+			continue;
+		}
 
-		// Select each of the newly converted expressions
-		if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
+		UMaterialExpression* NewExpression = CreateNewMaterialExpression(ClassToCreate, FVector2D(GraphNode->NodePosX, GraphNode->NodePosY), false, true);
+		if (!NewExpression)
 		{
-		for ( TArray<UEdGraphNode*>::TConstIterator NodeIter(NodesToSelect); NodeIter; ++NodeIter )
+			continue;
+		}
+
+		UMaterialGraphNode* NewGraphNode = CastChecked<UMaterialGraphNode>(NewExpression->GraphNode);
+		NewGraphNode->ReplaceNode(GraphNode);
+
+		bool bNeedsRefresh = false;
+		if (GraphNode->NodeComment.Len() > 0)
 		{
-				FocusedGraphEd->SetNodeSelection(*NodeIter, true);
+			bNeedsRefresh = true;
+			NewGraphNode->NodeComment = GraphNode->NodeComment;
+		}
+
+		// Copy over expression-specific values per target.
+		switch (Target)
+		{
+			case EMaterialEditorConvertTarget::ToParameter:
+				if (Constant1Expression)
+				{
+					bNeedsRefresh = true;
+					CastChecked<UMaterialExpressionScalarParameter>(NewExpression)->DefaultValue = Constant1Expression->R;
+				}
+				else if (Constant2Expression)
+				{
+					bNeedsRefresh = true;
+					CastChecked<UMaterialExpressionVectorParameter>(NewExpression)->DefaultValue = FLinearColor(Constant2Expression->R, Constant2Expression->G, 0);
+				}
+				else if (Constant3Expression)
+				{
+					bNeedsRefresh = true;
+					CastChecked<UMaterialExpressionVectorParameter>(NewExpression)->DefaultValue = Constant3Expression->Constant;
+					CastChecked<UMaterialExpressionVectorParameter>(NewExpression)->DefaultValue.A = 1.0f;
+				}
+				else if (Constant4Expression)
+				{
+					bNeedsRefresh = true;
+					CastChecked<UMaterialExpressionVectorParameter>(NewExpression)->DefaultValue = Constant4Expression->Constant;
+				}
+				else if (ParticleSubUVExpression)
+				{
+					bNeedsRefresh = true;
+					CastChecked<UMaterialExpressionTextureSampleParameterSubUV>(NewExpression)->Texture = ParticleSubUVExpression->Texture;
+				}
+				else if (TextureSampleExpression)
+				{
+					bNeedsRefresh = true;
+					UMaterialExpressionTextureSampleParameter* NewTextureExpr = CastChecked<UMaterialExpressionTextureSampleParameter>(NewExpression);
+					NewTextureExpr->Texture = TextureSampleExpression->Texture;
+					NewTextureExpr->Coordinates = TextureSampleExpression->Coordinates;
+					NewTextureExpr->AutoSetSampleType();
+					NewTextureExpr->IsDefaultMeshpaintTexture = TextureSampleExpression->IsDefaultMeshpaintTexture;
+					NewTextureExpr->TextureObject = TextureSampleExpression->TextureObject;
+					NewTextureExpr->MipValue = TextureSampleExpression->MipValue;
+					NewTextureExpr->CoordinatesDX = TextureSampleExpression->CoordinatesDX;
+					NewTextureExpr->CoordinatesDY = TextureSampleExpression->CoordinatesDY;
+					NewTextureExpr->MipValueMode = TextureSampleExpression->MipValueMode;
+					NewGraphNode->ReconstructNode();
+				}
+				else if (TextureObjectExpression)
+				{
+					bNeedsRefresh = true;
+					UMaterialExpressionTextureObjectParameter* NewTextureObjectParameterExpression = CastChecked<UMaterialExpressionTextureObjectParameter>(NewExpression);
+					NewTextureObjectParameterExpression->Texture = TextureObjectExpression->Texture;
+					NewTextureObjectParameterExpression->AutoSetSampleType();
+					NewTextureObjectParameterExpression->IsDefaultMeshpaintTexture = TextureObjectExpression->IsDefaultMeshpaintTexture;
+				}
+				else if (RuntimeVirtualTextureSampleExpression)
+				{
+					bNeedsRefresh = true;
+					UMaterialExpressionRuntimeVirtualTextureSampleParameter* NewRuntimeVirtualTextureExpression = CastChecked<UMaterialExpressionRuntimeVirtualTextureSampleParameter>(NewExpression);
+					NewRuntimeVirtualTextureExpression->VirtualTexture = RuntimeVirtualTextureSampleExpression->VirtualTexture;
+					NewRuntimeVirtualTextureExpression->MaterialType = RuntimeVirtualTextureSampleExpression->MaterialType;
+					NewRuntimeVirtualTextureExpression->MipValueMode = RuntimeVirtualTextureSampleExpression->MipValueMode;
+					NewGraphNode->ReconstructNode();
+				}
+				else if (SparseVolumeTextureSampleExpression)
+				{
+					bNeedsRefresh = true;
+					UMaterialExpressionSparseVolumeTextureSampleParameter* NewSparseVolumeTextureExpression = CastChecked<UMaterialExpressionSparseVolumeTextureSampleParameter>(NewExpression);
+					NewSparseVolumeTextureExpression->SparseVolumeTexture = SparseVolumeTextureSampleExpression->SparseVolumeTexture;
+					NewGraphNode->ReconstructNode();
+				}
+				else if (SparseVolumeTextureObjectExpression)
+				{
+					bNeedsRefresh = true;
+					UMaterialExpressionSparseVolumeTextureObjectParameter* NewSparseVolumeTextureObjectParameterExpression = CastChecked<UMaterialExpressionSparseVolumeTextureObjectParameter>(NewExpression);
+					NewSparseVolumeTextureObjectParameterExpression->SparseVolumeTexture = SparseVolumeTextureObjectExpression->SparseVolumeTexture;
+				}
+				else if (ComponentMaskExpression)
+				{
+					bNeedsRefresh = true;
+					UMaterialExpressionStaticComponentMaskParameter* ComponentMask = CastChecked<UMaterialExpressionStaticComponentMaskParameter>(NewExpression);
+					ComponentMask->DefaultR = ComponentMaskExpression->R;
+					ComponentMask->DefaultG = ComponentMaskExpression->G;
+					ComponentMask->DefaultB = ComponentMaskExpression->B;
+					ComponentMask->DefaultA = ComponentMaskExpression->A;
+				}
+				else if (FunctionInputExpression)
+				{
+					bNeedsRefresh = true;
+					const FVector4f& V = FunctionInputExpression->PreviewValue;
+					if (FunctionInputExpression->InputType == FunctionInput_Scalar)
+					{
+						UMaterialExpressionScalarParameter* NewScalarParam = CastChecked<UMaterialExpressionScalarParameter>(NewExpression);
+						NewScalarParam->DefaultValue = V.X;
+						NewScalarParam->ParameterName = FunctionInputExpression->InputName;
+					}
+					else
+					{
+						// Vector2/3/4 all map to UMaterialExpressionVectorParameter (an FLinearColor under the hood).
+						UMaterialExpressionVectorParameter* NewVectorParam = CastChecked<UMaterialExpressionVectorParameter>(NewExpression);
+						NewVectorParam->DefaultValue = FLinearColor(V.X, V.Y, V.Z, V.W);
+						NewVectorParam->ParameterName = FunctionInputExpression->InputName;
+					}
+				}
+				break;
+
+			case EMaterialEditorConvertTarget::ToConstant:
+				if (TextureObjectParameterExpression)
+				{
+					bNeedsRefresh = true;
+					UMaterialExpressionTextureObject* NewTextureObjectExpression = CastChecked<UMaterialExpressionTextureObject>(NewExpression);
+					NewTextureObjectExpression->Texture = TextureObjectParameterExpression->Texture;
+					NewTextureObjectExpression->AutoSetSampleType();
+					NewTextureObjectExpression->IsDefaultMeshpaintTexture = TextureObjectParameterExpression->IsDefaultMeshpaintTexture;
+				}
+				else if (SparseVolumeTextureObjectParameterExpression)
+				{
+					bNeedsRefresh = true;
+					UMaterialExpressionSparseVolumeTextureObject* NewTextureObjectExpression = CastChecked<UMaterialExpressionSparseVolumeTextureObject>(NewExpression);
+					NewTextureObjectExpression->SparseVolumeTexture = SparseVolumeTextureObjectParameterExpression->SparseVolumeTexture;
+				}
+				else if (ScalarParameterExpression)
+				{
+					bNeedsRefresh = true;
+					CastChecked<UMaterialExpressionConstant>(NewExpression)->R = ScalarParameterExpression->DefaultValue;
+				}
+				else if (VectorParameterExpression)
+				{
+					bNeedsRefresh = true;
+					CastChecked<UMaterialExpressionConstant4Vector>(NewExpression)->Constant = VectorParameterExpression->DefaultValue;
+				}
+				else if (FunctionInputExpression)
+				{
+					bNeedsRefresh = true;
+					const FVector4f& V = FunctionInputExpression->PreviewValue;
+					switch (FunctionInputExpression->InputType)
+					{
+						case FunctionInput_Scalar:
+							CastChecked<UMaterialExpressionConstant>(NewExpression)->R = V.X;
+							break;
+						case FunctionInput_Vector2:
+						{
+							UMaterialExpressionConstant2Vector* C2 = CastChecked<UMaterialExpressionConstant2Vector>(NewExpression);
+							C2->R = V.X;
+							C2->G = V.Y;
+							break;
+						}
+						case FunctionInput_Vector3:
+							CastChecked<UMaterialExpressionConstant3Vector>(NewExpression)->Constant = FLinearColor(V.X, V.Y, V.Z);
+							break;
+						case FunctionInput_Vector4:
+							CastChecked<UMaterialExpressionConstant4Vector>(NewExpression)->Constant = FLinearColor(V.X, V.Y, V.Z, V.W);
+							break;
+						default:
+							break;
+					}
+				}
+				break;
+
+			case EMaterialEditorConvertTarget::ToFunctionInput:
+			{
+				UMaterialExpressionFunctionInput* NewFunctionInput = CastChecked<UMaterialExpressionFunctionInput>(NewExpression);
+				bNeedsRefresh = true;
+				if (Constant1Expression)
+				{
+					NewFunctionInput->InputType = FunctionInput_Scalar;
+					NewFunctionInput->PreviewValue = FVector4f(Constant1Expression->R, 0.0f, 0.0f, 0.0f);
+					NewFunctionInput->bUsePreviewValueAsDefault = true;
+				}
+				else if (Constant2Expression)
+				{
+					NewFunctionInput->InputType = FunctionInput_Vector2;
+					NewFunctionInput->PreviewValue = FVector4f(Constant2Expression->R, Constant2Expression->G, 0.0f, 0.0f);
+					NewFunctionInput->bUsePreviewValueAsDefault = true;
+				}
+				else if (Constant3Expression)
+				{
+					NewFunctionInput->InputType = FunctionInput_Vector3;
+					const FLinearColor& V = Constant3Expression->Constant;
+					NewFunctionInput->PreviewValue = FVector4f(V.R, V.G, V.B, 0.0f);
+					NewFunctionInput->bUsePreviewValueAsDefault = true;
+				}
+				else if (Constant4Expression)
+				{
+					NewFunctionInput->InputType = FunctionInput_Vector4;
+					const FLinearColor& V = Constant4Expression->Constant;
+					NewFunctionInput->PreviewValue = FVector4f(V.R, V.G, V.B, V.A);
+					NewFunctionInput->bUsePreviewValueAsDefault = true;
+				}
+				else if (ScalarParameterExpression)
+				{
+					NewFunctionInput->InputType = FunctionInput_Scalar;
+					NewFunctionInput->PreviewValue = FVector4f(ScalarParameterExpression->DefaultValue, 0.0f, 0.0f, 0.0f);
+					NewFunctionInput->bUsePreviewValueAsDefault = true;
+					NewFunctionInput->InputName = ScalarParameterExpression->ParameterName;
+				}
+				else if (VectorParameterExpression)
+				{
+					NewFunctionInput->InputType = FunctionInput_Vector4;
+					const FLinearColor& V = VectorParameterExpression->DefaultValue;
+					NewFunctionInput->PreviewValue = FVector4f(V.R, V.G, V.B, V.A);
+					NewFunctionInput->bUsePreviewValueAsDefault = true;
+					NewFunctionInput->InputName = VectorParameterExpression->ParameterName;
+				}
+				else if (BoolParameterExpression)
+				{
+					NewFunctionInput->InputType = FunctionInput_StaticBool;
+					NewFunctionInput->InputName = BoolParameterExpression->ParameterName;
+
+					UMaterialExpression* DefaultBoolExpr = CreateNewMaterialExpression(UMaterialExpressionStaticBool::StaticClass(), FVector2D(GraphNode->NodePosX - 200, GraphNode->NodePosY), false, true);
+					if (UMaterialExpressionStaticBool* DefaultBool = Cast<UMaterialExpressionStaticBool>(DefaultBoolExpr))
+					{
+						DefaultBool->Modify();
+						DefaultBool->Value = BoolParameterExpression->DefaultValue ? 1 : 0;
+
+						NewFunctionInput->Preview.Connect(0, DefaultBool);
+						NewFunctionInput->bUsePreviewValueAsDefault = true;
+
+						NewGraphNode->RecreateAndLinkNode();
+						if (UMaterialGraphNode* DefaultBoolGraphNode = Cast<UMaterialGraphNode>(DefaultBool->GraphNode))
+						{
+							DefaultBoolGraphNode->RecreateAndLinkNode();
+						}
+					}
+				}
+				NewFunctionInput->ValidateName();
+				break;
 			}
+
+			case EMaterialEditorConvertTarget::ToTextureObject:
+				if (TextureSampleExpression)
+				{
+					bNeedsRefresh = true;
+					UMaterialExpressionTextureObject* NewTextureExpr = CastChecked<UMaterialExpressionTextureObject>(NewExpression);
+					NewTextureExpr->Texture = TextureSampleExpression->Texture;
+					NewTextureExpr->AutoSetSampleType();
+					NewTextureExpr->IsDefaultMeshpaintTexture = TextureSampleExpression->IsDefaultMeshpaintTexture;
+				}
+				else if (SparseVolumeTextureSampleExpression)
+				{
+					bNeedsRefresh = true;
+					UMaterialExpressionSparseVolumeTextureObject* NewTextureExpr = CastChecked<UMaterialExpressionSparseVolumeTextureObject>(NewExpression);
+					NewTextureExpr->SparseVolumeTexture = SparseVolumeTextureSampleExpression->SparseVolumeTexture;
+				}
+				break;
+
+			case EMaterialEditorConvertTarget::ToTextureSample:
+				if (TextureObjectExpression)
+				{
+					bNeedsRefresh = true;
+					UMaterialExpressionTextureSample* NewTextureExpr = CastChecked<UMaterialExpressionTextureSample>(NewExpression);
+					NewTextureExpr->Texture = TextureObjectExpression->Texture;
+					NewTextureExpr->AutoSetSampleType();
+					NewTextureExpr->IsDefaultMeshpaintTexture = TextureObjectExpression->IsDefaultMeshpaintTexture;
+					NewTextureExpr->MipValueMode = TMVM_None;
+				}
+				else if (SparseVolumeTextureObjectExpression)
+				{
+					bNeedsRefresh = true;
+					UMaterialExpressionSparseVolumeTextureSample* NewTextureExpr = CastChecked<UMaterialExpressionSparseVolumeTextureSample>(NewExpression);
+					NewTextureExpr->SparseVolumeTexture = SparseVolumeTextureObjectExpression->SparseVolumeTexture;
+				}
+				break;
+		}
+
+		if (bNeedsRefresh)
+		{
+			NewExpression->bNeedToUpdatePreview = true;
+			RefreshExpressionPreview(NewExpression, true);
+		}
+
+		if (Target != EMaterialEditorConvertTarget::ToTextureObject && Target != EMaterialEditorConvertTarget::ToTextureSample)
+		{
+			bAnyNonTextureChange = true;
+		}
+
+		NodesToDelete.AddUnique(GraphNode);
+		NodesToSelect.Add(NewGraphNode);
+	}
+
+	// Texture-only conversions historically did not run UpdateGenerator(); preserve that.
+	if (bAnyNonTextureChange)
+	{
+		UpdateGenerator();
+	}
+
+	DeleteNodes(NodesToDelete);
+
+	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
+	{
+		for (UEdGraphNode* Node : NodesToSelect)
+		{
+			FocusedGraphEd->SetNodeSelection(Node, true);
 		}
 	}
 }
@@ -7767,7 +7914,7 @@ TSharedRef<SGraphEditor> FMaterialEditor::CreateGraphEditorWidget(TSharedRef<cla
 			);
 
 		GraphEditorCommands->MapAction( FMaterialEditorCommands::Get().ConvertObjects,
-			FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertObjects)
+			FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertObjects, EMaterialEditorConvertTarget::ToParameter)
 			);
 
 		GraphEditorCommands->MapAction(FMaterialEditorCommands::Get().PromoteToDouble,
@@ -7779,15 +7926,19 @@ TSharedRef<SGraphEditor> FMaterialEditor::CreateGraphEditorWidget(TSharedRef<cla
 		);
 
 		GraphEditorCommands->MapAction( FMaterialEditorCommands::Get().ConvertToTextureObjects,
-			FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertTextures)
+			FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertObjects, EMaterialEditorConvertTarget::ToTextureObject)
 			);
 
 		GraphEditorCommands->MapAction( FMaterialEditorCommands::Get().ConvertToTextureSamples,
-			FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertTextures)
+			FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertObjects, EMaterialEditorConvertTarget::ToTextureSample)
 			);
 
 		GraphEditorCommands->MapAction( FMaterialEditorCommands::Get().ConvertToConstant,
-			FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertObjects)
+			FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertObjects, EMaterialEditorConvertTarget::ToConstant)
+			);
+
+		GraphEditorCommands->MapAction( FMaterialEditorCommands::Get().ConvertToFunctionInput,
+			FExecuteAction::CreateSP(this, &FMaterialEditor::OnConvertObjects, EMaterialEditorConvertTarget::ToFunctionInput)
 			);
 
 		GraphEditorCommands->MapAction( FMaterialEditorCommands::Get().SelectNamedRerouteDeclaration,

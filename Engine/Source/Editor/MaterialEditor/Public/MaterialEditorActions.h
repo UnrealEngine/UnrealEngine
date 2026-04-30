@@ -24,6 +24,16 @@ struct FInputChord;
 
 UE_DECLARE_TCOMMANDS(class FMaterialEditorCommands, MATERIALEDITOR_API)
 
+/** Target type for material expression conversion commands. */
+enum class EMaterialEditorConvertTarget : uint8
+{
+	ToParameter,
+	ToConstant,
+	ToFunctionInput,
+	ToTextureObject,
+	ToTextureSample,
+};
+
 /**
  * Unreal material editor actions
  */
@@ -144,6 +154,9 @@ public:
 	
 	/** Converts selected objects to constants */
 	TSharedPtr< FUICommandInfo > ConvertToConstant;
+
+	/** Converts selected constants/parameters to material function inputs */
+	TSharedPtr< FUICommandInfo > ConvertToFunctionInput;
 
 	/** Local variables select helpers */
 	TSharedPtr< FUICommandInfo > SelectNamedRerouteDeclaration;

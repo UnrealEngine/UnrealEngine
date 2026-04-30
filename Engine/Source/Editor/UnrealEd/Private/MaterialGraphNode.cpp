@@ -380,21 +380,7 @@ void UMaterialGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 		{
 			if (MaterialExpression->IsA(UMaterialExpressionTextureBase::StaticClass()) || MaterialExpression->IsA(UMaterialExpressionSparseVolumeTextureBase::StaticClass()))
 			{
-				{
-					NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().UseCurrentTexture);
-				}
-
-				// Add a 'Convert To Texture' option for convertible types
-				{
-					if ( (MaterialExpression->IsA(UMaterialExpressionTextureSample::StaticClass()) || MaterialExpression->IsA(UMaterialExpressionSparseVolumeTextureSample::StaticClass())) && !MaterialExpression->HasAParameterName())
-					{
-						NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertToTextureObjects);
-					}
-					else if ( MaterialExpression->IsA(UMaterialExpressionTextureObject::StaticClass()) || MaterialExpression->IsA(UMaterialExpressionSparseVolumeTextureObject::StaticClass()) )
-					{
-						NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertToTextureSamples);
-					}
-				}
+				NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().UseCurrentTexture);
 			}
 
 			// Add a 'Convert to Local Variables' option to reroute nodes
@@ -418,36 +404,53 @@ void UMaterialGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 				NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertNamedRerouteToReroute);
 			}
 
-			// Add a 'Convert To Parameter' option for convertible types
-			if (MaterialExpression->IsA(UMaterialExpressionConstant::StaticClass())
-				|| MaterialExpression->IsA(UMaterialExpressionConstant2Vector::StaticClass())
-				|| MaterialExpression->IsA(UMaterialExpressionConstant3Vector::StaticClass())
-				|| MaterialExpression->IsA(UMaterialExpressionConstant4Vector::StaticClass())
-				|| (MaterialExpression->IsA(UMaterialExpressionTextureSample::StaticClass()) && !MaterialExpression->HasAParameterName())
-				|| (MaterialExpression->IsA(UMaterialExpressionRuntimeVirtualTextureSample::StaticClass()) && !MaterialExpression->HasAParameterName())
-				|| (MaterialExpression->IsA(UMaterialExpressionSparseVolumeTextureSample::StaticClass()) && !MaterialExpression->HasAParameterName())
-				|| MaterialExpression->IsA(UMaterialExpressionTextureObject::StaticClass())
-				|| MaterialExpression->IsA(UMaterialExpressionSparseVolumeTextureObject::StaticClass())
-				|| MaterialExpression->IsA(UMaterialExpressionComponentMask::StaticClass()))
+			// Find all the available options for selected nodes
+			TSet<UObject*> ConvertSelection = FMaterialEditorUtilities::GetSelectedNodes(MaterialGraph);
+			if (ConvertSelection.IsEmpty())
 			{
-				{
-					NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertObjects);
-				}
+				ConvertSelection.Add(const_cast<UMaterialGraphNode*>(this));
 			}
 
-			// Constants cannot be converted back to a CurveAtlasRowParameter
-			const bool bIsAStandardScalarParam = MaterialExpression->IsA(UMaterialExpressionScalarParameter::StaticClass())
-											     && !MaterialExpression->IsA(UMaterialExpressionCurveAtlasRowParameter::StaticClass());
-
-			// Add a 'Convert To Constant' option for convertible types
-			if (bIsAStandardScalarParam
-				|| MaterialExpression->IsA(UMaterialExpressionVectorParameter::StaticClass())
-				|| MaterialExpression->IsA(UMaterialExpressionTextureObjectParameter::StaticClass())
-				|| MaterialExpression->IsA(UMaterialExpressionSparseVolumeTextureObjectParameter::StaticClass()))
+			bool bAnyToParameter = false;
+			bool bAnyToConstant = false;
+			bool bAnyToFunctionInput = false;
+			bool bAnyToTextureObject = false;
+			bool bAnyToTextureSample = false;
+			for (UObject* SelObj : ConvertSelection)
 			{
+				const UMaterialGraphNode* SelGraphNode = Cast<UMaterialGraphNode>(SelObj);
+				if (!SelGraphNode)
 				{
-					NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertToConstant);
+					continue;
 				}
+				const UMaterialExpression* Expr = SelGraphNode->MaterialExpression;
+				bAnyToParameter     |= FMaterialEditorUtilities::CanConvertExpression(Expr, EMaterialEditorConvertTarget::ToParameter);
+				bAnyToConstant      |= FMaterialEditorUtilities::CanConvertExpression(Expr, EMaterialEditorConvertTarget::ToConstant);
+				bAnyToFunctionInput |= FMaterialEditorUtilities::CanConvertExpression(Expr, EMaterialEditorConvertTarget::ToFunctionInput);
+				bAnyToTextureObject |= FMaterialEditorUtilities::CanConvertExpression(Expr, EMaterialEditorConvertTarget::ToTextureObject);
+				bAnyToTextureSample |= FMaterialEditorUtilities::CanConvertExpression(Expr, EMaterialEditorConvertTarget::ToTextureSample);
+			}
+
+			if (bAnyToParameter)
+			{
+				NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertObjects);
+			}
+			if (bAnyToConstant)
+			{
+				NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertToConstant);
+			}
+			// 'Convert to Function Input' is only meaningful when editing a material function.
+			if (bAnyToFunctionInput && MaterialGraph->MaterialFunction)
+			{
+				NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertToFunctionInput);
+			}
+			if (bAnyToTextureObject)
+			{
+				NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertToTextureObjects);
+			}
+			if (bAnyToTextureSample)
+			{
+				NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().ConvertToTextureSamples);
 			}
 
 			// Add 'Promote to Double' option for float types

@@ -8,6 +8,12 @@
 #include "MaterialGraph/MaterialGraphNode_Composite.h"
 #include "IMaterialEditor.h"
 
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionConstant2Vector.h"
+#include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionConstant4Vector.h"
+#include "Materials/MaterialExpressionComponentMask.h"
+#include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionParameter.h"
@@ -18,9 +24,13 @@
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionComposite.h"
 #include "Materials/MaterialExpressionTextureCollectionParameter.h"
+#include "Materials/MaterialExpressionTextureObject.h"
+#include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
+#include "Materials/MaterialExpressionRuntimeVirtualTextureSample.h"
 #include "Materials/MaterialExpressionRuntimeVirtualTextureSampleParameter.h"
+#include "Materials/MaterialExpressionSparseVolumeTextureObject.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
 #include "Materials/MaterialExpressionFontSampleParameter.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
@@ -202,6 +212,114 @@ int32 FMaterialEditorUtilities::GetNumberOfSelectedNodes(const class UEdGraph* G
 		SelectedNodes = MaterialEditor->GetNumberOfSelectedNodes();
 	}
 	return SelectedNodes;
+}
+
+TSet<UObject*> FMaterialEditorUtilities::GetSelectedNodes(const class UEdGraph* Graph)
+{
+	TSharedPtr<class IMaterialEditor> MaterialEditor = GetIMaterialEditorForObject(Graph);
+	if (MaterialEditor.IsValid())
+	{
+		return MaterialEditor->GetSelectedNodes();
+	}
+	return TSet<UObject*>();
+}
+
+bool FMaterialEditorUtilities::CanConvertExpression(const UMaterialExpression* Expression, EMaterialEditorConvertTarget Target)
+{
+	if (!Expression)
+	{
+		return false;
+	}
+
+	const UClass* Class = Expression->GetClass();
+	const bool bIsConstant1     = Class == UMaterialExpressionConstant::StaticClass();
+	const bool bIsConstant2     = Class == UMaterialExpressionConstant2Vector::StaticClass();
+	const bool bIsConstant3     = Class == UMaterialExpressionConstant3Vector::StaticClass();
+	const bool bIsConstant4     = Class == UMaterialExpressionConstant4Vector::StaticClass();
+	const bool bIsScalarParam   = Class == UMaterialExpressionScalarParameter::StaticClass();
+	const bool bIsVectorParam   = Class == UMaterialExpressionVectorParameter::StaticClass();
+	const bool bIsBoolParam     = Class == UMaterialExpressionStaticBoolParameter::StaticClass();
+
+	// Mirrors OnConvertObjects.
+	switch (Target)
+	{
+		case EMaterialEditorConvertTarget::ToParameter:
+			if (bIsConstant1 || bIsConstant2 || bIsConstant3 || bIsConstant4)
+			{
+				return true;
+			}
+			if (Expression->IsA<UMaterialExpressionTextureSample>() && !Expression->HasAParameterName())
+			{
+				return true;
+			}
+			if (Expression->IsA<UMaterialExpressionRuntimeVirtualTextureSample>() && !Expression->HasAParameterName())
+			{
+				return true;
+			}
+			if (Expression->IsA<UMaterialExpressionSparseVolumeTextureSample>() && !Expression->HasAParameterName())
+			{
+				return true;
+			}
+			if (Expression->IsA<UMaterialExpressionTextureObject>())
+			{
+				return true;
+			}
+			if (Expression->IsA<UMaterialExpressionSparseVolumeTextureObject>())
+			{
+				return true;
+			}
+			if (Expression->IsA<UMaterialExpressionComponentMask>())
+			{
+				return true;
+			}
+			// FunctionInput → Scalar/Vector parameter when the input type matches.
+			if (const UMaterialExpressionFunctionInput* FuncInput = Cast<UMaterialExpressionFunctionInput>(Expression))
+			{
+				return FuncInput->InputType == FunctionInput_Scalar
+					|| FuncInput->InputType == FunctionInput_Vector2
+					|| FuncInput->InputType == FunctionInput_Vector3
+					|| FuncInput->InputType == FunctionInput_Vector4;
+			}
+			return false;
+
+		case EMaterialEditorConvertTarget::ToConstant:
+			if (bIsScalarParam && !Expression->IsA<UMaterialExpressionCurveAtlasRowParameter>())
+			{
+				return true;
+			}
+			if (bIsVectorParam)
+			{
+				return true;
+			}
+			if (Expression->IsA<UMaterialExpressionTextureObjectParameter>())
+			{
+				return true;
+			}
+			if (Expression->IsA<UMaterialExpressionSparseVolumeTextureObjectParameter>())
+			{
+				return true;
+			}
+			// FunctionInput → Constant1/2/3/4Vector when the input type matches.
+			if (const UMaterialExpressionFunctionInput* FuncInput = Cast<UMaterialExpressionFunctionInput>(Expression))
+			{
+				return FuncInput->InputType == FunctionInput_Scalar
+					|| FuncInput->InputType == FunctionInput_Vector2
+					|| FuncInput->InputType == FunctionInput_Vector3
+					|| FuncInput->InputType == FunctionInput_Vector4;
+			}
+			return false;
+
+		case EMaterialEditorConvertTarget::ToFunctionInput:
+			return bIsConstant1 || bIsConstant2 || bIsConstant3 || bIsConstant4 || bIsScalarParam || bIsVectorParam || bIsBoolParam;
+
+		case EMaterialEditorConvertTarget::ToTextureObject:
+			return Expression->IsA<UMaterialExpressionTextureSample>() || Expression->IsA<UMaterialExpressionSparseVolumeTextureSample>();
+
+		case EMaterialEditorConvertTarget::ToTextureSample:
+			return Expression->IsA<UMaterialExpressionTextureObject>() || Expression->IsA<UMaterialExpressionSparseVolumeTextureObject>();
+	}
+
+	return false;
 }
 
 void FMaterialEditorUtilities::GetMaterialExpressionActions(FGraphActionMenuBuilder& ActionMenuBuilder, bool bMaterialFunction)
