@@ -622,6 +622,36 @@ void* FindIATEntryByName(HMODULE moduleBase, const char* importDllName, const ch
 	return nullptr;
 }
 
+// Returns true if function is imported from outside dlls, false if module(exe) itself is handling the import
+bool IsFunctionImportedFromAnyDll(HMODULE moduleBase, const char* importFuncName)
+{
+	u8* base = reinterpret_cast<u8*>(moduleBase);
+	auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+	if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+		return false;
+	auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+	if (nt->Signature != IMAGE_NT_SIGNATURE)
+		return false;
+	const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+	if (!dir.VirtualAddress || !dir.Size)
+		return false;
+	for (auto* imp = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + dir.VirtualAddress); imp->Name; ++imp)
+	{
+		auto* origThunk = reinterpret_cast<IMAGE_THUNK_DATA64*>(base + imp->OriginalFirstThunk);
+		if (!imp->OriginalFirstThunk)
+			origThunk = reinterpret_cast<IMAGE_THUNK_DATA64*>(base + imp->FirstThunk);
+		for (; origThunk->u1.AddressOfData; ++origThunk)
+		{
+			if (origThunk->u1.Ordinal & IMAGE_ORDINAL_FLAG64)
+				continue;
+			auto* importByName = reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base + origThunk->u1.AddressOfData);
+			if (strcmp(reinterpret_cast<const char*>(importByName->Name), importFuncName) == 0)
+				return true;
+		}
+	}
+	return false;
+}
+
 bool PatchIAT(HMODULE exeBase, const char* importDllName, const char* importFuncName, void* newFunc, void** oldFuncOut = nullptr)
 {
 	void* slot = FindIATEntryByName(exeBase, importDllName, importFuncName);
@@ -868,6 +898,17 @@ void PreInit(const DetoursPayload& payload)
 	g_rulesIndex = payload.rulesIndex;
 	g_rules = GetApplicationRules()[payload.rulesIndex].rules;
 	g_useMiMalloc = payload.useCustomAllocator;
+
+	if (g_useMiMalloc)
+	{
+		// If mimalloc exists in the binary, then we don't want to detour because it is likely an optimization that is made for that specific binary
+		if (!IsFunctionImportedFromAnyDll(GetModuleHandleW(nullptr), "malloc"))
+		{
+			g_useMiMalloc = false;
+			DEBUG_LOG(L"Disabling mimalloc detour: host exe imports no `malloc` (statically-linked allocator, e.g. rpmalloc)");
+		}
+	}
+
 	g_runningRemote = payload.runningRemote;
 	g_isChild = payload.isChild;
 	g_allowKeepFilesInMemory = payload.allowKeepFilesInMemory;
