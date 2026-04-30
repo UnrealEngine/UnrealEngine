@@ -868,7 +868,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(TArray<UObjec
 	UnpackedDependencies.Remove(nullptr);
 
 	TMap<UObject*, UObject*> DuplicatedDependencies;
-	FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(PluginDependencies, CommonFolderPath, UnpackedDependencies, DuplicatedDependencies,
+	if (!FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(PluginDependencies, CommonFolderPath, UnpackedDependencies, DuplicatedDependencies,
 		[](const UObject* InObject) -> bool
 		{
 			// AnimBlueprints are not supported in UEFN
@@ -878,7 +878,11 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(TArray<UObjec
 			}
 
 			return true;
-		});
+		}))
+	{
+		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Failed to unpack Common dependencies due to conflicting assets. Check the Message Log for details.");
+		return;
+	}
 
 	// If the anim preset was duplicated, replace the blueprint's parent class
 	// with the AnimPreset_BipedLocomotion that is in UEFN
