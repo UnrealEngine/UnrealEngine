@@ -8,6 +8,12 @@
 
 #define UE_API MASSENTITY_API
 
+// Default cap on concurrently-active Mass chunks tracked by FActiveChunkTracker.
+// Can be overridden via *.Build.cs 
+#ifndef UE_MASS_MAX_ACTIVE_CHUNKS
+#define UE_MASS_MAX_ACTIVE_CHUNKS 512
+#endif
+
 class UMassProcessor;
 
 namespace UE::Mass
@@ -170,7 +176,7 @@ namespace UE::Mass
 	{
 	public:
 		using WordType = uint64;
-		static constexpr int32 MaxActiveChunks = 32;
+		static constexpr int32 MaxActiveChunks = UE_MASS_MAX_ACTIVE_CHUNKS;
 		static constexpr uint64 InvalidChunkID = 0;
 		FActiveChunkTracker() = default;
 
@@ -282,7 +288,11 @@ namespace UE::Mass
 			if (AssignedSlotIndex == -1)
 			{
 				SlotAssignmentLock.clear(std::memory_order_release);
-				checkf(false, TEXT("FActiveChunkTracker overflow! Active chunks exceeded MaxActiveChunks (%d)."), MaxActiveChunks);
+				// Soft overflow: every slot is in use. Caller (FProcessingQueue::TryActivateChunk)
+				// already handles `false` as "couldn't acquire right now"; the chunk is left in
+				// the queue and retried later. If hit regularly, raise MaxActiveChunks via
+				// Target.MassMaxActiveChunks in the .Target.cs.
+				OnSlotExhausted();
 				return false;
 			}
 
@@ -356,6 +366,9 @@ namespace UE::Mass
 
 
 	private:
+		/** Logs a once-per-process warning when the tracker runs out of slots. Defined out-of-line to keep logging deps out of this header. */
+		UE_API void OnSlotExhausted();
+
 		const FContentionMatrix* MatrixRef = nullptr;
 		int32 WordsPerRow = 0;
 
