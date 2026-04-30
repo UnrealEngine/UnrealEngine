@@ -478,7 +478,8 @@ void UOnlineHotfixManager::OnHotfixableAssetLoaded(UObject* Asset)
 	TSet<UCurveTable*> ChangedCurveTables;
 
 	// Apply all hotfixes to this asset
-	if (AssetHotfixRegistry.TryApplyHotfixes(Asset, this, &ChangedDataTables, &ChangedCurveTables))
+	bool bEncounteredErrors = false;
+	if (AssetHotfixRegistry.TryApplyHotfixes(Asset, this, bEncounteredErrors, &ChangedDataTables, &ChangedCurveTables))
 	{
 		UE_LOGF(LogHotfixManager, Log, "Hotfixed '%ls'", *Asset->GetFullName());
 		BroadcastTableChanges(ChangedDataTables, ChangedCurveTables);
@@ -1863,7 +1864,8 @@ void UOnlineHotfixManager::ApplyRegisteredHotfixesForAsset(UObject* Asset)
 {
 	TSet<UDataTable*> ChangedDataTables;
 	TSet<UCurveTable*> ChangedCurveTables;
-	if (AssetHotfixRegistry.TryApplyHotfixes(Asset, this, &ChangedDataTables, &ChangedCurveTables))
+	bool bEncounteredErrors = false;
+	if (AssetHotfixRegistry.TryApplyHotfixes(Asset, this, bEncounteredErrors, &ChangedDataTables, &ChangedCurveTables))
 	{
 		BroadcastTableChanges(ChangedDataTables, ChangedCurveTables);
 	}
@@ -1897,6 +1899,8 @@ void UOnlineHotfixManager::ApplyHotfixesToLoadedAssets(TConstArrayView<FName> As
 	TSet<UCurveTable*> ChangedCurveTables;
 
 	FString PathString;
+	int32 NumHotfixesApplied = 0;
+	int32 NumEncounteredError = 0;
 	for (FName Path : AssetPaths)
 	{
 		Path.ToString(PathString);
@@ -1912,11 +1916,38 @@ void UOnlineHotfixManager::ApplyHotfixesToLoadedAssets(TConstArrayView<FName> As
 
 		if (AssetInMemory)
 		{
-			if (AssetHotfixRegistry.TryApplyHotfixes(AssetInMemory, this, &ChangedDataTables, &ChangedCurveTables))
+			bool bEncounteredErrors = false;
+			if (AssetHotfixRegistry.TryApplyHotfixes(AssetInMemory, this, bEncounteredErrors, &ChangedDataTables, &ChangedCurveTables))
 			{
+				NumHotfixesApplied++;
 				UE_LOGF(LogHotfixManager, Log, "Hotfixed '%ls'", *AssetInMemory->GetFullName());
 			}
+
+			if (bEncounteredErrors)
+			{
+				NumEncounteredError++;
+			}
 		}
+	}
+
+	if (AssetPaths.IsEmpty())
+	{
+		UE_LOGF(LogHotfixManager, Display, "No assets were found in the 'AssetHotfix' section in the Game .ini file. No patching needed.");
+	}
+	else if (NumHotfixesApplied == AssetPaths.Num())
+	{
+		if (NumEncounteredError > 0)
+		{
+			UE_LOGF(LogHotfixManager, Warning, "Patched all %i of %i assets from 'AssetHotfix' section in the Game .ini file but encountered %i partial errors applying patches to asset. Possible culprits include bad syntax in plugin Game .ini files. Inspect log for patch errors for more details.", NumHotfixesApplied, AssetPaths.Num(), NumEncounteredError);
+		}
+		else
+		{
+			UE_LOGF(LogHotfixManager, Display, "Successfully patched all %i assets from the 'AssetHotfix' section in the Game .ini file.", AssetPaths.Num());
+		}
+	}
+	else
+	{
+		UE_LOGF(LogHotfixManager, Warning, "Only %i of %i assets were successfully patched from 'AssetHotfix' section in the Game .ini file. Inspect log for patch errors for more details.", NumHotfixesApplied, AssetPaths.Num());
 	}
 
 	BroadcastTableChanges(ChangedDataTables, ChangedCurveTables);
