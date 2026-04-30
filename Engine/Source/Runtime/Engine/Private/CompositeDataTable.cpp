@@ -334,6 +334,11 @@ void UCompositeDataTable::RemoveParentTable(const TObjectPtr<UDataTable>& TableT
 	OnParentTablesUpdated(EPropertyChangeType::ValueSet);
 }
 
+const TArray<UDataTable*>& UCompositeDataTable::GetParentTables() const
+{
+	return ParentTables;
+}
+
 
 void UCompositeDataTable::OnParentTablesUpdated(EPropertyChangeType::Type ChangeType)
 {

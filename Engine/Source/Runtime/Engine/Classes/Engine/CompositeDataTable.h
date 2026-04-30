@@ -61,6 +61,8 @@ class UCompositeDataTable
 	ENGINE_API void AddParentTable(const TObjectPtr<UDataTable>& TableToAdd);
 	ENGINE_API void RemoveParentTable(const TObjectPtr<UDataTable>& TableToRemove);
 
+	ENGINE_API const TArray<UDataTable*>& GetParentTables() const;
+
 protected:
 
 	// Searches the parent tables to see if there are any loops.
