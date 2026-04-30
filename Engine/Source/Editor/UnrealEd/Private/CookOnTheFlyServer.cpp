@@ -12835,8 +12835,13 @@ void UCookOnTheFlyServer::InitializeAllCulturesToCook(TConstArrayView<FString> C
 void UCookOnTheFlyServer::CompileDLCLocalization(FBeginCookContext& BeginContext)
 {
 	UE_SCOPED_COOKTIMER(CompileDLCLocalization);
-	if (!IsCookingDLC() || !GetDefault<UUserGeneratedContentLocalizationSettings>()->bCompileDLCLocalizationDuringCook)
+	if (!IsCookingDLC())
 	{
+		return;
+	}
+	if (!GetDefault<UUserGeneratedContentLocalizationSettings>()->bCompileDLCLocalizationDuringCook)
+	{
+		UE_LOGF(LogCook, Display, "DLC plugin '%ls' skipped compiling UGC localization as bCompileDLCLocalizationDuringCook is false.", *CookByTheBookOptions->DlcName);
 		return;
 	}
 
@@ -12857,13 +12862,34 @@ void UCookOnTheFlyServer::CompileDLCLocalization(FBeginCookContext& BeginContext
 			// Compile UGC localization (if available) for this DLC plugin
 			for (const FLocalizationTargetDescriptor& LocalizationTarget : Plugin->GetDescriptor().LocalizationTargets)
 			{
-				const FString InputLocalizationTargetDirectory = UserGeneratedContentLocalization::GetLocalizationTargetDirectory(LocalizationTarget.Name, GetContentDirectoryForDLC());
+				const FString InputContentDirectory = GetContentDirectoryForDLC();
+				const FString InputLocalizationTargetDirectory = UserGeneratedContentLocalization::GetLocalizationTargetDirectory(LocalizationTarget.Name, InputContentDirectory);
 				for (const FBeginCookContextPlatform& PlatformContext : BeginContext.PlatformContexts)
 				{
-					const FString OutputLocalizationTargetDirectory = ConvertToFullSandboxPath(InputLocalizationTargetDirectory, /*bForWrite*/true, PlatformContext.TargetPlatform->PlatformName());
-					UserGeneratedContentLocalization::CompileLocalization(LocalizationTarget.Name, InputLocalizationTargetDirectory, OutputLocalizationTargetDirectory, GetDefault<UUserGeneratedContentLocalizationSettings>()->bValidateDLCLocalizationDuringCook ? &DefaultUGCLocDescriptor : nullptr);
+					const FString PlatformName = PlatformContext.TargetPlatform->PlatformName();
+					const FString OutputContentDirectory = ConvertToFullSandboxPath(InputContentDirectory, /*bForWrite*/true, PlatformName);
+					const FString OutputLocalizationTargetDirectory = ConvertToFullSandboxPath(InputLocalizationTargetDirectory, /*bForWrite*/true, PlatformName);
+					if (UserGeneratedContentLocalization::CompileLocalization(LocalizationTarget.Name, InputLocalizationTargetDirectory, OutputLocalizationTargetDirectory, GetDefault<UUserGeneratedContentLocalizationSettings>()->bValidateDLCLocalizationDuringCook ? &DefaultUGCLocDescriptor : nullptr))
+					{
+						IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+						PlatformFile.IterateDirectoryRecursively(*OutputLocalizationTargetDirectory,
+							[this, &PlatformName, &OutputContentDirectory](const TCHAR* Path, bool bIsDirectory) -> bool
+							{
+								if (!bIsDirectory)
+								{
+									FString RelativePath = Path;
+									FPaths::MakePathRelativeTo(RelativePath, *OutputContentDirectory);
+									UE_LOGF(LogCook, Display, "DLC plugin '%ls' UGC localization compile generated '%ls' (%ls).", *CookByTheBookOptions->DlcName, *RelativePath, *PlatformName);
+								}
+								return true;
+							});
+					}
 				}
 			}
+		}
+		else
+		{
+			UE_LOGF(LogCook, Display, "DLC plugin '%ls' skipped compiling UGC localization as it has no localization targets.", *CookByTheBookOptions->DlcName);
 		}
 	}
 	else
