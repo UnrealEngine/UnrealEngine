@@ -4882,6 +4882,7 @@ static void DetectDuplicatesForContainer(
 		}
 	}
 
+#if 0 // this code produces package redirects for optional containers where there shouldn't be any packages, disabled for now
 	// per package/target-file signature entry: positional bytes (ChunkIndex + Group + ChunkType) + content hash.
 	struct FSigEntry
 	{
@@ -5023,6 +5024,7 @@ static void DetectDuplicatesForContainer(
 	};
 	ContainerTarget.PackageRedirects.Sort(SortPackageRedirects);
 	ContainerTarget.OptionalSegmentPackageRedirects.Sort(SortPackageRedirects);
+#endif
 }
 
 static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSettings& GeneralIoWriterSettings)
