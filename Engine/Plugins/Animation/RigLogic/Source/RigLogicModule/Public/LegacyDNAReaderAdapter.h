@@ -13,7 +13,7 @@ template <class TWrappedReader>
 class FLegacyDNAReader : public IDNAReader
 {
 public:
-	FLegacyDNAReader(TWrappedReader* Source);
+	FLegacyDNAReader(TWrappedReader* Source, const FDNAConfig& InConfig);
 	~FLegacyDNAReader() = default;
 
 	FLegacyDNAReader(const FLegacyDNAReader&) = delete;
@@ -202,6 +202,8 @@ public:
 
 	void Unload(EDNADataLayer Layer) override;
 
+	const FDNAConfig& GetConfig() const override;
+
 private:
 	dna::Reader* Unwrap() const override;
 
@@ -213,13 +215,21 @@ private:
 		void operator()(TWrappedReader* Pointer);
 	};
 	TUniquePtr<TWrappedReader, FWrappedReaderDeleter> ReaderPtr;
+	FDNAConfig Config;
 };
 
 template <class TWrappedReader>
-FLegacyDNAReader<TWrappedReader>::FLegacyDNAReader(TWrappedReader* Source) :
+FLegacyDNAReader<TWrappedReader>::FLegacyDNAReader(TWrappedReader* Source, const FDNAConfig& InConfig) :
 	MemoryResource{ FMemoryResource::SharedInstance() },
-	ReaderPtr{ Source }
+	ReaderPtr{ Source },
+	Config{ InConfig }
 {
+}
+
+template <class TWrappedReader>
+const FDNAConfig& FLegacyDNAReader<TWrappedReader>::GetConfig() const
+{
+	return Config;
 }
 
 template <class TWrappedReader>

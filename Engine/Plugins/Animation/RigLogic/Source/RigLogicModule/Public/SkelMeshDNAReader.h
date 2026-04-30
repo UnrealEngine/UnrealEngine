@@ -204,6 +204,8 @@ public:
 
 	UE_API void Unload(EDNADataLayer /*unused*/) override;
 
+	UE_API const FDNAConfig& GetConfig() const override;
+
 private:
 	UE_API dna::Reader* Unwrap() const override { return nullptr; };
 
