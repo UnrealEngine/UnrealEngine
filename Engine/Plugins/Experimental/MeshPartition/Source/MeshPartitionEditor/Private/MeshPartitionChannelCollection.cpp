@@ -56,53 +56,65 @@ void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChanne
 	}
 }
 
-} // namespace UE::MeshPartition
+// Shared on-change callback for the channel/preview CVars below: force every MeshPartition in the editor world to rebuild its sections.
+static void RebuildAllSectionsOnCVarChange(IConsoleVariable*)
+{
+	if (!GEditor)
+	{
+		return;
+	}
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	for (UE::MeshPartition::AMeshPartition* MeshPartition : TActorRange<UE::MeshPartition::AMeshPartition>(World))
+	{
+		if (UE::MeshPartition::UMeshPartitionEditorComponent* EditorComponent = Cast<UE::MeshPartition::UMeshPartitionEditorComponent>(MeshPartition->GetMeshPartitionComponent()))
+		{
+			EditorComponent->ForceRebuildAllSections(UE::MeshPartition::EChangeType::TransientStateChange);
+		}
+	}
+}
 
 static TAutoConsoleVariable<int32> CVarMeshPartition_UnwrapUVsMethod(
 	TEXT("MeshPartition.Channels.UnwrapUVsMethod"),
 	2,
-	TEXT("Sets the method used to automatically unwrap UVs. 1: Fast unwrap (with artifacts); 2: Reference box unwrap (slow). Default Value: 1"),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
-	{
-		UWorld* World = GEditor->GetEditorWorldContext().World();
-		for (UE::MeshPartition::AMeshPartition* MeshPartition : TActorRange<UE::MeshPartition::AMeshPartition>(World))
-		{
-			if (UE::MeshPartition::UMeshPartitionEditorComponent* EditorComponent = Cast<UE::MeshPartition::UMeshPartitionEditorComponent>(MeshPartition->GetMeshPartitionComponent()))
-			{
-				EditorComponent->ForceRebuildAllSections(UE::MeshPartition::EChangeType::TransientStateChange);
-			}
-		}
-	})
+	TEXT("Sets the method used to automatically unwrap UVs. 1: Fast unwrap (with artifacts); 2: Reference box unwrap (slow); 3: Volume Encoded (VEUV). Default Value: 2"),
+	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
+);
+
+// Read by the editor PreviewSection build path in MeshPartitionEditorComponent.cpp; declared extern there.
+TAutoConsoleVariable<int32> CVarMeshPartition_PreviewSectionUVQuality(
+	TEXT("MeshPartition.Preview.UVQuality"),
+	0,
+	TEXT("UV unwrap quality for editor PreviewSection builds. Currently specific to the Volume Encoded UV method. 0: Full; 1: Preview (low quality, fast iteration). Default: 0. Note compiled sections always use Full quality."),
+	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
+);
+
+// Read by the VEUV path in MeshPartitionChannelCollection_GenerateChannelUV.cpp; declared extern there.
+TAutoConsoleVariable<float> CVarMeshPartition_VEUVSamplesPerSquareMeter(
+	TEXT("MeshPartition.Channels.VEUV.SamplesPerSquareMeter"),
+	0.025f,
+	TEXT("Sample budget heuristic for the Volume Encoded UV layout: target sample count per m^2 of section surface area. Increase for denser sampling. Default: 0.025."),
+	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
 );
 
 static TAutoConsoleVariable<int32> CVarMeshPartition_BorderFillMethod(
 	TEXT("MeshPartition.Channels.BorderFillMethod"),
 	1,
 	TEXT("Enables border filling on section page rendering. 0: No border; 1: Border fill; 2: Push pull"),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
-	{
-		UWorld* World = GEditor->GetEditorWorldContext().World();
-		for (UE::MeshPartition::AMeshPartition* MeshPartition : TActorRange<UE::MeshPartition::AMeshPartition>(World))
-		{
-			if (UE::MeshPartition::UMeshPartitionEditorComponent* EditorComponent = Cast<UE::MeshPartition::UMeshPartitionEditorComponent>(MeshPartition->GetMeshPartitionComponent()))
-			{
-				EditorComponent->ForceRebuildAllSections(UE::MeshPartition::EChangeType::TransientStateChange);
-			}
-		}
-	})
+	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
 );
 
-namespace UE::MeshPartition
-{
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 FChannelCollectionUVLayoutOptions FChannelCollectionUVLayoutOptions::GetDefaults()
 {
 	return FChannelCollectionUVLayoutOptions
 	{
 		.TexelSize = FChannelTextureRenderer::DefaultTexelSize,
 		.MaxTextureResolution = FChannelTextureRenderer::DefaultMaxImageResolution,
-		.UVLayoutMethod = static_cast<EChannelCollectionUVLayoutMethod>(CVarMeshPartition_UnwrapUVsMethod.GetValueOnAnyThread())
+		.UVLayoutMethod = static_cast<EChannelCollectionUVLayoutMethod>(CVarMeshPartition_UnwrapUVsMethod.GetValueOnAnyThread()),
+		.VEUVSamplesPerSquareMeter = CVarMeshPartition_VEUVSamplesPerSquareMeter.GetValueOnAnyThread(),
 	};
 }
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 FChannelCollectionUVLayoutOptions FChannelCollectionUVLayoutOptions::GetFromDefinition(const UMeshPartitionDefinition* InDefinition)
 {

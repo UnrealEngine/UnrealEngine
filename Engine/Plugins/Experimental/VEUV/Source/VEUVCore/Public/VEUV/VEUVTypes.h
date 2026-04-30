@@ -206,6 +206,12 @@ struct FVEUVConfig
 
 	static VEUVCORE_API FVEUVConfig Default;
 
+	/**
+	 * Identity of the VEUV algorithm and its built-in defaults --
+	 * Regenerate when algorithm or default-config changes could cause a different result for same input
+	 */
+	static VEUVCORE_API const FGuid AlgorithmVersionGuid;
+
 	/** Helper for a low-quality/fast-iteration build */
 	static FVEUVConfig LowQuality()
 	{

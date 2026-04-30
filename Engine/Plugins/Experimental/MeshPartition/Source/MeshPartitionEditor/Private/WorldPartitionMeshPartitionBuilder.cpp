@@ -438,8 +438,11 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 		Settings.bRecomputeNormals = true;
 		Settings.bRecomputeTangents = true;
 		Settings.TexcoordGenerationOptions = FChannelCollectionUVLayoutOptions::GetFromDefinition(MeshPartitionDefinition);
-		// Choose the higher quality layout method for compiled sections
-		Settings.TexcoordGenerationOptions->UVLayoutMethod = EChannelCollectionUVLayoutMethod::ReferenceBoxProject;
+		// If builder is using the 'fastest' channel UV option (intended for preview only), automatically switch it to a better method for compiled sections
+		if (Settings.TexcoordGenerationOptions->UVLayoutMethod == EChannelCollectionUVLayoutMethod::Fastest)
+		{
+			Settings.TexcoordGenerationOptions->UVLayoutMethod = EChannelCollectionUVLayoutMethod::ReferenceBoxProject;
+		}
 
 		// Using an indirect array so that the structures have a stable memory address
 		TIndirectArray<FModifierGroupTask> ModifierGroupTasks;
