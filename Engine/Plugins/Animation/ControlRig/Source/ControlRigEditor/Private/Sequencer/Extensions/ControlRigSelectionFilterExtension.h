@@ -18,4 +18,9 @@ public:
 		const FSequencerTrackFilter_Selected& InFilter,
 		TFunctionRef<EBreakBehavior(const UE::Sequencer::FViewModelPtr&)> InCallback
 		) override;
+
+	virtual void EnumerateAdditionalViewModelsForSelectionCache(
+		const ISequencer& InSequencer,
+		TFunctionRef<EBreakBehavior(const UE::Sequencer::FViewModelPtr&)> InCallback
+		) override;
 };

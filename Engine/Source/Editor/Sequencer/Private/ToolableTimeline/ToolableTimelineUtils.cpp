@@ -272,12 +272,7 @@ TRange<FFrameNumber> MakeTickRangeFromDisplayFrame(const FFrameNumber InDisplayF
 TSet<FKeyHandle> GetAllCurveModelKeyHandles(FCurveModel& InCurveModel)
 {
 	TArray<FKeyHandle> KeyHandles;
-	InCurveModel.GetKeys(
-		TNumericLimits<double>::Lowest(),
-		TNumericLimits<double>::Max(),
-		TNumericLimits<double>::Lowest(),
-		TNumericLimits<double>::Max(),
-		KeyHandles);
+	InCurveModel.GetAllKeys(KeyHandles);
 
 	TSet<FKeyHandle> Result;
 	for (const FKeyHandle KeyHandle : KeyHandles)
@@ -318,39 +313,6 @@ bool AreKeyHandleSetsEqual(const TSet<FKeyHandle>& InA, const TSet<FKeyHandle>& 
 	}
 
 	return true;
-}
-
-TViewModelPtr<FChannelModel> FindChannelModelForCurve(const TSharedRef<FToolableTimeline>& InTimeline
-	, FCurveModel& InCurveModel)
-{
-	const TSet<FKeyHandle> CurveKeyHandles = GetAllCurveModelKeyHandles(InCurveModel);
-	if (CurveKeyHandles.IsEmpty())
-	{
-		return nullptr;
-	}
-
-	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : InTimeline->GetChannelModels())
-	{
-		const TViewModelPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
-		if (!ChannelModel.IsValid())
-		{
-			continue;
-		}
-
-		FMovieSceneChannel* const Channel = ChannelModel->GetChannel();
-		if (!Channel)
-		{
-			continue;
-		}
-
-		const TSet<FKeyHandle> ChannelKeyHandles = GetAllChannelKeyHandles(*Channel);
-		if (AreKeyHandleSetsEqual(CurveKeyHandles, ChannelKeyHandles))
-		{
-			return ChannelModel;
-		}
-	}
-
-	return nullptr;
 }
 
 } // namespace UE::Sequencer::ToolableTimeline

@@ -95,13 +95,4 @@ bool RemoveFrameStringLeadingZeros(const ISequencer& InSequencer, FString& InOut
 TRange<FFrameNumber> MakeTickRangeFromDisplayFrame(const FFrameNumber InDisplayFrame
 	, const FFrameRate& InDisplayRate, const FFrameRate& InTickResolution);
 
-//TSet<FKeyHandle> GetAllCurveModelKeyHandles(FCurveModel& InCurveModel);
-
-//TSet<FKeyHandle> GetAllChannelKeyHandles(FMovieSceneChannel& InChannel);
-
-//bool AreKeyHandleSetsEqual(const TSet<FKeyHandle>& InA, const TSet<FKeyHandle>& InB);
-
-TViewModelPtr<FChannelModel> FindChannelModelForCurve(const TSharedRef<FToolableTimeline>& InTimeline
-	, FCurveModel& InCurveModel);
-
 } // namespace UE::Sequencer::ToolableTimeline

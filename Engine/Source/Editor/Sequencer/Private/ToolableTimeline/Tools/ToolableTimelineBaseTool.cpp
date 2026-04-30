@@ -44,7 +44,7 @@ TSet<FSequencerSelectedKey> FToolableTimelineBaseTool::GetToolRangeKeys() const
 
 	TSet<FSequencerSelectedKey> OutKeys;
 
-	const TSet<TWeakViewModelPtr<FChannelModel>> ChannelModels = Timeline->GetChannelModels();
+	const TSet<TWeakViewModelPtr<FChannelModel>>& ChannelModels = Timeline->GetChannelModels();
 	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : ChannelModels)
 	{
 		const TViewModelPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
