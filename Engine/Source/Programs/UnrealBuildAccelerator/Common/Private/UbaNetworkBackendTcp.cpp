@@ -72,7 +72,7 @@ namespace uba
 	bool SetKeepAlive(Logger& logger, Socket socket);
 	bool SetBlocking(Logger& logger, Socket socket, bool blocking);
 	bool SetTimeout(Logger& logger, Socket socket, u32 timeoutMs);
-	bool SetLinger(Logger& logger, Socket socket, u32 lingerSeconds);
+	bool SetNoLinger(Logger& logger, Socket socket);
 	bool SetRecvBuf(Logger& logger, Socket socket, u32 windowSize);
 	bool SetSendBuf(Logger& logger, Socket socket, u32 windowSize);
 	bool SetSocketPriority(Logger& logger, Socket socket);
@@ -645,7 +645,7 @@ namespace uba
 				continue;
 			}
 
-			SetLinger(logger, clientSocket, 10);
+			SetNoLinger(logger, clientSocket);
 
 			// For some reason performance gets destroyed on wine when changing these
 			if (IsWindows && !IsRunningWine())
@@ -874,7 +874,7 @@ namespace uba
 		if (!SetKeepAlive(logger, socketFd))
 			return false;
 
-		SetLinger(logger, socketFd, 10);
+		SetNoLinger(logger, socketFd);
 
 		// For some reason performance gets destroyed on wine when changing these
 		if (IsWindows && !IsRunningWine())
@@ -2088,9 +2088,20 @@ namespace uba
 		return true;
 	}
 
-	bool SetLinger(Logger& logger, Socket socket, u32 lingerSeconds)
+	bool SetNoLinger(Logger& logger, Socket socket)
 	{
-		if (SocketSetLinger(socket, lingerSeconds) != 0)
+		// l_onoff=1 + l_linger=0 means close() (and kernel-driven cleanup on
+		// process death — crashes, SIGKILL, power-off) emits a TCP RST instead
+		// of FIN. The connection 4-tuple is gone the moment the kernel processes
+		// the close: no FIN_WAIT_2, no TIME_WAIT, port is immediately rebindable.
+		//
+		// UBA's protocol already assumes any in-flight message can be lost on
+		// disconnect (workers and the visualizer both reconnect/resync), so the
+		// loss of "be polite, drain send buffer" is irrelevant. The win is that
+		// `start UbaNinja ? connect visualizer ? kill UbaNinja ? start again`
+		// always works in <1 s, instead of waiting up to ~60 s for the kernel
+		// state machine to clear.
+		if (SocketSetLinger(socket, 0) != 0)
 			return logger.Error(TC("setsockopt SO_LINGER error: (error: %s)"), LastErrorToText(WSAGetLastError()).data);
 		return true;
 	}
@@ -2258,14 +2269,14 @@ namespace uba
 		//ULONG bytesReturned;
 		//if (WSAIoctl(socket, SIO_TCP_INFO, &version, sizeof(ULONG), &ti, sizeof(TCP_INFO_v0), &bytesReturned, NULL, NULL) == SOCKET_ERROR)
 		//	return logger.Error(TC("WSAIoctl SIO_TCP_INFO failed (%s)"), LastErrorToText(WSAGetLastError()).data);
-		//logger.Info(TC("RTT=%uµs  InFlight=%u  Retrans=%u  Dupacks=%u  State=%u RcvWnd=%u  RcvBuf=%u"), ti.RttUs, ti.BytesInFlight, ti.BytesRetrans, ti.DupAcksIn, ti.State, ti.RcvWnd, ti.RcvBuf);
+		//logger.Info(TC("RTT=%uÂµs  InFlight=%u  Retrans=%u  Dupacks=%u  State=%u RcvWnd=%u  RcvBuf=%u"), ti.RttUs, ti.BytesInFlight, ti.BytesRetrans, ti.DupAcksIn, ti.State, ti.RcvWnd, ti.RcvBuf);
 	#else
 		/*
 		struct tcp_info ti = {};
 		socklen_t len = sizeof(ti);
 		if (getsockopt(s, IPPROTO_TCP, TCP_INFO, &ti, &len) == 0)
 		{
-			printf("%s  rtt=%uµs  unacked=%u  retrans=%u  snd_cwnd=%u  state=%u\n",
+			printf("%s  rtt=%uÂµs  unacked=%u  retrans=%u  snd_cwnd=%u  state=%u\n",
 				   tag,
 				   ti.tcpi_rtt, ti.tcpi_unacked, ti.tcpi_retrans,
 				   ti.tcpi_snd_cwnd, ti.tcpi_state);
