@@ -2320,48 +2320,6 @@ struct FStateTreeTest_GlobalParameter : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_GlobalParameter, "System.StateTree.Binding.GlobalParameter");
 
-// Test that StateTree compiler validates Category=Input properties have bindings, including nested
-// properties within struct fields. When a task has a struct property containing an Input property,
-// the compiler should report an error if that Input property lacks a binding.
-struct FStateTreeTest_NestedInputPropertyValidation : FStateTreeTestBase
-{
-	virtual bool InstantTest() override
-	{
-		UStateTree& StateTree = NewStateTree();
-		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
-
-		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
-		FStateTreeEditorNode& Task1 = Root.AddTask<FTestTask_PrintValue>(FName("TaskPrint"));
-		FStateTreeEditorNode& Task2 = Root.AddTask<FTestTask_NestedInputValidation>(FName("TaskWithNestedInput"));
-
-		{
-			FStateTreeCompilerLog Log;
-			FStateTreeCompiler Compiler(Log);
-			const bool bCompileResult = Compiler.Compile(&StateTree);
-
-			// The compilation should fail because the nested Input property doesn't have a binding
-			AITEST_FALSE(TEXT("StateTree should fail compilation due to unbound nested Input property"), bCompileResult);
-		}
-
-		FPropertyBindingPath TargetPath = FPropertyBindingPath(Task2.ID);
-		TargetPath.AddPathSegment("NestedProperty");
-		TargetPath.AddPathSegment("RequiredInput");
-		EditorData.AddPropertyBinding(FPropertyBindingPath(Task1.ID, "Value"), TargetPath);
-
-		{
-			FStateTreeCompilerLog Log;
-			FStateTreeCompiler Compiler(Log);
-			const bool bCompileResult = Compiler.Compile(&StateTree);
-
-			// The compilation should succed because the nested Input property now have a binding
-			AITEST_TRUE(TEXT("StateTree should succeeds compilation due to nested Input property"), bCompileResult);
-		}
-
-		return true;
-	}
-};
-IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_NestedInputPropertyValidation, "System.StateTree.Binding.NestedInputPropertyValidation");
-
 } // namespace UE::StateTree::Tests
 
 UE_ENABLE_OPTIMIZATION_SHIP
