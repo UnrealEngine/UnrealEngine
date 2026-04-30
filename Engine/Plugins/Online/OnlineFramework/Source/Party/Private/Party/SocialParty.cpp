@@ -1985,6 +1985,11 @@ bool USocialParty::ShouldAlwaysJoinPlatformSession(const FSessionId& SessionId) 
 	return true;
 }
 
+void USocialParty::AugmentPlatformSessionSettings(FOnlineSessionSettings& SessionSettings) const
+{
+	// Work is to be done in the override
+}
+
 void USocialParty::JoinSessionCompleteAnalytics(const FSessionId& SessionId, const FString& JoinBootableGroupSessionResult)
 {
 	// Work is to be done in the override
