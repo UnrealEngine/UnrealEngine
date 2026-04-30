@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 
 #define UE_API MEDIAFRAMEWORKUTILITIESEDITOR_API
@@ -20,7 +21,7 @@ namespace UE::MediaFrameworkUtilities::Menus
 	UE_API TSharedRef<SWidget> GenerateMediaProfileDropdownMenu();
 	
 	/** Creates a toolbar dropdown button widget populated with contents related to the current media profile */
-	UE_API TSharedRef<SWidget> CreateMediaProfileToolBarButton();
+	UE_API TSharedRef<SWidget> CreateMediaProfileToolBarButton(const FText& InToolTipText = FText::GetEmpty());
 }
 
 #undef UE_API
