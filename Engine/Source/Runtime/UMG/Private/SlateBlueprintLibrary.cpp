@@ -143,6 +143,11 @@ void USlateBlueprintLibrary::ScreenToViewport(const UObject* WorldContextObject,
 	USlateBlueprintLibrary::AbsoluteToViewport(WorldContextObject, AbsolutePosition, PixelPosition, ViewportPosition);
 }
 
+EFocusCause USlateBlueprintLibrary::GetFocusEventCause(const FFocusEvent& FocusEvent)
+{
+	return FocusEvent.GetCause();
+}
+
 float USlateBlueprintLibrary::Scalar_AbsoluteToLocal(const FGeometry& Geometry, float AbsoluteScalar)
 {
 	return Inverse(Geometry.GetAccumulatedRenderTransform()).TransformVector(FVector2f(AbsoluteScalar, 0.0f)).Size();

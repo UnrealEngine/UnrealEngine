@@ -20,7 +20,7 @@ class SWindow;
 /**
 * Context for focus change
 */
-UENUM()
+UENUM(BlueprintType)
 enum class EFocusCause : uint8
 {
 	/** Focus was changed because of a mouse action. */

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Script.h"
+#include "Input/Events.h"
 #include "Layout/Geometry.h"
 #include "Styling/SlateBrush.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
@@ -140,4 +141,11 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category="User Interface|Geometry", meta=( WorldContext="WorldContextObject" ))
 	static UMG_API void ScreenToViewport(const UObject* WorldContextObject, FVector2D ScreenPosition, FVector2D& ViewportPosition);
+
+	/**
+	 * Returns the cause of a focus change event. Exposes FFocusEvent::GetCause() to blueprints
+	 * so callers can branch on Mouse, Navigation, SetDirectly, etc.
+	 */
+	UFUNCTION(BlueprintPure, Category="User Interface|Focus")
+	static UMG_API EFocusCause GetFocusEventCause(const FFocusEvent& FocusEvent);
 };
