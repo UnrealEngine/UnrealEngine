@@ -113,7 +113,8 @@ FBoxSphereBounds UShallowWaterRiverComponent::InitializeCaptureDI(const FName& D
 				FMath::Max(WorldGridSize.X, WorldGridSize.Y),
 				true,
 				false,
-				RawActorPtrArray);
+				RawActorPtrArray,
+				SceneCaptureLODDistanceFactor);
 
 	// accumulate bounding box for river water bodies
 	FBoxSphereBounds::Builder BottomContourCombinedWorldBoundsBuilder;
