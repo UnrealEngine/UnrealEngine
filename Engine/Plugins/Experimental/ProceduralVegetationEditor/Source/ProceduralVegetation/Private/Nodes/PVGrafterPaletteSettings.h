@@ -21,8 +21,8 @@ public:
 	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Green; }
  
-	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray<EPVRenderType>{}; }
-	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const override { return TArray<EPVRenderType>{}; }
+	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::GrafterGrid }; }
+	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const override { return TArray{ EPVRenderType::GrafterGrid }; }
 #endif
  
 protected:
@@ -40,6 +40,7 @@ class FPVGrafterPaletteElement : public FPVBaseElement
 {
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
+	virtual bool ShouldComputeFullOutputDataCrc(FPCGContext* Context) const override { return true; }
  
 public:
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
