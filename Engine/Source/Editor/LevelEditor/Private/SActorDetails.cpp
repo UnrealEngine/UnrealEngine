@@ -1352,9 +1352,8 @@ void SActorDetails::OnObjectsReinstanced(const TMap<UObject*, UObject*>& InRepla
 	}
 	else
 	{
-		// Enable the selection guard to prevent OnTreeSelectionChanged() from altering the editor's component selection
-		TGuardValue<bool> SelectionGuard(bSelectionGuard, true);
-		SubobjectEditor->UpdateTree();
+		// Do a subobject editor update next tick, when reinstancing and all its callbacks are complete
+		bSubobjectTreeUpdatePending = true;
 	}
 }
 
@@ -1396,6 +1395,20 @@ FReply SActorDetails::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& In
     }
 
 	return SCompoundWidget::OnKeyDown(InGeometry, InKeyEvent);
+}
+
+void SActorDetails::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if (bSubobjectTreeUpdatePending)
+	{
+		bSubobjectTreeUpdatePending = false;
+
+		// Enable the selection guard to prevent OnTreeSelectionChanged() from altering the editor's component selection
+		TGuardValue<bool> SelectionGuard(bSelectionGuard, true);
+		SubobjectEditor->UpdateTree();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
