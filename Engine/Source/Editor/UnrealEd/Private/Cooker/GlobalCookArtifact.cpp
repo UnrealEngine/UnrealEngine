@@ -288,6 +288,24 @@ void FGlobalCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPa
 	Generator.AddGlobalsToCookedAssetRegistry(COTFS);
 }
 
+void FGlobalCookArtifact::AppendPackageMetadata(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context)
+{
+	if (!Context.Package)
+	{
+		return;
+	}
+
+	static const FName MetadataKey = TEXT("meta.cook.package");
+
+	FCbWriter Writer;
+	Writer.BeginObject();
+
+	Writer << "packagesavedhash" << Context.Package->GetSavedHash();
+
+	Writer.EndObject();
+	Context.SetAttachment(MetadataKey, Writer.Save().AsObject(), UE::Cook::Artifact::Inline);
+}
+
 void FGlobalCookArtifact::StoreDataInOplog(UE::Cook::Artifact::FStoreDataInOplogContext& Context)
 {
 	if (!COTFS.CookByTheBookOptions)
@@ -311,7 +329,6 @@ void FGlobalCookArtifact::StoreDataInOplog(UE::Cook::Artifact::FStoreDataInOplog
 	Writer.EndObject();
 	Context.AppendOp(TEXT("Cook.StartupPackages"), Writer.Save().AsObject());
 }
-
 } // namespace UE::Cook
 
 void UCookOnTheFlyServer::ClearCookInProgressFlagFromGlobalCookSettings(const ITargetPlatform* TargetPlatform) const
