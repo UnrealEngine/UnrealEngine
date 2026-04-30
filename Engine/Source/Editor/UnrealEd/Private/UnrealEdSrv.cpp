@@ -2952,7 +2952,7 @@ bool UUnrealEdEngine::Exec_Actor( UWorld* InWorld, const TCHAR* Str, FOutputDevi
 	{
 		if( FParse::Command(&Str,TEXT("LOCKMOVEMENT")) )			// ACTOR TOGGLE LOCKMOVEMENT
 		{
-			ToggleSelectedActorMovementLock();
+			ToggleSelectedItemMovementLock();
 		}
 
 		RedrawLevelEditingViewports();

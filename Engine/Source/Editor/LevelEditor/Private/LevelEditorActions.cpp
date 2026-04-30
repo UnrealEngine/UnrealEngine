@@ -1749,7 +1749,7 @@ bool FLevelEditorActionCallbacks::OpenSelectionInPropertyMatrix_IsVisible()
 
 void FLevelEditorActionCallbacks::LockActorMovement_Clicked()
 {
-	GEditor->ToggleSelectedActorMovementLock();
+	GEditor->ToggleSelectedItemMovementLock();
 }
 
 void FLevelEditorActionCallbacks::DetachActor_Clicked()
@@ -1937,7 +1937,7 @@ void FLevelEditorActionCallbacks::GoHere_Clicked( const FVector* Point )
 
 bool FLevelEditorActionCallbacks::LockActorMovement_IsChecked()
 {
-	return GEditor->HasLockedActors();
+	return GEditor->HasSelectedMovementLockedItems();
 }
 
 void FLevelEditorActionCallbacks::AddActor_Clicked( UActorFactory* ActorFactory, FAssetData AssetData)
@@ -4535,7 +4535,7 @@ void FLevelEditorCommands::RegisterCommands()
 
 	#undef UI_COMMAND_AXIS
 
-	UI_COMMAND( LockActorMovement, "Lock Actor Movement", "Locks the actor so it cannot be moved", EUserInterfaceActionType::ToggleButton, FInputChord() );
+	UI_COMMAND( LockActorMovement, "Lock Item Movement", "Locks the item so it cannot be moved", EUserInterfaceActionType::ToggleButton, FInputChord() );
 	UI_COMMAND( DetachFromParent, "Detach", "Detach the actor from its parent", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( AttachSelectedActors, "Attach Selected Actors", "Attach the selected actors to the last selected actor", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::B) );
 	UI_COMMAND( AttachActorIteractive, "Attach Actor Interactive", "Start an interactive actor picker to let you choose a parent for the currently selected actor", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::A) );
