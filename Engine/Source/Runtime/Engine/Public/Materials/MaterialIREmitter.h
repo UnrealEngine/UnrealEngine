@@ -6,6 +6,7 @@
 #include "Materials/MaterialIRTypes.h"
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRExtern.h"
+#include "Materials/MaterialTranslatorProfile.h"
 
 #if WITH_EDITOR
 
@@ -951,10 +952,14 @@ public:
 	// Returns the target quality level the source material is translating for. 
 	UE_API EMaterialQualityLevel::Type GetQualityLevel() const;
 	
-	// Returns whether the FMaterial is a preview material 
+	// Returns whether the FMaterial is a preview material
 	bool IsPreviewMaterial() const { return bIsPreviewMaterial; }
-	
-	// Returns the source material interface. 
+
+	// Returns true when the translator is operating in the Compatibility profile, in which case
+	// expression Build() implementations should reproduce the legacy translator's behavior for maximum compatibility.
+	bool IsCompatibilityProfile() const { return Profile == EMaterialTranslatorProfile::Compatibility; }
+
+	// Returns the source material interface.
 	const UMaterialInterface* GetMaterialInterface() const { return MaterialInterface; }
 	const UMaterial* GetBaseMaterial() const { return BaseMaterial; }
 
@@ -989,6 +994,9 @@ private:
 
 	// Whether the FMaterial being translated is a preview material
 	bool bIsPreviewMaterial = false;
+
+	// The behavioral profile the translator follows for this material.
+	EMaterialTranslatorProfile Profile = EMaterialTranslatorProfile::Compatibility;
 
 	// The material interface being translated.
 	UMaterialInterface* MaterialInterface{};

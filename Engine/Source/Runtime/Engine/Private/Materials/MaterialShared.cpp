@@ -3660,6 +3660,7 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 		.BlendMode = GetBlendMode(),
 		.StaticParameters = &InStaticParameters,
 		.PreviewExpression = GetMaterialGraphNodePreviewExpression(),
+		.Profile = GetMaterialInterface()->GetTranslatorProfile(),
 		.bIsPreviewMaterial = IsPreview(),
 	};
 
@@ -6997,6 +6998,7 @@ public:
 				.QualityLevel = GetQualityLevel(),
 				.BlendMode = GetBlendMode(),
 				.StaticParameters = &UsedStaticParams,
+				.Profile = GetMaterialInterface()->GetTranslatorProfile(),
 			};
 
 			if (!Builder.Build(&Module))

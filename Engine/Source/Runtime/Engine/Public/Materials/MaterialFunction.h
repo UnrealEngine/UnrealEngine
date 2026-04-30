@@ -8,6 +8,7 @@
 #include "Misc/Guid.h"
 #include "Templates/Casts.h"
 #include "Materials/MaterialFunctionInterface.h"
+#include "Materials/MaterialTranslatorProfile.h"
 #include "StaticParameterSet.h"
 #include "MaterialDomain.h"
 #include "MaterialExpression.h"
@@ -80,6 +81,10 @@ class UMaterialFunction : public UMaterialFunctionInterface
 
 	UPROPERTY(EditAnywhere, Category = MaterialFunction, meta = (InlineEditConditionToggle))
 	uint8 bEnableNewHLSLGeneratorOverridden : 1;
+
+	/** Behavioral profile the new material translator follows. */
+	UPROPERTY(EditAnywhere, Category = MaterialFunction, meta = (DisplayName = "Material translator profile", EditCondition = "bEnableNewHLSLGeneratorOverridden && bEnableNewHLSLGenerator"))
+	EMaterialTranslatorProfile MaterialTranslatorProfile = EMaterialTranslatorProfile::Compatibility;
 
 #if WITH_EDITORONLY_DATA
 	/** 

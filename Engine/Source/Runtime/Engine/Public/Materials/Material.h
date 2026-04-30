@@ -19,6 +19,7 @@
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialLayersFunctions.h"
 #include "Materials/MaterialOverrideNanite.h"
+#include "Materials/MaterialTranslatorProfile.h"
 #include "Templates/UniquePtr.h"
 #include "Shader/ShaderTypes.h"
 #include "Physics/PhysicsInterfaceCore.h"
@@ -1068,6 +1069,10 @@ public:
 	/** When true, bEnableNewHLSLGenerator will be used to override the new translator usage */
 	UPROPERTY(EditAnywhere, Category = Material, meta = (InlineEditConditionToggle))
 	uint8 bEnableNewHLSLGeneratorOverridden : 1;
+
+	/** Behavioral profile the new material translator follows. */
+	UPROPERTY(EditAnywhere, Category = Material, meta = (DisplayName = "Material translator profile", EditCondition = "bEnableNewHLSLGeneratorOverridden && bEnableNewHLSLGenerator"))
+	EMaterialTranslatorProfile MaterialTranslatorProfile = EMaterialTranslatorProfile::Compatibility;
 
 	/** when true, the material casts ray tracing shadows. */
 	UPROPERTY(EditAnywhere, Category = Material)

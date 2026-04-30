@@ -5,6 +5,7 @@
 #include "RHIFeatureLevel.h"
 #include "SceneTypes.h"
 #include "Materials/MaterialIRCommon.h"
+#include "Materials/MaterialTranslatorProfile.h"
 
 #if WITH_EDITOR
 
@@ -19,6 +20,7 @@ struct FMaterialIRModuleBuilder
 	const FStaticParameterSet* StaticParameters{};
 	FMaterialInsights* TargetInsights{};
 	UMaterialExpression* PreviewExpression{};
+	EMaterialTranslatorProfile Profile = EMaterialTranslatorProfile::Compatibility;
 	bool bIsPreviewMaterial = false;
 
 	bool Build(FMaterialIRModule* TargetModule);

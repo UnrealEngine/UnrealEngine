@@ -725,6 +725,7 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 		Material->AssignExpressionCollection(MaterialFunction->GetExpressionCollection());
 		Material->bEnableNewHLSLGenerator = MaterialFunction->bEnableNewHLSLGenerator;
 		Material->bEnableNewHLSLGeneratorOverridden = MaterialFunction->bEnableNewHLSLGeneratorOverridden;
+		Material->MaterialTranslatorProfile = MaterialFunction->MaterialTranslatorProfile;
 		TConstArrayView<TObjectPtr<UMaterialExpression>> MaterialExpressions = Material->GetExpressions();
 
 		// Ensure there are no null entries
@@ -2650,6 +2651,7 @@ void FMaterialEditor::UpdatePreviewMaterial( bool bForce )
 		ExpressionPreviewMaterial->AssignExpressionCollection(Material->GetExpressionCollection());
 		ExpressionPreviewMaterial->bEnableNewHLSLGenerator = Material->bEnableNewHLSLGenerator;
 		ExpressionPreviewMaterial->bEnableNewHLSLGeneratorOverridden = Material->bEnableNewHLSLGeneratorOverridden;
+		ExpressionPreviewMaterial->MaterialTranslatorProfile = Material->MaterialTranslatorProfile;
 
 		if (MaterialFunction)
 		{
@@ -5782,6 +5784,7 @@ void FMaterialEditor::SetPreviewExpression(UMaterialExpression* NewPreviewExpres
 			ExpressionPreviewMaterial->bIsPreviewMaterial = true;
 			ExpressionPreviewMaterial->bEnableNewHLSLGenerator = Material->bEnableNewHLSLGenerator;
 			ExpressionPreviewMaterial->bEnableNewHLSLGeneratorOverridden = Material->bEnableNewHLSLGeneratorOverridden;
+			ExpressionPreviewMaterial->MaterialTranslatorProfile = Material->MaterialTranslatorProfile;
 			if (Material->IsUIMaterial())
 			{
 				ExpressionPreviewMaterial->MaterialDomain = MD_UI;

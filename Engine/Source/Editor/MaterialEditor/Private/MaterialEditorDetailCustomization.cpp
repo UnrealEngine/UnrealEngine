@@ -1031,12 +1031,13 @@ void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& Detai
 
 			if (bUIMaterial)
 			{
-				if(		PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, MaterialDomain) 
-					&&	PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, BlendMode) 
-					&&	PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, OpacityMaskClipValue) 
+				if(		PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, MaterialDomain)
+					&&	PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, BlendMode)
+					&&	PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, OpacityMaskClipValue)
 					&& 	PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, NumCustomizedUVs)
 					&&  PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGenerator)
-					&&  PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGeneratorOverridden))
+					&&  PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGeneratorOverridden)
+					&&  PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, MaterialTranslatorProfile))
 				{
 					DetailLayout.HideProperty( PropertyHandle );
 				}

@@ -23,6 +23,7 @@
 #include "SceneTypes.h"
 #include "Engine/BlendableInterface.h"
 #include "Materials/MaterialLayersFunctions.h"
+#include "Materials/MaterialTranslatorProfile.h"
 #include "Interfaces/Interface_AssetUserData.h"
 #include "MaterialSceneTextureId.h"
 #include "Materials/MaterialRelevance.h"
@@ -610,7 +611,10 @@ public:
 #endif
 
 	ENGINE_API bool IsUsingNewHLSLGenerator() const;
-	
+
+	/** Returns the behavioral profile the new translator should follow when translating this material. Reads from the base material. */
+	ENGINE_API EMaterialTranslatorProfile GetTranslatorProfile() const;
+
 	UE_DEPRECATED(5.8, "Use IsUsingNewHLSLGenerator instead")
 	ENGINE_API bool IsUsingNewTranslatorPrototype() const;
 

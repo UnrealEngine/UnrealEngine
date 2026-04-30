@@ -346,6 +346,15 @@ bool UMaterialInterface::IsUsingNewHLSLGenerator() const
 	return UE::MaterialInterface::Private::ShouldUseNewTranslator(false, false);
 }
 
+EMaterialTranslatorProfile UMaterialInterface::GetTranslatorProfile() const
+{
+	if (const UMaterial* BaseMaterial = GetMaterial_Concurrent())
+	{
+		return BaseMaterial->MaterialTranslatorProfile;
+	}
+	return EMaterialTranslatorProfile::Compatibility;
+}
+
 bool UMaterialInterface::IsUsingNewTranslatorPrototype() const
 {
 	return IsUsingNewHLSLGenerator();
