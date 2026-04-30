@@ -1893,7 +1893,7 @@ void FOnlineSessionMpaGDK::TickLobby()
 	{
 		const PFLobbyStateChange& StateChange = *StateChanges[i];
 
-		UE_LOG_ONLINE_SESSION(Verbose, TEXT("[FOnlineSessionMpaGDK::TickLobby] state changed to %d"), StateChange.stateChangeType);
+		UE_LOG_ONLINE_SESSION(Verbose, TEXT("[FOnlineSessionMpaGDK::TickLobby] state changed to %d"), EnumToUnderlyingType(StateChange.stateChangeType));
 
 		switch (StateChange.stateChangeType)
 		{
@@ -2021,7 +2021,7 @@ void FOnlineSessionMpaGDK::TickMatchmaking()
 	{
 		const PFMatchmakingStateChange& StateChange = *StateChanges[i];
 
-		UE_LOG_ONLINE_SESSION(Verbose, TEXT("[FOnlineSessionMpaGDK::TickMatchmaking] Matchmaking ticket state changed: %d"), StateChange.stateChangeType);
+		UE_LOG_ONLINE_SESSION(Verbose, TEXT("[FOnlineSessionMpaGDK::TickMatchmaking] Matchmaking ticket state changed: %d"), EnumToUnderlyingType(StateChange.stateChangeType));
 
 		switch (StateChange.stateChangeType)
 		{
@@ -2032,7 +2032,7 @@ void FOnlineSessionMpaGDK::TickMatchmaking()
 			PFMatchmakingTicketStatus Status;
 			if (SUCCEEDED(PFMatchmakingTicketGetStatus(TicketStatusChanged.ticket, &Status)))
 			{
-				UE_LOG_ONLINE_SESSION(Verbose, TEXT("[FOnlineSessionMpaGDK::TickMatchmaking] Matchmaking ticket status changed: %d"), Status);
+				UE_LOG_ONLINE_SESSION(Verbose, TEXT("[FOnlineSessionMpaGDK::TickMatchmaking] Matchmaking ticket status changed: %d"), EnumToUnderlyingType(Status));
 			}
 			break;
 		}
