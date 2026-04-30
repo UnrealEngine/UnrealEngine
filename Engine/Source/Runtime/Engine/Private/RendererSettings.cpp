@@ -431,6 +431,32 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 			}
 		}
 
+		// When SLW depth prepass is disabled, auto-correct velocity to base pass mode
+		if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bWaterSingleLayerDepthPrepass) 
+			|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(URendererSettings, SingleLayerWaterVelocityOutputPass))
+		{
+			static IConsoleVariable* DepthPrepassCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Water.SingleLayer.DepthPrepass"));
+			static IConsoleVariable* VelocityOutputPassCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Water.SingleLayer.VelocityOutputPass"));
+
+			if (DepthPrepassCVar && VelocityOutputPassCVar)
+			{
+				const bool bDepthPrepass = DepthPrepassCVar->GetInt() != 0;
+				const int32 VelocityMode = VelocityOutputPassCVar->GetInt();
+
+				if (!bDepthPrepass && VelocityMode == /* DepthPrepass */1)
+				{
+					SingleLayerWaterVelocityOutputPass = ESingleLayerWaterVelocityOutputPass::BasePass;
+					UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, SingleLayerWaterVelocityOutputPass));
+					FProperty* VelocityProp = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(URendererSettings, SingleLayerWaterVelocityOutputPass));
+					if (VelocityProp)
+					{
+						ExportValuesToConsoleVariables(VelocityProp);
+					}
+					UE_LOGF(LogTemp, Warning, "r.Water.SingleLayer.VelocityOutputPass set to 2 (base pass) because DepthPrepass is disabled.");
+				}
+			}
+		}
+
 		FixAntiAliasingOnShadingPathChange(PropertyChangedEvent);
 	}
 }

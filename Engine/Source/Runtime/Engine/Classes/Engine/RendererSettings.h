@@ -95,6 +95,20 @@ namespace EVelocityOutputPass
 }
 
 /**
+* Enumerates available options for Single Layer Water velocity pass.
+*/
+UENUM()
+namespace ESingleLayerWaterVelocityOutputPass
+{
+	enum Type : int
+	{
+		None = 0 UMETA(DisplayName = "Do not write velocity"),
+		DepthPrepass = 1 UMETA(DisplayName = "Write during SLW depth prepass"),
+		BasePass = 2 UMETA(DisplayName = "Write during SLW base pass"),
+	};
+}
+
+/**
  * Enumerates available options for Vertex Deformation Outputs Velocity.
  */
 UENUM()
@@ -937,6 +951,21 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip = "When to write velocity buffer. Changing this setting requires restarting the editor.",
 		ConfigRestartRequired = true))
 	TEnumAsByte<EVelocityOutputPass::Type> VelocityPass;
+
+	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
+		ConsoleVariable = "r.Water.SingleLayer.DepthPrepass",
+		DisplayName = "Single Layer Water Depth Prepass",
+		ToolTip = "Enable a depth prepass for single layer water. Required for prepass velocity output and Virtual Shadow Maps. Changing this setting requires restarting the editor.",
+		ConfigRestartRequired = true))
+	uint32 bWaterSingleLayerDepthPrepass : 1;
+
+	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
+		ConsoleVariable = "r.Water.SingleLayer.VelocityOutputPass",
+		DisplayName = "Single Layer Water Velocity Pass",
+		EditCondition = "bWaterSingleLayerDepthPrepass || SingleLayerWaterVelocityOutputPass != ESingleLayerWaterVelocityOutputPass::DepthPrepass",
+		ToolTip = "When to write velocity for Single Layer Water. Changing this setting requires restarting the editor.",
+		ConfigRestartRequired = true))
+	TEnumAsByte<ESingleLayerWaterVelocityOutputPass::Type> SingleLayerWaterVelocityOutputPass;
 
 	UPROPERTY(config, EditAnywhere, Category=Optimizations, meta=(
 		DisplayName="Output velocities due to vertex deformation",
