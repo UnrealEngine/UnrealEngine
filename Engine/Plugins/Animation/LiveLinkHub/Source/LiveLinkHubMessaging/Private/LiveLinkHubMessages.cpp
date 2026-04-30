@@ -77,6 +77,7 @@ void FLiveLinkHubCustomTimeStepSettings::AssignCustomTimeStepToEngine() const
 		ULiveLinkHubTimecodeCustomTimeStep* NewCustomTimeStep = NewObject<ULiveLinkHubTimecodeCustomTimeStep>(GEngine, ULiveLinkHubTimecodeCustomTimeStep::StaticClass());
 		NewCustomTimeStep->bErrorIfFrameAreNotConsecutive = bErrorIfFrameAreNotConsecutive;
 		NewCustomTimeStep->bErrorIfTimecodeProviderChanged = bErrorIfTimecodeProviderChanged;
+		NewCustomTimeStep->bIgnoreSubframes = bIgnoreSubframes;
 		NewCustomTimeStep->MaxDeltaTime = MaxDeltaTime;
 
 		GEngine->SetCustomTimeStep(NewCustomTimeStep);
@@ -228,6 +229,7 @@ FLiveLinkHubCustomTimeStepSettings FLiveLinkHubCustomTimeStepSettings::FromCusto
 		Settings.bResetCustomTimeStep = false;
 		Settings.bErrorIfFrameAreNotConsecutive = TimecodeTimeStep->bErrorIfFrameAreNotConsecutive;
 		Settings.bErrorIfTimecodeProviderChanged = TimecodeTimeStep->bErrorIfTimecodeProviderChanged;
+		Settings.bIgnoreSubframes = TimecodeTimeStep->bIgnoreSubframes;
 		Settings.MaxDeltaTime = TimecodeTimeStep->MaxDeltaTime;
 		return Settings;
 	}
