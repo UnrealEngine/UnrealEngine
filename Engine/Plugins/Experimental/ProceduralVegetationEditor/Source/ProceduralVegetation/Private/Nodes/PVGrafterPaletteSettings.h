@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "Nodes/PVBaseSettings.h"
 #include "DataTypes/PVData.h"
+#include "DataTypes/PVFoliageInfo.h"
 #include "PVGrafterPaletteSettings.generated.h"
 
 
@@ -33,7 +34,7 @@ protected:
  
 public:
 	UPROPERTY(EditAnywhere, Category = "Graft Skeletons", Meta = (ShowOnlyInnerProperties, FullyExpand="true"))
-	TArray<struct FPVFoliageAttributes> GrafterInfos;
+	TArray<FPVFoliageAttributes> GrafterInfos;
 };
  
 class FPVGrafterPaletteElement : public FPVBaseElement

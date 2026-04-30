@@ -114,7 +114,7 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 	const FHormoneSettings::FScaleSettings& ScaleSettings,
 	const FHormoneSettings::FAxilSettings& AxilSettings,
 	const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
-	const FPVFoliageDistributionVectorSettings& VectorSettings,
+	const FPVDistributionVectorParams& VectorSettings,
 	FRandomStream& RandomStream, TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints)
 {
 	auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(OutCollection);

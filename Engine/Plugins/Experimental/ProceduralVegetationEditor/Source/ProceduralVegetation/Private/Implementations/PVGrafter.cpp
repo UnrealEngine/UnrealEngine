@@ -725,9 +725,9 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 	const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
 	const FHormoneSettings::FScaleSettings& ScaleSettings,
 	const FHormoneSettings::FAxilSettings& AxilSettings,
-	const FPVFoliageDistributionVectorSettings& VectorSettings,
+	const FPVDistributionVectorParams& VectorSettings,
 	const int32 RandomSeed,
-	const FPVFoliageDistributionConditions& DistributionConditions)
+	const FPVDistributionConditionParams& DistributionConditions)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVGrafter::DistributeGraftWithHormoneBasedSettings);
 
@@ -755,9 +755,9 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 
 	FNormalizedPointCaches NormalizedPointCaches;
 	FBuildOptions BuildOptions;
-	BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Scale);
-	BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Light);
-	BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Health);
+	BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
+	BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
+	BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
 
 	BuildNormalizedPointCaches(
 		OutCollection,
@@ -802,23 +802,23 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 			return CandidateGraftData.IsValidIndex(CandidateIndex);
 		};
 
-	auto GetCandidateValue = [CandidateGraftData](int32 CandidateIndex, EFoliageDistributionCondition Condition) -> float
+	auto GetCandidateValue = [CandidateGraftData](int32 CandidateIndex, EPVDistributionCondition Condition) -> float
 		{
 			const auto& [Light, UpAlignment, Health, bTip] = CandidateGraftData[CandidateIndex];
 
 			switch (Condition)
 			{
-			case EFoliageDistributionCondition::Light:
+			case EPVDistributionCondition::Light:
 				return Light;
-			case EFoliageDistributionCondition::UpAlignment:
+			case EPVDistributionCondition::UpAlignment:
 				return UpAlignment;
-			case EFoliageDistributionCondition::Health:
+			case EPVDistributionCondition::Health:
 				return Health;
-			case EFoliageDistributionCondition::Tip:
+			case EPVDistributionCondition::Tip:
 				return bTip
 					? 1.0f
 					: 0.0f;
-			case EFoliageDistributionCondition::Scale:
+			case EPVDistributionCondition::Scale:
 				return 0.0f;
 
 			default:
@@ -884,9 +884,9 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
                                                        const FParametricSettings::FPhyllotaxySettings& PhyllotaxySettings,
                                                        const FParametricSettings::FAngleSettings& AngleSettings,
                                                        const FParametricSettings::FScaleSettings& ScaleSettings,
-                                                       const FPVFoliageDistributionVectorSettings& VectorSettings,
+                                                       const FPVDistributionVectorParams& VectorSettings,
                                                        const int32 RandomSeed,
-                                                       const FPVFoliageDistributionConditions& DistributionConditions)
+                                                       const FPVDistributionConditionParams& DistributionConditions)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVGrafter::DistributeGraftWithHormoneBasedSettings);
 
@@ -895,9 +895,9 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 
 	FNormalizedPointCaches NormalizedPointCaches;
 	FBuildOptions BuildOptions;
-	BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Scale);
-	BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Light);
-	BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EFoliageDistributionCondition::Health);
+	BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
+	BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
+	BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
 
 	BuildNormalizedPointCaches(
 		OutCollection,
@@ -942,23 +942,23 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 			return CandidateGraftData.IsValidIndex(CandidateIndex);
 		};
 
-	auto GetCandidateValue = [CandidateGraftData](int32 CandidateIndex, EFoliageDistributionCondition Condition) -> float
+	auto GetCandidateValue = [CandidateGraftData](int32 CandidateIndex, EPVDistributionCondition Condition) -> float
 		{
 			const auto& [Light, UpAlignment, Health, bTip] = CandidateGraftData[CandidateIndex];
 
 			switch (Condition)
 			{
-			case EFoliageDistributionCondition::Light:
+			case EPVDistributionCondition::Light:
 				return Light;
-			case EFoliageDistributionCondition::UpAlignment:
+			case EPVDistributionCondition::UpAlignment:
 				return UpAlignment;
-			case EFoliageDistributionCondition::Health:
+			case EPVDistributionCondition::Health:
 				return Health;
-			case EFoliageDistributionCondition::Tip:
+			case EPVDistributionCondition::Tip:
 				return bTip
 					? 1.0f
 					: 0.0f;
-			case EFoliageDistributionCondition::Scale:
+			case EPVDistributionCondition::Scale:
 				return 0.0f;
 
 			default:

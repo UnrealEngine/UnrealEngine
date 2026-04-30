@@ -1,43 +1,40 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Helpers/PVFoliageHelper.h"
+#include "Helpers/PVDistributionHelper.h"
 #include "Utils/PVAttributes.h"
-
-
 
 namespace PV::DistributionConditionUtils
 {
-	float FConditionAttributes::GetConditionValue(EFoliageDistributionCondition InCondition, const int Index) const
+	float FConditionAttributes::GetConditionValue(EPVDistributionCondition InCondition, const int Index) const
 	{
 		const TArray<float>* Result = nullptr;
 		switch (InCondition)
 		{
-		case EFoliageDistributionCondition::Light:
+		case EPVDistributionCondition::Light:
 			{
 				Result = &Light;
 				break;
 			}
-		case EFoliageDistributionCondition::Scale:
+		case EPVDistributionCondition::Scale:
 			{
 				Result = &Scale;
 				break;;
 			}
-		case EFoliageDistributionCondition::Tip:
+		case EPVDistributionCondition::Tip:
 			{
 				Result = &Tip;
 				break;
 			}
-		case EFoliageDistributionCondition::UpAlignment:
+		case EPVDistributionCondition::UpAlignment:
 			{
 				Result = &UpAlignment;
 				break;
 			}
-		case EFoliageDistributionCondition::Health:
+		case EPVDistributionCondition::Health:
 			{
 				Result = &Health;
 				break;
 			}
-				
 		default:
 			break;
 		}
@@ -178,16 +175,16 @@ namespace PV::DistributionConditionUtils
 		};
 
 		bool GetActiveConditionSettings(
-			const FPVFoliageDistributionConditions& DistributionConditions,
-			const EFoliageDistributionCondition Condition,
-			FPVFoliageDistributionConditionSettings& OutSettings)
+			const FPVDistributionConditionParams& DistributionConditions,
+			const EPVDistributionCondition Condition,
+			FPVDistributionConditionInfluence& OutSettings)
 		{
 			if (!DistributionConditions.IsActiveCondition(Condition))
 			{
 				return false;
 			}
 
-			return DistributionConditions.GetSettings(Condition, OutSettings);
+			return DistributionConditions.GetInfluence(Condition, OutSettings);
 		}
 
 		static void ShuffleInPlace(TArray<FWeightInfo>& Weights, const FRandomStream& RandomStream)
@@ -201,7 +198,7 @@ namespace PV::DistributionConditionUtils
 
 		int32 PickCandidateIndex(
 			const int32 NumCandidates,
-			const FPVFoliageDistributionConditions& DistributionConditions,
+			const FPVDistributionConditionParams& DistributionConditions,
 			const FPointConditionSample& PointSample,
 			const FRandomStream& RandomStream,
 			const FCandidateValueGetter& GetCandidateValue,
@@ -235,9 +232,9 @@ namespace PV::DistributionConditionUtils
 
 			ShuffleInPlace(Weights, RandomStream);
 
-			for (const EFoliageDistributionCondition Condition : TEnumRange<EFoliageDistributionCondition>())
+			for (const EPVDistributionCondition Condition : TEnumRange<EPVDistributionCondition>())
 			{
-				FPVFoliageDistributionConditionSettings ConditionSettings;
+				FPVDistributionConditionInfluence ConditionSettings;
 				if (!GetActiveConditionSettings(DistributionConditions, Condition, ConditionSettings))
 				{
 					continue;
@@ -308,7 +305,7 @@ namespace PV::DistributionConditionUtils
 
 		int32 PickCandidateIndex(
 			const int32 NumCandidates,
-			const FPVFoliageDistributionConditions& DistributionConditions,
+			const FPVDistributionConditionParams& DistributionConditions,
 			const FPointConditionSample& PointSample,
 			const FRandomStream& RandomStream,
 			const FCandidateValueGetter& GetCandidateValue)
@@ -324,167 +321,26 @@ namespace PV::DistributionConditionUtils
 						return true;
 					});
 		}
-	}
-}
 
-bool FPVFoliageDistributionConditions::HasActiveCondition() const
-{
-		for (EFoliageDistributionCondition Condition : TEnumRange<EFoliageDistributionCondition>())
+		float GetAttributeValue(const FPVFoliageAttributes& FoliageAttributes, const EPVDistributionCondition InCondition)
 		{
-			if (IsActiveCondition(Condition))
+			switch (InCondition)
 			{
-				return true;
+			case EPVDistributionCondition::Light:
+				return FoliageAttributes.Light;
+			case EPVDistributionCondition::Scale:
+				return FoliageAttributes.Scale;
+			case EPVDistributionCondition::UpAlignment:
+				return FoliageAttributes.UpAlignment;
+			case EPVDistributionCondition::Tip:
+				return FoliageAttributes.Tip ? 1.0f : 0.0f;
+			case EPVDistributionCondition::Health:
+				return FoliageAttributes.Health;
+			default:
+				return 0.0f;
 			}
 		}
-		return false;
-}
-
-bool FPVFoliageDistributionConditions::IsActiveCondition(const EFoliageDistributionCondition InCondition) const
-{
-		switch (InCondition)
-		{
-		case EFoliageDistributionCondition::Light:
-			return bActivateLight && Light.Weight > 0.0f;
-			
-		case EFoliageDistributionCondition::Scale:
-			return bActivateScale && Scale.Weight > 0.0f; 
-			
-		case EFoliageDistributionCondition::UpAlignment:
-			return bActivateUpAlignment && UpAlignment.Weight > 0.0f;
-			
-		case EFoliageDistributionCondition::Tip:
-			return bActivateTip && Tip.Weight > 0.0f;
-	
-		case EFoliageDistributionCondition::Health:
-			return bActivateHealth && Health.Weight > 0.0f;
-	
-		default:
-			return false;
-		}
-}
-
-void FPVFoliageDistributionConditions::SetConditionState(const EFoliageDistributionCondition InCondition, const bool InNewState)
-{
-	switch (InCondition)
-	{
-	case EFoliageDistributionCondition::Light:
-		bActivateLight = InNewState;
-		break;
-			
-			
-	case EFoliageDistributionCondition::Scale:
-		bActivateScale = InNewState;
-		break;
-			
-	case EFoliageDistributionCondition::UpAlignment:
-		bActivateUpAlignment = InNewState;
-		break;
-			
-	case EFoliageDistributionCondition::Tip:
-		bActivateTip = InNewState;
-		break;
- 
-	case EFoliageDistributionCondition::Health:
-		bActivateHealth = InNewState;
-		break;
- 
-	default:
-		check(false);
-		break;
 	}
-}
-
-FPVFoliageDistributionConditionSettings* FPVFoliageDistributionConditions::GetSettings(const EFoliageDistributionCondition InCondition)
-{
-	switch (InCondition)
-	{
-	case EFoliageDistributionCondition::Light:
-		return &Light;
-				
-	case EFoliageDistributionCondition::Scale:
-		return &Scale;
-			
-				
-	case EFoliageDistributionCondition::UpAlignment:
-		return &UpAlignment;
-				
-	case EFoliageDistributionCondition::Tip:
-		return &Tip;
- 
-	case EFoliageDistributionCondition::Health:
-		return &Health;
- 
-	default:
-		return nullptr;
-	}
-}
-
-bool FPVFoliageDistributionConditions::GetSettings(const EFoliageDistributionCondition InCondition,
-	FPVFoliageDistributionConditionSettings& OutSettings) const
-{
-	switch (InCondition)
-	{
-	case EFoliageDistributionCondition::Light:
-		{
-			OutSettings =  Light;
-			return true;
-		}
-			
-	case EFoliageDistributionCondition::Scale:
-		{
-			OutSettings = Scale;
-			return true;
-		}
-			
-	case EFoliageDistributionCondition::UpAlignment:
-		{
-			OutSettings = UpAlignment;
-			return true;
-		}
-			
-	case EFoliageDistributionCondition::Tip:
-		{
-			OutSettings = Tip;
-			return true;
-		}
- 
-	case EFoliageDistributionCondition::Health:
-		{
-			OutSettings = Health;
-			return true;
-		}
-	default:
-		return false;
-	}
-}
-
-float FPVFoliageAttributes::GetAttributeValue(const EFoliageDistributionCondition InCondition) const
-{
-	switch (InCondition)
-	{
-	case EFoliageDistributionCondition::Light:
-		return Light;
-			
-	case EFoliageDistributionCondition::Scale:
-		return Scale;
-			
-	case EFoliageDistributionCondition::UpAlignment:
-		return UpAlignment;
-			
-	case EFoliageDistributionCondition::Tip:
-		return Tip ? 1.0f : 0.0f;
- 
-	case EFoliageDistributionCondition::Health:
-		return Health;
- 
-	default:
-		return 0.0f;
-	}
-}
-
-FString FPVFoliageAttributes::ToString() const
-{
-	return FString::Printf(TEXT("Light = %f, Scale = %f, UpAlignment = %f, Health = %f, Tip = %s"), Light, Scale, UpAlignment, Health, Tip ? TEXT("True") : TEXT("False"));
 }
 
 static FQuat4f AlignVectorToPlane(const FVector3f& InputVec, const FVector3f& FlatAxis)
@@ -578,26 +434,26 @@ FQuat4f PV::DistributionVectorUtils::FetchFaceTarget(const EPVFaceVectorType Typ
 
 float PV::DistributionVectorUtils::GetBlendPosition(const EPVAimVectorBlendAttribute BlendAttr, const FPointVectorData& Point, const FVector3f InputVector)                                                                                                          
 {                                                                                                                                          
-  switch (BlendAttr)                                                                                                                      
-  {                                                                                                                                       
-  case EPVAimVectorBlendAttribute::PlantGradient:                                                                                         
-	  return Point.PlantGradient;
-  	case EPVAimVectorBlendAttribute::PlantGradientNormalized:                                                                                         
-	  return Point.PlantGradientNormalized;                                                                                                         
-  case EPVAimVectorBlendAttribute::BranchGradient:                                                                                        
-	  return Point.BranchGradient;                                                                                                        
-  case EPVAimVectorBlendAttribute::BranchGradientNormalized:                                                                              
-	  return Point.BranchGradientNormalized;                                                                                              
-  case EPVAimVectorBlendAttribute::WorldUpDot:                                                                                            
-	  return FMath::GetMappedRangeValueClamped(FVector2f(-1.f, 1.f), FVector2f(0.f, 1.f),FVector3f::DotProduct(InputVector, FVector3f::UpVector));                                                                   
-  default:                                                                                                                                
-	  return 0.f;                                                                                                                         
-  }                                                                                                                                       
+	switch (BlendAttr)                                                                                                                      
+	{                                                                                                                                       
+	case EPVAimVectorBlendAttribute::PlantGradient:                                                                                         
+		return Point.PlantGradient;
+	case EPVAimVectorBlendAttribute::PlantGradientNormalized:                                                                                         
+		return Point.PlantGradientNormalized;                                                                                                         
+	case EPVAimVectorBlendAttribute::BranchGradient:                                                                                        
+		return Point.BranchGradient;                                                                                                        
+	case EPVAimVectorBlendAttribute::BranchGradientNormalized:                                                                              
+		return Point.BranchGradientNormalized;                                                                                              
+	case EPVAimVectorBlendAttribute::WorldUpDot:                                                                                            
+		return FMath::GetMappedRangeValueClamped(FVector2f(-1.f, 1.f), FVector2f(0.f, 1.f),FVector3f::DotProduct(InputVector, FVector3f::UpVector));                                                                   
+	default:                                                                                                                                
+		return 0.f;                                                                                                                         
+	}                                                                                                                                       
 }  
 
-void PV::DistributionVectorUtils::AdjustAimVectors(const FPVFoliageDistributionAimVectorSettings& InAimVectors, const FPointVectorData& InPointData, const FVector3f InputVector, FVector3f& OutUpVector, FVector3f& OutNormalVector)
+void PV::DistributionVectorUtils::AdjustAimVectors(const FPVDistributionAimVectorSettings& InAimVectors, const FPointVectorData& InPointData, const FVector3f InputVector, FVector3f& OutUpVector, FVector3f& OutNormalVector)
 {
-	for (const FPVFoliageAimVectorSettings& Settings : InAimVectors.AimVectors)
+	for (const FPVAimVectorSettings& Settings : InAimVectors.AimVectors)
 	{
 		if (InPointData.bIsTip && !Settings.bAffectTip)
 		{
@@ -623,9 +479,9 @@ void PV::DistributionVectorUtils::AdjustAimVectors(const FPVFoliageDistributionA
 	}
 }
 
-void PV::DistributionVectorUtils::AdjustFaceVectors(const FPVFoliageDistributionFaceVectorSettings& InFaceVectors, const FPointVectorData& InPointData, const FVector3f InputVector, FVector3f& OutNormalVector)
+void PV::DistributionVectorUtils::AdjustFaceVectors(const FPVDistributionFaceVectorSettings& InFaceVectors, const FPointVectorData& InPointData, const FVector3f InputVector, FVector3f& OutNormalVector)
 {
-	for (const FPVFoliageFaceVectorSettings& Settings : InFaceVectors.FaceVectors)
+	for (const FPVFaceVectorSettings& Settings : InFaceVectors.FaceVectors)
 	{
 		if (InPointData.bIsTip && !Settings.bAffectTip)
 		{
@@ -650,11 +506,11 @@ void PV::DistributionVectorUtils::AdjustFaceVectors(const FPVFoliageDistribution
 	}
 }
 
-void PV::DistributionVectorUtils::ApplyRollPitchYaw(const FPVFoliageDistributionRollPitchYawSettings& InSettings, const int32 FoliageInstanceIndex, FVector3f& InOutUpVector, FVector3f& InOutNormalVector)
+void PV::DistributionVectorUtils::ApplyRollPitchYaw(const FPVDistributionRollPitchYawSettings& InSettings, const int32 InstanceIndex, FVector3f& InOutUpVector, FVector3f& InOutNormalVector)
 {
-	for (const FPVFoliageRollPitchYawSettings& Entry : InSettings.RollPitchYaw)
+	for (const FPVRollPitchYawSettings& Entry : InSettings.RollPitchYaw)
 	{
-		FRandomStream Stream(FoliageInstanceIndex + 255 + Entry.RandomSeed);
+		FRandomStream Stream(InstanceIndex + 255 + Entry.RandomSeed);
 		const float Random01 = Stream.FRand();
 		
 		float RotationAngle = FMath::Lerp(Entry.MinStrength, Entry.MaxStrength, Random01) * UE_PI;
@@ -688,7 +544,7 @@ void PV::DistributionVectorUtils::ApplyRollPitchYaw(const FPVFoliageDistribution
 	}
 }
 
-void PV::DistributionVectorUtils::ApplyVectorSettings(const FPVFoliageDistributionVectorSettings& InVectorSettings, const FPointVectorData& InPointData, const int32 InstanceIndex, FVector3f& InOutUpVector, FVector3f& InOutNormalVector)
+void PV::DistributionVectorUtils::ApplyVectorSettings(const FPVDistributionVectorParams& InVectorSettings, const FPointVectorData& InPointData, const int32 InstanceIndex, FVector3f& InOutUpVector, FVector3f& InOutNormalVector)
 {
 	if (InVectorSettings.AimVectorSettings.bAutoAlignEnd && InPointData.bIsTip)
 	{

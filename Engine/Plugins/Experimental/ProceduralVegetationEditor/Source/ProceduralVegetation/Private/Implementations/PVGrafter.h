@@ -11,7 +11,7 @@
 using namespace PV::ParametricDistributionHelper;
 using namespace PV::HormoneDistributionHelper;
 
-struct FPVFoliageDistributionConditions;
+struct FPVDistributionConditionParams;
 struct FPVFloatRamp;
 
 struct FPVGrafter
@@ -52,9 +52,9 @@ struct FPVGrafter
 		const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
 		const FHormoneSettings::FScaleSettings& ScaleSettings,
 		const FHormoneSettings::FAxilSettings& AxilSettings,
-		const FPVFoliageDistributionVectorSettings& VectorSettings,
+		const FPVDistributionVectorParams& VectorSettings,
 		int32 RandomSeed,
-		const FPVFoliageDistributionConditions& DistributionConditions);
+		const FPVDistributionConditionParams& DistributionConditions);
 
 	static void DistributeGraftWithParametricSettings(
 		FManagedArrayCollection& OutCollection,
@@ -63,7 +63,7 @@ struct FPVGrafter
 		const FParametricSettings::FPhyllotaxySettings& PhyllotaxySettings,
 		const FParametricSettings::FAngleSettings& AngleSettings,
 		const FParametricSettings::FScaleSettings& ScaleSettings,
-		const FPVFoliageDistributionVectorSettings& VectorSettings,
+		const FPVDistributionVectorParams& VectorSettings,
 		int32 RandomSeed,
-		const FPVFoliageDistributionConditions& DistributionConditions);
+		const FPVDistributionConditionParams& DistributionConditions);
 };

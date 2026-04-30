@@ -4,29 +4,27 @@
 
 #include "CoreMinimal.h"
 #include "GeometryCollection/ManagedArrayAccessor.h"
-#include "Helpers/PVFoliageHelper.h"
+#include "DataTypes/PVDistributionParams.h"
 #include "Implementations/PVFoliage.h"
-
-struct FPVFoliageInfo;
 
 namespace PV::Facades
 {
-	struct PROCEDURALVEGETATION_API FFoliageConditonInfo
+	struct FFoliageConditonInfo
 	{
 		FString Name;
 		float Weight;
 		float Offset;
 
-		EFoliageDistributionCondition GetType() const
+		EPVDistributionCondition GetType() const
 		{
-			const UEnum* EnumPtr = StaticEnum<EFoliageDistributionCondition>();
+			const UEnum* EnumPtr = StaticEnum<EPVDistributionCondition>();
 
 			int64 EnumValue = EnumPtr->GetValueByNameString(Name);
 
 			if (EnumValue == INDEX_NONE)
-				return EFoliageDistributionCondition::None;
+				return EPVDistributionCondition::None;
 
-			return static_cast<EFoliageDistributionCondition>(EnumValue);
+			return static_cast<EPVDistributionCondition>(EnumValue);
 		}
 
 		FString ToString() const
@@ -35,7 +33,7 @@ namespace PV::Facades
 		}
 	};
 
-	class PROCEDURALVEGETATION_API FFoliageConditionFacade
+	class FFoliageConditionFacade
 	{
 	public:
 		FFoliageConditionFacade(FManagedArrayCollection& InCollection);
