@@ -58,18 +58,6 @@ void UPVMeshBuilderSettings::PostEditChangeProperty(FPropertyChangedEvent& Prope
 
 		Modify();
 	}
-	if (PropertyChangedEvent.Property
-		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FPVMeshBuilderParams, MaterialSettings))
-	{
-		if (MesherSettings.bOverrideMaterial)
-		{
-			MesherSettings.MaterialSettings = CustomMaterialSettings;
-		}
-		else
-		{
-			MesherSettings.MaterialSettings = DefaultMaterialSettings;
-		}
-	}
 }
 
 void UPVMeshBuilderSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
@@ -161,65 +149,63 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPVMeshBuilderSettings* Settings = InContext->GetInputSettings<UPVMeshBuilderSettings>();
 	check(Settings);
 
-	UPVMeshBuilderSettings* MutableSettings = const_cast<UPVMeshBuilderSettings*>(Settings);
-	check(MutableSettings);
-
 	FManagedArrayCollection PlantProfileCollection;
 
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PV::Pins::MeshBuilderPlantProfileInputLabel))
 	{
-		if(const UPVPlantProfileData* Profile = Cast<UPVPlantProfileData>(Input.Data))
+		if (const UPVPlantProfileData* Profile = Cast<UPVPlantProfileData>(Input.Data))
 		{
 			PlantProfileCollection = Profile->GetCollection();
-		}		
+		}
 	}
 
 	const TArray<FPCGTaggedData>& Inputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	const TArray<FPCGTaggedData>& InputTextureSetups = InContext->InputData.GetInputsByPin(TEXT("Texture Setup"));
+
 	if (!Inputs.IsEmpty())
 	{
 		if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Inputs[0].Data))
 		{
 			const FManagedArrayCollection& SkeletonCollection = InputData->GetCollection();
-			auto& MaterialSettings = MutableSettings->MesherSettings.MaterialSettings;
-					
-			if (!Settings->MesherSettings.bOverrideMaterial )
-			{
-				const PV::Facades::FBranchFacade BranchFacade(SkeletonCollection);
-				const FString TrunkMaterial = BranchFacade.GetTrunkMaterialPath();
-				const TArray<FVector2f> TrunkURanges = BranchFacade.GetTrunkURange();
 
-				if (InputTextureSetups.IsValidIndex(0) && Cast<UPVTextureSetupData>(InputTextureSetups[0].Data))
+			// Build a local copy of the mesh params so we can patch per-entry
+			// bDeriveFromTextureSetup overrides without mutating the settings asset.
+			FPVMeshBuilderParams ResolvedParams = Settings->MesherSettings;
+
+			const UPVTextureSetupData* TextureSetup = nullptr;
+			if (InputTextureSetups.IsValidIndex(0))
+			{
+				TextureSetup = Cast<UPVTextureSetupData>(InputTextureSetups[0].Data);
+			}
+
+			// For each MaterialSetup entry marked bDeriveFromTextureSetup, resolve Material
+			// and URange from the Texture Setup pin matched by generation index.
+			// If no matching entry exists (pin not connected or index out of range), the
+			// Material is set to null and URange resets to the full default (0, 1).
+			const TArray<FPVGenerationUVRange>* GenUVs =
+				TextureSetup ? &TextureSetup->TextureSetupInfo.GenerationUVs : nullptr;
+			for (int32 i = 0; i < ResolvedParams.MaterialSettings.MaterialSetups.Num(); ++i)
+			{
+				FTrunkGenerationMaterialSetup& Entry = ResolvedParams.MaterialSettings.MaterialSetups[i];
+				if (!Entry.bDeriveFromTextureSetup)
+					continue;
+
+				if (GenUVs && GenUVs->IsValidIndex(i))
 				{
-					const UPVTextureSetupData* TextureSetup = Cast<UPVTextureSetupData>(InputTextureSetups[0].Data);
-					int32 Generation = 0;
-					for (const FPVGenerationUVRange& GenerationUVRange : TextureSetup->TextureSetupInfo.GenerationUVs)
+					// Only override Material if the TextureSetup provides a valid one.
+					if (TextureSetup->TextureSetupInfo.Material)
 					{
-						MaterialSettings.SetMaterial(TextureSetup->TextureSetupInfo.Material, FVector2f(GenerationUVRange.OffsetXStart, GenerationUVRange.OffsetXEnd), Generation);
-						Generation++;
+						Entry.Material = TextureSetup->TextureSetupInfo.Material;
 					}
+					Entry.URange = FFloatRange((*GenUVs)[i].OffsetXStart, (*GenUVs)[i].OffsetXEnd);
 				}
 				else
 				{
-					int32 Generation = 0;
-					for (const FVector2f& URange : TrunkURanges)
-					{
-						MaterialSettings.SetMaterial(TrunkMaterial, URange, Generation);
-						Generation++;
-					}
+					// No matching TextureSetup generation: set Material null,
+					// reset X Range to the full default so nothing unexpected is applied.
+					Entry.URange = FFloatRange(0.f, 1.f);
+					Entry.Material = nullptr;
 				}
-
-				MutableSettings->DefaultMaterialSettings = MaterialSettings;
-
-				if (!MutableSettings->bCustomMaterialSet)
-				{
-					MutableSettings->CustomMaterialSettings = MaterialSettings;
-					MutableSettings->bCustomMaterialSet = true;
-				}
-			}
-			else
-			{
-				MutableSettings->CustomMaterialSettings = MaterialSettings;
 			}
 
 			if (!Settings->DisplacementWarnings.IsEmpty())
@@ -230,12 +216,12 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 			UPVMeshData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVMeshData>(InContext);
 
 			PVE_PARAM_DEBUG_INIT(Settings, OutManagedArrayCollectionData);
-			
+
 			FGeometryCollection OutGeometryCollection;
-			FPVMeshBuilder::GenerateGeometryCollection(SkeletonCollection, PlantProfileCollection, Settings->MesherSettings, OutGeometryCollection);
+			FPVMeshBuilder::GenerateGeometryCollection(SkeletonCollection, PlantProfileCollection, ResolvedParams, OutGeometryCollection);
 
 			PVE_PARAM_DEBUG_END()
-			
+
 			FManagedArrayCollection ManagedArrayCollection;
 			OutGeometryCollection.CopyTo(&ManagedArrayCollection);
 			OutManagedArrayCollectionData->Initialize(MoveTemp(ManagedArrayCollection));
@@ -243,16 +229,6 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 			FPCGTaggedData& CollectionOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
 			CollectionOutput.Data = OutManagedArrayCollectionData;
 			CollectionOutput.Pin = PCGPinConstants::DefaultOutputLabel;
-
-			// TODO : Figure out if we want to keep the dynamic mesh inn the ProceduralVegetation data or as a pin
-			// UPCGDynamicMeshData* DynamicMeshData = FPCGContext::NewObject_AnyThread<UPCGDynamicMeshData>(InContext);
-			// TObjectPtr<UDynamicMesh> OutMesh = NewObject<UDynamicMesh>();
-			// FPVMeshBuilder::GenerateDynamicMesh(SkeletonCollection, OutMesh);
-			// DynamicMeshData->Initialize(OutMesh, true);
-			//
-			// FPCGTaggedData& MeshOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
-			// MeshOutput.Data = DynamicMeshData;
-			// MeshOutput.Pin = TEXT("Mesh");
 		}
 		else
 		{
