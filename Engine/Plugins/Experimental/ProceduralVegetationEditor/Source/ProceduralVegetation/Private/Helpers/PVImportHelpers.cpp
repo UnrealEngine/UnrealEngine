@@ -891,12 +891,10 @@ PV::ImportHelper::EAppendGrowthDataResult PV::ImportHelper::AppendGrowthData(FMa
 	{
 		auto SrcBudNum = FPointBudNumberAttribute::GetAttribute(Source);
 		auto DstBudNum = FPointBudNumberAttribute::GetAttribute(Target);
-		auto SrcNjord = FPointNjordPixelIndexAttribute::GetAttribute(Source);
-		auto DstNjord = FPointNjordPixelIndexAttribute::GetAttribute(Target);
+		
 		for (int32 i = 0; i < SourcePointCount; ++i)
 		{
 			DstBudNum[TargetPointOffset + i] = SrcBudNum[i] + TargetPointOffset;
-			DstNjord[TargetPointOffset + i] = SrcNjord[i] + TargetPointOffset;
 		}
 	}
 
@@ -983,7 +981,6 @@ void PV::ImportHelper::CreateEmptyGrowthData(FManagedArrayCollection& OutCollect
 	FBudHormoneLevelsAttribute::AddAttribute(OutCollection);
 	FPointPlantGradientAttribute::AddAttribute(OutCollection, 0);
 	FPointBudNumberAttribute::AddAttribute(OutCollection, 0);
-	FPointNjordPixelIndexAttribute::AddAttribute(OutCollection, 0);
 	FBudLightDetectedAttribute::AddAttribute(OutCollection);
 	FBudDevelopmentAttribute::AddAttribute(OutCollection);
 

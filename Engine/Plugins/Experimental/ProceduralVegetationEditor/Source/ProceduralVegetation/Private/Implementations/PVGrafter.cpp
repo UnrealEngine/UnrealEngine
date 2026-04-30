@@ -849,7 +849,6 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 				AttachmentPoint.PointIndexA,
 				AttachmentPoint.PointIndexB,
 				AttachmentPoint.PointAlpha,
-				CurrentBudNumber,
 				CurrentBudNumber);
 
 			CurrentBudNumber++;
@@ -1000,7 +999,6 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 				AttachmentPoint.PointIndexA,
 				AttachmentPoint.PointIndexB,
 				AttachmentPoint.PointAlpha,
-				CurrentBudNumber,
 				CurrentBudNumber);
 
 			CurrentBudNumber++;

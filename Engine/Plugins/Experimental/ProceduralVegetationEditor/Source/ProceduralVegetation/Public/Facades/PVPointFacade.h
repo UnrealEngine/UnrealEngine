@@ -93,10 +93,6 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		
 		void SetBudLateralMeristem(int32 Index, const TArray<float>& InBudLateralMeristem);
 
-		float GetNjordPixelIndex(int32 Index) const;
-
-		void SetNjordPixelIndex(int32 Index, float InNjordPixelIndex);
-
 		float GetTextureCoordV(int32 Index) const;
 		
 		void SetTextureCoordV(int32 Index, float InTextureCoordV);
@@ -119,8 +115,6 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		
 		TManagedArray<float>& ModifyLengthFromSeeds();
 		
-		TManagedArray<float>& ModifyNjordPixelIDs();
-
 		const TManagedArray<FVector3f>& GetPositions() const;
 		
 		const TManagedArray<float>& GetPointScales() const;
@@ -151,8 +145,6 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		
 		void FillBudDevelopment(const TArray<TArray<int>>& InputArray);
 
-		void FillNjordPixelID(const TArray<float>& InputArray);
-		
 		void SetPositionsFromIndex(const TArray<FVector3f>& InputArray, const int32 StartIndex);
 		
 		void SetPointScalesFromIndex(const TArray<float>& InputArray, const int32 StartIndex);
@@ -212,8 +204,6 @@ Accessor.ModifyAt(i, InputArray[i]); \
 
 		void GetBudDevelopment(int32 Index, TArray<int>& OutValue) const;
 		
-		void GetNjordPixelID(int32 Index, float& OutValue) const;
-
 		void GetBudStatus(int32 Index, TArray<int>& OutValue) const;
 		
 		void SetBudStatus(int32 Index, const TArray<int>& InValue);

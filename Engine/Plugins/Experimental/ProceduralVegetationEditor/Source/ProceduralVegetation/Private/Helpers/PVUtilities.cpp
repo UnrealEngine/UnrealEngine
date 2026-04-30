@@ -344,7 +344,7 @@ namespace PV::Utilities
 	}
 
 	int32 AddInterpolatedPointToCollection(FManagedArrayCollection& OutCollection, int32 BranchIndex, const int32 CurrentPointIndex, const int32 NextPointIndex,
-	                           const float Alpha, const int32 BudNumber, float NjordPixelIdx)
+	                           const float Alpha, const int32 BudNumber, bool CalculatePixelIndex /*= false*/)
 	{
 		Facades::FPointFacade PointFacade(OutCollection);
 
@@ -397,13 +397,6 @@ namespace PV::Utilities
 		const float CurrentPointLengthFromSeed = PointFacade.GetLengthFromSeed(CurrentPointIndex);
 		const float NextPointLengthFromSeed = PointFacade.GetLengthFromSeed(NextPointIndex);
 		const float LengthFromSeed = FMath::Lerp(CurrentPointLengthFromSeed, NextPointLengthFromSeed, Alpha);
-		
-		if (NjordPixelIdx == -1.0f)
-		{
-			const float CurrentPointNjordPixelIdx = PointFacade.GetNjordPixelIndex(CurrentPointIndex);
-			const float NextPointNjordPixelIdx = PointFacade.GetNjordPixelIndex(NextPointIndex);
-			NjordPixelIdx = FMath::Lerp(CurrentPointNjordPixelIdx, NextPointNjordPixelIdx, Alpha);
-		}
 
 		const TArray<float>& CurrentPointBudLightDetected = PointFacade.GetBudLightDetected(CurrentPointIndex);
 		const TArray<float>& NextPointBudLightDetected = PointFacade.GetBudLightDetected(NextPointIndex);
@@ -469,7 +462,6 @@ namespace PV::Utilities
 		PointFacade.SetSeedPScale(NewIndex, SeedPScale);
 		PointFacade.SetSeedPScaleRatio(NewIndex, SeedPScaleRatio);
 		PointFacade.SetLengthFromSeed(NewIndex, LengthFromSeed);
-		PointFacade.SetNjordPixelIndex(NewIndex, NjordPixelIdx);
 		PointFacade.SetBudLightDetected(NewIndex, BudLightDetected);
 		PointFacade.SetBudDevelopment(NewIndex, BudDevelopment);
 		PointFacade.SetBudLateralMeristem(NewIndex, BudLateralMeristem);
@@ -477,6 +469,16 @@ namespace PV::Utilities
 		PointFacade.SetBudHormoneLevels(NewIndex, BudHormoneLevels);
 		PointFacade.SetBudDirections(NewIndex, BudDirections);
 		PointFacade.SetBudStatus(NewIndex, BudStatus);
+
+		if (CalculatePixelIndex)
+		{
+			auto NjordPixelIndexAttribute = FPointNjordPixelIndexAttribute::GetAttribute(OutCollection);
+			
+			if (NjordPixelIndexAttribute.IsValid())
+			{
+				NjordPixelIndexAttribute[NewIndex] = FMath::Lerp(NjordPixelIndexAttribute[CurrentPointIndex], NjordPixelIndexAttribute[NextPointIndex], Alpha);
+			}
+		}
 
 		return NewIndex;
 	}
