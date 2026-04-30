@@ -38,6 +38,9 @@ public:
 	void TestSoftClassParam(TSoftClassPtr<UReferenceConverterTestObject> TestClass) {}
 
 	UFUNCTION(BlueprintCallable, Category="ReferenceConverterTest")
+	void TestSoftObjectPathParam(FSoftObjectPath TestObjectPath) {}
+
+	UFUNCTION(BlueprintCallable, Category="ReferenceConverterTest")
 	void TestSoftClassPathParam(FSoftClassPath TestClassPath) {}
 
 	UFUNCTION(BlueprintCallable, Category="ReferenceConverterTest")

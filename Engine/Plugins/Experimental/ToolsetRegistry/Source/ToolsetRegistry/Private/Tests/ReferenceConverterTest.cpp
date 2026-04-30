@@ -164,13 +164,29 @@ void FToolsetReferenceConverterSpec::Define()
 		UE::ToolsetRegistry::FJsonValueOrError Result =
 			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
 				TestObject, TEXT("TestObjectParam"),
-				TEXT(R"({"testObject": {"refPath": "/Invalid/Path/DoesNotExist"}})"));
+				TEXT(R"({"testObject": {"refPath": "/Invalid/Path/DoesNotExist.DoesNotExist"}})"));
 		if (!TestTrue("Should have error", Result.HasError()))
 		{
 			return;
 		}
 		TestTrue("Error contains validation message",
 				 Result.GetError().Contains(TEXT("is not valid Object for property")));
+	});
+
+	It("Rejects package path for FSoftObjectPath property", [this]()
+	{
+		// Previously this silently stored the wrong path without raising an error.
+		TObjectPtr<UReferenceConverterTestObject> TestObject = NewObject<UReferenceConverterTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestSoftObjectPathParam"),
+				TEXT(R"({"testObjectPath": {"refPath": "/Game/SomeFolder/SomeAsset"}})"));
+		if (!TestTrue("Should have error", Result.HasError()))
+		{
+			return;
+		}
+		TestTrue("Error identifies invalid path",
+				 Result.GetError().Contains(TEXT("is not a valid object path for property")));
 	});
 
 	It("Rejects wrong object type in object properties", [this]()
@@ -195,7 +211,7 @@ void FToolsetReferenceConverterSpec::Define()
 		UE::ToolsetRegistry::FJsonValueOrError Result =
 			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
 				TestObject, TEXT("TestClassParam"),
-				TEXT(R"({"testClass": {"refPath": "/Invalid/Class/Path"}})"));
+				TEXT(R"({"testClass": {"refPath": "/Invalid/Class/Path.Path"}})"));
 		if (!TestTrue("Should have error", Result.HasError()))
 		{
 			return;

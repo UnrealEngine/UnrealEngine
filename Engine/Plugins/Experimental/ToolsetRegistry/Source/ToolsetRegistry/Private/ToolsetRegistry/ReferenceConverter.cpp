@@ -8,6 +8,7 @@
 #include "JsonObjectConverter.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/PackageName.h"
 #include "Misc/StringOutputDevice.h"
 
 #include "ToolsetRegistry/Module.h"
@@ -276,6 +277,17 @@ namespace UE::ToolsetRegistry
 		}
 		else
 		{
+			// Reject bare package paths (e.g. /Game/Foo/Bar) that are missing the
+			// Package.Object separator. Paths with a dot are passed through to the
+			// type-specific branches below which perform their own validation.
+			if (FPackageName::ObjectPathToPathWithinPackage(RefPath).IsEmpty())
+			{
+				UKismetSystemLibrary::RaiseScriptError(
+					FString::Printf(TEXT("%s is not a valid object path for property '%s'"),
+									*RefPath, *GetPropertyDisplayName(Property)));
+				return true;
+			}
+
 			FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property);
 			const FClassProperty* ClassProperty = CastField<const FClassProperty>(Property);
 			const FSoftClassProperty* SoftClassProperty = CastField<const FSoftClassProperty>(Property);
