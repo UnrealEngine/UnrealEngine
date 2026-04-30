@@ -1742,6 +1742,12 @@ int32 GetMaterialShadingPathNodeOverride(const FStaticShaderPlatform Platform)
 	return MaterialShadingPathNodeOverride.Get(Platform);
 }
 
+bool GetMaterialSimulateMobileForLowQuality(const FStaticShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<bool> MaterialSimulateMobileForLowQuality(TEXT("r.Material.SimulateMobileForLowQuality"));
+	return MaterialSimulateMobileForLowQuality.Get(Platform);
+}
+
 // This is a deprecated version of the function in 5.8 and should not be used.
 bool UseGPUScene(const FStaticShaderPlatform Platform, const FStaticFeatureLevel FeatureLevel)
 {

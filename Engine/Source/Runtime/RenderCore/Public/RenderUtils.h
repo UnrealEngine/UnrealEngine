@@ -374,6 +374,9 @@ RENDERCORE_API bool IsStencilForLODDitherEnabled(const FStaticShaderPlatform Pla
 /** Returns shading path node material override. Returns -1 if no override. */
 RENDERCORE_API int32 GetMaterialShadingPathNodeOverride(const FStaticShaderPlatform Platform);
 
+/** Returns whether to simulate mobile for low material quality. */
+RENDERCORE_API bool GetMaterialSimulateMobileForLowQuality(const FStaticShaderPlatform Platform);
+
 UE_DEPRECATED(5.8, "This function is deprecated, please use UseGPUScene now by only passing the EShaderPlatform as an argument")
 RENDERCORE_API bool UseGPUScene(const FStaticShaderPlatform Platform, const FStaticFeatureLevel FeatureLevel);
 
