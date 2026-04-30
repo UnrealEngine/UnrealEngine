@@ -603,6 +603,7 @@ AUTORTFM_DISABLE Verse::FOpResult InstanceValue(Verse::FAllocationContext Contex
 			DestArray = &Verse::VArray::New(Context, ArrayNum, Verse::EArrayType::VValue);
 		}
 
+		bool bUnchanged = true;
 		uint32 DefaultArrayNum = DefaultArray ? DefaultArray->Num() : 0;
 		for (int32 Index = 0; Index < ArrayNum; ++Index)
 		{
@@ -613,6 +614,12 @@ AUTORTFM_DISABLE Verse::FOpResult InstanceValue(Verse::FAllocationContext Contex
 				return Result;
 			}
 			DestArray->SetValue(Context, Index, Result.Value);
+
+			bUnchanged &= Result.Value == Array->GetValue(Index);
+		}
+		if (bUnchanged)
+		{
+			V_RETURN(*Array);
 		}
 		V_RETURN(*DestArray);
 	}
@@ -631,6 +638,7 @@ AUTORTFM_DISABLE Verse::FOpResult InstanceValue(Verse::FAllocationContext Contex
 			DestMap = &Verse::VMapBase::New<Verse::VMap>(Context, Map->Capacity);
 		}
 
+		bool bUnchanged = true;
 		for (TPair<Verse::VValue, Verse::VValue> Pair : *Map)
 		{
 			Verse::VMapBase::PairType* DefaultPair = nullptr;
@@ -654,6 +662,13 @@ AUTORTFM_DISABLE Verse::FOpResult InstanceValue(Verse::FAllocationContext Contex
 				return ValueResult;
 			}
 			DestMap->Add(Context, KeyResult.Value, ValueResult.Value);
+
+			bUnchanged &= KeyResult.Value == Pair.Key;
+			bUnchanged &= ValueResult.Value == Pair.Value;
+		}
+		if (bUnchanged)
+		{
+			V_RETURN(*Map);
 		}
 		V_RETURN(*DestMap);
 	}
@@ -680,6 +695,10 @@ AUTORTFM_DISABLE Verse::FOpResult InstanceValue(Verse::FAllocationContext Contex
 			return Result;
 		}
 		DestOption->SetValue(Context, Result.Value);
+		if (Result.Value == Option->GetValue())
+		{
+			V_RETURN(*Option);
+		}
 		V_RETURN(*DestOption);
 	}
 	else if (Verse::VFunction* Function = Value.DynamicCast<Verse::VFunction>())
