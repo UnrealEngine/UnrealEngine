@@ -61,12 +61,15 @@ public:
 	bool bHasCompatibleGPU = true;
 
 	NVDEC_API FNVDEC();
+	virtual NVDEC_API ~FNVDEC() override;
 
 	NVDEC_API virtual bool IsValid() const override;
 
 	NVDEC_API FString GetErrorString(CUresult ErrorCode) const;
 
 private:
+	void UnhookAndFreeDll();
+
 	void* DllHandle = nullptr;
 };
 

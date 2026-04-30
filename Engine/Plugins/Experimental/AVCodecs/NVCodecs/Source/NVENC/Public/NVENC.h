@@ -29,12 +29,15 @@ public:
 	bool bHasCompatibleGPU = true;
 
 	NVENC_API FNVENC();
+	virtual NVENC_API ~FNVENC() override;
 
 	NVENC_API virtual bool IsValid() const override;
 
 	NVENC_API FString GetErrorString(void* Encoder, NVENCSTATUS ForStatus) const;
 
 private:
+	void UnhookAndFreeDll();
+
 	void* DllHandle = nullptr;
 };
 
