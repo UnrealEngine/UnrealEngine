@@ -142,6 +142,14 @@ namespace VEUV
 		Eigen::Vector2f SampleUV(const Eigen::VectorXf& SolvedUV, int32 VoxelIndex, const Eigen::Vector3f& Position) const;
 
 		/**
+		 * Sample the UVs of a particular solution
+		 * @param SolvedUV Solved region
+		 * @param Position The grid wise position
+		 * @return Evaluated UV
+		 */
+		Eigen::Vector2f SampleUV(const Eigen::VectorXf& SolvedUV, const Eigen::Vector3f& Position) const;
+
+		/**
 		 * Allocate a new corner index
 		 * @return Index, may be reused
 		 */
