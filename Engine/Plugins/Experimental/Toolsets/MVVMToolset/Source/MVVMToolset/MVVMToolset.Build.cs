@@ -7,14 +7,13 @@ public class MVVMToolset : ModuleRules
 	public MVVMToolset(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		IWYUSupport = IWYUSupport.Full;
-		bUseUnity = true;
 
 		PublicDependencyModuleNames.Add("Core");
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"AssetRegistry",
+			"BlueprintEditorLibrary",
 			"BlueprintGraph",
 			"CoreUObject",
 			"Engine",
@@ -22,8 +21,10 @@ public class MVVMToolset : ModuleRules
 			"Kismet",
 			"ModelViewViewModel",
 			"ModelViewViewModelBlueprint",
+			"ModelViewViewModelEditor",
 			"ToolsetRegistry",
 			"UnrealEd",
+			"UMG",
 			"UMGEditor",
 		});
 	}
