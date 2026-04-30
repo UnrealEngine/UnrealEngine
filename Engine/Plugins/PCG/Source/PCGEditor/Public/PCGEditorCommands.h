@@ -40,7 +40,8 @@ public:
 	TSharedPtr<FUICommandInfo> DebugOnlySelected;
 	TSharedPtr<FUICommandInfo> DisableDebugOnAllNodes;
 	TSharedPtr<FUICommandInfo> ToggleInspect;
-	TSharedPtr<FUICommandInfo> AddSourcePin;
+	TSharedPtr<FUICommandInfo> AddInputPin;
+	TSharedPtr<FUICommandInfo> AddOutputPin;
 	TSharedPtr<FUICommandInfo> RenameNode;
 	TSharedPtr<FUICommandInfo> SelectNamedRerouteUsages;
 	TSharedPtr<FUICommandInfo> SelectNamedRerouteDeclaration;

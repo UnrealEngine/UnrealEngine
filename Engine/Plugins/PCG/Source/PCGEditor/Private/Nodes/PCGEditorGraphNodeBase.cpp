@@ -2,6 +2,7 @@
 
 #include "Nodes/PCGEditorGraphNodeBase.h"
 
+#include "PCGDynamicPins.h"
 #include "PCGEdge.h"
 #include "PCGEngineSettings.h"
 #include "PCGGraph.h"
@@ -54,6 +55,11 @@ namespace PCGEditorGraphNodeBase
 	IPCGSettingsDefaultValueProvider* GetDefaultValueInterface(UPCGSettings* InSettings)
 	{
 		return (InSettings && InSettings->Implements<UPCGSettingsDefaultValueProvider>()) ? CastChecked<IPCGSettingsDefaultValueProvider>(InSettings) : nullptr;
+	}
+
+	IPCGDynamicPinsProvider* GetDynamicPinsInterface(UPCGSettings* InSettings)
+	{
+		return (InSettings && InSettings->Implements<UPCGDynamicPinsProvider>()) ? CastChecked<IPCGDynamicPinsProvider>(InSettings) : nullptr;
 	}
 
 	/** Whether this node was culled during graph compilation or during graph execution. */
@@ -242,29 +248,48 @@ void UPCGEditorGraphNodeBase::GetNodeContextMenuActions(UToolMenu* Menu, class U
 	// Local pin special actions should come first.
 	if (Context->Pin)
 	{
-		const bool bDynamicPinSubMenu = CanUserAddRemoveDynamicInputPins();
+		const bool bIsInputPin = Context->Pin->Direction == EGPD_Input;
+		const EPCGPinDirection PinDirection = bIsInputPin ? EPCGPinDirection::Input : EPCGPinDirection::Output;
+		const bool bDynamicPinSubMenu = CanUserAddRemoveDynamicPins(PinDirection);
+		const bool bCanRenameDynamicPin = CanUserRenameDynamicPin(const_cast<UEdGraphPin*>(Context->Pin));
 		const bool bDefaultValueSubMenu = !Context->Pin->HasAnyConnections() && IsSettingsDefaultValuesEnabled();
 
-		if (bDynamicPinSubMenu || bDefaultValueSubMenu)
+		if (bDynamicPinSubMenu || bCanRenameDynamicPin || bDefaultValueSubMenu)
 		{
 			FToolMenuSection& Section = Menu->AddSection("EdGraphSchemaPinActions", LOCTEXT("PinActionsMenuHeader", "Pin Actions"));
 
 			if (bDynamicPinSubMenu)
 			{
-				Section.AddMenuEntry(FPCGEditorCommands::Get().AddSourcePin);
+				Section.AddMenuEntry(bIsInputPin ? FPCGEditorCommands::Get().AddInputPin : FPCGEditorCommands::Get().AddOutputPin);
+
+				const FText RemoveLabel = bIsInputPin ? LOCTEXT("RemoveInputPin", "Remove Input Pin") : LOCTEXT("RemoveOutputPin", "Remove Output Pin");
+				const FText RemoveTooltip = bIsInputPin ? LOCTEXT("RemoveInputPinTooltip", "Remove this input pin from the current node") : LOCTEXT("RemoveOutputPinTooltip", "Remove this output pin from the current node");
+
 				Section.AddMenuEntry("RemovePin",
-					LOCTEXT("RemovePin", "Remove Source Pin"),
-					LOCTEXT("RemovePinTooltip", "Remove this source pin from the current node"),
+					RemoveLabel,
+					RemoveTooltip,
 					FSlateIcon(),
 					FUIAction(
-						FExecuteAction::CreateLambda([Pin = Context->Pin, this]
+						FExecuteAction::CreateLambda([Pin = Context->Pin, PinDirection, this]
 						{
-							const_cast<UPCGEditorGraphNodeBase*>(this)->OnUserRemoveDynamicInputPin(const_cast<UEdGraphPin*>(Pin));
+							const_cast<UPCGEditorGraphNodeBase*>(this)->OnUserRemoveDynamicPin(const_cast<UEdGraphPin*>(Pin), PinDirection);
 						}),
-						FCanExecuteAction::CreateLambda([Pin = Context->Pin, this]
+						FCanExecuteAction::CreateLambda([Pin = Context->Pin, PinDirection, this]
 						{
-							return this->CanUserRemoveDynamicInputPin(const_cast<UEdGraphPin*>(Pin));
+							return this->CanUserRemoveDynamicPin(const_cast<UEdGraphPin*>(Pin), PinDirection);
 						})));
+			}
+
+			if (bCanRenameDynamicPin)
+			{
+				Section.AddMenuEntry("RenamePin",
+					LOCTEXT("RenamePin", "Rename Pin"),
+					LOCTEXT("RenamePinTooltip", "Rename this pin"),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda([Pin = Context->Pin, this]
+					{
+						OnRequestPinRenameDelegate.ExecuteIfBound(const_cast<UEdGraphPin*>(Pin));
+					})));
 			}
 
 			// Default value inline constants
@@ -869,7 +894,7 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateGPUVisualization(const IPCGGraphEx
 		SetTriggeredGPUReadback(bTriggeredReadback);
 		ChangeType |= EPCGChangeType::Cosmetic;
 	}
-	 
+
 	return ChangeType;
 }
 
@@ -893,10 +918,26 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateOverrideVisualization(const IPCGGr
 	return ChangeType;
 }
 
-bool UPCGEditorGraphNodeBase::CanUserAddRemoveDynamicInputPins() const
+bool UPCGEditorGraphNodeBase::CanUserAddRemoveDynamicPins(EPCGPinDirection Direction) const
 {
 	const UPCGSettings* Settings = PCGNode ? PCGNode->GetSettings() : nullptr;
-	return Settings && Settings->IsA<UPCGSettingsWithDynamicInputs>();
+	if (!Settings)
+	{
+		return false;
+	}
+
+	// @todo_pcg: To be removed with UPCGSettingsWithDynamicInputs when deprecated.
+	if (Direction == EPCGPinDirection::Input && Settings->IsA<UPCGSettingsWithDynamicInputs>())
+	{
+		return true;
+	}
+
+	if (const IPCGDynamicPinsProvider* Interface = GetDynamicPinsInterface())
+	{
+		return Interface->CanUserAddDynamicPins(Direction);
+	}
+
+	return false;
 }
 
 bool UPCGEditorGraphNodeBase::IsSettingsDefaultValuesEnabled() const
@@ -1093,6 +1134,11 @@ UPCGSettings* UPCGEditorGraphNodeBase::GetSettings() const
 IPCGSettingsDefaultValueProvider* UPCGEditorGraphNodeBase::GetDefaultValueInterface() const
 {
 	return PCGEditorGraphNodeBase::GetDefaultValueInterface(GetSettings());
+}
+
+IPCGDynamicPinsProvider* UPCGEditorGraphNodeBase::GetDynamicPinsInterface() const
+{
+	return PCGEditorGraphNodeBase::GetDynamicPinsInterface(GetSettings());
 }
 
 void UPCGEditorGraphNodeBase::OnPickColor()
@@ -1480,40 +1526,169 @@ void UPCGEditorGraphNodeBase::PinConnectionListChanged(UEdGraphPin* Pin)
 
 void UPCGEditorGraphNodeBase::OnUserAddDynamicInputPin()
 {
-	check(PCGNode);
-	
-	if (UPCGSettingsWithDynamicInputs* DynamicNodeSettings = Cast<UPCGSettingsWithDynamicInputs>(PCGNode->GetSettings()))
-	{
-		const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorUserAddDynamicInputPin", "Add Source Pin"), DynamicNodeSettings);
-		DynamicNodeSettings->Modify();
-		DynamicNodeSettings->OnUserAddDynamicInputPin();
-	}
+	OnUserAddDynamicPin(EPCGPinDirection::Input);
 }
 
 bool UPCGEditorGraphNodeBase::CanUserRemoveDynamicInputPin(UEdGraphPin* InPinToRemove) const
 {
-	check(PCGNode && InPinToRemove);
-
-	if (UPCGSettingsWithDynamicInputs* DynamicNodeSettings = Cast<UPCGSettingsWithDynamicInputs>(PCGNode->GetSettings()))
-	{
-		const UPCGEditorGraphNodeBase* PCGGraphNode = CastChecked<const UPCGEditorGraphNodeBase>(InPinToRemove->GetOwningNode());
-		return DynamicNodeSettings->CanUserRemoveDynamicInputPin(PCGGraphNode->GetPinIndex(InPinToRemove));
-	}
-	
-	return false;
+	return CanUserRemoveDynamicPin(InPinToRemove, EPCGPinDirection::Input);
 }
 
 void UPCGEditorGraphNodeBase::OnUserRemoveDynamicInputPin(UEdGraphPin* InRemovedPin)
 {
-	check(PCGNode && InRemovedPin);
+	OnUserRemoveDynamicPin(InRemovedPin, EPCGPinDirection::Input);
+}
 
-	if (UPCGSettingsWithDynamicInputs* DynamicNodeSettings = Cast<UPCGSettingsWithDynamicInputs>(PCGNode->GetSettings()))
+void UPCGEditorGraphNodeBase::OnUserAddDynamicPin(EPCGPinDirection Direction)
+{
+	check(PCGNode);
+	UPCGSettings* Settings = PCGNode->GetSettings();
+
+	if (Direction == EPCGPinDirection::Input)
 	{
-		if (UPCGEditorGraphNodeBase* PCGGraphNode = Cast<UPCGEditorGraphNodeBase>(InRemovedPin->GetOwningNode()))
+		// @todo_pcg: To be removed with UPCGSettingsWithDynamicInputs when deprecated.
+		if (UPCGSettingsWithDynamicInputs* DynamicNodeSettings = Cast<UPCGSettingsWithDynamicInputs>(Settings))
 		{
-			const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorUserRemoveDynamicInputPin", "Remove Source Pin"), DynamicNodeSettings);
+			const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorUserAddDynamicInputPin", "Add Source Pin"), DynamicNodeSettings);
 			DynamicNodeSettings->Modify();
-			DynamicNodeSettings->OnUserRemoveDynamicInputPin(PCGGraphNode->GetPCGNode(), PCGGraphNode->GetPinIndex(InRemovedPin));
+			DynamicNodeSettings->OnUserAddDynamicInputPin();
+			return;
+		}
+	}
+
+	if (IPCGDynamicPinsProvider* Interface = GetDynamicPinsInterface())
+	{
+		if (FPCGDynamicPinContainer* Container = Interface->GetMutableDynamicPinContainer(Direction))
+		{
+			const FText TransactionDesc = (Direction == EPCGPinDirection::Input)
+				? LOCTEXT("PCGEditorUserAddDynamicInputPinInterface", "Add Input Pin")
+				: LOCTEXT("PCGEditorUserAddDynamicOutputPinInterface", "Add Output Pin");
+			const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, TransactionDesc, Settings);
+			Settings->Modify();
+			Container->AddPin(Interface->CreateDefaultDynamicPin(Direction));
+			Settings->OnSettingsChangedDelegate.Broadcast(Settings, EPCGChangeType::Node | EPCGChangeType::Settings);
+		}
+	}
+}
+
+bool UPCGEditorGraphNodeBase::CanUserRemoveDynamicPin(UEdGraphPin* InPinToRemove, EPCGPinDirection Direction) const
+{
+	check(PCGNode && InPinToRemove);
+	UPCGSettings* Settings = PCGNode->GetSettings();
+
+	if (Direction == EPCGPinDirection::Input)
+	{
+		// @todo_pcg: To be removed with UPCGSettingsWithDynamicInputs when deprecated.
+		if (UPCGSettingsWithDynamicInputs* DynamicNodeSettings = Cast<UPCGSettingsWithDynamicInputs>(Settings))
+		{
+			const UPCGEditorGraphNodeBase* PCGGraphNode = CastChecked<const UPCGEditorGraphNodeBase>(InPinToRemove->GetOwningNode());
+			return DynamicNodeSettings->CanUserRemoveDynamicInputPin(PCGGraphNode->GetPinIndex(InPinToRemove));
+		}
+	}
+
+	// New interface path
+	if (const IPCGDynamicPinsProvider* Interface = GetDynamicPinsInterface())
+	{
+		if (const FPCGDynamicPinContainer* Container = Interface->GetDynamicPinContainer(Direction))
+		{
+			return Container->CanRemovePin(Container->FindPinIndex(InPinToRemove->PinName));
+		}
+	}
+
+	return false;
+}
+
+void UPCGEditorGraphNodeBase::OnUserRemoveDynamicPin(UEdGraphPin* InRemovedPin, EPCGPinDirection Direction)
+{
+	check(PCGNode && InRemovedPin);
+	UPCGSettings* Settings = PCGNode->GetSettings();
+
+	if (Direction == EPCGPinDirection::Input)
+	{
+		// @todo_pcg: To be removed with UPCGSettingsWithDynamicInputs when deprecated.
+		if (UPCGSettingsWithDynamicInputs* DynamicNodeSettings = Cast<UPCGSettingsWithDynamicInputs>(Settings))
+		{
+			if (UPCGEditorGraphNodeBase* PCGGraphNode = Cast<UPCGEditorGraphNodeBase>(InRemovedPin->GetOwningNode()))
+			{
+				const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorUserRemoveDynamicInputPin", "Remove Source Pin"), DynamicNodeSettings);
+				DynamicNodeSettings->Modify();
+				DynamicNodeSettings->OnUserRemoveDynamicInputPin(PCGGraphNode->GetPCGNode(), PCGGraphNode->GetPinIndex(InRemovedPin));
+			}
+			return;
+		}
+	}
+
+	if (IPCGDynamicPinsProvider* Interface = GetDynamicPinsInterface())
+	{
+		if (FPCGDynamicPinContainer* Container = Interface->GetMutableDynamicPinContainer(Direction))
+		{
+			const int32 Index = Container->FindPinIndex(InRemovedPin->PinName);
+			if (Index != INDEX_NONE)
+			{
+				const FText TransactionDesc = (Direction == EPCGPinDirection::Input)
+					? LOCTEXT("PCGEditorUserRemoveDynamicInputPinInterface", "Remove Input Pin")
+					: LOCTEXT("PCGEditorUserRemoveDynamicOutputPinInterface", "Remove Output Pin");
+				const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, TransactionDesc, Settings);
+				Settings->Modify();
+				const EPCGChangeType ChangeType = Container->RemovePin(Index, PCGNode, Direction);
+				Settings->OnSettingsChangedDelegate.Broadcast(Settings, ChangeType);
+			}
+		}
+	}
+}
+
+bool UPCGEditorGraphNodeBase::CanUserRenameDynamicPin(UEdGraphPin* InPin) const
+{
+	if (!PCGNode || !InPin)
+	{
+		return false;
+	}
+
+	const IPCGDynamicPinsProvider* Interface = GetDynamicPinsInterface();
+	if (!Interface)
+	{
+		return false;
+	}
+
+	const EPCGPinDirection Direction = (InPin->Direction == EGPD_Input) ? EPCGPinDirection::Input : EPCGPinDirection::Output;
+
+	if (!Interface->CanUserRenameDynamicPin(Direction))
+	{
+		return false;
+	}
+
+	if (const FPCGDynamicPinContainer* Container = Interface->GetDynamicPinContainer(Direction))
+	{
+		return Container->ContainsPin(InPin->PinName);
+	}
+
+	return false;
+}
+
+void UPCGEditorGraphNodeBase::OnUserRenameDynamicPin(UEdGraphPin* InPin, FName NewLabel)
+{
+	check(PCGNode && InPin);
+
+	if (IPCGDynamicPinsProvider* Interface = GetDynamicPinsInterface())
+	{
+		const EPCGPinDirection Direction = (InPin->Direction == EGPD_Input) ? EPCGPinDirection::Input : EPCGPinDirection::Output;
+
+		if (FPCGDynamicPinContainer* Container = Interface->GetMutableDynamicPinContainer(Direction))
+		{
+			const FName PreviousName = InPin->PinName;
+			const int32 Index = Container->FindPinIndex(PreviousName);
+			if (Index != INDEX_NONE)
+			{
+				UPCGSettings* Settings = PCGNode->GetSettings();
+				const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorUserRenameDynamicPin", "Rename Pin"), Settings);
+				Settings->Modify();
+				const EPCGChangeType ChangeType = Container->RenamePin(Index, NewLabel, PCGNode, Direction);
+				if (ChangeType != EPCGChangeType::None)
+				{
+					Interface->OnPinRenamed(PreviousName, NewLabel, Direction);
+					Settings->OnSettingsChangedDelegate.Broadcast(Settings, ChangeType);
+				}
+			}
 		}
 	}
 }
@@ -1578,7 +1753,7 @@ void UPCGEditorGraphNodeBase::CreatePins(const TArray<UPCGPin*>& InInputPins, co
 			continue;
 		}
 
-		UEdGraphPin* Pin = CreatePin(EEdGraphPinDirection::EGPD_Input, GetPinType(InputPin), InputPin->Properties.Label);
+		UEdGraphPin* Pin = CreatePin(EGPD_Input, GetPinType(InputPin), InputPin->Properties.Label);
 		Pin->PinFriendlyName = GetPinFriendlyName(InputPin);
 		Pin->bAdvancedView = InputPin->Properties.IsAdvancedPin() && !IsPinDefaultValueActivated(InputPin->Properties.Label);
 		bHasAdvancedPin |= Pin->bAdvancedView;
@@ -1591,7 +1766,7 @@ void UPCGEditorGraphNodeBase::CreatePins(const TArray<UPCGPin*>& InInputPins, co
 			continue;
 		}
 
-		UEdGraphPin* Pin = CreatePin(EEdGraphPinDirection::EGPD_Output, GetPinType(OutputPin), OutputPin->Properties.Label);
+		UEdGraphPin* Pin = CreatePin(EGPD_Output, GetPinType(OutputPin), OutputPin->Properties.Label);
 		Pin->PinFriendlyName = GetPinFriendlyName(OutputPin);
 		Pin->bAdvancedView = OutputPin->Properties.IsAdvancedPin() && !IsPinDefaultValueActivated(OutputPin->Properties.Label);
 		bHasAdvancedPin |= Pin->bAdvancedView;
@@ -1625,6 +1800,21 @@ FText UPCGEditorGraphNodeBase::GetPinFriendlyName(const UPCGPin* InPin) const
 			if (Param)
 			{
 				return Param->GetDisplayPropertyPathText();
+			}
+		}
+	}
+
+	if (const IPCGDynamicPinsProvider* Interface = GetDynamicPinsInterface())
+	{
+		const EPCGPinDirection Direction = InPin->IsOutputPin() ? EPCGPinDirection::Output : EPCGPinDirection::Input;
+		if (Interface->CanUserRenameDynamicPin(Direction))
+		{
+			if (const FPCGDynamicPinContainer* Container = Interface->GetDynamicPinContainer(Direction))
+			{
+				if (Container->PinProperties.ContainsByPredicate([&InPin](const FPCGPinProperties& Props) { return Props.Label == InPin->Properties.Label; }))
+				{
+					return FText::FromName(InPin->Properties.Label);
+				}
 			}
 		}
 	}
