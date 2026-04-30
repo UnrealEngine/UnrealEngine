@@ -20,7 +20,7 @@ void computeImageFeatures(const std::vector<Eigen::MatrixX<real_t>>& images,
         Eigen::MatrixX<real_t> imageClahe = calib::rfm::applyClahe(image, 12);
 
         Eigen::MatrixX<real_t> kptsMatrix, desc;
-        calib::rfm::featureDetection(imageClahe, kptsMatrix, desc, ptsNumThreshold);
+        calib::rfm::featureDetection(imageClahe, kptsMatrix, desc, ptsNumThreshold, appData.getFeatureDetectorType());
 
         kptsMatrices.push_back(kptsMatrix);
         descriptors.push_back(desc);

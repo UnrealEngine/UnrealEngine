@@ -987,8 +987,14 @@ DiffData<T> RigLogic<T>::EvaluateJoints(const DiffData<T>& psdControls, int lod)
     JacobianConstPtr<T> Jacobian;
 
 
+    const int stride = m->withJointScaling ? 9 : 6;
     for (const auto& [drivingJointIndex, mapping] : m->driverJointControls.Mappings())
     {
+        const int rotBase = drivingJointIndex * stride + 3;
+        if (rotBase + 2 >= output.size())
+        {
+            CARBON_CRITICAL("RigLogic::EvaluateJoints(): driver joint index {} out of bounds (output size {})", drivingJointIndex, output.size());
+        }
         const float x = static_cast<float>(psdControls.Value()[mapping.rawX]);
         const float y = static_cast<float>(psdControls.Value()[mapping.rawY]);
         const float z = static_cast<float>(psdControls.Value()[mapping.rawZ]);
@@ -998,10 +1004,10 @@ DiffData<T> RigLogic<T>::EvaluateJoints(const DiffData<T>& psdControls, int lod)
         {
             w = 1.0f;
         }
-        const auto euler = tdm::quat<float>(x, y, z, w).normalize().euler<tdm::rot_seq::zyx>(tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
-        output[drivingJointIndex * (m->withJointScaling ? 9 : 6) + 3] = euler[0].value;
-        output[drivingJointIndex * (m->withJointScaling ? 9 : 6) + 4] = euler[1].value;
-        output[drivingJointIndex * (m->withJointScaling ? 9 : 6) + 5] = euler[2].value;
+        const auto euler = tdm::quat<float>(x, y, z, w).normalize().euler<tdm::rot_seq::xyz>(tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
+        output[rotBase + 0] = euler[0].value;
+        output[rotBase + 1] = euler[1].value;
+        output[rotBase + 2] = euler[2].value;
     }
 
     if (psdControls.HasJacobian())
@@ -1026,7 +1032,7 @@ DiffData<T> RigLogic<T>::EvaluateJoints(const DiffData<T>& psdControls, int lod)
             {
                 for (auto j = 0; j < 4; j++)
                 {
-                    auto row = drivingJointIndex * (m->withJointScaling ? 9 : 6) + 3 + i;
+                    auto row = drivingJointIndex * stride + 3 + i;
                     auto col = mappingQ[j];
                     jointMatrix.coeffRef(row, col) = quaternionJ(i, j);
                 }
@@ -1163,15 +1169,24 @@ std::vector<std::tuple<int, int, Eigen::VectorX<T>>> RigLogic<T>::GetAllExpressi
     // push all combinations (excluding those that depend expressions that depend on rgb/ml controls)
     for (int k = 0; k < int(m->psdToRawMap.outerSize()); ++k)
     {
-        Eigen::VectorX<T> rawControls = Eigen::Vector<T, -1>::Zero(m->rawControlCount);
+        // Allocate at totalControlCount size so EvaluateJoints receives a correctly-sized vector.
+        // Only the raw-control portion [0, rawControlCount) is populated; the rest stays zero.
+        Eigen::VectorX<T> rawControls = Eigen::Vector<T, -1>::Zero(m->totalControlCount);
         int controlCount = 0;
         bool valid = true;
         for (typename SparseMatrix<T>::InnerIterator it(m->psdToRawMap, k); it; ++it)
         {
-            if (it.col() < (int)rawControls.size())
+            if (it.col() < m->rawControlCount)
             {
-                rawControls[it.col()] = T(1) / it.value();
-                controlCount++;
+                if (it.value() == T(0))
+                {
+                    valid = false;
+                }
+                else
+                {
+                    rawControls[it.col()] = T(1) / it.value();
+                    controlCount++;
+                }
             }
             else
             {

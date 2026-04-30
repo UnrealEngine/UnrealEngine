@@ -30,11 +30,13 @@ std::vector<Match> featureMatching(const Eigen::MatrixX<real_t>& descriptor1,
                                    const MetaShapeCamera<real_t>& pairCamera,
                                    real_t ratioThreshold,
                                    int& currMaxId,
-                                   int offset);
+                                   int offset,
+                                   int featureDetectorType = 0);  // 0 = SlowPrecise (SIFT), 1 = FastLessPrecise (AKAZE)
 void featureDetection(const Eigen::MatrixX<real_t>& img,
                       Eigen::MatrixX<real_t>& kptsMatrix,
                       Eigen::MatrixX<real_t>& desc,
-                      size_t ptsNumThreshold = 200000);
+                      size_t ptsNumThreshold = 200000,
+                      int featureDetectorType = 0);  // 0 = SlowPrecise (SIFT), 1 = FastLessPrecise (AKAZE)
 Eigen::Vector3<real_t> triangulateMatch(const MetaShapeCamera<real_t>& leftCamera,
                                         const MetaShapeCamera<real_t>& rightCamera,
                                         const Eigen::MatrixX<real_t>& leftPt,
