@@ -242,7 +242,7 @@ namespace UE
 				for (const auto& Pair : InSceneCapturesPerPass)
 				{
 					const TWeakObjectPtr<const UCompositePassBase>& Pass = Pair.Key;
-					if (Pass.IsValid() && Pass->GetIsEnabled())
+					if (Pass.IsValid() && Pass->GetIsActive())
 					{
 						for (const TObjectPtr<UCompositeSceneCapture2DComponent>& SceneCapture : Pair.Value.Components)
 						{
