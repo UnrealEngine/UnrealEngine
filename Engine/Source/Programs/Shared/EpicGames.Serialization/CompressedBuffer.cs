@@ -324,20 +324,30 @@ namespace EpicGames.Serialization
 		/// <param name="compressionLevel">The Oodle compression level.</param>
 		/// <param name="rawContents">The uncompressed content you wish to compress.</param>
 		/// <returns>The iohash of the uncompressed content.</returns>
-		public static IoHash CompressContent(Stream s, OodleCompressorType method, OodleCompressionLevel compressionLevel, byte[] rawContents)
+		public static IoHash CompressContent(Stream s, OodleCompressorType method, OodleCompressionLevel compressionLevel, byte[] rawContents) =>
+			CompressContent(s, method, compressionLevel, rawContents.AsMemory());
+
+		/// <summary>
+		/// Compress a stream into a compressed buffer stream.
+		/// </summary>
+		/// <param name="s">The stream to write the compressed content into.</param>
+		/// <param name="method">Which Oodle compressor method to use.</param>
+		/// <param name="compressionLevel">The Oodle compression level.</param>
+		/// <param name="rawContents">The uncompressed content you wish to compress.</param>
+		/// <returns>The iohash of the uncompressed content.</returns>
+		public static IoHash CompressContent(Stream s, OodleCompressorType method, OodleCompressionLevel compressionLevel, ReadOnlyMemory<byte> rawContents)
 		{
 			const long DefaultBlockSize = 256 * 1024;
 			long blockSize = DefaultBlockSize;
-			long blockCount = (rawContents.LongLength + blockSize - 1) / blockSize;
-			Span<byte> contentsSpan = new(rawContents);
-			List<byte[]> blocks = [];
+			long blockCount = (rawContents.Length + blockSize - 1) / blockSize;
+			List<ReadOnlyMemory<byte>> blocks = [];
 
 			for (int i = 0; i < blockCount; i++)
 			{
 				int rawBlockSize = Math.Min(rawContents.Length - (i * (int)blockSize), (int)blockSize);
-				Span<byte> bufferToCompress = contentsSpan.Slice((int)(i * blockSize), rawBlockSize);
+				ReadOnlyMemory<byte> bufferToCompress = rawContents.Slice((int)(i * blockSize), rawBlockSize);
 
-				blocks.Add(bufferToCompress.ToArray());
+				blocks.Add(bufferToCompress);
 			}
 
 			return CompressContent(s, method, compressionLevel, blocks, blockSize);
@@ -380,7 +390,20 @@ namespace EpicGames.Serialization
 		/// The last block may be that size or less.</param>
 		/// <param name="blockSize">The size of all binary blocks but the last, and the upper bound size for the last block.</param>
 		/// <returns>The iohash of the uncompressed content.</returns>
-		public static IoHash CompressContent(Stream s, OodleCompressorType method, OodleCompressionLevel compressionLevel, List<byte[]> blocks, long blockSize)
+		public static IoHash CompressContent(Stream s, OodleCompressorType method, OodleCompressionLevel compressionLevel, List<byte[]> blocks, long blockSize) =>
+			CompressContent(s, method, compressionLevel, [.. blocks.Select(x => x.AsMemory())], blockSize);
+
+		/// <summary>
+		/// Compress a stream into a compressed buffer stream
+		/// </summary>
+		/// <param name="s">The stream to write the compressed content into.</param>
+		/// <param name="method">Which Oodle compressor method to use.</param>
+		/// <param name="compressionLevel">The Oodle compression level.</param>
+		/// <param name="blocks">A list of binary blocks, the first N-1 of which should be <paramref name="blockSize"/> bytes.
+		/// The last block may be that size or less.</param>
+		/// <param name="blockSize">The size of all binary blocks but the last, and the upper bound size for the last block.</param>
+		/// <returns>The iohash of the uncompressed content.</returns>
+		public static IoHash CompressContent(Stream s, OodleCompressorType method, OodleCompressionLevel compressionLevel, List<ReadOnlyMemory<byte>> blocks, long blockSize)
 		{
 			long blockCount = blocks.Count;
 
@@ -389,17 +412,17 @@ namespace EpicGames.Serialization
 			List<byte[]> compressedBlocks = [];
 			using Hasher hasher = Hasher.New();
 
-			ulong uncompressedContentLength = (ulong)blocks.Sum(b => b.LongLength);
+			ulong uncompressedContentLength = (ulong)blocks.Sum(b => (long)b.Length);
 
 			ulong compressedContentLength = CompressedBufferHeader.HeaderLength;
 			for (int i = 0; i < blockCount; i++)
 			{
 				int rawBlockSize = blocks[i].Length;
-				byte[] bufferToCompress = blocks[i];
-				hasher.UpdateWithJoin(new ReadOnlySpan<byte>(bufferToCompress, 0, rawBlockSize));
+				ReadOnlyMemory<byte> bufferToCompress = blocks[i];
+				hasher.UpdateWithJoin(bufferToCompress.Span);
 				int maxSize = Oodle.MaximumOutputSize(method, rawBlockSize);
 				byte[] compressedBlock = new byte[maxSize];
-				long encodedSize = Oodle.Compress(method, bufferToCompress, compressedBlock, compressionLevel);
+				long encodedSize = Oodle.Compress(method, bufferToCompress.Span, compressedBlock, compressionLevel);
 
 				if (encodedSize == 0)
 				{
