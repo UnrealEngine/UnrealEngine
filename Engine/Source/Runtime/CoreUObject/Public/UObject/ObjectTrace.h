@@ -27,6 +27,7 @@ enum class EUObjectTraceFlags : uint32
 {
 	None = 0,
 	IncludeTotalResourceSizes = 1 << 0,
+	IncludePackageTotalResourceSizes = 1 << 1,
 };
 
 class FUObjectTrace
