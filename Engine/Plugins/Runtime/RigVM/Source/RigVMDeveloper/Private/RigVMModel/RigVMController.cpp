@@ -20154,7 +20154,13 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 	for (int32 Index = NodeData.PreviousPinsToRemove.Num() - 1; Index >= 0; Index--)
 	{
 		const FString& PinPath = NodeData.PreviousPinInfos.GetPinPath(NodeData.PreviousPinsToRemove[Index]);
-		if (URigVMPin* Pin = InNode->FindPin(PinPath))
+		URigVMPin* Pin = InNode->FindPin(PinPath);
+		if (Pin == nullptr)
+		{
+			const FString OrphanedPinPath = FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *PinPath);
+			Pin = InNode->FindPin(OrphanedPinPath);
+		}
+		if (Pin)
 		{
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
 			UE_LOGF(LogRigVMDeveloper, Display, "Removing pin '%ls'.", *PinPath);
@@ -20171,6 +20177,11 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 		if (URigVMPin::SplitPinPathAtEnd(PinPath, ParentPinPath, PinName))
 		{
 			OuterForPin = InNode->FindPin(ParentPinPath);
+			if (OuterForPin == nullptr)
+			{
+				const FString OrphanedParentPinPath = FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *ParentPinPath);
+				OuterForPin = InNode->FindPin(OrphanedParentPinPath);
+			}
 		}
 
 		CreatePinFromPinInfo(Registry, NodeData.PreviousPinInfos, NodeData.NewPinInfos[NodeData.NewPinsToAdd[Index]], PinPath, OuterForPin);

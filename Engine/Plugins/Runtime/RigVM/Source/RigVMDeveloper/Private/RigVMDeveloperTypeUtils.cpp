@@ -485,6 +485,11 @@ bool RigVMTypeUtils::AreCompatible(const FEdGraphPinType& InTypeA, const FEdGrap
 	// also check if there's a cast available for the type
 	const TRigVMTypeIndex TypeIndexA = TypeIndexFromPinType(SubPinTypeA);
 	const TRigVMTypeIndex TypeIndexB = TypeIndexFromPinType(SubPinTypeB);
+	if (TypeIndexA == TypeIndexB)
+	{
+		return true;
+	}
+	
 	const TArray<TRigVMTypeIndex>& AvailableCasts = GetAvailableCasts(TypeIndexA, true);
 	return AvailableCasts.Contains(TypeIndexB);
  }
