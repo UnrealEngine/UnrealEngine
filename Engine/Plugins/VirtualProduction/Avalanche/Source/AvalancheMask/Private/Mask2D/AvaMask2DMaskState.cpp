@@ -23,9 +23,15 @@ void FAvaMask2DMaskState::Apply(UMaterialInstanceDynamic* InMaterial) const
 	InMaterial->BlendMode = UE::AvaMask::Internal::GetTargetBlendMode(MaterialParameters.BlendMode, InMaterial->BlendMode);
 
 #if WITH_EDITOR
+	UMaterialFunctionInterface* OutputProcessorFunction = OutputProcessor;
+	if (!OutputProcessorFunction)
+	{
+		OutputProcessorFunction = GetMutableDefault<UAvaMaskSettings>()->GetMaterialFunction();
+	}
+
 	if (UDynamicMaterialInstance* MaterialDesigner = Cast<UDynamicMaterialInstance>(InMaterial))
 	{
-		UE::AvaMask::Internal::SetOutputProcessor(MaterialDesigner, OutputProcessor, InMaterial->BlendMode);
+		UE::AvaMask::Internal::SetOutputProcessor(MaterialDesigner, OutputProcessorFunction, InMaterial->BlendMode);
 	}
 #endif
 
