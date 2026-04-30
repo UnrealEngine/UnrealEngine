@@ -2958,6 +2958,9 @@ protected:
 
 	uint32 GetGameThreadCompilingShaderMapId() const { return GameThreadCompilingShaderMapId; }
 
+	/** Removes this from the compiling shader map's dependency list and clears GameThreadCompilingShaderMapId. */
+	bool ReleaseGameThreadCompilingShaderMap();
+
 	/**
 	 * Checks that no pre-compilation errors have been detected and if so it reports them using specified compiler.
 	 * @return whether no errors occurred.
@@ -3030,9 +3033,6 @@ protected:
 	bool AllowPixelDepthOffset() const { return bAllowPixelDepthOffset; }
 	
 private:
-#if WITH_EDITOR
-	bool ReleaseGameThreadCompilingShaderMap();
-#endif
 	void ReleaseRenderThreadCompilingShaderMap();
 
 #if WITH_EDITOR

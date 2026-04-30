@@ -1779,8 +1779,26 @@ void FMaterialResource::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	FMaterial::AddReferencedObjects(Collector);
 
+	UMaterial* OldMaterial = Material;
+	UMaterialInstance* OldMaterialInstance = MaterialInstance;
+
 	Collector.AddStableReference(&Material);
 	Collector.AddStableReference(&MaterialInstance);
+
+#if WITH_EDITOR
+	// ObjectTools::ForceReplaceReferences runs an FArchiveReplaceObjectRef variant that mutates the pointers above
+	// in place before the per-object PostEditChangeProperty pass. If we are still listed in CompilingMaterialDependencies,
+	// the next shader-compile pump (e.g. triggered by a co-deleted UStaticMesh's PostEditChange) would dereference
+	// a dead pointer. Detach here, instead of waiting for UMaterial::PrepareDestroy_GameThread which runs too late.
+	const bool bReplaced =
+		(OldMaterial != nullptr && OldMaterial != Material) ||
+		(OldMaterialInstance != nullptr && OldMaterialInstance != MaterialInstance);
+	if (bReplaced)
+	{
+		check(IsInGameThread());
+		ReleaseGameThreadCompilingShaderMap();
+	}
+#endif // WITH_EDITOR
 }
 
 bool FMaterialResource::GetAllowDevelopmentShaderCompile()const
