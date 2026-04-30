@@ -20,6 +20,13 @@ static TAutoConsoleVariable<int32> CVarVEUVDebugCaptureEnabled(
 	ECVF_Default
 );
 
+static TAutoConsoleVariable<int32> CVarVEUVDebugSnapshotsEnabled(
+	TEXT("VEUV.Debug.SnapshotsEnabled"),
+	0,
+	TEXT("When enabled, VEUV captures per-iteration UV snapshots for playback in the debug panel"),
+	ECVF_Default
+);
+
 static TAutoConsoleVariable<int32> CVarVEUVProfileIterations(
 	TEXT("VEUV.Profile.Iterations"),
 	1,
@@ -343,6 +350,7 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const FVEUVConfig& 
 	if (CVarVEUVDebugCaptureEnabled->GetBool())
 	{
 		Capture = MakeShared<VEUV::FDebugCapture>();
+		Capture->bWithSnapshots = CVarVEUVDebugSnapshotsEnabled->GetBool();
 	}
 	
 	// Convert the mesh to Eigen typing
@@ -394,7 +402,7 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const FVEUVConfig& 
 	{
 		// Pre-condition the solution for injectivity, much easier to optimize for in isolation
 		Result.Stats.GlobalField10Iterations = VEUV::FSolver::SolveGlobalFieldR10(
-			Grid, SolveContext, 
+			Grid, SolveContext, SplitMesh,
 			Config.Solver.GlobalIterations,
 			Capture
 		);
@@ -403,7 +411,8 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const FVEUVConfig& 
 		// Now that we have a good base, do R9ab, we don't need to force injectivity yet
 		Result.Stats.GlobalField9Iterations = VEUV::FSolver::SolveGlobalFieldR9AB(
 			Grid, SolveContext, 
-			AdamSnapshot, Config.Solver.GlobalIterations,
+			AdamSnapshot, SplitMesh,
+			Config.Solver.GlobalIterations,
 			true, false, 
 			Capture
 		);
@@ -426,7 +435,8 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const FVEUVConfig& 
 		{
 			Result.Stats.ChartRefinementIterations += VEUV::FSolver::SolveGlobalFieldR9AB(
 				Grid, Chart, 
-				AdamSnapshot, RefinementIterations,
+				AdamSnapshot, SplitMesh,
+				RefinementIterations,
 				false, Config.Solver.bChartRefinementForceInjectivity,
 				Capture
 			);
