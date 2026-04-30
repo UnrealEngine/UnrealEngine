@@ -492,6 +492,16 @@ TSharedPtr<FJsonValue> VOptionType::ToJSONImpl(FRunningContext Context, EValueJS
 	{
 		return nullptr;
 	}
+	if (Format == EValueJSONFormat::Persona)
+	{
+		const TSharedPtr<FJsonObject>* InnerObject = nullptr;
+		if (!Value->TryGetObject(InnerObject) || !InnerObject || !InnerObject->IsValid())
+		{
+			return nullptr;
+		}
+		(*InnerObject)->SetBoolField(Persona::NullableString, true);
+		return Value;
+	}
 	TArray<TSharedPtr<FJsonValue>> Options;
 	Options.Reserve(2);
 	TSharedRef<FJsonObject> False = MakeShared<FJsonObject>();
@@ -513,6 +523,19 @@ VValue VOptionType::FromJSONImpl(FRunningContext Context, const FJsonValue& Json
 	if (VValue Result = Callback(Context, JsonValue, *this))
 	{
 		return Result;
+	}
+	if (Format == EValueJSONFormat::Persona)
+	{
+		if (JsonValue.Type == EJson::Null)
+		{
+			return GlobalFalse();
+		}
+		VValue Value = ValueType.Get().FromJSON(Context, JsonValue, Format, Callback);
+		if (!Value)
+		{
+			return VValue();
+		}
+		return VOption::New(Context, Value);
 	}
 	bool BoolValue;
 	if (JsonValue.TryGetBool(BoolValue))
