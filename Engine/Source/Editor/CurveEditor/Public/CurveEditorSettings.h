@@ -229,12 +229,21 @@ public:
 	/** Sets whether or not scrubbing time hot key starts from cursor. */
 	UE_API void SetScrubTimeStartFromCursor(bool bInValue);
 
+	/** Gets whether middle mouse button adds a keyframe in the curve editor. */
+	UE_API bool GetMiddleMouseButtonAddsKey() const;
+	/** Sets whether middle mouse button adds a keyframe in the curve editor. */
+	UE_API void SetMiddleMouseButtonAddsKey(bool bInValue);
+
 protected:
 
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
 	ECurveEditorPanningMouseButton PanningMouseButton;
+
+	/** When enabled, clicking middle mouse button on a curve adds a keyframe at that position */
+	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
+	bool bMiddleMouseButtonAddsKey;
 
 	UPROPERTY( config, EditAnywhere, Category="Curve Editor" )
 	bool bAutoFrameCurveEditor;

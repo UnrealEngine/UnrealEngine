@@ -1632,7 +1632,7 @@ FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometr
 			const bool bKeyAlreadyExists = HitPoint(MousePixel).IsSet();
 
 			FCurveModel* CurveToAddTo = CurveEditor->FindCurve(HoveredCurve.GetValue());
-			if (CurveToAddTo && !CurveToAddTo->IsReadOnly() && !bDraggingKeys && !bKeyAlreadyExists)
+			if (CurveToAddTo && !CurveToAddTo->IsReadOnly() && !bDraggingKeys && !bKeyAlreadyExists && CurveEditor->GetSettings()->GetMiddleMouseButtonAddsKey())
 			{
 				// Selection and key change should be part of same undo / redo op.
 				RootTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("InsertAndMove", "Insert and Move Key"));

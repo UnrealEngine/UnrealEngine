@@ -22,6 +22,7 @@ UCurveEditorSettings::UCurveEditorSettings()
 	bSnapTimeToSelection = false;
 	bScrubTimeStartFromCursor = true;
 	bCubicAddKeyPrefersUserTangent = false;
+	bMiddleMouseButtonAddsKey = true;
 
 	SelectionColor = FLinearColor::White;
 	ParentSpaceCustomColor = FLinearColor(.93, .31, .19); //pastel orange
@@ -395,6 +396,20 @@ void UCurveEditorSettings::SetScrubTimeStartFromCursor(bool bInValue)
 	if (bScrubTimeStartFromCursor != bInValue)
 	{
 		bScrubTimeStartFromCursor = bInValue;
+		SaveConfig();
+	}
+}
+
+bool UCurveEditorSettings::GetMiddleMouseButtonAddsKey() const
+{
+	return bMiddleMouseButtonAddsKey;
+}
+
+void UCurveEditorSettings::SetMiddleMouseButtonAddsKey(bool bInValue)
+{
+	if (bMiddleMouseButtonAddsKey != bInValue)
+	{
+		bMiddleMouseButtonAddsKey = bInValue;
 		SaveConfig();
 	}
 }
