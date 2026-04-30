@@ -12,6 +12,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Sorting/NaturalSortKey.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerLabelWidget)
 
@@ -43,7 +44,13 @@ namespace UE::Editor::DataStorage
 		const FTypedElementLabelColumn* RightLabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Right);
 		if (LeftLabelColumn && RightLabelColumn)
 		{
-			return LeftLabelColumn->Label.Compare(RightLabelColumn->Label);
+			// Compare using the same encoded key that CalculatePrefix emits so the
+			// HybridSort's prefix buckets and comparator tiebreaker stay consistent.
+			// Must use CompareNaturalSortKeys (not FString::Compare) because the encoded
+			// key contains embedded 0x0000 TCHARs that would truncate strcmp-based compares.
+			return CompareNaturalSortKeys(
+				BuildNaturalSortKey(LeftLabelColumn->Label),
+				BuildNaturalSortKey(RightLabelColumn->Label));
 		}
 		
 		return 0;
@@ -53,7 +60,8 @@ namespace UE::Editor::DataStorage
 	{
 		if (const FTypedElementLabelColumn* LabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Row))
 		{
-			return CreateSortPrefix(ByteIndex, GetTypeInfoPriorityForRow(Storage, Row), TSortStringView(FSortCaseSensitive{}, LabelColumn->Label));
+			const FString SortKey = BuildNaturalSortKey(LabelColumn->Label);
+			return CreateSortPrefix(ByteIndex, GetTypeInfoPriorityForRow(Storage, Row), TSortStringView(FSortCaseSensitive{}, SortKey));
 		}
 		return CreateSortPrefix(ByteIndex, -1);
 	}
