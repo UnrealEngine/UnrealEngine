@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
@@ -92,6 +93,36 @@ namespace EpicGames.UHT.Types
 				if (metaData != null && inner.PropertyFlags.HasAnyFlags(EPropertyFlags.PersistentInstance))
 				{
 					inner.MetaData.Add(metaData);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Propagate an inner property's metadata (usually the value property).  
+		/// This is needed in some cases such as Verse class types where they add
+		/// metadata to the value property.  This also handles conversion of 
+		/// NativeConst to NativeConstTemplateArg.
+		/// </summary>
+		/// <param name="inner">Inner property</param>
+		/// <param name="propagateNativeConst">If set, perform NativeConst propagation</param>
+		protected void PropagateMetaDataFromInner(UhtProperty inner, bool propagateNativeConst)
+		{
+			foreach (KeyValuePair<UhtMetaDataKey, string> kvp in inner.MetaData.Dictionary)
+			{
+				if (kvp.Key == new UhtMetaDataKey(UhtNames.NativeConst))
+				{
+					if (propagateNativeConst)
+					{
+						MetaData.Add(UhtNames.NativeConstTemplateArg, "");
+					}
+				}
+				else if (kvp.Key == new UhtMetaDataKey(UhtNames.NativeConstTemplateArg))
+				{
+					// Don't propagate
+				}
+				else
+				{
+					MetaData.Add(kvp.Key.Name, kvp.Key.Index, kvp.Value);
 				}
 			}
 		}

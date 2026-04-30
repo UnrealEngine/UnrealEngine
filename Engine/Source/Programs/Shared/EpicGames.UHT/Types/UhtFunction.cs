@@ -620,48 +620,43 @@ namespace EpicGames.UHT.Types
 			builder.Append(VerseName);
 			if (!parameterProperties.IsEmpty)
 			{
-				bool needsWhereClause = false;
-				bool isFirst = true;
+				UhtVerseWhereCollection wheres = new();
+				string prefix = String.Empty;
 				builder.Append('(');
 				foreach (UhtType type in parameterProperties.Span)
 				{
 					if (type is UhtProperty property)
 					{
-						if (!isFirst)
-						{
-							builder.Append(',');
-						}
-						builder.Append(':').AppendPropertyVerseMangledType(property);
+						builder.Append(prefix).Append(':').AppendPropertyVerseMangledType(property);
 						if (property.DefaultValueTokens != null || property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseDefaultValue))
 						{
 							builder.Append(" = ...");
 						}
-						isFirst = false;
-						if (!needsWhereClause)
-						{
-							needsWhereClause = type is UhtObjectPropertyBase objectProperty && objectProperty.CppForm.NeedsWhereClause();
-						}
+						prefix = ",";
+						CollectVerseWhereIdentifiers(property, ref wheres, false);
 					}
 				}
 
-				if (needsWhereClause)
+				if (wheres.Identifiers is not null)
 				{
-					isFirst = true;
-					builder.Append(" where");
-					foreach (UhtType type in parameterProperties.Span)
+					prefix = " where ";
+					foreach (string identifier in wheres.Identifiers)
 					{
-						if (type is UhtObjectPropertyBase objectProperty && objectProperty.CppForm.NeedsWhereClause())
-						{
-							if (!isFirst)
-							{
-								builder.Append(',');
-							}
-							builder.Append(' ').Append(objectProperty.SourceName);
-							isFirst = false;
-						}
+						builder.Append(prefix);
+						prefix = ",";
+						builder.Append(identifier);
 					}
 				}
 				builder.Append(')');
+			}
+		}
+
+		private static void CollectVerseWhereIdentifiers(UhtProperty property, ref UhtVerseWhereCollection collection, bool isTemplateArgument)
+		{
+			property.CollectVerseWhereIdentifiers(ref collection, isTemplateArgument);
+			foreach (UhtChildProperty childProperty in property.EnumerateChildProperties(new(property.SourceName), UhtProperty.UhtChildPropertyOrder.Forward))
+			{
+				CollectVerseWhereIdentifiers(childProperty.Property, ref collection, true);
 			}
 		}
 

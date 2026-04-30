@@ -149,6 +149,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
+				case UhtPropertyTextType.VerseFunctionThunkParameterArgType:
 					builder.Append(enumObj.FullyQualifiedSourceName);
 					break;
 

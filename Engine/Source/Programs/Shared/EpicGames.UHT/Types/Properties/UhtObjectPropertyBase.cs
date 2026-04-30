@@ -249,40 +249,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Returns true if this CppForm needs a verse where clause
-		/// </summary>
-		/// <param name="cppForm">The form in question</param>
-		/// <returns>True if the verse name needs a where clause</returns>
-		public static bool NeedsWhereClause(this UhtObjectCppForm cppForm)
-		{
-			switch (cppForm)
-			{
-				case UhtObjectCppForm.NativeObject:
-				case UhtObjectCppForm.NativeClass:
-				case UhtObjectCppForm.TObjectPtrObject:
-				case UhtObjectCppForm.TObjectPtrClass:
-				case UhtObjectCppForm.TSoftObjectPtr:
-				case UhtObjectCppForm.TSoftClassPtr:
-				case UhtObjectCppForm.TInterfaceInstance:
-				case UhtObjectCppForm.TSubclassOf:
-					return false;
-
-				case UhtObjectCppForm.VerseType:
-				case UhtObjectCppForm.VerseSubtype:
-				case UhtObjectCppForm.VerseCastableType:
-				case UhtObjectCppForm.VerseCastableSubtype:
-				case UhtObjectCppForm.VerseConcreteType:
-				case UhtObjectCppForm.VerseConcreteSubtype:
-				case UhtObjectCppForm.VerseCastableConcreteType:
-				case UhtObjectCppForm.VerseCastableConcreteSubtype:
-					return true;
-
-				default:
-					throw new NotImplementedException();
-			}
-		}
-
-		/// <summary>
 		/// Return the params code gen name
 		/// </summary>
 		/// <param name="cppForm"></param>
@@ -560,6 +526,63 @@ namespace EpicGames.UHT.Types
 					throw new NotImplementedException();
 			}
 		}
+
+		/// <summary>
+		/// Based on the cpp form, return the cpp template type
+		/// </summary>
+		/// <param name="cppForm">The form in question</param>
+		public static string GetCppTypeText(this UhtObjectCppForm cppForm)
+		{
+			switch (cppForm)
+			{
+				case UhtObjectCppForm.NativeObject:
+				case UhtObjectCppForm.NativeClass:
+					return String.Empty;
+
+				case UhtObjectCppForm.TObjectPtrObject:
+				case UhtObjectCppForm.TObjectPtrClass:
+					return "TObjectPtr";
+
+				case UhtObjectCppForm.TSoftObjectPtr:
+					return "TSoftObjectPtr";
+
+				case UhtObjectCppForm.TSoftClassPtr:
+					return "TSoftClassPtr";
+
+				case UhtObjectCppForm.TInterfaceInstance:
+					return "TInterfaceInstance";
+
+				case UhtObjectCppForm.VerseType:
+					return "verse::type";
+
+				case UhtObjectCppForm.VerseSubtype:
+					return "verse::subtype";
+
+				case UhtObjectCppForm.VerseCastableType:
+					return "verse::castable_type";
+
+				case UhtObjectCppForm.VerseCastableSubtype:
+					return "verse::castable_subtype";
+
+				case UhtObjectCppForm.VerseConcreteType:
+					return "verse::concrete_type";
+
+				case UhtObjectCppForm.VerseConcreteSubtype:
+					return "verse::concrete_subtype";
+
+				case UhtObjectCppForm.VerseCastableConcreteType:
+					return "verse::castable_concrete_type";
+
+				case UhtObjectCppForm.VerseCastableConcreteSubtype:
+					return "verse::castable_concrete_subtype";
+
+				case UhtObjectCppForm.TSubclassOf:
+					return "TSubclassOf";
+
+				default:
+					throw new NotImplementedException();
+			}
+		}
 	}
 	#endregion
 
@@ -771,24 +794,92 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Any name prefixed with __ must be adjusted for the signature.  This system needs to be replaced so that
+		/// we don't depend on specific argument names.  But this is ok for now.
+		/// </summary>
+		private string VerseSignatureName
+		{
+			get
+			{
+				if (SourceName.StartsWith("__", StringComparison.Ordinal))
+				{
+					return $"__dupe___unnamed_parameter_{SourceName[2..]}";
+				}
+				else
+				{
+					return SourceName;
+				}
+			}
+		}
+
+		/// <summary>
 		/// Append the mangled name for all object types
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="type">Underlying type</param>
+		/// <param name="isTemplateArgument">If true, this is contained within something such as a TMap</param>
+		/// <param name="nonTemplateTypeName">The non-template version of the type</param>
+		/// <param name="templateTypeName">The template version of the type</param>
+		/// <returns></returns>
+		private StringBuilder AppendVerseMangledType(StringBuilder builder, UhtClass type, bool isTemplateArgument, string nonTemplateTypeName, string templateTypeName)
+		{
+			// When generating template argument, we always use the actual type.  However, there are three 
+			// variants which complicate things.
+			if (isTemplateArgument)
+			{
+				if (VerseWhere is not null)
+				{
+					builder.Append($"{templateTypeName}({VerseWhere})");
+				}
+				else if (type.IsVerseField)
+				{
+					builder.Append(templateTypeName).Append('(').AppendVerseScopeAndName(type, UhtVerseNameMode.Default).Append(')');
+				}
+				else
+				{
+					builder.Append(nonTemplateTypeName);
+				}
+			}
+
+			// For non-template types, we always use the variable name.  This is to create a referencable type declaration.  Sadly, 
+			// with the type missing from the signature, there could be conflicts where two functions use the same argument name 
+			// but different types.
+			else
+			{
+				builder.Append(VerseSignatureName);
+			}
+			return builder;
+		}
+
+		/// <summary>
+		/// Append the mangled name for all object types.  This is used when generating a verse function's signature
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="type">Underlying type</param>
+		/// <param name="isTemplateArgument">If true, this is contained within something such as a TMap</param>
 		/// <returns>Builder</returns>
-		protected StringBuilder AppendVerseMangledType(StringBuilder builder, UhtClass type)
+		protected StringBuilder AppendVerseMangledType(StringBuilder builder, UhtClass type, bool isTemplateArgument)
 		{
 			switch (CppForm)
 			{
 				case UhtObjectCppForm.VerseType:
 				case UhtObjectCppForm.VerseSubtype:
+					AppendVerseMangledType(builder, type, isTemplateArgument, "type", "subtype");
+					break;
+
 				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseCastableSubtype:
+					AppendVerseMangledType(builder, type, isTemplateArgument, "castable_type", "castable_subtype");
+					break;
+
 				case UhtObjectCppForm.VerseConcreteType:
 				case UhtObjectCppForm.VerseConcreteSubtype:
+					AppendVerseMangledType(builder, type, isTemplateArgument, "concrete_type", "concrete_subtype");
+					break;
+
 				case UhtObjectCppForm.VerseCastableConcreteType:
 				case UhtObjectCppForm.VerseCastableConcreteSubtype:
-					builder.Append(SourceName);
+					AppendVerseMangledType(builder, type, isTemplateArgument, "castable_concrete_type", "castable_concrete_subtype");
 					break;
 
 				case UhtObjectCppForm.NativeObject:
@@ -842,18 +933,18 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.VerseCastableSubtype:
 				case UhtObjectCppForm.VerseConcreteSubtype:
 				case UhtObjectCppForm.VerseCastableConcreteSubtype:
-					AppendTemplateTypeName(builder).Append('<').Append(ReferencedClass.Namespace.FullSourceName).Append(ReferencedClass.SourceName).Append('>');
+					builder.Append($"{CppForm.GetCppTypeText()}<{ReferencedClass.Namespace.FullSourceName}{ReferencedClass.SourceName}>");
 					break;
 
 				case UhtObjectCppForm.VerseType:
 				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseConcreteType:
 				case UhtObjectCppForm.VerseCastableConcreteType:
-					AppendTemplateTypeName(builder);
+					builder.Append(CppForm.GetCppTypeText());
 					break;
 
 				case UhtObjectCppForm.TInterfaceInstance:
-					AppendTemplateTypeName(builder).Append('<').Append(ReferencedClass.Namespace.FullSourceName).AppendClassSourceNameOrInterfaceProxyName(ReferencedClass).Append('>');
+					builder.Append(CppForm.GetCppTypeText()).Append('<').Append(ReferencedClass.Namespace.FullSourceName).AppendClassSourceNameOrInterfaceProxyName(ReferencedClass).Append('>');
 					break;
 
 				default:
@@ -866,77 +957,43 @@ namespace EpicGames.UHT.Types
 			return builder;
 		}
 
-		/// <summary>
-		/// Append the template declaration name for the given type
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <returns></returns>
-		/// <exception cref="NotImplementedException"></exception>
-		protected StringBuilder AppendTemplateTypeName(StringBuilder builder)
+		/// <inheritdoc/>
+
+		public override void CollectVerseWhereIdentifiers(ref UhtVerseWhereCollection collection, bool isTemplateArgument)
 		{
 			switch (CppForm)
 			{
 				case UhtObjectCppForm.NativeObject:
 				case UhtObjectCppForm.NativeClass:
-					break;
-
 				case UhtObjectCppForm.TObjectPtrObject:
 				case UhtObjectCppForm.TObjectPtrClass:
-					builder.Append("TObjectPtr");
-					break;
-
 				case UhtObjectCppForm.TSoftObjectPtr:
-					builder.Append("TSoftObjectPtr");
-					break;
-
 				case UhtObjectCppForm.TSoftClassPtr:
-					builder.Append("TSoftClassPtr");
-					break;
-
+				case UhtObjectCppForm.TInterfaceInstance:
 				case UhtObjectCppForm.TSubclassOf:
-					builder.Append("TSubclassOf");
 					break;
 
 				case UhtObjectCppForm.VerseType:
-					builder.Append("verse::type");
-					break;
-
 				case UhtObjectCppForm.VerseSubtype:
-					builder.Append("verse::subtype");
-					break;
-
 				case UhtObjectCppForm.VerseCastableType:
-					builder.Append("verse::castable_type");
-					break;
-
 				case UhtObjectCppForm.VerseCastableSubtype:
-					builder.Append("verse::castable_subtype");
-					break;
-
 				case UhtObjectCppForm.VerseConcreteType:
-					builder.Append("verse::concrete_type");
-					break;
-
 				case UhtObjectCppForm.VerseConcreteSubtype:
-					builder.Append("verse::concrete_subtype");
-					break;
-
 				case UhtObjectCppForm.VerseCastableConcreteType:
-					builder.Append("verse::castable_concrete_type");
-					break;
-
 				case UhtObjectCppForm.VerseCastableConcreteSubtype:
-					builder.Append("verse::castable_concrete_subtype");
-					break;
-
-				case UhtObjectCppForm.TInterfaceInstance:
-					builder.Append("TInterfaceInstance");
+					if (VerseWhere is not null)
+					{
+						collection.Add(VerseWhere);
+					}
+					if (!isTemplateArgument)
+					{
+						collection.Add(VerseSignatureName);
+					}
 					break;
 
 				default:
 					throw new NotImplementedException();
 			}
-			return builder;
 		}
 
 		#region Keywords

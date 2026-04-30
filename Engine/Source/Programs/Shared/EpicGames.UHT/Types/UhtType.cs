@@ -1387,14 +1387,11 @@ namespace EpicGames.UHT.Types
 			UhtSpecifierValidatorTable? table = SpecifierValidatorTable;
 			if (table != null)
 			{
-				if (MetaData.Dictionary != null && MetaData.Dictionary.Count > 0)
+				foreach (KeyValuePair<UhtMetaDataKey, string> kvp in MetaData.Dictionary)
 				{
-					foreach (KeyValuePair<UhtMetaDataKey, string> kvp in MetaData.Dictionary)
+					if (table.TryGetValue(kvp.Key.Name, out UhtSpecifierValidator? specifier))
 					{
-						if (table.TryGetValue(kvp.Key.Name, out UhtSpecifierValidator? specifier))
-						{
-							specifier.Delegate(this, MetaData, kvp.Key, kvp.Value);
-						}
+						specifier.Delegate(this, MetaData, kvp.Key, kvp.Value);
 					}
 				}
 			}

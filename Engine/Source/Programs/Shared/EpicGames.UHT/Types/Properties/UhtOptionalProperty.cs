@@ -48,11 +48,7 @@ namespace EpicGames.UHT.Types
 			// If the creation of the value property set more flags, then copy those flags to ourselves
 			PropertyFlags |= ValueProperty.PropertyFlags & (EPropertyFlags.UObjectWrapper | EPropertyFlags.TObjectPtr);
 
-			if (ValueProperty.MetaData.ContainsKey(UhtNames.NativeConst))
-			{
-				MetaData.Add(UhtNames.NativeConstTemplateArg, "");
-				ValueProperty.MetaData.Remove(UhtNames.NativeConst);
-			}
+			PropagateMetaDataFromInner(ValueProperty, true);
 
 			PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef | UhtPropertyCaps.SupportsVerse;
 			PropertyCaps &= ~(UhtPropertyCaps.CanBeContainerKey);

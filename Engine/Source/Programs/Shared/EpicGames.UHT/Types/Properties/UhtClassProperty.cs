@@ -138,6 +138,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
+				case UhtPropertyTextType.VerseFunctionThunkParameterArgType:
 					if ((PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm) && CppForm != UhtObjectCppForm.NativeClass) || isTemplateArgument)
 					{
 						AppendTemplateType(builder);
@@ -153,7 +154,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtPropertyTextType.VerseMangledType:
-					AppendVerseMangledType(builder, ReferencedClass);
+					AppendVerseMangledType(builder, ReferencedClass, isTemplateArgument);
 					break;
 			}
 			return builder;

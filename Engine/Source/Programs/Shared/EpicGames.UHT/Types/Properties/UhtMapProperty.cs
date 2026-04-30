@@ -63,6 +63,8 @@ namespace EpicGames.UHT.Types
 			PropertyCaps &= ~(UhtPropertyCaps.CanBeContainerValue | UhtPropertyCaps.CanBeContainerKey);
 			UpdateCaps();
 
+			PropagateMetaDataFromInner(ValueProperty, false);
+
 			PropertyFlags = ValueProperty.PropertyFlags;
 			ValueProperty.SourceName = SourceName;
 			ValueProperty.EngineName = EngineName;
