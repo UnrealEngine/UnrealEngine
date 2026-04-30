@@ -901,7 +901,7 @@ void UMaterialExpressionShadingPathSwitch::Build(MIR::FEmitter& Em)
 
 FExpressionInput* UMaterialExpressionShadingPathSwitch::GetEffectiveInputMIR(MIR::FEmitter& Em)
 {
-	const ERHIShadingPath::Type ShadingPath = GetShadingPathToCompile(Em.GetShaderPlatform(), Em.GetFeatureLevel());
+	const ERHIShadingPath::Type ShadingPath = GetShadingPathToCompile(Em.GetShaderPlatform(), Em.GetFeatureLevel(), Em.GetQualityLevel());
 	return Inputs[ShadingPath].GetTracedInput().Expression ? &Inputs[ShadingPath] : &Default;
 }
 
