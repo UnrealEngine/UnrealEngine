@@ -313,6 +313,9 @@ public:
 	/** Gets the current min desired width */
 	SLATE_API float GetMinDesiredWidth() const;
 
+	/** Gets whether AutoWrapText is true */
+	SLATE_API bool GetAutoWrapText() const;
+
 private:
 	/** Get the computed text style to use with the text marshaller */
 	FTextBlockStyle GetComputedTextStyle() const;

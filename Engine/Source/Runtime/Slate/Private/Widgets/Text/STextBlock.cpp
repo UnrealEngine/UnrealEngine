@@ -232,6 +232,11 @@ float STextBlock::GetMinDesiredWidth() const
 	return MinDesiredWidth.Get();
 }
 
+bool STextBlock::GetAutoWrapText() const
+{
+	return AutoWrapText.Get();
+}
+
 void STextBlock::InvalidateText(EInvalidateWidgetReason InvalidateReason)
 {
 	if (bSimpleTextMode && EnumHasAnyFlags(InvalidateReason, EInvalidateWidgetReason::Layout))
