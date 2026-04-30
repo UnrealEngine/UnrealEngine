@@ -163,6 +163,10 @@ void UText3DDynamicMeshRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePar
 
 		TextComponent->ForEachCharacter([this, MaterialExtension](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
 		{
+			if (!GlyphMeshData.IsValidIndex(InIndex))
+			{
+				return;
+			}
 			for (const int32 MaterialSlot : GlyphMeshData[InIndex].MaterialSlots)
 			{
 				const FName StyleTag = InCharacter->GetStyleTag();
