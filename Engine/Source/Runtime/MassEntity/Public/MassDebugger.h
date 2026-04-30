@@ -42,12 +42,18 @@ namespace UE::Mass::Debug
 		int32 EntitiesCountPerChunk = 0;
 		/** Number of allocated chunks. */
 		int32 ChunksCount = 0;
-		/** Total amount of memory taken by this archetype */
+		/** Total amount of memory taken by this archetype. Includes SparseElementsBookkeepingSize. */
 		SIZE_T AllocatedSize = 0;
 		/** How much memory allocated for entities is being unused */
 		SIZE_T WastedEntityMemory = 0;
 		/** Total amount of memory needed by a single entity */
 		SIZE_T BytesPerEntity = 0;
+		/**
+		 * Memory used by per-chunk sparse element bookkeeping (FChunkSparseElements). Reported as a subset
+		 * of AllocatedSize so it can be displayed separately. Will be zero for archetypes whose chunks
+		 * carry no sparse elements.
+		 */
+		SIZE_T SparseElementsBookkeepingSize = 0;
 	};
 
 	using FProcessorProviderFunction = TFunction<void(TArray<const UMassProcessor*>&)>;
