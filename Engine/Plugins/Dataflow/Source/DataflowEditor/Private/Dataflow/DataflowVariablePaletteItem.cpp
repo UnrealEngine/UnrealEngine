@@ -181,7 +181,16 @@ TSharedRef<SWidget> SDataflowVariablePaletteItem::CreateTextSlotWidget(FCreateWi
 
 bool SDataflowVariablePaletteItem::OnNameTextVerifyChanged(const FText& InNewText, FText& OutErrorMessage)
 {
-	return VariableAction ? VariableAction->CanRenameItem(InNewText) : false;
+	if (VariableAction)
+	{
+		const bool bCanRename = VariableAction->CanRenameItem(InNewText);
+		if (!bCanRename)
+		{
+			OutErrorMessage = FText::FromString(TEXT("Invalid or existing variable name"));
+		}
+		return bCanRename;
+	}
+	return false;
 }
 
 void SDataflowVariablePaletteItem::OnNameTextCommitted(const FText& InNewText, ETextCommit::Type InTextCommit)
