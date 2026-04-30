@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Containers/Map.h"
-#include "ControlRigModalAwareTicker.h"
+#include "Containers/Ticker.h"
 #include "Editor/Hierarchy/Models/ModularRigHierarchyTreeElement.h"
 #include "Editor/Hierarchy/Models/RigHierarchyTreeElement.h"
 #include "RigHierarchyTreePersistentStateDelegates.h"
@@ -19,9 +19,11 @@ namespace UE::ControlRigEditor
 
 	/** Concept that requires TElementType to be a rig hierarchy tree element type */
 	template <typename TElementType>
-	concept ConceptIsHierarchyElementType =
+	concept ConceptIsHierarchyElementType = requires
+	{
 		std::is_same_v<TElementType, TSharedPtr<FRigHierarchyTreeElement>> ||
 		std::is_same_v<TElementType, TSharedPtr<FModularRigHierarchyTreeElement>>;
+	};
 
 	namespace RigHierarchyTreePersistentStatePrivate
 	{
@@ -146,9 +148,8 @@ namespace UE::ControlRigEditor
 				StoreStateInternal(ControlRig, *TreeView, ViewName);
 
 				const TWeakPtr<STreeView<TElementType>> WeakTreeView = TreeView;
-
-				DeferredTicker.Emplace(
-					[WeakTreeView, WeakThis = AsWeak(), this](uint32 FrameNumber, float /*DeltaTime*/) -> bool
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+					[OnRebuildItems, OnStateRestored, WeakTreeView, WeakThis = AsWeak(), this](float DelatTime)
 					{
 						if (!WeakThis.IsValid())
 						{
@@ -158,34 +159,29 @@ namespace UE::ControlRigEditor
 						if (!WeakTreeView.IsValid())
 						{
 							bIsPendingRestore = false;
-
 							return false;
 						}
 
-						if (RestoreOnFrame < FrameNumber)
+						if (RestoreOnFrame < GFrameNumber)
 						{
-							RestoreState(*WeakTreeView.Pin(), PendingOnRebuildItems, PendingOnStateRestored);
+							RestoreState(*WeakTreeView.Pin(), OnRebuildItems, OnStateRestored);
 							bIsPendingRestore = false;
 
 							return false;
 						}
 
 						return true;
-					});
+					})
+				);
 
-				DeferRestoreState(OnRebuildItems, OnStateRestored);
+				DeferRestoreState();
 			}
 
 			/** Defers restoring the state to the first frame number where it wasn't deffered */
-			void DeferRestoreState(
-				const FRigHierarchyTreePersistentStateRebuildItemsRequested& InOnRebuildItems,
-				const FOnRigHierarchyTreePersistentStateRestored& InOnStateRestored)
+			void DeferRestoreState()
 			{
-				PendingOnRebuildItems = InOnRebuildItems;
-				PendingOnStateRestored = InOnStateRestored;
-
-				const uint32 Now = DeferredTicker.IsSet() ? DeferredTicker->GetFrame() : GFrameNumber;
-				RestoreOnFrame = Now + 2;
+				// Only restore two frames after, that's at least one tick after the last update, given ticker order is undefined
+				RestoreOnFrame = GFrameNumber + 2;
 			}
 
 		private:
@@ -219,12 +215,12 @@ namespace UE::ControlRigEditor
 
 			/** Stores the selection state of the element in this persistent state */
 			template <typename TElementType> requires ConceptIsHierarchyElementType<TElementType>
-			void StoreElementSelectionState(const TElementType& Element, bool bSelected)
+			void StoreElementSelectionState(const TElementType& Element, bool bExpanded)
 			{
 				if (Element.IsValid())
 				{
 					const FRigHierarchElementPersistentStateKey Key(Element.ToSharedRef());
-					KeyToSelectionStateMap.Add(Key, bSelected);
+					KeyToSelectionStateMap.Add(Key, bExpanded);
 				}
 			}
 
@@ -254,22 +250,13 @@ namespace UE::ControlRigEditor
 				return nullptr;
 			}
 
-			/** Deferred ticker that drives restoration, valid while a restore is pending */
-			TOptional<FControlRigModalAwareTicker> DeferredTicker;
-
-			/** Delegate executed when items can be rebuilt */
-			FRigHierarchyTreePersistentStateRebuildItemsRequested PendingOnRebuildItems;
-			
-			/** Delegate executed when the state is fully restored */
-			FOnRigHierarchyTreePersistentStateRestored PendingOnStateRestored;
-
 			/** The scroll offset */
 			float ScrollOffset = 0.f;
 
 			/** The frame on which this state can be restored */
 			uint32 RestoreOnFrame = 0;
 
-			/** True while this state persists for a new instance of the tree */
+			/** True while this state was persists for a new instance of the tree */
 			bool bIsPersistent = false;
 
 			/** True while this state was stored but not restored yet  */
