@@ -10,6 +10,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -274,6 +275,29 @@ void SMorphTargetManager::Construct(const FArguments& InArgs)
 				.OnGetMenuContent( this, &SMorphTargetManager::CreateNewMenuWidget )
 				.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
 			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(0.f, 0.f, 6.f, 0.f))
+			[
+				SNew(SComboButton)
+				.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButtonWithIcon"))
+				.ForegroundColor(FSlateColor::UseStyle())
+				.OnGetMenuContent(this, &SMorphTargetManager::CreateFilterOptionsMenuWidget)
+				.ToolTipText(LOCTEXT("MorphTargetFilterOptionsToolTip", "Filter options"))
+				.HasDownArrow(false)
+				.ButtonContent()
+				[
+					SNew(SLayeredImage,
+						TAttribute<const FSlateBrush*>::CreateLambda([this]() -> const FSlateBrush*
+						{
+							return (bInvertFilter || bDisableFilter) ? FAppStyle::Get().GetBrush("Icons.BadgeModified") : nullptr;
+						}),
+						TAttribute<FSlateColor>())
+					.Image(FAppStyle::Get().GetBrush("Icons.Filter"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
 			// Filter entry
 			+SHorizontalBox::Slot()
 			.FillWidth(1.0f)
@@ -438,12 +462,13 @@ void SMorphTargetManager::RefreshList()
 	for (const FName& MorphTarget : MorphTargets)
 	{
 		bool bAddToList = true;
-		if (!FilterText.IsEmpty())
+		if (!bDisableFilter && !FilterText.IsEmpty())
 		{
 			FRegexPattern Pattern(FilterText.ToString(), ERegexPatternFlags::CaseInsensitive);
 			FRegexMatcher Matcher(Pattern, MorphTarget.ToString());
 
-			bAddToList = Matcher.FindNext();
+			const bool bMatches = Matcher.FindNext();
+			bAddToList = bInvertFilter ? !bMatches : bMatches;
 		}
 
 		if (bAddToList)
@@ -573,6 +598,52 @@ void SMorphTargetManager::SetSortMode(ESortMode NewMode)
 	RefreshList();
 }
 
+TSharedRef<SWidget> SMorphTargetManager::CreateFilterOptionsMenuWidget()
+{
+	static constexpr bool bCloseAfterSelection = true;
+	FMenuBuilder MenuBuilder(bCloseAfterSelection, nullptr);
+
+	MenuBuilder.BeginSection("MorphTargetFilterOptions", LOCTEXT("MorphTargetFilterOptions", "Filter"));
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("MorphTargetInvertFilter", "Invert Filtering"),
+		LOCTEXT("MorphTargetInvertFilterToolTip", "When enabled, hide morph targets that match the filter text instead of showing them"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SMorphTargetManager::ToggleInvertFilter),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &SMorphTargetManager::IsInvertFilterEnabled)),
+		NAME_None,
+		EUserInterfaceActionType::Check);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("MorphTargetDisableFilter", "Disable Filtering"),
+		LOCTEXT("MorphTargetDisableFilterToolTip", "When enabled, ignore the filter text and show every morph target. Lets you keep the text in place while peeking at the full list."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SMorphTargetManager::ToggleDisableFilter),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &SMorphTargetManager::IsDisableFilterEnabled)),
+		NAME_None,
+		EUserInterfaceActionType::Check);
+
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
+void SMorphTargetManager::ToggleInvertFilter()
+{
+	bInvertFilter = !bInvertFilter;
+	RefreshList();
+}
+
+void SMorphTargetManager::ToggleDisableFilter()
+{
+	bDisableFilter = !bDisableFilter;
+	RefreshList();
+}
+
 void SMorphTargetManager::OnFilterTextChanged(const FText& Text)
 {
 	// View-only change (filter text) — refresh directly.
@@ -588,7 +659,7 @@ FText SMorphTargetManager::GetFilterText() const
 FText SMorphTargetManager::GetHighlightText(FText InName) const
 {
 	FText FilterText = GetFilterText();
-	if (!FilterText.IsEmpty())
+	if (!bDisableFilter && !FilterText.IsEmpty())
 	{
 		FRegexPattern Pattern(FilterText.ToString(), ERegexPatternFlags::CaseInsensitive);
 		FString Name = InName.ToString();
