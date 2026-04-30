@@ -102,7 +102,6 @@ namespace UE::Audio::Insights
 		bool PassesEventTypeFilter(const FEventLogFilterID EventLogID) const;
 
 		void BuildVisibleColumnsMenuContent(FMenuBuilder& MenuBuilder);
-		void BuildAutoStopCachingMenuContent(FMenuBuilder& MenuBuilder);
 
 		void SortByPredicate(TFunctionRef<bool(const class FAudioEventLogDashboardEntry&, const class FAudioEventLogDashboardEntry&)> Predicate);
 
@@ -150,15 +149,6 @@ namespace UE::Audio::Insights
 
 		double BeginTimestamp = 0.0;
 		bool bAutoScroll = true;
-
-		enum class EAutoStopCachingMode
-		{
-			WhenInLastChunk,
-			OnInspect,
-			Never
-		};
-
-		EAutoStopCachingMode AutoStopCachingMode = EAutoStopCachingMode::WhenInLastChunk;
 	};
 } // namespace UE::Audio::Insights
 

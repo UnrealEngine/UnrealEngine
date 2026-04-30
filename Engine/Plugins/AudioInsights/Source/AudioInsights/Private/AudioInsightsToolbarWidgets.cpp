@@ -60,6 +60,18 @@ namespace UE::Audio::Insights
 		static const FText CacheSettingsNudgeStepText = LOCTEXT("AudioInsightsToolbar_CacheSettings_NudgeStep", "Cache Nudge Step (s)");
 		static const FText CacheSettingsNudgeStepTooltipText = LOCTEXT("AudioInsightsToolbar_CacheSettings_NudgeStepTooltip", "Amount in seconds the cache playhead moves when nudged back or forward (default: 0.5).");
 
+		static const FText CacheSettingsStopCacheWhenPausedText = LOCTEXT("AudioInsightsToolbar_CacheSettings_StopCacheWhenPaused", "Stop Cache When Paused");
+		static const FText CacheSettingsStopCacheWhenPausedTooltipText = LOCTEXT("AudioInsightsToolbar_CacheSettings_StopCacheWhenPausedTooltip", "Controls whether the cache stops collecting new data when paused.");
+
+		static const FText StopCacheWhenPaused_WhenMarkedForDeletionText = LOCTEXT("AudioInsightsToolbar_StopCacheWhenPaused_WhenMarkedForDeletion", "When marked for deletion");
+		static const FText StopCacheWhenPaused_WhenMarkedForDeletionTooltipText = LOCTEXT("AudioInsightsToolbar_StopCacheWhenPaused_WhenMarkedForDeletionTooltip", "Stops caching new data when the cache playhead is paused in the cache region marked for deletion.");
+
+		static const FText StopCacheWhenPaused_AlwaysText = LOCTEXT("AudioInsightsToolbar_StopCacheWhenPaused_Always", "Always");
+		static const FText StopCacheWhenPaused_AlwaysTooltipText = LOCTEXT("AudioInsightsToolbar_StopCacheWhenPaused_AlwaysTooltip", "Always stops caching new data when paused.");
+
+		static const FText StopCacheWhenPaused_NeverText = LOCTEXT("AudioInsightsToolbar_StopCacheWhenPaused_Never", "Never");
+		static const FText StopCacheWhenPaused_NeverTooltipText = LOCTEXT("AudioInsightsToolbar_StopCacheWhenPaused_NeverTooltip", "Never stops caching new data. When the cache playhead is paused in the cache region being deleted, the cache will resume.");
+
 		static const FText NudgeBackTooltipText = LOCTEXT("AudioInsightsToolbar_NudgeBack_TooltipText", "Nudge cache playhead back");
 		static const FText NudgeForwardTooltipText = LOCTEXT("AudioInsightsToolbar_NudgeForward_TooltipText", "Nudge cache playhead forward");
 
@@ -784,6 +796,48 @@ namespace UE::Audio::Insights
 						.ToolTipText(CacheSettingsNudgeStepTooltipText)
 					],
 					CacheSettingsNudgeStepText
+				);
+
+				MenuBuilder.AddSubMenu(
+					CacheSettingsStopCacheWhenPausedText,
+					CacheSettingsStopCacheWhenPausedTooltipText,
+					FNewMenuDelegate::CreateLambda([](FMenuBuilder& SubMenuBuilder)
+					{
+						auto AddBehaviourEntry = [&SubMenuBuilder](const EStopCacheWhenPausedBehaviour Behaviour, const FText& Label, const FText& Tooltip)
+						{
+							SubMenuBuilder.AddMenuEntry(
+								Label,
+								Tooltip,
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateLambda([Behaviour]()
+									{
+										if (TObjectPtr<UAudioInsightsSettings> Settings = GetMutableDefault<UAudioInsightsSettings>())
+										{
+											Settings->CacheSettings.StopCacheWhenPausedBehaviour = Behaviour;
+											Settings->SaveCacheSettings();
+										}
+									}),
+									FCanExecuteAction(),
+									FIsActionChecked::CreateLambda([Behaviour]()
+									{
+										if (const TObjectPtr<const UAudioInsightsSettings> Settings = GetDefault<UAudioInsightsSettings>())
+										{
+											return Settings->CacheSettings.StopCacheWhenPausedBehaviour == Behaviour;
+										}
+
+										return false;
+									})
+								),
+								NAME_None,
+								EUserInterfaceActionType::RadioButton
+							);
+						};
+
+						AddBehaviourEntry(EStopCacheWhenPausedBehaviour::WhenMarkedForDeletion, StopCacheWhenPaused_WhenMarkedForDeletionText, StopCacheWhenPaused_WhenMarkedForDeletionTooltipText);
+						AddBehaviourEntry(EStopCacheWhenPausedBehaviour::Always, StopCacheWhenPaused_AlwaysText, StopCacheWhenPaused_AlwaysTooltipText);
+						AddBehaviourEntry(EStopCacheWhenPausedBehaviour::Never, StopCacheWhenPaused_NeverText, StopCacheWhenPaused_NeverTooltipText);
+					})
 				);
 			}
 
