@@ -2488,10 +2488,16 @@ UMaterialExpressionSubstrateToonBSDF::UMaterialExpressionSubstrateToonBSDF(const
 #if WITH_EDITOR
 int32 UMaterialExpressionSubstrateToonBSDF::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	int32 NormalCodeChunk = CompileWithDefaultNormalWS(Compiler, Normal);
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, NormalCodeChunk);
-
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationGetOperator(Compiler->SubstrateTreeStackGetPathUniqueId());
+
+	// We also cannot ignore the tangent when using the default Tangent because GetTangentBasis
+	// used in SubstrateGetBSDFSharedBasis cannot be relied on for smooth tangent used for lighting on any mesh.
+	const bool bHasAnisotropy = SubstrateOperator.Has(ESubstrateBsdfFeature::Anisotropy);
+
+	int32 NormalCodeChunk = CompileWithDefaultNormalWS(Compiler, Normal);
+	int32 TangentCodeChunk = bHasAnisotropy ? CompileWithDefaultTangentWS(Compiler, Tangent) : Compiler->VertexTangent();
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, NormalCodeChunk, TangentCodeChunk);
+
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 
 	int32 ToonProfileIdCodeChunk = INDEX_NONE;
@@ -2515,7 +2521,7 @@ int32 UMaterialExpressionSubstrateToonBSDF::Compile(class FMaterialCompiler* Com
 		NormalCodeChunk,
 		CompileWithDefaultFloat2(Compiler, PatternUVs, 0.0f, 0.0f),
 		CompileWithDefaultFloat1(Compiler, Anisotropy, 0.0f),
-		CompileWithDefaultTangentWS(Compiler, Tangent),
+		TangentCodeChunk,
 		Compiler->GetSubstrateSharedLocalBasisIndexMacro(NewRegisteredSharedLocalBasis),
 		!SubstrateOperator.bUseParameterBlending || (SubstrateOperator.bUseParameterBlending && SubstrateOperator.bRootOfParameterBlendingSubTree) ? &SubstrateOperator : nullptr);
 

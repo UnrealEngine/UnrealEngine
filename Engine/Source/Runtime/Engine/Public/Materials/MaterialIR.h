@@ -1251,6 +1251,7 @@ struct FSubstrateToon : TInstruction<VK_SubstrateToon, 10>
 	FValue* Roughness;
 	FValue* EmissiveColor;
 	FValue* PatternUVs;
+	FValue* Anisotropy;
 	FValue* IsAtBottom;
 	FValue* LocalBasisIndex;
 

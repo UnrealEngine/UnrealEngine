@@ -1989,7 +1989,7 @@ FSubstrateData GetSubstrateToonBSDF(
 	float3 BaseColor, float Metallic, float Specular, float Roughness,
 	float3 Emissive,
 	float2 PatternUVs,
-	float Anisotropy, float3 Tangent,
+	float Anisotropy,
 	uint SharedLocalBasisIndex, inout uint SharedLocalBasisTypes)
 {
 	FSubstrateData SubstrateData = GetInitialisedSubstrateData();

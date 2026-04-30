@@ -13500,7 +13500,7 @@ int32 FHLSLMaterialTranslator::SubstrateToonBSDF(
 	if (PromoteToOperator)
 	{
 		return AddCodeChunk(
-			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateToonBSDF(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types), %u, %u, %u, %u) /* Normal:%s */"),
+			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateToonBSDF(%s, %s, %s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types), %u, %u, %u, %u) /* Normal:%s */"),
 			*Substrate::GetParametersSubstrateTreeName(SubstrateTranslatorData.CurrentSubstrateCompilationContext),
 			*SubstrateGetCastParameterCode(ToonProfileId, MCT_Float),
 			*SubstrateGetCastParameterCode(BaseColor, MCT_Float3),
@@ -13510,7 +13510,6 @@ int32 FHLSLMaterialTranslator::SubstrateToonBSDF(
 			*SubstrateGetCastParameterCode(EmissiveColor, MCT_Float3),
 			*SubstrateGetCastParameterCode(PatternUVs, MCT_Float2),
 			*SubstrateGetCastParameterCode(Anisotropy, MCT_Float),
-			*SubstrateGetCastParameterCode(Tangent, MCT_Float3),
 			*SharedLocalBasisIndexMacro,
 			*Substrate::GetParametersSharedLocalBasesName(SubstrateTranslatorData.CurrentSubstrateCompilationContext),
 			PromoteToOperator->Index,
@@ -13522,7 +13521,7 @@ int32 FHLSLMaterialTranslator::SubstrateToonBSDF(
 	}
 
 	return AddCodeChunk(
-		MCT_Substrate, TEXT("GetSubstrateToonBSDF(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types)"),
+		MCT_Substrate, TEXT("GetSubstrateToonBSDF(%s, %s, %s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types)"),
 		*SubstrateGetCastParameterCode(ToonProfileId, MCT_Float),
 		*SubstrateGetCastParameterCode(BaseColor, MCT_Float3),
 		*SubstrateGetCastParameterCode(Metallic, MCT_Float),
@@ -13531,7 +13530,6 @@ int32 FHLSLMaterialTranslator::SubstrateToonBSDF(
 		*SubstrateGetCastParameterCode(EmissiveColor, MCT_Float3),
 		*SubstrateGetCastParameterCode(PatternUVs, MCT_Float2),
 		*SubstrateGetCastParameterCode(Anisotropy, MCT_Float),
-		*SubstrateGetCastParameterCode(Tangent, MCT_Float3),
 		*SharedLocalBasisIndexMacro,
 		*Substrate::GetParametersSharedLocalBasesName(SubstrateTranslatorData.CurrentSubstrateCompilationContext)
 	);

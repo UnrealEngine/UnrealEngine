@@ -5168,6 +5168,7 @@ FValueRef FEmitter::SubstrateToon(const FSubstrateToonDesc& Desc)
 	Prototype.Roughness = Desc.Roughness;
 	Prototype.EmissiveColor = Desc.EmissiveColor;
 	Prototype.PatternUVs = Desc.PatternUVs;
+	Prototype.Anisotropy = Desc.Anisotropy;
 	Prototype.IsAtBottom = Desc.IsAtBottom;
 	Prototype.LocalBasisIndex = Desc.LocalBasisIndex;
 

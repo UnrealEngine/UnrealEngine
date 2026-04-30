@@ -7044,7 +7044,11 @@ void UMaterialExpressionSubstrateToonBSDF::Build(MIR::FEmitter& Em)
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
 
 	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, nullptr);
+	FValueRef TangentArg = CompileWithDefaultTangentWS(Em, Tangent);
+	const bool bHasAnisotropy = SubstrateOperator.Has(ESubstrateBsdfFeature::Anisotropy);
+	const bool bHasValidTangent = bHasAnisotropy && TangentArg.IsValid();
+
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -7065,6 +7069,7 @@ void UMaterialExpressionSubstrateToonBSDF::Build(MIR::FEmitter& Em)
 	FValueRef RoughnessArg = CompileWithDefaultFloat1(Em, Roughness, 0.5f);
 	FValueRef EmissiveColorArg = CompileWithDefaultFloat3(Em, EmissiveColor, 0.0f, 0.0f, 0.0f);
 	FValueRef PatternUVsArg = CompileWithDefaultFloat2(Em, PatternUVs, 0.0f, 0.0f);
+	FValueRef AnisotropyArg = CompileWithDefaultFloat1(Em, Anisotropy, 0.0f);
 
 	const bool bIsAtTheBottomOfTopology = SubstrateOperator.bIsBottom > 0;
 	MIR::FSubstrateToonDesc SubstrateToonDesc = {
@@ -7076,6 +7081,7 @@ void UMaterialExpressionSubstrateToonBSDF::Build(MIR::FEmitter& Em)
 			RoughnessArg,
 			EmissiveColorArg,
 			PatternUVsArg,
+			AnisotropyArg,
 			bIsAtTheBottomOfTopology ? Em.ConstantTrue() : Em.ConstantFalse(),
 			SharedLocalBasisIndexMacroArg };
 

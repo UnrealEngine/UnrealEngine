@@ -1983,6 +1983,7 @@ struct FEntryPointCodeGen
 		Printer << LowerValue(SubstrateParameter->Roughness) << TEXTVIEW(",");
 		Printer << LowerValue(SubstrateParameter->EmissiveColor) << TEXTVIEW(",");
 		Printer << LowerValue(SubstrateParameter->PatternUVs) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->Anisotropy) << TEXTVIEW(",");
 		Printer << LowerValue(SubstrateParameter->LocalBasisIndex) << TEXTVIEW(",");
 		Printer << GetSharedLocalBasesTypes(SubstrateParameter->bFullySimplifiedInstruction);
 		Printer << EndArgs;

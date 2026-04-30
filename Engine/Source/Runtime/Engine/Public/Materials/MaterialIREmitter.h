@@ -284,6 +284,7 @@ struct FSubstrateToonDesc
 	FValueRef Roughness;
 	FValueRef EmissiveColor;
 	FValueRef PatternUVs;
+	FValueRef Anisotropy;
 	FValueRef IsAtBottom;
 	FValueRef LocalBasisIndex;
 };
