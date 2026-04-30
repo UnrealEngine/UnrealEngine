@@ -17,6 +17,45 @@ DEFINE_LOG_CATEGORY(LogMetaHumanMassRepresentation);
 
 struct FMetaHumanDefaultAssemblyOutput;
 
+namespace UE::MetaHuman::Private
+{
+	// Simple helper class that collects the custom data values to be used and checks that all values registered against
+	// a particular subsystem are consistent.
+	class FCustomDataCollection
+	{
+	public:
+		explicit FCustomDataCollection(TMap<uint32, int32>& ExternalRegistry) :
+			Registry(ExternalRegistry)
+		{
+		}
+
+		void Add(const FMassSkinnedMeshInstanceVisualizationMeshDesc& Desc, const TArray<float>& CustomData)
+		{
+			const uint32 MeshHash = GetTypeHash(Desc);
+			const int32 NumFloats = CustomData.Num();
+			TArray<float> ToAdd = CustomData;
+			if (const int32* Existing = Registry.Find(MeshHash))
+			{
+				checkf(*Existing == NumFloats,
+					TEXT("Two MHIs share an ISKMC (per-mesh Desc hash 0x%08x) but disagree on per-instance custom-data float count (existing=%d, new=%d). All appearances using the same mesh asset/materials must agree."),
+					MeshHash, *Existing, NumFloats);
+				if (UNLIKELY(NumFloats != *Existing))
+				{
+					ToAdd.SetNum(*Existing);
+				}
+			}
+			else
+			{
+				Registry.Add(MeshHash, NumFloats);
+			}
+			Data.Add(MoveTemp(ToAdd));
+		}
+
+		TArray<TArray<float>> Data;
+		TMap<uint32, int32>& Registry;
+	};
+}
+
 FSkinnedMeshInstanceVisualizationDescHandle UMetaHumanMassRepresentationSubsystem::GetSkinnedMeshInstanceByAppearanceId(uint32 AppearanceId) const
 {
 	check(AppearanceId < static_cast<uint32>(InstanceRegistryData.InstanceRepresentations.Num()));
@@ -29,6 +68,28 @@ UMetaHumanCharacterInstance* UMetaHumanMassRepresentationSubsystem::GetMetaHuman
 	check(InstanceRegistryData.InstanceRepresentations[AppearanceId].SourceInstance.IsValid());
 	return InstanceRegistryData.InstanceRepresentations[AppearanceId].SourceInstance.Get();
 }
+
+const TArray<TArray<float>>& UMetaHumanMassRepresentationSubsystem::GetCustomDataFloatsPerMesh(uint32 AppearanceId) const
+{
+	check(AppearanceId < static_cast<uint32>(InstanceRegistryData.InstanceRepresentations.Num()));
+	return InstanceRegistryData.InstanceRepresentations[AppearanceId].CustomDataFloatsPerMesh;
+}
+
+#if !UE_BUILD_SHIPPING
+TConstArrayView<FName> UMetaHumanMassRepresentationSubsystem::GetMeshRolesForDesc(FSkinnedMeshInstanceVisualizationDescHandle Handle) const
+{
+	if (!Handle.IsValid())
+	{
+		return {};
+	}
+	if (const TArray<FName>* Found = PerDescMeshRoles.Find(Handle.ToIndex()))
+	{
+		return *Found;
+	}
+	return {};
+}
+
+#endif // !UE_BUILD_SHIPPING
 
 TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanceRegistry(const TArray<UMetaHumanCharacterInstance*>& InstanceData, TArray<TObjectPtr<UMaterialInterface>> HeadMaterialOverrides)
 {
@@ -72,6 +133,12 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 				// characters stay in sync and motion vectors are set correctly on all parts.
 				constexpr float AlwaysAnimate = -1.0f;
 
+				UE::MetaHuman::Private::FCustomDataCollection CustomData(NumCustomDataFloatsByMeshHash);
+
+#if !UE_BUILD_SHIPPING
+				TArray<FName> PerMeshRoles;
+#endif // !UE_BUILD_SHIPPING
+
 				if (AssemblyOutput->InstancedFaceMesh)
 				{
 					FMassSkinnedMeshInstanceVisualizationMeshDesc FaceMeshDescription;
@@ -81,6 +148,10 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 					FaceMeshDescription.TransformProvider = AssemblyOutput->InstancedFaceMeshTransformProvider;
 					FaceMeshDescription.MaterialOverrides = HeadMaterialOverrides;
 					MetaHumanSkinnedMeshInstanceDesc.Meshes.Add(FaceMeshDescription);
+					CustomData.Add(FaceMeshDescription, {});
+#if !UE_BUILD_SHIPPING
+					PerMeshRoles.Add(UE::MetaHuman::Crowd::ISKMRole::Face);
+#endif // !UE_BUILD_SHIPPING
 				}
 
 				if (AssemblyOutput->bIsBodyMeshVisible && AssemblyOutput->InstancedBodyMesh)
@@ -91,6 +162,10 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 					BodyMeshDescription.Asset = AssemblyOutput->InstancedBodyMesh;
 					BodyMeshDescription.TransformProvider = AssemblyOutput->InstancedBodyMeshTransformProvider;
 					MetaHumanSkinnedMeshInstanceDesc.Meshes.Add(BodyMeshDescription);
+					CustomData.Add(BodyMeshDescription, {});
+#if !UE_BUILD_SHIPPING
+					PerMeshRoles.Add(UE::MetaHuman::Crowd::ISKMRole::Body);
+#endif // !UE_BUILD_SHIPPING
 				}
 
 				// Create grooms as ISKM
@@ -106,9 +181,13 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 						for (const TPair<FName, FMetaHumanCrowdInstancedMeshMaterialData>& MatDataPair : GroomAssembly.InstancedMaterialData)
 						{
 							GroomMeshDescription.MaterialOverrides.Add(MatDataPair.Value.Material);
-							// TODO: Support setting per-instance custom floats from MatDataPair.Value.CustomDataFloats
 						}
 						MetaHumanSkinnedMeshInstanceDesc.Meshes.Add(GroomMeshDescription);
+						CustomData.Add(GroomMeshDescription, {});
+						// CustomData.Add(GroomMeshDescription, GroomAssembly.InstancedMeshCustomDataFloats);
+#if !UE_BUILD_SHIPPING
+						PerMeshRoles.Add(UE::MetaHuman::Crowd::ISKMRole::Groom);
+#endif // !UE_BUILD_SHIPPING
 					}
 				}
 
@@ -124,20 +203,27 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 						for (const TPair<FName, FMetaHumanCrowdInstancedMeshMaterialData>& MatDataPair : ClothingInfo.InstancedMaterialData)
 						{
 							OutfitPartDescription.MaterialOverrides.Add(MatDataPair.Value.Material);
-							// TODO: Support setting per-instance custom floats from MatDataPair.Value.CustomDataFloats
 						}
 						MetaHumanSkinnedMeshInstanceDesc.Meshes.Add(OutfitPartDescription);
+						CustomData.Add(OutfitPartDescription, {});
+						// CustomData.Add(OutfitPartDescription, ClothingInfo.InstancedMeshCustomDataFloats);
+#if !UE_BUILD_SHIPPING
+						PerMeshRoles.Add(UE::MetaHuman::Crowd::ISKMRole::Outfit);
+#endif // !UE_BUILD_SHIPPING
 					}
 				}
 
-				// TODO - passthrough material properties
-				//SkinnedMeshInstanceDesc.CustomDataFloats = Instance->GetAssemblyInstanceParameters();
 				MetaHumanSkinnedMeshInstanceDesc.TransformOffset = FTransform(FRotator(0, -90, 0));
 				MetaHumanSkinnedMeshInstanceDesc.bUseTransformOffset = true;
 
 				FMetaHumanMassInstanceRepresentation InstanceRepresentation;
 				InstanceRepresentation.DescHandle = FindOrAddSkinnedMeshVisualizationDesc(MetaHumanSkinnedMeshInstanceDesc);
 				InstanceRepresentation.SourceInstance = Instance;
+				InstanceRepresentation.CustomDataFloatsPerMesh = MoveTemp(CustomData.Data);
+
+#if !UE_BUILD_SHIPPING
+				PerDescMeshRoles.FindOrAdd(InstanceRepresentation.DescHandle.ToIndex()) = MoveTemp(PerMeshRoles);
+#endif // !UE_BUILD_SHIPPING
 
 				InstanceRegistryData.InstanceRepresentations.Add(InstanceRepresentation);
 				UsedIds.Add(InstanceRegistryData.InstanceRepresentations.Num() - 1);
