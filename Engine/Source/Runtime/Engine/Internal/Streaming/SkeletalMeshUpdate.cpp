@@ -17,6 +17,7 @@ SkeletalMeshUpdate.cpp: Helpers to stream in and out skeletal mesh LODs.
 #include "RHIResourceReplace.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "Streaming/IoStoreStreamingMetadata.h"
 
 extern int32 GStreamingMaxReferenceChecks;
 
@@ -445,6 +446,22 @@ void FSkeletalMeshStreamIn_IO::SetIORequest(const FContext& Context)
 		for (int32 Index = PendingFirstLODIdx; Index < CurrentFirstLODIdx; ++Index)
 		{
 			Batch.Read(Context.LODResourcesView[Index]->StreamingBulkData);
+		}
+
+		// Register asset metadata for prioritization
+		for (int32 Index = PendingFirstLODIdx; Index < CurrentFirstLODIdx; ++Index)
+		{
+			FSkeletalMeshLODRenderData* LODResource = Context.LODResourcesView[Index];
+			if (LODResource && LODResource->StreamingBulkData.GetBulkDataSize() > 0)
+			{
+				UE::IoStore::RegisterStreamingAssetChunk(
+					LODResource->StreamingBulkData.CreateChunkId(),
+					UE::IoStore::StreamingAssetTypes::SkeletalMesh,
+					/*LODLevel*/ Index,
+					/*SizeKB*/ static_cast<int32>(LODResource->StreamingBulkData.GetBulkDataSize() / 1024),
+					/*MipLevel*/ INDEX_NONE,
+					/*DesiredLODLevel*/ PendingFirstLODIdx);
+			}
 		}
 
 		// Increment as we push the request. If a request complete immediately, then it will call the callback

@@ -489,7 +489,7 @@ public:
 		ChunkBlockDecoder.Initialize(GIoDispatcherDecompressionWorkerCount, GIoDispatcherMaxConsecutiveDecompressionJobs, UE::Tasks::ETaskPriority::BackgroundNormal);
 		FIoChunkBlockDecoder::Set(ChunkBlockDecoder);
 
-		OversubscriptionLimitReached = 
+		OversubscriptionLimitReached =
 			LowLevelTasks::FScheduler::Get().GetOversubscriptionLimitReachedEvent().AddLambda(
 				[this]()
 				{
@@ -1019,7 +1019,7 @@ private:
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(ResolveRequest);
 				FReadScopeLock _(BackendsLock);
-				
+
 				FIoRequestList Unresolved;
 				for (const FBackendAndPriority& Backend : Backends)
 				{
