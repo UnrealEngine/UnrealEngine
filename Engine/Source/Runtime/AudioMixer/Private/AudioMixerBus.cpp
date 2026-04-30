@@ -339,7 +339,7 @@ namespace Audio
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 	bool FMixerAudioBus::StartEnvelopeFollower(const float InAttackTime, const float InReleaseTime, const float InSampleRate)
 	{
-		EnvelopeFollowerRequestsRefCount.Increment();
+		++EnvelopeFollowerRequestsRefCount;
 
 		if (!bIsEnvelopeFollowing)
 		{
@@ -372,11 +372,11 @@ namespace Audio
 			return false;
 		}
 
-		EnvelopeFollowerRequestsRefCount.Decrement();
+		--EnvelopeFollowerRequestsRefCount;
 
-		if (EnvelopeFollowerRequestsRefCount.GetValue() <= 0)
+		if (EnvelopeFollowerRequestsRefCount <= 0)
 		{
-			EnvelopeFollowerRequestsRefCount.Reset();
+			EnvelopeFollowerRequestsRefCount = 0;
 			bIsEnvelopeFollowing = false;
 			return true;
 		}
