@@ -16,6 +16,7 @@
 #include "Framework/Application/SlateUser.h"
 #include "Framework/Commands/InputBindingManager.h"
 #include "GameFramework/HUD.h"
+#include "GameFramework/PlayerController.h"
 #include "Input/CommonAnalogCursor.h"
 #include "Input/CommonUIInputSettings.h"
 #include "Input/UIActionBinding.h"
@@ -396,6 +397,15 @@ void UCommonUIActionRouterBase::Deinitialize()
 	FTSTicker::RemoveTicker(TickHandle);
 	SetActiveRoot(nullptr);
 	HeldKeys.Empty();
+}
+
+void UCommonUIActionRouterBase::PlayerControllerChanged(APlayerController* NewPlayerController)
+{
+	Super::PlayerControllerChanged(NewPlayerController);
+
+	// Make sure that the current input mode tags are set up correctly with the current mode
+	const ECommonInputMode CurrentMode = GetActiveInputMode();
+	RefreshInputModes(CurrentMode, CurrentMode);
 }
 
 bool UCommonUIActionRouterBase::ShouldCreateSubsystem(UObject* Outer) const
@@ -1642,10 +1652,24 @@ bool UCommonUIActionRouterBase::CanProcessNormalGameInput() const
 {
 	if (GetActiveInputMode() == ECommonInputMode::Menu)
 	{
-		// We still process normal game input in menu mode if the game viewport has mouse capture
-		// This allows manipulation of preview items and characters in the world while in menus. 
-		// If this is not desired, disable viewport mouse capture in your desired input config.
 		const ULocalPlayer& LocalPlayer = *GetLocalPlayerChecked();
+
+		// Opt-in: if the local PlayerController wants the game viewport to keep routing input under
+		// UI-only modes (Enhanced Input + Common UI unification), don't block normal game input here.
+		// The PC's APlayerController::ShouldSuppressLegacyInputDelegates gate already keeps legacy
+		// UPlayerInput action/axis delegates quiet under FInputModeUIOnly, so EI evaluation is the
+		// only consumer downstream.
+		if (const APlayerController* PC = LocalPlayer.GetPlayerController(GetWorld()))
+		{
+			if (PC->ShouldViewportContinueRoutingInputInUIOnlyMode())
+			{
+				return true;
+			}
+		}
+
+		// We still process normal game input in menu mode if the game viewport has mouse capture
+		// This allows manipulation of preview items and characters in the world while in menus.
+		// If this is not desired, disable viewport mouse capture in your desired input config.
 		if (TSharedPtr<FSlateUser> SlateUser = FSlateApplication::Get().GetUser(GetLocalPlayerIndex()))
 		{
 			return LocalPlayer.ViewportClient && SlateUser->DoesWidgetHaveCursorCapture(LocalPlayer.ViewportClient->GetGameViewportWidget());
@@ -1932,6 +1956,29 @@ void UCommonUIActionRouterBase::SetActiveUIInputConfig(const FUIInputConfig& New
 	ApplyUIInputConfig(NewConfig, !ActiveInputConfig.IsSet());
 }
 
+void UCommonUIActionRouterBase::RefreshInputModes(const ECommonInputMode PreviousInputMode, const ECommonInputMode NewInputMode)
+{
+	ULocalPlayer& LocalPlayer = *GetLocalPlayerChecked();
+	
+	if (UEnhancedInputLocalPlayerSubsystem* IE = LocalPlayer.GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+	{
+		IE->RemoveTagsFromInputMode(GetGameplayTagsForInputMode(PreviousInputMode));
+		IE->AppendTagsToInputMode(GetGameplayTagsForInputMode(NewInputMode));
+	}
+
+	// Quiet legacy UPlayerInput delegates while Common UI is in Menu (UI-only) mode. Enhanced Input
+	// dispatch is unaffected — its per-IMC input-mode tag filter handles UI vs gameplay scoping.
+	if (APlayerController* PC = LocalPlayer.GetPlayerController(GetWorld()))
+	{
+		PC->SetForceSuppressionOfLegacyInputDelegates(NewInputMode == ECommonInputMode::Menu);
+	}
+
+	if (PreviousInputMode != NewInputMode)
+	{
+		OnActiveInputModeChanged().Broadcast(NewInputMode);
+	}
+}
+
 void UCommonUIActionRouterBase::RefreshActionDomainLeafNodeConfig()
 {
 	// We don't want to refresh if there is an activated root node as we don't want input mode changes
@@ -2105,12 +2152,7 @@ void UCommonUIActionRouterBase::ApplyUIInputConfig(const FUIInputConfig& NewConf
 
 		if (PreviousInputMode != NewConfig.GetInputMode())
 		{
-			if (UEnhancedInputLocalPlayerSubsystem* IE = LocalPlayer.GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
-			{
-				IE->RemoveTagsFromInputMode(GetGameplayTagsForInputMode(PreviousInputMode));
-				IE->AppendTagsToInputMode(GetGameplayTagsForInputMode(NewConfig.GetInputMode()));
-			}
-			OnActiveInputModeChanged().Broadcast(NewConfig.GetInputMode());
+			RefreshInputModes(PreviousInputMode, NewConfig.GetInputMode());
 		}
 
 		OnActiveInputConfigChanged().Broadcast(NewConfig);

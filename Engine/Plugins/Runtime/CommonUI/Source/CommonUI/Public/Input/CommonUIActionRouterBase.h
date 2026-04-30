@@ -78,6 +78,7 @@ public:
 	UE_API UCommonUIActionRouterBase();
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
+	UE_API virtual void PlayerControllerChanged(APlayerController* NewPlayerController) override;
 	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 
 	/** Sets whether the underlying activatable tree system is enabled - when disabled, all we really do is process Persistent input actions */
@@ -201,7 +202,8 @@ protected:
 	UE_API virtual void ApplyUIInputConfig(const FUIInputConfig& NewConfig, bool bForceRefresh);
 	UE_API void UpdateLeafNodeAndConfig(FActivatableTreeRootPtr DesiredRoot, FActivatableTreeNodePtr DesiredLeafNode);
 	UE_API void FlushPressedKeys() const;
-
+	
+	UE_API void RefreshInputModes(const ECommonInputMode PreviousInputMode, const ECommonInputMode NewInputMode);
 	UE_API void RefreshActionDomainLeafNodeConfig();
 
 	bool bIsActivatableTreeEnabled = true;

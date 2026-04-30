@@ -237,6 +237,8 @@ APlayerController::APlayerController(const FObjectInitializer& ObjectInitializer
 	bIsLocalPlayerController = false;
 	bDisableHaptics = false;
 	bShouldFlushInputWhenViewportFocusChanges = true;
+	bSuppressLegacyInputDelegates = false;
+	bForceSuppressionOfLegacyInputDelegates = false;
 
 	ClickEventKeys.Add(EKeys::LeftMouseButton);
 
@@ -6496,6 +6498,16 @@ void APlayerController::SetInputMode(const FInputModeDataBase& InData)
 	{
 		InData.ApplyInputMode( LocalPlayer->GetSlateOperations(), *GameViewportClient );
 		bShouldFlushInputWhenViewportFocusChanges = InData.ShouldFlushInputOnViewportFocus();
+
+		// Opt out of viewport-level ignore-input if the project wants Enhanced Input
+		// to keep receiving events under UI-only modes.
+		if (ShouldViewportContinueRoutingInputInUIOnlyMode())
+		{
+			GameViewportClient->SetIgnoreInput(false);
+		}
+
+		// Cache whether legacy delegate dispatch should be suppressed under this mode.
+		bSuppressLegacyInputDelegates = InData.ShouldSuppressLegacyInputDelegates();
 
 		// Keep track of the name of this input mode for debug purposes
 #if UE_ENABLE_DEBUG_DRAWING

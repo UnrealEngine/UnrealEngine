@@ -3,6 +3,7 @@
 
 
 #include "EnhancedInputSubsystemInterface.h"
+#include "GameFramework/PlayerController.h"
 #include "PlayerMappableKeySettings.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 #include "InputTestFramework.generated.h"
@@ -135,7 +136,7 @@ public:
 	TWeakObjectPtr<UMockedEnhancedInputSubsystem> Subsystem;
 };
 
-// A subclass of UInputAction that will have it's player mappable key settings object set automatically so 
+// A subclass of UInputAction that will have it's player mappable key settings object set automatically so
 // we can test re-mappable keys.
 UCLASS(hidedropdown, NotBlueprintable, NotBlueprintType)
 class UTestMappableKeysAction : public UInputAction
@@ -147,6 +148,29 @@ public:
 	{
 		PlayerMappableKeySettings = NewObject<UPlayerMappableKeySettings>(this, TEXT("TestMappingSettings"));
 		PlayerMappableKeySettings->Name = MappingName;
+	}
+};
+
+// Test PlayerController subclass used to verify the legacy-input suppression and viewport-routing-override
+// extension points added on FInputModeDataBase / APlayerController. Toggle bForceSuppressLegacy /
+// bOptInToUIOnlyRouting per test to control behavior independently of SetInputMode (which requires a real
+// viewport + local player that this lightweight test framework doesn't set up).
+UCLASS(hidedropdown, NotBlueprintable, NotBlueprintType)
+class ATestSuppressingPlayerController : public APlayerController
+{
+	GENERATED_BODY()
+public:
+	bool bForceSuppressLegacy = true;
+	bool bOptInToUIOnlyRouting = true;
+
+	virtual bool ShouldSuppressLegacyInputDelegates() const override
+	{
+		return bForceSuppressLegacy;
+	}
+
+	virtual bool ShouldViewportContinueRoutingInputInUIOnlyMode() const override
+	{
+		return bOptInToUIOnlyRouting;
 	}
 };
 

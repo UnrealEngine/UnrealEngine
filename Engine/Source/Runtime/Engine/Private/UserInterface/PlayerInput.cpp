@@ -1483,6 +1483,13 @@ namespace UE::Input
     	NonAxisDelegates.Reset();
 	}
 	
+	void ResetDelegates()
+	{
+		AxisDelegates.Reset();
+		VectorAxisDelegates.Reset();
+		NonAxisDelegates.Reset();
+	}
+	
 	
 };
 
@@ -1523,6 +1530,18 @@ void UPlayerInput::EvaluateInputDelegates(const TArray<UInputComponent*>& InputC
 		if (UInputComponent* IC = InputComponentStack[StackIndex])
 		{
 			EvaluateBlockedInputComponent(IC);
+		}
+	}
+
+	// If the owning PC's current input mode declares legacy suppression, skip the legacy
+	// iteration. Enhanced Input subclasses run their own evaluation after Super returns
+	// and are unaffected.
+	if (const APlayerController* OwningPC = GetOuterAPlayerController())
+	{
+		if (OwningPC->ShouldSuppressLegacyInputDelegates())
+		{
+			ResetDelegates();
+			return;
 		}
 	}
 	
@@ -1818,8 +1837,21 @@ bool UPlayerInput::EvaluateInputComponentDelegates(UInputComponent* const IC, co
 	// This will make it so that the order of execution on the delegates is actually set by the UInputComponent priority level. 
 	if (!UE::Input::bMaintainLegacyDelegateExecutionOrder)
 	{
-		// Execute the delegates for this component 
-    	SortAndExecuteDelegates();
+		const APlayerController* OwningPC = GetOuterAPlayerController();
+		
+		const bool bShouldExecute = OwningPC ?
+			!OwningPC->ShouldSuppressLegacyInputDelegates() :	// we should execute if we are not being suppressed
+			true;
+
+		if (bShouldExecute)
+		{
+			// Execute the delegates for this component 
+			SortAndExecuteDelegates();
+		}
+		else
+		{
+			ResetDelegates();
+		}
 	}	
 
 	return bComponentBlocksInput;	
