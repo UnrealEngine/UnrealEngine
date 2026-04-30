@@ -2127,8 +2127,8 @@ void FSubstrateTranslatorData::EnableAnisotropy(bool bUsesAnisotropy)
 		MaterialCompilationOutput->SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_COMPLEX;
 		MaterialCompilationOutput->SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures |= ESubstrateBsdfFeature::Anisotropy;
 	}
-	// Substrate Toon BSDF paired with anisotropy requires bUsesAnisotropy regardless of the legacy property.
-	if (uint16(MaterialCompilationOutput->SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures & (ESubstrateBsdfFeature::Toon | ESubstrateBsdfFeature::Anisotropy)) == uint16(ESubstrateBsdfFeature::Toon | ESubstrateBsdfFeature::Anisotropy))
+	// Flag bUsesAnisotropy when a Substrate BSDF request anisotropy regardless of the legacy property.
+	if (uint16(MaterialCompilationOutput->SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures & (ESubstrateBsdfFeature::Anisotropy)) == uint16(ESubstrateBsdfFeature::Anisotropy))
 	{
 		MaterialCompilationOutput->bUsesAnisotropy = true;
 	}
