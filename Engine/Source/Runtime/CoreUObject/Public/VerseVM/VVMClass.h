@@ -186,6 +186,7 @@ struct VClass : VNamedType
 	bool IsPredicts() const { return EnumHasAllFlags(Flags, EFlags::Predicts); }
 	bool IsPersonaConstructible() const { return EnumHasAllFlags(Flags, EFlags::PersonaConstructible); }
 	bool IsUnique() const { return EnumHasAllFlags(Flags, EFlags::Unique); }
+	bool IsEpicInternal() const { return EnumHasAllFlags(Flags, EFlags::EpicInternal); }
 
 	TArrayView<TWriteBarrier<VClass>> GetInherited() { return {Inherited, NumInherited}; }
 	VArchetype& GetArchetype() const { return *Archetype; }
