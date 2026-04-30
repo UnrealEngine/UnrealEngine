@@ -1061,6 +1061,38 @@ FValueRef FEmitter::ConstantOne(EScalarKind Kind)
 	}
 }
 
+FValueRef FEmitter::ConstantZero(FType Type)
+{
+	const FPrimitive PrimitiveType = Type.GetPrimitive();
+	FValueRef Zero = ConstantZero(PrimitiveType.ScalarKind);
+	if (PrimitiveType.IsScalar())
+	{
+		return Zero;
+	}
+	FComposite* Composite = MakeCompositePrototype(*this, Type, PrimitiveType.NumComponents());
+	for (FValue*& Component : Composite->GetMutableComponents())
+	{
+		Component = Zero;
+	}
+	return EmitPrototype(*this, *Composite);
+}
+
+FValueRef FEmitter::ConstantOne(FType Type)
+{
+	const FPrimitive PrimitiveType = Type.GetPrimitive();
+	FValueRef One = ConstantOne(PrimitiveType.ScalarKind);
+	if (PrimitiveType.IsScalar())
+	{
+		return One;
+	}
+	FComposite* Composite = MakeCompositePrototype(*this, Type, PrimitiveType.NumComponents());
+	for (FValue*& Component : Composite->GetMutableComponents())
+	{
+		Component = One;
+	}
+	return EmitPrototype(*this, *Composite);
+}
+
 FValueRef FEmitter::ConstantScalar(EScalarKind Kind, TDouble Value)
 {
 	switch (Kind)
@@ -2184,7 +2216,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 			}
 			else if (A == B)
 			{
-				return Emitter.ConstantZero(ResultType.GetPrimitive().ScalarKind);
+				return Emitter.ConstantZero(ResultType);
 			}
 			break;
 
@@ -2213,7 +2245,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 			}
 			else if (A == B)
 			{
-				return Emitter.ConstantOne(ResultType.GetPrimitive().ScalarKind);
+				return Emitter.ConstantOne(ResultType);
 			}
 			else if (A->AreAllNearlyOne())
 			{
@@ -2236,7 +2268,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 		case BO_Modulo:
 			if (A->AreAllNearlyZero() || B->AreAllNearlyOne())
 			{
-				return Emitter.ConstantZero(ResultType.GetPrimitive().ScalarKind);
+				return Emitter.ConstantZero(ResultType);
 			}
 			break;
 			
@@ -2281,7 +2313,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 			}
 			else if (A == B)
 			{
-				return Emitter.ConstantZero(ResultType.GetPrimitive().ScalarKind);
+				return Emitter.ConstantZero(ResultType);
 			}
 			break;
 
@@ -2308,7 +2340,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 		case BO_Cross:
 			if (A->AreAllNearlyZero() || B->AreAllNearlyZero())
 			{
-				return Emitter.ConstantZero(ResultType.GetPrimitive().ScalarKind);
+				return Emitter.ConstantZero(ResultType);
 			}
 			break;
 
@@ -2321,7 +2353,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 			else if (B->AreAllNearlyZero())
 			{
 				// If the exponent is 0.
-				return Emitter.ConstantOne(ResultType.GetPrimitive().ScalarKind);
+				return Emitter.ConstantOne(ResultType);
 			}
 			else if (B->AreAllExactlyOne())
 			{

@@ -509,8 +509,14 @@ public:
 	// Emits a scalar constant value of given kind with value 0 and returns it.
 	UE_API FValueRef ConstantZero(EScalarKind Kind);
 
+	// Emits a constant of the given primitive type with all components set to 0.
+	UE_API FValueRef ConstantZero(FType Type);
+
 	// Emits a scalar constant value of given kind with value 1 and returns it.
 	UE_API FValueRef ConstantOne(EScalarKind Kind);
+
+	// Emits a constant of the given primitive type with all components set to 1.
+	UE_API FValueRef ConstantOne(FType Type);
 	
 	// Casts the given float value to the given scalar kind and returns its value.
 	UE_API FValueRef ConstantScalar(EScalarKind Kind, TDouble Value);
