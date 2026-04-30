@@ -202,6 +202,9 @@ public:
 	FName OwnerName;		// Store the path name of the owner object for resource tracking
 
 	uint64 AccelerationStructureCompactedSize = 0;
+#if ENABLE_RESIDENCY_MANAGEMENT
+	uint32 ResourceGeneration = 0;
+#endif
 		
 public:
 
@@ -259,21 +262,44 @@ public:
 
 	uint32 NumInstances = 0;
 
+#if ENABLE_RESIDENCY_MANAGEMENT
+	struct FGeometryResidencyInfo
+	{
+		uint32 ResourceGeneration = 0;
+		const FD3D12Resource* CachedASResource = nullptr;
+		TArray<const FD3D12Resource*, TInlineAllocator<2>> CachedDispatchResources;
+	};
+#endif
+
 	struct FPerGPUState
 	{
 		TRefCountPtr<FD3D12Buffer> AccelerationStructureBuffer;
 
-		// Scene keeps track of child acceleration structure buffers to ensure
-		// they are resident when any ray tracing work is dispatched.
-		// Resources that share residency handles are deduplicated.
+#if ENABLE_RESIDENCY_MANAGEMENT
+		// Resources that must be resident when TLAS is built or traced against (BLAS acceleration structures).
 		TArray<const FD3D12Resource*> ResourcesToMakeResident;
+		TMap<const FD3D12Resource*, int32> ResourceRefCounts;
+
+		// Resources that only need to be resident at dispatch time (VB/IB).
+		// TODO: Once TriangleObjectPositions() is supported across all IHVs,
+		// remove this logic and move VB/IB residency tracking to SBT when using hit shaders.
+		TArray<const FD3D12Resource*> DispatchResourcesToMakeResident;
+		TMap<const FD3D12Resource*, int32> DispatchResourceRefCounts;
+
+		// Incremental residency tracking
+		TMap<FRHIRayTracingGeometry*, FGeometryResidencyInfo> TrackedGeometries;
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 	};
 	TArray<FPerGPUState, TInlineAllocator<1>> PerGPUData;
 	uint32 BufferOffset = 0;
 
 	const FRayTracingSceneInitializer Initializer;
 
-	void UpdateResidency(FD3D12CommandContext& CommandContext) const;
+#if ENABLE_RESIDENCY_MANAGEMENT
+	void UpdateResidencyTracking(FD3D12CommandContext& CommandContext);
+#endif // ENABLE_RESIDENCY_MANAGEMENT
+
+	void UpdateResidency(FD3D12CommandContext& CommandContext, bool bIncludeDispatchResources) const;
 
 	bool bBuilt = false;
 };
