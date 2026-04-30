@@ -1814,16 +1814,16 @@ public:
 	 *	Get the linear velocity of a single body. 
 	 *	@param BoneName			If a SkeletalMeshComponent, name of body to get velocity of. 'None' indicates root body.
 	 */
-	UFUNCTION(BlueprintCallable, Category="Physics", meta=(UnsafeDuringActorConstruction="true"))	
-	ENGINE_API FVector GetPhysicsLinearVelocity(FName BoneName = NAME_None);
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="Physics", meta=(UnsafeDuringActorConstruction="true"))	
+	ENGINE_API FVector GetPhysicsLinearVelocity(FName BoneName = NAME_None) const;
 
 	/**
 	*	Get the linear velocity of a point on a single body.
 	*	@param Point			Point is specified in world space.
 	*	@param BoneName			If a SkeletalMeshComponent, name of body to get velocity of. 'None' indicates root body.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "Physics", meta=(UnsafeDuringActorConstruction="true"))
-	ENGINE_API FVector GetPhysicsLinearVelocityAtPoint(FVector Point, FName BoneName = NAME_None);
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category = "Physics", meta=(UnsafeDuringActorConstruction="true"))
+	ENGINE_API FVector GetPhysicsLinearVelocityAtPoint(FVector Point, FName BoneName = NAME_None) const;
 
 	/**
 	 *	Set the linear velocity of all bodies in this component.
