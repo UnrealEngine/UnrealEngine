@@ -2214,6 +2214,11 @@ bool UMetaHumanDefaultEditorPipelineBase::TryMoveObjectToAssetPackage(
 	}
 	else
 	{
+		// Clearing RF_Standalone removes the self-rooting and lets GC collect the
+		// displaced asset on the next pass once any in-flight render proxies / async
+		// compile tasks / open editor tools release their references.
+		ExistingAsset->ClearFlags(RF_Standalone);
+
 		// For files of older MH version, we are forcing them to be deleted as cached data may not match with their latest version.
 		// Note this does not cover all cases since older MH versioned assets that are not replaced by new assembled ones
 		// are not tracked in any part of the assembly.
