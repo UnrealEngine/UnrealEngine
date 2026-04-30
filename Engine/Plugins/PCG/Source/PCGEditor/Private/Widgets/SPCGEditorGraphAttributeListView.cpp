@@ -147,13 +147,15 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 	TOptional<TTuple<const FPCGMetadataAttributeBase*, PCGMetadataEntryKey>> AttrAndKey{};
 
 	ETextOverflowPolicy OverflowPolicy = GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.GeneralOverflowPolicy;
+	
+	const int32 Index = InternalItem->Index;
 
 	if (FPCGColumnData* PCGColumnData = SharedAttributeListView->PCGColumnData.Find(ColumnId))
 	{
 		if (PCGColumnData->DataKeys.IsValid() && PCGColumnData->UnderlyingAttribute)
 		{
 			const PCGMetadataEntryKey* Key = nullptr;
-			if (PCGColumnData->DataKeys->GetKey<PCGMetadataEntryKey>(Key))
+			if (PCGColumnData->DataKeys->GetKey<PCGMetadataEntryKey>(Index, Key))
 			{
 				AttrAndKey = MakeTuple(PCGColumnData->UnderlyingAttribute, *Key);
 			}
@@ -161,7 +163,6 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 		// We have to make sure the data is still valid otherwise this will crash.
 		else if (ensure(SharedAttributeListView->DataPtr) && PCGColumnData->DataAccessor.IsValid() && PCGColumnData->DataKeys.IsValid() && !PCGColumnData->UnderlyingAttribute)
 		{
-			const int32 Index = InternalItem->Index;
 			auto Callback = [&PCGColumnData, Index, &RowText, &bShouldComputeCellWidth, &bIsClickable, &OverflowPolicy, ColumnId] (auto Dummy)
 			{
 				using ValueType = decltype(Dummy);
