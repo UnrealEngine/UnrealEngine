@@ -309,6 +309,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
 	static UE_API UClass* GeneratedClass(UBlueprint* BlueprintObj);
 
+	/** Changes the specified member variable's type - inherited variables must have their type changed at the point of declaration */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
+	static UE_API void ChangeMemberVariableType(UBlueprint* Blueprint, const FName& VariableName, const FEdGraphPinType& NewType);
+
 	/**
 	 * Sets "Expose On Spawn" to true/false on a Blueprint variable
 	 *

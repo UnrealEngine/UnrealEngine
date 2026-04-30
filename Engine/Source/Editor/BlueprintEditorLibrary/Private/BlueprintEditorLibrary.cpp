@@ -993,6 +993,107 @@ UClass* UBlueprintEditorLibrary::GeneratedClass(UBlueprint* BlueprintObj)
 	return nullptr;
 }
 
+void UBlueprintEditorLibrary::ChangeMemberVariableType(UBlueprint* Blueprint, const FName& VariableName, const FEdGraphPinType& NewType)
+{
+	if (!Blueprint)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint!");
+		return;
+	}
+	
+	if (VariableName == NAME_None)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid variable name!");
+		return;
+	}
+	
+	const int32 VarIndex = FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, VariableName);
+	if (VarIndex == INDEX_NONE)
+	{
+		UE_LOGFMT(LogBlueprintEditorLib, Warning, "Could not find variable: {VariableName}", VariableName);
+		return;
+	}
+
+	if(NewType == FEdGraphPinType())
+	{
+		UE_LOGFMT(LogBlueprintEditorLib, Warning, "Cannot change variable {VariableName} to unspecfied type", VariableName);
+		return;
+	}
+
+	const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
+	FBPVariableDescription& Variable = Blueprint->NewVariables[VarIndex];
+			
+	// Update the variable type only if it is different
+	if (Variable.VarType == NewType)
+	{
+		UE_LOGFMT(
+			LogBlueprintEditorLib, Warning, 
+			"Variable {VariableName} is already of type {VariableType} - no action performed", 
+			VariableName, UBlueprintEditorLibrary::PinTypeToJsonSchema(Variable.VarType, Blueprint->GeneratedClass));
+		return;
+	}
+	
+	Blueprint->Modify();
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+
+	if ((NewType.PinCategory == UEdGraphSchema_K2::PC_Object) ||
+		(NewType.PinCategory == UEdGraphSchema_K2::PC_Interface))
+	{
+		// if it's a PC_Object, then it should have an associated UClass object
+		if(NewType.PinSubCategoryObject.IsValid())
+		{
+			const UClass* ClassObject = Cast<UClass>(NewType.PinSubCategoryObject.Get());
+			check(ClassObject != nullptr);
+
+			if (ClassObject->IsChildOf(AActor::StaticClass()))
+			{
+				// NOTE: Right now the code that stops hard AActor references from being set 
+				// in unsafe places is tied to this flag
+				Variable.PropertyFlags |= CPF_DisableEditOnTemplate;
+			}
+			else 
+			{
+				// clear the disable-default-value flag that might have been present (if this was
+				// an AActor variable before)
+				Variable.PropertyFlags &= ~(CPF_DisableEditOnTemplate);
+			}
+		}
+	}
+	else 
+	{
+		// clear the disable-default-value flag that might have been present (if this was an AActor 
+		// variable before)
+		Variable.PropertyFlags &= ~(CPF_DisableEditOnTemplate);
+	}
+
+	const bool bBecameBoolean = Variable.VarType.PinCategory != UEdGraphSchema_K2::PC_Boolean && 
+		NewType.PinCategory == UEdGraphSchema_K2::PC_Boolean;
+	const bool bBecameNotBoolean = Variable.VarType.PinCategory == UEdGraphSchema_K2::PC_Boolean && 
+		NewType.PinCategory != UEdGraphSchema_K2::PC_Boolean;
+	if (bBecameBoolean || bBecameNotBoolean)
+	{
+		Variable.FriendlyName = FName::NameToDisplayString(Variable.VarName.ToString(), bBecameBoolean);
+	}
+
+	Variable.VarType = NewType;
+	
+	// Make sure that the variable is no longer tagged for replication, and warn the user if the variable is no
+	// longer going to be replicated:
+	if((Variable.VarType.IsSet() || Variable.VarType.IsMap()) &&
+		(Variable.RepNotifyFunc != NAME_None || Variable.PropertyFlags & CPF_Net || Variable.PropertyFlags & CPF_RepNotify))
+	{
+		UE_LOGFMT(
+			LogBlueprintEditorLib, Warning, 
+			"Maps and sets cannot be replicated - {0} has had its replication settings cleared", 
+			VariableName);
+
+		Variable.PropertyFlags &= ~CPF_Net;
+		Variable.PropertyFlags &= ~CPF_RepNotify;
+		Variable.RepNotifyFunc = NAME_None;
+		Variable.ReplicationCondition = COND_None;
+	}
+}
+
 void UBlueprintEditorLibrary::SetBlueprintVariableExposeOnSpawn(UBlueprint* Blueprint, const FName& VariableName, bool bExposeOnSpawn)
 {
 	if (!Blueprint)
