@@ -24,7 +24,7 @@ void UPCGDataComponent::StartSpatialAsyncBuild()
 {
 	check(AsyncSpatialBuild.IsCompleted());
 
-	AsyncSpatialBuild = Tasks::Launch(TEXT("Build Mega Mesh PCG Data Spatial"),
+	AsyncSpatialBuild = Tasks::Launch(TEXT("Build Mesh Partition PCG Data Spatial"),
 		[this]()
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::UPCGDataComponent::SetMesh_BuildSpatial);

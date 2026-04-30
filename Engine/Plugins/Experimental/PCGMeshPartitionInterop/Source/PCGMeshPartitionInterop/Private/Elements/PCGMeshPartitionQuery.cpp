@@ -62,7 +62,7 @@ namespace UE::MeshPartition
 #if WITH_EDITOR
 FText UPCGQuerySettings::GetNodeTooltipText() const
 {
-	return LOCTEXT("MegaMeshQueryTooltip", "Casts rays from provided points along a given direction until they hit a mega mesh base then transforms the source points to the impact point");
+	return LOCTEXT("MegaMeshQueryTooltip", "Casts rays from provided points along a given direction until they hit a mesh partition base then transforms the source points to the impact point");
 }
 
 void UPCGQuerySettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const

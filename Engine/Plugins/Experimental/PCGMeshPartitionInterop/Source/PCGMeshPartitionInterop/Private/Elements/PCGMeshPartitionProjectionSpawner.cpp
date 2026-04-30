@@ -32,7 +32,7 @@ namespace PCGMegaMeshMeshProjectSpawnerLocals
 	static FAutoConsoleVariableRef CVarChunkSize(
 		TEXT("megamesh.PCGMeshProjection.ChunkSize"),
 		ChunkSize,
-		TEXT("Execution of the Mega Mesh Projection Instance Spawner node is time sliced by this many points in each data item "
+		TEXT("Execution of the Mesh Partition Projection Instance Spawner node is time sliced by this many points in each data item "
 			"(note that it is also always time sliced between data items)."));
 
 #endif // WITH_EDITOR
@@ -68,7 +68,7 @@ FPCGElementPtr UPCGProjectionSpawnerSettings::CreateElement() const
 bool FPCGProjectionSpawnerElement::PrepareDataInternal(FPCGContext* InContext) const
 {
 #if !WITH_EDITOR
-	UE_LOGF(LogPCGMegaMeshInterop, Error, "PCG Mega Mesh modifier spawning is not supported at runtime.");
+	UE_LOGF(LogPCGMegaMeshInterop, Error, "PCG Mesh Partition modifier spawning is not supported at runtime.");
 	return true;
 #else // WITH_EDITOR
 
@@ -97,7 +97,7 @@ bool FPCGProjectionSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 	}
 	if (!Settings->AffectedMegaMesh.IsValid())
 	{
-		PCGLog::LogErrorOnGraph(LOCTEXT("AffectedMegaMeshNotLoaded", "MegaMeshMeshProjectSpawner's affected megamesh was not loaded."), Context);
+		PCGLog::LogErrorOnGraph(LOCTEXT("AffectedMegaMeshNotLoaded", "MegaMeshMeshProjectSpawner's affected mesh partition was not loaded."), Context);
 		return true;
 	}
 
@@ -235,7 +235,7 @@ bool FPCGProjectionSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 bool FPCGProjectionSpawnerElement::ExecuteInternal(FPCGContext* InContext) const
 {
 #if !WITH_EDITOR
-	UE_LOGF(LogPCGMegaMeshInterop, Error, "PCG Mega Mesh modifier spawning is not supported at runtime.");
+	UE_LOGF(LogPCGMegaMeshInterop, Error, "PCG Mesh Partition modifier spawning is not supported at runtime.");
 	return true;
 #else // WITH_EDITOR
 

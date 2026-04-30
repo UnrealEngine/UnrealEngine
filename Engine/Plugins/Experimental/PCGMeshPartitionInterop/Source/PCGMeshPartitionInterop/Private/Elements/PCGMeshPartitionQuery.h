@@ -26,7 +26,7 @@ class UPCGQuerySettings : public UPCGSettings
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("MegaMeshQuery")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGMegaMeshQuerySettings", "NodeTitle", "Mega Mesh Query"); }
+	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGMegaMeshQuerySettings", "NodeTitle", "Mesh Partition Query"); }
 	virtual FText GetNodeTooltipText() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
 	virtual void GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const override;
