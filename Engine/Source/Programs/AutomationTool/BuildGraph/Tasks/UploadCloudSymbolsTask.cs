@@ -80,12 +80,17 @@ namespace AutomationTool.Tasks
 		{
 			// Find the matching files
 			HashSet<FileReference> files = ResolveFilespec(Unreal.RootDirectory, _parameters.Files, tagNameToFileSet);
+
+			CbObjectId sessionId = CbObjectId.NewObjectId();
+			
+			Logger.LogInformation("Remote: '{Remote}'. SessionId: '{SessionId}'. Namespace: '{Namespace}'.", _parameters.Host, sessionId, _parameters.Namespace);
 			
 			using HttpClient httpClient = new HttpClient();
 			httpClient.BaseAddress = GetCloudHost();
 			httpClient.DefaultRequestHeaders.Accept.Clear();
 			httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue(CustomMediaTypeNames.UnrealCompactBinary));
 			httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GetAccessToken());
+			httpClient.DefaultRequestHeaders.Add(CustomHeaders.UnrealSession, sessionId.ToString());
 			
 			foreach (FileReference file in files)
 			{
@@ -669,6 +674,14 @@ namespace AutomationTool.Tasks
 			/// Media type for compressed buffers
 			/// </summary>
 			public const string UnrealCompressedBuffer = "application/x-ue-comp";
+		}
+
+		static class CustomHeaders
+		{
+			/// <summary>
+			/// Session ID used to correlate groups of requests
+			/// </summary>
+			public const string UnrealSession = "ue-session";
 		}
 	}
 }
