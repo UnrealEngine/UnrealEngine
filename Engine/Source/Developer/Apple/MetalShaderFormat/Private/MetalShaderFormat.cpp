@@ -22,8 +22,10 @@
 #include "MetalShaderCompiler.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ShaderPlatformConfig.h"
+#include "RHIStrings.h"
 #include "Containers/ArrayView.h"
 #include "Templates/Sorting.h"
+#include "ir_version.h"
 
 DEFINE_LOG_CATEGORY(LogMetalCompilerSetup)
 DEFINE_LOG_CATEGORY(LogMetalShaderCompiler)
@@ -114,6 +116,15 @@ public:
 		Result = HashCombine(Result, GetTypeHash(UE_SHADER_METAL_VER));
 		Result = HashCombine(Result, GetTypeHash(ShaderConductorVersionHash));
 
+		// Read bindless configuration directly from config using the shader format name
+		// TODO: Replace this in 5.9+ to enable for all platforms
+		if (ShaderPlatform == SP_METAL_SM6)
+		{
+			Result = HashCombine(Result, GetTypeHash(IR_VERSION_MAJOR));
+			Result = HashCombine(Result, GetTypeHash(IR_VERSION_MINOR));
+			Result = HashCombine(Result, GetTypeHash(IR_VERSION_PATCH));
+		}
+
 		return Result;
 	}
 
@@ -121,6 +132,7 @@ public:
 	{
 		OutFormats.Add(NAME_SF_METAL_ES3_1_IOS);
 		OutFormats.Add(NAME_SF_METAL_SM5_IOS);
+		OutFormats.Add(NAME_SF_METAL_SM6_IOS);
 		OutFormats.Add(NAME_SF_METAL_ES3_1_TVOS);
 		OutFormats.Add(NAME_SF_METAL_SM5_TVOS);
 		OutFormats.Add(NAME_SF_METAL_SM5);
@@ -133,6 +145,7 @@ public:
 	{
 		check(Format == NAME_SF_METAL_ES3_1_IOS
 			|| Format == NAME_SF_METAL_SM5_IOS
+			|| Format == NAME_SF_METAL_SM6_IOS
 			|| Format == NAME_SF_METAL_ES3_1_TVOS
 			|| Format == NAME_SF_METAL_SM5_TVOS
 			|| Format == NAME_SF_METAL_SM5
@@ -194,7 +207,15 @@ public:
 		check(Components.Num() == 2);
 		FName ShaderFormatName(Components[0]);
 
-		check(ShaderFormatName == NAME_SF_METAL_ES3_1_IOS || ShaderFormatName == NAME_SF_METAL_SM5_IOS || ShaderFormatName == NAME_SF_METAL_ES3_1_TVOS || ShaderFormatName == NAME_SF_METAL_SM5_TVOS || ShaderFormatName == NAME_SF_METAL_SM5 || ShaderFormatName == NAME_SF_METAL_SM6 || ShaderFormatName == NAME_SF_METAL_SIM || ShaderFormatName == NAME_SF_METAL_ES3_1);
+		check(ShaderFormatName == NAME_SF_METAL_ES3_1_IOS ||
+			  ShaderFormatName == NAME_SF_METAL_SM5_IOS ||
+			  ShaderFormatName == NAME_SF_METAL_SM6_IOS ||
+			  ShaderFormatName == NAME_SF_METAL_ES3_1_TVOS ||
+			  ShaderFormatName == NAME_SF_METAL_SM5_TVOS ||
+			  ShaderFormatName == NAME_SF_METAL_SM5 ||
+			  ShaderFormatName == NAME_SF_METAL_SM6 ||
+			  ShaderFormatName == NAME_SF_METAL_SIM ||
+			  ShaderFormatName == NAME_SF_METAL_ES3_1);
 
 		// Bindless needs a lower limit of shaders per library as the packing process takes a significant amount of RAM when symbols are enabled
 		const EShaderPlatform Platform = FMetalCompilerToolchain::MetalShaderFormatToLegacyShaderPlatform(ShaderFormatName);
@@ -449,7 +470,7 @@ public:
 		{
 			Input.Environment.SetDefine(TEXT("METAL_SM5_PROFILE"), 1);
 		}
-		else if (Input.ShaderFormat == NAME_SF_METAL_SM6)
+		else if (Input.ShaderFormat == NAME_SF_METAL_SM6 || Input.ShaderFormat == NAME_SF_METAL_SM6_IOS)
 		{
 			Input.Environment.SetDefine(TEXT("METAL_SM6_PROFILE"), 1);
 			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_CALLABLE_SHADERS"), true);
@@ -725,6 +746,7 @@ EShaderPlatform FMetalCompilerToolchain::MetalShaderFormatToLegacyShaderPlatform
 {
 	if (ShaderFormat == NAME_SF_METAL_ES3_1_IOS)	return SP_METAL_ES3_1_IOS;
 	if (ShaderFormat == NAME_SF_METAL_SM5_IOS)		return SP_METAL_SM5_IOS;
+	if (ShaderFormat == NAME_SF_METAL_SM6_IOS)		return SP_METAL_SM6_IOS;
 	if (ShaderFormat == NAME_SF_METAL_ES3_1_TVOS)	return SP_METAL_ES3_1_TVOS;
 	if (ShaderFormat == NAME_SF_METAL_SM5_TVOS)		return SP_METAL_SM5_TVOS;
 	if (ShaderFormat == NAME_SF_METAL_SM5)			return SP_METAL_SM5;

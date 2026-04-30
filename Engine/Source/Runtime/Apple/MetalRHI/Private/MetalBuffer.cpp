@@ -1576,7 +1576,12 @@ TDoubleLinkedList<FMetalResourceHeap::MemoryBlock>::TIterator FMetalResourceHeap
 	return BlockItA;
 }
 
+#if PLATFORM_MAC
 static constexpr uint32 METALHEAP_DEFAULT_BLOCKSIZE = 1024 << 19; // 512mb
+#else
+// Use a lower block size on iOS to reduce memory pressure.
+static constexpr uint32 METALHEAP_DEFAULT_BLOCKSIZE = 1024 << 17; // 128mb
+#endif
 
 void FMetalResourceHeap::FreeBlock(const uint32 ResourceAllocationHandle)
 {

@@ -179,9 +179,7 @@ struct FMetalGraphicsPipelineKey
 
 		Key.SetHashValue(Offset_AlphaToCoverage, NumBits_AlphaToCoverage, Init.NumSamples > 1 && BlendState->bUseAlphaToCoverage ? 1 : 0);
 		
-#if PLATFORM_MAC
 		Key.SetHashValue(Offset_PrimitiveTopology, NumBits_PrimitiveTopology, TranslatePrimitiveTopology(Init.PrimitiveType));
-#endif
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS
         FMetalMeshShader* MeshShader = (FMetalMeshShader*)Init.BoundShaderState.GetMeshShader();
@@ -767,12 +765,14 @@ static bool ConfigureRenderPipelineDescriptor(FMetalDevice& Device, TDescriptorT
 	}
 
 	RenderPipelineDesc->setAlphaToCoverageEnabled(NumSamples > 1 && BlendState->bUseAlphaToCoverage);
-#if PLATFORM_MAC
+	
 	if constexpr(bIsRenderPipelineDesc)
 	{
-		RenderPipelineDesc->setInputPrimitiveTopology(TranslatePrimitiveTopology(Init.PrimitiveType));
+		if (Device.SupportsFeature(EMetalFeaturesLayeredRendering))
+		{
+			RenderPipelineDesc->setInputPrimitiveTopology(TranslatePrimitiveTopology(Init.PrimitiveType));
+		}
 	}
-#endif
 	
 	if constexpr(bIsRenderPipelineDesc)
 	{

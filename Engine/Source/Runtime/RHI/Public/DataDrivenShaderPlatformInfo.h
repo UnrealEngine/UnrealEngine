@@ -25,7 +25,6 @@ class FGenericDataDrivenShaderPlatformInfo
 	FName ShaderFormat;
 	uint32 ShaderPropertiesHash;
 	uint32 bIsMobile : 1;
-	uint32 bIsMetalMRT : 1;
 	uint32 bIsPC : 1;
 	uint32 bIsConsole : 1;
 	uint32 bIsAndroidOpenGLES : 1;
@@ -236,10 +235,14 @@ public:
 		return Infos[Platform].bIsMobile;
 	}
 
-	static inline const bool GetIsMetalMRT(const FStaticShaderPlatform Platform)
+	static inline const bool GetIsMetalMobileSM5(const FStaticShaderPlatform Platform)
 	{
-		check(IsValid(Platform));
-		return Infos[Platform].bIsMetalMRT;
+		return Platform == SP_METAL_SM5_IOS;
+	}
+
+	static inline const bool GetIsMetalMobileSM6(const FStaticShaderPlatform Platform)
+	{
+		return Platform == SP_METAL_SM6_IOS;
 	}
 
 	static inline const bool GetIsPC(const FStaticShaderPlatform Platform)
@@ -371,6 +374,7 @@ public:
 	static inline const bool GetSupportsRayTracingShaders(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
+
 		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsRayTracingShaders;
 	}
 
@@ -974,9 +978,14 @@ inline bool IsMetalMobilePlatform(const FStaticShaderPlatform Platform)
 		&& FDataDrivenShaderPlatformInfo::GetIsMobile(Platform);
 }
 
-inline bool IsMetalMRTPlatform(const FStaticShaderPlatform Platform)
+inline bool IsMetalMobileSM5Platform(const FStaticShaderPlatform Platform)
 {
-	return FDataDrivenShaderPlatformInfo::GetIsMetalMRT(Platform);
+	return FDataDrivenShaderPlatformInfo::GetIsMetalMobileSM5(Platform);
+}
+
+inline bool IsMetalMobileSM6Platform(const FStaticShaderPlatform Platform)
+{
+	return FDataDrivenShaderPlatformInfo::GetIsMetalMobileSM6(Platform);
 }
 
 inline bool IsMetalSM5Platform(const FStaticShaderPlatform Platform)
@@ -1012,15 +1021,6 @@ inline bool IsVulkanMobileSM5Platform(const FStaticShaderPlatform Platform)
 {
 	return Platform == SP_VULKAN_SM5_ANDROID;
 	// 	return FDataDrivenShaderPlatformInfo::GetIsLanguageVulkan(Platform)
-	// 		&& FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(Platform) == ERHIFeatureLevel::SM5
-	// 		&& FDataDrivenShaderPlatformInfo::GetIsMobile(Platform);
-}
-
-// @todo: data drive uses of this function
-inline bool IsMetalMobileSM5Platform(const FStaticShaderPlatform Platform)
-{
-	return Platform == SP_METAL_SM5_IOS;
-	// 	return FDataDrivenShaderPlatformInfo::GetIsLanguageMetal(Platform)
 	// 		&& FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(Platform) == ERHIFeatureLevel::SM5
 	// 		&& FDataDrivenShaderPlatformInfo::GetIsMobile(Platform);
 }

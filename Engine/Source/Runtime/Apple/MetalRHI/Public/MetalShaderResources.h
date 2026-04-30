@@ -99,7 +99,6 @@ enum class EMetalBindingsFlags : uint8
 	UseMetalShaderConverter = 1 << 1,
 };
 
-#if PLATFORM_MAC || PLATFORM_WINDOWS
 static constexpr IRStaticSamplerDescriptor MakeStaticSampler(const IRFilter Filter, const IRTextureAddressMode WrapMode, const uint32 Register, const uint32 Space)
 {
 	IRStaticSamplerDescriptor Result = {};
@@ -131,7 +130,6 @@ static IRStaticSamplerDescriptor StaticSamplerDescs[] =
 	MakeStaticSampler(IRFilterMinMagMipLinear,       IRTextureAddressModeWrap,  4, 1000),
 	MakeStaticSampler(IRFilterMinMagMipLinear,       IRTextureAddressModeClamp, 5, 1000),
 };
-#endif
 
 struct FMetalShaderBindings
 {

@@ -60,6 +60,9 @@ public:
 	//~ Begin ITargetPlatform Interface
 
 	virtual bool UsesDistanceFields() const override;
+	
+	virtual bool UsesRayTracing() const override;
+	virtual ERayTracingRuntimeMode GetRayTracingMode() const override;
 
 private:
 	

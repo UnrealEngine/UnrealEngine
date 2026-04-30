@@ -882,6 +882,7 @@ void FNiagaraScriptStatsViewModel::BuildShaderPlatformDetails()
     StaticShaderPlatforms.Add(SP_METAL_SM6);
 	StaticShaderPlatforms.Add(SP_METAL_ES3_1_IOS);
 	StaticShaderPlatforms.Add(SP_METAL_SM5_IOS);
+	StaticShaderPlatforms.Add(SP_METAL_SM6_IOS);
 
 	TArray<EShaderPlatform, TInlineAllocator<SP_StaticPlatform_Last + 1>> ValidShaderPlatforms;
 	for (EShaderPlatform StaticShaderPlatform : StaticShaderPlatforms)

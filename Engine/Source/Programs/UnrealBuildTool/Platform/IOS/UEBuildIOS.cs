@@ -109,6 +109,18 @@ namespace UnrealBuildTool
 		public string? ImportCertificatePassword = null;
 
 		/// <summary>
+		/// Enables runtime ray tracing support.
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableRayTracing")]
+		public bool bEnableRayTracing = false;
+
+		/// <summary>
+		/// Whether the Metal Mobile SM6 renderer is enabled. Also implies ray tracing support.
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsMetalMobileSM6")]
+		public bool bSupportsMetalMobileSM6 = false;
+
+		/// <summary>
 		/// Cached project settings for the target (set in ResetTarget)
 		/// </summary>
 		public IOSProjectSettings? ProjectSettings = null;
@@ -181,6 +193,8 @@ namespace UnrealBuildTool
 
 		public float RuntimeVersion => Single.Parse(Inner.ProjectSettings!.RuntimeVersion, System.Globalization.CultureInfo.InvariantCulture);
 
+		public bool bEnableRayTracing => Inner.bEnableRayTracing;
+		public bool bSupportsMetalMobileSM6 => Inner.bSupportsMetalMobileSM6;
 #pragma warning restore CS1591
 		#endregion
 	}
@@ -798,6 +812,57 @@ namespace UnrealBuildTool
 			return ProjectSettings;
 		}
 
+		/// <summary>
+		/// Checks if bindless is enabled for any supported iOS shader platform.
+		/// Returns true if framework should be included for iOS.
+		/// </summary>
+		private static bool ShouldIncludeMetalShaderConverterForIOS(ReadOnlyTargetRules Target)
+		{
+			// Read Engine config hierarchy for iOS platform
+			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(
+				ConfigHierarchyType.Engine,
+				DirectoryReference.FromFile(Target.ProjectFile),
+				UnrealTargetPlatform.IOS);
+
+			// Read platform support settings from IOSRuntimeSettings
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsMetal", out bool bSupportsMetal);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsMetalMobileSM5", out bool bSupportsMetalMobileSM5);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsMetalMobileSM6", out bool bSupportsMetalMobileSM6);
+
+			// Check each shader platform: bindless must be enabled AND platform must be supported
+			// METAL_ES3_1_IOS
+			if (bSupportsMetal)
+			{
+				if (Ini.TryGetValue("ShaderPlatformConfig METAL_ES3_1_IOS", "BindlessConfiguration", out string? ES31Config) &&
+					!string.IsNullOrEmpty(ES31Config) && !ES31Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
+				{
+					return true;
+				}
+			}
+
+			// METAL_SM5_IOS
+			if (bSupportsMetalMobileSM5)
+			{
+				if (Ini.TryGetValue("ShaderPlatformConfig METAL_SM5_IOS", "BindlessConfiguration", out string? SM5Config) &&
+					!string.IsNullOrEmpty(SM5Config) && !SM5Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
+				{
+					return true;
+				}
+			}
+
+			// METAL_SM6_IOS
+			if (bSupportsMetalMobileSM6)
+			{
+				if (Ini.TryGetValue("ShaderPlatformConfig METAL_SM6_IOS", "BindlessConfiguration", out string? SM6Config) &&
+					!string.IsNullOrEmpty(SM6Config) && !SM6Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
 		protected virtual IOSProjectSettings CreateProjectSettings(FileReference? ProjectFile, string? Bundle)
 		{
 			return new IOSProjectSettings(ProjectFile, Bundle);
@@ -1169,6 +1234,16 @@ namespace UnrealBuildTool
 			else
 			{
 				CompileEnvironment.Definitions.Add("UE_WITH_STORE_KIT=0");
+			}
+
+			if (Target.IOSPlatform.bEnableRayTracing && Target.IOSPlatform.bSupportsMetalMobileSM6 && Target.Type != TargetType.Server)
+			{
+				CompileEnvironment.Definitions.Add("RHI_RAYTRACING=1");
+			}
+
+			if (ShouldIncludeMetalShaderConverterForIOS(Target))
+			{
+				CompileEnvironment.Definitions.Add("PLATFORM_SUPPORTS_BINDLESS_RENDERING=1");
 			}
 		}
 

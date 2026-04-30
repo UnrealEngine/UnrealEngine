@@ -252,13 +252,8 @@ ERHIFeatureLevel::Type FPIEPreviewDevice::GetPreviewDeviceFeatureLevel() const
 		case EPIEPreviewDeviceType::IOS:
 		case EPIEPreviewDeviceType::TVOS:
 		{
-			bool bProjectBuiltForMetal = false, bProjectBuiltForMRTMetal = false;
+			bool bProjectBuiltForMetal = false;
 			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetal"), bProjectBuiltForMetal, GEngineIni);
-			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMRT"), bProjectBuiltForMRTMetal, GEngineIni);
-
-			// not supporting preview for MRT metal 
-			check(!bProjectBuiltForMRTMetal);
-
 			// at least one of these should be valid!
 			check(bProjectBuiltForMetal);
 

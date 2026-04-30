@@ -21,6 +21,7 @@ enum EAppleSDKType
 
 static FName NAME_SF_METAL_ES3_1_IOS(TEXT("SF_METAL_ES3_1_IOS"));
 static FName NAME_SF_METAL_SM5_IOS(TEXT("SF_METAL_SM5_IOS"));
+static FName NAME_SF_METAL_SM6_IOS(TEXT("SF_METAL_SM6_IOS"));
 static FName NAME_SF_METAL_ES3_1_TVOS(TEXT("SF_METAL_ES3_1_TVOS"));
 static FName NAME_SF_METAL_SM5_TVOS(TEXT("SF_METAL_SM5_TVOS"));
 static FName NAME_SF_METAL_SM5(TEXT("SF_METAL_SM5"));
@@ -135,7 +136,12 @@ public:
 	// True if Platform indicates a mobile (ios, tvos) platform
 	static bool IsMobile(const EShaderPlatform Platform)
 	{
-		return (Platform == SP_METAL_ES3_1_IOS || Platform == SP_METAL_SM5_IOS || Platform == SP_METAL_SIM || Platform == SP_METAL_ES3_1_TVOS || Platform == SP_METAL_SM5_TVOS);
+		return (Platform == SP_METAL_ES3_1_IOS ||
+				Platform == SP_METAL_SM5_IOS ||
+				Platform == SP_METAL_SM6_IOS ||
+				Platform == SP_METAL_SIM ||
+				Platform == SP_METAL_ES3_1_TVOS ||
+				Platform == SP_METAL_SM5_TVOS);
 	}
 
 	// True if Format is the FName of a mobile shader format (ios, tvos)

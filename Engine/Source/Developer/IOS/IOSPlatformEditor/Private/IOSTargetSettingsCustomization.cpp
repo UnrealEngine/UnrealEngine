@@ -794,7 +794,8 @@ void FIOSTargetSettingsCustomization::BuildPListSection(IDetailLayoutBuilder& De
 
 	FSimpleDelegate OnUpdateShaderStandardWarning = FSimpleDelegate::CreateSP(this, &FIOSTargetSettingsCustomization::UpdateShaderStandardWarning);
 	FSimpleDelegate OnUpdateOSVersionWarning = FSimpleDelegate::CreateSP(this, &FIOSTargetSettingsCustomization::UpdateOSVersionWarning);
-	FSimpleDelegate OnEnableMetalMRT = FSimpleDelegate::CreateSP(this, &FIOSTargetSettingsCustomization::UpdateMetalMRTWarning);
+	FSimpleDelegate OnEnableMetalMobileSM5 = FSimpleDelegate::CreateSP(this, &FIOSTargetSettingsCustomization::UpdateMetalMobileWarning);
+	FSimpleDelegate OnEnableMetalMobileSM6 = FSimpleDelegate::CreateSP(this, &FIOSTargetSettingsCustomization::UpdateMetalMobileWarning);
 
 	SETUP_PLIST_PROP(BundleDisplayName, BundleCategory);
 	SETUP_PLIST_PROP(BundleName, BundleCategory);
@@ -811,9 +812,13 @@ void FIOSTargetSettingsCustomization::BuildPListSection(IDetailLayoutBuilder& De
 	
 	SETUP_PLIST_PROP(bSupportsMetal, RenderCategory);
 	
-	MRTPropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, bSupportsMetalMRT));
-	MRTPropertyHandle->SetOnPropertyValueChanged(OnEnableMetalMRT);
+	MRTPropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, bSupportsMetalMobileSM5));
+	MRTPropertyHandle->SetOnPropertyValueChanged(OnEnableMetalMobileSM5);
 	RenderCategory.AddProperty(MRTPropertyHandle);
+
+	SM6PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, bSupportsMetalMobileSM6));
+	SM6PropertyHandle->SetOnPropertyValueChanged(OnEnableMetalMobileSM6);
+	RenderCategory.AddProperty(SM6PropertyHandle);
 
 	SETUP_SOURCEONLY_PROP(bEnableRemoteNotificationsSupport, OnlineCategory)
 //	SETUP_SOURCEONLY_PROP(bAutomaticSigning, ProvisionCategory)
@@ -2076,10 +2081,15 @@ void FIOSTargetSettingsCustomization::UpdateOSVersionWarning()
 
     if (MRTPropertyHandle.IsValid() && ShaderVersionPropertyHandle.IsValid() && MinOSPropertyHandle.IsValid())
 	{
-		bool bMRTEnabled = false;
-		MRTPropertyHandle->GetValue(bMRTEnabled);
-		
-		if (bMRTEnabled)
+		bool bSM5Enabled = false;
+		bool bSM6Enabled = false;
+		MRTPropertyHandle->GetValue(bSM5Enabled);
+		if (SM6PropertyHandle.IsValid())
+		{
+			SM6PropertyHandle->GetValue(bSM6Enabled);
+		}
+
+		if (bSM5Enabled || bSM6Enabled)
 		{
 			if (EnumValue < (uint8)EIOSVersion::IOS_Minimum)
 			{
@@ -2107,14 +2117,19 @@ void FIOSTargetSettingsCustomization::UpdateOSVersionWarning()
     }
 }
 
-void FIOSTargetSettingsCustomization::UpdateMetalMRTWarning()
+void FIOSTargetSettingsCustomization::UpdateMetalMobileWarning()
 {
 	if (MRTPropertyHandle.IsValid() && ShaderVersionPropertyHandle.IsValid() && MinOSPropertyHandle.IsValid())
 	{
-		bool bMRTEnabled = false;
-		MRTPropertyHandle->GetValue(bMRTEnabled);
-		
-		if (bMRTEnabled)
+		bool bSM5Enabled = false;
+		bool bSM6Enabled = false;
+		MRTPropertyHandle->GetValue(bSM5Enabled);
+		if (SM6PropertyHandle.IsValid())
+		{
+			SM6PropertyHandle->GetValue(bSM6Enabled);
+		}
+
+		if (bSM5Enabled || bSM6Enabled)
 		{
 			uint8 EnumValue;
 			MinOSPropertyHandle->GetValue(EnumValue);
@@ -2122,7 +2137,7 @@ void FIOSTargetSettingsCustomization::UpdateMetalMRTWarning()
 			{
 				SetMinVersion((int32)EIOSVersion::IOS_Minimum);
 			}
-			
+
 			ShaderVersionPropertyHandle->GetValue(EnumValue);
 			if (EnumValue < (int32)EIOSMetalShaderStandard::IOSMetalSLStandard_2_4)
 			{

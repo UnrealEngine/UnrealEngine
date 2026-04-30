@@ -493,6 +493,7 @@ namespace RuntimeVirtualTexture
 		{
 		case SP_METAL_ES3_1_IOS:
 		case SP_METAL_SM5_IOS:
+		case SP_METAL_SM6_IOS:
 		case SP_METAL_SIM:
 		case SP_METAL_ES3_1_TVOS:
 		case SP_METAL_SM5_TVOS:
@@ -515,6 +516,7 @@ namespace RuntimeVirtualTexture
 		{
 		case SP_METAL_ES3_1_IOS:
 		case SP_METAL_SM5_IOS:
+		case SP_METAL_SM6_IOS:
 		case SP_METAL_SIM:
 		case SP_METAL_ES3_1_TVOS:
 		case SP_METAL_SM5_TVOS:

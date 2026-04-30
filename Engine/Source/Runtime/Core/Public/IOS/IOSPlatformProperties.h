@@ -117,6 +117,11 @@ struct FIOSPlatformProperties
 	{
 		return true;
 	}
+	
+	static constexpr UE_FORCEINLINE_HINT bool SupportsRayTracing()
+	{
+		return true;
+	}
 };
 
 struct FTVOSPlatformProperties : public FIOSPlatformProperties
