@@ -385,7 +385,16 @@ namespace UE::Audio::Insights
 		if (!bIsLayoutReseting)
 		{
 			IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
-			TraceModule.StartTraceAnalysis(ShouldOnlyTraceAudioChannels(), ETraceMode::Monitoring);
+
+			// If we haven't started a trace, start the analysis with the currently running trace
+			if (FTraceAuxiliary::IsConnected() && !TraceModule.IsAudioInsightsTrace())
+			{
+				TraceModule.StartTraceAnalysis(ShouldOnlyTraceAudioChannels(), ETraceMode::Recording);
+			}
+			else
+			{
+				TraceModule.StartTraceAnalysis(ShouldOnlyTraceAudioChannels(), ETraceMode::Monitoring);
+			}
 		}
 
 		const TSharedRef<FTabManager::FLayout> TabLayout = LoadLayoutFromConfig();
