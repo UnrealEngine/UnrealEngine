@@ -425,6 +425,9 @@ namespace UE::Mutable::Private
 		/** SkeletalMesh material modification. */
 		SK_MATERIALMODIFY,
 
+		/** Clip parts of a skeletal mesh inside the volume defined by another SkeletalMesh */
+		SK_CLIPMESHWITHMESH,
+
         //-----------------------------------------------------------------------------------------
         // Instance operations
         //-----------------------------------------------------------------------------------------
@@ -1457,6 +1460,14 @@ namespace UE::Mutable::Private
 			CONSTANT_STRING MaterialSlotName;
 			ADDRESS SkeletalMesh;
 			ADDRESS NewMaterial;
+		};
+
+		struct FSkeletalMeshClipMeshWithMeshArgs
+		{
+			ADDRESS Source;
+			ADDRESS Clip;
+
+			EFaceCullStrategy FaceCullStrategy;
 		};
 
         struct InstanceAddArgs

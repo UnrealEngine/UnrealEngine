@@ -8,6 +8,7 @@
 #include "ASTOpSkeletalMeshMorph.h"
 #include "ASTOpSkeletalMeshMerge.h"
 #include "ASTOpConditional.h"
+#include "ASTOpSkeletalMeshClipWithMesh.h"
 
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
@@ -73,6 +74,11 @@ namespace UE::Mutable::Private
 			GenerateSkeletalMesh_Merge(Result, Options, static_cast<const NodeSkeletalMeshMerge*>(Node.get()));
 			break;
 			
+// TODO SKM
+//		case Node::EType::SkeletalMeshClipMeshWithMesh:
+//			GenerateSkeletalMesh_ClipMeshWithMesh(Result, Options, static_cast<const NodeSkeletalMeshClipMeshWithMesh*>(Node.get()));
+//			break;
+//
 		default:
 			unimplemented();
 		}
@@ -408,4 +414,23 @@ namespace UE::Mutable::Private
 			Result.SkeletalMeshOp = Base ? Base : Added;
 		}
 	}
+
+// TODO SKM
+//	void CodeGenerator::GenerateSkeletalMesh_ClipMeshWithMesh(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshClipMeshWithMesh* Node)
+//	{
+//		Ptr<ASTOpSkeletalMeshClipMeshWithMesh> SkeletalMeshClipOp = new ASTOpSkeletalMeshClipMeshWithMesh();
+//		
+//		FSkeletalMeshGenerationResult SourceGenerationResult;
+//		GenerateSkeletalMesh(SourceGenerationResult, Options, Node->Source);
+//		SkeletalMeshMorphOp->Source = SourceGenerationResult.SkeletalMeshOp;
+//		
+//		FSkeletalMeshGenerationResult ClipGenerationResult;
+//		GenerateSkeletalMesh(ClipGenerationResult, Options, Node->Clip);
+//		SkeletalMeshMorphOp->Clip = SkeletalMeshGenerationResult.SkeletalMeshOp;
+//
+//		SkeletalMeshClipOp->FaceCullStrategy = Node->FaceCullStrategy;
+//
+//		Result.SkeletalMeshOp = SkeletalMeshClipOp;
+//	}
+
 }
