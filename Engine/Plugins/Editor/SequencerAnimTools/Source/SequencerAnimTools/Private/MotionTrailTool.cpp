@@ -86,7 +86,6 @@ void UMotionTrailTool::Setup()
 	LeftClickBehavior->Initialize(&LeftTarget);
 	LeftClickBehavior->Modifiers.RegisterModifier(ShiftModifierId, FInputDeviceState::IsShiftKeyDown);
 	LeftClickBehavior->Modifiers.RegisterModifier(CtrlModifierId, FInputDeviceState::IsCtrlKeyDown);
-	LeftClickBehavior->Modifiers.RegisterModifier(AltModiferId, FInputDeviceState::IsAltKeyDown);
 	AddInputBehavior(LeftClickBehavior);
 
 	RightClickBehavior = NewObject<USingleClickInputBehavior>(this);
@@ -94,7 +93,6 @@ void UMotionTrailTool::Setup()
 	RightClickBehavior->Initialize(&RightTarget);
 	RightClickBehavior->Modifiers.RegisterModifier(ShiftModifierId, FInputDeviceState::IsShiftKeyDown);
 	RightClickBehavior->Modifiers.RegisterModifier(CtrlModifierId, FInputDeviceState::IsCtrlKeyDown);
-	RightClickBehavior->Modifiers.RegisterModifier(AltModiferId, FInputDeviceState::IsAltKeyDown);
 	AddInputBehavior(RightClickBehavior);
 
 	TransformProxy = NewObject<UTransformProxy>(this);
