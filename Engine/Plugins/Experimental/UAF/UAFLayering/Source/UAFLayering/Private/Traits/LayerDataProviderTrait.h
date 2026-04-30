@@ -65,6 +65,11 @@ private:
 	void UpdateTargetLayerWeight(FInstanceData* InstanceData, const FUAFLayerProperties& LayerData) const;
 	void UpdateLayerBlendTimes(FInstanceData* InstanceData, const FUAFLayerProperties& LayerData) const;
 	void HandleLayerActivation(FInstanceData* InstanceData, const FUAFLayerProperties& LayerData) const;
+		
+#if UAF_TRACE_ENABLED
+	// Traces layer information for rewind debugger integration
+	void TraceLayer(FExecutionContext& Context, const TTraitBinding<IUpdate>& Binding) const;
+#endif
 	
 };
 }

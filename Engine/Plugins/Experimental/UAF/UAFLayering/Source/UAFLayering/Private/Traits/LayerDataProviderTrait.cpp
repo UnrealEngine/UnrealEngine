@@ -4,6 +4,7 @@
 
 #include "UAFLayerStack.h"
 #include "UAFLogging.h"
+#include "RewindDebugger/UAFLayeringTrace.h"
 #include "TraitCore/NodeInstance.h"
 
 namespace UE::UAF
@@ -93,6 +94,11 @@ namespace UE::UAF
 		
 		// Update the cached effective layer weight post blend update 
 		InstanceData->EffectiveLayerWeight = InstanceData->AlphaBlend.GetBlendedValue();
+		
+#if UAF_TRACE_ENABLED
+		// Traces layer information to display in the rewind debugger 
+		TraceLayer(Context, Binding);
+#endif
 		
 		IUpdate::PostUpdate(Context, Binding, TraitState);
 	}
@@ -228,4 +234,47 @@ namespace UE::UAF
 			Children.Add(InstanceData->CacheOnlyInput);
 		}
 	}
+	
+#if UAF_TRACE_ENABLED
+	void FLayerDataProviderTrait::TraceLayer(FExecutionContext& Context, const TTraitBinding<IUpdate>& Binding) const
+	{
+
+		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		
+		FAnimNextGraphInstance* OwningAssetInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
+		Layering::FLayerStateEntry NewLayerStateEntry;
+		NewLayerStateEntry.EffectiveWeight = InstanceData->EffectiveLayerWeight;
+		NewLayerStateEntry.DesiredWeight = InstanceData->TargetLayerWeight;
+		NewLayerStateEntry.LayerName = SharedData->LayerName;
+		NewLayerStateEntry.BlendInTime = InstanceData->LayerBlendInTime;
+		NewLayerStateEntry.BlendOutTime = InstanceData->LayerBlendOutTime;
+		NewLayerStateEntry.LayerIndex = SharedData->LayerIndex;
+		NewLayerStateEntry.bEnabled = InstanceData->bLayerEnabled;
+		NewLayerStateEntry.BlendAlpha = InstanceData->AlphaBlend.GetAlpha();
+		NewLayerStateEntry.BlendTimeRemaining = InstanceData->AlphaBlend.GetBlendTimeRemaining();
+		NewLayerStateEntry.BlendOption = static_cast<uint8>(InstanceData->AlphaBlend.GetBlendOption());
+		NewLayerStateEntry.LayerStackAssetPath = SharedData->LayerStackPath;
+		
+		if (const UCurveFloat* CustomCurve = InstanceData->AlphaBlend.GetCustomCurve())
+		{
+			NewLayerStateEntry.CustomCurvePath = CustomCurve->GetPathName();
+		}
+		else
+		{
+			NewLayerStateEntry.CustomCurvePath = FString();
+		}
+		
+		if (const UUAFBlendMask* BlendMask = SharedData->LayerProperties.BlendMask.GetValue<UUAFBlendMask>(OwningAssetInstance))
+		{
+			NewLayerStateEntry.BlendMaskPath = BlendMask->GetPathName();
+		}
+		else
+		{
+			NewLayerStateEntry.BlendMaskPath = FString();
+		}
+
+		TRACE_UAF_LAYER(OwningAssetInstance->GetUniqueId(), NewLayerStateEntry, Context.GetHostObject());
+	}
+#endif
 }

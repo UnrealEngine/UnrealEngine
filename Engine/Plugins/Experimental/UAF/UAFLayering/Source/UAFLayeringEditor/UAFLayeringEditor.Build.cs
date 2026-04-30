@@ -39,7 +39,14 @@ public class UAFLayeringEditor : ModuleRules
 				"InteractiveToolsFramework",
 				"EditorFramework",
 				"UAFEditor",
-				"UAFLayeringUncookedOnly"
+				"UAFLayeringUncookedOnly", 
+				"TraceServices", 
+				"TraceAnalysis",
+				"TraceLog",
+				"TraceInsights",
+				"RewindDebuggerInterface",
+				"PropertyEditor", 
+				"GameplayInsights",
 
 
 				// ... add private dependencies that you statically link with here ...	

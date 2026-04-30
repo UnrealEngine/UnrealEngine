@@ -6,22 +6,31 @@
 #include "EditorModeManager.h"
 #include "EditorUtils.h"
 #include "IAnimNextEditorModule.h"
+#include "IRewindDebuggerTrackCreator.h"
 #include "IWorkspaceEditor.h"
 #include "UAFLayeringEditorMode.h"
 #include "UAFLayeringStyle.h"
 #include "UAFLayerStack.h"
+#include "Features/IModularFeatures.h"
 #include "Layers/UAFLayer.h"
+#include "RewindDebugger/UAFLayeringTraceModule.h"
+#include "RewindDebugger/UAFLayerTrack.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
+#include "TraceServices/ModuleService.h"
 #include "Widgets/SLayerStack.h"
 #include "Workspace/LayerStackItemDetails.h"
 #include "Workspace/LayerStackViewportController.h"
 #include "Workspace/UAFLayerStackWorkspaceOutlinerData.h"
 
-
 #define LOCTEXT_NAMESPACE "FUAFLayeringEditorModule"
 
 namespace UE::UAF::LayeringEditor
 {
+#if UAF_TRACE_ENABLED
+	static FUAFLayeringTraceModule GLayeringTraceModule;
+	static FLayerStackTrackCreator GLayerStackTrackCreator;
+#endif
+	
 void FUAFLayeringEditorModule::StartupModule()
 {
 	FUAFLayeringStyle::Get();
@@ -49,10 +58,22 @@ void FUAFLayeringEditorModule::StartupModule()
 		{
 			return MakeUnique<FLayerStackViewportController>();
 		});
+	
+#if UAF_TRACE_ENABLED
+	// Rewind Debugger
+	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &GLayeringTraceModule);
+	IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GLayerStackTrackCreator);
+#endif
 }
 
 void FUAFLayeringEditorModule::ShutdownModule()
 {
+#if UAF_TRACE_ENABLED
+	// Rewind Debugger
+	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &GLayeringTraceModule);
+	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GLayerStackTrackCreator);
+#endif
+	
 	if (UObjectInitialized())
 	{
 		// Unregister document type for layer stack class from workspace 

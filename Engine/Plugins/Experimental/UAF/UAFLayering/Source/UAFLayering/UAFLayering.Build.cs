@@ -27,7 +27,8 @@ public class UAFLayering : ModuleRules
 				"SlateCore",
 				"UAFAnimGraph",
 				"RigVM",
-				"UAFAnimGraph"
+				"TraceLog",
+				
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);
