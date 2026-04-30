@@ -12,6 +12,8 @@ FCPSDataStream::FCPSDataStream(FFileExportFinished InFileExportFinished)
 {
 }
 
+FCPSDataStream::~FCPSDataStream() = default;
+
 TProtocolResult<void> FCPSDataStream::StartFile(const FString& InTakeName, const FString& InFileName)
 {
 	checkf(Data.IsEmpty(), TEXT("Data buffer must be empty"));

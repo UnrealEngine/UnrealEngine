@@ -9,24 +9,25 @@
 namespace UE::CaptureManager
 {
 
-class UE_API FCPSFileStream : public UE::CaptureManager::FBaseStream
+class FCPSFileStream : public UE::CaptureManager::FBaseStream
 {
 public:
 
 	DECLARE_DELEGATE_OneParam(FReportProgress, float InProgress);
 	DECLARE_DELEGATE_OneParam(FExportFinished, UE::CaptureManager::TProtocolResult<void> InResult);
 
-	FCPSFileStream(FString InBaseDir, uint64 InSize);
+	UE_API FCPSFileStream(FString InBaseDir, uint64 InSize);
+	UE_API ~FCPSFileStream();
 
-	virtual TProtocolResult<void> StartFile(const FString& InTakeName, const FString& InFileName) override;
+	UE_API virtual TProtocolResult<void> StartFile(const FString& InTakeName, const FString& InFileName) override;
 
-	virtual TProtocolResult<void> ProcessData(const FString& InTakeName, const FString& InFileName, const TConstArrayView<uint8>& InData) override;
-	virtual TProtocolResult<void> FinishFile(const FString& InTakeName, const FString& InFileName, const TStaticArray<uint8, 16>& InHash) override;
+	UE_API virtual TProtocolResult<void> ProcessData(const FString& InTakeName, const FString& InFileName, const TConstArrayView<uint8>& InData) override;
+	UE_API virtual TProtocolResult<void> FinishFile(const FString& InTakeName, const FString& InFileName, const TStaticArray<uint8, 16>& InHash) override;
 
-	virtual void Finalize(UE::CaptureManager::TProtocolResult<void> InResult) override;
+	UE_API virtual void Finalize(UE::CaptureManager::TProtocolResult<void> InResult) override;
 
-	void SetExportFinished(FExportFinished InExportFinished);
-	void SetProgressHandler(FReportProgress InReportProgress);
+	UE_API void SetExportFinished(FExportFinished InExportFinished);
+	UE_API void SetProgressHandler(FReportProgress InReportProgress);
 
 private:
 

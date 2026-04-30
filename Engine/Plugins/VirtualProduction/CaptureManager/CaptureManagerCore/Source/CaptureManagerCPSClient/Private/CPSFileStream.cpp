@@ -15,6 +15,8 @@ FCPSFileStream::FCPSFileStream(FString InBaseDir, uint64 InSize)
 {
 }
 
+FCPSFileStream::~FCPSFileStream() = default;
+
 TProtocolResult<void> FCPSFileStream::StartFile(const FString& InTakeName, const FString& InFileName)
 {
 	FString FilePathToBeSaved = FPaths::Combine(BaseDir, InTakeName, InFileName);
