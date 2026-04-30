@@ -50,7 +50,7 @@ VTrivialType::VTrivialType(FAllocationContext Context)
 			return nullptr;                                                                                                                                                                                                \
 		}                                                                                                                                                                                                                  \
 		TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();                                                                                                                                                        \
-		Object->SetStringField("Type", #Name);                                                                                                                                                                             \
+		Object->SetStringField(TEXT("Type"), #Name);                                                                                                                                                                       \
 		return MakeShared<FJsonValueObject>(Object);                                                                                                                                                                       \
 	}                                                                                                                                                                                                                      \
 	VValue V##Name##Type::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat, FFromJsonCallback Callback)                                                                                 \
@@ -137,7 +137,7 @@ TSharedPtr<FJsonValue> VChar32Type::ToJSONImpl(FRunningContext Context, EValueJS
 		return nullptr;
 	}
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
-	Object->SetStringField("Type", "Char32");
+	Object->SetStringField(TEXT("Type"), "Char32");
 	return MakeShared<FJsonValueObject>(Object);
 }
 
@@ -271,7 +271,7 @@ AUTORTFM_DISABLE static VArray* ArrayFromJson(
 	{
 		// A dummy padding field implies an empty tuple.
 		int32 Index;
-		if (FieldKey.ToView().FindChar('$', Index))
+		if (FStringView(FieldKey).FindChar('$', Index))
 		{
 			V_DIE_UNLESS(NumElements == 1);
 			return &VArray::New(Context, 0, EArrayType::None);

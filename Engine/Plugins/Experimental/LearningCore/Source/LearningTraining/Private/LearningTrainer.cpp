@@ -939,10 +939,10 @@ namespace UE::Learning::Trainer
 			const Observation::FSchemaAndParameters Parameters = ObservationSchema.GetAnd(ObservationSchemaElement);
 
 			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<UE::FSharedString> ElementNames;
+			TArray<FJsonObject::FStringType> ElementNames;
 			SubObject->Values.GetKeys(ElementNames);
 
-			for (const UE::FSharedString& ElementName : ElementNames)
+			for (const FJsonObject::FStringType& ElementName : ElementNames)
 			{
 				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
 
@@ -971,10 +971,10 @@ namespace UE::Learning::Trainer
 			const Observation::FSchemaOrExclusiveParameters Parameters = ObservationSchema.GetOrExclusive(ObservationSchemaElement);
 
 			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<UE::FSharedString> ElementNames;
+			TArray<FJsonObject::FStringType> ElementNames;
 			SubObject->Values.GetKeys(ElementNames);
 
-			for (const UE::FSharedString& ElementName : ElementNames)
+			for (const FJsonObject::FStringType& ElementName : ElementNames)
 			{
 				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
 
@@ -1003,10 +1003,10 @@ namespace UE::Learning::Trainer
 			const Observation::FSchemaOrInclusiveParameters Parameters = ObservationSchema.GetOrInclusive(ObservationSchemaElement);
 
 			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<UE::FSharedString> ElementNames;
+			TArray<FJsonObject::FStringType> ElementNames;
 			SubObject->Values.GetKeys(ElementNames);
 
-			for (const UE::FSharedString& ElementName : ElementNames)
+			for (const FJsonObject::FStringType& ElementName : ElementNames)
 			{
 				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
 
@@ -1487,10 +1487,10 @@ namespace UE::Learning::Trainer
 			const Action::FSchemaAndParameters Parameters = ActionSchema.GetAnd(ActionSchemaElement);
 
 			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<UE::FSharedString> ElementNames;
+			TArray<FJsonObject::FStringType> ElementNames;
 			SubObject->Values.GetKeys(ElementNames);
 
-			for (const UE::FSharedString& ElementName : ElementNames)
+			for (const FJsonObject::FStringType& ElementName : ElementNames)
 			{
 				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
 
@@ -1519,10 +1519,10 @@ namespace UE::Learning::Trainer
 			const Action::FSchemaOrExclusiveParameters Parameters = ActionSchema.GetOrExclusive(ActionSchemaElement);
 
 			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<UE::FSharedString> ElementNames;
+			TArray<FJsonObject::FStringType> ElementNames;
 			SubObject->Values.GetKeys(ElementNames);
 
-			for (const UE::FSharedString& ElementName : ElementNames)
+			for (const FJsonObject::FStringType& ElementName : ElementNames)
 			{
 				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
 
@@ -1551,10 +1551,10 @@ namespace UE::Learning::Trainer
 			const Action::FSchemaOrInclusiveParameters Parameters = ActionSchema.GetOrInclusive(ActionSchemaElement);
 
 			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
-			TArray<UE::FSharedString> ElementNames;
+			TArray<FJsonObject::FStringType> ElementNames;
 			SubObject->Values.GetKeys(ElementNames);
 
-			for (const UE::FSharedString& ElementName : ElementNames)
+			for (const FJsonObject::FStringType& ElementName : ElementNames)
 			{
 				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
 

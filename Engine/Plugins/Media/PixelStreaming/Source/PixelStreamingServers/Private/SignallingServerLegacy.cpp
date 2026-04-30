@@ -106,7 +106,7 @@ namespace UE::PixelStreamingServers
 
 		// request the streamer id
 		TSharedRef<FJsonObject> idJSON = MakeShared<FJsonObject>();
-		idJSON->SetStringField("type", "identify");
+		idJSON->SetStringField(TEXT("type"), "identify");
 		SendStreamerMessage(ConnectionId, idJSON);
 
 		StreamersWS->NameConnection(ConnectionId, TEXT("_LEGACY_"));

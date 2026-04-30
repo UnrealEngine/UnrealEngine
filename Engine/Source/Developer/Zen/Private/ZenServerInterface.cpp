@@ -106,9 +106,9 @@ struct FZenServiceLink
 			TSharedRef<TJsonReader<TCHAR>> Reader = TJsonReaderFactory<TCHAR>::Create(JsonText);
 			if (FJsonSerializer::Deserialize(Reader, JsonObject) && JsonObject.IsValid())
 			{
-				FString ServicePath = JsonObject->Values.FindRef(UE::FSharedString(TEXT("ServicePath")))->AsString();
-				FString UtilityPath = JsonObject->Values.FindRef(UE::FSharedString(TEXT("UtilityPath")))->AsString();
-				auto VersionObject = JsonObject->Values.FindRef(UE::FSharedString(TEXT("Version")))->AsObject();
+				FString ServicePath = JsonObject->GetFieldUntyped(TEXT("ServicePath"))->AsString();
+				FString UtilityPath = JsonObject->GetFieldUntyped(TEXT("UtilityPath"))->AsString();
+				auto VersionObject = JsonObject->GetFieldUntyped(TEXT("Version"))->AsObject();
 				if (VersionObject)
 				{
 					uint32_t MajorVersion = static_cast<uint32_t>(VersionObject->TryGetField(TEXT("Major"))->AsNumber());
@@ -2138,11 +2138,11 @@ TryGetLocalServiceRunContext(FZenLocalServiceRunContext& OutContext)
 bool
 FZenLocalServiceRunContext::ReadFromJson(FJsonObject& JsonObject)
 {
-	Executable = JsonObject.Values.FindRef(UE::FSharedString(TEXT("Executable")))->AsString();
-	CommandlineArguments = JsonObject.Values.FindRef(UE::FSharedString(TEXT("CommandlineArguments")))->AsString();
-	WorkingDirectory = JsonObject.Values.FindRef(UE::FSharedString(TEXT("WorkingDirectory")))->AsString();
-	DataPath = JsonObject.Values.FindRef(UE::FSharedString(TEXT("DataPath")))->AsString();
-	bShowConsole = JsonObject.Values.FindRef(UE::FSharedString(TEXT("ShowConsole")))->AsBool();
+	Executable = JsonObject.GetFieldUntyped(TEXT("Executable"))->AsString();
+	CommandlineArguments = JsonObject.GetFieldUntyped(TEXT("CommandlineArguments"))->AsString();
+	WorkingDirectory = JsonObject.GetFieldUntyped(TEXT("WorkingDirectory"))->AsString();
+	DataPath = JsonObject.GetFieldUntyped(TEXT("DataPath"))->AsString();
+	bShowConsole = JsonObject.GetFieldUntyped(TEXT("ShowConsole"))->AsBool();
 	if (!JsonObject.TryGetBoolField(UE::FSharedString(TEXT("LimitProcessLifetime")), bLimitProcessLifetime))
 	{
 		bLimitProcessLifetime = false;
@@ -3128,7 +3128,7 @@ ReadInstalledPluginInfo()
 
 			for (const TSharedPtr<FJsonValue>& Option : Object->GetArrayField(TEXT("options")))
 			{
-				for (const TTuple<UE::FSharedString, TSharedPtr<FJsonValue>>& NameValuePair : Option->AsObject()->Values)
+				for (const TTuple<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& NameValuePair : Option->AsObject()->Values)
 				{
 					PluginInfo[Index].Options.Add(FName(NameValuePair.Get<0>()), NameValuePair.Get<1>()->AsString());
 				}
@@ -3152,8 +3152,8 @@ WriteInstalledPluginInfo(const TArray<FInstalledPluginInfo>& Info)
 	for (const FInstalledPluginInfo& PluginInfo : Info)
 	{
 		TSharedPtr<FJsonObject> Object = MakeShareable(new FJsonObject);
-		Object->SetStringField("name", PluginInfo.Name);
-		Object->SetNumberField("version", PluginInfo.Version);
+		Object->SetStringField(TEXT("name"), PluginInfo.Name);
+		Object->SetNumberField(TEXT("version"), PluginInfo.Version);
 
 		TArray<TSharedPtr<FJsonValue>> OptionsJson;
 		for (const TTuple<FName, FString>& Option : PluginInfo.Options)
@@ -3163,7 +3163,7 @@ WriteInstalledPluginInfo(const TArray<FInstalledPluginInfo>& Info)
 			OptionsJson.Add(MakeShareable(new FJsonValueObject(OptionJson)));
 		}
 
-		Object->SetArrayField("options", OptionsJson);
+		Object->SetArrayField(TEXT("options"), OptionsJson);
 
 		TArray<TSharedPtr<FJsonValue>> ReferencesJson;
 		for (const FString& Reference : PluginInfo.References)
@@ -3171,7 +3171,7 @@ WriteInstalledPluginInfo(const TArray<FInstalledPluginInfo>& Info)
 			ReferencesJson.Add(MakeShareable(new FJsonValueString(Reference)));
 		}
 
-		Object->SetArrayField("references", ReferencesJson);
+		Object->SetArrayField(TEXT("references"), ReferencesJson);
 
 		Json.Add(MakeShareable(new FJsonValueObject(Object)));
 	}

@@ -418,7 +418,7 @@ namespace UE
 
 			HashToFilenames.Reserve(ResultObject->Values.Num());
 
-			for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Value : ResultObject->Values)
+			for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Value : ResultObject->Values)
 			{
 				HashToFilenames.Add(FString(Value.Key), Value.Value->AsString());
 			}

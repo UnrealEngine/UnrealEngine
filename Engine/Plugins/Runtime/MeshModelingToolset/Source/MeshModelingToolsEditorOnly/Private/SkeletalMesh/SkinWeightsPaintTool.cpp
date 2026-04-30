@@ -4386,8 +4386,8 @@ void USkinWeightsPaintTool::CopyWeights()
 	for (const TPair<BoneIndex, float>& BoneWeight : WeightsToCopy)
 	{
 		TSharedPtr<FJsonObject> WeightJSON = MakeShared<FJsonObject>();
-		WeightJSON->SetStringField("BoneName", GetBoneNameFromIndex(BoneWeight.Key).ToString());
-		WeightJSON->SetNumberField("Weight", BoneWeight.Value);
+		WeightJSON->SetStringField(TEXT("BoneName"), GetBoneNameFromIndex(BoneWeight.Key).ToString());
+		WeightJSON->SetNumberField(TEXT("Weight"), BoneWeight.Value);
 		JSONArray.Add(MakeShared<FJsonValueObject>(WeightJSON));
 	}
 

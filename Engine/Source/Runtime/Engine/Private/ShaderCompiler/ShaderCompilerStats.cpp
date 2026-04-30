@@ -667,12 +667,12 @@ TSharedPtr<FJsonObject> FShaderCompilerStats::ToJson()
 	{
 		TSharedRef<FJsonObject> JsonObject = MakeShared<FJsonObject>();
 		FJsonObjectConverter::UStructToJsonObject(FShaderCompilerCounters::StaticStruct(), &Counters, JsonObject, 0, 0, nullptr, EJsonObjectConversionFlags::SkipStandardizeCase);
-		RootObject->SetObjectField("Counters", JsonObject);
+		RootObject->SetObjectField(TEXT("Counters"), JsonObject);
 	}
 	{
 		TSharedRef<FJsonObject> JsonObject = MakeShared<FJsonObject>();
 		FJsonObjectConverter::UStructToJsonObject(FShaderCompilerMaterialCounters::StaticStruct(), &MaterialCounters, JsonObject, 0, 0, nullptr, EJsonObjectConversionFlags::SkipStandardizeCase);
-		RootObject->SetObjectField("MaterialCounters", JsonObject);
+		RootObject->SetObjectField(TEXT("MaterialCounters"), JsonObject);
 	}
 
 	TArray<TSharedPtr<FJsonValue>> CompileStatsArray;
@@ -692,7 +692,7 @@ TSharedPtr<FJsonObject> FShaderCompilerStats::ToJson()
 		}
 		CompileStatsArray.Push(MakeShared<FJsonValueObject>(InnerObject));
 	}
-	RootObject->SetArrayField("CompileStats", CompileStatsArray);
+	RootObject->SetArrayField(TEXT("CompileStats"), CompileStatsArray);
 
 	TSharedPtr<FJsonObject> ShaderTimingsObject(MakeShared<FJsonObject>());
 	for (const TPair<FString, FShaderTimings>& TimingPair : ShaderTimings)
@@ -701,7 +701,7 @@ TSharedPtr<FJsonObject> FShaderCompilerStats::ToJson()
 		FJsonObjectConverter::UStructToJsonObject(FShaderTimings::StaticStruct(), &TimingPair.Value, JsonObject, 0, 0, nullptr, EJsonObjectConversionFlags::SkipStandardizeCase);
 		ShaderTimingsObject->SetObjectField(TimingPair.Key, JsonObject);
 	}
-	RootObject->SetObjectField("ShaderTimings", ShaderTimingsObject);
+	RootObject->SetObjectField(TEXT("ShaderTimings"), ShaderTimingsObject);
 	return RootObject;
 }
 

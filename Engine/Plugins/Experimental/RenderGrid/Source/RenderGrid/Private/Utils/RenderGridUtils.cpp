@@ -396,7 +396,7 @@ TArray<uint8> UE::RenderGrid::Private::FRenderGridUtils::GetRemoteControlValueBy
 			return TArray<uint8>();
 		}
 
-		TArray<UE::FSharedString> Keys;
+		TArray<FJsonObject::FStringType> Keys;
 		JsonObjectData->Values.GenerateKeyArray(Keys);
 		if (Keys.Num() != 1)
 		{

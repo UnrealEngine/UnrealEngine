@@ -291,7 +291,7 @@ R"_JSON({
 		return false;
 	}
 
-	TestEqual(TEXT("Nested"), Top->Values[UE::FSharedString(TEXT("Nested"))]->AsObject(), Nested);
+	TestEqual(TEXT("Nested"), Top->Values[FJsonObject::FStringType(TEXT("Nested"))]->AsObject(), Nested);
 
 	FString Property;
 	if (!Config.TryGetString(TEXT("Top.Nested.Property"), Property))
@@ -1148,10 +1148,10 @@ R"_JSON({
 
 	TSharedPtr<FJsonValue> FooValue, BarValue;
 
-	FooValue = Object->Values[UE::FSharedString(TEXT("Foo"))];
+	FooValue = Object->Values[FJsonObject::FStringType(TEXT("Foo"))];
 	TestEqual(TEXT("Before Set"), FooValue->AsNumber(), 1.0);
 
-	BarValue = Object->Values[UE::FSharedString(TEXT("Bar"))];
+	BarValue = Object->Values[FJsonObject::FStringType(TEXT("Bar"))];
 	TestEqual(TEXT("Before Set"), BarValue->AsBool(), false);
 
 	TSharedPtr<FJsonObject> NewObject = MakeShared<FJsonObject>();
@@ -1164,10 +1164,10 @@ R"_JSON({
 		return false;
 	}
 
-	FooValue = Object->Values[UE::FSharedString(TEXT("Foo"))];
+	FooValue = Object->Values[FJsonObject::FStringType(TEXT("Foo"))];
 	TestEqual(TEXT("After Set"), FooValue->AsNumber(), 2.0);
 
-	BarValue = Object->Values[UE::FSharedString(TEXT("Bar"))];
+	BarValue = Object->Values[FJsonObject::FStringType(TEXT("Bar"))];
 	TestEqual(TEXT("After Set"), BarValue->AsBool(), false);
 
 	const FString ExpectedOverrideString1 = 
@@ -1187,10 +1187,10 @@ R"_JSON({
 
 	ChildConfig.SetJsonObject(TEXT("Object"), NewObject);
 
-	FooValue = Object->Values[UE::FSharedString(TEXT("Foo"))];
+	FooValue = Object->Values[FJsonObject::FStringType(TEXT("Foo"))];
 	TestEqual(TEXT("After Set"), FooValue->AsNumber(), 1.0);
 
-	BarValue = Object->Values[UE::FSharedString(TEXT("Bar"))];
+	BarValue = Object->Values[FJsonObject::FStringType(TEXT("Bar"))];
 	TestEqual(TEXT("After Set"), BarValue->AsBool(), true);
 
 	const FString ExpectedOverrideString2 = 
