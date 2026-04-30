@@ -31,6 +31,12 @@
 #include "Dataflow/SamplerNodes/DataflowColorRampSamplerNode.h"
 #include "Dataflow/SamplerNodes/DataflowDistanceFromSphereSamplerNode.h"
 #include "Dataflow/SamplerNodes/DataflowDistanceFromBoxSamplerNode.h"
+#include "Dataflow/SamplerNodes/DataflowSLerpSamplerNode.h"
+#include "Dataflow/SamplerNodes/DataflowTilingSamplerNode.h"
+#include "Dataflow/SamplerNodes/DataflowVectorLengthSamplerNode.h"
+#include "Dataflow/SamplerNodes/DataflowModuloSamplerNode.h"
+#include "Dataflow/SamplerNodes/DataflowStepSamplerNode.h"
+#include "Dataflow/SamplerNodes/DataflowSmoothStepSamplerNode.h"
 
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowCategoryRegistry.h"
@@ -88,6 +94,15 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowColorRampSamplerNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowDistanceFromSphereFloatSamplerNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowDistanceFromBoxFloatSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSLerpSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowTilingSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowVectorLengthSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowModuloFloatSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowModuloVectorSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowStepFloatSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowStepVectorSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSmoothStepFloatSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSmoothStepVectorSamplerNode);
 
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("Samplers", FLinearColor(1.f, 0.f, 0.93f), CDefaultNodeBodyTintColor);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowFloatSampler", FLinearColor(1.f, 0.3f, 0.95f), CDefaultWireThickness);
