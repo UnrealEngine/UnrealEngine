@@ -407,7 +407,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.AppendInclude(headerInfo.IncludePath);
 
 			List<string> includesToAdd = [];
-
 			if (headerInfo.Headers.FastArray)
 			{
 				includesToAdd.Add("Net/Serialization/FastArraySerializerImplementation.h");
@@ -436,14 +435,19 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				includesToAdd.Add("VerseVM/VVMVerseEnum.h");
 			}
+			if (headerInfo.Headers.VerseClassProperty)
+			{
+				includesToAdd.Add("UObject/VerseClassProperty.h");
+			}
+			if (headerInfo.Headers.VerseStringProperty)
+			{
+				includesToAdd.Add("UObject/VerseStringProperty.h");
+			}
 			if (headerInfo.Headers.VerseValueProperty)
 			{
 				includesToAdd.Add("VerseVM/VBPVMDynamicProperty.h");  // Only needed when WITH_VERSE_BPVM
 				includesToAdd.Add("UObject/VerseValueProperty.h");
-			}
-			if (headerInfo.Headers.VerseClassProperty)
-			{
-				includesToAdd.Add("UObject/VerseClassProperty.h");
+				includesToAdd.Add("VerseValue.h");
 			}
 			if (headerInfo.Headers.PartialCount > 0)
 			{
@@ -469,12 +473,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					includesToAdd.Add(HeaderInfos[referencedHeader.HeaderFileTypeIndex].IncludePath);
 				}
 			}
-
 			includesToAdd.Sort(StringComparerUE.OrdinalIgnoreCase);
-			foreach (string include in includesToAdd)
-			{
-				builder.AppendInclude(include);
-			}
+			builder.AppendIncludes(includesToAdd, null);
 		}
 
 		private static string GetUEnumEnumUnderlyingType(UhtEnumUnderlyingType underlyingType)

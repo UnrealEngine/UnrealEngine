@@ -177,17 +177,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			ref UhtCodeGenerator.HeaderInfo headerInfo = ref HeaderInfos[HeaderFile.HeaderFileTypeIndex];
 
-			builder.AppendInclude("UObject/ObjectMacros.h");
-
+			List<string> includesToAdd = [];
+			includesToAdd.Add("UObject/ObjectMacros.h");
 			if (headerInfo.Headers.ClassCount > 0 || headerInfo.Headers.EnumCount > 0 || headerInfo.Headers.ScriptStructCount > 0)
 			{
 				// We need to specialize StaticClass/StaticStruct/StaticEnum template 
-				builder.AppendInclude("UObject/ReflectedTypeAccessors.h");
+				includesToAdd.Add("UObject/ReflectedTypeAccessors.h");
 			}
 			if (headerInfo.Headers.EnumCount > 0)
 			{
 				// We need to specialize TIsUEnumClass
-				builder.AppendInclude("Templates/IsUEnumClass.h");
+				includesToAdd.Add("Templates/IsUEnumClass.h");
 			}
 
 			// This check isn't technically correct.  If we have a header with just enumerations and delegates, we will 
@@ -195,45 +195,46 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			if (Module.Module.MinimizeGeneratedIncludes ||
 				(HeaderFile.References.ExportTypes.Count > 0 && headerInfo.Headers.EnumCount == HeaderFile.References.ExportTypes.Count))
 			{
-				builder.AppendInclude("Templates/NoDestroy.h");
+				includesToAdd.Add("Templates/NoDestroy.h");
 			}
 			else
 			{
-				builder.AppendInclude("UObject/ScriptMacros.h");
+				includesToAdd.Add("UObject/ScriptMacros.h");
 			}
 
 			if (headerInfo.Headers.PushModel)
 			{
-				builder.AppendInclude("Net/Core/PushModel/PushModelMacros.h");
+				includesToAdd.Add("Net/Core/PushModel/PushModelMacros.h");
 			}
 			if (headerInfo.Headers.VerseStringProperty)
 			{
-				builder.AppendInclude("VerseVM/VVMNativeString.h");
+				includesToAdd.Add("VerseVM/VVMNativeString.h");
 			}
 			if (headerInfo.Headers.VerseValueProperty)
 			{
-				builder.AppendInclude("VerseValue.h");
+				includesToAdd.Add("VerseValue.h");
 			}
 			if (headerInfo.Headers.VerseCodeGen)
 			{
-				builder.AppendInclude("VerseInteropMacros.h");
+				includesToAdd.Add("VerseInteropMacros.h");
 			}
 			if (headerInfo.Headers.VerseField)
 			{
-				builder.AppendInclude("VerseField.h");
+				includesToAdd.Add("VerseField.h");
 			}
 			if (headerInfo.Headers.VersePointer)
 			{
-				builder.AppendInclude("VersePointer.h");
+				includesToAdd.Add("VersePointer.h");
 			}
 			if (headerInfo.Headers.VerseTask)
 			{
-				builder.AppendInclude("VerseTask.h");
+				includesToAdd.Add("VerseTask.h");
 			}
 			if (headerInfo.Headers.VerseCoroutine)
 			{
-				builder.AppendInclude("VerseCoroutine.h");
+				includesToAdd.Add("VerseCoroutine.h");
 			}
+			builder.AppendIncludes(includesToAdd, headerInfo.IncludePath);
 		}
 
 		private static StringBuilder AppendRigVmStructInfoDefine(StringBuilder builder, UhtScriptStruct scriptStruct)

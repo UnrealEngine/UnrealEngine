@@ -95,21 +95,6 @@ namespace EpicGames.UHT.Types
 		{
 			switch (textType)
 			{
-				case UhtPropertyTextType.Generic:
-				case UhtPropertyTextType.Sparse:
-				case UhtPropertyTextType.SparseShort:
-				case UhtPropertyTextType.GenericFunctionArgOrRetVal:
-				case UhtPropertyTextType.GenericFunctionArgOrRetValImpl:
-				case UhtPropertyTextType.ClassFunctionArgOrRetVal:
-				case UhtPropertyTextType.EventFunctionArgOrRetVal:
-				case UhtPropertyTextType.InterfaceFunctionArgOrRetVal:
-				case UhtPropertyTextType.ExportMember:
-				case UhtPropertyTextType.Construction:
-				case UhtPropertyTextType.RigVMType:
-				case UhtPropertyTextType.GetterSetterArg:
-					AppendTemplateType(builder);
-					break;
-
 				case UhtPropertyTextType.EventParameterMember:
 				case UhtPropertyTextType.EventParameterFunctionMember:
 					if (CppForm != UhtObjectCppForm.NativeClass)
@@ -155,6 +140,10 @@ namespace EpicGames.UHT.Types
 
 				case UhtPropertyTextType.VerseMangledType:
 					AppendVerseMangledType(builder, ReferencedClass, isTemplateArgument);
+					break;
+
+				default:
+					AppendTemplateType(builder);
 					break;
 			}
 			return builder;

@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Collections.Generic;
 using System.Text;
+using EpicGames.Core;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Utils
@@ -127,6 +127,26 @@ namespace EpicGames.UHT.Utils
 
 	internal static class UhtHeadersExtensions
 	{
+
+		/// <summary>
+		/// Append the list of includes to the builder
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="includes">List of includes in add</param>
+		/// <param name="excludeInclude">If specified, exclude this include.  This is used in header files to avoid including ourselves.  (i.e. VerseTask.h)</param>
+		/// <returns>Builder</returns>
+		public static StringBuilder AppendIncludes(this StringBuilder builder, IEnumerable<string> includes, string? excludeInclude)
+		{
+			foreach (string include in includes)
+			{
+				if (excludeInclude == null || !include.Equals(excludeInclude, System.StringComparison.OrdinalIgnoreCase))
+				{
+					builder.AppendInclude(include);
+				}
+			}
+			return builder;
+		}
+
 		/// <summary>
 		/// Append the include statement for the given include
 		/// </summary>
