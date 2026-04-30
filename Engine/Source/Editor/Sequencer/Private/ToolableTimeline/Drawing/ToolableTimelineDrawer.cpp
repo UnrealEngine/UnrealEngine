@@ -819,7 +819,7 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 		);
 	}
 
-	const FSlateFontInfo TickFrameFont = FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), TimelineSettings.Settings.ScrubFontSize);
+	const FSlateFontInfo TickFrameFont = FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), TimelineSettings.Settings.ScrubFontSize);
 
 	auto MeasureText = [&TickFrameFont](const FStringView& InText) -> FVector2D
 	{
