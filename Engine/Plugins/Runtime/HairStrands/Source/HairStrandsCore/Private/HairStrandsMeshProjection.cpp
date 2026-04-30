@@ -462,6 +462,10 @@ void InternalAddHairRBFInterpolationPass(
 	// Copy current to previous position before update the current position. This allows to have correct motion vectors.
 	FRDGImportedBuffer DeformedPositionBuffer_Curr = Register(GraphBuilder, DeformedResources->GetBuffer(TDeformedResource::EFrameType::Current), ERDGImportedBufferFlags::CreateUAV);
 	FRDGImportedBuffer DeformedPositionBuffer_Prev = Register(GraphBuilder, DeformedResources->GetBuffer(TDeformedResource::EFrameType::Previous), ERDGImportedBufferFlags::CreateUAV);
+
+	// Take buffers out of external access mode so the copy + dispatch passes below can manage transitions.
+	GraphBuilder.UseInternalAccessMode({ DeformedPositionBuffer_Curr.Buffer, DeformedPositionBuffer_Prev.Buffer });
+
 	AddCopyBufferPass(GraphBuilder, DeformedPositionBuffer_Prev.Buffer, DeformedPositionBuffer_Curr.Buffer);
 
 	FHairStrandsLODRestRootResource& RestLODData = *RestRootResources->GetLOD(MeshLODIndex);
@@ -489,9 +493,8 @@ void InternalAddHairRBFInterpolationPass(
 		Parameters,
 		DispatchGroupCount);
 
-	GraphBuilder.SetBufferAccessFinal(DeformedPositionBuffer_Curr.Buffer, ERHIAccess::SRVMask);
-	GraphBuilder.SetBufferAccessFinal(DeformedPositionBuffer_Prev.Buffer, ERHIAccess::SRVMask);
-	
+	// Return buffers to external access mode so subsequent non-RDG vertex-factory binds (raw SRVs in static UBs) see them in SRV state.
+	GraphBuilder.UseExternalAccessMode({ DeformedPositionBuffer_Curr.Buffer, DeformedPositionBuffer_Prev.Buffer }, ERHIAccess::SRVMask);
 }
 
 void AddHairMeshesRBFInterpolationPass(
