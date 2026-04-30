@@ -8184,6 +8184,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ExecuteDeferredPostLoadLinkerLoadP
 	UE::Core::Private::FPlayInEditorLoadingScope PlayInEditorIDScope(Desc.PIEInstanceID);
 #endif
 
+	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
 	FUObjectSerializeContext* LoadContext = GetSerializeContext();
 	TArray<UObject*>& ThreadObjLoaded = LoadContext->PRIVATE_GetObjectsLoadedInternalUseOnly();
 
@@ -8230,7 +8231,9 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ExecuteDeferredPostLoadLinkerLoadP
 #if WITH_EDITOR
 			SCOPED_LOADTIMER_ASSET_TEXT(*Object->GetPathName());
 #endif
+			ThreadContext.CurrentlyPostLoadedObjectByALT = Object;
 			Object->ConditionalPostLoad();
+			ThreadContext.CurrentlyPostLoadedObjectByALT = nullptr;
 		}
 
 		if (ThreadState.IsTimeLimitExceeded(TEXT("ExecuteDeferredPostLoadLinkerLoadPackageExports")))
