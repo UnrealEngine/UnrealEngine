@@ -16,6 +16,7 @@
 #include "Engine/World.h"
 #include "TextureResource.h"
 #include "LevelEditorViewport.h"
+#include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "SceneManagement.h"
 #include "SceneView.h"
@@ -834,6 +835,16 @@ FScreenPassTexture FAccumulationDOFViewportExtension::ProcessAtMotionBlurPass_Re
 
 	const bool bDrawPreviewLabel = CVarAccumulationDOFShowPreviewLabel.GetValueOnRenderThread() > 0;
 
+	// LensDistortionLUT: only apply in our shader when the engine has routed the LUT to
+	// the TSR pass (i.e. it has disabled PrimaryUpscale's LUT path). When PassLocation
+	// is PrimaryUpscale, the engine's spatial upscale will apply the LUT itself and
+	// applying here would double-distort.
+	const FLensDistortionLUT& LensDistortionLUT = LensDistortion::GetLUTUnsafe(View);
+	const FLensDistortionLUT* const LUTToApplyInShader =
+		(LensDistortion::GetPassLocationUnsafe(View) == LensDistortion::EPassLocation::TSR)
+			? &LensDistortionLUT
+			: nullptr;
+
 	AccumulationDOF::InjectToSceneColor(
 		GraphBuilder,
 		AccumulatedRDG,
@@ -843,7 +854,9 @@ FScreenPassTexture FAccumulationDOFViewportExtension::ProcessAtMotionBlurPass_Re
 		bDrawProgressBar,
 		CachedOverscanFraction,
 		bDrawPreviewLabel,
-		bCachedIsFrozen);
+		bCachedIsFrozen,
+		/*bApplyAspectFit=*/true,
+		LUTToApplyInShader);
 
 	return MoveTemp(Output);
 }
