@@ -312,9 +312,9 @@ bool FJsonValue::CompareEqual( const FJsonValue& Lhs, const FJsonValue& Rhs )
 				// compare each element
 				for (const auto& It : LhsObject->Values)
 				{
-					const UE::FSharedString& Key = It.Key;
-					const TSharedPtr<FJsonValue>* RhsValue = RhsObject->Values.Find(Key);
-					if (RhsValue == NULL)
+					const FJsonObject::FStringType& Key = It.Key;
+					const TSharedPtr<FJsonValue> RhsValue = RhsObject->GetFieldUntyped(Key);
+					if (!RhsValue.IsValid())
 					{
 						// not found in both objects
 						return false;
@@ -322,14 +322,14 @@ bool FJsonValue::CompareEqual( const FJsonValue& Lhs, const FJsonValue& Rhs )
 
 					const TSharedPtr<FJsonValue>& LhsValue = It.Value;
 
-					if (LhsValue.IsValid() != RhsValue->IsValid())
+					if (LhsValue.IsValid() != RhsValue.IsValid())
 					{
 						return false;
 					}
 
 					if (LhsValue.IsValid())
 					{
-						if (!CompareEqual(*LhsValue.Get(), *RhsValue->Get()))
+						if (!CompareEqual(*LhsValue, *RhsValue))
 						{
 							return false;
 						}

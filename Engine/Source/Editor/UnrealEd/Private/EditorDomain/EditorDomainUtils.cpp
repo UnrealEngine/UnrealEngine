@@ -375,38 +375,38 @@ FPackageDigest CalculatePackageDigest(const FAssetPackageData& PackageData, FNam
 	Writer.Update(ProjectName.GetData(), ProjectName.Len() * sizeof(ProjectName[0]));
 	if (bDumpCurrentPackage)
 	{
-		DigestDependencies->SetStringField("PackageDigest.ProjectName", FString(ProjectName));
+		DigestDependencies->SetStringField(TEXT("PackageDigest.ProjectName"), FString(ProjectName));
 	}
 
 	Writer.Update(&EditorDomainVersion, sizeof(EditorDomainVersion));
 	if (bDumpCurrentPackage)
 	{
-		DigestDependencies->SetStringField("PackageDigest.EditorDomainVersion", EditorDomainVersion.ToString());
+		DigestDependencies->SetStringField(TEXT("PackageDigest.EditorDomainVersion"), EditorDomainVersion.ToString());
 	}
 
 	uint8 EditorDomainSaveUnversioned = GetEditorDomainSaveUnversioned() ? 1 : 0;
 	Writer.Update(&EditorDomainSaveUnversioned, sizeof(EditorDomainSaveUnversioned));
 	if (bDumpCurrentPackage)
 	{
-		DigestDependencies->SetStringField("PackageDigest.EditorDomainSaveUnversioned", FString::FromInt(EditorDomainSaveUnversioned));
+		DigestDependencies->SetStringField(TEXT("PackageDigest.EditorDomainSaveUnversioned"), FString::FromInt(EditorDomainSaveUnversioned));
 	}
 
 	Writer.Update(&PackageData.GetPackageSavedHash().GetBytes(), sizeof(PackageData.GetPackageSavedHash().GetBytes()));
 	if (bDumpCurrentPackage)
 	{
-		DigestDependencies->SetStringField("PackageDigest.PackageData", LexToString(PackageData.GetPackageSavedHash()));
+		DigestDependencies->SetStringField(TEXT("PackageDigest.PackageData"), LexToString(PackageData.GetPackageSavedHash()));
 	}
 
 	Writer.Update(&GPackageFileUEVersion, sizeof(GPackageFileUEVersion));
 	if (bDumpCurrentPackage)
 	{
-		DigestDependencies->SetStringField("PackageDigest.GPackageFileUEVersion", FString::FromInt(GPackageFileUEVersion.ToValue()));
+		DigestDependencies->SetStringField(TEXT("PackageDigest.GPackageFileUEVersion"), FString::FromInt(GPackageFileUEVersion.ToValue()));
 	}
 
 	Writer.Update(&GPackageFileLicenseeUEVersion, sizeof(GPackageFileLicenseeUEVersion));
 	if (bDumpCurrentPackage)
 	{
-		DigestDependencies->SetStringField("PackageDigest.GPackageFileLicenseeUEVersion", FString::FromInt(GPackageFileLicenseeUEVersion));
+		DigestDependencies->SetStringField(TEXT("PackageDigest.GPackageFileLicenseeUEVersion"), FString::FromInt(GPackageFileLicenseeUEVersion));
 	}
 
 	TArray<int32> CustomVersionHandles;
@@ -420,7 +420,7 @@ FPackageDigest CalculatePackageDigest(const FAssetPackageData& PackageData, FNam
 	Writer.Update(&GGlobalConstructClassesHash, sizeof(GGlobalConstructClassesHash));
 	if (bDumpCurrentPackage)
 	{
-		DigestDependencies->SetStringField("PackageDigest.GGlobalConstructClassesHash", LexToString(GGlobalConstructClassesHash));
+		DigestDependencies->SetStringField(TEXT("PackageDigest.GGlobalConstructClassesHash"), LexToString(GGlobalConstructClassesHash));
 	}
 
 	// Add the InclusiveSchema for all classes imported by the package. The InclusiveSchema includes the schema of

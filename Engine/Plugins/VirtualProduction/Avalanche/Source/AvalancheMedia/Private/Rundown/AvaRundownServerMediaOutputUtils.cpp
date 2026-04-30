@@ -40,8 +40,8 @@ FString FAvaRundownServerMediaOutputUtils::SerializeMediaOutput(const UMediaOutp
 	
 	const TSharedPtr<FJsonObject> OutputObject = MakeShareable(new FJsonObject);
 
-	OutputObject->SetStringField("Class", InMediaOutput->GetClass()->GetPathName());
-	OutputObject->SetStringField("Name", InMediaOutput->GetName());
+	OutputObject->SetStringField(TEXT("Class"), InMediaOutput->GetClass()->GetPathName());
+	OutputObject->SetStringField(TEXT("Name"), InMediaOutput->GetName());
 
 	TArray<TSharedPtr<FJsonValue>> PropertyArray;
 	for (TFieldIterator<FProperty> Iterator(InMediaOutput->GetClass()); Iterator; ++Iterator)
@@ -50,7 +50,7 @@ FString FAvaRundownServerMediaOutputUtils::SerializeMediaOutput(const UMediaOutp
 	}
 
 	const TSharedPtr<FJsonObject> PropertiesObject = MakeShareable(new FJsonObject);
-	OutputObject->SetArrayField("Properties", PropertyArray);
+	OutputObject->SetArrayField(TEXT("Properties"), PropertyArray);
 
 	FString OutputString;
 	const TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&OutputString);
@@ -111,37 +111,37 @@ TSharedPtr<FJsonObject> UE::AvaMedia::RundownServerMediaOutputUtils::Private::Pa
 	{
 		const FIntProperty* IntProperty = CastField<FIntProperty>(InProperty->GetOwnerProperty());
 		const int32 Value = IntProperty->GetPropertyValue_InContainer(InOwnerObject);
-		PropertyObject->SetStringField("Name", InProperty->GetName());
-		PropertyObject->SetStringField("DisplayName", GetPropertyDisplayNameString(InProperty));
-		PropertyObject->SetStringField("Type", "number");
-		PropertyObject->SetNumberField("Value", Value);
+		PropertyObject->SetStringField(TEXT("Name"), InProperty->GetName());
+		PropertyObject->SetStringField(TEXT("DisplayName"), GetPropertyDisplayNameString(InProperty));
+		PropertyObject->SetStringField(TEXT("Type"), "number");
+		PropertyObject->SetNumberField(TEXT("Value"), Value);
 	}
 	else if (InProperty->GetClass() == FBoolProperty::StaticClass())
 	{
 		const FBoolProperty* BoolProperty = CastField<FBoolProperty>(InProperty->GetOwnerProperty());
 		const bool Value = BoolProperty->GetPropertyValue_InContainer(InOwnerObject);
-		PropertyObject->SetStringField("Name", InProperty->GetName());
-		PropertyObject->SetStringField("DisplayName", GetPropertyDisplayNameString(InProperty));
-		PropertyObject->SetStringField("Type", "boolean");
-		PropertyObject->SetBoolField("Value", Value);
+		PropertyObject->SetStringField(TEXT("Name"), InProperty->GetName());
+		PropertyObject->SetStringField(TEXT("DisplayName"), GetPropertyDisplayNameString(InProperty));
+		PropertyObject->SetStringField(TEXT("Type"), "boolean");
+		PropertyObject->SetBoolField(TEXT("Value"), Value);
 	}
 	else if (InProperty->GetClass() == FStrProperty::StaticClass())
 	{
 		const FStrProperty* TextProperty = CastField<FStrProperty>(InProperty->GetOwnerProperty());
 		const FString Value = TextProperty->GetPropertyValue_InContainer(InOwnerObject);
-		PropertyObject->SetStringField("Name", InProperty->GetName());
-		PropertyObject->SetStringField("DisplayName", GetPropertyDisplayNameString(InProperty));
-		PropertyObject->SetStringField("Type", "string");
-		PropertyObject->SetStringField("Value", Value);
+		PropertyObject->SetStringField(TEXT("Name"), InProperty->GetName());
+		PropertyObject->SetStringField(TEXT("DisplayName"), GetPropertyDisplayNameString(InProperty));
+		PropertyObject->SetStringField(TEXT("Type"), "string");
+		PropertyObject->SetStringField(TEXT("Value"), Value);
 	}
 	else if (InProperty->GetClass() == FNameProperty::StaticClass())
 	{
 		const FNameProperty* NameProperty = CastField<FNameProperty>(InProperty->GetOwnerProperty());
 		const FName Value = NameProperty->GetPropertyValue_InContainer(InOwnerObject);
-		PropertyObject->SetStringField("Name", InProperty->GetName());
-		PropertyObject->SetStringField("DisplayName", GetPropertyDisplayNameString(InProperty));
-		PropertyObject->SetStringField("Type", "name");
-		PropertyObject->SetStringField("Value", Value.ToString());
+		PropertyObject->SetStringField(TEXT("Name"), InProperty->GetName());
+		PropertyObject->SetStringField(TEXT("DisplayName"), GetPropertyDisplayNameString(InProperty));
+		PropertyObject->SetStringField(TEXT("Type"), "name");
+		PropertyObject->SetStringField(TEXT("Value"), Value.ToString());
 	}
 	else
 	{
@@ -159,10 +159,10 @@ TSharedPtr<FJsonObject> UE::AvaMedia::RundownServerMediaOutputUtils::Private::Pa
 	const TSharedPtr<FJsonObject> PropertyObject = MakeShareable(new FJsonObject);
 	const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty->GetOwnerProperty());
 
-	PropertyObject->SetStringField("Name", InProperty->GetName());
-	PropertyObject->SetStringField("DisplayName", GetPropertyDisplayNameString(InProperty));
-	PropertyObject->SetStringField("Type", "enum");
-	PropertyObject->SetStringField("Class", EnumProperty->GetEnum()->GetName());
+	PropertyObject->SetStringField(TEXT("Name"), InProperty->GetName());
+	PropertyObject->SetStringField(TEXT("DisplayName"), GetPropertyDisplayNameString(InProperty));
+	PropertyObject->SetStringField(TEXT("Type"), "enum");
+	PropertyObject->SetStringField(TEXT("Class"), EnumProperty->GetEnum()->GetName());
 
 	const int32 MaxIndex = EnumProperty->GetEnum()->NumEnums();
 	TArray<TSharedPtr<FJsonValue>> EnumArray;
@@ -172,11 +172,11 @@ TSharedPtr<FJsonObject> UE::AvaMedia::RundownServerMediaOutputUtils::Private::Pa
 		EnumValueObject->SetStringField(FString::FromInt(Index),
 		                                *EnumProperty->GetEnum()->GetAuthoredNameStringByIndex(Index));
 		EnumArray.Add(MakeShareable(new FJsonValueObject(EnumValueObject)));
-		PropertyObject->SetArrayField("EnumValues", EnumArray);
+		PropertyObject->SetArrayField(TEXT("EnumValues"), EnumArray);
 	}
 	const uint8* Value = EnumProperty->ContainerPtrToValuePtr<uint8>(InOwnerObject);
 
-	PropertyObject->SetStringField("Value", *EnumProperty->GetEnum()->GetAuthoredNameStringByValue(*Value));
+	PropertyObject->SetStringField(TEXT("Value"), *EnumProperty->GetEnum()->GetAuthoredNameStringByValue(*Value));
 	return PropertyObject;
 }
 
@@ -188,12 +188,12 @@ TSharedPtr<FJsonObject> UE::AvaMedia::RundownServerMediaOutputUtils::Private::Pa
 	const TSharedPtr<FJsonObject> PropertyObject = MakeShareable(new FJsonObject);
 	const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty->GetOwnerProperty());
 
-	PropertyObject->SetStringField("Name", InProperty->GetName());
-	PropertyObject->SetStringField("DisplayName", GetPropertyDisplayNameString(InProperty));
-	PropertyObject->SetStringField("Type", "struct");
+	PropertyObject->SetStringField(TEXT("Name"), InProperty->GetName());
+	PropertyObject->SetStringField(TEXT("DisplayName"), GetPropertyDisplayNameString(InProperty));
+	PropertyObject->SetStringField(TEXT("Type"), "struct");
 
 	const UScriptStruct* Struct = StructProperty->Struct;
-	PropertyObject->SetStringField("Class", Struct->GetName());
+	PropertyObject->SetStringField(TEXT("Class"), Struct->GetName());
 
 	const void* StructPtr = StructProperty->ContainerPtrToValuePtr<void>(InOwnerObject);
 
@@ -202,7 +202,7 @@ TSharedPtr<FJsonObject> UE::AvaMedia::RundownServerMediaOutputUtils::Private::Pa
 	{
 		PropertyArray.Add(MakeShareable(new FJsonValueObject(ParsePropertyInfo(StructIterator, StructPtr))));
 	}
-	PropertyObject->SetArrayField("StructProperties", PropertyArray);
+	PropertyObject->SetArrayField(TEXT("StructProperties"), PropertyArray);
 
 	return PropertyObject;
 }

@@ -108,7 +108,7 @@ namespace UE::AvaMedia::BroadcastSerialization::Private
 	
 	void FixupReferences(const TSharedPtr<FJsonObject>& InJsonObject, const FString& InOldReference, const FString& InNewReference)
 	{
-		for (TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Value : InJsonObject->Values)
+		for (TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Value : InJsonObject->Values)
 		{
 			FixupReferences(Value.Value, InOldReference, InNewReference);
 		}

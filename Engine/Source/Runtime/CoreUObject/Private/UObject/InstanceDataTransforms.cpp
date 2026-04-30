@@ -872,7 +872,7 @@ namespace UE
 					return;
 				}
 
-				for (TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& TransformSetInfo : (*TransformsJson)->Values)
+				for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& TransformSetInfo : (*TransformsJson)->Values)
 				{
 					FTopLevelAssetPath StructPath(PackagePath.GetPackageFName(), FName(FStringView(TransformSetInfo.Key)));
 

@@ -29,6 +29,7 @@ public class CoreUObject : ModuleRules
 				"Core",
 				"TraceLog",
 				"CorePreciseFP",
+				"Json",
 			}
 		);
 
@@ -39,7 +40,6 @@ public class CoreUObject : ModuleRules
 			{
 				"AutoRTFM",
 				"Projects",
-				"Json",
 			}
 		);
 

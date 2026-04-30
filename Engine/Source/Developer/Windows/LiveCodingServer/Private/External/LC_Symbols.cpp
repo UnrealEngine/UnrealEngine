@@ -451,7 +451,7 @@ namespace symbols
 				return false;
 			}
 
-			for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : FilesObject->Get()->Values)
+			for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : FilesObject->Get()->Values)
 			{
 				std::wstring UnityObjectFile = Filesystem::NormalizePath((BaseDir + L"\\" + *Pair.Key).c_str()).GetString();
 				uint32_t UnityCompilandId = uniqueId::Generate(UnityObjectFile);

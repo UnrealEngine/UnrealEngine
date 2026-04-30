@@ -184,7 +184,7 @@ public:
 		// Add all property metadata, if any.
 		if (const TSharedPtr<FJsonObject> PropertyMetadataJson = EditorMetadata.GetPropertyMetadataForCurrentPropertyMemberPath())
 		{
-			for (const TTuple<UE::FSharedString, TSharedPtr<FJsonValue>>& Tuple : PropertyMetadataJson->Values)
+			for (const TTuple<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Tuple : PropertyMetadataJson->Values)
 			{
 				const FString JsonMemberName = PropertyFilter.PropertyAuthoredNameToJsonKey(FString(Tuple.Key));
 				OutputSchema->SetField(*JsonMemberName, Tuple.Value);
@@ -223,7 +223,7 @@ public:
 		// Add all struct metadata.
 		if (EnumHasAnyFlags(Flags, EVisitorStackElementFlags::IsRootStruct) && EditorMetadata.RootStructMetadata)
 		{
-			for (const TTuple<UE::FSharedString, TSharedPtr<FJsonValue>>& Tuple : EditorMetadata.RootStructMetadata->Values)
+			for (const TTuple<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Tuple : EditorMetadata.RootStructMetadata->Values)
 			{
 				const FString JsonMemberName = PropertyFilter.PropertyAuthoredNameToJsonKey(FString(Tuple.Key));
 				OutputSchema->SetField(JsonMemberName, Tuple.Value);

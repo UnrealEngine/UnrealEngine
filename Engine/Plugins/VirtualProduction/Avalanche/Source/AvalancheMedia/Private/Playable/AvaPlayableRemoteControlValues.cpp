@@ -168,7 +168,7 @@ namespace UE::AvaPlayableRemoteControlValues::Private
 		case EJson::Object:
 			if (const TSharedPtr<FJsonObject>& JsonObject = InJsonValue->AsObject())
 			{
-				for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& JsonValue : JsonObject->Values)
+				for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonValue : JsonObject->Values)
 				{
 					CollectReferencedAssetPaths(JsonValue.Value, OutReferencedPaths);
 				}
@@ -496,7 +496,7 @@ void FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(const TMap<FGu
 
 		// For now, we don't care about the field name.
 		// Just trying to find values that could possibly be an existing asset reference.
-		for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& JsonValue : ValueObject->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonValue : ValueObject->Values)
 		{
 			UE::AvaPlayableRemoteControlValues::Private::CollectReferencedAssetPaths(JsonValue.Value, OutReferencedPaths);
 		}

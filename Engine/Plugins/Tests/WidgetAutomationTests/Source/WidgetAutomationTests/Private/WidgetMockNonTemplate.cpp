@@ -168,8 +168,8 @@ void FWidgetMockNonTemplate::ComputeDesiredSizeDataValidation(float LayoutScaleM
 	}
 	else if (WriteJsonObject.IsValid())
 	{
-		WriteJsonObject->SetNumberField("ComputeDesiredSizeX", RealComputedSize.X);
-		WriteJsonObject->SetNumberField("ComputeDesiredSizeY", RealComputedSize.Y);
+		WriteJsonObject->SetNumberField(TEXT("ComputeDesiredSizeX"), RealComputedSize.X);
+		WriteJsonObject->SetNumberField(TEXT("ComputeDesiredSizeY"), RealComputedSize.Y);
 	}
 	// If we haven't loaded the JSON file and haven't initialized a JSON object to write to, this is an error and we can't continue the test.
 	else

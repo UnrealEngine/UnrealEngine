@@ -111,9 +111,9 @@ namespace GizmoSettingsLocals
 	bool RemoveDefaultJson(const TSharedPtr<FJsonObject>& InDefaultJson, const TSharedPtr<FJsonObject>& InOutJson)
 	{
 		bool bAnyFieldsRemoved = false;
-		for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& JsonFieldPair : InDefaultJson->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonFieldPair : InDefaultJson->Values)
 		{
-			const UE::FSharedString& JsonFieldName = JsonFieldPair.Key;
+			const FJsonObject::FStringType& JsonFieldName = JsonFieldPair.Key;
 			const TSharedPtr<FJsonValue>& DefaultJsonFieldValue = JsonFieldPair.Value;
 			if (TSharedPtr<FJsonValue> JsonFieldValue = InOutJson->TryGetField(JsonFieldName))
 			{

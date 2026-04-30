@@ -15,7 +15,8 @@ public class MetaHumanIdentity : ModuleRules
 			"MetaHumanCore",
 			"MetaHumanCaptureData",
 			"MetaHumanPipelineCore",
-			"MetaHumanCoreTechLib"
+			"MetaHumanCoreTechLib",
+			"Json",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
@@ -29,7 +30,6 @@ public class MetaHumanIdentity : ModuleRules
 			"SkeletalMeshDescription",
 			"StaticMeshDescription",
 			"Projects",
-			"Json",
 			"JsonUtilities",
 			"MetaHumanFaceContourTracker",
 			"MetaHumanFaceFittingSolver",
