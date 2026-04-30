@@ -1865,6 +1865,9 @@ void FMetaHumanPerformanceEditorToolkit::HandleSequencerGlobalTimeChanged()
 void FMetaHumanPerformanceEditorToolkit::DeleteSequencerKeysInProcessingRange()
 {
 	check(Sequence);
+	check(TimelineSequencer);
+
+	TimelineSequencer->EnterSilentMode();
 
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
 	check(MovieScene);
@@ -1880,6 +1883,8 @@ void FMetaHumanPerformanceEditorToolkit::DeleteSequencerKeysInProcessingRange()
 	for (UMovieSceneSection* Section : Sections)
 	{
 		FMovieSceneChannelProxy& ChannelProxy = Section->GetChannelProxy();
+
+		Section->Modify();
 
 		for (FMovieSceneFloatChannel* FloatChannel : ChannelProxy.GetChannels<FMovieSceneFloatChannel>())
 		{
@@ -1915,8 +1920,7 @@ void FMetaHumanPerformanceEditorToolkit::DeleteSequencerKeysInProcessingRange()
 		}
 	}
 
-	// Notify sequencer that something has changed so it can be updated
-	TimelineSequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChangedRefreshImmediately);
+	TimelineSequencer->ExitSilentMode();
 }
 
 void FMetaHumanPerformanceEditorToolkit::UpdateSequencerAnimationData(int32 InFrameNumber)
