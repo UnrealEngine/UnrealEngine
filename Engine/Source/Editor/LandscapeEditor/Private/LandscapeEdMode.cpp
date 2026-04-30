@@ -2003,7 +2003,10 @@ bool FEdModeLandscape::InputKey(FEditorViewportClient* ViewportClient, FViewport
 		if (Key == EKeys::Escape)
 		{
 			EndCurrentActiveTool();
-			return true;
+
+			// Return false if the escape key is pressed while already in NoTool mode : this allows the input key to trickle down and be handled by viewport selection,
+			//  usually resulting in deselecting the currently selected actor :
+			return !IsToolActive(UE::Landscape::Editor::Private::Tool::NoTool);
 		}
 
 		// Prev/Next tool. 
