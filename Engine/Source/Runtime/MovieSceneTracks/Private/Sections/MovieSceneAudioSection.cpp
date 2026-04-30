@@ -4,7 +4,9 @@
 #include "Decorations/MovieSceneLanguagePreviewDecoration.h"
 #include "Decorations/MovieSceneSectionAnchorsDecoration.h"
 #include "Tracks/MovieSceneAudioTrack.h"
+#include "Async/Async.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundCue.h"
 #include "UObject/SequencerObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "Channels/MovieSceneChannelProxy.h"
@@ -431,14 +433,30 @@ void UMovieSceneAudioSection::PostLoad()
 		StartFrameOffset = ConvertFrameTime(FFrameTime::FromDecimal(DisplayRate.AsDecimal() * StartOffsetToUpgrade.GetValue()), DisplayRate, TickResolution).FrameNumber;
 	}
 
-	if (GetLinkerCustomVersion(FUE5ReleaseStreamObjectVersion::GUID) 
+	if (GetLinkerCustomVersion(FUE5ReleaseStreamObjectVersion::GUID)
 		< FUE5ReleaseStreamObjectVersion::AudioSectionRepeating)
 	{
 		// bLooping = true was using "repeating" behavior - transfer intent
 		bRepeating = bLooping;
 	}
 
-	UpdateCompletionMode();
+	if (Sound && !IsInGameThread())
+	{
+		// IsOneShot can drive ConditionalPostLoad on child nodes for certain USoundBase subclasses,
+		// which is unsafe under async loading (e.g. USoundCue), defer to the game thread.
+		TWeakObjectPtr<UMovieSceneAudioSection> WeakThis(this);
+		AsyncTask(ENamedThreads::GameThread, [WeakThis]()
+		{
+			if (TStrongObjectPtr<UMovieSceneAudioSection> Section = WeakThis.Pin())
+			{
+				Section->UpdateCompletionMode();
+			}
+		});
+	}
+	else
+	{
+		UpdateCompletionMode();
+	}
 }
 
 #if WITH_EDITOR
