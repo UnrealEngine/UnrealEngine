@@ -560,7 +560,7 @@ static FMaterialParameterMetadata GetMaterialExpressionParameterMetadata(MIR::FE
 		case EMaterialParameterType::StaticSwitch:
 			for (const FStaticSwitchParameter& Param : Em.GetStaticParameterSet()->GetRuntime().StaticSwitchParameters)
 			{
-				if (Param.IsOverride() && Param.ParameterInfo == ParameterInfo)
+				if (Param.ParameterInfo == ParameterInfo)
 				{
 					ParameterMetadata.Value.Bool[0] = Param.Value;
 					break;
@@ -571,7 +571,7 @@ static FMaterialParameterMetadata GetMaterialExpressionParameterMetadata(MIR::FE
 		case EMaterialParameterType::StaticComponentMask:
 			for (const FStaticComponentMaskParameter& Param : Em.GetStaticParameterSet()->EditorOnly.StaticComponentMaskParameters)
 			{
-				if (Param.IsOverride() && Param.ParameterInfo == ParameterInfo)
+				if (Param.ParameterInfo == ParameterInfo)
 				{
 					ParameterMetadata.Value.Bool[0] = Param.R;
 					ParameterMetadata.Value.Bool[1] = Param.G;
