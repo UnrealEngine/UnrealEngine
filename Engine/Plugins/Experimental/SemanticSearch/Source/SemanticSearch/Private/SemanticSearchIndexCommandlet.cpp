@@ -48,17 +48,11 @@ int32 USemanticSearchIndexCommandlet::Main(const FString& Params)
 	AssetRegistry.SearchAllAssets(/*bSynchronousSearch=*/true);
 	UE_LOG(LogSemanticSearchCommandlet, Log, TEXT("Asset registry loaded"));
 
-	// 2. Enable HTTP throughput overrides for high-concurrency indexing
-	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("SemanticSearch.OverrideHttpSettings")))
-	{
-		CVar->Set(1, ECVF_SetByCode);
-	}
-
-	// 3. Kick off full indexing
+	// 2. Kick off full indexing
 	ISemanticSearchModule& Module = ISemanticSearchModule::Get();
 	Module.IndexAllAssets(/*bForceBuild=*/true);
 
-	// 4. Pump engine systems until indexing completes or timeout
+	// 3. Pump engine systems until indexing completes or timeout
 	const double StartTime = FPlatformTime::Seconds();
 	const float DeltaTime = 0.05f;
 
@@ -94,7 +88,7 @@ int32 USemanticSearchIndexCommandlet::Main(const FString& Params)
 	UE_LOG(LogSemanticSearchCommandlet, Log, TEXT("Indexing complete in %.1fs (vector: %d, BM25: %d, failed: %d)"),
 		ElapsedTotal, Stats.VectorCount, Stats.BM25Count, Stats.FailedCount);
 
-	// 5. Drain the command queue and shut down
+	// 4. Drain the command queue and shut down
 	FHybridSearchIndex::Get().StopCommandQueue();
 	return 0;
 }
