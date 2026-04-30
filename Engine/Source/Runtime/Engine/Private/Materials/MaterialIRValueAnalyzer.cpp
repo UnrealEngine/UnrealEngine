@@ -540,8 +540,7 @@ static void MarkPreshaderOut(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Va
 	// the need to generate extra move opcodes, to save CPU perf.
 	if (Value->Analysis_PreshaderOffset)
 	{
-		MIR::FValue* Alias = Analyzer.Preshader->ValueInfos[Value->Analysis_PreshaderOffset].Alias;
-		if (Alias)
+		if (MIR::FValue* Alias = Analyzer.Preshader->ValueInfos[Value->Analysis_PreshaderOffset].Alias)
 		{
 			Alias->SetFlags(MIR::EValueFlags::PreshaderOut);
 		}
@@ -552,15 +551,10 @@ static void MarkPreshaderOut(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Va
 	// to be available on the GPU (the case we are encountering here).
 	if (!Value->Analysis_PreshaderOffset)
 	{
-		if (MIR::FComposite* Composite = Value->As<MIR::FComposite>())
-		{
-			Analyzer.Preshader->EmitComposite(Composite);
-		}
-		else
-		{
-			// All other preshader compatible child expressions should already have been processed.
-			UE_MIR_UNREACHABLE();
-		}
+		// All other preshader compatible child expressions should already have been processed.
+		MIR::FComposite* Composite = Value->As<MIR::FComposite>();
+		check(Composite);
+		Analyzer.Preshader->EmitComposite(Composite);
 	}
 }
 
@@ -575,90 +569,61 @@ static void MarkPreshaderOut(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Va
 // order of components, but this optimization also applies if the components are reordered.  We want to apply this
 // optimization here, to simplify downstream logic, which may involve multiple passes over the tree.  We can also
 // accept constants as any of the parameters, as swizzling in a constant is also free.
-static bool ApplyTrivialTailSwizzle(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Use)
+static bool ApplyTrivialTailSwizzle(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Value)
 {
-	if (!(Use->IsA(MIR::VK_Composite) && Use->Type.IsVector() && Use->GetUses().Num() > 0))
+	if (Value->HasFlags(MIR::EValueFlags::TrivialTailSwizzle))
+	{
+		return true;
+	}
+
+	MIR::FComposite* Composite{};
+	if (!Value->Type.IsVector() || Value->GetUses().IsEmpty() || !(Composite = Value->As<MIR::FComposite>()))
 	{
 		return false;
 	}
 
-	TConstArrayView<MIR::FValue*> Components = Use->As<MIR::FComposite>()->GetComponents();
-	MIR::FSubscript* FirstSubscript = nullptr;
-	MIR::FValue* FirstValue = nullptr;
-
-	// Assume it's trivial until we find a case where it's not.
-	bool bTrivialTailSwizzle = true;
-
-	for (int32 ComponentIndex = 0; ComponentIndex < Components.Num(); ComponentIndex++)
+	// A Subscript aliases its underlying Arg, anything else aliases itself. Constants are free to swizzle in.
+	// The composite is a trivial tail swizzle if every non-constant component aliases the same source.
+	MIR::FValue* SourceAlias = nullptr;
+	for (MIR::FValue* Component : Composite->GetComponents())
 	{
-		// Constants can just be ignored
-		if (Components[ComponentIndex]->IsA(MIR::VK_Constant))
+		// Constants are free to swizzle in, so they don't constrain the source.
+		if (Component->As<MIR::FConstant>())
 		{
 			continue;
 		}
 
-		if (Components[ComponentIndex]->IsA(MIR::VK_Subscript))
-		{
-			// If there's a mix of (non-constant) values and subscripts, it's not compatible with trivial tail swizzle!
-			if (FirstValue)
-			{
-				bTrivialTailSwizzle = false;
-				break;
-			}
+		// A Subscript aliases its underlying Arg, anything else aliases itself.
+		MIR::FSubscript* ComponentAsSubscript = Component->As<MIR::FSubscript>();
+		MIR::FValue* ComponentAlias = ComponentAsSubscript ? ComponentAsSubscript->Arg : Component;
 
-			MIR::FSubscript* CurrentSubscript = Components[ComponentIndex]->As<MIR::FSubscript>();
-			if (!FirstSubscript)
-			{
-				FirstSubscript = CurrentSubscript;
-			}
-			else if (FirstSubscript->Arg != CurrentSubscript->Arg)
-			{
-				bTrivialTailSwizzle = false;
-				break;
-			}
+		// Anchor the expected source on the first non-constant component.
+		if (!SourceAlias)
+		{
+			SourceAlias = ComponentAlias;
 		}
-		else
+		// Any disagreeing alias means this composite is not a pure swizzle of a single source.
+		else if (SourceAlias != ComponentAlias)
 		{
-			// If there's a mix of (non-constant) values and subscripts, it's not compatible with trivial tail swizzle!
-			if (FirstSubscript)
-			{
-				bTrivialTailSwizzle = false;
-				break;
-			}
-
-			if (!FirstValue)
-			{
-				FirstValue = Components[ComponentIndex];
-			}
-			else if (FirstValue != Components[ComponentIndex])
-			{
-				bTrivialTailSwizzle = false;
-				break;
-			}
+			return false;
 		}
 	}
 
-	if (bTrivialTailSwizzle)
+	// Push GPU materialization onto the source so this composite degenerates to a free swizzle.
+	if (SourceAlias)
 	{
-		if (FirstSubscript)
-		{
-			// Subscripts are always aliases of the underlying arg, so we need to mark that as used by non-uniform.
-			MarkPreshaderOut(Analyzer, FirstSubscript->Arg);
-		}
-		else if (FirstValue)
-		{
-			MarkPreshaderOut(Analyzer, FirstValue);
-		}
-
-		Use->SetFlags(MIR::EValueFlags::TrivialTailSwizzle);
+		MarkPreshaderOut(Analyzer, SourceAlias);
 	}
 
-	return bTrivialTailSwizzle;
+	// Tag the composite so downstream codegen knows to emit it as a swizzle on its source rather than a real value.
+	Composite->SetFlags(MIR::EValueFlags::TrivialTailSwizzle);
+	return true;
 }
 
-// Handles logic that involves analyzing Uses of the given value.  Updates used component masks and sets PreshaderOut where needed.
+// Handles logic that involves analyzing Uses of the given value.
 static void AnalyzeUses(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Value)
 {
+	MIR::FSubscript* ValueAsSubscript = Value->As<MIR::FSubscript>();
 	for (MIR::FValue* Use : Value->GetUses())
 	{
 		if (!Use)
@@ -666,37 +631,25 @@ static void AnalyzeUses(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Value)
 			continue;
 		}
 
+		// Flow the graph properties upward from the value's uses into this value (OR-union).
+		Value->GraphProperties |= Use->GraphProperties;
+
 		// Updated used component mask of uniform values.  Can't be done in UniformParameter_Analyze, because it needs
 		// access to the parent Value to fetch its subscript index.
-		// TODO: this code fights a little with the way the analyzer is designed. We already have a facility to analyze individual
-		//       nodes in the graph (i.e. PrimitiveUniform_Analyze()).
-		if (MIR::FPrimitiveUniform* UniformParameter = Use->As<MIR::FPrimitiveUniform>())
+		if (MIR::FPrimitiveUniform* UseAsPrimitiveUniform = Use->As<MIR::FPrimitiveUniform>())
 		{
-			if (UniformParameter->Type.IsScalar())
-			{
-				UniformParameter->Analysis_ComponentMask |= (1 << 0);
-			}
-			else if (UniformParameter->Type.IsVector())
-			{
-				if (Value->IsA(MIR::VK_Subscript))
-				{
-					UniformParameter->Analysis_ComponentMask |= 1 << FMath::Clamp(Value->As<MIR::FSubscript>()->Index, 0, 3);
-				}
-				else
-				{
-					UniformParameter->Analysis_ComponentMask |= 0xf;
-				}
-			}
+			UseAsPrimitiveUniform->Analysis_ComponentMask |= 
+				Use->Type.IsScalar() ? 1 << 0
+				: ValueAsSubscript   ? 1 << FMath::Clamp(ValueAsSubscript->Index, 0, 3)
+				: 0xf;
 		}
 		
 		// If this value is not Uniform, each of its uniform uses is on the fringe of the uniform subgraph
-		// and must be materialized for the GPU as PreshaderOut.
-		if (!Value->HasFlags(MIR::EValueFlags::Uniform))
+		// and must be materialized for the GPU as PreshaderOut. Do this only the trivial tail swizzle
+		// optimization didn't apply.
+		if (!Value->HasFlags(MIR::EValueFlags::Uniform) && !ApplyTrivialTailSwizzle(Analyzer, Use))
 		{
-			if (!ApplyTrivialTailSwizzle(Analyzer, Use))
-			{
-				MarkPreshaderOut(Analyzer, Use);
-			}
+			MarkPreshaderOut(Analyzer, Use);
 		}
 	}
 }
@@ -719,18 +672,6 @@ void FMaterialIRValueAnalyzer::Setup(UMaterialInterface* InMaterialInterface, FM
 
 void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 {
-	// Flow the graph properties upward from the value's uses into this value (OR-union).
-	// Note that we don't put this UnionMask of flags in the enum class, because it breaks Natvis flag display.
-	const MIR::EGraphProperties UnionMask = MIR::EGraphProperties::PixelStageOnly | MIR::EGraphProperties::ReadsPixelNormal;
-	for (MIR::FValue* Use : Value->GetUses())
-	{
-		if (Use)
-		{
-			Value->GraphProperties |= Use->GraphProperties & UnionMask;
-		}
-	}
-
-	// Analyze this value uses
 	AnalyzeUses(*this, Value);
 
 	#define EXPAND_CASE(ValueType) \
