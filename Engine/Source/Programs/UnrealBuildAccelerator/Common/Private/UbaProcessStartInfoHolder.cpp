@@ -77,6 +77,7 @@ namespace uba
 	static bool ContainsShellMetaOutsideQuotes(const tchar* cmd, u32 len)
 	{
 		bool inSingle = false, inDouble = false;
+		bool prevWasWhitespace = true; // Start-of-string counts as a word boundary.
 		for (u32 i = 0; i < len; ++i)
 		{
 			tchar c = cmd[i];
@@ -84,14 +85,26 @@ namespace uba
 			{
 				// Skip any escaped char inside "..." (covers \", \\, \$ etc.).
 				++i;
+				prevWasWhitespace = false;
 				continue;
 			}
-			if (c == TC('\'') && !inDouble) { inSingle = !inSingle; continue; }
-			if (c == TC('"')  && !inSingle) { inDouble = !inDouble; continue; }
-			if (inSingle || inDouble) continue;
+			if (c == TC('\'') && !inDouble) { inSingle = !inSingle; prevWasWhitespace = false; continue; }
+			if (c == TC('"')  && !inSingle) { inDouble = !inDouble; prevWasWhitespace = false; continue; }
+			if (inSingle || inDouble) { prevWasWhitespace = false; continue; }
 			if (c == TC('`')) return true;
 			if (c == TC('$') && i + 1 < len && cmd[i + 1] == TC('(')) return true;
 			if (c == TC(';')) return true;
+			// POSIX shell: `#` starts a comment when it's at the beginning of a
+			// word (i.e. preceded by whitespace, or at the start of input).
+			// Mid-token `#` (like `arg#foo`) is literal and not a comment.
+			//
+			// ninja's `command =` lines often append `# hash of input list: ...`
+			// for caching; without this wrap, ParseArguments tokenizes on
+			// whitespace and passes `#`, `hash`, `of`, ... as separate argv
+			// entries, breaking commands like sysprop_api_dump that take
+			// trailing arg-list inputs (observed: 125 sysprop edges in AOSP).
+			if (c == TC('#') && prevWasWhitespace) return true;
+			prevWasWhitespace = (c == TC(' ') || c == TC('\t') || c == TC('\n'));
 		}
 		return false;
 	}

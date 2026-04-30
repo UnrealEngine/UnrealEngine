@@ -170,8 +170,13 @@ namespace uba
 #else
 			auto written = write(AsFileDescriptor(fileHandle), buffer, writeLeft);
 			if (written == -1)
+			{
+				if (errno == EINTR)
+					continue; // signal-interrupted; retry from same position
 				return false;
+			}
 #endif
+			buffer += written;
 			writeLeft -= written;
 		}
 		return true;
@@ -761,6 +766,16 @@ namespace uba
 			SetLastError(ERROR_DIR_NOT_EMPTY);
 			return false;
 		}
+		if (errno == ENOTDIR)
+		{
+			SetLastError(ERROR_ACCESS_DENIED);
+			return false;
+		}
+		if (errno == EPERM || errno == EACCES)
+		{
+			SetLastError(ERROR_ACCESS_DENIED);
+			return false;
+		}
 		UBA_ASSERTF(false, TC("RemoveDirectoryW error handling not implemented (%s): %s"), strerror(errno), pathName);
 		return false;
 #endif
@@ -783,6 +798,16 @@ namespace uba
 			return false;
 		}
 		if (errno == EPERM)
+		{
+			SetLastError(ERROR_ACCESS_DENIED);
+			return false;
+		}
+		if (errno == ENOTEMPTY || errno == EEXIST)
+		{
+			SetLastError(ERROR_DIR_NOT_EMPTY);
+			return false;
+		}
+		if (errno == EISDIR)
 		{
 			SetLastError(ERROR_ACCESS_DENIED);
 			return false;
