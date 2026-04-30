@@ -53,6 +53,8 @@ namespace UE::Audio::Insights
 			IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, TraceModule.Get());
 			IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RewindDebuggerExtension.Get());
 
+			AudioInsightsTimingViewExtender.BindToTraceModule(*TraceModule);
+
 #if !WITH_EDITOR
 			AudioInsightsComponent = FAudioInsightsComponent::CreateInstance();
 
@@ -123,6 +125,8 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 			DashboardFactory.Reset();
+
+			AudioInsightsTimingViewExtender.UnbindFromTraceModule(*TraceModule);
 
 			IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, TraceModule.Get());
 			TraceModule.Reset();
