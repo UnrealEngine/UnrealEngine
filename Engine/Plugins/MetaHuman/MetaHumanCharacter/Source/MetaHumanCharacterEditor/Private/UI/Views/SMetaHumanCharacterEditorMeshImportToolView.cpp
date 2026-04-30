@@ -1199,6 +1199,7 @@ FReply SMetaHumanCharacterEditorMeshImportToolView::OnAdvancedFeaturesButtonClic
 		.AutoCenter(EAutoCenter::PreferredWorkArea)
 		.SupportsMinimize(true)
 		.SupportsMaximize(true)
+		.IsTopmostWindow(true)
 		[
 			CreateAdvancedPropertiesWindow()
 		];

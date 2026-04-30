@@ -9,11 +9,12 @@
 #include "Slate/SceneViewport.h"
 #include "SMetaHumanOverlayWidget.h"
 #include "STrackerImageViewer.h"
+#include "UObject/GCObject.h"
 
 struct FSlateBrush;
 class UInteractiveToolManager;
 
-class SMetaHumanCharacterEditorViewport : public SAssetEditorViewport
+class SMetaHumanCharacterEditorViewport : public SAssetEditorViewport, public FGCObject
 {
 public:
 
@@ -53,6 +54,11 @@ public:
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 	virtual void BindCommands() override;
 	//~End SAssetEditorViewport interface
+
+	//~Begin FGCObject interface
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual FString GetReferencerName() const override;
+	//~End FGCObject interface
 
 	/** Delegate used to trigger when the viewport size changes, which is used to update the tracker image viewer */
 	FOnSceneViewportResize OnViewportSizeChangedDelegate;

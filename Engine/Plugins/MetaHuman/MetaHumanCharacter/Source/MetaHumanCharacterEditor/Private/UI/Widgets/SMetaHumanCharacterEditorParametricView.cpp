@@ -139,9 +139,9 @@ void SMetaHumanCharacterEditorParametricConstraintView::Construct(const FArgumen
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.FillWidth(.2f)
-			.MinWidth(100.f)
+			.MinWidth(120.f)
 			.Padding(10.f, 0.f)
+			.AutoWidth()
 			[
 				SNew(STextBlock)
 				.Text(InArgs._Label)
@@ -152,7 +152,7 @@ void SMetaHumanCharacterEditorParametricConstraintView::Construct(const FArgumen
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Center)
-			.FillWidth(.8f)
+			.FillWidth(2.f)
 			.Padding(3.f, 0.f)
 			[
 				SNew(SMetaHumanCharacterEditorParametricSpinBox<float>)
@@ -172,7 +172,7 @@ void SMetaHumanCharacterEditorParametricConstraintView::Construct(const FArgumen
 			.HAlign(HAlign_Right)
 			.VAlign(VAlign_Center)
 			.AutoWidth()
-			.Padding(2.f, 2.f)
+			.AutoWidth()
 			[
 				SNew(SCheckBox)
 				.Style(FMetaHumanCharacterEditorStyle::Get(), TEXT("MetaHumanCharacterEditorTools.ParametricBody.CheckBox"))
