@@ -4514,23 +4514,10 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 	}
 
 	// Pre-differentiate all operands.
-	// Early out if any analytic derivatives can't be calculated.
 	// Note: Avoid making derivative for first argument F when it is a boolean (eg TO_Select).
 	const FValueRef dF = F && !F->Type.IsBoolean() ? AnalyticalPartialDerivativeImpl(E, F, Axis, bReportErrors) : FValueRef{};
-	if (!dF.IsValid())
-	{
-		return dF;
-	}
 	const FValueRef dG = AnalyticalPartialDerivativeImpl(E, G, Axis, bReportErrors);
-	if (!dG.IsValid())
-	{
-		return dG;
-	}
 	const FValueRef dH = AnalyticalPartialDerivativeImpl(E, H, Axis, bReportErrors);
-	if (!dH.IsValid())
-	{
-		return dH;
-	}
 
 	// Convenience local functions as multiplications and division operations are common in derivatives.
 	auto Zero = [&E, OpScalarKind] () { return E.ConstantZero(OpScalarKind); };
@@ -4682,7 +4669,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 
 		// d/dx (f(x) / g(x)) = (f'(x) * g(x) - f(x) * g'(x)) / g(x)^2
 		case BO_Divide:
-			if (dG->AreAllNearlyZero())
+			if (dG.IsValid() && dG->AreAllNearlyZero())
 			{
 				// If the denominator is constant or uniform (fairly common), g'(x) will be zero, simplifying the above to
 				// f'(x) / g(x), saving a couple math ops.  Implement this as a multiply by reciprocal, as the reciprocal
@@ -4759,12 +4746,8 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 		// smoothstep(f(x), g(x), h(x)) = 3 z^2 - 2 z^3  with z = saturate((h - f) / (g - f))
 		case TO_Smoothstep:
 		{
-			const FValueRef Z  = E.Saturate(E.Divide(E.Subtract(H, F), E.Subtract(G, F)));
+			const FValueRef Z = E.Saturate(E.Divide(E.Subtract(H, F), E.Subtract(G, F)));
 			const FValueRef dZ = AnalyticalPartialDerivativeImpl(E, Z, Axis, bReportErrors);
-			if (!dZ.IsValid())
-			{
-				return dZ;
-			}
 			// d/dx 3 z(x)^2 - 2 z(x)^3 = 6 * z(x) * z'(x) - 6 * z(x)^2 * z'(x) = 6 * (z(x) - z(x)^2) * z'(x)
 			return E.Multiply(dZ, E.Multiply(Constant(6), E.Subtract(Z, E.Multiply(Z, Z))));
 		}
@@ -4842,15 +4825,7 @@ static FValueRef AnalyticalPartialDerivativeImpl(FEmitter& E, FValueRef Value, E
 		{
 			FBranch* AsBranch = Value->As<FBranch>();
 			const FValueRef TrueDerivative = AnalyticalPartialDerivativeImpl(E, AsBranch->TrueArg, Axis, bReportErrors);
-			if (!TrueDerivative.IsValid())
-			{
-				return TrueDerivative;
-			}
 			const FValueRef FalseDerivative = AnalyticalPartialDerivativeImpl(E, AsBranch->FalseArg, Axis, bReportErrors);
-			if (!FalseDerivative.IsValid())
-			{
-				return FalseDerivative;
-			}
 			return E.Branch(AsBranch->ConditionArg, TrueDerivative, FalseDerivative);
 		}
 
@@ -4870,23 +4845,20 @@ static FValueRef AnalyticalPartialDerivativeImpl(FEmitter& E, FValueRef Value, E
 			{
 				StageDerivatives[StageIndex] = FPoison::Get();
 			}
-			const FValueRef ArgDerivative = AnalyticalPartialDerivativeImpl(E, AsStageSwitch->Args[Stage_Compute], Axis, bReportErrors);
-			StageDerivatives[Stage_Compute] = ArgDerivative;
+			StageDerivatives[Stage_Compute] = AnalyticalPartialDerivativeImpl(E, AsStageSwitch->Args[Stage_Compute], Axis, bReportErrors);;
 			return E.StageSwitch(Value->Type, StageDerivatives);
 		}
 
 		case VK_Subscript:
 		{
 			FSubscript* AsSubscript = Value->As<FSubscript>();
-			const FValueRef ArgDerivative = AnalyticalPartialDerivativeImpl(E, AsSubscript->Arg, Axis, bReportErrors);
-			return E.Subscript(ArgDerivative, AsSubscript->Index);
+			return E.Subscript(AnalyticalPartialDerivativeImpl(E, AsSubscript->Arg, Axis, bReportErrors), AsSubscript->Index);
 		}
 
 		case VK_Scalar:
 		{
 			FScalar* AsScalar = Value->As<FScalar>();
-			const FValueRef ArgDerivative = AnalyticalPartialDerivativeImpl(E, AsScalar->Arg, Axis, bReportErrors);
-			return E.Cast(ArgDerivative, AsScalar->Type);
+			return E.Cast(AnalyticalPartialDerivativeImpl(E, AsScalar->Arg, Axis, bReportErrors), AsScalar->Type);
 		}
 
 		case VK_Extern:
