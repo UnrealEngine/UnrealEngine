@@ -50,6 +50,9 @@ public:
 	TSharedPtr<FUICommandInfo> HideSelection;
 	TSharedPtr<FUICommandInfo> ShowFullMesh;
 
+	// Opens a context-menu-style popup at the cursor with selection-mode toggles and the last-used tool.
+	TSharedPtr<FUICommandInfo> ShowQuickAccessMenu;
+
     /** Command to toggle show all local rotation axes */
 	TSharedPtr<FUICommandInfo> ToggleShowAllLocalRotationAxes;
 };
