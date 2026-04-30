@@ -11,6 +11,50 @@
 #include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
 
+namespace UE::CurveEditorSelection
+{
+
+bool AreKeyHandleSetsEqual(const FKeyHandleSet& InA, const FKeyHandleSet& InB)
+{
+	const TArrayView<const FKeyHandle> AHandles = InA.AsArray();
+	const TArrayView<const FKeyHandle> BHandles = InB.AsArray();
+	if (AHandles.Num() != BHandles.Num())
+	{
+		return false;
+	}
+
+	for (int32 Index = 0; Index < AHandles.Num(); ++Index)
+	{
+		if (AHandles[Index] != BHandles[Index] || InA.PointType(AHandles[Index]) != InB.PointType(BHandles[Index]))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool AreSelectionsEqual(const TMap<FCurveModelID, FKeyHandleSet>& InA, const TMap<FCurveModelID, FKeyHandleSet>& InB)
+{
+	if (InA.Num() != InB.Num())
+	{
+		return false;
+	}
+
+	for (const TPair<FCurveModelID, FKeyHandleSet>& Pair : InA)
+	{
+		const FKeyHandleSet* const OtherKeys = InB.Find(Pair.Key);
+		if (!OtherKeys || !AreKeyHandleSetsEqual(Pair.Value, *OtherKeys))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+} // namespace UE::CurveEditorSelection
+
 FScopedSelectionChangedEventSuppressor::FScopedSelectionChangedEventSuppressor(FCurveEditorSelection& InSelection)
 	: Selection(InSelection)
 {
@@ -145,6 +189,75 @@ void FCurveEditorSelection::Add(FCurveModelID CurveID, ECurvePointType PointType
 	}
 }
 
+void FCurveEditorSelection::Replace(const TMap<FCurveModelID, FKeyHandleSet>& InCurveToSelectedKeys)
+{
+	const bool bIsAlreadyEmpty = CurveToSelectedKeys.IsEmpty()
+		|| Algo::AllOf(CurveToSelectedKeys, [](const TPair<FCurveModelID, FKeyHandleSet>& InPair)
+			{
+				return InPair.Value.Num() == 0;
+			});
+
+	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+	if (!CurveEditor)
+	{
+		if (!bIsAlreadyEmpty)
+		{
+			Clear();
+		}
+		return;
+	}
+
+	TMap<FCurveModelID, FKeyHandleSet> EffectiveCurveToSelectedKeys;
+	EffectiveCurveToSelectedKeys.Reserve(InCurveToSelectedKeys.Num());
+
+	if (InCurveToSelectedKeys.Num() > 0)
+	{
+		for (const TPair<FCurveModelID, FKeyHandleSet>& Pair : InCurveToSelectedKeys)
+		{
+			if (Pair.Value.Num() == 0)
+			{
+				continue;
+			}
+
+			const TUniquePtr<FCurveModel>* CurveModel = CurveEditor->GetCurves().Find(Pair.Key);
+			if (!CurveModel || !CurveModel->IsValid() || (*CurveModel)->IsReadOnly())
+			{
+				continue;
+			}
+
+			EffectiveCurveToSelectedKeys.Add(Pair.Key, Pair.Value);
+		}
+	}
+
+	if (UE::CurveEditorSelection::AreSelectionsEqual(CurveToSelectedKeys, EffectiveCurveToSelectedKeys))
+	{
+		return;
+	}
+
+	FScopedSelectionChangedEventSuppressor SuppressEvents(*this);
+	CurveToSelectedKeys = MoveTemp(EffectiveCurveToSelectedKeys);
+	PostChangesMade();
+}
+
+void FCurveEditorSelection::Replace(const TMap<FCurveModelID, TArray<FKeyHandle>>& InCurveToSelectedKeys, const ECurvePointType InPointType)
+{
+	TMap<FCurveModelID, FKeyHandleSet> ConvertedCurveToSelectedKeys;
+	ConvertedCurveToSelectedKeys.Reserve(InCurveToSelectedKeys.Num());
+
+	for (const TPair<FCurveModelID, TArray<FKeyHandle>>& Pair : InCurveToSelectedKeys)
+	{
+		if (Pair.Value.IsEmpty())
+		{
+			continue;
+		}
+
+		FKeyHandleSet& SelectedKeys = ConvertedCurveToSelectedKeys.Add(Pair.Key);
+		SelectedKeys.Replace(Pair.Value, InPointType);
+	}
+
+	Replace(ConvertedCurveToSelectedKeys);
+}
+
 void FCurveEditorSelection::Toggle(FCurvePointHandle InHandle)
 {
 	Toggle(InHandle.CurveID, InHandle.PointType, InHandle.KeyHandle);
@@ -255,6 +368,25 @@ void FKeyHandleSet::Remove(FKeyHandle Handle, ECurvePointType PointType)
 			}
 		}
 	}
+}
+
+void FKeyHandleSet::Replace(const TArrayView<const FKeyHandle>& InKeys, const ECurvePointType InPointType)
+{
+	SortedHandles.Reset(InKeys.Num());
+	HandleToPointType.Empty(InKeys.Num());
+
+	for (const FKeyHandle Key : InKeys)
+	{
+		HandleToPointType.FindOrAdd(Key, InPointType);
+	}
+
+	SortedHandles.Reserve(HandleToPointType.Num());
+	for (const TPair<FKeyHandle, ECurvePointType>& Pair : HandleToPointType)
+	{
+		SortedHandles.Add(Pair.Key);
+	}
+
+	SortedHandles.Sort();
 }
 
 bool FKeyHandleSet::Contains(FKeyHandle Handle, ECurvePointType PointType) const
