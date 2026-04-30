@@ -53,7 +53,7 @@ public:
 #if WITH_EDITOR
 	// ~Begin UPCGSettings interface
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("MegaMeshPatchInstanceSpawner")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGMegaMeshPatchInstanceSpawnerSettings", "NodeTitle", "Mega Mesh Patch Instance Spawner"); }
+	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGMegaMeshPatchInstanceSpawnerSettings", "NodeTitle", "Mesh Partition Patch Instance Spawner"); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spawner; }
 #endif
 

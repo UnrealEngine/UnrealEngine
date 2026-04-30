@@ -26,7 +26,7 @@ IMPLEMENT_MODULE(FPCGMegaMeshInteropModule, PCGMeshPartitionInterop);
 TAutoConsoleVariable<bool> CVarEnablePCGMegaMeshInteropEvents(
 	TEXT("pcg.MegaMesh.EnableInteropEvents"),
 	false,
-	TEXT("Enable PCG MegaMesh interop events"));
+	TEXT("Enable PCG MeshPartition interop events"));
 #endif
 
 void FPCGMegaMeshInteropModule::StartupModule()
