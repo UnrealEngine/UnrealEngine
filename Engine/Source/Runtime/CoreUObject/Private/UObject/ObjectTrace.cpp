@@ -111,11 +111,15 @@ static FAutoConsoleCommand CVarStartCapturingUObjectTraceSnapshot(
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			EUObjectTraceFlags Options = EUObjectTraceFlags::None;
-			if (Args.Num() > 0)
+			for (const FString& Arg : Args)
 			{
-				if (Args[0] == TEXT("totals"))
+				if (Arg == TEXT("totals"))
 				{
-					Options = EUObjectTraceFlags::IncludeTotalResourceSizes;
+					Options = EUObjectTraceFlags(uint32(Options) | uint32(EUObjectTraceFlags::IncludeTotalResourceSizes));
+				}
+				else if (Arg == TEXT("packages"))
+				{
+					Options = EUObjectTraceFlags(uint32(Options) | uint32(EUObjectTraceFlags::IncludePackageTotalResourceSizes));
 				}
 			}
 			FUObjectTrace::StartCapturingSnapshot(Options);
@@ -276,8 +280,16 @@ bool FUObjectTrace::OutputObjectSpec(UObjectBase* Object, EUObjectTraceFlags Opt
 		}
 	}
 
-	// very slow (~20s / 1M objects) !!!
-	const bool bTraceTotalResourceSize = ((uint32(Options) & uint32(EUObjectTraceFlags::IncludeTotalResourceSizes)) != 0);
+	bool bTraceTotalResourceSize = ((uint32(Options) & uint32(EUObjectTraceFlags::IncludeTotalResourceSizes)) != 0);
+	if (bTraceTotalResourceSize)
+	{
+		const bool bIncludePackageTotalResourceSizes = ((uint32(Options) & uint32(EUObjectTraceFlags::IncludePackageTotalResourceSizes)) != 0);
+		if (!bIncludePackageTotalResourceSizes && (Cast<UPackage>(Object) != nullptr))
+		{
+			bTraceTotalResourceSize = false;
+		}
+	}
+
 	if (bTraceTotalResourceSize)
 	{
 		// Total Estimated (System/Video) Memory Size
