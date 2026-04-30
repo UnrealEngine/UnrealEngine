@@ -244,6 +244,37 @@ void SMetaHumanCharacterEditorViewport::BindCommands()
 
 	SAssetEditorViewport::BindCommands();
 
+	// Re-bind ToggleDistanceBasedCameraSpeed so it reads/writes per-character ViewportSettings instead of the global ULevelEditorViewportSettings used by SEditorViewport.
+	{
+		TWeakPtr<SMetaHumanCharacterEditorViewport> WeakSelf = SharedThis(this);
+		CommandList->UnmapAction(FEditorViewportCommands::Get().ToggleDistanceBasedCameraSpeed);
+		CommandList->MapAction(
+			FEditorViewportCommands::Get().ToggleDistanceBasedCameraSpeed,
+			FExecuteAction::CreateLambda([WeakSelf]()
+			{
+				if (TSharedPtr<SMetaHumanCharacterEditorViewport> Self = WeakSelf.Pin())
+				{
+					if (UMetaHumanCharacter* Character = Self->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+					{
+						Character->ViewportSettings.bUseDistanceScaledCameraSpeed = !Character->ViewportSettings.bUseDistanceScaledCameraSpeed;
+					}
+				}
+			}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([WeakSelf]()
+			{
+				if (TSharedPtr<SMetaHumanCharacterEditorViewport> Self = WeakSelf.Pin())
+				{
+					if (const UMetaHumanCharacter* Character = Self->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+					{
+						return Character->ViewportSettings.bUseDistanceScaledCameraSpeed;
+					}
+				}
+				return false;
+			})
+		);
+	}
+
 	TSharedRef<FEditorViewportClient> ClientRef = Client.ToSharedRef();
 	FBufferVisualizationMenuCommands::Get().BindCommands(*CommandList, ClientRef);
 	FNaniteVisualizationMenuCommands::Get().BindCommands(*CommandList, ClientRef);
