@@ -206,15 +206,23 @@ FAttrBasedQuadricErrorV2d TMeshSimplification<FAttrBasedQuadricErrorV2d>::Comput
 	if (NumWeightLayers > 0 && QuadricOptions.WeightLayerWeight > 0.)
 	{
 		const FIndex3i VIDs = Mesh->GetTriangle(TID);
-		FVector3f WeightChannels[3] = { FVector3f(0.f), FVector3f(0.f), FVector3f(0.f) }; 
-		for (int WeightLayerIndex = 0; WeightLayerIndex < FMath::Min(NumWeightLayers, 3); ++WeightLayerIndex)
+		const int NumWeightGroups = (NumWeightLayers + 2) / 3;
+		for (int GroupIndex = 0; GroupIndex < NumWeightGroups; ++GroupIndex)
 		{
-			const FDynamicMeshWeightAttribute* WeightAttribute = Attributes->GetWeightLayer(WeightLayerIndex);
-			WeightAttribute->GetValue<float*const>(VIDs[0], &WeightChannels[0][WeightLayerIndex]);
-			WeightAttribute->GetValue<float*const>(VIDs[1], &WeightChannels[1][WeightLayerIndex]);
-			WeightAttribute->GetValue<float*const>(VIDs[2], &WeightChannels[2][WeightLayerIndex]);
+			FVector3f WeightChannels[3] = { FVector3f(0.f), FVector3f(0.f), FVector3f(0.f) };
+			for (int ChannelIndex = 0; ChannelIndex < 3; ++ChannelIndex)
+			{
+				const int WeightLayerIndex = GroupIndex * 3 + ChannelIndex;
+				if (WeightLayerIndex < NumWeightLayers)
+				{
+					const FDynamicMeshWeightAttribute* WeightAttribute = Attributes->GetWeightLayer(WeightLayerIndex);
+					WeightAttribute->GetValue<float*const>(VIDs[0], &WeightChannels[0][ChannelIndex]);
+					WeightAttribute->GetValue<float*const>(VIDs[1], &WeightChannels[1][ChannelIndex]);
+					WeightAttribute->GetValue<float*const>(VIDs[2], &WeightChannels[2][ChannelIndex]);
+				}
+			}
+			ScopedAttributeDataBuilder.AddWedgeAttribute( VIDs, WeightChannels[0], WeightChannels[1], WeightChannels[2], QuadricOptions.WeightLayerWeight );
 		}
-		ScopedAttributeDataBuilder.AddWedgeAttribute( VIDs, WeightChannels[0], WeightChannels[1], WeightChannels[2], QuadricOptions.WeightLayerWeight );
 	}
 
 	const int NumUVOverlays = Attributes ? Attributes->NumUVLayers() : 0;
@@ -2551,33 +2559,42 @@ void TMeshSimplification<FAttrBasedQuadricErrorV2d>::UpdateVertexAttributes(int 
 	const int NumWeightLayers = Attributes ? Attributes->NumWeightLayers() : 0;
 	if (NumWeightLayers > 0 && QuadricOptions.WeightLayerWeight > 0.)
 	{
-		if (!ensure(AttributeIndex < AttributeCount))
+		const int NumWeightGroups = (NumWeightLayers + 2) / 3;
+		for (int GroupIndex = 0; GroupIndex < NumWeightGroups; ++GroupIndex)
 		{
-			return;
-		}
-
-		const int N = Q.GetWedgeCount(AttributeIndex);
-		ensure(N == 1);
-
-		// walk over wedges
-		for (int j=0; j<N; ++j)
-		{
-			if (!Q.IsWedgeActive(WedgeBegin + j))
+			if (!ensure(AttributeIndex < AttributeCount))
 			{
-				continue;
+				return;
 			}
 
-			FVector3f WeightChannels(WedgeAttributes[WedgeBegin + j]);
+			const int N = Q.GetWedgeCount(AttributeIndex);
+			
+			// weight layers are per-vertex, so no seams could create multiple wedges.
+			ensure(N == 1);
 
-			for (int WeightLayerIndex = 0; WeightLayerIndex < FMath::Min(NumWeightLayers, 3); ++WeightLayerIndex)
+			for (int j = 0; j < N; ++j)
 			{
-				FDynamicMeshWeightAttribute* WeightAttribute = Attributes->GetWeightLayer(WeightLayerIndex);
-				WeightAttribute->SetValue(va, &WeightChannels[WeightLayerIndex]);
-			}
-		}
+				if (!Q.IsWedgeActive(WedgeBegin + j))
+				{
+					continue;
+				}
 
-		WedgeBegin += N;
-		AttributeIndex++;
+				FVector3f WeightChannels(WedgeAttributes[WedgeBegin + j]);
+
+				for (int ChannelIndex = 0; ChannelIndex < 3; ++ChannelIndex)
+				{
+					const int WeightLayerIndex = GroupIndex * 3 + ChannelIndex;
+					if (WeightLayerIndex < NumWeightLayers)
+					{
+						FDynamicMeshWeightAttribute* WeightAttribute = Attributes->GetWeightLayer(WeightLayerIndex);
+						WeightAttribute->SetValue(va, &WeightChannels[ChannelIndex]);
+					}
+				}
+			}
+
+			WedgeBegin += N;
+			AttributeIndex++;
+		}
 	}
 
 	int NumUVOverlays = Attributes ? Attributes->NumUVLayers() : 0;
