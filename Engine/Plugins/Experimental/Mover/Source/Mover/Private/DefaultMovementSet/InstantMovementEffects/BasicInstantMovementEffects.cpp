@@ -223,7 +223,7 @@ bool FJumpImpulseEffect::ApplyMovementEffect(FApplyMovementEffectParams& ApplyEf
 		
 		// If we're leaving a movement base, include its current velocity in our initial airborne velocity
 		FVector MovementBaseVelocityWS;
-		UBasedMovementUtils::GetMovementBaseVelocity(SyncState->GetMovementBase(), OUT MovementBaseVelocityWS);
+		UBasedMovementUtils::GetMovementBaseVelocityAtPoint(SyncState->GetMovementBase(), ApplyEffectParams.UpdatedComponent->GetComponentLocation(), OUT MovementBaseVelocityWS);
 
 		const FVector UpDir = ApplyEffectParams.MoverComp->GetUpDirection();
 		const FVector ImpulseVelocity = UpDir * UpwardsSpeed;
