@@ -298,6 +298,11 @@ bool FGitSourceControlProvider::UsesSnapshots() const
 	return false;
 }
 
+bool FGitSourceControlProvider::UsesSoftRevertOnDelete() const
+{
+	return false;
+}
+
 bool FGitSourceControlProvider::AllowsDiffAgainstDepot() const
 {
 	return true;

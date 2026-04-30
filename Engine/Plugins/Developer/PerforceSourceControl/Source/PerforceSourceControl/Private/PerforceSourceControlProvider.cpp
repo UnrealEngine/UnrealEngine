@@ -640,6 +640,11 @@ bool FPerforceSourceControlProvider::UsesSnapshots() const
 	return false;
 }
 
+bool FPerforceSourceControlProvider::UsesSoftRevertOnDelete() const
+{
+	return false;
+}
+
 bool FPerforceSourceControlProvider::AllowsDiffAgainstDepot() const
 {
 	return true;
