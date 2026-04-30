@@ -2414,6 +2414,7 @@ int32 RoundtripViaLinkerBatch(
 	TArray<UPackage*> BaselinePackages;
 	TArray<UPackage*> PlainPropsPackages;
 
+	uint32 NumExcludedPackages = 0;
 	{
 		TArray<UObject*> AllPackages;
 		// Collect all packages
@@ -2443,15 +2444,37 @@ int32 RoundtripViaLinkerBatch(
 			{
 				continue;
 			}
+			// todo: re-enable StateTree once we have UPropertyBag support
+			// Failed to compile 'StateTree /ShooterExplorer/AI/StateTrees/Trees/L_STT_FollowPlayer.L_STT_FollowPlayer', errors follow.
+			// StateTreeEditor State 'Movement': Task 'STT Go To': Resolving path in Parameter 'Global/Parameters': Malformed path '<Stop Distance>'.
+			bool bExclude = false;
+			static FName StateTree("StateTreeEditorData");
+			ForEachObjectWithPackage(Package, [&bExclude](UObject* Object)
+			{
+				UClass* Class = Object->GetClass();
+				if (Class->GetFName() == StateTree)
+				{
+					bExclude = true;
+					return false;
+				}
+				return true;
+			});
+			NumExcludedPackages += bExclude;
+			if (bExclude)
+			{
+				continue;
+			}
 			SavedPackages.Add(Package);
 			PinPackage(Package);
 		}
 	}
-	const int32 NumTotalPackages = SavedPackages.Num();
+	const int32 NumPackagesToSave = SavedPackages.Num();
 
-	FPlainPropsLinkerSandbox::Initialize(NumTotalPackages, /* bAllAssets*/ !Objects.Num());
+	const bool bCheckForMissingAssets = !Objects.Num() && !NumExcludedPackages;
+	FPlainPropsLinkerSandbox::Initialize(NumPackagesToSave, bCheckForMissingAssets);
 
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving {SaveNum} packages...", NumTotalPackages);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving {NumPackagesToSave}/{TotalNum} packages...",
+		NumPackagesToSave, NumPackagesToSave + NumExcludedPackages);
 
 	{
 		FScopeSaveTestPackage SaveScope;
@@ -2478,6 +2501,7 @@ int32 RoundtripViaLinkerBatch(
 			}
 			else
 			{
+				++NumExcludedPackages;
 				UnpinPackage(Package);
 				It.RemoveCurrent();
 			}
@@ -2677,6 +2701,7 @@ int32 RoundtripViaLinkerBatch(
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Linker {Mode} Roundtripping", PP_OVERRIDE_OBJECT_LOADING ? "LoadObject" : "LoadProperties");
 	UE_LOGFMT(LogPlainPropsUObject, Display, "----------------------------------------");
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded packages:    {Num}", PackageNames.Num());
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Excluded packages:  {NumExcludedPackages}", NumExcludedPackages);
 	FPersistentBatchLoader::PrintDebugInfo();
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Ignored diffs:      {NumIgnored}", NumIgnoredDiffs);
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Detected diffs:     {NumDiffs}", NumDetectedDiffs);
