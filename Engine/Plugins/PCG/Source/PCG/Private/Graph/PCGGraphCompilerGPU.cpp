@@ -840,37 +840,39 @@ void FPCGGraphCompilerGPU::WireComputeGraphTask(
 			// Rewire inputs of this downstream CPU node to the outputs of the compute graph task.
 			FPCGGraphTask& DownstreamCPUNode = InOutCompiledTasks[Successor];
 
-			// Order matters here! We can never reorder inputs as it will impact execution.
-			const int InputCountBefore = DownstreamCPUNode.Inputs.Num();
-			for (int SuccessorInputIndex = 0; SuccessorInputIndex < InputCountBefore; ++SuccessorInputIndex)
+			// Build a new inputs array that retains the existing kernel-task entry (so CullTasks can still find and remove it later) and injects the
+			// corresponding compute-graph-task edge immediately after it. Injecting immediately after each match preserves the relative position of
+			// every entry, so the final order after CullTasks matches edge-addition order even when multiple separate GPU islands all feed the same downstream CPU node.
+			TArray<FPCGGraphTaskInput> NewInputs;
+			for (FPCGGraphTaskInput& ExistingInput : DownstreamCPUNode.Inputs)
 			{
-				// Implementation note: we modify the Inputs array in this loop, so don't take a reference to the current element.
+				NewInputs.Add(MoveTemp(ExistingInput));
 
-				// Skip irrelevant edges.
-				if (DownstreamCPUNode.Inputs[SuccessorInputIndex].TaskId != GPUTaskId)
+				// Move on if this input is not associated with the current task.
+				if (ExistingInput.TaskId != GPUTaskId)
 				{
 					continue;
 				}
 
-				// Wire downstream CPU node to compute graph task.
-				FPCGGraphTaskInput InputCopy = DownstreamCPUNode.Inputs[SuccessorInputIndex];
+				// Inject new compute-graph-task edge immediately after the original kernel-task edge. Start by duplicating the input.
+				FPCGGraphTaskInput NewInput = NewInputs.Last();
+				NewInput.TaskId = InGPUGraphTaskId;
 
-				InputCopy.TaskId = InGPUGraphTaskId;
-
-				if (DownstreamCPUNode.Inputs[SuccessorInputIndex].UpstreamPin.IsSet())
+				if (NewInput.UpstreamPin.IsSet())
 				{
 					// Get the compute graph virtual pin corresponding to this pin, if one was created.
-					const FName* VirtualPinLabel = InOriginalToVirtualPin.Find({ GPUTaskId, InputCopy.UpstreamPin->Label, /*Pin is input*/false });
+					const FName* VirtualPinLabel = InOriginalToVirtualPin.Find({ GPUTaskId, NewInput.UpstreamPin->Label, /*Pin is input*/false });
 
 					if (ensure(VirtualPinLabel)) // Ensure should never fire - compute graph outputs are currently created for all kernel output pins.
 					{
-						// Wire to the existing virtual output pin.
-						InputCopy.UpstreamPin->Label = *VirtualPinLabel;
+						NewInput.UpstreamPin->Label = *VirtualPinLabel;
 					}
 				}
 
-				DownstreamCPUNode.Inputs.Add(MoveTemp(InputCopy));
+				NewInputs.Add(MoveTemp(NewInput));
 			}
+
+			DownstreamCPUNode.Inputs = MoveTemp(NewInputs);
 		}
 	}
 }
