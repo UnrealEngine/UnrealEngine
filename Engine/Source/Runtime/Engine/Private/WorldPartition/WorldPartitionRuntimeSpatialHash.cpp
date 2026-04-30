@@ -1841,13 +1841,9 @@ void UWorldPartitionRuntimeSpatialHash::ForEachStreamingCellsSources(const TArra
 
 	FStreamingSourceCells ActivateStreamingSourceCells;
 	FStreamingSourceCells LoadStreamingSourceCells;
-	float DynamicLoadingRangeScale = 1.f;
+	float LoadingRangeScale = 1.f;
 #if WITH_EDITOR
-	if (UWorldPartitionSubsystem* WorldPartitionSubsystem = UWorld::GetSubsystem<UWorldPartitionSubsystem>(GetWorld()))
-	{
-		const FDynamicLoadingRangeScales& Scales = WorldPartitionSubsystem->GetDynamicLoadingRangeScales();
-		DynamicLoadingRangeScale = Scales.Scale2D;
-	}
+	LoadingRangeScale = Context.GetDynamicLoadingRangeScales().Scale2D;
 #endif // WITH_EDITOR
 
 	if (Sources.Num() == 0)
@@ -1868,7 +1864,7 @@ void UWorldPartitionRuntimeSpatialHash::ForEachStreamingCellsSources(const TArra
 		{
 			if (IsCellRelevantFor(StreamingGrid.bClientOnlyVisible))
 			{
-				StreamingGrid.GetCells(Sources, ActivateStreamingSourceCells, LoadStreamingSourceCells, GetEffectiveEnableZCulling(bEnableZCulling), Context, DynamicLoadingRangeScale);
+				StreamingGrid.GetCells(Sources, ActivateStreamingSourceCells, LoadStreamingSourceCells, GetEffectiveEnableZCulling(bEnableZCulling), Context, LoadingRangeScale);
 			}
 		});
 	}
