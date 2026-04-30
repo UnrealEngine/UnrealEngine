@@ -965,6 +965,7 @@ inline bool FLowLevelMemTracker::IsEnabled()
 #define LLM_DEFINE_STATIC_TAG(...)
 #define LLM_DECLARE_TAG(...)
 #define LLM_DECLARE_TAG_API(...)
+#define LLM_TAG_NAME(...) NAME_None
 #define LLM_DEFINE_BOOTSTRAP_TAG(...)
 #define LLM_SCOPE_BY_BOOTSTRAP_TAG(...)
 #define LLM_DECLARE_BOOTSTRAP_TAG(...) 
