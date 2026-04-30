@@ -2,16 +2,13 @@
 
 #include "CompositeLayerPlanarReflectionCustomization.h"
 
-#include "CompositeLayerEditorUtils.h"
 #include "CompositeRenderTargetResolutionCustomization.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailGroup.h"
-#include "IPropertyUtilities.h"
 #include "Layers/CompositeLayerPlanarReflection.h"
 #include "UI/SCompositeActorPickerTable.h"
-#include "UI/SCompositePassTreePanel.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "FCompositeLayerPlanarReflectionCustomization"
@@ -21,55 +18,35 @@ TSharedRef<IDetailCustomization> FCompositeLayerPlanarReflectionCustomization::M
 	return MakeShared<FCompositeLayerPlanarReflectionCustomization>();
 }
 
-void FCompositeLayerPlanarReflectionCustomization::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
+void FCompositeLayerPlanarReflectionCustomization::CustomizeLayerDetails(IDetailLayoutBuilder& InDetailLayout)
 {
-	CachedDetailBuilder = DetailBuilder;
-	IDetailCustomization::CustomizeDetails(DetailBuilder);
-}
-
-void FCompositeLayerPlanarReflectionCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
-{
-	DetailLayout.RegisterInstancedCustomPropertyTypeLayout(NAME_IntPoint, FOnGetPropertyTypeCustomizationInstance::CreateLambda([]
+	InDetailLayout.RegisterInstancedCustomPropertyTypeLayout(NAME_IntPoint, FOnGetPropertyTypeCustomizationInstance::CreateLambda([]
 		{
 			return MakeShared<FResolutionTypeCustomization>();
 		}),
 		MakeShared<FResolutionPropertyIdentifier>());
 
-	static TArray<FName> HiddenProperties =
+	static const FName HiddenProperties[] =
 	{
 		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlanarReflection, Actors)
 	};
 
 	for (const FName& PropertyName : HiddenProperties)
 	{
-		DetailLayout.HideProperty(PropertyName);
+		InDetailLayout.HideProperty(PropertyName);
 	}
 
-	TArray<TWeakObjectPtr<UCompositeLayerPlanarReflection>> Objects = DetailLayout.GetObjectsOfTypeBeingCustomized<UCompositeLayerPlanarReflection>();
+	TArray<TWeakObjectPtr<UCompositeLayerPlanarReflection>> Objects = InDetailLayout.GetObjectsOfTypeBeingCustomized<UCompositeLayerPlanarReflection>();
 
-	IDetailCategoryBuilder& LayerCategory = DetailLayout.EditCategory("Composite", UCompositeLayerPlanarReflection::StaticClass()->GetDisplayNameText());
+	IDetailCategoryBuilder& LayerCategory = InDetailLayout.EditCategory("Composite", UCompositeLayerPlanarReflection::StaticClass()->GetDisplayNameText());
 
-	// Add all default simple properties ahead of the custom group
-	TArray<TSharedRef<IPropertyHandle>> LayerProperties;
-	LayerCategory.GetDefaultProperties(LayerProperties, /* bSimpleProperties */ true, /* bAdvancedProperties */ false);
-	for (const TSharedRef<IPropertyHandle>& Property : LayerProperties)
-	{
-		if (!HiddenProperties.Contains(Property->GetProperty()->GetNameCPP()))
-		{
-			LayerCategory.AddProperty(Property);
-		}
-	}
+	AddDefaultLayerProperties(LayerCategory, HiddenProperties);
 
 	if (Objects.Num() == 1 && Objects[0].IsValid())
 	{
 		UCompositeLayerPlanarReflection* PlanarReflection = Cast<UCompositeLayerPlanarReflection>(Objects[0].Get());
 
-		UE::Composite::Editor::AddPassesGroup(
-			DetailLayout,
-			LayerCategory,
-			PlanarReflection,
-			PassPanel,
-			FSimpleDelegate::CreateSP(this, &FCompositeLayerPlanarReflectionCustomization::OnLayoutSizeChanged));
+		AddPassesGroup(InDetailLayout, LayerCategory, PlanarReflection);
 
 		IDetailGroup& ActorListGroup = LayerCategory.AddGroup("ActorContent", LOCTEXT("ActorListGroupName", "Planar Reflection Content"), false, true);
 		FCompositeActorPickerListRef ActorListRef(PlanarReflection, GET_MEMBER_NAME_CHECKED(UCompositeLayerPlanarReflection, Actors), &PlanarReflection->Actors);
@@ -78,12 +55,12 @@ void FCompositeLayerPlanarReflectionCustomization::CustomizeDetails(IDetailLayou
 		.WholeRowContent()
 		[
 			SNew(SCompositeActorPickerTable, ActorListRef)
-			.OnLayoutSizeChanged(this, &FCompositeLayerPlanarReflectionCustomization::OnLayoutSizeChanged)
+			.OnLayoutSizeChanged(FSimpleDelegate::CreateSP(this, &FCompositeLayerCustomization::RequestLayoutRefresh))
 		];
 	}
 	else
 	{
-		UE::Composite::Editor::AddPassesGroup(DetailLayout, LayerCategory, /* InLayer */ nullptr, PassPanel, FSimpleDelegate());
+		AddPassesGroup(InDetailLayout, LayerCategory, /* InLayer */ nullptr);
 
 		// Can't display actor list if multiple layers are selected, so simply put a "Multiple Values" entry in the property list
 		LayerCategory.AddCustomRow(LOCTEXT("ActorListGroupName", "Planar Reflection Content"))
@@ -99,33 +76,6 @@ void FCompositeLayerPlanarReflectionCustomization::CustomizeDetails(IDetailLayou
 			.Text(LOCTEXT("MultipleValues", "Multiple Values"))
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
-	}
-}
-
-bool FCompositeLayerPlanarReflectionCustomization::IsCustomizingObject(UObject* InObject) const
-{
-	if (TSharedPtr<IDetailLayoutBuilder> Builder = CachedDetailBuilder.Pin())
-	{
-		TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
-		Builder->GetObjectsBeingCustomized(ObjectsBeingCustomized);
-
-		return ObjectsBeingCustomized.Contains(InObject);
-	}
-
-	return false;
-}
-
-TSharedPtr<SCompositePassTreePanel> FCompositeLayerPlanarReflectionCustomization::GetPassPanelWidget() const
-{
-	return PassPanel.Pin();
-}
-
-void FCompositeLayerPlanarReflectionCustomization::OnLayoutSizeChanged()
-{
-	TSharedPtr<IDetailLayoutBuilder> PinnedDetailBuilder = CachedDetailBuilder.Pin();
-	if (PinnedDetailBuilder.IsValid())
-	{
-		PinnedDetailBuilder->GetPropertyUtilities()->RequestRefresh();
 	}
 }
 
