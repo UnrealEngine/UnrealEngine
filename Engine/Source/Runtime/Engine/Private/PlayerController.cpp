@@ -146,6 +146,9 @@ namespace NetworkPhysicsCvars
 	int32 TickOffsetCorrectionTimeLimit = 5000;
 	FAutoConsoleVariableRef CVarTickOffsetCorrectionTimeLimit(TEXT("np2.TickOffsetCorrectionTimeLimit"), TickOffsetCorrectionTimeLimit, TEXT("Value in milliseconds. If the client gets out of sync with physics ticks and can't get in sync again for this amount of time, reset the offset."));
 
+	bool bEnableTickOffsetLogging = false;
+	FAutoConsoleVariableRef CVarEnableTickOffsetLogging(TEXT("np2.EnableTickOffsetLogging"), bEnableTickOffsetLogging, TEXT("Log tick offset sync state every update interval to diagnose offset drift after hitches or controller switches. Default: false"));
+
 	float TimeDilationAmount = 0.025f;
 	FAutoConsoleVariableRef CVarTimeDilationAmount(TEXT("np2.TimeDilationAmount"), TimeDilationAmount, TEXT("Server-side CVar, Disable TimeDilation by setting to 0 | Value is in percent where 0.01 = 1% dilation. Example: 1.0/0.01 = 100, meaning that over the time it usually takes to tick 100 physics steps we will tick 99 or 101 depending on if we dilate up or down."));
 
@@ -5739,9 +5742,21 @@ void APlayerController::TickActor( float DeltaSeconds, ELevelTick TickType, FAct
 						TickOffsetSyncCountdown += DeltaSeconds;
 						UpdateServerAsyncPhysicsTickOffset();
 					}
+					else
+					{
+						UE_CLOGF(NetworkPhysicsCvars::bEnableTickOffsetLogging, LogPlayerController, Warning,
+							"[TickOffset] UpdateServerAsyncPhysicsTickOffset SKIPPED: Solver not using fixed dt. Controller=%ls",
+							*GetNameSafe(this));
+					}
 				}
 			}
 		}
+	}
+	else if (NetworkPhysicsCvars::bEnableTickOffsetLogging)
+	{
+		UE_LOGF(LogPlayerController, Warning,
+			"[TickOffset] UpdateServerAsyncPhysicsTickOffset NOT RUNNING: bIsClient=%d bEnablePhysicsPrediction=%d Role=%d Controller=%ls",
+			bIsClient, UPhysicsSettings::Get()->PhysicsPrediction.bEnablePhysicsPrediction, (int32)GetLocalRole(), *GetNameSafe(this));
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -6739,7 +6754,13 @@ void APlayerController::UpdateServerAsyncPhysicsTickOffset()
 	TickOffsetSyncCountdown = 0.0f;
 
 	FAsyncPhysicsTimestamp Timestamp = GetPhysicsTimestamp();
-	Timestamp.ServerFrame = bNetworkPhysicsTickOffsetAssigned ? Timestamp.ServerFrame : INDEX_NONE; // If offset is not yet assigned, set an invalid ServerFrame
+	Timestamp.ServerFrame = bNetworkPhysicsTickOffsetAssigned ? Timestamp.ServerFrame : INDEX_NONE;
+
+	UE_CLOGF(NetworkPhysicsCvars::bEnableTickOffsetLogging, LogPlayerController, Warning,
+		"[TickOffset] UpdateServerAsyncPhysicsTickOffset: bOffsetAssigned=%d LocalFrame=%d ServerFrame=%d Offset=%d Controller=%ls",
+		bNetworkPhysicsTickOffsetAssigned, Timestamp.LocalFrame, Timestamp.ServerFrame,
+		NetworkPhysicsTickOffset, *GetNameSafe(this));
+
 	ServerSendLatestAsyncPhysicsTimestamp(Timestamp);
 }
 
@@ -6781,6 +6802,12 @@ void APlayerController::ServerSendLatestAsyncPhysicsTimestamp_Implementation(FAs
 	const float TimestampTimeDiff = TimestampDiff * AsyncFixedTimeStepSize;
 	NetworkPhysicsTickOffsetDesyncAccumulatedTime = (TimestampDiff == 0) ? CurrentTime : NetworkPhysicsTickOffsetDesyncAccumulatedTime;
 
+	UE_CLOGF(NetworkPhysicsCvars::bEnableTickOffsetLogging, LogPlayerController, Warning,
+		"[TickOffset] ServerSendLatestAsyncPhysicsTimestamp: PredictedSF=%d ActualSF=%d DesyncFrames=%d DesyncMs=%.1f DesyncDuration=%.1fs OffsetAssigned=%d Controller=%ls",
+		PredictedServerFrame, ActualTimestamp.ServerFrame, TimestampDiff, TimestampTimeDiff * 1000.0f,
+		CurrentTime - NetworkPhysicsTickOffsetDesyncAccumulatedTime,
+		bNetworkPhysicsTickOffsetAssigned, *GetNameSafe(this));
+
 	// Send update to client if offset is not assigned or over correction limits
 	// Note that we are sending the current ServerFrame along with the frame buffer added, to the client.
 	if (!bNetworkPhysicsTickOffsetAssigned
@@ -6789,6 +6816,10 @@ void APlayerController::ServerSendLatestAsyncPhysicsTimestamp_Implementation(FAs
 	{
 		Timestamp.ServerFrame = ActualTimestamp.ServerFrame;
 		NetworkPhysicsTickOffsetDesyncAccumulatedTime = CurrentTime;
+
+		UE_CLOGF(NetworkPhysicsCvars::bEnableTickOffsetLogging, LogPlayerController, Warning,
+			"[TickOffset] ClientSetupNetworkPhysicsTimestamp FIRING: NewSF=%d LocalFrame=%d BufferTicks=%d Controller=%ls",
+			Timestamp.ServerFrame, Timestamp.LocalFrame, BufferTickSize, *GetNameSafe(this));
 
 #if DEBUG_NETWORK_PHYSICS
 		UE_LOGF(LogPlayerController, Log, "APlayerController::ServerSendLatestAsyncPhysicsTimestamp_Implementation. Sync physics tick with client. ClientFrame: %d, ServerFrame: %d, BufferSize: %d, PredictedFrame: %d)"
@@ -6830,7 +6861,17 @@ void APlayerController::ClientSetupNetworkPhysicsTimestamp_Implementation(FAsync
 
 	// Assign async physics tick offset
 	bNetworkPhysicsTickOffsetAssigned = true;
+	const int32 OldOffset = NetworkPhysicsTickOffset;
 	NetworkPhysicsTickOffset = Timestamp.ServerFrame - Timestamp.LocalFrame;
+	UWorld* World = GetWorld();
+	if (IsValid(World))
+	{
+		NetworkPhysicsTickOffsetLastAssignedTime = World->GetTimeSeconds();
+	}
+
+	UE_CLOGF(NetworkPhysicsCvars::bEnableTickOffsetLogging, LogPlayerController, Warning,
+		"[TickOffset] ClientSetupNetworkPhysicsTimestamp RECEIVED: LocalFrame=%d NewSF=%d NewOffset=%d OldOffset=%d Controller=%ls",
+		Timestamp.LocalFrame, Timestamp.ServerFrame, NetworkPhysicsTickOffset, OldOffset, *GetNameSafe(this));
 
 #if DEBUG_NETWORK_PHYSICS
 	UE_LOGF(LogPlayerController, Log, "APlayerController::ClientSetupNetworkPhysicsTimestamp_Implementation. ClientFrame: %d, ServerFrame: %d, NetworkPhysicsTickOffset: %d)"

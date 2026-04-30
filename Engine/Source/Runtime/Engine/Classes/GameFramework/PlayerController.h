@@ -2367,6 +2367,7 @@ private:
 	* This is 0 on the server */
 	int32 NetworkPhysicsTickOffset = 0;
 	bool bNetworkPhysicsTickOffsetAssigned = false;
+	double NetworkPhysicsTickOffsetLastAssignedTime = 0.0;
 
 	/** Tick Offset sync interval timer */
 	float TickOffsetSyncCountdown = 0.f;
@@ -2413,6 +2414,9 @@ public:
 
 	/** True if the NetworkPhysicsTickOffset is setup, before this is setup the GetNetworkPhysicsTickOffset() and GetPhysicsTimestamp() functions will not return valid results */
 	bool GetNetworkPhysicsTickOffsetAssigned() const { return bNetworkPhysicsTickOffsetAssigned; }
+
+	/** World time at which this controller last received a NetworkPhysicsTickOffset calibration from the server */
+	double GetNetworkPhysicsTickOffsetLastAssignedTime() const { return NetworkPhysicsTickOffsetLastAssignedTime; }
 
 	/** Get the current buffer added to the physics tick-offset */
 	float GetTickOffsetBufferTime() const { return TickOffsetBufferTime; }

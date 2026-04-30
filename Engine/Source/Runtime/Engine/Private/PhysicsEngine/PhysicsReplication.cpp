@@ -451,10 +451,32 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 	{
 		if (UWorld* World = GetOwningWorld())
 		{
-			if (APlayerController* PlayerController = World->GetFirstPlayerController())
+			// When multiple PlayerControllers coexist (e.g. a spectator controller alongside a
+			// gameplay controller), each is calibrated independently at different times. Pick the
+			// one whose offset was most recently assigned so we always use the freshest mapping.
+			APlayerController* BestController = nullptr;
+			double BestTime = -1.0;
+			for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 			{
-				NetworkPhysicsTickOffsetAssigned = PlayerController->GetNetworkPhysicsTickOffsetAssigned();
-				NetworkPhysicsTickOffset = PlayerController->GetNetworkPhysicsTickOffset();
+				APlayerController* PC = It->Get();
+				if (IsValid(PC) && PC->GetNetworkPhysicsTickOffsetAssigned())
+				{
+					const double AssignedTime = PC->GetNetworkPhysicsTickOffsetLastAssignedTime();
+					if (AssignedTime > BestTime)
+					{
+						BestTime = AssignedTime;
+						BestController = PC;
+					}
+				}
+			}
+			if (BestController == nullptr)
+			{
+				BestController = World->GetFirstPlayerController();
+			}
+			if (BestController != nullptr)
+			{
+				NetworkPhysicsTickOffsetAssigned = BestController->GetNetworkPhysicsTickOffsetAssigned();
+				NetworkPhysicsTickOffset = BestController->GetNetworkPhysicsTickOffset();
 			}
 		}
 	}
