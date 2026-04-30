@@ -430,6 +430,11 @@ void UAvaMask2DReadModifier::RestorePreState()
 
 	for (TPair<TObjectPtr<UObject>, TInstancedStruct<FAvaMaterialContainerState>>& Pair : OldContainerStateData)
 	{
+		if (!Pair.Key)
+		{
+			continue;
+		}
+
 		const UE::Ava::FMaterialBridge* const MaterialBridge = UE::Ava::FMaterialBridgeRegistry::Get().GetMaterialBridge(UE::Ava::FConstDataView(Pair.Key));
 
 		// Actors have a built-in bridge so there should always be a valid material bridge found
