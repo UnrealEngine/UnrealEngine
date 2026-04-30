@@ -52,6 +52,8 @@ namespace GameFeatureVersePathMapper
 
 		bool bWithDynamicCookPlugins = true;
 
+		bool bSerializeVerseLookupBinary = false;
+
 		static TOptional<FArgs> Parse(const TCHAR* CmdLineParams)
 		{
 			UE_LOGFMT(LogGameFeatureVersePathMapper, Display, "Parsing command line");
@@ -121,6 +123,8 @@ namespace GameFeatureVersePathMapper
 					return {};
 				}
 			}
+
+			Args.bSerializeVerseLookupBinary = FParse::Param(CmdLineParams, TEXT("WriteLookupBinary"));
 
 			return Args;
 		}
@@ -684,25 +688,34 @@ namespace GameFeatureVersePathMapper
 		// At runtime in a cooked build (no cook target platform), prefer the pre-built binary produced by the commandlet.
 		// The binary provides a stable mapping that does not depend on the AR being loaded or mounted,
 		// which is not guaranteed in cooked builds after map load and AR unmounting.
-		/*
-		// Disabling due to read failures on server.
-		if (TargetPlatform == nullptr && FIoDispatcherInternal::HasPackageData())
+		
+		const bool bHasCookedData = FIoDispatcherInternal::HasPackageData();
+#if !WITH_EDITOR
+		// cooked editor assumed all plugins will be file type.
+		if (TargetPlatform == nullptr && bHasCookedData)
 		{
-			const FString BinaryPath = GetVerseLookupBinaryPath();
-			TArray<uint8> FileData;
-			if (FFileHelper::LoadFileToArray(FileData, *BinaryPath))
-			{
-				FMemoryReader MemoryReader(FileData, true);
-				FGameFeatureVersePathLookup BinaryLookup;
-				if (SerializeLookupBinary(MemoryReader, BinaryLookup))
+			static FGameFeatureVersePathLookup BinaryLookup = []()
 				{
-					UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: loaded from binary '{Path}'", BinaryPath);
-					return BinaryLookup;
-				}
-				UE_LOGFMT(LogGameFeatureVersePathMapper, Warning, "BuildLookup: failed to deserialize binary '{Path}', falling back to AR scan", BinaryPath);
+					FGameFeatureVersePathLookup ReturnBinaryLookup;
+					const FString BinaryPath = GetVerseLookupBinaryPath();
+					TArray<uint8> FileData;
+					if (FFileHelper::LoadFileToArray(FileData, *BinaryPath, FILEREAD_Silent))
+					{
+						FMemoryReader MemoryReader(FileData, true);
+						if (SerializeLookupBinary(MemoryReader, ReturnBinaryLookup))
+						{
+							UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: loaded from binary '{Path}'", BinaryPath);
+						}
+						UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: failed to deserialize binary '{Path}', falling back to AR scan", BinaryPath);
+					}
+					return ReturnBinaryLookup;
+				}();
+			if (BinaryLookup.GfpInfoMap.Num() > 0)
+			{
+				return BinaryLookup;
 			}
 		}
-		*/
+#endif // !WITH_EDITOR
 
 		const TMap<FString, int32> GFPChunks = DevAR ? FindGFPChunks(*DevAR, ReferencedPackageNames) : FindGFPChunks();
 		const TArray<FDLCInfo> DLCInfos = FindGFPToDLC(TargetPlatform);
@@ -779,7 +792,7 @@ namespace GameFeatureVersePathMapper
 
 		UGameFeaturesSubsystem& GameFeaturesSubsystem = UGameFeaturesSubsystem::Get();
 		const UGameFeaturesProjectPolicies& Policy = GameFeaturesSubsystem.GetPolicy();
-		ParallelFor(GFPToChunkOrBundle.Num(), [&GFPToChunkOrBundle, &PluginIsDynamicCooked, &PluginMan, &Policy, &ChunkIdStringOverride, &InstallBundleResolver, Options, TargetPlatformName, NamedChunkPatternFormat, ChunkPatternFormat, bPlatformChunksAreAlwaysResident](int32 Index)
+		ParallelFor(GFPToChunkOrBundle.Num(), [&GFPToChunkOrBundle, &PluginIsDynamicCooked, &PluginMan, &Policy, &ChunkIdStringOverride, &InstallBundleResolver, Options, TargetPlatformName, NamedChunkPatternFormat, ChunkPatternFormat, bPlatformChunksAreAlwaysResident, bHasCookedData](int32 Index)
 			{
 				TPair<FString, FGFPBundleInfo>& PluginGFPInfoPair = GFPToChunkOrBundle.Get(FSetElementId::FromInteger(Index));
 				const FString& PluginName = PluginGFPInfoPair.Key;
@@ -882,14 +895,17 @@ namespace GameFeatureVersePathMapper
 						// Dependency is not a GFP
 						continue;
 					}
-					/*
-					TValueOrError<FString, FString> DependencyURLInfo = Policy.ResolvePluginDependency(PluginURLFromFile, Dependency.Name);
-					if (DependencyURLInfo.HasError() || DependencyURLInfo.GetValue().IsEmpty())
+#if WITH_EDITOR
+					if (!bHasCookedData)
 					{
-						continue;
+						// if we are in uncooked then resolve dependencies as they might be stripped as part of the cook and packaging
+						TValueOrError<FString, FString> DependencyURLInfo = Policy.ResolvePluginDependency(PluginURLFromFile, Dependency.Name);
+						if (DependencyURLInfo.HasError() || DependencyURLInfo.GetValue().IsEmpty())
+						{
+							continue;
+						}
 					}
-					*/
-
+#endif // WITH_EDITOR
 					if (!Dependency.IsSupportedTargetPlatform(TargetPlatformName))
 					{
 						continue;
@@ -1039,7 +1055,7 @@ int32 UGameFeatureVersePathMapperCommandlet::Main(const FString& CmdLineParams)
 	GameFeatureVersePathMapper::FGameFeatureVersePathLookup& Lookup = *MaybeLookup;
 
 	// Write the binary before building the JSON: the JSON builder MoveTemps GfpUri out of each entry.
-	if (Args.TargetPlatform)
+	if (Args.TargetPlatform && Args.bSerializeVerseLookupBinary)
 	{
 		const FString BinaryOutputPath = GameFeatureVersePathMapper::GetVerseLookupBinaryPath(Args.TargetPlatform->PlatformName());
 		IFileManager::Get().MakeDirectory(*FPaths::GetPath(BinaryOutputPath));
