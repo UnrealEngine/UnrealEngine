@@ -87068,8 +87068,6 @@
     <File Name="Engine/Plugins/Developer/Concert/ConcertUI/ConcertSharedSlate/Content/Icons/icon_SessionArchived_16.svg" Hash="bf2e30ca0e5fa72f0053fe0f4cae9ab19d7b2da1" />
     <File Name="Engine/Plugins/Developer/Concert/ConcertUI/ConcertSharedSlate/Content/Icons/icon_Settings_32x.png" Hash="63ddab06bb53ad5cb3e3fd8fdac84607588c0a84" />
     <File Name="Engine/Plugins/Developer/Concert/ConcertUI/ConcertSharedSlate/Content/Icons/icon_Settings_48x.png" Hash="893ded07e4146bd5f7413a53eeffb36af5237fb6" />
-    <File Name="Engine/Plugins/Developer/GPUReshape/Resources/IconNoFrame.png" Hash="7926ae42649488772e128e00043d3ba64494d4ee" />
-    <File Name="Engine/Plugins/Developer/GPUReshape/Resources/IconNoFrame16.png" Hash="d20370ef1a20ea6dd46cf6d029864c4661e15917" />
     <File Name="Engine/Plugins/Developer/GitSourceControl/Resources/Icon128.png" Hash="dd41fabe13d13797386ab23a05053dfda569d60a" />
     <File Name="Engine/Plugins/Developer/KDevelopSourceCodeAccess/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
     <File Name="Engine/Plugins/Developer/N10XSourceCodeAccess/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
@@ -87144,6 +87142,8 @@
     <File Name="Engine/Plugins/Editor/EditorScriptingUtilities/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
     <File Name="Engine/Plugins/Editor/EngineAssetDefinitions/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Editor/FacialAnimation/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
+    <File Name="Engine/Plugins/Editor/GPUReshapeEditor/Resources/IconNoFrame.png" Hash="7926ae42649488772e128e00043d3ba64494d4ee" />
+    <File Name="Engine/Plugins/Editor/GPUReshapeEditor/Resources/IconNoFrame16.png" Hash="d20370ef1a20ea6dd46cf6d029864c4661e15917" />
     <File Name="Engine/Plugins/Editor/GeometryMode/Content/Icons/BSP_Clip_20x.png" Hash="cbbd40906dd71732ce637dd06e7c8a3e139c8353" />
     <File Name="Engine/Plugins/Editor/GeometryMode/Content/Icons/BSP_Create_20x.png" Hash="9333f0a416194a306b78e604e803802b5375ed7a" />
     <File Name="Engine/Plugins/Editor/GeometryMode/Content/Icons/BSP_Delete_20x.png" Hash="ec39ef418dfa6652948ca01a816fdce8aa9031c6" />
@@ -111674,57 +111674,54 @@
     <File Name="Engine/Source/ThirdParty/GKlib/8bd6bad/lib/Win64/arm64/Release/GKlib.lib" Hash="70e0ac38a78f821c062c036ce17339b4a88bc0ca" />
     <File Name="Engine/Source/ThirdParty/GKlib/8bd6bad/lib/Win64/x64/Debug/GKlib.lib" Hash="803f3d3afd84809fde1c2bfad673c0d9e8f967f4" />
     <File Name="Engine/Source/ThirdParty/GKlib/8bd6bad/lib/Win64/x64/Release/GKlib.lib" Hash="08d55f4e392af531570153d888dacbe1f30bf77c" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/.ubtignore" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/.clang-format" Hash="f96b189c976001801e56a673f15cd6f02b38f8d5" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Build/Utils/CCLNinja86.bat.in" Hash="0e4c320e38fbca9bcfdd29d0e873bee0553e7513" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Build/cs.configuration.props" Hash="7500bcc86bd811b4fa8db5ae4335c9d471cd76d2" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Backends/DX12/Generator/Templates/DXIL.ht" Hash="31fd3c869b41a8e1b43195c21e796571f340b911" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Backends/DX12/Generator/Templates/DXILIntrinsics.ht" Hash="c8589fac2a8c199f707eb46b430cf4b811eb5dc4" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Backends/DX12/Generator/Templates/DeepCopy.cppt" Hash="01e4fc26fe3b5944b507e49c92fc51ac7f328c49" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Backends/DX12/Generator/Templates/DeepCopy.ht" Hash="2ccb7af439cba38d2acc3437181c2b731c683d91" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Backends/DX12/Generator/Templates/Detour.ht" Hash="75f7ae278ec387cfafa31c31ccc9c14955f59488" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Backends/DX12/Generator/Templates/FeatureProxies.ht" Hash="95995f12d13210eef0b60df8cc479dd028120ef8" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Backends/DX12/Generator/Templates/ObjectWrappers.cppt" Hash="1af638591b3c19d8933b206c6b5e9e9bc61cd0b6" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Backends/DX12/Generator/Templates/Table.ht" Hash="57435ff885665b4c62e0c07e40355fc82256445b" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Backends/DX12/Generator/Templates/VTable.cppt" Hash="8b5f5c270fd07e2468a5b88de3f0653ee95dd781" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Backends/DX12/Generator/Templates/Wrappers.cppt" Hash="dd3e4875946998afc7b68693ea18d240ca978e9c" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Backends/DX12/Generator/Templates/Wrappers.ht" Hash="249e7ffb12ee647afe2db4b86177facd19a12a16" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Backends/Vulkan/Generator/Templates/CommandBuffer.cppt" Hash="67343202d3954a0ca6352d00b30a994c82cff624" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Backends/Vulkan/Generator/Templates/CommandBufferDispatchTable.ht" Hash="1f7dd49e3a983cf51ab5b6596a0b253c0f5b62cd" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Backends/Vulkan/Generator/Templates/DeepCopy.cppt" Hash="ca38a4a74f7ce28ba089452018e1533790f731a2" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Backends/Vulkan/Generator/Templates/DeepCopyObjects.ht" Hash="8e2582de1922dac7cf6516f977b568535bb0f6b5" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Backends/Vulkan/Generator/Templates/Spv.ht" Hash="c94ff0c15390c0d91363aa3208ceb1d20ff0f9b6" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Features/Common/Backend/Tests/Data/MultiFileCommon.hlsli" Hash="f2ce13c98969205fb2ab76de225f1359a208e993" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Libraries/Message/Generator/Templates/Message.cst" Hash="d5698fbc998dade0769e2a8119cfaa8d2b178df2" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Libraries/Message/Generator/Templates/Message.ht" Hash="2952dbb8801edd759444b810f2d625a4910aaa74" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Libraries/Message/Generator/Templates/Schema.cst" Hash="2f38cbc0f05417520fe648a4aabf6df8555976a7" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Libraries/Message/Generator/Templates/Schema.ht" Hash="bf0ebead2917bb527686677ddb1603120c761700" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Services/Discovery/DotNet/NotifyIcon/Resources/Icons/Icon_NoFrame.png" Hash="5b530a9c6bd12eb02cc1145639aa850250e8ddbb" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Test/Device/Generator/Templates/MessageConstraint.cppt" Hash="25aa3b6d31df759937bf140ba5bc9deacdb69bb9" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Test/Device/Generator/Templates/ShaderType.cppt" Hash="64205fbf97c8dbad84e016b3dfe8d92e756573fe" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/Test/Device/Generator/Templates/Test.cppt" Hash="a689262710f4fda7290356680c624c320503aac6" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Runtime/ViewModels/Content/IContentViewModel.cs" Hash="e4a07fbb71c856a359a234c5d0c43f32ebc0c0d9" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Runtime/ViewModels/Content/IShaderContentViewModel.cs" Hash="2d45dca39bd49b89c49d78ee7e2fe161c03dd77e" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Runtime/ViewModels/Content/ITextualContent.cs" Hash="207d857badf090bc41730ddf504423d0d6da5eec" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Runtime/ViewModels/Content/ShaderAggregateContent.cs" Hash="6afddfb145a43356c09f6b81107c2480f35bfce1" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Studio/Resources/Icons/Icon_Frame.ico" Hash="92c45d65195810aeef462c93b9e535851619729d" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Studio/Resources/Icons/Icon_Frame.png" Hash="280fbd95dd43028dd2faf6a7aba3065b71f0330b" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Studio/Resources/Icons/Icon_NoFrame.png" Hash="7926ae42649488772e128e00043d3ba64494d4ee" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Studio/Resources/Icons/Icon_NoFrame16.png" Hash="d20370ef1a20ea6dd46cf6d029864c4661e15917" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Studio/Resources/WhatsNew/Images/divergent-resource-addressing.png" Hash="02056ac0f2d93fe1436eadf42a06d9ac6ffe9128" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Studio/Resources/WhatsNew/Images/launch-multi-device.png" Hash="8655ee5431301cf87283d2ff1a58314db9d24624" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Studio/Resources/WhatsNew/Images/launch-workspaces.png" Hash="cca36ffed639a11f938b19db72c96a964f9b6da0" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Studio/Resources/WhatsNew/Images/loop-configuration.png" Hash="f5df2ea74561fb73f268cbdfb1e1b4098382ca8f" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Studio/Resources/WhatsNew/Images/loop-source.png" Hash="b303ab025e5d37ddf5a6d9f6f43b05c475350ec6" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Studio/Resources/WhatsNew/Images/scalarization.png" Hash="6806d0c5331259462065f7059553634592de393c" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Studio/Resources/WhatsNew/Images/texel-addressing-il.png" Hash="e892f5f8feb748d0ed6b26d7a054bb916e3e3552" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Studio/Resources/WhatsNew/Images/texel-addressing-launch.png" Hash="322bb9036a7c7b6909202f3b144db4f72ffa576b" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Studio/Resources/WhatsNew/Images/uninitialized-placed-resource.png" Hash="93fbe2d9d4117668ab035bcec393c41ccb8cc91e" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Studio/Resources/WhatsNew/Images/uninitialized-resource-sample.png" Hash="88ee8c9f296716507c0438917e2196fa45364582" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Studio/Resources/WhatsNew/Images/waterfall-feature-code-only.png" Hash="7851203aa5a2535f84061c28935bbc0408017b5d" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Studio/Resources/WhatsNew/Images/waterfall-feature-with-code.png" Hash="96d6a8417439131199ff85b9c72c2d8c332bf1ad" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/Source/UIX/Studio/Resources/WhatsNew/Images/waterfall-feature.png" Hash="c7235230af135ea696989ede7fb97fb19ea2a174" />
-    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/ThirdParty/DXC/bin/Linux/dxc" Hash="85f544448e457bb360c5fdafc2d5ef2af846292e" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/.clang-format" Hash="f96b189c976001801e56a673f15cd6f02b38f8d5" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Backends/DX12/Generator/Templates/DXIL.ht" Hash="31fd3c869b41a8e1b43195c21e796571f340b911" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Backends/DX12/Generator/Templates/DXILIntrinsics.ht" Hash="c8589fac2a8c199f707eb46b430cf4b811eb5dc4" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Backends/DX12/Generator/Templates/DeepCopy.cppt" Hash="01e4fc26fe3b5944b507e49c92fc51ac7f328c49" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Backends/DX12/Generator/Templates/DeepCopy.ht" Hash="2ccb7af439cba38d2acc3437181c2b731c683d91" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Backends/DX12/Generator/Templates/Detour.ht" Hash="75f7ae278ec387cfafa31c31ccc9c14955f59488" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Backends/DX12/Generator/Templates/FeatureProxies.ht" Hash="95995f12d13210eef0b60df8cc479dd028120ef8" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Backends/DX12/Generator/Templates/ObjectWrappers.cppt" Hash="1af638591b3c19d8933b206c6b5e9e9bc61cd0b6" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Backends/DX12/Generator/Templates/Table.ht" Hash="57435ff885665b4c62e0c07e40355fc82256445b" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Backends/DX12/Generator/Templates/VTable.cppt" Hash="8b5f5c270fd07e2468a5b88de3f0653ee95dd781" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Backends/DX12/Generator/Templates/Wrappers.cppt" Hash="dd3e4875946998afc7b68693ea18d240ca978e9c" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Backends/DX12/Generator/Templates/Wrappers.ht" Hash="249e7ffb12ee647afe2db4b86177facd19a12a16" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Backends/Vulkan/Generator/Templates/CommandBuffer.cppt" Hash="67343202d3954a0ca6352d00b30a994c82cff624" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Backends/Vulkan/Generator/Templates/CommandBufferDispatchTable.ht" Hash="1f7dd49e3a983cf51ab5b6596a0b253c0f5b62cd" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Backends/Vulkan/Generator/Templates/DeepCopy.cppt" Hash="ca38a4a74f7ce28ba089452018e1533790f731a2" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Backends/Vulkan/Generator/Templates/DeepCopyObjects.ht" Hash="8e2582de1922dac7cf6516f977b568535bb0f6b5" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Backends/Vulkan/Generator/Templates/Spv.ht" Hash="c94ff0c15390c0d91363aa3208ceb1d20ff0f9b6" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Features/Common/Backend/Tests/Data/MultiFileCommon.hlsli" Hash="f2ce13c98969205fb2ab76de225f1359a208e993" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Libraries/Message/Generator/Templates/Message.cst" Hash="d5698fbc998dade0769e2a8119cfaa8d2b178df2" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Libraries/Message/Generator/Templates/Message.ht" Hash="2952dbb8801edd759444b810f2d625a4910aaa74" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Libraries/Message/Generator/Templates/Schema.cst" Hash="2f38cbc0f05417520fe648a4aabf6df8555976a7" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Libraries/Message/Generator/Templates/Schema.ht" Hash="bf0ebead2917bb527686677ddb1603120c761700" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Services/Discovery/DotNet/NotifyIcon/Resources/Icons/Icon_NoFrame.png" Hash="5b530a9c6bd12eb02cc1145639aa850250e8ddbb" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Test/Device/Generator/Templates/MessageConstraint.cppt" Hash="25aa3b6d31df759937bf140ba5bc9deacdb69bb9" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Test/Device/Generator/Templates/ShaderType.cppt" Hash="64205fbf97c8dbad84e016b3dfe8d92e756573fe" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/Test/Device/Generator/Templates/Test.cppt" Hash="a689262710f4fda7290356680c624c320503aac6" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Runtime/ViewModels/Content/IContentViewModel.cs" Hash="e4a07fbb71c856a359a234c5d0c43f32ebc0c0d9" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Runtime/ViewModels/Content/IShaderContentViewModel.cs" Hash="2d45dca39bd49b89c49d78ee7e2fe161c03dd77e" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Runtime/ViewModels/Content/ITextualContent.cs" Hash="207d857badf090bc41730ddf504423d0d6da5eec" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Runtime/ViewModels/Content/ShaderAggregateContent.cs" Hash="6afddfb145a43356c09f6b81107c2480f35bfce1" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Studio/Resources/Icons/Icon_Frame.ico" Hash="92c45d65195810aeef462c93b9e535851619729d" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Studio/Resources/Icons/Icon_Frame.png" Hash="280fbd95dd43028dd2faf6a7aba3065b71f0330b" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Studio/Resources/Icons/Icon_NoFrame.png" Hash="7926ae42649488772e128e00043d3ba64494d4ee" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Studio/Resources/Icons/Icon_NoFrame16.png" Hash="d20370ef1a20ea6dd46cf6d029864c4661e15917" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Studio/Resources/WhatsNew/Images/divergent-resource-addressing.png" Hash="02056ac0f2d93fe1436eadf42a06d9ac6ffe9128" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Studio/Resources/WhatsNew/Images/launch-multi-device.png" Hash="8655ee5431301cf87283d2ff1a58314db9d24624" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Studio/Resources/WhatsNew/Images/launch-workspaces.png" Hash="cca36ffed639a11f938b19db72c96a964f9b6da0" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Studio/Resources/WhatsNew/Images/loop-configuration.png" Hash="f5df2ea74561fb73f268cbdfb1e1b4098382ca8f" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Studio/Resources/WhatsNew/Images/loop-source.png" Hash="b303ab025e5d37ddf5a6d9f6f43b05c475350ec6" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Studio/Resources/WhatsNew/Images/scalarization.png" Hash="6806d0c5331259462065f7059553634592de393c" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Studio/Resources/WhatsNew/Images/texel-addressing-il.png" Hash="e892f5f8feb748d0ed6b26d7a054bb916e3e3552" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Studio/Resources/WhatsNew/Images/texel-addressing-launch.png" Hash="322bb9036a7c7b6909202f3b144db4f72ffa576b" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Studio/Resources/WhatsNew/Images/uninitialized-placed-resource.png" Hash="93fbe2d9d4117668ab035bcec393c41ccb8cc91e" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Studio/Resources/WhatsNew/Images/uninitialized-resource-sample.png" Hash="88ee8c9f296716507c0438917e2196fa45364582" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Studio/Resources/WhatsNew/Images/waterfall-feature-code-only.png" Hash="7851203aa5a2535f84061c28935bbc0408017b5d" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Studio/Resources/WhatsNew/Images/waterfall-feature-with-code.png" Hash="96d6a8417439131199ff85b9c72c2d8c332bf1ad" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/Source/UIX/Studio/Resources/WhatsNew/Images/waterfall-feature.png" Hash="c7235230af135ea696989ede7fb97fb19ea2a174" />
+    <File Name="Engine/Source/ThirdParty/GPUReshape/Source/GPUReshapeNative/ThirdParty/DXC/bin/Linux/dxc" Hash="85f544448e457bb360c5fdafc2d5ef2af846292e" />
     <File Name="Engine/Source/ThirdParty/GoogleARCore/lib/android-aar/com/google/ar/core/1.48.0/core-1.48.0.aar" Hash="949b82e4f3437b5bf5069bc7d69871207e02f901" />
     <File Name="Engine/Source/ThirdParty/GoogleARCore/lib/arm64-v8a/libarcore_sdk_c.so" Hash="91c7f6f38aee83e7f35a0e81ae77d59502fae3c7" />
     <File Name="Engine/Source/ThirdParty/GoogleARCore/lib/arm64-v8a/libarcore_sdk_jni.so" Hash="1c9f282aa2c33ff358a6eb8a58deb50045fc4237" />
@@ -137991,7 +137988,6 @@
     <Blob Hash="0e48af84d7d50c1777847deacc3873c7b6a35ac3" Size="18191" PackHash="a6727ba997d1f8608ff0538476e9095e97f1368b" PackOffset="1162767" />
     <Blob Hash="0e4977814d267d56293fba70fb0a14ab82bf4c91" Size="1206880" PackHash="5c593314bca2615530837f03e2ad1485ef64bc58" PackOffset="811904" />
     <Blob Hash="0e498b4bca010cb08f1840104b5c1eb645fd5154" Size="264464" PackHash="8a7e38cb9b7216b151adb29886fad73e1bfc2ab1" PackOffset="8" />
-    <Blob Hash="0e4c320e38fbca9bcfdd29d0e873bee0553e7513" Size="143" PackHash="341908660d3f56ef72277bbd528144fe658aa331" PackOffset="2095012" />
     <Blob Hash="0e4d04b13416f111a8a1fe805edcffdf2657b757" Size="20272" PackHash="4f66b2fa7334e46b48a27a9143b3797e87e1e79c" PackOffset="2051848" />
     <Blob Hash="0e4d9ebafbcda91d0254965b1020e3d10fd86374" Size="498" PackHash="306ca56d00e9b4b5a1bb2aaa4a3e80c779f0df7d" PackOffset="3247" />
     <Blob Hash="0e4e878d344be4349be5878920661c339dda5e55" Size="16656" PackHash="1c0a358108fa6885957bbb50078f3d5591db6da6" PackOffset="1386920" />
@@ -173681,7 +173677,6 @@
     <Blob Hash="74fecd62736533d9d4094abf3fd433c31f80169b" Size="88" PackHash="ef3df5a5a54f5bc8c6bb319e13f2b3e33b9c3008" PackOffset="1190688" />
     <Blob Hash="74ff8899921a8b8697d4257c5d33db675c99c191" Size="16656" PackHash="f1e06753717a8aebe938268f3d3b42c5862b1b97" PackOffset="404080" />
     <Blob Hash="75001c4fc69bf7d335db23c0f86cf5aff0078713" Size="4581" PackHash="3d60068d7819e7daaa35048f78eb004a5729e40e" PackOffset="2041058" />
-    <Blob Hash="7500bcc86bd811b4fa8db5ae4335c9d471cd76d2" Size="401" PackHash="341908660d3f56ef72277bbd528144fe658aa331" PackOffset="2095155" />
     <Blob Hash="75012037764709543a5b9a3a86325a68fd3b1c55" Size="30868" PackHash="43829e58efa15a2c89c604488d87302ef3421265" PackOffset="40537" />
     <Blob Hash="7501ea6ccb06782710fad38c5e1f7fffb51549f0" Size="12800" PackHash="0d5291a1a62358e745d0b9010b716ea4b6281eb4" PackOffset="134664" />
     <Blob Hash="7502776ca7ec096ced6c5ee45f8caac8a8ce3ab2" Size="317" PackHash="c44aa71efe452139feac9277984758de17261a91" PackOffset="2025044" />

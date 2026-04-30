@@ -8,7 +8,7 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogGPUReshape, Log, All);
 
-class FGPUReshapeModule : public IModuleInterface
+class FGPUReshapeEditorModule : public IModuleInterface
 {
 public:
 	/** Open, or switch to if present, the app */

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "GPUReshapeModule.h"
+#include "GPUReshapeEditorModule.h"
 #include "RenderingThread.h"
 #include "UnrealClient.h"
 #include "Engine/GameViewportClient.h"
@@ -40,7 +40,7 @@ static FAutoConsoleVariableRef CVarAutoAttachGPUReshape(
 	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
 
-void FGPUReshapeModule::StartupModule()
+void FGPUReshapeEditorModule::StartupModule()
 {
 	const bool bCommandLineRequested =
 		FParse::Param(FCommandLine::Get(), TEXT("AttachGRS")) ||
@@ -62,17 +62,17 @@ void FGPUReshapeModule::StartupModule()
 	// Register console command
 	OpenAppCommand = MakeUnique<FAutoConsoleCommand>(
 		TEXT("GRS"), TEXT("Opens GPU Reshape"),
-		FConsoleCommandDelegate::CreateRaw(this, &FGPUReshapeModule::OpenOrSwitchToApp)
+		FConsoleCommandDelegate::CreateRaw(this, &FGPUReshapeEditorModule::OpenOrSwitchToApp)
 	);
 
 	// Post extension install
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FGPUReshapeModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FGPUReshapeEditorModule::OnPostEngineInit);
 
 	bBackendInitialized = true;
 	UE_LOGF(LogGPUReshape, Log, "Initialized");
 }
 
-bool FGPUReshapeModule::InstallLoader(void* Handle)
+bool FGPUReshapeEditorModule::InstallLoader(void* Handle)
 {
 	PFN_GRS_LOADER_INSTALL PFNInstall = reinterpret_cast<PFN_GRS_LOADER_INSTALL>(FPlatformProcess::GetDllExport(Handle, kPFNGRSLoaderInstallW));
 	if (!PFNInstall)
@@ -95,7 +95,7 @@ bool FGPUReshapeModule::InstallLoader(void* Handle)
 	return PFNInstall(&info);
 }
 
-void FGPUReshapeModule::CacheLoaderReservedToken(void* Handle)
+void FGPUReshapeEditorModule::CacheLoaderReservedToken(void* Handle)
 {
 	PFN_GRS_LOADER_GET_RESERVED_TOKEN PFNGetReservedToken = reinterpret_cast<PFN_GRS_LOADER_GET_RESERVED_TOKEN>(FPlatformProcess::GetDllExport(Handle, kPFNGRSLoaderGetReservedTokenW));
 	if (!PFNGetReservedToken)
@@ -116,7 +116,7 @@ void FGPUReshapeModule::CacheLoaderReservedToken(void* Handle)
 	ReservedToken.Append(token, tokenLength);
 }
 
-void FGPUReshapeModule::ShutdownModule()
+void FGPUReshapeEditorModule::ShutdownModule()
 {
 	OpenAppCommand.Reset();
 	
@@ -126,7 +126,7 @@ void FGPUReshapeModule::ShutdownModule()
 #endif // WITH_EDITOR
 }
 
-bool FGPUReshapeModule::FindAndInstallLoader()
+bool FGPUReshapeEditorModule::FindAndInstallLoader()
 {
 	if (GUsingNullRHI)
 	{
@@ -179,12 +179,12 @@ bool FGPUReshapeModule::FindAndInstallLoader()
 	return true;
 }
 
-void FGPUReshapeModule::SwitchToApp()
+void FGPUReshapeEditorModule::SwitchToApp()
 {
 	// Bring all relevant windows to the foreground
 	EnumWindows([](HWND Window, LPARAM Param) -> BOOL
 	{
-		FGPUReshapeModule* This = reinterpret_cast<FGPUReshapeModule*>(Param);
+		FGPUReshapeEditorModule* This = reinterpret_cast<FGPUReshapeEditorModule*>(Param);
 
 		// Is child window?
 		DWORD RemoteProcessID = 0;
@@ -242,7 +242,7 @@ static bool CreateProjectSettingJson(FString& OutPath)
 	return FFileHelper::SaveStringToFile(Contents, *OutPath);
 } 
 
-void FGPUReshapeModule::OpenOrSwitchToApp()
+void FGPUReshapeEditorModule::OpenOrSwitchToApp()
 {
 	FString CommandLine;
 	
@@ -311,7 +311,7 @@ void FGPUReshapeModule::OpenOrSwitchToApp()
 	}
 }
 
-void FGPUReshapeModule::OnPostEngineInit()
+void FGPUReshapeEditorModule::OnPostEngineInit()
 {
 #if WITH_EDITOR
 	if (!FSlateApplication::IsInitialized() || IsRunningCommandlet())
@@ -353,4 +353,4 @@ void FGPUReshapeModule::OnPostEngineInit()
 #endif // WITH_EDITOR
 }
 
-IMPLEMENT_MODULE(FGPUReshapeModule, GPUReshape)
+IMPLEMENT_MODULE(FGPUReshapeEditorModule, GPUReshapeEditor)

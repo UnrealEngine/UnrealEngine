@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.IO;
 using System.Linq;
 using EpicGames.Core;
 using UnrealBuildBase;
@@ -8,9 +7,9 @@ using UnrealBuildBase;
 namespace UnrealBuildTool.Rules
 {
 	[SupportedPlatformGroups("Windows")]
-	public class GPUReshape : ModuleRules
+	public class GPUReshapeEditor : ModuleRules
 	{
-		public GPUReshape(ReadOnlyTargetRules Target) : base(Target)
+		public GPUReshapeEditor(ReadOnlyTargetRules Target) : base(Target)
         {
 			PublicDependencyModuleNames.AddAll(
 				"InputDevice",
@@ -27,15 +26,7 @@ namespace UnrealBuildTool.Rules
 				"Json"
 			);
 
-			string[] SourcePaths = [
-				"Source/Services/Loader/Include",
-				"Source/Backends/DX12/Layer/Include",
-				"Source/Backends/Vulkan/Layer/Include"
-			];
-
-			PrivateIncludePaths.AddRange(SourcePaths.Select(Path => DirectoryReference.Combine(
-				Unreal.RootDirectory, "Engine", "Source", "ThirdParty", "GPUReshape", "Source", Path
-			).FullName));
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "GPUReshapeNative");
 			
 			if (Target.bBuildEditor)
 			{

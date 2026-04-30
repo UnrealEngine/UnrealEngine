@@ -12,7 +12,7 @@
 	"SupportedTargetPlatforms":  [ "Win64" ],
 	"Modules": [
 		{
-			"Name": "GPUReshape",
+			"Name": "GPUReshapeEditor",
 			"Type": "DeveloperTool",
 			"LoadingPhase": "PostConfigInit",
 			"PlatformAllowList": [ "Win64" ],

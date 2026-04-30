@@ -7,7 +7,7 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
-#include "GPUReshapeModule.h"
+#include "GPUReshapeEditorModule.h"
 
 static TSharedPtr<FSlateStyleSet> GPUReshapeStyleSet;
 
