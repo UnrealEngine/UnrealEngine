@@ -3,6 +3,7 @@
 #include "DNAAssetImportFactory.h"
 #include "DNAAssetUserData.h"
 #include "DNA.h"
+#include "DNAAutoConfig.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "UObject/ConstructorHelpers.h"
@@ -90,12 +91,14 @@ EReimportResult::Type UDNAAssetImportFactory::Reimport(UObject* Obj)
 
 UObject* UDNAAssetImportFactory::FactoryCreateFile(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, const FString& Filename, const TCHAR* Parms, FFeedbackContext* Warn, bool& bOutOperationCanceled)
 {
-	// Seed from project default settings so per-platform MaxLOD/MinLOD are pre-filled on new assets
-	FDNAConfig DNAConfig = GetDefault<UDNAImportSettings>()->DefaultDNAConfig;
-	DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+	FDNAConfig DNAConfig;
 	if (UDNAConfigHolder* DNAConfigHolder = AssetImportTask ? Cast<UDNAConfigHolder>(AssetImportTask->Options) : nullptr)
 	{
 		DNAConfig = DNAConfigHolder->Config;
+	}
+	else
+	{
+		DNAConfig = AutoDetectDNAConfig(Filename);
 	}
 
 	UDNA* DNAAsset = NewObject<UDNA>(InParent, InClass, InName, InFlags | RF_Public | RF_Standalone | RF_Transactional);
