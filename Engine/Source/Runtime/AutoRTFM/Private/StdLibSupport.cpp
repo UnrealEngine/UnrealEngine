@@ -821,10 +821,11 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM_atexit(void (*Callback)(vo
 	return 0;
 }
 
-extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void RTFM_qsort(void* Pointer, size_t ElementCount, size_t ElementSize, int (*Comparator)(const void*, const void*)) throw()
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void RTFM_qsort(
+	void* Pointer, size_t ElementCount, size_t ElementSize, int (*Comparator)(const void*, const void*)) throw()
 {
 	FContext* Context = FContext::Get();
-	Context->RecordWrite(Pointer, ElementCount*ElementSize); // assume we mutate the whole thing
+	Context->RecordWrite(Pointer, ElementCount * ElementSize);  // assume we mutate the whole thing
 
 	qsort(Pointer, ElementCount, ElementSize, Comparator);
 }
