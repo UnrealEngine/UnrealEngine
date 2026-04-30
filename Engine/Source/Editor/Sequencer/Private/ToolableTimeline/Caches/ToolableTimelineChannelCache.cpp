@@ -1,14 +1,33 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ToolableTimelineChannelCache.h"
+#include "Filters/SequencerTrackFilterSelectedExtension.h"
 #include "ISequencerTrackEditor.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "Sequencer.h"
 #include "ToolableTimeline/ToolableTimeline.h"
+#include "UObject/UObjectIterator.h"
 
 namespace UE::Sequencer::ToolableTimeline
 {
+
+TArray<TWeakObjectPtr<USequencerTrackFilterSelectedExtension>> GetSelectedExtensions()
+{
+	TArray<TWeakObjectPtr<USequencerTrackFilterSelectedExtension>> Extensions;
+	for (TObjectIterator<USequencerTrackFilterSelectedExtension> ExtensionIt(RF_NoFlags); ExtensionIt; ++ExtensionIt)
+	{
+		USequencerTrackFilterSelectedExtension* PotentialExtension = *ExtensionIt;
+		if (PotentialExtension
+			&& PotentialExtension->HasAnyFlags(RF_ClassDefaultObject)
+			&& !PotentialExtension->GetClass()->HasAnyClassFlags(CLASS_Deprecated | CLASS_Abstract))
+		{
+			Extensions.Emplace(PotentialExtension);
+		}
+	}
+
+	return Extensions;
+}
 
 void GatherChannelsFromViewModel(const TViewModelPtr<FViewModel>& InViewModel
 	, TSet<TWeakViewModelPtr<FChannelModel>>& OutWeakChannelModels)
@@ -110,6 +129,20 @@ TSet<TWeakViewModelPtr<FChannelModel>> GetChannelsFromSelectedOutlinerItems(cons
 	for (const TViewModelPtr<IOutlinerExtension>& SelectedOutlinerItem : Selection->Outliner)
 	{
 		GatherChannelsFromViewModel(SelectedOutlinerItem, OutWeakChannelModels);
+	}
+
+	for (const TWeakObjectPtr<USequencerTrackFilterSelectedExtension>& Extension : GetSelectedExtensions())
+	{
+		if (!Extension.IsValid())
+		{
+			continue;
+		}
+
+		Extension->EnumerateAdditionalViewModelsForSelectionCache(InSequencer, [&OutWeakChannelModels](const FViewModelPtr& ViewModel)
+		{
+			GatherChannelsFromViewModel(ViewModel, OutWeakChannelModels);
+			return USequencerTrackFilterSelectedExtension::EBreakBehavior::Continue;
+		});
 	}
 
 	return OutWeakChannelModels;

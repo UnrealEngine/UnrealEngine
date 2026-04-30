@@ -2,9 +2,9 @@
 
 #include "ToolableTimelineKeyRenderer.h"
 #include "SequencerSelectedKey.h"
+#include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/Views/KeyRenderer.h"
 #include "SequencerSelectionPreview.h"
-#include "MVVM/Selection/Selection.h"
 #include "ToolableTimeline/ToolableTimelineKeySelection.h"
 
 #define LOCTEXT_NAMESPACE "ToolableTimelineKeyRenderer"
@@ -16,6 +16,7 @@ FToolableTimelineKeyRenderer::FToolableTimelineKeyRenderer(const FToolableTimeli
 {
 	SelectedKeys = InKeySelection.GetSelectedKeys();
 	HoveredKeys = InKeySelection.GetHoveredKeys();
+	SelectionPreview = InKeySelection.GetSelectionPreview();
 }
 
 bool FToolableTimelineKeyRenderer::HasAnySelectedKeys() const
@@ -25,7 +26,7 @@ bool FToolableTimelineKeyRenderer::HasAnySelectedKeys() const
 
 bool FToolableTimelineKeyRenderer::HasAnyPreviewSelectedKeys() const
 {
-	return SelectionPreview && SelectionPreview->Num() != 0;
+	return !SelectionPreview.IsEmpty();
 }
 
 bool FToolableTimelineKeyRenderer::HasAnyHoveredKeys() const
@@ -37,7 +38,7 @@ bool FToolableTimelineKeyRenderer::IsKeySelected(const TViewModelPtr<IKeyExtensi
 {
 	for (const FSequencerSelectedKey& Key : SelectedKeys)
 	{
-		if (Key.KeyHandle == InKey)
+		if (Key.WeakChannel.Pin() == InOwner && Key.KeyHandle == InKey)
 		{
 			return true;
 		}
@@ -49,7 +50,7 @@ bool FToolableTimelineKeyRenderer::IsKeyHovered(const TViewModelPtr<IKeyExtensio
 {
 	for (const FSequencerSelectedKey& Key : HoveredKeys)
 	{
-		if (Key.KeyHandle == InKey)
+		if (Key.WeakChannel.Pin() == InOwner && Key.KeyHandle == InKey)
 		{
 			return true;
 		}
@@ -59,12 +60,24 @@ bool FToolableTimelineKeyRenderer::IsKeyHovered(const TViewModelPtr<IKeyExtensio
 
 EKeySelectionPreviewState FToolableTimelineKeyRenderer::GetPreviewSelectionState(const TViewModelPtr<IKeyExtension>& InOwner, const FKeyHandle InKey) const
 {
-	if (!SelectionPreview)
+	if (SelectionPreview.IsEmpty())
 	{
 		return EKeySelectionPreviewState::Undefined;
 	}
 
-	if (const ESelectionPreviewState* State = SelectionPreview->Find(InKey))
+	const TViewModelPtr<FChannelModel> ChannelModel = InOwner.ImplicitCast();
+	if (!ChannelModel.IsValid())
+	{
+		return EKeySelectionPreviewState::Undefined;
+	}
+
+	UMovieSceneSection* const Section = ChannelModel->GetSection();
+	if (!Section)
+	{
+		return EKeySelectionPreviewState::Undefined;
+	}
+
+	if (const ESelectionPreviewState* State = SelectionPreview.Find(FSequencerSelectedKey(*Section, ChannelModel, InKey)))
 	{
 		switch(*State)
 		{

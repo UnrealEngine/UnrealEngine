@@ -7,6 +7,7 @@
 #include "SequencerTrackFilterSelectedExtension.generated.h"
 
 class FSequencerTrackFilter_Selected;
+class ISequencer;
 class ISequencerTrackFilters;
 
 /** Derive from this class to customize FSequencerTrackFilter_Selected. */
@@ -21,6 +22,12 @@ public:
 	/** Enumerates all view models that the FSequencerTrackFilter_Selected should treat as selected on top of what is selected in Sequencer. */
 	virtual void EnumerateViewModelsConsideredAsSelected(
 		const FSequencerTrackFilter_Selected& InFilter, TFunctionRef<EBreakBehavior(const UE::Sequencer::FViewModelPtr&)> InCallback
+		)
+	{}
+
+	/** Enumerates additional view models that should be treated as selected when building a Sequencer-driven selection cache. */
+	virtual void EnumerateAdditionalViewModelsForSelectionCache(
+		const ISequencer& InSequencer, TFunctionRef<EBreakBehavior(const UE::Sequencer::FViewModelPtr&)> InCallback
 		)
 	{}
 };

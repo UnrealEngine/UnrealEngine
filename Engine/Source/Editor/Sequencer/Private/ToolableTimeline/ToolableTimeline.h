@@ -34,6 +34,11 @@ namespace UE::Sequencer
 	class FChannelModel;
 }
 
+namespace UE::Sequencer::ToolableTimelineClipboard
+{
+	struct FToolableTimelineClipboard;
+}
+
 namespace UE::Sequencer::ToolableTimeline
 {
 
@@ -214,7 +219,9 @@ public:
 		return StaticCastSharedPtr<TToolType>(GetActiveTool());
 	}
 
-	TSet<TWeakViewModelPtr<FChannelModel>> GetChannelModels() const;
+	const TSet<TWeakViewModelPtr<FChannelModel>>& GetChannelModels() const;
+
+	uint32 GetChannelModelsSerialNumber() const { return ChannelModelsSerialNumber; }
 
 	FOnChannelModelsChanged& OnChannelModelsChanged() { return ChannelModelsChangedEvent; }
 
@@ -274,9 +281,6 @@ protected:
 
 	bool HasToolRangeKeys() const;
 
-	TSet<TWeakViewModelPtr<IOutlinerExtension>> GetKeyTargetNodes(const ISequencer& InSequencer
-		, const ETimelineKeyDisplay InKeyDisplay) const;
-
 	void CutSelectedKeys();
 	bool CanCutSelectedKeys() const;
 
@@ -310,8 +314,24 @@ protected:
 	void SetSelectionRangeFromToolRange();
 	bool CanSetSelectionRangeFromToolRange() const;
 
+	bool Internal_DeleteSelectedKeys();
+
+	bool ShouldRecacheChannelsForDataChange(const EMovieSceneDataChangeType InChangeType) const;
+
 	/** Parent sequencer that this timeline is created from */
 	TWeakPtr<FSequencer> WeakSequencer;
+
+	/** Delegate handles for lifetime-managed timeline bindings created during Initialize(). */
+	FDelegateHandle MovieSceneDataChangedDelegateHandle;
+	FDelegateHandle OutlinerSelectionChangedDelegateHandle;
+	FDelegateHandle PinStateChangedDelegateHandle;
+	FDelegateHandle TimelineSettingsChangedDelegateHandle;
+
+	/** Delegate handles for filter-related channel recache hooks owned by this timeline. */
+	FDelegateHandle FilterBarChangedDelegateHandle;
+	FDelegateHandle FilterRequestUpdateDelegateHandle;
+	FDelegateHandle FilterTextChangedDelegateHandle;
+	FDelegateHandle FilterMuteChangedDelegateHandle;
 
 	/** List of tool factories for all tools that can be used by this timeline */
 	TArray<TSharedRef<IToolableTimelineToolFactory>> ToolFactories;
@@ -331,6 +351,8 @@ protected:
 	/** Cached channel models holding keys that are being processed */
 	TSharedPtr<FToolableTimelineChannelCache> ChannelCache;
 
+	uint32 ChannelModelsSerialNumber = 0;
+
 	/** List of channel filter functions to extend filtering of the channel cache list */
 	TArray<FRegisteredChannelFilter> ChannelFilters;
 
@@ -343,7 +365,10 @@ protected:
 	/** Selected keys in the timeline */
 	FToolableTimelineKeySelection KeySelection;
 
-private:
+	/** Clipboard for key operations driven directly by the toolable timeline */
+	TSharedPtr<ToolableTimelineClipboard::FToolableTimelineClipboard> TimelineKeyClipboard;
+
+ private:
 	friend class FToolableTimeSliderController;
 
 	void HandleMovieSceneDataChanged(const EMovieSceneDataChangeType InChangeType);
