@@ -3,7 +3,7 @@
 #include "MetaHumanCharacter.h"
 
 #include "MetaHumanCharacterCustomVersion.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterLog.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollection.h"

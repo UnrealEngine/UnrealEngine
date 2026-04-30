@@ -35,7 +35,7 @@
 #include "MetaHumanCharacterEditorWardrobeSettings.h"
 #include "MetaHumanCharacterEditorModule.h"
 #include "MetaHumanSDKEditor.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
@@ -1164,7 +1164,7 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 		return false;
 	}
 
-	TNotNull<UMetaHumanCharacterInstance*> Instance = Collection->GetMutableDefaultInstance();
+	TNotNull<UMetaHumanInstance*> Instance = Collection->GetMutableDefaultInstance();
 
 	// Items to process sorted by slot
 	TMap<FName, TArray<TSharedRef<FMetaHumanCharacterAssetViewItem>>> ItemsPerSlot;
@@ -1506,7 +1506,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::UnprepareAsset(TSharedPtr<FMetaH
 		return;
 	}
 	
-	TNotNull<UMetaHumanCharacterInstance*> Instance = Collection->GetMutableDefaultInstance();
+	TNotNull<UMetaHumanInstance*> Instance = Collection->GetMutableDefaultInstance();
 
 	FMetaHumanPaletteItemKey CurrentSelectionItemKey;
 

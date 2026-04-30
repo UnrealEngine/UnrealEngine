@@ -2,7 +2,7 @@
 
 #include "MetaHumanCollection.h"
 
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPaletteLog.h"
 #include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
@@ -25,7 +25,7 @@ bool FMetaHumanCollectionBuiltData::IsValid() const
 
 UMetaHumanCollection::UMetaHumanCollection()
 {
-	DefaultInstance = CreateDefaultSubobject<UMetaHumanCharacterInstance>(TEXT("DefaultInstance"));
+	DefaultInstance = CreateDefaultSubobject<UMetaHumanInstance>(TEXT("DefaultInstance"));
 	// Allow the Default Instance to be referenced from other packages, such as actors in a level
 	DefaultInstance->SetFlags(RF_Public);
 	DefaultInstance->SetMetaHumanCollection(this);
@@ -455,14 +455,14 @@ EMetaHumanCharacterPaletteBuildQuality UMetaHumanCollection::GetQuality() const
 	return Quality;
 }
 
-TNotNull<const UMetaHumanCharacterInstance*> UMetaHumanCollection::GetDefaultInstance() const
+TNotNull<const UMetaHumanInstance*> UMetaHumanCollection::GetDefaultInstance() const
 {
 	return DefaultInstance;
 }
 
 #if WITH_EDITOR
 
-TNotNull<UMetaHumanCharacterInstance*> UMetaHumanCollection::GetMutableDefaultInstance()
+TNotNull<UMetaHumanInstance*> UMetaHumanCollection::GetMutableDefaultInstance()
 {
 	return DefaultInstance;
 }

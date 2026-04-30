@@ -9,7 +9,7 @@
 #include "Item/MetaHumanOutfitPipeline.h"
 #include "Item/MetaHumanSkeletalMeshEditorPipeline.h"
 #include "MetaHumanCharacter.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"
 #include "MetaHumanCharacterPipelineData.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
@@ -2243,7 +2243,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryMoveObjectToAssetPackage(
 }
 
 bool UMetaHumanDefaultEditorPipelineBase::TryUnpackInstanceAssets(
-	TNotNull<UMetaHumanCharacterInstance*> Instance,
+	TNotNull<UMetaHumanInstance*> Instance,
 	FInstancedStruct& AssemblyOutput,
 	TArray<FMetaHumanGeneratedAssetMetadata>& AssemblyAssetMetadata,
 	const FString& TargetFolder) const

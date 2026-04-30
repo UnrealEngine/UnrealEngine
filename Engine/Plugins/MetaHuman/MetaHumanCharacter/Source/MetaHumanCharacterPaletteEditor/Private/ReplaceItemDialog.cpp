@@ -2,7 +2,7 @@
 
 #include "ReplaceItemDialog.h"
 
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPaletteEditorLog.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionPipeline.h"
@@ -431,9 +431,9 @@ private:
 namespace UE::MetaHuman
 {
 
-void OpenReplaceItemDialog(const TArray<UMetaHumanCharacterInstance*>& InInstances)
+void OpenReplaceItemDialog(const TArray<UMetaHumanInstance*>& InInstances)
 {
-	TArray<UMetaHumanCharacterInstance*> Instances = InInstances;
+	TArray<UMetaHumanInstance*> Instances = InInstances;
 	if (Instances.Num() == 0)
 	{
 		return;
@@ -441,8 +441,8 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanCharacterInstance*>& InInstanc
 
 	// Check for open asset editors and warn the user
 	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-	TArray<UMetaHumanCharacterInstance*> InstancesWithOpenEditors;
-	for (UMetaHumanCharacterInstance* Instance : Instances)
+	TArray<UMetaHumanInstance*> InstancesWithOpenEditors;
+	for (UMetaHumanInstance* Instance : Instances)
 	{
 		if (AssetEditorSubsystem->FindEditorForAsset(Instance, /*bFocusIfOpen=*/ false) != nullptr)
 		{
@@ -453,7 +453,7 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanCharacterInstance*>& InInstanc
 	if (InstancesWithOpenEditors.Num() > 0)
 	{
 		FString OpenEditorList;
-		for (const UMetaHumanCharacterInstance* OpenInstance : InstancesWithOpenEditors)
+		for (const UMetaHumanInstance* OpenInstance : InstancesWithOpenEditors)
 		{
 			OpenEditorList += TEXT("\n  - ") + OpenInstance->GetName();
 		}
@@ -476,7 +476,7 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanCharacterInstance*>& InInstanc
 			return;
 		}
 
-		for (UMetaHumanCharacterInstance* OpenInstance : InstancesWithOpenEditors)
+		for (UMetaHumanInstance* OpenInstance : InstancesWithOpenEditors)
 		{
 			AssetEditorSubsystem->CloseAllEditorsForAsset(OpenInstance);
 		}
@@ -525,7 +525,7 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanCharacterInstance*>& InInstanc
 		CollectionItemKeys.Add(Entry->ItemKey);
 	}
 
-	for (const UMetaHumanCharacterInstance* Instance : Instances)
+	for (const UMetaHumanInstance* Instance : Instances)
 	{
 		// Track which items this Instance has already been counted for
 		TSet<FMetaHumanPaletteItemKey> CountedKeysForInstance;
@@ -668,7 +668,7 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanCharacterInstance*>& InInstanc
 
 	for (int32 InstanceIdx = 0; InstanceIdx < Instances.Num(); ++InstanceIdx)
 	{
-		UMetaHumanCharacterInstance* Instance = Instances[InstanceIdx];
+		UMetaHumanInstance* Instance = Instances[InstanceIdx];
 
 		// Determine which target key to use for this instance
 		FMetaHumanPaletteItemKey TargetKeyForInstance;

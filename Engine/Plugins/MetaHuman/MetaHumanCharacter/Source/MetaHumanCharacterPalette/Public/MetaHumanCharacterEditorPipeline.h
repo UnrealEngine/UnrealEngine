@@ -16,7 +16,7 @@ struct FMetaHumanCharacterPaletteItem;
 struct FMetaHumanCollectionBuiltData;
 class ITargetPlatform;
 class UBlueprint;
-class UMetaHumanCharacterInstance;
+class UMetaHumanInstance;
 class UMetaHumanCharacterPipelineSpecification;
 class UMetaHumanCollection;
 class UMetaHumanWardrobeItem;

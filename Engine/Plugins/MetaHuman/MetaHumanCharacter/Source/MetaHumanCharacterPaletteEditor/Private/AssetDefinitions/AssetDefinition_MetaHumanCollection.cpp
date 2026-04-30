@@ -2,7 +2,7 @@
 
 #include "AssetDefinitions/AssetDefinition_MetaHumanCollection.h"
 
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCollection.h"
 #include "PaletteEditor/MetaHumanCharacterPaletteAssetEditor.h"
 
@@ -75,7 +75,7 @@ void ExecuteNewInstance(const FToolMenuContext& InContext)
 		UPackage* Pkg = CreatePackage(*PackageName);
 		if (Pkg)
 		{
-			UMetaHumanCharacterInstance* Instance = NewObject<UMetaHumanCharacterInstance>(Pkg, FName(*Name), RF_Public | RF_Standalone);
+			UMetaHumanInstance* Instance = NewObject<UMetaHumanInstance>(Pkg, FName(*Name), RF_Public | RF_Standalone);
 			
 			if (Instance)
 			{

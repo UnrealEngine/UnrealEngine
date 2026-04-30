@@ -33,7 +33,7 @@ public:
 
 	// Begin IMetaHumanCharacterEditorActorInterface
 	virtual void InitializeMetaHumanCharacterEditorActor(
-		TNotNull<const UMetaHumanCharacterInstance*> InCharacterInstance,
+		TNotNull<const UMetaHumanInstance*> InCharacterInstance,
 		TNotNull<UMetaHumanCharacter*> InCharacter,
 		TNotNull<USkeletalMesh*> InFaceMesh,
 		TNotNull<USkeletalMesh*> InBodyMesh,

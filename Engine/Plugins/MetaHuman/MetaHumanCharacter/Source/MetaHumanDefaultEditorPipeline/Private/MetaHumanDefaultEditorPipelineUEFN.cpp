@@ -9,7 +9,7 @@
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanSDKEditor.h"
 #include "MetaHumanComponentUE.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 
 #include "Algo/RemoveIf.h"
 #include "Logging/StructuredLog.h"
@@ -582,7 +582,7 @@ UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FWrit
 	return Blueprint;
 }
 
-bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const
+bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanInstance* InCharacterInstance, UBlueprint* InBlueprint) const
 {
 	if (!InCharacterInstance)
 	{

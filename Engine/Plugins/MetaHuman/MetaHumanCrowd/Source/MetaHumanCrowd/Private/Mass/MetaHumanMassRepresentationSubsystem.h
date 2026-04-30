@@ -8,7 +8,7 @@
 
 #include "MetaHumanMassRepresentationSubsystem.generated.h"
 
-class UMetaHumanCharacterInstance;
+class UMetaHumanInstance;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogMetaHumanMassRepresentation, Log, All);
 
@@ -26,7 +26,7 @@ namespace UE::MetaHuman::Crowd::ISKMRole
 #endif // !UE_BUILD_SHIPPING
 
 
-/** Links a UMetaHumanCharacterInstance to its ISKM visualization description. */
+/** Links a UMetaHumanInstance to its ISKM visualization description. */
 USTRUCT()
 struct FMetaHumanMassInstanceRepresentation
 {
@@ -34,7 +34,7 @@ struct FMetaHumanMassInstanceRepresentation
 
 	FSkinnedMeshInstanceVisualizationDescHandle DescHandle;
 
-	TWeakObjectPtr<UMetaHumanCharacterInstance> SourceInstance;
+	TWeakObjectPtr<UMetaHumanInstance> SourceInstance;
 
 	/** Per-instance custom-data float slices for this appearance, indexed in Desc.Meshes order. */
 	TArray<TArray<float>> CustomDataFloatsPerMesh;
@@ -70,9 +70,9 @@ public:
 	/**
 	 *  Get the matching MHI for a given appearance ID.
 	 */
-	UMetaHumanCharacterInstance* GetMetaHumanInstanceByAppearanceId(uint32 AppearanceId) const;
+	UMetaHumanInstance* GetMetaHumanInstanceByAppearanceId(uint32 AppearanceId) const;
 
-	TArray<uint32> InitializeMetaHumanInstanceRegistry(const TArray<UMetaHumanCharacterInstance*>& InstanceData, TArray<TObjectPtr<UMaterialInterface>> HeadMaterialOverrides);
+	TArray<uint32> InitializeMetaHumanInstanceRegistry(const TArray<UMetaHumanInstance*>& InstanceData, TArray<TObjectPtr<UMaterialInterface>> HeadMaterialOverrides);
 
 	/** Per-mesh custom-data slices for the appearance, indexed in Desc.Meshes order. */
 	const TArray<TArray<float>>& GetCustomDataFloatsPerMesh(uint32 AppearanceId) const;

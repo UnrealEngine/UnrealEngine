@@ -3,7 +3,7 @@
 #include "MetaHumanDefaultEditorPipelineActor.h"
 
 #include "MetaHumanCharacter.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanDefaultPipeline.h"
 #include "MetaHumanDefaultEditorPipelineLog.h"
 #include "Item/MetaHumanSkeletalMeshPipeline.h"
@@ -70,7 +70,7 @@ AMetaHumanDefaultEditorPipelineActor::AMetaHumanDefaultEditorPipelineActor()
 }
 
 void AMetaHumanDefaultEditorPipelineActor::InitializeMetaHumanCharacterEditorActor(
-	TNotNull<const UMetaHumanCharacterInstance*> InCharacterInstance,
+	TNotNull<const UMetaHumanInstance*> InCharacterInstance,
 	TNotNull<UMetaHumanCharacter*> InCharacter,
 	TNotNull<USkeletalMesh*> InFaceMesh,
 	TNotNull<USkeletalMesh*> InBodyMesh,

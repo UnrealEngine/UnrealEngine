@@ -122,7 +122,7 @@ private:
 	TStrongObjectPtr<UMetaHumanPaletteEditorCollectionInstanceParameters> InstanceParameterWrapper;
 
 	TStrongObjectPtr<UMetaHumanCollection> PreviewCollection;
-	TStrongObjectPtr<UMetaHumanCharacterInstance> PreviewInstance;
+	TStrongObjectPtr<UMetaHumanInstance> PreviewInstance;
 
 	bool bPreviewCollectionNeedsBuild = false;
 	bool bCollectionHasUnappliedEdits = false;

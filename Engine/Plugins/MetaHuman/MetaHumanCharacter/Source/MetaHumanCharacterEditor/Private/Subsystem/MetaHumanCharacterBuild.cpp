@@ -10,7 +10,7 @@
 #include "MetaHumanSDKEditor.h"
 #include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanCharacterAnalytics.h"
 #include "MetaHumanCollection.h"
@@ -681,7 +681,7 @@ bool IMetaHumanCharacterBuildExtender::IsUEFN() const { return false; }
 const TSoftClassPtr<UMetaHumanCollectionPipeline> IMetaHumanCharacterBuildExtender::GetOverwritePipeline(EMetaHumanDefaultPipelineType InPipelineType, EMetaHumanQualityLevel InQualityLevel) { return {}; }
 void IMetaHumanCharacterBuildExtender::SetCommonPath(const FString& InCommonFolderPath) {}
 TArray<UObject*>IMetaHumanCharacterBuildExtender:: GetRootObjects(const FMetaHumanCharacterEditorBuildParameters& BuildParameters) const { return {}; }
-void IMetaHumanCharacterBuildExtender::PostDuplicateDependencies(const FString& AssetBuildPath, TNotNull<UMetaHumanCharacterInstance*> CharacterInstance) {}
+void IMetaHumanCharacterBuildExtender::PostDuplicateDependencies(const FString& AssetBuildPath, TNotNull<UMetaHumanInstance*> CharacterInstance) {}
 
 void FMetaHumanCharacterEditorBuild::CollectUObjectReferencesFromStruct(const UStruct* StructType, const void* StructPtr, TArray<UObject*>& OutObjects)
 {
@@ -1392,16 +1392,16 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		const FString InstanceName = FString::Format(TEXT("{0}_Instance"), { CharacterName });
 
 		// This Instance will reference the unpacked assets, so that the actor blueprint can find them
-		UMetaHumanCharacterInstance* Instance = Cast<UMetaHumanCharacterInstance>(CreateNewGeneratedAsset(
+		UMetaHumanInstance* Instance = Cast<UMetaHumanInstance>(CreateNewGeneratedAsset(
 			AbsBuildPath,
 			InstanceName,
-			UMetaHumanCharacterInstance::StaticClass(),
+			UMetaHumanInstance::StaticClass(),
 			Collection->GetDefaultInstance(),
 			bMakePackageTransient));
 
 		if (!Instance)
 		{
-			ShowNotification(LOCTEXT("ErrorCreatingInstance", "Failed to create MetaHuman Character Instance asset"), SNotificationItem::ECompletionState::CS_Fail);
+			ShowNotification(LOCTEXT("ErrorCreatingInstance", "Failed to create MetaHuman Instance asset"), SNotificationItem::ECompletionState::CS_Fail);
 			return;
 		}
 
