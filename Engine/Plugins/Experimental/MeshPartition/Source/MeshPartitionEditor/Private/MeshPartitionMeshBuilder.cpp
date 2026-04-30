@@ -13,6 +13,7 @@
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionEditorModule.h"
 #include "MeshPartitionChannelCollection.h"
+#include "VEUV/VEUVTypes.h"
 #include "Algo/AnyOf.h"
 #include "Async/ParallelFor.h"
 #include "UObject/Package.h"
@@ -467,7 +468,14 @@ namespace UE::MeshPartition::BuildHelpers
 
 		if (InSettings.TexcoordGenerationOptions.IsSet())
 		{
-			UpdateHashPODType(Hasher, InSettings.TexcoordGenerationOptions.GetValue());
+			const FChannelCollectionUVLayoutOptions& TexcoordOptions = InSettings.TexcoordGenerationOptions.GetValue();
+			UpdateHashPODType(Hasher, TexcoordOptions);
+
+			// Hash the VEUV algorithm-version GUID when this build uses VolumeEncoded so that algo/config changes invalidate cached outputs
+			if (TexcoordOptions.UVLayoutMethod == EChannelCollectionUVLayoutMethod::VolumeEncoded)
+			{
+				UpdateHashPODType(Hasher, FVEUVConfig::AlgorithmVersionGuid);
+			}
 		}
 		if (InSettings.ChannelRenderSettings)
 		{
@@ -1459,7 +1467,7 @@ MeshPartition::FBuildTaskHandle FMeshBuilder::Build_Internal(const MeshPartition
 					if (TSharedPtr<MeshPartition::FBuildTask> Result = WeakResult.Pin(); Result.IsValid() && !Result->bIsCancelled)
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::Build::GenerateTexcoords);
-						MeshPartition::FChannelTextureRenderer::CreateSectionUVLayout(*Result->Mesh, TexGenOptions);
+						MeshPartition::FChannelTextureRenderer::CreateSectionUVLayout(*Result->Mesh, TexGenOptions, Result->GetTransform());
 					
 						Result->Mesh->SummarizeUVRegion();
 					}

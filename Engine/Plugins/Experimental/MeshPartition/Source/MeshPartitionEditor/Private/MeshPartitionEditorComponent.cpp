@@ -69,6 +69,9 @@
 namespace UE::MeshPartition
 {
 
+// Defined in MeshPartitionChannelCollection.cpp next to CVarMeshPartition_UnwrapUVsMethod
+extern TAutoConsoleVariable<int32> CVarMeshPartition_PreviewSectionUVQuality;
+
 static TAutoConsoleVariable<bool> CVarPauseTransformerPipeline(TEXT("MegaMesh.Preview.PauseTransformerPipeline"),
 														       true,
 														       TEXT("Pauses the transformer pipeline when modifier are selected (static mesh, collisions, far field, subsections builds) ."));
@@ -404,6 +407,8 @@ void UMeshPartitionEditorComponent::BuildMegaMeshPreviewSections(TConstArrayView
 	Settings.bAllowDDCRead = CVarEnablePreviewSectionDDCRead.GetValueOnGameThread();
 
 	Settings.TexcoordGenerationOptions = FChannelCollectionUVLayoutOptions::GetFromDefinition(GetMegaMeshDefinition());
+	// Editor preview path: quality is set via MeshPartition.Preview.UVQuality. Compiled-section paths always use UVQuality at Full
+	Settings.TexcoordGenerationOptions->UVQuality = CVarMeshPartition_PreviewSectionUVQuality.GetValueOnGameThread() == 1 ? EChannelUVUnwrapQuality::Preview : EChannelUVUnwrapQuality::Full;
 
 	MeshPartition::FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
 	ChannelRenderSettings.ChannelMap = Definition->GetChannelMap();
@@ -2018,6 +2023,7 @@ void UMeshPartitionEditorComponent::SetInteractiveModifiers(const TArray<MeshPar
 			Settings.bAllowDDCRead = false;
 			Settings.bAllowDDCWrite = false;
 			Settings.TexcoordGenerationOptions = FChannelCollectionUVLayoutOptions::GetFromDefinition(GetMegaMeshDefinition());
+			Settings.TexcoordGenerationOptions->UVQuality = EChannelUVUnwrapQuality::Preview;
 
 			constexpr bool bInclusive = false;
 			Settings.ModifierFilter = MeshPartition::AInteractiveSection::InteractiveSectionBaseFilter(InModifiers, Settings.TypePriorities);

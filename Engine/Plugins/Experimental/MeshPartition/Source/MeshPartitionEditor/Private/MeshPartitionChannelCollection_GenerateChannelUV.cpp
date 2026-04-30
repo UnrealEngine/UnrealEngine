@@ -19,6 +19,8 @@
 #include "Parameterization/DynamicMeshUVEditor.h"
 #include "MeshQueries.h"
 
+#include "VEUV/VEUVOptimizer.h"
+
 #include "Util/SizedDisjointSet.h"
 
 #include "UObject/ConstructorHelpers.h"
@@ -980,9 +982,145 @@ namespace MegaMeshChannelCollectionLocals
 			InOutSectionMesh.SetChannelUV(VertexId, AUV);
 		});
 	}
+
+	void CreateUVLayout_SetTriangleUVsThroughVolumeEncoding(FSectionDomainMapping& InSectionDomainMapping, FMeshData& InOutSectionMesh, EChannelUVUnwrapQuality Quality, 
+			float SamplesPerSquareMeter, const FTransform& WorldTransform)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::CreateUVLayout_SetTriangleUVsThroughVolumeEncoding);
+
+		// Clear the mesh to rebuild w/ new UVs, keeping the old mesh to copy out attributes
+		FMeshData OldMesh = MoveTemp(InOutSectionMesh);
+		InOutSectionMesh.Clear();
+
+		// Build a compact VEUV input mesh and a MeshVID->compact map so VEUV's FVertexSource indices
+		// can be remapped back to OldMesh VIDs for attribute reads.
+		const int32 MaxVID = OldMesh.MaxVertexID();
+		TArray<int32> CompactToMeshVID;
+		TArray<int32> MeshVIDToCompact;
+		MeshVIDToCompact.Init(INDEX_NONE, MaxVID);
+
+		VEUV::FMesh InputMesh;
+		InputMesh.Vertices.Reserve(MaxVID);
+
+		for (int32 VertexID : OldMesh.VertexIndicesItr())
+		{
+			MeshVIDToCompact[VertexID] = InputMesh.Vertices.Num();
+			CompactToMeshVID.Add(VertexID);
+
+			InputMesh.Vertices.Add(FVector3f(OldMesh.GetVertex(VertexID)));
+		}
+
+		InputMesh.Faces.Reserve(OldMesh.TriangleCount());
+		for (int32 TriangleID : OldMesh.TriangleIndicesItr())
+		{
+			const FIndex3i Tri = OldMesh.GetTriangle(TriangleID);
+			InputMesh.Faces.Add(FInt32Vector3(
+				MeshVIDToCompact[Tri.A],
+				MeshVIDToCompact[Tri.B],
+				MeshVIDToCompact[Tri.C]));
+		}
+
+		FVEUVConfig Config;
+		if (Quality == EChannelUVUnwrapQuality::Preview)
+		{
+			Config = FVEUVConfig::LowQuality();
+		}
+
+		Config.Packing.AtlasPackWidth = FMath::Max(1, InSectionDomainMapping.ImageResolution);
+		// Limit chart raster to 1024, for overlap detection
+		Config.Charting.RasterizationWidth = FMath::RoundUpToPowerOfTwo(FMath::Clamp(InSectionDomainMapping.ImageResolution, 64, 1024));
+
+		const double AreaInSquareMeters = InSectionDomainMapping.Area3D / 10000.0;
+		Config.Sampling.TotalSamples = FMath::Max(1, FMath::RoundToInt(SamplesPerSquareMeter * AreaInSquareMeters));
+
+		Config.DebugWorldTransform = WorldTransform;
+
+		const VEUV::FResult Result = VEUV::FOptimizer::Compute(InputMesh, Config);
+
+		// Init matching attribs
+		const int32 NumSourceChannels = OldMesh.GetNumSourceUVChannels();
+		InOutSectionMesh.SetNumSourceUVChannels(NumSourceChannels);
+		const TArray<FName> WeightLayerNames = OldMesh.GetWeightLayerNames();
+		for (const FName& WeightName : WeightLayerNames)
+		{
+			InOutSectionMesh.InitializeWeightLayer(WeightName);
+		}
+
+		auto BlendFromSources =
+			[&OldMesh, &InOutSectionMesh, &CompactToMeshVID, NumSourceChannels, &WeightLayerNames]
+			(const VEUV::FVertexSource& Src, int32 NewVID)
+		{
+			// Blend / re-normalize normals
+			FVector3f Normal = FVector3f::ZeroVector;
+			for (int32 J = 0; J < 3; ++J)
+			{
+				if (Src.Vertices[J] != INDEX_NONE)
+				{
+					Normal += OldMesh.GetVertexNormal(CompactToMeshVID[Src.Vertices[J]]) * Src.Weights[J];
+				}
+			}
+			Normal.Normalize();
+			InOutSectionMesh.SetVertexNormal(NewVID, Normal);
+
+			// Blend UVs
+			for (int32 ChannelIdx = 0; ChannelIdx < NumSourceChannels; ++ChannelIdx)
+			{
+				FVector2f UV = FVector2f::ZeroVector;
+				for (int32 J = 0; J < 3; ++J)
+				{
+					if (Src.Vertices[J] != INDEX_NONE)
+					{
+						UV += OldMesh.GetVertexUV(CompactToMeshVID[Src.Vertices[J]], ChannelIdx) * Src.Weights[J];
+					}
+				}
+				InOutSectionMesh.SetVertexUV(NewVID, UV, ChannelIdx);
+			}
+
+			// Blend weight layers
+			for (const FName& WeightName : WeightLayerNames)
+			{
+				float Value = 0.0f;
+				for (int32 J = 0; J < 3; ++J)
+				{
+					if (Src.Vertices[J] != INDEX_NONE)
+					{
+						Value += OldMesh.GetWeightLayerValue(WeightName, CompactToMeshVID[Src.Vertices[J]]) * Src.Weights[J];
+					}
+				}
+				InOutSectionMesh.SetWeightLayerValue(WeightName, NewVID, Value);
+			}
+		};
+
+		const int32 OutputVertexCount = Result.OutputMesh.Vertices.Num();
+		TArray<int32> OutputToNewMeshVID;
+		OutputToNewMeshVID.SetNumUninitialized(OutputVertexCount);
+
+		for (int32 I = 0; I < OutputVertexCount; ++I)
+		{
+			const FVector3f& Pos = Result.OutputMesh.Vertices[I];
+			const int32 NewVID = InOutSectionMesh.AppendVertex(FVector3d(Pos.X, Pos.Y, Pos.Z));
+			OutputToNewMeshVID[I] = NewVID;
+
+			InOutSectionMesh.SetChannelUV(NewVID, Result.VertexUVs[I]);
+			BlendFromSources(Result.VertexSources[I], NewVID);
+		}
+
+		// Append triangles; use VEUV's per-face chart indices as the BaseID
+		// (Note this will pass-through INDEX_NONE for unassigned faces)
+		for (int32 FaceIdx = 0; FaceIdx < Result.OutputMesh.Faces.Num(); ++FaceIdx)
+		{
+			const FInt32Vector3& Face = Result.OutputMesh.Faces[FaceIdx];
+			const int32 NewTID = InOutSectionMesh.AppendTriangle(FIndex3i(
+				OutputToNewMeshVID[Face.X],
+				OutputToNewMeshVID[Face.Y],
+				OutputToNewMeshVID[Face.Z]));
+
+			InOutSectionMesh.SetBaseID(NewTID, Result.FaceChartIndices[FaceIdx]);
+		}
+	}
 } //Namespace MegaMeshChannelCollectionLocals
 
-void FChannelTextureRenderer::CreateSectionUVLayout(FMeshData& InOutSectionMesh, const FChannelCollectionUVLayoutOptions& GenerationOptions)
+void FChannelTextureRenderer::CreateSectionUVLayout(FMeshData& InOutSectionMesh, const FChannelCollectionUVLayoutOptions& GenerationOptions, const FTransform& OptionalWorldTransform)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::CreateSectionUVLayout);
 
@@ -993,21 +1131,32 @@ void FChannelTextureRenderer::CreateSectionUVLayout(FMeshData& InOutSectionMesh,
 	};
 	MegaMeshChannelCollectionLocals::CreateUVLayout_Evaluate3DDomainDimensions(DomainMapping, InOutSectionMesh);
 
-	// Unwrap is currently default-disabled until it can be moved to a background thread
-	const bool bPerformUnwrapThroughDynamicMeshTools = GenerationOptions.UVLayoutMethod == EChannelCollectionUVLayoutMethod::ReferenceBoxProject;
 	TArray<TArray<int32>> IslandTriangles;
 
-	if (bPerformUnwrapThroughDynamicMeshTools)
+	switch (GenerationOptions.UVLayoutMethod)
 	{
-		MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(DomainMapping, InOutSectionMesh, IslandTriangles);
-	}
-	else
-	{
+	case EChannelCollectionUVLayoutMethod::Fastest:
 		MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsFromBoxProjection(InOutSectionMesh, IslandTriangles);
-	}
+		MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(DomainMapping, InOutSectionMesh, IslandTriangles);
+		break;
 
-	MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(DomainMapping, InOutSectionMesh, IslandTriangles);
-	// UVs have been assigned and normalized to section mesh
+	case EChannelCollectionUVLayoutMethod::ReferenceBoxProject:
+		MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(DomainMapping, InOutSectionMesh, IslandTriangles);
+		MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(DomainMapping, InOutSectionMesh, IslandTriangles);
+		break;
+
+	case EChannelCollectionUVLayoutMethod::VolumeEncoded:
+		// VEUV packs charts into the atlas internally; only re-evaluate the final UV-domain dimensions.
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughVolumeEncoding(DomainMapping, InOutSectionMesh, GenerationOptions.UVQuality, GenerationOptions.VEUVSamplesPerSquareMeter, OptionalWorldTransform);
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(DomainMapping, InOutSectionMesh);
+		break;
+
+	default:
+		checkNoEntry();
+		break;
+	}
 }
 
 void FChannelTextureRenderer::GenerateSectionMeshUVs(const FMeshData& InSectionMesh, FChannelTextureRenderer::FSection& InSection, float InTexelSize)
