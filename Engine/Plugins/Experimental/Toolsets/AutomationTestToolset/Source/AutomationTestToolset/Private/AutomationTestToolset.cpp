@@ -40,7 +40,16 @@ static FString JsonObjectToString(const TSharedRef<FJsonObject>& JsonObject)
 	return OutputString;
 }
 
-UToolCallAsyncResultString* UAutomationTestToolset::DiscoverTests()
+// Developer iteration recipe (Python, run via run_python_file or similar):
+//
+//   import importlib, my_pkg.tests.test_foo
+//   importlib.reload(my_pkg.tests.test_foo)
+//   unreal.AutomationTestToolset.discover_tests(b_force_rediscover=True)
+//
+// The existing PythonTestRunner stays put - its FPythonAutomationTest::GetTests
+// re-calls unittest_runner.discover_tests, which walks the reloaded module dict
+// and yields any added or removed test methods.
+UToolCallAsyncResultString* UAutomationTestToolset::DiscoverTests(bool bForceRediscover)
 {
 	UAutomationTestToolsetSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAutomationTestToolsetSubsystem>() : nullptr;
 	if (Subsystem == nullptr)
@@ -51,13 +60,16 @@ UToolCallAsyncResultString* UAutomationTestToolset::DiscoverTests()
 	}
 
 	IAutomationControllerManagerPtr Controller = Subsystem->GetAutomationController();
-	if (Controller.IsValid() && Controller->GetFilteredReports().Num() > 0)
+	if (!bForceRediscover && Controller.IsValid() && Controller->GetFilteredReports().Num() > 0)
 	{
 		UToolCallAsyncResultString* Result = NewObject<UToolCallAsyncResultString>();
 		Result->SetValue(TEXT("{\"status\": \"ready\"}"));
 		return Result;
 	}
 
+	// Force-rediscover path: re-trigger the worker handshake so the controller re-polls
+	// FAutomationTestFramework. Each registered test's GetTests() runs again, picking up
+	// any Python modules that were reloaded mid-session.
 	UToolCallAsyncResultString* Result = NewObject<UToolCallAsyncResultString>();
 	Subsystem->SetPendingDiscoveryResult(Result);
 	Subsystem->RequestWorkerDiscovery();

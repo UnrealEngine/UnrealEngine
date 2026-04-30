@@ -33,9 +33,11 @@ public:
 	 * Must be called once before ListTests or RunTests. Takes several seconds
 	 * as it discovers the local automation worker and enumerates all registered
 	 * tests. Returns an async result that completes with a JSON status object
-	 * when tests are available, or an error if discovery fails. */
+	 * when tests are available, or an error if discovery fails.
+	 * @param bForceRediscover  When true, bypass the cached report tree and re-poll
+	 *   workers. Used after reloading Python test modules mid-session. */
 	UFUNCTION(meta = (AICallable), Category = "AutomationTestToolset")
-	static AUTOMATIONTESTTOOLSET_API UToolCallAsyncResultString* DiscoverTests();
+	static AUTOMATIONTESTTOOLSET_API UToolCallAsyncResultString* DiscoverTests(bool bForceRediscover = false);
 
 	/** List available automation tests. Requires DiscoverTests() to have completed.
 	 * Returns a JSON object: {"tests": ["path1", ...], "total": N, "returned": N}.
