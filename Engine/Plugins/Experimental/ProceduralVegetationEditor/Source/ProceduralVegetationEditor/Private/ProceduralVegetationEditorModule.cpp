@@ -50,6 +50,7 @@
 #include "Helpers/PVUtilities.h"
 
 #include "Nodes/PVGrowerSettings.h"
+#include "Nodes/GrowerSettings/PVGrowerBaseSettings.h"
 #include "Nodes/PVObjectInteractionSettings.h"
 
 #include "Templates/SharedPointer.h"
@@ -83,6 +84,7 @@ void FProceduralVegetationEditorModule::StartupModule()
 
 	PropertyEditor.RegisterCustomClassLayout(UPVTextureSetupSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FPVTextureSetupSettingsCustomization::MakeInstance));
 	PropertyEditor.RegisterCustomClassLayout(UPVGrowerSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FPVGrowerSettingsCustomization::MakeInstance));
+	PropertyEditor.RegisterCustomClassLayout(UPVGrowerBaseSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FPVGrowerSettingsCustomization::MakeInstance));
 	
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.RegisterLogListing(PVEditor::MessageLogName, LOCTEXT("PVEditorLogLabel", "Procedural Vegetation Editor"));
@@ -105,6 +107,7 @@ void FProceduralVegetationEditorModule::ShutdownModule()
 			PropertyEditor->UnregisterCustomPropertyTypeLayout(FPVImportStaticMeshParams::StaticStruct()->GetFName());
 			PropertyEditor->UnregisterCustomClassLayout(UPVTextureSetupSettings::StaticClass()->GetFName());
 			PropertyEditor->UnregisterCustomClassLayout(UPVGrowerSettings::StaticClass()->GetFName());
+			PropertyEditor->UnregisterCustomClassLayout(UPVGrowerBaseSettings::StaticClass()->GetFName());
 		}
 	}
 

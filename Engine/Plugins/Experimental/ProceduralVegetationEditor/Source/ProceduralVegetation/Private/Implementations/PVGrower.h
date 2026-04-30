@@ -71,7 +71,7 @@ struct FPVGrower
 
 	static uint32 GetPhyllotaxyMax(const FPVGrowerPhyllotaxyParams& InPhyllotaxy);
 
-	static void SetAxialElongation(TArray<UPVGrowerPoint*> Sprouts, const FPVAxialParams& InAxialParams, const int InRandomSeed);
+	static void SetAxialElongation(TArray<UPVGrowerPoint*> Sprouts, const FPVTrunkGrowthParams& InAxialParams, const int InRandomSeed);
 
 	static void ApicalGrowthCycle(const FPVGrowerParams& InGrowerParams, TArray<UPVGrowerPoint*> Sprouts, UPVGrowerData* Skeleton);
 
@@ -89,11 +89,11 @@ struct FPVGrower
 	
 	static void ApplyGravity(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton);
 	
-	static void ApplyDavinciWeight(UPVGrowerData* Skeleton, const FPVGrowerGravityParams& InGravityParams, const FPVLateralParams& InLateralParams);
+	static void ApplyDavinciWeight(UPVGrowerData* Skeleton, const FPVGrowerGravityParams& InGravityParams, const FPVTrunkGrowthParams& InLateralParams);
 	
-	static void ApplyGravityWeight(UPVGrowerData* Skeleton, const FPVGrowerGravityParams& InGravityParams, const FPVLeafGrowthParams& InLeafGrowth, const FPVAxialParams& InAxialParams, const FPVAgeSenescenceParams& InAgeSenescence);
+	static void ApplyGravityWeight(UPVGrowerData* Skeleton, const FPVGrowerGravityParams& InGravityParams, const FPVFoliageParams& InFoliage, const FPVTrunkGrowthParams& InAxialParams, const FPVAgeSenescenceParams& InAgeSenescence);
 
-	static void AttributeAccumulation(UPVGrowerData* Skeleton, TArray<FPVPointGravityAttribute>& GravityAttributes, const FPVGrowerGravityParams& InGravityParams, const FPVAxialParams& InAxialParams);
+	static void AttributeAccumulation(UPVGrowerData* Skeleton, TArray<FPVPointGravityAttribute>& GravityAttributes, const FPVGrowerGravityParams& InGravityParams, const FPVTrunkGrowthParams& InAxialParams);
 	
 	static void RealignVectors(UPVGrowerData* Skeleton);
 	

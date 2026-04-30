@@ -5,8 +5,10 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "IDetailGroup.h"
 #include "IDetailPropertyRow.h"
 #include "PropertyHandle.h"
+#include "UObject/Class.h"
 
 #include "Nodes/PVGrowerSettings.h"
 
@@ -116,28 +118,57 @@ TSharedRef<IDetailCustomization> FPVGrowerSettingsCustomization::MakeInstance()
 
 void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
-	// ---- Gather GrowerParams children and build the hide/section lists dynamically ----
+	// ---- Build the root-children list -----------------------------------------------
 	//
-	// This single pass over the GrowerParams struct members drives everything:
-	//   - Categories to suppress in the default auto-layout (HideCategory + HideProperty)
-	//   - The ordered, deduplicated list of toggle sections for the button bar
-	//
-	// Adding a new UPROPERTY to FPVGrowerParams with a new Category value will
-	// automatically create a new toggle button and show/hide that property correctly
-	// without any changes here.
+	// For UPVGrowerSettings the root children are the members of the GrowerParams struct.
+	// For UPVGrowerBaseSettings and its derived classes (Phyllotaxy, Branching, etc.)
+	// there is no GrowerParams wrapper, so we iterate the class's own editable properties
+	// directly (ExcludeSuper — base-class concerns like Preset are handled separately).
+	// Both cases are then handled identically by the two passes below.
 
-	TSharedRef<IPropertyHandle> GrowerParamsHandle =
-		DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UPVGrowerSettings, GrowerParams));
-	DetailBuilder.HideProperty(GrowerParamsHandle);
+	TArray<TSharedPtr<IPropertyHandle>> RootChildren;
 
-	uint32 NumGrowerChildren = 0;
-	GrowerParamsHandle->GetNumChildren(NumGrowerChildren);
+	{
+		TSharedRef<IPropertyHandle> GrowerParamsHandle =
+			DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UPVGrowerSettings, GrowerParams));
+
+		if (GrowerParamsHandle->IsValidHandle())
+		{
+			// UPVGrowerSettings path: unwrap the GrowerParams struct.
+			DetailBuilder.HideProperty(GrowerParamsHandle);
+			uint32 Num = 0;
+			GrowerParamsHandle->GetNumChildren(Num);
+			for (uint32 i = 0; i < Num; ++i)
+				RootChildren.Add(GrowerParamsHandle->GetChildHandle(i));
+		}
+		else
+		{
+			// UPVGrowerBaseSettings path: iterate the class's own editable properties.
+			// ExcludeSuper is intentional — Preset and PickFrom from UPVGrowerBaseSettings
+			// are handled by the dedicated Preset section below.
+			TArray<TWeakObjectPtr<UObject>> TempObjects;
+			DetailBuilder.GetObjectsBeingCustomized(TempObjects);
+			if (TempObjects.IsValidIndex(0) && TempObjects[0].IsValid())
+			{
+				UClass* Class = TempObjects[0]->GetClass();
+				for (TFieldIterator<FProperty> PropIt(Class, EFieldIteratorFlags::ExcludeSuper); PropIt; ++PropIt)
+				{
+					FProperty* Prop = *PropIt;
+					if (!Prop->HasAnyPropertyFlags(CPF_Edit)) continue;
+					TSharedRef<IPropertyHandle> Handle = DetailBuilder.GetProperty(Prop->GetFName(), Class);
+					if (Handle->IsValidHandle())
+						RootChildren.Add(Handle);
+				}
+			}
+		}
+	}
 
 	TArray<FString> DiscoveredSections; // ordered, deduplicated top-level category names
 
-	for (uint32 i = 0; i < NumGrowerChildren; ++i)
+	// ---- First pass: hide auto-layout entries and discover toggle sections ----
+
+	for (const TSharedPtr<IPropertyHandle>& Child : RootChildren)
 	{
-		TSharedPtr<IPropertyHandle> Child = GrowerParamsHandle->GetChildHandle(i);
 		if (!Child.IsValid())
 		{
 			continue;
@@ -161,16 +192,55 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 		const FString TopLevel = GetTopLevelCategory(Category);
 		DetailBuilder.HideCategory(FName(*TopLevel));
 
-		// Basic properties are always visible — no toggle button for them.
-		if (TopLevel != TEXT("Basic"))
-		{
-			DiscoveredSections.AddUnique(Category);
-		}
-
 		// Recurse one level for ShowOnlyInnerProperties sub-structs so their inlined
 		// children are also suppressed in the auto-layout.
 		uint32 NumSubChildren = 0;
 		Child->GetNumChildren(NumSubChildren);
+
+		// Inner-category grouping applies when the parent uses a pipe-category
+		// (e.g. "Phyllotaxy | Trunk") OR when any sub-child carries its own
+		// Category metadata (e.g. plain Category = "Growth").
+		bool bUseInnerCategoryGrouping = Category.Contains(TEXT("|"));
+		if (!bUseInnerCategoryGrouping)
+		{
+			for (uint32 j = 0; j < NumSubChildren; ++j)
+			{
+				TSharedPtr<IPropertyHandle> SubChild = Child->GetChildHandle(j);
+				const FProperty* SubProp = SubChild.IsValid() ? SubChild->GetProperty() : nullptr;
+				if (SubProp && !SubProp->GetMetaData(TEXT("Category")).IsEmpty())
+				{
+					bUseInnerCategoryGrouping = true;
+					break;
+				}
+			}
+		}
+
+		// Basic and Preset properties are handled elsewhere — no toggle button for them.
+		// Properties marked InnerCategoryToggle get one toggle per inner category
+		// instead of a single top-level toggle for the whole struct.
+		if (TopLevel != TEXT("Basic") && TopLevel != TEXT("Preset"))
+		{
+			if (bUseInnerCategoryGrouping && Prop->HasMetaData(TEXT("InnerCategoryToggle")))
+			{
+				for (uint32 j = 0; j < NumSubChildren; ++j)
+				{
+					TSharedPtr<IPropertyHandle> SubChild = Child->GetChildHandle(j);
+					if (!SubChild.IsValid()) continue;
+					const FProperty* SubProp = SubChild->GetProperty();
+					if (SubProp)
+					{
+						const FString InnerCat = SubProp->GetMetaData(TEXT("Category"));
+						if (!InnerCat.IsEmpty())
+							DiscoveredSections.AddUnique(InnerCat);
+					}
+				}
+			}
+			else
+			{
+				DiscoveredSections.AddUnique(TopLevel);
+			}
+		}
+
 		for (uint32 j = 0; j < NumSubChildren; ++j)
 		{
 			TSharedPtr<IPropertyHandle> SubChild = Child->GetChildHandle(j);
@@ -189,24 +259,43 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 				}
 			}
 
-			// Children whose parent category uses a pipe-subcategory path (e.g.
-			// "Senesence | Age Senescence") have ShowOnlyInnerProperties and the same
-			// category as the parent, so their sub-children get promoted directly into
-			// the auto-layout.  Hide them here; AddProperty below overrides HideProperty
-			// for explicit additions.
-			if (Category.Contains(TEXT("|")))
+			// Hide sub-children so the auto-layout does not promote them.
+			// Applies for pipe-categories and plain categories with inner grouping.
+			if (bUseInnerCategoryGrouping)
 			{
 				DetailBuilder.HideProperty(SubChild.ToSharedRef());
+
+				// Also hide grandchildren to prevent nested ShowOnlyInnerProperties structs
+				// (e.g. FPVGrowerSettingsTargetInfo.bTrunk/bBranch, Category="Target") from
+				// being promoted into the auto-layout and appearing as duplicate rows.
+				uint32 NumGrandChildren = 0;
+				SubChild->GetNumChildren(NumGrandChildren);
+				for (uint32 k = 0; k < NumGrandChildren; ++k)
+				{
+					TSharedPtr<IPropertyHandle> GrandChild = SubChild->GetChildHandle(k);
+					if (!GrandChild.IsValid()) continue;
+					DetailBuilder.HideProperty(GrandChild.ToSharedRef());
+					const FProperty* GrandProp = GrandChild->GetProperty();
+					if (GrandProp)
+					{
+						const FString GrandCat = GrandProp->GetMetaData(TEXT("Category"));
+						if (!GrandCat.IsEmpty())
+							DetailBuilder.HideCategory(FName(*GrandCat));
+					}
+				}
 			}
 		}
 	}
 
-	// Preset is a UPVGrowerSettings property (not part of GrowerParams) so hide it
-	// separately and add "Preset" as the first section manually.
+	// Preset: hide it from auto-layout and add it explicitly in the Preset section.
+	// Using FName("Preset") works for both UPVGrowerSettings and UPVGrowerBaseSettings.
 	TSharedRef<IPropertyHandle> PresetHandle =
-		DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UPVGrowerSettings, Preset));
+		DetailBuilder.GetProperty(FName("Preset"));
 	DetailBuilder.HideCategory(TEXT("Preset"));
-	DetailBuilder.HideProperty(PresetHandle);
+	if (PresetHandle->IsValidHandle())
+	{
+		DetailBuilder.HideProperty(PresetHandle);
+	}
 
 	// Ensure ActiveSection is still valid after a potential schema change.
 	if (ActiveSection != TEXT("All") && ActiveSection != TEXT("Preset") && !DiscoveredSections.Contains(ActiveSection) && ActiveSection != TEXT("Basic"))
@@ -233,7 +322,7 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 	];
 
 	// Build toggle button bar from the discovered sections.
-	// "Preset" is prepended as it is a fixed UPVGrowerSettings concern.
+	// "Preset" is prepended as it is a fixed concern for all grower settings nodes.
 	TSharedRef<SWrapBox> ButtonBar = SNew(SWrapBox).UseAllottedSize(true);
 
 	TWeakPtr<SWidget> WeakButtonBar = ButtonBar;
@@ -291,9 +380,12 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 				? EVisibility::Visible : EVisibility::Collapsed;
 		});
 
-		SettingsCategory.AddProperty(PresetHandle)
-			.ShouldAutoExpand(true)
-			.Visibility(PresetVis);
+		if (PresetHandle->IsValidHandle())
+		{
+			SettingsCategory.AddProperty(PresetHandle)
+				.ShouldAutoExpand(true)
+				.Visibility(PresetVis);
+		}
 
 		TArray<TWeakObjectPtr<UObject>> SelectedObjects;
 		DetailBuilder.GetObjectsBeingCustomized(SelectedObjects);
@@ -343,14 +435,13 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 		];
 	}
 
-	// ---- GrowerParams section content ----
+	// ---- Section content ----
 	//
 	// Every child is added with a Visibility binding so switching sections only
 	// requires Slate to re-evaluate the attribute — no panel rebuild needed.
 
-	for (uint32 i = 0; i < NumGrowerChildren; ++i)
+	for (const TSharedPtr<IPropertyHandle>& ChildHandle : RootChildren)
 	{
-		TSharedPtr<IPropertyHandle> ChildHandle = GrowerParamsHandle->GetChildHandle(i);
 		if (!ChildHandle.IsValid())
 		{
 			continue;
@@ -378,26 +469,131 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 			continue;
 		}
 
-		auto VisAttr = MakeAttributeLambda([Category]() -> EVisibility
+		// Preset properties are shown via the dedicated Preset section above.
+		if (TopLevel == TEXT("Preset"))
 		{
-			return (Category == ActiveSection || ActiveSection == TEXT("All"))
+			continue;
+		}
+
+		auto VisAttr = MakeAttributeLambda([TopLevel]() -> EVisibility
+		{
+			return (TopLevel == ActiveSection || ActiveSection == TEXT("All"))
 				? EVisibility::Visible : EVisibility::Collapsed;
 		});
 
-		if (Category.Contains(TEXT("|")))
+		// Inner-category grouping: pipe-categories always qualify; for plain
+		// categories (e.g. "Growth") check whether sub-children have their own Category.
+		bool bGroupByInnerCategory = Category.Contains(TEXT("|"));
+		if (!bGroupByInnerCategory)
 		{
-			// Pipe-subcategory child (e.g. AgeSenescence, LightSenescence):
-			// sub-children were hidden above — re-add them individually so they
-			// appear as flat rows in the active section.
+			uint32 NumSubs = 0;
+			ChildHandle->GetNumChildren(NumSubs);
+			for (uint32 k = 0; k < NumSubs && !bGroupByInnerCategory; ++k)
+			{
+				TSharedPtr<IPropertyHandle> Sub = ChildHandle->GetChildHandle(k);
+				const FProperty* SubProp = Sub.IsValid() ? Sub->GetProperty() : nullptr;
+				if (SubProp && !SubProp->GetMetaData(TEXT("Category")).IsEmpty())
+					bGroupByInnerCategory = true;
+			}
+		}
+		if (bGroupByInnerCategory)
+		{
+			// For pipe-categories the suffix is the part after "|" (e.g. "Trunk").
+			// For plain categories (e.g. "Growth") the suffix is empty so group
+			// headers show just the inner category name.
+			const FString SubCategorySuffix = Category.Contains(TEXT("|"))
+				? GetSectionLabel(Category) : FString();
+
+			// Collect sub-children in declaration order, grouped by their own category.
+			TArray<FString> CategoryOrder;
+			TMap<FString, TArray<TSharedPtr<IPropertyHandle>>> SubCategoryMap;
+
 			uint32 NumSubChildren = 0;
 			ChildHandle->GetNumChildren(NumSubChildren);
 			for (uint32 j = 0; j < NumSubChildren; ++j)
 			{
 				TSharedPtr<IPropertyHandle> SubChild = ChildHandle->GetChildHandle(j);
-				if (SubChild.IsValid())
+				if (!SubChild.IsValid()) continue;
+
+				const FProperty* SubProp = SubChild->GetProperty();
+				const FString InnerCat = SubProp ? SubProp->GetMetaData(TEXT("Category")) : FString();
+
+				if (!SubCategoryMap.Contains(InnerCat))
 				{
-					SettingsCategory.AddProperty(SubChild.ToSharedRef())
-						.Visibility(VisAttr);
+					CategoryOrder.Add(InnerCat);
+				}
+				SubCategoryMap.FindOrAdd(InnerCat).Add(SubChild);
+			}
+
+			// Create one labelled, expanded group per inner category.
+			for (const FString& InnerCat : CategoryOrder)
+			{
+				// When SubCategorySuffix is empty (plain-category case), the group
+				// header is just the inner category name.  Skip uncategorised children.
+				const FString GroupName = SubCategorySuffix.IsEmpty()
+					? InnerCat
+					: (InnerCat.IsEmpty()
+						? SubCategorySuffix
+						: FString::Printf(TEXT("%s %s"), *InnerCat, *SubCategorySuffix));
+				if (GroupName.IsEmpty()) continue;
+
+				// FName must not contain '|' — UE parses it as a category hierarchy separator,
+				// producing empty outer headers. Use a sanitized identifier; display text keeps '|'.
+				const FString GroupFName = GroupName.Replace(TEXT(" | "), TEXT("_")).Replace(TEXT("|"), TEXT("_")).Replace(TEXT(" "), TEXT("_"));
+				IDetailGroup& Group = SettingsCategory.AddGroup(
+					FName(*GroupFName), FText::FromString(GroupName),
+					/*bForAdvanced=*/false, /*bStartExpanded=*/true);
+
+				// InnerCategoryToggle: each inner category has its own toggle button,
+				// so visibility is keyed on InnerCat rather than TopLevel.
+				const bool bInnerCategoryToggle = Prop && Prop->HasMetaData(TEXT("InnerCategoryToggle"));
+				TAttribute<EVisibility> GroupVisAttr = bInnerCategoryToggle
+					? MakeAttributeLambda([InnerCat]() -> EVisibility
+					  {
+						  return (InnerCat == ActiveSection || ActiveSection == TEXT("All"))
+							  ? EVisibility::Visible : EVisibility::Collapsed;
+					  })
+					: VisAttr;
+
+				// Set header label and hide the header when its section is not active.
+				// NOTE: once HeaderRow() is called the FText passed to AddGroup is ignored —
+				// we must supply the label ourselves, otherwise the header renders empty.
+				Group.HeaderRow()
+					.Visibility(GroupVisAttr)
+					.NameContent()
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(GroupName))
+						.Font(IDetailLayoutBuilder::GetDetailFontBold())
+					];
+
+				for (TSharedPtr<IPropertyHandle>& PropHandle : SubCategoryMap[InnerCat])
+				{
+					// If the sub-property uses ShowOnlyInnerProperties, AddPropertyRow renders
+					// it as a single collapsed struct row and ignores the meta.  Detect this and
+					// add its children individually so they appear as editable rows in the group.
+					const FProperty* SubHandleProp = PropHandle->GetProperty();
+					const bool bShowOnlyInner = SubHandleProp
+						&& SubHandleProp->HasMetaData(TEXT("ShowOnlyInnerProperties"));
+					if (bShowOnlyInner)
+					{
+						uint32 NumInner = 0;
+						PropHandle->GetNumChildren(NumInner);
+						for (uint32 k = 0; k < NumInner; ++k)
+						{
+							TSharedPtr<IPropertyHandle> InnerHandle = PropHandle->GetChildHandle(k);
+							if (InnerHandle.IsValid())
+							{
+								Group.AddPropertyRow(InnerHandle.ToSharedRef())
+									.Visibility(GroupVisAttr);
+							}
+						}
+					}
+					else
+					{
+						Group.AddPropertyRow(PropHandle.ToSharedRef())
+							.Visibility(GroupVisAttr);
+					}
 				}
 			}
 		}

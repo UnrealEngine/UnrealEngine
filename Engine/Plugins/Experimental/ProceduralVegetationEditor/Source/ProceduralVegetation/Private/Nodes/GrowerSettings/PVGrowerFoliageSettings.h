@@ -5,17 +5,17 @@
 #include "PVGrowerBaseSettings.h"
 #include "DataTypes/PVGrowerParams.h"
 #include "Implementations/PVGravity.h"
-#include "PVGrowerLeafGrowthSettings.generated.h"
+#include "PVGrowerFoliageSettings.generated.h"
 
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVGrowerLeafGrowthSettings : public UPVGrowerBaseSettings
+class UPVGrowerFoliageSettings : public UPVGrowerBaseSettings
 {
 	GENERATED_BODY()
 
 public:
 #if WITH_EDITOR
-	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GrowerLeafGrowthSettings")); }
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GrowerFoliageSettings")); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Yellow; }
@@ -31,11 +31,11 @@ protected:
 
 public:
 
-	UPROPERTY(EditAnywhere, Category="LeafSettings", meta=(ShowOnlyInnerProperties, PCG_Overridable))
-	FPVLeafGrowthParams Params;
+	UPROPERTY(EditAnywhere, Category="Foliage Settings", meta=(ShowOnlyInnerProperties, PCG_Overridable, InnerCategoryToggle))
+	FPVFoliageParams Params;
 };
 
-class FPVGrowerLeafGrowthElement : public FPVBaseElement
+class FPVGrowerFoliageElement : public FPVBaseElement
 {
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;

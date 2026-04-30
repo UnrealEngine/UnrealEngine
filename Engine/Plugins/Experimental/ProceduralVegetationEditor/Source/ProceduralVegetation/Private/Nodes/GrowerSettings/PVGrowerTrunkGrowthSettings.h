@@ -13,7 +13,7 @@ class UPVGrowerTrunkGrowthSettings : public UPVGrowerBaseSettings
 
 public:
 #if WITH_EDITOR
-	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GrowerTrunkGrowthSettings")); }
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GrowerGrowthSettings")); }
 	virtual FText GetDefaultNodeTitle() const override;
 #endif
 
@@ -24,7 +24,7 @@ protected:
 
 public:
 
-	UPROPERTY(EditAnywhere, Category="TrunkGrowthSettings", meta=(ShowOnlyInnerProperties, PCG_Overridable))
+	UPROPERTY(EditAnywhere, Category="TrunkGrowthSettings", meta=(ShowOnlyInnerProperties, PCG_Overridable, InnerCategoryToggle))
 	FPVTrunkGrowthParams Params;
 };
 
