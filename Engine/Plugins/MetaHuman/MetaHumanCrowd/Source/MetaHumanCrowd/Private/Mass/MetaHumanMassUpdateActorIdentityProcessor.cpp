@@ -44,7 +44,7 @@ void UMetaHumanMassUpdateActorIdentityProcessor::Execute(FMassEntityManager& Ent
 				const uint32 MHIIndex = IdentityFragmentList[EntityIt].AppearanceIndex;
 				if (MHIIndex != INDEX_NONE)
 				{
-					UMetaHumanCharacterInstance* Instance = MHRepresentationSubsystem.GetMetaHumanInstanceByAppearanceId(MHIIndex);
+					UMetaHumanInstance* Instance = MHRepresentationSubsystem.GetMetaHumanInstanceByAppearanceId(MHIIndex);
 					IMetaHumanCharacterActorInterface::Execute_SetCharacterInstance(EntityActor, Instance);
 				}
 			}

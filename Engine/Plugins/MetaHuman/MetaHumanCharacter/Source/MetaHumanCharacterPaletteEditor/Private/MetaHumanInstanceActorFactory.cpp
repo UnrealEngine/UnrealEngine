@@ -4,7 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "MetaHumanCharacterActorInterface.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCollectionPipeline.h"
@@ -21,7 +21,7 @@ UMetaHumanInstanceActorFactory::UMetaHumanInstanceActorFactory(const FObjectInit
 UClass* UMetaHumanInstanceActorFactory::GetDefaultActorClass(const FAssetData& AssetData)
 {
 	UMetaHumanCollection* Collection = nullptr;
-	if (UMetaHumanCharacterInstance* CharacterInstance = Cast<UMetaHumanCharacterInstance>(AssetData.GetAsset()))
+	if (UMetaHumanInstance* CharacterInstance = Cast<UMetaHumanInstance>(AssetData.GetAsset()))
 	{
 		Collection = CharacterInstance->GetMetaHumanCollection();
 	}
@@ -43,8 +43,8 @@ void UMetaHumanInstanceActorFactory::PostSpawnActor(UObject* Asset, AActor* NewA
 
 	check(NewActor->Implements<UMetaHumanCharacterActorInterface>());
 
-	// If CanCreateActorFrom returned true, this asset must be a valid Character Instance
-	UMetaHumanCharacterInstance* CharacterInstance = CastChecked<UMetaHumanCharacterInstance>(Asset);
+	// If CanCreateActorFrom returned true, this asset must be a valid Instance
+	UMetaHumanInstance* CharacterInstance = CastChecked<UMetaHumanInstance>(Asset);
 
 	IMetaHumanCharacterActorInterface::Execute_SetCharacterInstance(NewActor, CharacterInstance);
 }
@@ -63,7 +63,7 @@ bool UMetaHumanInstanceActorFactory::CanCreateActorFrom(const FAssetData& AssetD
 	}
 
 	UMetaHumanCollection* Collection = nullptr;
-	if (UMetaHumanCharacterInstance* CharacterInstance = Cast<UMetaHumanCharacterInstance>(AssetData.GetAsset()))
+	if (UMetaHumanInstance* CharacterInstance = Cast<UMetaHumanInstance>(AssetData.GetAsset()))
 	{
 		Collection = CharacterInstance->GetMetaHumanCollection();
 	}

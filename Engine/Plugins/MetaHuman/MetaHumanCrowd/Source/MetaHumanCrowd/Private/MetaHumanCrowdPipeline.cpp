@@ -7,7 +7,7 @@
 #include "Item/MetaHumanCrowdHeadPipeline.h"
 #include "Item/MetaHumanCrowdOutfitPipeline.h"
 #include "MetaHumanCharacter.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCrowdLog.h"
@@ -218,7 +218,7 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 
 	// Head
 	FMetaHumanPaletteItemKey HeadItemKey;
-	if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(Params.SlotSelections, HeadSlotName, HeadItemKey))
+	if (UMetaHumanInstance::TryGetAnySlotSelection(Params.SlotSelections, HeadSlotName, HeadItemKey))
 	{
 		const FMetaHumanPaletteItemPath HeadItemPath(HeadItemKey);
 		const FMetaHumanPipelineBuiltData* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.View().Find(HeadItemPath);
@@ -237,7 +237,7 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 
 	// Body
 	FMetaHumanPaletteItemKey BodyItemKey;
-	if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(Params.SlotSelections, BodySlotName, BodyItemKey))
+	if (UMetaHumanInstance::TryGetAnySlotSelection(Params.SlotSelections, BodySlotName, BodyItemKey))
 	{
 		const FMetaHumanPaletteItemPath BodyItemPath(BodyItemKey);
 		const FMetaHumanPipelineBuiltData* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.View().Find(BodyItemPath);
@@ -431,27 +431,27 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 	{
 		FMetaHumanPaletteItemKey GroomItemKey;
 
-		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(Params.SlotSelections, UE::MetaHuman::CharacterPipelineSlots::Hair, GroomItemKey))
+		if (UMetaHumanInstance::TryGetAnySlotSelection(Params.SlotSelections, UE::MetaHuman::CharacterPipelineSlots::Hair, GroomItemKey))
 		{
 			AssembleGroomSlot(GroomItemKey);
 		}
 
-		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(Params.SlotSelections, UE::MetaHuman::CharacterPipelineSlots::Eyebrows, GroomItemKey))
+		if (UMetaHumanInstance::TryGetAnySlotSelection(Params.SlotSelections, UE::MetaHuman::CharacterPipelineSlots::Eyebrows, GroomItemKey))
 		{
 			AssembleGroomSlot(GroomItemKey);
 		}
 
-		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(Params.SlotSelections, UE::MetaHuman::CharacterPipelineSlots::Eyelashes, GroomItemKey))
+		if (UMetaHumanInstance::TryGetAnySlotSelection(Params.SlotSelections, UE::MetaHuman::CharacterPipelineSlots::Eyelashes, GroomItemKey))
 		{
 			AssembleGroomSlot(GroomItemKey);
 		}
 
-		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(Params.SlotSelections, UE::MetaHuman::CharacterPipelineSlots::Beard, GroomItemKey))
+		if (UMetaHumanInstance::TryGetAnySlotSelection(Params.SlotSelections, UE::MetaHuman::CharacterPipelineSlots::Beard, GroomItemKey))
 		{
 			AssembleGroomSlot(GroomItemKey);
 		}
 
-		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(Params.SlotSelections, UE::MetaHuman::CharacterPipelineSlots::Mustache, GroomItemKey))
+		if (UMetaHumanInstance::TryGetAnySlotSelection(Params.SlotSelections, UE::MetaHuman::CharacterPipelineSlots::Mustache, GroomItemKey))
 		{
 			AssembleGroomSlot(GroomItemKey);
 		}
@@ -473,8 +473,8 @@ bool UMetaHumanCrowdPipeline::AreSlotSelectionsAllowed(
 	// If a head and body are selected, find out if the body is specified in the head's CompatibleBody property
 	FMetaHumanPaletteItemKey HeadItemKey;
 	FMetaHumanPaletteItemKey BodyItemKey;
-	if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(SlotSelections, HeadSlotName, HeadItemKey)
-		&& UMetaHumanCharacterInstance::TryGetAnySlotSelection(SlotSelections, BodySlotName, BodyItemKey))
+	if (UMetaHumanInstance::TryGetAnySlotSelection(SlotSelections, HeadSlotName, HeadItemKey)
+		&& UMetaHumanInstance::TryGetAnySlotSelection(SlotSelections, BodySlotName, BodyItemKey))
 	{
 		if (const FMetaHumanPipelineBuiltData* BuildOutputForSlot = Collection->GetBuiltData().PaletteBuiltData.ItemBuiltData.View().Find(FMetaHumanPaletteItemPath(HeadItemKey)))
 		{

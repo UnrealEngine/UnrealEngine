@@ -2,7 +2,7 @@
 
 #include "PaletteEditor/MetaHumanCharacterPaletteAssetEditor.h"
 #include "PaletteEditor/MetaHumanCharacterPaletteEditorToolkit.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCollection.h"
 
 void UMetaHumanCharacterPaletteAssetEditor::GetObjectsToEdit(TArray<UObject*>& OutObjectsToEdit)
@@ -32,7 +32,7 @@ void UMetaHumanCharacterPaletteAssetEditor::SetObjectToEdit(UMetaHumanCollection
 	bIsCollectionEditable = true;
 }
 
-void UMetaHumanCharacterPaletteAssetEditor::SetObjectToEdit(UMetaHumanCharacterInstance* InObject)
+void UMetaHumanCharacterPaletteAssetEditor::SetObjectToEdit(UMetaHumanInstance* InObject)
 {
 	check(InObject);
 

@@ -3,7 +3,7 @@
 #include "MetaHumanDefaultEditorPipeline.h"
 
 #include "MetaHumanCharacterActorInterface.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanSDKEditor.h"
 #include "MetaHumanDefaultPipeline.h"
 
@@ -60,7 +60,7 @@ UBlueprint* UMetaHumanDefaultEditorPipeline::WriteActorBlueprint(const FWriteBlu
 		});
 }
 
-bool UMetaHumanDefaultEditorPipeline::UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const
+bool UMetaHumanDefaultEditorPipeline::UpdateActorBlueprint(const UMetaHumanInstance* InCharacterInstance, UBlueprint* InBlueprint) const
 {
 	// Note that this will only work for TObjectPtr properties, not TSoftObjectPtr, etc.
 	// 
@@ -71,7 +71,7 @@ bool UMetaHumanDefaultEditorPipeline::UpdateActorBlueprint(const UMetaHumanChara
 
 		if (CharacterProperty->GetObjectPropertyValue(PropertyAddress) != InCharacterInstance)
 		{
-			CharacterProperty->SetObjectPropertyValue(PropertyAddress, const_cast<UMetaHumanCharacterInstance*>(InCharacterInstance));
+			CharacterProperty->SetObjectPropertyValue(PropertyAddress, const_cast<UMetaHumanInstance*>(InCharacterInstance));
 
 			const FBPCompileRequest Request(InBlueprint, EBlueprintCompileOptions::None, nullptr);
 			FBlueprintCompilationManager::CompileSynchronously(Request);

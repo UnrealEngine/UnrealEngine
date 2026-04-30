@@ -145,7 +145,7 @@ public:
 	 * Unpacks any assets generated during Assembly and contained in the Instance itself.
 	 */
 	virtual bool TryUnpackInstanceAssets(
-		TNotNull<UMetaHumanCharacterInstance*> Instance,
+		TNotNull<UMetaHumanInstance*> Instance,
 		FInstancedStruct& AssemblyOutput,
 		TArray<FMetaHumanGeneratedAssetMetadata>& AssemblyAssetMetadata,
 		const FString& TargetFolder) const
@@ -158,7 +158,7 @@ public:
 	UE_API virtual TNotNull<const UMetaHumanCharacterPipeline*> GetRuntimeCharacterPipeline() const override;
 
 	/**
-	 * Returns an actor class that supports Character Instances targeting this pipeline.
+	 * Returns an actor class that supports Instances targeting this pipeline.
 	 * 
 	 * This actor type will be used in the Character editor viewport.
 	 *
@@ -206,13 +206,13 @@ public:
 	UE_API virtual UBlueprint* WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const;
 	
 	/**
-	 * Updates the given blueprint asset with the given character instance.
+	 * Updates the given blueprint asset with the given instance.
 	 * 
 	 * In the implementation, user can add components to the blueprint or reconfigure
 	 * it depending on the parameters (e.g. legacy, export quality etc.).
 	 */
 	UE_API virtual bool UpdateActorBlueprint(
-		const UMetaHumanCharacterInstance* InCharacterInstance,
+		const UMetaHumanInstance* InCharacterInstance,
 		UBlueprint* InBlueprint) const;
 #endif // WITH_EDITOR
 };

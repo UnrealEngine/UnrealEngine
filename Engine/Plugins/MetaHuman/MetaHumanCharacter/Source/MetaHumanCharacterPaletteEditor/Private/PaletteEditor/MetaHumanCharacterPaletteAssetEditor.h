@@ -6,7 +6,7 @@
 
 #include "MetaHumanCharacterPaletteAssetEditor.generated.h"
 
-class UMetaHumanCharacterInstance;
+class UMetaHumanInstance;
 class UMetaHumanCollection;
 
 /**
@@ -29,7 +29,7 @@ public:
 		return Collection;
 	}
 
-	UMetaHumanCharacterInstance* GetMetaHumanInstance() const
+	UMetaHumanInstance* GetMetaHumanInstance() const
 	{
 		return Instance;
 	}
@@ -42,14 +42,14 @@ public:
 	/** The Collection is the object being edited. Instance will be the Collection's default instance. */
 	void SetObjectToEdit(UMetaHumanCollection* InObject);
 	/** The Instance is the object being edited. Its Collection will be accessible but not editable. */
-	void SetObjectToEdit(UMetaHumanCharacterInstance* InObject);
+	void SetObjectToEdit(UMetaHumanInstance* InObject);
 
 private:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCollection> Collection;
 
 	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacterInstance> Instance;
+	TObjectPtr<UMetaHumanInstance> Instance;
 
 	bool bIsCollectionEditable;
 };

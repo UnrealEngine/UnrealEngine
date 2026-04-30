@@ -4,7 +4,7 @@
 
 #include "Engine/World.h"
 #include "Engine/SkeletalMesh.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCrowdPipeline.h"
 #include "MetaHumanDefaultPipelineBase.h"
 #include "MassRepresentationFragments.h"
@@ -62,7 +62,7 @@ FSkinnedMeshInstanceVisualizationDescHandle UMetaHumanMassRepresentationSubsyste
 	return InstanceRegistryData.InstanceRepresentations[AppearanceId].DescHandle;
 }
 
-UMetaHumanCharacterInstance* UMetaHumanMassRepresentationSubsystem::GetMetaHumanInstanceByAppearanceId(uint32 AppearanceId) const
+UMetaHumanInstance* UMetaHumanMassRepresentationSubsystem::GetMetaHumanInstanceByAppearanceId(uint32 AppearanceId) const
 {
 	check(AppearanceId < static_cast<uint32>(InstanceRegistryData.InstanceRepresentations.Num()));
 	check(InstanceRegistryData.InstanceRepresentations[AppearanceId].SourceInstance.IsValid());
@@ -91,10 +91,10 @@ TConstArrayView<FName> UMetaHumanMassRepresentationSubsystem::GetMeshRolesForDes
 
 #endif // !UE_BUILD_SHIPPING
 
-TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanceRegistry(const TArray<UMetaHumanCharacterInstance*>& InstanceData, TArray<TObjectPtr<UMaterialInterface>> HeadMaterialOverrides)
+TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanceRegistry(const TArray<UMetaHumanInstance*>& InstanceData, TArray<TObjectPtr<UMaterialInterface>> HeadMaterialOverrides)
 {
 	TArray<uint32> UsedIds;
-	for (UMetaHumanCharacterInstance* Instance : InstanceData)
+	for (UMetaHumanInstance* Instance : InstanceData)
 	{
 		if (!IsValid(Instance))
 		{

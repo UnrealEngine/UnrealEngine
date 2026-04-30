@@ -5,7 +5,7 @@
 #include "Editor/EditorEngine.h"
 #include "InteractiveToolManager.h"
 #include "MetaHumanCharacter.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorSubsystem.h"

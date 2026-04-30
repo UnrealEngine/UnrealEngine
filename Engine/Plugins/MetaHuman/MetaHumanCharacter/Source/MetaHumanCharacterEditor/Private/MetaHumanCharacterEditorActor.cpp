@@ -121,7 +121,7 @@ void AMetaHumanCharacterEditorActor::ResetAnimation()
 }
 
 void AMetaHumanCharacterEditorActor::InitializeMetaHumanCharacterEditorActor(
-	TNotNull<const UMetaHumanCharacterInstance*> InCharacterInstance,
+	TNotNull<const UMetaHumanInstance*> InCharacterInstance,
 	TNotNull<UMetaHumanCharacter*> InCharacter,
 	TNotNull<USkeletalMesh*> InFaceMesh,
 	TNotNull<USkeletalMesh*> InBodyMesh,

@@ -5,7 +5,7 @@
 #include "Item/MetaHumanGroomPipeline.h"
 #include "Item/MetaHumanSkeletalMeshPipeline.h"
 #include "Item/MetaHumanOutfitPipeline.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanSDKEditor.h"
 #include "MetaHumanDefaultPipelineLegacy.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
@@ -246,7 +246,7 @@ UBlueprint* UMetaHumanDefaultEditorPipelineLegacy::WriteActorBlueprint(const FWr
 		});
 }
 
-bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const
+bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHumanInstance* InCharacterInstance, UBlueprint* InBlueprint) const
 {
 	using namespace UE::MetaHuman::Private;
 
