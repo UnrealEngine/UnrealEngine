@@ -6,7 +6,7 @@
 	"Description": "Expression-based dynamic prioritization of IoStore I/O requests during streaming.",
 	"Category": "IO",
 	"CreatedBy": "Epic Games, Inc.",
-	"EnabledByDefault": true,
+	"EnabledByDefault": false,
 	"CanContainContent": false,
 	"IsBetaVersion": true,
 	"Modules": [
