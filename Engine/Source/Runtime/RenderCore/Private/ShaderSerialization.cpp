@@ -158,7 +158,9 @@ void FShaderCacheLoadContext::Reset(FSharedBuffer InShaderObjectData, TArrayView
 
 void FShaderCacheLoadContext::SerializeCode(FShaderCodeResource& Resource, int32 Index)
 {
-	Resource.PopulateFromComposite(ShaderCode[Index], MoveTemp(ShaderSymbolFiles[Index]));
+	// intentional copy of ShaderSymbolFiles; PopulateFromComposite moves this array into the result resource
+	// (source array needs to remain intact as it's coming directly from the cached data)
+	Resource.PopulateFromComposite(ShaderCode[Index], ShaderSymbolFiles[Index]);
 }
 
 void FShaderCacheLoadContext::Reuse()
