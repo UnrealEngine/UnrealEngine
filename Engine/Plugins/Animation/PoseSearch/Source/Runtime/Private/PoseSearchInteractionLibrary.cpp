@@ -201,11 +201,10 @@ void UPoseSearchInteractionLibrary::MotionMatchMulti(
 	FMemMark Mark(FMemStack::Get());
 
 	typedef TSet<FRole, DefaultKeyFuncs<FRole>, TInlineSetAllocator<PreallocatedRolesNum, TMemStackSetAllocator<>>> FRoleSet;
-	typedef TSet<const UPoseSearchDatabase*, DefaultKeyFuncs<const UPoseSearchDatabase*>, TInlineSetAllocator<32, TMemStackSetAllocator<>>> FDatabaseSet;
 	typedef TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<32, TMemStackSetAllocator<>>> FAnimContextSet;
 	typedef TPair<const UObject*, FRole> FRoledAnimContext;
 
-	FDatabaseSet UniqueDatabases;
+	TSet<const UPoseSearchDatabase*, DefaultKeyFuncs<const UPoseSearchDatabase*>, TInlineSetAllocator<32, TMemStackSetAllocator<>>> UniqueDatabases;
 	FAnimContextSet UniqueAnimContexts;
 	FRoleSet DatabaseRoles;
 	FRoleSet UniqueRoles;
