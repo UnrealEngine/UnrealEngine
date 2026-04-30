@@ -7,7 +7,7 @@
 #include "Helpers/PVHormoneDistributionHelper.h"
 #include "Helpers/PVParametricDistributionHelper.h"
 
-struct FPVFoliageDistributionConditions;
+struct FPVDistributionConditionParams;
 
 using namespace PV::ParametricDistributionHelper;
 using namespace PV::HormoneDistributionHelper;
@@ -21,9 +21,9 @@ struct FPVFoliage
 		const FHormoneSettings::FScaleSettings& ScaleSettings,
 		const FHormoneSettings::FAxilSettings& AxilSettings,
 		const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
-		const FPVFoliageDistributionVectorSettings& VectorSettings,
+		const FPVDistributionVectorParams& VectorSettings,
 		const int32 RandomSeed,
-		const FPVFoliageDistributionConditions& DistributionConditions);
+		const FPVDistributionConditionParams& DistributionConditions);
 
 	static void DistributeFoliageWithParametricSettings(
 		FManagedArrayCollection& OutCollection,
@@ -32,7 +32,7 @@ struct FPVFoliage
 		const FParametricSettings::FPhyllotaxySettings& PhyllotaxySettings,
 		const FParametricSettings::FAngleSettings& AngleSettings,
 		const FParametricSettings::FScaleSettings& ScaleSettings,
-		const FPVFoliageDistributionVectorSettings& VectorSettings,
+		const FPVDistributionVectorParams& VectorSettings,
 		const int32 RandomSeed,
-		const FPVFoliageDistributionConditions& DistributionConditions);
+		const FPVDistributionConditionParams& DistributionConditions);
 };

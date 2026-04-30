@@ -11,7 +11,7 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
-#include "Helpers/PVFoliageHelper.h"
+#include "Helpers/PVDistributionHelper.h"
 
 #define LOCTEXT_NAMESPACE "PVGrafterPaletteSettings"
 

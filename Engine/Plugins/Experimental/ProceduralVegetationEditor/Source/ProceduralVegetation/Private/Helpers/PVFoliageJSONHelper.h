@@ -5,15 +5,14 @@
 #include "Facades/PVFoliageConditionFacade.h"
 #include "Templates/SharedPointer.h"
 
-struct FPVFoliageDistributionConditionSettings;
-enum class EFoliageDistributionCondition : uint8;
+enum class EPVDistributionCondition : uint8;
 class FJsonObject;
 struct FPVFoliageInfo;
 struct FManagedArrayCollection;
 
 namespace PV
 {
-	typedef TMap<EFoliageDistributionCondition, Facades::FFoliageConditonInfo> FoliageConditionMap;
+	typedef TMap<EPVDistributionCondition, Facades::FFoliageConditonInfo> FoliageConditionMap;
 	
 	struct FPVFoliageVariationData
 	{

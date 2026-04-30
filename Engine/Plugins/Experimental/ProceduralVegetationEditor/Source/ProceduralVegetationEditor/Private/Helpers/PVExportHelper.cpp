@@ -56,7 +56,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
-#include "ProceduralVegetation/Private/Helpers/PVFoliageHelper.h"
+#include "ProceduralVegetation/Private/Helpers/PVDistributionHelper.h"
 #include "ProceduralVegetation/Private/Implementations/PVFoliage.h"
  
 #include "UObject/Package.h"
