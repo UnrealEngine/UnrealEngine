@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "ProfilingDebugging/MiscTrace.h"
 #include "UObject/NameTypes.h"
 
 namespace UE::Insights
@@ -513,6 +514,44 @@ public:
 	void SetAndSaveTimersViewShowZeroCountTimers(bool InValue) { SET_AND_SAVE(bTimersViewShowZeroCountTimers, InValue); }
 
 	//////////////////////////////////////////////////
+	// [Insights.GoToFrame]
+
+	ETraceFrameType GetGoToFrameType() const { return GoToFrameType; }
+	void SetGoToFrameType(ETraceFrameType InType) { GoToFrameType = InType; }
+	void SetAndSaveGoToFrameType(ETraceFrameType InType) { SET_AND_SAVE(GoToFrameType, InType); }
+
+	int64 GetGoToFrameFrameNumber() const { return GoToFrameFrameNumber; }
+	void SetGoToFrameFrameNumber(int64 InFrameNumber) { GoToFrameFrameNumber = InFrameNumber; }
+	void SetAndSaveGoToFrameFrameNumber(int64 InFrameNumber) { SET_AND_SAVE(GoToFrameFrameNumber, InFrameNumber); }
+
+	bool IsGoToFrameZoomTimingViewEnabled() const { return bGoToFrameZoomTimingView; }
+	void SetGoToFrameZoomTimingView(bool bOnOff) { bGoToFrameZoomTimingView = bOnOff; }
+	void SetAndSaveGoToFrameZoom(bool bOnOff) { SET_AND_SAVE(bGoToFrameZoomTimingView, bOnOff); }
+
+	bool IsGoToFrameSelectTimeRangeEnabled() const { return bGoToFrameSelectTimeRange; }
+	void SetGoToFrameSelectTimeRange(bool bOnOff) { bGoToFrameSelectTimeRange = bOnOff; }
+	void SetAndSaveGoToFrameSelectTimeRange(bool bOnOff) { SET_AND_SAVE(bGoToFrameSelectTimeRange, bOnOff); }
+
+	//////////////////////////////////////////////////
+	// [Insights.GoToTime]
+
+	double GetGoToTimeTime() const { return GoToTimeTime; }
+	void SetGoToTimeTime(double InTime) { GoToTimeTime = InTime; }
+	void SetAndSaveGoToTimeTime(double InTime) { SET_AND_SAVE(GoToTimeTime, InTime); }
+
+	double GetGoToTimeTimeRangeDuration() const { return GoToTimeTimeRangeDuration; }
+	void SetGoToTimeTimeRangeDuration(double InDuration) { GoToTimeTimeRangeDuration = InDuration; }
+	void SetAndSaveGoToTimeTimeRangeDuration(double InDuration) { SET_AND_SAVE(GoToTimeTimeRangeDuration, InDuration); }
+
+	bool IsGoToTimeZoomTimingViewEnabled() const { return bGoToTimeZoomTimingView; }
+	void SetGoToTimeZoomTimingView(bool bOnOff) { bGoToTimeZoomTimingView = bOnOff; }
+	void SetAndSaveGoToTimeZoom(bool bOnOff) { SET_AND_SAVE(bGoToTimeZoomTimingView, bOnOff); }
+
+	bool IsGoToTimeSelectTimeRangeEnabled() const { return bGoToTimeSelectTimeRange; }
+	void SetGoToTimeSelectTimeRange(bool bOnOff) { bGoToTimeSelectTimeRange = bOnOff; }
+	void SetAndSaveGoToTimeSelectTimeRange(bool bOnOff) { SET_AND_SAVE(bGoToTimeSelectTimeRange, bOnOff); }
+
+	//////////////////////////////////////////////////
 	// [Insights]
 
 	const FString& GetSourceFilesSearchPath() const { return SourceFilesSearchPath; }
@@ -677,6 +716,36 @@ private:
 
 	/** If enabled, timers with no instances in the selected interval will still be displayed in the Timers View. */
 	bool bTimersViewShowZeroCountTimers = true;
+
+	//////////////////////////////////////////////////
+	// [Insights.GoToFrame]
+
+	/** Last selected frame type in the Go to Frame dialog. */
+	ETraceFrameType GoToFrameType = TraceFrameType_Game;
+
+	/** Last frame number entered in the Go to Frame dialog. */
+	int64 GoToFrameFrameNumber = 0;
+
+	/** If true, zooms in on the target frame; if false, centers the view on it. */
+	bool bGoToFrameZoomTimingView = true;
+
+	/** If true, selects the frame's time range when navigating. */
+	bool bGoToFrameSelectTimeRange = true;
+
+	//////////////////////////////////////////////////
+	// [Insights.GoToTime]
+
+	/** Last time (in seconds) entered in the Go to Time dialog. Negative if none saved. */
+	double GoToTimeTime = -1.0;
+
+	/** Time range duration in seconds used for selection and/or zoom when navigating to a time. */
+	double GoToTimeTimeRangeDuration = 1.0;
+
+	/** If true, zooms in on the target time; if false, centers the view on it. */
+	bool bGoToTimeZoomTimingView = true;
+
+	/** If true, selects the time range starting at the target time. */
+	bool bGoToTimeSelectTimeRange = true;
 
 	//////////////////////////////////////////////////
 	// [Insights]
