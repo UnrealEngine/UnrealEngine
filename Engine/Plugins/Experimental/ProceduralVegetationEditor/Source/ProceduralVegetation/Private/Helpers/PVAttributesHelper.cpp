@@ -931,11 +931,6 @@ bool PV::AttributesHelper::RecomputeAllGrowthDataAttributes(const FRecomputeGrow
 		InAttributes.BranchPoints
 	});
 
-	ComputeNjordPixelIndex({
-		InAttributes.PointBudNumber,
-		InAttributes.PointNjordPixelIndex
-	});
-
 	ComputeLengthFromRoot({
 		InAttributes.PointLengthFromRoot,
 		InAttributes.PointLengthFromSeed,

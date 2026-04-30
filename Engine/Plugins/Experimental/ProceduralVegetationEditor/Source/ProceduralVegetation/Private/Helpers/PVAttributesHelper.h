@@ -567,7 +567,6 @@ namespace PV::AttributesHelper
 		FPointScaleAttributeView PointScale;
 		FPointBudNumberAttributeView PointBudNumber;
 		FBranchSourceBudNumberAttributeView BranchSourceBudNumber;
-		FPointNjordPixelIndexAttributeView PointNjordPixelIndex;
 		FPointLengthFromRootAttributeView PointLengthFromRoot;
 		FPointLengthFromSeedAttributeView PointLengthFromSeed;
 		FBudDirectionAttributeView BudDirection;
@@ -595,7 +594,6 @@ namespace PV::AttributesHelper
 			, PointScale(FPointScaleAttribute::FindAttribute(InCollection))
 			, PointBudNumber(FPointBudNumberAttribute::FindAttribute(InCollection))
 			, BranchSourceBudNumber(FBranchSourceBudNumberAttribute::FindAttribute(InCollection))
-			, PointNjordPixelIndex(FPointNjordPixelIndexAttribute::FindAttribute(InCollection))
 			, PointLengthFromRoot(FPointLengthFromRootAttribute::FindAttribute(InCollection))
 			, PointLengthFromSeed(FPointLengthFromSeedAttribute::FindAttribute(InCollection))
 			, BudDirection(FBudDirectionAttribute::FindAttribute(InCollection))
@@ -625,7 +623,6 @@ namespace PV::AttributesHelper
 				PointScale,
 				PointBudNumber,
 				BranchSourceBudNumber,
-				PointNjordPixelIndex,
 				PointLengthFromRoot,
 				PointLengthFromSeed,
 				BudDirection,

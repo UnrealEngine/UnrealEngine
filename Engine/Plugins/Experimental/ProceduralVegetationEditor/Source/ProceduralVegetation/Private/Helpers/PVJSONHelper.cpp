@@ -557,12 +557,6 @@ namespace PV::JSON
 			}
 		}
 
-		if (!PV::FPointNjordPixelIndexAttribute::HasAttribute(Collection))
-		{
-			PV::FPointNjordPixelIndexAttribute::AddAttribute(Collection);
-			PV::AttributesHelper::ComputeNjordPixelIndex(Collection);
-		}
-
 		if (!PV::FBranchHierarchyNumberAttribute::HasAttribute(Collection))
 		{
 			PV::FBranchHierarchyNumberAttribute::AddAttribute(Collection);

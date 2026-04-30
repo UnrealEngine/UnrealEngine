@@ -412,7 +412,7 @@ struct FPVMeshBuilder
 
 	static void ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams);
 
-	static void RemoveNonBudPoints(PV::Facades::FBranchFacade& BranchFacade, PV::Facades::FPointFacade& PointFacade);
+	static void RemoveNonBudPoints(PV::Facades::FBranchFacade& BranchFacade, PV::Facades::FPointFacade& PointFacade, PV::FPointNjordPixelIndexAttributeConstView NjordPixelIndexAttribute);
 
 	static void GenerateDynamicMesh(FManagedArrayCollection& Collection, const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& MeshBuilderParams,
 	                                TObjectPtr<UDynamicMesh>& OutMesh);
@@ -421,7 +421,7 @@ struct FPVMeshBuilder
 
 private:
 	static TSet<int32> CollectHardPoints(const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPointFacade& PointFacade,
-	                                     const PV::Facades::FPlantFacade& PlantFacade);
+	                                     const PV::Facades::FPlantFacade& PlantFacade, PV::FPointNjordPixelIndexAttributeConstView NjordPixelIndexAttribute);
 
 	static TSet<int32> ComputePointGradients(PV::FPointHullGradientAttributeConstView HullGradientAttribute,
 		                                     PV::FPointMainTrunkGradientAttributeConstView MainTrunkGradientAttribute,
