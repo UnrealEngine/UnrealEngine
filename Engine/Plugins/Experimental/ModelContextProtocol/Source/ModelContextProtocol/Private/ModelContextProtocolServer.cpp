@@ -436,6 +436,7 @@ void FModelContextProtocolServer::StartServer(uint32 Port, const FString& UrlPat
 			FHttpRequestHandler::CreateRaw(this, &FModelContextProtocolServer::ProcessDeleteRequest));
 	}
 
+	UE_LOGF(LogModelContextProtocol, Log, "Starting MCP server on port %u (override with -ModelContextProtocolPort=N).", ActiveServerPort);
 	FHttpServerModule::Get().StartAllListeners();
 
 	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("ModelContextProtocolServer"), 0.0f, [this](float DeltaTime)
