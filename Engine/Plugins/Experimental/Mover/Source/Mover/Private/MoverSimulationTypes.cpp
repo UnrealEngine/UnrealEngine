@@ -24,7 +24,9 @@ namespace CommonBlackboard
 
 	const FName LastFoundDynamicMovementBase = TEXT("LastFoundDynamicMovementBase");
 	const FName LastFinalizedMovementBase = TEXT("LastFinalizedMovementBase");
-	const FName LastMovementBaseDelta = TEXT("LastMovementBaseDelta");
+
+	const FName AccumulatedBasedTransformDelta = TEXT("AccumulatedBasedTransformDelta");
+	const FName LastBasedMovementAppliedEventTime = TEXT("LastBasedMovementAppliedEventTime");
 
 	const FName TimeSinceSupported = TEXT("TimeSinceSupported");
 

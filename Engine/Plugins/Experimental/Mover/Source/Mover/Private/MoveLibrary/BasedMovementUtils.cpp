@@ -336,7 +336,8 @@ FRelativeBaseInfo UBasedMovementUtils::ApplyMovementBaseChange(UMoverComponent* 
 		WorldTargetQuat = UKismetMathLibrary::MakeRotFromXY(TargetForwVector, TargetRightVector).Quaternion();
 	}
 
-
+	const FTransform OldTransform = UpdatedComponent->GetComponentTransform();
+	FTransform NewTransform = OldTransform;
 
 	if (!WorldBaseMovementDelta.IsZero() || WorldTargetQuat != UpdatedComponent->GetComponentQuat())
 	{
@@ -346,7 +347,8 @@ FRelativeBaseInfo UBasedMovementUtils::ApplyMovementBaseChange(UMoverComponent* 
 
 		bool bDidMove = UMovementUtils::TryMoveUpdatedComponent_Internal(FMovingComponentSet(TargetMoverComp), WorldBaseMovementDelta, WorldTargetQuat, bSweep, MoveComponentFlags, &MoveHitResult, ETeleportType::None);
 
-		const FVector NewWorldPos = UpdatedComponent->GetComponentLocation();
+		NewTransform = UpdatedComponent->GetComponentTransform();
+		const FVector NewWorldPos = NewTransform.GetLocation();
 
 		// If we did not move the full amount, that means we are blocked and the base is moving along without us.
 		// We're getting scraped along our base, so adjust our contact point backwards to account for it.
@@ -362,6 +364,29 @@ FRelativeBaseInfo UBasedMovementUtils::ApplyMovementBaseChange(UMoverComponent* 
 			// Subtract the remaining delta to reflect the change in the contact position
 			CurrentBaseInfo.ContactLocalPosition -= RemainingLocalDelta;
 		}
+		
+		// Track accumulated based movement transform deltas as they occur
+		FRollbackBlackboardExternalWrapper RollbackBlackboard = TargetMoverComp->GetRollbackBlackboardExternal();
+
+		FTransform AccumulatedTransformDelta = FTransform::Identity;
+
+		if (!RollbackBlackboard.TryGet(CommonBlackboard::AccumulatedBasedTransformDelta, AccumulatedTransformDelta))
+		{
+			if (!RollbackBlackboard.HasEntry(CommonBlackboard::AccumulatedBasedTransformDelta))
+			{
+				URollbackBlackboard::EntrySettings AccumTransformDeltaSettings = URollbackBlackboardLibrary::MakeSingleFrameEntrySettings();
+				AccumTransformDeltaSettings.PersistencePolicy = EBlackboardPersistencePolicy::ThroughNextFrame;
+				RollbackBlackboard.CreateEntry<FTransform>(CommonBlackboard::AccumulatedBasedTransformDelta, AccumTransformDeltaSettings);
+			}
+		}
+
+		const FVector DiffInWorldPos = NewTransform.GetLocation() - OldTransform.GetLocation();
+		const FQuat DiffInWorldQuat = NewTransform.GetRotation() * OldTransform.GetRotation().Inverse();
+
+		AccumulatedTransformDelta.AddToTranslation(DiffInWorldPos);
+		AccumulatedTransformDelta.SetRotation((DiffInWorldQuat * AccumulatedTransformDelta.GetRotation()).GetNormalized());
+
+		RollbackBlackboard.TrySet(CommonBlackboard::AccumulatedBasedTransformDelta, AccumulatedTransformDelta);
 	}
 
 	return CurrentBaseInfo;
@@ -541,60 +566,33 @@ void UBasedMovementUtils::UpdateSimpleBasedMovement(UMoverComponent* TargetMover
 	SimBlackboard->Set(CommonBlackboard::LastFoundDynamicMovementBase, CurrentBaseInfo);
 	bDidPerformBasedMovement = true;
 	
-	
-	// Capture transform delta information of the movement base, and emit events if it's been updated
+
+
+	// Emit an event on the MoverComponent to surface the accumulated transform delta of the actor applied solely by based movement, once per sim frame
 	FRollbackBlackboardExternalWrapper RollbackBlackboard = TargetMoverComp->GetRollbackBlackboardExternal(); 	
-	FRelativeBaseInfo PriorFinalizedBaseInfo;
-	bool bHasPriorFinalizedBaseInfo = RollbackBlackboard.TryGet(CommonBlackboard::LastFinalizedMovementBase, PriorFinalizedBaseInfo);
+	FMoverTimeStep CurrentTimeStep = TargetMoverComp->GetLastTimeStep();
+	FMoverTimeStep LastBasedMovementAppliedEventTimeStep;
 
-	if (!bHasPriorFinalizedBaseInfo)
+	if (!RollbackBlackboard.TryGet(CommonBlackboard::LastBasedMovementAppliedEventTime, LastBasedMovementAppliedEventTimeStep))
 	{
-		if (!RollbackBlackboard.HasEntry(CommonBlackboard::LastFinalizedMovementBase))
-		{
-			// Create BB entries for carrying local state between sim frames
-			URollbackBlackboard::EntrySettings LastFinalizedBaseEntrySettings = URollbackBlackboardLibrary::MakeSingleFrameEntrySettings();
-			LastFinalizedBaseEntrySettings.PersistencePolicy = EBlackboardPersistencePolicy::ThroughNextFrame;
-			RollbackBlackboard.CreateEntry<FRelativeBaseInfo>(CommonBlackboard::LastFinalizedMovementBase, LastFinalizedBaseEntrySettings);
+		URollbackBlackboard::EntrySettings LastAppliedEvtSettings = URollbackBlackboardLibrary::MakeSingleFrameEntrySettings();
+		LastAppliedEvtSettings.PersistencePolicy = EBlackboardPersistencePolicy::Forever;
+		RollbackBlackboard.CreateEntry<FMoverTimeStep>(CommonBlackboard::LastBasedMovementAppliedEventTime, LastAppliedEvtSettings);
 
-			if (!RollbackBlackboard.HasEntry(CommonBlackboard::LastMovementBaseDelta))
-			{
-				URollbackBlackboard::EntrySettings BaseDeltaEntrySettings = LastFinalizedBaseEntrySettings;
-				RollbackBlackboard.CreateEntry<FMovementBaseTransformDelta>(CommonBlackboard::LastMovementBaseDelta, BaseDeltaEntrySettings);
-			}
-		}
-
-		if (bHasPriorBaseInfo)
-		{
-			// Fall back to our last base info if we haven't yet been tracking the deltas
-			PriorFinalizedBaseInfo = PriorBaseInfo;
-			bHasPriorFinalizedBaseInfo = true;
-		}
-	}
-		
-	if (bHasPriorFinalizedBaseInfo && PriorFinalizedBaseInfo.UsesSameBase(CurrentBaseInfo))
-	{
-		FMovementBaseTransformDelta BaseDelta;
-		BaseDelta.TimeStep = TargetMoverComp->GetLastTimeStep();	
-
-		FMovementBaseTransformDelta PriorBaseDelta;
-		const bool bDidSimTimeChangeSinceBaseCapture = (!RollbackBlackboard.TryGet(CommonBlackboard::LastMovementBaseDelta, OUT PriorBaseDelta)) || 
-													   (PriorBaseDelta.TimeStep.ServerFrame != BaseDelta.TimeStep.ServerFrame);
-		
-		// Only need to compute the delta and fire an event if the time has changed											   
-		if (bDidSimTimeChangeSinceBaseCapture)
-		{
-			// Compute the delta 
-			FTransform CurrentBaseTransform(CurrentBaseInfo.Rotation, CurrentBaseInfo.Location);
-			FTransform PriorBaseTransform(PriorFinalizedBaseInfo.Rotation, PriorFinalizedBaseInfo.Location);
-			BaseDelta.BaseTransformDelta = CurrentBaseTransform.GetRelativeTransform(PriorBaseTransform);
-
-			RollbackBlackboard.TrySet(CommonBlackboard::LastMovementBaseDelta, BaseDelta);
-			TargetMoverComp->OnBasedMovementUpdated.Broadcast(BaseDelta);
-		}
+		RollbackBlackboard.TrySet(CommonBlackboard::LastBasedMovementAppliedEventTime, CurrentTimeStep);
 	}
 
-	RollbackBlackboard.TrySet(CommonBlackboard::LastFinalizedMovementBase, CurrentBaseInfo);
-	
+	// Emit the event and clear accumulation only when the frame has advanced
+	if (CurrentTimeStep.ServerFrame > LastBasedMovementAppliedEventTimeStep.ServerFrame)
+	{
+		FTransform AccumulatedTransformDelta = FTransform::Identity;
+		RollbackBlackboard.TryGet(CommonBlackboard::AccumulatedBasedTransformDelta, AccumulatedTransformDelta);
+
+		TargetMoverComp->OnBasedMovementApplied.Broadcast(AccumulatedTransformDelta, CurrentTimeStep);
+
+		RollbackBlackboard.TrySet(CommonBlackboard::AccumulatedBasedTransformDelta, FTransform::Identity);
+		RollbackBlackboard.TrySet(CommonBlackboard::LastBasedMovementAppliedEventTime, CurrentTimeStep);
+	}
 }
 
 
