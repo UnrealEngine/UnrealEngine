@@ -319,13 +319,17 @@ public:
 		OutEnvironment.SetDefine(TEXT("BASEPASS_SKYATMOSPHERE_AERIALPERSPECTIVE"), !(IsMetalMobileSM5Platform(Parameters.Platform)) ? 1 : 0);
 
 		// GBUFFER_LAYOUT is used to derive GBUFFER_HAS_VELOCITY, which influences whether VelocityPrevScreenPosition is computed by the vertex shader.
-		// SLW can force velocity to be drawn in the water base pass even if the rest of the scene outputs in the depth prepass. SLW achieves this override
-		// by using GBL_ForceVelocity, which requires setting the corresponding define on the vertex shader as well, as the calculation for VelocityPrevScreenPosition will be stripped otherwise.
-		static const auto SLWForceVelocityCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Water.SingleLayer.ForceVelocity"));
-		const bool bSLWForceVelocity = SLWForceVelocityCVar && SLWForceVelocityCVar->GetValueOnAnyThread() != 0;
-		if (bSLWForceVelocity && Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater))
+		// When SLW velocity outputs to the depth prepass, the base pass uses GBL_Default (no velocity RT). When velocity outputs to the base pass,
+		// GBL_ForceVelocity is used.
+		static const auto SLWVelocityOutputPass = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Water.SingleLayer.VelocityOutputPass"));
+		const int32 VelocityMode = SLWVelocityOutputPass ? SLWVelocityOutputPass->GetValueOnAnyThread() : 1;
+		if (Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater))
 		{
-			OutEnvironment.SetDefine(TEXT("GBUFFER_LAYOUT"), GBL_ForceVelocity);
+			// Must match GetSingleLayerWaterGBufferLayout: mode 0 = GBL_Default, mode 1 with prepass = GBL_Default,
+			// mode 1 without prepass or mode 2 = GBL_ForceVelocity
+			const bool bDepthPrepass = IsSingleLayerWaterDepthPrepassEnabled(Parameters.Platform, GetMaxSupportedFeatureLevel(Parameters.Platform));
+			const bool bUseForceVelocity = (VelocityMode == 2) || (VelocityMode == 1 && !bDepthPrepass);
+			OutEnvironment.SetDefine(TEXT("GBUFFER_LAYOUT"), bUseForceVelocity ? GBL_ForceVelocity : GBL_Default);
 		}
 	}
 };

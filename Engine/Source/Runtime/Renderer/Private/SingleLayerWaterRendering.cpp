@@ -155,9 +155,18 @@ static TAutoConsoleVariable<int32> CVarSingleLayerWaterPassOptimizedClear(
 	TEXT("Toggles optimized depth clear"),
 	ECVF_RenderThreadSafe);
 
+// Deprecated: use r.Water.SingleLayer.VelocityOutputPass instead
 static TAutoConsoleVariable<int32> CVarWaterSingleLayerForceVelocity(
-	TEXT("r.Water.SingleLayer.ForceVelocity"), 1,
-	TEXT("Whether to always output velocity, even if the velocity pass is not set to \"Write during base pass\"."),
+	TEXT("r.Water.SingleLayer.ForceVelocity"), -1,
+	TEXT("Deprecated. Use r.Water.SingleLayer.VelocityOutputPass instead."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarWaterSingleLayerVelocityOutputPass(
+	TEXT("r.Water.SingleLayer.VelocityOutputPass"), 1,
+	TEXT("When to write velocity for Single Layer Water.\n")
+	TEXT("  0: None - no velocity written for SLW.\n")
+	TEXT("  1: Depth Prepass - Write during SLW depth prepass (default, supports Motion Vector World Offset)\n")
+	TEXT("  2: Base Pass - Write during SLW base pass."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarSingleLayerWaterRefractionCulling(
@@ -221,16 +230,36 @@ static int32 GetSingleLayerWaterRefractionDownsampleFactor()
 	return RefractionDownsampleFactor;
 }
 
-static EGBufferLayout GetSingleLayerWaterGBufferLayout(bool bIsGameThread = false)
+enum class ESLWVelocityOutputPass : int32 { None = 0, DepthPrepass = 1, BasePass = 2 };
+static ESLWVelocityOutputPass GetSLWVelocityOutputPass(bool bIsGameThread = false)
 {
-	if (!bIsGameThread)
+	const int32 VelocityOutputPass = !bIsGameThread 
+		? CVarWaterSingleLayerVelocityOutputPass.GetValueOnRenderThread() 
+		: CVarWaterSingleLayerVelocityOutputPass.GetValueOnGameThread();
+
+	return static_cast<ESLWVelocityOutputPass>(
+		FMath::Clamp(VelocityOutputPass, 
+			static_cast<int32>(ESLWVelocityOutputPass::None), 
+			static_cast<int32>(ESLWVelocityOutputPass::BasePass)));
+}
+
+static EGBufferLayout GetSingleLayerWaterGBufferLayout(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel, bool bIsGameThread = false)
+{
+	const ESLWVelocityOutputPass VelocityOutputPass = GetSLWVelocityOutputPass(bIsGameThread);
+
+	if (VelocityOutputPass == ESLWVelocityOutputPass::None)
 	{
-		return CVarWaterSingleLayerForceVelocity.GetValueOnRenderThread() != 0 ? GBL_ForceVelocity : GBL_Default;
+		return GBL_Default;
 	}
-	else
+
+	if (VelocityOutputPass == ESLWVelocityOutputPass::DepthPrepass
+		&& IsSingleLayerWaterDepthPrepassEnabled(ShaderPlatform, FeatureLevel))
 	{
-		return CVarWaterSingleLayerForceVelocity.GetValueOnGameThread() != 0 ? GBL_ForceVelocity : GBL_Default;
+		return GBL_Default;
 	}
+
+	// BasePass mode, or DepthPrepass mode with prepass disabled (fallback)
+	return GBL_ForceVelocity;
 }
 
 static FIntPoint GetWaterReflectionDownsampleFactor()
@@ -745,17 +774,26 @@ BEGIN_SHADER_PARAMETER_STRUCT(FSingleLayerWaterDepthPassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-static FSingleLayerWaterDepthPassParameters* GetSingleLayerWaterDepthPassParameters(FRDGBuilder& GraphBuilder, const FScene* Scene, const FViewInfo& View, const FSceneTextures& SceneTextures, FRDGTextureRef SceneDepthWithoutWater, FRDGTextureRef DepthTexture, FRDGTextureRef VelocityTexture = nullptr, FRDGTextureRef MotionVectorWorldOffsetTexture = nullptr)
+static FSingleLayerWaterDepthPassParameters* GetSingleLayerWaterDepthPassParameters(FRDGBuilder& GraphBuilder, const FScene* Scene, const FViewInfo& View, const FSceneTextures& SceneTextures, FRDGTextureRef SceneDepthWithoutWater, 
+	FRDGTextureRef DepthTexture, FRDGTextureRef VelocityTexture = nullptr, FRDGTextureRef MotionVectorWorldOffsetTexture = nullptr)
 {
 	FSingleLayerWaterDepthPassParameters* PassParameters = GraphBuilder.AllocParameters<FSingleLayerWaterDepthPassParameters>();
 	PassParameters->View = View.GetShaderParameters();
 	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(DepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
 
-	// When MVWO is active, bind velocity render targets
-	if (VelocityTexture && MotionVectorWorldOffsetTexture)
+	if (VelocityTexture)
 	{
-		PassParameters->RenderTargets[0] = FRenderTargetBinding(VelocityTexture, ERenderTargetLoadAction::ELoad);
-		PassParameters->RenderTargets[1] = FRenderTargetBinding(MotionVectorWorldOffsetTexture, ERenderTargetLoadAction::ELoad);
+		// If the depth pass is the first to write to the texture, clear it instead of loading.
+		const ERenderTargetLoadAction VelocityLoadAction = HasBeenProduced(VelocityTexture)
+			? ERenderTargetLoadAction::ELoad
+			: ERenderTargetLoadAction::EClear;
+
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(VelocityTexture, VelocityLoadAction);
+		
+		if (MotionVectorWorldOffsetTexture)
+		{
+			PassParameters->RenderTargets[1] = FRenderTargetBinding(MotionVectorWorldOffsetTexture, ERenderTargetLoadAction::ELoad);
+		}
 	}
 
 	FSingleLayerWaterPassUniformParameters* SLWUniformParameters = CreateSingleLayerWaterPassUniformParameters(GraphBuilder, Scene, View, SceneTextures, SceneDepthWithoutWater, nullptr, nullptr, FVector4f(0.0f, 0.0f, 1.0f, 1.0f));
@@ -1050,6 +1088,26 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 	SCOPE_CYCLE_COUNTER(STAT_WaterPassDrawTime);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SingleLayerWaterDepthPrepass, "SingleLayerWaterDepthPrepass");
 
+	const ESLWVelocityOutputPass SLWVelocityOutputpass = GetSLWVelocityOutputPass();
+	const bool bDepthPrepassEnabled = IsSingleLayerWaterDepthPrepassEnabled(ShaderPlatform, FeatureLevel);
+	const bool bSLWRequestVelocityDepthPrepass = SLWVelocityOutputpass == ESLWVelocityOutputPass::DepthPrepass;
+	const bool bSLWPrepassVelocity = bDepthPrepassEnabled && bSLWRequestVelocityDepthPrepass;
+
+#if !UE_BUILD_SHIPPING
+	{
+		static bool bValidated = false;
+		if (!bValidated)
+		{
+			const int32 LegacyValue = CVarWaterSingleLayerForceVelocity.GetValueOnRenderThread();
+			ensureMsgf(LegacyValue == -1,
+				TEXT("r.Water.SingleLayer.ForceVelocity is deprecated and ignored. ")
+				TEXT("Use r.Water.SingleLayer.VelocityOutputPass instead (0=Disabled, 1=DepthPrepass, 2=BasePass)."));
+
+			bValidated = true;
+		}
+	}
+#endif
+
 	FSingleLayerWaterPrePassResult* Result = GraphBuilder.AllocObject<FSingleLayerWaterPrePassResult>();
 	Result->ViewTileClassification.SetNum(InViews.Num());
 
@@ -1146,13 +1204,29 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 	// Conditionally create velocity and MVWO textures when needed.
 	FRDGTextureRef VelocityPrepassTexture = nullptr;
 	FRDGTextureRef MotionVectorWorldOffsetPrepassTexture = nullptr;
-	if (bAnySLWUsesMVWO && SupportsPixelShaderMotionVectorWorldOffset(ShaderPlatform))
+	if (bSLWPrepassVelocity)
 	{
-		const FRDGTextureDesc VelocityDesc = FVelocityRendering::GetRenderTargetDesc(ShaderPlatform, SceneTextures.Config.Extent);
-		VelocityPrepassTexture = GraphBuilder.CreateTexture(VelocityDesc, TEXT("SLW.VelocityPrepassTexture"));
-		MotionVectorWorldOffsetPrepassTexture = GraphBuilder.CreateTexture(VelocityDesc, TEXT("SLW.MotionVectorWorldOffsetPrepassTexture"));
-		AddClearRenderTargetPass(GraphBuilder, VelocityPrepassTexture);
-		AddClearRenderTargetPass(GraphBuilder, MotionVectorWorldOffsetPrepassTexture);
+		const bool bPlatformSupportsMVWO = SupportsPixelShaderMotionVectorWorldOffset(ShaderPlatform);
+		if (bAnySLWUsesMVWO && bPlatformSupportsMVWO)
+		{
+			const FRDGTextureDesc VelocityDesc = FVelocityRendering::GetRenderTargetDesc(ShaderPlatform, SceneTextures.Config.Extent);
+			VelocityPrepassTexture = GraphBuilder.CreateTexture(VelocityDesc, TEXT("SLW.VelocityPrepassTexture"));
+			MotionVectorWorldOffsetPrepassTexture = GraphBuilder.CreateTexture(VelocityDesc, TEXT("SLW.MotionVectorWorldOffsetPrepassTexture"));
+			AddClearRenderTargetPass(GraphBuilder, VelocityPrepassTexture);
+			AddClearRenderTargetPass(GraphBuilder, MotionVectorWorldOffsetPrepassTexture);
+		}
+		else if (bPlatformSupportsMVWO)
+		{
+			VelocityPrepassTexture = SceneTextures.Velocity;
+			// No MVWO materials, still need to allocate as velocity shaders still declare SV_Target1 on this platform.
+			const FRDGTextureDesc VelocityDesc = FVelocityRendering::GetRenderTargetDesc(ShaderPlatform, SceneTextures.Config.Extent);
+			MotionVectorWorldOffsetPrepassTexture = GraphBuilder.CreateTexture(VelocityDesc, TEXT("SLW.MotionVectorWorldOffsetDummy"));
+		}
+		else
+		{
+			// No MVWO: write velocity directly to scene velocity textures
+			VelocityPrepassTexture = SceneTextures.Velocity;
+		}
 	}
 
 	for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ++ViewIndex)
@@ -1201,9 +1275,9 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 
 	AddResolveSceneDepthPass(GraphBuilder, InViews, OutDepthPrepassTexture);
 
-	// Save them into intermediate texture so we can resolve later after SLW pass.
-	if (MotionVectorWorldOffsetPrepassTexture)
+	if (bAnySLWUsesMVWO && MotionVectorWorldOffsetPrepassTexture)
 	{
+		// Save them into intermediate texture so we can resolve later after SLW pass.
 		Result->VelocityPrepassTexture = VelocityPrepassTexture;
 		Result->MotionVectorWorldOffsetPrepassTexture = MotionVectorWorldOffsetPrepassTexture;
 	}
@@ -1809,6 +1883,12 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWater(
 	if (SingleLayerWaterPrePassResult &&
 		SingleLayerWaterPrePassResult->MotionVectorWorldOffsetPrepassTexture)
 	{
+		// SceneTextures.Velocity is not produced and needs to be cleared before resolve.
+		if (!HasBeenProduced(SceneTextures.Velocity))
+		{
+			AddClearRenderTargetPass(GraphBuilder, SceneTextures.Velocity);
+		}
+
 		ResolveSLWMotionVectorWorldOffset(
 			GraphBuilder,
 			InViews,
@@ -1864,7 +1944,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterInner(
 
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 
-	const EGBufferLayout GBufferLayout = GetSingleLayerWaterGBufferLayout();
+	const EGBufferLayout GBufferLayout = GetSingleLayerWaterGBufferLayout(Scene->GetShaderPlatform(),FeatureLevel);
 	const FGBufferBindings& GBufferBindings = SceneTextures.Config.GBufferBindings[GBufferLayout];
 	TStaticArray<FTextureRenderTargetBinding, MaxSimultaneousRenderTargets> BasePassTextures;
 	uint32 BasePassTextureCount = SceneTextures.GetGBufferRenderTargets(BasePassTextures, GBufferLayout);
@@ -2080,7 +2160,7 @@ bool FSingleLayerWaterPassMeshProcessor::Process(
 		FeatureLevel,
 		false, // 128bit
 		false, // bIsDebug
-		GetSingleLayerWaterGBufferLayout(),
+		GetSingleLayerWaterGBufferLayout(GetFeatureLevelShaderPlatform(FeatureLevel), FeatureLevel),
 		&WaterPassShaders.VertexShader,
 		&WaterPassShaders.PixelShader
 		))
@@ -2124,7 +2204,8 @@ void FSingleLayerWaterPassMeshProcessor::CollectPSOInitializers(const FSceneText
 			TBasePassVertexShaderPolicyParamType<LightMapPolicyType>,
 			TBasePassPixelShaderPolicyParamType<LightMapPolicyType>> WaterPassShaders;
 
-		const EGBufferLayout GBufferLayout = GetSingleLayerWaterGBufferLayout(true /*bIsGameThread*/);
+		const EGBufferLayout GBufferLayout = GetSingleLayerWaterGBufferLayout(GetFeatureLevelShaderPlatform(FeatureLevel), FeatureLevel, true /*bIsGameThread*/);
+
 		if (!GetBasePassShaders<LightMapPolicyType>(
 			Material,
 			VertexFactoryData.VertexFactoryType,
@@ -2307,13 +2388,23 @@ bool FSingleLayerWaterDepthPrepassMeshProcessor::TryAddMeshBatch(
 		const bool bVFTypeSupportsNullPixelShader = MeshBatch.VertexFactory->SupportsNullPixelShader();
 		const bool bModifiesMeshPosition = DoMaterialAndPrimitiveModifyMeshPosition(Material, PrimitiveSceneProxy);
 
-		// If the material uses MVWO, route through velocity shaders instead of depth-only.
-		const bool bUsesMotionVectorWorldOffset = Material.MaterialUsesMotionVectorWorldOffset_GameThread()
-			&& SupportsPixelShaderMotionVectorWorldOffset(GetFeatureLevelShaderPlatform(FeatureLevel));
-
-		if (bUsesMotionVectorWorldOffset)
+		// When SLW velocity is enabled, all materials route through velocity shaders.
+		// When disabled, only material using MVWO routes through velocity shaders instead of depth-only.
+		const ESLWVelocityOutputPass VelocityOutputpass = GetSLWVelocityOutputPass();
+		const bool bSLWPrepassVelocity = VelocityOutputpass == ESLWVelocityOutputPass::DepthPrepass;
+		if (bSLWPrepassVelocity)
 		{
-			return ProcessVelocity(MeshBatch, BatchElementMask, PrimitiveSceneProxy, StaticMeshId, MaterialRenderProxy, Material, MeshFillMode, MeshCullMode);
+			const EShaderPlatform PrepassShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
+			const bool bMaterialNeedsVelocity =
+				!Material.WritesEveryPixel(false, bVFTypeSupportsNullPixelShader)
+				|| bModifiesMeshPosition
+				|| (Material.MaterialUsesMotionVectorWorldOffset_RenderThread() && SupportsPixelShaderMotionVectorWorldOffset(PrepassShaderPlatform))
+				|| (Material.MaterialUsesTemporalResponsiveness_RenderThread() && SupportsTemporalResponsiveness(PrepassShaderPlatform));
+
+			if (bMaterialNeedsVelocity)
+			{
+				return ProcessVelocity(MeshBatch, BatchElementMask, PrimitiveSceneProxy, StaticMeshId, MaterialRenderProxy, Material, MeshFillMode, MeshCullMode);
+			}
 		}
 
 		if (IsOpaqueBlendMode(Material)
@@ -2446,56 +2537,67 @@ bool FSingleLayerWaterDepthPrepassMeshProcessor::ProcessVelocity(
 
 void FSingleLayerWaterDepthPrepassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& SceneTexturesConfig, const FMaterial& Material, const FPSOPrecacheVertexFactoryData& VertexFactoryData, const FPSOPrecacheParams& PreCacheParams, TArray<FPSOPrecacheData>& PSOInitializers)
 {
-	if (Material.GetShadingModels().HasShadingModel(MSM_SingleLayerWater) && IsSingleLayerWaterDepthPrepassEnabled(GetFeatureLevelShaderPlatform(FeatureLevel), FeatureLevel))
+	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
+	if (Material.GetShadingModels().HasShadingModel(MSM_SingleLayerWater) && IsSingleLayerWaterDepthPrepassEnabled(ShaderPlatform, FeatureLevel))
 	{
-		// If material uses MVWO, precache velocity shader PSOs
-		if (Material.MaterialUsesMotionVectorWorldOffset_GameThread()
-			&& SupportsPixelShaderMotionVectorWorldOffset(GetFeatureLevelShaderPlatform(FeatureLevel)))
+		ESLWVelocityOutputPass VelocityOutputpass = GetSLWVelocityOutputPass(/*bIsGameThread*/true);
+		const bool bSLWPrepassVelocity = VelocityOutputpass == ESLWVelocityOutputPass::DepthPrepass;
+		
+		if (bSLWPrepassVelocity)
 		{
 			const FMeshDrawingPolicyOverrideSettings OverrideSettings = ComputeMeshOverrideSettings(PreCacheParams);
 			const ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(Material, OverrideSettings);
 			const ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(Material, OverrideSettings);
 
-			TMeshProcessorShaders<FVelocityVS, FVelocityPS> VelocityPassShaders;
-			if (GetVelocityPassShaders(
-				Material,
-				VertexFactoryData.VertexFactoryType,
-				FeatureLevel,
-				EVelocityPassMode::Velocity_Standard,
-				VelocityPassShaders.VertexShader,
-				VelocityPassShaders.PixelShader))
+			const bool bVFTypeSupportsNullPixelShader = VertexFactoryData.VertexFactoryType->SupportsNullPixelShader();
+			const bool bMaterialNeedsVelocity = 
+				!Material.WritesEveryPixel(false, bVFTypeSupportsNullPixelShader)
+				|| Material.MaterialModifiesMeshPosition_GameThread()
+				|| (Material.MaterialUsesMotionVectorWorldOffset_GameThread() && SupportsPixelShaderMotionVectorWorldOffset(ShaderPlatform))
+				|| (Material.MaterialUsesTemporalResponsiveness_GameThread() && SupportsTemporalResponsiveness(ShaderPlatform));
+
+			if (bMaterialNeedsVelocity)
 			{
-				FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
-				RenderTargetsInfo.NumSamples = SceneTexturesConfig.NumSamples;
-
-				// Two velocity render targets (velocity + MVWO offset)
-				const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-				AddRenderTargetInfo(FVelocityRendering::GetFormat(ShaderPlatform), FVelocityRendering::GetCreateFlags(ShaderPlatform), RenderTargetsInfo);
-				AddRenderTargetInfo(FVelocityRendering::GetFormat(ShaderPlatform), FVelocityRendering::GetCreateFlags(ShaderPlatform), RenderTargetsInfo);
-
-				ETextureCreateFlags DepthStencilCreateFlags = SceneTexturesConfig.DepthCreateFlags;
-				SetupDepthStencilInfo(PF_DepthStencil, DepthStencilCreateFlags, ERenderTargetLoadAction::ELoad,
-					ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite, RenderTargetsInfo);
-
-				// Must match ProcessVelocity's blend state override — depth prepass
-				// has CW_NONE but MVWO velocity shaders need to write to RT0/RT1.
-				FMeshPassProcessorRenderState VelocityDrawRenderState(PassDrawRenderState);
-				VelocityDrawRenderState.SetBlendState(TStaticBlendState<>::GetRHI());
-
-				AddGraphicsPipelineStateInitializer(
-					VertexFactoryData,
+				TMeshProcessorShaders<FVelocityVS, FVelocityPS> VelocityPassShaders;
+				if (GetVelocityPassShaders(
 					Material,
-					VelocityDrawRenderState,
-					RenderTargetsInfo,
-					VelocityPassShaders,
-					MeshFillMode,
-					MeshCullMode,
-					PT_TriangleList,
-					EMeshPassFeatures::Default,
-					true /*bRequired*/,
-					PSOInitializers);
+					VertexFactoryData.VertexFactoryType,
+					FeatureLevel,
+					EVelocityPassMode::Velocity_Standard,
+					VelocityPassShaders.VertexShader,
+					VelocityPassShaders.PixelShader))
+				{
+					FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
+					RenderTargetsInfo.NumSamples = SceneTexturesConfig.NumSamples;
+
+					// Two velocity render targets (velocity + MVWO offset)
+					AddRenderTargetInfo(FVelocityRendering::GetFormat(ShaderPlatform), FVelocityRendering::GetCreateFlags(ShaderPlatform), RenderTargetsInfo);
+					AddRenderTargetInfo(FVelocityRendering::GetFormat(ShaderPlatform), FVelocityRendering::GetCreateFlags(ShaderPlatform), RenderTargetsInfo);
+
+					ETextureCreateFlags DepthStencilCreateFlags = SceneTexturesConfig.DepthCreateFlags;
+					SetupDepthStencilInfo(PF_DepthStencil, DepthStencilCreateFlags, ERenderTargetLoadAction::ELoad,
+						ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite, RenderTargetsInfo);
+
+					// Must match ProcessVelocity's blend state override — depth prepass
+					// has CW_NONE but MVWO velocity shaders need to write to RT0/RT1.
+					FMeshPassProcessorRenderState VelocityDrawRenderState(PassDrawRenderState);
+					VelocityDrawRenderState.SetBlendState(TStaticBlendState<>::GetRHI());
+
+					AddGraphicsPipelineStateInitializer(
+						VertexFactoryData,
+						Material,
+						VelocityDrawRenderState,
+						RenderTargetsInfo,
+						VelocityPassShaders,
+						MeshFillMode,
+						MeshCullMode,
+						PT_TriangleList,
+						EMeshPassFeatures::Default,
+						true /*bRequired*/,
+						PSOInitializers);
+				}
+				return;
 			}
-			return;
 		}
 		
 		// Determine the mesh's material and blend mode.
@@ -2565,30 +2667,6 @@ void FSingleLayerWaterDepthPrepassMeshProcessor::CollectPSOInitializersInternal(
 	ETextureCreateFlags DepthStencilCreateFlags = SceneTexturesConfig.DepthCreateFlags;
 	SetupDepthStencilInfo(PF_DepthStencil, DepthStencilCreateFlags, ERenderTargetLoadAction::ELoad,
 		ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite, RenderTargetsInfo);
-
-	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-
-	if (SupportsPixelShaderMotionVectorWorldOffset(ShaderPlatform))
-	{
-		// Also precache variant with velocity RTs for when sharing pass with MVWO materials
-		FGraphicsPipelineRenderTargetsInfo VelocityRTInfo = RenderTargetsInfo;
-		
-		AddRenderTargetInfo(FVelocityRendering::GetFormat(ShaderPlatform), FVelocityRendering::GetCreateFlags(ShaderPlatform), VelocityRTInfo);
-		AddRenderTargetInfo(FVelocityRendering::GetFormat(ShaderPlatform), FVelocityRendering::GetCreateFlags(ShaderPlatform), VelocityRTInfo);
-
-		AddGraphicsPipelineStateInitializer(
-			VertexFactoryData, 
-			MaterialResource, 
-			PassDrawRenderState, 
-			VelocityRTInfo,
-			DepthPassShaders, 
-			MeshFillMode, 
-			MeshCullMode,
-			(EPrimitiveType)PreCacheParams.PrimitiveType,
-			bPositionOnly ? EMeshPassFeatures::PositionOnly : EMeshPassFeatures::Default,
-			true /*bRequired*/, 
-			PSOInitializers);
-	}
 
 	AddGraphicsPipelineStateInitializer(
 		VertexFactoryData,
