@@ -743,8 +743,6 @@ void FVulkanRayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOff
 	INC_MEMORY_STAT_BY(STAT_VulkanRayTracingTLASMemory, AccelerationStructureBuffer->GetSize());
 
 	{
-		checkf(!View.IsValid(), TEXT("Binding multiple buffers is not currently supported."));
-
 		check(InBufferOffset % GRHIRayTracingAccelerationStructureAlignment == 0);
 
 		View = MakeUnique<FVulkanView>(Device, ERHIDescriptorType::AccelerationStructure);
