@@ -127,6 +127,10 @@ void SMediaViewer::PrivateRegisterAttributes(FSlateAttributeDescriptor::FInitial
 void SMediaViewer::Construct(const FArguments& InArgs, const TSharedRef<SMediaViewerTab>& InTab, const FMediaViewerArgs& InMediaViewerArgs,
 	const TSharedRef<FMediaImageViewer>& InImageViewerFirst, const TSharedRef<FMediaImageViewer>& InImageViewerSecond)
 {
+	// Warm shader caches now so the editor isn't stalled the first time we render with
+	// these materials in user-facing paths. No-op after the first call.
+	UE::MediaViewer::Private::FMediaViewerUtils::PreloadMaterialAssets();
+
 	MediaViewerArgs = InMediaViewerArgs;
 	Tab = InTab;
 	ImageViewers[static_cast<int32>(EMediaImageViewerPosition::First)] = InImageViewerFirst;
