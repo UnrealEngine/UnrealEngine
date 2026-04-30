@@ -4991,7 +4991,9 @@ void UpdatePossessedClasses(UMovieScene* MovieScene, FMovieSceneSequenceIDRef Se
 	for (int32 Index = 0; Index < MovieScene->GetPossessableCount(); ++Index)
 	{
 		FMovieScenePossessable& Possessable = MovieScene->GetPossessable(Index);
-		if (Possessable.GetSpawnableObjectBindingID().GetGuid() == ObjectBindingID && Possessable.GetPossessedObjectClass() != ChosenClass)
+		const bool bIsSelf = Possessable.GetGuid() == ObjectBindingID;
+		const bool bTracksSpawnable = Possessable.GetSpawnableObjectBindingID().GetGuid() == ObjectBindingID;
+		if ((bIsSelf || bTracksSpawnable) && Possessable.GetPossessedObjectClass() != ChosenClass)
 		{
 			MovieScene->Modify();
 
