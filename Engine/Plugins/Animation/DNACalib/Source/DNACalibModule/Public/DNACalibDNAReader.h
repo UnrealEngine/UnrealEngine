@@ -198,6 +198,8 @@ public:
 	UE_API TArrayView<const uint16> GetMLJointsParameterValues() const override;
 	UE_API void Unload(EDNADataLayer layer) override;
 
+	UE_API const FDNAConfig& GetConfig() const override;
+
 	UE_API dna::Reader* Unwrap() const override;
 
 private:

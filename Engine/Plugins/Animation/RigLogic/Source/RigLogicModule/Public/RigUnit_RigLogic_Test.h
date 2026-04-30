@@ -24,6 +24,12 @@ public:
 	{
 	}
 
+	const FDNAConfig& GetConfig() const override
+	{
+		static const FDNAConfig EmptyConfig;
+		return EmptyConfig;
+	}
+
 	// IHeaderReader methods
 	uint16 GetFileFormatGeneration() const
 	{
