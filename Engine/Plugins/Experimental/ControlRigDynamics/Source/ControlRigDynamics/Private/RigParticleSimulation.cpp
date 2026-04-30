@@ -28,7 +28,7 @@ static void StepParticleDynamic(
 	const float                     InDtRatio,
 	const float                     InStepAlpha,
 	const FSimVector&               InGravity,
-	const FSimulationSpaceMotion&   InSpaceMotion)
+	const FSimulationSpaceMotion&   SimulationSpaceMotion)
 {
 	check(Particle.InvMass != 0.0f);
 
@@ -46,20 +46,20 @@ static void StepParticleDynamic(
 
 	// Non-inertial reference frame pseudo-forces. These are all mass-proportional (the
 	// acceleration is the same regardless of particle mass, like gravity).
-	const float SpaceMovementAmount = InSpaceMotion.SpaceMovementAmount;
+	const float SpaceMovementAmount = SimulationSpaceMotion.SpaceMovementAmount;
 	if (SpaceMovementAmount > KINDA_SMALL_NUMBER)
 	{
 		const FSimVector R = Particle.Position;
-		const FSimVector& W = InSpaceMotion.AngularVelocity;
+		const FSimVector& W = SimulationSpaceMotion.AngularVelocity;
 
 		FSimVector PseudoAccel = FSimVector::ZeroVector;
 
-		if (InSpaceMotion.bAccelerationsValid)
+		if (SimulationSpaceMotion.bAccelerationsValid)
 		{
 			// Fictitious force from linear acceleration: -a_frame
-			PseudoAccel -= InSpaceMotion.LinearAcceleration;
+			PseudoAccel -= SimulationSpaceMotion.LinearAcceleration;
 			// Euler force from angular acceleration: -alpha x r
-			PseudoAccel -= FSimVector::CrossProduct(InSpaceMotion.AngularAcceleration, R);
+			PseudoAccel -= FSimVector::CrossProduct(SimulationSpaceMotion.AngularAcceleration, R);
 		}
 
 		// Centrifugal: -w x (w x r)
@@ -91,13 +91,13 @@ static void StepParticleDynamic(
 		//   the inertial pseudo-forces above.
 		// * External ether velocity authored by the user (wind / vortex / turbulence), applied
 		//   1:1 without scaling by the drag multipliers.
-		const FSimVector WxR = FSimVector::CrossProduct(InSpaceMotion.AngularVelocity, R);
-		const FSimVector ExtWxR = FSimVector::CrossProduct(InSpaceMotion.ExternalAngularVelocity, R);
+		const FSimVector WxR = FSimVector::CrossProduct(SimulationSpaceMotion.AngularVelocity, R);
+		const FSimVector ExtWxR = FSimVector::CrossProduct(SimulationSpaceMotion.ExternalAngularVelocity, R);
 
 		const FSimVector EtherVel =
-			-InSpaceMotion.LinearVelocity * InSpaceMotion.LinearDragMultiplier
-			- WxR                         * InSpaceMotion.AngularDragMultiplier
-			+ InSpaceMotion.ExternalLinearVelocity
+			-SimulationSpaceMotion.LinearVelocity * SimulationSpaceMotion.LinearDragMultiplier
+			- WxR * SimulationSpaceMotion.AngularDragMultiplier
+			+ SimulationSpaceMotion.ExternalLinearVelocity
 			+ ExtWxR;
 
 		const float DragRate = 1.0f - FMath::Exp(-Info.Drag * Particle.InvMass * InDeltaTime);
@@ -1017,7 +1017,7 @@ void UpdateParticleTarget(
 void UpdateDynamicsStep(
 	FSimulationState&              SimulationState,
 	const FSolverSettings&         SolverSettings,
-	const FSimulationSpaceMotion&  SimulationSpaceForces,
+	const FSimulationSpaceMotion&  SimulationSpaceMotion,
 	const float                    DeltaTime,
 	const int32                    StepIndex,
 	const int32                    NumSteps)
@@ -1072,7 +1072,7 @@ void UpdateDynamicsStep(
 		if (Particle.InvMass != 0.0f)
 		{
 			StepParticleDynamic(Particle, Info, DeltaTime, DtRatio, StepAlpha,
-				FSimVector(Info.GravityMultiplier * SolverSettings.Gravity), SimulationSpaceForces);
+				FSimVector(Info.GravityMultiplier * SolverSettings.Gravity), SimulationSpaceMotion);
 			StepParticleTarget(ParticleTarget, StepAlpha, Info.PreviousTargetDirectionFromParent,
 				Info.TargetDirectionFromParent);
 		}
@@ -1225,7 +1225,7 @@ void UpdateDynamicsStep(
 void Simulate(
 	FSimulationState&              SimulationState,
 	const FSolverSettings&         SolverSettings,
-	const FSimulationSpaceMotion&  SimulationSpaceForces,
+	const FSimulationSpaceMotion&  SimulationSpaceMotion,
 	const float                    DeltaTime)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigParticleSimulation_Simulate);
@@ -1257,7 +1257,7 @@ void Simulate(
 	const float StepTime = FMath::Min(DeltaTime / NumSteps, MaxStep);
 	for (int32 StepIndex = 0; StepIndex != NumSteps; ++StepIndex)
 	{
-		UpdateDynamicsStep(SimulationState, SolverSettings, SimulationSpaceForces, StepTime, StepIndex, NumSteps);
+		UpdateDynamicsStep(SimulationState, SolverSettings, SimulationSpaceMotion, StepTime, StepIndex, NumSteps);
 		// Must be set inside the loop: UpdateDynamicsStep reads PrevStepTime to scale the implicit
 		// Verlet velocity. Substeps 1..N-1 of this call need it to equal the preceding substep's
 		// StepTime (so DtRatio = 1 and no correction is applied). Hoisting out would leave them
