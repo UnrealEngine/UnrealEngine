@@ -84,7 +84,11 @@ bool UTimecodeCustomTimeStep::UpdateTimeStep(UEngine* InEngine)
 
 			TimecodeProvider->FetchAndUpdate();
 			NewTimecode = TimecodeProvider->GetTimecode();
-
+			if (bIgnoreSubframes)
+			{
+				NewTimecode.Subframe =  0.f; //Truncate the subframes so they're not used in the comparison to previous frame.
+			}
+			
 			if (NewTimecode == PreviousTimecode)
 			{
 				FPlatformProcess::SleepNoStats(0.f);
