@@ -29,12 +29,15 @@ namespace UE::MediaFrameworkUtilities::Private
 	{
 	public:
 		SLATE_BEGIN_ARGS(SMediaProfileToolBarButton) {}
+			SLATE_ARGUMENT(FText, ToolTipText)
 		SLATE_END_ARGS()
 
 		void Construct(const FArguments& InArgs)
 		{
 			const FToolBarStyle& ToolbarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolbar");
-			
+
+			SetToolTipText(InArgs._ToolTipText);
+
 			ChildSlot
 			[
 				SNew(SHorizontalBox)
@@ -355,9 +358,10 @@ TSharedRef<SWidget> UE::MediaFrameworkUtilities::Menus::GenerateMediaProfileDrop
 	return MenuBuilder.MakeWidget();
 }
 
-TSharedRef<SWidget> UE::MediaFrameworkUtilities::Menus::CreateMediaProfileToolBarButton()
+TSharedRef<SWidget> UE::MediaFrameworkUtilities::Menus::CreateMediaProfileToolBarButton(const FText& InToolTipText)
 {
-	return SNew(Private::SMediaProfileToolBarButton);
+	return SNew(Private::SMediaProfileToolBarButton)
+		.ToolTipText(InToolTipText);
 }
 
 #undef LOCTEXT_NAMESPACE
