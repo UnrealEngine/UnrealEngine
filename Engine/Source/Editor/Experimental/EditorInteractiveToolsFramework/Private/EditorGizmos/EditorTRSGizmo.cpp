@@ -898,7 +898,7 @@ namespace UE::Editor::InteractiveToolsFramework
 		return (TransformedEnd - TransformedStart).GetSafeNormal();
 	}
 
-	FVector GetScreenSpaceNudgeTransformAxis(const UGizmoViewContext* InGizmoViewContext, const FTransform& InTargetTransform, UEditorTRSGizmo::ENudgeDirection InNudgeDirection, const FKey& InNudgeKey)
+	TNudgeDelta<FVector> GetScreenSpaceNudgeTransformAxis(const UGizmoViewContext* InGizmoViewContext, const FTransform& InTargetTransform, UEditorTRSGizmo::ENudgeDirection InNudgeDirection, const FKey& InNudgeKey)
 	{
 		FVector WorldDirection = FVector::ZeroVector;
 		if (InNudgeDirection == UEditorTRSGizmo::ENudgeDirection::Secondary)
@@ -930,16 +930,33 @@ namespace UE::Editor::InteractiveToolsFramework
 
 		FVector TransformAxis = FVector::ZeroVector;
 		TransformAxis[MaxIndex] = DotProducts[MaxIndex] > 0.0f ? 1.0f : -1.0f;
-
-		return TransformAxis;
+		
+		const EAxisList::Type Axis = [MaxIndex]
+		{
+			switch (MaxIndex)
+			{
+			case 0:
+				return EAxisList::X;
+			case 1:
+				return EAxisList::Y;
+			case 2:
+				return EAxisList::Z;
+			default:
+				return EAxisList::None;
+			}	
+		}();
+		
+		return { TransformAxis, Axis };
 	}
 
-	FVector GetAbsoluteNudgeTransformAxis(UEditorTRSGizmo::ENudgeDirection InNudgeDirection, const FKey& InNudgeKey)
+	TNudgeDelta<FVector> GetAbsoluteNudgeTransformAxis(UEditorTRSGizmo::ENudgeDirection InNudgeDirection, const FKey& InNudgeKey)
 	{
 		FVector TransformAxis = FVector::ZeroVector;
+		EAxisList::Type Axis = EAxisList::None;
 		if (InNudgeDirection == UEditorTRSGizmo::Horizontal)
 		{
 			TransformAxis.X = InNudgeKey == EKeys::Right ? 1.0f : InNudgeKey == EKeys::Left ? -1.0f : 0.0f;
+			Axis = EAxisList::X;
 		}
 		else
 		{
@@ -947,14 +964,16 @@ namespace UE::Editor::InteractiveToolsFramework
 			if (InNudgeDirection == UEditorTRSGizmo::Vertical)
 			{
 				TransformAxis.Y = Direction;
+				Axis = EAxisList::Y;
 			}
 			else if (InNudgeDirection == UEditorTRSGizmo::Secondary)
 			{
 				TransformAxis.Z = Direction;
+				Axis = EAxisList::Z;
 			}
 		}
 		
-		return TransformAxis;
+		return { TransformAxis, Axis };
 	}
 }
 
@@ -5153,6 +5172,9 @@ void UEditorTRSGizmo::OnKeyReleased(const FKey& KeyID)
 
 		if (NudgeData.PressedKeys.IsEmpty())
 		{
+			const ETransformGizmoPartIdentifier ModeLastHitPart = GetCurrentModeLastHitPart();
+			UpdateInteractingState(false, ModeLastHitPart);
+		
 			EndTransformEditSequence();
 			NudgeData.TimeSinceLastNudge = 0.0f;
 		}
@@ -7002,6 +7024,8 @@ void UEditorTRSGizmo::ModifyScaleDeltaForScaleType(const EGizmoTransformScaleTyp
 
 void UEditorTRSGizmo::NudgeSelection(const FKey& InCurrentNudgeKey)
 {
+	using namespace UE::Editor::InteractiveToolsFramework;
+
 	if (InCurrentNudgeKey == EKeys::AnyKey)
 	{
 		return;
@@ -7009,68 +7033,98 @@ void UEditorTRSGizmo::NudgeSelection(const FKey& InCurrentNudgeKey)
 
 	if (FEditorViewportClient* const ViewportClient = GetEditorViewportClient())
 	{
+		EAxisList::Type AxesToHighlight = EAxisList::None;
+	
 		if (CurrentMode == EGizmoTransformMode::Translate)
 		{
 			SetInteractionAxisList(EAxisList::All);
-			const FVector TranslationDelta = GetNudgeTranslationDelta();
-			ApplyTranslateDelta(TranslationDelta);
+			const TNudgeDelta<FVector> TranslationNudge = GetTranslationNudge();
+			ApplyTranslateDelta(TranslationNudge.Delta);
 
 			// Shift Drag, to move camera while nudging
 			if (CurrentMode == EGizmoTransformMode::Translate && bCameraFollowsMovement)
 			{
-				ViewportClient->TranslateViewportCamera(TranslationDelta);
+				ViewportClient->TranslateViewportCamera(TranslationNudge.Delta);
 			}
+			
+			AxesToHighlight = TranslationNudge.Axis;
 		}
 		else if (CurrentMode == EGizmoTransformMode::Rotate)
 		{
 			SetInteractionAxisList(EAxisList::All);
-			ApplyRotateDelta(GetNudgeRotationDelta());
+			const TNudgeDelta<FQuat> RotationNudge = GetRotationNudge();
+			ApplyRotateDelta(RotationNudge.Delta);
+			
+			AxesToHighlight = RotationNudge.Axis;
 		}
 		else if (CurrentMode == EGizmoTransformMode::Scale)
 		{
-			const FVector ScaleDelta = GetNudgeScaleDelta();
-			static const TArray<EAxisList::Type> AxisList = { EAxisList::X, EAxisList::Y, EAxisList::Z };
-			EAxisList::Type VirtualAxis = AxisList[FMath::Max3Index(FMath::Abs(ScaleDelta.X), FMath::Abs(ScaleDelta.Y), FMath::Abs(ScaleDelta.Z))];
-			SetInteractionAxisList(VirtualAxis);
-			ApplyScaleDelta(ScaleDelta);
+			const TNudgeDelta<FVector> ScaleNudge = GetScaleNudge();
+			SetInteractionAxisList(ScaleNudge.Axis);
+			ApplyScaleDelta(ScaleNudge.Delta);
+			
+			AxesToHighlight = ScaleNudge.Axis;
 		}
 
 		SetInteractionAxisList(EAxisList::None);
 		CurrentTransform = GetActiveTransform();
 		ViewportClient->Invalidate();
+		
+		if (AxesToHighlight != EAxisList::None)
+		{
+			const ETransformGizmoPartIdentifier PartToHighlight = GetPartForAxisList(AxesToHighlight);
+			const ETransformGizmoPartIdentifier ModeLastHitPart = GetCurrentModeLastHitPart();
+			
+			ResetSelectedStates(CurrentMode);
+			SetModeLastHitPart(CurrentMode, PartToHighlight);
+			UpdateInteractingState(false, ModeLastHitPart);
+			
+			if (PartToHighlight != ETransformGizmoPartIdentifier::Default)
+			{
+				UpdateInteractingState(true, PartToHighlight, true);
+				UpdateSelectedState(true, PartToHighlight, true);
+			}
+		}
 	}
 }
 
-FVector UEditorTRSGizmo::GetNudgeTranslationDelta() const
+UE::Editor::InteractiveToolsFramework::TNudgeDelta<FVector> UEditorTRSGizmo::GetTranslationNudge() const
 {
+	using namespace UE::Editor::InteractiveToolsFramework;
+
 	if (!ActiveTarget)
 	{
-		return FVector::ZeroVector;
+		return { FVector::ZeroVector, EAxisList::None };
 	}
 
 	const FTransform TargetTransform = ActiveTarget->GetTransform();
 
 	const FKey& CurrentNudgeKey = NudgeData.GetCurrentKey();
 
-	FVector TranslateAxis;
+	TNudgeDelta<FVector> TranslateNudge;
 	if (GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bScreenSpaceNudge)
 	{
-		TranslateAxis = UE::Editor::InteractiveToolsFramework::GetScreenSpaceNudgeTransformAxis(GizmoViewContext, TargetTransform, GetNudgeDirection(CurrentNudgeKey), CurrentNudgeKey);
+		TranslateNudge = GetScreenSpaceNudgeTransformAxis(GizmoViewContext, TargetTransform, GetNudgeDirection(CurrentNudgeKey), CurrentNudgeKey);
 	}
 	else
 	{
-		TranslateAxis = UE::Editor::InteractiveToolsFramework::GetAbsoluteNudgeTransformAxis(GetNudgeDirection(CurrentNudgeKey), CurrentNudgeKey);
+		TranslateNudge = GetAbsoluteNudgeTransformAxis(GetNudgeDirection(CurrentNudgeKey), CurrentNudgeKey);
 	}
 
-	TranslateAxis = TargetTransform.GetRotation().RotateVector(TranslateAxis);
-
+	TranslateNudge.Delta = TargetTransform.GetRotation().RotateVector(TranslateNudge.Delta);
+	
 	// TODO: Could be better to provide snapping/grid values through a Context Object (e.g. see SnapRotateAngleDelta using USceneSnappingManager)
-	return TranslateAxis * GEditor->GetGridSize();
+	TranslateNudge.Delta *= GEditor->GetGridSize();
+
+	return TranslateNudge;
 }
 
-FQuat UEditorTRSGizmo::GetNudgeRotationDelta() const
+UE::Editor::InteractiveToolsFramework::TNudgeDelta<FQuat> UEditorTRSGizmo::GetRotationNudge() const
 {
-	FVector RotationAxis = FVector::ZeroVector;
+	using namespace UE::Editor::InteractiveToolsFramework;
+
+	TNudgeDelta<FVector> VectorRotationNudge;
+	
 	const FKey CurrentNudgeKey = NudgeData.GetCurrentKey();
 	const ENudgeDirection NudgeDirection = GetNudgeDirection(CurrentNudgeKey);
 	const FTransform ActiveTransform = GetActiveTransform();
@@ -7094,59 +7148,66 @@ FQuat UEditorTRSGizmo::GetNudgeRotationDelta() const
 
 		if (NudgeDirection == Vertical)
 		{
+			VectorRotationNudge.Axis = EAxisList::Y;
 			ExplicitRotator.Pitch = RotationAmount * VerticalAxisMultiplier;
 		}
 		else if (NudgeDirection == Secondary)
 		{
+			VectorRotationNudge.Axis = EAxisList::Z;
 			ExplicitRotator.Yaw = RotationAmount * VerticalAxisMultiplier;
 		}
 		else if (NudgeDirection == Horizontal)
 		{
+			VectorRotationNudge.Axis = EAxisList::X;
 			const float HorizontalAxisMultiplier = CurrentNudgeKey == EKeys::Right ? 1.0f : CurrentNudgeKey == EKeys::Left ? -1.0f : 0.0f;
 			ExplicitRotator.Roll = RotationAmount * HorizontalAxisMultiplier;
 		}
 
-		return ExplicitRotator.Quaternion();
+		return { ExplicitRotator.Quaternion(), VectorRotationNudge.Axis };
 	}
+	
 	// World and Local
-	else if (CoordinateSystem < EToolContextCoordinateSystem::Screen)
+	if (CoordinateSystem < EToolContextCoordinateSystem::Screen)
 	{
-		RotationAxis = -UE::Editor::InteractiveToolsFramework::GetAbsoluteNudgeTransformAxis(NudgeDirection, CurrentNudgeKey);
-		RotationAxis.Z *= -1.0f;
+		VectorRotationNudge = GetAbsoluteNudgeTransformAxis(NudgeDirection, CurrentNudgeKey);
+		VectorRotationNudge.Delta *= -1.0f;
+		VectorRotationNudge.Delta.Z *= -1.0f;
 
 		if (CoordinateSystem == EToolContextCoordinateSystem::Local)
 		{
-			RotationAxis = ActiveTransform.GetRotation().RotateVector(RotationAxis);
+			VectorRotationNudge.Delta = ActiveTransform.GetRotation().RotateVector(VectorRotationNudge.Delta);
 		}
 	}
 
-	return FQuat(RotationAxis, FMath::DegreesToRadians(RotationAmount));
+	return { FQuat(VectorRotationNudge.Delta, FMath::DegreesToRadians(RotationAmount)), VectorRotationNudge.Axis };
 }
 
-FVector UEditorTRSGizmo::GetNudgeScaleDelta() const
+UE::Editor::InteractiveToolsFramework::TNudgeDelta<FVector> UEditorTRSGizmo::GetScaleNudge() const
 {
+	using namespace UE::Editor::InteractiveToolsFramework;
+
 	if (!ActiveTarget)
 	{
-		return FVector::ZeroVector;
+		return { FVector::ZeroVector, EAxisList::None };
 	}
 
-	FVector ScaleAxis;
+	TNudgeDelta<FVector> ScaleNudge;
 
 	const FKey& CurrentNudgeKey = NudgeData.GetCurrentKey();
 	
 	if (GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bScreenSpaceNudge)
 	{
-		ScaleAxis = UE::Editor::InteractiveToolsFramework::GetScreenSpaceNudgeTransformAxis(GizmoViewContext, ActiveTarget->GetTransform(), GetNudgeDirection(CurrentNudgeKey), CurrentNudgeKey);
+		ScaleNudge = GetScreenSpaceNudgeTransformAxis(GizmoViewContext, ActiveTarget->GetTransform(), GetNudgeDirection(CurrentNudgeKey), CurrentNudgeKey);
 	}
 	else
 	{
-		ScaleAxis = UE::Editor::InteractiveToolsFramework::GetAbsoluteNudgeTransformAxis(GetNudgeDirection(CurrentNudgeKey), CurrentNudgeKey);
+		ScaleNudge = GetAbsoluteNudgeTransformAxis(GetNudgeDirection(CurrentNudgeKey), CurrentNudgeKey);
 	}
 
 	// TODO: Could be better to provide snapping/grid values through a Context Object (e.g. see SnapRotateAngleDelta using USceneSnappingManager)
-	const float ScaleAmount = GEditor->GetScaleGridSize();
+	ScaleNudge.Delta *= GEditor->GetScaleGridSize();
 
-	return ScaleAxis * ScaleAmount;
+	return ScaleNudge;
 }
 
 UEditorTRSGizmo::ENudgeDirection UEditorTRSGizmo::GetNudgeDirection(const FKey& InCurrentNudgeKey) const
