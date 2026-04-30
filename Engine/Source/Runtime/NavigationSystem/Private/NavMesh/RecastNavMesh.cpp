@@ -33,6 +33,7 @@
 #include "WorldPartition/WorldPartitionEditorLoaderAdapter.h"
 #include "WorldPartition/LoaderAdapter/LoaderAdapterShape.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
+#include "LevelInstance/LevelInstanceInterface.h"
 #include "Misc/TransactionObjectEvent.h"
 #endif
 
@@ -3233,7 +3234,17 @@ void ARecastNavMesh::OnNavMeshGenerationFinished()
 
 				URecastNavMeshDataChunk* NavDataChunk = GetNavigationDataChunk(Level);
 
-				if (SupportsStreaming())
+				// Skip saving nav tiles for levels in a level instance edit session - the level is placed at the
+				// instance's transform, not its own, so baked tile coordinates would be wrong for its runtime placement.
+
+				bool bIsLevelInstanceEditSession = false;
+				if (ULevelInstanceSubsystem* LevelInstanceSubsystem = World->GetSubsystem<ULevelInstanceSubsystem>())
+				{
+					ILevelInstanceInterface* OwningLevelInstanceInterface = LevelInstanceSubsystem->GetOwningLevelInstance(Level);
+					bIsLevelInstanceEditSession = (OwningLevelInstanceInterface != nullptr) && OwningLevelInstanceInterface->IsInAnyEditMode();
+				}
+
+				if (SupportsStreaming() && !bIsLevelInstanceEditSession)
 				{
 					// We use navigation volumes that belongs to this streaming level to find tiles we want to save
 					TArray<FNavTileRef> LevelTiles;
