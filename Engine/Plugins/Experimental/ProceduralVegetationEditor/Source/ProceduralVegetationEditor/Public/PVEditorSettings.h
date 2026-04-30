@@ -38,4 +38,7 @@ public:
 
 	UPROPERTY(EditAnywhere, config, Category = Export)
 	bool bAutoFocusViewport = false;
+
+	UPROPERTY(EditAnywhere, config, Category = Viewport)
+	bool bUseMeshSkeletonPreview = false;
 };
