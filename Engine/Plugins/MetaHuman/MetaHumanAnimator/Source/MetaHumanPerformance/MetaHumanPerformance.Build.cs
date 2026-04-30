@@ -28,6 +28,7 @@ public class MetaHumanPerformance : ModuleRules
 			PrivateDependencyModuleNames.AddRange(new string[]
 			{
 				"UnrealEd",
+				"ToolWidgets",
 			});
 		}
 

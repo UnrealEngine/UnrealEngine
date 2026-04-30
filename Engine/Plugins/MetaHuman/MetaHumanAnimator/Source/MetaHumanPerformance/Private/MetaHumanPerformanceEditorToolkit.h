@@ -139,7 +139,10 @@ private:
 	void HandleShowFramesAsTheyAreProcessed();
 
 	/** Creates a dialog warning if either bInDeviceModelIsSet, bHasDepthData, or bInConsistentRGBAndDepthCameras are false, returns whether the user agrees to continue */
-	bool DisplayWarningsBeforeProcessing(bool bInDeviceModelIsSet, bool bHasDepthData, bool bInConsistentRGBAndDepthCameras) const;
+	bool DisplayWarningsBeforeProcessing(bool bInDeviceModelIsSet, bool bHasDepthData, bool bInConsistentRGBAndDepthCameras);
+
+	/** Shows a dialog to pick a calibration asset when depth generation needs one. Returns true if user picked one and it was assigned. */
+	bool ShowCalibrationPickerForDepthGeneration();
 
 	/** The ControlRig component to be displayed in the AB viewport */
 	TObjectPtr<class UMetaHumanPerformanceControlRigComponent> ControlRigComponent;
