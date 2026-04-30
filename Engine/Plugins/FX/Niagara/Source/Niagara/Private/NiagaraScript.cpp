@@ -1016,7 +1016,7 @@ FString UNiagaraScript::GetNiagaraDDCKeyString(const FGuid& ScriptVersion, const
 	return BuildNiagaraDDCKeyString(GetLastGeneratedVMId(ScriptVersion), ScriptPath);
 }
 
-void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, const FGuid& VersionGuid, FNiagaraScriptHashCollector* OutHashCollector) const
+void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, const FGuid& VersionGuid, const ITargetPlatform* TargetPlatform, FNiagaraScriptHashCollector* OutHashCollector) const
 {
 	Id = FNiagaraVMExecutableDataId();
 
@@ -1274,6 +1274,9 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 			Id.AdditionalDefines.Add(TEXT("CompressAttributes"));
 		}
 
+		const bool bCanPruneEmitters = TargetPlatform != nullptr && FNiagaraPlatformSet::ShouldPruneEmittersOnCook(TargetPlatform->IniPlatformName());
+		TArray<FString> PrunedHandleIds;
+
 		for (const FNiagaraEmitterHandle& EmitterHandle: System->GetEmitterHandles())
 		{
 			FVersionedNiagaraEmitterData* HandleData = EmitterHandle.GetEmitterData();
@@ -1291,9 +1294,20 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 				{
 					Id.AdditionalDefines.Add(EmitterHandle.GetUniqueInstanceName() + TEXT(".InterpolatedSpawn"));
 				}
+				if (bCanPruneEmitters && !EmitterHandle.IsEnabledForTargetPlatform(TargetPlatform))
+				{
+					PrunedHandleIds.Add(EmitterHandle.GetId().ToString(EGuidFormats::Digits));
+				}
 
 				ComputeVMCompilationId_EmitterShared(Id, EmitterHandle.GetInstance(), ENiagaraRendererSourceDataMode::Emitter);
 			}
+		}
+
+		// Set the pruned emitter list, this allows us to permute the combined system & emitter script removing emitters that can never run on the target platform
+		if (PrunedHandleIds.Num() > 0)
+		{
+			PrunedHandleIds.Sort();
+			Id.AdditionalDefines.Add(TEXT("PrunedEmitters=") + FString::Join(PrunedHandleIds, TEXT(",")));
 		}
 	}
 
@@ -2327,7 +2341,7 @@ bool UNiagaraScript::AreScriptAndSourceSynchronized(const FGuid& VersionGuid) co
 	{
 		FNiagaraVMExecutableDataId NewId;
 		FNiagaraScriptHashCollector HashCollector(GEnableVerboseNiagaraChangeIdLogging > 0);
-		ComputeVMCompilationId(NewId, VersionGuid, &HashCollector);
+		ComputeVMCompilationId(NewId, VersionGuid, nullptr, &HashCollector);
 
 		bool bSynchronized = (NewId.IsValid() && NewId == CachedScriptVMId);
 		if (!bSynchronized && NewId.IsValid() && CachedScriptVMId.IsValid() && CachedScriptVM.IsValid())
@@ -2780,7 +2794,7 @@ void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& I
 		// if we are applying rapid iteration parameters then the data supplied by InScriptVM, which could have
 		// come from the DDC, could invalidate the CompileID that we had previous generated so generate it again
 		// now that we've updated everything
-		ComputeVMCompilationId(CachedScriptVMId, FGuid());
+		ComputeVMCompilationId(CachedScriptVMId, FGuid(), nullptr);
 	}
 
 	GenerateStatIDs();
@@ -3846,7 +3860,7 @@ bool UNiagaraScript::SynchronizeExecutablesWithCompilation(const UNiagaraScript*
 	}
 
 	FNiagaraVMExecutableDataId Id;
-	ComputeVMCompilationId(Id, FGuid());
+	ComputeVMCompilationId(Id, FGuid(), nullptr);
 
 	if (Id == Script->GetVMExecutableDataCompilationId())
 	{
@@ -3971,8 +3985,11 @@ void UNiagaraScript::BuildClassSchema(FAppendToClassSchemaContext& Context)
 	}
 
 	// settings/configurations
+	extern int32 GNiagaraPruneSystemScriptsOnCook;
+
 	Context.Update(&GNiagaraTranslatorFailIfNotSetSeverity, sizeof(GNiagaraTranslatorFailIfNotSetSeverity));
 	Context.Update(&GbNiagaraEnableTraversalCache, sizeof(GbNiagaraEnableTraversalCache));
+	Context.Update(&GNiagaraPruneSystemScriptsOnCook, sizeof(GNiagaraPruneSystemScriptsOnCook));
 
 	const UNiagaraSettings* NiagaraSettings = GetDefault<UNiagaraSettings>();
 	checkf(NiagaraSettings, TEXT("Failed to acquire default UNiagaraSettings during AppendToClassSchema"));

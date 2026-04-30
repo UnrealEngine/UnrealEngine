@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraCompilationTasks.h"
+#include "NiagaraEditorCommon.h"
 
 #include "Algo/RemoveIf.h"
 #include "AssetCompilingManager.h"
@@ -71,7 +72,7 @@ namespace NiagaraSystemCookStats
 
 namespace NiagaraCompilationTasksImpl
 {
-	static const FGuid UE_NIAGARA_ASYNC_TASK_COMPILER_VER = FGuid(0x73F57E8B, 0xD0AC44E8, 0xBEE372D4, 0x1CD85A69);
+	static const FGuid UE_NIAGARA_ASYNC_TASK_COMPILER_VER = FGuid(0xA4E29C31, 0x5B1F47DA, 0x9D2C83F0, 0x7E4B612A);
 	
 	static const UE::DerivedData::FCacheBucket NiagaraDDCBucket("NiagaraScript");
 	static const UE::DerivedData::FValueId ScriptDataValue = UE::DerivedData::FValueId::FromName(TEXT("ScriptData"));
@@ -1300,6 +1301,16 @@ void FNiagaraSystemCompilationTask::FDispatchAndProcessDataCacheGetRequests::Lau
 		FNiagaraSystemCompilationTask::FCompileTaskInfo& CompileTask = SystemCompileTask->CompileTasks[CompileTaskIt];
 		if (!CompileTask.ExeData.IsValid())
 		{
+			// Consistency invariant: if the CompileId encodes a platform-pruning token, the task must
+			// have been issued with a non-null TargetPlatform.  A mismatch means ID and bytecode were
+			// produced under different platform assumptions — the DDC entry would be silently wrong.
+			ensureMsgf(
+				SystemCompileTask->TargetPlatform != nullptr ||
+				!CompileTask.CompileId.AdditionalDefines.ContainsByPredicate([](const FString& D) { return D.StartsWith(TEXT("PrunedEmitters=")); }),
+				TEXT("NiagaraDDCKey: CompileId for '%s' contains PrunedEmitters token but TargetPlatform is null — potential ID/bytecode mismatch"),
+				*CompileTask.AssetPath
+			);
+
 			const UE::DerivedData::FCacheKey CacheKey = NiagaraCompilationTasksImpl::BuildNiagaraDDCCacheKey(CompileTask.CompileId, CompileTask.AssetPath);
 
 			if (CacheKey != CompileTask.DDCTaskInfo.DataCacheGetKey)
@@ -1573,7 +1584,7 @@ void FNiagaraSystemCompilationTask::DigestSystemInfo()
 	for (int32 SourceEmitterIndex = 0; SourceEmitterIndex < SourceEmitterCount; ++SourceEmitterIndex)
 	{
 		const FNiagaraEmitterHandle& Handle = EmitterHandles[SourceEmitterIndex];
-		if (!Handle.GetIsEnabled())
+		if (!Handle.IsEnabledForTargetPlatform(TargetPlatform))
 		{
 			continue;
 		}

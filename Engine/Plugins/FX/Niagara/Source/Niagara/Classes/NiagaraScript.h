@@ -972,7 +972,7 @@ public:
 
 	NIAGARA_API static const FName NiagaraCustomVersionTagName;
 
-	NIAGARA_API void ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, const FGuid& VersionGuid, FNiagaraScriptHashCollector* HashCollector = nullptr) const;
+	NIAGARA_API void ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, const FGuid& VersionGuid, const ITargetPlatform* TargetPlatform, FNiagaraScriptHashCollector* HashCollector = nullptr) const;
 #endif
 
 	const FNiagaraVMExecutableDataId& GetComputedVMCompilationId() const

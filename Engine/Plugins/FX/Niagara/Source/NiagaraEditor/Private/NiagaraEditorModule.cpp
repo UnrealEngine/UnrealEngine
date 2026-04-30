@@ -166,6 +166,9 @@
 #include "ISourceControlProvider.h"
 #include "ISourceControlModule.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#include "ViewModels/NiagaraSystemScalabilityViewModel.h"
 #include "Containers/Ticker.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "Distributions/Distribution.h"
@@ -1971,6 +1974,24 @@ void FNiagaraEditorModule::OnPreviewPlatformChanged(EShaderPlatform NewShaderPla
 		UNiagaraSystem* System = *It;
 		check(System);
 		System->UpdateScalability();
+	}
+
+	// Resolve the ITargetPlatform for the new preview platform and propagate to any open
+	// scalability view models that have cook-pruning preview enabled.
+	FName PreviewPlatformName;
+	const ITargetPlatform* PreviewTargetPlatform = nullptr;
+	if (GEditor && GEditor->GetPreviewPlatformName(PreviewPlatformName) && !PreviewPlatformName.IsNone())
+	{
+		PreviewTargetPlatform = GetTargetPlatformManager()->FindTargetPlatform(PreviewPlatformName.ToString());
+	}
+
+	for (TObjectIterator<UNiagaraSystemScalabilityViewModel> It; It; ++It)
+	{
+		UNiagaraSystemScalabilityViewModel* ScalabilityVM = *It;
+		if (ScalabilityVM && ScalabilityVM->IsValid())
+		{
+			ScalabilityVM->OnGlobalPreviewPlatformChanged(PreviewTargetPlatform);
+		}
 	}
 }
 

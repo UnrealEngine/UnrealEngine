@@ -373,7 +373,7 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 
 	struct FCompilableScriptInfo
 	{
-		FCompilableScriptInfo(UNiagaraScript* InScript, bool bForced, int32 InEmitterIndex, bool InGpuEmitter, bool& bHasCompilation)
+		FCompilableScriptInfo(UNiagaraScript* InScript, bool bForced, int32 InEmitterIndex, bool InGpuEmitter, const ITargetPlatform* InTargetPlatform, bool& bHasCompilation)
 			: Script(InScript)
 			, EmitterIndex(InEmitterIndex)
 		{
@@ -387,7 +387,7 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 				return;
 			}
 
-			Script->ComputeVMCompilationId(CompileId, FGuid());
+			Script->ComputeVMCompilationId(CompileId, FGuid(), InTargetPlatform);
 			bRequiresCompilation = !CompileId.IsValid() || CompileId != Script->GetVMExecutableDataCompilationId();
 
 			bHasCompilation = bHasCompilation || bRequiresCompilation;
@@ -454,7 +454,7 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 	for (UNiagaraScript* SystemScript : { System->GetSystemSpawnScript(), System->GetSystemUpdateScript() })
 	{
 		AllScripts.Add(SystemScript);
-		ScriptsToCompile.Emplace(SystemScript, CompileOptions.bForced, INDEX_NONE /*EmitterIndex*/, false /*InGpuEmitter*/, bHasScriptToCompile);
+		ScriptsToCompile.Emplace(SystemScript, CompileOptions.bForced, INDEX_NONE /*EmitterIndex*/, false /*InGpuEmitter*/, CompileOptions.TargetPlatform, bHasScriptToCompile);
 	}
 
 	const TArray<FNiagaraEmitterHandle>& EmitterHandles = System->GetEmitterHandles();
@@ -490,7 +490,7 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 			for (UNiagaraScript* EmitterScript : EmitterScripts)
 			{
 				AllScripts.Add(EmitterScript);
-				FCompilableScriptInfo& ScriptToCompile = ScriptsToCompile.Emplace_GetRef(EmitterScript, CompileOptions.bForced, EmitterIt, bGpuEmitter, bHasScriptToCompile);
+				FCompilableScriptInfo& ScriptToCompile = ScriptsToCompile.Emplace_GetRef(EmitterScript, CompileOptions.bForced, EmitterIt, bGpuEmitter, CompileOptions.TargetPlatform, bHasScriptToCompile);
 				ScriptToCompile.UpdateComputeShaders(bGpuEmitter, NiagaraShaderType, CompileOptions.TargetPlatform, FeatureLevels, bHasScriptToCompile);
 			}
 		}
@@ -528,8 +528,8 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 
 		// we're going to have to compile something so let's digest all the collections and build our compilation task
 		CompilationTask->DigestParameterCollections(CompileOptions.ParameterCollections);
+		CompilationTask->DigestShaderInfo(CompileOptions.TargetPlatform, NiagaraShaderType); // must precede DigestSystemInfo so TargetPlatform is set for emitter platform filtering
 		CompilationTask->DigestSystemInfo();
-		CompilationTask->DigestShaderInfo(CompileOptions.TargetPlatform, NiagaraShaderType);
 
 		CompilationTask->bForced = CompileOptions.bForced;
 

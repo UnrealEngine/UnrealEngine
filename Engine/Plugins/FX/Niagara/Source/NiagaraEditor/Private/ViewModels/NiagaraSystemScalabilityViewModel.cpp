@@ -4,6 +4,7 @@
 
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "NiagaraSystem.h"
+#include "NiagaraPlatformSet.h"
 #include "ISequencerModule.h"
 #include "Toolkits/NiagaraSystemToolkit.h"
 #include "DeviceProfiles/DeviceProfile.h"
@@ -11,6 +12,8 @@
 #include "Modules/ModuleManager.h"
 #include "Toolkits/SystemToolkitModes/NiagaraSystemToolkitModeBase.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraSystemScalabilityViewModel)
 
@@ -38,6 +41,37 @@ bool UNiagaraSystemScalabilityViewModel::IsActive() const
 	return GetSystemViewModel().Pin()->GetWorkflowMode() == FNiagaraSystemToolkitModeBase::ScalabilityModeName;
 }
 
+ITargetPlatform* UNiagaraSystemScalabilityViewModel::ResolvePreviewTargetPlatform() const
+{
+	if (!PreviewDeviceProfile.IsSet() || !PreviewDeviceProfile.GetValue())
+	{
+		return nullptr;
+	}
+	const FString& DeviceType = PreviewDeviceProfile.GetValue()->DeviceType;
+	if (DeviceType.IsEmpty())
+	{
+		return nullptr;
+	}
+	ITargetPlatform* Platform = GetTargetPlatformManager()->FindTargetPlatform(DeviceType);
+	if (!Platform)
+	{
+		UE_LOG(LogNiagaraEditor, Warning, TEXT("NiagaraScalability: could not resolve ITargetPlatform for DeviceType '%s' — cook-pruning preview will be skipped"), *DeviceType);
+	}
+	return Platform;
+}
+
+void UNiagaraSystemScalabilityViewModel::RequestCookPruningCompile(UNiagaraSystem& System, const ITargetPlatform* TargetPlatform)
+{
+	if (TargetPlatform && FNiagaraPlatformSet::ShouldPruneEmittersOnCook(TargetPlatform->IniPlatformName()))
+	{
+		System.RequestCompile(true, nullptr, TargetPlatform);
+	}
+	else
+	{
+		System.RequestCompile(true);
+	}
+}
+
 void UNiagaraSystemScalabilityViewModel::UpdatePreviewDeviceProfile(UDeviceProfile* DeviceProfile)
 {
 	if(DeviceProfile)
@@ -50,10 +84,44 @@ void UNiagaraSystemScalabilityViewModel::UpdatePreviewDeviceProfile(UDeviceProfi
 	}
 
 	FNiagaraPlatformSet::InvalidateCachedData();
-	GetSystemViewModel().Pin()->GetSystem().UpdateScalability();
+	UNiagaraSystem& System = GetSystemViewModel().Pin()->GetSystem();
+	System.UpdateScalability();
+
+	if (bPreviewCookPruning)
+	{
+		RequestCookPruningCompile(System, ResolvePreviewTargetPlatform());
+	}
 
 	//Ensure we properly reset the preview system.
 	GetSystemViewModel().Pin()->ResetSystem(FNiagaraSystemViewModel::ETimeResetMode::AllowResetTime, FNiagaraSystemViewModel::EMultiResetMode::ResetThisInstance, FNiagaraSystemViewModel::EReinitMode::ReinitializeSystem);
+}
+
+void UNiagaraSystemScalabilityViewModel::SetPreviewCookPruning(bool bEnabled)
+{
+	bPreviewCookPruning = bEnabled;
+	UNiagaraSystem& System = GetSystemViewModel().Pin()->GetSystem();
+	if (bEnabled)
+	{
+		ITargetPlatform* TargetPlatform = ResolvePreviewTargetPlatform();
+		if (TargetPlatform && FNiagaraPlatformSet::ShouldPruneEmittersOnCook(TargetPlatform->IniPlatformName()))
+		{
+			System.RequestCompile(true, nullptr, TargetPlatform);
+		}
+	}
+	else
+	{
+		System.RequestCompile(true);
+	}
+}
+
+void UNiagaraSystemScalabilityViewModel::OnGlobalPreviewPlatformChanged(const ITargetPlatform* TargetPlatform)
+{
+	if (!bPreviewCookPruning)
+	{
+		return;
+	}
+	UNiagaraSystem& System = GetSystemViewModel().Pin()->GetSystem();
+	RequestCookPruningCompile(System, TargetPlatform);
 }
 
 void UNiagaraSystemScalabilityViewModel::UpdatePreviewQualityLevel(int32 QualityLevel)

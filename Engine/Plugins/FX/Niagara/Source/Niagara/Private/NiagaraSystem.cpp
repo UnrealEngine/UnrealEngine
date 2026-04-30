@@ -383,7 +383,24 @@ void UNiagaraSystem::BeginCacheForCookedPlatformData(const ITargetPlatform *Targ
 	
 	EnsureFullyLoaded();
 
-	if (NeedsRequestCompile())
+	bool bShouldRequestCompile = NeedsRequestCompile();
+	if (!bShouldRequestCompile && TargetPlatform != nullptr && FNiagaraPlatformSet::ShouldPruneEmittersOnCook(TargetPlatform->IniPlatformName()))
+	{
+		for (UNiagaraScript* Script : { GetSystemSpawnScript(), GetSystemUpdateScript() })
+		{
+			if (Script)
+			{
+				FNiagaraVMExecutableDataId PlatformId;
+				Script->ComputeVMCompilationId(PlatformId, FGuid(), TargetPlatform);
+				if (PlatformId != Script->GetVMExecutableDataCompilationId())
+				{
+					bShouldRequestCompile = true;
+					break;
+				}
+			}
+		}
+	}
+	if (bShouldRequestCompile)
 	{
 		RequestCompile(false, nullptr, TargetPlatform);
 	}

@@ -331,7 +331,7 @@ public:
 					// variables we need to generate the ExecutableDataId
 					// if we dirtied any RI parameters then we need to regenerate our CompilationId
 					FNiagaraVMExecutableDataId UpdatedCompileId;
-					TargetScript->ComputeVMCompilationId(UpdatedCompileId, FGuid());
+					TargetScript->ComputeVMCompilationId(UpdatedCompileId, FGuid(), nullptr);
 
 					TMap<FName, UNiagaraDataInterface*> ObjectNameMap;
 

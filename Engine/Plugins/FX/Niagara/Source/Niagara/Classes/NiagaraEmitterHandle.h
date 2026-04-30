@@ -8,6 +8,7 @@
 #include "NiagaraEmitterHandle.generated.h"
 
 struct FNiagaraPlatformSet;
+class ITargetPlatform;
 class UNiagaraEmitterBase;
 class UNiagaraSystem;
 class UNiagaraStatelessEmitter;
@@ -68,6 +69,9 @@ public:
 	NIAGARA_API bool IsAllowedByScalability() const;
 
 #if WITH_EDITORONLY_DATA
+	/** Returns true if this emitter should be included in a compile for the provided (optional) target platform. */
+	NIAGARA_API bool IsEnabledForTargetPlatform(const ITargetPlatform* TargetPlatform) const;
+
 	/** Test to see if the emitter is enabled on the provided quality level or not. */
 	NIAGARA_API bool IsEnabledOnEffectQualityLevel(int32 QualityLevel) const;
 

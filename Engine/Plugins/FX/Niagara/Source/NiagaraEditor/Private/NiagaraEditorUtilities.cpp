@@ -704,7 +704,7 @@ void FNiagaraEditorUtilities::GatherChangeIds(UNiagaraEmitter& Emitter, TMap<FGu
 			if (bWriteToLogDir)
 			{
 				FNiagaraVMExecutableDataId Id;
-				Script->ComputeVMCompilationId(Id, FGuid());
+				Script->ComputeVMCompilationId(Id, FGuid(), nullptr);
 				FString KeyString;
 				Id.AppendKeyString(KeyString);
 
