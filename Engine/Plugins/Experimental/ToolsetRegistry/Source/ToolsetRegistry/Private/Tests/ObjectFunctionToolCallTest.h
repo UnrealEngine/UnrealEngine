@@ -22,9 +22,15 @@ public:
 		return 100.0f + Float + InFloat; 
 	}
 	
-	UFUNCTION(BlueprintCallable, Category="Main") 
-	float TestFuncWithOptionalParam(const float InFloat = 3.0f) const 
+	UFUNCTION(BlueprintCallable, Category="Main")
+	float TestFuncWithOptionalParam(const float InFloat = 3.0f) const
 	{
-		return 100.0f + Float + InFloat; 
+		return 100.0f + Float + InFloat;
+	}
+
+	UFUNCTION(BlueprintCallable, Category="Main")
+	bool TestFuncWithTOptionalParam(TOptional<FVector> InOpt) const
+	{
+		return InOpt.IsSet();
 	}
 };

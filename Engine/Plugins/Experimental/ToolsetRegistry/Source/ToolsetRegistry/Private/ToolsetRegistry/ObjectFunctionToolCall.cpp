@@ -226,8 +226,8 @@ namespace UE::ToolsetRegistry
 
 						if (!InputPropertyDefaultJsonValue)
 						{
-							// Caller error. Missing but expected Json for an input param's 
-							// default in incoming function input params JSON. 
+							// Caller error. Missing but expected Json for an input param's
+							// default in incoming function input params JSON.
 							if (OutErrorString)
 							{
 								*OutErrorString = FString::Printf(TEXT(

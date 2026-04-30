@@ -899,6 +899,14 @@ void FJsonUtilitiesEditorSpec::Define()
 								if (Property)
 								{
 									TestFloat(*this, *Property, "TestOptionalDesc");
+									// TOptional parameters carry "default": null in the schema (not a
+									// numeric default), so their natural unset state round-trips correctly.
+									const TSharedPtr<FJsonValue> Default = (*Property)->TryGetField(TEXT("default"));
+									TestTrue("TOptional default is present", Default.IsValid());
+									if (Default.IsValid())
+									{
+										TestTrue("TOptional default is null", Default->IsNull());
+									}
 								}
 							}
 
@@ -1212,6 +1220,12 @@ void FJsonUtilitiesEditorSpec::Define()
 					{
 						TestTrue("Has _structType", Properties->Get()->HasField(TEXT("_structType")));
 					}
+					const TSharedPtr<FJsonValue> Default = Schema->TryGetField(TEXT("default"));
+					TestTrue("TOptional default is present", Default.IsValid());
+					if (Default.IsValid())
+					{
+						TestTrue("TOptional default is null", Default->IsNull());
+					}
 				});
 
 			It(
@@ -1244,6 +1258,12 @@ void FJsonUtilitiesEditorSpec::Define()
 						}
 					}
 					TestRequired(*this, Schema, TArray<FString>({"FloatValue", "StringValue"}));
+					const TSharedPtr<FJsonValue> Default = Schema->TryGetField(TEXT("default"));
+					TestTrue("TOptional default is present", Default.IsValid());
+					if (Default.IsValid())
+					{
+						TestTrue("TOptional default is null", Default->IsNull());
+					}
 				});
 
 			It(
@@ -1262,6 +1282,12 @@ void FJsonUtilitiesEditorSpec::Define()
 					{
 						TestTrue("Has _structType", Properties->Get()->HasField(TEXT("_structType")));
 					}
+					const TSharedPtr<FJsonValue> Default = Schema->TryGetField(TEXT("default"));
+					TestTrue("TOptional default is present", Default.IsValid());
+					if (Default.IsValid())
+					{
+						TestTrue("TOptional default is null", Default->IsNull());
+					}
 				});
 
 			It(
@@ -1273,6 +1299,12 @@ void FJsonUtilitiesEditorSpec::Define()
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestBasics(*this, Schema, "object", "", FString("FInstancedPropertyBag"));
 					TestFalse("No properties field", Schema->HasField(TEXT("properties")));
+					const TSharedPtr<FJsonValue> Default = Schema->TryGetField(TEXT("default"));
+					TestTrue("TOptional default is present", Default.IsValid());
+					if (Default.IsValid())
+					{
+						TestTrue("TOptional default is null", Default->IsNull());
+					}
 				});
 
 			It(
@@ -1312,6 +1344,12 @@ void FJsonUtilitiesEditorSpec::Define()
 							TestString(*this, *StringProp, "");
 						}
 					}
+					const TSharedPtr<FJsonValue> Default = Schema->TryGetField(TEXT("default"));
+					TestTrue("TOptional default is present", Default.IsValid());
+					if (Default.IsValid())
+					{
+						TestTrue("TOptional default is null", Default->IsNull());
+					}
 				});
 
 			It(
@@ -1325,6 +1363,12 @@ void FJsonUtilitiesEditorSpec::Define()
 						Prop, FJsonSchemaPropertyFilter(), nullptr, &OptionalField);
 					TestBasics(*this, Schema, "object", "", FString("FInstancedPropertyBag"));
 					TestFalse("No properties field", Schema->HasField(TEXT("properties")));
+					const TSharedPtr<FJsonValue> Default = Schema->TryGetField(TEXT("default"));
+					TestTrue("TOptional default is present", Default.IsValid());
+					if (Default.IsValid())
+					{
+						TestTrue("TOptional default is null", Default->IsNull());
+					}
 				});
 
 			It(

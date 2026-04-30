@@ -195,10 +195,10 @@ public:
 		{
 			OutputSchema->RemoveField(TEXT("description"));
 		}
-		
+
 		return true;
 	}
-	
+
 	bool VisitUStruct(const FValidConstUStruct Struct, const TSharedRef<FJsonObject>& OutputSchema,
 		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
 		const EVisitorStackElementFlags Flags, const void* InstanceMemory)
@@ -420,6 +420,14 @@ private:
 			PropertyFilter,
 			OutputSchema,
 			InnerInstanceMemory);
+
+		// TOptional<T> is not required and its natural default is null (unset).
+		// Emit "default": null if no explicit default was already provided via metadata.
+		if (!OutputSchema->HasField(TEXT("default")))
+		{
+			OutputSchema->SetField(TEXT("default"), MakeShared<FJsonValueNull>());
+		}
+
 		return true;
 	}
 

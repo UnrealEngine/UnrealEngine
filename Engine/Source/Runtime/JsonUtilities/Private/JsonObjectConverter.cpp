@@ -1199,6 +1199,12 @@ namespace
 		}
 		else if (FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
 		{
+			// A null JSON value means "unset the optional".
+			if (JsonValue->Type == EJson::Null)
+			{
+				OptionalProperty->MarkUnset(OutValue);
+				return true;
+			}
 			void* OutValueInner = OptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(OutValue);
 			return ConvertScalarJsonValueToFPropertyWithContainer(JsonValue, OptionalProperty->GetValueProperty(), OutValueInner, ContainerStruct, Container, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb);
 		}

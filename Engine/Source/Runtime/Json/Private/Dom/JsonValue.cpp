@@ -361,6 +361,8 @@ TSharedPtr<FJsonValue> FJsonValue::Duplicate(const TSharedPtr<FJsonValue>& Src)
 {
 	switch (Src->Type)
 	{
+		case EJson::Null:
+			return MakeShared<FJsonValueNull>();
 		case EJson::Boolean:
 		{
 			bool BoolValue;

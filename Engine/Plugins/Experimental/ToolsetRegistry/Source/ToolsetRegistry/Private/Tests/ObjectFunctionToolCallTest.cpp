@@ -204,6 +204,28 @@ void FObjectFunctionToolCallTest::Define()
 					}));
 		});
 
+		It(TEXT("should execute a function with a TOptional parameter without providing a value"), [this]()
+		{
+			auto ToolCallRef =
+				TestCreateToolCall<UToolCallFakeClass>(*this, TEXT("TestFuncWithTOptionalParam"));
+			if (!ToolCallRef.IsSet()) return;
+
+			// Execute without providing the TOptional param - it should remain unset (false).
+			AddCommand(
+				FUntilFutureCommand::Create<FJsonValueOrError>(
+					ToolCallRef->ToolCall->Execute(),
+					[this](FJsonValueOrError&& ToolCallResult) -> void
+					{
+						TSharedPtr<FJsonObject> JsonObject =
+							TestHasReturnValueField(*this, ToolCallResult, EJson::Boolean);
+						if (!JsonObject) return;
+						TestEqual(
+							TEXT("TOptional is unset when not provided"),
+							JsonObject->GetBoolField(TEXT("returnValue")),
+							false);
+					}));
+		});
+
 		It(TEXT("should execute an asynchronous function"), [this]()
 		{
 			auto ToolCallRef =
