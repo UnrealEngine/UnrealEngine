@@ -166,6 +166,18 @@ bool UBasedMovementUtils::GetMovementBaseVelocity(const UPrimitiveComponent* Mov
 	return false;
 }
 
+bool UBasedMovementUtils::GetMovementBaseVelocityAtPoint(const UPrimitiveComponent* MovementBase, const FVector& WorldPoint, FVector& OutWorldVelocity)
+{
+	if (MovementBase)
+	{
+		OutWorldVelocity = MovementBase->GetPhysicsLinearVelocityAtPoint(WorldPoint);
+		return true;
+	}
+
+	OutWorldVelocity = FVector::ZeroVector;
+	return false;
+}
+
 
 bool UBasedMovementUtils::TransformBasedLocationToWorld(const UPrimitiveComponent* MovementBase, const FName BoneName, FVector LocalLocation, FVector& OutLocationWorldSpace)
 {

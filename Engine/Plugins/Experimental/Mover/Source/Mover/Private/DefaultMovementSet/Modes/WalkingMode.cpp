@@ -390,7 +390,7 @@ void UWalkingMode::CaptureFinalState(const FMoverDefaultSyncState* StartingState
 		if (const UPrimitiveComponent* BaseComp = StartingState->GetMovementBase())
 		{
 			FVector DepartingBaseVelocity;
-			if (UBasedMovementUtils::GetMovementBaseVelocity(BaseComp, DepartingBaseVelocity))
+			if (UBasedMovementUtils::GetMovementBaseVelocityAtPoint(BaseComp, UpdatedComponent->GetComponentLocation(), OUT DepartingBaseVelocity))
 			{
 				NewWorldVelocity += DepartingBaseVelocity;
 			}
