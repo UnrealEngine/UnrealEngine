@@ -21,6 +21,7 @@ MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_IsCrouching);
 MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_IsNavWalking);
 MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_SkipAnimRootMotion);
 MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_SkipVerticalAnimRootMotion);
+MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_DisableLanding);
 
 /** List of Mover tick phases where different parts of work are being performed */
 UENUM(BlueprintType)

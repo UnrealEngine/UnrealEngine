@@ -54,9 +54,10 @@ FTransitionEvalResult UChaosCharacterLandingCheck::Evaluate_Implementation(const
 				const float VerticalVelocity = SimInputs->UpDir.Dot(LinearVelocity);
 				const bool bJumping = CharacterInputs && CharacterInputs->bIsJumpJustPressed;
 				const bool bIsMovingUp = bJumping || (VerticalVelocity > 0.0f);
-
+				const bool bIsAllowedToLand = !Simulation->HasGameplayTag(Mover_DisableLanding, false);
+				
 				// Check for ground landing
-				if (!TransitionToGroundMode.IsNone())
+				if (!TransitionToGroundMode.IsNone() && bIsAllowedToLand)
 				{
 					FFloorCheckResult FloorResult;
 					UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo;
