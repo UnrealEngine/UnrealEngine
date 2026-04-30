@@ -593,7 +593,7 @@ UNiagaraPerformanceSkill::UNiagaraPerformanceSkill()
 	Instructions = TEXT(R"NGSKILL(
 # Niagara Optimization Guide
 
-## 1. System Foundation & Performance Initialization
+## System Foundation & Performance Initialization
 
 Foundational settings govern how Niagara interacts with the engine tick group and visibility manager. Misconfiguration creates fixed overhead regardless of particle count.
 
@@ -615,7 +615,7 @@ Foundational settings govern how Niagara interacts with the engine tick group an
 
 ---
 
-## 2. Emitter Architecture: Stateful, Stateless & Stacking
+## Emitter Architecture: Stateful, Stateless & Stacking
 
 The Niagara VM runs scripts on the CPU for game-thread interaction, incurring fixed overhead per emitter. Architecture choices directly determine total VM instructions per frame.
 
@@ -631,7 +631,7 @@ The Niagara VM runs scripts on the CPU for game-thread interaction, incurring fi
 
 ---
 
-## 3. Simulation Targets: CPU vs. GPU
+## Simulation Targets: CPU vs. GPU
 
 Choosing a simulation target balances GPU parallelization against CPU granularity, governed by platform thermal and memory headroom.
 
@@ -646,7 +646,7 @@ Choosing a simulation target balances GPU parallelization against CPU granularit
 		TEXT(R"NGSKILL(
 ---
 
-## 4. Renderer Optimization & Visual Modules
+## Renderer Optimization & Visual Modules
 
 The renderer is the final gate for GPU performance, primarily impacting overdraw, instruction count, and index buffer usage.
 
@@ -664,7 +664,7 @@ The renderer is the final gate for GPU performance, primarily impacting overdraw
 
 ---
 
-## 5. Scalability Management & Resource Hygiene
+## Scalability Management & Resource Hygiene
 
 Effect Types and Scalability Modes provide the high-level framework for maintaining frame rates across hardware tiers.
 
