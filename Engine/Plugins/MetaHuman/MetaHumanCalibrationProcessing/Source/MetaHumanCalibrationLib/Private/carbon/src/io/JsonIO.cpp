@@ -141,21 +141,29 @@ JsonElement ReadStringJsonElement(const char* buf, size_t& pos, size_t end) {
     CARBON_ASSERT(pos < end, "json parser: ReadStringJsonElement expects at least one character to read");
     CARBON_ASSERT(buf[pos] == '\"', "json parser: ReadStringJsonElement expects first character to be '\"'");
     pos++;
-    size_t startPos = pos;
-    // parse for closing quote
+    std::string result;
+    bool escape = false;
     while (true) {
-        bool ignoreNext = false;
-        if (pos < end) {
-            if ((buf[pos] == '\"') && !ignoreNext) {
-                pos++;
-                return JsonElement(std::string(buf + startPos, pos - 1 - startPos));
-            }
-            if ((buf[pos] == '\\') && !ignoreNext) {
-                ignoreNext = true;
-            }
-            pos++;
-        } else {
+        if (pos >= end) {
             CARBON_CRITICAL("json parser: unexpected of end of stream while parsing for closing quote");
+        }
+        char c = buf[pos++];
+        if (escape) {
+            switch (c) {
+                case '"':  result += '"';  break;
+                case '\\': result += '\\'; break;
+                case 'n':  result += '\n'; break;
+                case 'r':  result += '\r'; break;
+                case 't':  result += '\t'; break;
+                default:   result += c;   break;
+            }
+            escape = false;
+        } else if (c == '\\') {
+            escape = true;
+        } else if (c == '\"') {
+            return JsonElement(std::move(result));
+        } else {
+            result += c;
         }
     }
 }
@@ -312,7 +320,25 @@ void WriteJsonElement(std::ostream& s, const JsonElement& jsonElement, int tabs)
             s << fmt::to_string(jsonElement.Value<double>());
         } break;
         case JsonElement::JsonType::String: {
-            s << '\"' << jsonElement.String() << '\"';
+            s << '\"';
+            for (unsigned char c : jsonElement.String()) {
+                switch (c) {
+                    case '\"': s << "\\\""; break;
+                    case '\\': s << "\\\\"; break;
+                    case '\n': s << "\\n";  break;
+                    case '\r': s << "\\r";  break;
+                    case '\t': s << "\\t";  break;
+                    default:
+                        if (c < 0x20) {
+                            char buf[7];
+                            std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+                            s << buf;
+                        } else {
+                            s << static_cast<char>(c);
+                        }
+                }
+            }
+            s << '\"';
         } break;
         case JsonElement::JsonType::Array: {
             s << '[';

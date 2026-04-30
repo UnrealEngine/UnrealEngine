@@ -79,12 +79,22 @@ DiffData<T> DriverJointControls::EvaluateRawControlsFromEuler(const DiffData<T>&
             frad{ static_cast<float>(eulerControls.Value()[mapping.eulerY]) },
             frad{ static_cast<float>(eulerControls.Value()[mapping.eulerZ]) } };
 
-        auto quaternion = tdm::quat<float>::from_euler<tdm::rot_seq::zyx>(euler, tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
+        auto quaternion = tdm::quat<float>::from_euler<tdm::rot_seq::xyz>(euler, tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
 
-        rawControls[mapping.rawX] = quaternion.x;
-        rawControls[mapping.rawY] = quaternion.y;
-        rawControls[mapping.rawZ] = quaternion.z;
-        rawControls[mapping.rawW] = quaternion.w;
+        if (mapping.rawX >= static_cast<std::uint32_t>(rawControls.size()) ||
+            mapping.rawY >= static_cast<std::uint32_t>(rawControls.size()) ||
+            mapping.rawZ >= static_cast<std::uint32_t>(rawControls.size()) ||
+            mapping.rawW >= static_cast<std::uint32_t>(rawControls.size()))
+        {
+            CARBON_CRITICAL("DriverJointControls::EvaluateRawControlsFromEuler(): raw control index out of bounds");
+        }
+        else
+        {
+            rawControls[mapping.rawX] = quaternion.x;
+            rawControls[mapping.rawY] = quaternion.y;
+            rawControls[mapping.rawZ] = quaternion.z;
+            rawControls[mapping.rawW] = quaternion.w;
+        }
     }
 
     return DiffData<T>{ std::move(rawControls) };
@@ -105,11 +115,21 @@ DiffData<T> DriverJointControls::EvaluateRawControlsFromJoints(const DiffData<T>
             frad{ static_cast<float>(jointDiff.Value()[jointIndex * 9 + 4]) },
             frad{ static_cast<float>(jointDiff.Value()[jointIndex * 9 + 5]) } };
 
-        auto quaternion = tdm::quat<float>::from_euler<tdm::rot_seq::zyx>(euler, tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
-        rawControls[mapping.rawX] = quaternion.x;
-        rawControls[mapping.rawY] = quaternion.y;
-        rawControls[mapping.rawZ] = quaternion.z;
-        rawControls[mapping.rawW] = quaternion.w;
+        auto quaternion = tdm::quat<float>::from_euler<tdm::rot_seq::xyz>(euler, tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
+        if (mapping.rawX >= static_cast<std::uint32_t>(rawControls.size()) ||
+            mapping.rawY >= static_cast<std::uint32_t>(rawControls.size()) ||
+            mapping.rawZ >= static_cast<std::uint32_t>(rawControls.size()) ||
+            mapping.rawW >= static_cast<std::uint32_t>(rawControls.size()))
+        {
+            CARBON_CRITICAL("DriverJointControls::EvaluateRawControlsFromJoints(): raw control index out of bounds");
+        }
+        else
+        {
+            rawControls[mapping.rawX] = quaternion.x;
+            rawControls[mapping.rawY] = quaternion.y;
+            rawControls[mapping.rawZ] = quaternion.z;
+            rawControls[mapping.rawW] = quaternion.w;
+        }
     }
     return DiffData<T>{std::move(rawControls)};
 }

@@ -138,9 +138,9 @@ inline void getTwist(tdm::quat<T>& q, TwistAxis twistAxis)
 template <class T>
 inline  Eigen::Matrix<T, 4, 4> getTwistJacobian(const tdm::quat<T>& q_in, TwistAxis twistAxis)
 {
-    Eigen::Matrix<T, 4, 4> J; 
+    Eigen::Matrix<T, 4, 4> J = Eigen::Matrix<T, 4, 4>::Zero();
 
-    const int i = static_cast<int>(twistAxis); 
+    const int i = static_cast<int>(twistAxis);
 
     const T v = (i == 0 ? q_in.x : i == 1 ? q_in.y
                                           : q_in.z);
@@ -277,7 +277,7 @@ DiffData<T> TwistSwingLogic<T>::EvaluateJointsFromJoints(const DiffData<T>& join
         const tdm::rad<T> x(jointDiff.Value()[index * (m->withJointScaling ? 9 : 6) + 3u]);
         const tdm::rad<T> y(jointDiff.Value()[index * (m->withJointScaling ? 9 : 6) + 4u]);
         const tdm::rad<T> z(jointDiff.Value()[index * (m->withJointScaling ? 9 : 6) + 5u]);
-        return tdm::quat<T>(tdm::rad3<T> { x, y, z }, tdm::rot_seq::zyx, tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
+        return tdm::quat<T>(tdm::rad3<T> { x, y, z }, tdm::rot_seq::xyz, tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
     };
     const auto identity = Eigen::Quaternion<T>::Identity();
     for (const auto& [jointIndex, setup] : m->setups)
@@ -290,7 +290,7 @@ DiffData<T> TwistSwingLogic<T>::EvaluateJointsFromJoints(const DiffData<T>& join
             for (std::size_t i = 0; i < setup.twistOutputJointIndices.size(); ++i)
             {
                 const auto outputJointIndex = setup.twistOutputJointIndices[i];
-                auto euler = tdm::slerp(q, tdm::quat<T> {}, static_cast<T>(setup.twistWeights[i])).euler(tdm::rot_seq::zyx, tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
+                auto euler = tdm::slerp(q, tdm::quat<T> {}, static_cast<T>(setup.twistWeights[i])).euler(tdm::rot_seq::xyz, tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
                 output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 3u] = euler[0].value;
                 output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 4u] = euler[1].value;
                 output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 5u] = euler[2].value;
@@ -299,16 +299,30 @@ DiffData<T> TwistSwingLogic<T>::EvaluateJointsFromJoints(const DiffData<T>& join
 
         if (setup.swingOutputJointIndices.size() > 0)
         {
+            // Read Euler angles using XYZ convention (matching how they were written by RigLogic)
+            const tdm::rad<T> swing_x(jointDiff.Value()[jointIndex * (m->withJointScaling ? 9 : 6) + 3u]);
+            const tdm::rad<T> swing_y(jointDiff.Value()[jointIndex * (m->withJointScaling ? 9 : 6) + 4u]);
+            const tdm::rad<T> swing_z(jointDiff.Value()[jointIndex * (m->withJointScaling ? 9 : 6) + 5u]);
+            tdm::quat<T> swing_tdm(tdm::rad3<T> { swing_x, swing_y, swing_z }, tdm::rot_seq::xyz, tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
 
-            Eigen::Quaternion<T> swing = Eigen::AngleAxis<T>(jointDiff.Value()[jointIndex * (m->withJointScaling ? 9 : 6) + 5u], Eigen::Vector3<T>::UnitZ()) * Eigen::AngleAxis<T>(jointDiff.Value()[jointIndex * (m->withJointScaling ? 9 : 6) + 4u], Eigen::Vector3<T>::UnitY()) * Eigen::AngleAxis<T>(jointDiff.Value()[jointIndex * (m->withJointScaling ? 9 : 6) + 3u], Eigen::Vector3<T>::UnitX());
+            // Convert to Eigen quaternion for getSwing operation
+            Eigen::Quaternion<T> swing(swing_tdm.w, swing_tdm.x, swing_tdm.y, swing_tdm.z);
             getSwing<T>(swing, setup.twistAxis);
+
             for (std::uint16_t i = 0u; i < setup.swingOutputJointIndices.size(); i++)
             {
                 const auto outputJointIndex = setup.swingOutputJointIndices[i];
-                const Eigen::Vector3<T> euler = swing.inverse().slerp(setup.swingWeights[i], identity).toRotationMatrix().eulerAngles(0, 1, 2);
-                output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 3u] = euler[0];
-                output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 4u] = euler[1];
-                output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 5u] = euler[2];
+
+                // Perform slerp in Eigen
+                Eigen::Quaternion<T> result_quat = swing.inverse().slerp(setup.swingWeights[i], identity);
+
+                // Convert to tdm quaternion and output as XYZ Euler
+                tdm::quat<T> result_tdm(result_quat.x(), result_quat.y(), result_quat.z(), result_quat.w());
+                auto euler = result_tdm.euler(tdm::rot_seq::xyz, tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
+
+                output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 3u] = euler[0].value;
+                output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 4u] = euler[1].value;
+                output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 5u] = euler[2].value;
             }
         }
     }
@@ -351,7 +365,7 @@ DiffData<T> TwistSwingLogic<T>::EvaluateJointsFromJoints(const DiffData<T>& join
                 continue;
             //TODO add swing jacobian
 
-            const tdm::quat<T> qSrc(eIn, tdm::rot_seq::zyx, tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
+            const tdm::quat<T> qSrc(eIn, tdm::rot_seq::xyz, tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
 
             const Eigen::Matrix<T, 4, 4>& J_qt_q = getTwistJacobian<T>(qSrc, setup.twistAxis);
             tdm::quat<T> qT = qSrc;
@@ -406,13 +420,21 @@ DiffData<T> TwistSwingLogic<T>::EvaluateJointsFromRawControls(const DiffData<T>&
         {
             Eigen::Quaternion<T> swing = q;
             getSwing<T>(swing, setup.twistAxis);
+
             for (std::uint16_t i = 0u; i < setup.swingOutputJointIndices.size(); i++)
             {
                 const auto outputJointIndex = setup.swingOutputJointIndices[i];
-                const Eigen::Vector3<T> euler = identity.slerp(setup.swingWeights[i], swing).toRotationMatrix().eulerAngles(0, 1, 2);
-                output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 3u] = euler[0];
-                output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 4u] = euler[1];
-                output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 5u] = euler[2];
+
+                // Perform slerp in Eigen
+                Eigen::Quaternion<T> result_quat = identity.slerp(setup.swingWeights[i], swing);
+
+                // Convert to tdm quaternion and output as XYZ Euler (matching RigLogic convention)
+                tdm::quat<T> result_tdm(result_quat.x(), result_quat.y(), result_quat.z(), result_quat.w());
+                auto euler = result_tdm.euler(tdm::rot_seq::xyz, tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
+
+                output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 3u] = euler[0].value;
+                output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 4u] = euler[1].value;
+                output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 5u] = euler[2].value;
             }
         }
 
@@ -423,7 +445,7 @@ DiffData<T> TwistSwingLogic<T>::EvaluateJointsFromRawControls(const DiffData<T>&
             for (std::size_t i = 0; i < setup.twistOutputJointIndices.size(); ++i)
             {
                 const auto outputJointIndex = setup.twistOutputJointIndices[i];
-                auto euler = tdm::slerp(twist, tdm::quat<T> {}, static_cast<T>(setup.twistWeights[i])).euler(tdm::rot_seq::zyx, tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
+                auto euler = tdm::slerp(twist, tdm::quat<T> {}, static_cast<T>(setup.twistWeights[i])).euler(tdm::rot_seq::xyz, tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
                 output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 3u] = euler[0].value;
                 output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 4u] = euler[1].value;
                 output[outputJointIndex * (m->withJointScaling ? 9 : 6) + 5u] = euler[2].value;

@@ -89,18 +89,25 @@ RobustFeatureMatcher& RobustFeatureMatcher::operator=(RobustFeatureMatcher&& InO
     return *this;
 }
 
-bool RobustFeatureMatcher::Init(const std::string& InCalibrationFilePath, double InReprojectionThreshold, double InRatioThreshold)
+bool RobustFeatureMatcher::Init(const std::string& InCalibrationFilePath,
+                               double InReprojectionThreshold,
+                               double InRatioThreshold,
+                               FeatureDetectorType InFeatureDetectorType)
 {
     pImpl->Params.setMetaShapeCamerasFromFile(InCalibrationFilePath);
     pImpl->Params.setReprojectionThreshold(InReprojectionThreshold);
     pImpl->Params.setRatioThreshold(InRatioThreshold);
+    pImpl->Params.setFeatureDetectorType(static_cast<int>(InFeatureDetectorType));
 
     pImpl->Context.setFeatureNumThreshold(100000);
 
     return true;
 }
 
-bool RobustFeatureMatcher::Init(const std::map<std::string, OpenCVCameraD>& InCalibrationInformation, double InReprojectionThreshold, double InRatioThreshold)
+bool RobustFeatureMatcher::Init(const std::map<std::string, OpenCVCameraD>& InCalibrationInformation,
+                                double InReprojectionThreshold,
+                                double InRatioThreshold,
+                                FeatureDetectorType InFeatureDetectorType)
 {
     std::vector<MetaShapeCamera<double>> MetaShapeCalibrationInformation;
 
@@ -113,6 +120,7 @@ bool RobustFeatureMatcher::Init(const std::map<std::string, OpenCVCameraD>& InCa
     pImpl->Params.setMetaShapeCameras(MetaShapeCalibrationInformation);
     pImpl->Params.setReprojectionThreshold(InReprojectionThreshold);
     pImpl->Params.setRatioThreshold(InRatioThreshold);
+    pImpl->Params.setFeatureDetectorType(static_cast<int>(InFeatureDetectorType));
 
     pImpl->Context.setFeatureNumThreshold(100000);
 
