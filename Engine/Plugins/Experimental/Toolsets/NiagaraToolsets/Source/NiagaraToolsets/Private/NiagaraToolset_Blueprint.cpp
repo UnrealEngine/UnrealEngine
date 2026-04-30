@@ -33,18 +33,6 @@
 #define LOCTEXT_NAMESPACE "UNiagaraToolset_Blueprint"
 
 
-FString UNiagaraToolset_Blueprint::GetToolsetPrompt()const
-{
-	FString PromptStr(TEXT(R"(
-	General BP/Niagara interop tips:
-	If a user is working with both Niagara and Blueprints, be careful about what you're editing. 
-	For example, if they ask for you to change a variable but the context could be either a Blueprint variable or a Niagara User Parameter, ask for clarification from the user.
-
-	When creating SetVariables nodes for Enum types, you should use the Int32 function and wire the enum directly into there. Niagara will do internal conversion.
-)"));
-	return PromptStr;
-}
-
 UBlueprint* UNiagaraToolset_Blueprint::CreateNewBPAsset_Internal(const FString& NewAssetPath, UClass* ParentClass)
 {
 	if (ParentClass == nullptr)
