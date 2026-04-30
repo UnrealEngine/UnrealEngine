@@ -2628,6 +2628,11 @@ bool FSequencer::CanAddTransformKeysForSelectedObjects(const EMovieSceneTransfor
 		return Timeline->CanExecuteTransformKeyCommand(InChannel);
 	}
 
+	return CanAddTransformKeysForSelectedObjectsInternal(InChannel);
+}
+
+bool FSequencer::CanAddTransformKeysForSelectedObjectsInternal(const EMovieSceneTransformChannel InChannel) const
+{
 	for (int32 i = 0; i < TrackEditors.Num(); ++i)
 	{
 		if (TrackEditors[i]->HasTransformKeyBindings() && TrackEditors[i]->CanAddTransformKeysForSelectedObjects())
@@ -2656,6 +2661,11 @@ void FSequencer::OnAddTransformKeysForSelectedObjects(const EMovieSceneTransform
 		return;
 	}
 
+	AddTransformKeysForSelectedObjectsInternal(InChannel);
+}
+
+void FSequencer::AddTransformKeysForSelectedObjectsInternal(const EMovieSceneTransformChannel InChannel)
+{
 	FScopedTransaction SetKeyTransaction(NSLOCTEXT("Sequencer", "SetTransformKey_Transaction", "Set Transform Key"));
 
 	TArray<TSharedPtr<ISequencerTrackEditor>> PossibleTrackEditors;
@@ -2685,7 +2695,6 @@ void FSequencer::OnAddTransformKeysForSelectedObjects(const EMovieSceneTransform
 			PossibleTrackEditors[i]->OnAddTransformKeysForSelectedObjects(InChannel);
 		}
 	}
-
 }
 
 void FSequencer::OnDeleteTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel)
