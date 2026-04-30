@@ -209,7 +209,21 @@ void FSubstrateBSDFContext::SubstrateUpdateBSDFContext(float3 NewL)
 {
 	// Update all the data related to L
 	this.L = NewL;
-	Init(this.Context, this.N, this.V, this.L);
+#if SUBSTRATE_COMPLEXPATH
+	// For anisotropic materials, initialize with X and Y to compute XoL, YoL, etc.
+	if (BSDF_GETHASANISOTROPY(BSDF) != 0)
+	{
+		Init(this.Context, this.N, this.X, this.Y, this.V, this.L);
+
+		this.TangentBasis = float3x3(this.X, this.Y, this.N);
+		this.TangentV = mul(this.TangentBasis, this.V);
+	}
+	else
+#endif
+	{
+		// For isotropic materials, only use N
+		Init(this.Context, this.N, this.V, this.L);
+	}
 	this.R		 = 2 * dot(this.V, this.N) * this.N - this.V;
 	this.H		 = normalize(this.V + this.L);
 	this.B		 = normalize(this.R + this.L);

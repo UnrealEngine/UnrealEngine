@@ -1080,26 +1080,26 @@ FDirectLighting ToonBxDF(FGBufferData GBuffer, half3 N, half3 V, FAreaLight Area
 	BxDFContext Context;
 	float NoV, VoH, NoH;
 	BRANCH
-		if (bHasAnisotropy)
-		{
-			half3 X = GBuffer.WorldTangent;
-			half3 Y = normalize(cross(N, X));
-			Init(Context, N, X, Y, V, AreaLight.SpecularL);
+	if (bHasAnisotropy)
+	{
+		half3 X = GBuffer.WorldTangent;
+		half3 Y = normalize(cross(N, X));
+		Init(Context, N, X, Y, V, AreaLight.SpecularL);
 
-			NoV = Context.NoV;
-			VoH = Context.VoH;
-			NoH = Context.NoH;
-		}
-		else
-		{
-			Init(Context, N, V, AreaLight.SpecularL);
+		NoV = Context.NoV;
+		VoH = Context.VoH;
+		NoH = Context.NoH;
+	}
+	else
+	{
+		Init(Context, N, V, AreaLight.SpecularL);
 
-			NoV = Context.NoV;
-			VoH = Context.VoH;
-			NoH = Context.NoH;
+		NoV = Context.NoV;
+		VoH = Context.VoH;
+		NoH = Context.NoH;
 
-			SphereMaxNoH(Context, AreaLight.SphereSinAlpha, true);
-		}
+		SphereMaxNoH(Context, AreaLight.SphereSinAlpha, true);
+	}
 
 	float3 DiffuseColor = GBuffer.DiffuseColor;
 	float3 SpecularColor = GBuffer.SpecularColor;

@@ -331,8 +331,9 @@ float3 SubstrateMobileForwardLighting(
 					#elif SUBSTRATE_TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL
 						GetVolumeLightingNonDirectional(LightingVector.AmbientLightingVector, BSDFEvaluate.DiffuseColor, InterpolatedLighting, VolumeLighting);
 					#else
-						// Update the Substrate BSDF context accordgin to the new L
-						SubstrateBSDFContext.SubstrateUpdateBSDFContext(ToLight);
+
+						// Update the Substrate BSDF context according to the new normalized L
+						SubstrateBSDFContext.SubstrateUpdateBSDFContext(L);
 
 						FSubstrateEvaluateResult BSDFEvaluate = (FSubstrateEvaluateResult)0;
 						Color += SubstrateForwardLightingCommon(

@@ -564,8 +564,8 @@ float3 SubstrateForwardLighting(
 					}
 					#endif
 
-					// Update the Substrate BSDF context accordgin to the new L
-					SubstrateBSDFContext.SubstrateUpdateBSDFContext(ToLight);
+					// Update the Substrate BSDF context according to the new normalized L
+					SubstrateBSDFContext.SubstrateUpdateBSDFContext(L);
 
 					FSubstrateEvaluateResult BSDFEvaluate = (FSubstrateEvaluateResult)0;
 					Color += SubstrateForwardLightingCommon(
