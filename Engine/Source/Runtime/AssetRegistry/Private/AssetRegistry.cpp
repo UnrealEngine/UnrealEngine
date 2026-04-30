@@ -10876,10 +10876,10 @@ void UAssetRegistryImpl::Broadcast(UE::AssetRegistry::Impl::FEventContext& Event
 		if (bLocalFileLoadedEventBroadcast)
 		{
 			double BroadcastTimeStart = FPlatformTime::Seconds();
-			UE_LOGF(LogAssetRegistry, Display, "Starting OnFilesLoaded.Broadcast");
+			UE_LOGF(LogAssetRegistry, Log, "Starting OnFilesLoaded.Broadcast");
 			FileLoadedEvent.Broadcast();
 			ScanEndedEvent.Broadcast();
-			UE_LOGF(LogAssetRegistry, Display, "Completed OnFilesLoaded.Broadcast: %.3fs",
+			UE_LOGF(LogAssetRegistry, Log, "Completed OnFilesLoaded.Broadcast: %.3fs",
 				FPlatformTime::Seconds() - BroadcastTimeStart);
 			EventContext.bHasSentFileLoadedEventBroadcast = true;
 			EventContext.bFileLoadedEventBroadcast = false;
