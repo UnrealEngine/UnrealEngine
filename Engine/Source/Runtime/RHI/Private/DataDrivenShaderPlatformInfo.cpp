@@ -215,7 +215,6 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	ADD_PROPERTY_TO_SHADERPLATFORM_FUNCTIONMAP(IsConsole, GetIsConsole);
 
 	GET_SECTION_BOOL_HELPER(bIsMobile);
-	GET_SECTION_BOOL_HELPER(bIsMetalMRT);
 	GET_SECTION_BOOL_HELPER(bIsPC);
 	GET_SECTION_BOOL_HELPER(bIsConsole);
 	GET_SECTION_BOOL_HELPER(bIsAndroidOpenGLES);

@@ -222,10 +222,18 @@ public:
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Rendering, meta = (DisplayName = "Metal Mobile Renderer"))
 	bool bSupportsMetal;
 
-	// Whether or not to compile iOS Metal shaders for the desktop renderer (requires iOS 10+ and an A10 processor)
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = Rendering, meta = (DisplayName = "Metal Desktop Renderer"))
-	bool bSupportsMetalMRT;
-    
+	// Whether or not to compile iOS Metal shaders for the SM5 renderer (requires iOS 10+ and an A10 processor)
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Rendering, meta = (DisplayName = "Metal Mobile SM5 Renderer"))
+	bool bSupportsMetalMobileSM5;
+
+	// Whether or not to compile iOS Metal shaders for the SM6 renderer (requires iOS 15+ and an A17 Pro processor or M2)
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Rendering, meta = (DisplayName = "Metal Mobile SM6 Renderer (Experimental)"))
+	bool bSupportsMetalMobileSM6;
+
+	// Enable ray tracing support for Metal SM6 (requires iOS 18.0+ and an A17 Pro or M2 device)
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Rendering, meta = (DisplayName = "Enable Ray Tracing (SM6 Experimental)", EditCondition = "bSupportsMetalMobileSM6"))
+	bool bEnableRayTracing = false;
+
     // Should the app be compatible for high refresh rate (iPhone only)
     UPROPERTY(GlobalConfig, EditAnywhere, Category = Rendering, meta = (DisplayName = "Enable ProMotion 120Hz on supported iPhone devices"))
     bool bSupportHighRefreshRates;

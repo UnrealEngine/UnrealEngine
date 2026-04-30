@@ -105,6 +105,8 @@ public:
 	static FMetalDevice* CreateDevice();
 	virtual ~FMetalDevice();
 	
+	void PostInit();
+	
 	void EnumerateFeatureSupport();
 	inline bool SupportsFeature(EMetalFeatures InFeature) { return ((Features & InFeature) != 0); }
 	
@@ -189,6 +191,10 @@ public:
 		return bShaderValidationEnabled;
 	}
 	
+	void ForceHeapSupport()
+	{
+		Features |= EMetalFeaturesHeaps;
+	}
 private:
 	FMetalDevice(MTL::Device* MetalDevices);
 	

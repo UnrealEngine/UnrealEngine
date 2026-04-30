@@ -10,6 +10,7 @@
 #include "ShaderCore.h"
 #include "ShaderParameterUtils.h"
 #include "ShaderParameters.h"
+#include "ShaderPlatformConfig.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
 struct FUpdateDescriptorHandleCS : public FGlobalShader
@@ -29,7 +30,9 @@ public:
     
     static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
     {
-		return IsMetalPlatform(Parameters.Platform) && FDataDrivenShaderPlatformInfo::GetSupportsBindless(Parameters.Platform);
+		return IsMetalPlatform(Parameters.Platform) && 
+				FDataDrivenShaderPlatformInfo::GetSupportsBindless(Parameters.Platform) &&
+				FShaderPlatformConfig::GetBindlessConfiguration(Parameters.Platform) != ERHIBindlessConfiguration::Disabled;
     }
     
     static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
