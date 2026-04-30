@@ -29,13 +29,10 @@ const FStateCentricViewPerSchemaSetting& UStateCentricViewSettings::GetSchemaSet
 {
 	if (ViewModel)
 	{
-		if (const UStateTree* StateTree = ViewModel->GetStateTree())
+		if (const UStateTreeSchema* Schema = ViewModel->GetStateTreeSchema())
 		{
-			if (const UStateTreeSchema* Schema = StateTree->GetSchema())
-			{
-				const TSubclassOf<UStateTreeSchema> SchemaClass = Schema->GetClass();
-				return UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(SchemaClass);
-			}
+			const TSubclassOf<UStateTreeSchema> SchemaClass = Schema->GetClass();
+			return UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(SchemaClass);
 		}
 	}
 
