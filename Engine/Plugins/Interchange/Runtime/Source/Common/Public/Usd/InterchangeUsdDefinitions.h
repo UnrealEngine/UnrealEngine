@@ -79,6 +79,7 @@ namespace UE::Interchange::USD
 	inline const FString CameraPrefix = TEXT("\\Camera\\");
 	inline const FString ComponentPrefix = TEXT("\\Component\\");
 	inline const FString GroomPrefix = TEXT("\\Groom\\");
+	inline const FString GroomBindingPrefix = TEXT("\\GroomBinding\\");
 	inline const FString LightPrefix = TEXT("\\Light\\");
 	inline const FString LODPrefix = TEXT("\\LOD\\");
 	inline const FString MaterialPrefix = TEXT("\\Material\\");

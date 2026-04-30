@@ -9,8 +9,9 @@
 #include "Engine/RendererSettings.h"
 #include "Fbx/InterchangeFbxTranslator.h"
 #include "Gltf/InterchangeGltfTranslator.h"
-#include "Groom/InterchangeGroomFactory.h"
+#include "Groom/InterchangeGroomBindingFactory.h"
 #include "Groom/InterchangeGroomCacheFactory.h"
+#include "Groom/InterchangeGroomFactory.h"
 #include "InterchangeImportLog.h"
 #include "InterchangeManager.h"
 #include "Audio/InterchangeAudioSoundWaveFactory.h"
@@ -34,6 +35,7 @@
 #include "Scene/InterchangeActorFactory.h"
 #include "Scene/InterchangeCameraActorFactory.h"
 #include "Scene/InterchangeDecalActorFactory.h"
+#include "Scene/InterchangeGeometryCacheActorFactory.h"
 #include "Scene/InterchangeHeterogeneousVolumeActorFactory.h"
 #include "Scene/InterchangeLevelFactory.h"
 #include "Scene/InterchangeLevelInstanceActorFactory.h"
@@ -139,6 +141,7 @@ void FInterchangeImportModule::StartupModule()
 		InterchangeManager.RegisterFactory(UInterchangeGeometryCacheFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeGroomFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeGroomCacheFactory::StaticClass());
+		InterchangeManager.RegisterFactory(UInterchangeGroomBindingFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangePhysicsAssetFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeActorFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeLevelFactory::StaticClass());
@@ -150,6 +153,7 @@ void FInterchangeImportModule::StartupModule()
 		InterchangeManager.RegisterFactory(UInterchangeStaticMeshActorFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeDecalActorFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeSkeletalMeshActorFactory::StaticClass());
+		InterchangeManager.RegisterFactory(UInterchangeGeometryCacheActorFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeSceneVariantSetsFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeLightActorFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeSkyLightActorFactory::StaticClass());

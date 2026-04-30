@@ -173,20 +173,23 @@ UInterchangeGeometryCacheFactoryNode* UInterchangeGenericMeshPipeline::CreateGeo
 			{
 				// The SceneNode itself or its parent is the root so just get the SceneNode's info
 				DisplayLabel = SceneNode->GetDisplayLabel();
-				GeometryCacheUid = SceneNode->GetUniqueID();
+				SceneNode->GetCustomAssetInstanceUid(GeometryCacheUid);
 			}
 			else
 			{
 				while (SceneNode && ParentSceneNode)
 				{
 					SceneNode = Cast<const UInterchangeSceneNode>(BaseNodeContainer->GetNode(SceneNode->GetParentUid()));
-					ParentSceneNode = Cast<const UInterchangeSceneNode>(BaseNodeContainer->GetNode(SceneNode->GetParentUid()));
-					if (!ParentSceneNode || ParentSceneNode->GetParentUid() == UInterchangeBaseNode::InvalidNodeUid())
+					if (SceneNode)
 					{
-						// The root has no parent so retrieve the needed info and break 
-						DisplayLabel = SceneNode->GetDisplayLabel();
-						GeometryCacheUid = SceneNode->GetUniqueID();
-						break;
+						ParentSceneNode = Cast<const UInterchangeSceneNode>(BaseNodeContainer->GetNode(SceneNode->GetParentUid()));
+						if (!ParentSceneNode || ParentSceneNode->GetParentUid() == UInterchangeBaseNode::InvalidNodeUid())
+						{
+							// The root has no parent so retrieve the needed info and break 
+							DisplayLabel = SceneNode->GetDisplayLabel();
+							SceneNode->GetCustomAssetInstanceUid(GeometryCacheUid);
+							break;
+						}
 					}
 				}
 			}
