@@ -240,7 +240,13 @@ FNamingTokenResultData UNamingTokensEngineSubsystem::EvaluateTokenText(const FTe
 				// Find previously recorded values that were undefined and update them indicating they are no longer undefined.
 				for (FNamingTokenValueData& OldTokenValue : CompletedNamingTokenValueData)
 				{
-					if (OldTokenValue.TokenKey.Equals(NewTokenValue.TokenKey, ESearchCase::CaseSensitive))
+					// Token keys can be case sensitive, such as {mmm} and {MMM}, which evaluate differently by design.
+					// However, if we are comparing a previous token that was not evaluated with a new token that was,
+					// then we can safely ignore case when comparing the token keys, and if they match, then treat the new token as a replacement of the old one.
+					const bool bReplacingUnevaluatedToken = !OldTokenValue.bWasEvaluated && NewTokenValue.bWasEvaluated;
+					const ESearchCase::Type SearchCase = bReplacingUnevaluatedToken ? ESearchCase::IgnoreCase : ESearchCase::CaseSensitive;
+
+					if (OldTokenValue.TokenKey.Equals(NewTokenValue.TokenKey, SearchCase))
 					{
 						OldTokenValue = NewTokenValue;
 						bReplacedOldValue = true;
