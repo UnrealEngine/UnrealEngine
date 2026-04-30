@@ -18,7 +18,7 @@
 namespace UE::CaptureManager
 {
 
-struct UE_API FConnectionStateChangedEvent : public FCaptureEvent
+struct FConnectionStateChangedEvent : public FCaptureEvent
 {
 	inline static const FString Name = TEXT("ConnectionStateChanged");
 
@@ -30,30 +30,33 @@ struct UE_API FConnectionStateChangedEvent : public FCaptureEvent
 		Disconnected
 	};
 
-	FConnectionStateChangedEvent(EState InConnectionState);
+	UE_API FConnectionStateChangedEvent(EState InConnectionState);
+	UE_API ~FConnectionStateChangedEvent();
 
 	EState ConnectionState;
 };
 
-struct UE_API FCPSEvent : public FCaptureEvent
+struct FCPSEvent : public FCaptureEvent
 {
 	inline static const FString Name = TEXT("CPSEvent");
 
-	FCPSEvent(TSharedPtr<FControlUpdate> InUpdateMessage);
+	UE_API FCPSEvent(TSharedPtr<FControlUpdate> InUpdateMessage);
+	UE_API ~FCPSEvent();
 
 	TSharedPtr<FControlUpdate> UpdateMessage;
 };
 
-struct UE_API FCPSStateEvent : public FCaptureEvent
+struct FCPSStateEvent : public FCaptureEvent
 {
 	inline static const FString Name = TEXT("CPSStateEvent");
 
-	FCPSStateEvent(FGetStateResponse InGetStateResponse);
+	UE_API FCPSStateEvent(FGetStateResponse InGetStateResponse);
+	UE_API ~FCPSStateEvent();
 
 	FGetStateResponse GetStateResponse;
 };
 
-class UE_API FCPSDevice :
+class FCPSDevice :
 	public FCaptureEventSource,
 	public TSharedFromThis<FCPSDevice>
 {
@@ -66,48 +69,48 @@ private:
 
 public:
 
-	static TSharedPtr<FCPSDevice> MakeCPSDevice(FString InDeviceIpAddress, uint16 InDevicePort);
+	UE_API static TSharedPtr<FCPSDevice> MakeCPSDevice(FString InDeviceIpAddress, uint16 InDevicePort);
 
-	FCPSDevice(FPrivateToken,
+	UE_API FCPSDevice(FPrivateToken,
 			   FString InDeviceIpAddress,
 			   uint16 InDevicePort);
 
-	virtual ~FCPSDevice() override;
+	UE_API virtual ~FCPSDevice() override;
 
-	void InitiateConnect();
-	void Stop();
+	UE_API void InitiateConnect();
+	UE_API void Stop();
 
-	bool IsConnected() const;
+	UE_API bool IsConnected() const;
 
-	TProtocolResult<void> StartRecording(FString SlateName,
+	UE_API TProtocolResult<void> StartRecording(FString SlateName,
 										 uint16 TakeNumber,
 										 TOptional<FString> Subject = TOptional<FString>(),
 										 TOptional<FString> Scenario = TOptional<FString>(),
 										 TOptional<TArray<FString>> Tags = TOptional<TArray<FString>>());
 
-	TProtocolResult<void> StopRecording();
+	UE_API TProtocolResult<void> StopRecording();
 
-	TProtocolResult<TArray<FGetTakeMetadataResponse::FTakeObject>> FetchTakeList();
-	TProtocolResult<FGetTakeMetadataResponse::FTakeObject> FetchTake(const FString& InTakeName);
+	UE_API TProtocolResult<TArray<FGetTakeMetadataResponse::FTakeObject>> FetchTakeList();
+	UE_API TProtocolResult<FGetTakeMetadataResponse::FTakeObject> FetchTake(const FString& InTakeName);
 
-	void AddTakeMetadata(FTakeId InId, FGetTakeMetadataResponse::FTakeObject InTake);
-	void RemoveTakeMetadata(FTakeId InId);
-	FGetTakeMetadataResponse::FTakeObject GetTake(FTakeId InId);
-	FTakeId GetTakeId(const FString& InTakeName);
+	UE_API void AddTakeMetadata(FTakeId InId, FGetTakeMetadataResponse::FTakeObject InTake);
+	UE_API void RemoveTakeMetadata(FTakeId InId);
+	UE_API FGetTakeMetadataResponse::FTakeObject GetTake(FTakeId InId);
+	UE_API FTakeId GetTakeId(const FString& InTakeName);
 
-	void StartExport(FTakeId InTakeId, TUniquePtr<FBaseStream> InStream);
-	void CancelExport(FTakeId InTakeId);
-	void CancelAllExports();
+	UE_API void StartExport(FTakeId InTakeId, TUniquePtr<FBaseStream> InStream);
+	UE_API void CancelExport(FTakeId InTakeId);
+	UE_API void CancelAllExports();
 
 	/** Fetches the thumbnail for a single take. */
-	void FetchThumbnailForTake(FTakeId InTakeId, TUniquePtr<FBaseStream> InStream);
+	UE_API void FetchThumbnailForTake(FTakeId InTakeId, TUniquePtr<FBaseStream> InStream);
 	/** Fetches the thumbnails for all takes. */
-	void FetchThumbnails(TUniquePtr<FBaseStream> InStream);
+	UE_API void FetchThumbnails(TUniquePtr<FBaseStream> InStream);
 
 	/** Fetches the specified file for a single take. */
-	void FetchFileForTake(FTakeId InTakeId, TUniquePtr<FBaseStream> InStream, const FString& InFileName);
+	UE_API void FetchFileForTake(FTakeId InTakeId, TUniquePtr<FBaseStream> InStream, const FString& InFileName);
 	/** Fetches the specified files for all takes. */
-	void FetchFiles(TUniquePtr<FBaseStream> InStream, TArray<FString> InFileNames);
+	UE_API void FetchFiles(TUniquePtr<FBaseStream> InStream, TArray<FString> InFileNames);
 
 private:
 

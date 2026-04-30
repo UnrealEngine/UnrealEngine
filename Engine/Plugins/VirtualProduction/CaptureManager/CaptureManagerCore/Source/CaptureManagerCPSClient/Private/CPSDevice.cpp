@@ -34,17 +34,23 @@ FConnectionStateChangedEvent::FConnectionStateChangedEvent(EState InConnectionSt
 {
 }
 
+FConnectionStateChangedEvent::~FConnectionStateChangedEvent() = default;
+
 FCPSEvent::FCPSEvent(TSharedPtr<FControlUpdate> InUpdateMessage)
 	: FCaptureEvent(Name)
 	, UpdateMessage(MoveTemp(InUpdateMessage))
 {
 }
 
+FCPSEvent::~FCPSEvent() = default;
+
 FCPSStateEvent::FCPSStateEvent(FGetStateResponse InGetStateResponse)
 	: FCaptureEvent(Name)
 	, GetStateResponse(MoveTemp(InGetStateResponse))
 {
 }
+
+FCPSStateEvent::~FCPSStateEvent() = default;
 
 TSharedPtr<FCPSDevice> FCPSDevice::MakeCPSDevice(FString InDeviceIpAddress, uint16 InDevicePort)
 {
