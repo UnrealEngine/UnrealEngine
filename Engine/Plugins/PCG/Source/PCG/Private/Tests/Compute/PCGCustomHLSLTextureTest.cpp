@@ -69,7 +69,7 @@ namespace PCGCustomHLSLTextureTestHelpers
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
     FPCGCustomHLSLTextureGeneratorTest,
     FPCGTestBaseClass,
-    "Plugins.PCG.Compute.CustomHLSL.TextureGenerator",
+    "Plugins.PCG.Compute.CustomHLSL.Texture.Generator",
     PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
 
 bool FPCGCustomHLSLTextureGeneratorTest::RunTest(const FString& Parameters)
@@ -165,7 +165,7 @@ bool FPCGCustomHLSLTextureGeneratorTest::RunTest(const FString& Parameters)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
     FPCGCustomHLSLTextureProcessorTest,
     FPCGTestBaseClass,
-    "Plugins.PCG.Compute.CustomHLSL.TextureProcessor",
+    "Plugins.PCG.Compute.CustomHLSL.Texture.Processor",
     PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
 
 bool FPCGCustomHLSLTextureProcessorTest::RunTest(const FString& Parameters)
@@ -275,7 +275,7 @@ bool FPCGCustomHLSLTextureProcessorTest::RunTest(const FString& Parameters)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
     FPCGCustomHLSLTextureSingleToMultiDataTest,
     FPCGTestBaseClass,
-    "Plugins.PCG.Compute.CustomHLSL.TextureSingleToMultiData",
+    "Plugins.PCG.Compute.CustomHLSL.Texture.SingleToMultiData",
     PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
 
 bool FPCGCustomHLSLTextureSingleToMultiDataTest::RunTest(const FString& Parameters)
@@ -368,7 +368,7 @@ bool FPCGCustomHLSLTextureSingleToMultiDataTest::RunTest(const FString& Paramete
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
     FPCGCustomHLSLTextureMultiToSingleDataTest,
     FPCGTestBaseClass,
-    "Plugins.PCG.Compute.CustomHLSL.TextureMultiToSingleData",
+    "Plugins.PCG.Compute.CustomHLSL.Texture.MultiToSingleData",
     PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
 
 bool FPCGCustomHLSLTextureMultiToSingleDataTest::RunTest(const FString& Parameters)
@@ -465,6 +465,94 @@ bool FPCGCustomHLSLTextureMultiToSingleDataTest::RunTest(const FString& Paramete
             bPassed &= TestNearlyEqual(*FString::Printf(TEXT("%s R = 1 (red texture selected)"), *P), (double)Color.X, 1.0, 0.01);
             bPassed &= TestNearlyEqual(*FString::Printf(TEXT("%s G = 0 (red texture selected)"), *P), (double)Color.Y, 0.0, 0.01);
         }
+
+        return bPassed;
+    });
+}
+
+/**
+ * GPU test: sampling an out-of-bounds texture data index returns black, not data from index 0.
+ *
+ *   CustomHLSL TextureGenerator (4x4, solid red R=1,G=0,B=0,A=1) -> CustomHLSL PointGenerator (2 pts, multi-data Tex pin) -> Gather
+ *
+ * Only 1 texture is fed to the PointGenerator. Point 0 samples Tex index 0 (valid, red).
+ * Point 1 samples Tex index 1 (out-of-bounds) and must return black (not a leak of index 0's data).
+ * Regression test for GetTextureInfoInternal_ returning BindingIndex=0 / Dimension=Texture2D
+ * on an invalid index, which caused the real texture to be sampled instead of returning zero.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+    FPCGCustomHLSLTextureOutOfBoundsIndexTest,
+    FPCGTestBaseClass,
+    "Plugins.PCG.Compute.CustomHLSL.Texture.OutOfBoundsIndex",
+    PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGCustomHLSLTextureOutOfBoundsIndexTest::RunTest(const FString& Parameters)
+{
+    FPCGGPUGraphTestRunner Runner;
+
+    const FName TexPinLabel(TEXT("Tex"));
+
+    // Generator: solid red texture.
+    UPCGCustomHLSLSettings* GenSettings = nullptr;
+    UPCGNode* GenNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(GenSettings);
+    GenSettings->SetKernelType(EPCGKernelType::TextureGenerator);
+    GenSettings->NumElementsX = 4;
+    GenSettings->NumElementsY = 4;
+    GenSettings->SetSourceText(TEXT("Out_Store(Out_DataIndex, ElementIndex, float4(1.0f, 0.0f, 0.0f, 1.0f));\n"));
+
+    // PointGenerator: 2 points.
+    // Point 0 samples texture index 0 (valid) -> red.
+    // Point 1 samples texture index 1 (out-of-bounds, only 1 texture fed) -> black.
+    UPCGCustomHLSLSettings* PointGenSettings = nullptr;
+    UPCGNode* PointGenNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(PointGenSettings);
+    PointGenSettings->SetKernelType(EPCGKernelType::PointGenerator);
+    PointGenSettings->NumElements = 2;
+    PointGenSettings->InputPins.Add(FPCGPinProperties(TexPinLabel, FPCGDataTypeIdentifier{EPCGDataType::BaseTexture}, /*bInAllowMultipleData=*/true));
+    PointGenSettings->SetSourceText(
+        TEXT("float4 TexColor = Tex_Load(uint(ElementIndex), uint2(0u, 0u), 0u);\n")
+        TEXT("Out_SetColor(Out_DataIndex, ElementIndex, TexColor);\n")
+    );
+
+    UPCGGatherSettings* GatherSettings = nullptr;
+    UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+
+    Runner.Graph->AddEdge(GenNode,      PCGPinConstants::DefaultOutputLabel, PointGenNode, TexPinLabel);
+    Runner.Graph->AddEdge(PointGenNode, PCGPinConstants::DefaultOutputLabel, GatherNode,   PCGPinConstants::DefaultInputLabel);
+
+    TArray<FPCGDataCollection> OutNodeData;
+    if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
+    {
+        return false;
+    }
+
+    return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+    {
+        const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
+        if (!TestNotNull(TEXT("Output is point data"), OutPoints))
+        {
+            return false;
+        }
+
+        if (!TestEqual(TEXT("Output point count is 2"), OutPoints->GetNumPoints(), 2))
+        {
+            return false;
+        }
+
+        bool bPassed = true;
+        const FConstPCGPointValueRanges Ranges(OutPoints);
+
+        // Point 0: sampled texture index 0 (valid) -> red.
+        const FVector4 Color0 = Ranges.ColorRange[0];
+        bPassed &= TestNearlyEqual(TEXT("Point[0] R = 1 (valid index 0, red texture)"), (double)Color0.X, 1.0, 0.01);
+        bPassed &= TestNearlyEqual(TEXT("Point[0] G = 0"), (double)Color0.Y, 0.0, 0.01);
+        bPassed &= TestNearlyEqual(TEXT("Point[0] B = 0"), (double)Color0.Z, 0.0, 0.01);
+
+        // Point 1: sampled texture index 1 (out-of-bounds) -> black.
+        const FVector4 Color1 = Ranges.ColorRange[1];
+        bPassed &= TestNearlyEqual(TEXT("Point[1] R = 0 (out-of-bounds index 1 -> black)"), (double)Color1.X, 0.0, 0.01);
+        bPassed &= TestNearlyEqual(TEXT("Point[1] G = 0 (out-of-bounds index 1 -> black)"), (double)Color1.Y, 0.0, 0.01);
+        bPassed &= TestNearlyEqual(TEXT("Point[1] B = 0 (out-of-bounds index 1 -> black)"), (double)Color1.Z, 0.0, 0.01);
+        bPassed &= TestNearlyEqual(TEXT("Point[1] A = 0 (out-of-bounds index 1 -> black)"), (double)Color1.W, 0.0, 0.01);
 
         return bPassed;
     });

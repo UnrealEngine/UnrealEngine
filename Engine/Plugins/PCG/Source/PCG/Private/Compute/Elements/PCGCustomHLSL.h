@@ -211,8 +211,8 @@ public:
 	TArray<FPCGPinPropertiesGPU> OutputPins = { FPCGPinPropertiesGPU(PCGPinConstants::DefaultOutputLabel, FPCGDataTypeIdentifier{EPCGDataType::Point}) };
 
 #if WITH_EDITOR
-	/** Holds input pin labels from PreEditChange, used in PostEditPropertyChange to update any references in output pin setup. */
-	TArray<FName> InputPinLabelsPreEditChange;
+	/** Snapshot of input pins from PreEditChange, used in PostEditPropertyChange to diff label and type changes. */
+	TArray<FPCGPinProperties> InputPinsPreEditChange;
 #endif
 
 protected:

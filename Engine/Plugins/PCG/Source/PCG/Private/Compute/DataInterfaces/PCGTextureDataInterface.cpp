@@ -21,7 +21,6 @@
 #include "SystemTextures.h"
 #include "TextureResource.h"
 #include "ComputeFramework/ComputeKernelPermutationSet.h"
-#include "ComputeFramework/ComputeKernelPermutationVector.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "Engine/Texture.h"
 #include "GameFramework/Actor.h"
@@ -29,11 +28,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGTextureDataInterface)
 
 #define LOCTEXT_NAMESPACE "PCGTextureDataInterface"
-
-namespace PCGTextureDataInterfaceConstants
-{
-	const TCHAR* EnableMultipleTextureObjectsPermutationName = TEXT("PCG_ENABLE_MULTIPLE_TEXTURE_OBJECTS");
-}
 
 namespace PCGTextureDataInterfaceHelpers
 {
@@ -163,7 +157,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPCGTextureDataInterfaceParameters,)
 	SHADER_PARAMETER_ARRAY(FMatrix44f, TextureTransforms, [PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS])
 	SHADER_PARAMETER_ARRAY(FMatrix44f, TextureInverseTransforms, [PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS])
 	SHADER_PARAMETER(uint32, NumTextureInfos)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector4>, TextureInfos)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector4>, TextureInfos) // todo_pcg: Could be simple uniform array?
 END_SHADER_PARAMETER_STRUCT()
 
 void UPCGTextureDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
@@ -188,6 +182,7 @@ void UPCGTextureDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataIn
 	TMap<FString, FStringFormatArg> TemplateArgs =
 	{
 		{ TEXT("DataInterfaceName"), InDataInterfaceName },
+		{ TEXT("EnableMultipleTextureObjects"), bSingleData ? 0 : 1 },
 	};
 
 	FString TemplateFile;
@@ -202,11 +197,7 @@ void UPCGTextureDataInterface::GetDefines(FComputeKernelDefinitionSet& OutDefini
 	Super::GetDefines(OutDefinitionSet);
 
 	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_MAX_NUM_SRV_BINDINGS"), FString::FromInt(PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS)));
-}
-
-void UPCGTextureDataInterface::GetPermutations(FComputeKernelPermutationVector& OutPermutationVector) const
-{
-	OutPermutationVector.AddPermutation(PCGTextureDataInterfaceConstants::EnableMultipleTextureObjectsPermutationName, /*NumValues=*/2);
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_ENABLE_MULTIPLE_TEXTURE_OBJECTS"), FString::FromInt(bSingleData ? 0 : 1)));
 }
 
 UComputeDataProvider* UPCGTextureDataInterface::CreateDataProvider() const
@@ -220,6 +211,7 @@ void UPCGTextureDataProvider::Initialize(const UComputeDataInterface* InDataInte
 
 	const UPCGTextureDataInterface* DataInterface = CastChecked<UPCGTextureDataInterface>(InDataInterface);
 	bInitializeFromDataCollection = DataInterface->GetInitializeFromDataCollection();
+	bSingleData = DataInterface->GetSingleData();
 }
 
 FComputeDataProviderRenderProxy* UPCGTextureDataProvider::GetRenderProxy()
@@ -234,6 +226,7 @@ void UPCGTextureDataProvider::Reset()
 	BindingInfos.Empty();
 	TextureInfos.Empty();
 	bInitializeFromDataCollection = false;
+	bSingleData = false;
 }
 
 bool UPCGTextureDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -280,6 +273,8 @@ void UPCGTextureDataProvider::BuildInfosFromDataCollection(UPCGDataBinding* InBi
 	// Take any input pin label alias to obtain the data from the input data collection.
 	check(!GetDownstreamInputPinLabelAliases().IsEmpty());
 	const TArray<FPCGTaggedData> InputTaggedData = InBinding->GetInputDataCollection().GetInputsByPin(GetDownstreamInputPinLabelAliases()[0]);
+	const int32 SRVCapacity = bSingleData ? 1 : PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS;
+	bool bWarnedOverflow = false;
 
 	for (int I = 0; I < InputTaggedData.Num(); ++I)
 	{
@@ -297,15 +292,20 @@ void UPCGTextureDataProvider::BuildInfosFromDataCollection(UPCGDataBinding* InBi
 
 		if (BindingIndex == INDEX_NONE)
 		{
-			if (BindingInfos.Num() < PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS)
+			if (BindingInfos.Num() < SRVCapacity)
 			{
 				BindingIndex = BindingInfos.Add(MoveTemp(BindingInfo));
 			}
 			else
 			{
-				UE_LOGF(LogPCG, Warning, "Texture data interface on pin '%ls' received too many textures to bind. Only the first %d textures will be bound.",
-					*GetDownstreamInputPinLabelAliases()[0].ToString(),
-					PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS);
+				if (!bWarnedOverflow)
+				{
+					bWarnedOverflow = true;
+					UE_LOGF(LogPCG, Warning, "Texture data interface on pin '%ls' received %d textures but binding capacity is %d; remaining textures ignored.",
+						*GetDownstreamInputPinLabelAliases()[0].ToString(),
+						InputTaggedData.Num(),
+						SRVCapacity);
+				}
 				continue;
 			}
 		}
@@ -320,16 +320,10 @@ void UPCGTextureDataProvider::BuildInfosFromDataDescription(UPCGDataBinding* InB
 {
 	check(InBinding);
 
-	TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
-	FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr;
-
-	if (!ensure(Context))
-	{
-		return;
-	}
-
 	TSharedPtr<const FPCGDataCollectionDesc> PinDesc = GetPinDescription();
 	check(PinDesc);
+
+	bool bWarnedOverflow = false;
 
 	for (const FPCGDataDesc& DataDesc : PinDesc->GetDataDescriptions())
 	{
@@ -344,9 +338,14 @@ void UPCGTextureDataProvider::BuildInfosFromDataDescription(UPCGDataBinding* InB
 			}
 			else
 			{
-				UE_LOGF(LogPCG, Warning, "Texture data interface on pin '%ls' received too many texture UAVs to bind. Only the first %d texture UAVs will be bound.",
-					*GetOutputPinLabel().ToString(),
-					PCGTextureDataInterfaceConstants::MAX_NUM_UAV_BINDINGS);
+				if (!bWarnedOverflow)
+				{
+					bWarnedOverflow = true;
+					UE_LOGF(LogPCG, Warning, "Texture data interface on pin '%ls' received %d texture UAVs but binding capacity is %u; remaining UAVs ignored.",
+						*GetOutputPinLabel().ToString(),
+						PinDesc->GetDataDescriptions().Num(),
+						PCGTextureDataInterfaceConstants::MAX_NUM_UAV_BINDINGS);
+				}
 				continue;
 			}
 		}
@@ -368,6 +367,7 @@ FPCGTextureDataProviderProxy::FPCGTextureDataProviderProxy(TWeakObjectPtr<UPCGTe
 	OutputPinLabel = InDataProvider->GetOutputPinLabel();
 	OutputPinLabelAlias = InDataProvider->GetOutputPinLabelAlias();
 	OriginatingGenerationCount = InDataProvider->GetGenerationCounter();
+	bSingleData = InDataProvider->GetSingleData();
 	DataProviderWeakPtr_GT = InDataProvider;
 	PinDesc = InDataProvider->GetPinDescription();
 }
@@ -393,27 +393,6 @@ bool FPCGTextureDataProviderProxy::IsValid(FValidationData const& InValidationDa
 	}
 
 	return InValidationData.ParameterStructSize == sizeof(FParameters);
-}
-
-struct FPCGTextureDataInterfacePermutationIds
-{
-	uint32 EnableMultipleTextureObjects = 0;
- 
-	FPCGTextureDataInterfacePermutationIds(const FComputeKernelPermutationVector& PermutationVector)
-	{
-		static FString Name(PCGTextureDataInterfaceConstants::EnableMultipleTextureObjectsPermutationName);
-		static uint32 Hash = GetTypeHash(Name);
-		EnableMultipleTextureObjects = PermutationVector.GetPermutationBits(Name, Hash, /*Value=*/1);
-	}
-};
-
-void FPCGTextureDataProviderProxy::GatherPermutations(FPermutationData& InOutPermutationData) const
-{
-	FPCGTextureDataInterfacePermutationIds PermutationIds(InOutPermutationData.PermutationVector);
-	for (int32 InvocationIndex = 0; InvocationIndex < InOutPermutationData.NumInvocations; ++InvocationIndex)
-	{
-		InOutPermutationData.PermutationIds[InvocationIndex] |= (BindingInfos.Num() > 1 ? PermutationIds.EnableMultipleTextureObjects : 0);
-	}
 }
 
 void FPCGTextureDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
@@ -472,10 +451,8 @@ void FPCGTextureDataProviderProxy::CreateDefaultTextures(FRDGBuilder& GraphBuild
 			FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_G8, FClearValueBinding::Black, ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV),
 			TEXT("PCGTextureDI_DummyTextureForUAV"));
 
-	FRDGTextureRef DummyTextureArrayForUAV = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2DArray(FIntPoint(1, 1), PF_G8, FClearValueBinding::Black, ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV, /*ArraySize=*/1),
-			TEXT("PCGTextureDI_DummyTextureArrayForUAV"));
-
+	// Always fill every slot - ValidateShaderParameters checks the full C++ struct regardless of
+	// which slots the HLSL actually uses (e.g. when PCG_ENABLE_MULTIPLE_TEXTURE_OBJECTS == 0).
 	for (int BindingIndex = 0; BindingIndex < PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS; ++BindingIndex)
 	{
 		TextureSRV[BindingIndex] = GraphBuilder.CreateSRV(DummyTextureForSRV);
@@ -599,7 +576,6 @@ void FPCGTextureDataProviderProxy::ExportTextureUAVs(const TArray<TRefCountPtr<I
 		{
 			const TArray<FPCGTextureInfo>& TextureInfos_GT = DataProvider->GetTextureInfos();
 			const TArray<FPCGTextureBindingInfo>& BindingInfos_GT = DataProvider->GetBindingInfos();
-			const TArray<FString>& StringTable = Binding->GetStringTable();
 
 			for (int TextureDataIndex = 0; TextureDataIndex < TextureInfos_GT.Num(); ++TextureDataIndex)
 			{

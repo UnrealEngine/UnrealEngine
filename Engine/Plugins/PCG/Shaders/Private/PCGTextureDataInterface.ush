@@ -2,6 +2,8 @@
 
 // todo_pcg: Runtime diagnostic errors would be useful if texture resource types don't match expectations below.
 
+#define PCG_ENABLE_MULTIPLE_TEXTURE_OBJECTS {EnableMultipleTextureObjects}
+
 // Mirror of ETextureDimension
 #define PCG_TextureDimension_Texture2D          0
 #define PCG_TextureDimension_Texture2DArray     1
@@ -15,6 +17,7 @@
 	Texture2DArray {DataInterfaceName}_TextureArray_##Index;
 
 PCG_TEXTURE_SRV_DECLARATION(0);
+#if PCG_ENABLE_MULTIPLE_TEXTURE_OBJECTS
 PCG_TEXTURE_SRV_DECLARATION(1);
 PCG_TEXTURE_SRV_DECLARATION(2);
 PCG_TEXTURE_SRV_DECLARATION(3);
@@ -22,6 +25,7 @@ PCG_TEXTURE_SRV_DECLARATION(4);
 PCG_TEXTURE_SRV_DECLARATION(5);
 PCG_TEXTURE_SRV_DECLARATION(6);
 PCG_TEXTURE_SRV_DECLARATION(7);
+#endif // PCG_ENABLE_MULTIPLE_TEXTURE_OBJECTS
 
 #undef PCG_TEXTURE_SRV_DECLARATION
 
@@ -68,9 +72,10 @@ void GetTextureInfoInternal_{DataInterfaceName}(uint InDataIndex, out uint OutBi
 	}
 	else
 	{
-		OutBindingIndex = 0u;
+		// Out-of-bounds: use an invalid binding index and dimension so all sample/load functions return (float4)0.
+		OutBindingIndex = PCG_MAX_NUM_SRV_BINDINGS;
 		OutSliceIndex = 0u;
-		OutTextureDimension = 0u;
+		OutTextureDimension = (uint)-1;
 		OutNumMips = 1u;
 	}
 }
@@ -365,11 +370,6 @@ void Store_{DataInterfaceName}(uint InDataIndex, uint2 InElementIndex, float4 In
 	uint TextureDimension = 0;
 	uint NumMips = 1;
 	GetTextureInfoInternal_{DataInterfaceName}(InDataIndex, BindingIndex, SliceIndex, TextureDimension, NumMips);
-
-	if (TextureDimension != PCG_TextureDimension_Texture2D)
-	{
-		//return;
-	}
 
 #if PCG_ENABLE_MULTIPLE_TEXTURE_OBJECTS
 	PCG_CONDITIONAL_TEXTURE_STORE(0)
