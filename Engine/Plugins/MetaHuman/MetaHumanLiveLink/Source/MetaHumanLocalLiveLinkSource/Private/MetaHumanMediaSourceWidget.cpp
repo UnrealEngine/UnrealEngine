@@ -7,6 +7,8 @@
 
 #include "MetaHumanLocalLiveLinkSourceSettings.h"
 
+#include "Misc/ConfigCacheIni.h"
+
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 
@@ -59,6 +61,10 @@ public:
 	TSharedPtr<SObjectPropertyEntryBox> VideoDeviceMediaBundlePicker;
 	FString DeviceAssetPath;
 #endif
+
+	FString CachedVideoDeviceUrl;
+	TArray<FMetaHumanLiveLinkVideoTrack> CachedVideoTracks;
+	bool bVideoTracksCached = false;
 
 	void OnVideoDeviceSelected(SMetaHumanStringCombo::FComboItemType InItem);
 	void OnVideoTrackSelected(SMetaHumanStringCombo::FComboItemType InItem);
@@ -150,7 +156,10 @@ void SMetaHumanMediaSourceWidgetImpl::Construct(const FArguments& InArgs, SMetaH
 
 		.Font(IDetailLayoutBuilder::GetDetailFont())
 		.CurrentValue(this, &SMetaHumanMediaSourceWidgetImpl::GetVideoCurrentDeviceTypeValue)
-		.OnEnumSelectionChanged(this, &SMetaHumanMediaSourceWidgetImpl::OnVideoDeviceTypeValueChanged);
+		.OnEnumSelectionChanged(this, &SMetaHumanMediaSourceWidgetImpl::OnVideoDeviceTypeValueChanged)
+		.EnumValueSubset(GConfig->GetBoolOrDefault(TEXT("LiveLink"), TEXT("bCreateLiveLinkHubInstance"), false, GEngineIni)
+			? TArray<int32>({ (int32)EMetaHumanLocalLiveLinkSourceDeviceType::CaptureDevice, (int32)EMetaHumanLocalLiveLinkSourceDeviceType::MediaProfile })
+			: TArray<int32>());
 #endif
 
 	VideoDeviceCombo = SNew(SMetaHumanStringCombo, &VideoDeviceItems)
@@ -210,7 +219,10 @@ void SMetaHumanMediaSourceWidgetImpl::Construct(const FArguments& InArgs, SMetaH
 
 		.Font(IDetailLayoutBuilder::GetDetailFont())
 		.CurrentValue(this, &SMetaHumanMediaSourceWidgetImpl::GetAudioCurrentDeviceTypeValue)
-		.OnEnumSelectionChanged(this, &SMetaHumanMediaSourceWidgetImpl::OnAudioDeviceTypeValueChanged);
+		.OnEnumSelectionChanged(this, &SMetaHumanMediaSourceWidgetImpl::OnAudioDeviceTypeValueChanged)
+		.EnumValueSubset(GConfig->GetBoolOrDefault(TEXT("LiveLink"), TEXT("bCreateLiveLinkHubInstance"), false, GEngineIni)
+			? TArray<int32>({ (int32)EMetaHumanLocalLiveLinkSourceDeviceType::CaptureDevice, (int32)EMetaHumanLocalLiveLinkSourceDeviceType::MediaProfile })
+			: TArray<int32>());
 #endif
 
 	AudioDeviceCombo = SNew(SMetaHumanStringCombo, &AudioDeviceItems)
@@ -603,6 +615,7 @@ void SMetaHumanMediaSourceWidgetImpl::PopulateDevices()
 #if WITH_EDITOR
 	DeviceAssetPath.Empty();
 #endif
+	bVideoTracksCached = false;
 
 	VideoDevices.Reset();
 	VideoDeviceItems.Reset();
@@ -649,7 +662,19 @@ void SMetaHumanMediaSourceWidgetImpl::OnVideoDeviceSelected(SMetaHumanStringComb
 	{
 		TArray<FMetaHumanLiveLinkVideoTrack> VideoTracksArray;
 		bool bTimedOut = false;
-		UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoTracks(VideoDevices[InItem->Value], VideoTracksArray, bTimedOut);
+		// GetVideoTracks blocks the UI thread (synchronous WMF device query, up to 5s).
+		// Cache results so repeated select/deselect cycles don't re-enumerate.
+		if (bVideoTracksCached && CachedVideoDeviceUrl == InItem->Value)
+		{
+			VideoTracksArray = CachedVideoTracks;
+		}
+		else
+		{
+			UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoTracks(VideoDevices[InItem->Value], VideoTracksArray, bTimedOut);
+			CachedVideoDeviceUrl = InItem->Value;
+			CachedVideoTracks = VideoTracksArray;
+			bVideoTracksCached = true;
+		}
 
 		for (const FMetaHumanLiveLinkVideoTrack& VideoTrack : VideoTracksArray)
 		{
@@ -803,6 +828,7 @@ int32 SMetaHumanMediaSourceWidgetImpl::GetVideoCurrentDeviceTypeValue() const
 void SMetaHumanMediaSourceWidgetImpl::OnVideoDeviceTypeValueChanged(int32 InNewValue, ESelectInfo::Type)
 {
 	CurrentVideoDeviceTypeValue = static_cast<EMetaHumanLocalLiveLinkSourceDeviceType>(InNewValue);
+	bVideoTracksCached = false;
 
 	PopulateDevices();
 }
