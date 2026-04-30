@@ -726,6 +726,7 @@ void FMassDebugger::GetArchetypeEntityStats(const FMassArchetypeHandle& Archetyp
 	OutStats.ChunksCount = ArchetypeData.GetChunkCount();
 	OutStats.AllocatedSize = ArchetypeData.GetAllocatedSize();
 	OutStats.BytesPerEntity = ArchetypeData.GetBytesPerEntity();
+	OutStats.SparseElementsBookkeepingSize = ArchetypeData.GetSparseElementsBookkeepingAllocatedSize();
 
 	SIZE_T ActiveChunksMemorySize = 0;
 	SIZE_T ActiveEntitiesMemorySize = 0;

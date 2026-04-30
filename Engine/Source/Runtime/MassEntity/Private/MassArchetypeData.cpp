@@ -147,6 +147,28 @@ namespace UE::Mass
 			&& PerEntityElements[EntityInChunkHandle.IndexWithinChunk].Contains(ElementType);
 	}
 
+	SIZE_T FChunkSparseElements::GetAllocatedSize() const
+	{
+		// PerEntityElements is empty when this instance has not been initialized for a chunk yet,
+		// in which case nothing has been allocated and there's nothing to count.
+		if (PerEntityElements.IsEmpty())
+		{
+			return 0;
+		}
+
+		SIZE_T TotalSize = SparseElementsPresent.GetAllocatedSize()
+			+ PerEntityElements.GetAllocatedSize()
+			+ SparseElementTypesCount.GetAllocatedSize();
+
+		// Each element of PerEntityElements may carry its own bitset payload allocation
+		for (const FMassElementBitSet& EntityElements : PerEntityElements)
+		{
+			TotalSize += EntityElements.GetAllocatedSize();
+		}
+
+		return TotalSize;
+	}
+
 	bool FChunkSparseElements::MoveElementsFrom(FChunkSparseElements& OriginalSparseElements, const int32 OriginalIndexWithinChunk, const int32 NewIndexWithinChunk, const int32 Num)
 	{
 		check(OriginalSparseElements.PerEntityElements.IsValidIndex(OriginalIndexWithinChunk)
@@ -1226,13 +1248,30 @@ SIZE_T FMassArchetypeData::GetAllocatedSize() const
 {
 	const int32 NumAllocatedChunkBuffers = GetNonEmptyChunkCount();
 
+	SIZE_T PerChunkOwnedSize = 0;
+	for (const FMassArchetypeChunk& Chunk : Chunks)
+	{
+		PerChunkOwnedSize += Chunk.GetAllocatedSize();
+	}
+
 	return sizeof(FMassArchetypeData) +
 		ChunkFragmentsTemplate.GetAllocatedSize() +
 		FragmentConfigs.GetAllocatedSize() +
 		Chunks.GetAllocatedSize() +
 		(NumAllocatedChunkBuffers * GetChunkAllocSize()) +
+		PerChunkOwnedSize +
 		EntityMap.GetAllocatedSize() +
 		FragmentIndexMap.GetAllocatedSize();
+}
+
+SIZE_T FMassArchetypeData::GetSparseElementsBookkeepingAllocatedSize() const
+{
+	SIZE_T TotalSize = 0;
+	for (const FMassArchetypeChunk& Chunk : Chunks)
+	{
+		TotalSize += Chunk.GetSparseElementsUnsafe().GetAllocatedSize();
+	}
+	return TotalSize;
 }
 
 void FMassArchetypeData::ExportEntityHandles(const TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> Ranges, TArray<FMassEntityHandle>& InOutHandles) const

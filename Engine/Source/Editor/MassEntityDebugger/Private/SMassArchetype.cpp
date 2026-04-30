@@ -64,7 +64,8 @@ void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 		\nEntitiesCountPerChunk: {2}\
 		\nChunksCount: {3}\
 		\nAllocated memory: {4}\
-		\nWasted memory : {5} ({6}%)")
+		\nWasted memory : {5} ({6}%)\
+		\nSparseElements bookkeeping: {7}")
 		, FText::AsNumber(ArchetypeDebugData.ArchetypeStats.EntitiesCount)
 		, FText::AsMemory(ArchetypeDebugData.ArchetypeStats.BytesPerEntity)
 		, FText::AsNumber(ArchetypeDebugData.ArchetypeStats.EntitiesCountPerChunk)
@@ -74,6 +75,7 @@ void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 		, FText::AsNumber((ArchetypeDebugData.ArchetypeStats.AllocatedSize != 0
 			? static_cast<float>(ArchetypeDebugData.ArchetypeStats.WastedEntityMemory) * 100.f / ArchetypeDebugData.ArchetypeStats.AllocatedSize
 			: 0.f))
+		, FText::AsMemory(ArchetypeDebugData.ArchetypeStats.SparseElementsBookkeepingSize)
 	);
 
 	Box->AddSlot()
