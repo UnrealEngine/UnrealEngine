@@ -216,24 +216,29 @@ FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText
 			}
 
 			FNamingTokenValueData ValueData;
-			FText TokenValue;
 			
+			// If a token match was found, process it, and store its key/value in the output data, along with this NamingTokens object's namespace
+			// Otherwise, mark it as un-evaluated, and output no value and the original key and namespace from the input string
 			if (SelectedToken)
 			{
 				// If case-sensitive is set, provide an empty string so ProcessToken will look up the exact namespace for this token. Otherwise,
 				// we use what the user provided.
 				const FString NamespaceToCheck = InEvaluationData.bForceCaseSensitive ? FString() : TokenNamespace;
-				TokenValue = ProcessToken(*SelectedToken, NamespaceToCheck, TokenKey, FormattedText);
+				ValueData.TokenValue = ProcessToken(*SelectedToken, NamespaceToCheck, TokenKey, FormattedText);
 				ValueData.bWasEvaluated = true;
+
+				ValueData.TokenKey = SelectedToken->TokenKey;
+				ValueData.TokenNamespace = Namespace;
 			}
 			else
 			{
+				ValueData.TokenValue = FText::GetEmpty();
 				ValueData.bWasEvaluated = false;
+
+				ValueData.TokenKey = TokenKey;
+				ValueData.TokenNamespace = TokenNamespace;
 			}
 			
-			ValueData.TokenKey = SelectedToken ? SelectedToken->TokenKey : TokenKey;
-			ValueData.TokenNamespace = Namespace;
-			ValueData.TokenValue = TokenValue;
 			Result.TokenValues.Add(MoveTemp(ValueData));
 		}
 	}
