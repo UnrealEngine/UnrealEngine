@@ -286,6 +286,8 @@ public:
 	FText GetAssetPath() const;
 
 	FText GetNameLabel() const;
+	FSlateColor GetNameLabelColor() const;
+	FSlateFontInfo GetNameLabelFont() const;
 
 	/** Check if this asset is visible from the asset brokerage */
 	EVisibility GetAssetVisibility() const;
@@ -384,6 +386,7 @@ private:
 	bool OnNameTextVerifyChanged(const FText& InNewText, FText& OutErrorMessage);
 
 	bool IsReadOnly() const;
+	bool IsSelectable() const;
 
 	TWeakPtr<SSubobjectEditor> SubobjectEditor;
 	TSharedPtr<SInlineEditableTextBlock> InlineWidget;

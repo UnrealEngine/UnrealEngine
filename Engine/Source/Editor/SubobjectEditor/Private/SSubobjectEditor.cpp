@@ -739,14 +739,15 @@ void SSubobject_RowWidget::Construct(const FArguments& InArgs, TWeakPtr<SSubobje
 	SubobjectEditor = InEditor;
 	SubobjectPtr = InNodePtr;
 
-	bool bIsSeparator = InNodePtr->IsSeperator();
+	const bool bIsSeparator = InNodePtr->IsSeperator();
+	const bool bIsSelectable = IsSelectable();
 
 	FSuperRowType::FArguments Args = FSuperRowType::FArguments()
-		.Style(bIsSeparator ?
+		.Style((bIsSeparator || !bIsSelectable) ?
 			&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.NoHoverTableRow") :
 			&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("SceneOutliner.TableViewRow")) //@todo create editor style for the SCS tree
 		.Padding(FMargin(0.f, 4.f, 0.f, 4.f))
-		.ShowSelection(!bIsSeparator)
+		.ShowSelection(!bIsSeparator && bIsSelectable)
 		.OnDragDetected(this, &SSubobject_RowWidget::HandleOnDragDetected)
 		.OnDragEnter(this, &SSubobject_RowWidget::HandleOnDragEnter)
 		.OnDragLeave(this, &SSubobject_RowWidget::HandleOnDragLeave)
@@ -780,6 +781,8 @@ TSharedRef<SWidget> SSubobject_RowWidget::GenerateWidgetForColumn(const FName& C
 		InlineWidget =
 			SNew(SInlineEditableTextBlock)
 			.Text(this, &SSubobject_RowWidget::GetNameLabel)
+			.Font(this, &SSubobject_RowWidget::GetNameLabelFont)
+			.ColorAndOpacity(this, &SSubobject_RowWidget::GetNameLabelColor)
 			.OnVerifyTextChanged(this, &SSubobject_RowWidget::OnNameTextVerifyChanged)
 			.OnTextCommitted(this, &SSubobject_RowWidget::OnNameTextCommit)
 			.IsSelected(this, &SSubobject_RowWidget::IsSelectedExclusively)
@@ -964,10 +967,42 @@ FSlateColor SSubobject_RowWidget::GetColorTintForIcon() const
 	return SubobjectEditor.Pin()->GetColorTintForIcon(GetSubobjectPtr());
 }
 
+FSlateColor SSubobject_RowWidget::GetNameLabelColor() const
+{
+	const FSubobjectEditorTreeNodePtrType NodePtr = GetSubobjectPtr();
+	if (const FSubobjectData* Data = NodePtr ? NodePtr->GetDataSource() : nullptr)
+	{
+		if (TSharedPtr<SSubobjectEditor> PinnedEditor = SubobjectEditor.Pin())
+		{
+			if (const ISCSEditorUICustomization* UICustomization = PinnedEditor->GetUICustomization())
+			{
+				return UICustomization->GetRowNameColorAndOpacity(*Data);
+			}
+		}
+	}
+	return FSlateColor::UseForeground();
+}
+
+FSlateFontInfo SSubobject_RowWidget::GetNameLabelFont() const
+{
+	const FSubobjectEditorTreeNodePtrType NodePtr = GetSubobjectPtr();
+	if (const FSubobjectData* Data = NodePtr ? NodePtr->GetDataSource() : nullptr)
+	{
+		if (TSharedPtr<SSubobjectEditor> PinnedEditor = SubobjectEditor.Pin())
+		{
+			if (const ISCSEditorUICustomization* UICustomization = PinnedEditor->GetUICustomization())
+			{
+				return UICustomization->GetRowNameFont(*Data);
+			}
+		}
+	}
+	return FAppStyle::GetFontStyle(TEXT("NormalFont"));
+}
+
 ESelectionMode::Type SSubobject_RowWidget::GetSelectionMode() const
 {
 	FSubobjectEditorTreeNodePtrType NodePtr = GetSubobjectPtr();
-	if (NodePtr && NodePtr->IsSeperator())
+	if ((NodePtr && NodePtr->IsSeperator()) || !IsSelectable())
 	{
 		return ESelectionMode::None;
 	}
@@ -2096,6 +2131,24 @@ bool SSubobject_RowWidget::IsReadOnly() const
 	}
 
 	// If there is no valid data then default to read only
+	return true;
+}
+
+bool SSubobject_RowWidget::IsSelectable() const
+{
+	const FSubobjectEditorTreeNodePtrType NodePtr = GetSubobjectPtr();
+	if (const FSubobjectData* Data = NodePtr ? NodePtr->GetDataSource() : nullptr)
+	{
+		if (TSharedPtr<SSubobjectEditor> PinnedEditor = SubobjectEditor.Pin())
+		{
+			if (const ISCSEditorUICustomization* UICustomization = PinnedEditor->GetUICustomization())
+			{
+				return UICustomization->IsRowSelectable(*Data);
+			}
+		}
+	}
+	
+	// By default, selection is enabled 
 	return true;
 }
 

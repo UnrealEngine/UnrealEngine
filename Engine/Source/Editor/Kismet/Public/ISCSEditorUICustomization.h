@@ -7,6 +7,9 @@
 #include "Templates/SubclassOf.h"
 #include "Containers/ArrayView.h"
 #include "Layout/Visibility.h"
+#include "Fonts/SlateFontInfo.h"
+#include "Styling/SlateColor.h"
+#include "Styling/AppStyle.h"
 #include "Widgets/SNullWidget.h"
 
 class UActorComponent;
@@ -42,6 +45,22 @@ public:
 	 * subobject editor being used to determine the Icon for the given FSubobjectData 
 	 */
 	virtual const FSlateBrush* GetIconBrush(const FSubobjectData&) const { return nullptr; }
+
+	/** @return The text color and opacity for the row's name label.
+	 *
+	 * Returning FSlateColor::UseForeground() (the default) uses the standard text color.
+	 * Return FSlateColor::UseSubduedForeground() to dim the label for non-interactive rows.
+	 */
+	virtual FSlateColor GetRowNameColorAndOpacity(const FSubobjectData&) const { return FSlateColor::UseForeground(); }
+	
+	/** @return The font to use for the row's name label. */
+	virtual FSlateFontInfo GetRowNameFont(const FSubobjectData&) const { return FAppStyle::GetFontStyle(TEXT("NormalFont")); }
+
+	/** @return Whether the given subobject row should be selectable/highlightable in the tree view.
+	 *
+	 * Returning false suppresses hover highlight and selection for the row.
+	 */
+	virtual bool IsRowSelectable(const FSubobjectData&) const { return true; }
 
 	/** Allows customizer to inject a right-side justified widget on the subobject editor
 	 * Typically these widgets would convey actions that can be taken and may optionally provide
