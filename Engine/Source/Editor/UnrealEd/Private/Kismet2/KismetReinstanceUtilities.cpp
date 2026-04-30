@@ -2293,8 +2293,6 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(const FReinstancingState&
 	};
 
 	EObjectFlags OldFlags = OldObject->GetFlags();
-	const bool bIsValid = IsValid(OldObject);
-
 	UPackage* OldExternalPackage = OldObject->GetExternalPackage();
 
 	FName OldName(OldObject->GetFName());
@@ -2386,10 +2384,6 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(const FReinstancingState&
 	check(NewUObject != nullptr);
 
 	NewUObject->SetFlags(OldFlags & RF_Reinst);
-	if(!bIsValid)
-	{
-		NewUObject->MarkAsGarbage();
-	}
 
 	TMap<UObject*, UObject*> CreatedInstanceMap;
 	TArray< TTuple<UObject*, UObject*>> OrderedListOfObjectToCopy;
@@ -2516,7 +2510,6 @@ static void ReplaceActorHelper(AActor* OldActor, UClass* OldClass, UObject*& New
 	UClass* const* MappedClass = InOldToNewClassMap.Find(OldActor->GetClass());
 	UClass*  SpawnClass = MappedClass ? *MappedClass : NewClass;
 
-	const bool bIsTransactional = (OldActor->GetFlags() & RF_Transactional) != 0;
 	FActorSpawnParameters SpawnInfo;
 	SpawnInfo.OverrideLevel = ActorLevel;
 	SpawnInfo.Owner = OldActor->GetOwner();
@@ -2525,8 +2518,7 @@ static void ReplaceActorHelper(AActor* OldActor, UClass* OldClass, UObject*& New
 	SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	SpawnInfo.bDeferConstruction = true;
 	SpawnInfo.Name = OldActor->GetFName();
-	// clear RF_Transactional as we dont want the *creation* to be transactional, restore it after the object is created
-	SpawnInfo.ObjectFlags = OldActor->GetFlags() & (RF_Reinst & ~RF_Transactional);
+	SpawnInfo.ObjectFlags |= OldActor->GetFlags() & RF_Reinst;
 
 	if (!OldActor->IsListedInSceneOutliner())
 	{
@@ -2555,16 +2547,6 @@ static void ReplaceActorHelper(AActor* OldActor, UClass* OldClass, UObject*& New
 	{
 		FMakeClassSpawnableOnScope TemporarilySpawnable(SpawnClass);
 		NewActor = World->SpawnActor(SpawnClass, &Location, &Rotation, SpawnInfo);
-	}
-
-	// restore transactionality, the name of the object matches an old object 
-	// and by avoiding marking the object as transactional during the NewObject (SpawnActor)
-	// call above we avoid recording its creation/destruction in the transaction system
-	// which could be assymetrical - in which case the object would incorrectly be destroyed if 
-	// the current transaction were undone..
-	if(bIsTransactional)
-	{
-		NewActor->SetFlags(RF_Transactional);
 	}
 
 	if (OldActor->CurrentTransactionAnnotation.IsValid())
@@ -2884,10 +2866,22 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 					}
 
 					AActor* OldActor = Cast<AActor>(OldObject);
+					bool bIsValid = IsValid(OldObject);
 
 					// Skip archetype instances, EXCEPT for component templates and child actor templates
 					const bool bIsChildActorTemplate = OldActor && OldActor->GetOuter()->IsA<UChildActorComponent>();
-					if (!bIsComponent && !bIsChildActorTemplate &&
+					if (!bIsValid)
+					{
+						// the object is invalid, we cannot replace it but we can ensure any external references
+						// to it are nulled out, this is necessary because we've given it a new (invalid) REINST
+						// class.
+						if(!OldToNewInstanceMap.Contains(OldObject))
+						{
+							OldToNewInstanceMap.Add(OldObject, nullptr);
+						}
+						continue;
+					}
+					else if (!bIsComponent && !bIsChildActorTemplate &&
 						    ( (bArchetypesAreUpToDate && OldObject->IsTemplate()) ||
 						      (!bArchetypesAreUpToDate && OldObject->HasAnyFlags(RF_ClassDefaultObject))
 						    )
@@ -2974,7 +2968,7 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 						CheckAndSaveOuterPackageToCleanList(CleanPackageList, OldActor);
 
 						UObject* NewUObject = nullptr;
-						if (OldActor->GetLevel() && OldActor->GetWorld() && !OldActor->GetWorld()->IsCleanedUp() && IsValid(OldActor))
+						if (OldActor->GetLevel() && OldActor->GetWorld() && !OldActor->GetWorld()->IsCleanedUp())
 						{
 							CheckAndSaveAttachedActorsOuterPackageToCleanList(CleanPackageList, OldActor);
 							ReplaceActorHelper(OldActor, OldClass, NewUObject, NewClass, OldToNewInstanceMap, InOldToNewClassMap, ReinstancedObjectsWeakReferenceMap, ActorAttachmentData, ReplacementActors, bPreserveRootComponent, bSelectionChanged);
