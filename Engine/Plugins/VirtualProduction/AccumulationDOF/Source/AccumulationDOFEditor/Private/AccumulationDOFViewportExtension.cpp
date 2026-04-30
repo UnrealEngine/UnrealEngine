@@ -601,9 +601,16 @@ void FAccumulationDOFViewportExtension::CaptureOneshot()
 		return;
 	}
 
-	// Compute resolution from cached view rect
+	// Query the viewport for the render resolution. 
+	// The aspect-ratio and overscan transforms below run in either case, so we just need
+	// the raw viewport size.
 
-	FIntPoint RenderResolution = CachedViewRect.Size();
+	if (!LinkedViewportClient || !LinkedViewportClient->Viewport)
+	{
+		return;
+	}
+
+	FIntPoint RenderResolution = LinkedViewportClient->Viewport->GetSizeXY();
 
 	if (RenderResolution.X <= 0 || RenderResolution.Y <= 0)
 	{
