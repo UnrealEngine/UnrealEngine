@@ -8,6 +8,7 @@
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Engine/EngineBaseTypes.h"
 #include "GenericPlatform/ICursor.h"
 #include "HitProxies.h"
