@@ -1741,9 +1741,9 @@ void FAnimLayerSourcesView::OnSourceListSelectionChanged(FAnimLayerSourceUIEntry
 						{
 							Item->SetSelectedInList(ScopedSelection, true);
 						}
-						bWaitingToUpdateSourceList = false;
 					}
 				}
+				bWaitingToUpdateSourceList = false;
 			}
 		});
 	}
