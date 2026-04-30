@@ -1,9 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DSP/BufferVectorOperations.h"
-#include "DSP/ConvertDeinterleave.h"
 #include "DSP/MultichannelBuffer.h"
-#include "DSP/MultichannelLinearResampler.h"
 #include "MetasoundBuildError.h"
 #include "MetasoundBuilderInterface.h"
 #include "MetasoundEngineNodesNames.h"
@@ -17,10 +15,7 @@
 #include "MetasoundTrigger.h"
 #include "MetasoundVertex.h"
 #include "MetasoundWave.h"
-#include "MetasoundWavePlayerNodeV2.h"
-#include "Sound/SoundWaveProxyReader.h"
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
+#include "Sound/SoundWaveProxyPlayer.h"
 
 #define LOCTEXT_NAMESPACE "MetasoundWaveNode"
 
@@ -61,285 +56,13 @@ namespace Metasound
 		METASOUND_PARAM(OutputAudioBackLeft, "Out Back Left", "The back left channel audio output.")
 	}
 
-	namespace WavePlayerNodePrivate
-	{
-		constexpr int32 MaxNumFramesToInterpolateFrameRatio = 128;
-
-		int32 GetCuePointFrame(const FSoundWaveCuePoint& InPoint)
-		{
-			return InPoint.FramePosition;
-		}
-
-
-		/** FSourceBufferState tracks the current frame and loop indices held in 
-		 * a circular buffer. It describes how the content of a circular buffer
-		 * relates to the frame indices of an FSoundWaveProxyReader 
-		 *
-		 * FSourceBufferState is tied to the implementation of the FSoundWaveProxyReader
-		 * and TCircularAudioBuffer<>, and thus does not serve much purpose outside
-		 * of this wave player node.
-		 *
-		 * However, it does provide a convenient place to perform frame counting
-		 * arithmetic that would otherwise make code more difficult to read.
-		 */
-		struct FSourceBufferState
-		{
-			FSourceBufferState() = default;
-
-			/** Construct a FSourceBufferState
-			 *
-			 * @param InStartFrameIndex - The frame index in the wave corresponding to the first frame in the circular buffer.
-			 * @param InNumFrames - The number of frames in the circular buffer.
-			 * @param bIsLooping - True if the wave player is looping, false if not.
-			 * @param InLoopStartFrameIndexInWave - Frame index in the wave corresponding to a loop start.
-			 * @param InLoopEndFrameIndexInWave - Frame index in the wave corresponding to a loop end.
-			 * @param InEOFFrameIndexInWave - Frame index in the wave corresponding to the end of the file.
-			 */
-			FSourceBufferState(int32 InStartFrameIndex, int32 InNumFrames, bool bIsLooping, int32 InLoopStartFrameIndexInWave, int32 InLoopEndFrameIndexInWave, int32 InEOFFrameIndexInWave)
-			{
-				check(InStartFrameIndex >= 0);
-				check(InNumFrames >= 0);
-				check(InLoopStartFrameIndexInWave >= 0);
-				check(InLoopEndFrameIndexInWave >= 0);
-				check(InEOFFrameIndexInWave >= 0);
-
-				StartFrameIndex = InStartFrameIndex;
-				EndFrameIndex = InStartFrameIndex; // Initialize to starting frame index. Will be adjusted during call to Append()
-				EOFFrameIndexInBuffer = InEOFFrameIndexInWave - InStartFrameIndex;
-				LoopEndFrameIndexInBuffer = InLoopEndFrameIndexInWave - InStartFrameIndex;
-				LoopStartFrameIndexInWave = InLoopStartFrameIndexInWave;
-				LoopEndFrameIndexInWave = InLoopEndFrameIndexInWave;
-				EOFFrameIndexInWave = InEOFFrameIndexInWave;
-
-				Append(InNumFrames, bIsLooping);
-			}
-
-			/** Construct an FSourceBufferState
-			 *
-			 * @param ProxyReader - The wave proxy reader producing the audio.
-			 * @parma InSourceBuffer - The audio buffer holding a range of samples popped from the reader.
-			 */
-			FSourceBufferState(const FSoundWaveProxyReader& ProxyReader, const Audio::FMultichannelCircularBuffer& InSourceBuffer)
-			: FSourceBufferState(ProxyReader.GetFrameIndex(), Audio::GetMultichannelBufferNumFrames(InSourceBuffer), ProxyReader.IsLooping(), ProxyReader.GetLoopStartFrameIndex(), ProxyReader.GetLoopEndFrameIndex(), ProxyReader.GetNumFramesInWave())
-			{
-			}
-
-			/** Track frames removed from the circular buffer. This generally coincides
-			 * with a Pop(...) call to the circular buffer. */
-			void Advance(int32 InNumFrames, bool bIsLooping)
-			{
-				check(InNumFrames >= 0);
-
-				StartFrameIndex += InNumFrames;
-				if (bIsLooping)
-				{
-					StartFrameIndex = WrapLoop(StartFrameIndex);
-				}
-
-				EOFFrameIndexInBuffer = EOFFrameIndexInWave - StartFrameIndex;
-				LoopEndFrameIndexInBuffer = LoopEndFrameIndexInWave - StartFrameIndex;
-			}
-
-
-			/** Track frames appended to the source buffer. This generally coincides
-			 * with a Push(...) call to the circular buffer. */
-			void Append(int32 InNumFrames, bool bIsLooping)
-			{
-				check(InNumFrames >= 0);
-				EndFrameIndex += InNumFrames;
-
-				if (bIsLooping)
-				{
-					EndFrameIndex = WrapLoop(EndFrameIndex);
-				}
-			}
-
-			/** Update loop frame indices. */
-			void SetLoopFrameIndices(int32 InLoopStartFrameIndexInWave, int32 InLoopEndFrameIndexInWave)
-			{
-				LoopStartFrameIndexInWave = InLoopStartFrameIndexInWave;
-				LoopEndFrameIndexInWave = InLoopEndFrameIndexInWave;
-				LoopEndFrameIndexInBuffer = LoopEndFrameIndexInWave - StartFrameIndex;
-			}
-
-			/** Update loop frame indices. */
-			void SetLoopFrameIndices(const FSoundWaveProxyReader& InProxyReader)
-			{
-				SetLoopFrameIndices(InProxyReader.GetLoopStartFrameIndex(), InProxyReader.GetLoopEndFrameIndex());
-			}
-
-			/** Returns the corresponding frame index in the wave which corresponds
-			 * to the first frame in the circular buffer. 
-			 */
-			FORCEINLINE int32 GetStartFrameIndex() const
-			{
-				return StartFrameIndex;
-			}
-
-			/** Returns the corresponding frame index in the wave which corresponds
-			 * to the end frame in the circular buffer (non-inclusive).
-			 */
-			FORCEINLINE int32 GetEndFrameIndex() const
-			{
-				return EndFrameIndex;
-			}
-
-			/** Returns the frame index in the wave where the loop starts */
-			FORCEINLINE int32 GetLoopStartFrameIndexInWave() const
-			{
-				return LoopStartFrameIndexInWave;
-			}
-
-			/** Returns the frame index in the wave where the loop end*/
-			FORCEINLINE int32 GetLoopEndFrameIndexInWave() const
-			{
-				return LoopEndFrameIndexInWave;
-			}
-
-			/** Returns the end-of-file frame index in the wave. */
-			FORCEINLINE int32 GetEOFFrameIndexInWave() const
-			{
-				return EOFFrameIndexInWave;
-			}
-
-			/** Returns the frame index in the circular buffer which represents
-			 * the end of file in the wave. */
-			FORCEINLINE int32 GetEOFFrameIndexInBuffer() const
-			{
-				return EOFFrameIndexInBuffer;
-			}
-
-			/** Returns the frame index in the circular buffer which represents
-			 * the ending loop frame index in the wave. */
-			FORCEINLINE int32 GetLoopEndFrameIndexInBuffer() const
-			{
-				return LoopEndFrameIndexInBuffer;
-			}
-
-			/** Returns the ratio of the current frame index divided by the total
-			 * number of frames in the wave. */
-			FORCEINLINE float GetPlaybackFraction() const
-			{
-				const float PlaybackFraction = static_cast<float>(StartFrameIndex) / FMath::Max(static_cast<float>(EOFFrameIndexInWave), 1.f);
-				return FMath::Max(0.f, PlaybackFraction);
-			}
-
-			/** Returns the ratio of the relative position of the current frame 
-			 * index to the start loop frame index, divided by the number of frames
-			 * in the loop.
-			 * This value can be negative if the current frame index is less
-			 * than the first loop frame index. 
-			 */
-			FORCEINLINE float GetLoopFraction() const
-			{
-				const float LoopNumFrames = static_cast<float>(FMath::Max(1, LoopEndFrameIndexInWave - LoopStartFrameIndexInWave));
-				const float LoopRelativeLocation = static_cast<float>(StartFrameIndex - LoopStartFrameIndexInWave);
-
-				return LoopRelativeLocation / LoopNumFrames;
-			}
-
-			/** Map a index representing a frame in a wave file to an index representing
-			 * a frame in the associated circular buffer. */
-			FORCEINLINE int32 MapFrameInWaveToFrameInBuffer(int32 InFrameIndexInWave, bool bIsLooping) const
-			{
-				if (!bIsLooping || (InFrameIndexInWave >= StartFrameIndex))
-				{
-					return InFrameIndexInWave - StartFrameIndex;
-				}
-				else
-				{
-					const int32 NumFramesFromStartToLoopEnd = LoopEndFrameIndexInWave - StartFrameIndex;
-					const int32 NumFramesFromLoopStartToFrameIndex = InFrameIndexInWave - LoopStartFrameIndexInWave;
-					return NumFramesFromStartToLoopEnd + NumFramesFromLoopStartToFrameIndex;
-				}
-			}
-
-		private:
-
-			int32 WrapLoop(int32 InSourceFrameIndex)
-			{
-				int32 Overshot = InSourceFrameIndex - LoopEndFrameIndexInWave;
-				if (Overshot > 0)
-				{
-					InSourceFrameIndex = LoopStartFrameIndexInWave + Overshot;
-				}
-				return InSourceFrameIndex;
-			}
-
-			int32 StartFrameIndex = INDEX_NONE;
-			int32 EndFrameIndex = INDEX_NONE;
-			int32 EOFFrameIndexInBuffer = INDEX_NONE;
-			int32 LoopEndFrameIndexInBuffer = INDEX_NONE;
-			int32 EOFFrameIndexInWave = INDEX_NONE;
-			int32 LoopStartFrameIndexInWave = INDEX_NONE;
-			int32 LoopEndFrameIndexInWave = INDEX_NONE;
-		};
-
-		/** FSourceEvents contains the frame indices of wave events. 
-		 * Indices are INDEX_NONE if they are unset. 
-		 */
-		struct FSourceEvents
-		{
-			/** Frame index of a loop end. */
-			int32 OnLoopFrameIndex = INDEX_NONE;
-			/** Frame index of an end of file. */
-			int32 OnEOFFrameIndex = INDEX_NONE;
-			/** Frame index of a cue points. */
-			int32 OnCuePointFrameIndex = INDEX_NONE;
-			/** Cue point associated with OnCuePointFrameIndex. */
-			const FSoundWaveCuePoint* CuePoint = nullptr;
-
-			/** Clear all frame indices and associated data. */
-			void Reset()
-			{
-				OnLoopFrameIndex = INDEX_NONE;
-				OnEOFFrameIndex = INDEX_NONE;
-				OnCuePointFrameIndex = INDEX_NONE;
-				CuePoint = nullptr;
-			}
-		};
-	}
-
-	struct FWavePlayerOpArgs
-	{
-		FOperatorSettings Settings;
-		TArray<FOutputDataVertex> OutputAudioVertices;
-		FTriggerReadRef PlayTrigger;
-		FTriggerReadRef StopTrigger;
-		FWaveAssetReadRef WaveAsset;
-		FTimeReadRef StartTime;
-		FFloatReadRef PitchShift;
-		FBoolReadRef bLoop;
-		FTimeReadRef LoopStartTime;
-		FTimeReadRef LoopDuration;
-		bool bMaintainAudioSync;
-		FNodeRenderCost CostReporter;
-	};
-
-	// Maximum decode size in frames. 
+	// Maximum decode size in frames.
 	static int32 MaxDecodeSizeInFrames = 1024;
 	FAutoConsoleVariableRef CVarMetaSoundWavePlayerMaxDecodeSizeInFrames(
 		TEXT("au.MetaSound.WavePlayer.MaxDecodeSizeInFrames"),
 		MaxDecodeSizeInFrames,
 		TEXT("Max size in frames used for decoding audio in the MetaSound wave player node.\n")
 		TEXT("Default: 1024"),
-		ECVF_Default);
-
-	// Block size for deinterleaving audio. 
-	static int32 DeinterleaveBlockSizeInFrames = 512;
-	FAutoConsoleVariableRef CVarMetaSoundWavePlayerDeinterleaveBlockSizeInFrames(
-		TEXT("au.MetaSound.WavePlayer.DeinterleaveBlockSizeInFrames"),
-		DeinterleaveBlockSizeInFrames,
-		TEXT("Block size in frames used for deinterleaving audio in the MetaSound wave player node.\n")
-		TEXT("Default: 512"),
-		ECVF_Default);
-
-	static bool UseNewWavePlayerOperator = true;
-	FAutoConsoleVariableRef CVarMetaSoundWavePlayerUseNewWavePlayer(
-		TEXT("au.MetaSound.WavePlayer.UseNewOperator"),
-		UseNewWavePlayerOperator,
-		TEXT("Whether to use the new wave player operator\n")
-		TEXT("0: Use the original Wave Player operator\n 1: Use the NEW Wave player Operator"),
 		ECVF_Default);
 
 	namespace WavePlayerOperatorPrivate
@@ -437,6 +160,22 @@ namespace Metasound
 		}
 	}
 
+	struct FWavePlayerOpArgs
+	{
+		FOperatorSettings Settings;
+		TArray<FOutputDataVertex> OutputAudioVertices;
+		FTriggerReadRef PlayTrigger;
+		FTriggerReadRef StopTrigger;
+		FWaveAssetReadRef WaveAsset;
+		FTimeReadRef StartTime;
+		FFloatReadRef PitchShift;
+		FBoolReadRef bLoop;
+		FTimeReadRef LoopStartTime;
+		FTimeReadRef LoopDuration;
+		bool bMaintainAudioSync;
+		FNodeRenderCost CostReporter;
+	};
+
 	/** MetaSound operator for the wave player node. */
 	class FWavePlayerOperator : public TExecutableOperator<FWavePlayerOperator>
 	{	
@@ -447,6 +186,7 @@ namespace Metasound
 
 		FWavePlayerOperator(const FWavePlayerOpArgs& InArgs)
 			: OperatorSettings(InArgs.Settings)
+			, CostReporter(InArgs.CostReporter)
 			, PlayTrigger(InArgs.PlayTrigger)
 			, StopTrigger(InArgs.StopTrigger)
 			, WaveAsset(InArgs.WaveAsset)
@@ -465,10 +205,7 @@ namespace Metasound
 			, LoopPercent(FFloatWriteRef::CreateNew(0.0f))
 			, PlaybackLocation(FFloatWriteRef::CreateNew(0.0f))
 			, PlaybackTime(FTimeWriteRef::CreateNew(0.0))
-			, CostReporter(InArgs.CostReporter)
 		{
-			NumOutputChannels = InArgs.OutputAudioVertices.Num();
-
 			for (const FOutputDataVertex& OutputAudioVertex : InArgs.OutputAudioVertices)
 			{
 				OutputAudioBufferVertexNames.Add(OutputAudioVertex.VertexName);
@@ -477,9 +214,17 @@ namespace Metasound
 				OutputAudioBuffers.Add(AudioBuffer);
 
 				// Hold on to a view of the output audio. Audio buffers are only writable
-				// by this object and will not be reallocated. 
-				OutputAudioView.Emplace(AudioBuffer->GetData(), AudioBuffer->Num());
+				// by this object and will not be reallocated.
+				MultiChannelOutputView.Emplace(AudioBuffer->GetData(), AudioBuffer->Num());
 			}
+
+			const float SampleRate = InArgs.Settings.GetSampleRate();
+			const int32 NumChannels = OutputAudioBuffers.Num();
+			FSoundWaveProxyPlayer::FSettings PlayerSettings(SampleRate, NumChannels);
+			PlayerSettings.MaxDecodeSizeFrames = FMath::IsPowerOfTwo(MaxDecodeSizeInFrames) ?
+				MaxDecodeSizeInFrames : FMath::RoundUpToPowerOfTwo(MaxDecodeSizeInFrames);
+			PlayerSettings.bMaintainAudioSync = bMaintainAudioSync;
+			ProxyPlayer = FSoundWaveProxyPlayer::Create(PlayerSettings);
 		}
 
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override
@@ -522,8 +267,6 @@ namespace Metasound
 
 		void Execute()
 		{
-			using namespace WavePlayerNodePrivate;
-
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FWavePlayerOperator::Execute);
 
 			// Advance all triggers owned by this operator. 
@@ -535,39 +278,22 @@ namespace Metasound
 			// Reset flag to track render cost.
 			bDidWaveRenderThisBlock = false;
 
-#if PLATFORM_DESKTOP && !UE_BUILD_SHIPPING
-			if (bIsPlaying && WaveAsset->IsSoundWaveValid() && WaveAsset->GetSoundWaveProxy()->TryGetLatest())
+			if (ProxyPlayer.IsValid())
 			{
-				StartPlaying();
+				ProxyPlayer->SetSpeed(CalculateSpeedFromPitchShift());
+				ProxyPlayer->SetLoop(*bLoop, LoopStartTime->GetSeconds(), LoopDuration->GetSeconds());
+				ExecuteSubblocks();
+				*LoopPercent = ProxyPlayer->GetLoopProgress();
+				*PlaybackLocation = ProxyPlayer->GetPlaybackProgress();
+				*PlaybackTime = FTime::FromSeconds(ProxyPlayer->GetCurrentPlaybackTimeSeconds());
 			}
-#endif // #if PLATFORM_DESKTOP && !UE_BUILD_SHIPPING
-
-			// Update wave proxy reader with any new looping bounds. 
-			if (WaveProxyReader.IsValid())
+			else
 			{
-				WaveProxyReader->SetIsLooping(*bLoop);
-				WaveProxyReader->SetLoopStartTime(LoopStartTime->GetSeconds());
-				WaveProxyReader->SetLoopDuration(LoopDuration->GetSeconds());
-				SourceState.SetLoopFrameIndices(*WaveProxyReader);
+				*LoopPercent = 0.0f;
+				*PlaybackLocation = 0.0f;
+				*PlaybackTime = FTime::FromSeconds(0.0f);
+				ZeroFrameRange(0, OperatorSettings.GetNumFramesPerBlock());
 			}
-
-			// Update resampler with new frame ratio. 
-			if (Resampler.IsValid())
-			{
-				Resampler->SetFrameRatio(GetFrameRatio(), FMath::Min(OperatorSettings.GetNumFramesPerBlock(), MaxNumFramesToInterpolateFrameRatio));
-			}
-
-			// zero output buffers
-			for (const FAudioBufferWriteRef& OutputBuffer : OutputAudioBuffers)
-			{
-				FMemory::Memzero(OutputBuffer->GetData(), OperatorSettings.GetNumFramesPerBlock() * sizeof(float));
-			}
-
-			// Performs execution per sub block based on triggers.
-			ExecuteSubblocks();
-
-			// Updates output playhead information
-			UpdatePlaybackLocation();
 
 			if (bDidWaveRenderThisBlock)
 			{
@@ -575,8 +301,12 @@ namespace Metasound
 			}
 		}
 
-		void Reset(const IOperator::FResetParams& InParams)
+		void Reset(const IOperator::FResetParams& ResetParams)
 		{
+			ensure(ProxyPlayer->GetOutputSampleRate() == ResetParams.OperatorSettings.GetSampleRate());
+			ensure(ProxyPlayer->GetOutputNumChannels() == OutputAudioBuffers.Num());
+			OperatorSettings = ResetParams.OperatorSettings;
+
 			TriggerOnDone->Reset();
 			TriggerOnNearlyDone->Reset();
 			TriggerOnLooped->Reset();
@@ -584,38 +314,39 @@ namespace Metasound
 
 			*CuePointID = 0;
 			*CuePointLabel = TEXT("");
-			*LoopPercent = 0;
-			*PlaybackLocation = 0;
+			*LoopPercent = 0.0f;
+			*PlaybackLocation = 0.0f;
 			*PlaybackTime = FTime(0.0);
 			for (const FAudioBufferWriteRef& BufferRef : OutputAudioBuffers)
 			{
 				BufferRef->Zero();
 			}
 
-			WaveProxyReader.Reset();
-			ConvertDeinterleave.Reset();
-			Resampler.Reset();
+			const float SampleRate = ResetParams.OperatorSettings.GetSampleRate();
+			const int32 NumChannels = OutputAudioBuffers.Num();
+			FSoundWaveProxyPlayer::FSettings PlayerSettings(SampleRate, NumChannels);
+			PlayerSettings.MaxDecodeSizeFrames = FMath::IsPowerOfTwo(MaxDecodeSizeInFrames) ?
+				MaxDecodeSizeInFrames : FMath::RoundUpToPowerOfTwo(MaxDecodeSizeInFrames);
+			PlayerSettings.bMaintainAudioSync = bMaintainAudioSync;
+			ProxyPlayer->Reset(PlayerSettings);
 
-			SortedCuePoints.Reset();
-			InterleavedBuffer.Empty();
-			DeinterleavedBuffer.Empty();
-			
-			for (Audio::TCircularAudioBuffer<float>& Buffer : SourceCircularBuffer)
-			{
-				Buffer.Empty();
-			}
-
-
-			SourceState = WavePlayerNodePrivate::FSourceBufferState();
-			SampleRateFrameRatio = 1.f;
-			bOnNearlyDoneTriggeredForWave = false;
+			CurrentWaveAsset = FWaveAsset();
 			bIsPlaying = false;
+			bDidWaveRenderThisBlock = false;
 		}
 
 	private:
 
 		void ExecuteSubblocks()
 		{
+#if PLATFORM_DESKTOP && !UE_BUILD_SHIPPING
+			// Hot reload sound
+			if (bIsPlaying && WaveAsset->IsSoundWaveValid() && WaveAsset->GetSoundWaveProxy()->TryGetLatest())
+			{
+				StartPlaying();
+			}
+#endif // PLATFORM_DESKTOP && !UE_BUILD_SHIPPING
+
 			// Parse triggers and render audio
 			int32 PlayTrigIndex = 0;
 			int32 NextPlayFrame = 0;
@@ -669,6 +400,10 @@ namespace Metasound
 					{
 						RenderFrameRange(CurrAudioFrame, NextAudioFrame);
 					}
+					else
+					{
+						ZeroFrameRange(CurrAudioFrame, NextAudioFrame);
+					}
 					CurrAudioFrame = NextAudioFrame;
 				}
 
@@ -698,50 +433,58 @@ namespace Metasound
 
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FWavePlayerOperator::RenderFrameRange);
 
+			check(ProxyPlayer.IsValid());
+			check(ProxyPlayer->IsPlayerValid());
+			check(bIsPlaying);
+			const int32 NumFramesToGenerate = EndFrame - StartFrame;
+
 			// Set flag that this node rendered wave audio this block.
 			bDidWaveRenderThisBlock = true;
 
-			// Assume this is set to true and checked by outside callers
-			check(bIsPlaying);
-
-			const int32 NumFramesToGenerate = EndFrame - StartFrame;
+			TArray<FSoundWaveProxyPlayer::FSourceEvent> SourceEvents;
 			if (NumFramesToGenerate > 0)
 			{
-				// Trigger any events that occur within this frame range
-				TriggerUpcomingEvents(StartFrame, NumFramesToGenerate, SourceState);
+				Audio::FMultichannelBufferView OutputSlice = Audio::SliceMultichannelBufferView(MultiChannelOutputView, StartFrame, NumFramesToGenerate);
+				ProxyPlayer->RenderMultiChannelAudio(StartFrame, OutputSlice, SourceEvents);
+				bIsPlaying = !ProxyPlayer->IsFinished();
+			}
 
-				// Generate audio
-				FMultichannelBufferView BufferToGenerate = SliceMultichannelBufferView(OutputAudioView, StartFrame, NumFramesToGenerate);
-				GeneratePitchedAudio(BufferToGenerate);
-
-				// Check if the source is empty.
-				if (!(*bLoop))
+			for (const FSoundWaveProxyPlayer::FSourceEvent& SourceEvent : SourceEvents)
+			{
+				switch (SourceEvent.Type)
 				{
-					bIsPlaying = (SourceState.GetStartFrameIndex() <= SourceState.GetEOFFrameIndexInWave());
+				case FSoundWaveProxyPlayer::FSourceEvent::Loop:
+					TriggerOnLooped->TriggerFrame(SourceEvent.OutputFrameIndex);
+					break;
+				case FSoundWaveProxyPlayer::FSourceEvent::OnNearlyFinished:
+					TriggerOnNearlyDone->TriggerFrame(SourceEvent.OutputFrameIndex);
+					break;
+				case FSoundWaveProxyPlayer::FSourceEvent::OnFinished:
+					TriggerOnDone->TriggerFrame(SourceEvent.OutputFrameIndex);
+					break;
+				case FSoundWaveProxyPlayer::FSourceEvent::CuePoint:
+					{
+						check(ProxyPlayer->GetCuePoints().IsValidIndex(SourceEvent.CuePointIndex));
+						const FSoundWaveCuePoint& CuePoint = ProxyPlayer->GetCuePoints()[SourceEvent.CuePointIndex];
+						*CuePointID = CuePoint.CuePointID;
+						*CuePointLabel = CuePoint.Label;
+						TriggerOnCuePoint->TriggerFrame(SourceEvent.OutputFrameIndex);
+					}
+					break;
 				}
 			}
 		}
 
-		void UpdatePlaybackLocation()
+		void ZeroFrameRange(int32 StartFrame, int32 EndFrame)
 		{
-			*PlaybackLocation = SourceState.GetPlaybackFraction();
-
-			if (WaveProxyReader.IsValid())
+			const int32 NumFramesToZero = EndFrame - StartFrame;
+			if (NumFramesToZero > 0)
 			{
-				*PlaybackTime = FTime::FromSeconds(static_cast<double>(SourceState.GetStartFrameIndex()) / static_cast<double>(FMath::Max(UE_SMALL_NUMBER, WaveProxyReader->GetSampleRate())));
-			}
-			else
-			{
-				*PlaybackTime = FTime(0.0);
-			}
-
-			if (*bLoop)
-			{
-				*LoopPercent = SourceState.GetLoopFraction();
-			}
-			else
-			{
-				*LoopPercent = 0.f;
+				Audio::FMultichannelBufferView OutputSlice = Audio::SliceMultichannelBufferView(MultiChannelOutputView, StartFrame, NumFramesToZero);
+				for (TArrayView<float>& ChannelView : OutputSlice)
+				{
+					FMemory::Memset(ChannelView.GetData(), 0, ChannelView.Num() * ChannelView.GetTypeSize());
+				}
 			}
 		}
 
@@ -750,417 +493,30 @@ namespace Metasound
 			return FMath::Clamp(*PitchShift, -12.0f * MaxAbsPitchShiftInOctaves, 12.0f * MaxAbsPitchShiftInOctaves);
 		}
 
-		float GetPitchShiftFrameRatio() const
+		float CalculateSpeedFromPitchShift() const
 		{
 			return FMath::Pow(2.0f, GetPitchShiftClamped() / 12.0f);
 		}
 
-		// Updates the sample rate frame ratio. Used when a new wave proxy reader
-		// is created. 
-		void UpdateSampleRateFrameRatio() 
-		{
-			SampleRateFrameRatio = 1.f;
-
-			if (WaveProxyReader.IsValid())
-			{
-				float SourceSampleRate = WaveProxyReader->GetSampleRate();
-				if (SourceSampleRate > 0.f)
-				{
-					float TargetSampleRate = OperatorSettings.GetSampleRate();
-					if (TargetSampleRate > 0.f)
-					{
-						SampleRateFrameRatio = SourceSampleRate / OperatorSettings.GetSampleRate();
-					}
-				}
-			}
-		}
-
-		float GetSampleRateFrameRatio() const
-		{
-			return SampleRateFrameRatio;
-		}
-
-		float GetFrameRatio() const
-		{
-			using namespace Audio;
-			return FMath::Clamp(GetSampleRateFrameRatio() * GetPitchShiftFrameRatio(), FMultichannelLinearResampler::MinFrameRatio, FMultichannelLinearResampler::MaxFrameRatio);
-		}
-
-		float GetMaxPitchShiftFrameRatio() const
-		{
-			return FMath::Pow(2.0f, MaxAbsPitchShiftInOctaves);
-		}
-
-		float GetMaxFrameRatio() const
-		{
-			return GetSampleRateFrameRatio() * GetMaxPitchShiftFrameRatio();
-		}
-
-		// Start playing the current wave by creating a wave proxy reader and
-		// recreating the DSP stack.
 		bool StartPlaying()
 		{
-			using namespace WavePlayerNodePrivate;
-			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FWavePlayerOperator::StartPlaying);
-
-			// MetasoundWavePlayerNode DSP Stack
-			//
-			// Legend:
-			// 	[ObjectName] - An Object which generates or process audio.
-			// 	(BufferName) - A buffer which holds audio.
-			//
-			// [WaveProxyReader]->(InterleavedBuffer)->[ConvertDeinterleave]->(DeinterleavedBuffer)->(SourceCircularBuffer)->[Resampler]->(AudioOutputView)
-			//
-
-			// Copy the wave asset off on init in case the user changes it while we're playing it.
-			// We'll only check for new wave assets when the current one finishes for sample accurate concantenation
+			check(ProxyPlayer.IsValid());
 			CurrentWaveAsset = *WaveAsset;
-			FSoundWaveProxyPtr WaveProxy = CurrentWaveAsset.GetSoundWaveProxy();
-
-			bOnNearlyDoneTriggeredForWave = false;
-			bIsPlaying = false;
-
-			// Reset dsp stack.
-			ResetSourceBufferAndState();
-			WaveProxyReader.Reset();
-			ConvertDeinterleave.Reset();
-			Resampler.Reset();
-			SortedCuePoints.Reset();
-
-			if (WaveProxy.IsValid())
+			if (ProxyPlayer->SetSoundWave(CurrentWaveAsset.GetSoundWaveProxy()))
 			{
-				// Make sure we have up-to-date SoundWaveData
-#if PLATFORM_DESKTOP
-				WaveProxy->TryGetLatest();
-#endif // #if PLATFORM_DESKTOP
-
-				UE_LOGF(LogMetaSound, Verbose, "Starting Sound: '%ls'", *CurrentWaveAsset->GetFName().ToString());
-
-				// Create local sorted copy of cue points and loop regions.
-				SortedCuePoints = WaveProxy->GetCuePointsAndLoopRegions();
-				Algo::SortBy(SortedCuePoints, WavePlayerNodePrivate::GetCuePointFrame);
-				
-				// Create the wave proxy reader.
-				FSoundWaveProxyReader::FSettings WaveReaderSettings;
-				WaveReaderSettings.MaxDecodeSizeInFrames = FMath::IsPowerOfTwo(MaxDecodeSizeInFrames) ? 
-					MaxDecodeSizeInFrames : FMath::RoundUpToPowerOfTwo(MaxDecodeSizeInFrames);
-
-				WaveReaderSettings.StartTimeInSeconds = StartTime->GetSeconds();
-				WaveReaderSettings.LoopStartTimeInSeconds = LoopStartTime->GetSeconds();
-				WaveReaderSettings.LoopDurationInSeconds = LoopDuration->GetSeconds(); 
-				WaveReaderSettings.bIsLooping = *bLoop;
-				WaveReaderSettings.bMaintainAudioSync = bMaintainAudioSync;
-
-				WaveProxyReader = FSoundWaveProxyReader::Create(WaveProxy.ToSharedRef(), WaveReaderSettings);
-
-				DeinterleaveBufferBlockSizeInFrames = FMath::IsPowerOfTwo(DeinterleaveBlockSizeInFrames) ? 
-					DeinterleaveBlockSizeInFrames : FMath::RoundUpToPowerOfTwo(DeinterleaveBlockSizeInFrames);
-
-				if (WaveProxyReader.IsValid())
-				{
-					UpdateSampleRateFrameRatio();
-					int32 WaveProxyNumChannels = WaveProxyReader->GetNumChannels();
-
-					if (WaveProxyNumChannels > 0)
-					{
-						// Create buffer for interleaved audio
-						int32 InterleavedBufferNumSamples = WaveProxyNumChannels * DeinterleaveBufferBlockSizeInFrames;
-						InterleavedBuffer.Reset(InterleavedBufferNumSamples);
-						InterleavedBuffer.AddUninitialized(InterleavedBufferNumSamples);
-
-						NumDeinterleaveChannels = NumOutputChannels;
-
-						// Create algorithm for channel conversion and deinterleave 
-						Audio::FConvertDeinterleaveParams ConvertDeinterleaveParams;
-						ConvertDeinterleaveParams.NumInputChannels = WaveProxyReader->GetNumChannels();
-						ConvertDeinterleaveParams.NumOutputChannels = NumDeinterleaveChannels;
-						// Original implementation of MetaSound WavePlayer upmixed 
-						// mono using FullVolume. In the future, the mono upmix 
-						// method may be exposed as a node input to facilitate 
-						// better control.
-						ConvertDeinterleaveParams.MonoUpmixMethod = Audio::EChannelMapMonoUpmixMethod::FullVolume;
-						ConvertDeinterleave = Audio::IConvertDeinterleave::Create(ConvertDeinterleaveParams);
-						Audio::SetMultichannelBufferSize(NumDeinterleaveChannels, DeinterleaveBufferBlockSizeInFrames, DeinterleavedBuffer);
-
-						// Initialize source buffer
-						int32 FrameCapacity = DeinterleaveBufferBlockSizeInFrames + FMath::CeilToInt(GetMaxFrameRatio() * OperatorSettings.GetNumFramesPerBlock());
-						Audio::SetMultichannelCircularBufferCapacity(NumOutputChannels, FrameCapacity, SourceCircularBuffer);
-						SourceState = FSourceBufferState(*WaveProxyReader, SourceCircularBuffer);
-
-						// Create a resampler.
-						Resampler = MakeUnique<Audio::FMultichannelLinearResampler>(NumDeinterleaveChannels);
-						Resampler->SetFrameRatio(GetFrameRatio(), 0 /* NumFramesToInperolate */);
-
-						// Need to add upmixing if this is not true
-						check(NumDeinterleaveChannels == NumOutputChannels);
-					}
-				}
+				ProxyPlayer->SetSpeed(CalculateSpeedFromPitchShift());
+				ProxyPlayer->SetLoop(*bLoop, LoopStartTime->GetSeconds(), LoopDuration->GetSeconds());
+				ProxyPlayer->SeekToTime(StartTime->GetSeconds());
 			}
 
-			// If everything was created successfully, start playing.
-			bIsPlaying = WaveProxyReader.IsValid() && ConvertDeinterleave.IsValid() && Resampler.IsValid();
+			bIsPlaying = ProxyPlayer.IsValid() && ProxyPlayer->IsPlayerValid() && !ProxyPlayer->IsFinished();
 			return bIsPlaying;
 		}
 
-		/** Removes all samples from the source buffer and resets SourceState. */
-		void ResetSourceBufferAndState()
-		{
-			using namespace WavePlayerNodePrivate;
-			using namespace Audio;
-
-			SourceState = FSourceBufferState();
-			for (TCircularAudioBuffer<float>& ChannelCircularBuffer : SourceCircularBuffer)
-			{
-				ChannelCircularBuffer.SetNum(0);
-			}
-		}
-
-		/** Generates audio from the wave proxy reader.
-		 *
-		 * @param OutBuffer - Buffer to place generated audio.
-		 * @param OutSourceState - Source state for tracking state of OutBuffer.
-		 * Returns true if succesfully generated audio. 
-		 */
-		void GenerateSourceAudio(Audio::FMultichannelCircularBuffer& OutBuffer, WavePlayerNodePrivate::FSourceBufferState& OutSourceState)
-		{
-			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FWavePlayerOperator::GenerateSourceAudio);
-			
-			using namespace WavePlayerNodePrivate;
-
-			if (bIsPlaying)
-			{
-				const int32 NumExistingFrames = Audio::GetMultichannelBufferNumFrames(OutBuffer);
-				const int32 NumSamplesToGenerate = DeinterleaveBufferBlockSizeInFrames * WaveProxyReader->GetNumChannels();
- 				check(NumSamplesToGenerate == InterleavedBuffer.Num())
-
-				// if the wave proxy reader has failed, write out silence. 
-				if (WaveProxyReader->HasFailed())
-				{
-					FMemory::Memset(InterleavedBuffer.GetData(), 0, sizeof(float) * InterleavedBuffer.Num());
-				}
-				else
-				{
-					WaveProxyReader->PopAudio(InterleavedBuffer);
-				}
-
-				ConvertDeinterleave->ProcessAudio(InterleavedBuffer, DeinterleavedBuffer);
-
-				for (int32 ChannelIndex = 0; ChannelIndex < NumDeinterleaveChannels; ChannelIndex++)
-				{
-					OutBuffer[ChannelIndex].Push(DeinterleavedBuffer[ChannelIndex]);
-				}
-				OutSourceState.Append(DeinterleaveBufferBlockSizeInFrames, *bLoop);
-			}
-			else
-			{
-				OutSourceState = FSourceBufferState();
-			}
-		}
-
-
-		/** Updates frame indices of events if the event occurs in the source within
-		 * the frame range. The frame range begins with the start frame in InSourceState
-		 * and continues for InNumSourceFrames in the source buffer. 
-		 *
-		 * @param InSourceState - Description of the current state of the source buffer.
-		 * @param InNumSourceFrames - Number of frames to inspect.
-		 * @param OutEvents - Event structure to fill out. 
-		 */
-		void MapSourceEventsIfInRange(const WavePlayerNodePrivate::FSourceBufferState& InSourceState, int32 InNumSourceFrames, WavePlayerNodePrivate::FSourceEvents& OutEvents)
-		{
-			OutEvents.Reset();
-
-			// Loop end
-			if (*bLoop && FMath::IsWithin(SourceState.GetLoopEndFrameIndexInBuffer(), 0, InNumSourceFrames))
-			{
-				OutEvents.OnLoopFrameIndex = FMath::RoundToInt(Resampler->MapInputFrameToOutputFrame(SourceState.GetLoopEndFrameIndexInBuffer()));
-			}
-
-			// End of file
-			if (FMath::IsWithin(SourceState.GetEOFFrameIndexInBuffer(), 0, InNumSourceFrames))
-			{
-				OutEvents.OnEOFFrameIndex = FMath::RoundToInt(Resampler->MapInputFrameToOutputFrame(SourceState.GetEOFFrameIndexInBuffer()));
-			}
-
-			// Map Cue point. Since only one can be mapped, map the first one found.
-			// The first cue point found has the best chance of being rendered.
-			int32 SearchStartFrameIndexInWave = InSourceState.GetStartFrameIndex();
-			int32 SearchEndFrameIndexInWave = SearchStartFrameIndexInWave + InNumSourceFrames;
-
-			const bool bFramesCrossLoopBoundary = *bLoop && (OutEvents.OnLoopFrameIndex != INDEX_NONE);
-			if (bFramesCrossLoopBoundary)
-			{
-				SearchEndFrameIndexInWave = SearchStartFrameIndexInWave + SourceState.GetLoopEndFrameIndexInBuffer();
-			}
-
-			OutEvents.CuePoint = FindCuePoint(SearchStartFrameIndexInWave, SearchEndFrameIndexInWave);
-
-			if (bFramesCrossLoopBoundary)
-			{
-				SearchStartFrameIndexInWave = SourceState.GetLoopStartFrameIndexInWave();
-				int32 RemainingFrames = InNumSourceFrames - SourceState.GetLoopEndFrameIndexInBuffer();
-				SearchEndFrameIndexInWave = RemainingFrames;
-
-				// Only override OutEvents.CuePoint if one exists in this subsection
-				// of the buffer.
-				if (const FSoundWaveCuePoint* CuePoint = FindCuePoint(SearchStartFrameIndexInWave, SearchEndFrameIndexInWave))
-				{
-					if (nullptr == OutEvents.CuePoint)
-					{
-						OutEvents.CuePoint = CuePoint;
-					}
-					else 
-					{
-						UE_LOGF(LogMetaSound, Verbose, "Skipping cue point \"%ls\" at frame %lld due to multiple cue points in same render block", *CuePoint->Label, CuePoint->FramePosition);
-					}
-				}
-			}
-
-			if (nullptr != OutEvents.CuePoint)
-			{
-				int32 CuePointFrameInBuffer = SourceState.MapFrameInWaveToFrameInBuffer(OutEvents.CuePoint->FramePosition, *bLoop);
-				OutEvents.OnCuePointFrameIndex = FMath::RoundToInt(Resampler->MapInputFrameToOutputFrame(CuePointFrameInBuffer));
-			}
-		}
-
-		// Search for cue points in frame range. Return the first cue point in the frame range.
-		const FSoundWaveCuePoint* FindCuePoint(int32 InStartFrameInWave, int32 InEndFrameInWave)
-		{
-			int32 LowerBoundIndex = Algo::LowerBoundBy(SortedCuePoints, InStartFrameInWave, WavePlayerNodePrivate::GetCuePointFrame);
-			int32 UpperBoundIndex = Algo::LowerBoundBy(SortedCuePoints, InEndFrameInWave, WavePlayerNodePrivate::GetCuePointFrame);
-
-			if (LowerBoundIndex < UpperBoundIndex)
-			{
-				// Inform about skipped cue points. 
-				for (int32 i = LowerBoundIndex + 1; i < UpperBoundIndex; i++)
-				{
-					const FSoundWaveCuePoint& CuePoint = SortedCuePoints[i];
-
-					UE_LOGF(LogMetaSound, Verbose, "Skipping cue point \"%ls\" at frame %lld due to multiple cue points in same render block", *CuePoint.Label, CuePoint.FramePosition);
-				}
-				return &SortedCuePoints[LowerBoundIndex];
-			}
-
-			return nullptr;
-		}
-
-		// Check the expected output positions for various sample accurate events
-		// before resampling. 
-		//
-		// Note: The resampler can only accurately map samples *before* processing 
-		// audio because processing audio modifies the internal state of the resampler.
-		void TriggerUpcomingEvents(int32 InOperatorStartFrame, int32 InNumFrames, const WavePlayerNodePrivate::FSourceBufferState& InState)
-		{
-			WavePlayerNodePrivate::FSourceEvents Events;
-
-			// Check extra frames to hit the 
-			const int32 NumOutputFramesToCheck = (2 * OperatorSettings.GetNumFramesPerBlock() + 1) - InOperatorStartFrame;
-			const int32 NumSourceFramesToCheck = FMath::CeilToInt(Resampler->MapOutputFrameToInputFrame(NumOutputFramesToCheck));
-
-			// Selectively map events in the source buffer to frame indices in the
-			// resampled output buffer. 
-			MapSourceEventsIfInRange(SourceState, NumSourceFramesToCheck, Events);
-
-			// Check whether to trigger loops based on actual number of output frames 
-			if (*bLoop)
-			{
-				if (FMath::IsWithin(Events.OnLoopFrameIndex, 0, InNumFrames))
-				{
-					TriggerOnLooped->TriggerFrame(InOperatorStartFrame + Events.OnLoopFrameIndex);
-				}
-			}
-			else
-			{
-				const int32 IsNearlyDoneStartFrameIndex = OperatorSettings.GetNumFramesPerBlock() - InOperatorStartFrame;
-				const int32 IsNearlyDoneEndFrameIndex = IsNearlyDoneStartFrameIndex + OperatorSettings.GetNumFramesPerBlock();
-
-				if (FMath::IsWithin(Events.OnEOFFrameIndex, 0, InNumFrames))
-				{
-					TriggerOnDone->TriggerFrame(InOperatorStartFrame + Events.OnEOFFrameIndex);
-				}
-				else if (FMath::IsWithin(Events.OnEOFFrameIndex, IsNearlyDoneStartFrameIndex, IsNearlyDoneEndFrameIndex))
-				{
-					// Protect against triggering OnNearlyDone multiple times
-					// in the scenario where significant pitch shift changes drastically
-					// alter the predicted OnDone frame between render blocks.
-					if (!bOnNearlyDoneTriggeredForWave)
-					{
-						TriggerOnNearlyDone->TriggerFrame(InOperatorStartFrame + Events.OnEOFFrameIndex - OperatorSettings.GetNumFramesPerBlock());
-						bOnNearlyDoneTriggeredForWave = true;
-					}
-				}
-			}
-
-			if (nullptr != Events.CuePoint)
-			{
-				if (FMath::IsWithin(Events.OnCuePointFrameIndex, 0, InNumFrames))
-				{
-					if (!TriggerOnCuePoint->IsTriggeredInBlock())
-					{
-						*CuePointID = Events.CuePoint->CuePointID;
-						*CuePointLabel = Events.CuePoint->Label;
-						TriggerOnCuePoint->TriggerFrame(InOperatorStartFrame + Events.OnCuePointFrameIndex);
-					}
-					else
-					{
-						UE_LOGF(LogMetaSound, Verbose, "Skipping cue point \"%ls\" at frame %lld due to multiple cue points in same render block", *Events.CuePoint->Label, Events.CuePoint->FramePosition);
-					}
-				}
-			}
-		}
-
-
-		void GeneratePitchedAudio(Audio::FMultichannelBufferView& OutBuffer)
-		{
-			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FWavePlayerOperator::GeneratePitchedAudio);
-			
-			using namespace Audio;
-
-			// Outside callers should ensure that bIsPlaying is true if calling this function.
-			check(bIsPlaying);
-
-			int32 NumFramesRequested = GetMultichannelBufferNumFrames(OutBuffer);
-			int32 NumSourceFramesAvailable = GetMultichannelBufferNumFrames(SourceCircularBuffer);
-
-			while (NumFramesRequested > 0)
-			{
-				// Determine how many frames are needed to produce the output.
-				int32 NumSourceFramesNeeded = Resampler->GetNumInputFramesNeededToProduceOutputFrames(NumFramesRequested + 1);
-				if (NumSourceFramesNeeded > NumSourceFramesAvailable)
-				{
-					// Generate more source audio, but still may not be enough to produce all requested frames.
-					GenerateSourceAudio(SourceCircularBuffer, SourceState);
-				}
-				NumSourceFramesAvailable = GetMultichannelBufferNumFrames(SourceCircularBuffer);
-
-				// Resample frames. 
-				int32 NumFramesProduced = Resampler->ProcessAndConsumeAudio(SourceCircularBuffer, OutBuffer);
-				if (NumFramesProduced < 1)
-				{
-					UE_LOGF(LogMetaSound, Error, "Aborting currently playing metasound wave %ls. Failed to produce any resampled audio frames with %d input frames and a frame ratio of %f.", *CurrentWaveAsset->GetFName().ToString(), NumSourceFramesAvailable, GetFrameRatio());
-					bIsPlaying = false;
-					break;
-				}
-
-				// Update sample counters
-				int32 NewNumSourceFramesAvailable = GetMultichannelBufferNumFrames(SourceCircularBuffer);
-				int32 NumSourceFramesConsumed = NumSourceFramesAvailable - NewNumSourceFramesAvailable;
-				NumSourceFramesAvailable = NewNumSourceFramesAvailable;
-				NumFramesRequested -= NumFramesProduced;
-
-				SourceState.Advance(NumSourceFramesConsumed, *bLoop);
-
-				// Shift buffer if there are more samples to create
-				if (NumFramesRequested > 0)
-				{
-					ShiftMultichannelBufferView(NumFramesProduced, OutBuffer);
-				}
-			}
-		}
-
-		const FOperatorSettings OperatorSettings;
-
-		// i/o
+		FOperatorSettings OperatorSettings;
+		FNodeRenderCost CostReporter;
+		
+		// Inputs
 		FTriggerReadRef PlayTrigger;
 		FTriggerReadRef StopTrigger;
 		FWaveAssetReadRef WaveAsset;
@@ -1171,6 +527,7 @@ namespace Metasound
 		FTimeReadRef LoopDuration;
 		const bool bMaintainAudioSync;
 
+		// Outputs
 		FTriggerWriteRef TriggerOnDone;
 		FTriggerWriteRef TriggerOnNearlyDone;
 		FTriggerWriteRef TriggerOnLooped;
@@ -1182,28 +539,13 @@ namespace Metasound
 		FTimeWriteRef PlaybackTime;
 		TArray<FAudioBufferWriteRef> OutputAudioBuffers;
 		TArray<FName> OutputAudioBufferVertexNames;
-		FNodeRenderCost CostReporter;
 
-		TUniquePtr<FSoundWaveProxyReader> WaveProxyReader;
-		TUniquePtr<Audio::IConvertDeinterleave> ConvertDeinterleave;
-		TUniquePtr<Audio::FMultichannelLinearResampler> Resampler;
-
-		FWaveAsset CurrentWaveAsset;
-		TArray<FSoundWaveCuePoint> SortedCuePoints;
-		Audio::FAlignedFloatBuffer InterleavedBuffer;
-		Audio::FMultichannelBuffer DeinterleavedBuffer;
-		Audio::FMultichannelCircularBuffer SourceCircularBuffer;
-		Audio::FMultichannelBufferView OutputAudioView;
-
-		WavePlayerNodePrivate::FSourceBufferState SourceState;
-		float SampleRateFrameRatio = 1.f;
-		int32 NumOutputChannels;
-		int32 NumDeinterleaveChannels;
-		bool bOnNearlyDoneTriggeredForWave = false;
+		// Internal state
 		bool bIsPlaying = false;
 		bool bDidWaveRenderThisBlock = false;
-		// Cached from cvar 
-		int32 DeinterleaveBufferBlockSizeInFrames;
+		FWaveAsset CurrentWaveAsset;
+		TUniquePtr<FSoundWaveProxyPlayer> ProxyPlayer;
+		Audio::FMultichannelBufferView MultiChannelOutputView;
 	};
 
 	class FWavePlayerOperatorFactory : public IOperatorFactory
@@ -1216,12 +558,6 @@ namespace Metasound
 
 		virtual TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults) override
 		{
-			if (UseNewWavePlayerOperator)
-			{
-				return Nodes::WavePlayerV2::CreateOperator(OutputAudioVertices.Num(), InParams, OutResults);	
-			}
-			
-			using namespace Audio;
 			using namespace WavePlayerVertexNames;
 
 			const FInputVertexInterfaceData& Inputs = InParams.InputData;
@@ -1379,7 +715,3 @@ namespace Metasound
 } // namespace Metasound
 
 #undef LOCTEXT_NAMESPACE // MetasoundWaveNode
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-
