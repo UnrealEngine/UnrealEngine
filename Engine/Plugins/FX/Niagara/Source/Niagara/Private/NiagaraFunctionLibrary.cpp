@@ -493,7 +493,7 @@ void UNiagaraFunctionLibrary::SetSkeletalMeshDataInterfaceFilteredSockets(UNiaga
 NIAGARA_API void UNiagaraFunctionLibrary::SetSceneCapture2DDataInterfaceManagedMode(UNiagaraComponent* NiagaraSystem, const FName& DIName, 
 	ESceneCaptureSource ManagedCaptureSource, FIntPoint ManagedTextureSize, ETextureRenderTargetFormat ManagedTextureFormat,
 	ECameraProjectionMode::Type ManagedProjectionType, float ManagedFOVAngle, float ManagedOrthoWidth, bool bManagedCaptureEveryFrame,
-	bool bManagedCaptureOnMovement, const TArray<AActor*>& ShowOnlyActors)
+	bool bManagedCaptureOnMovement, const TArray<AActor*>& ShowOnlyActors, float ManagedLODDistanceFactor)
 {
 	if (!NiagaraSystem)
 	{
@@ -526,6 +526,7 @@ NIAGARA_API void UNiagaraFunctionLibrary::SetSceneCapture2DDataInterfaceManagedM
 	CaptureDI->ManagedOrthoWidth = ManagedOrthoWidth;
 	CaptureDI->bManagedCaptureEveryFrame = bManagedCaptureEveryFrame;
 	CaptureDI->bManagedCaptureOnMovement = bManagedCaptureOnMovement;
+	CaptureDI->ManagedLODDistanceFactor = ManagedLODDistanceFactor;
 	
 	CaptureDI->ManagedShowOnlyActors.Empty();
 

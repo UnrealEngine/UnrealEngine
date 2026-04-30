@@ -134,7 +134,8 @@ public:
 		float ManagedOrthoWidth,
 		bool bManagedCaptureEveryFrame,
 		bool bManagedCaptureOnMovement,
-		const TArray<AActor*> &ShowOnlyActors);
+		const TArray<AActor*> &ShowOnlyActors,
+		float ManagedLODDistanceFactor = 1.0f);
 
 	/** Overrides the Texture Object for a Niagara Texture Data Interface User Parameter.*/
 	UFUNCTION(BlueprintCallable, Category = Niagara)
