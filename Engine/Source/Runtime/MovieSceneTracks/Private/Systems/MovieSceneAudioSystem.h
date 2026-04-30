@@ -44,6 +44,12 @@ namespace UE::MovieScene
 		/** The movie section managing the lifespan of the audio component */
 		TObjectPtr<UMovieSceneSection> AudioComponentLifespanControlSection = nullptr;
 
+		/** 
+		 * Last player status seen during UpdatePreAnimatedStorage. Drives invalidation of 
+		 * AudioComponentLifespanControlSection on Scrubbing transitions so re-tracking picks up the new effective bWantsRestoreState. 
+		 */
+		EMovieScenePlayerStatus::Type LastSeenStatus = EMovieScenePlayerStatus::Stopped;
+
 #if WITH_EDITOR
 		/** While in editor, we can scrub the audio in the audio component. */
 		TObjectPtr<UScrubbedSound> ScrubbedSound;
@@ -142,6 +148,12 @@ private:
 
 	/** Pre-animated state */
 	TSharedPtr<UE::MovieScene::FPreAnimatedAudioStorage> PreAnimatedStorage;
+
+	/** Set by InvalidateLifespanTracking() to suppress redundant full-map walks within a single frame when many entities transition in or out of Scrubbing simultaneously. Reset in ResetSharedData(). */
+	bool bLifespanTrackingInvalidatedThisFrame = false;
+
+	/** Reset the cached AudioComponentLifespanControlSection on every tracked component so the next eval re-issues BeginTrackingEntity with the current effective bWantsRestoreState. Idempotent within a frame. */
+	void InvalidateLifespanTracking();
 
 	friend struct UE::MovieScene::FGatherAudioInputs;
 	friend struct UE::MovieScene::FGatherAudioTriggers;
