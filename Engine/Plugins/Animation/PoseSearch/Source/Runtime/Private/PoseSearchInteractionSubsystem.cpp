@@ -1609,7 +1609,7 @@ void UPoseSearchInteractionSubsystem::DebugDrawIslands() const
 								
 							for (const UObject* IslandAnimContext : AllAnimContexts)
 							{
-								UE_VLOG_CIRCLE(IslandAnimContext, LogName, Display, Transform.GetLocation(), FVector::UpVector, MaxBroadPhaseRadius, Color, TEXT(""));
+								UE_VLOG_WIRECIRCLE(IslandAnimContext, LogName, Display, Transform.GetLocation(), FVector::UpVector, MaxBroadPhaseRadius, Color, TEXT(""));
 							}
 
 							if (!Island->HasTickDependencies())

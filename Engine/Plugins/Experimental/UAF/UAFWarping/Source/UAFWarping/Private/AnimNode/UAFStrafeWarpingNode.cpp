@@ -209,7 +209,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion(FUAFAnimOpValueEvaluator& Eva
 			const FVector ForwardDirection = ComponentTransform.GetRotation().RotateVector(TargetMoveDir);
 			if (const UObject* VLogObject = Evaluator.GetHostObject())
 			{
-				UE_VLOG_CIRCLE_THICK(VLogObject, "OrientationWarping", Display,
+				UE_VLOG_WIRECIRCLE_THICK(VLogObject, "OrientationWarping", Display,
 					ComponentTransform.GetLocation() + DebugArrowOffset + ForwardDirection * 100.f * DebugDrawScale,
 					FVector::UpVector, 4.f * DebugDrawScale, DebugColor.WithAlpha(DebugAlpha), 1.0f, TEXT(""));
 				UE_VLOG_ARROW(VLogObject, "OrientationWarping", Display,
@@ -221,7 +221,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion(FUAFAnimOpValueEvaluator& Eva
 
 				DebugArrowOffset += FVector::ZAxisVector * DebugDrawScale;
 
-				UE_VLOG_CIRCLE_THICK(VLogObject, "OrientationWarping", Display,
+				UE_VLOG_WIRECIRCLE_THICK(VLogObject, "OrientationWarping", Display,
 					ComponentTransform.GetLocation() + DebugArrowOffset + RotationDirection * 100.f * DebugDrawScale,
 					FVector::UpVector, 4.f * DebugDrawScale, DebugColor.WithAlpha(DebugAlpha), 1.0f, TEXT(""));
 				UE_VLOG_ARROW(VLogObject, "OrientationWarping", Display,
@@ -234,7 +234,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion(FUAFAnimOpValueEvaluator& Eva
 				//{
 				//	const FVector FutureRotationDirection = ComponentTransform.GetRotation().RotateVector(FutureRootMotionDeltaDirection);
 
-				//	UE_VLOG_CIRCLE_THICK(Output.AnimInstanceProxy->GetAnimInstanceObject(), "OrientationWarping", Display,
+				//	UE_VLOG_WIRECIRCLE_THICK(Output.AnimInstanceProxy->GetAnimInstanceObject(), "OrientationWarping", Display,
 				//		ComponentTransform.GetLocation() + DebugArrowOffset + FutureRotationDirection * 100.f * DebugDrawScale,
 				//		FVector::UpVector, 4.f * DebugDrawScale, DebugColor.WithAlpha(DebugAlpha), 1.0f, TEXT(""));
 				//	UE_VLOG_ARROW(Output.AnimInstanceProxy->GetAnimInstanceObject(), "OrientationWarping", Display,
@@ -248,7 +248,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion(FUAFAnimOpValueEvaluator& Eva
 
 				DebugArrowOffset += FVector::ZAxisVector * DebugDrawScale;
 
-				UE_VLOG_CIRCLE_THICK(VLogObject, "OrientationWarping", Display,
+				UE_VLOG_WIRECIRCLE_THICK(VLogObject, "OrientationWarping", Display,
 					ComponentTransform.GetLocation() + DebugArrowOffset + WarpedRotationDirection * 100.f * DebugDrawScale,
 					FVector::UpVector, 4.f * DebugDrawScale, DebugColor.WithAlpha(DebugAlpha), 1.0f, TEXT(""));
 				UE_VLOG_ARROW(VLogObject, "OrientationWarping", Display,
