@@ -12,6 +12,7 @@
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
+#include "MetaHumanRigEvaluatedState.h"
 #include "Misc/ScopedSlowTask.h"
 #include "SceneManagement.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
@@ -935,9 +936,11 @@ TArray<FVector3f> UMetaHumanCharacterEditorHeadAndBodyBlendTool::BlendPresets(in
 	if (InManipulatorIndex == INDEX_NONE && GetCtrlToggle())
 	{
 		TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyBeginDragState = DualTransactor->GetBodyBeginDragState();
-		TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceBeginDragState = DualTransactor->GetFaceBeginDragState();
-		FacePositions = Subsystem->BlendFaceRegion(MetaHumanCharacter, INDEX_NONE, FaceBeginDragState, FacePresetStates, Weights, BlendToolProperties->FaceBlendOptions, MeshEditingToolProperties->bSymmetricModeling);
+		TSharedRef<FMetaHumanCharacterIdentity::FState> FaceBeginDragState = MakeShared<FMetaHumanCharacterIdentity::FState>(*DualTransactor->GetFaceBeginDragState());
 		BodyPositions = Subsystem->BlendBodyRegion(MetaHumanCharacter, INDEX_NONE, BlendToolProperties->BodyBlendOptions, BodyBeginDragState, BodyPresetStates, Weights);
+		// Update starting face state from body before blending
+		FaceBeginDragState->SetBodyJointsAndBodyFaceVertices(Subsystem->GetBodyState(MetaHumanCharacter)->CopyBindPose(), Subsystem->GetBodyState(MetaHumanCharacter)->GetVerticesAndVertexNormals().Vertices);
+		FacePositions = Subsystem->BlendFaceRegion(MetaHumanCharacter, INDEX_NONE, FaceBeginDragState, FacePresetStates, Weights, BlendToolProperties->FaceBlendOptions, MeshEditingToolProperties->bSymmetricModeling);
 	}
 	else
 	{
