@@ -223,15 +223,21 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 	}
 
-	void FAudioEventLogDashboardViewFactory::ResetInspectTimestamp()
+	void FAudioEventLogDashboardViewFactory::ClearInspectState()
 	{
 		FocusedItem.Reset();
 		bAutoScroll = true;
+
 		if (FilteredEntriesListView.IsValid())
 		{
 			FilteredEntriesListView->ClearSelection();
 			FilteredEntriesListView->ClearHighlightedItems();
 		}
+	}
+
+	void FAudioEventLogDashboardViewFactory::ResetInspectTimestamp()
+	{
+		ClearInspectState();
 
 		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 		AudioInsightsModule.GetTimingViewExtender().ResumeTimeMarker();
@@ -266,6 +272,7 @@ namespace UE::Audio::Insights
 	{
 		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 		AudioInsightsModule.GetTimingViewExtender().OnTimingViewTimeMarkerChanged.AddSP(this, &FAudioEventLogDashboardViewFactory::OnTimingViewTimeMarkerChanged);
+		AudioInsightsModule.GetTimingViewExtender().OnTimeControlMethodReset.AddSP(this, &FAudioEventLogDashboardViewFactory::OnTimeControlMethodReset);
 
 		if (!DashboardWidget.IsValid())
 		{
@@ -1238,6 +1245,11 @@ namespace UE::Audio::Insights
 				FilteredEntriesListView->SetSelection(Entry);
 			}
 		}
+	}
+
+	void FAudioEventLogDashboardViewFactory::OnTimeControlMethodReset()
+	{
+		ClearInspectState();
 	}
 
 	void FAudioEventLogDashboardViewFactory::UpdateCacheMessageProcessMethod()
