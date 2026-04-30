@@ -15,7 +15,7 @@ public class UbaMimalloc : ModuleRules
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) || (!Target.bShouldCompileAsDLL && Target.Platform.IsInGroup(UnrealPlatformGroup.Linux)))
 		{
 			PublicDependencyModuleNames.AddRange(new string[] {
-				"mimalloc212",
+				"mimalloc331",
 			});
 		}
 
