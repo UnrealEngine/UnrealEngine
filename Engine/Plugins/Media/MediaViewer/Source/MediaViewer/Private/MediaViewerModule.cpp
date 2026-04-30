@@ -22,6 +22,7 @@
 #include "MediaViewerContentBrowserIntegration.h"
 #include "MediaViewerDelegates.h"
 #include "MediaViewerStyle.h"
+#include "MediaViewerUtils.h"
 #include "Misc/NotNull.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -398,6 +399,7 @@ void FMediaViewerModule::ShutdownModule()
 	UnregisterLevelEditorMenuItems();
 	FMediaViewerCommands::Unregister();
 	FMediaViewerContentBrowserIntegration::Get()->Disintegrate();
+	FMediaViewerUtils::ReleasePreloadedMaterialAssets();
 }
 
 void FMediaViewerModule::OnTabClosed(TSharedRef<SDockTab> InDockTab)
