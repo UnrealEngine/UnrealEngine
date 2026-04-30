@@ -970,6 +970,11 @@ void SRigVMGraphNode::CreateStandardPinWidget(UEdGraphPin* CurPin)
 					PinInfoMetaData->bIsInputVariable == bIsInputVariable)
 				{
 					NewPin = RecycledPin;
+
+					// The recycled widget's GraphPinObj still points to the old (now-trashed)
+					// UEdGraphPin from before reconstruction. Update it to the new live pin
+					// so that AddPin's call to GetPinObj() doesn't return nullptr.
+					NewPin->SetPinObj(const_cast<UEdGraphPin*>(CurPin));
 				}
 			}
 		}
