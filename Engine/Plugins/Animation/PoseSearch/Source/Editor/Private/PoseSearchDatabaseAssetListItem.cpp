@@ -40,54 +40,59 @@ namespace UE::PoseSearch
 {
 	static constexpr FLinearColor DisabledColor = FLinearColor(1.f, 1.f, 1.f, 0.25f);
 
-	static FText GetWarningsForDatabaseAsset(const FPoseSearchDatabaseAnimationAssetBase & InDatabaseAsset, const UPoseSearchDatabase & InDatabase)
+	static FText GetWarningsForDatabaseAsset(const FPoseSearchDatabaseAnimationAssetBase& InDatabaseAsset, const UPoseSearchDatabase& InDatabase)
 	{
 		if (InDatabaseAsset.GetAnimationAsset() == nullptr)
 		{
 			return LOCTEXT("ErrorNoAsset", "No asset has been selected.");
 		}
-		else if (!InDatabaseAsset.IsSkeletonCompatible(InDatabase.Schema))
+		
+		if (!InDatabaseAsset.IsSkeletonCompatible(InDatabase.Schema))
 		{
 			return FText::Format(LOCTEXT("ErrorIncompatibleSkeleton", "{0}'s skeleton is not compatible with the schema's skeleton(s)."), FText::FromString(InDatabaseAsset.GetName()));
 		}
-		else if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(InDatabaseAsset.GetAnimationAsset()))
+		
+		if (!InDatabaseAsset.IsMirrorOptionCompatible(InDatabase.Schema))
+		{
+			return FText::Format(LOCTEXT("ErrorIncompatibleMirrorOption", "{0}'s MirrorOption is not compatible with the schema's MirrorDataTable(s)."), FText::FromString(InDatabaseAsset.GetName()));
+		}
+		
+		if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(InDatabaseAsset.GetAnimationAsset()))
 		{
 			if (!BlendSpace->bShouldMatchSyncPhases)
 			{
 				return FText::Format(LOCTEXT("ErrorMissingSyncPhaseMatch", "{0}'s bShouldMatchSyncPhases flag is not enabled. This is required for properly pose matching blendspaces."), FText::FromString(InDatabaseAsset.GetName()));
 			}
-			else
+			
+			const TConstArrayView<FBlendSample> BlendSamples = BlendSpace->GetBlendSamples();
+			for (int i = 0; i < BlendSamples.Num() - 1; ++i)
 			{
-				const TConstArrayView<FBlendSample> BlendSamples = BlendSpace->GetBlendSamples();
-				for (int i = 0; i < BlendSamples.Num() - 1; ++i)
-				{
-					const FBlendSample& CurrSample = BlendSamples[i];
-					const FBlendSample& NextSample = BlendSamples[i + 1];
+				const FBlendSample& CurrSample = BlendSamples[i];
+				const FBlendSample& NextSample = BlendSamples[i + 1];
 					
-					if (CurrSample.Animation && NextSample.Animation)
-					{
-						bool bWarning = false;
+				if (CurrSample.Animation && NextSample.Animation)
+				{
+					bool bWarning = false;
 						
-						if (CurrSample.Animation->AuthoredSyncMarkers.Num() == NextSample.Animation->AuthoredSyncMarkers.Num())
+					if (CurrSample.Animation->AuthoredSyncMarkers.Num() == NextSample.Animation->AuthoredSyncMarkers.Num())
+					{
+						for (int j = 0; j < CurrSample.Animation->AuthoredSyncMarkers.Num(); ++j)
 						{
-							for (int j = 0; j < CurrSample.Animation->AuthoredSyncMarkers.Num(); ++j)
+							if (CurrSample.Animation->AuthoredSyncMarkers[j].MarkerName != NextSample.Animation->AuthoredSyncMarkers[j].MarkerName)
 							{
-								if (CurrSample.Animation->AuthoredSyncMarkers[j].MarkerName != NextSample.Animation->AuthoredSyncMarkers[j].MarkerName)
-								{
-									bWarning = true;
-									break;
-								}
+								bWarning = true;
+								break;
 							}
 						}
-						else
-						{
-							bWarning = true;
-						}
+					}
+					else
+					{
+						bWarning = true;
+					}
 						
-						if (bWarning)
-						{
-							return FText::Format(LOCTEXT("ErrorDifferentNumOfSyncMarkers", "{0}'s samples don't share the same layout of sync markers. This is required for properly pose matching blendspaces."), FText::FromString(InDatabaseAsset.GetName()));
-						}
+					if (bWarning)
+					{
+						return FText::Format(LOCTEXT("ErrorDifferentNumOfSyncMarkers", "{0}'s samples don't share the same layout of sync markers. This is required for properly pose matching blendspaces."), FText::FromString(InDatabaseAsset.GetName()));
 					}
 				}
 			}
