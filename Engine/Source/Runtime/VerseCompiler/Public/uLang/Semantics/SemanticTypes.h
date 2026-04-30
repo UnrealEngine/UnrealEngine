@@ -952,6 +952,13 @@ public:
         return false;
     }
 
+    virtual bool CanBePredictsVarDataType() const override
+    {
+        return !_bWeak
+            && _KeyType->GetNormalType().CanBePredictsVarDataType()
+            && _ValueType->GetNormalType().CanBePredictsVarDataType();
+    }
+
     // CTypeBase interface.
     virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const override
     {
