@@ -979,7 +979,7 @@ uint32 FWidget::GetDominantAxisIndex(const FVector& InDiff, FEditorViewportClien
 
 bool FWidget::IsWidgetDisabled() const
 {
-	return EditorModeTools ? (EditorModeTools->IsDefaultModeActive() && GEditor->HasSelectedMovementLockedItems()) : false;
+	return EditorModeTools ? (EditorModeTools->IsDefaultModeActive() && GEditor->HasLockedActors()) : false;
 }
 
 HWidgetAxis::HWidgetAxis(EAxisList::Type InAxis, bool InbDisabled, EHitProxyPriority InHitProxy)
