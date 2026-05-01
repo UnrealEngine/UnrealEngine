@@ -348,24 +348,41 @@ bool NameFromScriptUsage(ENiagaraScriptUsage Usage, FName& OutScriptName)
 	return true;
 }
 
-void ForEachFunctionInput(UNiagaraStackEntry* Entry, TFunction<bool(UNiagaraStackFunctionInput*)> Func)
+struct FForEachFunctionInputOptions
 {
+	// Recurse into the children of a UNiagaraStackFunctionInput after Func
+	// has been called on it. Default false — callers that want the chain
+	// walked should recurse explicitly from their own lambda.
+	bool bRecurseIntoInputs = false;
+
+	// Descend through non-input container entries (categories, groups).
+	// Default true — preserves today's "walk through UI containers" behaviour.
+	bool bRecurseIntoCategories = true;
+};
+
+void ForEachFunctionInput(UNiagaraStackEntry* Entry, TFunction<bool(UNiagaraStackFunctionInput*)> Func, const FForEachFunctionInputOptions& Options = {})
+{
+	for (UNiagaraStackEntry* ChildItem :
 	TNiagaraStackEntryEnumerable<UNiagaraStackEntry>(*Entry)
-		.Children().OfType<UNiagaraStackEntry>()
-		.Where([&](UNiagaraStackEntry* ChildItem)
+		.Children().OfType<UNiagaraStackEntry>())
 			{
 				if (UNiagaraStackFunctionInput* StackFunctionInput = Cast<UNiagaraStackFunctionInput>(ChildItem))
 				{
-					if(Func(StackFunctionInput))//If we return false here we should keep iterating to sub items.
+			bool bContinue = Func(StackFunctionInput);
+			if (Options.bRecurseIntoInputs)
 					{
-						return true;
+				ForEachFunctionInput(ChildItem, Func, Options);
+			}
+			if (!bContinue)
+			{
+				return;
+			}
+		}
+		else if (Options.bRecurseIntoCategories)
+		{
+			ForEachFunctionInput(ChildItem, Func, Options);
 					}
 				}
-
-				//Look in child items for non-inputs. This may be too permissive. 
-				ForEachFunctionInput(ChildItem, Func);
-				return false;
-			});
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -746,10 +763,10 @@ UNiagaraStackFunctionInput* FNiagaraExt_StackItemReference::GetInput(FNiagaraExt
 							{
 								//End of input chain and we found our match.
 								CachedInput = Input;
-								return true;
+								return false; // stop sibling iteration — match found
 							}
 						}
-						return false;
+						return true; // keep iterating siblings
 					};
 
 				ForEachFunctionInput(Module, FindInputs);
@@ -902,20 +919,6 @@ void UNiagaraExternalEditUtilities::GetAvailableDynamicInputs(const FNiagaraType
 }
 
 //////////////////////////////////////////////////////////////////////////
-
-void UNiagaraExternalEditUtilities::GetSystemInfoComplete(UNiagaraSystem* System, FNiagaraExt_SystemInfo& OutInfo, FNiagaraExternalEditContext& Context)
-{
-	if (!Context.CheckSystem(System)) return;
-
-	GetSystemTopology(System, OutInfo.SystemTopology, Context);
-
-	OutInfo.UsedRenderers = Context.UsedRenderers.Array();
-	OutInfo.UsedDataInterfaces = Context.UsedDataInterfaces.Array();
-	OutInfo.UsedModules = Context.UsedModules.Array();
-	OutInfo.UsedDynamicInputs = Context.UsedDynamicInputs.Array();
-}
-
-//////////////////////////////////////////////////////////////////////////
 //Schema Layer
 
 void UNiagaraExternalEditUtilities::GetSystemSchema(FNiagaraExt_SystemSchema& OutSchema)
@@ -1017,7 +1020,7 @@ void UNiagaraExternalEditUtilities::GetModuleSchema(const FNiagaraExt_StackItemR
 				FNiagaraExt_StackItemReference InputRef = ModuleReference;
 				InputRef.SetInput(Input);
 				GetStackInputSchema(InputRef, OutSchema.Inputs.AddDefaulted_GetRef(), Context);
-				return false;//gather all
+				return true; // keep iterating siblings
 			});
 
 		//TODO: Need to add output nodes to the schema/topology so that the LLM Can better understand the flow of data between modules.
@@ -1059,7 +1062,7 @@ void UNiagaraExternalEditUtilities::GetDynamicInputSchema(const FNiagaraExt_Stac
 				FNiagaraExt_StackItemReference InputRef = DynamicInputReference;
 				InputRef.PushInput(Input);
 				GetStackInputSchema(InputRef, OutSchema.Inputs.AddDefaulted_GetRef(), Context);
-				return false;//Keep going to gather all inputs.
+				return true; // keep iterating siblings
 			});
 	}
 }
@@ -1067,6 +1070,8 @@ void UNiagaraExternalEditUtilities::GetDynamicInputSchema(const FNiagaraExt_Stac
 void UNiagaraExternalEditUtilities::GetModuleSchema(const UNiagaraScript* ModuleAsset, FNiagaraExt_ModuleSchema& OutSchema, FNiagaraExternalEditContext& Context)
 {
 	if (!Context.CheckScriptAsset(ModuleAsset)) return;
+
+	OutSchema.Asset = ModuleAsset;
 
 	TArray<FNiagaraParameterMapHistory> Histories;
 
@@ -1207,38 +1212,57 @@ bool UNiagaraExternalEditUtilities::BuildParameterMapHistoriesFromScript(const U
 }
 
 //////////////////////////////////////////////////////////////////////////
-//Topology - Defines the current topology of niagara Systems, Emitters and module inputs.
-void UNiagaraExternalEditUtilities::GetSystemTopology(UNiagaraSystem* System, FNiagaraExt_SystemTopology& OutTopology, FNiagaraExternalEditContext& Context)
+// Topology - Describes the current topology of niagara Systems, Emitters,
+// Modules and their inputs. Each endpoint is topology-only (no resolved values)
+// and always walks its full subtree unconditionally.
+
+namespace
+{
+	// Fills the lightweight metadata fields shared by both the Summary and Topology tiers.
+	// RendererClasses is the de-duplicated set of renderer types on this emitter.
+	void FillEmitterMetadata(const FNiagaraEmitterHandle& EmitterHandle, FName& OutEmitterName, bool& OutEnabled,
+							 ENiagaraSimTarget& OutSimTarget, TArray<TSubclassOf<UNiagaraRendererProperties>>& OutRendererClasses)
+	{
+		OutEmitterName = EmitterHandle.GetName();
+		OutEnabled = EmitterHandle.GetIsEnabled();
+
+		if (const FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData())
+		{
+			OutSimTarget = EmitterData->SimTarget;
+
+			const TArray<UNiagaraRendererProperties*>& Renderers = EmitterData->GetRenderers();
+			OutRendererClasses.Reset();
+			for (UNiagaraRendererProperties* Renderer : Renderers)
+	{
+				OutRendererClasses.AddUnique(Renderer->GetClass());
+			}
+	}
+	}
+}
+
+// --- Summary tier -----------------------------------------------------------
+
+void UNiagaraExternalEditUtilities::GetSystemSummary(UNiagaraSystem* System, FNiagaraExt_SystemSummary& OutSummary, FNiagaraExternalEditContext& Context)
 {
 	if (!Context.CheckSystem(System)) return;
 
-	GetScriptStackTopology(FNiagaraExt_StackItemReference(System, NAME_None, TEXT("SystemSpawnScript")), OutTopology.SystemSpawnScript, Context);
-	GetScriptStackTopology(FNiagaraExt_StackItemReference(System, NAME_None, TEXT("SystemUpdateScript")), OutTopology.SystemUpdateScript, Context);
-
-	for (FNiagaraEmitterHandle& EmitterHandle : System->GetEmitterHandles())
-	{
-		FNiagaraExt_EmitterTopology& NewEmitterTopology = OutTopology.Emitters.AddDefaulted_GetRef();
-		GetEmitterTopology(FNiagaraExt_StackItemReference(System, EmitterHandle.GetName()), NewEmitterTopology, Context);
-	}
+	OutSummary.SystemName = System->GetFName();
 
 	const FNiagaraUserRedirectionParameterStore& UserParamStore = System->GetExposedParameters();
 	TArray<FNiagaraVariable> UserVariables;
 	UserParamStore.GetUserParameters(UserVariables);
 
-	OutTopology.UserVariables.Reset(UserVariables.Num());
+	OutSummary.UserVariables.Reset(UserVariables.Num());
 	for (FNiagaraVariable Var : UserVariables)
 	{
-		// GetUserParameters returns short redirect keys without the "User." namespace prefix.
-		// RedirectUserVariable resolves to the canonical full-name variable so names round-trip correctly.
 		UserParamStore.RedirectUserVariable(Var);
 
-		FNiagaraExt_UserVariable& NewVarInfo = OutTopology.UserVariables.AddDefaulted_GetRef();
+		FNiagaraExt_UserVariable& NewVarInfo = OutSummary.UserVariables.AddDefaulted_GetRef();
 		NewVarInfo.Name = Var.GetName();
 		NewVarInfo.Type = Var.GetType();
 
 		FNiagaraVariant DefaultValue;
 		UserParamStore.GetParameter_InternalUseOnly(Var, DefaultValue);
-
 		NewVarInfo.DefaultValue.Set(Var.GetType(), DefaultValue);
 
 		if (UNiagaraScriptVariable* ScriptVariable = FNiagaraEditorUtilities::UserParameters::GetScriptVariableForUserParameter(Var, *System))
@@ -1247,7 +1271,56 @@ void UNiagaraExternalEditUtilities::GetSystemTopology(UNiagaraSystem* System, FN
 		}
 	}
 
-	GetSystemData(System, OutTopology.Data, Context);
+	OutSummary.Emitters.Reset(System->GetEmitterHandles().Num());
+	for (const FNiagaraEmitterHandle& EmitterHandle : System->GetEmitterHandles())
+	{
+		FNiagaraExt_EmitterSummary& NewSummary = OutSummary.Emitters.AddDefaulted_GetRef();
+		FillEmitterMetadata(EmitterHandle, NewSummary.EmitterName, NewSummary.bEnabled, NewSummary.SimTarget, NewSummary.RendererClasses);
+	}
+}
+
+void UNiagaraExternalEditUtilities::GetEmitterSummary(const FNiagaraExt_StackItemReference& EmitterRef, FNiagaraExt_EmitterSummary& OutSummary, FNiagaraExternalEditContext& Context)
+{
+	const FNiagaraEmitterHandle* Emitter = EmitterRef.GetEmitter(Context);
+	if (Emitter == nullptr)
+	{
+		return;
+	}
+	FillEmitterMetadata(*Emitter, OutSummary.EmitterName, OutSummary.bEnabled, OutSummary.SimTarget, OutSummary.RendererClasses);
+}
+
+// --- Topology tier ----------------------------------------------------------
+
+void UNiagaraExternalEditUtilities::GetEmitterTopology(const FNiagaraExt_StackItemReference& EmitterRef, FNiagaraExt_EmitterTopology& OutTopology, FNiagaraExternalEditContext& Context)
+{
+	const FNiagaraEmitterHandle* Emitter = EmitterRef.GetEmitter(Context);
+	if (Emitter == nullptr)
+	{
+		return;
+	}
+
+	// Always populate metadata.
+	FillEmitterMetadata(*Emitter, OutTopology.EmitterName, OutTopology.bEnabled, OutTopology.SimTarget, OutTopology.RendererClasses);
+
+	// Always walk script stacks and build renderer references.
+	if (FVersionedNiagaraEmitterData* EmitterData = Emitter->GetEmitterData())
+	{
+		UNiagaraSystem* System = EmitterRef.GetSystem(Context);
+		GetScriptStackTopology(FNiagaraExt_StackItemReference(System, OutTopology.EmitterName, TEXT("EmitterSpawnScript")), OutTopology.EmitterSpawnScript, Context);
+		GetScriptStackTopology(FNiagaraExt_StackItemReference(System, OutTopology.EmitterName, TEXT("EmitterUpdateScript")), OutTopology.EmitterUpdateScript, Context);
+		GetScriptStackTopology(FNiagaraExt_StackItemReference(System, OutTopology.EmitterName, TEXT("ParticleSpawnScript")), OutTopology.ParticleSpawnScript, Context);
+		GetScriptStackTopology(FNiagaraExt_StackItemReference(System, OutTopology.EmitterName, TEXT("ParticleUpdateScript")), OutTopology.ParticleUpdateScript, Context);
+
+		const TArray<UNiagaraRendererProperties*>& Renderers = EmitterData->GetRenderers();
+		OutTopology.Renderers.Reset(Renderers.Num());
+		for (int32 i = 0; i < Renderers.Num(); ++i)
+		{
+			UNiagaraRendererProperties* Renderer = Renderers[i];
+			FNiagaraExt_RendererRef& RendererRef = OutTopology.Renderers.AddDefaulted_GetRef();
+			RendererRef.RendererIndex = i;
+			RendererRef.RendererClass = Renderer->GetClass();
+		}
+	}
 }
 
 void UNiagaraExternalEditUtilities::GetScriptStackTopology(const FNiagaraExt_StackItemReference& ScriptRef, FNiagaraExt_ScriptStackTopology& OutTopology, FNiagaraExternalEditContext& Context)
@@ -1255,50 +1328,17 @@ void UNiagaraExternalEditUtilities::GetScriptStackTopology(const FNiagaraExt_Sta
 	if (UNiagaraStackScriptItemGroup* Script = ScriptRef.GetScript(Context))
 	{
 		OutTopology.ScriptName = ScriptRef.ScriptName;
+
+		// Always walk modules unconditionally.
+		for (UNiagaraStackModuleItem* ModuleItem :
 		TNiagaraStackEntryEnumerable<UNiagaraStackScriptItemGroup>(*Script)
-			.Children().OfType<UNiagaraStackModuleItem>()
-			.Where([&](UNiagaraStackModuleItem* ModuleItem)
+				.Children().OfType<UNiagaraStackModuleItem>())
 				{
 					FNiagaraExt_ModuleTopology& ModuleTopology = OutTopology.Modules.AddDefaulted_GetRef();
 
 					FNiagaraExt_StackItemReference ModuleRef(ScriptRef);
 					ModuleRef.SetModule(ModuleItem);
 					GetModuleTopology(ModuleRef, ModuleTopology, Context);
-					return false;//Gather all.
-				});
-	}
-}
-
-void UNiagaraExternalEditUtilities::GetEmitterTopology(const FNiagaraExt_StackItemReference& EmitterRef, FNiagaraExt_EmitterTopology& OutTopology, FNiagaraExternalEditContext& Context)
-{
-	if (FNiagaraEmitterHandle* Emitter = EmitterRef.GetEmitter(Context))
-	{
-		OutTopology.EmitterName = Emitter->GetName();
-
-		if (FVersionedNiagaraEmitterData* EmitterData = Emitter->GetEmitterData())
-		{
-			UNiagaraSystem* System = EmitterRef.GetSystem(Context);
-			GetScriptStackTopology(FNiagaraExt_StackItemReference(System, OutTopology.EmitterName, TEXT("EmitterSpawnScript")), OutTopology.EmitterSpawnScript, Context);
-			GetScriptStackTopology(FNiagaraExt_StackItemReference(System, OutTopology.EmitterName, TEXT("EmitterUpdateScript")), OutTopology.EmitterUpdateScript, Context);
-			GetScriptStackTopology(FNiagaraExt_StackItemReference(System, OutTopology.EmitterName, TEXT("ParticleSpawnScript")), OutTopology.ParticleSpawnScript, Context);
-			GetScriptStackTopology(FNiagaraExt_StackItemReference(System, OutTopology.EmitterName, TEXT("ParticleUpdateScript")), OutTopology.ParticleUpdateScript, Context);
-
-			TArray<UNiagaraRendererProperties*> Renderers = EmitterData->GetRenderers();
-			for (int32 i = 0; i < Renderers.Num(); ++i)
-			{
-				UNiagaraRendererProperties* Renderer = Renderers[i];
-				FNiagaraExt_RendererRef& RendererRef = OutTopology.Renderers.AddDefaulted_GetRef();
-				RendererRef.Index = i;
-				RendererRef.RendererClass = Renderer->GetClass();
-
-				FNiagaraExt_StackItemReference RendererStackRef = EmitterRef;
-				RendererStackRef.SetRenderer(i);
-				GetRendererData(RendererStackRef, RendererRef.Data, Context);
-
-				Context.UsedRenderers.Add(Renderer->GetClass());
-			}
-
-			GetEmitterData(EmitterRef, OutTopology.Data, Context);
 		}
 	}
 }
@@ -1311,16 +1351,16 @@ void UNiagaraExternalEditUtilities::GetModuleTopology(const FNiagaraExt_StackIte
 		OutTopology.Enabled = Module->GetIsEnabled();
 		OutTopology.ModuleScript = Module->GetModuleNode().FunctionScript;
 		OutTopology.bIsSetParametersModule = (Cast<UNiagaraNodeAssignment>(&Module->GetModuleNode()) != nullptr);
+
+		// Always walk inputs unconditionally.
 		ForEachFunctionInput(Module, [&](UNiagaraStackFunctionInput* Input)
 			{
 				FNiagaraExt_StackInputTopology& NewInputTopology = OutTopology.Inputs.AddDefaulted_GetRef();
 				FNiagaraExt_StackItemReference InputRef(ModuleRef);
 				InputRef.SetInput(Input);
-				GetStackInputTopology(InputRef, NewInputTopology, Context);				
-				return false;
+				GetStackInputTopology(InputRef, NewInputTopology, Context);
+				return true; // keep iterating siblings
 			});
-
-		Context.UsedModules.Add(OutTopology.ModuleScript);
 	}
 }
 
@@ -1330,27 +1370,208 @@ void UNiagaraExternalEditUtilities::GetStackInputTopology(const FNiagaraExt_Stac
 	{
 		OutTopology.Name = Input->GetInputParameterHandle().GetName();
 		OutTopology.Type = Input->GetInputType();
-		
+
 		OutTopology.bIsEditable = Input->GetHasEditCondition() ? Input->GetEditConditionEnabled() : true;
 		OutTopology.bIsVisible = Input->GetHasVisibleCondition() ? Input->GetVisibleConditionEnabled() : true;
+		OutTopology.bIsDynamic = (Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Dynamic);
+		// No value payload — call GetStackInputData for values, or GetDynamicInputChain for the full chain.
+	}
+}
 
-		GetStackInputData(StackInputRef, OutTopology.Data, Context);
+// --- Data tier (scope-level) ------------------------------------------------
 
-		if(Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Dynamic)
+void UNiagaraExternalEditUtilities::WalkScriptStackForInputValues(const FNiagaraExt_StackItemReference& ScriptRef, TArray<FNiagaraExt_ModuleInputValues>& OutValues, FNiagaraExternalEditContext& Context)
+{
+	if (UNiagaraStackScriptItemGroup* Script = ScriptRef.GetScript(Context))
+	{
+		for (UNiagaraStackModuleItem* ModuleItem :
+			TNiagaraStackEntryEnumerable<UNiagaraStackScriptItemGroup>(*Script)
+				.Children().OfType<UNiagaraStackModuleItem>())
+		{
+			FNiagaraExt_StackItemReference ModuleRef(ScriptRef);
+			ModuleRef.SetModule(ModuleItem);
+
+			FNiagaraExt_ModuleInputValues& ModuleValues = OutValues.AddDefaulted_GetRef();
+			GetModuleInputValues(ModuleRef, ModuleValues, Context);
+		}
+	}
+}
+
+void UNiagaraExternalEditUtilities::GetEmitterInputValues(const FNiagaraExt_StackItemReference& EmitterRef, TArray<FNiagaraExt_ModuleInputValues>& OutValues, FNiagaraExternalEditContext& Context)
+{
+	const FNiagaraEmitterHandle* Emitter = EmitterRef.GetEmitter(Context);
+	if (Emitter == nullptr)
+	{
+		return;
+	}
+
+	FName EmitterName = Emitter->GetName();
+	UNiagaraSystem* System = EmitterRef.GetSystem(Context);
+
+	WalkScriptStackForInputValues(FNiagaraExt_StackItemReference(System, EmitterName, TEXT("EmitterSpawnScript")), OutValues, Context);
+	WalkScriptStackForInputValues(FNiagaraExt_StackItemReference(System, EmitterName, TEXT("EmitterUpdateScript")), OutValues, Context);
+	WalkScriptStackForInputValues(FNiagaraExt_StackItemReference(System, EmitterName, TEXT("ParticleSpawnScript")), OutValues, Context);
+	WalkScriptStackForInputValues(FNiagaraExt_StackItemReference(System, EmitterName, TEXT("ParticleUpdateScript")), OutValues, Context);
+}
+
+void UNiagaraExternalEditUtilities::GetScriptStackInputValues(const FNiagaraExt_StackItemReference& ScriptRef, TArray<FNiagaraExt_ModuleInputValues>& OutValues, FNiagaraExternalEditContext& Context)
+{
+	WalkScriptStackForInputValues(ScriptRef, OutValues, Context);
+}
+
+void UNiagaraExternalEditUtilities::GetModuleInputValues(const FNiagaraExt_StackItemReference& ModuleRef, FNiagaraExt_ModuleInputValues& OutValues, FNiagaraExternalEditContext& Context)
+{
+	if (UNiagaraStackModuleItem* Module = ModuleRef.GetModule(Context))
+	{
+		OutValues.ModuleName = *Module->GetModuleNode().GetFunctionName();
+
+		ForEachFunctionInput(Module, [&](UNiagaraStackFunctionInput* Input)
+			{
+				FNiagaraExt_StackItemReference InputRef(ModuleRef);
+				InputRef.SetInput(Input);
+
+				FNiagaraExt_StackInputValueEntry& Entry = OutValues.Inputs.AddDefaulted_GetRef();
+				Entry.Name = Input->GetInputParameterHandle().GetName();
+				Entry.Value.InitFromStackInput(InputRef, Context);
+				return true; // keep iterating siblings
+			});
+	}
+}
+
+// --- Dynamic-input chain endpoint -------------------------------------------
+
+void UNiagaraExternalEditUtilities::WalkDynamicInputChain(UNiagaraStackFunctionInput* Input, const FNiagaraExt_StackItemReference& InputRef, FNiagaraExt_DynamicInputChainRef& OutChainRef, FNiagaraExternalEditContext& Context)
+{
+	FNiagaraExt_DynamicInputChain& OutChain = OutChainRef.GetMutable();
+	OutChain.Name = Input->GetInputParameterHandle().GetName();
+	OutChain.Type = Input->GetInputType();
+	OutChain.bIsEditable = Input->GetHasEditCondition() ? Input->GetEditConditionEnabled() : true;
+	OutChain.bIsVisible = Input->GetHasVisibleCondition() ? Input->GetVisibleConditionEnabled() : true;
+	OutChain.Value.InitFromStackInput(InputRef, Context);
+
+	if (Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Dynamic)
 		{
 			ForEachFunctionInput(Input, [&](UNiagaraStackFunctionInput* DynamicInput)
 				{
 					if (DynamicInput)
 					{
-						FNiagaraExt_StackItemReference DynamicInputRef = StackInputRef;
+				FNiagaraExt_StackItemReference DynamicInputRef = InputRef;
 						DynamicInputRef.PushInput(DynamicInput);
-						FNiagaraExt_DynamicInputTopology& DynamicInputTopology = OutTopology.DynamicInputs.AddDefaulted_GetRef();
-						GetStackInputTopology(DynamicInputRef, DynamicInputTopology.GetMutable(), Context);
+				FNiagaraExt_DynamicInputChainRef& Nested = OutChain.Inputs.AddDefaulted_GetRef();
+				WalkDynamicInputChain(DynamicInput, DynamicInputRef, Nested, Context);
 					}
-					return false;
+			return true; // keep iterating siblings
 				});
 		}
+}
+
+void UNiagaraExternalEditUtilities::GetDynamicInputChain(const FNiagaraExt_StackItemReference& StackInputRef, FNiagaraExt_DynamicInputChainRef& OutChain, FNiagaraExternalEditContext& Context)
+{
+	UNiagaraStackFunctionInput* Input = StackInputRef.GetInput(Context);
+	if (Input == nullptr)
+	{
+		return;
 	}
+
+	if (Input->GetValueMode() != UNiagaraStackFunctionInput::EValueMode::Dynamic)
+	{
+		Context.Error(NSLOCTEXT("NiagaraExternalEdit", "DynamicChain_NotDynamic",
+			"GetDynamicInputChain: the starting input's value mode is not Dynamic. Only Dynamic-mode inputs have a chain to walk."));
+		return;
+	}
+
+	WalkDynamicInputChain(Input, StackInputRef, OutChain, Context);
+}
+
+// --- Dependency endpoint ----------------------------------------------------
+
+void UNiagaraExternalEditUtilities::GetSystemDependencies(UNiagaraSystem* System, FNiagaraExt_SystemDependencies& OutDependencies, FNiagaraExternalEditContext& Context)
+{
+	if (!Context.CheckSystem(System)) return;
+
+	// Walk every emitter, collecting used assets as side-effects of InitFromStackInput.
+	for (FNiagaraEmitterHandle& EmitterHandle : System->GetEmitterHandles())
+	{
+		if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData())
+		{
+			// Collect renderer classes.
+			for (UNiagaraRendererProperties* Renderer : EmitterData->GetRenderers())
+			{
+				Context.UsedRenderers.Add(Renderer->GetClass());
+			}
+
+			FName EmitterName = EmitterHandle.GetName();
+			auto WalkScriptForDeps = [ & ](FName ScriptName)
+			{
+				FNiagaraExt_StackItemReference ScriptRef(System, EmitterName, ScriptName);
+				if (UNiagaraStackScriptItemGroup* Script = ScriptRef.GetScript(Context))
+				{
+					for (UNiagaraStackModuleItem* ModuleItem :
+						TNiagaraStackEntryEnumerable<UNiagaraStackScriptItemGroup>(*Script)
+							.Children().OfType<UNiagaraStackModuleItem>())
+					{
+						// Collect module asset.
+						Context.UsedModules.Add(ModuleItem->GetModuleNode().FunctionScript);
+
+						FNiagaraExt_StackItemReference ModuleRef(ScriptRef);
+						ModuleRef.SetModule(ModuleItem);
+
+						// Walk inputs — InitFromStackInput populates UsedDataInterfaces/UsedDynamicInputs as side-effects.
+						// bRecurseIntoInputs=true required: nested DIs inside dynamic inputs are only
+						// discovered by visiting every descendant stack function input.
+						ForEachFunctionInput(ModuleItem, [&](UNiagaraStackFunctionInput* Input)
+							{
+								FNiagaraExt_StackItemReference InputRef(ModuleRef);
+								InputRef.SetInput(Input);
+								FNiagaraExt_StackInputValue Scratch;
+								Scratch.InitFromStackInput(InputRef, Context);
+								return true; // keep iterating siblings
+							}, FForEachFunctionInputOptions{ .bRecurseIntoInputs = true });
+					}
+				}
+			};
+
+			WalkScriptForDeps(TEXT("EmitterSpawnScript"));
+			WalkScriptForDeps(TEXT("EmitterUpdateScript"));
+			WalkScriptForDeps(TEXT("ParticleSpawnScript"));
+			WalkScriptForDeps(TEXT("ParticleUpdateScript"));
+		}
+	}
+
+	// Also walk system-level scripts.
+	auto WalkSystemScriptForDeps = [ & ](FName ScriptName)
+	{
+		FNiagaraExt_StackItemReference ScriptRef(System, NAME_None, ScriptName);
+		if (UNiagaraStackScriptItemGroup* Script = ScriptRef.GetScript(Context))
+		{
+			for (UNiagaraStackModuleItem* ModuleItem :
+				TNiagaraStackEntryEnumerable<UNiagaraStackScriptItemGroup>(*Script)
+					.Children().OfType<UNiagaraStackModuleItem>())
+			{
+				Context.UsedModules.Add(ModuleItem->GetModuleNode().FunctionScript);
+
+				FNiagaraExt_StackItemReference ModuleRef(ScriptRef);
+				ModuleRef.SetModule(ModuleItem);
+
+				ForEachFunctionInput(ModuleItem, [&](UNiagaraStackFunctionInput* Input)
+					{
+						FNiagaraExt_StackItemReference InputRef(ModuleRef);
+						InputRef.SetInput(Input);
+						FNiagaraExt_StackInputValue Scratch;
+						Scratch.InitFromStackInput(InputRef, Context);
+						return true; // keep iterating siblings
+					}, FForEachFunctionInputOptions{ .bRecurseIntoInputs = true });
+			}
+		}
+	};
+	WalkSystemScriptForDeps(TEXT("SystemSpawnScript"));
+	WalkSystemScriptForDeps(TEXT("SystemUpdateScript"));
+
+	// Copy accumulated sets into the output struct.
+	OutDependencies.UsedRenderers = Context.UsedRenderers.Array();
+	OutDependencies.UsedDataInterfaces = Context.UsedDataInterfaces.Array();
+	OutDependencies.UsedModules = Context.UsedModules.Array();
+	OutDependencies.UsedDynamicInputs = Context.UsedDynamicInputs.Array();
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -1644,7 +1865,7 @@ void UNiagaraExternalEditUtilities::RemoveEmitter(const FNiagaraExt_StackItemRef
 		FText::FromString(FString::Join(AvailableEmitters, TEXT(", ")))));
 }
 
-void UNiagaraExternalEditUtilities::AddRenderer(const FNiagaraExt_StackItemReference& NewRendererLocation, const TSubclassOf<UNiagaraRendererProperties> RendererClass, FNiagaraExternalEditContext& Context)
+void UNiagaraExternalEditUtilities::AddRenderer(const FNiagaraExt_StackItemReference& NewRendererLocation, const TSubclassOf<UNiagaraRendererProperties> RendererClass, FNiagaraExt_RendererRef& OutRef, FNiagaraExternalEditContext& Context)
 {
 	// Validate renderer class
 	if (!RendererClass.Get())
@@ -1682,7 +1903,7 @@ void UNiagaraExternalEditUtilities::AddRenderer(const FNiagaraExt_StackItemRefer
 
 	// Create and add the new renderer
 	int32 NewRendererIndex = EmitterData->GetRenderers().Num();
-	UNiagaraRendererProperties* NewRenderer = NewObject<UNiagaraRendererProperties>(Emitter, RendererClass.Get(), "Renderer");
+	UNiagaraRendererProperties* NewRenderer = NewObject<UNiagaraRendererProperties>(Emitter, RendererClass.Get());
 	Emitter->AddRenderer(NewRenderer, EmitterData->Version.VersionGuid);
 
 	// Move to specified position if requested
@@ -1691,6 +1912,10 @@ void UNiagaraExternalEditUtilities::AddRenderer(const FNiagaraExt_StackItemRefer
 		NewRendererIndex = NewRendererLocation.RendererIndex;
 		Emitter->MoveRenderer(NewRenderer, NewRendererIndex, EmitterData->Version.VersionGuid);
 	}
+
+	// Populate the out-ref so callers don't need a follow-up GetEmitterTopology.
+	OutRef.RendererIndex = NewRendererIndex;
+	OutRef.RendererClass = RendererClass;
 }
 
 void UNiagaraExternalEditUtilities::RemoveRenderer(const FNiagaraExt_StackItemReference& RendererToRemove, FNiagaraExternalEditContext& Context)
@@ -2352,19 +2577,19 @@ void FNiagaraExt_StackInputValue::InitStackInputFromValue(const FNiagaraExt_Stac
 
 //////////////////////////////////////////////////////////////////////////
 
-FNiagaraExt_DynamicInputTopology::FNiagaraExt_DynamicInputTopology()
+FNiagaraExt_DynamicInputChainRef::FNiagaraExt_DynamicInputChainRef()
 {
-	InitializeAs<FNiagaraExt_StackInputTopology>();
+	InitializeAs<FNiagaraExt_DynamicInputChain>();
 }
 
-const FNiagaraExt_StackInputTopology& FNiagaraExt_DynamicInputTopology::Get()const
+const FNiagaraExt_DynamicInputChain& FNiagaraExt_DynamicInputChainRef::Get() const
 {
-	return FInstancedStruct::Get<FNiagaraExt_StackInputTopology>();
+	return FInstancedStruct::Get<FNiagaraExt_DynamicInputChain>();
 }
 
-FNiagaraExt_StackInputTopology& FNiagaraExt_DynamicInputTopology::GetMutable()
+FNiagaraExt_DynamicInputChain& FNiagaraExt_DynamicInputChainRef::GetMutable()
 {
-	return FInstancedStruct::GetMutable<FNiagaraExt_StackInputTopology>();
+	return FInstancedStruct::GetMutable<FNiagaraExt_DynamicInputChain>();
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -2503,6 +2728,26 @@ void UNiagaraExternalEditUtilities::EnumerateSystemScripts(
 	}
 }
 
+namespace
+{
+	// Severity rank for FNiagaraExt_SystemCompileState::AggregateStatus derivation.
+	// Higher rank == more attention-worthy. Max across per-script statuses wins.
+	int32 ScriptCompileStatusRank(ENiagaraExt_ScriptCompileStatus Status)
+	{
+		switch (Status)
+		{
+		case ENiagaraExt_ScriptCompileStatus::Error:                       return 5;
+		case ENiagaraExt_ScriptCompileStatus::Dirty:                       return 4;
+		case ENiagaraExt_ScriptCompileStatus::UpToDateWithWarnings:        return 3;
+		case ENiagaraExt_ScriptCompileStatus::ComputeUpToDateWithWarnings: return 3;
+		case ENiagaraExt_ScriptCompileStatus::UpToDate:                    return 2;
+		case ENiagaraExt_ScriptCompileStatus::BeingCreated:                return 1;
+		case ENiagaraExt_ScriptCompileStatus::Unknown:                     return 0;
+		default:                                                           return 0;
+		}
+	}
+}
+
 void UNiagaraExternalEditUtilities::GetSystemCompileState(
 	UNiagaraSystem* System,
 	FNiagaraExt_SystemCompileState& OutState,
@@ -2512,18 +2757,19 @@ void UNiagaraExternalEditUtilities::GetSystemCompileState(
 
 	EnumerateSystemScripts(System, OutState.Scripts);
 
-	TSharedPtr<FNiagaraSystemViewModel> SystemVM = Context.GetSystemViewModel();
-	if (SystemVM.IsValid())
-	{
-		OutState.AggregateStatus = MapScriptCompileStatus(SystemVM->GetLatestCompileStatus());
-	}
-
 	// bIsCompiling never blocks — it reports whether a compile is active or queued.
 	OutState.bIsCompiling = System->HasActiveCompilations()
 		|| System->HasOutstandingCompilationRequests(/*bIncludingGPUShaders=*/false);
 
 	// Stale when compiling or when any script is dirty.
 	OutState.bIsStale = OutState.bIsCompiling;
+
+	// Derive AggregateStatus from per-script statuses (max severity wins). The view model's
+	// LatestCompileStatusCache only populates when a compile was triggered through it; this
+	// utility creates a fresh view model for inspection and never triggers one, so reading
+	// from the VM produces Unknown on every clean system. Deriving here keeps AggregateStatus
+	// consistent with bIsStale / bHasErrors / bHasWarnings — all derived from OutState.Scripts.
+	ENiagaraExt_ScriptCompileStatus Aggregate = ENiagaraExt_ScriptCompileStatus::Unknown;
 
 	for (const FNiagaraExt_ScriptCompileInfo& ScriptInfo : OutState.Scripts)
 	{
@@ -2546,7 +2792,14 @@ void UNiagaraExternalEditUtilities::GetSystemCompileState(
 				OutState.bHasWarnings = true;
 			}
 		}
+
+		if (ScriptCompileStatusRank(ScriptInfo.LastCompileStatus) > ScriptCompileStatusRank(Aggregate))
+		{
+			Aggregate = ScriptInfo.LastCompileStatus;
 	}
+	}
+
+	OutState.AggregateStatus = Aggregate;
 }
 
 namespace
