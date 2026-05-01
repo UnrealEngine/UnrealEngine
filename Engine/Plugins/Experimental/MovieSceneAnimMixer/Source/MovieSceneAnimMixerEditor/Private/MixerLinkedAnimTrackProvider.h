@@ -30,6 +30,7 @@ public:
 	virtual UMovieSceneTrack* GetOrCreateLinkedAnimTrack(const TWeakPtr<ISequencer>& InSequencer, FGuid InBindingID, UE::Sequencer::FCommonAnimationTrackEditor& TrackEditor) override;
 	virtual bool IsolateLinkedAnimTrack(const TWeakPtr<ISequencer>& InSequencer, FGuid InBindingID, bool bIsolate) override;
 	virtual void UpdateLinkedAnimSectionRange(const TWeakPtr<ISequencer>& InSequencer, FGuid InBindingID) override;
+	virtual bool DeleteLinkedAnimTrack(const TWeakPtr<ISequencer>& InSequencer, FGuid InBindingID) override;
 
 private:
 	/** Whether or not it has a mixer track*/

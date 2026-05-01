@@ -2710,6 +2710,8 @@ bool FCommonAnimationTrackEditor::DeleteLinkedAnimTrackForBinding(
 	{
 		return false;
 	}
+	USequencerBakeSubsystem* SequencerBakeSubsystem = GEditor->GetEditorSubsystem<USequencerBakeSubsystem>();
+	TSharedPtr<UE::Sequencer::FSequencerBaker> SequencerBaker = SequencerBakeSubsystem ? SequencerBakeSubsystem->GetSequencerBaker(SequencerPtr) : nullptr;
 
 	// Collect matching anim sequences before unlinking to avoid mutating the array during iteration
 	TArray<UAnimSequence*> SequencesToUnlink;
@@ -2725,6 +2727,14 @@ bool FCommonAnimationTrackEditor::DeleteLinkedAnimTrackForBinding(
 					if (UAnimSequence* AnimSequence = Item.ResolveAnimSequence())
 					{
 						SequencesToUnlink.Add(AnimSequence);
+						//we can remove the bakers here though
+						if(SequencerBaker.IsValid())
+						{
+							if (TSharedPtr<ISequencerBakeRecorder>* Recorder = SequencerBaker->FindRecorder(BindingID, AnimSequence))
+							{
+								SequencerBaker->RemoveRecorder(*Recorder);
+							}
+						}
 					}
 				}
 			}
@@ -2732,18 +2742,9 @@ bool FCommonAnimationTrackEditor::DeleteLinkedAnimTrackForBinding(
 	}
 
 	bool bRemovedTrack = false;
-	// Remove the linked anim track from the MovieScene
 	if (IMovieSceneLinkedAnimTrackProvider* Provider = FindProviderForBinding(InSequencer, BindingID))
 	{
-		if (UMovieSceneTrack* Track = Provider->GetLinkedAnimTrack(InSequencer, BindingID))
-		{
-			if (UMovieScene* MovieScene = LevelSequence->GetMovieScene())
-			{
-				MovieScene->Modify();
-				MovieScene->RemoveTrack(*Track);
-				bRemovedTrack = true;
-			}
-		}
+		bRemovedTrack = Provider->DeleteLinkedAnimTrack(InSequencer, BindingID);
 	}
 
 	if(SequencesToUnlink.Num() >0)
