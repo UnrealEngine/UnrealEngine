@@ -249,6 +249,11 @@ void FCEClonerAttachmentFlatBehavior::GetOrderedChildrenActors(FCEClonerAttachme
 
 			for (AActor* ChildActor : Children)
 			{
+				if (!ChildActor)
+				{
+					continue;
+				}
+
 				TArray<UPrimitiveComponent*> PrimitiveComponents;
 				ChildActor->GetComponents(PrimitiveComponents, /** IncludeChildrenActors */false);
 
