@@ -1623,15 +1623,20 @@ float2 SvPositionToViewportUV(float4 SvPosition)
 
 float2 BufferUVToViewportUV(float2 BufferUV)
 {
+#if INSTANCED_STEREO || MOBILE_MULTI_VIEW
+	float2 PixelPos = BufferUV.xy * ResolvedView.BufferSizeAndInvSize.xy - ResolvedView.ViewRectMin.xy;
+	return PixelPos.xy * ResolvedView.ViewSizeAndInvSize.zw;
+#else
 	float2 PixelPos = BufferUV.xy * View.BufferSizeAndInvSize.xy - View.ViewRectMin.xy;
 	return PixelPos.xy * View.ViewSizeAndInvSize.zw;
+#endif
 }
 
 float2 ViewportUVToBufferUV(float2 ViewportUV)
 {
-#if INSTANCED_STEREO && !MOBILE_MULTI_VIEW
+#if INSTANCED_STEREO || MOBILE_MULTI_VIEW
 	float2 PixelPos = ViewportUV * ResolvedView.ViewSizeAndInvSize.xy;
-	return (PixelPos + ResolvedView.ViewRectMin.xy) * View.BufferSizeAndInvSize.zw;
+	return (PixelPos + ResolvedView.ViewRectMin.xy) * ResolvedView.BufferSizeAndInvSize.zw;
 #else
 	float2 PixelPos = ViewportUV * View.ViewSizeAndInvSize.xy;
 	return (PixelPos + View.ViewRectMin.xy) * View.BufferSizeAndInvSize.zw;
