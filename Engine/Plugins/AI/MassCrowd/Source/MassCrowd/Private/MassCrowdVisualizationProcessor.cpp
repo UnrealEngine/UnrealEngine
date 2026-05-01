@@ -12,14 +12,6 @@ namespace UE::MassCrowd
 {
 	int32 bDebugCrowdVisualType = 0;
 	FAutoConsoleVariableRef CVarDebugVisualType(TEXT("mass.debug.CrowdVisualType"), bDebugCrowdVisualType, TEXT("Debug Crowd Visual Type"), ECVF_Cheat);
-
-	FColor CrowdRepresentationTypesColors[] =
-	{
-		FColor::Red,
-		FColor::Yellow,
-		FColor::Emerald,
-		FColor::White,
-	};
 } // UE::MassCrowd
 
 //----------------------------------------------------------------------//
@@ -97,11 +89,11 @@ void UMassDebugCrowdVisualizationProcessor::Execute(FMassEntityManager& EntityMa
 				// Show replicated actors
 				if (ActorInfo.IsValid() && !ActorInfo.IsOwnedByMass())
 				{
-					DrawDebugBox(World, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 120.0f), FVector(25.0f), UE::MassCrowd::CrowdRepresentationTypesColors[RepresentationTypeIdx]);
+					DrawDebugBox(World, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 120.0f), FVector(25.0f), UE::Mass::Representation::RepresentationTypeColors[RepresentationTypeIdx]);
 				}
 				else
 				{ 
-					DrawDebugSolidBox(World, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 120.0f), FVector(25.0f), UE::MassCrowd::CrowdRepresentationTypesColors[RepresentationTypeIdx]);
+					DrawDebugSolidBox(World, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 120.0f), FVector(25.0f), UE::Mass::Representation::RepresentationTypeColors[RepresentationTypeIdx]);
 				}
 			}
 		});

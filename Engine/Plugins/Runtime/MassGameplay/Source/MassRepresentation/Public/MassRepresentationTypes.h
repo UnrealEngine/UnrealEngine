@@ -42,7 +42,6 @@ enum class EMassRepresentationType : uint8
 	None,
 };
 
-
 namespace UE::Mass::Representation
 {
 	UE_API inline bool IsValidMeshRepresentation(EMassRepresentationType RepresentationType)
@@ -54,6 +53,13 @@ namespace UE::Mass::Representation
 	{
 		return RepresentationType == EMassRepresentationType::HighResSpawnedActor || RepresentationType == EMassRepresentationType::LowResSpawnedActor;
 	}
+
+	/**
+	 * Debug-draw color per EMassRepresentationType, shared across Mass visualization debug paths.
+	 * The array is sized to cover every enum value (including None);
+	 * a static_assert in MassRepresentationTypes.cpp keeps it in sync with the enum.
+	 */
+	extern UE_API const FColor RepresentationTypeColors[];
 }
 
 enum class EMassActorEnabledType : uint8
