@@ -517,9 +517,9 @@ protected:
 	template <typename ArrayContainer> requires (PCG::Concepts::CIsArrayLike<ArrayContainer>)
 	bool SetRange_Internal(TConstArrayView<ArrayContainer> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
 	{
-		using T = typename ArrayContainer::ElementType;
+		using ElementType = std::remove_const_t<typename ArrayContainer::ElementType>;
 		
-		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<TArray<T>>();
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<TArray<ElementType>>();
 		PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType(ReadDesc, UnderlyingDesc, Flags);
 		
 		if (OpType == PCG::Private::EPCGAttributeAccessorOperation::Invalid)
@@ -548,7 +548,9 @@ protected:
 	template <typename T, typename ...Extra>
 	bool SetRange_Internal(TConstArrayView<TSet<T, Extra...>> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
 	{
-		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<TSet<T>>();
+		using ElementType = std::remove_const_t<T>;
+		
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<TSet<ElementType>>();
 		PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType(ReadDesc, UnderlyingDesc, Flags);
 		
 		if (OpType != PCG::Private::EPCGAttributeAccessorOperation::SameType)
@@ -562,7 +564,7 @@ protected:
 		{
 			TArray<const void*> SetValues;
 			SetValues.Reserve(Item.Num());
-			Algo::Transform(Item, SetValues, [](const T& Value) -> const T* { return &Value;});
+			Algo::Transform(Item, SetValues, [](const ElementType& Value) -> const ElementType* { return &Value;});
 			return SetValues;
 		});
 		
@@ -583,7 +585,7 @@ protected:
 	template <typename KeyType, typename ValueType, typename ...Extra>
 	bool SetRange_Internal(TConstArrayView<TMap<KeyType, ValueType, Extra...>> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
 	{
-		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<TMap<KeyType, ValueType>>();
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<TMap<std::remove_const_t<KeyType>, std::remove_const_t<ValueType>>>();
 		PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType(ReadDesc, UnderlyingDesc, Flags);
 		
 		if (OpType != PCG::Private::EPCGAttributeAccessorOperation::SameType)
