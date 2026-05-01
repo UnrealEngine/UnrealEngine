@@ -1265,12 +1265,33 @@ void UMetaSoundBuilderBase::RemoveInterface(FName InterfaceName, EMetaSoundBuild
 
 void UMetaSoundBuilderBase::RemoveNode(const FMetaSoundNodeHandle& NodeHandle, EMetaSoundBuilderResult& OutResult, bool bRemoveUnusedDependencies)
 {
-	const bool bNodeRemoved = Builder.RemoveNode(NodeHandle.NodeID);
-	if (bNodeRemoved && bRemoveUnusedDependencies)
+	bool bRemoved = false;
+	if (const FMetasoundFrontendNode* Node = Builder.FindNode(NodeHandle.NodeID))
+	{
+		if (const FMetasoundFrontendClass* Class = Builder.FindDependency(Node->ClassID))
+		{
+			const EMetasoundFrontendClassType ClassType = Class->Metadata.GetType();
+			// Special case for inputs/outputs so template nodes and interface members are cleaned up
+			if (ClassType == EMetasoundFrontendClassType::Input)
+			{
+				bRemoved = Builder.RemoveGraphInput(Node->Name);
+			}
+			else if (ClassType == EMetasoundFrontendClassType::Output)
+			{
+				bRemoved = Builder.RemoveGraphOutput(Node->Name);
+			}
+			else
+			{
+				bRemoved = Builder.RemoveNode(NodeHandle.NodeID);
+			}
+		}
+	}
+
+	if (bRemoved && bRemoveUnusedDependencies)
 	{
 		Builder.RemoveUnusedDependencies();
 	}
-	OutResult = bNodeRemoved ? EMetaSoundBuilderResult::Succeeded : EMetaSoundBuilderResult::Failed;
+	OutResult = bRemoved ? EMetaSoundBuilderResult::Succeeded : EMetaSoundBuilderResult::Failed;
 }
 
 void UMetaSoundBuilderBase::RemoveNodeInputDefault(const FMetaSoundBuilderNodeInputHandle& InputHandle, EMetaSoundBuilderResult& OutResult)
