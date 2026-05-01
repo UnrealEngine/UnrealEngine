@@ -32,8 +32,8 @@ public:
 	virtual FName         RenameMorphTarget(FName OldName, FName NewName) = 0;
 	virtual void          RemoveMorphTargets(const TArray<FName>& Names) = 0;
 	virtual TArray<FName> DuplicateMorphTargets(const TArray<FName>& Names) = 0;
-	virtual void          MirrorMorphTarget(FName Name) = 0;
-	virtual void          FlipMorphTarget(FName Name) = 0;
+	virtual void          MirrorMorphTargets(const TArray<FName>& Names) = 0;
+	virtual void          FlipMorphTargets(const TArray<FName>& Names) = 0;
 	virtual FName         MergeMorphTargets(const TArray<FName>& Names) = 0;
 	virtual void          ApplyCurrentWeightToMorphTarget(FName Name) = 0;
 	virtual void          GenerateFlippedMorphTargets(const TArray<TPair<FName, FName>>& InPairs) = 0;

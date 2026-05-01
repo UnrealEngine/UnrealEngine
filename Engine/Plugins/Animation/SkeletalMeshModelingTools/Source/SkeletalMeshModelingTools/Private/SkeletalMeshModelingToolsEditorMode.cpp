@@ -724,16 +724,16 @@ TArray<FName> USkeletalMeshModelingToolsEditorMode::DuplicateMorphTargets(const 
 	return GetCurrentEditingCache()->DuplicateMorphTargets(Names);
 }
 
-void USkeletalMeshModelingToolsEditorMode::MirrorMorphTarget(FName Name)
+void USkeletalMeshModelingToolsEditorMode::MirrorMorphTargets(const TArray<FName>& Names)
 {
 	FToolReactivateScope ReactivateScope(this);
-	GetCurrentEditingCache()->MirrorMorphTargets({Name});
+	GetCurrentEditingCache()->MirrorMorphTargets(Names);
 }
 
-void USkeletalMeshModelingToolsEditorMode::FlipMorphTarget(FName Name)
+void USkeletalMeshModelingToolsEditorMode::FlipMorphTargets(const TArray<FName>& Names)
 {
 	FToolReactivateScope ReactivateScope(this);
-	GetCurrentEditingCache()->FlipMorphTargets({Name});
+	GetCurrentEditingCache()->FlipMorphTargets(Names);
 }
 
 FName USkeletalMeshModelingToolsEditorMode::MergeMorphTargets(const TArray<FName>& Names)
@@ -1204,7 +1204,7 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 			IToolsContextTransactionsAPI* TransactionsAPI = WeakThis->GetToolManager()->GetContextTransactionsAPI();
 			TransactionsAPI->BeginUndoTransaction(Title);
 				
-			WeakThis->MirrorMorphTarget(MorphTargetName);
+			WeakThis->MirrorMorphTargets({MorphTargetName});
 				
 			TransactionsAPI->EndUndoTransaction();
 		}),
@@ -1232,7 +1232,7 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 			IToolsContextTransactionsAPI* TransactionsAPI = WeakThis->GetToolManager()->GetContextTransactionsAPI();
 			TransactionsAPI->BeginUndoTransaction(Title);
 
-			WeakThis->FlipMorphTarget(MorphTargetName);
+			WeakThis->FlipMorphTargets({MorphTargetName});
 
 			TransactionsAPI->EndUndoTransaction();
 		}),
