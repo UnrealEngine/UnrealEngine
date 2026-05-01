@@ -5422,9 +5422,14 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
             state->m->faceState = m->facePatchBlendModel->CreateState();
         }
 
-        if (Version > 11 && !bRefitted)
+    	float scaleFactor = 1.0f;
+        if (Version > 11)
         {
-            archive(state->m->ScaleFactor);
+            archive(scaleFactor);
+        }
+        if (!bRefitted)
+        {
+        	state->m->ScaleFactor = scaleFactor;
         }
     }
 
