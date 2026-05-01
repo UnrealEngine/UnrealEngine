@@ -2434,6 +2434,19 @@ void FilterTranslucencyLightingVolume(
 		// discard history since we are not updating it this frame
 		ReleaseTranslucencyLightingVolumeHistory(Views);
 
+		// if filter pass is disabled, then set SpecularDirection to null to avoid RDG validation issues due to the texture not being written to.
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+		{
+			const FViewInfo& View = Views[ViewIndex];
+
+			for (int32 VolumeCascadeIndex = 0; VolumeCascadeIndex < TVC_MAX; ++VolumeCascadeIndex)
+			{
+				const uint32 TextureIndex = Textures.GetIndex(View, VolumeCascadeIndex);
+
+				Textures.SpecularDirection[TextureIndex] = nullptr;
+			}
+		}
+
 		return;
 	}
 
