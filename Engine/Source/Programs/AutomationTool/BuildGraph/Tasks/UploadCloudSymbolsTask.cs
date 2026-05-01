@@ -2,18 +2,14 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
-using CommunityToolkit.HighPerformance;
-using CommunityToolkit.HighPerformance.Buffers;
 using EpicGames.Compression;
 using EpicGames.Core;
 using EpicGames.Serialization;
@@ -65,8 +61,6 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		readonly UploadCloudSymbolsTaskParameters _parameters;
 
-		private const int ChunkSize = 64 * 1024 * 1024;
-
 		/// <summary>
 		/// Construct a spawn task
 		/// </summary>
@@ -88,17 +82,16 @@ namespace AutomationTool.Tasks
 			HashSet<FileReference> files = ResolveFilespec(Unreal.RootDirectory, _parameters.Files, tagNameToFileSet);
 
 			CbObjectId sessionId = CbObjectId.NewObjectId();
-
+			
 			Logger.LogInformation("Remote: '{Remote}'. SessionId: '{SessionId}'. Namespace: '{Namespace}'.", _parameters.Host, sessionId, _parameters.Namespace);
-
+			
 			using HttpClient httpClient = new HttpClient();
 			httpClient.BaseAddress = GetCloudHost();
 			httpClient.DefaultRequestHeaders.Accept.Clear();
 			httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue(CustomMediaTypeNames.UnrealCompactBinary));
 			httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GetAccessToken());
 			httpClient.DefaultRequestHeaders.Add(CustomHeaders.UnrealSession, sessionId.ToString());
-
-			List<FileReference> toUpload = [];
+			
 			foreach (FileReference file in files)
 			{
 				string moduleName = file.GetFileName();
@@ -106,140 +99,37 @@ namespace AutomationTool.Tasks
 				if (!Path.GetExtension(moduleName).Equals(".pdb", StringComparison.OrdinalIgnoreCase))
 				{
 					Logger.LogInformation("Skipping file {FileName}", moduleName);
+					continue;
 				}
-				else
-				{
-					toUpload.Add(file);
-				}
-			}
+				
+				Logger.LogInformation("Uploading module {ModuleName}", moduleName);
 
-			long totalPhysicalBytes = SystemUtils.GetTotalSystemMemoryBytes();
-			long currentCommittedMemory = SystemUtils.GetCurrentCommittedMemoryBytes();
-
-			// Use only RAM to avoid hitting swap
-			long freeMemory = totalPhysicalBytes - currentCommittedMemory;
-			int maxParallelism;
-			if (freeMemory <= 0)
-			{
-				// We're in swap, life is pain. Do things sequentially
-				maxParallelism = 1;
-			}
-			else
-			{
-				// Use 60% of the memory available to us to leave some spare in case - we need to store the compressed blocks too,
-				// and for PDB data, a compression ratio of 2:1 seems reasonable
-				maxParallelism = (int)((freeMemory + (long)ChunkSize - 1) / ChunkSize * 60L / 100L);
-			}
-			Logger.LogInformation("Parallelizing up to {MaxParallelism} chunks", maxParallelism);
-			using SemaphoreSlim semaphore = new(maxParallelism);
-
-			// The parallelism gating is inside UploadFileAsync, we're fine to do an unbounded number of files at once
-			await Parallel.ForEachAsync(toUpload, (file, cancellationToken) => UploadFileAsync(httpClient, file, semaphore, cancellationToken));
-		}
-
-		private async ValueTask UploadFileAsync(HttpClient httpClient, FileReference file, SemaphoreSlim semaphore, CancellationToken cancellationToken)
-		{
-			string moduleName = file.GetFileName();
-			Logger.LogInformation("Uploading module {ModuleName}", moduleName);
-
-			OffsetAndLength[] chunkSizes = [.. GetChunkSizes(file, ChunkSize)];
-			ChunkMetadata[] chunks = new ChunkMetadata[chunkSizes.Length];
-
-			// If we can hold all of our chunks in memory at once, then we don't need to read the file for a second time when putting the chunks
-			int totalConcurrency = 1;
-
-			// Wait for the first bit of concurrency, as we absolutely need that. The rest are optional
-			await semaphore.WaitAsync(cancellationToken);
-			while (totalConcurrency < chunks.Length)
-			{
-				if (!semaphore.Wait(0, CancellationToken.None))
-				{
-					break;
-				}
-				totalConcurrency += 1;
-			}
-
-			try
-			{
-				ParallelOptions parallelOptions = new ParallelOptions
-				{
-					CancellationToken = cancellationToken,
-					MaxDegreeOfParallelism = totalConcurrency,
-				};
-				// If we can have all of our chunks in parallel then we don't need to read them from disk again
-				// It's not valid to retain only some chunks in memory, as that could lead to us blowing our memory limits if the
-				// UploadChunkAsync tasks were executed out of order
-				bool retainBuffer = totalConcurrency == chunks.Length;
-
-				await Parallel.ForAsync(0, chunks.Length, parallelOptions, async (i, cancellationToken) =>
-				{
-					chunks[i] = (await GetChunkAsync(file, chunkSizes[i], retainBuffer, cancellationToken));
-				});
+#pragma warning disable CA2000 // BinaryReader leaves the Stream open, so this `using` statement will dispose it 
+				await using Stream fileStream = File.OpenRead(file.FullName);
+#pragma warning restore CA2000
+				
+				List<ChunkMetadata> chunks = await ChunkAsync(fileStream);
 				Dictionary<IoHash, ChunkMetadata> chunksByHash = chunks.ToDictionary(c => c.Hash, c => c);
 
-				Stream stream;
-				if (retainBuffer)
+				NeedsResponse putModuleResponse = await PutModuleAsync(httpClient, moduleName, fileStream, chunks);
+				
+				foreach (IoHash ioHash in putModuleResponse.Needs)
 				{
-					// If we know we have all of our chunks resident in memory, make a stream from them and use that for detecting the PDB metadata
-					ReadOnlySequenceBuilder<byte> sequenceBuilder = new();
-					foreach (ChunkMetadata chunk in chunks)
+					if (chunksByHash.TryGetValue(ioHash, out ChunkMetadata chunkMetadata))
 					{
-						Debug.Assert(chunk.Contents is not null);
-						sequenceBuilder.Append(chunk.Contents.Memory);
+						Logger.LogInformation("Uploading hash {IoHash} for module {ModuleName} with size {Size}", chunkMetadata.Hash, moduleName, chunkMetadata.Length);
+						
+						byte[] chunk = new byte[chunkMetadata.Length];
+						fileStream.Seek(chunkMetadata.Offset, SeekOrigin.Begin);
+						await fileStream.ReadExactlyAsync(chunk, 0, chunk.Length);
+						
+						await PutBlobAsync(httpClient, moduleName, chunkMetadata.Hash, chunk);
 					}
-					stream = sequenceBuilder.Construct().AsStream();
+					else
+					{
+						throw new AutomationException("Needed chunk with hash {0} was not found in file {1}",  ioHash, file.FullName);
+					}
 				}
-				else
-				{
-					stream = FileReference.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-				}
-				using Stream streamForDispose = stream;
-				NeedsResponse putModuleResponse = await PutModuleAsync(httpClient, moduleName, stream, chunks);
-
-				await Parallel.ForEachAsync(putModuleResponse.Needs, parallelOptions, async (ioHash, cancellationToken) =>
-					await UploadChunkAsync(httpClient, file, moduleName, chunksByHash, ioHash, cancellationToken));
-			}
-			finally
-			{
-				foreach (ChunkMetadata chunk in chunks)
-				{
-					chunk.Dispose();
-				}
-				for (int i = 0; i < totalConcurrency; ++i)
-				{
-					semaphore.Release();
-				}
-			}
-		}
-
-		private async Task UploadChunkAsync(
-			HttpClient httpClient,
-			FileReference file,
-			string moduleName,
-			Dictionary<IoHash, ChunkMetadata> chunksByHash,
-			IoHash ioHash,
-			CancellationToken cancellationToken)
-		{
-			if (chunksByHash.TryGetValue(ioHash, out ChunkMetadata chunkMetadata))
-			{
-				Logger.LogInformation("Uploading hash {IoHash} for module {ModuleName} with size {Size}", chunkMetadata.Hash, moduleName, chunkMetadata.Length);
-
-				if (chunkMetadata.Contents is not null)
-				{
-					await PutBlobAsync(httpClient, moduleName, chunkMetadata.Hash, chunkMetadata.Contents.Memory);
-				}
-				else
-				{
-					using MemoryOwner<byte> chunk = MemoryOwner<byte>.Allocate(chunkMetadata.Length);
-					using FileStream fileStream = FileReference.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-					fileStream.Seek(chunkMetadata.Offset, SeekOrigin.Begin);
-					await fileStream.ReadExactlyAsync(chunk.Memory, cancellationToken);
-					await PutBlobAsync(httpClient, moduleName, chunkMetadata.Hash, chunk.Memory);
-				}
-			}
-			else
-			{
-				throw new AutomationException("Needed chunk with hash {0} was not found in file {1}", ioHash, file.FullName);
 			}
 		}
 
@@ -297,33 +187,27 @@ namespace AutomationTool.Tasks
 			return result;
 		}
 
-		private readonly record struct OffsetAndLength(long Offset, int Length);
-
-		private readonly struct ChunkMetadata(IoHash hash, long offset, int length, MemoryOwner<byte>? contents) : IDisposable
+		private readonly struct ChunkMetadata(IoHash hash, long offset, long length)
 		{
 			public IoHash Hash { get; } = hash;
 			public long Offset { get; } = offset;
-			public int Length { get; } = length;
-			public MemoryOwner<byte>? Contents { get; } = contents;
-
-			public void Dispose()
-			{
-				if (Contents is not null)
-				{
-					Contents.Dispose();
-				}
-			}
+			public long Length { get; } = length;
 		}
 
-		private static IEnumerable<OffsetAndLength> GetChunkSizes(FileReference file, int fixedChunkSize)
+		private static async Task<List<ChunkMetadata>> ChunkAsync(Stream stream, int fixedChunkSize = 64 * 1024 * 1024)
 		{
-			long offset = 0;
-			long length = file.ToFileInfo().Length;
+			stream.Seek(0, SeekOrigin.Begin);
+			
 			long minLastChunkSize = Math.Min(128 * 1024, fixedChunkSize / 32);
+			byte[] buffer = new byte[fixedChunkSize + minLastChunkSize];
+			
+			List<ChunkMetadata> results = new List<ChunkMetadata>();
 
-			while (offset < length)
+			long offset = 0;
+
+			while (offset < stream.Length)
 			{
-				long bytesLeft = length - offset;
+				long bytesLeft = stream.Length - offset;
 				long chunkSize = Math.Min(bytesLeft, fixedChunkSize);
 
 				if (bytesLeft - chunkSize < minLastChunkSize)
@@ -331,41 +215,18 @@ namespace AutomationTool.Tasks
 					chunkSize = bytesLeft;
 				}
 
-				yield return new(offset, (int)chunkSize);
+				await stream.ReadExactlyAsync(buffer, 0, (int)chunkSize);
+				
+				IoHash hash = IoHash.Compute(new ReadOnlySpan<byte>(buffer, 0, (int)chunkSize));
+				results.Add(new ChunkMetadata(hash, offset, chunkSize));
+				
 				offset += chunkSize;
 			}
+
+			return results;
 		}
 
-		private static async ValueTask<ChunkMetadata> GetChunkAsync(FileReference file, OffsetAndLength offsetAndLength, bool retainBuffer, CancellationToken cancellationToken)
-		{
-			await using FileStream stream = FileReference.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-			long offset = offsetAndLength.Offset;
-			int length = offsetAndLength.Length;
-			stream.Seek(offset, SeekOrigin.Begin);
-
-			MemoryOwner<byte> buffer = MemoryOwner<byte>.Allocate(length);
-			try
-			{
-				await stream.ReadExactlyAsync(buffer.Memory, cancellationToken);
-
-				IoHash hash = IoHash.Compute(buffer.Span);
-
-				if (retainBuffer)
-				{
-					return new ChunkMetadata(hash, offset, length, buffer);
-				}
-
-				buffer.Dispose();
-				return new ChunkMetadata(hash, offset, length, null);
-			}
-			catch
-			{
-				buffer.Dispose();
-				throw;
-			}
-		}
-
-		private async Task<NeedsResponse> PutModuleAsync(HttpClient httpClient, string moduleName, Stream stream, ChunkMetadata[] chunks)
+		private async Task<NeedsResponse> PutModuleAsync(HttpClient httpClient, string moduleName, Stream stream, List<ChunkMetadata> chunks)
 		{
 			(string pdbIdentifier, int pdbAge) = ExtractModuleInformation(moduleName, stream);
 			byte[] putSymbolsPayload = CreatePutSymbolsPayload(chunks, moduleName, pdbIdentifier, pdbAge, stream.Length);
@@ -381,11 +242,11 @@ namespace AutomationTool.Tasks
 			return await response.Content.ReadAsCompactBinaryAsync<NeedsResponse>();
 		}
 
-		private async Task PutBlobAsync(HttpClient httpClient, string moduleName, IoHash hash, ReadOnlyMemory<byte> chunk)
+		private async Task PutBlobAsync(HttpClient httpClient, string moduleName, IoHash hash, byte[] chunk)
 		{
 			using MemoryStream compressedStream = new MemoryStream();
 			CompressedBuffer.CompressContent(compressedStream, OodleCompressorType.Mermaid, OodleCompressionLevel.VeryFast, chunk);
-			byte[] compressedChunk = compressedStream.GetBuffer();
+			byte[] compressedChunk = compressedStream.ToArray();
 			Uri requestUri = new Uri($"api/v1/symbols/{_parameters.Namespace}/{moduleName}/blobs/{hash}", UriKind.Relative);
 
 			using HttpResponseMessage response = await CallWithRetriesAsync(async () =>
@@ -454,7 +315,7 @@ namespace AutomationTool.Tasks
 			throw new AutomationException("Exhausted retry attempts");
 		}
 
-		private static byte[] CreatePutSymbolsPayload(ChunkMetadata[] pdbChunks, string moduleName, string pdbIdentifier, int pdbAge, long pdbSize)
+		private static byte[] CreatePutSymbolsPayload(List<ChunkMetadata> pdbChunks, string moduleName, string pdbIdentifier, int pdbAge, long pdbSize)
 		{
 			CbWriter writer = new CbWriter();
 			writer.BeginObject();
