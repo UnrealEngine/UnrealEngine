@@ -425,12 +425,8 @@ class FDenoiserSpatialCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FDenoiserSpatialCS, "/Engine/Private/MegaLights/MegaLightsDenoiserSpatial.usf", "DenoiserSpatialCS", SF_Compute);
 
-DECLARE_GPU_STAT(MegaLightsDenoising);
-
 void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget, ERDGPassFlags ComputePassFlags)
 {
-	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLightsDenoising, "MegaLightsDenoising");
-
 	// Demodulated lighting components with second luminance moments stored in alpha channel for temporal variance tracking
 	// This will be passed to the next frame
 	const EPixelFormat LightingDataFormat = MegaLights::GetLightingDataFormat();
