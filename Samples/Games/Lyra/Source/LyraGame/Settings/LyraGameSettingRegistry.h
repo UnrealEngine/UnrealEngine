@@ -80,5 +80,4 @@ protected:
 	TObjectPtr<UGameSettingCollection> GamepadSettings;
 
 	FTSTicker::FDelegateHandle DLCTickHandle;
-	TSet<FName> PendingDLCDownloads;
 };
