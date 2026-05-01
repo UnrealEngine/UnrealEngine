@@ -113,9 +113,11 @@ public:
 	 *			- 'Utilities|Operators|Add'
 	 *			- 'Utilities|FlowControl|Branch'
 	 *			- 'Math|Vector|VectorLength'
+	 * When multiple actions share the same Category|Name string , pass DeclaringClass to 
+	 * select the action belonging to that specific class.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (AutoCreateRefTerm = "ContextPins"))
-	UEdGraphNode* CreateNodeFromName(const FString& NodeWithCategory, FVector2D const Location, const TArray<FBlueprintGraphPin>& ContextPins);
+	UEdGraphNode* CreateNodeFromName(const FString& NodeWithCategory, FVector2D const Location, const TArray<FBlueprintGraphPin>& ContextPins, UClass* DeclaringClass = nullptr);
 
 	/**
 	 * Adds a graph input parameter with name InputName, and optional PinType and Value. Returns the added pin.
@@ -321,9 +323,25 @@ public:
 	 * The current graph must be an Event Graph and the Blueprint must have a valid SkeletonGeneratedClass
 	 * (i.e. it must have been compiled at least once). Returns nullptr if the graph is not an Event Graph,
 	 * the skeleton class is absent, or no dispatcher named DispatcherName exists on the Blueprint.
+	 * When DeclaringClass is provided the dispatcher is only accepted if it is declared on exactly that
+	 * class, not merely inherited through it - use this to disambiguate between sibling classes that
+	 * expose a dispatcher under the same name.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	UK2Node_Event* AddDispatcherEventNode(FName DispatcherName);
+	UK2Node_Event* AddDispatcherEventNode(FName DispatcherName, UClass* DeclaringClass = nullptr);
+
+	/**
+	 * Replaces a node's baked-in class reference from OldClass to NewClass and reconstructs
+	 * the node so its pins reflect the new type. Handles the following node kinds:
+	 *   - UK2Node_DynamicCast     (TargetType)
+	 *   - UK2Node_CallFunction    (FunctionReference)
+	 *   - UK2Node_Event           (EventReference)
+	 *   - UK2Node_BaseMCDelegate  (DelegateReference - covers all multicast delegate nodes)
+	 * Returns true if the node was retargeted or already references NewClass.
+	 * Returns false if the node type is unsupported or its current class reference does not match OldClass.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	bool RetargetNodeClass(UEdGraphNode* Node, UClass* OldClass, UClass* NewClass);
 
 	/**
 	 * Returns the names of all bindable delegate events on the given component.
