@@ -119,12 +119,7 @@ struct FPVAimVectorSettings
 
 	FPVAimVectorSettings()
 	{
-		FRichCurve* RichCurve = VectorRamp.GetRichCurve();
-		RichCurve->Reset();
-		const FKeyHandle Handle0 = RichCurve->AddKey(0.0f, 0.0f);
-		const FKeyHandle Handle1 = RichCurve->AddKey(1.0f, 1.0f);
-		RichCurve->SetKeyInterpMode(Handle0, RCIM_Linear);
-		RichCurve->SetKeyInterpMode(Handle1, RCIM_Linear);
+		VectorRamp.InitializeLinearCurve();
 	}
 
 	UPROPERTY(EditAnywhere, Category="AimVectorSettings")
@@ -176,12 +171,7 @@ struct FPVFaceVectorSettings
 
 	FPVFaceVectorSettings()
 	{
-		FRichCurve* RichCurve = VectorRamp.GetRichCurve();
-		RichCurve->Reset();
-		const FKeyHandle Handle0 = RichCurve->AddKey(0.0f, 0.0f);
-		const FKeyHandle Handle1 = RichCurve->AddKey(1.0f, 1.0f);
-		RichCurve->SetKeyInterpMode(Handle0, RCIM_Linear);
-		RichCurve->SetKeyInterpMode(Handle1, RCIM_Linear);
+		VectorRamp.InitializeLinearCurve();
 	}
 
 	UPROPERTY(EditAnywhere, Category="FaceVectorSettings")
@@ -301,6 +291,13 @@ struct FPVDistributionHormoneBasedParams
 {
 	GENERATED_BODY()
 
+	FPVDistributionHormoneBasedParams()
+	{
+		InstanceSpacingRamp.InitializeLinearCurve();
+		ScaleRamp.InitializeLinearCurve();
+		AxilAngleRamp.InitializeLinearCurve();
+	}
+
 	UPROPERTY(EditAnywhere, Category="Distribution Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip="Threshold controlling foliage release based on an ethylene-like signal.\n\nHigher Threshold → more buds/branches retained, making the plant denser and bushier.\nLower Threshold → fewer buds/branches retained, resulting in a sparser, pruned structure."))
 	float EthyleneThreshold = 0.85f;
 
@@ -386,6 +383,13 @@ USTRUCT()
 struct FPVDistributionParametricParams
 {
 	GENERATED_BODY()
+
+	FPVDistributionParametricParams()
+	{
+		SpacingRamp.InitializeLinearCurve();
+		AxilAngleRamp.InitializeLinearCurve();
+		ScaleRamp.InitializeLinearCurve();
+	}
 
 	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable, ClampMin=0, ClampMax=100))
 	int32 BranchDensity = 45;

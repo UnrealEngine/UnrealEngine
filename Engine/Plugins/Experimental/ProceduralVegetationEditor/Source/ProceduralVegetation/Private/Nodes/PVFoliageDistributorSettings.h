@@ -16,8 +16,6 @@ class UPVFoliageDistributorSettings : public UPVBaseSettings
 	friend class FPVFoliageDistributorElement;
 	
 public:
-	UPVFoliageDistributorSettings();
- 
 	#if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationFoliageDistributor")); }
 	virtual FText GetDefaultNodeTitle() const override;

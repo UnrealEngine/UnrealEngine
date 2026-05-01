@@ -76,14 +76,7 @@ struct FPVGenerationRamp
 
 	FPVGenerationRamp()
 	{
-		if (FRichCurve* RichCurve = Ramp.GetRichCurve())
-		{
-			RichCurve->Reset();
-			const FKeyHandle Handle0 = RichCurve->AddKey(0.0f, 0.0f);
-			const FKeyHandle Handle1 = RichCurve->AddKey(1.0f, 1.0f);
-			RichCurve->SetKeyInterpMode(Handle0, RCIM_Linear);
-			RichCurve->SetKeyInterpMode(Handle1, RCIM_Linear);
-		}
+		Ramp.InitializeLinearCurve();
 	}
 };
 
@@ -294,25 +287,11 @@ struct FPVMeshBuilderParams
 
 	FPVMeshBuilderParams()
 	{
-		InitializeLinearCurve(HullRetentionGradient);
-		InitializeLinearCurve(MainTrunkRetentionGradient);
-		InitializeLinearCurve(GroundRetentionGradient);
-		InitializeLinearCurve(ScaleRetentionGradient);
-		InitializeLinearCurve(PlantProfileFallOff);
-	}
-
-private:
-	static void InitializeLinearCurve(FPVFloatRamp& Curve)
-	{
-		if (FRichCurve* RichCurve = Curve.GetRichCurve())
-		{
-			RichCurve->Reset();
-			const FKeyHandle Handle0 = RichCurve->AddKey(0.0f, 1.0f);
-			const FKeyHandle Handle1 = RichCurve->AddKey(1.0f, 0.0f);
-
-			RichCurve->SetKeyInterpMode(Handle0, RCIM_Linear);
-			RichCurve->SetKeyInterpMode(Handle1, RCIM_Linear);
-		}
+		HullRetentionGradient.InitializeLinearCurve(FVector2f(0.f, 1.f), FVector2f(1.f, 0.f));
+		MainTrunkRetentionGradient.InitializeLinearCurve(FVector2f(0.f, 1.f), FVector2f(1.f, 0.f));
+		GroundRetentionGradient.InitializeLinearCurve(FVector2f(0.f, 1.f), FVector2f(1.f, 0.f));
+		ScaleRetentionGradient.InitializeLinearCurve(FVector2f(0.f, 1.f), FVector2f(1.f, 0.f));
+		PlantProfileFallOff.InitializeLinearCurve(FVector2f(0.f, 1.f), FVector2f(1.f, 0.f));
 	}
 };
 
