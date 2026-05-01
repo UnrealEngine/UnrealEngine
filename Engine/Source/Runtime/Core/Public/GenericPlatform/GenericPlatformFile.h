@@ -27,7 +27,7 @@ namespace ELogVerbosity { enum Type : uint8; }
 /**
 * Enum for async IO priorities. 
 */
-enum EAsyncIOPriorityAndFlags 
+enum EAsyncIOPriorityAndFlags : int32
 {
 	AIOP_PRIORITY_MASK = 0x000000ff,
 
