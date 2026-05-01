@@ -841,7 +841,8 @@ void UMetaHumanCharacterEditorHeadAndBodyBlendTool::Setup()
 		{
 			if (IsValid(Component))
 			{
-				Component->SetVisibility(bVisible);
+				// Pending a correction of the landmark dataset, hide manipulators that evaluate to world origin.
+				Component->SetVisibility(bVisible && !Component->GetComponentLocation().IsZero());
 			}
 		}
 	});
