@@ -163,7 +163,10 @@ void USkeletalMeshEditorContextObject::UnbindFrom(ISkeletalMeshEditingInterface*
 		return;
 	}
 
-	EditorMode->UnbindToolSkeletonTree();
+	if (EditorMode.IsValid())
+	{
+		EditorMode->UnbindToolSkeletonTree();
+	}
 	UnbindEditor(InEditingInterface);
 }
 
