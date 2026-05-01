@@ -613,7 +613,8 @@ AndroidEGL* AndroidEGL::GetInstance()
 
 void AndroidEGL::DestroyBackBuffer(FPlatformOpenGLSurfaceContext* Surface)
 {
-	if (ensure(Surface->ViewportFramebuffer))
+	// If we're using Vulkan, we set up EGL first but tear it down before allocating a backbuffer
+	if (Surface->ViewportFramebuffer)
 	{
 		VERIFY_GL_SCOPE();
 		glDeleteFramebuffers(1, &Surface->ViewportFramebuffer);
