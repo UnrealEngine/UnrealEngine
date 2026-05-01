@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using Gauntlet.TestTracking;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -105,19 +106,25 @@ namespace Gauntlet
 		}
 		private TestDevice AddDeviceToSessionReport(AutomatedTestSessionData TestReport)
 		{
-			string DeviceName = RoleReportData.TargetDevice.Platform == BuildHostPlatform.Current.Platform ? Environment.MachineName : RoleReportData.TargetDevice.Name;
-			string DeviceKey = RoleReportData.TargetDevice.Name.Replace(".", "-");
-			TestDevice ReportDevice = TestReport.AddDevice(DeviceName, DeviceKey);
-			ReportDevice.metadata.Add("Platform", RoleReportData.Platform.ToString());
-			ReportDevice.metadata.Add("Role", RoleReportData.RoleType);
-
-			return ReportDevice;
+			if (RoleReportData.TargetDevice != null)
+			{
+				string DeviceName = RoleReportData.TargetDevice.Platform == BuildHostPlatform.Current.Platform ? Environment.MachineName : RoleReportData.TargetDevice.Name;
+				string DeviceKey = RoleReportData.TargetDevice.Name.Replace(".", "-");
+				if (!string.IsNullOrEmpty(DeviceKey) && !string.IsNullOrEmpty(DeviceName))
+				{
+					TestDevice ReportDevice = TestReport.AddDevice(DeviceName, DeviceKey);
+					ReportDevice.metadata.Add("Platform", RoleReportData.Platform.ToString());
+					ReportDevice.metadata.Add("Role", RoleReportData.RoleType);
+					return ReportDevice;
+				}
+			}
+			return null;
 		}
 
 		/// <summary>
 		/// More generic Horde report generator that doesn't rely on test nodes.
 		/// </summary>
-		public ITestReport GenerateReportGeneric(string TestKey, string TestName)
+		public ITestReport GenerateReportGeneric(string TestKey, string TestName, PhaseQueue Phases)
 		{
 			AutomatedTestSessionData TestReport = new AutomatedTestSessionData(TestKey, TestName);
 			TestReport.SetOutputArtifactPath(string.IsNullOrEmpty(RoleReportData.HordeArtifactsDir) ? DefaultArtifactsDir : RoleReportData.HordeArtifactsDir);
@@ -126,10 +133,16 @@ namespace Gauntlet
 			float TimeElapse = (float)(DateTime.Now - RoleReportData.SessionStartTime).TotalSeconds;
 			TestReport.SetSessionTiming(SessionTime, TimeElapse);
 
-			var ReportDevice = AddDeviceToSessionReport(TestReport);
+			AddDeviceToSessionReport(TestReport);
 
 			SetReportMetadata(TestReport);
 
+			foreach (Phase Phase in Phases)
+			{
+				if (string.IsNullOrEmpty(Phase.Name)) continue;
+				Phase.AddToReport(TestReport);
+			}
+			
 			return TestReport;
 		}
 
@@ -179,7 +192,10 @@ namespace Gauntlet
 			}
 
 			var ReportDevice = AddDeviceToSessionReport(TestReport);
-			InitPhase.deviceKeys.Add(ReportDevice.key);
+			if (ReportDevice != null)
+			{
+				InitPhase.deviceKeys.Add(ReportDevice.key);
+			}
 
 			if (!string.IsNullOrEmpty(JsonReportPath) && File.Exists(JsonReportPath))
 			{
