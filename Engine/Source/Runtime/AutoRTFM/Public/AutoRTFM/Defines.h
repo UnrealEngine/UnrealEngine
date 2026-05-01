@@ -36,7 +36,7 @@
 
 // Same as AUTORTFM_DISABLE, but the functions will be ignored by the
 // AutoRTFM sanitizer.
-#define AUTORTFM_DISABLE_NO_SANITIZE [[clang::autortfm(autortfm_mode_disable_no_sanitize)]]
+#define AUTORTFM_DISABLE_NO_SANITIZE [[clang::autortfm(autortfm_mode_disable), clang::autortfm_no_sanitize]]
 
 // Begins a range where all classes and functions will be automatically
 // annotated with AUTORTFM_DISABLE. Must be ended with AUTORTFM_DISABLE_END
@@ -79,10 +79,10 @@
 
 // Similar to AUTORTFM_OPEN, but disables the AutoRTFM sanitizer on the call.
 // Deprecated: Use AUTORTFM_OPEN_NO_SANITIZE
-#define AUTORTFM_OPEN_NO_VALIDATION [[clang::autortfm(autortfm_mode_open_no_sanitize)]]
+#define AUTORTFM_OPEN_NO_VALIDATION [[clang::autortfm(autortfm_mode_open), clang::autortfm_no_sanitize]]
 
 // Similar to AUTORTFM_OPEN, but disables AutoRTFM sanitizer on the call.
-#define AUTORTFM_OPEN_NO_SANITIZE [[clang::autortfm(autortfm_mode_open_no_sanitize)]]
+#define AUTORTFM_OPEN_NO_SANITIZE [[clang::autortfm(autortfm_mode_open), clang::autortfm_no_sanitize]]
 
 // Annotation that can be applied to function parameters to implicitly set the
 // AutoRTFM mode of "naked" lambda arguments to AutoRTFM-enabled, regardless of the

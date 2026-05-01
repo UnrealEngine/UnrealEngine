@@ -57,24 +57,14 @@ extern "C"
 		//          Engine\Source\Programs\UnrealBuildTool\Configuration\UEBuildModule.cs
 		autortfm_mode_disable = 1,
 
-		// [[clang::autortfm(disable_no_sanitize)]]
-		// Same as autortfm_mode_disable, but the function will be ignored by the
-		// AutoRTFM sanitizer. Note that the sanitizer will still be active for
-		// function calls made by this function.
-		autortfm_mode_disable_no_sanitize = 2,
-
 		// [[clang::autortfm(infer)]]
 		// AutoRTFM instrumentation mode is determined by the calls made by the function.
-		autortfm_mode_infer = 3,
+		autortfm_mode_infer = 2,
 
 		// [[clang::autortfm(open)]]
 		// Do not generate AutoRTFM instrumentation for the function.
 		// Calling the function from the closed will call the uninstrumented variant.
-		autortfm_mode_open = 4,
-
-		// [[clang::autortfm(open_no_sanitize)]]
-		// Same as autortfm_mode_open, but the AutoRTFM sanitizer will not instrument the function.
-		autortfm_mode_open_no_sanitize = 5,
+		autortfm_mode_open = 3,
 
 		// [[clang::autortfm(autortfm_mode_internal)]]
 		// Do not generate AutoRTFM instrumentation for the function.
@@ -85,7 +75,7 @@ extern "C"
 		// emitted, nor will any calls to autortfm_sanitizer_open_write() be
 		// emitted for writes, however calls to any open functions made by an
 		// internal function may call autortfm_sanitizer_open_write().
-		autortfm_mode_internal = 6,
+		autortfm_mode_internal = 4,
 	} autortfm_mode;
 
 	// The last mode declared in autortfm_mode. Used for range checking.
@@ -100,14 +90,10 @@ extern "C"
 				return "autortfm_mode_enable";
 			case autortfm_mode_disable:
 				return "autortfm_mode_disable";
-			case autortfm_mode_disable_no_sanitize:
-				return "autortfm_mode_disable_no_sanitize";
 			case autortfm_mode_infer:
 				return "autortfm_mode_infer";
 			case autortfm_mode_open:
 				return "autortfm_mode_open";
-			case autortfm_mode_open_no_sanitize:
-				return "autortfm_mode_open_no_sanitize";
 			case autortfm_mode_internal:
 				return "autortfm_mode_internal";
 		}
@@ -122,22 +108,16 @@ extern "C"
 namespace AutoRTFM
 {
 
-// Returns true if mode is autortfm_mode_disable or autortfm_mode_disable_no_sanitize
+// Returns true if mode is autortfm_mode_disable
 constexpr inline bool IsDisabled(autortfm_mode Mode)
 {
-	return Mode == autortfm_mode_disable || Mode == autortfm_mode_disable_no_sanitize;
+	return Mode == autortfm_mode_disable;
 }
 
-// Returns true if mode is autortfm_mode_open or autortfm_mode_open_no_sanitize
+// Returns true if mode is autortfm_mode_open
 constexpr inline bool IsOpen(autortfm_mode Mode)
 {
-	return Mode == autortfm_mode_open || Mode == autortfm_mode_open_no_sanitize;
-}
-
-// Returns true if mode suspends the AutoRTFM sanitizer (open_no_sanitize or disable_no_sanitize)
-constexpr inline bool IsNoSanitize(autortfm_mode Mode)
-{
-	return Mode == autortfm_mode_open_no_sanitize || Mode == autortfm_mode_disable_no_sanitize;
+	return Mode == autortfm_mode_open;
 }
 
 }
