@@ -561,9 +561,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAtt
 
 	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
 	Out.Type = EAnimDatabaseAttributeType::Bool;
-	Out.FrameAttribute->FrameRangeSet = *FrameRanges.FrameRangeSet;
-	Out.FrameAttribute->AttributeData.SetNumUninitialized({ AttributeTypeSize(Out.Type), FrameRanges.FrameRangeSet->GetTotalFrameNum() });
-	UE::Learning::Array::Zero(Out.FrameAttribute->AttributeData);
+	UE::Learning::FrameAttribute::Zeros(*Out.FrameAttribute, *FrameRanges.FrameRangeSet, 1);
 
 	UE::Learning::FrameRangeSet::ParallelForEachRange(Out.FrameAttribute->FrameRangeSet, [&Out, &Active](
 		const int32 TotalRangeIdx,
@@ -621,10 +619,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAtt
 
 	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
 	Out.Type = EAnimDatabaseAttributeType::Bool;
-	Out.FrameAttribute->FrameRangeSet = *FrameRanges.FrameRangeSet;
-	Out.FrameAttribute->AttributeData.SetNumUninitialized({ AttributeTypeSize(Out.Type), FrameRanges.FrameRangeSet->GetTotalFrameNum() });
-	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData, bActive ? 1.0f : 0.0f);
-	UE::Learning::Array::Check(Out.FrameAttribute->AttributeData);
+	UE::Learning::FrameAttribute::Fill(*Out.FrameAttribute, *FrameRanges.FrameRangeSet, { bActive ? 1.0f : 0.0f });
 	return Out;
 }
 
@@ -1202,9 +1197,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAt
 
 	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
 	Out.Type = EAnimDatabaseAttributeType::Float;
-	Out.FrameAttribute->FrameRangeSet = *FrameRanges.FrameRangeSet;
-	Out.FrameAttribute->AttributeData.SetNumUninitialized({ AttributeTypeSize(Out.Type), FrameRanges.FrameRangeSet->GetTotalFrameNum() });
-	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData, Value);
+	UE::Learning::FrameAttribute::Fill(*Out.FrameAttribute, *FrameRanges.FrameRangeSet, { Value });
 	return Out;
 }
 
@@ -1236,6 +1229,29 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAt
 	return Out;
 }
 
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeLocationFrameAttribute(const FAnimDatabaseFrameAttribute& X, const FAnimDatabaseFrameAttribute& Y, const FAnimDatabaseFrameAttribute& Z)
+{
+	if (!X.IsValid() || !Y.IsValid() || !Z.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeLocationFrameAttribute: Invalid Frame Attribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (X.Type != EAnimDatabaseAttributeType::Float ||
+		Y.Type != EAnimDatabaseAttributeType::Float ||
+		Z.Type != EAnimDatabaseAttributeType::Float)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeLocationFrameAttribute: FrameAttribute Types don't match. Got {Type}, {Type}, and {Type}. Expected Floats.",
+			AttributeTypeNameInternal(X.Type), AttributeTypeNameInternal(Y.Type), AttributeTypeNameInternal(Z.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Location;
+	UE::Learning::FrameAttribute::Concat(*Out.FrameAttribute, { X.FrameAttribute.Get(), Y.FrameAttribute.Get(), Z.FrameAttribute.Get() });
+	return Out;
+}
+
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeLocationFrameAttributeFromConstant(const FAnimDatabaseFrameRanges& FrameRanges, const FVector Location)
 {
 	if (!FrameRanges.IsValid())
@@ -1246,11 +1262,30 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeLocationFram
 
 	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
 	Out.Type = EAnimDatabaseAttributeType::Location;
-	Out.FrameAttribute->FrameRangeSet = *FrameRanges.FrameRangeSet;
-	Out.FrameAttribute->AttributeData.SetNumUninitialized({ AttributeTypeSize(Out.Type), FrameRanges.FrameRangeSet->GetTotalFrameNum() });
-	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData[0], (float)Location.X);
-	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData[1], (float)Location.Y);
-	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData[2], (float)Location.Z);
+	UE::Learning::FrameAttribute::Fill(*Out.FrameAttribute, *FrameRanges.FrameRangeSet, { (float)Location.X, (float)Location.Y, (float)Location.Z });
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeRotationFrameAttribute(const FAnimDatabaseFrameAttribute& Pitch, const FAnimDatabaseFrameAttribute& Yaw, const FAnimDatabaseFrameAttribute& Roll)
+{
+	if (!Pitch.IsValid() || !Yaw.IsValid() || !Roll.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeRotationFrameAttribute: Invalid Frame Attribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (Pitch.Type != EAnimDatabaseAttributeType::Angle ||
+		Yaw.Type != EAnimDatabaseAttributeType::Angle ||
+		Roll.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeRotationFrameAttribute: FrameAttribute Types don't match. Got {Type}, {Type}, and {Type}. Expected Angles.",
+			AttributeTypeNameInternal(Pitch.Type), AttributeTypeNameInternal(Yaw.Type), AttributeTypeNameInternal(Roll.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Rotation;
+	UE::Learning::FrameAttribute::QuatFromPitchYawRoll(*Out.FrameAttribute, *Pitch.FrameAttribute, *Yaw.FrameAttribute, *Roll.FrameAttribute);
 	return Out;
 }
 
@@ -1269,12 +1304,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeRotationFram
 
 	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
 	Out.Type = EAnimDatabaseAttributeType::Rotation;
-	Out.FrameAttribute->FrameRangeSet = *FrameRanges.FrameRangeSet;
-	Out.FrameAttribute->AttributeData.SetNumUninitialized({ AttributeTypeSize(Out.Type), FrameRanges.FrameRangeSet->GetTotalFrameNum() });
-	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData[0], (float)Rotation.X);
-	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData[1], (float)Rotation.Y);
-	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData[2], (float)Rotation.Z);
-	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData[3], (float)Rotation.W);
+	UE::Learning::FrameAttribute::Fill(*Out.FrameAttribute, *FrameRanges.FrameRangeSet, { (float)Rotation.X, (float)Rotation.Y, (float)Rotation.Z, (float)Rotation.W });
 	return Out;
 }
 
@@ -1301,6 +1331,69 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeRotationFram
 	return Out;
 }
 
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeDirectionFrameAttribute(const FAnimDatabaseFrameAttribute& X, const FAnimDatabaseFrameAttribute& Y, const FAnimDatabaseFrameAttribute& Z)
+{
+	if (!X.IsValid() || !Y.IsValid() || !Z.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeDirectionFrameAttribute: Invalid Frame Attribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (X.Type != EAnimDatabaseAttributeType::Float ||
+		Y.Type != EAnimDatabaseAttributeType::Float ||
+		Z.Type != EAnimDatabaseAttributeType::Float)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeDirectionFrameAttribute: FrameAttribute Types don't match. Got {Type}, {Type}, and {Type}. Expected Floats.",
+			AttributeTypeNameInternal(X.Type), AttributeTypeNameInternal(Y.Type), AttributeTypeNameInternal(Z.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Direction;
+	UE::Learning::FrameAttribute::Concat(*Out.FrameAttribute, { X.FrameAttribute.Get(), Y.FrameAttribute.Get(), Z.FrameAttribute.Get() });
+	UE::Learning::FrameAttribute::NormalizeInplace(*Out.FrameAttribute);
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeDirectionFrameAttributeFromConstant(const FAnimDatabaseFrameRanges& FrameRanges, const FVector Direction)
+{
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeDirectionFrameAttributeFromConstant: Invalid FrameRanges.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	const FVector SafeDirection = Direction.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Direction;
+	UE::Learning::FrameAttribute::Fill(*Out.FrameAttribute, *FrameRanges.FrameRangeSet, { (float)SafeDirection.X, (float)SafeDirection.Y, (float)SafeDirection.Z });
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeScaleFrameAttribute(const FAnimDatabaseFrameAttribute& X, const FAnimDatabaseFrameAttribute& Y, const FAnimDatabaseFrameAttribute& Z)
+{
+	if (!X.IsValid() || !Y.IsValid() || !Z.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeScaleFrameAttribute: Invalid Frame Attribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (X.Type != EAnimDatabaseAttributeType::Float ||
+		Y.Type != EAnimDatabaseAttributeType::Float ||
+		Z.Type != EAnimDatabaseAttributeType::Float)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeScaleFrameAttribute: FrameAttribute Types don't match. Got {Type}, {Type}, and {Type}. Expected Floats.",
+			AttributeTypeNameInternal(X.Type), AttributeTypeNameInternal(Y.Type), AttributeTypeNameInternal(Z.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Scale;
+	UE::Learning::FrameAttribute::Concat(*Out.FrameAttribute, { X.FrameAttribute.Get(), Y.FrameAttribute.Get(), Z.FrameAttribute.Get() });
+	return Out;
+}
+
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeScaleFrameAttributeFromConstant(const FAnimDatabaseFrameRanges& FrameRanges, const FVector Scale)
 {
 	if (!FrameRanges.IsValid())
@@ -1311,11 +1404,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeScaleFrameAt
 
 	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
 	Out.Type = EAnimDatabaseAttributeType::Scale;
-	Out.FrameAttribute->FrameRangeSet = *FrameRanges.FrameRangeSet;
-	Out.FrameAttribute->AttributeData.SetNumUninitialized({ AttributeTypeSize(Out.Type), FrameRanges.FrameRangeSet->GetTotalFrameNum() });
-	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData[0], (float)Scale.X);
-	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData[1], (float)Scale.Y);
-	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData[2], (float)Scale.Z);
+	UE::Learning::FrameAttribute::Fill(*Out.FrameAttribute, *FrameRanges.FrameRangeSet, { (float)Scale.X, (float)Scale.Y, (float)Scale.Z });
 	return Out;
 }
 
@@ -1329,9 +1418,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeAngleFrameAt
 
 	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
 	Out.Type = EAnimDatabaseAttributeType::Angle;
-	Out.FrameAttribute->FrameRangeSet = *FrameRanges.FrameRangeSet;
-	Out.FrameAttribute->AttributeData.SetNumUninitialized({ AttributeTypeSize(Out.Type), FrameRanges.FrameRangeSet->GetTotalFrameNum() });
-	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData[0], FMath::DegreesToRadians(Value));
+	UE::Learning::FrameAttribute::Fill(*Out.FrameAttribute, *FrameRanges.FrameRangeSet, { FMath::DegreesToRadians(Value) });
 	return Out;
 }
 
@@ -1345,9 +1432,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeAngleFrameAt
 
 	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
 	Out.Type = EAnimDatabaseAttributeType::Angle;
-	Out.FrameAttribute->FrameRangeSet = *FrameRanges.FrameRangeSet;
-	Out.FrameAttribute->AttributeData.SetNumUninitialized({ AttributeTypeSize(Out.Type), FrameRanges.FrameRangeSet->GetTotalFrameNum() });
-	UE::Learning::Array::Set(Out.FrameAttribute->AttributeData[0], Value);
+	UE::Learning::FrameAttribute::Fill(*Out.FrameAttribute, *FrameRanges.FrameRangeSet, { Value });
 	return Out;
 }
 
@@ -4953,8 +5038,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloat(float& OutVal
 			OutValue,
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame0 == SampleFrame1)
 	{
@@ -4963,8 +5047,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloat(float& OutVal
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame3],
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame2 == SampleFrame3)
 	{
@@ -4973,7 +5056,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloat(float& OutVal
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame0],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 	else
 	{
@@ -4983,7 +5066,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloat(float& OutVal
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame3],
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 
 	return true;
@@ -5072,8 +5155,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleLocationFloat(FVect
 			OutLocation,
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame0 == SampleFrame1)
 	{
@@ -5082,8 +5164,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleLocationFloat(FVect
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame3], FrameAttributeData[1][RangeOffset + SampleFrame3], FrameAttributeData[2][RangeOffset + SampleFrame3]),
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame2 == SampleFrame3)
 	{
@@ -5092,7 +5173,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleLocationFloat(FVect
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame0], FrameAttributeData[1][RangeOffset + SampleFrame0], FrameAttributeData[2][RangeOffset + SampleFrame0]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 	else
 	{
@@ -5102,7 +5183,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleLocationFloat(FVect
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame3], FrameAttributeData[1][RangeOffset + SampleFrame3], FrameAttributeData[2][RangeOffset + SampleFrame3]),
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 
 	return true;
@@ -5182,8 +5263,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleRotationAsQuatFloat
 			OutRotation,
 			FQuat4f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1], FrameAttributeData[3][RangeOffset + SampleFrame1]),
 			FQuat4f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2], FrameAttributeData[3][RangeOffset + SampleFrame2]),
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame0 == SampleFrame1)
 	{
@@ -5192,8 +5272,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleRotationAsQuatFloat
 			FQuat4f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1], FrameAttributeData[3][RangeOffset + SampleFrame1]),
 			FQuat4f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2], FrameAttributeData[3][RangeOffset + SampleFrame2]),
 			FQuat4f(FrameAttributeData[0][RangeOffset + SampleFrame3], FrameAttributeData[1][RangeOffset + SampleFrame3], FrameAttributeData[2][RangeOffset + SampleFrame3], FrameAttributeData[3][RangeOffset + SampleFrame3]),
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame2 == SampleFrame3)
 	{
@@ -5202,7 +5281,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleRotationAsQuatFloat
 			FQuat4f(FrameAttributeData[0][RangeOffset + SampleFrame0], FrameAttributeData[1][RangeOffset + SampleFrame0], FrameAttributeData[2][RangeOffset + SampleFrame0], FrameAttributeData[3][RangeOffset + SampleFrame0]),
 			FQuat4f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1], FrameAttributeData[3][RangeOffset + SampleFrame1]),
 			FQuat4f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2], FrameAttributeData[3][RangeOffset + SampleFrame2]),
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 	else
 	{
@@ -5212,7 +5291,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleRotationAsQuatFloat
 			FQuat4f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1], FrameAttributeData[3][RangeOffset + SampleFrame1]),
 			FQuat4f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2], FrameAttributeData[3][RangeOffset + SampleFrame2]),
 			FQuat4f(FrameAttributeData[0][RangeOffset + SampleFrame3], FrameAttributeData[1][RangeOffset + SampleFrame3], FrameAttributeData[2][RangeOffset + SampleFrame3], FrameAttributeData[3][RangeOffset + SampleFrame3]),
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 
 	return true;
@@ -5279,8 +5358,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleScaleFloat(FVector3
 			OutScale,
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame0 == SampleFrame1)
 	{
@@ -5289,8 +5367,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleScaleFloat(FVector3
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame3], FrameAttributeData[1][RangeOffset + SampleFrame3], FrameAttributeData[2][RangeOffset + SampleFrame3]),
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame2 == SampleFrame3)
 	{
@@ -5299,7 +5376,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleScaleFloat(FVector3
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame0], FrameAttributeData[1][RangeOffset + SampleFrame0], FrameAttributeData[2][RangeOffset + SampleFrame0]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 	else
 	{
@@ -5309,7 +5386,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleScaleFloat(FVector3
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame3], FrameAttributeData[1][RangeOffset + SampleFrame3], FrameAttributeData[2][RangeOffset + SampleFrame3]),
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 
 	return true;
@@ -5376,8 +5453,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleLinearVelocityFloat
 			OutLinearVelocity,
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame0 == SampleFrame1)
 	{
@@ -5386,8 +5462,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleLinearVelocityFloat
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame3], FrameAttributeData[1][RangeOffset + SampleFrame3], FrameAttributeData[2][RangeOffset + SampleFrame3]),
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame2 == SampleFrame3)
 	{
@@ -5396,7 +5471,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleLinearVelocityFloat
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame0], FrameAttributeData[1][RangeOffset + SampleFrame0], FrameAttributeData[2][RangeOffset + SampleFrame0]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 	else
 	{
@@ -5406,7 +5481,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleLinearVelocityFloat
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame3], FrameAttributeData[1][RangeOffset + SampleFrame3], FrameAttributeData[2][RangeOffset + SampleFrame3]),
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 
 	return true;
@@ -5473,8 +5548,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngularVelocityFloa
 			OutAngularVelocity,
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame0 == SampleFrame1)
 	{
@@ -5483,8 +5557,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngularVelocityFloa
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame3], FrameAttributeData[1][RangeOffset + SampleFrame3], FrameAttributeData[2][RangeOffset + SampleFrame3]),
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame2 == SampleFrame3)
 	{
@@ -5493,7 +5566,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngularVelocityFloa
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame0], FrameAttributeData[1][RangeOffset + SampleFrame0], FrameAttributeData[2][RangeOffset + SampleFrame0]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 	else
 	{
@@ -5503,7 +5576,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngularVelocityFloa
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame3], FrameAttributeData[1][RangeOffset + SampleFrame3], FrameAttributeData[2][RangeOffset + SampleFrame3]),
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 
 	return true;
@@ -5570,8 +5643,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleScalarVelocityFloat
 			OutScalarVelocity,
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame0 == SampleFrame1)
 	{
@@ -5580,8 +5652,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleScalarVelocityFloat
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame3], FrameAttributeData[1][RangeOffset + SampleFrame3], FrameAttributeData[2][RangeOffset + SampleFrame3]),
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame2 == SampleFrame3)
 	{
@@ -5590,7 +5661,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleScalarVelocityFloat
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame0], FrameAttributeData[1][RangeOffset + SampleFrame0], FrameAttributeData[2][RangeOffset + SampleFrame0]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 	else
 	{
@@ -5600,7 +5671,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleScalarVelocityFloat
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame3], FrameAttributeData[1][RangeOffset + SampleFrame3], FrameAttributeData[2][RangeOffset + SampleFrame3]),
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 
 	return true;
@@ -5667,8 +5738,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleDirectionFloat(FVec
 			OutDirection,
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame0 == SampleFrame1)
 	{
@@ -5677,8 +5747,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleDirectionFloat(FVec
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame3], FrameAttributeData[1][RangeOffset + SampleFrame3], FrameAttributeData[2][RangeOffset + SampleFrame3]),
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame2 == SampleFrame3)
 	{
@@ -5687,7 +5756,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleDirectionFloat(FVec
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame0], FrameAttributeData[1][RangeOffset + SampleFrame0], FrameAttributeData[2][RangeOffset + SampleFrame0]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 	else
 	{
@@ -5697,7 +5766,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleDirectionFloat(FVec
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame1], FrameAttributeData[1][RangeOffset + SampleFrame1], FrameAttributeData[2][RangeOffset + SampleFrame1]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame2], FrameAttributeData[1][RangeOffset + SampleFrame2], FrameAttributeData[2][RangeOffset + SampleFrame2]),
 			FVector3f(FrameAttributeData[0][RangeOffset + SampleFrame3], FrameAttributeData[1][RangeOffset + SampleFrame3], FrameAttributeData[2][RangeOffset + SampleFrame3]),
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 
 	return true;
@@ -5777,8 +5846,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleTransformFloat(FTra
 			OutTransform,
 			Sample1,
 			Sample2,
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame0 == SampleFrame1)
 	{
@@ -5802,8 +5870,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleTransformFloat(FTra
 			Sample1,
 			Sample2,
 			Sample3,
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame2 == SampleFrame3)
 	{
@@ -5827,7 +5894,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleTransformFloat(FTra
 			Sample0,
 			Sample1,
 			Sample2,
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 	else
 	{
@@ -5857,7 +5924,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleTransformFloat(FTra
 			Sample1,
 			Sample2,
 			Sample3,
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 
 	return true;
@@ -5915,7 +5982,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleEvent(bool& OutTime
 			OutTimeUntilEvent,
 			FrameAttributeData[1][RangeOffset + SampleFrame1],
 			FrameAttributeData[1][RangeOffset + SampleFrame2],
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 	else
 	{
@@ -5972,8 +6039,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngleDegrees(float&
 			OutValue,
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 		OutValue = FMath::RadiansToDegrees(OutValue);
 	}
 	else if (SampleFrame0 == SampleFrame1)
@@ -5983,8 +6049,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngleDegrees(float&
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame3],
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 		OutValue = FMath::RadiansToDegrees(OutValue);
 	}
 	else if (SampleFrame2 == SampleFrame3)
@@ -5994,7 +6059,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngleDegrees(float&
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame0],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 		OutValue = FMath::RadiansToDegrees(OutValue);
 	}
 	else
@@ -6005,7 +6070,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngleDegrees(float&
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame3],
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 		OutValue = FMath::RadiansToDegrees(OutValue);
 	}
 
@@ -6058,8 +6123,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngleRadians(float&
 			OutValue,
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame0 == SampleFrame1)
 	{
@@ -6068,8 +6132,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngleRadians(float&
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame3],
-			SampleAlpha,
-			RangeFrameTime);
+			SampleAlpha);
 	}
 	else if (SampleFrame2 == SampleFrame3)
 	{
@@ -6078,7 +6141,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngleRadians(float&
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame0],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 	else
 	{
@@ -6088,7 +6151,7 @@ bool UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleAngleRadians(float&
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame1],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame2],
 			FrameAttribute.FrameAttribute->AttributeData[0][RangeOffset + SampleFrame3],
-			SampleAlpha, RangeFrameTime);
+			SampleAlpha);
 	}
 
 	return true;

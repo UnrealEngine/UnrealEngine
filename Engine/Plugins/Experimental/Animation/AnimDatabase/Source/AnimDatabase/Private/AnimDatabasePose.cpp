@@ -1525,9 +1525,16 @@ namespace UE::AnimDatabase
 			Learning::Array::Copy(OutPoseData.RootData.RootLocations, InRootLocations);
 			Learning::Array::Copy(OutPoseData.RootData.RootRotations, InRootRotations);
 
-			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++) { Learning::Array::Copy<1, FVector3f>(OutPoseData.LocalBoneData.BoneLocations[FrameIdx], DefaultBoneLocations, BoneIndices); }
-			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++) { Learning::Array::Copy<1, FQuat4f>(OutPoseData.LocalBoneData.BoneRotations[FrameIdx], DefaultBoneRotations, BoneIndices); }
-			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++) { Learning::Array::Copy<1, FVector3f>(OutPoseData.LocalBoneData.BoneScales[FrameIdx], DefaultBoneScales, BoneIndices); }
+			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+			{
+				for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
+				{
+					OutPoseData.LocalBoneData.BoneLocations[FrameIdx][BoneIdx] = DefaultBoneLocations[BoneIndices[BoneIdx]];
+					OutPoseData.LocalBoneData.BoneRotations[FrameIdx][BoneIdx] = DefaultBoneRotations[BoneIndices[BoneIdx]];
+					OutPoseData.LocalBoneData.BoneScales[FrameIdx][BoneIdx] = DefaultBoneScales[BoneIndices[BoneIdx]];
+				}
+			}
+
 			Learning::Array::Zero(OutPoseData.LocalBoneData.BoneLinearVelocities);
 			Learning::Array::Zero(OutPoseData.LocalBoneData.BoneAngularVelocities);
 			Learning::Array::Zero(OutPoseData.LocalBoneData.BoneScalarVelocities);
@@ -1564,6 +1571,14 @@ namespace UE::AnimDatabase
 
 				Offset += 12;
 
+#if UE_ANIMDATABASE_ISPC
+				ispc::AnimDatabaseFromPoseVectorCopyVector3(
+					(float*)OutPoseData.LocalBoneData.BoneLocations[FrameIdx].GetData(),
+					InPoseVectors[FrameIdx].GetData(),
+					BoneLocationPoseDataIndices.GetData(),
+					BoneLocationNum,
+					Offset);
+#else
 				for (int32 BoneIdx = 0; BoneIdx < BoneLocationNum; BoneIdx++)
 				{
 					const int32 BoneLocationIdx = BoneLocationPoseDataIndices[BoneIdx];
@@ -1575,8 +1590,17 @@ namespace UE::AnimDatabase
 						OutPoseData.LocalBoneData.BoneLocations[FrameIdx][BoneLocationIdx].Z = InPoseVectors[FrameIdx][Offset + BoneIdx * 3 + 2];
 					}
 				}
+#endif
 				Offset += BoneLocationNum * 3;
 
+#if UE_ANIMDATABASE_ISPC
+				ispc::AnimDatabaseFromPoseVectorCopyRotation(
+					(float*)OutPoseData.LocalBoneData.BoneRotations[FrameIdx].GetData(),
+					InPoseVectors[FrameIdx].GetData(),
+					BoneRotationPoseDataIndices.GetData(),
+					BoneRotationNum,
+					Offset);
+#else
 				for (int32 BoneIdx = 0; BoneIdx < BoneRotationNum; BoneIdx++)
 				{
 					const int32 BoneRotationIdx = BoneRotationPoseDataIndices[BoneIdx];
@@ -1607,8 +1631,19 @@ namespace UE::AnimDatabase
 						OutPoseData.LocalBoneData.BoneRotations[FrameIdx][BoneRotationIdx] = RotationMatrix.ToQuat();
 					}
 				}
+#endif
+
 				Offset += BoneRotationNum * 6;
 
+#if UE_ANIMDATABASE_ISPC
+				ispc::AnimDatabaseFromPoseVectorCopyScale(
+					(float*)OutPoseData.LocalBoneData.BoneScales[FrameIdx].GetData(),
+					InPoseVectors[FrameIdx].GetData(),
+					BoneScalePoseDataIndices.GetData(),
+					BoneScaleNum,
+					Offset,
+					MaxLogScale);
+#else
 				for (int32 BoneIdx = 0; BoneIdx < BoneScaleNum; BoneIdx++)
 				{
 					const int32 BoneScaleIdx = BoneScalePoseDataIndices[BoneIdx];
@@ -1620,8 +1655,18 @@ namespace UE::AnimDatabase
 						OutPoseData.LocalBoneData.BoneScales[FrameIdx][BoneScaleIdx].Z = FMath::Exp(FMath::Min(InPoseVectors[FrameIdx][Offset + BoneIdx * 3 + 2], MaxLogScale));
 					}
 				}
+#endif
+
 				Offset += BoneScaleNum * 3;
 
+#if UE_ANIMDATABASE_ISPC
+				ispc::AnimDatabaseFromPoseVectorCopyVector3(
+					(float*)OutPoseData.LocalBoneData.BoneLinearVelocities[FrameIdx].GetData(),
+					InPoseVectors[FrameIdx].GetData(),
+					BoneLocationPoseDataIndices.GetData(),
+					BoneLocationNum,
+					Offset);
+#else
 				for (int32 BoneIdx = 0; BoneIdx < BoneLocationNum; BoneIdx++)
 				{
 					const int32 BoneLocationIdx = BoneLocationPoseDataIndices[BoneIdx];
@@ -1633,8 +1678,18 @@ namespace UE::AnimDatabase
 						OutPoseData.LocalBoneData.BoneLinearVelocities[FrameIdx][BoneLocationIdx].Z = InPoseVectors[FrameIdx][Offset + BoneIdx * 3 + 2];
 					}
 				}
+#endif
+
 				Offset += BoneLocationNum * 3;
 
+#if UE_ANIMDATABASE_ISPC
+				ispc::AnimDatabaseFromPoseVectorCopyVector3(
+					(float*)OutPoseData.LocalBoneData.BoneAngularVelocities[FrameIdx].GetData(),
+					InPoseVectors[FrameIdx].GetData(),
+					BoneRotationPoseDataIndices.GetData(),
+					BoneRotationNum,
+					Offset);
+#else
 				for (int32 BoneIdx = 0; BoneIdx < BoneRotationNum; BoneIdx++)
 				{
 					const int32 BoneRotationIdx = BoneRotationPoseDataIndices[BoneIdx];
@@ -1646,8 +1701,18 @@ namespace UE::AnimDatabase
 						OutPoseData.LocalBoneData.BoneAngularVelocities[FrameIdx][BoneRotationIdx].Z = InPoseVectors[FrameIdx][Offset + BoneIdx * 3 + 2];
 					}
 				}
+#endif
+
 				Offset += BoneRotationNum * 3;
 
+#if UE_ANIMDATABASE_ISPC
+				ispc::AnimDatabaseFromPoseVectorCopyVector3(
+					(float*)OutPoseData.LocalBoneData.BoneScalarVelocities[FrameIdx].GetData(),
+					InPoseVectors[FrameIdx].GetData(),
+					BoneScalePoseDataIndices.GetData(),
+					BoneScaleNum,
+					Offset);
+#else
 				for (int32 BoneIdx = 0; BoneIdx < BoneScaleNum; BoneIdx++)
 				{
 					const int32 BoneScaleIdx = BoneScalePoseDataIndices[BoneIdx];
@@ -1659,6 +1724,8 @@ namespace UE::AnimDatabase
 						OutPoseData.LocalBoneData.BoneScalarVelocities[FrameIdx][BoneScaleIdx].Z = InPoseVectors[FrameIdx][Offset + BoneIdx * 3 + 2];
 					}
 				}
+#endif
+
 				Offset += BoneScaleNum * 3;
 
 				for (int32 AttributeIdx = 0; AttributeIdx < AttributeNum; AttributeIdx++)
@@ -3339,9 +3406,6 @@ namespace UE::AnimDatabase
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(AnimDatabase::PoseData::DampInplaceUsingAdaptiveVelocityIntegrationMix);
 
-			const float ClampedMinPoseSmoothingTime = FMath::Max(MinPoseSmoothingTime, UE_SMALL_NUMBER);
-			const float ClampedMaxPoseSmoothingTime = FMath::Max(MaxPoseSmoothingTime, UE_SMALL_NUMBER);
-
 			check(InOutPose.GetFrameNum() == InTargetPose.GetFrameNum());
 			check(InOutPose.GetBoneNum() == InTargetPose.GetBoneNum());
 			check(InOutPose.GetFrameNum() == InTargetPose.GetFrameNum());
@@ -3349,6 +3413,33 @@ namespace UE::AnimDatabase
 
 			const int32 FrameNum = InOutPose.GetFrameNum();
 			const int32 BoneNum = InOutPose.GetBoneNum();
+
+#if UE_ANIMDATABASE_ISPC
+			ispc::AnimDatabasePoseDampInplaceUsingAdaptiveVelocityIntegrationMix(
+				(float*)InOutPose.BoneLocations.GetData(),
+				(float*)InOutPose.BoneRotations.GetData(),
+				(float*)InOutPose.BoneScales.GetData(),
+				(float*)InOutPose.BoneLinearVelocities.GetData(),
+				(float*)InOutPose.BoneAngularVelocities.GetData(),
+				(float*)InOutPose.BoneScalarVelocities.GetData(),
+				(const float*)InTargetPose.BoneLocations.GetData(),
+				(const float*)InTargetPose.BoneRotations.GetData(),
+				(const float*)InTargetPose.BoneScales.GetData(),
+				(const float*)InTargetPose.BoneLinearVelocities.GetData(),
+				(const float*)InTargetPose.BoneAngularVelocities.GetData(),
+				(const float*)InTargetPose.BoneScalarVelocities.GetData(),
+				DeltaTime,
+				MinPoseSmoothingTime,
+				MaxPoseSmoothingTime,
+				LinearVelocitySmoothingThreshold,
+				AngularVelocitySmoothingThreshold,
+				ScalarVelocitySmoothingThreshold,
+				FrameNum,
+				BoneNum);
+#else
+
+			const float ClampedMinPoseSmoothingTime = FMath::Max(MinPoseSmoothingTime, UE_SMALL_NUMBER);
+			const float ClampedMaxPoseSmoothingTime = FMath::Max(MaxPoseSmoothingTime, UE_SMALL_NUMBER);
 
 			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
 			{
@@ -3379,6 +3470,8 @@ namespace UE::AnimDatabase
 					InOutPose.BoneScalarVelocities[FrameIdx][BoneIdx] = InTargetPose.BoneScalarVelocities[FrameIdx][BoneIdx];
 				}
 			}
+
+#endif
 		}
 
 		void DampFramesInplaceUsingAdaptiveVelocityIntegrationMix(
@@ -4046,40 +4139,23 @@ namespace UE::AnimDatabase
 
 bool FAnimDatabasePoseState::IsValid() const
 {
-	return PrevPoseData && CurrPoseData && PoseGlobalBoneData;
+	return CurrPoseData && PoseGlobalBoneData;
 }
 
 void FAnimDatabasePoseState::Init(const UE::AnimDatabase::FPoseDataConstView& PoseData, const TLearningArrayView<1, const int32> InBoneParents)
 {
-	PrevPoseData = MakeShared<UE::AnimDatabase::FPoseData>();
 	CurrPoseData = MakeShared<UE::AnimDatabase::FPoseData>();
 	PoseGlobalBoneData = MakeShared<UE::AnimDatabase::FPoseGlobalBoneData>();
 	BoneParents.SetNumUninitialized({ InBoneParents.Num() });
 	UE::Learning::Array::Copy(BoneParents, InBoneParents);
 
-	PrevPoseData->Resize(PoseData.GetFrameNum(), PoseData.GetBoneNum(), PoseData.GetAttributeTypes());
 	CurrPoseData->Resize(PoseData.GetFrameNum(), PoseData.GetBoneNum(), PoseData.GetAttributeTypes());
 	PoseGlobalBoneData->Resize(PoseData.GetFrameNum(), PoseData.GetBoneNum());
-	Update(PoseData, 0.0f);
-}
-
-void FAnimDatabasePoseState::Update(const UE::AnimDatabase::FPoseDataConstView& PoseData, const float InDeltaTime)
-{
-	UE::AnimDatabase::PoseData::Copy(PrevPoseData->View(), CurrPoseData->ConstView());
-	UE::AnimDatabase::PoseData::Copy(CurrPoseData->View(), PoseData);
-	
-	DeltaTime = InDeltaTime;
-
-	UE::AnimDatabase::PoseData::ForwardKinematics(
-		PoseGlobalBoneData->View(), 
-		CurrPoseData->LocalBoneData.ConstView(), 
-		CurrPoseData->RootData.ConstView(), BoneParents);
 }
 
 FAnimDatabasePoseState UAnimDatabasePoseStateLibrary::MakePoseState()
 {
 	FAnimDatabasePoseState PoseState;
-	PoseState.PrevPoseData = MakeShared<UE::AnimDatabase::FPoseData>();
 	PoseState.CurrPoseData = MakeShared<UE::AnimDatabase::FPoseData>();
 	PoseState.PoseGlobalBoneData = MakeShared<UE::AnimDatabase::FPoseGlobalBoneData>();
 	return PoseState;
@@ -4092,10 +4168,8 @@ void UAnimDatabasePoseStateLibrary::PoseStateCopy(FAnimDatabasePoseState& OutPos
 		OutPoseState = MakePoseState();
 	}
 
-	*OutPoseState.PrevPoseData = *InPoseState.PrevPoseData;
 	*OutPoseState.CurrPoseData = *InPoseState.CurrPoseData;
 	*OutPoseState.PoseGlobalBoneData = *InPoseState.PoseGlobalBoneData;
-	OutPoseState.DeltaTime = InPoseState.DeltaTime;
 }
 
 FTransform UAnimDatabasePoseStateLibrary::PoseStateRootTransform(const FAnimDatabasePoseState& PoseState)
@@ -4449,35 +4523,6 @@ void UAnimDatabasePoseStateLibrary::PoseStateEventAttribute(bool& bOutTimeUntilE
 	if (!PoseState.CurrPoseData->AttributeData.GetAttributeActive(PoseState.PoseIdx, AttributeIndex)) { bOutTimeUntilEventKnown = false; OutTimeUntilEvent = UE_MAX_FLT; return; }
 
 	PoseState.CurrPoseData->AttributeData.GetEvent(bOutTimeUntilEventKnown, OutTimeUntilEvent, PoseState.PoseIdx, AttributeIndex);
-}
-
-bool UAnimDatabasePoseStateLibrary::PoseStateHasEventHappened(const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex, const float Apprehension, const float MaxDeltaTime)
-{
-	if (!PoseState.CurrPoseData) { return false; }
-	if (PoseState.CurrPoseData->IsEmpty()) { return false; }
-	if (!(AttributeIndex >= 0 && AttributeIndex < PoseState.CurrPoseData->GetAttributeNum())) { return false; }
-	if (PoseState.CurrPoseData->AttributeData.GetAttributeType(AttributeIndex) != EAnimDatabaseAttributeType::Event) { return false; }
-	if (!PoseState.CurrPoseData->AttributeData.GetAttributeActive(PoseState.PoseIdx, AttributeIndex)) { return false; }
-
-	if (!PoseState.PrevPoseData) { return false; }
-	if (PoseState.PrevPoseData->IsEmpty()) { return false; }
-	if (!(AttributeIndex >= 0 && AttributeIndex < PoseState.PrevPoseData->GetAttributeNum())) { return false; }
-	if (PoseState.PrevPoseData->AttributeData.GetAttributeType(AttributeIndex) != EAnimDatabaseAttributeType::Event) { return false; }
-	if (!PoseState.PrevPoseData->AttributeData.GetAttributeActive(PoseState.PoseIdx, AttributeIndex)) { return false; }
-
-	bool bPrevOutTimeUntilEventKnown = false;
-	bool bCurrOutTimeUntilEventKnown = false;
-	float PrevTimeUntilEvent = UE_MAX_FLT;
-	float CurrTimeUntilEvent = UE_MAX_FLT;
-	PoseState.PrevPoseData->AttributeData.GetEvent(bPrevOutTimeUntilEventKnown, PrevTimeUntilEvent, PoseState.PoseIdx, AttributeIndex);
-	PoseState.CurrPoseData->AttributeData.GetEvent(bCurrOutTimeUntilEventKnown, CurrTimeUntilEvent, PoseState.PoseIdx, AttributeIndex);
-
-	return
-		bPrevOutTimeUntilEventKnown &&
-		bCurrOutTimeUntilEventKnown &&
-		(PrevTimeUntilEvent >= Apprehension) &&
-		(CurrTimeUntilEvent < Apprehension) &&
-		(FMath::Abs(PrevTimeUntilEvent - CurrTimeUntilEvent) < MaxDeltaTime);
 }
 
 #undef UE_ANIMDATABASE_ISPC

@@ -638,10 +638,12 @@ namespace UE::AnimDatabase::Editor
 
 				for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 				{
+					const FLinearColor RangeIdentifierColor = ToolKit->Database->ViewportSettings->bOverrideRangeIdentifierColor ?
+						ToolKit->Database->ViewportSettings->RangeIdentifierColorOverride : ToolKit->Database->Query->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
+
 					// Draw Skeleton
 
-					FLinearColor BoneColor = ToolKit->Database->ViewportSettings->bColorSkeletonBonesUsingRangeIdentifier ?
-						ToolKit->Database->Query->QueryEntries[ActiveRanges[CharacterIdx]]->Color : DefaultBoneColor;
+					FLinearColor BoneColor = ToolKit->Database->ViewportSettings->bColorSkeletonBonesUsingRangeIdentifier ? RangeIdentifierColor : DefaultBoneColor;
 					BoneColor.A = ToolKit->Database->ViewportSettings->DrawSkeletonOpacity;
 
 					FDrawDebugSkeletonSettings SkeletonSettings;
@@ -739,7 +741,8 @@ namespace UE::AnimDatabase::Editor
 			{
 				for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 				{
-					FLinearColor IdentifierColor = ToolKit->Database->Query->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
+					FLinearColor IdentifierColor = ToolKit->Database->ViewportSettings->bOverrideRangeIdentifierColor ?
+						ToolKit->Database->ViewportSettings->RangeIdentifierColorOverride : ToolKit->Database->Query->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
 					IdentifierColor.A = ToolKit->Database->ViewportSettings->DrawRangeIdentifierOpacity;
 
 					const FVector IdentifierLocation = (FVector)PoseState.CurrPoseData->RootData.RootLocations[CharacterIdx] +
@@ -834,7 +837,8 @@ namespace UE::AnimDatabase::Editor
 			{
 				for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 				{
-					FLinearColor IdentifierColor = ToolKit->Database->Query->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
+					FLinearColor IdentifierColor = ToolKit->Database->ViewportSettings->bOverrideRangeIdentifierColor ?
+						ToolKit->Database->ViewportSettings->RangeIdentifierColorOverride : ToolKit->Database->Query->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
 					IdentifierColor.A = ToolKit->Database->ViewportSettings->DrawRangeIdentifierOpacity;
 
 					const FVector RootOffset = Database::Private::GetRangeOffset(

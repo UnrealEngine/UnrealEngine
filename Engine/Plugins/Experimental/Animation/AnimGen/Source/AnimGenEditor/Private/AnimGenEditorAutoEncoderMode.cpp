@@ -787,10 +787,8 @@ namespace UE::AnimGen::Editor
 		else
 		{
 			ReconstructedPoseState.PoseIdx = OriginalPoseState.PoseIdx;
-			ReconstructedPoseState.DeltaTime = OriginalPoseState.DeltaTime;
 			ReconstructedPoseState.BoneParents = OriginalPoseState.BoneParents;
 			*ReconstructedPoseState.CurrPoseData = *OriginalPoseState.CurrPoseData;
-			*ReconstructedPoseState.PrevPoseData = *OriginalPoseState.PrevPoseData;
 			*ReconstructedPoseState.PoseGlobalBoneData = *OriginalPoseState.PoseGlobalBoneData;
 		}
 
@@ -1057,7 +1055,8 @@ namespace UE::AnimGen::Editor
 			{
 				for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 				{
-					FLinearColor IdentifierColor = ToolKit->AutoEncoder->TrainingSettings->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
+					FLinearColor IdentifierColor = ToolKit->AutoEncoder->ViewportSettings->bOverrideRangeIdentifierColor ?
+						ToolKit->AutoEncoder->ViewportSettings->RangeIdentifierColorOverride : ToolKit->AutoEncoder->TrainingSettings->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
 					IdentifierColor.A = ToolKit->AutoEncoder->ViewportSettings->DrawRangeIdentifierOpacity;
 
 					const FVector IdentifierLocation = (FVector)OriginalPoseState.CurrPoseData->RootData.RootLocations[CharacterIdx] +
@@ -1160,8 +1159,9 @@ namespace UE::AnimGen::Editor
 
 				for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 				{
-					FLinearColor DrawColor = ToolKit->AutoEncoder->TrainingSettings->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
-					DrawColor.A = Opacity;
+					FLinearColor IdentifierColor = ToolKit->AutoEncoder->ViewportSettings->bOverrideRangeIdentifierColor ?
+						ToolKit->AutoEncoder->ViewportSettings->RangeIdentifierColorOverride : ToolKit->AutoEncoder->TrainingSettings->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
+					IdentifierColor.A = Opacity;
 
 					int32 EntryIdx = INDEX_NONE, RangeIdx = INDEX_NONE;
 					FrameRanges.FindTotalRange(EntryIdx, RangeIdx, ActiveRanges[CharacterIdx]);
@@ -1188,7 +1188,7 @@ namespace UE::AnimGen::Editor
 					}
 
 					FDrawDebugLineStyle LineStyle;
-					LineStyle.Color = DrawColor;
+					LineStyle.Color = IdentifierColor;
 					LineStyle.Thickness = Thickness;
 
 					UDrawDebugLibrary::DrawDebugLinesPairsArrayView(FDebugDrawer::MakeDebugDrawer(PDI), LineSegments, LineStyle);
@@ -1213,7 +1213,8 @@ namespace UE::AnimGen::Editor
 
 					for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 					{
-						const FLinearColor DrawColor = ToolKit->AutoEncoder->TrainingSettings->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
+						const FLinearColor IdentifierColor = ToolKit->AutoEncoder->ViewportSettings->bOverrideRangeIdentifierColor ?
+							ToolKit->AutoEncoder->ViewportSettings->RangeIdentifierColorOverride : ToolKit->AutoEncoder->TrainingSettings->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
 
 						FVector SpaceOffset = FVector(0.0f, 0.0f, ToolKit->AutoEncoder->ViewportSettings->DrawEncodingVisualizationHeight);
 
@@ -1226,7 +1227,7 @@ namespace UE::AnimGen::Editor
 						const FVector FinalPoint = SpaceScale * FVector(CurrentEncoding[CharacterIdx][0], CurrentEncoding[CharacterIdx][1], CurrentEncoding[CharacterIdx][2]) + SpaceOffset;
 
 						FDrawDebugLineStyle LineStyle;
-						LineStyle.Color = DrawColor;
+						LineStyle.Color = IdentifierColor;
 						LineStyle.Thickness = Thickness;
 
 						UDrawDebugLibrary::DrawDebugSimpleSphere(
@@ -1280,7 +1281,8 @@ namespace UE::AnimGen::Editor
 			{
 				for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 				{
-					FLinearColor IdentifierColor = ToolKit->AutoEncoder->TrainingSettings->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
+					FLinearColor IdentifierColor = ToolKit->AutoEncoder->ViewportSettings->bOverrideRangeIdentifierColor ?
+						ToolKit->AutoEncoder->ViewportSettings->RangeIdentifierColorOverride : ToolKit->AutoEncoder->TrainingSettings->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
 					IdentifierColor.A = ToolKit->AutoEncoder->ViewportSettings->DrawRangeIdentifierOpacity;
 
 					OriginalPoseState.PoseIdx = CharacterIdx;

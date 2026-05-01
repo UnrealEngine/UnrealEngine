@@ -36,6 +36,27 @@ static inline float Lerp(const float X, const float Y, uniform const float A)
 	return X * (1.0f - A) + Y * A;
 }
 
+static inline float Lerp(const float X, const float Y, const float A)
+{
+	return X * (1.0f - A) + Y * A;
+}
+
+static inline uniform float InvExpApprox(uniform float X)
+{
+	uniform const float A = 1.00746054f; // 1 / 1! in Taylor series
+	uniform const float B = 0.45053901f; // 1 / 2! in Taylor series
+	uniform const float C = 0.25724632f; // 1 / 3! in Taylor series
+	return 1 / (1 + A * X + B * X * X + C * X * X * X);
+}
+
+static inline float InvExpApprox(float X)
+{
+	uniform const float A = 1.00746054f; // 1 / 1! in Taylor series
+	uniform const float B = 0.45053901f; // 1 / 2! in Taylor series
+	uniform const float C = 0.25724632f; // 1 / 3! in Taylor series
+	return 1 / (1 + A * X + B * X * X + C * X * X * X);
+}
+
 typedef float<3> Vector3f;
 typedef float<4> Vector4f;
 typedef float<4> Quat4f;
@@ -234,6 +255,28 @@ static inline float Vector3fDot(const Vector3f V, const Vector3f W)
 	return V.x * W.x + V.y * W.y + V.z * W.z;
 }
 
+static inline uniform Vector3f Vector3fCross(uniform const Vector3f V, uniform const Vector3f W)
+{
+	uniform Vector3f O = {
+        V.y * W.z - V.z * W.y,
+        V.z * W.x - V.x * W.z,
+        V.x * W.y - V.y * W.x
+	};
+
+	return O;
+}
+
+static inline Vector3f Vector3fCross(const Vector3f V, const Vector3f W)
+{
+	Vector3f O = {
+        V.y * W.z - V.z * W.y,
+        V.z * W.x - V.x * W.z,
+        V.x * W.y - V.y * W.x
+	};
+
+	return O;
+}
+
 static inline uniform float Vector3fLengthSquared(uniform const Vector3f V)
 {
 	return Vector3fDot(V, V);
@@ -252,6 +295,44 @@ static inline uniform float Vector3fLength(uniform const Vector3f V)
 static inline float Vector3fLength(const Vector3f V)
 {
 	return sqrt(Vector3fLengthSquared(V));
+}
+
+static inline uniform Vector3f Vector3fNormalize(uniform const Vector3f V)
+{
+	return V / Vector3fLength(V);
+}
+
+static inline Vector3f Vector3fNormalize(const Vector3f V)
+{
+	return V / Vector3fLength(V);
+}
+
+static inline uniform Vector3f Vector3fNormalizeSafe(uniform const Vector3f V, uniform const float Eps, uniform const Vector3f Default)
+{
+	uniform float LengthSq = Vector3fLengthSquared(V);
+
+	if (LengthSq < Eps)
+	{
+		return Default;
+	}
+	else
+	{
+		return V / sqrt(LengthSq);
+	}
+}
+
+static inline Vector3f Vector3fNormalizeSafe(const Vector3f V, uniform const float Eps, uniform const Vector3f Default)
+{
+	float LengthSq = Vector3fLengthSquared(V);
+
+	if (LengthSq < Eps)
+	{
+		return Default;
+	}
+	else
+	{
+		return V / sqrt(LengthSq);
+	}
 }
 
 static inline uniform Vector3f Vector3fSqrt(uniform const Vector3f V)
@@ -334,7 +415,36 @@ static inline Vector3f Vector3fEerp(const Vector3f V, const Vector3f W, uniform 
 	}
 }
 
+static inline Vector3f Vector3fEerp(const Vector3f V, const Vector3f W, const float Alpha, uniform const float Epsilon = UE_SMALL_NUMBER)
+{
+	if (Vector3fLengthSquared(V - W) < Epsilon)
+	{
+		const Vector3f O = {
+			Lerp(max(V.x, Epsilon), max(W.x, Epsilon), Alpha),
+			Lerp(max(V.y, Epsilon), max(W.y, Epsilon), Alpha),
+			Lerp(max(V.z, Epsilon), max(W.z, Epsilon), Alpha),
+		};
+
+		return O;
+	}
+	else
+	{
+		const Vector3f O = {
+			pow(max(V.x, Epsilon), (1.0f - Alpha)) * pow(max(W.x, Epsilon), Alpha),
+			pow(max(V.y, Epsilon), (1.0f - Alpha)) * pow(max(W.y, Epsilon), Alpha),
+			pow(max(V.z, Epsilon), (1.0f - Alpha)) * pow(max(W.z, Epsilon), Alpha),
+		};
+
+		return O;
+	}
+}
+
 static inline Vector3f Vector3fLerp(const Vector3f X, const Vector3f Y, uniform const float A)
+{
+	return X * (1.0f - A) + Y * A;
+}
+
+static inline Vector3f Vector3fLerp(const Vector3f X, const Vector3f Y, const float A)
 {
 	return X * (1.0f - A) + Y * A;
 }
@@ -529,7 +639,7 @@ static inline Quat4f Quat4fFromRotationVector(const Vector3f V, const uniform fl
 	return Quat4fExp(V * 0.5f, Epsilon);
 }
 
-static inline Quat4f Quat4fSlerp(const Quat4f X, const Quat4f Y, const uniform float Alpha, const uniform float Epsilon = UE_SMALL_NUMBER)
+static inline Quat4f Quat4fSlerp(const Quat4f X, const Quat4f Y, const float Alpha, const uniform float Epsilon = UE_SMALL_NUMBER)
 {
 	float RawCosom =
 		X.x * Y.x +
@@ -559,6 +669,61 @@ static inline Quat4f Quat4fSlerp(const Quat4f X, const Quat4f Y, const uniform f
 	};
 
 	return O;
+}
+
+static inline Quat4f Quat4fFromBasis(const Vector3f X, const Vector3f Y, const Vector3f Z)
+{
+	if (Z.z < 0.0f)
+	{
+		if (X.x > Y.y)
+		{
+			const Quat4f Q = {
+                1.0f + X.x - Y.y - Z.z, 
+                X.y + Y.x, 
+                Z.x + X.z,
+                Y.z - Z.y, 
+			};
+
+			return Quat4fNormalized(Q);
+		}
+		else
+		{
+			const Quat4f Q = {
+                X.y + Y.x, 
+                1.0f - X.x + Y.y - Z.z, 
+                Y.z + Z.y,
+                Z.x - X.z, 
+			};
+
+			return Quat4fNormalized(Q);
+		}
+	}
+	else
+	{
+		if (X.x < -Y.y)
+		{
+			const Quat4f Q = {
+				Z.x + X.z, 
+				Y.z + Z.y, 
+				1.0f - X.x - Y.y + Z.z,
+				X.y - Y.x, 
+			};
+
+			return Quat4fNormalized(Q);
+		}
+		else
+		{
+			const Quat4f Q = {
+                    Y.z - Z.y, 
+                    Z.x - X.z, 
+                    X.y - Y.x,
+                    1.0f + X.x + Y.y + Z.z, 
+			};
+
+			return Quat4fNormalized(Q);
+		}
+	}
+
 }
 
 static inline uniform Vector4f Matrix44fTransformVector4f(uniform const Matrix44f M, uniform const Vector4f V)
@@ -1026,7 +1191,7 @@ export void AnimDatabasePoseDampInplaceUsingVelocityIntegrationMix(
 	uniform const int FrameNum,
 	uniform const int BoneNum)
 {
-	uniform const float Factor = 1.0f - exp(-DeltaTime / max(PoseSmoothingTime, UE_SMALL_NUMBER));
+	uniform const float Factor = 1.0f - InvExpApprox(DeltaTime / max(PoseSmoothingTime, UE_SMALL_NUMBER));
 
 	foreach (FrameIdx = 0 ... FrameNum, BoneIdx = 0 ... BoneNum)
 	{
@@ -1045,5 +1210,158 @@ export void AnimDatabasePoseDampInplaceUsingVelocityIntegrationMix(
 		Vector3fSave(InOutBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx, Vector3fLoad(TargetBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx));
 		Vector3fSave(InOutBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx, Vector3fLoad(TargetBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx));
 		Vector3fSave(InOutBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx, Vector3fLoad(TargetBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx));
+	}
+}
+
+export void AnimDatabasePoseDampInplaceUsingAdaptiveVelocityIntegrationMix(
+	uniform float InOutBoneLocations[],
+	uniform float InOutBoneRotations[],
+	uniform float InOutBoneScales[],
+	uniform float InOutBoneLinearVelocities[],
+	uniform float InOutBoneAngularVelocities[],
+	uniform float InOutBoneScalarVelocities[],
+	uniform const float TargetBoneLocations[],
+	uniform const float TargetBoneRotations[],
+	uniform const float TargetBoneScales[],
+	uniform const float TargetBoneLinearVelocities[],
+	uniform const float TargetBoneAngularVelocities[],
+	uniform const float TargetBoneScalarVelocities[],
+	uniform const float DeltaTime,
+	uniform const float MinPoseSmoothingTime,
+	uniform const float MaxPoseSmoothingTime,
+	uniform const float LinearVelocitySmoothingThreshold,
+	uniform const float AngularVelocitySmoothingThreshold,
+	uniform const float ScalarVelocitySmoothingThreshold,
+	uniform const int FrameNum,
+	uniform const int BoneNum)
+{
+	uniform const float ClampedMinPoseSmoothingTime = max(MinPoseSmoothingTime, UE_SMALL_NUMBER);
+	uniform const float ClampedMaxPoseSmoothingTime = max(MaxPoseSmoothingTime, UE_SMALL_NUMBER);
+
+	foreach (FrameIdx = 0 ... FrameNum, BoneIdx = 0 ... BoneNum)
+	{
+		// Doing the integration with a 50/50 velocity mix between start and end pose is more "implicit"
+		const Vector3f LinearVelocity = Vector3fLerp(Vector3fLoad(TargetBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(InOutBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx), 0.5f);
+		const Vector3f AngularVelocity = Vector3fLerp(Vector3fLoad(TargetBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(InOutBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx), 0.5f);
+		const Vector3f ScalarVelocity = Vector3fLerp(Vector3fLoad(TargetBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(InOutBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx), 0.5f);
+
+		const Vector3f BoneLocationIntegrated = DeltaTime * LinearVelocity + Vector3fLoad(InOutBoneLocations, FrameIdx * BoneNum + BoneIdx);
+		const Quat4f BoneRotationIntegrated = Quat4fMul(Quat4fFromRotationVector(DeltaTime * AngularVelocity), Quat4fLoad(InOutBoneRotations, FrameIdx * BoneNum + BoneIdx));
+		const Vector3f BoneScaleIntegrated = Vector3fExpSafe(DeltaTime * ScalarVelocity) * Vector3fLoad(InOutBoneScales, FrameIdx * BoneNum + BoneIdx);
+
+		const float LinearVelocitySmoothingTime = (ClampedMaxPoseSmoothingTime * LinearVelocitySmoothingThreshold) / max(Vector3fLength(LinearVelocity), UE_SMALL_NUMBER);
+		const float AngularVelocitySmoothingTime = (ClampedMaxPoseSmoothingTime * AngularVelocitySmoothingThreshold) / max(Vector3fLength(AngularVelocity), UE_SMALL_NUMBER);
+		const float ScalarVelocitySmoothingTime = (ClampedMaxPoseSmoothingTime * ScalarVelocitySmoothingThreshold) / max(Vector3fLength(ScalarVelocity), UE_SMALL_NUMBER);
+
+		const float LinearVelocityFactor = 1.0f - InvExpApprox(DeltaTime / clamp(LinearVelocitySmoothingTime, ClampedMinPoseSmoothingTime, ClampedMaxPoseSmoothingTime));
+		const float AngularVelocityFactor = 1.0f - InvExpApprox(DeltaTime / clamp(AngularVelocitySmoothingTime, ClampedMinPoseSmoothingTime, ClampedMaxPoseSmoothingTime));
+		const float ScalarVelocityFactor = 1.0f - InvExpApprox(DeltaTime / clamp(ScalarVelocitySmoothingTime, ClampedMinPoseSmoothingTime, ClampedMaxPoseSmoothingTime));
+
+		Vector3fSave(InOutBoneLocations, FrameIdx * BoneNum + BoneIdx, Vector3fLerp(BoneLocationIntegrated, Vector3fLoad(TargetBoneLocations, FrameIdx * BoneNum + BoneIdx), LinearVelocityFactor));
+		Quat4fSave(InOutBoneRotations, FrameIdx * BoneNum + BoneIdx, Quat4fSlerp(BoneRotationIntegrated, Quat4fLoad(TargetBoneRotations, FrameIdx * BoneNum + BoneIdx), AngularVelocityFactor));
+		Vector3fSave(InOutBoneScales, FrameIdx * BoneNum + BoneIdx, Vector3fEerp(BoneScaleIntegrated, Vector3fLoad(TargetBoneScales, FrameIdx * BoneNum + BoneIdx), ScalarVelocityFactor));
+		Vector3fSave(InOutBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx, Vector3fLoad(TargetBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx));
+		Vector3fSave(InOutBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx, Vector3fLoad(TargetBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx));
+		Vector3fSave(InOutBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx, Vector3fLoad(TargetBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx));
+	}
+}
+
+
+export void AnimDatabaseFromPoseVectorCopyVector3(
+	uniform float OutBoneVectors[],
+	uniform const float InPoseVector[],
+	uniform const int32 BoneDataIndices[],
+	uniform const int BoneNum,
+	uniform const int Offset)
+{
+	foreach (BoneIdx = 0 ... BoneNum)
+	{
+		const int32 BoneVectorIdx = BoneDataIndices[BoneIdx];
+
+		if (BoneVectorIdx != INDEX_NONE)
+		{
+			const Vector3f B = { 
+#pragma ignore warning(perf)
+				InPoseVector[Offset + BoneIdx * 3 + 0],
+#pragma ignore warning(perf)
+				InPoseVector[Offset + BoneIdx * 3 + 1],
+#pragma ignore warning(perf)
+				InPoseVector[Offset + BoneIdx * 3 + 2]
+			};
+
+			Vector3fSave(OutBoneVectors, BoneVectorIdx, B);
+		}
+	}
+}
+
+export void AnimDatabaseFromPoseVectorCopyScale(
+	uniform float OutBoneScales[],
+	uniform const float InPoseVector[],
+	uniform const int32 BoneScaleIndices[],
+	uniform const int BoneNum,
+	uniform const int Offset,
+	uniform const float MaxLogScale)
+{
+	foreach (BoneIdx = 0 ... BoneNum)
+	{
+		const int32 BoneScaleIdx = BoneScaleIndices[BoneIdx];
+
+		if (BoneScaleIdx != INDEX_NONE)
+		{
+			const Vector3f B = { 
+#pragma ignore warning(perf)
+				InPoseVector[Offset + BoneIdx * 3 + 0],
+#pragma ignore warning(perf)
+				InPoseVector[Offset + BoneIdx * 3 + 1],
+#pragma ignore warning(perf)
+				InPoseVector[Offset + BoneIdx * 3 + 2]
+			};
+
+			Vector3fSave(OutBoneScales, BoneScaleIdx, Vector3fExpSafe(B, MaxLogScale));
+		}
+	}
+}
+
+export void AnimDatabaseFromPoseVectorCopyRotation(
+	uniform float OutBoneRotations[],
+	uniform const float InPoseVector[],
+	uniform const int32 BoneRotationIndices[],
+	uniform const int BoneNum,
+	uniform const int Offset)
+{
+	const uniform Vector3f DefaultForward = { 1.0f, 0.0f, 0.0f };
+	const uniform Vector3f DefaultRight = { 0.0f, 1.0f, 0.0f };
+	const uniform Vector3f DefaultUp = { 0.0f, 0.0f, 1.0f };
+
+	foreach (BoneIdx = 0 ... BoneNum)
+	{
+		const int32 BoneRotationIdx = BoneRotationIndices[BoneIdx];
+
+		if (BoneRotationIdx != INDEX_NONE)
+		{
+			Vector3f BoneRotationForward = {
+#pragma ignore warning(perf)
+				InPoseVector[Offset + BoneIdx * 6 + 0],
+#pragma ignore warning(perf)
+				InPoseVector[Offset + BoneIdx * 6 + 1],
+#pragma ignore warning(perf)
+				InPoseVector[Offset + BoneIdx * 6 + 2]
+			};
+
+			Vector3f BoneRotationRight = {
+#pragma ignore warning(perf)
+				InPoseVector[Offset + BoneIdx * 6 + 3],
+#pragma ignore warning(perf)
+				InPoseVector[Offset + BoneIdx * 6 + 4],
+#pragma ignore warning(perf)
+				InPoseVector[Offset + BoneIdx * 6 + 5]
+			};
+
+			Vector3f BoneRotationUp = Vector3fNormalizeSafe(Vector3fCross(BoneRotationForward, BoneRotationRight), UE_SMALL_NUMBER, DefaultUp);
+			BoneRotationRight = Vector3fNormalizeSafe(Vector3fCross(BoneRotationUp, BoneRotationForward), UE_SMALL_NUMBER, DefaultRight);
+			BoneRotationForward = Vector3fNormalizeSafe(BoneRotationForward, UE_SMALL_NUMBER, DefaultUp);
+
+			Quat4fSave(OutBoneRotations, BoneRotationIdx, Quat4fFromBasis(BoneRotationForward, BoneRotationRight, BoneRotationUp));
+		}
 	}
 }
