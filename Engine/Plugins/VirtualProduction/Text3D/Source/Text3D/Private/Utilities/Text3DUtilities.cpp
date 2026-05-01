@@ -138,8 +138,14 @@ bool UE::Text3D::Utilities::Font::GetFontStyle(const UFont* InFont, EText3DFontS
 		{
 			const TArray<uint8> Data = FaceData->GetData();
 
-			FT_Face FreeTypeFace;
-			FT_New_Memory_Face(FText3DModule::GetFreeTypeLibrary(), Data.GetData(), Data.Num(), 0, &FreeTypeFace);
+			FT_Face FreeTypeFace = nullptr;
+			const FT_Error Error = FT_New_Memory_Face(FText3DModule::GetFreeTypeLibrary(), Data.GetData(), Data.Num(), 0, &FreeTypeFace);
+			if (Error)
+			{
+				// We assume the face is null if the function errored
+				ensureAlwaysMsgf(FreeTypeFace == nullptr, TEXT("FT_New_Memory_Face failed but also returned a non-null FT_Face. This is unexpected and may leak memory!"));
+				FreeTypeFace = nullptr;
+			}
 
 			if (FreeTypeFace)
 			{
