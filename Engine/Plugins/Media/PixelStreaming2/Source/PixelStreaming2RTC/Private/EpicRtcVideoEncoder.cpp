@@ -41,18 +41,6 @@ namespace UE::PixelStreaming2
 		{
 			DelegateHandle = Delegates->OnEncoderDebugDumpFrameChanged.AddRaw(this, &TEpicRtcVideoEncoder<TVideoResource>::OnEncoderDebugDumpFrameChanged);
 		}
-
-		FUtf8String EncoderLocation = "Unknown";
-		if constexpr (std::is_same_v<TVideoResource, FVideoResourceRHI>)
-		{
-			EncoderLocation = "GPU";
-		}
-		else if constexpr (std::is_same_v<TVideoResource, FVideoResourceCPU>)
-		{
-			EncoderLocation = "CPU";
-		}
-
-		Name = FUtf8String::Printf("PixelStreamingVideoEncoder(%ls)(%s)", *ToString(CodecInfo->GetCodec()), *EncoderLocation);
 	}
 
 	template <std::derived_from<FVideoResource> TVideoResource>
@@ -77,7 +65,22 @@ namespace UE::PixelStreaming2
 	template <std::derived_from<FVideoResource> TVideoResource>
 	EpicRtcStringView TEpicRtcVideoEncoder<TVideoResource>::GetName() const
 	{
-		return ToEpicRtcStringView(Name);
+		static FUtf8String Utf8ImplementationString = [this]() {
+			FString EncoderLocation = TEXT("Unknown");
+			if constexpr (std::is_same_v<TVideoResource, FVideoResourceRHI>)
+			{
+				EncoderLocation = TEXT("GPU");
+			}
+			else if constexpr (std::is_same_v<TVideoResource, FVideoResourceCPU>)
+			{
+				EncoderLocation = TEXT("CPU");
+			}
+
+			FString ImplementationString = FString::Printf(TEXT("PixelStreamingVideoEncoder(%s)(%s)"), *ToString(CodecInfo->GetCodec()), *EncoderLocation);
+			return FUtf8String(ImplementationString);
+		}();
+
+		return ToEpicRtcStringView(Utf8ImplementationString);
 	}
 
 	template <std::derived_from<FVideoResource> TVideoResource>
