@@ -2,7 +2,6 @@
 
 #include "NiagaraToolset_Info.h"
 #include "NiagaraExternalSystemEditorUtilities.h"
-#include "NiagaraToolsetsSettings.h"
 
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "JsonObjectConverter.h"
@@ -46,20 +45,6 @@ FString UNiagaraToolset_Info::UEnum_Info(UEnum* Enum)
 	}
 
 	return TEXT("{}");
-}
-
-
-TArray<FNiagaraToolsetAssetDiscoveryGroup> UNiagaraToolset_Info::GetAssetDiscoveryInfo()
-{
-	TArray<FNiagaraToolsetAssetDiscoveryGroup> Groups;
-	
-	const UNiagaraToolsetsSettings* Settings = GetDefault<UNiagaraToolsetsSettings>();
-	if(Settings)
-	{
-		return Settings->AssetDiscoveryGroups;
-	}
-
-	return TArray<FNiagaraToolsetAssetDiscoveryGroup>();
 }
 
 

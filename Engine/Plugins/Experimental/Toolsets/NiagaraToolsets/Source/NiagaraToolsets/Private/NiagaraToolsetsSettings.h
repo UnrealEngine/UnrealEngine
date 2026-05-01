@@ -4,7 +4,7 @@
 
 #include "Engine/DeveloperSettings.h"
 #include "NiagaraToolsetsCommon.h"
-#include "NiagaraToolset_Info.h"
+#include "NiagaraToolset_Assets.h"
 
 #include "NiagaraToolsetsSettings.generated.h"
 
