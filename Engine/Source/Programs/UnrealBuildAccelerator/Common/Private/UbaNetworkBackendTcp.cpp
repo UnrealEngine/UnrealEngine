@@ -569,15 +569,20 @@ namespace uba
 			return logger.Error(TC("setsockopt SO_REUSEADDR failed (error: %s)"), LastErrorToText(WSAGetLastError()).data);
 
 		// Setup the TCP listening socket
-		res = SocketBind(listenSocket, result->ai_addr, (socklen_t)result->ai_addrlen);
 
-		if (res == SOCKET_ERROR)
+		u32 retryCount = 0;
+		while (true)
 		{
+			res = SocketBind(listenSocket, result->ai_addr, (socklen_t)result->ai_addrlen);
+			if (res != SOCKET_ERROR)
+				break;
 			int lastError = WSAGetLastError();
 			if (lastError != WSAEADDRINUSE)
 				return logger.Error(TC("bind %s:%hu failed (%s)"), entry.ip.data, entry.port, LastErrorToText(lastError).data);
-			logger.Info(TC("bind %s:%hu failed because address/port is in use. Some other process is already using this address/port"), entry.ip.data, entry.port);
-			return false;
+			if (retryCount == 5)
+				return logger.Info(TC("bind %s:%hu failed because address/port is in use. Some other process is already using this address/port (retried %u times)"), entry.ip.data, entry.port, retryCount).ToFalse();
+			++retryCount;
+			Sleep(retryCount*50);
 		}
 
 		entry.addr = *(sockaddr_in*)result->ai_addr;

@@ -669,8 +669,10 @@ namespace uba::ParkingLot::Private
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	#if !UBA_STUB_BUILD
 	#pragma warning(push)
 	#pragma warning(disable:4324) // structure was padded due to alignment specifier
+	#endif
 
 	struct alignas(CacheLineSize) Thread final
 	{
@@ -700,7 +702,9 @@ namespace uba::ParkingLot::Private
 		Thread& operator=(const Thread&) = delete;
 	};
 
+	#if !UBA_STUB_BUILD
 	#pragma warning(pop)
+	#endif
 
 	class ThreadLocalData
 	{
@@ -841,8 +845,10 @@ namespace uba::ParkingLot::Private
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	#if !UBA_STUB_BUILD
 	#pragma warning(push)
 	#pragma warning(disable:4200) // nonstandard extension used: zero-length array in struct/union
+	#endif
 
 	class Table final
 	{
@@ -879,7 +885,9 @@ namespace uba::ParkingLot::Private
 		std::atomic<Bucket*> buckets[0];
 	};
 
+	#if !UBA_STUB_BUILD
 	#pragma warning(pop)
+	#endif
 
 	Bucket& Table::FindOrCreateBucket(const void* address, DynamicUniqueLock<WordMutex>& outLock)
 	{
