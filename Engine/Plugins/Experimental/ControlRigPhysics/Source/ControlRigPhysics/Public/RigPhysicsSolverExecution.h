@@ -51,6 +51,25 @@ struct FRigUnit_AddPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 	FRigPhysicsSimulationSpaceSettings SimulationSpaceSettings;
 };
 
+// Indicates whether the component exists and is a Physics Solver
+USTRUCT(meta=(DisplayName="Get Physics Solver Exists", Keywords="Query,Simulation"))
+struct FRigUnit_GetPhysicsSolverExists : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The component key to check
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigPhysicsSolverComponent::GetDefaultName());
+
+	// Whether the component exists and is a Physics Solver
+	UPROPERTY(meta = (Output))
+	bool bExists = false;
+};
+
 /**
 * Instantiates all the objects in the physics world. Some properties can't be modified after this happens.
 * Note that it will happen automatically during the first simulation step if it hasn't been explicitly

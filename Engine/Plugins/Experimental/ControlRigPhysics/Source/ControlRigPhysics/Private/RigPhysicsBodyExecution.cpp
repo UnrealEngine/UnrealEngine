@@ -53,6 +53,17 @@ FRigUnit_AddPhysicsBody_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_GetPhysicsBodyExists_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	bExists = Cast<FRigPhysicsBodyComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)) != nullptr;
+}
+
+//======================================================================================================================
 FRigUnit_HierarchyAutoCalculateCollision_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();

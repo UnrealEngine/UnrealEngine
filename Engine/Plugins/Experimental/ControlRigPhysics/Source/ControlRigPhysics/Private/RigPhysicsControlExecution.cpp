@@ -55,6 +55,17 @@ FRigUnit_AddPhysicsControl_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_GetPhysicsControlExists_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	bExists = Cast<FRigPhysicsControlComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsControlComponentKey)) != nullptr;
+}
+
+//======================================================================================================================
 FRigUnit_HierarchySetControlEnabled_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();

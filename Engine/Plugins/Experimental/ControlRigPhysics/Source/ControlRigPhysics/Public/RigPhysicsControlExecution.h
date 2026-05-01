@@ -67,6 +67,25 @@ struct FRigUnit_AddPhysicsControl : public FRigUnit_PhysicsBaseMutable
 	//FName Set;
 };
 
+// Indicates whether the component exists and is a Physics Control
+USTRUCT(meta=(DisplayName="Get Physics Control Exists", Keywords="Query,Control"))
+struct FRigUnit_GetPhysicsControlExists : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The component key to check
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsControlComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigPhysicsControlComponent::GetDefaultName());
+
+	// Whether the component exists and is a Physics Control
+	UPROPERTY(meta = (Output))
+	bool bExists = false;
+};
+
 // Sets whether a control is enabled
 USTRUCT(meta = (DisplayName = "Set Physics Control Enabled", Varying))
 struct FRigUnit_HierarchySetControlEnabled : public FRigUnit_PhysicsBaseMutable
