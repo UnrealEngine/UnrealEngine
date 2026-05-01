@@ -24,7 +24,7 @@
 
 static TAutoConsoleVariable<int32> CVarVertexSnappingUseSkinnedPositions(
 	TEXT("Editor.VertexSnapping.UseSkinnedPositions"),
-	0,
+	1,
 	TEXT("When enabled (1), vertex snapping on skeletal meshes uses the current posed/deformed vertex positions.\n")
 	TEXT("When disabled (0, default), vertex snapping uses base pose (bind pose) vertex positions."),
 	ECVF_Default
