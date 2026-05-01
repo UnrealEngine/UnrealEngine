@@ -1427,6 +1427,43 @@ public:
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
     virtual bool CanBePredictsVarDataType() const override { return true; }
 
+    struct Key final
+    {
+        const FIntOrNegativeInfinity& _MinInclusive;
+        const FIntOrPositiveInfinity& _MaxInclusive;
+
+        friend bool operator==(const Key& Left, const Key& Right)
+        {
+            return
+                (Left._MinInclusive == Right._MinInclusive) && (Left._MaxInclusive == Right._MaxInclusive);
+        }
+
+        friend bool operator!=(const Key& Left, const Key& Right)
+        {
+            return
+                (Left._MinInclusive != Right._MinInclusive) || (Left._MaxInclusive != Right._MaxInclusive);
+        }
+
+        friend bool operator<(const Key& Left, const Key& Right)
+        {
+            if (Left._MinInclusive < Right._MinInclusive)
+            {
+                return true;
+            }
+            else if (Right._MinInclusive < Left._MinInclusive)
+            {
+                return false;
+            }
+
+            return Left._MaxInclusive < Right._MaxInclusive;
+        }
+    };
+
+    operator Key() const
+    {
+        return { _MinInclusive, _MaxInclusive };
+    }
+
 private:
     FIntOrNegativeInfinity _MinInclusive;
     FIntOrPositiveInfinity _MaxInclusive;
@@ -1466,6 +1503,43 @@ public:
 
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
     virtual bool CanBePredictsVarDataType() const override { return true; }
+
+    struct Key final
+    {
+        int64_t _MinRanking;
+        int64_t _MaxRanking;
+
+        friend bool operator==(const Key& Left, const Key& Right)
+        {
+            return
+                (Left._MinRanking == Right._MinRanking) && (Left._MaxRanking == Right._MaxRanking);
+        }
+
+        friend bool operator!=(const Key& Left, const Key& Right)
+        {
+            return
+                (Left._MinRanking != Right._MinRanking) || (Left._MaxRanking != Right._MaxRanking);
+        }
+
+        friend bool operator<(const Key& Left, const Key& Right)
+        {
+            if (Left._MinRanking < Right._MinRanking)
+            {
+                return true;
+            }
+            else if (Right._MinRanking < Left._MinRanking)
+            {
+                return false;
+            }
+
+            return Left._MaxRanking < Right._MaxRanking;
+        }
+    };
+
+    operator Key() const
+    {
+        return { _MinRanking, _MaxRanking };
+    }
 
 private:
     double _MinInclusive;
