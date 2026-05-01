@@ -606,7 +606,7 @@ namespace uba
 		cacheKey.push_back(TC('\x1f'));
 		cacheKey.append(applicationDir.data, applicationDir.count);
 
-		SCOPED_FUTEX_READ(m_lock, lock);
+		SCOPED_FUTEX_READ(m_lock, readLock);
 		auto it = m_map.find(cacheKey);
 		if (it != m_map.end())
 		{
@@ -615,14 +615,15 @@ namespace uba
 			out.Append(it->second.c_str(), u32(it->second.size()));
 			return true;
 		}
-		lock.Leave();
+		readLock.Leave();
 
 		int result = InternalSearchPathForFile(logger, out, file, workingDir, applicationDir);
 		if (result == -1)
 			return false; // don't cache hard errors
 
-		lock.Enter();
-		m_map.emplace(std::move(cacheKey), result == 1 ? out.ToString() : TString());
+		SCOPED_FUTEX(m_lock, writeLock);
+		if (m_map.find(cacheKey) == m_map.end())
+			m_map.emplace(std::move(cacheKey), result == 1 ? out.ToString() : TString());
 		return result == 1;
 	}
 
