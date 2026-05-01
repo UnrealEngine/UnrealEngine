@@ -1031,34 +1031,35 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 	{
 		check(bIsRayTracingEnabled);
 
-		if (!bRenderedFrame)
+		if (bRenderedFrame)
+		{
+#if !UE_BUILD_SHIPPING
+			if (bDumpUnreferencedAlwaysResidentGeometriesNextFrame)
+			{
+				bDumpUnreferencedAlwaysResidentGeometriesNextFrame = false;
+
+				DumpUnreferencedAlwaysResidentRayTracingGeometries();
+			}
+#endif // !UE_BUILD_SHIPPING
+
+			// TODO: swap instead of copying?
+			ReferenceBasedResidencyState->ReferencedGeometries = ReferencedGeometries;
+			ReferenceBasedResidencyState->ReferencedGeometryGroups = ReferencedGeometryGroups;
+			ReferenceBasedResidencyState->ReferencedGeometryGroupsForDynamicUpdate = ReferencedGeometryGroupsForDynamicUpdate;
+
+			ReferenceBasedResidencyTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+				[ReferenceBasedResidencyState = ReferenceBasedResidencyState.Get()]()
+				{
+					FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+					ReferenceBasedResidencyState->Update();
+				});
+		}
+		else
 		{
 			ensureMsgf(ReferencedGeometries.IsEmpty() && ReferencedGeometryGroups.IsEmpty() && ReferencedGeometryGroupsForDynamicUpdate.IsEmpty(),
 				TEXT("Unexpected entries in ReferencedGeometryHandles/ReferencedGeometryGroups/ReferencedGeometryGroupsForDynamicUpdate. ")
 				TEXT("Missing a call to PreRender() or didn't clear the arrays in the last frame?"));
-			return;
 		}
-
-#if !UE_BUILD_SHIPPING
-		if (bDumpUnreferencedAlwaysResidentGeometriesNextFrame)
-		{
-			bDumpUnreferencedAlwaysResidentGeometriesNextFrame = false;
-
-			DumpUnreferencedAlwaysResidentRayTracingGeometries();
-		}
-#endif // !UE_BUILD_SHIPPING
-
-		// TODO: swap instead of copying?
-		ReferenceBasedResidencyState->ReferencedGeometries = ReferencedGeometries;
-		ReferenceBasedResidencyState->ReferencedGeometryGroups = ReferencedGeometryGroups;
-		ReferenceBasedResidencyState->ReferencedGeometryGroupsForDynamicUpdate = ReferencedGeometryGroupsForDynamicUpdate;
-
-		ReferenceBasedResidencyTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
-			[ReferenceBasedResidencyState = ReferenceBasedResidencyState.Get()]()
-			{
-				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
-				ReferenceBasedResidencyState->Update();
-			});
 	}
 	else
 	{
