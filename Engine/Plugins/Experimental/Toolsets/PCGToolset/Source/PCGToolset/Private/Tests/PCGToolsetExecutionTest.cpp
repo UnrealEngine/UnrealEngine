@@ -156,7 +156,7 @@ void FPCGToolsetExecutionSpec::Define()
 			{
 				Result = UPCGToolset::ExecuteGraphInstance(Volume.Get());
 			});
-			if (!TestNotNull(TEXT("AsyncResult"), Result))
+			if (!TestNotNull(TEXT("AsyncResult"), Result) || !Result)
 			{
 				return;
 			}
@@ -201,7 +201,7 @@ void FPCGToolsetExecutionSpec::Define()
 			const bool bCompleted = (Result != nullptr) && ExecutionTestHelpers::WaitForAsyncResult(Result, World.Get());
 			GWarn = SavedGWarn;
 
-			if (!TestNotNull(TEXT("AsyncResult"), Result))
+			if (!TestNotNull(TEXT("AsyncResult"), Result) || !Result)
 			{
 				return;
 			}
@@ -226,7 +226,7 @@ void FPCGToolsetExecutionSpec::Define()
 			{
 				Result = UPCGToolset::ExecuteGraphInstance(nullptr);
 			});
-			if (!TestNotNull(TEXT("AsyncResult"), Result))
+			if (!TestNotNull(TEXT("AsyncResult"), Result) || !Result)
 			{
 				return;
 			}
