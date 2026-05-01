@@ -29,6 +29,19 @@ public:
 	FDisplayClusterProjectionVIOSOPolicyViewData(const TSharedRef<FDisplayClusterProjectionVIOSOLibrary, ESPMode::ThreadSafe>& InVIOSOLibrary, const FViosoPolicyConfiguration& InConfigData, IDisplayClusterViewport* InViewport, const int32 InContextNum);
 	virtual ~FDisplayClusterProjectionVIOSOPolicyViewData() = default;
 
+	FDisplayClusterProjectionVIOSOPolicyViewData(const FDisplayClusterProjectionVIOSOPolicyViewData& In)
+		: ViewLocation(In.ViewLocation)
+		, ViewRotation(In.ViewRotation)
+		, ProjectionMatrix(In.ProjectionMatrix)
+#if WITH_VIOSO_LIBRARY
+		, WarperInterface(In.WarperInterface)
+#endif
+		, RenderDevice(In.RenderDevice)
+		, bInitialized(In.bInitialized)
+		, UsedRenderTargetTexture(In.UsedRenderTargetTexture)
+		, ClippingPlanes(In.ClippingPlanes)
+	{ }
+	
 public:
 	bool IsWarperInterfaceValid();
 

@@ -148,6 +148,12 @@ public:
 	virtual bool IsRootActorExclusivelyLocked() const override;
 
 	virtual const float GetWorldToMeters() const override;
+
+	virtual int32 GetViewPerViewportAmount() const override
+	{
+		return RenderFrameSettings.GetViewPerViewportAmount();
+	}
+
 	// ~~END IDisplayClusterViewportConfiguration
 
 public:
