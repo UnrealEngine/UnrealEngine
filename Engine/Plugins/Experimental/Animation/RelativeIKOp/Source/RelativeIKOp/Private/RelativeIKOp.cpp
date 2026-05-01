@@ -2,12 +2,14 @@
 
 #include "RelativeIKOp.h"
 
+#include "BonePose.h"
 #include "IKRigDebugRendering.h"
 #include "PhysicsBodyHelpers.h"
 #include "RelativeBodyAnimNotifies.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
@@ -351,7 +353,88 @@ void FRelativeIKCacheNotifyData::UpdateCachePropNotifyInfo(URelativePropsBakeAni
 	}
 }
 
-TConstArrayView<FVector3f> FRelativeIKCacheNotifyData::ApplyTemporalSmoothing(float Time, float SampleRate, int32 SmoothRadius, int32 NumSamples, int32 NumBodies, const TArray<FVector3f>& PairLocalVerts)
+void FRelativeIKCacheNotifyData::SampleCompSpacePose(TArray<FTransform>& OutPose, const FBoneContainer& BoneContainer, const FReferenceSkeleton& RefSkel, double Time)
+{
+	FCompactPose CompactPose;
+	FBlendedCurve Curves;
+	UE::Anim::FStackAttributeContainer Attributes;
+	FAnimationPoseData PoseData(CompactPose, Curves, Attributes);
+	CompactPose.SetBoneContainer(&BoneContainer);
+	Curves.InitFrom(BoneContainer);
+
+	CacheSourceAnimSequence->GetAnimationPose(PoseData, FAnimExtractContext(Time, false));
+	PoseData.GetPose().CopyBonesTo(OutPose);
+
+	// Local → component space, parents guaranteed before children
+	for (int32 BoneIdx = 0; BoneIdx < OutPose.Num(); ++BoneIdx)
+	{
+		const int32 ParentIdx = RefSkel.GetParentIndex(BoneIdx);
+		if (ParentIdx != INDEX_NONE)
+		{
+			OutPose[BoneIdx] = OutPose[BoneIdx] * OutPose[ParentIdx];
+		}
+	}
+}
+
+void FRelativeIKCacheNotifyData::ComputePairBoneSpeeds(TArray<double>& OutFrameSpeeds, float Time, float SampleRate, int32 NumSamples, const TArray<FName>& PairBones)
+{
+	int32 NumBodyPairs = PairBones.Num();
+	OutFrameSpeeds.SetNumZeroed(NumBodyPairs);
+
+	if (!CacheSourceAnimSequence || PairBones.IsEmpty() || NumSamples <= 0)
+	{
+		return;
+	}
+
+	const USkeleton* Skel = CacheSourceAnimSequence->GetSkeleton();
+	if (!Skel)
+	{
+		return;
+	}
+
+	const FReferenceSkeleton& RefSkel = Skel->GetReferenceSkeleton();
+	const int32 NumBones = RefSkel.GetNum();
+	const float SeqLength = CacheSourceAnimSequence->GetPlayLength();
+	
+	const float dt = 1.0f / SampleRate;
+	const float TimeA = FMath::Clamp(Time - dt, 0.f, SeqLength);
+	const float TimeB = FMath::Clamp(Time + dt, 0.f, SeqLength);
+	const float ActualDt = FMath::Max(TimeB - TimeA, UE_SMALL_NUMBER);
+
+	// Same BoneContainer setup as PreviewPropOp
+	TArray<FBoneIndexType> BoneIndices;
+	BoneIndices.Reserve(NumBones);
+	for (FBoneIndexType BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+	{
+		BoneIndices.Add(BoneIdx);
+	}
+
+	FBoneContainer BoneContainer;
+	BoneContainer.InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *Skel);
+	BoneContainer.SetUseRAWData(false);
+
+	TArray<FTransform> PoseA;
+	TArray<FTransform> PoseB;
+	SampleCompSpacePose(PoseA, BoneContainer, RefSkel, TimeA);
+	SampleCompSpacePose(PoseB, BoneContainer, RefSkel, TimeB);
+
+	// Central-difference speed per vert-edge
+	for (int32 Idx = 0; Idx < PairBones.Num(); ++Idx)
+	{
+		const int32 BoneIdx = RefSkel.FindBoneIndex(PairBones[Idx]);
+		if (!PoseA.IsValidIndex(BoneIdx))
+		{
+			continue;
+		}
+		
+		const FVector PosA = PoseA[BoneIdx].GetLocation();
+		const FVector PosB = PoseB[BoneIdx].GetLocation();
+		
+		OutFrameSpeeds[Idx] = (PosB - PosA).Length() / ActualDt;
+	}
+}
+
+TConstArrayView<FVector3f> FRelativeIKCacheNotifyData::ApplyTemporalSmoothing(float Time, float SampleRate, int32 SmoothRadius, int32 NumSamples, int32 NumBodies, const TArray<FVector3f>& PairLocalVerts, const TArray<double>& PairBoneSpeeds)
 {
 	if (NumSamples <= 0)
 	{
@@ -359,6 +442,39 @@ TConstArrayView<FVector3f> FRelativeIKCacheNotifyData::ApplyTemporalSmoothing(fl
 	}
 	
 	int32 SampleIdx = FMath::Clamp(static_cast<int32>(Time * SampleRate), 0, NumSamples-1);
+	
+	// Adaptive smoothing is enabled
+	if (!PairBoneSpeeds.IsEmpty())
+	{
+		// TODO: Pretty dumb first-pass for adaptive smoothing (tune params, or improve in general)
+		// Should at least have pretty wide smoothing kernel on low-end
+		SmoothedPoints.SetNumUninitialized(NumBodies);
+		for (int BodyIdx = 0; BodyIdx < NumBodies; ++BodyIdx)
+		{
+			const int32 RadMax = 40;
+			const double VScale = 4.0;
+			double VRat = PairBoneSpeeds[BodyIdx] / VScale; 
+			
+			int32 Rad = static_cast<int32>(RadMax / (1.0 + VRat) + 0.5);
+			Rad = FMath::Clamp(Rad, 1, RadMax);
+			const int32 MinSmoothIdx = FMath::Max(SampleIdx - Rad, 0);
+			const int32 MaxSmoothIdx = FMath::Min(SampleIdx + Rad,NumSamples-1) ;
+			
+			SmoothedPoints[BodyIdx] = FVector3f::Zero();
+			float SumWeight = 0.0f;
+			for (int32 FrameIdx = MinSmoothIdx; FrameIdx <= MaxSmoothIdx; ++FrameIdx)
+			{
+				// Finite support Gaussian smoothing (could approximate w/ triangle or bake out smoothed data)
+				const float Sigma = 0.25f * static_cast<float>(Rad);
+				const float SmoothDist = static_cast<float>(FrameIdx) - Time * SampleRate;
+				const float SmoothWeight = FMath::Exp(-0.5f*(SmoothDist*SmoothDist) / (Sigma*Sigma));
+				SmoothedPoints[BodyIdx] += SmoothWeight * PairLocalVerts[NumBodies * FrameIdx + BodyIdx];
+				SumWeight += SmoothWeight;
+			}
+			SmoothedPoints[BodyIdx] /= SumWeight;
+		}
+		return SmoothedPoints;
+	}
 
 	// Testing temporal smoothing of local points
 	const int32 MinSmoothIdx = FMath::Max(SampleIdx - SmoothRadius, 0);
@@ -2087,13 +2203,24 @@ void FIKRetargetRelativeIKOp::LoadAttribsFromNotifyData()
 		int32 NumEdges = BodyNotify->bBodyPairsIsParentDominates.Num();
 		int32 NumVertEdges = BodyNotify->BodyPairs.Num();
 		
+		TArray<double> PairSpeeds;
 		int32 NumBodySamples = BodyNotify->NumSamples;
+		if (Settings.AdaptiveTemporalSmoothing)
+		{
+			CacheNotifyData.ComputePairBoneSpeeds(PairSpeeds,
+				CacheNotifyData.AnimSeqPlayHead,
+				CacheNotifyData.MeshSampleRate,
+				NumBodySamples,
+				BodyNotify->BodyPairs); 
+		}
+		
 		TConstArrayView<FVector3f> FramePointView = CacheNotifyData.ApplyTemporalSmoothing(
 			CacheNotifyData.AnimSeqPlayHead, 
 			CacheNotifyData.MeshSampleRate,
 			Settings.TemporalSmoothingRadius,
 			NumBodySamples, NumVertEdges,
-			BodyNotify->BodyPairsLocalReference);
+			BodyNotify->BodyPairsLocalReference,
+			PairSpeeds);
 		
 		// Setup "verts" in pair graph
 		VertNames.Reserve(2*NumBones);
@@ -2155,13 +2282,24 @@ void FIKRetargetRelativeIKOp::LoadAttribsFromNotifyData()
 		int32 NumEdges = PropNotify->bPropsPairsIsParentDominates.Num();
 		int32 NumVertEdges = PropNotify->PropsPairs.Num();
 		
+		TArray<double> PairSpeeds;
 		int32 NumPropSamples = PropNotify->NumSamples;
+		if (Settings.AdaptiveTemporalSmoothing)
+		{
+			CacheNotifyData.ComputePairBoneSpeeds(PairSpeeds,
+				CacheNotifyData.AnimSeqPlayHead,
+				CacheNotifyData.PropSampleRate,
+				NumPropSamples,
+				PropNotify->PropsPairs); 
+		}
+		
 		TConstArrayView<FVector3f> FramePointView = CacheNotifyData.ApplyTemporalSmoothing(
 			CacheNotifyData.AnimSeqPlayHead, 
 			CacheNotifyData.PropSampleRate,
 			Settings.TemporalSmoothingRadius,
 			NumPropSamples, NumVertEdges,
-			PropNotify->PropsPairsLocalReference);
+			PropNotify->PropsPairsLocalReference,
+			PairSpeeds);
 		
 		// Setup "verts" in pair graph
 		AttributeGraphData.Verts.Reserve(AttributeGraphData.Verts.Num()+NumPropBones);
