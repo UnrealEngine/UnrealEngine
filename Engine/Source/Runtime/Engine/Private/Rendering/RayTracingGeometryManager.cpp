@@ -1594,7 +1594,9 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 		StreamingRequest.bBuffersOnly = !bStreamBVH;
 		StreamingRequest.RequestBuffer = FIoBuffer(StreamableDataSize); // TODO: Use FIoBuffer::Wrap with preallocated memory
 
-		RegisteredGeometry.StreamableAsset->IssueRequest(StreamingRequest.Request, StreamingRequest.RequestBuffer, StreamingRequest.bBuffersOnly);
+		EAsyncIOPriorityAndFlags Priority = RegisteredGeometry.bAlwaysResident ? AIOP_Normal : AIOP_Low;
+
+		RegisteredGeometry.StreamableAsset->IssueRequest(StreamingRequest.Request, StreamingRequest.RequestBuffer, Priority, StreamingRequest.bBuffersOnly);
 
 		TotalStreamingSize += StreamingRequest.GeometrySize;
 	}
