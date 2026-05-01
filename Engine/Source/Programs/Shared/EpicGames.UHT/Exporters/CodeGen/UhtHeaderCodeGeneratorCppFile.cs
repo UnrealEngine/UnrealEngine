@@ -2036,22 +2036,22 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Write _exec_ wrapper that checks for native method implementation
 			if (isNoRollback)
 			{
-				builder.Append($"V_DEFINE_EXEC_NOROLLBACK({classObj.Namespace.FullSourceName}{classObj.SourceName}, {function.VerseName})\r\n");
+				builder.Append($"V_DEFINE_EXEC_NOROLLBACK({classObj.Namespace.FullSourceName}{classObj.NativeFunctionCallName}, {function.SourceName})\r\n");
 			}
 			else if (isCoroutine)
 			{
-				builder.Append($"V_DEFINE_EXEC_SUSPENDS({classObj.Namespace.FullSourceName}{classObj.SourceName}, {function.VerseName})\r\n");
+				builder.Append($"V_DEFINE_EXEC_SUSPENDS({classObj.Namespace.FullSourceName}{classObj.NativeFunctionCallName}, {function.SourceName})\r\n");
 			}
 			else
 			{
-				builder.Append($"V_DEFINE_EXEC({classObj.Namespace.FullSourceName}{classObj.SourceName}, {function.VerseName})\r\n");
+				builder.Append($"V_DEFINE_EXEC({classObj.Namespace.FullSourceName}{classObj.NativeFunctionCallName}, {function.SourceName})\r\n");
 			}
 
 			builder.Append("{\r\n");
-			builder.Append($"\tV_CALL_IMPL_NO_PRED({function.VerseName});\r\n");
+			builder.Append($"\tV_CALL_IMPL_NO_PRED({function.SourceName});\r\n");
 			builder.Append("}\r\n");
 
-			builder.Append($"V_DEFINE_IMPL_NO_PRED({classObj.Namespace.FullSourceName}{classObj.SourceName}, {function.VerseName})\r\n");
+			builder.Append($"V_DEFINE_IMPL_NO_PRED({classObj.Namespace.FullSourceName}{classObj.NativeFunctionCallName}, {function.SourceName})\r\n");
 			builder.Append("{\r\n");
 			// The bodies must differ based on the VM
 			builder.Append("#if WITH_VERSE_VM\r\n");
@@ -2098,7 +2098,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// V_NATIVE_BEGIN
 			{
 				builder.Append("\tV_NATIVE_BEGIN(");
-				builder.Append(classObj.SourceName);
+				builder.Append(classObj.NativeFunctionCallName);
 				builder.Append(", ");
 				builder.Append(isAlwaysOpen ? "true" : "false");
 				builder.Append(", V_COMMA_SEPARATED(");
@@ -2138,14 +2138,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					arguments = arguments[1..];
 					builder.Append("\t\t").AppendTokens(thisProperty.TypeTokens.FullDeclarationTokens).Append($" {thisProperty.SourceName};\r\n");
 				}
-				builder.Append("\t\tstruct\r\n");
-				builder.Append("\t\t{\r\n");
-				foreach (UhtType argument in arguments)
+				if (!arguments.IsEmpty)
 				{
-					UhtProperty property = (UhtProperty)argument;
-					builder.Append("\t\t\t").AppendTokens(property.TypeTokens.FullDeclarationTokens).Append($" {property.SourceName};\r\n");
+					builder.Append("\t\tstruct\r\n");
+					builder.Append("\t\t{\r\n");
+					foreach (UhtType argument in arguments)
+					{
+						UhtProperty property = (UhtProperty)argument;
+						builder.Append("\t\t\t").AppendTokens(property.TypeTokens.FullDeclarationTokens).Append($" {property.SourceName};\r\n");
+					}
+					builder.Append("\t\t};\r\n");
 				}
-				builder.Append("\t\t};\r\n");
 				if (returnProperty != null)
 				{
 					builder.Append("\t\t").AppendTokens(returnProperty.TypeTokens.FullDeclarationTokens).Append(" _RetVal;\r\n");

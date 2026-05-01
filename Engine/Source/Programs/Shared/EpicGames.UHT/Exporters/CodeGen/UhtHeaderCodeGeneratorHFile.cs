@@ -997,6 +997,22 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					usesLegacy ? "GENERATED_UCLASS_BODY" : null);
 			}
 
+			// For interfaces, the VINTERFACES macro generates nothing
+			if (classObj.VerseInterfacesLine != 0)
+			{
+				using UhtMacroCreator macro = new(builder, this, classObj.VerseInterfacesLine, VInterfacesMacroSuffix);
+				if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
+				{
+					if (classObj.FlattenedVerseInterfaces.Count > 0)
+					{
+						foreach (UhtClass verseInterface in classObj.FlattenedVerseInterfaces)
+						{
+							builder.Append($", public {verseInterface.FullyQualifiedSourceName} \\\r\n");
+						}
+					}
+				}
+			}
+
 			// For back compat we still need to forward declare the class here
 			AppendForwardDeclarationWithNamespace(builder, classObj);
 
@@ -1360,17 +1376,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNoRollback))
 					{
-						builder.Append("\tV_DECLARE_EXEC_NOROLLBACK(").Append(function.VerseName).Append("); \\\r\n");
+						builder.Append("\tV_DECLARE_EXEC_NOROLLBACK(").Append(function.SourceName).Append("); \\\r\n");
 					}
 					else if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends))
 					{
-						builder.Append("\tV_DECLARE_EXEC_SUSPENDS(").Append(function.VerseName).Append("); \\\r\n");
+						builder.Append("\tV_DECLARE_EXEC_SUSPENDS(").Append(function.SourceName).Append("); \\\r\n");
 					}
 					else
 					{
-						builder.Append("\tV_DECLARE_EXEC(").Append(function.VerseName).Append("); \\\r\n");
+						builder.Append("\tV_DECLARE_EXEC(").Append(function.SourceName).Append("); \\\r\n");
 					}
-					builder.Append("\tV_DECLARE_IMPL_NO_PRED(").Append(function.VerseName).Append("); \\\r\n");
+					builder.Append("\tV_DECLARE_IMPL_NO_PRED(").Append(function.SourceName).Append("); \\\r\n");
 				}
 			}
 			return builder;

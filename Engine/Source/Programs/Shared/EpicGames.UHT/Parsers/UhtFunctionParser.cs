@@ -520,7 +520,7 @@ namespace EpicGames.UHT.Parsers
 						ParseParameterList(topScope, function.GetPropertyParseOptions(false));
 
 						// If we are parsing a verse callable coroutine, then treat the first argument as the return value
-						if (firstArgIsReturnValue && function.Children.Count > 1)
+						if (firstArgIsReturnValue && function.Children.Count > 0)
 						{
 							UhtProperty firstProperty = (UhtProperty)function.Children[0];
 							function.Children.RemoveAt(0);

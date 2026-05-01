@@ -24,10 +24,10 @@ namespace EpicGames.UHT.Types
 		protected override string CppTypeText => "FVerseValue";
 
 		/// <inheritdoc/>
-		protected override string PGetMacroText => "PROPERTY";
+		protected override string PGetMacroText => "VERSEVALUE";
 
 		/// <inheritdoc/>
-		protected override UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.EngineClass;
+		protected override UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.None;
 
 		/// <inheritdoc/>
 		protected override string CodeGenParamsStruct => "FVerseValuePropertyParams";
@@ -60,6 +60,22 @@ namespace EpicGames.UHT.Types
 		public override void Write(UhtInputCacheWriter writer)
 		{
 			base.Write(writer);
+		}
+
+		/// <inheritdoc/>
+		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
+		{
+			switch (textType)
+			{
+				case UhtPropertyTextType.VerseMangledType:
+					builder.Append("any");
+					break;
+
+				default:
+					base.AppendText(builder, textType, isTemplateArgument);
+					break;
+			}
+			return builder;
 		}
 
 		/// <inheritdoc/>
