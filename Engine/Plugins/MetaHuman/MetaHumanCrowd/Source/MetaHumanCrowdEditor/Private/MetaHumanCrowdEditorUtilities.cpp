@@ -1237,11 +1237,36 @@ USkeletalMesh* ConstructMeshFromBundle(
 			TPolygonGroupAttributesConstRef<FName> SlotNames = Attrs.GetPolygonGroupMaterialSlotNames();
 
 			TArray<int32>& Remap = PerLODMaterialRemap[SelIdx];
-			Remap.SetNum(MD.PolygonGroups().Num());
+			Remap.Init(INDEX_NONE, MD.PolygonGroups().Num());
 
 			for (const FPolygonGroupID PGID : MD.PolygonGroups().GetElementIDs())
 			{
 				const FName SlotName = SlotNames.Get(PGID);
+
+				// Skip empty polygon groups. They produce no sections in the constructed mesh,
+				// so their slot doesn't need an entry in CompactedMaterials. Adding one
+				// regardless creates a phantom material slot with no sections referencing it.
+				//
+				// Skipping is compact-safe: orphan PGs may share their slot name with a
+				// non-empty PG (e.g. fitted outfits where the Chaos export creates one PG per
+				// source LOD per material, all with the same canonical slot name -- only the
+				// PG corresponding to this LOD has geometry). The non-empty PG will register
+				// the slot in CompactedMaterials; this empty one piggybacks on that entry via
+				// the SlotNameToCompactedIdx lookup below.
+				int32 NumPolys = 0;
+				for (const FPolygonID PolyID : MD.Polygons().GetElementIDs())
+				{
+					if (MD.GetPolygonPolygonGroup(PolyID) == PGID)
+					{
+						++NumPolys;
+						break;
+					}
+				}
+				if (NumPolys == 0)
+				{
+					// Leave Remap at INDEX_NONE; no section references this PG.
+					continue;
+				}
 
 				if (const int32* ExistingCompactedIdx = SlotNameToCompactedIdx.Find(SlotName))
 				{
@@ -1380,7 +1405,16 @@ USkeletalMesh* ConstructMeshFromBundle(
 
 						if (PerLODMaterialRemap.IsValidIndex(LODIndex) && PerLODMaterialRemap[LODIndex].IsValidIndex(SectionMatIdx))
 						{
-							RemappedIdx = PerLODMaterialRemap[LODIndex][SectionMatIdx];
+							const int32 LookedUp = PerLODMaterialRemap[LODIndex][SectionMatIdx];
+							// Step 5b-remap stores INDEX_NONE for empty PGs (skipped from
+							// CompactedMaterials). A section pointing at such a PG would mean
+							// the build produced a section for a PG with zero polygons, which
+							// shouldn't happen -- fall back to identity if it does, so we
+							// don't write -1 into LODMaterialMap.
+							if (LookedUp != INDEX_NONE)
+							{
+								RemappedIdx = LookedUp;
+							}
 						}
 
 						LODInfo->LODMaterialMap[SectionIndex] = RemappedIdx;

@@ -20,6 +20,7 @@ UMetaHumanMassUpdateCustomDataProcessor::UMetaHumanMassUpdateCustomDataProcessor
 	ExecutionFlags = (int32)(EProcessorExecutionFlags::Client | EProcessorExecutionFlags::Standalone);
 
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::Representation;
+	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::VisualizationProcessing);
 	// ExecuteBefore so we read correct PrevLODSig.
 	ExecutionOrder.ExecuteBefore.Add(TEXT("MassUpdateInstancedSkinnedMeshProcessor"));
 	bRequiresGameThreadExecution = true;

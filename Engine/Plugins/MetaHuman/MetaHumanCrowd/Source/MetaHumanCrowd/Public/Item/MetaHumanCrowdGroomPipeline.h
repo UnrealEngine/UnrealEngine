@@ -46,9 +46,18 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
 
-	/** Per-slot ISKM material and custom data for instanced meshes. */
+	/** Per-slot ISKM material binding for instanced meshes. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TMap<FName, FMetaHumanCrowdInstancedMeshMaterialData> InstancedMaterialData;
+	TMap<FName, TObjectPtr<UMaterialInterface>> InstancedMaterialData;
+
+	/**
+	 * ISKM-wide per-instance custom data float buffer.
+	 *
+	 * Sized once during assembly to fit every slot's authored offsets. Slots write into this via
+	 * absolute CustomDataOffset values that must not overlap across slots on the same ISKM.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TArray<float> InstancedMeshCustomDataFloats;
 };
 
 UCLASS()

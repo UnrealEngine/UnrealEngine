@@ -225,4 +225,101 @@ namespace UE::MetaHuman::MaterialUtils
 		}
 		return MaxOffset + 1;
 	}
+
+	int32 ComputeISKMCustomDataSize(
+		const TMap<FName, FMetaHumanCrowdOutfitInstancedMaterial>& InInstancedComponentOverrideMaterials)
+	{
+		int32 MaxSize = 0;
+		for (const TPair<FName, FMetaHumanCrowdOutfitInstancedMaterial>& SlotPair : InInstancedComponentOverrideMaterials)
+		{
+			MaxSize = FMath::Max(MaxSize, ComputeCustomDataSize(SlotPair.Value.InstanceParameterNameToCustomDataFormat));
+		}
+		return MaxSize;
+	}
+
+	bool ValidateNoOverlappingCustomDataOffsets(
+		const TMap<FName, FMetaHumanCrowdOutfitInstancedMaterial>& InInstancedComponentOverrideMaterials,
+		TConstArrayView<FName> InMeshSlotNames,
+		const FString& InContextForLogging)
+	{
+		// Collect (Offset, NumFloats, OwnerSlot, OwnerParameter) tuples for every parameter on
+		// every slot, then sort by offset and walk for overlaps. Sorting beats N^2 across all
+		// slot/parameter pairs and the data is small (one entry per material parameter total).
+		//
+		// Restrict to slots actually present on the mesh being assembled. The source outfit's
+		// InstancedComponentOverrideMaterials is authored against the full slot set, but a fitted
+		// mesh may only carry a subset of slots. Two such never-co-occurring slots may 
+		// legitimately share a CustomDataOffset, so we must not flag them.
+		TSet<FName> MeshSlotNameSet;
+		MeshSlotNameSet.Reserve(InMeshSlotNames.Num());
+		for (const FName SlotName : InMeshSlotNames)
+		{
+			MeshSlotNameSet.Add(SlotName);
+		}
+
+		struct FRange
+		{
+			int32 Start = 0;
+			// exclusive
+			int32 End = 0;
+			FName SlotName;
+			FName ParameterName;
+		};
+
+		TArray<FRange> Ranges;
+		for (const TPair<FName, FMetaHumanCrowdOutfitInstancedMaterial>& SlotPair : InInstancedComponentOverrideMaterials)
+		{
+			const FName SlotName = SlotPair.Key;
+			if (!MeshSlotNameSet.Contains(SlotName))
+			{
+				// Slot isn't on the mesh being assembled, so any offset it authors can't collide
+				// with offsets that are on this mesh.
+				continue;
+			}
+			for (const TPair<FName, FMetaHumanCrowdOutfitCustomDataFormat>& FormatPair : SlotPair.Value.InstanceParameterNameToCustomDataFormat)
+			{
+				const FMetaHumanCrowdOutfitCustomDataFormat& Format = FormatPair.Value;
+				if (Format.CustomDataOffset == INDEX_NONE)
+				{
+					continue;
+				}
+
+				int32 NumFloats = 1;
+				if (Format.bUseChannelR || Format.bUseChannelG || Format.bUseChannelB || Format.bUseChannelA)
+				{
+					NumFloats = (int32)Format.bUseChannelR + (int32)Format.bUseChannelG
+						+ (int32)Format.bUseChannelB + (int32)Format.bUseChannelA;
+				}
+
+				FRange& Range = Ranges.AddDefaulted_GetRef();
+				Range.Start = Format.CustomDataOffset;
+				Range.End = Format.CustomDataOffset + NumFloats;
+				Range.SlotName = SlotName;
+				Range.ParameterName = FormatPair.Key;
+			}
+		}
+
+		Ranges.Sort([](const FRange& A, const FRange& B) { return A.Start < B.Start; });
+
+		bool bValid = true;
+		for (int32 Index = 1; Index < Ranges.Num(); ++Index)
+		{
+			const FRange& Prev = Ranges[Index - 1];
+			const FRange& Curr = Ranges[Index];
+			if (Curr.Start < Prev.End)
+			{
+				bValid = false;
+				UE_LOGFMT(LogMetaHumanCrowd, Warning,
+					"Crowd pipeline ({Context}) custom-data offsets overlap on a single ISKM: "
+					"slot '{SlotA}' parameter '{ParamA}' [{StartA}..{EndA}) collides with "
+					"slot '{SlotB}' parameter '{ParamB}' [{StartB}..{EndB}). "
+					"Per-instance custom data will be silently corrupted at runtime.",
+					InContextForLogging,
+					Prev.SlotName, Prev.ParameterName, Prev.Start, Prev.End,
+					Curr.SlotName, Curr.ParameterName, Curr.Start, Curr.End);
+			}
+		}
+
+		return bValid;
+	}
 } // namespace UE::MetaHuman::MaterialUtils

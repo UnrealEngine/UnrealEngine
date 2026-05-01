@@ -15,6 +15,8 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/SkinnedAsset.h"
+#include "Engine/SkinnedAssetCommon.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "MassLODTypes.h"
@@ -70,6 +72,42 @@ namespace UE::MetaHuman::Crowd::Debug
 			TSet<int32> CustomDataFloatWidths;
 
 			int32 ISKMCsWithCustomData = 0;
+		};
+
+		// Bucket key for the "material slots causing multiple ISKMCs" table. A material slot is
+		// owned by a particular mesh: two meshes with the same slot name are tracked separately,
+		// because the same FName on different assets is a different visual binding.
+		struct FMaterialSlotKey
+		{
+			FObjectKey MeshAsset;
+			FName SlotName = NAME_None;
+
+			bool operator==(const FMaterialSlotKey& Other) const
+			{
+				return MeshAsset == Other.MeshAsset && SlotName == Other.SlotName;
+			}
+
+			friend uint32 GetTypeHash(const FMaterialSlotKey& Key)
+			{
+				return HashCombine(GetTypeHash(Key.MeshAsset), GetTypeHash(Key.SlotName));
+			}
+		};
+
+		// Per-(mesh, slot) accumulation. EffectiveMaterials is the set of distinct materials seen
+		// across the ISKMCs sharing this mesh -- if it ends up >1, this slot is causing the mesh
+		// to fan out across multiple ISKMCs (because differing effective materials per instance
+		// can't share a single component). Mesh material is the asset's authored material at the
+		// slot (NOT a per-instance / per-component override) and is recorded once.
+		struct FMaterialSlotStats
+		{
+			// Per-slot dedup -- ensures each ISKMC contributes once even if seen via multiple
+			// infos or subsystems.
+			TSet<FObjectKey> UniqueComponents;
+			TSet<TWeakObjectPtr<UMaterialInterface>> EffectiveMaterials;
+			int32 Instances = 0;
+			TWeakObjectPtr<UMaterialInterface> MeshMaterial;
+			FString MeshName;
+			FString SlotNameString;
 		};
 
 		FName ClassifyRole(UMassRepresentationSubsystem& Subsystem, FSkinnedMeshInstanceVisualizationDescHandle Handle, int32 MeshIndex)
@@ -170,6 +208,7 @@ namespace UE::MetaHuman::Crowd::Debug
 			UMassRepresentationSubsystem& Subsystem,
 			const FConvexVolume* Frustum,
 			TMap<FBucketKey, FBucketStats>& InOutBuckets,
+			TMap<FMaterialSlotKey, FMaterialSlotStats>& InOutMaterialSlotStats,
 			int32& InOutTotalUniqueISKMCs,
 			int32& InOutTotalInstances,
 			int32& InOutTotalInFrustum,
@@ -263,6 +302,46 @@ namespace UE::MetaHuman::Crowd::Debug
 						{
 							++InOutTotalISKMCsWithCustomData;
 						}
+
+						// Per-(mesh, slot) accumulation. Done under the globally-visited gate so
+						// each ISKMC contributes exactly once across all subsystems/infos. For each
+						// material slot on the component's asset we record the *effective* material
+						// (Component->GetMaterial resolves through OverrideMaterials, falling back
+						// to the asset's slot material). When a single mesh ends up with multiple
+						// effective materials at the same slot across different ISKMCs, that's the
+						// signal the slot is causing the mesh to be split across components.
+						if (USkinnedAsset* Asset = Component->GetSkinnedAsset())
+						{
+							const TArray<FSkeletalMaterial>& AssetMaterials = Asset->GetMaterials();
+							const int32 ComponentInstanceCount = Component->GetInstanceCount();
+							for (int32 SlotIndex = 0; SlotIndex < AssetMaterials.Num(); ++SlotIndex)
+							{
+								const FSkeletalMaterial& AssetSlot = AssetMaterials[SlotIndex];
+
+								FMaterialSlotKey SlotKey;
+								SlotKey.MeshAsset = FObjectKey(Asset);
+								SlotKey.SlotName = AssetSlot.MaterialSlotName;
+
+								FMaterialSlotStats& SlotStats = InOutMaterialSlotStats.FindOrAdd(SlotKey);
+								if (SlotStats.UniqueComponents.IsEmpty())
+								{
+									// Record one-time per-slot identity from the asset, not the
+									// per-component override, so the table reports the mesh's
+									// authored material regardless of which ISKMC we hit first.
+									SlotStats.MeshMaterial = AssetSlot.MaterialInterface;
+									SlotStats.MeshName = Asset->GetName();
+									SlotStats.SlotNameString = AssetSlot.MaterialSlotName.ToString();
+								}
+
+								bool bAlreadyInSlot = false;
+								SlotStats.UniqueComponents.Add(ComponentKey, &bAlreadyInSlot);
+								if (!bAlreadyInSlot)
+								{
+									SlotStats.Instances += ComponentInstanceCount;
+									SlotStats.EffectiveMaterials.Add(Component->GetMaterial(SlotIndex));
+								}
+							}
+						}
 					}
 				}
 			}
@@ -309,6 +388,11 @@ namespace UE::MetaHuman::Crowd::Debug
 		//
 		// This aggregates the data only when necessary to fit it on the screen.
 		constexpr int32 MaxRowsPerRole = 8;
+
+		// Cap on rows in the "material slots causing multiple ISKMCs" table. We only show the
+		// worst offenders -- anything beyond this is truncated rather than aggregated, since
+		// aggregating distinct (mesh, slot) pairs wouldn't yield a meaningful row.
+		constexpr int32 MaxMaterialSlotRows = 8;
 
 		// One row in the rendered table. Either a single per-bone-count bucket (when the role
 		// fits under MaxRowsPerRole) or a merged slice of consecutive bone-count buckets.
@@ -463,6 +547,7 @@ namespace UE::MetaHuman::Crowd::Debug
 		// Walk every subsystem once. Bucket stats are subsystem-agnostic by design -- shared
 		// ISKMCs across subsystems are deduped via GloballyVisitedComponents on the totals side.
 		TMap<FBucketKey, FBucketStats> Buckets;
+		TMap<FMaterialSlotKey, FMaterialSlotStats> MaterialSlotStats;
 		int32 TotalAppearances = 0;
 		int32 TotalUniqueISKMCs = 0;
 		int32 TotalInstances = 0;
@@ -484,7 +569,7 @@ namespace UE::MetaHuman::Crowd::Debug
 				TotalAppearances += Infos.Num();
 			}
 
-			GatherSubsystemStats(*Subsystem, FrustumPtr, Buckets, TotalUniqueISKMCs, TotalInstances, TotalInFrustum, TotalISKMCsWithCustomData, GloballyVisitedComponents);
+			GatherSubsystemStats(*Subsystem, FrustumPtr, Buckets, MaterialSlotStats, TotalUniqueISKMCs, TotalInstances, TotalInFrustum, TotalISKMCsWithCustomData, GloballyVisitedComponents);
 		}
 
 		// Top totals block. HAlign(Fill) before every Text so its slot in the vertical stack takes
@@ -634,6 +719,123 @@ namespace UE::MetaHuman::Crowd::Debug
 		SlateIM::EndTableBody();
 		SlateIM::EndTable();
 		SlateIM::EndScrollBox();
+
+		// "Top material slots causing multiple ISKMCs" table.
+		//
+		// A slot causes splitting when the same (mesh, slot) pair has more than one effective
+		// material across the ISKMCs sharing that mesh -- per-instance overrides at that slot
+		// can't be packed into one component, so the runtime fans out into multiple ISKMCs.
+		// Sort offenders by ISKMC count desc (more split = worse), tie-break by instance count
+		// desc, and truncate to MaxMaterialSlotRows.
+		struct FMaterialSlotRow
+		{
+			FString SlotName;
+			FString MeshMaterialName;
+			FString MeshName;
+			int32 ISKMCs = 0;
+			int32 Instances = 0;
+		};
+
+		TArray<FMaterialSlotRow> MaterialSlotRows;
+		MaterialSlotRows.Reserve(MaterialSlotStats.Num());
+		for (const TPair<FMaterialSlotKey, FMaterialSlotStats>& Pair : MaterialSlotStats)
+		{
+			const FMaterialSlotStats& Stats = Pair.Value;
+			if (Stats.EffectiveMaterials.Num() <= 1)
+			{
+				// Not split -- every ISKMC sharing this mesh resolved the same effective material
+				// at this slot, so the slot didn't force a fan-out. Skip.
+				continue;
+			}
+
+			FMaterialSlotRow& Row = MaterialSlotRows.AddDefaulted_GetRef();
+			Row.SlotName = Stats.SlotNameString;
+			Row.MeshName = Stats.MeshName;
+			if (UMaterialInterface* MeshMaterial = Stats.MeshMaterial.Get())
+			{
+				Row.MeshMaterialName = MeshMaterial->GetName();
+			}
+			else
+			{
+				Row.MeshMaterialName = TEXT("(none)");
+			}
+			Row.ISKMCs = Stats.UniqueComponents.Num();
+			Row.Instances = Stats.Instances;
+		}
+
+		MaterialSlotRows.Sort([](const FMaterialSlotRow& A, const FMaterialSlotRow& B)
+			{
+				if (A.ISKMCs != B.ISKMCs)
+				{
+					return A.ISKMCs > B.ISKMCs;
+				}
+				if (A.Instances != B.Instances)
+				{
+					return A.Instances > B.Instances;
+				}
+				// Stable, deterministic ordering for equal counts so the table doesn't shuffle
+				// frame-to-frame on ties.
+				if (A.MeshName != B.MeshName)
+				{
+					return A.MeshName < B.MeshName;
+				}
+				return A.SlotName < B.SlotName;
+			});
+
+		if (MaterialSlotRows.Num() > MaxMaterialSlotRows)
+		{
+			MaterialSlotRows.SetNum(MaxMaterialSlotRows);
+		}
+
+		FillRowText(TEXT(""));
+		FillRowText(FString::Printf(TEXT("Top %d material slots causing multiple ISKMCs"), MaterialSlotRows.Num()));
+
+		if (MaterialSlotRows.IsEmpty())
+		{
+			SlateIM::Text(TEXT("(No material slots are forcing multiple ISKMCs)"));
+		}
+		else
+		{
+			SlateIM::BeginScrollBox(Orient_Vertical);
+			SlateIM::BeginTable();
+
+			SlateIM::BeginTableHeader();
+			SlateIM::InitialTableColumnWidth(160.f);
+			SlateIM::AddTableColumn(TEXT("Slot"), TEXT("Slot"));
+			SlateIM::InitialTableColumnWidth(180.f);
+			SlateIM::AddTableColumn(TEXT("MeshMaterial"), TEXT("Mesh material"));
+			SlateIM::InitialTableColumnWidth(180.f);
+			SlateIM::AddTableColumn(TEXT("Mesh"), TEXT("Mesh"));
+			SlateIM::InitialTableColumnWidth(80.f);
+			SlateIM::AddTableColumn(TEXT("ISKMCs"), TEXT("ISKMCs"));
+			SlateIM::InitialTableColumnWidth(90.f);
+			SlateIM::AddTableColumn(TEXT("Instances"), TEXT("Instances"));
+			SlateIM::EndTableHeader();
+
+			SlateIM::BeginTableBody();
+
+			for (const FMaterialSlotRow& Row : MaterialSlotRows)
+			{
+				SlateIM::NextTableCell();
+				SlateIM::Text(*Row.SlotName);
+
+				SlateIM::NextTableCell();
+				SlateIM::Text(*Row.MeshMaterialName);
+
+				SlateIM::NextTableCell();
+				SlateIM::Text(*Row.MeshName);
+
+				SlateIM::NextTableCell();
+				SlateIM::Text(*FString::Printf(TEXT("%d"), Row.ISKMCs));
+
+				SlateIM::NextTableCell();
+				SlateIM::Text(*FString::Printf(TEXT("%d"), Row.Instances));
+			}
+
+			SlateIM::EndTableBody();
+			SlateIM::EndTable();
+			SlateIM::EndScrollBox();
+		}
 	}
 
 	// Static instance owns the console-command registration for the lifetime of the module.
