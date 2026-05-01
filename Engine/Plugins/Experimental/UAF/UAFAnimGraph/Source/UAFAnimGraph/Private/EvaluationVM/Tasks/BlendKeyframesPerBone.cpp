@@ -697,7 +697,6 @@ void FAnimNextBlendKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluationVM&
 				// i.e. an attribute's weight is determined by the weight of its attached bone.
 				UE::Anim::Attributes::BlendAttributesPerBone(BaseAttributes, BlendAttributes, *BoneMaskWeights, OutputAttributes);
 
-
 				// 2. For each attribute that has a custom weight, i.e. one's that shouldn't be weighted by its attached bone, go and correct the blended value.
 				for (const FBlendProfileStandaloneCachedData::FMaskedAttributeWeight& MaskedAttribute : *AttributeMaskWeights)
 				{
@@ -705,9 +704,6 @@ void FAnimNextBlendKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluationVM&
 
 					for (int32 UniqueTypeIndex = 0; UniqueTypeIndex < UniqueTypes.Num(); ++UniqueTypeIndex)
 					{
-						const TConstArrayView<FAttributeId> AttributeKeys = OutputAttributes.GetKeys(UniqueTypeIndex);
-						const TConstArrayView<TWrappedAttribute<FAnimStackAllocator>> AttributeValues = OutputAttributes.GetValues(UniqueTypeIndex);
-
 						const TWeakObjectPtr<UScriptStruct> AttributeType = UniqueTypes[UniqueTypeIndex];
 						const IAttributeBlendOperator* Operator = UE::Anim::AttributeTypes::GetTypeOperator(AttributeType);
 
