@@ -244,27 +244,40 @@ FPCGMetadataAttributeDesc FPCGMetadataAttributeDesc::CreateFromProperty(const FP
 
 		if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(InProperty))
 		{
-			if (NumericProperty->IsFloatingPoint())
+			if (NumericProperty->IsA<FDoubleProperty>())
 			{
-				// As floating properties are mostly all double in UE, convert float to double attributes.
 				OutType = EPCGMetadataTypes::Double;
 			}
-			else if (NumericProperty->IsInteger())
+			else if (NumericProperty->IsA<FFloatProperty>())
 			{
-				// But for int32/int64 we can distinguish between the two. Everything of size 32 or less is will be an int32, 64bits integers will be int64.
-				if (NumericProperty->IsA<FInt64Property>() || NumericProperty->IsA<FUInt64Property>())
-				{
-					OutType = EPCGMetadataTypes::Integer64;
-				}
-				else
-				{
-					OutType = EPCGMetadataTypes::Integer32;
-				}
+				OutType = EPCGMetadataTypes::Float;
+			}
+			else if (NumericProperty->IsA<FInt64Property>() || NumericProperty->IsA<FUInt64Property>())
+			{
+				OutType = EPCGMetadataTypes::Integer64;
+			}
+			else if (NumericProperty->IsA<FIntProperty>() || NumericProperty->IsA<FUInt32Property>())
+			{
+				OutType = EPCGMetadataTypes::Integer32;
+			}
+			else
+			{
+				// @todo_pcg: In case of int16/int8 it doesn't work.
+				bValid = false;
 			}
 		}
 		else if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(InProperty))
 		{
-			OutType = EPCGMetadataTypes::Boolean;
+			// For Bool properties we have to be extra careful if they match packed properties, as it will not be readable as a bool exactly.
+			// @todo_pcg: Support those down the line
+			if (BoolProperty->IsNativeBool())
+			{
+				OutType = EPCGMetadataTypes::Boolean;
+			}
+			else
+			{
+				bValid = false;
+			}
 		}
 		else if (const FStrProperty* StringProperty = CastField<FStrProperty>(InProperty))
 		{

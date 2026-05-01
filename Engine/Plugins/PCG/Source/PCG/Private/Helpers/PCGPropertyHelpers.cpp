@@ -598,6 +598,7 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 				.InKeys = &PropertyAccessorKeys,
 				.OutAccessor = AttributeAccessor.Get(),
 				.OutKeys = &AttributeKeys,
+				.Flags = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible
 			};
 			
 			if (!PCGMetadataElementCommon::CopyFromAccessorToAccessor(Params))
