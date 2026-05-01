@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ToolsetRegistry/PythonTestRunner.h"
 
@@ -62,7 +62,7 @@ TValueOrError<void, FString> ValidatePythonStrings(
 
 TValueOrError<FString, FString> FPythonTestRunnerSearchOptions::BuildPythonCode() const
 {
-	
+
 	TFunction<TValueOrError<void, FString>()> Validators[] = {
 		[this]() -> auto
 		{
@@ -132,7 +132,7 @@ namespace UE::ToolsetRegistry
 	FString FPythonAutomationTest::GetBeautifiedTestName() const { return GetTestName(); }
 
 	uint32 FPythonAutomationTest::GetRequiredDeviceNum() const { return 1; }
-	
+
 	void FPythonAutomationTest::GetTests(
 		TArray<FString>& OutBeautifiedNames,
 		TArray <FString>& OutTestCommands) const
@@ -174,18 +174,21 @@ namespace UE::ToolsetRegistry
 	{
 		auto MaybeTestId = StartTestExecution(Parameters);
 		if (MaybeTestId.HasError())
-		{	
+		{
 			UE_LOGF(LogToolsetRegistry, Error, "%ls", *MaybeTestId.GetError());
 			return false;
 		}
 
-		AddCommand(
-			new FUntilCommand(
-				[This = AsShared(), TestId = MaybeTestId.StealValue()]() -> bool
-				{
-					return This->PollForTestCompletion(TestId);
-				},
-				TimeoutInSeconds));
+		if (!PollForTestCompletion(MaybeTestId.GetValue()))
+		{
+			AddCommand(
+				new FUntilCommand(
+					[This = AsShared(), TestId = MaybeTestId.StealValue()]() -> bool
+					{
+						return This->PollForTestCompletion(TestId);
+					},
+					TimeoutInSeconds));
+		}
 		return true;
 	}
 
@@ -210,7 +213,7 @@ namespace UE::ToolsetRegistry
 					"unittest_runner.discover_and_run_tests(\n"
 					"    search_options=%s,\n"
 					"    run_options=unittest_runner.TestRunOptions(\n"
-					"        use_automation_scheduler=True\n"
+					"        asynchronous=True\n"
 					"    )\n"
 					")\n"),
 				*MaybeSearchOptionsCode.GetValue()),
