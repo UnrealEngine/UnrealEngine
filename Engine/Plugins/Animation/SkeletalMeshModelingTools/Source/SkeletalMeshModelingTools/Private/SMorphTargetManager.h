@@ -86,9 +86,9 @@ protected:
 	bool CanRemove();
 	void DuplicateSelectedMorphTargets();
 	bool CanDuplicate();
-	void MirrorSelectedMorphTarget();
+	void MirrorSelectedMorphTargets();
 	bool CanMirror();
-	void FlipSelectedMorphTarget();
+	void FlipSelectedMorphTargets();
 	bool CanFlip();
 	void MergeSelectedMorphTargets();
 	bool CanMerge();
