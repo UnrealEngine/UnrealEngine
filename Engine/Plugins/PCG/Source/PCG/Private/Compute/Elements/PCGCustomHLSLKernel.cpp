@@ -225,18 +225,10 @@ namespace PCGCustomHLSLKernel
 	 *
 	 *  Properties already in AllocProps (written by user's HLSL) go straight to AppendPerElementBlock: the output
 	 *  buffer for those is always N-slot so no guard is needed. */
-	void AddPointProcessorPreamble(FName InInputLabel, FName InOutputLabel, int32 AllocProps, FString& OutPreamble)
+	void InitializeOutputDataPoint(FName InInputLabel, FName InOutputLabel, int32 AllocProps, FString& OutPreamble)
 	{
 		const FString InputLabel = InInputLabel.ToString();
 		const FString OutputLabel = InOutputLabel.ToString();
-
-		OutPreamble += FString::Format(TEXT(
-			"    if ({0}_IsPointRemoved({0}_DataIndex, ElementIndex))\n"
-			"    {\n"
-			"        {1}_RemovePoint({1}_DataIndex, ElementIndex);\n"
-			"        return;\n"
-			"    }\n"),
-			{ InputLabel, OutputLabel });
 
 		// CVR-eligible properties: guard each copy with the C++-supplied AllocatedNativePropertiesMask uniform.
 		FString CVRLines;
@@ -272,7 +264,7 @@ namespace PCGCustomHLSLKernel
 	}
 
 	/** Appends the attribute set processor preamble: copies all attributes to the output. */
-	void AddAttributeSetProcessorPreamble(FName InInputLabel, FName InOutputLabel, FString& OutPreamble)
+	void InitializeOutputDataAttributeSet(FName InInputLabel, FName InOutputLabel, FString& OutPreamble)
 	{
 		const FString InputLabel = InInputLabel.ToString();
 		const FString OutputLabel = InOutputLabel.ToString();
@@ -285,7 +277,7 @@ namespace PCGCustomHLSLKernel
 	}
 
 	/** Appends the texture processor preamble: copies the input texel to the output. */
-	void AddTextureProcessorPreamble(FName InInputLabel, FName InOutputLabel, FString& OutPreamble)
+	void InitializeOutputDataTexture(FName InInputLabel, FName InOutputLabel, FString& OutPreamble)
 	{
 		const FString InputLabel = InInputLabel.ToString();
 		const FString OutputLabel = InOutputLabel.ToString();
@@ -900,17 +892,28 @@ FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutCo
 			AddThreadInfoForPin(InputPin);
 			AddThreadInfoForPin(OutputPin);
 
-			if (CustomHLSLSettings->IsPointKernel() && OutputPin->PropertiesGPU.bAutoInitializeOutput)
+			if (CustomHLSLSettings->IsPointKernel())
 			{
-				PCGCustomHLSLKernel::AddPointProcessorPreamble(InputPin->Label, OutputPin->Label, PinToPropertiesWithSetters.FindRef(OutputPin->Label), KernelSpecificPreamble);
+				KernelSpecificPreamble += FString::Format(TEXT(
+					"    if ({0}_IsPointRemoved({0}_DataIndex, ElementIndex))\n"
+					"    {\n"
+					"        {1}_RemovePoint({1}_DataIndex, ElementIndex);\n"
+					"        return;\n"
+					"    }\n"),
+					{ InputPin->Label.ToString(), OutputPin->Label.ToString() });
+
+				if (OutputPin->PropertiesGPU.bAutoInitializeOutput)
+				{
+					PCGCustomHLSLKernel::InitializeOutputDataPoint(InputPin->Label, OutputPin->Label, PinToPropertiesWithSetters.FindRef(OutputPin->Label), KernelSpecificPreamble);
+				}
 			}
 			else if (CustomHLSLSettings->IsAttributeSetKernel() && OutputPin->PropertiesGPU.bAutoInitializeOutput)
 			{
-				PCGCustomHLSLKernel::AddAttributeSetProcessorPreamble(InputPin->Label, OutputPin->Label, KernelSpecificPreamble);
+				PCGCustomHLSLKernel::InitializeOutputDataAttributeSet(InputPin->Label, OutputPin->Label, KernelSpecificPreamble);
 			}
 			else if (CustomHLSLSettings->IsTextureKernel() && OutputPin->PropertiesGPU.bAutoInitializeOutput)
 			{
-				PCGCustomHLSLKernel::AddTextureProcessorPreamble(InputPin->Label, OutputPin->Label, KernelSpecificPreamble);
+				PCGCustomHLSLKernel::InitializeOutputDataTexture(InputPin->Label, OutputPin->Label, KernelSpecificPreamble);
 			}
 		}
 	}
