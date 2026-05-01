@@ -1941,6 +1941,8 @@ class FPakPlatformFile : public IPlatformFile
 		uint32 ReadOrder;
 		FGuid EncryptionKeyGuid;
 		int32 PakchunkIndex;
+		FPakMountOptions MountOptions;
+		bool bLoadIndex = true;
 	};
 	
 	/** Wrapped file */
