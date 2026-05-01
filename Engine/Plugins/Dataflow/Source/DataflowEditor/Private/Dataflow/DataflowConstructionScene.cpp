@@ -80,7 +80,10 @@ TArray<UDataflowRenderableTypeSettings*> FDataflowConstructionScene::GetRenderab
 		}
 		if (DebugMeshRenderSettings)
 		{
-			RenderSettingsArray.AddUnique(DebugMeshRenderSettings);
+			if (DynamicMeshComponents.Num() > 0)
+			{
+				RenderSettingsArray.AddUnique(DebugMeshRenderSettings);
+			}
 		}
 	}
 	return RenderSettingsArray;
