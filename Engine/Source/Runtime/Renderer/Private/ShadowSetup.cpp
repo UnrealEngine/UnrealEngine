@@ -467,7 +467,8 @@ TAutoConsoleVariable<bool> CVarCSMShadowDepthReuse(
 static TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseInterval(
 	TEXT("r.Shadow.CSMShadowDepthReuse.Interval"),
 	1,
-	TEXT("Interval for any given cascade to call RenderDepth if reuse is on.\n"),
+	TEXT("Interval for any given cascade to call RenderDepth if reuse is on.\n")
+	TEXT("< 0: After the first render, never recapture. The cascade keeps reusing its initial atlas indefinitely until this is set back to >= 1.\n"),
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseSeparateDynamic(
@@ -480,7 +481,8 @@ TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseSeparateDynamic(
 static TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseDynamicInterval(
 	TEXT("r.Shadow.CSMShadowDepthReuse.DynamicInterval"),
 	1,
-	TEXT("Interval for any dynamic-only cascade to call RenderDepth if reuse is on.\n"),
+	TEXT("Interval for any dynamic-only cascade to call RenderDepth if reuse is on.\n")
+	TEXT("< 0: After the first render, never recapture. The cascade keeps reusing its initial atlas indefinitely until this is set back to >= 1.\n"),
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseDynamicCascadeMask(
@@ -3319,6 +3321,14 @@ bool FProjectedShadowInfo::ShouldCSMRenderDepthThisFrame(
 	const int32 RawInterval = bIsDynamicOnly
 		? CVarCSMShadowDepthReuseDynamicInterval.GetValueOnRenderThread()
 		: CVarCSMShadowDepthReuseInterval.GetValueOnRenderThread();
+
+	// Negative interval = never recapture after the first render. Returning false here lets the
+	// caller's restore-and-return path keep reusing the initial atlas forever; on the very first
+	// frame (bHasEverRendered == false) the caller falls through and renders once, as desired.
+	if (RawInterval < 0)
+	{
+		return false;
+	}
 
 	const uint32 Interval = static_cast<uint32>(FMath::Max<int32>(RawInterval, 1));
 
