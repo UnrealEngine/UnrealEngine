@@ -762,7 +762,13 @@ bool UPCGTextureData::DispatchReadbackFromGPU()
 
 		if (!bUpdatedReadbackTextureResource)
 		{
-			Texture->UpdateResource();
+			// Only initialize the GPU resource if one does not already exist. Calling UpdateResource() on a texture with an existing GPU resource recreates
+			// it from platform data, destroying any GPU-rendered content that has not been downloaded back to CPU.
+			if (!Texture->GetResource())
+			{
+				Texture->UpdateResource();
+			}
+
 			bUpdatedReadbackTextureResource = true;
 		}
 
