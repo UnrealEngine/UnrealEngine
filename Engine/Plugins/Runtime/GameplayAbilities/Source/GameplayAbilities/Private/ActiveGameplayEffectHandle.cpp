@@ -5,28 +5,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ActiveGameplayEffectHandle)
 
-namespace
-{
-	static int32 GetNextActiveGEHandleID()
-	{
-		static int32 GHandleID = 0;
-		int32 NewHandleID = ++GHandleID;
-		if (GHandleID < 1)
-		{
-			GHandleID = 1;
-		}
-
-		return NewHandleID;
-	}
-}
-
-FActiveGameplayEffectHandle::FActiveGameplayEffectHandle(UAbilitySystemComponent* InOwningASC)
-	: WeakOwningASC(InOwningASC)
-	, Handle(GetNextActiveGEHandleID())
-	, bPassedFiltersAndWasExecuted(true)
-{
-}
-
 FActiveGameplayEffectHandle FActiveGameplayEffectHandle::GetInstantExecutedHandle()
 {
 	FActiveGameplayEffectHandle InstantGEHandle;
@@ -37,12 +15,17 @@ FActiveGameplayEffectHandle FActiveGameplayEffectHandle::GetInstantExecutedHandl
 
 FActiveGameplayEffectHandle FActiveGameplayEffectHandle::GenerateNewHandle(UAbilitySystemComponent* OwningComponent)
 {
-	return FActiveGameplayEffectHandle(OwningComponent);
+	ensureMsgf(OwningComponent, TEXT("%hs called with null OwningComponent"), __FUNCTION__);
+
+	FActiveGameplayEffectHandle Out;
+	Out.Init(OwningComponent, &UAbilitySystemComponent::NextActiveGameplayEffectHandleCounter);
+	Out.bPassedFiltersAndWasExecuted = true;
+	return Out;
 }
 
 UAbilitySystemComponent* FActiveGameplayEffectHandle::GetOwningAbilitySystemComponent() const
 {
-	if (UAbilitySystemComponent* OwningASC = WeakOwningASC.Get())
+	if (UAbilitySystemComponent* OwningASC = GetOwner())
 	{
 		// Check if this ActiveGE is still valid.  Note: This will fail if PendingRemove is true
 		if (const FActiveGameplayEffect* ActiveGE = OwningASC->GetActiveGameplayEffect(*this))

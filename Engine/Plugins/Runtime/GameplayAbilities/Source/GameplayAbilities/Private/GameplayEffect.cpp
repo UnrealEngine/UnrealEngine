@@ -2803,6 +2803,9 @@ void FActiveGameplayEffect::PreReplicatedRemove(const struct FActiveGameplayEffe
 
 void FActiveGameplayEffect::PostReplicatedAdd(const struct FActiveGameplayEffectsContainer &InArray)
 {
+	// FActiveGameplayEffectHandle's Owner is not replicated, so set it now.
+	Handle.SetOwner(InArray.Owner);
+
 	ensureMsgf(InArray.ScopedLockCount > 0, TEXT("%hs needs to be ScopeLocked.  Previously from UAbilitySystemComponent::PreNetReceive."), __func__);
 
 	const int32 PreAddIdx = this - InArray.GameplayEffects_Internal.GetData();

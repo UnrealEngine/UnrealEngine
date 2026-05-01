@@ -1998,6 +1998,15 @@ protected:
 private:
 	UE_API float PlayMontageInternal(UGameplayAbility* AnimatingAbility, FGameplayAbilityActivationInfo ActivationInfo, UAnimMontage* Montage, float InPlayRate, FName StartSectionName, float StartTimeSeconds, TFunctionRef<void(FGameplayAbilityRepAnimMontage&)> MutateRepAnimMontageFunction);
 
+	/**
+	 * Per-ASC monotonic counter used to generate FActiveGameplayEffectHandle values owned by this ASC.
+	 * Read/advanced only by FActiveGameplayEffectHandle.
+	 */
+	UPROPERTY(Transient)
+	uint32 NextActiveGameplayEffectHandleCounter = 0;
+
+	friend struct FActiveGameplayEffectHandle;
+
 protected:
 	/** Called before activation for LocalPredicted Ability to execute CharacterMovementComponent->FlushServerMoves 
 	 * When overriding make sure to include Super::PrePredictionActivation(Ability) */
