@@ -275,6 +275,54 @@ void SCloudDownloadDialog::Construct(const FArguments& InArgs, TSharedPtr<SWindo
 				]
 			]
 
+			// Crypto.json path (optional)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(0, 0, 0, 16)
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(0.3f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(TEXT("Crypto.json:")))
+					.ToolTipText(FText::FromString(TEXT("Optional path to a crypto.json file containing AES decryption keys. Leave blank to auto-search the configured CryptoJsonSearchPath entries from Engine.ini.")))
+				]
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(0.6f)
+				[
+					SAssignNew(CryptoJsonTextBox, SEditableTextBox)
+					.Text(FText::FromString(CryptoJsonPath))
+					.HintText(FText::FromString(TEXT("(optional - leave blank to auto-search)")))
+					.OnTextChanged(this, &SCloudDownloadDialog::OnCryptoJsonPathChanged)
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(8, 0, 0, 0)
+				[
+					SNew(SButton)
+					.Text(FText::FromString(TEXT("Browse...")))
+					.OnClicked(this, &SCloudDownloadDialog::OnBrowseCryptoJsonClicked)
+				]
+
+				// Live status indicator: green = found, red = missing, grey = no build selected.
+				// Updated by RefreshCryptoStatus() on text changes / build selection / platform changes.
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(8, 0, 0, 0)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(this, &SCloudDownloadDialog::GetCryptoStatusText)
+					.ColorAndOpacity(this, &SCloudDownloadDialog::GetCryptoStatusColor)
+					.ToolTipText(this, &SCloudDownloadDialog::GetCryptoStatusTooltip)
+				]
+			]
+
 			// Partial downloads checkbox
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -638,16 +686,46 @@ bool SCloudDownloadDialog::DownloadBuild(const FCloudBuild& Build)
 		UE_LOGF(LogTemp, Display, "Saved download information to: %ls", *DownloadIniPath);
 	}
 
-	// Try to load crypto.json from configured search paths
-	FString ChangelistNumber = IoStoreConfig::ParseChangelistFromBuildName(Build.BuildName);
+	// Locate crypto.json: a user-specified path (from the dialog) takes precedence;
+	// otherwise fall back to configured CryptoJsonSearchPath entries from Engine.ini.
+	const bool bUserCryptoValid = !CryptoJsonPath.IsEmpty() && FPaths::FileExists(CryptoJsonPath);
+	if (!CryptoJsonPath.IsEmpty() && !bUserCryptoValid)
+	{
+		UE_LOGF(LogTemp, Warning, "User-specified crypto.json not found at: %ls — falling back to search paths",
+			*CryptoJsonPath);
+	}
+
+	const FString ChangelistNumber = IoStoreConfig::ParseChangelistFromBuildName(Build.BuildName);
 	for (const FString& Platform : Build.Platforms)
 	{
-		TMap<FString, FString> TemplateVars;
-		TemplateVars.Add(TEXT("buildname"), Build.BuildName);
-		TemplateVars.Add(TEXT("branchname"), IoStoreConfig::ParseBranchFromBuildName(Build.BuildName));
-		TemplateVars.Add(TEXT("cl"), ChangelistNumber.IsEmpty() ? Build.Changelist : ChangelistNumber);
-		TemplateVars.Add(TEXT("platform"), Platform);
-		IoStoreConfig::TryLoadCryptoJsonFromSearchPaths(TemplateVars, DownloadDirectory);
+		if (bUserCryptoValid)
+		{
+			// Copy the user-specified crypto.json into <DownloadDirectory>/<Platform>/Metadata/crypto.json,
+			// matching the destination used by TryLoadCryptoJsonFromSearchPaths so downstream code
+			// finds it the same way.
+			const FString LocalPlatformMetadataDir = FPaths::Combine(DownloadDirectory, Platform, TEXT("Metadata"));
+			IFileManager::Get().MakeDirectory(*LocalPlatformMetadataDir, true);
+			const FString LocalCryptoPath = FPaths::Combine(LocalPlatformMetadataDir, TEXT("crypto.json"));
+
+			if (IFileManager::Get().Copy(*LocalCryptoPath, *CryptoJsonPath, /*bReplace=*/true, /*bEvenIfReadOnly=*/true) == COPY_OK)
+			{
+				UE_LOGF(LogTemp, Display, "Copied user-specified crypto.json to: %ls", *LocalCryptoPath);
+			}
+			else
+			{
+				UE_LOGF(LogTemp, Warning, "Failed to copy user-specified crypto.json from %ls to %ls",
+					*CryptoJsonPath, *LocalCryptoPath);
+			}
+		}
+		else
+		{
+			TMap<FString, FString> TemplateVars;
+			TemplateVars.Add(TEXT("buildname"), Build.BuildName);
+			TemplateVars.Add(TEXT("branchname"), IoStoreConfig::ParseBranchFromBuildName(Build.BuildName));
+			TemplateVars.Add(TEXT("cl"), ChangelistNumber.IsEmpty() ? Build.Changelist : ChangelistNumber);
+			TemplateVars.Add(TEXT("platform"), Platform);
+			IoStoreConfig::TryLoadCryptoJsonFromSearchPaths(TemplateVars, DownloadDirectory);
+		}
 	}
 
 	return true;
@@ -834,6 +912,38 @@ FReply SCloudDownloadDialog::OnBrowseDirectoryClicked()
 	return FReply::Handled();
 }
 
+FReply SCloudDownloadDialog::OnBrowseCryptoJsonClicked()
+{
+	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+	if (DesktopPlatform)
+	{
+		TArray<FString> SelectedFiles;
+		const FString DefaultDir = CryptoJsonPath.IsEmpty()
+			? FPaths::ProjectDir()
+			: FPaths::GetPath(CryptoJsonPath);
+		if (DesktopPlatform->OpenFileDialog(
+			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+			TEXT("Select crypto.json"),
+			DefaultDir,
+			TEXT("crypto.json"),
+			TEXT("Crypto JSON files (*.json)|*.json|All files (*.*)|*.*"),
+			EFileDialogFlags::None,
+			SelectedFiles))
+		{
+			if (SelectedFiles.Num() > 0)
+			{
+				CryptoJsonPath = SelectedFiles[0];
+				if (CryptoJsonTextBox.IsValid())
+				{
+					CryptoJsonTextBox->SetText(FText::FromString(CryptoJsonPath));
+				}
+				RefreshCryptoStatus();
+			}
+		}
+	}
+	return FReply::Handled();
+}
+
 // Dropdown callbacks
 
 TSharedRef<SWidget> SCloudDownloadDialog::OnGenerateNamespaceWidget(TSharedPtr<FString> InItem)
@@ -883,6 +993,7 @@ TSharedRef<SWidget> SCloudDownloadDialog::OnGenerateBuildWidget(TSharedPtr<FClou
 void SCloudDownloadDialog::OnBuildSelectionChanged(TSharedPtr<FCloudBuild> NewSelection, ESelectInfo::Type SelectInfo)
 {
 	SelectedBuild = NewSelection;
+	RefreshCryptoStatus();
 }
 
 FText SCloudDownloadDialog::GetCurrentBuildText() const
@@ -897,6 +1008,26 @@ FText SCloudDownloadDialog::GetCurrentBuildText() const
 void SCloudDownloadDialog::OnDownloadDirectoryChanged(const FText& NewText)
 {
 	DownloadDirectory = NewText.ToString();
+}
+
+void SCloudDownloadDialog::OnCryptoJsonPathChanged(const FText& NewText)
+{
+	CryptoJsonPath = NewText.ToString();
+
+	// Debounce — FPaths::FileExists on a UNC path can take hundreds of ms, and we don't
+	// want to stutter while the user is typing. Coalesce keystrokes into a single refresh
+	// 250ms after the last change.
+	if (!bCryptoStatusRefreshPending)
+	{
+		bCryptoStatusRefreshPending = true;
+		RegisterActiveTimer(0.25f, FWidgetActiveTimerDelegate::CreateLambda(
+			[this](double, float) -> EActiveTimerReturnType
+		{
+			bCryptoStatusRefreshPending = false;
+			RefreshCryptoStatus();
+			return EActiveTimerReturnType::Stop;
+		}));
+	}
 }
 
 void SCloudDownloadDialog::OnBuildFilterTextChanged(const FText& NewText)
@@ -932,6 +1063,7 @@ TSharedRef<SWidget> SCloudDownloadDialog::OnGeneratePlatformWidget(TSharedPtr<FS
 void SCloudDownloadDialog::OnPlatformSelectionChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo)
 {
 	SelectedPlatform = NewSelection;
+	RefreshCryptoStatus();
 }
 
 FText SCloudDownloadDialog::GetCurrentPlatformText() const
@@ -1217,5 +1349,120 @@ void SCloudDownloadDialog::ApplyBuildFilter()
 	if (BuildComboBox.IsValid())
 	{
 		BuildComboBox->RefreshOptions();
+	}
+}
+
+// Crypto.json status indicator — recompute when the user types a path, picks via Browse,
+// changes the selected build, or changes the selected platform.
+void SCloudDownloadDialog::RefreshCryptoStatus()
+{
+	CryptoStatusResolvedPath.Reset();
+
+	// User-specified path takes precedence: if non-empty, just check existence.
+	if (!CryptoJsonPath.IsEmpty())
+	{
+		if (FPaths::FileExists(CryptoJsonPath))
+		{
+			CryptoStatus = ECryptoStatus::FoundUserPath;
+			CryptoStatusResolvedPath = CryptoJsonPath;
+		}
+		else
+		{
+			CryptoStatus = ECryptoStatus::MissingUserPath;
+		}
+		return;
+	}
+
+	// No user path — preview the configured search paths against the selected build.
+	// Need a build (for buildname/branchname/cl) and a platform to expand the templates.
+	if (!SelectedBuild.IsValid())
+	{
+		CryptoStatus = ECryptoStatus::NoBuildSelected;
+		return;
+	}
+
+	// Pick a platform for the template: the user's selected one if any, otherwise try
+	// each platform on the build until one resolves to an existing file.
+	TArray<FString> PlatformsToTry;
+	if (SelectedPlatform.IsValid() && !SelectedPlatform->IsEmpty())
+	{
+		PlatformsToTry.Add(*SelectedPlatform);
+	}
+	else
+	{
+		PlatformsToTry = SelectedBuild->Platforms;
+	}
+
+	const FString ChangelistNumber = IoStoreConfig::ParseChangelistFromBuildName(SelectedBuild->BuildName);
+	for (const FString& Platform : PlatformsToTry)
+	{
+		TMap<FString, FString> TemplateVars;
+		TemplateVars.Add(TEXT("buildname"), SelectedBuild->BuildName);
+		TemplateVars.Add(TEXT("branchname"), IoStoreConfig::ParseBranchFromBuildName(SelectedBuild->BuildName));
+		TemplateVars.Add(TEXT("cl"), ChangelistNumber.IsEmpty() ? SelectedBuild->Changelist : ChangelistNumber);
+		TemplateVars.Add(TEXT("platform"), Platform);
+
+		const FString Resolved = IoStoreConfig::FindCryptoJsonInSearchPaths(TemplateVars);
+		if (!Resolved.IsEmpty())
+		{
+			CryptoStatus = ECryptoStatus::FoundSearchPath;
+			CryptoStatusResolvedPath = Resolved;
+			return;
+		}
+	}
+
+	CryptoStatus = ECryptoStatus::NotFound;
+}
+
+FSlateColor SCloudDownloadDialog::GetCryptoStatusColor() const
+{
+	switch (CryptoStatus)
+	{
+		case ECryptoStatus::FoundUserPath:
+		case ECryptoStatus::FoundSearchPath:
+			return FSlateColor(FLinearColor(0.2f, 0.85f, 0.2f));   // green
+		case ECryptoStatus::MissingUserPath:
+		case ECryptoStatus::NotFound:
+			return FSlateColor(FLinearColor(0.95f, 0.25f, 0.25f)); // red
+		default:
+			return FSlateColor(FLinearColor(0.6f, 0.6f, 0.6f));    // grey
+	}
+}
+
+FText SCloudDownloadDialog::GetCryptoStatusText() const
+{
+	switch (CryptoStatus)
+	{
+		case ECryptoStatus::FoundUserPath:    return FText::FromString(TEXT("● Found"));
+		case ECryptoStatus::FoundSearchPath:  return FText::FromString(TEXT("● Auto-found"));
+		case ECryptoStatus::MissingUserPath:  return FText::FromString(TEXT("● Missing"));
+		case ECryptoStatus::NotFound:         return FText::FromString(TEXT("● Not found"));
+		default:                              return FText::FromString(TEXT("●"));
+	}
+}
+
+FText SCloudDownloadDialog::GetCryptoStatusTooltip() const
+{
+	switch (CryptoStatus)
+	{
+		case ECryptoStatus::FoundUserPath:
+			return FText::FromString(FString::Printf(
+				TEXT("crypto.json exists at: %s"), *CryptoStatusResolvedPath));
+		case ECryptoStatus::FoundSearchPath:
+			return FText::FromString(FString::Printf(
+				TEXT("Auto-search resolved a crypto.json for the selected build at: %s"),
+				*CryptoStatusResolvedPath));
+		case ECryptoStatus::MissingUserPath:
+			return FText::FromString(FString::Printf(
+				TEXT("The path you specified does not exist: %s"), *CryptoJsonPath));
+		case ECryptoStatus::NotFound:
+			return FText::FromString(TEXT(
+				"No crypto.json was located via the configured CryptoJsonSearchPath entries "
+				"in Engine.ini. If this build is encrypted, pick a crypto.json with Browse..."));
+		case ECryptoStatus::NoBuildSelected:
+		default:
+			return FText::FromString(TEXT(
+				"Select a build to preview whether the configured CryptoJsonSearchPath entries "
+				"resolve to a real crypto.json. (You can also pick one explicitly with Browse...)"));
 	}
 }

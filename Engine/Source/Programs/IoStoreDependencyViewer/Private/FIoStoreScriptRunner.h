@@ -73,6 +73,7 @@ private:
 	int32 CurrentStep = 0;
 	float WaitRemaining = 0.0f;
 	bool bWaiting = false;
+	bool bWaitingForOperation = false;  // true while waiting on Viewer->IsOperationInProgress()
 	bool bIsFinished = false;
 	bool bCancelRequested = false;
 	int32 ExitCode = 0;

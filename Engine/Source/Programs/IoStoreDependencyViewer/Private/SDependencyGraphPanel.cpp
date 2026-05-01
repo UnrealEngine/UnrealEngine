@@ -21,6 +21,7 @@ void SDependencyGraphPanel::Construct(const FArguments& InArgs)
 	bIsPanning = false;
 	LastClickTime = 0.0;
 	LastClickPosition = FVector2D::ZeroVector;
+	OnNodeActivatedDelegate = InArgs._OnNodeActivated;
 
 	// Enable tooltips by setting a dynamic tooltip text attribute
 	// Use CreateSP instead of CreateRaw to track widget lifetime (prevents dangling pointer if tooltip evaluated after widget destroyed)
@@ -690,7 +691,7 @@ void SDependencyGraphPanel::ZoomToFit()
 	float ZoomX = GraphSize.X > MinGraphSize ? (ViewSize.X - 100) / GraphSize.X : 1.0f;
 	float ZoomY = GraphSize.Y > MinGraphSize ? (ViewSize.Y - 100) / GraphSize.Y : 1.0f;
 	ZoomLevel = FMath::Min(ZoomX, ZoomY);
-	ZoomLevel = FMath::Clamp(ZoomLevel, 0.1f, 2.0f);
+	ZoomLevel = FMath::Clamp(ZoomLevel, 0.02f, 2.0f);
 
 	// Center the view
 	ViewOffset = (ViewSize * 0.5f) - ((MinBounds + GraphSize * 0.5f) * ZoomLevel);
@@ -1069,27 +1070,9 @@ FReply SDependencyGraphPanel::OnMouseButtonDown(const FGeometry& MyGeometry, con
 {
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
-		FVector2D LocalMousePos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-		TSharedPtr<FGraphNode> ClickedNode = FindNodeAtPosition(LocalMousePos, MyGeometry);
-
-		if (ClickedNode.IsValid())
-		{
-			// Check for double-click
-			double CurrentTime = FPlatformTime::Seconds();
-			bool bIsDoubleClick = (CurrentTime - LastClickTime < 0.3) &&
-			                     ((LocalMousePos - LastClickPosition).SizeSquared() < 25.0f);
-
-			LastClickTime = CurrentTime;
-			LastClickPosition = LocalMousePos;
-
-			if (bIsDoubleClick)
-			{
-				// Double-click: select this node
-				SelectedNode = ClickedNode;
-				return FReply::Handled();
-			}
-		}
-
+		// Single-click handling lives here. Slate dispatches the second click of a double-click
+		// to OnMouseButtonDoubleClick, not back through OnMouseButtonDown — that's where the
+		// double-click activation lives.
 		return FReply::Unhandled();
 	}
 	else if (MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
@@ -1100,23 +1083,16 @@ FReply SDependencyGraphPanel::OnMouseButtonDown(const FGeometry& MyGeometry, con
 	}
 	else if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
-		// Check if we right-clicked on a node
+		// RMB starts a potential pan; we decide on RMB-up whether it was a pan or a context-menu click.
+		bRMBPotentialPan = true;
+		bRMBDragged = false;
+		RMBDownScreenPos = MouseEvent.GetScreenSpacePosition();
+		LastMousePosition = RMBDownScreenPos;
+
 		FVector2D LocalMousePos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 		RightClickedNode = FindNodeAtPosition(LocalMousePos, MyGeometry);
 
-		// Show context menu
-		TSharedPtr<SWidget> MenuContent = OnGraphContextMenuOpening();
-		if (MenuContent.IsValid())
-		{
-			FSlateApplication::Get().PushMenu(
-				AsShared(),
-				FWidgetPath(),
-				MenuContent.ToSharedRef(),
-				MouseEvent.GetScreenSpacePosition(),
-				FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
-			);
-			return FReply::Handled();
-		}
+		return FReply::Handled().CaptureMouse(SharedThis(this));
 	}
 
 	return FReply::Unhandled();
@@ -1124,13 +1100,62 @@ FReply SDependencyGraphPanel::OnMouseButtonDown(const FGeometry& MyGeometry, con
 
 FReply SDependencyGraphPanel::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if (bIsPanning)
+	if (MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton && bIsPanning)
 	{
 		bIsPanning = false;
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 
+	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton && bRMBPotentialPan)
+	{
+		const bool bWasDragged = bRMBDragged;
+		bRMBPotentialPan = false;
+		bRMBDragged = false;
+
+		// Pure RMB click (no drag) → show the context menu. Drag-and-release was a pan and
+		// the user does not expect a menu after panning.
+		if (!bWasDragged)
+		{
+			TSharedPtr<SWidget> MenuContent = OnGraphContextMenuOpening();
+			if (MenuContent.IsValid())
+			{
+				FSlateApplication::Get().PushMenu(
+					AsShared(),
+					FWidgetPath(),
+					MenuContent.ToSharedRef(),
+					MouseEvent.GetScreenSpacePosition(),
+					FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
+				);
+			}
+		}
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+
 	return FReply::Unhandled();
+}
+
+FReply SDependencyGraphPanel::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+	{
+		return FReply::Unhandled();
+	}
+
+	const FVector2D LocalMousePos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	TSharedPtr<FGraphNode> ClickedNode = FindNodeAtPosition(LocalMousePos, MyGeometry);
+	if (!ClickedNode.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	// Activate the node: select it and fire the delegate so the widget navigates to the asset
+	// (same effect as picking it from the asset list).
+	SelectedNode = ClickedNode;
+	if (OnNodeActivatedDelegate.IsBound() && ClickedNode->AssetInfo.IsValid())
+	{
+		OnNodeActivatedDelegate.Execute(ClickedNode->AssetInfo);
+	}
+	return FReply::Handled();
 }
 
 FReply SDependencyGraphPanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -1143,13 +1168,35 @@ FReply SDependencyGraphPanel::OnMouseMove(const FGeometry& MyGeometry, const FPo
 		LastMousePosition = CurrentMousePosition;
 		return FReply::Handled();
 	}
-	else
+
+	if (bRMBPotentialPan)
 	{
-		// Update hovered node for tooltip
-		FVector2D LocalMousePos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-		HoveredNode = FindNodeAtPosition(LocalMousePos, MyGeometry);
+		FVector2D CurrentMousePosition = MouseEvent.GetScreenSpacePosition();
+		FVector2D Delta = CurrentMousePosition - LastMousePosition;
+
+		// Promote to pan once the cursor has moved past a small dead zone — small jitter on
+		// click should not consume the context menu.
+		const float DragThresholdPixels = 4.0f;
+		if (!bRMBDragged && (CurrentMousePosition - RMBDownScreenPos).SizeSquared() > FMath::Square(DragThresholdPixels))
+		{
+			bRMBDragged = true;
+			// Once the gesture is a pan, the node hit on RMB-down is no longer relevant —
+			// clear it so a stray context menu (e.g., from another path) wouldn't operate
+			// on a stale value.
+			RightClickedNode.Reset();
+		}
+
+		if (bRMBDragged)
+		{
+			ViewOffset += Delta;
+		}
+		LastMousePosition = CurrentMousePosition;
+		return FReply::Handled();
 	}
 
+	// Update hovered node for tooltip
+	FVector2D LocalMousePos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	HoveredNode = FindNodeAtPosition(LocalMousePos, MyGeometry);
 	return FReply::Unhandled();
 }
 
@@ -1157,7 +1204,7 @@ FReply SDependencyGraphPanel::OnMouseWheel(const FGeometry& MyGeometry, const FP
 {
 	float WheelDelta = MouseEvent.GetWheelDelta();
 	float NewZoom = ZoomLevel * (1.0f + WheelDelta * 0.1f);
-	NewZoom = FMath::Clamp(NewZoom, 0.1f, 3.0f);
+	NewZoom = FMath::Clamp(NewZoom, 0.02f, 3.0f);
 
 	// Zoom towards mouse position
 	FVector2D MousePos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
@@ -1166,6 +1213,18 @@ FReply SDependencyGraphPanel::OnMouseWheel(const FGeometry& MyGeometry, const FP
 	ViewOffset = MousePos - (WorldPosBeforeZoom * ZoomLevel);
 
 	return FReply::Handled();
+}
+
+void SDependencyGraphPanel::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	// Slate revokes mouse capture in scenarios we don't drive directly (Alt-Tab, popup
+	// stealing focus, modal opening, focus loss). Reset all drag-state flags so the next
+	// interaction starts clean — otherwise the panel could be "stuck" in a panning state
+	// without a button held, or eat the next context menu.
+	bIsPanning = false;
+	bRMBPotentialPan = false;
+	bRMBDragged = false;
+	RightClickedNode.Reset();
 }
 
 TSharedPtr<FGraphNode> SDependencyGraphPanel::FindNodeAtPosition(const FVector2D& ScreenPosition, const FGeometry& MyGeometry) const

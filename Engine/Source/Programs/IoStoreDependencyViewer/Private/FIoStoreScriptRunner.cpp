@@ -2,45 +2,35 @@
 
 #include "FIoStoreScriptRunner.h"
 #include "SIoStoreDependencyViewer.h"
+#include "IoStoreLoader.h"
 #include "IoStoreZenQuery.h"
 #include "IoStoreConfigHelpers.h"
 #include "Widgets/SWindow.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/FileHelper.h"
-#include "Misc/ConfigCacheIni.h"
-#include "Serialization/JsonSerializer.h"
-#include "Serialization/JsonReader.h"
-#include "Serialization/JsonWriter.h"
 
 FIoStoreScriptRunner::FIoStoreScriptRunner(TSharedPtr<SIoStoreDependencyViewer> InViewer,
 	TSharedPtr<SWindow> InWindow,
 	const FIoStoreScript& InScript)
 	: Viewer(InViewer), Window(InWindow), Script(InScript)
 {
-	// Resolve zen and oidc paths
 	ZenExePath = FString();
 	OidcExePath = FString();
 
 	IoStoreConfig::FindZenExePath(ZenExePath);
 	IoStoreConfig::FindOidcTokenExePath(OidcExePath, ZenExePath);
 
-	// Enable script mode so the viewer skips user prompts (e.g. progress OK button)
+	// Script automation: auto-close progress dialogs so subsequent steps aren't blocked by a modal dialog.
 	if (Viewer.IsValid())
 	{
-		Viewer->bIsRunningScript = true;
+		Viewer->SetAutoCloseProgressDialogs(true);
 	}
 
 	UE_LOGF(LogTemp, Display, "IoStoreScriptRunner created with %d steps", Script.Steps.Num());
 }
 
-FIoStoreScriptRunner::~FIoStoreScriptRunner()
-{
-	if (Viewer.IsValid())
-	{
-		Viewer->bIsRunningScript = false;
-	}
-}
+FIoStoreScriptRunner::~FIoStoreScriptRunner() = default;
 
 void FIoStoreScriptRunner::RequestCancel()
 {
@@ -57,12 +47,12 @@ bool FIoStoreScriptRunner::Tick(float DeltaTime)
 
 	if (bCancelRequested)
 	{
-		ExitCode = 2;  // Distinct from error (1) and success (0)
+		ExitCode = 2;
 		bIsFinished = true;
 		return false;
 	}
 
-	// Handle wait state
+	// Handle sleep-style wait
 	if (bWaiting)
 	{
 		WaitRemaining -= DeltaTime;
@@ -75,6 +65,18 @@ bool FIoStoreScriptRunner::Tick(float DeltaTime)
 		{
 			return true;
 		}
+	}
+
+	// If we kicked off an async op on the previous tick, wait for it to drain
+	if (bWaitingForOperation)
+	{
+		if (Viewer->IsOperationInProgress())
+		{
+			return true;  // still busy; keep ticking
+		}
+		// Operation finished - advance to next step
+		bWaitingForOperation = false;
+		CurrentStep++;
 	}
 
 	// Execute current step
@@ -91,7 +93,12 @@ bool FIoStoreScriptRunner::Tick(float DeltaTime)
 			return false;
 		}
 
-		CurrentStep++;
+		// If this step kicked off an async op, bWaitingForOperation is set; Tick handles advancement.
+		// Otherwise, advance immediately.
+		if (!bWaitingForOperation)
+		{
+			CurrentStep++;
+		}
 		return true;
 	}
 
@@ -105,7 +112,7 @@ bool FIoStoreScriptRunner::Tick(float DeltaTime)
 		Window->RequestDestroyWindow();
 	}
 
-	return false;  // Stop ticking
+	return false;
 }
 
 bool FIoStoreScriptRunner::ExecuteStep(const FIoStoreScriptStep& Step, FString& OutError)
@@ -114,8 +121,6 @@ bool FIoStoreScriptRunner::ExecuteStep(const FIoStoreScriptStep& Step, FString& 
 	{
 		case EIoStoreScriptAction::LoadCloudBuild:
 		{
-			// Required params: namespace, bucket, buildId, downloadPath
-			// Optional params: buildName, changelist, platforms (needed for crypto.json resolution)
 			FString Namespace = Step.Params.FindRef(TEXT("namespace"));
 			FString Bucket = Step.Params.FindRef(TEXT("bucket"));
 			FString BuildId = Step.Params.FindRef(TEXT("buildId"));
@@ -131,9 +136,7 @@ bool FIoStoreScriptRunner::ExecuteStep(const FIoStoreScriptStep& Step, FString& 
 				return false;
 			}
 
-			// Download the build
 			FString EffectiveBuildName = BuildName.IsEmpty() ? FString::Printf(TEXT("Script-%s"), *BuildId) : BuildName;
-			// Try to extract changelist from build name if not provided explicitly
 			FString EffectiveChangelist = Changelist;
 			if (EffectiveChangelist.IsEmpty())
 			{
@@ -150,51 +153,31 @@ bool FIoStoreScriptRunner::ExecuteStep(const FIoStoreScriptStep& Step, FString& 
 				return false;
 			}
 
-			// Write download.ini so LoadCloudBuild can find crypto.json via template vars
-			FString DownloadIniPath = FPaths::Combine(DownloadPath, TEXT("download.ini"));
-			FConfigFile DownloadConfig;
-			DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("BuildName"), *EffectiveBuildName);
-			DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("BuildId"), *BuildId);
-			DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("Changelist"), *EffectiveChangelist);
-			DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("Namespace"), *Namespace);
-			DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("BucketId"), *Bucket);
-			DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("Host"), *ProxyUrl);
-			DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("PartialDownloadsEnabled"), bPartial ? TEXT("true") : TEXT("false"));
+			IoStoreConfig::FCloudBuildConfig DlConfig;
+			DlConfig.BuildName = EffectiveBuildName;
+			DlConfig.BuildId = BuildId;
+			DlConfig.Changelist = EffectiveChangelist;
+			DlConfig.Namespace = Namespace;
+			DlConfig.BucketId = Bucket;
+			DlConfig.Host = ProxyUrl;
+			DlConfig.bPartialDownload = bPartial;
 
-			// Use platforms from script params, or scan downloaded directory structure
 			if (!Platforms.IsEmpty())
 			{
-				DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("Platforms"), *Platforms);
+				DlConfig.Platforms = Platforms;
 			}
 			else
 			{
-				TArray<FString> PlatformDirs;
-				IFileManager::Get().IterateDirectory(*DownloadPath, [&PlatformDirs](const TCHAR* Path, bool bIsDirectory) -> bool
-				{
-					if (bIsDirectory)
-					{
-						FString DirName = FPaths::GetCleanFilename(Path);
-						if (!DirName.StartsWith(TEXT(".")) && !DirName.Equals(TEXT("PartCache")) && !DirName.Equals(TEXT("FortniteGame")))
-						{
-							FString MetadataPath = FPaths::Combine(Path, TEXT("Metadata"));
-							if (IFileManager::Get().DirectoryExists(*MetadataPath))
-							{
-								PlatformDirs.Add(DirName);
-							}
-						}
-					}
-					return true;
-				});
-
+				TArray<FString> PlatformDirs = IoStoreConfig::ScanPlatformDirectories(DownloadPath);
 				if (PlatformDirs.Num() > 0)
 				{
-					DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("Platforms"), *FString::Join(PlatformDirs, TEXT(", ")));
+					DlConfig.Platforms = FString::Join(PlatformDirs, TEXT(", "));
 				}
 			}
 
-			DownloadConfig.Write(DownloadIniPath);
+			IoStoreConfig::WriteDownloadIni(DownloadPath, DlConfig);
 
-			// Load via download.ini which handles crypto.json resolution
+			FString DownloadIniPath = FPaths::Combine(DownloadPath, TEXT("download.ini"));
 			IoStoreConfig::FCloudBuildConfig Config;
 			if (!IoStoreConfig::ParseDownloadIni(DownloadIniPath, Config))
 			{
@@ -202,12 +185,13 @@ bool FIoStoreScriptRunner::ExecuteStep(const FIoStoreScriptStep& Step, FString& 
 				return false;
 			}
 
-			if (!Viewer->LoadCloudBuild(Config))
+			if (!Viewer->BeginLoadCloudBuild(Config))
 			{
-				OutError = TEXT("Failed to load build from directory");
+				OutError = TEXT("Failed to start cloud build load");
 				return false;
 			}
 
+			bWaitingForOperation = true;
 			return true;
 		}
 
@@ -227,12 +211,13 @@ bool FIoStoreScriptRunner::ExecuteStep(const FIoStoreScriptStep& Step, FString& 
 				return false;
 			}
 
-			if (!Viewer->LoadCloudBuild(Config))
+			if (!Viewer->BeginLoadCloudBuild(Config))
 			{
-				OutError = FString::Printf(TEXT("Failed to load cloud build from: %s"), *IniPath);
+				OutError = FString::Printf(TEXT("Failed to start cloud build load from: %s"), *IniPath);
 				return false;
 			}
 
+			bWaitingForOperation = true;
 			return true;
 		}
 
@@ -245,13 +230,13 @@ bool FIoStoreScriptRunner::ExecuteStep(const FIoStoreScriptStep& Step, FString& 
 				return false;
 			}
 
-			Viewer->ClearAllData();
-			if (!Viewer->LoadFromDirectory(DirectoryPath))
+			if (!Viewer->BeginLoadFromDirectory(DirectoryPath))
 			{
-				OutError = TEXT("Failed to load directory");
+				OutError = TEXT("Failed to start directory load");
 				return false;
 			}
 
+			bWaitingForOperation = true;
 			return true;
 		}
 
@@ -267,61 +252,16 @@ bool FIoStoreScriptRunner::ExecuteStep(const FIoStoreScriptStep& Step, FString& 
 				return false;
 			}
 
-			// Get proxy URL and query buckets for namespace
 			FString ProxyUrl = IoStoreZenQuery::GetDefaultProxyUrl();
 			FString Bucket = Step.Params.FindRef(TEXT("bucket"));
 
-			TArray<FString> BucketsToQuery;
-			FString ErrorMsg;
-
-			if (!Bucket.IsEmpty())
-			{
-				BucketsToQuery.Add(Bucket);
-			}
-			else
-			{
-				// Query namespaces to find all buckets
-				TArray<IoStoreZenQuery::FCloudNamespace> Namespaces;
-				if (!IoStoreZenQuery::QueryNamespaces(ZenExePath, OidcExePath, ProxyUrl, Namespaces, ErrorMsg))
-				{
-					OutError = FString::Printf(TEXT("Failed to query namespaces: %s"), *ErrorMsg);
-					return false;
-				}
-				for (const auto& NS : Namespaces)
-				{
-					if (NS.Name == Namespace)
-					{
-						BucketsToQuery = NS.Buckets;
-						break;
-					}
-				}
-				if (BucketsToQuery.Num() == 0)
-				{
-					OutError = FString::Printf(TEXT("Namespace '%s' not found or has no buckets"), *Namespace);
-					return false;
-				}
-			}
-
 			TArray<IoStoreZenQuery::FCloudBuild> Builds;
-			if (!IoStoreZenQuery::QueryBuilds(ZenExePath, OidcExePath, ProxyUrl, Namespace, BucketsToQuery, Builds, ErrorMsg))
+			FString JsonString, ErrorMsg;
+			if (!IoStoreZenQuery::QueryBuildsToJson(ZenExePath, OidcExePath, ProxyUrl, Namespace, Bucket, Builds, JsonString, ErrorMsg))
 			{
 				OutError = FString::Printf(TEXT("Failed to query builds: %s"), *ErrorMsg);
 				return false;
 			}
-
-			// Write to JSON
-			TSharedPtr<FJsonObject> RootObj = MakeShared<FJsonObject>();
-			TArray<TSharedPtr<FJsonValue>> BuildArray;
-			for (const auto& Build : Builds)
-			{
-				BuildArray.Add(MakeShared<FJsonValueObject>(IoStoreZenQuery::BuildToJsonObject(Build)));
-			}
-			RootObj->SetArrayField(TEXT("builds"), BuildArray);
-
-			FString JsonString;
-			TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&JsonString);
-			FJsonSerializer::Serialize(RootObj.ToSharedRef(), Writer);
-			Writer->Close();
 
 			if (!FFileHelper::SaveStringToFile(JsonString, *OutputPath))
 			{
@@ -356,12 +296,13 @@ bool FIoStoreScriptRunner::ExecuteStep(const FIoStoreScriptStep& Step, FString& 
 				return false;
 			}
 
-			if (!Viewer->ExportAssetsToJson(OutputPath))
+			if (!Viewer->BeginExportAssetsToJson(OutputPath))
 			{
-				OutError = TEXT("Failed to export assets");
+				OutError = TEXT("Failed to start assets export");
 				return false;
 			}
 
+			bWaitingForOperation = true;
 			return true;
 		}
 
@@ -383,12 +324,13 @@ bool FIoStoreScriptRunner::ExecuteStep(const FIoStoreScriptStep& Step, FString& 
 				Depth = FCString::Atoi(*DepthStr);
 			}
 
-			if (!Viewer->ExportDepsToJson(OutputPath, RootPackage, Depth))
+			if (!Viewer->BeginExportDepsToJson(OutputPath, RootPackage, Depth))
 			{
-				OutError = TEXT("Failed to export dependencies");
+				OutError = TEXT("Failed to start deps export");
 				return false;
 			}
 
+			bWaitingForOperation = true;
 			return true;
 		}
 
@@ -432,12 +374,10 @@ void FIoStoreScriptRunner::ShowErrorAndExit(const FString& ErrorMessage)
 	bIsFinished = true;
 	ExitCode = 1;
 
-	// Only show modal dialog if we have a visible window (GUI mode)
-	// In headless/CLI mode, just log the error and exit
+	// Don't open a modal error dialog — the script is automated so no user is present to dismiss it.
+	// Just close the main window to trigger clean shutdown.
 	if (Window.IsValid())
 	{
-		FText ErrorText = FText::FromString(FString::Printf(TEXT("Script execution failed:\n\n%s"), *ErrorMessage));
-		FMessageDialog::Open(EAppMsgType::Ok, ErrorText, FText::FromString(TEXT("Error")));
 		Window->RequestDestroyWindow();
 	}
 }

@@ -128,6 +128,20 @@ if (Test-Path $ReadmePath) {
     Write-Host "  [OK] README.md" -ForegroundColor Green
 }
 
+# Copy packaged DefaultEngine.ini template into Engine/Programs/IoStoreDependencyViewer/Config/.
+# At runtime the program reads its config from this path relative to the exe; shipping a
+# template here gives end users sane defaults (incl. CryptoJsonSearchPath examples) without
+# leaking the developer's local Engine/Programs/IoStoreDependencyViewer/Config/DefaultEngine.ini.
+$PackagedConfigSource = Join-Path $PSScriptRoot "PackagedConfig\DefaultEngine.ini"
+if (Test-Path $PackagedConfigSource) {
+    $PackagedConfigDestDir = Join-Path $TempDir "Engine\Programs\IoStoreDependencyViewer\Config"
+    New-Item -ItemType Directory -Path $PackagedConfigDestDir -Force | Out-Null
+    Copy-Item $PackagedConfigSource -Destination (Join-Path $PackagedConfigDestDir "DefaultEngine.ini")
+    Write-Host "  [OK] DefaultEngine.ini (packaged config)" -ForegroundColor Green
+} else {
+    Write-Host "  [SKIP] PackagedConfig\DefaultEngine.ini not found" -ForegroundColor Yellow
+}
+
 # Copy ICU Internationalization data (required for text rendering)
 Write-Host ""
 Write-Host "Copying Engine content..." -ForegroundColor Cyan

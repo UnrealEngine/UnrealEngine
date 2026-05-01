@@ -521,4 +521,64 @@ bool DownloadBuild(const FString& ZenExePath, const FString& OidcExePath, const 
 	return true;
 }
 
+bool QueryBuildsToJson(
+	const FString& ZenExePath,
+	const FString& OidcExePath,
+	const FString& ProxyUrl,
+	const FString& Namespace,
+	const FString& BucketFilter,
+	TArray<FCloudBuild>& OutBuilds,
+	FString& OutJsonString,
+	FString& OutError)
+{
+	TArray<FString> BucketsToQuery;
+
+	if (!BucketFilter.IsEmpty())
+	{
+		BucketsToQuery.Add(BucketFilter);
+	}
+	else
+	{
+		// Discover buckets from namespace
+		TArray<FCloudNamespace> Namespaces;
+		if (!QueryNamespaces(ZenExePath, OidcExePath, ProxyUrl, Namespaces, OutError))
+		{
+			return false;
+		}
+		for (const FCloudNamespace& NS : Namespaces)
+		{
+			if (NS.Name == Namespace)
+			{
+				BucketsToQuery = NS.Buckets;
+				break;
+			}
+		}
+		if (BucketsToQuery.Num() == 0)
+		{
+			OutError = FString::Printf(TEXT("Namespace '%s' not found or has no buckets"), *Namespace);
+			return false;
+		}
+	}
+
+	if (!QueryBuilds(ZenExePath, OidcExePath, ProxyUrl, Namespace, BucketsToQuery, OutBuilds, OutError))
+	{
+		return false;
+	}
+
+	// Serialize to JSON
+	TSharedPtr<FJsonObject> RootObj = MakeShared<FJsonObject>();
+	TArray<TSharedPtr<FJsonValue>> BuildArray;
+	for (const FCloudBuild& Build : OutBuilds)
+	{
+		BuildArray.Add(MakeShared<FJsonValueObject>(BuildToJsonObject(Build)));
+	}
+	RootObj->SetArrayField(TEXT("builds"), BuildArray);
+
+	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutJsonString);
+	FJsonSerializer::Serialize(RootObj.ToSharedRef(), Writer);
+	Writer->Close();
+
+	return true;
+}
+
 } // namespace IoStoreZenQuery

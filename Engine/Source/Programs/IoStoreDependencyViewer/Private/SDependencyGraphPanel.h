@@ -37,7 +37,12 @@ struct FGraphNode
 class SDependencyGraphPanel : public SCompoundWidget
 {
 public:
+	/** Fired when a graph node is activated (double-clicked). The widget uses this to
+	 *  navigate to the underlying asset (same effect as picking it from the asset list). */
+	DECLARE_DELEGATE_OneParam(FOnNodeActivated, TSharedPtr<FIoStoreAssetInfo>);
+
 	SLATE_BEGIN_ARGS(SDependencyGraphPanel) {}
+		SLATE_EVENT(FOnNodeActivated, OnNodeActivated)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -65,8 +70,10 @@ public:
 
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 
 	/** Context menu for graph panel */
 	TSharedPtr<SWidget> OnGraphContextMenuOpening();
@@ -137,6 +144,16 @@ private:
 	FVector2D LastMousePosition;
 	FVector2D LastClickPosition;
 	double LastClickTime;
+
+	/** Right-mouse-button pan-vs-context tracking. RMB-down records the start position;
+	 *  RMB-up shows the context menu only if the cursor didn't move (pure click), otherwise
+	 *  the user was panning. */
+	bool bRMBPotentialPan = false;
+	bool bRMBDragged = false;
+	FVector2D RMBDownScreenPos;
+
+	/** Callback invoked when a node is double-clicked (set via SLATE_EVENT). */
+	FOnNodeActivated OnNodeActivatedDelegate;
 
 	/** Selected and hovered nodes */
 	TSharedPtr<FGraphNode> SelectedNode;

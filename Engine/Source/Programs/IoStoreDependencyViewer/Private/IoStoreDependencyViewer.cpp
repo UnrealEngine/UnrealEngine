@@ -2,6 +2,7 @@
 
 #include "IoStoreDependencyViewer.h"
 #include "SIoStoreDependencyViewer.h"
+#include "IoStoreLoader.h"
 #include "RequiredProgramMainCPPInclude.h"
 #include "StandaloneRenderer.h"
 #include "Framework/Application/SlateApplication.h"
@@ -75,10 +76,10 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    [-partial]             Use partial/metadata-only download");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
 
-		FEngineLoop::AppPreExit();
-		FModuleManager::Get().UnloadModulesAtShutdown();
-		FEngineLoop::AppExit();
-		return 0;
+		// Skip GUI mode and let the function fall through to the shared shutdown sequence
+		// at the bottom — that path handles RequestEngineExit/OnExit/UnloadModules/AppPreExit/AppExit
+		// in the correct order. ExitCode is already 0 (default).
+		bRunGuiMode = false;
 	}
 
 	// Parse command line for initial path, test mode, and script
@@ -272,101 +273,57 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		}
 		else
 		{
-			// Resolve zen/oidc paths and proxy URL
 			FString LZenExePath, LOidcExePath, LProxyUrl;
 			IoStoreConfig::FindZenExePath(LZenExePath);
 			IoStoreConfig::FindOidcTokenExePath(LOidcExePath, LZenExePath);
 			LProxyUrl = IoStoreZenQuery::GetDefaultProxyUrl();
 
-			TArray<FString> Buckets;
-
-			if (!BucketFilter.IsEmpty())
+			TArray<IoStoreZenQuery::FCloudBuild> Builds;
+			FString JsonString, ErrorMsg;
+			if (!IoStoreZenQuery::QueryBuildsToJson(LZenExePath, LOidcExePath, LProxyUrl, Namespace, BucketFilter, Builds, JsonString, ErrorMsg))
 			{
-				// User specified a specific bucket - skip the expensive namespace query entirely
-				Buckets.Add(BucketFilter);
-				UE_LOGF(LogIoStoreDependencyViewer, Display, "Using specified bucket: %ls", *BucketFilter);
+				UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to query builds: %ls", *ErrorMsg);
+				ExitCode = 1;
 			}
 			else
 			{
-				// Query namespaces to get buckets
-				TArray<IoStoreZenQuery::FCloudNamespace> Namespaces;
-				FString ErrorMsg;
-				if (!IoStoreZenQuery::QueryNamespaces(LZenExePath, LOidcExePath, LProxyUrl, Namespaces, ErrorMsg))
+				// Apply filter if provided (post-query because QueryBuildsToJson returns all builds)
+				if (!Filter.IsEmpty())
 				{
-					UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to query namespaces: %ls", *ErrorMsg);
-					ExitCode = 1;
-				}
-				else
-				{
-					// Find matching namespace and get its buckets
-					for (const auto& NS : Namespaces)
-					{
-						if (NS.Name == Namespace)
-						{
-							Buckets = NS.Buckets;
-							break;
-						}
-					}
-				}
-			}
+					Builds.RemoveAll([&Filter](const IoStoreZenQuery::FCloudBuild& B) {
+						return !B.BuildName.Contains(Filter);
+					});
 
-			if (ExitCode == 0)
-			{
-				if (Buckets.Num() == 0)
-				{
-					UE_LOGF(LogIoStoreDependencyViewer, Error, "Namespace '%ls' not found or has no buckets", *Namespace);
-					ExitCode = 1;
-				}
-				else
-				{
-					FString ErrorMsg;
-					TArray<IoStoreZenQuery::FCloudBuild> Builds;
-					if (!IoStoreZenQuery::QueryBuilds(LZenExePath, LOidcExePath, LProxyUrl, Namespace, Buckets, Builds, ErrorMsg))
+					// Re-serialize if filter was applied
+					TSharedPtr<FJsonObject> RootObj = MakeShared<FJsonObject>();
+					TArray<TSharedPtr<FJsonValue>> BuildArray;
+					for (const auto& Build : Builds)
 					{
-						UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to query builds: %ls", *ErrorMsg);
-						ExitCode = 1;
+						BuildArray.Add(MakeShared<FJsonValueObject>(IoStoreZenQuery::BuildToJsonObject(Build)));
+					}
+					RootObj->SetArrayField(TEXT("builds"), BuildArray);
+
+					JsonString.Empty();
+					TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&JsonString);
+					FJsonSerializer::Serialize(RootObj.ToSharedRef(), Writer);
+					Writer->Close();
+				}
+
+				if (!OutputFile.IsEmpty())
+				{
+					if (FFileHelper::SaveStringToFile(JsonString, *OutputFile))
+					{
+						UE_LOGF(LogIoStoreDependencyViewer, Display, "Wrote %d builds to: %ls", Builds.Num(), *OutputFile);
 					}
 					else
 					{
-						// Apply filter if provided
-						if (!Filter.IsEmpty())
-						{
-							Builds.RemoveAll([&Filter](const IoStoreZenQuery::FCloudBuild& B) {
-								return !B.BuildName.Contains(Filter);
-							});
-						}
-
-						// Build JSON
-						TSharedPtr<FJsonObject> RootObj = MakeShared<FJsonObject>();
-						TArray<TSharedPtr<FJsonValue>> BuildArray;
-						for (const auto& Build : Builds)
-						{
-							BuildArray.Add(MakeShared<FJsonValueObject>(IoStoreZenQuery::BuildToJsonObject(Build)));
-						}
-						RootObj->SetArrayField(TEXT("builds"), BuildArray);
-
-						FString JsonString;
-						TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&JsonString);
-						FJsonSerializer::Serialize(RootObj.ToSharedRef(), Writer);
-						Writer->Close();
-
-						if (!OutputFile.IsEmpty())
-						{
-							if (FFileHelper::SaveStringToFile(JsonString, *OutputFile))
-							{
-								UE_LOGF(LogIoStoreDependencyViewer, Display, "Wrote %d builds to: %ls", Builds.Num(), *OutputFile);
-							}
-							else
-							{
-								UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to write builds to: %ls", *OutputFile);
-								ExitCode = 1;
-							}
-						}
-						else
-						{
-							UE_LOGF(LogIoStoreDependencyViewer, Display, "%ls", *JsonString);
-						}
+						UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to write builds to: %ls", *OutputFile);
+						ExitCode = 1;
 					}
+				}
+				else
+				{
+					UE_LOGF(LogIoStoreDependencyViewer, Display, "%ls", *JsonString);
 				}
 			}
 		}
@@ -439,66 +396,44 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 				else
 				{
 					// Write download.ini so LoadCloudBuild can find crypto.json
-					FString DownloadIniPath = FPaths::Combine(CloudDownloadPath, TEXT("download.ini"));
-					FConfigFile DownloadConfig;
-					DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("BuildName"), *FString::Printf(TEXT("CLI-%s"), *CloudBuildId));
-					DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("BuildId"), *CloudBuildId);
-					DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("Namespace"), *CloudNamespace);
-					DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("BucketId"), *CloudBucket);
-					DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("Host"), IoStoreZenQuery::GetDefaultProxyUrl());
-					DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("PartialDownloadsEnabled"), bPartial ? TEXT("true") : TEXT("false"));
+					IoStoreConfig::FCloudBuildConfig DlConfig;
+					DlConfig.BuildName = FString::Printf(TEXT("CLI-%s"), *CloudBuildId);
+					DlConfig.BuildId = CloudBuildId;
+					DlConfig.Namespace = CloudNamespace;
+					DlConfig.BucketId = CloudBucket;
+					DlConfig.Host = IoStoreZenQuery::GetDefaultProxyUrl();
+					DlConfig.bPartialDownload = bPartial;
 
-					// Scan download directory for platform subdirectories
-					TArray<FString> PlatformDirs;
-					IFileManager::Get().IterateDirectory(*CloudDownloadPath, [&PlatformDirs](const TCHAR* Path, bool bIsDirectory) -> bool
-					{
-						if (bIsDirectory)
-						{
-							FString DirName = FPaths::GetCleanFilename(Path);
-							if (!DirName.StartsWith(TEXT(".")) && !DirName.Equals(TEXT("PartCache")) && !DirName.Equals(TEXT("FortniteGame")))
-							{
-								FString MetadataPath = FPaths::Combine(Path, TEXT("Metadata"));
-								if (IFileManager::Get().DirectoryExists(*MetadataPath))
-								{
-									PlatformDirs.Add(DirName);
-								}
-							}
-						}
-						return true;
-					});
+					TArray<FString> PlatformDirs = IoStoreConfig::ScanPlatformDirectories(CloudDownloadPath);
 					if (PlatformDirs.Num() > 0)
 					{
-						DownloadConfig.SetString(TEXT("CloudBuild"), TEXT("Platforms"), *FString::Join(PlatformDirs, TEXT(", ")));
+						DlConfig.Platforms = FString::Join(PlatformDirs, TEXT(", "));
 					}
 
-					DownloadConfig.Write(DownloadIniPath);
+					IoStoreConfig::WriteDownloadIni(CloudDownloadPath, DlConfig);
 
 					// Use download.ini path so LoadCloudBuild handles crypto keys
-					IniPath = DownloadIniPath;
+					IniPath = FPaths::Combine(CloudDownloadPath, TEXT("download.ini"));
 				}
 			}
 
 			if (ExitCode == 0)
 			{
-				// Init Slate for progress dialog during loading
-				FSlateApplication::InitializeAsStandaloneApplication(GetStandardStandaloneRenderer());
-
-				TSharedPtr<SIoStoreDependencyViewer> Viewer = SNew(SIoStoreDependencyViewer);
-				Viewer->bIsRunningScript = true;
+				// CLI path: no Slate, use FIoStoreLoader directly (console-log callbacks)
+				TSharedPtr<FIoStoreLoader> Loader = MakeShared<FIoStoreLoader>();
+				FLoadingProgressCallbacks Callbacks = FLoadingProgressCallbacks::CreateConsoleCallbacks();
 
 				bool bLoaded = false;
 				if (!IniPath.IsEmpty())
 				{
-					// Load from download.ini
 					IoStoreConfig::FCloudBuildConfig Config;
 					if (IoStoreConfig::ParseDownloadIni(IniPath, Config))
 					{
-						bLoaded = Viewer->LoadCloudBuild(Config);
+						bLoaded = Loader->LoadCloudBuildSync(Config, Callbacks);
 					}
 				}
 				else if (bCloudDownload)
 				{
-					// Load with cloud build parameters from CLI args
 					IoStoreConfig::FCloudBuildConfig Config;
 					Config.Namespace = CloudNamespace;
 					Config.BucketId = CloudBucket;
@@ -506,11 +441,11 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 					Config.Host = IoStoreZenQuery::GetDefaultProxyUrl();
 					Config.DownloadDirectory = DirPath;
 					Config.bPartialDownload = bPartial;
-					bLoaded = Viewer->LoadCloudBuild(Config);
+					bLoaded = Loader->LoadCloudBuildSync(Config, Callbacks);
 				}
 				else
 				{
-					bLoaded = Viewer->LoadFromDirectory(DirPath);
+					bLoaded = Loader->LoadFromDirectorySync(DirPath, Callbacks);
 				}
 
 				if (bLoaded)
@@ -518,11 +453,11 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 					bool bExported = false;
 					if (bExportAssets)
 					{
-						bExported = Viewer->ExportAssetsToJson(OutputFile);
+						bExported = Loader->ExportAssetsToJsonSync(OutputFile);
 					}
 					else
 					{
-						bExported = Viewer->ExportDepsToJson(OutputFile, RootPackage, Depth);
+						bExported = Loader->ExportDepsToJsonSync(OutputFile, RootPackage, Depth);
 					}
 					ExitCode = bExported ? 0 : 1;
 				}
@@ -532,8 +467,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 					ExitCode = 1;
 				}
 
-				// Cleanup
-				Viewer.Reset();
+				Loader.Reset();
 			}
 		}
 		bRunGuiMode = false;
@@ -550,6 +484,14 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 			.ClientSize(FVector2D(1600, 900))
 			.SupportsMaximize(true)
 			.SupportsMinimize(true);
+
+		// Closing the main window must trigger engine exit so the main loop terminates
+		// and runs the proper shutdown sequence (otherwise FAsyncWriter and other engine
+		// runnable threads can stay alive, blocking process exit).
+		MainWindow->SetOnWindowClosed(FOnWindowClosed::CreateLambda([](const TSharedRef<SWindow>&)
+		{
+			RequestEngineExit(TEXT("MainWindow closed"));
+		}));
 
 		// Create the dependency viewer widget
 		TSharedPtr<SIoStoreDependencyViewer> ViewerWidget = SNew(SIoStoreDependencyViewer)
@@ -607,7 +549,19 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 			ExitCode = ScriptRunner->GetExitCode();
 		}
 
+		// Make sure any subsystem that polls IsEngineExitRequested() sees the exit even if we
+		// got here via bScriptLoadFailed (which doesn't set it).
+		if (!IsEngineExitRequested())
+		{
+			RequestEngineExit(TEXT("IoStoreDependencyViewer GUI shutdown"));
+		}
+
 		// CRITICAL: Destroy widgets BEFORE Slate shutdown to prevent ICU crash
+		// Wait for any background tasks before destroying the widget
+		if (ViewerWidget.IsValid())
+		{
+			ViewerWidget->WaitForBackgroundTask();
+		}
 		// Reset script runner first (it holds a TSharedPtr to the viewer widget)
 		ScriptRunner.Reset();
 		ViewerWidget.Reset();
@@ -633,21 +587,31 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		// One final pump to clean up
 		FSlateApplication::Get().PumpMessages();
 		FSlateApplication::Get().Tick();
-
-		// Shutdown Slate
-		FSlateApplication::Shutdown();
 	}
 
-	// Ensure Slate is shut down if it was initialized (CLI modes init Slate but skip the GUI block)
+	// Standard standalone-program shutdown sequence (matches SlateViewer):
+	//   1. OnExit broadcast — gives subsystems a chance to clean up
+	//   2. Slate shutdown — tears down windows / Slate threads
+	//   3. UnloadModules — unloads any modules registered for shutdown
+	//   4. AppPreExit — fires OnPreExit delegates
+	//   5. AppExit — final cleanup, tears down GLog / FAsyncWriter / runnable threads
+	// Skipping or reordering these can leave engine threads (e.g. FAsyncWriter::Run) alive,
+	// which blocks process exit because the game thread waits for them at AppExit.
+	if (!IsEngineExitRequested())
+	{
+		RequestEngineExit(TEXT("IoStoreDependencyViewer shutdown"));
+	}
+	FCoreDelegates::OnExit.Broadcast();
+
 	if (FSlateApplication::IsInitialized())
 	{
 		FSlateApplication::Shutdown();
 	}
 
-	// Clean exit - ensure proper shutdown sequence for GUI and test modes
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Exiting with code: %d", ExitCode);
-	FEngineLoop::AppPreExit();
+
 	FModuleManager::Get().UnloadModulesAtShutdown();
+	FEngineLoop::AppPreExit();
 	FEngineLoop::AppExit();
 
 	return ExitCode;
