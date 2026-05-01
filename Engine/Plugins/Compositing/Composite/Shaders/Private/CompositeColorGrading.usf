@@ -43,7 +43,7 @@ float4 Highlights_Gamma;
 float4 Highlights_Gain;
 float4 Highlights_Offset;
 
-uint bUnpremult;
+uint bInputIsPremultiplied;
 uint bInvertedAlpha;
 float ShadowsMax;
 float HighlightsMin;
@@ -113,7 +113,7 @@ void MainPS(
 	/** Normalize inverted alpha (e.g. UE scene color) to standard opacity for processing. */
 	LinearColor.a = InvertAlpha(LinearColor.a, bInvertedAlpha);
 
-	if(bUnpremult)
+	if(bInputIsPremultiplied)
 	{
 		LinearColor = Unpremultiply(LinearColor);
 	}
@@ -130,7 +130,7 @@ void MainPS(
 
 	LinearColor = mul(WorkingColorSpace.FromAP1, ColorAP1);
 	
-	if(bUnpremult)
+	if(bInputIsPremultiplied)
 	{
 		LinearColor = Premultiply(LinearColor);
 	}

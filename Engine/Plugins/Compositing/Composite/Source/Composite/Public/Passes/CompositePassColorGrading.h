@@ -52,9 +52,13 @@ public:
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 public:
-	/** Color is divided by its alpha channel before processing, and multiplied again after. */
+	/**
+	 * Set true when the input texture stores premultiplied alpha (RGB already scaled by A).
+	 * The pass will unpremultiply before processing and re-premultiply after, so color
+	 * grading operates on straight-alpha values. Leave false for straight-alpha inputs.
+	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Composite")
-	bool bUnpremult;
+	bool bInputIsPremultiplied;
 
 	/** Color temperature settings. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite", meta = (DisplayName = "Temperature"))
@@ -74,9 +78,13 @@ struct FCompositeColorGradingPassSettings
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Composite")
 	bool bEnableColorGrading = false;
 
-	/** Color is divided by its alpha channel before processing, and multiplied again after. */
+	/**
+	 * Set true when the input texture stores premultiplied alpha (RGB already scaled by A).
+	 * The pass will unpremultiply before processing and re-premultiply after, so color
+	 * grading operates on straight-alpha values. Leave false for straight-alpha inputs.
+	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Composite")
-	bool bUnpremult = true;
+	bool bInputIsPremultiplied = true;
 
 	/** Color temperature settings. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Composite", meta = (DisplayName = "Temperature"))
@@ -105,8 +113,8 @@ namespace UE
 				/** Adds the color grading RDG pass; applies temperature and color grading adjustments and returns the graded output. */
 				CompositeCore::FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const CompositeCore::FPassInputArray& Inputs, const CompositeCore::FPassContext& PassContext) const override;
 
-				/** Color is divided by its alpha channel before processing, and multiplied again after. */
-				bool bUnpremult = true;
+				/** When true, the input is treated as premultiplied alpha: RGB is divided by alpha before processing and multiplied back after. */
+				bool bInputIsPremultiplied = true;
 				
 				/** Color temperature settings. */
 				FCompositeTemperatureSettings TemperatureSettings;

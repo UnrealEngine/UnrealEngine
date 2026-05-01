@@ -130,9 +130,13 @@ private:
 	bool bVisibleInSceneCaptureOnly;
 
 public:
-	/** Color is divided by its alpha channel before masking, and multiplied again after. */
+	/**
+	 * Set true when the input texture stores premultiplied alpha (RGB already scaled by A).
+	 * The pass will unpremultiply before masking and re-premultiply against the new alpha
+	 * after, so RGB stays consistent with the masked alpha. Leave false for straight-alpha inputs.
+	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite")
-	bool bUnpremult;
+	bool bInputIsPremultiplied;
 
 	/** Invert mask alpha. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite")
@@ -178,7 +182,7 @@ namespace UE
 				/** Index of the mask texture channel to read (0=R, 1=G, 2=B, 3=A). */
 				uint32 MaskSourceChannel = 0;
 				/** When true, RGB is divided by alpha before masking and multiplied back after, preserving straight-alpha color values. */
-				bool   bUnpremult = true;
+				bool   bInputIsPremultiplied = true;
 				/** When true, the mask value is inverted (1 − mask) before it is applied. */
 				bool   bInvert    = false;
 			};

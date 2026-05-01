@@ -31,7 +31,7 @@ class FCompositePassColorGradingShader : public FGlobalShader
 		SHADER_PARAMETER_STRUCT(FColorGradingPerRangeParameters, Shadows)
 		SHADER_PARAMETER_STRUCT(FColorGradingPerRangeParameters, Midtones)
 		SHADER_PARAMETER_STRUCT(FColorGradingPerRangeParameters, Highlights)
-		SHADER_PARAMETER(uint32, bUnpremult)
+		SHADER_PARAMETER(uint32, bInputIsPremultiplied)
 		SHADER_PARAMETER(uint32, bInvertedAlpha)
 		SHADER_PARAMETER(float, ShadowsMax)
 		SHADER_PARAMETER(float, HighlightsMin)
@@ -89,7 +89,7 @@ namespace UE::Composite::Private
 		Parameters->Shadows = FCompositePassColorGradingShader::ToParameters(ColorGradingSettings.Shadows);
 		Parameters->Midtones = FCompositePassColorGradingShader::ToParameters(ColorGradingSettings.Midtones);
 		Parameters->Highlights = FCompositePassColorGradingShader::ToParameters(ColorGradingSettings.Highlights);
-		Parameters->bUnpremult = bUnpremult;
+		Parameters->bInputIsPremultiplied = bInputIsPremultiplied;
 		Parameters->bInvertedAlpha = static_cast<uint32>(Metadata.bInvertedAlpha);
 		Parameters->ShadowsMax = ColorGradingSettings.ShadowsMax;
 		Parameters->HighlightsMin = ColorGradingSettings.HighlightsMin;
@@ -118,7 +118,7 @@ namespace UE::Composite::Private
 
 UCompositePassColorGrading::UCompositePassColorGrading(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, bUnpremult{true}
+	, bInputIsPremultiplied{true}
 	, TemperatureSettings{}
 	, ColorGradingSettings{}
 {
@@ -133,7 +133,7 @@ FCompositeCorePassProxy* UCompositePassColorGrading::GetProxy(const UE::Composit
 	FColorGradingCompositePassProxy* Proxy = InFrameAllocator.Create<FColorGradingCompositePassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
 	Proxy->TemperatureSettings = TemperatureSettings;
 	Proxy->ColorGradingSettings = ColorGradingSettings;
-	Proxy->bUnpremult = bUnpremult;
+	Proxy->bInputIsPremultiplied = bInputIsPremultiplied;
 
 	return Proxy;
 }

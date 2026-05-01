@@ -34,9 +34,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
 	FOpenColorIOColorConversionSettings ColorConversionSettings;
 
-	/** Color is divided by its alpha channel before the color transform, and multiplied again after. */
+	/**
+	 * Set true when the input texture stores premultiplied alpha (RGB already scaled by A).
+	 * The pass will unpremultiply before the color transform and re-premultiply after, so
+	 * the transform operates on straight-alpha values. Leave false for straight-alpha inputs.
+	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Composite")
-	bool bUnpremult;
+	bool bInputIsPremultiplied;
 };
 
 #undef UE_API

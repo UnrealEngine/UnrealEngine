@@ -214,8 +214,8 @@ public:
 	 * Addition Ultimatte requirements:
 	 * - "Encoding Override" should be set to "Linear" on the (alpha) key media source to avoid color decoding.
 	 * - The masking pass receiving the (alpha) key will have:
-	 *      - Unpremult: false
-	 *      - Invert: true
+	 *      - Input Is Premultiplied: False
+	 *      - Invert: True
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
 	bool bBlendInDisplaySpace = false;

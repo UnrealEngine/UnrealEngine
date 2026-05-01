@@ -39,7 +39,7 @@ public:
 		}
 
 		EOpenColorIOTransformAlpha TransformAlpha = EOpenColorIOTransformAlpha::None;
-		if (bUnpremult)
+		if (bInputIsPremultiplied)
 		{
 			TransformAlpha = Metadata.bInvertedAlpha
 				? EOpenColorIOTransformAlpha::InvertUnpremultiply
@@ -59,13 +59,13 @@ public:
 	}
 
 	FOpenColorIORenderPassResources PassResources;
-	bool bUnpremult = true;
+	bool bInputIsPremultiplied = true;
 };
 
 UCompositePassOpenColorIO::UCompositePassOpenColorIO(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, ColorConversionSettings{}
-	, bUnpremult{true}
+	, bInputIsPremultiplied{true}
 {
 }
 
@@ -76,7 +76,7 @@ FCompositeCorePassProxy* UCompositePassOpenColorIO::GetProxy(const UE::Composite
 	FOpenColorIOCompositePassProxy* Proxy = InFrameAllocator.Create<FOpenColorIOCompositePassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl },
 		FOpenColorIORendering::GetRenderPassResources(ColorConversionSettings, GMaxRHIFeatureLevel)
 	);
-	Proxy->bUnpremult = bUnpremult;
+	Proxy->bInputIsPremultiplied = bInputIsPremultiplied;
 
 	return Proxy;
 }
