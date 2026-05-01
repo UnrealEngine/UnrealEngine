@@ -261,8 +261,10 @@ void FIKRetargetPelvicMotionOp::ComputeFramePropSpaces(
 			continue;
 		}
 		
-		FrameBoneConstraints[2*OutPairIdx].Reset();
-		FrameBoneConstraints[2*OutPairIdx+1].Reset();
+		FrameBoneConstraints[2*OutPairIdx+0].Weight = 0.0;
+		FrameBoneConstraints[2*OutPairIdx+1].Weight = 0.0;
+		FrameBoneConstraints[2*OutPairIdx+0].Offset = FVector::ZeroVector;
+		FrameBoneConstraints[2*OutPairIdx+1].Offset = FVector::ZeroVector;
 		
 		FName SourcePropBone = CachedPropNotifyInfo->PropsPairs[2 * PairIdx];
 		FName TargetPropBone = ApplyBodyMap(SourcePropBone);
@@ -673,10 +675,6 @@ FVector FIKRetargetPelvicMotionOp::ComputeTargetWeightedOffset(
 
 		FVector TargetOffset = BoneConstraint.Offset;
 		FVector TargetWeight = FVector(BoneConstraint.Weight);
-		if (BoneConstraint.ConstraintType == ERelativeIKFrameBoneConstraintType::Z)
-		{
-			TargetWeight = {0,0,BoneConstraint.Weight};
-		}
 
 		OutTargetOffset += TargetWeight * TargetOffset;
 		TotalWeight += TargetWeight;

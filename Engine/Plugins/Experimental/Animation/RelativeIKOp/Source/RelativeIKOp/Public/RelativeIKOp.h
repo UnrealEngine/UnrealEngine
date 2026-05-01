@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "RelativeBodyAnimAttributes.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/RetargetOps/PinBoneOp.h"
-#include "Engine/SkeletalMesh.h"
 #include "Eigen/Dense"
 
 #include "RelativeIKOp.generated.h"
@@ -12,17 +12,15 @@
 
 #define LOCTEXT_NAMESPACE "RelativeIKOp"
 
-class BODYINTERSECTIKOP_API FPhysShapeUtils;
 struct FIKRigGoal;
 struct FKShapeElem;
-struct FKAggregateGeom;
 struct FResolvedBoneChain;
 struct FAnimMontageInstance;
 struct FIKRetargetRunIKRigOp;
+struct FIKRetargetRelativeIKOp;
 class UAnimInstance;
 class UAnimSequence;
 class UPhysicsAsset;
-class USkeletalMesh;
 class URelativeBodyBakeAnimNotify;
 class URelativePropsBakeAnimNotify;
 
@@ -107,6 +105,15 @@ struct FDebugRelativeIKDrawInfo
 	TArray<FName> TargetDomainBones;
 };
 
+UENUM(BlueprintType)
+enum class EPinBoneScaleMode : uint8
+{
+	// Copy source scale
+	CopySourceScale,
+	// Fixed scale factor
+	ApplyFixedScale,
+};
+
 USTRUCT(BlueprintType)
 struct FPinBoneSettings
 {
@@ -115,62 +122,219 @@ struct FPinBoneSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit))
 	FName SourceBoneName;
 	
-	// The method used to calculate the translation of the bone.
+	// The method used to calculate the translation of the pinned bone.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit))
 	EPinBoneTranslationMode TranslationMode = EPinBoneTranslationMode::CopyGlobalPosition;
 	
-	// The method used to calculate the rotation of the bone.
+	// The method used to calculate the rotation of the pinned bone.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit))
 	EPinBoneRotationMode RotationMode = EPinBoneRotationMode::CopyGlobalRotation;
 	
-	// Alpha between primary and secondary pair distance relationship
+	// The method used to calculate the scale of the pinned bone.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit))
-	double PropScalar = 1.0;
+	EPinBoneScaleMode ScaleMode = EPinBoneScaleMode::CopySourceScale;
 	
-	// Prop Skeletal Mesh
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ReinitializeOnEdit))
-	TObjectPtr<USkeletalMesh> PropSkeletalMeshAsset;
-	
-	// Prop mesh to anim sequence
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ReinitializeOnEdit))
-	TObjectPtr<UAnimSequence> PropAnimSequence;
-};
+	// Default scale for prop attach bone (fixed mode, also init scale for scale solver)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit))
+	double AttachScale = 1.0;
 
-UENUM()
-enum class ERelativeIKFrameBoneConstraintType : uint8
-{
-	XYZ = 0,
-	Z = 1,
-	Default = XYZ,
+	// TODO: Remove this
+	// Prop physics asset (can be set up at runtime)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ReinitializeOnEdit))
+	TObjectPtr<UPhysicsAsset> PropPhysicsAsset;
 };
 
 struct FRelativeIKFrameBoneConstraint
 {
-	ERelativeIKFrameBoneConstraintType ConstraintType;
-	
+	// NOTE: For general planar constraint types (would have to make fully-coupled matrix)
 	double Weight;
 	double FeasibilityWeight;
-	FVector ContactOffset;
+	FVector WeightVec;
+	FVector Radial;
 	FVector Offset;
 	bool bAmplifyCloseWeight;
 	double SourceDist;
-
-	FRelativeIKFrameBoneConstraint()
-	{
-		Reset();
-	}
-
-	void Reset()
-	{
-		ConstraintType = ERelativeIKFrameBoneConstraintType::Default;
-		Weight = 0.0;
-		FeasibilityWeight = 0.0;
-		Offset = FVector::ZeroVector;
-		ContactOffset = FVector::ZeroVector;
-		bAmplifyCloseWeight = false;
-		SourceDist = 0.0;
-	}
 };
+
+// Temporary structure for using old-notify data to create/update
+struct FRelativeIKCacheNotifyData
+{
+	// TODO: write remaining linkup functions here (from anim preupdate/smoothing)
+	void AnimGraphPreUpdate(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent);
+	
+	void UpdateAnimPlayhead(float FrameTime);
+	void UpdateAnimSeqData(UAnimSequence* Sequence);
+	void PreUpdateMontagePlayhead();
+	void SetupRelativeIKNotifyInfoMontage();
+	void UpdateRelativeIKNotifyInfoAnimSeq(UAnimInstance* SourceAnimInstance);
+	
+	void ResetCacheNotifyInfo();
+	void UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify* NotifyInfo);
+	void UpdateCachePropNotifyInfo(URelativePropsBakeAnimNotify* NotifyInfo);
+	
+	TConstArrayView<FVector3f> ApplyTemporalSmoothing(float Time, float SampleRate, int32 SmoothRadius, int32 NumSamples, int32 NumBodies, const TArray<FVector3f>& PairLocalVerts);
+	
+	// For runtime smoothing
+	TArray<FVector3f> SmoothedPoints;
+	
+	// Cached montage instance/segment info for early-out matching in preupdate
+	const FAnimMontageInstance* MontageInstance;
+	float SegmentStartTime;
+	float SegmentEndTime;
+	
+	// Cache notify-related data for faster weighted goal computations
+	TObjectPtr<const UAnimSequence> CacheSourceAnimSequence;
+	TObjectPtr<const URelativeBodyBakeAnimNotify> CachedNotifyInfo;
+	TObjectPtr<const URelativePropsBakeAnimNotify> CachedPropNotifyInfo;
+	
+	float AnimSeqPlayHead;
+	float MeshSampleRate;
+	float PropSampleRate;
+};
+
+// Simple overlay class for copy-on-write of Pose TArray<FTransform>
+class FPoseOverlay
+{
+public:
+	FPoseOverlay() : Pose(nullptr) {};
+	
+	void Reset(const TArray<FTransform>& InPose)
+	{
+		Pose = &InPose;
+		PoseUpdate.Reset();
+	}
+	
+	const FTransform& operator[](int32 Index) const
+		{
+			const FTransform* Tfm = PoseUpdate.Find(Index);
+			if (!Tfm)
+			{
+				return (*Pose)[Index];
+			}
+			return *Tfm;
+		};
+	
+	// Return the (writeable) overlay transform for the given bone index
+	FTransform& OverlayTransform(int32 Index)
+	{
+		FTransform* Tfm = PoseUpdate.Find(Index);
+		if (!Tfm)
+		{
+			Tfm = &PoseUpdate.Add(Index, (*Pose)[Index]);
+		}
+		return *Tfm;
+	}
+	
+	const TArray<FTransform>& GetBasePose() const
+	{
+		return *Pose;
+	}
+	
+private:
+	
+	const TArray<FTransform>* Pose;
+	// TODO: Profile to check if hash map or linear TArray options are better
+	TSortedMap<int32, FTransform> PoseUpdate;
+};
+
+
+// Container for relative ik target pointers and graph effect indices
+// NOTE: This is heavily coupled to the graph structure of relik bake data
+struct FRelativeIKTargetContainer
+{
+	// TODO: Probably replace this with something else later
+	enum ETargetType
+	{
+		IKGoal,
+		PinBone,
+		Pelvis,
+	};
+	
+	struct FTargetApplyInfo
+	{
+		FIKRigGoal* IKGoal = nullptr;
+	};
+	
+	// Clear all container data (reset per-frame)
+	void Reset(int32 NumVerts);
+	
+	// Number of targets in container
+	int32 NumTargets() const {return Targets.Num();};
+	
+	// Add target by vert index, requires add in monotonic order of verts (sorted)
+	void AddTarget(int32 VertIdx, FName BoneName, FIKRigGoal* IKGoalIndex);
+	// Add effect vert edge index for target
+	void AddTargetEffectVertEdge(int32 TargetIdx, int32 VertEdgeIdx);
+	
+	// Find target index from vert idx
+	int32 FindTargetIndex(int32 VertIdx) const;
+	// Find target w/ specified bone
+	int32 FindTargetByBone(FName BoneName) const;
+	// Get VertIdx from target idx
+	int32 GetVertIndex(int32 TargetIdx) const;
+	// Target effect indices
+	TArrayView<const int32> GetEffectIndices(int32 TargetIdx) const;
+	
+	
+	// Target types (potentially replace with virt ptrs)
+	TArray<FTargetApplyInfo> Targets;
+	// Vert index for each target (added sorted, see FIKRetargetRelativeIKOp::SetupTargetContainer)
+	TArray<int32> TargetVertIndices;
+	// Vert bone name for each target
+	TArray<FName> TargetVertBones;
+	// TODO: Potentially use sparse index for keeping accessors close together (profile to check if build-time costs more than access)
+	// Effect indices for all targets
+	TArray<TArray<int32>> TargetVertEdgeEffectIndices;
+};
+
+struct FRelativeIKVertRuntimeData
+{
+	int32 SourceSkelIndex = INDEX_NONE;
+	int32 TargetSkelIndex = INDEX_NONE;
+	FTransform TargetOffsetTfm = FTransform::Identity;
+	FQuat TargetDeltaRot = FQuat::Identity;
+	int32 ChainStartBoneIndex = INDEX_NONE;
+	double ChainLength = 0.0;
+	double FixedAttachScale = 1.0;
+};
+
+// Holds per-vert (primarily target) data we plan to keep around between frames
+struct FRelativeIKVertDeltaData
+{
+	// TODO: Should we use target vs source loc?
+	FVector PrevSourceLocation = FVector::ZeroVector;
+	double PrevAttachScale = 1.0;
+};
+
+struct FRelativeIKPinBoneData
+{
+	EPinBoneTranslationMode TranslationMode;
+	EPinBoneRotationMode RotationMode;
+	EPinBoneScaleMode ScaleMode;
+
+	// TODO: Do we still need bone?
+	FName TargetBone;
+		
+	int32 SourceBoneIndex;
+	int32 TargetBoneIndex;
+	
+	double AttachScale;
+	FTransform SourceTargetOffsetTfm;
+	FTransform SourceLocalRefTfm;
+	FTransform TargetLocalRefTfm;
+	FQuat RefRotDelta;
+	
+	// TODO: Ideally remove this and have data baked in if necessary
+	TObjectPtr<UPhysicsAsset> PropPhysicsAsset;
+};
+
+struct FRelativeIKSolveResult
+{
+	FVector PositionDelta = FVector::ZeroVector;
+	FVector BlendWeight = FVector::ZeroVector;
+	double ScaleDelta = 0.0;
+};
+
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative IK Settings"))
 struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
@@ -184,7 +348,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Target mesh physics asset for retargeting relative body pair vertices
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics", meta=(ReinitializeOnEdit))
 	TObjectPtr<UPhysicsAsset> TargetPhysicsAssetOverride;
-	
+
 	// Physics body source -> target name mapping 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Source Target Mapping", meta=(ReinitializeOnEdit))
 	TMap<FName,FName> BodyMapping;
@@ -298,7 +462,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	bool bMultiBoneSolve = true;
 	
 	// Regularization additive constant for stabilizing multibone solve, the higher the body bones will stay at original position
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0.000001"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0.001"))
 	double MultiBoneRegularization = 0.001;
 
 	// Add Props damping as a parameter for optimization
@@ -333,13 +497,15 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection")
 	bool bEnableIntersectPushOut = true;
 	
+	// FIXME: I don't think we need reinit for this one
+	// Target mesh physics asset for Intersect push out
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ReinitializeOnEdit))
+	TObjectPtr<UPhysicsAsset> IntersectPhysicsAssetOverride;
+
+	// TODO: Move to average delta-dir approach?
 	// Iteration count for the intersect push-out loop
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0", ClampMax = "10"))
 	int32 IntersectPushOutIter = 1;
-	
-	// Target mesh physics asset for Intersect push out
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ReinitializeOnEdit))
-	TObjectPtr<UPhysicsAsset> TargetIntersectOpPhysicsAssetOverride;
 	
 	// Max distance to glue bodies (very close to a body)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0.01"))
@@ -408,138 +574,66 @@ struct FIKRetargetRelativeIKOp : public FIKRetargetOpBase
 	FIKRetargetRelativeIKOpSettings Settings;
 
 private:
-	void UpdateAnimPlayhead(float FrameTime);
-	void UpdateAnimSeqData(UAnimSequence* Sequence);
-	void UpdateCacheBoneChains(const FIKRetargetProcessor& InProcessor, const FIKRetargetRunIKRigOp* ParentRigOp);
-	void UpdateSourceBoneMap(FName SourceBoneName);
-	void UpdateTargetBoneMap(FName TargetBoneName);
-	void UpdateBoneMapTfm(FName SourceBoneName, FName TargetBoneName);
-	void UpdateCacheSkelInfo(const FRetargetSkeleton& InSourceSkeleton, const FTargetSkeleton& InTargetSkeleton);
-	void PreUpdateMontagePlayhead();
-	void SetupRelativeIKNotifyInfoMontage();
-	void UpdateRelativeIKNotifyInfoAnimSeq(UAnimInstance* SourceAnimInstance);
-	void ResetCacheNotifyInfo();
-	void UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify* NotifyInfo);
-	void UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName);
-	void UpdateCachePropNotifyInfo(URelativePropsBakeAnimNotify* NotifyInfo);
+	void InitializeBoneChainInfo(const FIKRetargetProcessor& InProcessor, const FIKRetargetRunIKRigOp* ParentRigOp);
+	void InitializeSkelInfo(const FRetargetSkeleton& InSourceSkeleton, const FTargetSkeleton& InTargetSkeleton);
 	
-	struct FRelativeIKPinBoneData
-	{
-		EPinBoneTranslationMode TranslationMode;
-		EPinBoneRotationMode RotationMode;
-		// TODO: Switch to using bone indices where possible
-		FName SourceBone;
-		FName TargetBone;
-	
-		FTransform SourceTargetOffsetTfm;
-		FTransform SourceLocalRefTfm;
-		FTransform TargetLocalRefTfm;
-		FQuat RefRotDelta;
-		
-		FVector CachePrevSourcePropLocation = FVector::ZeroVector;
-		
-		double PropScalar = 1.0;
-		FVector PropVelocity = FVector::ZeroVector;;
-	};
-	
+	// Initialize static data required for bone-pinning per-frame, called from Initialize()
 	void InitializePinData(const FIKRetargetProcessor& Processor);
-	void InitializeIntersectionData(const FIKRetargetProcessor& Processor);
 	
-	void CachePinBoneTransforms(
+	// Setup pin bone transforms for pins that are relative ik targets
+	void PreupdateTargetPins(
 		const FIKRetargetProcessor& Processor,
 		const TArray<FTransform>& InSourceGlobalPose,
-		TArray<FTransform>& OutTargetGlobalPose);
+		FPoseOverlay& OutPoseOverlay);
 	
+	// Setup target pins (IK goals) to blended location from input data
+	void PreupdateTargetOverlayTransforms(FPoseOverlay& OutPoseOverlay);
+	
+	// Compute Transform for pinned bone from settings and source transform
 	FTransform ComputePinBoneTransform(
 		const FRelativeIKPinBoneData& PinData,
 		const FIKRetargetProcessor& Processor,
 		const TArray<FTransform>& InSourceGlobalPose,
 		const TArray<FTransform>& OutTargetGlobalPose);
 	
+	// Get parent transform for bone index
 	static const FTransform& GetParentTransform(const FRetargetSkeleton& Skeleton, const int32 BoneIndex, const TArray<FTransform>& InPose);
 	
-	void ComputeFramePairSpaces(
+	// Setup runtime data for relik pairs
+	void SetupVertRuntimeData(FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay);
+	// Setup relik target data
+	void SetupRelativeIKTargets(FIKRetargetProcessor& Processor);
+	// Update chain info for verts that cna be targets
+	void UpdateVertChainInfo(const FPoseOverlay& TargetPose, int32 VertIdx, FName TargetBoneName);
+	
+	// Compute Frame constraints from pair info and current skeleton pose
+	void ComputeFramePairConstraints(
 		double SourceScale,
 		const TArray<FTransform>& SourcePose,
-		const TArray<FTransform>& TargetPose,
-		int32 PairOffset,
-		TConstArrayView<FVector3f> FramePointView,
-		FDebugRelativeIKDrawInfo& DebugInfo,
-		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
-
-	void ComputeFramePropSpaces(
-		double SourceScale,
-		const TArray<FName>& AmplifyBones,
-		const TArray<FTransform>& SourcePose,
-		const TArray<FTransform>& TargetPose,
-		int32 PairOffset,
-		TConstArrayView<FVector3f> FramePointView,
-		FDebugRelativeIKDrawInfo& DebugInfo,
-		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
-	
-	void AmplifyImportanceWeights();
-
-	void ApplyAverageBodyPairTargets(
-		TArray<FIKRigGoal>& OutIKGoals,
-		const TArray<FTransform>& TargetPose,
-		FDebugRelativeIKDrawInfo& DebugInfo,
-		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
-	
-	void ApplyMatrixBodyPairTargets(
-		TArray<FIKRigGoal>& OutIKGoals,
-		const TArray<FTransform>& TargetPose,
-		FDebugRelativeIKDrawInfo& DebugInfo,
-		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
-	
-	void ApplyIntersectPushOut(
-		TArray<FIKRigGoal>& OutIKGoals,
-		const TArray<FTransform>& TargetPose,
+		const FPoseOverlay& PoseOverlay,
 		FDebugRelativeIKDrawInfo& DebugInfo);
 	
-	void ApplyMatrixBodyPairTargetsWithPropScale(
-		TArray<FIKRigGoal>& OutIKGoals,
-		const TArray<FTransform>& TargetPose,
-		FDebugRelativeIKDrawInfo& DebugInfo,
-		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
+	// Increase target-target weight on bones that are very close together
+	void AmplifyImportanceWeights();
+	
+	// Solve coupled weight matrix (possibly with attach scaling)
+	void SolveCoupledPairConstraints(TArray<FRelativeIKSolveResult>& SolveDeltas, const TArray<FVector>& InVelocity, const double DeltaTime);
+	
+	// Build the block-diagonal (uncoupled dim blocks)
+	void BuildBlockDiagonalDeltas(Eigen::MatrixXd& Weights, Eigen::MatrixXd& Offsets, const TArray<int32>& ScaleTargets);
+	
+	// Build scale-rows (fully coupled)
+	void BuildCoupledScaling(Eigen::MatrixXd& Weights, Eigen::MatrixXd& Offsets, const TArray<int32>& ScaleTargets);
+	
+	void ApplyDeltas(FPoseOverlay& OutPoseOverlay, const TArray<FRelativeIKSolveResult>& SolveDeltas);
+	
+	// Apply single/multibody pushout (pose overlay in/out)
+	void IntersectPushOut(FPoseOverlay& OutPoseOverlay, FIKRetargetProcessor& Processor, FDebugRelativeIKDrawInfo& DebugInfo);
 
-	void UpdateTargetIKGoal(
-		TArray<FIKRigGoal>& OutIKGoals,
-		FName TargetBoneName,
-		const FVector& TargetWeight,
-		const FVector& TargetGoalOffset,
-		const FTransform& InTargetBonePose);
-
-	void UpdatePropPinTransform(
-		FName SourceBoneName,
-		const FVector& TargetWeight,
-		const FVector& TargetPropOffset,
-		const FTransform& InTargetBonePose);
-
-	FVector ComputeTargetWeightedOffset(
-		FVector& OutTargetOffset,
-		const TArray<int32>& EffectIndices,
-		const FVector& BoneLoc,
-		FDebugRelativeIKDrawInfo& DebugInfo,
-		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
-
-	void ComputeWeightMatrixRow(
-		Eigen::MatrixXd& WeightMatrix,
-		int32 RowIdx,
-		const TArray<FName>& OutBones,
-		const TArray<int32>& EffectIndices);
-
-	FVector ComputeTargetWeightedOffsetRow(
-		Eigen::MatrixXd& OffsetMatrix,
-		int32 RowIdx,
-		const TArray<FName>& OutBones,
-		const TArray<int32>& EffectIndices,
-		const FVector& BoneLoc,
-		FDebugRelativeIKDrawInfo& DebugInfo,
-		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
+	// Update IK goal targets from pose overlay
+	void UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals, const FPoseOverlay& PoseOverlay);
 
 	FName ApplyBodyMap(FName BodyName) const;
-	bool HasBoneDelta(FName TargetBoneName) const;
-	const FTransform& GetTargetBoneDelta(FName TargetBoneName) const;
 
 	// Internal structure for holding necessary baked->component transform data
 	// Baked data is in Source Bone orientation but at body origin
@@ -550,16 +644,19 @@ private:
 		FVector BodyScale;
 		FTransform BodyToGlobal;
 	};
-
-	const FTransform& OffsetTransformsForSourceBones(FName SourceBoneName) const;
-	void ComputeSourceBodyTransform(FBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm, double SourceScale) const;
-	void ComputeTargetBodyTransform(FBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm) const;
+	
+	// TODO: Temporary notify/cache handling setup
+	void ResetCacheNotifyData();
+	void LoadAttribsFromNotifyData();
+	
+	void ComputeSourceBodyTransform(FBodyTransform& OutTransform, int32 VertIdx, const FTransform& GlobalTfm, double SourceScale) const;
+	void ComputeTargetBodyTransform(FBodyTransform& OutTransform, int32 VertIdx, const FTransform& GlobalTfm) const;
 
 	static FVector ApplyBodyTransform(const FBodyTransform& Transform, const FVector& LocalPos);
+	static FVector ApplyBodyTransformNormal(const FBodyTransform& Transform, const FVector& LocalNormal);
 	static FVector InverseBodyTransform(const FBodyTransform& Transform, const FVector& GlobalPos);
 	
-	void ComputeFeasibilityRange(FDoubleInterval& OutFeasibleRange, FName BoneName, const FVector& BoneLoc, const FVector& TargetOffsetVec);
-	TConstArrayView<FVector3f> ApplyTemporalSmoothing(float Time, float SampleRate, int32 NumSamples, int32 NumBodies, const TArray<FVector3f>& PairLocalVerts);
+	void ComputeVertFeasibilityRange(FDoubleInterval& OutFeasibleRange, const FPoseOverlay& OutPoseOverlay, int32 VertIdx, const FVector& TargetOffsetVec);
 
 	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
 
@@ -575,7 +672,6 @@ private:
 	static FKShapeElem* FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName);
 	
 	static double GetDistanceWeight(EDistanceWeightMode DistanceWeightMode, double Distance, double DistThreshold, double DistHalfPointLambda = 0.5);
-	void GetAnimSeqFramePose(const UAnimSequence* AnimSeq, double Time, TArray<FName>& OutBones, TArray<FTransform>& OutPose) const;
 
 #if WITH_EDITOR
 public:
@@ -598,7 +694,7 @@ private:
 	void DebugDrawPhysBody(FPrimitiveDrawInterface* InPDI, const FTransform& ParentTransform, double Scale, const FKShapeElem* ShapeElem, const FLinearColor& Color) const;
 	void DebugDrawBodyCoords(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugBodyTfmInfo>& BodyTfms) const;
 
-	void UpdateDebugInfo(double SourceScale, const TArray<FTransform>& SourcePose, const TArray<FTransform>& TargetPose, const FDebugRelativeIKDrawInfo& LocalDebugInfo);
+	void UpdateDebugInfo(double SourceScale, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& OutPoseOverlay, const FDebugRelativeIKDrawInfo& LocalDebugInfo);
 	void ResetDebugInfo();
 
 	// Collection of all debug structures
@@ -609,58 +705,40 @@ private:
 private:
 	
 	// TObjectPtr<const UPhysicsAsset> SourcePhysicsAsset;
-	TObjectPtr<const UPhysicsAsset> TargetRelativeIKPhysicsAsset;
-	TObjectPtr<const UPhysicsAsset> TargetIntersectOpPhysicsAsset;
+	TObjectPtr<const UPhysicsAsset> TargetPhysicsAsset;
 	
 	TObjectPtr<const UIKRigDefinition> TargetIKRig;
-	
-	// For runtime smoothing
-	TArray<FVector3f> SmoothedPoints;
 
-	// Cache notify-related data for faster weighted goal computations
-	TObjectPtr<const UAnimSequence> CacheSourceAnimSequence;
-	TObjectPtr<const URelativeBodyBakeAnimNotify> CachedNotifyInfo;
-	TObjectPtr<const URelativePropsBakeAnimNotify> CachedPropNotifyInfo;
-	int32 CacheMeshPairOffset = 0;
-	int32 CachePropPairOffset = 0;
-	float AnimSeqPlayHead;
-	float MeshSampleRate;
-	float PropSampleRate;
-
-	// Cache source/target bone-names
-	TArray<FName> SourceBoneNames;
-	TArray<FName> TargetBoneNames;
-
-	// Array of body-vert indices affecting each joint goal (for weighted averaging)
-	TArray<TArray<int32>> CacheSourceBodyEffectVertIdx;
-	TArray<FName> CacheSourceEffectBones;
-	TSet<FName> CacheBodyBones;
-	TArray<FName> CachePairEffectBoneNames;
-	
-	TArray<FRelativeIKFrameBoneConstraint> FrameBoneConstraints;
-
-	// Cache skel and IK goal info
-	TArray<FTransform> CacheSourceBoneInitTfm;
-	TArray<FTransform> CacheTargetBoneInitTfm;
-	TMap<FName,FTransform> CacheMapBoneSourceTargetTfm;
-	// TMap<FName,FName> CacheIKBoneGoalMap;
+	// TODO: Get rid of all or nearly all cache vars (compute per-frame)
+	// Init pose reference so we can get bone delta rotations
+	const FResolvedRetargetPose* SourceInitPose = nullptr;
+	const FResolvedRetargetPose* TargetInitPose = nullptr;
 	TMap<FName, const FResolvedBoneChain*> CacheBoneChains;
-	TMap<FName,int32> CacheSourceSkelIndices;
-	TMap<FName,int32> CacheTargetSkelIndices;
-	// Additional per-frame ik cache maps for length lookup
-	TMap<FName,double> CacheChainLengthMap;
-	TMap<FName,FVector> CacheChainStartMap;
-	// Cache prop bones to pin/update
-	TArray<FName> CachePinSourcePropBones;
-	TArray<FRelativeIKPinBoneData> CachePinBoneData;
-	TArray<FTransform> CachePinTargetPropTransforms;
-	TArray<int32> CachePropId2PinTargetPropSettingId;
-	TArray<int32> CachePropId2PinBoneDataId;
-
-	// Cached montage instance/segment info for early-out matching in preupdate
-	const FAnimMontageInstance* MontageInstance;
-	float SegmentStartTime;
-	float SegmentEndTime;
+	
+	// Static pin bone data (contains data from initialize for applying pin modes)
+	TArray<FRelativeIKPinBoneData> PinBoneData;
+	
+	// Baked anim attribute graph/frame data
+	FRelativeIKGraphInfo AttributeGraphData;
+	FRelativeIKFrameData AttributeFrameData;
+	
+	// Copy-on-Write target data
+	FPoseOverlay TargetPoseOverlay;
+	
+	// Global (i.e. "Floor" vertex index, past end of skeletons but positive)
+	int32 GlobalIndicatorIndex = INDEX_NONE;
+	
+	// Per-frame Target (ik goal/pin bone) data
+	FRelativeIKTargetContainer RelativeIKTargetContainer;
+	// Multi-frame (delta) target data
+	TArray<FRelativeIKVertDeltaData> VertDeltaData;
+	// Per-frame graph vert data (computed at top of ::Run)
+	TArray<FRelativeIKVertRuntimeData> VertRuntimeData;
+	// Per-frame bone constraints
+	TArray<FRelativeIKFrameBoneConstraint> FrameBoneConstraints;
+	
+	// TEMP: Old cache data structure for computing new frame data
+	FRelativeIKCacheNotifyData CacheNotifyData;
 };
 
 /* The blueprint/python API for editing a Relative IK Op */
