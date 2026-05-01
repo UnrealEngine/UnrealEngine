@@ -29,6 +29,8 @@ namespace UE::BandwidthManager
 
 	typedef int32 FServiceHandleID;
 
+	DECLARE_MULTICAST_DELEGATE(FOnCVarSetSubscription);
+
 	struct FManagedServiceConfigurableData
 	{
 		FManagedServiceConfigurableData()
@@ -173,6 +175,11 @@ public:
 	// Allows for logging output of FDownlinkBandwidthManager, enabled via CVarDLBWEnableBandwidthLogging
 	void Log(bool bPrint);
 
+	// Binds for Subscription when CVar values get set/changed
+	UE_API FDelegateHandle BindToCVarSubscription(TFunction<void()> CallBack);
+
+	// Removes Delegate Callback for CVarSubscriptionDelegate
+	void UnbindToCVarSubscription(FDelegateHandle& Handle);
 private:
 	// Called once per frame/tick to apply an updated allotment based on active services
 	void Tick();
@@ -188,6 +195,9 @@ private:
 
 	// Helper function to get the current available bandwidth to distribute based on gameplay state
 	int32 GetCurrentMaxAvailableBandwidthInBytes();
+
+	// Broadcast function for CVarSubscriptionDelegate that can be called without exposure
+	friend void BroadcastCVarSubscription();
 
 	// Singleton instance pointer
 	static TUniquePtr<FDownlinkBandwidthManager> Instance;
@@ -227,6 +237,9 @@ private:
 
 	// Previous per-service bandwidth allocations (in Kbps), used to detect reallocations between ticks for telemetry
 	TMap<UE::BandwidthManager::FServiceHandleID, int32> PreviousAllocations;
+
+	// Delegate to be triggered when rollout CVars are set
+	UE::BandwidthManager::FOnCVarSetSubscription CVarSubscriptionDelegate;
 };
 
 #undef UE_API
