@@ -284,12 +284,12 @@ void UWorldPartitionStandaloneHLODSubsystem::UpdateStandaloneHLODActors(UWorldPa
 				continue;
 			}
 
-			if (!FEditorFileUtils::IsMapPackageAsset(Package))
+			FString PackageName = FPackageName::FilenameToLongPackageName(Package);
+			if (!FEditorFileUtils::IsMapPackageAsset(PackageName))
 			{
 				continue;
 			}
 
-			FString PackageName = FPackageName::FilenameToLongPackageName(Package);
 			const FSoftObjectPath LODWorldPackagePath(FTopLevelAssetPath(FName(*PackageName), FName(*FPackageName::GetLongPackageAssetName(PackageName))));
 
 			int32 Position = PackageName.Find(HLODSuffix, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
