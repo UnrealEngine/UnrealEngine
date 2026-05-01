@@ -37,7 +37,7 @@ private:
 
 	virtual void ReservePoints(int32 NumAdditionalPoints) override;
 	virtual void DrawObject(const TRefCountPtr<IDataflowDebugDrawObject>& Object) override;
-	virtual void DrawPoint(const FVector& Position) override;
+	virtual void DrawPoint(const FVector& Position) const override;
 	virtual void DrawLine(const FVector& Start, const FVector& End) const override;
 	virtual void DrawMesh(const IDebugDrawMesh& Mesh) const override;
 

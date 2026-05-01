@@ -121,7 +121,7 @@ void FDataflowDebugDraw::DrawObject(const TRefCountPtr<IDataflowDebugDrawObject>
 	DebugRenderSceneProxy->AddObject(Object);
 }
 
-void FDataflowDebugDraw::DrawPoint(const FVector& Position)
+void FDataflowDebugDraw::DrawPoint(const FVector& Position) const
 {
 	FDataflowDebugRenderSceneProxy::FDebugPoint NewPoint
 	{

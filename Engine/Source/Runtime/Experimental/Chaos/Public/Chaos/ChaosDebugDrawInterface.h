@@ -58,7 +58,7 @@ namespace Chaos
 		virtual void ReservePoints(int32 NumAdditionalPoints) = 0;
 
 		// Draw methods
-		virtual void DrawPoint(const FVector& Position) = 0;
+		virtual void DrawPoint(const FVector& Position) const = 0;
 		virtual void DrawLine(const FVector& Start, const FVector& End) const = 0;
 		virtual void DrawText3d(const FString& String, const FVector& Location) const = 0;
 		virtual void DrawBox(const FVector& Extents, const FQuat& Rotation, const FVector& Center, double UniformScale) const = 0;
