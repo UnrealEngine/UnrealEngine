@@ -132,6 +132,14 @@ void UAttributePaintTool::Setup()
 	AddChannelProperties->RestoreProperties(this);
 	AddToolPropertySource(AddChannelProperties);
 
+	WeightChannelNameWatcher.Initialize(
+		[this]() { return AddChannelProperties->WeightChannelName.GetName(); },
+		[this](FName NewName)
+		{
+			AddChannel(NewName);
+		},
+		AddChannelProperties->WeightChannelName.GetName());
+
 	// Layer modifiers need special handling, because we need to only allow painting on active layers,
 	//  but keep around any that we might have built up in case a user adds that channel.
 	if (MeshPartition::UProjectMeshLayersModifier* LayersModifier =
@@ -157,6 +165,12 @@ void UAttributePaintTool::Setup()
 		ModifierTarget->UpdateRenderTextureForPreview(*EditedDynamicMesh);
 		ModifierTarget->ConfigurePreviewForRendering(PreviewMesh->GetRootComponent());
 	}
+}
+
+void UAttributePaintTool::OnTick(float DeltaTime)
+{
+	WeightChannelNameWatcher.CheckAndUpdate();
+	Super::OnTick(DeltaTime);
 }
 
 void UAttributePaintTool::OnShutdown(EToolShutdownType ShutdownType)
@@ -300,6 +314,7 @@ void UAttributePaintTool::AddChannel(FName NewChannel)
 	
 	InitializeAttributes();
 	PendingNewSelectedIndex = AttributeSource->GetAttributeList().IndexOfByKey(NewChannel);
+	SelectedAttributeWatcher.SilentUpdate();
 }
 
 TArray<FName> UAttributePaintTool::GetChannelOptions()
@@ -328,19 +343,9 @@ UMeshSurfacePointTool* UAttributePaintToolBuilder::CreateNewTool(const FToolBuil
 	return Tool;
 }
 
-
-
 void UAttributePaintToolAddChannelProperties::Initialize(MeshPartition::UAttributePaintTool* ParentToolIn)
 {
 	ParentTool = ParentToolIn;
-}
-
-void UAttributePaintToolAddChannelProperties::AddChannel()
-{
-	if (ParentTool.IsValid())
-	{
-		ParentTool->AddChannel(WeightChannelName);
-	}
 }
 
 TArray<FName> UAttributePaintToolAddChannelProperties::GetChannelOptions() const

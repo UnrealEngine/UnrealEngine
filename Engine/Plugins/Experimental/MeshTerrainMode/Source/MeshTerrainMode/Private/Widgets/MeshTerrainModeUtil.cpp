@@ -6,6 +6,10 @@
 #include "MeshTerrainModeStyle.h"
 #include "InteractiveTool.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "PropertyEditorUtils.h"
+#include "Styling/SlateStyleRegistry.h"
+#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -35,7 +39,8 @@ void UE::MeshTerrain::CollectTaggedWidgetsRecursive(
 	TMap<int, TArray<FPropertyWidget>>& PriorityToWidgets,
 	const TFunction<void(FProperty* Prop, UObject* PropListOwner, TArray<FPropertyWidget>& Widgets)>& HandlePropsFunc,
 	TMap<UClass*, FGetQuickPropertyCustomization> Customizations,
-	const EQuickPropertyDisplay CustomizationDisplayType)
+	const EQuickPropertyDisplay CustomizationDisplayType,
+	TMap<UScriptStruct*, FGetQuickPropertyCustomization> StructTypeCustomizations)
 {
 	
 	// if property is valid, editable, and has the given tag
@@ -68,6 +73,16 @@ void UE::MeshTerrain::CollectTaggedWidgetsRecursive(
 				}
 			}
 
+			// if no tool-level customization handled the struct, check struct-type customizations
+			if (!bStructHandled && StructTypeCustomizations.Contains(StructProperty->Struct))
+			{
+				FGetQuickPropertyCustomization StructTypeDelegate = *StructTypeCustomizations.Find(StructProperty->Struct);
+				if (StructTypeDelegate.IsBound())
+				{
+					bStructHandled = StructTypeDelegate.Execute(StructProperty, PropListOwner, PriorityToWidgets.FindOrAdd(Priority), ActiveTool, CustomizationDisplayType);
+				}
+			}
+
 			// if no customization for the struct is found
 			if (!bStructHandled)
 			{
@@ -76,7 +91,7 @@ void UE::MeshTerrain::CollectTaggedWidgetsRecursive(
 				{
 					FProperty* InsideStructProperty = *StructPropIt;
 					CollectTaggedWidgetsRecursive(InsideStructProperty, PropListOwner, Tag, ActiveTool,
-						PriorityToWidgets, HandlePropsFunc, Customizations, CustomizationDisplayType);
+						PriorityToWidgets, HandlePropsFunc, Customizations, CustomizationDisplayType, StructTypeCustomizations);
 				}
 			}
 		}
@@ -1454,6 +1469,228 @@ bool UE::MeshTerrain::CreateShowGizmoToggleWidget(FProperty* Prop, UObject* Prop
 			]
 		]
 	));
+	return true;
+}
+
+bool UE::MeshTerrain::CreateChannelNameWidget(FProperty* Property, UObject* PropListOwner,
+	TArray<FPropertyWidget>& WidgetsToAdd, UInteractiveTool* Tool,
+	const EQuickPropertyDisplay DisplayType)
+{
+	FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+	if (!StructProperty)
+	{
+		return false;
+	}
+
+	FNameProperty* NameProp = CastField<FNameProperty>(StructProperty->Struct->FindPropertyByName(TEXT("Name")));
+	if (!NameProp)
+	{
+		return false;
+	}
+
+	TSharedPtr<TArray<TSharedPtr<FString>>> ChannelOptions = MakeShared<TArray<TSharedPtr<FString>>>();
+	TSharedPtr<bool> bConstrainToDefinition = MakeShared<bool>(false);
+	TSharedPtr<TSharedPtr<SSearchableComboBox>> ComboBoxHolder = MakeShared<TSharedPtr<SSearchableComboBox>>();
+
+	FString GetOptionsFunctionName = StructProperty->GetMetaData(TEXT("GetOptions"));
+
+	auto GetCurrentName = [StructProperty, NameProp, PropListOwner]() -> FName
+	{
+		const void* StructData = StructProperty->ContainerPtrToValuePtr<void>(PropListOwner);
+		return NameProp->GetPropertyValue(NameProp->ContainerPtrToValuePtr<FName>(StructData));
+	};
+
+	auto SetCurrentName = [StructProperty, NameProp, PropListOwner](const FName& NewName)
+	{
+		void* StructData = StructProperty->ContainerPtrToValuePtr<void>(PropListOwner);
+		NameProp->SetPropertyValue(NameProp->ContainerPtrToValuePtr<FName>(StructData), NewName);
+		FPropertyChangedEvent PropertyChangedEvent(StructProperty, EPropertyChangeType::ValueSet);
+		PropListOwner->PostEditChangeProperty(PropertyChangedEvent);
+	};
+
+	// Repopulates ChannelOptions from the GetOptions function and refreshes the combo box selection.
+	// Returns true if the current name is a recognized option (or NAME_None).
+	auto RefreshComboOptions = [PropListOwner, ChannelOptions, GetCurrentName, ComboBoxHolder](FString GetOptionsFunctionName) -> bool
+	{
+		ChannelOptions->Reset();
+		if (!GetOptionsFunctionName.IsEmpty())
+		{
+			TArray<UObject*> OuterObjects = {PropListOwner};
+			TArray<FString> OptionStrings;
+			PropertyEditorUtils::GetPropertyOptions(OuterObjects, GetOptionsFunctionName, OptionStrings, nullptr);
+			for (const FString& Str : OptionStrings)
+			{
+				ChannelOptions->Add(MakeShared<FString>(Str));
+			}
+		}
+
+		const FName CurrentName = GetCurrentName();
+		bool bCurrentIsValid = CurrentName.IsNone();
+		const FString CurrentNameString = CurrentName.ToString();
+
+		TSharedPtr<SSearchableComboBox>& ComboBox = *ComboBoxHolder;
+		if (ComboBox.IsValid())
+		{
+			ComboBox->RefreshOptions();
+			const TSharedPtr<FString>* ExistingOption = ChannelOptions->FindByPredicate(
+				[&CurrentNameString](const TSharedPtr<FString>& Str) { return Str && *Str == CurrentNameString; });
+			if (ExistingOption)
+			{
+				bCurrentIsValid = true;
+				ComboBox->SetSelectedItem(*ExistingOption);
+			}
+			else
+			{
+				ComboBox->SetSelectedItem(MakeShared<FString>(CurrentNameString));
+			}
+		}
+		else
+		{
+			bCurrentIsValid |= ChannelOptions->ContainsByPredicate(
+				[&CurrentNameString](const TSharedPtr<FString>& Str) { return Str && *Str == CurrentNameString; });
+		}
+
+		return bCurrentIsValid;
+	};
+
+	// Do an initial options pass so ChannelOptions is populated before the combo box is constructed.
+	*bConstrainToDefinition = RefreshComboOptions(GetOptionsFunctionName);
+
+	TSharedRef<SSearchableComboBox> ComboBoxRef =
+		SNew(SSearchableComboBox)
+		.OptionsSource(ChannelOptions.Get())
+		.OnComboBoxOpening_Lambda([RefreshComboOptions, GetOptionsFunctionName]()
+		{
+			RefreshComboOptions(GetOptionsFunctionName);
+		})
+		.OnGenerateWidget_Lambda([](TSharedPtr<FString> InOption) -> TSharedRef<SWidget>
+		{
+			return SNew(STextBlock)
+				.Text(InOption.IsValid() ? FText::FromString(*InOption) : FText::GetEmpty());
+		})
+		.OnSelectionChanged_Lambda([SetCurrentName](TSharedPtr<FString> InSelectedItem, ESelectInfo::Type)
+		{
+			if (InSelectedItem.IsValid())
+			{
+				SetCurrentName(FName(**InSelectedItem));
+			}
+		})
+		.SearchVisibility(EVisibility::Visible)
+		.Visibility_Lambda([bConstrainToDefinition]()
+		{
+			return *bConstrainToDefinition ? EVisibility::Visible : EVisibility::Collapsed;
+		})
+		[
+			SNew(STextBlock)
+			.Text_Lambda([GetCurrentName]() { return FText::FromName(GetCurrentName()); })
+			.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+		];
+
+	// Now that the combo box is built, set the holder and refresh to establish the correct selection.
+	*ComboBoxHolder = ComboBoxRef;
+	*bConstrainToDefinition = RefreshComboOptions(GetOptionsFunctionName);
+
+	TSharedRef<SEditableTextBox> TextBoxRef =
+		SNew(SEditableTextBox)
+		.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+		.Text_Lambda([GetCurrentName]() { return FText::FromName(GetCurrentName()); })
+		.OnTextCommitted_Lambda([SetCurrentName](const FText& NewText, ETextCommit::Type)
+		{
+			SetCurrentName(FName(*NewText.ToString()));
+		})
+		.Visibility_Lambda([bConstrainToDefinition]()
+		{
+			return *bConstrainToDefinition ? EVisibility::Collapsed : EVisibility::Visible;
+		});
+
+	// Retrieve the MeshPartitionDefinition brush from the registered MegaMesh style.
+	// This icon matches the one used by FToggleableConstraintNameCustomization.
+	static const FName MegaMeshStyleName(TEXT("MegaMeshEditorUIStyle"));
+	static const FName DefinitionBrushName(TEXT("MeshPartitionDefinition"));
+	const FSlateBrush* DefinitionBrush = FAppStyle::GetBrush("NoBrush");
+	if (const ISlateStyle* MegaMeshStyle = FSlateStyleRegistry::FindSlateStyle(MegaMeshStyleName))
+	{
+		DefinitionBrush = MegaMeshStyle->GetBrush(DefinitionBrushName);
+	}
+
+	TSharedRef<SCheckBox> ToggleRef =
+		SNew(SCheckBox)
+		.Style(FAppStyle::Get(), "DetailsView.SectionButton")
+		.Padding(FMargin(4, 2))
+		.ToolTipText(LOCTEXT("ChannelNameConstrainToDefinitionTooltip", "Constrain options to ones defined in the Mesh Partition Definition."))
+		.HAlign(HAlign_Center)
+		.OnCheckStateChanged_Lambda([bConstrainToDefinition](const ECheckBoxState NewState)
+		{
+			*bConstrainToDefinition = NewState == ECheckBoxState::Checked;
+		})
+		.IsChecked_Lambda([bConstrainToDefinition]() -> ECheckBoxState
+		{
+			return *bConstrainToDefinition ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		})
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(0))
+			.AutoWidth()
+			[
+				SNew(SImage)
+				.Image(DefinitionBrush)
+			]
+		];
+
+	SHorizontalBox::FArguments ChannelNameArgs;
+
+	if (DisplayType == EQuickPropertyDisplay::WidgetAndLabel)
+	{
+		ChannelNameArgs
+		+ SHorizontalBox::Slot()
+		.VAlign(VAlign_Center)
+		.AutoWidth()
+		.Padding(4.0f, 0.0f, 4.0f, 0.0f)
+		[
+			SNew(STextBlock)
+			.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+			.Justification(ETextJustify::Center)
+			.Text(StructProperty->GetDisplayNameText())
+		];
+	}
+
+	if (DisplayType == EQuickPropertyDisplay::WidgetAndLabel || DisplayType == EQuickPropertyDisplay::WidgetOnly)
+	{
+		ChannelNameArgs
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+		[
+			SNew(SBox)
+			.WidthOverride(100.f)
+			[
+				TextBoxRef
+			]
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+		[
+			SNew(SBox)
+			.WidthOverride(100.f)
+			[
+				ComboBoxRef
+			]
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(2.0f, 0.0f, 4.0f, 0.0f)
+		[
+			ToggleRef
+		];
+	}
+
+	WidgetsToAdd.Add(FPropertyWidget(StructProperty->GetDisplayNameText(), SArgumentNew(ChannelNameArgs, SHorizontalBox)));
 	return true;
 }
 

@@ -165,7 +165,8 @@ void SModelingQuickSettingsWidget::AddToolPropertiesToWidget(const TArray<UObjec
 			// determine which properties are valid, editable, and tagged via its metadata with 'ModelingQuickSettings'
 			// and collect these property widgets to be added to this main QuickSettingsWidget
 			CollectTaggedWidgetsRecursive(Property, PropertySet, TEXT("ModelingQuickSettings"), ActiveTool,
-				PriorityToWidgets, DefaultHandleQuickSettingsProp, QuickSettingsCustomizations->GetCustomizations());
+				PriorityToWidgets, DefaultHandleQuickSettingsProp, QuickSettingsCustomizations->GetCustomizations(),
+				EQuickPropertyDisplay::WidgetAndLabel, QuickSettingsCustomizations->GetStructTypeCustomizations());
 		}
 	}
 
