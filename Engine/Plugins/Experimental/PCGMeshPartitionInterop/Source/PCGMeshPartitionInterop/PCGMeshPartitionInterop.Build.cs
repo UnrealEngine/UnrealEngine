@@ -14,11 +14,15 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"Engine",
+					"Landscape",
 					"PCG",
 					"MeshPartition",
 					"GeometryCore",
 					"GeometryFramework",
-					"PCGGeometryScriptInterop" // UPCGDynamicMeshData
+					"PCGGeometryScriptInterop", // UPCGDynamicMeshData
+					"RenderCore",
+					"RHI",
+					"Renderer"
 				}
 			);
 
