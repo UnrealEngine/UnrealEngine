@@ -24,6 +24,18 @@ namespace PCGPointInsertionDelta::Constants
 	constexpr FLinearColor NormalColor(0.75f, 0.45f, 0.0f, 0.3f);
 }
 
+namespace PCGPointInsertionDelta::Helpers
+{
+	// Inserted points inherit location and rotation from the parent context, but always start at unit scale.
+	FPCGPoint& InsertNewPoint(FPCGPointInsertionDelta& Delta, const FTransform& ParentTransform)
+	{
+		FPCGPoint& NewPoint = Delta.InsertedPoints.Emplace_GetRef();
+		NewPoint.Transform = ParentTransform;
+		NewPoint.Transform.SetScale3D(FVector::OneVector);
+		return NewPoint;
+	}
+}
+
 TSharedRef<SWidget> FPCGPointInsertionViewportExtension::CreateWidget(FPCGDeltaViewportCallbacks Callbacks)
 {
 	CachedCallbacks = MoveTemp(Callbacks);
@@ -192,9 +204,7 @@ int32 FPCGPointInsertionViewportExtension::OnAltDrag(FPCGDeltaCollection& Collec
 		return INDEX_NONE;
 	}
 
-	FPCGPoint NewPoint;
-	NewPoint.Transform = SourceTransform;
-	InsertionDelta->InsertedPoints.Add(NewPoint);
+	PCGPointInsertionDelta::Helpers::InsertNewPoint(*InsertionDelta, SourceTransform);
 
 	return InsertionDelta->InsertedPoints.Num() - 1;
 }
@@ -335,9 +345,8 @@ void FPCGPointInsertionViewportExtension::AddInsertedElement()
 	{
 		NewTransform = Owner->GetActorTransform();
 	}
-	FPCGPoint NewPoint;
-	NewPoint.Transform = NewTransform;
-	InsertionDelta->InsertedPoints.Add(NewPoint);
+
+	PCGPointInsertionDelta::Helpers::InsertNewPoint(*InsertionDelta, NewTransform);
 
 	const int32 NewElementIndex = InsertionDelta->InsertedPoints.Num() - 1;
 
