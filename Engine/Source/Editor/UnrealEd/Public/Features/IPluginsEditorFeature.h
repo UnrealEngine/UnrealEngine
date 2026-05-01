@@ -147,6 +147,15 @@ public:
 	virtual const TArray<TSharedRef<FPluginTemplateDescription>>& GetAddedPluginTemplates() const = 0;
 
 	/**
+	  * Returns this PluginEditor's default plugin templates.
+	  */
+	virtual const TArray<TSharedRef<FPluginTemplateDescription>>& GetDefaultPluginTemplates() const
+	{
+		static const TArray<TSharedRef<FPluginTemplateDescription>> EmptyResult;
+		return EmptyResult;
+	}
+
+	/**
 	 * Open the plugin editor for a plugin
 	 */
 	virtual void OpenPluginEditor(TSharedRef<IPlugin> PluginToEdit, TSharedPtr<SWidget> ParentWidget, FSimpleDelegate OnEditCommitted) = 0;
