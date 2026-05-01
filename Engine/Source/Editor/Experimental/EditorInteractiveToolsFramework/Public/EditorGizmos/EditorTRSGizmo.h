@@ -858,8 +858,6 @@ protected:
 	/** Screen space precision rotation requires to keep track of rotation amount, to prevent UI inconsistencies */
 	double ScreenSpacePrecisionVisualOffset = 0.0;
 
-	bool bZeroCrossingDeltaScaleSwap = false;
-
 	/** Used when hiding the cursor */
 	FIntPoint CachedCursorPosition;
 	
