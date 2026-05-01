@@ -34,7 +34,7 @@ public class CompositeEditor : ModuleRules
 				"LevelSequence",
 				"MediaAssets",
 				"MediaFrameworkUtilities",
-				"MediaProfileEditor",
+				"MediaFrameworkUtilitiesEditor",
 				"MovieScene",
 				"MovieSceneTracks",
 				"MovieSceneTools",
