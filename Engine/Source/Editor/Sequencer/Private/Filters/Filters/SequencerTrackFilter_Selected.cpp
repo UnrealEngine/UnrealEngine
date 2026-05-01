@@ -162,8 +162,9 @@ FFilterResult FSequencerTrackFilter_Selected::Evaluate(FSequencerTrackFilterType
 void FSequencerTrackFilter_Selected::BindEvents()
 {
 	BindSelectionChanged();
-	
+
 	const TSharedPtr<FSequencerEditorViewModel> RootViewModel = GetSequencer().GetViewModel();
+	WeakViewModel = RootViewModel;
 	const TSharedPtr<FSequencerSelection> SequencerSelection = RootViewModel ? RootViewModel->GetSelection() : nullptr;
 	if (SequencerSelection)
 	{
@@ -174,8 +175,15 @@ void FSequencerTrackFilter_Selected::BindEvents()
 void FSequencerTrackFilter_Selected::UnbindEvents()
 {
 	UnbindSelectionChanged();
-	
-	const TSharedPtr<FSequencerEditorViewModel> RootViewModel = GetSequencer().GetViewModel();
+
+	// Use the cached WeakViewModel rather than GetSequencer().GetViewModel() to avoid
+	// touching FilterInterface (a raw reference). FToolMenuEntry lambdas in the filter bar
+	// context menu capture TSharedRef<FSequencerTrackFilter>, so a UToolMenu can keep this
+	// filter alive past the owning FSequencerFilterBar's destruction. If GC then purges
+	// that UToolMenu, calling GetSequencer() on the dead FilterInterface would be a pure
+	// virtual call crash.
+	const TSharedPtr<FSequencerEditorViewModel> RootViewModel = WeakViewModel.Pin();
+	WeakViewModel.Reset();
 	const TSharedPtr<FSequencerSelection> SequencerSelection = RootViewModel ? RootViewModel->GetSelection() : nullptr;
 	if (SequencerSelection)
 	{
