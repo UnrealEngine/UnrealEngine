@@ -145,6 +145,8 @@ namespace UE::Learning
 		/** Computes the frame range set where the given channel is non-zero in the frame attribute. */
 		UE_API void NonZeroFrameRangeSet(FFrameRangeSet& OutFrameRangeSet, const FFrameAttribute& FrameAttribute, const int32 ChannelIdx);
 
+		/** Concatenates the given frame attributes together. */
+		UE_API void Concat(FFrameAttribute& Out, const TArrayView<const ConstFrameAttributePtr> In);
 
 		/** Computes a reduction on a frame attribute */
 		UE_API void ReduceOp(
@@ -499,6 +501,9 @@ namespace UE::Learning
 		/** Compute a quaternion from a set of basis directions. Arguments are assumed to have 3 channels. */
 		UE_API void QuatFromBasisDirections(FFrameAttribute& Out, const FFrameAttribute& Forward, const FFrameAttribute& Right, const FFrameAttribute& Up);
 
+		/** Compute a quaternion from pitch, yaw and roll. */
+		UE_API void QuatFromPitchYawRoll(FFrameAttribute& Out, const FFrameAttribute& Pitch, const FFrameAttribute& Yaw, const FFrameAttribute& Roll);
+
 		/** Computes the quaternion inverse multiplication of two frame attributes. Both arguments are assumed to have 4 channels. */
 		UE_API void QuatInvMul(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
 
@@ -562,11 +567,11 @@ namespace UE::Learning
 		/** Computes the quaternion mean and std across all frames. */
 		UE_API void QuatMeanStd(FQuat4f& OutMean, FVector3f& OutStd, const FFrameAttribute& In);
 
-		/** Computes the yaw component of a quaternion rotation. Argument is assumed to have 4 channels. */
-		UE_API void QuatYaw(FFrameAttribute& Out, const FFrameAttribute& In);
-
 		/** Computes the pitch component of a quaternion rotation. Argument is assumed to have 4 channels. */
 		UE_API void QuatPitch(FFrameAttribute& Out, const FFrameAttribute& In);
+
+		/** Computes the yaw component of a quaternion rotation. Argument is assumed to have 4 channels. */
+		UE_API void QuatYaw(FFrameAttribute& Out, const FFrameAttribute& In);
 
 		/** Computes the roll component of a quaternion rotation. Argument is assumed to have 4 channels. */
 		UE_API void QuatRoll(FFrameAttribute& Out, const FFrameAttribute& In);

@@ -1459,6 +1459,31 @@ namespace UE::Learning
 			}
 		}
 
+		static inline void QuatFromPitchYawRoll(
+			TLearningArrayView<1, float> OutX,
+			TLearningArrayView<1, float> OutY,
+			TLearningArrayView<1, float> OutZ,
+			TLearningArrayView<1, float> OutW,
+			const TLearningArrayView<1, const float> InPitch,
+			const TLearningArrayView<1, const float> InYaw,
+			const TLearningArrayView<1, const float> InRoll)
+		{
+			const int32 ValueNum = OutX.Num();
+
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				const FQuat4f OutValue = FRotator3f(
+					FMath::RadiansToDegrees(InPitch[ValueIdx]), 
+					FMath::RadiansToDegrees(InYaw[ValueIdx]), 
+					FMath::RadiansToDegrees(InRoll[ValueIdx])).Quaternion();
+
+				OutX[ValueIdx] = OutValue.X;
+				OutY[ValueIdx] = OutValue.Y;
+				OutZ[ValueIdx] = OutValue.Z;
+				OutW[ValueIdx] = OutValue.W;
+			}
+		}
+
 		static inline void QuatMul(
 			TLearningArrayView<1, float> OutX,
 			TLearningArrayView<1, float> OutY,
@@ -1850,20 +1875,6 @@ namespace UE::Learning
 			}
 		}
 
-		static inline void QuatYaw(TLearningArrayView<2, float> Out, const TLearningArrayView<2, const float> In)
-		{
-			check(Out.Num<0>() == 1);
-			check(In.Num<0>() == 4);
-			check(Out.Num<1>() == In.Num<1>());
-
-			const int32 ValueNum = Out.Num<1>();
-			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
-			{
-				const FQuat4f InValue = FQuat4f(In[0][ValueIdx], In[1][ValueIdx], In[2][ValueIdx], In[3][ValueIdx]);
-				Out[0][ValueIdx] = FMath::DegreesToRadians(InValue.Rotator().Yaw);
-			}
-		}
-
 		static inline void QuatPitch(TLearningArrayView<2, float> Out, const TLearningArrayView<2, const float> In)
 		{
 			check(Out.Num<0>() == 1);
@@ -1875,6 +1886,20 @@ namespace UE::Learning
 			{
 				const FQuat4f InValue = FQuat4f(In[0][ValueIdx], In[1][ValueIdx], In[2][ValueIdx], In[3][ValueIdx]);
 				Out[0][ValueIdx] = FMath::DegreesToRadians(InValue.Rotator().Pitch);
+			}
+		}
+
+		static inline void QuatYaw(TLearningArrayView<2, float> Out, const TLearningArrayView<2, const float> In)
+		{
+			check(Out.Num<0>() == 1);
+			check(In.Num<0>() == 4);
+			check(Out.Num<1>() == In.Num<1>());
+
+			const int32 ValueNum = Out.Num<1>();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				const FQuat4f InValue = FQuat4f(In[0][ValueIdx], In[1][ValueIdx], In[2][ValueIdx], In[3][ValueIdx]);
+				Out[0][ValueIdx] = FMath::DegreesToRadians(InValue.Rotator().Yaw);
 			}
 		}
 
@@ -2681,6 +2706,48 @@ namespace UE::Learning
 
 				OutFrameRangeSet.AddEntry(Sequence, AddedRangeStarts, AddedRangeLengths);
 			}
+		}
+
+		void Concat(FFrameAttribute& Out, const TArrayView<const ConstFrameAttributePtr> In)
+		{
+			const int32 Num = In.Num();
+
+			int32 TotalChannelNum = 0;
+			for (int32 Idx = 0; Idx < Num; Idx++)
+			{
+				TotalChannelNum += In[Idx]->GetChannelNum();
+			}
+
+			NaryOp(Out, TotalChannelNum, In, [Num](
+				FFrameAttribute& Out,
+				const TArrayView<const ConstFrameAttributePtr> In,
+				const TLearningArrayView<1, const int32> OutRangeOffsets,
+				const TArrayView<const TLearningArrayView<1, const int32>> InRangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					const int32 RangeNum = RangeLengths.Num();
+
+					int32 ChannelOffset = 0;
+
+					for (int32 Idx = 0; Idx < Num; Idx++)
+					{
+						const int32 ChannelNum = In[Idx]->GetChannelNum();
+
+						for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+						{
+							for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+							{
+								Private::Copy(
+									Out.GetChannelRangeAttributeData(ChannelOffset + ChannelIdx, OutRangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
+									In[Idx]->GetChannelRangeAttributeData(ChannelIdx, InRangeOffsets[Idx][RangeIdx], RangeLengths[RangeIdx]));
+							}
+						}
+
+						ChannelOffset += ChannelNum;
+					}
+
+					check(ChannelOffset == Out.GetChannelNum());
+				});
 		}
 
 		void ReduceOp(
@@ -4810,6 +4877,39 @@ namespace UE::Learning
 				});
 		}
 
+		void QuatFromPitchYawRoll(FFrameAttribute& Out, const FFrameAttribute& Pitch, const FFrameAttribute& Yaw, const FFrameAttribute& Roll)
+		{
+			check(Pitch.GetChannelNum() == 1);
+			check(Yaw.GetChannelNum() == 1);
+			check(Roll.GetChannelNum() == 1);
+
+			NaryOp(Out, 4, {
+				(ConstFrameAttributePtr)&Pitch,
+				(ConstFrameAttributePtr)&Yaw,
+				(ConstFrameAttributePtr)&Roll }, [](
+					FFrameAttribute& Out,
+					const TArrayView<const ConstFrameAttributePtr> In,
+					const TLearningArrayView<1, const int32> OutRangeOffsets,
+					const TArrayView<const TLearningArrayView<1, const int32>> InRangeOffsets,
+					const TLearningArrayView<1, const int32> RangeLengths) {
+
+						const int32 RangeNum = RangeLengths.Num();
+
+						for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+						{
+							Private::QuatFromPitchYawRoll(
+								Out.GetChannelRangeAttributeData(0, OutRangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
+								Out.GetChannelRangeAttributeData(1, OutRangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
+								Out.GetChannelRangeAttributeData(2, OutRangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
+								Out.GetChannelRangeAttributeData(3, OutRangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
+
+								In[0]->GetChannelRangeAttributeData(0, InRangeOffsets[0][RangeIdx], RangeLengths[RangeIdx]),
+								In[1]->GetChannelRangeAttributeData(0, InRangeOffsets[1][RangeIdx], RangeLengths[RangeIdx]),
+								In[2]->GetChannelRangeAttributeData(0, InRangeOffsets[2][RangeIdx], RangeLengths[RangeIdx]));
+						}
+				});
+		}
+
 		void QuatFromBasisDirections(FFrameAttribute& Out, const FFrameAttribute& Forward, const FFrameAttribute& Right, const FFrameAttribute& Up)
 		{
 			check(Forward.GetChannelNum() == 3);
@@ -5264,20 +5364,6 @@ namespace UE::Learning
 				});
 		}
 
-		void QuatYaw(FFrameAttribute& Out, const FFrameAttribute& In)
-		{
-			check(In.GetChannelNum() == 4);
-
-			UnaryOp(Out, 1, In, [](
-				FFrameAttribute& Out,
-				const FFrameAttribute& In,
-				const TLearningArrayView<1, const int32> RangeOffsets,
-				const TLearningArrayView<1, const int32> RangeLengths) {
-
-					Private::QuatYaw(Out.GetAttributeData(), In.GetAttributeData());
-				});
-		}
-
 		void QuatPitch(FFrameAttribute& Out, const FFrameAttribute& In)
 		{
 			check(In.GetChannelNum() == 4);
@@ -5289,6 +5375,20 @@ namespace UE::Learning
 				const TLearningArrayView<1, const int32> RangeLengths) {
 
 					Private::QuatPitch(Out.GetAttributeData(), In.GetAttributeData());
+				});
+		}
+
+		void QuatYaw(FFrameAttribute& Out, const FFrameAttribute& In)
+		{
+			check(In.GetChannelNum() == 4);
+
+			UnaryOp(Out, 1, In, [](
+				FFrameAttribute& Out,
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					Private::QuatYaw(Out.GetAttributeData(), In.GetAttributeData());
 				});
 		}
 
