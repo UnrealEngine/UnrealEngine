@@ -84,7 +84,7 @@ void FLiveLinkHubApplication::AddLiveLinkHubApplicationMode(FName ModeName, TSha
 	CachedModeInfo.Add(ModeName, FLiveLinkHubAppModeInfo{ Mode->GetModeIcon(), Mode->GetDisplayName(), Mode->IsUserLayout()});
 
 	// Modes may provide a custom Window menu section via GetCustomWindowMenuCategory().
-	// If none is provided, all tabs fall under the shared "Data Views" section.
+	// If none is provided, all tabs fall under the shared "Live Link Hub" section.
 	// The result is cached here so PushTabFactories uses the same instance that was registered.
 	TSharedPtr<FWorkspaceItem> ModeCategory = Mode->GetCustomWindowMenuCategory();
 	CachedModeWorkspaceCategories.Add(ModeName, ModeCategory);
@@ -94,7 +94,7 @@ void FLiveLinkHubApplication::AddLiveLinkHubApplicationMode(FName ModeName, TSha
 	}
 	else if (!DataViewsWorkspaceCategory.IsValid())
 	{
-		DataViewsWorkspaceCategory = FWorkspaceItem::NewGroup(LOCTEXT("DataViewsCategoryLabel", "Data Views"));
+		DataViewsWorkspaceCategory = FWorkspaceItem::NewGroup(LOCTEXT("LiveLinkHubCategoryLabel", "Live Link Hub"));
 		TabManager->AddLocalWorkspaceMenuItem(DataViewsWorkspaceCategory.ToSharedRef());
 	}
 
