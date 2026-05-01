@@ -127,9 +127,9 @@ namespace HordeServer.Authentication
 			identity.AddClaim(new Claim(HordeClaimTypes.Version, HordeClaimTypes.CurrentVersion));
 			identity.AddClaim(new Claim(HordeClaimTypes.UserId, user.Id.ToString()));
 
-			if (login.Contains('.'))
+			if (accessToken.Subject.Contains('.'))
 			{
-				identity.AddClaim(new Claim(HordeClaimTypes.User, login));
+				identity.AddClaim(new Claim(HordeClaimTypes.User, accessToken.Subject));
 			}
 
 			foreach (Claim claim in accessToken.Claims.Where(x => x.Type == "groups"))
