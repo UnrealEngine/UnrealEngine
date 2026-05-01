@@ -10,7 +10,7 @@
 #include "NiagaraCommon.h"
 #include "VectorVM.h"
 #include "NiagaraSystem.h"
-#include "Particles/ParticleSystemComponent.h"
+#include "FXCommon.h"
 #include "NiagaraFunctionLibrary.generated.h"
 
 class UNiagaraComponent;

@@ -192,3 +192,22 @@ void FParticleScratchVertexBuffer::ReleaseRHI()
 
 /** The global scratch vertex buffer. */
 TGlobalResource<FParticleScratchVertexBuffer> GParticleScratchVertexBuffer;
+
+void FNullDynamicParameterVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
+{
+	// create a static vertex buffer
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateVertex(TEXT("FNullDynamicParameterVertexBuffer"), sizeof(FVector4f))
+		.AddUsage(EBufferUsageFlags::Static)
+		.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
+		.SetInitActionInitializer();
+
+	const FVector4f Value(1.0f);
+
+	FRHIBufferInitializer Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+	Initializer.WriteData(&Value, sizeof(Value));
+
+	VertexBufferRHI = Initializer.Finalize();
+}
+
+TGlobalResource<FNullDynamicParameterVertexBuffer> GNullDynamicParameterVertexBuffer;

@@ -2261,6 +2261,30 @@ void UNiagaraComponent::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+void UNiagaraComponent::GatherDebugHudStats(int32& ActiveEmitters, int32& TotalEmitters, int32& ActiveParticles) const
+{
+	const FNiagaraSystemInstance* SystemInstance = SystemInstanceController.IsValid() ? SystemInstanceController->GetSystemInstance_Unsafe() : nullptr;
+	if (SystemInstance == nullptr)
+	{
+		return;
+	}
+
+	for (const FNiagaraEmitterInstanceRef& EmitterInstance : SystemInstance->GetEmitters())
+	{
+		if (EmitterInstance->IsDisabled())
+		{
+			continue;
+		}
+
+		++TotalEmitters;
+		if (EmitterInstance->GetExecutionState() == ENiagaraExecutionState::Active)
+		{
+			++ActiveEmitters;
+		}
+		ActiveParticles += EmitterInstance->GetNumParticles();
+	}
+}
+
 void UNiagaraComponent::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);

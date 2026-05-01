@@ -644,7 +644,7 @@ public:
 	/**
 	 * Scale each sample in the distribution by the corresponding sample in another distribution.
 	 */
-	void ScaleByDistribution( const class UDistributionFloat* FloatDistribution );
+	ENGINE_API void ScaleByDistribution( const class UDistributionFloat* FloatDistribution );
 
 	/**
 	 * Adds each sample in the distribution to the corresponding sample in another distribution.
@@ -709,7 +709,7 @@ public:
 	/**
 	 * Scale each sample in the distribution by the corresponding sample in another distribution.
 	 */
-	void ScaleByDistribution( const class UDistributionFloat* FloatDistribution );
+	ENGINE_API void ScaleByDistribution( const class UDistributionFloat* FloatDistribution );
 
 	/**
 	 * Scale each sample in the distribution by the corresponding sample in another distribution.

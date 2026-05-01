@@ -29,7 +29,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "ActorFactories/ActorFactoryCylinderVolume.h"
 #include "ActorFactories/ActorFactoryDeferredDecal.h"
 #include "ActorFactories/ActorFactoryDirectionalLight.h"
-#include "ActorFactories/ActorFactoryEmitter.h"
 #include "ActorFactories/ActorFactoryEmptyActor.h"
 #include "ActorFactories/ActorFactoryPawn.h"
 #include "ActorFactories/ActorFactoryExponentialHeightFog.h"

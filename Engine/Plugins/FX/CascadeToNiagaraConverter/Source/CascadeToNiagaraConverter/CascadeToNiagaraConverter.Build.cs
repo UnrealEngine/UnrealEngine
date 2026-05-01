@@ -11,6 +11,7 @@ public class CascadeToNiagaraConverter : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"CascadeRuntime",
 				"MessageLog",
 			}
 		);	

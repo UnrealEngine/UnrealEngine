@@ -14,8 +14,6 @@
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FParticleSpriteUniformParameters, "SpriteVF");
 
-TGlobalResource<FNullDynamicParameterVertexBuffer> GNullDynamicParameterVertexBuffer;
-
 class FNullSubUVCutoutVertexBuffer : public FVertexBuffer
 {
 public:

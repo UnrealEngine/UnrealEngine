@@ -13,11 +13,11 @@
 #include "NiagaraParameterDefinitionsSubscriber.h"
 #include "NiagaraScriptRuntimeCookedData.h"
 #include "NiagaraUserRedirectionParameterStore.h"
-#include "Particles/ParticleSystem.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "Particles/FXBudget.h"
+#include "FXSystemAsset.h"
 #include "NiagaraSystem.generated.h"
 
 struct FNiagaraAssetTagDefinitionReference;

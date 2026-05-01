@@ -6,9 +6,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Particles/ParticleSystem.h"
 #include "Components/AudioComponent.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Sound/SoundBase.h"
 #include "Components/ChildActorComponent.h"
@@ -82,43 +80,6 @@ public:
 		if (USkeletalMeshComponent* SkelMeshComp = Cast<USkeletalMeshComponent>(InComponent))
 		{
 			return SkelMeshComp->GetSkeletalMeshAsset();
-		}
-		return NULL;
-	}
-};
-
-//////////////////////////////////////////////////////////////////////////
-// FParticleSystemComponentBroker
-
-class FParticleSystemComponentBroker : public IComponentAssetBroker
-{
-public:
-	UClass* GetSupportedAssetClass() override
-	{
-		return UParticleSystem::StaticClass();
-	}
-
-	virtual bool AssignAssetToComponent(UActorComponent* InComponent, UObject* InAsset) override
-	{
-		if (UParticleSystemComponent* ParticleComp = Cast<UParticleSystemComponent>(InComponent))
-		{
-			UParticleSystem* ParticleSystem = Cast<UParticleSystem>(InAsset);
-
-			if ((ParticleSystem != NULL) || (InAsset == NULL))
-			{
-				ParticleComp->SetTemplate(ParticleSystem);
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	virtual UObject* GetAssetFromComponent(UActorComponent* InComponent) override
-	{
-		if (UParticleSystemComponent* ParticleComp = Cast<UParticleSystemComponent>(InComponent))
-		{
-			return ParticleComp->Template;
 		}
 		return NULL;
 	}
@@ -290,7 +251,6 @@ void FComponentAssetBrokerage::InitializeMap()
 
 		RegisterBroker(MakeShareable(new FStaticMeshComponentBroker), UStaticMeshComponent::StaticClass(), true, true);
 		RegisterBroker(MakeShareable(new FSkeletalMeshComponentBroker), USkeletalMeshComponent::StaticClass(), true, true);
-		RegisterBroker(MakeShareable(new FParticleSystemComponentBroker), UParticleSystemComponent::StaticClass(), true, true);
 		RegisterBroker(MakeShareable(new FChildActorComponentBroker), UChildActorComponent::StaticClass(), true, false);
 	}
 }

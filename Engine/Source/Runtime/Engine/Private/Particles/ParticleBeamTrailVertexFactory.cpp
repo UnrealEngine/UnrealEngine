@@ -7,6 +7,7 @@
 #include "ParticleBeamTrailVertexFactory.h"
 #include "MeshDrawShaderBindings.h"
 #include "ParticleHelper.h"
+#include "ParticleResources.h"
 #include "MeshMaterialShader.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "PipelineStateCache.h"

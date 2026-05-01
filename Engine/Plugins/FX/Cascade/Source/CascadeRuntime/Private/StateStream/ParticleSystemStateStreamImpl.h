@@ -8,7 +8,7 @@
 #include "StateStream/ParticleSystemStateStream.h"
 #include "TransformStateStreamImpl.h"
 
-#define UE_API RENDERER_API
+#define UE_API CASCADERUNTIME_API
 
 class FParticleDynamicData;
 class FSceneInterface;

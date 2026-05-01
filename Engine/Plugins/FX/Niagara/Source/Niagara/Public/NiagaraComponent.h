@@ -11,8 +11,7 @@
 #include "NiagaraVariant.h"
 #include "PrimitiveViewRelevance.h"
 #include "Particles/ParticlePerfStats.h"
-#include "Particles/ParticleSystemComponent.h"
-
+#include "FXSystemComponent.h"
 
 #include "NiagaraSettings.h"
 
@@ -230,6 +229,7 @@ public:
 	NIAGARA_API virtual void Activate(bool bReset = false) override;
 	NIAGARA_API virtual void Deactivate() override;
 	NIAGARA_API virtual void DeactivateImmediate() override;
+	NIAGARA_API virtual void GatherDebugHudStats(int32& ActiveEmitters, int32& TotalEmitters, int32& ActiveParticles) const override;
 	NIAGARA_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
 	NIAGARA_API ENiagaraExecutionState GetRequestedExecutionState() const;

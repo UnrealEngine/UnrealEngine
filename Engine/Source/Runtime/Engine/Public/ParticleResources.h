@@ -82,3 +82,15 @@ private:
 
 /** The global scratch vertex buffer. */
 extern TGlobalResource<FParticleScratchVertexBuffer> GParticleScratchVertexBuffer;
+
+class FNullDynamicParameterVertexBuffer : public FVertexBuffer
+{
+public:
+	/**
+	* Initialize the RHI for this rendering resource
+	*/
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+};
+
+/** The global null color vertex buffer, which is set with a stride of 0 on meshes without a color component. */
+extern ENGINE_API TGlobalResource<FNullDynamicParameterVertexBuffer> GNullDynamicParameterVertexBuffer;

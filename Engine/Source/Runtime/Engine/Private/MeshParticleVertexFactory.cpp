@@ -7,6 +7,7 @@
 #include "MeshParticleVertexFactory.h"
 #include "MeshDrawShaderBindings.h"
 #include "ParticleHelper.h"
+#include "ParticleResources.h"
 #include "MeshMaterialShader.h"
 #include "GlobalRenderResources.h"
 #include "DataDrivenShaderPlatformInfo.h"

@@ -24,6 +24,10 @@
 
 	"Plugins": [
 		{
+			"Name": "Cascade",
+			"Enabled": true
+		},
+		{
 			"Name": "Niagara",
 			"Enabled": true
 		},

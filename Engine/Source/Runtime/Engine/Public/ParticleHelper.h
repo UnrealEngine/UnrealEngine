@@ -2339,34 +2339,6 @@ public:
 
 #endif
 
-class FNullDynamicParameterVertexBuffer : public FVertexBuffer
-{
-public:
-	/** 
-	* Initialize the RHI for this rendering resource 
-	*/
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
-	{
-		// create a static vertex buffer
-		const FRHIBufferCreateDesc CreateDesc =
-			FRHIBufferCreateDesc::CreateVertex(TEXT("FNullDynamicParameterVertexBuffer"), sizeof(FParticleVertexDynamicParameter))
-			.AddUsage(EBufferUsageFlags::Static)
-			.SetInitialState(ERHIAccess::VertexOrIndexBuffer)
-			.SetInitActionInitializer();
-
-		FParticleVertexDynamicParameter Value;
-		Value.DynamicValue[0] = Value.DynamicValue[1] = Value.DynamicValue[2] = Value.DynamicValue[3] = 1.0f;
-
-		FRHIBufferInitializer Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
-		Initializer.WriteData(&Value, sizeof(Value));
-
-		VertexBufferRHI = Initializer.Finalize();
-	}
-};
-
-/** The global null color vertex buffer, which is set with a stride of 0 on meshes without a color component. */
-extern ENGINE_API TGlobalResource<FNullDynamicParameterVertexBuffer> GNullDynamicParameterVertexBuffer;
-
 inline FVector3f GetParticleBaseSize(const FBaseParticle& Particle, bool bKeepFlipScale = false)
 {
 	return bKeepFlipScale ? Particle.BaseSize : FVector3f(FMath::Abs(Particle.BaseSize.X), FMath::Abs(Particle.BaseSize.Y), FMath::Abs(Particle.BaseSize.Z));

@@ -1,12 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-	ParticleVertexFactory.cpp: Particle vertex factory implementation.
-=============================================================================*/
-
 #include "NiagaraSpriteVertexFactory.h"
 #include "NiagaraCutoutVertexBuffer.h"
-#include "ParticleHelper.h"
 #include "ParticleResources.h"
 #include "ShaderParameterUtils.h"
 #include "MeshDrawShaderBindings.h"

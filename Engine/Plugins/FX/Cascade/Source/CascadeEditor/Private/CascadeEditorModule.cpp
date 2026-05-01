@@ -11,20 +11,21 @@
 #include "ParticleHelper.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
+#include "ParticleSystemComponentBroker.h"
 
 class IToolkitHost;
 
 const FName CascadeAppIdentifier = FName(TEXT("CascadeApp"));
 
 /*-----------------------------------------------------------------------------
-   FCascadeModule
+   FCascadeEditorModule
 -----------------------------------------------------------------------------*/
 
-class FCascadeModule : public ICascadeModule
+class FCascadeEditorModule : public ICascadeModule
 {
 public:
 	/** Constructor, set up console commands and variables **/
-	FCascadeModule()
+	FCascadeEditorModule()
 	{
 	}
 
@@ -35,11 +36,16 @@ public:
 		ToolBarExtensibilityManager = MakeShareable(new FExtensibilityManager);
 
 		UParticleSystemComponent::OnSystemPreActivationChange.AddStatic(&FCascadeEditor::OnComponentActivationChange);
+
+		ParticleSystemComponentBroker = MakeShareable(new FParticleSystemComponentBroker);
+		FComponentAssetBrokerage::RegisterBroker(ParticleSystemComponentBroker, UParticleSystemComponent::StaticClass(), true, true);
 	}
 
 	/** Called before the module is unloaded, right before the module object is destroyed. */
 	virtual void ShutdownModule() override
 	{
+		FComponentAssetBrokerage::UnregisterBroker(ParticleSystemComponentBroker);
+
 		MenuExtensibilityManager.Reset();
 		ToolBarExtensibilityManager.Reset();
 	}
@@ -87,6 +93,8 @@ private:
 
 	/** List of open Cascade toolkits */
 	TArray<FCascadeEditor*> CascadeToolkits;
+
+	TSharedPtr<FParticleSystemComponentBroker> ParticleSystemComponentBroker;
 };
 
-IMPLEMENT_MODULE(FCascadeModule, CascadeEditor);
+IMPLEMENT_MODULE(FCascadeEditorModule, CascadeEditor);

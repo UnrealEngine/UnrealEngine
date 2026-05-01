@@ -27,7 +27,6 @@ ActorFactory.cpp:
 #include "ActorFactories/ActorFactoryCylinderVolume.h"
 #include "ActorFactories/ActorFactoryDeferredDecal.h"
 #include "ActorFactories/ActorFactoryDirectionalLight.h"
-#include "ActorFactories/ActorFactoryEmitter.h"
 #include "ActorFactories/ActorFactoryEmptyActor.h"
 #include "ActorFactories/ActorFactoryPawn.h"
 #include "ActorFactories/ActorFactoryExponentialHeightFog.h"
@@ -72,7 +71,6 @@ ActorFactory.cpp:
 #include "GameFramework/Character.h"
 #include "Camera/CameraActor.h"
 #include "GameFramework/PlayerStart.h"
-#include "Particles/Emitter.h"
 #include "Engine/StaticMesh.h"
 #include "Sound/SoundBase.h"
 #include "Sound/AmbientSound.h"
@@ -762,69 +760,6 @@ UActorFactoryTextRender::UActorFactoryTextRender(const FObjectInitializer& Objec
 	NewActorClass = ATextRenderActor::StaticClass();
 	bUseSurfaceOrientation = true;
 }
-
-/*-----------------------------------------------------------------------------
-UActorFactoryEmitter
------------------------------------------------------------------------------*/
-UActorFactoryEmitter::UActorFactoryEmitter(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	DisplayName = LOCTEXT("EmitterDisplayName", "Emitter");
-	NewActorClass = AEmitter::StaticClass();
-}
-
-bool UActorFactoryEmitter::CanCreateActorFrom( const FAssetData& AssetData, FText& OutErrorMsg )
-{
-	if ( !AssetData.IsValid() || !AssetData.IsInstanceOf( UParticleSystem::StaticClass() ) )
-	{
-		OutErrorMsg = NSLOCTEXT("CanCreateActor", "NoParticleSystem", "A valid particle system must be specified.");
-		return false;
-	}
-
-	return true;
-}
-
-void UActorFactoryEmitter::PostSpawnActor(UObject* Asset, AActor* NewActor)
-{
-	Super::PostSpawnActor(Asset, NewActor);
-
-	UParticleSystem* ParticleSystem = CastChecked<UParticleSystem>(Asset);
-	AEmitter* NewEmitter = CastChecked<AEmitter>(NewActor);
-
-	// Term Component
-	NewEmitter->GetParticleSystemComponent()->UnregisterComponent();
-
-	// Change properties
-	NewEmitter->SetTemplate(ParticleSystem);
-
-	// if we're created by Kismet on the server during gameplay, we need to replicate the emitter
-	if (NewEmitter->GetWorld()->HasBegunPlay() && NewEmitter->GetWorld()->GetNetMode() != NM_Client)
-	{
-		NewEmitter->SetReplicates(true);
-		NewEmitter->bAlwaysRelevant = true;
-		NewEmitter->SetNetUpdateFrequency(0.1f); // could also set bNetTemporary but LD might further trigger it or something
-		// call into gameplay code with template so it can set up replication
-		NewEmitter->SetTemplate(ParticleSystem);
-	}
-
-	// Init Component
-	NewEmitter->GetParticleSystemComponent()->RegisterComponent();
-}
-
-UObject* UActorFactoryEmitter::GetAssetFromActorInstance(AActor* Instance)
-{
-	check(Instance->IsA(NewActorClass));
-	AEmitter* Emitter = CastChecked<AEmitter>(Instance);
-	if (Emitter->GetParticleSystemComponent())
-	{
-		return Emitter->GetParticleSystemComponent()->Template;
-	}
-	else
-	{
-		return nullptr;
-	}
-}
-
 
 /*-----------------------------------------------------------------------------
 UActorFactoryPlayerStart

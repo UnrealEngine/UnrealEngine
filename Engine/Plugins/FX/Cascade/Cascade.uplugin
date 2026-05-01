@@ -18,6 +18,11 @@
 	"Modules" :
 	[
 		{
+			"Name": "CascadeRuntime",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault"
+		},
+		{
 			"Name" : "CascadeEditor",
 			"Type" : "Editor",
 			"LoadingPhase" : "Default"

@@ -7,7 +7,7 @@
 #include "Particles/ParticleEmitter.h"
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleSystem.h"
-#include "ScenePrivate.h"
+#include "SceneInterface.h"
 #include "StateStreamCreator.h"
 #include "StateStreamManagerImpl.h"
 #include "TransformStateStream.h"

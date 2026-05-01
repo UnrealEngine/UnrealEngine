@@ -92,7 +92,6 @@
 #include "ProfilingDebugging/CountersTrace.h"
 #include "StateStream/SkinnedMeshStateStreamImpl.h"
 #include "StateStream/StaticMeshStateStreamImpl.h"
-#include "StateStream/ParticleSystemStateStreamImpl.h"
 #include "StateStreamCreator.h"
 #include "StateStreamManagerImpl.h"
 #include "SceneCulling/SceneCulling.h"

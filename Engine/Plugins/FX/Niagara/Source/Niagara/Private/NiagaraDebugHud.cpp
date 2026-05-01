@@ -35,8 +35,6 @@
 #include "SceneView.h"
 #include "UObject/UObjectIterator.h"
 
-#include "ParticleEmitterInstances.h"
-
 #if WITH_NIAGARA_DEBUGGER
 
 namespace NiagaraDebugLocal
@@ -1102,12 +1100,11 @@ void FNiagaraDebugHud::GatherSystemInfo()
 	{
 		UFXSystemComponent* FXComponent = *It;
 		UNiagaraComponent* NiagaraComponent = Settings.bIncludeNiagara ? Cast<UNiagaraComponent>(FXComponent) : nullptr;
-		UParticleSystemComponent* CascadeComponent = Settings.bIncludeCascade ? Cast<UParticleSystemComponent>(FXComponent) : nullptr;
 
 		FNiagaraSystemInstanceControllerPtr SystemInstanceController = NiagaraComponent ? NiagaraComponent->GetSystemInstanceController() : nullptr;
 		FNiagaraSystemInstance* SystemInstance = SystemInstanceController.IsValid() ? SystemInstanceController->GetSystemInstance_Unsafe() : nullptr;
 		
-		if (!IsValidChecked(FXComponent) || (!IsValid(NiagaraComponent) && !IsValid(CascadeComponent)) || FXComponent->IsUnreachable() || FXComponent->HasAnyFlags(EObjectFlags::RF_ClassDefaultObject))
+		if (!IsValidChecked(FXComponent) || FXComponent->IsUnreachable() || FXComponent->HasAnyFlags(EObjectFlags::RF_ClassDefaultObject))
 		{
 			continue;
 		}
@@ -1121,7 +1118,7 @@ void FNiagaraDebugHud::GatherSystemInfo()
 		}
 
 		const bool bIsActive = FXComponent->IsActive();
-		const bool bHasScalability = NiagaraComponent ? NiagaraComponent->IsRegisteredWithScalabilityManager() : (CascadeComponent ? CascadeComponent->bIsManagingSignificance : false);
+		const bool bHasScalability = NiagaraComponent ? NiagaraComponent->IsRegisteredWithScalabilityManager() : false;
 		const bool bUsingCullProxy = NiagaraComponent ? NiagaraComponent->IsUsingCullProxy() : false;
 		const bool bIsCullProxy = FXComponent->IsA<UNiagaraCullProxyComponent>();
 
@@ -1256,39 +1253,7 @@ void FNiagaraDebugHud::GatherSystemInfo()
 			int32 ActiveEmitters = 0;
 			int32 TotalEmitters = 0;
 			int32 ActiveParticles = 0;
-			if( NiagaraComponent)
-			{
-				check(SystemInstance);
-				for (const FNiagaraEmitterInstanceRef& EmitterInstance : SystemInstance->GetEmitters())
-				{
-					if (EmitterInstance->IsDisabled())
-					{
-						continue;
-					}
-
-					++TotalEmitters;
-					if (EmitterInstance->GetExecutionState() == ENiagaraExecutionState::Active)
-					{
-						++ActiveEmitters;
-					}
-					ActiveParticles += EmitterInstance->GetNumParticles();
-				}
-			}
-			else if (CascadeComponent)
-			{
-				for(FParticleEmitterInstance* Emitter : CascadeComponent->EmitterInstances)
-				{					
-					if(Emitter)
-					{
-						++TotalEmitters;
-						ActiveParticles += Emitter->ActiveParticles;
-						if(Emitter->HasCompleted() == false)
-						{
-							++ActiveEmitters;
-						}
-					}
-				}
-			}
+			FXComponent->GatherDebugHudStats(ActiveEmitters, TotalEmitters, ActiveParticles);
 
 			++SystemDebugInfo.TotalActive;
 			SystemDebugInfo.TotalEmitters += ActiveEmitters;
