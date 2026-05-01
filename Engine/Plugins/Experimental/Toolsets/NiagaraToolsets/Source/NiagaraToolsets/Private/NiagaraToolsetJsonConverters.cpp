@@ -69,7 +69,7 @@ TSharedPtr<FJsonValue> FToolsetNiagaraTypeDefinitionConverter::PropertyToJsonDat
 
 bool FToolsetNiagaraTypeDefinitionConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue)
 {
-	TSharedPtr<FJsonObject> JsonObject = JsonValue->AsObject();
+	TSharedPtr<FJsonObject> JsonObject = JsonValue.IsValid() ? JsonValue->AsObject() : nullptr;
 	if(!JsonObject)
 	{
 		return false;
@@ -298,14 +298,28 @@ TSharedPtr<FJsonObject> FToolsetNiagaraInstancedValueConverter::BuildOneOfSchema
 
 	for (const UScriptStruct* StructType : AllowedTypes)
 	{
-		TSharedPtr<FJsonObject> TypeSchema = ToolsetStructToJsonSchema(StructType);
+		TSharedPtr<FJsonObject> TypeSchema;
+
+		if (ExpansionStack.Contains(StructType))
+		{
+			// Re-entering a struct already being expanded upstream — emit a terminal inline
+			// stub instead of recursing. Keeps the schema free of $ref while still conveying
+			// the recursion to consumers.
+			TypeSchema = MakeRecursiveStubSchema(StructType);
+		}
+		else
+		{
+			ExpansionStack.Push(StructType);
+			TypeSchema = ToolsetStructToJsonSchema(StructType);
+			ExpansionStack.Pop();
+		}
 
 		if (TypeSchema.IsValid())
 		{
 			TypeSchema->SetStringField(TEXT("title"), StructType->GetPathName());
 
 			FString StructDescription = GetStructDescription(StructType);
-			if (!StructDescription.IsEmpty())
+			if (!StructDescription.IsEmpty() && !TypeSchema->HasField(TEXT("description")))
 			{
 				TypeSchema->SetStringField(TEXT("description"), StructDescription);
 			}
@@ -327,6 +341,44 @@ TSharedPtr<FJsonObject> FToolsetNiagaraInstancedValueConverter::BuildOneOfSchema
 	Schema->SetStringField(TEXT("description"), EnhancedDescription);
 
 	return Schema;
+}
+
+TSharedPtr<FJsonObject> FToolsetNiagaraInstancedValueConverter::MakeRecursiveStubSchema(const UScriptStruct* Struct) const
+{
+	TSharedPtr<FJsonObject> Stub = MakeShared<FJsonObject>();
+	Stub->SetStringField(TEXT("type"), TEXT("object"));
+
+	if (!Struct)
+	{
+		Stub->SetStringField(TEXT("description"), TEXT("Recursive reference — same shape repeats to arbitrary depth."));
+		return Stub;
+	}
+
+	// Build a brief field inventory from reflection so the stub carries enough information
+	// for consumers to recognise the recursive shape without cross-referencing the enclosing oneOf.
+	TArray<FString> FieldNames;
+	for (TFieldIterator<FProperty> It(Struct); It; ++It)
+	{
+		FieldNames.Add(It->GetName());
+	}
+
+	const FString StructName = Struct->GetName();
+	FString Description;
+	if (FieldNames.Num() > 0)
+	{
+		Description = FString::Printf(
+			TEXT("Recursive reference to %s — same shape repeats to arbitrary depth. Fields: %s."),
+			*StructName, *FString::Join(FieldNames, TEXT(", ")));
+	}
+	else
+	{
+		Description = FString::Printf(
+			TEXT("Recursive reference to %s — same shape repeats to arbitrary depth."),
+			*StructName);
+	}
+
+	Stub->SetStringField(TEXT("description"), Description);
+	return Stub;
 }
 
 TSharedPtr<FJsonObject> FToolsetNiagaraInstancedValueConverter::PropertyToJsonSchema(TNotNull<const FProperty*> Property)
@@ -380,7 +432,7 @@ TSharedPtr<FJsonValue> FToolsetNiagaraInstancedValueConverter::PropertyToDefault
 
 TSharedPtr<FJsonValue> FToolsetNiagaraInstancedValueConverter::PropertyToJsonData(TNotNull<FProperty*> Property, const void* Value)
 {
-	// Same implementation as old converter - this part works fine
+
 	const FNiagaraExt_InstancedValue* InData = static_cast<const FNiagaraExt_InstancedValue*>(Value);
 	if (InData == nullptr || !InData->IsValid())
 	{
@@ -408,8 +460,8 @@ TSharedPtr<FJsonValue> FToolsetNiagaraInstancedValueConverter::PropertyToJsonDat
 
 bool FToolsetNiagaraInstancedValueConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue)
 {
-	// Same implementation as old converter - this part works fine
-	TSharedPtr<FJsonObject> JsonObject = JsonValue->AsObject();
+
+	TSharedPtr<FJsonObject> JsonObject = JsonValue.IsValid() ? JsonValue->AsObject() : nullptr;
 	if(!JsonObject)
 	{
 		return false;
