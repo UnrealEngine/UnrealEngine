@@ -192,6 +192,10 @@ struct FPCGSelectionKey
 	UPROPERTY()
 	TInstancedStruct<FPCGCustomSelectionKey> CustomKey;
 
+	/** If both keys matching have optional bounds, then the IsMatching will test that there is an overlap between any pair of bounds. */
+	UPROPERTY()
+	TArray<FBox> OptionalBounds;
+
 	// Deprecated methods
 	UE_DEPRECATED(5.8, "Replaced by the version using IPCGGraphExecutionSource.")
 	UE_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;

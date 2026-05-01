@@ -380,6 +380,8 @@ void FPCGActorTracker::OnActorChanged_Impl(const AActor* InActor, const UObject*
 		}
 	}
 
+	SelectionKey.OptionalBounds = Bounds;
+
 	Owner->OnSelectionKeyChanged(SelectionKey, InOriginatingChangeObject, RemovedTags, bNoRefreshOwner, Bounds);
 }
 

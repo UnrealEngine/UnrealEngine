@@ -1498,6 +1498,7 @@ void FPCGTrackingManager::OnSelectionKeyChanged(const FPCGSelectionKey& InSelect
 	TSet<IPCGGraphExecutionSource*> AlwaysTrackedExecutionSources;
 
 	FPCGSelectionKey InOriginatingSelectionKey = FPCGSelectionKey::CreateFromObjectPtr(InOriginatingChangeObject);
+	InOriginatingSelectionKey.OptionalBounds = InBounds;
 		
 	TSharedRef<IPCGChangeHandler::FPCGChangeHandlerChange> Change = MakeShared<IPCGChangeHandler::FPCGChangeHandlerChange>();
 	Change->ChangedObject = InSelectionKey.GetObjectFromPath();

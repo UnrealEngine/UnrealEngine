@@ -33,6 +33,7 @@
 namespace PCGDataFromActorConstants
 {
 	static const FName SinglePointPinLabel = TEXT("Single Point");
+	static const FName BoundingShapeLabel = TEXT("BoundingShape");
 	static const FString PCGComponentDataGridSizeTagPrefix = TEXT("PCG_GridSize_");
 	static const FText TagNamesSanitizedWarning = LOCTEXT("TagAttributeNamesSanitized", "One or more tag names contained invalid characters and were sanitized when creating the corresponding attributes.");
 	static const FText TagNamesReservedWarning = LOCTEXT("TagAttributeNamesReserved", "One or more tag names match to reserved tags (ActorReference, ComponentReference) and were ignored when parsing the data.");
@@ -140,9 +141,16 @@ namespace PCGDataFromActorHelpers
 #if WITH_EDITOR
 void UPCGDataFromActorSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
 {
-	// If input pin is connected, tracking is dynamic.
+	// If the input pin is connected, tracking is dynamic.
 	const UPCGNode* Node = Cast<const UPCGNode>(GetOuter());
 	if (Node && Node->IsInputPinConnected(PCGPinConstants::DefaultInputLabel))
+	{
+		return;
+	}
+
+	// When bounds come from the pin we can't statically restrict tracking to actor bounds, so we'll consider it fully dynamic
+	const bool bBoundingShapePinConnected = Node && Node->IsInputPinConnected(PCGDataFromActorConstants::BoundingShapeLabel);
+	if (bTrackActorsOnlyWithinBounds && bBoundingShapePinConnected)
 	{
 		return;
 	}
@@ -294,6 +302,17 @@ TArray<FPCGPinProperties> UPCGDataFromActorSettings::InputPinProperties() const
 			/*bAllowMultipleData=*/true);
 	}
 
+	FPCGPinProperties& BoundingShapePin = PinProperties.Emplace_GetRef(
+		PCGDataFromActorConstants::BoundingShapeLabel,
+		EPCGDataType::Spatial,
+		/*bAllowMultipleConnections=*/false,
+		/*bAllowMultipleData=*/false
+#if WITH_EDITOR
+		, LOCTEXT("BoundingShapePinTooltip", "Optional bounding shape to filter found actors by. When connected, overrides the implicit PCG actor bounds used by 'Must Overlap Self'.")
+#endif
+	);
+	BoundingShapePin.SetAdvancedPin();
+
 	return PinProperties;
 }
 
@@ -367,18 +386,21 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 
-	AActor* Self = ExecutionSource ? ExecutionSource->GetExecutionState().GetTypedTarget<AActor>() : nullptr;
+	AActor* Self = ExecutionSource->GetExecutionState().GetTypedTarget<AActor>();
 
 	if (!Context->bPerformedQuery)
 	{
 		Context->ComponentSelector = Settings->ComponentSelector;
 
+		TArray<FPCGTaggedData> BoundingShapeInputData = Context->InputData.GetInputsByPin(PCGDataFromActorConstants::BoundingShapeLabel);
+		const UPCGSpatialData* BoundingShape = !BoundingShapeInputData.IsEmpty() ? Cast<UPCGSpatialData>(BoundingShapeInputData[0].Data) : nullptr;
+		const FBox Bounds = BoundingShape ? BoundingShape->GetBounds() : (Settings->ActorSelector.bMustOverlapSelf ? ExecutionSource->GetExecutionState().GetBounds() : FBox(EForceInit::ForceInit));
+
 		TFunction<bool(const AActor*)> BoundsCheck = [](const AActor*) -> bool { return true; };
-		if (Settings->ActorSelector.bMustOverlapSelf)
+		if (BoundingShape || Settings->ActorSelector.bMustOverlapSelf)
 		{
 			// Capture Bounds by value because it goes out of scope
-			FBox Bounds = ExecutionSource->GetExecutionState().GetBounds();
-			BoundsCheck = [Settings, Bounds, ExecutionSource](const AActor* OtherActor) -> bool
+			BoundsCheck = [Bounds, ExecutionSource](const AActor* OtherActor) -> bool
 			{
 				const FBox OtherActorBounds = OtherActor ? PCGHelpers::GetGridBounds(OtherActor, ExecutionSource) : FBox(EForceInit::ForceInit);
 				return OtherActorBounds.IsValid && Bounds.IsValid && Bounds.Intersect(OtherActorBounds);
@@ -430,9 +452,8 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 				const FPCGSelectionKey Key = Settings->ActorSelector.GetAssociatedKey();
 
 				// TODO: Perhaps move the logic into the selector.
-				if (Settings->ActorSelector.bMustOverlapSelf)
+				if (BoundingShape || Settings->ActorSelector.bMustOverlapSelf)
 				{
-					const FBox Bounds = ExecutionSource->GetExecutionState().GetBounds();
 					for (IPCGGraphExecutionSource* CurrentExecutionSource : Subsystem->GetAllIntersectingExecutionSources(Bounds))
 					{
 						if (UPCGComponent* Component = Cast<UPCGComponent>(CurrentExecutionSource))
@@ -516,20 +537,29 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 						Key.SetExtraDependency(UPCGComponent::StaticClass());
 					}
 					
-					DynamicTracking.AddToTracking(std::move(Key), Settings->ActorSelector.bMustOverlapSelf);
+					DynamicTracking.AddToTracking(std::move(Key), /*bIsCulled=*/false);
 				}
 
 				DynamicTracking.Finalize(Context);
 			}
-			else if (Context->IsValueOverriden(GET_MEMBER_NAME_CHECKED(UPCGDataFromActorSettings, ActorSelector)))
+			else if (BoundingShape || Context->IsValueOverriden(GET_MEMBER_NAME_CHECKED(UPCGDataFromActorSettings, ActorSelector)))
 			{
 				FPCGSelectionKey Key(Settings->ActorSelector);
 				if (Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponent || Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponentOrParseComponents)
 				{
 					Key.SetExtraDependency(UPCGComponent::StaticClass());
 				}
-				
-				FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, std::move(Key), Settings->ActorSelector.bMustOverlapSelf);
+
+				// If we were using a custom bounding shape for retrieval, pass it to the selection key so it's properly preserved and tested against.
+				if (BoundingShape)
+				{
+					Key.OptionalBounds.Add(Bounds);
+				}
+
+				//@todo_pcg: if the bounding shape bounds are strictly smaller than the execution source bounds, then we technically could cull them.
+				// however this wouldn't be super robust to the execution source moving either.
+				const bool bIsCulled = !BoundingShape && Settings->ActorSelector.bMustOverlapSelf;
+				FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, std::move(Key), bIsCulled);
 			}
 
 			// Any isolated actors should also be dynamically tracked.
@@ -1137,9 +1167,12 @@ void FPCGDataFromActorElement::GetDependenciesCrc(const FPCGGetDependenciesCrcPa
 		{
 			return;
 		}
-		
+
+		// When the bounding shape pin is connected its data is already CRC'd by the base class;
+		// suppress the self-bounds CRC contribution to avoid stale invalidation when the PCG actor moves.
+		const bool bBoundingShapeConnected = InParams.InputData && InParams.InputData->GetInputsByPin(PCGDataFromActorConstants::BoundingShapeLabel).Num() > 0;
 		const bool bDependsOnSelfOrHierarchy = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Self || Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original);
-		const bool bDependsOnSelfBounds = Settings->ActorSelector.bMustOverlapSelf;
+		const bool bDependsOnSelfBounds = Settings->ActorSelector.bMustOverlapSelf && !bBoundingShapeConnected;
 
 		if (InParams.ExecutionSource && (bDependsOnSelfOrHierarchy || bDependsOnSelfBounds))
 		{
@@ -1179,7 +1212,7 @@ void FPCGDataFromActorElement::GetDependenciesCrc(const FPCGGetDependenciesCrcPa
 		}
 
 		const bool bDependsOnComponentData = Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponent || Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponentOrParseComponents;
-		const bool bDependsOnLocalComponentBounds = Settings->bComponentsMustOverlapSelf || !Settings->bGetDataOnAllGrids;
+		const bool bDependsOnLocalComponentBounds = (Settings->bComponentsMustOverlapSelf || !Settings->bGetDataOnAllGrids) && !bBoundingShapeConnected;
 
 		if (InParams.ExecutionSource && bDependsOnComponentData && bDependsOnLocalComponentBounds)
 		{
