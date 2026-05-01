@@ -49,31 +49,6 @@ namespace UE::Audio::Insights
 	FSignalFlowTraceProvider::FSignalFlowTraceProvider()
 		: TDeviceDataMapTraceProvider<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>(GetName_Static())
 	{
-#if WITH_EDITOR
-		FTraceModule& TraceModule = static_cast<FTraceModule&>(IAudioInsightsModule::GetChecked().GetTraceModule());
-
-		const TSharedPtr<FAudioBusTraceProvider> AudioBusProvider = TraceModule.FindAudioTraceProvider<FAudioBusTraceProvider>();
-		if (AudioBusProvider.IsValid())
-		{
-			AudioBusProvider->OnAudioBusNameResolved.AddRaw(this, &FSignalFlowTraceProvider::HandleOnAudioBusNameResolved);
-		}
-#endif // WITH_EDITOR
-	}
-
-	FSignalFlowTraceProvider::~FSignalFlowTraceProvider()
-	{
-#if WITH_EDITOR
-		if (IAudioInsightsModule::IsModuleLoaded())
-		{
-			FTraceModule& TraceModule = static_cast<FTraceModule&>(IAudioInsightsModule::GetChecked().GetTraceModule());
-
-			const TSharedPtr<FAudioBusTraceProvider> AudioBusProvider = TraceModule.FindAudioTraceProvider<FAudioBusTraceProvider>();
-			if (AudioBusProvider.IsValid())
-			{
-				AudioBusProvider->OnAudioBusNameResolved.RemoveAll(this);
-			}
-		}
-#endif // WITH_EDITOR
 	}
 
 	FName FSignalFlowTraceProvider::GetName_Static()
@@ -354,6 +329,19 @@ namespace UE::Audio::Insights
 		TDeviceDataMapTraceProvider<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>::Reset();
 
 		OnResetGraph.Broadcast();
+	}
+
+	void FSignalFlowTraceProvider::BindDelegates()
+	{
+#if WITH_EDITOR
+		FTraceModule& TraceModule = static_cast<FTraceModule&>(IAudioInsightsModule::GetChecked().GetTraceModule());
+
+		const TSharedPtr<FAudioBusTraceProvider> AudioBusProvider = TraceModule.FindAudioTraceProvider<FAudioBusTraceProvider>();
+		if (AudioBusProvider.IsValid())
+		{
+			AudioBusProvider->OnAudioBusNameResolved.AddSP(this, &FSignalFlowTraceProvider::HandleOnAudioBusNameResolved);
+		}
+#endif // WITH_EDITOR
 	}
 
 	bool FSignalFlowTraceProvider::ProcessMessages()
