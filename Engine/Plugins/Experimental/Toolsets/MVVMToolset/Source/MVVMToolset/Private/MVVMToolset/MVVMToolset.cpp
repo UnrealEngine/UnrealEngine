@@ -279,9 +279,9 @@ UBlueprint* UMVVMToolset::CreateViewModel(const FString& ViewModelName, const FS
 		ParentClass = UMVVMViewModelBase::StaticClass();
 	}
 
-	if (!ParentClass  || !ParentClass ->IsChildOf(UMVVMViewModelBase::StaticClass()))
+	if (!ParentClass  || !ParentClass->IsChildOf(UMVVMViewModelBase::StaticClass()))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create ViewModel '%s'. ParentClassName '%s' does not refer to a UMVVMViewModelBase subclass."), *ViewModelName, *ParentClass->GetName()));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create ViewModel '%s'. ParentClassName '%s' does not refer to a UMVVMViewModelBase subclass."), *ViewModelName, ParentClass ? *ParentClass->GetName() : TEXT("null")));
 		return nullptr;
 	}
 
