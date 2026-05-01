@@ -95,8 +95,6 @@ uint GetInstanceId(uint InstanceId)
 #endif
 }
 
-#define MOBILE_MULTI_VIEW_FALLBACK (INSTANCED_STEREO && MOBILE_MULTI_VIEW)
-
 struct FStereoVSInput
 {
 #if INSTANCED_STEREO
