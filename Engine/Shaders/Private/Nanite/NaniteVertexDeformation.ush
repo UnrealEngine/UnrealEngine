@@ -255,6 +255,7 @@ void SkinClusterBounds(FCluster Cluster, FInstanceSceneData InstanceData, FSkinn
 
 	uint BoneTransformOffset = GetSkinningBoneTransformOffset(SkinningHeader, InstanceData.SkinningData, false);
 
+	LOOP
 	for (uint i = 0; i < Cluster.NumClusterBoneInfluences; ++i)
 	{
 		const FClusterBoneInfluence BoneInfluence = DecodeClusterBoneInfluence(Cluster, i);
@@ -306,6 +307,7 @@ float4x4 SkinNaniteHierarchyAssemblyTransform(FPrimitiveSceneData PrimitiveData,
 		{
 			// Multiple influences
 			SkinningTransform = (float4x3)0;
+			LOOP
 			for (uint InfluenceIndex = 0; InfluenceIndex < Header.NumInfluences; ++InfluenceIndex)
 			{
 				const FBoneInfluence Influence = DecodeHierarchyAssemblyTransformBoneInfluence(Header.InfluenceBufferOffset, InfluenceIndex);
