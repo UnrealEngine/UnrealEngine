@@ -149,9 +149,16 @@
 
 #include "Editor/ActorPositioning.h"
 
+#include "DataStorage/Features.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementList.h"
+//#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementWorldColumn
+#include "Elements/Columns/TypedElementMiscColumns.h" // FTypedElementSyncBackToWorldTag
+#include "Elements/Columns/TypedElementSelectionColumns.h"
+#include "Elements/Columns/TypedElementTransformColumns.h" // FTypedElementLockTransformTag
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Actor/ActorElementEditorViewportInteractionCustomization.h"
 #include "Elements/Component/ComponentElementEditorViewportInteractionCustomization.h"
 
@@ -1626,6 +1633,8 @@ void UEditorEngine::PreExit()
 		}
 
 		EditorSubsystemCollection.Deinitialize();
+
+		UnregisterTEDSQueries();
 	}
 
 	FProjectEditorRecord::TearDown();
@@ -3521,10 +3530,74 @@ void UEditorEngine::GetSoftReferencedAssetsForEditorSelection(TArray<FSoftObject
 	}
 }
 
+// Note about the TEDS query getters: For now we lazily register the queries ourselves. However,
+//  we may want to use queries in some shared library if the same ones are used elsewhere in the editor.
+UE::Editor::DataStorage::QueryHandle UEditorEngine::GetSelectedMovementLockedItemsQuery() const
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	// Lazy registration
+	if (SelectedMovementLockedItemsQuery == InvalidQueryHandle)
+	{
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (ensure(DataStorage))
+		{
+			SelectedMovementLockedItemsQuery = DataStorage->RegisterQuery(
+				Select()
+				.ReadOnly<FTypedElementWorldColumn>()
+				.Where()
+				.All<FTypedElementSelectionColumn, FTypedElementLockTransformTag>()
+				.Compile());
+		}
+	}
+	return SelectedMovementLockedItemsQuery;
+}
+UE::Editor::DataStorage::QueryHandle UEditorEngine::GetSelectedItemsQuery() const
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	// Lazy registration
+	if (SelectedItemsQuery == InvalidQueryHandle)
+	{
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (ensure(DataStorage))
+		{
+			SelectedItemsQuery = DataStorage->RegisterQuery(
+				Select()
+				.ReadOnly<FTypedElementWorldColumn>()
+				.Where()
+				.All<FTypedElementSelectionColumn>()
+				.Compile());
+		}
+	}
+	return SelectedItemsQuery;
+}
+void UEditorEngine::UnregisterTEDSQueries()
+{
+	using namespace UE::Editor::DataStorage;
+	if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		if (SelectedMovementLockedItemsQuery != UE::Editor::DataStorage::InvalidQueryHandle)
+		{
+			DataStorage->UnregisterQuery(SelectedMovementLockedItemsQuery);
+			SelectedMovementLockedItemsQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+		}
+		if (SelectedItemsQuery != UE::Editor::DataStorage::InvalidQueryHandle)
+		{
+			DataStorage->UnregisterQuery(SelectedItemsQuery);
+			SelectedItemsQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+		}
+	}
+}
+
 void UEditorEngine::ToggleSelectedActorMovementLock()
 {
 	// First figure out if any selected actor is already locked.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const bool bFoundLockedActor = HasLockedActors();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Fires ULevel::LevelDirtiedEvent when falling out of scope.
 	FScopedLevelDirtied		LevelDirtyCallback;
@@ -3551,12 +3624,20 @@ void UEditorEngine::ToggleSelectedActorMovementLock()
 	}
 	RedrawLevelEditingViewports(false);
 
+	bCheckForMovementLockedItems = true;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bCheckForLockActors = true;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UEditorEngine::HasLockedActors()
 {
-	if( bCheckForLockActors )
+	// We don't replace the bHasLockedActors usage here with bHasSelectedMovementLockedItems
+	//  because we don't want users of the deprecated function to incorrectly set the state
+	//  of the new one with an actor-only result.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (bCheckForLockActors)
 	{
 		bHasLockedActors = false;
 		for ( FSelectionIterator It( GetSelectedActorIterator() ) ; It ; ++It )
@@ -3574,6 +3655,110 @@ bool UEditorEngine::HasLockedActors()
 	}
 
 	return bHasLockedActors;
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+bool UEditorEngine::HasSelectedMovementLockedItems()
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	if (!bCheckForMovementLockedItems)
+	{
+		return bHasSelectedMovementLockedItems;
+	}
+	ON_SCOPE_EXIT{ bCheckForMovementLockedItems = false; };
+
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!DataStorage)
+	{
+		// Legacy fallback if TEDS is not enabled
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		bCheckForLockActors = true;
+		bHasSelectedMovementLockedItems = HasLockedActors();
+		return bHasSelectedMovementLockedItems;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	bHasSelectedMovementLockedItems = false;
+	DataStorage->RunQuery(GetSelectedMovementLockedItemsQuery(), CreateDirectQueryCallbackBinding(
+		[this, LevelEditorWorld = GetEditorWorldContext().World()](RowHandle Row, const FTypedElementWorldColumn& WorldColumn)
+		{
+			if (WorldColumn.World.Get() == LevelEditorWorld)
+			{
+				bHasSelectedMovementLockedItems = true;
+			}
+		}));
+
+	return bHasSelectedMovementLockedItems;
+}
+
+void UEditorEngine::ToggleSelectedItemMovementLock()
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!DataStorage)
+	{
+		// Legacy fallback if TEDS is not enabled
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ToggleSelectedActorMovementLock();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return;
+	}
+
+	// Gather selected rows to toggle
+	TArray<RowHandle> RowsToToggle;
+	DataStorage->RunQuery(GetSelectedItemsQuery(), CreateDirectQueryCallbackBinding(
+		[&RowsToToggle, LevelEditorWorld = GetEditorWorldContext().World()](RowHandle Row, const FTypedElementWorldColumn& WorldColumn)
+		{
+			if (WorldColumn.World.Get() == LevelEditorWorld)
+			{
+				RowsToToggle.Add(Row);
+			}
+		}));
+
+	// Could have gotten this while gathering the rows, but clearer this way
+	const bool bShouldLock = !HasSelectedMovementLockedItems();
+
+	FScopedLevelDirtied LevelDirtyCallback;
+
+	for (RowHandle Row : RowsToToggle)
+	{
+		if (bShouldLock)
+		{
+			DataStorage->AddColumn<FTypedElementLockTransformTag>(Row);
+		}
+		else
+		{
+			DataStorage->RemoveColumn<FTypedElementLockTransformTag>(Row);
+		}
+		DataStorage->AddColumn<FTypedElementSyncBackToWorldTag>(Row);
+		
+		LevelDirtyCallback.Request();
+	}
+
+	// Defer viewport and gizmo update until later in the tick, when TEDS processors have had a
+	//  chance to deal with the column additions/removals. Else the GetElementsToManipulate
+	//  call for actors may get unupdated lock state.
+	ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = TWeakObjectPtr<UEditorEngine>(this)]()
+	{
+		if (!WeakThis.IsValid())
+		{
+			return;
+		}
+		// Update viewport and gizmos (modeled on ToggleSelectedActorMovementLock)
+		if (GCurrentLevelEditingViewportClient)
+		{
+			constexpr bool bForceCachedElementRefresh = true;
+			GCurrentLevelEditingViewportClient->GetElementsToManipulate(bForceCachedElementRefresh);
+		}
+		WeakThis->RedrawLevelEditingViewports(false);
+	});
+
+	bCheckForMovementLockedItems = true;
 }
 
 void UEditorEngine::EditObject( UObject* ObjectToEdit )
