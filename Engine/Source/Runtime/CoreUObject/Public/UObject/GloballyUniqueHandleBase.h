@@ -36,22 +36,21 @@ struct FGloballyUniqueHandleBase
 {
 	GENERATED_BODY()
 
-	bool IsValid() const { return HandleValue != 0; }
+	bool IsValid() const { return Handle != 0; }
 
 	FString ToString() const
 	{
 		return IsValid()
-			? FString::Printf(TEXT("%s-%llu"), *GeneratedByServerId.ToString(), HandleValue)
+			? FString::Printf(TEXT("%s-%llu"), *GeneratedByServerId.ToString(), Handle)
 			: FString(TEXT("Invalid"));
 	}
 
 protected:
 	/**
-	 * A generated value that should be unique to the local process. Legacy assets saved with a
-	 * "Handle" UPROPERTY of a different type can absorb the legacy tag silently via deprecation.
+	 * A generated value that should be unique to the local process.
 	 */
 	UPROPERTY(Transient)
-	uint64 HandleValue = 0;
+	uint64 Handle = 0;
 
 	/**
 	 * Marks which Server this handle generated on.
@@ -80,7 +79,7 @@ protected:
 				Next = Counter.fetch_add(1, std::memory_order_relaxed) + 1;
 			}
 		};
-		HandleValue = Next;
+		Handle = Next;
 		GeneratedByServerId = FRemoteServerId::GetLocalServerId();
 	}
 };
@@ -97,7 +96,7 @@ protected:
 	static_assert(TIsDerivedFrom<HandleType, FGloballyUniqueHandleBase>::Value,                  \
 		#HandleType " must derive from FGloballyUniqueHandleBase");                              \
 	bool UEOpEquals(const HandleType& Other) const                                               \
-	{ return HandleValue == Other.HandleValue && GeneratedByServerId == Other.GeneratedByServerId; } \
+	{ return Handle == Other.Handle && GeneratedByServerId == Other.GeneratedByServerId; }       \
 	[[nodiscard]] friend uint32 GetTypeHash(const HandleType& H)                                 \
-	{ return HashCombine(::GetTypeHash(H.HandleValue), H.GeneratedByServerId.GetTypeHash()); }   \
+	{ return HashCombine(::GetTypeHash(H.Handle), H.GeneratedByServerId.GetTypeHash()); }        \
 	void Invalidate() { *this = HandleType{}; }

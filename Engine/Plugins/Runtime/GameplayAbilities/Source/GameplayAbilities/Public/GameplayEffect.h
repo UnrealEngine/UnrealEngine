@@ -1414,7 +1414,6 @@ struct FActiveGameplayEffect : public FFastArraySerializerItem
 	// ---------------------------------------------------------------------------------------------------------------------------------
 
 	/** Globally unique ID for identify this active gameplay effect. Can be used to look up owner. Not networked. */
-	UPROPERTY(NotReplicated, Transient)
 	FActiveGameplayEffectHandle Handle;
 
 	UPROPERTY()

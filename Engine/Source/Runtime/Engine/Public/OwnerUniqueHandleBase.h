@@ -29,7 +29,7 @@
  * Derived handles MUST invoke UE_DECLARE_OWNER_UNIQUE_HANDLE(HandleType, OwnerType) in their body.
  *
  * GetTypeHash is inherited from this base; derived handles may override it if they ever need to
- * include additional identity state beyond (HandleValue, Owner).
+ * include additional identity state beyond (Handle, Owner).
  */
 USTRUCT()
 struct FOwnerUniqueHandleBase
@@ -37,13 +37,13 @@ struct FOwnerUniqueHandleBase
 	GENERATED_BODY()
 
 	/** Was a valid Handle ever assigned? Does not take into account Owner lifetime. */
-	UE_REWRITE bool IsValid() const { return HandleValue != 0; }
+	UE_REWRITE bool IsValid() const { return Handle != 0; }
 
 	/** Return an identifier for this Handle */
 	[[nodiscard]] UE_REWRITE FString ToString() const
 	{
 		return IsValid()
-			? FString::Printf(TEXT("%s-%u"), *Owner.GetName(), HandleValue)
+			? FString::Printf(TEXT("%s-%u"), *Owner.GetName(), Handle)
 			: FString(TEXT("Invalid"));
 	}
 
@@ -61,16 +61,15 @@ struct FOwnerUniqueHandleBase
 	 */
 	[[nodiscard]] UE_REWRITE friend uint32 GetTypeHash(const FOwnerUniqueHandleBase& H)
 	{
-		return HashCombine(::GetTypeHash(H.HandleValue), GetTypeHash(H.Owner));
+		return HashCombine(::GetTypeHash(H.Handle), GetTypeHash(H.Owner));
 	}
 
 protected:
 	/**
-	 * A generated value that should be unique to the Owner. Legacy assets saved with a
-	 * "Handle" UPROPERTY of a different type can absorb the legacy tag silently via deprecation.
+	 * A generated value that should be unique to the Owner.
 	 */
 	UPROPERTY(Transient)
-	uint32 HandleValue = 0;
+	uint32 Handle = 0;
 
 	/**
 	 * The Owner of the Handle. The handle is only considered valid when used by this Owner.
@@ -108,7 +107,7 @@ protected:
 			// (the Owner should have retired these old handles).
 			Next = ++OwnerCounter;
 		}
-		HandleValue = Next;
+		Handle = Next;
 	}
 };
 
@@ -125,7 +124,7 @@ protected:
 	static_assert(TIsDerivedFrom<HandleType, FOwnerUniqueHandleBase>::Value,                     \
 		#HandleType " must derive from FOwnerUniqueHandleBase");                                 \
 	bool UEOpEquals(const HandleType& Other) const                                               \
-		{ return HandleValue == Other.HandleValue && Owner == Other.Owner; }                     \
+		{ return Handle == Other.Handle && Owner == Other.Owner; }                               \
 	void Invalidate() { *this = HandleType{}; }                                                  \
 	/*                                                                                           \
 	 * GetOwner is a function template to delay the static_asserts.                              \

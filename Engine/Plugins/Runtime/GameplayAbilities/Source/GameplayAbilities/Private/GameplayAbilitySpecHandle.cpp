@@ -2,17 +2,13 @@
 
 #include "GameplayAbilitySpecHandle.h"
 
-#include <atomic>
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayAbilitySpecHandle)
 
 // ----------------------------------------------------
 
 void FGameplayAbilitySpecHandle::GenerateNewHandle()
 {
-	// Must be in C++ to avoid duplicate statics across translation units. All known callers are on
-	// the game thread. The increment runs inside UE_AUTORTFM_OPEN within GenerateFromCounter,
-	// so this is also safe to invoke from inside an AutoRTFM transaction.
-	static std::atomic<uint64> GHandle{ 0 };
-	GenerateFromCounter(GHandle);
+	// Must be in C++ to avoid duplicate statics accross execution units
+	static int32 GHandle = 1;
+	Handle = GHandle++;
 }
