@@ -905,7 +905,11 @@ void UMetaHumanConfig::Serialize(FArchive& Ar)
             SolverHierarchicalDefinitionsPlusChinCompressCipherText = {};
         }
 
-		InternalVersion = (InternalVersion | BulkDataMask);
+		// GUARD: don't mutate InternalVersion during harvesting  
+		if (Ar.IsSaving() && !Ar.IsObjectReferenceCollector())
+		{
+			InternalVersion = (InternalVersion | BulkDataMask);
+		}
 	}
 	else if ((InternalVersion & ~BulkDataMask) == 1 || (InternalVersion & ~BulkDataMask) == 2)
 	{
