@@ -69,6 +69,10 @@ private:
 
 	UE_API void ToggleExpansionState(bool bRecursive);
 
+	UE_API void ExpandAllNodes();
+
+	UE_API void CollapseAllNodes();
+
 private:
 
 	bool bFilterWasActive;

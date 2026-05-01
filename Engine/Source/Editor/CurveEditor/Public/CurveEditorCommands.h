@@ -43,6 +43,9 @@ public:
 
 	TSharedPtr<FUICommandInfo> ToggleExpandCollapseNodes;
 	TSharedPtr<FUICommandInfo> ToggleExpandCollapseNodesAndDescendants;
+	TSharedPtr<FUICommandInfo> ExpandAllNodes;
+	TSharedPtr<FUICommandInfo> CollapseAllNodes;
+	TSharedPtr<FUICommandInfo> SortAllNodes;
 
 	TSharedPtr<FUICommandInfo> InterpolationConstant;
 	TSharedPtr<FUICommandInfo> InterpolationLinear;

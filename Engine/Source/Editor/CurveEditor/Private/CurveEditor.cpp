@@ -484,6 +484,9 @@ void FCurveEditor::BindCommands()
 
 	CommandList->MapAction(FCurveEditorCommands::Get().ToggleExpandCollapseNodes, FExecuteAction::CreateSP(this, &FCurveEditor::ToggleExpandCollapseNodes, false));
 	CommandList->MapAction(FCurveEditorCommands::Get().ToggleExpandCollapseNodesAndDescendants, FExecuteAction::CreateSP(this, &FCurveEditor::ToggleExpandCollapseNodes, true));
+	CommandList->MapAction(FCurveEditorCommands::Get().ExpandAllNodes, FExecuteAction::CreateSP(this, &FCurveEditor::ExpandAllNodes));
+	CommandList->MapAction(FCurveEditorCommands::Get().CollapseAllNodes, FExecuteAction::CreateSP(this, &FCurveEditor::CollapseAllNodes));
+	CommandList->MapAction(FCurveEditorCommands::Get().SortAllNodes, FExecuteAction::CreateSP(this, &FCurveEditor::SortAllNodes));
 
 	CommandList->MapAction(FCurveEditorCommands::Get().TranslateSelectedKeysLeft, FExecuteAction::CreateSP(this, &FCurveEditor::TranslateSelectedKeysLeft));
 	CommandList->MapAction(FCurveEditorCommands::Get().TranslateSelectedKeysRight, FExecuteAction::CreateSP(this, &FCurveEditor::TranslateSelectedKeysRight));
@@ -1316,6 +1319,21 @@ void FCurveEditor::FlipCurve(ECurveFlipDirection Direction)
 void FCurveEditor::ToggleExpandCollapseNodes(bool bRecursive)
 {
 	Tree.ToggleExpansionState(bRecursive);
+}
+
+void FCurveEditor::ExpandAllNodes()
+{
+	Tree.ExpandAllNodes();
+}
+
+void FCurveEditor::CollapseAllNodes()
+{
+	Tree.CollapseAllNodes();
+}
+
+void FCurveEditor::SortAllNodes()
+{
+	Tree.SortTreeItems();
 }
 
 FCurveEditorScreenSpaceH FCurveEditor::GetPanelInputSpace() const

@@ -287,6 +287,15 @@ public:
 	/** Toggle the expansion state of the selected nodes or all nodes if none selected */
 	UE_API void ToggleExpandCollapseNodes(bool bRecursive);
 
+	/** Expand all nodes in the tree */
+	UE_API void ExpandAllNodes();
+
+	/** Collapse all nodes in the tree */
+	UE_API void CollapseAllNodes();
+
+	/** Sort all nodes in the tree */
+	UE_API void SortAllNodes();
+
 	/**
 	 * Find a curve by its ID
 	 *

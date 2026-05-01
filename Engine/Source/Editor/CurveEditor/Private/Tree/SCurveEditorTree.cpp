@@ -136,6 +136,8 @@ void SCurveEditorTree::Construct(const FArguments& InArgs, TSharedPtr<FCurveEdit
 	CurveEditor->GetTree()->Events.OnSelectionChanged.AddSP(this, &SCurveEditorTree::RefreshTreeWidgetSelection);
 
 	CurveEditor->GetTree()->GetToggleExpansionState().AddSP(this, &SCurveEditorTree::ToggleExpansionState);
+	CurveEditor->GetTree()->GetOnExpandAllNodes().AddSP(this, &SCurveEditorTree::ExpandAllNodes);
+	CurveEditor->GetTree()->GetOnCollapseAllNodes().AddSP(this, &SCurveEditorTree::CollapseAllNodes);
 }
 
 void SCurveEditorTree::RefreshTree()
@@ -295,6 +297,22 @@ void SCurveEditorTree::ToggleExpansionState(bool bRecursive)
 				SetItemExpansion(RootItemID, bExpand);
 			}
 		}	
+	}
+}
+
+void SCurveEditorTree::ExpandAllNodes()
+{
+	for (const FCurveEditorTreeItemID& RootItemID : CurveEditor->GetRootTreeItems())
+	{
+		SetItemExpansionRecursive(RootItemID, true);
+	}
+}
+
+void SCurveEditorTree::CollapseAllNodes()
+{
+	for (const FCurveEditorTreeItemID& RootItemID : CurveEditor->GetRootTreeItems())
+	{
+		SetItemExpansionRecursive(RootItemID, false);
 	}
 }
 

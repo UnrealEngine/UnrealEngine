@@ -26,6 +26,9 @@ void FCurveEditorCommands::RegisterCommands()
 
 	UI_COMMAND(ToggleExpandCollapseNodes, "Expand/Collapse Nodes", "Toggle expand or collapse selected nodes", EUserInterfaceActionType::Button, FInputChord(EKeys::V) );
 	UI_COMMAND(ToggleExpandCollapseNodesAndDescendants, "Expand/Collapse Nodes and Descendants", "Toggle expand or collapse selected nodes and descendants", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Shift, EKeys::V) );
+	UI_COMMAND(ExpandAllNodes, "Expand All Nodes", "Expand all nodes in the curve editor", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(CollapseAllNodes, "Collapse All Nodes", "Collapse all nodes in the curve editor", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(SortAllNodes, "Sort Nodes", "Sort all nodes in the curve editor", EUserInterfaceActionType::Button, FInputChord());
 
 	UI_COMMAND(InterpolationConstant, "Constant", "Constant interpolation", EUserInterfaceActionType::RadioButton, FInputChord(EKeys::Five));
 	UI_COMMAND(InterpolationLinear, "Linear", "Linear interpolation", EUserInterfaceActionType::RadioButton, FInputChord(EKeys::Four));
