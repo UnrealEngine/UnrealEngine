@@ -1852,87 +1852,6 @@ static FValueRef EmitMaterialAttributeDefaultValue(FEmitter& Em, const FMaterial
 	return EmitAttributeDefaultValue(Em, Attribute);
 }
 
-// Builds a composite value for an arbitrary non MaterialAttributes aggregate from per-attribute values.
-// For each slot, an explicitly assigned value wins; otherwise the matching field of InPrototype (if any)
-// is subscripted; otherwise the attribute's type-based default fills in. The result is always fully populated (no nullptr components).
-static FValueRef EmitAggregateCompositeImpl(FEmitter& Em, const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues)
-{
-	FComposite* AggregateValue = MakeCompositePrototype(Em, FType::MakeAggregate(InAggregate), InAggregate->Attributes.Num());
-
-	TArrayView<FValue*> Components = AggregateValue->GetMutableComponents();
-	for (int32 i = 0; i < Components.Num(); ++i)
-	{
-		FType AttributeType = Em.GetMaterialAggregateAttributeType(InAggregate, i);
-		if (i < AttributeValues.Num() && AttributeValues[i])
-		{
-			Components[i] = Em.Cast(AttributeValues[i], AttributeType);
-		}
-		else if (InPrototype)
-		{
-			Components[i] = Em.Subscript(InPrototype, i);
-		}
-		else
-		{
-			Components[i] = EmitAttributeDefaultValue(Em, InAggregate->Attributes[i]);
-		}
-	}
-
-	return EmitPrototype(Em, *AggregateValue);
-}
-
-// Emit one stage-pure composite of the MaterialAttributes aggregate. Attributes that don't
-// belong to Stage are left as nullptr; in-stage values are projected to their stage-pure form
-// before being cast into the composite. Unassigned in-stage slots fall back to the aggregate's
-// per-property default, or to the prototype if one is supplied.
-static FValueRef EmitMaterialAttributesAggregateCompositeImpl(FEmitter& Em, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues, EStage Stage)
-{
-	const UMaterialAggregate* InAggregate = MaterialAttributesAggregate::Get();
-	FComposite* AggregateValue = MakeCompositePrototype(Em, FType::MakeAggregate(InAggregate), InAggregate->Attributes.Num());
-
-	TArrayView<FValue*> Components = AggregateValue->GetMutableComponents();
-	for (int32 i = 0; i < Components.Num(); ++i)
-	{
-		EMaterialProperty Property = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i);
-		const bool bAttrInStage = (Stage == Stage_Vertex) == IsVertexStageMaterialProperty(Property);
-		if (!bAttrInStage)
-		{
-			Components[i] = nullptr;
-			continue;
-		}
-
-		FType AttributeType = Em.GetMaterialAggregateAttributeType(InAggregate, i);
-		FValueRef Value = AttributeValues.IsValidIndex(i) ? AttributeValues[i] : FValueRef{};
-		if (Value)
-		{
-			Components[i] = Em.Cast(Value.To(Value->GetStageValue(Stage)), AttributeType);
-		}
-		else if (InPrototype)
-		{
-			Components[i] = Em.Subscript(InPrototype, i);
-		}
-		else
-		{
-			Components[i] = EmitMaterialAttributeDefaultValue(Em, InAggregate->Attributes[i], Property);
-		}
-	}
-
-	return EmitPrototype(Em, *AggregateValue);
-}
-
-// Emit per-stage MaterialAttributes composites and wrap them in a StageSwitch so each stage
-// only pulls in the subgraph it needs.
-static FValueRef EmitMaterialAttributesAggregateImpl(FEmitter& Em, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues)
-{
-	TStaticArray<FValueRef, NumStages> PerStage;
-	for (int32 i = 0; i < NumStages; ++i)
-	{
-		const EStage Stage = (EStage)i;
-		FValueRef StagePrototype = InPrototype ? InPrototype.To(InPrototype->GetStageValue(Stage)) : FValueRef{};
-		PerStage[i] = EmitMaterialAttributesAggregateCompositeImpl(Em, StagePrototype, AttributeValues, Stage);
-	}
-	return Em.StageSwitch(FType::MakeAggregate(MaterialAttributesAggregate::Get()), PerStage);
-}
-
 FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues)
 {
 	// Check that the specified prototype (if any) aggregate matches the one provided.
@@ -1944,10 +1863,32 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef I
 		return InPrototype;
 	}
 
-	// MaterialAttributes gets split into per-stage composites wrapped in a StageSwitch, so each stage only pulls in the subgraph it needs.
-	return InAggregate == MaterialAttributesAggregate::Get()
-		? EmitMaterialAttributesAggregateImpl(*this, InPrototype, AttributeValues)
-		: EmitAggregateCompositeImpl(*this, InAggregate, InPrototype, AttributeValues);
+	const bool bIsMaterialAttributes = InAggregate == MaterialAttributesAggregate::Get();
+	FComposite* AggregateValue = MakeCompositePrototype(*this, FType::MakeAggregate(InAggregate), InAggregate->Attributes.Num());
+
+	TArrayView<FValue*> Components = AggregateValue->GetMutableComponents();
+	for (int32 i = 0; i < Components.Num(); ++i)
+	{
+		FValueRef Value = AttributeValues.IsValidIndex(i) ? AttributeValues[i] : FValueRef{};
+		if (Value)
+		{
+			Components[i] = Cast(Value, GetMaterialAggregateAttributeType(InAggregate, i));
+		}
+		else if (InPrototype)
+		{
+			Components[i] = Subscript(InPrototype, i);
+		}
+		else if (bIsMaterialAttributes)
+		{
+			Components[i] = EmitMaterialAttributeDefaultValue(*this, InAggregate->Attributes[i], MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i));
+		}
+		else
+		{
+			Components[i] = EmitAttributeDefaultValue(*this, InAggregate->Attributes[i]);
+		}
+	}
+
+	return EmitPrototype(*this, *AggregateValue);
 }
 
 FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FAttributeAssignment> AttributeAssignments)
