@@ -60,6 +60,7 @@ uint DebugModeEnabled;
 RWTexture2D<float3> RWDiffuseLighting;
 RWTexture2D<float3> RWSpecularLighting;
 RWTexture2D<float4> RWLightingMoments;
+RWTexture2D<UNORM float2> RWHistoryConfidence;
 RWTexture2D<uint> RWNumFramesAccumulated;
 #if DEBUG_MODE
 	RWTexture2D<UNORM float4> RWVisualizeTemporalFilterTexture;
@@ -262,6 +263,9 @@ void DenoiserTemporalCS(
 		half2 DiffuseMoments = 0.0;
 		half2 SpecularMoments = 0.0;
 
+		half DiffuseConfidence = 1.0;
+		half SpecularConfidence = 1.0;
+
 		bool bThisPixelValid = PackedPixelData.IsValid();
 		if (bThisPixelValid)
 		{
@@ -366,9 +370,6 @@ void DenoiserTemporalCS(
 
 						half NumFramesAccumulatedHistory = 0.0;
 						NumFramesAccumulatedHistory = UnpackNumFramesAccumulated(dot(NumFramesAccumulatedHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights) / dot(HistoryWeights, half(1.0)));
-
-						half DiffuseConfidence = 1.0;
-						half SpecularConfidence = 1.0;
 
 						half ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
 						half MaxConfidenceFrames = ShadingConfidenceToMaxFramesAccumulated(ShadingConfidence, half(TemporalMaxFramesAccumulated));
@@ -558,6 +559,9 @@ void DenoiserTemporalCS(
 		RWDiffuseLighting[ScreenCoord] = DiffuseLighting;
 		RWSpecularLighting[ScreenCoord] = SpecularLighting;
 		RWLightingMoments[ScreenCoord] = float4(DiffuseMoments, SpecularMoments);
+	#if OUTPUT_HISTORY_CONFIDENCE
+		RWHistoryConfidence[ScreenCoord] = float2(DiffuseConfidence, SpecularConfidence);
+	#endif
 		RWNumFramesAccumulated[ScreenCoord] = PackNumFramesAccumulated(NumFramesAccumulated);
 	#if DEBUG_MODE
 		RWVisualizeTemporalFilterTexture[ScreenCoord] = VisualizeTemporalFilter;
@@ -576,6 +580,7 @@ uint TileDataStride;
 
 RWTexture2D<float3> RWDiffuseLighting;
 RWTexture2D<float3> RWSpecularLighting;
+RWTexture2D<UNORM float2> RWHistoryConfidence;
 RWTexture2D<uint> RWNumFramesAccumulated;
 
 /**
@@ -598,6 +603,10 @@ void ClearTemporalAccumulationCS(
 			RWDiffuseLighting[ScreenCoord] = INVALID_LIGHTING;
 			RWSpecularLighting[ScreenCoord] = INVALID_LIGHTING;
 			RWNumFramesAccumulated[ScreenCoord] = PackNumFramesAccumulated(0.0);
+
+		#if OUTPUT_HISTORY_CONFIDENCE
+			RWHistoryConfidence[ScreenCoord] = float2(1.0, 1.0);
+		#endif
 		}
 	}
 }

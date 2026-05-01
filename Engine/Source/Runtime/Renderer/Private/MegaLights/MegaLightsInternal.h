@@ -141,10 +141,12 @@ namespace MegaLights
 	BEGIN_SHADER_PARAMETER_STRUCT(FVisualizeParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OpaqueOnlyDepthTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float4>, VisualizeSpatialFilterTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float4>, VisualizeSpatialFilterTexture2)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float4>, VisualizeTemporalFilterTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, ShadingConfidenceTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, NumFramesAccumulatedTexture)
 		SHADER_PARAMETER(float, TemporalMaxFramesAccumulated)
+		SHADER_PARAMETER(float, HistorySpatialStdDevThreshold)
 	END_SHADER_PARAMETER_STRUCT()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FHairVoxelTraceParameters, )

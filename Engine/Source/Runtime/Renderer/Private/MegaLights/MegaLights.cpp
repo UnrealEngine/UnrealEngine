@@ -1450,7 +1450,7 @@ void FMegaLightsViewContext::SetupStageOne(
 			FRDGTextureDesc::Create2D(DonwnsampledSampleBufferSize, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 			MEGALIGHTS_RESOURCE_NAME("LightSampleRays"));
 
-	bSpatial  = MegaLights::SupportsSpatialFilter(InputType) && MegaLights::UseSpatialFilter(InputType);
+	bSpatial = MegaLights::UseSpatialFilter(InputType);
 	bTemporal = MegaLights::UseTemporalFilter(InputType);
 
 	VisibleLightHashSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(SceneTextures.Config.Extent, MegaLights::VisibleLightHashTileSize);
