@@ -17,7 +17,7 @@ namespace PCG::DeltaPoints::Constants
 // SHeaderRow column identifiers for point delta visualizers.
 namespace PCG::DeltaVisualization::Columns
 {
-	static const FName ElementIndexId = TEXT("ElementIndex");
+	static const FName OriginalIndexId = TEXT("OriginalIndex");
 
 	// Per-component transform columns — Previous (OriginalTransform)
 	static const FName PreviousPosX = TEXT("Previous.Position.X");
@@ -52,14 +52,7 @@ namespace PCG::DeltaVisualization::Columns
 	static const FName OffsetScaleY = TEXT("Offset.Scale.Y");
 	static const FName OffsetScaleZ = TEXT("Offset.Scale.Z");
 
-	// Point edit delta columns
-	static const FName OverrideFlagsId = TEXT("OverrideFlags");
-
-	// Point offset delta columns
-	static const FName OffsetFlagsId = TEXT("OffsetFlags");
-
-	// Point insertion delta columns
-	static const FName InsertionSignatureId = TEXT("InsertionSignature");
+	// Point insertion delta column
 	static const FName InsertedPointsId = TEXT("InsertedPoints");
 
 	// Spacer (visual end-cap padding)
@@ -147,12 +140,12 @@ namespace PCG::DeltaPointVisualization::Helpers
 		return FText::GetEmpty();
 	}
 
-	/** Appends columns common to point-based deltas (Element Index, Previous Transform components). */
+	/** Appends columns common to point-based deltas (Original Index, Previous Transform components). */
 	static void AppendPointDeltaBaseColumns(TArray<FPCGDeltaVisualizerColumnInfo>& OutColumns)
 	{
 		using namespace PCG::DeltaVisualization::Columns;
 
-		OutColumns.Add({ElementIndexId, LOCTEXT("ElementIndexLabel", "Element Index"), LOCTEXT("ElementIndexTooltip", "Original element index (debug only)"), 95.f, EPCGTableVisualizerCellAlignment::Center});
+		OutColumns.Add({OriginalIndexId, LOCTEXT("OriginalIndexLabel", "Original Index"), LOCTEXT("OriginalIndexTooltip", "Original element index before overrides"), 95.f, EPCGTableVisualizerCellAlignment::Center});
 		AppendTransformColumns(OutColumns, LOCTEXT("PreviousGroupLabel_Base", "Previous"), LOCTEXT("PreviousTransformTooltip_Base", "The original transform of the point"), PreviousTransformColumnIds);
 	}
 
@@ -161,7 +154,7 @@ namespace PCG::DeltaPointVisualization::Helpers
 	{
 		using namespace PCG::DeltaVisualization::Columns;
 
-		if (ColumnId == ElementIndexId)
+		if (ColumnId == OriginalIndexId)
 		{
 			// ElementIndex is on FPCGPointTransformDelta, FPCGPointTransformOffsetDelta, and FPCGPointDeletionDelta but not on FPCGPointDeltaBase itself.
 			// Check each concrete type. @todo_pcg: Evaluate abstracting the index out for all deltas?
@@ -204,9 +197,9 @@ TArray<FPCGDeltaVisualizerColumnInfo> FPCGPointTransformDeltaVisualization::GetC
 	TArray<FPCGDeltaVisualizerColumnInfo> Columns;
 
 	// Build columns directly in desired display order rather than using shared append helpers.
-	Columns.Add({ElementIndexId, LOCTEXT("PreviousIndexLabel", "Previous Index"), LOCTEXT("PreviousIndexTooltip", "Original element index before overrides"), 85.f, EPCGTableVisualizerCellAlignment::Center});
+	Columns.Add({OriginalIndexId, LOCTEXT("OriginalIndexLabel", "Original Index"), LOCTEXT("OriginalIndexTooltip", "Original element index before overrides"), 85.f, EPCGTableVisualizerCellAlignment::Center});
 	Columns.Add({PCGDeltaVisualization::Constants::DeltaTypeId, LOCTEXT("TransformDeltaTypeLabel", "Delta Type"), LOCTEXT("TransformDeltaTypeTooltip", "Name of the delta type"), 100.f, EPCGTableVisualizerCellAlignment::Left});
-	Columns.Add({OverrideFlagsId, LOCTEXT("SignatureLabel", "Signature"), LOCTEXT("SignatureTooltip", "Which components are overridden (P=Position, R=Rotation, S=Scale)"), 100.f, EPCGTableVisualizerCellAlignment::Center});
+	PCGDeltaVisualization::Helpers::AppendSignatureColumn(Columns, LOCTEXT("TransformSignatureTooltip", "Which components are overridden (P=Position, R=Rotation, S=Scale)"));
 	AppendTransformColumns(Columns, LOCTEXT("PreviousGroupLabel_Transform", "Previous"), LOCTEXT("PreviousTransformTooltip_Transform", "The original transform of the point"), PreviousTransformColumnIds);
 	AppendTransformColumns(Columns, LOCTEXT("OverrideGroupLabel_Transform", "Override"), LOCTEXT("OverrideTransformTooltip_Transform", "The overridden transform value"), OverrideTransformColumnIds);
 	Columns.Add({SpacerId, FText::GetEmpty(), FText::GetEmpty(), 16.f, EPCGTableVisualizerCellAlignment::Left});
@@ -245,7 +238,7 @@ FText FPCGPointTransformDeltaVisualization::GetCellText(const FName ColumnId, co
 	}
 
 	// Compact signature string (P=Position, R=Rotation, S=Scale)
-	if (ColumnId == OverrideFlagsId)
+	if (ColumnId == PCGDeltaVisualization::Constants::SignatureId)
 	{
 		FString Flags;
 		if (TransformDelta->bOverridePosition) { Flags += TEXT("P"); }
@@ -292,7 +285,7 @@ TArray<FPCGDeltaVisualizerColumnInfo> FPCGPointInsertionDeltaVisualization::GetC
 	TArray<FPCGDeltaVisualizerColumnInfo> Columns;
 
 	Columns.Add({PCGDeltaVisualization::Constants::DeltaTypeId, LOCTEXT("InsertDeltaTypeLabel", "Delta Type"), LOCTEXT("InsertDeltaTypeTooltip", "Name of the delta type"), 100.f, EPCGTableVisualizerCellAlignment::Left});
-	Columns.Add({InsertionSignatureId, LOCTEXT("InsertionSignatureLabel", "Signature"), LOCTEXT("InsertionSignatureTooltip", "Identifies this delta as a point insertion"), 100.f, EPCGTableVisualizerCellAlignment::Center});
+	PCGDeltaVisualization::Helpers::AppendSignatureColumn(Columns, LOCTEXT("InsertionSignatureTooltip", "Identifies this delta as a point insertion"));
 	Columns.Add({InsertedPointsId, LOCTEXT("InsertedPointsLabel", "Inserted Points"), LOCTEXT("InsertedPointsTooltip", "Number of points to be inserted"), 105.f, EPCGTableVisualizerCellAlignment::Center});
 	AppendTransformColumns(Columns, LOCTEXT("OverrideGroupLabel_Insert", "Override"), LOCTEXT("OverrideTransformTooltip_Insert", "The transform of the inserted point"), OverrideTransformColumnIds);
 	Columns.Add({SpacerId, FText::GetEmpty(), FText::GetEmpty(), 16.f, EPCGTableVisualizerCellAlignment::Left});
@@ -317,7 +310,7 @@ FText FPCGPointInsertionDeltaVisualization::GetCellText(const FName ColumnId, co
 		return FText::GetEmpty();
 	}
 
-	if (ColumnId == InsertionSignatureId)
+	if (ColumnId == PCGDeltaVisualization::Constants::SignatureId)
 	{
 		return LOCTEXT("InsertionSignatureValue", "PointInsert");
 	}
@@ -346,9 +339,9 @@ TArray<FPCGDeltaVisualizerColumnInfo> FPCGPointTransformOffsetDeltaVisualization
 
 	TArray<FPCGDeltaVisualizerColumnInfo> Columns;
 
-	Columns.Add({ElementIndexId, LOCTEXT("OffsetPreviousIndexLabel", "Previous Index"), LOCTEXT("OffsetPreviousIndexTooltip", "Original element index before overrides"), 85.f, EPCGTableVisualizerCellAlignment::Center});
+	Columns.Add({OriginalIndexId, LOCTEXT("OriginalIndexLabel", "Original Index"), LOCTEXT("OriginalIndexTooltip", "Original element index before overrides"), 85.f, EPCGTableVisualizerCellAlignment::Center});
 	Columns.Add({PCGDeltaVisualization::Constants::DeltaTypeId, LOCTEXT("TransformOffsetDeltaTypeLabel", "Delta Type"), LOCTEXT("TransformOffsetDeltaTypeTooltip", "Name of the delta type"), 100.f, EPCGTableVisualizerCellAlignment::Left});
-	Columns.Add({OffsetFlagsId, LOCTEXT("OffsetSignatureLabel", "Signature"), LOCTEXT("OffsetSignatureTooltip", "Which components are offset (P=Position, R=Rotation, S=Scale)"), 100.f, EPCGTableVisualizerCellAlignment::Center});
+	PCGDeltaVisualization::Helpers::AppendSignatureColumn(Columns, LOCTEXT("OffsetSignatureTooltip", "Which components are offset (P=Position, R=Rotation, S=Scale)"));
 	AppendTransformColumns(Columns, LOCTEXT("PreviousGroupLabel_Offset", "Previous"), LOCTEXT("PreviousTransformTooltip_Offset", "The original transform of the point"), PreviousTransformColumnIds);
 	AppendTransformColumns(Columns, LOCTEXT("OffsetGroupLabel_Offset", "Offset"), LOCTEXT("OffsetTransformTooltip_Offset", "The local offset applied to the transform"), OffsetTransformColumnIds);
 	Columns.Add({SpacerId, FText::GetEmpty(), FText::GetEmpty(), 16.f, EPCGTableVisualizerCellAlignment::Left});
@@ -385,7 +378,7 @@ FText FPCGPointTransformOffsetDeltaVisualization::GetCellText(const FName Column
 		return OffsetTransformText;
 	}
 
-	if (ColumnId == OffsetFlagsId)
+	if (ColumnId == PCGDeltaVisualization::Constants::SignatureId)
 	{
 		FString Flags;
 		if (OffsetDelta->bOffsetPosition) { Flags += TEXT("P"); }

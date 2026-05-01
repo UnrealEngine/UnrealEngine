@@ -13,6 +13,13 @@ void PCGDeltaVisualization::Helpers::AppendBaseDeltaColumns(TArray<FPCGDeltaVisu
 	OutColumns.Add({DeltaTypeId, LOCTEXT("DeltaTypeLabel", "Delta Type"), LOCTEXT("DeltaTypeTooltip", "Name of the delta type"), 100.f, EPCGTableVisualizerCellAlignment::Left});
 }
 
+void PCGDeltaVisualization::Helpers::AppendSignatureColumn(TArray<FPCGDeltaVisualizerColumnInfo>& OutColumns, const FText& Tooltip)
+{
+	using namespace PCGDeltaVisualization::Constants;
+
+	OutColumns.Add({SignatureId, LOCTEXT("SignatureLabel", "Signature"), Tooltip, 100.f, EPCGTableVisualizerCellAlignment::Center});
+}
+
 FText PCGDeltaVisualization::Helpers::GetBaseDeltaCellText(const FName ColumnId, const FPCGDeltaKey& DeltaKey, const FConstStructView Delta)
 {
 	using namespace PCGDeltaVisualization::Constants;

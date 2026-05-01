@@ -23,6 +23,7 @@ struct FPCGDeltaVisualizerColumnInfo
 namespace PCGDeltaVisualization::Constants
 {
 	static const FName DeltaTypeId = TEXT("DeltaType");
+	static const FName SignatureId = TEXT("Signature");
 } // namespace PCGDeltaVisualization::Constants
 
 /**
