@@ -38,6 +38,7 @@ void SRigHierarchySearchableTreeView::Construct(
 				[
 					SAssignNew(TreeView, SRigHierarchyTreeView, InViewName, InControlRigEditor)
 					.RigTreeDelegates(TreeDelegates)
+					.ForModalWindow(InArgs._ForModalWindow)
 				]
 			]
 		]

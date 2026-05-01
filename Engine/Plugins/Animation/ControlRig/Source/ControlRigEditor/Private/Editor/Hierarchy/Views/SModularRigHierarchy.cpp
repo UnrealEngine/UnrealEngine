@@ -805,6 +805,14 @@ void SModularRigHierarchy::HandleNewItem()
 			if (Element.IsValid())
 			{
 				TreeView->SetSelection({ Element });
+
+				const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = TreeView->GetSelectedItems();
+				if (!SelectedItems.IsEmpty() &&
+					SelectedItems[0].IsValid())
+				{
+					TreeView->RequestScrollIntoView(SelectedItems[0]);
+				}
+
 				TreeView->bRequestRenameSelected = true;
 			}
 		}

@@ -188,6 +188,7 @@ void SRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IControlRigBa
 					SAssignNew(TreeView, SRigHierarchyTreeView, ViewName)
 					.RigTreeDelegates(Delegates)
 					.AutoScrollEnabled(true)
+					.ForModalWindow(InArgs._ForModalWindow)
 				]
 			]
 		]

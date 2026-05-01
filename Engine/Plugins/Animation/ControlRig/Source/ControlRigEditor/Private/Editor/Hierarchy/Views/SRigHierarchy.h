@@ -23,7 +23,13 @@ struct FToolMenuContext;
 class SRigHierarchy : public SCompoundWidget, public FEditorUndoClient
 {
 public:
-	SLATE_BEGIN_ARGS(SRigHierarchy) {}
+	SLATE_BEGIN_ARGS(SRigHierarchy) 
+		: _ForModalWindow(false)
+		{}
+
+		/** Disables features that don't work in modal windows due to the absence of the game ticker and frame numbers */
+		SLATE_ARGUMENT(bool, ForModalWindow)
+
 	SLATE_END_ARGS()
 
 	~SRigHierarchy();
