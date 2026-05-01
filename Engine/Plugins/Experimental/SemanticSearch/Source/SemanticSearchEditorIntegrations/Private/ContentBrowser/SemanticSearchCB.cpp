@@ -2,6 +2,8 @@
 
 #include "ContentBrowser/SemanticSearchCB.h"
 
+#include "ContentBrowser/SearchResultScoreStore.h"
+#include "AnalyticsEventAttribute.h"
 #include "AssetProcessorManager.h"
 #include "AssetViewTypes.h"
 #include "Async/Async.h"
@@ -9,9 +11,11 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
+#include "EngineAnalytics.h"
 #include "IContentBrowserSingleton.h"
 #include "Experimental/ContentBrowserSearchOverride.h"
 #include "HybridSearchIndex.h"
+#include "Interfaces/IAnalyticsProvider.h"
 #include "ISemanticSearchModule.h"
 #include "Settings/SemanticSearchSettings.h"
 #include "Input/Reply.h"
@@ -147,6 +151,7 @@ namespace Private
 			bHasActiveResults = false;
 			bAllKnownItemsAvailable = false;
 			PendingQueryEmbedding.Reset();
+			FSearchResultScoreStore::Get().Clear();
 
 			if (ActiveQuery.IsEmpty())
 			{
@@ -200,6 +205,17 @@ namespace Private
 					UE_LOGF(LogSemanticSearchCB, Verbose, "Find Similar: extracted embedding for '%ls' (Epoch=%u, Dim=%d, VectorCount=%d)",
 						*AssetPath, Epoch, Dimension, IDs.Num());
 					TArray<float> Embedding(Vectors.GetData(), Dimension);
+
+					// PQ reconstruction is lossy: renormalize so the find-similar query
+					// matches the text-query path (which the provider returns at ||v||=1).
+					float NormSq = 0.0f;
+					for (float V : Embedding) { NormSq += V * V; }
+					if (NormSq > UE_SMALL_NUMBER)
+					{
+						const float InvNorm = FMath::InvSqrt(NormSq);
+						for (float& V : Embedding) { V *= InvNorm; }
+					}
+
 					Self->DispatchHybridSearch(MoveTemp(Embedding), Epoch);
 				});
 		}
@@ -213,13 +229,23 @@ namespace Private
 			LastMatchedItems.Reset();
 			bHasActiveResults = true;
 			bHasInFlightRequest = true;
+			FSearchResultScoreStore::Get().Clear();
 		}
 
 		void SubmitQueryAsync(FString QueryText)
 		{
 			// Parse slash commands
 			static const FString FindSimilarPrefix = TEXT("/find-similar ");
-			if (QueryText.StartsWith(FindSimilarPrefix))
+			const bool bIsFindSimilar = QueryText.StartsWith(FindSimilarPrefix);
+
+			if (FEngineAnalytics::IsAvailable())
+			{
+				TArray<FAnalyticsEventAttribute> Attrs;
+				Attrs.Emplace(TEXT("Type"), bIsFindSimilar ? TEXT("FindSimilar") : TEXT("Text"));
+				FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.SemanticSearch.Query"), Attrs);
+			}
+
+			if (bIsFindSimilar)
 			{
 				HandleFindSimilar(QueryText.RightChop(FindSimilarPrefix.Len()));
 				return;
@@ -372,9 +398,13 @@ namespace Private
 								 IDToItem = MoveTemp(IDToItem),
 								 Results = MoveTemp(Results)]() mutable
 								{
-									using FScoreEntry = TPair<TSharedPtr<FAssetViewItem>, float>;
+									struct FScoreEntry
+									{
+										TSharedPtr<FAssetViewItem> Item;
+										int64 ID = -1;
+										FAssetScores Scores;
+									};
 
-								
 									const int32 NumResults = Results.Num();
 									TArray<FScoreEntry> RawScores;
 									RawScores.SetNum(NumResults);
@@ -397,7 +427,11 @@ namespace Private
 											{
 												if (TSharedPtr<FAssetViewItem> Item = WeakItem->Pin())
 												{
-													RawScores[i] = {MoveTemp(Item), Result.RRFScore};
+													RawScores[i] = FScoreEntry{
+														MoveTemp(Item),
+														Result.ID,
+														{ Result.RRFScore, Result.VectorDistance, Result.BM25Score }
+													};
 												}
 											}
 										});
@@ -406,7 +440,7 @@ namespace Private
 									Scores.Reserve(NumResults);
 									for (FScoreEntry& Entry : RawScores)
 									{
-										if (Entry.Key.IsValid())
+										if (Entry.Item.IsValid())
 										{
 											Scores.Add(MoveTemp(Entry));
 										}
@@ -415,7 +449,7 @@ namespace Private
 									// Sort runs in the worker. O(N log N) dominates for large result sets
 									Scores.Sort([](const FScoreEntry& A, const FScoreEntry& B)
 									{
-										return A.Value > B.Value;
+										return A.Scores.RRFScore > B.Scores.RRFScore;
 									});
 
 									AsyncTask(ENamedThreads::GameThread,
@@ -429,9 +463,41 @@ namespace Private
 											}
 
 											GTSelf->LastMatchedItems.Reset(Scores.Num());
-											for (auto& [Item, Score] : Scores)
+											TMap<int64, FAssetScores> ScoreMap;
+											ScoreMap.Reserve(Scores.Num());
+											TArray<TPair<int64, FAssetData>> MatchedAssetData;
+											MatchedAssetData.Reserve(Scores.Num());
+											for (auto& Entry : Scores)
 											{
-												GTSelf->LastMatchedItems.Add(MoveTemp(Item));
+												ScoreMap.Add(Entry.ID, Entry.Scores);
+												FAssetData AssetData;
+												if (Entry.Item.IsValid() && Entry.Item->GetItem().Legacy_TryGetAssetData(AssetData))
+												{
+													MatchedAssetData.Emplace(Entry.ID, MoveTemp(AssetData));
+												}
+												GTSelf->LastMatchedItems.Add(MoveTemp(Entry.Item));
+											}
+											FSearchResultScoreStore::Get().Set(MoveTemp(ScoreMap));
+
+											// Eager-fetch captions + keywords for the tooltip. DDC hits are cheap;
+											// a miss triggers a rebuild but indexed assets should be cached.
+											FAssetProcessorManager& Manager = FAssetProcessorManager::Get();
+											for (TPair<int64, FAssetData>& IDAndAsset : MatchedAssetData)
+											{
+												const int64 AssetID = IDAndAsset.Key;
+												Manager.GetCaptionData(IDAndAsset.Value,
+													[AssetID](FAssetCaptionResult&& Result, FString&& Error, EAssetIndexFailureReason Reason)
+													{
+														if (!Error.IsEmpty())
+														{
+															return;
+														}
+														AsyncTask(ENamedThreads::GameThread,
+															[AssetID, Caption = MoveTemp(Result.Caption), Keywords = MoveTemp(Result.Keywords)]() mutable
+															{
+																FSearchResultScoreStore::Get().UpdateMetadata(AssetID, MoveTemp(Caption), MoveTemp(Keywords));
+															});
+													});
 											}
 
 											GTSelf->bHasActiveResults = true;
