@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Customizations/JobCustomization_NewQueue.h"
+#include "Customizations/JobCustomization.h"
 
 // MovieRenderPipeline
 #include "Graph/MovieGraphConfig.h"

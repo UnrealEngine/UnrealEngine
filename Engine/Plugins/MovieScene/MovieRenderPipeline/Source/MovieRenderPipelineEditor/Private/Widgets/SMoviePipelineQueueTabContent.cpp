@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SMoviePipelineQueueTabContent.h"
-#include "SMoviePipelineNewQueuePanel.h"
+#include "SMoviePipelineQueuePanel.h"
 
 // Analytics
 #include "EngineAnalytics.h"

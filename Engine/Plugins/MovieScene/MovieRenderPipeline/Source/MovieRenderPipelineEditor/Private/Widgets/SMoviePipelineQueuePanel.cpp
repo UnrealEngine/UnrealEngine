@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Widgets/SMoviePipelineNewQueuePanel.h"
+#include "Widgets/SMoviePipelineQueuePanel.h"
 
 #include "Customizations/Graph/MovieGraphNamedResolutionCustomization.h"
-#include "Customizations/JobCustomization_NewQueue.h"
+#include "Customizations/JobCustomization.h"
 #include "Graph/MovieGraphAssetToolkit.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieRenderGraphEditorSettings.h"
@@ -44,7 +44,7 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 
-#define LOCTEXT_NAMESPACE "SMoviePipelineNewQueuePanel"
+#define LOCTEXT_NAMESPACE "SMoviePipelineQueuePanel"
 
 namespace
 {
@@ -842,4 +842,4 @@ bool SMoviePipelineQueuePanel::IsFindInContentBrowserEnabled() const
 	return false;
 }
 
-#undef LOCTEXT_NAMESPACE // SMoviePipelineNewQueuePanel
+#undef LOCTEXT_NAMESPACE // SMoviePipelineQueuePanel
