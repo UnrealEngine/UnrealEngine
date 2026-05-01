@@ -56,8 +56,8 @@ public:
 	/** Forcibly free the canvas - removed all writers and frees the resource. */
 	UE_API void Free();
 
-	UE_DEPRECATED(5.8, "GetTexture (UCanvasRenderTarget2D*) has been deprecated. Use GetRenderTarget (UTextureRenderTarget2DArray*) instead")
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Rendering", meta=(DeprecatedFunction, DeprecatedMessage="GetTexture (CanvasRenderTarget2D) has been deprecated in favor of GetRenderTarget (TextureRenderTarget2DArray)"))
+	UE_DEPRECATED(5.8, "GetTexture (CanvasRenderTarget2D) has been deprecated. Use GetRenderTarget (TextureRenderTarget2DArray) and pass it into Mask_Textures parameter instead")
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Rendering", meta=(DeprecatedFunction, DeprecationMessage="GetTexture (CanvasRenderTarget2D) has been deprecated. Use GetRenderTarget (TextureRenderTarget2DArray) and pass it into Mask_Textures parameter instead"))
 	UE_API UCanvasRenderTarget2D* GetTexture() const;
 
 	/** Returns the render target 2D array that the canvas draws to */
@@ -66,6 +66,10 @@ public:
 
 	/** Get the index to the render target slice the canvas draws to */
 	UE_API int16 GetRenderTargetSliceIndex() const;
+
+	/** Get the index to the render target slice the canvas draws to */
+	UFUNCTION(BlueprintCallable, BlueprintPure, DisplayName="Get Render Target Slice Index", Category = "Rendering")
+	UE_API int32 BP_GetRenderTargetSliceIndex() const;
 
 	/** Get the unique canvas id based on the world and canvas name. */
 	UE_API const FGeometryMaskCanvasId& GetCanvasId() const;
@@ -103,9 +107,8 @@ public:
 	/** Sets the inner feather radius, in pixels. */
 	UE_API void SetInnerFeatherRadius(const int32 InValue);
 
-	/** Get the color channel to write to in the texture. */
-	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Rendering", meta=(DeprecatedFunction, DeprecationMessage="Color channel management has been deprecated as it's no longer needed"))
+	UE_DEPRECATED(5.8, "Color channel has been deprecated in 5.8. Use GetRenderTargetSliceIndex and pass it into the R value in the Mask_TextureIndexVector color parameter. Rest of the values (GBA) should be -1.")
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Rendering", meta=(DeprecatedFunction, DeprecationMessage="Color channel has been deprecated in 5.8. Use GetRenderTargetSliceIndex and pass it into the R value in the Mask_TextureIndexVector color parameter. Rest of the values (GBA) should be -1"))
 	UE_API EGeometryMaskColorChannel GetColorChannel() const;
 
 	/** Called when Writers becomes non-empty. */
