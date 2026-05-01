@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TimeManagementBlueprintLibrary.h"
+#include "Engine/Engine.h"
+#include "EngineUtils.h"
+#include "FixedFrameRateCustomTimeStep.h"
 
 #include "Misc/App.h"
 
@@ -43,6 +46,23 @@ FTimecode UTimeManagementBlueprintLibrary::GetTimecode()
 FFrameRate UTimeManagementBlueprintLibrary::GetTimecodeFrameRate()
 {
 	return FApp::GetTimecodeFrameRate();
+}
+
+UEngineCustomTimeStep* UTimeManagementBlueprintLibrary::GetEngineCustomTimeStep()
+{
+	return GEngine ? GEngine->GetCustomTimeStep() : nullptr;
+}
+
+FFrameRate UTimeManagementBlueprintLibrary::GetCustomTimeStepFrameRate()
+{
+	if (GEngine)
+	{
+		if (const UFixedFrameRateCustomTimeStep* TimeStep = Cast<UFixedFrameRateCustomTimeStep>(GEngine->GetCustomTimeStep()))
+		{
+			return TimeStep->GetFixedFrameRate();
+		}
+	}
+	return FFrameRate();
 }
 
 bool UTimeManagementBlueprintLibrary::IsValid_Framerate(const FFrameRate& InFrameRate) 

@@ -11,6 +11,7 @@
 #include "Misc/FrameTime.h"
 #include "Misc/QualifiedFrameTime.h"
 #include "Misc/Timecode.h"
+#include "Engine/EngineCustomTimeStep.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -93,8 +94,7 @@ public:
 	/** Converts a FrameNumber to an int32 for use in functions that take int32 frame counts for convenience. */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "FrameNumber to Integer", ScriptName="FrameNumberToInteger", BlueprintAutocast), Category = "Utilities|Time Management")
 	static TIMEMANAGEMENT_API int32 Conv_FrameNumberToInteger(const FFrameNumber& InFrameNumber);
-
-public:
+	
 	/** Get the current timecode of the engine. */
 	UFUNCTION(BlueprintPure, Category = "Utilities|Time Management")
 	static TIMEMANAGEMENT_API FTimecode GetTimecode();
@@ -102,4 +102,12 @@ public:
 	/** Gets the current timecode frame rate. */
 	UFUNCTION(BlueprintPure, Category = "Utilities|Time Management")
 	static TIMEMANAGEMENT_API FFrameRate GetTimecodeFrameRate();
+	
+	/** Returns the active custom time step. Requires a UFixedFrameRateCustomTimeStep; returns null otherwise. */
+	UFUNCTION(BlueprintPure, Category="Utilities|Engine Time", meta=(DisplayName="Get Engine Custom Time Step"))
+	static TIMEMANAGEMENT_API UEngineCustomTimeStep* GetEngineCustomTimeStep();
+
+	/** Returns the frame rate of the active custom time step. Requires a UFixedFrameRateCustomTimeStep; returns FFrameRate() otherwise. */
+	UFUNCTION(BlueprintPure, Category="Utilities|Engine Time", meta=(DisplayName="Get Custom Time Step Frame Rate"))
+	static TIMEMANAGEMENT_API FFrameRate GetCustomTimeStepFrameRate();
 };
