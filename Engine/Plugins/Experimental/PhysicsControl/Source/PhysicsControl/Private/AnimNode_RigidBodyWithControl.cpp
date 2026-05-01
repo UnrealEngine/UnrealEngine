@@ -1086,7 +1086,7 @@ void FAnimNode_RigidBodyWithControl::InitPhysics(const UAnimInstance* InAnimInst
 		{
 			if (FBodyInstance* BodyInstance = BodiesSorted[InsertBone])
 			{
-				UBodySetup* BodySetup = PhysicsAssetToUse->SkeletalBodySetups[BodyInstance->InstanceBodyIndex];
+				const UBodySetup* BodySetup = PhysicsAssetToUse->SkeletalBodySetups[BodyInstance->InstanceBodyIndex];
 
 				// Note that we create actors as dynamics, and then set them to kinematic if desired. Creating them
 				// as kinematic prevents them being subsequently made dynamic.
