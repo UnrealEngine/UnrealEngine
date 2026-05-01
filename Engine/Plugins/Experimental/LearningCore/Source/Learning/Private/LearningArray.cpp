@@ -4,6 +4,10 @@
 
 #include "Async/ParallelFor.h"
 
+#if UE_LEARNING_ISPC
+#include "Learning.ispc.generated.h"
+#endif
+
 namespace UE::Learning
 {
 	bool FIndexSet::TryMakeSlice()
@@ -79,6 +83,45 @@ namespace UE::Learning
 				const int32 StopIndex = FMath::Min((Index + 1) * IdealSliceLength, Num);
 				Body(StartIndex, StopIndex - StartIndex);
 			});
+		}
+	}
+
+	namespace Array
+	{
+		void FloatArrayZero32(float* Data, const int32 Num)
+		{
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeZero(Data, Num);
+#else
+			for (int32 Idx = 0; Idx < Num; Idx++)
+			{
+				Data[Idx] = 0.0f;
+			}
+#endif
+		}
+
+		void FloatArraySet32(float* Data, const int32 Num, const float Value)
+		{
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeSet(Data, Num, Value);
+#else
+			for (int32 Idx = 0; Idx < Num; Idx++)
+			{
+				Data[Idx] = Value;
+			}
+#endif
+		}
+
+		void FloatArrayCopy32(float* Dst, float* Src, const int32 Num)
+		{
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeCopy(Dst, Src, Num);
+#else
+			for (int32 Idx = 0; Idx < Num; Idx++)
+			{
+				Dst[Idx] = Src[Idx];
+			}
+#endif
 		}
 	}
 }

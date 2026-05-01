@@ -2428,8 +2428,6 @@ export void LearningFilterMajorityVote(
 	foreach(ValueIdx = 0 ... ValueNum)
 	{
 		int Total = 0;
-		const int RangeMin = max(ValueIdx - FilterHalfWidth, 0);
-		const int RangeMax = min(ValueIdx + FilterHalfWidth, ValueNum - 1);
 
 		for (int Offset = -FilterHalfWidth; Offset <= +FilterHalfWidth; Offset++)
 		{

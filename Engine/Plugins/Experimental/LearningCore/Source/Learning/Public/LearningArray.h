@@ -376,6 +376,12 @@ namespace UE::Learning
 			}
 		}
 
+		// Specializations for when array data is float and size can be 32-bit
+
+		UE_API void FloatArrayZero32(float* Data, const int32 Num);
+		UE_API void FloatArraySet32(float* Data, const int32 Num, const float Value);
+		UE_API void FloatArrayCopy32(float* Dst, float* Src, const int32 Num);
+
 		/**
 		* Zero the memory of an array view
 		*/
@@ -438,6 +444,37 @@ namespace UE::Learning
 			}
 		}
 
+		/**
+		* Zero the memory of an array view
+		*/
+		template<>
+		inline void Zero<1, float>(TLearningArrayView<1, float> View)
+		{
+			if (View.NumBytes() < MAX_int32)
+			{
+				FloatArrayZero32(View.GetData(), View.Num());
+			}
+			else
+			{
+				FMemory::Memzero((void*)View.GetData(), View.Num() * sizeof(float));
+			}
+		}
+
+		/**
+		* Zero the memory of an array view
+		*/
+		template<>
+		inline void Zero<2, float>(TLearningArrayView<2, float> View)
+		{
+			if (View.NumBytes() < MAX_int32)
+			{
+				FloatArrayZero32(View.GetData(), View.Num());
+			}
+			else
+			{
+				FMemory::Memzero((void*)View.GetData(), View.Num() * sizeof(float));
+			}
+		}
 
 		/**
 		* Set each item of an array view to the given element
@@ -503,6 +540,44 @@ namespace UE::Learning
 				for (const int32 Idx : Indices)
 				{
 					View[Idx] = Element;
+				}
+			}
+		}
+
+		/**
+		* Set each item of an array view to the given element
+		*/
+		template<>
+		inline void Set<1, float>(TLearningArrayView<1, float> View, const float& Element)
+		{
+			if (View.NumBytes() < MAX_int32)
+			{
+				FloatArraySet32(View.GetData(), View.Num(), Element);
+			}
+			else
+			{
+				for (int64 Idx = 0; Idx < View.Num(); Idx++)
+				{
+					View.GetData()[Idx] = Element;
+				}
+			}
+		}
+
+		/**
+		* Set each item of an array view to the given element
+		*/
+		template<>
+		inline void Set<2, float>(TLearningArrayView<2, float> View, const float& Element)
+		{
+			if (View.NumBytes() < MAX_int32)
+			{
+				FloatArraySet32(View.GetData(), View.Num(), Element);
+			}
+			else
+			{
+				for (int64 Idx = 0; Idx < View.Num(); Idx++)
+				{
+					View.GetData()[Idx] = Element;
 				}
 			}
 		}
@@ -707,6 +782,52 @@ namespace UE::Learning
 				for (const int32 Idx : Indices)
 				{
 					Dst[Idx] = Src[Idx];
+				}
+			}
+		}
+
+		/**
+		* Copy the contents of one array view into another
+		*/
+		template<>
+		inline void Copy<1, float>(
+			TLearningArrayView<1, float> Dst,
+			TLearningArrayView<1, float> Src)
+		{
+			CheckShapesEqual<1>(Dst.Shape(), Src.Shape());
+
+			if (Src.NumBytes() < MAX_int32)
+			{
+				FloatArrayCopy32(Dst.GetData(), Src.GetData(), Dst.Num());
+			}
+			else
+			{
+				for (int64 Idx = 0; Idx < Dst.Num(); Idx++)
+				{
+					Dst.GetData()[Idx] = Src.GetData()[Idx];
+				}
+			}
+		}
+
+		/**
+		* Copy the contents of one array view into another
+		*/
+		template<>
+		inline void Copy<2, float>(
+			TLearningArrayView<2, float> Dst,
+			TLearningArrayView<2, float> Src)
+		{
+			CheckShapesEqual<2>(Dst.Shape(), Src.Shape());
+
+			if (Src.NumBytes() < MAX_int32)
+			{
+				FloatArrayCopy32(Dst.GetData(), Src.GetData(), Dst.Num());
+			}
+			else
+			{
+				for (int64 Idx = 0; Idx < Dst.Num(); Idx++)
+				{
+					Dst.GetData()[Idx] = Src.GetData()[Idx];
 				}
 			}
 		}
