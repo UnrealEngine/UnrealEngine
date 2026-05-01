@@ -27,23 +27,24 @@
 namespace UE::FileSandboxCore
 {
 
+	
 /** Minimum allowed sandbox name length */
 constexpr int32 MinSandboxNameLength = 32;
 
 /** Maximum allowed sandbox name length */
-constexpr int32 MaxSandboxNameLength = 1024;
+constexpr int32 MaxSandboxNameLength = 255;
 
-/** Console variable to control maximum sandbox name length (clamped between 32 and 1024 characters) */
+/** Console variable to control maximum sandbox name length (clamped between 32 and 255 characters) */
 static TAutoConsoleVariable<int32> CVarMaximumSandboxNameLength(
 	TEXT("Sandbox.MaximumSandboxNameLength"),
-	64,
-	TEXT("Maximum allowed length for sandbox names. Valid range: 32-1024 characters.\n")
+	128,
+	TEXT("Maximum allowed length for sandbox names. Valid range: 32-255 characters.\n")
 	TEXT("Longer names may cause filesystem path length issues."),
 	ECVF_Default
 );
 
 /**
- * Gets the maximum sandbox name length from the console variable, clamped to valid range [32, 1024].
+ * Gets the maximum sandbox name length from the console variable, clamped to valid range [32, 255].
  * @return Maximum sandbox name length
  */
 int32 GetMaximumSandboxNameLength()
