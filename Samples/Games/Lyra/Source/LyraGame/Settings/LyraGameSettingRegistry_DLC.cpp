@@ -36,31 +36,19 @@ namespace
 		return PlatformDLCModule->GetPlatformDLC();
 	}
 
-	static FText BuildDLCStatusText(IPlatformDLC* PlatformDLC, FName Name, bool bDownloadPending)
+	static FText BuildDLCStatusText(IPlatformDLC* PlatformDLC, FName Name)
 	{
-		if (PlatformDLC->IsMounted(Name))
+		const IPlatformDLC::EState State = PlatformDLC->GetState(Name);
+		if (State == IPlatformDLC::EState::Downloading)
 		{
-			return LOCTEXT("DLC_Mounted", "Status: Mounted");
+			uint64 Current = 0, Total = 0;
+			if (PlatformDLC->GetDownloadSize(Name, Current, Total) && Current > 0 && Total > 0)
+			{
+				const int32 Pct = FMath::Clamp((int32)(100.0 * (double)Current / (double)Total), 0, 100);
+				return FText::FromString(FString::Printf(TEXT("Status: Downloading... %d%%"), Pct));
+			}
 		}
-
-		if (PlatformDLC->IsDownloaded(Name))
-		{
-			return LOCTEXT("DLC_Downloaded", "Status: Downloaded");
-		}
-
-		uint64 Current = 0, Total = 0;
-		if (PlatformDLC->GetDownloadSize(Name, Current, Total) && Current > 0 && Total > 0)
-		{
-			const int32 Pct = FMath::Clamp((int32)(100.0 * (double)Current / (double)Total), 0, 100);
-			return FText::Format(LOCTEXT("DLC_Downloading", "Status: Downloading... {0}%"), FText::AsNumber(Pct));
-		}
-
-		if (bDownloadPending)
-		{
-			return LOCTEXT("DLC_StartingDownload", "Status: Downloading...");
-		}
-
-		return LOCTEXT("DLC_NotInstalled", "Status: Not Installed");
+		return FText::FromString(FString::Printf(TEXT("Status: %s"), *LexToString(State)));
 	}
 }
 
@@ -105,7 +93,7 @@ void ULyraGameSettingRegistry::AddDLCPage(UGameSettingCollection* Screen, ULyraL
 			{
 				if (TSharedPtr<IPlatformDLC> PlatformDLC = GetPlatformDLC())
 				{
-					return BuildDLCStatusText(PlatformDLC.Get(), DLCName, PendingDLCDownloads.Contains(DLCName));
+					return BuildDLCStatusText(PlatformDLC.Get(), DLCName);
 				}
 
 				return FText::GetEmpty();
@@ -117,14 +105,11 @@ void ULyraGameSettingRegistry::AddDLCPage(UGameSettingCollection* Screen, ULyraL
 			FName(*FString::Printf(TEXT("DLC_%s_Download"), *DLCName.ToString())),
 			LOCTEXT("DLC_Download",      "Download"),
 			LOCTEXT("DLC_Download_Desc", "Download this DLC package."),
-			[this, DLCName](ULocalPlayer*)
+			[DLCName](ULocalPlayer*)
 			{
 				if (TSharedPtr<IPlatformDLC> PlatformDLC = GetPlatformDLC())
 				{
-					if (PlatformDLC->Download(DLCName))
-					{
-						PendingDLCDownloads.Add(DLCName);
-					}
+					PlatformDLC->Download(DLCName);
 				}
 			});
 
@@ -201,12 +186,11 @@ void ULyraGameSettingRegistry::AddDLCPage(UGameSettingCollection* Screen, ULyraL
 			FName(*FString::Printf(TEXT("DLC_%s_Uninstall"), *DLCName.ToString())),
 			LOCTEXT("DLC_Uninstall",      "Uninstall"),
 			LOCTEXT("DLC_Uninstall_Desc", "Remove this DLC package from local storage."),
-			[this, DLCName](ULocalPlayer*)
+			[DLCName](ULocalPlayer*)
 			{
 				if (TSharedPtr<IPlatformDLC> PlatformDLC = GetPlatformDLC())
 				{
 					PlatformDLC->Uninstall(DLCName);
-					PendingDLCDownloads.Remove(DLCName);
 				}
 			});
 	}
