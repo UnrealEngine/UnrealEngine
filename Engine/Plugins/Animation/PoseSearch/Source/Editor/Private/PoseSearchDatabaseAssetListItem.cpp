@@ -138,27 +138,38 @@ namespace UE::PoseSearch
 
 		virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& InMouseEvent) override
 		{
-			if (const TSharedPtr<FDatabaseAssetTreeNode> AssetTreeNode = WeakAssetTreeNode.Pin())
+			const TSharedPtr<FDatabaseAssetTreeNode> ThisNode = WeakAssetTreeNode.Pin();
+			const TSharedPtr<FDatabaseViewModel> ViewModel = EditorViewModel.Pin();
+			const TSharedPtr<SDatabaseAssetTree> SkeletonViewPtr = SkeletonView.Pin();
+
+			if (ThisNode && ViewModel && SkeletonViewPtr && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 			{
-				const TSharedPtr<FDatabaseViewModel> ViewModel = EditorViewModel.Pin();
-
-				if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+				TArray<TSharedPtr<FDatabaseAssetTreeNode>> SelectedNodes = SkeletonViewPtr->GetSelectedNodes();
+				if (!SelectedNodes.Contains(ThisNode))
 				{
-					const FScopedTransaction Transaction(LOCTEXT("OnClickEditMirrorOptionPoseSearchDatabase", "Edit Mirror Option"));
-				
-					// Get next mirror option
-					static const TArray<EPoseSearchMirrorOption> OptionArray = { EPoseSearchMirrorOption::UnmirroredOnly, EPoseSearchMirrorOption::MirroredOnly, EPoseSearchMirrorOption::UnmirroredAndMirrored };
-					const int32 NextOption = (static_cast<int32>(ViewModel->GetMirrorOption(AssetTreeNode->SourceAssetIdx)) + 1) % OptionArray.Num();
-				
-					ViewModel->SetMirrorOption(AssetTreeNode->SourceAssetIdx, OptionArray[NextOption]);
-				
-					SkeletonView.Pin()->RefreshTreeView(false, true);
-					ViewModel->BuildSearchIndex();
-
-					return FReply::Handled();
+					SelectedNodes = { ThisNode };
 				}
+
+				const FScopedTransaction Transaction(LOCTEXT("OnClickEditMirrorOptionPoseSearchDatabase", "Edit Mirror Option"));
+
+				// Next mirror option is driven by the clicked item's current state
+				static const TArray<EPoseSearchMirrorOption> OptionArray = { EPoseSearchMirrorOption::UnmirroredOnly, EPoseSearchMirrorOption::MirroredOnly, EPoseSearchMirrorOption::UnmirroredAndMirrored };
+				const EPoseSearchMirrorOption NextOption = OptionArray[(static_cast<int32>(ViewModel->GetMirrorOption(ThisNode->SourceAssetIdx)) + 1) % OptionArray.Num()];
+
+				for (const TSharedPtr<FDatabaseAssetTreeNode>& Node : SelectedNodes)
+				{
+					if (Node->SourceAssetIdx != INDEX_NONE)
+					{
+						ViewModel->SetMirrorOption(Node->SourceAssetIdx, NextOption);
+					}
+				}
+
+				SkeletonViewPtr->RefreshTreeView(false, true);
+				ViewModel->BuildSearchIndex();
+
+				return FReply::Handled();
 			}
-			
+
 			return FReply::Unhandled();
 		}
 
@@ -843,20 +854,39 @@ namespace UE::PoseSearch
 	void SDatabaseAssetListItem::OnDisableReselectionChanged(ECheckBoxState NewCheckboxState)
 	{
 		const TSharedPtr<FDatabaseViewModel> ViewModelPtr = EditorViewModel.Pin();
+		const TSharedPtr<SDatabaseAssetTree> SkeletonViewPtr = SkeletonView.Pin();
+		if (!ViewModelPtr || !SkeletonViewPtr)
+		{
+			return;
+		}
+
 		if (UPoseSearchDatabase* PoseSearchDatabase = ViewModelPtr->GetPoseSearchDatabase())
 		{
-			if (const TSharedPtr<FDatabaseAssetTreeNode> AssetTreeNode = WeakAssetTreeNode.Pin())
+			TArray<TSharedPtr<FDatabaseAssetTreeNode>> SelectedNodes = SkeletonViewPtr->TreeView->GetSelectedItems();
+
+			const TSharedPtr<FDatabaseAssetTreeNode> ThisNode = WeakAssetTreeNode.Pin();
+			if (!ThisNode)
 			{
-				const FScopedTransaction Transaction(LOCTEXT("EnableChangedForAssetInPoseSearchDatabase", "Update enabled flag for item from Pose Search Database"));
-
-				PoseSearchDatabase->Modify();
-
-				ViewModelPtr->SetDisableReselection(AssetTreeNode->SourceAssetIdx, NewCheckboxState == ECheckBoxState::Checked ? true : false);
-			
-				PoseSearchDatabase->PostEditChange();
-
-				SkeletonView.Pin()->RefreshTreeView(false, true);
+				return;
 			}
+			if (!SelectedNodes.Contains(ThisNode))
+			{
+				SelectedNodes = { ThisNode };
+			}
+
+			const FScopedTransaction Transaction(LOCTEXT("DisableReselectionChangedForAssetInPoseSearchDatabase", "Update disable reselection flag for item from Pose Search Database"));
+			PoseSearchDatabase->Modify();
+
+			for (const TSharedPtr<FDatabaseAssetTreeNode>& Node : SelectedNodes)
+			{
+				if (Node->SourceAssetIdx != INDEX_NONE)
+				{
+					ViewModelPtr->SetDisableReselection(Node->SourceAssetIdx, NewCheckboxState == ECheckBoxState::Checked);
+				}
+			}
+
+			PoseSearchDatabase->PostEditChange();
+			SkeletonViewPtr->RefreshTreeView(false, true);
 		}
 	}
 
@@ -881,14 +911,41 @@ namespace UE::PoseSearch
 
 	void SDatabaseAssetListItem::OnAssetIsEnabledChanged(ECheckBoxState NewCheckboxState)
 	{
-		const FScopedTransaction Transaction(LOCTEXT("EnableChangedForAssetInPoseSearchDatabase", "Update enabled flag for item from Pose Search Database"));
-
 		const TSharedPtr<FDatabaseViewModel> ViewModelPtr = EditorViewModel.Pin();
-		if (const TSharedPtr<FDatabaseAssetTreeNode> AssetTreeNode = WeakAssetTreeNode.Pin())
+		const TSharedPtr<SDatabaseAssetTree> SkeletonViewPtr = SkeletonView.Pin();
+		if (!ViewModelPtr || !SkeletonViewPtr)
 		{
-			ViewModelPtr->SetIsEnabled(AssetTreeNode->SourceAssetIdx, NewCheckboxState == ECheckBoxState::Checked);
+			return;
+		}
 
-			SkeletonView.Pin()->RefreshTreeView(false, true);
+		if (UPoseSearchDatabase* PoseSearchDatabase = ViewModelPtr->GetPoseSearchDatabase())
+		{
+			TArray<TSharedPtr<FDatabaseAssetTreeNode>> SelectedNodes = SkeletonViewPtr->TreeView->GetSelectedItems();
+
+			// If the clicked item is not part of the selection, apply only to it
+			const TSharedPtr<FDatabaseAssetTreeNode> ThisNode = WeakAssetTreeNode.Pin();
+			if (!ThisNode)
+			{
+				return;
+			}
+			if (!SelectedNodes.Contains(ThisNode))
+			{
+				SelectedNodes = { ThisNode };
+			}
+
+			const FScopedTransaction Transaction(LOCTEXT("EnableChangedForAssetInPoseSearchDatabase", "Update enabled flag for item from Pose Search Database"));
+			PoseSearchDatabase->Modify();
+
+			for (const TSharedPtr<FDatabaseAssetTreeNode>& Node : SelectedNodes)
+			{
+				if (Node->SourceAssetIdx != INDEX_NONE)
+				{
+					ViewModelPtr->SetIsEnabled(Node->SourceAssetIdx, NewCheckboxState == ECheckBoxState::Checked);
+				}
+			}
+
+			PoseSearchDatabase->PostEditChange();
+			SkeletonViewPtr->RefreshTreeView(false, true);
 			ViewModelPtr->BuildSearchIndex();
 		}
 	}
