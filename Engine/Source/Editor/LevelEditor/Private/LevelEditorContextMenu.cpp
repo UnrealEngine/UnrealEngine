@@ -1345,11 +1345,7 @@ void FLevelEditorContextMenuImpl::FillTransformMenu(UToolMenu* Menu)
 			Section.AddMenuEntry(FLevelEditorCommands::Get().MirrorActorZ);
 		}
 
-		// TODO: Should support this for non-actor elements somehow
-		if (LevelEditorContext->CurrentSelection->HasSelectedObjects<AActor>())
-		{
-			Section.AddMenuEntry(FLevelEditorCommands::Get().LockActorMovement);
-		}
+		Section.AddMenuEntry(FLevelEditorCommands::Get().LockActorMovement);
 	}
 }
 
