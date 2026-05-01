@@ -6,6 +6,7 @@
 #include "MeshPartitionHeightmapImporter.h"
 #include "PackageSourceControlHelper.h"
 #include "Engine/World.h"
+#include "HAL/PlatformMemory.h"
 #include "PrimitiveDrawInterface.h"
 
 #define LOCTEXT_NAMESPACE "UHeightmapImportTool"
@@ -173,11 +174,12 @@ void UHeightmapImportTool::UpdateDisplayMessage() const
 		return;
 	}
 
-	constexpr int32 Threshold = 4096 * 4096 * 2; // Warn above 4k resolution.
-	constexpr int32 ThresholdSaveAndUnload = Threshold * 4 * 4; // Warn above 16k resolution when using "Save and Unload".
+	const uint32 PhysicalGBRam = FPlatformMemory::GetPhysicalGBRam();
+	const int64 Threshold = (PhysicalGBRam > 64) ? (4096LL * 4096 * 2) : (2048LL * 2048 * 2);
+	const int64 ThresholdSaveAndUnload = Threshold * 4 * 4;
 
 	const bool bSaveAndUnloadEnabled = Properties->bSaveAndUnload;
-	const int32 NumTriangles = Properties->MeshResolution.X * Properties->MeshResolution.Y * 2;
+	const int64 NumTriangles = 2LL * static_cast<int64>(Properties->MeshResolution.X) * static_cast<int64>(Properties->MeshResolution.Y);
 
 	FText Message;
 
