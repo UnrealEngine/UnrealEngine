@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MediaFrameworkUtilitiesEditor/Public/SMediaProfileSourceTexturePicker.h"
+#include "MediaProfileEditor/Public/SMediaProfileSourceTexturePicker.h"
 
 #include "Editor.h"
 #include "MediaSource.h"
@@ -13,7 +13,7 @@
 #include "Profile/MediaProfilePlaybackManager.h"
 #include "Styling/SlateIconFinder.h"
 #include "Subsystems/AssetEditorSubsystem.h"
-#include "UI/MediaFrameworkUtilitiesEditorStyle.h"
+#include "UI/MediaProfileEditorStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
 
@@ -52,7 +52,7 @@ void SMediaProfileSourceTexturePicker::Construct(const FArguments& InArgs)
 			[
 				SNew(SImage)
 				.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
-				.Image(FMediaFrameworkUtilitiesEditorStyle::Get().GetBrush("ClassIcon.MediaProfile"))
+				.Image(FMediaProfileEditorStyle::Get().GetBrush("ClassIcon.MediaProfile"))
 			]
 		];
 

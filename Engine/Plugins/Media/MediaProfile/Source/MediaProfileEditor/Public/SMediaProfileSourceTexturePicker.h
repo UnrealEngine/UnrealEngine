@@ -9,7 +9,7 @@ class UMediaProfile;
 /**
  * A SObjectPropertyEntryBox for picking a texture that adds a dropdown for picking the media texture from a media source in the active media profile
  */
-class MEDIAFRAMEWORKUTILITIESEDITOR_API SMediaProfileSourceTexturePicker : public SObjectPropertyEntryBox
+class MEDIAPROFILEEDITOR_API SMediaProfileSourceTexturePicker : public SObjectPropertyEntryBox
 {
 public:
 	DECLARE_DELEGATE_TwoParams(FOnMediaSourceSelected, UMediaProfile* /* InMediaProfile */, int32 /* InMediaSourceIndex */);
