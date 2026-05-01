@@ -196,6 +196,45 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogMaterialEditor, Log, All);
 
+namespace MaterialEditorLocal
+{
+	// Both material and function editors work on a StaticDuplicateObject copy; GraphNode is only
+	// set on duplicate expressions. Given an expression that may be from the original asset, find
+	// the corresponding duplicate's graph node via array-index matching (order is preserved by duplication).
+	static UEdGraphNode* ResolveExpressionNodeByIndex(
+		UMaterialExpression* Expression,
+		UMaterialFunctionInterface* DuplicateFunction,
+		UObject* OriginalFunctionObject,
+		UMaterial* DuplicateMaterial,
+		UMaterial* OriginalMaterial)
+	{
+		if (DuplicateFunction && OriginalFunctionObject)
+		{
+			if (UMaterialFunctionInterface* OrigFunc = Cast<UMaterialFunctionInterface>(OriginalFunctionObject))
+			{
+				const int32 Index = OrigFunc->GetExpressions().IndexOfByKey(Expression);
+				if (Index != INDEX_NONE)
+				{
+					TConstArrayView<TObjectPtr<UMaterialExpression>> Dups = DuplicateFunction->GetExpressions();
+					if (Dups.IsValidIndex(Index) && Dups[Index])
+						return Dups[Index]->GraphNode;
+				}
+			}
+		}
+		else if (DuplicateMaterial && OriginalMaterial)
+		{
+			const int32 Index = OriginalMaterial->GetExpressions().IndexOfByKey(Expression);
+			if (Index != INDEX_NONE)
+			{
+				TConstArrayView<TObjectPtr<UMaterialExpression>> Dups = DuplicateMaterial->GetExpressions();
+				if (Dups.IsValidIndex(Index) && Dups[Index])
+					return Dups[Index]->GraphNode;
+			}
+		}
+		return nullptr;
+	}
+} // namespace MaterialEditorLocal
+
 static TAutoConsoleVariable<int32> CVarMaterialEdUseDevShaders(
 	TEXT("r.MaterialEditor.UseDevShaders"),
 	1,
@@ -3507,6 +3546,11 @@ void FMaterialEditor::BindCommands()
 		FExecuteAction::CreateSP(this, &FMaterialEditor::OnFindInMaterial));
 
 	ToolkitCommands->MapAction(
+		Commands.FindInAllMaterials,
+		FExecuteAction::CreateLambda([]() { FGlobalTabmanager::Get()->TryInvokeTab(FindInAllMaterialsTabId); })
+	);
+
+	ToolkitCommands->MapAction(
 		Commands.QualityLevel_All,
 		FExecuteAction::CreateSP(this, &FMaterialEditor::SetQualityPreview, EMaterialQualityLevel::Num),
 		FCanExecuteAction(),
@@ -6232,7 +6276,18 @@ void FMaterialEditor::AddToSelection(UMaterialExpression* Expression)
 {
 	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
 	{
-		FocusedGraphEd->SetNodeSelection(Expression->GraphNode, true);
+		UEdGraphNode* NodeToSelect = Expression->GraphNode;
+
+		if (!NodeToSelect)
+		{
+			NodeToSelect = MaterialEditorLocal::ResolveExpressionNodeByIndex(Expression, MaterialFunction, OriginalMaterialObject, Material, OriginalMaterial);
+		}
+
+		if (NodeToSelect)
+		{
+			FocusedGraphEd->ClearSelectionSet();
+			FocusedGraphEd->SetNodeSelection(NodeToSelect, true);
+		}
 	}
 }
 
@@ -6243,10 +6298,14 @@ void FMaterialEditor::JumpToExpression(UMaterialExpression* Expression)
 
 	// Note: 'Expression' may be from a serialized material with no graph, we compare to our material with a graph if this occurs
 	if (Expression->GraphNode)
-	{
 		ExpressionNode = Expression->GraphNode;
+
+	if (!ExpressionNode)
+	{
+		ExpressionNode = MaterialEditorLocal::ResolveExpressionNodeByIndex(Expression, MaterialFunction, OriginalMaterialObject, Material, OriginalMaterial);
 	}
-	else if (Expression->bIsParameterExpression)
+
+	if (!ExpressionNode && Expression->bIsParameterExpression)
 	{
 		TArray<UMaterialExpression*>* GraphExpressions = Material->EditorParameters.Find(Expression->GetParameterName());
 		if (GraphExpressions && GraphExpressions->Num() == 1)
@@ -6259,16 +6318,20 @@ void FMaterialEditor::JumpToExpression(UMaterialExpression* Expression)
 			ExpressionNode = GraphExpression ? ToRawPtr(GraphExpression->GraphNode) : nullptr;
 		}
 	}
-	else if (UMaterialExpressionFunctionOutput* ExpressionOutput = Cast<UMaterialExpressionFunctionOutput>(Expression))
+
+	if (!ExpressionNode)
 	{
-		TArray<UMaterialExpressionFunctionOutput*> FunctionOutputExpressions;
-		Material->GetAllFunctionOutputExpressions(FunctionOutputExpressions);
-		UMaterialExpressionFunctionOutput** GraphExpression = FunctionOutputExpressions.FindByPredicate(
-			[&](const UMaterialExpressionFunctionOutput* GraphExpressionOutput) 
-			{
-				return GraphExpressionOutput->Id == ExpressionOutput->Id;
-			});
-		ExpressionNode = GraphExpression ? ToRawPtr((*GraphExpression)->GraphNode) : nullptr;
+		if (UMaterialExpressionFunctionOutput* ExpressionOutput = Cast<UMaterialExpressionFunctionOutput>(Expression))
+		{
+			TArray<UMaterialExpressionFunctionOutput*> FunctionOutputExpressions;
+			Material->GetAllFunctionOutputExpressions(FunctionOutputExpressions);
+			UMaterialExpressionFunctionOutput** GraphExpression = FunctionOutputExpressions.FindByPredicate(
+				[&](const UMaterialExpressionFunctionOutput* GraphExpressionOutput)
+				{
+					return GraphExpressionOutput->Id == ExpressionOutput->Id;
+				});
+			ExpressionNode = GraphExpression ? ToRawPtr((*GraphExpression)->GraphNode) : nullptr;
+		}
 	}
 
 	if (ExpressionNode)

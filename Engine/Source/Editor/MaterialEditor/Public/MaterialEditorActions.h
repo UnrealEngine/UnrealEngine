@@ -212,6 +212,9 @@ public:
 	/** Finds expressions in current material */
 	TSharedPtr< FUICommandInfo > FindInMaterial;
 
+	/** Finds expressions across all materials, functions, and instances in the project */
+	TSharedPtr< FUICommandInfo > FindInAllMaterials;
+
 	/** Create component mask node */
 	TSharedPtr< FUICommandInfo > CreateComponentMaskNode;
 

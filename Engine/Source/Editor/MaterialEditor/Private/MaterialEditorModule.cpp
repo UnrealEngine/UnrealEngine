@@ -16,6 +16,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
 #include "Widgets/Images/SImage.h"
 #include "Misc/EngineBuildSettings.h"
 #include "MaterialEditorSettings.h"
@@ -27,6 +28,7 @@
 #include "MaterialEditorDetailCustomization.h"
 #include "MaterialGraphConnectionDrawingPolicy.h"
 #include "MaterialEditingLibrary.h"
+#include "FindInMaterial.h"
 
 const FName MaterialEditorAppIdentifier = FName(TEXT("MaterialEditorApp"));
 const FName MaterialInstanceEditorAppIdentifier = FName(TEXT("MaterialInstanceEditorApp"));
@@ -111,6 +113,23 @@ public:
 		FEdGraphUtilities::RegisterVisualPinConnectionFactory(GraphConnectionFactory);
 
 		FSubstrateMaterialEditorStyle::Initialize();
+
+		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(
+			FindInAllMaterialsTabId,
+			FOnSpawnTab::CreateLambda(
+				[](const FSpawnTabArgs&) -> TSharedRef<SDockTab>
+				{
+					TSharedRef<SDockTab> NewTab = SNew(SDockTab)
+						.TabRole(ETabRole::NomadTab)
+						.Label(NSLOCTEXT("MaterialEditorModule", "FindInAllMaterialsTab", "Find in Materials"));
+					NewTab->SetContent(SNew(SFindInAllMaterials));
+					return NewTab;
+				}
+			)
+		)
+		.SetDisplayName(NSLOCTEXT("MaterialEditorModule", "FindInAllMaterials", "Find in Materials"))
+		.SetTooltipText(NSLOCTEXT("MaterialEditorModule", "FindInAllMaterialsTooltip", "Search for nodes across all Materials and Material Functions in the project"))
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.FindResults"));
 	}
 
 	/**
@@ -118,6 +137,8 @@ public:
 	 */
 	virtual void ShutdownModule() override
 	{
+		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(FindInAllMaterialsTabId);
+
 		FEdGraphUtilities::UnregisterVisualPinFactory(GraphPanelPinFactory);
 
 		MenuExtensibilityManager.Reset();
