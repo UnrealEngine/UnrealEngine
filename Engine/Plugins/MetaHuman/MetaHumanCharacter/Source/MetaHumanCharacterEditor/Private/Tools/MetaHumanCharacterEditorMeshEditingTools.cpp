@@ -144,6 +144,9 @@ UStaticMeshComponent* UMetaHumanCharacterEditorMeshEditingTool::CreateManipulato
 	ManipulatorComponent->CreateAndSetMaterialInstanceDynamicFromMaterial(0, ManipulatorMaterial);
 	ManipulatorComponent->RegisterComponent();
 
+	// Pending a correction of the landmark dataset, hide manipulators that evaluate to world origin.
+	ManipulatorComponent->SetVisibility(!InPosition.IsZero());
+
 	ManipulatorComponents.Add(ManipulatorComponent);
 	return ManipulatorComponent;
 }
@@ -178,6 +181,8 @@ void UMetaHumanCharacterEditorMeshEditingTool::UpdateManipulatorPositions(const 
 		check(ManipulatorComponents.IsValidIndex(ManipulatorIndex));
 
 		ManipulatorComponents[ManipulatorIndex]->SetWorldLocation(FVector(InPositions[ManipulatorIndex]));
+		// Pending a correction of the landmark dataset, hide manipulators that evaluate to world origin.
+		ManipulatorComponents[ManipulatorIndex]->SetVisibility(!InPositions[ManipulatorIndex].IsZero());
 	}
 }
 
@@ -333,10 +338,10 @@ void UMetaHumanCharacterEditorMeshEditingTool::OnEndDrag(const FRay& InRay)
 		SelectedManipulator = INDEX_NONE;
 	}
 
-	// Restore the visibility of all manipulators
 	for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
 	{
-		ManipulatorComponents[ManipulatorIndex]->SetVisibility(true);
+		// Pending a correction of the landmark dataset, hide manipulators that evaluate to world origin.
+		ManipulatorComponents[ManipulatorIndex]->SetVisibility(!ManipulatorComponents[ManipulatorIndex]->GetComponentLocation().IsZero());
 	}
 
 	// Reset the pending move delta to avoid OnTick moving manipulators that were not selected in BeginDragTranslateManipulator
@@ -799,9 +804,10 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnTick(float InDeltaTime)
 		FVector2D LocalOffset2D(X,Y);
  
 		// Clamp if needed
-		if(LocalOffset2D.Size() > GetAncestryCircleRadius())
+		const float ClampRadius = GetAncestryCircleRadius() * MeshEditingToolProperties->Size;
+		if(LocalOffset2D.Size() > ClampRadius)
 		{
-			LocalOffset2D = LocalOffset2D.GetSafeNormal() * GetAncestryCircleRadius();
+			LocalOffset2D = LocalOffset2D.GetSafeNormal() * ClampRadius;
 		}
  
 		FVector ClampedWorldOffset = (CameraRight * LocalOffset2D.X) + (CameraUp * LocalOffset2D.Y);

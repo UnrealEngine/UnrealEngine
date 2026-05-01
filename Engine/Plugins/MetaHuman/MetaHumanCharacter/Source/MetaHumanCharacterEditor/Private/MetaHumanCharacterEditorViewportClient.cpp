@@ -29,6 +29,8 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorViewportClient"
 
+
+
 namespace UE::MetaHuman::Private
 {
 	static TAutoConsoleVariable<bool> CVarEnableLightRigCameraTracking(
@@ -513,7 +515,7 @@ void FMetaHumanCharacterViewportClient::FocusOnSelectedFrame(EMetaHumanCharacter
 		{
 			SetViewRotation(FRotator{ 0, 180, 0 });
 		}
-		FocusOnFace(0.75f, FVector{ 0, 0, 0.4 }, /*bInInstant*/ false);
+		FocusOnFace(0.4f, FVector{ 0, 0, 0.58f }, /*bInInstant*/ false);
 		break;
 	case EMetaHumanCharacterCameraFrame::Body:
 		if (bInRotate)
@@ -590,7 +592,7 @@ void FMetaHumanCharacterViewportClient::FocusOnFace(float InDistanceScale, const
 	{
 		FBoxSphereBounds FaceBounds = CharacterActor->GetFaceComponent()->Bounds;
 		FaceBounds.Origin += FaceBounds.BoxExtent * InOffset;
-		FaceBounds = FaceBounds.ExpandBy((InDistanceScale - 1.0f) * FaceBounds.SphereRadius);
+		FaceBounds = FBoxSphereBounds(FaceBounds.Origin, FaceBounds.BoxExtent * InDistanceScale, FaceBounds.SphereRadius * InDistanceScale);
 		FocusViewportOnBox(FaceBounds.GetBox(), bInInstant);
 	}
 }
