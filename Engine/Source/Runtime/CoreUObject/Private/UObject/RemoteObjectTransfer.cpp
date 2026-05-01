@@ -768,7 +768,10 @@ public:
 		FUnsafeToMigrateScope UnsafeToMigrateScope;
 		for (UObject* SentObject : MultiServerCommitSentObjects)
 		{
-			FRemoteServerId OwnerServerId = Handle::GetOwnerServerId(SentObject);
+			// OwnerServerId is the bundle destination (canonical root's owner), not the per-object current owner.
+			// Borrow-mutated (newly created) subobjects would be locally owned, but we are reassigning them now.
+			UObject* CanonicalRoot = FindCanonicalRootObjectForSerialization(SentObject);
+			FRemoteServerId OwnerServerId = Handle::GetOwnerServerId(CanonicalRoot);
 			FRemoteObjectId SentObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(SentObject);
 
 			FUObjectMigrationContext MigrationContext {
@@ -786,6 +789,7 @@ public:
 			SentObject->PostMigrate(MigrationContext);
 #endif
 			SetResidence(SentObject, EResidence::Remote, OwnerServerId);
+			UE::RemoteObject::Handle::ChangeOwnerServerId(SentObject, OwnerServerId);
 		}
 
 		UE_AUTORTFM_OPEN
