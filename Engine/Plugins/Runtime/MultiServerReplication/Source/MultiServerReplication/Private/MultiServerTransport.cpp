@@ -185,13 +185,19 @@ FMultiServerTransport::FMultiServerTransport(
 		// now we're good to go!
 	}
 
-	// create all of the RPC endpoints before returning (we have to create these UObjects here on the game thread)
-	for (int32 PeerIndex = 0; PeerIndex < PeerStates.Num(); PeerIndex++)
+	// create all of the RPC endpoints before returning
 	{
-		TUniquePtr<FPeer>& PeerState = PeerStates[PeerIndex];
-		PeerState->Endpoint = NewObject<UMultiServerTransportEndpoint>(GetTransientPackage(), EndpointClass);
-		PeerState->Endpoint->Transport = this;
-		PeerState->Endpoint->PeerIndex = PeerIndex;
+		// (this is expected to execute on the game thread, but in test harnesses we may 
+		// be in a helper thread, so we need the FGCScopeGuard)
+		FGCScopeGuard Guard;
+		
+		for (int32 PeerIndex = 0; PeerIndex < PeerStates.Num(); PeerIndex++)
+		{
+			TUniquePtr<FPeer>& PeerState = PeerStates[PeerIndex];
+			PeerState->Endpoint = NewObject<UMultiServerTransportEndpoint>(GetTransientPackage(), EndpointClass);
+			PeerState->Endpoint->Transport = this;
+			PeerState->Endpoint->PeerIndex = PeerIndex;
+		}
 	}
 }
 
@@ -972,6 +978,10 @@ void FMultiServerTransport::ForEachEndpoint(TFunctionRef<void(UMultiServerTransp
 
 bool FMultiServerTransport::GameThreadTick()
 {
+	// (this is expected to execute on the game thread, but in test harnesses we may 
+	// be in a helper thread, so we need the FGCScopeGuard)
+	FGCScopeGuard Guard;
+
 	const uint32 AllocaBufferSize = 1024;
 	uint8* AllocaBuffer = static_cast<uint8*>(FMemory_Alloca(AllocaBufferSize));
 
@@ -1077,6 +1087,10 @@ int32 UMultiServerTransportEndpoint::GetFunctionCallspace( UFunction* Function, 
 
 bool UMultiServerTransportEndpoint::CallRemoteFunction( UFunction* Function, void* Parms, struct FOutParmRec* OutParms, FFrame* Stack )
 {
+	// (this is expected to execute on the game thread, but in test harnesses we may 
+	// be in a helper thread, so we need the FGCScopeGuard)
+	FGCScopeGuard Guard;
+
 	TArray<uint8> RPCMessageBuffer;
 	FMultiServerTransportWriter RPCMessage(RPCMessageBuffer);
 
