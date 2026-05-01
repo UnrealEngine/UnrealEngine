@@ -28,8 +28,7 @@ namespace uba
 		// Original name of file as the detoured process sees it
 		const tchar* originalName = nullptr;
 
-		// If file is a memory file, this is set. Memory files are writable and can be shared between process hierarchies
-		// If this is set, isFileMap is false.
+		// Set if file is a memory file (writable, sharable across process hierarchies). isFileMap is false when set.
 		MemoryFile* memoryFile = nullptr;
 
 		// Holds previous file open access flags. Is used to figure out if file open is the first write
@@ -99,7 +98,7 @@ namespace uba
 	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, SharedMemoryHandle memoryHandle, u64 fileSize, u64 lastWriteTime, u32 attributes, bool success);
 	void Rpc_UpdateTables();
 	bool Rpc_GetEntryOffset(DirTableOffset& out, const StringKey& entryNameKey, StringView entryName, bool checkIfDir = false);
-	bool Rpc_GetEntryInformation(DirectoryTable::EntryInformation& out, const StringKey& entryNameKey, StringView entryName, bool checkIfDir = false);
+	bool Rpc_GetEntryInformation(DirectoryTable::EntryInformation& out, StringKey entryNameKey, StringView entryName, bool checkIfDir = false, bool followSymlink = true);
 	void Rpc_GetFullFileName(const tchar*& path, u64& pathLen, StringBufferBase& tempBuf, bool useVirtualName, const tchar* const* loaderPaths = nullptr);
 	void Rpc_GetFullFileName2(const tchar* path, StringBufferBase& outReal, StringBufferBase& outVirtual, const tchar* const* loaderPaths = nullptr);
 	void Rpc_GetWrittenFiles();

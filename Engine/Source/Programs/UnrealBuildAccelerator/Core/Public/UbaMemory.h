@@ -3,10 +3,11 @@
 #pragma once
 
 #include "UbaSynchronization.h"
-#include <memory>
 
 #if UBA_USE_MIMALLOC
 #include <mimalloc.h>
+#else
+#include <memory> // for std::allocator fallback
 #endif
 
 #if PLATFORM_WINDOWS && !defined(aligned_alloc)
@@ -61,13 +62,10 @@ namespace uba
 		u64 max_size() const { return static_cast<size_t>(-1) / sizeof(value_type); }
 	};
 	#elif UBA_STUB_BUILD
-	// Freestanding stub Allocator. UnorderedMap's internal NodeAlloc /
-	// BucketAlloc are plain Allocator<T>, so this needs real allocate()
-	// bodies. Uses a tiny first-fit-from-fresh-mmap scheme — pages are
-	// allocated on demand and never freed (the process exits when the
-	// detour is done). Plenty fast for DirectoryTable's ~hundreds of
-	// small nodes.
+	// Freestanding stub Allocator: chained mmap arena + per-size-class freelists.
+	// UnorderedMap's rehash() requires deallocate to actually free, otherwise peak memory doubles per rehash.
 	void* StubAllocatorAllocate(u64 bytes, u64 alignment);
+	void StubAllocatorFree(void* p, u64 bytes, u64 alignment);
 	template<typename Type>
 	class Allocator {
 	public:
@@ -76,7 +74,7 @@ namespace uba
 		template <class _Other> constexpr Allocator(const Allocator<_Other>&) noexcept {}
 		constexpr bool operator==(const Allocator&) const noexcept { return true; }
 		Type* allocate(u64 n) { return (Type*)StubAllocatorAllocate(sizeof(Type) * n, alignof(Type)); }
-		void deallocate(Type*, u64) {}
+		void deallocate(Type* p, u64 n) { StubAllocatorFree(p, sizeof(Type) * n, alignof(Type)); }
 	};
 	#else
 	template<typename Type>

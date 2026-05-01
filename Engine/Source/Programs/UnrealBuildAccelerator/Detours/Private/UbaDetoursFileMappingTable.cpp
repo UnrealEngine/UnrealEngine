@@ -92,6 +92,7 @@ namespace uba
 		writer.WriteByte(access);
 		BinaryReader reader = writer.Flush();
 		reader.ReadString(outNewName, newNameCapacity);
+		UBA_ASSERTF(!*outNewName || IsAbsolutePath(outNewName) || outNewName[0] == '#' || outNewName[0] == '$' || outNewName[0] == MemoryHandleChar || outNewName[0] == FreeableMemoryHandleChar || outNewName[0] == WrittenMemoryHandleChar, TC("Rpc_CreateFileW: response path must be absolute or marker, got %s (sent %s)"), outNewName, fileName.data);
 		outSize = reader.ReadU64();
 		outCloseId = reader.ReadU32();
 		u32 mappedFileTableSize = reader.ReadU32();
@@ -114,6 +115,7 @@ namespace uba
 		BinaryReader reader = writer.Flush();
 		DirTableSize directoryTableSize = FromU64(reader.ReadU64());
 		pcs.Leave();
+		DEBUG_LOG_PIPE(L"RegisterFileForWrite", L"(%ls)", fileName.data);
 		g_directoryTable.ParseDirectoryTable(directoryTableSize);
 	}
 
@@ -142,6 +144,9 @@ namespace uba
 	// which the stub does not want to resolve, so they stay guarded.
 	bool Rpc_UpdateDirectory(const StringKey& dirKey, const tchar* dirName, u64 dirNameLen, bool lockDirTable)
 	{
+		UBA_ASSERTF(dirNameLen != 1, TC("Rpc_UpdateDirectory called with single-char dirName '%c' (len 1)"), dirName ? dirName[0] : '?');
+		UBA_ASSERTF(!IsLinux || !StartsWith(dirName, TC("/proc/self")), TC("Invalid dir name: %s"), dirName);
+
 		DirTableSize directoryTableSize;
 		u32 tableOffset;
 		{
@@ -180,11 +185,11 @@ namespace uba
 		u32 dirNameLen = entryName.count;
 		if (const tchar* lastPathSeparator = TStrrchr(entryName.data, PathSeparator))
 			dirNameLen = u32(lastPathSeparator - entryName.data);
-		//else
-		//{
-		//	UBA_ASSERTF(lastPathSeparator, TC("No path separator found in %s"), entryName.count > 0 ? entryName.data : TC("(NULL)"));
-		//	return false;
-		//}
+		else
+		{
+			UBA_ASSERTF(false, TC("No path separator in entry %s (count=%u)"), entryName.count > 0 ? entryName.data : TC("(NULL)"), entryName.count);
+			return false;
+		}
 
 		DirHash hash(StringView(entryNameForKey.data, dirNameLen));
 
@@ -212,13 +217,53 @@ namespace uba
 		return true;
 	}
 
-	bool Rpc_GetEntryInformation(DirectoryTable::EntryInformation& out, const StringKey& entryNameKey, StringView entryName, bool checkIfDir)
+	bool Rpc_GetEntryInformation(DirectoryTable::EntryInformation& out, StringKey entryNameKey, StringView entryName, bool checkIfDir, bool followSymlink)
 	{
+#if !UBA_SUPPORT_SYMLINKS
 		DirTableOffset dirTableOffset;
-		if (!Rpc_GetEntryOffset(dirTableOffset, entryNameKey, entryName, checkIfDir))
+		if (!Rpc_GetEntryOffset(dirTableOffset, entryNameKey, entryName, checkIfDir)) // shortcut, this in some ways wrong for symlinks, but usually correct, so let's ask first
 			return false;
 		g_directoryTable.GetEntryInformation(out, dirTableOffset);
 		return out.attributes != 0;
+#else
+
+		StringBuffer<> path;
+		StringView originalEntryName = entryName;
+		bool checkRealPath = true;
+
+		while (true)
+		{
+			DirTableOffset dirTableOffset;
+			if (!Rpc_GetEntryOffset(dirTableOffset, entryNameKey, entryName, checkIfDir)) // shortcut, this in some ways wrong for symlinks, but usually correct, so let's ask first
+			{
+				if (!checkRealPath)
+					return false;
+				if (!g_directoryTable.GetRealPath(path.Clear(), originalEntryName.CheckTerminated()))
+					return false;
+				entryName = path;
+				entryNameKey = ToStringKey(entryName);
+				checkRealPath = false;
+				continue;
+			}
+			u32 r = g_directoryTable.GetEntryInformation(out, dirTableOffset);
+			if (!IsSymlink(out.attributes) || !followSymlink)
+				return out.attributes != 0;
+
+			StringBuffer<> workDir(entryName.GetPath(true));
+			if (!workDir.count)
+				workDir.Append(PathSeparator);
+
+			StringBuffer<> symlinkContent;
+			bool res = g_directoryTable.GetEntrySymlink(symlinkContent, dirTableOffset);
+			UBA_ASSERT(res);
+			res = FixPath(path.Clear(), symlinkContent, workDir);
+			UBA_ASSERT(res);
+			//UBA_ASSERTF(false, "%s AND %s -> %s", symlinkContent.data, tempPath.data, path.data);
+
+			entryName = path;
+			entryNameKey = ToStringKey(entryName);
+		}
+#endif
 	}
 
 	DirHash::DirHash(const StringView& str)
@@ -272,10 +317,45 @@ namespace uba
 			BinaryReader reader = writer.Flush();
 			directoryTableSize = FromU64(reader.ReadU64());
 			pcs.Leave();
-			DEBUG_LOG_PIPE(L"CloseFile", L"");
+			DEBUG_LOG_PIPE(L"CloseFile", L"(%ls%ls%ls)", handleName, (newName && *newName) ? L" -> " : L"", (newName && *newName) ? newName : L"");
 		}
 		g_directoryTable.ParseDirectoryTable(directoryTableSize);
 	}
+
+#if UBA_STUB_BUILD
+	// Stub-lite UpdateTables: pulls latest directoryTableSize and
+	// fileMappingTableSize and parses them. Skips the WrittenFiles
+	// trailer the host appends (the stub doesn't model written-files
+	// — it has no g_systemTemp / Strdup-tracking infrastructure).
+	// The host happily writes the trailer; the stub ignores it.
+	//
+	// Used by the static stub's wait4 / waitid hooks: when a child
+	// process exits, that child may have written outputs (overlay
+	// entries) that the parent's local m_lookup doesn't know about
+	// yet. Without this refresh, EntryExists returns the stale
+	// negative-cache result (Exists_No from a parent dir populated
+	// before the child's writes), and a later os.Stat on those
+	// outputs falsely returns ENOENT — sbox's validateOutputFiles
+	// then prints "does not exist" for files that DO exist.
+	void Rpc_UpdateTables()
+	{
+		SCOPED_FUTEX(g_communicationLock, pcs);
+		DirTableSize directoryTableSize;
+		u32 fileMappingTableSize;
+		{
+			RPC_MESSAGE_NO_LOCK(UpdateTables, updateTables)
+			writer.WriteBool(false); // !isInit
+			BinaryReader reader = writer.Flush();
+			directoryTableSize = FromU64(reader.ReadU64());
+			fileMappingTableSize = reader.ReadU32();
+			// Discard the WrittenFiles trailer.
+			DEBUG_LOG_PIPE(L"UpdateTables", L"(stub)");
+		}
+		pcs.Leave();
+		g_directoryTable.ParseDirectoryTable(directoryTableSize);
+		g_mappedFileTable.Parse(fileMappingTableSize);
+	}
+#endif
 
 #if !UBA_STUB_BUILD
 
@@ -300,6 +380,7 @@ namespace uba
 
 			StringBufferBase& backedName = originalName.Clear();
 			reader.ReadString(backedName);
+			UBA_ASSERTF(backedName.count == 0 || IsAbsolutePath(backedName.data) || backedName.data[0] == '#' || backedName.data[0] == '$' || backedName.data[0] == MemoryHandleChar || backedName.data[0] == FreeableMemoryHandleChar || backedName.data[0] == WrittenMemoryHandleChar, TC("UpdateWrittenFiles: backedName must be absolute or marker, got %s"), backedName.data);
 
 			SharedMemoryHandle memoryHandle = SharedMemoryHandle::FromU64(reader.Read7BitEncoded());
 			u64 fileSize = reader.Read7BitEncoded();

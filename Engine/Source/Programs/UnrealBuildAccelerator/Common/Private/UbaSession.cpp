@@ -1140,6 +1140,25 @@ namespace uba
 				m_logger.Logf(logType, "CopyImports - Failed to find file %s requested by %s (%u loader paths)", applicationName, hint, loaderPathCount);
 				return logType != LogEntryType_Error;
 			}
+
+			// TODO: We need to check if this is a symlink and resolve it in that case!!!
+			// ... or will this resolve itself because whatever the symlink points to will be transferred
+			// ... but in that case, will the "binary dir" be wrong?
+			#if 0 
+			struct stat st;
+			if (lstat(outRealApplication.data, &st) == 0 && S_ISLNK(st.st_mode))
+			{
+				char target[1024];
+				ssize_t n = readlink(outRealApplication.data, target, sizeof(target) - 1);
+				if (n > 0)
+					target[n] = 0;
+				else
+					strcpy(target, "?");
+				m_logger.Logf(LogEntryType_Warning,
+					TC("Remote-mode application '%s' is a symlink (-> '%s'). The detour returns the build-view path for /proc/self/exe in remote mode; tools that strip a basename to compute their install root (Java's libjava.so lookup, others) will see the symlink and likely fail. Fix in this case requires propagating the host's realpath() result through the Init RPC so the detour can synthesize the resolved path."),
+					outRealApplication.data, target);
+			}
+			#endif
 #endif
 
 			applicationName = temp;
@@ -1418,7 +1437,9 @@ namespace uba
 		u64 capacity = 92ull*1024*1024*1024;
 		m_fileMappingBuffer.Init(TC("FileDataNoDelete"), capacity, 1ull*1024*1024); // 32 slots to be able to add multiple files in parallel
 
-		if (!m_processCommunicationAllocator.Init(CommunicationMemSize, CommunicationMemSize * 512))
+		u64 maxSlotCount = IsWindows ? 512ull : 4096ull; // 512 slots (64 MB on Linux) was too tight for big concurrent AOSP builds.
+		
+		if (!m_processCommunicationAllocator.Init(CommunicationMemSize, CommunicationMemSize * maxSlotCount))
 		{
 			m_allowLocalDetour = false;
 			m_logger.Warning(TC("Failed to create process communication allocator.. local detouring will be disabled."));
@@ -1547,7 +1568,7 @@ namespace uba
 		}
 
 		CancelAllProcessesAndWait();
-		FlushDeadProcesses();
+		FlushDeadProcesses(true);
 
 		#if UBA_USE_NATIVE_MAC_SEMAPHORES
 		StopSemaphoreService();
@@ -1643,7 +1664,7 @@ namespace uba
 
 	ProcessHandle Session::RunProcess(const ProcessStartInfo& startInfo, bool async, bool enableDetour)
 	{
-		FlushDeadProcesses();
+		FlushDeadProcesses(false);
 		ValidateStartInfo(startInfo);
 		enableDetour &= m_allowLocalDetour;
 		return InternalRunProcess(startInfo, async, nullptr, enableDetour, startInfo.userData);
@@ -2139,12 +2160,24 @@ namespace uba
 		UBA_ASSERT(count == 1);(void)count;
 	}
 
-	void Session::FlushDeadProcesses()
+	void Session::FlushDeadProcesses(bool reapZombies)
 	{
 		SCOPED_FUTEX(m_processesLock, lock);
 		Vector<ProcessHandle> deadProcesses;
 		deadProcesses.swap(m_deadProcesses);
 		lock.Leave();
+
+		#if PLATFORM_LINUX
+		if (!reapZombies)
+			return;
+		while (true)
+		{
+			int status = 0;
+			pid_t r = waitpid(-1, &status, WNOHANG);
+			if (r <= 0) break;  // 0 = no zombies right now, -1 = ECHILD (no children at all)
+			// optionally log r and status
+		}
+		#endif
 	}
 
 	const tchar* Session::FixLogFile(const tchar* logFile, StringBufferBase& temp, const tchar* processArguments, u32 processId)
@@ -2355,6 +2388,98 @@ namespace uba
 			startInfo.applicationStr = outRealApplication.data;
 			startInfo.application = startInfo.applicationStr.c_str();
 		}
+
+		#if PLATFORM_LINUX
+		// Shebang detection: if the application's first two bytes are "#!",
+		// resolve the interpreter and rewrite outRealApplication to point
+		// at it. The kernel's own shebang resolution would otherwise chain
+		// `execve(script)` -> `execve(/usr/bin/env, ...)` -> `execve(real
+		// interp)`, which produces a second ExecProcess RPC on the same
+		// comm channel — and the protocol does not support more than one
+		// ExecProcess per process, so the second one hangs forever.
+		//
+		// startInfo.applicationStr keeps the script path (it's what the
+		// client gets back as virtualApplication and uses to detect the
+		// shebang case in UbaDetoursSharedPosix.cpp:488 to prepend the
+		// script to argv). Only outRealApplication is changed to the
+		// resolved interpreter — that's what trueExecve will hit.
+		//
+		// Mirrors the parsing in Session::CopyImports (UbaSession.cpp:1217)
+		// for the remote/server case; this is the local equivalent. (Server
+		// PrepareProcess only runs for local processes — remote goes
+		// through SessionClient::PrepareProcess — so no `m_runningRemote`
+		// branch needed.)
+		{
+			FileAccessor readFile(m_logger, outRealApplication.data);
+			if (readFile.OpenMemoryRead())
+			{
+				auto mem = (const u8*)readFile.GetData();
+				u64 fileSize = readFile.GetSize();
+				if (fileSize > 2 && mem[0] == '#' && mem[1] == '!')
+				{
+					// Linux caps the shebang line at 127 chars; 132 matches
+					// the existing CopyImports limit with a few bytes of slack.
+					u64 i = 2;
+					for (; i < fileSize && i < 132; ++i)
+						if (mem[i] == '\n')
+							break;
+					StringView shebang((const char*)mem + 2, u32(i - 2));
+					// `/usr/bin/env <prog>` indirection: drop the `/usr/bin/env`
+					// prefix so SearchPathForFile resolves <prog> via PATH
+					// instead of letting env do it (env's own resolution would
+					// trigger another execve and re-introduce the double-exec).
+					if (shebang.StartsWith("/usr/bin/env "))
+						shebang = shebang.Skip(13);
+					// Trim leading whitespace.
+					while (shebang.count && (shebang.data[0] == ' ' || shebang.data[0] == '\t'))
+						shebang = shebang.Skip(1);
+					// Truncate at first whitespace — SearchPathForFile expects
+					// a single token. Shebang args (e.g. `python3 -E`) are
+					// dropped today; if a build hits a script that needs them,
+					// extend this to forward them as additional argv entries.
+					u32 binLen = 0;
+					for (; binLen < shebang.count; ++binLen)
+					{
+						char c = shebang.data[binLen];
+						if (c == ' ' || c == '\t' || c == '\r')
+							break;
+					}
+
+					if (binLen > 0)
+					{
+						// Copy into a stack buffer because `interpName` would
+						// otherwise alias the FileAccessor's mmap memory; we
+						// must keep it valid past readFile.Close() and across
+						// the SearchPathForFile call.
+						StringBuffer<512> interpName;
+						interpName.Append(shebang.data, binLen);
+						readFile.Close();
+
+						if (IsAbsolutePath(interpName.data))
+						{
+							// Shebang already names an absolute path (e.g.
+							// `#!/bin/bash`). SearchPathForFile asserts on
+							// absolute inputs — use the path directly.
+							outRealApplication.Clear().Append(interpName);
+						}
+						else
+						{
+							StringBuffer<512> resolvedInterp;
+							if (m_searchPathCache.SearchPathForFile(m_logger, resolvedInterp, ToView(interpName), ToView(startInfo.workingDir), {}))
+							{
+								outRealApplication.Clear().Append(resolvedInterp);
+							}
+							else
+							{
+								m_logger.Warning(TC("Shebang interpreter '%s' not found via PATH for %s — leaving outRealApplication as the script and letting the kernel handle it (may chain-exec)"),
+									interpName.data, startInfo.application);
+							}
+						}
+					}
+				}
+			}
+		}
+		#endif
 
 		// Statically-linked ELFs (Go static binaries, glibc-static clang, AOSP
 		// build tools, etc.) can't be reached by LD_PRELOAD because they don't
@@ -2582,6 +2707,21 @@ namespace uba
 		activeFile.name = fileName.data;
 		activeFile.nameKey = fileNameKey;
 		activeFile.owner = &msg.process;
+
+		// Wire-format invariant: out.fileName must be absolute (or one of
+		// the marker prefixes the detour understands). The detour stores
+		// this as info.name and later passes it to the kernel via
+		// prep.tempFileName -> open(); kernel cwd may not match UBA's
+		// tracked cwd after a Shared_chdir.
+		UBA_ASSERTF(out.fileName.count == 0
+			|| IsAbsolutePath(out.fileName.data)
+			|| out.fileName.data[0] == '#'
+			|| out.fileName.data[0] == '$'
+			|| out.fileName.data[0] == MemoryHandleChar
+			|| out.fileName.data[0] == FreeableMemoryHandleChar
+			|| out.fileName.data[0] == WrittenMemoryHandleChar,
+			TC("Session::CreateFile: response path must be absolute or marker, got %s (sent %s)"),
+			out.fileName.data, fileName.data);
 		return true;
 	}
 
@@ -2591,6 +2731,22 @@ namespace uba
 			{
 				out.mappedFileTableSize = GetFileMappingSize();
 				out.directoryTableSize = GetDirectoryTableSize(&process.m_shared.overlay);
+			});
+
+		// Wire-format invariant guard — runs on every return path.
+		// out.fileName must be absolute (or one of the marker prefixes the
+		// detour understands). Same rationale as Session::CreateFile.
+		auto absolutePathGuard = MakeGuard([&]()
+			{
+				UBA_ASSERTF(out.fileName.count == 0
+					|| IsAbsolutePath(out.fileName.data)
+					|| out.fileName.data[0] == '#'
+					|| out.fileName.data[0] == '$'
+					|| out.fileName.data[0] == MemoryHandleChar
+					|| out.fileName.data[0] == FreeableMemoryHandleChar
+					|| out.fileName.data[0] == WrittenMemoryHandleChar,
+					TC("Session::CreateFileForRead: response path must be absolute or marker, got %s (sent %s)"),
+					out.fileName.data, fileName.data);
 			});
 
 		if constexpr (!IsWindows)
@@ -3107,8 +3263,9 @@ namespace uba
 
 		auto& overlay = msg.process.m_shared.overlay;
 
-		// This is very wrong, but we don't want to add support for symlinks to DirectoryTable system unless we really have to
-		if (!RegisterOverlayCreateOrWrite(overlay, msg.contentPathKey, msg.symlinkContentPath, msg.fileSize, msg.lastWriteTime, msg.fileAttributes))
+		// Register the symlink FILE in the dirtable (not its target). Without this a later
+		// rename(symlink → final) → Rpc_GetEntryInformation can't find the source and rename fails.
+		if (!RegisterOverlayCreateOrWrite(overlay, msg.filePathKey, msg.symlinkFilePath, msg.fileSize, msg.lastWriteTime, msg.fileAttributes))
 			return false;
 
 		overlay.symlinks.try_emplace(msg.symlinkFilePath.ToString(), msg.symlinkContent.ToString());
@@ -3142,9 +3299,9 @@ namespace uba
 
 		if (m_runningRemote)
 			return true;
-		auto& rules = *msg.process.m_startInfo.rules;
 		if (!uba::CreateDirectoryW(msg.name.data) && GetLastError() != ERROR_ALREADY_EXISTS)
 			return true;
+		auto& rules = *msg.process.m_startInfo.rules;
 		if (msg.name.StartsWith(m_tempPath) && !rules.KeepTempOutputFile(msg.name))
 			return true;
 		if (rules.IsThrowAway(msg.name, true))
@@ -3160,10 +3317,6 @@ namespace uba
 
 	bool Session::RemoveDirectory(RemoveDirectoryResponse& out, const RemoveDirectoryMessage& msg)
 	{
-		// TODO: Remove?
-		if (!m_runningRemote)
-			uba::RemoveDirectoryW(msg.name.data);
-
 		auto& overlay = msg.process.m_shared.overlay;
 
 		RegisterOverlayDelete(overlay, msg.nameKey, msg.name);
@@ -3174,20 +3327,39 @@ namespace uba
 			overlay.removedDirectories.insert(dirPath);
 		lock.Leave();
 
-		out.directoryTableSize = GetDirectoryTableSize(&overlay);
+		auto g = MakeGuard([&]() { out.directoryTableSize = GetDirectoryTableSize(&overlay); });
+
+		// TODO: Remove.. just like in CreateDirectory
+		if (m_runningRemote)
+			return true;
+		if (!uba::RemoveDirectoryW(msg.name.data))
+			return true;
+		auto& rules = *msg.process.m_startInfo.rules;
+		if (msg.name.StartsWith(m_tempPath) && !rules.KeepTempOutputFile(msg.name))
+			return true;
+		if (rules.IsThrowAway(msg.name, true))
+			return true;
+		RegisterDeleteFile(msg.nameKey, msg.name);
 		return true;
 	}
 
 	bool Session::GetFullFileName(GetFullFileNameResponse& out, const GetFullFileNameMessage& msg)
 	{
-		UBA_ASSERTF(false, TC("SHOULD NOT HAPPEN (only remote).. %s (%s)"), msg.fileName.data, msg.process.m_startInfo.GetDescription());
-		return false;
+		// Diagnostic: this RPC should be remote-only (dlopen detour short-circuits in local mode).
+		// Echo the input back to keep the build going while we track down the offender.
+		m_logger.Info(TC("[GetFullFileName-local] file=%s app=%s edge=%s cwd=%s"), msg.fileName.data, msg.process.m_startInfo.application, msg.process.m_startInfo.GetDescription(), msg.process.m_startInfo.workingDir);
+		out.fileName.Append(msg.fileName);
+		out.virtualFileName.Append(msg.fileName);
+		out.mappedFileTableSize = GetFileMappingSize();
+		return true;
 	}
 
 	bool Session::GetLongPathName(GetLongPathNameResponse& out, const GetLongPathNameMessage& msg)
 	{
-		UBA_ASSERTF(false, TC("SHOULD NOT HAPPEN (only remote).. %s (%s)"), msg.fileName.data, msg.process.m_startInfo.GetDescription());
-		return false;
+		// Same as GetFullFileName: local mode has no remote-binary indirection.
+		out.fileName.Append(msg.fileName);
+		out.errorCode = 0;
+		return true;
 	}
 
 	bool Session::GetListDirectoryInfo(ListDirectoryResponse& out, const StringView& dirName, const StringKey& dirKey, DirectoryTableOverlay* overlay)
@@ -3873,8 +4045,15 @@ namespace uba
 
 		temp.Append(CasKeyString(key));
 
-		if (!PatchStaticBinary(m_logger, in, sourceFile.GetData(), sourceFile.GetSize(), temp, stubPath))
-			return m_logger.Error(TC("Failed to produce static-detoured copy of %.*s"), in.count, in.data);
+		SCOPED_FUTEX(m_handledPatchedCasKeysLock, lock2);
+		Futex& casLock = m_handledPatchedCasKeys.try_emplace(key).first->second;
+		lock2.Leave();
+
+		SCOPED_FUTEX(casLock, lock3);
+
+		if (!FileExists(m_logger, temp.data))
+			if (!PatchStaticBinary(m_logger, in, sourceFile.GetData(), sourceFile.GetSize(), temp, stubPath))
+				return m_logger.Error(TC("Failed to produce static-detoured copy of %.*s"), in.count, in.data);
 
 		binary.key = key;
 

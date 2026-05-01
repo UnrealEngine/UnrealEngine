@@ -893,7 +893,7 @@ namespace uba
 			if (!m_updateThreadWakeup.IsSet())
 				break;
 
-			m_session.FlushDeadProcesses();
+			m_session.FlushDeadProcesses(true);
 
 			while (DrainCompleteFromCache())
 				;
@@ -1068,10 +1068,8 @@ namespace uba
 
 		--m_stats.activeCacheQueries;
 
-		// Record whether the hit was previously confirmed (Downloading) before overwriting cacheStatus.
-		// If it was Testing→Failed the hit was never confirmed; speculative counts must be decremented.
-		// If it was Downloading→Failed the hit was confirmed; UpdateSpeculativeDependentsOnCacheHit
-		// already ran so we must not double-decrement.
+		// Capture before overwrite: Testing->Failed = unconfirmed (must decrement speculative);
+		// Downloading→Failed = confirmed (UpdateSpeculativeDependentsOnCacheHit already ran).
 		bool hadCacheHit = (entry.cacheStatus == CacheStatus_Downloading);
 
 		entry.cacheStatus = CacheStatus_Failed;

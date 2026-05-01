@@ -150,12 +150,12 @@ namespace uba
 		{
 			Futex writtenFilesLock;
 			UnorderedMap<StringKey, WrittenFile> writtenFiles;
-			OverflowedWrittenFilesMessage* firstOverflowMessage = nullptr;
 			UnorderedSet<SharedMemoryHandle> sharedMemoryHandles; // Track created memory handles. entries can be transferred to WrittenFiles
 			DirectoryTableOverlay overlay;
 			TString m_tempPath;
 			u32 m_tempPathId = ~0u;
 		};
+		OverflowedWrittenFilesMessage* m_firstOverflowMessage = nullptr;
 
 		u32 m_nativeProcessId = 0;
 		u32 m_nativeProcessExitCode = ~0u;

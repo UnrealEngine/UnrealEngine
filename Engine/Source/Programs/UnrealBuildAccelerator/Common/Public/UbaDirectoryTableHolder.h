@@ -58,15 +58,15 @@ namespace uba
 
 	//protected:
 
-		bool RegisterOverlayCreateOrWrite(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes);
+		bool RegisterOverlayCreateOrWrite(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, StringView symlinkContent = {});
 		bool RegisterOverlayDelete(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath);
 		bool RegisterNonRootedDir(DirectoryTableOverlay& overlay, StringView dirPath); // Will not register parent dirs recursively
 
 		bool PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView filePath, const Function<bool(FileInformation& out, StringKey)>& getFileInformation);
 		bool AddOverlayFile(DirectoryTableOverlay& overlay, StringView filePath);
-		bool WriteOverlayEntry(DirectoryTableOverlay& overlay, StringView filePath, const FileInformation& fileInfo);
-		bool WriteOverlayEntry(DirectoryTableOverlay& overlay, StringKey dirKey, StringView filePath, StringView fileName, const FileInformation& fileInfo, bool populateMainTableParentDir);
-		bool WriteOverlayEntryNoLock(DirectoryTableOverlay& overlay, StringKey dirKey, DirectoryTableOverlay::Dir& dir, StringView fileName, const FileInformation& fileInfo, u32& outFileOffset);
+		bool WriteOverlayEntry(DirectoryTableOverlay& overlay, StringView filePath, const FileInformation& fileInfo, StringView symlinkContent = {});
+		bool WriteOverlayEntry(DirectoryTableOverlay& overlay, StringKey dirKey, StringView filePath, StringView fileName, const FileInformation& fileInfo, bool populateMainTableParentDir, StringView symlinkContent = {});
+		bool WriteOverlayEntryNoLock(DirectoryTableOverlay& overlay, StringKey dirKey, DirectoryTableOverlay::Dir& dir, StringView fileName, const FileInformation& fileInfo, u32& outFileOffset, StringView symlinkContent = {});
 		bool WriteOverlayDirInLookupNoLock(DirectoryTableOverlay& overlay, StringView tempDir);
 		bool WriteOverlayDirectoryEntriesRecursiveNoLock(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath);
 

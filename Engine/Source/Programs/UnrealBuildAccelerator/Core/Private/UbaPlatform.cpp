@@ -12,6 +12,10 @@
 #include <execinfo.h>
 #include <limits.h>
 #include <dlfcn.h>
+#include <signal.h>
+#include <ucontext.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #if PLATFORM_LINUX
 #include <link.h>
 #else
@@ -359,8 +363,7 @@ namespace uba
 #if PLATFORM_WINDOWS
 		out.WriteBool(IsRunningWine());
 
-		// Each record's `end` field is the map key — kept sorted by `end`
-		// so LowerBound(addr) finds the first module whose end > addr.
+		// Sorted by `end`; LowerBound(addr) finds first module whose end > addr.
 		struct ModuleRec { u64 end; u64 start; u64 size; HMODULE handle; u32 index; };
 		Vector<ModuleRec> moduleEndAddresses;
 
@@ -472,8 +475,7 @@ namespace uba
 			}, &moduleEndAddresses);
 		#else
 		{
-			// dyld reports images by start address; derive end-address entries
-			// by sorting-by-start and using each next image's start as prev's end.
+			// dyld reports by start address; derive end via sort-by-start + next-image's-start.
 			Vector<ModuleRec> modules;
 			for (u32 i = 0, e = _dyld_image_count(); i < e; i++)
 			{
@@ -642,9 +644,60 @@ namespace uba
 		SIGSEGV,
 		//SIGTERM 
 	};
-	static void segfault_sigaction(int signal)
+	static void segfault_sigaction(int signal, siginfo_t* info, void* ucontext_v)
 	{
 		const char* desc = signal == SIGSEGV ? "ERROR: Segmentation fault" : "ERROR: Unhandled signal";
+		ucontext_t* uc = (ucontext_t*)ucontext_v;
+		void* rip = uc ? (void*)uc->uc_mcontext.gregs[REG_RIP] : nullptr;
+		void* fault_addr = info ? info->si_addr : nullptr;
+		int tid = (int)syscall(SYS_gettid);
+		int pid = (int)getpid();
+		int sicode = info ? info->si_code : 0;
+
+		// JVM NPE-style faults look the same as real NULL-derefs from si_info; only post-mortem can distinguish.
+		bool skipLog = false;
+
+		// Per-pid file: detoured children may have stderr redirected away by the parent shell.
+		char path[64];
+		int n = snprintf(path, sizeof(path), "/tmp/uba_crash.%d.log", pid);
+		(void)n;
+		int fd = skipLog ? -1 : open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+		if (fd >= 0)
+		{
+			char buf[512];
+			int blen = snprintf(buf, sizeof(buf),
+				"[SIGNAL %d] pid=%d tid=%d rip=%p fault_addr=%p si_code=%d\n",
+				signal, pid, tid, rip, fault_addr, sicode);
+			(void)!write(fd, buf, blen);
+			void* frames[40];
+			int n2 = backtrace(frames, 40);
+			for (int i = 0; i < n2; ++i)
+			{
+				blen = snprintf(buf, sizeof(buf), "  #%d %p\n", i, frames[i]);
+				(void)!write(fd, buf, blen);
+			}
+			// Dump /proc/self/maps so frame addresses can be resolved post-mortem (ASLR makes
+			// raw addresses meaningless). 8 KB cap covers typical layouts.
+			(void)!write(fd, "[maps]\n", 7);
+			int mapsFd = open("/proc/self/maps", O_RDONLY);
+			if (mapsFd >= 0)
+			{
+				char mbuf[1024];
+				ssize_t r;
+				int written = 0;
+				while ((r = read(mapsFd, mbuf, sizeof(mbuf))) > 0 && written < 8192)
+				{
+					(void)!write(fd, mbuf, (size_t)r);
+					written += (int)r;
+				}
+				close(mapsFd);
+			}
+			close(fd);
+		}
+
+		fprintf(stderr, "\n[SIGNAL %d] tid=%d rip=%p fault_addr=%p si_code=%d\n",
+			signal, tid, rip, fault_addr, sicode);
+		fflush(stderr);
 		uba::UbaAssert(desc, "", 0, "", true, -1, &signal, 0);
 	}
 #endif
@@ -657,10 +710,11 @@ namespace uba
 		struct sigaction sa;
 		memset(&sa, 0, sizeof(struct sigaction));
 		sigemptyset(&sa.sa_mask);
-		sa.sa_handler = segfault_sigaction;
-		sa.sa_flags = 0;// SA_SIGINFO;
+		sa.sa_sigaction = segfault_sigaction;
+		sa.sa_flags = SA_SIGINFO;
 		for (auto signal : g_allSignals)
 			sigaction(signal, &sa, NULL);
+
 #endif
 	}
 
@@ -679,6 +733,21 @@ namespace uba
 	}
 	#endif
 
+	#if UBA_USE_MIMALLOC && !PLATFORM_WINDOWS
+	static void uba_mimalloc_error(int err, void* arg)
+	{
+		(void)arg;
+		// Dump backtrace when mimalloc detects an error (double free, OOM, corruption).
+		fprintf(stderr, "[mi-error err=%d] backtrace (resolve with: addr2line -e <bin> <addr>):\n", err);
+		void* frames[32];
+		int n = backtrace(frames, 32);
+		// Async-signal-safe: avoid backtrace_symbols (malloc) — would deadlock during heap corruption.
+		for (int i = 0; i < n; ++i)
+			fprintf(stderr, "  #%d %p\n", i, frames[i]);
+		fflush(stderr);
+	}
+	#endif
+
 	void InitMemory()
 	{
 		#if UBA_USE_MIMALLOC
@@ -686,6 +755,9 @@ namespace uba
 		//mi_option_set(mi_option_eager_commit, 1);
 		//mi_option_set(mi_option_purge_decommits, 0);
 		OodleCore_Plugins_SetAllocators(Oodle_MallocAligned, Oodle_Free);
+		#if !PLATFORM_WINDOWS
+		mi_register_error(uba_mimalloc_error, nullptr);
+		#endif
 		#endif
 	}
 
@@ -806,12 +878,16 @@ namespace uba
 		}
 		else
 		{
-			UBA_ASSERT(s == 1);
+			// Tolerate desync: return empty rather than assert, so a malformed message fails one
+			// process instead of taking down UbaNinja.
+			if (s != 1)
+				return TString();
 			char* temp = new char[stringLength+1];
 			auto g = MakeGuard([temp] { delete[] temp; });
 			temp[stringLength] = 0;
 			OO_SINTa decompLen = OodleLZ_Decompress(data, (OO_SINTa)compressedSize, temp, (OO_SINTa)uncompressedSize);
-			UBA_ASSERT(decompLen == (OO_SINTa)uncompressedSize);(void)decompLen;
+			if (decompLen != (OO_SINTa)uncompressedSize)
+				return TString();
 			return TString(temp, temp + stringLength);
 		}
 	}

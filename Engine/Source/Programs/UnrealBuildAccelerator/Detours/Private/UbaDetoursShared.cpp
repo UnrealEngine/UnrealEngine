@@ -55,11 +55,7 @@ namespace uba
 	u32 g_trackInputsBufPos;
 
 #if UBA_STUB_BUILD
-	// See the comment above the declarations in UbaDetoursShared.h.
-	// Each accessor returns a pointer to the VariableMem storage. The body is
-	// `&g_xxxMem.data` — compiled as a RIP-relative lea against the stub's own
-	// .text-embedded storage, no relocation needed. Callers (via the `g_xxx`
-	// macros in the header) cast the void* to the underlying type.
+	// Storage accessors for the stub g_xxx macros — see UbaDetoursShared.h.
 	void* g_virtualApplicationStorage()     { return g_virtualApplicationMem.data; }
 	void* g_virtualApplicationDirStorage()  { return g_virtualApplicationDirMem.data; }
 	void* g_exeDirStorage()                 { return g_exeDirMem.data; }
@@ -73,6 +69,7 @@ namespace uba
 	void* g_memoryBlockStorage()            { return g_memoryBlockMem.data; }
 	void* g_directoryTableStorage()         { return g_directoryTableMem.data; }
 	void* g_mappedFileTableStorage()        { return g_mappedFileTableMem.data; }
+	void* g_trackInputsLockStorage()        { return g_trackInputsLockMem.data; }
 	#if UBA_DEBUG_LOG_ENABLED
 	void* g_debugLogPathStorage()           { return g_debugLogPathMem.data; }
 	void* g_debugLogMutexStorage()          { return g_debugLogMutexMem.data; }
@@ -115,19 +112,6 @@ namespace uba
 	FileHandle g_debugFile = InvalidFileHandle;
 	void WriteDebug(const void* data, u32 dataLen);
 
-	// Process-global scratch buffer used to format each DEBUG_LOG line.  Was
-	// previously per-thread (thread_local t_a / t_b / t_b_size / t_logScopeCount)
-	// but TLS can't be accessed from goroutine OS threads that lack a glibc TCB.
-	// Serialising all log formatting through one mutex (g_debugLogMutex, declared
-	// via VARIABLE_MEM alongside the other shared globals above) is fine — debug
-	// logging is already the slow path, and perfectly-coherent per-thread line
-	// grouping is a convenience, not a correctness requirement. Going through
-	// VARIABLE_MEM + explicit Create() in InitSharedVariables() (rather than a
-	// plain `static Futex`) keeps the init timing deterministic across normal,
-	// LD_PRELOAD, and freestanding-stub builds; the stub has no .init_array to
-	// run ReaderWriterLock's ctor.
-	static char       g_debugLogBuf[LogBufSize];
-
 	void GetPrefixExtra(StringBufferBase& out)
 	{
 		#if 0
@@ -164,14 +148,16 @@ namespace uba
 		StringBuffer<128> extra;
 		GetPrefixExtra(extra);
 
-		SCOPED_FUTEX(g_debugLogMutex, lock);
+		// Stack-local + single write — signal-safe, no global lock (avoids deadlock if a signal
+		// handler reentrantly calls a libUbaDetours wrapper that logs).
+		char buf[LogBufSize];
 		#if PLATFORM_WINDOWS
-		int res__ = sprintf_s(g_debugLogBuf, LogBufSize, "%s %S   %S", prefix, extra.data, line.data);
+		int res__ = sprintf_s(buf, LogBufSize, "%s %S   %S", prefix, extra.data, line.data);
 		#else
-		int res__ = snprintf(g_debugLogBuf, LogBufSize, "%s %s   %s", prefix, extra.data, line.data);
+		int res__ = snprintf(buf, LogBufSize, "%s %s   %s", prefix, extra.data, line.data);
 		#endif
 		if (res__ > 0)
-			WriteDebug(g_debugLogBuf, (u32)res__);
+			WriteDebug(buf, (u32)res__);
 
 		#if PLATFORM_MAC
 		uselocale(oldLocale);
@@ -190,20 +176,18 @@ namespace uba
 		}
 		line.Append(TCV("\n"));
 
-		SCOPED_FUTEX(g_debugLogMutex, lock);
+		// Stack-local + single write — signal-safe. See WriteDebugLogWithPrefix.
 		#if PLATFORM_WINDOWS
-		int res__ = sprintf_s(g_debugLogBuf, LogBufSize, "%S", line.data);
+		char buf[LogBufSize];
+		int res__ = sprintf_s(buf, LogBufSize, "%S", line.data);
 		if (res__ > 0)
-			WriteDebug(g_debugLogBuf, (u32)res__);
+			WriteDebug(buf, (u32)res__);
 		#else
 		WriteDebug(line.data, line.count);
 		#endif
 	}
 
-	// LogScope used to group multi-line output per thread.  With the global
-	// buffer we no longer need reentrant counting or a deferred flush — each
-	// WriteDebugLog* call writes its line immediately under the mutex.  Kept
-	// as empty stubs so existing call sites compile unchanged.
+	// LogScope is now empty stubs — each WriteDebugLog* call writes its line immediately.
 	LogScope::LogScope() {}
 	LogScope::~LogScope() {}
 	void LogScope::Flush() {}
@@ -213,24 +197,10 @@ namespace uba
 	bool g_validateFileAccess = false;
 #endif
 
-	// ─────────────────────────────────────────────────────────────────────────
-	// TLS-free per-thread disallow-detour depth.
-	//
-	// Previously `thread_local u32 t_disallowDetour`.  Removed because goroutine
-	// OS threads created by Go's newosproc() via raw clone() lack a glibc TCB
-	// (the FS segment base points at Go's M struct instead of a thread-control
-	// block), so any access through __tls_get_addr crashes.  The replacement
-	// keeps a fixed-size open-addressed array keyed by the current OS thread id,
-	// obtained via GetCurrentThreadId (Windows) or a raw SYS_gettid / mach call
-	// (Posix) — neither touches TLS.
-	//
-	// Slot count is generous enough to cover the real concurrent-thread count of
-	// the detoured tools we see in practice (cl/clang/lld/msbuild hit single
-	// digits; esbuild/go builds ~GOMAXPROCS).  If ever exceeded we silently drop
-	// the increment — that just means we fail to suppress a reentrant detour on
-	// the overflowing thread, which is a latent deadlock risk, so sizing is
-	// meant to be comfortably above any plausible workload.
-	// ─────────────────────────────────────────────────────────────────────────
+	// TLS-free per-thread disallow-detour depth. Goroutine OS threads from raw clone() lack a glibc
+	// TCB (FS base points at Go's M struct), so __tls_get_addr crashes on them. Use an open-addressed
+	// array keyed by OS tid via raw SYS_gettid / GetCurrentThreadId / mach (no TLS access). Overflow
+	// silently drops; sized well above any plausible concurrent-thread count.
 
 	static constexpr u32 kDisallowSlots = 256;
 
@@ -260,8 +230,7 @@ namespace uba
 		#endif
 	}
 
-	// Locate the slot for `tid`.  For increment we grab an empty slot (CAS) if
-	// none matches.  For decrement we must find an existing match (or ignore).
+	// Locate the slot for `tid`. allowAcquire=true grabs an empty slot via CAS if none matches.
 	static DisallowSlot* FindOrAcquireSlot(u64 tid, bool allowAcquire)
 	{
 		// Splitmix-style mix to spread poorly-distributed tid values.
@@ -307,9 +276,7 @@ namespace uba
 		u64 tid = GetOsThreadIdNoTls();
 		if (DisallowSlot* s = FindOrAcquireSlot(tid, /*allowAcquire*/ false))
 		{
-			// Release the slot when depth hits zero so the array does not
-			// accumulate dead threads (notable when the process churns many
-			// short-lived OS threads, e.g. Go's goroutine workers).
+			// Release slot at depth 0 so the array doesn't accumulate dead threads.
 			u32 prev = s->depth.fetch_sub(1, std::memory_order_acq_rel);
 			if (prev == 1)
 				s->tid.store(0, std::memory_order_release);
@@ -319,15 +286,6 @@ namespace uba
 	SuppressDetourScope::SuppressDetourScope()  { DisallowDetourIncrement(); }
 	SuppressDetourScope::~SuppressDetourScope() { DisallowDetourDecrement(); }
 
-#if !UBA_STUB_BUILD
-	// Everything below — TrackInput(), FixPath(), VFS/virtualisation, LogHeader,
-	// Rpc_WriteLog/Rpc_ResolveCallstack, Shared_WriteConsole/Shared_GetFileAttributes,
-	// TakeLockForRpc — is either on a dead path for the stub or drags symbols the
-	// freestanding build cannot resolve (Sleep, vsnprintf, operator new, FixPath2,
-	// CouldBeCompressedFile, Rpc_GetEntryInformation, g_systemTemp/g_virtualWorkingDir
-	// StringBuffer storage, etc.). The stub's only remaining dependency on this file
-	// is InitSharedVariables() + DisallowDetour* + the FatalError stub already
-	// provided in UbaStaticStubCore.cpp.
 	void InitTrackInput()
 	{
 		g_trackInputsMem = (u8*)g_memoryBlock.Allocate(TrackInputsMemCapacity, 1, TC("TrackInputs"));
@@ -492,6 +450,7 @@ namespace uba
 		return false;
 	}
 
+#if !UBA_STUB_BUILD
 	void LogHeader(StringView cmdLine)
 	{
 		#if UBA_DEBUG_LOG_ENABLED
@@ -677,8 +636,9 @@ namespace uba
 	void Shared_WriteConsole(const wchar_t* chars, u32 charCount, bool isError) { Shared_WriteConsoleT(chars, charCount, isError); }
 	#endif
 
+#endif // !UBA_STUB_BUILD
 
-	const tchar* Shared_GetFileAttributes(FileAttributes& outAttr, StringView fileName, bool checkIfDir)
+	const tchar* Shared_GetFileAttributes(FileAttributes& outAttr, StringView fileName, bool followSymlink, bool checkIfDir)
 	{
 		memset(&outAttr, 0, sizeof(FileAttributes));
 
@@ -710,7 +670,7 @@ namespace uba
 		// .. in msvc's case it doesn't matter much because these tables are already up to date when msvc use CreateFile.
 		// .. clang otoh is using CreateFile with tooons of different paths trying to open files.. in remote worker case this becomes super expensive
 		DirectoryTable::EntryInformation info;
-		if (!Rpc_GetEntryInformation(info, fileNameKey, fileName, checkIfDir))
+		if (!Rpc_GetEntryInformation(info, fileNameKey, fileName, checkIfDir, followSymlink))
 		{
 			outAttr.exists = false;
 			outAttr.lastError = ErrorFileNotFound;
@@ -754,10 +714,14 @@ namespace uba
 		outAttr.data.st_dev = info.volumeSerial;
 		outAttr.data.st_ino = info.fileIndex;
 		outAttr.data.st_size = fileSize;
+#if !UBA_STUB_BUILD
+		// getuid/getgid are libc; freestanding stub uses 0/0 (some tools like
+		// git read these but the stub workload doesn't include them).
 		static auto uid = getuid();
 		static auto gid = getgid();
-		outAttr.data.st_uid = uid; // needed by git
-		outAttr.data.st_gid = gid; // needed by git
+		outAttr.data.st_uid = uid;
+		outAttr.data.st_gid = gid;
+#endif
 #endif
 
 #if 0//UBA_DEBUG_VALIDATE
@@ -792,5 +756,4 @@ namespace uba
 #endif
 		return fileName.data;
 	}
-#endif // !UBA_STUB_BUILD
 }

@@ -287,7 +287,7 @@ namespace uba
 		}
 	}
 
-	bool DirectoryTableHolder::RegisterOverlayCreateOrWrite(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes)
+	bool DirectoryTableHolder::RegisterOverlayCreateOrWrite(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, StringView symlinkContent)
 	{
 		UBA_ASSERTF(attributes != 0, TC("Registering file %.*s with 0 attributes"), filePath.count, filePath.data);
 		FileInformation info;
@@ -296,7 +296,7 @@ namespace uba
 		info.volumeSerialNumber = 1;
 		info.size = fileSize;
 		info.lastWriteTime = lastWriteTime;
-		return WriteOverlayEntry(overlay, filePath, info);
+		return WriteOverlayEntry(overlay, filePath, info, symlinkContent);
 	}
 
 	bool DirectoryTableHolder::RegisterOverlayDelete(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath)
@@ -345,14 +345,14 @@ namespace uba
 		return WriteOverlayEntry(overlay, filePath, fi);
 	}
 
-	bool DirectoryTableHolder::WriteOverlayEntry(DirectoryTableOverlay& overlay, StringView filePath, const FileInformation& fileInfo)
+	bool DirectoryTableHolder::WriteOverlayEntry(DirectoryTableOverlay& overlay, StringView filePath, const FileInformation& fileInfo, StringView symlinkContent)
 	{
 		StringKey dirKey;
 		StringView fileName;
 		StringBuffer<> fixedFilePath;
 		StringKeyHasher hasher;
 		StringKey filePathKey = GetKeyAndFixedName2(fixedFilePath, hasher, filePath, &dirKey, &fileName);
-		if (!WriteOverlayEntry(overlay, dirKey, fixedFilePath, fileName, fileInfo, !m_runningRemote))
+		if (!WriteOverlayEntry(overlay, dirKey, fixedFilePath, fileName, fileInfo, !m_runningRemote, symlinkContent))
 			return false;
 		if (IsDirectory(fileInfo.attributes))
 		{
@@ -362,7 +362,7 @@ namespace uba
 		return true;
 	}
 
-	bool DirectoryTableHolder::WriteOverlayEntry(DirectoryTableOverlay& overlay, StringKey dirKey, StringView filePath, StringView fileName, const FileInformation& fileInfo, bool populateMainTableParentDir)
+	bool DirectoryTableHolder::WriteOverlayEntry(DirectoryTableOverlay& overlay, StringKey dirKey, StringView filePath, StringView fileName, const FileInformation& fileInfo, bool populateMainTableParentDir, StringView symlinkContent)
 	{
 		SCOPED_WRITE_LOCK(overlay.lock, lock);
 
@@ -388,10 +388,10 @@ namespace uba
 		}
 
 		auto& fileOffset = dir.files[CaseInsensitiveFs ? ToStringKeyLower(fileName) : ToStringKey(fileName)];
-		return WriteOverlayEntryNoLock(overlay, dirKey, dir, fileName, fileInfo, fileOffset);
+		return WriteOverlayEntryNoLock(overlay, dirKey, dir, fileName, fileInfo, fileOffset, symlinkContent);
 	}
 
-	bool DirectoryTableHolder::WriteOverlayEntryNoLock(DirectoryTableOverlay& overlay, StringKey dirKey, DirectoryTableOverlay::Dir& dir, StringView fileName, const FileInformation& fileInfo, u32& outFileOffset)
+	bool DirectoryTableHolder::WriteOverlayEntryNoLock(DirectoryTableOverlay& overlay, StringKey dirKey, DirectoryTableOverlay::Dir& dir, StringView fileName, const FileInformation& fileInfo, u32& outFileOffset, StringView symlinkContent)
 	{
 		u8 temp[256];
 		BinaryWriter writer(temp, 0, sizeof(temp));
@@ -409,8 +409,19 @@ namespace uba
 		writer.WriteFileAttributes(fileInfo.attributes);
 		writer.WriteVolumeSerial(fileInfo.volumeSerialNumber);
 		writer.WriteFileIndex(fileInfo.index);
+		
+		#if UBA_SUPPORT_SYMLINKS
+		if (symlinkContent.count)
+		{
+			UBA_ASSERT(IsSymlink(fileInfo.attributes));
+			writer.WriteString(symlinkContent);
+			UBA_ASSERT(symlinkContent.count == fileInfo.size);
+		}
+		#endif
+
 		writer.WriteFileTime(fileInfo.lastWriteTime);
 		writer.WriteFileSize(fileInfo.size);
+		
 		u64 written = writer.GetPosition();
 		if (!EnsureOverlayMemory(overlay, written + 8))
 			return false;
@@ -472,6 +483,22 @@ namespace uba
 		auto res = dir.files.try_emplace(filePathKey);
 		if (!res.second)
 			return true;
+
+		// If the main table already has this ancestor (with real on-disk st_dev/st_ino),
+		// don't override it with a synthesized overlay entry — GNU rm's fts_read aborts
+		// when (st_dev, st_ino) differs between fstatat and a later fstat for the same path.
+		{
+			auto& mainTable = m_directoryTable;
+			SCOPED_READ_LOCK(mainTable.m_lookupLock, mainLookupLock);
+			auto parentIt = mainTable.m_lookup.find(dirKey);
+			if (parentIt != mainTable.m_lookup.end())
+			{
+				DirectoryTable::Directory& mainParent = parentIt->second;
+				SCOPED_READ_LOCK(mainParent.lock, parentLock);
+				if (mainParent.files.find(filePathKey) != mainParent.files.end())
+					return true;
+			}
+		}
 
 		FileInformation fi;
 		fi.attributes = DefaultDirAttributes();
@@ -601,6 +628,10 @@ namespace uba
 			reader.ReadVolumeSerial();
 			u64 oldFileIndex = reader.ReadFileIndex();(void)oldFileIndex;
 
+			#if UBA_SUPPORT_SYMLINKS
+			UBA_ASSERT(!IsSymlink(oldAttr));
+			#endif
+
 			u64 oldLastWriteTime = reader.ReadFileTime();
 			if (lastWriteTime == oldLastWriteTime)
 			{
@@ -640,11 +671,26 @@ namespace uba
 			writer.WriteFileAttributes(attributes);
 			writer.WriteVolumeSerial(volumeIndex);
 			writer.WriteFileIndex(fileIndex);
+
+			#if UBA_SUPPORT_SYMLINKS
+			if (IsSymlink(attributes))
+			{
+				UBA_ASSERT(!isDirectory);
+				UBA_ASSERT(shouldWriteToDisk);
+				char link[512];
+				int res = readlink(filePath.CheckTerminated(), link, sizeof(link));
+				UBA_ASSERT(res != -1 && res != sizeof(link));
+				writer.WriteString(link);
+				fileSize = res;
+			}
+			#endif
+
 			if (!isDirectory)
 			{
 				writer.WriteFileTime(lastWriteTime);
 				writer.WriteFileSize(fileSize);
 			}
+
 			written = writer.GetPosition();
 		}
 
@@ -802,7 +848,7 @@ namespace uba
 			break;
 		}
 
-		if (IsWindows && rit <= dirPath.data) // There are no path separators left, this is the drive
+		if (rit <= dirPath.data) // No path separator found within dirPath
 		{
 			dirPath.count = 0;
 			return;
@@ -904,9 +950,9 @@ namespace uba
 
 					memoryWriter.WriteString(e.name, e.nameLen);
 
-#if UBA_DEBUG_TRACK_DIR
+					#if UBA_DEBUG_TRACK_DIR
 					m_debugLogger->Info(TC("    %s (Size: %llu, Attr: %u, Key: %s, Id: %llu)"), e.name, e.size, e.attributes, KeyToString(fileKey).data, e.id);
-#endif
+					#endif
 
 					u64 id = e.id;
 					if (id == 0xffffffffffffffffllu) // When using projfs we might not have the file yet and in that case we need to make this up.
@@ -915,6 +961,19 @@ namespace uba
 					memoryWriter.WriteFileAttributes(e.attributes);
 					memoryWriter.WriteVolumeSerial(e.volumeSerial == volumeSerial ? volumeSerialIndex : m_volumeCache.GetSerialIndex(e.volumeSerial));
 					memoryWriter.WriteFileIndex(id);
+
+					#if UBA_SUPPORT_SYMLINKS
+					if (IsSymlink(e.attributes))
+					{
+						fileNameForHash.Clear().Append(dirPath).EnsureEndsWithSlash().Append(e.name, e.nameLen);
+						UBA_ASSERTF(!IsDirectory(e.attributes), TC("%s can't be both symlink and directory"), fileNameForHash.data);
+						char link[512];
+						int res2 = readlink(fileNameForHash.data, link, sizeof(link));
+						UBA_ASSERT(e.size == res2);
+						memoryWriter.WriteString(StringView(link, res2));
+					}
+					#endif
+
 					if (!IsDirectory(e.attributes))
 					{
 						memoryWriter.WriteFileTime(e.lastWritten);
@@ -938,19 +997,33 @@ namespace uba
 						dirAttributes = e.attributes;
 						fileIndex = e.id;
 					});
-				if (!res)
-				{
-#if UBA_DEBUG_TRACK_DIR
-					m_debugLogger->Info(TC("    FAILED (not existing?)"));
-#endif
-					return false;
-				}
+
+			if (!res)
+			{
+				#if UBA_DEBUG_TRACK_DIR
+				m_debugLogger->Info(TC("    FAILED (not existing?)"));
+				#endif
+				return false;
+			}
+
+			// With symlinks we must only populate real paths — a swapped symlink would make a whole subtree wrong.
+			#if UBA_SUPPORT_SYMLINKS
+			if constexpr (IsDebug)
+			{
+				m_logger.Error("CHECKING PATH %.*s", dirPath.count, dirPath.data);
+				char real[512];
+				StringBuffer<> terminated(dirPath);
+				char* r = realpath(terminated.data, real);
+				UBA_ASSERT(r);
+				UBA_ASSERTF(terminated.Equals(real), TC("Traversing non-real dir path (path: %s  real: %s"), terminated.data, real);
+			}
+			#endif
 		}
 		else
 		{
-#if UBA_DEBUG_TRACK_DIR
+			#if UBA_DEBUG_TRACK_DIR
 			m_debugLogger->Info(TC("    FORCED EMPTY"));
-#endif
+			#endif
 
 			dirAttributes = DefaultDirAttributes();
 		}

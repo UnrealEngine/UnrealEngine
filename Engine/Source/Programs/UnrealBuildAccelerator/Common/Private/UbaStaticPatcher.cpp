@@ -14,9 +14,7 @@
 
 namespace uba
 {
-	// ELF64 little-endian layout constants — enough to patch x86_64 binaries
-	// without pulling in <elf.h>, which isn't portable across our host
-	// platforms.
+	// ELF64 little-endian layout constants — enough to patch x86_64 binaries without <elf.h>.
 	namespace ElfX64
 	{
 		constexpr u8  ElfMagic[4]    = { 0x7F, 'E', 'L', 'F' };
@@ -81,34 +79,29 @@ namespace uba
 		//   u64 p_align
 	}
 
-	// Sentinel placed inside UbaStaticStub.S that the patcher
-	// rewrites to the target's original e_entry at injection time.
-	// Must match the one in the stub source.
+	// Sentinel rewritten by the patcher to the target's original e_entry. Must match UbaStaticStub.S.
 	constexpr u64 StubOriginalEntrySentinel = 0xDEADBEEFCAFEBABEULL;
 
-	// 16-byte sentinel pair the patcher replaces in the stub blob to bake
-	// in the VA of internal/runtime/syscall.Syscall6. The first word is
-	// rewritten with the real address; the second is a magic guard that
-	// disambiguates the actual variable from incidental 8-byte matches
-	// (e.g. compile-time comparison immediates).
+	// 16-byte sentinel pair baked with VA of internal/runtime/syscall.Syscall6. The Guard
+	// disambiguates real slots from incidental 8-byte matches (compile-time comparison immediates).
 	constexpr u64 StubSyscall6Sentinel = 0xDEADBEEFC0FFEE00ULL;
 	constexpr u64 StubSyscall6Guard    = 0xFEEDFACE12345678ULL;
 
-	// Second sentinel pair — for the Go runtime's direct exit_group entry.
-	// `runtime.exit.abi0` is the low-level stub the Go scheduler calls when
-	// a program finishes (it issues SYS_exit_group via an inline SYSCALL,
-	// bypassing `internal/runtime/syscall.Syscall6`). Hooking it lets the
-	// stub send MessageType_Exit before the kernel tears the process down.
+	// Sentinel pair for runtime.exit.abi0 — Go's low-level exit_group stub. Hooking it lets us
+	// send MessageType_Exit before the kernel tears the process down.
 	constexpr u64 StubExitSentinel     = 0xDEADBEEFEEEEE500ULL;
 	constexpr u64 StubExitGuard        = 0xCAFEBABE87654321ULL;
 
-	// Names of the Go symbols we look up.
+	// Sentinel pair for syscall.rawVforkSyscall.abi0. We redirect to plain SYS_fork so child's
+	// chdir can't poison the parent's vwd via shared memory.
+	constexpr u64 StubVforkSentinel    = 0xDEADBEEF7AC0FFEEULL;
+	constexpr u64 StubVforkGuard       = 0xBADCAFE0BADCAFE1ULL;
+
 	constexpr const char Syscall6SymbolName[] = "internal/runtime/syscall.Syscall6";
 	constexpr const char ExitSymbolName[]     = "runtime.exit.abi0";
+	constexpr const char VforkSymbolName[]    = "syscall.rawVforkSyscall.abi0";
 
-	// Offset of uba_detour_init within the stub blob. Guaranteed to be 0
-	// by the stub layout (single .text function, placed first). If that
-	// assumption changes, regenerate the blob and update this.
+	// Offset of uba_detour_init within the stub blob. Guaranteed 0 by stub layout (placed first).
 	constexpr u64 StubInitOffset = 0;
 
 	namespace
@@ -124,9 +117,7 @@ namespace uba
 			memcpy(data + offset, &value, sizeof(T));
 		}
 
-		// Read entire file via FileAccessor memory-map into a plain buffer.
-		// We need to grow the buffer with appended data, so we can't work
-		// directly against the mmap — copy it out.
+		// Copy entire file into a buffer (we append to it later, so can't work against mmap).
 		bool ReadAll(Logger& logger, StringView path, Vector<u8>& out)
 		{
 			FileAccessor fa(logger, path.CheckTerminated());
@@ -147,8 +138,7 @@ namespace uba
 			return fa.Close();
 		}
 
-		// Locator for the SHT_SYMTAB section + its linked strtab. Returns
-		// false if the binary has no symtab (e.g. stripped musl statics).
+		// SHT_SYMTAB + linked strtab locator. False if no symtab (e.g. stripped musl statics).
 		struct SymtabInfo
 		{
 			u64         symtabOff;
@@ -214,15 +204,12 @@ namespace uba
 			return true;
 		}
 
-		// Information returned for a matched symbol.
 		struct SymbolHit
 		{
 			u64 value;        // st_value (virtual address)
 			u8  info;         // st_info (bind << 4 | type)
 		};
 
-		// Walks SHT_SYMTAB looking for the symbol whose name matches `name`.
-		// Returns true if found (filling `out`), false otherwise.
 		bool FindSymbol(const u8* image, u64 imageSize, const char* name, SymbolHit& out)
 		{
 			using namespace ElfX64;
@@ -257,18 +244,13 @@ namespace uba
 			return false;
 		}
 
-		// Thin wrapper kept for the existing Go-static call sites.
 		u64 FindSymbolValue(const u8* image, u64 imageSize, const char* name)
 		{
 			SymbolHit hit{};
 			return FindSymbol(image, imageSize, name, hit) ? hit.value : 0;
 		}
 
-		// Translate a virtual address into the file offset within the same
-		// ELF, by walking PT_LOAD segments. Returns ~0ULL if no segment
-		// covers `vaddr`. Required for converting a libc-wrapper VA (from
-		// st_value) into a byte position inside the in-memory image[]
-		// where we actually write the JMP.
+		// Translate VA to file offset by walking PT_LOAD segments. ~0ULL if no segment covers vaddr.
 		u64 VaddrToFileOffset(const u8* image, u64 imageSize, u64 vaddr)
 		{
 			using namespace ElfX64;
@@ -301,20 +283,8 @@ namespace uba
 			return ~0ULL;
 		}
 
-		// MVP libc symbol set: each row is a logical "what we want to hook"
-		// (handler-table entry name) plus an ordered list of libc-side
-		// alias names to try in priority order. Glibc emits multiple aliases
-		// at the same address; patching the first match is sufficient.
-		//
-		// Resolution priority (qemu-agent §7.3 / risk register §3 in the
-		// implementation plan):
-		//   - Prefer the public POSIX-style cancellable name (`__libc_*`)
-		//     because it's the one the linker most often resolves callers
-		//     to (it's a strong T symbol, vs. the un-prefixed weak alias).
-		//   - Then try the un-prefixed `__name` form (`__open`, `__mmap`).
-		//   - Then the version-tagged variants (`__fxstat64`, `__mmap64`).
-		//   - Glibc internal `__GI_*` aliases share addresses with the
-		//     above and are skipped — patching one VA covers them all.
+		// MVP libc alias table. Glibc emits multiple aliases at the same VA — first match wins.
+		// Priority: public __libc_* (strong T) → __name → version-tagged. __GI_* share VAs with the above.
 		struct GlibcAliasRow
 		{
 			const char* tableName;          // matches GlibcHandlerEntry::name
@@ -332,17 +302,11 @@ namespace uba
 			{ "fxstat",     { "__fxstat",     "__fxstat64",                       nullptr } },
 			{ "mmap",       { "__mmap",       "__mmap64",                         nullptr } },
 			{ "access",     { "__access",                                         nullptr } },
-			// Exit hook — try _exit first (the libc-side terminator that
-			// crt0/exit/__libc_exit eventually call); _Exit is the C99
-			// alias and resolves to the same address in glibc; __exit is
-			// the older internal name.
+			// _exit/_Exit/__exit all resolve to the same address in glibc.
 			{ "exit",       { "_exit", "_Exit", "__exit",                         nullptr } },
 
 			// --- Abort-on-reach rows (patching only; not counted by detection) ---
-			// Glibc exposes legacy (__xstat/__lxstat/__fxstatat with an
-			// initial _STAT_VER arg) and modern (stat/lstat/fstatat direct)
-			// variants. Both first-byte-safe (mov prologue). Hooking any
-			// present alias is enough; the handler aborts either way.
+			// Glibc exposes legacy (__xstat/__lxstat/__fxstatat) + modern (stat/lstat/fstatat) variants.
 			{ "stat",       { "__xstat",      "__xstat64",    "stat",   "stat64",   nullptr } },
 			{ "lstat",      { "__lxstat",     "__lxstat64",   "lstat",  "lstat64",  nullptr } },
 			{ "fstatat",    { "__fxstatat",   "__fxstatat64", "fstatat","newfstatat", nullptr } },
@@ -383,13 +347,10 @@ namespace uba
 			{ "fchdir",     { "__fchdir",     "fchdir",                             nullptr } },
 		};
 		constexpr u32 kGlibcAliasRowCount = sizeof(kGlibcAliasTable) / sizeof(kGlibcAliasTable[0]);
-		// Only the MVP-set rows count toward the "≥5 present" threshold in
-		// IsGlibcStaticBinary. Later rows (exit + aborts) are installed only
-		// when present in the target but must not over-match detection.
+		// Only MVP-set rows count toward IsGlibcStaticBinary's "≥5 present" threshold.
 		constexpr u32 kGlibcDetectionRowCount = 9;
 
-		// Resolve any of `row.aliases` to a (vaddr, st_info) hit. Returns
-		// true on first hit; aliases earlier in the list win.
+		// Resolve any of `row.aliases` to a hit (earlier aliases win).
 		bool ResolveGlibcAlias(const u8* image, u64 imageSize, const GlibcAliasRow& row, SymbolHit& outHit, const char*& outName)
 		{
 			for (u32 i = 0; row.aliases[i]; ++i)
@@ -403,8 +364,7 @@ namespace uba
 			return false;
 		}
 
-		// Returns true if `info` describes a STT_FUNC symbol with global or
-		// weak binding — the eligibility test for our hooks.
+		// True if `info` describes STT_FUNC with global/weak binding (our hook eligibility test).
 		inline bool IsHookableFunc(u8 info)
 		{
 			using namespace ElfX64;
@@ -413,24 +373,14 @@ namespace uba
 			return type == SttFunc && (bind == StbGlobal || bind == StbWeak);
 		}
 
-		// Defensive check: reject any candidate wrapper whose first byte is
-		// the start of a SYSCALL (`0x0F 0x05`) or a control-flow construct
-		// we know we can't safely overwrite (`0xCC` int3, `0xC3` ret,
-		// `0xE9`/`0xEB` already-relative jump, `0xFF` indirect, RIP-relative
-		// reads with a 7-byte form starting `0x83 0x3D`/`0x80 0x3D`/etc. are
-		// fine because we destroy them outright — direct-replace).
-		// Specifically rejected here: only the SYSCALL prefix, since the
-		// 5-byte JMP we install would silently consume it. Everything else
-		// is intentionally allowed (the wrapper body is dead after patch).
+		// Reject only SYSCALL prefix (0x0F 0x05) — our 5-byte JMP would silently consume it.
+		// Everything else is fine since the wrapper body is dead after patch (direct-replace).
 		inline bool IsFirstByteSafeForJmpRel32(const u8* p)
 		{
 			return !(p[0] == 0x0F && p[1] == 0x05);
 		}
 
-		// Locate the GlibcHandlerTable inside the embedded blob by scanning
-		// for kGlibcHandlerTableMagic (defined in
-		// DetoursStatic/UbaGlibcHandlers.h) at u64 alignment. Returns the
-		// blob-relative offset of the magic, or ~0ULL if not found.
+		// Locate the GlibcHandlerTable in the blob by scanning for the magic at u64 alignment.
 		// Kept in sync with Build.sh — same magic, same scan.
 		constexpr u64 kGlibcHandlerTableMagic = 0x5448424C47414255ULL;
 
@@ -446,16 +396,9 @@ namespace uba
 			return ~0ULL;
 		}
 
-		// On-disk shape of GlibcHandlerEntry (32 bytes): char name[24],
-		// u32 offset, u32 kind.  Kind selects what the patcher does with
-		// `offset`/`name`:
-		//   HandlerHook (0): write a 5-byte JMP rel32 at the libc
-		//     wrapper named via kGlibcAliasTable[].tableName == name,
-		//     pointing to blob+offset.
-		//   ImportSlot  (1): resolve the target symbol whose name
-		//     matches `name` exactly, and stamp its 8-byte VA into
-		//     blob[offset..offset+8).  Used so the stub can call back
-		//     into the target's libc (e.g. __errno_location).
+		// GlibcHandlerEntry on-disk shape (32 bytes): char name[24], u32 offset, u32 kind.
+		// Kind=HandlerHook (0): JMP rel32 at libc wrapper → blob+offset.
+		// Kind=ImportSlot  (1): stamp target symbol's 8-byte VA into blob[offset..offset+8).
 		constexpr u64 kGlibcEntryNameLen = 24;
 		constexpr u64 kGlibcEntrySize    = 32;
 		constexpr u64 kGlibcEntryOffOff  = 24;   // offset field within entry
@@ -467,11 +410,7 @@ namespace uba
 
 	namespace
 	{
-		// The "ELF64 little-endian, x86-64, no PT_INTERP" pre-filter shared
-		// by the per-flavour predicates (IsGoStaticBinary,
-		// IsGlibcStaticBinary). Operates on an already-opened image to
-		// avoid re-reading the file. Returns false on any structural
-		// failure or for dynamic ELFs.
+		// "ELF64 LE, x86-64, no PT_INTERP" pre-filter shared by IsGoStaticBinary / IsGlibcStaticBinary.
 		bool IsBareElf64StaticImage(const u8* data, u64 size)
 		{
 			using namespace ElfX64;
@@ -509,11 +448,7 @@ namespace uba
 		}
 	}
 
-	// Internal helpers — no longer exposed in the public header. Call
-	// sites use the unified RequiresPatching / PatchBinary entry points
-	// defined at the bottom of this file. These remain at namespace
-	// scope (rather than getting moved into an anonymous namespace) to
-	// keep the diff small and the existing implementations in place.
+	// Internal helpers — call sites use RequiresPatching / PatchBinary at the bottom of this file.
 	bool IsGoStaticBinary(Logger& logger, StringView path, const u8* inputData, u32 inputSize);
 	bool IsGlibcStaticBinary(Logger& logger, StringView path, const u8* inputData, u32 inputSize);
 	bool PatchGoStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, StringView stubBlobPath);
@@ -524,18 +459,13 @@ namespace uba
 		if (!IsBareElf64StaticImage(inputData, inputSize))
 			return false;
 
-		// Go-static binaries always export internal/runtime/syscall.Syscall6.
-		// We don't require it to be FUNC/GLOBAL — the Go linker emits it as
-		// a STT_FUNC global today, but matching by name is enough; the
-		// existing patcher just reads its st_value either way.
+		// Go-static binaries always export internal/runtime/syscall.Syscall6 — match by name only.
 		return FindSymbolValue(inputData, inputSize, Syscall6SymbolName) != 0;
 	}
 
 	namespace
 	{
-		// Result of the shared blob-injection step: the assembled output
-		// image plus the layout details every flavour-specific patcher
-		// needs (blob base VA / file offset, original e_entry).
+		// Result of shared blob-injection step: assembled output image + per-flavour layout details.
 		struct InjectedStub
 		{
 			Vector<u8> out;             // assembled output ELF
@@ -546,11 +476,8 @@ namespace uba
 			u64        blobSize;        // blob.size() — convenience for callers
 		};
 
-		// Inject the stub blob into a static ELF: pad to page, append new
-		// PHDR table + blob, set up the new PT_LOAD, rewrite the
-		// original-entry sentinel, and update e_entry/e_phoff/e_phnum.
-		// Does NOT write the file; callers may further patch the blob and
-		// the image (e.g. with libc-wrapper JMPs) before WriteAll().
+		// Inject stub blob into a static ELF: pad to page, append PHDR table + blob, new PT_LOAD,
+		// rewrite original-entry sentinel, update e_entry/e_phoff/e_phnum. Does NOT write the file.
 		bool InjectStubBlob(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView stubBlobPath, InjectedStub& out)
 		{
 			using namespace ElfX64;
@@ -640,19 +567,10 @@ namespace uba
 			u64 blobVaddr          = newVaddr   + newPhdrTableSize;
 
 			u64 segFilesz          = newPhdrTableSize + blob.size();
-			// segMemsz > segFilesz makes the kernel zero-fill the trailing
-			// pages as BSS-style memory.  The stub's compile-time .got /
-			// .tbss / .relro_padding sections live at vaddrs JUST PAST the
-			// blob's .text bytes (the linker script doesn't catch them, so
-			// they're not in the extracted blob).  When TLS-aware code
-			// (e.g. ParkingLot's contended slow path) reads through a GOT
-			// entry, the load lands on those trailing pages.  Without the
-			// BSS extension the load hits unmapped memory and SIGSEGVs;
-			// with it, the load returns 0 — which keeps the worst-case
-			// from being a hard crash.  See
-			// `Claude/memory/phase3_qemu_segv_followup.md` (option C) for
-			// the fuller context and the long-term fix (option A: drop TLS
-			// from the stub blob entirely).
+			// segMemsz > segFilesz makes the kernel zero-fill trailing pages. The stub's .got /
+			// .tbss / .relro_padding live just past the blob's .text bytes (linker script doesn't
+			// catch them); without BSS extension, GOT loads from TLS-aware code SIGSEGV — with it,
+			// they return 0.
 			u64 segMemsz           = AlignUp(segFilesz + 32 * 1024, Page);
 
 			u64 finalSize = newFileOff + newPhdrTableSize + blob.size();
@@ -663,10 +581,7 @@ namespace uba
 			memcpy(newPhdrs, image.data() + ePhoff, u64(ePhnum) * PhdrEntSize);
 			u8* newEntryPtr = newPhdrs + u64(ePhnum) * PhdrEntSize;
 			WriteLE<u32>(newEntryPtr,  0, PtLoad);
-			// RWX: the stub mixes code and writable state (globals) in one
-			// blob so there's a single appended segment. Not ideal from a
-			// hardening standpoint, but the target only needs to run inside
-			// UBA.
+			// RWX: stub mixes code and writable globals in one blob → single appended segment.
 			WriteLE<u32>(newEntryPtr,  4, PfR | PfW | PfX);
 			WriteLE<u64>(newEntryPtr,  8, newFileOff);
 			WriteLE<u64>(newEntryPtr, 16, newVaddr);
@@ -693,11 +608,13 @@ namespace uba
 			out.sentinelOffset = sentinelOffset;
 			out.blobSize       = blob.size();
 
+			#if 0
 			logger.Info(TC("Patched static binary: %s"), inputPath);
 			logger.Info(TC("  original e_entry    = 0x%llx"), (unsigned long long)eEntry);
 			logger.Info(TC("  new e_entry         = 0x%llx (stub)"), (unsigned long long)newEntry);
 			logger.Info(TC("  new PT_LOAD vaddr   = 0x%llx (size 0x%llx)"), (unsigned long long)newVaddr, (unsigned long long)segMemsz);
 			logger.Info(TC("  stub blob bytes     = %llu (sentinel at +%llu)"), (unsigned long long)blob.size(), (unsigned long long)sentinelOffset);
+			#endif
 
 			return true;
 		}
@@ -714,16 +631,15 @@ namespace uba
 		u8* blobOut = stub.out.data() + stub.blobFileOff;
 		const u64 blobSize = stub.blobSize;
 
-		// Go-static specific: bake Syscall6 / runtime.exit VAs into the blob.
-		// We search for the 16-byte [Sentinel][Guard] pairs at 8-byte
-		// alignment. The pair pattern uniquely identifies the real slot —
-		// the sentinel alone can appear as a compile-time comparison
-		// immediate in generated code. Non-Go targets won't have these
-		// symbols; the stub's runtime check falls into "no hook target".
+		// Bake Syscall6 / runtime.exit VAs into the blob. The 16-byte [Sentinel][Guard] pair
+		// disambiguates real slots from incidental matches (sentinels appear as compile-time
+		// immediates in generated code).
 		u64 sys6Off = 0;
 		bool sys6SentinelFound = false;
 		u64 exitOff = 0;
 		bool exitSentinelFound = false;
+		u64 vforkOff = 0;
+		bool vforkSentinelFound = false;
 		for (u64 i = 0; i + 2 * sizeof(u64) <= blobSize; i += sizeof(u64))
 		{
 			u64 a = 0, b = 0;
@@ -739,7 +655,12 @@ namespace uba
 				exitOff = i;
 				exitSentinelFound = true;
 			}
-			if (sys6SentinelFound && exitSentinelFound)
+			if (!vforkSentinelFound && a == StubVforkSentinel && b == StubVforkGuard)
+			{
+				vforkOff = i;
+				vforkSentinelFound = true;
+			}
+			if (sys6SentinelFound && exitSentinelFound && vforkSentinelFound)
 				break;
 		}
 		u64 sys6Addr = FindSymbolValue(stub.out.data(), stub.out.size(), Syscall6SymbolName);
@@ -750,14 +671,16 @@ namespace uba
 		if (exitSentinelFound && exitAddr != 0)
 			WriteLE<u64>(blobOut, exitOff, exitAddr);
 
-		logger.Info(TC("  syscall6 VA         = 0x%llx (%s)"),
-			(unsigned long long)sys6Addr,
-			(sys6Addr != 0 ? TC("baked") : TC("not found — stub won't install Go hook")));
-		logger.Info(TC("  runtime.exit VA     = 0x%llx (%s)"),
-			(unsigned long long)exitAddr,
-			(exitAddr != 0 ? TC("baked") : TC("not found — stub won't send Exit RPC")));
+		// rawVforkSyscall.abi0 only present in Go binaries that use os/exec — others leave sentinel intact.
+		u64 vforkAddr = FindSymbolValue(stub.out.data(), stub.out.size(), VforkSymbolName);
+		if (vforkSentinelFound && vforkAddr != 0)
+			WriteLE<u64>(blobOut, vforkOff, vforkAddr);
 
+		#if 0
+		logger.Info(TC("  syscall6 VA         = 0x%llx (%s)"), (unsigned long long)sys6Addr, (sys6Addr != 0 ? TC("baked") : TC("not found — stub won't install Go hook")));
+		logger.Info(TC("  runtime.exit VA     = 0x%llx (%s)"), (unsigned long long)exitAddr, (exitAddr != 0 ? TC("baked") : TC("not found — stub won't send Exit RPC")));
 		logger.Info(TC("  output -> %s"), outputPath);
+		#endif
 
 		if (!WriteAll(logger, outputPath, stub.out.data(), stub.out.size()))
 			return logger.Error(TC("Failed to write output: %s"), outputPath);
@@ -773,10 +696,7 @@ namespace uba
 		if (!IsBareElf64StaticImage(inputData, inputSize))
 			return false;
 
-		// Stripped-of-symtab: LocateSymtab fails. This is the musl-static
-		// stripped case (qemu-agent §3.2): UBA can't hook by name without
-		// a symtab, so we explicitly reject here. The caller can still
-		// fall back to a clear error from the patcher.
+		// No symtab → can't hook by name (musl-static stripped case). Reject.
 		SymtabInfo dummy;
 		if (!LocateSymtab(inputData, inputSize, dummy))
 		{
@@ -784,14 +704,9 @@ namespace uba
 			return false;
 		}
 
-		// Count how many of the MVP libc symbols pass: present, FUNC,
-		// global-or-weak, first 5 bytes are not the start of a SYSCALL.
-		// Threshold of 5 (out of kGlibcDetectionRowCount) confirms it's a
-		// glibc-static target while tolerating partial stripping. Abort-
-		// handler rows (the ones past the MVP set) are intentionally not
-		// counted — they only patch when present but mustn't drive
-		// detection (otherwise a dynamic binary with a handful of those
-		// symbols would be misclassified).
+		// Count MVP libc symbols that pass: present, FUNC, global/weak, first 5 bytes safe.
+		// Threshold 5 (of kGlibcDetectionRowCount) tolerates partial stripping. Abort-handler rows
+		// past the MVP set are NOT counted — only patched when present.
 		u32 hits = 0;
 		for (u32 r = 0; r < kGlibcDetectionRowCount; ++r)
 		{
@@ -843,19 +758,7 @@ namespace uba
 		if (entriesStart + u64(entryCount) * kGlibcEntrySize > stub.blobSize)
 			return logger.Error(TC("GlibcHandlerTable claims %u entries — overruns blob"), entryCount);
 
-		// --- Walk the GlibcHandlerTable -------------------------------
-		// Each entry is dispatched on its `kind`:
-		//   HandlerHook : install a 5-byte JMP rel32 over the libc
-		//                 wrapper named (via kGlibcAliasTable) by `name`,
-		//                 pointing into blob+offset.
-		//   ImportSlot  : resolve the target's symbol whose name is
-		//                 exactly `name` and stamp its 8-byte VA at
-		//                 blob+offset (the stub reads it through a
-		//                 function pointer to call back into target libc,
-		//                 e.g. __errno_location).
-		// We treat ImportSlot resolution failures as non-fatal: a missing
-		// __errno_location just means the stub's local errval is used,
-		// which is fine for Go-static or musl targets.
+		// Walk the GlibcHandlerTable. ImportSlot resolution failures are non-fatal — stub falls back.
 		u32 hookedCount  = 0;
 		u32 importStamped = 0;
 		u32 importMissing = 0;
@@ -900,9 +803,7 @@ namespace uba
 			if (entryKind != kGlibcKindHandlerHook)
 				return logger.Error(TC("GlibcHandlerTable entry %u (%hs) has unknown kind %u"), i, nameBuf, entryKind);
 
-			// Map handler name → libc-side alias list. The table name is
-			// the libc symbol stripped of "__libc_"/"__" — same shape as
-			// kGlibcAliasTable[].tableName.
+			// Map handler name → kGlibcAliasTable row.
 			const GlibcAliasRow* row = nullptr;
 			for (u32 r = 0; r < kGlibcAliasRowCount; ++r)
 			{
@@ -918,8 +819,6 @@ namespace uba
 			}
 			if (!row)
 			{
-				// Future agents may add entries to UbaGlibcHandlerTable.cpp
-				// without updating kGlibcAliasTable. Surface that loudly.
 				logger.Info(TC("  glibc handler '%hs' has no alias resolution — extend kGlibcAliasTable in UbaStaticPatcher.cpp"), nameBuf);
 				++skippedCount;
 				continue;
@@ -949,9 +848,7 @@ namespace uba
 			if (!IsFirstByteSafeForJmpRel32(outData + wrapperFileOff))
 				return logger.Error(TC("'%hs' (%hs @ 0x%llx): first 2 bytes are SYSCALL (0x0F 0x05) — patch would destroy the syscall opcode; refusing"), nameBuf, matchedName, (unsigned long long)h.value);
 
-			// Compute the rel32 from the libc-wrapper VA to the handler
-			// inside the injected blob. JMP rel32 destination is computed
-			// from the END of the 5-byte instruction.
+			// JMP rel32 destination is computed from the END of the 5-byte instruction.
 			u64 handlerVa = stub.blobVaddr + entryOff;
 			int64_t rel = int64_t(handlerVa) - int64_t(h.value + 5);
 			constexpr int64_t kRelMin = -(int64_t(1) << 31);
@@ -992,19 +889,42 @@ namespace uba
 
 	bool BinaryRequiresPatching(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize)
 	{
-		// Flavour-aware: only true for static ELFs that we can actually
-		// hook — Go-static (Syscall6 hook) or glibc-static (libc wrapper
-		// JMPs). Plain static ELFs that match neither fingerprint return
-		// false and take the normal launch path.
+		// True only for static ELFs we can hook: Go-static (Syscall6) or glibc-static (libc JMPs).
 		return IsGoStaticBinary(logger, inputPath, inputData, inputSize) || IsGlibcStaticBinary(logger, inputPath, inputData, inputSize);
+	}
+
+	// True if `data` already contains an injected UBA stub blob (detected via GlibcHandlerTable magic).
+	// PatchStaticBinary refuses to re-patch — the inner stub's e_entry would re-trigger init and
+	// re-open UBA_LOGFILE with O_TRUNC, wiping the outer's writes.
+	static bool LooksAlreadyPatched(const u8* data, u32 size)
+	{
+		constexpr u64 kMagic = 0x5448424C47414255ULL;
+		if (size < sizeof(kMagic)) return false;
+		const u32 limit = size - (u32)sizeof(kMagic);
+		for (u32 i = 0; i + sizeof(kMagic) <= size; i += sizeof(u64))
+		{
+			u64 v;
+			memcpy(&v, data + i, sizeof(v));
+			if (v == kMagic)
+				return true;
+		}
+		// Tail-pad alignment-stragglers (paranoid).
+		for (u32 i = (limit & ~(u32)7) + 1; i + sizeof(kMagic) <= size; ++i)
+		{
+			u64 v;
+			memcpy(&v, data + i, sizeof(v));
+			if (v == kMagic)
+				return true;
+		}
+		return false;
 	}
 
 	bool PatchStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, StringView stubBlobPath)
 	{
-		// Glibc-static binaries (qemu-system-* etc.) need the per-libc-
-		// wrapper JMP-injection path; Go-static binaries use the
-		// internal/runtime/syscall.Syscall6 rewrite path. Same blob,
-		// different patcher entry point.
+		if (LooksAlreadyPatched(inputData, inputSize))
+			return logger.Error(TC("PatchBinary: %.*s already contains an injected UBA stub blob (UBAGLBHT magic present); refusing to re-patch — rebuild the original from source"), inputPath.count, inputPath.data);
+
+		// Glibc-static targets use libc-wrapper JMPs; Go-static targets use the Syscall6 rewrite.
 		if (IsGlibcStaticBinary(logger, inputPath, inputData, inputSize))
 			return PatchGlibcStaticBinary(logger, inputPath, inputData, inputSize, outputPath, stubBlobPath);
 		if (IsGoStaticBinary(logger, inputPath, inputData, inputSize))

@@ -449,7 +449,7 @@ namespace uba
 
 		UBA_ASSERT(!startInfo.startSuspended);
 
-		FlushDeadProcesses();
+		FlushDeadProcesses(false);
 		ValidateStartInfo(startInfo);
 		u32 processId = CreateProcessId();
 		RemoteProcess* remoteProcess = new RemoteProcess(this, startInfo, processId, weight);
@@ -528,8 +528,9 @@ namespace uba
 							if (!StoreCasFile(casKey, fileNameKey, fileName.data) || casKey == CasKeyZero)
 								return;
 
-							UBA_ASSERT(keysIndex < knownInputsCount);
-							auto& ki = keys[keysIndex++];
+							u32 keyIndex = keysIndex.fetch_add(1);
+							UBA_ASSERT(keyIndex < knownInputsCount);
+							auto& ki = keys[keyIndex];
 							ki.file = fileNameKey;
 							ki.key = casKey;
 							ki.mappingAlignment = GetMemoryMapAlignment(fileName, true);
@@ -731,7 +732,7 @@ namespace uba
 				process.WaitForExit(100000);
 		}
 
-		FlushDeadProcesses();
+		FlushDeadProcesses(true);
 	}
 
 	void SessionServer::WaitOnAllClients()
@@ -1282,6 +1283,7 @@ namespace uba
 		if (!binaryAndDeps.modules.empty())
 			if (!TryPatchBinary(patchedModule0Path, binaryAndDeps.modules[0].path))
 				return false;
+		bool isFirstModule = true;
 		#endif
 
 		#if !PLATFORM_WINDOWS
@@ -1290,7 +1292,7 @@ namespace uba
 
 		writer.WriteU32(m_systemPath.count);
 		writer.WriteU32(u32(binaryAndDeps.modules.size()));
-		bool isFirstModule = true;
+
 		for (BinaryModule& m : binaryAndDeps.modules)
 		{
 			CasKey casKey;
@@ -1309,14 +1311,13 @@ namespace uba
 			}
 			#endif
 
-			// Redirect only the CAS read to the patched on-disk copy. The
-			// module path we send to the client stays as m.path — the
-			// client has no idea it's running a detoured binary.
+			// CAS read points at the patched copy; module path sent to the client stays m.path
+			// so the client doesn't see the detour.
 			#if PLATFORM_LINUX
-			if (isFirstModule && !patchedModule0Path.count)
+			if (isFirstModule && patchedModule0Path.count)
 				path = patchedModule0Path;
-			#endif
 			isFirstModule = false;
+			#endif
 
 			if (!StoreCasFile(casKey, StringKeyZero, path.data))
 				return false;
@@ -1644,8 +1645,25 @@ namespace uba
 		StringBuffer<> symlinkContent;
 		reader.ReadString(symlinkFile);
 		reader.ReadString(symlinkContent);
-		bool res = symlink(symlinkContent.data, symlinkFile.data) == 0;
-		writer.WriteBool(res);
+		bool result = symlink(symlinkContent.data, symlinkFile.data) == 0;
+
+		// TODO: If symlink fails to create, that means something probably went wrong in the dirtable.
+		// all validation should have been done before we got here so it should always succeed
+
+
+		// Code below is untested but I think it adds the right file to the dirtable to represent the symlink
+		// Ideally we will add support for symlinks in the dir table but that is quite complex and for another time
+
+		if (result)
+		{
+			StringBuffer<> symlinkContentPath;
+			if (IsAbsolutePath(symlinkContent))
+				FixPath(symlinkContentPath, symlinkContent, {});
+			else
+				FixPath(symlinkContentPath, ToView(symlinkContent), ToView(symlinkFile).GetPath(true));
+			RegisterCreateFileForWrite(ToStringKey(symlinkContentPath), symlinkContentPath, 0, 0, 0, true, true);
+		}
+		writer.WriteBool(result);
 		return true;
 		#endif
 	}

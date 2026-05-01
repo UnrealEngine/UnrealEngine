@@ -21,6 +21,9 @@
 // Note this also only works for non-static applications
 #define UBA_SUPPORTS_GO PLATFORM_LINUX && !PLATFORM_CPU_ARM_FAMILY
 
+
+#define UBA_SUPPORT_SYMLINKS 0//PLATFORM_LINUX // Skip osx for now
+
 namespace uba
 {
 	inline constexpr bool EventIsNative = bool(PLATFORM_WINDOWS && !UBA_TEST_WINDOWS_SEMAPHORES);

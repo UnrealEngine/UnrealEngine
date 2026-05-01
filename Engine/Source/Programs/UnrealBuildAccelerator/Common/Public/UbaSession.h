@@ -118,7 +118,7 @@ namespace uba
 
 		bool PopulateOverlayFiles(DirectoryTableOverlay& overlay, StringView overlayFiles);
 
-		void FlushDeadProcesses();
+		void FlushDeadProcesses(bool reapZombies);
 
 		const tchar* FixLogFile(const tchar* logFile, StringBufferBase& temp, const tchar* processArguments, u32 processId);
 		void SetProcessAsIdle(ProcessImpl& process, BinaryReader& prevStats, u32 prevExitCode);
@@ -399,6 +399,8 @@ namespace uba
 		Futex m_patchedBinariesLock;
 		struct PatchedBinary { CasKey key; Futex lock; bool handled = false; };
 		UnorderedMap<TString, PatchedBinary> m_patchedBinaries;
+		Futex m_handledPatchedCasKeysLock;
+		UnorderedMap<CasKey, Futex> m_handledPatchedCasKeys;
 		#endif
 
 		friend class ProcessImpl;

@@ -203,6 +203,13 @@ namespace uba
 		m_readEvent.Create(EventResetType_Auto);
 	}
 
+	struct ProcessImpl::OverflowedWrittenFilesMessage
+	{
+		u8 buffer[CommunicationMemSize];
+		u64 written = 0;
+		OverflowedWrittenFilesMessage* next = nullptr;
+	};
+
 	ProcessImpl::~ProcessImpl()
 	{
 		UBA_ASSERT(m_refCount == 0);
@@ -221,6 +228,12 @@ namespace uba
 		{
 			InternalDestroyEvents();
 			m_session.m_processCommunicationAllocator.Free(m_comMemory);
+		}
+
+		while (auto msg = m_firstOverflowMessage)
+		{
+			m_firstOverflowMessage = msg->next;
+			delete msg;
 		}
 
 		if (!m_parentProcess)
@@ -427,6 +440,9 @@ namespace uba
 #if PLATFORM_LINUX // Can't do wait on grandchildren on Linux.. but since we use PR_SET_CHILD_SUBREAPER we should once parent is gone and child is orphaned
 			if (m_parentProcess->m_nativeProcessId != 0)
 				return true;
+			// Cancel zeros m_parentProcess->m_nativeProcessId without reaping; waitid would return ECHILD here. Stay active until cancel propagates.
+			if (m_cancelled || m_parentProcess->m_cancelled)
+				return true;
 #elif PLATFORM_MAC
 			if (m_gotExitMessage)
 				return false;
@@ -467,9 +483,9 @@ namespace uba
 					}
 					#endif
 
-					UBA_FOR_ASSERT(auto getRootProcess = [](ProcessImpl* p) { while (p) { auto pp = p->m_parentProcess; if (!pp) break; p = pp; } return p; };)
-					UBA_ASSERTF(!m_parentProcess || m_messageCount != 0, "waitid got errno ECHILD when waiting for %s (root id %u)", m_startInfo.application, getRootProcess(this)->m_id);
-					return true;
+					// ECHILD: process unreachable (WSL2/CHILD_SUBREAPER reparenting, or child reaped via another path). Mark exited so the message loop stops.
+					m_nativeProcessId = 0;
+					return false;
 				}
 				UBA_ASSERTF(false, "waitid failed with error: %u (%s)", errno, strerror(errno));
 				break;
@@ -502,13 +518,12 @@ namespace uba
 				}
 
 				u32 nativeProcessId = m_nativeProcessId;
-				m_nativeProcessId = 0;
+				// Don't clear m_nativeProcessId — waitid used WNOWAIT (peek-only); the actual reap happens in InternalExitProcess's blocking waitpid loop.
 				m_nativeProcessExitCode = signalInfo.si_status;
-				
+
 				if (!codeType) // Is null if graceful exit (CLD_EXITED)
 				{
-					// posix_spawn convention: _exit(127) = exec failed, _exit(126) = file action failed / not executable
-					// Combined with zero messages from the detour, treat as a spawn-stage failure.
+					// posix_spawn convention: _exit(127) = exec failed, _exit(126) = file action failed / not executable.
 					if ((signalInfo.si_status == 127 || signalInfo.si_status == 126) && m_messageCount == 0)
 					{
 						err.Appendf(TC("Process %u (%s) exited %i before detour handshake — likely exec/file-action failure (missing binary, wrong arch, ETXTBSY, bad interpreter, or file_action error). Working dir: %s."),
@@ -520,7 +535,7 @@ namespace uba
 					break;
 				}
 
-				err.Appendf(TC("Process %u (%s) %s by signal %i. Received %u messages. Execution time: %s."), nativeProcessId, m_startInfo.GetDescription(), codeType, signalInfo.si_status, m_messageCount, TimeToText(GetTime() - m_startTime).str);
+				err.Appendf(TC("Process %u (%s) %s by signal %i. Received %u messages. Execution time: %s. (%s)"), nativeProcessId, m_startInfo.GetDescription(), codeType, signalInfo.si_status, m_messageCount, TimeToText(GetTime() - m_startTime).str, ToView(m_startInfo.logFileStr).GetFileName().data);
 				LogLine(false, err.data, LogEntryType_Error);
 				m_nativeProcessExitCode = UBA_EXIT_CODE(666); // We do exit code 666 to trigger non-uba retry on the outside
 				return false;
@@ -1030,6 +1045,13 @@ namespace uba
 			m_session.m_logger.Log(LogEntryType_Warning, line.c_str(), u32(line.size()));
 		if (m_startInfo.logLineFunc)
 			m_startInfo.logLineFunc(m_startInfo.logLineUserData, line.c_str(), u32(line.size()), logType);
+
+		#if !PLATFORM_WINDOWS
+		for (auto& c : line) // Strip non-ASCII so Mac/Linux log entries render on Windows.
+			if ((u8)c > 127)
+				c = ' ';
+		#endif
+
 		SCOPED_FUTEX(m_logLinesLock, l);
 		m_logLines.push_back({ std::move(line), logType });
 	}
@@ -1272,19 +1294,12 @@ namespace uba
 
 	bool ProcessImpl::HandleUpdateTables(BinaryReader& reader, BinaryWriter& writer)
 	{
-		UBA_ASSERT(!m_shared.firstOverflowMessage);
+		UBA_ASSERT(!m_firstOverflowMessage);
 		bool isInit = reader.ReadBool();
 		writer.WriteU64(ToU64(m_session.GetDirectoryTableSize(&m_shared.overlay)));
 		writer.WriteU32(m_session.GetFileMappingSize());
 		return HandleGetWrittenFiles(isInit, writer);
 	}
-
-	struct ProcessImpl::OverflowedWrittenFilesMessage
-	{
-		u8 buffer[CommunicationMemSize];
-		u64 written = 0;
-		OverflowedWrittenFilesMessage* next = nullptr;
-	};
 
 	bool ProcessImpl::HandleGetWrittenFiles(BinaryReader& reader, BinaryWriter& writer)
 	{
@@ -1294,10 +1309,10 @@ namespace uba
 
 	bool ProcessImpl::HandleGetWrittenFiles(bool isInit, BinaryWriter& writer)
 	{
-		if (auto msg = m_shared.firstOverflowMessage)
+		if (auto msg = m_firstOverflowMessage)
 		{
 			writer.WriteBytes(msg->buffer, msg->written);
-			m_shared.firstOverflowMessage = msg->next;
+			m_firstOverflowMessage = msg->next;
 			delete msg;
 			return true;
 		}
@@ -1356,7 +1371,7 @@ namespace uba
 				else
 				{
 					w = &tempWriter;
-					m_shared.firstOverflowMessage = newMsg;
+					m_firstOverflowMessage = newMsg;
 				}
 				activeOverflowMessage = newMsg;
 
@@ -1637,7 +1652,14 @@ namespace uba
 		StringBuffer<> realApplication(m_startInfo.application);
 		const tchar* realWorkingDir = m_startInfo.workingDir;
 		bool res = m_session.PrepareProcess(*this, m_parentProcess != nullptr, realApplication, realWorkingDir);
-		UBA_ASSERTF(res, TC("Prepare process failed for %s"), m_startInfo.application);
+
+		// Python's PATH-walking fork_exec retries on ENOENT, so don't kill the worker on first miss. Signal ENOENT via processId=0 and let the loop continue.
+		if (!res)
+		{
+			m_session.m_logger.Logf(LogEntryType_Detail, TC("ExecProcess: binary not preparable: %s — returning ENOENT to detoured client"), m_startInfo.application);
+			writer.WriteU32(0);
+			return true;
+		}
 		m_realApplication = realApplication.data;
 		m_realWorkingDir = realWorkingDir;
 		if (realWorkingDir == m_startInfo.workingDir)
@@ -2397,22 +2419,8 @@ namespace uba
 			}
 		}
 
-		bool affinitySet = false;
-		if (m_messageThread && m_messageThread->IsInside())
-		{
-			GroupAffinity aff;
-			if (m_messageThread->GetGroupAffinity(aff))
-				affinitySet = SetThreadGroupAffinity(m_nativeThreadHandle, aff);
-		}
-		
-		if (!affinitySet)
-		{
-			if (!AlternateThreadGroupAffinity(m_nativeThreadHandle))
-			{
-				logger.Error(TC("Failed to set thread group affinity to process"));//% ls. (% ls)"), commandLine.c_str(), LastErrorToText().data);
-				return UBA_EXIT_CODE(10);
-			}
-		}
+		// Best-effort spread across processor groups; silently no-op on single-group / pre-Win10-1607.
+		DistributeProcessSoft((HANDLE)m_nativeProcessHandle, m_nativeThreadHandle);
 
 		m_processStats.startupTime = GetTime() - m_startTime;
 
@@ -2483,6 +2491,20 @@ namespace uba
 
 			StringBuffer<512> application(m_startInfo.application);
 			m_session.VirtualizePath(application, m_startInfo.rootsHandle);
+
+			// Shebang (local only): PrepareProcess rewrote m_realApplication to the resolved interpreter; replicate the kernel-shebang argv
+			// shape so argv[0]=interpreter, argv[1]=script, argv[2..]=user args. Remote agents already prepend the script in SessionClient.
+			#if !PLATFORM_WINDOWS
+			if (!m_runningRemote)
+			{
+				StringView realApplicationView = ToView(m_realApplication.c_str());
+				StringView applicationView = ToView(application.data);
+				bool isShebang = !realApplicationView.GetFileName().Equals(applicationView.GetFileName()) && !realApplicationView.Contains("/1111/");
+				if (isShebang)
+					arguments2.push_back(m_realApplication.c_str());
+			}
+			#endif
+
 			arguments2.push_back(application.data);
 
 			for (auto& s : arguments)
@@ -2886,6 +2908,11 @@ namespace uba
 			int res = waitpid((pid_t)m_nativeProcessId, &status, 0);
 			if (res == -1)
 			{
+				if (errno == ECHILD) // Already reaped by drainer; trust the earlier-captured m_nativeProcessExitCode.
+				{
+					m_nativeProcessId = 0;
+					break;
+				}
 				logger.Error(TC("waitpid failed on %u (%s)"), m_nativeProcessId, strerror(errno));
 				return UBA_EXIT_CODE(15);
 			}
@@ -3059,8 +3086,16 @@ namespace uba
 			((ProcessImpl*)child.m_process)->m_waitForParent.Set();
 
 		for (auto& child : m_childProcesses)
-			if (!((ProcessImpl*)child.m_process)->m_messageThreadDone.IsSet(10000))
-				m_session.m_logger.Warning(TC("Process %u timed out waiting for its child process to finish (%s)"), m_id, m_startInfo.GetDescription());
+		{
+			auto& childProcess = *(ProcessImpl*)child.m_process;
+			while (!childProcess.m_messageThreadDone.IsSet(10000))
+			{
+				m_session.m_logger.Error(TC("Process %u (pid %i) timed out waiting for its child process %u (pid %i) to finish (%s), INVESTIGATE WHAT IS STUCK!!!"), m_id, m_nativeProcessId, childProcess.m_id, childProcess.m_nativeProcessId, m_startInfo.GetDescription());
+				#if !UBA_DEBUG
+				UBA_SHIPPING_ASSERTF(false, TC("Have to hard exit, this might crash the build if not"));
+				#endif
+			}
+		}
 	}
 
 	bool ProcessImpl::CancelWithError(bool dummy)

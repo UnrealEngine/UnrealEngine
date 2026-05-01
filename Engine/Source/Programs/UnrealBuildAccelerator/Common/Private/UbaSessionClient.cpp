@@ -291,9 +291,6 @@ namespace uba
 			UBA_ASSERT(fileNameKey != StringKeyZero);
 			if (!GetCasKeyForFile(casKey, processId, fileName, fileNameKey))
 				return false;
-			// This needs to be absolute virtual path (the path on the host).. don't remember why this was written like this. Changed to just use fileName (needed for shadercompilerworker)
-			//const tchar* lastSlash = TStrrchr(fileName.data, PathSeparator);
-			//outVirtual.Append(lastSlash + 1);
 			outVirtual.Append(fileName);
 		}
 		else
@@ -1621,12 +1618,18 @@ namespace uba
 		return true;
 	}
 
-	void SessionClient::SendReturnProcess(u32 processId, const tchar* reason)
+	void SessionClient::SendReturnProcess(u32 processId, const tchar* reason, ...)
 	{
+		StringBuffer<> temp;
+		va_list arg;
+		va_start(arg, reason);
+		temp.Append(reason, arg);
+		va_end(arg);
+
 		StackBinaryWriter<1024> writer;
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_ProcessReturned, writer);
 		writer.WriteU32(processId);
-		writer.WriteString(reason);
+		writer.WriteString(temp);
 		StackBinaryReader<32> reader;
 		if (!msg.Send(reader, m_stats.procReturnedMsg))
 			return;
@@ -2021,7 +2024,7 @@ namespace uba
 			float maxWeight = float(m_maxProcessCount);
 			u32 waitTimeoutMs = 3000;
 
-			FlushDeadProcesses();
+			FlushDeadProcesses(true);
 
 			GetMemoryInfo(m_logger, memAvail, memTotal);
 			m_memAvail = memAvail;
@@ -2217,6 +2220,13 @@ namespace uba
 
 						if (exitCode != 0)
 						{
+							if (exitCode == 44324 || exitCode == 44325) // Failed straight away inside process->Start call
+							{
+								if (session.m_loop)
+									session.SendReturnProcess(rec->handle.GetId(), TC("Failed to find executable %s"), startInfo.application);
+								return;
+							}
+
 							if (GetTime() >= session.m_terminationTime)
 							{
 								if (session.m_loop)
@@ -2227,7 +2237,7 @@ namespace uba
 							if (process.HasFailedMessage()) // If there are failure caused by failed messages we send back for retry
 							{
 								if (session.m_loop)
-									session.SendReturnProcess(rec->handle.GetId(), StringBuffer<128>().Appendf(TC("Failed message (%s)"), ToString(process.m_firstMessageError)).data);
+									session.SendReturnProcess(rec->handle.GetId(), TC("Failed message (%s)"), ToString(process.m_firstMessageError));
 								return;
 							}
 						}
@@ -2277,12 +2287,8 @@ namespace uba
 						ResetOverlay(process->m_shared.overlay, startInfo.overlayFilesData.data(), startInfo.overlayFilesData.size());
 					}
 
-					if (!process->Start(startInfo, true, env, true, exitedRec)) // If false, exitFunction is not called
-					{
-						SendReturnProcess(rec->handle.GetId(), TC("Failed to find executable"));
-						activeProcesses.pop_back();
+					if (!process->Start(startInfo, true, env, true, exitedRec))
 						m_remoteExecutionEnabled = false;
-					}
 				}
 
 				RemoveInactiveProcesses();
@@ -2934,9 +2940,6 @@ namespace uba
 
 	bool SessionClient::LogLine(ProcessImpl& process, const tchar* line, LogEntryType logType)
 	{
-		// Remove this once we have figured out a bug that seems to exist for remote execution
-		// Update: Bug has been found for macos... for windows we believe the bug is related to uninformed shutdown and having multiple tcp connections..
-		// ... one tcp connection is disconnected, causing file not found while another connection manages to send "process finished"
 #if 0 // PLATFORM_WINDOWS
 
 		auto rules = process.m_startInfo.rules;

@@ -174,7 +174,6 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD dwReason, LPVOID reserved)
 {
 	using namespace uba;
 
-	static GROUP_AFFINITY GroupAffinity;
 
 	u64 startTime = GetTime();
 
@@ -184,7 +183,6 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD dwReason, LPVOID reserved)
 	if (dwReason == DLL_PROCESS_ATTACH)
 	{
 		SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, nullptr);
-		GetThreadGroupAffinity(GetCurrentThread(), &GroupAffinity);
 
 		if (!DetourRestoreAfterWith())
 			TerminateCurrentProcess(1344);
@@ -210,7 +208,6 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD dwReason, LPVOID reserved)
 	{
 		//DEBUG_LOG_TRUE(TC("DllMain"), TC("THREAD_ATTACH %u"), GetCurrentThreadId());
 		SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, nullptr);
-		SetThreadGroupAffinity(GetCurrentThread(), &GroupAffinity, NULL);
 	}
 	else if (dwReason == DLL_THREAD_DETACH)
 	{

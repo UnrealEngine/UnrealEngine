@@ -105,7 +105,7 @@ namespace uba
 		bool SendGetNextMessage();
 		void CancelGetNextMessageQueue();
 		bool HandleGetNextResponse(BinaryReader& reader, u32 processId, bool& outNewProcess, bool& outShouldExit, NextProcessInfo& outNextProcess);
-		void SendReturnProcess(u32 processId, const tchar* reason);
+		void SendReturnProcess(u32 processId, const tchar* reason, ...);
 		bool SendProcessInputs(ProcessImpl& process);
 		bool SendProcessFinished(ProcessImpl& process, u32 exitCode);
 		void SendPing(u64 memAvail, u64 memTotal);

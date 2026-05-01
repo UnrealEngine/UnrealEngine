@@ -3,10 +3,11 @@
 #pragma once
 
 #include "UbaBinaryReaderWriter.h"
+#include "UbaDefinitions.h"
 #include "UbaPathUtils.h"
 #include "UbaUnorderedMap.h"
 
-#if 0
+#if 1
 #define WRITE_DEBUG(format, ...) \
 { \
 	static int debugFile = open("/dev/tty", O_WRONLY); \
@@ -116,7 +117,9 @@ namespace uba
 
 		inline u32 GetAttributes(DirTableOffset tableOffset);
 		inline u32 GetEntryInformation(EntryInformation& outInfo, DirTableOffset tableOffset, tchar* outFileName = nullptr, u32 fileNameCapacity = 0);
+		inline bool GetEntrySymlink(StringBufferBase& out, DirTableOffset tableOffset);
 		inline void GetFinalPath(StringBufferBase& out, const tchar* path);
+		inline bool GetRealPath(StringBufferBase& out, const tchar* path, u32 maxLinkDepth = 40);
 		inline bool GetLatestOffset(DirTableOffset& out, const Directory& dir);
 		inline bool ContainsFile(const StringKeyHasher& hasher, Directory& dir, StringKey fileNameKey);
 
@@ -349,6 +352,12 @@ namespace uba
 			u32 attr = reader.ReadFileAttributes();
 			reader.ReadVolumeSerial();
 			reader.ReadFileIndex();
+
+			#if UBA_SUPPORT_SYMLINKS
+			if (IsSymlink(attr))
+				reader.SkipString();
+			#endif
+
 			if (!IsDirectory(attr))
 			{
 				reader.ReadFileTime();
@@ -507,6 +516,10 @@ namespace uba
 			outInfo.attributes = reader.ReadFileAttributes();
 			if (outInfo.attributes)
 			{
+				#if UBA_SUPPORT_SYMLINKS
+				UBA_ASSERT(!IsSymlink(outInfo.attributes));
+				#endif
+				
 				outInfo.volumeSerial = reader.ReadVolumeSerial();
 				outInfo.fileIndex = reader.ReadFileIndex();
 			}
@@ -524,6 +537,12 @@ namespace uba
 		outInfo.attributes = reader.ReadFileAttributes();
 		outInfo.volumeSerial = reader.ReadVolumeSerial();
 		outInfo.fileIndex = reader.ReadFileIndex();
+
+		#if UBA_SUPPORT_SYMLINKS
+		if (IsSymlink(outInfo.attributes))
+			reader.SkipString();
+		#endif
+
 		if (IsDirectory(outInfo.attributes))
 		{
 			outInfo.size = 0;
@@ -535,6 +554,25 @@ namespace uba
 			outInfo.size = reader.ReadFileSize();
 		}
 		return u32(reader.GetPosition());
+	}
+
+	bool DirectoryTable::GetEntrySymlink(StringBufferBase& out, DirTableOffset tableOffset)
+	{
+#if UBA_SUPPORT_SYMLINKS
+		if (IsDirectoryEntry(tableOffset))
+			return false;
+		BinaryReader reader(GetReader(tableOffset.internal));
+		reader.SkipString();
+		u32 attributes = reader.ReadFileAttributes();
+		if (!IsSymlink(attributes))
+			return false;
+		reader.ReadVolumeSerial();
+		reader.ReadFileIndex();
+		reader.ReadString(out);
+		return true;
+#else
+		return false;
+#endif
 	}
 
 	void DirectoryTable::GetFinalPath(StringBufferBase& out, const tchar* path)
@@ -607,6 +645,187 @@ namespace uba
 		}
 	}
 
+	bool DirectoryTable::GetRealPath(StringBufferBase& out, const tchar* path, u32 maxLinkDepth)
+	{
+#if UBA_SUPPORT_SYMLINKS
+		UBA_ASSERT(IsAbsolutePath(path));
+
+		bool shouldDraw = ToView(path).Equals(TC("/lib/x86_64-linux-gnu"));
+
+		// Working buffer for the path being walked. When a symlink is hit
+		// we splice the target into this and restart from the top.
+		StringBuffer<MaxPath> work;
+		work.Append(path);
+
+	restart:
+
+		if (maxLinkDepth-- == 0)
+			return false; // ELOOP — too many levels of symbolic links
+
+		out.Clear();
+
+		const tchar* end = work.data + work.count;
+		const tchar* p = work.data;
+
+		StringBuffer<> forHash;
+		StringKeyHasher hasher;
+
+		// Set up the root and skip past it. After this, `p` points at the
+		// first byte of the first real component, and `parent` is the root
+		// Directory if it's tracked. Each loop iteration then processes one
+		// component, looking it up in its parent's `files` — including the
+		// FIRST component (so a top-level symlink like `/lib` is detected).
+		//   Linux:   root path is "" (UbaDirectoryTableHolder treats dirlen==0
+		//            as root). Skip leading "/" without adding it to hasher
+		//            or out — components prepend their own '/'.
+		//   Windows: root is "X:\" — copy first 3 chars into out + hasher.
+		Directory* parent = nullptr;
+		if constexpr (IsWindows)
+		{
+			out.Append(p, 3);
+			forHash.Append(p, 3);
+			if (CaseInsensitiveFs)
+				forHash.MakeLower();
+			hasher.Update(forHash.data, forHash.count);
+			p += 3;
+		}
+		else
+		{
+			if (*p == '/')
+				++p;
+		}
+
+		SCOPED_READ_LOCK(m_lookupLock, lock);
+
+		// Seed `parent` with the root Directory (if tracked). This is what
+		// allows iter 1 to find a top-level symlink like `/lib` in root's
+		// files map.
+		{
+			StringKey rootKey = ToStringKey(hasher);
+			auto findIt = m_lookup.find(rootKey);
+			if (findIt != m_lookup.end())
+			{
+				parent = &findIt->second;
+				PopulateDirectory(hasher, *parent);
+				if (shouldDraw)
+					WRITE_DEBUG("%s", "FOUND ROOT");
+			}
+			else if (shouldDraw)
+				WRITE_DEBUG("%s", "DID NOT FIND ROOT");
+		}
+
+		while (p < end)
+		{
+			const tchar* slash = TStrchr(p, PathSeparator);
+			if (!slash)
+				slash = end;
+
+			// Component is [p, slash). Hash key includes the leading '/' so
+			// the cumulative hash matches "/foo", "/foo/bar", etc.
+			forHash.Clear().Append(PathSeparator).Append(p, u64(slash - p));
+			if (CaseInsensitiveFs)
+				forHash.MakeLower();
+			hasher.Update(forHash.data, forHash.count);
+			StringKey fileNameKey = ToStringKey(hasher);
+
+			if (shouldDraw)
+				WRITE_DEBUG("FOOO: %.*s", forHash.count, forHash.data);
+
+			bool emitted = false;
+
+			if (parent)
+			{
+				SCOPED_READ_LOCK(parent->lock, lock2);
+				auto fileIt = parent->files.find(fileNameKey);
+				if (fileIt != parent->files.end())
+				{
+					if (shouldDraw)
+						WRITE_DEBUG("%s", "FOUND");
+					UBA_ASSERT(IsValidEntry(fileIt->second));
+					BinaryReader reader(GetReader(fileIt->second.internal));
+					StringBuffer<> fileName;
+					reader.ReadString(fileName);
+					u32 attributes = reader.ReadFileAttributes();
+
+					if (IsSymlink(attributes))
+					{
+						if (shouldDraw)
+							WRITE_DEBUG("%s", "ISSYMLINK!");
+						reader.ReadVolumeSerial();
+						reader.ReadFileIndex();
+						StringBuffer<> linkTarget;
+						reader.ReadString(linkTarget);
+
+						// `out` at this point is the resolved prefix UP TO
+						// (but not including) the symlink component —
+						// exactly the parent directory POSIX uses for
+						// relative-link resolution. `slash..end` (if any)
+						// is the unresolved tail to keep walking.
+						StringBuffer<MaxPath> next;
+						if (IsAbsolutePath(linkTarget.data))
+							next.Append(linkTarget);
+						else
+						{
+							next.Append(out);
+							next.Append(PathSeparator).Append(linkTarget);
+						}
+						if (slash != end)
+							next.Append(slash); // slash starts with '/'
+
+						//StringBuffer<MaxPath> fixed;
+						//FixPath(fixed, next);
+						work.Clear();
+						work.Append(next);
+
+						// Unwinds both SCOPED_READ_LOCKs (destructors run on
+						// scope exit), then restarts the walk from the new
+						// `work` path with depth--.
+						goto restart;
+					}
+					out.Append(PathSeparator).Append(fileName);
+					emitted = true;
+				}
+				else if (shouldDraw)
+					WRITE_DEBUG("%s", "NOT FOUND");
+			}
+
+			if (!emitted)
+				out.Append(PathSeparator).Append(p, u64(slash - p));
+
+			if (slash == end)
+			{
+				if (shouldDraw)
+					WRITE_DEBUG("EXITED %s", out.data);
+				return true;
+			}
+
+			p = slash + 1;
+
+			// Promote: if the path-so-far is a tracked directory, descend
+			// into it for next iteration. Otherwise leave parent null and
+			// remaining components emit verbatim.
+			auto findIt = m_lookup.find(fileNameKey);
+			if (findIt != m_lookup.end())
+			{
+				if (shouldDraw)
+					WRITE_DEBUG("%s", "FOUNDDIR");
+				parent = &findIt->second;
+				PopulateDirectory(hasher, *parent);
+			}
+			else
+			{
+				if (shouldDraw)
+					WRITE_DEBUG("DID NOT FIND DIR %s", forHash.data);
+				parent = nullptr;
+			}
+		}
+		return true;
+#else
+		return false;
+#endif
+
+	}
+
 	bool DirectoryTable::GetLatestOffset(DirTableOffset& out, const Directory& dir)
 	{
 		if (dir.latestOverlayOffset != InvalidTableOffset)
@@ -667,6 +886,12 @@ namespace uba
 			func(fileName, isDir);
 			reader.ReadVolumeSerial();
 			reader.ReadFileIndex();
+
+			#if UBA_SUPPORT_SYMLINKS
+			if (IsSymlink(attr))
+				reader.SkipString();
+			#endif
+
 			if (isDir)
 				continue;
 			reader.ReadFileTime();

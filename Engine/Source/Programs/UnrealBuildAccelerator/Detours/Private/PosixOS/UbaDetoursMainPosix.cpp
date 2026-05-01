@@ -36,9 +36,12 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	SuppressDetourScope s;
 
 	#if PLATFORM_LINUX
-	prctl(PR_SET_PDEATHSIG, SIGHUP, 0, 0, 0); // We want the process to die if the parent die
+	// SIGHUP (catchable) so a dying child still runs UBA's exit handshake / SYS_exit_group hook —
+	// SIGKILL would skip the exit-message machinery and drop grandchild exit messages.
+	// UbaNinja's SetupOrphanReaper handles the orphan case.
+	prctl(PR_SET_PDEATHSIG, SIGHUP, 0, 0, 0);
 	#endif
-	
+
 	InitSharedVariables();
 
 	g_runningRemote = getenv("UBA_REMOTE") != nullptr;
@@ -175,6 +178,67 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	// TODO: Don't know if we want this
 	//int old;
 	//pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &old);
+
+	// Diagnostic: dump interrupted PC/RSP/callee-saved regs to /tmp/uba_pc.<pid> on SIGURG.
+	// Async-signal-safe — raw syscalls, no malloc, no printf.
+	{
+		struct sigaction sa = {};
+		sa.sa_flags = SA_SIGINFO;
+		sa.sa_sigaction = [](int /*sig*/, siginfo_t* /*info*/, void* uctx) {
+			#if defined(__x86_64__)
+			ucontext_t* uc = (ucontext_t*)uctx;
+			unsigned long long rip = uc->uc_mcontext.gregs[REG_RIP];
+			unsigned long long rsp = uc->uc_mcontext.gregs[REG_RSP];
+			unsigned long long rbp = uc->uc_mcontext.gregs[REG_RBP];
+			unsigned long long rbx = uc->uc_mcontext.gregs[REG_RBX];
+			unsigned long long r12 = uc->uc_mcontext.gregs[REG_R12];
+			unsigned long long r13 = uc->uc_mcontext.gregs[REG_R13];
+			unsigned long long r14 = uc->uc_mcontext.gregs[REG_R14];
+			unsigned long long r15 = uc->uc_mcontext.gregs[REG_R15];
+			unsigned int pid = (unsigned int)getpid();
+			char path[64]; char* p = path;
+			const char prefix[] = "/tmp/uba_pc.";
+			for (size_t i = 0; i < sizeof(prefix)-1; ++i) *p++ = prefix[i];
+			char digs[16]; int dl = 0; unsigned int v = pid; if (!v) digs[dl++] = '0';
+			while (v) { digs[dl++] = '0' + (char)(v % 10); v /= 10; }
+			while (dl--) *p++ = digs[dl]; *p = 0;
+			int fd = ::open(path, O_WRONLY|O_CREAT|O_TRUNC, 0644);
+			if (fd >= 0) {
+				char buf[512]; char* b = buf;
+				auto hex = [](unsigned long long v, char* out) -> int {
+					const char* hd = "0123456789abcdef";
+					int n = 0; char tmp[24]; int tl = 0;
+					if (!v) tmp[tl++] = '0';
+					while (v) { tmp[tl++] = hd[v & 0xf]; v >>= 4; }
+					out[n++] = '0'; out[n++] = 'x';
+					while (tl--) out[n++] = tmp[tl];
+					return n;
+				};
+				auto emit = [&](const char* lbl, unsigned long long v) {
+					while (*lbl) *b++ = *lbl++;
+					*b++ = '=';
+					b += hex(v, b);
+					*b++ = '\n';
+				};
+				emit("rip", rip);
+				emit("rsp", rsp);
+				emit("rbp", rbp);
+				emit("rbx", rbx);
+				emit("r12", r12);
+				emit("r13", r13);
+				emit("r14", r14);
+				emit("r15", r15);
+				(void)!::write(fd, buf, b - buf);
+				::close(fd);
+			}
+			#else
+			(void)uctx;
+			#endif
+		};
+		sigemptyset(&sa.sa_mask);
+		// SIGURG: rare in practice, and our sigaction wrapper chains if anyone overrides it.
+		sigaction(SIGURG, &sa, nullptr);
+	}
 
 	Init();
 }
