@@ -23,6 +23,18 @@ UViewportDollyInteraction::UViewportDollyInteraction()
 	});
 	
 	ViewportClickDragBehavior->SetBindings(UViewportClickDragBehavior::FGetBindingsDelegate::CreateUObject(this, &UViewportDollyInteraction::GetBindings));
+	
+	// Legacy also included this combination binding:
+	UViewportClickDragBehavior* AlternativeBindingBehavior = NewObject<UViewportClickDragBehavior>();
+	
+	AlternativeBindingBehavior->Initialize(this);
+	AlternativeBindingBehavior->SetBindings({
+		FButtonBinding(EKeys::LeftMouseButton).TriggersStart(),
+		FButtonBinding(EKeys::MiddleMouseButton).TriggersStart(),
+		FButtonBinding(EKeys::LeftAlt).RequiredToContinue(false)
+	});
+	
+	RegisterInputBehavior(AlternativeBindingBehavior);
 }
 
 bool UViewportDollyInteraction::CanBeActivated() const
