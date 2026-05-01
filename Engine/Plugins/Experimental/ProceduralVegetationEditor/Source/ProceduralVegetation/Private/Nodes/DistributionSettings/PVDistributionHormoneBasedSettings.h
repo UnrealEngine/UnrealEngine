@@ -12,8 +12,6 @@ class UPVDistributionHormoneBasedSettings : public UPVBaseSettings
 	GENERATED_BODY()
 
 public:
-	UPVDistributionHormoneBasedSettings();
-
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("DistributionHormoneBasedSettings")); }
 	virtual FText GetDefaultNodeTitle() const override;

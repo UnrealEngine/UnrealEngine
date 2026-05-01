@@ -65,19 +65,8 @@ struct FPVRotateBranchesParams
 
 	FPVRotateBranchesParams()
 	{
-		InitializeLinearCurve(PlantGradientMultiplier);
-		InitializeLinearCurve(BranchGradientMultiplier);
-	}
-
-private:
-	static void InitializeLinearCurve(FPVFloatRamp& Curve)
-	{
-		Curve.EditorCurveData.Reset();
-		const FKeyHandle Handle0 = Curve.EditorCurveData.AddKey(0.0f, 0.0f);
-		const FKeyHandle Handle1 = Curve.EditorCurveData.AddKey(1.0f, 1.0f);
-
-		Curve.EditorCurveData.SetKeyInterpMode(Handle0, RCIM_Linear);
-		Curve.EditorCurveData.SetKeyInterpMode(Handle1, RCIM_Linear);
+		PlantGradientMultiplier.InitializeLinearCurve();
+		BranchGradientMultiplier.InitializeLinearCurve();
 	}
 };
 
