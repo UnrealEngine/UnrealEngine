@@ -358,11 +358,7 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 
 		if (DataStorage->HasColumns<FOnGetWidgetSlateBrushColumn_Experimental>(WidgetRow))
 		{
-			ThumbnailConfig.AssetBorderImageOverride = WidgetRowBinder.BindData(&FOnGetWidgetSlateBrushColumn_Experimental::OnGetWidgetSlateBrush, [] (FOnGetWidgetSlateBrush InOnGetWidgetSlateBrush)
-			{
-				const FSlateBrush* ReturnBrush = InOnGetWidgetSlateBrush.IsBound() ? InOnGetWidgetSlateBrush.Execute() : FAppStyle::GetNoBrush();
-				return ReturnBrush;
-			});
+			ThumbnailConfig.AssetBorderImageOverride = WidgetRowBinder.BindEventAttribute(&FOnGetWidgetSlateBrushColumn_Experimental::OnGetWidgetSlateBrush, FAppStyle::GetNoBrush());
 		}
 
 		// TODO: AssetItem->GetItem().GetItemTemporaryReason() == EContentBrowserItemFlags::Temporary_Creation;

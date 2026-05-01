@@ -147,7 +147,7 @@ namespace LabelWidgetUtils
 		if (Widget)
 		{
 			Storage.AddColumn<FExternalWidgetSelectionColumn>(WidgetRow, FExternalWidgetSelectionColumn{
-				.IsSelected = FIsSelected::CreateSP(&RowItem, &STableRow<FSceneOutlinerTreeItemPtr>::IsSelected)
+				.IsSelected = MakeShared<FIsSelected>(FIsSelected::CreateSP(&RowItem, &STableRow<FSceneOutlinerTreeItemPtr>::IsSelected))
 			});
 
 			if (bInteractable)
@@ -156,7 +156,10 @@ namespace LabelWidgetUtils
 					{
 						if (const FWidgetEnterEditModeColumn* Column = StoragePtr->GetColumn<FWidgetEnterEditModeColumn>(WidgetRow))
 						{
-							Column->OnEnterEditMode.ExecuteIfBound();
+							if (Column->OnEnterEditMode)
+							{
+								Column->OnEnterEditMode->ExecuteIfBound();
+							}
 						}
 					});
 			}
@@ -673,7 +676,8 @@ void FTedsOutlinerImpl::RegisterTedsOutliner()
 
 		if (FTedsOutlinerColumnRefreshEventColumn* ColumnQueryColumn = Storage->GetColumn<FTedsOutlinerColumnRefreshEventColumn>(OutlinerRowHandle))
 		{
-			ColumnQueryColumn->OnRefreshColumns.BindSP(this, &FTedsOutlinerImpl::RegenerateColumns);
+			ColumnQueryColumn->OnRefreshColumns = MakeShared<UE::Editor::Outliner::FOnRefreshColumns>();
+			ColumnQueryColumn->OnRefreshColumns->BindSP(this, &FTedsOutlinerImpl::RegenerateColumns);
 		}
 
 		FName Identifier = SceneOutliner->GetOutlinerIdentifier();

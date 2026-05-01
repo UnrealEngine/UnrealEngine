@@ -7,6 +7,7 @@
 #include "AssetThumbnail.h"
 #include "DataStorage/CommonTypes.h"
 #include "Framework/SlateDelegates.h"
+#include "Templates/SharedPointer.h"
 
 #include "TedsAssetDataWidgetColumns.generated.h"
 
@@ -102,7 +103,7 @@ USTRUCT(meta = (DisplayName = "Widget with externally managed Brush"))
 struct FOnGetWidgetSlateBrushColumn_Experimental : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
-	FOnGetWidgetSlateBrush OnGetWidgetSlateBrush;
+	TSharedPtr<FOnGetWidgetSlateBrush> OnGetWidgetSlateBrush;
 };
 
 DECLARE_DELEGATE_RetVal(FSlateColor, FOnGetWidgetColorAndOpacity)
@@ -114,5 +115,5 @@ USTRUCT(meta = (DisplayName = "Widget with externally managed ColorAndOpacity"))
 struct FOnGetWidgetColorAndOpacityColumn_Experimental : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
-	FOnGetWidgetColorAndOpacity OnGetWidgetColorAndOpacity;
+	TSharedPtr<FOnGetWidgetColorAndOpacity> OnGetWidgetColorAndOpacity;
 };

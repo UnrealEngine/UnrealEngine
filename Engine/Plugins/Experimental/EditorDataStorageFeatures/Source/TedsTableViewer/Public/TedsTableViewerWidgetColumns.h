@@ -6,6 +6,7 @@
 #include "DataStorage/CommonTypes.h"
 #include "Framework/SlateDelegates.h"
 #include "ITedsTableViewer.h"
+#include "Templates/SharedPointer.h"
 
 #include "TedsTableViewerWidgetColumns.generated.h"
 
@@ -29,7 +30,7 @@ struct FExternalWidgetExclusiveSelectionColumn : public FEditorDataStorageColumn
 	 * E.g usage: Enables renaming by clicking the label twice if the widget is editable.
 	 * @see SInlineEditableTextBlock::IsSelected
 	 */
-	FIsSelected IsSelectedExclusively;
+	TSharedPtr<FIsSelected> IsSelectedExclusively;
 };
 
 /**
@@ -60,7 +61,7 @@ struct FTedsTableViewerSelectionChangedColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 	
-	FSimpleMulticastDelegate OnSelectionChanged;
+	TSharedPtr<FSimpleMulticastDelegate> OnSelectionChanged;
 };
 
 /**
@@ -72,7 +73,7 @@ struct FTedsTableViewerRenameSelectionColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 	
-	FSimpleMulticastDelegate OnRenameSelection;
+	TSharedPtr<FSimpleMulticastDelegate> OnRenameSelection;
 };
 
 /**

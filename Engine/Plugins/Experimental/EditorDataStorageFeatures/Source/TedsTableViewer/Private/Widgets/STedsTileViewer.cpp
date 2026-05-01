@@ -215,8 +215,8 @@ namespace UE::Editor::DataStorage
 				{
 					FHierarchyHandle WidgetHierarchy = DataStorage.FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
 					DataStorage.SetParentRow(WidgetHierarchy, WidgetRow, GetWidgetRowHandle());
-					DataStorage.AddColumn(WidgetRow, FExternalWidgetSelectionColumn{ .IsSelected = FIsSelected::CreateSP(this, &STedsTileViewer::IsSelected, InItem.RowHandle) });
-					DataStorage.AddColumn(WidgetRow, FExternalWidgetExclusiveSelectionColumn{ .IsSelectedExclusively = FIsSelected::CreateSP(this, &STedsTileViewer::IsSelectedExclusively, InItem.RowHandle) });
+					DataStorage.AddColumn(WidgetRow, FExternalWidgetSelectionColumn{ .IsSelected = MakeShared<FIsSelected>(FIsSelected::CreateSP(this, &STedsTileViewer::IsSelected, InItem.RowHandle)) });
+					DataStorage.AddColumn(WidgetRow, FExternalWidgetExclusiveSelectionColumn{ .IsSelectedExclusively = MakeShared<FIsSelected>(FIsSelected::CreateSP(this, &STedsTileViewer::IsSelectedExclusively, InItem.RowHandle)) });
 				});
 		}
 
@@ -246,7 +246,10 @@ namespace UE::Editor::DataStorage
 		{
 			if (FTableViewerSelectionChangedColumn* Column = Storage->GetColumn<FTableViewerSelectionChangedColumn>(GetWidgetRowHandle()))
 			{
-				Column->OnSelectionChanged.Broadcast();
+				if (Column->OnSelectionChanged)
+				{
+					Column->OnSelectionChanged->Broadcast();
+				}
 			}
 		}
 	}

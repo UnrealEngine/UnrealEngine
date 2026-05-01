@@ -79,10 +79,10 @@ namespace UE::Editor::Outliner::TextWidget::Private
 		{
 			// The Teds Outliner directly uses this column to enter edit mode
 			DataStorage->AddColumn<FWidgetEnterEditModeColumn>(WidgetRow, FWidgetEnterEditModeColumn{
-				.OnEnterEditMode = FSimpleDelegate::CreateLambda([this]()
+				.OnEnterEditMode = MakeShared<FSimpleDelegate>(FSimpleDelegate::CreateLambda([this]()
 				{
 					EnterEditingMode();
-				})
+				}))
 				});
 
 			// The table viewer, if present, is the grandparent widget of our widget row (Table -> Row -> Cell)
@@ -94,7 +94,11 @@ namespace UE::Editor::Outliner::TextWidget::Private
 				if (DataStorage::FTableViewerSelectionChangedColumn* SelectionChangedColumn =
 					DataStorage->GetColumn<DataStorage::FTableViewerSelectionChangedColumn>(ParentRow))
 				{
-					SelectionChangedColumn->OnSelectionChanged.AddSP(this, &SOutlinerEditableTextWidget::OnTableViewerSelectionChanged, ParentRow);
+					if (!SelectionChangedColumn->OnSelectionChanged)
+					{
+						SelectionChangedColumn->OnSelectionChanged = MakeShared<FSimpleMulticastDelegate>();
+					}
+					SelectionChangedColumn->OnSelectionChanged->AddSP(this, &SOutlinerEditableTextWidget::OnTableViewerSelectionChanged, ParentRow);
 				}
 			}
 		}
@@ -108,7 +112,10 @@ namespace UE::Editor::Outliner::TextWidget::Private
 			// is called on the table viewer the event is propagated to this widget
 			if (RenameColumn && ReferenceColumn)
 			{
-				RenameColumn->OnRenameSelection.RemoveAll(this);
+				if (RenameColumn->OnRenameSelection)
+				{
+					RenameColumn->OnRenameSelection->RemoveAll(this);
+				}
 
 				if (TSharedPtr<DataStorage::ITableViewer> TableViewer = ReferenceColumn->TableViewerWeak.Pin())
 				{
@@ -116,7 +123,11 @@ namespace UE::Editor::Outliner::TextWidget::Private
 						{
 							if (SelectedRow == DataRow)
 							{
-								RenameColumn->OnRenameSelection.AddSPLambda(this, [this]()
+								if (!RenameColumn->OnRenameSelection)
+								{
+									RenameColumn->OnRenameSelection = MakeShared<FSimpleMulticastDelegate>();
+								}
+								RenameColumn->OnRenameSelection->AddSPLambda(this, [this]()
 									{
 										EnterEditingMode();
 									});

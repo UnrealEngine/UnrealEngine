@@ -58,12 +58,12 @@ TSharedPtr<SWidget> FItemContextMenuWidgetConstructor::CreateWidget(UE::Editor::
 	{
 		if (FWidgetContextMenuColumn* ContextMenuColumn = DataStorage->GetColumn<FWidgetContextMenuColumn>(WidgetRow))
 		{
-			if (ContextMenuColumn->OnContextMenuOpening.IsBound())
+			if (ContextMenuColumn->OnContextMenuOpening && ContextMenuColumn->OnContextMenuOpening->IsBound())
 			{
 				const FVector2f SummonLocation = FSlateApplication::Get().GetCursorPos();
 				FWidgetPath ButtonWidgetPath = FWidgetPath();
 				FSlateApplication::Get().FindPathToWidget(Button, ButtonWidgetPath);
-				FSlateApplication::Get().PushMenu(Button->AsShared(), ButtonWidgetPath, ContextMenuColumn->OnContextMenuOpening.Execute().ToSharedRef(), SummonLocation, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+				FSlateApplication::Get().PushMenu(Button->AsShared(), ButtonWidgetPath, ContextMenuColumn->OnContextMenuOpening->Execute().ToSharedRef(), SummonLocation, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 			}
 		}
 		return FReply::Handled();

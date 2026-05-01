@@ -234,6 +234,25 @@ namespace UE::Editor::DataStorage
 		template <typename InRetValType, typename... ParamTypes, TDynamicColumnTemplate ColumnType>
 		TDelegate<InRetValType(ParamTypes...)> BindEvent(const FName& InIdentifier, TDelegate<InRetValType(ParamTypes...)> ColumnType::* InVariable);
 
+		// BindEvent overrides for TSharedPtr<TDelegate> since raw delegates inside of columns are unsafe because they are not trivially relocatable
+		template <typename InRetValType, typename... ParamTypes, TDataColumnType ColumnType>
+		TDelegate<InRetValType(ParamTypes...)> BindEvent(TSharedPtr<TDelegate<InRetValType(ParamTypes...)>> ColumnType::* InVariable);
+
+		template <typename InRetValType, typename... ParamTypes, TDynamicColumnTemplate ColumnType>
+		TDelegate<InRetValType(ParamTypes...)> BindEvent(const FName& InIdentifier, TSharedPtr<TDelegate<InRetValType(ParamTypes...)>> ColumnType::* InVariable);
+
+		// Bind an event column to a Slate attribute directly instead of a TDelegate
+		template <typename InRetValType, TDataColumnType ColumnType>
+		TAttribute<InRetValType> BindEventAttribute(
+			TSharedPtr<TDelegate<InRetValType()>> ColumnType::* InVariable,
+			InRetValType DefaultValue = InRetValType{});
+
+		template <typename InRetValType, TDynamicColumnTemplate ColumnType>
+		TAttribute<InRetValType> BindEventAttribute(
+			const FName& InIdentifier,
+			TSharedPtr<TDelegate<InRetValType()>> ColumnType::* InVariable,
+			InRetValType DefaultValue = InRetValType{});
+
 		/**
 		 * Directly bind an FString member in a TEDS column to an FText attribute as a shortcut
 		 * @param InFStringVariable The FString variable

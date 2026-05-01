@@ -238,7 +238,10 @@ void FTedsOutlinerMode::OnSelectionChanged()
 
 	if (FTedsOutlinerSelectionChangeColumn* SelectionChangeColumn = Storage->GetColumn<FTedsOutlinerSelectionChangeColumn>(TedsOutlinerImpl->GetOutlinerRowHandle()))
 	{
-		SelectionChangeColumn->OnSelectionChanged.Broadcast();
+		if (SelectionChangeColumn->OnSelectionChanged)
+		{
+			SelectionChangeColumn->OnSelectionChanged->Broadcast();
+		}
 	}
 }
 

@@ -601,7 +601,11 @@ TSharedRef<SSceneOutliner> SMegaMeshSettingsWidget::CreateOutlinerWidget()
 
 	if (FTedsOutlinerSelectionChangeColumn* SelectionChangeColumn = Storage->GetColumn<FTedsOutlinerSelectionChangeColumn>(OutlinerRow))
 	{
-		SelectionChangeColumn->OnSelectionChanged.AddLambda([this]()
+		if (!SelectionChangeColumn->OnSelectionChanged)
+		{
+			SelectionChangeColumn->OnSelectionChanged = MakeShared<UE::Editor::Outliner::FOnTedsOutlinerSelectionChanged>();
+		}
+		SelectionChangeColumn->OnSelectionChanged->AddLambda([this]()
 		{
 			OnOutlinerSelectionChanged(ESelectInfo::Direct);
 		});

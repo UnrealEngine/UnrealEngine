@@ -132,7 +132,7 @@ void STedsAssetPreviewWidget::ConstructWidget()
 				// Set the external OnClicked event
 				DataStorage->AddColumn(HeaderWidgetRowHandle, FExternalWidgetOnClickedColumn_Experimental
 					{
-						.OnClicked = TDelegate<void()>::CreateLambda([this] ()
+						.OnClicked = MakeShared<TDelegate<void()>>(TDelegate<void()>::CreateLambda([this] ()
 						{
 							IsEditModeEnabled = !IsEditModeEnabled;
 							ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
@@ -142,7 +142,7 @@ void STedsAssetPreviewWidget::ConstructWidget()
 							{
 								ThumbnailEditModeColumn->IsEditModeToggled = IsEditModeEnabled;
 							}
-						})
+						}))
 					});
 
 				HeaderWidget = DataStorageUi->ConstructWidget(HeaderWidgetRowHandle, *OutHeaderButtonsWidgetConstructorPtr, FMetaDataView());

@@ -298,14 +298,16 @@ namespace UE::Editor::ContentBrowser
 
 		if (FWidgetContextMenuColumn* ContextMenuColumn = DataStorage->GetColumn<FWidgetContextMenuColumn>(WidgetRow))
 		{
-			ContextMenuColumn->OnContextMenuOpening.BindLambda([this]()
+			ContextMenuColumn->OnContextMenuOpening = MakeShared<FOnContextMenuOpening>();
+			ContextMenuColumn->OnContextMenuOpening->BindLambda([this]()
 			{
 				return OnContextMenuOpenedDelegate.Execute();
 			});
 		}
 		if (FWidgetRowScrolledIntoView* ScrolledIntoViewColumn = DataStorage->GetColumn<FWidgetRowScrolledIntoView>(WidgetRow))
 		{
-			ScrolledIntoViewColumn->OnItemScrolledIntoView.BindLambda([this](FTedsRowHandle Row, const TSharedPtr<ITableRow>& TableRow)
+			ScrolledIntoViewColumn->OnItemScrolledIntoView = MakeShared<FWidgetRowScrolledIntoView::FOnItemScrolledIntoView>();
+			ScrolledIntoViewColumn->OnItemScrolledIntoView->BindLambda([this](FTedsRowHandle Row, const TSharedPtr<ITableRow>& TableRow)
 			{
 				if (TSharedPtr<FAssetViewItem> AssetViewItem = GetAssetViewItemFromRow(Row))
 				{
@@ -315,7 +317,8 @@ namespace UE::Editor::ContentBrowser
 		}
 		if (FWidgetDoubleClickedColumn* DoubleClickedColumn = DataStorage->GetColumn<FWidgetDoubleClickedColumn>(WidgetRow))
 		{
-			DoubleClickedColumn->OnMouseButtonDoubleClick.BindLambda([this](FTedsRowHandle Row)
+			DoubleClickedColumn->OnMouseButtonDoubleClick = MakeShared<FWidgetDoubleClickedColumn::FOnMouseButtonDoubleClick>();
+			DoubleClickedColumn->OnMouseButtonDoubleClick->BindLambda([this](FTedsRowHandle Row)
 			{
 				if (TSharedPtr<FAssetViewItem> AssetViewItem = GetAssetViewItemFromRow(Row))
 				{
@@ -344,7 +347,8 @@ namespace UE::Editor::ContentBrowser
 		UE::Editor::DataStorage::RowHandle AssetPreviewRowHandle = AssetPreviewWidget->GetWidgetRowHandle();
 		if (FWidgetContextMenuColumn* ContextMenuColumn = DataStorage->GetColumn<FWidgetContextMenuColumn>(AssetPreviewRowHandle))
 		{
-			ContextMenuColumn->OnContextMenuOpening.BindLambda([this]()
+			ContextMenuColumn->OnContextMenuOpening = MakeShared<FOnContextMenuOpening>();
+			ContextMenuColumn->OnContextMenuOpening->BindLambda([this]()
 			{
 				return OnContextMenuOpenedDelegate.Execute();
 			});
