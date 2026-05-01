@@ -3576,9 +3576,6 @@ void GlobalBeginCompileShader(
 	{
 		const UE::StereoRenderUtils::FStereoShaderAspects Aspects(ShaderPlatform);
 
-		// TODO after deprecating mmv fallback instanced stereo now means what used to be referred to as the multi viewport variant
-		// shaders need to be updated to make sure there is no MMV code that relies on INSTANCED_STEREO being ture
-		// UE-366587
 		SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, INSTANCED_STEREO, Aspects.IsInstancedStereoEnabled());
 		SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, MOBILE_MULTI_VIEW, Aspects.IsMobileMultiViewEnabled());
 

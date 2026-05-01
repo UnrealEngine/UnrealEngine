@@ -175,13 +175,11 @@ void ReflectionEnvironmentSkyLighting(
 }
   
 void MobileDirectionalLightPS(
-	noperspective float4 UVAndScreenPos : TEXCOORD0, 
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
-	in nointerpolation uint EyeIndex : VIEW_ID,
-#elif MOBILE_MULTI_VIEW
+	noperspective float4 UVAndScreenPos : TEXCOORD0,
+#if MOBILE_MULTI_VIEW
 	in nointerpolation uint ViewId : SV_ViewID,
 #endif
-	float4 SvPosition : SV_POSITION, 
+	float4 SvPosition : SV_POSITION,
 #if USE_GLES_FBF_DEFERRED
 	out HALF4_TYPE OutProxyAdditive : SV_Target0,
 	out HALF4_TYPE OutGBufferA : SV_Target1,
@@ -192,9 +190,7 @@ void MobileDirectionalLightPS(
 #endif
 )
 {
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
-	ResolvedView = ResolveView(EyeIndex);
-#elif MOBILE_MULTI_VIEW
+#if MOBILE_MULTI_VIEW
 	ResolvedView = ResolveView(ViewId);
 	const uint EyeIndex = ViewId;
 #else
@@ -315,9 +311,7 @@ FDeferredLightData InitDeferredLightFromLightParameters(FLightShaderParameters I
 
 void MobileRadialLightPS(
 	float4 InScreenPosition : TEXCOORD0,
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
-	in nointerpolation uint EyeIndex : VIEW_ID,
-#elif MOBILE_MULTI_VIEW
+#if MOBILE_MULTI_VIEW
 	in nointerpolation uint ViewId : SV_ViewID,
 #endif
 	float4 SVPos			: SV_POSITION,
@@ -331,9 +325,7 @@ void MobileRadialLightPS(
 #endif
 )
 {
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
-	ResolvedView = ResolveView(EyeIndex);
-#elif MOBILE_MULTI_VIEW
+#if MOBILE_MULTI_VIEW
 	ResolvedView = ResolveView(ViewId);
 	const uint EyeIndex = ViewId;
 #else
