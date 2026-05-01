@@ -5,8 +5,8 @@
 #include "MassActorSubsystem.h"
 #include "MassExecutionContext.h"
 #include "MetaHumanCharacterActorInterface.h"
-#include "MetaHumanMassFragments.h"
-#include "MetaHumanMassRepresentationSubsystem.h"
+#include "Mass/MetaHumanMassFragments.h"
+#include "Mass/MetaHumanMassRepresentationSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanMassUpdateActorIdentityProcessor)
 

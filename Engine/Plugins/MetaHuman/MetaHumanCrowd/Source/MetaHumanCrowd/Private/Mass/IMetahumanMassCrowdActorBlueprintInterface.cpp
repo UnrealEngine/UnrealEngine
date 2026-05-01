@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "IMetahumanMassCrowdActorBlueprintInterface.h"
+#include "Mass/IMetahumanMassCrowdActorBlueprintInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IMetahumanMassCrowdActorBlueprintInterface)
 

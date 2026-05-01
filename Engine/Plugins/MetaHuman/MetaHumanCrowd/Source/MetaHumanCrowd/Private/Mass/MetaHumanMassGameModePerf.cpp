@@ -12,7 +12,7 @@
 #include "GameFramework/SpectatorPawn.h"
 #include "Algo/Transform.h"
 
-#include "MetaHumanMassFragments.h"
+#include "Mass/MetaHumanMassFragments.h"
 #include "MetaHumanMassSpawner.h"
 
 namespace UE::MetaHuman::Private

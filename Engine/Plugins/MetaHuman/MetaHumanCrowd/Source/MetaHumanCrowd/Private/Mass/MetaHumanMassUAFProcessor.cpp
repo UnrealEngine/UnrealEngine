@@ -2,7 +2,7 @@
 
 #include "MetaHumanMassUAFProcessor.h"
 
-#include "MetaHumanMassRepresentationSubsystem.h"
+#include "Mass/MetaHumanMassRepresentationSubsystem.h"
 #include "MetaHumanMassUAFAnimDesc.h"
 #include "MassExecutionContext.h"
 #include "MassMovementFragments.h"
@@ -11,7 +11,7 @@
 #include "MassVisualizationComponent.h"
 #include "MassRepresentationTypes.h"
 #include "MassSkinnedMeshRepresentationTypes.h"
-#include "MetaHumanMassFragments.h"
+#include "Mass/MetaHumanMassFragments.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Component/AnimNextComponent.h"
 #include "Animation/AnimSequence.h"

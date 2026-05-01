@@ -2,10 +2,10 @@
 
 #include "MetaHumanMassIdentityInitializer.h"
 
-#include "MetaHumanMassRepresentationSubsystem.h"
+#include "Mass/MetaHumanMassRepresentationSubsystem.h"
 #include "MassExecutionContext.h"
 #include "MassRepresentationFragments.h"
-#include "MetaHumanMassFragments.h"
+#include "Mass/MetaHumanMassFragments.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanMassIdentityInitializer)
 
