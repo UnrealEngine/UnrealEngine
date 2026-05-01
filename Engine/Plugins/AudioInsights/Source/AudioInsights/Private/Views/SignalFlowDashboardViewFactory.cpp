@@ -123,6 +123,8 @@ namespace UE::Audio::Insights
 
 		SignalFlowProvider = MakeShared<FSignalFlowTraceProvider>();
 
+		SignalFlowProvider->BindDelegates();
+
 		AudioInsightsTraceModule.AddTraceProvider(SignalFlowProvider);
 
 		Providers = TArray<TSharedPtr<FTraceProviderBase>>

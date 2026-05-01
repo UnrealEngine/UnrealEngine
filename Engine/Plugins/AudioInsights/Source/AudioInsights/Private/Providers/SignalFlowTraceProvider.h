@@ -11,12 +11,14 @@ namespace UE::Audio::Insights
 	{
 	public:
 		FSignalFlowTraceProvider();
-		virtual ~FSignalFlowTraceProvider();
+		virtual ~FSignalFlowTraceProvider() = default;
 
 		static FName GetName_Static();
 		
 		virtual UE::Trace::IAnalyzer* ConstructAnalyzer(TraceServices::IAnalysisSession& InSession) override;
 		virtual void Reset() override;
+
+		void BindDelegates();
 
 		void SetConnectionWiresAreAnimated(const bool bInAnimated) { bAnimateWires = bInAnimated; }
 
