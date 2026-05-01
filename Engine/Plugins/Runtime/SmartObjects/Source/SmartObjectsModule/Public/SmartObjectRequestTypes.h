@@ -47,7 +47,7 @@ enum class ESmartObjectSlotFilterRejection : uint8
  * For CombinedUserTagMismatch, one record is emitted per slot since the parent tag filter
  * rejects the entire definition.
  */
-struct SMARTOBJECTSMODULE_API FSmartObjectDebugDefinitionRejection
+struct FSmartObjectDebugDefinitionRejection
 {
 	TWeakObjectPtr<const USmartObjectDefinition> Definition;
 	int32 SlotIndex = INDEX_NONE;
@@ -55,14 +55,14 @@ struct SMARTOBJECTSMODULE_API FSmartObjectDebugDefinitionRejection
 };
 
 /** SmartObject-level rejection record. Identified by FSmartObjectHandle. */
-struct SMARTOBJECTSMODULE_API FSmartObjectDebugObjectRejection
+struct FSmartObjectDebugObjectRejection
 {
 	FSmartObjectHandle SmartObjectHandle;
 	ESmartObjectFilterRejection Reason = ESmartObjectFilterRejection::SmartObjectDisabled;
 };
 
 /** Slot-level rejection record. Identified by FSmartObjectHandle + slot index. */
-struct SMARTOBJECTSMODULE_API FSmartObjectDebugSlotRejection
+struct FSmartObjectDebugSlotRejection
 {
 	FSmartObjectHandle SmartObjectHandle;
 	int32 SlotIndex = INDEX_NONE;
@@ -70,7 +70,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectDebugSlotRejection
 };
 
 /** Container for all three levels of debug rejection data. */
-struct SMARTOBJECTSMODULE_API FSmartObjectDebugRejections
+struct FSmartObjectDebugRejections
 {
 	TArray<FSmartObjectDebugDefinitionRejection> DefinitionRejections;
 	TArray<FSmartObjectDebugObjectRejection> ObjectRejections;
