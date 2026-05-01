@@ -46,6 +46,11 @@ public:
 	virtual bool IsInitialized() const = 0;
 
 
+	// returns true if DLC is supported in the current build configuration. Some platforms may only support DLC based
+	// on how its run (e.g., packaged builds) or it may be preferred in development to disable DLC.
+	virtual bool IsAvailable() = 0;
+
+
 	// query if we have entitlement to download & mount the given DLC
 	virtual bool HasEntitlement( FName DLCName ) const = 0;
 
@@ -120,6 +125,11 @@ public:
 	virtual bool IsInitialized() const override
 	{
 		return false;
+	}
+
+	virtual bool IsAvailable() override
+	{
+		return true;
 	}
 
 	virtual bool HasEntitlement( FName DLCName ) const override
