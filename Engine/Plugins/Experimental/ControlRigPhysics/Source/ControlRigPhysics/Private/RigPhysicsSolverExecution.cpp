@@ -61,6 +61,17 @@ FRigUnit_AddPhysicsSolver_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_GetPhysicsSolverExists_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	bExists = Cast<FRigPhysicsSolverComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsSolverComponentKey)) != nullptr;
+}
+
+//======================================================================================================================
 FRigUnit_InstantiatePhysics_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
