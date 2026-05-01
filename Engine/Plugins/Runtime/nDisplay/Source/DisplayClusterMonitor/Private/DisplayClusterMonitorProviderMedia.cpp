@@ -326,7 +326,20 @@ namespace UE::nDisplay::Monitor
 		const TArrayView<TSharedPtr<IDisplayClusterViewport>> Viewports = ViewportMgr->GetCurrentRenderFrameViewports();
 		for (const TSharedPtr<IDisplayClusterViewport>& Viewport : Viewports)
 		{
+			// Ignore invalid references if there are any
 			if (!Viewport.IsValid())
+			{
+				continue;
+			}
+
+			// At least one context must be there
+			if (Viewport->GetContexts().Num() < 1)
+			{
+				continue;
+			}
+
+			// Skip disabled ones
+			if (Viewport->GetContexts()[0].bDisableRender)
 			{
 				continue;
 			}
@@ -369,11 +382,6 @@ namespace UE::nDisplay::Monitor
 
 	void FDisplayClusterMonitorProviderMedia::EvaluateViewport(const TSharedPtr<IDisplayClusterViewport>& InViewport)
 	{
-		if (InViewport->GetContexts().Num() < 1)
-		{
-			return;
-		}
-
 		const FString   SourceName  = InViewport->GetId();
 		const FIntPoint CurrentSize = InViewport->GetContexts()[0].ContextSize;
 
@@ -424,11 +432,6 @@ namespace UE::nDisplay::Monitor
 			return;
 		}
 
-		if (InViewport->GetContexts().Num() < 1)
-		{
-			return;
-		}
-
 		const FString   SourceName  = InViewport->GetId();
 		const FIntPoint CurrentSize = InViewport->GetContexts()[0].ContextSize;
 
@@ -474,11 +477,6 @@ namespace UE::nDisplay::Monitor
 	void FDisplayClusterMonitorProviderMedia::EvaluateICVFXCameraTile(const TSharedPtr<IDisplayClusterViewport>& InViewport)
 	{
 		if (InViewport->GetRenderSettings().TileSettings.GetType() != EDisplayClusterViewportTileType::Tile)
-		{
-			return;
-		}
-
-		if (InViewport->GetContexts().Num() < 1)
 		{
 			return;
 		}
