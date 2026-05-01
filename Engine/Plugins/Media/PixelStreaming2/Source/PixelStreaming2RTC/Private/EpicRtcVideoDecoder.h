@@ -40,6 +40,7 @@ namespace UE::PixelStreaming2
 		TRefCountPtr<EpicRtcVideoDecoderCallbackInterface> VideoDecoderCallback;
 		TRefCountPtr<EpicRtcVideoCodecInfoInterface>	   CodecInfo;
 		uint16_t										   FrameCount;
+		FUtf8String										   Name;
 
 		// clang-format off
 		using DecoderResourceType = typename std::conditional<std::is_same_v<TVideoResource, FVideoResourceRHI>, FResolvableVideoResourceRHI, 

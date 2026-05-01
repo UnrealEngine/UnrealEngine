@@ -43,6 +43,7 @@ namespace UE::PixelStreaming2
 		TRefCountPtr<EpicRtcVideoCodecInfoInterface>			CodecInfo;
 		TRefCountPtr<FEpicRtcPixelFormatArray>					PreferredPixelFormats;
 		TRefCountPtr<FEpicRtcVideoResolutionBitrateLimitsArray> ResolutionBitrateLimits;
+		FUtf8String												Name;
 
 		TOptional<uint32_t> EpicRtcTargetBitrates[Video::MaxSpatialLayers][Video::MaxTemporalStreams];
 		TOptional<double>	EpicRtcTargetFramerate;
