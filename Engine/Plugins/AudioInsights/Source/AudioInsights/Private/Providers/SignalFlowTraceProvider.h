@@ -11,7 +11,7 @@ namespace UE::Audio::Insights
 	{
 	public:
 		FSignalFlowTraceProvider();
-		virtual ~FSignalFlowTraceProvider() = default;
+		virtual ~FSignalFlowTraceProvider();
 
 		static FName GetName_Static();
 		
@@ -54,6 +54,10 @@ namespace UE::Audio::Insights
 
 		void LinkInput(const FSignalFlowDashboardEntry& Entry, const FSignalFlowEntryKey& OutputKey, const ::Audio::FDeviceId DeviceID);
 		void TidyConnections(const TSet<FSignalFlowEntryKey>& RemovedKeys, const TSet<FSignalFlowEntryKey>& NewBuses);
+
+#if WITH_EDITOR
+		void HandleOnAudioBusNameResolved(const uint32 InAudioBusId);
+#endif // WITH_EDITOR
 
 		FSignalFlowMessages TraceMessages;
 

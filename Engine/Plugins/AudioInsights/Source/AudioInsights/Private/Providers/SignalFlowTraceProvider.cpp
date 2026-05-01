@@ -3,9 +3,12 @@
 
 #include "Async/ParallelFor.h"
 #include "AudioInsightsModule.h"
+#include "AudioInsightsTraceModule.h"
 #include "Cache/AudioInsightsCacheManager.h"
 #include "Containers/Array.h"
 #include "Containers/Set.h"
+#include "IAudioInsightsModule.h"
+#include "Providers/AudioBusTraceProvider.h"
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
 
@@ -46,8 +49,33 @@ namespace UE::Audio::Insights
 	FSignalFlowTraceProvider::FSignalFlowTraceProvider()
 		: TDeviceDataMapTraceProvider<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>(GetName_Static())
 	{
+#if WITH_EDITOR
+		FTraceModule& TraceModule = static_cast<FTraceModule&>(IAudioInsightsModule::GetChecked().GetTraceModule());
+
+		const TSharedPtr<FAudioBusTraceProvider> AudioBusProvider = TraceModule.FindAudioTraceProvider<FAudioBusTraceProvider>();
+		if (AudioBusProvider.IsValid())
+		{
+			AudioBusProvider->OnAudioBusNameResolved.AddRaw(this, &FSignalFlowTraceProvider::HandleOnAudioBusNameResolved);
+		}
+#endif // WITH_EDITOR
 	}
-	
+
+	FSignalFlowTraceProvider::~FSignalFlowTraceProvider()
+	{
+#if WITH_EDITOR
+		if (IAudioInsightsModule::IsModuleLoaded())
+		{
+			FTraceModule& TraceModule = static_cast<FTraceModule&>(IAudioInsightsModule::GetChecked().GetTraceModule());
+
+			const TSharedPtr<FAudioBusTraceProvider> AudioBusProvider = TraceModule.FindAudioTraceProvider<FAudioBusTraceProvider>();
+			if (AudioBusProvider.IsValid())
+			{
+				AudioBusProvider->OnAudioBusNameResolved.RemoveAll(this);
+			}
+		}
+#endif // WITH_EDITOR
+	}
+
 	FName FSignalFlowTraceProvider::GetName_Static()
 	{
 		static const FLazyName SignalFlowTraceProviderName = "SignalFlowProvider";
@@ -1156,13 +1184,64 @@ namespace UE::Audio::Insights
 		if (OutEntry && OutEntry->IsValid())
 		{
 			FSignalFlowDashboardEntry& EntryRef = *OutEntry->Get();
+
+#if WITH_EDITOR
+			// Prefer the asset-resolved name held by the audio-bus provider over the trace message's name.
+			const FTraceModule& TraceModule = static_cast<FTraceModule&>(IAudioInsightsModule::GetChecked().GetTraceModule());
+			const TSharedPtr<FAudioBusTraceProvider> AudioBusProvider = TraceModule.FindAudioTraceProvider<FAudioBusTraceProvider>();
+
+			EntryRef.Name = AudioBusProvider.IsValid() ? AudioBusProvider->GetResolvedBusName(Msg.DeviceId, Msg.AudioBusId, Msg.Name)
+													   : Msg.Name;
+#else
 			EntryRef.Name = Msg.Name;
+#endif // WITH_EDITOR
+
 			EntryRef.IconName = FSignalFlowTraceProviderPrivate::AudioBusIconName;
 			EntryRef.Timestamp = Msg.Timestamp;
 
 			OutNewBuses.Add(EntryRef.GetSignalFlowEntryKey());
 		}
 	}
+
+#if WITH_EDITOR
+	void FSignalFlowTraceProvider::HandleOnAudioBusNameResolved(const uint32 InAudioBusId)
+	{
+		const FTraceModule& TraceModule = static_cast<FTraceModule&>(IAudioInsightsModule::GetChecked().GetTraceModule());
+		const TSharedPtr<FAudioBusTraceProvider> AudioBusProvider = TraceModule.FindAudioTraceProvider<FAudioBusTraceProvider>();
+		if (!AudioBusProvider.IsValid())
+		{
+			return;
+		}
+
+		bool bAnyEntryRefreshed = false;
+
+		for (TPair<::Audio::FDeviceId, FDeviceData>& DevicePair : DeviceDataMap)
+		{
+			const ::Audio::FDeviceId DeviceId = DevicePair.Key;
+			const FSignalFlowEntryKey BusKey(DeviceId, ESignalFlowEntryType::AudioBus, InAudioBusId);
+
+			TSharedPtr<FSignalFlowDashboardEntry>* const EntryPtr = DevicePair.Value.Find(BusKey);
+			if (EntryPtr == nullptr || !EntryPtr->IsValid())
+			{
+				continue;
+			}
+
+			FSignalFlowDashboardEntry& EntryRef = **EntryPtr;
+			const FString ResolvedName = AudioBusProvider->GetResolvedBusName(DeviceId, InAudioBusId, EntryRef.Name);
+
+			if (ResolvedName != EntryRef.Name)
+			{
+				EntryRef.Name = ResolvedName;
+				bAnyEntryRefreshed = true;
+			}
+		}
+
+		if (bAnyEntryRefreshed)
+		{
+			OnRequestGraphRefresh.Broadcast();
+		}
+	}
+#endif // WITH_EDITOR
 
 	void FSignalFlowTraceProvider::ProcessNewSubmixEntry(const FSubmixLoadedMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
 	{
