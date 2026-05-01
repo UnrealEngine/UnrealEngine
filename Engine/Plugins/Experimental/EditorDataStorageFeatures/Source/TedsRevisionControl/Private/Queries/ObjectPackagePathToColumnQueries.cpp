@@ -5,7 +5,7 @@
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
-#include "Elements/Columns/TypedElementRevisionControlColumns.h"
+#include "Elements/Columns/TedsRevisionControlColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Engine/Blueprint.h"
 #include "HAL/IConsoleManager.h"

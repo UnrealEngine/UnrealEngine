@@ -25,7 +25,7 @@ public:
 	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 	// Update the overlays for all SCC rows that contain the Column specified
-	void UpdateOverlaysForSCCState(UE::Editor::DataStorage::ICoreProvider* DataStorage, const UScriptStruct* Column) const;
+	void UpdateOverlaysForSCCState(UE::Editor::DataStorage::ICoreProvider* DataStorage) const;
 
 	// Update the color for all actors that currently have an overlay
 	void UpdateOverlayColors(UE::Editor::DataStorage::ICoreProvider* DataStorage) const;
@@ -49,6 +49,8 @@ private:
 
 	UE::Editor::DataStorage::QueryHandle RemoveStatusUpdateEndedTagQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle RemoveStatusUpdateRequiredTagQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+
+	UE::Editor::DataStorage::QueryHandle RemoveSccStateDirtyTagQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 
 	// Query to fetch all rows with overlays
 	UE::Editor::DataStorage::QueryHandle UpdateOverlays = UE::Editor::DataStorage::InvalidQueryHandle;
