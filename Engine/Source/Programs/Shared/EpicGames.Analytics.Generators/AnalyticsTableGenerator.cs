@@ -22,7 +22,12 @@ namespace EpicGames.Analytics.Generators
 		public readonly string Name;
 
 		/// <summary>
-		/// The table name.
+		/// The schema/database name (e.g., "ingest").
+		/// </summary>
+		public readonly string Schema;
+
+		/// <summary>
+		/// The table name (e.g., "horde.state_job_summary").
 		/// </summary>
 		public readonly string TableName;
 
@@ -35,11 +40,13 @@ namespace EpicGames.Analytics.Generators
 		/// Constructor.
 		/// </summary>
 		/// <param name="name">Name of the telemetry record.</param>
+		/// <param name="schema">Schema/database name.</param>
 		/// <param name="tableName">Name of the table.</param>
 		/// <param name="propsValues">List of the property and column name pairs.</param>
-		public AnalyticsTableToGenerate(string name, string tableName, List<Tuple<string, string>> propsValues)
+		public AnalyticsTableToGenerate(string name, string schema, string tableName, List<Tuple<string, string>> propsValues)
 		{
 			Name = name;
+			Schema = schema;
 			TableName = tableName;
 			ColumnsNames = propsValues;
 		}
@@ -132,6 +139,7 @@ namespace EpicGames.Analytics.Generators
 			string? fullNamepsace = BuildFullNamespace(telemetrySymbol.ContainingNamespace);
 			string telemetryName = !String.IsNullOrEmpty(fullNamepsace) ? $"{fullNamepsace}_{telemetrySymbol.Name}" : telemetrySymbol.Name;
 			string? tableName = null;
+			string? schema = null;
 
 			List<Tuple<string, string>> columns = [];
 
@@ -142,6 +150,14 @@ namespace EpicGames.Analytics.Generators
 					if (attr.ConstructorArguments.Length > 0)
 					{
 						tableName = attr.ConstructorArguments[0].Value as string;
+					}
+					// Extract Schema from named arguments
+					foreach (KeyValuePair<string, TypedConstant> namedArg in attr.NamedArguments)
+					{
+						if (namedArg.Key == "Schema")
+						{
+							schema = namedArg.Value.Value as string;
+						}
 					}
 				}
 			}
@@ -174,7 +190,7 @@ namespace EpicGames.Analytics.Generators
 				current = current.BaseType;
 			}
 
-			return String.IsNullOrEmpty(tableName) ? null : new AnalyticsTableToGenerate(telemetryName, tableName!, columns);
+			return String.IsNullOrEmpty(tableName) ? null : new AnalyticsTableToGenerate(telemetryName, schema ?? String.Empty, tableName!, columns);
 #nullable disable
 		}
 

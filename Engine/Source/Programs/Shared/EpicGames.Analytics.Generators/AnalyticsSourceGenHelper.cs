@@ -21,7 +21,7 @@ namespace EpicGames.Analytics.Generators
 		public const string AnalyticsTableGenPrefix = "AnalyticsTableGen";
 
 		/// <summary>
-		/// Genreates the version file for the table gen.
+		/// Generates the version file for the table gen.
 		/// </summary>
 		/// <returns>string representing the version.</returns>
 		public static string GenerateAnalyticsTableGenVersionFile()
@@ -70,6 +70,11 @@ namespace EpicGames.Analytics.Generators
 				sb.AppendLine($"\t\t///Table name.");
 				sb.AppendLine($"\t\t/// </summary>");
 				sb.AppendLine($"\t\tpublic const string TableName= \"{analyticstableToGenerate.TableName}\";");
+
+				sb.AppendLine($"\t\t/// <summary>");
+				sb.AppendLine($"\t\t///Schema name.");
+				sb.AppendLine($"\t\t/// </summary>");
+				sb.AppendLine($"\t\tpublic const string SchemaName= \"{analyticstableToGenerate.Schema}\";");
 
 				foreach (Tuple<string, string> member in analyticstableToGenerate.ColumnsNames)
 				{

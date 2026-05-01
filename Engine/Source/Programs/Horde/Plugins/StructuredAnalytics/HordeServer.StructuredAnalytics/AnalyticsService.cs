@@ -25,9 +25,10 @@ namespace HordeServer.Analytics
 		/// </summary>
 		/// <param name="config">Configuration object that instruments the service.</param>
 		/// <param name="serviceProvider">Service provider to use in obtaining token provider.</param>
+		/// <param name="tableNameFormatter">The table name formatter to apply.</param>
 		/// <param name="logger">Logger.</param>
 		/// <remarks>TokenProvider is optional, so it must be obtained through the service provider.</remarks>
-		public AnalyticsService(IOptionsMonitor<StructuredAnalyticsConfig> config, IServiceProvider serviceProvider, ILogger<AnalyticsService> logger) : base(config, serviceProvider, logger)
+		public AnalyticsService(IOptionsMonitor<StructuredAnalyticsConfig> config, IServiceProvider serviceProvider, ITableNameFormatter tableNameFormatter, ILogger<AnalyticsService> logger) : base(config, serviceProvider, tableNameFormatter, logger)
 		{
 			TypeHandlers.RegisterTypeHandlers();
 			ColumnHandlers.RegisterDapperColumnMapping<JobSummaryTelemetry>();
@@ -94,7 +95,7 @@ namespace HordeServer.Analytics
 							{HordeServer_Jobs_JobSummaryTelemetryGen.StepPassCount},
 							{HordeServer_Jobs_JobSummaryTelemetryGen.StepTotalCount},
 							{HordeServer_Jobs_JobSummaryTelemetryGen.IsPreflight}
-						FROM {HordeServer_Jobs_JobSummaryTelemetryGen.TableName}
+						FROM {TableNameFormatter.FormatTableName(HordeServer_Jobs_JobSummaryTelemetryGen.SchemaName, HordeServer_Jobs_JobSummaryTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_Jobs_JobSummaryTelemetryGen.CreateTimeUtc} DESC
 						LIMIT {filter.RecordCount}";
@@ -161,7 +162,7 @@ namespace HordeServer.Analytics
 							{HordeServer_VersionControl_Perforce_CommitTelemetryGen.ReviewTag},
 							{HordeServer_VersionControl_Perforce_CommitTelemetryGen.PreflightTag},
 							{HordeServer_VersionControl_Perforce_CommitTelemetryGen.Virtualized}
-						FROM {HordeServer_VersionControl_Perforce_CommitTelemetryGen.TableName}
+						FROM {TableNameFormatter.FormatTableName(HordeServer_VersionControl_Perforce_CommitTelemetryGen.SchemaName, HordeServer_VersionControl_Perforce_CommitTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_VersionControl_Perforce_CommitTelemetryGen.SubmittedAt} DESC
 						LIMIT {filter.RecordCount}";
@@ -238,7 +239,7 @@ namespace HordeServer.Analytics
 							{HordeServer_Issues_IssueTelemetryGen.RootCauseOwnerId},
 							{HordeServer_Issues_IssueTelemetryGen.RootCauseCategory},
 							{HordeServer_Issues_IssueTelemetryGen.RootCauseSummary}
-						FROM {HordeServer_Issues_IssueTelemetryGen.TableName}
+						FROM {TableNameFormatter.FormatTableName(HordeServer_Issues_IssueTelemetryGen.SchemaName, HordeServer_Issues_IssueTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_Issues_IssueTelemetryGen.CreatedAt} DESC
 						LIMIT {filter.RecordCount}";
@@ -300,7 +301,7 @@ namespace HordeServer.Analytics
 							{HordeServer_Issues_IssueSpanTelemetryGen.StreamId},
 							{HordeServer_Issues_IssueSpanTelemetryGen.StreamName},
 							{HordeServer_Issues_IssueSpanTelemetryGen.TemplateRefId}
-						FROM {HordeServer_Issues_IssueSpanTelemetryGen.TableName}
+						FROM {TableNameFormatter.FormatTableName(HordeServer_Issues_IssueSpanTelemetryGen.SchemaName, HordeServer_Issues_IssueSpanTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_Issues_IssueSpanTelemetryGen.IssueId} DESC
 						LIMIT {filter.RecordCount}";
@@ -363,7 +364,7 @@ namespace HordeServer.Analytics
 							{HordeServer_Jobs_JobLabelTelemetryGen.Label},
 							{HordeServer_Jobs_JobLabelTelemetryGen.Outcome},
 							{HordeServer_Jobs_JobLabelTelemetryGen.State}
-						FROM {HordeServer_Jobs_JobLabelTelemetryGen.TableName}
+						FROM {TableNameFormatter.FormatTableName(HordeServer_Jobs_JobLabelTelemetryGen.SchemaName, HordeServer_Jobs_JobLabelTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_Jobs_JobLabelTelemetryGen.JobId} DESC
 						LIMIT {filter.RecordCount}";
@@ -429,7 +430,7 @@ namespace HordeServer.Analytics
 							{HordeServer_Jobs_JobLabelSummaryTelemetryGen.SuccessfulCategories},
 							{HordeServer_Jobs_JobLabelSummaryTelemetryGen.WarningCategories},
 							{HordeServer_Jobs_JobLabelSummaryTelemetryGen.FailedCategories}
-						FROM {HordeServer_Jobs_JobLabelSummaryTelemetryGen.TableName}
+						FROM {TableNameFormatter.FormatTableName(HordeServer_Jobs_JobLabelSummaryTelemetryGen.SchemaName, HordeServer_Jobs_JobLabelSummaryTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_Jobs_JobLabelSummaryTelemetryGen.JobId} DESC
 						LIMIT {filter.RecordCount}";
@@ -505,7 +506,7 @@ namespace HordeServer.Analytics
 							{HordeServer_Jobs_JobStepRefTelemetryGen.Duration},
 							{HordeServer_Jobs_JobStepRefTelemetryGen.Message},
 							{HordeServer_Jobs_JobStepRefTelemetryGen.MessageSeverity}
-						FROM {HordeServer_Jobs_JobStepRefTelemetryGen.TableName}
+						FROM {TableNameFormatter.FormatTableName(HordeServer_Jobs_JobStepRefTelemetryGen.SchemaName, HordeServer_Jobs_JobStepRefTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_Jobs_JobStepRefTelemetryGen.StartTime} DESC
 						LIMIT {filter.RecordCount}";
@@ -590,7 +591,7 @@ namespace HordeServer.Analytics
 							{HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.CpuUserTimeSecs},
 							{HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.CpuSystemTimeSecs},
 							{HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.CpuIdleTimeSecs}
-						FROM {HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.TableName}
+						FROM {TableNameFormatter.FormatTableName(HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.SchemaName, HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.StartTimeUtc} DESC
 						LIMIT {filter.RecordCount}";
@@ -655,7 +656,7 @@ namespace HordeServer.Analytics
 							{HordeServer_Agents_AgentTelemetryGen.WorkingTotalDiskMb},
 							{HordeServer_Agents_AgentTelemetryGen.SystemFreeDiskMb},
 							{HordeServer_Agents_AgentTelemetryGen.SystemTotalDiskMb}
-						FROM {HordeServer_Agents_AgentTelemetryGen.TableName}
+						FROM {TableNameFormatter.FormatTableName(HordeServer_Agents_AgentTelemetryGen.SchemaName, HordeServer_Agents_AgentTelemetryGen.TableName)}
 						{whereClause.Clause}
 						ORDER BY {HordeServer_Agents_AgentTelemetryGen.AgentId} DESC
 						LIMIT {filter.RecordCount}";
