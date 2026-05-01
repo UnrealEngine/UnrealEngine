@@ -124,6 +124,16 @@ public:
 	}
 
 	/**
+	 * Gets the name of the style for the status overlay icon.
+	 *
+	 * @return Style name (NAME_None when the icon has no overlay).
+	 */
+	FName GetOverlayStyleName() const
+	{
+		return StatusOverlayStyleName;
+	}
+
+	/**
 	 * Checks whether the icon is set to something.
 	 *
 	 * @return true if the icon is set, false otherwise.

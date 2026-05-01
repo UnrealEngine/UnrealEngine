@@ -79,33 +79,36 @@ void UpdateEditorDataStorage(const FPerforceSourceControlState& State)
 
 		FSccStateColumn StateColumn;
 
-		if (!State.IsSourceControlled())
+		if (State.IsSourceControlled())
+		{
+			// Modification priority mirrors the previous call-order: each match overwrites
+			// the prior value, so IsConflicted wins over IsDeleted wins over IsAdded wins
+			// over IsModified. If none match, Modification stays ESCCModification::None.
+			if (State.IsModified())   StateColumn.Modification = ESCCModification::Modified;
+			if (State.IsAdded())      StateColumn.Modification = ESCCModification::Added;
+			if (State.IsDeleted())    StateColumn.Modification = ESCCModification::Removed;
+			if (State.IsConflicted()) StateColumn.Modification = ESCCModification::Conflicted;
+
+			const bool bIsCheckedOutByOther = State.IsCheckedOutOther(nullptr);
+			if (bIsCheckedOutByOther && State.bExclusiveCheckout)
+			{
+				StateColumn.bIsExternallyLocked = true;
+			}
+
+			StateColumn.bIsLocked           = State.IsCheckedOut();
+			StateColumn.bIsExternallyEdited = bIsCheckedOutByOther;
+			StateColumn.bIsNotCurrent       = (State.LocalRevNumber < State.DepotRevNumber);
+		}
+		else
 		{
 			StateColumn.Modification = ESCCModification::NotInDepot;
-			ApplySccStateUpdate(*DataStorage, Row, StateColumn);
-			return;
 		}
 
-		// Modification priority mirrors the previous call-order: each match overwrites
-		// the prior value, so IsConflicted wins over IsDeleted wins over IsAdded wins
-		// over IsModified. If none match, Modification stays ESCCModification::None.
-		if (State.IsModified())   StateColumn.Modification = ESCCModification::Modified;
-		if (State.IsAdded())      StateColumn.Modification = ESCCModification::Added;
-		if (State.IsDeleted())    StateColumn.Modification = ESCCModification::Removed;
-		if (State.IsConflicted()) StateColumn.Modification = ESCCModification::Conflicted;
-
-		FString WhoCheckedOut;
-		const bool bIsCheckedOutByOther = State.IsCheckedOutOther(&WhoCheckedOut);
-		if (bIsCheckedOutByOther && State.bExclusiveCheckout)
-		{
-			StateColumn.bIsExternallyLocked = true;
-			StateColumn.ExternallyLockedBy = MoveTemp(WhoCheckedOut);
-		}
-
-		StateColumn.bIsLocked           = State.IsCheckedOut();
-		StateColumn.bIsExternallyEdited = bIsCheckedOutByOther;
-		StateColumn.bIsInChangelist     = State.Changelist.IsInitialized();
-		StateColumn.bIsNotCurrent       = (State.LocalRevNumber < State.DepotRevNumber);
+		const FSlateIcon Icon = State.GetIcon();
+		StateColumn.IconStyleSetName = Icon.GetStyleSetName();
+		StateColumn.IconStyleName    = Icon.GetStyleName();
+		StateColumn.IconOverlayName  = Icon.GetOverlayStyleName();
+		StateColumn.DisplayTooltip   = State.GetDisplayTooltip();
 
 		ApplySccStateUpdate(*DataStorage, Row, StateColumn);
 	};
