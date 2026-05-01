@@ -246,11 +246,18 @@ void FTrajectoryToolsLibrary::TransformTrajectoryToMatchExportSettings(const FGa
 	if (InExportSettings.bShouldForceOrigin)
 	{
 		const int SampleIndexAtOriginTime = InExportSettings.FrameRate.AsFrameTime(InExportSettings.OriginTime).FrameNumber.Value;
-		const FVector OffsetToOrigin = -OutTransformedTrajectory.Samples[SampleIndexAtOriginTime].Position;
 		
-		for (FGameplayTrajectory::FSample& Sample : OutTransformedTrajectory.Samples)
+		if (OutTransformedTrajectory.Samples.IsValidIndex(SampleIndexAtOriginTime))
 		{
-			Sample.Position += OffsetToOrigin;
+			const FGameplayTrajectory::FSample& OriginSample = OutTransformedTrajectory.Samples[SampleIndexAtOriginTime];
+			const FTransform OriginTransform(OriginSample.Orientation, OriginSample.Position);
+
+			for (FGameplayTrajectory::FSample& Sample : OutTransformedTrajectory.Samples)
+			{
+				const FTransform LocalSample = FTransform(Sample.Orientation, Sample.Position).GetRelativeTransform(OriginTransform);
+				Sample.Position = LocalSample.GetLocation();
+				Sample.Orientation = LocalSample.GetRotation();
+			}
 		}
 	}
 	
