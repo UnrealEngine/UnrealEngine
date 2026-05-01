@@ -63,9 +63,9 @@ struct FFrame
 
 AUTORTFM_DISABLE COREUOBJECT_API void ForEachStackFrame(
 	FRunningContext,
-	const FOp&,
-	VFrame&,
-	VTask&,
+	const FOp*,
+	VFrame*,
+	VTask*,
 	const FNativeFrame*,
 	AUTORTFM_IMPLICIT_DISABLE TFunctionRef<void(const FLocation*, FFrame)>);
 } // namespace Debugger

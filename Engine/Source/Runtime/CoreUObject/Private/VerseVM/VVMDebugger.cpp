@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMDebugger.h"
+#include "VerseVM/Inline/VVMContextImplInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMFalse.h"
@@ -27,81 +28,76 @@ namespace Verse
 {
 COREUOBJECT_API extern FOpErr StopInterpreterSentry;
 
-namespace
-{
-bool IsFalse(VValue Arg)
+static bool IsFalse(VValue Arg)
 {
 	return Arg.IsCell() && &Arg.AsCell() == GlobalFalsePtr.Get();
 }
-} // namespace
 
 void Debugger::ForEachStackFrame(
 	FRunningContext Context,
-	const FOp& PC,
-	VFrame& Frame,
-	VTask& Task,
+	const FOp* InPC,
+	VFrame* InFrame,
+	VTask* InTask,
 	const FNativeFrame* NativeFrame,
-	TFunctionRef<void(const FLocation*, FFrame)> F)
+	TFunctionRef<void(const FLocation*, FFrame)> Callback)
 {
+	checkf(NativeFrame, TEXT("ForEachStackFrame requires a non-null NativeFrame"));
+
+	// The PC, Frame and Task must travel together--all three must be either populated or null.
+	check(!!InPC == !!InFrame && !!InPC == !!InTask);
+
 	TWriteBarrier<VUniqueString> SelfName{Context, VUniqueString::New(Context, "Self")};
-	auto Loop = [&](const FOp& PC, VFrame& TopFrame) {
-		const FOp* CurrentOp = &PC;
-		for (VFrame* Frame = &TopFrame; Frame; Frame = Frame->CallerFrame.Get())
+
+	auto OnVFrame = [Context, Callback, &SelfName](const FOp* CurrentOp, VFrame* Frame) {
+		if (CurrentOp == &StopInterpreterSentry)
 		{
-			VUniqueString& FilePath = *Frame->Procedure->FilePath;
-			if (FilePath.Num() == 0)
-			{
-				continue;
-			}
-			TArray<TTuple<TWriteBarrier<VUniqueString>, VValue>> Registers;
-			VValue SelfValue = Frame->Registers[FRegisterIndex::SELF].Get(Context);
-			V_DIE_IF_MSG(
-				SelfValue.IsUninitialized(),
-				"`Self` should have been bound by now for methods, and set to `GlobalFalse()` for functions. "
-				"This indicates either a codegen issue, or a failure in `CallWithSelf`!");
-			if (IsFalse(SelfValue))
-			{
-				Registers.Reserve(Frame->Procedure->NumRegisterNames);
-			}
-			else
-			{
-				Registers.Reserve(Frame->Procedure->NumRegisterNames + 1);
-				Registers.Emplace(SelfName, Frame->Registers[FRegisterIndex::SELF].Get(Context));
-			}
+			return;
+		}
+		VUniqueString& FilePath = *Frame->Procedure->FilePath;
+		if (FilePath.Num() == 0)
+		{
+			return;
+		}
+		FRegisters Registers;
+		VValue SelfValue = Frame->Registers[FRegisterIndex::SELF].Get(Context);
+		V_DIE_IF_MSG(
+			SelfValue.IsUninitialized(),
+			"`Self` should have been bound by now for methods, and set to `GlobalFalse()` for functions. "
+			"This indicates either a codegen issue, or a failure in `CallWithSelf`!");
+		if (IsFalse(SelfValue))
+		{
+			Registers.Reserve(Frame->Procedure->NumRegisterNames);
+		}
+		else
+		{
+			Registers.Reserve(Frame->Procedure->NumRegisterNames + 1);
+			Registers.Emplace(SelfName, Frame->Registers[FRegisterIndex::SELF].Get(Context));
+		}
 
-			uint32 BytecodeOffset = Frame->Procedure->BytecodeOffset(*CurrentOp);
-			for (FRegisterName *I = Frame->Procedure->GetRegisterNamesBegin(), *Last = Frame->Procedure->GetRegisterNamesEnd(); I != Last; ++I)
+		uint32 BytecodeOffset = Frame->Procedure->BytecodeOffset(*CurrentOp);
+		for (FRegisterName *I = Frame->Procedure->GetRegisterNamesBegin(), *Last = Frame->Procedure->GetRegisterNamesEnd(); I != Last; ++I)
+		{
+			VValue RegisterValue;
+			if (I->LiveRange.Contains(BytecodeOffset))
 			{
-				VValue RegisterValue;
-				if (I->LiveRange.Contains(BytecodeOffset))
-				{
-					RegisterValue = Frame->Registers[I->Index.Index].Get(Context);
-				}
-				Registers.Emplace(I->Name, RegisterValue);
+				RegisterValue = Frame->Registers[I->Index.Index].Get(Context);
 			}
+			Registers.Emplace(I->Name, RegisterValue);
+		}
 
-			FFrame DebuggerFrame{Context, *Frame->Procedure->Name, FilePath, ::MoveTemp(Registers)};
-			if (CurrentOp == &StopInterpreterSentry)
-			{
-				F(nullptr, ::MoveTemp(DebuggerFrame));
-			}
-			else
-			{
-				const FLocation* Location = Frame->Procedure->GetLocation(*CurrentOp);
-				F(Location, ::MoveTemp(DebuggerFrame));
-			}
-			CurrentOp = Frame->CallerPC;
+		Callback(
+			Frame->Procedure->GetLocation(*CurrentOp),
+			FFrame{Context, *Frame->Procedure->Name, FilePath, ::MoveTemp(Registers)});
+	};
+
+	auto OnNativeFrame = [Context, Callback](const FNativeFrame* NF) {
+		if (const VNativeProcedure* Callee = NF->Callee)
+		{
+			Callback(nullptr, FFrame{Context, *Callee->Name});
 		}
 	};
-	Loop(PC, Frame);
-	NativeFrame->WalkTaskFrames(&Task, [&Context, &Loop, &F](const FNativeFrame& Frame) {
-		if (const VNativeProcedure* Callee = Frame.Callee)
-		{
-			FFrame DebuggerFrame{Context, *Callee->Name};
-			F(nullptr, ::MoveTemp(DebuggerFrame));
-		}
-		Loop(*Frame.CallerPC, *Frame.CallerFrame);
-	});
+
+	NativeFrame->WalkCallstackFrames(InPC, InFrame, InTask, OnVFrame, OnNativeFrame);
 }
 } // namespace Verse
 
