@@ -59,4 +59,17 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Performance Capture|Database")
 	bool InsertTableRow(FName SelectedRow, FName NewRow, bool bAbove);
+
+	/**
+	 * Update an existing row in-place (preserving row order), or add it if it does not exist.
+	 * Unlike AddDataTableRow, this does not remove and re-insert the row, so order is preserved.
+	 * Only compatiable with the natively declared PCapDataTable structs.
+	 * @param RowName The name of the row to update or add.
+	 * @param RowData The struct data to write into the row.
+	 * @return true if the operation succeeded (row was updated or created); false if there was an error.
+	 */
+	UFUNCTION(BlueprintCallable, CustomThunk, Category="Performance Capture|Database",
+		meta=(AutoCreateRefTerm="RowName", CustomStructureParam="RowData"))
+	bool UpdateTableRow(const FName& RowName, const FTableRowBase& RowData);
+	DECLARE_FUNCTION(execUpdateTableRow);
 };
