@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 
+#include "MeshPartitionMeshSkirt.h"
 #include "MeshPartitionTransformer.h"
 
 #include "MeshPartitionSkirtTransformer.generated.h"
@@ -13,15 +14,8 @@
 namespace UE::MeshPartition
 {
 
-UENUM()
-enum class EMeshSkirtDirectionMethod
-{
-	FixedDirection,
-	VertexNormal
-};
-
 /**
- * Mesh Partition Transformer producing mesh skirts for each meshdata in the pipeline transformer units.
+ * Deprecated no-op transformer. Use FStaticMeshTransformer mesh skirt settings instead.
  */
 USTRUCT(MinimalAPI)
 struct FMeshSkirtTransformer : public MeshPartition::FTransformer
