@@ -290,7 +290,7 @@ void SCurveEditorViewStacked::DrawLabels(const FGeometry& AllottedGeometry, cons
 
 FTransform2d CalculateViewToCurveTransform(const double InCurveOutputMin, double const InCurveOutputMax, const double InValueOffset)
 {
-	if (InCurveOutputMax > InCurveOutputMin)
+	if ((InCurveOutputMax - InCurveOutputMin) > KINDA_SMALL_NUMBER)
 	{
 		return Concatenate(FVector2d(0.f, InValueOffset), Concatenate(FScale2d(1.f, (InCurveOutputMax - InCurveOutputMin)), FVector2d(0.f, InCurveOutputMin)));
 	}
