@@ -786,13 +786,13 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 					FString LocalListString = FSubmitToolCoreUtils::StringBuilderJoin<1024>(LocalList, TEXT("\n - "));
 					if (LocalFiles.Num() > MaxFilesToList)
 					{
-						LocalListString = FString::Printf(TEXT("%s\n - And %d other files"), *LocalListString, LocalFiles.Num() - MaxFilesToList);
+						LocalListString = FString::Printf(TEXT("%s\n - And %zu other files"), *LocalListString, LocalFiles.Num() - MaxFilesToList);
 					}
 
 					FString ShelveListString = FSubmitToolCoreUtils::StringBuilderJoin<1024>(ShelvedList, TEXT("\n - "));
 					if (ShelvedFiles.Num() > MaxFilesToList)
 					{
-						ShelveListString = FString::Printf(TEXT("%s\n - And %d other files"), *ShelveListString, ShelvedFiles.Num() - MaxFilesToList);
+						ShelveListString = FString::Printf(TEXT("%s\n - And %zu other files"), *ShelveListString, ShelvedFiles.Num() - MaxFilesToList);
 					}
 
 					const FString Description =

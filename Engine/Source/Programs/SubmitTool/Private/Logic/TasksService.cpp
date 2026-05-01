@@ -202,8 +202,8 @@ void FTasksService::PrintErrorSummary()
 		{
 			if (!bHeaderPrinted)
 			{
-				UE_LOGF(LogValidators, Error, "========================[Summary #%d]========================", Execution);
-				UE_LOGF(LogValidatorsResult, Error, "========================[Summary #%d]========================", Execution);
+				UE_LOGF(LogValidators, Error, "========================[Summary #%zu]========================", Execution);
+				UE_LOGF(LogValidatorsResult, Error, "========================[Summary #%zu]========================", Execution);
 				bHeaderPrinted = true;
 			}
 			TaskPair.Value->PrintErrorSummary();

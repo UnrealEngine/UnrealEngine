@@ -498,12 +498,12 @@ const TArray<FAnalyticsEventAttribute> FValidatorRunExecutable::GetTelemetryAttr
 		else
 		{
 			AppendAnalyticsEventAttributeArray(Attributes,
-				FString::Printf(TEXT("Executable #%i"), i) , ProcessWrapper.GetExecutable(),
-				FString::Printf(TEXT("Args #%i"), i), ProcessWrapper.GetArgs(),
-				FString::Printf(TEXT("Started #%i"), i), ProcessWrapper.bStarted,
-				FString::Printf(TEXT("ExeExitCode #%i"), i), ProcessWrapper.ExitCode,
-				FString::Printf(TEXT("ExeRunTime #%i"), i), ProcessWrapper.ExecutingTime,
-				FString::Printf(TEXT("ErrorCount #%i"), i), ProcessesData[ProcessWrapper.GetProcessName()].ErrorList.Num()
+				FString::Printf(TEXT("Executable #%zu"), i) , ProcessWrapper.GetExecutable(),
+				FString::Printf(TEXT("Args #%zu"), i), ProcessWrapper.GetArgs(),
+				FString::Printf(TEXT("Started #%zu"), i), ProcessWrapper.bStarted,
+				FString::Printf(TEXT("ExeExitCode #%zu"), i), ProcessWrapper.ExitCode,
+				FString::Printf(TEXT("ExeRunTime #%zu"), i), ProcessWrapper.ExecutingTime,
+				FString::Printf(TEXT("ErrorCount #%zu"), i), ProcessesData[ProcessWrapper.GetProcessName()].ErrorList.Num()
 			);
 		}
 

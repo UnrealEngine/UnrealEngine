@@ -914,12 +914,12 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 						{
 							const FString Base = TEXT("clientFile");
 							size_t i = 0;
-							FString PathsKey = FString::Printf(TEXT("%s%d"), *Base, i);
+							FString PathsKey = FString::Printf(TEXT("%s%zu"), *Base, i);
 							while (Record.Contains(PathsKey))
 							{
 								FilesWithChanges.Add(Record[PathsKey]);
 								++i;
-								PathsKey = FString::Printf(TEXT("%s%d"), *Base, i);
+								PathsKey = FString::Printf(TEXT("%s%zu"), *Base, i);
 							}
 						}
 					}

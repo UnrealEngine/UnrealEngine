@@ -78,7 +78,7 @@ TUniquePtr<FP4Connection> FConnectionPool::GetAvailableConnection()
 	const int32 NumConnections = P4Connections.Num() - ClosingConnections;
 	if (NumConnections < MaxConnections)
 	{
-		UE_LOGF(LogSubmitToolP4Debug, Log, "Creating new p4 connection %d/%d.", NumConnections + 1, MaxConnections);
+		UE_LOGF(LogSubmitToolP4Debug, Log, "Creating new p4 connection %d/%zu.", NumConnections + 1, MaxConnections);
 		int32 NewIdx = CreateConnection();
 		if (NewIdx != -1)
 		{
@@ -170,7 +170,7 @@ void FSubmitToolPerforce::ParseStreamCommand(const FSCCommand& InCompletedComman
 
 		const FString Base = TEXT("Paths");
 		size_t i = 1;
-		FString PathsKey = FString::Printf(TEXT("%s%d"), *Base, i);
+		FString PathsKey = FString::Printf(TEXT("%s%zu"), *Base, i);
 		while (InCompletedCommand.Values[0].Contains(PathsKey))
 		{
 			FString Value = InCompletedCommand.Values[0][PathsKey];
@@ -191,7 +191,7 @@ void FSubmitToolPerforce::ParseStreamCommand(const FSCCommand& InCompletedComman
 			}
 
 			++i;
-			PathsKey = FString::Printf(TEXT("%s%d"), *Base, i);
+			PathsKey = FString::Printf(TEXT("%s%zu"), *Base, i);
 		}
 
 		const FString Parent = Stream->Parent;
