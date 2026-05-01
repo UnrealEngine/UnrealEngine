@@ -3,6 +3,8 @@
 #include "UbaApplication.h"
 #include "UbaBinaryParser.h"
 #include "UbaCacheClient.h"
+#include "UbaDirectoryTable.h"
+#include "UbaFile.h"
 #include "UbaCacheServer.h"
 #include "UbaClient.h"
 #include "UbaCompressedFileHeader.h"
@@ -676,19 +678,6 @@ namespace uba
 
 		auto parseArg = [&](const tchar* arg)
 		{
-			StringBuffer<1024> name;
-			StringBuffer<32*1024> value;
-
-			if (const tchar* equals = TStrchr(arg,'='))
-			{
-				name.Append(arg, equals - arg);
-				value.Append(equals+1);
-			}
-			else
-			{
-				name.Append(arg);
-			}
-
 			if (!application.empty())
 			{
 				if (!arguments.empty())
@@ -713,6 +702,19 @@ namespace uba
 				if (hasSpace)
 					arguments += TC("\"");
 				return true;
+			}
+
+			StringBuffer<1024> name;
+			StringBuffer<32*1024> value;
+
+			if (const tchar* equals = TStrchr(arg,'='))
+			{
+				name.Append(arg, equals - arg);
+				value.Append(equals+1);
+			}
+			else
+			{
+				name.Append(arg);
 			}
 
 			if (commandType == CommandType_None)
@@ -1378,6 +1380,7 @@ namespace uba
 
 			SessionServerCreateInfo info(storageServer, networkServer, logWriter);
 			info.useUniqueId = useUniqueId || useScheduler;
+			info.logToFile = logToFile;
 			info.traceEnabled = cacheCommand.empty() || writeCacheSummary;
 			info.detailedTrace = detailedTrace;
 			info.traceChildProcesses = traceChildProcesses;
@@ -1584,6 +1587,61 @@ namespace uba
 				//RootPaths rootPaths;
 				//cacheClient->WriteToCache(rootPaths, 0, pinfo, nullptr, 1, nullptr, 0, nullptr, 0);
 			}
+
+			#if 0
+			{
+				MemoryBlock block(TC("ValidateDirTable"), 64*1024*1024);
+				DirectoryTable dirTable(block);
+				const u8* dirMem = sessionServer.GetDirectoryTableMemory();
+				DirTableSize dirSize = sessionServer.GetDirectoryTableSize(nullptr);
+				dirTable.Init(const_cast<u8*>(dirMem), 0, dirSize.main);
+				dirTable.ParseDirectoryTable({dirSize.main, 0});
+				StringBuffer<> wdNoSlash;
+				wdNoSlash.Append(workDir.data, workDir.count);
+				while (wdNoSlash.count > 1 && wdNoSlash.data[wdNoSlash.count - 1] == PathSeparator)
+					--wdNoSlash.count;
+				wdNoSlash.data[wdNoSlash.count] = 0;
+				StringView wd(wdNoSlash.data, wdNoSlash.count);
+
+				u32 mismatches = 0;
+				u32 checked = 0;
+				dirTable.TraverseFilesRecursiveNoLock(wd, [&](const DirectoryTable::EntryInformation& info, const StringBufferBase& path, DirTableOffset dirOffset)
+				{
+					(void)dirOffset;
+					if (IsDirectory(info.attributes))
+						return;
+					if (info.size == InvalidValue)
+						return; // file still open / not finalised — skip
+					if (!path.StartsWith(wd.data))
+						return; // outside the build root, ignore
+
+					FileInformation fi;
+					if (!GetFileInformation(fi, logger, StringView(path.data, path.count)))
+					{
+						logger.Warning(TC("[VALIDATE] dirtable has %s (size=%llu) but disk lstat failed"), path.data, info.size);
+						++mismatches;
+						return;
+					}
+					if (fi.size != info.size)
+					{
+						logger.Warning(TC("[VALIDATE] %s SIZE: dirtable=%llu disk=%llu"), path.data, info.size, fi.size);
+						++mismatches;
+					}
+					else if (fi.lastWriteTime != info.lastWrite && info.lastWrite != 0)
+					{
+						logger.Warning(TC("[VALIDATE] %s MTIME: dirtable=%llu disk=%llu (size matches=%llu)"), path.data, info.lastWrite, fi.lastWriteTime, info.size);
+						++mismatches;
+					}
+					++checked;
+				});
+
+				if (mismatches > 0)
+					logger.Warning(TC("[VALIDATE] %u of %u tracked files disagree with disk (mainTableBytes=%u)"), mismatches, checked + mismatches, dirSize.main);
+				else
+					logger.Info(TC("[VALIDATE] dirtable matches disk for %u tracked files (mainTableBytes=%u)"), checked, dirSize.main);
+			}
+			#endif
+			
 			return true;
 		};
 
