@@ -33,6 +33,7 @@ RWTexture2D<float4> RWSceneColor;
 #endif
 
 float SpatialFilterMaxDisocclusionFrames;
+float SpatialFilterDisocclusionSpatialVarianceScale;
 float TemporalMaxFramesAccumulated;
 float SpatialFilterDepthWeightScale;
 float SpatialFilterKernelRadius;
@@ -44,14 +45,38 @@ uint DebugModeEnabled;
 
 float3 TonemapLighting(float3 Lighting, float DisocclusionFactor)
 {
-	// Run heavy tonemapping for DisocclusionFactor in order to suppress fireflies in new areas
-	return Lighting / (1.0f + DisocclusionFactor * Luminance(Lighting));
+	return Lighting;
+	// return Lighting / (1.0f + DisocclusionFactor * Luminance(Lighting));
 }
 
 float3 InverseTonemapLighting(float3 TonemappedLighting, float DisocclusionFactor)
 {
-	return TonemappedLighting / (1.0f - DisocclusionFactor * Luminance(TonemappedLighting));
+	return TonemappedLighting;
+	//return TonemappedLighting / (1.0f - DisocclusionFactor * Luminance(TonemappedLighting));
 }
+
+uint2 PackLightingMoments(float4 Moments)
+{
+	uint2 Packed;
+	Packed.x = f32tof16(Moments.x) | (f32tof16(Moments.y) << 16);
+	Packed.y = f32tof16(Moments.z) | (f32tof16(Moments.w) << 16);
+	return Packed;
+}
+
+float4 UnpackLightingMoments(uint2 Packed)
+{
+	float4 Moments;
+	Moments.xy = float2(f16tof32(Packed.x & 0xFFFF), f16tof32(Packed.x >> 16));
+	Moments.zw = float2(f16tof32(Packed.y & 0xFFFF), f16tof32(Packed.y >> 16));
+	return Moments;
+}
+
+#if (INPUT_TYPE == INPUT_TYPE_GBUFFER || INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY) && SPATIAL_FILTER
+	#define SHARED_TILE_BORDER 2
+	#define SHARED_TILE_SIZE_X (THREADGROUP_SIZE + 2 * SHARED_TILE_BORDER)
+	#define SHARED_TILE_SIZE_Y (THREADGROUP_SIZE + 2 * SHARED_TILE_BORDER)
+	groupshared uint2 SharedPackedLightingMoments[SHARED_TILE_SIZE_Y][SHARED_TILE_SIZE_X];
+#endif
 
 /**
  * Run a spatial filter in order to filter out noise based on the temporal variance.
@@ -134,6 +159,24 @@ void DenoiserSpatialCS(
 		}
 	}
 	#elif INPUT_TYPE == INPUT_TYPE_GBUFFER || INPUT_TYPE == INPUT_TYPE_FRONTLAYERTRANSLUCENCY
+
+#if SPATIAL_FILTER 
+	// Load lighting moments neighborhood into shared memory
+	for (uint SharedCoordY = GroupThreadId.y; SharedCoordY < SHARED_TILE_SIZE_Y; SharedCoordY += THREADGROUP_SIZE)
+	{
+		for (uint SharedCoordX = GroupThreadId.x; SharedCoordX < SHARED_TILE_SIZE_X; SharedCoordX += THREADGROUP_SIZE)
+		{
+			int2 MomentScreenCoord = GroupId.xy * THREADGROUP_SIZE + int2(SharedCoordX, SharedCoordY) - SHARED_TILE_BORDER;
+			MomentScreenCoord = clamp(MomentScreenCoord, 0, View.ViewRectMinAndSize.zw - 1.0) + View.ViewRectMinAndSize.xy;
+
+			float4 LightingMoments = LightingMomentsTexture[MomentScreenCoord];
+
+			SharedPackedLightingMoments[SharedCoordY][SharedCoordX] = PackLightingMoments(LightingMoments);
+		}
+	}
+	GroupMemoryBarrierWithGroupSync();
+#endif
+
 	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 	{
 		float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
@@ -154,11 +197,7 @@ void DenoiserSpatialCS(
 			float3 SpecularLighting = CenterSpecularLighting;
 
 			#if SPATIAL_FILTER
-			{
-				float4 CenterLightingMoments = LightingMomentsTexture[ScreenCoord];
-				float CenterDiffuseStdDev = sqrt(max(CenterLightingMoments.y - Pow2(CenterLightingMoments.x), 0.0f));
-				float CenterSpecularStdDev = sqrt(max(CenterLightingMoments.w - Pow2(CenterLightingMoments.z), 0.0f));
-	
+			{	
 				float NumFramesAccumulated = UnpackNumFramesAccumulated(NumFramesAccumulatedTexture[ScreenCoord]);
 
 				float ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
@@ -177,6 +216,33 @@ void DenoiserSpatialCS(
 					}
 				}
 
+				float4 CenterLightingMoments = 0.0;
+
+				if (DisocclusionFactor > 0.01)
+				{
+					float WeightSum = 0.0;
+
+					// We don't have enough temporal history for variance estimate so instead compute spatial variance
+					for (int OffsetY = -SHARED_TILE_BORDER; OffsetY <= SHARED_TILE_BORDER; ++OffsetY)
+					{
+						for (int OffsetX = -SHARED_TILE_BORDER; OffsetX <= SHARED_TILE_BORDER; ++OffsetX)
+						{
+							float Weight = exp2(-2.0 * float(OffsetX * OffsetX + OffsetY * OffsetY) / Pow2(SHARED_TILE_BORDER + 1.0));
+							CenterLightingMoments += UnpackLightingMoments(SharedPackedLightingMoments[GroupThreadId.y + SHARED_TILE_BORDER + OffsetY][GroupThreadId.x + SHARED_TILE_BORDER + OffsetX]) * Weight;
+							WeightSum += Weight;
+						}
+					}
+
+					CenterLightingMoments *= 1.0 / WeightSum;
+				}
+				else
+				{
+					CenterLightingMoments = UnpackLightingMoments(SharedPackedLightingMoments[GroupThreadId.y + SHARED_TILE_BORDER][GroupThreadId.x + SHARED_TILE_BORDER]);
+				}
+
+				float CenterDiffuseStdDev = sqrt(max(CenterLightingMoments.y - Pow2(CenterLightingMoments.x), 0.0f));
+				float CenterSpecularStdDev = sqrt(max(CenterLightingMoments.w - Pow2(CenterLightingMoments.z), 0.0f));
+
 				float NormalizedDiffuseStdDev = 0.0;
 				float NormalizedSpecularStdDev = 0.0;
 				bool bFilterDiffuse = false;
@@ -184,8 +250,10 @@ void DenoiserSpatialCS(
 
 				if (DisocclusionFactor > 0.01)
 				{
-					bFilterDiffuse = true;
-					bFilterSpecular = true;
+					CenterDiffuseStdDev *= SpatialFilterDisocclusionSpatialVarianceScale;
+					CenterSpecularStdDev *= SpatialFilterDisocclusionSpatialVarianceScale;
+					bFilterDiffuse = CenterDiffuseStdDev > 0.01;
+					bFilterSpecular = CenterSpecularStdDev > 0.01;
 				}
 				else if (bAllowSpatialFilter)
 				{
@@ -200,6 +268,9 @@ void DenoiserSpatialCS(
 				#if DEBUG_MODE
 				if (DebugContext.bIsActive)
 				{
+					Newline(DebugContext);
+					Print(DebugContext, TEXT("CenterLightingMoments : "));
+					Print(DebugContext, CenterLightingMoments, FontValue, 8, 3);
 					Newline(DebugContext);
 					Print(DebugContext, TEXT("CenterDiffuseStdDev   : "));
 					Print(DebugContext, CenterDiffuseStdDev, FontValue);
@@ -288,7 +359,6 @@ void DenoiserSpatialCS(
 								{
 									float LuminanceDelta = abs(Luminance(CenterDiffuseLighting) - Luminance(NeighborDiffuseLighting));
 									float LuminanceWeight = exp2(-(LuminanceDelta / max(CenterDiffuseStdDev, 0.001)));
-									LuminanceWeight = lerp(LuminanceWeight, 1.0, DisocclusionFactor);
 
 									const float DiffuseNeighborWeight = DepthWeight * NormalWeight * LuminanceWeight;
 									DiffuseLightingSum += TonemapLighting(NeighborDiffuseLighting, DisocclusionFactor) * DiffuseNeighborWeight;
@@ -305,7 +375,6 @@ void DenoiserSpatialCS(
 								{
 									float LuminanceDelta = abs(Luminance(CenterSpecularLighting) - Luminance(NeighborSpecularLighting));
 									float LuminanceWeight = exp2(-(LuminanceDelta / max(CenterSpecularStdDev, 0.001)));
-									LuminanceWeight = lerp(LuminanceWeight, 1.0, DisocclusionFactor);
 
 									const float SpecularNeighborWeight = DepthWeight * NormalWeight * LuminanceWeight;
 									SpecularLightingSum += TonemapLighting(NeighborSpecularLighting, DisocclusionFactor) * SpecularNeighborWeight;
