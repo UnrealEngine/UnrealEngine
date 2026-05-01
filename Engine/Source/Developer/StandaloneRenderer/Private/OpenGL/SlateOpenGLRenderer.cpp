@@ -342,10 +342,9 @@ FCriticalSection* FSlateOpenGLRenderer::GetResourceCriticalSection()
 	return &ResourceCriticalSection;
 }
 
-int32 FSlateOpenGLRenderer::RegisterCurrentScene(FSceneInterface* Scene) 
+void FSlateOpenGLRenderer::RegisterCurrentScene_Impl(FSceneInterface* Scene)
 {
 	// This is a no-op
-	return -1;
 }
 
 int32 FSlateOpenGLRenderer::GetCurrentSceneIndex() const

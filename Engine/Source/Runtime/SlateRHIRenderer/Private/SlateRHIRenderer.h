@@ -72,10 +72,14 @@ public:
 	virtual ISlateAtlasProvider* GetTextureAtlasProvider() override;
 	virtual FCriticalSection* GetResourceCriticalSection() override;
 	virtual void ReleaseAccessedResources(bool bImmediatelyFlush) override;
-	virtual int32 RegisterCurrentScene(FSceneInterface* Scene) override;
 	virtual int32 GetCurrentSceneIndex() const override;
 	virtual void SetCurrentSceneIndex(int32 InIndex) override;
 	virtual void ClearScenes() override;
+
+protected:
+	virtual void RegisterCurrentScene_Impl(FSceneInterface* Scene) override;
+
+public:
 	EPixelFormat GetSlateRecommendedColorFormat() override;
 	virtual void DestroyCachedFastPathRenderingData(struct FSlateCachedFastPathRenderingData* InRenderingData) override;
 	virtual void DestroyCachedFastPathElementData(FSlateCachedElementData* InCachedElementData) override;
@@ -190,9 +194,12 @@ private:
 
 	} ScreenshotState;
 
+	void OnSceneRemoved(FSceneInterface* Scene);
+
 	/** These are state management variables for Scenes on the game thread. A similar copy exists on the RHI Rendering Policy for the rendering thread.*/
-	TArray<FSceneInterface*, TInlineAllocator<4>> ActiveScenes;
+	TArray<FSceneInterface*> ActiveScenes;
 	int32 CurrentSceneIndex = -1;
+	FDelegateHandle SceneRemovedHandle;
 	
 	/** Version that increments when it is okay to clean up older cached resources */
 	uint32 ResourceVersion = 0;

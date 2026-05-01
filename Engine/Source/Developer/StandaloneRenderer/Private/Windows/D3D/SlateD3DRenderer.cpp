@@ -270,10 +270,9 @@ FCriticalSection* FSlateD3DRenderer::GetResourceCriticalSection()
 	return &ResourceCriticalSection;
 }
 
-int32 FSlateD3DRenderer::RegisterCurrentScene(FSceneInterface* Scene) 
+void FSlateD3DRenderer::RegisterCurrentScene_Impl(FSceneInterface* Scene)
 {
 	// This is a no-op
-	return -1;
 }
 
 int32 FSlateD3DRenderer::GetCurrentSceneIndex() const

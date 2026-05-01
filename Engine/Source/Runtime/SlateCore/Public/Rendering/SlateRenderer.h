@@ -21,7 +21,61 @@ class ISlateStyle;
 class SWindow;
 struct Rect;
 class FSceneInterface;
+class FSlateRenderer;
 struct FSlateBrush;
+
+namespace UE::Slate
+{
+	/**
+	 * Captures the previously registered scene index on construction and restores it on destruction so that nested registrations compose correctly
+	 * even across early returns.
+	 */
+	class FSceneRegistrationScope final
+	{
+	public:
+		FSceneRegistrationScope()
+			: Renderer(nullptr)
+			, CurrentSceneIndex(INDEX_NONE)
+			, PreviousSceneIndex(INDEX_NONE)
+		{
+		}
+
+		FSceneRegistrationScope(FSceneRegistrationScope&& Other)
+			: Renderer(Other.Renderer)
+			, CurrentSceneIndex(Other.CurrentSceneIndex)
+			, PreviousSceneIndex(Other.PreviousSceneIndex)
+		{
+			Other.Renderer = nullptr;
+		}
+
+		FSceneRegistrationScope& operator=(FSceneRegistrationScope&& Other);
+
+		FSceneRegistrationScope(const FSceneRegistrationScope&) = delete;
+		FSceneRegistrationScope& operator=(const FSceneRegistrationScope&) = delete;
+
+		~FSceneRegistrationScope();
+
+		UE_DEPRECATED(5.8, "RegisterScene now returns an FSceneRegistrationScope instead of int32 index. If you need the index, call GetCurrentSceneIndex after registering.")
+		operator int32() const
+		{
+			return CurrentSceneIndex;
+		}
+
+	private:
+		friend class ::FSlateRenderer;
+
+		FSceneRegistrationScope(FSlateRenderer& InRenderer, int32 InCurrentSceneIndex, int32 InPreviousSceneIndex)
+			: Renderer(&InRenderer)
+			, CurrentSceneIndex(InCurrentSceneIndex)
+			, PreviousSceneIndex(InPreviousSceneIndex)
+		{
+		}
+
+		FSlateRenderer* Renderer;
+		int32 CurrentSceneIndex;
+		int32 PreviousSceneIndex;
+	};
+}
 
 /**
  * Update context for deferred drawing of widgets to render targets
@@ -496,8 +550,11 @@ public:
 	 */
 	virtual FCriticalSection* GetResourceCriticalSection() = 0;
 
-	/** Register the active scene pointer with the renderer. This will return the scene internal index that will be used for all subsequent elements drawn. */
-	virtual int32 RegisterCurrentScene(FSceneInterface* Scene) = 0;
+	/**
+	 * Register the active scene pointer with the renderer.  The returned scope captures the previously registered scene index and restores it when
+	 * destroyed.
+	 */
+	[[nodiscard]] UE::Slate::FSceneRegistrationScope RegisterCurrentScene(FSceneInterface* Scene);
 
 	/** Get the currently registered scene index (set by RegisterCurrentScene)*/
 	virtual int32 GetCurrentSceneIndex() const  = 0;
@@ -507,6 +564,11 @@ public:
 
 	/** Reset the internal Scene tracking.*/
 	virtual void ClearScenes() = 0;
+
+protected:
+	virtual void RegisterCurrentScene_Impl(FSceneInterface* Scene) = 0;
+
+public:
 
 	SLATECORE_API virtual void DestroyCachedFastPathRenderingData(struct FSlateCachedFastPathRenderingData* VertexData);
 	SLATECORE_API virtual void DestroyCachedFastPathElementData(struct FSlateCachedElementData* ElementData);
@@ -552,6 +614,40 @@ protected:
 
 	friend class FSlateRenderDataHandle;
 };
+
+inline UE::Slate::FSceneRegistrationScope FSlateRenderer::RegisterCurrentScene(FSceneInterface* Scene)
+{
+	const int32 PreviousIndex = GetCurrentSceneIndex();
+	RegisterCurrentScene_Impl(Scene);
+	return UE::Slate::FSceneRegistrationScope(*this, GetCurrentSceneIndex(), PreviousIndex);
+}
+
+namespace UE::Slate
+{
+	inline FSceneRegistrationScope::~FSceneRegistrationScope()
+	{
+		if (Renderer)
+		{
+			Renderer->SetCurrentSceneIndex(PreviousSceneIndex);
+		}
+	}
+
+	inline FSceneRegistrationScope& FSceneRegistrationScope::operator=(FSceneRegistrationScope&& Other)
+	{
+		if (this != &Other)
+		{
+			if (Renderer)
+			{
+				Renderer->SetCurrentSceneIndex(PreviousSceneIndex);
+			}
+			Renderer = Other.Renderer;
+			CurrentSceneIndex = Other.CurrentSceneIndex;
+			PreviousSceneIndex = Other.PreviousSceneIndex;
+			Other.Renderer = nullptr;
+		}
+		return *this;
+	}
+}
 
 
 /**

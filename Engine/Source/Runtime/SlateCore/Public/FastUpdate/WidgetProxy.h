@@ -244,6 +244,7 @@ struct FSlateWidgetPersistentState
 		, LayerId(0)
 		, OutgoingLayerId(0)
 		, IncomingUserIndex(INDEX_NONE)
+		, IncomingSceneIndex(INDEX_NONE)
 		, IncomingFlowDirection(EFlowDirection::LeftToRight)
 		, InitialPixelSnappingMethod(EWidgetPixelSnapping::Inherit)
 		, bParentEnabled(true)
@@ -265,6 +266,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	int32 LayerId;
 	int32 OutgoingLayerId;
 	int8 IncomingUserIndex;
+	int8 IncomingSceneIndex;
 	EFlowDirection IncomingFlowDirection;
 	EWidgetPixelSnapping InitialPixelSnappingMethod;
 	uint8 bParentEnabled : 1;

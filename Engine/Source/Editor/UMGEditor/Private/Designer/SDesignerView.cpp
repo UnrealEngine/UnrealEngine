@@ -2470,21 +2470,28 @@ void SDesignerView::Tick( const FGeometry& AllottedGeometry, const double InCurr
 	}
 }
 
-void SDesignerView::OnPaintBackground(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
+int32 SDesignerView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
-	// In order to get material parameter collections to function properly, we need the editor preview world's Scene
-	// properly propagated through to any widgets that depend on that functionality. 
+	// SDesignerView defines a relationship between a UWorld and a portion of the Slate hierarchy (its superclass and children), therefore it is
+	// responsible for pushing its scene onto the stack so that any child widgets that use Material Parameter Collection will resolve to the MPC
+	// instance associated with that scene.
+	UE::Slate::FSceneRegistrationScope SceneScope;
 	if (TSharedPtr<FWidgetBlueprintEditor> BlueprintEditorPtr = BlueprintEditor.Pin())
 	{
 		if (FPreviewScene* Preview = BlueprintEditorPtr->GetPreviewScene())
 		{
 			if (FSceneInterface* Scene = Preview->GetWorld()->Scene)
 			{
-				FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(Scene);
+				SceneScope = FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(Scene);
 			}
 		}
 	}
 
+	return SDesignSurface::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+}
+
+void SDesignerView::OnPaintBackground(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
+{
 	// Set a UI scale for materials to use as reference, done on a per-window basis since don't want to change global uniforms per element
 	if (SWindow* ParentWindow = OutDrawElements.GetPaintWindow())
 	{
