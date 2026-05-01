@@ -7,6 +7,7 @@
 #include "BaseGizmos/TransformProxy.h"
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowNode.h"
+#include "EditConditionEvaluator.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "InteractiveGizmoManager.h"
@@ -82,6 +83,7 @@ void UDataflowPropertyGizmoManager::Setup(UInteractiveToolManager* InToolManager
 		}
 
 		const FTransform InitialTransform = ReadPropertyAsTransform(Entry, NodeMemory);
+		ensureAlways(!InitialTransform.ContainsNaN());
 
 		UTransformProxy* Proxy = NewObject<UTransformProxy>(this);
 		Proxy->SetTransform(InitialTransform);
@@ -133,6 +135,7 @@ void UDataflowPropertyGizmoManager::RefreshGizmo(const FPropertyGizmoEntry& Entr
 		&& TransformProxies.IsValidIndex(Entry.ArrayIndex) && TransformProxies[Entry.ArrayIndex])
 	{
 		const FTransform NewTransform = ReadPropertyAsTransform(Entry, Node.Get());
+		ensureAlways(!NewTransform.ContainsNaN());
 		TransformProxies[Entry.ArrayIndex]->SetTransform(NewTransform);
 		TransformGizmos[Entry.ArrayIndex]->SetVisibility(true);
 		TransformGizmos[Entry.ArrayIndex]->ActiveGizmoMode = EToolContextTransformGizmoMode::Combined;
@@ -182,6 +185,7 @@ void UDataflowPropertyGizmoManager::OnEndTransformEdit(UTransformProxy* Proxy)
 		if (TransformProxies.IsValidIndex(Entry.ArrayIndex) && TransformProxies[Entry.ArrayIndex] == Proxy)
 		{
 			EdNode->Modify();
+			ensureAlways(!Proxy->GetTransform().ContainsNaN());
 			WriteTransformToProperty(Entry, DataflowNode.Get(), Proxy->GetTransform());
 
 			// make sure we update the dependent gizmos 
@@ -205,6 +209,7 @@ void UDataflowPropertyGizmoManager::OnEndTransformEdit(UTransformProxy* Proxy)
 FTransform UDataflowPropertyGizmoManager::ReadPropertyAsTransform(const FPropertyGizmoEntry& Entry, const void* NodeMemory) const
 {
 	FTransform Transform = ReadPropertyAsTransform(Entry.Property, Entry.GizmoType, NodeMemory);
+	ensureAlways(!Transform.ContainsNaN());
 
 	if (Entry.PositionProperty && Entry.GizmoType != EGizmoType::Transform && Entry.GizmoType != EGizmoType::Translate)
 	{
@@ -214,6 +219,7 @@ FTransform UDataflowPropertyGizmoManager::ReadPropertyAsTransform(const FPropert
 		PositionEntry.GizmoType = EGizmoType::Translate;
 		FTransform PositionTransform = ReadPropertyAsTransform(PositionEntry, NodeMemory);
 		Transform.SetTranslation(PositionTransform.GetTranslation());
+		ensureAlways(!Transform.ContainsNaN());
 	}
 	return Transform;
 }
@@ -442,8 +448,7 @@ void UDataflowPropertyGizmoManager::DrawPropertyLabels(FCanvas* Canvas, const FS
 		}
 	}
 
-	// Todo(Dataflow) add support for reading EditCondition
-	return true; //  return EditConditionEvaluator::IsPropertyEditable(Property, ScriptStruct, NodeMemory);
+	return EditConditionEvaluator::IsPropertyEditable(&Property, DataflowNode.TypedScriptStruct(), &DataflowNode);
 }
 
 /*static*/ UDataflowPropertyGizmoManager::EGizmoType UDataflowPropertyGizmoManager::GizmoTypeFromString(const FString& GizmoTypeStr)
