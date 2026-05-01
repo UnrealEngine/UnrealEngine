@@ -349,12 +349,11 @@ bool FEXRImageWriteTask::WriteToDisk()
 			{
 				bSuccess = false;
 			}
-
-			Parts.Add(Part);
+			else
+			{
+				Parts.Add(Part);
+			}
 		}
-		
-		int64 TotalBytesWritten = Algo::Accumulate(Parts, 0, [](int64 Sum, const FEXRPart& Part) { return Sum + Part.BytesWritten; });
-		OutputFile.Data.Reserve(TotalBytesWritten);
 		
 		if (Parts.Num() == 0)
 		{
@@ -362,6 +361,14 @@ bool FEXRImageWriteTask::WriteToDisk()
 			return false;
 		}
 		
+		const int64 TotalBytesWritten = Algo::Accumulate(Parts, int64(0), [](int64 Sum, const FEXRPart& Part) { return Sum + Part.BytesWritten; });
+		if (!ensureMsgf(TotalBytesWritten >= 0, TEXT("Invalid estimated EXR byte count: %lld"), TotalBytesWritten))
+		{
+			return false;
+		}
+
+		OutputFile.Data.Reserve(TotalBytesWritten);
+
 		// This scope ensures that IMF::Outputfile creates a complete file by closing the file when it goes out of scope.
 		// To complete the file, EXR seeks back into the file and writes the scanline offsets when the file is closed, 
 		// which moves the tellp location. So file length is stored in advance for later use. The output file needs to be

@@ -855,6 +855,11 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 			LayerIndex++;
 		}
 
+		if (MultiLayerImageTask->Layers.IsEmpty())
+		{
+			continue;
+		}
+
 		UE::MovieGraph::FMovieGraphOutputFutureData OutputFutureData;
 		OutputFutureData.Shot = InPipeline->GetActiveShotList()[ShotIndex];
 		OutputFutureData.FilePath = Filename;
