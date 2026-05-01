@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MetaHumanMassCrowdRepresentationActorManagement.h"
 
-#include "MetaHumanMassRepresentationSubsystem.h"
+#include "Mass/MetaHumanMassRepresentationSubsystem.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/CapsuleComponent.h"

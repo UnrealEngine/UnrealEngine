@@ -2,8 +2,8 @@
 
 #include "MetaHumanMassUpdateCustomDataProcessor.h"
 
-#include "MetaHumanMassFragments.h"
-#include "MetaHumanMassRepresentationSubsystem.h"
+#include "Mass/MetaHumanMassFragments.h"
+#include "Mass/MetaHumanMassRepresentationSubsystem.h"
 
 #include "MassCommonFragments.h"
 #include "MassEntityManager.h"

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanMassRepresentationSubsystem.h"
+#include "Mass/MetaHumanMassRepresentationSubsystem.h"
 
 #include "Engine/World.h"
 #include "Engine/SkeletalMesh.h"
