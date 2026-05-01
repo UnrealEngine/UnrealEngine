@@ -2,7 +2,7 @@
 	"FileVersion": 3,
 	"Version": 1,
 	"VersionName": "0.1",
-	"FriendlyName": "Trajectory Tools",
+	"FriendlyName": "Trajectory Recording Tool",
 	"Description": "Workflows for gameplay trajectories, such as extracting them from recordings.",
 	"Category": "Animation",
 	"CreatedBy": "Epic Games, Inc.",
@@ -20,7 +20,7 @@
 			"Name": "TrajectoryTools",
 			"Type": "Editor",
 			"LoadingPhase": "PostEngineInit"
-		}
+		},
 	],
 	"Plugins": [
 		{
