@@ -1899,7 +1899,7 @@ namespace
 		}
 		else if constexpr(std::is_same_v<mx::Color4, Type>)
 		{
-			return FLinearColor{ Value[0], Value[3], Value[2], Value[3] };
+			return FLinearColor{ Value[0], Value[1], Value[2], Value[3] };
 		}
 		else if constexpr(std::is_same_v<mx::Vector2, Type>)
 		{
