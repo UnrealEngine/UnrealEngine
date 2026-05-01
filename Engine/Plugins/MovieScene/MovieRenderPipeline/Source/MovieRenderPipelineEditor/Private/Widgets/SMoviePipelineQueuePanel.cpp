@@ -387,7 +387,7 @@ bool SMoviePipelineQueuePanel::IsRenderRemoteEnabled() const
 void SMoviePipelineQueuePanel::OnJobPresetChosen(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot)
 {
 	UMovieRenderPipelineProjectSettings* ProjectSettings = GetMutableDefault<UMovieRenderPipelineProjectSettings>();
-	if (!InShot.IsValid())
+	if (!InShot.IsValid() && InJob.IsValid())
 	{
 		// Store the preset so the next job they make will use it.
 		ProjectSettings->LastPresetOrigin = InJob->GetPresetOrigin();
@@ -397,6 +397,11 @@ void SMoviePipelineQueuePanel::OnJobPresetChosen(TWeakObjectPtr<UMoviePipelineEx
 
 void SMoviePipelineQueuePanel::OnEditJobConfigRequested(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot)
 {
+	if (!InJob.IsValid())
+	{
+		return;
+	}
+
 	// Only allow one editor open at once for now.
 	if (WeakEditorWindow.IsValid())
 	{

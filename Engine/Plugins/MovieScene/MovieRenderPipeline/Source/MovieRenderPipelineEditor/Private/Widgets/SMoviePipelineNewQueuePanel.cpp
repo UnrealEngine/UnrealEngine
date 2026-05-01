@@ -509,7 +509,7 @@ bool SMoviePipelineNewQueuePanel::ShouldRenderLocal() const
 void SMoviePipelineNewQueuePanel::OnJobPresetChosen(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot)
 {
 	UMovieRenderPipelineProjectSettings* ProjectSettings = GetMutableDefault<UMovieRenderPipelineProjectSettings>();
-	if (!InShot.IsValid())
+	if (!InShot.IsValid() && InJob.IsValid())
 	{
 		ProjectSettings->LastPresetOrigin = InJob->GetPresetOrigin();
 	}
@@ -518,6 +518,11 @@ void SMoviePipelineNewQueuePanel::OnJobPresetChosen(TWeakObjectPtr<UMoviePipelin
 
 void SMoviePipelineNewQueuePanel::OnEditJobConfigRequested(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot)
 {
+	if (!InJob.IsValid())
+	{
+		return;
+	}
+
 	// Only allow one config editor open at a time
 	if (WeakEditorWindow.IsValid())
 	{
