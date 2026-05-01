@@ -127,7 +127,7 @@ namespace HordeServer.Authentication
 			identity.AddClaim(new Claim(HordeClaimTypes.Version, HordeClaimTypes.CurrentVersion));
 			identity.AddClaim(new Claim(HordeClaimTypes.UserId, user.Id.ToString()));
 
-			if (accessToken.Subject.Contains('.'))
+			if (accessToken.Subject.Contains('.', StringComparison.Ordinal))
 			{
 				identity.AddClaim(new Claim(HordeClaimTypes.User, accessToken.Subject));
 			}
