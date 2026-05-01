@@ -19,13 +19,13 @@ void UCurveFromSyncMarkersModifier::OnApply_Implementation(UAnimSequence* Animat
 
 	if (CurveName.IsNone())
 	{
-		UE_LOGF(LogAnimation, Error, "CurveFromSyncMarkersModifier failed. Reason: CurveName is None");
+		UE_LOGF(LogAnimation, Error, "CurveFromSyncMarkersModifier failed. Reason: Invalid CurveName");
 		return;
 	}
 
 	if (SyncMarkerValues.IsEmpty())
 	{
-		UE_LOGF(LogAnimation, Warning, "CurveFromSyncMarkersModifier: SyncMarkerValues is empty, no curve will be generated");
+		UE_LOGF(LogAnimation, Warning, "CurveFromSyncMarkersModifier: since SyncMarkerValues are empty, no curve will be generated");
 		return;
 	}
 
@@ -54,6 +54,12 @@ void UCurveFromSyncMarkersModifier::OnApply_Implementation(UAnimSequence* Animat
 	if (CurveKeys.IsEmpty())
 	{
 		UE_LOGF(LogAnimation, Warning, "CurveFromSyncMarkersModifier: No matching sync markers found. Curve will not be generated");
+		return;
+	}
+
+	if (UAnimationBlueprintLibrary::DoesCurveExist(Animation, CurveName, ERawCurveTrackTypes::RCT_Float))
+	{
+		UE_LOGF(LogAnimation, Warning, "CurveFromSyncMarkersModifier: Curve '%ls' already exists on Animation '%ls'. Curve will not be generated.", *CurveName.ToString(), *Animation->GetName());
 		return;
 	}
 
