@@ -941,7 +941,8 @@ namespace UE::AnimGen::Editor
 			{
 				for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 				{
-					FLinearColor IdentifierColor = ToolKit->Controller->TrainingSettings->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
+					FLinearColor IdentifierColor = ToolKit->Controller->ViewportSettings->bOverrideRangeIdentifierColor ?
+						ToolKit->Controller->ViewportSettings->RangeIdentifierColorOverride : ToolKit->Controller->TrainingSettings->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
 					IdentifierColor.A = ToolKit->Controller->ViewportSettings->DrawRangeIdentifierOpacity;
 
 					const FVector IdentifierLocation = (FVector)PoseState.CurrPoseData->RootData.RootLocations[CharacterIdx] +
@@ -1036,7 +1037,8 @@ namespace UE::AnimGen::Editor
 			{
 				for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 				{
-					FLinearColor IdentifierColor = ToolKit->Controller->TrainingSettings->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
+					FLinearColor IdentifierColor = ToolKit->Controller->ViewportSettings->bOverrideRangeIdentifierColor ?
+						ToolKit->Controller->ViewportSettings->RangeIdentifierColorOverride : ToolKit->Controller->TrainingSettings->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
 					IdentifierColor.A = ToolKit->Controller->ViewportSettings->DrawRangeIdentifierOpacity;
 
 					const int32 FlatIndex = ToolKit->Controller->TrainingSettings->ControlSets[CharacterControlSetIndices[CharacterIdx]].Data->FrameRangeSet.GetEntryRangeOffset(

@@ -238,6 +238,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bDrawRangeIdentifier", HideEditConditionToggle))
 	float DrawRangeIdentifierHeight = 200.0f;
 
+	/** If to override the range identifier color */
+	UPROPERTY(EditAnywhere, Category = "Ranges")
+	bool bOverrideRangeIdentifierColor = false;
+
+	/** Color to use to override the range identifier */
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bOverrideRangeIdentifierColor", HideEditConditionToggle))
+	FLinearColor RangeIdentifierColorOverride = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f);
+
 public:
 
 	/** If to draw the scene origin as a transform */

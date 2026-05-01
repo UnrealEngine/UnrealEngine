@@ -11,6 +11,7 @@
 #include "LearningFrameRangeSet.h"
 
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Misc/SpinLock.h"
 
 #include "AnimGenControl.generated.h"
 
@@ -78,15 +79,35 @@ namespace UE::AnimGen
 	/** Wrapped FSchema object to include a lock to allow for BlueprintThreadSafe access */
 	struct FControlSchema
 	{
-		FRWLock Lock;
+		FSpinLock Lock;
 		Learning::Observation::FSchema Schema;
 	};
 
 	/** Wrapped FObject object to include a lock to allow for BlueprintThreadSafe access */
 	struct FControlObject
 	{
-		FRWLock Lock;
+		FSpinLock Lock;
 		Learning::Observation::FObject Object;
+	};
+
+	class FSpinLockScope
+	{
+	public:
+		UE_NODISCARD_CTOR explicit FSpinLockScope(FSpinLock& InLock)
+			: Lock(InLock)
+		{
+			Lock.Lock();
+		}
+
+		~FSpinLockScope()
+		{
+			Lock.Unlock();
+		}
+
+	private:
+		FSpinLock& Lock;
+
+		UE_NONCOPYABLE(FSpinLockScope);
 	};
 }
 

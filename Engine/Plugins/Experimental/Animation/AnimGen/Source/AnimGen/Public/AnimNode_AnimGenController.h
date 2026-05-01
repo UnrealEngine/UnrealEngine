@@ -146,14 +146,6 @@ struct FAnimNode_AnimGenController : public FAnimNode_Base
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (PinShownByDefault))
 	FAnimGenControlObjectElement ControlObjectElement;
 
-	/** Minimum Smoothing time to use - mixes the predicted pose with an integration of the predicted velocity. */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (PinShownByDefault, ClampMin = "0.0", UIMin = "0.0"))
-	float MinPoseSmoothingTime = 0.1f;
-
-	/** Maximum Smoothing time to use - mixes the predicted pose with an integration of the predicted velocity. */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (PinShownByDefault, ClampMin = "0.0", UIMin = "0.0"))
-	float MaxPoseSmoothingTime = 0.25f;
-
 	/** Which LOD level to use */
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (PinShownByDefault, ClampMin = "0", UIMin = "0", ClampMax = "2", UIMax = "2"))
 	int32 LODLevel = 0;
@@ -164,23 +156,25 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (PinHiddenByDefault, ClampMin = "0", UIMin = "0"))
 	int32 Seed = 1234;
 
-	/** If to draw debug the pose state */
-	UPROPERTY(EditAnywhere, Category = "Settings")
-	bool bDrawDebugPoseState = false;
-
-	/** If to get the root bone from the pose history */
-	UPROPERTY(EditAnywhere, Category = "Settings")
-	bool bRootFromPoseHistory = true;
-
 	/** If to reset the node when it becomes relevant */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bResetOnBecomingRelevant = true;
 
 public:
 
+	/** Minimum Smoothing time to use - mixes the predicted pose with an integration of the predicted velocity. */
+	UPROPERTY(EditAnywhere, Category = "Smoothing", meta = (PinHiddenByDefault, ClampMin = "0.0", UIMin = "0.0"))
+	float MinPoseSmoothingTime = 0.1f;
+
+	/** Maximum Smoothing time to use - mixes the predicted pose with an integration of the predicted velocity. */
+	UPROPERTY(EditAnywhere, Category = "Smoothing", meta = (PinHiddenByDefault, ClampMin = "0.0", UIMin = "0.0"))
+	float MaxPoseSmoothingTime = 0.25f;
+
 	/** Smoothing to apply to predicted attributes */
-	UPROPERTY(EditAnywhere, Category = "Additional Outputs", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	UPROPERTY(EditAnywhere, Category = "Smoothing", meta = (PinHiddenByDefault, ClampMin = "0.0", UIMin = "0.0"))
 	float AttributeSmoothingTime = 0.0f;
+
+public:
 
 	/** Array of additional curve outputs */
 	UPROPERTY(EditAnywhere, Category = "Additional Outputs")
@@ -221,7 +215,6 @@ public:
 	// FAnimNode_Base interface
 	virtual UE_API void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
 	virtual UE_API void Update_AnyThread(const FAnimationUpdateContext& Context) override;
-	virtual UE_API void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
 	virtual UE_API void Evaluate_AnyThread(FPoseContext& Output) override;
 	// End of FAnimNode_Base interface
 
@@ -257,14 +250,16 @@ private:
 
 	// Pose Variables
 
+	float PoseDeltaTime = 0.0f;
 	bool bPoseStateRequiresReset = true;
-	FAnimDatabasePoseState PoseState;
 	int32 EncodedPoseVectorSize = 0;
 	int32 PoseVectorSize = 0;
 	TLearningArray<2, float> EncodedPoseVector;
 	TLearningArray<2, float> NextEncodedPoseVector;
 	TLearningArray<2, float> UnnormalizedEncodedPoseVector;
 	TLearningArray<2, float> PoseVector;
+	UE::AnimDatabase::FPoseData CurrPoseData;
+	UE::AnimDatabase::FPoseData PrevPoseData;
 	UE::AnimDatabase::FPoseData OutputPoseData;
 	TArray<TTuple<FName, float>> OutputCurves;
 
@@ -281,9 +276,6 @@ private:
 
 	// Root Motion Provider
 	const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = nullptr;
-
-	// Map for skeleton bones to auto-encoder bones
-	TArray<int32> RequiredBoneAutoEncoderMap;
 };
 
 #undef UE_API

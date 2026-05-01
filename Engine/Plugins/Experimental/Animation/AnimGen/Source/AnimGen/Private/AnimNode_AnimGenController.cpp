@@ -67,7 +67,6 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 	// Controller has changed so reset internal state
 
 	if (Controller != ActiveController || 
-		!PoseState.IsValid() || 
 		PoseVectorSize != ActiveController->AutoEncoder->GetPoseVectorSize() ||
 		EncodedPoseVectorSize != ActiveController->AutoEncoder->GetEncodingSize() ||
 		ControlSchemaHash != UE::Learning::Observation::GetSchemaObjectsCompatibilityHash(
@@ -115,23 +114,15 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 		// Reset Pose State
 
-		const int32 BoneNum = ActiveController->AutoEncoder->GetBoneNum();
+		const int32 RequiredBoneNum = ActiveController->AutoEncoder->AutoEncodedRequiredBoneIndices.Num();
 
-		PoseState = UAnimDatabasePoseStateLibrary::MakePoseState();
-		PoseState.PrevPoseData->RootData.Resize(1);
-		PoseState.PrevPoseData->LocalBoneData.Resize(1, BoneNum);
-		PoseState.PrevPoseData->AttributeData.Resize(1, ActiveController->AutoEncoder->GetAttributeTypes());
-		ActiveController->AutoEncoder->SetDefaultPoseData(PoseState.PrevPoseData->View());
+		PrevPoseData.Resize(1, RequiredBoneNum, ActiveController->AutoEncoder->GetAttributeTypes());
+		CurrPoseData.Resize(1, RequiredBoneNum, ActiveController->AutoEncoder->GetAttributeTypes());
+		OutputPoseData.Resize(1, RequiredBoneNum, ActiveController->AutoEncoder->GetAttributeTypes());
 
-		PoseState.CurrPoseData->RootData.Resize(1);
-		PoseState.CurrPoseData->LocalBoneData.Resize(1, BoneNum);
-		PoseState.CurrPoseData->AttributeData.Resize(1, ActiveController->AutoEncoder->GetAttributeTypes());
-		ActiveController->AutoEncoder->SetDefaultPoseData(PoseState.CurrPoseData->View());
-
-		PoseState.PoseGlobalBoneData->Resize(1, ActiveController->AutoEncoder->GetBoneNum());
-
-		OutputPoseData.Resize(1, ActiveController->AutoEncoder->GetBoneNum(), ActiveController->AutoEncoder->GetAttributeTypes());
-		ActiveController->AutoEncoder->SetDefaultPoseData(OutputPoseData.View());
+		ActiveController->AutoEncoder->SetDefaultPoseData(PrevPoseData.View(), ActiveController->AutoEncoder->AutoEncodedRequiredBoneIndices);
+		ActiveController->AutoEncoder->SetDefaultPoseData(CurrPoseData.View(), ActiveController->AutoEncoder->AutoEncodedRequiredBoneIndices);
+		ActiveController->AutoEncoder->SetDefaultPoseData(OutputPoseData.View(), ActiveController->AutoEncoder->AutoEncodedRequiredBoneIndices);
 
 		// Compute Pose Vector
 
@@ -154,6 +145,8 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 		bPoseStateRequiresReset = true;
 	}
 
+	check(ActiveController && ActiveController->IsValid());
+
 	// Check Controls are Valid
 
 	const FAnimGenControlSchema& ControlSchema = ActiveController->ControlSchema;
@@ -168,7 +161,7 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 	{
 		if (ControlObject.IsValid())
 		{
-			FWriteScopeLock ObjectLock(ControlObject.ObservationObject->Lock);
+			UE::AnimGen::FSpinLockScope ObjectLock(ControlObject.ObservationObject->Lock);
 
 			ControlObject.ObservationObject->Object.Reset();
 		}
@@ -181,7 +174,7 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 	// Set Control Vector
 
 	{
-		FReadScopeLock ObjectLock(ControlObject.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(ControlObject.ObservationObject->Lock);
 
 		if (ControlObject.IsValid() && ControlObject.IsElementValid(ControlObjectElement))
 		{
@@ -205,11 +198,10 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 	// Reset Control Object
 
 	{
-		FWriteScopeLock ObjectLock(ControlObject.ObservationObject->Lock);
+		UE::AnimGen::FSpinLockScope ObjectLock(ControlObject.ObservationObject->Lock);
 
 		ControlObject.ObservationObject->Object.Reset();
 	}
-
 
 	// Clamp Control Vectors
 
@@ -220,29 +212,22 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 		ControlSchema.ObservationSchema->Schema,
 		ControlSchemaElement.SchemaElement);
 
-	// Get Instance Data
-
-	check(ActiveController->IsValid());
-	check(PoseState.IsValid());
+	// Reset Pose
 
 	UAnimGenAutoEncoder* AutoEncoder = ActiveController->AutoEncoder;
-
-	check(ActiveController);
-	check(AutoEncoder);
-
-	const UE::PoseSearch::FPoseHistoryProvider* PoseHistoryProvider = Context.GetMessage<UE::PoseSearch::FPoseHistoryProvider>();
-	const UE::PoseSearch::IPoseHistory* PoseHistory = PoseHistoryProvider ? PoseHistoryProvider->GetPoseHistoryPtr() : nullptr;
-
-	// Reset Pose
+	check(AutoEncoder&& AutoEncoder->IsValid());
 
 	if (bPoseStateRequiresReset)
 	{
 		// Set to default
 
-		AutoEncoder->SetDefaultPoseData(PoseState.PrevPoseData->View());
-		AutoEncoder->SetDefaultPoseData(PoseState.CurrPoseData->View());
+		AutoEncoder->SetDefaultPoseData(PrevPoseData.View(), AutoEncoder->AutoEncodedRequiredBoneIndices);
+		AutoEncoder->SetDefaultPoseData(CurrPoseData.View(), AutoEncoder->AutoEncodedRequiredBoneIndices);
 
 		// Reset Using Pose History
+
+		const UE::PoseSearch::FPoseHistoryProvider* PoseHistoryProvider = Context.GetMessage<UE::PoseSearch::FPoseHistoryProvider>();
+		const UE::PoseSearch::IPoseHistory* PoseHistory = PoseHistoryProvider ? PoseHistoryProvider->GetPoseHistoryPtr() : nullptr;
 
 		if (PoseHistory)
 		{
@@ -252,9 +237,9 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 			if (PoseHistory->GetTransformAtTime(0.0f, CurrRootTransform, Context.AnimInstanceProxy->GetSkeleton(), 0, UE::PoseSearch::WorldSpaceIndexType))
 			{
-				PoseState.CurrPoseData->RootData.RootLocations[0] = CurrRootTransform.GetLocation();
-				PoseState.CurrPoseData->RootData.RootRotations[0] = ((FQuat4f)CurrRootTransform.GetRotation()).GetNormalized();
-				PoseState.CurrPoseData->RootData.RootScales[0] = (FVector3f)CurrRootTransform.GetScale3D();
+				CurrPoseData.RootData.RootLocations[0] = CurrRootTransform.GetLocation();
+				CurrPoseData.RootData.RootRotations[0] = ((FQuat4f)CurrRootTransform.GetRotation()).GetNormalized();
+				CurrPoseData.RootData.RootScales[0] = (FVector3f)CurrRootTransform.GetScale3D();
 
 				FTransform PrevRootTransform = FTransform::Identity;
 
@@ -265,50 +250,50 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 					const FVector3f RootAngularVelocity = (FVector3f)(CurrRootTransform.GetRotation() * PrevRootTransform.GetRotation().Inverse()).GetShortestArcWith(FQuat::Identity).ToRotationVector() / DeltaTime;
 					const FVector3f RootScalarVelocity = UE::AnimDatabase::Math::VectorLogSafe(UE::AnimDatabase::Math::VectorDivMax((FVector3f)CurrRootTransform.GetScale3D(), (FVector3f)PrevRootTransform.GetScale3D())) / DeltaTime;
 
-					PoseState.PrevPoseData->RootData.RootLocations[0] = PrevRootTransform.GetLocation();
-					PoseState.PrevPoseData->RootData.RootRotations[0] = ((FQuat4f)PrevRootTransform.GetRotation()).GetNormalized();
-					PoseState.PrevPoseData->RootData.RootScales[0] = (FVector3f)PrevRootTransform.GetScale3D();
+					PrevPoseData.RootData.RootLocations[0] = PrevRootTransform.GetLocation();
+					PrevPoseData.RootData.RootRotations[0] = ((FQuat4f)PrevRootTransform.GetRotation()).GetNormalized();
+					PrevPoseData.RootData.RootScales[0] = (FVector3f)PrevRootTransform.GetScale3D();
 
-					PoseState.CurrPoseData->RootData.RootLinearVelocities[0] = RootLinearVelocity;
-					PoseState.CurrPoseData->RootData.RootAngularVelocities[0] = RootAngularVelocity;
-					PoseState.CurrPoseData->RootData.RootScalarVelocities[0] = RootScalarVelocity;
+					CurrPoseData.RootData.RootLinearVelocities[0] = RootLinearVelocity;
+					CurrPoseData.RootData.RootAngularVelocities[0] = RootAngularVelocity;
+					CurrPoseData.RootData.RootScalarVelocities[0] = RootScalarVelocity;
 
-					PoseState.PrevPoseData->RootData.RootLinearVelocities[0] = RootLinearVelocity;
-					PoseState.PrevPoseData->RootData.RootAngularVelocities[0] = RootAngularVelocity;
-					PoseState.PrevPoseData->RootData.RootScalarVelocities[0] = RootScalarVelocity;
+					PrevPoseData.RootData.RootLinearVelocities[0] = RootLinearVelocity;
+					PrevPoseData.RootData.RootAngularVelocities[0] = RootAngularVelocity;
+					PrevPoseData.RootData.RootScalarVelocities[0] = RootScalarVelocity;
 				}
 				else
 				{
-					PoseState.PrevPoseData->RootData.RootLocations[0] = CurrRootTransform.GetLocation();
-					PoseState.PrevPoseData->RootData.RootRotations[0] = ((FQuat4f)CurrRootTransform.GetRotation()).GetNormalized();
-					PoseState.PrevPoseData->RootData.RootScales[0] = (FVector3f)CurrRootTransform.GetScale3D();
+					PrevPoseData.RootData.RootLocations[0] = CurrRootTransform.GetLocation();
+					PrevPoseData.RootData.RootRotations[0] = ((FQuat4f)CurrRootTransform.GetRotation()).GetNormalized();
+					PrevPoseData.RootData.RootScales[0] = (FVector3f)CurrRootTransform.GetScale3D();
 				}
 			}
 			else
 			{
 				const FTransform ComponentRootTransform = Context.AnimInstanceProxy->GetComponentTransform();
 
-				PoseState.CurrPoseData->RootData.RootLocations[0] = ComponentRootTransform.GetLocation();
-				PoseState.CurrPoseData->RootData.RootRotations[0] = ((FQuat4f)ComponentRootTransform.GetRotation()).GetNormalized();
-				PoseState.CurrPoseData->RootData.RootScales[0] = (FVector3f)ComponentRootTransform.GetScale3D();
+				CurrPoseData.RootData.RootLocations[0] = ComponentRootTransform.GetLocation();
+				CurrPoseData.RootData.RootRotations[0] = ((FQuat4f)ComponentRootTransform.GetRotation()).GetNormalized();
+				CurrPoseData.RootData.RootScales[0] = (FVector3f)ComponentRootTransform.GetScale3D();
 
-				PoseState.PrevPoseData->RootData.RootLocations[0] = ComponentRootTransform.GetLocation();
-				PoseState.PrevPoseData->RootData.RootRotations[0] = ((FQuat4f)ComponentRootTransform.GetRotation()).GetNormalized();
-				PoseState.PrevPoseData->RootData.RootScales[0] = (FVector3f)ComponentRootTransform.GetScale3D();
+				PrevPoseData.RootData.RootLocations[0] = ComponentRootTransform.GetLocation();
+				PrevPoseData.RootData.RootRotations[0] = ((FQuat4f)ComponentRootTransform.GetRotation()).GetNormalized();
+				PrevPoseData.RootData.RootScales[0] = (FVector3f)ComponentRootTransform.GetScale3D();
 			}
 
 			// Reset Bones
 
-			const int32 BoneNum = AutoEncoder->GetBoneNum();
+			const int32 RequiredBoneNum = AutoEncoder->AutoEncodedRequiredBoneIndices.Num();
 
-			// We iterate from 1 to ignore "root" bone since that will be adjusted by root offset bone
-			for (int32 BoneIdx = 1; BoneIdx < BoneNum; BoneIdx++)
+			for (int32 RequiredBoneIdx = 0; RequiredBoneIdx < RequiredBoneNum; RequiredBoneIdx++)
 			{
-				const int32 ParentIdx = ActiveController->AutoEncoder->GetBoneParents()[BoneIdx];
-				if (ParentIdx == INDEX_NONE) { continue; }
+				const int32 AutoEncoderBoneIdx = AutoEncoder->AutoEncodedRequiredBoneIndices[RequiredBoneIdx];
+				const int32 AutoEncoderParentIdx = ActiveController->AutoEncoder->GetBoneParent(AutoEncoderBoneIdx);
+				if (AutoEncoderParentIdx == INDEX_NONE) { continue; }
 
-				const int32 SkeletonBoneIdx = Context.AnimInstanceProxy->GetSkeleton()->GetReferenceSkeleton().FindBoneIndex(ActiveController->AutoEncoder->GetBoneName(BoneIdx));
-				const int32 SkeletonParentIdx = Context.AnimInstanceProxy->GetSkeleton()->GetReferenceSkeleton().FindBoneIndex(ActiveController->AutoEncoder->GetBoneName(ParentIdx));
+				const int32 SkeletonBoneIdx = Context.AnimInstanceProxy->GetSkeleton()->GetReferenceSkeleton().FindBoneIndex(AutoEncoder->GetBoneName(AutoEncoderBoneIdx));
+				const int32 SkeletonParentIdx = Context.AnimInstanceProxy->GetSkeleton()->GetReferenceSkeleton().FindBoneIndex(AutoEncoder->GetBoneName(AutoEncoderParentIdx));
 				if (SkeletonBoneIdx == INDEX_NONE || SkeletonParentIdx == INDEX_NONE) { continue; }
 
 				FTransform CurrBoneTransform = FTransform::Identity;
@@ -319,9 +304,9 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 				{
 					FTransform CurrTransform = CurrBoneTransform * CurrParentTransform.Inverse();
 
-					PoseState.CurrPoseData->LocalBoneData.BoneLocations[0][BoneIdx] = (FVector3f)CurrTransform.GetLocation();
-					PoseState.CurrPoseData->LocalBoneData.BoneRotations[0][BoneIdx] = (FQuat4f)CurrTransform.GetRotation();
-					PoseState.CurrPoseData->LocalBoneData.BoneScales[0][BoneIdx] = (FVector3f)CurrTransform.GetScale3D();
+					CurrPoseData.LocalBoneData.BoneLocations[0][RequiredBoneIdx] = (FVector3f)CurrTransform.GetLocation();
+					CurrPoseData.LocalBoneData.BoneRotations[0][RequiredBoneIdx] = (FQuat4f)CurrTransform.GetRotation();
+					CurrPoseData.LocalBoneData.BoneScales[0][RequiredBoneIdx] = (FVector3f)CurrTransform.GetScale3D();
 
 					FTransform PrevBoneTransform = FTransform::Identity;
 					FTransform PrevParentTransform = FTransform::Identity;
@@ -336,23 +321,23 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 						const FVector3f AngularVelocity = (FVector3f)(CurrTransform.GetRotation() * PrevTransform.GetRotation().Inverse()).GetShortestArcWith(FQuat::Identity).ToRotationVector() / DeltaTime;
 						const FVector3f ScalarVelocity = UE::AnimDatabase::Math::VectorLogSafe(UE::AnimDatabase::Math::VectorDivMax((FVector3f)CurrTransform.GetScale3D(), (FVector3f)PrevTransform.GetScale3D())) / DeltaTime;
 
-						PoseState.PrevPoseData->LocalBoneData.BoneLocations[0][BoneIdx] = (FVector3f)PrevTransform.GetLocation();
-						PoseState.PrevPoseData->LocalBoneData.BoneRotations[0][BoneIdx] = (FQuat4f)PrevTransform.GetRotation();
-						PoseState.PrevPoseData->LocalBoneData.BoneScales[0][BoneIdx] = (FVector3f)PrevTransform.GetScale3D();
+						PrevPoseData.LocalBoneData.BoneLocations[0][RequiredBoneIdx] = (FVector3f)PrevTransform.GetLocation();
+						PrevPoseData.LocalBoneData.BoneRotations[0][RequiredBoneIdx] = (FQuat4f)PrevTransform.GetRotation();
+						PrevPoseData.LocalBoneData.BoneScales[0][RequiredBoneIdx] = (FVector3f)PrevTransform.GetScale3D();
 
-						PoseState.CurrPoseData->LocalBoneData.BoneLinearVelocities[0][BoneIdx] = LinearVelocity;
-						PoseState.CurrPoseData->LocalBoneData.BoneAngularVelocities[0][BoneIdx] = AngularVelocity;
-						PoseState.CurrPoseData->LocalBoneData.BoneScalarVelocities[0][BoneIdx] = ScalarVelocity;
+						CurrPoseData.LocalBoneData.BoneLinearVelocities[0][RequiredBoneIdx] = LinearVelocity;
+						CurrPoseData.LocalBoneData.BoneAngularVelocities[0][RequiredBoneIdx] = AngularVelocity;
+						CurrPoseData.LocalBoneData.BoneScalarVelocities[0][RequiredBoneIdx] = ScalarVelocity;
 
-						PoseState.PrevPoseData->LocalBoneData.BoneLinearVelocities[0][BoneIdx] = LinearVelocity;
-						PoseState.PrevPoseData->LocalBoneData.BoneAngularVelocities[0][BoneIdx] = AngularVelocity;
-						PoseState.PrevPoseData->LocalBoneData.BoneScalarVelocities[0][BoneIdx] = ScalarVelocity;
+						PrevPoseData.LocalBoneData.BoneLinearVelocities[0][RequiredBoneIdx] = LinearVelocity;
+						PrevPoseData.LocalBoneData.BoneAngularVelocities[0][RequiredBoneIdx] = AngularVelocity;
+						PrevPoseData.LocalBoneData.BoneScalarVelocities[0][RequiredBoneIdx] = ScalarVelocity;
 					}
 					else
 					{
-						PoseState.PrevPoseData->LocalBoneData.BoneLocations[0][BoneIdx] = (FVector3f)CurrTransform.GetLocation();
-						PoseState.PrevPoseData->LocalBoneData.BoneRotations[0][BoneIdx] = (FQuat4f)CurrTransform.GetRotation();
-						PoseState.PrevPoseData->LocalBoneData.BoneScales[0][BoneIdx] = (FVector3f)CurrTransform.GetScale3D();
+						PrevPoseData.LocalBoneData.BoneLocations[0][RequiredBoneIdx] = (FVector3f)CurrTransform.GetLocation();
+						PrevPoseData.LocalBoneData.BoneRotations[0][RequiredBoneIdx] = (FQuat4f)CurrTransform.GetRotation();
+						PrevPoseData.LocalBoneData.BoneScales[0][RequiredBoneIdx] = (FVector3f)CurrTransform.GetScale3D();
 					}
 				}
 			}
@@ -361,16 +346,16 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 		{
 			const FTransform ComponentRootTransform = Context.AnimInstanceProxy->GetComponentTransform();
 
-			PoseState.CurrPoseData->RootData.RootLocations[0] = ComponentRootTransform.GetLocation();
-			PoseState.CurrPoseData->RootData.RootRotations[0] = ((FQuat4f)ComponentRootTransform.GetRotation()).GetNormalized();
-			PoseState.CurrPoseData->RootData.RootScales[0] = (FVector3f)ComponentRootTransform.GetScale3D();
+			CurrPoseData.RootData.RootLocations[0] = ComponentRootTransform.GetLocation();
+			CurrPoseData.RootData.RootRotations[0] = ((FQuat4f)ComponentRootTransform.GetRotation()).GetNormalized();
+			CurrPoseData.RootData.RootScales[0] = (FVector3f)ComponentRootTransform.GetScale3D();
 
-			PoseState.PrevPoseData->RootData.RootLocations[0] = ComponentRootTransform.GetLocation();
-			PoseState.PrevPoseData->RootData.RootRotations[0] = ((FQuat4f)ComponentRootTransform.GetRotation()).GetNormalized();
-			PoseState.PrevPoseData->RootData.RootScales[0] = (FVector3f)ComponentRootTransform.GetScale3D();
+			PrevPoseData.RootData.RootLocations[0] = ComponentRootTransform.GetLocation();
+			PrevPoseData.RootData.RootRotations[0] = ((FQuat4f)ComponentRootTransform.GetRotation()).GetNormalized();
+			PrevPoseData.RootData.RootScales[0] = (FVector3f)ComponentRootTransform.GetScale3D();
 		}
 
-		AutoEncoder->ToPoseVectors(PoseVector, PoseState.CurrPoseData->ConstView());
+		AutoEncoder->ToPoseVectors(PoseVector, CurrPoseData.ConstView(), AutoEncoder->AutoEncodedRequiredBoneIndices);
 		AutoEncoder->ClampPoseVectors(PoseVector);
 		AutoEncoder->NormalizePoseVectors(PoseVector);
 
@@ -392,55 +377,6 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 		ActiveController->ClampNormalizedPoseVectorsInplace(EncodedPoseVector);
 		UE::Learning::Array::Copy(NextEncodedPoseVector, EncodedPoseVector);
 	}
-
-	// Update Pose State and perform FK
-
-	if (bRootFromPoseHistory && PoseHistory)
-	{
-		FTransform PoseRootTransform = FTransform::Identity;
-		if (PoseHistory->GetTransformAtTime(0.0f, PoseRootTransform, Context.AnimInstanceProxy->GetSkeleton(), 0, UE::PoseSearch::WorldSpaceIndexType))
-		{
-			UE::AnimDatabase::PoseData::Teleport(
-				PoseState.CurrPoseData->RootData.View(),
-				{ PoseRootTransform.GetLocation() },
-				{ (FQuat4f)PoseRootTransform.GetRotation() });
-		}
-	}
-
-#if WITH_EDITOR
-	if (bDrawDebugPoseState)
-	{
-		UDrawDebugLibrary::DrawDebugTransform(
-			FDebugDrawer::MakeDebugDrawer(Context.AnimInstanceProxy),
-			Context.AnimInstanceProxy->GetComponentTransform(),
-			UDrawDebugLibrary::MakeDrawDebugLineStyleFromColorAndThickness(FLinearColor::White, 2.0f),
-			false,
-			10.0f);
-
-		UDrawDebugLibrary::DrawDebugRotation(
-			FDebugDrawer::MakeDebugDrawer(Context.AnimInstanceProxy),
-			PoseState.CurrPoseData->RootData.RootLocations[0],
-			((FQuat)PoseState.CurrPoseData->RootData.RootRotations[0]).GetNormalized().Rotator(),
-			UDrawDebugLibrary::MakeDrawDebugLineStyleFromColorAndThickness(FLinearColor::White, 2.0f),
-			false,
-			10.0f);
-
-		UE::AnimDatabase::PoseData::ForwardKinematics(
-			PoseState.PoseGlobalBoneData->View(),
-			PoseState.CurrPoseData->LocalBoneData.ConstView(),
-			PoseState.CurrPoseData->RootData.ConstView(), 
-			ActiveController->AutoEncoder->GetBoneParents());
-
-		UDrawDebugLibrary::DrawDebugSkeletonArrayView(
-			FDebugDrawer::MakeDebugDrawer(Context.AnimInstanceProxy),
-			PoseState.CurrPoseData->RootData.RootLocations[0],
-			PoseState.CurrPoseData->RootData.RootRotations[0],
-			PoseState.PoseGlobalBoneData->BoneLocations[0],
-			PoseState.PoseGlobalBoneData->BoneRotations[0],
-			AutoEncoder->AutoEncodedRequiredBoneIndices,
-			ActiveController->AutoEncoder->GetBoneParents());
-	}
-#endif
 
 	// Evaluate Control Encoder
 
@@ -523,36 +459,37 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 	// Update Previous Pose
 
-	*PoseState.PrevPoseData = *PoseState.CurrPoseData;
+	PrevPoseData = CurrPoseData;
 
 	// Update Pose
 
-	FTransform PoseRootTransform = Context.AnimInstanceProxy->GetComponentTransform();
+	const FTransform ComponentTransform = Context.AnimInstanceProxy->GetComponentTransform();
 
 	AutoEncoder->DenormalizePoseVectors(PoseVector);
 	AutoEncoder->ClampPoseVectors(PoseVector);
 	AutoEncoder->FromPoseVectors(OutputPoseData.View(), PoseVector,
-		{ PoseRootTransform.GetLocation() },
-		{ (FQuat4f)PoseRootTransform.GetRotation() });
+		{ ComponentTransform.GetLocation() },
+		{ (FQuat4f)ComponentTransform.GetRotation() },
+		ActiveController->AutoEncoder->AutoEncodedRequiredBoneIndices);
 
-	PoseState.CurrPoseData->RootData = OutputPoseData.RootData;
+	CurrPoseData.RootData = OutputPoseData.RootData;
 
 	if (bPoseStateRequiresReset)
 	{
-		PoseState.CurrPoseData->LocalBoneData = OutputPoseData.LocalBoneData;
-		PoseState.CurrPoseData->AttributeData = OutputPoseData.AttributeData;
+		CurrPoseData.LocalBoneData = OutputPoseData.LocalBoneData;
+		CurrPoseData.AttributeData = OutputPoseData.AttributeData;
 	}
 	else
 	{
 		UE::AnimDatabase::PoseData::DampInplaceUsingAdaptiveVelocityIntegrationMix(
-			PoseState.CurrPoseData->LocalBoneData.View(),
+			CurrPoseData.LocalBoneData.View(),
 			OutputPoseData.LocalBoneData.ConstView(),
 			DeltaTime,
 			MinPoseSmoothingTime,
 			MaxPoseSmoothingTime);
 
 		UE::AnimDatabase::PoseData::DampAttributesInPlace(
-			PoseState.CurrPoseData->AttributeData.View(),
+			CurrPoseData.AttributeData.View(),
 			OutputPoseData.AttributeData.ConstView(),
 			DeltaTime,
 			AttributeSmoothingTime);
@@ -560,7 +497,7 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 	// Update Delta Time
 
-	PoseState.DeltaTime = DeltaTime;
+	PoseDeltaTime = DeltaTime;
 
 	// Write Anim Notifies
 
@@ -588,8 +525,8 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 			continue;
 		}
 
-		if (!PoseState.PrevPoseData->AttributeData.GetAttributeActive(0, AttributeIdx) ||
-			!PoseState.CurrPoseData->AttributeData.GetAttributeActive(0, AttributeIdx))
+		if (!PrevPoseData.AttributeData.GetAttributeActive(0, AttributeIdx) ||
+			!CurrPoseData.AttributeData.GetAttributeActive(0, AttributeIdx))
 		{
 			continue;
 		}
@@ -598,8 +535,8 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 		bool bCurrTimeUntilEventKnown = false;
 		float PrevTimeUntilEvent = UE_MAX_FLT;
 		float CurrTimeUntilEvent = UE_MAX_FLT;
-		PoseState.PrevPoseData->AttributeData.GetEvent(bPrevTimeUntilEventKnown, PrevTimeUntilEvent, 0, AttributeIdx);
-		PoseState.CurrPoseData->AttributeData.GetEvent(bCurrTimeUntilEventKnown, CurrTimeUntilEvent, 0, AttributeIdx);
+		PrevPoseData.AttributeData.GetEvent(bPrevTimeUntilEventKnown, PrevTimeUntilEvent, 0, AttributeIdx);
+		CurrPoseData.AttributeData.GetEvent(bCurrTimeUntilEventKnown, CurrTimeUntilEvent, 0, AttributeIdx);
 
 		if (bPrevTimeUntilEventKnown &&
 			bCurrTimeUntilEventKnown &&
@@ -639,14 +576,14 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 			continue;
 		}
 
-		if (!PoseState.CurrPoseData->AttributeData.GetAttributeActive(0, AttributeIdx))
+		if (!CurrPoseData.AttributeData.GetAttributeActive(0, AttributeIdx))
 		{
 			continue;
 		}
 
 		if (AnimNotifyStateOutput.bOutputAutoEncoderAttributeActive ||
-			(Type == EAnimDatabaseAttributeType::Bool && PoseState.CurrPoseData->AttributeData.GetBool(0, AttributeIdx)) ||
-			(Type == EAnimDatabaseAttributeType::Float && PoseState.CurrPoseData->AttributeData.GetFloat(0, AttributeIdx) != 0.0f))
+			(Type == EAnimDatabaseAttributeType::Bool && CurrPoseData.AttributeData.GetBool(0, AttributeIdx)) ||
+			(Type == EAnimDatabaseAttributeType::Float && CurrPoseData.AttributeData.GetFloat(0, AttributeIdx) != 0.0f))
 		{
 			FAnimNotifyEvent& NotifyEvent = AnimNotifyEvents.AddDefaulted_GetRef();
 			NotifyEvent.NotifyStateClass = AnimNotifyStateOutput.AnimNotifyState;
@@ -674,13 +611,6 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 	bPoseStateRequiresReset = false;
 }
 
-void FAnimNode_AnimGenController::CacheBones_AnyThread(const FAnimationCacheBonesContext& Context)
-{
-	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(CacheBones_AnyThread);
-
-	FAnimNode_Base::CacheBones_AnyThread(Context);
-}
-
 void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Evaluate_AnyThread);
@@ -691,7 +621,7 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 
 	Output.ResetToRefPose();
 
-	if (!ActiveController || !PoseState.IsValid() || !bControlsValid) { return; }
+	if (!ActiveController || !bControlsValid) { return; }
 	check(ActiveController->IsValid());
 
 	const FBoneContainer& BoneContainer = Output.Pose.GetBoneContainer();
@@ -716,10 +646,15 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 
 					if (AutoEncoderBoneIdx != INDEX_NONE)
 					{
-						CompactBones[BoneIdx] = FTransform(
-							((FQuat)PoseState.CurrPoseData->LocalBoneData.BoneRotations[0][AutoEncoderBoneIdx]).GetNormalized(),
-							(FVector)PoseState.CurrPoseData->LocalBoneData.BoneLocations[0][AutoEncoderBoneIdx],
-							(FVector)PoseState.CurrPoseData->LocalBoneData.BoneScales[0][AutoEncoderBoneIdx]);
+						const int32 RequiredBoneIdx = ActiveController->AutoEncoder->AutoEncodedRequiredBoneIndices.Find(AutoEncoderBoneIdx);
+
+						if (RequiredBoneIdx != INDEX_NONE)
+						{
+							CompactBones[BoneIdx] = FTransform(
+								((FQuat)CurrPoseData.LocalBoneData.BoneRotations[0][RequiredBoneIdx]).GetNormalized(),
+								(FVector)CurrPoseData.LocalBoneData.BoneLocations[0][RequiredBoneIdx],
+								(FVector)CurrPoseData.LocalBoneData.BoneScales[0][RequiredBoneIdx]);
+						}
 					}
 				}
 			}
@@ -761,7 +696,7 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 				continue;
 			}
 
-			if (PoseState.CurrPoseData->AttributeData.GetAttributeActive(0, AttributeIdx))
+			if (CurrPoseData.AttributeData.GetAttributeActive(0, AttributeIdx))
 			{
 				const int32 PoseBoneIndex = BoneContainer.GetPoseBoneIndexForBoneName(BoneOutput.OutputBoneName);
 
@@ -775,7 +710,7 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 						{
 						case EAnimDatabaseAttributeType::Transform:
 						{
-							const FTransform3f BoneTransform = PoseState.CurrPoseData->AttributeData.GetTransform(0, AttributeIdx);
+							const FTransform3f BoneTransform = CurrPoseData.AttributeData.GetTransform(0, AttributeIdx);
 
 							CompactBones[CompactBoneIndex.GetInt()] = FTransform(
 								((FQuat)BoneTransform.GetRotation()).GetNormalized(),
@@ -785,17 +720,17 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 						}
 						case EAnimDatabaseAttributeType::Location:
 						{
-							CompactBones[CompactBoneIndex.GetInt()].SetLocation((FVector)PoseState.CurrPoseData->AttributeData.GetLocation(0, AttributeIdx));
+							CompactBones[CompactBoneIndex.GetInt()].SetLocation((FVector)CurrPoseData.AttributeData.GetLocation(0, AttributeIdx));
 							break;
 						}
 						case EAnimDatabaseAttributeType::Rotation:
 						{
-							CompactBones[CompactBoneIndex.GetInt()].SetRotation(((FQuat)PoseState.CurrPoseData->AttributeData.GetRotation(0, AttributeIdx)).GetNormalized());
+							CompactBones[CompactBoneIndex.GetInt()].SetRotation(((FQuat)CurrPoseData.AttributeData.GetRotation(0, AttributeIdx)).GetNormalized());
 							break;
 						}
 						case EAnimDatabaseAttributeType::Scale:
 						{
-							CompactBones[CompactBoneIndex.GetInt()].SetScale3D((FVector)PoseState.CurrPoseData->AttributeData.GetScale(0, AttributeIdx));
+							CompactBones[CompactBoneIndex.GetInt()].SetScale3D((FVector)CurrPoseData.AttributeData.GetScale(0, AttributeIdx));
 							break;
 						}
 						default:
@@ -849,17 +784,17 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 
 			if (CurveOutput.bOutputAutoEncoderAttributeActive)
 			{
-				OutputCurves.Add({ CurveOutput.OutputCurveName, PoseState.CurrPoseData->AttributeData.GetAttributeActive(0, AttributeIdx) ? 1.0f : 0.0f });
+				OutputCurves.Add({ CurveOutput.OutputCurveName, CurrPoseData.AttributeData.GetAttributeActive(0, AttributeIdx) ? 1.0f : 0.0f });
 			}
 			else
 			{
-				if (PoseState.CurrPoseData->AttributeData.GetAttributeActive(0, AttributeIdx))
+				if (CurrPoseData.AttributeData.GetAttributeActive(0, AttributeIdx))
 				{
 					switch (Type)
 					{
-					case EAnimDatabaseAttributeType::Float: { OutputCurves.Add({ CurveOutput.OutputCurveName, PoseState.CurrPoseData->AttributeData.GetFloat(0, AttributeIdx) }); break; }
-					case EAnimDatabaseAttributeType::Bool: { OutputCurves.Add({ CurveOutput.OutputCurveName, PoseState.CurrPoseData->AttributeData.GetBool(0, AttributeIdx) ? 1.0f : 0.0f }); break; }
-					case EAnimDatabaseAttributeType::Angle: { OutputCurves.Add({ CurveOutput.OutputCurveName, FMath::RadiansToDegrees(PoseState.CurrPoseData->AttributeData.GetAngle(0, AttributeIdx)) }); break; }
+					case EAnimDatabaseAttributeType::Float: { OutputCurves.Add({ CurveOutput.OutputCurveName, CurrPoseData.AttributeData.GetFloat(0, AttributeIdx) }); break; }
+					case EAnimDatabaseAttributeType::Bool: { OutputCurves.Add({ CurveOutput.OutputCurveName, CurrPoseData.AttributeData.GetBool(0, AttributeIdx) ? 1.0f : 0.0f }); break; }
+					case EAnimDatabaseAttributeType::Angle: { OutputCurves.Add({ CurveOutput.OutputCurveName, FMath::RadiansToDegrees(CurrPoseData.AttributeData.GetAngle(0, AttributeIdx)) }); break; }
 					default: { checkNoEntry(); }
 					}
 				}
@@ -906,10 +841,10 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 					if (AttributeOutput.bOutputAutoEncoderAttributeActive)
 					{
 						FIntegerAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FIntegerAnimationAttribute>(AttributeId);
-						Attr->Value = PoseState.CurrPoseData->AttributeData.GetAttributeActive(0, AttributeIdx) ? 1 : 0;
+						Attr->Value = CurrPoseData.AttributeData.GetAttributeActive(0, AttributeIdx) ? 1 : 0;
 						break;
 					}
-					else if (PoseState.CurrPoseData->AttributeData.GetAttributeActive(0, AttributeIdx))
+					else if (CurrPoseData.AttributeData.GetAttributeActive(0, AttributeIdx))
 					{
 						const EAnimDatabaseAttributeType Type = ActiveController->AutoEncoder->GetAttributeType(AttributeIdx);
 
@@ -919,62 +854,62 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 						case EAnimDatabaseAttributeType::Bool:
 						{
 							FIntegerAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FIntegerAnimationAttribute>(AttributeId);
-							Attr->Value = PoseState.CurrPoseData->AttributeData.GetBool(0, AttributeIdx) ? 1 : 0;
+							Attr->Value = CurrPoseData.AttributeData.GetBool(0, AttributeIdx) ? 1 : 0;
 							break;
 						}
 						case EAnimDatabaseAttributeType::Float:
 						{
 							FFloatAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FFloatAnimationAttribute>(AttributeId);
-							Attr->Value = PoseState.CurrPoseData->AttributeData.GetFloat(0, AttributeIdx);
+							Attr->Value = CurrPoseData.AttributeData.GetFloat(0, AttributeIdx);
 							break;
 						}
 						case EAnimDatabaseAttributeType::Location:
 						{
 							FVectorAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FVectorAnimationAttribute>(AttributeId);
-							Attr->Value = (FVector)PoseState.CurrPoseData->AttributeData.GetLocation(0, AttributeIdx);
+							Attr->Value = (FVector)CurrPoseData.AttributeData.GetLocation(0, AttributeIdx);
 							break;
 						}
 						case EAnimDatabaseAttributeType::Rotation:
 						{
 							FQuaternionAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FQuaternionAnimationAttribute>(AttributeId);
-							Attr->Value = ((FQuat)PoseState.CurrPoseData->AttributeData.GetRotation(0, AttributeIdx)).GetNormalized();
+							Attr->Value = ((FQuat)CurrPoseData.AttributeData.GetRotation(0, AttributeIdx)).GetNormalized();
 							break;
 						}
 						case EAnimDatabaseAttributeType::Scale:
 						{
 							FVectorAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FVectorAnimationAttribute>(AttributeId);
-							Attr->Value = (FVector)PoseState.CurrPoseData->AttributeData.GetScale(0, AttributeIdx);
+							Attr->Value = (FVector)CurrPoseData.AttributeData.GetScale(0, AttributeIdx);
 							break;
 						}
 						case EAnimDatabaseAttributeType::LinearVelocity:
 						{
 							FVectorAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FVectorAnimationAttribute>(AttributeId);
-							Attr->Value = (FVector)PoseState.CurrPoseData->AttributeData.GetLinearVelocity(0, AttributeIdx);
+							Attr->Value = (FVector)CurrPoseData.AttributeData.GetLinearVelocity(0, AttributeIdx);
 							break;
 						}
 						case EAnimDatabaseAttributeType::AngularVelocity:
 						{
 							FVectorAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FVectorAnimationAttribute>(AttributeId);
-							Attr->Value = (FVector)FMath::RadiansToDegrees(PoseState.CurrPoseData->AttributeData.GetAngularVelocity(0, AttributeIdx));
+							Attr->Value = (FVector)FMath::RadiansToDegrees(CurrPoseData.AttributeData.GetAngularVelocity(0, AttributeIdx));
 							break;
 						}
 						case EAnimDatabaseAttributeType::ScalarVelocity:
 						{
 							FVectorAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FVectorAnimationAttribute>(AttributeId);
-							Attr->Value = (FVector)PoseState.CurrPoseData->AttributeData.GetScalarVelocity(0, AttributeIdx);
+							Attr->Value = (FVector)CurrPoseData.AttributeData.GetScalarVelocity(0, AttributeIdx);
 							break;
 						}
 						case EAnimDatabaseAttributeType::Direction:
 						{
 							FVectorAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FVectorAnimationAttribute>(AttributeId);
-							Attr->Value = ((FVector)PoseState.CurrPoseData->AttributeData.GetDirection(0, AttributeIdx)).GetSafeNormal();
+							Attr->Value = ((FVector)CurrPoseData.AttributeData.GetDirection(0, AttributeIdx)).GetSafeNormal();
 							break;
 						}
 						case EAnimDatabaseAttributeType::Transform:
 						{
 							FTransformAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FTransformAnimationAttribute>(AttributeId);
 
-							const FTransform3f Transform = PoseState.CurrPoseData->AttributeData.GetTransform(0, AttributeIdx);
+							const FTransform3f Transform = CurrPoseData.AttributeData.GetTransform(0, AttributeIdx);
 
 							Attr->Value = FTransform(
 								((FQuat)Transform.GetRotation()).GetNormalized(),
@@ -986,7 +921,7 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 						case EAnimDatabaseAttributeType::Angle:
 						{
 							FFloatAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FFloatAnimationAttribute>(AttributeId);
-							Attr->Value = FMath::RadiansToDegrees(PoseState.CurrPoseData->AttributeData.GetAngle(0, AttributeIdx));
+							Attr->Value = FMath::RadiansToDegrees(CurrPoseData.AttributeData.GetAngle(0, AttributeIdx));
 							break;
 						}
 						default: {}
@@ -1004,11 +939,11 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 
 		if (RootMotionProvider)
 		{
-			FVector LocalRootLinearVelocity = (FVector)PoseState.CurrPoseData->RootData.RootRotations[0].UnrotateVector(
-				PoseState.CurrPoseData->RootData.RootLinearVelocities[0]);
+			FVector LocalRootLinearVelocity = (FVector)CurrPoseData.RootData.RootRotations[0].UnrotateVector(
+				CurrPoseData.RootData.RootLinearVelocities[0]);
 
-			FVector LocalRootAngularVelocity = (FVector)PoseState.CurrPoseData->RootData.RootRotations[0].UnrotateVector(
-				PoseState.CurrPoseData->RootData.RootAngularVelocities[0]);
+			FVector LocalRootAngularVelocity = (FVector)CurrPoseData.RootData.RootRotations[0].UnrotateVector(
+				CurrPoseData.RootData.RootAngularVelocities[0]);
 
 			if (bApplyRootVelocityDeadzone)
 			{
@@ -1024,8 +959,8 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 			}
 
 			const FTransform RootMotionDelta = FTransform(
-				FQuat::MakeFromRotationVector(PoseState.DeltaTime * LocalRootAngularVelocity),
-				PoseState.DeltaTime * LocalRootLinearVelocity);
+				FQuat::MakeFromRotationVector(PoseDeltaTime * LocalRootAngularVelocity),
+				PoseDeltaTime * LocalRootLinearVelocity);
 
 			RootMotionProvider->SetRootMotion(RootMotionDelta, Output.CustomAttributes);
 		}
