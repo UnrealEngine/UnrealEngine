@@ -638,10 +638,7 @@ namespace UE::NNE::RuntimeBasic
 				{
 					Output[BatchIdx * OutputStride + ColIdx] = Biases[ColIdx];
 				}
-			}
 
-			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
-			{
 				for (uint32 RowIdx = 0; RowIdx < InputSize; RowIdx++)
 				{
 					const float Value = Input[BatchIdx * InputStride + RowIdx];
@@ -695,22 +692,19 @@ namespace UE::NNE::RuntimeBasic
 				{
 					Output[BatchIdx * OutputStride + ColIdx] = Biases[ColIdx];
 				}
-			}
 
-			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
-			{
 				for (uint32 RowIdx = 0; RowIdx < InputSize; RowIdx++)
 				{
 					const float Value = Input[BatchIdx * InputStride + RowIdx];
 
 					if (Value != 0.0)
 					{
-						const float Offset = WeightOffsets[RowIdx];
-						const float Scales = WeightScales[RowIdx];
+						const float Offset = Value * WeightOffsets[RowIdx];
+						const float Scales = Value * WeightScales[RowIdx];
 
 						for (uint32 ColIdx = 0; ColIdx < OutputSize; ColIdx++)
 						{
-							Output[BatchIdx * OutputStride + ColIdx] += Value * ((Scales * ((float)Weights[RowIdx * OutputSize + ColIdx])) + Offset);
+							Output[BatchIdx * OutputStride + ColIdx] += Scales * Weights[RowIdx * OutputSize + ColIdx] + Offset;
 						}
 					}
 				}
@@ -745,13 +739,7 @@ namespace UE::NNE::RuntimeBasic
 					{
 						Output[BatchIdx * OutputStride + BlockIdx * OutputSize + ColIdx] = Biases[BlockIdx * OutputSize + ColIdx];
 					}
-				}
-			}
 
-			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
-			{
-				for (uint32 BlockIdx = 0; BlockIdx < BlockNum; BlockIdx++)
-				{
 					for (uint32 RowIdx = 0; RowIdx < InputSize; RowIdx++)
 					{
 						const float Value = Input[BatchIdx * InputStride + BlockIdx * InputSize + RowIdx];
