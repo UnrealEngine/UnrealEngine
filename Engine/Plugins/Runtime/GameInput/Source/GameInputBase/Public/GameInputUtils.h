@@ -2,6 +2,10 @@
 
 #pragma once
 
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+class FGameInputHapticEndpointFactory;
+#endif
+
 #if GAME_INPUT_SUPPORT
 
 #include "Containers/UnrealString.h"
@@ -66,6 +70,13 @@ namespace UE::GameInput
 	GAMEINPUTBASE_API const TArray<FGamepadKeyNames::Type>* SwitchPositionToUnrealName(const GameInputSwitchPosition ButtonMask);
 
 	GAMEINPUTBASE_API const GameInputDeviceInfo* GetDeviceInfo(IGameInputDevice* Device);
+
+	GAMEINPUTBASE_API APP_LOCAL_DEVICE_ID GetDeviceAppLocalDeviceId(IGameInputDevice* Device);
+
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	/** Returns the haptic endpoint factory, or null if haptic support is disabled or GameInput is not the preferred input device. */
+	GAMEINPUTBASE_API ::FGameInputHapticEndpointFactory* GetHapticEndpointFactory();
+#endif
 
 	/** The FName which should be used to construct FInputDeviceScope's for game input devices. */
 	GAMEINPUTBASE_API FName GetDeviceScopeClassName();
