@@ -76,6 +76,10 @@ struct FConsoleVariablesEditorListRow final : TSharedFromThis<FConsoleVariablesE
 	[[nodiscard]] bool GetShouldFlashOnScrollIntoView() const;
 	void SetShouldFlashOnScrollIntoView(const bool bNewShouldFlashOnScrollIntoView);
 
+	/** Broadcast to the row widget to play its flash animation. */
+	FSimpleMulticastDelegate OnFlashRequested;
+	void RequestFlash() { OnFlashRequested.Broadcast(); }
+
 	[[nodiscard]] bool GetShouldExpandAllChildren() const;
 	void SetShouldExpandAllChildren(const bool bNewShouldExpandAllChildren);
 

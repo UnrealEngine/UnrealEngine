@@ -17,6 +17,7 @@ class SConsoleVariablesEditorGlobalSearchToggle;
 class SWrapBox;
 class FConsoleVariablesEditorList;
 class UConsoleVariablesAsset;
+class SBorder;
 class SBox;
 class SComboButton;
 class SSearchBox;
@@ -109,6 +110,14 @@ public:
 	}
 	void SetSortOrder(const bool bShouldRefreshAfterward = true);
 
+	// Copy/Paste — public so row widgets can invoke on Shift+RMB / Shift+LMB
+
+	void CopySelectedVariableNames();
+	void CopySelectedNamesAndValues();
+	void CopySelectedValues();
+	void PasteValueToSelectedVariable();
+	void PasteNameAndValue();
+
 	// Column Names
 
 	static const FName CustomSortOrderColumnName;
@@ -152,12 +161,16 @@ private:
 
 	// Copy/Paste
 
-	void CopySelectedVariableNames();
-	void CopySelectedNamesAndValues();
-	void CopySelectedValues();
-	void PasteValueToSelectedVariable();
-	void PasteNameAndValue();
 	TSharedPtr<SWidget> OnTreeViewContextMenuOpening();
+	TSharedRef<SWidget> BuildContextMenuWidget();
+	FReply OnEmptyAreaMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+
+	/** Flash all currently selected rows, e.g. after a Ctrl+C / Ctrl+V hotkey. */
+	void FlashSelectedRows();
+	/** Flash a row whose command matches InCommandName (case-insensitive). */
+	void FlashRowByCommand(const FString& InCommandName);
+
+	TSharedPtr<SBorder> EmptyAreaBorder;
 
 	//  Tree View Implementation
 
