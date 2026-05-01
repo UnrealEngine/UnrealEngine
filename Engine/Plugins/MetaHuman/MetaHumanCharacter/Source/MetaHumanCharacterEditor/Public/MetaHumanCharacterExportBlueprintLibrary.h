@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "MetaHumanCharacterTargetKeyPoints.h"
 
 #include "MetaHumanCharacterExportBlueprintLibrary.generated.h"
 
@@ -97,6 +98,60 @@ struct FMetaHumanGeometryExportParams
 	bool bOverwriteExistingAssets = true;
 };
 
+/** Parameters for posed-DNA export.
+ *
+ *  Posed DNA is the combined head+body geometry produced by a previous ConformToTargetMeshes
+ *  call, baked into a single DNA file with the body rig applied in posed-joints mode. It's
+ *  the artifact downstream tools (e.g. material baking) consume after a conform.
+ */
+USTRUCT(BlueprintType)
+struct FMetaHumanPosedDNAExportParams
+{
+	GENERATED_BODY()
+
+	/**
+	 * Project content folder for the exported posed DNA asset (e.g. "/Game/MetaHumans").
+	 * The asset name within this folder is taken from AssetName, falling back to
+	 * "<CharacterName>_Posed".
+	 *
+	 * Optional: if left empty, no project (in-editor) asset is created and only the external
+	 * file export is performed. At least one of ProjectPath or ExternalPath must be set to a
+	 * valid value; both may be set to export in parallel.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Export")
+	FString ProjectPath;
+
+	/**
+	 * Output folder on disk for the exported .dna file. The filename within this folder is
+	 * taken from AssetName (with .dna appended), falling back to "<CharacterName>_Posed.dna".
+	 *
+	 * Optional: if left empty, no file is written to disk and only the project-path asset
+	 * export is performed. At least one of ProjectPath or ExternalPath must be set.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Export")
+	FString ExternalPath;
+
+	/**
+	 * Identifies the target mesh slot under which the conformed body posed state was stored
+	 * during ConformToTargetMeshes / ConformTargetMeshesAsync. Must match the key used at
+	 * conform time — otherwise no posed state is found and the export fails.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Export")
+	FMetaHumanCharacterTargetMeshKey TargetMeshKey;
+
+	/**
+	 * Optional asset/file name (without extension) for the exported posed DNA. Used as both
+	 * the UDNA asset name under ProjectPath and the .dna filename stem under ExternalPath.
+	 * If left empty, defaults to "<CharacterName>_Posed".
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Export")
+	FString AssetName;
+
+	/** Overwrites onto the existing DNA asset at ProjectPath. If false, a unique name is generated. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Export")
+	bool bOverwriteExistingAssets = true;
+};
+
 /** Parameters for materials export. */
 USTRUCT(BlueprintType)
 struct FMetaHumanMaterialsExportParams
@@ -169,4 +224,18 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Export")
 	static void ExportMaterials(UMetaHumanCharacter* InCharacter, const FMetaHumanMaterialsExportParams& InParams);
+
+	/**
+	 * Export the combined posed DNA produced by a previous ConformToTargetMeshes call.
+	 *
+	 * Reads the body posed state stored on the character under InParams.TargetMeshKey, converts
+	 * it to a combined head+body DNA via FState::StateToDna(BaseDNA, bIsCombine=true,
+	 * bUsePosedJoints=true), and writes it as a UDNA asset to ProjectPath and/or as a .dna file
+	 * to ExternalPath. This is the headless equivalent of the editor's "Save Pose" button under
+	 * the Mesh Import tool's manual solve actions.
+	 *
+	 * Character must be valid and ConformToTargetMeshes must have run with a matching TargetMeshKey.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Export")
+	static void ExportPosedDNA(UMetaHumanCharacter* InCharacter, const FMetaHumanPosedDNAExportParams& InParams);
 };

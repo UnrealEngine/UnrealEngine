@@ -37,6 +37,7 @@
 #include "IContentBrowserSingleton.h"
 #include "DNA.h"
 #include "DNAUtils.h"
+#include "MetaHumanCharacterExportBlueprintLibrary.h"
 #include "MetaHumanCharacterSkelMeshUtils.h"
 #include "MetaHumanCommonDataUtils.h"
 #include "Logging/StructuredLog.h"
@@ -113,39 +114,7 @@ namespace UE::MetaHuman
 
 		return MeshDescription;
 	}
-	
-	static TArray<FVector3f> GetMeshVertexPositions(FMeshDescription* InMeshDescription)
-	{
-		TArray<FVector3f> VertexPositions;
-		
-		TVertexAttributesConstRef<FVector3f> Positions = InMeshDescription->GetVertexPositions();
-		VertexPositions.Reserve(InMeshDescription->Vertices().Num());
-		for (const FVertexID VertexID : InMeshDescription->Vertices().GetElementIDs())
-		{
-			VertexPositions.Add(Positions[VertexID]);
-		}
-		return VertexPositions;
-	}
-	
-	static TArray<int32> GetMeshVertexIndices(FMeshDescription* InMeshDescription)
-	{
-		TArray<int32> VertexIndices;
 
-		for (const FTriangleID TriangleID : InMeshDescription->Triangles().GetElementIDs())
-		{
-			TArrayView<const FVertexID> TriVertexIDs = InMeshDescription->GetTriangleVertices(TriangleID);
-			const FVertexID V0 = TriVertexIDs[0];
-			const FVertexID V1 = TriVertexIDs[1];
-			const FVertexID V2 = TriVertexIDs[2];
-			
-			VertexIndices.Add(V0.GetValue());
-			VertexIndices.Add(V1.GetValue());
-			VertexIndices.Add(V2.GetValue());
-		}
-		
-		return VertexIndices;
-	}
-	
 	static TMap<FString, FTrackingPoints> GetSolverTrackingPoints(const TMap<FString, FMetaHumanCharacterCurveTrackingPoints>& InCharacterCurveTrackingPoints)
 	{
 		TMap<FString, FTrackingPoints> CurveTrackingPoints;
@@ -351,88 +320,26 @@ void UMetaHumanCharacterEditorMeshImportTool::ExportStateToDNA()
 		return;
 	}
 
-	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	if (!Subsystem)
-	{
-		DisplayError(LOCTEXT("NoSubsystemForExport", "MetaHuman subsystem not available"));
-		return;
-	}
+	const FMetaHumanCharacterTargetMeshKey TargetMeshKey = MeshImportProperties->GetTargetMeshKey();
 
-	FMetaHumanCharacterTargetMeshKey TargetMeshKey = MeshImportProperties->GetTargetMeshKey();
-
-	FSharedBuffer PosedStateBuffer = MetaHumanCharacter->GetBodyTargetPoseStateData(TargetMeshKey);
-	if (PosedStateBuffer.GetSize() == 0)
+	if (MetaHumanCharacter->GetBodyTargetPoseStateData(TargetMeshKey).GetSize() == 0)
 	{
 		DisplayError(LOCTEXT("NoPosedStateForExport", "No posed state found. Please conform to target mesh first before exporting."));
 		return;
 	}
 
-	FScopedSlowTask SlowTask(5.0f, LOCTEXT("ExportingPosedDNA", "Exporting Posed DNA..."));
-	SlowTask.MakeDialog();
-
-	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("LoadingPosedState", "Loading posed state..."));
-
-	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> PosedBodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
-	if (!PosedBodyState->Deserialize(PosedStateBuffer))
-	{
-		DisplayError(LOCTEXT("DeserializeError", "Failed to load posed state data."));
-
-		FNotificationInfo Info(LOCTEXT("DeserializeError", "Failed to load posed state data."));
-		Info.ExpireDuration = 5.0f;
-		TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
-		if (Notification.IsValid())
-		{
-			Notification->SetCompletionState(SNotificationItem::CS_Fail);
-		}
-		return;
-	}
-
-	PosedBodyState->SetEvaluatePose(true);
-
-	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("LoadingBaseDNA", "Loading base DNA template..."));
-
-	TSharedPtr<IDNAReader> BaseDNA;
-	if (MetaHumanCharacter->HasBodyDNA())
-	{
-		TArray<uint8> BodyDNABuffer = MetaHumanCharacter->GetBodyDNABuffer();
-		BaseDNA = LoadDNAFromBuffer(&BodyDNABuffer, FDNAConfig());
-	}
-
-	if (!BaseDNA.IsValid())
-	{
-		UDNA* ArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Combined, GetTransientPackage());
-		if (ArchetypeDNA)
-		{
-			BaseDNA = ArchetypeDNA->GetDNAReader();
-		}
-	}
-
-	if (!BaseDNA.IsValid())
-	{
-		DisplayError(LOCTEXT("BaseDNAError", "Failed to load DNA template."));
-
-		FNotificationInfo Info(LOCTEXT("BaseDNAError", "Failed to load DNA template."));
-		Info.ExpireDuration = 5.0f;
-		TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
-		if (Notification.IsValid())
-		{
-			Notification->SetCompletionState(SNotificationItem::CS_Fail);
-		}
-		return;
-	}
-
-	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("ConvertingStateToDNA", "Converting state to DNA format..."));
-
-	TSharedRef<IDNAReader> PosedDNA = PosedBodyState->StateToDna(BaseDNA->Unwrap(), /*bIsCombined=*/true, /*bUsePosedJoints*/ true);
-
-	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("ShowingSaveDialog", "Waiting for save location..."));
-
-	// Create and save DNA Asset
+	// Show modal save dialog to get the project content path. The library implementation
+	// is headless and takes the path as a parameter — the dialog is the only piece of
+	// this flow that genuinely needs the tool's UI context.
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 
 	FString OutPackageName;
 	FString OutAssetName;
-	AssetTools.CreateUniqueAssetName(FPackageName::GetLongPackagePath(MetaHumanCharacter->GetPackage()->GetPathName()) / MetaHumanCharacter->GetName(), TEXT("_PosedBody_DNA"), OutPackageName, OutAssetName);
+	AssetTools.CreateUniqueAssetName(
+		FPackageName::GetLongPackagePath(MetaHumanCharacter->GetPackage()->GetPathName()) / MetaHumanCharacter->GetName(),
+		TEXT("_PosedBody_DNA"),
+		OutPackageName,
+		OutAssetName);
 
 	FSaveAssetDialogConfig SaveAssetDialogConfig;
 	SaveAssetDialogConfig.DefaultPath = FPackageName::GetLongPackagePath(OutPackageName);
@@ -448,45 +355,14 @@ void UMetaHumanCharacterEditorMeshImportTool::ExportStateToDNA()
 		return;
 	}
 
-	const FString PackageName = FPackageName::ObjectPathToPackageName(AssetPathAndName);
-	const FString SaveAssetName = FPackageName::ObjectPathToObjectName(AssetPathAndName);
+	FMetaHumanPosedDNAExportParams ExportParams;
+	ExportParams.TargetMeshKey = TargetMeshKey;
+	ExportParams.ProjectPath = AssetPathAndName;
+	ExportParams.bOverwriteExistingAssets = true;
 
-	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("CreatingDNAAsset", "Creating DNA asset..."));
-	UPackage* DNAPackage = CreatePackage(*PackageName);
-
-	if (!DNAPackage)
-	{
-		DisplayError(LOCTEXT("PackageCreationError", "Failed to create package for DNA asset."));
-		return;
-	}
-
-	UDNA* NewDNAAsset = NewObject<UDNA>(DNAPackage, *SaveAssetName, RF_Public | RF_Standalone | RF_Transactional);
-	if (!NewDNAAsset)
-	{
-		DisplayError(LOCTEXT("DNAAssetCreationError", "Failed to create DNA asset object."));
-		return;
-	}
-
-	NewDNAAsset->SetDNAReader(PosedDNA);
-	NewDNAAsset->ConvertDNAReaderToInitialSource();
-
-	FAssetRegistryModule::AssetCreated(NewDNAAsset);
-	NewDNAAsset->MarkPackageDirty();
-	DNAPackage->MarkPackageDirty();
-
-	const FText SuccessMessage = FText::Format(
-		LOCTEXT("DNAExportSuccess", "Successfully exported posed DNA: {0}"), FText::FromString(SaveAssetName));
-
-	FNotificationInfo Info(SuccessMessage);
-	Info.ExpireDuration = 10.0f;
-	Info.bUseLargeFont = false;
-	Info.bUseSuccessFailIcons = true;
-	TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
-	if (Notification.IsValid())
-	{
-		Notification->SetCompletionState(SNotificationItem::CS_Success);
-	}
+	UMetaHumanCharacterExportBlueprintLibrary::ExportPosedDNA(MetaHumanCharacter, ExportParams);
 }
+
 
 void UMetaHumanCharacterEditorMeshImportToolProperties::RefineVertices()
 {
@@ -880,26 +756,18 @@ FConformTargetMesh UMetaHumanCharacterEditorMeshImportToolProperties::GetConform
 {
 	TArray<FVector3f> TargetBodyVertices;
 	TArray<int32> TargetBodyVertexIndices;
-	
-	TObjectPtr<UObject> BodyStaticOrSkelMesh = bUseCharacterParts ? BodyMesh.LoadSynchronous() : CombinedMesh.LoadSynchronous();	
-	if (FMeshDescription* MeshDescription = UE::MetaHuman::GetMeshDescription(BodyStaticOrSkelMesh))
-	{
-		TargetBodyVertices = UE::MetaHuman::GetMeshVertexPositions(MeshDescription);
-		TargetBodyVertexIndices = UE::MetaHuman::GetMeshVertexIndices(MeshDescription);
-	}
-	
+
+	TObjectPtr<UObject> BodyStaticOrSkelMesh = bUseCharacterParts ? BodyMesh.LoadSynchronous() : CombinedMesh.LoadSynchronous();
+	UMetaHumanCharacterEditorSubsystem::GetMeshDataForConforming(BodyStaticOrSkelMesh, TargetBodyVertices, TargetBodyVertexIndices);
+
 	ETargetPartsType TargetPartsType = ETargetPartsType::Combined;
 	TArray<FVector3f> TargetHeadVertices;
 	TArray<int32> TargetHeadVertexIndices;
 	if (bUseCharacterParts)
 	{
 		TObjectPtr<UObject> HeadMeshObjectPtr = HeadMesh.LoadSynchronous();
-		if (FMeshDescription* MeshDescription = UE::MetaHuman::GetMeshDescription(HeadMeshObjectPtr))
-		{
-			TargetHeadVertices = UE::MetaHuman::GetMeshVertexPositions(MeshDescription);
-			TargetHeadVertexIndices = UE::MetaHuman::GetMeshVertexIndices(MeshDescription);
-		}
-		
+		UMetaHumanCharacterEditorSubsystem::GetMeshDataForConforming(HeadMeshObjectPtr, TargetHeadVertices, TargetHeadVertexIndices);
+
 		if (BodyMesh.IsValid() && !HeadMesh.IsValid())
 		{
 			TargetPartsType = ETargetPartsType::BodyOnly;
@@ -913,7 +781,7 @@ FConformTargetMesh UMetaHumanCharacterEditorMeshImportToolProperties::GetConform
 			TargetPartsType = ETargetPartsType::HeadAndBody;
 		}
 	}
-	
+
 	FConformTargetMesh TargetMesh{
 		.TargetPartsType = TargetPartsType,
 		.BodyVertices = TargetBodyVertices,
@@ -921,7 +789,7 @@ FConformTargetMesh UMetaHumanCharacterEditorMeshImportToolProperties::GetConform
 		.HeadVertices = TargetHeadVertices,
 		.HeadVertexIndices = TargetHeadVertexIndices
 	};
-	
+
 	return TargetMesh;
 }
 

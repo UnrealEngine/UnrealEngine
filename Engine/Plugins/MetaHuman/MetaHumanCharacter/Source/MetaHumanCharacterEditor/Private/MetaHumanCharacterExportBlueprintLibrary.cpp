@@ -24,6 +24,9 @@
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterGeneratedAssets.h"
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"
+#include "MetaHumanCharacterSkelMeshUtils.h"
+#include "MetaHumanCommonDataUtils.h"
+#include "MetaHumanCharacterSkelMeshUtils.h"
 #include "MetaHumanSDKEditor.h"
 #include "DCC/MetaHumanCharacterDCCExport.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
@@ -804,6 +807,133 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportMaterials(UMetaHumanCharac
 		if (Notification)
 		{
 			Notification->SetCompletionState(SNotificationItem::CS_Success);
+		}
+	}
+}
+
+// Posed DNA Export
+
+void UMetaHumanCharacterExportBlueprintLibrary::ExportPosedDNA(UMetaHumanCharacter* InCharacter, const FMetaHumanPosedDNAExportParams& InParams)
+{
+	if (!IsValid(InCharacter))
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("PosedDNAExport_InvalidCharacter", "Character is not valid."));
+		FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, /*bForce=*/ false);
+		return;
+	}
+
+	const bool bValidProjectPath = FPackageName::IsValidLongPackageName(InParams.ProjectPath);
+	const bool bValidExternalPath = !InParams.ExternalPath.IsEmpty() && FPaths::ValidatePath(InParams.ExternalPath);
+
+	if (!bValidProjectPath && !bValidExternalPath)
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("PosedDNAExport_InvalidPaths", "Please specify a valid external path and/or project path for posed DNA export."));
+		FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, /*bForce=*/ false);
+		return;
+	}
+
+	// Read the body posed state stored on the character at conform time.
+	FSharedBuffer PosedStateBuffer = InCharacter->GetBodyTargetPoseStateData(InParams.TargetMeshKey);
+	if (PosedStateBuffer.GetSize() == 0)
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("PosedDNAExport_NoPosedState", "No posed state found on the character for the supplied TargetMeshKey. Run ConformToTargetMeshes first with a matching key before exporting."));
+		FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, /*bForce=*/ false);
+		return;
+	}
+
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	check(Subsystem);
+
+	// Reconstruct the body state from the serialized posed buffer.
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> PosedBodyState = Subsystem->CopyBodyState(InCharacter);
+	if (!PosedBodyState->Deserialize(PosedStateBuffer))
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("PosedDNAExport_DeserializeFailed", "Failed to load posed state data from the character."));
+		FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, /*bForce=*/ false);
+		return;
+	}
+	PosedBodyState->SetEvaluatePose(true);
+
+	// Resolve a base DNA to layer the posed body onto: the character's own body DNA if present,
+	// otherwise the combined archetype DNA.
+	TSharedPtr<IDNAReader> BaseDNA;
+	if (InCharacter->HasBodyDNA())
+	{
+		TArray<uint8> BodyDNABuffer = InCharacter->GetBodyDNABuffer();
+		BaseDNA = LoadDNAFromBuffer(&BodyDNABuffer, FDNAConfig());
+	}
+	if (!BaseDNA.IsValid())
+	{
+		if (UDNA* ArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Combined, GetTransientPackage()))
+		{
+			BaseDNA = ArchetypeDNA->GetDNAReader();
+		}
+	}
+	if (!BaseDNA.IsValid())
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("PosedDNAExport_NoBaseDNA", "Failed to load base DNA template for posed DNA export."));
+		FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, /*bForce=*/ false);
+		return;
+	}
+
+	// Bake the posed body shape over the base DNA. bIsCombine=true produces a combined head+body
+	// DNA; bUsePosedJoints=true uses the conformed joint poses rather than the neutral bind pose.
+	const TSharedPtr<IDNAReader> PosedDNA = PosedBodyState->StateToDna(BaseDNA->Unwrap(), /*bIsCombine=*/true, /*bUsePosedJoints=*/true);
+	if (!PosedDNA.IsValid())
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("PosedDNAExport_StateToDnaFailed", "Failed to convert posed state to DNA."));
+		FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, /*bForce=*/ false);
+		return;
+	}
+
+	const FString CharacterName = InCharacter->GetName();
+	const FString PosedAssetName = InParams.AssetName.IsEmpty()
+		? FString::Printf(TEXT("%s_Posed"), *CharacterName)
+		: InParams.AssetName;
+
+	bool bHasErrors = false;
+	TArray<UObject*> AssetToSyncContentBrowser;
+
+	if (bValidProjectPath)
+	{
+		const FString PosedPackagePath = InParams.ProjectPath / PosedAssetName;
+		UDNA* NewPosedDNAAsset = UE::MetaHuman::DNAExportInternal::CreateDNAAsset(PosedPackagePath, PosedAssetName, PosedDNA, InParams.bOverwriteExistingAssets);
+		if (IsValid(NewPosedDNAAsset))
+		{
+			AssetToSyncContentBrowser.Add(NewPosedDNAAsset);
+		}
+		else
+		{
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(FText::Format(LOCTEXT("PosedDNAExport_AssetCreationFailed", "Failed to create posed DNA asset at '{0}'."), FText::FromString(PosedPackagePath)));
+			bHasErrors = true;
+		}
+	}
+
+	if (bValidExternalPath)
+	{
+		bHasErrors |= !UE::MetaHuman::DNAExportInternal::WriteDNAFile(InParams.ExternalPath, FString::Printf(TEXT("%s.dna"), *PosedAssetName), PosedDNA.Get());
+	}
+
+	if (bHasErrors)
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, /*bForce=*/ false);
+	}
+	else
+	{
+		FNotificationInfo Info(LOCTEXT("PosedDNAExportSuccess", "Posed DNA export completed successfully."));
+		Info.ExpireDuration = 5.0f;
+		Info.bFireAndForget = true;
+		Info.bUseSuccessFailIcons = true;
+
+		const TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+		if (Notification)
+		{
+			Notification->SetCompletionState(SNotificationItem::CS_Success);
+		}
+
+		if (bValidProjectPath)
+		{
+			IAssetTools::Get().SyncBrowserToAssets(AssetToSyncContentBrowser);
 		}
 	}
 }

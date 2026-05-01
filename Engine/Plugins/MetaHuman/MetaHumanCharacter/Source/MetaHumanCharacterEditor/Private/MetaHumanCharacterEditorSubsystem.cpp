@@ -10,6 +10,7 @@
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorMeshImportTaskRunner.h"
+#include "MetaHumanCharacterEditorLandmarkTracker.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterTextureSynthesis.h"
 #include "Subsystem/MetaHumanCharacterBodyTextureUtils.h"
@@ -7502,8 +7503,26 @@ bool UMetaHumanCharacterEditorSubsystem::ConformTargetMeshesAsync(TNotNull<UMeta
 		MeshImportContext.MeshImportTaskRunner = FMeshImportTaskRunner::Create();
 	}
 
+	// Captured by the OnMeshImportFinish lambda below so the bBlocking caller
+	// can return the actual solver result instead of hardcoded true. Use a
+	// TWeakObjectPtr for the character so we don't dereference a dangling
+	// pointer if the character is GC'd before the async task completes.
+	TSharedRef<bool, ESPMode::ThreadSafe> BlockingSuccess = MakeShared<bool, ESPMode::ThreadSafe>(false);
+	TWeakObjectPtr<UMetaHumanCharacter> WeakCharacter = InMetaHumanCharacter;
+
 	MeshImportContext.MeshImportTaskRunner->OnMeshImportIteration().BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnMeshImportIterationUpdate, InMetaHumanCharacter);
-	MeshImportContext.MeshImportTaskRunner->OnMeshImportFinish().BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete, InMetaHumanCharacter);
+	MeshImportContext.MeshImportTaskRunner->OnMeshImportFinish().BindLambda(
+		[this, WeakCharacter, BlockingSuccess](bool bSuccess, bool bWasCancelled,
+			const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState,
+			const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState,
+			const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey)
+		{
+			*BlockingSuccess = bSuccess;
+			if (UMetaHumanCharacter* Character = WeakCharacter.Get())
+			{
+				OnMeshImportComplete(bSuccess, bWasCancelled, InBodyState, InFaceState, InTargetMeshKey, Character);
+			}
+		});
 
 	MeshImportContext.MeshImportProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("MeshSolveProgress", "Mesh-Solving"), InConformTargetParams.BodyConformSolveSettings.Iterations + InConformTargetParams.BodyConformSolveSettings.FaceIterations);
 	MeshImportContext.MeshImportNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartMeshImportMessage", "Solving Mesh"), SNotificationItem::ECompletionState::CS_Pending, /* InExpireDuration */ 3.5f,
@@ -7527,6 +7546,7 @@ bool UMetaHumanCharacterEditorSubsystem::ConformTargetMeshesAsync(TNotNull<UMeta
 											{
 												return IsAsyncConformPending(InMetaHumanCharacter);
 											});
+		return *BlockingSuccess;
 	}
 
 	return true;
@@ -7549,7 +7569,25 @@ bool UMetaHumanCharacterEditorSubsystem::AlignToTargetMeshesAsync(TNotNull<UMeta
 		MeshImportContext.MeshImportTaskRunner = FMeshImportTaskRunner::Create();
 	}
 
-	MeshImportContext.MeshImportTaskRunner->OnMeshImportFinish().BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete, InMetaHumanCharacter);
+	// Captured by the OnMeshImportFinish lambda below so the bBlocking caller
+	// can return the actual solver result instead of hardcoded true. Use a
+	// TWeakObjectPtr for the character so we don't dereference a dangling
+	// pointer if the character is GC'd before the async task completes.
+	TSharedRef<bool, ESPMode::ThreadSafe> BlockingSuccess = MakeShared<bool, ESPMode::ThreadSafe>(false);
+	TWeakObjectPtr<UMetaHumanCharacter> WeakCharacter = InMetaHumanCharacter;
+
+	MeshImportContext.MeshImportTaskRunner->OnMeshImportFinish().BindLambda(
+		[this, WeakCharacter, BlockingSuccess](bool bSuccess, bool bWasCancelled,
+			const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState,
+			const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState,
+			const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey)
+		{
+			*BlockingSuccess = bSuccess;
+			if (UMetaHumanCharacter* Character = WeakCharacter.Get())
+			{
+				OnMeshImportComplete(bSuccess, bWasCancelled, InBodyState, InFaceState, InTargetMeshKey, Character);
+			}
+		});
 
 	MeshImportContext.MeshImportNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartAlignToTargetMeshMessage", "Aligning Head"), SNotificationItem::ECompletionState::CS_Pending, /* InExpireDuration */ 3.5f,
 		FSimpleDelegate::CreateUObject(this, &UMetaHumanCharacterEditorSubsystem::CancelMeshAsyncProcess, InMetaHumanCharacter));
@@ -7572,6 +7610,7 @@ bool UMetaHumanCharacterEditorSubsystem::AlignToTargetMeshesAsync(TNotNull<UMeta
 											{
 												return IsAsyncConformPending(InMetaHumanCharacter);
 											});
+		return *BlockingSuccess;
 	}
 	
 	return true;
@@ -7776,6 +7815,7 @@ bool UMetaHumanCharacterEditorSubsystem::ConformToTargetMeshes(UMetaHumanCharact
 {
 	if (!IsValid(InMetaHumanCharacter))
 	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ConformToTargetMeshes: invalid character");
 		return false;
 	}
 	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
@@ -7783,8 +7823,123 @@ bool UMetaHumanCharacterEditorSubsystem::ConformToTargetMeshes(UMetaHumanCharact
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ConformToTargetMeshes: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
 		return false;
 	}
+	// Delegate to the async path with bBlocking=true. ConformTargetMeshesAsync
+	// captures bSuccess across the async boundary and returns it from the
+	// blocking branch, so we get the actual solver result here.
 	return ConformTargetMeshesAsync(TNotNull<UMetaHumanCharacter*>(InMetaHumanCharacter), InTargetMeshKey, InConformTargetParams, /*bBlocking=*/true);
 }
+
+bool UMetaHumanCharacterEditorSubsystem::TrackFaceLandmarksFromImage(const TArray<FColor>& InImageData, int32 InWidth, int32 InHeight, TMap<FString, FTrackingPoints>& OutCurveTrackingPoints)
+{
+	OutCurveTrackingPoints.Empty();
+
+	if (InWidth <= 0 || InHeight <= 0)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "TrackFaceLandmarksFromImage: invalid image dimensions (width={Width}, height={Height})",
+			InWidth, InHeight);
+		return false;
+	}
+
+	// Use int64 for the product so we don't overflow int32 on large images.
+	const int64 ExpectedPixelCount = static_cast<int64>(InWidth) * static_cast<int64>(InHeight);
+	if (InImageData.Num() != ExpectedPixelCount)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "TrackFaceLandmarksFromImage: invalid image data (size={Size}, expected={Expected})",
+			InImageData.Num(), ExpectedPixelCount);
+		return false;
+	}
+
+	// Ensure the default face contour tracker asset has its NNE models loaded
+	// before we try to track. The models are cached on the singleton asset, so
+	// calling this is cheap on subsequent invocations.
+	if (UMetaHumanFaceContourTrackerAsset* TrackerAsset = UMetaHumanFaceContourTrackerAsset::LoadDefaultTracker())
+	{
+		if (!TrackerAsset->LoadTrackersSynchronous())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "TrackFaceLandmarksFromImage: failed to load face contour tracker models");
+			return false;
+		}
+	}
+
+	UMetaHumanCharacterEditorLandmarkTracker* Tracker = NewObject<UMetaHumanCharacterEditorLandmarkTracker>(GetTransientPackage());
+	Tracker->InitializeContourData(InWidth, InHeight);
+
+	// Run face detection on the image
+	FFrameTrackingContourData TrackingData = Tracker->TrackImage(InImageData, InWidth, InHeight);
+	if (!TrackingData.ContainsData())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "TrackFaceLandmarksFromImage: no face landmarks detected");
+		return false;
+	}
+
+	// Convert to tracking contours
+	TMap<FString, TArray<FVector2D>> Contours = Tracker->GetTrackingContours(TrackingData);
+	for (const TPair<FString, TArray<FVector2D>>& Pair : Contours)
+	{
+		FTrackingPoints Points;
+		Points.TrackingPoints = Pair.Value;
+		OutCurveTrackingPoints.Add(Pair.Key, Points);
+	}
+
+	UE_LOGFMT(LogMetaHumanCharacterEditor, Display, "TrackFaceLandmarksFromImage: detected {Count} contour curves", OutCurveTrackingPoints.Num());
+	return true;
+}
+
+
+bool UMetaHumanCharacterEditorSubsystem::GetMeshDataForConforming(UObject* InMesh, TArray<FVector3f>& OutVertices, TArray<int32>& OutTriangleIndices)
+{
+	OutVertices.Empty();
+	OutTriangleIndices.Empty();
+
+	if (!IsValid(InMesh))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetMeshDataForConforming: invalid mesh");
+		return false;
+	}
+
+	FMeshDescription* MeshDescription = nullptr;
+	constexpr int32 LODIndex = 0;
+	if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(InMesh))
+	{
+		MeshDescription = StaticMesh->GetMeshDescription(LODIndex);
+	}
+	else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InMesh))
+	{
+		MeshDescription = SkeletalMesh->GetMeshDescription(LODIndex);
+	}
+
+	if (!MeshDescription)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetMeshDataForConforming: could not get MeshDescription from {Mesh}", InMesh->GetName());
+		return false;
+	}
+
+	if (MeshDescription->NeedsCompact())
+	{
+		FElementIDRemappings IDRemappings;
+		MeshDescription->Compact(IDRemappings);
+	}
+
+	// Extract topology vertex positions
+	TVertexAttributesConstRef<FVector3f> Positions = MeshDescription->GetVertexPositions();
+	OutVertices.Reserve(MeshDescription->Vertices().Num());
+	for (const FVertexID VertexID : MeshDescription->Vertices().GetElementIDs())
+	{
+		OutVertices.Add(Positions[VertexID]);
+	}
+
+	// Extract triangle indices
+	for (const FTriangleID TriangleID : MeshDescription->Triangles().GetElementIDs())
+	{
+		TArrayView<const FVertexID> TriVertexIDs = MeshDescription->GetTriangleVertices(TriangleID);
+		OutTriangleIndices.Add(TriVertexIDs[0].GetValue());
+		OutTriangleIndices.Add(TriVertexIDs[1].GetValue());
+		OutTriangleIndices.Add(TriVertexIDs[2].GetValue());
+	}
+
+	return true;
+}
+
 
 bool UMetaHumanCharacterEditorSubsystem::AlignToTargetMeshes(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FConformTargetParams& InConformTargetParams)
 {
