@@ -166,6 +166,10 @@ namespace UE::MultiUserClient::Replication::DetailRowExtensionHandler
 
 		return Algo::AnyOf(InObjects, [OnlineClientManager](UObject* Object)
 		{
+			if (!Object)
+			{
+				return false;
+			}
 			AActor* OwningActor = Object->IsA<AActor>() ? Cast<AActor>(Object) : Object->GetTypedOuter<AActor>();
 			return OwningActor && OnlineClientManager->GetAuthorityCache().IsObjectOrChildReferenced(OwningActor);
 		});
