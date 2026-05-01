@@ -110,6 +110,15 @@ namespace EpicGames.MsBuild
 			using ProjectCollection projectCollection = new(globalProperties);
 			ConcurrentDictionary<FileReference, Project> projects = new();
 			ConcurrentBag<FileReference> platformSpecificProjects = [];
+			
+			// Projects whose TargetFramework we don't build directly (e.g. netstandard2.0
+			// Roslyn analyzers, or platform-restricted frameworks on the wrong host). We
+			// still load and generate build records for these so that consumers' build
+			// records can validate their ProjectReferences against a real entry, but we
+			// can skip passing them to MSBuild as they will be built when required as
+			// dependencies automatically.
+			// @todo Should we really be skipping netstandard projects in all cases?
+			ConcurrentBag<FileReference> skippedProjects = [];
 			logger.LogDebug("Setup {Count} projects time: {TimeSeconds:0.00} s", foundProjects.Count, stopwatch.Elapsed.TotalSeconds);
 
 			stopwatch.Restart();
@@ -198,6 +207,10 @@ namespace EpicGames.MsBuild
 					if (skipFramework)
 					{
 						logger.LogInformation("Skipping {Framework} project {ProjectPath}", targetFramework, projectPath);
+
+						projects.TryAdd(foundProject, project);
+						skippedProjects.Add(foundProject);
+
 						return;
 					}
 
@@ -331,6 +344,12 @@ namespace EpicGames.MsBuild
 				// Select the projects that have been found to be out of date
 				outOfDateProjects = buildRecords.Where(x => x.Value.Status == CsProjBuildRecordStatus.Invalid).Select(x => x.Key);
 			}
+
+			// Remove skipped projects from the out of date list. If a project was skipped and
+			// we try to rebuild it the result is that skipped project failing to build, and
+			// projects that depend on the skipped project will be recompiled when they didn't
+			// need to be.
+			outOfDateProjects = outOfDateProjects.Except(skippedProjects);
 
 			if (outOfDateProjects.Any())
 			{
