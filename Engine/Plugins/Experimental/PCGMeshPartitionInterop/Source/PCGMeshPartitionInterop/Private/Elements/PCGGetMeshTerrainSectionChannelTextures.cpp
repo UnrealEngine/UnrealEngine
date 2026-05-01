@@ -316,7 +316,13 @@ bool FPCGGetMeshTerrainSectionChannelTexturesElement::ExecuteInternal(FPCGContex
 		if (!Context->bCompositeScheduled)
 		{
 			FTextureResource* Resource = SourceTexture->GetResource();
-			FRHITexture* SourceRHI = Resource ? Resource->GetTextureRHI() : nullptr;
+			FRHITexture* SourceRHI = nullptr;
+
+			if (Resource)
+			{
+				SourceRHI = Resource->GetTextureRHI();
+			}
+
 			if (!SourceRHI)
 			{
 				PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("NoSourceRHI", "Section '{0}' channel texture has no RHI resource."), FText::FromString(SectionActor->GetName())), Context);
