@@ -2,8 +2,9 @@
 
 #include "Providers/AudioBusTraceProvider.h"
 
-#include "AudioInsightsModule.h"
 #include "Async/ParallelFor.h"
+#include "AudioInsightsLog.h"
+#include "AudioInsightsModule.h"
 #include "Cache/AudioInsightsCacheManager.h"
 
 #if WITH_EDITOR
@@ -18,21 +19,57 @@ namespace UE::Audio::Insights
 	namespace FAudioBusTraceProviderPrivate
 	{
 #if WITH_EDITOR
-		TSharedPtr<FAudioBusDashboardEntry> CreateEntryFromAsset(const FString& InAssetPath)
+		TObjectPtr<UAudioBus> ResolveAudioBusFromPath(const FString& InAssetPath)
+		{
+			const FSoftObjectPath SoftPath(InAssetPath);
+
+			TObjectPtr<UAudioBus> AudioBus = Cast<UAudioBus>(SoftPath.ResolveObject());
+			if (AudioBus == nullptr)
+			{
+				AudioBus = Cast<UAudioBus>(SoftPath.TryLoad());
+			}
+
+			return AudioBus;
+		}
+
+		TSharedPtr<FAudioBusDashboardEntry> CreateEntryFromAsset(const FString& InAssetPath, const TObjectPtr<UAudioBus> InAudioBus)
 		{
 			TSharedPtr<FAudioBusDashboardEntry> Entry = MakeShared<FAudioBusDashboardEntry>();
-			
-			const TObjectPtr<UAudioBus> AudioBus = Cast<UAudioBus>(FSoftObjectPath(InAssetPath).ResolveObject());
-	
+
 			Entry->Timestamp = FPlatformTime::Seconds() - GStartTime;
-			Entry->AudioBusId = AudioBus ? AudioBus->GetUniqueID() : INDEX_NONE;
+			Entry->AudioBusId = InAudioBus ? InAudioBus->GetUniqueID() : INDEX_NONE;
 
 			Entry->Name = InAssetPath;
 
-			Entry->AudioMeterInfo->NumChannels = AudioBus ? AudioBus->GetNumChannels() : 0;
+			Entry->AudioMeterInfo->NumChannels = InAudioBus ? InAudioBus->GetNumChannels() : 0;
 			Entry->AudioBusType = EAudioBusType::AssetBased;
 
 			return Entry;
+		}
+
+		// Returns true when an existing entry's Name was upgraded to InAssetPath. False when an entry was newly created or already matched.
+		bool ApplyAssetToEntry(TSharedPtr<FAudioBusDashboardEntry>& InOutEntry, const FString& InAssetPath, const TObjectPtr<UAudioBus> InAudioBus)
+		{
+			if (!InOutEntry.IsValid())
+			{
+				InOutEntry = CreateEntryFromAsset(InAssetPath, InAudioBus);
+				return false;
+			}
+
+			if (InOutEntry->Name == InAssetPath)
+			{
+				return false;
+			}
+
+			InOutEntry->Name = InAssetPath;
+			InOutEntry->AudioBusType = EAudioBusType::AssetBased;
+
+			if (InOutEntry->AudioMeterInfo->NumChannels == 0 && InAudioBus)
+			{
+				InOutEntry->AudioMeterInfo->NumChannels = InAudioBus->GetNumChannels();
+			}
+
+			return true;
 		}
 #endif // WITH_EDITOR
 	}
@@ -300,59 +337,65 @@ namespace UE::Audio::Insights
 	{
 		using namespace FAudioBusTraceProviderPrivate;
 
-		if (const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
+		const TObjectPtr<UAudioBus> AudioBus = ResolveAudioBusFromPath(InAssetPath);
+		if (AudioBus == nullptr)
 		{
-			const TArray<FAudioDevice*> AudioDevices = DeviceManager->GetAudioDevices();
+			UE_LOG(LogAudioInsights, Verbose, TEXT("HandleOnAudioBusAssetAdded: failed to resolve UAudioBus from path '%s'"), *InAssetPath);
+			return;
+		}
 
-			for (const FAudioDevice* AudioDevice : AudioDevices)
-			{
-				if (AudioDevice == nullptr)
-				{
-					continue;
-				}
+		const uint32 AudioBusId = AudioBus->GetUniqueID();
+		const bool bUpgraded = ApplyAssetEntryToAllDevices(InAssetPath, AudioBus, AudioBusId);
 
-				const TObjectPtr<UAudioBus> AudioBus = Cast<UAudioBus>(FSoftObjectPath(InAssetPath).ResolveObject());
-				const uint32 AudioBusId = AudioBus ? AudioBus->GetUniqueID() : INDEX_NONE;
+		++LastUpdateId;
+		OnAudioBusAdded.ExecuteIfBound(AudioBusId);
+		bAssetsUpdated = true;
 
-				const TSharedPtr<FAudioBusDashboardEntry>* FoundAudioBusDashboardEntry = FindDeviceEntry(AudioDevice->DeviceID, AudioBusId);
-
-				if (FoundAudioBusDashboardEntry == nullptr)
-				{
-					UpdateDeviceEntry(AudioDevice->DeviceID, AudioBusId, [&InAssetPath](TSharedPtr<FAudioBusDashboardEntry>& Entry)
-					{
-						if (!Entry.IsValid())
-						{
-							Entry = CreateEntryFromAsset(InAssetPath);
-						}
-					});
-				}
-
-				++LastUpdateId;
-				OnAudioBusAdded.ExecuteIfBound(AudioBusId);
-				bAssetsUpdated = true;
-			}
+		if (bUpgraded)
+		{
+			OnAudioBusNameResolved.Broadcast(AudioBusId);
 		}
 	}
 
 	void FAudioBusTraceProvider::HandleOnAudioBusAssetRemoved(const FString& InAssetPath)
 	{
-		if (const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
+		const FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get();
+		if (DeviceManager == nullptr)
 		{
-			const TArray<FAudioDevice*> AudioDevices = DeviceManager->GetAudioDevices();
+			return;
+		}
 
-			for (const FAudioDevice* AudioDevice : AudioDevices)
+		// The UAudioBus is already gone by this point, so match the entry by its Name.
+		for (const FAudioDevice* AudioDevice : DeviceManager->GetAudioDevices())
+		{
+			if (AudioDevice == nullptr)
 			{
-				if (AudioDevice)
+				continue;
+			}
+
+			const FDeviceData* const DeviceData = GetDeviceDataMap().Find(AudioDevice->DeviceID);
+			if (DeviceData == nullptr)
+			{
+				continue;
+			}
+
+			uint32 AudioBusIdToRemove = INDEX_NONE;
+			for (const FEntryPair& Pair : *DeviceData)
+			{
+				if (Pair.Value.IsValid() && Pair.Value->Name == InAssetPath)
 				{
-					const TObjectPtr<UAudioBus> AudioBus = Cast<UAudioBus>(FSoftObjectPath(InAssetPath).ResolveObject());
-					const uint32 AudioBusId = AudioBus ? AudioBus->GetUniqueID() : INDEX_NONE;
-
-					RemoveDeviceEntry(AudioDevice->DeviceID, AudioBusId);
-
-					++LastUpdateId;
-					OnAudioBusRemoved.ExecuteIfBound(AudioBusId);
-					bAssetsUpdated = true;
+					AudioBusIdToRemove = Pair.Key;
+					break;
 				}
+			}
+
+			if (AudioBusIdToRemove != static_cast<uint32>(INDEX_NONE))
+			{
+				RemoveDeviceEntry(AudioDevice->DeviceID, AudioBusIdToRemove);
+
+				++LastUpdateId;
+				OnAudioBusRemoved.ExecuteIfBound(AudioBusIdToRemove);
+				bAssetsUpdated = true;
 			}
 		}
 	}
@@ -361,43 +404,56 @@ namespace UE::Audio::Insights
 	{
 		using namespace FAudioBusTraceProviderPrivate;
 
-		const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
-
-		if (DeviceManager == nullptr)
+		for (const FString& AssetPath : InAssetPaths)
 		{
-			return;
+			const TObjectPtr<UAudioBus> AudioBus = ResolveAudioBusFromPath(AssetPath);
+			if (AudioBus == nullptr)
+			{
+				UE_LOG(LogAudioInsights, Verbose, TEXT("HandleOnAudioBusAssetListUpdated: failed to resolve UAudioBus from path '%s'"), *AssetPath);
+				continue;
+			}
+
+			const uint32 AudioBusId = AudioBus->GetUniqueID();
+			const bool bUpgraded = ApplyAssetEntryToAllDevices(AssetPath, AudioBus, AudioBusId);
+			if (bUpgraded)
+			{
+				OnAudioBusNameResolved.Broadcast(AudioBusId);
+			}
 		}
 
-		for (const FAudioDevice* AudioDevice : DeviceManager->GetAudioDevices())
+		++LastUpdateId;
+		bAssetsUpdated = true;
+	}
+
+	bool FAudioBusTraceProvider::ApplyAssetEntryToAllDevices(const FString& InAssetPath, const TObjectPtr<UAudioBus> InAudioBus, const uint32 InAudioBusId)
+	{
+		using namespace FAudioBusTraceProviderPrivate;
+
+		const FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get();
+		if (DeviceManager == nullptr)
+		{
+			return false;
+		}
+
+		bool bAnyEntryUpgraded = false;
+
+		for (const FAudioDevice* const AudioDevice : DeviceManager->GetAudioDevices())
 		{
 			if (AudioDevice == nullptr)
 			{
 				continue;
 			}
 
-			for (const FString& AssetPath : InAssetPaths)
+			UpdateDeviceEntry(AudioDevice->DeviceID, InAudioBusId, [&InAssetPath, &InAudioBus, &bAnyEntryUpgraded](TSharedPtr<FAudioBusDashboardEntry>& Entry)
 			{
-				const TObjectPtr<UAudioBus> AudioBus = Cast<UAudioBus>(FSoftObjectPath(AssetPath).ResolveObject());
-				const uint32 AudioBusId = AudioBus ? AudioBus->GetUniqueID() : INDEX_NONE;
-
-				const TSharedPtr<FAudioBusDashboardEntry>* FoundAudioBusDashboardEntry = FindDeviceEntry(AudioDevice->DeviceID, AudioBusId);
-
-				if (FoundAudioBusDashboardEntry == nullptr)
+				if (ApplyAssetToEntry(Entry, InAssetPath, InAudioBus))
 				{
-					UpdateDeviceEntry(AudioDevice->DeviceID, AudioBusId, [&AssetPath](TSharedPtr<FAudioBusDashboardEntry>& Entry)
-					{
-						if (!Entry.IsValid())
-						{
-							Entry = CreateEntryFromAsset(AssetPath);
-						}
-					});
+					bAnyEntryUpgraded = true;
 				}
-			}
+			});
 		}
 
-		++LastUpdateId;
-		OnAudioBusListUpdated.ExecuteIfBound();
-		bAssetsUpdated = true;
+		return bAnyEntryUpgraded;
 	}
 #endif // WITH_EDITOR
 
@@ -555,6 +611,11 @@ namespace UE::Audio::Insights
 		// Call parent method to update LastMessageId
 		FTraceProviderBase::OnTimingViewTimeMarkerChanged(TimeMarker);
 
+#if WITH_EDITOR
+		// Reapply asset-resolved names; the rebuild above pulled Name from cached trace messages.
+		AudioBusAssetProvider.RequestEntriesUpdate();
+#endif // WITH_EDITOR
+
 		OnTimeMarkerUpdated.ExecuteIfBound();
 	}
 
@@ -563,6 +624,17 @@ namespace UE::Audio::Insights
 	{
 		AudioBusAssetProvider.RequestEntriesUpdate();
 		OnAudioBusListUpdated.ExecuteIfBound();
+	}
+
+	FString FAudioBusTraceProvider::GetResolvedBusName(const ::Audio::FDeviceId InDeviceId, const uint32 InAudioBusId, const FString& InFallbackName) const
+	{
+		const TSharedPtr<FAudioBusDashboardEntry>* const FoundEntry = FindDeviceEntry(InDeviceId, InAudioBusId);
+		if (FoundEntry && FoundEntry->IsValid() && !(*FoundEntry)->Name.IsEmpty())
+		{
+			return (*FoundEntry)->Name;
+		}
+
+		return InFallbackName;
 	}
 #endif // WITH_EDITOR
 } // namespace UE::Audio::Insights
