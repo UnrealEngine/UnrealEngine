@@ -222,6 +222,17 @@ FZenStoreWriter::~FZenStoreWriter()
 	}
 }
 
+void FZenStoreWriter::SetCooker(UE::PackageWriter::Private::ICookerInterface* CookerInterface)
+{
+	Cooker = CookerInterface;
+#if WITH_EDITOR
+	if (Cooker)
+	{
+		ZenFileSystemManifest->SetCookSandbox(Cooker->GetCookSandbox());
+	}
+#endif
+}
+
 bool FZenStoreWriter::CanUse()
 {
 	Zen::FZenServiceInstance& DefaultInstance = Zen::GetDefaultServiceInstance();

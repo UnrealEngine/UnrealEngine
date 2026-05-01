@@ -731,6 +731,7 @@ public:
 	UNREALED_API virtual void WriteFileOnCookDirector(const UE::PackageWriter::Private::FWriteFileData& FileData,
 		FMD5& AccumulatedHash, const TRefCountPtr<FPackageHashes>& PackageHashes,
 		IPackageWriter::EWriteOptions WriteOptions) override;
+	UNREALED_API virtual UE::Cook::ICookSandbox* GetCookSandbox() override;
 	// End UE::PackageWriter::Private::ICookerInterface
 
 	/** Dumps cooking stats to the log. Run from the exec command "Cook stats". */

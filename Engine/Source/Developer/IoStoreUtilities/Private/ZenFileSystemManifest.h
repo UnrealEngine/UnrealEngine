@@ -15,6 +15,9 @@ class ITargetPlatform;
 class FArchive;
 namespace UE::ZenFileSystemManifest { class FFileFilter; }
 namespace UE::ZenFileSystemManifest { class FManifestGenerator; }
+#if WITH_EDITOR
+namespace UE::Cook { class ICookSandbox; }
+#endif
 
 struct FZenFileSystemManifestEntry
 {
@@ -30,6 +33,7 @@ public:
 	
 #if WITH_EDITOR
 	void ConstructReferencedSetClientPath(const FString& MetadataDirectoryPath);
+	void SetCookSandbox(UE::Cook::ICookSandbox* InCookSandbox);
 #endif
 
 	/**
@@ -82,6 +86,7 @@ private:
 	TOptional<FZenFileSystemManifestEntry> ReferencedSet;
 #if WITH_EDITOR
 	FString ReferencedSetClientPath;
+	UE::Cook::ICookSandbox* CookSandbox = nullptr;
 #endif
 
 	static const FZenFileSystemManifestEntry InvalidEntry;

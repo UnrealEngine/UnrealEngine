@@ -7232,6 +7232,11 @@ void UCookOnTheFlyServer::WriteFileOnCookDirector(const UE::PackageWriter::Priva
 	}
 }
 
+UE::Cook::ICookSandbox* UCookOnTheFlyServer::GetCookSandbox()
+{
+	return SandboxFile.Get();
+}
+
 void UCookOnTheFlyServer::DumpStats()
 {
 	UE_LOGF(LogCook, Display, "IntStats:");
