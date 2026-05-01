@@ -283,6 +283,7 @@ static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_
 	const uint64 Luid = BitCast<uint64>(AdapterDesc.AdapterLuid);
 	int32 CachedFeatureLevel;
 	ID3D11Device* D3DDevice = FWindowsD3D::FindCachedD3D11AdapterDevice(Luid, CachedFeatureLevel);
+	TRefCountPtr<ID3D11Device> DevicePtr;
 	if (D3DDevice)
 	{
 		OutInfo.MaxFeatureLevel = static_cast<D3D_FEATURE_LEVEL>(CachedFeatureLevel);
@@ -339,7 +340,6 @@ static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_
 		// when we specify an adapter we need to specify D3D_DRIVER_TYPE_UNKNOWN (otherwise the call fails).
 		// We cannot check the device type later (seems this is missing functionality in D3D).
 		D3D_FEATURE_LEVEL DeviceFeatureLevel = (D3D_FEATURE_LEVEL)0;
-		TRefCountPtr<ID3D11Device> DevicePtr;
 		HRESULT Result = D3D11CreateDevice(
 			Adapter,
 			D3D_DRIVER_TYPE_UNKNOWN,
@@ -367,7 +367,10 @@ static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_
 		}
 
 		D3DDevice = DevicePtr.GetReference();
-		FWindowsD3D::CacheD3D11AdapterDevice(Luid, MoveTemp(DevicePtr), DeviceFeatureLevel);
+		if (FWindowsD3D::ShouldCacheAdapterDevices(AdapterDesc.VendorId))
+		{
+			FWindowsD3D::CacheD3D11AdapterDevice(Luid, MoveTemp(DevicePtr), DeviceFeatureLevel);
+		}
 		OutInfo.MaxFeatureLevel = DeviceFeatureLevel;
 	}
 

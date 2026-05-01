@@ -21,6 +21,7 @@
 #include "RHIValidation.h"
 #include "RHIUtilities.h"
 
+#include "Misc/EngineVersion.h"
 #include "Windows/WindowsD3D.h"
 
 IMPLEMENT_MODULE(FD3D12DynamicRHIModule, D3D12RHI);
@@ -186,6 +187,27 @@ static D3D_SHADER_MODEL FindHighestShaderModel(ID3D12Device* Device)
 }
 
 #if INTEL_EXTENSIONS
+static INTCExtensionAppInfo1 GetIntelApplicationInfo()
+{
+	// CVar set to disable workload registration
+	static TConsoleVariableData<int32>* CVarDisableEngineAndAppRegistration = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DisableEngineAndAppRegistration"));
+
+	INTCExtensionAppInfo1 AppInfo{};
+
+	if (!(CVarDisableEngineAndAppRegistration && CVarDisableEngineAndAppRegistration->GetValueOnAnyThread() != 0))
+	{
+		AppInfo.pApplicationName = FApp::HasProjectName() ? FApp::GetProjectName() : TEXT("");
+		//AppInfo.ApplicationVersion = FApp::GetBuildVersion();		// Currently no support for version
+
+		AppInfo.pEngineName = TEXT("Unreal Engine");
+		AppInfo.EngineVersion.major = FEngineVersion::Current().GetMajor();
+		AppInfo.EngineVersion.minor = FEngineVersion::Current().GetMinor();
+		AppInfo.EngineVersion.patch = FEngineVersion::Current().GetPatch();
+	}
+
+	return AppInfo;
+}
+
 INTCExtensionContext* CreateIntelExtensionsContext(ID3D12Device* Device, INTCExtensionInfo& INTCExtensionInfo, uint32 DeviceId)
 {
 	if (FAILED(INTC_LoadExtensionsLibrary(false, (uint32)EGpuVendorId::Intel, DeviceId)))
@@ -349,6 +371,21 @@ bool TryCheckIntelAsyncCompute(ID3D12Device* Device, uint32 DeviceId, bool& bOut
 
 	return bSuccess;
 }
+
+void EnableIntelAppDiscovery(uint32 DeviceId)
+{
+	if (FAILED(INTC_LoadExtensionsLibrary(false, (uint32)EGpuVendorId::Intel, DeviceId)))
+	{
+		UE_LOGF(LogD3D12RHI, Log, "Failed to load Intel Extensions Library (App Discovery)");
+		return;
+	}
+
+	// Fill in registration information for this workload (App name and Engine name)
+	INTCExtensionAppInfo1 AppInfo = GetIntelApplicationInfo();
+
+	// Intel Application Discovery - registering UE5 application info in the driver
+	INTC_D3D12_SetApplicationInfo(&AppInfo);
+}
 #endif // INTEL_EXTENSIONS
 
 static bool CheckDeviceForEmulatedAtomic64Support(IDXGIAdapter* Adapter, ID3D12Device* Device)
@@ -485,9 +522,9 @@ static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_
 
 	const uint64 Luid = BitCast<uint64>(AdapterDesc.AdapterLuid);
 	ID3D12Device* Device = FWindowsD3D::FindCachedD3D12AdapterDevice(Luid);
+	TRefCountPtr<ID3D12Device> DevicePtr;
 	if (!Device)
 	{
-		TRefCountPtr<ID3D12Device> DevicePtr;
 		const HRESULT D3D12CreateDeviceResult = D3D12CreateDevice(Adapter, MinFeatureLevel, IID_PPV_ARGS(DevicePtr.GetInitReference()));
 		if (FAILED(D3D12CreateDeviceResult))
 		{
@@ -496,7 +533,10 @@ static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_
 		}
 
 		Device = DevicePtr.GetReference();
-		FWindowsD3D::CacheD3D12AdapterDevice(Luid, MoveTemp(DevicePtr));
+		if (FWindowsD3D::ShouldCacheAdapterDevices(AdapterDesc.VendorId))
+		{
+			FWindowsD3D::CacheD3D12AdapterDevice(Luid, MoveTemp(DevicePtr));
+		}
 	}
 
 	OutInfo.MaxFeatureLevel = FindHighestFeatureLevel(Device, MinFeatureLevel);
@@ -862,6 +902,16 @@ void FD3D12DynamicRHIModule::FindAdapter()
 			FD3D12DeviceBasicInfo DeviceInfo;
 			DXGI_ADAPTER_DESC AdapterDesc{};
 			VERIFYD3D12RESULT(TempAdapter->GetDesc(&AdapterDesc));
+
+#if INTEL_EXTENSIONS
+			// Enable Intel App Discovery
+			if (AdapterDesc.VendorId == (uint32)EGpuVendorId::Intel && UE::RHICore::AllowVendorDevice())
+			{
+				// Intel's App information needs to be registered *before* device creation, so we have to do it here at the last second.
+				// Even though it takes the device ID as an argument, we've been told by Intel that this isn't going to cause problems if multiple Intel devices are detected.
+				EnableIntelAppDiscovery(AdapterDesc.DeviceId);
+			}
+#endif
 
 			if (SafeTestD3D12CreateDevice(TempAdapter, AdapterDesc, DeviceInfo))
 			{
