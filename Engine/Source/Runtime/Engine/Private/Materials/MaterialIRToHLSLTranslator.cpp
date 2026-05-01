@@ -27,7 +27,6 @@
 
 #if WITH_EDITOR
 
-static const FStringView GVector4SwizzleSubset[4] = { TEXTVIEW(".x"), TEXTVIEW(".xy"), TEXTVIEW(".xyz"), {} };
 
 #define TAB "    "
 
@@ -671,10 +670,23 @@ struct FEntryPointCodeGen
 		}
 	}
 
-	void EmitPreshaderBufferReadFloatVector(const MIR::FPrimitive& PrimitiveType, uint32 GlobalComponentOffset)
+	void EmitBufferSlotSwizzle(uint32 BufferSlotOffset, int32 NumComponents)
 	{
-		const int32 NumComponents = PrimitiveType.NumComponents();
+		if (NumComponents < 4)
+		{
+			Printer << TEXTVIEW(".");
 
+			const TCHAR* Components = TEXT("xyzw");
+			for (int32 i = 0; i < NumComponents; ++i)
+			{
+				check(BufferSlotOffset + i < 4);
+				Printer.Buffer.AppendChar(Components[BufferSlotOffset + i]);
+			}
+		}
+	}
+
+	void EmitPreshaderBufferReadFloatVector(const MIR::FPrimitive& PrimitiveType, uint32 GlobalComponentOffset, uint32 NumComponents)
+	{
 		// Index of the float4 slot
 		uint32 BufferSlotIndex = GlobalComponentOffset / 4;
 
@@ -687,18 +699,7 @@ struct FEntryPointCodeGen
 		}
 
 		Printer << GetMaterialUBName() << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("]");
-
-		if (NumComponents < 4)
-		{
-			Printer << TEXTVIEW(".");
-
-			const TCHAR* Components = TEXT("xyzw");
-			for (int32 i = 0; i < NumComponents; ++i)
-			{
-				check(BufferSlotOffset + i < 4);
-				Printer.Buffer.AppendChar(Components[BufferSlotOffset + i]);
-			}
-		}
+		EmitBufferSlotSwizzle(BufferSlotOffset, NumComponents);
 
 		if (PrimitiveType.IsInteger())
 		{
@@ -743,7 +744,7 @@ struct FEntryPointCodeGen
 		}
 		else
 		{
-			EmitPreshaderBufferReadFloatVector(PrimitiveType, GlobalComponentOffset);
+			EmitPreshaderBufferReadFloatVector(PrimitiveType, GlobalComponentOffset, PrimitiveType.NumComponents());
 		}
 	}
 
@@ -859,23 +860,28 @@ struct FEntryPointCodeGen
 			// Finally reached the inner subscript, print its vector argument
 			const MIR::FValue* Arg = FirstComponentAsSubscript->Arg;
 			const MIR::FPrimitiveUniform* ArgAsPrimitiveUniform = Arg->As<MIR::FPrimitiveUniform>();
-			if (Arg->Type.IsVector() && Arg->Type.IsDouble() && ArgAsPrimitiveUniform)
+			if (ArgAsPrimitiveUniform)
 			{
-				// LWC types support special case swizzling logic for uniform parameters on initial fetch. See HasMatchingScalarComponentCastChain above.
-				check(NumComponents >= 2 && NumComponents <= 4);
-				check(ArgAsPrimitiveUniform->Type.IsDouble());
-
-				// Get the global float4 component index (e.g. if this is 13, it refer to PreshaderBuffer[3].y)
+				check(Arg->Type.IsVector());
 				const uint32 GlobalComponentOffset = ArgAsPrimitiveUniform->Analysis_PreshaderOffset - 1;
-
-				EmitPreshaderBufferReadDoubleVector(GlobalComponentOffset, ArgAsPrimitiveUniform->Analysis_NumComponents(), NumComponents);
+				if (Arg->Type.IsDouble())
+				{
+					// LWC types support special case swizzling logic for uniform parameters on initial fetch. See HasMatchingScalarComponentCastChain above.
+					check(NumComponents >= 2 && NumComponents <= 4);
+					EmitPreshaderBufferReadDoubleVector(GlobalComponentOffset, ArgAsPrimitiveUniform->Analysis_NumComponents(), NumComponents);
+				}
+				else
+				{
+					EmitPreshaderBufferReadFloatVector(Arg->Type.GetPrimitive(), GlobalComponentOffset, NumComponents);
+				}
 			}
 			else
 			{
+				// Arg is non-preshader. LowerValue() will produce a vector that we index from 0.
 				Printer << LowerValue(Arg);
 				if (Arg->Type.GetPrimitive().NumColumns > NumComponents)
 				{
-					Printer << GVector4SwizzleSubset[NumComponents - 1];
+					EmitBufferSlotSwizzle(0, NumComponents);
 				}
 			}
 		}
