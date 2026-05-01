@@ -1330,7 +1330,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 3
 
 	const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
 
-	UE_LOGF(LogHttp, Log, "%d GB of big download request spent %.2fs to complete!", DataSizeInGB, DurationInSeconds);
+	UE_LOGF(LogHttp, Log, "%" UINT64_FMT " GB of big download request spent %.2fs to complete!", DataSizeInGB, DurationInSeconds);
 }
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 32 bits without stream delegate", HTTP_TAG)
