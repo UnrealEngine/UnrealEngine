@@ -243,21 +243,32 @@ bool FPCGPointTransformViewportExtensionBase::MatchesSourceElement(const FTransf
 		return false;
 	}
 
-	const FPCGDeltaKey SourceKey = PCG::DataOverride::Keys::FPCGCompositeTransformDeltaKey(
-		SourceElementTransform,
-		SpatialTolerance,
-		CachedContext.NodeConfiguration->bSignaturePosition,
-		CachedContext.NodeConfiguration->bSignatureRotation,
-		CachedContext.NodeConfiguration->bSignatureScale);
+	auto BuildKey = [this, SpatialTolerance](const FTransform& Transform)
+	{
+		return PCG::DataOverride::Keys::FPCGCompositeTransformDeltaKey(
+			Transform,
+			SpatialTolerance,
+			CachedContext.NodeConfiguration->bSignaturePosition,
+			CachedContext.NodeConfiguration->bSignatureRotation,
+			CachedContext.NodeConfiguration->bSignatureScale);
+	};
 
-	const FPCGDeltaKey DeltaKey = PCG::DataOverride::Keys::FPCGCompositeTransformDeltaKey(
-		PointDelta->OriginalTransform,
-		SpatialTolerance,
-		CachedContext.NodeConfiguration->bSignaturePosition,
-		CachedContext.NodeConfiguration->bSignatureRotation,
-		CachedContext.NodeConfiguration->bSignatureScale);
+	const FPCGDeltaKey SourceKey = BuildKey(SourceElementTransform);
 
-	return SourceKey == DeltaKey;
+	// Compare the source to the original transform's key.
+	if (SourceKey == BuildKey(PointDelta->OriginalTransform))
+	{
+		return true;
+	}
+
+	// Apply mutates the source array in place, so SourceElementTransform may be the override transform.
+	const FTransform DisplayTransform = GetDisplayTransform(SourceElementTransform, DeltaStruct);
+	if (!DisplayTransform.Equals(PointDelta->OriginalTransform) && SourceKey == BuildKey(DisplayTransform))
+	{
+		return true;
+	}
+
+	return false;
 }
 
 FTransform FPCGPointTransformViewportExtensionBase::GetOriginalTransform(const FConstStructView DeltaStruct) const
