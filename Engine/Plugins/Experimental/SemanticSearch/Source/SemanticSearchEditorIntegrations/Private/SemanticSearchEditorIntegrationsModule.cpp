@@ -3,6 +3,7 @@
 #include "ISemanticSearchEditorIntegrationsModule.h"
 
 #include "ContentBrowserModule.h"
+#include "ContentBrowser/SearchResultScoreStore.h"
 #include "ContentBrowser/SemanticSearchCB.h"
 #include "Modules/ModuleManager.h"
 #include "ToolMenus.h"
@@ -25,6 +26,7 @@ namespace UE::SemanticSearch
 	void FSemanticSearchEditorIntegrationsModule::StartupModule()
 	{
 		ContentBrowser::RegisterContentBrowserExtension();
+		ContentBrowser::RegisterScoreBadgeGenerator();
 
 		UToolMenus::RegisterStartupCallback(
 			FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FSemanticSearchEditorIntegrationsModule::RegisterToolsMenuEntry));
@@ -32,6 +34,7 @@ namespace UE::SemanticSearch
 
 	void FSemanticSearchEditorIntegrationsModule::ShutdownModule()
 	{
+		ContentBrowser::UnregisterScoreBadgeGenerator();
 		ContentBrowser::UnregisterContentBrowserExtension();
 	}
 
