@@ -784,34 +784,30 @@ public:
 		{
 			MenuBuilder.BeginSection(NAME_None, LOCTEXT("ConfigurationType_MenuSection", "Configuration Type"));
 			{
-				// Basic radio button — only available in the new queue panel
-				static IConsoleVariable* ShowNewQueuePanelCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("MovieRenderPipeline.ShowNewQueuePanel"));
-				if (ShowNewQueuePanelCVar && ShowNewQueuePanelCVar->GetInt() != 0)
+				// Basic radio button
+				FUIAction SwitchToBasicAction;
+				SwitchToBasicAction.ExecuteAction = FExecuteAction::CreateLambda([TargetJob]()
 				{
-					FUIAction SwitchToBasicAction;
-					SwitchToBasicAction.ExecuteAction = FExecuteAction::CreateLambda([TargetJob]()
+					if (TargetJob.IsValid())
 					{
-						if (TargetJob.IsValid())
-						{
-							FScopedTransaction Transaction(LOCTEXT("SetBasicConfig", "Set Basic Configuration"));
-							TargetJob->SetConfigMode(EMoviePipelineConfigMode::Basic);
-							FSlateApplication::Get().DismissAllMenus();
-						}
-					});
-					SwitchToBasicAction.GetActionCheckState = FGetActionCheckState::CreateLambda([TargetJob]() -> ECheckBoxState
-					{
-						return (TargetJob.IsValid() && TargetJob->IsUsingBasicConfiguration()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-					});
+						FScopedTransaction Transaction(LOCTEXT("SetBasicConfig", "Set Basic Configuration"));
+						TargetJob->SetConfigMode(EMoviePipelineConfigMode::Basic);
+						FSlateApplication::Get().DismissAllMenus();
+					}
+				});
+				SwitchToBasicAction.GetActionCheckState = FGetActionCheckState::CreateLambda([TargetJob]() -> ECheckBoxState
+				{
+					return (TargetJob.IsValid() && TargetJob->IsUsingBasicConfiguration()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				});
 
-					MenuBuilder.AddMenuEntry(
-						LOCTEXT("ConfigurationType_BasicLabel", "Basic"),
-						LOCTEXT("ConfigurationType_BasicTooltip", "Use a simplified set of rendering settings."),
-						FSlateIcon(),
-						SwitchToBasicAction,
-						NAME_None,
-						EUserInterfaceActionType::RadioButton
-					);
-				}
+				MenuBuilder.AddMenuEntry(
+					LOCTEXT("ConfigurationType_BasicLabel", "Basic"),
+					LOCTEXT("ConfigurationType_BasicTooltip", "Use a simplified set of rendering settings."),
+					FSlateIcon(),
+					SwitchToBasicAction,
+					NAME_None,
+					EUserInterfaceActionType::RadioButton
+				);
 
 				// Preset radio button
 				FUIAction SwitchToPresetAction;
@@ -839,6 +835,7 @@ public:
 					EUserInterfaceActionType::RadioButton
 				);
 
+				// Preset radio button
 				MenuBuilder.AddMenuEntry(
 					LOCTEXT("ConfigurationType_PresetLabel", "Legacy Preset"),
 					LOCTEXT("ConfigurationType_PresetTooltip", "Updates this job or shot to use a preset-based configuration."),

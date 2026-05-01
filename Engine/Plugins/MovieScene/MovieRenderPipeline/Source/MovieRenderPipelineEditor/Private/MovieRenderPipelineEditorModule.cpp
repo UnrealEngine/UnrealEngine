@@ -54,14 +54,6 @@ FText IMovieRenderPipelineEditorModule::MoviePipelineQueueTabLabel = LOCTEXT("Mo
 FName IMovieRenderPipelineEditorModule::MoviePipelineConfigEditorTabName = "MovieRenderPipeline";
 FText IMovieRenderPipelineEditorModule::MoviePipelineConfigEditorTabLabel = LOCTEXT("MovieRenderPipelineTab_Label", "Movie Render Pipeline");
 
-static TAutoConsoleVariable<int32> CVarMovieRenderPipelineShowNewQueuePanel(
-	TEXT("MovieRenderPipeline.ShowNewQueuePanel"),
-	0,
-	TEXT("When set to 1, the Movie Render Queue tab uses the new queue panel.\n")
-	TEXT("When set to 0 (default), the original queue panel is used.\n")
-	TEXT("Changes take effect the next time the queue tab is opened."),
-	ECVF_Default);
-
 namespace
 {
 	static TSharedRef<SDockTab> SpawnMovieRenderPipelineTab(const FSpawnTabArgs& SpawnTabArgs)
@@ -295,14 +287,11 @@ void FMovieRenderPipelineEditorModule::StartupModule()
 	FEdGraphUtilities::RegisterVisualPinFactory(GraphPanelPinFactory);
 
 	// Register Object Name sinks for the job/shot so their title appearance is customized in the details panel.
-	if (CVarMovieRenderPipelineShowNewQueuePanel.GetValueOnGameThread() != 0)
-	{
-		const FEditorWidgetsModule& EditorWidgetsModule = FModuleManager::LoadModuleChecked<FEditorWidgetsModule>("EditorWidgets");
-		JobNameEditSink = MakeShared<FMoviePipelineJobNameEditSink>();
-		ShotNameEditSink = MakeShared<FMoviePipelineShotNameEditSink>();
-		EditorWidgetsModule.GetObjectNameEditSinkRegistry()->RegisterObjectNameEditSink(JobNameEditSink.ToSharedRef());
-		EditorWidgetsModule.GetObjectNameEditSinkRegistry()->RegisterObjectNameEditSink(ShotNameEditSink.ToSharedRef());
-	}
+	const FEditorWidgetsModule& EditorWidgetsModule = FModuleManager::LoadModuleChecked<FEditorWidgetsModule>("EditorWidgets");
+	JobNameEditSink = MakeShared<FMoviePipelineJobNameEditSink>();
+	ShotNameEditSink = MakeShared<FMoviePipelineShotNameEditSink>();
+	EditorWidgetsModule.GetObjectNameEditSinkRegistry()->RegisterObjectNameEditSink(JobNameEditSink.ToSharedRef());
+	EditorWidgetsModule.GetObjectNameEditSinkRegistry()->RegisterObjectNameEditSink(ShotNameEditSink.ToSharedRef());
 }
 
 void FMovieRenderPipelineEditorModule::ShutdownModule()

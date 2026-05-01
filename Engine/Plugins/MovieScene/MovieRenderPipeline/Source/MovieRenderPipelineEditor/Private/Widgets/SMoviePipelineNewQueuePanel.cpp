@@ -54,7 +54,7 @@ namespace
 	const TCHAR* GLastQueueRenderWasLocalKey = TEXT("LastQueueRenderWasLocal");
 }
 
-void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
+void SMoviePipelineQueuePanel::Construct(const FArguments& InArgs)
 {
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
@@ -114,20 +114,20 @@ void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
 
 	JobDetailsPanelWidget->RegisterInstancedCustomPropertyLayout(
 		UMoviePipelineExecutorJob::StaticClass(),
-		FOnGetDetailCustomizationInstance::CreateStatic(&FJobDetailsCustomization_NewQueue::MakeInstance));
+		FOnGetDetailCustomizationInstance::CreateStatic(&FJobDetailsCustomization::MakeInstance));
 
 	JobDetailsPanelWidget->RegisterInstancedCustomPropertyLayout(
 		UMoviePipelineExecutorShot::StaticClass(),
-		FOnGetDetailCustomizationInstance::CreateStatic(&FJobDetailsCustomization_NewQueue::MakeInstance));
+		FOnGetDetailCustomizationInstance::CreateStatic(&FJobDetailsCustomization::MakeInstance));
 
 	JobDetailsPanelWidget->RegisterInstancedCustomPropertyTypeLayout(
 		FMovieGraphNamedResolution::StaticStruct()->GetFName(),
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMovieGraphNamedResolutionCustomization::MakeInstance));
 
 	PipelineQueueEditorWidget = SNew(SMoviePipelineQueueEditor)
-		.OnEditConfigRequested(this, &SMoviePipelineNewQueuePanel::OnEditJobConfigRequested)
-		.OnPresetChosen(this, &SMoviePipelineNewQueuePanel::OnJobPresetChosen)
-		.OnJobSelectionChanged(this, &SMoviePipelineNewQueuePanel::OnSelectionChanged);
+		.OnEditConfigRequested(this, &SMoviePipelineQueuePanel::OnEditJobConfigRequested)
+		.OnPresetChosen(this, &SMoviePipelineQueuePanel::OnJobPresetChosen)
+		.OnJobSelectionChanged(this, &SMoviePipelineQueuePanel::OnSelectionChanged);
 
 	// Restore the persisted details splitter width (per-user, GEditorPerProjectIni). Falls through to default
 	// on first launch when the key is absent.
@@ -189,7 +189,7 @@ void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
 					.ToolTipText(LOCTEXT("QueueManagementButton_Tooltip", "Export the current queue to an asset, or load a previously saved queue."))
 					.ContentPadding(MoviePipeline::ButtonPadding)
 					.ComboButtonStyle(FMovieRenderPipelineStyle::Get(), "ComboButton")
-					.OnGetMenuContent(this, &SMoviePipelineNewQueuePanel::OnGenerateSavedQueuesMenu)
+					.OnGetMenuContent(this, &SMoviePipelineQueuePanel::OnGenerateSavedQueuesMenu)
 					.ForegroundColor(FSlateColor::UseForeground())
 					.ButtonContent()
 					[
@@ -206,7 +206,7 @@ void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
 						.Padding(0, 1, 0, 0)
 						[
 							SNew(STextBlock)
-							.Text(this, &SMoviePipelineNewQueuePanel::GetQueueMenuButtonText)
+							.Text(this, &SMoviePipelineQueuePanel::GetQueueMenuButtonText)
 						]
 					]
 				]
@@ -226,7 +226,7 @@ void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
 		[
 			SAssignNew(QueueDetailsSplitter, SSplitter)
 			.Orientation(EOrientation::Orient_Horizontal)
-			.OnSplitterFinishedResizing(this, &SMoviePipelineNewQueuePanel::OnDetailsSplitterFinishedResizing)
+			.OnSplitterFinishedResizing(this, &SMoviePipelineQueuePanel::OnDetailsSplitterFinishedResizing)
 			+ SSplitter::Slot()
 			.Value(TAttribute<float>::CreateLambda([this](){ return 1.f - DetailsSplitterValue; }))
 			[
@@ -241,8 +241,8 @@ void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
 				.Content()
 				[
 					SNew(SWidgetSwitcher)
-					.WidgetIndex(this, &SMoviePipelineNewQueuePanel::GetDetailsViewWidgetIndex)
-					.IsEnabled(this, &SMoviePipelineNewQueuePanel::IsDetailsViewEnabled)
+					.WidgetIndex(this, &SMoviePipelineQueuePanel::GetDetailsViewWidgetIndex)
+					.IsEnabled(this, &SMoviePipelineQueuePanel::IsDetailsViewEnabled)
 					+ SWidgetSwitcher::Slot()
 					[
 						SNew(SVerticalBox)
@@ -281,7 +281,7 @@ void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
 	];
 }
 
-TSharedRef<SWidget> SMoviePipelineNewQueuePanel::MakeToolbar()
+TSharedRef<SWidget> SMoviePipelineQueuePanel::MakeToolbar()
 {
 	FSlimHorizontalToolBarBuilder ToolbarBuilder(TSharedPtr<const FUICommandList>(), FMultiBoxCustomization::None);
 	ToolbarBuilder.SetStyle(&FMovieRenderPipelineStyle::Get(), "MovieRenderPipeline.ToolBar");
@@ -291,7 +291,7 @@ TSharedRef<SWidget> SMoviePipelineNewQueuePanel::MakeToolbar()
 	ToolbarBuilder.BeginSection("SaveFind");
 	{
 		ToolbarBuilder.AddToolBarButton(
-			FUIAction(FExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::OnSaveButtonClicked)),
+			FUIAction(FExecuteAction::CreateSP(this, &SMoviePipelineQueuePanel::OnSaveButtonClicked)),
 			NAME_None,
 			LOCTEXT("SaveQueueButton_Text", "Save"),
 			LOCTEXT("SaveQueueButton_Tooltip", "Save the current queue. If the queue has not been saved before, prompts for a save location."),
@@ -299,8 +299,8 @@ TSharedRef<SWidget> SMoviePipelineNewQueuePanel::MakeToolbar()
 
 		ToolbarBuilder.AddToolBarButton(
 			FUIAction(
-				FExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::OnFindInContentBrowserClicked),
-				FCanExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::IsFindInContentBrowserEnabled)),
+				FExecuteAction::CreateSP(this, &SMoviePipelineQueuePanel::OnFindInContentBrowserClicked),
+				FCanExecuteAction::CreateSP(this, &SMoviePipelineQueuePanel::IsFindInContentBrowserEnabled)),
 			NAME_None,
 			LOCTEXT("FindInContentBrowser_Text", "Browse"),
 			LOCTEXT("FindInContentBrowser_Tooltip", "Select the job's level sequence in the Content Browser."),
@@ -333,17 +333,17 @@ TSharedRef<SWidget> SMoviePipelineNewQueuePanel::MakeToolbar()
 		ToolbarBuilder.SetLabelVisibility(EVisibility::Visible);
 		ToolbarBuilder.AddToolBarButton(
 			FUIAction(
-				FExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::OnRenderClicked),
-				FCanExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::IsRenderEnabled)),
+				FExecuteAction::CreateSP(this, &SMoviePipelineQueuePanel::OnRenderClicked),
+				FCanExecuteAction::CreateSP(this, &SMoviePipelineQueuePanel::IsRenderEnabled)),
 			NAME_None,
-			TAttribute<FText>::CreateSP(this, &SMoviePipelineNewQueuePanel::GetRenderButtonLabel),
+			TAttribute<FText>::CreateSP(this, &SMoviePipelineQueuePanel::GetRenderButtonLabel),
 			LOCTEXT("RenderQueue_Tooltip", "Render the current queue using the selected render mode."),
 			FSlateIcon(FMovieRenderPipelineStyle::Get().GetStyleSetName(), "MovieRenderPipeline.QuickRender.Icon.MovieRenderQueueMode"));
 		ToolbarBuilder.SetLabelVisibility(EVisibility::Collapsed);
 
 		ToolbarBuilder.AddComboButton(
 			FUIAction(),
-			FOnGetContent::CreateSP(this, &SMoviePipelineNewQueuePanel::OnGenerateRenderMenu),
+			FOnGetContent::CreateSP(this, &SMoviePipelineQueuePanel::OnGenerateRenderMenu),
 			LOCTEXT("RenderOptions_Text", "Options"),
 			LOCTEXT("RenderOptions_Tooltip", "Change the active render mode."),
 			FSlateIcon(),
@@ -363,7 +363,7 @@ TSharedRef<SWidget> SMoviePipelineNewQueuePanel::MakeToolbar()
 	return ToolbarBuilder.MakeWidget();
 }
 
-void SMoviePipelineNewQueuePanel::OnDetailsSplitterFinishedResizing()
+void SMoviePipelineQueuePanel::OnDetailsSplitterFinishedResizing()
 {
 	if (!QueueDetailsSplitter.IsValid())
 	{
@@ -375,18 +375,18 @@ void SMoviePipelineNewQueuePanel::OnDetailsSplitterFinishedResizing()
 	GConfig->SetFloat(GQueueSettingsSection, GDetailsSplitterValueKey, DetailsSplitterValue, GEditorPerProjectIni);
 }
 
-void SMoviePipelineNewQueuePanel::OnRenderLocalRequested()
+void SMoviePipelineQueuePanel::OnRenderLocalRequested()
 {
 	UE::MovieRenderPipelineEditor::Private::PerformLocalRender();
 }
 
-bool SMoviePipelineNewQueuePanel::IsRenderLocalEnabled() const
+bool SMoviePipelineQueuePanel::IsRenderLocalEnabled() const
 {
 	const bool bConfigWindowIsOpen = WeakEditorWindow.IsValid();
 	return UE::MovieRenderPipelineEditor::Private::CanPerformLocalRender() && !bConfigWindowIsOpen;
 }
 
-void SMoviePipelineNewQueuePanel::OnRenderRemoteRequested()
+void SMoviePipelineQueuePanel::OnRenderRemoteRequested()
 {
 	UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
 	check(Subsystem);
@@ -403,7 +403,7 @@ void SMoviePipelineNewQueuePanel::OnRenderRemoteRequested()
 	FMoviePipelineTelemetry::SendRendersRequestedTelemetry(bIsLocal, Subsystem->GetQueue()->GetJobs());
 }
 
-bool SMoviePipelineNewQueuePanel::IsRenderRemoteEnabled() const
+bool SMoviePipelineQueuePanel::IsRenderRemoteEnabled() const
 {
 	UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
 	check(Subsystem);
@@ -426,12 +426,12 @@ bool SMoviePipelineNewQueuePanel::IsRenderRemoteEnabled() const
 	return bHasExecutor && bNotRendering && bAtLeastOneJobAvailable && !bConfigWindowIsOpen;
 }
 
-bool SMoviePipelineNewQueuePanel::IsRenderEnabled() const
+bool SMoviePipelineQueuePanel::IsRenderEnabled() const
 {
 	return IsRenderLocalEnabled() || IsRenderRemoteEnabled();
 }
 
-TSharedRef<SWidget> SMoviePipelineNewQueuePanel::OnGenerateRenderMenu()
+TSharedRef<SWidget> SMoviePipelineQueuePanel::OnGenerateRenderMenu()
 {
 	FMenuBuilder MenuBuilder(true, nullptr);
 
@@ -440,9 +440,9 @@ TSharedRef<SWidget> SMoviePipelineNewQueuePanel::OnGenerateRenderMenu()
 		LOCTEXT("RenderLocal_Tooltip", "Renders the current queue in the current process using Play in Editor."),
 		FSlateIcon(),
 		FUIAction(
-			FExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::OnRenderModeMenuEntryChosen, /*bIsLocal=*/true),
-			FCanExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::IsRenderLocalEnabled),
-			FIsActionChecked::CreateSP(this, &SMoviePipelineNewQueuePanel::ShouldRenderLocal)
+			FExecuteAction::CreateSP(this, &SMoviePipelineQueuePanel::OnRenderModeMenuEntryChosen, /*bIsLocal=*/true),
+			FCanExecuteAction::CreateSP(this, &SMoviePipelineQueuePanel::IsRenderLocalEnabled),
+			FIsActionChecked::CreateSP(this, &SMoviePipelineQueuePanel::ShouldRenderLocal)
 		),
 		NAME_None,
 		EUserInterfaceActionType::RadioButton
@@ -453,8 +453,8 @@ TSharedRef<SWidget> SMoviePipelineNewQueuePanel::OnGenerateRenderMenu()
 		LOCTEXT("RenderRemote_Tooltip", "Renders the current queue in a separate process."),
 		FSlateIcon(),
 		FUIAction(
-			FExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::OnRenderModeMenuEntryChosen, /*bIsLocal=*/false),
-			FCanExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::IsRenderRemoteEnabled),
+			FExecuteAction::CreateSP(this, &SMoviePipelineQueuePanel::OnRenderModeMenuEntryChosen, /*bIsLocal=*/false),
+			FCanExecuteAction::CreateSP(this, &SMoviePipelineQueuePanel::IsRenderRemoteEnabled),
 			FIsActionChecked::CreateLambda([this](){ return !ShouldRenderLocal(); })
 		),
 		NAME_None,
@@ -464,12 +464,12 @@ TSharedRef<SWidget> SMoviePipelineNewQueuePanel::OnGenerateRenderMenu()
 	return MenuBuilder.MakeWidget();
 }
 
-void SMoviePipelineNewQueuePanel::OnRenderModeMenuEntryChosen(bool bIsLocal)
+void SMoviePipelineQueuePanel::OnRenderModeMenuEntryChosen(bool bIsLocal)
 {
 	GConfig->SetBool(GQueueSettingsSection, GLastQueueRenderWasLocalKey, bIsLocal, GEditorPerProjectIni);
 }
 
-void SMoviePipelineNewQueuePanel::OnRenderClicked()
+void SMoviePipelineQueuePanel::OnRenderClicked()
 {
 	if (ShouldRenderLocal())
 	{
@@ -481,14 +481,14 @@ void SMoviePipelineNewQueuePanel::OnRenderClicked()
 	}
 }
 
-FText SMoviePipelineNewQueuePanel::GetRenderButtonLabel() const
+FText SMoviePipelineQueuePanel::GetRenderButtonLabel() const
 {
 	return ShouldRenderLocal()
 		? LOCTEXT("RenderLocal_Text", "Render (Local)")
 		: LOCTEXT("RenderRemote_Text", "Render (Remote)");
 }
 
-bool SMoviePipelineNewQueuePanel::ShouldRenderLocal() const
+bool SMoviePipelineQueuePanel::ShouldRenderLocal() const
 {
 	bool bLastWasLocal = true;
 	GConfig->GetBool(GQueueSettingsSection, GLastQueueRenderWasLocalKey, bLastWasLocal, GEditorPerProjectIni);
@@ -506,7 +506,7 @@ bool SMoviePipelineNewQueuePanel::ShouldRenderLocal() const
 	return bLastWasLocal;
 }
 
-void SMoviePipelineNewQueuePanel::OnJobPresetChosen(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot)
+void SMoviePipelineQueuePanel::OnJobPresetChosen(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot)
 {
 	UMovieRenderPipelineProjectSettings* ProjectSettings = GetMutableDefault<UMovieRenderPipelineProjectSettings>();
 	if (!InShot.IsValid() && InJob.IsValid())
@@ -516,7 +516,7 @@ void SMoviePipelineNewQueuePanel::OnJobPresetChosen(TWeakObjectPtr<UMoviePipelin
 	ProjectSettings->SaveConfig();
 }
 
-void SMoviePipelineNewQueuePanel::OnEditJobConfigRequested(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot)
+void SMoviePipelineQueuePanel::OnEditJobConfigRequested(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot)
 {
 	if (!InJob.IsValid())
 	{
@@ -585,8 +585,8 @@ void SMoviePipelineNewQueuePanel::OnEditJobConfigRequested(TWeakObjectPtr<UMovie
 		SNew(SMoviePipelineConfigPanel, ConfigType)
 		.Job(InJob)
 		.Shot(InShot)
-		.OnConfigurationModified(this, &SMoviePipelineNewQueuePanel::OnConfigUpdatedForJob)
-		.OnConfigurationSetToPreset(this, &SMoviePipelineNewQueuePanel::OnConfigUpdatedForJobToPreset)
+		.OnConfigurationModified(this, &SMoviePipelineQueuePanel::OnConfigUpdatedForJob)
+		.OnConfigurationSetToPreset(this, &SMoviePipelineQueuePanel::OnConfigUpdatedForJobToPreset)
 		.BasePreset(BasePreset)
 		.BaseConfig(BaseConfig);
 
@@ -601,7 +601,7 @@ void SMoviePipelineNewQueuePanel::OnEditJobConfigRequested(TWeakObjectPtr<UMovie
 	WeakEditorWindow = EditorWindow;
 }
 
-void SMoviePipelineNewQueuePanel::OnConfigWindowClosed()
+void SMoviePipelineQueuePanel::OnConfigWindowClosed()
 {
 	if (WeakEditorWindow.IsValid())
 	{
@@ -609,7 +609,7 @@ void SMoviePipelineNewQueuePanel::OnConfigWindowClosed()
 	}
 }
 
-void SMoviePipelineNewQueuePanel::OnConfigUpdatedForJob(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot, UMoviePipelineConfigBase* InConfig)
+void SMoviePipelineQueuePanel::OnConfigUpdatedForJob(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot, UMoviePipelineConfigBase* InConfig)
 {
 	if (InJob.IsValid())
 	{
@@ -632,7 +632,7 @@ void SMoviePipelineNewQueuePanel::OnConfigUpdatedForJob(TWeakObjectPtr<UMoviePip
 	OnConfigWindowClosed();
 }
 
-void SMoviePipelineNewQueuePanel::OnConfigUpdatedForJobToPreset(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot, UMoviePipelineConfigBase* InConfig)
+void SMoviePipelineQueuePanel::OnConfigUpdatedForJobToPreset(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot, UMoviePipelineConfigBase* InConfig)
 {
 	if (InJob.IsValid())
 	{
@@ -656,7 +656,7 @@ void SMoviePipelineNewQueuePanel::OnConfigUpdatedForJobToPreset(TWeakObjectPtr<U
 	OnConfigWindowClosed();
 }
 
-void SMoviePipelineNewQueuePanel::OnSelectionChanged(const TArray<UMoviePipelineExecutorJob*>& InSelectedJobs, const TArray<UMoviePipelineExecutorShot*>& InSelectedShots)
+void SMoviePipelineQueuePanel::OnSelectionChanged(const TArray<UMoviePipelineExecutorJob*>& InSelectedJobs, const TArray<UMoviePipelineExecutorShot*>& InSelectedShots)
 {
 	// Prefer showing shot details when a shot is selected, otherwise show the job
 	TArray<UObject*> ObjectsToDisplay;
@@ -673,12 +673,12 @@ void SMoviePipelineNewQueuePanel::OnSelectionChanged(const TArray<UMoviePipeline
 	NumSelectedJobs = InSelectedJobs.Num();
 }
 
-int32 SMoviePipelineNewQueuePanel::GetDetailsViewWidgetIndex() const
+int32 SMoviePipelineQueuePanel::GetDetailsViewWidgetIndex() const
 {
 	return NumSelectedJobs == 0;
 }
 
-bool SMoviePipelineNewQueuePanel::IsDetailsViewEnabled() const
+bool SMoviePipelineQueuePanel::IsDetailsViewEnabled() const
 {
 	TArray<TWeakObjectPtr<UObject>> OutObjects = JobDetailsPanelWidget->GetSelectedObjects();
 
@@ -694,7 +694,7 @@ bool SMoviePipelineNewQueuePanel::IsDetailsViewEnabled() const
 	return true;
 }
 
-TSharedRef<SWidget> SMoviePipelineNewQueuePanel::OnGenerateSavedQueuesMenu()
+TSharedRef<SWidget> SMoviePipelineQueuePanel::OnGenerateSavedQueuesMenu()
 {
 	FMenuBuilder MenuBuilder(true, nullptr);
 
@@ -725,8 +725,8 @@ TSharedRef<SWidget> SMoviePipelineNewQueuePanel::OnGenerateSavedQueuesMenu()
 		LOCTEXT("SaveQueue_Tip", "Save the current configuration in its existing preset which can be shared between multiple jobs, or imported later as the base of a new configuration."),
 		FSlateIcon(FAppStyle::Get().GetStyleSetName(), "AssetEditor.SaveAsset"),
 		FUIAction(
-			FExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::OnSaveAsset),
-			FCanExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::IsQueueDirty)
+			FExecuteAction::CreateSP(this, &SMoviePipelineQueuePanel::OnSaveAsset),
+			FCanExecuteAction::CreateSP(this, &SMoviePipelineQueuePanel::IsQueueDirty)
 		)
 	);
 
@@ -734,7 +734,7 @@ TSharedRef<SWidget> SMoviePipelineNewQueuePanel::OnGenerateSavedQueuesMenu()
 		LOCTEXT("SaveAsQueue_Text", "Save Queue As"),
 		LOCTEXT("SaveAsQueue_Tip", "Save the current configuration as a new preset that can be shared between multiple jobs, or imported later as the base of a new configuration."),
 		FSlateIcon(FAppStyle::Get().GetStyleSetName(), "AssetEditor.SaveAssetAs"),
-		FUIAction(FExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::OnSaveAsAsset))
+		FUIAction(FExecuteAction::CreateSP(this, &SMoviePipelineQueuePanel::OnSaveAsAsset))
 	);
 
 	FAssetPickerConfig AssetPickerConfig;
@@ -754,7 +754,7 @@ TSharedRef<SWidget> SMoviePipelineNewQueuePanel::OnGenerateSavedQueuesMenu()
 		AssetPickerConfig.AssetShowWarningText = LOCTEXT("NoQueueAssets_Warning", "No Queues Found");
 		AssetPickerConfig.Filter.ClassPaths.Add(UMoviePipelineQueue::StaticClass()->GetClassPathName());
 		AssetPickerConfig.Filter.bRecursiveClasses = true;
-		AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateSP(this, &SMoviePipelineNewQueuePanel::OnImportSavedQueueAsset);
+		AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateSP(this, &SMoviePipelineQueuePanel::OnImportSavedQueueAsset);
 	}
 
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("LoadQueue_MenuSection", "Import Queue"));
@@ -773,7 +773,7 @@ TSharedRef<SWidget> SMoviePipelineNewQueuePanel::OnGenerateSavedQueuesMenu()
 	return MenuBuilder.MakeWidget();
 }
 
-FText SMoviePipelineNewQueuePanel::GetQueueMenuButtonText() const
+FText SMoviePipelineQueuePanel::GetQueueMenuButtonText() const
 {
 	FText QueueName = FText::FromString(GetQueueOriginName());
 	if (QueueName.IsEmpty())
@@ -785,39 +785,39 @@ FText SMoviePipelineNewQueuePanel::GetQueueMenuButtonText() const
 		FText::FromString(IsQueueDirty() ? TEXT(" *") : TEXT("")));
 }
 
-void SMoviePipelineNewQueuePanel::OnSaveAsset()
+void SMoviePipelineQueuePanel::OnSaveAsset()
 {
 	UE::MovieRenderPipelineEditor::Private::SaveQueue();
 }
 
-void SMoviePipelineNewQueuePanel::OnSaveAsAsset()
+void SMoviePipelineQueuePanel::OnSaveAsAsset()
 {
 	UE::MovieRenderPipelineEditor::Private::SaveQueueAs();
 }
 
-void SMoviePipelineNewQueuePanel::OnImportSavedQueueAsset(const FAssetData& InPresetAsset) const
+void SMoviePipelineQueuePanel::OnImportSavedQueueAsset(const FAssetData& InPresetAsset) const
 {
 	FSlateApplication::Get().DismissAllMenus();
 	UE::MovieRenderPipelineEditor::Private::ImportSavedQueueAsset(InPresetAsset);
 }
 
-bool SMoviePipelineNewQueuePanel::IsQueueDirty() const
+bool SMoviePipelineQueuePanel::IsQueueDirty() const
 {
 	return UE::MovieRenderPipelineEditor::Private::IsQueueDirty();
 }
 
-FString SMoviePipelineNewQueuePanel::GetQueueOriginName() const
+FString SMoviePipelineQueuePanel::GetQueueOriginName() const
 {
 	return UE::MovieRenderPipelineEditor::Private::GetQueueOriginName();
 }
 
-void SMoviePipelineNewQueuePanel::OnSaveButtonClicked()
+void SMoviePipelineQueuePanel::OnSaveButtonClicked()
 {
 	// SaveQueue() already does Save As when there is no queue origin
 	UE::MovieRenderPipelineEditor::Private::SaveQueue();
 }
 
-void SMoviePipelineNewQueuePanel::OnFindInContentBrowserClicked()
+void SMoviePipelineQueuePanel::OnFindInContentBrowserClicked()
 {
 	for (UMoviePipelineExecutorJob* Job : PipelineQueueEditorWidget->GetSelectedJobs())
 	{
@@ -830,7 +830,7 @@ void SMoviePipelineNewQueuePanel::OnFindInContentBrowserClicked()
 	}
 }
 
-bool SMoviePipelineNewQueuePanel::IsFindInContentBrowserEnabled() const
+bool SMoviePipelineQueuePanel::IsFindInContentBrowserEnabled() const
 {
 	for (const UMoviePipelineExecutorJob* Job : PipelineQueueEditorWidget->GetSelectedJobs())
 	{

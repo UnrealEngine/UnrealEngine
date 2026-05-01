@@ -179,12 +179,12 @@ static void OptionallyAddShotInlineEditCondition(
 	);
 }
 
-TSharedRef<IDetailCustomization> FJobDetailsCustomization_NewQueue::MakeInstance()
+TSharedRef<IDetailCustomization> FJobDetailsCustomization::MakeInstance()
 {
-	return MakeShared<FJobDetailsCustomization_NewQueue>();
+	return MakeShared<FJobDetailsCustomization>();
 }
 
-void FJobDetailsCustomization_NewQueue::PendingDelete()
+void FJobDetailsCustomization::PendingDelete()
 {
 	// Unregister delegates. It's important to do this in PendingDelete() vs the destructor because the destructor is not called before the next
 	// details panel is created (via ForceRefreshDetails()), leading to an exponential increase in the number of delegates registered.
@@ -203,39 +203,39 @@ void FJobDetailsCustomization_NewQueue::PendingDelete()
 	}
 }
 
-void FJobDetailsCustomization_NewQueue::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& InDetailBuilder)
+void FJobDetailsCustomization::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& InDetailBuilder)
 {
 	DetailBuilder = InDetailBuilder.Get();
 	CustomizeDetails(*InDetailBuilder);
 }
 
-void FJobDetailsCustomization_NewQueue::RefreshLayout(const FString&, UPackage*, FObjectPostSaveContext) const
+void FJobDetailsCustomization::RefreshLayout(const FString&, UPackage*, FObjectPostSaveContext) const
 {
 	if (DetailBuilder) { DetailBuilder->ForceRefreshDetails(); }
 }
 
-void FJobDetailsCustomization_NewQueue::RefreshLayout(UMoviePipelineExecutorShot*, UMovieGraphConfig*) const
+void FJobDetailsCustomization::RefreshLayout(UMoviePipelineExecutorShot*, UMovieGraphConfig*) const
 {
 	if (DetailBuilder) { DetailBuilder->ForceRefreshDetails(); }
 }
 
-void FJobDetailsCustomization_NewQueue::RefreshLayout(UMoviePipelineExecutorJob*, UMovieGraphConfig*) const
+void FJobDetailsCustomization::RefreshLayout(UMoviePipelineExecutorJob*, UMovieGraphConfig*) const
 {
 	if (DetailBuilder) { DetailBuilder->ForceRefreshDetails(); }
 }
 
-void FJobDetailsCustomization_NewQueue::RefreshLayout(UMoviePipelineExecutorJob*, EMoviePipelineConfigMode) const
+void FJobDetailsCustomization::RefreshLayout(UMoviePipelineExecutorJob*, EMoviePipelineConfigMode) const
 {
 	if (DetailBuilder) { DetailBuilder->ForceRefreshDetails(); }
 }
 
-void FJobDetailsCustomization_NewQueue::CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder)
+void FJobDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder)
 {
 	DetailBuilder = &InDetailBuilder;
 
 	// Refresh the customization every time a save happens. Use this opportunity to update the variables in the UI. We could update the UI before
 	// a save occurs, but this would be very difficult to get right when multiple subgraphs are involved.
-	UPackage::PackageSavedWithContextEvent.AddSP(this, &FJobDetailsCustomization_NewQueue::RefreshLayout);
+	UPackage::PackageSavedWithContextEvent.AddSP(this, &FJobDetailsCustomization::RefreshLayout);
 
 	TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
 	InDetailBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
@@ -282,21 +282,21 @@ void FJobDetailsCustomization_NewQueue::CustomizeDetails(IDetailLayoutBuilder& I
 	if (bIsShot)
 	{
 		SelectedShot = SelectedShots[0];
-		SelectedShot->OnShotGraphPresetChanged.AddSP(this, &FJobDetailsCustomization_NewQueue::RefreshLayout);
+		SelectedShot->OnShotGraphPresetChanged.AddSP(this, &FJobDetailsCustomization::RefreshLayout);
 
 		// Also listen for changes to the primary job. Changes to the primary job can trigger an update to shot variable assignments.
 		if (UMoviePipelineExecutorJob* PrimaryJob = SelectedShot->GetTypedOuter<UMoviePipelineExecutorJob>())
 		{
 			SelectedJob = PrimaryJob;
-			SelectedJob->OnJobGraphPresetChanged.AddSP(this, &FJobDetailsCustomization_NewQueue::RefreshLayout);
-			SelectedJob->OnJobConfigModeChanged.AddSP(this, &FJobDetailsCustomization_NewQueue::RefreshLayout);
+			SelectedJob->OnJobGraphPresetChanged.AddSP(this, &FJobDetailsCustomization::RefreshLayout);
+			SelectedJob->OnJobConfigModeChanged.AddSP(this, &FJobDetailsCustomization::RefreshLayout);
 		}
 	}
 	else
 	{
 		SelectedJob = SelectedJobs[0];
-		SelectedJob->OnJobGraphPresetChanged.AddSP(this, &FJobDetailsCustomization_NewQueue::RefreshLayout);
-		SelectedJob->OnJobConfigModeChanged.AddSP(this, &FJobDetailsCustomization_NewQueue::RefreshLayout);
+		SelectedJob->OnJobGraphPresetChanged.AddSP(this, &FJobDetailsCustomization::RefreshLayout);
+		SelectedJob->OnJobConfigModeChanged.AddSP(this, &FJobDetailsCustomization::RefreshLayout);
 	}
 
 	// Get the Basic config (if active) so we can surface its properties later.
@@ -391,7 +391,7 @@ void FJobDetailsCustomization_NewQueue::CustomizeDetails(IDetailLayoutBuilder& I
 	}
 }
 
-void FJobDetailsCustomization_NewQueue::AddConfigurationModeRow(IDetailCategoryBuilder& InCategory)
+void FJobDetailsCustomization::AddConfigurationModeRow(IDetailCategoryBuilder& InCategory)
 {
 	IDetailLayoutBuilder* CachedBuilder = DetailBuilder;
 	TWeakObjectPtr<UMoviePipelineExecutorJob> WeakJob = SelectedJob;
@@ -614,7 +614,7 @@ void FJobDetailsCustomization_NewQueue::AddConfigurationModeRow(IDetailCategoryB
 		];
 }
 
-void FJobDetailsCustomization_NewQueue::AddBasicConfigOutputTypeProperties(
+void FJobDetailsCustomization::AddBasicConfigOutputTypeProperties(
 	IDetailLayoutBuilder& InDetailBuilder,
 	UMoviePipelineBasicConfig* InActiveConfig,
 	const bool bIsShot)
@@ -886,7 +886,7 @@ void FJobDetailsCustomization_NewQueue::AddBasicConfigOutputTypeProperties(
 	}
 }
 
-void FJobDetailsCustomization_NewQueue::AddBasicConfigRenderingProperties(
+void FJobDetailsCustomization::AddBasicConfigRenderingProperties(
 	IDetailLayoutBuilder& InDetailBuilder,
 	UMoviePipelineBasicConfig* InActiveConfig,
 	const bool bIsShot)

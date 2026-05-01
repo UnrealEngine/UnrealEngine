@@ -2,7 +2,6 @@
 
 #include "Widgets/SMoviePipelineQueueTabContent.h"
 #include "SMoviePipelineNewQueuePanel.h"
-#include "SMoviePipelineQueuePanel.h"
 
 // Analytics
 #include "EngineAnalytics.h"
@@ -12,27 +11,12 @@
 
 void SMoviePipelineQueueTabContent::Construct(const FArguments& InArgs)
 {
-	const IConsoleVariable* ShowNewQueueCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("MovieRenderPipeline.ShowNewQueuePanel"));
-	const bool bUseNewPanel = ShowNewQueueCvar && (ShowNewQueueCvar->GetInt() != 0);
-
-	if (bUseNewPanel)
-	{
-		ChildSlot
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Fill)
-			[
-				SAssignNew(WeakNewPanel, SMoviePipelineNewQueuePanel)
-			];
-	}
-	else
-	{
-		ChildSlot
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Fill)
-			[
-				SAssignNew(WeakPanel, SMoviePipelineQueuePanel)
-			];
-	}
+	ChildSlot
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		[
+			SAssignNew(WeakPanel, SMoviePipelineQueuePanel)
+		];
 
 	if (FEngineAnalytics::IsAvailable())
 	{
