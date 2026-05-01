@@ -662,40 +662,95 @@ int32 UMaterialGraph::GetInputIndexForProperty(EMaterialProperty Property) const
 	return INDEX_NONE;
 }
 
+void UMaterialGraph::GetUnusedMaterialExpressions(UMaterial* Material, TArray<UMaterialExpression*>& OutUnused)
+{
+	OutUnused.Empty();
+	if (!Material)
+	{
+		return;
+	}
+
+	TArray<UMaterialExpression*> ToCheck;
+
+	// Seed from all material property inputs
+	for (int32 InputIndex = 0; InputIndex < MP_MAX; ++InputIndex)
+	{
+		FExpressionInput* Input = Material->GetExpressionInputForProperty(EMaterialProperty(InputIndex));
+		if (Input && Input->Expression)
+		{
+			ToCheck.Push(Input->Expression);
+		}
+	}
+
+	// CustomOutput expressions are always considered used regardless of connections
+	for (UMaterialExpression* Expression : Material->GetExpressions())
+	{
+		if (Expression && Expression->IsA<UMaterialExpressionCustomOutput>())
+		{
+			ToCheck.Push(Expression);
+		}
+	}
+
+	// Depth-first reachability analysis on raw expression data
+	TSet<UMaterialExpression*> Reachable;
+	while (ToCheck.Num() > 0)
+	{
+		UMaterialExpression* Expr = ToCheck.Pop();
+		if (!Expr || Reachable.Contains(Expr))
+		{
+			continue;
+		}
+		Reachable.Add(Expr);
+
+		for (FExpressionInputIterator It(Expr); It; ++It)
+		{
+			if (It->Expression)
+			{
+				ToCheck.Push(It->Expression);
+			}
+		}
+
+		// Named reroute usage has no input pins — manually follow its declaration
+		if (const UMaterialExpressionNamedRerouteUsage* RerouteUsage = Cast<UMaterialExpressionNamedRerouteUsage>(Expr))
+		{
+			if (RerouteUsage->Declaration)
+			{
+				ToCheck.Push(RerouteUsage->Declaration);
+			}
+		}
+	}
+
+	for (UMaterialExpression* Expression : Material->GetExpressions())
+	{
+		if (Expression && !Reachable.Contains(Expression))
+		{
+			OutUnused.Add(Expression);
+		}
+	}
+}
+
 void UMaterialGraph::GetUnusedExpressions(TArray<UEdGraphNode*>& UnusedNodes) const
 {
 	UnusedNodes.Empty();
 
-	TArray<UEdGraphNode*> NodesToCheck;
-
 	if (RootNode)
 	{
-		for (UEdGraphPin* Pin : RootNode->Pins)
+		// Material case: delegate to the expression-based algorithm and map to graph nodes
+		TArray<UMaterialExpression*> UnusedExpressions;
+		GetUnusedMaterialExpressions(Material, UnusedExpressions);
+		for (UMaterialExpression* Expression : UnusedExpressions)
 		{
-			if (Pin->Direction == EGPD_Input &&
-				Pin->PinType.PinCategory != UMaterialGraphSchema::PC_Exec &&
-				MaterialInputs[Pin->SourceIndex].IsVisiblePin(Material) &&
-				Pin->LinkedTo.Num() > 0 &&
-				Pin->LinkedTo[0])
+			if (Expression->GraphNode)
 			{
-				NodesToCheck.Push(Pin->LinkedTo[0]->GetOwningNode());
+				UnusedNodes.Add(Expression->GraphNode);
 			}
 		}
-
-		for (int32 Index = 0; Index < Nodes.Num(); Index++)
-		{
-			UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(Nodes[Index]);
-			if (GraphNode)
-			{
-				UMaterialExpressionCustomOutput* CustomOutput = Cast<UMaterialExpressionCustomOutput>(GraphNode->MaterialExpression);
-				if (CustomOutput)
-				{
-					NodesToCheck.Push(GraphNode);
-				}
-			}
-		}
+		return;
 	}
-	else if (MaterialFunction)
+
+	TArray<UEdGraphNode*> NodesToCheck;
+
+	if (MaterialFunction)
 	{
 		for (int32 Index = 0; Index < Nodes.Num(); Index++)
 		{
