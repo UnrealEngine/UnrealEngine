@@ -87,12 +87,13 @@ namespace AutomationTool.Tasks
 			// Find the matching files
 			HashSet<FileReference> files = ResolveFilespec(Unreal.RootDirectory, _parameters.Files, tagNameToFileSet);
 
+			Uri remote = GetCloudHost();
 			CbObjectId sessionId = CbObjectId.NewObjectId();
 
-			Logger.LogInformation("Remote: '{Remote}'. SessionId: '{SessionId}'. Namespace: '{Namespace}'.", _parameters.Host, sessionId, _parameters.Namespace);
+			Logger.LogInformation("Remote: '{Remote}'. SessionId: '{SessionId}'. Namespace: '{Namespace}'.", remote, sessionId, _parameters.Namespace);
 
 			using HttpClient httpClient = new HttpClient();
-			httpClient.BaseAddress = GetCloudHost();
+			httpClient.BaseAddress = remote;
 			httpClient.DefaultRequestHeaders.Accept.Clear();
 			httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue(CustomMediaTypeNames.UnrealCompactBinary));
 			httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GetAccessToken());
