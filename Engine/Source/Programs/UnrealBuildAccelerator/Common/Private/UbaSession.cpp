@@ -1766,6 +1766,14 @@ namespace uba
 		m_getNextProcessFunction = function;
 	}
 
+	bool Session::AddEnvironmentVariable(const tchar* name, const tchar* value)
+	{
+		if (!m_environmentMemory.empty())
+			return m_logger.Error(TC("AddEnvironmentVariable must be done earlier"));
+		m_additionalEnvironmentVariables.emplace_back(name, value);
+		return true;
+	}
+
 	bool Session::GetOutputFileSize(u64& outSize, const tchar* filePath)
 	{
 		if (m_shouldWriteToDisk)
@@ -2579,6 +2587,10 @@ namespace uba
 			while (reader.GetLeft())
 				HandleEnvironmentVar(reader.ReadString().c_str());
 		}
+
+		for (auto& pair : m_additionalEnvironmentVariables)
+			AddEnvironmentVariableNoLock(pair.first, pair.second);
+
 		AddEnvironmentVariableNoLock(TCV("MSBUILDDISABLENODEREUSE"), TCV("1")); // msbuild will reuse existing helper nodes but since those are not detoured we can't let that happen
 		AddEnvironmentVariableNoLock(TCV("DOTNET_CLI_USE_MSBUILD_SERVER"), TCV("0")); // Disable msbuild server
 		AddEnvironmentVariableNoLock(TCV("DOTNET_CLI_TELEMETRY_OPTOUT"), TCV("1")); // Stop talking to telemetry service

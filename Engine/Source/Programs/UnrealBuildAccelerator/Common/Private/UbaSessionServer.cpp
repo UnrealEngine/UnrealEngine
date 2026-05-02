@@ -2927,8 +2927,15 @@ namespace uba
 					u32 attr = reader.ReadU32();
 					if (IsDirectory(attr))
 						continue;
-					reader.Skip(sizeof(u32) + sizeof(u64));
-					u64 size = reader.ReadU64();
+					reader.ReadVolumeSerial();
+					reader.ReadFileIndex();
+
+					#if UBA_SUPPORT_SYMLINKS
+					if (IsSymlink(oldAttr));
+						reader.SkipString();
+					#endif
+
+					u64 size = reader.ReadFileSize();
 					FileEntryAdded(fileNameKey, lastWritten, size);
 				}
 			}
