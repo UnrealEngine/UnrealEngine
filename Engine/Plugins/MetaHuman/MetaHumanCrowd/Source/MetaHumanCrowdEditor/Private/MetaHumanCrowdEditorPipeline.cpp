@@ -653,7 +653,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		CrowdEditorUtilities::FMeshConstructionParams InstancedFaceParams;
 		InstancedFaceParams.LODsToKeep = InstancedFaceLODs;
 		InstancedFaceParams.TargetSkeleton = TargetSkeleton;
-		InstancedFaceParams.bEnableNanite = true;
+		InstancedFaceParams.bEnableNanite = bEnableNaniteOnInstancedMeshes;
 		InstancedFaceParams.bOptimizeForInstancing = true;
 		InstancedFaceParams.BoneInfluenceLimit = 4;
 		InstancedFaceParams.bRemoveTranslucentSections = true;
@@ -682,7 +682,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			CrowdEditorUtilities::FMeshConstructionParams InstancedBodyParams;
 			InstancedBodyParams.LODsToKeep = InstancedBodyLODs;
 			InstancedBodyParams.TargetSkeleton = TargetSkeleton;
-			InstancedBodyParams.bEnableNanite = true;
+			InstancedBodyParams.bEnableNanite = bEnableNaniteOnInstancedMeshes;
 			InstancedBodyParams.bOptimizeForInstancing = true;
 			InstancedBodyParams.BoneInfluenceLimit = 4;
 			InstancedBodyParams.bRemoveTranslucentSections = true;
@@ -721,7 +721,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				CrowdEditorUtilities::FMeshConstructionParams InstancedParams;
 				InstancedParams.LODsToKeep = InstancedBodyLODs;
 				InstancedParams.TargetSkeleton = TargetSkeleton;
-				InstancedParams.bEnableNanite = true;
+				InstancedParams.bEnableNanite = bEnableNaniteOnInstancedMeshes;
 				InstancedParams.bOptimizeForInstancing = true;
 				InstancedParams.BoneInfluenceLimit = 4;
 				InstancedParams.bRemoveTranslucentSections = true;
@@ -795,7 +795,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			{
 				CrowdEditorUtilities::FMeshConstructionParams InstancedParams;
 				InstancedParams.TargetSkeleton = TargetSkeleton;
-				InstancedParams.bEnableNanite = true;
+				InstancedParams.bEnableNanite = bEnableNaniteOnInstancedMeshes;
 				InstancedParams.bOptimizeForInstancing = true;
 				InstancedParams.BoneInfluenceLimit = 4;
 				InstancedParams.bRemoveTranslucentSections = true;
