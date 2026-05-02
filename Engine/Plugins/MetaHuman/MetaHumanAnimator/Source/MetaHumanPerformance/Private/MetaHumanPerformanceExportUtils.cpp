@@ -2097,6 +2097,28 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(UMetaHumanPer
 	// Use ControlRig evaluation mechanism to compute the backwards solve and obtain the values
 	// for the face board control curves
 
+	// Flush any stale dirty flags before each Execute call.
+	// After the previous frame's BackwardsSolve, some elements can be left with CurrentGlobal dirty.
+	// ResetPoseToInitial (called inside Execute's initialization path) then copies that dirty Initial
+	// state verbatim to Current. If the rig subsequently marks CurrentLocal dirty on the same element
+	// via PropagateDirtyFlags or SetGlobalTransform, both Local and Global end up dirty simultaneously,
+	// which violates the hierarchy invariant and fires the ensure in MarkDirty / GetTransform.
+	// Touching all transform types here forces the lazy evaluation to resolve every dirty element,
+	// leaving the hierarchy in a clean and consistent state before the next Execute.
+#if WITH_EDITOR
+	{
+		URigHierarchy* RigHierarchyToFlush = RecordControlRig->GetHierarchy();
+		const int32 NumElements = RigHierarchyToFlush->Num();
+		for (int32 ElementIdx = 0; ElementIdx < NumElements; ++ElementIdx)
+		{
+			RigHierarchyToFlush->GetLocalTransformByIndex(ElementIdx, /*bInitial=*/false);
+			RigHierarchyToFlush->GetLocalTransformByIndex(ElementIdx, /*bInitial=*/true);
+			RigHierarchyToFlush->GetGlobalTransformByIndex(ElementIdx, /*bInitial=*/false);
+			RigHierarchyToFlush->GetGlobalTransformByIndex(ElementIdx, /*bInitial=*/true);
+		}
+	}
+#endif
+
 	// TODO: The name "Backwards Solve" is part of the ControlRig private class FRigUnit_InverseExecution
 	// There is no way to use the class here so using the name as temporary hack for now
 	RecordControlRig->Execute(BackwardsSolveEventName);
