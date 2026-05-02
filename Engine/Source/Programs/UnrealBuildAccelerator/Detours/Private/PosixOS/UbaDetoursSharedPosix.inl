@@ -898,7 +898,7 @@ namespace uba
 	//   open(file, O_WRONLY) → fd_orig
 	//   dup2(fd_orig, 1)             // fd 1 (stdout) now points to file
 	//   close(fd_orig)                 // fd_orig gone; fd 1 still tracked, refCount=1
-	//   execve(cmd)                    // execve nukes userspace tracker
+	//   execve(cmd)                    // execve kills userspace tracker
 	//   <new program writes to fd 1, exits, kernel auto-closes>
 	//
 	// fd 1 survives execve (kernel-level), but our g_fileHandles is wiped with
