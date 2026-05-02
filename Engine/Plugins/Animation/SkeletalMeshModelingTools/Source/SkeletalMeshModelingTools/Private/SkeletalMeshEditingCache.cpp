@@ -747,6 +747,11 @@ FName USkeletalMeshEditingCache::AddMorphTarget(FName InName)
 	return EditingMeshComponent->AddMorphTarget(InName);
 }
 
+TArray<FName> USkeletalMeshEditingCache::AddMorphTargetsIfMissing(const TArray<FName>& Names)
+{
+	return EditingMeshComponent->AddMorphTargetsIfMissing(Names);
+}
+
 FName USkeletalMeshEditingCache::RenameMorphTarget(FName InOldName, FName InNewName)
 {
 	FName MorphTarget = EditingMeshComponent->RenameMorphTarget(InOldName, InNewName);

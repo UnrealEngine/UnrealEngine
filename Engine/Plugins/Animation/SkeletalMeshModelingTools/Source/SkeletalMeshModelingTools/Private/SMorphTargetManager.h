@@ -3,10 +3,13 @@
 
 #include "MorphTargetManagerDataSource.h"
 #include "SkeletalMeshNotifier.h"
+#include "UObject/Object.h"
 #include "UObject/WeakInterfacePtr.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableViewBase.h"
+
+#include "SMorphTargetManager.generated.h"
 
 namespace MorphTargetManagerLocal
 {
@@ -17,9 +20,23 @@ typedef SListView< FMorphTargetInfoPtr > SMorphTargetManagerListType;
 
 
 class SSearchBox;
+class USkeletalMesh;
 class UMorphTargetModifier;
 class SMorphTargetManager;
 class FUICommandList;
+
+
+/** Transient settings displayed in the "Add Empty Morph Targets From Template" modal dialog. */
+UCLASS(Transient)
+class UMorphTargetManagerAddMissingMorphsSetting : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** Template Skeletal Mesh to read Morph Target names from. Only the names are read — no delta data is transferred. */
+	UPROPERTY(EditAnywhere, Category = "Template", meta = (DisplayName = "Template Skeletal Mesh"))
+	TObjectPtr<USkeletalMesh> SourceSkeletalMesh = nullptr;
+};
 
 
 
@@ -77,6 +94,8 @@ public:
 	bool IsEditingMorphTarget(FName MorphTarget);
 
 	void AddMorphTarget();
+	void OpenAddMissingMorphTargetsDialog();
+	void AddMissingMorphTargetsFromSkeletalMesh(USkeletalMesh* SourceMesh);
 	FName RenameMorphTarget(FName InOldName, FName InNewName);
 	void OnDoubleClickMorphTarget(FMorphTargetInfoPtr Item);
 protected:

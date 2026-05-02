@@ -179,6 +179,7 @@ public:
 	virtual FName         GetEditingMorphTarget() const override;
 	virtual void          SetEditingMorphTarget(FName MorphTarget) override;
 	virtual FName         AddMorphTarget(FName InName) override;
+	virtual TArray<FName> AddMorphTargetsIfMissing(const TArray<FName>& Names) override;
 	virtual FName         RenameMorphTarget(FName OldName, FName NewName) override;
 	virtual void          RemoveMorphTargets(const TArray<FName>& Names) override;
 	virtual TArray<FName> DuplicateMorphTargets(const TArray<FName>& Names) override;

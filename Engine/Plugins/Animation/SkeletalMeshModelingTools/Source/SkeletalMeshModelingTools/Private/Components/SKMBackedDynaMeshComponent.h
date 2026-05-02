@@ -95,6 +95,7 @@ public:
 		);
 
 	FName AddMorphTarget(FName InName);
+	TArray<FName> AddMorphTargetsIfMissing(const TArray<FName>& Names);
 	FName RenameMorphTarget(FName InOldName, FName InNewName);
 	void RemoveMorphTargets(const TArray<FName>& InNames);
 	TArray<FName> DuplicateMorphTargets(const TArray<FName>& InNames);

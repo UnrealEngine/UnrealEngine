@@ -499,6 +499,40 @@ FName USkeletalMeshBackedDynamicMeshComponent::AddMorphTarget(FName InName)
 	return Result;
 }
 
+TArray<FName> USkeletalMeshBackedDynamicMeshComponent::AddMorphTargetsIfMissing(const TArray<FName>& Names)
+{
+	const TArray<FName>& Existing = GetMorphTargetChangeTracker().GetCurrentMorphTargetNames();
+
+	TArray<FName> ToCreate;
+	ToCreate.Reserve(Names.Num());
+	for (const FName& Name : Names)
+	{
+		if (!Name.IsNone() && !Existing.Contains(Name) && !ToCreate.Contains(Name))
+		{
+			ToCreate.Add(Name);
+		}
+	}
+	if (ToCreate.IsEmpty())
+	{
+		return {};
+	}
+
+	TArray<FName> Created;
+	Created.Reserve(ToCreate.Num());
+
+	FChangeScope ChangeScope(this);
+	EditMesh([&](FDynamicMesh3& Mesh)
+	{
+		for (const FName& Name : ToCreate)
+		{
+			Created.Add(AddMorphTargetDirect(Mesh, Name));
+		}
+	});
+	MarkDirtyDirect();
+
+	return Created;
+}
+
 FName USkeletalMeshBackedDynamicMeshComponent::RenameMorphTargetDirect(FDynamicMesh3& Mesh, FName InOldName, FName InNewName)
 {
 	using namespace UE::Geometry;
