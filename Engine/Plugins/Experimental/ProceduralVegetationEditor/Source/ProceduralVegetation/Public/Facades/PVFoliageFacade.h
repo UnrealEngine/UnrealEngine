@@ -100,8 +100,10 @@ namespace PV::Facades
  
 		void SetFoliageInfo(const int32 Index, const FString& Input);
  
-		void SetFoliageInfos(const TArray<FPVFoliageInfo>& InputNames);
+		void SetFoliageInfos(const TArray<FPVFoliageInfo>& Infos);
  
+		int32 AppendFoliageInfos(const TArray<FPVFoliageInfo>& Infos);
+
 		void SetFoliagePath(FString InPath);
  
 		FString GetFoliagePath() const;

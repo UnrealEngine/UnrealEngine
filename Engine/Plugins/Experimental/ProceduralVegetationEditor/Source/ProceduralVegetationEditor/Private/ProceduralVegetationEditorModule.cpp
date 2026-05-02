@@ -25,7 +25,6 @@
 #include "Customizations/PVOutputSettingsCustomizations.h"
 
 #include "DataTypes/PVData.h"
-#include "DataTypes/PVFoliageMeshData.h"
 #include "DataTypes/PVGrowthData.h"
 #include "DataTypes/PVMeshData.h"
 #include "Params/PVExportParams.h"
@@ -222,7 +221,6 @@ void FProceduralVegetationEditorModule::RegisterPinColorAndIcons()
 
 	TypeRegistry.RegisterPinColorFunction(FPVDataTypeInfoGrowth::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPVEditorSettings>()->GrowthDataPinColor; });
 	TypeRegistry.RegisterPinColorFunction(FPVDataTypeInfoMesh::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPVEditorSettings>()->MeshDataPinColor; });
-	TypeRegistry.RegisterPinColorFunction(FPVDataTypeInfoFoliageMesh::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPVEditorSettings>()->FoliageMeshDataPinColor; });
 }
 
 void FProceduralVegetationEditorModule::UnregisterPinColorAndIcons()
@@ -231,7 +229,6 @@ void FProceduralVegetationEditorModule::UnregisterPinColorAndIcons()
 
 	TypeRegistry.UnregisterPinColorFunction(FPVDataTypeInfoGrowth::AsId());
 	TypeRegistry.UnregisterPinColorFunction(FPVDataTypeInfoMesh::AsId());
-	TypeRegistry.UnregisterPinColorFunction(FPVDataTypeInfoFoliageMesh::AsId());
 }
 
 TSharedRef<FExtender> FProceduralVegetationEditorModule::OnExtendLevelEditorActorSelectionMenu(const TSharedRef<FUICommandList> InCommandList, TArray<AActor*> InSelectedActors)

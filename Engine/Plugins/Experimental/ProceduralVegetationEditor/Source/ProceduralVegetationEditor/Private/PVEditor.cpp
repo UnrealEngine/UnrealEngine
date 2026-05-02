@@ -22,7 +22,6 @@
 #include "Dataflow/DataflowCollectionSpreadSheetWidget.h"
 
 #include "DataTypes/PVData.h"
-#include "DataTypes/PVFoliageMeshData.h"
 #include "DataTypes/PVMeshData.h"
 
 #include "Exporter/PVExporter.h"
@@ -713,18 +712,17 @@ void FPVEditor::OnExport()
 				
 				if (const UPVData* const NodeData = GetDataFromPin(InPin))
 				{
-					const bool bIsMeshDataPin = NodeData->IsA<UPVMeshData>();
-					const bool bIsFoliageMeshDataPin = NodeData->IsA<UPVFoliageMeshData>();
-					
-					if (!bIsMeshDataPin && !bIsFoliageMeshDataPin)
+					if (!NodeData->IsA<UPVMeshData>())
 					{
 						return true;
 					}
-					
+
 					const TObjectPtr<UPVExportEntry>& ExportEntry = ExportEntries.
 						Emplace_GetRef(NewObject<UPVExportEntry>(ProceduralVegetationGraph));
-					
-					ExportEntry->Initialize(NodeData->GetSharedCollection(), Node, IsNodeSelected(Node), bIsFoliageMeshDataPin);
+
+					const TSharedPtr<FManagedArrayCollection>& Collection = NodeData->GetSharedCollection();
+					const bool bHasFoliage = Collection && Collection->HasGroup(PV::GroupNames::FoliageGroup);
+					ExportEntry->Initialize(Collection, Node, IsNodeSelected(Node), bHasFoliage);
 				}
 
 				return true;

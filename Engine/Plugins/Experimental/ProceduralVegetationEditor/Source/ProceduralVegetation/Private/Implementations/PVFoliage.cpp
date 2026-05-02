@@ -5,6 +5,7 @@
 #include "ProceduralVegetationModule.h"
 #include "Utils/PVFloatRamp.h"
 #include "Algo/RandomShuffle.h"
+#include "Math/StaticSpatialIndex.h"
 
 #include "Facades/PVAttributesNames.h"
 #include "Facades/PVBranchFacade.h"
@@ -16,6 +17,180 @@
 
 using namespace PV::DistributionConditionUtils;
 using PV::DistributionConditionUtils::FConditionAttributes;
+
+namespace PVFoliage
+{
+	void RecomputeBranchFoliageIds(PV::Facades::FFoliageFacade& FoliageFacade)
+	{
+		// Re-calculate Foliage IDs for each branch
+		TMap<int32, TArray<int32>> BranchIndexToFoliageIDs;
+		for (int32 i = 0; i < FoliageFacade.NumFoliageEntries(); ++i)
+		{
+			const int32 BranchIndex = FoliageFacade.GetFoliageEntry(i).BranchId;
+			TArray<int32>& IDs = BranchIndexToFoliageIDs.FindOrAdd(BranchIndex);
+			IDs.Add(i);
+		}
+		for (const TPair<int32, TArray<int32>>& Pair : BranchIndexToFoliageIDs)
+		{
+			int32 BranchId = Pair.Key;
+			const TArray<int32>& FoliageIDs = Pair.Value;
+			FoliageFacade.SetFoliageIdsArray(BranchId, FoliageIDs);
+		}
+	}
+
+	TArray<PV::DistributionHelper::FAttachmentPoint> FilterOverlappingPoints(
+		PV::FFoliagePivotPointAttributeConstView PivotPointsAttribute,
+		PV::FFoliageScaleAttributeConstView FoliageScaleAttribute,
+		const TArray<PV::DistributionHelper::FAttachmentPoint>& AttachmentPoints
+	)
+	{
+		const int32 NumExistingPoints = PivotPointsAttribute.Num();
+		if (NumExistingPoints == 0)
+		{
+			return AttachmentPoints;
+		}
+
+		constexpr float ScaleInflation = 50.f; // TODO: Convert to user parameter
+
+		using FSpatialIndex = TStaticSpatialIndexRTree<
+			int32,
+			FStaticSpatialIndex::TNodeSorterNoSort<FStaticSpatialIndex::FSpatialIndexProfile3D>,
+			FStaticSpatialIndex::FSpatialIndexProfile3D
+		>;
+
+		const auto GetElementRadius = [&](int32 Index)
+		{
+			return FoliageScaleAttribute.IsValidIndex(Index) ? FoliageScaleAttribute[Index] * ScaleInflation : 0.f;
+		};
+
+		TArray<TPair<FBox, int32>> IndexElements;
+		IndexElements.Reserve(NumExistingPoints);
+		for (int32 i = 0; i < NumExistingPoints; ++i)
+		{
+			const float Radius = GetElementRadius(i);
+			const FVector Center(PivotPointsAttribute[i]);
+			IndexElements.Emplace(FBox(Center - Radius, Center + Radius), i);
+		}
+
+		FSpatialIndex SpatialIndex;
+		SpatialIndex.Init(MoveTemp(IndexElements));
+
+		TArray<PV::DistributionHelper::FAttachmentPoint> FilteredAttachmentPoints;
+		FilteredAttachmentPoints.Reserve(AttachmentPoints.Num());
+
+		for (const auto& AP : AttachmentPoints)
+		{
+			const float QueryRadius = AP.Scale * ScaleInflation;
+			bool bOverlaps = false;
+
+			// The sphere query prunes the tree to candidates whose AABB intersects
+			// the query sphere. The exact sphere-sphere check below rejects the
+			// false positives that arise at AABB corners.
+			SpatialIndex.ForEachIntersectingElement(
+				FStaticSpatialIndex::FSphere(FVector(AP.Position), QueryRadius),
+				[&](int32 PointIndex) -> bool
+				{
+					const float ExistingR = GetElementRadius(PointIndex);
+					if (FVector3f::DistSquared(AP.Position, PivotPointsAttribute[PointIndex]) < FMath::Square(QueryRadius + ExistingR))
+					{
+						bOverlaps = true;
+						return false; // stops iteration early
+					}
+					return true;
+				});
+
+			if (!bOverlaps)
+			{
+				FilteredAttachmentPoints.Add(AP);
+			}
+		}
+
+		return FilteredAttachmentPoints;
+	}
+
+	void DistributeFoliageEntries(
+		FManagedArrayCollection& OutCollection,
+		const TArray<FPVFoliageInfo>& FoliageInfos,
+		const TArray<PV::DistributionHelper::FAttachmentPoint>& AttachmentPoints,
+		const FPVDistributionConditionParams& DistributionConditions,
+		FRandomStream& RandomStream)
+	{
+		PV::Facades::FFoliageFacade FoliageFacadeOutput(OutCollection);
+
+		const int32 FoliageInfosIndexOffset = FoliageFacadeOutput.AppendFoliageInfos(FoliageInfos);
+		auto IsValidCandidate = [&](int32 CandidateIndex)
+			{
+				return FoliageInfos.IsValidIndex(CandidateIndex) && FoliageInfos[CandidateIndex].IsValid();
+			};
+
+		auto GetCandidateValue = [&](int32 CandidateIndex, EPVDistributionCondition Condition) -> float
+			{
+				return ConditionPicker::GetAttributeValue(FoliageInfos[CandidateIndex].Attributes, Condition);
+			};
+		
+		PV::FFoliagePivotPointAttributeAccessor PivotPointsAttribute(OutCollection);
+		PV::FFoliageScaleAttributeConstView FoliageScaleAttribute = PV::FFoliageScaleAttribute::FindAttribute(OutCollection);
+
+		const TArray<PV::DistributionHelper::FAttachmentPoint> FilteredAttachmentPoints = PVFoliage::FilterOverlappingPoints(
+			PivotPointsAttribute.GetConstView(),
+			FoliageScaleAttribute,
+			AttachmentPoints
+		);
+
+		for (const auto& AttachmentPoint : FilteredAttachmentPoints)
+		{
+			const int32 PickedFoliageIndex = ConditionPicker::PickCandidateIndex(
+				FoliageInfos.Num(),
+				DistributionConditions,
+				AttachmentPoint.ConditionSample,
+				RandomStream,
+				GetCandidateValue,
+				IsValidCandidate);
+
+			if (PickedFoliageIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const int32 NewIndex = PivotPointsAttribute.AddElements(1);
+			FoliageFacadeOutput.SetFoliageEntry(NewIndex, {
+				.NameId = PickedFoliageIndex + FoliageInfosIndexOffset,
+				.BranchId = AttachmentPoint.BranchIndex,
+				.PivotPoint = AttachmentPoint.Position,
+				.UpVector = AttachmentPoint.UpDirection,
+				.NormalVector = AttachmentPoint.NormalDirection,
+				.Scale = AttachmentPoint.Scale,
+				.LengthFromRoot = AttachmentPoint.LengthFromRoot,
+				.ConditionUpAlignment = AttachmentPoint.ConditionSample.UpAlignment,
+				.ConditionTip = AttachmentPoint.ConditionSample.Tip,
+				.ConditionLight = AttachmentPoint.ConditionSample.Light,
+				.ConditionScale = AttachmentPoint.ConditionSample.Scale,
+				.ConditionHealth = AttachmentPoint.ConditionSample.Health
+			});
+		}
+
+		RecomputeBranchFoliageIds(FoliageFacadeOutput);
+	}
+
+	FNormalizedPointCaches BuildNormalizedPointCaches(
+		FManagedArrayCollection& OutCollection, 
+		const FPVDistributionConditionParams& DistributionConditions
+	)
+	{
+		FNormalizedPointCaches NormalizedPointCaches;
+		FBuildOptions BuildOptions;
+		BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
+		BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
+		BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
+
+		BuildNormalizedPointCaches(
+			OutCollection,
+			BuildOptions,
+			NormalizedPointCaches);
+
+		return NormalizedPointCaches;
+	}
+};
 
 void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 	FManagedArrayCollection& OutCollection,
@@ -35,50 +210,17 @@ void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 		return;
 	}
 
-	PV::Facades::FFoliageFacade FoliageFacadeOutput(OutCollection);
 	PV::Facades::FFoliageFacade FoliagePaletteFacade(FoliageCollection);
-
 	if (const int32 NumFoliageMeshes = FoliagePaletteFacade.NumFoliageInfo(); NumFoliageMeshes == 0)
 	{
 		UE_LOGF(LogProceduralVegetation, Warning, "There are no foliage meshes available in input for distribution");
 		return;
 	}
 
-	FoliageFacadeOutput.SetFoliageInfos(FoliagePaletteFacade.GetFoliageInfos());
+	const FNormalizedPointCaches NormalizedPointCaches = PVFoliage::BuildNormalizedPointCaches(OutCollection, DistributionConditions);
 
 	FRandomStream RandomStream;
 	RandomStream.Initialize(RandomSeed);
-
-	FNormalizedPointCaches NormalizedPointCaches;
-	FBuildOptions BuildOptions;
-	BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
-	BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
-	BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
-
-	BuildNormalizedPointCaches(
-		OutCollection,
-		BuildOptions,
-		NormalizedPointCaches);
-
-	OutCollection.EmptyGroup(PV::GroupNames::FoliageGroup);
-
-	// Collect non-empty mesh name indices
-	const TArray<FString>& FoliageMeshNames = FoliagePaletteFacade.GetFoliageNames();
-	TArray<int32> NonEmptyFoliageMeshNameIndices;
-	NonEmptyFoliageMeshNameIndices.Reserve(FoliageMeshNames.Num());
-
-	for (int32 i = 0; i < FoliageMeshNames.Num(); ++i)
-	{
-		if (!FoliageMeshNames[i].IsEmpty())
-		{
-			NonEmptyFoliageMeshNameIndices.Add(i);
-		}
-	}
-
-	if (NonEmptyFoliageMeshNameIndices.Num() == 0)
-	{
-		return;
-	}
 
 	TArray<PV::DistributionHelper::FAttachmentPoint> AttachmentPoints;
 	ComputeHormoneBasedAttachmentPoints(
@@ -90,64 +232,16 @@ void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 		PhyllotaxySettings,
 		VectorSettings,
 		RandomStream,
-		AttachmentPoints);
+		AttachmentPoints
+	);
 
-	const int32 NumFoliageInfo = FoliagePaletteFacade.NumFoliageInfo();
-	const TArray<FPVFoliageInfo>& FoliageInfos = FoliagePaletteFacade.GetFoliageInfos();
-
-	auto IsValidCandidate = [&](int32 CandidateIndex)
-		{
-			return FoliageInfos.IsValidIndex(CandidateIndex) && FoliageInfos[CandidateIndex].IsValid();
-		};
-
-	auto GetCandidateValue = [&](int32 CandidateIndex, EPVDistributionCondition Condition) -> float
-		{
-			return ConditionPicker::GetAttributeValue(FoliageInfos[CandidateIndex].Attributes, Condition);
-		};
-
-
-	// Set foliage entries
-	TManagedArrayAccessor<FVector3f> PivotPointsAttribute(OutCollection, PV::AttributeNames::FoliagePivotPoint,
-		PV::GroupNames::FoliageGroup);
-
-	for (const auto& AttachmentPoint : AttachmentPoints)
-	{
-		const int32 PickedFoliageIndex = ConditionPicker::PickCandidateIndex(
-			NumFoliageInfo, DistributionConditions, AttachmentPoint.ConditionSample, RandomStream, GetCandidateValue, IsValidCandidate);
-
-		if (PickedFoliageIndex == INDEX_NONE) continue;
-
-		const int32 NewIndex = PivotPointsAttribute.AddElements(1);
-		FoliageFacadeOutput.SetFoliageEntry(NewIndex, {
-			.NameId = PickedFoliageIndex,
-			.BranchId = AttachmentPoint.BranchIndex,
-			.PivotPoint = AttachmentPoint.Position,
-			.UpVector = AttachmentPoint.UpDirection,
-			.NormalVector = AttachmentPoint.NormalDirection,
-			.Scale = AttachmentPoint.Scale,
-			.LengthFromRoot = AttachmentPoint.LengthFromRoot,
-			.ConditionUpAlignment = AttachmentPoint.ConditionSample.UpAlignment,
-			.ConditionTip = AttachmentPoint.ConditionSample.Tip,
-			.ConditionLight = AttachmentPoint.ConditionSample.Light,
-			.ConditionScale = AttachmentPoint.ConditionSample.Scale,
-			.ConditionHealth = AttachmentPoint.ConditionSample.Health
-		});
-	}
-
-	// Re-calculate Foliage IDs for each branch
-	TMap<int32, TArray<int32>> BranchIndexToFoliageIDs;
-	for (int32 i = 0; i < FoliageFacadeOutput.NumFoliageEntries(); ++i)
-	{
-		const int32 BranchIndex = FoliageFacadeOutput.GetFoliageEntry(i).BranchId;
-		TArray<int32>& IDs = BranchIndexToFoliageIDs.FindOrAdd(BranchIndex);
-		IDs.Add(i);
-	}
-	for (const TPair<int32, TArray<int32>>& Pair : BranchIndexToFoliageIDs)
-	{
-		int32 BranchId = Pair.Key;
-		const TArray<int32>& FoliageIDs = Pair.Value;
-		FoliageFacadeOutput.SetFoliageIdsArray(BranchId, FoliageIDs);
-	}
+	PVFoliage::DistributeFoliageEntries(
+		OutCollection,
+		FoliagePaletteFacade.GetFoliageInfos(),
+		AttachmentPoints,
+		DistributionConditions,
+		RandomStream
+	);
 }
 
 void FPVFoliage::DistributeFoliageWithParametricSettings(
@@ -168,30 +262,17 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 		return;
 	}
 
-	PV::Facades::FFoliageFacade FoliageFacadeOutput(OutCollection);
 	PV::Facades::FFoliageFacade FoliagePaletteFacade(FoliageCollection);
-
 	if (const int32 NumFoliageMeshes = FoliagePaletteFacade.NumFoliageInfo(); NumFoliageMeshes == 0)
 	{
 		UE_LOGF(LogProceduralVegetation, Warning, "There are no foliage meshes available in input for distribution");
 		return;
 	}
 
-	FoliageFacadeOutput.SetFoliageInfos(FoliagePaletteFacade.GetFoliageInfos());
+	const FNormalizedPointCaches NormalizedPointCaches = PVFoliage::BuildNormalizedPointCaches(OutCollection, DistributionConditions);
 
 	FRandomStream RandomStream;
 	RandomStream.Initialize(RandomSeed);
-
-	FNormalizedPointCaches NormalizedPointCaches;
-	FBuildOptions BuildOptions;
-	BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
-	BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
-	BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
-
-	BuildNormalizedPointCaches(
-		OutCollection,
-		BuildOptions,
-		NormalizedPointCaches);
 
 	TArray<PV::DistributionHelper::FAttachmentPoint> AttachmentPoints;
 	ComputeAttachmentPoints(
@@ -203,70 +284,14 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 		ScaleSettings,
 		VectorSettings,
 		RandomSeed,
-		AttachmentPoints);
+		AttachmentPoints
+	);
 
-	OutCollection.EmptyGroup(PV::GroupNames::FoliageGroup);
-
-	const int32 NumFoliageInfo = FoliagePaletteFacade.NumFoliageInfo();
-	const TArray<FPVFoliageInfo>& FoliageInfos = FoliagePaletteFacade.GetFoliageInfos();
-
-	auto IsValidCandidate = [&](int32 CandidateIndex)
-		{
-			return FoliageInfos.IsValidIndex(CandidateIndex) && FoliageInfos[CandidateIndex].IsValid();
-		};
-
-	auto GetCandidateValue = [&](int32 CandidateIndex, EPVDistributionCondition Condition) -> float
-		{
-			return ConditionPicker::GetAttributeValue(FoliageInfos[CandidateIndex].Attributes, Condition);
-		};
-
-	TManagedArrayAccessor<FVector3f> PivotPointsAttribute(OutCollection, PV::AttributeNames::FoliagePivotPoint,
-		PV::GroupNames::FoliageGroup);
-
-	for (const auto& AttachmentPoint : AttachmentPoints)
-	{
-		const int32 PickedFoliageIndex = ConditionPicker::PickCandidateIndex(
-			NumFoliageInfo,
-			DistributionConditions,
-			AttachmentPoint.ConditionSample,
-			RandomStream,
-			GetCandidateValue,
-			IsValidCandidate);
-
-		if (PickedFoliageIndex == INDEX_NONE)
-		{
-			continue;
-		}
-
-		const int32 NewIndex = PivotPointsAttribute.AddElements(1);
-		FoliageFacadeOutput.SetFoliageEntry(NewIndex, {
-			.NameId = PickedFoliageIndex,
-			.BranchId = AttachmentPoint.BranchIndex,
-			.PivotPoint = AttachmentPoint.Position,
-			.UpVector = AttachmentPoint.UpDirection,
-			.NormalVector = AttachmentPoint.NormalDirection,
-			.Scale = AttachmentPoint.Scale,
-			.LengthFromRoot = AttachmentPoint.LengthFromRoot,
-			.ConditionUpAlignment = AttachmentPoint.ConditionSample.UpAlignment,
-			.ConditionTip = AttachmentPoint.ConditionSample.Tip,
-			.ConditionLight = AttachmentPoint.ConditionSample.Light,
-			.ConditionScale = AttachmentPoint.ConditionSample.Scale,
-			.ConditionHealth = AttachmentPoint.ConditionSample.Health
-		});
-	}
-
-	// Re-calculate Foliage IDs for each branch
-	TMap<int32, TArray<int32>> BranchIndexToFoliageIDs;
-	for (int32 i = 0; i < FoliageFacadeOutput.NumFoliageEntries(); ++i)
-	{
-		const int32 BranchIndex = FoliageFacadeOutput.GetFoliageEntry(i).BranchId;
-		TArray<int32>& IDs = BranchIndexToFoliageIDs.FindOrAdd(BranchIndex);
-		IDs.Add(i);
-	}
-	for (const TPair<int32, TArray<int32>>& Pair : BranchIndexToFoliageIDs)
-	{
-		int32 BranchId = Pair.Key;
-		const TArray<int32>& FoliageIDs = Pair.Value;
-		FoliageFacadeOutput.SetFoliageIdsArray(BranchId, FoliageIDs);
-	}
+	PVFoliage::DistributeFoliageEntries(
+		OutCollection,
+		FoliagePaletteFacade.GetFoliageInfos(),
+		AttachmentPoints,
+		DistributionConditions,
+		RandomStream
+	);
 }

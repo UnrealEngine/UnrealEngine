@@ -3,7 +3,6 @@
 #include "Nodes/PVExportSettings.h"
 #include "PCGContext.h"
 #include "DataTypes/PVMeshData.h"
-#include "DataTypes/PVFoliageMeshData.h"
 #include "Helpers/PCGHelpers.h"
 #include "Misc/PackageName.h"
 #include "Engine/StaticMesh.h"
@@ -49,7 +48,7 @@ UPVExportSettings::UPVExportSettings()
 
 FPCGDataTypeIdentifier UPVExportSettings::GetInputPinTypeIdentifier() const
 {
-	return FPCGDataTypeIdentifier::Construct(FPVDataTypeInfoMesh::AsId(), FPVDataTypeInfoFoliageMesh::AsId());
+	return FPCGDataTypeIdentifier{ FPVDataTypeInfoMesh::AsId() };
 }
 
 TArray<FPCGPinProperties> UPVExportSettings::OutputPinProperties() const
