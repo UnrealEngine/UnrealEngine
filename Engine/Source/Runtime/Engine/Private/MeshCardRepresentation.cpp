@@ -253,8 +253,15 @@ FAsyncCardRepresentationTask* BeginCacheMeshCardRepresentationInternal(
 			// Only generate distance fields and card representations for the base render data, not platform render data.
 			if (&RenderData == StaticMeshAsset->GetRenderData())
 			{
-				const FMeshBuildSettings& BuildSettings = StaticMeshAsset->GetSourceModel(0).BuildSettings;
+				const FStaticMeshSourceModel& SourceModel = StaticMeshAsset->GetSourceModel(0);
+				const FMeshBuildSettings& BuildSettings = SourceModel.BuildSettings;
 				FString Key = BuildCardRepresentationDerivedDataKey(DistanceFieldKey, BuildSettings.MaxLumenMeshCards);
+				
+				// Version the key against changes in the source model contents.
+				if (SourceModel.GetMeshDescriptionBulkData())
+				{
+					Key += SourceModel.GetMeshDescriptionBulkData()->GetUnversionedIdString();
+				}
 
 				UStaticMesh* MeshToGenerateFrom = StaticMeshAsset;
 
