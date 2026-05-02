@@ -157,6 +157,12 @@ namespace AutomationScripts.Oplog
 		/// <summary> Runtime package dependencies taken from the cook.artifacts </summary>
 		public List<string> RuntimeDependencies { get; private set; } = new();
 
+		/// <summary>All files from the oplog packagedata array for this package (e.g. .uasset).</summary>
+		public IReadOnlyList<PackageFileInfo> PackageFiles { get; private set; } = [];
+
+		/// <summary>All files from the oplog bulkdata array for this package (e.g. .ubulk, .uptnl).</summary>
+		public IReadOnlyList<PackageFileInfo> BulkDataFiles { get; private set; } = [];
+
 		/// <summary> Additional metadata which knows how to read the custom additional metadata keys that might be in each op. </summary>
 		public Dictionary<System.Type, OplogEntry> AdditionalMetadata = new();
 
@@ -225,18 +231,44 @@ namespace AutomationScripts.Oplog
 				}
 			}
 
+			// packagedata — capture all files; set PackageId/Filename from the first entry for backward compat
 			ulong id = 0;
+			var packageFiles = new List<PackageFileInfo>();
 			foreach (var item in packageData.AsArray())
 			{
 				CbObject itemObj = item.AsObject();
 				CbField pkgIdField = itemObj.Find("id");
-				id = BinaryPrimitives.ReadUInt64LittleEndian(pkgIdField.AsObjectId().ToByteArray());
+				byte[] idBytes = pkgIdField.AsObjectId().ToByteArray();
+				string fileId = Convert.ToHexString(idBytes).ToLowerInvariant();
+				long size = (long)itemObj.Find("size").AsUInt64();
 				CbField filenameField = itemObj.Find("filename");
-				if (filenameField.HasValue())
-					Filename = filenameField.AsString();
-				break;
+				string filename = filenameField.HasValue() ? filenameField.AsString() : string.Empty;
+				packageFiles.Add(new PackageFileInfo(fileId, size, filename, EPackageFileType.PackageData));
+				if (packageFiles.Count == 1)
+				{
+					id = BinaryPrimitives.ReadUInt64LittleEndian(idBytes);
+					Filename = filename;
+				}
 			}
+			PackageFiles = packageFiles;
 			PackageId = id;
+
+			// bulkdata — capture all bulk files with their type
+			var bulkFiles = new List<PackageFileInfo>();
+			foreach (var item in entryField["bulkdata"].AsArray())
+			{
+				CbObject itemObj = item.AsObject();
+				string fileId = Convert.ToHexString(itemObj.Find("id").AsObjectId().ToByteArray()).ToLowerInvariant();
+				long size = (long)itemObj.Find("size").AsUInt64();
+				CbField filenameField = itemObj.Find("filename");
+				string filename = filenameField.HasValue() ? filenameField.AsString() : string.Empty;
+				CbField typeField = itemObj.Find("type");
+				EPackageFileType fileType = typeField.HasValue() && typeField.AsString() == "Optional"
+					? EPackageFileType.BulkOptional
+					: EPackageFileType.Bulk;
+				bulkFiles.Add(new PackageFileInfo(fileId, size, filename, fileType));
+			}
+			BulkDataFiles = bulkFiles;
 			return true;
 		}
 
