@@ -14,8 +14,9 @@
 
 namespace uba
 {
-	// High bit of the leading u32 distinguishes path records from deps records.
-	static constexpr u32 kPathMask = 0x80000000u;
+	// High bit of the leading u32: SET = deps record, CLEAR = path record.
+	// Must match stock ninja's deps_log.cc.
+	static constexpr u32 kDepsMask = 0x80000000u;
 
 	NinjaDepsLog::NinjaDepsLog() = default;
 	NinjaDepsLog::~NinjaDepsLog() = default;
@@ -31,14 +32,11 @@ namespace uba
 		m_depsBuf.reserve(128 * 1024);
 		m_logBuf.reserve(64  * 1024);
 
-		// Load any prior run's state so Save merges old + new rather than clobbering.
-		// Without this, edges that were up-to-date in the current build (and thus
-		// never called RecordResult) would vanish from the log and look "unknown"
-		// on the next run.
+		// Load prior run so Save merges old + new; otherwise up-to-date edges
+		// (which never call RecordResult) vanish from the log on next run.
 		LoggerWithWriter quiet(g_nullLogWriter, TC(""));
 
-		// .ninja_log: text, we just preserve everything after the header so that
-		// writer Save() re-emits the same header + old tail + newly-recorded tail.
+		// .ninja_log: text. Preserve everything after the header verbatim.
 		{
 			StringBuffer<512> logPath;
 			logPath.Append(m_workingDir.c_str()).Append(TC(".ninja_log"));
@@ -51,8 +49,7 @@ namespace uba
 				{
 					const u8* p    = (const u8*)fa.GetData() + headerLen;
 					const u8* pEnd = (const u8*)fa.GetData() + fa.GetSize();
-					// Skip any stray leading null bytes — legacy files (when the header
-					// was off-by-one 16 bytes) have a 0x00 byte at the start of the tail.
+					// Skip stray leading null bytes from legacy off-by-one headers.
 					while (p < pEnd && *p == 0) ++p;
 					u64 tail = u64(pEnd - p);
 					if (tail > 0)
@@ -64,10 +61,8 @@ namespace uba
 			}
 		}
 
-		// .ninja_deps: binary, v4. Parse path records to rebuild m_pathIds +
-		// m_nextPathId so newly-added paths get unique ids. Also preserve the
-		// raw bytes by copying path records into m_pathBuf and deps records
-		// into m_depsBuf. Save() writes m_pathBuf before m_depsBuf.
+		// .ninja_deps: binary v4. Parse path records to rebuild m_pathIds +
+		// m_nextPathId; copy raw bytes into m_pathBuf / m_depsBuf for Save().
 		{
 			StringBuffer<512> depsPath;
 			depsPath.Append(m_workingDir.c_str()).Append(TC(".ninja_deps"));
@@ -91,12 +86,12 @@ namespace uba
 			{
 				u32 sizeWithFlag;
 				memcpy(&sizeWithFlag, p, 4);
-				bool isPath = (sizeWithFlag & kPathMask) != 0;
-				u32 recordSize = sizeWithFlag & ~kPathMask;
+				bool isDeps = (sizeWithFlag & kDepsMask) != 0;
+				u32 recordSize = sizeWithFlag & ~kDepsMask;
 				if (p + 4 + recordSize > end)
-					break; // truncated: stop here, keep what we have
+					break; // truncated tail
 
-				if (isPath)
+				if (!isDeps)
 				{
 					if (recordSize < 4) break;
 					u32 paddedLen = recordSize - 4;
@@ -104,9 +99,7 @@ namespace uba
 					while (pathLen > 0 && p[4 + pathLen - 1] == 0)
 						--pathLen;
 
-					// Rebuild m_pathIds mapping. Paths are stored UTF-8 on disk;
-					// we widen to tchar for the map key so new runs' GetOrAddPath
-					// lookups hit these entries.
+					// Disk format is UTF-8; widen to tchar for the map key so GetOrAddPath hits.
 					#if PLATFORM_WINDOWS
 					tchar wide[4096];
 					int wLen = MultiByteToWideChar(CP_UTF8, 0, (const char*)p + 4, (int)pathLen,
@@ -123,7 +116,6 @@ namespace uba
 					if (pathId + 1 > m_nextPathId)
 						m_nextPathId = pathId + 1;
 
-					// Copy the full record (leading size+flag u32 included) to m_pathBuf.
 					u64 before = m_pathBuf.size();
 					m_pathBuf.resize(before + 4 + recordSize);
 					memcpy(m_pathBuf.data() + before, p, 4 + recordSize);
@@ -138,10 +130,6 @@ namespace uba
 			}
 		}
 	}
-
-	// -----------------------------------------------------------------------
-	// Internal helpers
-	// -----------------------------------------------------------------------
 
 	void NinjaDepsLog::MakeRelative(StringBufferBase& out, StringView absPath) const
 	{
@@ -160,7 +148,6 @@ namespace uba
 
 	u32 NinjaDepsLog::GetOrAddPath(StringView absPath)
 	{
-		// Fast path: read lock.
 		{
 			SCOPED_READ_LOCK(m_pathLock, rl);
 			auto it = m_pathIds.find(TString(absPath.data, absPath.count));
@@ -168,10 +155,8 @@ namespace uba
 				return it->second;
 		}
 
-		// Slow path: write lock.
 		SCOPED_WRITE_LOCK(m_pathLock, wl);
 
-		// Double-check after acquiring write lock.
 		TString key(absPath.data, absPath.count);
 		auto it = m_pathIds.find(key);
 		if (it != m_pathIds.end())
@@ -179,19 +164,18 @@ namespace uba
 
 		u32 id = m_nextPathId++;
 
-		// Build path record into m_pathBuf while still holding the write lock,
-		// BEFORE inserting into m_pathIds.  Any thread that later reads the id
-		// from m_pathIds is therefore guaranteed to see the path record in m_pathBuf.
+		// Build the path record into m_pathBuf BEFORE publishing to m_pathIds —
+		// any reader that observes the id is guaranteed to see the record.
 		//
-		// Path record layout (ninja deps v4):
-		//   u32  (padded_len + 4) | kPathMask
-		//   u8   path[padded_len]    — path bytes, null-padded to 4-byte boundary
-		//   u32  ~id                  — checksum
+		// Path record (ninja deps v4):
+		//   u32  padded_len + 4    (high bit CLEAR)
+		//   u8   path[padded_len]  (null-padded to 4-byte boundary)
+		//   u32  ~id               (checksum)
 
 		StringBuffer<512> relBuf;
 		MakeRelative(relBuf, absPath);
 
-		// Ninja deps/log files use narrow (UTF-8) paths on all platforms.
+		// Ninja deps/log paths are narrow UTF-8 on all platforms.
 #if PLATFORM_WINDOWS
 		char narrow[4096];
 		int narrowLen = WideCharToMultiByte(CP_UTF8, 0, relBuf.data, (int)relBuf.count,
@@ -204,39 +188,28 @@ namespace uba
 		u32 pathLen = relBuf.count;
 #endif
 
-		// Round up to 4-byte boundary (may equal pathLen when already aligned).
 		u32 paddedLen  = (pathLen + 3u) & ~3u;
-		u32 recordSize = paddedLen + 4u;  // padded path + checksum u32
+		u32 recordSize = paddedLen + 4u;  // padded path + checksum
 
 		u64 offset = m_pathBuf.size();
 		m_pathBuf.resize(offset + 4u + paddedLen + 4u, u8(0));
 		u8* p = m_pathBuf.data() + offset;
 
-		// 1. Leading u32: record_size | kPathMask
-		u32 sizeWithFlag = recordSize | kPathMask;
+		u32 sizeWithFlag = recordSize;
 		memcpy(p, &sizeWithFlag, 4);  p += 4;
 
-		// 2. Path bytes (null-padded region already zeroed by resize)
 		if (pathLen) memcpy(p, pathStr, pathLen);
 		p += paddedLen;
 
-		// 3. Checksum u32: ~id
 		u32 checksum = ~id;
 		memcpy(p, &checksum, 4);
 
-		// Publish the id — now safe since the path record is in the buffer.
 		m_pathIds.emplace(std::move(key), id);
 		return id;
 	}
 
-	// -----------------------------------------------------------------------
-	// RecordResult
-	// -----------------------------------------------------------------------
-
-	// Returns current wall-clock time in the same units as a stored file mtime
-	// on this platform. Windows: FILETIME (100ns since 1601, matches
-	// FileBasicInformation::lastWriteTime). POSIX: 100ns since 1970 Unix epoch,
-	// matching FromTimeSpec(st_mtimespec).
+	// Returns wall-clock time in the same units as stored file mtime:
+	// Windows FILETIME (100ns since 1601) / POSIX 100ns since 1970.
 	static u64 NowAsFileMtime()
 	{
 #if PLATFORM_WINDOWS
@@ -256,9 +229,7 @@ namespace uba
 		const auto& trackedOutputs = handle.GetTrackedOutputs();
 		const auto& trackedInputs  = handle.GetTrackedInputs();
 
-		// Key the log off the caller-provided declared primary output when given.
-		// Fall back to UBA's trackedOutputs[0] for callers that don't know the
-		// edge's declared output (and accept the sidecar-first quirk).
+		// Prefer the caller-provided primary output; fall back to trackedOutputs[0].
 		StringBuffer<512> firstOutput;
 		if (primaryOutputAbsPath && *primaryOutputAbsPath)
 		{
@@ -276,29 +247,14 @@ namespace uba
 		if (!firstOutput.count)
 			return;
 
-		// ------------------------------------------------------------------
-		// Timing (relative to build start)
-		// ------------------------------------------------------------------
 		u64 wallTime = handle.GetTotalWallTime();
 		u64 nowTime  = GetTime();
 		u64 endMs    = TimeToMs(nowTime > m_buildStart ? nowTime - m_buildStart : 0);
 		u64 startMs  = endMs > TimeToMs(wallTime) ? endMs - TimeToMs(wallTime) : 0;
 
-		// ------------------------------------------------------------------
-		// Recorded mtime for log/deps entries.
-		//
-		// Non-restat edges: stat the output and use its lastWriteTime, as
-		// ninja does. This is what consumers compare their input mtimes
-		// against on subsequent builds.
-		//
-		// Restat edges: record "now" instead. The output may not have been
-		// rewritten by the command (that's the whole point of restat) so
-		// using its actual mtime can register as older than inputs that
-		// were created/copied afterwards, causing the edge to look dirty on
-		// every build. Using wall-clock-now as the recorded mtime makes
-		// subsequent checks compare inputs against "last build" — a touched
-		// input rebuilds the edge, an untouched one leaves it alone.
-		// ------------------------------------------------------------------
+		// Recorded mtime: stat the output (matches ninja). For restat edges,
+		// record "now" — the command may not have rewritten the output, so
+		// stat'd mtime would falsely register older than inputs.
 		u64 mtime64 = 0;
 		if (restat)
 		{
@@ -311,17 +267,9 @@ namespace uba
 				mtime64 = fbi.lastWriteTime;
 		}
 
-		// ------------------------------------------------------------------
-		// Collect dep IDs (inputs) — no lock held while iterating.
-		//
-		// UBA's trackedInputs includes every file the process read during
-		// execution. Some of those are the process's own outputs (e.g. a
-		// linker reading its own .pdb or .ilk that it writes), which real
-		// ninja never records as deps. Filter those out so mtime checks
-		// don't conclude "dep (pdb) is newer than out (exe)" every run —
-		// they're always newer; they were written by the same step.
-		// ------------------------------------------------------------------
-		Set<TString> outputSet; // full-path set for exclusion
+		// Collect dep IDs (inputs). Filter out reads of the edge's own outputs
+		// (e.g. linker reading its own .pdb) so mtime checks don't loop forever.
+		Set<TString> outputSet;
 		if (!trackedOutputs.empty())
 		{
 			BinaryReader r(trackedOutputs.data(), 0, trackedOutputs.size());
@@ -347,25 +295,32 @@ namespace uba
 				r.ReadString(depPath);
 				if (!depPath.count)
 					continue;
-				// Skip if this input is also one of the process's outputs.
 				if (outputSet.find(TString(depPath.data, depPath.count)) != outputSet.end())
+					continue;
+				// Skip __pycache__ entries: transient .pyc artifacts that change every
+				// Python run; vanilla ninja's depfile pipeline never lists them via -MD/-MF.
+				bool isPycache = false;
+				for (u32 i = 0; i + 11 <= depPath.count; ++i)
+				{
+					// Require sep (or string boundary) on both sides of "__pycache__".
+					if (memcmp(depPath.data + i, TC("__pycache__"), 11 * sizeof(tchar)) == 0)
+					{
+						bool leftOk  = (i == 0) || depPath.data[i - 1] == TC('/') || depPath.data[i - 1] == TC('\\');
+						bool rightOk = (i + 11 == depPath.count) || depPath.data[i + 11] == TC('/') || depPath.data[i + 11] == TC('\\');
+						if (leftOk && rightOk) { isPycache = true; break; }
+					}
+				}
+				if (isPycache)
 					continue;
 				depIds.push_back(GetOrAddPath(StringView(depPath.data, depPath.count)));
 			}
 		}
 
-		// Primary output path ID (also added to the shared path table).
 		u32 outId = GetOrAddPath(StringView(firstOutput.data, firstOutput.count));
 
-		// ------------------------------------------------------------------
-		// Deps record (ninja deps v4)
-		//
-		//   u32 record_size  = 4 * (3 + dep_count)  [out_id + mtime_lo + mtime_hi + dep_ids]
-		//   u32 out_id
-		//   u32 mtime_lo     (low  32 bits of 64-bit timestamp)
-		//   u32 mtime_hi     (high 32 bits of 64-bit timestamp)
-		//   u32 dep_id[dep_count]
-		// ------------------------------------------------------------------
+		// Deps record (ninja deps v4):
+		//   u32 record_size = 4*(3+dep_count)  | u32 out_id
+		//   u32 mtime_lo    | u32 mtime_hi     | u32 dep_id[dep_count]
 		u32 depCount   = u32(depIds.size());
 		u32 recordSize = 4u * (3u + depCount);
 		u32 totalBytes = 4u + recordSize;
@@ -376,7 +331,8 @@ namespace uba
 		{
 			Vector<u8> rec(totalBytes);
 			u8* p = rec.data();
-			memcpy(p, &recordSize, 4); p += 4;
+			u32 sizeWithFlag = recordSize | kDepsMask;
+			memcpy(p, &sizeWithFlag, 4); p += 4;
 			memcpy(p, &outId,      4); p += 4;
 			memcpy(p, &mtimeLo,    4); p += 4;
 			memcpy(p, &mtimeHi,    4); p += 4;
@@ -389,17 +345,11 @@ namespace uba
 			memcpy(m_depsBuf.data() + off, rec.data(), totalBytes);
 		}
 
-		// ------------------------------------------------------------------
-		// Log record (ninja log v5)
-		//
-		//   start_ms\tend_ms\tmtime\toutput_path\tcommand_hash_hex\n
-		// ------------------------------------------------------------------
+		// Log record (ninja log v5): start_ms\tend_ms\tmtime\toutput_path\tcmd_hash_hex\n
 		{
 			const ProcessStartInfo& si = handle.GetStartInfo();
-			// If the caller supplied the pre-Expand hash, use it verbatim.
-			// Otherwise fall back to hashing the post-Expand arguments (which
-			// is fine for callers that don't shell-wrap — the transformation
-			// is identity then).
+			// Caller-supplied pre-Expand hash takes precedence; otherwise hash
+			// post-Expand arguments (identity for non-shell-wrapped callers).
 			u64 cmdHashVal = cmdHashOverride;
 			if (!cmdHashVal)
 			{
@@ -441,10 +391,6 @@ namespace uba
 		}
 	}
 
-	// -----------------------------------------------------------------------
-	// Save
-	// -----------------------------------------------------------------------
-
 	bool NinjaDepsLog::Save(Logger& logger, StringView ninjaDir)
 	{
 		StringBuffer<512> dirBuf;
@@ -456,14 +402,12 @@ namespace uba
 		StringBuffer<512> logPathBuf(dirBuf);
 		logPathBuf.Append(TC(".ninja_log"));
 
-		// ----- .ninja_deps -----
 		{
 			FileHandle fh = CreateFileW(depsPathBuf.data, GENERIC_WRITE, 0, CREATE_ALWAYS, DefaultAttributes());
 			if (fh == InvalidFileHandle)
 				return logger.Error(TC("NinjaDepsLog: Failed to create %s"), depsPathBuf.data);
 			auto fg = MakeGuard([&]() { CloseFile(depsPathBuf.data, fh); });
 
-			// Header: 12 ASCII bytes + u32 version
 			static const char depsHeader[] = "# ninjadeps\n";
 			constexpr u32 depsHeaderLen = u32(sizeof(depsHeader) - 1);
 			const u32 depsVersion = 4u;
@@ -473,19 +417,16 @@ namespace uba
 			if (!WriteFile(logger, depsPathBuf.data, fh, &depsVersion, 4))
 				return false;
 
-			// All path records first — they are always written before the deps records
-			// that reference them, so the file is valid even if read sequentially.
+			// Path records first — deps records reference path ids so order matters.
 			if (!m_pathBuf.empty())
 				if (!WriteFile(logger, depsPathBuf.data, fh, m_pathBuf.data(), m_pathBuf.size()))
 					return false;
 
-			// Then all deps records.
 			if (!m_depsBuf.empty())
 				if (!WriteFile(logger, depsPathBuf.data, fh, m_depsBuf.data(), m_depsBuf.size()))
 					return false;
 		}
 
-		// ----- .ninja_log -----
 		{
 			FileHandle fh = CreateFileW(logPathBuf.data, GENERIC_WRITE, 0, CREATE_ALWAYS, DefaultAttributes());
 			if (fh == InvalidFileHandle)
@@ -508,16 +449,12 @@ namespace uba
 		return true;
 	}
 
-	// =======================================================================
-	// NinjaLogIndex - reader for .ninja_log (v5) and .ninja_deps (v4)
-	// =======================================================================
+	// NinjaLogIndex — reader for .ninja_log (v5) and .ninja_deps (v4)
 
 	namespace
 	{
-		// Convert a char-based relative path from the log file to an absolute-path
-		// StringKey consistent with the mtime cache's keying (lowercase on Windows).
-		// Normalizes separator by going through FixPath. Also returns the absolute
-		// tchar path in absScratch for the caller to copy elsewhere.
+		// Char relative path → absolute-path StringKey (lowercase on Windows).
+		// absScratch returns the absolute tchar path for the caller.
 		StringKey RelativePathToAbsKey(const char* data, u32 len, StringView workingDir,
 			StringBufferBase& tcharScratch, StringBufferBase& absScratch)
 		{
@@ -538,7 +475,7 @@ namespace uba
 				: ToStringKeyNoCheck(absScratch.data, absScratch.count);
 		}
 
-		bool LoadLogFileImpl(Logger& logger, const char* fileData, u64 fileSize,
+		UBA_NOINLINE bool LoadLogFileImpl(Logger& logger, const char* fileData, u64 fileSize,
 			const tchar* fileName, StringView workingDir, NinjaLogIndex& idx)
 		{
 			static const char header[] = "# ninja log v5\n";
@@ -591,13 +528,12 @@ namespace uba
 						cmdHash = (cmdHash << 4) | nibble;
 					}
 
-					// Last writer wins when the same output appears multiple times
-					// (ninja appends; tail entry is freshest).
+					// Last writer wins (ninja appends; tail entry is freshest).
 					NinjaLogIndex::LogEntry& e = idx.logByOutputKey[outKey];
 					e.outMtime = mtime;
 					e.cmdHash  = cmdHash;
 				}
-				// Malformed lines are silently skipped — matches ninja's tolerant reader.
+				// Malformed lines silently skipped — matches ninja's tolerant reader.
 
 				p = (lineEnd < end) ? lineEnd + 1 : end;
 			}
@@ -617,8 +553,8 @@ namespace uba
 			if (version != 4)
 				return logger.Error(TC("%s: unsupported deps version %u (expected 4)"), fileName, version);
 
-			// Per-file local path id (by record order) -> absolute-path StringKey
-			// and the absolute path bytes for later stat-pass parent registration.
+			// Per-file local path id (record order) → abs-path StringKey + bytes
+			// (latter for stat-pass parent registration).
 			struct LocalPath
 			{
 				StringKey key;
@@ -626,7 +562,48 @@ namespace uba
 				u32       len;
 			};
 			Vector<LocalPath> localPaths;
-			localPaths.reserve(65536);
+
+			// Pre-pass: walk record headers only to size the output Vectors exactly.
+			// One bandwidth-bound sweep avoids ~7 doubling reallocs on chromium's 511 MB file.
+			u64 pathRecordCount = 0;
+			u64 pathByteSum     = 0;  // sum of padded path bytes
+			u64 depsRecordCount = 0;
+			u64 depCountSum     = 0;  // sum of depCount across all deps records
+			{
+				const u8* hp  = fileData + headerLen + 4;
+				const u8* hpe = fileData + fileSize;
+				while (hp + 4 <= hpe)
+				{
+					u32 sizeWithFlag;
+					memcpy(&sizeWithFlag, hp, 4);
+					bool isPath = (sizeWithFlag & kDepsMask) == 0;
+					u32 recordSize = sizeWithFlag & ~kDepsMask;
+					if (hp + 4 + recordSize > hpe)
+						break; // truncated tail
+					if (isPath)
+					{
+						++pathRecordCount;
+						if (recordSize >= 4)
+							pathByteSum += (recordSize - 4);  // exclude 4-byte checksum
+					}
+					else
+					{
+						++depsRecordCount;
+						if (recordSize >= 12 && (recordSize & 3) == 0)
+							depCountSum += (recordSize - 12) / 4;
+					}
+					hp += 4 + recordSize;
+				}
+			}
+
+			localPaths.reserve(u32(pathRecordCount));
+			idx.depsByOutputKey.reserve(u32(depsRecordCount));
+			idx.flatDepKeys.reserve(u32(depCountSum));
+			idx.flatDepPathOffset.reserve(u32(depCountSum));
+			idx.flatDepPathLen.reserve(u32(depCountSum));
+			// flatDepPathBuf holds tchar-widened abs paths; ~workingDir.count+relLen
+			// tchars per entry (upper bound — FixPath may trim `./`).
+			idx.flatDepPathBuf.reserve(pathByteSum + pathRecordCount * u64(workingDir.count));
 
 			StringBuffer<512> tcharScratch, absScratch;
 			const u8* p   = fileData + headerLen + 4;
@@ -638,8 +615,9 @@ namespace uba
 				memcpy(&sizeWithFlag, p, 4);
 				p += 4;
 
-				bool isPath = (sizeWithFlag & kPathMask) != 0;
-				u32 recordSize = sizeWithFlag & ~kPathMask;
+				// kDepsMask high bit: SET = deps record, CLEAR = path record.
+				bool isPath = (sizeWithFlag & kDepsMask) == 0;
+				u32 recordSize = sizeWithFlag & ~kDepsMask;
 
 				if (p + recordSize > end)
 					return logger.Error(TC("%s: truncated record (size %u, %lld remaining)"),
@@ -651,7 +629,6 @@ namespace uba
 						return logger.Error(TC("%s: path record too short"), fileName);
 					u32 paddedLen = recordSize - 4;
 
-					// Strip trailing null padding (writer zero-fills)
 					u32 pathLen = paddedLen;
 					while (pathLen > 0 && p[pathLen - 1] == 0)
 						--pathLen;
@@ -668,7 +645,6 @@ namespace uba
 					StringKey key = RelativePathToAbsKey((const char*)p, pathLen, workingDir,
 						tcharScratch, absScratch);
 
-					// Stash the abs path in flatDepPathBuf.
 					u32 bufOff = u32(idx.flatDepPathBuf.size());
 					idx.flatDepPathBuf.resize(bufOff + absScratch.count);
 					memcpy(idx.flatDepPathBuf.data() + bufOff, absScratch.data, absScratch.count * sizeof(tchar));
@@ -730,7 +706,6 @@ namespace uba
 
 	bool NinjaLogIndex::Load(Logger& logger, StringView ninjaDir, StringView workingDir)
 	{
-		// .ninja_log
 		{
 			StringBuffer<512> logPath(ninjaDir);
 			logPath.EnsureEndsWithSlash().Append(TC(".ninja_log"));
@@ -738,14 +713,26 @@ namespace uba
 			FileAccessor fa(logger, logPath.data);
 			if (fa.OpenMemoryRead(0, /*errorOnFail=*/false))
 			{
-				logByOutputKey.reserve(65536);
+				// Exact line count via memchr to pre-size the map and avoid rehashing.
+				u64 lineCount = 0;
+				{
+					const char* lp  = (const char*)fa.GetData();
+					const char* lpe = lp + fa.GetSize();
+					while (lp < lpe)
+					{
+						const char* nl = (const char*)memchr(lp, '\n', size_t(lpe - lp));
+						if (!nl) break;
+						++lineCount;
+						lp = nl + 1;
+					}
+				}
+				logByOutputKey.reserve(u32(lineCount));
 				if (!LoadLogFileImpl(logger, (const char*)fa.GetData(), fa.GetSize(),
 					logPath.data, workingDir, *this))
 					return false;
 			}
 		}
 
-		// .ninja_deps
 		{
 			StringBuffer<512> depsPath(ninjaDir);
 			depsPath.EnsureEndsWithSlash().Append(TC(".ninja_deps"));
@@ -753,8 +740,6 @@ namespace uba
 			FileAccessor fa(logger, depsPath.data);
 			if (fa.OpenMemoryRead(0, /*errorOnFail=*/false))
 			{
-				depsByOutputKey.reserve(65536);
-				flatDepKeys.reserve(2 * 1024 * 1024);
 				if (!LoadDepsFileImpl(logger, fa.GetData(), fa.GetSize(),
 					depsPath.data, workingDir, *this))
 					return false;

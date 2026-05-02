@@ -52,6 +52,12 @@ namespace uba
 		for (StringView str : forceRunLocally)
 			if (description == str.data)
 				return true;
+
+		if (StringView(description).EndsWith(TCV(".css.js")))
+			return true;
+		if (StringView(description).EndsWith(TCV("_ts.json")))
+			return true;
+
 		return false;
 	}
 }

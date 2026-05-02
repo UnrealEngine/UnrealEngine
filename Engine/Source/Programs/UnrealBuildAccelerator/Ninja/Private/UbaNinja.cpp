@@ -18,14 +18,29 @@
 #include "UbaStorageServer.h"
 #include "UbaNinjaBuild.h"
 #include "UbaNinjaDepsLog.h"
+#include "UbaThread.h"
+#include <atomic>
 
 #define UBA_USE_LOCAL_CACHE_SERVER 0
 #define UBA_FORCE_REMOTE 0
 #define UBA_USE_LOCAL_CLIENT 0
-#define UBA_USE_HORDE 1
+#define UBA_USE_HORDE PLATFORM_WINDOWS
 
 #if UBA_USE_LOCAL_CLIENT
 #include "../../Cli/Private/UbaClient.h"
+#endif
+
+#if PLATFORM_LINUX
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+// pidfd_open(2) was added in Linux 5.3; older kernels fall back to getppid()-polling.
+#ifndef __NR_pidfd_open
+#define __NR_pidfd_open 434
+#endif
 #endif
 
 namespace uba
@@ -42,6 +57,64 @@ namespace uba
 		g_ctrlBreakPressed = true;
 		g_processStateChanged.Set();
 	}
+
+#if PLATFORM_LINUX
+	// Guarantee every UbaNinja descendant dies when UbaNinja exits (any cause,
+	// including SIGKILL/OOM). UbaNinja becomes pgrp leader; sidecar watchdog
+	// detaches from the pgrp, blocks on pidfd_open(parent), then pgrp-kills on
+	// parent exit. Beats PR_SET_PDEATHSIG alone: PDEATHSIG is reset on fork
+	// (window between fork and detour ctor) and only fires on REAL parent death.
+	static void SetupOrphanReaper()
+	{
+		// Best-effort; if EPERM we still run, just with a wider pgrp blast radius.
+		if (setpgid(0, 0) != 0 && errno != EPERM)
+		{
+		}
+
+		pid_t parentPid = getpid();
+		pid_t parentPgid = getpgrp();
+
+		pid_t watcher = fork();
+		if (watcher < 0)
+			return;
+		if (watcher == 0)
+		{
+			setpgid(0, 0);
+			prctl(PR_SET_NAME, (unsigned long)"uba-orphankill", 0, 0, 0);
+
+			int pidfd = (int)syscall(__NR_pidfd_open, parentPid, 0u);
+			if (pidfd >= 0)
+			{
+				struct pollfd pf;
+				pf.fd = pidfd;
+				pf.events = POLLIN;
+				pf.revents = 0;
+				while (poll(&pf, 1, -1) < 0 && errno == EINTR) {}
+				close(pidfd);
+			}
+			else
+			{
+				// Kernels < 5.3: poll getppid(); reparent to init = parent died.
+				while (getppid() == parentPid)
+				{
+					struct timespec ts;
+					ts.tv_sec = 0;
+					ts.tv_nsec = 200 * 1000 * 1000;
+					nanosleep(&ts, nullptr);
+				}
+			}
+
+			// SIGTERM, brief grace, then SIGKILL the original pgrp.
+			kill(-parentPgid, SIGTERM);
+			struct timespec ts;
+			ts.tv_sec = 0;
+			ts.tv_nsec = 200 * 1000 * 1000;
+			nanosleep(&ts, nullptr);
+			kill(-parentPgid, SIGKILL);
+			_exit(0);
+		}
+	}
+#endif
 
 	bool PrintHelp(const tchar* message)
 	{
@@ -70,6 +143,13 @@ namespace uba
 		logger.Info(TC("   -v                          Verbose: print the fully-expanded command for each edge"));
 		logger.Info(TC("   -show-includes              Do not strip /showIncludes from compiler commands"));
 		logger.Info(TC("   -write-yaml=<path>          Write all build commands to a YAML file"));
+		logger.Info(TC("   -t <tool>                   Run a subtool (currently: 'commands')"));
+		logger.Info(TC("   --stop-on-error             Stop the build on the first edge failure (default: run to completion)"));
+		logger.Info(TC(""));
+		logger.Info(TC("  Subtools (-t <tool>):"));
+		logger.Info(TC("   commands  Print the post-wrap application + argv that would be exec'd"));
+		logger.Info(TC("             for each enqueued edge, then exit. Diff vs ninja -t commands"));
+		logger.Info(TC("             to spot cmdline truncation introduced by the wrap step."));
 		logger.Info(TC(""));
 		logger.Info(TC("  Examples:"));
 		logger.Info(TC("   UbaNinja.exe -C out/Default chrome"));
@@ -86,6 +166,11 @@ namespace uba
 		InitMemory();
 		SetMemoryWorkingSet(DefaultMemoryWorkingSet);
 
+#if PLATFORM_LINUX
+		// MUST run before any fork/exec so the watchdog sees our pid and descendants inherit our pgrp.
+		SetupOrphanReaper();
+#endif
+
 		FilteredLogWriter logWriter(g_consoleLogWriter, LogEntryType_Info);
 		LoggerWithWriter logger(logWriter, TC(""));
 
@@ -95,9 +180,11 @@ namespace uba
 		bool dryRun = false;
 		TString yamlFile;
 		bool rebuild = false;
-		bool noUpToDate = true; // TEMPORARY OFF FOR NOW.. NOT WORKING FULLY false;
+		bool noUpToDate = true; // TEMPORARY: up-to-date check disabled
 		bool verbose = false;
 		bool noShowIncludes = true;
+		bool toolCommands = false;
+		bool stopOnError = false;
 		Vector<TString> targets;
 
 		// Parse arguments
@@ -125,7 +212,6 @@ namespace uba
 			}
 			else if (arg.StartsWith(TCV("-targets=")))
 			{
-				// Parse comma-separated targets
 				const tchar* p = arg.data + 9;
 				const tchar* end = arg.data + arg.count;
 				const tchar* start = p;
@@ -172,9 +258,29 @@ namespace uba
 			{
 				yamlFile = arg.data + 12;
 			}
+			else if (TStrcmp(argStr, TC("--stop-on-error")) == 0)
+			{
+				stopOnError = true;
+			}
+			else if (TStrcmp(argStr, TC("-t")) == 0)
+			{
+				if (i + 1 >= argc)
+					return PrintHelp(TC("-t requires a tool name (e.g. -t commands)"));
+				const tchar* tool = argv[++i];
+				if (TStrcmp(tool, TC("commands")) == 0)
+				{
+					toolCommands = true;
+					dryRun = true;
+				}
+				else
+				{
+					StringBuffer<> msg;
+					msg.Appendf(TC("Unknown -t tool: %s (only 'commands' supported)"), tool);
+					return PrintHelp(msg.data);
+				}
+			}
 			else if (argStr[0] != '-')
 			{
-				// If no ninja file specified yet and this looks like a path, treat as ninja file
 				if (ninjaFile.empty() && (TStrstr(argStr, TC(".ninja")) || TStrstr(argStr, TC("\\")) || TStrstr(argStr, TC("/"))))
 					ninjaFile = argStr;
 				else
@@ -188,10 +294,8 @@ namespace uba
 			}
 		}
 
-		// Handle -C directory change
 		if (!buildDir.empty())
 		{
-			// Make buildDir absolute if it's relative
 			if (!IsAbsolutePath(buildDir.c_str()))
 			{
 				StringBuffer<> cwd;
@@ -203,7 +307,6 @@ namespace uba
 				buildDir = fullPath.data;
 			}
 
-			// If no ninja file specified, look for build.ninja in buildDir
 			if (ninjaFile.empty())
 			{
 				StringBuffer<> temp;
@@ -216,7 +319,6 @@ namespace uba
 			}
 			else
 			{
-				// Make ninja file relative to buildDir
 				if (!IsAbsolutePath(ninjaFile.c_str()))
 				{
 					StringBuffer<> fullPath;
@@ -228,7 +330,6 @@ namespace uba
 
 		if (ninjaFile.empty())
 		{
-			// Check if build.ninja exists in current directory
 			StringBuffer<> cwd;
 			if (!GetCurrentDirectoryW(cwd))
 				return PrintHelp(TC("Failed to get current directory"));
@@ -240,7 +341,6 @@ namespace uba
 				return PrintHelp(TC("No ninja file specified and build.ninja not found in current directory"));
 		}
 
-		// Make path absolute if it's relative
 		if (!IsAbsolutePath(ninjaFile.c_str()))
 		{
 			StringBuffer<> cwd;
@@ -252,7 +352,6 @@ namespace uba
 			ninjaFile = fullPath.data;
 		}
 
-		// Compute ninjaDir from the (now-absolute) ninjaFile path.
 		StringBuffer<512> ninjaDir(ninjaFile.c_str());
 		{
 			const tchar* lastSep = TStrrchr(ninjaDir.data, PathSeparator);
@@ -285,10 +384,8 @@ namespace uba
 
 		Atomic<bool> parserSuccess = true;
 
-		// NinjaParseState holds primaryOutByProcessIdx which the process-finished
-		// callback reads after the process completes. That can be AFTER the parser
-		// thread returns, so we own the state in WrappedMain's scope (which outlives
-		// the scheduler) rather than inside the parser lambda.
+		// Owned in WrappedMain scope: process-finished callback reads
+		// primaryOutByProcessIdx after the parser thread has returned.
 		NinjaParseState parseState;
 
 		Thread parserThread([&]()
@@ -297,13 +394,9 @@ namespace uba
 				trace.TaskBegin(taskId, TCV("Parse"), {}, ColorWork);
 				auto fail = [&](bool dummy = false) { parserSuccess = false; g_processStateChanged.Set(); return 0u; };
 
-				// Build working dir = the directory that relative paths inside
-				// the ninja file are resolved against. Ninja convention: this
-				// is the cwd where the tool was invoked, or the `-C dir` if
-				// specified. It is NOT necessarily the directory of the ninja
-				// file (e.g. Android: `-f out/combined.ninja` from android root
-				// — the file is in out/ but paths inside it are relative to
-				// the android root).
+				// Anchor for relative paths inside the ninja file: cwd-at-invocation
+				// (or `-C dir`), NOT the directory of the ninja file itself
+				// (Android: `-f out/combined.ninja` from android root).
 				StringBuffer<> buildWorkingDir;
 				if (!buildDir.empty())
 				{
@@ -315,28 +408,57 @@ namespace uba
 				}
 				buildWorkingDir.EnsureEndsWithSlash();
 
-				// Create shared MemoryBlock for all parsing (main + includes/subninjas)
-				// Parser will be created and parsing will happen after scheduler starts
 				MemoryBlock ninjaMemory(TC("NinjaParser"));
-				ninjaMemory.Init(2ull * 1024 * 1024 * 1024); // 2GB reserve
+				ninjaMemory.Init(2ull * 1024 * 1024 * 1024);
 
-				// Create parser (parsing will happen inside EnqueueCommands with callback)
+				// Load .ninja_log/.ninja_deps in parallel with parsing — on chromium
+				// the deps file alone is ~500 MB. Joined before EnqueueCommands runs.
+				NinjaLogIndex logIndex;
+				std::atomic<bool> logIndexLoaded { false };
+				Thread logIndexLoadThread([&]() -> u32
+				{
+					u32 depsTaskId = 1234569;
+					trace.TaskBegin(depsTaskId, TCV("Deps"), {}, ColorWork);
+					if (logIndex.Load(logger,
+						StringView(ninjaDir.data, ninjaDir.count),
+						StringView(buildWorkingDir.data, buildWorkingDir.count)))
+					{
+						logIndexLoaded.store(true, std::memory_order_release);
+					}
+					trace.TaskEnd(depsTaskId, true);
+					return 0;
+				}, TC("LogIdxLoad"));
+
 				NinjaParser parser(ninjaMemory);
 
 				u64 enqueueStartTime = GetTime();
 				u64 parseStartTime = GetTime();
 				if (!ParseNinjaFile(logger, parser, ninjaFile.c_str(), targets, parseState, buildWorkingDir.data))
+				{
+					logIndexLoadThread.Wait(); // captures must stay valid
 					return fail();
+				}
 				u64 parseTime = GetTime() - parseStartTime;
 
 				trace.TaskEnd(taskId, true);
 
 				readyToSchedule.IsSet();
 				if (!schedulerPtr)
+				{
+					logIndexLoadThread.Wait();
 					return fail();
+				}
+
+				// Join logIndex load before EnqueueCommands reads it.
+				u64 logIndexWaitStart = GetTime();
+				logIndexLoadThread.Wait();
+				u64 logIndexWaitTime = GetTime() - logIndexWaitStart;
+				bool logIndexLoadedFinal = logIndexLoaded.load(std::memory_order_acquire);
+				logger.Detail(TC("LogIdxLoad: %s wait after parse (loaded=%u)"),
+					TimeToText(logIndexWaitTime).str, u32(logIndexLoadedFinal ? 1 : 0));
 
 				u64 enqueueOnlyStart = GetTime();
-				if (!EnqueueCommands(logger, parser, *schedulerPtr, parseState, buildWorkingDir, rebuild, cleanOnly, noShowIncludes, noUpToDate, verbose, dryRun, yamlFile.empty() ? nullptr : yamlFile.c_str(), cacheBucketId, forceRemote))
+				if (!EnqueueCommands(logger, parser, *schedulerPtr, parseState, buildWorkingDir, rebuild, cleanOnly, noShowIncludes, noUpToDate, verbose, dryRun, yamlFile.empty() ? nullptr : yamlFile.c_str(), cacheBucketId, forceRemote, toolCommands, ninjaFile.c_str(), logIndex, logIndexLoadedFinal))
 					return fail();
 				u64 enqueueOnlyTime = GetTime() - enqueueOnlyStart;
 
@@ -573,6 +695,19 @@ namespace uba
 		forceRemote = true;
 #endif
 
+		// This creates insane amount of I/O.. faster to just disable
+		// If we want it enabled, let's put in in a non-temp folder
+		sessionServer.AddEnvironmentVariable(TC("NODE_DISABLE_COMPILE_CACHE"), TC("1"));
+
+		//StringBuffer<> nodeDir;
+		//if (!GetCurrentDirectoryW(nodeDir))
+		//	return logger.Error(TC("Failed to get current directory"));
+		//nodeDir.EnsureEndsWithSlash().Append(TC(".node_cache"));
+		//sessionServer.AddEnvironmentVariable(TC("NODE_COMPILE_CACHE"), nodeDir.data);
+
+
+
+
 		storageServer.LoadCasTable();
 
 		SchedulerCreateInfo sci(sessionServer);
@@ -594,9 +729,11 @@ namespace uba
 		auto destroyCoordinator = MakeGuard([&]() { coordinator.Destroy(); });
 
 		Atomic<u32> failedProcessCount = 0;
+		Atomic<bool> stopOnErrorTriggered = false;
 
 		scheduler.SetProcessFinishedCallback([&](const ProcessHandle& handle)
 			{
+				auto g = MakeGuard([](){ g_processStateChanged.Set(); });
 				u32 exitCode = handle.GetExitCode();
 				if (exitCode != 0 && exitCode != ProcessCancelExitCode)
 				{
@@ -610,20 +747,23 @@ namespace uba
 					for (const auto& logLine : logLines)
 						logger.Logf(logLine.type, TC("  %s"), logLine.text.c_str());
 					logger.EndScope();
+
+					if (stopOnError && !stopOnErrorTriggered.exchange(true))
+					{
+						logger.Info(TC("Stopping build on first error (--stop-on-error)"));
+						g_shouldExit = true;
+					}
 				}
 				else if (exitCode == 0)
 				{
-					// Forward any warnings/errors printed to stderr even on success
+					// Forward stderr warnings/errors even on success.
 					const auto& logLines = handle.GetLogLines();
 					for (const auto& logLine : logLines)
 						if (logLine.type <= LogEntryType_Warning)
 							logger.Logf(logLine.type, TC("%s"), logLine.text.c_str());
 
-					// Parse the callback payload: breadcrumbs is
-					//   "<flag:1><16-hex-cmd-hash><path>"
-					// where flag is 'R' for restat/phony_output edges, 'N'
-					// otherwise. Hash is hex-encoded so the breadcrumbs stays a
-					// plain C string and round-trips through any text tooling.
+					// breadcrumbs payload: "<flag:1><16-hex-cmd-hash><path>"
+					//   flag='R' for restat/phony_output, 'N' otherwise.
 					const tchar* bc = handle.GetStartInfo().breadcrumbs;
 					bool restat = false;
 					const tchar* primaryOut = nullptr;
@@ -631,9 +771,7 @@ namespace uba
 					if (bc && *bc)
 					{
 						restat = (bc[0] == TC('R'));
-						// Require the full 16 hex chars; anything shorter is
-						// malformed — treat as "no hash" and let RecordResult
-						// fall back to hashing si.arguments.
+						// Require all 16 hex chars; shorter = malformed, fall back to hashing si.arguments.
 						bool haveHash = true;
 						for (u32 k = 0; k < 16 && haveHash; ++k)
 						{
@@ -648,7 +786,6 @@ namespace uba
 					depsLog.RecordResult(logger, handle,
 						(primaryOut && *primaryOut) ? primaryOut : nullptr, restat, cmdHash);
 				}
-				g_processStateChanged.Set();
 			});
 
 		if (!dryRun && !cleanOnly)
@@ -659,10 +796,17 @@ namespace uba
 			scheduler.Start();
 		}
 
-		networkServer.StartListen(networkBackend);
+		bool listenSuccess = networkServer.StartListen(networkBackend); (void)listenSuccess;
 
 
 #if UBA_USE_LOCAL_CLIENT
+		if (!listenSuccess)
+		{
+			g_shouldExit = true;
+			g_processStateChanged.Set();
+			readyToSchedule.Set();
+			return logger.Error(TC("Failed to listen to port"));
+		}
 		Client c;
 		c.Init(ci);
 #endif
@@ -675,8 +819,7 @@ namespace uba
 
 		if (cleanOnly || dryRun)
 		{
-			// Wait for the parser thread to finish its enqueue work. Cancelling
-			// the scheduler mid-enqueue trips an assert on EnqueueSuspendedProcess.
+			// Wait out the parser thread; cancelling mid-enqueue trips an assert on EnqueueSuspendedProcess.
 			parserThread.Wait();
 			scheduler.GetStats(queued, activeLocal, activeRemote, finished);
 			scheduler.Cancel();
@@ -718,7 +861,7 @@ namespace uba
 			scheduler.Cancel();
 		}
 		else
-			while (!scheduler.IsEmpty()) // Make sure write to cache is flushed
+			while (!scheduler.IsEmpty()) // flush cache writes
 				Sleep(10);
 
 		cacheNetworkClient.Disconnect();
@@ -728,9 +871,9 @@ namespace uba
 #endif
 
 		networkBackend.StopListen();
-		networkServer.DisconnectClients(); // NOTE TO SELF, THIS ALSO DISCONNECT NETWORK VISUALIZERS.. SO LAST ACTION MIGHT LOOK CANCELLED
+		networkServer.DisconnectClients(); // also disconnects network visualizers
 		destroyCoordinator.Execute();
-		scheduler.Stop(); // Leak memory, we are always leaving the process here
+		scheduler.Stop(); // leak memory; process is exiting
 		scheduler.GetStats(queued, activeLocal, activeRemote, finished);
 
 		if (!g_shouldExit && !g_ctrlBreakPressed && !dryRun && !cleanOnly)
