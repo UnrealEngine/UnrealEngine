@@ -15,6 +15,7 @@
 #include "Dataflow/DataflowPrimitiveTypes.h"
 #include "Dataflow/SamplerNodes/DataflowSamplerTypes.h"
 #include "Dataflow/DataflowDebugDraw.h"
+#include "Dataflow/DataflowGeneratorNodes.h"
 
 #include "GeometryCollectionMakeNodes.generated.h"
 
@@ -109,7 +110,7 @@ enum class EMakeBoxDataTypeEnum : uint8
 /**
  * Make a box
  */
-USTRUCT()
+USTRUCT(Meta = (Icon = "Icons.MakeStaticMesh"))
 struct FMakeBoxDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -801,6 +802,40 @@ private:
 public:
 	FMakePointsDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
+
+/**
+ *
+ * Make an array of any numeric type
+ *
+ */
+ USTRUCT(meta = (Icon = "Kismet.VariableList.ArrayTypeIcon"))
+ struct FMakeNumericArrayDataflowNode : public FDataflowNode
+ {
+ 	GENERATED_USTRUCT_BODY()
+ 	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeNumericArrayDataflowNode, "MakeNumericArray", "Math", "int float double numbers create")
+ 
+ private:
+ 	/** Number of elements of the array */
+ 	UPROPERTY(EditAnywhere, Category = "Array", meta = (DataflowInput, DisplayName = "Number of Elements", UIMin = "0"));
+ 	int32 NumElements = 1;
+ 
+ 	/** Default value for output, whichever value doesn't get set in the output array by the generator will have the default value  */
+ 	UPROPERTY(EditAnywhere, Category = "Array", meta = (DataflowInput));
+ 	FDataflowNumericTypes DefaultValue;
+ 
+ 	/** Generator input */
+ 	UPROPERTY(EditAnywhere, Category = "Generator", meta = (DataflowInput));
+ 	FDataflowValueGenerator Generator;
+ 
+ 	/** Output float array */
+ 	UPROPERTY(meta = (DataflowOutput))
+ 	FDataflowNumericArrayTypes Array;
+ 
+ 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+ 
+ public:
+ 	FMakeNumericArrayDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+ };
 
 namespace UE::Dataflow
 {

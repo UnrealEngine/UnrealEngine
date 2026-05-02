@@ -55,6 +55,14 @@ namespace UE::Dataflow::Private
 					const UDataflowBoxRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowBoxRenderSettings>();
 					if (Settings)
 					{
+						const FVector BoxExtent = Box.GetExtent();
+						FLinearColor BoxColor = Settings->ColorSettings.Color;
+
+						if (BoxExtent.X < 0.0 || BoxExtent.Y < 0.0 || BoxExtent.Z < 0.0)
+						{
+							BoxColor = FLinearColor::Red;
+						}
+
 						UMaterialInterface* Material = Settings->ColorSettings.bWireframe
 							? UE::Dataflow::RenderMaterial::GetDataflowColorWireframeMaterial()
 							: UE::Dataflow::RenderMaterial::GetDataflowColorMaterial();
@@ -65,7 +73,7 @@ namespace UE::Dataflow::Private
 							{
 								Component->SetMaterial(0, MaterialInstance);
 
-								MaterialInstance->SetVectorParameterValue(FName("Color"), Settings->ColorSettings.Color);
+								MaterialInstance->SetVectorParameterValue(FName("Color"), BoxColor);
 								MaterialInstance->SetScalarParameterValue(FName("Transparency"), Settings->ColorSettings.Transparency);
 							}
 						}
