@@ -181,6 +181,7 @@ static void __attribute__((constructor(102))) PreInitCtor()
 
 	// Diagnostic: dump interrupted PC/RSP/callee-saved regs to /tmp/uba_pc.<pid> on SIGURG.
 	// Async-signal-safe — raw syscalls, no malloc, no printf.
+	#if PLATFORM_LINUX
 	{
 		struct sigaction sa = {};
 		sa.sa_flags = SA_SIGINFO;
@@ -239,6 +240,7 @@ static void __attribute__((constructor(102))) PreInitCtor()
 		// SIGURG: rare in practice, and our sigaction wrapper chains if anyone overrides it.
 		sigaction(SIGURG, &sa, nullptr);
 	}
+	#endif
 
 	Init();
 }

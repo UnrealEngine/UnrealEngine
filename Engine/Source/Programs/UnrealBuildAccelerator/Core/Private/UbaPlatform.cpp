@@ -13,10 +13,10 @@
 #include <limits.h>
 #include <dlfcn.h>
 #include <signal.h>
-#include <ucontext.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #if PLATFORM_LINUX
+#include <ucontext.h>
 #include <link.h>
 #else
 #include <sys/sysctl.h>
@@ -647,6 +647,8 @@ namespace uba
 	static void segfault_sigaction(int signal, siginfo_t* info, void* ucontext_v)
 	{
 		const char* desc = signal == SIGSEGV ? "ERROR: Segmentation fault" : "ERROR: Unhandled signal";
+
+		#if 0//PLATFORM_LINUX
 		ucontext_t* uc = (ucontext_t*)ucontext_v;
 		void* rip = uc ? (void*)uc->uc_mcontext.gregs[REG_RIP] : nullptr;
 		void* fault_addr = info ? info->si_addr : nullptr;
@@ -694,10 +696,11 @@ namespace uba
 			}
 			close(fd);
 		}
-
-		fprintf(stderr, "\n[SIGNAL %d] tid=%d rip=%p fault_addr=%p si_code=%d\n",
-			signal, tid, rip, fault_addr, sicode);
+		
+		fprintf(stderr, "\n[SIGNAL %d] tid=%d rip=%p fault_addr=%p si_code=%d\n", signal, tid, rip, fault_addr, sicode);
 		fflush(stderr);
+		#endif
+
 		uba::UbaAssert(desc, "", 0, "", true, -1, &signal, 0);
 	}
 #endif

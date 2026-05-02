@@ -23,12 +23,12 @@
 #undef malloc
 
 #include <signal.h>
-#include <ucontext.h>
 #include <execinfo.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
 #if PLATFORM_LINUX
+#include <ucontext.h>
 #include <sys/prctl.h>
 #include <sys/sysmacros.h>
 #else
@@ -98,9 +98,7 @@ using namespace uba;
 	DETOURED_FUNCTION(futimens) \
 	DETOURED_FUNCTION(fclose) \
 	DETOURED_FUNCTION(mkstemp) \
-	DETOURED_FUNCTION(mkstemp64) \
 	DETOURED_FUNCTION(mkostemp) \
-	DETOURED_FUNCTION(mkostemp64) \
 	DETOURED_FUNCTION(mkstemps) \
 	DETOURED_FUNCTION(mkostemps) \
 	DETOURED_FUNCTION(opendir) \
@@ -128,7 +126,6 @@ using namespace uba;
 	DETOURED_FUNCTION(unlinkat) \
 	DETOURED_FUNCTION(symlink) \
 	DETOURED_FUNCTION(access) \
-	DETOURED_FUNCTION(eaccess) \
 	DETOURED_FUNCTION(posix_spawn) \
 	DETOURED_FUNCTION(posix_spawnp) \
 	DETOURED_FUNCTION(wait) \
@@ -182,6 +179,9 @@ using namespace uba;
 	DETOURED_FUNCTION(fopen64) \
 	DETOURED_FUNCTION(freopen64) \
 	DETOURED_FUNCTION(secure_getenv) \
+	DETOURED_FUNCTION(eaccess) \
+	DETOURED_FUNCTION(mkstemp64) \
+	DETOURED_FUNCTION(mkostemp64) \
 	DETOURED_FUNCTION(fcntl) \
 	DETOURED_FUNCTION(fcntl64) \
 	DETOURED_FUNCTION(__xstat) \
@@ -1667,6 +1667,8 @@ UBA_EXPORT int UBA_WRAPPER(creat)(const char *path, mode_t mode)
 	return Shared_open("creat", path, O_WRONLY | O_CREAT | O_TRUNC, mode, [](const char* p, int f, int m) { return TRUE_WRAPPER(open)(p, f, m); });
 }
 
+#if PLATFORM_LINUX
+
 UBA_EXPORT int UBA_WRAPPER(__open_2)(const char* path, int flags)
 {
 	UBA_INIT_DETOUR(__open_2, path, flags);
@@ -1707,6 +1709,7 @@ UBA_EXPORT int UBA_WRAPPER(__openat64_2)(int dirfd, const char* pathname, int fl
 	return res;
 }
 
+#endif // PLATFORM_LINUX
 
 #if UBA_DETOUR_DEBUG && PLATFORM_LINUX
 UBA_EXPORT ssize_t UBA_WRAPPER(write)(int fd, const void* buf, size_t count)
@@ -1950,16 +1953,17 @@ UBA_EXPORT int UBA_WRAPPER(mkstemp)(char* templ)
 	return UbaMkstempCore("mkstemp", templ, 0, 0);
 }
 
-UBA_EXPORT int UBA_WRAPPER(mkstemp64)(char* templ)
-{
-	UBA_INIT_DETOUR(mkstemp64, templ);
-	return UbaMkstempCore("mkstemp64", templ, 0, 0);
-}
-
 UBA_EXPORT int UBA_WRAPPER(mkostemp)(char* templ, int flags)
 {
 	UBA_INIT_DETOUR(mkostemp, templ, flags);
 	return UbaMkstempCore("mkostemp", templ, 0, flags);
+}
+
+#if PLATFORM_LINUX
+UBA_EXPORT int UBA_WRAPPER(mkstemp64)(char* templ)
+{
+	UBA_INIT_DETOUR(mkstemp64, templ);
+	return UbaMkstempCore("mkstemp64", templ, 0, 0);
 }
 
 UBA_EXPORT int UBA_WRAPPER(mkostemp64)(char* templ, int flags)
@@ -1967,6 +1971,8 @@ UBA_EXPORT int UBA_WRAPPER(mkostemp64)(char* templ, int flags)
 	UBA_INIT_DETOUR(mkostemp64, templ, flags);
 	return UbaMkstempCore("mkostemp64", templ, 0, flags);
 }
+
+#endif // PLATFORM_LINUX
 
 UBA_EXPORT int UBA_WRAPPER(mkstemps)(char* templ, int suffixlen)
 {
@@ -2443,63 +2449,11 @@ UBA_EXPORT int UBA_WRAPPER(lstat64)(const char* file, struct stat64* attr)
 }
 #endif
 
-// SIGBUS-tracker logger. When clang.real has atoms.pb.h mmap'd and another
-// edge truncates that file (or replaces it via truncate+rewrite), clang's
-// already-mapped pages become invalid and the next page-fault fires SIGBUS
-// with BUS_ADRERR. This helper appends one line per relevant op so we can
-// post-build cross-reference: "who truncated atoms.pb.h while clang was
-// reading it?". Single shared file /tmp/uba_path_ops.log; O_APPEND + a
-// single ≤PIPE_BUF write makes concurrent writes atomic. Raw syscalls
-// bypass libUbaDetours' own wrappers (no re-entry).
-//
-// Filter: only log paths under /home/honk/git/android/out/ so we don't
-// drown in /usr/lib chatter. Adjust the prefix if reproducing elsewhere.
-static void LogTruncateOp(const char* op, const char* path, long long length)
-{
-	if (!path || !*path) return;
-	const char kPrefix[] = "/home/honk/git/android/out/";
-	const size_t kPrefixLen = sizeof(kPrefix) - 1;
-	bool match = true;
-	for (size_t i = 0; i < kPrefixLen; ++i) { if (path[i] != kPrefix[i]) { match = false; break; } }
-	if (!match) return;
-
-	long fd = RawSyscallDirect(SYS_openat, (long)AT_FDCWD,
-		(long)"/tmp/uba_path_ops.log", O_WRONLY | O_CREAT | O_APPEND, 0644).r1;
-	if (fd < 0) return;
-
-	char buf[1024]; char* b = buf;
-	auto putStr = [&](const char* s) { while (*s) *b++ = *s++; };
-	auto putDec = [&](unsigned long long v) {
-		char d[24]; int dl = 0;
-		if (!v) d[dl++] = '0';
-		while (v) { d[dl++] = (char)('0' + v % 10); v /= 10; }
-		while (dl--) *b++ = d[dl];
-	};
-	putStr("pid="); putDec((unsigned long long)RawSyscallDirect(SYS_getpid, 0, 0, 0).r1);
-	putStr(" op=");  putStr(op);
-	putStr(" len="); putDec((unsigned long long)length);
-	putStr(" path="); putStr(path);
-	*b++ = '\n';
-
-	RawSyscallDirect(SYS_write, fd, (long)buf, (long)(b - buf));
-	RawSyscallDirect(SYS_close, fd, 0, 0);
-}
-
 UBA_EXPORT int UBA_WRAPPER(truncate)(const char* path, off_t length)
 {
 	UBA_INIT_DETOUR(truncate, path, length);
 	UBA_ASSERTF(!g_runningRemote, "truncate not implemented for remote execution (path: %s)", path); // TODO: Implement this if it is ever called
-
-	// truncate() bypasses UBA's dirtable: the host has no idea the file size
-	// just changed, the dirtable keeps the OLD size, and any concurrent reader
-	// that has the file mmap'd at the OLD size will SIGBUS (BUS_ADRERR) on a
-	// page-fault past the NEW EOF. This is the recurring `*_extension_atoms.pb.o`
-	// SIGBUS in AOSP's protobuf compiles. Fail loudly — if we ever hit it we
-	// need to either route the truncate through UBA's RPC (so dirtable stays
-	// consistent) or fix the caller to use rename instead.
-	LogTruncateOp("truncate", path, (long long)length);
-	UBA_ASSERTF(false, "truncate(%s, %lld) — dirtable not updated; concurrent mmap readers will SIGBUS. Route through UBA RPC or use rename instead.",
-		path, (long long)length);
+	UBA_ASSERTF(false, "truncate(%s, %lld) — dirtable not updated; concurrent mmap readers will SIGBUS. Route through UBA RPC or use rename instead.", path, (long long)length);
 	return TRUE_WRAPPER(truncate)(path, length);
 }
 
@@ -2509,11 +2463,13 @@ UBA_EXPORT int UBA_WRAPPER(access)(const char* pathname, int mode)
 	return Shared_access("access", pathname, mode);
 }
 
+#if PLATFORM_LINUX
 UBA_EXPORT int UBA_WRAPPER(eaccess)(const char* pathname, int mode)
 {
 	UBA_INIT_DETOUR(eaccess, pathname, mode);
 	return Shared_access("eaccess", pathname, mode, /*strict=*/true);
 }
+#endif // PLATFORM_LINUX
 
 UBA_EXPORT int UBA_WRAPPER(faccessat)(int dirfd, const char *pathname, int mode, int flags)
 {

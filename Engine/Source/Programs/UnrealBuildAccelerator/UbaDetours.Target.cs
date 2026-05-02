@@ -31,7 +31,7 @@ public class UbaDetoursTarget : TargetRules
 		// produced. With -z now, every PLT slot is resolved at load time,
 		// so signal handlers can call any imported function without
 		// touching ld.so. POSIX-only — Windows resolves imports differently.
-		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Linux) || Target.Platform.IsInGroup(UnrealPlatformGroup.Apple))
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Linux))
 		{
 			AdditionalLinkerArguments = "-Wl,-z,now";
 		}

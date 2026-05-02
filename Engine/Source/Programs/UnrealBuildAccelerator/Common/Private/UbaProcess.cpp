@@ -473,7 +473,7 @@ namespace uba
 					continue;
 				if (errno == ECHILD)
 				{
-					#if PLATFORM_MAC
+#if PLATFORM_MAC
 					if (m_messageCount == 0)
 					{
 						err.Appendf(TC("NO MESSAGES RECEIVED BEFORE EXIT. Use \"UbaCli -validate %s\" to verify DYLD env support"), m_startInfo.application);
@@ -481,11 +481,16 @@ namespace uba
 						m_nativeProcessExitCode = UBA_EXIT_CODE(667);
 						return false;
 					}
-					#endif
-
+					// Mac has no PR_SET_CHILD_SUBREAPER, so waitid(P_PID, grandchild_pid, ...) always returns ECHILD even while the grandchild is alive.
+					// UBT spawns clang++ which spawns cc1 — cc1 is a grandchild. Treating ECHILD here as "exited" causes ProcessImpl::~ProcessImpl
+					// to destroy the comm-slot events while cc1 is still mid-RPC, deadlocking it on Destroyed events.
+					// We've already received messages (m_messageCount > 0), so trust the comm channel's exit message to mark exit instead.
+					return true;
+#else
 					// ECHILD: process unreachable (WSL2/CHILD_SUBREAPER reparenting, or child reaped via another path). Mark exited so the message loop stops.
 					m_nativeProcessId = 0;
 					return false;
+#endif
 				}
 				UBA_ASSERTF(false, "waitid failed with error: %u (%s)", errno, strerror(errno));
 				break;
