@@ -21,6 +21,7 @@ FScreenTransform SvPositionToMaskTextureUV;
 
 uint MaskSourceChannel;
 uint bInputIsPremultiplied;
+uint bPremultipliedInDisplaySpace;
 uint bInvert;
 
 void MainPS(
@@ -40,18 +41,34 @@ void MainPS(
 	// Normalize alpha as opacity
 	InputColor.a = InvertAlpha(InputColor.a, Input_bInvertedAlpha);
 	MaskColor.a = InvertAlpha(MaskColor.a, Mask_bInvertedAlpha);
-	
-	// Optionally unpremultiply
-	InputColor = select(bInputIsPremultiplied > 0, Unpremultiply(InputColor), InputColor);
 
 	/** ============ Start Masking ============ */
 	float AlphaMask = saturate(MaskColor[MaskSourceChannel]);
 	AlphaMask = select(bInvert > 0, 1.0f - AlphaMask, AlphaMask);
-	
+
+	// Optionally unpremultiply, in display space when the input was premultiplied in display
+	// (e.g. an Ultimatte fill where the upstream processor multiplied by the matte in sRGB).
+	BRANCH
+	if (bInputIsPremultiplied > 0)
+	{
+		BRANCH
+		if (bPremultipliedInDisplaySpace > 0)
+		{
+			const float3 RgbDisp = LinearToSrgb(InputColor.rgb);
+			const float3 StraightDisp = saturate(RgbDisp * SafeRcp(saturate(AlphaMask)));
+			InputColor.rgb = sRGBToLinear(StraightDisp);
+		}
+		else
+		{
+			InputColor = Unpremultiply(InputColor);
+		}
+	}
+
+	// Apply mask to alpha.
 	InputColor.a *= AlphaMask;
 	/** ============  End Masking  ============ */
-	
-	// Optionally premultiply
+
+	// Optionally re-premultiply (in linear, against the new alpha).
 	InputColor = select(bInputIsPremultiplied > 0, Premultiply(InputColor), InputColor);
 
 	// Optionally re-invert alpha
