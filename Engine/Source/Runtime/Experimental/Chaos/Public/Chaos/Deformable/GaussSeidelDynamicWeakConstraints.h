@@ -30,11 +30,13 @@ namespace Chaos::Softs
 		using Base::WCIncidentElementsLocal;
 		typedef typename FGaussSeidelSpringConstraints::FGaussSeidelConstraintHandle GSConstraintHandle;
 
-		FGaussSeidelDynamicSpringConstraints(const FDeformableXPBDWeightedSpringConstraintParams& InParams)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FGaussSeidelDynamicSpringConstraints(const FDeformableXPBDWeightedSpringConstraintParams& InParams = FDeformableXPBDWeightedSpringConstraintParams())
 			: Base({}, {}, {}, {}, {}, {}, {}, InParams)
 		{
 			ConstraintsData.AddArray(&Handles);
 		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		virtual ~FGaussSeidelDynamicSpringConstraints()
 		{

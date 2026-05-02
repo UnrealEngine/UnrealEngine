@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Chaos/Declares.h"
 #include "Chaos/Core.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
@@ -9,6 +10,12 @@
 #include "Chaos/SoftsSolverParticlesRange.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+
+namespace Chaos
+{
+	class FDebugDrawHandle;
+}
+struct FDeformableDebugDrawParams;
 
 namespace Chaos::Softs
 {
@@ -68,6 +75,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Return the tethers, organized in concurent friendly batches
 	const TArray<TConstArrayView<FTether>>& GetTethers() const { return Tethers; }
+
+#if CHAOS_DEBUG_DRAW
+	CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
+#endif
 
 	// Return the start index of the specified tether
 	int32 GetStartIndex(const FTether& Tether) const { return Tether.Get<0>(); }

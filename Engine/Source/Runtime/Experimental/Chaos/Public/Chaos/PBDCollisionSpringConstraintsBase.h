@@ -14,7 +14,9 @@
 namespace Chaos
 {
 	class FTriangleMesh;
+	class FDebugDrawHandle;
 }
+struct FDeformableDebugDrawParams;
 
 namespace Chaos::Softs
 {
@@ -93,6 +95,12 @@ public:
 	const TArray<TMap<int32, FSolverReal>>& GetKinematicColliderTimers() const { return KinematicCollisions.GetTimers(); }
 	const FTriangleMesh* GetKinematicColliderTriangleMesh() const { return KinematicCollisions.GetTriangleMesh(); }
 	const FTriangleMesh& GetTriangleMesh() const { return TriangleMesh; }
+
+#if CHAOS_DEBUG_DRAW
+	CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
+
+	CHAOS_API void DebugDrawThickness(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
+#endif
 
 	void SetThicknessWeighted(const FSolverVec2 InThickness) { ThicknessWeighted.SetWeightedValue(FSolverVec2::Max(InThickness, FSolverVec2(0.f))); }
 	void SetFrictionCoefficient(FSolverReal InFrictionCoefficient) { FrictionCoefficient = InFrictionCoefficient; }

@@ -13,6 +13,12 @@
 #include "Chaos/SoftsSolverCollisionParticlesRange.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
 
+namespace Chaos
+{
+	class FDebugDrawHandle;
+}
+struct FDeformableDebugDrawParams;
+
 #if !defined(CHAOS_PER_PARTICLE_COLLISION_ISPC_ENABLED_DEFAULT)
 #define CHAOS_PER_PARTICLE_COLLISION_ISPC_ENABLED_DEFAULT 1
 #endif
@@ -136,6 +142,11 @@ public:
 	{
 		return InnerCollisionThickness.GetValue(ParticleIndex);
 	}
+
+#if CHAOS_DEBUG_DRAW
+	CHAOS_API void DebugDrawClothCollisionThickness(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
+	CHAOS_API void DebugDrawInnerCollisionThickness(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
+#endif
 
 private:
 

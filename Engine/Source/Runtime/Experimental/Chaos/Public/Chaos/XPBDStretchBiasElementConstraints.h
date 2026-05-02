@@ -11,8 +11,10 @@
 
 namespace Chaos
 {
-class FTriangleMesh;
+	class FTriangleMesh;
+	class FDebugDrawHandle;
 }
+struct FDeformableDebugDrawParams;
 
 namespace Chaos::Softs
 {
@@ -109,6 +111,10 @@ public:
 	CHAOS_API void CalculateUVStretch(const int32 ConstraintIndex, const FSolverVec3& P0, const FSolverVec3& P1, const FSolverVec3& P2, FSolverVec3& DXDu, FSolverVec3& DXDv) const;
 	
 	const TArray<TVec3<int32>>& GetConstraints() const { return Constraints; }
+
+#if CHAOS_DEBUG_DRAW
+	CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
+#endif
 
 	TArray<TArray<int32>> GetConstraintsArray() const //TODO: avoid converting
 	{
