@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "OwnerUniqueHandleBase.h"
 #include "ActiveGameplayEffectHandle.generated.h"
 
 #define UE_API GAMEPLAYABILITIES_API
@@ -14,9 +15,12 @@ class UAbilitySystemComponent;
  *	through a handle. a pointer or index into the active list is not sufficient. These are not synchronized between clients and server.
  */
 USTRUCT(BlueprintType)
-struct FActiveGameplayEffectHandle
+struct FActiveGameplayEffectHandle : public FOwnerUniqueHandleBase
 {
 	GENERATED_BODY()
+
+	// Implement all of the standard Handle operations (IsValid, Invalidate, GetTypeHash, ToString, Comparison Ops) 
+	UE_DECLARE_OWNER_UNIQUE_HANDLE(FActiveGameplayEffectHandle, UAbilitySystemComponent)
 
 	/** Construct an invalid handle typically used to indicate failure of a Gameplay Effect to execute */
 	FActiveGameplayEffectHandle() = default;
@@ -29,9 +33,9 @@ struct FActiveGameplayEffectHandle
 	 */
 	UE_DEPRECATED(5.8, "Use GenerateNewHandle (for properly constructed, valid handle) or GetInstantExecutedHandle (see comments)")
 	FActiveGameplayEffectHandle(int32 InHandle)
-		: Handle(InHandle),
-		bPassedFiltersAndWasExecuted(true)
 	{
+		HandleValue = (InHandle == INDEX_NONE) ? 0u : static_cast<uint32>(InHandle);
+		bPassedFiltersAndWasExecuted = true;
 	}
 
 	/** Generates a new handle, it will be set to successfully applied. It is up to the caller to associate it with an FActiveGameplayEffect. */
@@ -46,12 +50,6 @@ struct FActiveGameplayEffectHandle
 	 * GetOwningAbilitySystemComponent() returns an undefined value and should not be relied upon.
 	 */
 	UE_API static FActiveGameplayEffectHandle GetInstantExecutedHandle();
-
-	/** True if this is/was tracking an active (non-instant) gameplay effect. Will continue to return true if the GE was removed. */
-	bool IsValid() const
-	{
-		return Handle != INDEX_NONE;
-	}
 
 	/** True if this applied a gameplay effect. This can be true when it is not valid if it applied an instant effect */
 	bool WasSuccessfullyApplied() const
@@ -69,43 +67,17 @@ struct FActiveGameplayEffectHandle
 	UE_DEPRECATED(5.8, "We no longer use a global TMap to get the Owning ASC. You can remove this function.")
 	void RemoveFromGlobalMap() {}
 
-	bool operator==(const FActiveGameplayEffectHandle& Other) const
-	{
-		return Handle == Other.Handle;
-	}
-
-	bool operator!=(const FActiveGameplayEffectHandle& Other) const
-	{
-		return Handle != Other.Handle;
-	}
-
-	friend uint32 GetTypeHash(const FActiveGameplayEffectHandle& InHandle)
-	{
-		return InHandle.Handle;
-	}
-
-	FString ToString() const
-	{
-		return FString::Printf(TEXT("%d"), Handle);
-	}
-
-	/** Reset the handle to a default (invalid) state */
-	void Invalidate()
-	{
-		*this = FActiveGameplayEffectHandle{};
-	}
-
 private:
-	UE_API FActiveGameplayEffectHandle(UAbilitySystemComponent* InOwningASC);
-
-	UPROPERTY()
-	TWeakObjectPtr<UAbilitySystemComponent> WeakOwningASC = {};
-
-	UPROPERTY()
-	int32 Handle = INDEX_NONE;
-
 	UPROPERTY()
 	bool bPassedFiltersAndWasExecuted = false;
+
+	/**
+	 * Absorbs the legacy int32 "Handle" tag in assets saved before this struct rebased on
+	 * FOwnerUniqueHandleBase (uint32 HandleValue). Never read at runtime; the runtime
+	 * value lives on the inherited HandleValue.
+	 */
+	UPROPERTY(meta=(DeprecatedProperty))
+	int32 Handle_DEPRECATED = INDEX_NONE;
 };
 
 #undef UE_API
