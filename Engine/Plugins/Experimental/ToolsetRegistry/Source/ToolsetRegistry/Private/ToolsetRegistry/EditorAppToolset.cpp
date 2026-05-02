@@ -666,7 +666,7 @@ UToolCallAsyncResultVoid* UEditorAppToolset::SelectAssets(const TArray<FString>&
 			FContentBrowserModule& CBModule =
 				FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 			TArray<FAssetData> SelectedAssets;
-			CBModule.Get().GetSelectedAssets(SelectedAssets);
+			CBModule.Get().GetAllSelectedAssets(SelectedAssets);
 			TSet<FName> SelectedPackages;
 			for (const FAssetData& Data : SelectedAssets)
 			{
