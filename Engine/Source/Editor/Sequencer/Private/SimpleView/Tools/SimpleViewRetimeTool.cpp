@@ -321,6 +321,25 @@ FReply FSimpleViewRetimeTool::OnMouseButtonDoubleClick(SWidget& OwnerWidget
 
 	if (EffectingButton == EKeys::LeftMouseButton)
 	{
+		if (IsPendingInitialRangeCreation())
+		{
+			const TSharedRef<FToolableTimeSliderController> TimeSliderController = GetTimelineChecked()->GetTimeSliderController();
+			const TRange<double> ViewRange = TimeSliderController->GetViewRange();
+			const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
+
+			RetimeData->ResetAnchors();
+			RetimeData->AddAnchor(TickResolution.AsFrameTime(ViewRange.GetLowerBoundValue()));
+			RetimeData->AddAnchor(TickResolution.AsFrameTime(ViewRange.GetUpperBoundValue()));
+
+			bPendingInitialRangeDrag = false;
+
+			UpdateSelectionFromToolRange();
+			SyncLatticeState();
+			SetHoveringBasedOnDragging(MouseInput);
+
+			return FReply::Handled();
+		}
+
 		if (AddAnchor(MouseInput))
 		{
 			return FReply::Handled();

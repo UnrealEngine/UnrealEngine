@@ -165,7 +165,8 @@ protected:
 
 	static TOptional<FFrameTime> GetFirstSelectedHoveredKeyTime(const FToolableTimeline& InTimeline);
 
-	TSharedPtr<IToolableTimelineToolFactory> FindToolFactoryToActivate(const FMouseInputData& InMouseInput);
+	TSharedPtr<IToolableTimelineToolFactory> FindToolFactoryToActivate(const FMouseInputData& InMouseInput
+		, const bool bInIsDoubleClick = false);
 
 	bool ShouldBeginPendingToolActivation(const FPointerEvent& InPointerEvent) const;
 	void ResetPendingToolActivation();

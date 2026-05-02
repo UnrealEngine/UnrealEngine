@@ -361,7 +361,8 @@ FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
 	HoverTarget.Reset();
 	ActiveDragTarget = ResolveDragTarget(MouseInput, /*bInFromTimeSlider=*/true, /*bInUseMouseDownPosition=*/true);
 
-	const TSharedPtr<IToolableTimelineToolFactory> FactoryToActivate = FindToolFactoryToActivate(MouseInput);
+	const TSharedPtr<IToolableTimelineToolFactory> FactoryToActivate
+		= FindToolFactoryToActivate(MouseInput, /*bInIsDoubleClick=*/false);
 
 	const bool bControllerOwnedPress = FactoryToActivate.IsValid()
 		 || (ActiveDragTarget.IsSet() && ActiveDragTarget->IsControllerOwned());
@@ -738,6 +739,30 @@ FReply FToolableTimeSliderController::OnMouseButtonDoubleClick(SWidget& OwnerWid
 		{
 			return ActiveTool.IsValid() ? OutReply : FReply::Handled().ReleaseMouseCapture();
 		}
+	}
+
+	const FMouseInputData MouseInput(Timeline.AsShared(), InGeometry, InPointerEvent);
+
+	if (const TSharedPtr<IToolableTimelineToolFactory> FactoryToActivate
+		= FindToolFactoryToActivate(MouseInput, /*bInIsDoubleClick=*/true))
+	{
+		const TSharedRef<FToolableTimelineBaseTool> NewTool = FactoryToActivate->CreateTool(Timeline);
+		const FFrameTime InputTickTime = ComputeMouseFrameTime(MouseInput, /*bInCheckSnapping=*/true);
+
+		ActivateTool(NewTool, MouseInput, InputTickTime);
+
+		OutReply = ActiveTool->OnMouseButtonDoubleClick(OwnerWidget, InGeometry, InPointerEvent);
+
+		TryCloseActiveToolRequest();
+
+		if (OutReply.IsEventHandled())
+		{
+			ResetControllerDragTargetForToolOwnership();
+
+			return ActiveTool.IsValid() ? OutReply : FReply::Handled().ReleaseMouseCapture();
+		}
+
+		DeactivateTool();
 	}
 
 	return FSequencerTimeSliderController::OnMouseButtonDoubleClick(OwnerWidget, InGeometry, InPointerEvent);
@@ -1636,7 +1661,8 @@ TOptional<FFrameTime> FToolableTimeSliderController::GetFirstSelectedHoveredKeyT
 	return FFrameTime(KeyTimes[0]);
 }
 
-TSharedPtr<IToolableTimelineToolFactory> FToolableTimeSliderController::FindToolFactoryToActivate(const FMouseInputData& InMouseInput)
+TSharedPtr<IToolableTimelineToolFactory> FToolableTimeSliderController::FindToolFactoryToActivate(const FMouseInputData& InMouseInput
+	, const bool bInIsDoubleClick)
 {
 	if (ActiveTool.IsValid())
 	{
@@ -1650,7 +1676,10 @@ TSharedPtr<IToolableTimelineToolFactory> FToolableTimeSliderController::FindTool
 
 	for (const TSharedRef<IToolableTimelineToolFactory>& Factory : Timeline.ToolFactories)
 	{
-		if (!Factory->WantsToActivate(InMouseInput, bMouseHitKeyFrame))
+		const bool bWantsToActivate = bInIsDoubleClick
+			? Factory->WantsToActivateOnDoubleClick(InMouseInput, bMouseHitKeyFrame)
+			: Factory->WantsToActivate(InMouseInput, bMouseHitKeyFrame);
+		if (!bWantsToActivate)
 		{
 			continue;
 		}
