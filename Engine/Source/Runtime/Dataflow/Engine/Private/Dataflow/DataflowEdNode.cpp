@@ -852,17 +852,33 @@ FText UDataflowEdNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 	return FText::FromString(GetName());
 }
 
+/*static*/ FSlateIcon UDataflowEdNode::GetIconFromNode(const FDataflowNode& DataflowNode)
+{
+	FSlateIcon Icon;
+	if (const FString* IconName = DataflowNode.TypedScriptStruct()->FindMetaData("Icon"))
+	{
+		FName StyleSheetName = FAppStyle::GetAppStyleSetName();
+		if (const FString* StyleName = DataflowNode.TypedScriptStruct()->FindMetaData("Style"))
+		{
+			StyleSheetName = FName(*StyleName);
+		}
+		Icon = FSlateIcon(StyleSheetName, FName(*IconName));
+	}
+	else
+	{
+		// no icon defined by the node look for one in the category
+		Icon = UE::Dataflow::FIconCategoryRegistry::Get().GetCategoryIcon(DataflowNode.GetCategory());
+	}
+	return Icon;
+}
+
 FSlateIcon UDataflowEdNode::GetIconAndTint(FLinearColor& OutColor) const
 {
 	FSlateIcon Icon;
 	if (TSharedPtr<const FDataflowNode> DataflowNode = GetDataflowNode())
 	{
-		if (const FString* IconName = DataflowNode->TypedScriptStruct()->FindMetaData("Icon"))
-		{
-			Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), FName(*IconName));
-		}
+		Icon = UDataflowEdNode::GetIconFromNode(*DataflowNode);
 	}
-
 	return Icon;
 }
 

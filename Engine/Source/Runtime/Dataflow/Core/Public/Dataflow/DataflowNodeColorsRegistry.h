@@ -6,6 +6,7 @@
 #include "Dataflow/DataflowGraph.h"
 #include "Dataflow/DataflowSettings.h"
 #include "ChaosLog.h"
+#include "Textures/SlateIcon.h"
 
 struct FDataflowNode;
 struct FDataflowConnection;
@@ -70,5 +71,27 @@ namespace UE::Dataflow
 
 		friend FLazySingleton;
 	};
+
+	//
+	// Registry for category icons
+	//
+	class FIconCategoryRegistry
+	{
+	public:
+		static DATAFLOWCORE_API FIconCategoryRegistry& Get();
+
+		DATAFLOWCORE_API void RegisterCategoryIcon(const TCHAR* Category, const TCHAR* IconName, const TCHAR* StyleName = nullptr);
+		DATAFLOWCORE_API FSlateIcon GetCategoryIcon(const FName Category) const;
+
+	private:
+		struct FIconInfo
+		{
+			FName IconName;
+			FName StyleName;
+		};
+
+		TMap<FName, FIconInfo> IconsByCategory;
+	};
+
 }
 
