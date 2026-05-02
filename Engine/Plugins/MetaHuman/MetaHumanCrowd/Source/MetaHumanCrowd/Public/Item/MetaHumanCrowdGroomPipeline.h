@@ -15,15 +15,51 @@ class UMaterialInterface;
 class USkeletalMesh;
 class FObjectPreSaveContext;
 
+/**
+ * Per-variant material override carried alongside the shared geometry bundle.
+ */
+USTRUCT()
+struct FMetaHumanCrowdGroomMaterialOverride
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FSkeletalMaterial> Materials;
+
+	// Per-LOD polygon-group-ID -> Materials-index map.
+	TArray<TArray<int32>> LODMaterialMaps;
+};
+
 USTRUCT()
 struct FMetaHumanCrowdGroomBuildOutput
 {
 	GENERATED_BODY()
 
 public:
-	// This map is to be consumed by the Collection pipeline and not stored in the Collection built data in this format
+	/**
+	 * Per-(groom, head) shared geometry. The bundle's own Materials/LODMaterialMaps describe
+	 * the actor variant's MICs (named for actor output-LOD positions, parented to
+	 * CardsMaterial or HelmetsMaterial as appropriate). Runtime AssembleItem reads these
+	 * directly when generating MIDs for the actor mesh.
+	 */
 	UPROPERTY()
 	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle> ItemToGroomGeometryMap;
+
+	/**
+	 * Per-key override of the bundle's Materials/LODMaterialMaps for the instanced variant.
+	 * Geometry is shared with ItemToGroomGeometryMap; only the material set differs (each MIC
+	 * named for instanced output-LOD positions, ensuring no MIC is shared between actor and
+	 * instanced skeletal meshes). Keys parallel ItemToGroomGeometryMap, populated in lockstep.
+	 *
+	 * Note: FMetaHumanCrowdGroomMaterialOverride::LODMaterialMaps is non-UPROPERTY (matches
+	 * FMetaHumanCrowdMeshGeometryBundle::LODMaterialMaps); won't survive reflection-based serialization.
+	 */
+	UPROPERTY()
+	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomMaterialOverride> InstancedMaterialOverrides;
+
+	/** Source groom asset name, used for friendly mesh naming. */
+	UPROPERTY()
+	FString GroomAssetName;
 };
 
 USTRUCT()

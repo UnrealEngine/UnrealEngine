@@ -388,8 +388,17 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 				FMetaHumanPipelineBuiltData& ReconstructedPipelineBuiltData = ItemBuiltDataForAssemble.ItemBuiltData.Edit().Add(GroomItemPath);
 				ReconstructedPipelineBuiltData.SlotName = BuildOutputForSlot->SlotName;
 				FMetaHumanCrowdGroomBuildOutput& ReconstructedOutput = ReconstructedPipelineBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdGroomBuildOutput>();
-				FMetaHumanCrowdMeshGeometryBundle& ReconstructedBundle = ReconstructedOutput.ItemToGroomGeometryMap.Add(HeadItemKey);
-				ReconstructedBundle.Materials = ActorMesh->GetMaterials();
+				FMetaHumanCrowdMeshGeometryBundle& ReconstructedActorBundle = ReconstructedOutput.ItemToGroomGeometryMap.Add(HeadItemKey);
+				ReconstructedActorBundle.Materials = ActorMesh->GetMaterials();
+
+				// Also populate the instanced variant so AssembleItem can build instanced MIDs from the ISKM's MICs
+				const TObjectPtr<USkeletalMesh>* InstancedMeshPtr = CollectionGroomBuildOutput->ItemToInstancedGroomMeshMap.Find(HeadItemKey);
+
+				if (InstancedMeshPtr && *InstancedMeshPtr)
+				{
+					FMetaHumanCrowdGroomMaterialOverride& ReconstructedInstancedOverride = ReconstructedOutput.InstancedMaterialOverrides.Add(HeadItemKey);
+					ReconstructedInstancedOverride.Materials = InstancedMeshPtr->Get()->GetMaterials();
+				}
 
 				const UMetaHumanItemPipeline::FAssembleItemParams ItemParams
 				{
