@@ -174,6 +174,7 @@ namespace uba
 		TString m_realApplication;
 		const tchar* m_realWorkingDir = nullptr;
 		u64 m_startTime = 0;
+		u64 m_exitTime = 0;
 		Event m_waitForParent;
 		Futex m_logLinesLock;
 		Vector<ProcessLogLine> m_logLines;

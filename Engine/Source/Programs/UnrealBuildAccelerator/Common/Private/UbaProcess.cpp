@@ -731,7 +731,7 @@ namespace uba
 				}
 			}
 
-			m_processStats.exitTime = GetTime();
+			m_exitTime = GetTime();
 
 			// Process can't be cancelled after this.
 			SCOPED_FUTEX(m_logLinesLock, cancelLock); // Abuse exiting mutex to not waste memory
@@ -860,8 +860,9 @@ namespace uba
 		{
 			#if !PLATFORM_WINDOWS
 			SCOPED_FUTEX(m_comMemoryLock, lock);
-			InternalDestroyEvents();
 			#endif
+
+			InternalDestroyEvents();
 			m_session.m_processCommunicationAllocator.Free(m_comMemory);
 			m_comMemory = {};
 		}
@@ -885,8 +886,8 @@ namespace uba
 
 		UBA_ASSERT(m_refCount);
 
-		if (m_processStats.exitTime)
-			m_processStats.exitTime = GetTime() - m_processStats.exitTime;
+		if (m_exitTime)
+			m_processStats.exitTime += GetTime() - m_exitTime;
 
 		// Must be done last to make sure shutdown is not racing
 		m_session.ProcessExited(*this, m_processStats.wallTime);
@@ -2232,8 +2233,11 @@ namespace uba
 
 				if (m_detourEnabled)
 				{
+					//u64 createStartTime = GetTime();
 					if (DetourCreateProcessWithDlls(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, inheritHandles, creationFlags, newEnvironment.data(), workingDir, &si, &processInfo, dllCount, dlls, NULL))
 					{
+						//m_startTime += GetTime() - createStartTime;
+
 						DisableProcessPowerThrottling(processInfo.hProcess);
 						break;
 					}
@@ -2364,7 +2368,11 @@ namespace uba
 			m_session.m_debugLogger->Info(TC("WaitingForParentReady (%u)"), m_id);
 			#endif
 
+			// We kind of want to catch childrens DetourCreateProcess here which can be insanely expensive
+			//u64 startWaitTime = GetTime();
 			WaitForParent();
+			//m_startTime += GetTime() - startWaitTime;
+
 			if (m_nativeProcessHandle == InvalidProcHandle) // Failed to create the child process
 				return UBA_EXIT_CODE(7);
 
