@@ -6,6 +6,7 @@
 #include "Styling/AppStyle.h"
 #include "Framework/Commands/Commands.h"
 #include "Tools/InteractiveToolsCommands.h"
+#include "SkeletalMeshModelingToolsStyle.h"
 
 
 class FSkeletalMeshModelingToolsCommands : public TCommands<FSkeletalMeshModelingToolsCommands>
@@ -16,12 +17,18 @@ public:
 	    	TEXT("SkeletalMeshModelingTools"),
 	    	NSLOCTEXT("Contexts", "SkeletalMeshModelingToolsCommands", "Skeletal Mesh Modeling Tools"),
 	    	NAME_None,
-	    	FAppStyle::GetAppStyleSetName())
+	    	FSkeletalMeshModelingToolsStyle::Get().GetStyleSetName())
 	{
 	}
 
 	virtual void RegisterCommands() override;
 	static const FSkeletalMeshModelingToolsCommands& Get();
+
+	// Tool launch commands
+	TSharedPtr<FUICommandInfo> BeginSkeletalMeshRunMeshProcessorBlueprintTool;
+
+	// Toolkit palette command — labels the "Misc" tool group.
+	TSharedPtr<FUICommandInfo> LoadMiscTools;
 
 	// Editing tools commands
 	TSharedPtr<FUICommandInfo> ToggleEditingToolsMode;

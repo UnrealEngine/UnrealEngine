@@ -89,58 +89,90 @@ void SkeletalMeshToolsHelper::GetPosedMesh(
 {
 	using namespace UE::Geometry;
 	using namespace UE::AnimationCore;
-	SkinWeightProfile = SkinWeightProfile == NAME_None ? FSkeletalMeshAttributes::DefaultSkinWeightProfileName : SkinWeightProfile;	
-	FDynamicMeshVertexSkinWeightsAttribute* SkinWeightAttribute = SourceMesh.Attributes()->GetSkinWeightsAttribute(SkinWeightProfile);
 
-	bool bHasVertSelection = VertArray.Num() > 0;
-	int32 NumToProcess = bHasVertSelection ? VertArray.Num() : SourceMesh.MaxVertexID();
-	
+	SkinWeightProfile = SkinWeightProfile == NAME_None
+		? FSkeletalMeshAttributes::DefaultSkinWeightProfileName
+		: SkinWeightProfile;
+
+	// Tolerate malformed input from procedural / blueprint-generated meshes:
+	//  - missing attribute set                  -> no morph or skin work; vertex stays at input position
+	//  - missing skin weight attribute          -> no skin step; vertex stays at morph-deformed input
+	//  - empty BoneWeights for a vertex         -> no skin step; vertex stays at morph-deformed input
+	//  - bone index out of range                -> that weight is skipped, others still applied
+	//  - total applied weight is zero           -> no skin transform (avoids collapsing to origin)
+	//  - missing morph target attribute         -> that morph delta is skipped
+	const FDynamicMeshAttributeSet* AttributeSet = SourceMesh.Attributes();
+	FDynamicMeshVertexSkinWeightsAttribute* SkinWeightAttribute = AttributeSet
+		? AttributeSet->GetSkinWeightsAttribute(SkinWeightProfile)
+		: nullptr;
+
+	const int32 NumBoneMatrices = BoneMatrices.Num();
+	const bool bHasVertSelection = VertArray.Num() > 0;
+	const int32 NumToProcess = bHasVertSelection ? VertArray.Num() : SourceMesh.MaxVertexID();
+
 	ParallelFor(NumToProcess, [&](int32 Index)
 		{
-			int32 VertID = bHasVertSelection ? VertArray[Index] : Index;
-			
+			const int32 VertID = bHasVertSelection ? VertArray[Index] : Index;
 			if (!SourceMesh.IsVertex(VertID))
 			{
 				return;
 			}
-				
-			FVector PosedVertPos = SourceMesh.GetVertex(VertID);
-			for (const TPair<FName, float>& MorphTargetWeight : MorphTargetWeights)
-			{
-				if (!FMath::IsNearlyZero(MorphTargetWeight.Value))
-				{
-					const FDynamicMeshMorphTargetAttribute* MorphTargetAttribute =
-						SourceMesh.Attributes()->GetMorphTargetAttribute(MorphTargetWeight.Key);
 
-					if (ensure(MorphTargetAttribute))
+			FVector PosedVertPos = SourceMesh.GetVertex(VertID);
+
+			if (AttributeSet)
+			{
+				for (const TPair<FName, float>& MorphTargetWeight : MorphTargetWeights)
+				{
+					if (FMath::IsNearlyZero(MorphTargetWeight.Value))
+					{
+						continue;
+					}
+					const FDynamicMeshMorphTargetAttribute* MorphTargetAttribute
+						= AttributeSet->GetMorphTargetAttribute(MorphTargetWeight.Key);
+					if (MorphTargetAttribute)
 					{
 						FVector Delta;
 						MorphTargetAttribute->GetValue(VertID, Delta);
-			
 						PosedVertPos += MorphTargetWeight.Value * Delta;
 					}
 				}
-			}	
-				
-
-			FBoneWeights BoneWeights;
-			SkinWeightAttribute->GetValue(VertID, BoneWeights);
-			
-			FMatrix SkinMatrix = FMatrix(FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector);
-			SkinMatrix.M[3][3] = 0.0f;
-
-			for (const FBoneWeight& BW : BoneWeights)
-			{
-				SkinMatrix += BoneMatrices[BW.GetBoneIndex()] * BW.GetWeight();
 			}
-			
-			PosedVertPos = SkinMatrix.TransformPosition(PosedVertPos);
-			
+
+			if (SkinWeightAttribute)
+			{
+				FBoneWeights BoneWeights;
+				SkinWeightAttribute->GetValue(VertID, BoneWeights);
+
+				if (BoneWeights.Num() > 0)
+				{
+					FMatrix SkinMatrix(FVector::ZeroVector, FVector::ZeroVector,
+						FVector::ZeroVector, FVector::ZeroVector);
+					SkinMatrix.M[3][3] = 0.0f;
+
+					float TotalAppliedWeight = 0.0f;
+					for (const FBoneWeight& BoneWeight : BoneWeights)
+					{
+						const int32 BoneIndex = BoneWeight.GetBoneIndex();
+						if (BoneIndex >= 0 && BoneIndex < NumBoneMatrices)
+						{
+							const float Weight = BoneWeight.GetWeight();
+							SkinMatrix += BoneMatrices[BoneIndex] * Weight;
+							TotalAppliedWeight += Weight;
+						}
+					}
+
+					if (TotalAppliedWeight > UE_SMALL_NUMBER)
+					{
+						PosedVertPos = SkinMatrix.TransformPosition(PosedVertPos);
+					}
+				}
+			}
+
 			FVertInfo Info = {
 				bHasVertSelection ? Index : INDEX_NONE,
 				VertID,
 			};
-			
 			WriteFunc(Info, PosedVertPos);
 		});
 }
