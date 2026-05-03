@@ -86,6 +86,18 @@ namespace uba
 		}();
 		return cache;
 	}
+
+	// All CpuSet IDs flat across groups, cached. Saves DistributeProcessSoft a per-call alloc+memcpy.
+	static const Vector<ULONG>& GetAllCpuSetIds()
+	{
+		static Vector<ULONG> cache = []() {
+			Vector<ULONG> v;
+			for (const auto& g : GetCpuSetsByGroup())
+				v.insert(v.end(), g.begin(), g.end());
+			return v;
+		}();
+		return cache;
+	}
 #endif
 
 	bool DistributeProcessSoft(void* nativeProcessHandle, void* nativeMainThreadHandle)
@@ -95,13 +107,7 @@ namespace uba
 		if (groupCount <= 1)
 			return true;
 
-		const auto& byGroup = GetCpuSetsByGroup();
-
-		// Flatten all groups' IDs so the process can span the entire machine — removes Windows'
-		// implicit single-primary-group binding from CreateProcess.
-		Vector<ULONG> allIds;
-		for (const auto& g : byGroup)
-			allIds.insert(allIds.end(), g.begin(), g.end());
+		const auto& allIds = GetAllCpuSetIds();
 		if (allIds.empty())
 			return false;
 
