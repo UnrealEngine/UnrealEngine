@@ -9,7 +9,9 @@
 #include "Input/CommonUIInputSettings.h"
 #include "Engine/Console.h"
 #include "Widgets/SViewport.h"
+#include "CommonGameViewportClient.h"
 #include "Engine/GameViewportClient.h"
+#include "GameFramework/PlayerController.h"
 
 #include "Components/ListView.h"
 #include "Components/ScrollBar.h"
@@ -151,6 +153,11 @@ void FCommonAnalogCursor::Initialize()
 
 void FCommonAnalogCursor::Deinitialize()
 {
+	if (DefaultVirtualPointerWidget)
+	{
+		DefaultVirtualPointerWidget = nullptr;
+	}
+
 	CVarCommonUIVirtualPointer.AsVariable()->OnChangedDelegate().RemoveAll(this);
 
 	UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
@@ -408,7 +415,7 @@ bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FK
 #endif
 
 		TGuardValue<TOptional<FKeyEvent>> KeyUpEventGuard(ActiveKeyUpEvent, TOptional<FKeyEvent>(InKeyEvent));
-		
+
 		// We support binding actions to the virtual accept key, so it's a special flower that gets processed right now
 		const bool bIsVirtualAccept = InKeyEvent.GetKey() == EKeys::Virtual_Gamepad_Accept.GetVirtualKey();
 		if (bIsVirtualAccept && ActionRouter.ProcessInput(InKeyEvent.GetKey(), IE_Released) == ERouteUIInputResult::Handled)
@@ -667,13 +674,32 @@ void FCommonAnalogCursor::RefreshCursorVisibility()
 		{
 			SlateApp.SetPlatformCursorVisibility(false);
 		}
-		if (bVirtualPointerEnabled || (FSlateApplication::Get().IsFakingTouchEvents() && ActiveInputMethod == ECommonInputType::Touch))
+
+		if (ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(ActionRouter.GetLocalPlayer()))
 		{
-			if (ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(ActionRouter.GetLocalPlayer()))
+			APlayerController* PC = LocalPlayer->GetPlayerController(ActionRouter.GetWorld());
+			// Also show virtual pointer when on gamepad with cursor visible (e.g. UI menu), not only when IsUsingVirtualPointer()
+			const bool bShouldShowVirtualPointerWidget = bVirtualPointerEnabled || (IsUsingGamepad() && PC && PC->ShouldShowMouseCursor());
+
+			if (PC)
 			{
-				if (LocalPlayer->ViewportClient)
+				PC->CurrentMouseCursor = bShouldShowVirtualPointerWidget ? EMouseCursor::Custom : PC->DefaultMouseCursor.GetValue();
+			}
+
+			if (TObjectPtr<class UGameViewportClient> ViewportClient = LocalPlayer->ViewportClient)
+			{
+				if (UCommonGameViewportClient* CommonVC = Cast<UCommonGameViewportClient>(ViewportClient))
 				{
-					LocalPlayer->ViewportClient->SetUseSoftwareCursorWidgets(bVirtualPointerEnabled);
+					CommonVC->SetUseVirtualPointerCursor(bShouldShowVirtualPointerWidget);
+				}
+
+				if (bShouldShowVirtualPointerWidget || (FSlateApplication::Get().IsFakingTouchEvents() && ActiveInputMethod == ECommonInputType::Touch))
+				{
+					if (GetOrLoadDefaultVirtualPointer())
+					{
+						ViewportClient->SetSoftwareCursorWidget(EMouseCursor::Custom, GetOrLoadDefaultVirtualPointer());
+					}
+					ViewportClient->SetUseSoftwareCursorWidgets(bShouldShowVirtualPointerWidget);
 					FSlateApplication::Get().QueryCursor();
 				}
 			}
@@ -700,6 +726,7 @@ bool FCommonAnalogCursor::IsUsingVirtualPointer() const
 void FCommonAnalogCursor::SetVirtualPointerVisibility(bool bVisible)
 {
 	bShowVirtualPointer = bVisible;
+	RefreshCursorVisibility();
 	OnVirtualPointerVisibilityChanged.Broadcast(IsUsingVirtualPointer());
 }
 
@@ -807,5 +834,32 @@ void FCommonAnalogCursor::UpdateInputPreProcessor()
 		App.UnregisterInputPreProcessor(InputProcessor);
 	}
 }
+
+TObjectPtr<UUserWidget> FCommonAnalogCursor::GetOrLoadDefaultVirtualPointer()
+{
+	if (DefaultVirtualPointerWidget)
+	{
+		return DefaultVirtualPointerWidget;
+	}
+
+	const static FSoftClassPath DefaultVirtualPointerClass = FSoftClassPath("/CommonUI/WBP_VirtualPointer.WBP_VirtualPointer_C");
+	if (DefaultVirtualPointerClass.IsValid())
+	{
+		if (UClass* Class = DefaultVirtualPointerClass.TryLoadClass<UUserWidget>())
+		{
+			if (ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(ActionRouter.GetLocalPlayer()))
+			{
+				if (APlayerController* PC = LocalPlayer->GetPlayerController(ActionRouter.GetWorld()))
+				{
+					DefaultVirtualPointerWidget = CreateWidget(PC, Class);
+				}
+			}
+		}
+	}
+
+	return DefaultVirtualPointerWidget;
+}
+
+
 
 #undef LOCTEXT_NAMESPACE

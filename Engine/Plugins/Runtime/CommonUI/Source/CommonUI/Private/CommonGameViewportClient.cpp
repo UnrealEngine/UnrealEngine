@@ -4,6 +4,7 @@
 #include "Engine/Console.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
+#include "Input/CursorReply.h"
 #include "InputKeyEventArgs.h"
 
 #if WITH_EDITOR
@@ -227,6 +228,18 @@ bool UCommonGameViewportClient::IsKeyPriorityAboveUI(const FInputKeyEventArgs& E
 	}
 
 	return false;
+}
+
+TOptional<TSharedRef<SWidget>> UCommonGameViewportClient::MapCursor(FViewport* InViewport, const FCursorReply& CursorReply)
+{
+	// When the virtual pointer is active, UI widgets may capture OnCursorQuery and return Default
+	// before FSceneViewport gets to return Custom. Redirect any non-None cursor to Custom so the
+	// registered virtual pointer widget is always resolved by the base class lookup.
+	if (bUseVirtualPointerCursor && CursorReply.GetCursorType() != EMouseCursor::None)
+	{
+		return Super::MapCursor(InViewport, FCursorReply::Cursor(EMouseCursor::Custom));
+	}
+	return Super::MapCursor(InViewport, CursorReply);
 }
 
 #undef LOCTEXT_NAMESPACE

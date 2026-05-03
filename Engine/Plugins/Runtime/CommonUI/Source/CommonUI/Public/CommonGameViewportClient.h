@@ -35,7 +35,11 @@ public:
 	UE_API virtual bool InputTouch(FViewport* const InViewport, const FTouchId TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation, const float Force, const uint64 Timestamp) override;
 	UE_API virtual void MouseMove(FViewport* InViewport, int32 X, int32 Y) override;
 	UE_API virtual void CapturedMouseMove(FViewport* InViewport, int32 X, int32 Y) override;
+	UE_API virtual TOptional<TSharedRef<SWidget>> MapCursor(FViewport* Viewport, const FCursorReply& CursorReply) override;
 	// UGameViewportClient interface end
+
+	// When true, MapCursor redirects any non-None cursor type to Custom so the virtual pointer widget is always displayed.
+	void SetUseVirtualPointerCursor(bool bEnabled) { bUseVirtualPointerCursor = bEnabled; }
 
 	FOnRerouteInputDelegate& OnRerouteInput() { return RerouteInput; }
 	FOnRerouteAxisDelegate& OnRerouteAxis() { return RerouteAxis; }
@@ -88,6 +92,8 @@ protected:
 	FOnRerouteInputDelegate RerouteBlockedInput;
 
 private:
+
+	bool bUseVirtualPointerCursor = false;
 
 	FTouchRerouteDelegate RerouteTouchDelegate;
 };
