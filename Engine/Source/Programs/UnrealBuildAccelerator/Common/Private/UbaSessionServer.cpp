@@ -2153,11 +2153,7 @@ namespace uba
 	{
 		// This code is deprecated and moved to UbaNetworkServer. Trace is now a system message
 		u32 remotePos = reader.ReadU32();
-		u32 localPos;
-		{
-			SCOPED_FUTEX_READ(m_trace.m_memoryLock, l);
-			localPos = u32(m_trace.m_memoryPos);
-		}
+		u32 localPos = m_trace.GetPublishedSize();
 
 		writer.WriteU32(localPos);
 		u32 toWrite = Min(localPos - remotePos, u32(writer.GetCapacityLeft()));
@@ -2863,6 +2859,10 @@ namespace uba
 		#endif
 
 		m_storage.TraceUpdate(m_trace, 300);
+
+		// Backstop publish: under steady write pressure no single writer ends up the
+		// last-out, so the size header lags. Drive it forward each tick.
+		m_trace.PublishIfQuiet();
 	}
 
 	void SessionServer::WriteRemoteEnvironmentVariables(BinaryWriter& writer)

@@ -42,6 +42,20 @@ namespace uba
 		inline void WriteUtf8String(const CharType* str, u64 len);
 
 		void WriteLongString(const StringView& str, u32 threshold = 10000);
+
+		// Pre-encoded form for callers that need to know the on-wire size before writing
+		// (e.g. slot reservation in lock-free ring buffers). The constructor compresses
+		// when needed; GetWriteSize then returns the exact byte count.
+		struct PreparedLongString
+		{
+			PreparedLongString(const StringView& s, u32 threshold = 10000);
+			u64 GetWriteSize() const;
+
+			StringView str;
+			Vector<u8> compressedBuffer; // Empty -> short-string path (length below threshold).
+		};
+		void WriteLongString(const PreparedLongString& prepared);
+
 		bool WriteBytesCompressed(const void* data, u64 size);
 
 		inline void WriteFileTime(u64 fileTime) { WriteU64(fileTime); }

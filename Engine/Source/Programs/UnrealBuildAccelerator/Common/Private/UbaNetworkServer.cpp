@@ -1591,11 +1591,7 @@ namespace uba
 				Trace& trace = *m_trace;
 
 				u32 remotePos = reader.ReadU32();
-				u32 localPos;
-				{
-					SCOPED_FUTEX_READ(trace.m_memoryLock, l);
-					localPos = u32(trace.m_memoryPos);
-				}
+				u32 localPos = trace.GetPublishedSize();
 
 				writer.WriteU32(localPos);
 				u32 toWrite = Min(localPos - remotePos, u32(writer.GetCapacityLeft()));

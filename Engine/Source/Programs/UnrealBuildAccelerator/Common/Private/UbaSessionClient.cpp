@@ -3119,5 +3119,7 @@ namespace uba
 
 		//m_fileMappingBuffer.TraceStatus(m_trace, 20, TC("Session"), 1);
 		//m_storage.TraceUpdate(m_trace, 300);
+
+		m_trace.PublishIfQuiet();
 	}
 }

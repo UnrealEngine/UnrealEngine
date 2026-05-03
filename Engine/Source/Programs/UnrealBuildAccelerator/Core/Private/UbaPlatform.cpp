@@ -858,6 +858,40 @@ namespace uba
 		WriteBytes(mem.data(), compressedSize);
 	}
 
+	BinaryWriter::PreparedLongString::PreparedLongString(const StringView& s, u32 threshold)
+	:	str(s)
+	{
+		if (s.count < threshold)
+			return;
+		u32 uncompressedSize = s.count * sizeof(tchar);
+		u64 needed = (u64)OodleLZ_GetCompressedBufferSizeNeeded(OodleLZ_Compressor_Kraken, uncompressedSize);
+		compressedBuffer.resize(needed);
+		u64 compressedSize = OodleLZ_Compress(OodleLZ_Compressor_Kraken, s.data, (OO_SINTa)uncompressedSize, compressedBuffer.data(), OodleLZ_CompressionLevel_Normal);
+		UBA_ASSERT(compressedSize != OODLELZ_FAILED);
+		compressedBuffer.resize(compressedSize);
+	}
+
+	u64 BinaryWriter::PreparedLongString::GetWriteSize() const
+	{
+		if (compressedBuffer.empty())
+			return 1 + GetStringWriteSize(str.data, str.count);
+		return 1 + Get7BitEncodedCount(str.count) + Get7BitEncodedCount(compressedBuffer.size()) + compressedBuffer.size();
+	}
+
+	void BinaryWriter::WriteLongString(const PreparedLongString& prepared)
+	{
+		if (prepared.compressedBuffer.empty())
+		{
+			WriteByte(0);
+			WriteString(prepared.str);
+			return;
+		}
+		WriteByte(sizeof(tchar));
+		Write7BitEncoded(prepared.str.count);
+		Write7BitEncoded(prepared.compressedBuffer.size());
+		WriteBytes(prepared.compressedBuffer.data(), prepared.compressedBuffer.size());
+	}
+
 	TString BinaryReader::ReadLongString()
 	{
 		u8 s = ReadByte();
