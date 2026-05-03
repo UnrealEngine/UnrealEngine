@@ -49,6 +49,7 @@ public class SkeletalMeshModelingTools : ModuleRules
 				"DeveloperSettings",
 				"DynamicMesh", 
 				"MeshModelingToolsEditorOnlyExp",
+				"MeshModelingToolsExp",
 				"GeometryScriptingEditor",
 				"Projects"
 			}

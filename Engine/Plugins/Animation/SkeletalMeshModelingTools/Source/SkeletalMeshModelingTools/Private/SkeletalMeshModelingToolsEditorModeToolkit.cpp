@@ -353,6 +353,12 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::RegisterPalettes()
 	ToolkitBuilder->AddPalette(
 		MakeShareable( new FToolPalette( Commands.LoadMeshOpsTools.ToSharedRef(), ProcessMeshCommands ) ) );
 
+	const TArray<TSharedPtr<FUICommandInfo>> BakeCommands({
+		Commands.BeginBakeMeshAttributeVertexTool
+	});
+	ToolkitBuilder->AddPalette(
+		MakeShareable( new FToolPalette( Commands.LoadBakingTools.ToSharedRef(), BakeCommands ) ) );
+
 	ToolkitBuilder->SetActivePaletteOnLoad(Commands.LoadSkinTools.Get());
 	ToolkitBuilder->UpdateWidget();
 
