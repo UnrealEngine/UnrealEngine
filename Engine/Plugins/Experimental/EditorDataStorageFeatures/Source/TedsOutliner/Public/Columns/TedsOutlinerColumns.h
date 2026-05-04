@@ -22,8 +22,9 @@ namespace UE::Editor::Outliner
 	// Delegate that refreshes columns on the Teds Outliner it is bound to when executed
 	DECLARE_DELEGATE_OneParam(FOnRefreshColumns, const UE::Editor::Outliner::FTedsOutlinerColumnDescription&)
 
-	// Delegate called when the selection in the Outliner changes
-	DECLARE_MULTICAST_DELEGATE(FOnTedsOutlinerSelectionChanged)
+	// Delegate called when the selection in the Outliner changes. SelectInfo is Direct when the change originated 
+	// outside the outliner/through code (ex: viewport), and OnMouseClick/OnKeyPress/etc when from the Outliner.
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTedsOutlinerSelectionChanged, ESelectInfo::Type)
 
 	// Delegate to get the TreeItemID for a row
 	DECLARE_DELEGATE_RetVal_OneParam(FSceneOutlinerTreeItemID, FTreeItemIDDealiaser, DataStorage::RowHandle);

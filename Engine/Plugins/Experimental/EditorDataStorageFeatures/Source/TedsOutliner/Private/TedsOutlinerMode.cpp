@@ -9,6 +9,7 @@
 #include "FolderTreeItem.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Elements/Interfaces/TedsTypedElementBridgeInterface.h"
 #include "FolderTreeItem.h"
 #include "DragAndDrop/TedsDragDropOp.h"
 #include "DragAndDrop/TedsDragDropOp.h"
@@ -185,13 +186,26 @@ void FTedsOutlinerMode::OnItemRemoved(FSceneOutlinerTreeItemPtr Item)
 	--TedsOutlinerItemCount;
 }
 
-void FTedsOutlinerMode::OnSelectionChanged()
+void FTedsOutlinerMode::OnSelectionChanged(ESelectInfo::Type SelectionType)
 {
 	TWeakObjectPtr<UTypedElementSelectionSet> WeakSelectionSet = TedsOutlinerImpl->GetSelectionSet();
 	DataStorage::ICoreProvider* Storage = TedsOutlinerImpl->GetStorage();
 
+	// Snapshot the current visual selection before SetSelection clears it.
+	// This lets rows without a typed element handle (no TEDS selection authority) preserve
+	// their selection state, mirroring the old outliner's approach of only touching items
+	// it knows about.
+	TSet<TWeakPtr<ISceneOutlinerTreeItem>> PreviouslySelectedItems;
+	{
+		const FSceneOutlinerItemSelection CurrentSelection = SceneOutliner->GetSelection();
+		for (const TWeakPtr<ISceneOutlinerTreeItem>& Item : CurrentSelection.SelectedItems)
+		{
+			PreviouslySelectedItems.Add(Item);
+		}
+	}
+
 	// The selection in TEDS was changed, update the outliner to respond
-	SceneOutliner->SetSelection([WeakSelectionSet, Storage](ISceneOutlinerTreeItem& InItem) -> bool
+	SceneOutliner->SetSelection([WeakSelectionSet, Storage, &PreviouslySelectedItems](ISceneOutlinerTreeItem& InItem) -> bool
 	{
 		UTypedElementSelectionSet* SelectionSet = WeakSelectionSet.Get();
 		if (!SelectionSet)
@@ -208,30 +222,44 @@ void FTedsOutlinerMode::OnSelectionChanged()
 			{
 				ElementHandle = Column->Handle;
 			}
-						
-			bool bIsSelected = false;
+
 			if (ElementHandle)
 			{
-				bIsSelected = SelectionSet->IsElementSelected(ElementHandle, FTypedElementIsSelectedOptions());
+				return SelectionSet->IsElementSelected(ElementHandle, FTypedElementIsSelectedOptions());
 			}
-			
-			return bIsSelected;
+
+			// No typed element handle — preserve the current visual selection state.
+			// The old outliner achieves this by only touching items it has authority over;
+			// we replicate that by restoring whatever was selected before SetSelection clears.
+			return PreviouslySelectedItems.Contains(InItem.AsShared());
 		}
 		return false;
 	});
 
-	if (!SceneOutliner->GetSelectedItems().IsEmpty())
-	{
-		if (const FSceneOutlinerTreeItemPtr SelectedItem = SceneOutliner->GetSelectedItems().Last(); SelectedItem.IsValid())
+	if (SelectionType == ESelectInfo::Direct && !SceneOutliner->GetSelectedItems().IsEmpty())
 		{
 			if (bCollapseOutlinerTreeOnNewSelection)
 			{
 				SceneOutliner->CollapseAll();
 			}
-	
+
 			if (bAlwaysFrameSelection || bCollapseOutlinerTreeOnNewSelection)
 			{
-				SceneOutliner->ScrollItemIntoView(SelectedItem);
+			// Find the tree item matching the bottom (most recently selected) TEDS element
+			if (const UTypedElementSelectionSet* SelectionSet = WeakSelectionSet.Get())
+			{
+				if (const FTypedElementListConstRef ElementList = SelectionSet->GetElementList(); ElementList->Num() > 0)
+				{
+					const FTypedElementHandle BottomHandle = ElementList->GetElementHandleAt(ElementList->Num() - 1);
+					if (TTypedElement<ITedsTypedElementBridgeInterface> BridgeInterface =  UTypedElementRegistry::GetInstance()->GetElement<ITedsTypedElementBridgeInterface>(BottomHandle))
+					{
+						RowHandle RowHandle = BridgeInterface.GetRowHandle();
+						if (FSceneOutlinerTreeItemPtr TreeItem = SceneOutliner->GetTreeItem(RowHandle, true))
+						{
+							SceneOutliner->ScrollItemIntoView(TreeItem);
+						}
+					}
+				}
 			}
 		}
 	}
@@ -240,14 +268,13 @@ void FTedsOutlinerMode::OnSelectionChanged()
 	{
 		if (SelectionChangeColumn->OnSelectionChanged)
 		{
-			SelectionChangeColumn->OnSelectionChanged->Broadcast();
+			SelectionChangeColumn->OnSelectionChanged->Broadcast(SelectionType);
 		}
 	}
 }
-
 void FTedsOutlinerMode::SynchronizeSelection()
 {
-	OnSelectionChanged();
+	OnSelectionChanged(ESelectInfo::Direct);
 }
 
 void FTedsOutlinerMode::OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item)
@@ -290,6 +317,7 @@ void FTedsOutlinerMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, E
 		}
 	});
 
+	TedsOutlinerImpl->SetPendingSelectionType(SelectionType);
 	TedsOutlinerImpl->SetSelection(RowHandles);
 }
 

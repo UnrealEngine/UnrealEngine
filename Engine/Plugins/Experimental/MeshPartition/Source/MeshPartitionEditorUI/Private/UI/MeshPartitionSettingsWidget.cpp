@@ -605,9 +605,9 @@ TSharedRef<SSceneOutliner> SMegaMeshSettingsWidget::CreateOutlinerWidget()
 		{
 			SelectionChangeColumn->OnSelectionChanged = MakeShared<UE::Editor::Outliner::FOnTedsOutlinerSelectionChanged>();
 		}
-		SelectionChangeColumn->OnSelectionChanged->AddLambda([this]()
+		SelectionChangeColumn->OnSelectionChanged->AddLambda([this](ESelectInfo::Type SelectionType)
 		{
-			OnOutlinerSelectionChanged(ESelectInfo::Direct);
+			OnOutlinerSelectionChanged(SelectionType);
 		});
 	}
 
