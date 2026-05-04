@@ -112,6 +112,7 @@ namespace Jupiter
 			services.AddOptions<MemoryCacheReferencesSettings>().Configure(o => Configuration.GetSection("CacheRef").Bind(o)).ValidateDataAnnotations();
 			services.AddOptions<MemoryCacheContentIdSettings>().Configure(o => Configuration.GetSection("CacheContentId").Bind(o)).ValidateDataAnnotations();
 
+			services.AddOptions<GalileoSettings>().Bind(Configuration.GetSection("Galileo")).ValidateDataAnnotations();
 			services.AddOptions<DataStoreSettings>().Configure(o => Configuration.GetSection("DataStore").Bind(o)).ValidateDataAnnotations();
 			services.AddSingleton(typeof(CompressedBufferUtils), CreateCompressedBufferUtils);
 
