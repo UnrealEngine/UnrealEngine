@@ -252,25 +252,60 @@ FText FStateTreeSetCharacterSpeedTask::GetDescription(const FGuid& ID, FStateTre
 
 ////////////////////////////////////////////////////////////////////
 
-EStateTreeRunStatus FStateTreeGetPlayerInfoTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+EStateTreeRunStatus FStateTreeGetPlayerInfoTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	// get the instance data
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+		
+	// reset the selected target
+	ACharacter* SelectedTarget = nullptr;
 
-	// get the character possessed by the first local player
-	InstanceData.TargetPlayerCharacter = Cast<ACharacter>(UGameplayStatics::GetPlayerPawn(InstanceData.Character, 0));
+	// iterate through each local player
+	const int32 NumPlayers = UGameplayStatics::GetNumLocalPlayerControllers(InstanceData.Character);
 
-	// do we have a valid target?
-	if (InstanceData.TargetPlayerCharacter)
+	for (int32 i = 0; i < NumPlayers; ++i)
 	{
-		// update the last known location
-		InstanceData.TargetPlayerLocation = InstanceData.TargetPlayerCharacter->GetActorLocation();
+		if (ACharacter* Current = Cast<ACharacter>(UGameplayStatics::GetPlayerPawn(InstanceData.Character, i)))
+		{
+			// compute the distance to the target
+			const float TargetDist = (Current->GetActorLocation() - InstanceData.Character->GetActorLocation()).Size();
+
+			// is this target within range?
+			if (TargetDist < InstanceData.MaxRange)
+			{
+				// have we selected a valid target already?
+				if (SelectedTarget)
+				{
+					// randomly switch to the new target
+					if (FMath::RandBool())
+					{
+						SelectedTarget = Current;
+					}
+				}
+				else
+				{
+					// no valid target yet, so choose this one
+					SelectedTarget = Current;
+				}
+			}
+		}
 	}
 
-	// update the distance
-	InstanceData.DistanceToTarget = FVector::Distance(InstanceData.TargetPlayerLocation, InstanceData.Character->GetActorLocation());
+	// set the new target
+	InstanceData.TargetPlayerCharacter = SelectedTarget;
 
-	return EStateTreeRunStatus::Running;
+	// if the target is not valid, fail the task
+	if (!SelectedTarget)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+
+	// set the target location and distance
+	InstanceData.TargetPlayerLocation = SelectedTarget->GetActorLocation();
+	InstanceData.DistanceToTarget = (SelectedTarget->GetActorLocation() - InstanceData.Character->GetActorLocation()).Size();
+
+	// succeed
+	return EStateTreeRunStatus::Succeeded;
 }
 
 #if WITH_EDITOR

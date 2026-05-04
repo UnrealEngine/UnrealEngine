@@ -386,20 +386,24 @@ struct FStateTreeGetPlayerInfoInstanceData
 	GENERATED_BODY()
 
 	/** Character that owns this task */
-	UPROPERTY(EditAnywhere, Category = Context)
+	UPROPERTY(EditAnywhere, Category = "Context")
 	TObjectPtr<ACharacter> Character;
 
 	/** Character that owns this task */
-	UPROPERTY(VisibleAnywhere)
+	UPROPERTY(VisibleAnywhere, Category="Output")
 	TObjectPtr<ACharacter> TargetPlayerCharacter;
 
 	/** Last known location for the target */
-	UPROPERTY(VisibleAnywhere)
+	UPROPERTY(VisibleAnywhere, Category="Output")
 	FVector TargetPlayerLocation = FVector::ZeroVector;
 
 	/** Distance to the target */
-	UPROPERTY(VisibleAnywhere)
+	UPROPERTY(VisibleAnywhere, Category="Output")
 	float DistanceToTarget = 0.0f;
+
+	/** Maximum allowed targeting range */
+	UPROPERTY(VisibleAnywhere, Category="Parameter", meta = (ClampMin = 0, ClampMax = 10000, Units = "cm"))
+	float MaxRange = 2500.0f;
 };
 
 /**
@@ -413,8 +417,8 @@ struct FStateTreeGetPlayerInfoTask : public FStateTreeTaskCommonBase
 	/** Constructor */
 	FStateTreeGetPlayerInfoTask()
 	{
-		// enable tick
-		bShouldCallTick = true;
+		// disable tick
+		bShouldCallTick = false;
 
 		// skip state change events if this is sustained
 		bShouldStateChangeOnReselect = false;
@@ -424,8 +428,8 @@ struct FStateTreeGetPlayerInfoTask : public FStateTreeTaskCommonBase
 	using FInstanceDataType = FStateTreeGetPlayerInfoInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
-	/** Runs while the owning state is active */
-	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	/** Runs when the owning state is entered */
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 
 #if WITH_EDITOR
 	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
