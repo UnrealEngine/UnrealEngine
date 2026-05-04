@@ -131,6 +131,12 @@ void UAttributePaintTool::Setup()
 	AddChannelProperties->Initialize(this);
 	AddChannelProperties->RestoreProperties(this);
 	AddToolPropertySource(AddChannelProperties);
+	
+	// Initialize the weight channel if restored from the property cache.
+	if (!AddChannelProperties->WeightChannelName.IsNone())
+	{
+		AddChannel(AddChannelProperties->WeightChannelName.GetName());
+	}
 
 	WeightChannelNameWatcher.Initialize(
 		[this]() { return AddChannelProperties->WeightChannelName.GetName(); },
