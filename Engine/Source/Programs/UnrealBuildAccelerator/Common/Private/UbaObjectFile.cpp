@@ -8,6 +8,7 @@
 #include "UbaObjectFileElf.h"
 #include "UbaObjectFileImportLib.h"
 #include "UbaObjectFileLLVMIR.h"
+#include "UbaObjectFileMachO.h"
 #include <oodle2.h>
 #include <algorithm>
 
@@ -78,6 +79,8 @@ namespace uba
 
 		if (IsElfFile(data, dataSize))
 			objectFile = new ObjectFileElf();
+		else if (IsMachOFile(data, dataSize))
+			objectFile = new ObjectFileMachO();
 		else if (IsLLVMIRFile(data, dataSize))
 			objectFile = new ObjectFileLLVMIR();
 		else if (IsCoffFile(data, dataSize))
@@ -263,6 +266,8 @@ namespace uba
 			res = CreateVersionScript(logger, memoryBlock, allExternalImports, allInternalImports, allExports, extraExports, includeExportsInFile, false);
 		else if (extraObjFilename.EndsWith(TCV(".emd")))
 			res = CreateEmdFile(logger, memoryBlock, moduleName, allExternalImports, allInternalImports, allExports, includeExportsInFile);
+		else if (extraObjFilename.EndsWith(TCV(".exp")))
+			res = CreateExportedSymbolsList(logger, memoryBlock, allExternalImports, allInternalImports, allExports, extraExports);
 		else
 			res = ObjectFileElf::CreateExtraFile(logger, platform, memoryBlock, allExternalImports, allInternalImports, allExports, includeExportsInFile);
 
@@ -385,6 +390,41 @@ namespace uba
 			WriteSymbol("ThisIsAnUnrealEngineModule", 26); // Workaround for tool not liking empty lists
 
 		WriteString("};", 2);
+
+		return true;
+	}
+
+	bool ObjectFile::CreateExportedSymbolsList(Logger& logger, MemoryBlock& memoryBlock, const AllExternalImports& allExternalImports, const AllInternalImports& allInternalImports, const AllExports& allExports, const ExtraExports& extraExports)
+	{
+		// Apple ld64 / ld-prime -exported_symbols_list format: one symbol per line.
+		// Symbol names retain the leading underscore from the Mach-O C ABI.
+		auto WriteString = [&](const char* str, u64 strLen) { memcpy(memoryBlock.Allocate(strLen, 1, TC("")), str, strLen); };
+		auto WriteSymbol = [&](const char* str, u64 strLen)
+			{
+				WriteString(str, strLen);
+				WriteString("\n", 1);
+			};
+
+		bool symbolAdded = false;
+
+		for (auto& imp : allExternalImports)
+		{
+			StringKey impKey = ToStringKeyRaw(imp.c_str(), imp.size());
+			auto findIt = allExports.find(impKey);
+			if (findIt == allExports.end())
+				continue;
+			WriteSymbol(imp.c_str(), imp.size());
+			symbolAdded = true;
+		}
+
+		for (auto& symbol : extraExports)
+		{
+			WriteSymbol(symbol.c_str(), symbol.size());
+			symbolAdded = true;
+		}
+
+		if (!symbolAdded)
+			WriteSymbol("_ThisIsAnUnrealEngineModule", 27); // ld64 warns (not errors) on a missing symbol; keeps an empty list legal
 
 		return true;
 	}

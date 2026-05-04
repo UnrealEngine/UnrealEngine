@@ -29,6 +29,7 @@ namespace uba
 		ObjectFileType_Coff,
 		ObjectFileType_Elf,
 		ObjectFileType_LLVMIR,
+		ObjectFileType_MachO,
 	};
 
 	enum ObjectFileParseMode : u8
@@ -68,6 +69,7 @@ namespace uba
 
 		static bool CreateVersionScript(Logger& logger, MemoryBlock& memoryBlock, const AllExternalImports& allExternalImports, const AllInternalImports& allInternalImports, const AllExports& allExports, const ExtraExports& extraExports, bool includeExportsInFile, bool isDynList);
 		static bool CreateEmdFile(Logger& logger, MemoryBlock& memoryBlock, const StringView& moduleName, const AllExternalImports& allExternalImports, const AllInternalImports& allInternalImports, const AllExports& allExports, bool includeExportsInFile);
+		static bool CreateExportedSymbolsList(Logger& logger, MemoryBlock& memoryBlock, const AllExternalImports& allExternalImports, const AllInternalImports& allInternalImports, const AllExports& allExports, const ExtraExports& extraExports);
 
 		FileAccessor* m_file = nullptr;
 		u8* m_data = nullptr;

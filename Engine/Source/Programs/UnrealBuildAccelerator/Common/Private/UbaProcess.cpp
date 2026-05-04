@@ -761,8 +761,12 @@ namespace uba
 			else
 			{
 				if (m_startInfo.writeOutputFilesOnFail || m_startInfo.rules->IsExitCodeSuccess(m_nativeProcessExitCode))
+				{
+					if (!m_parentProcess && m_extractExports)
+						m_session.ExtractSymbolsForProcessTree(*this);
 					if (!WriteFilesToDisk())
 						exitCode = UBA_EXIT_CODE(1);
+				}
 			}
 
 			u64 childMaxPeakMemory = 0;

@@ -2244,6 +2244,9 @@ namespace uba
 
 						if (exitCode == 0 || startInfo.writeOutputFilesOnFail)
 						{
+							if (!process.m_parentProcess && process.m_extractExports)
+								session.ExtractSymbolsForProcessTree(process);
+
 							// Should we decrease weight before or after sending files?
 							//decreaseWeight.Execute();
 							bool success = session.SendFileSystemOperations(process);

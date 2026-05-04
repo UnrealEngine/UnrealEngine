@@ -222,7 +222,8 @@ namespace uba
 		void PushTempDirectory(u32 id);
 		void ClearTempDirectory(u32 id);
 
-		bool ExtractSymbolsFromObjectFile(ProcessImpl& process, const CloseFileMessage& msg, const tchar* fileName, u64 fileSize);
+		bool ExtractSymbolsFromObjectFile(ProcessImpl& process, const tchar* fileName, const tchar* backedName, u64 fileSize, SharedMemoryHandle memoryHandle, u32 attributes);
+		bool ExtractSymbolsForProcessTree(ProcessImpl& rootProcess);
 		bool DevirtualizeDepsFile(RootsHandle rootsHandle, MemoryBlock& destData, const void* sourceData, u64 sourceSize, bool escapeSpaces, const tchar* hint);
 
 		#if PLATFORM_LINUX

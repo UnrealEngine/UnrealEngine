@@ -3049,10 +3049,6 @@ namespace uba
 				fileSize = writtenFile.memoryWritten;
 				lastWriteTime = writtenFile.lastWriteTime;
 			}
-
-			if ((msg.process.m_extractExports || m_extractObjFilesSymbols) && rules.ShouldExtractSymbols(name))
-				if (!ExtractSymbolsFromObjectFile(msg.process, msg, name.data, fileSize))
-					return false;
 		}
 
 		UBA_ASSERT(fileSize != InvalidValue);
@@ -3870,24 +3866,29 @@ namespace uba
 		DeleteAllFiles(m_logger, temp.data, false);
 	}
 
-	bool Session::ExtractSymbolsFromObjectFile(ProcessImpl& process, const CloseFileMessage& msg, const tchar* fileName, u64 fileSize)
+	bool Session::ExtractSymbolsFromObjectFile(ProcessImpl& process, const tchar* fileName, const tchar* backedName, u64 fileSize, SharedMemoryHandle memoryHandle, u32 attributes)
 	{
+		// fileName is the logical (host-format) path that the host overlay knows; backedName is the
+		// actual on-disk path (may differ on remote agents where the host path doesn't exist locally).
+		// Use backedName for any FileAccessor I/O, but use fileName for keys / overlay registration.
+		const tchar* readName = (backedName && *backedName) ? backedName : fileName;
+
 		u8* mem = nullptr;
-		
-		auto memClose = MakeGuard([&]() { if (msg.memoryHandle.IsValid()) m_sharedMemory.UnmapView(msg.memoryHandle, mem); });
 
-		FileAccessor objFile(m_logger, fileName);
+		auto memClose = MakeGuard([&]() { if (memoryHandle.IsValid()) m_sharedMemory.UnmapView(memoryHandle, mem); });
 
-		if (msg.memoryHandle.IsValid())
+		FileAccessor objFile(m_logger, readName);
+
+		if (memoryHandle.IsValid())
 		{
 			if (!fileSize)
 				return true;
-			mem = m_sharedMemory.MapView(msg.memoryHandle, fileName);
+			mem = m_sharedMemory.MapView(memoryHandle, fileName);
 		}
 		else
 		{
 			#if PLATFORM_WINDOWS
-			return m_logger.Error(TC("Can't extract symbols from obj file that is written directly to disk (%s writing %s)"), msg.process.m_startInfo.application, fileName);
+			return m_logger.Error(TC("Can't extract symbols from obj file that is written directly to disk (%s writing %s)"), process.m_startInfo.application, fileName);
 			#else
 			if (!objFile.OpenMemoryRead())
 				return false;
@@ -3907,6 +3908,22 @@ namespace uba
 		UBA_ASSERT(lastDot);
 		StringBuffer<> exportsFile;
 		exportsFile.Append(fileName, lastDot - fileName).Append(TCV(".exi"));
+
+		// Backed (on-disk) path mirrors the .o → .exi extension swap. On local where backedName == fileName
+		// this is identical to exportsFile; on remote it lands in the agent's actual disk location and is what
+		// SendFile reads from when shipping the .exi back to the host.
+		StringBuffer<> exportsBackedFile;
+		if (backedName && *backedName)
+		{
+			if (const tchar* lastDotBacked = TStrrchr(backedName, '.'))
+				exportsBackedFile.Append(backedName, lastDotBacked - backedName).Append(TCV(".exi"));
+			else
+				exportsBackedFile.Append(backedName).Append(TCV(".exi"));
+		}
+		else
+		{
+			exportsBackedFile.Append(exportsFile);
+		}
 
 		bool verbose = false;
 		#if UBA_DEBUG
@@ -3939,7 +3956,7 @@ namespace uba
 		}
 		else
 		{
-			FileAccessor destFile(m_logger, exportsFile.data);
+			FileAccessor destFile(m_logger, exportsBackedFile.data);
 			if (!destFile.CreateWrite(false, DefaultAttributes(), memoryBlock.writtenSize))
 				return false;
 			if (!destFile.Write(memoryBlock.memory, memoryBlock.writtenSize))
@@ -3950,18 +3967,37 @@ namespace uba
 				return false;
 		}
 
-		auto insres = msg.process.m_shared.writtenFiles.try_emplace(symFileKey);
+		auto insres = process.m_shared.writtenFiles.try_emplace(symFileKey);
 		WrittenFile& writtenFile = insres.first->second;
 
-		UBA_ASSERT(!writtenFile.ownerId || writtenFile.ownerId == msg.process.m_id);
+		UBA_ASSERT(!writtenFile.ownerId || writtenFile.ownerId == process.m_id);
 		writtenFile.key = symFileKey;
-		writtenFile.ownerId = msg.process.m_id;
-		writtenFile.attributes = msg.attributes;
+		writtenFile.ownerId = process.m_id;
+		writtenFile.attributes = attributes;
 		writtenFile.memoryHandle = symHandle;
 		writtenFile.memoryWritten = memoryBlock.writtenSize;
 		writtenFile.lastWriteTime = lastWriteTime;
 		writtenFile.name = exportsFile.data;
+		writtenFile.backedName = exportsBackedFile.data;
 
+		return true;
+	}
+
+	bool Session::ExtractSymbolsForProcessTree(ProcessImpl& rootProcess)
+	{
+		auto& rules = *rootProcess.m_startInfo.rules;
+
+		SCOPED_FUTEX(rootProcess.m_shared.writtenFilesLock, lock);
+		for (auto& kv : rootProcess.m_shared.writtenFiles)
+		{
+			const WrittenFile& wf = kv.second;
+			if (wf.name.empty())
+				continue;
+			if (!rules.ShouldExtractSymbols(StringView(wf.name)))
+				continue;
+			if (!ExtractSymbolsFromObjectFile(rootProcess, wf.name.c_str(), wf.backedName.c_str(), wf.memoryWritten, wf.memoryHandle, wf.attributes ? wf.attributes : DefaultAttributes()))
+				return false;
+		}
 		return true;
 	}
 
