@@ -1650,10 +1650,16 @@ void UWaterBodyComponent::OnPostRegisterAllComponents()
 		}
 	}
 
-	UWaterBodyInfoMeshComponent* WaterInfoMeshComponent = GetWaterInfoMeshComponent();
-	const bool bHasConservativeRasterMesh = IsValid(WaterInfoMeshComponent) && WaterInfoMeshComponent->bIsConservativeRasterCompatible;
-	const bool bShouldHaveConservativeRastermesh = CVarWaterBodyBuildConservativeRasterizationMesh.GetValueOnGameThread() != 0;
-	if (AffectsWaterInfo() && ((bHasConservativeRasterMesh != bShouldHaveConservativeRastermesh) || GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::WaterBodyStaticMeshFixup))
+	
+	bool bIsConservativeRasterMeshInvalid = false;
+	if (UWaterBodyInfoMeshComponent* WaterInfoMeshComponent = GetWaterInfoMeshComponent(); IsValid(WaterInfoMeshComponent) && IsValid(WaterInfoMeshComponent->GetStaticMesh()))
+	{
+		const bool bHasConservativeRasterMesh = WaterInfoMeshComponent->bIsConservativeRasterCompatible;
+		const bool bShouldHaveConservativeRastermesh = CVarWaterBodyBuildConservativeRasterizationMesh.GetValueOnGameThread() != 0;
+		bIsConservativeRasterMeshInvalid = (bHasConservativeRasterMesh != bShouldHaveConservativeRastermesh);
+	}
+
+	if (AffectsWaterInfo() && (bIsConservativeRasterMeshInvalid || GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::WaterBodyStaticMeshFixup))
 	{
 		const IWaterModuleInterface& WaterModule = FModuleManager::GetModuleChecked<IWaterModuleInterface>("Water");
 		if (IWaterEditorServices* WaterEditorServices = WaterModule.GetWaterEditorServices())
