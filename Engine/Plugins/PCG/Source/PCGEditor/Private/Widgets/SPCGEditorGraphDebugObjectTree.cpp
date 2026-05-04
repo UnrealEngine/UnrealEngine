@@ -313,7 +313,9 @@ FString FPCGEditorGraphDebugObjectItem_PCGSource::GetLabel(bool bForSorting) con
 
 	if (PCGGraph.IsValid())
 	{
-		return Source->GetExecutionState().GetDebugName() + FString(TEXT(" - ")) + PCGEditorGraphDebugObjectTree::GetStringFromName(PCGGraph->GetFName(), bForSorting);
+		return Source->GetExecutionState().GetDebugName() +
+			FString(TEXT(" - ")) +
+			(PCGGraph->GetTitleOverride().IsSet() ? PCGGraph->GetTitleOverride().GetValue().ToString() : PCGEditorGraphDebugObjectTree::GetStringFromName(PCGGraph->GetFName(), bForSorting));
 	}
 
 	return FString();
@@ -323,14 +325,9 @@ FString FPCGEditorGraphDebugObjectItem_PCGSubgraph::GetLabel(bool bForSorting) c
 {
 	if (PCGNode.IsValid() && PCGGraph.IsValid())
 	{
-		if (PCGNode->HasAuthoredTitle())
-		{
-			return PCGEditorGraphDebugObjectTree::GetStringFromName(PCGGraph->GetFName(), bForSorting) + FString(TEXT(" - ")) + PCGNode->GetAuthoredTitleLine().ToString();
-		}
-		else
-		{
-			return PCGEditorGraphDebugObjectTree::GetStringFromName(PCGGraph->GetFName(), bForSorting) + FString(TEXT(" - ")) + PCGEditorGraphDebugObjectTree::GetStringFromName(PCGNode->GetFName(), bForSorting);
-		}
+		return (PCGGraph->GetTitleOverride().IsSet() ? PCGGraph->GetTitleOverride().GetValue().ToString() : PCGEditorGraphDebugObjectTree::GetStringFromName(PCGGraph->GetFName(), bForSorting)) +
+			FString(TEXT(" - ")) +
+			(PCGNode->HasAuthoredTitle() ? PCGNode->GetAuthoredTitleLine().ToString() : PCGEditorGraphDebugObjectTree::GetStringFromName(PCGNode->GetFName(), bForSorting));
 	}
 
 	return FString();
