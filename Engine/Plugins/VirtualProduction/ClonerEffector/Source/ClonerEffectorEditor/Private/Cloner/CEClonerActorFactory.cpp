@@ -24,7 +24,7 @@ void UCEClonerActorFactory::PostSpawnActor(UObject* InAsset, AActor* InNewActor)
 	{
 		if (ACEClonerActor* ClonerActor = Cast<ACEClonerActor>(InNewActor))
 		{
-			ClonerActor->SetSpawnDefaultActorAttached();
+			ClonerActor->SpawnDefaultActorAttached();
 
 			if (UCEClonerComponent* ClonerComponent = ClonerActor->GetClonerComponent())
 			{
