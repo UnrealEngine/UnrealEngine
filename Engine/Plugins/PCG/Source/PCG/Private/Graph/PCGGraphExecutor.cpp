@@ -1574,11 +1574,13 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 	EPCGCachingStatus CacheStatus = EPCGCachingStatus::NotInCache;
 	bool bResultAlreadyInCache = false;
 
+	IPCGGraphExecutionSource* ExecutionSource = Task.ExecutionSource.Get();
+
 	// This section requires the lock on the caching results to prevent interaction between different tasks and the GC so we avoid locking if cache is disabled.
-	if(GraphCache.IsEnabled())
+	if(GraphCache.IsEnabled() && (!ExecutionSource || ExecutionSource->GetExecutionState().IsCacheEnabled()))
 	{
 		// Build cache param outside of lock
-		if (Task.Element->BuildCacheParams(&GraphCache, Task.Node, Task.TaskInput, Task.ExecutionSource.Get(), CacheParam))
+		if (Task.Element->BuildCacheParams(&GraphCache, Task.Node, Task.TaskInput, ExecutionSource, CacheParam))
 		{
 			// Check that we have a valid cache param to avoid locking for nothing
 			if (CacheParam.Crc.IsValid())
@@ -1621,7 +1623,7 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 		if (PCGProfilingLog::IsEnabled())
 #endif
 		{
-			if (IPCGGraphExecutionSource* ExecutionSource = Task.ExecutionSource.Get())
+			if (ExecutionSource)
 			{
 				if (Task.StackIndex != INDEX_NONE)
 				{
@@ -1651,7 +1653,7 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 	check(!Task.Context);
 	
 	{
-		Task.Context = Task.Element->Initialize(FPCGInitializeElementParams(&Task.TaskInput, Task.ExecutionSource.Get(), Task.Node));
+		Task.Context = Task.Element->Initialize(FPCGInitializeElementParams(&Task.TaskInput, ExecutionSource, Task.Node));
 		Task.Context->GraphExecutor = this->AsWeak();
 
 		// Skip PostLoad only when not on GameThread

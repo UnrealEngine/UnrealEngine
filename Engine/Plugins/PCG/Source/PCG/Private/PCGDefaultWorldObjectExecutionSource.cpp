@@ -2,11 +2,30 @@
 
 #include "PCGDefaultWorldObjectExecutionSource.h"
 
+#include "HAL/IConsoleManager.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDefaultWorldObjectExecutionSource)
+
+#if WITH_EDITOR
+static TAutoConsoleVariable<bool> CVarLevelAssetGraphsUseTransactions(
+	TEXT("pcg.LevelAsset.UseTransactions"),
+	true,
+	TEXT("Enables the use of transactions in level asset graphs."));
+#endif
+
+FPCGDefaultWorldObjectExecutionState::FPCGDefaultWorldObjectExecutionState()
+{
+#if WITH_EDITOR
+	bUseTransactions = CVarLevelAssetGraphsUseTransactions.GetValueOnAnyThread();
+#endif
+}
 
 FPCGDefaultWorldObjectExecutionState::FPCGDefaultWorldObjectExecutionState(UPCGDefaultWorldObjectExecutionSource* InSource)
 	: FPCGDefaultExecutionState(InSource)
 {
+#if WITH_EDITOR
+	bUseTransactions = CVarLevelAssetGraphsUseTransactions.GetValueOnAnyThread();
+#endif
 }
 
 FString FPCGDefaultWorldObjectExecutionState::GetDebugName() const

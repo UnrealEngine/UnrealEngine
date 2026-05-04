@@ -41,8 +41,8 @@ private:
 class FPCGDefaultWorldObjectExecutionState : public FPCGDefaultExecutionState
 {
 public:
-	FPCGDefaultWorldObjectExecutionState() = default;
-	explicit FPCGDefaultWorldObjectExecutionState(UPCGDefaultWorldObjectExecutionSource* InSource);
+	PCG_API FPCGDefaultWorldObjectExecutionState();
+	explicit PCG_API FPCGDefaultWorldObjectExecutionState(UPCGDefaultWorldObjectExecutionSource* InSource);
 
 	PCG_API virtual FString GetDebugName() const override;
 	PCG_API virtual UWorld* GetWorld() const override;
@@ -50,7 +50,18 @@ public:
 	virtual FPCGManagedResourceContainer* GetManagedResourceContainer() override { return GetTypedSource() ? &GetTypedSource()->ManagedResourceContainer : nullptr; }
 	virtual FTransactionallySafeCriticalSection* GetManagedResourceContainerLock() override { return GetTypedSource() ? &GetTypedSource()->ManagedResourcesLock : nullptr; }
 
+	virtual bool IsCacheEnabled() const override { return false; }
+
+#if WITH_EDITOR
+	virtual bool UseTransactions() const override { return bUseTransactions; }
+#endif // WITH_EDITOR
+
 protected:
 	UPCGDefaultWorldObjectExecutionSource* GetTypedSource() const { return CastChecked<UPCGDefaultWorldObjectExecutionSource>(GetSource()); }
 	UObject* GetWorldObject() const { return GetTypedSource()->GetWorldObject(); }
+
+#if WITH_EDITOR
+private:
+	bool bUseTransactions = true;
+#endif
 };
