@@ -435,6 +435,9 @@ void UTakeRecorderSubsystemImplementation::ClearPendingTake()
 	{
 		LevelSequence->CopyMetaData(BaseSources);
 	}
+
+	WITH_OWNING_SUBSYSTEM(GetOnPendingTakeClearedEvent().Broadcast());
+	WITH_OWNING_SUBSYSTEM(PendingTakeCleared.Broadcast());
 }
 
 UTakePreset* UTakeRecorderSubsystemImplementation::GetPendingTake() const
