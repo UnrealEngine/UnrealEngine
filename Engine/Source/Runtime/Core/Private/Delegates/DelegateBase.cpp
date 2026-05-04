@@ -3,6 +3,7 @@
 #include "Delegates/DelegateBase.h"
 
 #if UE_DELEGATE_CHECK_LIFETIME
+#include "Containers/TransactionallySafeMpscQueue.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Modules/ModuleManager.h"
@@ -16,7 +17,7 @@ struct FMulticastDelegateTrackerData
 {
 	FMulticastRegistrationsPerModule LiveRegistrationsPerModule;
 	FTransactionallySafeCriticalSection LiveRegistrationsPerModuleLock;
-	TMpscQueue<FDelegateHandle> UnregisteredDelegates;
+	TTransactionallySafeMpscQueue<FDelegateHandle> UnregisteredDelegates;
 };
 
 FMulticastDelegateTrackerData& GMulticastDelegateTrackerData()
