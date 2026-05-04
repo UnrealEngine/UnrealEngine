@@ -157,7 +157,7 @@ void UNiagaraNodeOutput::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 				"RemoveDynamicPin",
 				LOCTEXT("RemoveDynamicPin", "Remove pin"),
 				LOCTEXT("RemoveDynamicPinToolTip", "Remove this pin and any connections."),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
 				FUIAction(FExecuteAction::CreateUObject(const_cast<UNiagaraNodeOutput*>(this), &UNiagaraNodeOutput::RemoveOutputPin, const_cast<UEdGraphPin*>(Context->Pin))));
 		}
 	}

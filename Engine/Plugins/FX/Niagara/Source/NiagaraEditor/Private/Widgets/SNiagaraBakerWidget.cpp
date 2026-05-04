@@ -571,7 +571,7 @@ TSharedRef<SWidget> SNiagaraBakerWidget::MakeCameraModeMenu()
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("AddBookmark", "Add Bookmark"),
 			FText::GetEmpty(),
-			FSlateIcon(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.Bookmark.Outline"),
 			FUIAction(
 				FExecuteAction::CreateSP(ViewModel, &FNiagaraBakerViewModel::AddCameraBookmark)
 			)
@@ -582,7 +582,7 @@ TSharedRef<SWidget> SNiagaraBakerWidget::MakeCameraModeMenu()
 			MenuBuilder.AddMenuEntry(
 				FText::Format(LOCTEXT("RemoveBookmarkFormat", "Remove Bookmark '{0}'"), ViewModel->GetCameraSettingsText(BakerSettings->CurrentCameraIndex)),
 				FText::GetEmpty(),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.Bookmark"),
 				FUIAction(
 					FExecuteAction::CreateSP(ViewModel, &FNiagaraBakerViewModel::RemoveCameraBookmark, BakerSettings->CurrentCameraIndex)
 				)
