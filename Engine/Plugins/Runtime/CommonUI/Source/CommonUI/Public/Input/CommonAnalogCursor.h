@@ -4,6 +4,7 @@
 
 #include "Engine/EngineBaseTypes.h"
 #include "Framework/Application/AnalogCursor.h"
+#include "Input/CommonAnalogCursorTypes.h"
 #include "InputCoreTypes.h"
 #include "Input/Events.h"
 #include "Rendering/SlateRenderTransform.h"
@@ -130,6 +131,7 @@ private:
 	UE_API void HandleOnEnableVirtualPointerChanged(IConsoleVariable* ConsoleVariable);
 	UE_API void UpdateInputPreProcessor();
 	UE_API TObjectPtr<UUserWidget> GetOrLoadDefaultVirtualPointer();
+	UE_API void UpdateVirtualPointerVisualState();
 
 	/** The current set of pointer buttons being used as keys. */
 	TSet<FKey> PointerButtonDownKeys;
@@ -145,6 +147,9 @@ private:
 	float TimeUntilScrollUpdate = 0.f;
 
 	bool bShowVirtualPointer = false;
+	ECursorVisualState CurrentVirtualPointerVisualState = ECursorVisualState::Default;
+	bool bVirtualAcceptDown = false;
+	bool bVirtualAcceptHeld = false;
 	
 #if !UE_BUILD_SHIPPING
 	enum EShoulderButtonFlags
