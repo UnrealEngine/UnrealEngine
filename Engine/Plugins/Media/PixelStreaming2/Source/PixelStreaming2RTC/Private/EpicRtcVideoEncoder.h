@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AVConstants.h"
+#include "Containers/Utf8String.h"
 #include "EpicRtcContainers.h"
 #include "HAL/PlatformFileManager.h"
 #include "IPixelCaptureOutputFrame.h"
@@ -43,6 +44,7 @@ namespace UE::PixelStreaming2
 		TRefCountPtr<EpicRtcVideoCodecInfoInterface>			CodecInfo;
 		TRefCountPtr<FEpicRtcPixelFormatArray>					PreferredPixelFormats;
 		TRefCountPtr<FEpicRtcVideoResolutionBitrateLimitsArray> ResolutionBitrateLimits;
+		FUtf8String												Name;
 
 		TOptional<uint32_t> EpicRtcTargetBitrates[Video::MaxSpatialLayers][Video::MaxTemporalStreams];
 		TOptional<double>	EpicRtcTargetFramerate;

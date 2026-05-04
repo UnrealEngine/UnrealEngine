@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Utf8String.h"
 #include "IPixelStreaming2Stats.h"
 #include "Video/Decoders/Configs/VideoDecoderConfigAV1.h"
 #include "Video/Decoders/Configs/VideoDecoderConfigH264.h"
@@ -40,6 +41,7 @@ namespace UE::PixelStreaming2
 		TRefCountPtr<EpicRtcVideoDecoderCallbackInterface> VideoDecoderCallback;
 		TRefCountPtr<EpicRtcVideoCodecInfoInterface>	   CodecInfo;
 		uint16_t										   FrameCount;
+		FUtf8String										   Name;
 
 		// clang-format off
 		using DecoderResourceType = typename std::conditional<std::is_same_v<TVideoResource, FVideoResourceRHI>, FResolvableVideoResourceRHI, 
