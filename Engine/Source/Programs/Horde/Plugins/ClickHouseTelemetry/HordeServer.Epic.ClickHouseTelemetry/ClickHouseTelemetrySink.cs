@@ -562,13 +562,16 @@ namespace HordeServer.ClickHouseTelemetry
 
 		async Task EnsureTableExistsFromSchemaAsync(ITelemetrySchema schema, CancellationToken cancellationToken)
 		{
-			if (_connection == null || schema.SchemaName == null)
+			if (_connection == null)
 			{
 				return;
 			}
 
-			string quotedTableName = _tableNameFormatter.FormatTableName(schema.SchemaName, schema.TableName);
-			string databaseName = schema.SchemaName;
+			// Admin-authored schemas leave SchemaName null on purpose (the field is optional
+			// in the authoring form). Fall back to the configured default database so those
+			// tables land somewhere sensible instead of being silently skipped.
+			string databaseName = schema.SchemaName ?? _globalConfig.CurrentValue.DefaultDatabaseName;
+			string quotedTableName = _tableNameFormatter.FormatTableName(databaseName, schema.TableName);
 
 			await EnsureDatabaseExistsInternalAsync(databaseName, cancellationToken);
 
@@ -607,8 +610,9 @@ namespace HordeServer.ClickHouseTelemetry
 			}
 
 			List<string> columnList = allColumns.ToList();
-			// Format the table name using the database-specific formatter
-			string destinationTable = _tableNameFormatter.FormatTableName(schemaName, tableName);
+			
+			string effectiveSchemaName = schemaName ?? _globalConfig.CurrentValue.DefaultDatabaseName;
+			string destinationTable = _tableNameFormatter.FormatTableName(effectiveSchemaName, tableName);
 
 			// Query the table to get actual column names
 			List<string> tableColumns = await GetTableColumnsAsync(destinationTable, cancellationToken);
