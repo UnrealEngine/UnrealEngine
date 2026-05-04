@@ -17,11 +17,13 @@ namespace UnrealBuildTool.Rules
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
+					"AssetDefinition",
 					"BlackmagicMedia",
 					"BlackmagicMediaOutput",
 					"Engine",
 					"MediaAssets",
 					"MediaIOEditor",
+					"MediaPlayerEditor",
 					"Projects",
 					"SlateCore",
 				});

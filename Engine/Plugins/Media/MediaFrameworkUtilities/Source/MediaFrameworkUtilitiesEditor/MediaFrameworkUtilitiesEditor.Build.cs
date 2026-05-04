@@ -16,6 +16,7 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"ApplicationCore",
+					"AssetDefinition",
 					"AssetRegistry",
 					"AssetTools",
 					"ClassViewer",
@@ -36,6 +37,7 @@ namespace UnrealBuildTool.Rules
 					"MediaAssets",
 					"MediaFrameworkUtilities",
 					"MediaIOCore",
+					"MediaIOEditor",
                     "MediaPlayerEditor",
                     "MediaProfile",
                     "MediaProfileEditor",

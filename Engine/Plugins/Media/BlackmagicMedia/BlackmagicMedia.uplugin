@@ -61,6 +61,10 @@
 		{
 			"Name": "MediaIOFramework",
 			"Enabled": true
+		},
+		{
+			"Name": "MediaPlayerEditor",
+			"Enabled": true
 		}
 	]
 }

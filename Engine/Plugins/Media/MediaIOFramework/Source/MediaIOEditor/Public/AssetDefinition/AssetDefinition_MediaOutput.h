@@ -2,17 +2,20 @@
 
 #pragma once
 #include "AssetDefinitionDefault.h"
-#include "MediaOutput.h"
 #include "AssetDefinition_MediaOutput.generated.h"
 
-UCLASS(Abstract)
+#define UE_API MEDIAIOEDITOR_API
+
+UCLASS(MinimalAPI, Abstract)
 class UAssetDefinition_MediaOutput : public UAssetDefinitionDefault
 {
 	GENERATED_BODY()
 public:
 	// UAssetDefinition Begin
-	virtual FLinearColor GetAssetColor() const override { return FColor::White; }
-	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UMediaOutput::StaticClass(); }
-	virtual bool CanImport() const override { return false; }
+	UE_API virtual FLinearColor GetAssetColor() const override;
+	UE_API virtual TSoftClassPtr<UObject> GetAssetClass() const override;
+	UE_API virtual bool CanImport() const override;
 	// UAssetDefinition End
 };
+
+#undef UE_API

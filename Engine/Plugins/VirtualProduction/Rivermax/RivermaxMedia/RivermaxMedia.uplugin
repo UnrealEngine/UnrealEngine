@@ -21,6 +21,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "MediaPlayerEditor",
+			"Enabled": true
+		},
+		{
 			"Name": "nDisplayModularFeatures",
 			"Enabled": true
 		},
