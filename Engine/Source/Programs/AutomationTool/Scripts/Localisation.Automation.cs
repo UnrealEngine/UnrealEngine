@@ -12,6 +12,7 @@ using EpicGames.Core;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
+using System.IO.Enumeration;
 
 
 
@@ -372,6 +373,39 @@ class Localize : BuildCommand
 		Logger.LogInformation("Localize command finished in {Arg0} seconds", RunDuration / 1000);
 	}
 
+	private void ParseIncludeExcludePlugins(in String Parameter, ref List<String> ParseResult)
+	{
+		var ParameterStr = ParseParamValue(Parameter);
+		if (!string.IsNullOrEmpty(ParameterStr))
+		{
+			//first we extract all plugin name that do not contains wild card
+			List<string> WildCharIncludes = new List<string>();
+			foreach (var PluginName in ParameterStr.Split(','))
+			{
+				if (PluginName.Contains("*") || PluginName.Contains("&"))
+				{
+					WildCharIncludes.Add(PluginName.Trim());
+				}
+				else
+				{
+					ParseResult.Add(PluginName.Trim());
+				}
+			}
+			//then we extract all plugin name that correspond to a  wild card include
+			if (WildCharIncludes.Count() > 0)
+			{
+				var PluginsRootDirectory = new DirectoryReference(CombinePaths(UEProjectRoot, UEProjectDirectory));
+				IReadOnlyList<PluginInfo> AllPlugins = Plugins.ReadPluginsFromDirectory(PluginsRootDirectory, "Plugins", UEProjectName.Length == 0 ? PluginType.Engine : PluginType.Project);
+				foreach (var PluginInfo in AllPlugins)
+				{
+					if (WildCharIncludes.Exists(x => FileSystemName.MatchesSimpleExpression(x, PluginInfo.Name)))
+					{
+						ParseResult.Add(PluginInfo.Name);
+					}
+				}
+			}
+		}
+	}
 	private bool ParseCommandLine()
 	{
 		UEProjectRoot = ParseParamValue("UEProjectRoot", Default: CmdEnv.LocalRoot);
@@ -421,6 +455,13 @@ class Localize : BuildCommand
 		bShouldEnableIncludedPlugins = ParseParam("EnableIncludedPlugins");
 
 		string PluginsRootPath = CombinePaths(UEProjectRoot, UEProjectDirectory);
+
+		//First we gather the plugin from the command and extract the wild char plugin
+		if (bShouldGatherPlugins)
+		{
+			ParseIncludeExcludePlugins("IncludePlugins", ref IncludePlugins);
+		}
+
 		string IncludePluginsUnderDirectoryStr = ParseParamValue("IncludePluginsDirectory");
 		if (!string.IsNullOrEmpty(IncludePluginsUnderDirectoryStr))
 		{
@@ -444,23 +485,7 @@ class Localize : BuildCommand
 
 		if (bShouldGatherPlugins)
 		{
-			var IncludePluginsStr = ParseParamValue("IncludePlugins");
-			if (!string.IsNullOrEmpty(IncludePluginsStr))
-			{
-				foreach (var PluginName in IncludePluginsStr.Split(','))
-				{
-					IncludePlugins.Add(PluginName.Trim());
-				}
-			}
-
-			var ExcludePluginsStr = ParseParamValue("ExcludePlugins");
-			if (ExcludePluginsStr != null)
-			{
-				foreach (var PluginName in ExcludePluginsStr.Split(','))
-				{
-					ExcludePlugins.Add(PluginName.Trim());
-				}
-			}
+			ParseIncludeExcludePlugins("ExcludePlugins", ref ExcludePlugins);
 		}
 
 		bShouldGatherPlatforms = ParseParam("IncludePlatforms");
