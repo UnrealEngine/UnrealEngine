@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Settings/LevelEditorPlaySettings.h"
+#include "Templates/SubclassOf.h"
 
 #include "ToolsetRegistry/ToolsetImage.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
@@ -65,6 +66,97 @@ struct FPIESessionOptions
 	float WarmupSeconds = 2.f;
 };
 
+/**
+ * One labeled actor in an annotated viewport capture.
+ *
+ * Name is the canonical object name (unique within the level and stable across captures);
+ * Label is the human-readable text drawn on the image (actor label + position).
+ * Use Name when referring back to a specific actor, Label for display.
+ */
+USTRUCT(BlueprintType)
+struct FAnnotatedViewportLabel
+{
+	GENERATED_BODY()
+
+	/** Canonical, level-unique name of the actor (AActor::GetName). Use this to reference the actor later. */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	FString Name;
+
+	/** Display label that was drawn on the image (actor label + position in meters). Not guaranteed unique. */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	FString Label;
+
+	/** Class of the actor. */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	TSubclassOf<AActor> Class;
+
+	/** Screen-space pixel position of the actor origin in the returned image. */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	FIntPoint ScreenPosition = FIntPoint(0, 0);
+
+	/** World-space location of the actor origin (cm). */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	FVector WorldLocation = FVector::ZeroVector;
+
+	/** Distance from the camera to the actor origin (cm). */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	float DistanceCm = 0.f;
+};
+
+/** Grid parameters echoed back from an annotated viewport capture for round-tripping / reporting. */
+USTRUCT(BlueprintType)
+struct FAnnotatedViewportGrid
+{
+	GENERATED_BODY()
+
+	/** World-space distance between grid lines (cm). Zero if the grid was disabled. */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	float SpacingCm = 0.f;
+
+	/** How far the grid extends from the origin in each axis (cm). */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	float ExtentCm = 0.f;
+
+	/** Height of the ground-plane grid in world space. */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	float Height = 0.f;
+};
+
+/**
+ * A screenshot of the level viewport with a projected world-space grid and
+ * per-actor labels overlaid, plus structured metadata describing the camera
+ * and the labeled actors.
+ */
+USTRUCT(BlueprintType)
+struct FAnnotatedViewportCapture
+{
+	GENERATED_BODY()
+
+	/** The annotated screenshot (PNG encoded as base64). Empty on failure. Pixel dimensions are available via FToolsetImage. */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	FToolsetImage Image;
+
+	/** Level viewport camera location (world space, cm). */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	FVector CameraLocation = FVector::ZeroVector;
+
+	/** Level viewport camera rotation (world space). */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	FRotator CameraRotation = FRotator::ZeroRotator;
+
+	/** Level viewport camera field of view, in degrees. */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	float CameraFOV = 0.f;
+
+	/** Grid parameters used for the annotation. SpacingCm is zero when the grid was disabled. */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	FAnnotatedViewportGrid Grid;
+
+	/** One entry per labeled actor in the image. Capped for legibility — see CaptureAnnotatedViewport docs. */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	TArray<FAnnotatedViewportLabel> LabeledActors;
+};
+
 /// Tools for querying and modifying Unreal Editor state: console variables, asset imaging,
 /// actor and asset selection, viewport camera, content browser navigation, and Play-In-Editor
 /// session control.
@@ -101,6 +193,33 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable))
 	static FToolsetImage CaptureEditorImage();
+
+	/*
+	 * Captures the level viewport and overlays a projected 3D world-space grid plus
+	 * name + position labels on visible actors. The grid is drawn at a configurable
+	 * ground-plane Z and projected through the camera, with coordinate numbers at
+	 * intersections (shown in meters). Each labeled actor gets a crosshair at its
+	 * projected screen position with a leader-line callout placed to avoid overlap.
+	 *
+	 * Gives a vision-capable agent spatial awareness: it can reference grid
+	 * coordinates to direct placement and identify scene contents by label.
+	 *
+	 * @param GridSpacing World-space distance between grid lines (cm). Default 500 (5 m). Pass 0 to disable the grid overlay entirely.
+	 * @param GridExtent How far the grid extends from the origin in each axis (cm). Default 5000 (50 m).
+	 * @param GridHeight Height of the ground-plane grid in world space. Default 0.
+	 * @param MaxLabelDistance Maximum distance (cm) for labeling actors and grid coordinates. Default 5000 (50 m). Pass 0 to disable actor labels entirely.
+	 * @param ClassFilter If non-null, only actors of this class (or a subclass) are labeled. Default null — label everything.
+	 * @param MaxLabels Maximum number of actor labels to draw. Nearest-to-camera wins. Don't draw too many or the image becomes incoherent.
+	 * @return The annotated image plus structured metadata about the camera, grid, and labeled actors.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "EditorAppToolset")
+	static FAnnotatedViewportCapture CaptureAnnotatedViewport(
+		float GridSpacing = 500.f,
+		float GridExtent = 5000.f,
+		float GridHeight = 0.f,
+		float MaxLabelDistance = 5000.f,
+		TSubclassOf<AActor> ClassFilter = nullptr,
+		int32 MaxLabels = 12);
 
 	/*
 	 * Gets the currently selected actors in the level editor.
