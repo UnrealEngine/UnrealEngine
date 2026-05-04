@@ -147,10 +147,12 @@ public:
 	UPROPERTY()
 	bool bToolHasSelection = false;
 
-	UPROPERTY(EditAnywhere, Category = Attribute)
+	/** The mode of action for the brush. */
+	UPROPERTY(EditAnywhere, Category = Attribute, meta=(DisplayName="Action"))
 	EBrushActionMode BrushAction = EBrushActionMode::Paint;
 
-	UPROPERTY(EditAnywhere, Category = Attribute, meta=(UIMin=0.0, UIMax=1.0, ModelingQuickEdit, ModelingQuickSettings=150))
+	/** The target value that the brush will accumulate towards. */
+	UPROPERTY(EditAnywhere, Category = Attribute, meta=(UIMin=0.0, UIMax=1.0, DisplayName="Value", ModelingQuickEdit, ModelingQuickSettings=150))
 	float BrushValue = 1.0f;
 };
 
