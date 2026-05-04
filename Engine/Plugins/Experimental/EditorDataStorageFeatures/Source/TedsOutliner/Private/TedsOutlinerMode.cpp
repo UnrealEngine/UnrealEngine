@@ -191,18 +191,21 @@ void FTedsOutlinerMode::OnSelectionChanged(ESelectInfo::Type SelectionType)
 	TWeakObjectPtr<UTypedElementSelectionSet> WeakSelectionSet = TedsOutlinerImpl->GetSelectionSet();
 	DataStorage::ICoreProvider* Storage = TedsOutlinerImpl->GetStorage();
 
-	// Snapshot the current visual selection before SetSelection clears it.
-	// This lets rows without a typed element handle (no TEDS selection authority) preserve
-	// their selection state, mirroring the old outliner's approach of only touching items
-	// it knows about.
-	TSet<TWeakPtr<ISceneOutlinerTreeItem>> PreviouslySelectedItems;
+	// Snapshot the current visual selection of rows without TypedElementHandles before SetSelection clears it.
+	// (while it won't perform an action, it will persist its selection visually)
+	FRowHandleArray PreviouslySelectedItems;
+	for (const FSceneOutlinerTreeItemPtr& TreeItem: SceneOutliner->GetSelectedItems())
 	{
-		const FSceneOutlinerItemSelection CurrentSelection = SceneOutliner->GetSelection();
-		for (const TWeakPtr<ISceneOutlinerTreeItem>& Item : CurrentSelection.SelectedItems)
+		if(const FTedsOutlinerTreeItem* TedsItem = TreeItem->CastTo<FTedsOutlinerTreeItem>())
 		{
-			PreviouslySelectedItems.Add(Item);
+			const RowHandle ItemRow = TedsItem->GetRowHandle();
+			if (!Storage->HasColumns<DataStorage::Compatibility::FTypedElementColumn>(ItemRow))
+			{
+				PreviouslySelectedItems.Add(ItemRow);
+			}
 		}
 	}
+	PreviouslySelectedItems.Sort();
 
 	// The selection in TEDS was changed, update the outliner to respond
 	SceneOutliner->SetSelection([WeakSelectionSet, Storage, &PreviouslySelectedItems](ISceneOutlinerTreeItem& InItem) -> bool
@@ -228,10 +231,8 @@ void FTedsOutlinerMode::OnSelectionChanged(ESelectInfo::Type SelectionType)
 				return SelectionSet->IsElementSelected(ElementHandle, FTypedElementIsSelectedOptions());
 			}
 
-			// No typed element handle — preserve the current visual selection state.
-			// The old outliner achieves this by only touching items it has authority over;
-			// we replicate that by restoring whatever was selected before SetSelection clears.
-			return PreviouslySelectedItems.Contains(InItem.AsShared());
+			// Most items should have a Typed Element Handle, with a few exceptions (ex: UWorlds, ULevels)
+			return PreviouslySelectedItems.Contains(RowHandle);
 		}
 		return false;
 	});
