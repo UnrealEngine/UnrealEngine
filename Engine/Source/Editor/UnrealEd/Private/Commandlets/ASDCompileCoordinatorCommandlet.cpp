@@ -2,14 +2,19 @@
 
 #include "Commandlets/ASDCompileCoordinatorCommandlet.h"
 
-#include "ASDCompileJobList.h"
-#include "DistributedBuildControllerInterface.h"
-#include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+
+#define ENABLE_ASD_COMPILE_COORDINATOR_COMMANDLET (PLATFORM_WINDOWS)
+
+#if ENABLE_ASD_COMPILE_COORDINATOR_COMMANDLET
+#include "ASDCompileJobList.h"
+#include "DistributedBuildControllerInterface.h"
+#include "Features/IModularFeatures.h"
+#endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogASDCompileCoordinator, Log, All);
 
@@ -23,6 +28,8 @@ UASDCompileCoordinatorCommandlet::UASDCompileCoordinatorCommandlet(const FObject
 	ShowErrorCount = true;
 	ShowProgress = true;
 }
+
+#if ENABLE_ASD_COMPILE_COORDINATOR_COMMANDLET
 
 static IDistributedBuildController* FindController()
 {
@@ -44,8 +51,11 @@ static IDistributedBuildController* FindController()
 	return nullptr;
 }
 
+#endif // ENABLE_ASD_COMPILE_COORDINATOR_COMMANDLET
+
 int32 UASDCompileCoordinatorCommandlet::Main(const FString& Params)
 {
+#if ENABLE_ASD_COMPILE_COORDINATOR_COMMANDLET
 	using namespace ASDCore;
 
 	// Parse commandlet arguments.
@@ -263,4 +273,9 @@ int32 UASDCompileCoordinatorCommandlet::Main(const FString& Params)
 
 	UE_LOG(LogASDCompileCoordinator, Display, TEXT("=== Summary: %d succeeded, %d failed ==="), NumSucceeded, NumFailed);
 	return NumFailed > 0 ? 1 : 0;
+#else // ENABLE_ASD_COMPILE_COORDINATOR_COMMANDLET
+	UE_LOG(LogASDCompileCoordinator, Error,
+		TEXT("ASDCompileCoordinator commandlet is only supported on Windows."));
+	return 1;
+#endif // ENABLE_ASD_COMPILE_COORDINATOR_COMMANDLET
 }

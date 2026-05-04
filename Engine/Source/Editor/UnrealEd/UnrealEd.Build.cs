@@ -106,7 +106,6 @@ public class UnrealEd : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"ASDCore",
 				"AutoRTFM",
 				"ImageCore",
 				"AssetRegistry",
@@ -343,6 +342,7 @@ public class UnrealEd : ModuleRules
 
 			PrivateDependencyModuleNames.Add("WindowsPlatformFeatures");
 			PrivateDependencyModuleNames.Add("GameplayMediaEncoder");
+			PrivateDependencyModuleNames.Add("ASDCore");
 
 			AddEngineThirdPartyPrivateStaticDependencies(Target,
 				"UEOgg",
