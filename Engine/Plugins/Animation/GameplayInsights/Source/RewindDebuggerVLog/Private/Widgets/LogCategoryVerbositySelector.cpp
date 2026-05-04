@@ -674,6 +674,16 @@ void SLogCategoryFilter::RefreshCategoryList()
 			AllCategories.Insert(MakeShareable(new FLogCategoryVerbosity{ LogCategory, UnknownVerbosity }), InsertIndex + 1);
 		};
 
+	// Seed from settings first so categories the user previously configured (and adjusted display verbosity for)
+	// appear in the list even when the analysis session has not yet observed them this run
+	// - e.g. before recording starts, or for categories that only fire at specific in-game events.
+	// The analysis session pass below will then add any additional categories discovered in the trace, deduplicated by InsertFunc.
+	const URewindDebuggerVLogSettings& Settings = URewindDebuggerVLogSettings::Get();
+	for (const TPair<FName, uint8>& Pair : Settings.DisplayCategoryVerbosities)
+	{
+		InsertFunc(Pair.Key);
+	}
+
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	if (const TraceServices::IAnalysisSession* Session = RewindDebugger ? RewindDebugger->GetAnalysisSession() : nullptr)
 	{
