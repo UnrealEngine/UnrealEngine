@@ -509,7 +509,7 @@ protected:
 public:
 
 	// The action that must be triggering for this trigger's action to trigger
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Trigger Settings", meta = (DisplayThumbnail = "false"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trigger Settings", meta = (DisplayThumbnail = "false"))
 	TObjectPtr<const UInputAction> ChordAction = nullptr;
 };
 
