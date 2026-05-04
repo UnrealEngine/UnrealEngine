@@ -305,6 +305,10 @@ protected:
 
 	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 	
+	// Should be overriden by subclasses so that settings are not shared across
+	// this tool and subclasses.
+	UE_API virtual FString GetPropertyCacheIdentifier() const;
+	
 
 protected:
 	UPROPERTY()
