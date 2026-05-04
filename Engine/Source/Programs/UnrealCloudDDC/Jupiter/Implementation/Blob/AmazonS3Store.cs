@@ -360,7 +360,20 @@ namespace Jupiter.Implementation
 
 		public async IAsyncEnumerable<(KeyspaceId keyspace, string prefix)> EnumeratePrefixesAsync(TableType typeName, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
-			if (!_settings.SiteBucketsPerStoragePool.TryGetValue(_jupiterSettings.CurrentSite, out Dictionary<string, string>? bucketsPerStoragePool))
+			bool bucketsFound = false;
+			List<KeyValuePair<string, string>> bucketsPerStoragePool = new List<KeyValuePair<string, string>>();
+
+			foreach (KeyValuePair<string, Dictionary<string, string>> siteBucket in _settings.SiteBucketsPerStoragePool)
+			{
+				string keyspace = siteBucket.Key;
+				if (siteBucket.Value.TryGetValue(_jupiterSettings.CurrentSite, out string? bucket))
+				{
+					bucketsPerStoragePool.Add(new KeyValuePair<string, string>(keyspace, bucket));
+					bucketsFound = true;
+				}
+			}
+
+			if (!bucketsFound)
 			{
 				throw new Exception($"Site buckets per storage pool not configured for site {_jupiterSettings.CurrentSite}");
 			}
