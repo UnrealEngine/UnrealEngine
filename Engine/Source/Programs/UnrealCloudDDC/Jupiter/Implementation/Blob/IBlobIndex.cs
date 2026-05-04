@@ -40,6 +40,8 @@ namespace Jupiter.Implementation.Blob
 		Task AddBlobToBucketListAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobId, long blobSize, CancellationToken cancellationToken = default);
 		Task RemoveBlobFromBucketListAsync(NamespaceId ns, BucketId bucket, RefId key, List<BlobId> blobIds, CancellationToken cancellationToken = default);
 		Task<BucketStats> CalculateBucketStatisticsAsync(NamespaceId ns, BucketId bucket, CancellationToken cancellationToken = default);
+
+		bool SupportsBlobReferenceTracking { get; }
 	}
 
 	public abstract class BaseBlobReference : IEquatable<BaseBlobReference>

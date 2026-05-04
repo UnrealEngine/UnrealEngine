@@ -29,6 +29,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using StackExchange.Redis;
 
 namespace Jupiter
 {
@@ -103,6 +104,7 @@ namespace Jupiter
 			services.AddOptions<MetricsServiceSettings>().Configure(o => Configuration.GetSection("Metrics").Bind(o)).ValidateDataAnnotations();
 
 			services.AddOptions<ScyllaSettings>().Configure(o => Configuration.GetSection("Scylla").Bind(o)).ValidateDataAnnotations();
+			services.AddOptions<RedisSettings>().Configure(o => Configuration.GetSection("Redis").Bind(o)).ValidateDataAnnotations();
 
 			services.AddOptions<KubernetesLeaderElectionSettings>().Configure(o => Configuration.GetSection("Kubernetes").Bind(o)).ValidateDataAnnotations();
 			services.AddOptions<StaticPeerServiceDiscoverySettings>().Configure(o => Configuration.GetSection("ServiceDiscovery").Bind(o)).ValidateDataAnnotations();
@@ -125,12 +127,17 @@ namespace Jupiter
 			services.AddSingleton<BlobCleanupService>();
 			services.AddHostedService<BlobCleanupService>(p => p.GetService<BlobCleanupService>()!);
 
+			services.AddSingleton<IConnectionMultiplexer>(RedisFactory);
+
 			// TODO: Expose all compatible object stores as a IDataStoreObjectStore
 			services.AddSingleton<IDataStoreObjectStore>(provider => provider.GetRequiredService<AmazonS3Store>());
 
 			services.AddSingleton<IDataStoreTableService, DataStoreTableService>();
 			services.AddSingleton<IDataStoreTableLogService, DataStoreTableLogService>();
 			services.AddHostedService<DataStoreTableLogService>(p => (p.GetRequiredService<IDataStoreTableLogService>() as DataStoreTableLogService)!);
+
+			services.AddSingleton<ICloudEventSource>(CloudEventSourceFactory);
+			services.AddSingleton<ICloudEventPublisher>(CloudEventPublisherFactory);
 
 			services.AddSingleton(serviceType: typeof(IRefService), typeof(ObjectService));
 			services.AddSingleton(serviceType: typeof(IReferencesStore), ObjectStoreFactory);
@@ -234,6 +241,45 @@ namespace Jupiter
 			services.AddSingleton(typeof(IPeerServiceDiscovery), ServiceDiscoveryFactory);
 		}
 
+		private ICloudEventPublisher CloudEventPublisherFactory(IServiceProvider provider)
+		{
+			UnrealCloudDDCSettings settings = provider.GetService<IOptionsMonitor<UnrealCloudDDCSettings>>()!.CurrentValue!;
+			switch (settings.EventImplementation)
+			{
+				case UnrealCloudDDCSettings.EventImplementations.Disabled:
+					return ActivatorUtilities.CreateInstance<NullCloudEventPublisher>(provider);
+				case UnrealCloudDDCSettings.EventImplementations.Redis:
+					return ActivatorUtilities.CreateInstance<RedisCloudEventPublisher>(provider);
+				default:
+					throw new NotImplementedException($"Unknown event implementation: {settings.EventImplementation}");
+			}
+		}
+
+		private ICloudEventSource CloudEventSourceFactory(IServiceProvider provider)
+		{
+			UnrealCloudDDCSettings settings = provider.GetService<IOptionsMonitor<UnrealCloudDDCSettings>>()!.CurrentValue!;
+			switch (settings.EventImplementation)
+			{
+				case UnrealCloudDDCSettings.EventImplementations.Disabled:
+					return ActivatorUtilities.CreateInstance<NullCloudEventSource>(provider);
+				case UnrealCloudDDCSettings.EventImplementations.Redis:
+					return ActivatorUtilities.CreateInstance<RedisCloudEventSource>(provider);
+				default:
+					throw new NotImplementedException($"Unknown event implementation: {settings.EventImplementation}");
+			}
+		}
+
+		private IConnectionMultiplexer RedisFactory(IServiceProvider provider)
+		{
+			RedisSettings settings = provider.GetService<IOptionsMonitor<RedisSettings>>()!.CurrentValue!;
+
+			if (!settings.Enabled)
+			{
+				return null!;
+			}
+			return ConnectionMultiplexer.Connect(settings.ConnectionString);
+		}
+
 		private IBlockStore BlockIndexFactory(IServiceProvider provider)
 		{
 			UnrealCloudDDCSettings settings = provider.GetService<IOptionsMonitor<UnrealCloudDDCSettings>>()!.CurrentValue!;
@@ -277,6 +323,8 @@ namespace Jupiter
 					return ActivatorUtilities.CreateInstance<CachedBlobIndex>(provider);
 				case UnrealCloudDDCSettings.BlobIndexImplementations.DataStore:
 					return ActivatorUtilities.CreateInstance<DataStoreBlobIndex>(provider);
+				case UnrealCloudDDCSettings.BlobIndexImplementations.Galileo:
+					return ActivatorUtilities.CreateInstance<GalileoBlobIndex>(provider);
 				default:
 					throw new NotImplementedException($"Unknown blob index implementation: {settings.BlobIndexImplementation}");
 			}
@@ -326,13 +374,17 @@ namespace Jupiter
 					.CreateInstance<CacheContentIdStore>(provider),
 				UnrealCloudDDCSettings.ContentIdStoreImplementations.DataStore => ActivatorUtilities
 					.CreateInstance<DataStoreContentIdStore>(provider),
+				UnrealCloudDDCSettings.ContentIdStoreImplementations.Galileo => ActivatorUtilities
+					.CreateInstance<GalileoContentIdStore>(provider),
 				_ => throw new NotImplementedException(
 					$"Unknown content id store implementation: {settings.ContentIdStoreImplementation}")
 			};
 
 			MemoryCacheContentIdSettings memoryCacheSettings = provider.GetService<IOptionsMonitor<MemoryCacheContentIdSettings>>()!.CurrentValue;
 
-			if (memoryCacheSettings.Enabled)
+			// Memory cache can not be enabled when using data store or galileo as they have their own internal caching
+			bool useMemoryCache = settings.ContentIdStoreImplementation != UnrealCloudDDCSettings.ContentIdStoreImplementations.DataStore && settings.ContentIdStoreImplementation != UnrealCloudDDCSettings.ContentIdStoreImplementations.Galileo;
+			if (useMemoryCache && memoryCacheSettings.Enabled)
 			{
 				store = ActivatorUtilities.CreateInstance<MemoryCachedContentIdStore>(provider, store);
 			}

@@ -50,7 +50,7 @@ namespace Jupiter.Implementation.Blob
 
 		public async Task<bool> BlobExistsInRegionAsync(NamespaceId ns, BlobId id, string? region = null, CancellationToken cancellationToken = default)
 		{
-			DataStorePartitionValue? value = await _blobTable.FindAsync(GetKeyspace(ns), CalculatePrefix(id), DataStoreBlobRecord.GetPartitionKey(id), cancellationToken);
+			DataStorePartitionValue? value = await _blobTable.FindAsync(GetKeyspace(ns), CalculatePrefix(id), DataStoreBlobRecord.GetPartitionKey(id), consistentRead: true, cancellationToken: cancellationToken);
 			return value != null;
 		}
 
@@ -108,6 +108,8 @@ namespace Jupiter.Implementation.Blob
 		{
 			throw new System.NotImplementedException();
 		}
+
+		public bool SupportsBlobReferenceTracking { get; } = false;
 	}
 
 	internal record struct DataStoreBlobRecord : IDataStoreTableObject<DataStoreBlobRecord>

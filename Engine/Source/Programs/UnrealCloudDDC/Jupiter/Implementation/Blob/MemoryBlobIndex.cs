@@ -281,6 +281,8 @@ public class MemoryBlobIndex : IBlobIndex
 		});
 	}
 
+	public bool SupportsBlobReferenceTracking { get; } = true;
+
 	private static MemoryBlobInfo NewBlobInfo(NamespaceId ns, BlobId blob, string region)
 	{
 		MemoryBlobInfo info = new MemoryBlobInfo

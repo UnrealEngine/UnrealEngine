@@ -669,6 +669,8 @@ public class ScyllaBlobIndex : IBlobIndex
 #pragma warning restore CA1508
 		};
 	}
+
+	public bool SupportsBlobReferenceTracking { get; } = true;
 }
 
 [Cassandra.Mapping.Attributes.Table("blob_index")]

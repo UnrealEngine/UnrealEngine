@@ -46,7 +46,8 @@ namespace Jupiter
 			Scylla,
 			Mongo,
 			Cache,
-			DataStore
+			DataStore,
+			Galileo
 		}
 
 		public enum BlobIndexImplementations
@@ -55,7 +56,8 @@ namespace Jupiter
 			Scylla,
 			Mongo,
 			Cache,
-			DataStore
+			DataStore,
+			Galileo
 		}
 
 		public enum BuildStoreImplementations
@@ -75,6 +77,18 @@ namespace Jupiter
 		{
 			Static,
 			Kubernetes
+		}
+
+		public enum EventImplementations
+		{
+			Disabled,
+			Redis
+		}
+
+		public enum DataStoreImplementations
+		{
+			Filesystem,
+			Redis
 		}
 
 		private sealed class ValidStorageBackend : ValidationAttribute
@@ -119,6 +133,10 @@ namespace Jupiter
 		public BlobIndexImplementations BlobIndexImplementation { get; set; } = BlobIndexImplementations.Memory;
 		public BuildStoreImplementations BuildStoreImplementation { get; set; } = BuildStoreImplementations.Memory;
 		public ServiceDiscoveryImplementations ServiceDiscoveryImplementation { get; set; } = ServiceDiscoveryImplementations.Static;
+
+		public EventImplementations EventImplementation { get; set; } = EventImplementations.Disabled;
+
+		public DataStoreImplementations DataStoreImplementation { get; set; } = DataStoreImplementations.Filesystem;
 
 		public int? MaxSingleBlobSize { get; set; } = null; // disable blob partitioning
 
@@ -335,5 +353,13 @@ namespace Jupiter
 		public bool CheckBuildStoreMissingBlobs { get; set; } = false;
 		public int BuildStoreConsistencyMaxParallelBuilds { get; set; } = 4;
 		public int BuildStoreConsistencyMaxParallelBlobs { get; set; } = 4;
+	}
+
+	public class GalileoSettings
+	{
+		/// <summary>
+		/// When set Galileo will only write data to data store but never read from it, meaning that all read operations rely exclusively on Scylla
+		/// </summary>
+		public bool WriteOnly { get; set; } = false;
 	}
 }

@@ -26,7 +26,11 @@ public class DataStoreReferencesStore : IReferencesStore
 
 	public async Task<RefRecord> GetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken = default)
 	{
-		DataStorePartitionValue? value = await _refTable.FindAsync(GetKeyspace(ns), bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), cancellationToken);
+		//bool consistentRead = opFlags.HasFlag(IReferencesStore.OperationFlags.BypassCache);
+		// we always do consistent reads due make sure a ddc client can find its values in a different pod immediate
+		// if we used something like sticky sessions instead we could avoid this and just make sure the same client hit the same pod
+		bool consistentRead = true; 
+		DataStorePartitionValue? value = await _refTable.FindAsync(GetKeyspace(ns), bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), consistentRead: consistentRead, cancellationToken: cancellationToken);
 
 		if (value == null)
 		{
@@ -42,7 +46,7 @@ public class DataStoreReferencesStore : IReferencesStore
 		bool allowOverwrites = policy.AllowOverwritesOfRefs || allowOverwrite;
 
 		KeyspaceId keyspace = GetKeyspace(ns);
-		DataStorePartitionValue? partitionValue = await _refTable.FindAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), cancellationToken);
+		DataStorePartitionValue? partitionValue = await _refTable.FindAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), consistentRead: true, cancellationToken: cancellationToken);
 		if (!allowOverwrites)
 		{
 			if (partitionValue != null)
@@ -62,7 +66,7 @@ public class DataStoreReferencesStore : IReferencesStore
 	public async Task FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken = default)
 	{
 		KeyspaceId keyspace = GetKeyspace(ns);
-		DataStorePartitionValue? value = await _refTable.FindAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), cancellationToken);
+		DataStorePartitionValue? value = await _refTable.FindAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), consistentRead: true, cancellationToken: cancellationToken);
 		if (value == null)
 		{
 			throw new Exception("value not available when finalizing");

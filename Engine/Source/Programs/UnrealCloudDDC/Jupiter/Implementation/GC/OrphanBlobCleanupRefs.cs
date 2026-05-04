@@ -144,73 +144,87 @@ namespace Jupiter.Implementation
 					break;
 				}
 
-				IAsyncEnumerable<BaseBlobReference> references = _blobIndex.GetBlobReferencesAsync(blobNamespace, blob, cancellationToken);
-
-				List<BaseBlobReference> oldReferences = new List<BaseBlobReference>();
-
-				await foreach (BaseBlobReference baseBlobReference in references.WithCancellation(cancellationToken))
+				if (_blobIndex.SupportsBlobReferenceTracking)
 				{
-					if (found)
-					{
-						break;
-					}
+					IAsyncEnumerable<BaseBlobReference> references = _blobIndex.GetBlobReferencesAsync(blobNamespace, blob, cancellationToken);
 
-					if (baseBlobReference is RefBlobReference refBlobReference)
-					{
-						BucketId bucket = refBlobReference.Bucket;
-						RefId key = refBlobReference.Key;
+					List<BaseBlobReference> oldReferences = new List<BaseBlobReference>();
 
-						noReferences = false;
-						try
+					await foreach (BaseBlobReference baseBlobReference in references.WithCancellation(cancellationToken))
+					{
+						if (found)
 						{
-							bool refFound = await _refService.ExistsAsync(blobNamespace, bucket, key, cancellationToken);
+							break;
+						}
 
-							if (refFound)
+						if (baseBlobReference is RefBlobReference refBlobReference)
+						{
+							BucketId bucket = refBlobReference.Bucket;
+							RefId key = refBlobReference.Key;
+
+							noReferences = false;
+							try
+							{
+								bool refFound = await _refService.ExistsAsync(blobNamespace, bucket, key, cancellationToken);
+
+								if (refFound)
+								{
+									found = true;
+									break;
+								}
+								else
+								{
+									// this is not a valid reference so we should delete
+									oldReferences.Add(refBlobReference);
+								}
+							}
+							catch (RefNotFoundException)
+							{
+								// this is not a valid reference so we should delete
+								oldReferences.Add(refBlobReference);
+							}
+						}
+						else if (baseBlobReference is BlobToBlobReference blobReference)
+						{
+							noReferences = false;
+							removeBlobScope.SetAttribute("hadBlobReference", bool.TrueString);
+
+							BlobId referringBlob = blobReference.Blob;
+							bool blobFound = await _blobService.ExistsAsync(blobNamespace, referringBlob, cancellationToken: cancellationToken);
+							if (blobFound)
 							{
 								found = true;
 								break;
 							}
 							else
 							{
-								// this is not a valid reference so we should delete
-								oldReferences.Add(refBlobReference);
+								oldReferences.Add(blobReference);
 							}
-						}
-						catch (RefNotFoundException)
-						{
-							// this is not a valid reference so we should delete
-							oldReferences.Add(refBlobReference);
-						}
-					}
-					else if (baseBlobReference is BlobToBlobReference blobReference)
-					{
-						noReferences = false;
-						removeBlobScope.SetAttribute("hadBlobReference", bool.TrueString);
-
-						BlobId referringBlob = blobReference.Blob;
-						bool blobFound = await _blobService.ExistsAsync(blobNamespace, referringBlob, cancellationToken: cancellationToken);
-						if (blobFound)
-						{
-							found = true;
-							break;
 						}
 						else
 						{
-							oldReferences.Add(blobReference);
+							throw new NotImplementedException($"Unknown blob reference type {baseBlobReference.GetType().Name}");
 						}
 					}
-					else
+
+					if (found)
 					{
-						throw new NotImplementedException($"Unknown blob reference type {baseBlobReference.GetType().Name}");
+						// if the object is still alive but had old references we remove the old references to keep the size of the references array more reasonable
+						await _blobIndex.RemoveReferencesAsync(blobNamespace, blob, oldReferences, cancellationToken);
 					}
 				}
-
-				if (found)
+				else
 				{
-					// if the object is still alive but had old references we remove the old references to keep the size of the references array more reasonable
-					await _blobIndex.RemoveReferencesAsync(blobNamespace, blob, oldReferences, cancellationToken);
+					// this layer does not track relationships between objects, we just check if the blob exists in the index
+					bool exists = await _blobIndex.BlobExistsInRegionAsync(blobNamespace, blob, cancellationToken: cancellationToken);
+					if (exists)
+					{
+						found = true;
+						break;
+					}
 				}
 			}
+				
 
 			if (cancellationToken.IsCancellationRequested)
 			{

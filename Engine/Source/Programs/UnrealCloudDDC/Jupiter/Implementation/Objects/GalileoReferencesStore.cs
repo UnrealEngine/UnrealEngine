@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Jupiter.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Jupiter.Implementation
 {
@@ -15,12 +16,14 @@ namespace Jupiter.Implementation
 	/// </summary>
 	public class GalileoReferencesStore : IReferencesStore
 	{
+		private readonly IOptionsMonitor<GalileoSettings> _settings;
 		private readonly ILogger<GalileoReferencesStore> _logger;
 		private readonly ScyllaReferencesStore _scyllaReferenceStore;
 		private readonly DataStoreReferencesStore _datastoreReferenceStore;
 
-		public GalileoReferencesStore(IServiceProvider provider, ILogger<GalileoReferencesStore> logger)
+		public GalileoReferencesStore(IServiceProvider provider, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoReferencesStore> logger)
 		{
+			_settings = settings;
 			_logger = logger;
 			_scyllaReferenceStore = ActivatorUtilities.CreateInstance<ScyllaReferencesStore>(provider);
 			_datastoreReferenceStore = ActivatorUtilities.CreateInstance<DataStoreReferencesStore>(provider);
@@ -29,14 +32,24 @@ namespace Jupiter.Implementation
 		public async Task<RefRecord> GetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken = default)
 		{
 			// fetch the datastore record but ignore it, just making sure its present
-			Task datastoreGet = _datastoreReferenceStore.GetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
+			Task<RefRecord> datastoreGet = Task.FromResult<RefRecord>(null!);
+			if (!_settings.CurrentValue.WriteOnly)
+			{
+				datastoreGet = _datastoreReferenceStore.GetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
+			}
 
 			RefRecord refRecord = await _scyllaReferenceStore.GetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
 
 			try
 			{
-				// TODO: Do more to verify if the two stores are in sync
-				await datastoreGet;
+				if (!_settings.CurrentValue.WriteOnly)
+				{
+					RefRecord datastoreRecord = await datastoreGet;
+					if (!refRecord.BlobIdentifier.Equals(datastoreRecord.BlobIdentifier))
+					{
+						_logger.LogWarning("Mismatching blob record between datastore ({DataStoreBlobIdentifier}) and scylla ({ScyllaBlobIdentifier})", datastoreRecord.BlobIdentifier, refRecord.BlobIdentifier);
+					}
+				}
 			}
 			catch (RefNotFoundException)
 			{
@@ -53,18 +66,16 @@ namespace Jupiter.Implementation
 		public async Task PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, byte[] blob, bool isFinalized, bool allowOverwrite = false, CancellationToken cancellationToken = default)
 		{
 			// forward all writes to datastore but keep everything in scylla as well so that we can read from there
-			Task datastorePut = _datastoreReferenceStore.PutAsync(ns, bucket, key, blobHash, blob, isFinalized, allowOverwrite, cancellationToken);
-
-			await _scyllaReferenceStore.PutAsync(ns, bucket, key, blobHash, blob, isFinalized, allowOverwrite, cancellationToken);
-
 			try
 			{
-				await datastorePut;
+				await _datastoreReferenceStore.PutAsync(ns, bucket, key, blobHash, blob, isFinalized, allowOverwrite, cancellationToken);
 			}
 			catch (Exception e)
 			{
 				_logger.LogError(e, "Unhandled exception from datastore reference store, this will be ignored.");
 			}
+
+			await _scyllaReferenceStore.PutAsync(ns, bucket, key, blobHash, blob, isFinalized, allowOverwrite, cancellationToken);
 		}
 
 		public async Task FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken = default)

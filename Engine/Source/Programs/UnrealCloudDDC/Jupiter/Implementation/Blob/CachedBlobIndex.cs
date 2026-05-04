@@ -92,4 +92,6 @@ public class CachedBlobIndex : IBlobIndex
 	{
 		throw new NotImplementedException();
 	}
+
+	public bool SupportsBlobReferenceTracking { get; } = false;
 }

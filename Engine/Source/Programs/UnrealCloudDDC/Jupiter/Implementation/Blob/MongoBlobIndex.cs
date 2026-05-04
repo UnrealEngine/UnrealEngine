@@ -314,6 +314,8 @@ public class MongoBlobIndex : MongoStore, IBlobIndex
 			AvgSize = blobStat == null ? 0 : blobStat.TotalSize / (double)blobStat.CountOfBlobs
 		};
 	}
+
+	public bool SupportsBlobReferenceTracking { get; } = true;
 }
 
 [BsonDiscriminator("blob-index.v0")]

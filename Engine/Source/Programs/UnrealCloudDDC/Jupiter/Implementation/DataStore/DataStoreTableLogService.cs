@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Jupiter.Implementation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -15,7 +16,10 @@ public interface IDataStoreTableLog
 {
 	public Task InsertAsync(DataStorePartitionKey key, byte[] data, CancellationToken cancellationToken = default);
 	public IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> GetEntriesAsync(DataStoreSegmentId? startSegment = null, CancellationToken cancellationToken = default);
-	public Task FlushAsync(CancellationToken cancellationToken);
+	Task<byte[]?> ReadRecentValueAsync(DataStorePartitionKey key);
+	public Task FlushAsync();
+	Task DownloadLogSegmentAsync(DataStoreSegmentId segmentId, CancellationToken cancellationToken);
+
 	public Task ReconcileLogEntriesAsync(CancellationToken cancellationToken);
 	public Task DropPartitionAsync(CancellationToken cancellationToken);
 	public Task<bool> RunGarbageCollectionAsync(CancellationToken cancellationToken);
@@ -23,6 +27,7 @@ public interface IDataStoreTableLog
 	TableType Type { get; }
 	KeyspaceId Keyspace { get; }
 	string Prefix { get; }
+	bool ReadRecentValueSupported { get; }
 }
 
 public interface IDataStoreTableLogService
@@ -39,25 +44,53 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 {
 	private readonly IServiceProvider _provider;
 	private readonly IDataStoreObjectStore _objectStore;
+	private readonly ICloudEventSource _cloudEventSource;
 	private readonly IOptionsMonitor<DataStoreSettings> _settings;
+	private readonly IOptionsMonitor<UnrealCloudDDCSettings> _globalSettings;
 	private readonly ILogger<DataStoreTableLogService> _logger;
 
 	private readonly ConcurrentDictionary<string, IDataStoreTableLog> _instances = new ConcurrentDictionary<string, IDataStoreTableLog>();
 
-	public DataStoreTableLogService(IServiceProvider provider, IDataStoreObjectStore objectStore, IOptionsMonitor<DataStoreSettings> settings, ILogger<DataStoreTableLogService> logger) : base("DataStoreTableLogService", TimeSpan.FromMinutes(5), new DataStoreTableLogServicePollingState(), logger)
+	public DataStoreTableLogService(IServiceProvider provider, IDataStoreObjectStore objectStore, ICloudEventSource cloudEventSource, IOptionsMonitor<DataStoreSettings> settings, IOptionsMonitor<UnrealCloudDDCSettings> globalSettings, ILogger<DataStoreTableLogService> logger) : base("DataStoreTableLogService", TimeSpan.FromMinutes(5), new DataStoreTableLogServicePollingState(), logger)
 	{
 		_provider = provider;
 		_objectStore = objectStore;
+		_cloudEventSource = cloudEventSource;
 		_settings = settings;
+		_globalSettings = globalSettings;
 		_logger = logger;
+
+		_cloudEventSource.OnNewDataStoreSegment += OnNewDataStoreSegmentAsync;
+	}
+
+	private async void OnNewDataStoreSegmentAsync(DataStoreNewSegmentMessage message)
+	{
+		try
+		{
+			IDataStoreTableLog log = GetLogFor(message.KeyspaceId, message.Type, message.Prefix);
+			await log.DownloadLogSegmentAsync(message.SegmentId, CancellationToken.None);
+			await IncrementallyHydratePrefixAsync(message.Type, message.KeyspaceId, message.Prefix, message.SegmentId, CancellationToken.None);
+		}
+		catch (Exception e)
+		{
+			_logger.LogError(e, "Unhandled exception when processing new data store segment");
+		}
 	}
 
 	public IDataStoreTableLog GetLogFor(KeyspaceId keyspaceId, TableType type, string prefix)
 	{
-		return _instances.GetOrAdd(GetKey(keyspaceId, type, prefix), key => ActivatorUtilities.CreateInstance<FilesystemDataStoreTableLog>(_provider, keyspaceId, type, prefix));
+		switch (_globalSettings.CurrentValue.DataStoreImplementation)
+		{
+			case UnrealCloudDDCSettings.DataStoreImplementations.Filesystem:
+				return _instances.GetOrAdd(GetKey(keyspaceId, type, prefix), key => ActivatorUtilities.CreateInstance<FilesystemDataStoreTableLog>(_provider, keyspaceId, type, prefix));
+			case UnrealCloudDDCSettings.DataStoreImplementations.Redis:
+				return _instances.GetOrAdd(GetKey(keyspaceId, type, prefix), key => ActivatorUtilities.CreateInstance<RedisDataStoreTableLog>(_provider, keyspaceId, type, prefix));
+			default:
+				throw new Exception($"Unknown DataStore implementation {_globalSettings.CurrentValue.DataStoreImplementation}");
+		}
 	}
 
-	public Task DropKeyspaceAsync(KeyspaceId keyspace, CancellationToken cancellationToken)
+	public async Task DropKeyspaceAsync(KeyspaceId keyspace, CancellationToken cancellationToken)
 	{
 		List<string> keysToRemove = new List<string>();
 		string keyspacePrefix = keyspace.ToString();
@@ -70,11 +103,16 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 			}
 		}
 
+		List<Task> pendingDrops = new List<Task>();
 		foreach (string key in keysToRemove)
 		{
-			_instances.TryRemove(key, out _);
+			if (_instances.TryRemove(key, out IDataStoreTableLog? log))
+			{
+				pendingDrops.Add(log.DropPartitionAsync(cancellationToken));
+			}
 		}
-		return Task.CompletedTask;
+
+		await Task.WhenAll(pendingDrops);
 	}
 
 	public IEnumerable<IDataStoreTableLog> GetAllLogs()
@@ -209,6 +247,12 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 		await tableService.HydratePrefixAsync(type, keyspace, prefix, cancellationToken);
 	}
 
+	private async Task IncrementallyHydratePrefixAsync(TableType type, KeyspaceId keyspace, string prefix, DataStoreSegmentId segmentId, CancellationToken cancellationToken)
+	{
+		IDataStoreTableService tableService = _provider.GetRequiredService<IDataStoreTableService>();
+		await tableService.IncrementallyHydratePrefixAsync(type, keyspace, prefix, segmentId, cancellationToken);
+	}
+
 	protected override async Task OnStopping(DataStoreTableLogServicePollingState state)
 	{
 		if (!_settings.CurrentValue.Enabled)
@@ -224,7 +268,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 			}*/
 
 			// flush all writes and set the log into a readonly state
-			await tableLog.FlushAsync(CancellationToken.None);
+			await tableLog.FlushAsync();
 				
 			// TODO: Set table into readonly mode
 			//await tableLog.StopAsync(cancellationToken);
@@ -245,7 +289,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 				break;
 			}
 
-			await tableLog.FlushAsync(cancellationToken);
+			await tableLog.FlushAsync();
 		}
 
 		IDataStoreTableService tableService = _provider.GetRequiredService<IDataStoreTableService>();

@@ -89,6 +89,28 @@ public record DataStorePartitionValue
 		}
 	}
 
+	public bool IsDeleted()
+	{
+		lock (_valueLock)
+		{
+			if (Values.Count == 0)
+			{
+				return true;
+			}
+
+			// if any sort key has a value then this partition value is valid
+			foreach (KeyValuePair<byte[], byte[]> pair in Values)
+			{
+				if (pair.Value.Length != 0)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+	}
+
 	public byte[]? GetRow(byte[] sortKey)
 	{
 		lock (_valueLock)
@@ -229,8 +251,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 		bool hasSortKey = TObjectType.HasSortKey();
 		byte[] payload = TObjectType.Serialize(record);
+		
 		// only commit to the log if this record is finalized
-		if (isFinalized)
+		// we have to always commit values to the log even if they are not finalized as they are needed in redis to be able to finalize a put from a separate pod
+		// TODO: Could we insert it only into the value cache of redis while avoiding commiting it to log? That way its automatically only short lived
+		//if (isFinalized)
 		{
 			bool writeToLog = true;
 			bool forceWriteToLog = false;
@@ -267,11 +292,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 			if (writeToLog)
 			{
-				Task? onObjectWrittenTask = _onObjectWritten?.Invoke(_keyspaceId, record);
 				await _tableLog.InsertAsync(key, payload, cancellationToken: cancellationToken);
-				if (onObjectWrittenTask != null)
+
+				if (_onObjectWritten != null)
 				{
-					await onObjectWrittenTask;
+					await _onObjectWritten.Invoke(_keyspaceId, record);
 				}
 			}
 		}
@@ -338,8 +363,10 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		}
 	}
 
-	public async Task<DataStorePartitionValue?> FindAsync(DataStorePartitionKey key, CancellationToken cancellationToken)
+	public async Task<DataStorePartitionValue?> FindAsync(DataStorePartitionKey key, bool consistentRead, CancellationToken cancellationToken)
 	{
+		bool shouldAttemptConsistentRead = consistentRead && _tableLog.ReadRecentValueSupported;
+		Task<byte[]?> readTask = shouldAttemptConsistentRead ? _tableLog.ReadRecentValueAsync(key) : Task.FromResult<byte[]?>(null);
 		await EnsureHydrationAsync(cancellationToken);
 		if (_values.TryGetValue(key, out DataStorePartitionValue? value))
 		{
@@ -352,13 +379,41 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				{
 					await RefreshAsync(key, value, isFinalized: true, cancellationToken);
 				}
-
-				return value;
 			}
 			catch (Exception)
 			{
 				// invalid object, ignore it
 				return null;
+			}
+
+			if (shouldAttemptConsistentRead)
+			{
+				// old value exists but consistent read was requested so we use the recent value if present as that should always be more up to date
+				byte[]? recentValue = await readTask;
+				if (recentValue != null)
+				{
+					// if we had an old value we just assume the finalization is the same
+					return new DataStorePartitionValue(recentValue, isFinalized: value.IsFinalized);
+				}
+				// if the partition hasn't been changed recently we return the value we have in our local lookup
+			}
+
+			if (value.IsDeleted())
+			{
+				return null;
+			}
+			return value;
+		}
+
+		// no old value found
+		if (shouldAttemptConsistentRead)
+		{
+			// consistent read requested - we check to see if this was recently written
+			byte[]? recentValue = await readTask;
+			if (recentValue != null)
+			{
+				// no old value found which means it is likely not finalized, but technically it could be and we just haven't read it back from object store yet
+				return new DataStorePartitionValue(recentValue, isFinalized: false);
 			}
 		}
 
@@ -372,11 +427,6 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		await _tableLog.InsertAsync(key, Array.Empty<byte>(), cancellationToken: cancellationToken);
 
 		_values.TryRemove(key, out _);
-	}
-
-	public async Task FlushAsync(CancellationToken cancellationToken)
-	{
-		await _tableLog.FlushAsync(cancellationToken);
 	}
 
 	public async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> EnumerateRecordsAsync([EnumeratorCancellation] CancellationToken cancellationToken)

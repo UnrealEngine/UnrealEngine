@@ -42,10 +42,10 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 		await partition.EnsureRefreshAsync(key, cancellationToken);
 	}
 
-	public async Task<DataStorePartitionValue?> FindAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, CancellationToken cancellationToken)
+	public async Task<DataStorePartitionValue?> FindAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool consistentRead = false, CancellationToken cancellationToken = default(CancellationToken))
 	{
 		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, cancellationToken);
-		DataStorePartitionValue? value = await partition.FindAsync(key, cancellationToken);
+		DataStorePartitionValue? value = await partition.FindAsync(key, consistentRead: consistentRead, cancellationToken);
 		return value;
 	}
 
@@ -101,6 +101,11 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 			}
 			yield return prefix;
 		}
+	}
+
+	public Task IncrementallyHydrateTableByTypeAsync(KeyspaceId keyspace, string prefix, DataStoreSegmentId segmentId, CancellationToken cancellationToken)
+	{
+		throw new NotImplementedException();
 	}
 
 	public async Task HydratePrefixAsync(KeyspaceId keyspace, string prefix, CancellationToken cancellationToken)

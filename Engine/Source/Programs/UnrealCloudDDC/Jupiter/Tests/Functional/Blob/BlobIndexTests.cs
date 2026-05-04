@@ -345,4 +345,30 @@ namespace Jupiter.FunctionalTests.Storage
 			await Task.CompletedTask;
 		}
 	}
+
+	[TestClass]
+	[DoNotParallelize]
+	public class GalileoBlobIndexTests : BlobIndexTests
+	{
+		public GalileoBlobIndexTests() : base("galileo")
+		{
+		}
+
+		protected override IEnumerable<KeyValuePair<string, string?>> GetSettings()
+		{
+			return new[] { new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.Galileo.ToString()) };
+		}
+
+		protected override Task Seed(IServiceProvider provider)
+		{
+			IBlobIndex blobIndex = provider.GetService<IBlobIndex>()!;
+			Assert.IsTrue(blobIndex.GetType() == typeof(GalileoBlobIndex));
+			return Task.CompletedTask;
+		}
+
+		protected override Task Teardown(IServiceProvider provider)
+		{
+			return Task.CompletedTask;
+		}
+	}
 }
