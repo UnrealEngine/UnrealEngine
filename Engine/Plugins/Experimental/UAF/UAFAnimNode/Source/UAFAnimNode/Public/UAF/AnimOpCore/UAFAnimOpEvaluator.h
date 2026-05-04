@@ -3,9 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EngineDefines.h"
 #include "UAF/UAFStack.h"
 
 #define UE_API UAFANIMNODE_API
+
+#if UE_ENABLE_DEBUG_DRAWING
+struct FRigVMDrawInterface;
+#endif
 
 namespace UE::UAF
 {
@@ -34,6 +39,14 @@ namespace UE::UAF
 		template<typename ValueType>
 		[[nodiscard]] const TUAFStack<ValueType>* FindStack(const FUAFStackName& StackName) const;
 
+#if UE_ENABLE_DEBUG_DRAWING
+		// Returns the RigVM debug draw interface
+		[[nodiscard]] FRigVMDrawInterface* GetDebugDrawInterface() const;
+
+		// Sets the RigVM debug draw interface
+		void SetDebugDrawInterface(FRigVMDrawInterface* InDebugDrawInterface);
+#endif
+
 	protected:
 		UE_API explicit FUAFAnimOpEvaluator(UObject* HostObject);
 		UE_API ~FUAFAnimOpEvaluator();
@@ -44,6 +57,10 @@ namespace UE::UAF
 
 		// User defined stacks that AnimOps can use
 		TMap<FName, TUniquePtr<FUAFStack>> UserDefinedStacks;
+
+#if UE_ENABLE_DEBUG_DRAWING
+		FRigVMDrawInterface* DebugDrawInterface = nullptr;
+#endif
 	};
 
 	//////////////////////////////////////////////////////////////////////////
@@ -82,6 +99,18 @@ namespace UE::UAF
 		checkf(Stack == nullptr || Stack->Get()->GetTypeID() == GetStackTypeID<ValueType>(), TEXT("Type mismatch! This stack is being queried with a different type than it was created with."));
 		return static_cast<const TUAFStack<ValueType>*>(Stack->Get());
 	}
+
+#if UE_ENABLE_DEBUG_DRAWING
+	inline FRigVMDrawInterface* FUAFAnimOpEvaluator::GetDebugDrawInterface() const
+	{
+		return DebugDrawInterface;
+	}
+
+	inline void FUAFAnimOpEvaluator::SetDebugDrawInterface(FRigVMDrawInterface* InDebugDrawInterface)
+	{
+		DebugDrawInterface = InDebugDrawInterface;
+	}
+#endif
 }
 
 #undef UE_API

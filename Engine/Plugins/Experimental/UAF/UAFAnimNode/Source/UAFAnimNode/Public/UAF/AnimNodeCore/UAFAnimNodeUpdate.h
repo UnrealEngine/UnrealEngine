@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EngineDefines.h"
 #include "LODPose.h"
 #include "UAFAnimNodeTrace.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeClusterConfig.h"
@@ -14,6 +15,10 @@ struct FAnimNotifyEventReference;
 struct FRigUnit_RunAnimNode;
 struct FUAFAssetInstance;
 class UAbstractSkeletonSetBinding;
+
+#if UE_ENABLE_DEBUG_DRAWING
+struct FRigVMDrawInterface;
+#endif
 
 namespace UE::UAF
 {
@@ -47,10 +52,10 @@ namespace UE::UAF
 		[[nodiscard]] UE_API static FUAFAnimGraphUpdateContext* GetCurrentFromTLS();
 	
 		// Returns the UAF asset that owns the shared variables
-		[[nodiscard]] FUAFAssetInstance* GetVariablesOwner();
+		[[nodiscard]] FUAFAssetInstance* GetVariablesOwner() const;
 
 		// Returns the object that hosts the current graph
-		[[nodiscard]] UObject* GetHostObject();
+		[[nodiscard]] UObject* GetHostObject() const;
 
 		// Returns a reference collector for anim nodes that need exposure to GC
 		[[nodiscard]] FUAFAnimNodeReferenceCollector& GetGCReferences();
@@ -162,6 +167,14 @@ namespace UE::UAF
 		// Returns the skeletal mesh used to produce our output values
 		[[nodiscard]] USkeletalMesh* GetSkeletalMesh() const;
 
+#if UE_ENABLE_DEBUG_DRAWING
+		// Returns the RigVM debug draw interface
+		[[nodiscard]] FRigVMDrawInterface* GetDebugDrawInterface() const;
+
+		// Sets the RigVM debug draw interface
+		void SetDebugDrawInterface(FRigVMDrawInterface* InDebugDrawInterface);
+#endif
+
 	private:
 		UObject* HostObject = nullptr;
 
@@ -173,6 +186,10 @@ namespace UE::UAF
 		FName SkeletonSetName;
 
 		int32 LOD = 0;
+
+#if UE_ENABLE_DEBUG_DRAWING
+		FRigVMDrawInterface* DebugDrawInterface = nullptr;
+#endif
 
 		friend FRigUnit_RunAnimNode;
 	};
@@ -195,12 +212,12 @@ namespace UE::UAF
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
 
-	inline FUAFAssetInstance* FUAFAnimGraphUpdateContext::GetVariablesOwner()
+	inline FUAFAssetInstance* FUAFAnimGraphUpdateContext::GetVariablesOwner() const
 	{
 		return VariablesOwner;
 	}
 
-	inline UObject* FUAFAnimGraphUpdateContext::GetHostObject()
+	inline UObject* FUAFAnimGraphUpdateContext::GetHostObject() const
 	{
 		return HostObject;
 	}
@@ -278,6 +295,18 @@ namespace UE::UAF
 	{
 		return SkeletalMesh;
 	}
+
+#if UE_ENABLE_DEBUG_DRAWING
+	inline FRigVMDrawInterface* FUAFEvaluateValuesArgs::GetDebugDrawInterface() const
+	{
+		return DebugDrawInterface;
+	}
+
+	inline void FUAFEvaluateValuesArgs::SetDebugDrawInterface(FRigVMDrawInterface* InDebugDrawInterface)
+	{
+		DebugDrawInterface = InDebugDrawInterface;
+	}
+#endif
 }
 
 #undef UE_API

@@ -905,6 +905,10 @@ namespace UE::UAF
 
 		FUAFAnimOpValueEvaluator Evaluator(HostObject, Binding, SkeletalMesh, SetName, LOD);
 
+#if UE_ENABLE_DEBUG_DRAWING
+		Evaluator.SetDebugDrawInterface(Args.GetDebugDrawInterface());
+#endif
+
 		TUAFStack<FPoseValueBundleCoWRef>& EvaluationStack = Evaluator.GetEvaluationStack();
 
 		for (FUAFAnimOp* AnimOp : AnimOps)

@@ -124,6 +124,10 @@ FRigUnit_RunAnimNode_v1_Execute()
 
 				FUAFEvaluateValuesArgs EvaluateArgs(ModuleContextData.GetObject(), *Binding, AttributeSet, SkeletalMesh, DesiredLOD, AnimOpList, RefPose);
 
+#if UE_ENABLE_DEBUG_DRAWING
+				EvaluateArgs.SetDebugDrawInterface(ModuleInstance.GetDebugDrawInterface());
+#endif
+
 				EvaluateValues(EvaluateArgs, Result);
 			}
 			else
