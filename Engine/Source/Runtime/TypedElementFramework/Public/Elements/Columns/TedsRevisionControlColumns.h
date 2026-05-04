@@ -34,21 +34,34 @@ enum class ESCCModification
 /**
  * Aggregated revision control state for a package row.
  * Modification == ESCCModification::None means the file is source-controlled and has no local change.
+ *
+ * IconStyleName / IconOverlayName / DisplayTooltip are populated authoritatively by the
+ * active source-control provider (in its UpdateEditorDataStorage) from
+ * FSourceControlState::GetIcon() and GetDisplayTooltip(). Consumers that only need to
+ * render the row should use those directly without reinterpreting the booleans below.
  */
 USTRUCT(meta = (DisplayName = "Revision control state"))
 struct FSccStateColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
+	// modification axis
+	//
 	ESCCModification Modification = ESCCModification::None;
 
+	// state axis
+	// A file can be modified (modification) and bIsLocked and bIsNotCurrent
+	// The state is viewed as an additional bit flag on top of the modification
+	//
 	bool bIsExternallyLocked = false;
-	FString ExternallyLockedBy;
-
 	bool bIsLocked = false;
 	bool bIsExternallyEdited = false;
-	bool bIsInChangelist = false;
 	bool bIsNotCurrent = false;
+
+	FName IconStyleSetName;
+	FName IconStyleName;
+	FName IconOverlayName;
+	FText DisplayTooltip;
 };
 
 // tag used to trigger a file monitoring start
