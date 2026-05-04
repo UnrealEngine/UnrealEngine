@@ -764,7 +764,7 @@ void LoadSymbolsForModule(HMODULE ModuleHandle, const FString& RemoteStorage)
 	SymSetSearchPathW(ProcessHandle, *SearchPathList);
 
 	// Load module.
-	const DWORD64 BaseAddress = SymLoadModuleExW(ProcessHandle, ModuleHandle, ImageName, ModuleName, (DWORD64)ModuleInfo.lpBaseOfDll, ModuleInfo.SizeOfImage, NULL, 0);
+	const DWORD64 BaseAddress = SymLoadModuleExW(ProcessHandle, NULL, ImageName, ModuleName, (DWORD64)ModuleInfo.lpBaseOfDll, ModuleInfo.SizeOfImage, NULL, 0);
 	if (!BaseAddress)
 	{
 		ErrorCode = GetLastError();
