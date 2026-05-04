@@ -67,6 +67,13 @@ static FString GetSavePackageFilename(UPackage* Package, const TCHAR* SubDir=TEX
 
 	FString LocalFilename;
 	bool bHasFilename = FPackageName::TryConvertLongPackageNameToFilename(Package->GetName(), LocalFilename, Extension);
+	
+	// Handle in memory test assets
+	if (!bHasFilename && Package->GetName().StartsWith("/Test"))
+	{
+		return FPaths::Combine(*FPaths::ProjectSavedDir(), SubDir, Package->GetName() + Extension);
+	}
+
 	check(bHasFilename);
 	LocalFilename = FPaths::ConvertRelativePathToFull(MoveTemp(LocalFilename));
 
@@ -2494,8 +2501,13 @@ int32 RoundtripViaLinkerBatch(
 			{
 				SaveArgs.SaveFlags |= SAVE_Unversioned_Properties;
 			}
-			FString SaveFilename = GetSavePackageFilename(Package);
-			// SetLoadedPath(Package, SaveFilename);
+
+			const FString SaveFilename = GetSavePackageFilename(Package);
+			if (Package->GetLoadedPath().IsEmpty())
+			{
+				SetLoadedPath(Package, SaveFilename);
+			}
+
 			FSavePackageResultStruct Result = UPackage::Save(Package, Asset, *SaveFilename, SaveArgs);
 			if (Result.Result == ESavePackageResult::Success)
 			{
