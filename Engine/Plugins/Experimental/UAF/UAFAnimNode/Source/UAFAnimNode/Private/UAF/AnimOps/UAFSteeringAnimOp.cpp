@@ -107,7 +107,7 @@ void FUAFSteeringAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
 		// Root motion prediction
 		FUAFAnimNodeTimelineState TimelineState;
-		Timeline->GetState(TimelineState);
+		Timeline->GetTimelineState(TimelineState);
 
 		FTransform PredictedRootMotionTransform = RootMotionProvider->ExtractRootMotion(TimelineState.CurrentTime, AnimatedTargetTime, TimelineState.bIsLooping);
 		FQuat PredictedRootMotionQuat = PredictedRootMotionTransform.GetRotation();

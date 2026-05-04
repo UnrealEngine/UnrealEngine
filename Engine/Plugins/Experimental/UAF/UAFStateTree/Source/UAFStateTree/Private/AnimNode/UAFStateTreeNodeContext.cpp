@@ -16,7 +16,7 @@ void FUAFStateTreeNodeContext::QueryPlaybackInfo(FPlaybackInfo& OutPlaybackInfo)
 		if (const UE::UAF::IUAFAnimNodeTimeline* Timeline = AnimNode->FindInterface<IUAFAnimNodeTimeline>())
 		{
 			FUAFAnimNodeTimelineState TimelineState;
-			Timeline->GetState(TimelineState);
+			Timeline->GetTimelineState(TimelineState);
 			float Duration = TimelineState.Duration;
 			float CurrentTime = TimelineState.CurrentTime;
 			OutPlaybackInfo.PlaybackRatio = Duration > 0.f ? CurrentTime / Duration : 1.0f;

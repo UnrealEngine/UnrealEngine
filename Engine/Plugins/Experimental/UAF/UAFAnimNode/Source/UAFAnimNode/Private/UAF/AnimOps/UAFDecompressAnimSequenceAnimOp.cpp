@@ -41,6 +41,11 @@ namespace UE::UAF
 		return TimeAdvanceResult;
 	}
 
+	void FUAFDecompressAnimSequenceAnimOp::SetCurrentTime(float Time)
+	{
+		CurrentTime = Time;
+	}
+
 	void FUAFDecompressAnimSequenceAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();

@@ -7,6 +7,7 @@
 #include "Misc/MemStack.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeCluster.h"
+#include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/Attributes/EngineAttributes.h"
@@ -135,6 +136,30 @@ namespace UE::UAF
 		// Update our delta time based on the new play rate
 		DeltaTime = UpdateDeltaTime * CurrentPlayRate;
 	}
+	void FUAFAnimGraphUpdateContext::SetTargetPhase(float InTargetPhase)
+	{
+		ensure(!TargetPhase.IsSet());
+		TargetPhase.Set(InTargetPhase);
+	}
+
+	void FUAFAnimGraphUpdateContext::ClearTargetPhase()
+	{
+		ensure(TargetPhase.IsSet());
+		TargetPhase.Clear();
+	}
+
+	bool FUAFAnimGraphUpdateContext::GetTargetPhase(float& OutTargetPhase) const
+	{
+		if (TargetPhase.IsSet())
+		{
+			OutTargetPhase = TargetPhase.Get();
+			return true;
+		}
+		else
+		{
+			return false;
+		}
+	}	
 
 	void FUAFAnimGraphUpdateContext::QueueForDestruction(FUAFAnimNode* AnimNode)
 	{
@@ -238,6 +263,9 @@ namespace UE::UAF
 			{
 				// We've already visited this node once, time to post-update
 				CurrentNode->PostUpdate(UpdateContext);
+				
+				// Trace timeline data as node values if this node implements IUAFAnimNodeTimeline
+				UAF_TRACE_TIMELINE_STATE(UpdateContext, CurrentNode);
 
 #if DO_CHECK
 				checkf(CurrentNode->ReferenceCount != 0, TEXT("The last reference to this node was removed during the traversal."));

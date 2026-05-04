@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
+#include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeData.h"
 #include "UAF/AnimOps/UAFBlendTwoAnimOp.h"
 #include "BindableValue/UAFBindableTypes.h"
@@ -31,6 +33,10 @@ namespace UE::UAF
 		// Weight to use to blend between A and B (0: A 1: B)
 		UPROPERTY(EditAnywhere, Category = "Node")
 		FBindableFloat Alpha;
+		
+		// Should keep children in sync with Phase Synchronization
+		UPROPERTY(EditAnywhere, Category = "Node")
+		bool bSyncPhase = true;
 
 		// FUAFAnimNodeData impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
@@ -38,7 +44,7 @@ namespace UE::UAF
 
 
 	// TwoWayBlend Instance
-	class FUAFTwoWayBlendNode : public FUAFAnimNode
+	class FUAFTwoWayBlendNode : public FUAFAnimNode, public IUAFAnimNodeTimeline
 	{
 	public:
 		UE_API FUAFTwoWayBlendNode(FUAFAnimGraphUpdateContext& Context, const FUAFTwoWayBlendDesc& InData);
@@ -49,20 +55,38 @@ namespace UE::UAF
 		UE_API virtual FString GetDebugName() const override;
 		UE_API virtual UStruct* GetDebugStruct() const override;
 #endif
+		
+		//IUAFAnimNodeTimeline implementation
+				
+		// Update current state
+		UE_API virtual float ComputePhaseVelocity(float DeltaTime) override;
+		
+		// Get current state
+		UE_API virtual void GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const override;
+		
+		// Set initial state after creation (to potentially be moved to a more generic initialization params system)
+		UE_API virtual void SetTimelineInitParams(const FUAFAnimNodeTimelineInitParams& InitParams) override;
 	
 	protected:
-		// FUAFAnimNode impl
+		// FUAFAnimNode implementation
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
 	
 	private:
 		static constexpr int32 ChildAIndex = 0;
 		static constexpr int32 ChildBIndex = 1;
 		
 		FUAFAnimNodePtr CreateChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodeData* ChildData) const;
+		void GetChildTimelines(IUAFAnimNodeTimeline*& TimelineA, IUAFAnimNodeTimeline*& TimelineB);
 
-		const FUAFTwoWayBlendDesc& Desc;
 		FUAFBlendTwoAnimOp BlendAnimOp;
+		FUAFAnimNodeTimelineInitParams InitParams;
+		FUAFAnimNodeTimelineState TimelineState;
+		const FUAFTwoWayBlendDesc& Desc;
+		
 		float AlphaValue = 0.0f;
+		bool bInitParamsSet = false;
+		bool bPushedTargetPhase = false;
 	};
 }
 

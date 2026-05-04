@@ -70,7 +70,7 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 	{
 		// @TODO: This won't work well with blendspaces and Motion Matching.
 		FUAFAnimNodeTimelineState TimelineState;
-		Timeline->GetState(TimelineState);
+		Timeline->GetTimelineState(TimelineState);
 		Settings.PlayingAssetAccumulatedTime = TimelineState.CurrentTime;
 	}
 
@@ -112,8 +112,10 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 			{
 				if (IUAFAnimNodeTimeline* Timeline = TargetChild->FindInterface<IUAFAnimNodeTimeline>())
 				{
-					// todo: move this to controller creation parameters
-					Timeline->SetCurrentTime(Settings.StartTime);
+					FUAFAnimNodeTimelineInitParams Params;
+					Params.Type = EUAFAnimNodeTimelineInitType::Time;
+					Params.Offset = Settings.StartTime;
+					Timeline->SetTimelineInitParams(Params);
 				}
 				
 				BlendStack->TransitionTo(Context, TargetChild, Transition.GetPtr());
@@ -147,7 +149,7 @@ void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 			if (const IUAFAnimNodeTimeline* Timeline = BlendStack->FindInterface<IUAFAnimNodeTimeline>())
 			{
 				FUAFAnimNodeTimelineState TimelineState;
-				Timeline->GetState(TimelineState);
+				Timeline->GetTimelineState(TimelineState);
 				if (TimelineState.bHasLooped || TimelineState.bHasFinished)
 				{
 					ChooseNewAnimation(GraphContext);
@@ -238,7 +240,10 @@ FUAFAnimNodePtr FUAFChooserPlayerNode::CreateInstance(FUAFAnimGraphUpdateContext
 			{
 				if (IUAFAnimNodeTimeline* Timeline = Instance->FindInterface<IUAFAnimNodeTimeline>())
 				{
-					Timeline->SetCurrentTime(Settings.StartTime);
+					FUAFAnimNodeTimelineInitParams Params;
+					Params.Type = EUAFAnimNodeTimelineInitType::Time;
+					Params.Offset = Settings.StartTime;
+					Timeline->SetTimelineInitParams(Params);
 				}
 				return Instance;
 			}

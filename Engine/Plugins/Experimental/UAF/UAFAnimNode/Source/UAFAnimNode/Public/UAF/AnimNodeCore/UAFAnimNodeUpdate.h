@@ -35,6 +35,7 @@ namespace UE::UAF
 
 namespace UE::UAF
 {
+
 	/**
 	 * FUAFAnimGraphUpdateContext
 	 *
@@ -75,6 +76,15 @@ namespace UE::UAF
 		// Pops the most recent play rate scale from the top of the stack
 		UE_API void PopPlayRate();
 
+		// Sets a Target Phase todo: probably this needs some sort of Phase Id for multi phase support
+		void SetTargetPhase(float TargetPhase);
+
+		// Clears Target Phase
+		void ClearTargetPhase();
+
+		// Gets the Target Phase returning true if one has been set, and false otherwise
+		bool GetTargetPhase(float& OutTargetPhase) const;
+
 #if DO_CHECK
 		// Debug counter used to enforce invariants
 		[[nodiscard]] uint32 GetUpdateCounter() const;
@@ -98,7 +108,39 @@ namespace UE::UAF
 
 		// The currently active play rate
 		float CurrentPlayRate = 1.0f;
-
+		
+		struct FTargetPhaseState
+		{
+			bool IsSet() const
+			{
+				return bIsSet;
+			}
+			
+			float Get() const
+			{
+				return Phase;
+			}
+		
+			void Set(float InPhase)
+			{
+				Phase = InPhase;
+				bIsSet = true;
+			}
+			
+			void Clear()
+			{
+				Phase = 0;
+				bIsSet = false;
+			}
+		private:
+			float Phase = 0;
+			bool bIsSet = false;
+		};
+		
+		// Target Phase 
+		// todo: probably needs support for Phase Ids.  (maybe can just be a map from Id to float)
+		FTargetPhaseState TargetPhase;
+		
 		// The delta time as currently scaled by the play rate
 		float DeltaTime = 0.0f;
 

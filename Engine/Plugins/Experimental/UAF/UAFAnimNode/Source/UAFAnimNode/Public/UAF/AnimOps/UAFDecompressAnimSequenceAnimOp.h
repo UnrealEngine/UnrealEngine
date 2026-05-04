@@ -35,6 +35,9 @@ namespace UE::UAF
 
 		// Returns the current animation sequence being decompressed
 		const UAnimSequence* GetAnimSequence() const;
+		
+		// Set the current time without ticking
+		void SetCurrentTime(float Time);
 
 		// Returns the current time being sampled
 		float GetCurrentTime() const;

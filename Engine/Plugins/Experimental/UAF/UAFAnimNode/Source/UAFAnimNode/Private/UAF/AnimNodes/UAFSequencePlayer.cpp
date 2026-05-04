@@ -80,8 +80,35 @@ namespace UE::UAF
 
 		UAF_TRACE_ANIMNODE_VALUE(GraphContext, this, "Asset", DecompressAnimOp.GetAnimSequence());
 
-		const float DeltaTime = GraphContext.GetDeltaTime();
-		DecompressAnimOp.AdvanceTime(DeltaTime);
+		float DeltaTime;
+		float TargetPhase;
+		if (GraphContext.GetTargetPhase(TargetPhase))
+		{
+			// Sync to target Phase for animations with no sync markers
+			TargetPhase = FMath::Fractional(TargetPhase);
+			float TickToPhase = TargetPhase;
+			if (TickToPhase - CurrentPhase < 0)
+			{
+				// todo: support negative playback rates correctly
+				TickToPhase += 1.0f;
+			}
+		
+			DeltaTime = (TickToPhase * DecompressAnimOp.GetDuration()) - DecompressAnimOp.GetCurrentTime();
+			
+			DecompressAnimOp.AdvanceTime(DeltaTime);
+			
+			CurrentPhase = TargetPhase;
+		}
+		else
+		{
+			DeltaTime = GraphContext.GetDeltaTime();
+			DecompressAnimOp.AdvanceTime(DeltaTime);
+			
+			// Phase computation for animations with no sync markers
+			CurrentPhase =  (DecompressAnimOp.GetDuration() < UE_SMALL_NUMBER) ? 0 : DecompressAnimOp.GetCurrentTime() / DecompressAnimOp.GetDuration();
+		}
+		
+		UAF_TRACE_ANIMNODE_VALUE(GraphContext, this, "DeltaTime", DeltaTime);
 	}
 
 	void* FUAFSequencePlayer::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
@@ -124,19 +151,40 @@ namespace UE::UAF
 	}
 #endif
 	
-	void FUAFSequencePlayer::GetState(FUAFAnimNodeTimelineState& OutTimelineState) const
+	void FUAFSequencePlayer::GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const
 	{
 		OutTimelineState.CurrentTime = DecompressAnimOp.GetCurrentTime();
 		OutTimelineState.Duration = DecompressAnimOp.GetDuration();
 		OutTimelineState.bIsLooping = DecompressAnimOp.IsLooping();
 		OutTimelineState.bHasLooped = DecompressAnimOp.GetTimeAdvanceResult() == ETAA_Looped;
 		OutTimelineState.bHasFinished = DecompressAnimOp.GetTimeAdvanceResult() == ETAA_Finished;
+		
+		OutTimelineState.CurrentPhase = CurrentPhase;
+		OutTimelineState.PhaseVelocity = PhaseVelocity;
+	}
+	
+	float FUAFSequencePlayer::ComputePhaseVelocity(float DeltaTime)
+	{
+		// PhaseVelocity Computation for animations without sync markers
+		PhaseVelocity =  (DecompressAnimOp.GetDuration() < UE_SMALL_NUMBER) ? 0 : 1.0f / DecompressAnimOp.GetDuration();
+		
+		return PhaseVelocity;
 	}
 
-	void FUAFSequencePlayer::SetCurrentTime(float InCurrentTime)
+	void FUAFSequencePlayer::SetTimelineInitParams(const FUAFAnimNodeTimelineInitParams& InitParams)
 	{
-		const float DeltaTime = InCurrentTime - DecompressAnimOp.GetCurrentTime();
-		DecompressAnimOp.AdvanceTime(DeltaTime);
+		if (InitParams.Type == EUAFAnimNodeTimelineInitType::Time)
+		{
+			DecompressAnimOp.SetCurrentTime(InitParams.Offset);
+			// Phase computation for animations with no sync markers
+			CurrentPhase =  (DecompressAnimOp.GetDuration() < UE_SMALL_NUMBER) ? 0 : DecompressAnimOp.GetCurrentTime() / DecompressAnimOp.GetDuration();
+		}
+		else if (InitParams.Type == EUAFAnimNodeTimelineInitType::Phase)
+		{
+			// Phase Initialization for animations with no sync markers
+			DecompressAnimOp.SetCurrentTime(InitParams.Offset * DecompressAnimOp.GetDuration());
+			CurrentPhase = InitParams.Offset;
+		}
 	}
 
 	FTransform FUAFSequencePlayer::ExtractRootMotion(float StartTime, float DeltaTime, bool bAllowLooping) const
@@ -156,7 +204,6 @@ namespace UE::UAF
 
 		return FTransform::Identity;
 	}
-
 	FUAFAnimNodePtr FUAFSequencePlayerData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 	{
 		return MakeAnimNode<FUAFSequencePlayer>(Context, this);
@@ -170,5 +217,5 @@ namespace UE::UAF
 		}
 
 		return nullptr;
-	}
+	}	
 }

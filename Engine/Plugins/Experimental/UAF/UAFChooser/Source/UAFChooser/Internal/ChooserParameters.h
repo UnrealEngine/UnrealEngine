@@ -36,7 +36,7 @@ public:
 };
 
 
-USTRUCT(DisplayName = "Bool Anim Param")
+USTRUCT(DisplayName = "Object Anim Param")
 struct FObjectAnimProperty :  public FChooserParameterObjectBase
 {
 	GENERATED_BODY()

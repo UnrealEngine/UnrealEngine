@@ -69,8 +69,7 @@ namespace UE::UAF
 
 		// IUAFAnimNodeTimeline
 		
-		UE_API virtual void GetState(FUAFAnimNodeTimelineState& OutTimelineState) const override;
-		UE_API virtual void SetCurrentTime(float CurrentTime) override;
+		UE_API virtual void GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const override;
 
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;

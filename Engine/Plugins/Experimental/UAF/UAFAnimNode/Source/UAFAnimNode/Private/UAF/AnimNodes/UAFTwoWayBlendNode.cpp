@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "UAF/AnimNodes/UAFTwoWayBlendNode.h"
+
 #include "Module/AnimNextModuleInstance.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodes/UAFNullPoseNode.h"
@@ -24,7 +25,25 @@ namespace UE::UAF
 	{
 		if (ChildData)
 		{
-			return ChildData->CreateInstance(Context);
+			FUAFAnimNodePtr NewChild = ChildData->CreateInstance(Context);
+			
+			if (bInitParamsSet)
+			{
+				if (IUAFAnimNodeTimeline* Timeline = NewChild->FindInterface<IUAFAnimNodeTimeline>())
+				{
+					// if init params were set, then when constructing children initially, pass them through
+					Timeline->SetTimelineInitParams(InitParams);
+				}	
+			}
+			else if (Desc.bSyncPhase)
+			{
+				if (IUAFAnimNodeTimeline* Timeline = NewChild->FindInterface<IUAFAnimNodeTimeline>())
+				{
+					// when syncing phase, initialize child timelines to match the current phase.
+					Timeline->SetTimelineInitParams({EUAFAnimNodeTimelineInitType::Phase, TimelineState.CurrentPhase});
+				}
+			}
+			return NewChild;
 		}
 		
 		return MakeAnimNode<FUAFNullPoseNode>(Context);
@@ -71,6 +90,9 @@ namespace UE::UAF
 				SetChildAt(ChildBIndex, nullptr);
 			}		
 		}
+		
+		// clear init params flag after initial child creation (future created children  will sync to current state)
+		bInitParamsSet = false;
 
 		if (FirstChildActive && SecondChildActive)
 		{
@@ -81,17 +103,125 @@ namespace UE::UAF
 				SetPostAnimOp(&BlendAnimOp);
 			}
 		}
-		else if (FirstChildActive || SecondChildActive)
+		else
 		{
 			if (GetPostAnimOp())
 			{
 				SetPostAnimOp(nullptr);
 			}
 		}
+		
+		if (Desc.bSyncPhase)
+		{
+			float TargetPhase;
+			if (!Context.GetTargetPhase(TargetPhase)) //  if TargetPhase is already set, a parent node is driving sync, and we don't have to
+			{
+				// we don't have to do any syncing when only one child is active
+				if (FirstChildActive && SecondChildActive)
+				{
+					ComputePhaseVelocity(Context.GetDeltaTime());						
+					TimelineState.CurrentPhase += TimelineState.PhaseVelocity * Context.GetDeltaTime();
+					Context.SetTargetPhase(TimelineState.CurrentPhase);
+					bPushedTargetPhase = true;
+				}
+			}
+		}
+	}
+
+	void FUAFTwoWayBlendNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
+	{
+		if (bPushedTargetPhase)
+		{
+			// we were driving syncronization, clear the target phase
+			Context.ClearTargetPhase();
+			bPushedTargetPhase = false;
+		}
+		
+		// bubble up timeline state (this is possible to move into the Blending Op, but adds some complexity)
+		if (Desc.bSyncPhase)
+		{
+			// in Phase Synced mode, blend the timeline states from child nodes
+			
+			IUAFAnimNodeTimeline* TimelineA;
+			IUAFAnimNodeTimeline* TimelineB;
+			GetChildTimelines(TimelineA, TimelineB);
+		
+			if (TimelineA && TimelineB)
+			{
+				// we have two active children, blend up phase data from our children
+				FUAFAnimNodeTimelineState TimelineStateA;
+				TimelineA->GetTimelineState(TimelineStateA);
+			
+				FUAFAnimNodeTimelineState TimelineStateB;
+				TimelineB->GetTimelineState(TimelineStateB);
+			
+				FUAFAnimNodeTimelineState::Combine(TimelineStateA, TimelineStateB, AlphaValue, TimelineState);			
+			}
+			else if (TimelineA)
+			{
+				TimelineA->GetTimelineState(TimelineState);
+			}
+			else if (TimelineB)
+			{
+				TimelineB->GetTimelineState(TimelineState);
+			}
+		}
+		else
+		{
+			// in non Phase Synced mode, copy up the timeline state from highest weight child
+			
+			IUAFAnimNodeTimeline* TimelineA;
+			IUAFAnimNodeTimeline* TimelineB;
+			GetChildTimelines(TimelineA, TimelineB);
+			
+			if (AlphaValue < 0.5f && TimelineA)
+			{
+				TimelineA->GetTimelineState(TimelineState);
+			}
+			else if (TimelineB)
+			{
+				TimelineB->GetTimelineState(TimelineState);
+			}
+		}
 	}
 	
+	float FUAFTwoWayBlendNode::ComputePhaseVelocity(float DeltaTime)
+	{
+		// phase sync:
+		// Here we recursively blend timeline state through the tree, including predicted phase velocity based on the passed in DeltaTime
+		// - This will need recursion removed
+		// - And can also be optimized to skip calling children when it is known their phase velocity will not change from last frame
+
+		IUAFAnimNodeTimeline* TimelineA;
+		IUAFAnimNodeTimeline* TimelineB;
+		GetChildTimelines(TimelineA, TimelineB);
+		
+		if (TimelineA && TimelineB)
+		{
+			// we have two active children, blend up phase data from our children
+			float PhaseVelocityA = TimelineA->ComputePhaseVelocity(DeltaTime);
+			float PhaseVelocityB = TimelineB->ComputePhaseVelocity(DeltaTime);
+			TimelineState.PhaseVelocity = FMath::Lerp(PhaseVelocityA, PhaseVelocityB, AlphaValue);
+		}
+		else if (TimelineA)
+		{
+			TimelineState.PhaseVelocity = TimelineA->ComputePhaseVelocity(DeltaTime);
+		}
+		else if (TimelineB)
+		{
+			TimelineState.PhaseVelocity = TimelineB->ComputePhaseVelocity(DeltaTime);
+		}	
+		
+		return TimelineState.PhaseVelocity;
+	}
+
 	void* FUAFTwoWayBlendNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 	{
+		if (Id == IUAFAnimNodeTimeline::InterfaceId)
+		{
+			return static_cast<IUAFAnimNodeTimeline* >(this);
+		}
+		
 		const FUAFAnimNodePtr& ChildA = GetChildAt(ChildAIndex);
 		const FUAFAnimNodePtr& ChildB = GetChildAt(ChildBIndex);
 		
@@ -121,6 +251,36 @@ namespace UE::UAF
 	UStruct* FUAFTwoWayBlendNode::GetDebugStruct() const
 	{
 		return FUAFTwoWayBlendDesc::StaticStruct();
+	}
+	
+	
+	void FUAFTwoWayBlendNode::GetChildTimelines(IUAFAnimNodeTimeline*& TimelineA, IUAFAnimNodeTimeline*& TimelineB)
+	{
+		const FUAFAnimNodePtr& ChildA = GetChildAt(0);
+		const FUAFAnimNodePtr& ChildB = GetChildAt(1);
+		TimelineA = nullptr;
+		TimelineB = nullptr;
+		
+		if (ChildA.IsValid())
+		{
+			TimelineA = ChildA->FindInterface<IUAFAnimNodeTimeline>();
+		}
+		if (ChildB.IsValid())
+		{
+			TimelineB = ChildB->FindInterface<IUAFAnimNodeTimeline>();
+		}	
+	}
+	
+
+	void FUAFTwoWayBlendNode::GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const
+	{
+		OutTimelineState = TimelineState;
+	}
+
+	void FUAFTwoWayBlendNode::SetTimelineInitParams(const FUAFAnimNodeTimelineInitParams& InInitParams)
+	{
+		bInitParamsSet = true;
+		InitParams = InInitParams;
 	}
 
 #endif

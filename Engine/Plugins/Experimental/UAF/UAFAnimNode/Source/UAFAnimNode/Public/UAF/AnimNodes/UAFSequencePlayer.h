@@ -10,6 +10,7 @@
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimOps/UAFDecompressAnimSequenceAnimOp.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "Factory/AnimAssetParams.h" // for EAnimAssetLoopMode
 
 #include "UAFSequencePlayer.generated.h"
@@ -33,7 +34,8 @@ namespace UE::UAF
 		/** Whether to use the asset's default looping behavior or force an override. */
 		UPROPERTY(EditAnywhere, Category = "Data")
 		EAnimAssetLoopMode LoopMode = EAnimAssetLoopMode::Auto;
-
+		
+		// Start offset in Seconds (this property could perhaps be replaced by a modifier that sets init data, or a "Trim" modifier that also allows modifying the end time)
 		UPROPERTY(EditAnywhere, Category = "Data")
 		float StartTime = 0.0f;
 
@@ -62,14 +64,17 @@ namespace UE::UAF
 #endif
 		
 		// IUAFAnimNodeTimeline
-		UE_API virtual void GetState(FUAFAnimNodeTimelineState& OutTimelineState) const override;
-		UE_API virtual void SetCurrentTime(float InCurrentTime) override;
-
+		UE_API virtual float ComputePhaseVelocity(float DeltaTime) override;
+		UE_API virtual void GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const override;
+		UE_API virtual void SetTimelineInitParams(const FUAFAnimNodeTimelineInitParams& InitParams) override;
+		
 		// IUAFRootMotionProvider
 		UE_API virtual FTransform ExtractRootMotion(float StartTime, float DeltaTime, bool AllowLooping) const override;
-
+		
 	private:
 		FUAFDecompressAnimSequenceAnimOp DecompressAnimOp;
+		float CurrentPhase = 0.0f;
+		float PhaseVelocity = 1.0f;
 	};
 }
 

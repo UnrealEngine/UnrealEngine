@@ -240,24 +240,21 @@ namespace UE::UAF
 		return HighestWeightIndex;
 	}
 	
-	void FUAFBlendSpacePlayer::GetState(FUAFAnimNodeTimelineState& OutTimelineState) const
+	void FUAFBlendSpacePlayer::GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const
 	{
+		// todo: implement properly
 		const int32 HighestWeightIndex = FindHighestWeightedChildIndex();
 		if (ensure(HighestWeightIndex != INDEX_NONE))
 		{
 			if (const IUAFAnimNodeTimeline* Timeline = GetChildAt(HighestWeightIndex)->FindInterface<IUAFAnimNodeTimeline>())
 			{
-				return Timeline->GetState(OutTimelineState);
+				return Timeline->GetTimelineState(OutTimelineState);
 			}
 		}
 	}
-
-	void FUAFBlendSpacePlayer::SetCurrentTime(float CurrentTime)
-	{
-		// Not supported
-	}
-
+	
 #if UAF_TRACE_ENABLED
+
 	FString FUAFBlendSpacePlayer::GetDebugName() const
 	{
 		if (BlendSpace)
