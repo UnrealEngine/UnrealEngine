@@ -36,10 +36,6 @@ protected:
 public:
 	ENGINE_API FWorldPartitionActorDescInstance(UActorDescContainerInstance* InContainerInstance, FWorldPartitionActorDesc* InActorDesc);
 	virtual ~FWorldPartitionActorDescInstance() = default;
-	
-	DECLARE_MULTICAST_DELEGATE_OneParam(FActorDescUpdatedEvent, FWorldPartitionActorDescInstance*);
-	UE_EXPERIMENTAL(5.8, "This new static delegate is experimental and the API is subject to change.")
-	static ENGINE_API FActorDescUpdatedEvent OnActorDescUpdated;
 
 	virtual const FGuid& GetGuid() const { return ActorDesc->GetGuid(); }
 	virtual FTopLevelAssetPath GetBaseClass() const { return ActorDesc->GetBaseClass(); }
