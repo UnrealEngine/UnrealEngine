@@ -9,6 +9,7 @@
 #include "ViewModels/NiagaraSystemSelectionViewModel.h"
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
 #include "Sequencer/NiagaraSequence/NiagaraSequence.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "NiagaraEditorStyle.h"
 #include "NiagaraEditorModule.h"
@@ -214,10 +215,21 @@ private:
 
 	FReply OnToggleIsolateButtonClicked()
 	{
-		TArray<FGuid> EmitterIdsToIsolate;
 		if (EmitterTrack.IsValid())
 		{
-			EmitterTrack->GetSystemViewModel().ToggleIsolateEmitterAndSelectedEmitters(EmitterTrack->GetEmitterHandleViewModel()->GetId());
+			TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = EmitterTrack->GetEmitterHandleViewModel();
+			if (EmitterHandleViewModel.IsValid())
+			{
+				if (FSlateApplication::Get().GetModifierKeys().IsShiftDown())
+				{
+					// Shift+click: toggle isolation only on this emitter, leaving other emitters' isolation state untouched.
+					EmitterHandleViewModel->ToggleIsIsolated();
+				}
+				else
+				{
+					EmitterTrack->GetSystemViewModel().ToggleIsolateEmitterAndSelectedEmitters(EmitterHandleViewModel->GetId());
+				}
+			}
 		}
 		return FReply::Handled();
 	}
@@ -225,8 +237,8 @@ private:
 	FText GetToggleIsolateToolTip() const
 	{
 		return EmitterTrack.IsValid() && EmitterTrack->GetEmitterHandleViewModel()->GetIsIsolated()
-			? LOCTEXT("TurnOffEmitterIsolation", "Disable emitter isolation.")
-			: LOCTEXT("IsolateThisEmitter", "Enable isolation for this emitter.");
+			? LOCTEXT("TurnOffEmitterIsolation", "Disable emitter isolation.\nShift+click: toggle only this emitter without affecting other emitters' isolation state.")
+			: LOCTEXT("IsolateThisEmitter", "Enable isolation for this emitter.\nShift+click: toggle only this emitter without affecting other emitters' isolation state.");
 	}
 
 	FSlateColor GetToggleIsolateImageColor() const
