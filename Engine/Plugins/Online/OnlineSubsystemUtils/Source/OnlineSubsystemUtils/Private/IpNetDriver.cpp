@@ -100,6 +100,10 @@ TAutoConsoleVariable<int32> CVarRcvThreadShouldSleepForLongRecvErrors(
 		TEXT("0 = don't sleep, 1 = sleep, 2 = exit receive thread.")
 	);
 
+static TAutoConsoleVariable<bool> CVarIngressFlowControl(
+	TEXT("net.IngressFlowControl"),
+	true,
+	TEXT("Whether to apply ingress flow control to avoid bufferbloat-induced lag."));
 
 #if !UE_BUILD_SHIPPING
 TAutoConsoleVariable<int32> CVarNetDebugDualIPs(
@@ -744,6 +748,7 @@ UIpNetDriver::UIpNetDriver(const FObjectInitializer& ObjectInitializer)
 	, ClientDesiredSocketSendBufferBytes(0x8000)
 	, RecvMultiState(nullptr)
 	, Resolver(MakePimpl<UE::Net::Private::FNetDriverAddressResolution>())
+	, IngressFlowControl(UE::Net::MakeIngressFlowController())
 {
 	using namespace IPNetDriverInternal;
 
@@ -1071,6 +1076,8 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 
 	ISocketSubsystem* SocketSubsystem = GetSocketSubsystem();
 	bool bRetrieveTimestamps = CVarNetUseRecvTimestamps.GetValueOnAnyThread() != 0;
+
+	ApplyFlowControl();
 
 	// Process all incoming packets
 	for (FPacketIterator It(this); It; ++It)
@@ -1581,7 +1588,7 @@ void UIpNetDriver::LowLevelDestroy()
 
 		ISocketSubsystem* SocketSubsystem = GetSocketSubsystem();
 
-		// If using a recieve thread, shut down the socket, which will signal the thread to exit gracefully, then wait on the thread.
+		// If using a receive thread, shut down the socket, which will signal the thread to exit gracefully, then wait on the thread.
 		if (SocketReceiveThread.IsValid() && SocketReceiveThreadRunnable.IsValid())
 		{
 			UE_LOGF(LogNet, Log, "Shutting down and waiting for socket receive thread for %ls", *GetDescription());
@@ -2000,6 +2007,15 @@ void UIpNetDriver::SetSocket_Internal(const TSharedPtr<FSocket>& InSocket, UE::N
 	}
 }
 
+void UIpNetDriver::ApplyFlowControl()
+{
+	if (!IngressFlowControl || !CVarIngressFlowControl.GetValueOnAnyThread() || !SocketReceiveThreadRunnable)
+	{
+		return;
+	}
+
+	IngressFlowControl->ApplyFlowControl(SocketReceiveThreadRunnable->ReceiveQueue);
+}
 
 UIpNetDriver::FReceiveThreadRunnable::FReceiveThreadRunnable(UIpNetDriver* InOwningNetDriver)
 	: ReceiveQueue(CVarNetIpNetDriverReceiveThreadQueueMaxPackets.GetValueOnAnyThread())
