@@ -56,4 +56,8 @@ export class RoboArgs {
 	static get hasSocketMode() {
 		return !!this._vault.slackAppToken
 	}
+
+	static get ignoreUnknownTargets() {
+		return !!this._args.ignoreUnknownTargets
+	}
 }

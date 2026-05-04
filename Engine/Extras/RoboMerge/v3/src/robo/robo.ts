@@ -154,6 +154,13 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: false
 	},
 
+	ignoreUnknownTargets: {
+		match: /^(-ignoreUnknownTargets)$/,
+		parse: str => str === "false" ? false : true,
+		env: 'ROBO_IGNORE_UNKNOWN_TARGETS',
+		dflt: false
+	},
+
 	exclusiveLockOpenedsToRun: {
 		match: /^-exclusiveLockOpenedsToRun=([0-9]+)$/,
 		env: 'ROBO_EXCLUSIVE_LOCK_OPENEDS_TO_RUN',

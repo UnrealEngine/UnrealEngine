@@ -6,6 +6,7 @@ import { EdgeOptions, EdgeProperties, NodeOptions } from './branchdefs'
 import { BotName, Edge, GraphAPI, Node, makeTargetName } from './graph';
 import { ContextualLogger } from '../common/logger';
 import { Change } from '../common/perforce';
+import { RoboArgs } from './roboargs';
 
 // const NEW_STUFF = false
 
@@ -465,7 +466,9 @@ export function processOtherBotTargets(
 	for (const token of parsedLines.otherBotArguments) {
 		const targetBranchGraph = ubergraph.getBranchGraph(token.bot.toUpperCase() as BotName)
 		if (!targetBranchGraph) {
-			errors.push(`Bot '${token.bot}' not found in ubergraph`)
+			if (!RoboArgs.ignoreUnknownTargets) {
+				errors.push(`Bot '${token.bot}' not found in ubergraph`)
+			}
 			continue
 		}
 
@@ -481,8 +484,9 @@ export function processOtherBotTargets(
 		const target = '!-~'.indexOf(arg[0]) < 0 ? arg : arg.substring(1)
 		const branch = targetBranchGraph.getBranch(target)
 		if (!branch) {
-			if (!targetBranchGraph.config.macros[target.toLowerCase()] &&
-				targetBranchGraph.config.branchNamesToIgnore.indexOf(target.toUpperCase()) < 0) {
+			if (!RoboArgs.ignoreUnknownTargets &&
+			    !targetBranchGraph.config.macros[target.toLowerCase()] &&
+			    targetBranchGraph.config.branchNamesToIgnore.indexOf(target.toUpperCase()) < 0) {
 				errors.push(`Branch '${target}' not found in ${token.bot}`)
 			}
 			continue
@@ -652,7 +656,15 @@ function computeTargetsImpl(
 	const branchGraph = sourceBranch.parent
 	const requestedMergesArray = [
 		...defaultTargets.map(name => [name, 'normal'] as [string, MergeMode]),
-		...ri.integrations.filter(([name, _]) => branchGraph.config.branchNamesToIgnore.indexOf(name.toUpperCase()) < 0)
+		...ri.integrations.filter(([name, _]) => {
+			if (RoboArgs.ignoreUnknownTargets && !branchGraph.getBranch(name)) {
+				return false
+			}
+			if (branchGraph.config.branchNamesToIgnore.indexOf(name.toUpperCase()) >= 0) {
+				return false
+			}
+			return true
+		})
 	]
 
 	// compute the targets map

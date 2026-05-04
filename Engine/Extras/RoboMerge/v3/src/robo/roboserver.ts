@@ -41,6 +41,12 @@ let ENVIRONMENT: {[param: string]: any}
 			env: 'ROBO_PREVIEW_ONLY',
 			dflt: false
 		},
+		ignoreUnknownTargets: {
+			match: /^(-ignoreUnknownTargets)$/,
+			parse: str => str === "false" ? false : true,
+			env: 'ROBO_IGNORE_UNKNOWN_TARGETS',
+			dflt: false
+		},
 		useAuthInDev: {
 			match: /^(-useAuthInDev)$/,
 			parse: str => str === "false" ? false : true,
