@@ -158,6 +158,39 @@ void DrainLegacySimulationSpaceSettings(FArchive& Ar)
 }
 
 //======================================================================================================================
+// Translates the legacy combined SimulationSpaceSettings struct into the new SpaceMotion +
+// TeleportDetection. The legacy SpaceMovementAmount was a single master scalar on all four
+// inertial pseudo-forces, which now corresponds to FRigDynamicsInertialForceSettings::Amount; the
+// per-term gains are left at their constructor default of 1.0 so the legacy behaviour is preserved
+// exactly. SpaceMotion.Drag is intentionally untouched - in the legacy pin layout drag came from
+// a separate FRigDynamicsSimulationDragSettings pin and the caller assigns it directly.
+void ConvertLegacyDynamicsSimulationSpaceSettings(
+	const FRigDynamicsSimulationSpaceSettings& In,
+	FRigDynamicsSimulationSpaceMotion&         OutMotion,
+	FRigDynamicsTeleportDetectionSettings&     OutTeleport)
+{
+	OutMotion.VerticalMotionScale          = In.VelocityScaleZ;
+	OutMotion.bClampLinearVelocity         = In.bClampLinearVelocity;
+	OutMotion.MaxLinearVelocity            = In.MaxLinearVelocity;
+	OutMotion.bClampAngularVelocity        = In.bClampAngularVelocity;
+	OutMotion.MaxAngularVelocity           = In.MaxAngularVelocity;
+	OutMotion.bClampLinearAcceleration     = In.bClampLinearAcceleration;
+	OutMotion.MaxLinearAcceleration        = In.MaxLinearAcceleration;
+	OutMotion.bClampAngularAcceleration    = In.bClampAngularAcceleration;
+	OutMotion.MaxAngularAcceleration       = In.MaxAngularAcceleration;
+	OutMotion.InertialForces.Amount        = In.SpaceMovementAmount;
+
+	OutTeleport.bFromLinearAcceleration       = In.bTeleportFromLinearAcceleration;
+	OutTeleport.LinearAccelerationThreshold   = In.LinearAccelerationThresholdForTeleport;
+	OutTeleport.bFromAngularAcceleration      = In.bTeleportFromAngularAcceleration;
+	OutTeleport.AngularAccelerationThreshold  = In.AngularAccelerationThresholdForTeleport;
+	OutTeleport.bFromPositionChange           = In.bTeleportFromPositionChange;
+	OutTeleport.PositionChangeThreshold       = In.PositionChangeThresholdForTeleport;
+	OutTeleport.bFromOrientationChange        = In.bTeleportFromOrientationChange;
+	OutTeleport.OrientationChangeThreshold    = In.OrientationChangeThresholdForTeleport;
+}
+
+//======================================================================================================================
 FArchive& operator <<(FArchive& Ar, FRigDynamicsSolverSettings& Data)
 {
 	Ar << Data.Gravity;
