@@ -10,8 +10,6 @@
 #include "WorldPartition/LevelInstance/LevelInstancePropertyOverrideContainer.h"
 #include "UObject/MetaData.h"
 
-FWorldPartitionActorDescInstance::FActorDescUpdatedEvent FWorldPartitionActorDescInstance::OnActorDescUpdated;
-
 #define LOCTEXT_NAMESPACE "FWorldPartitionActorDescInstance"
 
 FWorldPartitionActorDescInstance::FWorldPartitionActorDescInstance()
@@ -39,8 +37,6 @@ FWorldPartitionActorDescInstance::FWorldPartitionActorDescInstance(UActorDescCon
 void FWorldPartitionActorDescInstance::UpdateActorDesc(FWorldPartitionActorDesc* InActorDesc)
 {
 	ActorDesc = InActorDesc;
-	
-	OnActorDescUpdated.Broadcast(this);
 }
 
 bool FWorldPartitionActorDescInstance::IsLoaded(bool bEvenIfPendingKill) const
