@@ -23,8 +23,6 @@ namespace CommonBlackboard
 	const FName LastWaterResult = TEXT("LastWater");
 
 	const FName LastFoundDynamicMovementBase = TEXT("LastFoundDynamicMovementBase");
-	const FName LastFinalizedMovementBase = TEXT("LastFinalizedMovementBase");
-
 	const FName AccumulatedBasedTransformDelta = TEXT("AccumulatedBasedTransformDelta");
 	const FName LastBasedMovementAppliedEventTime = TEXT("LastBasedMovementAppliedEventTime");
 
