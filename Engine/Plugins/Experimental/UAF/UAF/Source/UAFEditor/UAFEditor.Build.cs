@@ -17,7 +17,6 @@ namespace UnrealBuildTool.Rules
 					"UnrealEd",
 					"UAF",
 					"UAFUncookedOnly",
-					"UnrealEd",
 					"SlateCore",
 					"AnimationCore",
 					"AnimGraph",
@@ -71,6 +70,7 @@ namespace UnrealBuildTool.Rules
 					"HierarchyTableEditor",
 					"HierarchyTableAnimationRuntime",
 					"PropertyBindingUtils",
+					"CurveEditor",
 				}
 			);
 			

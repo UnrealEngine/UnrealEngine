@@ -17,6 +17,13 @@ void IUAFAssetPreview::Construct(const FArguments& InArgs, TSharedPtr<FAssetEdit
 {
 	AssetEditorToolkitPtr = InAssetEditorToolkit;
 	CachedCurrentAssetData = InAssetData;
+
+	// If not yet loaded the post-load callback in OnConstructAsyncPreviewWidget assigns WeakAsset.
+	if (CachedCurrentAssetData.IsAssetLoaded())
+	{
+		WeakAsset = CachedCurrentAssetData.GetAsset();
+	}
+
 	OnConstructAsyncPreviewWidget(CachedCurrentAssetData);
 }
 
@@ -30,6 +37,9 @@ void IUAFAssetPreview::OnSameTypeAssetSelectedAsync(const FAssetData& InAssetDat
 	{
 		if (TSharedPtr<IUAFAssetPreview> ThisPinned = StaticCastSharedPtr<IUAFAssetPreview>(ThisWeak.Pin()))
 		{
+			// Bind the resolved asset before the any child impl override runs so it can read GetCurrentAsset.
+			ThisPinned->WeakAsset = CachedCurrentAssetDataCopy.GetAsset();
+
 			ThisPinned->OnSameTypeAssetSelected(CachedCurrentAssetDataCopy);
 
 			// Also update the widget from loading indicator
@@ -112,6 +122,9 @@ void IUAFAssetPreview::OnConstructAsyncPreviewWidget(const FAssetData& InAssetDa
 	{
 		if (TSharedPtr<IUAFAssetPreview> ThisPinned = StaticCastSharedPtr<IUAFAssetPreview>(ThisWeak.Pin()))
 		{
+			// Bind the resolved asset before constructing the post-load preview widget.
+			ThisPinned->WeakAsset = ThisPinned->CachedCurrentAssetData.GetAsset();
+
 			ThisPinned->ChildSlot
 			[
 				ThisPinned->OnConstructAssetPreviewWidget()

@@ -4,6 +4,7 @@
 
 #include "Common/AssetPreview/IUAFAssetPreview.h"
 #include "AdvancedPreviewScene.h"
+#include "Containers/Ticker.h"
 #include "SWorkspaceViewport.h"
 
 #define UE_API UAFEDITOR_API
@@ -29,6 +30,10 @@ namespace UE::UAF::Editor
 class IUAFAssetViewportPreview : public IUAFAssetPreview
 {
 
+public:
+
+	UE_API virtual ~IUAFAssetViewportPreview() override;
+
 protected:
 
 	//~ Begin IUAFAssetPreview Interface
@@ -46,7 +51,13 @@ protected:
 	 * @param InPreviewScene - Same as our local preview scene. Implementation should set this up to some meaningful asset preview.
 	 * @param InEditorViewportClient - Viewport client for camera setup and other controls. 
 	 */
-	UE_API virtual void OnCustomizePreviewScene(FAdvancedPreviewScene& InPreviewScene, FEditorViewportClient& InEditorViewportClient) = 0;
+	virtual void OnCustomizePreviewScene(FAdvancedPreviewScene& InPreviewScene, FEditorViewportClient& InEditorViewportClient) = 0;
+
+	/** Engine level world tick. */
+	UE_API virtual bool TickPreviewWorld(float InDeltaTime);
+
+	/** Hook called every engine frame after the world tick. */
+	virtual void OnPostWorldTick(float InDeltaTime) {}
 
 protected:
 
@@ -59,10 +70,8 @@ protected:
 	/** The scene to show in the asset previews */
 	TUniquePtr<FAdvancedPreviewScene> PreviewScene;
 
-protected:
-
-	/** Callback to tick the preview world */
-	UE_API virtual EActiveTimerReturnType UpdatePreviewWorld(double InCurrentTime, float InDeltaTime);
+	/** Handle for the FTSTicker registration, cleared in the destructor. */
+	FTSTicker::FDelegateHandle WorldTickHandle;
 };
 
 } // namespace UE::UAF::Editor
