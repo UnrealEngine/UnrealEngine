@@ -151,6 +151,8 @@ void SShaderCostTreeMap::ClearData()
 	{
 		TreeMapWidget->SetTreeRoot(RootTreeMapNode.ToSharedRef(), false);
 		TreeMapWidget->RebuildTreeMap(false);
+		// STreeMap doesn't self-invalidate; force the enclosing SInvalidationPanel to refresh.
+		TreeMapWidget->Invalidate(EInvalidateWidgetReason::Paint);
 	}
 	if (FolderTreeWidget.IsValid())
 	{
@@ -244,6 +246,8 @@ void SShaderCostTreeMap::RebuildTreeMap()
 	{
 		TreeMapWidget->SetTreeRoot(RootTreeMapNode.ToSharedRef(), false);
 		TreeMapWidget->RebuildTreeMap(false);
+		// STreeMap doesn't self-invalidate; force the enclosing SInvalidationPanel to refresh.
+		TreeMapWidget->Invalidate(EInvalidateWidgetReason::Paint);
 	}
 }
 
