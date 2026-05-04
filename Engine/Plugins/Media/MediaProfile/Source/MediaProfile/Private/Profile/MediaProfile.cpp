@@ -784,3 +784,8 @@ void UMediaProfile::FixNumSourcesAndOutputs()
 #endif // WITH_EDITOR
 	}
 }
+
+UMediaProfilePlaybackManager* UMediaProfile::GetPlaybackManager() const
+{
+	return PlaybackManager;
+}

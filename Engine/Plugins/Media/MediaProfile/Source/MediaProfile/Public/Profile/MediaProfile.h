@@ -256,7 +256,7 @@ public:
 	void FixNumSourcesAndOutputs();
 
 	/** Gets the playback manager to use for playback of this profile's media sources and outputs */
-	UMediaProfilePlaybackManager* GetPlaybackManager() const { return PlaybackManager; }
+	UMediaProfilePlaybackManager* GetPlaybackManager() const;
 	
 private:
 
