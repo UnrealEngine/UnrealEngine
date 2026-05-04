@@ -26,7 +26,7 @@ MachineLearnedBehavior::Pointer MachineLearnedBehaviorFactory::create(const Conf
                                                                       const dna::Reader* reader,
                                                                       MemoryResource* memRes) {
     auto moduleFactory = UniqueInstance<MachineLearnedBehavior>::with(memRes);
-    if (!config.loadMachineLearnedBehavior || (meta->mlTypeCount == 0u)) {
+    if (!config.loadMachineLearnedBehavior || (meta->lodCount == 0u) || (meta->mlTypeCount == 0u)) {
         meta->pushBackEvaluator(EvaluatorType::Null);
         auto evaluator =
             UniqueInstance<MachineLearnedBehaviorNullEvaluator, MachineLearnedBehaviorEvaluator>::with(memRes).create();

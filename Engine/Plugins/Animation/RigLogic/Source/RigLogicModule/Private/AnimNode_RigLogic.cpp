@@ -78,11 +78,14 @@ void FAnimNode_RigLogic::CacheVariableJointAttributes(const FBoneContainer& Requ
 	JointsMapDNAIndicesToCompactPoseBoneIndices.Reserve(VariableJointIndices.Num());
 	for (const uint16 JointIndex : VariableJointIndices)
 	{
-		const FMeshPoseBoneIndex MeshPoseBoneIndex = LocalDNAIndexMapping->JointsMapDNAIndicesToMeshPoseBoneIndices[JointIndex];
-		const FCompactPoseBoneIndex CompactPoseBoneIndex = RequiredBones.MakeCompactPoseIndex(MeshPoseBoneIndex);
-		if (CompactPoseBoneIndex != INDEX_NONE)
+		if (JointIndex < LocalDNAIndexMapping->JointsMapDNAIndicesToMeshPoseBoneIndices.Num())
 		{
-			JointsMapDNAIndicesToCompactPoseBoneIndices.Add({JointIndex, CompactPoseBoneIndex});
+			const FMeshPoseBoneIndex MeshPoseBoneIndex = LocalDNAIndexMapping->JointsMapDNAIndicesToMeshPoseBoneIndices[JointIndex];
+			const FCompactPoseBoneIndex CompactPoseBoneIndex = RequiredBones.MakeCompactPoseIndex(MeshPoseBoneIndex);
+			if (CompactPoseBoneIndex != INDEX_NONE)
+			{
+				JointsMapDNAIndicesToCompactPoseBoneIndices.Add({ JointIndex, CompactPoseBoneIndex });
+			}
 		}
 	}
 }
@@ -223,9 +226,9 @@ void FAnimNode_RigLogic::CacheBones_AnyThread(const FAnimationCacheBonesContext&
 
 	RigInstance->SetLOD(Context.AnimInstanceProxy->GetLODLevel());
 
+	const uint16 LODCount = LocalRigRuntimeContext->RigLogic->GetLODCount();
 	if (LocalDNAIndexMapping != SharedDNAIndexMapping)
 	{
-		const uint16 LODCount = LocalRigRuntimeContext->RigLogic->GetLODCount();
 		LocalDNAIndexMapping = SharedDNAIndexMapping;
 		LocalJointMappingsPerLOD.Empty();
 		LocalJointMappingsPerLOD.SetNum(LODCount);
@@ -235,7 +238,7 @@ void FAnimNode_RigLogic::CacheBones_AnyThread(const FAnimationCacheBonesContext&
 
 	// CacheBones is called on LOD switches as well, in which case compact pose bone indices must be remapped
 	const FBoneContainer& RequiredBones = Context.AnimInstanceProxy->GetRequiredBones();
-	if (RequiredBones.IsValid())
+	if (RequiredBones.IsValid() && (LODCount > 0))
 	{
 		const uint16 CurrentLOD = RigInstance->GetLOD();
 		FCachedJointMapping& CurrentLODJointMapping = LocalJointMappingsPerLOD[CurrentLOD];
@@ -293,7 +296,13 @@ void FAnimNode_RigLogic::Evaluate_AnyThread(FPoseContext& OutputContext)
 		return;
 	}
 
-	const FRigLogicConfiguration& RigLogicConfig = LocalRigRuntimeContext->RigLogic->GetConfiguration();
+	const FRigLogic* RigLogic = LocalRigRuntimeContext->RigLogic.Get();
+	if (RigLogic->GetLODCount() == 0)
+	{
+		return;
+	}
+
+	const FRigLogicConfiguration& RigLogicConfig = RigLogic->GetConfiguration();
 
 	UpdateControlCurves(OutputContext);
 	CalculateRigLogic();
@@ -312,7 +321,7 @@ void FAnimNode_RigLogic::Evaluate_AnyThread(FPoseContext& OutputContext)
 	}
 
 #if STATS
-	LocalRigRuntimeContext->RigLogic->CollectCalculationStats(RigInstance);
+	RigLogic->CollectCalculationStats(RigInstance);
 	USkeletalMeshComponent* SkeletalMeshComponent = OutputContext.AnimInstanceProxy->GetSkelMeshComponent();
 	const int32 LODIndex = SkeletalMeshComponent->GetPredictedLODLevel();
 	const FSkeletalMeshLODRenderData& LODData = SkeletalMeshComponent->GetSkeletalMeshRenderData()->LODRenderData[LODIndex];

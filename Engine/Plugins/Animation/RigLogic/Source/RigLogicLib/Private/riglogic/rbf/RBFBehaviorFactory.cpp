@@ -59,7 +59,7 @@ RBFBehavior::Pointer RBFBehaviorFactory::create(const Configuration& config,
                                                 const dna::Reader* reader,
                                                 MemoryResource* memRes) {
     auto moduleFactory = UniqueInstance<RBFBehavior>::with(memRes);
-    if (!config.loadRBFBehavior || (meta->rbfSolverCount == 0u) || (meta->rbfControlCount == 0u)) {
+    if (!config.loadRBFBehavior || (meta->lodCount == 0u) || (meta->rbfSolverCount == 0u) || (meta->rbfControlCount == 0u)) {
         meta->pushBackEvaluator(EvaluatorType::Null);
         auto evaluator = UniqueInstance<RBFBehaviorNullEvaluator, RBFBehaviorEvaluator>::with(memRes).create();
         return moduleFactory.create(std::move(evaluator));
