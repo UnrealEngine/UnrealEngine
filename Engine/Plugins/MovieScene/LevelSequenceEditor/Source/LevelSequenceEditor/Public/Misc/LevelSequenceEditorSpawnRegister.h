@@ -32,6 +32,7 @@ public:
 public:
 
 	UE_API void SetSequencer(const TSharedPtr<ISequencer>& Sequencer);
+	UE_API TSharedPtr<ISequencer> GetSequencer() const;
 
 public:
 

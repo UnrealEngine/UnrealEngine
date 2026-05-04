@@ -203,6 +203,11 @@ void FLevelSequenceEditorSpawnRegister::SetSequencer(const TSharedPtr<ISequencer
 	WeakSequencer = Sequencer;
 }
 
+TSharedPtr<ISequencer> FLevelSequenceEditorSpawnRegister::GetSequencer() const
+{
+	return WeakSequencer.Pin();
+}
+
 
 /* FLevelSequenceEditorSpawnRegister callbacks
  *****************************************************************************/
