@@ -1,0 +1,40 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Widgets/SCompoundWidget.h"
+
+struct FShaderAuditSession;
+
+/**
+ * Session document view -- toolbar (view toggle) over a widget switcher
+ * containing spreadsheet, raw SHK, cost treemap, and extension-contributed views.
+ */
+class SShaderSessionView : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SShaderSessionView) {}
+		SLATE_ARGUMENT(TSharedPtr<FShaderAuditSession>, Session)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+	virtual ~SShaderSessionView() override;
+
+private:
+	TSharedPtr<FShaderAuditSession> Session;
+	TSharedPtr<class SInspectShaderSessionWidget> InspectWidget;
+	TSharedPtr<class SShaderCostTreeMap> CostTreeMapWidget;
+	TSharedPtr<class SSHKEntryListWidget> RawSHKWidget;
+	TSharedPtr<class SWidgetSwitcher> ViewSwitcher;
+
+	/** Next widget index to assign when adding extension views. */
+	int32 NextExtensionViewIndex = 3; // 0=Spreadsheet, 1=RawSHK, 2=Treemap
+
+	void AddExtensionContributions(class IShaderAuditExtension& Extension);
+	void OnModularFeatureRegistered(const FName& Type, class IModularFeature* Feature);
+	void OnModularFeatureUnregistered(const FName& Type, class IModularFeature* Feature);
+
+	TSharedPtr<class SHorizontalBox> ToolbarBox;
+};
