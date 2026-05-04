@@ -145,8 +145,22 @@ public:
 #endif
 	//~ End UObject Interface
 
+public:
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRegister, UInstancedSkinnedMeshComponent* /*Component*/);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnTransformProviderChanged, UInstancedSkinnedMeshComponent* /*Component*/, class UTransformProviderData* /*NewProvider*/);
+
+	/** Broadcast on the game thread after the component finishes registering with its world. */
+	static ENGINE_API FOnRegister OnRegistered;
+
+	/** Broadcast on the game thread before the component begins unregistering from its world. */
+	static ENGINE_API FOnRegister OnUnregistered;
+
+	/** Broadcast on the game thread after SetTransformProvider assigns a new transform provider. */
+	static ENGINE_API FOnTransformProviderChanged OnTransformProviderChanged;
+
 	//~ Begin UActorComponent Interface
 	virtual void OnRegister() override;
+	virtual void OnUnregister() override;
 	virtual void SendRenderInstanceData_Concurrent() override;
 	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual bool IsHLODRelevant() const override;

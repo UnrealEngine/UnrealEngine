@@ -276,6 +276,10 @@ void UInstancedSkinnedMeshComponent::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+UInstancedSkinnedMeshComponent::FOnRegister UInstancedSkinnedMeshComponent::OnRegistered;
+UInstancedSkinnedMeshComponent::FOnRegister UInstancedSkinnedMeshComponent::OnUnregistered;
+UInstancedSkinnedMeshComponent::FOnTransformProviderChanged UInstancedSkinnedMeshComponent::OnTransformProviderChanged;
+
 void UInstancedSkinnedMeshComponent::OnRegister()
 {
 	Super::OnRegister();
@@ -289,6 +293,15 @@ void UInstancedSkinnedMeshComponent::OnRegister()
 		InstanceDataManager.Reset(InstanceData.Num());
 		InstanceDataManager.ClearChangeTracking();
 	}
+
+	OnRegistered.Broadcast(this);
+}
+
+void UInstancedSkinnedMeshComponent::OnUnregister()
+{
+	OnUnregistered.Broadcast(this);
+
+	Super::OnUnregister();
 }
 
 void UInstancedSkinnedMeshComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -322,10 +335,17 @@ UTransformProviderData* UInstancedSkinnedMeshComponent::GetTransformProvider() c
 
 void UInstancedSkinnedMeshComponent::SetTransformProvider(UTransformProviderData* InTransformProvider)
 {
+	if (TransformProvider == InTransformProvider)
+	{
+		return;
+	}
+
 	TransformProvider = InTransformProvider;
 	// We use the transform dirty state to drive the update of the animation data (to defer the need to add more bits), so we mark those as dirty here.
 	InstanceDataManager.TransformsChangedAll();
 	MarkRenderStateDirty();
+
+	OnTransformProviderChanged.Broadcast(this, InTransformProvider);
 }
 
 template <typename ArrayType>
