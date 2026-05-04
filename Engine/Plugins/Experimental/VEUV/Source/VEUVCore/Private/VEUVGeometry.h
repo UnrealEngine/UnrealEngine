@@ -328,7 +328,21 @@ namespace VEUV::Geometry
 							Swap(DFrom, DTo);
 						}
 						float T = DFrom / (DFrom - DTo);
-						WorkingPolygon.Add(*From + (*To - *From) * T);
+
+						// Snap a near-endpoint intersection back onto the endpoint itself
+						constexpr float SnapEps = 1e-5f;
+						if (T < SnapEps)
+						{
+							WorkingPolygon.Add(*From);
+						}
+						else if (T > 1.0f - SnapEps)
+						{
+							WorkingPolygon.Add(*To);
+						}
+						else
+						{
+							WorkingPolygon.Add(*From + (*To - *From) * T);
+						}
 					}
 				}
 

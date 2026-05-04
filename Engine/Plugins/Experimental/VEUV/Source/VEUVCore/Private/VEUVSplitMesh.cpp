@@ -343,13 +343,23 @@ static void SplitFacesInternal(
 			// Triangulate on indices
 			for (int32 i = 1; i < ClippedIndices.Num() - 1; i++)
 			{
+				int32 I0 = ClippedIndices[0];
+				int32 I1 = ClippedIndices[i];
+				int32 I2 = ClippedIndices[i + 1];
+
+				// Skip exactly-degenerate triangles, e.g. from snapping in ClipTriangleToVoxel
+				if (I0 == I1 || I1 == I2 || I0 == I2)
+				{
+					continue;
+				}
+
 				// Register faces with voxel (for voxel split mode)
 				if (bIsVoxelSplit)
 				{
 					Voxel.Faces.Add(OutMesh.Faces.Num());
 				}
 				
-				OutMesh.Faces.Add(Eigen::Vector3i(ClippedIndices[0], ClippedIndices[i], ClippedIndices[i + 1]));
+				OutMesh.Faces.Add(Eigen::Vector3i(I0, I1, I2));
 			}
 		}
 	}
