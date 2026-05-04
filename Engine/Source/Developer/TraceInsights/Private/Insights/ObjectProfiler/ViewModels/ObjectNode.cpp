@@ -4,6 +4,7 @@
 
 // TraceInsights
 #include "Insights/InsightsStyle.h"
+#include "Insights/ObjectProfiler/IAssetInfoProvider.h"
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectTable.h"
 
@@ -59,6 +60,7 @@ FObjectNode::FObjectNode(const FObjectNode& Clone)
 	, InternalFlags(Clone.InternalFlags)
 	, MatchedAsset(Clone.MatchedAsset)
 	, MatchedActors(Clone.MatchedActors)
+	, bIdentityMasked(Clone.bIdentityMasked)
 {
 }
 
@@ -73,6 +75,10 @@ FObjectNode::FObjectNode(TWeakPtr<FObjectTable> InParentTable)
 
 const FText FObjectNode::GetDisplayName() const
 {
+	if (bIdentityMasked)
+	{
+		return NSLOCTEXT("UE::Insights::ObjectProfiler", "MaskedFortniteAsset", "Fortnite Asset");
+	}
 	return FText::FromString(ObjectName);
 }
 
@@ -150,22 +156,27 @@ void FObjectNode::InitObjectPath()
 		return;
 	}
 
+	auto GetResolvedObjectPath = [](const FObjectNode* Node)
+		{
+			return Node->GetSourcePackageName() ? Node->GetSourcePackageName() : Node->GetObjectName();
+		};
+
 	TSharedPtr<FObjectNode> ObjectOuter = GetOuter();
 
 	// Fast path: Current object is a package
 	if (!ObjectOuter)
 	{
 		// check(Is<FPackageObjectNode>());
-		ObjectPath = GetObjectName();
+		ObjectPath = GetResolvedObjectPath(this);
 		return;
 	}
 
 	// Fast path: Current object is a top-level asset
 	if (!ObjectOuter->GetOuter())
 	{
-		check(ObjectOuter->Is<FPackageObjectNode>());
+		// check(ObjectOuter->Is<FPackageObjectNode>());
 		TStringBuilder<1024> Path;
-		Path.Append(ObjectOuter->GetObjectName());
+		Path.Append(GetResolvedObjectPath(ObjectOuter.Get()));
 		Path.AppendChar(TEXT('.'));
 		Path.Append(GetObjectName());
 		ObjectPath = Path.ToView();
@@ -186,7 +197,7 @@ void FObjectNode::InitObjectPath()
 	}
 
 	TStringBuilder<1024> Path;
-	Path.Append(CurrentObjectOuter->GetObjectName());
+	Path.Append(GetResolvedObjectPath(CurrentObjectOuter));
 	Path.AppendChar(TEXT('.'));
 	Path.Append(CurrentObject->GetObjectName());
 	Path.AppendChar(TEXT(':'));
@@ -201,6 +212,11 @@ void FObjectNode::InitObjectPath()
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FObjectNode::ConvertObjectPath(const TSharedPtr<IAssetInfoProvider>& Provider)
+{
+	Provider->ConvertRuntimePathToEditorPath(ObjectPath);
+}
 
 // static
 int64 FObjectNode::GetEstimatedMemorySize(const FBaseTreeNode& Node)
@@ -606,6 +622,7 @@ FPackageObjectNode::FPackageObjectNode(TWeakPtr<FObjectTable> InParentTable, con
 	: FObjectNode(InParentTable, ObjectInfo)
 	, PackageId(ObjectInfo.PackageId)
 	, Path(ObjectInfo.PackagePath)
+	, SourcePackageName(ObjectInfo.SourcePackageName)
 {
 	ensure(EnumHasAnyFlags(ObjectInfo.FlagsEx, TraceServices::EObjectInfoFlags::IsPackage));
 }
@@ -616,6 +633,7 @@ FPackageObjectNode::FPackageObjectNode(const FPackageObjectNode& Clone)
 	: FObjectNode(Clone)
 	, PackageId(Clone.PackageId)
 	, Path(Clone.Path)
+	, SourcePackageName(Clone.SourcePackageName)
 {
 }
 

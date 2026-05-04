@@ -28,6 +28,7 @@ struct FObjectTableColumns
 
 	static const FName PackageUniqueIdColumnId;
 	static const FName PackagePathColumnId;
+	static const FName SourcePackageNameColumnId;
 
 	static const FName ObjectFlagsColumnId;
 

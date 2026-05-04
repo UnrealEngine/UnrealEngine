@@ -41,6 +41,14 @@
 
 #define LOCTEXT_NAMESPACE "UE::Insights::ObjectProfiler::SObjectTableTreeView"
 
+static bool GMaskAssetNames = false;
+static FAutoConsoleVariableRef CVarMaskAssetNames(
+	TEXT("Insights.MaskAssetNames"),
+	GMaskAssetNames,
+	TEXT("If enabled, internal asset names and paths are masked in the Object Insights tree view (UEFN simplified mode only)."),
+	ECVF_Default
+);
+
 namespace UE::Insights::ObjectProfiler
 {
 
@@ -1193,15 +1201,19 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 							// ...Now we can init the object paths.
 							NodePtr->InitObjectPath();
 
-							if (AssetInfoProvider.IsValid() &&
-								(NodePtr->GetEstimatedMemorySize() > 0 || NodePtr->GetTotalEstimatedMemorySize() > 0))
+							if (AssetInfoProvider.IsValid())
 							{
-								FAssetData Data;
-								AssetInfoProvider->GetAssetData(*NodePtr, Data);
-								if (Data.IsValid() && !Data.PackageName.IsNone())
+								NodePtr->ConvertObjectPath(AssetInfoProvider);
+
+								if (NodePtr->GetEstimatedMemorySize() > 0 || NodePtr->GetTotalEstimatedMemorySize() > 0)
 								{
-									PackageNamesSet.Add(Data.PackageName);
-									NodePtr->SetMatchedAsset(MoveTemp(Data));
+									FAssetData Data;
+									AssetInfoProvider->GetAssetData(*NodePtr, Data);
+									if (Data.IsValid() && !Data.PackageName.IsNone())
+									{
+										PackageNamesSet.Add(Data.PackageName);
+										NodePtr->SetMatchedAsset(MoveTemp(Data));
+									}
 								}
 							}
 						}
@@ -1215,13 +1227,35 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 						for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
 						{
 							if (NodePtr.IsValid() &&
-								(NodePtr->GetEstimatedMemorySize() > 0 || NodePtr->GetTotalEstimatedMemorySize() > 0) &&
+								(NodePtr->GetEstimatedMemorySize() > 0 || NodePtr->GetTotalEstimatedMemorySize() > 0) && 
 								!NodePtr->GetMatchedAsset().PackageName.IsNone())
 							{
 								TSet<FActorInfo>* ActorSet = NameToActorMap.Find(NodePtr->GetMatchedAsset().PackageName);
 								if (ActorSet)
 								{
 									NodePtr->SetMatchedActors(*ActorSet);
+								}
+							}
+						}
+					}
+
+					if (GMaskAssetNames && bIsSimplifiedMode && AssetInfoProvider.IsValid())
+					{
+						for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
+						{
+							if (NodePtr.IsValid()
+								&& !NodePtr->IsField()
+								&& !NodePtr->IsStruct()
+								&& !NodePtr->IsClass()
+								&& !NodePtr->IsFunction())
+							{
+								if (NodePtr->GetMatchedAsset().IsValid())
+								{
+									NodePtr->SetIdentityMasked(AssetInfoProvider->ShouldMaskAssetIdentity(NodePtr->GetMatchedAsset()));
+								}
+								else
+								{
+									NodePtr->SetIdentityMasked(true);
 								}
 							}
 						}

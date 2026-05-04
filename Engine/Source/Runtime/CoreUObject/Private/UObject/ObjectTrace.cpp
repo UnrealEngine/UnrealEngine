@@ -96,6 +96,7 @@ UE_TRACE_MINIMAL_EVENT_BEGIN(CoreUObject, PackageExtraSpec, NoSync)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, PackageId)
 	UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, LocalFullPath)
+	UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, SourcePackageName)
 UE_TRACE_MINIMAL_EVENT_END()
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(CoreUObject, ObjectRef, NoSync)
@@ -354,10 +355,21 @@ bool FUObjectTrace::OutputObjectSpec(UObjectBase* Object, EUObjectTraceFlags Opt
 			const FPackagePath& PackagePath = ObjAsPackage->GetLoadedPath();
 			FString LocalFullPath = PackagePath.GetLocalFullPath();
 			FWideStringView LocalFullPathView = LocalFullPath;
+
+			// Emit the editor source package name when it differs from the runtime name (e.g. for streamed/instanced level packages).
+			FString SourcePkgNameStr;
+			const FName SourcePkgFName = PackagePath.GetPackageFName();
+			if (!SourcePkgFName.IsNone() && SourcePkgFName != ObjAsPackage->GetFName())
+			{
+				SourcePkgFName.ToString(SourcePkgNameStr);
+			}
+			FWideStringView SourcePkgNameView = SourcePkgNameStr;
+
 			UE_TRACE_MINIMAL_LOG(CoreUObject, PackageExtraSpec, CoreUObjectChannel)
 				<< PackageExtraSpec.Id(Id)
 				<< PackageExtraSpec.PackageId(PackageId)
-				<< PackageExtraSpec.LocalFullPath(LocalFullPathView.GetData(), LocalFullPathView.Len());
+				<< PackageExtraSpec.LocalFullPath(LocalFullPathView.GetData(), LocalFullPathView.Len())
+				<< PackageExtraSpec.SourcePackageName(SourcePkgNameView.GetData(), SourcePkgNameView.Len());
 		}
 
 		// UWorld -> UObject

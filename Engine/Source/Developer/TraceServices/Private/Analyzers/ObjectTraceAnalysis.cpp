@@ -524,7 +524,18 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 			}
 		}
 
-		UE_OBJECT_ANALYZER_LOG_API_L1("Id=%u, PackageId=%llu, LocalFullPath=\"%ls\"", Id, PackageId, PersistentPath ? PersistentPath : TEXT(""));
+		const TCHAR* PersistentSourcePackageName = nullptr;
+		{
+			FStringView SourceName;
+			if (EventData.GetString("SourcePackageName", SourceName) && !SourceName.IsEmpty())
+			{
+				FAnalysisSessionEditScope _(Session);
+				PersistentSourcePackageName = Session.StoreString(SourceName);
+			}
+		}
+
+		UE_OBJECT_ANALYZER_LOG_API_L1("Id=%u, PackageId=%llu, LocalFullPath=\"%ls\", SourcePackageName=\"%ls\"",
+			Id, PackageId, PersistentPath ? PersistentPath : TEXT(""), PersistentSourcePackageName ? PersistentSourcePackageName : TEXT(""));
 
 		FProviderEditScopeLock _(EditableProvider);
 		FObjectInfo* Object = EditableProvider.GetEditableObject(Id);
@@ -533,6 +544,7 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 			Object->FlagsEx |= EObjectInfoFlags::IsPackage;
 			Object->PackageId = PackageId;
 			Object->PackagePath = PersistentPath;
+			Object->SourcePackageName = PersistentSourcePackageName;
 		}
 		else
 		{

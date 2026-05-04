@@ -80,6 +80,7 @@ public:
 	const TCHAR* GetObjectName() const { return ObjectName; }
 
 	void InitObjectPath();
+	void ConvertObjectPath(const TSharedPtr<IAssetInfoProvider>& Provider);
 	const FString& GetObjectPath() const { return ObjectPath; }
 
 	const TCHAR* GetVersePath() const { return VersePath; }
@@ -130,8 +131,13 @@ public:
 	void SetMatchedAsset(FAssetData&& InMatchedAsset) { MatchedAsset = MoveTemp(InMatchedAsset); }
 	void SetMatchedActors(TSet<FActorInfo>& InMatchedActors) { MatchedActors = InMatchedActors; }
 
+	bool IsIdentityMasked() const { return bIdentityMasked; }
+	void SetIdentityMasked(bool bInIdentityMasked) { bIdentityMasked = bInIdentityMasked; }
+
 	const FAssetData& GetMatchedAsset() const { return MatchedAsset; }
 	const TSet<FActorInfo>& GetMatchedActors() const { return MatchedActors; }
+
+	virtual const TCHAR* GetSourcePackageName() const { return nullptr; }
 
 	static TSharedRef<FObjectNode> Clone(FObjectNode& InNode);
 
@@ -186,6 +192,8 @@ private:
 
 	FAssetData MatchedAsset;
 	TSet<FActorInfo> MatchedActors;
+
+	bool bIdentityMasked = false;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -307,10 +315,12 @@ public:
 
 	uint64 GetPackageId() const { return PackageId; }
 	const TCHAR* GetPath() const { return Path; }
+	const TCHAR* GetSourcePackageName() const override { return SourcePackageName; }
 
 private:
 	uint64 PackageId = 0;
 	const TCHAR* Path = nullptr; // persistent string (session lifetime)
+	const TCHAR* SourcePackageName = nullptr; // editor source package name when it differs from the runtime name; persistent string (session lifetime)
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
