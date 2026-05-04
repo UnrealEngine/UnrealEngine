@@ -23,13 +23,13 @@ namespace UE::Mutable::Private
 			, CustomState(InCustomState)
 			, ExecutionIndex(InOpTemplate.ExecutionIndex)
 			, ExecutionOptions(InOpTemplate.ExecutionOptions)
-			, Stage(InStage)
 			, Type(InOpTemplate.Type)
+			, Stage(InStage)
 		{
 			check(InStage <= MaxNumStages);
 		}
 
-		static inline FScheduledOp FromOpAndOptions(FOperation::ADDRESS InAt, const FScheduledOp& InOpTemplate, uint8 InExecutionOptions)
+		static inline FScheduledOp FromOpAndOptions(FOperation::ADDRESS InAt, const FScheduledOp& InOpTemplate, uint16 InExecutionOptions)
 		{
 			FScheduledOp Result;
 
@@ -58,15 +58,8 @@ namespace UE::Mutable::Private
 
 		//! Additional execution options. Set externally to this op, it usually alters the result.
 		//! For example, this is used to keep track of the mipmaps to skip in image operations.
-		uint8 ExecutionOptions = 0;
-
-		//! Internal stage of the operation.
-		//! Stage 0 is usually scheduling of children, and 1 is execution. Some instructions
-		//! may have more steges to schedule children that are optional for execution, etc.
-		uint8 Stage      : NumStageBits = 0;
-
-		uint8 bForceLazy : 1 = 0;
-
+		uint16 ExecutionOptions : 14 = 0;
+		
 		//! Type of calculation we are requesting for this operation.
 		enum class EType : uint8
 		{
@@ -76,7 +69,12 @@ namespace UE::Mutable::Private
 			//! Execute the operation to obtain the descriptor of an image or mesh.
 			ImageDesc,
 		};
-		EType Type       : 1 = EType::Full;
+		uint16 Type       : 2 = static_cast<uint16>(EType::Full);
+
+		//! Internal stage of the operation.
+		//! Stage 0 is usually scheduling of children, and 1 is execution. Some instructions
+		//! may have more steges to schedule children that are optional for execution, etc.
+		uint8 Stage      : NumStageBits = 0;
 
 #if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
 		static constexpr uint64 CallstackMaxDepth = 16;

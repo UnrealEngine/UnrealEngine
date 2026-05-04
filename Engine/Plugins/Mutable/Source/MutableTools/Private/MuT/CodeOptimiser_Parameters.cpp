@@ -34,6 +34,7 @@
 
 #include <array>
 
+#include "ASTOpSkeletalMeshObjectConvert.h"
 
 
 namespace UE::Mutable::Private
@@ -1806,12 +1807,27 @@ namespace UE::Mutable::Private
     Ptr<ASTOp> RuntimeTextureCompressionRemoverAST::Visit( Ptr<ASTOp> At, bool& processChildren )
     {
         EOpType type = At->GetOpType();
-        processChildren = GetOpDataType(type)== EDataType::Instance;
+        
+    	const EDataType DataType = GetOpDataType(type);
+    	switch (DataType)
+    	{
+	    case EDataType::None:
+	    case EDataType::Material:
+	    case EDataType::Instance:
+	    case EDataType::InstancedStruct:
+		case EDataType::SkeletalMesh:
+	    case EDataType::LOD:
+    		processChildren = true;
+		    break;
+    		
+	    default: 
+    		processChildren = false;
+    	}
 
         // TODO: Finer grained: what if the runtime parameter just selects between compressed
         // textures? We don't want them uncompressed.
 
-        if(type == EOpType::MI_MODIFY)
+        if (type == EOpType::MI_MODIFY)
         {
 			ASTOpMaterialModify* TypedOp = static_cast<ASTOpMaterialModify*>(At.get());
 
@@ -1909,7 +1925,23 @@ namespace UE::Mutable::Private
     {
         processChildren = true;
 
-        if (At->GetOpType() == EOpType::SK_NEW)
+    	if (At->GetOpType() == EOpType::SKO_CONVERT)
+    	{
+    		ASTOpSkeletalMeshObjectConvert* TypedOp = static_cast<ASTOpSkeletalMeshObjectConvert*>(At.get());
+
+    		const int32 NumLODs = TypedOp->FirstLODAvailable + NumExtraLODs + 1;
+    		
+    		if (TypedOp->NumLODs != NumLODs)
+    		{
+    			Ptr<ASTOpSkeletalMeshObjectConvert> NewOp = UE::Mutable::Private::Clone<ASTOpSkeletalMeshObjectConvert>(TypedOp);
+
+    			NewOp->NumLODs = NumLODs;
+    			NewOp->FirstLODResident = FMath::Clamp(NewOp->FirstLODResident, NewOp->FirstLODAvailable, NewOp->NumLODs - 1);
+    		
+    			At = NewOp;
+    		}
+    	}
+    	else if (At->GetOpType() == EOpType::SK_NEW)
         {
 			ASTOpSkeletalMeshNew* TypedOp = static_cast<ASTOpSkeletalMeshNew*>(At.get());
 

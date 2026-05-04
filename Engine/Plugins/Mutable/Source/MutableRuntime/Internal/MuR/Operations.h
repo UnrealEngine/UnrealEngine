@@ -428,6 +428,9 @@ namespace UE::Mutable::Private
 		/** Clip parts of a skeletal mesh inside the volume defined by another SkeletalMesh */
 		SK_CLIPMESHWITHMESH,
 
+		/** Convert a FSkeletalMesh to USkeletalMesh. */
+    	SKO_CONVERT,
+
         //-----------------------------------------------------------------------------------------
         // Instance operations
         //-----------------------------------------------------------------------------------------
@@ -706,7 +709,11 @@ namespace UE::Mutable::Private
     	typedef ADDRESS_TYPE CONSTANT_STRING;
 		typedef ADDRESS_TYPE CONSTANT_LIST_ADDRESS;
 		typedef ADDRESS_TYPE CONSTANT_LIST_UINT32;
+		typedef ADDRESS_TYPE CONSTANT_LIST_UINT64;
+		typedef ADDRESS_TYPE CONSTANT_LIST_INT32;
     	typedef ADDRESS_TYPE CONSTANT_LIST_PASSTHROUGH_ID;
+    	typedef ADDRESS_TYPE CONSTANT_LIST_FLOAT;
+    	typedef ADDRESS_TYPE CONSTANT_LIST_BOOL;
 
         static constexpr uint32 AddressByteCodeOffsetBits = 26;
         static constexpr uint32 MaxAddressByteCodeOffset = (1 << AddressByteCodeOffsetBits) - 1;
@@ -1470,6 +1477,25 @@ namespace UE::Mutable::Private
 			EFaceCullStrategy FaceCullStrategy;
 		};
 
+    	struct FSkeletalMeshObjectConvertArgs
+    	{
+    		ADDRESS SkeletalMesh;
+    		CONSTANT_NAME Name;
+    		int32 NumLODs = 0;
+    		int32 FirstLODAvailable = 0;
+    		uint8 FirstLODResident = 0;
+    		int32 MinLODsDefault = 0;
+    		CONSTANT_LIST_UINT32 MinLODsKeys;
+    		CONSTANT_LIST_INT32 MinLODsValues;
+    		int32 MinQualityLevelLODsDefault = 0;
+    		CONSTANT_LIST_INT32 MinQualityLevelLODsKeys;
+    		CONSTANT_LIST_INT32 MinQualityLevelLODsValues;
+    		CONSTANT_LIST_FLOAT ScreenSize;
+			CONSTANT_LIST_FLOAT LODHysteresis;
+			CONSTANT_LIST_BOOL bSupportUniformlyDistributedSampling;
+			CONSTANT_LIST_BOOL bAllowCPUAccess;
+    	};
+
         struct InstanceAddArgs
         {
             ADDRESS instance;
@@ -1571,14 +1597,16 @@ namespace UE::Mutable::Private
     		ADDRESS Material;
     		uint32 NumParameters;
     	};
-    	
-    	enum ESkeletalMeshFlags : uint8
-    	{
-    		LODIndex = 0 << 7,
-    		NumStreamedLODs = 1 << 7,
-    	};
     };
 
+	void SkeletalMeshOptionsUnpack(uint16 ExecutionOptions, bool& bInitialGeneration, uint8& LODIndex, uint8& FirstLODResident, uint8& FirstLODAvailable, uint8& NumLODs);
+    	
+	uint16 SkeletalMeshOptionsPack(bool bInitialGeneration, uint8 LODIndex, uint8 FirstLODResident, uint8 FirstLODAvailable, uint8 NumLODs);
+    
+	void SkeletalMeshObjectOptionsUnpack(uint16 ExecutionOptions, bool& bInitialGeneration, bool& bStreamMeshLODs, uint8& LODIndex);
+    	
+	MUTABLERUNTIME_API uint16 SkeletalMeshObjectOptionsPack(bool bInitialGeneration, bool bStreamMeshLODs, uint8 LODIndex);
+	
     ENUM_CLASS_FLAGS(FOperation::MeshAddMetadataArgs::EnumFlags);
 
 	static_assert(sizeof(FOperation::FSwitchCaseDescriptor) == sizeof(uint32));

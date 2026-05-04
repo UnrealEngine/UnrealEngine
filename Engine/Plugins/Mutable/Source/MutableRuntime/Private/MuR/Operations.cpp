@@ -13,6 +13,62 @@ namespace UE::Mutable::Private
     MUTABLE_IMPLEMENT_POD_SERIALISABLE(FOperation);
     MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FOperation);
 
+    void SkeletalMeshOptionsUnpack(uint16 ExecutionOptions, bool& bInitialGeneration, uint8& LODIndex, uint8& FirstLODResident, uint8& FirstLODAvailable, uint8& NumLODs)
+    {
+    	bInitialGeneration = (ExecutionOptions & 0b0001000000000000) != 0;
+    	if (bInitialGeneration)
+    	{
+    		FirstLODResident = (0b0000000000001111 & ExecutionOptions) >> 0;
+    		FirstLODAvailable = (0b0000000011110000 & ExecutionOptions) >> 4;
+    		NumLODs = (0b0000111100000000 & ExecutionOptions) >> 8;
+    		LODIndex = MAX_uint8;
+    	}
+    	else
+    	{
+    		FirstLODResident = MAX_uint8;
+    		FirstLODAvailable = MAX_uint8;
+    		NumLODs = MAX_uint8;
+    		LODIndex = 0b0000000000001111 & ExecutionOptions;
+    	}
+    }
+
+	
+    uint16 SkeletalMeshOptionsPack(bool bInitialGeneration, uint8 LODIndex, uint8 FirstLODResident, uint8 FirstLODAvailable, uint8 NumLODs)
+    {
+    	if (bInitialGeneration)
+    	{
+    		check(FirstLODResident < 16); // Not enough bits
+    		check(FirstLODAvailable < 16); // Not enough bits
+    		check(NumLODs < 16); // Not enough bits
+    		
+    		return 0b0001000000000000 | 
+    			(0b0000000000001111 & static_cast<uint16>(FirstLODResident)) << 0 | 
+    			(0b0000000000001111 & static_cast<uint16>(FirstLODAvailable)) << 4 | 
+    			(0b0000000000001111 & static_cast<uint16>(NumLODs)) << 8;
+    	}
+    	else
+    	{
+    		check(LODIndex < 16); // Not enough bits
+    		
+    		return 0b0001000000001111 & LODIndex;
+    	}
+    }
+
+	
+    void SkeletalMeshObjectOptionsUnpack(uint16 ExecutionOptions, bool& bInitialGeneration, bool& bStreamMeshLODs, uint8& LODIndex)
+    {
+    	bInitialGeneration = (ExecutionOptions & 0b0010000000000000) != 0;
+    	bStreamMeshLODs = (ExecutionOptions & 0b0001000000000000) != 0;
+    	LODIndex = 0b0000000011111111 & ExecutionOptions;
+    }
+
+	
+	uint16 SkeletalMeshObjectOptionsPack(bool bInitialGeneration, bool bStreamMeshLODs, uint8 LODIndex)
+    {
+    	return (bInitialGeneration ? 0x1 : 0x0) << 13 | (bStreamMeshLODs ? 0x1 : 0x0) << 12 | static_cast<uint16>(LODIndex);
+    }
+
+
     void ForEachReference( const FProgram& program, FOperation::ADDRESS at, const TFunctionRef<void(FOperation::ADDRESS)> f )
     {
         EOpType type = program.GetOpType(at);
@@ -744,26 +800,26 @@ namespace UE::Mutable::Private
         	
         case EOpType::SK_NEW:
         {
-			FOperation::FSkeletalMeshNewArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshNewArgs>(at);
+        	FOperation::FSkeletalMeshNewArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshNewArgs>(at);
 			
-			const TArray<FOperation::ADDRESS>& MaterialAddresses = program.ConstantUInt32Lists[Args.MaterialSlotMaterials];
-			const TArray<FOperation::ADDRESS>& LODsAddresses = program.ConstantUInt32Lists[Args.LODs];
+        	const TArray<FOperation::ADDRESS>& MaterialAddresses = program.ConstantUInt32Lists[Args.MaterialSlotMaterials];
+        	const TArray<FOperation::ADDRESS>& LODsAddresses = program.ConstantUInt32Lists[Args.LODs];
 				
-			for (int32 MaterialIndex = 0; MaterialIndex < MaterialAddresses.Num(); ++MaterialIndex)
-			{
-				const FOperation::ADDRESS MaterialAddress = MaterialAddresses[MaterialIndex];
-			
-				f(MaterialAddress); 
-			}
+        	for (int32 MaterialIndex = 0; MaterialIndex < MaterialAddresses.Num(); ++MaterialIndex)
+        	{
+        		const FOperation::ADDRESS MaterialAddress = MaterialAddresses[MaterialIndex];
+        	
+        		f(MaterialAddress); 
+        	}
 					
-			for (uint8 LODIndex = 0; LODIndex < LODsAddresses.Num(); ++LODIndex)
-			{
-				const FOperation::ADDRESS LODAddress = LODsAddresses[LODIndex];
+        	for (uint8 LODIndex = 0; LODIndex < LODsAddresses.Num(); ++LODIndex)
+        	{
+        		const FOperation::ADDRESS LODAddress = LODsAddresses[LODIndex];
 							
-				f(LODAddress); 
-			}
+        		f(LODAddress); 
+        	}
 
-			break;
+        	break;
         }
 
 		case EOpType::SK_MORPH:
@@ -795,6 +851,15 @@ namespace UE::Mutable::Private
 			break;
 		}
 
+        case EOpType::SKO_CONVERT:
+        {
+        	FOperation::FSkeletalMeshObjectConvertArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshObjectConvertArgs>(at);
+
+        	f(Args.SkeletalMesh); 
+        		
+        	break;
+        }
+
 		case EOpType::IN_ADDEXTENSIONDATA:
 		{
 			const FOperation::InstanceAddExtensionDataArgs Args = program.GetOpArgs<FOperation::InstanceAddExtensionDataArgs>(at);
@@ -807,12 +872,12 @@ namespace UE::Mutable::Private
 
 		case EOpType::IN_ADDOVERRIDEMATERIAL:
 		{
-			const FOperation::InstanceAddOverrideMaterialArgs Args = program.GetOpArgs<FOperation::InstanceAddOverrideMaterialArgs>(at);
+        		const FOperation::InstanceAddOverrideMaterialArgs Args = program.GetOpArgs<FOperation::InstanceAddOverrideMaterialArgs>(at);
 
-			f(Args.Instance);
-			f(Args.Material);
+        		f(Args.Instance);
+        		f(Args.Material);
 
-			break;
+        		break;
 		}
 
 		case EOpType::IN_ADDOVERLAYMATERIAL:
