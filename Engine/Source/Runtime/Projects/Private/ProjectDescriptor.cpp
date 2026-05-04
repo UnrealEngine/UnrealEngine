@@ -153,7 +153,17 @@ bool FProjectDescriptor::Read(const UE::Json::FConstObject Object, const FString
 		{
 				if (FPaths::IsRelative(AdditionalPluginDir))
 				{
-					AdditionalPluginDir = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*(PathToProject / AdditionalPluginDir));
+					IFileManager& FileManager = IFileManager::Get();
+					FString AbsAdditionalDir = PathToProject / AdditionalPluginDir;
+					AdditionalPluginDir = FileManager.ConvertToAbsolutePathForExternalAppForWrite(*AbsAdditionalDir);
+
+					// If -sandbox= is in use, the path that ForExternalAppForWrite() returns will point into the
+					// sandbox and additional plugins could fail to load. Given that a plugin directory that doesn't
+					// exist isn't useful we fallback to ForExternalAppForRead() which cascade down filemgr layers.
+					if (!FileManager.DirectoryExists(*AdditionalPluginDir))
+					{
+						AdditionalPluginDir = FileManager.ConvertToAbsolutePathForExternalAppForRead(*AbsAdditionalDir);
+					}
 				}
 				AddPluginDirectory(AdditionalPluginDir);
 			}
