@@ -78,8 +78,15 @@ void UHeightmapImportTool::Setup()
 
 	Properties->RestoreProperties(this);
 
+	Properties->WatchProperty(Properties->HeightmapFile.FilePath, [this](const FString&) { UpdateDisplayMessage(); });
 	Properties->WatchProperty(Properties->MeshResolution, [this](const FInt32Point&) { UpdateDisplayMessage(); });
+	Properties->WatchProperty(Properties->MeshSize, [this](const FVector&) { UpdateDisplayMessage(); });
+	Properties->WatchProperty(Properties->SectionsGeneration, [this](const MeshPartition::EHeightmapImportSectionsGenerationMode&) { UpdateDisplayMessage(); });
+	Properties->WatchProperty(Properties->MaxTrianglesPerSection, [this](const int32&) { UpdateDisplayMessage(); });
+	Properties->WatchProperty(Properties->SectionsResolution, [this](const FInt32Point&) { UpdateDisplayMessage(); });
 	Properties->WatchProperty(Properties->bSaveAndUnload, [this](const bool&) { UpdateDisplayMessage(); });
+	Properties->WatchProperty(Properties->bCreateLocationVolumes, [this](const bool&) { UpdateDisplayMessage(); });
+	Properties->WatchProperty(Properties->LocationVolumesResolution, [this](const FInt32Point&) { UpdateDisplayMessage(); });
 	UpdateDisplayMessage();
 
 	AddToolPropertySource(Properties);
@@ -148,6 +155,75 @@ void UHeightmapImportTool::Render(IToolsContextRenderAPI* RenderAPI)
 	}
 }
 
+bool UHeightmapImportTool::IsConfigurationValid(FText* OutErrorMessage) const
+{
+	if (Properties->bSaveAndUnload && World->GetPackage()->GetLoadedPath().IsEmpty())
+	{
+		if (OutErrorMessage)
+		{
+			*OutErrorMessage = LOCTEXT("SaveLevelFirst",
+				"The current level must be saved before using \"Save and Unload\". Please save the level and try again.");
+		}
+		return false;
+	}
+
+	const FInt32Point SectionsResolution = Properties->GetSectionsResolution();
+	const FInt32Point LocationVolumesResolution = Properties->GetLocationVolumesResolution();
+
+	if (Properties->HeightmapFile.FilePath.IsEmpty())
+	{
+		// No file selected yet - silently invalid (no error message to avoid a warning on tool startup).
+		return false;
+	}
+
+	if (!Properties->HeightmapFile.FilePath.EndsWith(".png"))
+	{
+		if (OutErrorMessage)
+		{
+			*OutErrorMessage = LOCTEXT("HeightmapMustBePng", "Heightmap file must be a .png file.");
+		}
+		return false;
+	}
+
+	if (Properties->MeshResolution.X <= 0 || Properties->MeshResolution.Y <= 0)
+	{
+		if (OutErrorMessage)
+		{
+			*OutErrorMessage = LOCTEXT("InvalidMeshResolution", "Mesh resolution must be greater than zero.");
+		}
+		return false;
+	}
+
+	if (Properties->MeshSize.X <= 0 || Properties->MeshSize.Y <= 0)
+	{
+		if (OutErrorMessage)
+		{
+			*OutErrorMessage = LOCTEXT("InvalidMeshSize", "Mesh size must be greater than zero.");
+		}
+		return false;
+	}
+
+	if (SectionsResolution.X <= 0 || SectionsResolution.Y <= 0)
+	{
+		if (OutErrorMessage)
+		{
+			*OutErrorMessage = LOCTEXT("InvalidSectionsResolution", "Sections resolution must be greater than zero.");
+		}
+		return false;
+	}
+
+	if (LocationVolumesResolution.X < 0 || LocationVolumesResolution.Y < 0)
+	{
+		if (OutErrorMessage)
+		{
+			*OutErrorMessage = LOCTEXT("InvalidLocationVolumesResolution", "Location volumes resolution must not be negative.");
+		}
+		return false;
+	}
+
+	return true;
+}
+
 bool UHeightmapImportTool::CanAccept() const
 {
 	if (!World || !World->GetWorldPartition())
@@ -155,14 +231,7 @@ bool UHeightmapImportTool::CanAccept() const
 		return false;
 	}
 
-	const FInt32Point SectionsResolution = Properties->GetSectionsResolution();
-	const FInt32Point LocationVolumesResolution = Properties->GetLocationVolumesResolution();
-
-	return Properties->HeightmapFile.FilePath.EndsWith(".png")	// Heightmap importer only supports pngs
-		&& Properties->MeshResolution.X > 0 && Properties->MeshResolution.Y > 0
-		&& Properties->MeshSize.X > 0 && Properties->MeshSize.Y > 0
-		&& SectionsResolution.X > 0 && SectionsResolution.Y > 0
-		&& LocationVolumesResolution.X >= 0 && LocationVolumesResolution.Y >= 0;
+	return IsConfigurationValid();
 }
 void UHeightmapImportTool::UpdateDisplayMessage() const
 {
@@ -171,6 +240,13 @@ void UHeightmapImportTool::UpdateDisplayMessage() const
 		GetToolManager()->DisplayMessage(
 			LOCTEXT("MeshPartition_WorldPartitionRequired", "Mesh Partition requires World Partition to be enabled."),
 			EToolMessageLevel::UserError);
+		return;
+	}
+
+	FText ConfigErrorMessage;
+	if (!IsConfigurationValid(&ConfigErrorMessage))
+	{
+		GetToolManager()->DisplayMessage(ConfigErrorMessage, EToolMessageLevel::UserError);
 		return;
 	}
 

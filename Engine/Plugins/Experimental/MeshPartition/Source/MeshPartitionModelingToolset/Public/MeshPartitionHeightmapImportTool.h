@@ -139,6 +139,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<UWorld> World;
 
+	bool IsConfigurationValid(FText* OutErrorMessage = nullptr) const;
 	void UpdateDisplayMessage() const;
 	FHeightmapImportParams GetParams() const;
 };
