@@ -46,9 +46,6 @@ private:
 		meta=(PCG_NotOverridable, EditCondition="Mode == EPVDistributionSettingsMode::HormoneBasedSettings", EditConditionHides))
 	FPVDistributionHormoneBasedParams HormoneBasedSettings;
 
-	UPROPERTY(EditAnywhere, Category = "Misc Settings", meta=(PCG_Overridable))
-	int32 RandomSeed = 123456;
-
 	UPROPERTY(EditAnywhere, Category="Vector Settings",
 		meta=(PCG_NotOverridable, ShowOnlyInnerProperties))
 	FPVDistributionVectorParams VectorSettings;
@@ -56,6 +53,12 @@ private:
 	UPROPERTY(EditAnywhere, Category="ConditionSettings",
 		meta=(PCG_NotOverridable, ShowOnlyInnerProperties))
 	FPVDistributionConditionParams ConditionSettings;
+
+	UPROPERTY(EditAnywhere, Category = "Misc Settings", meta = (PCG_Overridable))
+	int32 RandomSeed = 123456;
+
+	UPROPERTY(EditAnywhere, Category = "Misc Settings", meta = (PCG_Overridable, ClampMin = 0, UIMin = 0, UIMax = 100))
+	float ChainMaskDistance = 0.f;
 };
  
 class FPVFoliageDistributorElement : public FPVBaseElement

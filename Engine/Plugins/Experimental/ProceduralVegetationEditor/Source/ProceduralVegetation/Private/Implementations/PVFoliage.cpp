@@ -40,17 +40,15 @@ namespace PVFoliage
 
 	TArray<PV::DistributionHelper::FAttachmentPoint> FilterOverlappingPoints(
 		PV::FFoliagePivotPointAttributeConstView PivotPointsAttribute,
-		PV::FFoliageScaleAttributeConstView FoliageScaleAttribute,
-		const TArray<PV::DistributionHelper::FAttachmentPoint>& AttachmentPoints
+		const TArray<PV::DistributionHelper::FAttachmentPoint>& AttachmentPoints,
+		float ChainMaskDistance
 	)
 	{
 		const int32 NumExistingPoints = PivotPointsAttribute.Num();
-		if (NumExistingPoints == 0)
+		if (NumExistingPoints == 0 || ChainMaskDistance <= 0)
 		{
 			return AttachmentPoints;
 		}
-
-		constexpr float ScaleInflation = 50.f; // TODO: Convert to user parameter
 
 		using FSpatialIndex = TStaticSpatialIndexRTree<
 			int32,
@@ -58,18 +56,14 @@ namespace PVFoliage
 			FStaticSpatialIndex::FSpatialIndexProfile3D
 		>;
 
-		const auto GetElementRadius = [&](int32 Index)
-		{
-			return FoliageScaleAttribute.IsValidIndex(Index) ? FoliageScaleAttribute[Index] * ScaleInflation : 0.f;
-		};
+		const float MaskRadius = ChainMaskDistance * 0.5f;
 
 		TArray<TPair<FBox, int32>> IndexElements;
 		IndexElements.Reserve(NumExistingPoints);
 		for (int32 i = 0; i < NumExistingPoints; ++i)
 		{
-			const float Radius = GetElementRadius(i);
 			const FVector Center(PivotPointsAttribute[i]);
-			IndexElements.Emplace(FBox(Center - Radius, Center + Radius), i);
+			IndexElements.Emplace(FBox(Center - MaskRadius, Center + MaskRadius), i);
 		}
 
 		FSpatialIndex SpatialIndex;
@@ -80,18 +74,16 @@ namespace PVFoliage
 
 		for (const auto& AP : AttachmentPoints)
 		{
-			const float QueryRadius = AP.Scale * ScaleInflation;
 			bool bOverlaps = false;
 
 			// The sphere query prunes the tree to candidates whose AABB intersects
 			// the query sphere. The exact sphere-sphere check below rejects the
 			// false positives that arise at AABB corners.
 			SpatialIndex.ForEachIntersectingElement(
-				FStaticSpatialIndex::FSphere(FVector(AP.Position), QueryRadius),
+				FStaticSpatialIndex::FSphere(FVector(AP.Position), MaskRadius),
 				[&](int32 PointIndex) -> bool
 				{
-					const float ExistingR = GetElementRadius(PointIndex);
-					if (FVector3f::DistSquared(AP.Position, PivotPointsAttribute[PointIndex]) < FMath::Square(QueryRadius + ExistingR))
+					if (FVector3f::DistSquared(AP.Position, PivotPointsAttribute[PointIndex]) < FMath::Square(ChainMaskDistance))
 					{
 						bOverlaps = true;
 						return false; // stops iteration early
@@ -113,7 +105,8 @@ namespace PVFoliage
 		const TArray<FPVFoliageInfo>& FoliageInfos,
 		const TArray<PV::DistributionHelper::FAttachmentPoint>& AttachmentPoints,
 		const FPVDistributionConditionParams& DistributionConditions,
-		FRandomStream& RandomStream)
+		FRandomStream& RandomStream,
+		float ChainMaskDistance)
 	{
 		PV::Facades::FFoliageFacade FoliageFacadeOutput(OutCollection);
 
@@ -129,12 +122,11 @@ namespace PVFoliage
 			};
 		
 		PV::FFoliagePivotPointAttributeAccessor PivotPointsAttribute(OutCollection);
-		PV::FFoliageScaleAttributeConstView FoliageScaleAttribute = PV::FFoliageScaleAttribute::FindAttribute(OutCollection);
 
 		const TArray<PV::DistributionHelper::FAttachmentPoint> FilteredAttachmentPoints = PVFoliage::FilterOverlappingPoints(
 			PivotPointsAttribute.GetConstView(),
-			FoliageScaleAttribute,
-			AttachmentPoints
+			AttachmentPoints,
+			ChainMaskDistance
 		);
 
 		for (const auto& AttachmentPoint : FilteredAttachmentPoints)
@@ -200,8 +192,10 @@ void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 	const FHormoneSettings::FAxilSettings& AxilSettings,
 	const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
 	const FPVDistributionVectorParams& VectorSettings,
+	const FPVDistributionConditionParams& DistributionConditions,
 	const int32 RandomSeed,
-	const FPVDistributionConditionParams& DistributionConditions)
+	float ChainMaskDistance
+)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVFoliage::DistributeFoliageWithHormoneBasedSettings);
 
@@ -240,7 +234,8 @@ void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 		FoliagePaletteFacade.GetFoliageInfos(),
 		AttachmentPoints,
 		DistributionConditions,
-		RandomStream
+		RandomStream,
+		ChainMaskDistance
 	);
 }
 
@@ -252,8 +247,10 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 	const FParametricSettings::FAngleSettings& AngleSettings,
 	const FParametricSettings::FScaleSettings& ScaleSettings,
 	const FPVDistributionVectorParams& VectorSettings,
+	const FPVDistributionConditionParams& DistributionConditions,
 	const int32 RandomSeed,
-	const FPVDistributionConditionParams& DistributionConditions)
+	float ChainMaskDistance
+)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVFoliage::DistributeFoliageWithParametricSettings);
 
@@ -292,6 +289,7 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 		FoliagePaletteFacade.GetFoliageInfos(),
 		AttachmentPoints,
 		DistributionConditions,
-		RandomStream
+		RandomStream,
+		ChainMaskDistance
 	);
 }
