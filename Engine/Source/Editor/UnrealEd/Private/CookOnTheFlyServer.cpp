@@ -7089,9 +7089,9 @@ void UCookOnTheFlyServer::RegisterArtifact(UE::Cook::ICookArtifact* Artifact)
 	}
 
 	TRefCountPtr<UE::Cook::ICookArtifact> DeleteIfCallerHasNoReference(Artifact);
-	if (IsCookWorkerMode())
+	if (IsCookWorkerMode() && !Artifact->RegisterOnCookWorker())
 	{
-		// Artifacts are not used on CookWorkers
+		// Artifacts need to specify if used on CookWorkers
 		return;
 	}
 
