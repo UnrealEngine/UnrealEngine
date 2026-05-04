@@ -1120,9 +1120,31 @@ bool URigMapperLinkedDefinitions::GetBakedInputRec(const FString& InputName, con
 			{
 				if (!SourceDefinitions[DefinitionIndex - 1]->NullOutputs.Contains(InputName))
 				{
-					UE_LOGF(LogRigMapper, Warning, "Input %ls on definition %ls (layer %d) does not match any output from definition %ls (layer %d)", *InputName, *SourceDefinitions[DefinitionIndex]->GetName(), DefinitionIndex, *SourceDefinitions[DefinitionIndex - 1]->GetName(), DefinitionIndex - 1)
-					bOutMissingIsNotNullOutput = true;
+					UE_LOGF(LogRigMapper, Warning, "Input %ls on definition %ls (layer %d) does not match any output from definition %ls (layer %d)", 
+						*InputName, *SourceDefinitions[DefinitionIndex]->GetName(), DefinitionIndex, *SourceDefinitions[DefinitionIndex - 1]->GetName(), DefinitionIndex - 1)
+
+					// Pass-through: trace back to the earliest definition that has this as an input
+					// If it's a top-level input (layer 0), create a direct input reference
+					for (int32 SearchIndex = DefinitionIndex - 1; SearchIndex >= 0; --SearchIndex)
+					{
+						if (SourceDefinitions[SearchIndex]->Outputs.Contains(InputName))
+						{
+							return GetBakedInputRec(SourceDefinitions[SearchIndex]->Outputs[InputName], SearchIndex, OutBakedInput, bOutMissingIsNotNullOutput);
+						}
+						if (SourceDefinitions[SearchIndex]->Inputs.Contains(InputName))
+						{
+							if (SearchIndex == 0)
+							{
+								// Reached the first definition that is a direct pass-through input
+								OutBakedInput.Key = MakeShared<FRigMapperFeature>(InputName);
+								OutBakedInput.Value.Empty();
+								return OutBakedInput.Key.IsValid();
+							}
+						}
+						// Continue searching backwards
+					}
 				}
+				// Pass-through either failed or input is a NullOutput in previous layer and is silently dropped
 				return false;
 			}
 			return GetBakedInputRec(SourceDefinitions[DefinitionIndex - 1]->Outputs[InputName], DefinitionIndex - 1, OutBakedInput, bOutMissingIsNotNullOutput);
@@ -1349,21 +1371,22 @@ bool URigMapperLinkedDefinitions::AddBakedInputFeature(const TSharedPtr<FRigMapp
 	return true;
 }
 
-void URigMapperLinkedDefinitions::AddBakedInputs(const TArray<FRigMapperFeature::FBakedInput>& BakedInputs, const TArray<TPair<FString, FString>>& PairedOutputs) const
+void URigMapperLinkedDefinitions::AddBakedInputs(const TArray<FRigMapperFeature::FBakedInput>& BakedInputs, const TArray<int32>& BakedOutputIndices, const TArray<TPair<FString, FString>>& PairedOutputs) const
 {
 	TArray<FString> FeatureNames;
 	
 	BakedDefinition->Empty();
-	
-	for (int32 OutputIndex = 0; OutputIndex < PairedOutputs.Num(); OutputIndex++)
-	{
-		BakedDefinition->Outputs.Add(PairedOutputs[OutputIndex].Key, BakedInputs[OutputIndex].Key->Name);
 
-		if (!FeatureNames.Contains(BakedInputs[OutputIndex].Key->Name) && AddBakedInputFeature(BakedInputs[OutputIndex].Key))
+	for (int32 InputIndex = 0; InputIndex < BakedInputs.Num(); ++InputIndex)
+	{
+		const int32 OutputIndex = BakedOutputIndices[InputIndex]; // BakedInputs and BakedOutputIndices are the same length so we're safe
+		BakedDefinition->Outputs.Add(PairedOutputs[OutputIndex].Key, BakedInputs[InputIndex].Key->Name);
+
+		if (!FeatureNames.Contains(BakedInputs[InputIndex].Key->Name) && AddBakedInputFeature(BakedInputs[InputIndex].Key))
 		{
-			FeatureNames.Add(BakedInputs[OutputIndex].Key->Name);
-			
-			for (const TSharedPtr<FRigMapperFeature>& SubFeature : BakedInputs[OutputIndex].Value)
+			FeatureNames.Add(BakedInputs[InputIndex].Key->Name);
+
+			for (const TSharedPtr<FRigMapperFeature>& SubFeature : BakedInputs[InputIndex].Value)
 			{
 				if (!FeatureNames.Contains(SubFeature->Name) && !AddBakedInputFeature(SubFeature))
 				{
@@ -1381,31 +1404,6 @@ EDataValidationResult URigMapperLinkedDefinitions::IsDataValid(FDataValidationCo
 	return AreLinkedDefinitionsValid() ? EDataValidationResult::Valid : EDataValidationResult::Invalid;
 }
 #endif
-
-TArray<FRigMapperFeature::FBakedInput> URigMapperLinkedDefinitions::GetBakedInputs(const TArray<TPair<FString, FString>>& PairedOutputs)
-{
-	TArray<FRigMapperFeature::FBakedInput> BakedInputs;
-	BakedInputs.Reserve(PairedOutputs.Num());
-	bool bMissingIsNotNullOutput = false;
-
-	for (const TPair<FString, FString>& Out : PairedOutputs)
-	{
-		FRigMapperFeature::FBakedInput BakedInput;
-		
-		if (GetBakedInputRec(Out.Value, SourceDefinitions.Num() - 1, BakedInput, bMissingIsNotNullOutput))
-		{
-			BakedInputs.Add(BakedInput);
-		}
-		else
-		{
-			UE_LOGF(LogRigMapper, Warning, "Could not bake input %ls associated to output %ls", *Out.Value, *Out.Key)
-		}
-	}
-
-	// todo: cleanup baked unique names (prefixes)?
-
-	return BakedInputs;
-}
 
 bool URigMapperLinkedDefinitions::BakeDefinitions()
 {
@@ -1431,13 +1429,28 @@ bool URigMapperLinkedDefinitions::BakeDefinitions()
 	}
 	
 	const TArray<TPair<FString, FString>>& PairedOutputs = SourceDefinitions.Last()->Outputs.Array();
-	const TArray<FRigMapperFeature::FBakedInput> BakedInputs = GetBakedInputs(PairedOutputs);
-	if (BakedInputs.Num() != PairedOutputs.Num())
+
+	TArray<FRigMapperFeature::FBakedInput> BakedInputs;
+	TArray<int32> BakedOutputIndices;
+	BakedInputs.Reserve(PairedOutputs.Num());
+	BakedOutputIndices.Reserve(PairedOutputs.Num());
+	bool bMissingIsNotNullOutput = false;
+
+	for (int32 Index = 0; Index < PairedOutputs.Num(); ++Index)
 	{
-		UE_LOGF(LogRigMapper, Warning, "The number of baked inputs do not match the expected number of outputs")
-		return false;
+		FRigMapperFeature::FBakedInput BakedInput;
+		if (GetBakedInputRec(PairedOutputs[Index].Value, SourceDefinitions.Num() - 1, BakedInput, bMissingIsNotNullOutput))
+		{
+			BakedInputs.Add(BakedInput);
+			BakedOutputIndices.Add(Index);
+		}
+		else
+		{
+			UE_LOGF(LogRigMapper, Warning, "Could not bake input %ls associated to output %ls. Output will be excluded.", *PairedOutputs[Index].Value, *PairedOutputs[Index].Key)
+		}
 	}
-	AddBakedInputs(BakedInputs, PairedOutputs);
+
+	AddBakedInputs(BakedInputs, BakedOutputIndices, PairedOutputs);
 
 	UE_LOGF(LogRigMapper, Log, "Finished baking linked definition %ls", *GetName())
 	
@@ -1490,16 +1503,14 @@ bool URigMapperLinkedDefinitions::AreLinkedDefinitionsValid() const
 			{
 				if (!SourceDefinitions[DefinitionIndex - 1]->Outputs.Contains(Input) && !SourceDefinitions[DefinitionIndex - 1]->NullOutputs.Contains(Input))
 				{
-					UE_LOGF(LogRigMapper, Warning, "Could not find matching output in definition %d for input %ls in definition %d", DefinitionIndex - 1, *Input, DefinitionIndex)
-					bOk = false;
+					UE_LOGF(LogRigMapper, Warning, "Could not find matching output in definition %d for input %ls in definition %d. Input will receive no value.", DefinitionIndex - 1, *Input, DefinitionIndex)
 				}
 			}
 			for (const TPair<FString, FString>& Output : SourceDefinitions[DefinitionIndex - 1]->Outputs)
 			{
 				if (!SourceDefinitions[DefinitionIndex]->Inputs.Contains(Output.Key))
 				{
-					UE_LOGF(LogRigMapper, Warning, "Could not find matching input in definition %d for output %ls in definition %d", DefinitionIndex, *Output.Key, DefinitionIndex - 1)
-					bOk = false;
+					UE_LOGF(LogRigMapper, Warning, "Could not find matching input in definition %d for output %ls in definition %d. Output will be dropped.", DefinitionIndex, *Output.Key, DefinitionIndex - 1)
 				}
 			}
 		}
