@@ -3,6 +3,7 @@
 #include "CoreTypes.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Hash/ShaderHash.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoContainerId.h"
 #include "IO/IoStatus.h"
@@ -42,11 +43,13 @@ public:
 
 	struct FNodeData
 	{
-		FConnections		Connections;
-		FString				Filename;
-		FPackageId			PackageId;
-		uint64				Size;
-		FContainerNode		ContainerNode;
+		FConnections	Connections;
+		FString			Filename;
+		FPackageId		PackageId;
+		uint64			Size;
+		FContainerNode	ContainerNode;
+		int32			ShaderMapOffset = INDEX_NONE;
+		int32			ShaderMapCount = 0;
 	};
 
 	struct FEdgeData
@@ -98,22 +101,35 @@ public:
 	int32						GetEdgeCount() const { return EdgeData.Num(); }
 	void						AddMissingEdge(FNode From, const FPackageId To, bool bSoft);
 	void						AddRedirect(const FPackageId& From, const FPackageId& To);
+	void						AddShaderMapHashes(FNode Node, TConstArrayView<FShaderHash> Hashes);
+	TConstArrayView<FShaderHash> GetShaderMapHashes(const FNodeData& Data);
+	void						GetNodesForShaderMapHash(const FShaderHash& Hash, TArray<FNode>& Out);
 
 	void						Traverse(FNode Node, bool bIncoming, bool bSkipSoftRefs, FVisitor& Visitor);
 
 	friend FCbWriter&			operator<<(FCbWriter& Writer, const FPackageGraph& Graph);
 	friend bool					LoadFromCompactBinary(FCbFieldView Field, FPackageGraph& Graph);
 
-	static void					Build(TConstArrayView<FString> ContainerFilenames, const FKeyChain& KeyChain, bool bSkipSoftRefs, FPackageGraph& Graph);
+	static void					Build(
+									TConstArrayView<FString> ContainerFilenames,
+									const FKeyChain& KeyChain,
+									bool bSkipSoftRefs,
+									bool bShaderMaps,
+									bool bIncludeOnDemand,
+									FPackageGraph& Graph);
 	static FIoStatus			Save(const FPackageGraph& Graph, const FString& Filename);
 
 private:
+	using FShaderHashMap		= TMultiMap<FShaderHash, FNode>;
+
 	TArray<FNodeData>			NodeData;
 	TArray<FEdgeData>			EdgeData;
 	TArray<FMissingEdgeData>	MissingEdgeData;
+	TArray<FShaderHash>			ShaderMapHashes;
 	TArray<FContainerData>		ContainerNodeData;
 	TSet<FRedirect>				Redirects;
 	TMap<FPackageId, FNode>		PackageIdToNode; // Transient
+	FShaderHashMap				ShaderHashToNode; // Transient
 };
 
 ////////////////////////////////////////////////////////////////////////////////
