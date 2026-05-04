@@ -149,6 +149,8 @@ void VEUV::FVoxelGrid::FindOverlappingVoxels(const Eigen::Vector3f& A, const Eig
 	Eigen::Vector3f VoxelCountF(VoxelCount.X, VoxelCount.Y, VoxelCount.Z);
 	Eigen::Vector3f VoxelExtent = Extent.cwiseQuotient(VoxelCountF);
 
+	const float TriBoxEpsilon = VoxelExtent.minCoeff() * 1e-5f;
+
 	// Face bounds
 	Eigen::Vector3f FaceMin = A.cwiseMin(B).cwiseMin(C);
 	Eigen::Vector3f FaceMax = A.cwiseMax(B).cwiseMax(C);
@@ -175,7 +177,7 @@ void VEUV::FVoxelGrid::FindOverlappingVoxels(const Eigen::Vector3f& A, const Eig
 				const FVoxelData& Voxel = Voxels[VoxelIdx];
 
 				// Intersect it
-				if (Geometry::TriBoxTest(Voxel.LogicalMin, Voxel.LogicalMax, A, B, C, 0.0f))
+				if (Geometry::TriBoxTest(Voxel.LogicalMin, Voxel.LogicalMax, A, B, C, TriBoxEpsilon))
 				{
 					OutVoxelIndices.Add(VoxelIdx);
 				}
