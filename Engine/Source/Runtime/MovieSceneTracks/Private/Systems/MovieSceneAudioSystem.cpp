@@ -18,12 +18,22 @@
 #include "MovieSceneTracksComponentTypes.h"
 #include "Sections/MovieSceneAudioSection.h"
 #include "Sound/SoundAttenuation.h"
+#include "Kismet/GameplayStatics.h"
 #include "Sound/SoundCue.h"
+#include "Sound/SoundNodeWavePlayer.h"
+#include "Sound/SoundWave.h"
 #include "Tracks/MovieSceneAudioTrack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAudioSystem)
 
 DECLARE_CYCLE_STAT(TEXT("Audio System Evaluate"), MovieSceneEval_AudioTasks, STATGROUP_MovieSceneECS);
+
+static bool bPrimeStreamingDuringPrerollCVar = true;
+FAutoConsoleVariableRef CVarPrimeStreamingDuringPreroll(
+	TEXT("Sequencer.Audio.PrimeStreamingDuringPreroll"),
+	bPrimeStreamingDuringPrerollCVar,
+	TEXT("When enabled, streaming sound chunks are requested during Sequencer preroll so they are resident when playback reaches the section start.\n"),
+	ECVF_Default);
 
 static float MaxSequenceAudioDesyncToleranceCVar = 0.5f;
 FAutoConsoleVariableRef CVarMaxSequenceAudioDesyncTolerance(
@@ -160,7 +170,8 @@ enum class EAudioEvaluationType
 	Skip,
 	Play,
 	StopAndPlay,
-	Stop
+	Stop,
+	Prime
 };
 
 struct FGatherAudioInputs
@@ -280,8 +291,14 @@ struct FGatherAudioTriggers
 
 struct FEvaluateAudio
 {
-	static EAudioEvaluationType GetAudioEvaluationType(const FMovieSceneContext& Context)
+	static EAudioEvaluationType GetAudioEvaluationType(const FMovieSceneContext& Context, bool bEntityIsInPreRoll)
 	{
+		// During preroll (sub-sequence or section-level), request streaming chunks instead of playing.
+		if (bPrimeStreamingDuringPrerollCVar && (Context.IsPreRoll() || bEntityIsInPreRoll))
+		{
+			return EAudioEvaluationType::Prime;
+		}
+
 		if (Context.GetStatus() == EMovieScenePlayerStatus::Jumping &&
 				!bPlayAudioWhenPlaybackJumps)
 		{
@@ -328,8 +345,12 @@ struct FEvaluateAudio
 	{
 		const FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
 
+		check(Allocation != nullptr);
 		const int32 Num = Allocation->Num();
 		const bool bWantsRestoreState = Allocation->HasComponent(BuiltInComponents->Tags.RestoreState);
+
+		// All entities in this allocation share the same component set, so one check covers them all.
+		const bool bIsPreRollAllocation = Allocation->HasComponent(BuiltInComponents->Tags.PreRoll);
 
 		for (int32 Index = 0; Index < Num; ++Index)
 		{
@@ -344,7 +365,7 @@ struct FEvaluateAudio
 			double PitchMultiplier = PitchMultipliers[Index];
 			UObject* BoundObject = (BoundObjects.IsValid() ? BoundObjects[Index] : nullptr);
 
-			Evaluate(EntityID, AudioData, Instance, RootInstanceHandle, VolumeMultiplier, PitchMultiplier, BoundObject, bWantsRestoreState);
+			Evaluate(EntityID, AudioData, Instance, RootInstanceHandle, VolumeMultiplier, PitchMultiplier, BoundObject, bWantsRestoreState, bIsPreRollAllocation);
 		}
 	}
 
@@ -440,7 +461,8 @@ private:
 			double VolumeMultiplier,
 			double PitchMultiplier,
 			UObject* BoundObject,
-			bool bWantsRestoreState) const
+			bool bWantsRestoreState,
+			bool bIsPreRollAllocation) const
 	{
 		const FMovieSceneContext& Context = Instance.GetContext();
 		UObject* PlaybackContext = Instance.GetSharedPlaybackState()->GetPlaybackContext();
@@ -455,7 +477,7 @@ private:
 		FObjectKey ActorKey(BoundObject);
 		FObjectKey SectionKey(AudioSection);
 
-		const EAudioEvaluationType EvalType = GetAudioEvaluationType(Context);
+		const EAudioEvaluationType EvalType = GetAudioEvaluationType(Context, bIsPreRollAllocation);
 
 		bool bRootMovieSceneIsRecordingAudio = false;
 		if (FMovieSceneAudioRecordingCapability* AudioRecordingCapability = Instance.GetSharedPlaybackState()->FindCapability<FMovieSceneAudioRecordingCapability>()) // AudioRecordingCapability will be null if MRQ isn't active, leaving bRootMovieSceneIsRecordingAudio false
@@ -474,6 +496,14 @@ private:
 		}
 		else if (EvalType == EAudioEvaluationType::Skip)
 		{
+			return;
+		}
+		else if (EvalType == EAudioEvaluationType::Prime)
+		{
+			if (USoundBase* Sound = AudioSection->GetPlaybackSound())
+			{
+				UGameplayStatics::PrimeSound(Sound);
+			}
 			return;
 		}
 

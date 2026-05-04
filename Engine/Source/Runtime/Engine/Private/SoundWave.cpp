@@ -2223,7 +2223,7 @@ void USoundWave::FlushAudioRenderingCommands() const
 }
 #endif
 
-bool USoundWave::HasStreamingChunks()
+bool USoundWave::HasStreamingChunks() const
 {
 	check(SoundWaveDataPtr);
 
