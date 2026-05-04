@@ -60,14 +60,25 @@ namespace uba
 #define UBA_USE_OVERLAPPED_SEND_WITH_LOCK 0
 #define UBA_USE_IOCP PLATFORM_WINDOWS
 
+// When 1, replace shutdown(SHUT_RDWR) with thread-cancel-based wake-up so
+// no FIN ever leaves the box. Combined with SetNoLinger {1,0} on accept/connect,
+// close() emits RST and the 4-tuple disappears immediately on both sides → no
+// TIME_WAIT, no bind contention. Disabled on Wine — CancelSynchronousIo can't
+// reach Linux fds owned by UbaWine.dll.so, and pthread_kill from a Windows
+// binary running under Wine is not portable.
+#ifndef UBA_FAST_SOCKET_EXIT
+#define UBA_FAST_SOCKET_EXIT (PLATFORM_WINDOWS || PLATFORM_LINUX)
+#endif
+
 namespace uba
 {
 	constexpr u32 MaxHeaderSize = 33;
 	typedef void* WsaEvent;
+	struct ThreadedSendContext;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	bool ShutdownSocket(Logger& logger, Socket s, const tchar* hint);
+	bool ShutdownSocket(Logger& logger, Socket s, Thread* recvThread, ThreadedSendContext* sendCtx, const tchar* hint);
 	bool CloseSocket(Logger& logger, Socket s, const tchar* hint);
 	bool SetKeepAlive(Logger& logger, Socket socket);
 	bool SetBlocking(Logger& logger, Socket socket, bool blocking);
@@ -246,6 +257,17 @@ namespace uba
 #elif PLATFORM_LINUX
 		struct sigaction sa = { { SIG_IGN } };
 		sigaction(SIGPIPE, &sa, NULL); // Needed for broken pipe that can happen if helpers crash
+
+		#if UBA_FAST_SOCKET_EXIT
+		// SIGUSR2 wakes a thread out of a blocking recv()/send() with EINTR.
+		// Real (non-SIG_IGN) handler with no SA_RESTART so the syscall actually
+		// returns instead of auto-restarting. SIGUSR1 is taken by TraverseAllThreads.
+		struct sigaction sau2;
+		memset(&sau2, 0, sizeof(sau2));
+		sau2.sa_handler = [](int) {};
+		sau2.sa_flags = 0;
+		sigaction(SIGUSR2, &sau2, NULL);
+		#endif
 #endif
 		return true;
 	}
@@ -314,10 +336,11 @@ namespace uba
 				continue;
 			Socket s = conn.socket;
 			conn.socket = InvalidSocket;
+			conn.shutdownCalled = true;
 			auto context = conn.threadedSendContext;
 			if (context)
 				context->blockQueueEvent.Set();
-			ShutdownSocket(conn.logger, s, TC("Dtor"));
+			ShutdownSocket(conn.logger, s, &conn.recvThread, conn.threadedSendContext, TC("Dtor"));
 			lock2.Leave();
 			conn.recvThread.Wait();
 			if (context)
@@ -349,8 +372,8 @@ namespace uba
 			return;
 		if (conn.shutdownCalled)
 			return;
-		ShutdownSocket(conn.logger, conn.socket, TC("Shutdown"));
 		conn.shutdownCalled = true;
+		ShutdownSocket(conn.logger, conn.socket, &conn.recvThread, conn.threadedSendContext, TC("Shutdown"));
 	}
 
 	bool NetworkBackendTcp::Send(Logger& logger, void* connection, const void* data, u32 dataSize, SendContext& sendContext, const tchar* sendHint)
@@ -676,7 +699,8 @@ namespace uba
 
 			if (!entry.connectedFunc(&conn, remoteSockAddr))
 			{
-				ShutdownSocket(logger, clientSocket, TC("ThreadListen"));
+				conn.shutdownCalled = true;
+				ShutdownSocket(logger, clientSocket, &conn.recvThread, conn.threadedSendContext, TC("ThreadListen"));
 				conn.ready.Set();
 				conn.recvThread.Wait();
 				SCOPED_FUTEX(m_connectionsLock, lock2);
@@ -772,8 +796,10 @@ namespace uba
 		if (s == InvalidSocket)
 			return;
 		if (!connection.shutdownCalled)
-			ShutdownSocket(logger, s, TC("ThreadRecv"));
-		connection.shutdownCalled = true;
+		{
+			connection.shutdownCalled = true;
+			ShutdownSocket(logger, s, &connection.recvThread, connection.threadedSendContext, TC("ThreadRecv"));
+		}
 		CloseSocket(logger, s, TC("ThreadRecv"));
 	}
 
@@ -908,7 +934,8 @@ namespace uba
 
 		if (!connectedFunc(&conn, remoteSocketAddr, timedOut))
 		{
-			ShutdownSocket(logger, conn.socket, TC("Connect"));
+			conn.shutdownCalled = true;
+			ShutdownSocket(logger, conn.socket, &conn.recvThread, conn.threadedSendContext, TC("Connect"));
 			conn.ready.Set();
 			conn.recvThread.Wait();
 			UBA_ASSERT(!conn.threadedSendContext);
@@ -1078,8 +1105,8 @@ namespace uba
 			return;
 		if (connection.shutdownCalled)
 			return;
-		ShutdownSocket(logger, s, TC("ThreadSend"));
 		connection.shutdownCalled = true;
+		ShutdownSocket(logger, s, &connection.recvThread, connection.threadedSendContext, TC("ThreadSend"));
 	}
 
 	bool NetworkBackendTcp::HandleSendError(Connection& connection, Logger& logger, const tchar* hint)
@@ -1091,7 +1118,14 @@ namespace uba
 		bool retry = false;
 		bool shouldPoll = SocketShouldPoll(&retry);
 		if (retry)
+		{
+			#if UBA_FAST_SOCKET_EXIT
+			// EINTR may be from WakeBlockedSocketThread; bail if shutdown was requested.
+			if (connection.socket == InvalidSocket || connection.shutdownCalled)
+				return false;
+			#endif
 			return true;
+		}
 
 		if (!shouldPoll)
 		{
@@ -1409,7 +1443,14 @@ namespace uba
 			bool retry = false;
 			bool shouldPoll = SocketShouldPoll(&retry);
 			if (retry)
+			{
+				#if UBA_FAST_SOCKET_EXIT
+				// EINTR may be from WakeBlockedSocketThread; bail if shutdown was requested.
+				if (connection.socket == InvalidSocket || connection.shutdownCalled)
+					return false;
+				#endif
 				continue;
+			}
 
 			if (shouldPoll)
 			{
@@ -1537,7 +1578,7 @@ namespace uba
 
 						if (s != InvalidSocket)
 						{
-							ShutdownSocket(logger, s, TC("ThreadRecv"));
+							ShutdownSocket(logger, s, &connection.recvThread, connection.threadedSendContext, TC("ThreadRecv"));
 							CloseSocket(logger, s, TC("ThreadRecv"));
 						}
 						return 0;
@@ -2054,8 +2095,41 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	bool ShutdownSocket(Logger& logger, Socket s, const tchar* hint)
+#if UBA_FAST_SOCKET_EXIT
+	static void WakeBlockedSocketThread(Thread& t)
 	{
+		void* h = t.GetNativeHandle();
+		if (!h)
+			return;
+		#if PLATFORM_WINDOWS
+		CancelSynchronousIo((HANDLE)h);
+		#else
+		pthread_kill(*(pthread_t*)&h, SIGUSR2);
+		#endif
+	}
+#endif
+
+	bool ShutdownSocket(Logger& logger, Socket s, Thread* recvThread, ThreadedSendContext* sendCtx, const tchar* hint)
+	{
+#if UBA_FAST_SOCKET_EXIT
+		// Fast path: wake blocked recv/send threads via per-thread cancellation
+		// (CancelSynchronousIo / pthread_kill SIGUSR2) instead of shutdown(SHUT_RDWR).
+		// No FIN goes on the wire → SetNoLinger {1,0} + close() emit RST → no TIME_WAIT.
+		// Skipped on Wine: CancelSynchronousIo can't reach Linux fds owned by UbaWine.dll.so.
+		bool useFastPath = true;
+		#if PLATFORM_WINDOWS
+		useFastPath = !IsRunningWine();
+		#endif
+		if (useFastPath)
+		{
+			if (recvThread && !recvThread->IsInside())
+				WakeBlockedSocketThread(*recvThread);
+			if (sendCtx && !sendCtx->thread.IsInside())
+				WakeBlockedSocketThread(sendCtx->thread);
+			return true;
+		}
+#endif
+		(void)recvThread; (void)sendCtx;
 		if (SocketShutdown(s) == 0)
 			return true;
 		logger.Info(TC("Failed to shutdown socket %llu in %s (%s)"), s.internal, hint, LastErrorToText(WSAGetLastError()).data);

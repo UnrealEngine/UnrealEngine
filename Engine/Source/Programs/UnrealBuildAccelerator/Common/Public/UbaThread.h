@@ -23,6 +23,7 @@ namespace uba
 		void Start(Function<u32()>&& func, const tchar* description = nullptr);
 		bool Wait(u32 milliseconds = ~0u, Event* wakeupEvent = nullptr);
 		bool IsInside() const;
+		void* GetNativeHandle() const { return m_handle; }
 
 	private:
 		Function<u32()>	m_func;
