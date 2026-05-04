@@ -133,7 +133,7 @@ void FIoStorePrioritizationSystem::Initialize(const FIoStorePrioritizationConfig
 
 	if (LoadedRules.Num() == 0)
 	{
-		UE_LOG(LogIoStorePrioritization, Warning, TEXT("No rules loaded from [DefaultPrioritizationRules] config section"));
+		UE_LOG(LogIoStorePrioritization, Log, TEXT("No rules loaded from [DefaultPrioritizationRules] config section"));
 	}
 
 	// Call the main initialize function with loaded rules
@@ -153,7 +153,7 @@ TArray<FIoStorePriorityRule> FIoStorePrioritizationSystem::LoadPrioritizationRul
 	FConfigBranch* ConfigBranch = GConfig->FindBranch(TEXT("IoStorePrioritization"), FString());
 	if (!ConfigBranch)
 	{
-		UE_LOG(LogIoStorePrioritization, Error, TEXT("Unable to find config for IoStorePrioritization"));
+		UE_LOG(LogIoStorePrioritization, Log, TEXT("Unable to find config for IoStorePrioritization"));
 		return LoadedRules;
 	}
 
