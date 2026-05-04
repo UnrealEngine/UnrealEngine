@@ -2,6 +2,7 @@
 
 
 #include "ObjectTools.h"
+#include "Algo/RemoveIf.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "UObject/UnrealType.h"
@@ -3960,6 +3961,12 @@ namespace ObjectTools
 			{
 				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 				bNeedsGarbageCollection = false;
+				// The GC above may have deleted some of the ObjectsToDelete (e.g. preview instances of blueprints) - 
+				// remove them from ObjectsToDelete:
+				ObjectsToDelete.SetNum(Algo::RemoveIf(ObjectsToDelete, [](const TWeakObjectPtr<UObject>& ObjectWeakPtr)
+				{
+					return ObjectWeakPtr.Get() == nullptr;
+				}));
 			}
 			
 			// Give systems opportunity to clean up references to the objects being deleted
