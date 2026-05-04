@@ -24,6 +24,11 @@ class UMetasoundEditorGraphNode;
 
 namespace Metasound::Editor
 {
+	namespace LiteralCustomization
+	{
+		FGuid GetGuidPropertyValue(TSharedPtr<IPropertyHandle> GuidProperty);
+	} // namespace LiteralCustomization
+
 	class FMetasoundDefaultLiteralCustomizationBase
 	{
 	protected:
