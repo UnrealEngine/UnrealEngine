@@ -4,6 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGSettings.h"
+#include "Metadata/PCGObjectPropertyOverride.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
@@ -98,6 +99,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, PCG_DiscardPropertySelection, PCG_DiscardExtraSelection))
 	FPCGAttributePropertyOutputNoSourceSelector ComponentReferenceAttribute;
 
+	/** Overrides to apply on the spawned component. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Settings")
+	TArray<FPCGObjectPropertyOverrideDescription> PropertyOverrideDescriptions;
+
 protected:
 #if WITH_EDITOR
 	UFUNCTION()
@@ -122,6 +127,7 @@ protected:
 
 private:
 	void AddComponents(FPCGAddComponentContext* Context,
+		const UPCGData* OriginalData,
 		const UPCGAddComponentSettings* Settings,
 		const IPCGAttributeAccessor* TransformAccessor,
 		const IPCGAttributeAccessorKeys* TransformKeys,
