@@ -47,6 +47,23 @@ void UMeshPartitionToolTarget::Initialize(UMeshPartitionEditorComponent* InEdito
 	bIsMeshModifiersInitialized = true;
 }
 
+FTransform UMeshPartitionToolTarget::GetWorldTransform() const
+{
+	if (!Component.IsValid())
+	{
+		return FTransform::Identity;
+	}
+	// Use the owning actor as the pivot, if available
+	if (const AActor* Owner = Component->GetOwner())
+	{
+		return Owner->GetActorTransform();
+	}
+	else
+	{
+		return Component->GetComponentToWorld();
+	}
+}
+
 FDynamicMesh3 UMeshPartitionToolTarget::GetDynamicMesh()
 {
 	return BuildMergedMesh();
@@ -116,7 +133,7 @@ FDynamicMesh3 UMeshPartitionToolTarget::BuildMergedMesh()
 		SectionIDOverlay->Initialize(INDEX_NONE);
 	}
 	
-	const FTransform3d TargetToWorld = Component->GetComponentToWorld();
+	const FTransform3d TargetToWorld = GetWorldTransform();
 
 	check(bIsMeshModifiersInitialized);
 	
@@ -135,9 +152,9 @@ FDynamicMesh3 UMeshPartitionToolTarget::BuildMergedMesh()
 		SectionIDOverlay->Initialize(SectionIndex);
 		
 		const FTransform3d SectionToWorld = MeshModifiers[SectionIndex]->GetComponentTransform();
-		// Premultiply the transforms so we only call ApplyTransform a single time
-		const FTransform3d SectionToTarget = TargetToWorld.Inverse() * SectionToWorld;
-		MeshTransforms::ApplyTransform(SectionMesh, SectionToTarget, true);
+		MeshTransforms::ApplyTransform(SectionMesh, SectionToWorld, true);
+		// Note we separate out inverse transform, since FTransform::Inverse() can't handle non-uniform scales
+		MeshTransforms::ApplyTransformInverse(SectionMesh, TargetToWorld, true);
 
 		AccumulatedMesh.AppendWithOffsets(SectionMesh);
 	}
@@ -174,7 +191,7 @@ void UMeshPartitionToolTarget::SplitMeshesToSections(const FDynamicMesh3& InComb
 	if (!SectionIDs)
 	{
 		// tool lost/destroyed our section ID attribute -- fall back to assigning triangles by source modifier bounds
-		const FTransform3d TargetToWorld = Component->GetComponentToWorld();
+		const FTransform3d TargetToWorld = GetWorldTransform();
 		TArray<FAxisAlignedBox3d> SectionBounds;
 		SectionBounds.Init(FAxisAlignedBox3d::Empty(), MeshModifiers.Num());
 		ParallelFor(MeshModifiers.Num(), [&](int32 SectionIndex)
@@ -184,11 +201,11 @@ void UMeshPartitionToolTarget::SplitMeshesToSections(const FDynamicMesh3& InComb
 				return;
 			}
 			const FDynamicMesh3* ModifierMesh = MeshModifiers[SectionIndex]->GetMesh();
-			// Note we're matching BuildMergedMesh's vertex transform here
-			const FTransform3d SectionToTarget = TargetToWorld.Inverse() * MeshModifiers[SectionIndex]->GetComponentTransform();
+			const FTransform3d SectionToWorld = MeshModifiers[SectionIndex]->GetComponentTransform();
+			// Match BuildMergedMesh's vertex transform
 			for (int32 VID : ModifierMesh->VertexIndicesItr())
 			{
-				SectionBounds[SectionIndex].Contain(SectionToTarget.TransformPosition(ModifierMesh->GetVertex(VID)));
+				SectionBounds[SectionIndex].Contain(TargetToWorld.InverseTransformPosition(SectionToWorld.TransformPosition(ModifierMesh->GetVertex(VID))));
 			}
 		});
 
@@ -229,7 +246,11 @@ void UMeshPartitionToolTarget::SplitMeshesToSections(const FDynamicMesh3& InComb
 		{
 			FDynamicMesh3& SectionMesh = *SplitMeshes[SplitIdx];
 
+			// Vertices come back in TargetTransform-local space (the bake frame in BuildMergedMesh)
+			const FTransform3d TargetToWorld = GetWorldTransform();
 			const FTransform3d SectionToWorld = MeshModifiers[SectionIndex]->GetComponentTransform();
+			MeshTransforms::ApplyTransform(SectionMesh, TargetToWorld, true);
+			// Note we separate out inverse transform, since FTransform::Inverse() can't handle non-uniform scales
 			MeshTransforms::ApplyTransformInverse(SectionMesh, SectionToWorld, true);
 			MeshModifiers[SectionIndex]->SetIgnoreChanged(true);
 			MeshModifiers[SectionIndex]->SetMesh(MoveTemp(SectionMesh), /*bEmitChange*/ true);

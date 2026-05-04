@@ -56,6 +56,7 @@ public:
 
 	// UPrimitiveComponentToolTarget
 	UE_API virtual void SetOwnerVisibility(bool bInVisible) const override;
+	UE_API virtual FTransform GetWorldTransform() const override;
 	
 protected:
 	UE_API Geometry::FDynamicMesh3 BuildMergedMesh();
@@ -63,6 +64,8 @@ protected:
 
 protected:
 	TArray<MeshPartition::UMeshProviderModifier*> MeshModifiers;
+	// Cached world frame for the merged mesh
+	FTransform TargetTransform;
 	bool bIsMeshModifiersInitialized = false;
 };
 
