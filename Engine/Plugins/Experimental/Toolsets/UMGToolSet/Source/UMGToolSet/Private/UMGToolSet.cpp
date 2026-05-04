@@ -565,6 +565,17 @@ TArray<FUMGNamedSlotEntry> UUMGToolSet::GetNamedSlots(UWidgetBlueprint* WidgetBl
 	return Result;
 }
 
+bool UUMGToolSet::ReplaceWidgetWithTemplate(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, TSubclassOf<UWidget> TemplateClass)
+{
+	FText OutErrorMessage;
+	if (!FWidgetBlueprintOperationUtils::ReplaceWidgetWithTemplate(WidgetBlueprint, WidgetToReplace, TemplateClass, OutErrorMessage))
+	{
+		UKismetSystemLibrary::RaiseScriptError(OutErrorMessage.ToString());
+		return false;
+	}
+	return true;
+}
+
 TArray<FSoftObjectPath> UUMGToolSet::ListWidgetBlueprints(const FString& FolderPath)
 {
 	TArray<FSoftObjectPath> Result;

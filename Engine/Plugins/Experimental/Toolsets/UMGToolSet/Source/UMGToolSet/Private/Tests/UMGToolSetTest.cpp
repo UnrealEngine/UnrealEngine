@@ -1159,6 +1159,141 @@ void FUMGToolSetTest_BindToEventProperty::Define()
 }
 
 // ============================================================================
+// ReplaceWidgetWithTemplate Tests
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidget,
+	"AI.Toolsets.UMGToolSet.ReplaceWidget", UMGToolSetTest::Flags)
+	UWidgetBlueprint* BP = nullptr;
+UWidgetBlueprint* TemplateBP = nullptr;
+int32 TestCounter = 0;
+END_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidget)
+
+void FUMGToolSetTest_ReplaceWidget::Define()
+{
+	BeforeEach([this]()
+		{
+			UMGToolSetTest::RegisterTestMountPoint();
+			FString BPName = FString::Printf(TEXT("WBP_Replace_%d"), TestCounter++);
+			BP = UUMGToolSet::CreateWidgetBlueprint(
+				UMGToolSetTest::TestMountPoint, BPName,
+				UUserWidget::StaticClass());
+
+			FString TplName = FString::Printf(TEXT("WBP_ReplaceTpl_%d"), TestCounter++);
+			TemplateBP = UUMGToolSet::CreateWidgetBlueprint(
+				UMGToolSetTest::TestMountPoint, TplName,
+				UUserWidget::StaticClass());
+			if (TemplateBP)
+			{
+				UUMGToolSet::AddWidget(TemplateBP, UTextBlock::StaticClass(), TEXT("TplRoot"), nullptr);
+				UUMGToolSet::CompileWidgetBlueprint(TemplateBP);
+			}
+		});
+
+	AfterEach([this]()
+		{
+			BP = nullptr;
+			TemplateBP = nullptr;
+			UMGToolSetTest::UnregisterTestMountPoint();
+		});
+
+	It("Replaces a UserWidget instance with another template", [this]()
+		{
+			if (!TestNotNull(TEXT("BP"), BP)) return;
+			if (!TestNotNull(TEXT("TemplateBP"), TemplateBP)) return;
+			if (!TestNotNull(TEXT("TemplateBP->GeneratedClass"), TemplateBP->GeneratedClass.Get())) return;
+
+			FUMGWidgetInfo CreatedWidget = UUMGToolSet::AddWidget(BP, TemplateBP->GeneratedClass.Get(), TEXT("OldInstance"), nullptr);
+			if (!TestNotNull(TEXT("Old instance constructed"), CreatedWidget.Widget.Get())) return;
+
+			// Build a different template to swap in.
+			FString NewTplName = FString::Printf(TEXT("WBP_ReplaceNewTpl_%d"), TestCounter++);
+			UWidgetBlueprint* NewTemplate = UUMGToolSet::CreateWidgetBlueprint(
+				UMGToolSetTest::TestMountPoint, NewTplName, UUserWidget::StaticClass());
+			if (!TestNotNull(TEXT("NewTemplate"), NewTemplate)) return;
+			UUMGToolSet::AddWidget(NewTemplate, UImage::StaticClass(), TEXT("NewTplRoot"), nullptr);
+			UUMGToolSet::CompileWidgetBlueprint(NewTemplate);
+			if (!TestNotNull(TEXT("NewTemplate->GeneratedClass"), NewTemplate->GeneratedClass.Get())) return;
+
+			const FName OriginalName = CreatedWidget.Widget->GetFName();
+
+			bool bResult = UUMGToolSet::ReplaceWidgetWithTemplate(BP, CreatedWidget.Widget, NewTemplate->GeneratedClass.Get());
+			TestTrue(TEXT("Replacement succeeded"), bResult);
+
+			// Post-conditions: a widget exists at the original name, it's an instance of the new
+			// template class, and it's not the same object as the (now-trashed) old widget.
+			UWidget* AfterReplace = BP->WidgetTree->FindWidget(OriginalName);
+			TestNotNull(TEXT("Widget present at original name after replace"), AfterReplace);
+			if (AfterReplace)
+			{
+				TestEqual(TEXT("New widget is instance of NewTemplate's generated class"),
+					AfterReplace->GetClass(), NewTemplate->GeneratedClass.Get());
+				TestTrue(TEXT("Old widget pointer no longer occupies the original name"),
+					AfterReplace != CreatedWidget.Widget.Get());
+			}
+		});
+
+	It("Null WidgetBlueprint rejected", [this]()
+		{
+			FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("X"), nullptr);
+			bool bResult = UUMGToolSet::ReplaceWidgetWithTemplate(nullptr, Info.Widget, TemplateBP->GeneratedClass.Get());
+			TestFalse(TEXT("Null WidgetBlueprint rejected"), bResult);
+		});
+
+	It("Null WidgetToReplace rejected", [this]()
+		{
+			bool bResult = UUMGToolSet::ReplaceWidgetWithTemplate(BP, nullptr, TemplateBP->GeneratedClass.Get());
+			TestFalse(TEXT("Null WidgetToReplace rejected"), bResult);
+		});
+
+	It("Null TemplateClass rejected", [this]()
+		{
+			FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("X"), nullptr);
+			bool bResult = UUMGToolSet::ReplaceWidgetWithTemplate(BP, Info.Widget, nullptr);
+			TestFalse(TEXT("Null TemplateClass rejected"), bResult);
+		});
+
+	It("Self template rejected as circular reference", [this]()
+		{
+			if (!TestNotNull(TEXT("BP"), BP)) return;
+			FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("RootText"), nullptr);
+			// Inserting BP into BP would create a cycle — circular check fires before
+			// property compatibility, so this is a true circular-ref signal.
+			bool bResult = UUMGToolSet::ReplaceWidgetWithTemplate(BP, Info.Widget, BP->GeneratedClass.Get());
+			TestFalse(TEXT("Self template rejected"), bResult);
+		});
+
+	It("Incompatible class properties rejected", [this]()
+		{
+			// UTextBlock has properties (Text, Font, ColorAndOpacity, ...) that don't exist on
+			// a vanilla UUserWidget template, so property compatibility validation fails.
+			FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Incompat"), nullptr);
+			if (!TestNotNull(TEXT("Widget added"), Info.Widget.Get())) return;
+			bool bResult = UUMGToolSet::ReplaceWidgetWithTemplate(BP, Info.Widget, TemplateBP->GeneratedClass.Get());
+			TestFalse(TEXT("Incompatible class rejected"), bResult);
+		});
+
+	It("Validation failure leaves tree unchanged", [this]()
+		{
+			FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Original"), nullptr);
+			if (!TestNotNull(TEXT("Widget added"), Info.Widget.Get())) return;
+			UClass* OriginalClass = Info.Widget->GetClass();
+
+			// Trigger a validation failure (incompatible properties).
+			bool bResult = UUMGToolSet::ReplaceWidgetWithTemplate(BP, Info.Widget, TemplateBP->GeneratedClass.Get());
+			TestFalse(TEXT("Validation failed"), bResult);
+
+			// Widget must still be in the tree with its original class — no partial mutation.
+			UWidget* StillThere = BP->WidgetTree->FindWidget(FName("Original"));
+			TestNotNull(TEXT("Original widget still in tree"), StillThere);
+			if (StillThere)
+			{
+				TestEqual(TEXT("Class unchanged"), StillThere->GetClass(), OriginalClass);
+			}
+		});
+}
+
+// ============================================================================
 // Registration Test
 // ============================================================================
 

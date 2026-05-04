@@ -6,6 +6,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Components/Widget.h"
 #include "Engine/Blueprint.h"
+#include "WidgetBlueprintEditorUtils.h"
 
 #define UE_API UMGEDITOR_API
 
@@ -18,6 +19,8 @@ class UPanelWidget;
  */
 class FWidgetBlueprintOperationUtils
 {
+	friend class FWidgetBlueprintEditorUtils;
+
 public:
 
 	/**
@@ -87,6 +90,20 @@ public:
 	static UE_API void ReparentWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UUserWidget> NewParentClass);
 
 	/**
+	 * Replaces a widget instance in the blueprint's widget tree with a new instance created from a
+	 * different template widget class. Attempts to preserves all references: MVVM bindings, BP graph variable
+	 * references, animation bindings, and delegate bindings. Validates property and
+	 * function upfront and aborts without side effects if validation fails.
+	 *
+	 * @param WidgetBlueprint    The widget blueprint containing the widget to replace.
+	 * @param WidgetToReplace    The widget instance to replace (must be in WidgetBlueprint's tree).
+	 * @param TemplateClass		 The widget class to create the replacement from.
+	 * @param OutErrorMessage    Filled on failure with a description of what went wrong.
+	 * @return true on success, false if validation failed (no side effects on failure).
+	 */
+	static UE_API bool ReplaceWidgetWithTemplate(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, TSubclassOf<UWidget> TemplateClass, FText& OutErrorMessage);
+
+	/**
 	 * Removes a widget instance that was freshly added to the tree. Use RemoveWidget for any delete operations after a widget has been added.
 	 * RemoveTransientWidgetFromTree assumes the widget has no references. RemoveWidget is a complete version that cleans all references.
 	 */
@@ -109,6 +126,11 @@ public:
 	 * Returns true on success.
 	 */
 	static UE_API bool MoveUIComponent(UWidgetBlueprint* WidgetBlueprint, UClass* ComponentClassToMove, UClass* RelativeToComponentClass, FName WidgetName, bool bMoveAfter, FText& OutErrorMessage);
+
+private:
+	static void FixupWidgetBlueprintReferences(UWidgetBlueprint* WidgetBlueprint, UClass* OldClass, UClass* NewWidgetClass, FName VariableName);
+
+	static bool ReplaceWidgetsWithTemplateClass(UWidgetBlueprint* BP, TSet<UWidget*> Widgets, TSharedPtr<FWidgetTemplateClass> TemplateClass, FWidgetBlueprintEditorUtils::EReplaceWidgetNamingMethod NewWidgetNamingMethod);
 };
 
 #undef UE_API

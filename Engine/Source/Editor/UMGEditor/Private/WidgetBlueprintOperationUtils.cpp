@@ -13,11 +13,26 @@
 #include "Components/PanelSlot.h"
 #include "Components/PanelWidget.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "K2Node_BaseMCDelegate.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_CallFunctionOnMember.h"
+#include "K2Node_ComponentBoundEvent.h"
+#include "K2Node_DynamicCast.h"
+#include "K2Node_GetArrayItem.h"
+#include "K2Node_Knot.h"
+#include "K2Node_Select.h"
+#include "K2Node_StructMemberGet.h"
+#include "K2Node_Variable.h"
+#include "K2Node_VariableGet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
+#include "ScopedTransaction.h"
+#include "Templates/WidgetTemplateBlueprintClass.h"
+#include "Templates/WidgetTemplateClass.h"
+#include "Templates/WidgetTemplateImageClass.h"
 #include "UIComponentUtils.h"
 #include "UMGEditorModule.h"
 #include "UMGEditorProjectSettings.h"
@@ -72,6 +87,60 @@ namespace Private
 			}
 		}
 		return nullptr;
+	}
+
+	bool ValidatePropertyCompatibility(UClass* OldClass, UClass* NewClass, TTuple<FName, FString>& OutFailedProperty)
+	{
+		for (TFieldIterator<FProperty> PropertyIt(OldClass); PropertyIt && PropertyIt.GetStruct() != UUserWidget::StaticClass() && PropertyIt.GetStruct() != UWidget::StaticClass(); ++PropertyIt)
+		{
+			FProperty* Property = *PropertyIt;
+
+			if (Property)
+			{
+				FProperty* NewProperty = NewClass->FindPropertyByName(Property->GetFName());
+				if (!NewProperty)
+				{
+					OutFailedProperty.Key = Property->GetFName();
+					OutFailedProperty.Value = FString::Printf(TEXT("Property with name '%s' doesn't exist in class '%s'."), *Property->GetName(), *NewClass->GetName());
+
+					return false;
+				}
+				else if (!NewProperty->SameType(Property))
+				{
+					OutFailedProperty.Key = Property->GetFName();
+					OutFailedProperty.Value = FString::Printf(TEXT("Property '%s' in class '%s' is of type '%s' and is not compatible with type '%s'."), *Property->GetName(), *NewClass->GetName(), *NewProperty->GetClass()->GetName(), *Property->GetClass()->GetName());
+
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	bool ValidateFunctionCompatibility(UClass* OldClass, UClass* NewClass, TTuple<FName, FString>& OutFailedFunction)
+	{
+		for (TFieldIterator<UFunction> FuncIt(OldClass); FuncIt && FuncIt.GetStruct() != UUserWidget::StaticClass() && FuncIt.GetStruct() != UWidget::StaticClass(); ++FuncIt)
+		{
+			UFunction* Function = *FuncIt;
+
+			if (Function->HasAnyFunctionFlags(FUNC_BlueprintCallable | FUNC_BlueprintEvent))
+			{
+				UFunction* NewFunction = NewClass->FindFunctionByName(Function->GetFName());
+				if (!NewFunction)
+				{
+					OutFailedFunction.Key = Function->GetFName();
+					OutFailedFunction.Value = FString::Printf(TEXT("Function with name '%s' doesn't exist in class '%s'."), *Function->GetName(), *NewClass->GetName());
+					return false;
+				}
+				else if (!NewFunction->IsSignatureCompatibleWith(Function))
+				{
+					OutFailedFunction.Key = Function->GetFName();
+					OutFailedFunction.Value = FString::Printf(TEXT("Function with name '%s' in class '%s' does not have the same signature as function '%s' in class '%s'."), *NewFunction->GetName(), *NewClass->GetName(), *Function->GetName(), *OldClass->GetName());
+					return false;
+				}
+			}
+		}
+		return true;
 	}
 }
 
@@ -735,6 +804,290 @@ void FWidgetBlueprintOperationUtils::ReparentWidgetBlueprint(UWidgetBlueprint* W
 	return;
 }
 
+void FWidgetBlueprintOperationUtils::FixupWidgetBlueprintReferences(UWidgetBlueprint* WidgetBlueprint, UClass* OldClass, UClass* NewWidgetClass, FName VariableName)
+{
+	if (OldClass != NewWidgetClass)
+	{
+		TArray<UEdGraph*> AllGraphs;
+		WidgetBlueprint->GetAllGraphs(AllGraphs);
+
+		// Phase 1: Forward BFS from the variable's Get nodes.  Follow the widget
+		// reference through reroutes and casts, retargeting function calls and
+		// property accesses whose MemberParent / TargetType is the old class.
+		TArray<UEdGraphPin*> Worklist;
+
+		for (UEdGraph* Graph : AllGraphs)
+		{
+			for (UEdGraphNode* Node : Graph->Nodes)
+			{
+				if (UK2Node_VariableGet* VarGet = Cast<UK2Node_VariableGet>(Node))
+				{
+					if (VarGet->VariableReference.IsSelfContext() && VarGet->GetVarName() == VariableName)
+					{
+						if (UEdGraphPin* ValuePin = VarGet->GetValuePin())
+						{
+							Worklist.Append(ValuePin->LinkedTo);
+						}
+					}
+				}
+			}
+		}
+
+		TSet<UEdGraphNode*> VisitedNodes;
+
+		for (int32 WorkIdx = 0; WorkIdx < Worklist.Num(); ++WorkIdx)
+		{
+			UEdGraphNode* Node = Worklist[WorkIdx]->GetOwningNode();
+
+			bool bAlreadyVisited = false;
+			VisitedNodes.Add(Node, &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				continue;
+			}
+
+			if (UK2Node_Knot* Knot = Cast<UK2Node_Knot>(Node))
+			{
+				// Reroute — follow through.
+				if (Knot->GetOutputPin())
+				{
+					Worklist.Append(Knot->GetOutputPin()->LinkedTo);
+				}
+			}
+			else if (UK2Node_DynamicCast* CastNode = Cast<UK2Node_DynamicCast>(Node))
+			{
+				if (CastNode->TargetType == OldClass)
+				{
+					CastNode->TargetType = NewWidgetClass;
+				}
+				// Follow through the cast result — the value is the same widget.
+				if (UEdGraphPin* CastResult = CastNode->GetCastResultPin())
+				{
+					Worklist.Append(CastResult->LinkedTo);
+				}
+			}
+			else if (UK2Node_GetArrayItem* GetItem = Cast<UK2Node_GetArrayItem>(Node))
+			{
+				// Pure pass-through: array element retains the widget's type.
+				if (UEdGraphPin* ResultPin = GetItem->GetResultPin())
+				{
+					Worklist.Append(ResultPin->LinkedTo);
+				}
+			}
+			else if (UK2Node_Select* SelectNode = Cast<UK2Node_Select>(Node))
+			{
+				// The Select's return value is the same widget as the chosen option.
+				if (UEdGraphPin* ReturnPin = SelectNode->GetReturnValuePin())
+				{
+					Worklist.Append(ReturnPin->LinkedTo);
+				}
+			}
+			else if (Cast<UK2Node_StructMemberGet>(Node) != nullptr)
+			{
+				for (UEdGraphPin* Pin : Node->Pins)
+				{
+					if (Pin->Direction == EGPD_Output && Pin->PinType.PinSubCategoryObject.Get() == OldClass)
+					{
+						Worklist.Append(Pin->LinkedTo);
+					}
+				}
+			}
+			else if (UK2Node_CallFunction* CallNode = Cast<UK2Node_CallFunction>(Node))
+			{
+				if (CallNode->FunctionReference.GetMemberParentClass() == OldClass)
+				{
+					FName FuncName = CallNode->FunctionReference.GetMemberName();
+					CallNode->FunctionReference.SetExternalMember(FuncName, NewWidgetClass);
+				}
+			}
+			else if (UK2Node_BaseMCDelegate* DelegateNode = Cast<UK2Node_BaseMCDelegate>(Node))
+			{
+				// Covers UK2Node_AddDelegate, CallDelegate, RemoveDelegate, ClearDelegate, AssignDelegate.
+				if (DelegateNode->DelegateReference.GetMemberParentClass() == OldClass)
+				{
+					FName DelegateName = DelegateNode->DelegateReference.GetMemberName();
+					DelegateNode->DelegateReference.SetExternalMember(DelegateName, NewWidgetClass);
+				}
+			}
+			else if (UK2Node_Variable* VarNode = Cast<UK2Node_Variable>(Node))
+			{
+				if (!VarNode->VariableReference.IsSelfContext() &&
+					!VarNode->VariableReference.IsLocalScope() &&
+					VarNode->VariableReference.GetMemberParentClass() == OldClass)
+				{
+					FName VarName = VarNode->VariableReference.GetMemberName();
+					VarNode->VariableReference.SetExternalMember(VarName, NewWidgetClass);
+				}
+			}
+		}
+
+		// Phase 2: Handle nodes that reference the variable by name rather than
+		// through pin connections (no graph traversal needed).
+		for (UEdGraph* Graph : AllGraphs)
+		{
+			for (UEdGraphNode* Node : Graph->Nodes)
+			{
+				if (UK2Node_ComponentBoundEvent* EventNode = Cast<UK2Node_ComponentBoundEvent>(Node))
+				{
+					if (EventNode->ComponentPropertyName == VariableName && EventNode->DelegateOwnerClass == OldClass)
+					{
+						EventNode->DelegateOwnerClass = NewWidgetClass;
+					}
+				}
+				else if (UK2Node_CallFunctionOnMember* MemberCallNode = Cast<UK2Node_CallFunctionOnMember>(Node))
+				{
+					if (MemberCallNode->MemberVariableToCallOn.GetMemberName() == VariableName &&
+						MemberCallNode->FunctionReference.GetMemberParentClass() == OldClass)
+					{
+						FName FuncName = MemberCallNode->FunctionReference.GetMemberName();
+						MemberCallNode->FunctionReference.SetExternalMember(FuncName, NewWidgetClass);
+					}
+				}
+			}
+		}
+	}
+
+	FBlueprintEditorUtils::RefreshAllNodes(WidgetBlueprint);
+}
+
+bool FWidgetBlueprintOperationUtils::ReplaceWidgetsWithTemplateClass(UWidgetBlueprint* BP, TSet<UWidget*> Widgets, TSharedPtr<FWidgetTemplateClass> TemplateClass, FWidgetBlueprintEditorUtils::EReplaceWidgetNamingMethod NewWidgetNamingMethod)
+{
+	TMap<FName, FName> ReplacedWidgetMap;
+
+	bool bReplacedAll = true;
+	for (UWidget* Item : Widgets)
+	{
+		BP->WidgetTree->SetFlags(RF_Transactional);
+		BP->WidgetTree->Modify();
+
+		UWidget* NewReplacementWidget = TemplateClass->Create(BP->WidgetTree);
+		UWidget* WidgetToReplace = Item;
+
+		// If replacing a panel widget, then it must not have children or the replacement must also be a panel widget
+		if (UPanelWidget* ExistingPanel = Cast<UPanelWidget>(WidgetToReplace))
+		{
+			if (ExistingPanel->GetChildrenCount() > 0 && !NewReplacementWidget->IsA<UPanelWidget>())
+			{
+				bReplacedAll = false;
+				continue;
+			}
+		}
+
+		TMap<FName, FString> ExportedProperties;
+		FWidgetBlueprintEditorUtils::ExportPropertiesToText(WidgetToReplace, ExportedProperties);
+		FWidgetBlueprintEditorUtils::ImportPropertiesFromText(NewReplacementWidget, ExportedProperties);
+
+		WidgetToReplace->SetFlags(RF_Transactional);
+		WidgetToReplace->Modify();
+
+		const FName OriginalWidgetName = WidgetToReplace->GetFName();
+
+		// Look if the Widget to replace is a NamedSlot.
+		if (TScriptInterface<INamedSlotInterface> NamedSlotHost = FWidgetBlueprintEditorUtils::FindNamedSlotHostForContent(WidgetToReplace, BP->WidgetTree))
+		{
+			const bool bDidReplace = FWidgetBlueprintEditorUtils::ReplaceNamedSlotHostContent(WidgetToReplace, NamedSlotHost, NewReplacementWidget);
+			if (!bDidReplace)
+			{
+				bReplacedAll = false;
+				continue;
+			}
+		}
+		else if (UPanelWidget* CurrentParent = WidgetToReplace->GetParent())
+		{
+			CurrentParent->SetFlags(RF_Transactional);
+			CurrentParent->Modify();
+			const bool bDidReplace = CurrentParent->ReplaceChild(WidgetToReplace, NewReplacementWidget);
+			if (!bDidReplace)
+			{
+				bReplacedAll = false;
+				continue;
+			}
+		}
+		else if (WidgetToReplace == BP->WidgetTree->RootWidget)
+		{
+			BP->WidgetTree->RootWidget = NewReplacementWidget;
+		}
+		else
+		{
+			bReplacedAll = false;
+			continue;
+		}
+
+		NewReplacementWidget->SetFlags(RF_Transactional);
+		NewReplacementWidget->Modify();
+
+		if (UPanelWidget* ExistingPanel = Cast<UPanelWidget>(WidgetToReplace))
+		{
+			if (UPanelWidget* NewReplacementPanelWidget = Cast<UPanelWidget>(NewReplacementWidget))
+			{
+				while (ExistingPanel->GetChildrenCount() > 0)
+				{
+					UWidget* Widget = ExistingPanel->GetChildAt(0);
+					Widget->SetFlags(RF_Transactional);
+					Widget->Modify();
+
+					NewReplacementPanelWidget->AddChild(Widget);
+				}
+			}
+		}
+
+		// We need to check before replacing because the Widget might be deleted, reseting the DesiredFocus
+		const bool bReplacingDesiredFocus = FWidgetBlueprintEditorUtils::IsDesiredFocusWidget(BP, WidgetToReplace);
+
+		FString ReplaceName = WidgetToReplace->GetName();
+		const bool bCanKeepName = (NewWidgetNamingMethod == FWidgetBlueprintEditorUtils::EReplaceWidgetNamingMethod::MaintainNameAndReferencesForUnmatchingClass) ||
+			(!WidgetToReplace->IsGeneratedName() && NewWidgetNamingMethod == FWidgetBlueprintEditorUtils::EReplaceWidgetNamingMethod::MaintainNameAndReferences
+				&& ((WidgetToReplace->IsA<UPanelWidget>() && NewReplacementWidget->IsA<UPanelWidget>())
+					|| WidgetToReplace->IsA(NewReplacementWidget->GetClass())
+					|| NewReplacementWidget->IsA(WidgetToReplace->GetClass())));
+
+		// Rename the removed widget to the transient package so that it doesn't conflict with the new widget if we try to keep the same name.
+		FName TrashName = MakeUniqueObjectName(GetTransientPackage(), WidgetToReplace->GetClass(), *FString::Printf(TEXT("TRASH_%s"), *WidgetToReplace->GetName()));
+		WidgetToReplace->Rename(*TrashName.ToString(), GetTransientPackage());
+
+		// Rename the new Widget to maintain the current name if it's not a generic name
+		if (NewWidgetNamingMethod == FWidgetBlueprintEditorUtils::EReplaceWidgetNamingMethod::MaintainNameAndReferences || NewWidgetNamingMethod == FWidgetBlueprintEditorUtils::EReplaceWidgetNamingMethod::MaintainNameAndReferencesForUnmatchingClass)
+		{
+			if (bCanKeepName)
+			{
+				ReplaceName = FWidgetBlueprintEditorUtils::FindNextValidName(BP->WidgetTree, ReplaceName);
+				NewReplacementWidget->Rename(*ReplaceName, BP->WidgetTree);
+			}
+
+			// Preserve references to the widget if we haven't kept the same name
+			if (OriginalWidgetName != NewReplacementWidget->GetFName())
+			{
+				BP->OnVariableRenamed(OriginalWidgetName, NewReplacementWidget->GetFName());
+			}
+
+			// Even if the name hasn't changed, we need to replace references since the type might have changed
+			ReplacedWidgetMap.Add(OriginalWidgetName, NewReplacementWidget->GetFName());
+		}
+		else if (NewReplacementWidget->GetFName() != OriginalWidgetName)
+		{
+			BP->OnVariableRemoved(OriginalWidgetName);
+			BP->OnVariableAdded(NewReplacementWidget->GetFName());
+		}
+
+		// Delete the widget that has been replaced
+		FWidgetBlueprintEditorUtils::DeleteWidgets(BP, { Item }, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::DeleteSilently);
+
+		if (bReplacingDesiredFocus)
+		{
+			FWidgetBlueprintEditorUtils::SetDesiredFocus(BP, NewReplacementWidget->GetFName());
+		}
+	}
+
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+
+	for (const TPair<FName, FName>& RenamedWidgets : ReplacedWidgetMap)
+	{
+		FBlueprintEditorUtils::ReplaceVariableReferences(BP, RenamedWidgets.Key, RenamedWidgets.Value);
+	}
+
+	return bReplacedAll;
+}
+
 bool FWidgetBlueprintOperationUtils::VerifyWidgetRename(UWidgetBlueprint* WidgetBlueprint, UWidget* TemplateWidget, const FText& NewName, FText& OutErrorMessage)
 {
 	if (NewName.IsEmptyOrWhitespace())
@@ -827,6 +1180,65 @@ bool FWidgetBlueprintOperationUtils::VerifyWidgetRename(UWidgetBlueprint* Widget
 			OutErrorMessage = INameValidatorInterface::GetErrorText(NewNameString, ValidatorResult);
 			return false;
 		}
+	}
+
+	return true;
+}
+
+bool FWidgetBlueprintOperationUtils::ReplaceWidgetWithTemplate(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, TSubclassOf<UWidget> TemplateClass, FText& OutErrorMessage)
+{
+	// Validations (no side effects)
+	if (!WidgetBlueprint || !WidgetToReplace || !TemplateClass)
+	{
+		OutErrorMessage = LOCTEXT("ReplaceWidgetWithTemplate_InvalidParams", "WidgetBlueprint, WidgetToReplace, and TemplateClass must all be valid.");
+		return false;
+	}
+
+	// Identity check (not name-based): a stale or transient widget with a colliding name
+	// could otherwise pass FindWidget and crash in mutation.
+	UWidgetTree* WidgetTree = WidgetBlueprint->WidgetTree;
+	if (!WidgetTree || WidgetTree->FindWidget(WidgetToReplace->GetFName()) != WidgetToReplace)
+	{
+		OutErrorMessage = LOCTEXT("ReplaceWidgetWithTemplate_NotInTree", "Widget to replace is not in the blueprint's widget tree.");
+		return false;
+	}
+
+	// Check circular references using the template class CDO
+	UUserWidget* TemplateCDO = Cast<UUserWidget>(TemplateClass->GetDefaultObject());
+	if (TemplateCDO && !WidgetBlueprint->IsWidgetFreeFromCircularReferences(TemplateCDO))
+	{
+		OutErrorMessage = LOCTEXT("ReplaceWidgetWithTemplate_CircularRef", "Template blueprint would create a circular reference.");
+		return false;
+	}
+
+	// Property compatibility
+	UClass* OldClass = WidgetToReplace->GetClass();
+	TTuple<FName, FString> FailedProperty;
+	if (!Private::ValidatePropertyCompatibility(OldClass, TemplateClass, FailedProperty))
+	{
+		OutErrorMessage = FText::Format(
+			LOCTEXT("ReplaceWidgetWithTemplate_PropertyIncompat", "Property '{0}' on the old widget is not compatible with the template class."),
+			FText::FromName(FailedProperty.Key));
+		return false;
+	}
+
+	// Function compatibility
+	TTuple<FName, FString> FailedFunction;
+	if (!Private::ValidateFunctionCompatibility(OldClass, TemplateClass, FailedFunction))
+	{
+		OutErrorMessage = FText::Format(
+			LOCTEXT("ReplaceWidgetWithTemplate_FunctionIncompat", "Function '{0}' on the old widget is not compatible with the template class."),
+			FText::FromName(FailedFunction.Key));
+		return false;
+	}
+
+	FName OriginalName = WidgetToReplace->GetFName();
+
+	TSharedPtr<FWidgetTemplateClass> Template = MakeShared<FWidgetTemplateClass>(TemplateClass);
+
+	if (ReplaceWidgetsWithTemplateClass(WidgetBlueprint, { WidgetToReplace }, Template, FWidgetBlueprintEditorUtils::EReplaceWidgetNamingMethod::MaintainNameAndReferencesForUnmatchingClass))
+	{
+		FixupWidgetBlueprintReferences(WidgetBlueprint, OldClass, TemplateClass, OriginalName);
 	}
 
 	return true;

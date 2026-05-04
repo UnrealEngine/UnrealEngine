@@ -930,7 +930,7 @@ void FWidgetBlueprintEditorUtils::ReplaceWidgetWithSelectedTemplate(TSharedRef<F
 		return;
 	}
 	
-	ReplaceWidgetsWithTemplateClass(BP, {WidgetToReplace}, TemplateClass, EReplaceWidgetNamingMethod::MaintainNameAndReferences);
+	FWidgetBlueprintOperationUtils::ReplaceWidgetsWithTemplateClass(BP, {WidgetToReplace}, TemplateClass, EReplaceWidgetNamingMethod::MaintainNameAndReferences);
 }
 
 bool FWidgetBlueprintEditorUtils::CanBeReplacedWithTemplate(TSharedRef<FWidgetBlueprintEditor> BlueprintEditor, UWidgetBlueprint* BP, FWidgetReference Widget)
@@ -1123,139 +1123,9 @@ void FWidgetBlueprintEditorUtils::ReplaceWidgets(UWidgetBlueprint* BP, TSet<UWid
 
 	TSharedPtr<FWidgetTemplateClass> TemplateClass = MakeShareable(new FWidgetTemplateClass(WidgetClass));	
 	
-	ReplaceWidgetsWithTemplateClass(BP, Widgets, TemplateClass, NewWidgetNamingMethod);
+	FWidgetBlueprintOperationUtils::ReplaceWidgetsWithTemplateClass(BP, Widgets, TemplateClass, NewWidgetNamingMethod);
 }
 
-void FWidgetBlueprintEditorUtils::ReplaceWidgetsWithTemplateClass(UWidgetBlueprint* BP, TSet<UWidget*> Widgets, TSharedPtr<FWidgetTemplateClass> TemplateClass, EReplaceWidgetNamingMethod NewWidgetNamingMethod)
-{
-	TMap<FName, FName> ReplacedWidgetMap;
-	
-	for (UWidget* Item : Widgets)
-	{
-		BP->WidgetTree->SetFlags(RF_Transactional);
-		BP->WidgetTree->Modify();
-
-		UWidget* NewReplacementWidget = TemplateClass->Create(BP->WidgetTree);
-		UWidget* WidgetToReplace = Item;
-
-		// If replacing a panel widget, then it must not have children or the replacement must also be a panel widget
-		if (UPanelWidget* ExistingPanel = Cast<UPanelWidget>(WidgetToReplace))
-		{
-			if (ExistingPanel->GetChildrenCount() > 0 && !NewReplacementWidget->IsA<UPanelWidget>())
-			{
-				continue;
-			}
-		}
-		
-		TMap<FName, FString> ExportedProperties;
-		ExportPropertiesToText(WidgetToReplace, ExportedProperties);
-		ImportPropertiesFromText(NewReplacementWidget, ExportedProperties);
-
-		WidgetToReplace->SetFlags(RF_Transactional);
-		WidgetToReplace->Modify();
-
-		const FName OriginalWidgetName = WidgetToReplace->GetFName();
-
-		// Look if the Widget to replace is a NamedSlot.
-		if (TScriptInterface<INamedSlotInterface> NamedSlotHost = FindNamedSlotHostForContent(WidgetToReplace, BP->WidgetTree))
-		{
-			const bool bDidReplace = ReplaceNamedSlotHostContent(WidgetToReplace, NamedSlotHost, NewReplacementWidget);
-			if (!bDidReplace)
-			{
-				continue;
-			}
-		}
-		else if (UPanelWidget* CurrentParent = WidgetToReplace->GetParent())
-		{
-			CurrentParent->SetFlags(RF_Transactional);
-			CurrentParent->Modify();
-			const bool bDidReplace = CurrentParent->ReplaceChild(WidgetToReplace, NewReplacementWidget);
-			if (!bDidReplace)
-			{
-				continue;
-			}
-		}
-		else if (WidgetToReplace == BP->WidgetTree->RootWidget)
-		{
-			BP->WidgetTree->RootWidget = NewReplacementWidget;
-		}
-		else
-		{
-			continue;
-		}
-
-		NewReplacementWidget->SetFlags(RF_Transactional);
-		NewReplacementWidget->Modify();
-
-		if (UPanelWidget* ExistingPanel = Cast<UPanelWidget>(WidgetToReplace))
-		{
-			if (UPanelWidget* NewReplacementPanelWidget = Cast<UPanelWidget>(NewReplacementWidget))
-			{
-				while (ExistingPanel->GetChildrenCount() > 0)
-				{
-					UWidget* Widget = ExistingPanel->GetChildAt(0);
-					Widget->SetFlags(RF_Transactional);
-					Widget->Modify();
-
-					NewReplacementPanelWidget->AddChild(Widget);
-				}
-			}
-		}
-
-		// We need to check before replacing because the Widget might be deleted, reseting the DesiredFocus
-		const bool bReplacingDesiredFocus = IsDesiredFocusWidget(BP, WidgetToReplace);
-
-		FString ReplaceName = WidgetToReplace->GetName();
-		const bool bCanKeepName = (NewWidgetNamingMethod == EReplaceWidgetNamingMethod::MaintainNameAndReferencesForUnmatchingClass) ||
-			(!WidgetToReplace->IsGeneratedName() && NewWidgetNamingMethod == EReplaceWidgetNamingMethod::MaintainNameAndReferences
-				&& ((WidgetToReplace->IsA<UPanelWidget>() && NewReplacementWidget->IsA<UPanelWidget>())
-					|| WidgetToReplace->IsA(NewReplacementWidget->GetClass())
-					|| NewReplacementWidget->IsA(WidgetToReplace->GetClass())));
-		
-		// Rename the removed widget to the transient package so that it doesn't conflict with the new widget if we try to keep the same name.
-		FName TrashName = MakeUniqueObjectName(GetTransientPackage(), WidgetToReplace->GetClass(), *FString::Printf(TEXT("TRASH_%s"), *WidgetToReplace->GetName()));
-		WidgetToReplace->Rename(*TrashName.ToString(), GetTransientPackage());
-
-		// Rename the new Widget to maintain the current name if it's not a generic name
-		if (NewWidgetNamingMethod == EReplaceWidgetNamingMethod::MaintainNameAndReferences || NewWidgetNamingMethod == EReplaceWidgetNamingMethod::MaintainNameAndReferencesForUnmatchingClass)
-		{
-			if (bCanKeepName)
-			{
-				ReplaceName = FindNextValidName(BP->WidgetTree, ReplaceName);
-				NewReplacementWidget->Rename(*ReplaceName, BP->WidgetTree);
-			}
-
-			// Preserve references to the widget if we haven't kept the same name
-			if (OriginalWidgetName != NewReplacementWidget->GetFName())
-			{
-				BP->OnVariableRenamed(OriginalWidgetName, NewReplacementWidget->GetFName());
-			}
-
-			// Even if the name hasn't changed, we need to replace references since the type might have changed
-			ReplacedWidgetMap.Add(OriginalWidgetName, NewReplacementWidget->GetFName());
-		}
-		else if (NewReplacementWidget->GetFName() != OriginalWidgetName)
-		{
-			BP->OnVariableRemoved(OriginalWidgetName);
-			BP->OnVariableAdded(NewReplacementWidget->GetFName());
-		}
-
-		// Delete the widget that has been replaced
-		DeleteWidgets(BP, {Item}, EDeleteWidgetWarningType::DeleteSilently);
-
-		if (bReplacingDesiredFocus)
-		{
-			SetDesiredFocus(BP, NewReplacementWidget->GetFName());
-		}
-	}
-
-	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
-
-	for (const TPair<FName, FName>& RenamedWidgets : ReplacedWidgetMap)
-	{
-		FBlueprintEditorUtils::ReplaceVariableReferences(BP, RenamedWidgets.Key, RenamedWidgets.Value);
-	}
-}
 
 void FWidgetBlueprintEditorUtils::CutWidgets(TSharedRef<FWidgetBlueprintEditor> BlueprintEditor, UWidgetBlueprint* BP, TSet<FWidgetReference> Widgets)
 {

@@ -362,6 +362,20 @@ public:
 	UFUNCTION(meta = (AICallable), Category = "UMG|Components")
 	static void MoveUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClassToMove, TSubclassOf<UUIComponent> RelativeToComponentClass, bool bMoveAfter);
 
+	/**
+	 * Replaces a widget instance in the blueprint's widget tree with a new instance created from a
+	 * different template widget class. Attempts to preserve all references: MVVM bindings, BP graph variable
+	 * references, animation bindings, and delegate bindings. Validates property and
+	 * function upfront and aborts without side effects if validation fails.
+	 *
+	 * @param WidgetBlueprint    The widget blueprint containing the widget to replace.
+	 * @param WidgetToReplace    The widget instance to replace (must be in WidgetBlueprint's tree).
+	 * @param TemplateClass      The widget class to create the replacement from.
+	 * @return true on success, false if validation failed (no side effects on failure).
+	 */
+	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	static bool ReplaceWidgetWithTemplate(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, TSubclassOf<UWidget> TemplateClass);
+
 	// ---- Lifecycle ----
 
 	/**
