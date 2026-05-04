@@ -141,7 +141,7 @@ void UCEClonerCollisionExtension::OnExtensionParametersChanged(UCEClonerComponen
 	// Adjust size based on attached mesh count
 	CollisionRadii.SetNum(InComponent->GetMeshCount());
 
-	if (const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceArrayMesh>(InComponent, UE::ClonerEffector::MeshArrayName))
+	if (const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UE::ClonerEffector::FindMeshArrayDataInterface(InComponent))
 	{
 		if (CollisionRadiusMode != ECEClonerCollisionRadiusMode::Manual)
 		{

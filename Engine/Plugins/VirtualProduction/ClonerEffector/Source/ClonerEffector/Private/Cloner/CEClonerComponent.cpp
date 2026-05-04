@@ -768,7 +768,7 @@ void UCEClonerComponent::SetVisualizerSpriteVisible(bool bInVisible)
 
 int32 UCEClonerComponent::GetMeshCount() const
 {
-	if (const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceArrayMesh>(const_cast<UCEClonerComponent*>(this), UE::ClonerEffector::MeshArrayName))
+	if (const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UE::ClonerEffector::FindMeshArrayDataInterface(const_cast<UCEClonerComponent*>(this)))
 	{
 		return MeshArrayDI->MeshData.Num();
 	}
@@ -1419,7 +1419,7 @@ void UCEClonerComponent::UpdateClonerMeshes()
 		return;
 	}
 
-	const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceArrayMesh>(this, UE::ClonerEffector::MeshArrayName);
+	const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UE::ClonerEffector::FindMeshArrayDataInterface(this);
 	if (!MeshArrayDI)
 	{
 		return;
