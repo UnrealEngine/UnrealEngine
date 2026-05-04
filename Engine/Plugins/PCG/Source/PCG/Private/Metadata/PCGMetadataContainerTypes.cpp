@@ -6,20 +6,40 @@
 
 #define LOCTEXT_NAMESPACE "PCGMetadataContainerTypes"
 
-PCG::FPCGArrayAccessorSetter::FPCGArrayAccessorSetter(const FPCGArrayAccessorSetter& Other)
+PCG::FPCGAccessorBuffer::FPCGAccessorBuffer(const FPCGAccessorBuffer& Other)
 {
-	PCGType = Other.PCGType;
-	ElementSize = Other.ElementSize;
-	AlignmentSize = Other.AlignmentSize;
-	ConstructFunc = Other.ConstructFunc;
-	CopyFunc = Other.CopyFunc;
-	DestructFunc = Other.DestructFunc;
-	
+	Internals = Other.Internals;
 	Other.CopyMemoryTo(OwnMemory);
 	bOwnMemory = !OwnMemory.IsEmpty();
 }
 
-PCG::FPCGArrayAccessorSetter& PCG::FPCGArrayAccessorSetter::operator=(const FPCGArrayAccessorSetter& Other)
+PCG::FPCGAccessorBuffer& PCG::FPCGAccessorBuffer::operator=(const FPCGAccessorBuffer& Other)
+{
+	if (this == &Other)
+	{
+		// Nothing to do
+		return *this;
+	}
+
+	// Need to make sure our own memory is clean.
+	Reset();
+
+	Internals = Other.Internals;
+
+	Other.CopyMemoryTo(OwnMemory);
+	bOwnMemory = !OwnMemory.IsEmpty();
+	
+	return *this;
+}
+
+PCG::FPCGAccessorBuffer::FPCGAccessorBuffer(FPCGAccessorBuffer&& Other)
+{
+	Other.MoveMemoryTo(OwnMemory);
+	bOwnMemory = !OwnMemory.IsEmpty();
+	Internals = MoveTemp(Other.Internals);
+}
+
+PCG::FPCGAccessorBuffer& PCG::FPCGAccessorBuffer::operator=(FPCGAccessorBuffer&& Other)
 {
 	if (this == &Other)
 	{
@@ -30,95 +50,61 @@ PCG::FPCGArrayAccessorSetter& PCG::FPCGArrayAccessorSetter::operator=(const FPCG
 	// Need to make sure our own memory is clean.
 	Reset();
 	
-	PCGType = Other.PCGType;
-	ElementSize = Other.ElementSize;
-	AlignmentSize = Other.AlignmentSize;
-	ConstructFunc = Other.ConstructFunc;
-	CopyFunc = Other.CopyFunc;
-	DestructFunc = Other.DestructFunc;
-	
-	Other.CopyMemoryTo(OwnMemory);
+	Other.MoveMemoryTo(OwnMemory);
 	bOwnMemory = !OwnMemory.IsEmpty();
+	Internals = MoveTemp(Other.Internals);
 	
 	return *this;
 }
 
-PCG::FPCGArrayAccessorSetter::FPCGArrayAccessorSetter(FPCGArrayAccessorSetter&& Other)
-{
-	PCGType = Other.PCGType;
-	ElementSize = Other.ElementSize;
-	AlignmentSize = Other.AlignmentSize;
-	ConstructFunc = Other.ConstructFunc;
-	CopyFunc = Other.CopyFunc;
-	DestructFunc = Other.DestructFunc;
-
-	Other.MoveMemoryTo(OwnMemory);
-	bOwnMemory = !OwnMemory.IsEmpty();
-}
-
-PCG::FPCGArrayAccessorSetter& PCG::FPCGArrayAccessorSetter::operator=(FPCGArrayAccessorSetter&& Other)
-{
-	if (this == &Other)
-	{
-		// Nothing to do
-		return *this;
-	}
-
-	// Need to make sure our own memory is clean.
-	Reset();
-	
-	PCGType = Other.PCGType;
-	ElementSize = Other.ElementSize;
-	AlignmentSize = Other.AlignmentSize;
-	ConstructFunc = Other.ConstructFunc;
-	CopyFunc = Other.CopyFunc;
-	DestructFunc = Other.DestructFunc;
-
-	Other.MoveMemoryTo(OwnMemory);
-	bOwnMemory = !OwnMemory.IsEmpty();
-	
-	return *this;
-}
-
-PCG::FPCGArrayAccessorSetter::~FPCGArrayAccessorSetter()
+PCG::FPCGAccessorBuffer::~FPCGAccessorBuffer()
 {
 	Reset();
 }
 
-void PCG::FPCGArrayAccessorSetter::Reset()
+void PCG::FPCGAccessorBuffer::Reset(int32 Slack)
 {
 	if (bOwnMemory)
 	{
-		check(ElementSize > 0);
-		if (DestructFunc)
+		check(Internals.ElementSize > 0);
+		if (Internals.DestructFunc)
 		{
-			DestructFunc(OwnMemory.GetData(), OwnMemory.Num());
+			Internals.DestructFunc(OwnMemory.GetData(), OwnMemory.Num());
+		}
+		else if (Internals.ComplexDestructFunc)
+		{
+			Internals.ComplexDestructFunc(OwnMemory.GetData(), OwnMemory.Num());
 		}
 		
-		OwnMemory.Empty(0, ElementSize, AlignmentSize);
+		OwnMemory.Empty(Slack, Internals.ElementSize, Internals.AlignmentSize);
 	}
 	
 	bOwnMemory = false;
 }
 
-void* PCG::FPCGArrayAccessorSetter::GetOwnedMemoryPtr()
+void* PCG::FPCGAccessorBuffer::GetOwnedMemoryPtr()
 {
 	return bOwnMemory ? OwnMemory.GetData() : nullptr;
 }
 
-bool PCG::FPCGArrayAccessorSetter::IsOwningMemory() const
+int32 PCG::FPCGAccessorBuffer::Num() const
+{
+	return bOwnMemory ? OwnMemory.Num() : 0;
+}
+
+bool PCG::FPCGAccessorBuffer::IsOwningMemory() const
 {
 	return bOwnMemory;
 }
 
-int16 PCG::FPCGArrayAccessorSetter::GetPCGType() const
+const FPCGMetadataAttributeDesc& PCG::FPCGAccessorBuffer::GetUnderlyingDesc() const
 {
-	return PCGType;
+	return Internals.UnderlyingDesc;
 }
 
-void PCG::FPCGArrayAccessorSetter::MoveMemoryTo(FScriptArray& Other, const int16 InPCGType)
+void PCG::FPCGAccessorBuffer::MoveMemoryTo(FScriptArray& Other, const FPCGMetadataAttributeDesc& InType)
 {
-	if (PCGType != InPCGType)
+	if (!Internals.UnderlyingDesc.IsSameType(InType))
 	{
 		PCGLog::LogErrorOnGraph(LOCTEXT("MismatchedTypes", "Try to move memory from the setter to another array of the wrong type."));
 		return;
@@ -127,71 +113,146 @@ void PCG::FPCGArrayAccessorSetter::MoveMemoryTo(FScriptArray& Other, const int16
 	MoveMemoryTo(Other);
 }
 
-void PCG::FPCGArrayAccessorSetter::MoveMemoryTo(FScriptArray& Other)
+void PCG::FPCGAccessorBuffer::MoveMemoryTo(FScriptArray& Other)
 {
 	if (bOwnMemory)
 	{
-		check(ElementSize > 0 && AlignmentSize > 0);
-		Other.MoveAssign(OwnMemory, ElementSize, AlignmentSize);
+		check(Internals.ElementSize > 0 && Internals.AlignmentSize > 0);
+		Other.MoveAssign(OwnMemory, Internals.ElementSize, Internals.AlignmentSize);
 	}
 	
 	bOwnMemory = false;
 }
 
-void PCG::FPCGArrayAccessorSetter::CopyMemoryTo(FScriptArray& Other) const
+void PCG::FPCGAccessorBuffer::CopyMemoryTo(FScriptArray& Other) const
 {
 	if (!bOwnMemory)
 	{
 		return;
 	}
 	
-	check(ElementSize > 0 && AlignmentSize > 0);
+	check(Internals.ElementSize > 0 && Internals.AlignmentSize > 0);
 	
-	Other.Empty(OwnMemory.Num(), ElementSize, AlignmentSize);
-	Other.Add(OwnMemory.Num(), ElementSize, AlignmentSize);
-	if (ConstructFunc)
+	// Other needs to be empty otherwise we're not sure how we can delete it.
+	check(Other.IsEmpty());
+	Other.Add(OwnMemory.Num(), Internals.ElementSize, Internals.AlignmentSize);
+	if (Internals.ConstructFunc)
 	{
-		ConstructFunc(Other.GetData(), Other.Num());
+		Internals.ConstructFunc(Other.GetData(), Other.Num());
 	}
 	
-	if (CopyFunc)
+	if (Internals.CopyFunc)
 	{
-		CopyFunc(Other.GetData(), OwnMemory.GetData(), Other.Num());
+		Internals.CopyFunc(Other.GetData(), OwnMemory.GetData(), Other.Num());
+	}
+	else if (Internals.ComplexCopyFunc)
+	{
+		Internals.ComplexCopyFunc(Other.GetData(), OwnMemory.GetData(), Other.Num());
 	}
 	else
 	{
-		FMemory::Memcpy(Other.GetData(), OwnMemory.GetData(), Other.Num() * ElementSize);
+		FMemory::Memcpy(Other.GetData(), OwnMemory.GetData(), Other.Num() * Internals.ElementSize);
 	}
 }
 
-void PCG::FPCGArrayAccessorSetter::SetupAndAllocate(int32 Count, const int16 InPCGType)
+void PCG::FPCGAccessorBuffer::Allocate(int32 Count)
+{
+	check(Internals.ElementSize > 0 && Internals.AlignmentSize > 0);
+	
+	Reset(/*Slack=*/Count);
+	OwnMemory.Add(Count, Internals.ElementSize, Internals.AlignmentSize);
+	if (Internals.ConstructFunc)
+	{
+		Internals.ConstructFunc(OwnMemory.GetData(), OwnMemory.Num());
+	}
+	else if (Internals.ComplexConstructFunc)
+	{
+		Internals.ComplexConstructFunc(OwnMemory.GetData(), OwnMemory.Num());
+	}
+	
+	bOwnMemory = true;
+}
+
+void PCG::FPCGAccessorBuffer::ResetInternals()
 {
 	Reset();
+
+	Internals.UnderlyingDesc = FPCGMetadataAttributeDesc{};
+
+	Internals.ElementSize = -1;
+	Internals.AlignmentSize = -1;
+	Internals.ConstructFunc = nullptr;
+	Internals.DestructFunc = nullptr;
+	Internals.CopyFunc = nullptr;
+
+	Internals.UnderlyingProperty.Reset();
+	Internals.ComplexConstructFunc.Reset();
+	Internals.ComplexDestructFunc.Reset();
+	Internals.ComplexCopyFunc.Reset();
+}
+
+void PCG::FPCGAccessorBuffer::SetupAndAllocate(int32 Count, const FPCGMetadataAttributeDesc& InType)
+{
+	ResetInternals();
 	
-	if (InPCGType >= static_cast<int16>(EPCGMetadataTypes::Count))
+	if (!InType.IsSingleValue() || !InType.IsValid())
 	{
 		return;
 	}
 	
-	PCGType = InPCGType;
-	ElementSize = PCG::Private::GetElementSize(InPCGType);
-	AlignmentSize = PCG::Private::GetAlignmentSize(InPCGType);
-	ConstructFunc = PCG::Private::GetConstructMemoryFunc(InPCGType);
-	DestructFunc = PCG::Private::GetDestroyMemoryFunc(InPCGType);
-	if (!PCG::Private::CanBeMemcpy(InPCGType))
+	Internals.UnderlyingDesc = InType;
+	
+	// If we know the element size, use the accelerated functions
+	const uint16 PCGType = static_cast<uint16>(InType.ValueType);
+	if (PCG::Private::GetElementSize(PCGType) > 0)
 	{
-		CopyFunc = PCG::Private::GetConstructibleTransformFunc(InPCGType, InPCGType);
+		Internals.ElementSize = PCG::Private::GetElementSize(PCGType);
+		Internals.AlignmentSize = PCG::Private::GetAlignmentSize(PCGType);
+		Internals.ConstructFunc = PCG::Private::GetConstructMemoryFunc(PCGType);
+		Internals.DestructFunc = PCG::Private::GetDestroyMemoryFunc(PCGType);
+		if (!PCG::Private::CanBeMemcpy(PCGType))
+		{
+			Internals.CopyFunc = PCG::Private::GetConstructibleTransformFunc(PCGType, PCGType);
+		}
+	}
+	else
+	{
+		Internals.UnderlyingProperty = MakeShared<FPCGAttributeProperty>(Internals.UnderlyingDesc);
+		Internals.ElementSize = Internals.UnderlyingProperty->GetProperty()->Inner->GetElementSize();
+		Internals.AlignmentSize = Internals.UnderlyingProperty->GetProperty()->Inner->GetMinAlignment();
+		Internals.ComplexConstructFunc = [Property = Internals.UnderlyingProperty->GetProperty()->Inner](void* DestPtr, int32 Count)
+		{
+			if (Property->HasAnyPropertyFlags(CPF_ZeroConstructor))
+			{
+				FMemory::Memzero(DestPtr, Count * Property->GetElementSize());
+			}
+			else
+			{
+				for (int32 i = 0; i < Count; ++i)
+				{
+					Property->InitializeValue(static_cast<uint8*>(DestPtr) + i * Property->GetElementSize());
+				}
+			}
+		};
+		
+		Internals.ComplexDestructFunc = [Property = Internals.UnderlyingProperty->GetProperty()->Inner](void* DestPtr, int32 Count)
+		{
+			if (!Property->HasAnyPropertyFlags(CPF_NoDestructor))
+			{
+				for (int32 i = 0; i < Count; ++i)
+				{
+					Property->DestroyValue(static_cast<uint8*>(DestPtr) + i * Property->GetElementSize());
+				}
+			}
+		};
+		
+		Internals.ComplexCopyFunc = [ArrayProperty = Internals.UnderlyingProperty->GetProperty()](void* DestPtr, const void* SrcPtr, int32 Count)
+		{
+			PCG::Private::CopyArray(ArrayProperty, DestPtr, SrcPtr, Count);
+		};
 	}
 	
-	check(ElementSize > 0 && AlignmentSize > 0);
-	
-	OwnMemory.Add(Count, ElementSize, AlignmentSize);
-	if (ConstructFunc)
-	{
-		ConstructFunc(OwnMemory.GetData(), OwnMemory.Num());
-	}
-	
-	bOwnMemory = true;
+	Allocate(Count);
 }
 
 #undef LOCTEXT_NAMESPACE

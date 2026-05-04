@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Metadata/PCGMetadataAccessorVariants.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
 #include "Metadata/PCGMetadataContainerTypes.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
@@ -237,7 +238,7 @@ public:
 	* @param Flags - Optional flag to allow for specific operations. Cf EPCGAttributeAccessorFlags.
 	* @return true if the copy succeeded, false otherwise
 	*/
-	PCG_API bool CopyTo(const IPCGAttributeAccessorKeys& SrcKeys, IPCGAttributeAccessor& DestAccessor, IPCGAttributeAccessorKeys& DestKeys, int32 Index, int32 Count, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType) const
+	bool CopyTo(const IPCGAttributeAccessorKeys& SrcKeys, IPCGAttributeAccessor& DestAccessor, IPCGAttributeAccessorKeys& DestKeys, int32 Index, int32 Count, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType) const
 	{
 		return CopyTo(SrcKeys, DestAccessor, DestKeys, /*InputIndex=*/Index, /*OutputIndex=*/Index, Count, Flags);
 	}
@@ -256,8 +257,8 @@ public:
 	PCG_API bool CopyTo(const IPCGAttributeAccessorKeys& SrcKeys, IPCGAttributeAccessor& DestAccessor, IPCGAttributeAccessorKeys& DestKeys, int32 InputIndex, int32 OutputIndex, int32 Count, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType) const;
 	
 	// To not be used directly, used by other accessors to chain calls.
-	PCG_API virtual bool GetRangeVirtual(PCG::Private::FOutValues OutValues, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys) const = 0;
-	PCG_API virtual bool SetRangeVirtual(PCG::Private::FInValues InValues, int32 Count, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) = 0;
+	virtual bool GetRangeVirtual(PCG::Private::FOutValues OutValues, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys) const = 0;
+	virtual bool SetRangeVirtual(PCG::Private::FInValues InValues, int32 Count, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) = 0;
 
 protected:
 	IPCGAttributeAccessor(bool bInReadOnly, int16 InUnderlyingType)
@@ -281,7 +282,7 @@ protected:
 		}
 		
 		return GetRange_Internal(
-			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, OutValues.GetData()},
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, OutValues.GetData(), OutValues.Num(), &WriteDesc},
 			WriteDesc,
 			OutValues.Num(),
 			Index,
@@ -307,7 +308,7 @@ protected:
 		TArray<const void*, TInlineAllocator<256>> Temp;
 		Temp.SetNumUninitialized(OutValues.Num());
 		const bool bSuccess = GetRange_Internal(
-			PCG::Private::FOutValues{ TInPlaceType<PCG::Private::FOutValuesByPtr>{}, Temp },
+			PCG::Private::FOutValues{ TInPlaceType<PCG::Private::FOutValuesByPtr>{}, Temp, /*Buffer=*/nullptr, &WriteDesc },
 			WriteDesc,
 			OutValues.Num(),
 			Index,
@@ -343,7 +344,7 @@ protected:
 		TArray<TTuple<const void*, int32>, TInlineAllocator<256>> Temp;
 		Temp.SetNumUninitialized(OutValues.Num());
 		const bool bSuccess = GetRange_Internal(
-			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsArray>{}, Temp},
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsArray>{}, Temp, /*Buffers=*/TArrayView<PCG::FPCGAccessorBuffer>{}, &WriteDesc},
 			WriteDesc,
 			OutValues.Num(),
 			Index,
@@ -410,7 +411,7 @@ protected:
 		}
 
 		return GetRange_Internal(
-			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsSet>{}, Temp},
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsSet>{}, Temp, &WriteDesc},
 			WriteDesc,
 			OutValues.Num(),
 			Index,
@@ -440,7 +441,7 @@ protected:
 		}
 
 		return GetRange_Internal(
-			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsMap>{}, Temp},
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsMap>{}, Temp, &WriteDesc},
 			WriteDesc,
 			OutValues.Num(),
 			Index,
@@ -470,7 +471,7 @@ protected:
 				{
 					TTuple<const void*, int32> InValuesAsArray = {InValues.GetData(), InValues.Num()};
 					return SetRange_Internal(
-						PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, MakeArrayView(&InValuesAsArray, 1)},
+						PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, MakeArrayView(&InValuesAsArray, 1), &ReadDescAsContainer},
 						ReadDescAsContainer,
 						1,
 						Index,
@@ -486,7 +487,7 @@ protected:
 					SetValues.Reserve(InValues.Num());
 					Algo::Transform(InValues, SetValues, [](const T& Value) -> const T* { return &Value;});
 					return SetRange_Internal(
-						PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsSet>{}, MakeArrayView(&SetValues, 1)},
+						PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsSet>{}, MakeArrayView(&SetValues, 1), &ReadDescAsContainer},
 						ReadDescAsContainer,
 						1,
 						Index,
@@ -501,7 +502,7 @@ protected:
 		}
 
 		return SetRange_Internal(
-			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, InValues.GetData(), InValues.Num()},
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, InValues.GetData(), InValues.Num(), &ReadDesc},
 			ReadDesc,
 			InValues.Num(),
 			Index,
@@ -532,7 +533,7 @@ protected:
 		Algo::Transform(InValues, InValuesTuple, [](const auto& Item) { return TTuple<const void*, int32>{Item.GetData(), Item.Num()}; });
 
 		return SetRange_Internal(
-			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, InValuesTuple},
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, InValuesTuple, &ReadDesc},
 			ReadDesc,
 			InValues.Num(),
 			Index,
@@ -569,7 +570,7 @@ protected:
 		});
 		
 		return SetRange_Internal(
-			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsSet>{}, InSetValues},
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsSet>{}, InSetValues, &ReadDesc},
 			ReadDesc,
 			InValues.Num(),
 			Index,
@@ -604,7 +605,7 @@ protected:
 		});
 		
 		return SetRange_Internal(
-			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsMap>{}, InMapValues},
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsMap>{}, InMapValues, &ReadDesc},
 			ReadDesc,
 			InValues.Num(),
 			Index,

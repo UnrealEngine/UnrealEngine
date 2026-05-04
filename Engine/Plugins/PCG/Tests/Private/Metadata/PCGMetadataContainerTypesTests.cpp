@@ -9,7 +9,7 @@
 // Test summary:
 //  - PCG::MetadataContainers:                                  Read-only API of TScriptSetWrapper and TScriptMapWrapper on top of TSet/TMap generic attributes
 //  - PCG::MetadataContainers::TPCGArrayAccessorWrapper:        Allocation, steal, copy and move semantics of the templated array wrapper (owned memory vs external view)
-//  - PCG::MetadataContainers::FPCGArrayAccessorSetter:         Type-erased setter lifecycle: setup/allocate, reset, copy, move, steal (matching / mismatched type)
+//  - PCG::MetadataContainers::FPCGAccessorBuffer:              Type-erased Buffer lifecycle: setup/allocate, reset, copy, move, steal (matching / mismatched type)
 // =============================================================================
 
 #include "PCGTestsCommon.h"
@@ -361,27 +361,27 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::MetadataContainer
 	}
 }
 
-// Verifies the type-erased FPCGArrayAccessorSetter lifecycle — allocation, ownership transfer, copy and move
+// Verifies the type-erased FPCGAccessorBuffer lifecycle — allocation, ownership transfer, copy and move
 // semantics (including self-assignment guards) and StealMemory's type-match safeguard.
-TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::MetadataContainers::FPCGArrayAccessorSetter", "[PCG][MetadataContainers]")
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::MetadataContainers::FPCGAccessorBuffer", "[PCG][MetadataContainers]")
 {
 	SECTION("Default construction is empty")
 	{
-		PCG::FPCGArrayAccessorSetter Setter;
-		REQUIRE_FALSE(Setter.IsOwningMemory());
-		REQUIRE_EQUAL(Setter.GetOwnedMemoryPtr(), nullptr);
-		REQUIRE_EQUAL(Setter.GetPCGType(), static_cast<int16>(-1));
+		PCG::FPCGAccessorBuffer Buffer;
+		REQUIRE_FALSE(Buffer.IsOwningMemory());
+		REQUIRE_EQUAL(Buffer.GetOwnedMemoryPtr(), nullptr);
+		REQUIRE_FALSE(Buffer.GetUnderlyingDesc().IsValid());
 	}
 
 	SECTION("SetupAndAllocate trivially-copyable (double)")
 	{
-		PCG::FPCGArrayAccessorSetter Setter;
-		Setter.SetupAndAllocate(4, PCG::Private::MetadataTypes<double>::Id);
-		REQUIRE(Setter.IsOwningMemory());
-		REQUIRE_EQUAL(Setter.GetPCGType(), PCG::Private::MetadataTypes<double>::Id);
-		REQUIRE_NOT_EQUAL(Setter.GetOwnedMemoryPtr(), nullptr);
+		PCG::FPCGAccessorBuffer Buffer;
+		Buffer.SetupAndAllocate(4, PCG::Private::GetDefaultAttributeDesc<double>());
+		REQUIRE(Buffer.IsOwningMemory());
+		REQUIRE(Buffer.GetUnderlyingDesc().IsSameType(PCG::Private::GetDefaultAttributeDesc<double>()));
+		REQUIRE_NOT_EQUAL(Buffer.GetOwnedMemoryPtr(), nullptr);
 
-		double* Values = static_cast<double*>(Setter.GetOwnedMemoryPtr());
+		double* Values = static_cast<double*>(Buffer.GetOwnedMemoryPtr());
 		Values[0] = 1.0;
 		Values[1] = 2.0;
 		Values[2] = 3.0;
@@ -392,12 +392,12 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::MetadataContainer
 
 	SECTION("SetupAndAllocate non-trivial (FString)")
 	{
-		PCG::FPCGArrayAccessorSetter Setter;
-		Setter.SetupAndAllocate(3, PCG::Private::MetadataTypes<FString>::Id);
-		REQUIRE(Setter.IsOwningMemory());
-		REQUIRE_EQUAL(Setter.GetPCGType(), PCG::Private::MetadataTypes<FString>::Id);
+		PCG::FPCGAccessorBuffer Buffer;
+		Buffer.SetupAndAllocate(3, PCG::Private::GetDefaultAttributeDesc<FString>());
+		REQUIRE(Buffer.IsOwningMemory());
+		REQUIRE(Buffer.GetUnderlyingDesc().IsSameType(PCG::Private::GetDefaultAttributeDesc<FString>()));
 
-		FString* Values = static_cast<FString*>(Setter.GetOwnedMemoryPtr());
+		FString* Values = static_cast<FString*>(Buffer.GetOwnedMemoryPtr());
 		Values[0] = TEXT("Hello");
 		Values[1] = TEXT("World");
 		Values[2] = TEXT("Test");
@@ -405,40 +405,40 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::MetadataContainer
 		REQUIRE_EQUAL(Values[2], TEXT("Test"));
 
 		// Exercise the destructor path.
-		Setter.Reset();
-		REQUIRE_FALSE(Setter.IsOwningMemory());
+		Buffer.Reset();
+		REQUIRE_FALSE(Buffer.IsOwningMemory());
 	}
 
 	SECTION("SetupAndAllocate with invalid type is a no-op")
 	{
-		PCG::FPCGArrayAccessorSetter Setter;
-		Setter.SetupAndAllocate(4, static_cast<int16>(EPCGMetadataTypes::Count));
-		REQUIRE_FALSE(Setter.IsOwningMemory());
-		REQUIRE_EQUAL(Setter.GetOwnedMemoryPtr(), nullptr);
+		PCG::FPCGAccessorBuffer Buffer;
+		Buffer.SetupAndAllocate(4, FPCGMetadataAttributeDesc{});
+		REQUIRE_FALSE(Buffer.IsOwningMemory());
+		REQUIRE_EQUAL(Buffer.GetOwnedMemoryPtr(), nullptr);
 	}
 
 	SECTION("Reset clears state")
 	{
-		PCG::FPCGArrayAccessorSetter Setter;
-		Setter.SetupAndAllocate(3, PCG::Private::MetadataTypes<double>::Id);
-		REQUIRE(Setter.IsOwningMemory());
+		PCG::FPCGAccessorBuffer Buffer;
+		Buffer.SetupAndAllocate(3, PCG::Private::GetDefaultAttributeDesc<double>());
+		REQUIRE(Buffer.IsOwningMemory());
 
-		Setter.Reset();
-		REQUIRE_FALSE(Setter.IsOwningMemory());
-		REQUIRE_EQUAL(Setter.GetOwnedMemoryPtr(), nullptr);
+		Buffer.Reset();
+		REQUIRE_FALSE(Buffer.IsOwningMemory());
+		REQUIRE_EQUAL(Buffer.GetOwnedMemoryPtr(), nullptr);
 	}
 
 	// Uses FSoftObjectPath (non-trivially copyable) to exercise the construct + copy paths on the underlying memory.
 	SECTION("Copy ctor deep-copies memory")
 	{
-		PCG::FPCGArrayAccessorSetter Source;
-		Source.SetupAndAllocate(3, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		PCG::FPCGAccessorBuffer Source;
+		Source.SetupAndAllocate(3, PCG::Private::GetDefaultAttributeDesc<FSoftObjectPath>());
 		FSoftObjectPath* SourceValues = static_cast<FSoftObjectPath*>(Source.GetOwnedMemoryPtr());
 		SourceValues[0] = FSoftObjectPath(TEXT("/Game/Path/Zero.Zero"));
 		SourceValues[1] = FSoftObjectPath(TEXT("/Game/Path/One.One"));
 		SourceValues[2] = FSoftObjectPath(TEXT("/Game/Path/Two.Two"));
 
-		PCG::FPCGArrayAccessorSetter Copy{Source};
+		PCG::FPCGAccessorBuffer Copy{Source};
 		REQUIRE(Copy.IsOwningMemory());
 		REQUIRE(Source.IsOwningMemory());
 		REQUIRE_NOT_EQUAL(Copy.GetOwnedMemoryPtr(), Source.GetOwnedMemoryPtr());
@@ -456,18 +456,18 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::MetadataContainer
 	// Uses FSoftObjectPath so Dest's prior owned state is destructed before being replaced by Source's copied state.
 	SECTION("Copy assignment replaces existing state")
 	{
-		PCG::FPCGArrayAccessorSetter Source;
-		Source.SetupAndAllocate(2, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		PCG::FPCGAccessorBuffer Source;
+		Source.SetupAndAllocate(2, PCG::Private::GetDefaultAttributeDesc<FSoftObjectPath>());
 		static_cast<FSoftObjectPath*>(Source.GetOwnedMemoryPtr())[0] = FSoftObjectPath(TEXT("/Game/Src/A.A"));
 		static_cast<FSoftObjectPath*>(Source.GetOwnedMemoryPtr())[1] = FSoftObjectPath(TEXT("/Game/Src/B.B"));
 
-		PCG::FPCGArrayAccessorSetter Dest;
-		Dest.SetupAndAllocate(5, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		PCG::FPCGAccessorBuffer Dest;
+		Dest.SetupAndAllocate(5, PCG::Private::GetDefaultAttributeDesc<FSoftObjectPath>());
 		static_cast<FSoftObjectPath*>(Dest.GetOwnedMemoryPtr())[0] = FSoftObjectPath(TEXT("/Game/Prior/X.X"));
 		Dest = Source;
 
 		REQUIRE(Dest.IsOwningMemory());
-		REQUIRE_EQUAL(Dest.GetPCGType(), PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		REQUIRE(Dest.GetUnderlyingDesc().IsSameType(PCG::Private::GetDefaultAttributeDesc<FSoftObjectPath>()));
 
 		const FSoftObjectPath* DestValues = static_cast<const FSoftObjectPath*>(Dest.GetOwnedMemoryPtr());
 		REQUIRE_EQUAL(DestValues[0], FSoftObjectPath(TEXT("/Game/Src/A.A")));
@@ -477,35 +477,35 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::MetadataContainer
 	// Uses FSoftObjectPath so a faulty self-assign would destruct-then-copy-from-self, leaving corrupted paths.
 	SECTION("Copy self-assignment is a no-op")
 	{
-		PCG::FPCGArrayAccessorSetter Setter;
-		Setter.SetupAndAllocate(3, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
-		FSoftObjectPath* Values = static_cast<FSoftObjectPath*>(Setter.GetOwnedMemoryPtr());
+		PCG::FPCGAccessorBuffer Buffer;
+		Buffer.SetupAndAllocate(3, PCG::Private::GetDefaultAttributeDesc<FSoftObjectPath>());
+		FSoftObjectPath* Values = static_cast<FSoftObjectPath*>(Buffer.GetOwnedMemoryPtr());
 		Values[0] = FSoftObjectPath(TEXT("/Game/Self/A.A"));
 		Values[1] = FSoftObjectPath(TEXT("/Game/Self/B.B"));
 		Values[2] = FSoftObjectPath(TEXT("/Game/Self/C.C"));
 
-		void* PriorPtr = Setter.GetOwnedMemoryPtr();
-		Setter = Setter;
+		void* PriorPtr = Buffer.GetOwnedMemoryPtr();
+		Buffer = Buffer;
 
-		REQUIRE(Setter.IsOwningMemory());
-		REQUIRE_EQUAL(Setter.GetOwnedMemoryPtr(), PriorPtr);
-		REQUIRE_EQUAL(static_cast<const FSoftObjectPath*>(Setter.GetOwnedMemoryPtr())[0], FSoftObjectPath(TEXT("/Game/Self/A.A")));
-		REQUIRE_EQUAL(static_cast<const FSoftObjectPath*>(Setter.GetOwnedMemoryPtr())[2], FSoftObjectPath(TEXT("/Game/Self/C.C")));
+		REQUIRE(Buffer.IsOwningMemory());
+		REQUIRE_EQUAL(Buffer.GetOwnedMemoryPtr(), PriorPtr);
+		REQUIRE_EQUAL(static_cast<const FSoftObjectPath*>(Buffer.GetOwnedMemoryPtr())[0], FSoftObjectPath(TEXT("/Game/Self/A.A")));
+		REQUIRE_EQUAL(static_cast<const FSoftObjectPath*>(Buffer.GetOwnedMemoryPtr())[2], FSoftObjectPath(TEXT("/Game/Self/C.C")));
 	}
 
 	// Uses FSoftObjectPath so the transferred memory carries non-POD state that must remain valid after the move.
 	SECTION("Move ctor transfers memory")
 	{
-		PCG::FPCGArrayAccessorSetter Source;
-		Source.SetupAndAllocate(3, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		PCG::FPCGAccessorBuffer Source;
+		Source.SetupAndAllocate(3, PCG::Private::GetDefaultAttributeDesc<FSoftObjectPath>());
 		static_cast<FSoftObjectPath*>(Source.GetOwnedMemoryPtr())[0] = FSoftObjectPath(TEXT("/Game/Move/A.A"));
 		static_cast<FSoftObjectPath*>(Source.GetOwnedMemoryPtr())[1] = FSoftObjectPath(TEXT("/Game/Move/B.B"));
 		static_cast<FSoftObjectPath*>(Source.GetOwnedMemoryPtr())[2] = FSoftObjectPath(TEXT("/Game/Move/C.C"));
 
-		PCG::FPCGArrayAccessorSetter Moved{MoveTemp(Source)};
+		PCG::FPCGAccessorBuffer Moved{MoveTemp(Source)};
 		REQUIRE(Moved.IsOwningMemory());
 		REQUIRE_FALSE(Source.IsOwningMemory());
-		REQUIRE_EQUAL(Moved.GetPCGType(), PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		REQUIRE(Moved.GetUnderlyingDesc().IsSameType(PCG::Private::GetDefaultAttributeDesc<FSoftObjectPath>()));
 
 		const FSoftObjectPath* MovedValues = static_cast<const FSoftObjectPath*>(Moved.GetOwnedMemoryPtr());
 		REQUIRE_EQUAL(MovedValues[0], FSoftObjectPath(TEXT("/Game/Move/A.A")));
@@ -515,13 +515,13 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::MetadataContainer
 	// Uses FSoftObjectPath so Dest's prior owned state must be destructed before the move transfer, catching leaks.
 	SECTION("Move assignment transfers memory")
 	{
-		PCG::FPCGArrayAccessorSetter Source;
-		Source.SetupAndAllocate(2, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		PCG::FPCGAccessorBuffer Source;
+		Source.SetupAndAllocate(2, PCG::Private::GetDefaultAttributeDesc<FSoftObjectPath>());
 		static_cast<FSoftObjectPath*>(Source.GetOwnedMemoryPtr())[0] = FSoftObjectPath(TEXT("/Game/Move/One.One"));
 		static_cast<FSoftObjectPath*>(Source.GetOwnedMemoryPtr())[1] = FSoftObjectPath(TEXT("/Game/Move/Two.Two"));
 
-		PCG::FPCGArrayAccessorSetter Dest;
-		Dest.SetupAndAllocate(4, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		PCG::FPCGAccessorBuffer Dest;
+		Dest.SetupAndAllocate(4, PCG::Private::GetDefaultAttributeDesc<FSoftObjectPath>());
 		static_cast<FSoftObjectPath*>(Dest.GetOwnedMemoryPtr())[0] = FSoftObjectPath(TEXT("/Game/Move/Prior.Prior"));
 		Dest = MoveTemp(Source);
 
@@ -536,35 +536,35 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::MetadataContainer
 	// Uses FSoftObjectPath so a faulty self-move would destruct-then-move-from-self, zeroing out the paths.
 	SECTION("Move self-assignment is a no-op")
 	{
-		PCG::FPCGArrayAccessorSetter Setter;
-		Setter.SetupAndAllocate(3, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
-		FSoftObjectPath* Values = static_cast<FSoftObjectPath*>(Setter.GetOwnedMemoryPtr());
+		PCG::FPCGAccessorBuffer Buffer;
+		Buffer.SetupAndAllocate(3, PCG::Private::GetDefaultAttributeDesc<FSoftObjectPath>());
+		FSoftObjectPath* Values = static_cast<FSoftObjectPath*>(Buffer.GetOwnedMemoryPtr());
 		Values[0] = FSoftObjectPath(TEXT("/Game/SelfMove/A.A"));
 		Values[1] = FSoftObjectPath(TEXT("/Game/SelfMove/B.B"));
 		Values[2] = FSoftObjectPath(TEXT("/Game/SelfMove/C.C"));
 
-		void* PriorPtr = Setter.GetOwnedMemoryPtr();
-		Setter = MoveTemp(Setter);
+		void* PriorPtr = Buffer.GetOwnedMemoryPtr();
+		Buffer = MoveTemp(Buffer);
 
-		REQUIRE(Setter.IsOwningMemory());
-		REQUIRE_EQUAL(Setter.GetOwnedMemoryPtr(), PriorPtr);
-		REQUIRE_EQUAL(static_cast<const FSoftObjectPath*>(Setter.GetOwnedMemoryPtr())[0], FSoftObjectPath(TEXT("/Game/SelfMove/A.A")));
-		REQUIRE_EQUAL(static_cast<const FSoftObjectPath*>(Setter.GetOwnedMemoryPtr())[2], FSoftObjectPath(TEXT("/Game/SelfMove/C.C")));
+		REQUIRE(Buffer.IsOwningMemory());
+		REQUIRE_EQUAL(Buffer.GetOwnedMemoryPtr(), PriorPtr);
+		REQUIRE_EQUAL(static_cast<const FSoftObjectPath*>(Buffer.GetOwnedMemoryPtr())[0], FSoftObjectPath(TEXT("/Game/SelfMove/A.A")));
+		REQUIRE_EQUAL(static_cast<const FSoftObjectPath*>(Buffer.GetOwnedMemoryPtr())[2], FSoftObjectPath(TEXT("/Game/SelfMove/C.C")));
 	}
 
 	// Uses FSoftObjectPath so the underlying memory carries non-POD state that must survive the StealMemory transfer.
 	SECTION("StealMemory with matching type transfers to FScriptArray")
 	{
-		PCG::FPCGArrayAccessorSetter Setter;
-		Setter.SetupAndAllocate(3, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
-		static_cast<FSoftObjectPath*>(Setter.GetOwnedMemoryPtr())[0] = FSoftObjectPath(TEXT("/Game/Steal/A.A"));
-		static_cast<FSoftObjectPath*>(Setter.GetOwnedMemoryPtr())[1] = FSoftObjectPath(TEXT("/Game/Steal/B.B"));
-		static_cast<FSoftObjectPath*>(Setter.GetOwnedMemoryPtr())[2] = FSoftObjectPath(TEXT("/Game/Steal/C.C"));
+		PCG::FPCGAccessorBuffer Buffer;
+		Buffer.SetupAndAllocate(3, PCG::Private::GetDefaultAttributeDesc<FSoftObjectPath>());
+		static_cast<FSoftObjectPath*>(Buffer.GetOwnedMemoryPtr())[0] = FSoftObjectPath(TEXT("/Game/Steal/A.A"));
+		static_cast<FSoftObjectPath*>(Buffer.GetOwnedMemoryPtr())[1] = FSoftObjectPath(TEXT("/Game/Steal/B.B"));
+		static_cast<FSoftObjectPath*>(Buffer.GetOwnedMemoryPtr())[2] = FSoftObjectPath(TEXT("/Game/Steal/C.C"));
 
 		FScriptArray DestArray;
-		Setter.MoveMemoryTo(DestArray, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		Buffer.MoveMemoryTo(DestArray, PCG::Private::GetDefaultAttributeDesc<FSoftObjectPath>());
 
-		REQUIRE_FALSE(Setter.IsOwningMemory());
+		REQUIRE_FALSE(Buffer.IsOwningMemory());
 		REQUIRE_EQUAL(DestArray.Num(), 3);
 
 		FSoftObjectPath* DestValues = static_cast<FSoftObjectPath*>(DestArray.GetData());
@@ -579,17 +579,17 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::MetadataContainer
 
 	SECTION("StealMemory with mismatched type is a no-op")
 	{
-		PCG::FPCGArrayAccessorSetter Setter;
-		Setter.SetupAndAllocate(3, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		PCG::FPCGAccessorBuffer Buffer;
+		Buffer.SetupAndAllocate(3, PCG::Private::GetDefaultAttributeDesc<FSoftObjectPath>());
 
 		PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bSuppressErrors=*/true);
-		
+
 		FScriptArray DestArray;
-		Setter.MoveMemoryTo(DestArray, PCG::Private::MetadataTypes<FString>::Id);
+		Buffer.MoveMemoryTo(DestArray, PCG::Private::GetDefaultAttributeDesc<FString>());
 		
 		REQUIRE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
 
-		REQUIRE(Setter.IsOwningMemory());
+		REQUIRE(Buffer.IsOwningMemory());
 		REQUIRE_EQUAL(DestArray.Num(), 0);
 	}
 }

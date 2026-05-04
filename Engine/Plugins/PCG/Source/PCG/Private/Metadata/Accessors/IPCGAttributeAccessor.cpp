@@ -113,7 +113,7 @@ bool IPCGAttributeAccessor::CopyTo(const IPCGAttributeAccessorKeys& SrcKeys, IPC
 	{
 		auto ReadCallback = [this, Count, InputIndex, OutputIndex, &SrcKeys, &DestAccessor, &DestKeys, Flags, &ReadDesc, &WriteDesc, OpType](PCGAttributeAccessorPrivate::FRawBuffer& ReadBuffer, PCG::Private::FTransformFunc TransformFunc)
 		{
-			if (GetRangeVirtual(PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, ReadBuffer.GetData()}, Count, InputIndex, SrcKeys))
+			if (GetRangeVirtual(PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, ReadBuffer.GetData(), Count}, Count, InputIndex, SrcKeys))
 			{
 				// If we have a transform func, we need 2 buffers
 				if (TransformFunc)
@@ -147,13 +147,14 @@ bool IPCGAttributeAccessor::CopyTo(const IPCGAttributeAccessorKeys& SrcKeys, IPC
 		TArray<TTuple<const void*, int32>, TInlineAllocator<256>> Temp;
 		Temp.SetNumUninitialized(bSingleValueToArray ? 1 : Count);
 		
-		PCG::FPCGArrayAccessorSetter SingleValuesBuffer{};
+		PCG::FPCGAccessorBuffer SingleValuesBuffer{};
 		
 		bool bSuccess = false;
 		if (bSingleValueToArray)
 		{
-			SingleValuesBuffer.SetupAndAllocate(Count, static_cast<int16>(ReadDesc.ValueType));
-			bSuccess = GetRangeVirtual(PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, SingleValuesBuffer.GetOwnedMemoryPtr()}, Count, InputIndex, SrcKeys);
+			ReadDesc.ContainerTypes.Empty();
+			SingleValuesBuffer.SetupAndAllocate(Count, ReadDesc);
+			bSuccess = GetRangeVirtual(PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, SingleValuesBuffer.GetOwnedMemoryPtr(), Count}, Count, InputIndex, SrcKeys);
 			Temp[0] = MakeTuple(SingleValuesBuffer.GetOwnedMemoryPtr(), Count);
 		}
 		else
@@ -175,17 +176,21 @@ bool IPCGAttributeAccessor::CopyTo(const IPCGAttributeAccessorKeys& SrcKeys, IPC
 			const int32 WriteCount = Temp.Num();
 
 			// We need buffers for conversion here
-			TArray<PCG::FPCGArrayAccessorSetter> Buffers;
+			TArray<PCG::FPCGAccessorBuffer> Buffers;
 			Buffers.SetNum(WriteCount);
 
 			const uint16 ReadValueType = static_cast<uint16>(ReadDesc.ValueType);
 			const uint16 WriteValueType = static_cast<uint16>(WriteDesc.ValueType);
+			
+			FPCGMetadataAttributeDesc SingleWriteDesc{};
+			SingleWriteDesc.ValueType = WriteDesc.ValueType;
+			SingleWriteDesc.ValueTypeObject = WriteDesc.ValueTypeObject;
 
 			for (auto [Buffer, TempValue] : UE::Zip(Buffers, Temp))
 			{
 				auto& [DataPtr, ArrayNum] = TempValue;
 				
-				Buffer.SetupAndAllocate(ArrayNum, WriteValueType);
+				Buffer.SetupAndAllocate(ArrayNum, SingleWriteDesc);
 				PCG::Private::FTransformFunc TransformFunc = OpType == PCG::Private::EPCGAttributeAccessorOperation::Broadcast
 					? PCG::Private::GetBroadcastTransformFunc(ReadValueType, WriteValueType)
 					: PCG::Private::GetConstructibleTransformFunc(WriteValueType, ReadValueType);
@@ -222,7 +227,7 @@ bool IPCGAttributeAccessor::GetRange_Internal(PCG::Private::FOutValues OutValues
 
 		auto Callback = [this, &OutValues, Count, Index, &Keys](PCGAttributeAccessorPrivate::FRawBuffer& Buffer, FTransformFunc TransformFunc)
 		{
-			if (GetRangeVirtual(FOutValues{TInPlaceType<FOutValuesByValue>{}, Buffer.GetData()}, Count, Index, Keys))
+			if (GetRangeVirtual(FOutValues{TInPlaceType<FOutValuesByValue>{}, Buffer.GetData(), Count}, Count, Index, Keys))
 			{
 				check(TransformFunc);
 				(*TransformFunc)(OutValues.Get<FOutValuesByValue>().OutValues, Buffer.GetData(), Count);
@@ -273,6 +278,10 @@ bool IPCGAttributeAccessor::SetRange_Internal(PCG::Private::FInValues InValues, 
 		{
 			const int16 ReadType = static_cast<int16>(ReadDesc.ValueType);
 			const int16 WriteType = static_cast<int16>(UnderlyingDesc.ValueType);
+			
+			FPCGMetadataAttributeDesc SingleWriteDesc{};
+			SingleWriteDesc.ValueType = UnderlyingDesc.ValueType;
+			SingleWriteDesc.ValueTypeObject = UnderlyingDesc.ValueTypeObject;
 
 			FTransformFunc TransformFunc = OpType == EPCGAttributeAccessorOperation::Broadcast
 				? GetBroadcastTransformFunc(ReadType, WriteType)
@@ -282,7 +291,8 @@ bool IPCGAttributeAccessor::SetRange_Internal(PCG::Private::FInValues InValues, 
 
 			FInValuesAsArray& InValuesAsArray = InValues.Get<FInValuesAsArray>();
 			check(InValuesAsArray.InValues.Num() == Count);
-			InValuesAsArray.OwnMemory.Reserve(Count);
+			TArray<PCG::FPCGAccessorBuffer> Buffers;
+			Buffers.Reserve(Count);
 
 			for (auto& [DataPtr, ArrayNum] : InValuesAsArray.InValues)
 			{
@@ -291,12 +301,12 @@ bool IPCGAttributeAccessor::SetRange_Internal(PCG::Private::FInValues InValues, 
 					continue;
 				}
 
-				PCG::FPCGArrayAccessorSetter& AccessorSetterMemory = InValuesAsArray.OwnMemory.Emplace_GetRef();
-				AccessorSetterMemory.SetupAndAllocate(ArrayNum, WriteType);
-				check(AccessorSetterMemory.GetOwnedMemoryPtr() != nullptr);
-				TransformFunc(AccessorSetterMemory.GetOwnedMemoryPtr(), DataPtr, ArrayNum);
+				PCG::FPCGAccessorBuffer& Buffer = Buffers.Emplace_GetRef();
+				Buffer.SetupAndAllocate(ArrayNum, SingleWriteDesc);
+				check(Buffer.GetOwnedMemoryPtr() != nullptr);
+				TransformFunc(Buffer.GetOwnedMemoryPtr(), DataPtr, ArrayNum);
 				// The DataPtr in the values now point to the own memory
-				DataPtr = AccessorSetterMemory.GetOwnedMemoryPtr();
+				DataPtr = Buffer.GetOwnedMemoryPtr();
 			}
 
 			return SetRangeVirtual(MoveTemp(InValues), Count, Index, Keys, Flags);
