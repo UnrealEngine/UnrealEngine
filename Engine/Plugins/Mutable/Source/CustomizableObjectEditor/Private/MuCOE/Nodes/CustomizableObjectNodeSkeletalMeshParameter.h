@@ -91,9 +91,6 @@ public:
 	TSoftObjectPtr<USkeletalMesh> ReferenceValue;
 
 	UPROPERTY()
-	FEdGraphPinReference MutableSkeletalMeshPin;
-	
-	UPROPERTY()
 	FEdGraphPinReference PassthroughPin;
 };
 

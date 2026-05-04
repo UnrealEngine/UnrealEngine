@@ -20,7 +20,6 @@
 #include "MuT/NodeComponent.h"
 #include "MuT/NodeObject.h"
 #include "MuT/NodeObjectNew.h"
-#include "MuT/NodeSkeletalMeshConvert.h"
 #include "MuT/NodeSurface.h"
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeSurfaceVariation.h"
@@ -204,10 +203,6 @@ namespace UE::Mutable::Private
 		else if (Root->GetType() == NodeSkeletalMeshObjectConvert::GetStaticType())
 		{
 			Generate_SkeletalMesObjectConvert(static_cast<const NodeSkeletalMeshObjectConvert*>(Root));
-		}
-		else if (Root->GetType() == NodeSkeletalMeshConvert::GetStaticType())
-		{
-			// Do nothing.
 		}
 		else
 		{

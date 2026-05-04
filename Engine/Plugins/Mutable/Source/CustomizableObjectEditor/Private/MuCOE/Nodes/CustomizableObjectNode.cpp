@@ -43,7 +43,7 @@ bool UCustomizableObjectNode::IsSingleOutputNode() const
 UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, UCustomizableObjectNodePinData* PinData)
 {
 	const FName NewPinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Category);
-	const FText NewPinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinFriendlyName(Category);
+	const FText NewPinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Category);
 
 	return CustomCreatePin(Direction, Category, NewPinName, NewPinFriendlyName, PinData);
 }

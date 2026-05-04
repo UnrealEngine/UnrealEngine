@@ -1732,23 +1732,6 @@ FName UEdGraphSchema_CustomizableObject::GetPinSubCategoryName(const FName& PinS
 }
 
 
-FText UEdGraphSchema_CustomizableObject::GetPinFriendlyName(const FName& PinCategory)
-{
-	if (PinCategory == PC_SkeletalMesh_Passthrough)
-	{
-		return LOCTEXT("Skeletal_Mesh_Pin_Category", "Skeletal Mesh");
-	}
-	else if (PinCategory == PC_SkeletalMesh_PassthroughParameter)
-	{
-		return LOCTEXT("Passthrough_Skeletal_Mesh_Pin_Category", "Skeletal Mesh");
-	}
-	else
-	{
-		return GetPinCategoryFriendlyName(PinCategory);
-	}
-}
-
-
 FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName& PinCategory)
 {
 	if (PinCategory == PC_Object)
