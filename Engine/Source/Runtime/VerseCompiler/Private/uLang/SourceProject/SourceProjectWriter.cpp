@@ -332,15 +332,6 @@ bool CSourceProjectWriter::WriteProject(const CSourceProject& Project, const CUT
             return false;
         }
 
-        // NOTE: (yiliang.siew) For any user-scoped package, we are forcing its role to be a source package -
-        // because there is no use case today for the project descriptor to treat the user package as cooked alongside
-        // its digest.
-        if (PackageDesc._Settings._VerseScope ==
-            uLang::Cases<uLang::EVerseScope::InternalUser, uLang::EVerseScope::PublicUser>)
-        {
-            PackageDesc._Settings._Role = uLang::EPackageRole::Source;
-        }
-
         // Keep track in project descriptor
         ProjectDesc._Packages.Add({ 
             ._FilePath=EResult::Unspecified,
@@ -391,24 +382,36 @@ SProjectDesc CSourceProjectWriter::GetProjectDesc(const CSourceProject& Project)
     return ProjectDesc;
 }
 
-SWorkspaceDesc CSourceProjectWriter::GetWorkspaceDesc(const CSourceProject& Project, const CUTF8String& ProjectFilePath)
+SWorkspaceDesc CSourceProjectWriter::GetWorkspaceDesc(const CSourceProject& Project, const CUTF8String& ProjectFilePath, const CUTF8String& DigestsDir)
 {
     SWorkspaceDesc WorkspaceDesc;
 
+    // NOTE: (yiliang.siew) The folders in VS Code will visually appear in the order which they are written.
+    // We want the "built-in Verse" library folders to appear after the user's project sources, in a `Digests` top-level folder.
     for (const CSourceProject::SPackage& Package : Project._Packages)
     {
-        if (Package._Package->GetSettings()._Role != ConstraintPackageRole)
+        const CSourcePackage::SSettings& PackageSettings = Package._Package->GetSettings();
+        if (PackageSettings._VerseScope == uLang::Cases<uLang::EVerseScope::PublicAPI, uLang::EVerseScope::InternalAPI>)
+        {
+            continue;
+        }
+        if (PackageSettings._Role != ConstraintPackageRole)
         {
             WorkspaceDesc._Folders.Add({._Name = Package._Package->GetName(),
                                         ._DirPath = Package._Package->GetDirPath(),
-                                        ._VersePath = Package._Package->GetSettings()._VersePath});
+                                        ._VersePath = PackageSettings._VersePath});
         }
     }
-
-    if (ProjectFilePath.IsFilled())
+    // TODO: (yiliang.siew) Just use `FVersePackagePaths::GetDefaultVerseDigestDir` and move the entirety of that API out of `VerseNative` and into `Core`.
+    if (!DigestsDir.IsEmpty())
+    {
+        WorkspaceDesc._Folders.Add({._Name = "Built-in Digests", ._DirPath = DigestsDir});
+    }
+    
+    if (ULANG_ENSUREF(ProjectFilePath.IsFilled(), "An invalid project file path was passed when trying to create the workspace descriptor!"))
     {
         WorkspaceDesc._Folders.Add({
-            ._Name="vproject - DO NOT MODIFY", 
+            ._Name="vproject (read-only)",
             ._DirPath=FilePathUtils::GetDirectory(ProjectFilePath)});
     }
 
