@@ -118,7 +118,7 @@ namespace Metasound::Frontend
 			// Remove unused inputs
 			for (const FGuid& PageIDToRemove : PageIDsToRemove)
 			{
-				const bool bDidRemove = InBuilder.RemoveGraphInputDefault(GraphInput.Name, PageIDToRemove);
+				const bool bDidRemove = InBuilder.StripGraphInputDefault(GraphInput.Name, PageIDToRemove);
 				if (bDidRemove)
 				{
 					UE_LOGF(LogMetaSound, Display, "%ls: Removed Graph Input %ls w/PageID '%ls'",

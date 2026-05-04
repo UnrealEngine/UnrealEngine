@@ -4916,6 +4916,25 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveGraphInputDefault(FName InputName,
 
 bool FMetaSoundFrontendDocumentBuilder::RemoveGraphInputDefault(FName InputName, const FGuid& InPageID)
 {
+	using namespace Metasound::Frontend;
+
+	// Default page input default should not be removed at editor/runtime but can be cooked out depending on platform/cook settings. Use StripGraphInputDefault for that case instead.
+	if (InPageID == DefaultPageID)
+	{
+		UE_LOGF(LogMetaSound, Error, "Document Builder failed to remove graph input default '%ls': Cannot remove default page input default except in cook. If this happens during cook, use StripGraphInputDefault instead.", *InputName.ToString());
+		return false;
+	}
+	
+	return RemoveGraphInputDefaultInternal(InputName, InPageID);
+}
+
+bool FMetaSoundFrontendDocumentBuilder::StripGraphInputDefault(FName InputName, const FGuid& InPageID)
+{
+	return RemoveGraphInputDefaultInternal(InputName, InPageID);	
+}
+
+bool FMetaSoundFrontendDocumentBuilder::RemoveGraphInputDefaultInternal(FName InputName, const FGuid& InPageID)
+{
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
 
