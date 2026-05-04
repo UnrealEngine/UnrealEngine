@@ -100,11 +100,6 @@ TAutoConsoleVariable<int32> CVarRcvThreadShouldSleepForLongRecvErrors(
 		TEXT("0 = don't sleep, 1 = sleep, 2 = exit receive thread.")
 	);
 
-static TAutoConsoleVariable<bool> CVarIngressFlowControl(
-	TEXT("net.IngressFlowControl"),
-	true,
-	TEXT("Whether to apply ingress flow control to avoid bufferbloat-induced lag."));
-
 #if !UE_BUILD_SHIPPING
 TAutoConsoleVariable<int32> CVarNetDebugDualIPs(
 	TEXT("net.DebugDualIPs"),
@@ -2009,7 +2004,7 @@ void UIpNetDriver::SetSocket_Internal(const TSharedPtr<FSocket>& InSocket, UE::N
 
 void UIpNetDriver::ApplyFlowControl()
 {
-	if (!IngressFlowControl || !CVarIngressFlowControl.GetValueOnAnyThread() || !SocketReceiveThreadRunnable)
+	if (!IngressFlowControl || !SocketReceiveThreadRunnable)
 	{
 		return;
 	}
