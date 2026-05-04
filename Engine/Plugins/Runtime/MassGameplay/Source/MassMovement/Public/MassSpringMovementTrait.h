@@ -36,7 +36,6 @@ class USpringMovementTrait : public UMassEntityTraitBase
 
 protected:
 	MASSMOVEMENT_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
-	MASSMOVEMENT_API virtual bool ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World, FAdditionalTraitRequirements& OutTraitRequirements) const override;
 
 	UPROPERTY(Category = "Steering", EditAnywhere, meta = (EditInline))
 	FSpringMovementSettings SpringSettings;
