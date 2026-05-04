@@ -29,7 +29,6 @@ public:
 	void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context) override;
 	void AppendPackageMetadata(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context) override;
 	void StoreDataInOplog(UE::Cook::Artifact::FStoreDataInOplogContext& Context) override;
-	void AppendPackageMetadata(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context) override;
 
 	TUniquePtr<FAssetRegistryState> DetachAssetRegistry(const ITargetPlatform* TargetPlatform);
 

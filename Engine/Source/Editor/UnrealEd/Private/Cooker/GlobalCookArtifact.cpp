@@ -292,24 +292,6 @@ void FGlobalCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPa
 	Generator.AddGlobalsToCookedAssetRegistry(COTFS);
 }
 
-void FGlobalCookArtifact::AppendPackageMetadata(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context)
-{
-	if (!Context.Package)
-	{
-		return;
-	}
-
-	static const FName MetadataKey = TEXT("meta.cook.package");
-
-	FCbWriter Writer;
-	Writer.BeginObject();
-
-	Writer << "packagesavedhash" << Context.Package->GetSavedHash();
-
-	Writer.EndObject();
-	Context.SetAttachment(MetadataKey, Writer.Save().AsObject(), UE::Cook::Artifact::Inline);
-}
-
 void FGlobalCookArtifact::StoreDataInOplog(UE::Cook::Artifact::FStoreDataInOplogContext& Context)
 {
 	if (!COTFS.CookByTheBookOptions)
@@ -342,6 +324,11 @@ void FGlobalCookArtifact::AppendPackageMetadata(UE::Cook::Artifact::FAppendPacka
 
 	static const FName MetadataKey = TEXT("meta.cook.package");
 
+	FCbWriter Writer;
+	Writer.BeginObject();
+
+	Writer << "packagesavedhash" << Context.Package->GetSavedHash();
+
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 	IAssetRegistry& AssetRegistry = AssetRegistryModule.GetRegistry();
 
@@ -349,9 +336,6 @@ void FGlobalCookArtifact::AppendPackageMetadata(UE::Cook::Artifact::FAppendPacka
 	AssetRegistry.GetAssetsByPackageName(Context.Package->GetFName(), Assets);
 	if (Assets.Num() > 0)
 	{
-		FCbWriter Writer;
-		Writer.BeginObject();
-
 		const FString ClassPath = Assets[0].AssetClassPath.ToString();
 		if (!ClassPath.IsEmpty())
 		{
@@ -362,10 +346,9 @@ void FGlobalCookArtifact::AppendPackageMetadata(UE::Cook::Artifact::FAppendPacka
 		{
 			Writer << "isprimaryasset" << true;
 		}
-
-		Writer.EndObject();
-		Context.SetAttachment(MetadataKey, Writer.Save().AsObject(), UE::Cook::Artifact::Inline);
 	}
+	Writer.EndObject();
+	Context.SetAttachment(MetadataKey, Writer.Save().AsObject(), UE::Cook::Artifact::Inline);
 }
 
 } // namespace UE::Cook
