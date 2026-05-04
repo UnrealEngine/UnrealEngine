@@ -1066,54 +1066,48 @@ FString UMultiServerTransportEndpoint::GetRemotePeerId() const
 	return PeerState->RemotePeerId;
 }
 
-int32 UMultiServerTransportEndpoint::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
-{
-	if (!(Function->FunctionFlags & FUNC_Net))
-	{
-		// Not a network function
-		return FunctionCallspace::Local;
-	}
-
-	// it is a network function - are we the sender or receiver?
-	if (UE::Net::Private::FCoreNetContext::Get()->GetCurrentRemoteFunctionMode() == UE::Net::Private::ERemoteFunctionMode::Receiving)
-	{
-		// we are the receiver - execute it locally
-		return FunctionCallspace::Local;
-	}
-
-	// else, execute it remotely
-	return FunctionCallspace::Remote;
-}
-
-bool UMultiServerTransportEndpoint::CallRemoteFunction( UFunction* Function, void* Parms, struct FOutParmRec* OutParms, FFrame* Stack )
+void UMultiServerTransportEndpoint::ProcessEvent(UFunction* Function, void* Parms)
 {
 	// (this is expected to execute on the game thread, but in test harnesses we may 
 	// be in a helper thread, so we need the FGCScopeGuard)
 	FGCScopeGuard Guard;
 
-	TArray<uint8> RPCMessageBuffer;
-	FMultiServerTransportWriter RPCMessage(RPCMessageBuffer);
+	check(Function->FunctionFlags & FUNC_Net);
 
-	FName FunctionName = Function->GetFName();
-	RPCMessage << FunctionName;
-
-	for (TFieldIterator<FProperty> ParamIt(Function); ParamIt && (ParamIt->PropertyFlags & CPF_Parm); ++ParamIt)
+	// are we the sender or receiver?
+	if (UE::Net::Private::FCoreNetContext::Get()->GetCurrentRemoteFunctionMode() == UE::Net::Private::ERemoteFunctionMode::Sending)
 	{
-		FProperty* Param = *ParamIt;
+		// we are the sender - serialize and send it out
+		TArray<uint8> RPCMessageBuffer;
+		FMultiServerTransportWriter RPCMessage(RPCMessageBuffer);
 
-		const bool bIsInput = !Param->HasAnyPropertyFlags(CPF_OutParm) || Param->HasAnyPropertyFlags(CPF_ReferenceParm);
-		if (bIsInput)
+		FName FunctionName = Function->GetFName();
+		RPCMessage << FunctionName;
+
+		for (TFieldIterator<FProperty> ParamIt(Function); ParamIt && (ParamIt->PropertyFlags & CPF_Parm); ++ParamIt)
 		{
-			void* PropertyPtr = (uint8*)Parms + Param->GetOffset_ForUFunction();
-			Param->SerializeItem(FStructuredArchiveFromArchive(RPCMessage).GetSlot(), PropertyPtr);
+			FProperty* Param = *ParamIt;
+
+			const bool bIsInput = !Param->HasAnyPropertyFlags(CPF_OutParm) || Param->HasAnyPropertyFlags(CPF_ReferenceParm);
+			if (bIsInput)
+			{
+				void* PropertyPtr = (uint8*)Parms + Param->GetOffset_ForUFunction();
+				Param->SerializeItem(FStructuredArchiveFromArchive(RPCMessage).GetSlot(), PropertyPtr);
+			}
 		}
+
+		// send it out!
+		UE_AUTORTFM_ONCOMMIT(this, RPCMessageBuffer)
+		{
+			Transport->SendToPeer(PeerIndex, MoveTemp(RPCMessageBuffer));
+		};
 	}
-
-	// send it out!
-	UE_AUTORTFM_ONCOMMIT(this, RPCMessageBuffer)
+	else
 	{
-		Transport->SendToPeer(PeerIndex, MoveTemp(RPCMessageBuffer));
-	};
-
-	return true;
+		// execute locally
+		FFrame NewStack(this, Function, Parms, nullptr, Function->ChildProperties);
+		const bool bHasReturn = Function->ReturnValueOffset != MAX_uint16;
+		uint8* ReturnAddr = bHasReturn ? ((uint8*)Parms + Function->ReturnValueOffset) : nullptr;
+		Function->Invoke(this, NewStack, ReturnAddr);
+	}
 }

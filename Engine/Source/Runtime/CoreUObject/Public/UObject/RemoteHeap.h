@@ -11,7 +11,7 @@ namespace UE
 // Sends a cache line to another server (for read or exclusive response)
 // Includes LastMutatorServerId so the receiver knows the sharing tree root
 extern TDelegate<void(uint64 /*Address*/, FRemoteServerId /*Destination*/,
-	const TArray<uint8>& /*Data*/, FRemoteServerId /*LastMutatorServerId*/,
+	TConstArrayView<uint8> /*Data*/, FRemoteServerId /*LastMutatorServerId*/,
 	uint64 /*LineVersion*/, uint64 /*AllocationBase*/, uint64 /*AllocationSize*/)>
 	RemoteHeapSendLineDelegate;
 
@@ -51,8 +51,23 @@ class FRemoteHeapBuddyAllocator
 	static constexpr int32 MinBlockSizeLog2 = (int32)FPlatformMath::FloorLog2_64(RemoteHeapLineSize);
 	static constexpr int32 OrderCount = (int32)FPlatformMath::FloorLog2_64(RemoteHeapSizePerServer) - MinBlockSizeLog2 + 1;
 
+	// FreeBitmap holds one bit per buddy block at this order. Summary holds one
+	// bit per word of FreeBitmap, set iff that word is non-zero, so Allocate can
+	// skip large empty regions instead of scanning every FreeBitmap word.
+	struct FOrderBitmap
+	{
+		TArray<uint64> FreeBitmap;
+		TArray<uint64> Summary;
+
+		void Init(int32 BlockCount);
+		int32 FindFirstSet() const;
+		bool TestBit(int32 BitIndex) const;
+		void SetBit(int32 BitIndex);
+		void ClearBit(int32 BitIndex);
+	};
+
 	uint64 Base = 0;
-	TArray<uint64> FreeBitmaps[OrderCount];
+	FOrderBitmap OrderBitmaps[OrderCount];
 
 public:
 	void SetBase(uint64 InBase);
@@ -69,8 +84,8 @@ enum class ERemoteHeapLineState : uint8
 
 struct SRemoteHeapLineData
 {
+	uint8 Data[RemoteHeapLineSize] = {};
 	uint64 Address = 0;
-	TArray<uint8> Data;
 };
 
 struct SRemoteHeapLineEntry : SRemoteHeapLineData
@@ -115,6 +130,21 @@ public:
 	TMap<uint64, FRemoteHeapSpeculativeLine> LocalSpeculativeMutatedLines;
 
 	bool bHasSpeculativeWrites = false;
+
+	// Cached pointers for the most recently looked-up line
+	// CachedLineAddress == 0 means the cache is empty.
+	uint64 CachedLineAddress = 0;
+	SRemoteHeapLineData* CachedMutatedLine = nullptr;
+	FRemoteHeapSpeculativeLine* CachedSpeculativeLine = nullptr;
+	SRemoteHeapLineEntry* CachedHeapLineEntry = nullptr;
+
+	void InvalidateLineLookupCache()
+	{
+		CachedLineAddress = 0;
+		CachedMutatedLine = nullptr;
+		CachedSpeculativeLine = nullptr;
+		CachedHeapLineEntry = nullptr;
+	}
 };
 
 class FRemoteHeapOutgoingLineRequest
@@ -195,6 +225,11 @@ class FRemoteHeap : public FRemoteSubsystem<FRemoteHeap, FRemoteHeapRequest>
 	enum class ELineRequestAction { Consumed, Advance, Retry };
 	SRemoteHeapLineEntry* FindHeapLine(uint64 Address);
 	const SRemoteHeapLineEntry* FindHeapLine(uint64 Address) const;
+
+	SRemoteHeapLineEntry* AddHeapLine(uint64 Address);
+	void RemoveHeapLine(uint64 Address);
+
+	void LookupLineWithCache(uint64 LineAddress);
 	ELineRequestAction ProcessExclusiveLineRequest(FRemoteHeapOutgoingLineRequests& LineRequests, SRemoteHeapLineEntry& LineEntry, const FRemoteHeapOutgoingLineRequest& HighestPriorityRequest);
 	ELineRequestAction ProcessSharedLineRequest(FRemoteHeapOutgoingLineRequests& LineRequests, SRemoteHeapLineEntry& LineEntry, const FRemoteHeapOutgoingLineRequest& HighestPriorityRequest);
 
@@ -219,7 +254,7 @@ public:
 	void AbortMultiServerCommit() final;
 	void CommitMultiServerCommit() final;
 	
-	void OnLineReceived(uint64 Address, const TArray<uint8>& Data,
+	void OnLineReceived(uint64 Address, TConstArrayView<uint8> Data,
 		FRemoteServerId LastMutatorServerId, uint64 LineVersion,
 		FRemoteServerId SenderServerId, uint64 AllocationBase, uint64 AllocationSize);
 
@@ -257,7 +292,7 @@ public:
 	void RemoteHeapDeallocate(void* Ptr);
 };
 
-void RemoteHeapOnLineReceived(uint64 Address, const TArray<uint8>& Data,
+void RemoteHeapOnLineReceived(uint64 Address, TConstArrayView<uint8> Data,
 	FRemoteServerId LastMutatorServerId, uint64 LineVersion,
 	FRemoteServerId SenderServerId, uint64 AllocationBase, uint64 AllocationSize);
 void RemoteHeapOnLineRequested(uint64 Address, FRemoteWorkPriority Priority,

@@ -33,9 +33,8 @@ public:
 
 	UWorld* GetWorld() const;
 
-	// UObject overrides to redirect RPCs
-	virtual int32 GetFunctionCallspace( UFunction* Function, FFrame* Stack ) override;
-	virtual bool CallRemoteFunction( UFunction* Function, void* Parms, struct FOutParmRec* OutParms, FFrame* Stack ) override;
+	// UObject override to redirect RPCs
+	virtual void ProcessEvent(UFunction* Function, void* Parms) override;
 };
 
 class MULTISERVERREPLICATION_API FMultiServerTransport : public FRunnable, public FGCObject

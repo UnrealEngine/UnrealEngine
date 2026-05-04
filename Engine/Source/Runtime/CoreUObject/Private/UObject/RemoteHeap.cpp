@@ -155,17 +155,75 @@ uint64 FRemoteHeap::GetRemoteHeapBaseAddressForServerId(FRemoteServerId ServerId
 	return BaseAddress;
 }
 
+void FRemoteHeapBuddyAllocator::FOrderBitmap::Init(int32 BlockCount)
+{
+	check(BlockCount > 0);
+	
+	int32 WordCount = (BlockCount + 63) / 64;
+	FreeBitmap.SetNumZeroed(WordCount);
+	int32 SummaryWordCount = (WordCount + 63) / 64;
+	Summary.SetNumZeroed(SummaryWordCount);
+}
+
+int32 FRemoteHeapBuddyAllocator::FOrderBitmap::FindFirstSet() const
+{
+	for (int32 SummaryIndex = 0; SummaryIndex < Summary.Num(); ++SummaryIndex)
+	{
+		uint64 SummaryWord = Summary[SummaryIndex];
+		if (SummaryWord != 0)
+		{
+			int32 SummaryBit = (int32)FMath::CountTrailingZeros64(SummaryWord);
+			int32 WordIndex = SummaryIndex * 64 + SummaryBit;
+			uint64 Word = FreeBitmap[WordIndex];
+			int32 BitIndex = (int32)FMath::CountTrailingZeros64(Word);
+			return WordIndex * 64 + BitIndex;
+		}
+	}
+	return -1;
+}
+
+bool FRemoteHeapBuddyAllocator::FOrderBitmap::TestBit(int32 BitIndex) const
+{
+	return (FreeBitmap[BitIndex / 64] & (1ull << (BitIndex % 64))) != 0;
+}
+
+void FRemoteHeapBuddyAllocator::FOrderBitmap::SetBit(int32 BitIndex)
+{
+	int32 WordIndex = BitIndex / 64;
+	int32 BitInWord = BitIndex % 64;
+	uint64& Word = FreeBitmap[WordIndex];
+	bool bWasZero = (Word == 0);
+	Word |= (1ull << BitInWord);
+	if (bWasZero)
+	{
+		Summary[WordIndex / 64] |= (1ull << (WordIndex % 64));
+	}
+}
+
+void FRemoteHeapBuddyAllocator::FOrderBitmap::ClearBit(int32 BitIndex)
+{
+	int32 WordIndex = BitIndex / 64;
+	int32 BitInWord = BitIndex % 64;
+	uint64& Word = FreeBitmap[WordIndex];
+	Word &= ~(1ull << BitInWord);
+	if (Word == 0)
+	{
+		Summary[WordIndex / 64] &= ~(1ull << (WordIndex % 64));
+	}
+}
+
 void FRemoteHeapBuddyAllocator::SetBase(uint64 InBase)
 {
+	check(OrderCount > 0);
+
 	Base = InBase;
 	for (int32 Order = 0; Order < OrderCount; ++Order)
 	{
-		uint64 BlockCount = 1ull << (OrderCount - 1 - Order);
-		int32 WordCount = (int32)((BlockCount + 63) / 64);
-		FreeBitmaps[Order].SetNumZeroed(WordCount);
+		int32 BlockCount = (int32)(1ull << (OrderCount - 1 - Order));
+		OrderBitmaps[Order].Init(BlockCount);
 	}
 	// Mark the single top-level block as free
-	FreeBitmaps[OrderCount - 1][0] = 1ull;
+	OrderBitmaps[OrderCount - 1].SetBit(0);
 }
 
 uint64 FRemoteHeapBuddyAllocator::Allocate(uint64 Size)
@@ -185,35 +243,29 @@ uint64 FRemoteHeapBuddyAllocator::Allocate(uint64 Size)
 	// Search for a free block starting at target order
 	for (int32 Order = TargetOrder; Order < OrderCount; ++Order)
 	{
-		int32 WordCount = FreeBitmaps[Order].Num();
-		for (int32 WordIndex = 0; WordIndex < WordCount; ++WordIndex)
+		int32 BlockIndex = OrderBitmaps[Order].FindFirstSet();
+		if (BlockIndex < 0)
 		{
-			uint64 Word = FreeBitmaps[Order][WordIndex];
-			if (Word != 0)
-			{
-				int32 BitIndex = (int32)FMath::CountTrailingZeros64(Word);
-				int32 BlockIndex = WordIndex * 64 + BitIndex;
-
-				// Clear the free bit
-				FreeBitmaps[Order][WordIndex] &= ~(1ull << BitIndex);
-
-				// Split down to target order
-				int32 CurrentBlockIndex = BlockIndex;
-				for (int32 SplitOrder = Order - 1; SplitOrder >= TargetOrder; --SplitOrder)
-				{
-					int32 LeftChild = CurrentBlockIndex * 2;
-					int32 RightChild = LeftChild + 1;
-
-					// Mark the right child (buddy) as free
-					FreeBitmaps[SplitOrder][RightChild / 64] |= (1ull << (RightChild % 64));
-
-					// Continue splitting the left child
-					CurrentBlockIndex = LeftChild;
-				}
-
-				return Base + ((uint64)CurrentBlockIndex << (TargetOrder + MinBlockSizeLog2));
-			}
+			continue;
 		}
+
+		OrderBitmaps[Order].ClearBit(BlockIndex);
+
+		// Split down to target order
+		int32 CurrentBlockIndex = BlockIndex;
+		for (int32 SplitOrder = Order - 1; SplitOrder >= TargetOrder; --SplitOrder)
+		{
+			int32 LeftChild = CurrentBlockIndex * 2;
+			int32 RightChild = LeftChild + 1;
+
+			// Mark the right child (buddy) as free
+			OrderBitmaps[SplitOrder].SetBit(RightChild);
+
+			// Continue splitting the left child
+			CurrentBlockIndex = LeftChild;
+		}
+
+		return Base + ((uint64)CurrentBlockIndex << (TargetOrder + MinBlockSizeLog2));
 	}
 
 	return 0; // allocation failed
@@ -238,13 +290,10 @@ void FRemoteHeapBuddyAllocator::Free(uint64 Address, uint64 Size)
 	while (Order < OrderCount - 1)
 	{
 		int32 BuddyIndex = BlockIndex ^ 1;
-		int32 BuddyWord = BuddyIndex / 64;
-		int32 BuddyBit = BuddyIndex % 64;
-
-		if (FreeBitmaps[Order][BuddyWord] & (1ull << BuddyBit))
+		if (OrderBitmaps[Order].TestBit(BuddyIndex))
 		{
 			// Buddy is free - clear buddy's bit and merge up
-			FreeBitmaps[Order][BuddyWord] &= ~(1ull << BuddyBit);
+			OrderBitmaps[Order].ClearBit(BuddyIndex);
 			BlockIndex >>= 1;
 			Order++;
 		}
@@ -255,7 +304,7 @@ void FRemoteHeapBuddyAllocator::Free(uint64 Address, uint64 Size)
 	}
 
 	// Mark our block as free
-	FreeBitmaps[Order][BlockIndex / 64] |= (1ull << (BlockIndex % 64));
+	OrderBitmaps[Order].SetBit(BlockIndex);
 }
 
 void RemoteHeapRedirectedLoad(void* DestPointer, uint64_t Size, uint64_t SourceAddress, bool bWillWriteHint)
@@ -423,6 +472,41 @@ SRemoteHeapLineEntry* FRemoteHeap::FindHeapLine(uint64 Address)
 const SRemoteHeapLineEntry* FRemoteHeap::FindHeapLine(uint64 Address) const
 {
 	return HeapLines.Find(Address);
+}
+
+SRemoteHeapLineEntry* FRemoteHeap::AddHeapLine(uint64 Address)
+{
+	SRemoteHeapLineEntry& Entry = HeapLines.Add(Address);
+
+	if (ActiveRequest)
+	{
+		ActiveRequest->InvalidateLineLookupCache();
+	}
+
+	return &Entry;
+}
+
+void FRemoteHeap::RemoveHeapLine(uint64 Address)
+{
+	HeapLines.Remove(Address);
+
+	if (ActiveRequest)
+	{
+		ActiveRequest->InvalidateLineLookupCache();
+	}
+}
+
+void FRemoteHeap::LookupLineWithCache(uint64 LineAddress)
+{
+	if (ActiveRequest->CachedLineAddress == LineAddress)
+	{
+		return;
+	}
+
+	ActiveRequest->CachedLineAddress = LineAddress;
+	ActiveRequest->CachedMutatedLine = ActiveRequest->LocalMutatedLines.Find(LineAddress);
+	ActiveRequest->CachedSpeculativeLine = ActiveRequest->LocalSpeculativeMutatedLines.Find(LineAddress);
+	ActiveRequest->CachedHeapLineEntry = FindHeapLine(LineAddress);
 }
 
 FRemoteHeap::ELineRequestAction FRemoteHeap::ProcessExclusiveLineRequest(
@@ -612,8 +696,7 @@ FRemoteHeap::ELineRequestAction FRemoteHeap::ProcessExclusiveLineRequest(
 
 	// Transition to Remote
 	LineEntry.State = ERemoteHeapLineState::Remote;
-	LineEntry.LineVersion = 0;	
-	LineEntry.Data.Reset();
+	LineEntry.LineVersion = 0;
 	LineEntry.LastMutatorServerId = HighestPriorityRequest.DestinationServerId;
 	LineEntry.RemoteServers.Reset();
 
@@ -811,6 +894,7 @@ void FRemoteHeap::TickRequest()
 	ActiveRequest->LocalMutatedLines.Reset();
 	ActiveRequest->LocalSpeculativeMutatedLines.Reset();
 	ActiveRequest->bHasSpeculativeWrites = false;
+	ActiveRequest->InvalidateLineLookupCache();
 
 	// go through the list of RequestedLines and see if we need to send off requests for them
 	for (const auto& RequestedLinePair : ActiveRequest->RequestedLines)
@@ -1135,13 +1219,14 @@ void FRemoteHeap::EndRequest(bool bTransactionCommitted)
 		{
 			if (SRemoteHeapLineEntry* HeapLine = FindHeapLine(MutatedLinePair.Key))
 			{
-				HeapLine->Data = MoveTempIfPossible(MutatedLinePair.Value.Data);
+				FMemory::Memcpy(HeapLine->Data, MutatedLinePair.Value.Data, RemoteHeapLineSize);
 			}
 		}
 
 		ActiveRequest->LocalMutatedLines.Reset();
 		ActiveRequest->LocalSpeculativeMutatedLines.Reset();
 		ActiveRequest->bHasSpeculativeWrites = false;
+		ActiveRequest->InvalidateLineLookupCache();
 	}
 #endif
 }
@@ -1162,7 +1247,7 @@ void FRemoteHeap::CommitMultiServerCommit()
 {
 }
 
-void FRemoteHeap::OnLineReceived(uint64 Address, const TArray<uint8>& Data,
+void FRemoteHeap::OnLineReceived(uint64 Address, TConstArrayView<uint8> Data,
 	FRemoteServerId InLastMutatorServerId, uint64 LineVersion,
 	FRemoteServerId SenderServerId, uint64 AllocationBase, uint64 AllocationSize)
 {
@@ -1177,14 +1262,14 @@ void FRemoteHeap::OnLineReceived(uint64 Address, const TArray<uint8>& Data,
 	}
 	else
 	{
-		LineEntry = &HeapLines.Add(Address);
+		LineEntry = AddHeapLine(Address);
 		LineEntry->State = ERemoteHeapLineState::Shared;
 		LineEntry->Address = Address;
 		UE_LOGF(LogRemoteHeap, VeryVerbose, "OnLineReceived: %llx : created new line entry", Address);
 	}
 
 	ensure(Data.Num() == RemoteHeapLineSize);
-	LineEntry->Data = Data;
+	FMemory::Memcpy(LineEntry->Data, Data.GetData(), RemoteHeapLineSize);
 	LineEntry->LastMutatorServerId = InLastMutatorServerId;
 	LineEntry->LineVersion = LineVersion;
 	LineEntry->AllocationBase = AllocationBase;
@@ -1449,7 +1534,7 @@ void FRemoteHeap::OnExclusiveAck(uint64 Address, uint64 LineVersion,
 
 			// all acks are satisfied - the line data arrives before the ack from any particular
 			// server, so we should already have the data
-			check(LineEntry && LineEntry->Data.Num() > 0);
+			check(LineEntry && LineEntry->LineVersion > 0);
 
 			// Promote to Exclusive
 #if WITH_DEV_AUTOMATION_TESTS
@@ -1477,7 +1562,7 @@ void FRemoteHeap::OnLineDeallocated(uint64 Address)
 #endif
 
 	// Remove from HeapLines
-	HeapLines.Remove(Address);
+	RemoveHeapLine(Address);
 
 	// Remove all pending requests for this address (both Read and Write)
 	for (int32 PendingIndex = 0; PendingIndex < PendingLineRequests.Num(); PendingIndex++)
@@ -1521,8 +1606,10 @@ void FRemoteHeap::ExtractHeapRangeReadonly(uint64 StartAddress, uint64 Size, voi
 
 		bool bFound = false;
 
+		LookupLineWithCache(LineAddressCursor);
+
 		// is this line locally mutable?
-		if (SRemoteHeapLineData* MutableLine = ActiveRequest->LocalMutatedLines.Find(LineAddressCursor))
+		if (SRemoteHeapLineData* MutableLine = ActiveRequest->CachedMutatedLine)
 		{
 			UE_LOGF(LogRemoteHeapDetail, VeryVerbose, "ExtractHeapRangeReadonly: line %llx found in mutable section", LineAddressCursor);
 
@@ -1531,41 +1618,33 @@ void FRemoteHeap::ExtractHeapRangeReadonly(uint64 StartAddress, uint64 Size, voi
 
 			bFound = true;
 		}
-
-		if (!bFound)
+		else if (FRemoteHeapSpeculativeLine* SpecLine = ActiveRequest->CachedSpeculativeLine)
 		{
-			if (FRemoteHeapSpeculativeLine* SpecLine = ActiveRequest->LocalSpeculativeMutatedLines.Find(LineAddressCursor))
+			if (!SpecLine->TestAllBytesWritten(LineOffset, SizeToCopy))
 			{
-				if (!SpecLine->TestAllBytesWritten(LineOffset, SizeToCopy))
-				{
-					// Reading bytes that were not written speculatively — we have no
-					// valid data to return. Abort immediately so the executor can fetch
-					// the line for the next run. The Exclusive request was already
-					// recorded by the write path that created this speculative line.
-					RemoteExecutor::AbortTransactionRequiresDependencies(
-						TEXT("remote heap read of unwritten speculative byte"));
-					return;
-				}
-
-				UE_LOGF(LogRemoteHeapDetail, VeryVerbose, "ExtractHeapRangeReadonly: line %llx found in speculative section", LineAddressCursor);
-				FMemory::Memcpy(DstCursor, &SpecLine->Data[(uint32)LineOffset], SizeToCopy);
-				bFound = true;
+				// Reading bytes that were not written speculatively — we have no
+				// valid data to return. Abort immediately so the executor can fetch
+				// the line for the next run. The Exclusive request was already
+				// recorded by the write path that created this speculative line.
+				RemoteExecutor::AbortTransactionRequiresDependencies(
+					TEXT("remote heap read of unwritten speculative byte"));
+				return;
 			}
-		}
 
-		if (!bFound)
+			UE_LOGF(LogRemoteHeapDetail, VeryVerbose, "ExtractHeapRangeReadonly: line %llx found in speculative section", LineAddressCursor);
+			FMemory::Memcpy(DstCursor, &SpecLine->Data[(uint32)LineOffset], SizeToCopy);
+			bFound = true;
+		}
+		else if (SRemoteHeapLineEntry* HeapLine = ActiveRequest->CachedHeapLineEntry)
 		{
 			// check the global cache
-			if (SRemoteHeapLineEntry* HeapLine = FindHeapLine(LineAddressCursor))
+			if (HeapLine->State == ERemoteHeapLineState::Exclusive ||
+				HeapLine->State == ERemoteHeapLineState::Shared)
 			{
-				if (HeapLine->State == ERemoteHeapLineState::Exclusive ||
-					HeapLine->State == ERemoteHeapLineState::Shared)
-				{
-					UE_LOGF(LogRemoteHeapDetail, VeryVerbose, "ExtractHeapRangeReadonly: line %llx found in readonly section", LineAddressCursor);
-					FMemory::Memcpy(DstCursor, &HeapLine->Data[(uint32)LineOffset], SizeToCopy);
+				UE_LOGF(LogRemoteHeapDetail, VeryVerbose, "ExtractHeapRangeReadonly: line %llx found in readonly section", LineAddressCursor);
+				FMemory::Memcpy(DstCursor, &HeapLine->Data[(uint32)LineOffset], SizeToCopy);
 
-					bFound = true;
-				}
+				bFound = true;
 			}
 		}
 
@@ -1642,14 +1721,16 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 		check(SizeToCopy > 0);
 		check(SizeToCopy <= Size);
 
+		LookupLineWithCache(LineAddressCursor);
+
 		// 1) already in LocalMutatedLines?
-		if (SRemoteHeapLineData* MutableHeapLine = ActiveRequest->LocalMutatedLines.Find(LineAddressCursor))
+		if (SRemoteHeapLineData* MutableHeapLine = ActiveRequest->CachedMutatedLine)
 		{
 			UE_LOGF(LogRemoteHeapDetail, VeryVerbose, "InsertHeapRangeMutable: line %llx found in mutable section", LineAddressCursor);
 			FMemory::Memcpy(&MutableHeapLine->Data[(uint32)LineOffset], SrcCursor, SizeToCopy);
 		}
 		// 2) already in LocalSpeculativeMutatedLines?
-		else if (FRemoteHeapSpeculativeLine* SpecLine = ActiveRequest->LocalSpeculativeMutatedLines.Find(LineAddressCursor))
+		else if (FRemoteHeapSpeculativeLine* SpecLine = ActiveRequest->CachedSpeculativeLine)
 		{
 			UE_LOGF(LogRemoteHeapDetail, VeryVerbose, "InsertHeapRangeMutable: line %llx found in speculative section", LineAddressCursor);
 			FMemory::Memcpy(&SpecLine->Data[(uint32)LineOffset], SrcCursor, SizeToCopy);
@@ -1658,7 +1739,7 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 		}
 		else
 		{
-			SRemoteHeapLineEntry* HeapLine = FindHeapLine(LineAddressCursor);
+			SRemoteHeapLineEntry* HeapLine = ActiveRequest->CachedHeapLineEntry;
 
 			if (HeapLine && HeapLine->State == ERemoteHeapLineState::Exclusive)
 			{
@@ -1666,6 +1747,8 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 				UE_LOGF(LogRemoteHeapDetail, VeryVerbose, "InsertHeapRangeMutable: line %llx found in readonly section, moving to mutable", LineAddressCursor);
 				SRemoteHeapLineData& PromotedLine = ActiveRequest->LocalMutatedLines.Add(LineAddressCursor, *HeapLine);
 				FMemory::Memcpy(&PromotedLine.Data[(uint32)LineOffset], SrcCursor, SizeToCopy);
+
+				ActiveRequest->CachedMutatedLine = &PromotedLine;
 			}
 			else if (HeapLine && HeapLine->State == ERemoteHeapLineState::Shared)
 			{
@@ -1675,6 +1758,8 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 				FMemory::Memcpy(&PromotedLine.Data[(uint32)LineOffset], SrcCursor, SizeToCopy);
 				bAnySpeculative = true;
 				NewlyRequestedLines.Add(LineAddressCursor);
+
+				ActiveRequest->CachedMutatedLine = &PromotedLine;
 			}
 			else
 			{
@@ -1689,6 +1774,8 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 				NewSpecLine.MarkBytesWritten(LineOffset, SizeToCopy);
 				bAnySpeculative = true;
 				NewlyRequestedLines.Add(LineAddressCursor);
+
+				ActiveRequest->CachedSpeculativeLine = &NewSpecLine;
 			}
 		}
 
@@ -1808,14 +1895,13 @@ void* FRemoteHeap::RemoteHeapAllocate(uint64 Size)
 
 	while(LineAddressCursor < LineAddressEnd)
 	{
-		SRemoteHeapLineEntry& NewHeapLine = FRemoteHeap::Instance->HeapLines.Add(LineAddressCursor);
-		NewHeapLine.Address = LineAddressCursor;
-		NewHeapLine.State = ERemoteHeapLineState::Exclusive;
-		NewHeapLine.LineVersion = 1;
-		NewHeapLine.LastMutatorServerId = FRemoteHeap::Instance->LocalServerId;
-		NewHeapLine.Data.SetNum(RemoteHeapLineSize);
-		NewHeapLine.AllocationBase = AllocationBase;
-		NewHeapLine.AllocationSize = Size;
+		SRemoteHeapLineEntry* NewHeapLine = FRemoteHeap::Instance->AddHeapLine(LineAddressCursor);
+		NewHeapLine->Address = LineAddressCursor;
+		NewHeapLine->State = ERemoteHeapLineState::Exclusive;
+		NewHeapLine->LineVersion = 1;
+		NewHeapLine->LastMutatorServerId = FRemoteHeap::Instance->LocalServerId;
+		NewHeapLine->AllocationBase = AllocationBase;
+		NewHeapLine->AllocationSize = Size;
 
 		LineAddressCursor += RemoteHeapLineSize;
 	}
@@ -1907,13 +1993,13 @@ void FRemoteHeap::RemoteHeapDeallocate(void* Ptr)
 	// Remove HeapLines entries for all lines in this allocation
 	for (uint64 LineCursor = AllocBase; LineCursor < AllocBase + AllocSize; LineCursor += RemoteHeapLineSize)
 	{
-		HeapLines.Remove(LineCursor);
+		RemoveHeapLine(LineCursor);
 	}
 
 #endif
 }
 
-void RemoteHeapOnLineReceived(uint64 Address, const TArray<uint8>& Data,
+void RemoteHeapOnLineReceived(uint64 Address, TConstArrayView<uint8> Data,
 	FRemoteServerId LastMutatorServerId, uint64 LineVersion,
 	FRemoteServerId SenderServerId,
 	uint64 AllocationBase, uint64 AllocationSize)
