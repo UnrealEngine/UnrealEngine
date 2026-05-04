@@ -80,6 +80,11 @@ void VProgram::VisitReferencesImpl(TVisitor& Visitor)
 
 void VProgram::Reset(FAllocationContext Context)
 {
+	for (int32 Index = 0; Index < PackageMap.Num(); ++Index)
+	{
+		VPackage& VersePackage = GetPackage(Index);
+		VersePackage.ResetUETypes();
+	}
 	PackageMap.Reset(Context);
 	TupleTypeMap.Reset();
 	ImportMap.Empty();

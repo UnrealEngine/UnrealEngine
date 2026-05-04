@@ -1959,6 +1959,7 @@ UVerseClass::FStaleClassInfo UVerseClass::ResetUHTNative()
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Shape.Reset(0);
+	Class.Reset();
 #endif
 
 	FStaleClassInfo StaleState;

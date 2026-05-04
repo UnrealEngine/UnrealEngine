@@ -66,6 +66,8 @@ struct VPackage : VCell
 	COREUOBJECT_API void ApplyRedirects();
 	COREUOBJECT_API void ResetRedirects();
 
+	COREUOBJECT_API void ResetUETypes();
+
 	AUTORTFM_DISABLE static VPackage& New(FAllocationContext Context, VUniqueString& Name, VUniqueString& RootPath, uint32 Capacity)
 	{
 		return *new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VPackage))) VPackage(Context, &Name, &RootPath, Capacity);

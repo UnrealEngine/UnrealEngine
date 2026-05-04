@@ -205,6 +205,7 @@ void UVerseStruct::InvokeDefaultFactoryFunction(uint8* InStructData) const
 void UVerseStruct::ResetUHTNative()
 {
 	Shape.Reset(0);
+	Class.Reset();
 }
 
 void UVerseStruct::SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape)
