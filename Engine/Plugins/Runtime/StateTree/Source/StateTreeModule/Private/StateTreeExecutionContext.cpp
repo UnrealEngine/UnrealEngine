@@ -77,6 +77,14 @@ namespace UE::StateTree::ExecutionContext::Private
 		TEXT("then the state required event must match the transition required event.")
 	);
 
+	bool bCaptureStateEventPayloadForSustainedState = true;
+	FAutoConsoleVariableRef CVarCaptureStateEventPayloadForSustainedState(
+		TEXT("StateTree.CaptureStateEventPayloadForSustainedState"),
+		bCaptureStateEventPayloadForSustainedState,
+		TEXT(" If true, the event payload is captured even when the state sustained.\n")
+		TEXT(" If false, the event payload is only captured when the state is changed.")
+	);
+
 	const FLazyName Name_Tick = "Tick";
 	const FLazyName Name_Start = "Start";
 	const FLazyName Name_Stop = "Stop";
@@ -3539,6 +3547,11 @@ void FStateTreeExecutionContext::CaptureNewStateEvents(const TSharedRef<const FS
 	using namespace UE::StateTree;
 	using namespace UE::StateTree::ExecutionContext::Private;
 
+	if (Args->SelectedStates.Num() == 0)
+	{
+		return;
+	}
+
 	FStateTreeExecutionState& Exec = GetExecState();
 
 	// Mark the events from delayed transitions as in use, so that each State will receive unique copy of the event struct. 
@@ -3551,7 +3564,11 @@ void FStateTreeExecutionContext::CaptureNewStateEvents(const TSharedRef<const FS
 		}
 	}
 
-	// For each state that are changed (not sustained)
+	//  A state can be sustained, changed, or not part of the transition.
+	//It captures the event payload for sustained and changed states (even when it's not needed by a binding).
+
+	// For each state that are changed/sustained
+	bool bTargetReached = false;
 	FActiveFrameID CurrentFrameID;
 	const FStateTreeExecutionFrame* CurrentFrame = nullptr;
 	for (int32 SelectedStateIndex = 0; SelectedStateIndex < Args->SelectedStates.Num(); ++SelectedStateIndex)
@@ -3566,8 +3583,15 @@ void FStateTreeExecutionContext::CaptureNewStateEvents(const TSharedRef<const FS
 		}
 
 		check(CurrentFrame);
-		const bool bIsStateCommon = CurrentFrame->ActiveStates.Contains(SelectedState.GetStateID());
-		if (bIsStateCommon)
+		const int32 ActiveStateIndex = CurrentFrame->ActiveStates.IndexOfReverse(SelectedState.GetStateID());
+
+		const bool bIsStateCommon = ActiveStateIndex != INDEX_NONE;
+		// Once we reach the target state, all remaining common states below it are "sustained" or new states
+		bTargetReached = bTargetReached || Args->TargetState == SelectedState;
+
+		const bool bSustainedState = bIsStateCommon && bTargetReached && bCaptureStateEventPayloadForSustainedState;
+		const bool bChangedState = !bIsStateCommon;
+		if (!(bSustainedState || bChangedState))
 		{
 			continue;
 		}

@@ -1989,6 +1989,182 @@ struct FStateTreeTest_TransitionTwoEvents : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionTwoEvents, "System.StateTree.Transition.TwoEvents");
 
+struct FStateTreeTest_PayloadSelector : FStateTreeTestBase
+{
+	UStateTree& SetupTree()
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+		// Root
+		//  StateA (default)
+		//  StateB
+		//   StateB1
+		//   StateB2
+		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
+
+		// StateA - default state
+		UStateTreeState& StateA = Root.AddChildState(FName("StateA"));
+		TStateTreeEditorNode<FTestTask_PrintValue>& TaskA = StateA.AddTask<FTestTask_PrintValue>(FName("TaskA"));
+		TaskA.GetInstanceData().Value = 1;
+
+		// StateB - selector state that chooses between B1 and B2 based on payload
+		UStateTreeState& StateB = Root.AddChildState(FName("StateB"), EStateTreeStateType::State);
+		{
+			StateB.bHasRequiredEventToEnter = true;
+			StateB.RequiredEventToEnter.Tag = GetTestTag1();
+			StateB.RequiredEventToEnter.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
+			StateB.SelectionBehavior = EStateTreeStateSelectionBehavior::TrySelectChildrenInOrder;
+			TStateTreeEditorNode<FTestTask_PrintValue>& TaskB = StateB.AddTask<FTestTask_PrintValue>(FName("TaskB"));
+			TaskB.GetInstanceData().Value = 2;
+			EditorData.AddPropertyBinding(FPropertyBindingPath(StateB.GetEventID(), { FPropertyBindingPathSegment("Payload"), FPropertyBindingPathSegment("A") }), FPropertyBindingPath(TaskB.ID, TEXT("Value")));
+
+		}
+
+		// StateB1 - child of StateB, only enters if event tag matches and payload.A < 10
+		UStateTreeState& StateB1 = StateB.AddChildState(FName("StateB1"));
+		{
+			StateB1.bHasRequiredEventToEnter = true;
+			StateB1.RequiredEventToEnter.Tag = GetTestTag1();
+			StateB1.RequiredEventToEnter.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
+			TStateTreeEditorNode<FStateTreeCompareIntCondition>& CondB1 = StateB1.AddEnterCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::Less);
+			CondB1.GetInstanceData().Right = 10;
+			EditorData.AddPropertyBinding(FPropertyBindingPath(StateB1.GetEventID(), {FPropertyBindingPathSegment("Payload"), FPropertyBindingPathSegment("A")}), FPropertyBindingPath(CondB1.ID, TEXT("Left")));
+			TStateTreeEditorNode<FTestTask_PrintValue>& TaskB1 = StateB1.AddTask<FTestTask_PrintValue>(FName("TaskB1"));
+			TaskB1.GetInstanceData().Value = 21;
+			EditorData.AddPropertyBinding(FPropertyBindingPath(StateB.GetEventID(), {FPropertyBindingPathSegment("Payload"), FPropertyBindingPathSegment("A")}), FPropertyBindingPath(TaskB1.ID, TEXT("Value")));
+		}
+
+		// StateB2 - child of StateB, only enters if event tag matches and payload.A >= 10
+		UStateTreeState& StateB2 = StateB.AddChildState(FName("StateB2"));
+		{
+			StateB2.bHasRequiredEventToEnter = true;
+			StateB2.RequiredEventToEnter.Tag = GetTestTag1();
+			StateB2.RequiredEventToEnter.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
+			TStateTreeEditorNode<FStateTreeCompareIntCondition>& CondB2 = StateB2.AddEnterCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::GreaterOrEqual);
+			CondB2.GetInstanceData().Right = 10;
+			EditorData.AddPropertyBinding(FPropertyBindingPath(StateB2.GetEventID(), { FPropertyBindingPathSegment("Payload"), FPropertyBindingPathSegment("A") }), FPropertyBindingPath(CondB2.ID, TEXT("Left")));
+			TStateTreeEditorNode<FTestTask_PrintValue>& TaskB2 = StateB2.AddTask<FTestTask_PrintValue>(FName("TaskB2"));
+			TaskB2.GetInstanceData().Value = 22;
+			EditorData.AddPropertyBinding(FPropertyBindingPath(StateB.GetEventID(), { FPropertyBindingPathSegment("Payload"), FPropertyBindingPathSegment("A") }), FPropertyBindingPath(TaskB2.ID, TEXT("Value")));
+		}
+
+		// Transitions
+		// StateA -> StateB on event
+		StateA.AddTransition(EStateTreeTransitionTrigger::OnEvent, EStateTreeTransitionType::GotoState, &StateB);
+		StateA.Transitions.Last().RequiredEvent.Tag = GetTestTag1();
+		StateA.Transitions.Last().RequiredEvent.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
+
+		// StateB1 -> StateB on event with payload.A < 10
+		StateB1.AddTransition(EStateTreeTransitionTrigger::OnEvent, EStateTreeTransitionType::GotoState, &StateB);
+		StateB1.Transitions.Last().RequiredEvent.Tag = GetTestTag1();
+		StateB1.Transitions.Last().RequiredEvent.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
+
+		// StateB2 -> StateB on event with payload.A >= 10
+		StateB2.AddTransition(EStateTreeTransitionTrigger::OnEvent, EStateTreeTransitionType::GotoState, &StateB);
+		StateB2.Transitions.Last().RequiredEvent.Tag = GetTestTag1();
+		StateB2.Transitions.Last().RequiredEvent.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
+
+		return StateTree;
+	}
+
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = SetupTree();
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		const bool bCompiled = Compiler.Compile(StateTree);
+		AITEST_TRUE(TEXT("StateTree should compile"), bCompiled);
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		const bool bInitSucceeded = Exec.IsValid();
+		AITEST_TRUE(TEXT("StateTree should initialize"), bInitSucceeded);
+
+		// Test 1: Start in StateA
+		{
+			EStateTreeRunStatus Status = Exec.Start();
+			AITEST_EQUAL(TEXT("Should start successfully"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Should be in StateA"), Exec.ExpectInActiveStates("Root", "StateA"));
+			AITEST_TRUE(TEXT("TaskA should enter"), Exec.Expect(FName("TaskA"), TEXT("EnterState1")));
+			Exec.LogClear();
+		}
+
+		// Test 2: Send event to transition StateA -> StateB with payload A < 10
+		{
+			FStateTreeTest_PropertyStructA Payload;
+			Payload.A = -99;
+			Exec.SendEvent(GetTestTag1(), FConstStructView::Make(Payload));
+
+			EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Should continue running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Should be in StateB and StateB1"), Exec.ExpectInActiveStates("Root", "StateB", "StateB1"));
+			AITEST_TRUE(TEXT("Should transition to StateB"), Exec.Expect(FName("TaskA"), TEXT("ExitState1")));
+			AITEST_TRUE(TEXT("TaskB should enter"), Exec.Expect(FName("TaskB"), TEXT("EnterState-99")));
+			AITEST_TRUE(TEXT("TaskB1 should enter"), Exec.Expect(FName("TaskB1"), TEXT("EnterState-99")));
+			Exec.LogClear();
+		}
+
+		// Test 2.1: Value are valid still
+		{
+			EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Should continue running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Should be in StateB and StateB1"), Exec.ExpectInActiveStates("Root", "StateB", "StateB1"));
+			AITEST_TRUE(TEXT("TaskB1 should tick"), Exec.Expect(FName("TaskB"), TEXT("Tick-99")));
+			AITEST_TRUE(TEXT("TaskB1 should tick"), Exec.Expect(FName("TaskB1"), TEXT("Tick-99")));
+			Exec.LogClear();
+		}
+
+		// Test 3: StateB selects StateB2 when payload. A >= 10
+		{
+			FStateTreeTest_PropertyStructA Payload;
+			Payload.A = 15;
+			Exec.SendEvent(GetTestTag1(), FConstStructView::Make(Payload));
+
+			EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Should continue running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Should be in StateB and StateB2"), Exec.ExpectInActiveStates("Root", "StateB", "StateB2"));
+			AITEST_TRUE(TEXT("TaskB1 should tick"), Exec.Expect(FName("TaskB1"), TEXT("ExitState-99")));
+			AITEST_TRUE(TEXT("TaskB2 should enter"), Exec.Expect(FName("TaskB2"), TEXT("EnterState15")));
+			Exec.LogClear();
+		}
+
+		// Test 4: Send event from StateB2 back to StateB with payload. A < 10 (select StateB1)
+		{
+			FStateTreeTest_PropertyStructA Payload;
+			Payload.A = 5;
+			Exec.SendEvent(GetTestTag1(), FConstStructView::Make(Payload));
+
+			EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Should continue running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Should be in StateB and StateB1"), Exec.ExpectInActiveStates("Root", "StateB", "StateB1"));
+			AITEST_TRUE(TEXT("StateB2 should exit"), Exec.Expect(FName("TaskB2"), TEXT("ExitState15")));
+			AITEST_TRUE(TEXT("TaskB should enter again"), Exec.Expect(FName("TaskB"), TEXT("EnterState5")));
+			AITEST_TRUE(TEXT("TaskB should enter again"), Exec.Expect(FName("TaskB1"), TEXT("EnterState5")));
+			Exec.LogClear();
+		}
+
+		// Test 5: StateB selects StateB1 when payload. A < 10
+		{
+			FStateTreeTest_PropertyStructA Payload;
+			Payload.A = 8;
+			Exec.SendEvent(GetTestTag1(), FConstStructView::Make(Payload));
+
+			EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Should continue running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Should be in StateB and StateB1"), Exec.ExpectInActiveStates("Root", "StateB", "StateB1"));
+			AITEST_TRUE(TEXT("TaskB1 should enter"), Exec.Expect(FName("TaskB"), TEXT("EnterState8")));
+			AITEST_TRUE(TEXT("TaskB1 should enter"), Exec.Expect(FName("TaskB1"), TEXT("EnterState8")));
+			Exec.LogClear();
+		}
+
+		Exec.Stop();
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_PayloadSelector, "System.StateTree.Transition.CapturePayloadForSustainedState");
+
 struct FStateTreeTest_TransitionLinkedAssetFromCompletedParent : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
