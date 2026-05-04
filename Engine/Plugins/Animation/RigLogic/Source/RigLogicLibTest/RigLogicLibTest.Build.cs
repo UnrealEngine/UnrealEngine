@@ -32,6 +32,8 @@ namespace UnrealBuildTool.Rules
 			if (Target.LinkType == TargetLinkType.Monolithic || Target.bMergeModules)
 			{
 				PublicDependencyModuleNames.Add("RigLogicLib");
+				// Only tests (this module) should have access to Lib module's Private directory, so that's why Private was not made Internal.
+				CppCompileWarningSettings.ModuleIncludePrivateWarningLevel = WarningLevel.Off;
 				PrivateIncludePaths.Add(Path.Combine(RigLogicLibPath, "Private"));
 			}
 			else
