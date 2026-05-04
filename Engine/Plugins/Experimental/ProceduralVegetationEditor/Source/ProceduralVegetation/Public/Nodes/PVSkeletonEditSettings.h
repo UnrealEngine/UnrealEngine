@@ -102,6 +102,8 @@ public:
 	virtual FName GetDefaultNodeName() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override;
+	
+	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::PointData }; }
 #endif
 
 protected:

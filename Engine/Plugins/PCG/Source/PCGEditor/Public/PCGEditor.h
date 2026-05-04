@@ -13,6 +13,7 @@
 #include "WorkflowOrientedApp/WorkflowTabFactory.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 
+class FAssetEditorModeManager;
 class FPCGEditorInspectionDataManager;
 enum class ECheckBoxState : uint8;
 namespace ETextCommit { enum Type : int; }
@@ -36,6 +37,7 @@ class SPCGCodeEditor;
 class SPCGEditorGraphUserParametersView;
 class SPCGEditorViewport;
 class UEdGraphNode;
+class UPCGAssetEditorMode;
 class UPCGComponent;
 class UPCGDefaultExecutionSource;
 class UPCGEditorGraph;
@@ -164,6 +166,8 @@ public:
 
 	/** Get the focused PCG graph being edited. (root or embedded subgraph) */
 	PCGEDITOR_API UPCGGraph* GetFocusedGraph() const;
+	
+	PCGEDITOR_API virtual UPCGAssetEditorMode* GetAssetEditorMode(int32 Index) const;
 
 	/** Sets the execution stack that want to inspect. */
 	PCGEDITOR_API void SetStackBeingInspected(const FPCGStack& FullStack);
@@ -296,8 +300,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Called when the graph editor tab is backgrounded */
 	PCGEDITOR_API void OnGraphEditorBackgrounded(const TSharedRef<SGraphEditor>& InGraphEditor);
 
+	PCGEDITOR_API virtual void OnNodeToolStarted(UPCGEditorGraphNodeBase* InteractiveNode);
+	PCGEDITOR_API virtual void OnNodeToolEnded(UPCGEditorGraphNodeBase* InteractiveNode);
+	
 	void OnGraphPreSave(const UPCGGraph* InGraph);
 protected:
+	PCGEDITOR_API virtual void CreateEditorModeManager() override;
+
 	PCGEDITOR_API virtual TAttribute<FGraphAppearanceInfo> GetAppearanceInfo() const;
 
 	UE_DEPRECATED(5.8, "Implement version with FToolbarBuilder parameter instead")
@@ -342,11 +351,14 @@ protected:
 	/** Whether we can toggle enabled state of selected nodes */
 	PCGEDITOR_API virtual bool CanToggleEnabled() const;
 
-	/** Create a new viewport widget. Can be subclassed to have customization around the viewport. */
-	PCGEDITOR_API virtual TSharedRef<SPCGEditorViewport> CreateViewportWidget();
+	/** Create a new viewport widget for the given index. Can be subclassed to have customization around the viewport. */
+	PCGEDITOR_API virtual TSharedRef<SPCGEditorViewport> CreateViewportWidget(int32 Index = 0);
 
 	/** Returns viewport at specified index if it exists, nullptr otherwise */
 	PCGEDITOR_API TSharedPtr<SPCGEditorViewport> GetViewportWidget(int32 Index) const;
+
+	/** Returns the mode manager for the viewport at specified index, nullptr if not yet created */
+	PCGEDITOR_API FAssetEditorModeManager* GetViewportModeManager(int32 Index) const;
 	
 	/** Auto layout the nodes for better visualization. Returns true if a node has moved.*/
 	PCGEDITOR_API bool AutoLayoutFullGraph();
@@ -658,8 +670,11 @@ private:
 	TSharedPtr<SPCGCodeEditor> CodeEditorWidget;
 	TSharedPtr<SPCGEditorGraphUserParametersView> UserParamsWidget;
 	TSharedPtr<SPCGEditorViewport> ViewportWidgets[PCGEditorTabs::NumViewportTabs];
+	TSharedPtr<FAssetEditorModeManager> ViewportModeManagers[PCGEditorTabs::NumViewportTabs];
 	TSharedPtr<SPCGEditorGraphEmbeddedSubgraphsView> EmbeddedSubgraphsWidget;
 	TSharedPtr<SPCGEditorGraphDataOverridesView> DataOverridesWidget;
+
+	int32 ActiveToolViewportIndex = INDEX_NONE;
 
 	TSharedPtr<FUICommandList> GraphEditorCommands;
 

@@ -25,6 +25,7 @@ public:
 	virtual void RequestRenameOnSpawn() override { /* Empty to avoid the default behavior to rename on node spawn */ }
 	virtual void AddPin(const TSharedRef<SGraphPin>& PinToAdd) override;
 	virtual TSharedRef<SWidget> CreateTitleWidget(TSharedPtr<SNodeTitle> InNodeTitle) override;
+	virtual TSharedRef<SWidget> CreateTitleRightWidget() override;
 	virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
 	virtual EVisibility IsAddPinButtonVisible() const override;
 	virtual FReply OnAddPin() override;
@@ -73,6 +74,11 @@ private:
 	* the tint colour.
 	*/
 	const FSlateBrush* GetBorderBrush(uint32 InspectedGrid, uint32 NodeGrid) const;
+
+	/** 
+	 * Creates the interact button widget displayed in the node's title area, providing access to node-specific interaction actions.
+	 */
+	TSharedRef<SWidget> CreateNodeToolButtonWidget();
 
 	UPCGEditorGraphNodeBase* PCGEditorGraphNode = nullptr;
 

@@ -5,21 +5,38 @@
 #include "ContextObjectStore.h"
 #include "InteractiveToolManager.h"
 
+#include "AssetEditorMode/Tools/PCGAssetEditorInteractiveTool.h"
 #include "Contexts/PVToolContext.h"
+#include "DataTypes/PVData.h"
+#include "Nodes/PVBaseSettings.h"
 
 #include "Engine/World.h"
 
 #include "Tools/EdModeInteractiveToolsContext.h"
-
-class UContextObjectStore;
 
 void UPVBaseInteractiveTool::Setup()
 {
 	Super::Setup();
 
 	InteractiveToolsContext = Cast<UEditorInteractiveToolsContext>(GetToolManager()->GetOuter());
+	TargetWorld = GetToolManager()->GetWorld();
 
-	if (ensureMsgf(TargetWorld, TEXT("Target World should be set before calling tool setup")))
+	// Retrieve NodeSettings from PCG's generic context object
+	if (const UPCGNodeToolContext* PcgContext = GetToolManager()->GetContextObjectStore()->FindContext<UPCGNodeToolContext>())
+	{
+		NodeSettings = Cast<UPVBaseSettings>(PcgContext->NodeSettings);
+	}
+
+	// Retrieve vegetation collection from PVE-specific context object
+	if (const UPVToolContextObject* PveContext = GetToolManager()->GetContextObjectStore()->FindContext<UPVToolContextObject>())
+	{
+		if (PveContext->NodeInputData)
+		{
+			Collection = MakeUnique<FManagedArrayCollection>(PveContext->NodeInputData->GetCollection());
+		}
+	}
+
+	if (ensureMsgf(TargetWorld, TEXT("Target World should be valid when setting up a PV tool")))
 	{
 		FActorSpawnParameters Params;
 		Params.ObjectFlags = RF_Transient;
@@ -31,12 +48,18 @@ void UPVBaseInteractiveTool::Setup()
 		PreviewActor->SetRootComponent(Root);
 	}
 
-	NodeSettings->OnSettingsChangedDelegate.AddUObject(this, &UPVBaseInteractiveTool::OnLinkedNodeSettingsChanged);
+	if (NodeSettings)
+	{
+		NodeSettings->OnSettingsChangedDelegate.AddUObject(this, &UPVBaseInteractiveTool::OnLinkedNodeSettingsChanged);
+	}
 }
 
 void UPVBaseInteractiveTool::Shutdown(EToolShutdownType ShutdownType)
 {
-	NodeSettings->OnSettingsChangedDelegate.RemoveAll(this);
+	if (NodeSettings)
+	{
+		NodeSettings->OnSettingsChangedDelegate.RemoveAll(this);
+	}
 
 	if (PreviewActor)
 	{
@@ -51,20 +74,9 @@ void UPVBaseInteractiveTool::Shutdown(EToolShutdownType ShutdownType)
 	Super::Shutdown(ShutdownType);
 }
 
-void UPVBaseInteractiveTool::SetTargetWorld(TObjectPtr<UWorld> InWorld)
-{
-	check(InWorld);
-	TargetWorld = InWorld;
-}
-
 TObjectPtr<UWorld> UPVBaseInteractiveTool::GetTargetWorld()
 {
 	return TargetWorld;
-}
-
-void UPVBaseInteractiveTool::SetCollection(const FManagedArrayCollection& InCollection)
-{
-	Collection = MakeUnique<FManagedArrayCollection>(InCollection);
 }
 
 bool UPVBaseInteractiveTool::HasCollection() const
@@ -84,30 +96,4 @@ void UPVBaseInteractiveTool::OnLinkedNodeSettingsChanged(UPCGSettings* InPCGSett
 	{
 		OnNodeSettingsUpdated();
 	}
-}
-
-bool UPVToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
-{
-	return ToolClass != nullptr;
-}
-
-UInteractiveTool* UPVToolBuilder::BuildTool(const FToolBuilderState& SceneState) const
-{
-	checkf(ToolClass, TEXT("Tool class should be set for PV Tool Builder"));
-	UPVBaseInteractiveTool* const Tool = NewObject<UPVBaseInteractiveTool>(SceneState.ToolManager, ToolClass);
-
-	Tool->SetTargetWorld(SceneState.World);
-	if (const TObjectPtr<UContextObjectStore> Store = SceneState.ToolManager->GetContextObjectStore())
-	{
-		if (const UPVToolContextObject* const ToolContext = Store->FindContext<UPVToolContextObject>())
-		{
-			Tool->NodeSettings = ToolContext->NodeSettings;
-			if (ToolContext->NodeInputData)
-			{
-				Tool->SetCollection(ToolContext->NodeInputData->GetCollection());
-			}
-		}
-	}
-
-	return Tool;
 }

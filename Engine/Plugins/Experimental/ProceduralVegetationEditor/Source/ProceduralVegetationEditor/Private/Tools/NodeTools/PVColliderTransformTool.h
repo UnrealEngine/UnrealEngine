@@ -22,6 +22,8 @@ class UPVColliderTransformTool
 {
 	GENERATED_BODY()
 
+	PCG_DECLARE_SUPPORTED_NODES(UPVObjectInteractionSettings)
+
 public:
 	UPVColliderTransformTool();
 

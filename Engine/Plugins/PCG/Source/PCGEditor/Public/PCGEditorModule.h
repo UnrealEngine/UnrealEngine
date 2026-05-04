@@ -96,6 +96,9 @@ protected:
 	void OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEditor);
 	void RegisterOnEditorModeChange();
 
+	/** Discovers all UPCGAssetEditorInteractiveTool subclasses and registers them. Bound to FEditorDelegates::OnEditorInitialized so all plugins are loaded first. */
+	void OnEditorInitialized(double Duration);
+
 	void OnPostEngineInit();
 	void OnPreExit();
 

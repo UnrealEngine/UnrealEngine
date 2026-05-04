@@ -97,6 +97,8 @@ class UPVSkeletonEditTool
 {
 	GENERATED_BODY()
 
+	PCG_DECLARE_SUPPORTED_NODES(UPVSkeletonEditSettings)
+
 public:
 	UPVSkeletonEditTool();
 

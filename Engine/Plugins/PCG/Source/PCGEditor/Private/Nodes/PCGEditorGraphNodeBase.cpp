@@ -24,6 +24,7 @@
 #include "PCGEditorGraph.h"
 #include "PCGEditorSettings.h"
 #include "PCGEditorStyle.h"
+#include "AssetEditorMode/PCGAssetEditorToolRegistry.h"
 #include "Schema/PCGEditorGraphSchema.h"
 
 #include "CoreGlobals.h"
@@ -567,6 +568,17 @@ void UPCGEditorGraphNodeBase::SetInspected(bool bInIsInspecting)
 
 		Settings->bIsInspecting = bInIsInspecting;
 
+		if (bWasInspectingBefore && !bInIsInspecting && Settings->IsNodeToolActive())
+		{
+			if (UPCGEditorGraph* const PCGEditorGraph = Cast<UPCGEditorGraph>(GetGraph()))
+			{
+				if (const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorGraph->GetEditor().Pin())
+				{
+					PCGEditor->OnNodeToolEnded(this);
+				}
+			}
+		}
+
 		// If we start inspecting a GPU node, we need to generate to populate inspection data. The
 		// normal workflow optimization that avoids re-executing when moving inspection flag around
 		// graph relies on all nodes storing inspection data which is efficient for CPU but not for GPU,
@@ -938,6 +950,12 @@ bool UPCGEditorGraphNodeBase::CanUserAddRemoveDynamicPins(EPCGPinDirection Direc
 	}
 
 	return false;
+}
+
+bool UPCGEditorGraphNodeBase::IsInteractiveNode() const
+{
+	const UPCGSettings* PCGSettings = GetSettings();
+	return PCGSettings && FPCGAssetEditorToolRegistry::Get().FindToolForSettings(PCGSettings->GetClass()) != nullptr;
 }
 
 bool UPCGEditorGraphNodeBase::IsSettingsDefaultValuesEnabled() const

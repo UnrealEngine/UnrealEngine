@@ -41,6 +41,8 @@
 #include "PCGEditorSettings.h"
 #include "PCGEditorStyle.h"
 #include "PCGEditorUtils.h"
+#include "AssetEditorMode/PCGAssetEditorToolRegistry.h"
+#include "AssetEditorMode/Tools/PCGAssetEditorInteractiveTool.h"
 #include "ChangeTracking/PCGActorTracker.h"
 #include "ChangeTracking/PCGComponentChangeHandler.h"
 #include "ChangeTracking/PCGLandscapeTracker.h"
@@ -113,6 +115,7 @@
 #include "HierarchyEditor/PropertyBagHierarchyViewModel.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/UObjectHash.h"
 #include "Widgets/SPCGCodeEditorTextBox.h"
 
 #define LOCTEXT_NAMESPACE "FPCGEditorModule"
@@ -148,6 +151,9 @@ void FPCGEditorModule::StartupModule()
 	FPCGEditorStyle::Register();
 	FPCGEditorCommands::Register();
 	FPCGEditorSpawnNodeCommands::Register();
+
+	FEditorDelegates::OnEditorInitialized.AddRaw(this, &FPCGEditorModule::OnEditorInitialized);
+
 	FPCGCodeEditorTextBoxCommands::Register();
 
 	UPCGEditorMode::RegisterEditorMode();
@@ -206,6 +212,8 @@ void FPCGEditorModule::ShutdownModule()
 	FPCGEditorCommands::Unregister();
 	FPCGEditorStyle::Unregister();
 
+	FPCGAssetEditorToolRegistry::TearDown();
+
 	FEdGraphUtilities::UnregisterVisualNodeFactory(GraphNodeFactory);
 
 	if (GEditor)
@@ -236,6 +244,8 @@ void FPCGEditorModule::ShutdownModule()
 	}
 
 	FEditorBuildUtils::UnregisterCustomBuildType(PCGEditorModule::PCGBuildType);
+	
+	FEditorDelegates::OnEditorInitialized.RemoveAll(this);
 
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 }
@@ -373,6 +383,29 @@ bool FPCGEditorModule::ShouldTreatViewportAsGenerationSourceInternal(const APCGW
 	}
 
 	return false;
+}
+
+void FPCGEditorModule::OnEditorInitialized(double Duration)
+{
+	TArray<UClass*> DerivedToolClasses;
+	GetDerivedClasses(UPCGAssetEditorInteractiveTool::StaticClass(), DerivedToolClasses, /*bRecursive=*/true);
+
+	FPCGAssetEditorToolRegistry& ToolRegistry = FPCGAssetEditorToolRegistry::Get();
+	for (UClass* ToolClass : DerivedToolClasses)
+	{
+		if (ToolClass->HasAnyClassFlags(CLASS_Abstract))
+		{
+			continue;
+		}
+		const UPCGAssetEditorInteractiveTool* ToolCDO = ToolClass->GetDefaultObject<UPCGAssetEditorInteractiveTool>();
+		for (UClass* SettingsClass : ToolCDO->GetSupportedSettingsClasses())
+		{
+			if (SettingsClass)
+			{
+				ToolRegistry.RegisterTool(SettingsClass, ToolClass);
+			}
+		}
+	}
 }
 
 void FPCGEditorModule::OnPostEngineInit()

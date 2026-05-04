@@ -4,6 +4,7 @@
 
 #include "Tools/PVBaseInteractiveTool.h"
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
+#include "Nodes/PVTexture2DImporterSettings.h"
 #include "Params/PVImportTexture2DParams.h"
 #include "PVTexture2DImporterTool.generated.h"
 
@@ -14,6 +15,8 @@ UCLASS()
 class UPVTexture2DImporterTool : public UPVBaseInteractiveTool, public IClickDragBehaviorTarget
 {
 	GENERATED_BODY()
+
+	PCG_DECLARE_SUPPORTED_NODES(UPVTexture2DImporterSettings)
 
 public:
 	UPVTexture2DImporterTool();
