@@ -250,6 +250,13 @@ namespace Chaos
 		CHAOSCORE_API static TRotation<FRealSingle, 3> IntegrateRotationWithAngularVelocity(const TRotation<FRealSingle, 3>& InR0, const TVector<FRealSingle, 3>& InW, const FRealSingle InDt);
 
 		/**
+		 * Return a new rotation equal to the input rotation with angular velocity W applied over time Dt.
+		 * 
+		 * Uses the more accurate exponential map calculation.
+		 */
+		CHAOSCORE_API static TRotation<FRealSingle, 3> IntegrateRotationWithAngularVelocityUsingExponentialMaps(const TRotation<FRealSingle, 3>& InR0, const TVector<FRealSingle, 3>& InW, const FRealSingle InDt);
+
+		/**
 		 * Check that two rotations are approximately equal. Assumes the quaternions are normalized and in the same hemisphere.
 		 * For small values of Epsilon, this is approximately equivalent to checking that the rotations are within 2*Epsilon
 		 * radians of each other.
@@ -467,6 +474,13 @@ namespace Chaos
 		 * Uses the relation: DQ/DT = (W * Q)/2
 		 */
 		CHAOSCORE_API static TRotation<FRealDouble, 3> IntegrateRotationWithAngularVelocity(const TRotation<FRealDouble, 3>& InR0, const TVector<FRealDouble, 3>& InW, const FRealDouble InDt);
+
+		/**
+		 * Return a new rotation equal to the input rotation with angular velocity W applied over time Dt.
+		 * 
+		 * Uses the more accurate exponential map calculation.
+		 */
+		CHAOSCORE_API static TRotation<FRealDouble, 3> IntegrateRotationWithAngularVelocityUsingExponentialMaps(const TRotation<FRealDouble, 3>& InR0, const TVector<FRealDouble, 3>& InW, const FRealDouble InDt);
 
 		/**
 		 * Check that two rotations are approximately equal. Assumes the quaternions are normalized and in the same hemisphere.
