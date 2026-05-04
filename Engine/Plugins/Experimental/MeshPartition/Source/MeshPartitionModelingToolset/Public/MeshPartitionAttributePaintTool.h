@@ -45,6 +45,8 @@ public:
 protected:
 	virtual void ExternalUpdateValues(int32 AttribIndex, const TArray<int32>& VertexIndices, const TArray<float>& NewValues) override;
 	virtual void ApplyStamp(const FBrushStampData& Stamp);
+	
+	virtual FString GetPropertyCacheIdentifier() const override;
 
 private:
 	UPROPERTY()

@@ -13,6 +13,13 @@
 
 namespace UE::MeshPartition
 {
+namespace HeightSculptToolLocals
+{
+	// For use with saving out separate defaults for inherited property sets.
+	// Not to be confused with GetPropertyCacheIdentifier() which exists so that
+	// the base class tool and this tool have separate caches.
+	static const FString PropertyCacheIdOverride = TEXT("MeshPartition::UHeightSculptTool::LocalOverride");
+}
 UMeshSurfacePointTool* UHeightSculptToolBuilder::CreateNewTool(const FToolBuilderState& SceneState) const
 {
 	MeshPartition::UHeightSculptTool* SculptTool = NewObject<MeshPartition::UHeightSculptTool>(SceneState.ToolManager);
@@ -39,18 +46,8 @@ void UHeightSculptTool::Setup()
 
 	Super::Setup();
 
-	// Symmetry does not make sense on a landscape (when height sculpt type is a plane)
-	//
-	// When height sculpt type is a sphere:
-	//  Unclear whether we want to allow symmetry support in this tool. For sculpting terrain on planets,
-	//  it probably doesn't make sense, but one could imagine wanting to use sphere height brushes in
-	//  general sculpting... At the very least, symmetry would need to default to false, which happens
-	//  to be a bit awkward here: our current support for it is done by having RestoreProperties() not
-	//  do anything on the first call with a particular property cache identifier, so that any settings
-	//  before that call change the "defaults". But since we both create the property set and restore 
-	//  in the base class, we would need to add some kind of support there to let the derived class
-	//  set up different defaults before the restore call.
-	//  For now, we'll just not use symmetry for sphere height sculpt as well.
+	// Symmetry does not make sense on a landscape. It could potentially make sense
+	// for spherical height sculpt, but for now we explicitly disable symmetry support.
 	if (SymmetryProperties)
 	{
 		SymmetryProperties->bEnableSymmetry = false;
@@ -72,10 +69,11 @@ void UHeightSculptTool::Setup()
 		ModifierTarget->ConfigurePreviewForRendering(DynamicMeshComponent);
 	}
 
-	// TODO: as with SymmetryProperties->bEnableSymmetry above, revisit how to set these properties
-	// in a way that doesn't fight with the save/restore properties features of the base tool
 	ViewProperties->MaterialMode = EMeshEditingMaterialModes::ExistingMaterial;
 	SculptProperties->bLockBoundaries = true;
+	
+	// Use PropertyCacheIdOverride to restore a separate cache for changed defaults of inherited property sets.
+	ViewProperties->RestoreProperties(this, HeightSculptToolLocals::PropertyCacheIdOverride);
 }
 
 void UHeightSculptTool::Shutdown(EToolShutdownType ShutdownType)
@@ -87,6 +85,9 @@ void UHeightSculptTool::Shutdown(EToolShutdownType ShutdownType)
 	ToolSettingsProperties = nullptr;
 
 	Super::Shutdown(ShutdownType);
+	
+	// Use PropertyCacheIdOverride to save a separate cache for changed defaults of inherited property sets.
+	ViewProperties->SaveProperties(this, HeightSculptToolLocals::PropertyCacheIdOverride);
 }
 
 
