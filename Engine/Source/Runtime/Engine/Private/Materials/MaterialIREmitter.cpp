@@ -3915,6 +3915,12 @@ FValueRef FEmitter::Cast(FValueRef Value, FType TargetType)
 		return Value.To(PushedUp);
 	}
 
+	// VirtualTexture is compatible with Texture2D.
+	if (InitializerType.Is(ETypeKind::VirtualTexture) && TargetType.Is(ETypeKind::Texture2D))
+	{
+		return Value;
+	}
+
 	FValueRef Result = FPoison::Get();
 	if (TargetType.AsPrimitive())
 	{
