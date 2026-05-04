@@ -64,9 +64,18 @@ void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExe
 	if (CameraNode->bRenderAllCameras)
 	{
 		// When using sidecar cameras, the primary one is included as one of them.
+		const TArray<UE::MovieGraph::FMinimalCameraInfo> MinimalCameraInfos = GetOwningGraph()->GetDataSourceInstance()->GetCameraInformation(InShot, true);
 		for (int32 Index = 0; Index < InShot->SidecarCameras.Num(); Index++)
 		{
-			CameraIndexes.Add(Index);
+			if (MinimalCameraInfos.IsValidIndex(Index) && MinimalCameraInfos[Index].ViewActor.IsValid())
+			{
+				CameraIndexes.Add(Index);
+			}
+			else
+			{
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Skipping unresolved sidecar camera '%ls' while setting up Movie Graph rendering for shot '%ls'.",
+					*InShot->GetCameraName(Index), *InShot->InnerName);
+			}
 		}
 	}
 	else
@@ -542,6 +551,12 @@ void UMovieGraphDefaultRenderer::GetCameraLocationsForFrame(TArray<FVector>& Out
 	TArray<UE::MovieGraph::FMinimalCameraInfo> MinimalCameraInfos = GetOwningGraph()->GetDataSourceInstance()->GetCameraInformation(InShot, bIncludeSidecar);
 	for (const UE::MovieGraph::FMinimalCameraInfo& MinimalCameraInfo : MinimalCameraInfos)
 	{
+		// Skip default placeholders for unresolved sidecar bindings; otherwise, grass streaming would include (0,0,0).
+		if (bIncludeSidecar && !MinimalCameraInfo.ViewActor.IsValid())
+		{
+			continue;
+		}
+
 		OutLocations.Add(MinimalCameraInfo.ViewInfo.Location);
 	}
 }
@@ -581,6 +596,13 @@ UE::MovieGraph::DefaultRenderer::FCameraInfo UMovieGraphDefaultRenderer::GetCame
 	TArray<UE::MovieGraph::FMinimalCameraInfo> MinimalCameraInfos = GetOwningGraph()->GetDataSourceInstance()->GetCameraInformation(GetOwningGraph()->GetActiveShotList()[GetOwningGraph()->GetCurrentShotIndex()], bRenderAllCameras);
 	if (!ensureAlways(MinimalCameraInfos.IsValidIndex(LocalArrayIndex)))
 	{
+		return CameraInfo;
+	}
+
+	if (bRenderAllCameras && !MinimalCameraInfos[LocalArrayIndex].ViewActor.IsValid())
+	{
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Unable to resolve sidecar camera '%ls' while fetching Movie Graph camera info for shot '%ls'.",
+			*CameraInfo.CameraName, *CurrentShot->InnerName);
 		return CameraInfo;
 	}
 

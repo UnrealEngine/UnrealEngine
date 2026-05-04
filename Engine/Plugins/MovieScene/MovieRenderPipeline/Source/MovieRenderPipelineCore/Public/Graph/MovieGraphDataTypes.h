@@ -310,6 +310,11 @@ public:
 	virtual void UnmuteShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot) {}
 	virtual void ExpandShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot, const int32 InLeftDeltaFrames, const int32 InLeftDeltaFramesUserPoV,
 		const int32 InRightDeltaFrames, const bool bInPrepass) {}
+
+	/**
+	 * Returns camera info for the given shot. When bIncludeSidecar is true, results must align with InShot->SidecarCameras:
+	 * return one entry per sidecar camera, leaving unresolved sidecar camera entries defaulted.
+	 */
 	virtual TArray<UE::MovieGraph::FMinimalCameraInfo> GetCameraInformation(UMoviePipelineExecutorShot* InShot, bool bIncludeSidecar) const { return TArray<UE::MovieGraph::FMinimalCameraInfo>(); }
 
 	UE_API UMovieGraphPipeline* GetOwningGraph() const;
