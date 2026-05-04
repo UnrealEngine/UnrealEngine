@@ -42,6 +42,9 @@ namespace UE::UAF
 		// Returns the generated anim node
 		const TInstancedStruct<FUAFAnimNodeData>& Get() const;
 
+		// Returns a pointer to the specified interface or nullptr if the interface is not supported by the current node data
+		void* GetInterface(FUAFAnimNodeDataInterfaceId Id);
+
 #if WITH_EDITORONLY_DATA
 		// Sets the base anim node
 		// The base will be wrapped by the list of modifiers
@@ -108,6 +111,11 @@ namespace UE::UAF
 	inline const TInstancedStruct<FUAFAnimNodeData>& FUAFAnimNodeDataEx::Get() const
 	{
 		return BakedNode;
+	}
+
+	inline void* FUAFAnimNodeDataEx::GetInterface(FUAFAnimNodeDataInterfaceId Id)
+	{
+		return BakedNode.IsValid() ? BakedNode->GetInterface(Id) : nullptr;
 	}
 
 #if WITH_EDITORONLY_DATA
