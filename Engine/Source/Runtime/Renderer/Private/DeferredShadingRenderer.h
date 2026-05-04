@@ -745,7 +745,7 @@ private:
 		const FSceneTextures& SceneTextures,
 		const FLumenSceneFrameTemporaries& FrameTemporaries,
 		FRDGTextureRef LightingChannelsTexture,
-		const FViewInfo& View,
+		FViewInfo& View,
 		FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
 		class FLumenUpsampleParameters& UpsampleParameters,
 		LumenRadianceCache::FRadianceCacheInterpolationParameters& TranslucencyVolumeRadianceCacheParameters,

@@ -11,7 +11,6 @@
 
 #define PROBE_SOURCE_MODE_NONE				0
 #define PROBE_SOURCE_MODE_RADIANCE_CACHE	1
-#define PROBE_SOURCE_MODE_FROXEL			2
 
 uint TranslucencyVolumeTracingOctahedronResolution;
 uint3 TranslucencyGIGridSize;
@@ -144,3 +143,4 @@ float MaxMeshSDFTraceDistance;
 float StepFactor;
 float VoxelTraceStartDistanceScale;
 float MaxRayIntensity;
+uint RadianceCacheClipmapBias;

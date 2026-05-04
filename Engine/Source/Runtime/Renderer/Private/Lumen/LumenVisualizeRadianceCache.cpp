@@ -215,7 +215,6 @@ LumenRadianceCache::FRadianceCacheInputs GetFinalGatherRadianceCacheInputs(const
 	}
 }
 
-extern TAutoConsoleVariable<int32> CVarLumenTranslucencyVolume;
 extern int32 GLumenVisualizeTranslucencyVolumeRadianceCache;
 
 void FDeferredShadingSceneRenderer::RenderLumenRadianceCacheVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures)

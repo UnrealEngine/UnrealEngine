@@ -1638,7 +1638,8 @@ void UpdateRadianceCaches(
 				TempAtlasSizeInProbes.X = FMath::Min(TempAtlasSizeInProbes.X, RadianceCacheInputs.ProbeAtlasResolutionInProbes.X);
 				TempAtlasSizeInProbes.Y = FMath::Min(TempAtlasSizeInProbes.Y, RadianceCacheInputs.ProbeAtlasResolutionInProbes.Y);
 
-				if (GRadianceCacheForceFullUpdate)
+				// Make sure we update everything on a full update
+				if (bResizedHistoryState || bPropagateGlobalLightingChange || GRadianceCacheForceFullUpdate)
 				{
 					TempAtlasSizeInProbes = RadianceCacheInputs.ProbeAtlasResolutionInProbes;
 				}
@@ -2747,7 +2748,7 @@ void UpdateRadianceCaches(
 				PassParameters->ProbeTraceTileAllocator = GraphBuilder.CreateSRV(ProbeTraceTileAllocator[RadianceCacheIndex], PF_R32_UINT);
 				PassParameters->ProbeAllocator = GraphBuilder.CreateSRV(ProbeAllocator[RadianceCacheIndex], PF_R32_UINT);
 				PassParameters->ProbeFreeListAllocator = GraphBuilder.CreateSRV(ProbeFreeListAllocator[RadianceCacheIndex], PF_R32_UINT);
-				PassParameters->NumProbesToTraceBudget = RadianceCacheInputs.NumProbesToTraceBudget;
+				PassParameters->NumProbesToTraceBudget = RadianceCacheParameters.RadianceCacheInputs.NumProbesToTraceBudget;
 				PassParameters->MaxNumProbes = MaxNumProbes;
 
 				auto ComputeShader = View.ShaderMap->GetShader<FRadianceCacheUpdateStatsCS>();
