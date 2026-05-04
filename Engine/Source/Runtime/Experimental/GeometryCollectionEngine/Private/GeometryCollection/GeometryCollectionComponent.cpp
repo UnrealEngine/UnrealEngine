@@ -626,6 +626,7 @@ UGeometryCollectionComponent::UGeometryCollectionComponent(const FObjectInitiali
 	, bNotifyGlobalRemovals(false)
 	, bNotifyGlobalCrumblings(false)
 	, bGlobalCrumblingEventIncludesChildren(false)
+	, bNotifyGlobalTrailings(false)
 	, bStoreVelocities(false)
 	, bShowBoneColors(false)
 	, bUpdateComponentTransformToRootBone(false)
@@ -1279,6 +1280,18 @@ void UGeometryCollectionComponent::SetNotifyGlobalCrumblings(bool bNewNotifyGlob
 		}
 		bNotifyGlobalCrumblings = bNewNotifyGlobalCrumblings;
 		bGlobalCrumblingEventIncludesChildren = bGlobalNewCrumblingEventIncludesChildren;
+	}
+}
+
+void UGeometryCollectionComponent::SetNotifyGlobalTrailings(bool bNewNotifyGlobalTrailings)
+{
+	if (bNotifyGlobalTrailings != bNewNotifyGlobalTrailings)
+	{
+		if (PhysicsProxy)
+		{
+			PhysicsProxy->SetNotifyGlobalTrailings_External(bNewNotifyGlobalTrailings);
+		}
+		bNotifyGlobalTrailings = bNewNotifyGlobalTrailings;
 	}
 }
 
@@ -2108,6 +2121,16 @@ void UGeometryCollectionComponent::RegisterForEvents()
 				Solver->EnqueueCommandImmediate([Solver]()
 					{
 						Solver->SetGenerateRemovalData(true);
+					});
+			}
+		}
+		if (bNotifyGlobalTrailings)
+		{
+			if (FPhysScene_Chaos* PhysicsScene = GetInnerChaosScene())
+			{
+				Solver->EnqueueCommandImmediate([Solver]()
+					{
+						Solver->SetGenerateTrailingData(true);
 					});
 			}
 		}
@@ -3326,7 +3349,7 @@ bool UGeometryCollectionComponent::MoveComponentImpl(const FVector& Delta, const
 	const bool bResult = Super::MoveComponentImpl(Delta, NewRotation, bSweep, Hit, MoveFlags, Teleport);
 
 #if WITH_EDITOR
-	// Make sure that custom renderer is updated _after_ any move has been applied to the full component hierachy.
+	// Make sure that custom renderer is updated _after_ any move has been applied to the full component hierarchy.
 	if (UWorld* World = GetWorld())
 	{
 		if (!World->IsGameWorld())
@@ -3970,6 +3993,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		SimulationParameters.bGenerateGlobalBreakingData = bNotifyGlobalBreaks;
 		SimulationParameters.bGenerateGlobalCollisionData = bNotifyGlobalCollisions;
 		SimulationParameters.bGenerateGlobalCrumblingData = bNotifyGlobalCrumblings;
+		SimulationParameters.bGenerateGlobalTrailingData = bNotifyGlobalTrailings;
 		SimulationParameters.bGenerateGlobalCrumblingChildrenData = bGlobalCrumblingEventIncludesChildren;
 		SimulationParameters.EnableGravity = BodyInstance.bEnableGravity;
 		SimulationParameters.GravityGroupIndex = GravityGroupIndex;

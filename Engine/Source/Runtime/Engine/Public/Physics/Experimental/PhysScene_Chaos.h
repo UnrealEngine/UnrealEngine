@@ -412,6 +412,7 @@ private:
 	ENGINE_API void HandleBreakingEvents(const Chaos::FBreakingEventData& Event);
 	ENGINE_API void HandleRemovalEvents(const Chaos::FRemovalEventData& Event);
 	ENGINE_API void HandleCrumblingEvents(const Chaos::FCrumblingEventData& Event);
+	ENGINE_API void HandleTrailingEvents(const Chaos::FTrailingEventData& Event);
 
 	/** Physics Replication manager which updates physics particles state to replicate towards networked target states */
 	TUniquePtr<IPhysicsReplication> PhysicsReplication;
@@ -517,6 +518,7 @@ private:
 	Chaos::FReal LastBreakEventDispatchTime;
 	Chaos::FReal LastRemovalEventDispatchTime;
 	Chaos::FReal LastCrumblingEventDispatchTime;
+	Chaos::FReal LastTrailingEventDispatchTime;
 	
 	class FAsyncPhysicsTickCallback* AsyncPhysicsTickCallback = nullptr;
 

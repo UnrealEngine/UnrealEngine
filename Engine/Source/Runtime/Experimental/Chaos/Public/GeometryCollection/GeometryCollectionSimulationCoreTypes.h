@@ -208,6 +208,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, bGenerateGlobalCollisionData(false)
 		, bGenerateGlobalCrumblingData(false)
 		, bGenerateGlobalCrumblingChildrenData(false)
+		, bGenerateGlobalTrailingData(false)
 		, EnableGravity(true)
 		, UseInertiaConditioning(true)
 		, UseCCD(false)
@@ -292,6 +293,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, bGenerateGlobalCollisionData(Other.bGenerateGlobalCollisionData)
 		, bGenerateGlobalCrumblingData(Other.bGenerateGlobalCrumblingData)
 		, bGenerateGlobalCrumblingChildrenData(Other.bGenerateGlobalCrumblingChildrenData)
+		, bGenerateGlobalTrailingData(Other.bGenerateGlobalTrailingData)
 		, EnableGravity(Other.EnableGravity)
 		, UseInertiaConditioning(Other.UseInertiaConditioning)
 		, UseCCD(Other.UseCCD)
@@ -409,6 +411,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bGenerateGlobalCollisionData : 1;
 	bool bGenerateGlobalCrumblingData : 1;
 	bool bGenerateGlobalCrumblingChildrenData : 1;
+	bool bGenerateGlobalTrailingData : 1;
 
 	bool EnableGravity : 1;
 	bool UseInertiaConditioning : 1;

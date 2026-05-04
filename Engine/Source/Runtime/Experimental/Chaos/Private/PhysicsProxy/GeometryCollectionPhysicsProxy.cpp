@@ -3065,10 +3065,12 @@ void FGeometryCollectionPhysicsProxy::SetNotifyGlobalBreakings_External(bool bNo
 		[this, bNotify]()
 		{
 			Parameters.bGenerateGlobalBreakingData = bNotify;
-
-			if (Chaos::FPBDRigidsSolver* Solver = GetSolver<Chaos::FPBDRigidsSolver>())
+			if (bNotify)
 			{
-				Solver->SetGenerateBreakingData(true);
+				if (Chaos::FPBDRigidsSolver* Solver = GetSolver<Chaos::FPBDRigidsSolver>())
+				{
+					Solver->SetGenerateBreakingData(true);
+				}
 			}
 		});
 }
@@ -3087,6 +3089,22 @@ void FGeometryCollectionPhysicsProxy::SetNotifyGlobalCrumblings_External(bool bN
 			Parameters.bGenerateGlobalCrumblingData = bNotify;
 			Parameters.bGenerateGlobalCrumblingChildrenData = bIncludeChildren;
 
+		});
+}
+
+void FGeometryCollectionPhysicsProxy::SetNotifyGlobalTrailings_External(bool bNotify)
+{
+	ExecuteOnPhysicsThread(*this,
+		[this, bNotify]()
+		{
+			Parameters.bGenerateGlobalTrailingData = bNotify;
+			if (bNotify)
+			{
+				if (Chaos::FPBDRigidsSolver* Solver = GetSolver<Chaos::FPBDRigidsSolver>())
+				{
+					Solver->SetGenerateTrailingData(true);
+				}
+			}
 		});
 }
 

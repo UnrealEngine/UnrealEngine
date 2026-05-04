@@ -344,7 +344,7 @@ namespace Chaos
 	/*
 	TrailingData passed from the physics solver to subsystems
 	*/
-	struct FTrailingData
+	struct FTrailingData: public FBaseEventFlag
 	{
 		FTrailingData()
 			: Location(FVec3((FReal)0.0))

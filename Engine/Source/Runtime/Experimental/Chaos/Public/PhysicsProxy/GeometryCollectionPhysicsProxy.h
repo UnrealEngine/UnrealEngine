@@ -518,6 +518,7 @@ public:
 	CHAOS_API void SetNotifyGlobalBreakings_External(bool bNotify);
 	CHAOS_API void SetNotifyGlobalRemovals_External(bool bNotify);
 	CHAOS_API void SetNotifyGlobalCrumblings_External(bool bNotify, bool bIncludeChildren);
+	CHAOS_API void SetNotifyGlobalTrailings_External(bool bNotify);	
 
 	CHAOS_API float ComputeMaterialBasedDamageThreshold_Internal(Chaos::FPBDRigidClusteredParticleHandle& ClusteredParticle) const;
 

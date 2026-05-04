@@ -221,7 +221,7 @@ namespace Chaos
 			}
 		}
 		
-		if (Proxy->GetSimParameters().bGenerateTrailingData && TrailingDataArray && ProxyCachedEventData.ProxyTrailingDataIndices)
+		if ((Proxy->GetSimParameters().bGenerateTrailingData || Proxy->GetSimParameters().bGenerateGlobalTrailingData) && TrailingDataArray && ProxyCachedEventData.ProxyTrailingDataIndices)
 		{
 			for (int32 Index : *ProxyCachedEventData.ProxyTrailingDataIndices)
 			{
@@ -394,7 +394,7 @@ namespace Chaos
 			}
 		}
 
-		if (Proxy->GetSimParameters().bGenerateTrailingData && TrailingEvents)
+		if ((Proxy->GetSimParameters().bGenerateTrailingData || Proxy->GetSimParameters().bGenerateGlobalTrailingData) && TrailingEvents)
 		{
 			const FSolverTrailingEventFilter* SolverTrailingEventFilter = Solver->GetEventFilters()->GetTrailingFilter();
 
@@ -420,6 +420,7 @@ namespace Chaos
 						CachedTrail.BoundingBox = CachedTrail.BoundingBox.TransformedAABB(ComponentToWorld);
 						CachedTrail.Mass = Particle->M();
 						CachedTrail.TransformGroupIndex = INDEX_NONE; // todo(ccaillaud) we should probably record that info in the cache : but we need to be careful that this value may change with the GC
+						CachedTrail.SetEmitterFlag(Proxy->GetSimParameters().bGenerateTrailingData, Proxy->GetSimParameters().bGenerateGlobalTrailingData);
 
 						if (!SolverTrailingEventFilter->Enabled() || SolverTrailingEventFilter->Pass(CachedTrail))
 						{
@@ -647,7 +648,7 @@ namespace Chaos
 		if (UGeometryCollectionComponent* Comp = CastChecked<UGeometryCollectionComponent>(InComponent))
 		{
 			const FTransform ActorToWorld = InRootTransform;
-			const FTransform WorldToComponent = Comp->GetComponentTransform().Inverse();
+			FTransform WorldToComponent = Comp->GetComponentTransform().Inverse();
 			FTransform ActorToComponent = ActorToWorld * WorldToComponent;
 			const FTransform CompScaleTransform = FTransform(FQuat::Identity, FVector::ZeroVector, Comp->GetComponentTransform().GetScale3D());
 			const bool bIsScaledComponent = !CompScaleTransform.GetScale3D().Equals(FVector::OneVector);
@@ -869,7 +870,7 @@ namespace Chaos
 						SolversListenedToForEvents.Add(SolverBreakingEventPair);
 					}
 				}
-				if (SimulationParameters.bGenerateTrailingData)
+				if (SimulationParameters.bGenerateTrailingData || SimulationParameters.bGenerateGlobalTrailingData)
 				{
 					const FSolverEventPair SolverTrailingEventPair{ Solver,Chaos::EEventType::Trailing};
 					if (!SolversListenedToForEvents.Contains(SolverTrailingEventPair))
@@ -911,7 +912,7 @@ namespace Chaos
 					{
 						bListenToCollisionEvents |= (OtherSimParams.bGenerateCollisionData || OtherSimParams.bGenerateGlobalCollisionData);
 						bListenToBreakingEvents |= (OtherSimParams.bGenerateBreakingData || OtherSimParams.bGenerateGlobalBreakingData);
-						bListenToTrailingEvents |= (OtherSimParams.bGenerateTrailingData);
+						bListenToTrailingEvents |= (OtherSimParams.bGenerateTrailingData || OtherSimParams.bGenerateGlobalTrailingData);
 					}
 				}
 			}

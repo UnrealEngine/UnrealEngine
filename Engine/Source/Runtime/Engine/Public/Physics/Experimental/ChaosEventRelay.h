@@ -15,6 +15,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCollisionEventSignature, const TArr
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FBreakEventSignature, const TArray<FChaosBreakEvent>&, BreakEvents);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FRemovalEventSignature, const TArray<FChaosRemovalEvent>&, RemovalEvents);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FCrumblingEventSignature, const TArray<FChaosCrumblingEvent>&, CrumblingEvents);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTrailingEventSignature, const TArray<FChaosTrailingEvent>&, TrailingEvents);
 
 
 /**
@@ -33,7 +34,7 @@ public:
 	ENGINE_API void DispatchPhysicsBreakEvents(const TArray<FChaosBreakEvent>& BreakEvents);
 	ENGINE_API void DispatchPhysicsRemovalEvents(const TArray<FChaosRemovalEvent>& RemovalEvents);
 	ENGINE_API void DispatchPhysicsCrumblingEvents(const TArray<FChaosCrumblingEvent>& CrumblingEvents);
-
+	ENGINE_API void DispatchPhysicsTrailingEvents(const TArray<FChaosTrailingEvent>& TrailingEvents);
 	
 	UPROPERTY(BlueprintAssignable, Category = "Physics Events")
 	FCollisionEventSignature OnCollisionEvent;
@@ -47,4 +48,6 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Physics Events")
 	FCrumblingEventSignature OnCrumblingEvent;
 
+	UPROPERTY(BlueprintAssignable, Category = "Physics Events")
+	FTrailingEventSignature OnTrailingEvent;
 };

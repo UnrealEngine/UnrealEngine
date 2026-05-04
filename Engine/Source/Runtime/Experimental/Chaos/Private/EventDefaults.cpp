@@ -425,6 +425,7 @@ namespace Chaos
 							{
 								FGeometryCollectionPhysicsProxy* ConcreteProxy = static_cast<FGeometryCollectionPhysicsProxy*>(TrailingData.Proxy);
 								TrailingData.TransformGroupIndex = ConcreteProxy->GetTransformGroupIndexFromHandle(ActiveParticle);
+								TrailingData.SetEmitterFlag(ConcreteProxy->GetSimParameters().bGenerateTrailingData, ConcreteProxy->GetSimParameters().bGenerateGlobalTrailingData);
 							}
 							else
 							{
@@ -434,22 +435,11 @@ namespace Chaos
 							const FSolverTrailingEventFilter* SolverTrailingEventFilter = Solver->GetEventFilters()->GetTrailingFilter();
 							if (!SolverTrailingEventFilter->Enabled() || SolverTrailingEventFilter->Pass(TrailingData))
 							{
-								int32 NewIdx = AllTrailingsDataArray.Add(FTrailingData());
-								FTrailingData& TrailingDataArrayItem = AllTrailingsDataArray[NewIdx];
-								TrailingDataArrayItem = TrailingData;
+								const int32 NewIdx = AllTrailingsDataArray.Emplace(TrailingData);
 
 								// Add to AllTrailingIndicesByPhysicsProxy
 								AllTrailingIndicesByPhysicsProxy.FindOrAdd(TrailingData.Proxy).Add(FEventManager::EncodeCollisionIndex(NewIdx, false));
-
-								// If IdxParticle is a cluster store an index for a mesh in this cluster
-#if 0
-								if (ClusterIdsArray[IdxParticle].NumChildren > 0)
-								{
-									int32 ParticleIndexMesh = GetParticleIndexMesh(ParentToChildrenMap, IdxParticle);
-									ensure(ParticleIndexMesh != INDEX_NONE);
-									TrailingDataArrayItem.ParticleIndexMesh = ParticleIndexMesh;
-								}
-#endif
+								TrailingEventData.TrailingData.bHasGlobalEvent |= (TrailingData.EmitterFlag & EventEmitterFlag::GlobalDispatcher) != 0;
 							}
 						}
 					}
