@@ -1030,6 +1030,8 @@ namespace AutomationScripts
 					foreach (CbField PackageDataField in EntryField["files"].AsArray())
 					{
 						string RelativeFilename = PackageDataField["clientpath"].AsString();
+						bool bReportFile = false;
+
 						if (RelativeFilename.EndsWith(".bin")
 							|| RelativeFilename.EndsWith(".ushaderbytecode")
 							|| RelativeFilename.EndsWith(".metallib")
@@ -1040,7 +1042,39 @@ namespace AutomationScripts
 							)
 						{
 							RelativeFilename = RelativeFilename.Replace("/{engine}/", "Engine/");
-							RelativeFilename = RelativeFilename.Replace("/{project}/", SC.ShortProjectName+"/");
+							RelativeFilename = RelativeFilename.Replace("/{project}/", SC.ShortProjectName + "/");
+							bReportFile = true;
+						}
+						else if (RelativeFilename.EndsWith(".locmeta") || RelativeFilename.EndsWith(".locres"))
+						{
+							// Record all cooked localization files.
+							// Some of the files in the zen oplog come from non-cooked locations.
+							// We currently do not have a way to distinguish them.
+							//
+							// TODO: Find out whether the file is from the cooked location by using
+							// PackageDataField["serverpath"].AsString();
+							//
+							// (See FManifestGenerator::AddSingleFile for the construction of that serverpath).
+							// That path is relative to the UnrealEngine basedir (e.g. parent of Engine folder) of the
+							// executable that ran the cooker. We don't currently know our UnrealEngine basedir. We
+							// can't use the current executing assembly basedir (Unreal.RootDirectory), because the
+							// basedir when running the cooker might have been a junction
+							// L:\build -> d:\UnrealEngineRoot. We need L:\build here to match what the cooker saw,
+							// in case the cooked output directory is under e.g. L:\CookedOutput. We should pass the
+							// UnrealEngine basedir in as a ForceCookedRootDir argument to the AutomationTool, and
+							// pass it in place of Unreal.RootDirectory in the construction of the DeploymentContext.
+							// We would then be able to use SC.LocalRoot to find the UnrealEngine basedir that was
+							// used by the cooker.
+							RelativeFilename = RelativeFilename.Replace("/{engine}/", "Engine/");
+							RelativeFilename = RelativeFilename.Replace("/{project}/", SC.ShortProjectName + "/");
+							FileReference CookedFile = FileReference.Combine(SC.PlatformCookDir, RelativeFilename);
+							if (CookedFile.IsUnderDirectory(SC.PlatformCookDir) && FileReference.Exists(CookedFile))
+							{
+								bReportFile = true;
+							}
+						}
+						if (bReportFile)
+						{
 							ZenCookedFiles.Add(new ZenCookedFile { Filename = FileReference.Combine(SC.PlatformCookDir, RelativeFilename).FullName, ChunkId = ReadChunkId(PackageDataField["data"]) });
 						}
 					}
@@ -1216,6 +1250,16 @@ namespace AutomationScripts
 
 		private static StagedFileType? GetStagingTypeForCookedFile(FileReference File)
 		{
+			// bStagingIsUsingPakFiles is only relevant to bShouldMaterializeZenFile, which we are ignoring. Arbitrarily set it to true.
+			bool bStagingIsUsingPakFiles = true;
+			return GetStagingTypeForCookedFile(File, bStagingIsUsingPakFiles, out bool bShouldMaterializeZenFile);
+		}
+
+		private static StagedFileType? GetStagingTypeForCookedFile(FileReference File, bool bStagingIsUsingPakFiles,
+			out bool bShouldMaterializeZenFile)
+		{
+			bShouldMaterializeZenFile = false;
+
 			// json files have never been staged
 			if (File.HasExtension(".json"))
 			{
@@ -1228,7 +1272,24 @@ namespace AutomationScripts
 				return null;
 			}
 
-			return StagedFileType.UFS;
+			if (File.HasExtension(".locres") || File.HasExtension(".locmeta"))
+			{
+				// Localization functions such as StageLocalizationForCookedGameFeaturePlugins currently only
+				// look on disk for the localization files. We therefore always materialize localization files.
+				// This can be changed to not materialize them if we change all of the Localization functions to look
+				// in ZenCookedFiles as well as on disk.
+				bShouldMaterializeZenFile = true;
+			}
+
+			StagedFileType Result = StagedFileType.UFS;
+			// StagedFileType.NonUFS is currently unused for cooked files, but if we ever add it then we will need this
+			// condition to materialize it for inclusion in the output staged directory as a loose file.
+			if (Result == StagedFileType.NonUFS && bStagingIsUsingPakFiles)
+			{
+				bShouldMaterializeZenFile = true;
+			}
+
+			return Result;
 		}
 
 		public static bool SetUpStagingSourceDirectories(ProjectParams Params, DeploymentContext SC)
@@ -1332,19 +1393,26 @@ namespace AutomationScripts
 
 			if (CookedFile.ChunkId != IoHash.Zero)
 			{
-				StagedFileType? CookedFileStageType = GetStagingTypeForCookedFile(CookedFileReference);
-				if (CookedFileStageType.HasValue && (CookedFileStageType.Value == StagedFileType.NonUFS) && Params.UsePak(SC.StageTargetPlatform))
+				bool bUsePak = Params.UsePak(SC.StageTargetPlatform);
+				StagedFileType? CookedFileStageType = GetStagingTypeForCookedFile(CookedFileReference, bUsePak, out bool bShouldMaterializeZenFile);
+				if (CookedFileStageType.HasValue)
 				{
-					if (!FileReference.Exists(CookedFileReference))
+					if (bShouldMaterializeZenFile)
 					{
-						Task NewTask = Task.Run( async () =>
-							{
-								InternalUtils.SafeCreateDirectory(CookedFileReference.Directory.FullName, true);
-								InternalUtils.SafeWriteAllBytes(CookedFile.Filename, await ReadChunkId(Client, SC.PackageStoreData.ZenServerStore, CookedFile.ChunkId));
-							});
-						TaskList.Add(NewTask);
+						if (!FileReference.Exists(CookedFileReference))
+						{
+							Task NewTask = Task.Run(async () =>
+								{
+									InternalUtils.SafeCreateDirectory(CookedFileReference.Directory.FullName, true);
+									InternalUtils.SafeWriteAllBytes(CookedFile.Filename, await ReadChunkId(Client, SC.PackageStoreData.ZenServerStore, CookedFile.ChunkId));
+								});
+							TaskList.Add(NewTask);
+						}
 					}
-					TemporaryNonUFSFiles.Add(CookedFile.Filename);
+					if (CookedFileStageType.Value == StagedFileType.NonUFS && bUsePak)
+					{
+						TemporaryNonUFSFiles.Add(CookedFile.Filename);
+					}
 				}
 			}
 
