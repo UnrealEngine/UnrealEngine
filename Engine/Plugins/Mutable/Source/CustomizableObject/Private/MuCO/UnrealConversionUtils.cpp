@@ -1474,9 +1474,16 @@ namespace UnrealConversionUtils
 
 		if (!SkeletalMesh)
 		{
-			return UE::Tasks::MakeCompletedTask<UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh>>();
+			return UE::Tasks::MakeCompletedTask<void>();
 		}
 		
+#if WITH_EDITOR
+		if(!ensure(!SkeletalMesh->IsCompiling()))
+		{
+			return UE::Tasks::MakeCompletedTask<void>();
+		}
+#endif
+
 		struct FMeshConversionContext
 		{
 			FSkeletalMeshLODRenderData StreamedLOD;
@@ -1489,22 +1496,6 @@ namespace UnrealConversionUtils
 
 		TSharedPtr<FMeshConversionContext> Context = MakeShared<FMeshConversionContext>();
 
-
-		UE::Tasks::FTask CompilingTask = UE::Tasks::MakeCompletedTask<void>();
-
-#if WITH_EDITOR
-		if (SkeletalMesh->IsCompiling())
-		{
-			UE::Tasks::FTaskEvent Event { UE_SOURCE_LOCATION };
-			CompilingTask = Event;
-			
-			ExecuteOnGameThread(TEXT("GetMeshAsync"), [Event, SkeletalMesh = TStrongObjectPtr(SkeletalMesh)]() mutable
-			{
-				FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh.Get() });
-				Event.Trigger();
-			});
-		}
-#endif
 
 		UE::Tasks::FTask ConversionTask = UE::Tasks::Launch(TEXT("ConversionTask"),
 			[Context, SkeletalMesh = TStrongObjectPtr(SkeletalMesh), LODIndex, SectionIndex]()
@@ -1584,8 +1575,7 @@ namespace UnrealConversionUtils
 
 					Context->Request.Reset( LOD->StreamingBulkData.CreateStreamingRequest( EAsyncIOPriorityAndFlags::AIOP_High, &RequestCallback, nullptr) );
 				}	
-			},
-			CompilingTask);
+			});
 
 		
 		UE::Tasks::FTask FinalConversionTask = UE::Tasks::Launch( TEXT("MutableRuntimeMeshConversionFinal"),
