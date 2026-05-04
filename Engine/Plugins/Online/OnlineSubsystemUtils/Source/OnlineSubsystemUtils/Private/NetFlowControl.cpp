@@ -20,6 +20,11 @@
 DEFINE_LOG_CATEGORY_STATIC(LogNetFlowControl, Log, LOG_NET_FLOW_CONTROL_MAX_LOG_LEVEL);
 #undef LOG_NET_FLOW_CONTROL_MAX_LOG_LEVEL
 
+// Flow control requires packet timestamps. The following CVars must be set:
+// - net.IpNetDriverUseReceiveThread=1
+// - net.UseRecvMulti=1
+// - net.UseRecvTimestamps=1
+
 // Flow control algorithms:
 // - None: Deliver everything that arrives, every frame. Chance of overload (hitching).
 // - TargetDuration: Aggressive, drop all packets that sat in the queue longer than the target duration (typically 33 ms). Best for maintaining good
@@ -28,8 +33,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogNetFlowControl, Log, LOG_NET_FLOW_CONTROL_MAX_LOG_
 //   throughput. CoDel is a widely deployed general purpose algorithm that's adept at managing mixed protocols including TCP.
 static TAutoConsoleVariable<FString> CVarFlowControlType(
 	TEXT("net.FlowControlType"),
-	FString("CoDel"),
-	TEXT("Flow control algorithm to use for ingress (incoming) network traffic. Supported values: \"none\", \"TargetDuration\", \"CoDel\""));
+	FString("None"),
+	TEXT("Flow control algorithm to use for ingress (incoming) network traffic. Supported values: \"None\", \"TargetDuration\", \"CoDel\""));
 
 static TAutoConsoleVariable<int32> CVarMinPacketsToDeliver(
 	TEXT("net.FlowControl.MinPacketsToDeliver"),
