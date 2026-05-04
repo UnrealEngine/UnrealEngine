@@ -256,12 +256,14 @@ static int32 ConvertTocCommandEntry(const FContext& Context)
 							Writer.BeginArray(UTF8TEXTVIEW("ChunkEntries"));
 							for (int32 Idx = 0; const FIoChunkId& ChunkId : ContainerView.ChunkIds)
 							{
-								FUtf8StringView		Filename = ContainerMeta.GetFilename(GetPackageChunkId(ChunkId), Sb);
+								FPackageId			PackageId;
+								FUtf8StringView		Filename = ContainerMeta.GetFilename(GetPackageChunkId(ChunkId, PackageId), Sb);
 								const FChunkEntry&	ChunkEntry = ContainerView.ChunkEntries[Idx++];
 								Writer.BeginObject();
 								{
 									Writer.AddString(UTF8TEXTVIEW("Filename"), Filename);
 									Writer.AddString(UTF8TEXTVIEW("ChunkId"), LexToString(ChunkId));
+									Writer.AddString(UTF8TEXTVIEW("PackageId"), LexToString(PackageId));
 									Writer.AddString(UTF8TEXTVIEW("Hash"), LexToString(ChunkEntry.Hash));
 									Writer.AddInteger(UTF8TEXTVIEW("RawSize"), ChunkEntry.RawSize);
 									Writer.AddInteger(UTF8TEXTVIEW("EncodedSize"), ChunkEntry.EncodedSize);
