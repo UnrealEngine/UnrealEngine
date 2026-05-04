@@ -965,7 +965,7 @@ static FIoStatus UploadContainerFiles(
 	}
 
 	FS3Client Client(Config, Credentials);
-	FUploadQueue UploadQueue(Client, UploadParams.Bucket, UploadParams.MaxConcurrentUploads);
+	FTransferQueue UploadQueue(Client, UploadParams.Bucket, UploadParams.MaxConcurrentUploads);
 
 	FString ChunksRelativePath = UploadParams.BucketPrefix.IsEmpty()
 		? TEXT("Chunks")

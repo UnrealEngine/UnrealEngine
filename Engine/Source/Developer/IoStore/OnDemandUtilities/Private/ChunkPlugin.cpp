@@ -215,7 +215,7 @@ public:
 private:
 	FString BucketPrefix;
 	UE::FS3Client Client;
-	FUploadQueue UploadQueue;
+	FTransferQueue UploadQueue;
 };
 
 

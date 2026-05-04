@@ -23,7 +23,7 @@ public class IoStoreOnDemandUtilities : ModuleRules
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop) &&
 			(Target.Type == TargetType.Editor || Target.Type == TargetType.Program))
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] { "S3Client", "RSA" });
+			PrivateDependencyModuleNames.AddRange(new string[] { "S3Client", "RSA", "SSL" });
 		}
 	}
 }
