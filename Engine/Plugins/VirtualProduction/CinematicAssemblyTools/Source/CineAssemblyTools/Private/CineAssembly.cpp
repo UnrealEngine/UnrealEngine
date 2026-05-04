@@ -165,26 +165,26 @@ void UCineAssembly::Initialize()
 #endif // WITH_EDITOR
 }
 
-void UCineAssembly::InitializeFromSchema(UCineAssemblySchema* InSchema)
+void UCineAssembly::InitializeFromSchema(UCineAssemblySchema* InSchema, bool bDuplicateMovieScene)
 {
 	TSet<const UCineAssemblySchema*> SchemaAncestors;
-	InitializeFromSchemaInternal(InSchema, SchemaAncestors);
+	InitializeFromSchemaInternal(InSchema, SchemaAncestors, bDuplicateMovieScene);
 }
 
-void UCineAssembly::InitializeFromSchemaInternal(UCineAssemblySchema* InSchema, TSet<const UCineAssemblySchema*>& SchemaAncestors)
+void UCineAssembly::InitializeFromSchemaInternal(UCineAssemblySchema* InSchema, TSet<const UCineAssemblySchema*>& SchemaAncestors, bool bDuplicateMovieScene)
 {
 	ChangeSchema(InSchema);
 
 	if (InSchema)
 	{
 		SchemaAncestors.Add(InSchema);
-		InitializeFromTemplate(InSchema->TemplateSequence);
-		ConvertSubAssemblyTracks(SchemaAncestors);
+		InitializeFromTemplate(InSchema->TemplateSequence, bDuplicateMovieScene);
+		ConvertSubAssemblyTracksInternal(SchemaAncestors);
 		SchemaAncestors.Remove(InSchema);
 	}
 }
 
-void UCineAssembly::InitializeFromTemplate(ULevelSequence* Template)
+void UCineAssembly::InitializeFromTemplate(ULevelSequence* Template, bool bDuplicateMovieScene)
 {
 	if (!MovieScene)
 	{
@@ -202,6 +202,11 @@ void UCineAssembly::InitializeFromTemplate(ULevelSequence* Template)
 		DefaultFolderNames = TemplateAssembly->DefaultFolderNames;
 		AssociatedAssets = TemplateAssembly->AssociatedAssets;
 		MetadataLinks = TemplateAssembly->MetadataLinks;
+	}
+
+	if (!bDuplicateMovieScene)
+	{
+		return;
 	}
 
 	if (UMovieScene* TemplateMovieScene = Template->GetMovieScene())
@@ -534,7 +539,18 @@ void UCineAssembly::DuplicateManagedSubAssemblies()
 #endif // WITH_EDITOR
 }
 
-void UCineAssembly::ConvertSubAssemblyTracks(TSet<const UCineAssemblySchema*>& SchemaAncestors)
+void UCineAssembly::ConvertSubAssemblyTracks()
+{
+	TSet<const UCineAssemblySchema*> SchemaAncestors;
+	if (BaseSchema)
+	{
+		SchemaAncestors.Add(BaseSchema);
+	}
+	ConvertSubAssemblyTracksInternal(SchemaAncestors);
+	RenameSubAssemblies();
+}
+
+void UCineAssembly::ConvertSubAssemblyTracksInternal(TSet<const UCineAssemblySchema*>& SchemaAncestors)
 {
 	// Replace any SubAssemblyTracks we find with either a MovieSceneSubTrack or MovieSceneCinematicShotTrack, depending on the TrackType
 	while (UMovieSceneSubAssemblyTrack* SubAssemblyTrack = MovieScene->FindTrack<UMovieSceneSubAssemblyTrack>())
@@ -611,6 +627,37 @@ void UCineAssembly::ConvertSubAssemblyTracks(TSet<const UCineAssemblySchema*>& S
 	}
 }
 
+void UCineAssembly::RenameSubAssemblies()
+{
+	for (UMovieSceneSubSection* SubSection : SubAssemblies)
+	{
+		UCineAssembly* SubAssembly = SubSection ? Cast<UCineAssembly>(SubSection->GetSequence()) : nullptr;
+		if (!SubAssembly || SubAssembly->Label.IsNone())
+		{
+			continue;
+		}
+
+		FString DesiredName = SubAssembly->Label.ToString();
+
+		// Only prefix the SubAssembly name if the parent has a meaningful semantic name
+		const bool bUseParentPrefix = !Label.IsNone();
+		if (bUseParentPrefix)
+		{
+			DesiredName = this->GetName() + TEXT("_") + DesiredName;
+		}
+
+		FName TargetName(*DesiredName);
+		if (StaticFindObject(nullptr, GetTransientPackage(), *DesiredName))
+		{
+			TargetName = MakeUniqueObjectName(GetTransientPackage(), nullptr, TargetName);
+		}
+
+		SubAssembly->Rename(*TargetName.ToString(), GetTransientPackage(), REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
+
+		// Recursively rename any SubAssemblies of this SubAssembly
+		SubAssembly->RenameSubAssemblies();
+	}
+}
 
 #if WITH_EDITOR
 void UCineAssembly::CreateSubFolders()
