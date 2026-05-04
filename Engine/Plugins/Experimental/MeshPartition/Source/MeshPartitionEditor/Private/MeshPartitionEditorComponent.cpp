@@ -252,12 +252,22 @@ void UMeshPartitionEditorComponent::PostRegisterMegaMeshComponents()
 		World->PersistentLevel->OnLoadedActorAddedToLevelPostEvent.AddUObject(this, &UMeshPartitionEditorComponent::OnLoadedActorAddedToLevel);
 		World->PersistentLevel->OnLoadedActorRemovedFromLevelEvent.AddUObject(this, &UMeshPartitionEditorComponent::OnLoadedActorRemovedFromLevel);
 	}
-
-	InteractiveSection = World->SpawnActor<MeshPartition::AInteractiveSection>(MeshPartition::AInteractiveSection::StaticClass());
+	// Auto-managed by the pipeline; transient so transactions never capture it.
+	FActorSpawnParameters InteractiveSectionParams;
+	InteractiveSectionParams.ObjectFlags = RF_Transient;
+	InteractiveSection = World->SpawnActor<MeshPartition::AInteractiveSection>(MeshPartition::AInteractiveSection::StaticClass(), InteractiveSectionParams);
 
 	constexpr bool bIsHidden = true;
 	InteractiveSection->SetParent(Cast<AMeshPartition>(GetOwner()));
 	InteractiveSection->SetIsTemporarilyHiddenInEditor(bIsHidden);
+
+	// Forces modifier rediscovery on the next Update (e.g. when this register comes from undoing a delete).
+	bPendingModifierListChange = true;
+
+	// Queue a rebuild on every register. PostUnregister always tears the previews down, and not
+	// every register path naturally re-queues a build (e.g. transform undo/redo). Coalesces with
+	// any natural triggers via PendingChangedBounds, so it doesn't add extra build work.
+	ForceRebuildAllSections(MeshPartition::EChangeType::StateChange);
 
 	if (IConsoleVariable* ConsoleVariable = CVarMegaMeshEnablePreviewSimplification.AsVariable())
 	{
@@ -274,12 +284,25 @@ void UMeshPartitionEditorComponent::PostUnregisterMegaMeshComponents()
 
 	UWorld* World = GetWorld();
 
+	// Always tear down sub-actors here. This wastes work for unregisters that pair with a re-register
+	// (e.g. transform undo/redo), but the self-heal in Update() rebuilds in those cases, and trying
+	// to filter only destroy-driven unregisters is unreliable.
 	if (ensure(World != nullptr))
 	{
 		if (InteractiveSection != nullptr)
 		{
 			World->DestroyActor(InteractiveSection);
 			InteractiveSection = nullptr;
+		}
+
+		// Pass a copy: DestroyPreviewSections mutates PreviewSections as it iterates the input.
+		TArray<TObjectPtr<MeshPartition::APreviewSection>> PreviewSectionsCopy = PreviewSections;
+		DestroyPreviewSections(PreviewSectionsCopy);
+
+		if (!ensureMsgf(InteractivePreviewSections.IsEmpty(), TEXT("Clearing PreviewSections failed to clear InteractivePreviewSections, which should be a subset")))
+		{
+			TArray<TObjectPtr<MeshPartition::APreviewSection>> InteractivePreviewSectionsCopy = InteractivePreviewSections;
+			DestroyPreviewSections(InteractivePreviewSectionsCopy);
 		}
 
 		if (World->PersistentLevel)
@@ -1634,9 +1657,13 @@ void UMeshPartitionEditorComponent::FinalizeAsyncTasks(const bool bInCompleteAll
 			}
 		}
 		
-		for (MeshPartition::APreviewSection* PreviewSection : ProcessedPreviewSections)
+		// Cancelled contexts may reference modifiers that have already been destroyed -- skip post-processing.
+		if (!PreviewSectionTransformerContext->bWasCancelled)
 		{
-			PostProcessSection(PreviewSection, PreviewSection->GetModifiers());
+			for (MeshPartition::APreviewSection* PreviewSection : ProcessedPreviewSections)
+			{
+				PostProcessSection(PreviewSection, PreviewSection->GetModifiers());
+			}
 		}
 
 		Iterator.RemoveCurrentSwap();
@@ -1717,7 +1744,10 @@ void UMeshPartitionEditorComponent::FinalizePreviewSectionBuilds()
 
 			TSharedPtr<const MeshPartition::FMeshData> ProcessedMesh = TaskHandle.GetTask()->GetMesh();
 
-			MeshPartition::APreviewSection* PreviewSection = World->SpawnActor<MeshPartition::APreviewSection>(MeshPartition::APreviewSection::StaticClass(), TaskHandle.GetTask()->GetTransform());
+			// Transient: managed entirely by the pipeline, never serialized.
+			FActorSpawnParameters PreviewSectionSpawnParams;
+			PreviewSectionSpawnParams.ObjectFlags = RF_Transient;
+			MeshPartition::APreviewSection* PreviewSection = World->SpawnActor<MeshPartition::APreviewSection>(MeshPartition::APreviewSection::StaticClass(), TaskHandle.GetTask()->GetTransform(), PreviewSectionSpawnParams);
 
 			TSharedPtr<const MeshPartition::FSectionChannels> SectionChannel = TaskHandle.GetTask()->GetSectionChannels();
 
