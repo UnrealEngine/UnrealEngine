@@ -1735,7 +1735,7 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 	}
 }
 
-void FSkinningSceneExtension::FUpdater::PreGPUSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime& CurrentTime)
+void FSkinningSceneExtension::FUpdater::PreGPUSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime)
 {
 	if (!SceneData->IsEnabled())
 	{
@@ -1842,7 +1842,10 @@ void FSkinningSceneExtension::FUpdater::PreGPUSceneUpdate(FRDGBuilder& GraphBuil
 		);
 	}
 
-	SceneData->PerformSkinning(Parameters, GraphBuilder, CurrentTime);
+	if (CurrentTime)
+	{
+		SceneData->PerformSkinning(Parameters, GraphBuilder, *CurrentTime);
+	}
 }
 
 void FSkinningSceneExtension::FUpdater::ResolveAttachments(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params)

@@ -38,7 +38,7 @@ public:
 		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
 		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
 
-		void PreGPUSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime& CurrentTime);
+		void PreGPUSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime);
 
 		void ResolveAttachments(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params);
 
