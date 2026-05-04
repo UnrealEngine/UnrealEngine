@@ -435,11 +435,19 @@ class FNameEntryPrinter:
 
 	def to_string(self):
 		header = self.Value['Header']
-		len = int(header['Len'].cast(gdb.lookup_type('uint16')))
-		if len == 0:
-			base_entry  = lookup_fname_entry(int(self.Value['NumberedName']['Id']['Value']))
-			number = self.Value['NumberedName']['Number']
-			return get_fname_string(base_entry, number)
+		name_len = int(header['Len'].cast(gdb.lookup_type('uint16')))
+		if name_len == 0:
+			# Numbered entry: NumberedName.Id and NumberedName.Number are declared as
+			# uint8[] byte arrays, so reinterpret-cast the address to the typed pointer
+			# (matches FNameEntry::GetNumberedName() and the natvis visualizer).
+			numbered = self.Value['NumberedName']
+			id_value = int(numbered['Id'].address
+				.cast(gdb.lookup_type('FNameEntryId').pointer())
+				.dereference()['Value'])
+			number = int(numbered['Number'].address
+				.cast(gdb.lookup_type('uint32').pointer())
+				.dereference())
+			return get_fname_string(lookup_fname_entry(id_value), number)
 		else:
 			return get_fname_string(self.Value, 0)
 
