@@ -761,18 +761,21 @@ function computeTargetsImpl(
 		const targetBranch = edgeTargetBranch(initialEdge)
 		const furtherEdgeBranches = furtherEdges.map(edgeTargetBranch)
 		for (const skipTarget of skipTargets) {
-			if (furtherEdgeBranches.indexOf(skipTarget) < 0
-				&&
+			// If the skip target is reachable via force-flow from any branch on
+			// this integration path, add it to the onward edges explicitly so the
+			// skip is honored. Otherwise force-flow would push the integration
+			// through to the skip target without the user's -Branch directive
+			// being applied.
+			const forcingBranches = [...furtherEdgeBranches, targetBranch]
+				.filter(b => (b.forcedDownstream || [])
+					.map(name => branchGraph.getBranch(name))
+					.indexOf(skipTarget) >= 0)
 
-			// make sure skipTarget is present directly if reachable
-				[...furtherEdgeBranches, targetBranch]
-					.map(b => b.forcedDownstream)
-					.filter(ds => (ds || []).map(b => branchGraph.getBranch(b)).indexOf(skipTarget) >= 0)
-					.length > 0
-				) {
-
+			if (furtherEdgeBranches.indexOf(skipTarget) < 0 && forcingBranches.length > 0) {
 				logger.info(`adding skip of ${skipTarget.name} to onward integrations for ` +
-					`${initialEdge.source.debugName}->${initialEdge.target.debugName} due to ... todo`)
+					`${initialEdge.source.debugName}->${initialEdge.target.debugName} ` +
+					`because ${skipTarget.name} is in the forced-downstream of ` +
+					forcingBranches.map(b => b.name).join(', '))
 				furtherEdgeBranches.push(skipTarget)
 			}
 		}
