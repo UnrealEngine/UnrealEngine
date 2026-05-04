@@ -754,9 +754,24 @@ namespace uba
 	void InitMemory()
 	{
 		#if UBA_USE_MIMALLOC
+
+	#if MI_MALLOC_VERSION < 30000
+		// 2.x: original behavior, purge_delay only.
 		mi_option_set(mi_option_purge_delay, 100);
-		//mi_option_set(mi_option_eager_commit, 1);
-		//mi_option_set(mi_option_purge_decommits, 0);
+	#else
+		// 3.x rewrote the allocator (segment → arena). Arenas reserve 1 GiB chunks
+		// and only release on process exit (see arena.c:1347 — destroy_on_exit only).
+		// On a 50K-process chromium build with mixed long-lived state + transient
+		// per-edge allocs the defaults pile up to 25+ GB peak; the overrides below
+		// bring it back to ~10 GB (matching 2.1.2).
+		mi_option_set(mi_option_purge_delay, 100);              // 3.x default 1000 ms
+		mi_option_set(mi_option_purge_decommits, 1);            // explicit decommit (default already 1)
+		mi_option_set(mi_option_disallow_arena_alloc, 1);       // bypass arenas — go straight to OS
+		mi_option_set(mi_option_page_full_retain, 0);           // default 2: free pages kept per size class
+		mi_option_set(mi_option_page_max_reclaim, 0);           // default -1 (unlimited): per-theap retention
+		mi_option_set(mi_option_page_cross_thread_max_reclaim, 0); // default 16/32: cross-thread retention
+	#endif
+
 		OodleCore_Plugins_SetAllocators(Oodle_MallocAligned, Oodle_Free);
 		#if !PLATFORM_WINDOWS
 		mi_register_error(uba_mimalloc_error, nullptr);
