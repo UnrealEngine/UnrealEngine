@@ -120,6 +120,9 @@ public:
 	USkeletalMesh* GetSkeletalMesh() const;
 
 	const UE::Geometry::FGroupTopology& GetGroupTopology();
+
+	// Lazily rebuilds when base geometry changes; pointer is invalidated by such edits.
+	const UE::Geometry::FMeshPlanarSymmetry* GetBaseMeshSymmetry();
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRequestingVisibilityChange, bool);
 	FOnRequestingVisibilityChange& GetOnRequestingVisibilityChange() {return OnRequestingVisibilityChangeDelegate;}

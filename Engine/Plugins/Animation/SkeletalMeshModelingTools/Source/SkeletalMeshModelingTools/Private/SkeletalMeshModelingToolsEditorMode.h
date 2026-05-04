@@ -111,6 +111,7 @@ public:
 	// virtual bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	// virtual bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	virtual bool InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale) override;
+	virtual bool InputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event) override;
 	virtual void DrawHUD(FEditorViewportClient* ViewportClient, FViewport* Viewport, const FSceneView* View, FCanvas* Canvas) override;
 	virtual bool AllowWidgetMove() override;
 	virtual bool ShouldDrawWidget() const override;
@@ -283,6 +284,11 @@ private:
 		TFunction<const UE::IInteractiveToolCommandsInterface&()>& OutGetter) const;
 	// Used to unbind extension tool commands
 	TFunction<const UE::IInteractiveToolCommandsInterface& ()> ExtensionToolCommandsGetter;
+
+	// Tool-only command list: holds the bindings BindCommandsForCurrentTool produces, with no
+	// relation to the toolkit list. Chord dispatch on this list sees only the active tool's
+	// contexts and cannot be short-circuited by a disabled mode command sharing a chord.
+	TSharedPtr<FUICommandList> ActiveToolCommandList;
 
 	FSimpleMulticastDelegate OnInitializedDelegate;
 	FSimpleMulticastDelegate OnMorphTargetDataChangedDelegate;

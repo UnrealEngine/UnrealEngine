@@ -47,6 +47,14 @@ public:
 	virtual const TArray<FTransform>& GetComponentSpaceBoneTransforms();
 	virtual void ToggleBoneManipulation(bool bEnable);
 
+	// Mirrors the editing morph target's deltas across the base-mesh symmetry plane in place,
+	// emits a single undoable change, and queues a sculpt-mesh refresh on the next tick.
+	// No-op while a stroke is in progress, no editing morph is selected, or no base-mesh symmetry is available.
+	void MirrorEditingMorphTarget();
+
+	// True when MirrorEditingMorphTarget would actually do something.
+	bool CanMirrorEditingMorphTarget() const;
+
 
 	// UMeshSculptToolBase overrides
 	virtual void InitializeSculptMeshComponent(UBaseDynamicMeshComponent* Component, AActor* Actor) override;
@@ -59,6 +67,9 @@ public:
 	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 	virtual void OnBeginStroke(const FRay& WorldRay) override;
 	virtual void OnEndStroke() override;
+
+	// UInteractiveTool overrides
+	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
 	// ISkeletalMeshGeometryIsolationAwareTool
 	virtual bool IsInputIsolationValidOnOutput() const override;

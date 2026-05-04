@@ -40,6 +40,7 @@ public class SkeletalMeshMorphTargetEditingTools : ModuleRules
 			{
 				"CoreUObject",
 				"Engine",
+				"InputCore",
 				"Slate",
 				"SlateCore", 
 				"ModelingComponents", 

@@ -142,6 +142,8 @@ public:
 	void  GenerateFlippedMorphTargets(const TArray<TPair<FName, FName>>& InPairs);
 
 	void HandleGeometryUpdate(const UE::Geometry::FDynamicMesh3& InMesh, FName MorphTargetName);
+
+	const UE::Geometry::FMeshPlanarSymmetry* GetBaseMeshSymmetry();
 	
 	URefSkeletonPoser* GetSkeletonPoser() const;
 

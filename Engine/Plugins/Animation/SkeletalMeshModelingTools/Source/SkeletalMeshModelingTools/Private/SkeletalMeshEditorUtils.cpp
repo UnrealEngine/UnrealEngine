@@ -140,6 +140,16 @@ void USkeletalMeshEditorContextObject::NotifyMorphTargetEdited()
 	return EditorMode->GetCurrentEditingCache()->HandleMorphTargetEdited( EditorMode->GetEditingMorphTarget() );
 }
 
+const UE::Geometry::FMeshPlanarSymmetry* USkeletalMeshEditorContextObject::GetBaseMeshSymmetry()
+{
+	if (!EditorMode.IsValid())
+	{
+		return nullptr;
+	}
+	USkeletalMeshEditingCache* Cache = EditorMode->GetCurrentEditingCache();
+	return Cache ? Cache->GetBaseMeshSymmetry() : nullptr;
+}
+
 const TArray<int32>& USkeletalMeshEditorContextObject::GetIsolatedTriangles() const
 {
 	return EditorMode->GetCurrentEditingCache()->GetSavedIsolationTriangles();

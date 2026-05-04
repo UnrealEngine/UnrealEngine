@@ -7,6 +7,8 @@
 #include "SkeletalMeshAttributes.h"
 #include "Components/BaseDynamicMeshComponent.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "Parameterization/MeshPlanarSymmetry.h"
 #include "Async/ParallelFor.h"
 
 void SkeletalMeshToolsHelper::GetUnposedMesh(
@@ -271,3 +273,130 @@ void SkeletalMeshToolsHelper::FPoseChangeDetector::CheckPose(const TArray<FTrans
 }
 
 SkeletalMeshToolsHelper::FPoseChangeDetector::FNotifier& SkeletalMeshToolsHelper::FPoseChangeDetector::GetNotifier() { return Notifier; }
+
+
+FString SkeletalMeshToolsHelper::FMeshMorphTargetChange::ToString() const
+{
+	return TEXT("Edited Morph Target");
+}
+
+void SkeletalMeshToolsHelper::FMeshMorphTargetChange::ApplyChangeToMesh(UE::Geometry::FDynamicMesh3* Mesh, bool bRevert) const
+{
+	using namespace UE::Geometry;
+
+	FDynamicMeshMorphTargetAttribute* MorphTargetAttribute = Mesh->Attributes()->GetMorphTargetAttribute(MorphTargetName);
+	if (!MorphTargetAttribute)
+	{
+		return;
+	}
+
+	const TArray<FVector>& Deltas = bRevert ? OldDeltas : NewDeltas;
+	ParallelFor(Vertices.Num(), [&](int32 Index)
+	{
+		MorphTargetAttribute->SetValue(Vertices[Index], Deltas[Index]);
+	});
+}
+
+
+namespace SkeletalMeshToolsHelper::Private
+{
+	static void SnapshotMorphDeltas(
+		const UE::Geometry::FDynamicMesh3& Mesh,
+		const UE::Geometry::FDynamicMeshMorphTargetAttribute& Attr,
+		TArray<FVector>& OutDeltas)
+	{
+		OutDeltas.SetNumUninitialized(Mesh.MaxVertexID());
+		ParallelFor(Mesh.MaxVertexID(), [&](int32 VID)
+		{
+			if (Mesh.IsVertex(VID))
+			{
+				Attr.GetValue(VID, OutDeltas[VID]);
+			}
+		});
+	}
+
+	// Diffs the post-edit attribute against the pre-edit snapshot to fill OutChange. Lets the
+	// per-vertex algorithms above stay verbatim instead of having to capture before/after inline.
+	static void CollectChangedDeltas(
+		const UE::Geometry::FDynamicMesh3& Mesh,
+		const UE::Geometry::FDynamicMeshMorphTargetAttribute& Attr,
+		const TArray<FVector>& OldDeltas,
+		FName MorphTargetName,
+		SkeletalMeshToolsHelper::FMeshMorphTargetChange& OutChange)
+	{
+		OutChange.MorphTargetName = MorphTargetName;
+
+		for (int32 VID : Mesh.VertexIndicesItr())
+		{
+			FVector NewDelta;
+			Attr.GetValue(VID, NewDelta);
+			if (!NewDelta.Equals(OldDeltas[VID]))
+			{
+				OutChange.Vertices.Add(VID);
+				OutChange.OldDeltas.Add(OldDeltas[VID]);
+				OutChange.NewDeltas.Add(NewDelta);
+			}
+		}
+	}
+}
+
+void SkeletalMeshToolsHelper::MirrorMorphTargetOnMesh(
+	UE::Geometry::FDynamicMesh3& Mesh,
+	FName MorphTargetName,
+	const UE::Geometry::FMeshPlanarSymmetry& Symmetry,
+	FMeshMorphTargetChange* OutDeltaChange)
+{
+	using namespace UE::Geometry;
+
+	FDynamicMeshMorphTargetAttribute* SourceMorphTargetAttribute = Mesh.Attributes()->GetMorphTargetAttribute(MorphTargetName);
+	if (!SourceMorphTargetAttribute)
+	{
+		return;
+	}
+
+	TArray<FVector> OldDeltas;
+	if (OutDeltaChange)
+	{
+		Private::SnapshotMorphDeltas(Mesh, *SourceMorphTargetAttribute, OldDeltas);
+	}
+
+	ParallelFor(Mesh.MaxVertexID(), [&](int32 VertID)
+	{
+		if (!Mesh.IsVertex(VertID))
+		{
+			return;
+		}
+
+		FVector Position = Mesh.GetVertex(VertID);
+
+		FVector Delta;
+		SourceMorphTargetAttribute->GetValue(VertID, Delta);
+
+		constexpr bool bForceSameSizeWithGaps = true;
+		TArray<int32> MirroredVertID;
+		Symmetry.GetMirrorVertexROI({VertID}, MirroredVertID, bForceSameSizeWithGaps);
+
+		// INDEX_NONE means either an on-plane vert or an unmatched vert with no mirror pair.
+		// On-plane gets its delta snapped to the plane; unmatched is left alone (the snap is a no-op).
+		if (MirroredVertID[0] == INDEX_NONE)
+		{
+			TArray<FVector> ConstrainedPosition;
+			ConstrainedPosition.Add(Position + Delta);
+			Symmetry.ApplySymmetryPlaneConstraints({VertID}, ConstrainedPosition);
+
+			Delta = ConstrainedPosition[0] - Position;
+			SourceMorphTargetAttribute->SetValue(VertID, Delta);
+		}
+		else if (Position.X >= 0)
+		{
+			// Source side: write the reflected delta to the mirror vertex.
+			FVector MirroredDelta = Symmetry.GetMirroredAxis(Delta);
+			SourceMorphTargetAttribute->SetValue(MirroredVertID[0], MirroredDelta);
+		}
+	});
+
+	if (OutDeltaChange)
+	{
+		Private::CollectChangedDeltas(Mesh, *SourceMorphTargetAttribute, OldDeltas, MorphTargetName, *OutDeltaChange);
+	}
+}
