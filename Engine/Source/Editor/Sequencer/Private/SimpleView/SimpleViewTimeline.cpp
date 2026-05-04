@@ -120,10 +120,10 @@ void FSimpleViewTimeline::BindSimpleViewCommands()
 
 	CommandList->MapAction(SimpleViewEditorCommands.ScaleKeyMultiply
 		, FExecuteAction::CreateSP(this, &FSimpleViewTimeline::ScaleKeyMultiply)
-		, FCanExecuteAction::CreateSP(this, &FSimpleViewTimeline::HasSequencerKeySelection));
+		, FCanExecuteAction::CreateSP(this, &FSimpleViewTimeline::HasKeySelection));
 	CommandList->MapAction(SimpleViewEditorCommands.ScaleKeyDivide
 		, FExecuteAction::CreateSP(this, &FSimpleViewTimeline::ScaleKeyDivide)
-		, FCanExecuteAction::CreateSP(this, &FSimpleViewTimeline::HasSequencerKeySelection));
+		, FCanExecuteAction::CreateSP(this, &FSimpleViewTimeline::HasKeySelection));
 }
 
 void FSimpleViewTimeline::UnbindSimpleViewCommands()
@@ -276,16 +276,15 @@ void FSimpleViewTimeline::ToggleToolbarVisible()
 	}
 }
 
-bool FSimpleViewTimeline::HasSequencerKeySelection() const
+bool FSimpleViewTimeline::HasKeySelection() const
 {
-	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
-	return Sequencer.IsValid() && Sequencer->GetSelection().KeySelection.Num() > 0;
+	return GetKeySelection().HasAnySelectedKeys();
 }
 
 void FSimpleViewTimeline::TranslateKeyLeft()
 {
 	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
-	if (!Sequencer.IsValid())
+	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
 	{
 		return;
 	}
@@ -303,7 +302,7 @@ void FSimpleViewTimeline::TranslateKeyLeft()
 void FSimpleViewTimeline::TranslateKeyRight()
 {
 	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
-	if (!Sequencer.IsValid())
+	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
 	{
 		return;
 	}
@@ -321,28 +320,30 @@ void FSimpleViewTimeline::TranslateKeyRight()
 void FSimpleViewTimeline::ScaleKeyDivide()
 {
 	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
-	if (!Sequencer.IsValid() || Sequencer->GetSelection().KeySelection.Num() == 0)
+	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
 	{
 		return;
 	}
 
 	if (KeyScaleFactor != 0.f && KeyScaleFactor != 1.f)
 	{
-		Sequencer->TransformSelection(0, 1.f / KeyScaleFactor);
+		KeyHelperUtils::TransformSelectedOrRelativeKeys(*Sequencer
+			, GetChannelModels(), KeySelection.GetSelectedKeys(), 0, 1.f / KeyScaleFactor);
 	}
 }
 
 void FSimpleViewTimeline::ScaleKeyMultiply()
 {
 	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
-	if (!Sequencer.IsValid() || Sequencer->GetSelection().KeySelection.Num() == 0)
+	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
 	{
 		return;
 	}
 
 	if (KeyScaleFactor != 0.f && KeyScaleFactor != 1.f)
 	{
-		Sequencer->TransformSelection(0, KeyScaleFactor);
+		KeyHelperUtils::TransformSelectedOrRelativeKeys(*Sequencer
+			, GetChannelModels(), KeySelection.GetSelectedKeys(), 0, KeyScaleFactor);
 	}
 }
 

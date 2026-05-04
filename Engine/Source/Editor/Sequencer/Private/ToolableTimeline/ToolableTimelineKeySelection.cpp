@@ -205,17 +205,32 @@ void FToolableTimelineKeySelection::HandleCurveEditorKeySelectionChanged()
 
 	TGuardValue<bool> Guard(bSyncDisabled, true);
 
-	const TSet<FSequencerSelectedKey> NewSelectedKeys = BuildSelectedKeysFromCurveEditor();
-
-	if (AreSelectedKeySetsEqual(NewSelectedKeys, SelectedKeys))
+	if (!ApplySelectedKeysFromCurveEditor(BuildSelectedKeysFromCurveEditor()))
 	{
 		return;
 	}
 
-	SelectedKeys = NewSelectedKeys;
-
-	ResetHoveredKeysAndSelectionPreview();
 	SyncKeySelectionToSequencer();
+}
+
+bool FToolableTimelineKeySelection::ApplySelectedKeysFromCurveEditor(const TSet<FSequencerSelectedKey>& InSelectedKeys)
+{
+	const bool bSelectedChanged = !AreSelectedKeySetsEqual(SelectedKeys, InSelectedKeys);
+	const bool bHoveredChanged = !HoveredKeys.IsEmpty();
+	const bool bPreviewChanged = !SelectionPreview.IsEmpty();
+
+	if (!bSelectedChanged && !bHoveredChanged && !bPreviewChanged)
+	{
+		return false;
+	}
+
+	SelectedKeys = InSelectedKeys;
+	HoveredKeys.Reset();
+	SelectionPreview.Reset();
+
+	Timeline.GetTimeSliderController()->InvalidateKeyRendererCache();
+
+	return true;
 }
 
 TSet<FSequencerSelectedKey> FToolableTimelineKeySelection::BuildSelectedKeysFromSequencer() const
@@ -631,6 +646,17 @@ bool FToolableTimelineKeySelection::SelectKeysUnderMouse(const FMouseInputData& 
 	TimeSliderController->GetKeysUnderMouse(InMouseInput, InMouseInput.PointerEvent.GetScreenSpacePosition(), KeysUnderMouse);
 
 	return SelectKeys(KeysUnderMouse, bInAddToSelection);
+}
+
+bool FToolableTimelineKeySelection::RefreshSelectedKeysFromCurveEditor()
+{
+	if (!IsSimpleView())
+	{
+		return false;
+	}
+
+	const TSet<FSequencerSelectedKey> CurveEditorSelectedKeys = BuildSelectedKeysFromCurveEditor();
+	return ApplySelectedKeysFromCurveEditor(CurveEditorSelectedKeys);
 }
 
 void FToolableTimelineKeySelection::SyncKeySelectionToSequencer()

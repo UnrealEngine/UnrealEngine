@@ -365,7 +365,12 @@ void FToolableTimeline::UnbindCommands()
 
 void FToolableTimeline::RecacheChannelModels()
 {
-	KeySelection.ClearSelectedAndHoveredKeys();
+	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
+	const bool bRestoreSimpleViewSelection = Sequencer.IsValid()
+		&& Sequencer->IsSimpleView()
+		&& KeySelection.HasAnySelectedKeys();
+
+	KeySelection.ClearSelectedAndHoveredKeys(/*bInSync=*/!bRestoreSimpleViewSelection);
 
 	const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = TimeSliderController->GetActiveTool();
 	const bool bKeepActiveTool = ActiveTool.IsValid()
@@ -384,6 +389,11 @@ void FToolableTimeline::RecacheChannelModels()
 	const TSet<TWeakViewModelPtr<FChannelModel>>& WeakChannelModels = ChannelCache->GetChannelModels();
 
 	TimeSliderController->ReinitializeKeyRenderer(WeakChannelModels);
+
+	if (bRestoreSimpleViewSelection)
+	{
+		KeySelection.RefreshSelectedKeysFromCurveEditor();
+	}
 
 	ChannelModelsChangedEvent.Broadcast(WeakChannelModels);
 
@@ -523,6 +533,20 @@ void FToolableTimeline::HandleTimelineSettingsChanged(UObject* const InObject, F
 
 void FToolableTimeline::HandleOutlinerSelectionChanged()
 {
+	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
+	const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = TimeSliderController->GetActiveTool();
+
+	const bool bShouldDeactivateToolOnSelectionChange = !Sequencer.IsValid()
+		|| !Sequencer->IsSimpleView()
+		|| TimelineSettings->Settings.bDeactivateToolOnOutlinerSelectionChange;
+
+	if (bShouldDeactivateToolOnSelectionChange
+		&& ActiveTool.IsValid()
+		&& ActiveTool->ShouldDeactivateOnOutlinerSelectionChanged())
+	{
+		TimeSliderController->DeactivateTool();
+	}
+
 	RequestRecacheChannels();
 }
 

@@ -5,7 +5,6 @@
 #include "Framework/Commands/UICommandList.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "Sequencer.h"
-#include "SimpleView/SimpleViewUtils.h"
 #include "SimpleView/Tools/Factories/SimpleViewMoveFrameKeysToolFactory.h"
 #include "ToolableTimeline/Caches/MultiChannelKeyCache.h"
 #include "ToolableTimeline/Drawing/ToolableTimelineDrawer.h"
@@ -60,7 +59,7 @@ void FSimpleViewMoveFrameKeysTool::NotifyToolDeactivated()
 
 bool FSimpleViewMoveFrameKeysTool::WantsInputPrepass(const FMouseInputData& InMouseInput) const
 {
-	return (!Utils::ShouldUseControlModifierToMoveKeys() || InMouseInput.PointerEvent.IsControlDown())
+	return (!ToolableTimeline::Utils::ShouldUseControlModifierToMoveKeys() || InMouseInput.PointerEvent.IsControlDown())
 		&& (InMouseInput.PointerEvent.GetEffectingButton() == EKeys::LeftMouseButton
 		|| InMouseInput.PointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton));
 }
@@ -190,7 +189,7 @@ FReply FSimpleViewMoveFrameKeysTool::OnMouseButtonDown(SWidget& OwnerWidget
 	const bool bClickedAlreadySelectedKey = !SelectedKeys.IsEmpty()
 		&& HoveredKeysAtMouse.Intersect(SelectedKeys).Num() > 0;
 	const bool bShouldDragCurrentSelection = bClickedAlreadySelectedKey
-		&& (!Utils::ShouldUseControlModifierToMoveKeys() || InPointerEvent.IsControlDown());
+		&& (!ToolableTimeline::Utils::ShouldUseControlModifierToMoveKeys() || InPointerEvent.IsControlDown());
 
 	TSet<FSequencerSelectedKey> KeysToDrag = HoveredKeysAtMouse;
 

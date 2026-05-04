@@ -61,6 +61,8 @@ public:
 	bool SelectKeys(const TSet<FSequencerSelectedKey>& InKeys, const bool bInAddToSelection = false);
 	bool SelectKeysUnderMouse(const FMouseInputData& InMouseInput, const bool bInAddToSelection = false);
 
+	bool RefreshSelectedKeysFromCurveEditor();
+
 	void SyncSelectionToSequencerAndCurveEditor();
 
 	//~ Begin IKeyRendererInterface
@@ -107,6 +109,8 @@ private:
 
 	void HandleSequencerKeySelectionChanged();
 	void HandleCurveEditorKeySelectionChanged();
+
+	bool ApplySelectedKeysFromCurveEditor(const TSet<FSequencerSelectedKey>& InSelectedKeys);
 
 	TSet<FSequencerSelectedKey> BuildSelectedKeysFromSequencer() const;
 	TSet<FSequencerSelectedKey> BuildSelectedKeysFromCurveEditor() const;
