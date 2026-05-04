@@ -5,7 +5,7 @@ import * as p4util from '../common/p4util';
 import { _nextTick } from '../common/helper';
 import { ContextualLogger } from '../common/logger';
 import { Mailer, MailParams, Recipients } from '../common/mailer';
-import { Change, ConflictedResolveNFile, ExclusiveFileDetails, PerforceContext, RoboWorkspace, coercePerforceWorkspace } from '../common/perforce';
+import { Change, ConflictedResolveNFile, EdgeServer, ExclusiveFileDetails, PerforceContext, RoboWorkspace, coercePerforceWorkspace } from '../common/perforce';
 import { IPCControls, NodeBotInterface, QueuedChange, ReconsiderArgs } from './bot-interfaces';
 import { ApprovalOptions, BotConfig, EdgeOptions, NodeOptions } from './branchdefs'
 import { BlockagePauseInfo, BranchStatus } from './status-types';
@@ -1809,16 +1809,33 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			return emResult
 		}
 
-		// this will deal with #manual changes with a single target and will also manage to work for multiple
-		// targets as long as all the target workspaces are on the same edge, but it will still crash if you
-		// have multiple targets with workspaces on different edgeservers
-		const numTargets = (result.info.targets || []).length;
-		const isManualChange = numTargets > 0 ? result.info.targets![0].mergeMode === 'manual' : false;
+		// Pick the workspace + edge-server that the shelf(es) should be hosted on. Tricky bit:
+		// edgeServerToHostShelf is shared across all targets via the shallow copy in _mergeClViaEdges,
+		// so we have to land on a single edge for the whole change.
+		//   - exactly one manual target: anchor on it (works even when auto siblings are present —
+		//     this is the "auto-flow plus a ~target projection" case)
+		//   - no manual targets, single overall target: fall back to that one (the existing
+		//     forceCreateAShelf / userRequest single-target behavior)
+		//   - multiple manual targets: per-target edge lookup. If they all resolve to the same
+		//     edge (or none), use it. If they diverge, surface an explicit error rather than
+		//     silently picking one and crashing later in editChange.
+		const targets = result.info.targets || []
+		const numTargets = targets.length
+		const manualTargets = targets.filter(t => t.mergeMode === 'manual')
+		const numManualTargets = manualTargets.length
+		const isManualChange = numManualTargets > 0
 		if (change.forceCreateAShelf || (change.isUserRequest && !change.forceStompChanges) || isManualChange) {
-			if (!optWorkspaceOverride && numTargets == 1) {
-				const target = result.info.targets![0]
-				const targetServerP4 = PerforceContext.getServerContext(this.logger, target.branch.config.streamServer)
-				const targetStream = target.branch.stream ? target.branch.stream.toLowerCase() : undefined
+			let anchorTarget: MergeAction | undefined
+			if (numManualTargets === 1) {
+				anchorTarget = manualTargets[0]
+			}
+			else if (numManualTargets === 0 && numTargets === 1) {
+				anchorTarget = targets[0]
+			}
+
+			if (!optWorkspaceOverride && anchorTarget) {
+				const targetServerP4 = PerforceContext.getServerContext(this.logger, anchorTarget.branch.config.streamServer)
+				const targetStream = anchorTarget.branch.stream ? anchorTarget.branch.stream.toLowerCase() : undefined
 				const targetWorkspaceDef = await p4util.chooseBestWorkspaceForUser(targetServerP4, result.info.owner||result.info.author, targetStream)
 				if (targetWorkspaceDef) {
 					result.info.targetWorkspaceForShelf = targetWorkspaceDef.client
@@ -1827,26 +1844,60 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 					}
 				}
 				optWorkspaceOverride = result.info.targetWorkspaceForShelf
-				if (result.info.targetWorkspaceIsPartialMatch) {
-					this.nodeBotLogger.info(`Chose workspace ${optWorkspaceOverride} (${targetWorkspaceDef!.Stream}) as a partial match for ${targetStream}`)
-				}
-				else {
-					this.nodeBotLogger.info(`Chose workspace ${optWorkspaceOverride}`)
+				if (optWorkspaceOverride) {
+					if (result.info.targetWorkspaceIsPartialMatch) {
+						this.nodeBotLogger.info(`Chose workspace ${optWorkspaceOverride} (${targetWorkspaceDef!.Stream}) as a partial match for ${targetStream}`)
+					}
+					else {
+						this.nodeBotLogger.info(`Chose workspace ${optWorkspaceOverride}`)
+					}
 				}
 			}
 			if (optWorkspaceOverride) {
-				if (numTargets > 1) {	
+				if (!anchorTarget && numTargets > 1) {
 					const emResult = new EdgeMergeResults()
 					emResult.errors = ["Specifying a workspace override with multiple targets does not make sense"]
 					return emResult
 				}
-				const targetServerP4 = numTargets > 0 ? PerforceContext.getServerContext(this.logger, result.info.targets![0].branch.config.streamServer) : this.p4
+				const lookupBranch = anchorTarget ? anchorTarget.branch : (numTargets > 0 ? targets[0].branch : undefined)
+				const targetServerP4 = lookupBranch ? PerforceContext.getServerContext(this.logger, lookupBranch.config.streamServer) : this.p4
 				// see if we need to talk to an edge server to create the shelf
 				const edgeServer = await targetServerP4.getWorkspaceEdgeServer(
 					coercePerforceWorkspace(optWorkspaceOverride)!.name)
 				if (edgeServer) {
 					result.info.edgeServerToHostShelf = edgeServer
 				}
+			}
+			else if (numManualTargets > 1) {
+				// Multi-manual without an external workspace override: look up each manual
+				// target's user workspace and verify they all want the same edge server.
+				const owner = result.info.owner || result.info.author
+				const lookups = await Promise.all(manualTargets.map(async t => {
+					const tp4 = PerforceContext.getServerContext(this.logger, t.branch.config.streamServer)
+					const stream = t.branch.stream ? t.branch.stream.toLowerCase() : undefined
+					const ws = await p4util.chooseBestWorkspaceForUser(tp4, owner, stream)
+					if (!ws) {
+						return { branch: t.branch, edge: undefined as EdgeServer | undefined }
+					}
+					const edge = await tp4.getWorkspaceEdgeServer(ws.client)
+					return { branch: t.branch, edge: edge ? edge : undefined }
+				}))
+				const firstEdgeId = lookups[0].edge ? lookups[0].edge.id : undefined
+				const allSame = lookups.every(l => (l.edge ? l.edge.id : undefined) === firstEdgeId)
+				if (!allSame) {
+					const detail = lookups.map(l => `${l.branch.name}=${l.edge ? l.edge.id : 'commit'}`).join(', ')
+					const emResult = new EdgeMergeResults()
+					emResult.errors = [
+						`Multiple manual targets resolve to different edge servers (${detail}); ` +
+						`cannot host all shelves on a single edge. Please request these manual integrations one at a time.`
+					]
+					return emResult
+				}
+				if (lookups[0].edge) {
+					result.info.edgeServerToHostShelf = lookups[0].edge
+				}
+				// Intentionally not setting targetWorkspaceForShelf — each edge bot will pick its
+				// own per-stream workspace lazily inside shelveChangelist.
 			}
 		}
 
