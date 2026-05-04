@@ -846,6 +846,14 @@ private:
 			Terminator->Header.Len = 0;
 			Terminator->NumberedName = {}; // Might be unaligned but only DebugDumpBlock will read it
 		}
+		else if (CurrentByteCursor + FNameEntry::GetDataOffset() <= BlockSizeBytes)
+		{
+			// Not enough room for a numbered entry, but enough for a header null terminator.
+			// DebugDumpBlock's End sentinel is Block + BlockSize - GetDataOffset(), so without
+			// this the loop can enter uninitialized tail bytes and misread garbage as a string entry.
+			FNameEntry* Terminator = (FNameEntry*)(Blocks[CurrentBlock] + CurrentByteCursor);
+			Terminator->Header.Len = 0;
+		}
 #else
 		if (CurrentByteCursor + FNameEntry::GetDataOffset() <= BlockSizeBytes)
 		{
@@ -2437,6 +2445,7 @@ void FNameEntry::GetUnterminatedName(TCHAR* OutName, uint32 OutLen) const
 
 void FNameEntry::GetName(TCHAR(&OutName)[NAME_SIZE]) const
 {
+	checkSlow(GetNameLength() < NAME_SIZE);
 	CopyAndConvertUnterminatedName(OutName, Header.Len);
 	OutName[GetNameLength()] = TEXT('\0');
 }
