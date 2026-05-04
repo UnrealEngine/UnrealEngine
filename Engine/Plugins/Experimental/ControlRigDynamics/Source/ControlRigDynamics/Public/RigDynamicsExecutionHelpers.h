@@ -124,13 +124,14 @@ struct FRigDynamicsSolverCreationSettings
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverCreation)
 	FRigDynamicsSolverSettings SolverSettings;
 
-	// Simulation space settings (Z scale, velocity/acceleration clamps, teleport thresholds).
+	// Simulation-space motion conditioning (vertical scale + clamps), with the inertial-force
+	// gain and ether/drag settings nested inside.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverCreation)
-	FRigDynamicsSimulationSpaceSettings SimulationSpaceSettings;
+	FRigDynamicsSimulationSpaceMotion SpaceMotion;
 
-	// Drag settings (ether drag multipliers, external ether velocity, turbulence).
+	// Teleport-detection thresholds (operates on raw simulation-space deltas).
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverCreation)
-	FRigDynamicsSimulationDragSettings DragSettings;
+	FRigDynamicsTeleportDetectionSettings TeleportDetection;
 };
 
 //======================================================================================================================

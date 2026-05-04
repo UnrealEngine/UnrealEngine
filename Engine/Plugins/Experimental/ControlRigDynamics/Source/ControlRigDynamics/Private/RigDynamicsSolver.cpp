@@ -787,7 +787,7 @@ void FRigDynamicsSolver::UpdatePostDynamics(
 		else
 		{
 			bool bForceSettingPosition = false;
-			if (SolverComponent.Settings.bSetBoneOrientations)
+			if (SolverComponent.Settings.bReadBoneOrientations)
 			{
 				const int32 ParentIndex = ParticleInfo.ParentParticleIndex;
 
@@ -845,7 +845,7 @@ void FRigDynamicsSolver::UpdatePostDynamics(
 			}
 
 			// Position fixup
-			if (SolverComponent.Settings.bSetBonePositions || bForceSettingPosition)
+			if (SolverComponent.Settings.bReadBonePositions || bForceSettingPosition)
 			{
 				const int32 BoneIndex = GetElementIndex(Hierarchy, ParticleOwnerComponents[Index]);
 				FTransform Transform = Hierarchy.GetGlobalTransform(BoneIndex);
@@ -990,7 +990,7 @@ void FRigDynamicsSolver::UpdateSimulationSpaceStateTransforms(
 	}
 	else
 	{
-		OutState.Update(SolverComponent.SimulationSpaceSettings, ComponentTM, SimulationSpaceTM, DeltaTime);
+		OutState.Update(SolverComponent.TeleportDetection, ComponentTM, SimulationSpaceTM, DeltaTime);
 	}
 }
 
@@ -1043,8 +1043,7 @@ void FRigDynamicsSolver::StepSimulation(
 				UpdateSimulationSpaceStateTransforms(
 					ExecuteContext, Hierarchy, SolverComponent, SimulationSpaceDeltaTime, SimulationSpaceState);
 				SimulationSpaceMotion = SimulationSpaceState.CalculateMotion(
-					SolverComponent.SimulationSpaceSettings, SolverComponent.DragSettings,
-					ExecuteContext.GetAbsoluteTime());
+					SolverComponent.SpaceMotion, ExecuteContext.GetAbsoluteTime());
 				TrackParticlePositions(Hierarchy, DeltaTime);
 
 				// Tracking maintains valid Verlet velocities, so clear any pending reset that may
@@ -1084,8 +1083,7 @@ void FRigDynamicsSolver::StepSimulation(
 		ExecuteContext, Hierarchy, SolverComponent, SimulationSpaceDeltaTime, SimulationSpaceState);
 
 	SimulationSpaceMotion = SimulationSpaceState.CalculateMotion(
-		SolverComponent.SimulationSpaceSettings, SolverComponent.DragSettings,
-		ExecuteContext.GetAbsoluteTime());
+		SolverComponent.SpaceMotion, ExecuteContext.GetAbsoluteTime());
 
 	const FRigDynamicsSolverSettings& SolverSettings = SolverComponent.Settings;
 	RigParticleSimulation::FSolverSettings ParticleSolverSettings;

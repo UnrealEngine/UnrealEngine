@@ -5,6 +5,10 @@
 #include "RigDynamicsSolver.h"
 #include "RigDynamicsObjectVersion.h"
 
+// Defined in RigDynamicsData.cpp - drains a pre-SimulationSpaceRegrouping
+// FRigDynamicsSimulationSpaceSettings record from the archive, discarding all values.
+extern void DrainLegacySimulationSpaceSettings(FArchive& Ar);
+
 //======================================================================================================================
 void FRigDynamicsSolverComponent::Serialize(FArchive& Ar)
 {
@@ -19,13 +23,31 @@ void FRigDynamicsSolverComponent::Serialize(FArchive& Ar)
 		Ar << ConeLimits;
 	}
 	Ar << Settings;
-	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::SimulationSpace)
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::SimulationSpaceRegrouping)
 	{
-		Ar << SimulationSpaceSettings;
+		// New layout: simulation-space conditioning (with drag and inertial forces nested) plus
+		// teleport detection as a peer.
+		Ar << SpaceMotion;
+		Ar << TeleportDetection;
 	}
-	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::DragSettings)
+	else
 	{
-		Ar << DragSettings;
+		// Old layout: a flat FRigDynamicsSimulationSpaceSettings followed by a peer
+		// FRigDynamicsSimulationDragSettings. Drain the bytes - values are discarded; the
+		// new fields keep their constructor defaults. Existing test assets need re-saving.
+		if (Ar.IsLoading())
+		{
+			if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::SimulationSpace)
+			{
+				DrainLegacySimulationSpaceSettings(Ar);
+			}
+			if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::DragSettings)
+			{
+				FRigDynamicsSimulationDragSettings LegacyDragSettings;
+				Ar << LegacyDragSettings;
+			}
+		}
+		// Save path can't reach here: UsingCustomVersion always writes at LatestVersion.
 	}
 	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::Confiners)
 	{

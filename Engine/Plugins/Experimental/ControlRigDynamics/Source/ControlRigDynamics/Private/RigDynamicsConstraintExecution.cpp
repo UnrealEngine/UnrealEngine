@@ -81,6 +81,16 @@ FRigUnit_SpawnDynamicsConstraint_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_GetDynamicsConstraintExists_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	bExists = GetConstraint(*ExecuteContext.Hierarchy, DynamicsConstraintComponentKey) != nullptr;
+}
+
+//======================================================================================================================
 IMPLEMENT_SET_DYNAMICS_CONSTRAINT(Strength)
 IMPLEMENT_GET_DYNAMICS_CONSTRAINT(Strength)
 //======================================================================================================================

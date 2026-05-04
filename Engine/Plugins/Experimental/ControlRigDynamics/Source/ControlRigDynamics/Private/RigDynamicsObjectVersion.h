@@ -38,6 +38,9 @@ struct FRigDynamicsObjectVersion
 		ConeLimitVisualization,
 		TeleportFlags,
 		ResetFlags,
+		SimulationSpaceRegrouping,
+		InertialForcePerTermAmounts,
+		SimulationAdditionalDrag,
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,

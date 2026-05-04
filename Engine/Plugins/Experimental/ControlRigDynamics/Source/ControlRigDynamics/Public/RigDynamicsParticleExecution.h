@@ -48,6 +48,26 @@ struct FRigUnit_SpawnDynamicsParticle : public FRigUnit_DynamicsBaseMutable
 };
 
 //======================================================================================================================
+// Indicates whether the component exists and is a Dynamics Particle
+USTRUCT(meta = (DisplayName = "Get Dynamics Particle Exists", Keywords = "Query,Body"))
+struct FRigUnit_GetDynamicsParticleExists : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The component key to check
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// Whether the component exists and is a Dynamics Particle
+	UPROPERTY(meta = (Output))
+	bool bExists = false;
+};
+
+//======================================================================================================================
 // Disables collision between a particle and a collider
 USTRUCT(meta = (DisplayName = "Disable Dynamics Collision With Collider", Varying))
 struct FRigUnit_HierarchyDisableDynamicsCollisionWithCollider : public FRigUnit_DynamicsBaseMutable

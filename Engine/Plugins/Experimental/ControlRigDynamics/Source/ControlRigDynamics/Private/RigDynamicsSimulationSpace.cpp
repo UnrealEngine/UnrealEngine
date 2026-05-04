@@ -70,49 +70,50 @@ namespace FPerlinHelpers
 
 //======================================================================================================================
 // Returns true if the movement between the stored SimulationSpaceTM and the incoming TM (and the
-// just-computed accelerations) crosses any of the teleport thresholds. Threshold values of 0.0f
-// disable that individual check.
+// just-computed accelerations) crosses any of the teleport thresholds. Each per-channel bool gates
+// its own check independently; this function ignores motion-shaping (clamps / vertical scale) and
+// inertial-force settings entirely.
 static bool IsSimulationSpaceTeleport(
-	const FRigDynamicsSimulationSpaceSettings& Settings,
-	const FTransform&                          OldSimulationSpaceTM,
-	const FTransform&                          NewSimulationSpaceTM,
-	const FVector&                             NewLinearAcceleration,
-	const FVector&                             NewAngularAcceleration)
+	const FRigDynamicsTeleportDetectionSettings& Detect,
+	const FTransform&                            OldSimulationSpaceTM,
+	const FTransform&                            NewSimulationSpaceTM,
+	const FVector&                               NewLinearAcceleration,
+	const FVector&                               NewAngularAcceleration)
 {
-	if (Settings.bTeleportFromPositionChange)
+	if (Detect.bFromPositionChange)
 	{
 		const double DeltaPosSq =
 			(NewSimulationSpaceTM.GetTranslation() - OldSimulationSpaceTM.GetTranslation()).SizeSquared();
-		const double Threshold = Settings.PositionChangeThresholdForTeleport;
+		const double Threshold = Detect.PositionChangeThreshold;
 		if (DeltaPosSq > Threshold * Threshold)
 		{
 			return true;
 		}
 	}
 
-	if (Settings.bTeleportFromOrientationChange)
+	if (Detect.bFromOrientationChange)
 	{
 		const float DeltaAngleDeg = FMath::RadiansToDegrees(
 			NewSimulationSpaceTM.GetRotation().AngularDistance(OldSimulationSpaceTM.GetRotation()));
-		if (DeltaAngleDeg > Settings.OrientationChangeThresholdForTeleport)
+		if (DeltaAngleDeg > Detect.OrientationChangeThreshold)
 		{
 			return true;
 		}
 	}
 
-	if (Settings.bTeleportFromLinearAcceleration)
+	if (Detect.bFromLinearAcceleration)
 	{
-		const double Threshold = Settings.LinearAccelerationThresholdForTeleport;
+		const double Threshold = Detect.LinearAccelerationThreshold;
 		if (NewLinearAcceleration.SizeSquared() > Threshold * Threshold)
 		{
 			return true;
 		}
 	}
 
-	if (Settings.bTeleportFromAngularAcceleration)
+	if (Detect.bFromAngularAcceleration)
 	{
 		// Threshold is authored in deg/s/s; stored angular acceleration is rad/s/s
-		const double ThresholdRad = FMath::DegreesToRadians(Settings.AngularAccelerationThresholdForTeleport);
+		const double ThresholdRad = FMath::DegreesToRadians(Detect.AngularAccelerationThreshold);
 		if (NewAngularAcceleration.SizeSquared() > ThresholdRad * ThresholdRad)
 		{
 			return true;
@@ -124,7 +125,7 @@ static bool IsSimulationSpaceTeleport(
 
 //======================================================================================================================
 void FRigDynamicsSimulationSpaceState::Update(
-	const FRigDynamicsSimulationSpaceSettings& Settings,
+	const FRigDynamicsTeleportDetectionSettings& TeleportDetection,
 	const FTransform& InComponentTM,
 	const FTransform& InSimulationSpaceTM,
 	float InDeltaTime)
@@ -145,7 +146,7 @@ void FRigDynamicsSimulationSpaceState::Update(
 		}
 
 		const bool bTeleport = IsSimulationSpaceTeleport(
-			Settings, SimulationSpaceTM, InSimulationSpaceTM, NewLinearAcceleration, NewAngularAcceleration);
+			TeleportDetection, SimulationSpaceTM, InSimulationSpaceTM, NewLinearAcceleration, NewAngularAcceleration);
 		bTeleportDetectedInLastUpdate = bTeleport;
 
 		if (bTeleport)
@@ -206,11 +207,12 @@ void FRigDynamicsSimulationSpaceState::RecomputeCompositeTransforms()
 
 //======================================================================================================================
 RigParticleSimulation::FSimulationSpaceMotion FRigDynamicsSimulationSpaceState::CalculateMotion(
-	const FRigDynamicsSimulationSpaceSettings& Settings,
-	const FRigDynamicsSimulationDragSettings&  DragSettings,
-	const double                               AbsoluteTime) const
+	const FRigDynamicsSimulationSpaceMotion& SpaceMotion,
+	const double                             AbsoluteTime) const
 {
 	using RigParticleSimulation::FSimVector;
+
+	const FRigDynamicsSimulationDragSettings& Drag = SpaceMotion.Drag;
 
 	// Sim-space motion in world coordinates, before transforming to sim space
 	FVector WorldLinVel = LinearVelocity;
@@ -218,39 +220,39 @@ RigParticleSimulation::FSimulationSpaceMotion FRigDynamicsSimulationSpaceState::
 	FVector WorldLinAccel = LinearAcceleration;
 	FVector WorldAngAccel = AngularAcceleration;
 
-	WorldLinVel.Z *= Settings.VelocityScaleZ;
-	WorldLinAccel.Z *= Settings.VelocityScaleZ;
+	WorldLinVel.Z *= SpaceMotion.VerticalMotionScale;
+	WorldLinAccel.Z *= SpaceMotion.VerticalMotionScale;
 
-	if (Settings.bClampLinearVelocity)
+	if (SpaceMotion.bClampLinearVelocity)
 	{
-		WorldLinVel = WorldLinVel.GetClampedToMaxSize(Settings.MaxLinearVelocity);
+		WorldLinVel = WorldLinVel.GetClampedToMaxSize(SpaceMotion.MaxLinearVelocity);
 	}
-	if (Settings.bClampAngularVelocity)
+	if (SpaceMotion.bClampAngularVelocity)
 	{
 		// Stored angular velocity is rad/s; MaxAngularVelocity is authored in deg/s.
-		WorldAngVel = WorldAngVel.GetClampedToMaxSize(FMath::DegreesToRadians(Settings.MaxAngularVelocity));
+		WorldAngVel = WorldAngVel.GetClampedToMaxSize(FMath::DegreesToRadians(SpaceMotion.MaxAngularVelocity));
 	}
-	if (Settings.bClampLinearAcceleration)
+	if (SpaceMotion.bClampLinearAcceleration)
 	{
-		WorldLinAccel = WorldLinAccel.GetClampedToMaxSize(Settings.MaxLinearAcceleration);
+		WorldLinAccel = WorldLinAccel.GetClampedToMaxSize(SpaceMotion.MaxLinearAcceleration);
 	}
-	if (Settings.bClampAngularAcceleration)
+	if (SpaceMotion.bClampAngularAcceleration)
 	{
 		// Stored angular acceleration is rad/s/s; MaxAngularAcceleration is authored in deg/s/s.
-		WorldAngAccel = WorldAngAccel.GetClampedToMaxSize(FMath::DegreesToRadians(Settings.MaxAngularAcceleration));
+		WorldAngAccel = WorldAngAccel.GetClampedToMaxSize(FMath::DegreesToRadians(SpaceMotion.MaxAngularAcceleration));
 	}
 
 	// External ether velocity: user-authored wind / vortex / turbulence. Kept separate from the
 	// sim-space motion above so the drag multipliers only scale the sim-space contribution.
-	FVector WorldExtLinVel = DragSettings.ExternalLinearVelocity;
-	FVector WorldExtAngVel = FMath::DegreesToRadians(DragSettings.ExternalAngularVelocity);
-	if (!DragSettings.ExternalTurbulenceVelocity.IsNearlyZero())
+	FVector WorldExtLinVel = Drag.ExternalLinearVelocity;
+	FVector WorldExtAngVel = FMath::DegreesToRadians(Drag.ExternalAngularVelocity);
+	if (!Drag.ExternalTurbulenceVelocity.IsNearlyZero())
 	{
 		const FVector T(
 			FPerlinHelpers::PerlinNoise1D(AbsoluteTime),
 			FPerlinHelpers::PerlinNoise1D(AbsoluteTime + 10.0),
 			FPerlinHelpers::PerlinNoise1D(AbsoluteTime + 20.0));
-		WorldExtLinVel += T * DragSettings.ExternalTurbulenceVelocity;
+		WorldExtLinVel += T * Drag.ExternalTurbulenceVelocity;
 	}
 
 	// Transform everything into simulation space
@@ -262,9 +264,14 @@ RigParticleSimulation::FSimulationSpaceMotion FRigDynamicsSimulationSpaceState::
 	Result.ExternalLinearVelocity = FSimVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldExtLinVel));
 	Result.ExternalAngularVelocity = FSimVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldExtAngVel));
 
-	Result.SpaceMovementAmount = Settings.SpaceMovementAmount;
-	Result.LinearDragMultiplier = FMath::Clamp(DragSettings.LinearDragMultiplier, 0.0f, 1.0f);
-	Result.AngularDragMultiplier = FMath::Clamp(DragSettings.AngularDragMultiplier, 0.0f, 1.0f);
+	Result.InertialForceAmount = SpaceMotion.InertialForces.Amount;
+	Result.LinearEulerAmount   = SpaceMotion.InertialForces.LinearEulerAmount;
+	Result.AngularEulerAmount  = SpaceMotion.InertialForces.AngularEulerAmount;
+	Result.CentrifugalAmount   = SpaceMotion.InertialForces.CentrifugalAmount;
+	Result.CoriolisAmount      = SpaceMotion.InertialForces.CoriolisAmount;
+	Result.LinearDragMultiplier = FMath::Clamp(Drag.LinearDragMultiplier, 0.0f, 1.0f);
+	Result.AngularDragMultiplier = FMath::Clamp(Drag.AngularDragMultiplier, 0.0f, 1.0f);
+	Result.AdditionalDrag = FMath::Max(Drag.AdditionalDrag, 0.0f);
 	Result.bAccelerationsValid = UpdatesSinceReset >= 2;
 
 	return Result;

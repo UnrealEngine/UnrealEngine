@@ -102,11 +102,21 @@ FRigUnit_SpawnDynamicsSolver_Execute()
 				GetSolver(*ExecuteContext.Hierarchy, DynamicsSolverComponentKey))
 			{
 				Component->Settings = Settings;
-				Component->SimulationSpaceSettings = SimulationSpaceSettings;
-				Component->DragSettings = DragSettings;
+				Component->SpaceMotion = SpaceMotion;
+				Component->TeleportDetection = TeleportDetection;
 			}
 		}
 	}
+}
+
+//======================================================================================================================
+FRigUnit_GetDynamicsSolverExists_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	bExists = GetSolver(*ExecuteContext.Hierarchy, DynamicsSolverComponentKey) != nullptr;
 }
 
 //======================================================================================================================
@@ -216,11 +226,11 @@ FRigUnit_GetDynamicsSolverData_Execute()
 IMPLEMENT_SET_DYNAMICS_SOLVER(Settings)
 IMPLEMENT_GET_DYNAMICS_SOLVER(Settings)
 //======================================================================================================================
-IMPLEMENT_SET_DYNAMICS_SOLVER(SimulationSpaceSettings)
-IMPLEMENT_GET_DYNAMICS_SOLVER(SimulationSpaceSettings)
+IMPLEMENT_SET_DYNAMICS_SOLVER(SpaceMotion)
+IMPLEMENT_GET_DYNAMICS_SOLVER(SpaceMotion)
 //======================================================================================================================
-IMPLEMENT_SET_DYNAMICS_SOLVER(DragSettings)
-IMPLEMENT_GET_DYNAMICS_SOLVER(DragSettings)
+IMPLEMENT_SET_DYNAMICS_SOLVER(TeleportDetection)
+IMPLEMENT_GET_DYNAMICS_SOLVER(TeleportDetection)
 //======================================================================================================================
 IMPLEMENT_SET_DYNAMICS_SOLVER_SETTING(Gravity)
 IMPLEMENT_GET_DYNAMICS_SOLVER_SETTING(Gravity)

@@ -59,6 +59,26 @@ struct FRigUnit_SpawnDynamicsConfiner : public FRigUnit_DynamicsBaseMutable
 };
 
 //======================================================================================================================
+// Indicates whether the component exists and is a Dynamics Confiner
+USTRUCT(meta = (DisplayName = "Get Dynamics Confiner Exists", Keywords = "Query,Shape,Confinement,Enclosure"))
+struct FRigUnit_GetDynamicsConfinerExists : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The component key to check
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+
+	// Whether the component exists and is a Dynamics Confiner
+	UPROPERTY(meta = (Output))
+	bool bExists = false;
+};
+
+//======================================================================================================================
 // Replaces the entire shape collection on a Dynamics confiner. Construction-event only because the
 // solver's parallel arrays are sized at Instantiate time and cannot grow or shrink at runtime; for
 // editing existing shapes during simulation use the per-shape Set nodes (by Name) instead.

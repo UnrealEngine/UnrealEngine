@@ -51,11 +51,14 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Solver)
 	FRigDynamicsSolverSettings Settings;
 
+	// Simulation-space motion conditioning + the two consumers (inertial pseudo-forces and drag)
+	// nested inside it. The conditioned velocities/accelerations feed both consumers.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Solver)
-	FRigDynamicsSimulationSpaceSettings SimulationSpaceSettings;
+	FRigDynamicsSimulationSpaceMotion SpaceMotion;
 
+	// Teleport-detection thresholds. Independent of SpaceMotion - these read raw deltas.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Solver)
-	FRigDynamicsSimulationDragSettings DragSettings;
+	FRigDynamicsTeleportDetectionSettings TeleportDetection;
 
 	UE_API virtual void Save(FArchive& Ar) override;
 	UE_API virtual void Load(FArchive& Ar) override;

@@ -46,8 +46,8 @@ static void StepParticleDynamic(
 
 	// Non-inertial reference frame pseudo-forces. These are all mass-proportional (the
 	// acceleration is the same regardless of particle mass, like gravity).
-	const float SpaceMovementAmount = SimulationSpaceMotion.SpaceMovementAmount;
-	if (SpaceMovementAmount > KINDA_SMALL_NUMBER)
+	const float InertialForceAmount = SimulationSpaceMotion.InertialForceAmount;
+	if (InertialForceAmount > KINDA_SMALL_NUMBER)
 	{
 		const FSimVector R = Particle.Position;
 		const FSimVector& W = SimulationSpaceMotion.AngularVelocity;
@@ -57,20 +57,20 @@ static void StepParticleDynamic(
 		if (SimulationSpaceMotion.bAccelerationsValid)
 		{
 			// Fictitious force from linear acceleration: -a_frame
-			PseudoAccel -= SimulationSpaceMotion.LinearAcceleration;
+			PseudoAccel -= SimulationSpaceMotion.LinearAcceleration * SimulationSpaceMotion.LinearEulerAmount;
 			// Euler force from angular acceleration: -alpha x r
-			PseudoAccel -= FSimVector::CrossProduct(SimulationSpaceMotion.AngularAcceleration, R);
+			PseudoAccel -= FSimVector::CrossProduct(SimulationSpaceMotion.AngularAcceleration, R) * SimulationSpaceMotion.AngularEulerAmount;
 		}
 
 		// Centrifugal: -w x (w x r)
 		const FSimVector WxR = FSimVector::CrossProduct(W, R);
-		PseudoAccel -= FSimVector::CrossProduct(W, WxR);
+		PseudoAccel -= FSimVector::CrossProduct(W, WxR) * SimulationSpaceMotion.CentrifugalAmount;
 
 		// Coriolis: -2(w x v), using the implicit Verlet velocity
 		const FSimVector V = (Particle.Position - Particle.PrevPosition) / InDeltaTime;
-		PseudoAccel -= 2.0f * FSimVector::CrossProduct(W, V);
+		PseudoAccel -= (2.0f * SimulationSpaceMotion.CoriolisAmount) * FSimVector::CrossProduct(W, V);
 
-		Acceleration += PseudoAccel * SpaceMovementAmount;
+		Acceleration += PseudoAccel * InertialForceAmount;
 	}
 
 	const FSimVector OldPosition = Particle.Position;
@@ -79,15 +79,18 @@ static void StepParticleDynamic(
 	Particle.PrevPosition = OldPosition;
 
 	// Ether drag: relax the particle's velocity toward the local ether velocity in simulation
-	// space. The coupling rate is Info.Drag per unit mass, so 1/Drag is the relaxation timescale
-	// for a unit-mass particle; lighter particles (higher InvMass) damp faster.
-	if (Info.Drag > KINDA_SMALL_NUMBER)
+	// space. The coupling rate is (Info.Drag + AdditionalDrag) per unit mass, so 1/rate is the
+	// relaxation timescale for a unit-mass particle; lighter particles (higher InvMass) damp
+	// faster. AdditionalDrag is a global baseline that lets ether wind push every particle, even
+	// ones authored with Info.Drag = 0.
+	const float EffectiveDrag = Info.Drag + SimulationSpaceMotion.AdditionalDrag;
+	if (EffectiveDrag > KINDA_SMALL_NUMBER)
 	{
 		const FSimVector R = Particle.Position;
 
 		// Ether velocity is the sum of two contributions:
 		// * Sim-space motion: world-at-rest as seen from the moving frame, scaled by the drag
-		//   multipliers. SpaceMovementAmount deliberately does not apply here - it only gates
+		//   multipliers. InertialForceAmount deliberately does not apply here - it only gates
 		//   the inertial pseudo-forces above.
 		// * External ether velocity authored by the user (wind / vortex / turbulence), applied
 		//   1:1 without scaling by the drag multipliers.
@@ -100,7 +103,7 @@ static void StepParticleDynamic(
 			+ SimulationSpaceMotion.ExternalLinearVelocity
 			+ ExtWxR;
 
-		const float DragRate = 1.0f - FMath::Exp(-Info.Drag * Particle.InvMass * InDeltaTime);
+		const float DragRate = 1.0f - FMath::Exp(-EffectiveDrag * Particle.InvMass * InDeltaTime);
 
 		const FSimVector CurrentVel = (Particle.Position - Particle.PrevPosition) / InDeltaTime;
 		const FSimVector NewVel = FMath::Lerp(CurrentVel, EtherVel, DragRate);

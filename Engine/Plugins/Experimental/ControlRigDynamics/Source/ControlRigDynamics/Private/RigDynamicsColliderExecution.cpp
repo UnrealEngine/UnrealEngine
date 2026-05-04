@@ -48,6 +48,16 @@ FRigUnit_SpawnDynamicsCollider_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_GetDynamicsColliderExists_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	bExists = GetCollider(*ExecuteContext.Hierarchy, DynamicsColliderComponentKey) != nullptr;
+}
+
+//======================================================================================================================
 FRigUnit_HierarchySetDynamicsColliderShapes_Execute()
 {
 	if (!ExecuteContext.Hierarchy)

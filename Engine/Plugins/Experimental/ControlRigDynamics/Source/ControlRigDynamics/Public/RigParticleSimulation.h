@@ -363,7 +363,12 @@ struct FSimulationSpaceMotion
 
 	float LinearDragMultiplier = 0.0f;   // Ether coupling for linear frame motion [0,1]
 	float AngularDragMultiplier = 0.0f;  // Ether coupling for angular frame motion [0,1]
-	float SpaceMovementAmount = 0.0f;    // Overall multiplier on inertial pseudo-forces [0,1]
+	float AdditionalDrag = 0.0f;         // Added to every dynamic particle's own Drag rate
+	float InertialForceAmount = 0.0f;    // Overall multiplier on inertial pseudo-forces [0,1]
+	float LinearEulerAmount = 1.0f;      // Per-term gain on the -a_frame translational force [0,1]
+	float AngularEulerAmount = 1.0f;     // Per-term gain on the -alpha x r Euler force [0,1]
+	float CentrifugalAmount = 1.0f;      // Per-term gain on the -w x (w x r) centrifugal force [0,1]
+	float CoriolisAmount = 1.0f;         // Per-term gain on the -2 w x v Coriolis force [0,1]
 
 	bool bAccelerationsValid = false;
 };

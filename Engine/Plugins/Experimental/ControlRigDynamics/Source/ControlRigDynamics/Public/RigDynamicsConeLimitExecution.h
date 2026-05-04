@@ -75,6 +75,26 @@ struct FRigUnit_SpawnDynamicsConeLimit : public FRigUnit_DynamicsBaseMutable
 };
 
 //======================================================================================================================
+// Indicates whether the component exists and is a Dynamics Cone Limit
+USTRUCT(meta = (DisplayName = "Get Dynamics Cone Limit Exists", Keywords = "Query,Angle,Angular"))
+struct FRigUnit_GetDynamicsConeLimitExists : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The component key to check
+	UPROPERTY(meta = (Input, DisplayName = "Cone Limit Component Key"))
+	FRigComponentKey DynamicsConeLimitComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConeLimitComponent::GetDefaultName());
+
+	// Whether the component exists and is a Dynamics Cone Limit
+	UPROPERTY(meta = (Output))
+	bool bExists = false;
+};
+
+//======================================================================================================================
 // Sets the strength of a Dynamics cone limit
 USTRUCT(meta = (DisplayName = "Set Dynamics Cone Limit Strength", Varying))
 struct FRigUnit_HierarchySetDynamicsConeLimitStrength : public FRigUnit_DynamicsBaseMutable
