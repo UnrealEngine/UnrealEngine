@@ -776,4 +776,37 @@ struct FRigUnit_HierarchyGetDynamicsParticleCollideWithColliders : public FRigUn
 	bool bCollideWithColliders = true;
 };
 
+//======================================================================================================================
+// Queues a force on a Dynamics particle for the next simulation step. Multiple calls within the
+// same frame accumulate. Forces queued during a pass-through frame (the next StepDynamicsSolver
+// has Alpha <= 0) are discarded. Particles have no orientation, so there is no torque or
+// location-offset variant.
+USTRUCT(meta = (DisplayName = "Add Dynamics Particle Force", Keywords = "Force,Impulse,Acceleration,Velocity", Varying))
+struct FRigUnit_HierarchyAddDynamicsParticleForce : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to apply the force to.
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// Direction and magnitude of the force, in the frame given by Space. Units depend on Type.
+	UPROPERTY(meta = (Input))
+	FVector Force = FVector::ZeroVector;
+
+	// Frame the Force is expressed in. Body means the space of the particle's owning bone in the
+	// input pose.
+	UPROPERTY(meta = (Input))
+	EPhysicsControlSpace Space = EPhysicsControlSpace::World;
+
+	// How Force is interpreted: Force (kg cm/s^2), Acceleration (cm/s^2, mass-independent),
+	// Impulse (kg cm/s, one-shot momentum change), VelocityChange (cm/s, one-shot, mass-independent).
+	UPROPERTY(meta = (Input))
+	EPhysicsControlForceType Type = EPhysicsControlForceType::Force;
+};
+
 #undef UE_API

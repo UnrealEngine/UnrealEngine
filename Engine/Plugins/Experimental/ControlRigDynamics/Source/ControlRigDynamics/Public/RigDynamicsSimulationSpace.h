@@ -52,6 +52,9 @@ public:
 	// Convert a direction/velocity vector from world space into simulation space.
 	RigParticleSimulation::FSimVector ConvertWorldVectorToSimSpace(const FVector& WorldVector) const;
 
+	// Convert a direction/velocity vector from component space into simulation space.
+	RigParticleSimulation::FSimVector ConvertComponentSpaceVectorToSimSpace(const FVector& ComponentSpaceVector) const;
+
 	// Convert a transform from world space into simulation space (rotation + translation, no scale).
 	RigParticleSimulation::FSimTransform ConvertWorldSpaceTransformToSimSpace(const FTransform& WorldSpaceTransform) const;
 
@@ -158,6 +161,14 @@ inline RigParticleSimulation::FSimVector FRigDynamicsSimulationSpaceState::Conve
 {
 	return RigParticleSimulation::FSimVector(
 		SimulationSpaceTM.InverseTransformVectorNoScale(WorldVector));
+}
+
+//======================================================================================================================
+inline RigParticleSimulation::FSimVector FRigDynamicsSimulationSpaceState::ConvertComponentSpaceVectorToSimSpace(
+	const FVector& ComponentSpaceVector) const
+{
+	return RigParticleSimulation::FSimVector(
+		ComponentToSimSpaceTM.TransformVectorNoScale(ComponentSpaceVector));
 }
 
 //======================================================================================================================
