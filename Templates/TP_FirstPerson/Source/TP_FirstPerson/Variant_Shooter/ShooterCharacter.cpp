@@ -331,3 +331,8 @@ bool AShooterCharacter::IsDead() const
 	// the character is dead if their current HP drops to zero
 	return CurrentHP <= 0.0f;
 }
+
+void AShooterCharacter::SetTeam(uint8 Team)
+{
+	TeamByte = Team;
+}
