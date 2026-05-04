@@ -158,13 +158,14 @@ private:
 		{
 			
 			TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = BlueprintEditor.Pin();
-			if (UWidgetBlueprint* Blueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj())
+			if (UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor ? WidgetBlueprintEditor->GetWidgetBlueprintObj() : nullptr)
 			{
 				// When we drop on another item, we expect to replace it, so we move it before that Item.
 				// So we move it after only if it's Below
 				const bool bMoveAfter = InItemDropZone == EItemDropZone::BelowItem;
 				
-				FUIComponentUtils::MoveComponent(WidgetBlueprintEditor.ToSharedRef(),
+				FUIComponentUtils::MoveComponent(WidgetBlueprintEditor.Get(),
+					WidgetBlueprint,
 					DragDropOp->ListItem->Component.Get()->GetClass(),
 					InListItem->Component.Get()->GetClass(),
 					InListItem->Widget.Get()->GetFName(),
@@ -314,7 +315,8 @@ FReply SUIComponentView::OnAddComponentButtonClicked()
 			{
 				if (const UWidget* SelectedWidget = Cast<UWidget>(SelectedObject.GetPreview()))
 				{
-					FUIComponentUtils::AddComponent(WidgetBlueprintEditor.ToSharedRef(), ChosenClass, SelectedWidget->GetFName());
+					UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj();
+					FUIComponentUtils::AddComponent(WidgetBlueprintEditor.Get(), WidgetBlueprint, ChosenClass, SelectedWidget->GetFName());
 				}
 			}
 		}
@@ -361,7 +363,8 @@ void SUIComponentView::OnDeleteSelectedComponent()
 			{
 				if (Item && Item->Component != nullptr)
 				{
-					FUIComponentUtils::RemoveComponent(WidgetBlueprintEditor.ToSharedRef(), Item->Component->GetClass(), SelectedWidget->GetFName());
+					UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj();
+					FUIComponentUtils::RemoveComponent(WidgetBlueprintEditor.Get(), WidgetBlueprint, Item->Component->GetClass(), SelectedWidget->GetFName());
 				}
 			}
 		}		 

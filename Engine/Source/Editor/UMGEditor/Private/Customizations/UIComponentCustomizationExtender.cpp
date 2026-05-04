@@ -35,8 +35,6 @@ void FUIComponentCustomizationExtender::CustomizeDetails(IDetailLayoutBuilder& I
 	Widget = InWidgets[0];
 	WidgetBlueprintEditor = InWidgetBlueprintEditor;
 
-	UWidgetBlueprint* WidgetBlueprint = InWidgetBlueprintEditor->GetWidgetBlueprintObj();
-	
 	// We use the UserWidgetExtension on the preview and it will be migrated to the WBP extension in MigrateFromChain
 	if (const UUIComponentUserWidgetExtension* Extension = PreviewUserWidget->GetExtension<UUIComponentUserWidgetExtension>())
 	{
@@ -64,7 +62,8 @@ void FUIComponentCustomizationExtender::CustomizeDetails(IDetailLayoutBuilder& I
 					{
 						if (TSharedPtr<FWidgetBlueprintEditor> Editor = WidgetBlueprintEditor.Pin())
 						{
-							FUIComponentUtils::RemoveComponent(Editor.ToSharedRef(),ComponentClass, WidgetName);
+							UWidgetBlueprint* WidgetBlueprint = Editor->GetWidgetBlueprintObj();
+							FUIComponentUtils::RemoveComponent(Editor.Get(), WidgetBlueprint, ComponentClass, WidgetName);
 						}
 					})
 					, LOCTEXT("RemoveUIComponent", "Remove Component from Widget.")

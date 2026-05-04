@@ -8,6 +8,7 @@
 #include "Components/Widget.h"
 #include "Components/PanelWidget.h"
 #include "Components/PanelSlot.h"
+#include "Extensions/UIComponent.h"
 #include "UMGToolSet.generated.h"
 
 class UWidgetBlueprint;
@@ -15,6 +16,26 @@ class UWidgetBlueprint;
 // ============================================================================
 // Structs
 // ============================================================================
+
+/** Info for a single UI component attached to a widget instance. */
+USTRUCT(BlueprintType)
+struct FUMGUIComponentInfo
+{
+	GENERATED_BODY()
+
+	/**
+	 * The component archetype instance. Use ObjectTools to read/write its properties.
+	 *   1. ObjectTools.list_properties(Component) -> get exact property names
+	 *   2. ObjectTools.get_properties(Component, [names]) -> read current values
+	 *   3. ObjectTools.set_properties(Component, {name: value}) -> write values
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	TObjectPtr<UUIComponent> Component = nullptr;
+
+	/** Class path for this component. Pass directly to AddUIComponent, RemoveUIComponent, or MoveUIComponent as ComponentClass. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	FSoftClassPath ComponentClassPath;
+};
 
 /**
  * Widget info with hierarchy pointers. Returned by all widget query and creation functions.
@@ -69,6 +90,10 @@ struct FUMGWidgetInfo
 	/** True if this widget is inherited from the C++ parent class. */
 	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
 	bool bInherited = false;
+
+	/** UI components attached to this widget, in display order. Pass ComponentClass entries back to AddUIComponent / RemoveUIComponent / MoveUIComponent. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	TArray<FUMGUIComponentInfo> UIComponents;
 };
 
 /** Named slot binding entry. Returned by GetNamedSlots. */
@@ -185,13 +210,23 @@ public:
 	 * Adds a widget to the tree at the specified position. Returns full widget info including Slot pointer.
 	 * When ParentWidget is null and no root exists, the new widget becomes the root of the tree.
 	 * Use ObjectTools.list_properties on the returned Widget and Slot to get property names before calling set_properties.
+	 * @param WidgetBlueprint The widget blueprint to modify.
+	 * @param WidgetClass The widget class to instantiate.
+	 * @param WidgetDisplayName Display name for the new widget instance.
 	 * @param ParentWidget The panel widget to add to. Pass null to add to root, or to make this widget the root if the tree is empty.
 	 * @param ChildIndex Position in parent's child list (0 = first child). -1 (default) appends to end.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Creation")
 	static FUMGWidgetInfo AddWidget(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UWidget> WidgetClass, const FString& WidgetDisplayName, UWidget* ParentWidget = nullptr, int32 ChildIndex = -1);
 
-	/** Sets content for a named slot. Returns full widget info including Slot pointer. */
+	/**
+	 * Sets content for a named slot. Returns full widget info including Slot pointer.
+	 * @param WidgetBlueprint The widget blueprint to modify.
+	 * @param HostWidget The widget that owns the named slot, or null to target the root WidgetTree.
+	 * @param SlotName Name of the slot to fill (e.g., "content", "header").
+	 * @param WidgetClass The widget class to place in the slot.
+	 * @param WidgetName Name for the new widget instance.
+	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Creation")
 	static FUMGWidgetInfo SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprint, UWidget* HostWidget, FName SlotName, TSubclassOf<UWidget> WidgetClass, FName WidgetName);
 
@@ -207,15 +242,24 @@ public:
 	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
 	static FUMGWidgetTreeInfo GetWidgets(UWidgetBlueprint* WidgetBlueprint);
 
-	/** Returns named slot bindings (separate from tree hierarchy). */
+	/**
+	 * Returns named slot bindings (separate from tree hierarchy).
+	 * @param WidgetBlueprint The widget blueprint to query.
+	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
 	static TArray<FUMGNamedSlotEntry> GetNamedSlots(UWidgetBlueprint* WidgetBlueprint);
 
-	/** Lists widget blueprints in a content folder. */
+	/**
+	 * Lists widget blueprints in a content folder.
+	 * @param FolderPath Content folder to search, e.g. "/Game/UI". Searches recursively.
+	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
 	static TArray<FSoftObjectPath> ListWidgetBlueprints(const FString& FolderPath);
 
-	/** Lists available widget classes, optionally filtered by name substring. */
+	/**
+	 * Lists available widget classes, optionally filtered by name substring.
+	 * @param Filter Substring to match against class names. Pass empty string to return all classes.
+	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
 	static TArray<FUMGWidgetClassEntry> ListWidgetClasses(const FString& Filter = TEXT(""));
 
@@ -223,24 +267,45 @@ public:
 
 	/**
 	 * Moves a widget to a new parent panel at the specified position. Returns updated widget info with new Slot.
+	 * @param WidgetBlueprint The widget blueprint to modify.
+	 * @param Widget The widget to move.
+	 * @param NewParent The destination panel widget.
 	 * @param ChildIndex Position in new parent's child list (0 = first child). -1 (default) appends to end.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
 	static FUMGWidgetInfo MoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, UPanelWidget* NewParent, int32 ChildIndex = -1);
 
-	/** Removes a widget and its children from the tree. */
+	/**
+	 * Removes a widget and its children from the tree.
+	 * @param WidgetBlueprint The widget blueprint to modify.
+	 * @param Widget The widget to remove (along with its children).
+	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
 	static bool RemoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget);
 
-	/** Renames a widget. Returns updated widget info or empty on failure. */
+	/**
+	 * Renames a widget. Returns updated widget info or empty on failure.
+	 * @param WidgetBlueprint The widget blueprint to modify.
+	 * @param Widget The widget to rename.
+	 * @param NewDisplayName The new display name.
+	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
 	static FUMGWidgetInfo RenameWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, const FString& NewDisplayName);
 
-	/** Sets the bIsVariable flag. */
+	/**
+	 * Sets the bIsVariable flag.
+	 * @param WidgetBlueprint The widget blueprint to modify.
+	 * @param Widget The widget to update.
+	 * @param bIsVariable True to expose as a blueprint variable, false to hide it.
+	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
 	static void ToggleWidgetAsVariable(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, bool bIsVariable);
 
-	/** Reparents a widget blueprint to a new parent class. Returns the blueprint or nullptr. */
+	/**
+	 * Reparents a widget blueprint to a new parent class. Returns the blueprint or nullptr.
+	 * @param WidgetBlueprint The widget blueprint to modify.
+	 * @param NewParentClass The new parent UUserWidget class.
+	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
 	static UWidgetBlueprint* ReparentWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UUserWidget> NewParentClass);
 
@@ -265,12 +330,45 @@ public:
 	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
 	static bool BindToEventProperty(UWidgetBlueprint* WidgetBlueprint, const FName EventName, FName PropertyName, UClass* PropertyClass);
 
+
+	// ---- UI Components ----
+
+	/**
+	 * Adds a UI component of the given class to the named widget.
+	 * @param WidgetBlueprint The widget blueprint to modify.
+	 * @param WidgetName Name of the widget instance to add the component to.
+	 * @param ComponentClass The UIComponent subclass to add.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "UMG|Components")
+	static void AddUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClass);
+
+	/**
+	 * Removes a UI component of the given class from the named widget.
+	 * @param WidgetBlueprint The widget blueprint to modify.
+	 * @param WidgetName Name of the widget instance to remove the component from.
+	 * @param ComponentClass The UIComponent subclass to remove.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "UMG|Components")
+	static void RemoveUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClass);
+
+	/**
+	 * Moves a UI component before or after another component on the same widget.
+	 * @param WidgetBlueprint The widget blueprint to modify.
+	 * @param WidgetName Name of the widget instance whose component to move.
+	 * @param ComponentClassToMove The UIComponent subclass to reorder.
+	 * @param RelativeToComponentClass The UIComponent subclass to move relative to.
+	 * @param bMoveAfter True to place after RelativeToComponentClass, false to place before.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "UMG|Components")
+	static void MoveUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClassToMove, TSubclassOf<UUIComponent> RelativeToComponentClass, bool bMoveAfter);
+
 	// ---- Lifecycle ----
 
 	/**
 	 * Compiles a widget blueprint. Returns false with error details if compilation fails.
 	 * Errors include missing BindWidget bindings, type mismatches, and graph errors.
 	 * Call after all widgets and properties are set. Save separately via AssetTools.save_asset.
+	 * @param WidgetBlueprint The widget blueprint to compile.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Lifecycle")
 	static bool CompileWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint);

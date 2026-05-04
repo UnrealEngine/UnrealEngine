@@ -18,6 +18,8 @@
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/CheckBox.h"
+#include "Components/MouseHoverComponent.h"
+#include "Components/SizeBoxComponent.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 #include "Kismet2/KismetEditorUtilities.h"
 
@@ -702,6 +704,219 @@ void FUMGToolSetTest_BugFixes::Define()
 }
 
 // ============================================================================
+// UI Components Tests
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FUMGToolSetTest_UIComponents,
+	"AI.Toolsets.UMGToolSet.UIComponents", UMGToolSetTest::Flags)
+	UWidgetBlueprint* BP = nullptr;
+	FName WidgetName;
+	int32 TestCounter = 0;
+END_DEFINE_SPEC(FUMGToolSetTest_UIComponents)
+
+void FUMGToolSetTest_UIComponents::Define()
+{
+	BeforeEach([this]()
+	{
+		UMGToolSetTest::RegisterTestMountPoint();
+		FString BPName = FString::Printf(TEXT("WBP_UIComp_%d"), TestCounter++);
+		BP = UUMGToolSet::CreateWidgetBlueprint(
+			UMGToolSetTest::TestMountPoint, BPName,
+			UUserWidget::StaticClass());
+		if (BP)
+		{
+			FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("CompTarget"), nullptr);
+			WidgetName = Info.WidgetName;
+		}
+	});
+
+	AfterEach([this]()
+	{
+		BP = nullptr;
+		WidgetName = NAME_None;
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
+	// Helper: find the FUMGWidgetInfo for WidgetName inside a GetWidgets result.
+	auto FindWidget = [](const FUMGWidgetTreeInfo& Tree, FName Name) -> const FUMGWidgetInfo*
+	{
+		return Tree.Widgets.FindByPredicate([Name](const FUMGWidgetInfo& W) { return W.WidgetName == Name; });
+	};
+
+	// ---- Happy Path ----
+
+	It("AddUIComponent creates component visible in GetWidgets", [this, FindWidget]()
+	{
+		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
+		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
+		if (WidgetInfo)
+		{
+			TestEqual(TEXT("One component"), WidgetInfo->UIComponents.Num(), 1);
+			if (WidgetInfo->UIComponents.Num() > 0)
+			{
+				TestNotNull(TEXT("Component object set"), WidgetInfo->UIComponents[0].Component.Get());
+				TestTrue(TEXT("MouseHover component"), WidgetInfo->UIComponents[0].Component->IsA<UMouseHoverComponent>());
+			}
+		}
+	});
+
+	It("AddUIComponent two distinct classes both visible in GetWidgets", [this, FindWidget]()
+	{
+		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass());
+		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
+		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
+		if (WidgetInfo)
+		{
+			TestEqual(TEXT("Two components"), WidgetInfo->UIComponents.Num(), 2);
+			bool bHasMouseHover = WidgetInfo->UIComponents.ContainsByPredicate([](const FUMGUIComponentInfo& C) { return C.Component && C.Component->IsA<UMouseHoverComponent>(); });
+			bool bHasSizeBox    = WidgetInfo->UIComponents.ContainsByPredicate([](const FUMGUIComponentInfo& C) { return C.Component && C.Component->IsA<USizeBoxComponent>(); });
+			TestTrue(TEXT("MouseHover present"), bHasMouseHover);
+			TestTrue(TEXT("SizeBox present"), bHasSizeBox);
+		}
+	});
+
+	It("RemoveUIComponent removes component visible in GetWidgets", [this, FindWidget]()
+	{
+		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		UUMGToolSet::RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
+		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
+		if (WidgetInfo)
+		{
+			TestEqual(TEXT("No components"), WidgetInfo->UIComponents.Num(), 0);
+		}
+	});
+
+	It("RemoveUIComponent leaves other components intact", [this, FindWidget]()
+	{
+		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass());
+		UUMGToolSet::RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
+		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
+		if (WidgetInfo)
+		{
+			TestEqual(TEXT("One component remains"), WidgetInfo->UIComponents.Num(), 1);
+			TestTrue(TEXT("SizeBox untouched"), WidgetInfo->UIComponents.Num() > 0 && WidgetInfo->UIComponents[0].Component && WidgetInfo->UIComponents[0].Component->IsA<USizeBoxComponent>());
+		}
+	});
+
+	It("MoveUIComponent bMoveAfter=true reorders components", [this, FindWidget]()
+	{
+		// Add in order: [MouseHover, SizeBox]. Move MouseHover after SizeBox [SizeBox, MouseHover].
+		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass());
+		UUMGToolSet::MoveUIComponent(BP, WidgetName,
+			UMouseHoverComponent::StaticClass(), USizeBoxComponent::StaticClass(), /*bMoveAfter=*/true);
+		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
+		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
+		if (WidgetInfo)
+		{
+			TestEqual(TEXT("Two components"), WidgetInfo->UIComponents.Num(), 2);
+			if (WidgetInfo->UIComponents.Num() == 2)
+			{
+				TestTrue(TEXT("SizeBox is first"),    WidgetInfo->UIComponents[0].Component && WidgetInfo->UIComponents[0].Component->IsA<USizeBoxComponent>());
+				TestTrue(TEXT("MouseHover is second"), WidgetInfo->UIComponents[1].Component && WidgetInfo->UIComponents[1].Component->IsA<UMouseHoverComponent>());
+			}
+		}
+	});
+
+	It("MoveUIComponent bMoveAfter=false reorders components", [this, FindWidget]()
+	{
+		// Add in order: [MouseHover, SizeBox]. Move SizeBox before MouseHover [SizeBox, MouseHover].
+		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass());
+		UUMGToolSet::MoveUIComponent(BP, WidgetName,
+			USizeBoxComponent::StaticClass(), UMouseHoverComponent::StaticClass(), /*bMoveAfter=*/false);
+		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
+		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
+		if (WidgetInfo)
+		{
+			TestEqual(TEXT("Two components"), WidgetInfo->UIComponents.Num(), 2);
+			if (WidgetInfo->UIComponents.Num() == 2)
+			{
+				TestTrue(TEXT("SizeBox is first"),    WidgetInfo->UIComponents[0].Component && WidgetInfo->UIComponents[0].Component->IsA<USizeBoxComponent>());
+				TestTrue(TEXT("MouseHover is second"), WidgetInfo->UIComponents[1].Component && WidgetInfo->UIComponents[1].Component->IsA<UMouseHoverComponent>());
+			}
+		}
+	});
+
+	It("AddUIComponent then compile succeeds", [this]()
+	{
+		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		bool bCompiled = UUMGToolSet::CompileWidgetBlueprint(BP);
+		TestTrue(TEXT("Compiles with component"), bCompiled);
+	});
+
+	It("Add then remove then compile succeeds", [this]()
+	{
+		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		UUMGToolSet::RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		bool bCompiled = UUMGToolSet::CompileWidgetBlueprint(BP);
+		TestTrue(TEXT("Compiles after remove"), bCompiled);
+	});
+
+	// ---- Error / Null Paths ----
+
+	It("AddUIComponent null blueprint does not crash", [this]()
+	{
+		// Passing is the assertion no crash.
+		UUMGToolSet::AddUIComponent(nullptr, WidgetName, UMouseHoverComponent::StaticClass());
+	});
+
+	It("AddUIComponent none widget name does not add component", [this, FindWidget]()
+	{
+		UUMGToolSet::AddUIComponent(BP, NAME_None, UMouseHoverComponent::StaticClass());
+		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
+		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
+		if (WidgetInfo)
+		{
+			TestEqual(TEXT("No components added for NAME_None"), WidgetInfo->UIComponents.Num(), 0);
+		}
+	});
+
+	It("AddUIComponent null component class does not add component", [this, FindWidget]()
+	{
+		UUMGToolSet::AddUIComponent(BP, WidgetName, nullptr);
+		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
+		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
+		if (WidgetInfo)
+		{
+			TestEqual(TEXT("No components added for null class"), WidgetInfo->UIComponents.Num(), 0);
+		}
+	});
+
+	It("RemoveUIComponent component not present does not crash", [this]()
+	{
+		// No prior add, remove should be a graceful no-op.
+		UUMGToolSet::RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+	});
+
+	It("MoveUIComponent null relative class does not remove component", [this, FindWidget]()
+	{
+		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		UUMGToolSet::MoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass(), nullptr, true);
+		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
+		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
+		if (WidgetInfo)
+		{
+			TestTrue(TEXT("Component still present after bad move"), WidgetInfo->UIComponents.Num() > 0 && WidgetInfo->UIComponents[0].Component && WidgetInfo->UIComponents[0].Component->IsA<UMouseHoverComponent>());
+		}
+	});
+}
+
+// ============================================================================
 // BindWidget Name Conflict Tests
 // ============================================================================
 
@@ -771,6 +986,7 @@ void FUMGToolSetTest_BindWidget::Define()
 		TestNull(TEXT("Named slot content rejected - name matches parent C++ property"), Info.Widget.Get());
 	});
 }
+
 
 // ============================================================================
 // BindToEventProperty Tests

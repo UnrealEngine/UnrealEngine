@@ -17,6 +17,7 @@
 #include "UObject/UObjectIterator.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorUtils.h"
+#include "UIComponentWidgetBlueprintExtension.h"
 
 // ============================================================================
 // Internal helpers
@@ -457,6 +458,28 @@ FUMGWidgetTreeInfo UUMGToolSet::GetWidgets(UWidgetBlueprint* WidgetBlueprint)
 		}
 	}
 
+	// Populate UIComponents for each widget from the blueprint extension
+	if (UUIComponentWidgetBlueprintExtension* Ext = UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(WidgetBlueprint))
+	{
+		for (FUMGWidgetInfo& WidgetInfo : Result.Widgets)
+		{
+			if (!WidgetInfo.Widget)
+			{
+				continue;
+			}
+			for (UUIComponent* Comp : Ext->GetComponentsFor(WidgetInfo.Widget.Get()))
+			{
+				if (Comp)
+				{
+					FUMGUIComponentInfo CompInfo;
+					CompInfo.Component = Comp;
+					CompInfo.ComponentClassPath = Private::GetResolvableClassPath(Comp->GetClass());
+					WidgetInfo.UIComponents.Add(MoveTemp(CompInfo));
+				}
+			}
+		}
+	}
+
 	// Populate counts from collected widgets
 	Result.Info.WidgetCount = Result.Widgets.Num();
 	for (const FUMGWidgetInfo& WidgetInfo : Result.Widgets)
@@ -705,6 +728,55 @@ UWidgetBlueprint* UUMGToolSet::ReparentWidgetBlueprint(UWidgetBlueprint* WidgetB
 	}
 
 	return WidgetBlueprint;
+}
+
+// ============================================================================
+// UI Components
+// ============================================================================
+
+void UUMGToolSet::AddUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClass)
+{
+	if (!WidgetBlueprint || WidgetName.IsNone() || !ComponentClass)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddUIComponent: WidgetBlueprint, WidgetName, and ComponentClass are required."));
+		return;
+	}
+
+	FText OutErrorMessage;
+	if (!FWidgetBlueprintOperationUtils::AddUIComponent(WidgetBlueprint, ComponentClass.Get(), WidgetName, OutErrorMessage))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AddUIComponent: %s"), *OutErrorMessage.ToString()));
+	}
+}
+
+void UUMGToolSet::RemoveUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClass)
+{
+	if (!WidgetBlueprint || WidgetName.IsNone() || !ComponentClass)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveUIComponent: WidgetBlueprint, WidgetName, and ComponentClass are required."));
+		return;
+	}
+
+	FText OutErrorMessage;
+	if (!FWidgetBlueprintOperationUtils::RemoveUIComponent(WidgetBlueprint, ComponentClass.Get(), WidgetName, OutErrorMessage))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RemoveUIComponent: %s"), *OutErrorMessage.ToString()));
+	}
+}
+
+void UUMGToolSet::MoveUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClassToMove, TSubclassOf<UUIComponent> RelativeToComponentClass, bool bMoveAfter)
+{
+	if (!WidgetBlueprint || WidgetName.IsNone() || !ComponentClassToMove || !RelativeToComponentClass)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("MoveUIComponent: WidgetBlueprint, WidgetName, ComponentClassToMove, and RelativeToComponentClass are required."));
+		return;
+	}
+
+	FText OutErrorMessage;
+	if (!FWidgetBlueprintOperationUtils::MoveUIComponent(WidgetBlueprint, ComponentClassToMove.Get(), RelativeToComponentClass.Get(), WidgetName, bMoveAfter, OutErrorMessage))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("MoveUIComponent: %s"), *OutErrorMessage.ToString()));
+	}
 }
 
 // ============================================================================

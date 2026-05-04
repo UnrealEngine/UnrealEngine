@@ -91,6 +91,24 @@ public:
 	 * RemoveTransientWidgetFromTree assumes the widget has no references. RemoveWidget is a complete version that cleans all references.
 	 */
 	static UE_API void RemoveTransientWidgetFromTree(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget);
+
+	/**
+	 * Adds a UI component of the given class to the named widget.
+	 * Returns true on success.
+	 */
+	static UE_API bool AddUIComponent(UWidgetBlueprint* WidgetBlueprint, UClass* ComponentClass, FName WidgetName, FText& OutErrorMessage);
+
+	/**
+	 * Removes a UI component of the given class from the named widget.
+	 * Returns true on success.
+	 */
+	static UE_API bool RemoveUIComponent(UWidgetBlueprint* WidgetBlueprint, UClass* ComponentClass, FName WidgetName, FText& OutErrorMessage);
+
+	/**
+	 * Moves a UI component before or after another component on the same widget.
+	 * Returns true on success.
+	 */
+	static UE_API bool MoveUIComponent(UWidgetBlueprint* WidgetBlueprint, UClass* ComponentClassToMove, UClass* RelativeToComponentClass, FName WidgetName, bool bMoveAfter, FText& OutErrorMessage);
 };
 
 #undef UE_API
