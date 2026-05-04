@@ -13,7 +13,7 @@
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "MovementModifier.h"
 #include "Backends/MoverBackendLiaison.h"
-#include "Classes/GameFramework/MovementInterface.h"
+#include "GameFramework/MovementInterface.h"
 #include "DefaultMovementSet/MoverMontageSimulationTypes.h"
 #include "UObject/WeakInterfacePtr.h"
 #include "Templates/SharedPointer.h"

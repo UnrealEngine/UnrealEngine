@@ -20,7 +20,7 @@
 #include "GameFramework/PawnMovementComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "DisplayDebugHelpers.h"
-#include "Classes/GameFramework/MovementInterface.h"
+#include "GameFramework/MovementInterface.h"
 #include "Engine/InputDelegateBinding.h"
 #include "Interfaces/NetworkPredictionInterface.h"
 #include "Interfaces/MovementBaseInterface.h"
