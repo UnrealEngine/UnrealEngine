@@ -120,6 +120,7 @@ void UE::MeshTerrain::CollectTaggedWidgetsRecursive(
 void UE::MeshTerrain::AddSliderWidget(FFloatProperty* FloatProperty, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd, const EQuickPropertyDisplay DisplayType)
 {
 	const FString PropName = FloatProperty->GetName();
+	const FText ToolTipText = FloatProperty->GetToolTipText();
 
 	// begin calculation of slider min and maxes
 	const FString& MetaUIMinString = FloatProperty->GetMetaData(TEXT("UIMin"));
@@ -178,6 +179,7 @@ void UE::MeshTerrain::AddSliderWidget(FFloatProperty* FloatProperty, UObject* Pr
 		.Padding(4.0f, 0.0f, 4.0f, 0.0f)
 		[
 			SNew(STextBlock)
+			.ToolTipText(ToolTipText)
 			.Font(FAppStyle::GetFontStyle( TEXT( "MenuItem.Font" ) ))
 			.Justification(ETextJustify::Center)
 			.Text(FloatProperty->GetDisplayNameText())
@@ -196,6 +198,7 @@ void UE::MeshTerrain::AddSliderWidget(FFloatProperty* FloatProperty, UObject* Pr
 			.WidthOverride(50.f)
 			[
 				SNew(SSpinBox<float>)
+				.ToolTipText(ToolTipText)
 				.Font(FAppStyle::GetFontStyle( TEXT("PropertyWindow.NormalFont")) )
 				.MaxFractionalDigits(2)
 				.IsEnabled_Lambda([](){ return true; })
@@ -218,6 +221,7 @@ void UE::MeshTerrain::AddEnumWidget(FEnumProperty* EnumProperty, UObject* PropLi
 {
 	// retrieve the UEnum from the property
 	const UEnum* EnumFromProp = EnumProperty->GetEnum();
+	const FText ToolTipText = EnumProperty->GetToolTipText();
 
 	// retrieve all the enum options for the drop-down
 	EnumOptions.Empty();
@@ -233,6 +237,7 @@ void UE::MeshTerrain::AddEnumWidget(FEnumProperty* EnumProperty, UObject* PropLi
 	TSharedRef<STextComboBox> EnumDropDown =
 		// TODO : support bitmask enum props
 		SNew(STextComboBox)
+		.ToolTipText(ToolTipText)
 		.OptionsSource(&EnumOptions) // drop down options for the enum
 		.InitiallySelectedItem(EnumOptions[CurrentEnumIndex])
 		.ContentPadding(FMargin(5,0))
@@ -280,6 +285,7 @@ void UE::MeshTerrain::AddEnumWidget(FEnumProperty* EnumProperty, UObject* PropLi
 		.Padding(4.0f, 0.0f, 4.0f, 0.0f)
 		[
 			SNew(STextBlock)
+			.ToolTipText(ToolTipText)
 			.Font(FAppStyle::GetFontStyle( TEXT( "MenuItem.Font" ) ))
 			.Justification(ETextJustify::Center)
 			.Text(PropDisplayName) // enum label
@@ -960,6 +966,8 @@ bool UE::MeshTerrain::CreateBrushSizeWidget(FProperty* BrushSizeProperty, UObjec
 
 	const float ActualUIMin = FMath::Max(UIMin, ClampMin);
 	const float ActualUIMax = FMath::Min(UIMax, ClampMax);
+	
+	const FText ToolTipText = BrushSizeProperty->GetToolTipText();
 
 	// construct the widget representation of the BrushSize property
 	SHorizontalBox::FArguments BrushSizePropArgs;
@@ -975,6 +983,7 @@ bool UE::MeshTerrain::CreateBrushSizeWidget(FProperty* BrushSizeProperty, UObjec
 		[
 			// add BrushSize label
 			SNew(STextBlock)
+			.ToolTipText(ToolTipText)
 			.Font(FAppStyle::GetFontStyle( TEXT( "MenuItem.Font" ) ))
 			.Justification(ETextJustify::Center)
 			.Text(LOCTEXT("SizeLabel", "Size"))
@@ -994,6 +1003,7 @@ bool UE::MeshTerrain::CreateBrushSizeWidget(FProperty* BrushSizeProperty, UObjec
 			.WidthOverride(50.f)
 			[
 				SNew(SSpinBox<float>)
+				.ToolTipText(ToolTipText)
 				.Font(FAppStyle::GetFontStyle( TEXT("PropertyWindow.NormalFont")) )
 				.MaxFractionalDigits(2)
 				.IsEnabled_Lambda([](){ return true; })
@@ -1134,6 +1144,8 @@ bool UE::MeshTerrain::CreateBrushRadiusWidget(FProperty* BrushRadiusProperty, UO
 
 	const float ActualUIMin = FMath::Max(UIMin, ClampMin);
 	const float ActualUIMax = FMath::Min(UIMax, ClampMax);
+	
+	const FText ToolTipText = BrushRadiusProperty->GetToolTipText();
 
 	// construct the widget representation of the BrushRadius property
 	SHorizontalBox::FArguments BrushRadiusPropArgs;
@@ -1149,6 +1161,7 @@ bool UE::MeshTerrain::CreateBrushRadiusWidget(FProperty* BrushRadiusProperty, UO
 		[
 			// add BrushRadius label
 			SNew(STextBlock)
+			.ToolTipText(ToolTipText)
 			.Font(FAppStyle::GetFontStyle( TEXT( "MenuItem.Font" ) ))
 			.Justification(ETextJustify::Center)
 			.Text(LOCTEXT("RadiusLabel", "Radius"))
@@ -1168,6 +1181,7 @@ bool UE::MeshTerrain::CreateBrushRadiusWidget(FProperty* BrushRadiusProperty, UO
 			.WidthOverride(50.f)
 			[
 				SNew(SSpinBox<float>)
+				.ToolTipText(ToolTipText)
 				.Font(FAppStyle::GetFontStyle( TEXT("PropertyWindow.NormalFont")) )
 				.MaxFractionalDigits(2)
 				.IsEnabled_Lambda([](){ return true; })
@@ -1281,6 +1295,8 @@ bool UE::MeshTerrain::CreateStrengthWidget(FProperty* StrengthProperty, UObject*
 
 	const float ActualUIMin = FMath::Max(UIMin, ClampMin);
 	const float ActualUIMax = FMath::Min(UIMax, ClampMax);
+	
+	const FText ToolTipText = StrengthProperty->GetToolTipText();
 
 	// construct the widget representation of the strength property
 	SHorizontalBox::FArguments StrengthPropArgs;
@@ -1299,6 +1315,7 @@ bool UE::MeshTerrain::CreateStrengthWidget(FProperty* StrengthProperty, UObject*
 			.Font(FAppStyle::GetFontStyle( TEXT( "MenuItem.Font" ) ))
 			.Justification(ETextJustify::Center)
 			.Text(LOCTEXT("StrengthLabel", "Strength"))
+			.ToolTipText(ToolTipText)
 		];
 	}
 		
@@ -1315,6 +1332,7 @@ bool UE::MeshTerrain::CreateStrengthWidget(FProperty* StrengthProperty, UObject*
 			.WidthOverride(50.f)
 			[
 				SNew(SSpinBox<float>)
+				.ToolTipText(ToolTipText)
 				.Font(FAppStyle::GetFontStyle( TEXT("PropertyWindow.NormalFont")) )
 				.MaxFractionalDigits(2)
 				.IsEnabled_Lambda([](){ return true; })
@@ -1487,6 +1505,8 @@ bool UE::MeshTerrain::CreateChannelNameWidget(FProperty* Property, UObject* Prop
 	{
 		return false;
 	}
+	
+	const FText ToolTipText = Property->GetToolTipText();
 
 	TSharedPtr<TArray<TSharedPtr<FString>>> ChannelOptions = MakeShared<TArray<TSharedPtr<FString>>>();
 	TSharedPtr<bool> bConstrainToDefinition = MakeShared<bool>(false);
@@ -1558,6 +1578,7 @@ bool UE::MeshTerrain::CreateChannelNameWidget(FProperty* Property, UObject* Prop
 
 	TSharedRef<SSearchableComboBox> ComboBoxRef =
 		SNew(SSearchableComboBox)
+		.ToolTipText(ToolTipText)
 		.OptionsSource(ChannelOptions.Get())
 		.OnComboBoxOpening_Lambda([RefreshComboOptions, GetOptionsFunctionName]()
 		{
@@ -1592,6 +1613,7 @@ bool UE::MeshTerrain::CreateChannelNameWidget(FProperty* Property, UObject* Prop
 
 	TSharedRef<SEditableTextBox> TextBoxRef =
 		SNew(SEditableTextBox)
+		.ToolTipText(ToolTipText)
 		.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 		.Text_Lambda([GetCurrentName]() { return FText::FromName(GetCurrentName()); })
 		.OnTextCommitted_Lambda([SetCurrentName](const FText& NewText, ETextCommit::Type)
@@ -1650,6 +1672,7 @@ bool UE::MeshTerrain::CreateChannelNameWidget(FProperty* Property, UObject* Prop
 		.Padding(4.0f, 0.0f, 4.0f, 0.0f)
 		[
 			SNew(STextBlock)
+			.ToolTipText(ToolTipText)
 			.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
 			.Justification(ETextJustify::Center)
 			.Text(StructProperty->GetDisplayNameText())
