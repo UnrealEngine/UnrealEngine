@@ -345,37 +345,32 @@ void FPVDataVisualization::FoliageGridRenderer(const UPVData* Data, const FManag
 	FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
 {
 	const PV::Facades::FFoliageFacade FoliageFacade(InCollection);
- 
+
 	const TArray<FPVFoliageInfo> FoliageInfos = FoliageFacade.GetFoliageInfos();
- 
+
 	FBox MaxFoliageBounds(ForceInit);
-	int ValidFoliageEntries = 0;
- 
-	static const auto GetMeshBounds = [](auto* Mesh)-> FBox
+	int32 ValidFoliageEntries = 0;
+
+	static const auto GetMeshBounds = [](auto* Mesh) -> FBox
 		{
-			const FBox BoundingBox = Mesh
-				? Mesh->GetBounds().GetBox()
-				: FBox(ForceInit);
-			return BoundingBox;
+			return Mesh ? Mesh->GetBounds().GetBox() : FBox(ForceInit);
 		};
- 
+
 	const auto AddComponentToScene = [&](USceneComponent* ComponentRef, const FTransform& Transform, const bool UpdateBounds = true)
 		{
 			InOutParams.ManagedResources.Add(ComponentRef);
 			InOutParams.Scene->AddComponent(ComponentRef, Transform);
- 
+
 			if (UpdateBounds)
 			{
 				ComponentRef->UpdateBounds();
 				OutBounds = OutBounds + ComponentRef->CalcBounds(Transform);
 			}
 		};
- 
+
 	for (const FPVFoliageInfo& Info : FoliageInfos)
 	{
-		FString FoliageName = Info.Mesh.ToString();
-		
-		if (UObject* FoliageMesh = LoadObject<UObject>(nullptr, *FoliageName, {}, LOAD_NoWarn | LOAD_Quiet))
+		if (UObject* FoliageMesh = LoadObject<UObject>(nullptr, *Info.Mesh.ToString(), {}, LOAD_NoWarn | LOAD_Quiet))
 		{
 			FBox Bounds = GetMeshBounds(Cast<UStaticMesh>(FoliageMesh));
 			if (!Bounds.IsValid)
@@ -386,80 +381,157 @@ void FPVDataVisualization::FoliageGridRenderer(const UPVData* Data, const FManag
 			ValidFoliageEntries++;
 		}
 	}
-	
-	UStaticMesh* TextBackgroundMesh = LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane"));
+
+	if (ValidFoliageEntries == 0)
+	{
+		return;
+	}
+
+	const int32 GridSize = FMath::CeilToInt(FMath::Sqrt(static_cast<float>(ValidFoliageEntries)));
+
+	constexpr float CellPadding = 100.0f;
+	constexpr int32 MaxCharsPerLine = 25;
+	constexpr float CharAspectRatio = 0.6f;
+	constexpr int32 NumAttrLines = 6;
+	const float CellSize = MaxFoliageBounds.GetSize().GetMax() + CellPadding;
+	const float TextWorldSize = CellSize / (MaxCharsPerLine * CharAspectRatio);
+	const float TextGap = TextWorldSize * 0.5f;
+	const float AttrTextHeight = TextWorldSize * NumAttrLines;
+	const float MaxMeshHeight = MaxFoliageBounds.GetSize().Z;
+
+	// Z origin for the text layout. Texts reference MaxFoliageBounds.Min/Max.Z from this base,
+	// so the attribute text bottom lands at TextGap above the ground plane.
+	const float CellOffsetZ = -MaxFoliageBounds.Min.Z + AttrTextHeight + 2.0f * TextGap;
+
+	// Bottom of the mesh zone in world Z (shared by all entries, derived from the tallest mesh).
+	const float MeshZoneBottomZ = AttrTextHeight + 2.0f * TextGap;
+
+	UStaticMesh* TextBackgroundMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane"));
 	UMaterial* BackgroundMat = LoadObject<UMaterial>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/TextBackgroundMat.TextBackgroundMat"));
-	UMaterial* TextMat = LoadObject<UMaterial>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/TextMaterial.TextMaterial"));
-	
-	const float FoliageHorizontalPadding = MaxFoliageBounds.GetSize().GetMax() + 100.0f;
-	const float FoliageVerticalPadding = MaxFoliageBounds.GetSize().GetMax() + 100.0f;
- 
-	FVector FoliagePos = FVector(FoliageHorizontalPadding * FoliageInfos.Num() / -2.0f, 0.0f, 0.0f);
- 
+	UMaterialInterface* TextMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/ScaleTextMaterial.ScaleTextMaterial"));
+
+	const float StartX = -(GridSize - 1) * CellSize / 2.0f;
+	const float StartY = -(GridSize - 1) * CellSize / 2.0f;
+
+	static const auto WrapText = [](const FString& InText, const int32 MaxChars) -> FString
+		{
+			if (InText.Len() <= MaxChars)
+			{
+				return InText;
+			}
+			FString Result;
+			for (int32 Start = 0; Start < InText.Len(); Start += MaxChars)
+			{
+				if (!Result.IsEmpty())
+				{
+					Result += TEXT("\n");
+				}
+				Result += InText.Mid(Start, MaxChars);
+			}
+			return Result;
+		};
+
+	const auto AddTextLabel = [&](const FString& Text, const FVector& BaseRefPos, const bool bAboveMesh)
+		{
+			UTextRenderComponent* TextComponent = NewObject<UTextRenderComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+			TextComponent->SetMaterial(0, TextMat);
+			TextComponent->SetText(FText::FromString(Text));
+			TextComponent->SetTextRenderColor(FColor::Black);
+			TextComponent->SetWorldSize(TextWorldSize);
+			TextComponent->SetVerticalAlignment(EVRTA_TextTop);
+			TextComponent->SetGenerateOverlapEvents(false);
+
+			FBoxSphereBounds TextBounds = TextComponent->CalcLocalBounds();
+			const float TextHeight = 2.0f * TextBounds.BoxExtent.Z;
+
+			const FVector Anchor = bAboveMesh
+				? BaseRefPos + FVector(0.0f, 0.0f, TextHeight)
+				: BaseRefPos;
+
+			const FVector TextPos = Anchor + TextBounds.BoxExtent.Y * FVector::BackwardVector;
+			AddComponentToScene(TextComponent, FTransform(FRotator(0, 90, 0), TextPos), false);
+
+			TextBounds = TextBounds.TransformBy(TextComponent->GetComponentTransform());
+
+			if (TextBackgroundMesh && BackgroundMat)
+			{
+				UStaticMeshComponent* BgMesh = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+				BgMesh->SetStaticMesh(TextBackgroundMesh);
+				BgMesh->SetMaterial(0, BackgroundMat);
+				AddComponentToScene(
+					BgMesh,
+					FTransform(
+						FRotator(0, 0, 90),
+						TextBounds.Origin + FVector::LeftVector * 0.01f,
+						FVector(TextBounds.BoxExtent.X / 40.0f, TextBounds.BoxExtent.Z / 40.0f, 1)
+					),
+					false
+				);
+			}
+		};
+
+	int32 FoliageIndex = 0;
 	for (const FPVFoliageInfo& Info : FoliageInfos)
 	{
-		const FString& FoliagePath = Info.Mesh.ToString();
-		
-		UObject* FoliageObject = LoadObject<UObject>(nullptr, FoliagePath, {}, LOAD_NoWarn | LOAD_Quiet);
+		UObject* FoliageObject = LoadObject<UObject>(nullptr, *Info.Mesh.ToString(), {}, LOAD_NoWarn | LOAD_Quiet);
+		if (!FoliageObject)
+		{
+			continue;
+		}
+
+		const int32 Col = FoliageIndex % GridSize;
+		const int32 Row = FoliageIndex / GridSize;
+
+		// CellCenter.Z is used only for text positioning (references MaxFoliageBounds extents).
+		const FVector CellCenter(StartX + Col * CellSize, StartY + Row * CellSize, CellOffsetZ);
+
+		// Per-mesh: center within the mesh zone by computing how much smaller this mesh is
+		// than the tallest one, then lifting it by half that difference.
+		FBox IndividualBounds = GetMeshBounds(Cast<UStaticMesh>(FoliageObject));
+		if (!IndividualBounds.IsValid)
+		{
+			IndividualBounds = GetMeshBounds(Cast<USkeletalMesh>(FoliageObject));
+		}
+
+		const float MeshHeight = IndividualBounds.GetSize().Z;
+		const float CenteringOffset = (MaxMeshHeight - MeshHeight) / 2.0f;
+		// Place the mesh so its bounding box bottom sits at MeshZoneBottomZ + CenteringOffset.
+		const float MeshPivotZ = MeshZoneBottomZ + CenteringOffset - IndividualBounds.Min.Z;
+		const FVector MeshPosition(CellCenter.X, CellCenter.Y, MeshPivotZ);
+
 		if (UStaticMesh* StaticFoliageMesh = Cast<UStaticMesh>(FoliageObject))
 		{
 			UStaticMeshComponent* MeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 			MeshComponent->SetStaticMesh(StaticFoliageMesh);
-			AddComponentToScene(MeshComponent, FTransform(FoliagePos));
+			AddComponentToScene(MeshComponent, FTransform(MeshPosition));
 		}
 		else if (USkeletalMesh* SkeletalFoliageMesh = Cast<USkeletalMesh>(FoliageObject))
 		{
 			USkeletalMeshComponent* MeshComponent = NewObject<USkeletalMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 			MeshComponent->SetSkeletalMesh(SkeletalFoliageMesh);
-			AddComponentToScene(MeshComponent, FTransform(FoliagePos));
+			AddComponentToScene(MeshComponent, FTransform(MeshPosition));
 		}
- 
-		if (FoliageObject)
-		{
-			const auto [Tris, Verts] = GetMeshTrisAndVerts(FoliageObject);
-			const FString InTextToDraw = FString::Printf(TEXT("Name: %s\nTris: %d\nVerts: %d"), *FoliageObject->GetName(), Tris, Verts);
-			
-			TObjectPtr<UTextRenderComponent> TextRenderComponent = NewObject<UTextRenderComponent>(GetTransientPackage(), NAME_None, RF_Transient);
-			TextRenderComponent->SetMaterial(0, TextMat);
-			TextRenderComponent->SetText(FText::FromString(InTextToDraw));
-			TextRenderComponent->SetTextRenderColor(FColor::Black);
-			TextRenderComponent->SetWorldSize(10);
-			TextRenderComponent->SetVerticalAlignment(EVRTA_TextTop);
-			TextRenderComponent->SetGenerateOverlapEvents(false);
-			
-			FBoxSphereBounds TextBounds = TextRenderComponent->CalcLocalBounds();
-			const FVector TextPos = FoliagePos + TextBounds.BoxExtent.Y * FVector::BackwardVector + FoliageVerticalPadding * FVector::UpVector;
-			AddComponentToScene(
-				TextRenderComponent,
-				FTransform(FRotator(0, 90, 0), TextPos),
-				false
-			);
- 
-			TextBounds = TextBounds.TransformBy(TextRenderComponent->GetComponentTransform());
- 
-			if (TextBackgroundMesh && BackgroundMat)
-			{
-				UStaticMeshComponent* TextBackgroundMeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
-				TextBackgroundMeshComponent->SetStaticMesh(TextBackgroundMesh);
-				TextBackgroundMeshComponent->SetMaterial(0, BackgroundMat);
- 
- 
-				AddComponentToScene(
-					TextBackgroundMeshComponent,
-					FTransform(
-						FRotator(0, 0, 90),
-						TextBounds.Origin + FVector::LeftVector * 0.01f,
-						FVector(TextBounds.BoxExtent.X / 40.0, TextBounds.BoxExtent.Z / 40.0, 1)
-					),
-					false
-				);
-			}
-			
-			FoliagePos.X += FoliageHorizontalPadding;
-		}
+
+		// Name at top: text bottom sits TextGap above the mesh zone top (MaxFoliageBounds.Max.Z from CellCenter).
+		const FString WrappedName = WrapText(FoliageObject->GetName(), MaxCharsPerLine);
+		const FVector NameBaseRef = CellCenter + FVector(0.0f, 0.0f, MaxFoliageBounds.Max.Z + TextGap);
+		AddTextLabel(WrappedName, NameBaseRef, true);
+
+		// Attributes at bottom: text top sits TextGap below the mesh zone bottom (MaxFoliageBounds.Min.Z from CellCenter).
+		const auto [Tris, Verts] = GetMeshTrisAndVerts(FoliageObject);
+		const FPVFoliageAttributes& Attrs = Info.Attributes;
+		const FString BottomText = FString::Printf(
+			TEXT("Tris: %d\nVerts: %d\nLight: %.2f\nUpAlign: %.2f\nHealth: %.2f\nTip: %s"),
+			Tris, Verts,
+			Attrs.Light, Attrs.UpAlignment,
+			Attrs.Health, Attrs.Tip ? TEXT("Yes") : TEXT("No"));
+		const FVector AttrBaseRef = CellCenter + FVector(0.0f, 0.0f, MaxFoliageBounds.Min.Z - TextGap);
+		AddTextLabel(BottomText, AttrBaseRef, false);
+
+		FoliageIndex++;
 	}
 }
- 
+
 void FPVDataVisualization::FoliageAttachmentPointsRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
 	FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
 {
