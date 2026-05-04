@@ -133,7 +133,7 @@ namespace UE::ControlRigEditor
 							FToolMenuSection& ControlRigSection =
 								SubMenu->FindOrAddSection(
 									"ControlRig",
-									LOCTEXT("ControlRigLabel", "Control Rig"));
+									LOCTEXT("ControlRigLabel", "Control Rig Display"));
 
 							ControlRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleControlVisibility);
 							ControlRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleControlsAsOverlay);
@@ -164,7 +164,7 @@ namespace UE::ControlRigEditor
 						{
 							FToolMenuSection& ModularRigSection = SubMenu->FindOrAddSection(
 								"ModularRig",
-								LOCTEXT("ModularRig_Label", "Modular Rig"));
+								LOCTEXT("ModularRig_Label", "Modular Rig Display"));
 
 								ModularRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleSchematicViewportVisibility);
 								ModularRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleSchematicViewportShowEmptySocketsOnly);
