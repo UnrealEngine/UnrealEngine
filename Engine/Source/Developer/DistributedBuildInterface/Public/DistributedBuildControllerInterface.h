@@ -27,6 +27,9 @@ struct FTaskCommandData
 	FString WorkingDirectory;
 	FString InputFileName;
 	FString OutputFileName;
+	// Command-line arguments for the remote task. Positional args first (consumed
+	// by index), flags after. Controllers must APPEND their own flags, never
+	// prepend, to keep the positional prefix intact.
 	FString ExtraCommandArgs;
 	FString Description; 									// Optional string describing the task; can be used by the controller implementation for debug purposes (i.e. UBA breadcrumbs)
 	uint32 DispatcherPID = 0;
