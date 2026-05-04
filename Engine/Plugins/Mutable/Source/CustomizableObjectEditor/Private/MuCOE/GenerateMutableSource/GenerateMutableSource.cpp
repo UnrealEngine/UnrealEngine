@@ -409,46 +409,15 @@ uint32 GetTypeHash(const FGeneratedSourceExternalKey& Key)
 }
 
 
-uint32 GetTypeHash(const FSourceSkeletalMeshObjectOptions& Key)
-{
-	uint32 Hash = 0;
-
-	Hash = HashCombine(Hash, GetTypeHash(Key.ReferenceSkeletalMesh));
-	
-	return Hash;
-}
-
-
-uint32 GetTypeHash(const FSourceSkeletalMeshOptions& Key)
-{
-	uint32 Hash = 0;
-
-	Hash = HashCombine(Hash, GetTypeHash(Key.NumLODs));
-	Hash = HashCombine(Hash, GetTypeHash(Key.FirstLODAvailable));
-
-	return Hash;
-}
-
-
 uint32 GetTypeHash(const FGeneratedSourceSkeletalMeshKey& Key)
 {
-	uint32 Hash = 0;
-
-	Hash = HashCombine(Hash, GetTypeHash(Key.Pin));
-	Hash = HashCombine(Hash, GetTypeHash(Key.Options));
-
-	return Hash;
+	return GetTypeHash(Key.Pin);
 }
 
 
 uint32 GetTypeHash(const FGeneratedSourceSkeletalMeshObjectKey& Key)
 {
-	uint32 Hash = 0;
-
-	Hash = HashCombine(Hash, GetTypeHash(Key.Pin));
-	Hash = HashCombine(Hash, GetTypeHash(Key.Options));
-
-	return Hash;
+	return GetTypeHash(Key.Pin);
 }
 
 
@@ -1452,6 +1421,36 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 
 		// Set the optional USkeletalMeshLODSettings that will be applied to the generated transient meshes or the baked meshes
 		Data.SkeletalMeshLODSettings = RefSkeletalMesh->GetLODSettings();
+
+		// Gather LODData, this may include per LOD settings such as render data config or LODDataInfoArray
+		Data.LODData.AddDefaulted(GenerationContext.NumLODs[ComponentInfo.ComponentId]);
+		
+		const uint32 RefSkeletalMeshLODCount = RefSkeletalMesh->GetLODNum();
+
+		const uint32 LODCount = GenerationContext.NumLODs[ComponentInfo.ComponentId];
+		for (uint32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
+		{
+			FMutableRefLODData& LODData = Data.LODData[LODIndex];
+			if(LODIndex < RefSkeletalMeshLODCount)
+			{
+				// Copy LOD info data from the reference skeletal mesh
+				const FSkeletalMeshLODInfo& LODInfo = *RefSkeletalMesh->GetLODInfo(LODIndex);
+				LODData.LODInfo.ScreenSize = LODInfo.ScreenSize.GetValueForPlatform(*PlatformName);
+				LODData.LODInfo.LODHysteresis = LODInfo.LODHysteresis;
+				LODData.LODInfo.bSupportUniformlyDistributedSampling = LODInfo.bSupportUniformlyDistributedSampling;
+				LODData.LODInfo.bAllowCPUAccess = LODInfo.bAllowCPUAccess;
+
+				// Copy Render data settings from the reference skeletal mesh
+				const FSkeletalMeshLODRenderData& ReferenceLODModel = RefSkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex];
+				LODData.RenderData.bIsLODOptional = ReferenceLODModel.bIsLODOptional;
+				LODData.RenderData.bStreamedDataInlined = ReferenceLODModel.bStreamedDataInlined;
+			}
+			else
+			{
+				LODData.LODInfo.ScreenSize = 0.3f / (LODIndex + 1);
+				LODData.LODInfo.LODHysteresis = 0.02f;				
+			}
+		}
 
 		// Gather SkeletalMesh Sockets;
 		const TArray<USkeletalMeshSocket*>& RefSkeletonSockets = RefSkeletalMesh->GetMeshOnlySocketList();

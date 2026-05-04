@@ -2,16 +2,15 @@
 
 #pragma once
 
-#include "MuT/NodeComponent.h"
-
 #include "MuR/ComponentId.h"
 #include "MuR/Ptr.h"
+#include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/NodeSkeletalMeshObject.h"
 #include "MuT/Node.h"
+#include "MuT/NodeComponent.h"
 #include "MuT/NodeMaterial.h"
 
 #define UE_API MUTABLETOOLS_API
-
 
 namespace UE::Mutable::Private
 {
@@ -24,6 +23,8 @@ namespace UE::Mutable::Private
 		FComponentId Id = INDEX_NONE;
 
 		Ptr<NodeMaterial> OverlayMaterial;
+
+		Ptr<NodeSkeletalMesh> SkeletalMesh;
 		
 		Ptr<NodeSkeletalMeshObject> SkeletalMeshObject;
 

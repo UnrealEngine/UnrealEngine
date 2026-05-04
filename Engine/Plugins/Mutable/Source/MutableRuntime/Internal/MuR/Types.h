@@ -8,8 +8,6 @@
 #include "Containers/UnrealString.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Curves/RichCurve.h"
-#include "UObject/PerPlatformProperties.h"
-#include "PerQualityLevelProperties.h"
 
 #include "Types.generated.h"
 
@@ -110,44 +108,5 @@ namespace UE::Mutable::Private
 	inline uint32 GetTypeHash(const FRichCurve& Curve)
 	{
 		return GetTypeHash(Curve.Keys);
-	}
-	
-	
-	inline uint32 GetTypeHash(const FPerPlatformInt& Key)
-	{
-		uint32 Result = 0;
-		
-		Result = HashCombineFast(Result, GetTypeHash(Key.Default));
-		//Result = HashCombineFast(Result, GetTypeHash(Key.PerPlatform));
-		 	
-		return Result;
-	}
-	
-	
-	inline uint32 GetTypeHash(const FPerQualityLevelInt& Key)
-	{
-		uint32 Result = 0;
-		
-		Result = HashCombineFast(Result, GetTypeHash(Key.Default));
-		//Result = HashCombineFast(Result, GetTypeHash(Key.PerQuality));
-		 	
-		return Result;
-	}
-
-
-	inline bool operator==(const FPerPlatformInt& A, const FPerPlatformInt& B)
-	{
-		return A.Default == B.Default &&
-#if WITH_EDITORONLY_DATA		
-			A.PerPlatform.OrderIndependentCompareEqual(B.PerPlatform);
-#else
-			true;
-#endif
-	}
-	
-	
-	inline bool operator==(const FPerQualityLevelInt& A, const FPerQualityLevelInt& B)
-	{
-		return A.Default == B.Default && A.PerQuality.OrderIndependentCompareEqual(B.PerQuality);
 	}
 }

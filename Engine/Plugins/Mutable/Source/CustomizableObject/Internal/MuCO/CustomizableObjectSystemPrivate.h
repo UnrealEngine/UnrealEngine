@@ -279,6 +279,9 @@ public:
 	/** Textures already build in this update. */
 	TMap<FTextureCache::FId, TStrongObjectPtr<UTexture>> TextureUpdateCache;
 	
+	/** Copy of UModelResources::NumStreamingLODs. */
+	TMap<FName, uint8> NumStreamingLODs;
+	
 	/** Calculated at runtime. */
 	TMap<FName, uint8> FirstLODAvailable;
 	

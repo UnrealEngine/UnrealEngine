@@ -84,11 +84,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 			if (UEdGraphPin* ConnectedPin = FollowInputPin(*TypedComponentMesh->SkeletalMeshPin.Get()))
 			{
 				GenerationContext.CurrentSkeletalMeshComponent = ComponentInfo->ComponentId;
-				
-				FSourceSkeletalMeshObjectOptions Options;
-				Options.ReferenceSkeletalMesh = TypedComponentMesh->ReferenceSkeletalMesh;
-				NodeComponentNew->SkeletalMeshObject = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObject(ConnectedPin, GenerationContext, Options);
-				
+				NodeComponentNew->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext);
 				GenerationContext.CurrentSkeletalMeshComponent = INDEX_NONE;
 			}
 			
@@ -114,6 +110,12 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 			// (not SKM connected from where to get the LOD count)
 			check(ConnectedMakeSkeletalMeshNode);
 			
+			if (TypedComponentMeshExtend->NumLODs > ConnectedMakeSkeletalMeshNode->NumLODs)
+			{
+				const FText Msg = FText::Format(LOCTEXT("ExtendMeshComponentLODs", "Add To Mesh Component can not have more LODs than its parent Mesh Component [{0}]."), FText::FromName(ParentComponentName));
+				GenerationContext.Log(Msg, TypedComponentMeshExtend, EMessageSeverity::Warning);
+			}
+
 			// Swap the macro context since this component can be in another macro
 			TArray<const UCustomizableObjectNodeMacroInstance*> MacroContextCopy = GenerationContext.MacroNodesStack;
 			GenerationContext.MacroNodesStack = ComponentInfo->MacroContext;
@@ -132,23 +134,38 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 			
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshNew> SkeletalMeshNode = new UE::Mutable::Private::NodeSkeletalMeshNew();
 			
-			const TArray<FEdGraphPinReference>& LODPins = TypedComponentMeshExtend->GetLODPins();
+			int32 FirstLOD = INDEX_NONE;
 
-			const int32 NumLODs = LODPins.Num();
-			
-			SkeletalMeshNode->LODs.SetNum(NumLODs);
-			
-			for (int32 CurrentLOD = 0; CurrentLOD < NumLODs; ++CurrentLOD)
+			const TArray<FEdGraphPinReference>& LODPins = TypedComponentMeshExtend->GetLODPins();
+			const int32 NumLODPins = LODPins.Num();
+			const int32 NumLODsInRoot = GenerationContext.NumLODs[GenerationContext.CurrentSkeletalMeshComponent];
+			for (int32 CurrentLOD = 0; CurrentLOD < NumLODsInRoot; ++CurrentLOD)
 			{
 				GenerationContext.CurrentLOD = CurrentLOD;
 
-				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLOD> LODNode = new UE::Mutable::Private::NodeLOD();
-				LODNode->SetMessageContext(Node);
+				if (!SkeletalMeshNode->LODs.IsValidIndex(CurrentLOD))
+				{
+					SkeletalMeshNode->LODs.Add(new UE::Mutable::Private::NodeLOD());
+				}
 
-				SkeletalMeshNode->LODs[CurrentLOD] = LODNode;
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLOD> LODNode = SkeletalMeshNode->LODs[CurrentLOD];
+
+				LODNode->SetMessageContext(TypedComponentMeshExtend);
+				
+				FirstLOD = CurrentLOD < NumLODPins && FirstLOD == INDEX_NONE ? CurrentLOD : FirstLOD;
+
+				if (FirstLOD < 0)
+				{
+					continue;
+				}
+
+				if (GenerationContext.CurrentLOD < GenerationContext.FirstLODAvailable[GenerationContext.CurrentSkeletalMeshComponent])
+				{
+					continue;
+				} 
 			
 				// Generate all relevant LODs for this object up until the current LODIndex.
-				for (int32 LODIndex = 0; LODIndex <= CurrentLOD; ++LODIndex)
+				for (int32 LODIndex = FirstLOD; LODIndex <= CurrentLOD; ++LODIndex)
 				{
 					if (!LODPins.IsValidIndex(LODIndex))
 					{
@@ -205,7 +222,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 		
 		if (UEdGraphPin* ConnectedPin = FollowInputPin(*TypedComponentPassthroughMesh->SkeletalMeshPin.Get()))
 		{
-			ComponentNode->SkeletalMeshObject = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObject(ConnectedPin, GenerationContext, {});
+			ComponentNode->SkeletalMeshObject = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObject(ConnectedPin, GenerationContext);
 		}
 
 		// Overlay material (applied to the whole component)
@@ -478,8 +495,69 @@ void FirstPass(UCustomizableObjectNodeComponentMesh& ComponentNode, FMutableGrap
 		NumLODs = MaxRefMeshLODs;
 	}
 	
+	const FMutableLODSettings& LODSettings = ConnectedMakeSkeletalMeshNode->LODSettings;
+	
+	uint8 FirstLODAvailable = MAX_MESH_LOD_COUNT;
+	
+	// Find the MinLOD available for the target platform
+	if (RefSkeletalMesh->IsMinLodQualityLevelEnable()) // Engine global setting. Current implementation has nothing to do with the USkeletalMesh.
+	{
+		// Array of Quality values for each of the scalability settings. The valid values go from [0,4] each one representing one Scalability setting:
+		//		0 = Low
+		//		4 = Cine = Cinematic
+		FSupportedQualityLevelArray SupportedQualityLevels = LODSettings.MinQualityLevelLOD.GetSupportedQualityLevels(*GenerationContext.CompilationContext->Options.TargetPlatform->GetPlatformInfo().IniPlatformName.ToString());
+			
+		// If no scalability settings are found, use the MaxLOD as the MinLOD to be used.
+		int32 MinValue = NumLODs - 1;
+		for (const int32& QualityLevel : SupportedQualityLevels)
+		{
+			// check if we have data for the supported quality level or set to default.
+			if (LODSettings.MinQualityLevelLOD.IsQualityLevelValid(QualityLevel))
+			{
+				MinValue = FMath::Min(LODSettings.MinQualityLevelLOD.GetValueForQualityLevel(QualityLevel), MinValue);
+			}
+			else 
+			{
+				MinValue = LODSettings.MinQualityLevelLOD.GetDefault();
+				break;
+			}
+		}
+
+		FirstLODAvailable = FMath::Max(0, MinValue);
+	}
+	else
+	{
+		FirstLODAvailable = LODSettings.MinLOD.GetValueForPlatform(*GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName());
+	}
+
+	FirstLODAvailable = FMath::Clamp(FirstLODAvailable, 0, NumLODs - 1);
+
+	uint8 NumMaxLODsToStream = 0;
+
+	// Find the streaming settings for the target platform
+	if (LODSettings.bOverrideLODStreamingSettings)
+	{
+		if (LODSettings.bEnableLODStreaming.GetValueForPlatform(*GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName()))
+		{
+			NumMaxLODsToStream = LODSettings.NumMaxStreamedLODs.GetValueForPlatform(*GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName());
+		}
+	}
+	else if(ComponentNode.ReferenceSkeletalMesh)
+	{
+		if (RefSkeletalMesh->GetEnableLODStreaming(GenerationContext.CompilationContext->Options.TargetPlatform))
+		{
+			NumMaxLODsToStream = static_cast<uint8>(RefSkeletalMesh->GetMaxNumStreamedLODs(GenerationContext.CompilationContext->Options.TargetPlatform));
+		}
+	}
+
+	NumMaxLODsToStream = FMath::Clamp(NumMaxLODsToStream, 0, NumLODs - 1);
+
 	const FName ComponentName = ComponentNode.GetComponentName(&GenerationContext.MacroNodesStack);
 	UE::Mutable::Private::FComponentId ComponentId = GenerationContext.ComponentNames.Add(ComponentName);
+
+	GenerationContext.NumLODs.Add(ComponentId, NumLODs);
+	GenerationContext.FirstLODAvailable.Add(ComponentId, FirstLODAvailable);
+	GenerationContext.NumMaxLODsToStream.Add(ComponentId, NumMaxLODsToStream);
 	
 	// Add a new entry to the list of Component Infos
 	FSkeletalMeshComponentInfo ComponentInfo;
@@ -487,6 +565,7 @@ void FirstPass(UCustomizableObjectNodeComponentMesh& ComponentNode, FMutableGrap
 	ComponentInfo.ComponentId = ComponentId;
 	ComponentInfo.Node = &ComponentNode;
 	ComponentInfo.MacroContext = GenerationContext.MacroNodesStack;
+	ComponentInfo.LODSettings = LODSettings;
 	
 	if (RefSkeletalMesh && RefSkeleton)
 	{

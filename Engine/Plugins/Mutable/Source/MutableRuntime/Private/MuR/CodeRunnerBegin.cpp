@@ -785,19 +785,6 @@ namespace UE::Mutable::Private
 					break;
 				}
 
-			case EOpType::SKO_CONVERT:
-				{
-					check(!Item.bEvaluate);	
-
-					MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT);
-        		
-					FOperation::FSkeletalMeshObjectConvertArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshObjectConvertArgs>(Item.At);
-				
-					PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
-
-					break;
-				}
-				
 			case EOpType::IN_ADDSKELETALMESH:
 				{
 					check(Item.bEvaluate);
