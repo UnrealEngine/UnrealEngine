@@ -16,7 +16,10 @@
 #include "Components/Image.h"
 #include "Components/SizeBox.h"
 #include "Components/Border.h"
+#include "Components/Button.h"
+#include "Components/CheckBox.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
+#include "Kismet2/KismetEditorUtilities.h"
 
 // ============================================================================
 // Happy Path Tests
@@ -766,6 +769,176 @@ void FUMGToolSetTest_BindWidget::Define()
 		FUMGWidgetInfo Info = UUMGToolSet::SetNamedSlotContent(
 			BP, nullptr, FName("TestSlot"), UOverlay::StaticClass(), FName("InternalRef"));
 		TestNull(TEXT("Named slot content rejected - name matches parent C++ property"), Info.Widget.Get());
+	});
+}
+
+// ============================================================================
+// BindToEventProperty Tests
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FUMGToolSetTest_BindToEventProperty,
+	"AI.Toolsets.UMGToolSet.BindToEventProperty", UMGToolSetTest::Flags)
+	UWidgetBlueprint* BP = nullptr;
+	int32 TestCounter = 0;
+
+	// Adds a Button widget, marks it as a BP variable and compiles so the variable lands on the
+	// SkeletonGeneratedClass. BindToEventProperty looks up the variable on the skeleton, so the
+	// compile is mandatory before binding.
+	UButton* AddCompiledButtonVariable(FName WidgetName)
+	{
+		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UButton::StaticClass(), WidgetName.ToString(), nullptr);
+		if (!Info.Widget) return nullptr;
+		UUMGToolSet::ToggleWidgetAsVariable(BP, Info.Widget, true);
+		UUMGToolSet::CompileWidgetBlueprint(BP);
+		return Cast<UButton>(Info.Widget);
+	}
+END_DEFINE_SPEC(FUMGToolSetTest_BindToEventProperty)
+
+void FUMGToolSetTest_BindToEventProperty::Define()
+{
+	BeforeEach([this]()
+	{
+		UMGToolSetTest::RegisterTestMountPoint();
+		FString BPName = FString::Printf(TEXT("WBP_BindEvent_%d"), TestCounter++);
+		BP = UUMGToolSet::CreateWidgetBlueprint(
+			UMGToolSetTest::TestMountPoint, BPName,
+			UUserWidget::StaticClass());
+	});
+
+	AfterEach([this]()
+	{
+		BP = nullptr;
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
+	// ---- Happy paths ----
+
+	It("Binds OnClicked to a Button variable and registers the bound event", [this]()
+	{
+		UButton* Btn = AddCompiledButtonVariable(FName("MyButton"));
+		TestNotNull(TEXT("Button variable created"), Btn);
+		if (!Btn) return;
+
+		bool bBound = UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), FName("MyButton"), UButton::StaticClass());
+		TestTrue(TEXT("BindToEventProperty returned true"), bBound);
+
+		const UK2Node_ComponentBoundEvent* Node =
+			FKismetEditorUtilities::FindBoundEventForComponent(BP, FName("OnClicked"), FName("MyButton"));
+		TestNotNull(TEXT("Bound event node is registered on the blueprint"), Node);
+	});
+
+	It("Compiles cleanly after binding an event", [this]()
+	{
+		UButton* Btn = AddCompiledButtonVariable(FName("CompileBtn"));
+		if (!Btn) return;
+
+		const bool bBound = UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), FName("CompileBtn"), UButton::StaticClass());
+		TestTrue(TEXT("Bind succeeded"), bBound);
+
+		const bool bCompiled = UUMGToolSet::CompileWidgetBlueprint(BP);
+		TestTrue(TEXT("Blueprint compiles after binding"), bCompiled);
+	});
+
+	It("Binds multiple distinct events on the same widget", [this]()
+	{
+		UButton* Btn = AddCompiledButtonVariable(FName("MultiBtn"));
+		if (!Btn) return;
+
+		TestTrue(TEXT("OnClicked bound"),
+			UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), FName("MultiBtn"), UButton::StaticClass()));
+		TestTrue(TEXT("OnPressed bound"),
+			UUMGToolSet::BindToEventProperty(BP, FName("OnPressed"), FName("MultiBtn"), UButton::StaticClass()));
+		TestTrue(TEXT("OnHovered bound"),
+			UUMGToolSet::BindToEventProperty(BP, FName("OnHovered"), FName("MultiBtn"), UButton::StaticClass()));
+
+		TestNotNull(TEXT("OnClicked node found"),
+			FKismetEditorUtilities::FindBoundEventForComponent(BP, FName("OnClicked"), FName("MultiBtn")));
+		TestNotNull(TEXT("OnPressed node found"),
+			FKismetEditorUtilities::FindBoundEventForComponent(BP, FName("OnPressed"), FName("MultiBtn")));
+		TestNotNull(TEXT("OnHovered node found"),
+			FKismetEditorUtilities::FindBoundEventForComponent(BP, FName("OnHovered"), FName("MultiBtn")));
+	});
+
+	It("Binds OnCheckStateChanged on a CheckBox", [this]()
+	{
+		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UCheckBox::StaticClass(), TEXT("MyCheck"), nullptr);
+		TestNotNull(TEXT("CheckBox created"), Info.Widget.Get());
+		if (!Info.Widget) return;
+		UUMGToolSet::ToggleWidgetAsVariable(BP, Info.Widget, true);
+		UUMGToolSet::CompileWidgetBlueprint(BP);
+
+		const bool bBound = UUMGToolSet::BindToEventProperty(BP, FName("OnCheckStateChanged"), FName("MyCheck"), UCheckBox::StaticClass());
+		TestTrue(TEXT("OnCheckStateChanged bound"), bBound);
+	});
+
+	// ---- Error paths ----
+
+	It("Returns false when WidgetBlueprint is null", [this]()
+	{
+		const bool bBound = UUMGToolSet::BindToEventProperty(nullptr, FName("OnClicked"), FName("MyButton"), UButton::StaticClass());
+		TestFalse(TEXT("Null blueprint rejected"), bBound);
+	});
+
+	It("Returns false when EventName is None", [this]()
+	{
+		UButton* Btn = AddCompiledButtonVariable(FName("NoEvtBtn"));
+		if (!Btn) return;
+		const bool bBound = UUMGToolSet::BindToEventProperty(BP, NAME_None, FName("NoEvtBtn"), UButton::StaticClass());
+		TestFalse(TEXT("None event name rejected"), bBound);
+	});
+
+	It("Returns false when PropertyName is None", [this]()
+	{
+		const bool bBound = UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), NAME_None, UButton::StaticClass());
+		TestFalse(TEXT("None property name rejected"), bBound);
+	});
+
+	It("Returns false when PropertyClass is null", [this]()
+	{
+		UButton* Btn = AddCompiledButtonVariable(FName("NoClassBtn"));
+		if (!Btn) return;
+		const bool bBound = UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), FName("NoClassBtn"), nullptr);
+		TestFalse(TEXT("Null property class rejected"), bBound);
+	});
+
+	It("Returns false when widget variable does not exist", [this]()
+	{
+		// No widget added with this name - skeleton class has no such property.
+		const bool bBound = UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), FName("DoesNotExist"), UButton::StaticClass());
+		TestFalse(TEXT("Missing variable rejected"), bBound);
+	});
+
+	It("Returns false when widget exists but is not exposed as a variable", [this]()
+	{
+		// AddWidget on a UUserWidget-based BP gives the new widget bIsVariable=true by default,
+		// so flip it off explicitly to simulate a non-variable widget.
+		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UButton::StaticClass(), TEXT("HiddenBtn"), nullptr);
+		if (!Info.Widget) return;
+		UUMGToolSet::ToggleWidgetAsVariable(BP, Info.Widget, false);
+		UUMGToolSet::CompileWidgetBlueprint(BP);
+
+		const bool bBound = UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), FName("HiddenBtn"), UButton::StaticClass());
+		TestFalse(TEXT("Non-variable widget rejected"), bBound);
+	});
+
+	It("Returns false when event does not exist on PropertyClass", [this]()
+	{
+		UButton* Btn = AddCompiledButtonVariable(FName("BogusEvtBtn"));
+		if (!Btn) return;
+		const bool bBound = UUMGToolSet::BindToEventProperty(BP, FName("OnTotallyMadeUpEvent"), FName("BogusEvtBtn"), UButton::StaticClass());
+		TestFalse(TEXT("Unknown event rejected"), bBound);
+	});
+
+	It("Returns false when the same event is bound twice on the same widget", [this]()
+	{
+		UButton* Btn = AddCompiledButtonVariable(FName("DoubleBtn"));
+		if (!Btn) return;
+
+		const bool bFirst = UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), FName("DoubleBtn"), UButton::StaticClass());
+		TestTrue(TEXT("First bind succeeds"), bFirst);
+
+		const bool bSecond = UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), FName("DoubleBtn"), UButton::StaticClass());
+		TestFalse(TEXT("Duplicate bind rejected"), bSecond);
 	});
 }
 

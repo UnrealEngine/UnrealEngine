@@ -77,6 +77,12 @@ public:
 	/** Sets the bIsVariable flag on a widget. */
 	static UE_API void ToggleWidgetAsVariable(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, bool bIsVariable, bool bMarkBlueprintModified = true);
 
+	/**
+	 * Adds a Blueprint event handler graph node bound to a widget's multicast delegate event,
+	 * equivalent to clicking an event button on a widget variable in the Details panel.
+	 */
+	static UE_API bool BindToEventProperty(UWidgetBlueprint* WidgetBlueprint, FName EventName, FName PropertyName, UClass* PropertyClass, bool bShouldJumpToNode, FText& OutErrorMessage);
+
 	/** Reparents a widget blueprint to a new parent class. */
 	static UE_API void ReparentWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UUserWidget> NewParentClass);
 

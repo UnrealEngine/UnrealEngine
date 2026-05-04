@@ -24,6 +24,11 @@
 #include "UObject/ScriptInterface.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorUtils.h"
+#include "K2Node_BaseMCDelegate.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_CallParentFunction.h"
+#include "K2Node_ComponentBoundEvent.h"
+#include "K2Node_Event.h"
 #include "K2Node_Variable.h"
 #include "ScopedTransaction.h"
 #include "Templates/WidgetTemplateBlueprintClass.h"
@@ -653,6 +658,62 @@ void FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(UWidgetBlueprint* Wi
 	{
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
 	}
+}
+
+bool FWidgetBlueprintOperationUtils::BindToEventProperty(UWidgetBlueprint* WidgetBlueprint, FName EventName, FName PropertyName, UClass* PropertyClass, bool bShouldJumpToNode, FText& OutErrorMessage)
+{
+	if (!WidgetBlueprint)
+	{
+		OutErrorMessage = LOCTEXT("BindToEventProperty_NullBlueprint", "BindToEventProperty: WidgetBlueprint is required.");
+		return false;
+	}
+
+	if (EventName.IsNone() || PropertyName.IsNone())
+	{
+		OutErrorMessage = LOCTEXT("BindToEventProperty_MissingNames", "BindToEventProperty: EventName and PropertyName are required.");
+		return false;
+	}
+
+	if (!PropertyClass)
+	{
+		OutErrorMessage = LOCTEXT("BindToEventProperty_NullPropertyClass", "BindToEventProperty: a valid PropertyClass for the widget is required.");
+		return false;
+	}
+
+	FObjectProperty* VariableProperty = FindFProperty<FObjectProperty>(WidgetBlueprint->SkeletonGeneratedClass, PropertyName);
+	if (!VariableProperty)
+	{
+		OutErrorMessage = FText::Format(
+			LOCTEXT("BindToEventProperty_VariableNotFound", "BindToEventProperty: Failed to find widget variable named '{0}' in widget blueprint '{1}'."),
+			FText::FromName(PropertyName), FText::FromString(WidgetBlueprint->GetName()));
+		return false;
+	}
+
+	if (const UK2Node_ComponentBoundEvent* ExistingNode = FKismetEditorUtilities::FindBoundEventForComponent(WidgetBlueprint, EventName, VariableProperty->GetFName()))
+	{
+		if (bShouldJumpToNode)
+		{
+			FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(ExistingNode);
+			return false;
+		}
+
+		OutErrorMessage = FText::Format(
+			LOCTEXT("BindToEventProperty_AlreadyBound", "BindToEventProperty: The event '{0}' is already bound on widget '{1}' in widget blueprint '{2}'."),
+			FText::FromName(EventName), FText::FromName(PropertyName), FText::FromString(WidgetBlueprint->GetName()));
+		return false;
+	}
+
+	FMulticastDelegateProperty* DelegateProperty = FindFProperty<FMulticastDelegateProperty>(PropertyClass, EventName);
+	if (!DelegateProperty)
+	{
+		OutErrorMessage = FText::Format(
+			LOCTEXT("BindToEventProperty_DelegateNotFound", "BindToEventProperty: An event named '{0}' must exist on widget '{1}' in widget blueprint '{2}'."),
+			FText::FromName(EventName), FText::FromName(PropertyName), FText::FromString(WidgetBlueprint->GetName()));
+		return false;
+	}
+
+	FKismetEditorUtilities::CreateNewBoundEventForClass(PropertyClass, EventName, WidgetBlueprint, VariableProperty, bShouldJumpToNode);
+	return true;
 }
 
 void FWidgetBlueprintOperationUtils::ReparentWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UUserWidget> NewParentClass)

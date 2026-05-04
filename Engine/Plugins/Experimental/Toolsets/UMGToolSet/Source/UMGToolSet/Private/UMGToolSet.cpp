@@ -187,6 +187,19 @@ UWidgetBlueprint* UUMGToolSet::CreateWidgetBlueprint(const FString& FolderPath, 
 	return BP;
 }
 
+bool UUMGToolSet::BindToEventProperty(UWidgetBlueprint* WidgetBlueprint, const FName EventName, FName PropertyName, UClass* PropertyClass)
+{
+	FText ErrorMessage;
+	const bool bResult = FWidgetBlueprintOperationUtils::BindToEventProperty(WidgetBlueprint, EventName, PropertyName, PropertyClass, false, ErrorMessage);
+
+	if (!bResult)
+	{
+		UKismetSystemLibrary::RaiseScriptError(ErrorMessage.ToString());
+	}
+
+	return bResult;
+}
+
 FUMGWidgetInfo UUMGToolSet::AddWidget(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UWidget> WidgetClass, const FString& WidgetDisplayName, UWidget* ParentWidget, int32 ChildIndex)
 {
 	FUMGWidgetInfo EmptyInfo;
