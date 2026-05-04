@@ -17,6 +17,13 @@
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Engine/StaticMesh.h"
 #include "Helpers/PCGHelpers.h"
+#include "PCGNode.h"
+#include "PCGPin.h"
+#include "PCGEdge.h"
+#include "GrowerSettings/PVGrowerPhototropismSettings.h"
+#include "GrowerSettings/PVGrowerAuxinSettings.h"
+#include "GrowerSettings/PVGrowerDirectionalSettings.h"
+#include "GrowerSettings/PVGrowerBifurcationSettings.h"
 
 #define LOCTEXT_NAMESPACE "PVGrowerSettings"
 
@@ -82,6 +89,169 @@ void UPVGrowerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
+#endif
+
+#if WITH_EDITOR
+bool UPVGrowerSettings::CanEditChange(const FProperty* InProperty) const
+{
+	if (!InProperty || !Super::CanEditChange(InProperty))
+	{
+		return false;
+	}
+
+	const UPCGNode* Node = Cast<UPCGNode>(GetOuter());
+	if (!Node)
+	{
+		return true;
+	}
+
+	// Helper: returns true (editable) when the named pin is NOT connected at all.
+	auto Disconnected = [Node](const FName& PinLabel) -> bool
+	{
+		return !Node->IsInputPinConnected(PinLabel);
+	};
+
+	// Helper: aggregates target info across all nodes connected to a given input pin.
+	// bTrunk / bBranch are OR-ed together so that if any connected node targets
+	// a side, the corresponding params are disabled.
+	// Returns a zeroed struct (both false) when no node is connected.
+	auto GetCombinedTargets = [Node](const FName& PinLabel) -> FPVGrowerSettingsTargetInfo
+	{
+		FPVGrowerSettingsTargetInfo Combined;
+		Combined.bTrunk  = false;
+		Combined.bBranch = false;
+
+		const UPCGPin* InputPin = Node->GetInputPin(PinLabel);
+		if (!InputPin)
+			return Combined;
+
+		for (const UPCGEdge* Edge : InputPin->Edges)
+		{
+			if (!Edge || !Edge->InputPin || !Edge->InputPin->Node)
+				continue;
+
+			const UPCGSettings* S = Edge->InputPin->Node->GetSettings();
+			if (!S)
+				continue;
+
+			const FPVGrowerSettingsTargetInfo* Targets = nullptr;
+			if (const UPVGrowerPhyllotaxySettings* PhyllotaxyS = Cast<UPVGrowerPhyllotaxySettings>(S))
+				Targets = &PhyllotaxyS->ParamsWithTargets.Targets;
+			else if (const UPVGrowerPhototropismSettings* PhototropismS = Cast<UPVGrowerPhototropismSettings>(S))
+				Targets = &PhototropismS->ParamsWithTargets.Targets;
+			else if (const UPVGrowerAuxinSettings* AuxinS = Cast<UPVGrowerAuxinSettings>(S))
+				Targets = &AuxinS->ParamsWithTargets.Targets;
+			else if (const UPVGrowerDirectionalSettings* DirectionalS = Cast<UPVGrowerDirectionalSettings>(S))
+				Targets = &DirectionalS->ParamsWithTargets.Targets;
+			else if (const UPVGrowerBifurcationSettings* BifurcationS = Cast<UPVGrowerBifurcationSettings>(S))
+				Targets = &BifurcationS->ParamsWithTargets.Targets;
+
+			if (Targets)
+			{
+				Combined.bTrunk  |= Targets->bTrunk;
+				Combined.bBranch |= Targets->bBranch;
+			}
+			else
+			{
+				// Unknown settings type: conservatively disable both sides.
+				Combined.bTrunk = Combined.bBranch = true;
+			}
+		}
+
+		return Combined;
+	};
+
+	const UStruct* OwnerStruct = InProperty->GetOwnerStruct();
+
+	// For target-based params (Phyllotaxy, Phototropism, Auxin, Directional, Bifurcation),
+	// leaf properties are NOT checked by struct type here because the same struct is reused
+	// for both trunk and branch instances (e.g. FPVPhototropismParams for both Phototropism
+	// and BranchPhototropism). Instead, disabling the parent struct-handle property in the
+	// FPVGrowerParams name-based section below causes FPropertyNode::IsEditConst to cascade
+	// the read-only state to all child properties automatically.
+
+	if (OwnerStruct == FPVGrowerParams::StaticStruct())
+	{
+		const FName PropName = InProperty->GetFName();
+
+		// ── Phyllotaxy (target-aware) ───────────────────────────────────────────
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, Phyllotaxy))
+		{
+			return !GetCombinedTargets(PV::Pins::GrowerPhyllotaxyInputLabel).bTrunk;
+		}
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, bBranchPhyllotaxySameAsTrunk)
+			|| PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, BranchPhyllotaxy)
+			|| PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, bLeafPhyllotaxySameAsBranch)
+			|| PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, LeafPhyllotaxy))
+		{
+			return !GetCombinedTargets(PV::Pins::GrowerPhyllotaxyInputLabel).bBranch;
+		}
+
+		// ── Trunk growth (no targets) ───────────────────────────────────────────
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, TrunkGrowth))
+			return Disconnected(PV::Pins::GrowerGrowthInputLabel);
+
+		// ── Phototropism (target-aware) ─────────────────────────────────────────
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, Phototropism))
+		{
+			return !GetCombinedTargets(PV::Pins::GrowerPhototropismInputLabel).bTrunk;
+		}
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, bBranchPhototropismSameAsTrunk)
+			|| PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, BranchPhototropism))
+		{
+			return !GetCombinedTargets(PV::Pins::GrowerPhototropismInputLabel).bBranch;
+		}
+
+		// ── Light senescence, Gravity, Age senescence (no targets) ──────────────
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, LightSenescence))
+			return Disconnected(PV::Pins::GrowerLightSenescenceInputLabel);
+
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, GravityParams))
+			return Disconnected(PV::Pins::GrowerGravityInputLabel);
+
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, AgeSenescence))
+			return Disconnected(PV::Pins::GrowerAgeSenescenceInputLabel);
+
+		// ── Bifurcation (target-aware) ──────────────────────────────────────────
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, Bifurcation))
+		{
+			return !GetCombinedTargets(PV::Pins::GrowerBifurcationInputLabel).bTrunk;
+		}
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, BranchBifurcation))
+		{
+			return !GetCombinedTargets(PV::Pins::GrowerBifurcationInputLabel).bBranch;
+		}
+
+		// ── Directional (target-aware) ──────────────────────────────────────────
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, Directional))
+		{
+			return !GetCombinedTargets(PV::Pins::GrowerDirectionalInputLabel).bTrunk;
+		}
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, bBranchDirectionalSameAsTrunk)
+			|| PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, BranchDirectional))
+		{
+			return !GetCombinedTargets(PV::Pins::GrowerDirectionalInputLabel).bBranch;
+		}
+
+		// ── Auxin (target-aware) ────────────────────────────────────────────────
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, Auxin))
+		{
+			return !GetCombinedTargets(PV::Pins::GrowerAuxinInputLabel).bTrunk;
+		}
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, bBranchAuxinConditionSameAsTrunk)
+			|| PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, BranchAuxin))
+		{
+			return !GetCombinedTargets(PV::Pins::GrowerAuxinInputLabel).bBranch;
+		}
+
+		// ── Foliage (no targets) ────────────────────────────────────────────────
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, Foliage)
+			|| PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, FoliageMesh))
+			return Disconnected(PV::Pins::GrowerFoliageInputLabel);
+	}
+
+	return true;
+}
 #endif
 
 TArray<FPCGPinProperties> UPVGrowerSettings::InputPinProperties() const
