@@ -70,7 +70,7 @@ private:
 	TSharedRef<SWidget> CreateAdvancedPropertiesWindow();
 
 	/** Helper function to create a button for the mesh import tool. */
-	TSharedRef<SWidget> CreateMeshImportToolButton(const FText& ButtonText, const FOnClicked& OnClickedHandler, TAttribute<bool> IsEnabled, const FSlateBrush* Icon = nullptr) const;
+	TSharedRef<SWidget> CreateMeshImportToolButton(const FText& ButtonText, const FText& ToolTipText, const FOnClicked& OnClickedHandler, TAttribute<bool> IsEnabled, const FSlateBrush* Icon = nullptr) const;
 
 	/** Called when the advanced features window is closed. */
 	void OnAdvancedFeaturesWindowClosed(const TSharedRef<SWindow>& Window);

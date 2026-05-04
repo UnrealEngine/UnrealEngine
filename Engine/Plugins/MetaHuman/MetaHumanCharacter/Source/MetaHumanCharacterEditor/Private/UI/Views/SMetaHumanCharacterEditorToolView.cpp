@@ -207,10 +207,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 
 	return
 		SNew(SVerticalBox)
-		.ToolTipText_Lambda([Property]
-		{
-			return Property->GetToolTipText();
-		})
+		.ToolTipText(Property->GetToolTipText())
 
 		+SVerticalBox::Slot()
 		.AutoHeight()
@@ -295,6 +292,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 
 	return
 		SNew(SVerticalBox)
+		.ToolTipText(Property->GetToolTipText())
 
 		+ SVerticalBox::Slot()
 		.AutoHeight()
@@ -356,10 +354,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyCheckBoxWid
 
 	return
 		SNew(SVerticalBox)
-		.ToolTipText_Lambda([Property]
-		{
-			return Property->GetToolTipText();
-		})
+		.ToolTipText(Property->GetToolTipText())
 
 		+SVerticalBox::Slot()
 		.AutoHeight()
@@ -419,6 +414,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyColorPicker
 
 	return
 		SNew(SVerticalBox)
+		.ToolTipText(Property->GetToolTipText())
 
 		+ SVerticalBox::Slot()
 		.AutoHeight()
@@ -501,6 +497,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyPalettePick
 
 	return
 		SNew(SVerticalBox)
+		.ToolTipText(ColorProperty->GetToolTipText())
 
 		+ SVerticalBox::Slot()
 		.AutoHeight()
@@ -610,6 +607,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyUVColorPick
 
 	return 
 		SNew(SVerticalBox)
+		.ToolTipText(PropertyU->GetToolTipText())
+
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
@@ -732,6 +731,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyDefaultWidg
 
 	return 
 		SNew(SVerticalBox)
+		.ToolTipText(Property->GetToolTipText())
 
 		+ SVerticalBox::Slot()
 		.AutoHeight()

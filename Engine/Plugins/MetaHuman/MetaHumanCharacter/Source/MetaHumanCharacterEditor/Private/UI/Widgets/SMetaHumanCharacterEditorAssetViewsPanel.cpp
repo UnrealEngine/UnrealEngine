@@ -296,6 +296,7 @@ void SMetaHumanCharacterAssetViewItem::Construct(const FArguments& InArgs)
 											.IsChecked(this, &SMetaHumanCharacterAssetViewItem::GetThumbnailTypeCheckState)
 											.OnCheckStateChanged(this, &SMetaHumanCharacterAssetViewItem::OnThumbnailTypeCheckStateChanged)
 											.Style(&FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckBox"))
+											.ToolTipText(LOCTEXT("MetaHumanAssetViewsPanel_ThumbnailTypeCheckBox_Tooltip", "Click on the head icon to toggle visualization of the head on the thumbnail on or off."))
 											.UncheckedImage(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.Rounded.DefaultBrush"))
 											.Type(ESlateCheckBoxType::ToggleButton)
 										]
@@ -1173,7 +1174,8 @@ TSharedRef<ITableRow> SMetaHumanCharacterEditorAssetsView::OnGenerateTile(TShare
 		.OnDeleted(OnItemDeletedDelegate)
 		.CanDelete(CanDeleteItemDelegate)
 		.OnDeletedFolder(this, &SMetaHumanCharacterEditorAssetsView::OnDeletedFolder)
-		.CanDeleteFolder(this, &SMetaHumanCharacterEditorAssetsView::CanDeleteFolder);
+		.CanDeleteFolder(this, &SMetaHumanCharacterEditorAssetsView::CanDeleteFolder)
+		.ToolTipText(LOCTEXT("AssetViewItem_Tooltip", "Double click to apply to MetaHuman."));
 	
 	TableRowWidget->SetContent(Item);
 	return TableRowWidget.ToSharedRef();
@@ -1351,6 +1353,7 @@ void SMetaHumanCharacterEditorAssetViewsPanel::Construct(const FArguments& InArg
 					.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
 					.HasDownArrow(true)
 					.OnGetMenuContent(this, &SMetaHumanCharacterEditorAssetViewsPanel::GenerateSettingsMenuWidget)
+					.ToolTipText(LOCTEXT("AssetViewSettingsButtonTooltip", "Assets management options"))
 					.ButtonContent()
 					[
 						SNew(SImage)

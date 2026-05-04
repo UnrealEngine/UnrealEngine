@@ -477,6 +477,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 				CreateMeshImportToolButton
 				(
 					LOCTEXT("DeleteKeyPoints_Text", "Delete Key Points"),
+					LOCTEXT("DeleteKeyPoints_Tooltip", "Removes all manually placed custom key points, resetting to only the preset key points."),
 					FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnDeleteKeyPointsButtonClicked),
 					TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsDeleteKeyPointsButtonEnabled),
 					FAppStyle::GetBrush("Icons.Delete")
@@ -625,6 +626,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 								CreateMeshImportToolButton
 								(
 									LOCTEXT("TraceFacialFeaturesButton_Text", "Trace Facial Features"),
+									LOCTEXT("TraceFacialFeaturesButton_Tooltip", "Analyzes the custom mesh head. Generates facial feature curves to improve the mesh fitting process."),
 									FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnTraceFacialFeaturesButtonClicked),
 									TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsTraceFacialFeaturesButtonEnabled)
 								)
@@ -637,6 +639,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 								CreateMeshImportToolButton
 								(
 									FText::GetEmpty(),
+									LOCTEXT("DeleteFaceCurvesButton_Tooltip", "Deletes all facial feature curves."),
 									FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnDeleteFaceCurvesButtonClicked),
 									TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsDeleteFaceCurvesButtonEnabled),
 									FAppStyle::GetBrush("Icons.Delete")
@@ -657,7 +660,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 							[
 								CreateMeshImportToolButton
 								(
-									LOCTEXT("SolveBodyButtonText", "Solve Body"),
+									LOCTEXT("SolveBodyButton_Text", "Solve Body"),
+									LOCTEXT("SolveBodyButton_Tooltip", "Runs the solve pipeline on the body region only, leaving the head solve result unchanged."),
 									FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnBodySolveStepButtonClicked),
 									TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsBodySolveStepButtonEnabled)
 								)
@@ -669,7 +673,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 							[
 								CreateMeshImportToolButton
 								(
-									LOCTEXT("SolveHeadButtonText", "Solve Head"),
+									LOCTEXT("SolveHeadButton_Text", "Solve Head"),
+									LOCTEXT("SolveHeadButton_Tooltip", "Runs the solve pipeline on the head region only, leaving the body solve result unchanged."),
 									FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnFaceSolveStepButtonClicked),
 									TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsFaceSolveStepButtonEnabled)
 								)
@@ -690,6 +695,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 								CreateMeshImportToolButton
 								(
 									LOCTEXT("ResetBody_Text", "Reset Body"),
+									LOCTEXT("ResetBody_Tooltip", "Discards the current body solve result and resets the body mesh back to the standard MetaHuman body shape."),
 									FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnResetBodyButtonClicked),
 									TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsResetBodyButtonEnabled),
 									FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault")
@@ -703,6 +709,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 								CreateMeshImportToolButton
 								(
 									LOCTEXT("ResetHead_Text", "Reset Head"),
+									LOCTEXT("ResetHead_Tooltip", "Discards the current head solve result and resets the head mesh back to the standard MetaHuman head shape."),
 									FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnResetHeadButtonClicked),
 									TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsResetHeadButtonEnabled),
 									FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault")
@@ -718,6 +725,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 							CreateMeshImportToolButton
 							(
 								LOCTEXT("RefineVerticesButtonText", "Refine Vertices"),
+								LOCTEXT("RefineVerticesButtonTooltip", "Applies an additional vertex-level refinement pass on top of the current solve result."),
 								FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnRefineVerticesButtonClicked),
 								TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsRefineVerticesButtonEnabled)
 							)
@@ -731,6 +739,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 							CreateMeshImportToolButton
 							(
 								LOCTEXT("SavePoseButton_Text", "Save Pose"),
+								LOCTEXT("SavePoseButton_Tooltip", "Exports the current posed MetaHuman as a DNA asset."),
 								FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnSavePoseButtonClicked),
 								TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsSavePoseButtonEnabled),
 								FAppStyle::GetBrush("Icons.Export")
@@ -745,6 +754,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 							CreateMeshImportToolButton
 							(
 								LOCTEXT("AdvancedFeaturesButton_Text", "Advanced Features"),
+								LOCTEXT("AdvancedFeaturesButton_Tooltip", "Opens a window with advanced features to further customize the process."),
 								FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnAdvancedFeaturesButtonClicked),
 								/* bIsEnabled*/ true
 							)
@@ -764,6 +774,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 				[
 					SNew(SButton)
 					.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
+					.ToolTipText(LOCTEXT("ImportButton_Tooltip", "Runs the full automated solve pipeline using the current imported custom mesh as input."))
 					.ForegroundColor(FLinearColor::White)
 					.IsEnabled(this, &SMetaHumanCharacterEditorMeshImportToolView::IsImportButtonEnabled)
 					.OnClicked(this, &SMetaHumanCharacterEditorMeshImportToolView::OnImportButtonClicked)
@@ -859,6 +870,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateAdvancedP
 					CreateMeshImportToolButton
 					(
 						LOCTEXT("AlignHeadButton_Text", "Align Head To Facial Tracking"),
+						LOCTEXT("AlignHeadButton_Tooltip", "Aligns the head of the imported mesh to better match the facial tracking data."),
 						FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnAlignHeadButtonClicked),
 						TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsAlignHeadButtonEnabled)
 					)
@@ -883,7 +895,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateAdvancedP
 	return AdvancedSectionWidget;
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImportToolButton(const FText& ButtonText, const FOnClicked& OnClickedHandler, TAttribute<bool> IsEnabled, const FSlateBrush* Icon) const
+TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImportToolButton(const FText& ButtonText, const FText& ToolTipText, const FOnClicked& OnClickedHandler, TAttribute<bool> IsEnabled, const FSlateBrush* Icon) const
 {
 
 	TSharedPtr<SWidget> IconWidget = SNullWidget::NullWidget;
@@ -903,6 +915,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 			SNew(SButton)
 			.ButtonStyle(FAppStyle::Get(), "Button")
 			.ForegroundColor(FLinearColor::White)
+			.ToolTipText(ToolTipText)
 			.IsEnabled(IsEnabled)
 			.OnClicked(OnClickedHandler)
 			.HAlign(HAlign_Center)
