@@ -18,41 +18,6 @@ void ATP_VehicleAdvPlayerController::BeginPlay()
 	
 	// ensure we're attached to the vehicle pawn so that World Partition streaming works correctly
 	bAttachToPawn = true;
-
-	// only spawn UI on local player controllers
-	if (IsLocalPlayerController())
-	{
-		if (ShouldUseTouchControls())
-		{
-			// spawn the mobile controls widget
-			MobileControlsWidget = CreateWidget<UUserWidget>(this, MobileControlsWidgetClass);
-
-			if (MobileControlsWidget)
-			{
-				// add the controls to the player screen
-				MobileControlsWidget->AddToPlayerScreen(0);
-
-			} else {
-
-				UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn mobile controls widget."));
-
-			}
-		}
-		
-
-		// spawn the UI widget and add it to the viewport
-		VehicleUI = CreateWidget<UTP_VehicleAdvUI>(this, VehicleUIClass);
-
-		if (VehicleUI)
-		{
-			VehicleUI->AddToViewport();
-
-		} else {
-
-			UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn vehicle UI widget."));
-
-		}
-	}
 }
 
 void ATP_VehicleAdvPlayerController::SetupInputComponent()
@@ -83,6 +48,41 @@ void ATP_VehicleAdvPlayerController::SetupInputComponent()
 			{
 				Subsystem->AddMappingContext(SteeringWheelInputMappingContext, 0);
 			}
+		}
+	}
+
+	// only spawn UI on local player controllers
+	if (IsLocalPlayerController())
+	{
+		if (ShouldUseTouchControls())
+		{
+			// spawn the mobile controls widget
+			MobileControlsWidget = CreateWidget<UUserWidget>(this, MobileControlsWidgetClass);
+
+			if (MobileControlsWidget)
+			{
+				// add the controls to the player screen
+				MobileControlsWidget->AddToPlayerScreen(0);
+
+			} else {
+
+				UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn mobile controls widget."));
+
+			}
+		}
+		
+
+		// spawn the UI widget and add it to the viewport
+		VehicleUI = CreateWidget<UTP_VehicleAdvUI>(this, VehicleUIClass);
+
+		if (VehicleUI)
+		{
+			VehicleUI->AddToPlayerScreen(0);
+
+		} else {
+
+			UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn vehicle UI widget."));
+
 		}
 	}
 }
