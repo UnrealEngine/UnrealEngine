@@ -163,7 +163,7 @@ class UMeshAttributePaintToolVisualizationProperties : public UInteractiveToolPr
 	GENERATED_BODY()
 public:
 
-	UPROPERTY(EditAnywhere, Category = Rendering)
+	UPROPERTY(EditAnywhere, Category = Rendering, meta=(DisplayName="Preview", ModelingQuickSettings=1000))
 	EMeshAttributePaintMaterialMode MaterialMode = EMeshAttributePaintMaterialMode::Shaded;
 
 	UPROPERTY(EditAnywhere, Category = Rendering, meta = (EditCondition ="MaterialMode==EMeshAttributePaintMaterialMode::Shaded"))

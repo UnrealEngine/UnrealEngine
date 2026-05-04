@@ -21,7 +21,7 @@ public:
 	void Initialize(MeshPartition::UAttributePaintTool* ParentTool);
 
 	/** The target channel to paint. */
-	UPROPERTY(EditAnywhere, Category = "Mesh Partition Channels", Meta = (GetOptions = "GetChannelOptions", ModelingQuickSettings, DisplayName = "Channel"))
+	UPROPERTY(EditAnywhere, Category = "Mesh Partition Channels", Meta = (GetOptions = "GetChannelOptions", ModelingQuickSettings=400, DisplayName = "Channel"))
 	MeshPartition::FChannelName WeightChannelName;
 
 private:
