@@ -19,6 +19,7 @@
 #include "Columns/TedsActorWorldPartitionColumns.h"
 #include "Columns/TedsActorMobilityColumns.h"
 #include "Columns/TedsActorSocketColumns.h"
+#include "Columns/TedsActorUncachedLightsColumns.h"
 #include "WorldPartition/WorldPartition.h"
 #include "TedsAlertColumns.h"
 #include "DataStorage/Features.h"
@@ -152,6 +153,7 @@ FTedsOutlinerColumnDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerCo
 		FEditorDataStorageActorLayersColumn::StaticStruct(),
 		FTedsActorSocketColumn::StaticStruct(),
 		FUObjectIdNameColumn::StaticStruct(),
+		FTedsActorUncachedLightsTag::StaticStruct(),
 		FAlertColumn::StaticStruct(),
 		FChildAlertColumn::StaticStruct()});
 
@@ -178,7 +180,7 @@ FTedsOutlinerColumnDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerCo
 		{FEditorDataStorageActorLayersColumn::StaticStruct(), FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Invisible)},
 		{FTedsActorSocketColumn::StaticStruct(), FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Invisible)},
 		{FUObjectIdNameColumn::StaticStruct(), FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Invisible)},
-		// Add Uncached Lights as invisible when available
+		{FTedsActorUncachedLightsTag::StaticStruct(), FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Invisible)},
 	};
 	
 	return FTedsOutlinerColumnDescription(OutColumns, OutColumnParams);

@@ -6,6 +6,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementTransformColumns.h" // FTypedElementLockTransformTag
 #include "Columns/TedsActorMobilityColumns.h"
+#include "Columns/TedsActorUncachedLightsColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "TedsActorTableNames.h"
 #include "GameFramework/Actor.h"
@@ -38,7 +39,12 @@ void UActorMobilityDataStorageFactory::RegisterActorAddMobilityColumn(UE::Editor
 				{
 					if (const USceneComponent* ActorInstanceRootComponent = ActorInstance->GetRootComponent())
 					{
-						Context.AddColumn(Row, FTedsActorMobilityColumn{ .Mobility = ActorInstanceRootComponent->GetMobility() });
+						const EComponentMobility::Type Mobility = ActorInstanceRootComponent->GetMobility();
+						Context.AddColumn(Row, FTedsActorMobilityColumn{ .Mobility = Mobility });
+						if (Mobility != EComponentMobility::Movable)
+						{
+							Context.AddColumns<FTedsActorUncachedLightsTag>(Row);
+						}
 					}
 				}
 			})
@@ -67,6 +73,14 @@ void UActorMobilityDataStorageFactory::RegisterActorMobilityToColumnQuery(UE::Ed
 					if (const USceneComponent* ActorInstanceRootComponent = ActorInstance->GetRootComponent())
 					{
 						MobilityColumn.Mobility = ActorInstanceRootComponent->GetMobility();
+						if (MobilityColumn.Mobility != EComponentMobility::Movable)
+						{
+							Context.AddColumns<FTedsActorUncachedLightsTag>(Row);
+						}
+						else
+						{
+							Context.RemoveColumns<FTedsActorUncachedLightsTag>(Row);
+						}
 					}
 				}
 			})
