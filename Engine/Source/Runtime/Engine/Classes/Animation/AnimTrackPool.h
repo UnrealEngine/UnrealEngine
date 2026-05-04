@@ -173,7 +173,7 @@ public:
 	
 	struct FDefaultDeactivate
 	{
-		void operator()(DataType&) const
+		void operator()(DataType&, int32 /*Index*/) const
 		{
 		}
 	};
@@ -220,10 +220,10 @@ public:
 		return Patch;
 	}
 
-	template <typename SourceTrackData, typename AssignFunctionType = FDefaultAssign, typename DeactivateFunctionType = FDefaultDeactivate>
+	template <typename SourceTrackData, typename AssignFunctionType, typename DeactivateFunctionType = FDefaultDeactivate>
 	void Patch(
 		typename TAnimTrackPool<SourceTrackData>::FPatch&& Patch,
-		AssignFunctionType AssignFunction = FDefaultAssign{},
+		AssignFunctionType AssignFunction,
 		DeactivateFunctionType DeactivateFunction = FDefaultDeactivate{})
 	{
 		using FSourcePatch = typename TAnimTrackPool<SourceTrackData>::FPatch;
@@ -235,7 +235,7 @@ public:
 
 		for (typename FSourcePatch::FDeactivateOp Op : Patch.DeactivateOps)
 		{
-			DeactivateFunction(Datas[Op.Index]);
+			DeactivateFunction(Datas[Op.Index], int32(Op.Index));
 			ActiveBits[Op.Index] = false;
 			SetDirty(Op.Index);
 		}
@@ -243,7 +243,7 @@ public:
 		for (const typename FSourcePatch::FActivateOp& Op : Patch.ActivateOps)
 		{
 			auto Bit = ActiveBits[Op.Index];
-			AssignFunction(Datas[Op.Index], Op.Data, Bit);
+			AssignFunction(Datas[Op.Index], Op.Data, Bit, int32(Op.Index));
 			SetDirty(Op.Index);
 			Bit = true;
 		}
