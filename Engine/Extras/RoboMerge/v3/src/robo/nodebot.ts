@@ -16,7 +16,7 @@ import { Conflicts } from './conflicts';
 import { EdgeBot, EdgeIntegrationDetails, EdgeMergeResults } from './edgebot';
 import { BotEventTriggers } from './events';
 import { GraphBot } from './graphbot';
-import { makeClLink, SlackMessages } from './notifications';
+import { makeClLink, postToRobomergeAlerts, SlackMessages } from './notifications';
 import { PerforceStatefulBot } from './perforce-stateful-bot';
 import { RoboArgs } from './roboargs';
 import { BlockageNodeOpUrls, OperationUrlHelper } from './roboserver';
@@ -83,6 +83,18 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	private ticksSinceLastNewP4Commit = 0
 	private skipTickCounter = 0
 	private deferredCl: number | null = null
+
+	// Catch-up scanning. null = healthy (single open-ended `p4 changes` per tick).
+	// Set to a CL window when an open-ended query trips P4 maxscanrows; one chunked
+	// query per tick from then on, doubling on success / halving on maxscanrows,
+	// cleared once the bot has nearly caught up to head.
+	private scanWindow: number | null = null
+	// Set true when we've alerted operators that catch-up has wedged at the floor,
+	// so we don't spam the alert channel every tick. Cleared when we make progress.
+	private alertedCatchupStuck = false
+	private static readonly INITIAL_SCAN_WINDOW = 100000
+	private static readonly MAX_SCAN_WINDOW = 1000000
+	private static readonly MIN_SCAN_WINDOW = 10000
 
 	// required by Bot interface
 	public isActive = false
@@ -197,6 +209,15 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return !!this.getImmediateEdge(branch)
 	}
 
+	get isInCatchupMode() {
+		return this.scanWindow !== null
+	}
+
+	// True depot head of the source branch, captured during catch-up's getChanges.
+	// Used by edges to display an upper-bound on pending changes ("<= N") while in
+	// catch-up. null when not in catch-up — gate.numChangesRemaining is exact then.
+	depotHeadCl: number | null = null
+
 	private async getChanges(startingCl: number) {
 		const path = this.branch.rootPath
 		this._log_action(`checking for changes in ${path}`, 'silly')
@@ -208,24 +229,92 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				if (change) {
 					return [change]
 				}
+				return []
 			}
-			else if (this.lastCl === startingCl) {
-				const change = await this.p4.latestChange(path);
-				if (change.change === startingCl) {
-					// this.nodeBotLogger.info('all CLs match')
+
+			// Wide-range fetch path. Bound the window in catch-up mode.
+			if (this.scanWindow !== null) {
+				const headChange = await this.p4.latestChange(path)
+				if (!headChange) {
 					return []
 				}
+				const headCl = headChange.change
+				this.depotHeadCl = headCl
+				const remainingGap = headCl - startingCl
+				if (remainingGap <= 0) {
+					return []
+				}
+				const until = Math.min(headCl, startingCl + this.scanWindow)
 
-				const result = await this.p4.changesBetween(path, startingCl + 1, change.change)
+				const result = await this.p4.changesBetween(path, startingCl + 1, until)
+
+				// We made it through a query — clear any prior stuck-alert state.
+				if (result.length > 0) {
+					this.alertedCatchupStuck = false
+				}
+
+				// Decide window for next tick.
+				if (this.scanWindow * 2 >= remainingGap) {
+					// Nearly caught up — go back to single-shot open-ended queries.
+					this.nodeBotLogger.info(`${this.fullName} exiting catch-up mode (remaining gap ${remainingGap} CLs <= 2 * scanWindow ${this.scanWindow})`)
+					this.scanWindow = null
+					this.alertedCatchupStuck = false
+					this.depotHeadCl = null
+				}
+				else if (this.scanWindow < NodeBot.MAX_SCAN_WINDOW) {
+					// Expand on success or empty: catch up faster. Bounded by MAX_SCAN_WINDOW
+					// and self-correcting via the maxscanrows shrink path if we overshoot.
+					const prev = this.scanWindow
+					this.scanWindow = Math.min(this.scanWindow * 2, NodeBot.MAX_SCAN_WINDOW)
+					const reason = result.length === 0 ? 'empty chunk; expanding to find activity' : 'expanding to catch up faster'
+					this.nodeBotLogger.info(`${this.fullName} catch-up scanWindow ${prev} -> ${this.scanWindow} (${reason})`)
+				}
 				return result
 			}
-			else {
-				return await this.p4.changes(path, {since: startingCl})
+
+			if (this.lastCl === startingCl) {
+				const change = await this.p4.latestChange(path)
+				if (change.change === startingCl) {
+					return []
+				}
+				return await this.p4.changesBetween(path, startingCl + 1, change.change)
 			}
+
+			return await this.p4.changes(path, {since: startingCl})
 		}
 		catch (err) {
-			if ((err as Error).message !== "Expected exactly one change. Got 0") {
+			// P4 errors can be thrown as arrays/strings, not just Error objects, so
+			// normalise to a string for matching.
+			const msg = err instanceof Error ? err.message : String(err)
+			if (msg === "Expected exactly one change. Got 0") {
+				return []
+			}
+
+			if (msg.includes('Too many rows scanned')) {
+				if (this.scanWindow === null) {
+					// First trip: enter catch-up mode silently. We can probably recover
+					// by chunking — only alert if we later wedge.
+					this.scanWindow = NodeBot.INITIAL_SCAN_WINDOW
+					this.nodeBotLogger.info(`${this.fullName} entering catch-up mode (scanWindow=${this.scanWindow})`)
+				}
+				else if (this.scanWindow > NodeBot.MIN_SCAN_WINDOW) {
+					// Shrink. Still recoverable; just log.
+					const prev = this.scanWindow
+					this.scanWindow = Math.max(NodeBot.MIN_SCAN_WINDOW, Math.floor(this.scanWindow / 2))
+					this.nodeBotLogger.info(`${this.fullName} catch-up scanWindow ${prev} -> ${this.scanWindow} (maxscanrows; shrinking)`)
+				}
+				else {
+					// Already at floor and still hitting maxscanrows — cannot recover automatically.
+					this.nodeBotLogger.error(`${this.fullName} cannot query P4 for changes even at minimum scanWindow=${NodeBot.MIN_SCAN_WINDOW}; needs manual intervention`)
+					if (!this.alertedCatchupStuck) {
+						postToRobomergeAlerts(`@here ${this.fullName} cannot query P4 for changes since CL ${startingCl} even at minimum chunk size (${NodeBot.MIN_SCAN_WINDOW} CLs). Manual intervention required.`)
+						this.alertedCatchupStuck = true
+					}
+				}
+			}
+			else {
 				this.nodeBotLogger.printException(err, `${this.fullName} Error while querying P4 for changes`)
+				postToRobomergeAlerts(`@here ${this.fullName} failed to query P4 for changes since CL ${startingCl}: \`${msg}\``)
 			}
 		}
 
@@ -2049,8 +2138,12 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (!this.branch.isDefaultBot && parsedLines.hasDefaultBotDirective && !commandOverride) {
 			const state = this._checkDefaultBotState(change.change)
 			if (state === 'no-default-bot') {
-				info.errors = [`Default bot #ROBOMERGE directive found but this node has no default bot — use #ROBOMERGE[${this.graphBotName}] to target this bot explicitly`]
-				return info
+				if (!RoboArgs.ignoreUnknownTargets) {
+					info.errors = [`Default bot #ROBOMERGE directive found but this node has no default bot — use #ROBOMERGE[${this.graphBotName}] to target this bot explicitly`]
+					return info
+				}
+				// Slim test mode: the default bot for this stream simply isn't in the loaded
+				// graph. Treat the directive as if it targeted an unknown target and proceed.
 			}
 			if (state === 'defer') {
 				info.defer = true

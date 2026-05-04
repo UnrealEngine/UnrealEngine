@@ -1024,13 +1024,33 @@ function createEdgeRow(nodeData, edgeData, includeActions) {
 		renderActionsCell_Edge(columnArray[2], nodeData, edgeData, conflict)
 	}
 
-	// Last Change Column 
+	// Last Change Column
 	let catchupText = null
-	if (edgeData.num_changes_remaining > 1) {
-		catchupText = `pending: ${edgeData.num_changes_remaining}`
+	let catchupTooltip = null
+	const bound = edgeData.num_changes_remaining_bound
+	if (bound === 'upper') {
+		catchupText = `pending: ≤ ${edgeData.num_changes_remaining || 0}`
+		catchupTooltip = 'Robomerge is in catch-up mode after a P4 maxscanrows error.\n' +
+			'The number shown is an upper bound — ' +
+			'the actual pending count cannot currently be calculated, but will likely be far smaller.'
+	}
+	else if (edgeData.num_changes_remaining > 1) {
+		const suffix = bound === 'lower' ? '+' : ''
+		catchupText = `pending: ${edgeData.num_changes_remaining}${suffix}`
+		if (bound === 'lower') {
+			catchupTooltip = 'Robomerge is in catch-up mode after a P4 maxscanrows error.\n' +
+				'This is the number of changes integrated in the most recent batch. ' +
+				'The "+" indicates more batches are still to be processed.'
+		}
+	}
+	else if (bound === 'lower') {
+		catchupText = `pending: ${edgeData.num_changes_remaining || 0}+`
+		catchupTooltip = 'Robomerge is in catch-up mode after a P4 maxscanrows error.\n' +
+			'This is the number of changes integrated in the most recent batch. ' +
+			'The "+" indicates more batches are still to be processed.'
 	}
 	columnArray.push(renderLastChangeCell_Common(nodeData.bot, nodeData.def.name, edgeData.last_cl, edgeData.swarmURL,
-													edgeAPIOp,operationArgs, catchupText, edgeData.display_name))
+													edgeAPIOp,operationArgs, catchupText, edgeData.display_name, catchupTooltip))
 	postRenderLastChangeCell_Edge(nodeData.bot, columnArray[columnArray.length - 1], edgeData, edgeAPIOp, operationArgs)
 
 	return columnArray
@@ -1802,7 +1822,7 @@ function renderActionsCell_Edge(actionCell, nodeData, edgeData, conflict=null) {
 }
 
 // Helper function to create last change cell
-function renderLastChangeCell_Common(botname, nodename, lastCl, swarmURL, operationFunction, operationArgs, catchupText=null, edgename=null) {
+function renderLastChangeCell_Common(botname, nodename, lastCl, swarmURL, operationFunction, operationArgs, catchupText=null, edgename=null, catchupTooltip=null) {
 	const lastChangeCell = $('<div>').addClass('lastchangecell')
 
 	$(makeClMenuButton(lastCl, swarmURL, {
@@ -1814,7 +1834,11 @@ function renderLastChangeCell_Common(botname, nodename, lastCl, swarmURL, operat
 		operationArgs: operationArgs
 	})).appendTo(lastChangeCell)
 	if (catchupText) {
-		lastChangeCell.append($('<div>').addClass('catchup').text(catchupText))
+		const catchupDiv = $('<div>').addClass('catchup').text(catchupText)
+		if (catchupTooltip) {
+			catchupDiv.attr('title', catchupTooltip)
+		}
+		lastChangeCell.append(catchupDiv)
 	}
 
 	return lastChangeCell

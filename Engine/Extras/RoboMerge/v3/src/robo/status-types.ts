@@ -127,6 +127,7 @@ export type EdgeStatusFields = BotStatusFields & {
 	serverID: string
 
 	num_changes_remaining: number
+	num_changes_remaining_bound?: 'lower' | 'upper'
 }
 
 export type NodeStatusFields = BotStatusFields & {

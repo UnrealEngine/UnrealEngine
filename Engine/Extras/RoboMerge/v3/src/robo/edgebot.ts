@@ -90,6 +90,12 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	// would like to encapsulate this in EdgeBot, but resolution is currently done by node bot
 	private currentIntegrationStartTimestamp = -1
 
+	// Catch-up progress: count of changes the edge actually integrated during the
+	// current tick, and the count from the previous tick (snapshotted on each
+	// tick boundary so the UI has a stable nonzero number to display between ticks).
+	private currentTickIntegrations = 0
+	private lastTickIntegrations = 0
+
 	/**
 	 * Returns true if bot is currently merging a change
 	 */
@@ -193,6 +199,11 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	 (truthy tick not really part of bot interface)
 	 */
 	async tick() {
+		// Snapshot last tick's integration count so the UI has a stable display
+		// across the gap between ticks; reset the counter for the new tick.
+		this.lastTickIntegrations = this.currentTickIntegrations
+		this.currentTickIntegrations = 0
+
 		// Update the Last Good Change from the gate file in Perforce
 		this.gate.tick()
 		if (this.sourceNode.previewMode) {
@@ -230,10 +241,15 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		if (this.isAvailable && this.lastCl < change.change && !results.wasSkipped(this.targetBranch)) {
 			const targetCl = results.getTargetCl(this.targetBranch)
 			this.updateLastCl(changesFetched, changeIndex, targetCl)
+			++this.currentTickIntegrations
 		}
 		else {
 			this.gate.numChangesRemaining = this.gate.calcNumChangesRemaining(changesFetched, changeIndex)
 		}
+	}
+
+	get lastTickIntegrationCount() {
+		return this.lastTickIntegrations
 	}
 
 	private analyzeConflict(unresolved: ConflictedResolveNFile[]) {
@@ -1190,6 +1206,31 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 		this.gate.applyStatus(status)
 
+		if (this.sourceNode.isInCatchupMode) {
+			// In catch-up mode we have two useful signals depending on phase:
+			//  - if the edge has been integrating recently (lastTickIntegrationCount > 0),
+			//    show that count with "K+" — the operator sees concrete forward progress
+			//    on each refresh.
+			//  - otherwise (NodeBot still warming up below this edge, or first tick of
+			//    catch-up), fall back to the depot-head gap with "<= N" as an honest
+			//    upper bound that decreases as the edge eventually advances.
+			const lastBatch = this.lastTickIntegrationCount
+			if (lastBatch > 0) {
+				status.num_changes_remaining = lastBatch
+				status.num_changes_remaining_bound = 'lower'
+			}
+			else {
+				const depotHeadCl = this.sourceNode.depotHeadCl
+				if (depotHeadCl !== null) {
+					const gap = depotHeadCl - this.lastCl
+					if (gap > 0) {
+						status.num_changes_remaining = gap
+						status.num_changes_remaining_bound = 'upper'
+					}
+				}
+			}
+		}
+
 		if (this.lastBlockage > 0) {
 			status.lastBlockage = this.lastBlockage
 		}
@@ -1344,6 +1385,10 @@ export class EdgeBot
 
 	onNodeProcessedChange(changesFetched: Change[], changeIndex: number, results: EdgeMergeResults) {
 		this.impl.onNodeProcessedChange(changesFetched, changeIndex, results)
+	}
+
+	get lastTickIntegrationCount() {
+		return this.impl.lastTickIntegrationCount
 	}
 
 	bypassGateWindow(sense: boolean) {
