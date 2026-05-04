@@ -125,6 +125,7 @@ public:
 	[[nodiscard]] virtual UPTRINT ReleaseNativeSocket() override;
 
 	bool SetIPv6Only(bool bIPv6Only);
+	bool GetIPv6Only() const;
 
 protected:
 

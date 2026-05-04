@@ -144,4 +144,9 @@ protected:
 	friend FSocketBSD;
 };
 
+inline bool FSocketSubsystemBSD::IsSocketWaitSupported() const
+{
+	return true;
+}
+
 #endif
