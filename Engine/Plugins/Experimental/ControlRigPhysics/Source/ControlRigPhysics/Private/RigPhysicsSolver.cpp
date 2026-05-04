@@ -747,7 +747,6 @@ void FRigPhysicsSolver::InstantiatePhysicsBodies(
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_InstantiatePhysicsBodies);
 
 	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent.SolverSettings;
-	const FRigPhysicsSimulationSpaceSettings& SimulationSpaceSettings = SolverComponent.SimulationSpaceSettings;
 
 	for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
 	{
@@ -820,7 +819,6 @@ void FRigPhysicsSolver::InstantiatePhysicsJoints(
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_InstantiatePhysicsJoints);
 
 	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent.SolverSettings;
-	const FRigPhysicsSimulationSpaceSettings& SimulationSpaceSettings = SolverComponent.SimulationSpaceSettings;
 
 	// Once all the bodies are created, we can make their physics joints
 	for (TPair<FRigComponentKey, FRigJointRecord>& JointRecordPair : JointRecords)
@@ -1387,10 +1385,10 @@ void FRigPhysicsSolver::CheckForResetsPrePhysics(
 
 	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent.SolverSettings;
 
-	double SpeedThresholdForResetSquared = SolverSettings.KinematicSpeedThresholdForReset > 0 ?
+	double SpeedThresholdForResetSquared = SolverSettings.bResetFromKinematicSpeed ?
 		FMath::Square(SolverSettings.KinematicSpeedThresholdForReset) : TNumericLimits<double>::Max();
 
-	double AccelerationThresholdForResetSquared = SolverSettings.KinematicAccelerationThresholdForReset > 0 ?
+	double AccelerationThresholdForResetSquared = SolverSettings.bResetFromKinematicAcceleration ?
 		FMath::Square(SolverSettings.KinematicAccelerationThresholdForReset) : TNumericLimits<double>::Max();
 
 	if (SpeedThresholdForResetSquared == TNumericLimits<double>::Max() &&
@@ -1716,7 +1714,7 @@ void FRigPhysicsSolver::UpdatePostPhysics(
 	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent.SolverSettings;
 	bool bGotInvalidSimulationData = false;
 
-	double PositionThresholdForResetSquared = SolverSettings.PositionThresholdForReset > 0 ?
+	double PositionThresholdForResetSquared = SolverSettings.bResetFromPosition ?
 		FMath::Square(SolverSettings.PositionThresholdForReset) : TNumericLimits<double>::Max();
 	double HighestPosition = -1.0;
 
@@ -1896,9 +1894,9 @@ void FRigPhysicsSolver::StepSimulation(
 	}
 
 	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent.SolverSettings;
-	const FRigPhysicsSimulationSpaceSettings& SimulationSpaceSettings = SolverComponent.SimulationSpaceSettings;
+	const FRigPhysicsSimulationSpaceMotion& SpaceMotion = SolverComponent.SpaceMotion;
 
-	float FixedTimeStep = CVarControlRigPhysicsFixedTimeStepOverride.GetValueOnAnyThread() < 0 
+	float FixedTimeStep = CVarControlRigPhysicsFixedTimeStepOverride.GetValueOnAnyThread() < 0
 		? SolverSettings.FixedTimeStep : CVarControlRigPhysicsFixedTimeStepOverride.GetValueOnAnyThread();
 	int MaxTimeSteps = CVarControlRigPhysicsMaxTimeStepsOverride.GetValueOnAnyThread() < 0
 		? SolverSettings.MaxTimeSteps : CVarControlRigPhysicsMaxTimeStepsOverride.GetValueOnAnyThread();
@@ -1934,17 +1932,21 @@ void FRigPhysicsSolver::StepSimulation(
 
 	// Simulation space
 	Chaos::FSimulationSpaceSettings ChaosSimulationSpaceSettings = Simulation->GetSimulationSpaceSettings();
-	ChaosSimulationSpaceSettings.bEnabled = (SimulationSpaceSettings.SpaceMovementAmount > 0.0f);
-	ChaosSimulationSpaceSettings.ExternalLinearEtherDrag = SimulationSpaceSettings.ExternalLinearDrag;
-	ChaosSimulationSpaceSettings.LinearVelocityAlpha = SimulationSpaceSettings.LinearDragMultiplier;
-	ChaosSimulationSpaceSettings.AngularVelocityAlpha = SimulationSpaceSettings.AngularDragMultiplier;
+	ChaosSimulationSpaceSettings.bEnabled = (SpaceMotion.InertialForces.Amount > 0.0f);
+	ChaosSimulationSpaceSettings.ExternalLinearEtherDrag = SpaceMotion.Drag.ExternalLinearDrag;
+	ChaosSimulationSpaceSettings.LinearVelocityAlpha = SpaceMotion.Drag.LinearDragMultiplier;
+	ChaosSimulationSpaceSettings.AngularVelocityAlpha = SpaceMotion.Drag.AngularDragMultiplier;
+	ChaosSimulationSpaceSettings.LinearAccelerationAlpha = SpaceMotion.InertialForces.LinearEulerAmount;
+	ChaosSimulationSpaceSettings.EulerAlpha = SpaceMotion.InertialForces.AngularEulerAmount;
+	ChaosSimulationSpaceSettings.CentrifugalAlpha = SpaceMotion.InertialForces.CentrifugalAmount;
+	ChaosSimulationSpaceSettings.CoriolisAlpha = SpaceMotion.InertialForces.CoriolisAmount;
 	Simulation->SetSimulationSpaceSettings(ChaosSimulationSpaceSettings);
 	Simulation->UpdateSimulationSpace(
 		SimulationSpaceState.SimulationSpaceTM,
-		SimulationSpaceSettings.SpaceMovementAmount * SimulationSpaceData.LinearVelocity,
-		SimulationSpaceSettings.SpaceMovementAmount * SimulationSpaceData.AngularVelocity,
-		SimulationSpaceSettings.SpaceMovementAmount * SimulationSpaceData.LinearAcceleration,
-		SimulationSpaceSettings.SpaceMovementAmount * SimulationSpaceData.AngularAcceleration);
+		SpaceMotion.InertialForces.Amount * SimulationSpaceData.LinearVelocity,
+		SpaceMotion.InertialForces.Amount * SimulationSpaceData.AngularVelocity,
+		SpaceMotion.InertialForces.Amount * SimulationSpaceData.LinearAcceleration,
+		SpaceMotion.InertialForces.Amount * SimulationSpaceData.AngularAcceleration);
 
 	UpdateWorldObjectsPrePhysics(SolverSettings);
 

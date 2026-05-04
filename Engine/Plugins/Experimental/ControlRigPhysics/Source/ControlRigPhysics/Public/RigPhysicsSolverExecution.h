@@ -11,8 +11,14 @@
 /**
  * Adds a new physics solver as a component on the owner element.
  * Note: This node only runs as part of the construction event.
+ *
+ * Deprecated in favour of FRigUnit_SpawnPhysicsSolver, which exposes the new SpaceMotion +
+ * TeleportDetection input pins separately. Existing graphs continue to work - the deprecated
+ * Execute body routes the legacy SimulationSpaceSettings into the new component members via
+ * ConvertLegacyPhysicsSimulationSpaceSettings; right-clicking the deprecated node offers a
+ * one-click upgrade to the new node via GetUpgradeInfo.
  */
-USTRUCT(meta=(DisplayName="Spawn Physics Solver", Keywords="Add,Construction,Create,New,Simulation", Varying))
+USTRUCT(meta=(DisplayName="Spawn Physics Solver", Keywords="Add,Construction,Create,New,Simulation", Varying, Deprecated="5.8"))
 struct FRigUnit_AddPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
@@ -49,6 +55,58 @@ struct FRigUnit_AddPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 	// by the solver.
 	UPROPERTY(meta = (Input))
 	FRigPhysicsSimulationSpaceSettings SimulationSpaceSettings;
+
+	// Maps the legacy SimulationSpaceSettings pin onto the FRigUnit_SpawnPhysicsSolver layout
+	// (SpaceMotion + TeleportDetection sub-pins). Lets users right-click and upgrade to the new
+	// node manually; the deprecated Execute body stays functional for graphs that haven't been
+	// upgraded yet.
+	RIGVM_METHOD()
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+};
+
+/**
+ * Adds a new physics solver as a component on the owner element.
+ * Note: This node only runs as part of the construction event.
+ */
+USTRUCT(meta=(Keywords="Add,Construction,Create,New,Simulation", Varying))
+struct FRigUnit_SpawnPhysicsSolver : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_SpawnPhysicsSolver()
+	{
+		Owner.Type = ERigElementType::Bone;
+		// Default the material here to have friction and restitution. Then the interactions are
+		// easily adjusted on the dynamic bodies, because we prefer to combine by multiplying. If
+		// restitution was zero here, then setting restitution on the dynamic bodies would have no effect.
+		SolverSettings.Collision.Material.Friction = 1.0f;
+		SolverSettings.Collision.Material.Restitution = 1.0f;
+		SolverSettings.Collision.Material.FrictionCombineMode = ERigPhysicsCombineMode::Multiply;
+		SolverSettings.Collision.Material.RestitutionCombineMode = ERigPhysicsCombineMode::Multiply;
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The owner of the newly created component (must be set/valid)
+	UPROPERTY(meta = (Input, BoneName))
+	FRigElementKey Owner;
+
+	// The component key of the solver that has been added
+	UPROPERTY(meta = (Output))
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	// Settings for the physics solver that will be added
+	UPROPERTY(meta = (Input))
+	FRigPhysicsSolverSettings SolverSettings;
+
+	// Per-channel teleport-detection thresholds applied to raw simulation-space deltas.
+	UPROPERTY(meta = (Input))
+	FRigPhysicsTeleportDetectionSettings TeleportDetection;
+
+	// Conditioning of simulation-space velocity/acceleration plus nested inertial-force gain and drag.
+	UPROPERTY(meta = (Input))
+	FRigPhysicsSimulationSpaceMotion SpaceMotion;
 };
 
 // Indicates whether the component exists and is a Physics Solver
@@ -186,8 +244,12 @@ struct FRigUnit_StepPhysicsSolver1 : public FRigUnit_PhysicsBaseMutable
 	FRigPhysicsVisualizationSettings1 VisualizationSettings;
 };
 
-// Sets the solver's simulation space settings
-USTRUCT(meta = (DisplayName = "Set Physics Solver Simulation Space Settings"))
+// Sets the solver's simulation space settings.
+// Deprecated in favour of FRigUnit_SetPhysicsSolverSpaceMotion +
+// FRigUnit_SetPhysicsSolverTeleportDetection. Existing graphs continue to work - the deprecated
+// Execute body routes the legacy struct into the new component members via
+// ConvertLegacyPhysicsSimulationSpaceSettings.
+USTRUCT(meta = (DisplayName = "Set Physics Solver Simulation Space Settings", Deprecated="5.8"))
 struct FRigUnit_SetPhysicsSolverSimulationSpaceSettings : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
@@ -208,10 +270,18 @@ struct FRigUnit_SetPhysicsSolverSimulationSpaceSettings : public FRigUnit_Physic
 	// The new simulation space settings
 	UPROPERTY(meta = (Input))
 	FRigPhysicsSimulationSpaceSettings SimulationSpaceSettings;
+
+	// Returns an invalid upgrade info so existing graphs keep this node in place rather than
+	// auto-swapping it. The Execute body remains functional.
+	RIGVM_METHOD()
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
-// Gets the solver's simulation space settings
-USTRUCT(meta = (DisplayName = "Get Physics Solver Simulation Space Settings"))
+// Gets the solver's simulation space settings.
+// Deprecated in favour of FRigUnit_GetPhysicsSolverSpaceMotion +
+// FRigUnit_GetPhysicsSolverTeleportDetection. Existing graphs continue to work - the deprecated
+// Execute body builds a legacy view via BuildLegacyPhysicsSimulationSpaceSettingsView.
+USTRUCT(meta = (DisplayName = "Get Physics Solver Simulation Space Settings", Deprecated="5.8"))
 struct FRigUnit_GetPhysicsSolverSimulationSpaceSettings : public FRigUnit_PhysicsBase
 {
 	GENERATED_BODY()
@@ -232,6 +302,107 @@ struct FRigUnit_GetPhysicsSolverSimulationSpaceSettings : public FRigUnit_Physic
 	// The current simulation space settings
 	UPROPERTY(meta = (Output))
 	FRigPhysicsSimulationSpaceSettings SimulationSpaceSettings;
+
+	// Returns an invalid upgrade info so existing graphs keep this node in place rather than
+	// auto-swapping it. The Execute body remains functional.
+	RIGVM_METHOD()
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+};
+
+// Sets the solver's simulation space motion settings (conditioning + nested inertial-force / drag).
+USTRUCT(meta = (DisplayName = "Set Physics Solver Space Motion"))
+struct FRigUnit_SetPhysicsSolverSpaceMotion : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_SetPhysicsSolverSpaceMotion()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The physics solver
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	// The new simulation space motion settings
+	UPROPERTY(meta = (Input))
+	FRigPhysicsSimulationSpaceMotion SpaceMotion;
+};
+
+// Gets the solver's simulation space motion settings.
+USTRUCT(meta = (DisplayName = "Get Physics Solver Space Motion"))
+struct FRigUnit_GetPhysicsSolverSpaceMotion : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_GetPhysicsSolverSpaceMotion()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The physics solver
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	// The current simulation space motion settings
+	UPROPERTY(meta = (Output))
+	FRigPhysicsSimulationSpaceMotion SpaceMotion;
+};
+
+// Sets the solver's teleport-detection thresholds.
+USTRUCT(meta = (DisplayName = "Set Physics Solver Teleport Detection"))
+struct FRigUnit_SetPhysicsSolverTeleportDetection : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_SetPhysicsSolverTeleportDetection()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The physics solver
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	// The new teleport-detection thresholds
+	UPROPERTY(meta = (Input))
+	FRigPhysicsTeleportDetectionSettings TeleportDetection;
+};
+
+// Gets the solver's teleport-detection thresholds.
+USTRUCT(meta = (DisplayName = "Get Physics Solver Teleport Detection"))
+struct FRigUnit_GetPhysicsSolverTeleportDetection : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_GetPhysicsSolverTeleportDetection()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The physics solver
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	// The current teleport-detection thresholds
+	UPROPERTY(meta = (Output))
+	FRigPhysicsTeleportDetectionSettings TeleportDetection;
 };
 
 // Sets the external velocity of the simulation - used for adding wind effects
