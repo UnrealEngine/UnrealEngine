@@ -766,7 +766,8 @@ void UMeshPartitionEditorComponent::PostBuildSectionMesh(AActor* InSection, cons
 
 	for (TWeakObjectPtr<MeshPartition::UModifierComponent> Modifier : InModifiers)
 	{
-		if (!ensure(Modifier.IsValid()))
+		// A modifier can be destroyed between when an async build is queued and when it finalizes
+		if (!Modifier.IsValid())
 		{
 			continue;
 		}
@@ -793,7 +794,8 @@ void UMeshPartitionEditorComponent::PostProcessSection(AActor* InSection, TConst
 
 	for (TWeakObjectPtr<MeshPartition::UModifierComponent> Modifier : InModifiers)
 	{
-		if (!ensure(Modifier.IsValid()))
+		// A modifier can be destroyed between when an async build is queued and when it finalizes
+		if (!Modifier.IsValid())
 		{
 			continue;
 		}
