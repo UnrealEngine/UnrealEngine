@@ -391,7 +391,7 @@ private:
 	 * Mouse position, unbounded: it might be outside the physical display area. 
 	 * Valid while a mouse button is pressed - useful e.g. for drag operations hiding the mouse cursor
 	 */
-	FIntPoint CachedUnboundedCursorPos;
+	TOptional<FIntPoint> CachedUnboundedCursorPos;
 	/** The last known geometry info */
 	FGeometry CachedGeometry;
 	/** Mouse position before the latest capture */
