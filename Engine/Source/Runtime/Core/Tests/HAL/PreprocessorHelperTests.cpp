@@ -3,6 +3,7 @@
 #include "HAL/PreprocessorHelpers.h"
 
 #include "Misc/CString.h"
+#include "Templates/UnrealTemplate.h"
 #include "Tests/TestHarnessAdapter.h"
 
 #if WITH_TESTS
@@ -84,4 +85,54 @@ TEST_CASE_NAMED(FPreprocessorHelperArgAppendCountTest, "System::Core::HAL::UE_JO
 	#undef TESTMACRO_0
 }
 
+TEST_CASE_NAMED(FPreprocessorHelperApplyTest, "System::Core::HAL::UE_FOR_EACH", "[ApplicationContextMask][EngineFilter]")
+{
+#define TESTMACRO(ARG1, ARG2) UE_STRINGIZE(UE_JOIN(ARG1, ARG2))
+	const char* Strings[] = {
+		UE_FOR_EACH(UE_STRINGIZE, (One), (Two), (Three)),
+		UE_FOR_EACH(TESTMACRO, (One, 1), (Two, 2), (Three, 3))
+	};
+	static_assert(UE_ARRAY_COUNT(Strings) == 2);
+	CHECK(FCStringAnsi::Strcmp(Strings[0], "OneTwoThree") == 0);
+	CHECK(FCStringAnsi::Strcmp(Strings[1], "One1Two2Three3") == 0);
+
+	const char* StringsSeparated[] = {
+		UE_FOR_EACH_WITH_SEPARATOR(UE_STRINGIZE, UE_COMMA, (One), (Two), (Three)),
+		UE_FOR_EACH_WITH_SEPARATOR(TESTMACRO, UE_COMMA, (One, 1), (Two, 2), (Three, 3))
+	};
+	static_assert(UE_ARRAY_COUNT(StringsSeparated) == 6);
+	CHECK(FCStringAnsi::Strcmp(StringsSeparated[0], "One") == 0);
+	CHECK(FCStringAnsi::Strcmp(StringsSeparated[1], "Two") == 0);
+	CHECK(FCStringAnsi::Strcmp(StringsSeparated[2], "Three") == 0);
+	CHECK(FCStringAnsi::Strcmp(StringsSeparated[3], "One1") == 0);
+	CHECK(FCStringAnsi::Strcmp(StringsSeparated[4], "Two2") == 0);
+	CHECK(FCStringAnsi::Strcmp(StringsSeparated[5], "Three3") == 0);
+
+	// Test empty var-args
+	const char* NoArgsStrings[] = {
+		"Prefix",
+		UE_FOR_EACH(UE_STRINGIZE)
+		UE_FOR_EACH(TESTMACRO)
+	};
+	static_assert(UE_ARRAY_COUNT(NoArgsStrings) == 1);
+
+#undef TESTMACRO
+}
+
+TEST_CASE_NAMED(FPreprocessorHelperCallTest, "System::Core::HAL::UE_EXPAND", "[ApplicationContextMask][EngineFilter]")
+{
+#define TESTMACRO(a, b, c, d) #a #b #c #d 
+#define FIRST 1, 2
+#define SECOND 3, 4
+
+	const char* String = UE_EXPAND(TESTMACRO UE_LPAREN FIRST, SECOND UE_RPAREN);
+	CHECK(FCStringAnsi::Strcmp(String, "1234") == 0);
+
+	const char* String2 = UE_EXPAND(TESTMACRO UE_ADD_PARENS(FIRST, SECOND));
+	CHECK(FCStringAnsi::Strcmp(String2, "1234") == 0);
+
+#undef SECOND
+#undef FIRST
+#undef TESTMACRO
+}
 #endif //WITH_TESTS
