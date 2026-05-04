@@ -139,6 +139,30 @@ struct FJsonUtilitiesFakeStruct
 	 */
 	UPROPERTY(EditAnywhere, Category = "Main")
 	TMap<FName, float> TestNameMap;
+
+	/**
+	 * TestFixedArrayDesc
+	 */
+	UPROPERTY(EditAnywhere, Category = "Main")
+	float TestFixedArray[3] = {};
+
+	/**
+	 * TestEditFixedArrayDesc
+	 */
+	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Main")
+	TArray<float> TestEditFixedArray;
+
+	/**
+	 * TestEditFixedSetDesc
+	 */
+	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Main")
+	TSet<float> TestEditFixedSet;
+
+	/**
+	 * TestEditFixedMapDesc
+	 */
+	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Main")
+	TMap<FString, float> TestEditFixedMap;
 };
 
 /**
