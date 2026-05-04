@@ -241,7 +241,6 @@ namespace UE::UAF
 	}
 
 #if UAF_TRACE_ENABLED
-
 	FString FUAFTwoWayBlendNode::GetDebugName() const
 	{
 		static FString TwoWayBlendName("Two Way Blend");
@@ -252,6 +251,7 @@ namespace UE::UAF
 	{
 		return FUAFTwoWayBlendDesc::StaticStruct();
 	}
+#endif
 	
 	
 	void FUAFTwoWayBlendNode::GetChildTimelines(IUAFAnimNodeTimeline*& TimelineA, IUAFAnimNodeTimeline*& TimelineB)
@@ -282,8 +282,6 @@ namespace UE::UAF
 		bInitParamsSet = true;
 		InitParams = InInitParams;
 	}
-
-#endif
 
 	FUAFAnimNodePtr FUAFTwoWayBlendDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 	{
