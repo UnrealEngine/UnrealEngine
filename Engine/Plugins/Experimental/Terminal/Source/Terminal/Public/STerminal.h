@@ -12,6 +12,9 @@ class ITerminalSession;
 class SScrollBar;
 struct FTerminalColorScheme;
 
+/** Fired on the game thread after the terminal consumes a non-empty chunk of session output. */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnTerminalOutputReceived, int32 /* NumBytes */);
+
 /**
  * Native Slate terminal emulator widget.
  *
@@ -38,6 +41,15 @@ public:
 
 	/** Returns true once the terminal session has been created and is running. */
 	TERMINAL_API bool IsSessionRunning() const;
+
+	/** Broadcast on the game thread after each tick that consumed a non-empty output chunk from the session. */
+	FOnTerminalOutputReceived OnOutputReceived;
+
+	/** Engine time of the last non-empty output chunk, or 0.0 if none. */
+	double GetLastOutputTime() const { return LastOutputTime; }
+
+	/** Snapshot of every live STerminal (and subclass). Game thread only. Expired entries are pruned. */
+	TERMINAL_API static TArray<TSharedRef<STerminal>> GetAllInstances();
 
 	//~ Begin SWidget interface
 	TERMINAL_API virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;

@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
 					"InputCore",
 					"Json",
 					"JsonUtilities",
+					"MainFrame",
 					"Projects",
 					"Slate",
 					"SlateCore",

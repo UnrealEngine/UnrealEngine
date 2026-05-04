@@ -36,4 +36,12 @@ public:
 	/** Commands to execute automatically when a new terminal window is created. Each entry is sent as a separate command. */
 	UPROPERTY(Config, EditAnywhere, Category="Terminal")
 	TArray<FString> StartupCommands;
+
+	/** When true, prompt for confirmation if the editor is closed while a terminal session is producing output. */
+	UPROPERTY(Config, EditAnywhere, Category="Terminal|Activity")
+	bool bPreventCloseDuringActivity = true;
+
+	/** Seconds of silence after which a terminal is no longer considered active. Floor is 1.0s to stay above realistic tick jitter (frame hitches, GC pauses). */
+	UPROPERTY(Config, EditAnywhere, Category="Terminal|Activity", meta=(ClampMin=1.0, ClampMax=60.0, EditCondition="bPreventCloseDuringActivity"))
+	float ActivityTimeoutSeconds = 5.0f;
 };
