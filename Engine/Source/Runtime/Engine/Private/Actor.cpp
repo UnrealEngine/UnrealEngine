@@ -379,11 +379,8 @@ void FActorTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, 
 		}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		UE_AUTORTFM_OPEN
-		{
-			CachedDiagnosticContext = DiagnosticContext(true);
-			CachedDiagnosticMessage = DiagnosticMessage();
-		};
+		CachedDiagnosticContext = AutoRTFM::Open([&] { return DiagnosticContext(true); });
+		CachedDiagnosticMessage = AutoRTFM::Open([&] { return DiagnosticMessage(); });
 #endif
 	}
 }

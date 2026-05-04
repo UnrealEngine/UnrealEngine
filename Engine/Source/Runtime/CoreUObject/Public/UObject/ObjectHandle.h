@@ -686,6 +686,7 @@ namespace UE::CoreUObject::Private
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
 		FObjectHandle LocalHandle = Handle;
 		UObject* ResolvedObject = nullptr;
+		bool bUpdateHandle = !RemoteObject::IsPointerOnRemoteHeap(&Handle);
 		if (LocalHandle.ExtractHandleType() == ERemoteObjectHandleType::RemoteId)
 		{
 			ResolvedObject = UE::RemoteObject::Handle::ResolveObject(LocalHandle.ToStub());
@@ -701,11 +702,15 @@ namespace UE::CoreUObject::Private
 			{
 				ResolvedObject = UE::RemoteObject::Handle::ResolveObject(ResolvedObject);
 			}
+			else
+			{
+				bUpdateHandle = false;
+			}
 		}
 
 		// do not overwrite the internal handle if it is on the remote heap, it must
 		// always be stored as a RemoteId
-		if (!RemoteObject::IsPointerOnRemoteHeap(&Handle))
+		if (bUpdateHandle)
 		{
 			Handle = MakeObjectHandle(ResolvedObject);
 		}

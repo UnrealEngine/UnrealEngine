@@ -125,8 +125,12 @@ FNetDebugName const* GetReliabilityNetDebugName(bool bIsReliable)
 
 const FNetDebugName* CreatePersistentNetDebugName(const TCHAR* Name, uint32 NameLen)
 {
-	const FNetDebugName* DebugName;
-	FPersistentNetDebugNames::Get().CreatePersistentNetDebugName(Name, NameLen, DebugName);
+	const FNetDebugName* DebugName = nullptr;
+
+	UE_AUTORTFM_OPEN
+	{
+		FPersistentNetDebugNames::Get().CreatePersistentNetDebugName(Name, NameLen, DebugName);
+	};
 
 	return DebugName;
 }

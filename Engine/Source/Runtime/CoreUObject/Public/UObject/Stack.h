@@ -162,20 +162,23 @@ public:
 	virtual ~FFrame()
 	{
 #if DO_BLUEPRINT_GUARD
-		FBlueprintContextTracker& BlueprintExceptionTracker = FBlueprintContextTracker::Get();
-		if (BlueprintExceptionTracker.ScriptStack.Num())
+		if (!AutoRTFM::IsTransactional() || AutoRTFM::IsClosed())
 		{
-			BlueprintExceptionTracker.ScriptStack.Pop(EAllowShrinking::No);
-		}
+			FBlueprintContextTracker& BlueprintExceptionTracker = FBlueprintContextTracker::Get();
+			if (BlueprintExceptionTracker.ScriptStack.Num())
+			{
+				BlueprintExceptionTracker.ScriptStack.Pop(EAllowShrinking::No);
+			}
 
-		// ensure that GTopTrackingStackFrame is accurate
-		if (BlueprintExceptionTracker.ScriptStack.Num() == 0)
-		{
-			ensure(PreviousTrackingFrame == nullptr);
-		}
-		else
-		{
-			ensure(BlueprintExceptionTracker.ScriptStack.Last() == PreviousTrackingFrame);
+			// ensure that GTopTrackingStackFrame is accurate
+			if (BlueprintExceptionTracker.ScriptStack.Num() == 0)
+			{
+				ensure(PreviousTrackingFrame == nullptr);
+			}
+			else
+			{
+				ensure(BlueprintExceptionTracker.ScriptStack.Last() == PreviousTrackingFrame);
+			}
 		}
 #endif
 		PopThreadLocalTopStackFrame(PreviousTrackingFrame);
@@ -318,7 +321,10 @@ inline FFrame::FFrame( UObject* InObject, UFunction* InNode, void* InLocals, FFr
 #endif
 {
 #if DO_BLUEPRINT_GUARD
-	FBlueprintContextTracker::Get().ScriptStack.Push(this);
+	if (!AutoRTFM::IsTransactional() || AutoRTFM::IsClosed())
+	{
+		FBlueprintContextTracker::Get().ScriptStack.Push(this);
+	}
 #endif
 	PreviousTrackingFrame = PushThreadLocalTopStackFrame(this);
 	

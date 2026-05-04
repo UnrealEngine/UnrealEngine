@@ -676,7 +676,10 @@ public:
 					*RootObject->GetName(),
 					*RootOwnerServerId.ToString());
 
-				MultiServerCommitObjectsToReturn.Add(RootObject);
+				UE_AUTORTFM_OPEN
+				{
+					MultiServerCommitObjectsToReturn.Add(RootObject);
+				};
 
 				if (OutMultiServerCommitRemoteServers.Find(RootOwnerServerId) == INDEX_NONE)
 				{

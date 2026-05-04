@@ -634,6 +634,9 @@ public:
 	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
 	using IntrusiveUnsetOptionalStateType = FName;
 
+	// FName can be returned from AutoRTFM::Open() via a copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
+
 #if UE_FNAME_OUTLINE_NUMBER
 	[[nodiscard]] CORE_API FNameEntryId GetComparisonIndex() const;
 	[[nodiscard]] CORE_API FNameEntryId GetDisplayIndex() const;

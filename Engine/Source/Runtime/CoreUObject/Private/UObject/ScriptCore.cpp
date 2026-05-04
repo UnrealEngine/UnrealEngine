@@ -119,7 +119,10 @@ static FORCEINLINE void CheckRunaway()
 
 COREUOBJECT_API void GInitRunaway() 
 {
-	FBlueprintContextTracker::Get().ResetRunaway();
+	if (!AutoRTFM::IsTransactional() || AutoRTFM::IsClosed())
+	{
+		FBlueprintContextTracker::Get().ResetRunaway();
+	}
 }
 
 #else
@@ -230,7 +233,10 @@ void FBlueprintCoreDelegates::ThrowScriptException(const UObject* ActiveObject, 
 		break;
 #if WITH_EDITOR && DO_BLUEPRINT_GUARD
 	case EBlueprintExceptionType::AccessViolation:
-		bShouldLogWarning = FBlueprintContextTracker::Get().RecordAccessViolation(ActiveObject);
+		if (!AutoRTFM::IsTransactional() || AutoRTFM::IsClosed())
+		{
+			bShouldLogWarning = FBlueprintContextTracker::Get().RecordAccessViolation(ActiveObject);
+		}
 		break;
 #endif // WITH_EDITOR && DO_BLUEPRINT_GUARD
 	default:
@@ -621,13 +627,19 @@ void FFrame::InitPrintScriptCallstack()
 COREUOBJECT_API FFrame* FFrame::PushThreadLocalTopStackFrame(FFrame* NewTopStackFrame)
 {
 	FFrame* Result = GTopTrackingStackFrame;
-	GTopTrackingStackFrame = NewTopStackFrame;
+	if (!AutoRTFM::IsTransactional() || AutoRTFM::IsClosed())
+	{
+		GTopTrackingStackFrame = NewTopStackFrame;
+	}
 	return Result;
 }
 
 COREUOBJECT_API void FFrame::PopThreadLocalTopStackFrame(FFrame* NewTopStackFrame)
 {
-	GTopTrackingStackFrame = NewTopStackFrame;
+	if (!AutoRTFM::IsTransactional() || AutoRTFM::IsClosed())
+	{
+		GTopTrackingStackFrame = NewTopStackFrame;
+	}
 }
 
 COREUOBJECT_API FFrame* FFrame::GetThreadLocalTopStackFrame()
@@ -2078,11 +2090,14 @@ void UObject::ProcessEvent( UFunction* Function, void* Parms )
 
 #if DO_BLUEPRINT_GUARD
 	FBlueprintContextTracker& BlueprintContextTracker = FBlueprintContextTracker::Get();
-	const int32 ProcessEventDepth = BlueprintContextTracker.GetScriptEntryTag();
-	BlueprintContextTracker.EnterScriptContext(this, Function);
+	
+	if (!AutoRTFM::IsTransactional() || AutoRTFM::IsClosed())
+	{
+		BlueprintContextTracker.EnterScriptContext(this, Function);
 
-	// Only start stat if this is the top level context
-	CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_BlueprintTime, IsInGameThread() && BlueprintContextTracker.GetScriptEntryTag() == 1);
+		// Only start stat if this is the top level context
+		CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_BlueprintTime, IsInGameThread() && BlueprintContextTracker.GetScriptEntryTag() == 1);
+	}
 #endif
 
 #if UE_BLUEPRINT_EVENTGRAPH_FASTCALLS
@@ -2207,7 +2222,10 @@ void UObject::ProcessEvent( UFunction* Function, void* Parms )
 	}
 
 #if DO_BLUEPRINT_GUARD
-	BlueprintContextTracker.ExitScriptContext();
+	if (!AutoRTFM::IsTransactional() || AutoRTFM::IsClosed())
+	{
+		BlueprintContextTracker.ExitScriptContext();
+	}
 #endif
 }
 
