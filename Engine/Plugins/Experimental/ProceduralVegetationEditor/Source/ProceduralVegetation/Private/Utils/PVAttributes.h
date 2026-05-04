@@ -430,6 +430,7 @@ PV_DEFINE_ATTRIBUTE(PointPlantGradient, float, AttributeNames::PlantGradientStr,
 PV_DEFINE_ATTRIBUTE(PointBudNumber, int32, AttributeNames::BudNumberStr, GroupNames::PointGroupStr);
 PV_DEFINE_ATTRIBUTE(PointNjordPixelIndex, float, AttributeNames::NjordPixelIndexStr, GroupNames::PointGroupStr);
 PV_DEFINE_ATTRIBUTE(PointSeedPScale, float, AttributeNames::SeedPScaleStr, GroupNames::PointGroupStr);
+PV_DEFINE_ATTRIBUTE(PointSeedPScaleRatio, float, AttributeNames::SeedPScaleRatioStr, GroupNames::PointGroupStr);
 
 template<typename TFloatType>
 struct TBudLightDetectedView

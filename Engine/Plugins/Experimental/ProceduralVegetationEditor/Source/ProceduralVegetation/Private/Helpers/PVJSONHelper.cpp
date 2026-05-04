@@ -562,6 +562,16 @@ namespace PV::JSON
 			PV::FBranchHierarchyNumberAttribute::AddAttribute(Collection);
 			PV::AttributesHelper::ComputeBranchHierarchyNumbers(Collection);
 		}
+
+		if (!PV::FPointSeedPScaleAttribute::HasAttribute(Collection))
+		{
+			PV::FPointSeedPScaleAttribute::AddAttribute(Collection, 1.f);
+		}
+
+		if (!PV::FPointSeedPScaleRatioAttribute::HasAttribute(Collection))
+		{
+			PV::FPointSeedPScaleRatioAttribute::AddAttribute(Collection, 1.f);
+		}
 	}
 
 	bool LoadGrowthDataJsonToCollection(FManagedArrayCollection& Collection, const FString& FilePath, FString& OutErrorMessage)

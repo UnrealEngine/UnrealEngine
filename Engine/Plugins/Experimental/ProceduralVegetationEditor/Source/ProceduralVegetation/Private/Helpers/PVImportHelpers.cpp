@@ -983,6 +983,8 @@ void PV::ImportHelper::CreateEmptyGrowthData(FManagedArrayCollection& OutCollect
 	FPointBudNumberAttribute::AddAttribute(OutCollection, 0);
 	FBudLightDetectedAttribute::AddAttribute(OutCollection);
 	FBudDevelopmentAttribute::AddAttribute(OutCollection);
+	FPointSeedPScaleAttribute::AddAttribute(OutCollection, 1.f);
+	FPointSeedPScaleRatioAttribute::AddAttribute(OutCollection, 1.f);
 
 	// BranchGroup
 	OutCollection.AddGroup(PV::GroupNames::BranchGroup);
