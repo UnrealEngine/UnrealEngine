@@ -2331,11 +2331,6 @@ void UMaterialExpressionCurveAtlasRowParameter::Build(MIR::FEmitter& Em)
 	Em.Output(5, Sample);
 }
 
-static MIR::FValueRef BuildVirtualTextureWorldToUV(MIR::FEmitter& Em, MIR::FValueRef WorldPositionValue, MIR::FValueRef P0, MIR::FValueRef P1, MIR::FValueRef P2)
-{
-	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float2, TEXT("VirtualTextureWorldToUV($0, $1, $2, $3)") }, WorldPositionValue, P0, P1, P2);
-}
-
 static MIR::FValueRef EmitFloatArrayToConstant(MIR::FEmitter& Em, TArrayView<float> InConstants)
 {
 	switch (InConstants.Num())
@@ -2617,11 +2612,12 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 
 		if (ensure(WorldPositionValue))
 		{
-			MIR::FValueRef P0 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform0];
-			MIR::FValueRef P1 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1];
-			MIR::FValueRef P2 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2];
-
-			CoordinateValue = BuildVirtualTextureWorldToUV(Em, WorldPositionValue, P0, P1, P2);
+			const MIR::FValueRef O = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform0];
+			const MIR::FValueRef U = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1];
+			const MIR::FValueRef V = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2];
+			const MIR::FValueRef P = Em.Subtract(WorldPositionValue, O);
+			
+			CoordinateValue = Em.Vector2(Em.Dot(P, U), Em.Dot(P, V));
 		}
 	}
 
@@ -2643,11 +2639,6 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 	}
 	else if (MipValueMode == RVTMVM_DerivativeUV || MipValueMode == RVTMVM_DerivativeWorld)
 	{
-		if (DDX.GetTracedInput().Expression == nullptr || DDY.GetTracedInput().Expression == nullptr)
-		{
-			Em.Error(TEXT("Derivative MipValueMode requires connected DDX and DDY pins."));
-		}
-
 		TextureMipLevelMode = TMVM_Derivative;
 		MIR::FValueRef Ddx = Em.Input(&DDX);
 		MIR::FValueRef Ddy = Em.Input(&DDY);
@@ -2667,24 +2658,6 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 			MIR::FValueRef VDdy = Em.Dot(Ddy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
 			MipValue1Value = Em.Vector2(UDdy, VDdy);
 		}
-	}
-	else if (MipValueMode == RVTMVM_RecalculateDerivatives)
-	{
-		// Calculate derivatives from world position.
-		// This is legacy/hidden, and is better implemented in the material graph using RVTMVM_DerivativeWorld.
-		TextureMipLevelMode = TMVM_Derivative;
-
-		MIR::FValueRef WorldPos = EmitWorldPosition(Em, WPT_CameraRelative);
-		MIR::FValueRef WorldDdx = Em.PartialDerivative(WorldPos, MIR::EDerivativeAxis::X);
-		MIR::FValueRef WorldDdy = Em.PartialDerivative(WorldPos, MIR::EDerivativeAxis::Y);
-
-		MIR::FValueRef UDdx = Em.Dot(WorldDdx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1]);
-		MIR::FValueRef VDdx = Em.Dot(WorldDdx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
-		MipValue0Value = Em.Vector2(UDdx, VDdx);
-
-		MIR::FValueRef UDdy = Em.Dot(WorldDdy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1]);
-		MIR::FValueRef VDdy = Em.Dot(WorldDdy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
-		MipValue1Value = Em.Vector2(UDdy, VDdy);
 	}
 
 	// We can support disabling feedback for MipLevel mode.

@@ -1660,8 +1660,8 @@ struct FEntryPointCodeGen
 
 		Printer << ListSeparator << TEXTVIEW("Parameters.SvPosition.xy");
 
-		// Lower final arguments for VT feedback
-		if (VTPageTableRead->bEnableFeedback && CurrentStage == MIR::EStage::Stage_Pixel)
+		// Lower final arguments for VT feedback.
+		if (VTPageTableRead->bEnableFeedback && (CurrentStage == MIR::EStage::Stage_Pixel || CurrentStage == MIR::EStage::Stage_Compute))
 		{
 			Printer	<< ListSeparator << TEXTVIEW("Parameters.VirtualTextureFeedback");
 		}

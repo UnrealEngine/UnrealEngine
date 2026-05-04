@@ -4230,9 +4230,12 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 
 	if (IsVirtualSamplerType(SamplerType))
 	{
-		PrototypePixel.VTPageTable   = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypePixel.TexCoord);
-		PrototypeCompute.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypeCompute.TexCoord, PrototypeCompute.TexCoordDdx, PrototypeCompute.TexCoordDdy);
-		PrototypeVertex.VTPageTable  = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypeVertex.TexCoord);
+		const ETextureMipValueMode PixelMipMode = bAutomaticViewMipBias ? TMVM_MipBias : TMVM_None;
+		const ETextureMipValueMode ComputeMipMode = bHasAnalyticDerivatives ? TMVM_Derivative : PixelMipMode;
+
+		PrototypeVertex.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypeVertex.TexCoord, {}, {}, TMVM_MipLevel, PrototypeVertex.MipValue);
+		PrototypePixel.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypePixel.TexCoord, {}, {}, PixelMipMode, PrototypePixel.MipValue);
+		PrototypeCompute.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypeCompute.TexCoord, PrototypeCompute.TexCoordDdx, PrototypeCompute.TexCoordDdy, ComputeMipMode, PrototypeCompute.MipValue);
 	}
 
 	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(PrototypePixel.Type);
@@ -4329,15 +4332,18 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 	{
 		const FValueRef Exp2MipBias = Operator(UO_Exponential2, MipBias);
 		PrototypeCompute.Mode = ETextureReadMode::Derivatives;
+		PrototypeCompute.MipValue = {}; // bias is baked into the scaled derivatives below
 		PrototypeCompute.TexCoordDdx = Operator(BO_Multiply, AnalyticalDdx, Exp2MipBias);
 		PrototypeCompute.TexCoordDdy = Operator(BO_Multiply, AnalyticalDdy, Exp2MipBias);
 	}
-	// else: PrototypeCompute keeps Mode=MipBias from the PrototypePixel copy.
+	// else: PrototypeCompute keeps Mode=MipBias and MipValue from the PrototypePixel copy.
 
 	if (IsVirtualSamplerType(SamplerType))
 	{
-		PrototypePixel.VTPageTable   = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypePixel.TexCoord, {}, {}, TMVM_MipBias, PrototypePixel.MipValue);
-		PrototypeCompute.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypeCompute.TexCoord, PrototypeCompute.TexCoordDdx, PrototypeCompute.TexCoordDdy, TMVM_MipBias, PrototypeCompute.MipValue);
+		const ETextureMipValueMode ComputeMipMode = bHasAnalyticDerivatives ? TMVM_Derivative : TMVM_MipBias;
+
+		PrototypePixel.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypePixel.TexCoord, {}, {}, TMVM_MipBias, PrototypePixel.MipValue);
+		PrototypeCompute.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypeCompute.TexCoord, PrototypeCompute.TexCoordDdx, PrototypeCompute.TexCoordDdy, ComputeMipMode, PrototypeCompute.MipValue);
 	}
 
 	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(PrototypePixel.Type);
@@ -4390,7 +4396,12 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 		Prototype.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, Prototype.TexCoord, Prototype.TexCoordDdx, Prototype.TexCoordDdy, TMVM_Derivative);
 	}
 
-	return EmitPrototype(*this, Prototype);
+	FValueRef SampledValue = EmitPrototype(*this, Prototype);
+	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(Prototype.Type);
+	StageSwitch.Args[Stage_Vertex] = AnalysisError(Prototype.Type, TEXTVIEW("TextureSampleGrad is not supported in the vertex shader"));
+	StageSwitch.Args[Stage_Pixel] = SampledValue;
+	StageSwitch.Args[Stage_Compute] = SampledValue;
+	return EmitPrototype(*this, StageSwitch);
 }
 
 FValueRef FEmitter::PartialDerivative(FValueRef Value, EDerivativeAxis Axis)
