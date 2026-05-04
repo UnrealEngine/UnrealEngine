@@ -59,31 +59,33 @@ static FStringView GetMarkupExtension(EMarkupFormat MarkupFormat)
 
 static FString GetSavePackageFilename(UPackage* Package, const TCHAR* SubDir=TEXT("PlainProps"))
 {
-	FString PackageName = Package->GetName();
-	check(PackageName.Len() > 0);
-
-	FStringView MountView(PackageName);
-	if (MountView[0] == '/')
-	{
-		MountView.RightChopInline(1);
-	}
-
-	FStringView PathView;
-	if (int32 SplitIndex; MountView.FindChar('/', SplitIndex))
-	{
-		PathView = MountView.Mid(SplitIndex + 1);
-		MountView = MountView.Left(SplitIndex);
-	}
-	check(!PathView.IsEmpty());
-
-	if (MountView == TEXT("Game"))
-	{
-		MountView = FApp::GetProjectName();
-	}
+	static FString EngineDir = FPaths::ConvertRelativePathToFull(FPaths::EngineDir());
+	static FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
 
 	const FString& Extension =
-		Package->ContainsMap() ?  FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
-	return FPaths::Combine(*FPaths::ProjectSavedDir(), SubDir, MountView, TEXT("Content"), PathView) + Extension;
+		Package->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
+
+	FString LocalFilename;
+	bool bHasFilename = FPackageName::TryConvertLongPackageNameToFilename(Package->GetName(), LocalFilename, Extension);
+	check(bHasFilename);
+	LocalFilename = FPaths::ConvertRelativePathToFull(MoveTemp(LocalFilename));
+
+	FString RelativePath;
+	if (LocalFilename.StartsWith(EngineDir, ESearchCase::IgnoreCase))
+	{
+		RelativePath = TEXT("Engine/") + LocalFilename.Mid(EngineDir.Len());
+	}
+	else if (LocalFilename.StartsWith(ProjectDir, ESearchCase::IgnoreCase))
+	{
+		RelativePath = FApp::GetProjectName() + FString(TEXT("/")) + LocalFilename.Mid(ProjectDir.Len());
+	}
+	else
+	{
+		checkNoEntry();
+		return {};
+	}
+
+	return FPaths::Combine(*FPaths::ProjectSavedDir(), SubDir, RelativePath);
 }
 
 static void SetLoadedPath(UPackage* Package, FStringView SavePackageFilename)
