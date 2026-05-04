@@ -65,7 +65,7 @@ FWriteBuffer* TWriteBufferQueue<BufferSize>::AllocBuffer()
 	constexpr uint16 UsableBufferSize = BufferSize - sizeof(FWriteBuffer);
 	static_assert(PLATFORM_CACHE_LINE_SIZE % alignof(FWriteBuffer) == 0);
 	static_assert(UsableBufferSize % alignof(FWriteBuffer) == 0);
-	static_assert(UsableBufferSize <= UINT16_MAX);
+	static_assert(UsableBufferSize <= MAX_uint16);
 
 	uint8* AllocBase = (uint8*) Writer_MemoryAllocate(BufferSize, PLATFORM_CACHE_LINE_SIZE);
 
