@@ -208,6 +208,9 @@ namespace Audio
 
 		/** Refresh the data in the cache */
 		virtual void Refresh() = 0;
+
+		/** Mark a device inactive after a caller observed it unreachable at the OS level. */
+		virtual void InvalidateDevice(FName InDeviceId) = 0;
 	};
 
 	/** Defines parameters needed for opening a new audio stream to device. */

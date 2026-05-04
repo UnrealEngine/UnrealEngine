@@ -76,8 +76,10 @@ struct FWindowsMMDeviceCache : IAudioMixerDeviceChangedListener, IAudioPlatformD
 
 	UE_API bool EnumerateHardwareTopology(const TComPtr<IMMDevice>& InDevice, FCacheEntry& OutInfo);
 
+	UE_DEPRECATED(5.8, "EnumerateEndpoints is no longer publicly callable; use Refresh() to rebuild the cache atomically.")
 	UE_API void EnumerateEndpoints();
 
+	UE_DEPRECATED(5.8, "EnumerateDefaults is no longer publicly callable; use Refresh() to rebuild the cache atomically.")
 	UE_API void EnumerateDefaults();
 
 	UE_API void OnDefaultCaptureDeviceChanged(const EAudioDeviceRole InAudioDeviceRole, const FString& DeviceId) override;
@@ -109,7 +111,9 @@ struct FWindowsMMDeviceCache : IAudioMixerDeviceChangedListener, IAudioPlatformD
 	UE_API virtual TArray<FAudioPlatformDeviceInfo> SynthesizeAggregateDeviceList(const EDeviceEndpointType InType) const;
 
 	UE_API virtual void Refresh() override;
-	
+
+	UE_API virtual void InvalidateDevice(FName InDeviceId) override;
+
 	UE_API virtual FName GetDefaultOutputDevice(EAudioDeviceRole InRole) const override;
 
 	UE_API FName GetDefaultOutputDevice_NoLock() const;
@@ -121,8 +125,14 @@ struct FWindowsMMDeviceCache : IAudioMixerDeviceChangedListener, IAudioPlatformD
 	UE_API bool IsAggregateDeviceSupportEnabled() const;
 
 	static UE_API FString ExtractAggregateDeviceName(const FString& InName);
-
+ 
 private:
+	/** Re-enumerates all endpoints into the cache. Caller MUST hold CacheMutationLock for write. */
+	UE_API void EnumerateEndpoints_NoLock();
+
+	/** Re-reads default render/capture device IDs. Caller MUST hold CacheMutationLock for write. */
+	UE_API void EnumerateDefaults_NoLock();
+
 	struct FCacheKeyFuncs : BaseKeyFuncs<FWindowsMMDeviceCache::FCacheEntry, FName>
 	{
 		static KeyInitType GetSetKey(ElementInitType Element)

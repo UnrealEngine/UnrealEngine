@@ -129,7 +129,7 @@ namespace Audio
 		/** Device swap context which holds necessary data required to perform a device wap. */
 		TUniquePtr<FWasapiDeviceSwapContext> DeviceSwapContext;
 		
-		/** Fetches an IMMDevice with the given ID. */
+		/** Fetches an IMMDevice with the given ID. May invalidate or refresh the device info cache when the OS reports the ID unresolvable . */
 		TComPtr<IMMDevice> GetMMDevice(const FString& InDeviceID) const;
 
 		/** Extracts the hardware device name from a logical device name. The OS
