@@ -24,7 +24,15 @@
 
 #define LOCTEXT_NAMESPACE "PVGrowerSettingsCustomization"
 
-FString FPVGrowerSettingsCustomization::ActiveSection(TEXT("All"));
+namespace
+{
+	static const FString SectionAll    (TEXT("All"));
+	static const FString SectionPreset (TEXT("Preset"));
+	static const FString SectionBasic  (TEXT("Basic"));
+}
+
+// TODO(Nain): verify "All" is the right default now that "Basic" is never a valid button.
+FString FPVGrowerSettingsCustomization::ActiveSection(SectionAll);
 
 namespace
 {
@@ -123,7 +131,7 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 	// For UPVGrowerSettings the root children are the members of the GrowerParams struct.
 	// For UPVGrowerBaseSettings and its derived classes (Phyllotaxy, Branching, etc.)
 	// there is no GrowerParams wrapper, so we iterate the class's own editable properties
-	// directly (ExcludeSuper — base-class concerns like Preset are handled separately).
+	// directly (ExcludeSuper — only the leaf class's own properties are relevant here).
 	// Both cases are then handled identically by the two passes below.
 
 	TArray<TSharedPtr<IPropertyHandle>> RootChildren;
@@ -144,8 +152,6 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 		else
 		{
 			// UPVGrowerBaseSettings path: iterate the class's own editable properties.
-			// ExcludeSuper is intentional — Preset and PickFrom from UPVGrowerBaseSettings
-			// are handled by the dedicated Preset section below.
 			TArray<TWeakObjectPtr<UObject>> TempObjects;
 			DetailBuilder.GetObjectsBeingCustomized(TempObjects);
 			if (TempObjects.IsValidIndex(0) && TempObjects[0].IsValid())
@@ -218,7 +224,7 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 		// Basic and Preset properties are handled elsewhere — no toggle button for them.
 		// Properties marked InnerCategoryToggle get one toggle per inner category
 		// instead of a single top-level toggle for the whole struct.
-		if (TopLevel != TEXT("Basic") && TopLevel != TEXT("Preset"))
+		if (TopLevel != SectionBasic && TopLevel != SectionPreset)
 		{
 			if (bUseInnerCategoryGrouping && Prop->HasMetaData(TEXT("InnerCategoryToggle")))
 			{
@@ -288,19 +294,22 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 	}
 
 	// Preset: hide it from auto-layout and add it explicitly in the Preset section.
-	// Using FName("Preset") works for both UPVGrowerSettings and UPVGrowerBaseSettings.
-	TSharedRef<IPropertyHandle> PresetHandle =
-		DetailBuilder.GetProperty(FName("Preset"));
+	// Returns an invalid handle for UPVGrowerBaseSettings derived nodes (Preset was removed).
+	TSharedRef<IPropertyHandle> PresetHandle =DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UPVGrowerSettings, Preset));
+	
 	DetailBuilder.HideCategory(TEXT("Preset"));
+	
 	if (PresetHandle->IsValidHandle())
 	{
 		DetailBuilder.HideProperty(PresetHandle);
 	}
 
 	// Ensure ActiveSection is still valid after a potential schema change.
-	if (ActiveSection != TEXT("All") && ActiveSection != TEXT("Preset") && !DiscoveredSections.Contains(ActiveSection))
+	const bool bHasPreset = PresetHandle->IsValidHandle();
+	
+	if (ActiveSection != SectionAll && !(bHasPreset && ActiveSection == SectionPreset) && !DiscoveredSections.Contains(ActiveSection))
 	{
-		ActiveSection = TEXT("All");
+		ActiveSection = SectionAll;
 	}
 
 	// ---- Settings category: button bar + section content ----
@@ -308,21 +317,12 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 	IDetailCategoryBuilder& SettingsCategory =
 		DetailBuilder.EditCategory(TEXT("Settings"), FText::GetEmpty(), ECategoryPriority::Important);
 
-	// Scroll anchor: zero-height widget added first so that on its initial paint
-	// pass (fired after the panel is fully inserted into the Slate tree) it can
-	// walk up to SDetailTree and call ScrollToTop().  This fixes the bug where
-	// switching nodes leaves the details panel scrolled to the position of the
-	// previously selected node — CustomizeDetails is called before the widget
-	// tree is ready, so a direct ScrollToTop() call here would have no parent
-	// chain to traverse.
-	SettingsCategory.AddCustomRow(FText::GetEmpty())
-	.WholeRowContent()
-	[
-		SNew(SPVScrollAnchor)
-	];
-
 	// Build toggle button bar from the discovered sections.
-	// "Preset" is prepended as it is a fixed concern for all grower settings nodes.
+	// An SPVScrollAnchor is overlaid inside the same row (zero height, no visual impact).
+	// On its first paint pass it walks up to SDetailTree and calls ScrollToTop(), fixing
+	// the bug where switching nodes leaves the panel scrolled to the previous position —
+	// CustomizeDetails runs before the widget tree is ready, so a direct call here would
+	// have no parent chain to traverse.
 	TSharedRef<SWrapBox> ButtonBar = SNew(SWrapBox).UseAllottedSize(true);
 
 	TWeakPtr<SWidget> WeakButtonBar = ButtonBar;
@@ -358,17 +358,22 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 		];
 	};
 
-	AddSectionButton(TEXT("All"),    LOCTEXT("All",    "All"));
+	AddSectionButton(SectionAll, LOCTEXT("All", "All"));
+	if (bHasPreset)
+	{
+		AddSectionButton(SectionPreset, LOCTEXT("Preset", "Preset"));
+	}
 	for (const FString& Section : DiscoveredSections)
 	{
 		AddSectionButton(Section, FText::FromString(GetSectionLabel(Section)));
 	}
-	AddSectionButton(TEXT("Preset"), LOCTEXT("Preset", "Preset"));
 
 	SettingsCategory.AddCustomRow(FText::GetEmpty())
 	.WholeRowContent()
 	[
-		ButtonBar
+		SNew(SOverlay)
+		+ SOverlay::Slot()[ SNew(SPVScrollAnchor) ]
+		+ SOverlay::Slot()[ ButtonBar ]
 	];
 
 	// ---- Section content ----
@@ -398,7 +403,7 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 		const FString TopLevel = GetTopLevelCategory(Category);
 
 		// Basic properties are always shown regardless of the active section.
-		if (TopLevel == TEXT("Basic"))
+		if (TopLevel == SectionBasic)
 		{
 			SettingsCategory.AddProperty(ChildHandle.ToSharedRef())
 				.ShouldAutoExpand(true);
@@ -406,14 +411,14 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 		}
 
 		// Preset properties are shown via the dedicated Preset section above.
-		if (TopLevel == TEXT("Preset"))
+		if (TopLevel == SectionPreset)
 		{
 			continue;
 		}
 
 		auto VisAttr = MakeAttributeLambda([TopLevel]() -> EVisibility
 		{
-			return (TopLevel == ActiveSection || ActiveSection == TEXT("All"))
+			return (TopLevel == ActiveSection || ActiveSection == SectionAll)
 				? EVisibility::Visible : EVisibility::Collapsed;
 		});
 
@@ -486,7 +491,7 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 				TAttribute<EVisibility> GroupVisAttr = bInnerCategoryToggle
 					? MakeAttributeLambda([InnerCat]() -> EVisibility
 					  {
-						  return (InnerCat == ActiveSection || ActiveSection == TEXT("All"))
+						  return (InnerCat == ActiveSection || ActiveSection == SectionAll)
 							  ? EVisibility::Visible : EVisibility::Collapsed;
 					  })
 					: VisAttr;
@@ -543,10 +548,11 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 
 	// ---- Preset section content ----
 
+	if (bHasPreset)
 	{
 		auto PresetVis = MakeAttributeLambda([]() -> EVisibility
 		{
-			return (ActiveSection == TEXT("Preset") || ActiveSection == TEXT("All"))
+			return (ActiveSection == SectionPreset || ActiveSection == SectionAll)
 				? EVisibility::Visible : EVisibility::Collapsed;
 		});
 

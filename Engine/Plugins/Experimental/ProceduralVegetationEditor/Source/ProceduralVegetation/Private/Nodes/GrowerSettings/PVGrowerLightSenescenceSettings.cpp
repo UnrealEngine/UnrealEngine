@@ -3,7 +3,6 @@
 #include "PVGrowerLightSenescenceSettings.h"
 #include "DataTypes/PVGrowthData.h"
 #include "Data/PCGBasePointData.h"
-#include "DataAssets/ProceduralVegetationGrowerPreset.h"
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Implementations/PVGrower.h"
@@ -16,14 +15,6 @@ FText UPVGrowerLightSenescenceSettings::GetDefaultNodeTitle() const
 	return LOCTEXT("NodeTitle", "Grower Light Senescence Settings"); 
 }
 #endif
-
-void UPVGrowerLightSenescenceSettings::OnPresetChanged()
-{
-	if (Preset)
-	{
-		Params = Preset->GrowthParams.LightSenescence;
-	}
-}
 
 FPCGDataTypeIdentifier UPVGrowerLightSenescenceSettings::GetOutputPinTypeIdentifier() const
 {

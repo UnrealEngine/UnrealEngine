@@ -3,7 +3,6 @@
 #include "PVGrowerBifurcationSettings.h"
 #include "DataTypes/PVGrowthData.h"
 #include "Data/PCGBasePointData.h"
-#include "DataAssets/ProceduralVegetationGrowerPreset.h"
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Implementations/PVGrower.h"
@@ -30,21 +29,6 @@ FPCGDataTypeIdentifier UPVGrowerBifurcationSettings::GetOutputPinTypeIdentifier(
 FPCGElementPtr UPVGrowerBifurcationSettings::CreateElement() const
 {
 	return MakeShared<FPVGrowerBifurcationElement>();
-}
-
-void UPVGrowerBifurcationSettings::OnPresetChanged()
-{
-	if (Preset)
-	{
-		if (PickFrom == EPVPresetTarget::Trunk)
-		{
-			Preset->GrowthParams.GetBifurcation(ParamsWithTargets.Params, 1);
-		}
-		else if (PickFrom == EPVPresetTarget::Branch)
-		{
-			Preset->GrowthParams.GetBifurcation(ParamsWithTargets.Params, 2);
-		}
-	}
 }
 
 bool FPVGrowerBifurcationElement::ExecuteInternal(FPCGContext* InContext) const

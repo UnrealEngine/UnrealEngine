@@ -3,7 +3,6 @@
 #include "PVGrowerPhyllotaxySettings.h"
 #include "DataTypes/PVGrowthData.h"
 #include "Data/PCGBasePointData.h"
-#include "DataAssets/ProceduralVegetationGrowerPreset.h"
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Implementations/PVGrower.h"
@@ -30,21 +29,6 @@ FPCGDataTypeIdentifier UPVGrowerPhyllotaxySettings::GetOutputPinTypeIdentifier()
 FPCGElementPtr UPVGrowerPhyllotaxySettings::CreateElement() const
 {
 	return MakeShared<FPVGrowerPhyllotaxyElement>();
-}
-
-void UPVGrowerPhyllotaxySettings::OnPresetChanged()
-{
-	if (Preset)
-	{
-		if (PickFrom == EPVPresetTarget::Trunk)
-		{
-			Preset->GrowthParams.GetPhyllotaxy(ParamsWithTargets.Params, 1);
-		}
-		else if (PickFrom == EPVPresetTarget::Branch)
-		{
-			Preset->GrowthParams.GetPhyllotaxy(ParamsWithTargets.Params, 2);
-		}
-	}
 }
 
 bool FPVGrowerPhyllotaxyElement::ExecuteInternal(FPCGContext* InContext) const
