@@ -21,6 +21,7 @@ namespace UnrealBuildTool.Rules
 					"AssetTools",
 					"ClassViewer",
 					"CommonMenuExtensions",
+					"ContentBrowser",
 					"Core",
 					"CoreUObject",
 					"EditorFramework",

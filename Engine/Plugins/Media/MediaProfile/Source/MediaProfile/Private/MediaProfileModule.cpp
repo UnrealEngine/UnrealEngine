@@ -4,15 +4,12 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/Engine.h"
-#include "MediaAssets/ProxyMediaOutput.h"
 #include "MediaAssets/ProxyMediaSource.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Profile/MediaProfile.h"
-#include "Profile/MediaProfilePlaybackManager.h"
 #include "Profile/MediaProfileSettings.h"
 
 #if WITH_EDITOR
@@ -22,6 +19,8 @@
 #define LOCTEXT_NAMESPACE "FMediaProfileModule"
 
 DEFINE_LOG_CATEGORY(LogMediaProfile);
+
+const FName IMediaProfileModule::LegacyPackageName(TEXT("/Script/MediaFrameworkUtilities"));
 
 static TAutoConsoleVariable<FString> CVarMediaUtilsStartupProfile(
 	TEXT("MediaUtils.StartupProfile"),
@@ -85,8 +84,6 @@ static FAutoConsoleCommand MediaProfileClearCmd(
 
 namespace UE::MediaProfile::Private
 {
-	const FName LegacyPackageName = "/Script/MediaFrameworkUtilities";
-
 	/**
 	 * Copy every key under OldSectionName into the section whose name matches the current class
 	 * path in the in-memory merged config. UObject::LoadConfig only reads GetPathName()'s section
@@ -119,42 +116,10 @@ namespace UE::MediaProfile::Private
 			GConfig->AddUniqueToSection(*NewSectionName, It.Key(), It.Value().GetSavedValue(), ConfigFilename);
 		}
 	}
-	
-	/**
-	 * Finds all assets of the specifed class that have been saved under the specified legacy package name and force loads the asset to invoke
-	 * and class redirects defined in ini files to run
-	 */
-	void FixupAssets(const UClass* InClass, const FName& InOldPackageName)
-	{
-		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
-
-		// Find all assets of the specified class that are still saved under the legacy package
-		FARFilter Filter;
-		Filter.ClassPaths.Add(FTopLevelAssetPath(InOldPackageName, InClass->GetFName()));
-		Filter.bRecursiveClasses = true;
-
-		TArray<FAssetData> AssetList;
-		AssetRegistry.GetAssets(Filter, AssetList);
-
-		if (AssetList.Num() > 0)
-		{
-			// For all found assets, force the asset to be loaded. This causes the engine to invoke any class redirects specified in the ini files.
-			// Packages will be marked as dirty to ensure the editor notifies the user that an asset must be resaved
-			for (const FAssetData& Asset : AssetList)
-			{
-				if (UObject* LoadedAsset = Asset.GetAsset())
-				{
-					LoadedAsset->MarkPackageDirty();
-				}
-			}
-		}
-	}
 }
 
 void FMediaProfileModule::StartupModule()
 {	
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FMediaProfileModule::FixupRedirectedAssets);
-
 	RegisterSettings();
 	ApplyStartupMediaProfile();
 }
@@ -163,8 +128,6 @@ void FMediaProfileModule::ShutdownModule()
 {
 	UnregisterSettings();
 	RemoveStartupMediaProfile();
-	
-	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 }
 
 void FMediaProfileModule::RegisterSettings()
@@ -287,22 +250,7 @@ void FMediaProfileModule::FixupRedirectedConfigs()
 
 	for (const UClass* Class : ConfigClassesToRedirect)
 	{
-		UE::MediaProfile::Private::FixupConfig(Class, UE::MediaProfile::Private::LegacyPackageName);
-	}
-}
-
-void FMediaProfileModule::FixupRedirectedAssets()
-{
-	static const TArray<UClass*> AssetClassesToRedirect = 
-	{
-		UMediaProfile::StaticClass(),
-		UProxyMediaSource::StaticClass(),
-		UProxyMediaOutput::StaticClass()
-	};
-
-	for (const UClass* Class : AssetClassesToRedirect)
-	{
-		UE::MediaProfile::Private::FixupAssets(Class, UE::MediaProfile::Private::LegacyPackageName);
+		UE::MediaProfile::Private::FixupConfig(Class, IMediaProfileModule::LegacyPackageName);
 	}
 }
 

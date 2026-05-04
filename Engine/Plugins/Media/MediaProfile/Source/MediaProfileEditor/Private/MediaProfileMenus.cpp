@@ -3,8 +3,11 @@
 #include "MediaProfileEditor/Public/MediaProfileMenus.h"
 
 #include "AssetToolsModule.h"
+#include "ContentBrowserModule.h"
 #include "Editor.h"
 #include "IMediaProfileEditorModule.h"
+#include "IContentBrowserSingleton.h"
+#include "IMediaProfileModule.h"
 #include "SMediaProfileSourceTexturePicker.h"
 #include "Factories/MediaProfileFactoryNew.h"
 #include "Framework/Application/SlateApplication.h"
@@ -18,6 +21,7 @@
 #include "UI/MediaProfileEditorStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "MediaProfileMenus"
 
@@ -154,26 +158,68 @@ namespace UE::MediaProfile::Private
 		MenuBuilder.SetSearchable(false);
 
 		UMediaProfile* CurrentMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
-		FAssetData CurrentAssetData = CurrentMediaProfile ? FAssetData(CurrentMediaProfile) : FAssetData();
+		const FAssetData CurrentAssetData = CurrentMediaProfile ? FAssetData(CurrentMediaProfile) : FAssetData();
 
-		TArray<const UClass*> ClassFilters;
-		ClassFilters.Add(UMediaProfile::StaticClass());
+		if (CurrentMediaProfile)
+		{
+			MenuBuilder.BeginSection(NAME_None, LOCTEXT("CurrentAssetOperationsHeader", "Current Asset"));
+			{
+				MenuBuilder.AddMenuEntry(
+					LOCTEXT("EditAsset", "Edit"),
+					LOCTEXT("EditAsset_Tooltip", "Edit this asset"),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
+					FUIAction(FExecuteAction::CreateLambda([]()
+					{
+						if (UMediaProfile* Profile = IMediaProfileManager::Get().GetCurrentMediaProfile())
+						{
+							GEditor->EditObject(Profile);
+						}
+					}))
+				);
 
-		MenuBuilder.AddWidget(
-			PropertyCustomizationHelpers::MakeAssetPickerWithMenu(
-				CurrentAssetData,
-				CurrentMediaProfile != nullptr,
-				false,
-				ClassFilters,
-				TArray<UFactory*>(),
-				FOnShouldFilterAsset::CreateLambda([CurrentAssetData](const FAssetData& InAssetData){ return InAssetData == CurrentAssetData; }),
-				FOnAssetSelected::CreateStatic(&SelectExistingMediaProfile),
-				FSimpleDelegate()
-			),
-			FText::GetEmpty(),
-			true,
-			false
-		);
+				MenuBuilder.AddMenuEntry(
+					LOCTEXT("ClearAsset", "Clear"),
+					LOCTEXT("ClearAsset_ToolTip", "Clears the current Media Profile"),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Delete"),
+					FUIAction(FExecuteAction::CreateLambda([]()
+					{
+						GetMutableDefault<UMediaProfileEditorSettings>()->SetUserMediaProfile(nullptr);
+						IMediaProfileManager::Get().SetCurrentMediaProfile(nullptr);
+					}))
+				);
+			}
+			MenuBuilder.EndSection();
+		}
+
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("BrowseHeader", "Browse"));
+		{
+			FAssetPickerConfig AssetPickerConfig;
+			AssetPickerConfig.Filter.ClassPaths.Add(UMediaProfile::StaticClass()->GetClassPathName());
+			// Include the legacy class path so unmigrated assets remain discoverable without requiring a resave.
+			AssetPickerConfig.Filter.ClassPaths.Add(FTopLevelAssetPath(IMediaProfileModule::LegacyPackageName, UMediaProfile::StaticClass()->GetFName()));
+			AssetPickerConfig.Filter.bRecursiveClasses = true;
+			AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateStatic(&SelectExistingMediaProfile);
+			AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([CurrentAssetData](const FAssetData& InAssetData){ return InAssetData == CurrentAssetData; });
+			AssetPickerConfig.InitialAssetSelection = CurrentAssetData;
+			AssetPickerConfig.bAllowDragging = false;
+			AssetPickerConfig.bAllowNullSelection = false;
+			AssetPickerConfig.bFocusSearchBoxWhenOpened = true;
+			AssetPickerConfig.SaveSettingsName = TEXT("MediaProfilePicker");
+
+			FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+
+			MenuBuilder.AddWidget(
+				SNew(SBox)
+				.WidthOverride(320.0f)
+				.HeightOverride(450.0f)
+				[
+					ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
+				],
+				FText::GetEmpty(),
+				true
+			);
+		}
+		MenuBuilder.EndSection();
 	}
 }
 

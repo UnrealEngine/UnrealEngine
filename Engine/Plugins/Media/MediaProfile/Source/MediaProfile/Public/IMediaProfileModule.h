@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Modules/ModuleInterface.h"
+#include "UObject/NameTypes.h"
 
 class IMediaProfileManager;
 
@@ -10,6 +11,9 @@ class IMediaProfileManager;
 class IMediaProfileModule : public IModuleInterface
 {
 public:
+	/** Legacy package name (/Script/MediaFrameworkUtilities) for unmigrated media profile assets; add a class path built from this alongside the current class path in asset picker filters so unmigrated entries remain discoverable. */
+	static MEDIAPROFILE_API const FName LegacyPackageName;
+
 	/** Gets the global media profile manager */
 	virtual IMediaProfileManager& GetProfileManager() = 0;
 };
