@@ -211,19 +211,19 @@ bool RayMeshHit(float3 RayOrigin, float3 RayDir, int RayBranchNumber, out float 
 
 	for (uint inst = 0; inst < NumInstances; ++inst)
 	{
-		PVMeshInstanceData Instance = MeshInstances[inst];
+		PVMeshInstanceData MeshInst = MeshInstances[inst];
 		bHit |= RayInstanceGeometryHit(RayOrigin, RayDir, InvRayDir,
-		                               Instance.Transform, Instance.AABBMin.xyz, Instance.AABBMax.xyz, Instance.GeometryIndex,
+		                               MeshInst.Transform, MeshInst.AABBMin.xyz, MeshInst.AABBMax.xyz, MeshInst.GeometryIndex,
 		                               tOut, HitPos, HitNormal);
 	}
 
 	for (uint inst = 0; inst < NumLeafInstances; ++inst)
 	{
-		PVLeafMeshInstanceData Instance = LeafInstances[inst];
-		if (RayBranchNumber == Instance.BranchNumber)
+		PVLeafMeshInstanceData LeafInst = LeafInstances[inst];
+		if (RayBranchNumber == LeafInst.BranchNumber)
 			continue;
 		bHit |= RayInstanceGeometryHit(RayOrigin, RayDir, InvRayDir,
-		                               Instance.Transform, Instance.AABBMin.xyz, Instance.AABBMax.xyz, Instance.GeometryIndex,
+		                               LeafInst.Transform, LeafInst.AABBMin.xyz, LeafInst.AABBMax.xyz, LeafInst.GeometryIndex,
 		                               tOut, HitPos, HitNormal);
 	}
 
