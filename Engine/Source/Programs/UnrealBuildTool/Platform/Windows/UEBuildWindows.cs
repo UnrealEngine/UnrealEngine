@@ -651,8 +651,7 @@ namespace UnrealBuildTool
 		/// Enables preprocessor conformance (/Zc:preprocessor).
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
-		[XmlConfigFile(Category = "WindowsPlatform")]
-		[CommandLine("-NoStrictPreprocessor", Value = "false")]
+		[Obsolete("Deprecated in UE5.8. Unreal Engine cannot be compiled without strict preprocessor conformance enabled.")]
 		public bool bStrictPreprocessorConformance { get; set; } = true;
 
 		/// <summary>
@@ -1074,6 +1073,7 @@ namespace UnrealBuildTool
 
 		public bool bStrictInlineConformance => Inner.bStrictInlineConformance;
 
+		[Obsolete("Deprecated in UE5.8. Unreal Engine cannot be compiled without strict preprocessor conformance enabled.")]
 		public bool bStrictPreprocessorConformance => Inner.bStrictPreprocessorConformance;
 
 		public bool bStrictEnumTypesConformance => Inner.bStrictEnumTypesConformance;

@@ -630,7 +630,7 @@ namespace UnrealBuildTool
 					Arguments.Add("/Zc:inline");
 				}
 
-				if (Target.WindowsPlatform.bStrictPreprocessorConformance && Target.WindowsPlatform.Compiler.IsMSVC())
+				if (Target.WindowsPlatform.Compiler.IsMSVC())
 				{
 					Arguments.Add("/Zc:preprocessor");
 				}

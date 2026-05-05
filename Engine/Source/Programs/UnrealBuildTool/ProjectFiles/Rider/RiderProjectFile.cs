@@ -742,8 +742,7 @@ namespace UnrealBuildTool
 				ToolchainInfo.bUpdatedCPPMacro = CurrentTarget.Rules.WindowsPlatform.bUpdatedCPPMacro;
 				WindowsCompiler WindowsPlatformCompiler = CurrentTarget.Rules.WindowsPlatform.Compiler;
 				ToolchainInfo.bStrictConformanceMode = WindowsPlatformCompiler.IsMSVC() && CurrentTarget.Rules.WindowsPlatform.bStrictConformanceMode;
-				ToolchainInfo.bStrictPreprocessorConformanceMode =
-					WindowsPlatformCompiler.IsMSVC() && CurrentTarget.Rules.WindowsPlatform.bStrictPreprocessorConformance;
+				ToolchainInfo.bStrictPreprocessorConformanceMode = WindowsPlatformCompiler.IsMSVC();
 				ToolchainInfo.Compiler = WindowsPlatformCompiler.ToString();
 			}
 			else
