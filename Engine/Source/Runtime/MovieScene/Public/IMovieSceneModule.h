@@ -87,4 +87,9 @@ public:
 	 * This includes both decorations internally marked compatible by a container type and externally registered decorations.
 	 */
 	virtual void GetCompatibleDecorationsForContainer(const UMovieSceneDecorationContainerObject* Container, TSet<UClass*>& OutClasses) const = 0;
+
+	/**
+	 * Get every decoration class registered as compatible with at least one container type.
+	 */
+	virtual void GetAllRegisteredDecorationClasses(TSet<UClass*>& OutClasses) const = 0;
 };

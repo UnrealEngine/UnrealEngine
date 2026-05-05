@@ -14,6 +14,8 @@
 #include "MVVM/ViewModels/FolderModel.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/CategoryModel.h"
+#include "MVVM/ViewModels/DecorationOutlinerModel.h"
+#include "MVVM/ViewModels/SectionOutlinerModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/ViewModels/TrackRowModel.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
@@ -8863,6 +8865,22 @@ bool FSequencer::DoPaste(bool bClearSelection)
 		bAnythingPasted |= PasteTracksResult == EPasteResult::Success;
 	}
 
+	// Decorations and tracks coexist in mixed clipboards; run unconditionally so
+	// neither path eats the other.
+	if (EnumHasAnyFlags(PasteSupport, ESequencerPasteSupport::Decorations))
+	{
+		EPasteResult PasteDecorationsResult = PasteDecorations(TextToImport, PasteErrors);
+		if (PasteDecorationsResult == EPasteResult::Cancelled)
+		{
+			return false;
+		}
+
+		bAnythingPasted |= PasteDecorationsResult == EPasteResult::Success;
+	}
+
+	// Sections still gate on no-other-paste because a decoration's text contains
+	// nested section blocks that FSectionObjectTextFactory would otherwise lift
+	// to top-level and double-paste.
 	if (!bAnythingPasted)
 	{
 		if (EnumHasAnyFlags(PasteSupport, ESequencerPasteSupport::Sections))
@@ -9036,22 +9054,31 @@ FSequencer::EPasteResult FSequencer::PasteSections(const FString& TextToImport, 
 		return EPasteResult::Failure;
 	}
 
-	TArray<UMovieSceneTrack*> Tracks;
-	TArray<int32> TrackRowIndices;
+	FMovieScenePasteSectionsParams PasteParams;
+	PasteParams.Time = GetLocalTime().Time;
 	for (TSharedRef<FViewModel> Node : SelectedNodes)
 	{
-		// A node that implements both ITrackExtension and ITrackRowExtension (for example,
-		// the Animation Mixer layer model, which behaves as both a track owner and a track row)
-		// must be treated as a row so the paste lands on the selected row rather than on
-		// whatever row the source sections originally came from.
-		ITrackRowExtension* TrackRowNode = Node->CastThis<ITrackRowExtension>();
-		if (TrackRowNode)
+		if (FDecorationOutlinerModel* DecoNode = Node->CastThis<FDecorationOutlinerModel>())
+		{
+			UMovieSceneDecorationContainerObject* Container = DecoNode->GetDecorationContainer().Get();
+			UObject* Decoration = DecoNode->GetDecoration();
+			if (Container || Decoration)
+			{
+				PasteParams.AddTarget(/*Track*/ nullptr, INDEX_NONE, Container, Decoration);
+			}
+			continue;
+		}
+
+		// Prefer the row interface so we get a row index for per-row container
+		// lookup (a node may implement both, e.g. FAnimationMixerLayerModel).
+		if (ITrackRowExtension* TrackRowNode = Node->CastThis<ITrackRowExtension>())
 		{
 			UMovieSceneTrack* TrackForNode = TrackRowNode->GetParentTrack();
 			if (TrackForNode)
 			{
-				Tracks.Add(TrackForNode);
-				TrackRowIndices.Add(TrackRowNode->GetRowIndex());
+				const int32 RowIndex = TrackRowNode->GetRowIndex();
+				UMovieSceneDecorationContainerObject* Container = TrackForNode->GetDecorationContainerForRow(RowIndex);
+				PasteParams.AddTarget(TrackForNode, RowIndex, Container);
 			}
 		}
 		else if (ITrackExtension* TrackNode = Node->CastThis<ITrackExtension>())
@@ -9059,13 +9086,14 @@ FSequencer::EPasteResult FSequencer::PasteSections(const FString& TextToImport, 
 			UMovieSceneTrack* TrackForNode = TrackNode->GetTrack();
 			if (TrackForNode)
 			{
-				Tracks.Add(TrackForNode);
+				UMovieSceneDecorationContainerObject* Container = TrackForNode->GetDecorationContainerForRow(INDEX_NONE);
+				PasteParams.AddTarget(TrackForNode, INDEX_NONE, Container);
 			}
 		}
 	}
 
 	// Otherwise, look at all child nodes
-	if (Tracks.Num() == 0)
+	if (PasteParams.Tracks.Num() == 0 && PasteParams.DecorationTargets.Num() == 0)
 	{
 		for (TSharedRef<FViewModel> Node : SelectedNodes)
 		{
@@ -9085,12 +9113,10 @@ FSequencer::EPasteResult FSequencer::PasteSections(const FString& TextToImport, 
 					UMovieSceneTrack* TrackForNode = TrackNode->GetTrack();
 					if (TrackForNode)
 					{
-						Tracks.Add(TrackForNode);
-					}
-
-					if (ITrackRowExtension* TrackRowNode = Node->CastThis<ITrackRowExtension>())
-					{
-						TrackRowIndices.Add(TrackRowNode->GetRowIndex());
+						// DescendantNode is guaranteed not to be an ITrackRowExtension
+						// (filtered by the continue above), so no per-row context here.
+						UMovieSceneDecorationContainerObject* Container = TrackForNode->GetDecorationContainerForRow(INDEX_NONE);
+						PasteParams.AddTarget(TrackForNode, INDEX_NONE, Container);
 					}
 				}
 			}
@@ -9098,7 +9124,7 @@ FSequencer::EPasteResult FSequencer::PasteSections(const FString& TextToImport, 
 	}
 
 	TArray<UMovieSceneSection*> NewSections;
-	if (!FSequencerUtilities::PasteSections(TextToImport, FMovieScenePasteSectionsParams(Tracks, TrackRowIndices, GetLocalTime().Time), NewSections, PasteErrors))
+	if (!FSequencerUtilities::PasteSections(TextToImport, PasteParams, NewSections, PasteErrors))
 	{
 		return EPasteResult::Failure;
 	}
@@ -9127,11 +9153,92 @@ FSequencer::EPasteResult FSequencer::PasteSections(const FString& TextToImport, 
 	return EPasteResult::Success;
 }
 
+FSequencer::EPasteResult FSequencer::PasteDecorations(const FString& TextToImport, TArray<FNotificationInfo>& PasteErrors)
+{
+	using namespace UE::Sequencer;
+
+	FScopedTransaction Transaction(FGenericCommands::Get().Paste->GetDescription());
+
+	TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection();
+	FSelectionEventSuppressor EventSuppressor = Selection->SuppressEvents();
+
+	TArray<UMovieSceneDecorationContainerObject*> Containers;
+
+	auto AddContainerUnique = [&Containers](UMovieSceneDecorationContainerObject* Container)
+	{
+		if (Container)
+		{
+			Containers.AddUnique(Container);
+		}
+	};
+
+	for (FViewModelPtr SelectedNode : Selection->Outliner)
+	{
+		TSharedPtr<FViewModel> Node = SelectedNode.AsModel();
+		if (!Node)
+		{
+			continue;
+		}
+
+		if (FDecorationOutlinerModel* DecoNode = Node->CastThis<FDecorationOutlinerModel>())
+		{
+			AddContainerUnique(DecoNode->GetDecorationContainer().Get());
+			continue;
+		}
+
+		if (FSectionOutlinerModel* SectionOutliner = Node->CastThis<FSectionOutlinerModel>())
+		{
+			AddContainerUnique(SectionOutliner->GetSection());
+			continue;
+		}
+
+		// Prefer per-row container, fall back to the track itself.
+		if (ITrackRowExtension* TrackRowNode = Node->CastThis<ITrackRowExtension>())
+		{
+			if (UMovieSceneTrack* TrackForNode = TrackRowNode->GetParentTrack())
+			{
+				if (UMovieSceneDecorationContainerObject* RowContainer = TrackForNode->GetDecorationContainerForRow(TrackRowNode->GetRowIndex()))
+				{
+					AddContainerUnique(RowContainer);
+				}
+				else
+				{
+					AddContainerUnique(TrackForNode);
+				}
+			}
+			continue;
+		}
+
+		if (ITrackExtension* TrackNode = Node->CastThis<ITrackExtension>())
+		{
+			AddContainerUnique(TrackNode->GetTrack());
+		}
+	}
+
+	if (Containers.Num() == 0)
+	{
+		FNotificationInfo Info(LOCTEXT("PasteDecorations_NoTargets", "Can't paste decoration. No selected target to paste onto."));
+		PasteErrors.Add(Info);
+		return EPasteResult::Failure;
+	}
+
+	TArray<UObject*> NewDecorations;
+	if (!FSequencerUtilities::PasteDecorations(TextToImport, FMovieScenePasteDecorationsParams(Containers), NewDecorations, PasteErrors))
+	{
+		return EPasteResult::Failure;
+	}
+
+	NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+
+	return EPasteResult::Success;
+}
+
 bool FSequencer::CanPaste(const FString& TextToImport)
 {
 	return (FSequencerUtilities::CanPasteBindings(AsShared(), TextToImport) ||
 			FSequencerUtilities::CanPasteTracks(TextToImport) ||
 			FSequencerUtilities::CanPasteSections(TextToImport) ||
+			FSequencerUtilities::CanPasteDecorations(TextToImport) ||
 			FSequencerUtilities::CanPasteFolders(TextToImport));
 }
 
@@ -10941,17 +11048,25 @@ void FSequencer::ToggleMarkedFramesLocked()
 	}
 }
 
-void GatherTracksAndObjectsToCopy(TSharedRef<UE::Sequencer::FViewModel> Node, TArray<TSharedPtr<UE::Sequencer::FViewModel>>& TracksToCopy, TArray<TSharedPtr<UE::Sequencer::FObjectBindingModel>>& ObjectsToCopy, TArray<UMovieSceneFolder*>& FoldersToCopy)
+void GatherTracksAndObjectsToCopy(TSharedRef<UE::Sequencer::FViewModel> Node, TArray<TSharedPtr<UE::Sequencer::FViewModel>>& TracksToCopy, TArray<TSharedPtr<UE::Sequencer::FObjectBindingModel>>& ObjectsToCopy, TArray<UMovieSceneFolder*>& FoldersToCopy, TArray<UObject*>& DecorationsToCopy)
 {
 	using namespace UE::Sequencer;
 
-	if (ITrackExtension* TrackNode = Node->CastThis<ITrackExtension>())
+	// Decoration rows take precedence over track interfaces a model may also implement.
+	if (FDecorationOutlinerModel* DecoNode = Node->CastThis<FDecorationOutlinerModel>())
+	{
+		if (UObject* Decoration = DecoNode->GetDecoration())
+		{
+			DecorationsToCopy.AddUnique(Decoration);
+		}
+	}
+	else if (ITrackExtension* TrackNode = Node->CastThis<ITrackExtension>())
 	{
 		if (!TracksToCopy.Contains(Node))
 		{
 			TracksToCopy.Add(Node);
 		}
-	}	
+	}
 	else if (ITrackRowExtension* TrackRowNode = Node->CastThis<ITrackRowExtension>())
 	{
 		if (!TracksToCopy.Contains(Node))
@@ -10989,10 +11104,11 @@ void FSequencer::CopySelection()
 		TArray<TSharedPtr<FViewModel>> TracksToCopy;
 		TArray<TSharedPtr<FObjectBindingModel>> ObjectsToCopy;
 		TArray<UMovieSceneFolder*> FoldersToCopy;
+		TArray<UObject*> DecorationsToCopy;
 
 		for (FViewModelPtr Node : ViewModel->GetSelection()->Outliner)
 		{
-			GatherTracksAndObjectsToCopy(Node.AsModel().ToSharedRef(), TracksToCopy, ObjectsToCopy, FoldersToCopy);
+			GatherTracksAndObjectsToCopy(Node.AsModel().ToSharedRef(), TracksToCopy, ObjectsToCopy, FoldersToCopy, DecorationsToCopy);
 		}
 
 		// Make a empty clipboard if the stack is empty
@@ -11006,6 +11122,7 @@ void FSequencer::CopySelection()
 		FString TracksExportedText;
 		FString TracksInFoldersExportedText;
 		FString FoldersExportedText;
+		FString DecorationsExportedText;
 
 		if (ObjectsToCopy.Num())
 		{
@@ -11022,11 +11139,18 @@ void FSequencer::CopySelection()
 			CopySelectedFolders(FoldersToCopy, FoldersExportedText, ObjectsExportedText, TracksInFoldersExportedText);
 		}
 
+		if (DecorationsToCopy.Num())
+		{
+			FSequencerUtilities::CopyDecorations(DecorationsToCopy, DecorationsExportedText);
+			GClipboardStack.Empty();
+		}
+
 		FString ExportedText;
 		ExportedText += ObjectsExportedText;
 		ExportedText += TracksExportedText;
 		ExportedText += FoldersExportedText;
 		ExportedText += TracksInFoldersExportedText;
+		ExportedText += DecorationsExportedText;
 
 		FPlatformApplicationMisc::ClipboardCopy(*ExportedText);
 	}
@@ -11958,6 +12082,10 @@ void FSequencer::BindCommands()
 				{
 					// if contains one node that can be copied we allow the action
 					// later on we will filter out the invalid nodes in CopySelection() or CutSelection()
+					return true;
+				}
+				else if (Node->IsA<FDecorationOutlinerModel>())
+				{
 					return true;
 				}
 				else if (Node->GetParent().IsValid() && (Node->GetParent()->IsA<ITrackExtension>() || Node->GetParent()->IsA<ITrackRowExtension>()) && !Node->IsA<FCategoryGroupModel>())

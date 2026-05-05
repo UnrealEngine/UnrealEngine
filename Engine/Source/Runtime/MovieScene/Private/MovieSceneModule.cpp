@@ -208,6 +208,20 @@ public:
 		}
 	}
 
+	virtual void GetAllRegisteredDecorationClasses(TSet<UClass*>& OutClasses) const override
+	{
+		for (const TPair<TSubclassOf<UMovieSceneDecorationContainerObject>, TSet<TSubclassOf<UObject>>>& Pair : CompatibleDecorations)
+		{
+			for (const TSubclassOf<UObject>& DecorationClass : Pair.Value)
+			{
+				if (DecorationClass)
+				{
+					OutClasses.Add(DecorationClass);
+				}
+			}
+		}
+	}
+
 private:
 	TSharedPtr<FMovieSceneModule> ModuleHandle;
 	TMap<FName, FMovieSceneEvaluationGroupParameters> EvaluationGroupParameters;

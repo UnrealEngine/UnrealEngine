@@ -15,6 +15,8 @@ UMovieSceneAnimMixerLayerWeightSection::UMovieSceneAnimMixerLayerWeightSection()
 {
 	BlendType = EMovieSceneBlendType::Absolute;
 	SetColorTint(LayerWeightTintColor);
+
+	SectionRange.Value = TRange<FFrameNumber>::All();
 }
 
 EMovieSceneChannelProxyType UMovieSceneAnimMixerLayerWeightSection::CacheChannelProxy()

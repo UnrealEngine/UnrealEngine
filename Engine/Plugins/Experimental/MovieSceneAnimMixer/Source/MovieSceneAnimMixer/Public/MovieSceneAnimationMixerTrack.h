@@ -253,6 +253,7 @@ public:
 
 	virtual bool FixRowIndices() override;
 	virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override;
+	virtual UMovieSceneDecorationContainerObject* GetDecorationContainerForRow(int32 RowIndex) const override;
 
 	//~ IMovieSceneTrackVirtualAPI interface
 	virtual void RemoveSection(UMovieSceneSection& Section) override;

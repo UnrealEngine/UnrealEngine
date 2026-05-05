@@ -93,10 +93,28 @@
 #include "UObject/UObjectIterator.h"
 #include "ObjectTools.h"
 #include "MVVM/Extensions/ISectionOwnerExtension.h"
+#include "Decorations/IMovieSceneSectionProviderDecoration.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
+#include "IMovieSceneModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SequencerUtilities)
 
 #define LOCTEXT_NAMESPACE "FSequencerUtilities"
+
+void FMovieScenePasteSectionsParams::AddTarget(
+	UMovieSceneTrack* Track,
+	int32 RowIndex,
+	UMovieSceneDecorationContainerObject* DecorationContainer,
+	UObject* PreferredDecoration)
+{
+	Tracks.Add(Track);
+	TrackRowIndices.Add(RowIndex);
+
+	if (DecorationContainer || PreferredDecoration)
+	{
+		DecorationTargets.Add({DecorationContainer, PreferredDecoration});
+	}
+}
 
 static void ResetCopiedTracksFlags(UMovieSceneTrack* Track)
 {
@@ -2312,6 +2330,233 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 
 	TArray<int32> SectionIndicesImported;
 
+	// Route decoration-hosted sections (e.g. mask sections inside
+	// UMovieSceneAnimationMaskDecoration) to their host decoration. Resolution:
+	//   A. A user-selected decoration on a target wins.
+	//   B. Otherwise, auto-create from a registered-compatible decoration class
+	//      on a target container. Decorations not registered for the container
+	//      class are never created.
+	// Hosted sections that find no compatible host are dropped, never falling
+	// through to the per-track loop.
+
+	struct FDecorationHostInfo
+	{
+		UClass* DecorationClass = nullptr;
+		TSubclassOf<UMovieSceneSection> HostedSectionClass;
+	};
+	TArray<FDecorationHostInfo> AllDecorationHosts;
+	{
+		TSet<UClass*> RegisteredDecorationClasses;
+		IMovieSceneModule::Get().GetAllRegisteredDecorationClasses(RegisteredDecorationClasses);
+		for (UClass* TestClass : RegisteredDecorationClasses)
+		{
+			if (!TestClass || !TestClass->ImplementsInterface(UMovieSceneSectionProviderDecoration::StaticClass()))
+			{
+				continue;
+			}
+			IMovieSceneSectionProviderDecoration* Provider = Cast<IMovieSceneSectionProviderDecoration>(TestClass->GetDefaultObject());
+			if (!Provider || !Provider->SupportsMultipleSections())
+			{
+				continue;
+			}
+			TSubclassOf<UMovieSceneSection> Hosted = Provider->GetHostedSectionClass();
+			if (!*Hosted)
+			{
+				continue;
+			}
+			AllDecorationHosts.Add({TestClass, Hosted});
+		}
+	}
+
+	auto IsDecorationHostedSectionClass = [&](UClass* SectionClass) -> bool
+	{
+		for (const FDecorationHostInfo& Host : AllDecorationHosts)
+		{
+			if (SectionClass->IsChildOf(*Host.HostedSectionClass))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	// Resolve per-track containers up-front so callers that pass plain Tracks
+	// without explicit DecorationTargets still benefit (e.g. anim mixer track
+	// returns its layer for a row).
+	TArray<FMovieScenePasteDecorationTarget> ResolvedDecorationTargets = PasteSectionsParams.DecorationTargets;
+	for (int32 Index = 0; Index < PasteSectionsParams.Tracks.Num(); ++Index)
+	{
+		UMovieSceneTrack* Track = PasteSectionsParams.Tracks[Index];
+		if (!Track)
+		{
+			continue;
+		}
+
+		int32 TargetRowIndex = INDEX_NONE;
+		if (PasteSectionsParams.TrackRowIndices.Num() == PasteSectionsParams.Tracks.Num())
+		{
+			TargetRowIndex = PasteSectionsParams.TrackRowIndices[Index];
+		}
+		else if (PasteSectionsParams.TrackRowIndices.Num() == 1)
+		{
+			TargetRowIndex = PasteSectionsParams.TrackRowIndices[0];
+		}
+
+		if (UMovieSceneDecorationContainerObject* RowContainer = Track->GetDecorationContainerForRow(TargetRowIndex))
+		{
+			const bool bAlreadyPresent = ResolvedDecorationTargets.ContainsByPredicate(
+				[RowContainer](const FMovieScenePasteDecorationTarget& Target) { return Target.Container == RowContainer; });
+			if (!bAlreadyPresent)
+			{
+				ResolvedDecorationTargets.Add({RowContainer, nullptr});
+			}
+		}
+	}
+
+	TArray<UMovieSceneSection*> RoutedToDecoration;
+	TArray<UMovieSceneSection*> HostedButOrphaned;
+	for (UMovieSceneSection* Section : ImportedSections)
+	{
+		UClass* SectionClass = Section->GetClass();
+		if (!IsDecorationHostedSectionClass(SectionClass))
+		{
+			continue;
+		}
+
+		UObject* HostDecoration = nullptr;
+		UMovieSceneDecorationContainerObject* HostContainer = nullptr;
+		UClass* MatchedDecorationClass = nullptr;
+
+		// User-selected decoration wins over auto-create.
+		for (const FMovieScenePasteDecorationTarget& Target : ResolvedDecorationTargets)
+		{
+			if (!Target.PreferredDecoration)
+			{
+				continue;
+			}
+			IMovieSceneSectionProviderDecoration* Provider = Cast<IMovieSceneSectionProviderDecoration>(Target.PreferredDecoration.Get());
+			if (!Provider)
+			{
+				continue;
+			}
+			TSubclassOf<UMovieSceneSection> Hosted = Provider->GetHostedSectionClass();
+			if (!*Hosted)
+			{
+				continue;
+			}
+			if (SectionClass->IsChildOf(*Hosted))
+			{
+				HostDecoration = Target.PreferredDecoration.Get();
+				HostContainer = Target.Container.Get();
+				MatchedDecorationClass = Target.PreferredDecoration->GetClass();
+				break;
+			}
+		}
+
+		// Auto-create on a registered-compatible target container.
+		if (!HostDecoration)
+		{
+			for (const FMovieScenePasteDecorationTarget& Target : ResolvedDecorationTargets)
+			{
+				if (!Target.Container)
+				{
+					continue;
+				}
+
+				TSet<UClass*> CompatibleDecorations;
+				IMovieSceneModule::Get().GetCompatibleDecorationsForContainer(Target.Container.Get(), CompatibleDecorations);
+				for (UClass* DecorationClass : CompatibleDecorations)
+				{
+					if (!DecorationClass || !DecorationClass->ImplementsInterface(UMovieSceneSectionProviderDecoration::StaticClass()))
+					{
+						continue;
+					}
+					IMovieSceneSectionProviderDecoration* CDO = Cast<IMovieSceneSectionProviderDecoration>(DecorationClass->GetDefaultObject());
+					if (!CDO || !CDO->SupportsMultipleSections())
+					{
+						continue;
+					}
+					TSubclassOf<UMovieSceneSection> Hosted = CDO->GetHostedSectionClass();
+					if (!*Hosted)
+					{
+						continue;
+					}
+					if (SectionClass->IsChildOf(*Hosted))
+					{
+						HostContainer = Target.Container.Get();
+						MatchedDecorationClass = DecorationClass;
+						break;
+					}
+				}
+
+				if (HostContainer)
+				{
+					break;
+				}
+			}
+		}
+
+		if (!HostDecoration && !HostContainer)
+		{
+			HostedButOrphaned.Add(Section);
+			continue;
+		}
+
+		if (!HostDecoration)
+		{
+			check(HostContainer && MatchedDecorationClass);
+			HostDecoration = HostContainer->FindDecoration(MatchedDecorationClass);
+			if (!HostDecoration)
+			{
+				HostContainer->Modify();
+				HostDecoration = HostContainer->GetOrCreateDecoration(MatchedDecorationClass);
+			}
+		}
+
+		IMovieSceneSectionProviderDecoration* HostProvider = Cast<IMovieSceneSectionProviderDecoration>(HostDecoration);
+		if (!HostProvider)
+		{
+			HostedButOrphaned.Add(Section);
+			continue;
+		}
+
+		Section->ClearFlags(RF_Transient);
+		Section->PostPaste();
+		if (!Section->Rename(nullptr, HostDecoration, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch))
+		{
+			HostedButOrphaned.Add(Section);
+			continue;
+		}
+
+		// Move before AddSection so any overlap fixup the decoration runs sees
+		// the destination range, not the source range.
+		if (Section->HasStartFrame() && FirstFrame.IsSet())
+		{
+			FFrameNumber NewStartFrame = PasteSectionsParams.Time.FrameNumber + (Section->GetInclusiveStartFrame() - FirstFrame.GetValue());
+			FFrameNumber Delta = NewStartFrame - Section->GetInclusiveStartFrame();
+			if (Delta != 0)
+			{
+				Section->MoveSection(Delta);
+			}
+		}
+
+		HostProvider->AddSection(Section);
+
+		RoutedToDecoration.Add(Section);
+		OutSections.Add(Section);
+	}
+
+	for (UMovieSceneSection* Section : RoutedToDecoration)
+	{
+		ImportedSections.Remove(Section);
+	}
+	for (UMovieSceneSection* Section : HostedButOrphaned)
+	{
+		UE_LOGF(LogSequencer, Error, "Could not paste section of type %ls: no compatible decoration host on the paste target.",
+			*Section->GetClass()->GetName());
+		ImportedSections.Remove(Section);
+	}
+
 	for (int32 Index = 0; Index < PasteSectionsParams.Tracks.Num(); ++Index)
 	{
 		UMovieSceneTrack* Track = PasteSectionsParams.Tracks[Index];
@@ -2332,15 +2577,19 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 
 			int32 RowIndex = Section->GetRowIndex();
 
-			// If there is only 1 track to paste onto, paste the sections all onto the that track's row index
+			// If there is only 1 track row index, paste all sections onto that row.
+			// INDEX_NONE means "no override / no filter" -- keep section's source row.
 			if (PasteSectionsParams.TrackRowIndices.Num() == 1)
 			{
-				RowIndex = PasteSectionsParams.TrackRowIndices[0];
+				if (PasteSectionsParams.TrackRowIndices[0] != INDEX_NONE)
+				{
+					RowIndex = PasteSectionsParams.TrackRowIndices[0];
+				}
 			}
-			// Otherwise if pasting onto multiple track rows, paste onto the same row index as the copied section
 			else if (Index < PasteSectionsParams.TrackRowIndices.Num())
 			{
-				if (PasteSectionsParams.TrackRowIndices[Index] != Section->GetRowIndex())
+				const int32 OverrideRowIndex = PasteSectionsParams.TrackRowIndices[Index];
+				if (OverrideRowIndex != INDEX_NONE && OverrideRowIndex != Section->GetRowIndex())
 				{
 					continue;
 				}
@@ -2407,7 +2656,7 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 		}
 	}
 
-	if (SectionIndicesImported.Num() == 0)
+	if (SectionIndicesImported.Num() == 0 && RoutedToDecoration.Num() == 0)
 	{
 		FNotificationInfo Info(LOCTEXT("PasteSections_NothingPasted", "Can't paste section. No matching section types found."));
 		OutErrors.Add(Info);
@@ -2421,6 +2670,172 @@ bool FSequencerUtilities::CanPasteSections(const FString& TextToImport)
 {
 	FSectionObjectTextFactory SectionFactory;
 	return SectionFactory.CanCreateObjectsFromText(TextToImport);
+}
+
+/**
+ *
+ * Copy/paste decorations
+ *
+ */
+
+void FSequencerUtilities::CopyDecorations(const TArray<UObject*>& Decorations, FString& ExportedText)
+{
+	TArray<UObject*> Objects;
+	for (UObject* Decoration : Decorations)
+	{
+		if (Decoration)
+		{
+			Objects.Add(Decoration);
+		}
+	}
+
+	ExportObjectsToText(Objects, /*out*/ ExportedText);
+}
+
+class FDecorationObjectTextFactory : public FCustomizableTextObjectFactory
+{
+public:
+	FDecorationObjectTextFactory()
+		: FCustomizableTextObjectFactory(GWarn)
+	{
+	}
+
+	virtual bool CanCreateClass(UClass* InObjectClass, bool& bOmitSubObjs) const override
+	{
+		// Section-provider decorations only. Their inner section sub-objects
+		// must remain nested under the decoration's Begin Object block during
+		// import; accepting UMovieSceneSection here would hoist them to
+		// top-level and leave the decoration's section array dangling.
+		return InObjectClass->ImplementsInterface(UMovieSceneSectionProviderDecoration::StaticClass());
+	}
+
+	virtual void ProcessConstructedObject(UObject* NewObject) override
+	{
+		check(NewObject);
+		NewDecorations.Add(NewObject);
+	}
+
+public:
+	TArray<UObject*> NewDecorations;
+};
+
+static void ImportDecorationsFromText(const FString& TextToImport, /*out*/ TArray<UObject*>& ImportedDecorations)
+{
+	UPackage* TempPackage = NewObject<UPackage>(nullptr, TEXT("/Engine/Sequencer/Editor/Transient"), RF_Transient);
+	TempPackage->AddToRoot();
+
+	FDecorationObjectTextFactory Factory;
+	Factory.ProcessBuffer(TempPackage, RF_Transactional, TextToImport);
+
+	ImportedDecorations = Factory.NewDecorations;
+
+	TempPackage->RemoveFromRoot();
+}
+
+bool FSequencerUtilities::PasteDecorations(const FString& TextToImport, FMovieScenePasteDecorationsParams PasteDecorationsParams, TArray<UObject*>& OutDecorations, TArray<FNotificationInfo>& OutErrors)
+{
+	TArray<UObject*> SourceDecorations;
+	ImportDecorationsFromText(TextToImport, SourceDecorations);
+	if (SourceDecorations.Num() == 0)
+	{
+		return false;
+	}
+
+	if (PasteDecorationsParams.Containers.Num() == 0)
+	{
+		FNotificationInfo Info(LOCTEXT("PasteDecorations_NoTargets", "Can't paste decoration. No selected target to paste onto."));
+		OutErrors.Add(Info);
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("PasteDecorations", "Paste Decorations"));
+
+	int32 NumPasted = 0;
+	int32 NumIncompatible = 0;
+	int32 NumDuplicates = 0;
+
+	for (UMovieSceneDecorationContainerObject* Container : PasteDecorationsParams.Containers)
+	{
+		if (!Container)
+		{
+			continue;
+		}
+
+		TSet<UClass*> CompatibleDecorations;
+		IMovieSceneModule::Get().GetCompatibleDecorationsForContainer(Container, CompatibleDecorations);
+
+		for (UObject* SourceDecoration : SourceDecorations)
+		{
+			if (!SourceDecoration)
+			{
+				continue;
+			}
+
+			UClass* DecorationClass = SourceDecoration->GetClass();
+			if (!CompatibleDecorations.Contains(DecorationClass))
+			{
+				++NumIncompatible;
+				continue;
+			}
+
+			// Decorations are singletons today (FindDecoration / GetOrCreateDecoration are class-keyed).
+			if (Container->FindDecoration(DecorationClass) != nullptr)
+			{
+				++NumDuplicates;
+				continue;
+			}
+
+			Container->Modify();
+			UObject* NewDecoration = StaticDuplicateObject(SourceDecoration, Container);
+			NewDecoration->ClearFlags(RF_Transient);
+			ForEachObjectWithOuter(NewDecoration, [](UObject* InObject) {
+				if (!InObject->GetClass() || !InObject->GetClass()->HasAnyClassFlags(CLASS_Transient))
+				{
+					InObject->ClearFlags(RF_Transient);
+				}
+			});
+
+			if (IMovieSceneSectionProviderDecoration* Provider = Cast<IMovieSceneSectionProviderDecoration>(NewDecoration))
+			{
+				for (UMovieSceneSection* Section : Provider->GetSections())
+				{
+					if (Section)
+					{
+						Section->PostPaste();
+					}
+				}
+			}
+
+			Container->AddDecoration(NewDecoration);
+
+			OutDecorations.Add(NewDecoration);
+			++NumPasted;
+		}
+	}
+
+	if (NumPasted == 0)
+	{
+		FText Reason;
+		if (NumDuplicates > 0 && NumIncompatible == 0)
+		{
+			Reason = LOCTEXT("PasteDecorations_AlreadyExists", "Can't paste decoration. Target already has a decoration of that type.");
+		}
+		else
+		{
+			Reason = LOCTEXT("PasteDecorations_Incompatible", "Can't paste decoration. Target does not support that decoration type.");
+		}
+		FNotificationInfo Info(Reason);
+		OutErrors.Add(Info);
+		return false;
+	}
+
+	return true;
+}
+
+bool FSequencerUtilities::CanPasteDecorations(const FString& TextToImport)
+{
+	FDecorationObjectTextFactory Factory;
+	return Factory.CanCreateObjectsFromText(TextToImport);
 }
 
 /**

@@ -31,3 +31,8 @@ TArrayView<TObjectPtr<UMovieSceneSection>> UMovieSceneRootMotionTargetDecoration
 	return MakeArrayView(&RootMotionSection, RootMotionSection ? 1 : 0);
 }
 
+TSubclassOf<UMovieSceneSection> UMovieSceneRootMotionTargetDecoration::GetHostedSectionClass() const
+{
+	return UMovieSceneRootMotionSection::StaticClass();
+}
+

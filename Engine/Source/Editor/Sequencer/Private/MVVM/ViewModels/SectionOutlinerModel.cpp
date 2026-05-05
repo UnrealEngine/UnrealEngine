@@ -67,6 +67,7 @@ FSectionOutlinerModel::FSectionOutlinerModel(UMovieSceneSection* InSection, TSha
 FSectionOutlinerModel::~FSectionOutlinerModel()
 {
 	SectionEventHandler.Unlink();
+	UE::MovieScene::TIntrusiveEventHandler<UE::MovieScene::ISignedObjectEventHandler>::Unlink();
 }
 
 void FSectionOutlinerModel::OnConstruct()
@@ -87,6 +88,12 @@ void FSectionOutlinerModel::OnConstruct()
 		// Subscribe to section decoration events (unlink first in case OnConstruct is called again)
 		SectionEventHandler.Unlink();
 		Section->EventHandlers.Link(SectionEventHandler, this);
+
+		// Listen for OnPostUndo so we can refresh decoration children when a
+		// transaction revert removes entries that OnDecorationAdded/Removed
+		// won't re-fire for.
+		UE::MovieScene::TIntrusiveEventHandler<UE::MovieScene::ISignedObjectEventHandler>::Unlink();
+		Section->UMovieSceneSignedObject::EventHandlers.Link(this);
 	}
 
 }
@@ -778,6 +785,24 @@ void FSectionOutlinerModel::OnDecorationRemoved(UObject*)
 {
 	RefreshDecorations();
 }
+
+#if WITH_EDITOR
+void FSectionOutlinerModel::OnPostUndo()
+{
+	// During Apply, Section::Serialize nulls ChannelProxy before Super::Serialize
+	// reverts Decorations. The dropped shared ptr triggers FChannelCurveModel
+	// listeners that immediately rebuild the proxy against the still-pre-undo
+	// Decorations array, leaving stale decoration channels in the cached proxy.
+	// Invalidate here, after properties are reverted but before the deferred
+	// broadcast, so view-tree rebuild reads a fresh proxy.
+	if (UMovieSceneSection* Section = WeakSection.Get())
+	{
+		Section->InvalidateChannelProxy();
+	}
+
+	RefreshDecorations();
+}
+#endif
 
 void FSectionOutlinerModel::RefreshDecorations()
 {

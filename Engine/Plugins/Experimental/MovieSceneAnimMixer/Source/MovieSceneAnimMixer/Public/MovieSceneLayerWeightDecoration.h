@@ -31,6 +31,7 @@ public:
 	MOVIESCENEANIMMIXER_API virtual void AddSection(UMovieSceneSection* InSection) override;
 	MOVIESCENEANIMMIXER_API virtual void RemoveSection(UMovieSceneSection& SectionToRemove) override;
 	MOVIESCENEANIMMIXER_API virtual bool SupportsMultipleSections() override { return false; }
+	MOVIESCENEANIMMIXER_API virtual TSubclassOf<UMovieSceneSection> GetHostedSectionClass() const override;
 
 	// IMovieSceneChannelDecoration
 	virtual EMovieSceneChannelProxyType PopulateChannelProxy(FMovieSceneChannelProxyData& OutProxyData) override;
