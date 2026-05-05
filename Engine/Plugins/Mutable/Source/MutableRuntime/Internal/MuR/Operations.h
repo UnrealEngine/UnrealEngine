@@ -431,6 +431,9 @@ namespace UE::Mutable::Private
 		/** Convert a FSkeletalMesh to USkeletalMesh. */
     	SKO_CONVERT,
 
+    	/** Apply a transform in a 4x4 matrix to the geometry channels of the Skeletal Mesh */
+    	SK_TRANSFORM,
+    	
         //-----------------------------------------------------------------------------------------
         // Instance operations
         //-----------------------------------------------------------------------------------------
@@ -1267,7 +1270,7 @@ namespace UE::Mutable::Private
 		struct MeshTransformArgs
 		{
 			ADDRESS source;
-			ADDRESS matrix;
+			CONSTANT_MATRIX matrix;
 		};
 
 		struct MeshClipMorphPlaneArgs
@@ -1476,6 +1479,12 @@ namespace UE::Mutable::Private
 
 			EFaceCullStrategy FaceCullStrategy;
 		};
+    	
+    	struct FSkeletalMeshTransformArgs
+    	{
+    		ADDRESS Source;
+    		CONSTANT_MATRIX Matrix;
+    	};
 
     	struct FSkeletalMeshObjectConvertArgs
     	{

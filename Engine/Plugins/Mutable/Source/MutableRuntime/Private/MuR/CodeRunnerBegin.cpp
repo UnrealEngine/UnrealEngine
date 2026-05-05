@@ -784,6 +784,18 @@ namespace UE::Mutable::Private
 
 					break;
 				}
+				
+			case EOpType::SK_TRANSFORM:
+				{
+					check(!Item.bEvaluate);
+
+					FOperation::FSkeletalMeshTransformArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshTransformArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.Source, Item));
+					//PushOp(FScheduledOpInline(Args.matrix, Item));
+
+					StoreNone(Item);
+					break;
+				}
 
 			case EOpType::SKO_CONVERT:
 				{

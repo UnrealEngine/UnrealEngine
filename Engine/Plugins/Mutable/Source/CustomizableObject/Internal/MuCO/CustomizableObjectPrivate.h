@@ -1392,6 +1392,8 @@ enum class ECustomizableObjectVersions : int32
 
 	SKO_CONVERTRestore,
 	
+	SK_TRANSFORM,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
