@@ -677,16 +677,6 @@ namespace UE::Audio::Insights
 			CreateAmpDisplayModeToggle(MenuBuilder);
 			MenuBuilder.AddMenuEntry(Commands.GetToggleAnimateWiresCommand());
 
-			MenuBuilder.AddMenuEntry(Commands.GetToggleHorizontalViewCommand());
-			MenuBuilder.AddMenuEntry(Commands.GetPauseOnSelectCommand());
-			MenuBuilder.AddSubMenu
-			(
-				LOCTEXT("AudioDashboard_SignalFlow_Settings_Justification", "Graph Justification"),
-				LOCTEXT("AudioDashboard_SignalFlow_Settings_JustificationTooltip", "Choose where nodes are aligned when viewing the signal flow graph."),
-				FNewMenuDelegate::CreateRaw(this, &FSignalFlowDashboardViewFactory::BuildJustificationMenuContent)
-			);
-
-			MenuBuilder.AddMenuEntry(Commands.GetShowNodeDetailsCommand());
 			MenuBuilder.AddSubMenu
 			(
 				LOCTEXT("AudioDashboard_SignalFlow_Settings_NodeDetailFilters", "Node Detail Filters"),
