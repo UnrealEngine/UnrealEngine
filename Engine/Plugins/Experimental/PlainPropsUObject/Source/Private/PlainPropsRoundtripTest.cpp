@@ -2808,10 +2808,11 @@ static bool RoundtripSavePackagesInner(UPackage* Package, const FString& Filenam
 {
 	bool bDidSave = false;
 
-#if PP_WITH_ENGINE_HOOKS
 	check(Package);
 
+#if PP_WITH_ENGINE_HOOKS
 	FScopeSaveTestPackage SaveScope;
+#endif
 
 	// We need a valid path to be set on the package for when we load it back.
 	SetLoadedPath(Package, Filename);
@@ -2821,14 +2822,12 @@ static bool RoundtripSavePackagesInner(UPackage* Package, const FString& Filenam
 	IFileManager& FileManager = IFileManager::Get();
 
 	bDidSave = SavePackageResult.IsSuccessful() && FileManager.FileExists(*Filename);
-#endif
 
 	return bDidSave;
 }
 
 int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 {
-#if PP_WITH_ENGINE_HOOKS
 	TArray<UObject*> GatheredObjects;
 
 	if (Objects.IsEmpty())
@@ -2880,6 +2879,9 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 		FString FileName = GetSavePackageFilename(Package, TEXT("PlainPacks"));
 		if (RoundtripSavePackagesInner(Package, FileName, SaveArgs))
 		{
+			++NumSaved;
+
+#if PP_WITH_ENGINE_HOOKS
 			if (EnumHasAnyFlags(Options, EResave::Stringify))
 			{
 				StringifyUObjectToJsonFile(Package, /*bUseLoadedPath*/ true);
@@ -2892,15 +2894,12 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 			{
 				FPlainPropsLinkerSandbox::PrintPackageToFile(Package->GetFName(), EMarkupFormat::Json, true);
 			}
-			++NumSaved;
+#endif // PP_WITH_ENGINE_HOOKS
 		}
 	}
 
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Saved {Num}/{Total} packages.", NumSaved, Packages.Num());
 	return 0;
-#else
-	return 1;
-#endif // PP_WITH_ENGINE_HOOKS
 }
 
 } // namespace PlainProps::UE
