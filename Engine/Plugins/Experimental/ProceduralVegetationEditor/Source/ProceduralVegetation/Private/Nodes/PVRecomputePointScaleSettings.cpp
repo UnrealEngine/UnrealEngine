@@ -20,10 +20,10 @@ FText UPVRecomputePointScaleSettings::GetDefaultNodeTitle() const
 
 FText UPVRecomputePointScaleSettings::GetNodeTooltipText() const
 { 
-	return LOCTEXT("NodeTooltip", 
-		"TODO"
+	return LOCTEXT("NodeTooltip",
+		"Recomputes the scale of each point to define the radius at said point along the plant."
 		"\n\nPress Ctrl + L to lock/unlock node output"
-	); 
+	);
 }
 #endif
 
