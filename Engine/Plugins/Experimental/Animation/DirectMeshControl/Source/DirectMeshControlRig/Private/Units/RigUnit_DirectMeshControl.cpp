@@ -166,7 +166,7 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 						FControlRigShapeDefinition& ShapeDefinition = ShapeLibrary->Shapes.Emplace_GetRef();
 						ShapeDefinition.ShapeName = LabelAdapter.GetValueFromGroup(GroudID);
 						ShapeDefinition.ShapeProxy = NewObject<UDirectMeshControlProxy>(SubSkeletalMesh, NAME_None, RF_Public | RF_Standalone);
-						ShapeDefinition.PostSetupFunction = [GroudID](AControlRigShapeActor* InShape)
+						ShapeDefinition.PostSetupFunction = [](AControlRigShapeActor* InShape)
 						{
 							if (USkeletalMeshComponent* DMCComponent = InShape ? Cast<USkeletalMeshComponent>(InShape->ProxyComponent.Get()) : nullptr)
 							{
@@ -190,19 +190,6 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 								
 								// add deformer
 								DMCComponent->SetMeshDeformer(UE::DMC::GetDeformer());
-								
-								// setup material
-								if (!UE::DMC::UseMaterialHover())
-								{
-									UOptimusDeformerInstance* MeshDeformerInstance = Cast<UOptimusDeformerInstance>(DMCComponent->GetMeshDeformerInstance());
-									if (ensure(MeshDeformerInstance))
-									{
-										FColor Color = LinearColors::SelectFColor(GroudID);
-										Color.A = 64.f;
-										ensure(MeshDeformerInstance->SetLinearColorVariable(UE::DMC::GetColorVarName(), FLinearColor(Color)));
-									}
-								}
-								
 								DMCComponent->SetUpdateAnimationInEditor(true);
 							}
 						};

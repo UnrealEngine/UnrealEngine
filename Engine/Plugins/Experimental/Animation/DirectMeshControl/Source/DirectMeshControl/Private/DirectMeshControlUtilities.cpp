@@ -24,13 +24,6 @@
 namespace UE::DMC
 {
 	
-static bool bMaterialMode = true;
-	
-bool UseMaterialHover()
-{
-	return bMaterialMode;
-}
-	
 const FName& GetSubToSourceAttrName()
 {
 	static FName VtxMappingAttrName(TEXT("SubToSource"));
@@ -45,22 +38,10 @@ const FName& GetColorVarName()
 
 UMaterial* GetMaterial()
 {
-	if (bMaterialMode)
-	{
-		static TWeakObjectPtr<UMaterial> HoveredMaterial = nullptr;
-		if (!HoveredMaterial.IsValid())
-		{
-			static FString HoveredMaterialPath(TEXT("/DirectMeshControl/Materials/M_DirectMeshControlHover"));
-			HoveredMaterial = LoadObject<UMaterial>(nullptr, HoveredMaterialPath);
-			ensure(HoveredMaterial.IsValid());
-		}
-		return HoveredMaterial.Get();
-	}
-	
 	static TWeakObjectPtr<UMaterial> Material = nullptr;
 	if (!Material.IsValid())
 	{
-		static FString MaterialPath(TEXT("/DirectMeshControl/Materials/M_DirectMeshControl"));
+		static FString MaterialPath(TEXT("/DirectMeshControl/Materials/M_DirectMeshControlHover"));
 		Material = LoadObject<UMaterial>(nullptr, MaterialPath);
 		ensure(Material.IsValid());
 	}
@@ -89,22 +70,10 @@ USkeleton* GetSkeleton()
 
 UOptimusDeformer* GetDeformer()
 {
-	if (bMaterialMode)
-	{
-		static TWeakObjectPtr<UOptimusDeformer> DeformerNoColor = nullptr;
-		if (!DeformerNoColor.IsValid())
-		{
-			static FString DeformerPath(TEXT("/DirectMeshControl/Deformers/DG_DirectMeshControlNoColor"));
-			DeformerNoColor = LoadObject<UOptimusDeformer>(nullptr, DeformerPath);
-			ensure(DeformerNoColor.IsValid());
-		}
-		return DeformerNoColor.Get();
-	}
-	
 	static TWeakObjectPtr<UOptimusDeformer> Deformer = nullptr;
 	if (!Deformer.IsValid())
 	{
-		static FString DeformerPath(TEXT("/DirectMeshControl/Deformers/DG_DirectMeshControl"));
+		static FString DeformerPath(TEXT("/DirectMeshControl/Deformers/DG_DirectMeshControlNoColor"));
 		Deformer = LoadObject<UOptimusDeformer>(nullptr, DeformerPath);
 		ensure(Deformer.IsValid());
 	}
