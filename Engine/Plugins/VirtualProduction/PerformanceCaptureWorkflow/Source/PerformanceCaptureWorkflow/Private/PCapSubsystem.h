@@ -150,6 +150,22 @@ public:
 	/** Editor Only*/
 	UPROPERTY(BlueprintAssignable, Category="Performance Capture|LiveLink")
 	FOnPCapLiveLinkSubjectEnableChanged OnPCapLiveLinkSubjectEnableChanged;
+	
+	/**
+	* Multicast delegate that will execute when the engine's Timecode provider is updated.
+	*/
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPCapTimecodeProviderChanged);
+	/** Editor Only*/
+	UPROPERTY(BlueprintAssignable, Category="Performance Capture|LiveLink")
+	FOnPCapTimecodeProviderChanged OnPCapTimecodeProviderChanged;
+	
+	/**
+	* Multicast delegate that will execute when the engine's Timestep provider is updated.
+	*/
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPCapCustomTimestepProviderChanged);
+	/** Editor Only*/
+	UPROPERTY(BlueprintAssignable, Category="Performance Capture|LiveLink")
+	FOnPCapCustomTimestepProviderChanged OnPCapCustomTimestepProviderChanged;
 
 
 #endif
@@ -198,6 +214,10 @@ private:
 	void OnLiveLinkSubjectRemoved(FLiveLinkSubjectKey Subject) const;
 
 	void OnLiveLinkSubjectEnableChanged(FLiveLinkSubjectKey Subject, bool NewEnabled) const;
+	
+	void OnTimecodeProviderChanged() const;
+	
+	void OnCustomTimestepProviderChanged() const;
 };
 
 //Todo: add post edit change to re-int the viewmodel and database helper if the user changes these once the editor has started. 
