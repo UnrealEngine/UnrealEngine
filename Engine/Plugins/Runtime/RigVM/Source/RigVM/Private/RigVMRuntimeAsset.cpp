@@ -783,7 +783,6 @@ URigVMHost* URigVMRuntimeAsset::InstantiateObject(UObject* InOuter, FName InName
 	URigVMHost* Host = NewObject<URigVMHost>(InOuter, GetRigVMHostClass(), InName, InFlags);
 	Host->GeneratedBy = TScriptInterface<IRigVMRuntimeAssetInterface>(this);
 	InitializeInstance(Host);
-	ArchetypeInstances.Add(Host);
 	return Host;
 }
 
@@ -807,6 +806,10 @@ bool URigVMRuntimeAsset::InitializeInstance(URigVMHost* InInstance)
 		VM->Initialize(Context);
 		InInstance->DrawContainer = DrawContainer;
 		InInstance->VMRuntimeSettings = RuntimeSettings;
+
+		// Register only after the instance is fully initialized so concurrent
+		// readers of ArchetypeInstances never observe a partially-bound host.
+		ArchetypeInstances.AddUnique(InInstance);
 		return true;
 	}
 	return false;

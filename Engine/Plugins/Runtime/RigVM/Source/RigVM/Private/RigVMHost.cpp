@@ -221,6 +221,40 @@ void URigVMHost::BeginDestroy()
 	TRACE_OBJECT_LIFETIME_END(this);
 }
 
+// The duplicate/import paths copy GeneratedBy via UPROPERTY but skip the asset's
+// InstantiateObject entry, so VM/Variables stay un-rebound until we re-run InitializeInstance.
+void URigVMHost::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
+	if (GeneratedBy)
+	{
+		GeneratedBy->InitializeInstance(this);
+	}
+}
+
+#if WITH_EDITOR
+void URigVMHost::PostEditImport()
+{
+	Super::PostEditImport();
+
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
+	if (GeneratedBy)
+	{
+		GeneratedBy->InitializeInstance(this);
+	}
+}
+#endif
+
 void URigVMHost::SetDeltaTime(float InDeltaTime)
 {
 	DeltaTime = InDeltaTime;
