@@ -2,7 +2,6 @@
 
 #include "NetworkAutomationTest.h"
 #include "NetworkAutomationTestMacros.h"
-#include "Tests/ScopedCDOProperty.h"
 
 #include "UObject/CoreNetTypes.h"
 
@@ -59,6 +58,76 @@ protected:
 
 		return Config->GetDefaultHysteresisFrameCount();
 	}
+
+	class FScopedDefaultHysteresisFrameCount
+	{
+	public:
+		FScopedDefaultHysteresisFrameCount(uint8 DefaultHysteresisFrameCount)
+		{
+			const UClass* NetObjectFilteringConfiglass = UReplicationFilteringConfig::StaticClass();
+			if (const FProperty* Property = NetObjectFilteringConfiglass->FindPropertyByName("DefaultHysteresisFrameCount"))
+			{
+				UReplicationFilteringConfig* FilteringConfig = GetMutableDefault<UReplicationFilteringConfig>();
+				Property->CopyCompleteValue(&PrevValue, (void*)(UPTRINT(FilteringConfig) + Property->GetOffset_ForInternal()));
+				Property->CopyCompleteValue((void*)(UPTRINT(FilteringConfig) + Property->GetOffset_ForInternal()), &DefaultHysteresisFrameCount);
+				bPrevValueIsValid = true;
+			}
+		}
+
+		~FScopedDefaultHysteresisFrameCount()
+		{
+			if (!bPrevValueIsValid)
+			{
+				return;
+			}
+
+			const UClass* NetObjectFilteringConfiglass = UReplicationFilteringConfig::StaticClass();
+			if (const FProperty* Property = NetObjectFilteringConfiglass->FindPropertyByName("DefaultHysteresisFrameCount"))
+			{
+				UReplicationFilteringConfig* FilteringConfig = GetMutableDefault<UReplicationFilteringConfig>();
+				Property->CopyCompleteValue((void*)(UPTRINT(FilteringConfig) + Property->GetOffset_ForInternal()), &PrevValue);
+				bPrevValueIsValid = true;
+			}
+		}
+
+		uint8 PrevValue = 0;
+		bool bPrevValueIsValid = false;
+	};
+
+	class FScopedHysteresisUpdateConnectionThrottling
+	{
+	public:
+		FScopedHysteresisUpdateConnectionThrottling(uint8 HysteresisUpdateConnectionThrottling)
+		{
+			const UClass* NetObjectFilteringConfiglass = UReplicationFilteringConfig::StaticClass();
+			if (const FProperty* Property = NetObjectFilteringConfiglass->FindPropertyByName("HysteresisUpdateConnectionThrottling"))
+			{
+				UReplicationFilteringConfig* FilteringConfig = GetMutableDefault<UReplicationFilteringConfig>();
+				Property->CopyCompleteValue(&PrevValue, (void*)(UPTRINT(FilteringConfig) + Property->GetOffset_ForInternal()));
+				Property->CopyCompleteValue((void*)(UPTRINT(FilteringConfig) + Property->GetOffset_ForInternal()), &HysteresisUpdateConnectionThrottling);
+				bPrevValueIsValid = true;
+			}
+		}
+
+		~FScopedHysteresisUpdateConnectionThrottling()
+		{
+			if (!bPrevValueIsValid)
+			{
+				return;
+			}
+
+			const UClass* NetObjectFilteringConfiglass = UReplicationFilteringConfig::StaticClass();
+			if (const FProperty* Property = NetObjectFilteringConfiglass->FindPropertyByName("HysteresisUpdateConnectionThrottling"))
+			{
+				UReplicationFilteringConfig* FilteringConfig = GetMutableDefault<UReplicationFilteringConfig>();
+				Property->CopyCompleteValue((void*)(UPTRINT(FilteringConfig) + Property->GetOffset_ForInternal()), &PrevValue);
+				bPrevValueIsValid = true;
+			}
+		}
+
+		uint8 PrevValue = 0;
+		bool bPrevValueIsValid = false;
+	};
 
 private:
 	void InitNetObjectFilterDefinitions()
@@ -1949,8 +2018,8 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisKicksInForDynamicallyFilter
 // Dynamic filtering should cause hysteresis to kick in for a filtered out object without a filter profile, thus using default hysteresis frame count.
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisKicksInForDynamicallyFilteredOutObjectWithoutFilterProfile)
 {
-	constexpr uint8 DefaultHysteresisFrameCount = 3u;
-	TScopedCDOProperty<UReplicationFilteringConfig, uint8> ScopedDefaultHysteresisFrameCount(FName(TEXT("DefaultHysteresisFrameCount")), DefaultHysteresisFrameCount);
+	constexpr uint32 DefaultHysteresisFrameCount = 3;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(DefaultHysteresisFrameCount);
 
 	// Add client
 	FReplicationSystemTestClient* Client = CreateClient();
@@ -1982,8 +2051,8 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisKicksInForDynamicallyFilter
 // Owner filtering changes should not cause hysteresis to kick in.
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisDoesNotKickInForOwnerFilteredObject)
 {
-	constexpr uint8 DefaultHysteresisFrameCount = 3u;
-	TScopedCDOProperty<UReplicationFilteringConfig, uint8> ScopedDefaultHysteresisFrameCount(FName(TEXT("DefaultHysteresisFrameCount")), DefaultHysteresisFrameCount);
+	constexpr uint32 DefaultHysteresisFrameCount = 3;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(DefaultHysteresisFrameCount);
 
 	// Add client
 	FReplicationSystemTestClient* Client = CreateClient();
@@ -2012,8 +2081,8 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisDoesNotKickInForOwnerFilter
 // Exclusion group filtering changes should not cause hysteresis to kick in.
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisDoesNotKickInForExclusionGroupFilteredObject)
 {
-	constexpr uint8 DefaultHysteresisFrameCount = 3u;
-	TScopedCDOProperty<UReplicationFilteringConfig, uint8> ScopedDefaultHysteresisFrameCount(FName(TEXT("DefaultHysteresisFrameCount")), DefaultHysteresisFrameCount);
+	constexpr uint32 DefaultHysteresisFrameCount = 3;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(DefaultHysteresisFrameCount);
 
 	// Add client
 	FReplicationSystemTestClient* Client = CreateClient();
@@ -2089,8 +2158,8 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisDoesNotKickInForDestroyedOb
 // Test case where dependent objects are filtered out yet should be replicated due to their parent being in scope.
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisDoesNotKickInForDependentObjectWithReplicatedParent)
 {
-	constexpr uint8 DefaultHysteresisFrameCount = 2u;
-	TScopedCDOProperty<UReplicationFilteringConfig, uint8> ScopedDefaultHysteresisFrameCount(FName(TEXT("DefaultHysteresisFrameCount")), DefaultHysteresisFrameCount);
+	constexpr uint32 DefaultHysteresisFrameCount = 2;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(DefaultHysteresisFrameCount);
 
 	// Add client
 	FReplicationSystemTestClient* Client = CreateClient();
@@ -2123,8 +2192,8 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisDoesNotKickInForDependentOb
 // Test case where dependent objects are filtered out yet should be replicated due to their parent being in scope.
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisKicksInForDependentObjectWhenParentIsFilteredOut)
 {
-	constexpr uint8 DefaultHysteresisFrameCount = 3u;
-	TScopedCDOProperty<UReplicationFilteringConfig, uint8> ScopedDefaultHysteresisFrameCount(FName(TEXT("DefaultHysteresisFrameCount")), DefaultHysteresisFrameCount);
+	constexpr uint32 DefaultHysteresisFrameCount = 3;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(DefaultHysteresisFrameCount);
 
 	// Add client
 	FReplicationSystemTestClient* Client = CreateClient();
@@ -2171,8 +2240,8 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisKicksInForDependentObjectWh
 // Verify dependent object is replicated after parent is filtered out and ends up in hysteresis
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, DependentObjectIsReplicatedWhenParentIsInHysteresis)
 {
-	constexpr uint8 DefaultHysteresisFrameCount = 3u;
-	TScopedCDOProperty<UReplicationFilteringConfig, uint8> ScopedDefaultHysteresisFrameCount(FName(TEXT("DefaultHysteresisFrameCount")), DefaultHysteresisFrameCount);
+	constexpr uint32 DefaultHysteresisFrameCount = 3;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(DefaultHysteresisFrameCount);
 
 	// Add client
 	FReplicationSystemTestClient* Client = CreateClient();
@@ -2222,8 +2291,8 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, DependentObjectIsReplicatedWhenParent
 // Verify dependent object with hysteresis is replicated as long as the parent object with hysteresis is.
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, DependentObjectWithHysteresisIsReplicatedWhenParentIsInHysteresis)
 {
-	constexpr uint8 TwoFrameHysteresis = 2u;
-	TScopedCDOProperty<UReplicationFilteringConfig, uint8> ScopedDefaultHysteresisFrameCount(FName(TEXT("DefaultHysteresisFrameCount")), TwoFrameHysteresis);
+	constexpr uint32 TwoFrameHysteresis = 2;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(TwoFrameHysteresis);
 
 	// Add client
 	FReplicationSystemTestClient* Client = CreateClient();
@@ -2282,8 +2351,8 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, DependentObjectWithHysteresisIsReplic
 // Test case where dependent objects are filtered out yet should be replicated due to their parent being in scope. Dependency is then removed and hysteresis should kick in.
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisKicksInForFilteredOutFormerlyDependentObject)
 {
-	constexpr uint8 DefaultHysteresisFrameCount = 2u;
-	TScopedCDOProperty<UReplicationFilteringConfig, uint8> ScopedDefaultHysteresisFrameCount(FName(TEXT("DefaultHysteresisFrameCount")), DefaultHysteresisFrameCount);
+	constexpr uint32 DefaultHysteresisFrameCount = 2;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(DefaultHysteresisFrameCount);
 
 	// Add client
 	FReplicationSystemTestClient* Client = CreateClient();
@@ -2323,8 +2392,8 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisKicksInForFilteredOutFormer
 // Test case where an object is replicated, then filtered out and filtered in prior to hysteresis frame timeout.
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, FilteringChangesDoesNotCauseHysteresisToFilterOutObject)
 {
-	constexpr uint8 DefaultHysteresisFrameCount = 3u;
-	TScopedCDOProperty<UReplicationFilteringConfig, uint8> ScopedDefaultHysteresisFrameCount(FName(TEXT("DefaultHysteresisFrameCount")), DefaultHysteresisFrameCount);
+	constexpr uint32 DefaultHysteresisFrameCount = 3;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(DefaultHysteresisFrameCount);
 
 	// Add client
 	FReplicationSystemTestClient* Client = CreateClient();
@@ -2361,8 +2430,8 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, FilteringChangesDoesNotCauseHysteresi
 // Test case where inclusion group added objects are filtered out yet should be replicated due to the inclusion group allowing replication. Inclusion group then disallows replication causing hysteresis to kick in.
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisKicksInForFormerlyInclusionGroupAllowedObjectWhenFilterDisallowsReplication)
 {
-	constexpr uint8 DefaultHysteresisFrameCount = 2u;
-	TScopedCDOProperty<UReplicationFilteringConfig, uint8> ScopedDefaultHysteresisFrameCount(FName(TEXT("DefaultHysteresisFrameCount")), DefaultHysteresisFrameCount);
+	constexpr uint32 DefaultHysteresisFrameCount = 2;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(DefaultHysteresisFrameCount);
 
 	// Add client
 	FReplicationSystemTestClient* Client = CreateClient();
@@ -2401,8 +2470,8 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisKicksInForFormerlyInclusion
 // Variant of above test. Test case where inclusion group added objects are filtered out yet should be replicated due to the inclusion group allowing replication. Object is then removed from inclusion group causing hysteresis to kick in.
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisKicksInForFormerInclusionGroupMemberWhenFilterDisallowsReplication)
 {
-	constexpr uint8 DefaultHysteresisFrameCount = 2u;
-	TScopedCDOProperty<UReplicationFilteringConfig, uint8> ScopedDefaultHysteresisFrameCount(FName(TEXT("DefaultHysteresisFrameCount")), DefaultHysteresisFrameCount);
+	constexpr uint32 DefaultHysteresisFrameCount = 2;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(DefaultHysteresisFrameCount);
 
 	// Add client
 	FReplicationSystemTestClient* Client = CreateClient();
@@ -2441,8 +2510,8 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisKicksInForFormerInclusionGr
 // Test case where inclusion group added objects are allowed to be replicated by dyanmic filter too. Inclusion group then disallows replication which should not cause hysteresis to kick in.
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisDoesNotKickInForFormerlyInclusionGroupAllowedObjectWhenFilterAllowsReplication)
 {
-	constexpr uint8 DefaultHysteresisFrameCount = 2u;
-	TScopedCDOProperty<UReplicationFilteringConfig, uint8> ScopedDefaultHysteresisFrameCount(FName(TEXT("DefaultHysteresisFrameCount")), DefaultHysteresisFrameCount);
+	constexpr uint32 DefaultHysteresisFrameCount = 2;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(DefaultHysteresisFrameCount);
 
 	// Add client
 	FReplicationSystemTestClient* Client = CreateClient();
@@ -2481,8 +2550,8 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisDoesNotKickInForFormerlyInc
 // Variant of above test. Test case where inclusion group added objects are allowed to be replicated by dynamic filter too. Object is then removed from inclusion group which should not cause hysteresis to kick in.
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisDoesNotKickInForFormerInclusionGroupMemberWhenFilterAllowsReplication)
 {
-	constexpr uint8 DefaultHysteresisFrameCount = 2u;
-	TScopedCDOProperty<UReplicationFilteringConfig, uint8> ScopedDefaultHysteresisFrameCount(FName(TEXT("DefaultHysteresisFrameCount")), DefaultHysteresisFrameCount);
+	constexpr uint32 DefaultHysteresisFrameCount = 2;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(DefaultHysteresisFrameCount);
 
 	// Add client
 	FReplicationSystemTestClient* Client = CreateClient();
@@ -2521,8 +2590,8 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisDoesNotKickInForFormerInclu
 // Make sure that connection throttling does not cause objects to be filtered out too soon. Also verify throttling occurs.
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisConnectionThrottlingWorksAsExpected)
 {
-	constexpr uint8 ConnectionThrottlingFrameCount = 5u;
-	TScopedCDOProperty<UReplicationFilteringConfig, uint8> ConnectionThrottling(FName(TEXT("HysteresisUpdateConnectionThrottling")), ConnectionThrottlingFrameCount);
+	constexpr uint8 ConnectionThrottlingFrameCount = 5;
+	FScopedHysteresisUpdateConnectionThrottling ConnectionThrottling(ConnectionThrottlingFrameCount);
 
 	// Add client
 	FReplicationSystemTestClient* Client = CreateClient();
@@ -2659,8 +2728,8 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, LotsOfObjectsCanBeFilteredOutViaHyste
 // Test that a dynamically filtered out object doesn't enter hysteresis for late joining client 
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisDoesNotAffectDynamicallyFilteredOutObjectForLateJoiningClient)
 {
-	constexpr uint8 DefaultHysteresisFrameCount = 3u;
-	TScopedCDOProperty<UReplicationFilteringConfig, uint8> ScopedDefaultHysteresisFrameCount(FName(TEXT("DefaultHysteresisFrameCount")), DefaultHysteresisFrameCount);
+	constexpr uint32 DefaultHysteresisFrameCount = 3;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(DefaultHysteresisFrameCount);
 
 	// Create object with filter which disallows replication.
 	UReplicatedTestObject* ServerObject = Server->CreateObject();
@@ -2682,8 +2751,8 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisDoesNotAffectDynamicallyFil
 // Test that a dynamically filtered out dependent objects whose parent is not in scope doesn't enter hysteresis for late joining client 
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisDoesNotAffectDynamicallyFilteredOutDependentObjectForLateJoiningClient)
 {
-	constexpr uint8 DefaultHysteresisFrameCount = 3u;
-	TScopedCDOProperty<UReplicationFilteringConfig, uint8> ScopedDefaultHysteresisFrameCount(FName(TEXT("DefaultHysteresisFrameCount")), DefaultHysteresisFrameCount);
+	constexpr uint32 DefaultHysteresisFrameCount = 3;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(DefaultHysteresisFrameCount);
 
 	// Create object with filter which disallows replication.
 	UReplicatedTestObject* ServerObject = Server->CreateObject();
@@ -2711,8 +2780,8 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisDoesNotAffectDynamicallyFil
 
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, TestDependentObjectIsFilteredOutTogetherWithExclusionFilteredOutParent)
 {
-	constexpr uint8 DefaultHysteresisFrameCount = 2u;
-	TScopedCDOProperty<UReplicationFilteringConfig, uint8> ScopedDefaultHysteresisFrameCount(FName(TEXT("DefaultHysteresisFrameCount")), DefaultHysteresisFrameCount);
+	constexpr uint32 DefaultHysteresisFrameCount = 2;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(DefaultHysteresisFrameCount);
 
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();

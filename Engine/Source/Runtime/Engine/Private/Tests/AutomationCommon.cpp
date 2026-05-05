@@ -272,17 +272,18 @@ void FTestWorldWrapper::ForwardErrorMessages(FAutomationTestBase* AutomationTest
 // FTestConsoleVariable
 
 FTestConsoleVariable::FTestConsoleVariable(const FString& InConsoleVariableName)
-	: ConsoleVariableName(InConsoleVariableName)
+	: bModified(false)
+	, ConsoleVariableName(InConsoleVariableName)
 {
-	OriginalValue.Reset();
 }
 
 FTestConsoleVariable::FTestConsoleVariable(FTestConsoleVariable&& Other)
-	: ConsoleVariableName(MoveTemp(Other.ConsoleVariableName))
+	: bModified(MoveTemp(Other.bModified))
+	, ConsoleVariableName(MoveTemp(Other.ConsoleVariableName))
 	, OriginalValue(MoveTemp(Other.OriginalValue))
 {
-	// Reset our other's original value to avoid triggering a reset of the CVar
-	Other.OriginalValue.Reset();
+	// Reset our other's modified flag to avoid triggering a reset of the CVar
+	Other.bModified = false;
 }
 
 FTestConsoleVariable::~FTestConsoleVariable()
@@ -295,8 +296,9 @@ void FTestConsoleVariable::Set(const FString& Value)
 	IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(*ConsoleVariableName);
 	if (ensure(ConsoleVariable))
 	{
-		if (!OriginalValue.IsSet())
+		if (!bModified)
 		{
+			bModified = true;
 			OriginalValue = ConsoleVariable->GetString();
 		}
 
@@ -321,19 +323,20 @@ FString FTestConsoleVariable::Get()
 
 void FTestConsoleVariable::Restore()
 {
-	if (OriginalValue.IsSet())
+	if (bModified)
 	{
 		IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(*ConsoleVariableName);
 		if (ensure(ConsoleVariable))
 		{
-			ConsoleVariable->AsVariable()->SetWithCurrentPriority(*OriginalValue.GetValue());
+			ConsoleVariable->AsVariable()->SetWithCurrentPriority(*OriginalValue);
 
 #if WITH_AUTOMATION_TESTS
-			UE_LOGF(LogEngineAutomationTests, Verbose, "CVar '%ls' was restored with the original value '%ls'.", *ConsoleVariableName, *OriginalValue.GetValue());
+			UE_LOGF(LogEngineAutomationTests, Verbose, "CVar '%ls' was restored with the original value '%ls'.", *ConsoleVariableName, *OriginalValue);
 #endif // WITH_AUTOMATION_TESTS
 		}
+
+		bModified = false;
 	}
-	OriginalValue.Reset();
 }
 
 ///////////////////////////////////////////////////////////////////////
@@ -395,15 +398,12 @@ bool FScopedTestEnvironment::TryGetConsoleVariableValue(const FString& ConsoleVa
 
 void FScopedTestEnvironment::Restore()
 {
-	check(IsInGameThread());
-
-	Variables.Empty();
-
-	for (auto& [Key, Restorer] : CDOPropertyRestorers)
+	if (!Variables.IsEmpty())
 	{
-		Restorer();
+		check(IsInGameThread());
+
+		Variables.Empty();
 	}
-	CDOPropertyRestorers.Empty();
 }
 
 ///////////////////////////////////////////////////////////////////////
