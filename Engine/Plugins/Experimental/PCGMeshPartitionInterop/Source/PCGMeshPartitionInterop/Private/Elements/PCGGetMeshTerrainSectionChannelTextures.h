@@ -85,6 +85,15 @@ struct FPCGGetMeshTerrainSectionChannelTexturesContext : public FPCGContext
 	// Effective channel/slice arrays populated.
 	bool bChannelsResolved = false;
 
+	// Source texture has requested streaming.
+	bool bStreamingRequested = false;
+
+	// Source texture is fully streamed in.
+	bool bStreamingComplete = false;
+
+	// Time the streaming wait began. Zero if no wait occurred.
+	double StreamingWaitStartTime = 0.0;
+
 	// RDG composite render command has been enqueued.
 	bool bCompositeScheduled = false;
 
