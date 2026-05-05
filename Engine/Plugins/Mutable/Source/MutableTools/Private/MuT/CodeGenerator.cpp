@@ -1673,7 +1673,7 @@ namespace UE::Mutable::Private
 
 			case EMutableMultipleTagPolicy::AllRequired:
 			{
-				bApply = true;
+				bApply = !Modifier.Node->RequiredTags.IsEmpty();
 				for (const FString& Tag : Modifier.Node->RequiredTags)
 				{
 					if (!SurfaceTags.Contains(Tag))
