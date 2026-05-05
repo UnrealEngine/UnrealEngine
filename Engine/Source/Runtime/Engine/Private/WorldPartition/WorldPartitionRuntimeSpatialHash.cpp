@@ -1784,6 +1784,41 @@ bool UWorldPartitionRuntimeSpatialHash::IsValidGrid(FName GridName, const UClass
 	return false;
 }
 
+TOptional<FFixedGridInfo> UWorldPartitionRuntimeSpatialHash::GetFixedGridInfo(FName InGridName) const
+{
+	// NAME_None maps to the first grid; mirrors the convention used elsewhere in WP runtime hashes.
+	const FSpatialHashRuntimeGrid* Grid = nullptr;
+
+	if (InGridName.IsNone())
+	{
+		Grid = Grids.IsEmpty() ? nullptr : &Grids[0];
+	}
+	else
+	{
+		for (const FSpatialHashRuntimeGrid& CandidateGrid : Grids)
+		{
+			if (CandidateGrid.GridName == InGridName)
+			{
+				Grid = &CandidateGrid;
+				break;
+			}
+		}
+	}
+
+	if ((Grid == nullptr) || (Grid->CellSize <= 0))
+	{
+		return {};
+	}
+
+	FFixedGridInfo Info;
+	Info.CellSize = static_cast<uint32>(Grid->CellSize);
+	Info.Origin = FVector(Grid->Origin.X, Grid->Origin.Y, 0.0);
+	// SpatialHash 2D-ness is hash-wide via bEnableZCulling; every grid in this hash shares the answer.
+	Info.bIs2D = !IsStreaming3D();
+
+	return Info;
+}
+
 #endif //WITH_EDITOR
 
 // Streaming interface
