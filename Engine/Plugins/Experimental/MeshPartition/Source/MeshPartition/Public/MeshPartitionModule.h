@@ -37,6 +37,8 @@ struct FCustomVersion
 		VirtualIsBaseModifier = 7,
 		// Store the component to actor relative transform in component descriptors rather than the component to world transform.
 		ComponentToActorTransform = 8,
+		// Added bIs2D flag to FCompiledSectionBuildInfo::GridSettings so 2D-grid-aware splits round-trip through serialization.
+		Added2DFlagToBuildInfo = 9,
 		// Add more versions as needed
 
 		LatestVersionPlusOne,

@@ -95,8 +95,8 @@ class UWorldPartitionMeshPartitionBuilder : public UWorldPartitionBuilder
 		// and deallocate it  before destroying the array this view references.
 		TArrayView<const FCompiledSectionDescriptor> OldCompiledSectionDescriptors;
 
-		// Resolved WP grid cell size (0 = no grid splitting). Set once per variant, before the task loop.
-		uint32								ResolvedGridCellSize = 0;
+		// Grid configuration for this variant (CellSize=0 = no grid splitting). Set once per variant, before the task loop.
+		MeshPartition::FGridSettings		GridSettings;
 
 		// Results
 		ETaskResult							Result = ETaskResult::None;

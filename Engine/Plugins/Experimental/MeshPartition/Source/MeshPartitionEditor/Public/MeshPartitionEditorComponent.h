@@ -63,9 +63,9 @@ struct FPrepareCompiledSectionsParams
 	// Full mesh for this modifier group.
 	const MeshPartition::FMeshData& FullMesh;
 
-	// Resolved WP grid cell size (cm). 0 = no grid splitting.
-	// Set by the builder from ResolveGridCellSizeFromPipeline().
-	double GridCellSize = 0.0;
+	// Grid configuration (CellSize=0 = no grid splitting).
+	// Set by the builder from ResolveGridFromPipeline().
+	MeshPartition::FGridSettings GridSettings;
 
 	// Receives per-cell sub-meshes after the call, keyed by absolute grid coordinate.
 	TMap<FIntVector, MeshPartition::FMeshData> OutCellMeshes;
@@ -124,12 +124,12 @@ public:
 
 	/**
 	 * Spawns one or more ACompiledSection actors for a modifier group.
-	 * Dispatches to a grid-aligned split or a single section based on InBuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid and InParams.GridCellSize:
-	 *   - Grid path (bSplitSectionsToMatchWorldPartitionRuntimeGrid=true, InParams.GridCellSize>0):
-	 *       Splits FullMesh by GridCellSize, spawns one section per intersecting cell,
+	 * Dispatches to a grid-aligned split or a single section based on InBuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid and InParams.GridSettings.IsGridSplit():
+	 *   - Grid path (bSplitSectionsToMatchWorldPartitionRuntimeGrid=true, InParams.GridSettings.IsGridSplit()):
+	 *       Splits FullMesh by GridSettings (honoring bIs2D), spawns one section per intersecting cell,
 	 *       populates OutCellMeshes with the per-cell sub-meshes.
 	 *   - Single path (all other cases):
-	 *       Spawns one section. Warns if bSplitSectionsToMatchWorldPartitionRuntimeGrid=true but GridCellSize is 0.
+	 *       Spawns one section. Warns if bSplitSectionsToMatchWorldPartitionRuntimeGrid=true but GridSettings.IsGridSplit() is false.
 	 * @return Array of spawned/reused sections; never empty on success.
 	 */
 	UE_API TArray<MeshPartition::ACompiledSection*> PrepareCompiledSections(

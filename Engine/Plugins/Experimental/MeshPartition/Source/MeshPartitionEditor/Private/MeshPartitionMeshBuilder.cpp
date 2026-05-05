@@ -156,37 +156,63 @@ namespace UE::MeshPartition::BuildStats
 
 namespace UE::MeshPartition::GridHelpers
 {
-	FGridDimensions ComputeGridDimensions(const FBox& InBounds, double InCellSize)
+	FGridDimensions ComputeGridDimensions(const FBox& InBounds, const MeshPartition::FGridSettings& InGridSettings)
 	{
-		check(InCellSize > 0.0);
+		check(InGridSettings.CellSize > 0);
 
-		const FVector SnappedMin(FMath::FloorToDouble(InBounds.Min.X / InCellSize) * InCellSize,
-								 FMath::FloorToDouble(InBounds.Min.Y / InCellSize) * InCellSize,
-								 FMath::FloorToDouble(InBounds.Min.Z / InCellSize) * InCellSize);
+		const double CellSize = static_cast<double>(InGridSettings.CellSize);
 
-		const FIntVector OriginCoord(FMath::FloorToInt32(InBounds.Min.X / InCellSize),
-									 FMath::FloorToInt32(InBounds.Min.Y / InCellSize),
-									 FMath::FloorToInt32(InBounds.Min.Z / InCellSize));
+		FVector SnappedMin(FMath::FloorToDouble(InBounds.Min.X / CellSize) * CellSize,
+						   FMath::FloorToDouble(InBounds.Min.Y / CellSize) * CellSize,
+						   FMath::FloorToDouble(InBounds.Min.Z / CellSize) * CellSize);
+
+		FIntVector OriginCoord(FMath::FloorToInt32(InBounds.Min.X / CellSize),
+							   FMath::FloorToInt32(InBounds.Min.Y / CellSize),
+							   FMath::FloorToInt32(InBounds.Min.Z / CellSize));
 
 		const FBox SnappedBounds(SnappedMin, InBounds.Max);
 		const FVector Extents = SnappedBounds.GetExtent();
 
-		const int32 NumX = FMath::Max(1, FMath::DivideAndRoundUp(Extents.X * 2.0, InCellSize));
-		const int32 NumY = FMath::Max(1, FMath::DivideAndRoundUp(Extents.Y * 2.0, InCellSize));
-		const int32 NumZ = FMath::Max(1, FMath::DivideAndRoundUp(Extents.Z * 2.0, InCellSize));
+		const int32 NumX = FMath::Max(1, FMath::DivideAndRoundUp(Extents.X * 2.0, CellSize));
+		const int32 NumY = FMath::Max(1, FMath::DivideAndRoundUp(Extents.Y * 2.0, CellSize));
+		int32 NumZ = FMath::Max(1, FMath::DivideAndRoundUp(Extents.Z * 2.0, CellSize));
+
+		FVector CellExtent(CellSize);
+
+		// 2D grid: collapse Z into a single column. NumZ=1; OriginCoord.Z=0 is a
+		// sentinel (no world-position Z mapping in 2D, so SectionBox.Z is NOT
+		// reconstructible from GridCellCoord alone -- consumers match on the (X,Y,0)
+		// key, never reconstruct geometry from it). SnappedMin.Z keeps the 3D-path
+		// floor(Min.Z/CellSize)*CellSize value so the section's Z lower bound stays
+		// grid-aligned and stable against FP jitter in InBounds.Min.Z across builds.
+		if (InGridSettings.bIs2D)
+		{
+			NumZ = 1;
+			OriginCoord.Z = 0;
+
+			// Floor handles legit flat-Z meshes (Max.Z == Min.Z -> centroids at Min.Z fit the
+			// inclusive Contains check) and is a best-effort fallback for malformed inputs.
+			// Truly-invalid bounds (Max.Z < Min.Z) collapse SectionBox to a thin slab and
+			// silently drop centroids above it -- ensureMsgf surfaces the upstream bug; the
+			// floor remains the shipping-build fallback.
+			ensureMsgf(InBounds.Max.Z >= InBounds.Min.Z,
+					   TEXT("ComputeGridDimensions 2D: invalid Z bounds (Min=%g, Max=%g) -- upstream FBox is malformed; SectionBox will collapse and triangles may drop"),
+					   InBounds.Min.Z, InBounds.Max.Z);
+			CellExtent.Z = FMath::Max(KINDA_SMALL_NUMBER, InBounds.Max.Z - SnappedMin.Z);
+		}
 
 		const int64 TotalCells64 = static_cast<int64>(NumX) * static_cast<int64>(NumY) * static_cast<int64>(NumZ);
 		check(TotalCells64 > 0 && TotalCells64 <= MAX_int32);
 
-		return { SnappedMin, OriginCoord, { NumX, NumY, NumZ }, static_cast<int32>(TotalCells64) };
+		return { SnappedMin, OriginCoord, { NumX, NumY, NumZ }, CellExtent, static_cast<int32>(TotalCells64) };
 	}
 
-	TMap<FIntVector, MeshPartition::FMeshData> BuildGridCellMeshes(const MeshPartition::FMeshData& InMesh, double InCellSize)
+	TMap<FIntVector, MeshPartition::FMeshData> BuildGridCellMeshes(const MeshPartition::FMeshData& InMesh, const MeshPartition::FGridSettings& InGridSettings)
 	{
-		const FGridDimensions Grid = ComputeGridDimensions(FBox(InMesh.GetBounds()), InCellSize);
+		const FGridDimensions Grid = ComputeGridDimensions(FBox(InMesh.GetBounds()), InGridSettings);
 
 		constexpr bool bFilterEmptyMeshes = false;
-		TArray<MeshPartition::FMeshData> FlatCells = BuildHelpers::BuildSections(InMesh, InCellSize, bFilterEmptyMeshes);
+		TArray<MeshPartition::FMeshData> FlatCells = BuildHelpers::BuildSections(InMesh, InGridSettings, bFilterEmptyMeshes);
 
 		TMap<FIntVector, MeshPartition::FMeshData> Result;
 		Result.Reserve(Grid.TotalCells);
@@ -529,7 +555,7 @@ namespace UE::MeshPartition::BuildHelpers
 		return Descriptors;
 	}
 
-	TArray<MeshPartition::FMeshData> BuildSections(const MeshPartition::FMeshData& InMesh, const double InSectionSize, const bool bInFilterEmptyMeshes)
+	TArray<MeshPartition::FMeshData> BuildSections(const MeshPartition::FMeshData& InMesh, const MeshPartition::FGridSettings& InGridSettings, const bool bInFilterEmptyMeshes)
 	{
 		//todo(luc.eygasier): think about reusing the spatial structure in the builder result.
 		MeshPartition::FMeshABBTree3 Spatial;
@@ -538,15 +564,12 @@ namespace UE::MeshPartition::BuildHelpers
 		Spatial.SetMesh(&InMesh, bAutoBuild);
 
 		const FBox MeshBounds(InMesh.GetBounds());
-		const GridHelpers::FGridDimensions Grid = GridHelpers::ComputeGridDimensions(MeshBounds, InSectionSize);
+
+		const GridHelpers::FGridDimensions Grid = GridHelpers::ComputeGridDimensions(MeshBounds, InGridSettings);
 
 		const int32 NumberOfMeshSectionsX = Grid.CellNumber.X;
 		const int32 NumberOfMeshSectionsY = Grid.CellNumber.Y;
-		const int32 NumberOfMeshSectionsZ = Grid.CellNumber.Z;
 		const int32 TotalNumberOfSections = Grid.TotalCells;
-
-		const FBox SnappedMeshBounds(Grid.SnappedMin, MeshBounds.Max);
-		const UE::Geometry::FAxisAlignedBox3d AlignedMeshBounds(SnappedMeshBounds);
 
 		TArray<MeshPartition::FMeshData> Result;
 
@@ -564,10 +587,10 @@ namespace UE::MeshPartition::BuildHelpers
 				const int32 SectionIndexY = SectionIndex / NumberOfMeshSectionsX % NumberOfMeshSectionsY;
 				const int32 SectionIndexZ = SectionIndex / (NumberOfMeshSectionsX * NumberOfMeshSectionsY);
 
-				const FVector SectionPos = AlignedMeshBounds.Min + FVector(SectionIndexX, SectionIndexY, SectionIndexZ) * InSectionSize;
+				const FVector SectionPos = Grid.SnappedMin + FVector(SectionIndexX, SectionIndexY, SectionIndexZ) * Grid.CellExtent;
 
-				const UE::Geometry::FAxisAlignedBox3d SectionBox(SectionPos, SectionPos + InSectionSize);
-				const UE::Geometry::FAxisAlignedBox3d ExpandedSectionBox(SectionPos - KINDA_SMALL_NUMBER, SectionPos + InSectionSize + KINDA_SMALL_NUMBER);
+				const UE::Geometry::FAxisAlignedBox3d SectionBox(SectionPos, SectionPos + Grid.CellExtent);
+				const UE::Geometry::FAxisAlignedBox3d ExpandedSectionBox(SectionPos - KINDA_SMALL_NUMBER, SectionPos + Grid.CellExtent + KINDA_SMALL_NUMBER);
 
 				MeshPartition::FMeshABBTree3::FTreeTraversal Traversal;
 

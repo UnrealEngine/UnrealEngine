@@ -3,12 +3,12 @@
 #include "MeshPartitionWorldPartitionHelpers.h"
 
 #include "EditorBuildUtils.h"
-#include "Engine/StaticMesh.h"
 #include "Engine/LevelStreaming.h"
+#include "Engine/StaticMesh.h"
 #include "MeshPartition.h"
-#include "MeshPartitionCompiledSection.h"
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionEditorModule.h"
+#include "MeshPartitionGridSettings.h"
 #include "MeshPartitionMeshBuilder.h"
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionModifierDescriptors.h"
@@ -18,10 +18,9 @@
 #include "Misc/App.h"
 #include "SourceControlHelpers.h"
 #include "UObject/SavePackage.h"
-#include "WorldPartition/RuntimeHashSet/RuntimePartitionLHGrid.h"
-#include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
+#include "WorldPartition/WorldPartitionRuntimeHash.h"
 #include "Algo/ForEach.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -29,100 +28,101 @@
 
 namespace UE::MeshPartition::WorldPartitionHelpers
 {
-	uint32 GetGridCellSize(const UWorld* InWorld, FName InGridName)
+	namespace WorldPartitionHelpersLocals
 	{
-		if (InWorld == nullptr)
+		MeshPartition::FGridSettings ResolveGridSettings(const UWorld* InWorld, const FName InGridName)
 		{
-			return 0;
+			// NAME_None is valid: WP runtime hashes map it to their first/main grid.
+
+			if (InWorld == nullptr)
+			{
+				return {};
+			}
+
+			const UWorldPartition* WorldPartition = InWorld->GetWorldPartition();
+
+			if (WorldPartition == nullptr)
+			{
+				return {};
+			}
+
+			const UWorldPartitionRuntimeHash* RuntimeHash = WorldPartition->RuntimeHash;
+
+			if (RuntimeHash == nullptr)
+			{
+				return {};
+			}
+
+			const TOptional<FFixedGridInfo> Info = RuntimeHash->GetFixedGridInfo(InGridName);
+
+			if (!Info.IsSet())
+			{
+				return {};
+			}
+
+			return { Info->CellSize, Info->bIs2D };
 		}
-
-		// NAME_None is valid: ResolveRuntimePartition maps it to the first (main) grid.
-
-		const UWorldPartition* WorldPartition = InWorld->GetWorldPartition();
-		
-		if (WorldPartition == nullptr)
-		{
-			return 0;
-		}
-
-		const UWorldPartitionRuntimeHash* RuntimeHash = WorldPartition->RuntimeHash;
-
-		if (RuntimeHash == nullptr)
-		{
-			return 0;
-		}
-
-		const TOptional<FFixedGridInfo> Info = RuntimeHash->GetFixedGridInfo(InGridName);
-
-		if (!Info.IsSet())
-		{
-			return 0;
-		}
-
-		return Info->CellSize;
 	}
 
-	uint32 ResolveGridCellSizeFromPipeline(const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant, const UWorld* InWorld)
+	MeshPartition::FGridSettings ResolveGridFromPipeline(const MeshPartition::FCompiledSectionBuildVariant& InBuildVariant, const UWorld* InWorld)
 	{
 		if (InBuildVariant.TransformerPipeline == nullptr)
 		{
-			return 0;
+			return {};
 		}
 
 		// Find the last FWPActorPropertiesTransformer in the pipeline (iterate in reverse)
 		const TArray<TInstancedStruct<MeshPartition::FTransformer>>& Transformers = InBuildVariant.TransformerPipeline->GetTransformers();
-		
+
 		for (int32 TransformerIndex = Transformers.Num() - 1; TransformerIndex >= 0; --TransformerIndex)
 		{
 			if (Transformers[TransformerIndex].GetScriptStruct() == MeshPartition::FWPActorPropertiesTransformer::StaticStruct())
 			{
 				const FName GridName = Transformers[TransformerIndex].Get<MeshPartition::FWPActorPropertiesTransformer>().GetRuntimeGrid();
-				uint32 CellSize = GetGridCellSize(InWorld, GridName);
-				
-				if (CellSize > 0)
+
+				if (MeshPartition::FGridSettings Resolved = WorldPartitionHelpersLocals::ResolveGridSettings(InWorld, GridName); Resolved.IsGridSplit())
 				{
-					return CellSize;
+					return Resolved;
 				}
 
 				// Fallback: if the named grid was not found, try the main grid
 				if (!GridName.IsNone())
 				{
-					CellSize = GetGridCellSize(InWorld, NAME_None);
-				
-					if (CellSize > 0)
+					if (MeshPartition::FGridSettings MainResolved = WorldPartitionHelpersLocals::ResolveGridSettings(InWorld, NAME_None); MainResolved.IsGridSplit())
 					{
-						UE_LOGF(LogMegaMeshEditor, Warning, "WP grid '%ls' not found — falling back to main grid (cell size %u).",
-							   *GridName.ToString(), CellSize);
-						
-						return CellSize;
+						UE_LOGF(LogMegaMeshEditor, Warning, "WP grid '%ls' not found -- falling back to main grid (cell size %u).",
+								*GridName.ToString(), MainResolved.CellSize);
+
+						return MainResolved;
 					}
 				}
 
 				UE_LOGF(LogMegaMeshEditor, Warning, "Could not resolve WP grid cell size for grid '%ls' — skipping grid-aligned splitting.", *GridName.ToString());
-				
-				return 0;
+
+				return {};
 			}
 		}
 
-		return 0;
+		return {};
 	}
 
-	TArray<FGridCellEstimate> EstimateGridCells(const FBox& InGroupBounds, double InCellSize)
+	TArray<FGridCellEstimate> EstimateGridCells(const FBox& InGroupBounds, const MeshPartition::FGridSettings& InGridSettings)
 	{
 		TArray<FGridCellEstimate> Cells;
 
-		if (InCellSize <= 0.0 || !InGroupBounds.IsValid)
+		if (!InGridSettings.IsGridSplit() || !InGroupBounds.IsValid)
 		{
 			return Cells;
 		}
 
-		const GridHelpers::FGridDimensions Grid = GridHelpers::ComputeGridDimensions(InGroupBounds, InCellSize);
+		const GridHelpers::FGridDimensions Grid = GridHelpers::ComputeGridDimensions(InGroupBounds, InGridSettings);
+
 		Cells.Reserve(Grid.TotalCells);
 
-		UE_LOGF(LogMegaMeshEditor, Verbose, "EstimateGridCells: Bounds [%.1f,%.1f,%.1f]-[%.1f,%.1f,%.1f] CellSize=%.1f → %dx%dx%d = %d cells",
+		UE_LOGF(LogMegaMeshEditor, Verbose, "EstimateGridCells: Bounds [%.1f,%.1f,%.1f]-[%.1f,%.1f,%.1f] CellSize=%u bIs2D=%d -> %dx%dx%d = %d cells",
 			   InGroupBounds.Min.X, InGroupBounds.Min.Y, InGroupBounds.Min.Z,
 			   InGroupBounds.Max.X, InGroupBounds.Max.Y, InGroupBounds.Max.Z,
-			   InCellSize, Grid.CellNumber.X, Grid.CellNumber.Y, Grid.CellNumber.Z, Grid.TotalCells);
+			   InGridSettings.CellSize, InGridSettings.bIs2D ? 1 : 0, Grid.CellNumber.X, Grid.CellNumber.Y, Grid.CellNumber.Z, Grid.TotalCells);
 
 		for (int32 SectionIndex = 0; SectionIndex < Grid.TotalCells; ++SectionIndex)
 		{
@@ -131,8 +131,8 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 			const int32 IndexZ = SectionIndex / (Grid.CellNumber.X * Grid.CellNumber.Y);
 
 			const FIntVector CellCoord = Grid.OriginCoord + FIntVector(IndexX, IndexY, IndexZ);
-			const FVector CellMin = Grid.SnappedMin + FVector(IndexX, IndexY, IndexZ) * InCellSize;
-			const FVector CellMax = CellMin + FVector(InCellSize);
+			const FVector CellMin = Grid.SnappedMin + FVector(IndexX, IndexY, IndexZ) * Grid.CellExtent;
+			const FVector CellMax = CellMin + Grid.CellExtent;
 
 			Cells.Add({ CellCoord, FBox(CellMin, CellMax) });
 		}

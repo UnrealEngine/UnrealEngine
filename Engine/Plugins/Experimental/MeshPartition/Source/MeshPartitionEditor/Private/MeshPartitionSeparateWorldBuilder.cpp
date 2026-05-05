@@ -162,17 +162,17 @@ FCachedModifierGroupBuild* SplitAndCacheGridBuild(const FCompiledSectionBuildInf
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::SplitAndCacheGridBuild);
 
 	// Read from BuildInfo — set by the WorldUpdater when creating placeholders.
-	// ResolveGridCellSizeFromPipeline requires access to WP RuntimeHash, which is not
+	// ResolveGridFromPipeline requires access to WP RuntimeHash, which is not
 	// available in the PIE world; the editor world resolved and stamped it at placeholder creation.
-	const uint32 ResolvedGridCellSize = InBuildInfo.ResolvedGridCellSize;
+	const FGridSettings& GridSettings = InBuildInfo.GridSettings;
 	TSharedPtr<const FMeshData> ProcessedMesh = InTaskHandle.GetTask()->GetMesh();
 
-	UE_LOGF(LogMegaMeshEditor, Verbose, "Grid-split build: GridCellCoord=(%d,%d,%d) ResolvedGridCellSize=%u MeshBounds=[%.1f,%.1f,%.1f]-[%.1f,%.1f,%.1f]",
-		   InBuildInfo.GridCellCoord.X, InBuildInfo.GridCellCoord.Y, InBuildInfo.GridCellCoord.Z, ResolvedGridCellSize,
+	UE_LOGF(LogMegaMeshEditor, Verbose, "Grid-split build: GridCellCoord=(%d,%d,%d) CellSize=%u bIs2D=%d MeshBounds=[%.1f,%.1f,%.1f]-[%.1f,%.1f,%.1f]",
+			InBuildInfo.GridCellCoord.X, InBuildInfo.GridCellCoord.Y, InBuildInfo.GridCellCoord.Z, GridSettings.CellSize, GridSettings.bIs2D ? 1 : 0,
 		   ProcessedMesh ? ProcessedMesh->GetBounds().Min.X : 0.0, ProcessedMesh ? ProcessedMesh->GetBounds().Min.Y : 0.0, ProcessedMesh ? ProcessedMesh->GetBounds().Min.Z : 0.0,
 		   ProcessedMesh ? ProcessedMesh->GetBounds().Max.X : 0.0, ProcessedMesh ? ProcessedMesh->GetBounds().Max.Y : 0.0, ProcessedMesh ? ProcessedMesh->GetBounds().Max.Z : 0.0);
 
-	if ((ResolvedGridCellSize == 0) || !ProcessedMesh)
+	if (!GridSettings.IsGridSplit() || !ProcessedMesh)
 	{
 		UE_LOGF(LogMegaMeshEditor, Warning, "Grid cell size could not be resolved for grid-split build — falling back to single-section.");
 		return nullptr;
@@ -183,7 +183,7 @@ FCachedModifierGroupBuild* SplitAndCacheGridBuild(const FCompiledSectionBuildInf
 	// both derive cell coordinates from world position and cell size alone, independent of
 	// the bounding box used to enumerate cells. Extra cells (from modifiers growing the mesh
 	// beyond ComputeBaseBounds) simply won't match any placeholder and are harmlessly skipped.
-	TMap<FIntVector, FMeshData> RawCellMeshes = GridHelpers::BuildGridCellMeshes(*ProcessedMesh, static_cast<double>(ResolvedGridCellSize));
+	TMap<FIntVector, FMeshData> RawCellMeshes = GridHelpers::BuildGridCellMeshes(*ProcessedMesh, GridSettings);
 
 	UE_LOGF(LogMegaMeshEditor, Verbose, "Grid-split produced %d non-empty cells (GridCellCoord=(%d,%d,%d)).",
 		   RawCellMeshes.Num(), InBuildInfo.GridCellCoord.X, InBuildInfo.GridCellCoord.Y, InBuildInfo.GridCellCoord.Z);
