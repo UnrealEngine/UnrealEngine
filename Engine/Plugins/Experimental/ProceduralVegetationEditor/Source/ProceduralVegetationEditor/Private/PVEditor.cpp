@@ -3,6 +3,7 @@
 #include "PVEditor.h"
 
 #include "AdvancedPreviewScene.h"
+#include "AdvancedPreviewSceneModule.h"
 #include "AssetEditorModeManager.h"
 #include "ContextObjectStore.h"
 #include "EditorModeManager.h"
@@ -55,6 +56,7 @@
 #define LOCTEXT_NAMESPACE "PVEditor"
 
 const FName FPVEditor::CollectionSpreadSheetTabId(TEXT("PVEditor_CollectionSpreadSheet"));
+const FName FPVEditor::PreviewSceneSettingsTabId(TEXT("PVE_PreviewSceneSettings"));
 
 using namespace PV::Graph;
 
@@ -325,6 +327,7 @@ TSharedRef<FTabManager::FLayout> FPVEditor::GetDefaultLayout() const
 						->SetSizeCoefficient(0.4f)
 						->AddTab(PCGEditorTabs::PropertyDetailsID[0], ETabState::OpenedTab)
 						->AddTab(PCGEditorTabs::UserParamsID, ETabState::OpenedTab)
+						->AddTab(PreviewSceneSettingsTabId, ETabState::ClosedTab)
 						->SetForegroundTab(FTabId(PCGEditorTabs::PropertyDetailsID[0]))
 					)
 				)
@@ -344,6 +347,20 @@ void FPVEditor::RegisterExtraTabFactories(FWorkflowAllowedTabSet& TabSet)
 		Params.Label = LOCTEXT("CollectionSpreadsheetTab", "Collection Spreadsheet");
 		TabSet.RegisterFactory(MakeShared<FPCGGenericTabFactory>(Params));
 	}
+
+	FPCGGenericTabFactoryParams PreviewParams(PreviewSceneSettingsTabId,SharedThis<FPCGEditor>(this),
+		[this]() -> TSharedRef<SWidget>
+		{
+			if (!EditorViewport.IsValid())
+			{
+				return SNullWidget::NullWidget;
+			}
+			FAdvancedPreviewSceneModule& Module = FModuleManager::LoadModuleChecked<FAdvancedPreviewSceneModule>("AdvancedPreviewScene");
+			return Module.CreateAdvancedPreviewSceneSettingsWidget(EditorViewport->GetAdvancedPreviewSceneRef());
+		}
+	);
+	PreviewParams.Label = LOCTEXT("PreviewSceneSettingsTab", "Preview Scene Settings");
+	TabSet.RegisterFactory(MakeShared<FPCGGenericTabFactory>(PreviewParams));
 }
 
 bool FPVEditor::IsPanelAvailable(const FName PanelID) const
