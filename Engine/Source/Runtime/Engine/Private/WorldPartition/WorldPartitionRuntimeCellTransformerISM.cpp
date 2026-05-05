@@ -10,6 +10,7 @@
 #include "Engine/Blueprint.h"
 #include "Engine/Level.h"
 #include "UObject/Package.h"
+#include "WorldPartition/WorldPartitionCellTransformerISMComponentDescriptor.h"
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -61,7 +62,7 @@ void UWorldPartitionRuntimeCellTransformerISM::Transform(ULevel* InLevel)
 		FISMComponentBatcher ISMComponentBatcher;
 	};
 
-	TMap<FISMComponentDescriptor, FActorComponentBatcherDescriptor> ISMComponentBatchers;
+	TMap<FWorldPartitionCellTransformerISMComponentDescriptor, FActorComponentBatcherDescriptor> ISMComponentBatchers;
 
 	for (TObjectPtr<AActor>& Actor : InLevel->Actors)
 	{
@@ -92,9 +93,10 @@ void UWorldPartitionRuntimeCellTransformerISM::Transform(ULevel* InLevel)
 
 			for (UStaticMeshComponent* StaticMeshComponent : ActorTransformableComponents)
 			{
-				FISMComponentDescriptor ISMComponentDescriptor;
-				ISMComponentDescriptor.InitFrom(StaticMeshComponent);
-				ISMComponentBatchers.FindOrAdd(ISMComponentDescriptor).ActorComponents.FindOrAdd(&Actor).Add(StaticMeshComponent);
+				FWorldPartitionCellTransformerISMComponentDescriptor Descriptor;
+				Descriptor.bStrictBucketing = bStrictBucketing;
+				Descriptor.InitFrom(StaticMeshComponent);
+				ISMComponentBatchers.FindOrAdd(Descriptor).ActorComponents.FindOrAdd(&Actor).Add(StaticMeshComponent);
 			}
 		}
 	}
