@@ -1128,14 +1128,14 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 			SpeechToAnimSolver->SetOutputControls(AudioDrivenAnimationOutputControls);
 		}
 	}
-	else if ((InputType == EDataInputType::DepthFootage || InputType == EDataInputType::MonoFootage) && !bSkipTongueSolve && GetAudioForProcessing() != nullptr)
+	else if ((InputType == EDataInputType::DepthFootage || InputType == EDataInputType::MonoFootage) && !bSkipFace && !bSkipTongueSolve && GetAudioForProcessing() != nullptr)
 	{
 		TongueSolver = MakeShared<UE::MetaHuman::Pipeline::FTongueTrackerNode>("TongueSolver");
 		TongueSolver->LoadModels();
 	}
 
 	// Setup realtime mono solver node here since, like the above, it does a LoadObject
-	if (InputType == EDataInputType::MonoFootage)
+	if (InputType == EDataInputType::MonoFootage && !bSkipFace)
 	{
 		RealtimeMonoSolver = MakeShared<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode>("RealtimeMonoSolver");
 		RealtimeMonoSolver->SetModels(MonocularAnimationPipelineModels);
