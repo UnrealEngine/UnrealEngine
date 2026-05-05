@@ -229,11 +229,15 @@ namespace UE { namespace Anim {
 			AttributeSet.DataPtrs.Add(DataPtr);
 			AttributeSet.WeightIndices.Add(WeightIndex);
 
-			const float Weight = GetContainerWeight(WeightIndex);
-			if (Weight > AttributeSet.HighestWeight)
+			// Only track highest-weighted container when using container-level weights (not per-bone)
+			if (HasContainerWeights())
 			{
-				AttributeSet.HighestWeight = Weight;
-				AttributeSet.HighestWeightedIndex = AttributeSet.DataPtrs.Num() - 1;
+				const float Weight = GetContainerWeight(WeightIndex);
+				if (Weight > AttributeSet.HighestWeight)
+				{
+					AttributeSet.HighestWeight = Weight;
+					AttributeSet.HighestWeightedIndex = AttributeSet.DataPtrs.Num() - 1;
+				}
 			}
 		};
 
