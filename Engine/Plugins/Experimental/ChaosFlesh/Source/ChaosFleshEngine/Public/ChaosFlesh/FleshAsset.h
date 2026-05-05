@@ -187,10 +187,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering")
 	TObjectPtr<USkeletalMesh> TargetDeformationSkeleton;
 
-	//
-	// Static Mesh
-	//
-	UPROPERTY(EditAnywhere, Category = "Geometry")
+	UE_DEPRECATED(5.8, "FleshAsset StaticMesh property is deprecated, as it is not no longer used")
+	UPROPERTY()
 	TObjectPtr<UStaticMesh> StaticMesh;
 
 #if WITH_EDITORONLY_DATA
