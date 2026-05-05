@@ -28,6 +28,7 @@
 #include "ScreenRendering.h"
 #include "SequencerSectionPainter.h"
 #include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
 #include "TimeToPixel.h"
 #include "TrackEditorThumbnail/TrackEditorThumbnailPool.h"
 #include "Widgets/Layout/SBox.h"
@@ -63,26 +64,28 @@ namespace UE::MediaThumbnailSection
 		 * @param InString String
 		 * @param InVerticalOffset Vertical offset relative to either the top or bottom of the section.
 		 * @param InOffsetOrigin Origin of the vertical offset
-		 * @return 
+		 * @param InHorizontalOffset Additional horizontal offset added to the base X anchor. Use this to chain
+		 *        multiple PaintString calls on the same line: pass the running sum of prior segments' widths.
+		 * @return Size of the painted text in local coordinates.
 		 */
-		FVector2f PaintString(FSequencerSectionPainter& InPainter, const FString& InString, float InVerticalOffset, EOffsetOrigin InOffsetOrigin)
+		FVector2f PaintString(FSequencerSectionPainter& InPainter, const FString& InString, float InVerticalOffset, EOffsetOrigin InOffsetOrigin, float InHorizontalOffset = 0.0f)
 		{
 			FColor CurrentColor = TextColor;
 			CurrentColor.A = static_cast<uint8>(InPainter.GhostAlpha * 255);
 			FVector2f TextSize = FontMeasureService->Measure(InString, FontInfo);
 			FVector2D TextOffset(EForceInit::ForceInitToZero);
-			
+
 			// Have the text on the bottom left side of the clip rect, along with single thumbnail and section title.
 			if (InOffsetOrigin == EOffsetOrigin::FromBottom)
 			{
 				FVector2D BottomLeft = InPainter.SectionGeometry.AbsoluteToLocal(InPainter.SectionClippingRect.GetBottomLeft());
-				TextOffset.Set(BottomLeft.X + ContentPadding.Left + 2, InPainter.SectionGeometry.Size.Y - (TextSize.Y + ContentPadding.Bottom));
+				TextOffset.Set(BottomLeft.X + ContentPadding.Left + 2 + InHorizontalOffset, InPainter.SectionGeometry.Size.Y - (TextSize.Y + ContentPadding.Bottom));
 				TextOffset.Y += InVerticalOffset;
 			}
 			else
 			{
 				FVector2D TopLeft = InPainter.SectionGeometry.AbsoluteToLocal(InPainter.SectionClippingRect.GetTopLeft());
-				TextOffset.Set(TopLeft.X + ContentPadding.Left + 2, 0);
+				TextOffset.Set(TopLeft.X + ContentPadding.Left + 2 + InHorizontalOffset, 0);
 				TextOffset.Y += InVerticalOffset;
 			}
 			
@@ -363,9 +366,9 @@ void FMediaThumbnailSection::Tick(const FGeometry& AllottedGeometry, const FGeom
 
 	const bool bPreviousPerformanceWarning = bDrawSeekPerformanceWarning;
 	const bool bPreviousTextureWarning = bDrawMissingMediaTextureWarning;
-	
+
 	bDrawMissingMediaTextureWarning = false;
-	
+
 	if (MediaSection != nullptr)
 	{
 		if (GetDefault<UMovieSceneUserThumbnailSettings>()->bDrawSingleThumbnails)
@@ -389,6 +392,13 @@ void FMediaThumbnailSection::Tick(const FGeometry& AllottedGeometry, const FGeom
 	if (const UMediaPlayer* MediaPlayer = GetTemplateMediaPlayer())
 	{
 		UpdateCachedMediaInfo(MediaPlayer);
+	}
+	else
+	{
+		// No player: nothing to compare; clear the inline frame rate state.
+		bFrameRateMismatch = false;
+		PlayerInfoPrefix.Reset();
+		PlayerFrameRateText.Reset();
 	}
 
 	if (bPreviousPerformanceWarning != bDrawSeekPerformanceWarning
@@ -649,14 +659,42 @@ void FMediaThumbnailSection::DrawMediaInfo(FSequencerSectionPainter& InPainter,
 	// Ensure we have enough room to render
 	if (AvailableSectionHeight >= TextYOffsetFromTop + FontHeight)
 	{
-		FVector2f TextSize = TextPaintHelper.PaintString(InPainter, PlayerInfo, TextYOffsetFromTop, EOffsetOrigin::FromTop);
+		// The player info row is up to two inline segments on the same line:
+		//   1. PlayerInfoPrefix (everything before the FPS clause) in default color.
+		//   2. PlayerFrameRateText ("24 fps", with " (Sequence: 30 fps)" already appended on mismatch) in the
+		//      engine warning color when bFrameRateMismatch is true, default otherwise.
+		float HorizontalOffset = 0.0f;
+		float MaxSegmentHeight = 0.0f;
 
-		float RemainingSize = AvailableSectionHeight - (TextYOffsetFromTop + TextSize.Y);
+		if (!PlayerInfoPrefix.IsEmpty())
+		{
+			const FString PrefixToPaint = PlayerFrameRateText.IsEmpty() ? PlayerInfoPrefix : (PlayerInfoPrefix + TEXT(", "));
+			FVector2f Size = TextPaintHelper.PaintString(InPainter, PrefixToPaint, TextYOffsetFromTop, EOffsetOrigin::FromTop, HorizontalOffset);
+			HorizontalOffset += Size.X;
+			MaxSegmentHeight = FMath::Max(MaxSegmentHeight, Size.Y);
+		}
+
+		const FColor WarningColor = FStyleColors::Warning.GetSpecifiedColor().ToFColor(true);
+
+		if (!PlayerFrameRateText.IsEmpty())
+		{
+			TGuardValue PushColor(TextPaintHelper.TextColor, bFrameRateMismatch ? WarningColor : TextPaintHelper.TextColor);
+			FVector2f Size = TextPaintHelper.PaintString(InPainter, PlayerFrameRateText, TextYOffsetFromTop, EOffsetOrigin::FromTop, HorizontalOffset);
+			MaxSegmentHeight = FMath::Max(MaxSegmentHeight, Size.Y);
+		}
+
+		// If nothing was painted above, fall back to font height so the warning-row check below behaves as before.
+		if (MaxSegmentHeight <= 0.0f)
+		{
+			MaxSegmentHeight = FontHeight;
+		}
+
+		float RemainingSize = AvailableSectionHeight - (TextYOffsetFromTop + MaxSegmentHeight);
 
 		// Avoid having both messages overlapping.
 		if (!CachedWarningString.IsEmpty() && RemainingSize > FontHeight)
 		{
-			TGuardValue PushColor(TextPaintHelper.TextColor, FColor::Yellow);
+			TGuardValue PushColor(TextPaintHelper.TextColor, WarningColor);
 			TextPaintHelper.PaintString(InPainter, CachedWarningString, 0.0f, EOffsetOrigin::FromBottom);
 		}
 	}
@@ -854,33 +892,65 @@ void FMediaThumbnailSection::UpdateCachedMediaInfo(const UMediaPlayer* InMediaPl
 		bDrawSeekPerformanceWarning = false;
 	}
 
-	// Build the player information string.
-	PlayerInfo.Reset(512);
+	// Reset the cached info segments and the mismatch flag every update; they are repopulated below.
+	PlayerInfoPrefix.Reset(512);
+	PlayerFrameRateText.Reset(128);
+	bFrameRateMismatch = false;
 
-	// Full player info only when paused. We don't want to overload on playback.
+	// Player name, format, and resolution: paused-only to avoid overloading on playback.
 	if (bPlayerIsPaused)
 	{
-		PlayerInfo = InMediaPlayer->GetPlayerName().ToString();
+		PlayerInfoPrefix = InMediaPlayer->GetPlayerName().ToString();
 
 		constexpr int32 SelectedTrackIndex = INDEX_NONE;
 		constexpr int32 SelectedFormatIndex = INDEX_NONE;
-	
+
 		FString Format = InMediaPlayer->GetVideoTrackType(SelectedTrackIndex, SelectedFormatIndex);
 		if (!Format.IsEmpty())
 		{
-			PlayerInfo.Appendf(TEXT("%s%s"), PlayerInfo.IsEmpty() ? TEXT("") : TEXT(", "), *Format);
+			PlayerInfoPrefix.Appendf(TEXT("%s%s"), PlayerInfoPrefix.IsEmpty() ? TEXT("") : TEXT(", "), *Format);
 		}
 
 		FIntPoint Resolution = InMediaPlayer->GetVideoTrackDimensions(SelectedTrackIndex, SelectedFormatIndex);
 		if (Resolution.X != 0 || Resolution.Y != 0)
 		{
-			PlayerInfo.Appendf(TEXT("%s%dx%d"), PlayerInfo.IsEmpty() ? TEXT("") : TEXT(", "), Resolution.X, Resolution.Y);
+			PlayerInfoPrefix.Appendf(TEXT("%s%dx%d"), PlayerInfoPrefix.IsEmpty() ? TEXT("") : TEXT(", "), Resolution.X, Resolution.Y);
 		}
+	}
 
-		FText FrameRateInfo;
+	// Tile and mip counts are shown regardless of pause state. They precede the FPS clause so the
+	// FPS sits at the end of the line, where the inline sequence-FPS suffix can follow it.
+	FIntPoint TileNum(EForceInit::ForceInitToZero);
+	if (InMediaPlayer->GetMediaInfo<FIntPoint>(TileNum, UMediaPlayer::MediaInfoNameSourceNumTiles.Resolve()))
+	{
+		int32 TileTotalNum = TileNum.X * TileNum.Y;
+		if (TileTotalNum > 1)
+		{
+			PlayerInfoPrefix.Appendf(TEXT("%s%s"), PlayerInfoPrefix.IsEmpty() ? TEXT("") : TEXT(", "),
+				*FText::Format(LOCTEXT("TileNum", "Tiles: {0}"), TileTotalNum).ToString());
+		}
+	}
+
+	int32 MipNum = 0;
+	if (InMediaPlayer->GetMediaInfo<int32>(MipNum, UMediaPlayer::MediaInfoNameSourceNumMips.Resolve()))
+	{
+		if (MipNum > 1)
+		{
+			PlayerInfoPrefix.Appendf(TEXT("%s%s"), PlayerInfoPrefix.IsEmpty() ? TEXT("") : TEXT(", "),
+				*FText::Format(LOCTEXT("Mips", "Mips: {0}"), MipNum).ToString());
+		}
+	}
+
+	// FPS clause and mismatch indicator: paused-only, like the rest of the player FPS info.
+	if (bPlayerIsPaused)
+	{
+		constexpr int32 SelectedTrackIndex = INDEX_NONE;
+		constexpr int32 SelectedFormatIndex = INDEX_NONE;
 		const float FrameRate = InMediaPlayer->GetVideoTrackFrameRate(SelectedTrackIndex, SelectedFormatIndex);
 
 		UMovieSceneMediaSection* MediaSection = CastChecked<UMovieSceneMediaSection>(Section);
+
+		FText FrameRateInfo;
 		if (MediaSection && MediaSection->bManualFrameRateAlignment)
 		{
 			if (FrameRate > 0.0f)
@@ -899,30 +969,32 @@ void FMediaThumbnailSection::UpdateCachedMediaInfo(const UMediaPlayer* InMediaPl
 
 		if (!FrameRateInfo.IsEmpty())
 		{
-			PlayerInfo.Appendf(TEXT("%s%s"), PlayerInfo.IsEmpty() ? TEXT("") : TEXT(", "), *FrameRateInfo.ToString());
+			PlayerFrameRateText = FrameRateInfo.ToString();
 		}
-	}
 
-	// Get tile info. Note: this was previously displayed while running so it is kept that way.
-	FIntPoint TileNum(EForceInit::ForceInitToZero);
-	if (InMediaPlayer->GetMediaInfo<FIntPoint>(TileNum, UMediaPlayer::MediaInfoNameSourceNumTiles.Resolve()))
-	{
-		int32 TileTotalNum = TileNum.X * TileNum.Y;
-		if (TileTotalNum > 1)
+		// Mismatch detection: compare the effective media rate (manual alignment override when set, else native track rate)
+		// against the sequence's display rate. Skip when the effective rate is unknown to avoid init-time false positives.
+		// On mismatch, append the inline sequence-FPS suffix directly onto PlayerFrameRateText so a single
+		// paint call covers the yellow portion of the line.
+		if (MediaSection)
 		{
-			PlayerInfo.Appendf(TEXT("%s%s"), PlayerInfo.IsEmpty() ? TEXT("") : TEXT(", "),
-				*FText::Format(LOCTEXT("TileNum", "Tiles: {0}"), TileTotalNum).ToString());
-		}
-	}
+			if (const UMovieScene* MovieScene = MediaSection->GetTypedOuter<UMovieScene>())
+			{
+				const float EffectiveMediaRate = MediaSection->bManualFrameRateAlignment
+					? static_cast<float>(MediaSection->FrameRateAlignment.AsDecimal())
+					: FrameRate;
 
-	// Get mip info. Note: this was previously displayed while running so it is kept that way.
-	int32 MipNum = 0;
-	if (InMediaPlayer->GetMediaInfo<int32>(MipNum, UMediaPlayer::MediaInfoNameSourceNumMips.Resolve()))
-	{
-		if (MipNum > 1)
-		{
-			PlayerInfo.Appendf(TEXT("%s%s"), PlayerInfo.IsEmpty() ? TEXT("") : TEXT(", "),
-				*FText::Format(LOCTEXT("Mips", "Mips: {0}"), MipNum).ToString());
+				const double DisplayRateDecimal = MovieScene->GetDisplayRate().AsDecimal();
+
+				if (EffectiveMediaRate > 0.0f && DisplayRateDecimal > 0.0
+					&& !FMath::IsNearlyEqual(static_cast<double>(EffectiveMediaRate), DisplayRateDecimal, UE_DOUBLE_KINDA_SMALL_NUMBER))
+				{
+					bFrameRateMismatch = true;
+					PlayerFrameRateText.Append(FText::Format(
+						LOCTEXT("InlineSequenceFps", " (Sequence: {0} fps)"),
+						DisplayRateDecimal).ToString());
+				}
+			}
 		}
 	}
 }
