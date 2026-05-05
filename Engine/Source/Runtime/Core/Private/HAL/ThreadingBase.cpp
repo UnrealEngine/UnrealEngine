@@ -589,6 +589,26 @@ void FThreadManager::Tick()
 	}
 }
 
+const FString& FThreadManager::GetThreadName(uint32 ThreadId)
+{
+	static FString GameThreadName(TEXT("GameThread"));
+	static FString RenderThreadName(TEXT("RenderThread"));
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (ThreadId == GGameThreadId)
+	{
+		return GameThreadName;
+	}
+
+	if (ThreadId == GRenderThreadId)
+	{
+		return RenderThreadName;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	return Get().GetThreadNameInternal(ThreadId);
+}
+
 const FString& FThreadManager::GetThreadNameInternal(uint32 ThreadId)
 {
 	static FString NoThreadName;

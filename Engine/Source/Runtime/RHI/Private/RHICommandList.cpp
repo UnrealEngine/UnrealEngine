@@ -116,7 +116,6 @@ DECLARE_CYCLE_STAT(TEXT("Explicit wait for RHI thread"),       STAT_ExplicitWait
 DECLARE_CYCLE_STAT(TEXT("Spin RHIThread wait for stall"),      STAT_SpinWaitRHIThreadStall, STATGROUP_RHICMDLIST);
 DECLARE_CYCLE_STAT(TEXT("RHI Thread Execute"),                 STAT_RHIThreadExecute,       STATGROUP_RHICMDLIST);
 
-RHI_API TOptional<ERHIThreadMode> GPendingRHIThreadMode;
 
 /** Accumulates how many cycles the renderthread has been idle. */
 uint32 GRenderThreadIdle[ERenderThreadIdleTypes::Num] = { 0 };

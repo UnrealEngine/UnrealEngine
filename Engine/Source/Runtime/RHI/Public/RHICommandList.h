@@ -95,16 +95,6 @@ DECLARE_STATS_GROUP(TEXT("RHICommands"),STATGROUP_RHI_COMMANDS, STATCAT_Advanced
 #define RHI_EXECUTE_API RHI_API
 #endif
 
-enum class ERHIThreadMode
-{
-	None,
-	DedicatedThread,
-	Tasks
-};
-
-// Global for handling the "r.RHIThread.Enable" command.
-extern RHI_API TOptional<ERHIThreadMode> GPendingRHIThreadMode;
-
 namespace ERenderThreadIdleTypes
 {
 	enum Type

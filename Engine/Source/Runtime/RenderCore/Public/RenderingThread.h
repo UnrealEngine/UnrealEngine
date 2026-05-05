@@ -1,9 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-	RenderingThread.h: Rendering thread definitions.
-=============================================================================*/
-
 #pragma once
 
 #include "AutoRTFM.h"
@@ -128,6 +124,23 @@ public:
 ////////////////////////////////////
 
 UE_TRACE_CHANNEL_EXTERN(RenderCommandsChannel, RENDERCORE_API);
+
+#if UE_TRACE_ENABLED
+#define UE_RENDER_COMMAND_BEGIN_REGION(Region) \
+	if (RenderCommandsChannel) \
+	{ \
+		TRACE_BEGIN_REGION(Region) \
+	}
+
+#define UE_RENDER_COMMAND_END_REGION(Region) \
+	if (RenderCommandsChannel) \
+	{ \
+		TRACE_END_REGION(Region) \
+	}
+#else
+#define UE_RENDER_COMMAND_BEGIN_REGION(Region)
+#define UE_RENDER_COMMAND_END_REGION(Region)
+#endif
 
 //
 // Macros for using render commands.
