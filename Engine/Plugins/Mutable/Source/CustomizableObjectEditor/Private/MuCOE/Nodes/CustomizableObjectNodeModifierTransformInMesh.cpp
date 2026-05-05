@@ -12,7 +12,7 @@
 
 FText UCustomizableObjectNodeModifierTransformInMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Transform_Mesh_In_Mesh", "Transform Mesh In Mesh");
+	return LOCTEXT("Transform_Mesh_In_Mesh", "Mesh Transform In Mesh");
 }
 
 

@@ -25,7 +25,7 @@ UCONodeSkeletalMeshMake::UCONodeSkeletalMeshMake()
 
 FText UCONodeSkeletalMeshMake::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Skeletal_Mesh_Make_Node_Title", "Skeletal Mesh Make");
+	return LOCTEXT("Skeletal_Mesh_Make_Node_Title", "Skeletal Mesh To Object");
 }
 
 

@@ -2,15 +2,11 @@
 
 #include "CodeGenerator.h"
 
-#include "ASTOpConditional.h"
-#include "ASTOpSkeletalMeshNew.h"
-#include "ASTOpSkeletalMeshMaterialModify.h"
-#include "ASTOpSkeletalMeshMorph.h"
-#include "ASTOpSkeletalMeshMerge.h"
-#include "ASTOpConditional.h"
-#include "ASTOpSkeletalMeshClipWithMesh.h"
-#include "ASTOpSkeletalMeshTransform.h"
-
+#include "MuT/ASTOpConditional.h"
+#include "MuT/ASTOpSkeletalMeshNew.h"
+#include "MuT/ASTOpSkeletalMeshMaterialModify.h"
+#include "MuT/ASTOpSkeletalMeshMorph.h"
+#include "MuT/ASTOpSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
@@ -19,6 +15,9 @@
 #include "MuT/NodeSkeletalMeshVariation.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
+#include "MuT/ASTOpSkeletalMeshTransform.h"
+#include "MuT/ASTOpSkeletalMeshTransformWithBone.h"
+#include "MuT/NodeSkeletalMeshTransformWithBone.h"
 
 
 namespace UE::Mutable::Private
@@ -79,7 +78,11 @@ namespace UE::Mutable::Private
 	    case Node::EType::SkeletalMeshTransform:
 			GenerateSkeletalMesh_Transform(Result, Options, static_cast<const NodeSkeletalMeshTransform*>(Node.get()));
 			break;
-
+			
+	    case Node::EType::SkeletalMeshTransformWithBone:
+			GenerateSkeletalMesh_TransformWithBone(Result, Options, static_cast<const NodeSkeletalMeshTransformWithBone*>(Node.get()));
+			break;
+			
 // TODO SKM
 //		case Node::EType::SkeletalMeshClipMeshWithMesh:
 //			GenerateSkeletalMesh_ClipMeshWithMesh(Result, Options, static_cast<const NodeSkeletalMeshClipMeshWithMesh*>(Node.get()));
@@ -275,6 +278,25 @@ namespace UE::Mutable::Private
     	TransformOp->Matrix = Node->Transform;
 
     	OutResult.SkeletalMeshOp = TransformOp;
+	}
+
+
+	void CodeGenerator::GenerateSkeletalMesh_TransformWithBone(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshTransformWithBone* Node)
+	{
+    	Ptr<ASTOpSkeletalMeshTransformWithBone> Op = new ASTOpSkeletalMeshTransformWithBone;
+
+    	Op->BoneName = Node->BoneName;
+    	Op->ThresholdFactor = Node->ThresholdFactor;
+    	
+    	FSkeletalMeshGenerationResult SkeletalMeshResult;
+    	GenerateSkeletalMesh(SkeletalMeshResult, Options, Node->Source);
+    	Op->SourceSkeletalMesh = SkeletalMeshResult.SkeletalMeshOp;
+
+    	FMatrixGenerationResult MatrixResult;
+    	GenerateMatrix(MatrixResult, Options.GenericOptions, Node->MatrixNode);
+    	Op->Matrix = MatrixResult.op;
+    	
+    	Result.SkeletalMeshOp = Op;
 	}
 
 

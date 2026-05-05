@@ -850,6 +850,15 @@ namespace UE::Mutable::Private
 
 			break;
 		}
+        	
+        case EOpType::SK_TRANSFORMWITHBONE:
+        {
+        	FOperation::FSkeletalMeshTransformWithBoneArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshTransformWithBoneArgs>(at);
+        	f(Args.SourceSkeletalMesh);
+        	f(Args.Matrix);
+
+        	break;
+        }
 
         case EOpType::SKO_CONVERT:
         {

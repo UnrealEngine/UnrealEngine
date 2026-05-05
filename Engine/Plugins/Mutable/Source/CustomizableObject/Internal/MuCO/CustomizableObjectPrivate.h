@@ -1394,6 +1394,8 @@ enum class ECustomizableObjectVersions : int32
 	
 	SK_TRANSFORM,
 
+	SK_TRANSFORMWITHBONE,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

@@ -427,6 +427,9 @@ namespace UE::Mutable::Private
 
 		/** Clip parts of a skeletal mesh inside the volume defined by another SkeletalMesh */
 		SK_CLIPMESHWITHMESH,
+    	
+    	/** Transform with a 4x4 matrix the geometry channels of a Skeletal Mesh that are skinned to a bone or hierarchy */
+    	SK_TRANSFORMWITHBONE,
 
 		/** Convert a FSkeletalMesh to USkeletalMesh. */
     	SKO_CONVERT,
@@ -1484,6 +1487,14 @@ namespace UE::Mutable::Private
     	{
     		ADDRESS Source;
     		CONSTANT_MATRIX Matrix;
+    	};
+
+    	struct FSkeletalMeshTransformWithBoneArgs
+    	{
+    		ADDRESS SourceSkeletalMesh;
+    		ADDRESS Matrix;
+    		uint32 BoneId;
+    		float ThresholdFactor;
     	};
 
     	struct FSkeletalMeshObjectConvertArgs
