@@ -259,11 +259,6 @@ void FUpdateContextPrivate::Init(bool bUseCommitedDescriptor)
 	{
 		ComponentNames = ModelResources->ComponentNamesPerObjectComponent;
 
-		for (TTuple<int32, uint8> Pair : ModelResources->NumStreamingLODs)
-		{
-			const FName& ComponentName = ModelResources->ComponentNamesPerObjectComponent[Pair.Key];
-			NumStreamingLODs.Add(ComponentName, Pair.Value);
-		}
 	}
 	
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
@@ -1957,11 +1952,8 @@ namespace impl
 					OperationData->Objects.Emplace(SkeletalMesh);
 				}
 			}
-
-			const FName& ComponentName = OperationData->ComponentNames[Component->Id];
 			
-			const uint8 NumStreamedLODs = OperationData->bStreamMeshLODs && !OperationData->bBake ? OperationData->NumStreamingLODs[ComponentName] : 0; 
-			const uint8 ExecutionOptions = UE::Mutable::Private::FOperation::ESkeletalMeshFlags::NumStreamedLODs | NumStreamedLODs;
+			const uint16 ExecutionOptions = UE::Mutable::Private::SkeletalMeshObjectOptionsPack(true, OperationData->bStreamMeshLODs, MAX_uint8);
 			UE::Tasks::TTask<UE::Mutable::Private::FGetSkeletalMeshResult> GetSkeletalMeshTask = OperationData->MutableSystem->GetSkeletalMesh(LastTask, OperationData->LiveInstance.ToSharedRef(), Component->SkeletalMeshId, ExecutionOptions);
 			UE::Tasks::AddNested(GetSkeletalMeshTask);
 			LastTask = GetSkeletalMeshTask;
@@ -2073,7 +2065,7 @@ namespace impl
 
 			FirstLODAvailable = SkeletalMesh->FirstLODAvailable;
 			NumLODsAvailable = SkeletalMesh->LODs.Num();
-			FirstResidentLOD = FMath::Max(SkeletalMesh->NumStreamedLODs, FirstLODAvailable);
+			FirstResidentLOD = SkeletalMesh->FirstLODResident;
 			
 			Component->FirstLOD = OperationData->InstanceUpdateData.LODs.Num();
 			Component->LODCount = NumLODsAvailable;
@@ -2691,7 +2683,7 @@ namespace impl
 
 			Operation->bLiveUpdateMode = SystemPrivate->EnableMutableLiveUpdate && (StateData ? StateData->bLiveUpdateMode : false);
 		
-			Operation->bStreamMeshLODs = Operation->bLiveUpdateMode ? false : IsStreamingEnabled(*Object, State);
+			Operation->bStreamMeshLODs = IsStreamingEnabled(*Object, State) && !Operation->bLiveUpdateMode && !Operation->bBake;
 
 			TSharedPtr<UE::Mutable::Private::FLiveInstanceLogger> UpdateInstanceLogger = MakeShared<UE::Mutable::Private::FLiveInstanceLogger>();
 			UpdateInstanceLogger->SetLogger(InstancePrivate->UpdateLogger);

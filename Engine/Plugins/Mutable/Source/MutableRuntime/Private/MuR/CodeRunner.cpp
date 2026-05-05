@@ -14,6 +14,7 @@
 #include "MuR/LOD.h"
 #include "MuR/Material.h"
 #include "MuR/Mesh.h"
+#include "MuR/SkeletalMesh.h"
 #include "MuR/MeshBufferSet.h"
 #include "MuR/Model.h"
 #include "MuR/MutableMath.h"
@@ -164,12 +165,11 @@ namespace UE::Mutable::Private
 		FSystem& InSystem,
 		EExecutionStrategy InExecutionStrategy,
 		FOperation::ADDRESS At,
-		uint8 ExecutionOptions,
-		bool bForceLazy,
+		uint16 ExecutionOptions,
 		FScheduledOp::EType Type)
 	{
 		return MakeShared<CodeRunner>(InLiveInstance, FPrivateToken {},
-				InSettings, InSystem, InExecutionStrategy, At, ExecutionOptions, bForceLazy, Type);
+				InSettings, InSystem, InExecutionStrategy, At, ExecutionOptions, Type);
 	}
 
 
@@ -180,8 +180,7 @@ namespace UE::Mutable::Private
 		FSystem& InSystem,
 		EExecutionStrategy InExecutionStrategy,
 		FOperation::ADDRESS At,
-		uint8 ExecutionOptions,
-		bool bForceLazy,
+		uint16 ExecutionOptions,
 		FScheduledOp::EType Type)
 		: Settings(InSettings)
 		, LiveInstance(InLiveInstance)
@@ -210,8 +209,7 @@ namespace UE::Mutable::Private
 		FScheduledOp RootOp;
 		RootOp.At = At;
 		RootOp.ExecutionOptions = ExecutionOptions;
-		RootOp.bForceLazy = bForceLazy;
-		RootOp.Type = Type;
+		RootOp.Type = static_cast<uint16>(Type);
 		AddOp(RootOp);
 	}
 
@@ -6832,7 +6830,7 @@ namespace UE::Mutable::Private
     void CodeRunner::RunCode(const FScheduledOp& Item)
     {
 		//UE_LOGF( LogMutableCore, Log, "Running :%5d , %d ", Item.At, Item.Stage );
-		check( Item.Type == FScheduledOp::EType::Full );
+		check(Item.Type == static_cast<uint16>(FScheduledOp::EType::Full));
 
 		EOpType type = Program.GetOpType(Item.At);
 		//UE_LOGF(LogMutableCore, Log, "Running :%5d , %d, of type %d ", Item.At, Item.Stage, type);
@@ -7150,9 +7148,6 @@ namespace UE::Mutable::Private
 
 					for (int32 Index = 0; Index < NumLODs; ++Index)
 					{
-						TManagedPtr<FLOD> ResultLOD = MakeManaged<FLOD>();
-						Result->LODs[Index] = ResultLOD;
-
 						TManagedPtr<const FLOD> BaseLOD = BaseMesh->LODs.IsValidIndex(Index) ? BaseMesh->LODs[Index] : nullptr;
 						TManagedPtr<const FLOD> AddedLOD = AddedMesh->LODs.IsValidIndex(Index) ? AddedMesh->LODs[Index] : nullptr;
 
@@ -7169,14 +7164,20 @@ namespace UE::Mutable::Private
 
 							MeshMerge(ResultLODMesh.Get(), BaseLODMesh.Get(), AddedLODMesh.Get(), false, Scratch);
 
+							TManagedPtr<FLOD> ResultLOD = MakeManaged<FLOD>();
+							Result->LODs[Index] = ResultLOD;
 							ResultLOD->Meshes.Add(ResultLODMesh);
 						}
 						else if (BaseLODMesh && BaseLODMesh->GetVertexCount())
 						{
+							TManagedPtr<FLOD> ResultLOD = MakeManaged<FLOD>();
+							Result->LODs[Index] = ResultLOD;
 							ResultLOD->Meshes.Add(BaseLODMesh);
 						}
 						else if (AddedLODMesh && AddedLODMesh->GetVertexCount())
 						{
+							TManagedPtr<FLOD> ResultLOD = MakeManaged<FLOD>();
+							Result->LODs[Index] = ResultLOD;
 							ResultLOD->Meshes.Add(AddedLODMesh);
 						}
 					}
@@ -7255,27 +7256,17 @@ namespace UE::Mutable::Private
 				const TArray<FOperation::ADDRESS>& LODs = Program.ConstantUInt32Lists[Args.LODs];
 				
 				const bool bForceGeometryGeneration = CVarForceGeometryOnFirstGeneration.GetValueOnAnyThread();
+				
+				bool bInitialGeneration;
+				uint8 ItemLODIndex;
+				uint8 ItemFirstLODResident;
+				uint8 ItemFirstLODAvailable;
+				uint8 ItemNumLODs;
+				SkeletalMeshOptionsUnpack(Item.ExecutionOptions, bInitialGeneration, ItemLODIndex, ItemFirstLODResident, ItemFirstLODAvailable, ItemNumLODs);
 
-				const bool bIsNumStreamedLODs = (Item.ExecutionOptions & FOperation::ESkeletalMeshFlags::NumStreamedLODs) != 0;
-				
-				const int32 NumLODs = LODs.Num();
-				check(NumLODs);
-
-				uint8 LOD;
-				if (bIsNumStreamedLODs)
-				{
-					LOD = Item.ExecutionOptions & ~FOperation::ESkeletalMeshFlags::NumStreamedLODs;
-					LOD = FMath::Clamp(LOD, 0 , NumLODs - 1);
-				}
-				else
-				{
-					LOD = Item.ExecutionOptions & ~FOperation::ESkeletalMeshFlags::LODIndex;
-				}
-				
-				uint8 FirstLODAvailable = LODs.IndexOfByPredicate([](const FOperation::ADDRESS& LOD){ return LOD != 0; });
-				check(FirstLODAvailable != INDEX_NONE);
-				
-				FirstLODAvailable = FMath::Clamp(FirstLODAvailable + MutableMeshesLODBias, 0, NumLODs - 1);
+				const uint8 NumLODs = FMath::Min(ItemNumLODs, static_cast<uint8>(LODs.Num()));
+				const uint8 FirstLODAvailable = ItemFirstLODAvailable;
+				const uint8 FirstLODResident = ItemFirstLODResident;
 				
 				switch (Item.Stage)
 				{
@@ -7283,16 +7274,14 @@ namespace UE::Mutable::Private
 					{
 						TArray<FScheduledOp> Deps;
 
-						if (bIsNumStreamedLODs)
+						if (bInitialGeneration)
 						{
-							const uint8 NumStreamedLODs = LOD;
-							
 							for (uint8 LODIndex = FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
 							{
 								EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags; 
 								if (!bForceGeometryGeneration)
 								{
-									if (LODIndex < NumStreamedLODs) // If resident
+									if (LODIndex < FirstLODResident) // If resident
 									{
 										EnumRemoveFlags(MeshContentFilter, EMeshContentFlags::GeometryData);
 									}
@@ -7307,9 +7296,7 @@ namespace UE::Mutable::Private
 						}
 						else
 						{
-							const uint8 LODIndex = LOD;
-
-							FScheduledOp LODOp(LODs[LODIndex], Item);
+							FScheduledOp LODOp(LODs[ItemLODIndex], Item);
 							LODOp.ExecutionOptions = static_cast<uint8>(EMeshContentFlags::AllFlags);
 							
 							Deps.Add(LODOp);
@@ -7325,9 +7312,9 @@ namespace UE::Mutable::Private
 						Result->LODs.SetNum(NumLODs);
 						Result->FirstLODAvailable = FirstLODAvailable;
 							
-						if (bIsNumStreamedLODs)
+						if (bInitialGeneration)
 						{
-							Result->NumStreamedLODs = LOD;
+							Result->FirstLODResident = FirstLODResident;
 							
 							for (int32 MaterialIndex = 0; MaterialIndex < MaterialSlotMaterials.Num(); ++MaterialIndex)
 							{
@@ -7356,7 +7343,7 @@ namespace UE::Mutable::Private
 								EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags; 
 								if (!bForceGeometryGeneration)
 								{
-									if (LODIndex < Result->NumStreamedLODs) // If resident
+									if (LODIndex < Result->FirstLODResident) // If resident
 									{
 										EnumRemoveFlags(MeshContentFilter, EMeshContentFlags::GeometryData);
 									}
@@ -7368,12 +7355,10 @@ namespace UE::Mutable::Private
 						}
 						else
 						{
-							const uint8 LODIndex = LOD;
-
-							const FOperation::ADDRESS LODAddress = LODs[LODIndex];
+							const FOperation::ADDRESS LODAddress = LODs[ItemLODIndex];
 
 							TManagedPtr<const FLOD> SkeletalMeshLOD = LoadLOD(FCacheAddress(LODAddress, Item.ExecutionIndex, static_cast<uint8>(EMeshContentFlags::AllFlags)));
-							Result->LODs[LODIndex] = SkeletalMeshLOD;
+							Result->LODs[ItemLODIndex] = SkeletalMeshLOD;
 						}
 
 						StoreSkeletalMesh(Item, Result);
@@ -7382,6 +7367,149 @@ namespace UE::Mutable::Private
 
 				default:
 					check(false);
+				}
+
+				break;
+			}
+			
+		case EOpType::SKO_CONVERT:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT);
+        		
+				FOperation::FSkeletalMeshObjectConvertArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshObjectConvertArgs>(Item.At);
+
+				bool bInitialGeneration;
+				bool bStreamMeshLODs;
+				uint8 LODIndex;
+				SkeletalMeshObjectOptionsUnpack(Item.ExecutionOptions, bInitialGeneration, bStreamMeshLODs, LODIndex);
+				
+				int8 FirstLODAvailable = FMath::Clamp(Args.FirstLODAvailable + MutableMeshesLODBias, Args.FirstLODAvailable, Args.NumLODs - 1);
+				
+				int32 FirstLODResident = bStreamMeshLODs ? Args.FirstLODResident : FirstLODAvailable;
+				FirstLODResident = FMath::Max(FirstLODResident, FirstLODAvailable);
+				
+				const uint16 Options = SkeletalMeshOptionsPack(bInitialGeneration, LODIndex, FirstLODResident, FirstLODAvailable, Args.NumLODs);
+				
+				switch (Item.Stage)
+				{
+				case 0:
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
+					break;
+				}
+
+				case 1:
+				{
+					TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
+						
+					if (bInitialGeneration)
+					{
+						[&]()
+						{
+							if (!SkeletalMesh)
+							{
+								StoreSkeletalMesh(Item, nullptr); 
+								return;
+							}	
+								
+							bool bValid = true;
+					
+							const FName& Name = Program.ConstantNames[Args.Name];
+								
+#if DO_CHECK			
+							for (int32 LocalLODIndex = 0; LocalLODIndex < FirstLODAvailable; ++LocalLODIndex)
+							{
+								if (!SkeletalMesh->LODs.IsValidIndex(LocalLODIndex))
+								{
+									check(false);
+									bValid = false;
+									break;
+								}
+								
+								if (SkeletalMesh->LODs[LocalLODIndex])
+								{
+									check(false);
+									bValid = false;
+									break;
+								}
+							}
+#endif
+								
+							for (int32 LocalLODIndex = FirstLODAvailable; LocalLODIndex < Args.NumLODs; ++LocalLODIndex)
+							{
+								if (!SkeletalMesh->LODs.IsValidIndex(LocalLODIndex))
+								{
+									UE_LOGF(LogMutableCore, Error, "Skeletal Mesh %ls does not contain LOD %i.", *Name.ToString(), LocalLODIndex);
+									bValid = false;
+									break;
+								}
+								
+								if (!SkeletalMesh->LODs[LocalLODIndex] || SkeletalMesh->LODs[LocalLODIndex]->Meshes.IsEmpty())
+								{
+									UE_LOGF(LogMutableCore, Error, "Skeletal Mesh %ls LOD %i does not contain data.", *Name.ToString(), LocalLODIndex);
+									bValid = false;
+									break;
+								}
+							}
+								
+							if (bValid)
+							{
+								TManagedPtr<FSkeletalMesh> NewSkeletalMesh = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
+							
+								NewSkeletalMesh->FirstLODAvailable = FirstLODAvailable;
+								NewSkeletalMesh->FirstLODResident = FirstLODResident;
+
+								{
+									NewSkeletalMesh->MinLODs.Default = Args.MinLODsDefault;
+
+#if WITH_EDITORONLY_DATA
+									const TArray<uint32>& Keys = Program.ConstantUInt32Lists[Args.MinLODsKeys];
+									const TArray<int32>& Values = Program.ConstantInt32Lists[Args.MinLODsValues];
+								
+									NewSkeletalMesh->MinLODs.PerPlatform.Reserve(Keys.Num());
+									for (int32 Index = 0; Index < Keys.Num(); ++Index)
+									{
+										NewSkeletalMesh->MinLODs.PerPlatform.Add(Program.ConstantNames[Keys[Index]], Values[Index]);
+									}
+#endif
+								}
+								
+								{
+									NewSkeletalMesh->MinQualityLevelLODs.Default = Args.MinQualityLevelLODsDefault;
+
+									const TArray<int32>& Keys = Program.ConstantInt32Lists[Args.MinQualityLevelLODsKeys];
+									const TArray<int32>& Values = Program.ConstantInt32Lists[Args.MinQualityLevelLODsValues];
+								
+									NewSkeletalMesh->MinQualityLevelLODs.PerQuality.Reserve(Keys.Num());
+									for (int32 Index = 0; Index < Keys.Num(); ++Index)
+									{
+										NewSkeletalMesh->MinQualityLevelLODs.PerQuality.Add(Keys[Index], Values[Index]);
+									}
+								}
+								
+								NewSkeletalMesh->ScreenSize = Program.ConstantFloatLists[Args.ScreenSize];
+								NewSkeletalMesh->LODHysteresis = Program.ConstantFloatLists[Args.LODHysteresis];
+								NewSkeletalMesh->bSupportUniformlyDistributedSampling = Program.ConstantBoolLists[Args.bSupportUniformlyDistributedSampling];
+								NewSkeletalMesh->bAllowCPUAccess = Program.ConstantBoolLists[Args.bAllowCPUAccess];
+								
+								StoreSkeletalMesh(Item, NewSkeletalMesh); // TODO SKMPIN This should be StoreSkeletalMeshObject and store a TPassthroughObject<USkeletalMesh>(new USkeletalMesh)
+							}
+							else
+							{
+								StoreSkeletalMesh(Item, nullptr); 
+							}
+						}();
+					}
+					else
+					{
+						StoreSkeletalMesh(Item, SkeletalMesh);
+					}
+					
+					break;
+				}
+
+				default:
+					unimplemented();
 				}
 
 				break;
@@ -7675,7 +7803,7 @@ namespace UE::Mutable::Private
 	void CodeRunner::RunCodeImageDesc(const FScheduledOp& Item)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc);
-		check(Item.Type == FScheduledOp::EType::ImageDesc);
+		check(Item.Type == static_cast<uint16>(FScheduledOp::EType::ImageDesc));
 
 		EOpType Type = Program.GetOpType(Item.At);
 		switch (Type)
@@ -7791,7 +7919,7 @@ namespace UE::Mutable::Private
 			{
 				// We need to run the full condition result
 				FScheduledOp FullConditionOp(Args.condition, Item);
-				FullConditionOp.Type = FScheduledOp::EType::Full;
+				FullConditionOp.Type = static_cast<uint16>(FScheduledOp::EType::Full);
 
 				AddOp(FScheduledOp(Item.At, Item, 1), FullConditionOp);
 				break;
@@ -7842,7 +7970,7 @@ namespace UE::Mutable::Private
 				{
 					// We need to run the full condition result
 					FScheduledOp FullVariableOp(VarAddress, Item);
-					FullVariableOp.Type = FScheduledOp::EType::Full;
+					FullVariableOp.Type = static_cast<uint16>(FScheduledOp::EType::Full);
 					AddOp(FScheduledOp(Item.At, Item, 1), FullVariableOp);
 				}
 				else
@@ -8236,7 +8364,7 @@ namespace UE::Mutable::Private
 			{
 				// We need to run the full layout
 				FScheduledOp FullLayoutOp(Args.Layout, Item);
-				FullLayoutOp.Type = FScheduledOp::EType::Full;
+				FullLayoutOp.Type = static_cast<uint16>(FScheduledOp::EType::Full);
 				AddOp(FScheduledOp(Item.At, Item, 1), FullLayoutOp);
 				break;
 			}
@@ -8753,7 +8881,7 @@ namespace UE::Mutable::Private
 			case 0:
 			{
 				FScheduledOp MaterialOp(Args.Material, Item);
-				MaterialOp.Type = FScheduledOp::EType::Full;
+				MaterialOp.Type = static_cast<uint16>(FScheduledOp::EType::Full);
 
 				AddOp(FScheduledOp(Item.At, Item, 1), MaterialOp);
 				break;
@@ -8761,7 +8889,7 @@ namespace UE::Mutable::Private
 			case 1:
 			{
 				FCacheAddress CacheMaterialOp(Args.Material, Item);
-				CacheMaterialOp.Type = FScheduledOp::EType::Full;
+				CacheMaterialOp.Type =  static_cast<uint16>(FScheduledOp::EType::Full);
 
 				TManagedPtr<const FMaterial> Material = LoadMaterial(CacheMaterialOp);
 
@@ -8819,7 +8947,7 @@ namespace UE::Mutable::Private
 			case 2:
 			{
 				FCacheAddress CacheMaterialOp(Args.Material, Item);
-				CacheMaterialOp.Type = FScheduledOp::EType::Full;
+				CacheMaterialOp.Type =  static_cast<uint16>(FScheduledOp::EType::Full);
 
 				FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
 

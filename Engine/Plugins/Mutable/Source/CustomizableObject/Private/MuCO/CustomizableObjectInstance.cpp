@@ -3005,8 +3005,6 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 
 	UCustomizableObjectInstance* Instance = Context->Instance.Get();
 	check(Instance);
-
-	UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
 	
 	const FName ComponentName = Context->ComponentNames[Component->Id];
 
@@ -3142,12 +3140,11 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 			LODRenderData.bIsLODOptional = LODIndex < Context->FirstLODAvailable[ComponentName];
 			LODRenderData.bStreamedDataInlined = LODIndex >= Context->FirstResidentLOD[ComponentName];
 
-			const FMutableRefLODData& LODData = RefSkeletalMeshData.LODData[LODIndex];
 			FSkeletalMeshLODInfo& LODInfo = SkeletalMesh->AddLODInfo();
-			LODInfo.ScreenSize = LODData.LODInfo.ScreenSize;
-			LODInfo.LODHysteresis = LODData.LODInfo.LODHysteresis;
-			LODInfo.bSupportUniformlyDistributedSampling = LODData.LODInfo.bSupportUniformlyDistributedSampling;
-			LODInfo.bAllowCPUAccess = LODData.LODInfo.bAllowCPUAccess;
+			LODInfo.ScreenSize = Component->SkeletalMesh->ScreenSize[LODIndex];
+			LODInfo.LODHysteresis = Component->SkeletalMesh->LODHysteresis[LODIndex];
+			LODInfo.bSupportUniformlyDistributedSampling = Component->SkeletalMesh->bSupportUniformlyDistributedSampling[LODIndex];
+			LODInfo.bAllowCPUAccess = Component->SkeletalMesh->bAllowCPUAccess[LODIndex];
 
 			if (bEnableRayTracingFix)
 			{
@@ -3198,19 +3195,9 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 	}
 
 	// Set Min LOD (Override the Reference Skeletal Mesh LOD Settings)
-	const UModelResources& ModelResources = CustomizableObject.GetPrivate()->GetModelResourcesChecked();
-	SkeletalMesh->SetMinLod(FMath::Max(ModelResources.MinLODs.FindChecked(Component->Id).GetDefault(), static_cast<int32>(Context->FirstLODAvailable[ComponentName])));
+	SkeletalMesh->SetMinLod(FMath::Max(Component->SkeletalMesh->MinLODs.GetDefault(), static_cast<int32>(Context->FirstLODAvailable[ComponentName])));
 	
-	// Clamp QualityLevelLODs to mutable.MeshLODBias.
-	const int32 FirstLODAvailable = Context->FirstLODAvailable[ComponentName];
-	FPerQualityLevelInt MinQualityLevelLODs = ModelResources.MinQualityLevelLODs.FindChecked(Component->Id);
-	MinQualityLevelLODs.Default = FMath::Max(MinQualityLevelLODs.Default, FirstLODAvailable);
-	for (auto& Pair : MinQualityLevelLODs.PerQuality)
-	{
-		Pair.Value = FMath::Max(Pair.Value, FirstLODAvailable);
-	}
-
-	SkeletalMesh->SetQualityLevelMinLod(MinQualityLevelLODs);
+	SkeletalMesh->SetQualityLevelMinLod(Component->SkeletalMesh->MinQualityLevelLODs);
 
 	// Set up unreal's default material, will be replaced when building materials
 	{
@@ -3222,7 +3209,6 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 		// Default density
 		SetMeshUVChannelDensity(SkeletalMesh->GetMaterials()[0].UVChannelData);
 	}
-
 }
 
 

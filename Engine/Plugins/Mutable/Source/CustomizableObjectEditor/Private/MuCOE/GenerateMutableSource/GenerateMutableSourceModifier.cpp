@@ -264,7 +264,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 		SurfNode->RequiredTags = TypedNodeExt->GetNodeRequiredTags(&GenerationContext.MacroNodesStack);
 
 		// Is this enough? Should we try to narrow down with potential mesh sections modified by this?
-		int32 LODCount = GenerationContext.NumLODs[GenerationContext.CurrentSkeletalMeshComponent];
+		int32 LODCount = GenerationContext.MaxNumLODs;
 		SurfNode->LODs.SetNum(LODCount);
 
 		for (int32 LODIndex= TypedNodeExt->FirstLOD; LODIndex<LODCount; ++LODIndex)
@@ -392,7 +392,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeRem->RemoveMeshPin()))
 		{
 			// Is this enough? Should we try to narrow down with potential mesh sections modified by this?
-			int32 LODCount = GenerationContext.NumLODs[GenerationContext.CurrentSkeletalMeshComponent];
+			int32 LODCount = GenerationContext.MaxNumLODs;
 			SurfNode->LODs.SetNum(LODCount);
 
 			SurfNode->FaceCullStrategy = TypedNodeRem->FaceCullStrategy;
@@ -445,7 +445,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 		SurfNode->RequiredTags = TypedNodeEdit->GetNodeRequiredTags(&GenerationContext.MacroNodesStack);
 
 		// Is this enough? Should we try to narrow down with potential mesh sections modified by this?
-		int32 LODCount = GenerationContext.NumLODs[GenerationContext.CurrentSkeletalMeshComponent];
+		int32 LODCount = GenerationContext.MaxNumLODs;
 		SurfNode->LODs.SetNum(LODCount);
 
 		for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)

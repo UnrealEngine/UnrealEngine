@@ -215,6 +215,8 @@ namespace UE::Mutable::Private
     		{
     		}
 
+    		uint8 FirstLODAvailable = 0;
+    		uint8 NumLODs = 0;
 			FGenericGenerationOptions GenericOptions;
     		const NodeComponentNew* Component = nullptr;
     	};
@@ -942,10 +944,9 @@ namespace UE::Mutable::Private
     		FGeneratedSkeletalMeshObjectsMap Map;
     	};
     	FGeneratedSkeletalMeshObjects GeneratedSkeletalMeshObjects;
-    	void GenerateSkeletalMeshObject(FSkeletalMeshObjectGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const Ptr<const NodeSkeletalMeshObject>&);
-    	void GenerateSkeletalMeshObject_Convert(FSkeletalMeshObjectGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectConvert*);
-    	void GenerateSkeletalMeshObject_Parameter(FSkeletalMeshObjectGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectParameter*);
-
+    	void GenerateSkeletalMeshObject(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const Ptr<const NodeSkeletalMeshObject>&);
+    	void GenerateSkeletalMeshObject_Convert(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectConvert*);
+    	void GenerateSkeletalMeshObject_Parameter(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectParameter*);
 
 // TODO SKM
 //		void GenerateSkeletalMesh_ClipMeshWithMesh(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshClipMeshWithMesh*);

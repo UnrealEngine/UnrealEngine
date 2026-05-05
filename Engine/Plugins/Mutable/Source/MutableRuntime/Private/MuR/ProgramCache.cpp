@@ -1091,7 +1091,7 @@ namespace ProgramCacheInternals
 	{
 		EDataType DataType = GetAddressDataType(Address.At);
 		
-		if (Address.Type == FScheduledOp::EType::Full)
+		if (Address.Type == static_cast<uint16>(FScheduledOp::EType::Full))
 		{
 			switch (DataType)
 			{
@@ -1169,7 +1169,7 @@ namespace ProgramCacheInternals
 			}
 			}
 		}
-		else if (Address.Type == FScheduledOp::EType::ImageDesc)
+		else if (Address.Type == static_cast<uint16>(FScheduledOp::EType::ImageDesc))
 		{
 			return FTypeErasedOpCacheDataRef(Internals->ImageDescCache);
 		}
@@ -1402,7 +1402,7 @@ namespace ProgramCacheInternals
 	void FProgramCache::StoreImageDesc(FCacheAddress Address, const FExtendedImageDesc& Value)
 	{
 		//check(GetAddressDataType(Address.At) == EDataType::Image);
-		check(Address.Type == FScheduledOp::EType::ImageDesc);
+		check(Address.Type == static_cast<uint16>(FScheduledOp::EType::ImageDesc));
 
 		bool bSuccess = GetInternals()->ImageDescCache.SetValue(Address, Value);
 		check(bSuccess);
@@ -1410,7 +1410,7 @@ namespace ProgramCacheInternals
 
 	void FProgramCache::StoreVoid(FCacheAddress Address)
 	{
-		check(Address.Type != FScheduledOp::EType::Full);
+		check(Address.Type != static_cast<uint16>(FScheduledOp::EType::Full));
 
 		bool bSuccess = GetInternals()->VoidCache.SetValue(Address, ProgramCacheInternals::FVoidType{});
 		check(bSuccess);
@@ -1599,7 +1599,7 @@ namespace ProgramCacheInternals
 	FExtendedImageDesc FProgramCache::LoadImageDesc(FCacheAddress Address)
 	{
 		//checkSlow(GetAddressDataType(Address.At) == EDataType::Image);
-		check(Address.Type == FScheduledOp::EType::ImageDesc);
+		check(Address.Type == static_cast<uint16>(FScheduledOp::EType::ImageDesc));
 		
 		FExtendedImageDesc Value;
 		GetInternals()->ImageDescCache.GetValue(Address, Value);
@@ -1609,7 +1609,7 @@ namespace ProgramCacheInternals
 
 	void FProgramCache::LoadVoid(FCacheAddress Address)
 	{
-		check(Address.Type != FScheduledOp::EType::Full);
+		check(Address.Type !=  static_cast<uint16>(FScheduledOp::EType::Full));
 
 		ProgramCacheInternals::FVoidType Result;
 		GetInternals()->VoidCache.GetValue(Address, Result);

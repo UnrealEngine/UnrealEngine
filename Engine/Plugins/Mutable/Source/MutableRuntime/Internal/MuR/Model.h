@@ -246,10 +246,19 @@ namespace UE::Mutable::Private
 
 		/** */
 		TArray<TArray<uint32>> ConstantUInt32Lists;
+    	
+    	/** */
+    	TArray<TArray<int32>> ConstantInt32Lists;
 
 		/** */
 		TArray<TArray<uint64>> ConstantUInt64Lists;
 
+    	/** */
+    	TArray<TArray<float>> ConstantFloatLists;
+
+    	/** */
+    	TArray<TArray<bool>> ConstantBoolLists;
+    	
         /** Constant layout data */
 		TArray<TManagedPtr<const FLayout>> ConstantLayouts;
 
@@ -352,8 +361,10 @@ namespace UE::Mutable::Private
         UE_API FOperation::CONSTANT_STRING AddConstant(const FString& Str);
     	
         UE_API FOperation::ADDRESS AddConstant(const TArray<uint32>& UInt32List);
+
+    	UE_API FOperation::ADDRESS AddConstant(const TArray<int32>& Int32List);
     	
-        UE_API  FOperation::ADDRESS AddConstant(const TArray<uint64>& UInt64List);
+        UE_API FOperation::CONSTANT_LIST_UINT64 AddConstant(const TArray<uint64>& UInt64List);
     	
         UE_API FOperation::ADDRESS AddConstant(const TArray<FString>& StringList);
 
@@ -370,6 +381,11 @@ namespace UE::Mutable::Private
         UE_API FOperation::ADDRESS AddConstant(const FRichCurve& Constant);
     	
         UE_API FOperation::ADDRESS AddConstant(const TManagedPtr<const FMaterial>& Material);
+    	
+    	UE_API FOperation::ADDRESS AddConstant(const TArray<float>& FloatList);
+
+    	UE_API FOperation::ADDRESS AddConstant(const TArray<bool>& BoolList);
+
 #endif //WITH_EDITOR
     	
         UE_API EOpType GetOpType(FOperation::ADDRESS At) const;

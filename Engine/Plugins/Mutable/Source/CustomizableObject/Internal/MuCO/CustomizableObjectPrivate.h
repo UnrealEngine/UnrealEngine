@@ -319,63 +319,6 @@ struct FMutableRefSocket
 
 
 USTRUCT()
-struct FMutableRefLODInfo
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	float ScreenSize = 0.f;
-
-	UPROPERTY()
-	float LODHysteresis = 0.f;
-
-	UPROPERTY()
-	bool bSupportUniformlyDistributedSampling = false;
-
-	UPROPERTY()
-	bool bAllowCPUAccess = false;
-
-#if WITH_EDITORONLY_DATA
-	friend FArchive& operator<<(FArchive& Ar, FMutableRefLODInfo& Data);
-#endif
-};
-
-
-USTRUCT()
-struct FMutableRefLODRenderData
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	bool bIsLODOptional = false;
-
-	UPROPERTY()
-	bool bStreamedDataInlined = false;
-
-#if WITH_EDITORONLY_DATA
-	friend FArchive& operator<<(FArchive& Ar, FMutableRefLODRenderData& Data);
-#endif
-};
-
-
-USTRUCT()
-struct FMutableRefLODData
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FMutableRefLODInfo LODInfo;
-
-	UPROPERTY()
-	FMutableRefLODRenderData RenderData;
-
-#if WITH_EDITORONLY_DATA
-	friend FArchive& operator<<(FArchive& Ar, FMutableRefLODData& Data);
-#endif
-};
-
-
-USTRUCT()
 struct FMutableRefSkeletalMeshSettings
 {
 	GENERATED_BODY()
@@ -408,11 +351,7 @@ struct FMutableRefSkeletalMeshData
 	// Optional USkeletalMeshLODSettings
 	UPROPERTY()
 	TObjectPtr<USkeletalMeshLODSettings> SkeletalMeshLODSettings;
-
-	// LOD info
-	UPROPERTY()
-	TArray<FMutableRefLODData> LODData;
-
+	
 	// Sockets
 	UPROPERTY()
 	TArray<FMutableRefSocket> Sockets;
@@ -1074,29 +1013,9 @@ public:
 	UPROPERTY()
 	TMap<TObjectPtr<const UScriptStruct>, uint32> ExternalOperationVersions;
 	
-	/** Key is FComponentId. Max number of LODs in the compiled Model. */
-	UPROPERTY()
-	TMap<int32, uint8> NumLODs;
-
-	/** Key is FComponentId. Max number of LODs to stream. Mutable will always generate at least one LOD. */
-	UPROPERTY()
-	TMap<int32, uint8> NumStreamingLODs;
-
-	/** Key is FComponentId. First LOD available, some platforms may remove lower LODs when cooking, this MinLOD represents the first LOD we can generate */
-	UPROPERTY()
-	TMap<int32, uint8> FirstLODs; // TODO SKMPIN USED? We already get this from FSkeletalMesh.
-
 	/** Key is FComponentId. Name of all possible components. */
 	UPROPERTY()
 	TArray<FName> ComponentNamesPerObjectComponent;
-
-	/** Key is FComponentId. Minimum LOD to render per Platform. */
-	UPROPERTY()
-	TMap<int32, FPerPlatformInt> MinLODs;
-
-	/** Key is FComponentId. Minimum LOD to render per Quality level. */
-	UPROPERTY()
-	TMap<int32, FPerQualityLevelInt> MinQualityLevelLODs;
 
 	UPROPERTY()
 	TMap<FString, TObjectPtr<UTexture>> TextureParameterDefaultValues;
@@ -1471,6 +1390,8 @@ enum class ECustomizableObjectVersions : int32
 	
 	SKO_CONVERTBackout,
 
+	SKO_CONVERTRestore,
+	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

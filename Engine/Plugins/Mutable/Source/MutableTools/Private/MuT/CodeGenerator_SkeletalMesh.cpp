@@ -108,12 +108,14 @@ namespace UE::Mutable::Private
 			return;
 		}
 
+    	uint8 NumLODs = FMath::Min(Options.NumLODs, static_cast<uint8>(Node->LODs.Num()));
+    	
     	TArray<FLODTask> LODTasks;
-    	LODTasks.SetNum(Node->LODs.Num());
+    	LODTasks.SetNum(NumLODs);
     	
     	// Launch tasks for each lod, making sure each LOD depends on the previous one.
     	FLODTask LastLODTask;
-    	for (int32 LODIndex = 0; LODIndex < Node->LODs.Num(); ++LODIndex)
+    	for (int32 LODIndex = Options.FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
     	{
 			const NodeLOD* LODNode = Node->LODs[LODIndex].get();
 			if (LODNode && SkeletalMeshData->SurfacesPerLOD.IsValidIndex(LODIndex))
@@ -132,10 +134,17 @@ namespace UE::Mutable::Private
 
 		Ptr<ASTOp> LastSkeletalMeshOp;
 
-    	// Create the expression for each component in this object
 		Ptr<ASTOpSkeletalMeshNew> SkeletalMeshNewOp = new ASTOpSkeletalMeshNew();
-    	for (FLODTask& LODTask : LODTasks)
+    	
+    	for (int32 LODIndex = 0; LODIndex < Options.FirstLODAvailable; ++LODIndex)
     	{
+    		SkeletalMeshNewOp->LODs.Emplace(SkeletalMeshNewOp, nullptr);
+    	}
+    	
+    	for (int32 LODIndex = Options.FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
+    	{
+    		FLODTask& LODTask = LODTasks[LODIndex];
+
     		WaitTask(LODTask);
 			
     		FLODGenerationResult LODResult = LODTask.GetResult();
