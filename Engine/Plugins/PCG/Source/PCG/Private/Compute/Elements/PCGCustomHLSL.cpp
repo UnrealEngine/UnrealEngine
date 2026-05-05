@@ -132,12 +132,30 @@ void UPCGCustomHLSLSettings::PreEditChange(FProperty* PropertyAboutToChange)
 
 void UPCGCustomHLSLSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	const FName MemberProperty = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
+	const FName Property = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
+
+	// Warn if the user tried to change the type of a pin that is driven by the kernel.
+	if (Property == GET_MEMBER_NAME_CHECKED(FPCGPinProperties, AllowedTypes))
+	{
+		const FPCGDataTypeIdentifier ElementType = GetElementType();
+		const bool bIsOutputPin = (MemberProperty == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, OutputPins));
+		const bool bInputForced = !bIsOutputPin && IsProcessorKernel() && !InputPins.IsEmpty() && InputPins[0].AllowedTypes != ElementType;
+		const bool bOutputForced = bIsOutputPin && (IsGeneratorKernel() || IsProcessorKernel()) && !OutputPins.IsEmpty() && OutputPins[0].AllowedTypes != ElementType;
+
+		if (bInputForced || bOutputForced)
+		{
+			const FName PinLabel = bIsOutputPin ? OutputPins[0].Label : InputPins[0].Label;
+			UE_LOGF(LogPCG, Warning, "Custom HLSL: cannot change pin '%ls' type. Kernel type '%ls' forces this pin to '%ls'. Switch the kernel type to 'Custom' to author primary pin types manually.",
+				*PinLabel.ToString(),
+				*UEnum::GetValueAsString(KernelType),
+				*ElementType.ToString());
+		}
+	}
+
 	// Apply any pin setup before refreshing the node.
 	UpdatePinSettings();
 	UpdateAttributeKeys();
-
-	const FName MemberProperty = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
-	const FName Property = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 
 	if (MemberProperty == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, OutputPins)
 		&& Property == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, OutputPins)
