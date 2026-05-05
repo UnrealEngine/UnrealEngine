@@ -33,10 +33,16 @@ namespace HordeServer
 		{
 			serviceCollection.AddSingleton<AnalyticsService>();
 
-			serviceCollection.AddSingleton<IAuthenticationProvider, DatabricksTokenProvider<StructuredAnalyticsConfig>>();
 			serviceCollection.TryAddSingleton<ITableNameFormatter, StandardTableNameFormatter>();
 
 			serviceCollection.AddHttpClient();
+
+			// Generic OAuth2 client-credentials token provider. Inert when
+			// OAuthTokenEndpoint is empty — connection-strings-with-baked-in-creds
+			// deployments (e.g. ClickHouse local) get no log noise; token-authenticated
+			// deployments (e.g. Databricks via the Simba ODBC driver) populate the
+			// OAuth* fields and the provider folds the token into the connection string.
+			serviceCollection.AddSingleton<IAuthenticationProvider, OAuthClientCredentialsTokenProvider>();
 
 			// Schema management services
 			serviceCollection.AddSingleton<ITelemetrySchemaCollection, TelemetrySchemaCollection>();
