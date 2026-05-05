@@ -8,12 +8,14 @@ namespace UnrealBuildTool.Rules
 		{
 			PublicDependencyModuleNames.AddRange([
 				"Core",
+				"CoreUObject",
 				"Engine",
+				"UMG",
 			]);
 
 			PrivateDependencyModuleNames.AddRange([
 				"ApplicationCore",
-				"CoreUObject",
+				"EngineSettings",
 				"InputCore",
 				"RenderCore",
 				"Renderer",
@@ -21,6 +23,11 @@ namespace UnrealBuildTool.Rules
 				"Slate",
 				"SlateCore",
 			]);
+
+			if (Target.bBuildEditor)
+			{
+				PrivateDependencyModuleNames.Add("UnrealEd");
+			}
 		}
 	}
 }
