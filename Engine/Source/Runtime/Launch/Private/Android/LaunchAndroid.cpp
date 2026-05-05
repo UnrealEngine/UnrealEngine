@@ -210,7 +210,10 @@ extern int GSurfaceViewHeight;
 
 static bool bDidCompleteEngineInit = false;
 
+#if !UE_BUILD_SHIPPING
 bool GShowConsoleWindowNextTick = false;
+extern bool GDebugConsoleOpen; // from AndroidPlatformMisc.cpp
+#endif
 
 static void AndroidProcessEvents(struct android_app* state);
 
@@ -1357,6 +1360,7 @@ static int32_t HandleInputCB(struct android_app* app, AInputEvent* event)
 				if (bShowConsole)
 				{
 					GShowConsoleWindowNextTick = true;
+					GDebugConsoleOpen = true;
 				}
 			}
 #endif
@@ -2034,6 +2038,11 @@ void JNICALL UE::Jni::FGameActivity::nativeOnOrientationChanged(JNIEnv* jenv, jo
 //This function is declared in the Java-defined class, GameActivity.java: "public native void nativeConsoleCommand(String commandString);"
 void JNICALL UE::Jni::FGameActivity::nativeConsoleCommand(JNIEnv* jenv, jobject thiz, jstring commandString)
 {
+#if !UE_BUILD_SHIPPING
+	// TODO this is a very weak implementation, console popup can also be dismissed by pausing the app, improve it in the future
+	GDebugConsoleOpen = false;
+#endif
+
 	FString Command = FJavaHelper::FStringFromParam(jenv, commandString);
 #if !USE_ANDROID_STANDALONE
 	if (GEngine != NULL)

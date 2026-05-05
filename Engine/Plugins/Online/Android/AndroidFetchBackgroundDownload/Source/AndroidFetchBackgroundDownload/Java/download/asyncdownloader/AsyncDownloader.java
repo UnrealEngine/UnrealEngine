@@ -20,6 +20,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import com.epicgames.unreal.GameActivity;
 import com.epicgames.unreal.Logger;
 
 public class AsyncDownloader {
@@ -268,6 +269,11 @@ public class AsyncDownloader {
 				}
 			}
 
+			// Ask Akamai edges to surface cache state in response headers (debug builds only).
+			if (!GameActivity.IS_SHIPPING_CONFIG && NextUrl.getHost() != null && NextUrl.getHost().endsWith(".akamaized.net")) {
+				rb.header("Pragma", "akamai-x-cache-on, akamai-x-cache-remote-on, akamai-x-check-cacheable");
+			}
+
 			if (CurrentLen > 0) {
 				if (CurrentLen < Entry.Request.TotalSize)
 				{
@@ -279,7 +285,7 @@ public class AsyncDownloader {
 						{
 							Entry.State = EState.COMPLETED;
 							Entry.DownloadedSoFar = CurrentLen;
-							Entry.Listener.OnStart(Entry.Request.Id);
+							Entry.Listener.OnStart(Entry.Request.Id, "Completed", System.currentTimeMillis());
 							Entry.Listener.OnProgress(Entry.Request.Id, CurrentLen);
 							Entry.Listener.OnSuccess(Entry.Request.Id, file);
 						}
@@ -311,7 +317,50 @@ public class AsyncDownloader {
 				@Override public void onResponse(@NonNull Call Call, @NonNull Response Response) {
 					//Log.debug("onResponse: begin downloading | Id=" + Entry.Request.Id);
 					Entry.bResponseReceived = true;
-					Entry.Listener.OnStart(Entry.Request.Id);
+
+					String DebugString = "";
+					if (!GameActivity.IS_SHIPPING_CONFIG)
+					{
+						// Keep in sync with Engine/Source/Runtime/Apple/BackgroundHttpIOS/Private/BackgroundURLSessionHandler.cpp
+						String Cache = Response.header("X-Epic-Cache");
+						if (Cache == null)
+						{
+							Cache = Response.header("X-Cache");
+						}
+						if (Cache == null)
+						{
+							Cache = Response.header("CF-Cache-Status");
+						}
+
+						String Age = Response.header("Age");
+						String Via = Response.header("Via");
+						String Server = Response.header("Server");
+						StringBuilder Builder = new StringBuilder();
+
+						if (Cache != null)
+						{
+							Builder.append("Cache:").append(Cache);
+						}
+						else if (Age != null)
+						{
+							Builder.append("Age:").append(Age);
+						}
+						else if (Via != null)
+						{
+							Builder.append("Via:").append(Via);
+						}
+						else if (Server != null)
+						{
+							Builder.append("Srv:").append(Server);
+						}
+						else
+						{
+							Builder.append("NoCacheHdr");
+						}
+						DebugString = Builder.toString();
+					}
+					Entry.Listener.OnStart(Entry.Request.Id, DebugString, System.currentTimeMillis());
+
 					try (Response response = Response) {
 						int Code = response.code();
 						if (!response.isSuccessful()) {

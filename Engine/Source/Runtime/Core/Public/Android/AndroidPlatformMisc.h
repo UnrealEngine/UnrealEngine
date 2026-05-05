@@ -357,6 +357,10 @@ public:
 
 	static CORE_API float GetVirtualKeyboardInputHeight();
 
+#if !UE_BUILD_SHIPPING
+	static CORE_API bool IsConsoleOpen();
+#endif
+
 private:
 	static CORE_API const ANSICHAR* CodeToString(int Signal, int si_code);
 	static CORE_API EDeviceScreenOrientation DeviceOrientation;

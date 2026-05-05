@@ -188,6 +188,10 @@ extern FString GFontPathBase;
 
 static char AndroidCpuThermalSensorFileBuf[256] = "";
 
+#if !UE_BUILD_SHIPPING
+bool GDebugConsoleOpen; // has to be non-extern so LaunchAndroid.cpp can link with it
+#endif
+
 static void OverrideCpuThermalSensorFileFromCVar(IConsoleVariable* Var)
 {
 	FString Override = CVarAndroidCPUThermalSensorFilePath.GetValueOnAnyThread();
@@ -3559,3 +3563,9 @@ float FAndroidMisc::GetVirtualKeyboardInputHeight()
 #endif	
 }
 
+#if !UE_BUILD_SHIPPING
+bool FAndroidMisc::IsConsoleOpen()
+{
+	return GDebugConsoleOpen;
+}
+#endif

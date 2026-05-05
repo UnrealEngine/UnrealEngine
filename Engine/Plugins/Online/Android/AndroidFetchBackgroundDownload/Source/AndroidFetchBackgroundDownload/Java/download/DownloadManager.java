@@ -92,6 +92,9 @@ public class DownloadManager
 	@Keep
 	@FastNative
 	native static void OnComplete(@NonNull String DestinationLocation, boolean bDidSucceed, long TotalBytesDownloaded, long DownloadDuration, long DownloadStartTimeUTC, long DownloadEndTimeUTC);
+	@Keep
+	@FastNative
+	native static void OnStart(@NonNull String DestinationLocation, @NonNull String DebugString, long StartTimeUTC);
 	
 	static boolean IsInForeground()
 	{
@@ -513,6 +516,15 @@ public class DownloadManager
 				{
 					AllComplete();
 				}
+			}
+		}
+
+		@Override
+		public void OnDownloadStart(@NonNull String DestinationLocation, @NonNull String DebugString, long StartTimeUTC)
+		{
+			if (IsInForeground())
+			{
+				OnStart(DestinationLocation, DebugString, StartTimeUTC);
 			}
 		}
 

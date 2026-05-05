@@ -22,16 +22,27 @@ namespace UE::Online::Download::Android
 			virtual void PauseRequest() override;
 			virtual void ResumeRequest() override;
 
+#if !UE_BUILD_SHIPPING
+			virtual void GetDebugText(TArray<FString>& Output) override;
+#endif
+
 			void RotateURLList();
 
 		private:
 			int GetPriorityAsAndroidPriority() const;
-			
+
 			FString DestinationLocation;
-			
+
 			TWeakPtr<FDownloadManager> Parent;
 
 			bool bIsPaused = false;
+
+			int64 DownloadedBytes = 0;
+			double DownloadStartTime = 0.0;
+#if !UE_BUILD_SHIPPING
+			FString DebugString;
+#endif
+			int64 StartTimeUTC = 0;
 
 			friend FDownloadManager;
 		};
@@ -58,7 +69,11 @@ namespace UE::Online::Download::Android
 		virtual FString GetTempFileLocationForURL(const FString& URL, const FString& RequestID) override { return {}; }
 		
 		virtual void CleanUpDataAfterCompletingRequest(const FBackgroundHttpRequestPtr Request) override;
-		
+
+#if !UE_BUILD_SHIPPING
+		void RestartAllDownloads();
+#endif
+
 	private:
 		virtual bool AssociateWithAnyExistingRequest(const FBackgroundHttpRequestPtr Request) override { return false; }
 		
@@ -68,6 +83,7 @@ namespace UE::Online::Download::Android
 		
 		void OnProgress(const FString& DestinationLocation, int64 TotalBytesWritten, int64 BytesWrittenSinceLastCall) const;
 		void OnComplete(const FString& DestinationLocation, bool bDidSucceed, int64 TotalBytesDownloaded, int64 DownloadDuration, int64 DownloadStartTimeUTC, int64 DownloadEndTimeUTC);
+		void OnStart(const FString& DestinationLocation, const FString& DebugString, int64 StartTimeUTC) const;
 
 	private:
 		void DeleteStaleTempFiles() const;
