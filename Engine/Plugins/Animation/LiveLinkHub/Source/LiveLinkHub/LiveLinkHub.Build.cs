@@ -50,8 +50,7 @@ public class LiveLinkHub : ModuleRules
 				"UnrealEd",
 				"OutputLog",
 				"NamingTokens",
-				"MessageBusTesterEditor",
-				"TimedDataMonitorEditor"
+				"MessageBusTesterEditor"
 			});
 
 		if (Target.Configuration != UnrealTargetConfiguration.Shipping)

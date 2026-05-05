@@ -61,6 +61,7 @@ public class LiveLinkHubTarget : TargetRules
 			"LiveLinkKiProDevice",
 			"LiveLinkSoundDevice",
 			"LiveLinkOBSDevice",
+			"LiveLinkReaperDevice",
 
 			"LiveLinkOpenVR",
 			"LiveLinkOpenTrackIO",
@@ -72,8 +73,7 @@ public class LiveLinkHubTarget : TargetRules
 			"AjaMedia",
 			"BlackmagicMedia",
 			"NDIMedia",
-
-			"TimedDataMonitor"
+			
 		});
 
 		if (bEnableMetaHumanLiveLinkPlugin)
