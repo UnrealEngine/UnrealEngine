@@ -5,6 +5,8 @@
 #include "AssetEditorModeManager.h"
 #include "AttributeEditorTool.h"
 #include "BaseGizmos/TransformGizmoUtil.h"
+#include "EditorGizmos/EditorTransformGizmoUtil.h"
+#include "EditorInteractiveGizmoSubsystem.h"
 #include "SkeletalMeshEditorUtils.h"
 #include "SkeletalMeshGizmoUtils.h"
 #include "Components/DynamicMeshComponent.h"
@@ -28,6 +30,7 @@
 #include "Dataflow/DataflowGraphSchemaAction.h"
 #include "Dataflow/DataflowToolTarget.h"
 #include "Dataflow/DataflowToolRegistry.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "EditorModeManager.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
@@ -94,6 +97,20 @@ void UDataflowEditorMode::Enter()
 
 	// Register gizmo ContextObject for use inside interactive tools
 	UE::TransformGizmoUtil::RegisterTransformGizmoContextObject(GetInteractiveToolsContext());
+	if (UInteractiveToolsContext* ToolsContext = GetInteractiveToolsContext())
+	{
+		// Register the editor TRS gizmo builder on the EdMode-level gizmo manager so DataflowPropertyGizmoManager's
+		// CreateTransformGizmo (which uses this gizmo manager) can find the builder. We deliberately don't create a
+		// local UEditorTransformGizmoContextObject — the parent (mode-manager-level) one is already fully Initialize()d
+		// by FEditorModeTools' constructor, and the gizmo builder finds it via FindContext walking up.
+		if (UEditorInteractiveGizmoManager* GizmoManager = Cast<UEditorInteractiveGizmoManager>(ToolsContext->ToolManager->GetPairedGizmoManager()))
+		{
+			if (UEditorInteractiveGizmoSubsystem* GizmoSubsystem = GEditor->GetEditorSubsystem<UEditorInteractiveGizmoSubsystem>())
+			{
+				GizmoManager->RegisterGizmoType(UEditorInteractiveGizmoManager::TransformBuilderIdentifier(), GizmoSubsystem->GetTransformGizmoBuilder());
+			}
+		}
+	}
 	UE::SkeletalMeshGizmoUtils::RegisterTransformGizmoContextObject(GetInteractiveToolsContext());
 	UE::SkeletalMeshEditorUtils::RegisterEditorContextObject(GetInteractiveToolsContext());
 
@@ -526,6 +543,14 @@ void UDataflowEditorMode::BindCommands()
 
 void UDataflowEditorMode::Exit()
 {
+	if (UInteractiveToolsContext* ToolsContext = GetInteractiveToolsContext())
+	{
+		if (UInteractiveGizmoManager* GizmoManager = ToolsContext->ToolManager->GetPairedGizmoManager())
+		{
+			GizmoManager->DeregisterGizmoType(UEditorInteractiveGizmoManager::TransformBuilderIdentifier());
+		}
+	}
+
 	UActorComponent::MarkRenderStateDirtyEvent.RemoveAll(this);
 
 	if (const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin())

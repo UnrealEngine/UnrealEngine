@@ -10,11 +10,15 @@
 
 struct FDataflowNode;
 
+enum class EGizmoTransformMode : uint8;
+
 class FCanvas;
 class FSceneView;
 class UCombinedTransformGizmo;
 class UDataflowEdNode;
+class UDataflowGizmoModeSource;
 class UInteractiveToolManager;
+class UTransformGizmo;
 class UTransformProxy;
 
 /**
@@ -81,6 +85,7 @@ private:
 
 	static EGizmoType GizmoTypeFromString(const FString& GizmoTypeStr);
 	static ETransformGizmoSubElements GizmoTypeToSubElements(const EGizmoType GizmoTypeStr);
+	static EGizmoTransformMode GizmoTypeToTransformMode(const EGizmoType GizmoType);
 	static bool IsPropertyEditable(const FDataflowNode& DataflowNode, const FProperty& Property);
 
 	void OnEndTransformEdit(UTransformProxy* Proxy);
@@ -92,6 +97,12 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UCombinedTransformGizmo>> TransformGizmos;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTransformGizmo>> TRSGizmos;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UDataflowGizmoModeSource>> GizmoModeSources;
 
 	TWeakObjectPtr<UDataflowEdNode> TrackedEdNode;
 };
