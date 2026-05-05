@@ -7,6 +7,7 @@
 #if TRACE_PRIVATE_MINIMAL_ENABLED
 
 // HEADER_UNIT_SKIP - Internal
+#include "Math/NumericLimits.h"
 #include "Trace/Trace.h"
 #include "Trace/Detail/Writer.inl"
 #include "Trace/Detail/Transport.h"
