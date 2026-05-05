@@ -657,6 +657,11 @@ namespace Private
 				{
 					RequestQuickFrontendListRefresh();
 				}
+				else
+				{
+					// Tile badges visibility-poll the store; clearing it hides them on next paint.
+					FSearchResultScoreStore::Get().Clear();
+				}
 				return FReply::Handled();
 			})
 			[
