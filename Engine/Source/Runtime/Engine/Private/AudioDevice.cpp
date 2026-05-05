@@ -200,7 +200,7 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice GSetCurrentSpatialPluginC
 	);
 
 
-static int32 EnableRelativeRenderCostVoiceLimitCVar = 0;
+static int32 EnableRelativeRenderCostVoiceLimitCVar = 1;
 FAutoConsoleVariableRef CVarEnableRelativeRenderCostVoiceLimit(
 	TEXT("au.EnableRelativeRenderCostVoiceLimit"),
 	EnableRelativeRenderCostVoiceLimitCVar,
