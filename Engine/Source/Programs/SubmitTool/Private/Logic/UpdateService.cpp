@@ -442,5 +442,5 @@ const FString FUpdateService::GetReadableDownloadSize()
 		bytes >>= 10llu;
 	}
 
-	return FString::Printf(TEXT("%llu%s"), bytes, Units[UnitIndex]);
+	return FString::Printf(TEXT("%lu%s"), bytes, Units[UnitIndex]);
 }
