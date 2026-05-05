@@ -350,16 +350,19 @@ void FAnimationSequenceAsyncCacheTask::CalculateRequiredMemoryEstimate()
 		// but it can still be the case that a sequence has no bone data while having curve data
 		if (const UAnimCurveCompressionSettings* CurveCompressionSettings = AnimSequence->CurveCompressionSettings.Get())
 		{
-			const int64 PeakMemoryEstimate = CurveCompressionSettings->Codec->EstimateCompressionMemoryUsage(*AnimSequence);
-			if (PeakMemoryEstimate < 0)
+			if (CurveCompressionSettings->Codec)
 			{
-				// Assume the worst and default to the default behavior when no estimate is given.
-				UE_LOGF(LogAnimationCompression, Warning, "Got invalid memory usage estimate from codec %ls for %ls. This can negatively affect the time compression takes.", *CurveCompressionSettings->Codec->GetFullName(), *AnimSequence->GetFullName());
-				RequiredMemory = -1;
-			}
-			else
-			{
-				RequiredMemory += PeakMemoryEstimate;
+				const int64 PeakMemoryEstimate = CurveCompressionSettings->Codec->EstimateCompressionMemoryUsage(*AnimSequence);
+				if (PeakMemoryEstimate < 0)
+				{
+					// Assume the worst and default to the default behavior when no estimate is given.
+					UE_LOGF(LogAnimationCompression, Warning, "Got invalid memory usage estimate from codec %ls for %ls. This can negatively affect the time compression takes.", *CurveCompressionSettings->Codec->GetFullName(), *AnimSequence->GetFullName());
+					RequiredMemory = -1;
+				}
+				else
+				{
+					RequiredMemory += PeakMemoryEstimate;
+				}
 			}
 		}
 	}
