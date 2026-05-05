@@ -46,6 +46,9 @@ void FAnimNextControlRigEditorModule::StartupModule()
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		"ControlRigTraitSharedData",
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<UE::UAF::Editor::FControlRigTraitSharedDataCustomization>(); }));
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"ControlRigTraitSharedData_v2",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<UE::UAF::Editor::FControlRigTraitSharedDataCustomization>(); }));
 
 	UE::UAF::Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::UAF::Editor::IAnimNextEditorModule>("UAFEditor");
 
