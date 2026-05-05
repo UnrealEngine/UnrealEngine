@@ -314,72 +314,103 @@ void FPVGrower::FillFromCollection(const FManagedArrayCollection& Collection, UP
 
 void FPVGrower::FillPointsFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton, bool bAgeReset)
 {
-	PV::Facades::FPointFacade PointFacade = PV::Facades::FPointFacade(Collection);
-	const TManagedArray<FVector3f>& Positions = PointFacade.GetPositions();
+	auto PointPositionAttribute        = PV::FPointPositionAttribute::FindAttribute(Collection);
+	auto BudNumberAttribute            = PV::FPointBudNumberAttribute::FindAttribute(Collection);;
+	auto BudStatusAttribute            = PV::FBudStatusAttribute::FindAttribute(Collection);
+	auto BudDevelopmentAttribute       = PV::FBudDevelopmentAttribute::FindAttribute(Collection);
+	auto BudHormoneLevelsAttribute     = PV::FBudHormoneLevelsAttribute::FindAttribute(Collection);
+	auto BudDirectionAttribute         = PV::FBudDirectionAttribute::FindAttribute(Collection);
+	auto BudLightDetectedAttribute     = PV::FBudLightDetectedAttribute::FindAttribute(Collection);
+	auto BudLateralMeristemAttribute   = PV::FBudLateralMeristemAttribute::FindAttribute(Collection);
+	auto PointLengthFromRootAttribute  = PV::FPointLengthFromRootAttribute::FindAttribute(Collection);
+	auto PointScaleAttribute           = PV::FPointScaleAttribute::FindAttribute(Collection);
+	auto PointSeedPScaleAttribute      = PV::FPointSeedPScaleAttribute::FindAttribute(Collection);
+	auto PointSeedPScaleRatioAttribute = PV::FPointSeedPScaleRatioAttribute::FindAttribute(Collection);
 
-	Skeleton->Points.Reserve(Positions.Num());
+	auto BranchPointsAttribute       = PV::FBranchPointsAttribute::FindAttribute(Collection);
+	auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::FindAttribute(Collection);
+	auto BranchNumberAttribute       = PV::FBranchNumberAttribute::FindAttribute(Collection);
+	auto BranchChildrenAttribute     = PV::FBranchChildrenAttribute::FindAttribute(Collection);
 
-	for (int i=0; i< Positions.Num(); i++)
+	if (!PV::ValidateAttributeCollection(
+		PointPositionAttribute,
+		BudNumberAttribute,
+		BudStatusAttribute,
+		BudDevelopmentAttribute,
+		BudHormoneLevelsAttribute,
+		BudDirectionAttribute,
+		BudLightDetectedAttribute,
+		BudLateralMeristemAttribute,
+		PointLengthFromRootAttribute,
+		PointScaleAttribute,
+		PointSeedPScaleAttribute,
+		PointSeedPScaleRatioAttribute,
+		BranchPointsAttribute,
+		BranchParentNumberAttribute,
+		BranchNumberAttribute,
+		BranchChildrenAttribute
+	))
 	{
-		int32 BudNumber = PointFacade.GetBudNumber(i);
+		return;
+	}
 
-		// To ignore the Fused points
-		if (Skeleton->GetPointIndex(BudNumber) == INDEX_NONE)
+	const int32 NumPoints = PointPositionAttribute.Num();
+
+	TArray<float> LengthFromTunk;
+	LengthFromTunk.SetNumZeroed(NumPoints);
+	PV::AttributesHelper::ComputeLengthFromTrunk(
 		{
-			UPVGrowerPoint* Point = NewObject<UPVGrowerPoint>(Skeleton,UPVGrowerPoint::StaticClass(),NAME_None, RF_Transactional);
+			PointLengthFromRootAttribute,
+			BudDevelopmentAttribute,
+			BranchPointsAttribute,
+			BranchParentNumberAttribute,
+			BranchNumberAttribute,
+			BranchChildrenAttribute,
+		},
+		LengthFromTunk
+	);
 
-			FPVBud Bud;
-			Bud.BudNumber = BudNumber;
+	Skeleton->Points.Reserve(NumPoints);
 
-			Skeleton->MaxBudNumber = FMath::Max(BudNumber, Skeleton->MaxBudNumber);
-			
-			TArray<int> DevelopmentArray;
-			PointFacade.GetBudDevelopment(i, DevelopmentArray);
-			Bud.Development.SetData(DevelopmentArray);
-
-			if (bAgeReset)
-			{
-				Bud.Development.ResetAge();
-			}
-
-			TArray<int> StatusArray;
-			PointFacade.GetBudStatus(i, StatusArray);
-			Bud.Status.SetData(StatusArray);
+	for (int32 i = 0; i < NumPoints; i++)
+	{
+		const int32 BudNumber = BudNumberAttribute[i];
 		
-			TArray<float> HormoneLevelsArray;
-			PointFacade.GetBudHormoneLevels(i, HormoneLevelsArray);
-			Bud.HormoneLevels.SetData(HormoneLevelsArray);
-
-			TArray<FVector3f> DirectionArray;
-			PointFacade.GetBudDirections(i, DirectionArray);
-			Bud.Direction.SetData(DirectionArray);
-		
-			TArray<float> LightDetectedArray;
-			PointFacade.GetBudLightDetected(i, LightDetectedArray);
-			Bud.LightDetected.SetData(LightDetectedArray);
-
-			TArray<float> LateralMeristemArray;
-			PointFacade.GetBudLateralMeristem(i, LateralMeristemArray);
-			Bud.LateralMeristem.SetData(LateralMeristemArray);
-
-			Point->Position = FVector(Positions[i]) * 0.01f;
-		
-			float LengthFromRoot;
-			PointFacade.GetLFR(i, LengthFromRoot);
-			Point->LengthFromRoot = LengthFromRoot;
-
-			float PScale;
-			PointFacade.GetPointScales(i, PScale);
-			Point->PScale = PScale * 0.01f;
-			
-			Point->Bud = Bud;
-			Point->bInput = true;
-
-			PointFacade.GetSeedPScale(i, Point->SeedInfo.PScale);
-			PointFacade.GetSeedPScaleRatio(i, Point->SeedInfo.PScaleRatio);
-
-			Skeleton->AddPoint(Point, Bud.BudNumber);
+		if (Skeleton->GetPointIndex(BudNumber) != INDEX_NONE) // Ignore the Fused points
+		{
+			continue;
 		}
+
+		UPVGrowerPoint* Point = NewObject<UPVGrowerPoint>(Skeleton,UPVGrowerPoint::StaticClass(),NAME_None, RF_Transactional);
+
+		FPVBud Bud;
+		Bud.BudNumber = BudNumber;
+
+		Skeleton->MaxBudNumber = FMath::Max(BudNumber, Skeleton->MaxBudNumber);
+		
+		Bud.Development.SetData(BudDevelopmentAttribute[i].Array);
+		if (bAgeReset)
+		{
+			Bud.Development.ResetAge();
+		}
+		Bud.Status.SetData(BudStatusAttribute[i].Array);
+		Bud.HormoneLevels.SetData(BudHormoneLevelsAttribute[i].Array);
+		Bud.Direction.SetData(BudDirectionAttribute[i].Array);
+		Bud.LightDetected.SetData(BudLightDetectedAttribute[i].Array);
+		Bud.LateralMeristem.SetData(BudLateralMeristemAttribute[i].Array);
+
+		Point->Position = FVector(PointPositionAttribute[i]) * 0.01f;
+		Point->LengthFromRoot = PointLengthFromRootAttribute[i];
+		Point->LengthFromTrunk = LengthFromTunk[i];
+		Point->PScale = PointScaleAttribute[i] * 0.01f;
+		
+		Point->Bud = Bud;
+		Point->bInput = true;
+
+		Point->SeedInfo.PScale = PointSeedPScaleAttribute[i];
+		Point->SeedInfo.PScaleRatio = PointSeedPScaleRatioAttribute[i];
+
+		Skeleton->AddPoint(Point, Bud.BudNumber);
 	}
 }
 
