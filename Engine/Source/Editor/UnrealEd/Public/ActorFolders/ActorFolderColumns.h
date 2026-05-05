@@ -28,3 +28,14 @@ struct FFolderDuplicateEventColumn final : public FEditorDataStorageColumn
 	GENERATED_BODY()
 	FFolder DuplicatedFolder;
 };
+
+/**
+ * Column that stores the FFolder::FRootObject of the row's owning level / level instance / world.
+ */
+UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
+USTRUCT(meta = (DisplayName = "FFolder root object"))
+struct FRootObjectColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+	FFolder::FRootObject RootObject = FFolder::GetInvalidRootObject();
+};

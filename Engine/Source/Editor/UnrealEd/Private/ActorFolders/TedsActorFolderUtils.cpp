@@ -76,6 +76,7 @@ namespace UE::Editor::DataStorage::ActorFolders
 		}
 		
 		Storage->AddColumn(Row, FFolderCompatibilityColumn{.Folder = Folder});
+		Storage->AddColumn(Row, FRootObjectColumn{.RootObject = Folder.GetRootObject()});
 
 		if (UActorFolder* ActorFolder = Folder.GetActorFolder())
 		{
