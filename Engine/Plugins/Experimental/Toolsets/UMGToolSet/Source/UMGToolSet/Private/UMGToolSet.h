@@ -302,14 +302,6 @@ public:
 	static void ToggleWidgetAsVariable(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, bool bIsVariable);
 
 	/**
-	 * Reparents a widget blueprint to a new parent class. Returns the blueprint or nullptr.
-	 * @param WidgetBlueprint The widget blueprint to modify.
-	 * @param NewParentClass The new parent UUserWidget class.
-	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
-	static UWidgetBlueprint* ReparentWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UUserWidget> NewParentClass);
-
-	/**
 	 * Adds a Blueprint event handler graph node bound to a widget's multicast delegate event,
 	 *
 	 * Typical events: UButton::OnClicked / OnPressed / OnReleased / OnHovered / OnUnhovered,
@@ -317,14 +309,12 @@ public:
 	 * UPROPERTY must exist on PropertyClass (or a parent of it).
 	 *
 	 * Preconditions:
-	 *   - The widget named PropertyName must exist in the blueprint.
-	 *   - The widget must be exposed as a Blueprint variable - call ToggleWidgetAsVariable(true)
-	 *     and CompileWidgetBlueprint first so the variable lives on the SkeletonGeneratedClass.
+	 *   - PropertyName must exist in the blueprint.
 	 *   - PropertyClass must be the widget's class (or a parent class) that declares the delegate.
 	 *
 	 * @param WidgetBlueprint The widget blueprint that will own the event handler.
 	 * @param EventName       Name of the multicast delegate UPROPERTY on PropertyClass (e.g. "OnClicked").
-	 * @param PropertyName    Name of the widget variable owning the event (must be a BP variable).
+	 * @param PropertyName    Name of the blueprint variable owning the event.
 	 * @param PropertyClass   Class declaring the delegate, typically the widget's class (e.g. UButton::StaticClass()).
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")

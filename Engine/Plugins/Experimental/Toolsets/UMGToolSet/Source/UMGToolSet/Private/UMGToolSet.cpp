@@ -715,32 +715,6 @@ void UUMGToolSet::ToggleWidgetAsVariable(UWidgetBlueprint* WidgetBlueprint, UWid
 	FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(WidgetBlueprint, Widget, bIsVariable);
 }
 
-UWidgetBlueprint* UUMGToolSet::ReparentWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UUserWidget> NewParentClass)
-{
-	if (!WidgetBlueprint || !NewParentClass)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("ReparentWidgetBlueprint: WidgetBlueprint and NewParentClass are required."));
-		return nullptr;
-	}
-
-	if (WidgetBlueprint->ParentClass == NewParentClass.Get())
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("ReparentWidgetBlueprint: Already parented to '%s'."), *NewParentClass->GetName()));
-		return nullptr;
-	}
-
-	FWidgetBlueprintOperationUtils::ReparentWidgetBlueprint(WidgetBlueprint, NewParentClass);
-	if (WidgetBlueprint->ParentClass != NewParentClass.Get())
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("ReparentWidgetBlueprint: Failed to reparent to '%s'."), *NewParentClass->GetName()));
-		return nullptr;
-	}
-
-	return WidgetBlueprint;
-}
-
 // ============================================================================
 // UI Components
 // ============================================================================

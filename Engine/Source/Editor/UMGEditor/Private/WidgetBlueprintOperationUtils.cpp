@@ -785,25 +785,6 @@ bool FWidgetBlueprintOperationUtils::BindToEventProperty(UWidgetBlueprint* Widge
 	return true;
 }
 
-void FWidgetBlueprintOperationUtils::ReparentWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UUserWidget> NewParentClass)
-{
-	if (!WidgetBlueprint || !NewParentClass)
-	{
-		return;
-	}
-
-	if (WidgetBlueprint->ParentClass == NewParentClass.Get())
-	{
-		return;
-	}
-
-	WidgetBlueprint->Modify();
-	WidgetBlueprint->ParentClass = NewParentClass;
-	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
-
-	return;
-}
-
 void FWidgetBlueprintOperationUtils::FixupWidgetBlueprintReferences(UWidgetBlueprint* WidgetBlueprint, UClass* OldClass, UClass* NewWidgetClass, FName VariableName)
 {
 	if (OldClass != NewWidgetClass)

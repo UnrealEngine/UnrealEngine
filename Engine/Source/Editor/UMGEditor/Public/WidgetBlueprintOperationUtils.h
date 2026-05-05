@@ -86,9 +86,6 @@ public:
 	 */
 	static UE_API bool BindToEventProperty(UWidgetBlueprint* WidgetBlueprint, FName EventName, FName PropertyName, UClass* PropertyClass, bool bShouldJumpToNode, FText& OutErrorMessage);
 
-	/** Reparents a widget blueprint to a new parent class. */
-	static UE_API void ReparentWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UUserWidget> NewParentClass);
-
 	/**
 	 * Replaces a widget instance in the blueprint's widget tree with a new instance created from a
 	 * different template widget class. Attempts to preserves all references: MVVM bindings, BP graph variable
