@@ -17,6 +17,14 @@ struct FFileSandboxCore_TimedAbsoluteFilePathArray
 	const TArray<FDateTime>& GetTimestamps() const { return Timestamps; }
 	bool AreTimestampsValid() const { return Files.Num() == Timestamps.Num(); }
 
+	/** @return The timestamp of the file, or unset. */
+	TOptional<FDateTime> GetTimestamp(const FString& InPath) const
+	{
+		const FString Path = FPaths::ConvertRelativePathToFull(InPath);
+		const int32 Index = Files.IndexOfByKey(Path);
+		return Index != INDEX_NONE ? Timestamps[Index] : TOptional<FDateTime>();
+	}
+	
 	/** @return Whether the path was added, i.e. was not already present. */
 	bool Add(const FString& InPath, const FDateTime& InTimestamp = FDateTime::UtcNow())
 	{
