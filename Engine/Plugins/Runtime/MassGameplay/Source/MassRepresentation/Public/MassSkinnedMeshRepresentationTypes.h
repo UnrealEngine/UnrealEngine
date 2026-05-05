@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimSequenceTransformProviderData.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Engine/DataTable.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
@@ -24,11 +25,66 @@ class UMassVisualizationComponent;
 class USkinnedAsset;
 class UTransformProviderData;
 
+/** Wrapper that pairs a BlendSpace layer payload with the ISKM layer it targets. */
+USTRUCT(BlueprintType)
+struct FMassBlendSpaceLayerData
+{
+	GENERATED_BODY()
+
+	/** Which ISKM layer this data drives. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation, meta = (ClampMin = "1", ClampMax = "31"))
+	uint8 LayerIndex = 1;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	FAnimSequenceTrackBlendSpaceData Data;
+};
+
+/** Wrapper that pairs a Manual layer payload with the ISKM layer it targets. */
+USTRUCT(BlueprintType)
+struct FMassManualLayerData
+{
+	GENERATED_BODY()
+
+	/** Which ISKM layer this data drives. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation, meta = (ClampMin = "1", ClampMax = "31"))
+	uint8 LayerIndex = 1;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	FAnimSequenceTrackManualData Data;
+};
+
 /**
-// * Resolved animation state read back from ISKM tracks.
-// * Populated during EndVisualChanges() where the ASTPD track data is already hot in cache.
-// * Consumed by processors that need to push animation state to UAF.
-// */
+ * Combined animation batch data for the ISKM batching pipeline.
+ * Layer 0 is always AutoPlay. Additional layers are driven by BlendSpace or Manual entries,
+ * each targeting a specific ISKM layer via LayerIndex.
+ */
+USTRUCT()
+struct FMassInstancedAnimationBatchData
+{
+	GENERATED_BODY()
+
+	/** AutoPlay data - always pushed to ISKM layer 0. */
+	FAnimSequenceTrackAutoPlayData AutoPlayData;
+
+	/** BlendSpace layers - each entry targets an ISKM layer via LayerIndex. */
+	TArray<FMassBlendSpaceLayerData, TInlineAllocator<1>> BlendSpaceLayers;
+
+	/** Manual layers - each entry targets an ISKM layer via LayerIndex. */
+	TArray<FMassManualLayerData, TInlineAllocator<1>> ManualLayers;
+
+	FMassInstancedAnimationBatchData() = default;
+
+	explicit FMassInstancedAnimationBatchData(const FAnimSequenceTrackAutoPlayData& InAutoPlayData)
+		: AutoPlayData(InAutoPlayData)
+	{
+	}
+};
+
+/**
+ * Resolved animation state read back from ISKM tracks.
+ * Populated during EndVisualChanges() where the ASTPD track data is already hot in cache.
+ * Consumed by processors that need to push animation state to UAF.
+ */
 struct FMassSkinnedMeshResolvedAnimState
 {
 	int32 SequenceIndex = INDEX_NONE;
@@ -133,7 +189,7 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 		return Hash;
 	}
 
-	// convenience function for setting MinLODSinificance and MaxLODSinificance based on EMassLOD values
+	// convenience function for setting MinLODSignificance and MaxLODSignificance based on EMassLOD values
 	void SetSignificanceRange(const EMassLOD::Type MinLOD, const EMassLOD::Type MaxLOD)
 	{
 		checkSlow(MinLOD <= MaxLOD);
@@ -191,13 +247,13 @@ struct alignas(2) FSkinnedMeshInstanceVisualizationDescHandle
 
 	static constexpr uint16 InvalidIndex = TNumericLimits<uint16>::Max();
 
-	FSkinnedMeshInstanceVisualizationDescHandle () = default;
+	FSkinnedMeshInstanceVisualizationDescHandle() = default;
 
-	explicit FSkinnedMeshInstanceVisualizationDescHandle (uint16 InIndex)
+	explicit FSkinnedMeshInstanceVisualizationDescHandle(uint16 InIndex)
 	: Index(InIndex)
 	{}
 
-	explicit FSkinnedMeshInstanceVisualizationDescHandle (int32 InIndex) 
+	explicit FSkinnedMeshInstanceVisualizationDescHandle(int32 InIndex) 
 	{
 		// Handle special case INDEX_NONE = InvalidIndex
 		if (InIndex == INDEX_NONE)
@@ -237,7 +293,7 @@ private:
 	// prevalent use in FMassRepresentationFragment. Perhaps serial number could be formed from the referenced 
 	// FStaticMeshInstanceVisualizationDesc's hash.
 };
-static_assert(sizeof(FSkinnedMeshInstanceVisualizationDescHandle ) == sizeof(uint16), "FSkinnedMeshInstanceVisualizationDescHandle must be uint16 sized to ensure FMassRepresentationFragment memory isn't unexpectedly bloated");
+static_assert(sizeof(FSkinnedMeshInstanceVisualizationDescHandle) == sizeof(uint16), "FSkinnedMeshInstanceVisualizationDescHandle must be uint16 sized to ensure FMassRepresentationFragment memory isn't unexpectedly bloated");
 
 struct FMassInstancedSkinnedMeshComponentSharedData
 {
@@ -277,17 +333,30 @@ struct FMassInstancedSkinnedMeshComponentSharedData
 		MeshInstanceCustomFloats.Reset();
 		MeshInstanceTransforms.Reset();
 		MeshInstancePrevTransforms.Reset();
-		MeshInstanceAnimationData.Reset();
+		MeshInstanceAutoPlayData.Reset();
+		MeshInstanceBlendSpaceLayers.Reset();
+		MeshInstanceManualLayers.Reset();
 		EntitiesRequiringRemoval.Reset();
+
 		WriteIterator = 0;
 	}
 
 	void RemoveUpdatedInstanceIdsAtSwap(const int32 InstanceIDIndex)
 	{
+		// Ensure our Arrays Stay Synchronized
+		checkSlow(EntitiesRequiringUpdate.Num() == MeshInstanceTransforms.Num() &&
+			MeshInstanceTransforms.Num() == MeshInstancePrevTransforms.Num() &&
+			MeshInstancePrevTransforms.Num() == MeshInstanceAutoPlayData.Num() &&
+			MeshInstanceAutoPlayData.Num() == MeshInstanceBlendSpaceLayers.Num() &&
+			MeshInstanceBlendSpaceLayers.Num() == MeshInstanceManualLayers.Num());
+
 		EntitiesRequiringUpdate.RemoveAtSwap(InstanceIDIndex, EAllowShrinking::No);
 		MeshInstanceTransforms.RemoveAtSwap(InstanceIDIndex, EAllowShrinking::No);
 		MeshInstancePrevTransforms.RemoveAtSwap(InstanceIDIndex, EAllowShrinking::No);
-		MeshInstanceAnimationData.RemoveAtSwap(InstanceIDIndex, EAllowShrinking::No);
+		MeshInstanceAutoPlayData.RemoveAtSwap(InstanceIDIndex, EAllowShrinking::No);
+		MeshInstanceBlendSpaceLayers.RemoveAtSwap(InstanceIDIndex, EAllowShrinking::No);
+		MeshInstanceManualLayers.RemoveAtSwap(InstanceIDIndex, EAllowShrinking::No);
+
 		if (MeshInstanceCustomFloats.Num())
 		{
 			MeshInstanceCustomFloats.RemoveAtSwap(InstanceIDIndex, EAllowShrinking::No);
@@ -297,13 +366,18 @@ struct FMassInstancedSkinnedMeshComponentSharedData
 	bool HasUpdatesToApply() const { return EntitiesRequiringUpdate.Num() || EntitiesRequiringRemoval.Num(); }
 	TConstArrayView<FMassEntityHandle> GetEntitiesRequiringUpdate() const { return EntitiesRequiringUpdate; }
 	TConstArrayView<FTransform> GetMeshInstanceTransforms() const { return MeshInstanceTransforms; }
-	TConstArrayView<FAnimSequenceTrackAutoPlayData> GetMeshInstanceAnimationData() const { return MeshInstanceAnimationData; }
+
+
+	TConstArrayView<FAnimSequenceTrackAutoPlayData> GetMeshInstanceAutoPlayData() const { return MeshInstanceAutoPlayData; }
+	TConstArrayView<TArray<FMassBlendSpaceLayerData, TInlineAllocator<1>>> GetMeshInstanceBlendSpaceLayers() const { return MeshInstanceBlendSpaceLayers; }
+	TConstArrayView<TArray<FMassManualLayerData, TInlineAllocator<1>>> GetMeshInstanceManualLayers() const { return MeshInstanceManualLayers; }
+
 	/**
 	 * this function is a flavor we need to interact with older engine API that's using TArray references.
 	 * Use GetMeshInstanceTransforms instead whenever possible.
 	 */
 	const TArray<FTransform>& GetMeshInstanceTransformsArray() const { return MeshInstanceTransforms; }
-	const TArray<FAnimSequenceTrackAutoPlayData>& GetMeshInstanceAnimatioDataArray() const { return MeshInstanceAnimationData; }
+	const TArray<FAnimSequenceTrackAutoPlayData>& GetMeshInstanceAutoPlayDataArray() const { return MeshInstanceAutoPlayData; }
 
 	TConstArrayView<FTransform> GetMeshInstancePrevTransforms() const { return MeshInstancePrevTransforms; }
 	TConstArrayView<FMassEntityHandle> GetEntitiesRequiringRemoval() const { return EntitiesRequiringRemoval; }
@@ -340,8 +414,11 @@ protected:
 	TArray<FMassEntityHandle> EntitiesRequiringUpdate;
 	TArray<FTransform> MeshInstanceTransforms;
 	TArray<FTransform> MeshInstancePrevTransforms;
-	/** Buffer holding animation data */
-	TArray<FAnimSequenceTrackAutoPlayData> MeshInstanceAnimationData;
+
+	TArray<FAnimSequenceTrackAutoPlayData> MeshInstanceAutoPlayData;
+	TArray<TArray<FMassBlendSpaceLayerData, TInlineAllocator<1>>> MeshInstanceBlendSpaceLayers;
+	TArray<TArray<FMassManualLayerData, TInlineAllocator<1>>> MeshInstanceManualLayers;
+
 	TArray<FMassEntityHandle> EntitiesRequiringRemoval;
 
 	/** Buffer holding current frame custom floats for the mesh instances, used to batch update the ISMs custom data */
@@ -565,7 +642,7 @@ struct FMassLODInstancedSkinnedMeshSignificanceRange
 public:
 
 	UE_API void AddBatchedTransform(const FMassEntityHandle EntityHandle, const FTransform& Transform, const FTransform& PrevTransform, TConstArrayView<FInstancedSkinnedMeshComponentSharedDataKey> ExcludeMeshRefs);
-	UE_API void AddBatchedAnimationData(const FMassEntityHandle EntityHandle, FAnimSequenceTrackAutoPlayData AnimationData, TConstArrayView<FInstancedSkinnedMeshComponentSharedDataKey> ExcludeMeshRefs);
+	UE_API void AddBatchedAnimationData(const FMassEntityHandle EntityHandle, const FMassInstancedAnimationBatchData& AnimationData, TConstArrayView<FInstancedSkinnedMeshComponentSharedDataKey> ExcludeMeshRefs);
 
 	// Adds the specified struct reinterpreted as custom floats to our custom data. Individual members of the specified struct should always fit into a float.
 	// When adding any custom data, the custom data must be added for every instance.
@@ -681,7 +758,7 @@ public:
 		}
 	}
 
-	void AddBatchedAnimationData(const FMassEntityHandle EntityHandle, FAnimSequenceTrackAutoPlayData AnimationData, const float LODSignificance, const float PrevLODSignificance = -1.0f)
+	void AddBatchedAnimationData(const FMassEntityHandle EntityHandle, const FMassInstancedAnimationBatchData& AnimationData, const float LODSignificance, const float PrevLODSignificance = -1.0f)
 	{
 		if (FMassLODInstancedSkinnedMeshSignificanceRange* Range = GetLODSignificanceRange(LODSignificance))
 		{
@@ -697,7 +774,6 @@ public:
 			}
 		}
 	}
-
 
 	inline void RemoveInstance(const FMassEntityHandle EntityHandle, const float LODSignificance)
 	{

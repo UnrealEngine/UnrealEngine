@@ -146,7 +146,7 @@ struct FMassStaticMeshInstanceVisualizationMeshDesc
 		return Hash;
 	}
 
-	// convenience function for setting MinLODSinificance and MaxLODSinificance based on EMassLOD values
+	// convenience function for setting MinLODSignificance and MaxLODSignificance based on EMassLOD values
 	void SetSignificanceRange(const EMassLOD::Type MinLOD, const EMassLOD::Type MaxLOD)
 	{
 		checkSlow(MinLOD <= MaxLOD);

@@ -1099,6 +1099,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API float GetPlayRate(int32 TrackIndex, int32 LayerIndex) const;
 
+	// Marks a track layer as dirty without changing any data.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API void DirtyTrackLayer(int32 TrackIndex, int32 LayerIndex);
+
 	// Sets the loop mode on a track layer.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API bool SetLoopMode(int32 TrackIndex, int32 LayerIndex, EAnimSequenceTrackLoopMode LoopMode);
@@ -1114,6 +1118,10 @@ public:
 	// Returns the 2D blend space position for a track layer, or zero if not in blend space mode.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API FVector2f GetBlendSpacePosition(int32 TrackIndex, int32 LayerIndex) const;
+
+	// Returns the blend space index for a track layer, or INDEX_NONE if not in blend space mode.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API int32 GetBlendSpaceIndex(int32 TrackIndex, int32 LayerIndex) const;
 
 	// Returns the sequence index for a track layer. Returns INDEX_NONE for blend space mode.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")

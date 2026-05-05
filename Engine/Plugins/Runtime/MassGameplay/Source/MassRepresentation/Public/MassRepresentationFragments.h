@@ -89,11 +89,48 @@ struct FMassRepresentationFragment : public FMassFragment
 USTRUCT()
 struct FMassRepresentationAnimationFragment : public FMassFragment
 {
-    GENERATED_BODY()
+	GENERATED_BODY()
 
 	UPROPERTY(Transient)
 	FAnimSequenceTrackAutoPlayData AnimData;
 };
+
+USTRUCT()
+struct FMassRepresentationAnimationBlendSpaceLayersFragment : public FMassFragment
+{
+	GENERATED_BODY()
+	
+	TArray<FMassBlendSpaceLayerData, TInlineAllocator<1>> BlendSpaceLayers;
+};
+
+
+template<>
+struct TMassFragmentTraits<FMassRepresentationAnimationBlendSpaceLayersFragment> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
+};
+
+USTRUCT()
+struct FMassRepresentationAnimationManualLayersFragment : public FMassFragment
+{
+	GENERATED_BODY()
+	
+	TArray<FMassManualLayerData, TInlineAllocator<1>> ManualLayers;
+};
+
+
+template<>
+struct TMassFragmentTraits<FMassRepresentationAnimationManualLayersFragment> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
+};
+
 
 USTRUCT()
 struct FMassRepresentationSubsystemSharedFragment : public FMassSharedFragment
@@ -165,7 +202,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, Category = "Mass|Visualization", config)
 	float NotVisibleUpdateRate = 0.5f;
 
-	// -- all propeties comparable with Memcpy go above this line. 
+	// -- all properties comparable with Memcpy go above this line. 
 	// -- all other properties need to be manually handled in Identical implementation (as long as they are not "transient")
 
 	/** 
@@ -215,7 +252,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * The operation by design ignores CachedDefaultRepresentationType and CachedRepresentationActorManagement,
-	 * since those two properties are fully rutime and are derived from the others.
+	 * since those two properties are fully runtime and are derived from the others.
 	 */
 	bool Identical(const FMassRepresentationParameters* InOtherValue, uint32 /*PortFlags*/) const
 	{

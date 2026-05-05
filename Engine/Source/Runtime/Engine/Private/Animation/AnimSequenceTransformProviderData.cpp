@@ -27,7 +27,7 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #endif
 
-#define LOCTEXT_NAMESPACE "AnimSequenceTranformProviderData"
+#define LOCTEXT_NAMESPACE "AnimSequenceTransformProviderData"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1801,6 +1801,17 @@ float UAnimSequenceTransformProviderDataInstance::GetPlayRate(int32 TrackIndex, 
 	return 1.0f;
 }
 
+void UAnimSequenceTransformProviderDataInstance::DirtyTrackLayer(int32 TrackIndex, int32 LayerIndex)
+{
+	if (!IsValidTrackAndLayer(TrackIndex, LayerIndex))
+	{
+		return;
+	}
+
+	TrackPools[LayerIndex].SetDirty(TrackIndex);
+	MarkOwnerRenderStateDirty();
+}
+
 bool UAnimSequenceTransformProviderDataInstance::SetLoopMode(int32 TrackIndex, int32 LayerIndex, EAnimSequenceTrackLoopMode LoopMode)
 {
 	if (!IsValidTrackAndLayer(TrackIndex, LayerIndex))
@@ -1970,6 +1981,22 @@ FVector2f UAnimSequenceTransformProviderDataInstance::GetBlendSpacePosition(int3
 	}
 
 	return FVector2f::ZeroVector;
+}
+
+int32 UAnimSequenceTransformProviderDataInstance::GetBlendSpaceIndex(int32 TrackIndex, int32 LayerIndex) const
+{
+	if (!IsValidTrackAndLayer(TrackIndex, LayerIndex))
+	{
+		return INDEX_NONE;
+	}
+
+	const FAnimSequenceTrackPackedData& Data = TrackPools[LayerIndex].GetData(TrackIndex);
+	if (!Data.IsBlendSpace())
+	{
+		return INDEX_NONE;
+	}
+
+	return TrackPools[LayerIndex].GetData(TrackIndex).GetBlendSpaceIndex();
 }
 
 #undef LOCTEXT_NAMESPACE

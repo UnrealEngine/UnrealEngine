@@ -240,7 +240,7 @@ protected:
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UMassVisualizationComponent> VisualizationComponent;
 
-	UE_DEPRECATED(5.8, "Direct access to Visualizer is deprecated. Use GetRepresentationSubsystem() instead.")
+	UE_DEPRECATED(5.8, "Direct access to Visualizer is deprecated. Use GetVisualizer() instead.")
 	UPROPERTY(Transient)
 	TWeakObjectPtr<AMassVisualizer> Visualizer;
 
@@ -252,10 +252,10 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UWorldPartitionSubsystem> WorldPartitionSubsystem;
 
-	/** The time to wait before retrying a to spawn actor that failed */
+	/** The distance a failed spawned actor needs to move before we retry */
 	float RetryMovedDistanceSq = 1000000.0f;
 
-	/** The distance a failed spawned actor needs to move before we retry */
+	/** The time to wait before retrying a to spawn actor that failed */
 	float RetryTimeInterval = 10.0f;
 
 	/** Keeping track of all the mass agent this subsystem is responsible for spawning actors */
