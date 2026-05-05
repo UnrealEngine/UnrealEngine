@@ -9046,21 +9046,54 @@ void UNetDriver::UpdateNetworkStats()
 				int32 NumNoPawnPlayerControllersForReplication = 0;
 				int32 NumPawnsForReplication = 0;
 
-				for (const TSharedPtr<FNetworkObjectInfo>& ObjectInfo : GetNetworkObjectList().GetActiveObjects())
+				if (bIsUsingIris && ReplicationSystem)
 				{
-					AActor* Actor = ObjectInfo->Actor;
+					// Iris uses the replication bridge to see if the actors are replicated
+					if (const UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
+					{
+						for (TActorIterator<APlayerController> It(World); It; ++It)
+						{
+							if (It->IsA(ANoPawnPlayerController::StaticClass()))
+							{
+								if (Bridge->GetReplicatedRefHandle(*It).IsValid())
+								{
+									NumNoPawnPlayerControllersForReplication++;
+								}
+							}
+							else if (Bridge->GetReplicatedRefHandle(*It).IsValid())
+							{
+								NumPlayerControllersForReplication++;
+							}
+						}
 
-					if (Actor->IsA(ANoPawnPlayerController::StaticClass()))
-					{
-						NumNoPawnPlayerControllersForReplication++;
+						for (TActorIterator<APawn> It(World); It; ++It)
+						{
+							if (Bridge->GetReplicatedRefHandle(*It).IsValid())
+							{
+								NumPawnsForReplication++;
+							}
+						}
 					}
-					else if (Actor->IsA(APlayerController::StaticClass()))
+				}
+				else
+				{
+					// Generic replication uses the NetworkObjectList to see if the actors are replicated
+					for (const TSharedPtr<FNetworkObjectInfo>& ObjectInfo : GetNetworkObjectList().GetActiveObjects())
 					{
-						NumPlayerControllersForReplication++;
-					}
-					else if (Actor->IsA(APawn::StaticClass()))
-					{
-						NumPawnsForReplication++;
+						AActor* Actor = ObjectInfo->Actor;
+
+						if (Actor->IsA(ANoPawnPlayerController::StaticClass()))
+						{
+							NumNoPawnPlayerControllersForReplication++;
+						}
+						else if (Actor->IsA(APlayerController::StaticClass()))
+						{
+							NumPlayerControllersForReplication++;
+						}
+						else if (Actor->IsA(APawn::StaticClass()))
+						{
+							NumPawnsForReplication++;
+						}
 					}
 				}
 
