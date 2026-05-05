@@ -18,16 +18,18 @@ namespace UE::PixelStreaming2
 {
 	uint32_t FMockPlayer::PlayerId = 0;
 
-	void FMockVideoSink::OnFrame(const EpicRtcVideoFrame& Frame)
+	void FMockVideoConsumer::ConsumeFrame(FTextureRHIRef Frame)
 	{
-		VideoBuffer = Frame._buffer;
+		FScopeLock Lock(&ReceivedFrameCS);
+		ReceivedFrame = Frame;
 		bReceivedFrame = true;
 	}
 
-	void FMockVideoSink::ResetReceivedFrame()
+	void FMockVideoConsumer::ResetReceivedFrame()
 	{
+		FScopeLock Lock(&ReceivedFrameCS);
+		ReceivedFrame.SafeRelease();
 		bReceivedFrame = false;
-		VideoBuffer.SafeRelease();
 	}
 
 	TSharedPtr<FMockPlayer> FMockPlayer::Create(FMockPlayerConfig Config)
@@ -84,7 +86,7 @@ namespace UE::PixelStreaming2
 	}
 
 	FMockPlayer::FMockPlayer(FMockPlayerConfig Config)
-		: VideoSink(MakeShared<FMockVideoSink>())
+		: VideoConsumer(MakeShared<FMockVideoConsumer>())
 		, ToStreamerProtocol(UE::PixelStreaming2Input::GetDefaultToStreamerProtocol())
 		, PlayerName(FUtf8String::Printf("MockPlayer%d", PlayerId++))
 		, AudioDirection(Config.AudioDirection)
@@ -142,6 +144,8 @@ namespace UE::PixelStreaming2
 		if (VideoTrack->IsRemote())
 		{
 			bHasRemoteVideoTrack = true;
+			VideoSink = FEpicRtcVideoSink::Create(nullptr);
+			VideoSink->AddVideoConsumer(TWeakPtrVariant<IPixelStreaming2VideoConsumer>(VideoConsumer));
 		}
 		else
 		{
@@ -153,7 +157,10 @@ namespace UE::PixelStreaming2
 	{
 		UE_LOGF(LogPixelStreaming2RTC, VeryVerbose, "FMockPlayer::OnVideoTrackFrame received a video frame.");
 
-		VideoSink->OnFrame(Frame);
+		if (TSharedPtr<FEpicRtcVideoSink> SafeVideoSink = VideoSink; SafeVideoSink)
+		{
+			SafeVideoSink->OnEpicRtcFrame(Frame);
+		}
 	}
 
 	void FMockPlayer::OnVideoTrackMuted(EpicRtcVideoTrackInterface* VideoTrack, EpicRtcBool bIsMuted)

@@ -331,12 +331,6 @@ namespace UE::PixelStreaming2
 			}
 			Player = CreatePlayer(PlayerConfig);
 		}
-		TArray<TSharedPtr<FMockVideoSink>> VideoSinks;
-		VideoSinks.SetNum(Config.NumPlayers);
-		for (int i = 0; i < VideoSinks.Num(); ++i)
-		{
-			VideoSinks[i] = Players[i]->GetVideoSink();
-		}
 
 		const TSharedPtr<bool> bStreamingStarted = MakeShared<bool>(false);
 		Streamer->OnStreamingStarted().AddLambda([bStreamingStarted](IPixelStreaming2Streamer*) {

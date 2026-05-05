@@ -26,8 +26,7 @@ namespace UE::PixelStreaming2
 		FString									   StreamerName(FString::Printf(TEXT("MockStreamer%d"), StreamerPort));
 		TSharedPtr<IPixelStreaming2Streamer> Streamer = CreateStreamer(StreamerName, StreamerPort);
 
-		TSharedPtr<FMockPlayer>	   Player = CreatePlayer();
-		TSharedPtr<FMockVideoSink> VideoSink = Player->GetVideoSink();
+		TSharedPtr<FMockPlayer> Player = CreatePlayer();
 
 		TSharedPtr<IPixelStreaming2InputHandler> InputHandler = Streamer->GetInputHandler().Pin();
 

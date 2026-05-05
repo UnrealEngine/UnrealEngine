@@ -41,7 +41,6 @@ namespace UE::PixelStreaming2
 
 		TSharedPtr<FMockPlayer> Player = CreatePlayer();
 		Player->GetToStreamerProtocol()->Add(CustomMessageName, { EPixelStreaming2MessageTypes::Uint16 });
-		TSharedPtr<FMockVideoSink> VideoSink = Player->GetVideoSink();
 
 		TSharedPtr<bool>					  bComplete = MakeShared<bool>(false);
 		TFunction<void(const TArray<uint8>&)> Callback = [bComplete, CustomMessageName](const TArray<uint8>& RawBuffer) {
@@ -126,7 +125,6 @@ namespace UE::PixelStreaming2
 
 		TSharedPtr<FMockPlayer> Player = CreatePlayer();
 		Player->GetToStreamerProtocol()->Add(CustomMessageName, { EPixelStreaming2MessageTypes::Uint16 });
-		TSharedPtr<FMockVideoSink> VideoSink = Player->GetVideoSink();
 
 		TSharedPtr<bool> bStreamingStarted = MakeShared<bool>(false);
 		Streamer->OnStreamingStarted().AddLambda([bStreamingStarted](IPixelStreaming2Streamer*) {
