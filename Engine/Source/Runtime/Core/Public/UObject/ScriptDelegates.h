@@ -199,12 +199,9 @@ namespace UE::Core::Private
 		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> Create(FWeakObjectPtr Object, FName FunctionName, FDelegatePayloadSchema&& Schema, const void* ElementPtrs, int32 NumElements) const = 0;
 		virtual void Serialize(FArchive& Ar, const IDynamicDelegatePayload<FWeakObjectPtr>& Payload) const = 0;
 		// TargetSchema is the migration target (declared signature); nullptr trusts the serialized schema as-is.
-		// Object / FunctionName describe the saved binding so the migration can resolve the loaded UFunction.
-		// bOutDiscardBinding is set true when the loaded function and the target signature are incompatible —
-		// the caller should clear D.Object and D.FunctionName when this is set.
-		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> Deserialize(FArchive& Ar, const FDelegatePayloadSchema* TargetSchema, const FWeakObjectPtr& Object, FName FunctionName, bool& bOutDiscardBinding) const = 0;
+		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> Deserialize(FArchive& Ar, const FDelegatePayloadSchema* TargetSchema) const = 0;
 		virtual void SerializeSlot(FStructuredArchiveSlot Slot, const IDynamicDelegatePayload<FWeakObjectPtr>& Payload) const = 0;
-		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> DeserializeSlot(FStructuredArchiveSlot Slot, const FDelegatePayloadSchema* TargetSchema, const FWeakObjectPtr& Object, FName FunctionName, bool& bOutDiscardBinding) const = 0;
+		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> DeserializeSlot(FStructuredArchiveSlot Slot, const FDelegatePayloadSchema* TargetSchema) const = 0;
 
 		virtual ~IDelegatePayloadCoreUObjectOps() = default;
 	};
@@ -648,13 +645,7 @@ private:
 				// CoreUObject must be initialized before any asset containing a delegate payload is loaded.
 				// If this fires, the module load order is wrong — not a recoverable state.
 				check(Ops);
-				bool bDiscardBinding = false;
-				D.Payload = Ops->Deserialize(Ar, TargetSchema, D.Object, D.FunctionName, bDiscardBinding);
-				if (bDiscardBinding)
-				{
-					D.Object = nullptr;
-					D.FunctionName = NAME_None;
-				}
+				D.Payload = Ops->Deserialize(Ar, TargetSchema);
 #else
 				ensureMsgf(false, TEXT("Trying to deserialize a dynamic delegate payload when payloads are disabled"));
 				D.Unbind();
@@ -748,13 +739,7 @@ private:
 				// CoreUObject must be initialized before any asset containing a delegate payload is loaded.
 				// If this fires, the module load order is wrong — not a recoverable state.
 				check(Ops);
-				bool bDiscardBinding = false;
-				D.Payload = Ops->DeserializeSlot(PayloadSlot, TargetSchema, D.Object, D.FunctionName, bDiscardBinding);
-				if (bDiscardBinding)
-				{
-					D.Object = nullptr;
-					D.FunctionName = NAME_None;
-				}
+				D.Payload = Ops->DeserializeSlot(PayloadSlot, TargetSchema);
 #else
 				ensureMsgf(false, TEXT("Trying to deserialize a dynamic delegate payload when payloads are disabled"));
 				D.Unbind();

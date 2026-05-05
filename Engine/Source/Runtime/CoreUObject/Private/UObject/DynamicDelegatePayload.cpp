@@ -600,15 +600,11 @@ namespace UE::CoreUObject::Private
 			ConcretePayload.Struct->SerializeBin(Ar, ConcretePayload.Data);
 		}
 
-		virtual TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> Deserialize(FArchive& Ar, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema, const FWeakObjectPtr& Object, FName FunctionName, bool& bOutDiscardBinding) const override
+		virtual TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> Deserialize(FArchive& Ar, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema) const override
 		{
-			// TargetSchema, Object, FunctionName, and bOutDiscardBinding are the new migration-aware
-			// contract, wired up here for callers; the body still trusts the serialized stream and
-			// therefore never asks the caller to discard the binding.
+			// TargetSchema is wired up here for callers; the body still trusts the serialized
+			// stream as-is. Migration is deferred to Step 3b.
 			(void)TargetSchema;
-			(void)Object;
-			(void)FunctionName;
-			bOutDiscardBinding = false;
 
 			UE::Core::Private::FDelegatePayloadSchema SerializedSchema;
 			Ar << SerializedSchema.Fields;
@@ -653,10 +649,10 @@ namespace UE::CoreUObject::Private
 			Adapter.Close();
 		}
 
-		virtual TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> DeserializeSlot(FStructuredArchiveSlot Slot, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema, const FWeakObjectPtr& Object, FName FunctionName, bool& bOutDiscardBinding) const override
+		virtual TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> DeserializeSlot(FStructuredArchiveSlot Slot, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema) const override
 		{
 			FArchiveUObjectFromStructuredArchive Adapter(Slot);
-			TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> Result = Deserialize(Adapter.GetArchive(), TargetSchema, Object, FunctionName, bOutDiscardBinding);
+			TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> Result = Deserialize(Adapter.GetArchive(), TargetSchema);
 			Adapter.Close();
 			return Result;
 		}
