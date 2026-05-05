@@ -23,6 +23,8 @@
 
 namespace
 {
+	const float FloatModifier = 1.0f;
+
 	UWorld* GetSimpleEngineAutomationTestGameWorld(const EAutomationTestFlags TestFlags)
 	{
 		// Accessing the game world is only valid for game-only 
@@ -607,7 +609,7 @@ protected:
 	static const float PositiveHalfDifference;
 
 	// Max mutation masks for complex classes/structs
-	// Each bit represents whether (value 1) or not (value 0) mutation will be applied to the object's constructor paramter
+	// Each bit represents whether (value 1) or not (value 0) mutation will be applied to the object's constructor parameter
 	static const uint32 MaxFVectorMutationBitMask;
 	static const uint32 MaxFRotatorMutationBitMask;
 	static const uint32 MaxFTransformMutationBitMask;
@@ -2355,5 +2357,157 @@ bool FAutomationTagsForComplexSuite::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Tags dynamically registered for intended complex test"), MyTags, ExpectedTags);
 	return true;
 }
+
+///////////////////////////////////////////////////////////////////////
+// TScopedCDOProperty tests
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTScopedCDOPropertySetAndGet, "System.Engine.Automation.Environment.TScopedCDOPropertySetAndGet", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FTScopedCDOPropertySetAndGet::RunTest(const FString& Parameters)
+{
+	const float OriginalValue = GetDefault<UAutomationTestSettings>()->PIETestDuration;
+	const float TestValue = OriginalValue + FloatModifier;
+
+	{
+		TScopedCDOProperty<UAutomationTestSettings, float> Guard(TEXT("PIETestDuration"));
+		Guard.Set(TestValue);
+
+		TestEqual(TEXT("Get returns the set value"), Guard.Get(), TestValue);
+		TestEqual(TEXT("CDO reflects the set value"), GetDefault<UAutomationTestSettings>()->PIETestDuration, TestValue);
+	}
+
+	TestEqual(TEXT("CDO restored to original value by destructor"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTScopedCDOPropertyRestoreReverts, "System.Engine.Automation.Environment.TScopedCDOPropertyRestoreReverts", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FTScopedCDOPropertyRestoreReverts::RunTest(const FString& Parameters)
+{
+	const float OriginalValue = GetDefault<UAutomationTestSettings>()->PIETestDuration;
+
+	TScopedCDOProperty<UAutomationTestSettings, float> Guard(TEXT("PIETestDuration"));
+	Guard.Set(OriginalValue + FloatModifier);
+	Guard.Restore();
+
+	TestEqual(TEXT("CDO restored to original value after Restore()"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTScopedCDOPropertyDestructorWithoutSetIsNoop, "System.Engine.Automation.Environment.TScopedCDOPropertyDestructorWithoutSetIsNoop", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FTScopedCDOPropertyDestructorWithoutSetIsNoop::RunTest(const FString& Parameters)
+{
+	const float OriginalValue = GetDefault<UAutomationTestSettings>()->PIETestDuration;
+	{
+		TScopedCDOProperty<UAutomationTestSettings, float> Guard(TEXT("PIETestDuration"));
+		// Set() is never called, Restore() in the destructor should be a safe no-op.
+	}
+
+	TestEqual(TEXT("CDO unchanged when guard is destroyed without Set()"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTScopedCDOPropertyMultipleSetOnlySavesOriginalOnce, "System.Engine.Automation.Environment.TScopedCDOPropertyMultipleSetOnlySavesOriginalOnce", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FTScopedCDOPropertyMultipleSetOnlySavesOriginalOnce::RunTest(const FString& Parameters)
+{
+	const float OriginalValue = GetDefault<UAutomationTestSettings>()->PIETestDuration;
+	const float DoubleModifier = FloatModifier * 2;
+
+	TScopedCDOProperty<UAutomationTestSettings, float> Guard(TEXT("PIETestDuration"));
+	Guard.Set(OriginalValue + FloatModifier);
+	Guard.Set(OriginalValue + DoubleModifier);
+
+	TestEqual(TEXT("CDO has the last set value after second Set()"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue + DoubleModifier);
+
+	Guard.Restore();
+
+	TestEqual(TEXT("Restore returns to original, not the intermediate value"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue);
+
+	return true;
+}
+
+///////////////////////////////////////////////////////////////////////
+// FScopedTestEnvironment CDO override tests
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFScopedTestEnvironmentSetCDOPropertyValue, "System.Engine.Automation.Environment.FScopedTestEnvironmentSetCDOPropertyValue", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FFScopedTestEnvironmentSetCDOPropertyValue::RunTest(const FString& Parameters)
+{
+	const float OriginalValue = GetDefault<UAutomationTestSettings>()->PIETestDuration;
+	const float TestValue = OriginalValue + FloatModifier;
+
+	{
+		TSharedPtr<FScopedTestEnvironment> Env = FScopedTestEnvironment::Get();
+		Env->SetCDOPropertyValue<UAutomationTestSettings>(TEXT("PIETestDuration"), TestValue);
+
+		TestEqual(TEXT("CDO reflects the set value"), GetDefault<UAutomationTestSettings>()->PIETestDuration, TestValue);
+	}
+
+	TestEqual(TEXT("CDO restored after environment is destroyed"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFScopedTestEnvironmentSetCDOPropertyValueDeduplication, "System.Engine.Automation.Environment.FScopedTestEnvironmentSetCDOPropertyValueDeduplication", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FFScopedTestEnvironmentSetCDOPropertyValueDeduplication::RunTest(const FString& Parameters)
+{
+	const float OriginalValue = GetDefault<UAutomationTestSettings>()->PIETestDuration;
+	const float DoubleModifier = FloatModifier * 2;
+
+	TSharedPtr<FScopedTestEnvironment> Env = FScopedTestEnvironment::Get();
+	Env->SetCDOPropertyValue<UAutomationTestSettings>(TEXT("PIETestDuration"), OriginalValue + FloatModifier);
+	Env->SetCDOPropertyValue<UAutomationTestSettings>(TEXT("PIETestDuration"), OriginalValue + DoubleModifier);
+
+	TestEqual(TEXT("CDO has the last set value"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue + DoubleModifier);
+
+	Env->Restore();
+
+	TestEqual(TEXT("Restore returns to original, not the intermediate value"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTScopedCDOPropertyBoolSetAndGet, "System.Engine.Automation.Environment.TScopedCDOPropertyBoolSetAndGet", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FTScopedCDOPropertyBoolSetAndGet::RunTest(const FString& Parameters)
+{
+	const bool OriginalValue = GetDefault<UAutomationTestSettings>()->bUseAllProjectMapsToPlayInPIE;
+	const bool TestValue = !OriginalValue;
+
+	{
+		TScopedCDOProperty<UAutomationTestSettings, bool> Guard(TEXT("bUseAllProjectMapsToPlayInPIE"));
+		Guard.Set(TestValue);
+
+		TestEqual(TEXT("Get returns the set value"), Guard.Get(), TestValue);
+		TestEqual(TEXT("CDO reflects the set value"), GetDefault<UAutomationTestSettings>()->bUseAllProjectMapsToPlayInPIE, TestValue);
+	}
+
+	TestEqual(TEXT("CDO restored to original value by destructor"), GetDefault<UAutomationTestSettings>()->bUseAllProjectMapsToPlayInPIE, OriginalValue);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTScopedCDOPropertyRestoreIsIdempotent, "System.Engine.Automation.Environment.TScopedCDOPropertyRestoreIsIdempotent", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FTScopedCDOPropertyRestoreIsIdempotent::RunTest(const FString& Parameters)
+{
+	const float OriginalValue = GetDefault<UAutomationTestSettings>()->PIETestDuration;
+
+	TScopedCDOProperty<UAutomationTestSettings, float> Guard(TEXT("PIETestDuration"));
+	Guard.Set(OriginalValue + FloatModifier);
+	Guard.Restore();
+	Guard.Restore();
+
+	TestEqual(TEXT("CDO still at original after double Restore()"), GetDefault<UAutomationTestSettings>()->PIETestDuration, OriginalValue);
+
+	return true;
+}
+
 
 #endif //WITH_DEV_AUTOMATION_TESTS
