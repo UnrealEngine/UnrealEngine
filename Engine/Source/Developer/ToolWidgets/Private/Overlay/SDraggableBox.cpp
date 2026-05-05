@@ -256,8 +256,13 @@ FReply SDraggableBox::OnMouseButtonDown(const FGeometry& InGeometry, const FPoin
 		}
 	}
 
-	// Not on a resize edge - fall through to the existing drag-to-reposition path.
-	return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
+	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		// Not on a resize edge - fall through to the existing drag-to-reposition path.
+		return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
+	}
+
+	return FReply::Unhandled();
 }
 
 FReply SDraggableBox::OnMouseButtonUp(const FGeometry& /*MyGeometry*/, const FPointerEvent& MouseEvent)
