@@ -1,0 +1,47 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "LODPose.h"
+
+#define UE_API UAF_API
+
+struct FBlendedHeapCurve;
+namespace UE
+{
+	namespace Anim
+	{
+		struct FHeapAttributeContainer;
+		struct FMeshAttributeContainer;
+	}
+
+	namespace UAF
+	{
+		class FPoseValueBundle;
+	}
+}
+
+namespace UE::UAF
+{
+	// Converts bones between the FLODPose and the FPoseValueBundle representations
+	UE_API void ConvertBones(const FLODPoseHeap& Input, FPoseValueBundle& Output);
+	UE_API void ConvertBones(const FLODPoseStack& Input, FPoseValueBundle& Output);
+	UE_API void ConvertBones(const FPoseValueBundle& Input, FLODPoseHeap& Output);
+	UE_API void ConvertBones(const FPoseValueBundle& Input, FLODPoseStack& Output);
+
+	// Converts bones between the FBlendedCurve and the FPoseValueBundle representations
+	UE_API void ConvertCurves(const FBlendedHeapCurve& Input, FPoseValueBundle& Output);
+	UE_API void ConvertCurves(const FBlendedCurve& Input, FPoseValueBundle& Output);
+	UE_API void ConvertCurves(const FPoseValueBundle& Input, FBlendedHeapCurve& Output);
+	UE_API void ConvertCurves(const FPoseValueBundle& Input, FBlendedCurve& Output);
+
+	// Converts bones between the AttributeContainer and the FPoseValueBundle representations
+	UE_API void ConvertAttributes(const Anim::FStackAttributeContainer& Input, FPoseValueBundle& Output);
+	UE_API void ConvertAttributes(const Anim::FHeapAttributeContainer& Input, FPoseValueBundle& Output);
+	UE_API void ConvertAttributes(const Anim::FMeshAttributeContainer& Input, FPoseValueBundle& Output);
+	UE_API void ConvertAttributes(const FPoseValueBundle& Input, Anim::FStackAttributeContainer& Output);
+	UE_API void ConvertAttributes(const FPoseValueBundle& Input, Anim::FHeapAttributeContainer& Output);
+	UE_API void ConvertAttributes(const FPoseValueBundle& Input, Anim::FMeshAttributeContainer& Output);
+}
+
+#undef UE_API

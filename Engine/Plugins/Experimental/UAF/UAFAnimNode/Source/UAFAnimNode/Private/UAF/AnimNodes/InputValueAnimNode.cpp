@@ -9,6 +9,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/Attributes/EngineAttributes.h"
+#include "UAF/ValueRuntime/InteropUtils.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
 #include "UAF/ValueRuntime/IVirtualValueBundle.h"
 #include "UAFAssetInstance.h"
@@ -31,7 +32,7 @@ void FUAFInputValueAnimOp::ConvertLODPoseToValueBundle(
 		&& FRemapPoseDataPool::NeedsRemapping(*SourceRefPose, *TargetRefPose);
 
 	// The pose we'll actually convert which is either the source directly or a remapped copy.
-	const FLODPose* PoseToConvert = &SourcePose;
+	const FLODPoseHeap* PoseToConvert = &SourcePose;
 	FLODPoseHeap RemappedPose;
 
 	if (bNeedsRemap)
@@ -44,75 +45,8 @@ void FUAFInputValueAnimOp::ConvertLODPoseToValueBundle(
 	OutValueBundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 	FPoseValueBundle& Pose = FPoseValueBundle::From(OutValueBundle);
 
-	// Convert bone transforms
-	if (TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Pose.FindBoneTransforms())
-	{
-		const FAttributeTypedSetPtr& TypedSet = BoneTransforms->GetTypedSet();
-		const FReferencePose& RefPose = PoseToConvert->GetRefPose();
-		const int32 NumLODBones = PoseToConvert->GetNumBones();
-
-		for (int32 LODBoneIndex = 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
-		{
-			const int32 SkeletonBoneIndex = RefPose.GetSkeletonBoneIndexFromLODBoneIndex(LODBoneIndex);
-			const FAttributeBindingIndex BoneBindingIndex = FAttributeBindingIndex(FSkeletonPoseBoneIndex(SkeletonBoneIndex));
-			if (BoneBindingIndex.IsValid())
-			{
-				const FAttributeSetIndex BoneSetIndex = TypedSet->GetIndex(BoneBindingIndex);
-				if (BoneSetIndex.IsValid())
-				{
-					(*BoneTransforms)[BoneSetIndex].Value = PoseToConvert->LocalTransformsView[LODBoneIndex];
-				}
-			}
-		}
-	}
-
-	// Convert float curves (name-matched, no skeleton dependency)
-	const FBlendedHeapCurve& Curves = InputPose.Curves;
-	TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Pose.FindFloatCurves();
-	TUnboundValueMap<FFloatAnimationAttribute>* UnboundFloats = nullptr;
-
-	if (FloatCurves)
-	{
-		const FAttributeTypedSetPtr& TypedSet = FloatCurves->GetTypedSet();
-
-		Curves.ForEachElement([FloatCurves, &TypedSet, &UnboundFloats, &OutValueBundle](const auto& CurveElement)
-		{
-			const FAttributeSetIndex CurveSetIndex = TypedSet->FindIndex(CurveElement.Name);
-			if (CurveSetIndex.IsValid())
-			{
-				(*FloatCurves)[CurveSetIndex].Value = CurveElement.Value;
-			}
-			else
-			{
-				// Curve not in bound set, store as unbound so downstream consumers can still read it.
-				if (!UnboundFloats)
-				{
-					UnboundFloats = OutValueBundle.GetUnboundValueMaps().FindOrAdd<FFloatAnimationAttribute>();
-				}
-				if (UnboundFloats)
-				{
-					FFloatAnimationAttribute Attr;
-					Attr.Value = CurveElement.Value;
-					UnboundFloats->Add(CurveElement.Name, Attr);
-				}
-			}
-		});
-	}
-	else if (Curves.Num() > 0)
-	{
-		// No bound float curve typed set at all (e.g. body mesh with no curve bindings).
-		// Store all source curves as unbound floats so they survive the ValueBundle round-trip and downstream consumers can still read them.
-		UnboundFloats = OutValueBundle.GetUnboundValueMaps().FindOrAdd<FFloatAnimationAttribute>();
-		if (UnboundFloats)
-		{
-			Curves.ForEachElement([UnboundFloats](const auto& CurveElement)
-			{
-				FFloatAnimationAttribute Attr;
-				Attr.Value = CurveElement.Value;
-				UnboundFloats->Add(CurveElement.Name, Attr);
-			});
-		}
-	}
+	ConvertBones(*PoseToConvert, Pose);
+	ConvertCurves(InputPose.Curves, Pose);
 }
 
 // ---------------------------------------------------------------------------

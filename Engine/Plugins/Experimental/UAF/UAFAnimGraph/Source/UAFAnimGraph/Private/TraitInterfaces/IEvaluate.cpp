@@ -15,7 +15,8 @@
 #include "Module/AnimNextModuleInstance.h"
 
 #include "UAF/Attributes/EngineAttributes.h"
-#include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/ValueRuntime/InteropUtils.h"
+#include "UAF/ValueRuntime/PoseValueBundle.h"
 
 namespace UE::UAF
 {
@@ -273,93 +274,9 @@ namespace UE::UAF
 					const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>();
 					if (!Collection->IsEmpty())
 					{
-						// Attributes should no longer be attached to bones in UAF
-						// Attributes should have unique names instead
-						// Attach to root for now for backwards compatibility
-						const FCompactPoseBoneIndex RootCompactPoseBoneIndex(0);
-
-						// Bound value maps
-						for (auto It = Collection->GetBoundValueMaps().CreateIterator(); It; ++It)
-						{
-							const FBoundValueMap* Map = It.GetMap();
-							const FAttributeTypedSetPtr& TypedSet = Map->GetTypedSet();
-
-							if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Cast<FBoneTransformAnimationAttribute>(Map))
-							{
-								const int32 NumPoseLODBones = OutputPose.LODPose.GetNumBones();
-
-								for (int32 LODBoneIndex = 0; LODBoneIndex < NumPoseLODBones; ++LODBoneIndex)
-								{
-									const int32 SkeletonBoneIndex = RefPose.GetSkeletonBoneIndexFromLODBoneIndex(LODBoneIndex);
-									const FAttributeBindingIndex BoneBindingIndex = FAttributeBindingIndex(FSkeletonPoseBoneIndex(SkeletonBoneIndex));
-									check(BoneBindingIndex.IsValid());
-
-									const FAttributeSetIndex BoneSetIndex = TypedSet->GetIndex(BoneBindingIndex);
-									if (BoneSetIndex.IsValid())
-									{
-										OutputPose.LODPose.LocalTransformsView[LODBoneIndex] = (*BoneTransforms)[BoneSetIndex].Value;
-									}
-									else
-									{
-										// This bone isn't present with the current named set, use the bind pose value instead
-										OutputPose.LODPose.LocalTransformsView[LODBoneIndex] = RefPose.GetRefPoseTransform(LODBoneIndex);
-									}
-								}
-							}
-							else if (const TBoundValueMap<FFloatAnimationAttribute>* Floats = Cast<FFloatAnimationAttribute>(Map))
-							{
-								const auto GetNameFromIndex = [&TypedSet](int32 CurveIndex)
-									{
-										return TypedSet->GetName(FAttributeSetIndex(CurveIndex));
-									};
-
-								const auto GetValueFromIndex = [Floats](int32 CurveIndex)
-									{
-										return (*Floats)[FAttributeSetIndex(CurveIndex)].Value;
-									};
-
-								// Convert float set attributes into curves
-								UE::Anim::FCurveUtils::BuildSorted(OutputPose.Curves, Floats->Num(), GetNameFromIndex, GetValueFromIndex);
-							}
-							else
-							{
-								// Everything else
-								const UScriptStruct* ValueType = Map->GetValueType();
-								const int32 NumAttributes = Map->Num();
-
-								for (FAttributeSetIndex SetIndex(0); SetIndex < NumAttributes; ++SetIndex)
-								{
-									const UE::Anim::FAttributeId AttributeId(TypedSet->GetName(SetIndex), RootCompactPoseBoneIndex);
-
-									uint8* AttributePtr = OutputPose.Attributes.FindOrAdd(ValueType, AttributeId);
-
-									Map->GetValueWithGetter(SetIndex, [AttributePtr](UScriptStruct* ValueType_, const uint8* ValuePtr)
-										{
-											ValueType_->CopyScriptStruct(AttributePtr, ValuePtr);
-										});
-								}
-							}
-						}
-
-						// Unbound value maps
-						for (auto It = Collection->GetUnboundValueMaps().CreateConstIterator(); It; ++It)
-						{
-							const FUnboundValueMap* Map = It.GetMap();
-							const UScriptStruct* ValueType = Map->GetValueType();
-							const int32 NumValues = Map->Num();
-
-							for (int32 ValueIndex = 0; ValueIndex < NumValues; ++ValueIndex)
-							{
-								const UE::Anim::FAttributeId AttributeId(Map->GetName(ValueIndex), RootCompactPoseBoneIndex);
-
-								uint8* AttributePtr = OutputPose.Attributes.FindOrAdd(ValueType, AttributeId);
-
-								Map->GetValueWithGetter(ValueIndex, [AttributePtr](UScriptStruct* ValueType_, const uint8* ValuePtr)
-									{
-										ValueType_->CopyScriptStruct(AttributePtr, ValuePtr);
-									});
-							}
-						}
+						ConvertBones(FPoseValueBundle::From(*Collection), OutputPose.LODPose);
+						ConvertCurves(FPoseValueBundle::From(*Collection), OutputPose.Curves);
+						ConvertAttributes(FPoseValueBundle::From(*Collection), OutputPose.Attributes);
 					}
 					else
 					{

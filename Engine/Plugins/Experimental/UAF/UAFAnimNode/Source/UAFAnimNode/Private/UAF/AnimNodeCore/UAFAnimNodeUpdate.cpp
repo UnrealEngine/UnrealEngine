@@ -2,7 +2,6 @@
 
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 
-#include "Animation/AnimCurveUtils.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "Misc/MemStack.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
@@ -11,6 +10,7 @@
 #include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/Attributes/EngineAttributes.h"
+#include "UAF/ValueRuntime/InteropUtils.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 
 #ifdef _MSC_VER
@@ -987,115 +987,9 @@ namespace UE::UAF
 			BundleToConvert = &DefaultValueBundle;
 		}
 
-		// Attributes should no longer be attached to bones in UAF
-		// Attributes should have unique names instead
-		// Attach to root for now for backwards compatibility
-		const FCompactPoseBoneIndex RootCompactPoseBoneIndex(0);
-
-		// 1. Unbound value maps
-		// Processed before bound maps so that bound values take priority on name collision.
-		for (auto It = BundleToConvert->GetUnboundValueMaps().CreateConstIterator(); It; ++It)
-		{
-			const FUnboundValueMap* Map = It.GetMap();
-			const UScriptStruct* ValueType = Map->GetValueType();
-			const int32 NumValues = Map->Num();
-
-			if (const TUnboundValueMap<FFloatAnimationAttribute>* UnboundFloats = Cast<FFloatAnimationAttribute>(Map))
-			{
-				// Unbound floats (e.g. facial curves not in the skeleton set binding) must be converted to animation curves.
-				const auto GetNameFromIndex = [UnboundFloats](int32 CurveIndex)
-					{
-						return UnboundFloats->GetName(CurveIndex);
-					};
-
-				const auto GetValueFromIndex = [UnboundFloats](int32 CurveIndex)
-					{
-						return UnboundFloats->GetValue(CurveIndex).Value;
-					};
-
-				UE::Anim::FCurveUtils::BuildSorted(OutputValues.Curves, NumValues, GetNameFromIndex, GetValueFromIndex);
-			}
-			else
-			{
-				for (int32 ValueIndex = 0; ValueIndex < NumValues; ++ValueIndex)
-				{
-					const UE::Anim::FAttributeId AttributeId(Map->GetName(ValueIndex), RootCompactPoseBoneIndex);
-
-					uint8* AttributePtr = OutputValues.Attributes.FindOrAdd(ValueType, AttributeId);
-
-					Map->GetValueWithGetter(ValueIndex, [AttributePtr](UScriptStruct* ValueType_, const uint8* ValuePtr)
-						{
-							ValueType_->CopyScriptStruct(AttributePtr, ValuePtr);
-						});
-				}
-			}
-		}
-
-		// 2. Bound value maps (overwrites unbound on name collision)
-		for (auto It = BundleToConvert->GetBoundValueMaps().CreateConstIterator(); It; ++It)
-		{
-			const FBoundValueMap* Map = It.GetMap();
-			const FAttributeTypedSetPtr& TypedSet = Map->GetTypedSet();
-
-			if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Cast<FBoneTransformAnimationAttribute>(Map))
-			{
-				const int32 NumPoseLODBones = OutputValues.LODPose.GetNumBones();
-
-				for (int32 LODBoneIndex = 0; LODBoneIndex < NumPoseLODBones; ++LODBoneIndex)
-				{
-					const int32 SkeletonBoneIndex = RefPose.GetSkeletonBoneIndexFromLODBoneIndex(LODBoneIndex);
-					const FAttributeBindingIndex BoneBindingIndex = FAttributeBindingIndex(FSkeletonPoseBoneIndex(SkeletonBoneIndex));
-					check(BoneBindingIndex.IsValid());
-
-					const FAttributeSetIndex BoneSetIndex = TypedSet->GetIndex(BoneBindingIndex);
-					if (BoneSetIndex.IsValid())
-					{
-						OutputValues.LODPose.LocalTransformsView[LODBoneIndex] = (*BoneTransforms)[BoneSetIndex].Value;
-					}
-					else
-					{
-						// This bone isn't present with the current named set, use the bind pose value instead
-						OutputValues.LODPose.LocalTransformsView[LODBoneIndex] = RefPose.GetRefPoseTransform(LODBoneIndex);
-					}
-				}
-			}
-			else if (const TBoundValueMap<FFloatAnimationAttribute>* Floats = Cast<FFloatAnimationAttribute>(Map))
-			{
-				const auto GetNameFromIndex = [&TypedSet](int32 CurveIndex)
-					{
-						return TypedSet->GetName(FAttributeSetIndex(CurveIndex));
-					};
-
-				const auto GetValueFromIndex = [Floats](int32 CurveIndex)
-					{
-						return (*Floats)[FAttributeSetIndex(CurveIndex)].Value;
-					};
-
-				// Build bound floats into a temp and Combine into OutputValues.Curves
-				// Bound values override unbound on name collision, unbound-only curves are preserved
-				FBlendedHeapCurve TempCurves;
-				UE::Anim::FCurveUtils::BuildSorted(TempCurves, Floats->Num(), GetNameFromIndex, GetValueFromIndex);
-				OutputValues.Curves.Combine(TempCurves);
-			}
-			else
-			{
-				// Everything else, bound overwrites any unbound value with the same AttributeId.
-				const UScriptStruct* ValueType = Map->GetValueType();
-				const int32 NumAttributes = Map->Num();
-
-				for (FAttributeSetIndex SetIndex(0); SetIndex < NumAttributes; ++SetIndex)
-				{
-					const UE::Anim::FAttributeId AttributeId(TypedSet->GetName(SetIndex), RootCompactPoseBoneIndex);
-
-					uint8* AttributePtr = OutputValues.Attributes.FindOrAdd(ValueType, AttributeId);
-
-					Map->GetValueWithGetter(SetIndex, [AttributePtr](UScriptStruct* ValueType_, const uint8* ValuePtr)
-						{
-							ValueType_->CopyScriptStruct(AttributePtr, ValuePtr);
-						});
-				}
-			}
-		}
+		ConvertBones(*BundleToConvert, OutputValues.LODPose);
+		ConvertCurves(*BundleToConvert, OutputValues.Curves);
+		ConvertAttributes(*BundleToConvert, OutputValues.Attributes);
 	}
 
 	TArray<FAnimNotifyEventReference> EvaluateNotifies(UObject* HostObject, const TArray<FUAFAnimOp*>& AnimOps)
