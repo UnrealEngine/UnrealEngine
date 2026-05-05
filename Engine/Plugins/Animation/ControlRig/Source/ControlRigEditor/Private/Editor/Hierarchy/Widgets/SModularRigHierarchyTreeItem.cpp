@@ -90,12 +90,13 @@ FReply SModularRigHierarchyTreeItem::OnMouseButtonDown(const FGeometry& MyGeomet
 	if (TreeView.IsValid() &&
 		Element.IsValid() &&
 		MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton &&
+		!MouseEvent.GetModifierKeys().AnyModifiersDown() &&
 		IsSelected())
 	{
 		TreeView->ClearSelection();
 		TreeView->SetItemSelection(Element, true, ESelectInfo::OnMouseClick);
 		
-		return FReply::Handled();
+		return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
 	}
 
 	return Super::OnMouseButtonDown(MyGeometry, MouseEvent);

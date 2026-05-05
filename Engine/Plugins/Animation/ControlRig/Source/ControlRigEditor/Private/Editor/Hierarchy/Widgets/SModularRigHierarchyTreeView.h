@@ -45,6 +45,8 @@ public:
 		SLATE_ATTRIBUTE(FText, FilterText)
 	SLATE_END_ARGS()
 
+	virtual ~SModularRigHierarchyTreeView();
+
 	/** 
 	 * Constructs this widget 
 	 * 
@@ -60,19 +62,24 @@ public:
 	bool bRequestRenameSelected = false;
 
 	/** Save a snapshot of the internal map that tracks item expansion before tree reconstruction */
+	UE_DEPRECATED(5.8, "Should not be used anymore. The tree uses the RigHierarchyTreePersistentStateStore to retain its state")
 	void SaveAndClearSparseItemInfos()
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// Only save the info if there is something to save (do not overwrite info with an empty map)
 		if (!SparseItemInfos.IsEmpty())
 		{
 			OldSparseItemInfos = SparseItemInfos;
 		}
 		ClearExpandedItems();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Restore the expansion infos map from the saved snapshot after tree reconstruction */
+	UE_DEPRECATED(5.8, "Should not be used anymore. The tree uses the RigHierarchyTreePersistentStateStore to retain its state")
 	void RestoreSparseItemInfos(TSharedPtr<FModularRigHierarchyTreeElement> ItemPtr)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		for (const auto& Pair : OldSparseItemInfos)
 		{
 			if (Pair.Key->GetKey() == ItemPtr->GetKey())
@@ -82,6 +89,7 @@ public:
 				break;
 			}
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	TSharedPtr<FModularRigHierarchyTreeElement> FindElement(const FString& InElementKey);
@@ -90,12 +98,12 @@ public:
 	bool AddElement(const FRigModuleInstance* InElement, bool bApplyFilterText);
 	void AddSpacerElement();
 	bool ReparentElement(const FString InKey, const FString InParentKey);
-	void RefreshTreeView(const bool bRebuildContent = true);
+	void RefreshTreeView(const bool bRebuildContent = true, const FOnRigHierarchyTreePersistentStateRestored& OnStateRestored = FOnRigHierarchyTreePersistentStateRestored());
 	TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FModularRigHierarchyTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable, bool bPinned);
 	void HandleGetChildrenForTree(TSharedPtr<FModularRigHierarchyTreeElement> InItem, TArray<TSharedPtr<FModularRigHierarchyTreeElement>>& OutChildren);
 
 	TArray<FName> GetSelectedModuleNames() const;
-	void SetSelection(const TArray<TSharedPtr<FModularRigHierarchyTreeElement>>& InSelection);
+	void SetSelection(const TArray<TSharedPtr<FModularRigHierarchyTreeElement>>& InSelection, const ESelectInfo::Type SelectInfo);
 	const TArray<TSharedPtr<FModularRigHierarchyTreeElement>>& GetRootElements() const { return RootElements; }
 	FModularRigHierarchyTreeDelegates& GetRigTreeDelegates() { return Delegates; }
 
@@ -116,6 +124,7 @@ private:
 	void SetExpansionRecursive(TSharedPtr<FModularRigHierarchyTreeElement> InItem, bool bShouldBeExpanded);
 
 	/** A temporary snapshot of the SparseItemInfos in STreeView, used during RefreshTreeView() */
+	UE_DEPRECATED(5.8, "Use RigHierarchyTreePersistentStateStore to retain the tree state")
 	TSparseItemMap OldSparseItemInfos;
 
 	/** View model for the Modular Rig Hierchy view that draws this tree */

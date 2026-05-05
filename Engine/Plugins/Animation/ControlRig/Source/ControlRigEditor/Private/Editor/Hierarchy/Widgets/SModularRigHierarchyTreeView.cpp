@@ -5,6 +5,8 @@
 #include "ControlRig.h"
 #include "Editor/Hierarchy/DragDrop/ModularRigHierarchyElementDragDropOp.h"
 #include "Editor/Hierarchy/Models/ModularRigHierarchyViewModel.h"
+#include "Editor/Hierarchy/RigHierarchyTreePersistentState.h"
+#include "Editor/Hierarchy/RigHierarchyTreePersistentStateStore.h"
 #include "Editor/ControlRigEditor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ModularRig.h"
@@ -18,6 +20,23 @@ const FName SModularRigHierarchyTreeView::Column_Connector = TEXT("Connector");
 const FName SModularRigHierarchyTreeView::Column_ModuleName = TEXT("ModuleName");
 const FName SModularRigHierarchyTreeView::Column_ModuleClass = TEXT("ModuleClass");
 const FName SModularRigHierarchyTreeView::Column_ModuleTags = TEXT("ModuleTags");
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Allow to destruct deprecated OldSparseItemInfos
+SModularRigHierarchyTreeView::~SModularRigHierarchyTreeView()
+{
+	using namespace UE::ControlRigEditor;
+
+	// Retain the state so it gets restored when the tree is constructed anew
+	if (FRigHierarchyTreePersistentStateStore::IsFeatureEnabled())
+	{
+		const UModularRig* ModularRig = WeakViewModel.IsValid() ? WeakViewModel.Pin()->GetModularRig() : nullptr;
+		if (ModularRig)
+		{
+			FRigHierarchyTreePersistentStateStore::Get().StorePersistentState(*ModularRig, *this, ViewName);
+		}
+	}
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void SModularRigHierarchyTreeView::Construct(const FArguments& InArgs, const TSharedRef<FModularRigHierarchyViewModel>& InViewModel, const FName& InViewName)
 {
@@ -320,7 +339,10 @@ bool SModularRigHierarchyTreeView::AddElement(FString InKey, FString InParentKey
 			RootElements.Add(NewItem);
 		}
 
-		SetItemExpansion(NewItem, true);
+		if (!FRigHierarchyTreePersistentStateStore::IsFeatureEnabled())
+		{
+			SetItemExpansion(NewItem, true);
+		}
 
 		for (const FString& Key : FilteredConnectors)
 		{
@@ -435,15 +457,80 @@ bool SModularRigHierarchyTreeView::ReparentElement(const FString InKey, const FS
 	return true;
 }
 
-void SModularRigHierarchyTreeView::RefreshTreeView(const bool bRebuildContent)
+void SModularRigHierarchyTreeView::RefreshTreeView(const bool bRebuildContent, const FOnRigHierarchyTreePersistentStateRestored& OnStateRestored)
 {
 	using namespace UE::ControlRigEditor;
 
 	if (!WeakViewModel.IsValid())
 	{
+		OnStateRestored.ExecuteIfBound();
 		return;
 	}
 	const FModularRigHierarchyScopedSuspendDetailsPanelRefresh SuspendDetailsPanelRefresh(WeakViewModel.Pin().ToSharedRef());
+
+	if (FRigHierarchyTreePersistentStateStore::IsFeatureEnabled())
+	{
+		// New with persistent state store
+		const UControlRig* ControlRig = Delegates.GetModularRig();
+		if (!ControlRig)
+		{
+			OnStateRestored.ExecuteIfBound();
+			return;
+		}
+
+		bRebuildContentRequested |= bRebuildContent;
+
+		const TSharedRef<STreeView<TSharedPtr<FModularRigHierarchyTreeElement>>> ThisAsTreeView =
+			StaticCastSharedRef<STreeView<TSharedPtr<FModularRigHierarchyTreeElement>>>(SharedThis(this));
+
+		const TSharedPtr<IControlRigBaseEditor> ControlRigEditor = WeakViewModel.IsValid() ? WeakViewModel.Pin()->GetControlRigEditor() : nullptr;
+
+		FRigHierarchyTreePersistentStateStore::Get().RequestTreeRefresh(
+			*ControlRig,
+			ThisAsTreeView,
+			ViewName,
+			ControlRigEditor,
+			FRigHierarchyTreePersistentStateRebuildItemsRequested::CreateLambda(
+				[WeakThis = AsWeak(), this]()
+				{
+					if (!WeakThis.IsValid())
+					{
+						return;
+					}
+	
+					if (bRebuildContentRequested)
+					{
+						RootElements.Reset();
+						ElementMap.Reset();
+						ParentMap.Reset();
+
+						const UModularRig* ModularRig = Delegates.GetModularRig();
+						if (ModularRig)
+						{
+							ModularRig->ForEachModule([&](const FRigModuleInstance* Element)
+								{
+									constexpr bool bApplyFilterText = true;
+									AddElement(Element, bApplyFilterText);
+									return true;
+								});
+
+							if (RootElements.Num() > 0)
+							{
+								AddSpacerElement();
+							}
+						}
+
+						bRebuildContentRequested = false;
+					}
+				}),
+			OnStateRestored
+		);
+
+		return;
+	}
+
+	// Old without persistent state store
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 	TMap<FString, bool> ExpansionState;
 	TArray<FName> Selection;
@@ -539,10 +626,12 @@ void SModularRigHierarchyTreeView::RefreshTreeView(const bool bRebuildContent)
 			}
 			if(!SelectedElements.IsEmpty())
 			{
-				SetSelection(SelectedElements);
+				SetSelection(SelectedElements, ESelectInfo::OnNavigation);
 			}
 		}
 	}
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 TSharedRef<ITableRow> SModularRigHierarchyTreeView::MakeTableRowWidget(TSharedPtr<FModularRigHierarchyTreeElement> InItem,
@@ -571,10 +660,10 @@ TArray<FName> SModularRigHierarchyTreeView::GetSelectedModuleNames() const
 	return ModuleNames;
 }
 
-void SModularRigHierarchyTreeView::SetSelection(const TArray<TSharedPtr<FModularRigHierarchyTreeElement>>& InSelection) 
+void SModularRigHierarchyTreeView::SetSelection(const TArray<TSharedPtr<FModularRigHierarchyTreeElement>>& InSelection, const ESelectInfo::Type SelectInfo)
 {
 	ClearSelection();
-	SetItemSelection(InSelection, true, ESelectInfo::Direct);
+	SetItemSelection(InSelection, true, SelectInfo);
 }
 
 const TSharedPtr<FModularRigHierarchyTreeElement>* SModularRigHierarchyTreeView::FindItemAtPosition(FVector2D InScreenSpacePosition) const
@@ -606,7 +695,8 @@ const TSharedPtr<FModularRigHierarchyTreeElement>* SModularRigHierarchyTreeView:
 
 void SModularRigHierarchyTreeView::OnSelectionChanged(TSharedPtr<FModularRigHierarchyTreeElement> Selection, ESelectInfo::Type SelectInfo)
 {
-	if (bIsPerformingSelection ||
+	if (SelectInfo == ESelectInfo::Direct ||
+		bIsPerformingSelection ||
 		!WeakViewModel.IsValid())
 	{
 		return;
@@ -642,7 +732,7 @@ void SModularRigHierarchyTreeView::OnModularRigControllerModified(EModularRigNot
 				}
 			}
 
-			SetSelection(NewSelection);
+			SetSelection(NewSelection, ESelectInfo::OnNavigation);
 		}
 		break;
 	}
@@ -680,7 +770,7 @@ void SModularRigHierarchyTreeView::OnPostCompileModularRigs(FRigVMEditorAssetInt
 				return FindElement(ModuleName.ToString());
 			});
 
-		SetSelection(SelectedElements);
+		SetSelection(SelectedElements, ESelectInfo::OnNavigation);
 	}
 }
 
