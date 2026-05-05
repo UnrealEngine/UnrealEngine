@@ -16,7 +16,10 @@ namespace UE::PixelStreaming2
 	bool FPS2DataChannelEchoTest::RunTest(const FString& Parameters)
 	{
 		// need to be able to accept codec to handshake otherwise setting local description fails when generating an answer
-		SetCodec(EVideoCodec::VP8);
+		TArray<TSharedRef<IGuardCVarValue>> Guards = {
+            MakeShared<TGuardCVarValue<FString>>(UPixelStreaming2PluginSettings::CVarEncoderCodec, UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8)),
+            MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs, false)
+        };
 
 		int32 StreamerPort = TestUtils::NextStreamerPort();
 		int32 PlayerPort = TestUtils::NextPlayerPort();
@@ -63,6 +66,7 @@ namespace UE::PixelStreaming2
 		ADD_LATENT_AUTOMATION_COMMAND(FSendDataChannelMessageToStreamer(Player, EPixelStreaming2ToStreamerMessage::TestEcho, EchoFromStreamerContent));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForDataChannelMessageOrTimeout(15.0, Player, Callback, bGotMessageFromStreamer));
 		ADD_LATENT_AUTOMATION_COMMAND(FCleanupAllPlayers(SignallingServer, Streamer, { Player }));
+		ADD_LATENT_AUTOMATION_COMMAND(FReleaseScopedGuards(MoveTemp(Guards)))
 		return true;
 	}
 } // namespace UE::PixelStreaming2

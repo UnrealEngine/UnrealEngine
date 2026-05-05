@@ -128,8 +128,7 @@ namespace UE::PixelStreaming2
 	TSharedPtr<IPixelStreaming2Streamer>			CreateStreamer(const FString& StreamerName, int StreamerPort);
 	TSharedPtr<FMockPlayer>							CreatePlayer(FMockPlayerConfig Config = { .AudioDirection = EMediaDirection::RecvOnly, .VideoDirection = EMediaDirection::RecvOnly });
 	TSharedPtr<UE::PixelStreaming2Servers::IServer> CreateSignallingServer(int StreamerPort, int PlayerPort);
-	void											SetCodec(EVideoCodec Codec);
-	void											SetMediaDirection(EMediaType Media, EMediaDirection Direction);
+	void											SetMediaDirection(EMediaType Media, EMediaDirection Direction, TArray<TSharedRef<IGuardCVarValue>>& OutGuards);
 } // namespace UE::PixelStreaming2
 
 #endif // WITH_TESTS

@@ -351,9 +351,6 @@ namespace UE::PixelStreaming2
 			OutSignallingServer.Reset();
 		}
 
-		// Restore media directions back to default
-		SetMediaDirection(EMediaType::Audio, EMediaDirection::Bidirectional);
-		SetMediaDirection(EMediaType::Video, EMediaDirection::Bidirectional);
 		return true;
 	}
 
@@ -383,30 +380,21 @@ namespace UE::PixelStreaming2
 
 	/* ---------- Utility functions ----------- */
 
-	void SetCodec(EVideoCodec Codec)
-	{
-		// Set codec
-		UE::PixelStreaming2::DoOnGameThreadAndWait(MAX_uint32, [Codec]() {
-			UPixelStreaming2PluginSettings::CVarEncoderCodec.AsVariable()->Set(*UE::PixelStreaming2::GetCVarStringFromEnum(Codec));
-		});
-	}
-
-	void SetMediaDirection(EMediaType MediaType, EMediaDirection Direction)
+	void SetMediaDirection(EMediaType MediaType, EMediaDirection Direction, TArray<TSharedRef<IGuardCVarValue>>& OutGuards)
 	{
 		bool bTransmit = Direction == EMediaDirection::SendOnly || Direction == EMediaDirection::Bidirectional;
 		bool bReceive = Direction == EMediaDirection::RecvOnly || Direction == EMediaDirection::Bidirectional;
-		DoOnGameThreadAndWait(MAX_uint32, [MediaType, bTransmit, bReceive]() {
-			if (MediaType == EMediaType::Audio)
-			{
-				UPixelStreaming2PluginSettings::CVarWebRTCDisableTransmitAudio->SetWithCurrentPriority(!bTransmit);
-				UPixelStreaming2PluginSettings::CVarWebRTCDisableReceiveAudio->SetWithCurrentPriority(!bReceive);
-			}
-			else if (MediaType == EMediaType::Video)
-			{
-				UPixelStreaming2PluginSettings::CVarWebRTCDisableTransmitVideo->SetWithCurrentPriority(!bTransmit);
-				UPixelStreaming2PluginSettings::CVarWebRTCDisableReceiveVideo->SetWithCurrentPriority(!bReceive);
-			}
-		});
+
+		if (MediaType == EMediaType::Audio)
+		{
+			OutGuards.Add(MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCDisableTransmitAudio, !bTransmit));
+			OutGuards.Add(MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCDisableReceiveAudio, !bReceive));
+		}
+		else if (MediaType == EMediaType::Video)
+		{
+			OutGuards.Add(MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCDisableTransmitVideo, !bTransmit));
+			OutGuards.Add(MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCDisableReceiveVideo, !bReceive));
+		}
 	}
 
 	TSharedPtr<IPixelStreaming2Streamer> CreateStreamer(const FString& StreamerName, int StreamerPort)
