@@ -149,8 +149,6 @@ static void LoadObjectsAll(TArray<UObject*>& Out, bool bMapsOnly=false)
 		FSoftObjectPath AssetPath = Map.GetSoftObjectPath();
 		AssetPath.LoadAsync({});
 	}
-
-	FlushAsyncOperations(TEXT("InitialFlush"));
 }
 
 static TArray<UObject*> LoadObjects(FStringView Params)
@@ -204,6 +202,8 @@ static TArray<UObject*> LoadObjects(FStringView Params)
 		LoadObjectsString(Objects, AssetString);
 	}
 
+
+	FlushAsyncOperations(TEXT("InitialFlush"));
 	return Objects;
 }
 
