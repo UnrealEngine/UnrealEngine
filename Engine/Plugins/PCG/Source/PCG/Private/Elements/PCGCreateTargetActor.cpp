@@ -24,6 +24,7 @@
 #include "UObject/Package.h"
 
 #if WITH_EDITOR
+#include "ScopedTransaction.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #endif
@@ -533,6 +534,10 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 	}
 	else
 	{
+#if WITH_EDITOR
+		FScopedTransaction Transaction(LOCTEXT("SpawnTargetActor", "Spawning target actor from PCG"), ExecutionSource && ExecutionSource->GetExecutionState().UseTransactions());
+#endif
+
 		GeneratedActor = UPCGActorHelpers::SpawnDefaultActor(SpawnDefaultActorParams);
 		if (!GeneratedActor)
 		{

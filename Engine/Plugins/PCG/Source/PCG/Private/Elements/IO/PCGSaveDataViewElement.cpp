@@ -11,6 +11,7 @@
 #if WITH_EDITOR
 #include "DesktopPlatformModule.h"
 #include "IContentBrowserSingleton.h"
+#include "ScopedTransaction.h"
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSaveDataViewElement)
@@ -163,6 +164,10 @@ bool FPCGSaveDataViewElement::ExecuteInternal(FPCGContext* InContext) const
 		PCGLog::InputOutput::LogInvalidInputDataError(InContext);
 		return true;
 	}
+
+#if WITH_EDITOR
+	FScopedTransaction Transaction(LOCTEXT("SavingDataView", "Saving Data View from PCG"), InContext->ExecutionSource.Get() && InContext->ExecutionSource->GetExecutionState().UseTransactions());
+#endif
 
 	bool bOverwriteFile = Settings->bOverwriteExistingFile;
 

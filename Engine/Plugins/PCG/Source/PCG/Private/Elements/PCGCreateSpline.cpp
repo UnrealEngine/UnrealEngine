@@ -18,6 +18,10 @@
 #include "Components/SplineComponent.h"
 #include "Engine/World.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCreateSpline)
 
 #define LOCTEXT_NAMESPACE "PCGCreateSpline"
@@ -212,6 +216,10 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 			IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
 			FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(ExecutionSource);
 			UObject* ExecutionSourceAsObject = Cast<UObject>(ExecutionSource);
+
+#if WITH_EDITOR
+			FScopedTransaction Transaction(LOCTEXT("AddSplineComponents", "Adding spline component to actor from PCG"), ExecutionSource && ExecutionSource->GetExecutionState().UseTransactions());
+#endif
 
 			if(ExecutionSourceAsObject && ManagedResourcesContainerHelper.IsValid())
 			{

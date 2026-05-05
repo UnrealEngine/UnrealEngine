@@ -9,6 +9,10 @@
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGHelpers.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSpawnSpline)
 
 #define LOCTEXT_NAMESPACE "PCGSpawnSplineElement"
@@ -106,6 +110,10 @@ bool FPCGSpawnSplineElement::ExecuteInternal(FPCGContext* InContext) const
 			PCGLog::LogErrorOnGraph(LOCTEXT("InvalidSplineComponent", "Invalid spline component subclass."), InContext);
 			continue;
 		}
+
+#if WITH_EDITOR
+		FScopedTransaction Transaction(LOCTEXT("AddSplineComponent", "Adding spline component to actor from PCG"), ExecutionSource->GetExecutionState().UseTransactions());
+#endif
 
 		check(IsInGameThread());
 		USplineComponent* SplineComponent = NewObject<USplineComponent>(TargetActor, *SplineComponentToSpawn);

@@ -16,6 +16,10 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/Package.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAddComponent)
 
 #define LOCTEXT_NAMESPACE "PCGAddComponentElement"
@@ -482,6 +486,10 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 			// Failed getting data...
 			continue;
 		}
+
+#if WITH_EDITOR
+		FScopedTransaction Transaction(LOCTEXT("AddComponents", "Adding components to actors from PCG"), Context->ExecutionSource->GetExecutionState().UseTransactions());
+#endif
 
 		for (int32 j = 0; j < TransformsView.Num(); ++j)
 		{

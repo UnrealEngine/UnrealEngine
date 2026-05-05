@@ -12,6 +12,10 @@
 #include "GameFramework/Actor.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGApplyOnActor)
 
 #define LOCTEXT_NAMESPACE "PCGApplyOnActorElement"
@@ -150,6 +154,10 @@ bool FPCGApplyOnObjectElement::ExecuteInternal(FPCGContext* Context) const
 			return true;
 		}
 	}
+
+#if WITH_EDITOR
+	FScopedTransaction Transaction(LOCTEXT("ApplyToObjects", "Applying PCG changes to Objects"), Context->ExecutionSource.Get() && Context->ExecutionSource->GetExecutionState().UseTransactions());
+#endif
 
 	int CurrentPathIndex = 0;
 	while (CurrentPathIndex < ThisContext->PathsToObjectsAndDataIndex.Num())

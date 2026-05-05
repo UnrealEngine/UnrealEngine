@@ -28,6 +28,10 @@
 #include "Materials/MaterialInterface.h"
 #include "UObject/Package.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGStaticMeshSpawner)
 
 #define LOCTEXT_NAMESPACE "PCGStaticMeshSpawnerElement"
@@ -604,6 +608,10 @@ bool FPCGStaticMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) const
 	FPCGStaticMeshSpawnerContext* Context = static_cast<FPCGStaticMeshSpawnerContext*>(InContext);
 	const UPCGStaticMeshSpawnerSettings* Settings = Context->GetInputSettings<UPCGStaticMeshSpawnerSettings>();
 	check(Settings && !Settings->ShouldExecuteOnGPU());
+
+#if WITH_EDITOR
+	FScopedTransaction Transaction(LOCTEXT("AddISM", "Adding ISM/instances to an ISM from PCG"), Context->ExecutionSource.Get() && Context->ExecutionSource->GetExecutionState().UseTransactions());
+#endif
 
 	while(!Context->MeshInstancesData.IsEmpty())
 	{

@@ -12,6 +12,10 @@
 #include "GameFramework/Actor.h"
 #include "Templates/UniquePtr.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGTeleportElement)
 
 #define LOCTEXT_NAMESPACE "PCGTeleportElement"
@@ -30,7 +34,14 @@ TArray<FPCGPinProperties> UPCGTeleportSettings::InputPinProperties() const
 
 TArray<FPCGPinProperties> UPCGTeleportSettings::OutputPinProperties() const
 {
-	return {};
+	TArray<FPCGPinProperties> PinProperties;
+	FPCGPinProperties& DepPin = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultExecutionDependencyLabel, EPCGDataType::Any);
+#if WITH_EDITOR
+	DepPin.Tooltip = PCGPinConstants::Tooltips::ExecutionDependencyTooltip;
+#endif // WITH_EDITOR
+	DepPin.Usage = EPCGPinUsage::DependencyOnly;
+
+	return PinProperties;
 }
 
 FPCGElementPtr UPCGTeleportSettings::CreateElement() const
@@ -102,6 +113,10 @@ bool FPCGTeleportElement::ExecuteInternal(FPCGContext* Context) const
 	TArray<FSoftObjectPath> ObjectPaths;
 	TArray<FTransform> ObjectTransforms;
 
+#if WITH_EDITOR
+	FScopedTransaction Transaction(LOCTEXT("TeleportActorsTransaction", "Teleporting actors using PCG"), Context->ExecutionSource.Get() && Context->ExecutionSource->GetExecutionState().UseTransactions());
+#endif
+
 	for(FObjectTransformAccessors& ObjectTransformAccessor : ObjectTransformAccessors)
 	{
 		check(ObjectTransformAccessor.TransformAccessor.IsValid() && ObjectTransformAccessor.TransformKeys.IsValid() && ObjectTransformAccessor.ObjectAccessor.IsValid() && ObjectTransformAccessor.ObjectKeys.IsValid());
@@ -143,10 +158,12 @@ bool FPCGTeleportElement::ExecuteInternal(FPCGContext* Context) const
 
 			if (AActor* Actor = Cast<AActor>(ResolvedObject))
 			{
+				Actor->Modify();
 				Actor->SetActorTransform(ObjectTransform, /*bSweep=*/false, /*OutSweepHitResult=*/nullptr, ETeleportType::TeleportPhysics);
 			}
 			else if (USceneComponent* SceneComponent = Cast<USceneComponent>(ResolvedObject))
 			{
+				SceneComponent->Modify();
 				SceneComponent->SetWorldTransform(ObjectTransform, /*bSweep=*/false, /*OutSweepHitResult=*/nullptr, ETeleportType::TeleportPhysics);
 			}
 			else
