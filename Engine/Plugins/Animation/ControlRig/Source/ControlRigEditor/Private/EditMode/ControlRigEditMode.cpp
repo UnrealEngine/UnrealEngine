@@ -16,7 +16,9 @@
 #include "AnimDetails/Proxies/AnimDetailsProxyTransform.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyVector2D.h"
 #include "BlutilityMenuExtensions.h"
+#include "Components/ActorComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Delegates/IDelegateInstance.h"
 #include "EditMode/ControlRigEditModeToolkit.h"
 #include "Toolkits/ToolkitManager.h"
 #include "EditMode/SControlRigEditModeTools.h"
@@ -30,6 +32,7 @@
 #include "MovieScene.h"
 #include "Editor.h"
 #include "EditorViewportClient.h"
+#include "EditorViewportSelectability.h"
 #include "EditorModeManager.h"
 #include "Engine/Selection.h"
 #include "LevelEditorViewport.h"
@@ -96,6 +99,7 @@
 #include "Transform/TransformableHandleUtils.h"
 #include "Features/IModularFeatures.h"
 #include "IMovieSceneRootMotionOffsetProvider.h"
+#include "UnrealWidget.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditMode)
@@ -518,6 +522,13 @@ void FControlRigEditMode::Enter()
 		}
 	}
 
+	if (IsInLevelEditor() && !ViewportSelectabilityDelegateHandle.IsValid())
+	{
+		ViewportSelectabilityDelegateHandle = FEditorViewportSelectability::RegisterObjectSelectablePredicate(
+			FOnIsObjectSelectableInViewport::CreateRaw(this, &FControlRigEditMode::IsViewportObjectSelectable)
+		);
+	}
+
 	if (IsInLevelEditor())
 	{
 		UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu("LevelEditor.ViewportToolbar.Transform");
@@ -605,6 +616,12 @@ void FControlRigEditMode::Exit()
 	if (GEngine)
 	{
 		GEngine->OnActorMoving().RemoveAll(this);
+	}
+
+	if (ViewportSelectabilityDelegateHandle.IsValid())
+	{
+		FEditorViewportSelectability::UnregisterObjectSelectablePredicate(ViewportSelectabilityDelegateHandle);
+		ViewportSelectabilityDelegateHandle.Reset();
 	}
 
 	UnregisterPendingFocusMode();
@@ -1617,6 +1634,40 @@ bool FControlRigEditMode::GetCustomDrawingCoordinateSystem(FMatrix& OutMatrix, v
 bool FControlRigEditMode::GetCustomInputCoordinateSystem(FMatrix& OutMatrix, void* InData)
 {
 	return GetCustomDrawingCoordinateSystem(OutMatrix, InData);
+}
+
+bool FControlRigEditMode::GetCursor(EMouseCursor::Type& OutCursor) const
+{
+	if (!GetOnlySelectRigControls())
+	{
+		return false;
+	}
+
+	const FEditorModeTools* const ModeManager = GetModeManager();
+	const FEditorViewportClient* const HoveredViewportClient = ModeManager ? ModeManager->GetHoveredViewportClient() : nullptr;
+	if (!HoveredViewportClient || !HoveredViewportClient->Viewport)
+	{
+		return false;
+	}
+
+	HHitProxy* const HitProxy = HoveredViewportClient->Viewport->GetHitProxy(
+		HoveredViewportClient->Viewport->GetMouseX(),
+		HoveredViewportClient->Viewport->GetMouseY()
+	);
+	if (!HitProxy)
+	{
+		OutCursor = EMouseCursor::SlashedCircle;
+		return true;
+	}
+
+	const bool bSelectable = IsViewportHitProxySelectable(HitProxy);
+	if (!bSelectable)
+	{
+		OutCursor = EMouseCursor::SlashedCircle;
+		return true;
+	}
+
+	return false;
 }
 
 bool FControlRigEditMode::HandleClick(FEditorViewportClient* InViewportClient, HHitProxy *HitProxy, const FViewportClick &Click)
@@ -4328,7 +4379,8 @@ bool FControlRigEditMode::MouseMove(FEditorViewportClient* InViewportClient, FVi
 	
 	if (HasAnyHoverableShapeActor())
 	{	
-		const HActor* ActorHitProxy = HitProxyCast<HActor>(InViewport->GetHitProxy(InX, InY));
+		HHitProxy* const HitProxy = InViewport->GetHitProxy(InX, InY);
+		const HActor* ActorHitProxy = HitProxyCast<HActor>(HitProxy);
 		const AControlRigShapeActor* HitShape = ActorHitProxy && ActorHitProxy->Actor ? Cast<AControlRigShapeActor>(ActorHitProxy->Actor) : nullptr;
 		auto IsHovered = [HitShape](const AControlRigShapeActor* InShapeActor)
 		{
@@ -6833,6 +6885,51 @@ void FControlRigEditMode::UpdateSelectabilityOnSkeletalMeshes(UControlRig* InCon
 			}
 		}
 	}
+}
+
+bool FControlRigEditMode::IsViewportHitProxySelectable(HHitProxy* const InHitProxy) const
+{
+	if (!InHitProxy)
+	{
+		return false;
+	}
+
+	if (InHitProxy->IsA(HWidgetAxis::StaticGetType()) || InHitProxy->IsA(HFKRigBoneProxy::StaticGetType()))
+	{
+		return true;
+	}
+
+	if (const HActor* const ActorHitProxy = HitProxyCast<HActor>(InHitProxy))
+	{
+		return IsViewportObjectSelectable(ActorHitProxy->Actor);
+	}
+
+	return false;
+}
+
+bool FControlRigEditMode::IsViewportObjectSelectable(UObject* const InObject) const
+{
+	if (!IsInLevelEditor())
+	{
+		return true;
+	}
+
+	const UControlRigEditModeSettings* const Settings = GetSettings();
+	if (!Settings || !Settings->bOnlySelectRigControls)
+	{
+		return true;
+	}
+
+	const AActor* Actor = Cast<AActor>(InObject);
+	if (!Actor)
+	{
+		if (const UActorComponent* const ActorComponent = Cast<UActorComponent>(InObject))
+		{
+			Actor = ActorComponent->GetOwner();
+		}
+	}
+
+	return !Actor || Actor->IsA<AControlRigShapeActor>();
 }
 
 void FControlRigEditMode::SetOnlySelectRigControls(bool Val)
