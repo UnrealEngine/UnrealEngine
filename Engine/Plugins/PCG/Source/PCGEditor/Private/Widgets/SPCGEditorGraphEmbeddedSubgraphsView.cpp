@@ -22,6 +22,8 @@
 
 namespace PCGEditorGraphEmbeddedSubgraphsView
 {
+	const FText RenameEmbeddedSubgraphText = LOCTEXT("RenameEmbeddedSubgraph", "Rename Embedded Subgraph");
+
 	DECLARE_DELEGATE(FOnRenameRequest);
 
 	struct FEmbeddedSubgraphItem
@@ -269,7 +271,7 @@ void PCGEditorGraphEmbeddedSubgraphsView::SEmbeddedSubgraphRow::OnTextCommitted(
 {
 	if (UPCGGraph* EmbeddedSubgraph = Item->WeakEmbeddedSubgraph.Get())
 	{
-		FScopedTransaction Transaction(LOCTEXT("RenameEmbeddedSubgraph", "Rename Embeded subgraph"));
+		FScopedTransaction Transaction(PCGEditorGraphEmbeddedSubgraphsView::RenameEmbeddedSubgraphText);
 		EmbeddedSubgraph->Modify();
 		EmbeddedSubgraph->Title = InNewText;
 	}
@@ -506,7 +508,7 @@ TSharedPtr<SWidget> SPCGEditorGraphEmbeddedSubgraphsView::OpenContextMenu()
 {
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, /*InCommandList=*/nullptr);
 	MenuBuilder.AddMenuEntry(
-		LOCTEXT("RenameEmbeddedSubgraph", "Rename Embedded Subgraph"),
+		PCGEditorGraphEmbeddedSubgraphsView::RenameEmbeddedSubgraphText,
 		LOCTEXT("RenameEmbeddedSubgraph_Tooltip", "Allows renaming the selected embedded subgraph."),
 		FSlateIcon(),
 		FUIAction(
