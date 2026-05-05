@@ -219,6 +219,35 @@ namespace UE::AnimDatabase::Math
 	}
 
 	void LerpToTargetInplace(
+		const TLearningArrayView<1, float> InOut,
+		const TLearningArrayView<1, const float> Target,
+		const float Alpha)
+	{
+		check(InOut.Num() == Target.Num());
+
+		const int64 ColNum = InOut.Num();
+
+		if (UE_ANIMDATABASE_ISPC && InOut.NumBytes() < MAX_int32)
+		{
+#if UE_ANIMDATABASE_ISPC
+			ispc::AnimDatabaseLerpToTargetInplace(
+				InOut.GetData(),
+				Target.GetData(),
+				Alpha,
+				1,
+				ColNum);
+#endif
+		}
+		else
+		{
+			for (int64 ColIdx = 0; ColIdx < ColNum; ColIdx++)
+			{
+				InOut[ColIdx] = FMath::Lerp(InOut[ColIdx], Target[ColIdx], Alpha);
+			}
+		}
+	}
+
+	void LerpToTargetInplace(
 		const TLearningArrayView<2, float> InOut,
 		const TLearningArrayView<2, const float> Target,
 		const float Alpha)
@@ -226,25 +255,30 @@ namespace UE::AnimDatabase::Math
 		check(InOut.Num<0>() == Target.Num<0>());
 		check(InOut.Num<1>() == Target.Num<1>());
 
-		const int32 RowNum = InOut.Num<0>();
-		const int32 ColNum = InOut.Num<1>();
+		const int64 RowNum = InOut.Num<0>();
+		const int64 ColNum = InOut.Num<1>();
 
-#if UE_ANIMDATABASE_ISPC
-		ispc::AnimDatabaseLerpToTargetInplace(
-			InOut.GetData(),
-			Target.GetData(),
-			Alpha,
-			RowNum,
-			ColNum);
-#else
-		for (int32 RowIdx = 0; RowIdx < RowNum; RowIdx++)
+		if (UE_ANIMDATABASE_ISPC && InOut.NumBytes() < MAX_int32)
 		{
-			for (int32 ColIdx = 0; ColIdx < ColNum; ColIdx++)
+#if UE_ANIMDATABASE_ISPC
+			ispc::AnimDatabaseLerpToTargetInplace(
+				InOut.GetData(),
+				Target.GetData(),
+				Alpha,
+				RowNum,
+				ColNum);
+#endif
+		}
+		else
+		{
+			for (int64 RowIdx = 0; RowIdx < RowNum; RowIdx++)
 			{
-				InOut[RowIdx][ColIdx] = FMath::Lerp(InOut[RowIdx][ColIdx], Target[RowIdx][ColIdx], Alpha);
+				for (int64 ColIdx = 0; ColIdx < ColNum; ColIdx++)
+				{
+					InOut[RowIdx][ColIdx] = FMath::Lerp(InOut[RowIdx][ColIdx], Target[RowIdx][ColIdx], Alpha);
+				}
 			}
 		}
-#endif
 	}
 
 	float HalfLifeToDamping(const float HalfLife)
@@ -859,9 +893,23 @@ namespace UE::AnimDatabase::Math
 	{
 		const int64 ValueNum = OutValues.Num();
 
-		for (int64 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+		if (UE_ANIMDATABASE_ISPC && OutValues.NumBytes() < MAX_int32)
 		{
-			OutValues[ValueIdx] = FMath::Lerp(P0[ValueIdx], P1[ValueIdx], Alpha);
+#if UE_ANIMDATABASE_ISPC
+			ispc::AnimDatabaseArrayInterpolateLinear(
+				OutValues.GetData(),
+				P0.GetData(),
+				P1.GetData(),
+				Alpha,
+				ValueNum);
+#endif
+		}
+		else
+		{
+			for (int64 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				OutValues[ValueIdx] = FMath::Lerp(P0[ValueIdx], P1[ValueIdx], Alpha);
+			}
 		}
 	}
 
