@@ -3,28 +3,30 @@
 #include "IO/OnDemandError.h"
 #include "IO/IoDispatcherInternal.h"
 
-UE_DEFINE_ERROR_MODULE(IoStoreOnDemand);
-UE_DEFINE_ERROR(HttpError, IoStoreOnDemand);
-UE_DEFINE_ERROR(ChunkMissingError, IoStoreOnDemand);
-UE_DEFINE_ERROR(ChunkHashError, IoStoreOnDemand);
-UE_DEFINE_ERROR(InstallCacheFlushError, IoStoreOnDemand);
-UE_DEFINE_ERROR(InstallCacheFlushLastAccessError, IoStoreOnDemand);
-UE_DEFINE_ERROR(InstallCachePurgeError, IoStoreOnDemand);
-UE_DEFINE_ERROR(InstallCacheDefragError, IoStoreOnDemand);
-UE_DEFINE_ERROR(InstallCacheVerificationError, IoStoreOnDemand);
-UE_DEFINE_ERROR(CasError, IoStoreOnDemand);
-UE_DEFINE_ERROR(CasJournalError, IoStoreOnDemand);
-UE_DEFINE_ERROR(CasSnapshotError, IoStoreOnDemand);
-UE_DEFINE_ERROR(InstallerCacheFullError, IoStoreOnDemand);
-UE_DEFINE_ERROR(InstallReplayLoadError, IoStoreOnDemand);
-UE_DEFINE_ERROR(InstallReplaySaveError, IoStoreOnDemand);
-UE_DEFINE_ERROR(DownloadRequired, IoStoreOnDemand);
-
-namespace UE::UnifiedError::IoStore
-{
-} // namespace UE::UnifiedError::IoStore
+UE_DEFINE_ERROR_MODULE(UE::IoStore::OnDemand);
+UE_DEFINE_ERROR_CONTEXT(UE::IoStore::OnDemand, InstallCacheErrorContext);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, HttpError);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, ChunkMissingError);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, ChunkHashError);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheFlushError);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheFlushLastAccessError);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCachePurgeError);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheDefragError);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheVerificationError);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, CasError);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, CasJournalError);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, CasSnapshotError);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallerCacheFullError);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallReplayLoadError);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallReplaySaveError);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, DownloadRequired);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheDefragHashMismatchError);
 
 ////////////////////////////////////////////////////////////////////////////////
+// Global-scope SerializeForLog overloads. Placed here so ADL on each argument
+// type resolves them from within UE::CallSerializeForLog (which the macro-
+// generated error-payload serializer invokes for each field).
+
 void SerializeForLog(FCbWriter& Writer, const FIoChunkId& ChunkId)
 {
 	TUtf8StringBuilder<256> Sb;
@@ -47,20 +49,49 @@ void SerializeForLog(FCbWriter& Writer, const FIoChunkId& ChunkId)
 	Writer.EndObject();
 }
 
-////////////////////////////////////////////////////////////////////////////////
-void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOnDemand::FChunkMissingErrorContext& Ctx)
+void SerializeForLog(FCbWriter& Writer, EIoErrorCode ErrorCode)
 {
-	Writer.BeginObject();
-	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FChunkMissingErrorContext>::GetErrorContextTypeNameAsString());
-	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(DiscoveredCount: {DiscoveredCount}, MissingCount: {MissingCount}, MissingChunkIds: [{ChunkIds}])"));
-	Writer.AddInteger(ANSITEXTVIEW("MissingCount"), Ctx.ChunkIds.Num());
-	Writer.AddInteger(ANSITEXTVIEW("DiscoveredCount"), Ctx.DiscoveredChunksCount);
+	Writer.AddString(GetIoErrorText(ErrorCode));
+}
 
-	Writer.BeginArray(ANSITEXTVIEW("ChunkIds"));
-	for (const auto& ChunkId : Ctx.ChunkIds)
+void SerializeForLog(FCbWriter& Writer, const FFileSystemError& Error)
+{
+	TUtf8StringBuilder<512> Sb;
+	Sb << Error;
+	Writer.AddString(FUtf8StringView(Sb));
+}
+
+namespace UE::IoStore
+{
+	void SerializeForLog(FCbWriter& Writer, EOnDemandInstallCasType CasType)
 	{
-		SerializeForLog(Writer, ChunkId);
+		Writer.AddString(::LexToString(CasType));
 	}
-	Writer.EndArray();
-	Writer.EndObject();
+}
+
+namespace UE::IoStore::OnDemand
+{
+	// Mirrors the pre-refactor InstallCacheErrorContext serialization: the IoStatus
+	// is decomposed into ErrorCode/ErrorMessage/SystemErrorCode rather than written
+	// as a single sub-object, and the format string surfaces ErrorMessage so the
+	// rendered log line stays a one-liner.
+	void SerializeForLog(FCbWriter& Writer, const FInstallCacheErrorState& State)
+	{
+		Writer.BeginObject();
+		Writer.AddString(UTF8TEXTVIEW("$format"), TEXT("({ErrorMessage})"));
+		if (State.CasType != nullptr)
+		{
+			Writer.AddString(UTF8TEXTVIEW("CasType"), State.CasType);
+		}
+		Writer.AddInteger(UTF8TEXTVIEW("ErrorCode"), int32(State.IoError.GetErrorCode()));
+		Writer.AddString(UTF8TEXTVIEW("ErrorMessage"), State.IoError.ToString());
+		Writer.AddInteger(UTF8TEXTVIEW("SystemErrorCode"), int32(State.IoError.GetSystemErrorCode()));
+		Writer.AddInteger(UTF8TEXTVIEW("MaxCacheSize"), State.MaxCacheSize);
+		Writer.AddInteger(UTF8TEXTVIEW("CacheSize"), State.CacheSize);
+		Writer.AddInteger(UTF8TEXTVIEW("RequestedSize"), State.RequestedSize);
+		Writer.AddInteger(UTF8TEXTVIEW("DiskTotalBytes"), State.DiskTotalBytes);
+		Writer.AddInteger(UTF8TEXTVIEW("DiskFreeBytes"), State.DiskFreeBytes);
+		Writer.AddInteger(UTF8TEXTVIEW("LineNo"), uint32(State.LineNo));
+		Writer.EndObject();
+	}
 }

@@ -156,11 +156,11 @@ FOnDemandImmediateAnalytic MakeAnalyticsEventFromResult(const TCHAR* EventName, 
 int32 TryGetLineNo(const UE::UnifiedError::FError& Error)
 {
 	int32 LineNo = -1;
-	const UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext* ErrorCtx =
-		Error.GetErrorContext<UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext>();
+	const UE::IoStore::OnDemand::FInstallCacheErrorContext* ErrorCtx =
+		Error.GetErrorContext<UE::IoStore::OnDemand::FInstallCacheErrorContext>();
 	if (ErrorCtx)
 	{
-		LineNo = ErrorCtx->LineNo;
+		LineNo = ErrorCtx->State.LineNo;
 	}
 	return LineNo;
 }
@@ -1802,7 +1802,7 @@ void FOnDemandContentInstallerStats::OnRequestCompleted(
 		TUniqueLock Lock(InstallerAnalytics);
 		
 		InstallerAnalytics.InstallCount++;
-		if (Result.HasError() && !UE::UnifiedError::IsCancellationError(Result.GetError()))
+		if (Result.HasError() && !UE::Core::IsCancellationError(Result.GetError()))
 		{
 			InstallerAnalytics.InstallErrorCount++;
 		}
@@ -2010,7 +2010,7 @@ void FOnDemandInstallCacheStats::OnFlush(EOnDemandInstallCasType CasType, const 
 	InstallCacheCounters.InMemoryBytes.Set(0);
 	InstallCacheCounters.InMemoryCount.Set(0);
 
-	if (Result.HasError() && UE::UnifiedError::IsCancellationError(Result.GetError()))
+	if (Result.HasError() && UE::Core::IsCancellationError(Result.GetError()))
 	{
 		return;
 	}
@@ -2045,7 +2045,7 @@ void FOnDemandInstallCacheStats::OnFlush(EOnDemandInstallCasType CasType, const 
 
 void FOnDemandInstallCacheStats::OnJournalCommit(EOnDemandInstallCasType CasType, const FResult& Result, int64 ByteCount)
 {
-	if (Result.HasError() && UE::UnifiedError::IsCancellationError(Result.GetError()))
+	if (Result.HasError() && UE::Core::IsCancellationError(Result.GetError()))
 	{
 		return;
 	}
@@ -2082,7 +2082,7 @@ void FOnDemandInstallCacheStats::OnPurge(
 	uint64 BytesToPurge,
 	uint64 PurgedBytes)
 {
-	if (Result.HasError() && UE::UnifiedError::IsCancellationError(Result.GetError()))
+	if (Result.HasError() && UE::Core::IsCancellationError(Result.GetError()))
 	{
 		return;
 	}
@@ -2119,7 +2119,7 @@ void FOnDemandInstallCacheStats::OnDefrag(
 	uint64 BlocksToDefragFragmentedSize, 
 	uint64 BlocksToDefragTotalSize)
 {
-	if (Result.HasError() && UE::UnifiedError::IsCancellationError(Result.GetError()))
+	if (Result.HasError() && UE::Core::IsCancellationError(Result.GetError()))
 	{
 		return;
 	}

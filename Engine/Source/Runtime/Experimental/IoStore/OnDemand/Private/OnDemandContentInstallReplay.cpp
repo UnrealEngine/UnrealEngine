@@ -145,21 +145,21 @@ bool FOnDemandContentInstallReplay::operator==(const FOnDemandContentInstallRepl
 
 TResult<FOnDemandContentInstallReplay> FOnDemandContentInstallReplay::Load(const FString& Filename, int64* OutFileSize)
 {
-	using namespace UE::UnifiedError::IoStoreOnDemand;
+	using namespace UE::IoStore::OnDemand;
 
 	IFileManager& Ifm = IFileManager::Get();
 
 	TUniquePtr<FArchive> Ar(Ifm.CreateFileReader(*Filename));
 	if (Ar.IsValid() == false)
 	{
-		return MakeError(InstallReplayLoadError::MakeError());
+		return MakeError(InstallReplayLoadError());
 	}
 
 	FHeader Header;
 	Ar->Serialize(reinterpret_cast<uint8*>(&Header), FHeader::Size());
 	if (Ar->IsError() || Header.IsValid() == false)
 	{
-		return MakeError(InstallReplayLoadError::MakeError());
+		return MakeError(InstallReplayLoadError());
 	}
 
 	Ar->SetCustomVersion(CustomVersionGuid, static_cast<int32>(Header.Version), "InstallReplayVersion");
@@ -171,7 +171,7 @@ TResult<FOnDemandContentInstallReplay> FOnDemandContentInstallReplay::Load(const
 	Ar->Serialize(reinterpret_cast<uint8*>(&Footer), FFooter::Size());
 	if (Ar->IsError() || Footer.IsValid() == false)
 	{
-		return MakeError(InstallReplayLoadError::MakeError());
+		return MakeError(InstallReplayLoadError());
 	}
 
 	if (OutFileSize != nullptr)
@@ -184,14 +184,14 @@ TResult<FOnDemandContentInstallReplay> FOnDemandContentInstallReplay::Load(const
 
 TResult<int64> FOnDemandContentInstallReplay::Save(const FOnDemandContentInstallReplay& Replay, const FString& Filename)
 {
-	using namespace UE::UnifiedError::IoStoreOnDemand;
+	using namespace UE::IoStore::OnDemand;
 
 	IFileManager& Ifm = IFileManager::Get();
 
 	TUniquePtr<FArchive> Ar(Ifm.CreateFileWriter(*Filename));
 	if (Ar.IsValid() == false)
 	{
-		return MakeError(InstallReplaySaveError::MakeError());
+		return MakeError(InstallReplaySaveError());
 	}
 
 	FHeader Header;
@@ -206,7 +206,7 @@ TResult<int64> FOnDemandContentInstallReplay::Save(const FOnDemandContentInstall
 		const uint32 LastError = FPlatformMisc::GetLastError();
 		Ar.Reset();
 		Ifm.Delete(*Filename);
-		return MakeError(InstallReplaySaveError::MakeError());
+		return MakeError(InstallReplaySaveError());
 	}
 
 	FOnDemandContentInstallReplay& NonConst = const_cast<FOnDemandContentInstallReplay&>(Replay);
@@ -216,7 +216,7 @@ TResult<int64> FOnDemandContentInstallReplay::Save(const FOnDemandContentInstall
 	{
 		Ar.Reset();
 		Ifm.Delete(*Filename);
-		return MakeError(InstallReplaySaveError::MakeError());
+		return MakeError(InstallReplaySaveError());
 	}
 
 	FFooter Footer;
@@ -227,7 +227,7 @@ TResult<int64> FOnDemandContentInstallReplay::Save(const FOnDemandContentInstall
 		const uint32 LastError = FPlatformMisc::GetLastError();
 		Ar.Reset();
 		Ifm.Delete(*Filename);
-		return MakeError(InstallReplaySaveError::MakeError());
+		return MakeError(InstallReplaySaveError());
 	}
 
 	const int64 FileSize = Ar->TotalSize();
@@ -236,7 +236,7 @@ TResult<int64> FOnDemandContentInstallReplay::Save(const FOnDemandContentInstall
 		const uint32 LastError = FPlatformMisc::GetLastError();
 		Ar.Reset();
 		Ifm.Delete(*Filename);
-		return MakeError(InstallReplaySaveError::MakeError());
+		return MakeError(InstallReplaySaveError());
 	}
 
 	return MakeValue(FileSize);

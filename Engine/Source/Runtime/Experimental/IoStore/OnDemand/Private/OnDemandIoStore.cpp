@@ -585,7 +585,7 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 
 FOnDemandRegisterHostGroupResult FOnDemandIoStore::RegisterHostGroup(FOnDemandRegisterHostGroupArgs&& Args)
 {
-	using namespace UE::UnifiedError::Core;
+	using namespace UE::Core;
 
 	auto SanitizeHostNames = [bUseSecureHttp = Args.bUseSecureHttp](TArrayView<FString> HostNames) -> TArray<FAnsiString>
 	{
@@ -611,7 +611,7 @@ FOnDemandRegisterHostGroupResult FOnDemandIoStore::RegisterHostGroup(FOnDemandRe
 	{
 		return FOnDemandRegisterHostGroupResult
 		{
-			.Error = ArgumentError::MakeError(TEXT("HostGroupName"), TEXT("Host group name cannot be empty"))
+			.Error = ArgumentError(TEXT("HostGroupName"), TEXT("Host group name cannot be empty"))
 		};
 	}
 
@@ -619,7 +619,7 @@ FOnDemandRegisterHostGroupResult FOnDemandIoStore::RegisterHostGroup(FOnDemandRe
 	{
 		return FOnDemandRegisterHostGroupResult
 		{
-			.Error = ArgumentError::MakeError(TEXT("HostNames"), TEXT("No host name(s) specified"))
+			.Error = ArgumentError(TEXT("HostNames"), TEXT("No host name(s) specified"))
 		};
 	}
 
@@ -630,7 +630,7 @@ FOnDemandRegisterHostGroupResult FOnDemandIoStore::RegisterHostGroup(FOnDemandRe
 	{
 		return FOnDemandRegisterHostGroupResult
 		{
-			.Error = ArgumentError::MakeError(TEXT("Args"), Status.ToString())
+			.Error = ArgumentError(TEXT("Args"), Status.ToString())
 		};
 	}
 

@@ -4,19 +4,22 @@
 
 UE_DEFINE_ERROR_MODULE(StreamableManager);
 
-UE_DEFINE_ERROR( PackageLoadFailed, StreamableManager);
-UE_DEFINE_ERROR(PackageLoadCanceled, StreamableManager);
-UE_DEFINE_ERROR(DownloadError, StreamableManager);
-UE_DEFINE_ERROR(PackageNameInvalid, StreamableManager);
-UE_DEFINE_ERROR(IoStoreNotFound, StreamableManager);
-UE_DEFINE_ERROR(SyncLoadIncomplete, StreamableManager);
-UE_DEFINE_ERROR(AsyncLoadFailed, StreamableManager);
-UE_DEFINE_ERROR(AsyncLoadCancelled, StreamableManager);
-UE_DEFINE_ERROR(AsyncLoadUnknownError, StreamableManager);
-UE_DEFINE_ERROR(UnknownError, StreamableManager);
-UE_DEFINE_ERROR(AsyncLoadNotInstalled, StreamableManager);
+UE_DEFINE_ERROR(StreamableManager, PackageLoadFailed);
+UE_DEFINE_ERROR(StreamableManager, PackageLoadCanceled);
+UE_DEFINE_ERROR(StreamableManager, DownloadError);
+UE_DEFINE_ERROR(StreamableManager, PackageNameInvalid);
+UE_DEFINE_ERROR(StreamableManager, IoStoreNotFound);
+UE_DEFINE_ERROR(StreamableManager, SyncLoadIncomplete);
+UE_DEFINE_ERROR(StreamableManager, AsyncLoadFailed);
+UE_DEFINE_ERROR(StreamableManager, AsyncLoadCancelled);
+UE_DEFINE_ERROR(StreamableManager, AsyncLoadUnknownError);
+UE_DEFINE_ERROR(StreamableManager, UnknownError);
+UE_DEFINE_ERROR(StreamableManager, AsyncLoadNotInstalled);
 
-namespace UE::UnifiedError::StreamableManager
+UE_DEFINE_ERROR_CONTEXT(StreamableManager, AdditionalContext)
+UE_DEFINE_ERROR_CONTEXT(StreamableManager, RequestContext);
+
+namespace StreamableManager
 {
 
 UE::UnifiedError::FError GetStreamableError(EAsyncLoadingResult::Type Result)
@@ -28,14 +31,14 @@ UE::UnifiedError::FError GetStreamableError(EAsyncLoadingResult::Type Result)
 	case EAsyncLoadingResult::FailedLinker:
 		// We could supply an error string if async loading bubbled one up...
 		// Possibly GetExplanationForUnavailablePackage?
-		return AsyncLoadFailed::MakeError();
+		return ::StreamableManager::AsyncLoadFailed();
 	case EAsyncLoadingResult::FailedNotInstalled:
-		return AsyncLoadNotInstalled::MakeError();
+		return ::StreamableManager::AsyncLoadNotInstalled();
 	case EAsyncLoadingResult::Canceled:
-		return AsyncLoadCancelled::MakeError();
+		return ::StreamableManager::AsyncLoadCancelled();
 	}
 
-	return AsyncLoadUnknownError::MakeError((int32)Result);
+	return ::StreamableManager::AsyncLoadUnknownError((int32)Result);
 }
 
-} // namespace UE::UnifiedError::StreamableManager
+} // namespace StreamableManager

@@ -386,7 +386,7 @@ TOptional<UE::UnifiedError::FError> FOnDemandContentInstaller::FRequest::Consume
 	}
 	else if (IsCancelled())
 	{
-		return TOptional<UE::UnifiedError::FError>(UE::UnifiedError::Core::CancellationError::MakeError());
+		return TOptional<UE::UnifiedError::FError>(UE::Core::CancellationError());
 	}
 
 	return TOptional<UE::UnifiedError::FError>();
@@ -836,7 +836,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 
 	if (InstallRequest.Args.ContentHandle.IsValid() == false)
 	{
-		Request.Result = MakeError(UE::UnifiedError::Core::ArgumentError::MakeError(TEXT("ContentHandle"), TEXT("Invalid content handle")));
+		Request.Result = MakeError(UE::Core::ArgumentError(TEXT("ContentHandle"), TEXT("Invalid content handle")));
 		return CompleteInstallRequest(Request);
 	}
 
@@ -882,7 +882,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		ContainersForInstallation,
 		PackageIdsToInstall); !Status.IsOk())
 	{
-		Request.Result = MakeError(UE::UnifiedError::Core::ArgumentError::MakeError(TEXT("InstallArgs"), Status.ToString()));
+		Request.Result = MakeError(UE::Core::ArgumentError(TEXT("InstallArgs"), Status.ToString()));
 		return CompleteInstallRequest(Request);
 	}
 
@@ -893,7 +893,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 			FCString::Stristr(*InstallRequest.Args.DebugName, *UE::IoStore::CVars::IoStoreErrorOnRequest) != nullptr)
 		{
 			Request.Result = MakeError(
-				UE::UnifiedError::Core::ArgumentError::MakeError(
+				UE::Core::ArgumentError(
 					TEXT("InstallArgs"),
 					FString::Printf(TEXT("Debug error requested on debug name %s"), *UE::IoStore::CVars::IoStoreErrorOnRequest)));
 			return CompleteInstallRequest(Request);
@@ -956,10 +956,10 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 
 		if (MissingChunkIds.IsEmpty() == false && !EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::AllowMissingDependencies) && !IoStore::CVars::bAllowAllMissingDependencies)
 		{
-			Request.Result = MakeError(UE::UnifiedError::IoStoreOnDemand::ChunkMissingError::MakeError(
-				UE::UnifiedError::IoStoreOnDemand::FChunkMissingErrorContext
+			Request.Result = MakeError(UE::IoStore::OnDemand::ChunkMissingError(
+				UE::IoStore::OnDemand::FChunkMissingError
 				{
-					.ChunkIds = MoveTemp(MissingChunkIds),
+					.MissingChunkIds = MoveTemp(MissingChunkIds),
 					.DiscoveredChunksCount = InstallRequest.ResolvedChunks.Num()
 				}));
 			return CompleteInstallRequest(Request);
@@ -1087,7 +1087,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 
 	if (EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::DoNotDownload))
 	{
-		Request.Result = MakeError(UE::UnifiedError::IoStoreOnDemand::DownloadRequired::MakeError());
+		Request.Result = MakeError(UE::IoStore::OnDemand::DownloadRequired());
 		return CompleteInstallRequest(Request);
 	}
 
@@ -1314,11 +1314,11 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 		}
 #endif
 
-		Result = MakeError(UnifiedError::IoStoreOnDemand::HttpError::MakeError(HttpStatusCode));
+		Result = MakeError(IoStore::OnDemand::HttpError(HttpStatusCode));
 	}
 	else if (ChunkRequest.bChunkCanceled)
 	{
-		Result = MakeError(UnifiedError::Core::CancellationError::MakeError());
+		Result = MakeError(Core::CancellationError());
 	}
 	else
 	{
@@ -1338,14 +1338,14 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 				ChunkType = ChunkId.GetChunkType();
 			}
 
-			using namespace UE::UnifiedError::IoStoreOnDemand;
+			using namespace UE::IoStore::OnDemand;
 
 			FResult PutResult = IoStore.InstallCache->PutChunk(ChunkType, MoveTemp(Chunk), ChunkHash);
-			if (PutResult.HasError() && !InstallerCacheFullError::OfType(PutResult.GetError()))
+			if (PutResult.HasError() && PutResult.GetError() != InstallerCacheFullError)
 			{
 				Result = MoveTemp(PutResult);
 			}
-			else if (PutResult.HasError() && InstallerCacheFullError::OfType(PutResult.GetError()))
+			else if (PutResult.HasError() && PutResult.GetError() == InstallerCacheFullError)
 			{
 				FInstallCachePurgeHandle PurgeHandle = IoStore.InstallCache->BeginPurge(ChunkType);
 				for (const TPair<FOnDemandChunkHash, FChunkDownloadRequest>& Kv : PendingChunkDownloads)
@@ -1377,7 +1377,7 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 					PutResult = IoStore.InstallCache->PutChunk(ChunkType, MoveTemp(Chunk), ChunkHash);
 					if (PutResult.HasError())
 					{
-						if (InstallerCacheFullError::OfType(PutResult.GetError()))
+						if (PutResult.GetError() == InstallerCacheFullError)
 						{
 							UE_LOGF(LogIoStoreOnDemand, Error, "Insuffucient cache space after purge, this should never happen. ChunkType: %ls", *LexToString(ChunkType));
 							ensure(false);
@@ -1392,8 +1392,8 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 		{
 			TRACE_COUNTER_INCREMENT(OnDemandContentInstaller_HttpRequestsFail);
 
-			Result = MakeError(UnifiedError::IoStoreOnDemand::ChunkHashError::MakeError(
-				UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext
+			Result = MakeError(IoStore::OnDemand::ChunkHashError(
+				IoStore::OnDemand::FChunkHashError
 				{
 					.ChunkId = FIoChunkId::InvalidChunkId,
 					.ExpectedHash = LexToString(ChunkHash),
@@ -1449,14 +1449,14 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
 			bSetErrorOnRequest = true;
 
 			// Set the chunk Id from this container if needed
-			const UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext* ErrorContext =
-				Error->GetErrorContext<UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext>();
+			const IoStore::OnDemand::FChunkHashError* ErrorContext =
+				Error->GetErrorContext<IoStore::OnDemand::ChunkHashError>();
 			if (ErrorContext)
 			{
 				// FError does not deep copy by design.
 				// We need a different error per-request so we need to re-instance it.
-				Request.Result = MakeError(UnifiedError::IoStoreOnDemand::ChunkHashError::MakeError(
-					UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext
+				Request.Result = MakeError(IoStore::OnDemand::ChunkHashError(
+					IoStore::OnDemand::FChunkHashError
 					{
 						.ChunkId = ChunkId,
 						.ExpectedHash = ErrorContext->ExpectedHash,

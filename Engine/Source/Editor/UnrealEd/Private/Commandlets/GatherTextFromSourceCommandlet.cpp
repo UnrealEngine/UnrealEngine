@@ -527,6 +527,11 @@ void UGatherTextFromSourceCommandlet::GetParsables(TArray<FParsableDescriptor*>&
 		Parsables.Add(new FStructuredLogMacroDescriptor(TEXT("UE_CLOGFMT_NSLOC"), FStructuredLogMacroDescriptor::EFlags::Condition | FStructuredLogMacroDescriptor::EFlags::Namespace));
 		Parsables.Add(new FStructuredLogMacroDescriptor(TEXT("UE_CLOGFMT_NSLOC_EX"), FStructuredLogMacroDescriptor::EFlags::Condition | FStructuredLogMacroDescriptor::EFlags::Namespace));
 
+		// UE_DECLARE_ERROR(ApiMacro, ModuleName, ErrorCode, ErrorName, FormatString, ...)
+		Parsables.Add(new FDeclareErrorDescriptor(TEXT("UE_DECLARE_ERROR"), TEXT("ErrorName"), 5, 1, 3, 4));
+		// UE_DECLARE_ERROR_CONTEXT(ApiMacro, ModuleName, ContextName, FormatString, ...)
+		Parsables.Add(new FDeclareErrorDescriptor(TEXT("UE_DECLARE_ERROR_CONTEXT"), TEXT("ContextName"), 4, 1, 2, 3));
+
 		Parsables.Add(new FIniNamespaceDescriptor());
 
 		PrunePrepassResults(PrepassResults);
@@ -3533,6 +3538,102 @@ void UGatherTextFromSourceCommandlet::FStructuredLogMacroDescriptor::TryParse(co
 
 				Context.AddManifestText(GetToken(), Namespace, Format, MacroContext, Context.bIsNested);
 			}
+		}
+	}
+}
+
+UGatherTextFromSourceCommandlet::FDeclareErrorDescriptor::FDeclareErrorDescriptor(const TCHAR* InMacroName, const TCHAR* InKeyParameterName, int32 InMinArguments, int32 InNamespaceIndex, int32 InKeyIndex, int32 InTextIndex)
+	: FMacroDescriptor(InMacroName, InMinArguments)
+	, KeyParameterName(InKeyParameterName)
+	, NamespaceIndex(InNamespaceIndex)
+	, KeyIndex(InKeyIndex)
+	, TextIndex(InTextIndex)
+{
+}
+
+void UGatherTextFromSourceCommandlet::FDeclareErrorDescriptor::TryParse(const FString& Text, FSourceFileParseContext& Context) const
+{
+	// Attempt to parse something of the format
+	// UE_DECLARE_ERROR(ApiMacro, ModuleName, ErrorCode, ErrorName, FormatString...)
+	// UE_DECLARE_ERROR_CONTEXT(ApiMacro, ModuleName, ContextName, FormatString...)
+
+	// A localization entry formed with namespace ModuleName, key ErrorName, and unlocalized text FormatString
+	if (!Context.ExcludedRegion && !Context.WithinBlockComment && !Context.WithinLineComment && !Context.WithinStringLiteral)
+	{
+		TArray<FString> Arguments;
+		if (ParseArgsFromMacro(StripCommentsFromToken(Text, Context), Arguments, Context))
+		{
+			const FString SourceLocation = FSourceLocation(Context.Filename, Context.LineNumber).ToString();
+
+			if (Arguments.Num() < GetMinNumberOfArgument())
+			{
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{location}: Expected at least {expectedNbArguments} arguments for {macroName} macro, but got {nbArguments}. {context}",
+					("location", *SourceLocation),
+					("expectedNbArguments", GetMinNumberOfArgument()),
+					("macroName", *GetToken()),
+					("nbArguments", Arguments.Num()),
+					("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
+				return;
+			}
+
+			// Macros take plain string literals and not TEXT("...")
+			constexpr bool bIsAutoText = true;
+			bool bHasQuotes = false;
+			// Per-argument leading whitespace from "," separators is preserved by ParseArgumentString;
+			// PrepareArgument only TrimEnds, so without TrimStart the leading space prevents TrimQuotes
+			// from recognizing the opening quote on string literals.
+			FString Namespace = Arguments[NamespaceIndex];
+			Namespace.TrimStartInline();
+			if (!PrepareArgument(Namespace, bIsAutoText, FString::Printf(TEXT("%s: \"Module\" argument in %s macro"), *SourceLocation, *GetToken()), bHasQuotes))
+			{
+				return;
+			}
+			if (Namespace.IsEmpty())
+			{
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): {macroName} macro has an empty {parameterName} and cannot be gathered.",
+					("file", *Context.Filename),
+					("line", Context.LineNumber),
+					("macroName", *GetToken()),
+					("parameterName", "Module"),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
+				return;
+			}
+			FString Key = Arguments[KeyIndex];
+			Key.TrimStartInline();
+			if (!PrepareArgument(Key, bIsAutoText, FString::Printf(TEXT("%s: \"ErrorName\" argument in %s macro"), *SourceLocation, *GetToken()), bHasQuotes))
+			{
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): {macroName} macro has an empty {parameterName} and cannot be gathered.",
+					("file", *Context.Filename),
+					("line", Context.LineNumber),
+					("macroName", *GetToken()),
+					("parameterName", KeyParameterName),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
+				return;
+			}
+			FString Format = Arguments[TextIndex];
+			Format.TrimStartInline();
+			if (!PrepareArgument(Format, bIsAutoText, FString::Printf(TEXT("%s: \"FormatString\" argument in %s macro"), *SourceLocation, *GetToken()), bHasQuotes))
+			{
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): {macroName} macro has an empty {parameterName} and cannot be gathered.",
+					("file", *Context.Filename),
+					("line", Context.LineNumber),
+					("macroName", *GetToken()),
+					("parameterName", "FormatString"),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
+				return;
+			}
+
+			FManifestContext MacroContext;
+			MacroContext.Key = Key;
+			MacroContext.SourceLocation = SourceLocation;
+			MacroContext.PlatformName = Context.FilePlatformName;
+
+			Context.AddManifestText(GetToken(), Namespace, Format, MacroContext, Context.bIsNested);
 		}
 	}
 }
