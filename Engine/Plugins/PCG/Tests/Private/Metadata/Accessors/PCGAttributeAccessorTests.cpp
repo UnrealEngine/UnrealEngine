@@ -36,6 +36,15 @@
 //  - CopyToSameType::Array:              CopyTo copies between same-type array attributes (TArray<float>->TArray<float>) over multiple entries
 //  - CopyToSingleValueIntoArray:         CopyTo packs N source single values into one dest array entry under AllowRangeOfValuesIntoSingleContainer (SameType, Constructible, Broadcast)
 //  - CompressedArrayRoundTrip:           SetRange/GetRange round-trip on a compressed TArray<FString> attribute preserves duplicate array payloads
+//  - TypeErasedGetRangeSingleValue:      Public type-erased GetRange via FOutValuesByValue — SameType, Constructible, Broadcast, StrictType-fail, struct (FPCGPoint SameType), and complex conversion (FString -> FSoftObjectPath via Constructible)
+//  - TypeErasedGetRangeArray:            Public type-erased GetRange via FOutValuesAsArray — SameType, Constructible, Broadcast (regression guard for ConvertToSingleValue + TransformFunc arg-order), Buffers/OutValues count mismatch, struct (TArray<FPCGPoint> SameType), and complex conversion (TArray<FString> -> TArray<FSoftObjectPath> via Constructible)
+//  - TypeErasedGetRangeSet:              Public type-erased GetRange via FOutValuesAsSet — non-SameType conversion returns false (unsupported branch)
+//  - TypeErasedGetRangeMap:              Public type-erased GetRange via FOutValuesAsMap — non-SameType conversion returns false (unsupported branch)
+//  - TypeErasedSetRangeSingleValue:      Public type-erased SetRange via FInValuesByValue — SameType, Constructible, Broadcast, struct (FPCGPoint SameType), and complex conversion (FString -> FSoftObjectPath via Constructible)
+//  - TypeErasedSetRangeArray:            Public type-erased SetRange via FInValuesAsArray — SameType, Constructible, Broadcast, struct (TArray<FPCGPoint> SameType), and complex conversion (TArray<FString> -> TArray<FSoftObjectPath> via Constructible)
+//  - TypeErasedSetRangeSet:              Public type-erased SetRange via FInValuesAsSet — SameType only (only supported mode)
+//  - TypeErasedSetRangeMap:              Public type-erased SetRange via FInValuesAsMap — SameType only (only supported mode)
+//  - TypeErasedSetRangeIntoSingleContainer: Public type-erased SetRange's AllowRangeOfValuesIntoSingleContainer path — scalars→Array (SameType + Constructible), scalars→Set with varied element sizes (regression guard for inner-element-size arithmetic), and the explicit no-fall-through guard for non-SameType set conversion
 // =============================================================================
 
 #include "PCGTestsCommon.h"
@@ -44,6 +53,7 @@
 #include "Metadata/Accessors/IPCGAttributeAccessorTpl.h"
 #include "Metadata/Accessors/PCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+#include "Metadata/PCGMetadataAttributeTestsCommonHelper.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -1775,4 +1785,858 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribu
 	REQUIRE_NOT_EQUAL(K0, K1);
 	REQUIRE_NOT_EQUAL(K0, K4);
 	REQUIRE_NOT_EQUAL(K1, K4);
+}
+
+// Tests the public type-erased IPCGAttributeAccessor::GetRange entry point with FOutValuesByValue — covers SameType passthrough, Constructible (float->double), Broadcast (float->FVector), and confirms StrictType across types fails.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::TypeErasedGetRangeSingleValue", "[PCG][Accessor][Attribute]")
+{
+	UPCGBasePointData* PointData = CreatePointData();
+	FPCGMetadataAttribute<float>* FloatAttribute = PointData->Metadata->CreateAttribute<float>(TEXT("FloatAttr"), 0.0f, true, false);
+	TUniquePtr<IPCGAttributeAccessor> FloatAccessor = PCGAttributeAccessorHelpers::CreateAccessor(FloatAttribute, PointData->Metadata);
+	REQUIRE(FloatAccessor);
+
+	constexpr int32 NumElements = 3;
+	const float SourceValues[NumElements] = { 1.5f, 2.5f, 3.5f };
+
+	PointData->SetNumPoints(NumElements);
+	TPCGValueRange<int64> EntryRange = PointData->GetMetadataEntryValueRange();
+	for (int32 i = 0; i < NumElements; ++i)
+	{
+		EntryRange[i] = PointData->Metadata->AddEntry();
+		FloatAttribute->SetValue(EntryRange[i], SourceValues[i]);
+	}
+
+	TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector());
+	REQUIRE(Keys);
+	REQUIRE_EQUAL(Keys->GetNum(), NumElements);
+
+	const TConstArrayView<float> SourceView(SourceValues, NumElements);
+
+	SECTION("SameType (float -> float) succeeds")
+	{
+		const FPCGMetadataAttributeDesc& WriteDesc = PCG::Private::GetDefaultAttributeDesc<float>();
+		float Out[NumElements] = { 0.0f, 0.0f, 0.0f };
+
+		REQUIRE(FloatAccessor->GetRange(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, Out, NumElements, &WriteDesc},
+			WriteDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::StrictType));
+
+		CHECK_THAT(TConstArrayView<float>(Out, NumElements), Catch::Matchers::RangeEquals(SourceView));
+	}
+
+	SECTION("Constructible (float -> double) with AllowConstructible succeeds")
+	{
+		const FPCGMetadataAttributeDesc& WriteDesc = PCG::Private::GetDefaultAttributeDesc<double>();
+		double Out[NumElements] = { 0.0, 0.0, 0.0 };
+
+		REQUIRE(FloatAccessor->GetRange(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, Out, NumElements, &WriteDesc},
+			WriteDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::AllowConstructible));
+
+		CHECK_THAT(TConstArrayView<double>(Out, NumElements), Catch::Matchers::RangeEquals(SourceView, [](const double a, const float b) { return a == static_cast<double>(b); }));
+	}
+
+	SECTION("Broadcast (float -> FVector) with AllowBroadcast succeeds")
+	{
+		const FPCGMetadataAttributeDesc& WriteDesc = PCG::Private::GetDefaultAttributeDesc<FVector>();
+		FVector Out[NumElements] = { FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector };
+
+		REQUIRE(FloatAccessor->GetRange(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, Out, NumElements, &WriteDesc},
+			WriteDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+
+		CHECK_THAT(TConstArrayView<FVector>(Out, NumElements), Catch::Matchers::RangeEquals(SourceView, [](const FVector& a, const float b) { return a == FVector(b); }));
+	}
+
+	SECTION("StrictType across different types fails")
+	{
+		const FPCGMetadataAttributeDesc& WriteDesc = PCG::Private::GetDefaultAttributeDesc<double>();
+		double Out[NumElements] = { 0.0, 0.0, 0.0 };
+
+		REQUIRE_FALSE(FloatAccessor->GetRange(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, Out, NumElements, &WriteDesc},
+			WriteDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::StrictType));
+	}
+
+	SECTION("Struct (FPCGPoint -> FPCGPoint) SameType")
+	{
+		const auto Tester = PCGAttributeTestsCommonHelper::FPCGPointTester();
+		FPCGMetadataAttributeBase* PointAttribute = PointData->Metadata->CreateAttribute<FPCGPoint>(TEXT("PointAttr"), Tester.DefaultValue, false, false);
+		TUniquePtr<IPCGAttributeAccessor> PointAccessor = PCGAttributeAccessorHelpers::CreateAccessor(PointAttribute, PointData->Metadata);
+		REQUIRE(PointAccessor);
+
+		FRandomStream RandomStream(42);
+		FPCGPoint SamplePoints[NumElements];
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			Tester.GenerateRandom(RandomStream, SamplePoints[i]);
+			PointAttribute->SetValue<FPCGPoint>(EntryRange[i], SamplePoints[i]);
+		}
+
+		const FPCGMetadataAttributeDesc& WriteDesc = PCG::Private::GetDefaultAttributeDesc<FPCGPoint>();
+		FPCGPoint Out[NumElements];
+
+		REQUIRE(PointAccessor->GetRange(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, Out, NumElements, &WriteDesc},
+			WriteDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::StrictType));
+
+		CHECK_THAT(TConstArrayView<FPCGPoint>(Out, NumElements), Catch::Matchers::RangeEquals(TConstArrayView<FPCGPoint>(SamplePoints, NumElements), [&Tester](const FPCGPoint& A, const FPCGPoint& B) { return Tester.Verify(A, &B); }));
+	}
+
+	SECTION("Complex conversion (FString -> FSoftObjectPath) with AllowConstructible")
+	{
+		FPCGMetadataAttribute<FString>* StringAttribute = PointData->Metadata->CreateAttribute<FString>(TEXT("StrAttr"), FString(), false, false);
+		TUniquePtr<IPCGAttributeAccessor> StringAccessor = PCGAttributeAccessorHelpers::CreateAccessor(StringAttribute, PointData->Metadata);
+		REQUIRE(StringAccessor);
+
+		const FString PathStrings[NumElements] = {
+			TEXT("/Game/Path/Alpha.Alpha"),
+			TEXT("/Game/Path/Beta.Beta"),
+			TEXT("/Game/Path/Gamma.Gamma"),
+		};
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			StringAttribute->SetValue(EntryRange[i], PathStrings[i]);
+		}
+
+		const FPCGMetadataAttributeDesc& WriteDesc = PCG::Private::GetDefaultAttributeDesc<FSoftObjectPath>();
+		FSoftObjectPath Out[NumElements];
+
+		REQUIRE(StringAccessor->GetRange(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, Out, NumElements, &WriteDesc},
+			WriteDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::AllowConstructible));
+
+		CHECK_THAT(TConstArrayView<FSoftObjectPath>(Out, NumElements), Catch::Matchers::RangeEquals(TConstArrayView<FString>(PathStrings, NumElements), [](const FSoftObjectPath& a, const FString& b) { return a == FSoftObjectPath(b); }));
+	}
+}
+
+// Tests the public type-erased IPCGAttributeAccessor::GetRange entry point with FOutValuesAsArray — covers SameType (no buffer allocation), Constructible (TArray<float>->TArray<double>), Broadcast (TArray<float>->TArray<FVector>), and a Buffers/OutValues count mismatch failure. Regression guard for the missing-constexpr / ConvertToSingleValue / TransformFunc arg-order fixes.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::TypeErasedGetRangeArray", "[PCG][Accessor][Attribute]")
+{
+	UPCGBasePointData* PointData = CreatePointData();
+	static const FName ArrayAttrName = "FloatArrAttr";
+	FPCGMetadataAttributeBase* ArrayAttribute = PointData->Metadata->CreateAttribute<TArray<float>>(ArrayAttrName, {}, true, false);
+	TUniquePtr<IPCGAttributeAccessor> ArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(ArrayAttribute, PointData->Metadata);
+	REQUIRE(ArrayAttribute);
+	REQUIRE(ArrayAccessor);
+
+	constexpr int32 NumElements = 3;
+	TArray<TArray<float>> SourceArrays;
+	SourceArrays.SetNum(NumElements);
+	SourceArrays[0] = { 1.0f, 2.0f, 3.0f };
+	SourceArrays[1] = { 4.0f };
+	SourceArrays[2] = { 5.0f, 6.0f };
+
+	PointData->SetNumPoints(NumElements);
+	TPCGValueRange<int64> EntryRange = PointData->GetMetadataEntryValueRange();
+	for (int32 i = 0; i < NumElements; ++i)
+	{
+		EntryRange[i] = PointData->Metadata->AddEntry();
+		ArrayAttribute->SetValue<TArray<float>>(EntryRange[i], SourceArrays[i]);
+	}
+
+	TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector::CreateAttributeSelector(ArrayAttrName));
+	REQUIRE(Keys);
+	REQUIRE_EQUAL(Keys->GetNum(), NumElements);
+
+	SECTION("SameType (TArray<float> -> TArray<float>) succeeds without using Buffers")
+	{
+		const FPCGMetadataAttributeDesc& WriteDesc = PCG::Private::GetDefaultAttributeDesc<TArray<float>>();
+		TArray<TTuple<const void*, int32>> OutTuples;
+		OutTuples.SetNum(NumElements);
+		TArray<PCG::FPCGAccessorBuffer> OutBuffers;
+		OutBuffers.SetNum(NumElements);
+
+		REQUIRE(ArrayAccessor->GetRange(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsArray>{}, TArrayView<TTuple<const void*, int32>>(OutTuples), TArrayView<PCG::FPCGAccessorBuffer>(OutBuffers), &WriteDesc},
+			WriteDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::StrictType));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			const auto [DataPtr, ArrayNum] = OutTuples[i];
+			// SameType goes through GetRangeVirtual directly — buffers must remain unallocated.
+			REQUIRE_FALSE(OutBuffers[i].IsOwningMemory());
+
+			const TConstArrayView<float> OutView(static_cast<const float*>(DataPtr), ArrayNum);
+			CHECK_THAT(OutView, Catch::Matchers::RangeEquals(SourceArrays[i]));
+		}
+	}
+
+	SECTION("Constructible (TArray<float> -> TArray<double>) with AllowConstructible succeeds and repoints DataPtrs to Buffers")
+	{
+		const FPCGMetadataAttributeDesc& WriteDesc = PCG::Private::GetDefaultAttributeDesc<TArray<double>>();
+		TArray<TTuple<const void*, int32>> OutTuples;
+		OutTuples.SetNum(NumElements);
+		TArray<PCG::FPCGAccessorBuffer> OutBuffers;
+		OutBuffers.SetNum(NumElements);
+
+		REQUIRE(ArrayAccessor->GetRange(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsArray>{}, TArrayView<TTuple<const void*, int32>>(OutTuples), TArrayView<PCG::FPCGAccessorBuffer>(OutBuffers), &WriteDesc},
+			WriteDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::AllowConstructible));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			const auto [DataPtr, ArrayNum] = OutTuples[i];
+			REQUIRE(OutBuffers[i].IsOwningMemory());
+			REQUIRE_EQUAL(DataPtr, OutBuffers[i].GetOwnedMemoryPtr());
+
+			const TConstArrayView<double> OutView(static_cast<const double*>(DataPtr), ArrayNum);
+			CHECK_THAT(OutView, Catch::Matchers::RangeEquals(SourceArrays[i], [](const double a, const float b) { return a == static_cast<double>(b); }));
+		}
+	}
+
+	SECTION("Broadcast (TArray<float> -> TArray<FVector>) with AllowBroadcast succeeds")
+	{
+		const FPCGMetadataAttributeDesc& WriteDesc = PCG::Private::GetDefaultAttributeDesc<TArray<FVector>>();
+		TArray<TTuple<const void*, int32>> OutTuples;
+		OutTuples.SetNum(NumElements);
+		TArray<PCG::FPCGAccessorBuffer> OutBuffers;
+		OutBuffers.SetNum(NumElements);
+
+		REQUIRE(ArrayAccessor->GetRange(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsArray>{}, TArrayView<TTuple<const void*, int32>>(OutTuples), TArrayView<PCG::FPCGAccessorBuffer>(OutBuffers), &WriteDesc},
+			WriteDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			const auto [DataPtr, ArrayNum] = OutTuples[i];
+			REQUIRE(OutBuffers[i].IsOwningMemory());
+
+			const TConstArrayView<FVector> OutView(static_cast<const FVector*>(DataPtr), ArrayNum);
+			CHECK_THAT(OutView, Catch::Matchers::RangeEquals(SourceArrays[i], [](const FVector& a, const float b) { return a == FVector(b); }));
+		}
+	}
+
+	SECTION("Buffers count not matching OutValues count returns false")
+	{
+		const FPCGMetadataAttributeDesc& WriteDesc = PCG::Private::GetDefaultAttributeDesc<TArray<double>>();
+		TArray<TTuple<const void*, int32>> OutTuples;
+		OutTuples.SetNum(NumElements);
+		TArray<PCG::FPCGAccessorBuffer> OutBuffers; // empty — mismatched count
+
+		REQUIRE_FALSE(ArrayAccessor->GetRange(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsArray>{}, TArrayView<TTuple<const void*, int32>>(OutTuples), TArrayView<PCG::FPCGAccessorBuffer>(OutBuffers), &WriteDesc},
+			WriteDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::AllowConstructible));
+	}
+
+	SECTION("Struct (TArray<FPCGPoint>) SameType")
+	{
+		const auto Tester = PCGAttributeTestsCommonHelper::ArrayFPCGPointTester();
+		static const FName PointArrName = "PointArr";
+		FPCGMetadataAttributeBase* PointArrayAttribute = PointData->Metadata->CreateAttribute<TArray<FPCGPoint>>(PointArrName, Tester.DefaultValue, false, false);
+		TUniquePtr<IPCGAttributeAccessor> PointArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(PointArrayAttribute, PointData->Metadata);
+		REQUIRE(PointArrayAccessor);
+
+		FRandomStream RandomStream(42);
+		TArray<TArray<FPCGPoint>> PointSourceArrays;
+		PointSourceArrays.SetNum(NumElements);
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			Tester.GenerateRandom(RandomStream, PointSourceArrays[i]);
+			PointArrayAttribute->SetValue<TArray<FPCGPoint>>(EntryRange[i], PointSourceArrays[i]);
+		}
+
+		TUniquePtr<const IPCGAttributeAccessorKeys> PointKeys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector::CreateAttributeSelector(PointArrName));
+		REQUIRE(PointKeys);
+		REQUIRE_EQUAL(PointKeys->GetNum(), NumElements);
+
+		const FPCGMetadataAttributeDesc& WriteDesc = PCG::Private::GetDefaultAttributeDesc<TArray<FPCGPoint>>();
+		TArray<TTuple<const void*, int32>> OutTuples;
+		OutTuples.SetNum(NumElements);
+		TArray<PCG::FPCGAccessorBuffer> OutBuffers;
+		OutBuffers.SetNum(NumElements);
+
+		REQUIRE(PointArrayAccessor->GetRange(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsArray>{}, TArrayView<TTuple<const void*, int32>>(OutTuples), TArrayView<PCG::FPCGAccessorBuffer>(OutBuffers), &WriteDesc},
+			WriteDesc, NumElements, 0, *PointKeys, EPCGAttributeAccessorFlags::StrictType));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			const auto [DataPtr, ArrayNum] = OutTuples[i];
+			REQUIRE_FALSE(OutBuffers[i].IsOwningMemory());
+
+			const TConstArrayView<FPCGPoint> OutView(static_cast<const FPCGPoint*>(DataPtr), ArrayNum);
+			CHECK(Tester.Verify(PointSourceArrays[i], OutView));
+		}
+	}
+
+	SECTION("Complex conversion (TArray<FString> -> TArray<FSoftObjectPath>) with AllowConstructible")
+	{
+		static const FName StringArrName = "StringArr";
+		FPCGMetadataAttributeBase* StringArrayAttribute = PointData->Metadata->CreateAttribute<TArray<FString>>(StringArrName, {}, false, false);
+		TUniquePtr<IPCGAttributeAccessor> StringArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(StringArrayAttribute, PointData->Metadata);
+		REQUIRE(StringArrayAccessor);
+
+		TArray<TArray<FString>> PathSourceArrays;
+		PathSourceArrays.SetNum(NumElements);
+		PathSourceArrays[0] = { TEXT("/Game/A.A"), TEXT("/Game/B.B") };
+		PathSourceArrays[1] = { TEXT("/Game/C.C") };
+		PathSourceArrays[2] = { TEXT("/Game/D.D"), TEXT("/Game/E.E"), TEXT("/Game/F.F") };
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			StringArrayAttribute->SetValue<TArray<FString>>(EntryRange[i], PathSourceArrays[i]);
+		}
+
+		TUniquePtr<const IPCGAttributeAccessorKeys> StringKeys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector::CreateAttributeSelector(StringArrName));
+		REQUIRE(StringKeys);
+		REQUIRE_EQUAL(StringKeys->GetNum(), NumElements);
+
+		const FPCGMetadataAttributeDesc& WriteDesc = PCG::Private::GetDefaultAttributeDesc<TArray<FSoftObjectPath>>();
+		TArray<TTuple<const void*, int32>> OutTuples;
+		OutTuples.SetNum(NumElements);
+		TArray<PCG::FPCGAccessorBuffer> OutBuffers;
+		OutBuffers.SetNum(NumElements);
+
+		REQUIRE(StringArrayAccessor->GetRange(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsArray>{}, TArrayView<TTuple<const void*, int32>>(OutTuples), TArrayView<PCG::FPCGAccessorBuffer>(OutBuffers), &WriteDesc},
+			WriteDesc, NumElements, 0, *StringKeys, EPCGAttributeAccessorFlags::AllowConstructible));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			const auto [DataPtr, ArrayNum] = OutTuples[i];
+			REQUIRE(OutBuffers[i].IsOwningMemory());
+			REQUIRE_EQUAL(DataPtr, OutBuffers[i].GetOwnedMemoryPtr());
+
+			const TConstArrayView<FSoftObjectPath> OutView(static_cast<const FSoftObjectPath*>(DataPtr), ArrayNum);
+			CHECK_THAT(OutView, Catch::Matchers::RangeEquals(PathSourceArrays[i], [](const FSoftObjectPath& a, const FString& b) { return a == FSoftObjectPath(b); }));
+		}
+	}
+}
+
+// Tests that the public type-erased IPCGAttributeAccessor::GetRange returns false when given FOutValuesAsSet with a non-SameType WriteDesc — exercises the explicit "Not supported" branch in the Visit lambda.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::TypeErasedGetRangeSet", "[PCG][Accessor][Attribute]")
+{
+	UPCGBasePointData* PointData = CreatePointData();
+	FPCGMetadataAttributeBase* SetAttribute = PointData->Metadata->CreateAttribute<TSet<float>>(TEXT("SetFloatAttr"), TSet<float>{1.0f, 2.0f, 3.0f});
+	TUniquePtr<IPCGAttributeAccessor> SetAccessor = PCGAttributeAccessorHelpers::CreateAccessor(SetAttribute, PointData->Metadata);
+	REQUIRE(SetAccessor);
+
+	PointData->SetNumPoints(1);
+	TPCGValueRange<int64> EntryRange = PointData->GetMetadataEntryValueRange();
+	EntryRange[0] = PointData->Metadata->AddEntry();
+
+	TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector());
+	REQUIRE(Keys);
+
+	SECTION("Non-SameType conversion (TSet<float> -> TSet<double>) returns false")
+	{
+		const FPCGMetadataAttributeDesc& WriteDesc = PCG::Private::GetDefaultAttributeDesc<TSet<double>>();
+		// Empty view — the unsupported branch returns before dereferencing.
+		TArrayView<FScriptSetHelper*> EmptyHelpers;
+
+		REQUIRE_FALSE(SetAccessor->GetRange(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsSet>{}, EmptyHelpers, &WriteDesc},
+			WriteDesc, 1, 0, *Keys, EPCGAttributeAccessorFlags::AllowConstructible));
+	}
+}
+
+// Tests that the public type-erased IPCGAttributeAccessor::GetRange returns false when given FOutValuesAsMap with a non-SameType WriteDesc — exercises the explicit "Not supported" branch in the Visit lambda.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::TypeErasedGetRangeMap", "[PCG][Accessor][Attribute]")
+{
+	UPCGBasePointData* PointData = CreatePointData();
+	FPCGMetadataAttributeBase* MapAttribute = PointData->Metadata->CreateAttribute<TMap<FString, int32>>(TEXT("MapAttr"), TMap<FString, int32>{});
+	TUniquePtr<IPCGAttributeAccessor> MapAccessor = PCGAttributeAccessorHelpers::CreateAccessor(MapAttribute, PointData->Metadata);
+	REQUIRE(MapAccessor);
+
+	PointData->SetNumPoints(1);
+	TPCGValueRange<int64> EntryRange = PointData->GetMetadataEntryValueRange();
+	EntryRange[0] = PointData->Metadata->AddEntry();
+
+	TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector());
+	REQUIRE(Keys);
+
+	SECTION("Non-SameType conversion (TMap<FString,int32> -> TMap<FString,double>) returns false")
+	{
+		const FPCGMetadataAttributeDesc& WriteDesc = PCG::Private::GetDefaultAttributeDesc<TMap<FString, double>>();
+		TArrayView<FScriptMapHelper*> EmptyHelpers;
+
+		REQUIRE_FALSE(MapAccessor->GetRange(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsMap>{}, EmptyHelpers, &WriteDesc},
+			WriteDesc, 1, 0, *Keys, EPCGAttributeAccessorFlags::AllowConstructible));
+	}
+}
+
+// Tests the public type-erased IPCGAttributeAccessor::SetRange entry point with FInValuesByValue — covers SameType, Constructible (float -> double), and Broadcast (float -> FVector) writes.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::TypeErasedSetRangeSingleValue", "[PCG][Accessor][Attribute]")
+{
+	UPCGBasePointData* PointData = CreatePointData();
+
+	constexpr int32 NumElements = 3;
+	const float SourceValues[NumElements] = { 1.5f, 2.5f, 3.5f };
+
+	PointData->SetNumPoints(NumElements);
+	TPCGValueRange<int64> EntryRange = PointData->GetMetadataEntryValueRange();
+	for (int32 i = 0; i < NumElements; ++i)
+	{
+		EntryRange[i] = PointData->Metadata->AddEntry();
+	}
+
+	TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, FPCGAttributePropertySelector());
+	REQUIRE(Keys);
+	REQUIRE_EQUAL(Keys->GetNum(), NumElements);
+
+	SECTION("SameType (write float into float attribute)")
+	{
+		FPCGMetadataAttribute<float>* FloatAttribute = PointData->Metadata->CreateAttribute<float>(TEXT("FloatAttr"), 0.0f, false, false);
+		TUniquePtr<IPCGAttributeAccessor> FloatAccessor = PCGAttributeAccessorHelpers::CreateAccessor(FloatAttribute, PointData->Metadata);
+		REQUIRE(FloatAccessor);
+
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<float>();
+
+		REQUIRE(FloatAccessor->SetRange(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, SourceValues, NumElements, &ReadDesc},
+			ReadDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::StrictType));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			REQUIRE_EQUAL(FloatAttribute->GetValueFromItemKey(EntryRange[i]), SourceValues[i]);
+		}
+	}
+
+	SECTION("Constructible (write float into double attribute) with AllowConstructible")
+	{
+		FPCGMetadataAttribute<double>* DoubleAttribute = PointData->Metadata->CreateAttribute<double>(TEXT("DoubleAttr"), 0.0, false, false);
+		TUniquePtr<IPCGAttributeAccessor> DoubleAccessor = PCGAttributeAccessorHelpers::CreateAccessor(DoubleAttribute, PointData->Metadata);
+		REQUIRE(DoubleAccessor);
+
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<float>();
+
+		REQUIRE(DoubleAccessor->SetRange(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, SourceValues, NumElements, &ReadDesc},
+			ReadDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::AllowConstructible));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			REQUIRE_EQUAL(DoubleAttribute->GetValueFromItemKey(EntryRange[i]), static_cast<double>(SourceValues[i]));
+		}
+	}
+
+	SECTION("Broadcast (write float into FVector attribute) with AllowBroadcast")
+	{
+		FPCGMetadataAttribute<FVector>* VectorAttribute = PointData->Metadata->CreateAttribute<FVector>(TEXT("VectorAttr"), FVector::ZeroVector, false, false);
+		TUniquePtr<IPCGAttributeAccessor> VectorAccessor = PCGAttributeAccessorHelpers::CreateAccessor(VectorAttribute, PointData->Metadata);
+		REQUIRE(VectorAccessor);
+
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<float>();
+
+		REQUIRE(VectorAccessor->SetRange(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, SourceValues, NumElements, &ReadDesc},
+			ReadDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			REQUIRE_EQUAL(VectorAttribute->GetValueFromItemKey(EntryRange[i]), FVector(SourceValues[i]));
+		}
+	}
+
+	SECTION("Struct (write FPCGPoint into FPCGPoint attribute) SameType")
+	{
+		const auto Tester = PCGAttributeTestsCommonHelper::FPCGPointTester();
+		FPCGMetadataAttributeBase* PointAttribute = PointData->Metadata->CreateAttribute<FPCGPoint>(TEXT("PointAttr"), Tester.DefaultValue, false, false);
+		TUniquePtr<IPCGAttributeAccessor> PointAccessor = PCGAttributeAccessorHelpers::CreateAccessor(PointAttribute, PointData->Metadata);
+		REQUIRE(PointAccessor);
+
+		FRandomStream RandomStream(42);
+		FPCGPoint SamplePoints[NumElements];
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			Tester.GenerateRandom(RandomStream, SamplePoints[i]);
+		}
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<FPCGPoint>();
+
+		REQUIRE(PointAccessor->SetRange(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, SamplePoints, NumElements, &ReadDesc},
+			ReadDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::StrictType));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			const FPCGPoint Stored = PointAttribute->GetValueFromItemKey<FPCGPoint>(EntryRange[i]);
+			CHECK(Tester.Verify(SamplePoints[i], &Stored));
+		}
+	}
+
+	SECTION("Complex conversion (write FString into FSoftObjectPath attribute) with AllowConstructible")
+	{
+		FPCGMetadataAttribute<FSoftObjectPath>* SoftPathAttribute = PointData->Metadata->CreateAttribute<FSoftObjectPath>(TEXT("SoftPathAttr"), FSoftObjectPath(), false, false);
+		TUniquePtr<IPCGAttributeAccessor> SoftPathAccessor = PCGAttributeAccessorHelpers::CreateAccessor(SoftPathAttribute, PointData->Metadata);
+		REQUIRE(SoftPathAccessor);
+
+		const FString PathStrings[NumElements] = {
+			TEXT("/Game/Path/Alpha.Alpha"),
+			TEXT("/Game/Path/Beta.Beta"),
+			TEXT("/Game/Path/Gamma.Gamma"),
+		};
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<FString>();
+
+		REQUIRE(SoftPathAccessor->SetRange(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, PathStrings, NumElements, &ReadDesc},
+			ReadDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::AllowConstructible));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			REQUIRE_EQUAL(SoftPathAttribute->GetValueFromItemKey(EntryRange[i]), FSoftObjectPath(PathStrings[i]));
+		}
+	}
+}
+
+// Tests the public type-erased IPCGAttributeAccessor::SetRange entry point with FInValuesAsArray — covers SameType, Constructible (TArray<float> -> TArray<double> inner), and Broadcast (TArray<float> -> TArray<FVector> inner) writes.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::TypeErasedSetRangeArray", "[PCG][Accessor][Attribute]")
+{
+	UPCGBasePointData* PointData = CreatePointData();
+
+	constexpr int32 NumElements = 3;
+	TArray<TArray<float>> SourceArrays;
+	SourceArrays.SetNum(NumElements);
+	SourceArrays[0] = { 1.0f, 2.0f, 3.0f };
+	SourceArrays[1] = { 4.0f };
+	SourceArrays[2] = { 5.0f, 6.0f };
+
+	PointData->SetNumPoints(NumElements);
+	TPCGValueRange<int64> EntryRange = PointData->GetMetadataEntryValueRange();
+	for (int32 i = 0; i < NumElements; ++i)
+	{
+		EntryRange[i] = PointData->Metadata->AddEntry();
+	}
+
+	// Build the per-entry tuples shared across sections.
+	TArray<TTuple<const void*, int32>> InTuples;
+	InTuples.SetNum(NumElements);
+	for (int32 i = 0; i < NumElements; ++i)
+	{
+		InTuples[i] = { SourceArrays[i].GetData(), SourceArrays[i].Num() };
+	}
+
+	TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, FPCGAttributePropertySelector());
+	REQUIRE(Keys);
+	REQUIRE_EQUAL(Keys->GetNum(), NumElements);
+
+	SECTION("SameType (TArray<float> -> TArray<float>)")
+	{
+		static const FName AttrName = "FloatArr";
+		FPCGMetadataAttributeBase* FloatArrayAttribute = PointData->Metadata->CreateAttribute<TArray<float>>(AttrName, {}, false, false);
+		TUniquePtr<IPCGAttributeAccessor> FloatArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(FloatArrayAttribute, PointData->Metadata);
+		REQUIRE(FloatArrayAccessor);
+
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<TArray<float>>();
+
+		REQUIRE(FloatArrayAccessor->SetRange(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, TArrayView<TTuple<const void*, int32>>(InTuples), &ReadDesc},
+			ReadDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::StrictType));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			TArray<float> Stored = FloatArrayAttribute->GetValueFromItemKey<TArray<float>>(EntryRange[i]);
+			CHECK_THAT(Stored, Catch::Matchers::RangeEquals(SourceArrays[i]));
+		}
+	}
+
+	SECTION("Constructible (TArray<float> -> TArray<double>) with AllowConstructible")
+	{
+		static const FName AttrName = "DoubleArr";
+		FPCGMetadataAttributeBase* DoubleArrayAttribute = PointData->Metadata->CreateAttribute<TArray<double>>(AttrName, {}, false, false);
+		TUniquePtr<IPCGAttributeAccessor> DoubleArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(DoubleArrayAttribute, PointData->Metadata);
+		REQUIRE(DoubleArrayAccessor);
+
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<TArray<float>>();
+
+		REQUIRE(DoubleArrayAccessor->SetRange(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, TArrayView<TTuple<const void*, int32>>(InTuples), &ReadDesc},
+			ReadDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::AllowConstructible));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			TArray<double> Stored = DoubleArrayAttribute->GetValueFromItemKey<TArray<double>>(EntryRange[i]);
+			CHECK_THAT(Stored, Catch::Matchers::RangeEquals(SourceArrays[i], [](const double a, const float b) { return a == static_cast<double>(b); }));
+		}
+	}
+
+	SECTION("Broadcast (TArray<float> -> TArray<FVector>) with AllowBroadcast")
+	{
+		static const FName AttrName = "VectorArr";
+		FPCGMetadataAttributeBase* VectorArrayAttribute = PointData->Metadata->CreateAttribute<TArray<FVector>>(AttrName, {}, false, false);
+		TUniquePtr<IPCGAttributeAccessor> VectorArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(VectorArrayAttribute, PointData->Metadata);
+		REQUIRE(VectorArrayAccessor);
+
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<TArray<float>>();
+
+		REQUIRE(VectorArrayAccessor->SetRange(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, TArrayView<TTuple<const void*, int32>>(InTuples), &ReadDesc},
+			ReadDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			TArray<FVector> Stored = VectorArrayAttribute->GetValueFromItemKey<TArray<FVector>>(EntryRange[i]);
+			CHECK_THAT(Stored, Catch::Matchers::RangeEquals(SourceArrays[i], [](const FVector& a, const float b) { return a == FVector(b); }));
+		}
+	}
+
+	SECTION("Struct (TArray<FPCGPoint>) SameType")
+	{
+		const auto Tester = PCGAttributeTestsCommonHelper::ArrayFPCGPointTester();
+		static const FName AttrName = "PointArr";
+		FPCGMetadataAttributeBase* PointArrayAttribute = PointData->Metadata->CreateAttribute<TArray<FPCGPoint>>(AttrName, Tester.DefaultValue, false, false);
+		TUniquePtr<IPCGAttributeAccessor> PointArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(PointArrayAttribute, PointData->Metadata);
+		REQUIRE(PointArrayAccessor);
+
+		FRandomStream RandomStream(42);
+		TArray<TArray<FPCGPoint>> PointSourceArrays;
+		PointSourceArrays.SetNum(NumElements);
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			Tester.GenerateRandom(RandomStream, PointSourceArrays[i]);
+		}
+
+		TArray<TTuple<const void*, int32>> PointInTuples;
+		PointInTuples.SetNum(NumElements);
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			PointInTuples[i] = { PointSourceArrays[i].GetData(), PointSourceArrays[i].Num() };
+		}
+
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<TArray<FPCGPoint>>();
+
+		REQUIRE(PointArrayAccessor->SetRange(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, TArrayView<TTuple<const void*, int32>>(PointInTuples), &ReadDesc},
+			ReadDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::StrictType));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			TArray<FPCGPoint> Stored = PointArrayAttribute->GetValueFromItemKey<TArray<FPCGPoint>>(EntryRange[i]);
+			CHECK(Tester.Verify(PointSourceArrays[i], Stored));
+		}
+	}
+
+	SECTION("Complex conversion (TArray<FString> -> TArray<FSoftObjectPath>) with AllowConstructible")
+	{
+		static const FName AttrName = "SoftPathArr";
+		FPCGMetadataAttributeBase* SoftPathArrayAttribute = PointData->Metadata->CreateAttribute<TArray<FSoftObjectPath>>(AttrName, {}, false, false);
+		TUniquePtr<IPCGAttributeAccessor> SoftPathArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(SoftPathArrayAttribute, PointData->Metadata);
+		REQUIRE(SoftPathArrayAccessor);
+
+		TArray<TArray<FString>> PathSourceArrays;
+		PathSourceArrays.SetNum(NumElements);
+		PathSourceArrays[0] = { TEXT("/Game/A.A"), TEXT("/Game/B.B") };
+		PathSourceArrays[1] = { TEXT("/Game/C.C") };
+		PathSourceArrays[2] = { TEXT("/Game/D.D"), TEXT("/Game/E.E"), TEXT("/Game/F.F") };
+
+		TArray<TTuple<const void*, int32>> StringInTuples;
+		StringInTuples.SetNum(NumElements);
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			StringInTuples[i] = { PathSourceArrays[i].GetData(), PathSourceArrays[i].Num() };
+		}
+
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<TArray<FString>>();
+
+		REQUIRE(SoftPathArrayAccessor->SetRange(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, TArrayView<TTuple<const void*, int32>>(StringInTuples), &ReadDesc},
+			ReadDesc, NumElements, 0, *Keys, EPCGAttributeAccessorFlags::AllowConstructible));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			TArray<FSoftObjectPath> Stored = SoftPathArrayAttribute->GetValueFromItemKey<TArray<FSoftObjectPath>>(EntryRange[i]);
+			CHECK_THAT(Stored, Catch::Matchers::RangeEquals(PathSourceArrays[i], [](const FSoftObjectPath& a, const FString& b) { return a == FSoftObjectPath(b); }));
+		}
+	}
+}
+
+// Tests the public type-erased IPCGAttributeAccessor::SetRange entry point with FInValuesAsSet — only SameType is supported by the new code; verifies that path round-trips through the attribute storage.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::TypeErasedSetRangeSet", "[PCG][Accessor][Attribute]")
+{
+	UPCGBasePointData* PointData = CreatePointData();
+	FPCGMetadataAttributeBase* SetAttribute = PointData->Metadata->CreateAttribute<TSet<int32>>(TEXT("SetIntAttr"), TSet<int32>{});
+	TUniquePtr<IPCGAttributeAccessor> SetAccessor = PCGAttributeAccessorHelpers::CreateAccessor(SetAttribute, PointData->Metadata);
+	REQUIRE(SetAttribute);
+	REQUIRE(SetAccessor);
+
+	PointData->SetNumPoints(1);
+	TPCGValueRange<int64> EntryRange = PointData->GetMetadataEntryValueRange();
+	EntryRange[0] = PointData->Metadata->AddEntry();
+
+	TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, FPCGAttributePropertySelector());
+	REQUIRE(Keys);
+	REQUIRE_EQUAL(Keys->GetNum(), 1);
+
+	const TArray<int32> SourceValues = { 7, 11, 13, 17, 19 };
+	TArray<const void*> ElementPtrs;
+	ElementPtrs.Reserve(SourceValues.Num());
+	for (const int32& V : SourceValues)
+	{
+		ElementPtrs.Add(&V);
+	}
+	TArray<TArray<const void*>> SetView;
+	SetView.Add(MoveTemp(ElementPtrs));
+
+	const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<TSet<int32>>();
+
+	REQUIRE(SetAccessor->SetRange(
+		PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsSet>{}, TArrayView<TArray<const void*>>(SetView), &ReadDesc},
+		ReadDesc, 1, 0, *Keys, EPCGAttributeAccessorFlags::StrictType));
+
+	const TSet<int32> Stored = SetAttribute->GetValueFromItemKey<TSet<int32>>(EntryRange[0]);
+	REQUIRE_EQUAL(Stored.Num(), SourceValues.Num());
+	for (int32 V : SourceValues)
+	{
+		REQUIRE(Stored.Contains(V));
+	}
+}
+
+// Tests the public type-erased IPCGAttributeAccessor::SetRange entry point with FInValuesAsMap — only SameType is supported by the new code; verifies that path round-trips through the attribute storage.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::TypeErasedSetRangeMap", "[PCG][Accessor][Attribute]")
+{
+	UPCGBasePointData* PointData = CreatePointData();
+	FPCGMetadataAttributeBase* MapAttribute = PointData->Metadata->CreateAttribute<TMap<FString, int32>>(TEXT("MapAttr"), TMap<FString, int32>{});
+	TUniquePtr<IPCGAttributeAccessor> MapAccessor = PCGAttributeAccessorHelpers::CreateAccessor(MapAttribute, PointData->Metadata);
+	REQUIRE(MapAttribute);
+	REQUIRE(MapAccessor);
+
+	PointData->SetNumPoints(1);
+	TPCGValueRange<int64> EntryRange = PointData->GetMetadataEntryValueRange();
+	EntryRange[0] = PointData->Metadata->AddEntry();
+
+	TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, FPCGAttributePropertySelector());
+	REQUIRE(Keys);
+	REQUIRE_EQUAL(Keys->GetNum(), 1);
+
+	// Source pairs — keys and values are owned by these arrays.
+	const TArray<TPair<FString, int32>> SourcePairs = {
+		{ FString(TEXT("alpha")), 1 },
+		{ FString(TEXT("beta")), 2 },
+		{ FString(TEXT("gamma")), 3 },
+	};
+	TArray<TPair<const void*, const void*>> Pairs;
+	Pairs.Reserve(SourcePairs.Num());
+	for (const auto& KV : SourcePairs)
+	{
+		Pairs.Add({ &KV.Key, &KV.Value });
+	}
+	TArray<TArray<TPair<const void*, const void*>>> MapView;
+	MapView.Add(MoveTemp(Pairs));
+
+	const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<TMap<FString, int32>>();
+
+	REQUIRE(MapAccessor->SetRange(
+		PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsMap>{}, TArrayView<TArray<TPair<const void*, const void*>>>(MapView), &ReadDesc},
+		ReadDesc, 1, 0, *Keys, EPCGAttributeAccessorFlags::StrictType));
+
+	const TMap<FString, int32> Stored = MapAttribute->GetValueFromItemKey<TMap<FString, int32>>(EntryRange[0]);
+	REQUIRE_EQUAL(Stored.Num(), SourcePairs.Num());
+	for (const auto& KV : SourcePairs)
+	{
+		const int32* Found = Stored.Find(KV.Key);
+		REQUIRE(Found != nullptr);
+		REQUIRE_EQUAL(*Found, KV.Value);
+	}
+}
+
+// Tests the public type-erased IPCGAttributeAccessor::SetRange's AllowRangeOfValuesIntoSingleContainer special case — scalars into Array (SameType + Constructible) and into Set with int32/FVector elements (regression guard for the inner-element-size pointer arithmetic, which previously used FArrayProperty::GetElementSize and produced sizeof(FScriptArray)=16). Also verifies the explicit no-fall-through guard for non-SameType set conversion.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::TypeErasedSetRangeIntoSingleContainer", "[PCG][Accessor][Attribute]")
+{
+	UPCGBasePointData* PointData = CreatePointData();
+	PointData->SetNumPoints(1);
+	TPCGValueRange<int64> EntryRange = PointData->GetMetadataEntryValueRange();
+	EntryRange[0] = PointData->Metadata->AddEntry();
+
+	TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, FPCGAttributePropertySelector());
+	REQUIRE(Keys);
+	REQUIRE_EQUAL(Keys->GetNum(), 1);
+
+	SECTION("Scalars into TArray<float> SameType")
+	{
+		FPCGMetadataAttributeBase* ArrayAttribute = PointData->Metadata->CreateAttribute<TArray<float>>(TEXT("FloatArr"), TArray<float>{});
+		TUniquePtr<IPCGAttributeAccessor> ArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(ArrayAttribute, PointData->Metadata);
+		REQUIRE(ArrayAccessor);
+
+		const TArray<float> InValues = { 1.0f, 2.0f, 3.0f, 4.0f };
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<float>();
+
+		REQUIRE(ArrayAccessor->SetRange(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, InValues.GetData(), InValues.Num(), &ReadDesc},
+			ReadDesc, InValues.Num(), 0, *Keys, EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer));
+
+		const TArray<float> Stored = ArrayAttribute->GetValueFromItemKey<TArray<float>>(EntryRange[0]);
+		CHECK_THAT(Stored, Catch::Matchers::RangeEquals(InValues));
+	}
+
+	SECTION("Scalars into TArray<double> Constructible")
+	{
+		FPCGMetadataAttributeBase* ArrayAttribute = PointData->Metadata->CreateAttribute<TArray<double>>(TEXT("DoubleArr"), TArray<double>{});
+		TUniquePtr<IPCGAttributeAccessor> ArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(ArrayAttribute, PointData->Metadata);
+		REQUIRE(ArrayAccessor);
+
+		const TArray<float> InValues = { 1.5f, 2.5f, 3.5f };
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<float>();
+
+		REQUIRE(ArrayAccessor->SetRange(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, InValues.GetData(), InValues.Num(), &ReadDesc},
+			ReadDesc, InValues.Num(), 0, *Keys,
+			EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer | EPCGAttributeAccessorFlags::AllowConstructible));
+
+		const TArray<double> Stored = ArrayAttribute->GetValueFromItemKey<TArray<double>>(EntryRange[0]);
+		CHECK_THAT(Stored, Catch::Matchers::RangeEquals(InValues, [](const double a, const float b) { return a == static_cast<double>(b); }));
+	}
+
+	SECTION("Scalars into TSet<int32> SameType (4-byte element)")
+	{
+		FPCGMetadataAttributeBase* SetAttribute = PointData->Metadata->CreateAttribute<TSet<int32>>(TEXT("SetIntAttr"), TSet<int32>{});
+		TUniquePtr<IPCGAttributeAccessor> SetAccessor = PCGAttributeAccessorHelpers::CreateAccessor(SetAttribute, PointData->Metadata);
+		REQUIRE(SetAccessor);
+
+		const TArray<int32> InValues = { 7, 11, 13, 17, 19 };
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<int32>();
+
+		REQUIRE(SetAccessor->SetRange(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, InValues.GetData(), InValues.Num(), &ReadDesc},
+			ReadDesc, InValues.Num(), 0, *Keys, EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer));
+
+		const TSet<int32> Stored = SetAttribute->GetValueFromItemKey<TSet<int32>>(EntryRange[0]);
+		REQUIRE_EQUAL(Stored.Num(), InValues.Num());
+		for (int32 V : InValues)
+		{
+			REQUIRE(Stored.Contains(V));
+		}
+	}
+
+	SECTION("Scalars into TSet<FVector> SameType (24-byte element)")
+	{
+		FPCGMetadataAttributeBase* SetAttribute = PointData->Metadata->CreateAttribute<TSet<FVector>>(TEXT("SetVecAttr"), TSet<FVector>{});
+		TUniquePtr<IPCGAttributeAccessor> SetAccessor = PCGAttributeAccessorHelpers::CreateAccessor(SetAttribute, PointData->Metadata);
+		REQUIRE(SetAccessor);
+
+		const TArray<FVector> InValues = {
+			FVector(1.0, 2.0, 3.0),
+			FVector(4.0, 5.0, 6.0),
+			FVector(7.0, 8.0, 9.0),
+		};
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<FVector>();
+
+		REQUIRE(SetAccessor->SetRange(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, InValues.GetData(), InValues.Num(), &ReadDesc},
+			ReadDesc, InValues.Num(), 0, *Keys, EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer));
+
+		const TSet<FVector> Stored = SetAttribute->GetValueFromItemKey<TSet<FVector>>(EntryRange[0]);
+		REQUIRE_EQUAL(Stored.Num(), InValues.Num());
+		for (const FVector& V : InValues)
+		{
+			REQUIRE(Stored.Contains(V));
+		}
+	}
+
+	SECTION("Scalars into TSet<double> non-SameType returns false (no fall-through)")
+	{
+		// Source float values, destination TSet<double> — the special case only supports SameType
+		// for sets, so the explicit `return false;` guard at the end of the special-case block
+		// must catch this path instead of falling through with mismatched OpType / ReadDesc.
+		FPCGMetadataAttributeBase* SetAttribute = PointData->Metadata->CreateAttribute<TSet<double>>(TEXT("SetDoubleAttr"), TSet<double>{});
+		TUniquePtr<IPCGAttributeAccessor> SetAccessor = PCGAttributeAccessorHelpers::CreateAccessor(SetAttribute, PointData->Metadata);
+		REQUIRE(SetAccessor);
+
+		const TArray<float> InValues = { 1.0f, 2.0f, 3.0f };
+		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<float>();
+
+		REQUIRE_FALSE(SetAccessor->SetRange(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, InValues.GetData(), InValues.Num(), &ReadDesc},
+			ReadDesc, InValues.Num(), 0, *Keys,
+			EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer | EPCGAttributeAccessorFlags::AllowConstructible));
+	}
 }

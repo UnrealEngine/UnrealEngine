@@ -324,6 +324,12 @@ struct FPCGMetadataAttributeDesc
 	/** Returns the string representing the type of this descriptor. */
 	PCG_API FString GetTypeString() const;
 	
+	/** Convert to an array descriptor. */
+	PCG_API FPCGMetadataAttributeDesc ConvertToArray() const;
+
+	/** Convert to a single value descriptor. */
+	PCG_API FPCGMetadataAttributeDesc ConvertToSingleValue() const;
+
 	FText GetTypeText() const { return FText::FromString(GetTypeString()); }
 
 	/** Create a descriptor from a Property. */
