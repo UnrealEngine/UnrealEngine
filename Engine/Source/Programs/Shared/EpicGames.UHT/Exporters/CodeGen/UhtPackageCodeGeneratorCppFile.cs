@@ -145,7 +145,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					.OrderBy(p => p.order)
 					.Select(p => p.obj)];
 
-				List<UhtPartial> partials = Module.Packages.SelectMany(p => p.Children.OfType<UhtPartial>().Where(o => o.AlternateObject is null)).ToList();
+				List<UhtPartial> partials = [.. Module.Packages.SelectMany(p => p.Children.OfType<UhtPartial>().Where(o => o.EngineType != UhtEngineType.NativeInterface))];
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{

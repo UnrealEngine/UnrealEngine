@@ -152,7 +152,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Name of statics struct in generated cpp containing construction parameters
 			// e.g. Z_Construct_UClass_UObject_Statics
 			public string StaticsName { get; set; }
-			public UhtClass? NativeInterface { get; set; }
 			public UhtProperty? FastArrayProperty { get; set; }
 			public IoHash Hash { get; set; }
 		}
@@ -449,17 +448,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append("Z_Construct_U").Append(obj.EngineClassName).AppendOuterNames(obj);
 
 			string api = obj.Module.Api;
-			if (obj is UhtClass classObj)
-			{
-				if (classObj.ClassType == UhtClassType.NativeInterface)
-				{
-					if (classObj.AlternateObject != null)
-					{
-						ObjectInfos[classObj.AlternateObject.ObjectTypeIndex].NativeInterface = classObj;
-					}
-				}
-			}
-			else if (obj is UhtScriptStruct scriptStructObj)
+			if (obj is UhtScriptStruct scriptStructObj)
 			{
 				// Check to see if we are a FastArraySerializer and should try to deduce the FastArraySerializerItemType
 				// To fulfill that requirement the struct should be derived from FFastArraySerializer and have a single replicated TArrayProperty

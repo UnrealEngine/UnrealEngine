@@ -456,9 +456,9 @@ namespace EpicGames.UHT.Types
 		public void Resolve(UhtResolvePhase resolvePhase)
 		{
 
-			// Use the invalid check which happens prior to all other phase to propagate the UhtHeaderFileExportFlags.Referenced hack.
+			// Use the pairings which happens prior to all other phase to propagate the UhtHeaderFileExportFlags.Referenced hack.
 			// This is only needed when we are reading from the input cache.
-			if (Session.EnableInputCacheRead && resolvePhase == UhtResolvePhase.InvalidCheck)
+			if (Session.EnableInputCacheRead && resolvePhase == UhtResolvePhase.Pairings)
 			{
 				foreach (UhtHeaderFile headerFile in _referencedHeaders)
 				{

@@ -264,12 +264,10 @@ namespace EpicGames.UHT.Utils
 			}
 
 			UhtClass? returnClass = PropertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.Class, identifier, TokenReader) as UhtClass;
-			if (mode == UhtTemplateObjectMode.Class || mode == UhtTemplateObjectMode.ClassNoConst)
+			if (returnClass != null && (mode == UhtTemplateObjectMode.Class || mode == UhtTemplateObjectMode.ClassNoConst))
 			{
-				if (returnClass != null && returnClass.AlternateObject != null)
-				{
-					returnClass = returnClass.AlternateObject as UhtClass;
-				}
+				// Native interfaces will always return the interface and not the native interface
+				returnClass = returnClass.SelfOrInterface;
 			}
 			return returnClass;
 		}

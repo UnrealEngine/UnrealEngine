@@ -235,7 +235,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							{
 								foreach (UhtClass baseClass in classObj.FlattenedVerseInterfaces)
 								{
-									AppendNativeInterfaceVerseProxyFunctions(builder, classObj, baseClass.AlternateObject as UhtClass);
+									AppendNativeInterfaceVerseProxyFunctions(builder, classObj, baseClass.InterfaceClass);
 								}
 							}
 						}
@@ -3008,13 +3008,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							{
 								string isVerseDirectInterface = interfaceObj.IsVerseField && classObj.VerseInterfaces.Contains(interfaceObj) ? "true" : "false";
 								builder.Append("\t{ ")
-									.Append($".Class = {ConstInitSingletonRef(this, interfaceObj.AlternateObject)}, ")
+									.Append($".Class = {ConstInitSingletonRef(this, interfaceObj.InterfaceClass)}, ")
 									.Append(interfaceObj.IsVerseField
 										? ".PointerOffset= 0, .bImplementedByK2 = true, "
 										: $".PointerOffset = (int32)VTABLE_OFFSET({classObj.FullyQualifiedSourceName}, {interfaceObj.FullyQualifiedSourceName}), .bImplementedByK2 = false, ")
 									.Append($".bVerseDirectInterface = {isVerseDirectInterface}, ")
 									.Append("},")
-									.AppendObjectHash(classObj, context, interfaceObj.AlternateObject)
+									.AppendObjectHash(classObj, context, interfaceObj.InterfaceClass)
 									.Append("\r\n");
 							}
 						}
@@ -3341,7 +3341,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder
 					.Append("\t{ ")
-					.AppendSingletonRef(context, interfaceObj.AlternateObject, singletonType);
+					.AppendSingletonRef(context, interfaceObj.InterfaceClass, singletonType);
 				if (interfaceObj.IsVerseField)
 				{
 					builder
@@ -3362,7 +3362,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				builder
 					.Append(" }, ")
-					.AppendObjectHash(classObj, context, interfaceObj.AlternateObject)
+					.AppendObjectHash(classObj, context, interfaceObj.InterfaceClass)
 					.Append("\r\n");
 			}
 			return builder;

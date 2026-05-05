@@ -686,10 +686,15 @@ namespace EpicGames.UHT.Types
 		None,
 
 		/// <summary>
+		/// Resolve the association between interfaces and native interfaces.
+		/// </summary>
+		Pairings,
+
+		/// <summary>
 		/// Check for any type that is invalid.  Invalid items will be removed from the children. 
 		/// Used to detect things that looked like native interfaces but no interface was found
 		/// </summary>
-		InvalidCheck = 1,
+		InvalidCheck,
 
 		/// <summary>
 		/// Resolve any super references

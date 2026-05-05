@@ -391,12 +391,6 @@ namespace EpicGames.UHT.Types
 		public IList<UhtDeclaration>? Declarations => _declarations;
 
 		/// <summary>
-		/// If this, this class is a UINTERFACE and NativeInterface is the associated native interface
-		/// </summary>
-		[JsonIgnore]
-		public UhtClass? NativeInterface { get; set; } = null;
-
-		/// <summary>
 		/// Line number o the generated body statement
 		/// </summary>
 		public int GeneratedBodyLineNumber { get; set; } = -1;
@@ -622,6 +616,54 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// When the class is a native interface (IInterface), this is the associated interface (UInterface)
+		/// </summary>
+		public UhtClass InterfaceClass
+		{
+			get
+			{
+				if (ClassType != UhtClassType.NativeInterface)
+				{
+					throw new UhtException(this, "Attempt to fetch the interface from something that isn't a native interface");
+				}
+				if (_interfaceClass == null)
+				{
+					throw new UhtException(this, "Attempting to access a native interface's interface class when it hasn't been set");
+				}
+				return _interfaceClass;
+			}
+		}
+
+		/// <summary>
+		/// When the class is an interface (UInterface), this is the associated native interface (IInterface)
+		/// </summary>
+		public UhtClass NativeInterfaceClass
+		{
+			get
+			{
+				if (ClassType != UhtClassType.Interface)
+				{
+					throw new UhtException(this, "Attempt to fetch the native interface from something that isn't an interface");
+				}
+				if (_nativeInterfaceClass == null)
+				{
+					throw new UhtException(this, "Attempting to access an interface's native interface class when it hasn't been set");
+				}
+				return _nativeInterfaceClass;
+			}
+		}
+
+		/// <summary>
+		/// For classes and interfaces, return this.  If a native interface, return the associated interface
+		/// </summary>
+		public UhtClass SelfOrInterface => ClassType == UhtClassType.NativeInterface ? InterfaceClass : this;
+
+		/// <summary>
+		/// For classes and native interfaces, return this.  If an interface, return the associated native interface
+		/// </summary>
+		public UhtClass SelfOrNativeInterface => ClassType == UhtClassType.Interface ? NativeInterfaceClass : this;
+
+		/// <summary>
 		/// Line number containing the VINTERFACES macro
 		/// </summary>
 		public int VerseInterfacesLine { get; set; } = 0;
@@ -648,6 +690,8 @@ namespace EpicGames.UHT.Types
 		private static readonly List<UhtClass> s_emptyVerseInterfaces = [];
 		private List<UhtClass>? _verseInterfaces = null;
 		private List<UhtClass>? _flattenedVerseInterfaces = null;
+		private UhtClass? _interfaceClass = null;
+		private UhtClass? _nativeInterfaceClass = null;
 
 		/// <summary>
 		/// Construct a new instance of the class
@@ -778,9 +822,9 @@ namespace EpicGames.UHT.Types
 					}
 				}
 			}
-			if (NativeInterface != null)
+			if (ClassType == UhtClassType.Interface)
 			{
-				return NativeInterface.TryGetDeclaration(name, out foundDeclaration);
+				return NativeInterfaceClass.TryGetDeclaration(name, out foundDeclaration);
 			}
 			foundDeclaration = new UhtFoundDeclaration();
 			return false;
@@ -970,7 +1014,7 @@ namespace EpicGames.UHT.Types
 							break;
 
 						case UhtClassType.NativeInterface:
-							if (AlternateObject is UhtClass interfaceObj && interfaceObj.IsVerseField)
+							if (_interfaceClass is not null && _interfaceClass.IsVerseField)
 							{
 								if (superClass != Session.IInterface)
 								{
@@ -1017,34 +1061,6 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
-		/// <summary>
-		/// Return the native interface name from an interface
-		/// </summary>
-		/// <returns>Native interface name</returns>
-		/// <exception cref="UhtIceException"></exception>
-		public string GetNativeInterfaceName()
-		{
-			if (ClassType != UhtClassType.Interface)
-			{
-				throw new UhtIceException("Can only get the native interface name from interfaces");
-			}
-			return "I" + SourceName[1..];
-		}
-
-		/// <summary>
-		/// Return the interface name from a native interface
-		/// </summary>
-		/// <returns>Interface name</returns>
-		/// <exception cref="UhtIceException"></exception>
-		public string GetInterfaceName()
-		{
-			if (ClassType != UhtClassType.NativeInterface)
-			{
-				throw new UhtIceException("Can only get the interface name from native interfaces");
-			}
-			return "U" + SourceName[1..];
-		}
-
 		/// <inheritdoc/>
 		protected override bool ResolveSelf(UhtResolvePhase phase)
 		{
@@ -1052,69 +1068,56 @@ namespace EpicGames.UHT.Types
 
 			switch (phase)
 			{
-				case UhtResolvePhase.InvalidCheck:
-					switch (ClassType)
+				case UhtResolvePhase.Pairings:
+					if (ClassType == UhtClassType.Interface)
 					{
-						case UhtClassType.Class:
-							break;
-
-						case UhtClassType.Interface:
+						string nativeInterfaceName = "I" + SourceName[1..];
+						UhtClass? nativeInterface = (UhtClass?)Session.FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, nativeInterfaceName);
+						if (nativeInterface == null)
+						{
+							this.LogError($"UInterface '{SourceName}' parsed without a corresponding '{nativeInterfaceName}'");
+						}
+						else if (nativeInterface.ClassType != UhtClassType.NativeInterface)
+						{
+							this.LogError($"UInterface '{SourceName}' expected native interface '{nativeInterfaceName}' is not a native interface");
+						}
+						else 
+						{
+							// Move native interface children into the interface
+							_nativeInterfaceClass = nativeInterface;
+							nativeInterface._interfaceClass = this;
+							MoveChildren(nativeInterface);
+							if (IsVerseField)
 							{
-								string nativeInterfaceName = GetNativeInterfaceName();
-								UhtType? nativeInterface = Session.FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, nativeInterfaceName);
-								if (nativeInterface == null)
-								{
-									this.LogError($"UInterface '{SourceName}' parsed without a corresponding '{nativeInterfaceName}'");
-								}
-								else
-								{
-									// Move native interface children into the interface
-									MoveChildren(nativeInterface);
-								}
+								nativeInterface.VerseName = nativeInterface.SourceName;
 							}
-							break;
 
-						case UhtClassType.NativeInterface:
+							//COMPATIBILITY-TODO - Use the native interface access specifier
+							GeneratedBodyAccessSpecifier = nativeInterface.GeneratedBodyAccessSpecifier;
+
+							if (nativeInterface.GeneratedBodyLineNumber == -1)
 							{
-								string interfaceName = GetInterfaceName();
-								UhtClass? interfaceObj = (UhtClass?)Session.FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, interfaceName);
-								// Only consider actual UINTERFACE classes, not regular UObject classes that happen to have a matching name
-								if (interfaceObj?.ClassType != UhtClassType.Interface)
-								{
-									if (HasGeneratedBody || Children.Count != 0)
-									{
-										this.LogError($"Native interface '{SourceName}' parsed without a corresponding '{interfaceName}'");
-									}
-									else
-									{
-										Session.HideTypeInSymbolTable(this);
-										result = false;
-									}
-								}
-								else
-								{
-									AlternateObject = interfaceObj;
-									if (interfaceObj.IsVerseField)
-									{
-										VerseName = SourceName;
-									}
-									interfaceObj.NativeInterface = this;
-									//COMPATIBILITY-TODO - Use the native interface access specifier
-									interfaceObj.GeneratedBodyAccessSpecifier = GeneratedBodyAccessSpecifier;
-
-									if (GeneratedBodyLineNumber == -1)
-									{
-										this.LogError("Expected a GENERATED_BODY() at the start of the native interface");
-									}
-								}
+								nativeInterface.LogError("Expected a GENERATED_BODY() at the start of the native interface");
 							}
-							break;
+						}
+					}
+					break;
 
-						case UhtClassType.VModule:
-							break;
-
-						default:
-							throw new UhtIceException("Unexpected class type");
+				case UhtResolvePhase.InvalidCheck:
+					if (ClassType == UhtClassType.NativeInterface)
+					{
+						if (_interfaceClass == null)
+						{
+							if (HasGeneratedBody || Children.Count != 0)
+							{
+								this.LogError($"Native interface '{SourceName}' parsed without a corresponding UInterface");
+							}
+							else
+							{
+								Session.HideTypeInSymbolTable(this);
+								result = false;
+							}
+						}
 					}
 					break;
 
@@ -1905,11 +1908,8 @@ namespace EpicGames.UHT.Types
 								continue;
 							}
 
-							// Get the actual interface
-							UhtClass interfaceClass = baseClass.AlternateObject != null ? (UhtClass)baseClass.AlternateObject : baseClass;
-
 							// Loop through the function to make sure they are implemented
-							foreach (UhtType baseChild in interfaceClass.Children)
+							foreach (UhtType baseChild in SelfOrInterface.Children)
 							{
 								UhtFunction? baseFunction = baseChild as UhtFunction;
 								if (baseFunction == null)
@@ -1969,7 +1969,7 @@ namespace EpicGames.UHT.Types
 								if (!implemented
 									&& baseFunction.FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintCallable)
 									&& !baseFunction.FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintEvent)
-									&& !interfaceClass.CannotImplementInBlueprints())
+									&& !SelfOrInterface.CannotImplementInBlueprints())
 								{
 									this.LogError($"Missing UFunction implementation of function '{baseFunction.SourceName}' from interface '{baseClass.SourceName}'.  This function needs a UFUNCTION() declaration.");
 								}
@@ -1992,20 +1992,20 @@ namespace EpicGames.UHT.Types
 					{
 
 						// Verify that our supers match
-						if (NativeInterface != null && SuperClass != null)
+						if (NativeInterfaceClass != null && SuperClass != null)
 						{
 							if (SuperClass == Session.UInterface)
 							{
-								if (NativeInterface.SuperClass != null && NativeInterface.SuperClass != Session.IInterface)
+								if (NativeInterfaceClass.SuperClass != null && NativeInterfaceClass.SuperClass != Session.IInterface)
 								{
-									this.LogError($"Interface {SourceName} derives from {SuperClass.SourceName}, therefore {NativeInterface.SourceName} can not derive from an another native interface");
+									this.LogError($"Interface {SourceName} derives from {SuperClass.SourceName}, therefore {NativeInterfaceClass.SourceName} can not derive from an another native interface");
 								}
 							}
-							else if (SuperClass.NativeInterface != null)
+							else if (SuperClass.ClassType == UhtClassType.Interface && SuperClass.NativeInterfaceClass != null)
 							{
-								if (SuperClass.NativeInterface != NativeInterface.SuperClass)
+								if (SuperClass.NativeInterfaceClass != NativeInterfaceClass.SuperClass)
 								{
-									this.LogError($"Interface {SourceName} derives from {SuperClass.SourceName}, therefore {NativeInterface.SourceName} must derive from {SuperClass.NativeInterface.SourceName}");
+									this.LogError($"Interface {SourceName} derives from {SuperClass.SourceName}, therefore {NativeInterfaceClass.SourceName} must derive from {SuperClass.NativeInterfaceClass.SourceName}");
 								}
 							}
 						}
@@ -2360,10 +2360,7 @@ namespace EpicGames.UHT.Types
 			switch (ClassType)
 			{
 				case UhtClassType.NativeInterface:
-					if (AlternateObject != null && AlternateObject is UhtField field)
-					{
-						collector.AddExportType(field);
-					}
+					collector.AddExportType(InterfaceClass);
 					break;
 				case UhtClassType.Interface:
 					break;

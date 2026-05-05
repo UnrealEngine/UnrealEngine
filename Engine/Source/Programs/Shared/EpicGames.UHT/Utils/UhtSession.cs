@@ -1455,6 +1455,7 @@ namespace EpicGames.UHT.Utils
 			StepParseHeaders();
 			StepWriteInputCache();
 			StepPopulateTypeTable();
+			StepResolvePairings();
 			StepResolveInvalidCheck();
 			StepBindSuperAndBases();
 			RecursiveStructCheck();
@@ -2235,6 +2236,12 @@ namespace EpicGames.UHT.Utils
 			ResolveAllHeaders(UhtResolvePhase.Bases);
 		}
 
+		private void StepResolvePairings()
+		{
+			Logger.LogTrace("Step - Resolve pairings");
+			ResolveAllHeaders(UhtResolvePhase.Pairings);
+		}
+
 		private void StepResolveInvalidCheck()
 		{
 			Logger.LogTrace("Step - Resolve invalid check");
@@ -2289,7 +2296,7 @@ namespace EpicGames.UHT.Utils
 				}
 
 				// Top-level objects, excluding those with alternate objects (native inteface objects)
-				Dictionary<UhtObject, int> linkableObjects = module.Packages.SelectMany(p => p.Children.OfType<UhtObject>().Where(o => o.AlternateObject is null && o is not UhtPartial))
+				Dictionary<UhtObject, int> linkableObjects = module.Packages.SelectMany(p => p.Children.OfType<UhtObject>().Where(o => o.EngineType != UhtEngineType.NativeInterface && o is not UhtPartial))
 					// Objects whose outer is not a package but which need to be registered
 					.Concat(module.Headers.SelectMany(h => h.References.Singletons).Where(o => o.Package != o.Outer))
 					.OrderBy(o => (o.LinkOrder, o.SourceName, o.Outer!.SourceName))

@@ -109,7 +109,7 @@ namespace EpicGames.UHT.Types
 		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
 			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
-			collector.AddObjectReference(InterfaceClass.AlternateObject ?? InterfaceClass, UhtSingletonType.Unregistered);
+			collector.AddObjectReference(InterfaceClass.SelfOrInterface, UhtSingletonType.Unregistered);
 			if (addForwardDeclarations)
 			{
 				UhtClass? exportClass = InterfaceClass;
@@ -153,14 +153,13 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			// FScriptInterface<USomeInterface> is valid so in that case we need to pass in the interface class and not the alternate object (which in the end is the same object)
-			return AppendParamsDefRef(builder, context, InterfaceClass.AlternateObject ?? InterfaceClass, UhtSingletonType.Unregistered);
+			return AppendParamsDefRef(builder, context, InterfaceClass.SelfOrInterface, UhtSingletonType.Unregistered);
 		}
 
 		/// <inheritdoc/>
 		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return builder.Append($"{ConstInitSingletonRef(context, InterfaceClass.AlternateObject ?? InterfaceClass, true)}, ");
+			return builder.Append($"{ConstInitSingletonRef(context, InterfaceClass.SelfOrInterface, true)}, ");
 		}
 
 		/// <inheritdoc/>

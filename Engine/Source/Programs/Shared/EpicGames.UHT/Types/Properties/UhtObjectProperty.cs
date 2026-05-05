@@ -206,7 +206,7 @@ namespace EpicGames.UHT.Types
 		protected override void ValidateMember(UhtStruct structObj, UhtValidationOptions options)
 		{
 			base.ValidateMember(structObj, options);
-			if (Class.NativeInterface != null && (CppForm == UhtObjectCppForm.TObjectPtrObject || CppForm == UhtObjectCppForm.TObjectPtrClass))
+			if (Class.ClassType == UhtClassType.Interface && (CppForm == UhtObjectCppForm.TObjectPtrObject || CppForm == UhtObjectCppForm.TObjectPtrClass))
 			{
 				this.LogError($"UPROPERTY pointers cannot be interfaces - did you mean TScriptInterface<{Class.Namespace.FullSourceName}{Class.SourceName}>?");
 			}

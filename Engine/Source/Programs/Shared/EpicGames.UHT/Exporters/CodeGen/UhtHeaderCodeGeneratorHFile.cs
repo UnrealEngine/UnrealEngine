@@ -838,11 +838,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			string api = classObj.ClassFlags.HasAnyFlags(EClassFlags.MinimalAPI) ? Module.Api : "NO_API ";
 			bool usesLegacy = classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.UsesGeneratedBodyLegacy);
-			UhtClass? nativeInterface = ObjectInfos[classObj.ObjectTypeIndex].NativeInterface;
-			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface) && nativeInterface == null)
-			{
-				throw new UhtIceException("Interfaces must have an associated native interface");
-			}
 
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 			{
@@ -852,7 +847,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 
 			// With interfaces, there are cases where we use the native interface class export flags to check for legacy macro
-			bool alternateUsesLegacy = (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface) ? nativeInterface! : classObj).ClassExportFlags.HasAnyFlags(UhtClassExportFlags.UsesGeneratedBodyLegacy);
+			bool alternateUsesLegacy = classObj.SelfOrNativeInterface.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.UsesGeneratedBodyLegacy);
 
 			// Collect sparse data information
 			IEnumerable<UhtScriptStruct> sparseScriptStructs = GetSparseDataStructsToExport(classObj);
@@ -961,7 +956,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 
 				AppendProlog(builder, classObj);
-				AppendGeneratedBodyMacroBlock(builder, classObj, nativeInterface!, alternateUsesLegacy, rpcFunctions, verseNativeCallableFunctions,
+				AppendGeneratedBodyMacroBlock(builder, classObj, classObj.NativeInterfaceClass, alternateUsesLegacy, rpcFunctions, verseNativeCallableFunctions,
 					autoGetterSetterProperties, sparseScriptStructs.Any(), sparseProperties, getterSetterProperties, hasCallbacks, null);
 
 				// For interfaces, the VINTERFACES macro generates nothing
@@ -1041,7 +1036,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append("\tusing StaticClassType = ").Append(classObj.SourceName).Append(";\r\n");
 			foreach (UhtClass baseClass in classObj.FlattenedVerseInterfaces)
 			{
-				AppendNativeInterfaceVerseProxyFunctions(builder, baseClass.AlternateObject as UhtClass);
+				AppendNativeInterfaceVerseProxyFunctions(builder, baseClass.InterfaceClass);
 			}
 			AppendNativeInterfaceVerseProxyFunctions(builder, classObj);
 			builder.Append('\t').AppendClassSourceNameOrInterfaceProxyName(classObj).Append("(const TNonNullPtr<UObject>& InSelf) : Self(InSelf) {}\r\n");
@@ -1829,8 +1824,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private StringBuilder AppendInClassIInterface(StringBuilder builder, UhtClass classObj, List<UhtFunction> callbackFunctions, string api)
 		{
-			string interfaceSourceName = classObj.GetNativeInterfaceName();
-
+			string interfaceSourceName = classObj.NativeInterfaceClass.SourceName;
+	
 			builder.Append("protected: \\\r\n");
 			builder.Append("\tvirtual ~").Append(interfaceSourceName).Append("() {} \\\r\n");
 			builder.Append("public: \\\r\n");
