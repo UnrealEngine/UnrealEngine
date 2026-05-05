@@ -20,6 +20,8 @@ public:
 private:
 	TSharedRef<SWidget> MakeDocumentWidget(const UE::Workspace::FWorkspaceEditorContext& InContext);
 	void GetBreadcrumbTrail(const UE::Workspace::FWorkspaceEditorContext& InContext, TArray<TSharedPtr<UE::Workspace::FWorkspaceBreadcrumb>>& OutBreadcrumbs);
+	
+	FTopLevelAssetPath LayerStackClassAssetPath;
 };
 }
 

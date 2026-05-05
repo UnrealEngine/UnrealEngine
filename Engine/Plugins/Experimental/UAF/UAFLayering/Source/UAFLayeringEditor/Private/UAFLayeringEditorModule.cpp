@@ -8,6 +8,7 @@
 #include "IAnimNextEditorModule.h"
 #include "IRewindDebuggerTrackCreator.h"
 #include "IWorkspaceEditor.h"
+#include "UAFAnimNodeDataFactory.h"
 #include "UAFLayeringEditorMode.h"
 #include "UAFLayeringStyle.h"
 #include "UAFLayerStack.h"
@@ -34,6 +35,14 @@ namespace UE::UAF::LayeringEditor
 void FUAFLayeringEditorModule::StartupModule()
 {
 	FUAFLayeringStyle::Get();
+	
+	LayerStackClassAssetPath = FUAFAnimNodeDataFactory::RegisterAsset<Layering::FUAFLayerStackAnimNodeDesc, UUAFLayerStack>(
+		[](UUAFLayerStack* LayerStack)
+			{
+				Layering::FUAFLayerStackAnimNodeDesc LayerStackAnimNodeDesc;
+				LayerStackAnimNodeDesc.LayerStack = LayerStack;
+				return LayerStackAnimNodeDesc;
+			});
 
 	UE::UAF::Editor::IAnimNextEditorModule& UAFEditorModule = FModuleManager::Get().LoadModuleChecked<UE::UAF::Editor::IAnimNextEditorModule>("UAFEditor");
 	UAFEditorModule.AddWorkspaceSupportedAssetClass(UUAFLayerStack::StaticClass()->GetClassPathName());
@@ -68,6 +77,8 @@ void FUAFLayeringEditorModule::StartupModule()
 
 void FUAFLayeringEditorModule::ShutdownModule()
 {
+	FUAFAnimNodeDataFactory::UnregisterAsset(LayerStackClassAssetPath);
+	
 #if UAF_TRACE_ENABLED
 	// Rewind Debugger
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &GLayeringTraceModule);

@@ -47,7 +47,8 @@ public class UAFLayeringEditor : ModuleRules
 				"RewindDebuggerInterface",
 				"PropertyEditor", 
 				"GameplayInsights",
-
+				"UAFAnimNodeEditor",
+				"UAFAnimNode"
 
 				// ... add private dependencies that you statically link with here ...	
 			}
