@@ -2,10 +2,8 @@
 
 #include "LandscapeSettings.h"
 #include "LandscapeModule.h"
-#include "LandscapeHeightfieldCollisionComponent.h"
 #include "Modules/ModuleManager.h"
 #include "LandscapeEditorServices.h"
-#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeSettings)
 
@@ -28,15 +26,6 @@ void ULandscapeSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 	{
 		LandscapeModule.GetLandscapeEditorServices()->RegenerateLayerThumbnails();
 		LandscapeModule.GetLandscapeEditorServices()->RefreshDetailPanel();
-	}
-
-	// If setting the snapping mode to SnapEverywhere, execute it on all existing components right away :
-	if ((PropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeSettings, FoliageLandscapeSnappingMode)) && (FoliageLandscapeSnappingMode == EFoliageLandscapeSnappingMode::SnapEverywhere))
-	{
-		for (TObjectIterator<ULandscapeHeightfieldCollisionComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
-		{
-			It->SnapFoliageInstances(ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::ForceAll);
-		}
 	}
 }
 
