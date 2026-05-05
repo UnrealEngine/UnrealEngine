@@ -41,7 +41,7 @@ UMaterial* GetMaterial()
 	static TWeakObjectPtr<UMaterial> Material = nullptr;
 	if (!Material.IsValid())
 	{
-		static FString MaterialPath(TEXT("/DirectMeshControl/Materials/M_DirectMeshControlHover"));
+		static FString MaterialPath(TEXT("/DirectMeshControl/Materials/M_DirectMeshControl"));
 		Material = LoadObject<UMaterial>(nullptr, MaterialPath);
 		ensure(Material.IsValid());
 	}
@@ -73,7 +73,7 @@ UOptimusDeformer* GetDeformer()
 	static TWeakObjectPtr<UOptimusDeformer> Deformer = nullptr;
 	if (!Deformer.IsValid())
 	{
-		static FString DeformerPath(TEXT("/DirectMeshControl/Deformers/DG_DirectMeshControlNoColor"));
+		static FString DeformerPath(TEXT("/DirectMeshControl/Deformers/DG_DirectMeshControl"));
 		Deformer = LoadObject<UOptimusDeformer>(nullptr, DeformerPath);
 		ensure(Deformer.IsValid());
 	}
