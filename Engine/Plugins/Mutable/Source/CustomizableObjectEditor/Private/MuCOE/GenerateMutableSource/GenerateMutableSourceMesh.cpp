@@ -3537,7 +3537,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 	else if (const UCustomizableObjectNodeSkeletalMeshParameter* TypedNodeParam = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
 	{
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshObjectParameter> ParameterNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObjectParameter(*TypedNodeParam, GenerationContext, {});
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshObjectParameter> ParameterNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObjectParameter(*TypedNodeParam, GenerationContext);
 		
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshSkeletalMeshObjectBreak> BreakNode = new UE::Mutable::Private::NodeMeshSkeletalMeshObjectBreak();
 		BreakNode->SkeletalMeshObject = ParameterNode;

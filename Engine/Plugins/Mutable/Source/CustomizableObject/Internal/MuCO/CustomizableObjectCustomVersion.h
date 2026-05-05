@@ -249,9 +249,11 @@ struct FCustomizableObjectCustomVersion
 		SkeletalMeshParameterMutableSkeletalMeshPinBackout,
 		
 		NodeComponentMeshAddToNumLODsBackout,
-		
+			
 		NodeComponentMeshAddToNumLODsRestore,
 		
+		SkeletalMeshParameterMutableSkeletalMeshPinRestore,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
