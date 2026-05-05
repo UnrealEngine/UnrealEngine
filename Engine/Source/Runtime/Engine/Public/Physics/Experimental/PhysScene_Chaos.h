@@ -78,6 +78,7 @@ namespace Chaos
 }
 
 extern int32 GEnableKinematicDeferralStartPhysicsCondition;
+UE_INTERNAL ENGINE_API extern bool bLockSceneOnlyToUpdateAcc;
 
 struct FConstraintBrokenDelegateWrapper
 {
