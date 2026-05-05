@@ -302,6 +302,12 @@ bool FPCGCollapsePointsElement::PrepareDataInternal(FPCGContext* InContext) cons
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
 
+		if (PointData->GetBounds().ContainsNaN())
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidBounds", "Input data at index {0} has invalid bounds and will be skipped."), IterationIndex), Context);
+			return EPCGTimeSliceInitResult::NoOperation;
+		}
+
 		OutState.SourcePointData = PointData;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		OutState.SourceData = Cast<UPCGPointData>(PointData);
