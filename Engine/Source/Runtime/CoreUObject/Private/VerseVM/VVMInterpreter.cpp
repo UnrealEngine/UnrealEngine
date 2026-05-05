@@ -2086,10 +2086,30 @@ class AUTORTFM_DISABLE FInterpreter
 	template <typename OpType>
 	FOpResult LengthImpl(OpType& Op)
 	{
-		const VValue Container = GetOperand(Op.Container);
+		VValue Container = GetOperand(Op.Container);
 		// We need this to be concrete before we can attempt to get its size, even if the values in the container
 		// might be placeholders.
 		REQUIRE_CONCRETE(Container);
+
+		// Handle ref types that arrive when the codegen skips Freeze for .Length.
+		if constexpr (std::is_same_v<OpType, FOpLengthWithEffects> || std::is_same_v<OpType, FLengthWithEffectsSuspensionCaptures>)
+		{
+			if (VRef* Ref = Container.DynamicCast<VRef>())
+			{
+				Container = Ref->Get(Context);
+			}
+			else if (VNativeRef* NativeRef = Container.DynamicCast<VNativeRef>())
+			{
+				FOpResult Result = NativeRef->GetLength(Context);
+				if (Result.Kind != FOpResult::Return)
+				{
+					return Result;
+				}
+				DEF(Op.Dest, Result.Value);
+				return {FOpResult::Return};
+			}
+		}
+
 		if (const VArrayBase* Array = Container.DynamicCast<VArrayBase>())
 		{
 			DEF(Op.Dest, VInt{static_cast<int32>(Array->Num())});
@@ -2104,6 +2124,13 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 
 		return {FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult LengthWithEffectsImpl(OpType& Op, FOp*& NextPC, VValue& IncomingEffectToken)
+	{
+		REQUIRE_CONCRETE(IncomingEffectToken);
+		return LengthImpl(Op);
 	}
 
 	// TODO (SOL-5813) : Optimize melt to start at the value it suspended on rather
@@ -2141,6 +2168,19 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 			return Result.Kind;
 		}
+	}
+
+	template <typename OpType>
+	FOpResult FreezeIfAccessorImpl(OpType& Op, FOp*& NextPC, VValue& IncomingEffectToken, VBatchedRefs* CurrentBatchedRefs)
+	{
+		VValue Value = GetOperand(Op.Value);
+		REQUIRE_CONCRETE(Value);
+		if (VAccessorRef* AccessorRef = Value.DynamicCast<VAccessorRef>())
+		{
+			return CallGetter(Op, *AccessorRef, NextPC, IncomingEffectToken, CurrentBatchedRefs);
+		}
+		DEF(Op.Dest, Value);
+		return {FOpResult::Return};
 	}
 
 	template <typename OpType>
@@ -4990,6 +5030,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 	OP(Melt)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS(Freeze, BatchedRefs)
+	OP_IMPL_CAPTURES_EFFECT_TOKENS(FreezeIfAccessor, BatchedRefs)
 
 	BEGIN_OP_CASE(NewRef)
 	{
@@ -5024,6 +5065,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 	OP(NewOption)
 	OP(Length)
+	OP_IMPL_CAPTURES_EFFECT_TOKENS(LengthWithEffects)
 	OP(NewArray)
 	OP(NewMutableArray)
 	OP(NewMutableArrayWithCapacity)
@@ -5902,6 +5944,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 				OP(Melt)
 				OP_IMPL_CAPTURES_EFFECT_TOKENS(Freeze, Op.BatchedRefs.Get())
+				OP_IMPL_CAPTURES_EFFECT_TOKENS(FreezeIfAccessor, Op.BatchedRefs.Get())
 
 				OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(RefGet)
 				OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(RefSet, RefSetImpl, Op.BatchedRefs.Get(), {})
@@ -5916,6 +5959,7 @@ class AUTORTFM_DISABLE FInterpreter
 				OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(FastAppendToArray)
 
 				OP(Length)
+				OP_IMPL_CAPTURES_EFFECT_TOKENS(LengthWithEffects)
 				OP(NewMutableArrayWithCapacity)
 				OP(ArrayAdd)
 				OP(InPlaceMakeImmutable)

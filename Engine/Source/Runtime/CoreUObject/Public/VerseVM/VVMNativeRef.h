@@ -45,6 +45,15 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 	COREUOBJECT_API FOpResult Get(FAllocationContext Context);
 
 	/**
+	 * Returns FOpResult::Return with an int VValue holding the container length.
+	 * Reads Num() directly from the native FScriptArrayHelper/FScriptMapHelper — no copy.
+	 * Returns FOpResult::Error if the underlying container is null.
+	 * Asserts if the property is not an FArrayProperty or FMapProperty; callers must
+	 * guarantee the ref points to a container.
+	 */
+	COREUOBJECT_API FOpResult GetLength(FAllocationContext Context);
+
+	/**
 	 * Returns FOpResult::Return on success, with a freshly-allocated, VValue-based copy of the property data in the result's Value.
 	 * If an error occurs while accessing the native field, generates a runtime error and then returns FOpResult::Error.
 	 */

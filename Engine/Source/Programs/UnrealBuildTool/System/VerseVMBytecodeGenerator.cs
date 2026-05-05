@@ -1069,6 +1069,13 @@ namespace UnrealBuildTool
 				.CapturesBatchedRefs()
 				.Suspends();
 
+			Inst("FreezeIfAccessor")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Value", Role.Use)
+				.CapturesEffectTokens()
+				.CapturesBatchedRefs()
+				.Suspends();
+
 			Inst("Melt")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Value", Role.Use)
@@ -1077,6 +1084,12 @@ namespace UnrealBuildTool
 			Inst("Length")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Container", Role.Use)
+				.Suspends();
+
+			Inst("LengthWithEffects")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Container", Role.Use)
+				.CapturesEffectTokens()
 				.Suspends();
 
 			Inst("CallSet")
