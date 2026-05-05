@@ -691,9 +691,12 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 			// Reserve a slot in Timers for this transactional timer.
 			NewTimerHandle = GenerateReservedHandleForTransaction();
 
+			const void* Object = NewTimerData.TimerDelegate.GetBoundObject();
+
 			// Add the timer to TransactionalTimers.
 			NewTimerData.ExpireTime = FirstDelay;
 			NewTimerData.Handle = NewTimerHandle;
+			NewTimerData.TimerIndicesByObjectKey = Object;
 			TransactionalTimers.Add(NewTimerHandle, FTransactionalTimer
 				{
 					.NewData = MoveTemp(NewTimerData),
@@ -757,9 +760,12 @@ FTimerHandle FTimerManager::InternalSetTimerForNextTick(FTimerUnifiedDelegate&& 
 #if UE_AUTORTFM
 	if (AutoRTFM::IsClosed())
 	{
+		const void* Object = NewTimerData.TimerDelegate.GetBoundObject();
+
 		// Reserve a slot in Timers for this transactional timer.
 		NewTimerHandle = GenerateReservedHandleForTransaction();
 		NewTimerData.Handle = NewTimerHandle;
+		NewTimerData.TimerIndicesByObjectKey = Object;
 
 		// Add the timer to TransactionalTimers.
 		TransactionalTimers.FindOrAdd(NewTimerHandle, FTransactionalTimer
@@ -1629,10 +1635,9 @@ void FTimerManager::MaybeRegisterTransactionalCallbacks()
 					break;
 				}
 
-				if (const void* TimerIndicesByObjectKey = TimerData.TimerDelegate.GetBoundObject())
+				if (TimerData.TimerIndicesByObjectKey)
 				{
-					TimerData.TimerIndicesByObjectKey = TimerIndicesByObjectKey;
-					AddObjectToTimers(Handle, TimerIndicesByObjectKey);
+					AddObjectToTimers(Handle, TimerData.TimerIndicesByObjectKey);
 				}
 			}
 			else
