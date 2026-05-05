@@ -906,7 +906,9 @@ private:
 	* Returns bone element for a given key, for scripting purpose only, for cpp usage, use Find<FRigBoneElement>()
 	* @param InKey The key of the bone element to retrieve. 
 	*/
-	UFUNCTION(BlueprintCallable, Category = URigHierarchy, meta = (DisplayName = "Find Bone", ScriptName = "FindBone"))
+	UFUNCTION(BlueprintCallable, Category = URigHierarchy,
+		meta = (DisplayName = "Find Bone", ScriptName = "FindBone",
+			DeprecatedFunction, DeprecationMessage = "Use Contains to check if the element exists, GetBoneType for the bone type, IsSelected for selection state, or GetIndex to retrieve the element index."))
 	FRigBoneElement FindBone_ForBlueprintOnly(const FRigElementKey& InKey) const
 	{
 		if (const FRigBoneElement* Bone = Find<FRigBoneElement>(InKey))
@@ -914,13 +916,31 @@ private:
 			return *Bone;
 		}
 		return FRigBoneElement{};
-	}	
-	
+	}
+
+	/**
+	 * Returns the bone type for a bone identified by key.
+	 * @param InKey The element key of the bone
+	 * @return The ERigBoneType, or ERigBoneType::User if the key is invalid
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchy,
+		meta = (DisplayName = "Get Bone Type", ScriptName = "GetBoneType"))
+	ERigBoneType GetBoneType_ForBlueprintOnly(const FRigElementKey& InKey) const
+	{
+		if (const FRigBoneElement* Bone = Find<FRigBoneElement>(InKey))
+		{
+			return Bone->BoneType;
+		}
+		return ERigBoneType::User;
+	}
+
 	/**
 	* Returns control element for a given key, for scripting purpose only, for cpp usage, use Find<FRigControlElement>()
-	* @param InKey The key of the control element to retrieve. 
+	* @param InKey The key of the control element to retrieve.
 	*/
-	UFUNCTION(BlueprintCallable, Category = URigHierarchy, meta = (DisplayName = "Find Control", ScriptName = "FindControl"))
+	UFUNCTION(BlueprintCallable, Category = URigHierarchy,
+		meta = (DisplayName = "Find Control", ScriptName = "FindControl",
+			DeprecatedFunction, DeprecationMessage = "Use Contains to check if the element exists, GetControlSettings for settings, IsSelected for selection state, or GetIndex to retrieve the element index."))
 	FRigControlElement FindControl_ForBlueprintOnly(const FRigElementKey& InKey) const
 	{
 		if (const FRigControlElement* Control = Find<FRigControlElement>(InKey))
@@ -928,13 +948,31 @@ private:
 			return *Control;
 		}
 		return FRigControlElement{};
-	}	
+	}
+
+	/**
+	 * Returns the settings for a control identified by key.
+	 * @param InKey The element key of the control
+	 * @return The FRigControlSettings, or a default-constructed one if the key is invalid
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchy,
+		meta = (DisplayName = "Get Control Settings", ScriptName = "GetControlSettings"))
+	FRigControlSettings GetControlSettings_ForBlueprintOnly(const FRigElementKey& InKey) const
+	{
+		if (const FRigControlElement* Control = Find<FRigControlElement>(InKey))
+		{
+			return Control->Settings;
+		}
+		return FRigControlSettings();
+	}
 
 	/**
 	* Returns null element for a given key, for scripting purpose only, for cpp usage, use Find<FRigControlElement>()
 	* @param InKey The key of the null element to retrieve. 
 	*/
-	UFUNCTION(BlueprintCallable, Category = URigHierarchy, meta = (DisplayName = "Find Null", ScriptName = "FindNull"))
+	UFUNCTION(BlueprintCallable, Category = URigHierarchy,
+		meta = (DisplayName = "Find Null", ScriptName = "FindNull",
+			DeprecatedFunction, DeprecationMessage = "Use Contains to check if the element exists, IsSelected for selection state, or GetIndex to retrieve the element index."))
 	FRigNullElement FindNull_ForBlueprintOnly(const FRigElementKey& InKey) const
 	{
 		if (const FRigNullElement* Null = Find<FRigNullElement>(InKey))
