@@ -1375,19 +1375,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			bool paramsInStatic = isNoExport || !function.IsCallbackFunction;
 			bool isNet = function.FunctionFlags.HasAnyFlags(EFunctionFlags.NetRequest | EFunctionFlags.NetResponse);
 
-			string fullSourceName = "";
-			string callName = "";
-
-			// Get the outer class - either directly or from the partial's partial class
-			if (function.Outer is UhtClass outerClass)
+			string fullyQualifiedOuterName = function.Outer switch
 			{
-				fullSourceName = outerClass.Namespace.FullSourceName;
-				callName = outerClass.NativeFunctionCallName;
-			}
-			else if (function.Outer is UhtPartial partial)
-			{
-				fullSourceName = partial.SourceName;
-			}
+				UhtClass classObj => classObj.SelfOrNativeInterface.FullyQualifiedSourceName,
+				UhtPartial partialObj => partialObj.FullyQualifiedSourceName,
+				_ => "",
+			};
 
 			using UhtStaticsEmitter statics = new(builder, this, function);
 
@@ -1429,7 +1422,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						// Add an accessor for the probably-private static memeber function ptr in the static struct which can be declared as a friend
 						builder.Append($"\tUE_CONSTEVAL static FNativeFuncPtr GetCustomThunk_{function.SourceName}()\r\n")
 							.Append("\t{\r\n")
-							.Append($"\t\treturn &{(function.Outer as UhtClass)!.NativeFunctionCallName}::exec{function.SourceName};\r\n")
+							.Append($"\t\treturn &{(function.Outer as UhtClass)!.SelfOrNativeInterface.SourceName}::exec{function.SourceName};\r\n")
 							.Append("\t}\r\n");
 					}
 				}
@@ -1489,7 +1482,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								=> $"\t\t.NativeFunction = UHT_STATICS::GetCustomThunk_{function.SourceName}(),\r\n",
 							// Native without custom thunk
 							(EFunctionFlags.Native, EFunctionFlags.None, _)
-								=> $"\t\t.NativeFunction = &{fullSourceName}{callName}::exec{function.SourceName},\r\n",
+								=> $"\t\t.NativeFunction = &{fullyQualifiedOuterName}::exec{function.SourceName},\r\n",
 							// Non-native function 
 							// Can't use cross-dll assignment in modular builds here 
 							(EFunctionFlags.None, _, _) => ".NativeFunction = UE_IF(IS_MONOLITHIC, &UObject::ProcessInternal, nullptr),\r\n",
@@ -1853,7 +1846,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					else
 					{
-						builder.Append($"DEFINE_FUNCTION({classObj.Namespace.FullSourceName}{classObj.NativeFunctionCallName}::{function.UnMarshalAndCallName})\r\n");
+						builder.Append($"DEFINE_FUNCTION({classObj.SelfOrNativeInterface.FullyQualifiedSourceName}::{function.UnMarshalAndCallName})\r\n");
 						builder.Append("{\r\n");
 						AppendFunctionThunk(builder, classObj, function);
 						builder.Append("}\r\n");
@@ -1898,7 +1891,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append(isSuspends ? "TVerseTask<void> " : "void ");
 			}
 
-			builder.Append(classObj.Namespace.FullSourceName).AppendClassSourceNameOrInterfaceName(classObj).Append("::").Append(function.SourceName).Append('(');
+			builder.Append(classObj.SelfOrNativeInterface.FullyQualifiedSourceName).Append("::").Append(function.SourceName).Append('(');
 			bool needsComma = false;
 			foreach (UhtType type in function.ParameterProperties.Span)
 			{
@@ -2036,22 +2029,22 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Write _exec_ wrapper that checks for native method implementation
 			if (isNoRollback)
 			{
-				builder.Append($"V_DEFINE_EXEC_NOROLLBACK({classObj.Namespace.FullSourceName}{classObj.NativeFunctionCallName}, {function.SourceName})\r\n");
+				builder.Append($"V_DEFINE_EXEC_NOROLLBACK({classObj.SelfOrNativeInterface.FullyQualifiedSourceName}, {function.SourceName})\r\n");
 			}
 			else if (isCoroutine)
 			{
-				builder.Append($"V_DEFINE_EXEC_SUSPENDS({classObj.Namespace.FullSourceName}{classObj.NativeFunctionCallName}, {function.SourceName})\r\n");
+				builder.Append($"V_DEFINE_EXEC_SUSPENDS({classObj.SelfOrNativeInterface.FullyQualifiedSourceName}, {function.SourceName})\r\n");
 			}
 			else
 			{
-				builder.Append($"V_DEFINE_EXEC({classObj.Namespace.FullSourceName}{classObj.NativeFunctionCallName}, {function.SourceName})\r\n");
+				builder.Append($"V_DEFINE_EXEC({classObj.SelfOrNativeInterface.FullyQualifiedSourceName}, {function.SourceName})\r\n");
 			}
 
 			builder.Append("{\r\n");
 			builder.Append($"\tV_CALL_IMPL_NO_PRED({function.SourceName});\r\n");
 			builder.Append("}\r\n");
 
-			builder.Append($"V_DEFINE_IMPL_NO_PRED({classObj.Namespace.FullSourceName}{classObj.NativeFunctionCallName}, {function.SourceName})\r\n");
+			builder.Append($"V_DEFINE_IMPL_NO_PRED({classObj.SelfOrNativeInterface.FullyQualifiedSourceName}, {function.SourceName})\r\n");
 			builder.Append("{\r\n");
 			// The bodies must differ based on the VM
 			builder.Append("#if WITH_VERSE_VM\r\n");
@@ -2098,7 +2091,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// V_NATIVE_BEGIN
 			{
 				builder.Append("\tV_NATIVE_BEGIN(");
-				builder.Append(classObj.NativeFunctionCallName);
+				builder.Append(classObj.SelfOrNativeInterface.SourceName);
 				builder.Append(", ");
 				builder.Append(isAlwaysOpen ? "true" : "false");
 				builder.Append(", V_COMMA_SEPARATED(");
@@ -2470,8 +2463,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder
 					.Append("\telse if (auto I = (")
-					.Append(function.FunctionFlags.HasAnyFlags(EFunctionFlags.Const) ? "const I" : "I")
-					.Append(classObj.SourceName[1..])
+					.Append(function.FunctionFlags.HasAnyFlags(EFunctionFlags.Const) ? "const " : "")
+					.Append(classObj.NativeInterfaceClass.SourceName)
 					.Append("*)(O->GetNativeInterfaceAddress(")
 					.Append(classObj.SourceName)
 					.Append("::StaticClass())))\r\n");
@@ -2827,7 +2820,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								.Append("\t\t{ .NameUTF8 = UTF8TEXT(")
 								.AppendUTF8LiteralString(function.EngineName)
 								.Append("), .Pointer = &")
-								.AppendClassSourceNameOrInterfaceName(classObj)
+								.Append(classObj.SelfOrNativeInterface.FullyQualifiedSourceName)
 								.Append($"::exec{function.EngineName} }},\r\n");
 						}
 
@@ -2843,7 +2836,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 										.Append("\t\t{ UTF8TEXT(")
 										.AppendUTF8LiteralString(function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default))
 										.Append("), &")
-										.AppendClassSourceNameOrInterfaceName(classObj)
+										.Append(classObj.SelfOrNativeInterface.FullyQualifiedSourceName)
 										.Append($"::_exec_{function.SourceName}___ }},\r\n");
 								}
 							}
@@ -2871,7 +2864,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 									.Append("\t\t{ ")
 									.AppendUTF8LiteralString(function.GetVerseScopeAndName(UhtVerseNameMode.Default))
 									.Append(", &")
-									.AppendClassSourceNameOrInterfaceName(classObj)
+									.Append(classObj.SelfOrNativeInterface.FullyQualifiedSourceName)
 									.Append($"::_exec_{function.SourceName}___ }},\r\n");
 							}
 						}
@@ -2940,7 +2933,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 
 				builder.Append("\tstatic constexpr FCppClassTypeInfoStatic StaticCppClassTypeInfo = {\r\n");
-				builder.Append($"\t\tTCppClassTypeTraits<{classObj.Namespace.FullSourceName}{classObj.NativeFunctionCallName}>::IsAbstract,\r\n");
+				builder.Append($"\t\tTCppClassTypeTraits<{classObj.SelfOrNativeInterface.FullyQualifiedSourceName}>::IsAbstract,\r\n");
 				builder.Append("\t};\r\n");
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))

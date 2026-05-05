@@ -528,18 +528,6 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override UhtClass? EngineClass => IsVerseField ? Session.UVerseClass : Session.UClass;
 
-		private string? _nativeFunctionCallName;
-
-		/// <summary>
-		/// The name used to scope native function calls into this type e.g. UClassName or IInterfaceName
-		/// </summary>
-		public string NativeFunctionCallName => _nativeFunctionCallName ??= ClassType switch
-		{
-			UhtClassType.Class or UhtClassType.NativeInterface or UhtClassType.VModule => SourceName,
-			UhtClassType.Interface => $"I{SourceName[1..]}",
-			var unknown => throw new UhtIceException($"NativeFunctionCallName: Unknown class type {unknown}"),
-		};
-
 		///<inheritdoc/>
 		[JsonIgnore]
 		public override bool Deprecated => ClassFlags.HasAnyFlags(EClassFlags.Deprecated);

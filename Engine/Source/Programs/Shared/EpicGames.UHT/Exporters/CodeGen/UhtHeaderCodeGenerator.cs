@@ -228,7 +228,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append(' ');
 			if (!isDeclaration && outerClass != null)
 			{
-				builder.AppendClassSourceNameOrInterfaceName(outerClass).Append("::");
+				builder.Append(outerClass.SelfOrNativeInterface.FullyQualifiedSourceName).Append("::");
 			}
 
 			if (alternateFunctionName != null)
@@ -732,7 +732,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (classObj != null)
 			{
-				builder.AppendClassSourceNameOrInterfaceName(classObj).Append(classNameSuffix).Append("::");
+				builder.Append(classObj.SelfOrNativeInterface.FullyQualifiedSourceName).Append(classNameSuffix).Append("::");
 			}
 			builder.Append(function.SourceName).Append("(V_EXEC_CONTEXT_PARAM");
 			foreach (UhtType type in function.ParameterProperties.Span)
