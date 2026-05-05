@@ -943,6 +943,7 @@ void FMetaHumanCharacterEditorToolkit::OnEnvironmentChanged()
 	}
 
 	OnLightRotationChanged(CharacterViewportSettings.LightRotation);
+	OnBackgroundColorChanged(CharacterViewportSettings.BackgroundColor);
 }
 
 void FMetaHumanCharacterEditorToolkit::OnLightRotationChanged(float InRotation)
