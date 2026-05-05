@@ -1396,7 +1396,8 @@ float4 BasicEyeAdaptation_Mobile()
 	float LogLumSum = LogLuminanceWeightBuffer[0];
 	float WeightSum = LogLuminanceWeightBuffer[1];
 
-	float LogLumAve = WeightSum == 0.0f ? 1.0f : (LogLumSum / WeightSum);
+	// When no tile contributed weight, fall back to 0 (the bottom of the histogram range) so the next frame can recover by brightening the scene.
+	float LogLumAve = LogLumSum / max(WeightSum, 0.0000000001f);
 	// Correct for [0,1] scaling
 	LogLumAve = (LogLumAve - EyeAdaptation_HistogramBias) / EyeAdaptation_HistogramScale;
 

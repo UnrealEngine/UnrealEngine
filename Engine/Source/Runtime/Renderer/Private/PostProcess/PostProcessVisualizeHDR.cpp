@@ -70,7 +70,8 @@ FScreenPassTexture AddVisualizeHDRPass(FRDGBuilder& GraphBuilder, const FViewInf
 {
 	check(Inputs.SceneColor.IsValid());
 	check(Inputs.SceneColorBeforeTonemap.IsValid());
-	checkf(Inputs.HistogramTexture || Inputs.HistogramBuffer, TEXT("VisualizeHDR requires either HistogramTexture (desktop) or HistogramBuffer (mobile)."));
+	// HistogramTexture (desktop) and HistogramBuffer (mobile) may both be null when auto exposure is disabled
+	// we substitute dummy resources in that case, so the overlay still renders, just with an empty histogram.
 	checkf(!(Inputs.HistogramTexture && Inputs.HistogramBuffer), TEXT("VisualizeHDR cannot have both HistogramTexture and HistogramBuffer set."));
 	check(Inputs.EyeAdaptationBuffer);
 	check(Inputs.EyeAdaptationParameters);
