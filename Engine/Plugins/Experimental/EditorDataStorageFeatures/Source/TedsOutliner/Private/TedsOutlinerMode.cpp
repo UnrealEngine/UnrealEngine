@@ -6,12 +6,10 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
-#include "FolderTreeItem.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TedsTypedElementBridgeInterface.h"
 #include "FolderTreeItem.h"
-#include "DragAndDrop/TedsDragDropOp.h"
 #include "DragAndDrop/TedsDragDropOp.h"
 #include "DragAndDrop/TedsDragDropOpUtility.h"
 #include "DragAndDrop/DropOperationInput.h"
@@ -26,6 +24,7 @@
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "LevelEditorViewport.h"
 #include "SceneOutlinerFilters.h"
+#include "TedsOutlinerHelpers.h"
 #include "TedsOutlinerModeSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsOutlinerMode)
@@ -50,42 +49,6 @@ namespace UE::Editor::Outliner
 				OutRows.Add(TedsItem.GetRowHandle());
 			});
 			return true;
-		}
-		
-		static bool ResolveDropTargetRow(const ISceneOutlinerTreeItem& DropTarget, const FTedsOutlinerImpl* TedsOutlinerImpl, const FFolder::FRootObject& OutlinerRootObject, RowHandle& OutTargetRow)
-		{
-			if (const FTedsOutlinerTreeItem* TedsItem = DropTarget.CastTo<FTedsOutlinerTreeItem>())
-			{
-				OutTargetRow = TedsItem->GetRowHandle();
-				return true;
-			}
-
-			// SSceneOutlinerTreeView generates an empty FFolderTreeItem when the user drops on empty tree geometry. 
-			// Make the TargetRow the World RowHandle for Drag and Drop operations to interpret as a World Root drop.
-			OutTargetRow = InvalidRowHandle;
-			if (const FFolderTreeItem* FolderItem = DropTarget.CastTo<FFolderTreeItem>())
-			{
-				const FFolder& Folder = FolderItem->GetFolder();
-				if (Folder.IsNone() && Folder.GetRootObject() == OutlinerRootObject)
-				{
-					if (ICoreProvider* Storage = TedsOutlinerImpl->GetStorage())
-					{
-						if (const ICompatibilityProvider* StorageCompatibility = TedsOutlinerImpl->GetStorageCompatibility())
-						{
-							if (const FTypedElementWorldColumn* WorldColumn = Storage->GetColumn<FTypedElementWorldColumn>(TedsOutlinerImpl->GetOutlinerRowHandle()))
-							{
-								if (UWorld* World = WorldColumn->World.Get())
-								{
-									OutTargetRow = StorageCompatibility->FindRowWithCompatibleObject(World);
-								}
-							}
-						}
-					}
-					
-					return true;
-				}
-			}
-			return false;
 		}
 	} // namespace Private
 FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
@@ -364,34 +327,35 @@ FSceneOutlinerDragValidationInfo FTedsOutlinerMode::ValidateDrop(const ISceneOut
 			FRowHandleArray DraggedRowHandles;
 			if (Private::GetDropRowsFromPayload(DraggedRowHandles, Payload) && !DraggedRowHandles.IsEmpty())
 			{
-				RowHandle TargetRow = InvalidRowHandle;
-				if (Private::ResolveDropTargetRow(DropTarget, TedsOutlinerImpl.Get(), GetRootObject(), TargetRow))
- 
+				if (const ICompatibilityProvider* StorageCompatibility = TedsOutlinerImpl->GetStorageCompatibility())
 				{
-					FRowHandleArray InputRows;
-					if (DropSystem->CreateInputRows(InputRows, DraggedRowHandles.GetRows(), TargetRow, true))
+					if (RowHandle TargetRow = Helpers::GetRowHandleFromOutlinerItem(*Storage, *StorageCompatibility, TedsOutlinerImpl->GetOutlinerRowHandle(), DropTarget); TargetRow != InvalidRowHandle)
 					{
-						bool bResult = DropSystem->Test(InputRows.GetRows()) == InputRows.Num();
-
-						FText Description;
-						for (RowHandle InputRow : InputRows.GetRows())
+						FRowHandleArray InputRows;
+						if (DropSystem->CreateInputRows(InputRows, DraggedRowHandles.GetRows(), TargetRow, true))
 						{
-							// Find an error text when we failed and a success text if we succeeded.
-							if (bResult != Storage->HasColumns<Operations::FTestResultTag>(InputRow))
+							bool bResult = DropSystem->Test(InputRows.GetRows()) == InputRows.Num();
+
+							FText Description;
+							for (RowHandle InputRow : InputRows.GetRows())
 							{
-								continue;
+								// Find an error text when we failed and a success text if we succeeded.
+								if (bResult != Storage->HasColumns<Operations::FTestResultTag>(InputRow))
+								{
+									continue;
+								}
+
+								Description = Operations::Utilities::GetDescription(*Storage, InputRow);
+								if (!Description.IsEmpty())
+								{
+									break;
+								}
 							}
-		
-							Description = Operations::Utilities::GetDescription(*Storage, InputRow);
-							if (!Description.IsEmpty())
-							{
-								break;
-							}
+
+							DropSystem->RemoveInputRows(InputRows.GetRows());
+
+							return { bResult ? ESceneOutlinerDropCompatibility::CompatibleGeneric : ESceneOutlinerDropCompatibility::IncompatibleGeneric, MoveTemp(Description) };
 						}
-
-						DropSystem->RemoveInputRows(InputRows.GetRows());
-
-						return { bResult ? ESceneOutlinerDropCompatibility::CompatibleGeneric : ESceneOutlinerDropCompatibility::IncompatibleGeneric, MoveTemp(Description) };
 					}
 				}
 			}
@@ -415,21 +379,23 @@ void FTedsOutlinerMode::OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneO
 			FRowHandleArray DraggedRowHandles;
 			if (Private::GetDropRowsFromPayload(DraggedRowHandles, Payload) && !DraggedRowHandles.IsEmpty())
 			{
-				RowHandle TargetRow = InvalidRowHandle;
-				if (Private::ResolveDropTargetRow(DropTarget, TedsOutlinerImpl.Get(), GetRootObject(), TargetRow))
+				if (const ICompatibilityProvider* StorageCompatibility = TedsOutlinerImpl->GetStorageCompatibility())
 				{
-					FRowHandleArray InputRows;
-					if (DropSystem->CreateInputRows(InputRows, DraggedRowHandles.GetRows(), TargetRow, true))
+					if (RowHandle TargetRow = Helpers::GetRowHandleFromOutlinerItem(*Storage, *StorageCompatibility, TedsOutlinerImpl->GetOutlinerRowHandle(), DropTarget); TargetRow != InvalidRowHandle)
 					{
-						ON_SCOPE_EXIT{ DropSystem->RemoveInputRows(InputRows.GetRows()); };
+						FRowHandleArray InputRows;
+						if (DropSystem->CreateInputRows(InputRows, DraggedRowHandles.GetRows(), TargetRow, true))
 						{
-							FScopedTransaction Transaction(LOCTEXT("Transaction_Drop", "Drop on Outliner."));
-							if (DropSystem->Apply(InputRows.GetRows()) != InputRows.Num())
+							ON_SCOPE_EXIT{ DropSystem->RemoveInputRows(InputRows.GetRows()); };
 							{
-								FWidgetDropHandler::ShowErrorNotifications(*Storage, InputRows.GetRows());
+								FScopedTransaction Transaction(LOCTEXT("Transaction_Drop", "Drop on Outliner."));
+								if (DropSystem->Apply(InputRows.GetRows()) != InputRows.Num())
+								{
+									FWidgetDropHandler::ShowErrorNotifications(*Storage, InputRows.GetRows());
+								}
 							}
+							FWidgetDropHandler::ShowErrorNotifications(*Storage, InputRows.GetRows());
 						}
-						FWidgetDropHandler::ShowErrorNotifications(*Storage, InputRows.GetRows());
 					}
 				}
 			}
