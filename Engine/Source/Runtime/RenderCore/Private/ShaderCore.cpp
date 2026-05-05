@@ -506,6 +506,12 @@ public:
 
 	const FString& GetPlatformIncludeDirectory(EShaderPlatform ShaderPlatform) const
 	{
+		if (ShaderPlatform == EShaderPlatform::SP_InvalidPlatform)
+		{
+			static const FString Empty;
+			return Empty;
+		}
+
 		check(ShaderPlatform < EShaderPlatform::SP_NumPlatforms);
 		checkf(bInitialized, TEXT("GShaderHashCache::Initialize needs to be called before GShaderHashCache::GetPlatformIncludeDirectory."));
 
@@ -2497,6 +2503,11 @@ bool ReplaceVirtualFilePathForShaderPlatform(FString& InOutVirtualFilePath, ESha
 
 bool ReplaceVirtualFilePathForShaderAutogen(FString& InOutVirtualFilePath, EShaderPlatform ShaderPlatform, const FName* InShaderPlatformName)
 {
+	if (ShaderPlatform == EShaderPlatform::SP_InvalidPlatform)
+	{
+		return false;
+	}
+
 	const FStringView ShaderAutogenStem = TEXTVIEW("/Engine/Generated/ShaderAutogen/");
 
 	// Tweak the autogen path
@@ -2822,7 +2833,11 @@ bool LoadCachedShaderSourceFile(const TCHAR* InVirtualFilePath, EShaderPlatform 
 		SCOPE_SECONDS_COUNTER(ShaderFileLoadingTime);
 
 		FString VirtualFilePath(InVirtualFilePath);
-		FixupShaderFilePath(VirtualFilePath, ShaderPlatform, ShaderPlatformName);
+
+		if (ShaderPlatform != EShaderPlatform::SP_InvalidPlatform)
+		{
+			FixupShaderFilePath(VirtualFilePath, ShaderPlatform, ShaderPlatformName);
+		}
 
 		GShaderFileCache.FindOrTryProduceAndApply(VirtualFilePath,
 			[&VirtualFilePath, OutCompileErrors](FShaderFileCacheEntry& CachedFile)
@@ -3483,6 +3498,67 @@ const FSHAHash& GetShaderFilesHash(const TArray<FString>& VirtualFilePaths, ESha
 		INC_FLOAT_STAT_BY(STAT_ShaderCompiling_HashingShaderFiles, (float)HashTime);
 		return NewHash;
 	}
+}
+
+namespace PlatformInvariantShaderFileHash
+{
+	// Shader source files are treated as immutable after startup (matches GShaderHashCache), so
+	// no invalidation path is provided.
+	static FRWLock                 GCacheLock;
+	static TMap<FString, FSHAHash> GCache;
+} // namespace PlatformInvariantShaderFileHash
+
+FSHAHash GetShaderFileHashPlatformInvariant(const TCHAR* VirtualFilePath)
+{
+	using namespace PlatformInvariantShaderFileHash;
+
+	{
+		FRWScopeLock ReadLock(GCacheLock, SLT_ReadOnly);
+		if (const FSHAHash* Cached = GCache.Find(VirtualFilePath))
+		{
+			return *Cached;
+		}
+	}
+
+	FRWScopeLock WriteLock(GCacheLock, SLT_Write);
+
+	// Another thread may have populated the entry while we waited for the write lock.
+	if (const FSHAHash* Cached = GCache.Find(VirtualFilePath))
+	{
+		return *Cached;
+	}
+
+	// Walk the include closure with SP_InvalidPlatform so platform-aware helpers short-circuit.
+	TArray<FString> AllFiles;
+	AllFiles.Add(VirtualFilePath);
+
+	FShaderSharedStringPtr EntryContents;
+	if (LoadCachedShaderSourceFile(VirtualFilePath, EShaderPlatform::SP_InvalidPlatform, &EntryContents, nullptr)
+		&& EntryContents.IsValid())
+	{
+		InternalGetShaderIncludes(VirtualFilePath, VirtualFilePath, *EntryContents, AllFiles,
+			EShaderPlatform::SP_InvalidPlatform, /*DepthLimit=*/100, /*AddToIncludeFile=*/false,
+			/*ShaderPlatformName=*/nullptr, /*OutDependencies=*/nullptr);
+	}
+
+	FSHA1 HashState;
+	for (const FString& FilePath : AllFiles)
+	{
+		FShaderSharedStringPtr FileContents;
+		if (LoadCachedShaderSourceFile(*FilePath, EShaderPlatform::SP_InvalidPlatform, &FileContents, nullptr)
+			&& FileContents.IsValid())
+		{
+			const FString& Source = *FileContents;
+			HashState.UpdateWithString(*Source, Source.Len());
+		}
+	}
+	HashState.Final();
+
+	FSHAHash Result;
+	HashState.GetHash(Result.Hash);
+
+	GCache.Emplace(VirtualFilePath, Result);
+	return Result;
 }
 
 void PrimeShaderFileHashCache(TArrayView<const FString> VirtualFilePaths, EShaderPlatform ShaderPlatform)

@@ -1590,6 +1590,14 @@ extern RENDERCORE_API const FSHAHash* TryGetShaderFileHash(const TCHAR* VirtualF
 extern RENDERCORE_API const class FSHAHash& GetShaderFilesHash(const TArray<FString>& VirtualFilePaths, EShaderPlatform ShaderPlatform);
 
 /**
+ * Platform-invariant content hash of a shader virtual path plus its transitive #include closure.
+ * Skips platform path substitution, autogen mapping, and the platform-based ignore filter that
+ * GetShaderFileHash applies. Use when the caller has no meaningful target shader platform, e.g.
+ * when hashing a .ush template used for string substitution rather than direct compilation.
+ */
+extern RENDERCORE_API FSHAHash GetShaderFileHashPlatformInvariant(const TCHAR* VirtualFilePath);
+
+/**
  * Primes the shader file hash cache for a batch of virtual file paths, acquiring each lock only
  * once for the entire batch rather than once per file. Prefer this over repeated TryGetShaderFileHash
  * calls when pre-warming the cache for a known set of files.
