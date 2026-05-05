@@ -78,6 +78,7 @@ namespace UE::MovieScene
 			FComponentTypeID Transition;
 			FComponentTypeID SkipPoseWeight;
 			FComponentTypeID LayerWeight;
+			FComponentTypeID PreBakeRootMotion;
 		} Tags;
 
 	private:
