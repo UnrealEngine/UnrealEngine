@@ -526,7 +526,7 @@ static bool IsPreshaderCandidate(const MIR::FValue* Value)
 // PreshaderOut is additive with Preshader (it does not clear it): every PreshaderOut is also a
 // Preshader since it is evaluated on the CPU-side preshader. Called for uniform uses of a non-uniform
 // value, i.e. on the fringe of the uniform subgraph.
-static void MarkPreshaderOut(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Value)
+static void MarkPreshaderOut(FMaterialIRPreshader* Preshader, MIR::FValue* Value)
 {
 	if (!IsPreshaderCandidate(Value) || Value->HasFlags(MIR::EValueFlags::PreshaderOut))
 	{
@@ -540,7 +540,7 @@ static void MarkPreshaderOut(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Va
 	// the need to generate extra move opcodes, to save CPU perf.
 	if (Value->Analysis_PreshaderOffset)
 	{
-		if (MIR::FValue* Alias = Analyzer.Preshader->ValueInfos[Value->Analysis_PreshaderOffset].Alias)
+		if (MIR::FValue* Alias = Preshader->ValueInfos[Value->Analysis_PreshaderOffset].Alias)
 		{
 			Alias->SetFlags(MIR::EValueFlags::PreshaderOut);
 		}
@@ -554,7 +554,7 @@ static void MarkPreshaderOut(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Va
 		// All other preshader compatible child expressions should already have been processed.
 		MIR::FComposite* Composite = Value->As<MIR::FComposite>();
 		check(Composite);
-		Analyzer.Preshader->EmitComposite(Composite);
+		Preshader->EmitComposite(Composite);
 	}
 }
 
@@ -569,7 +569,7 @@ static void MarkPreshaderOut(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Va
 // order of components, but this optimization also applies if the components are reordered.  We want to apply this
 // optimization here, to simplify downstream logic, which may involve multiple passes over the tree.  We can also
 // accept constants as any of the parameters, as swizzling in a constant is also free.
-static bool ApplyTrivialTailSwizzle(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Value)
+static bool ApplyTrivialTailSwizzle(FMaterialIRPreshader* Preshader, MIR::FValue* Value)
 {
 	if (Value->HasFlags(MIR::EValueFlags::TrivialTailSwizzle))
 	{
@@ -612,7 +612,7 @@ static bool ApplyTrivialTailSwizzle(FMaterialIRValueAnalyzer& Analyzer, MIR::FVa
 	// Push GPU materialization onto the source so this composite degenerates to a free swizzle.
 	if (SourceAlias)
 	{
-		MarkPreshaderOut(Analyzer, SourceAlias);
+		MarkPreshaderOut(Preshader, SourceAlias);
 	}
 
 	// Tag the composite so downstream codegen knows to emit it as a swizzle on its source rather than a real value.
@@ -620,8 +620,7 @@ static bool ApplyTrivialTailSwizzle(FMaterialIRValueAnalyzer& Analyzer, MIR::FVa
 	return true;
 }
 
-// Handles logic that involves analyzing Uses of the given value.
-static void AnalyzeUses(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Value)
+static void AnalyzeForPreshader(FMaterialIRPreshader* Preshader, MIR::FValue* Value) 
 {
 	MIR::FSubscript* ValueAsSubscript = Value->As<MIR::FSubscript>();
 	for (MIR::FValue* Use : Value->GetUses())
@@ -631,29 +630,37 @@ static void AnalyzeUses(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Value)
 			continue;
 		}
 
-		// Flow the graph properties upward from the value's uses into this value (OR-union).
-		Value->GraphProperties |= Use->GraphProperties;
-
 		// Updated used component mask of uniform values.  Can't be done in UniformParameter_Analyze, because it needs
 		// access to the parent Value to fetch its subscript index.
 		if (MIR::FPrimitiveUniform* UseAsPrimitiveUniform = Use->As<MIR::FPrimitiveUniform>())
 		{
-			UseAsPrimitiveUniform->Analysis_ComponentMask |= 
+			UseAsPrimitiveUniform->Analysis_ComponentMask |=
 				Use->Type.IsScalar() ? 1 << 0
 				: ValueAsSubscript   ? 1 << FMath::Clamp(ValueAsSubscript->Index, 0, 3)
 				: 0xf;
 		}
-		
+
 		// If this value is not Uniform, each of its uniform uses is on the fringe of the uniform subgraph
-		// and must be materialized for the GPU as PreshaderOut. Do this only the trivial tail swizzle
-		// optimization didn't apply.
-		if (!Value->HasFlags(MIR::EValueFlags::Uniform) && !ApplyTrivialTailSwizzle(Analyzer, Use))
+		// and must be materialized for the GPU as PreshaderOut. Skip if the trivial tail swizzle
+		// optimization applied.
+		if (!Value->HasFlags(MIR::EValueFlags::Uniform) && IsPreshaderCandidate(Use))
 		{
-			MarkPreshaderOut(Analyzer, Use);
+			if (!ApplyTrivialTailSwizzle(Preshader, Use))
+			{
+				MarkPreshaderOut(Preshader, Use);
+			}
 		}
 	}
-}
 
+	// Every preshader candidate (uniform non-constant value) is evaluated on the CPU-side preshader and
+	// receives the Preshader flag. Values on the fringe also get PreshaderOut additively (set earlier
+	// via MarkPreshaderOut). Pure constants are emitted as HLSL literals and need no preshader.
+	if (IsPreshaderCandidate(Value))
+	{
+		Value->SetFlags(MIR::EValueFlags::Preshader);
+		Preshader->EmitValue(Value);
+	}
+}
 
 //////////////////////////////////////////////////////////////////////////////////////////
 // FMaterialIRValueAnalyzer
@@ -672,7 +679,15 @@ void FMaterialIRValueAnalyzer::Setup(UMaterialInterface* InMaterialInterface, FM
 
 void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 {
-	AnalyzeUses(*this, Value);
+	// Flow graph properties upward from the value's uses into this value (OR-union) before the per-kind
+	// handlers run, so handlers that query Value->HasSubgraphProperties see the propagated state.
+	for (MIR::FValue* Use : Value->GetUses())
+	{
+		if (Use)
+		{
+			Value->GraphProperties |= Use->GraphProperties;
+		}
+	}
 
 	#define EXPAND_CASE(ValueType) \
 		case MIR::VK_##ValueType: \
@@ -701,14 +716,7 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 
 	#undef EXPAND_CASE
 
-	// Every preshader candidate (uniform non-constant value) is evaluated on the CPU-side preshader and
-	// receives the Preshader flag. Values on the fringe also get PreshaderOut additively (set earlier in
-	// AnalyzeUses via MarkPreshaderOut). Pure constants are emitted as HLSL literals and need no preshader.
-	if (IsPreshaderCandidate(Value))
-	{
-		Value->SetFlags(MIR::EValueFlags::Preshader);
-		Preshader->EmitValue(Value);
-	}
+	AnalyzeForPreshader(Preshader, Value);
 }
 
 void FMaterialIRValueAnalyzer::AnalyzeInStage(MIR::FValue* Value, MIR::EStage Stage)
