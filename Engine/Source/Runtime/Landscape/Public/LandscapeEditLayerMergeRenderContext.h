@@ -335,6 +335,9 @@ public:
 	};
 	void Render(TFunction<void(const FOnRenderBatchTargetGroupDoneParams& /*InParams*/, UE::Landscape::FRDGBuilderRecorder& /*RDGBuilderRecorder*/)> OnRenderBatchTargetGroupDone);
 
+	static constexpr uint8 ComponentLinearIdBitCount = 32;
+	static constexpr uint32 MaxComponentsPerBatch = static_cast<uint32>(1u << (ComponentLinearIdBitCount - 1)); 
+
 	inline FIntPoint GetMaxNeededResolution() const { return MaxNeededResolution; }
 	inline const TArray<FMergeRenderBatch>& GetRenderBatches() const { return RenderBatches; }
 	LANDSCAPE_API const FMergeRenderBatch* GetCurrentRenderBatch() const;
