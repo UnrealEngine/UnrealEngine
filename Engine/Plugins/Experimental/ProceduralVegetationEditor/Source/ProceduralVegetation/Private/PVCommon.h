@@ -16,6 +16,7 @@ namespace PV::Pins
 	const FName GrowerGrowthInputLabel = TEXT("Growth");
 	const FName GrowerAuxinInputLabel = TEXT("Auxin");
 	const FName GrowerDirectionalInputLabel = TEXT("Directional");
+	const FName GrowerParamsOutputLabel = TEXT("Params");
 	
 	const FName FoliageDistributorFoliageInputLabel = TEXT("Foliage");
 
