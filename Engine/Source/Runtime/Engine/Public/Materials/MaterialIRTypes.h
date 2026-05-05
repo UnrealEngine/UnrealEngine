@@ -31,6 +31,7 @@ enum class ETypeKind : uint8
 	TextureExternal,		// An external texture
 	VirtualTexture,			// A virtual texture object (UTexture - MCT_TextureVirtual).
 	RuntimeVirtualTexture,	// A runtime virtual texture object (URuntimeVirtualTexture).
+	SparseVolumeTexture,	// A sparse volume texture object (USparseVolumeTexture).
 	ParameterCollection,	// Material parameter collection object.
 	SubstrateData,			// Substrate-specific data structure.
 	VTPageTableResult,		// A virtual texture page table lookup result.
@@ -220,7 +221,10 @@ struct FType
 
 	// Returns the RuntimeVirtualTexture object type.
 	UE_API static FType MakeRuntimeVirtualTexture();
-	
+
+	// Returns the SparseVolumeTexture object type.
+	UE_API static FType MakeSparseVolumeTexture();
+
 	// Returns the SubstrateData object type.
 	UE_API static FType MakeSubstrateData();
 	
@@ -289,6 +293,9 @@ struct FType
 
 	// Returns whether this type is a RuntimeVirtualTexture object.
 	bool IsRuntimeVirtualTexture() const { return Kind == ETypeKind::RuntimeVirtualTexture; }
+
+	// Returns whether this type is a SparseVolumeTexture object.
+	bool IsSparseVolumeTexture() const { return Kind == ETypeKind::SparseVolumeTexture; }
 
 	// Returns whether this type is a SubstrateData object.
 	bool IsSubstrateData() const { return Kind == ETypeKind::SubstrateData; }

@@ -26,6 +26,7 @@ const TCHAR* TypeKindToString(ETypeKind Kind)
 		CASE(TextureExternal)
 		CASE(VirtualTexture)
 		CASE(RuntimeVirtualTexture)
+		CASE(SparseVolumeTexture)
 		CASE(ParameterCollection)
 		CASE(SubstrateData)
 		CASE(VTPageTableResult)
@@ -113,6 +114,7 @@ FType FType::FromMaterialValueType(EMaterialValueType Type)
 		case MCT_TextureCubeArray: return FType::MakeTextureCubeArray();
 		case MCT_VolumeTexture: return FType::MakeTexture3D();
 		case MCT_TextureExternal: return FType::MakeTextureExternal();
+		case MCT_SparseVolumeTexture: return FType::MakeSparseVolumeTexture();
 		case MCT_TextureMeshPaint: return FType::MakeVirtualTexture();
 		case MCT_ShadingModel: return FType::MakeIntScalar();
 		case MCT_StaticBool: return FType::MakeBoolScalar();
@@ -146,7 +148,7 @@ FType FType::FromMaterialParameterType(EMaterialParameterType Type)
 		case EMaterialParameterType::ParameterCollection: UE_MIR_TODO();
 		case EMaterialParameterType::Font: UE_MIR_TODO();
 		case EMaterialParameterType::RuntimeVirtualTexture: return FType::MakeRuntimeVirtualTexture();
-		case EMaterialParameterType::SparseVolumeTexture: UE_MIR_TODO();
+		case EMaterialParameterType::SparseVolumeTexture: return FType::MakeSparseVolumeTexture();
 		case EMaterialParameterType::StaticSwitch: return FType::MakeBoolScalar();
 		default: UE_MIR_UNREACHABLE();
 	}
@@ -248,6 +250,13 @@ FType FType::MakeRuntimeVirtualTexture()
 {
 	FType Type{};
 	Type.Kind = ETypeKind::RuntimeVirtualTexture;
+	return Type;
+}
+
+FType FType::MakeSparseVolumeTexture()
+{
+	FType Type{};
+	Type.Kind = ETypeKind::SparseVolumeTexture;
 	return Type;
 }
 

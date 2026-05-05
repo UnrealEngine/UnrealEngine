@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/MaterialIR.h"
+
+#include "Engine/Texture.h"
 #include "Materials/MaterialIRTypes.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Misc/LargeWorldRenderPosition.h"
-#include "Engine/Texture.h"
+#include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "VT/RuntimeVirtualTexture.h"
 
 #if WITH_EDITOR
@@ -27,6 +29,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_PrimitiveUniform: return TEXT("PrimitiveUniform");
 		case VK_TextureUniform: return TEXT("TextureUniform");
 		case VK_VirtualTextureUniform: return TEXT("VirtualTextureUniform");
+		case VK_SparseVolumeTextureUniform: return TEXT("SparseVolumeTextureUniform");
 		case VK_GetVertexInterpolator: return TEXT("GetVertexInterpolator");
 		case VK_Nop: return TEXT("Nop");
 		case VK_SideEffect: return TEXT("SideEffect");
@@ -107,6 +110,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_PrimitiveUniform: return sizeof(FPrimitiveUniform);
 		case VK_TextureUniform: return sizeof(FTextureUniform);
 		case VK_VirtualTextureUniform: return sizeof(FVirtualTextureUniform);
+		case VK_SparseVolumeTextureUniform: return sizeof(FSparseVolumeTextureUniform);
 		case VK_GetVertexInterpolator: return sizeof(FGetVertexInterpolator);
 		case VK_Nop: return sizeof(FNop);
 		case VK_SideEffect: return sizeof(FSideEffect);
@@ -600,6 +604,10 @@ UObject* FValue::GetTextureObject() const
 	{
 		return RVTextureObject->VirtualTexture;
 	}
+	if (const FSparseVolumeTextureUniform* SVTObject = As<FSparseVolumeTextureUniform>())
+	{
+		return SVTObject->SparseVolumeTexture;
+	}
 	if (const FSideEffect* SideEffect = As<FSideEffect>())
 	{
 		return SideEffect->PassthroughValue->GetTextureObject();
@@ -618,6 +626,10 @@ int32 FValue::GetUniformIndex() const
 		return Uniform->Analysis_UniformIndex;
 	}
 	if (const MIR::FVirtualTextureUniform* Uniform = As<MIR::FVirtualTextureUniform>())
+	{
+		return Uniform->Analysis_UniformIndex;
+	}
+	if (const MIR::FSparseVolumeTextureUniform* Uniform = As<MIR::FSparseVolumeTextureUniform>())
 	{
 		return Uniform->Analysis_UniformIndex;
 	}

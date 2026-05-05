@@ -2,9 +2,13 @@
 
 #if WITH_EDITOR
 
+#include "ColorManagement/ColorSpace.h"
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
+#include "Engine/SpecularProfile.h"
+#include "Engine/SubsurfaceProfile.h"
+#include "Engine/ToonProfile.h"
 #include "MaterialIRInternal.h"
 #include "MaterialDomain.h"
 #include "MaterialExpressionIO.h"
@@ -202,6 +206,8 @@
 #include "Materials/MaterialExpressionSkyLightEnvMapSample.h"
 #include "Materials/MaterialExpressionSmoothStep.h"
 #include "Materials/MaterialExpressionSobol.h"
+#include "Materials/MaterialExpressionSparseVolumeTextureObject.h"
+#include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
 #include "Materials/MaterialExpressionSpeedTree.h"
 #include "Materials/MaterialExpressionSphereMask.h"
 #include "Materials/MaterialExpressionSquareRoot.h"
@@ -271,12 +277,9 @@
 #include "RenderUtils.h"
 #include "Shader/Preshader2.h"
 #include "ShaderPlatformConfig.h"
-#include "TextureResource.h"
-#include "ColorManagement/ColorSpace.h"
+#include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "SubstrateTranslatorCommon.h"
-#include "Engine/SubsurfaceProfile.h"
-#include "Engine/SpecularProfile.h"
-#include "Engine/ToonProfile.h"
+#include "TextureResource.h"
 
 #include "PostProcess/PostProcessMaterialInputs.h"
 
@@ -2788,6 +2791,111 @@ void UMaterialExpressionRuntimeVirtualTextureOutput::Build(MIR::FEmitter& Em)
 			Out.RuntimeVirtualTextureOutputAttributeMask |= AttributeMask;
 		}
 	);
+}
+
+void UMaterialExpressionSparseVolumeTextureObject::Build(MIR::FEmitter& Em)
+{
+	if (!SparseVolumeTexture)
+	{
+		Em.Error(TEXT("No SparseVolumeTexture specified."));
+		return;
+	}
+	Em.Output(0, Em.SparseVolumeTextureUniform(SparseVolumeTexture->GetFName(), SparseVolumeTexture.Get(), SAMPLERTYPE_LinearColor));
+}
+
+void UMaterialExpressionSparseVolumeTextureObjectParameter::Build(MIR::FEmitter& Em)
+{
+	FMaterialParameterMetadata Metadata = GetMaterialExpressionParameterMetadata(Em, this);
+	UE_MIR_CHECKPOINT(Em);
+
+	if (!Metadata.Value.SparseVolumeTexture)
+	{
+		Em.Error(TEXT("No SparseVolumeTexture specified."));
+		return;
+	}
+	Em.Output(0, Em.SparseVolumeTextureUniform(GetParameterName(), Metadata.Value.SparseVolumeTexture, SAMPLERTYPE_LinearColor));
+}
+
+static void BuildSparseVolumeTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionSparseVolumeTextureSample* Expr, FValueRef SVTValue)
+{
+	FValueRef UVW = Em.TryInput(&Expr->Coordinates);
+	if (!UVW)
+	{
+		// Default to UVW normalized in local bounds.
+		const FValueRef WorldPos = EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(EPositionOrigin::Absolute));
+		const FValueRef LocalPos = EmitTransformVector(Em, WorldPos, MCB_World, MCB_Local, /*bIsPositionTransform=*/true, {}, {});
+		const FValueRef BoundsMin = Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("ObjectLocalBoundsMin") });
+		const FValueRef BoundsMax = Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("ObjectLocalBoundsMax") });
+		UVW = Em.Saturate(Em.Divide(Em.Subtract(LocalPos, BoundsMin), Em.Subtract(BoundsMax, BoundsMin)));
+	}
+
+	FValueRef MipValueRef;
+	if (Expr->MipValueMode == TMVM_MipLevel || Expr->MipValueMode == TMVM_MipBias)
+	{
+		MipValueRef = Em.CheckIsScalar(Em.InputDefaultInt(&Expr->MipValue, Expr->ConstMipValue));
+	}
+
+	for (MIR::ESVTAttributeSet Channel : { MIR::ESVTAttributeSet::AttributesA, MIR::ESVTAttributeSet::AttributesB })
+	{
+		MIR::FTextureSampleAttributes Attrs;
+		Attrs.SamplerSourceMode = Expr->SamplerSource;
+		Attrs.SVTAttributeSet = Channel;
+
+		FValueRef Sample;
+		switch (Expr->MipValueMode)
+		{
+			case TMVM_None:
+				Sample = Em.TextureSample(SVTValue, UVW, false, Attrs);
+				break;
+			case TMVM_MipBias:
+				Sample = Em.TextureSampleBias(SVTValue, UVW, MipValueRef, false, Attrs);
+				break;
+			case TMVM_MipLevel:
+				Sample = Em.TextureSampleLevel(SVTValue, UVW, MipValueRef, false, Attrs);
+				break;
+			case TMVM_Derivative:
+			{
+				FValueRef DdX = Em.Cast(Em.Input(&Expr->CoordinatesDX), UVW->Type);
+				FValueRef DdY = Em.Cast(Em.Input(&Expr->CoordinatesDY), UVW->Type);
+				Sample = Em.TextureSampleGrad(SVTValue, UVW, DdX, DdY, false, Attrs);
+				break;
+			}
+			default:
+				UE_MIR_UNREACHABLE();
+		}
+		Em.Output((int32)Channel, Sample);
+	}
+}
+
+void UMaterialExpressionSparseVolumeTextureSample::Build(MIR::FEmitter& Em)
+{
+	FValueRef SVTValue = Em.TryInput(&TextureObject);
+	if (!SVTValue)
+	{
+		if (!SparseVolumeTexture)
+		{
+			Em.Error(TEXT("No SparseVolumeTexture specified."));
+			return;
+		}
+		SVTValue = Em.SparseVolumeTextureUniform(SparseVolumeTexture->GetFName(), SparseVolumeTexture.Get(), SAMPLERTYPE_LinearColor);
+	}
+
+	UE_MIR_CHECKPOINT(Em);
+	BuildSparseVolumeTextureSampleExpression(Em, this, SVTValue);
+}
+
+void UMaterialExpressionSparseVolumeTextureSampleParameter::Build(MIR::FEmitter& Em)
+{
+	FValueRef SVTValue = Em.TryInput(&TextureObject);
+	if (!SVTValue)
+	{
+		FMaterialParameterMetadata Metadata = GetMaterialExpressionParameterMetadata(Em, this);
+		UE_MIR_CHECKPOINT(Em);
+		SVTValue = Em.SparseVolumeTextureUniform(GetParameterName(), Metadata.Value.SparseVolumeTexture, SAMPLERTYPE_LinearColor);
+	}
+
+	UE_MIR_CHECKPOINT(Em);
+	BuildSparseVolumeTextureSampleExpression(Em, this, SVTValue);
 }
 
 void UMaterialExpressionRecordTextureStreamingInfo::Build(MIR::FEmitter& Em)

@@ -13,8 +13,8 @@
 #if WITH_EDITOR
 
 struct FMaterialExternalCodeDeclaration;
-
 class URuntimeVirtualTexture;
+class USparseVolumeTexture;
 
 namespace MIR
 {
@@ -71,6 +71,7 @@ enum EValueKind
 	VK_PrimitiveUniform,
 	VK_TextureUniform,
 	VK_VirtualTextureUniform,
+	VK_SparseVolumeTextureUniform,
 	VK_GetVertexInterpolator,
 
 	// Instructions
@@ -454,6 +455,28 @@ struct FVirtualTextureUniform : TValue<VK_VirtualTextureUniform>
 	int32 LayerIndex;
 
 	// Index of this parameter in the uniform expression set generated during analysis.
+	int16 Analysis_UniformIndex;
+};
+
+// It represents a sparse volume texture (SVT) uniform value.
+struct FSparseVolumeTextureUniform : TValue<VK_SparseVolumeTextureUniform>
+{
+	// A uniquely identifying name.
+	FScriptName Name;
+
+	// The sparse volume texture object.
+	// Note: USparseVolumeTexture does not extend UTexture.
+	USparseVolumeTexture* SparseVolumeTexture;
+
+	EMaterialSamplerType SamplerType : 16;
+
+	// Whether this parameter belongs to a layer, blend, or is global.
+	TEnumAsByte<EMaterialParameterAssociation> Association;
+
+	// Layer or blend index this parameter belongs to. INDEX_NONE for global parameters.
+	int32 LayerIndex;
+
+	// Index of this uniform in the uniform expression set generated during analysis.
 	int16 Analysis_UniformIndex;
 };
 
@@ -896,6 +919,14 @@ enum class ETextureReadMode
 // Returns the string representation of given mode.
 const TCHAR* LexToString(ETextureReadMode Mode);
 
+// Attribute set to sample from a sparse volume texture.
+enum class ESVTAttributeSet : int32
+{
+	AttributesA = 0,
+	AttributesB = 1,
+	Num = 2,
+};
+
 // This instruction performs texture read operaation (sample or gather).
 struct FTextureRead : TInstruction<VK_TextureRead, 6>
 {
@@ -926,8 +957,11 @@ struct FTextureRead : TInstruction<VK_TextureRead, 6>
 	// The sampler type to use for sampling.
 	EMaterialSamplerType SamplerType : 8;
 
-	// Used for VTs whether anisotropic filtering is used or not.
-	bool bUseAnisoSampler : 1;
+	// Attribute channel to fetch. Only meaningful when TextureUniform is FSparseVolumeTextureUniform.
+	ESVTAttributeSet SVTAttributeSet : 2;
+
+	// Whether anisotropic filtering is used or not. Used for Virtual Textures.
+	uint32 bUseAnisoSampler : 1;
 };
 
 // This instruction reads a virtual texture (VT) page table and is allocated alongside VT sampling instructions.

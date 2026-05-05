@@ -196,11 +196,14 @@ struct FTextureSampleAttributes
 	// See SamplerType field in FTextureUniform or FVirtualTextureUniform.
 	EMaterialSamplerType SamplerType { SAMPLERTYPE_MAX };
 
-	// Specifies whether to enable virtual texture sampling feedback. This is only used for pixel shaders. Enabled by default.
+	// Specifies whether to enable virtual texture sampling feedback. Enabled by default. Not used on vertex stage.
 	bool bEnableFeedback : 1 { true };
 
-	// True if adaptive VT sampling is used. Only used for virtual textures.
+	// True if adaptive runtime virtual texture sampling is used. Only used for virtual textures.
 	bool bIsAdaptive : 1 { false };
+
+	// Selects which SVT attribute channel to sample. Only read when the texture is an FSparseVolumeTextureUniform.
+	ESVTAttributeSet SVTAttributeSet { ESVTAttributeSet::Num };
 };
 
 //
@@ -605,6 +608,9 @@ public:
 	// - VTLayerIndex specifies VT stack layer index. If set to INDEX_NONE, it is assigned automatically from the uniform expression set.
 	// - VTPageTableIndex specifies the VT page table index.
 	UE_API FValueRef VirtualTextureUniform(FName Name, URuntimeVirtualTexture* VirtualTexture, int32 VTLayerIndex, int32 VTPageTableIndex);
+
+	// Emits a sparse volume texture uniform value.
+	UE_API FValueRef SparseVolumeTextureUniform(FName Name, USparseVolumeTexture* SparseVolumeTexture, EMaterialSamplerType SamplerType);
 
 	// Emits a preshader parameter value with given opcode.
 	UE_API FValueRef PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FValueRef SourceParameter, FPreshaderParameterPayload Payload = {});

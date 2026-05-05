@@ -4,6 +4,12 @@
 
 #if WITH_EDITOR
 
+#include "Engine/Font.h"
+#include "Engine/Texture.h"
+#include "Engine/Texture2D.h"
+#include "MaterialCachedData.h"
+#include "MaterialDomain.h"
+#include "MaterialShared.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialExpressionDBufferTexture.h"
 #include "Materials/MaterialExpressionUtils.h"
@@ -14,18 +20,12 @@
 #include "Materials/MaterialIRInternal.h"
 #include "Materials/MaterialInsights.h"
 #include "Materials/Material.h"
-#include "MaterialCachedData.h"
-#include "MaterialDomain.h"
-#include "MaterialShared.h"
 #include "ParameterCollection.h"
-#include "Engine/Font.h"
-#include "Engine/Texture.h"
-#include "Engine/Texture2D.h"
-#include "VT/RuntimeVirtualTexture.h"
-#include "UObject/Package.h"
-#include "Shader/Preshader2.h"
-
 #include "ShaderCompiler.h"
+#include "Shader/Preshader2.h"
+#include "SparseVolumeTexture/SparseVolumeTexture.h"
+#include "UObject/Package.h"
+#include "VT/RuntimeVirtualTexture.h"
 
 static void AnalysisError_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FAnalysisError* AnalysisError)
 {
@@ -62,6 +62,7 @@ static EMaterialTextureParameterType TextureMaterialValueTypeToParameterType(EMa
 		case MCT_TextureCubeArray: return EMaterialTextureParameterType::ArrayCube;
 		case MCT_VolumeTexture: return EMaterialTextureParameterType::Volume;
 		case MCT_TextureVirtual: return EMaterialTextureParameterType::Virtual;
+		case MCT_SparseVolumeTexture: return EMaterialTextureParameterType::SparseVolume;
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -348,6 +349,11 @@ static void VirtualTextureUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MI
 	VirtualTextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(VirtualTextureUniform->Name), VirtualTextureUniform->VirtualTexture, MCT_TextureVirtual, VirtualTextureUniform->VTLayerIndex, VirtualTextureUniform->Association, VirtualTextureUniform->LayerIndex);
 }
 
+static void SparseVolumeTextureUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FSparseVolumeTextureUniform* SVTUniform)
+{
+	SVTUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(SVTUniform->Name), SVTUniform->SparseVolumeTexture, MCT_SparseVolumeTexture, UINT8_MAX, SVTUniform->Association, SVTUniform->LayerIndex);
+}
+
 static void PreshaderParameter_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FPreshaderParameter* Parameter)
 {
 	FUniformExpressionSet& UniformExpressionSet = Analyzer.CompilationOutput->UniformExpressionSet;
@@ -508,6 +514,24 @@ static void TextureUniform_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MI
 	);
 }
 
+static void SparseVolumeTextureUniform_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MIR::FSparseVolumeTextureUniform* SVTUniform, MIR::EStage Stage)
+{
+	EShaderFrequency Frequency;
+	switch (Stage)
+	{
+		case MIR::EStage::Stage_Vertex:		Frequency = SF_Vertex;	break;
+		case MIR::EStage::Stage_Pixel:		Frequency = SF_Pixel;	break;
+		case MIR::EStage::Stage_Compute:	Frequency = SF_Compute;	break;
+		default:				checkNoEntry();		return;
+	}
+
+	Analyzer.CompilationOutput->UniformExpressionSet.AddTextureShaderFrequencyMask(
+		EMaterialTextureParameterType::SparseVolume,
+		SVTUniform->Analysis_UniformIndex,
+		static_cast<EShaderFrequencyMask>(1u << Frequency)
+	);
+}
+
 // Returns whether Value is a preshader candidate: uniform and non-constant. Pure constants are
 // emitted as HLSL literals directly and do not need preshader bytecode; non-uniform values are
 // evaluated per-invocation on the GPU and thus are not preshaders either.
@@ -518,7 +542,8 @@ static bool IsPreshaderCandidate(const MIR::FValue* Value)
 		&& Value->HasFlags(MIR::EValueFlags::Uniform)
 		&& !Value->IsConstant()
 		&& !Value->IsA(MIR::VK_TextureUniform)
-		&& !Value->IsA(MIR::VK_VirtualTextureUniform);
+		&& !Value->IsA(MIR::VK_VirtualTextureUniform)
+		&& !Value->IsA(MIR::VK_SparseVolumeTextureUniform);
 }
 
 // Marks the given value as PreshaderOut: it is a uniform value directly consumed by at least one
@@ -704,6 +729,7 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 		EXPAND_CASE(PrimitiveUniform);
 		EXPAND_CASE(TextureUniform);
 		EXPAND_CASE(VirtualTextureUniform);
+		EXPAND_CASE(SparseVolumeTextureUniform);
 		EXPAND_CASE(Branch);
 		EXPAND_CASE(PreshaderParameter);
 		EXPAND_CASE(SetMaterialOutput);
@@ -732,10 +758,11 @@ void FMaterialIRValueAnalyzer::AnalyzeInStage(MIR::FValue* Value, MIR::EStage St
 	switch (Value->Kind)
 	{
 		EXPAND_CASE(Extern);
-		EXPAND_CASE(VTPageTableRead);
 		EXPAND_CASE(PartialDerivative);
 		EXPAND_CASE(Call);
 		EXPAND_CASE(TextureUniform);
+		EXPAND_CASE(VTPageTableRead);
+		EXPAND_CASE(SparseVolumeTextureUniform);
 		default: break;
 	}
 
