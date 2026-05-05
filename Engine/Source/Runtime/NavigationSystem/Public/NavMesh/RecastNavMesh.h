@@ -835,7 +835,16 @@ class ARecastNavMesh : public ANavigationData
 	uint32 bIsWorldPartitioned : 1;
 
 	/** Experimental: if set, navlinks will be automatically generated.
-	 * @see FNavLinkGenerationJumpConfig */ 
+	 * @see FNavLinkGenerationJumpConfig
+	 *
+	 * Limitation with DynamicModifiersOnly runtime generation:
+	 * Navlink positions and landing zones are computed correctly during the initial full build.
+	 * However, during subsequent modifier updates, trajectory collision filtering only has access
+	 * to ground-surface geometry. Solid obstacles above the floor (walls, ceilings) are not
+	 * retained in the tile cache and will not block link trajectories, potentially producing
+	 * links that pass through walls or under ceilings.
+	 * Use Dynamic generation if full navlink trajectory collision fidelity is required.
+	 * @see ERuntimeGenerationType::DynamicModifiersOnly */
 	UPROPERTY(EditAnywhere, Category=Generation, config)
 	uint32 bGenerateNavLinks : 1;
 	

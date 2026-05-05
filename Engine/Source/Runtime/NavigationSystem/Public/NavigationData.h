@@ -524,7 +524,17 @@ enum class ERuntimeGenerationType : uint8
 {
 	// No runtime generation, fully static navigation data
 	Static,				
-	// Supports only navigation modifiers updates
+	// Supports only navigation modifier updates (area cost/flag changes).
+	// Geometry is not re-gathered at runtime; tile cache layers from the initial build are reused.
+	//
+	// Limitation with automatic navlink generation (bGenerateNavLinks):
+	// During modifier updates, only ground-surface geometry is available for link trajectory
+	// collision checks. Solid obstacles above the floor — walls, ceilings, raised platforms —
+	// are not retained in the tile cache and cannot block link trajectories. This means links
+	// may be generated through walls or under ceilings that should prevent them.
+	// Navlink positions and landing zones remain geometrically correct (they are computed once
+	// during the full build and replayed on modifier updates).
+	// Use Dynamic generation if full navlink trajectory collision fidelity is required.
 	DynamicModifiersOnly,	
 	// Fully dynamic, supports geometry changes along with navigation modifiers
 	Dynamic,

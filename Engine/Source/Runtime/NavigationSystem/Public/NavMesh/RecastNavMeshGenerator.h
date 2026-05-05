@@ -486,6 +486,18 @@ protected:
 	/** Builds navigation links */
 	dtStatus BuildTileCacheLinks(FNavMeshBuildContext& BuildContext, struct dtTileCacheAlloc* alloc, const dtTileCacheLayer& layer,
 		const struct dtTileCacheContourSet& lcset, const float DefaultSnapHeight, TInlineGeneratedNavLinkArray& OutGeneratedLinks) const;
+
+	/** Reconstructs minimal SolidHF and CompactHF from a decompressed tile cache layer.
+	 *  Used by the modifier-only update path (e.g. DynamicModifiersOnly) to provide
+	 *  the heightfield data required for nav link probe sampling without a full geometry rebuild.
+	 *  Allocations use rcAlloc and must be released via FreeFakeHeightfields().
+	 *  @return true if both heightfields were successfully built.
+	 *  If it returns false, calling FreeFakeHeightfields is unnecessary. */
+	bool BuildFakeHeightfields(FNavMeshBuildContext& BuildContext, const struct dtTileCacheLayer& Layer);
+
+	/** Frees SolidHF and CompactHF previously built by BuildFakeHeightfields.
+	 *  Nulls both pointers after freeing. */
+	void FreeFakeHeightfields();
 	
 	NAVIGATIONSYSTEM_API virtual void ApplyVoxelFilter(struct rcHeightfield* SolidHF, FVector::FReal WalkableRadius);
 
@@ -608,6 +620,7 @@ protected:
 
 	rcHeightfield* SolidHF;
 	rcCompactHeightfield* CompactHF;
+	rcSpan* FakeSpanStorage;  ///< Flat span array owned by BuildFakeHeightfields; freed by FreeFakeHeightfields()
 
 	FRecastNavMeshTileGenerationDebug TileDebugSettings;
 

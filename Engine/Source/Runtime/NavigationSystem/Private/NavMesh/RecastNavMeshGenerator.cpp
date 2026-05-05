@@ -30,6 +30,7 @@
 #include "Detour/DetourNavMeshBuilder.h"
 #include "Detour/DetourNavLinkBuilder.h"
 #include "DetourTileCache/DetourTileCacheBuilder.h"
+#include "Recast/RecastAlloc.h"
 #include "NavMesh/RecastHelpers.h"
 #include "NavAreas/NavArea_LowHeight.h"
 #include "AI/NavigationSystemHelpers.h"
@@ -1777,12 +1778,22 @@ FRecastTileGenerator::FRecastTileGenerator(FRecastNavMeshGenerator& ParentGenera
 
 	SolidHF = nullptr;
 	CompactHF = nullptr;
+	FakeSpanStorage = nullptr;
 }
 
 FRecastTileGenerator::~FRecastTileGenerator()
 {
-	rcFreeHeightField(SolidHF);
-	rcFreeCompactHeightfield(CompactHF);
+	if (FakeSpanStorage)
+	{
+		// Fake HFs built by BuildFakeHeightfields — free via dedicated path
+		// to avoid rcFreeHeightField trying to free our FMemory arrays.
+		FreeFakeHeightfields();
+	}
+	else
+	{
+		rcFreeHeightField(SolidHF);
+		rcFreeCompactHeightfield(CompactHF);
+	}
 
 	GenNavDataTimeSlicedGenerationContext.Reset();
 	GenNavDataTimeSlicedAllocator.Reset();
@@ -1849,7 +1860,7 @@ void FRecastTileGenerator::Setup(const FRecastNavMeshGenerator& ParentGenerator,
 	}
 
 	// We have to regenerate layers data in case geometry is changed or tile cache is missing
-	bRegenerateCompressedLayers = (bGeometryChanged || TileConfig.bGenerateLinks || CompressedLayers.Num() == 0);
+	bRegenerateCompressedLayers = (bGeometryChanged || CompressedLayers.Num() == 0);
 	
 	// Gather geometry for tile if it's inside navigable bounds
 	// DirtyLayers might not be initialized if InclusionBounds are empty
@@ -4141,6 +4152,145 @@ dtStatus FRecastTileGenerator::BuildTileCacheLinks(FNavMeshBuildContext& BuildCo
 	return DT_SUCCESS;
 }
 
+bool FRecastTileGenerator::BuildFakeHeightfields(FNavMeshBuildContext& BuildContext, const dtTileCacheLayer& Layer)
+{
+	check(!SolidHF && !CompactHF && !FakeSpanStorage);
+
+	const int LayerW   = (int)Layer.header->width;
+	const int LayerH   = (int)Layer.header->height;
+	const int NumCells = LayerW * LayerH;
+
+	// Count walkable cells to size span allocations.
+	int WalkableCount = 0;
+	for (int i = 0; i < NumCells; ++i)
+	{
+		if (Layer.areas[i] != DT_TILECACHE_NULL_AREA)
+		{
+			++WalkableCount;
+		}
+	}
+
+	if (WalkableCount == 0)
+	{
+		// No walkable cells — no links possible. Not an error; SolidHF/CompactHF remain null
+		// and link generation will be skipped gracefully by the caller.
+		return true;
+	}
+
+	// Build fake rcHeightfield (SolidHF) for checkHeightfieldCollision.
+	// One solid span per walkable cell: smin=0, smax=layer height.
+	// FakeSpanStorage is tracked as a dedicated member and freed by FreeFakeHeightfields().
+	SolidHF = rcAllocHeightfield();
+	if (!SolidHF)
+	{
+		BuildContext.log(RC_LOG_ERROR, "BuildFakeHeightfields: Out of memory 'SolidHF'.");
+		return false;
+	}
+	SolidHF->width  = LayerW;
+	SolidHF->height = LayerH;
+	SolidHF->cs = TileConfig.cs;
+	SolidHF->ch = TileConfig.ch;
+	rcVcopy(SolidHF->bmin, Layer.header->bmin);
+	rcVcopy(SolidHF->bmax, Layer.header->bmax);
+	SolidHF->spans = (rcSpan**)rcAlloc(sizeof(rcSpan*) * NumCells, RC_ALLOC_TEMP);
+	if (!SolidHF->spans)
+	{
+		BuildContext.log(RC_LOG_ERROR, "BuildFakeHeightfields: Out of memory 'SolidHF->spans'.");
+		FreeFakeHeightfields();
+		return false;
+	}
+	memset(SolidHF->spans, 0, sizeof(rcSpan*) * NumCells);
+
+	FakeSpanStorage = (rcSpan*)rcAlloc(sizeof(rcSpan) * WalkableCount, RC_ALLOC_TEMP);
+	if (!FakeSpanStorage)
+	{
+		BuildContext.log(RC_LOG_ERROR, "BuildFakeHeightfields: Out of memory 'FakeSpanStorage'.");
+		FreeFakeHeightfields();
+		return false;
+	}
+	memset(FakeSpanStorage, 0, sizeof(rcSpan) * WalkableCount);
+
+	// Build fake rcCompactHeightfield (CompactHF) for getCompactHeightfieldHeight.
+	// One span per walkable cell; span.y is height relative to layer bmin[1].
+	CompactHF = rcAllocCompactHeightfield();
+	if (!CompactHF)
+	{
+		BuildContext.log(RC_LOG_ERROR, "BuildFakeHeightfields: Out of memory 'CompactHF'.");
+		FreeFakeHeightfields();
+		return false;
+	}
+	CompactHF->width     = LayerW;
+	CompactHF->height    = LayerH;
+	CompactHF->spanCount = WalkableCount;
+	CompactHF->cs = TileConfig.cs;
+	CompactHF->ch = TileConfig.ch;
+	rcVcopy(CompactHF->bmin, Layer.header->bmin);
+	rcVcopy(CompactHF->bmax, Layer.header->bmax);
+	CompactHF->cells = (rcCompactCell*)rcAlloc(sizeof(rcCompactCell) * NumCells, RC_ALLOC_TEMP);
+	CompactHF->spans = (rcCompactSpan*)rcAlloc(sizeof(rcCompactSpan) * WalkableCount, RC_ALLOC_TEMP);
+	CompactHF->areas = (unsigned char*)rcAlloc(sizeof(unsigned char) * WalkableCount, RC_ALLOC_TEMP);
+	if (!CompactHF->cells || !CompactHF->spans || !CompactHF->areas)
+	{
+		BuildContext.log(RC_LOG_ERROR, "BuildFakeHeightfields: Out of memory 'CompactHF' arrays.");
+		FreeFakeHeightfields();
+		return false;
+	}
+	memset(CompactHF->cells, 0, sizeof(rcCompactCell) * NumCells);
+	memset(CompactHF->spans, 0, sizeof(rcCompactSpan) * WalkableCount);
+	memset(CompactHF->areas, RC_NULL_AREA, sizeof(unsigned char) * WalkableCount);
+
+	// Fill both HFs in a single pass over the layer.
+	int SpanIdx = 0;
+	for (int i = 0; i < NumCells; ++i)
+	{
+		if (Layer.areas[i] != DT_TILECACHE_NULL_AREA)
+		{
+			rcSpan& S          = FakeSpanStorage[SpanIdx];
+			S.data.smin        = 0;
+			S.data.smax        = FMath::Max<rcSpanUInt>(Layer.heights[i], 1); // ensure smin != smax
+			S.data.area        = Layer.areas[i];
+			S.next             = nullptr;
+			SolidHF->spans[i]  = &S;
+
+			CompactHF->cells[i].index = (unsigned int)SpanIdx;
+			CompactHF->cells[i].count = 1;
+			CompactHF->spans[SpanIdx].y = Layer.heights[i];
+			CompactHF->areas[SpanIdx]   = Layer.areas[i];
+
+			++SpanIdx;
+		}
+	}
+
+	return true;
+}
+
+void FRecastTileGenerator::FreeFakeHeightfields()
+{
+	// Free all rcAlloc arrays before calling rc*Free so those functions
+	// only need to release the struct itself (also allocated via rcAlloc).
+	if (SolidHF)
+	{
+		rcFree(SolidHF->spans);
+		SolidHF->spans = nullptr;
+		rcFreeHeightField(SolidHF);
+		SolidHF = nullptr;
+	}
+	rcFree(FakeSpanStorage);
+	FakeSpanStorage = nullptr;
+
+	if (CompactHF)
+	{
+		rcFree(CompactHF->cells);
+		rcFree(CompactHF->spans);
+		rcFree(CompactHF->areas);
+		CompactHF->cells = nullptr;
+		CompactHF->spans = nullptr;
+		CompactHF->areas = nullptr;
+		rcFreeCompactHeightfield(CompactHF);
+		CompactHF = nullptr;
+	}
+}
+
 bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& BuildContext, FTileCacheCompressor& TileCompressor,
 	FTileCacheAllocator& GenNavAllocator, FTileGenerationContext& GenerationContext, const dtLinkBuilderData& InLinkBuilderData, int32 LayerIdx)
 {
@@ -4345,6 +4495,23 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastBuildLinks);
 
+		// When SolidHF/CompactHF are null (modifier-only update path, e.g. DynamicModifiersOnly
+		// mode), reconstruct minimal heightfields from the tile cache layer for link probe sampling.
+		// BuildFakeHeightfields returns:
+		//   true  — HFs built successfully (SolidHF/CompactHF set), OR layer has no walkable cells
+		//           (SolidHF/CompactHF remain null, link generation skipped gracefully below).
+		//   false — allocation failure (already logged inside); abort this layer to avoid
+		//           producing a tile without its previously-existing navlinks.
+		const bool bBuiltFakeHFs = (!SolidHF && !CompactHF)
+			? BuildFakeHeightfields(BuildContext, *GenerationContext.Layer)
+			: false;
+
+		if (!SolidHF && !CompactHF && !bBuiltFakeHFs)
+		{
+			// BuildFakeHeightfields returned false — allocation failure.
+			return false;
+		}
+
 		if (SolidHF && CompactHF)
 		{
 			status = BuildTileCacheLinks(BuildContext, &GenNavAllocator, *GenerationContext.Layer, *GenerationContext.ContourSet, DefaultSnapHeight, GeneratedLinks);
@@ -4352,8 +4519,15 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 			if (dtStatusFailed(status))
 			{
 				BuildContext.log(RC_LOG_ERROR, "GenerateNavigationDataLayer: Failed to generate links (0x%08X).", status);
+				if (bBuiltFakeHFs) { FreeFakeHeightfields(); }
 				return false;
 			}
+		}
+
+		// Free fake heightfields if we built them; real HFs from GenerateCompressedLayers are left intact.
+		if (bBuiltFakeHFs)
+		{
+			FreeFakeHeightfields();
 		}
 	}
 

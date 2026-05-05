@@ -438,7 +438,7 @@ bool dtNavLinkBuilder::checkHeightfieldCollision(const dtReal x, const dtReal ym
 	const int ix = (int)dtFloor((x - orig[0])*m_invCs);
 	const int iz = (int)dtFloor((z - orig[2])*m_invCs);
 	
-	if (ix < 0 || iz < 0 || ix > w || iz > h)
+	if (ix < 0 || iz < 0 || ix >= w || iz >= h)
 	{
 		return false;
 	}
