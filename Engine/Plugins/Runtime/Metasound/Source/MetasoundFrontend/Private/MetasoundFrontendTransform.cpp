@@ -819,16 +819,27 @@ namespace Metasound
 			};
 			
 			const FMetasoundFrontendDocument& ParentDocument = ParentBuilder->GetConstDocumentChecked();
+			const FMetasoundFrontendDocument& DocumentToTransform = InOutBuilderToTransform.GetConstDocumentChecked();
 			for (const FMetasoundFrontendClassInput& ParentClassInput : ParentDocument.RootGraph.GetDefaultInterface().Inputs)
 			{
 				UMetaSoundFrontendMemberMetadata* MemberMetadata = nullptr;
 				// Member id is id in InOutBuilder, which may not be the same as the node id of the class input of ParentBuilder
 				FGuid MemberID;
-				const FMetasoundFrontendClassInput* GraphInput = InOutBuilderToTransform.FindGraphInput(ParentClassInput.Name);
-
-				if (GraphInput && GraphInput->TypeName == ParentClassInput.TypeName)
+				const FMetasoundFrontendClassInput* ExistingClassInput = InOutBuilderToTransform.FindGraphInput(ParentClassInput.Name);
+				if (!ExistingClassInput)
 				{
-					MemberID = GraphInput->NodeID;
+					// Try to search by id for the case of parent input rename
+					const TArray<FMetasoundFrontendClassInput>& PresetInputs = DocumentToTransform.RootGraph.GetDefaultInterface().Inputs;
+					ExistingClassInput = PresetInputs.FindByPredicate(
+						[&](const FMetasoundFrontendClassInput& PresetInput)
+					{
+						return PresetInput.NodeID == ParentClassInput.NodeID;
+					});
+				}
+
+				if (ExistingClassInput && ExistingClassInput->TypeName == ParentClassInput.TypeName)
+				{
+					MemberID = ExistingClassInput->NodeID;
 					// If the input vertex already exists in the parent graph,
 					// check if parent should be used or not from set of managed
 					// input names.
@@ -841,7 +852,7 @@ namespace Metasound
 					else
 					{
 						// Use existing defaults
-						MemberMetadata = InOutBuilderToTransform.FindMemberMetadata(GraphInput->NodeID);
+						MemberMetadata = InOutBuilderToTransform.FindMemberMetadata(ExistingClassInput->NodeID);
 					}
 				}
 				else
@@ -1035,7 +1046,6 @@ namespace Metasound
 			TArray<FMetasoundFrontendClassInput> ClassInputs;
 			check(ParentBuilder);
 
-			const FMetasoundFrontendGraphClass& ParentRootGraph = ParentBuilder->GetConstDocumentChecked().RootGraph;
 			const FMetasoundFrontendDocument& ParentDocument = ParentBuilder->GetConstDocumentChecked();
 			const FMetasoundFrontendDocument& DocumentToTransform = InDocumentToTransformBuilder.GetConstDocumentChecked();
 
@@ -1046,56 +1056,60 @@ namespace Metasound
 			for (const FMetasoundFrontendClassInput& ParentClassInput : ParentDocument.RootGraph.GetDefaultInterface().Inputs)
 			{
 				// Copy class input and reset defaults and id
-				const FName& NodeName = ParentClassInput.Name;
 				FMetasoundFrontendClassInput NewClassInput = ParentClassInput;
 				NewClassInput.VertexID = FDocumentIDGenerator::Get().CreateVertexID(DocumentToTransform);
 				NewClassInput.ResetDefaults(/*bInitializeDefaultPage=*/false);
 
-				if (const FMetasoundFrontendClassInput* ExistingClassInput = InDocumentToTransformBuilder.FindGraphInput(ParentClassInput.Name))
+				// Old assets may not have matching node ids between parent and preset inputs, so search by name first
+				const FMetasoundFrontendClassInput* ExistingClassInput = InDocumentToTransformBuilder.FindGraphInput(ParentClassInput.Name);
+				if (ExistingClassInput)
 				{
 					NewClassInput.NodeID = ExistingClassInput->NodeID;
 				}
-				
-				auto InheritDefaultsFromGraph = [&NewClassInput, &NodeName](const FMetaSoundFrontendDocumentBuilder& InBuilder)
+				else
 				{
-					if (const FMetasoundFrontendClassInput* GraphClassInput = InBuilder.FindGraphInput(NodeName))
+					// Try to search by id for the case of parent input rename
+					const TArray<FMetasoundFrontendClassInput>& PresetInputs = DocumentToTransform.RootGraph.GetDefaultInterface().Inputs;
+					ExistingClassInput = PresetInputs.FindByPredicate(
+						[&](const FMetasoundFrontendClassInput& PresetInput)
 					{
-						GraphClassInput->IterateDefaults([&NewClassInput](const FGuid& PageID, const FMetasoundFrontendLiteral& Literal)
-						{
-							NewClassInput.AddDefault(PageID) = Literal;
-						});
-					}
-					else
+						return PresetInput.NodeID == ParentClassInput.NodeID;
+					});
+				}
+				
+				auto InheritDefaultsFromInput = [&NewClassInput](const FMetasoundFrontendClassInput& InInput)
+				{
+					InInput.IterateDefaults([&NewClassInput](const FGuid& PageID, const FMetasoundFrontendLiteral& Literal)
 					{
-						NewClassInput.InitDefault();
-					}
+						NewClassInput.AddDefault(PageID) = Literal;
+					});
 				};
-
-				const FMetasoundFrontendClassInput* GraphInput = InDocumentToTransformBuilder.FindGraphInput(NodeName);
-				if (GraphInput && GraphInput->TypeName == ParentClassInput.TypeName)
+				
+				// Existing class input is invalid for copying defaults if the type has changed
+				if (ExistingClassInput && ExistingClassInput->TypeName == ParentClassInput.TypeName)
 				{
 					bool bInherited = false;
 					// If the input vertex already exists in the parent graph,
 					// check if parent should be used or not from set of managed
 					// input names.
-					if (const FPresetVertexMetadata* VertexMetadata = PresetTemplate->FindConstVertexMetadata<FPresetVertexMetadata>(GraphInput->NodeID))
+					if (const FPresetVertexMetadata* VertexMetadata = PresetTemplate->FindConstVertexMetadata<FPresetVertexMetadata>(ExistingClassInput->NodeID))
 					{
 						if (!VertexMetadata->bOverrideInheritedDefault)
 						{
-							InheritDefaultsFromGraph(*ParentBuilder);
+							InheritDefaultsFromInput(ParentClassInput);
 							bInherited = true;
 						}
 					}
 
-					// Use existing defaults
+					// Use existing defaults from preset
 					if (!bInherited)
 					{
-						InheritDefaultsFromGraph(InDocumentToTransformBuilder);
+						InheritDefaultsFromInput(*ExistingClassInput);
 					}
 				}
 				else
 				{
-					InheritDefaultsFromGraph(*ParentBuilder);
+					InheritDefaultsFromInput(ParentClassInput);
 				}
 
 				ClassInputs.Add(MoveTemp(NewClassInput));
