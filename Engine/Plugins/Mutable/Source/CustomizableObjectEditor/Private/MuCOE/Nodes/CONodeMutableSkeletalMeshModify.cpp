@@ -18,7 +18,7 @@ const FText SkeletalMeshModifySlotPinText = LOCTEXT("Slot", "Slot");
 
 FText UCONodeMutableSkeletalMeshModify::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("MutableSkeletalMeshModify_NodeTitle","Mutable Skeletal Mesh Modify");
+	return LOCTEXT("MutableSkeletalMeshModify_NodeTitle","Skeletal Mesh Modify");
 }
 
 

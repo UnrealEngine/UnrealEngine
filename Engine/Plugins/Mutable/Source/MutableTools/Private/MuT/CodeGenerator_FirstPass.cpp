@@ -27,6 +27,8 @@
 #include "MuT/NodeSurfaceSwitch.h"
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
+#include "MuT/NodeSkeletalMeshModify.h"
+#include "MuT/NodeSkeletalMeshMorph.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
@@ -206,6 +208,14 @@ namespace UE::Mutable::Private
 		else if (Root->GetType() == NodeSkeletalMeshObjectConvert::GetStaticType())
 		{
 			Generate_SkeletalMesObjectConvert(static_cast<const NodeSkeletalMeshObjectConvert*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshMorph::GetStaticType())
+		{
+			Generate_SkeletalMeshMorph(static_cast<const NodeSkeletalMeshMorph*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshModify::GetStaticType())
+		{
+			Generate_SkeletalMeshModify(static_cast<const NodeSkeletalMeshModify*>(Root));
 		}
 		else if (Root->GetType() == NodeSkeletalMeshConvert::GetStaticType())
 		{
@@ -908,6 +918,40 @@ namespace UE::Mutable::Private
 	void FirstPassGenerator::Generate_SkeletalMesObjectConvert(const NodeSkeletalMeshObjectConvert* Node)
 	{
 		Generate_Generic(Node->SkeletalMesh.get());
+	}
+
+
+	void FirstPassGenerator::Generate_SkeletalMeshMorph(const NodeSkeletalMeshMorph* InNode)
+	{
+		AddSkeletalMeshDataForNode(InNode);
+
+		ConditionContext.Push(nullptr, true);
+	
+		const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;
+		bIsSkeletalMeshEntryPoint = false;
+
+		Generate_Generic(InNode->Base.get());
+
+		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
+
+		ConditionContext.Pop();		
+	}
+
+	
+	void FirstPassGenerator::Generate_SkeletalMeshModify(const NodeSkeletalMeshModify* InNode)
+	{
+		AddSkeletalMeshDataForNode(InNode);
+
+		ConditionContext.Push(nullptr, true);
+	
+		const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;
+		bIsSkeletalMeshEntryPoint = false;
+
+		Generate_Generic(InNode->SkeletalMesh.get());
+
+		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
+
+		ConditionContext.Pop();	
 	}
 
 

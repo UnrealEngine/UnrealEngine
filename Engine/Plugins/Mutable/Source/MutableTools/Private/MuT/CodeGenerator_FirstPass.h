@@ -35,12 +35,14 @@
 
 namespace UE::Mutable::Private
 {
+	class NodeSkeletalMeshModify;
 	class NodeSkeletalMeshObjectConvert;
 	class NodeSkeletalMeshObjectSwitch;
 	class NodeSkeletalMeshTransform;
 	class FLayout;
-	struct FObjectState;
 	class NodeSkeletalMeshMerge;
+	class NodeSkeletalMeshMorph;
+	struct FObjectState;
 
 	/** */
 	struct FGeneratedLayout
@@ -157,7 +159,8 @@ namespace UE::Mutable::Private
 		void Generate_SkeletalMeshSwitch(const NodeSkeletalMeshSwitch*);
 		void Generate_SkeletalMeshVariation(const NodeSkeletalMeshVariation*);
 		void Generate_SkeletalMeshTransform(const NodeSkeletalMeshTransform*);
-
+		void Generate_SkeletalMeshMorph(const NodeSkeletalMeshMorph*);
+		void Generate_SkeletalMeshModify(const NodeSkeletalMeshModify*);
 		void Generate_LOD(const NodeLOD*);
 		void Generate_ObjectNew(const NodeObjectNew*);
 		void Generate_ObjectGroup(const NodeObjectGroup*);
