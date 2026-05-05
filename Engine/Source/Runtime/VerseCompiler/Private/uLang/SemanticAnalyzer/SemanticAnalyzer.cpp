@@ -8537,7 +8537,7 @@ private:
 
                 if (Function->GetOverriddenDefinition())
                 {
-                    ValidateDefinitionUseOrOverride(Function->GetBaseOverriddenDefinition(), FunctionDefinitionAst->GetMappedVstNode());
+                    ValidateDefinitionUseOrOverride(Function->GetBaseOverriddenDefinition(), FunctionDefinitionAst->GetMappedVstNode(), Function.Get());
                 }
 
                 if (bHasNativeAttribute)
@@ -11567,9 +11567,9 @@ private:
         return ResolveIdentifierToDefinition(Identifier, bIsExtensionField, ResolvedDefn._Definition, Move(Context), Move(Qualifier), ExprCtx, ExprArgs);
     }
 
-    void ValidateDefinitionUseOrOverride(const CDefinition& Definition, const Vst::Node* VstNode)
+    void ValidateDefinitionUseOrOverride(const CDefinition& Definition, const Vst::Node* VstNode, const CDefinition* OverridingDefinition = nullptr)
     {
-        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Definition, VstNode]
+        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Definition, VstNode, OverridingDefinition]
         {
             const CDefinition& DefinitionAccessibilityRoot = Definition.GetDefinitionAccessibilityRoot();
             const bool bIsDeprecated = DefinitionAccessibilityRoot.IsDeprecated();
@@ -11587,13 +11587,25 @@ private:
                         bAllowDeprecated = bAllowDeprecated || UsingDefinitionAccessibilityRoot.IsDeprecated();
                     }
                 }
+                // When validating an override, the overriding definition shares its accessibility root
+                // with the base definition, so the loop above skips it. Check it explicitly here.
+                if (OverridingDefinition)
+                {
+                    bAllowDeprecated = bAllowDeprecated || OverridingDefinition->IsDeprecated();
+                }
 
                 if (bIsDeprecated && !bAllowDeprecated)
                 {
-                    AppendGlitch(
-                        VstNode,
-                        EDiagnostic::WarnSemantic_UseOfDeprecatedDefinition,
-                        CUTF8String("'%s' is deprecated", GetQualifiedNameString(Definition).AsCString()));
+                    const CClass* DeprecatedClass = _Program->_deprecated_attribute.Get();
+                    TOptional<CUTF8String> DeprecatedMessage = DeprecatedClass
+                        ? DefinitionAccessibilityRoot.GetAttributes().GetAttributeTextValue(DeprecatedClass, *_Program)
+                        : TOptional<CUTF8String>{};
+                    CUTF8String WarningText = (DeprecatedMessage.IsSet() && !DeprecatedMessage.GetValue().IsEmpty())
+                        ? CUTF8String("'%s' is deprecated: %s",
+                            GetQualifiedNameString(Definition).AsCString(),
+                            DeprecatedMessage.GetValue().AsCString())
+                        : CUTF8String("'%s' is deprecated", GetQualifiedNameString(Definition).AsCString());
+                    AppendGlitch(VstNode, EDiagnostic::WarnSemantic_UseOfDeprecatedDefinition, Move(WarningText));
                 }
 
                 if (bIsExperimental)
@@ -19112,7 +19124,7 @@ private:
 
             if (DataDefinition.GetOverriddenDefinition())
             {
-                ValidateDefinitionUseOrOverride(DataDefinition.GetBaseOverriddenDefinition(), DataDefAst->GetMappedVstNode());
+                ValidateDefinitionUseOrOverride(DataDefinition.GetBaseOverriddenDefinition(), DataDefAst->GetMappedVstNode(), &DataDefinition);
 
                 if (DataDefinition.IsVar() && DataDefinition.SelfVarAccessLevel().IsSet())
                 {

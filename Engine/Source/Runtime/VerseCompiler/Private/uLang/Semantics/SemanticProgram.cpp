@@ -1035,20 +1035,6 @@ void CSemanticProgram::PopulateCoreAPI()
         availableMinUploadedAtFNVersion->SetHasInitializer();
     }
 
-    _deprecatedClass = CreateAttributeClass(VerseModuleBuiltInPart, "deprecated", _attributeClass, SAccessLevel::EKind::EpicInternal);
-    {
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeClass);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeStruct);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeData);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeFunction);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeEnum);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeEnumerator);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeInterface);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeAttribute);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeTypeDefinition);
-        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeModule);
-    }
-
     _experimentalClass = CreateAttributeClass(VerseModuleBuiltInPart, "experimental", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
         _experimentalClass->_Definition->AddAttributeClass(_attributeScopeClass);

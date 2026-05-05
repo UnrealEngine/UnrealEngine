@@ -376,7 +376,6 @@ public:
     CClass* _epicInternalClass{nullptr}; // <epic_internal> - member which can only be accessed in Epic code
     CClass* _localizes{nullptr};         // <localizes> - data definition or function that should resolve to a 'message' at runtime
     CClass* _ignore_unreachable{nullptr};// @ignore_unreachable - unreachable code that can be ignored
-    CClass* _deprecatedClass{nullptr};   // @deprecated - this definition is deprecated
     CClass* _experimentalClass{nullptr}; // @experimental - this definition is experimental
     CClass* _persistentClass{nullptr};   // <persistent> - specify a `module_scoped_var_weak_map_key`'s related value is persistent
     CClass* _persistableClass{nullptr};  // <persistable> - `struct` may be stored in a module-scoped `var` with `persistent` key
@@ -447,6 +446,8 @@ public:
     TCachedIntrinsicDefinition<CFunction> _cpp_name{ *this, "/Verse.org/Native/cpp_name" };
 
     TCachedIntrinsicDefinition<CClassDefinition> _doc_attribute{ *this, "/Verse.org/Native/doc_attribute" };
+
+    TCachedIntrinsicDefinition<CClassDefinition> _deprecated_attribute{ *this, "/Verse.org/Native/deprecated_attribute" };
 
     TCachedIntrinsicDefinition<CClassDefinition> _message_class{ *this, "/Verse.org/Verse/message" };
 
