@@ -38,6 +38,6 @@ namespace UE::Editor::DataStorage::QueryStack
 
 	void FRowFilterNode::ForceRefresh()
 	{
-		CachedParentRevisionID = UninitializedRevisionId;
+		CachedParentRevisionID = TNumericLimits<RevisionId>::Max();
 	}
 } // namespace UE::Editor::DataStorage::QueryStack

@@ -84,7 +84,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		Queries::TConstQueryFunction<bool> Filter;
 		FRowHandleArray Rows;
 		TSharedPtr<IRowNode> ParentRowNode;
-		RevisionId CachedParentRevisionID = UninitializedRevisionId;
+		RevisionId CachedParentRevisionID = TNumericLimits<RevisionId>::Max();
 		RevisionId Revision = UninitializedRevisionId;
 		ICoreProvider::EFilterOptions Options;
 	};
