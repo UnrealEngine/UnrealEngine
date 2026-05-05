@@ -2,6 +2,8 @@
 
 #include "SkeletalMeshModelingToolsCommands.h"
 
+#include "MeshGroupPaintTool.h"
+#include "ModelingToolsActions.h"
 #include "SkeletalMesh/SkeletonEditingTool.h"
 #include "SkeletalMesh/SkinWeightsPaintTool.h"
 
@@ -65,42 +67,66 @@ FSkeletalMeshModelingToolsActionCommands::FSkeletalMeshModelingToolsActionComman
 void FSkeletalMeshModelingToolsActionCommands::GetToolDefaultObjectList(TArray<UInteractiveTool*>& ToolCDOs)
 {}
 
+namespace UE::SkeletalMeshModelingTools
+{
+
+#define DEFINE_TOOL_ACTION_COMMANDS(CommandsClassName, ContextNameString, SettingsDialogString, ToolClassName ) \
+class CommandsClassName : public TInteractiveToolCommands<CommandsClassName> \
+{ \
+public: \
+	CommandsClassName() \
+		: TInteractiveToolCommands<CommandsClassName>(ContextNameString, NSLOCTEXT("Contexts", ContextNameString, SettingsDialogString), NAME_None, FAppStyle::GetAppStyleSetName()) {} \
+	virtual void GetToolDefaultObjectList(TArray<UInteractiveTool*>& ToolCDOs) override \
+	{ \
+		ToolCDOs.Add(GetMutableDefault<ToolClassName>()); \
+	} \
+};
+
+DEFINE_TOOL_ACTION_COMMANDS(FSkeletonEditingToolActionCommands,
+	"SkeletalMeshModelingToolsSkeletonEditing", "Skeletal Mesh Modeling Tools - Skeleton Editing Tool", USkeletonEditingTool);
+DEFINE_TOOL_ACTION_COMMANDS(FSkinWeightsPaintToolActionCommands,
+	"SkeletalMeshModelingToolsSkinWeightsPaintTool", "Skeletal Mesh Modeling Tools - Skin Weights Paint Tool", USkinWeightsPaintTool);
+DEFINE_TOOL_ACTION_COMMANDS(FMeshGroupPaintToolActionCommands,
+	"SkeletalMeshModelingToolsMeshGroupPaintTool", "Skeletal Mesh Modeling Tools - Group Paint Tool", UMeshGroupPaintTool);
+
+}
+
 void FSkeletalMeshModelingToolsActionCommands::RegisterAllToolActions()
 {
-	FSkeletonEditingToolActionCommands::Register();
-	FSkinWeightsPaintToolActionCommands::Register();
+	UE::SkeletalMeshModelingTools::FSkeletonEditingToolActionCommands::Register();
+	UE::SkeletalMeshModelingTools::FSkinWeightsPaintToolActionCommands::Register();
+	UE::SkeletalMeshModelingTools::FMeshGroupPaintToolActionCommands::Register();
 }
 
 void FSkeletalMeshModelingToolsActionCommands::UnregisterAllToolActions()
 {
-	FSkeletonEditingToolActionCommands::Unregister();
-	FSkinWeightsPaintToolActionCommands::Unregister();
+	UE::SkeletalMeshModelingTools::FSkeletonEditingToolActionCommands::Unregister();
+	UE::SkeletalMeshModelingTools::FSkinWeightsPaintToolActionCommands::Unregister();
+	UE::SkeletalMeshModelingTools::FMeshGroupPaintToolActionCommands::Unregister();
 }
 
 void FSkeletalMeshModelingToolsActionCommands::UpdateToolCommandBinding(UInteractiveTool* Tool, TSharedPtr<FUICommandList> UICommandList, bool bUnbind)
 {
-#define UPDATE_BINDING(CommandsType)  if (!bUnbind) CommandsType::Get().BindCommandsForCurrentTool(UICommandList, Tool); else CommandsType::Get().UnbindActiveCommands(UICommandList);
+#define UPDATE_BINDING(CommandsType) \
+	if (!bUnbind) { CommandsType::Get().BindCommandsForCurrentTool(UICommandList, Tool); } \
+	else { CommandsType::Get().UnbindActiveCommands(UICommandList); }
 
 	if (ExactCast<USkeletonEditingTool>(Tool) != nullptr)
 	{
-		UPDATE_BINDING(FSkeletonEditingToolActionCommands);
+		UPDATE_BINDING(UE::SkeletalMeshModelingTools::FSkeletonEditingToolActionCommands);
 	}
 
 	if (ExactCast<USkinWeightsPaintTool>(Tool) != nullptr)
 	{
-		UPDATE_BINDING(FSkinWeightsPaintToolActionCommands);
+		UPDATE_BINDING(UE::SkeletalMeshModelingTools::FSkinWeightsPaintToolActionCommands);
+	}
+	
+	if (ExactCast<UMeshGroupPaintTool>(Tool) != nullptr)
+	{
+		UPDATE_BINDING(UE::SkeletalMeshModelingTools::FMeshGroupPaintToolActionCommands);
 	}
 }
 
-#define DEFINE_TOOL_ACTION_COMMANDS(CommandsClassName, ContextNameString, SettingsDialogString, ToolClassName ) \
-CommandsClassName::CommandsClassName() : TInteractiveToolCommands<CommandsClassName>( \
-ContextNameString, NSLOCTEXT("Contexts", ContextNameString, SettingsDialogString), NAME_None, FAppStyle::GetAppStyleSetName()) {} \
-void CommandsClassName::GetToolDefaultObjectList(TArray<UInteractiveTool*>& ToolCDOs) \
-{\
-ToolCDOs.Add(GetMutableDefault<ToolClassName>()); \
-}
 
-DEFINE_TOOL_ACTION_COMMANDS(FSkeletonEditingToolActionCommands, "SkeletalMeshModelingToolsSkeletonEditing", "Skeletal Mesh Modeling Tools - Skeleton Editing Tool", USkeletonEditingTool);
-DEFINE_TOOL_ACTION_COMMANDS(FSkinWeightsPaintToolActionCommands, "SkeletalMeshModelingToolsSkinWeightsPaintTool", "Skeletal Mesh Modeling Tools - Skin Weights Paint Tool", USkinWeightsPaintTool);
 
 #undef LOCTEXT_NAMESPACE
