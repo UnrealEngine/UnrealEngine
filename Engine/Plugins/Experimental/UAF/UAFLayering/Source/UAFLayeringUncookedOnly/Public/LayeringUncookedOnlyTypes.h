@@ -9,14 +9,7 @@ class UAnimNextController;
 class UUAFLayer;
 class UUAFLayerStack;
 
-UENUM(BlueprintType)
-enum class EUAFLayerBlendMode : uint8
-{
-	Blend		UMETA(DisplayName= "Blend", ToolTip = "Behaves like a regular blend and will blend together based on layer weight. Weight 0 == Full Source Value, 1 == Full Layer Value"),
-	Additive	UMETA(DisplayName = "Additive", ToolTip = "The layer will get applied as a additive with the weight of the layer"),
-	CacheOnly	UMETA(DisplayName = "Cache Only", ToolTip = "The layer will not get applied at all, but will produce a cached output pose if bound"),
-	MAX			UMETA(Hidden)
-};
+
 
 UENUM(BlueprintType)
 enum class EUAFLayerState : uint8
@@ -28,9 +21,9 @@ enum class EUAFLayerState : uint8
 
 namespace UE::UAF::Layering
 {
-	struct FLayerCreationContext
+	struct FLayerTraitCreationContext
 	{
-		FLayerCreationContext(const FRigVMCompileSettings& InCompileSettings)
+		FLayerTraitCreationContext(const FRigVMCompileSettings& InCompileSettings)
 			: CompileSettings(InCompileSettings)
 		{
 			LayerInputs.SetNum(2);
@@ -56,5 +49,21 @@ namespace UE::UAF::Layering
 		// The location of the last created node
 		// Used to build a readable graph under the hood with correct node placement 
 		FVector2D LastNodeLocation = FVector2D::ZeroVector;
+	};
+	
+	struct FLayerAnimNodeCreationContext
+	{
+		FLayerAnimNodeCreationContext(const FRigVMCompileSettings& InCompileSettings)
+			: CompileSettings(InCompileSettings)
+		{
+		}
+		// The compile setting, can be used to report errors 
+		const FRigVMCompileSettings& CompileSettings;
+	
+		// The stack this layer creation takes place in 
+		TObjectPtr<UUAFLayerStack> LayerStack = nullptr;
+	
+		// The layer currently being generated 
+		TObjectPtr<UUAFLayer> Layer = nullptr;
 	};
 }

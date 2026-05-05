@@ -8,13 +8,11 @@
 #include "ISinglePropertyView.h"
 #include "UAFLayeringStyle.h"
 #include "UAFLayerStack.h"
-#include "UAF/BlendMask/UAFBlendMask.h"
-#include "UAF/BlendProfile/UAFBlendProfile.h"
+#include "AnimNodes/UAFLayerAnimNode.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
 #include "Layers/UAFLayer.h"
 #include "RigVMCore/RigVMStruct.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
-#include "TraitCore/Trait.h"
 #include "Traits/ApplyAdditivePerBoneTraitData.h"
 #include "Traits/ApplyAdditiveTraitData.h"
 #include "Traits/ApplyNamedSetTraitData.h"
@@ -28,7 +26,7 @@
 #define LOCTEXT_NAMESPACE "UAFDefaultBlendProvider"
 
 
-URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext)
+URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext)
 {
 	// In some cases we may have to create 2 trait stacks to allow for some of the more advanced features - mostly because currently we cannot inject tasks between child trait evals/updates 
 	// Case 1: Adding a named set to only evaluate what a layer needs, this needs to happen in between child trait evals (applies not to base but needs to apply to layer input) 
@@ -252,6 +250,26 @@ URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FL
 	return BlendTraitStackResult;
 }
 
+bool FUAFDefaultBlendProvider::CreateLayerBlendAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::Layering::FUAFDefaultLayerNodeDesc>& OutAnimNodeData)
+{
+	FUAFLayerProperties LayerProperties; 
+	LayerProperties.LayerEnabled = bLayerEnabled;
+	LayerProperties.DesiredLayerWeight = LayerWeight;
+	LayerProperties.BlendInTime = LayerBlendInTime;
+	LayerProperties.BlendOutTime = LayerBlendOutTime;
+	LayerProperties.BlendCurve = BlendCurve;
+	LayerProperties.BlendOption = BlendOption;
+	LayerProperties.BlendMask = BlendMask;
+	
+	UE::UAF::Layering::FUAFDefaultLayerNodeDesc BlendAnimNodeDataDefaults;
+	BlendAnimNodeDataDefaults.BlendMode = BlendMode;
+	BlendAnimNodeDataDefaults.LayerName = LayerCreationContext.Layer->GetLayerName();
+	BlendAnimNodeDataDefaults.LayerProperties = MoveTemp(LayerProperties);
+	
+	TInstancedStruct<UE::UAF::Layering::FUAFDefaultLayerNodeDesc> BlendAnimNodeData = TInstancedStruct<UE::UAF::Layering::FUAFDefaultLayerNodeDesc>::Make(BlendAnimNodeDataDefaults);
+	OutAnimNodeData = MoveTemp(BlendAnimNodeData);
+	return true;
+}
 
 TSharedRef<SWidget> FUAFDefaultBlendProvider::CreateLayerBlendWidget(UUAFLayer* InLayer)
 {

@@ -16,27 +16,10 @@ struct FLayerDataProviderTrait : FAdditiveTrait, IUpdate, IContinuousBlend, IHie
 
 	struct FInstanceData : FTrait::FInstanceData
 	{
-		// If the layer is currently enabled or not. 
-		bool bLayerEnabled = true;
-		
-		// The cached effective layer weight - the actual weight used when applying this layer based on the target weight and any active blends
-		float EffectiveLayerWeight = 1.0f;
-		
-		// The target weight of this layer. This is the desired weight to apply for this layer, however if the layer is currently blending in/out 
-		// this might not be the weight that gets applied - see EffectiveLayerWeight. 
-		float TargetLayerWeight = 1.0f;
-		
-		// The blend in time used when blending this layer in
-		float LayerBlendInTime = 0.0f;
-		
-		// The blend out time used when blending this layer out 
-		float LayerBlendOutTime = 0.0f;
+		Layering::FUAFLayerBlendData InstanceBlendData;
 		
 		// Trait handle to execute cache only parts of the graph
 		FTraitPtr CacheOnlyInput;
-		
-		// This updates the discrete blend when a layer blends in or out 
-		FAlphaBlend AlphaBlend;
 		
 		// Cached owning asset instance, used to resolve bindings
 		FAnimNextGraphInstance* OwningAssetInstance = nullptr;
@@ -62,10 +45,6 @@ struct FLayerDataProviderTrait : FAdditiveTrait, IUpdate, IContinuousBlend, IHie
 #endif
 	
 private:
-	void UpdateTargetLayerWeight(FInstanceData* InstanceData, const FUAFLayerProperties& LayerData) const;
-	void UpdateLayerBlendTimes(FInstanceData* InstanceData, const FUAFLayerProperties& LayerData) const;
-	void HandleLayerActivation(FInstanceData* InstanceData, const FUAFLayerProperties& LayerData) const;
-		
 #if UAF_TRACE_ENABLED
 	// Traces layer information for rewind debugger integration
 	void TraceLayer(FExecutionContext& Context, const TTraitBinding<IUpdate>& Binding) const;

@@ -25,7 +25,20 @@ namespace UE::UAF::Layering
 		// Excludes the base layer when indexing in the layer stack
 		Exclude
 	};
+
+	UENUM(BlueprintType)
+	enum class ELayerDataGenerationMode : uint8
+	{
+		// Only generates trait data, can only be used in a trait based context 
+		TraitOnly,
+		// Only generates anim node data, can only be used in a anim based context e.g. RunAnimNode rig unit
+		AnimNodeOnly,
+		// Generate trait and anim node data so it can be used in either context, but introduces restrictions on what content is supported
+		// e.g. cannot run a trait based anim graph in anim nodes 
+		TraitAndAnimNode
+	};
 }
+
 
 UCLASS()
 class UUAFLayerStack_EditorData : public UUAFAnimGraph_EditorData, public FEditorUndoClient
@@ -93,6 +106,9 @@ public:
 	// Creates a new layer with a default asset and blend provider and adds it on top of the stack
 	TObjectPtr<UUAFLayer> AddDefaultAssetBasedLayer(const FAssetData& InAsset);
 
+	bool ShouldCreateAnimNodeData() const;
+	bool ShouldCreateTraitData() const;
+	
 protected:
 	// Begin UUAFAnimGraph_EditorData interface
 	UE_API virtual void Initialize(bool bRecompileVM) override;
@@ -114,6 +130,9 @@ private:
 	
 	void OnLayerAdded(const TObjectPtr<UUAFLayer> NewLayer);
 	
+	void GenerateTraitBasedGraph(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext, TNotNull<UUAFLayerStack*> LayerStack);
+	void GenerateAnimNodeData(const FRigVMCompileSettings& InSettings, TNotNull<UUAFLayerStack*> LayerStack);
+	
 public:
 	UPROPERTY(Transient)
 	TWeakObjectPtr<URigVMGraph> CreatedGraph = nullptr;
@@ -122,6 +141,10 @@ public:
 	FLayerSelectionChangedDelegate OnLayerSelectionChanged;
 
 private:
+	// Which type of data this layer stack should create. 
+	UPROPERTY(EditAnywhere, Category = "LayerStack")
+	UE::UAF::Layering::ELayerDataGenerationMode GenerationMode = UE::UAF::Layering::ELayerDataGenerationMode::TraitOnly;
+	
 	UPROPERTY(Instanced, VisibleAnywhere, Category = "LayerStack")
 	TObjectPtr<UUAFBaseLayer> BaseLayer;
 

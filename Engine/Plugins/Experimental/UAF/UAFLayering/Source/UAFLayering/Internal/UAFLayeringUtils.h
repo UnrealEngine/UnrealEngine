@@ -1,0 +1,19 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UAFLayeringCommonTypes.h"
+
+namespace UE::UAF::Layering
+{
+	struct FUAFLayeringUtils
+	{
+		// Evaluates all bindable layer properties against the asset instance and updates the blend state accordingly.
+		// Handles blend curve/option changes, blend in/out time changes, target weight changes, and layer activation/deactivation.
+		static void UpdateLayerBlendData(FUAFLayerBlendData& InstanceData, const FUAFLayerProperties& LayerProperties, FUAFAssetInstance* AssetInstance);
+		
+		// Advances the alpha blend by delta time and caches the resulting effective layer weight.
+		static void UpdateLayerBlend(FUAFLayerBlendData& InstanceData, float DeltaTime);
+	};
+}

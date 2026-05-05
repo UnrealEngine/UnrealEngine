@@ -2,44 +2,12 @@
 
 #pragma once
 
-#include "AlphaBlend.h"
-#include "BindableValue/UAFBindableTypes.h"
-#include "Curves/CurveFloat.h"
+
+#include "UAFLayeringCommonTypes.h"
 #include "TraitCore/TraitBinding.h"
 #include "TraitCore/TraitSharedData.h"
-#include "UAF/BlendMask/UAFBlendMask.h"
 
 #include "LayerDataProviderTraitData.generated.h"
-
-class UCurveFloat;
-
-USTRUCT(BlueprintType)
-struct FUAFLayerProperties
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
-	FBindableBool LayerEnabled = true;
-	
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
-	FBindableFloat DesiredLayerWeight = 1.0f;
-	
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
-	FBindableFloat BlendInTime = 0.0f;
-	
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
-	FBindableFloat BlendOutTime = 0.0f;
-	
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
-	FBindableObject BlendMask = FBindableObject(UUAFBlendMask::StaticClass());
-	
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
-	FBindableObject BlendCurve = FBindableObject(UCurveFloat::StaticClass());
-	
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
-	FBindableEnum BlendOption = FBindableEnum(EAlphaBlendOption::Linear);
-};
 
 /** A trait that provides blend data based the outer layer stack */
 USTRUCT(meta = (DisplayName = "Layer Data Provider", ShowTooltip=true, Hidden))

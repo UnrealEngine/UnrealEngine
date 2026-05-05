@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "UAFLayerBlendProviderBase.h"
 #include "IStructureDataProvider.h"
+#include "UAFLayeringCommonTypes.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "Curves/CurveFloat.h"
 #include "StructUtils/InstancedStruct.h"
@@ -19,7 +20,7 @@ class URigVMPin;
 class UUAFBlendMask;
 class UUAFBlendProfile;
 class UUAFLayer;
-class FUAFDefaultLayerBlendStructureDataProvider;
+
 
 USTRUCT(DisplayName="Default Blend")
 struct FUAFDefaultBlendProvider : public FUAFLayerBlendProviderBase
@@ -28,7 +29,9 @@ struct FUAFDefaultBlendProvider : public FUAFLayerBlendProviderBase
 
 public:
 	// Begin FUAFLayerBlendProvider
-	virtual URigVMPin* CreateBlendGraphTrait(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext) override;
+	virtual URigVMPin* CreateBlendGraphTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext) override;
+	virtual bool CreateLayerBlendAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::Layering::FUAFDefaultLayerNodeDesc>& OutAnimNodeData) override;
+	
 	virtual TSharedRef<SWidget> CreateLayerBlendWidget(UUAFLayer* InLayer) override;
 	
 	// TODO: We can abstract this out to some layer override struct or to delegates we can pass into the widget 

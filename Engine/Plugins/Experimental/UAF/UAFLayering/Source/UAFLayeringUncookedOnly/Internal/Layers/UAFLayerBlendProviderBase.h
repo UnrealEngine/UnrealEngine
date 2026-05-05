@@ -5,8 +5,15 @@
 
 #include "CoreMinimal.h"
 #include "LayeringUncookedOnlyTypes.h"
+#include "UAFLayeringCommonTypes.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
 #include "Widgets/SNullWidget.h"
 #include "UAFLayerBlendProviderBase.generated.h"
+
+namespace UE::UAF::Layering
+{
+	struct FUAFDefaultLayerNodeDesc;
+}
 
 class URigVMPin;
 class UUAFLayer;
@@ -23,7 +30,10 @@ public:
 	
 	// Responsible for creating traits to represent this blend and link inputs to the relevant traits.
 	// @return The final output pin of this layer blend which can be linked as input by other layers or be linked to the result of the graph
-	virtual URigVMPin* CreateBlendGraphTrait(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext) { return nullptr; };
+	virtual URigVMPin* CreateBlendGraphTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext) { return nullptr; };
+	
+	// Creates the anim node data needed to represent the blend behavior for this layer 
+	virtual bool CreateLayerBlendAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::Layering::FUAFDefaultLayerNodeDesc>& OutAnimNodeData) { return false; }
 	
 	// Creates the widget to represent this blend in the layer stack editor 
 	virtual TSharedRef<SWidget> CreateLayerBlendWidget(UUAFLayer* OuterLayer) { return SNullWidget::NullWidget;} ;

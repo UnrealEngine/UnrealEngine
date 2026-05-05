@@ -6,6 +6,7 @@
 #include "UAFLayerContentProviderBase.h"
 #include "Factory/AnimNextFactoryParams.h"
 #include "UAF/UAFAssetData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
 
 #include "UAFLayerAssetProvider.generated.h"
 
@@ -30,7 +31,9 @@ public:
 	FUAFLayerAssetProvider& operator=(FUAFLayerAssetProvider&&) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
-	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext) override;
+	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext) override;
+	virtual bool CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::FUAFAnimNodeData>& OutAnimNodeData) override;
+	
 	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer) override;
 
 	void SetLayerAsset(const UObject* InNewAsset);
@@ -46,9 +49,15 @@ public:
 private:
 	void OnLayerAssetSelectionChanged(const FAssetData& InAssetData);
 	
+	// Takes the first referenced object of a FUAFGraphFactoryAsset and tries to convert it to the equivalent FUAFAnimNodeData
+	bool ConvertTraitAssetDataToAnimNodeData(const TInstancedStruct<FUAFGraphFactoryAsset>& InTraitAssetData, TInstancedStruct<UE::UAF::FUAFAnimNodeData>& OutAnimNodeData);
+	
 private:
 	UPROPERTY(EditAnywhere, Category = "Layer|Content")
 	TInstancedStruct<FUAFGraphFactoryAsset> AssetData; 
+	
+	UPROPERTY(EditAnywhere, Category = "Layer|Content")
+	TInstancedStruct<UE::UAF::FUAFAnimNodeData> AnimNodeAssetData;
 	
 	UPROPERTY()
 	TWeakObjectPtr<UUAFLayer> OuterLayer = nullptr;

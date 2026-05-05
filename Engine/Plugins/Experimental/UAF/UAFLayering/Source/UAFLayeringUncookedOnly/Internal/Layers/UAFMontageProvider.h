@@ -16,7 +16,7 @@ struct FUAFMontageProvider : public FUAFLayerContentProviderBase
 {
 	GENERATED_BODY()
 public:
-	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext) override;
+	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext) override;
 	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer) override;
 
 private:

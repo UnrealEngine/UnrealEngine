@@ -5,14 +5,16 @@ using UnrealBuildTool;
 public class UAFLayering : ModuleRules
 {
 	public UAFLayering(ReadOnlyTargetRules Target) : base(Target)
-	{
+	{	
+		bAllowUETypesInNamespaces = true;
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"Core",
-				"UAF"
+				"UAF",
+				"UAFAnimNode"
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);
@@ -27,8 +29,7 @@ public class UAFLayering : ModuleRules
 				"SlateCore",
 				"UAFAnimGraph",
 				"RigVM",
-				"TraceLog",
-				
+				"TraceLog", 
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);

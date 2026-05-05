@@ -25,7 +25,8 @@ public class UAFLayeringUncookedOnly : ModuleRules
 				"PropertyEditor",
 				"HierarchyTableRuntime",
 				"HierarchyTableAnimationRuntime",
-				"InputCore"
+				"InputCore",
+				"UAFAnimNode"
 				
 				// ... add other public dependencies that you statically link with here ...
 			}
@@ -41,7 +42,8 @@ public class UAFLayeringUncookedOnly : ModuleRules
 				"UnrealEd",
 				"EditorWidgets",
 				"EditorInteractiveToolsFramework",
-				"InteractiveToolsFramework",
+				"InteractiveToolsFramework", 
+				"UAFAnimNodeEditor",
 				// ... add private dependencies that you statically link with here ...	
 			}
 		);

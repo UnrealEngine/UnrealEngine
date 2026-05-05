@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Widgets/SNullWidget.h"
 #include "LayeringUncookedOnlyTypes.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+
 #include "UAFLayerContentProviderBase.generated.h"
 
 class URigVMPin;
@@ -21,7 +23,10 @@ public:
 
 	// Responsible for creating the traits to play the content of this layer 
 	// @return The output pin of this layers content trait stack which can be linked to the blend trait stack of this layer 
-	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext)  { return nullptr; };
+	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext)  { return nullptr; };
+	
+	// Creates the anim node description to represent the content of this layer 
+	virtual bool CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::FUAFAnimNodeData>& OutAnimNodeData) {return false; }
 	
 	// Responsible for creating the widget to represent this layers content in the layer stack editor 
 	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer) { return SNullWidget::NullWidget; };  

@@ -13,7 +13,7 @@
 
 #define LOCTEXT_NAMESPACE "UAFMontageProvider"
 
-URigVMPin* FUAFMontageProvider::CreateLayerContentTrait(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext)
+URigVMPin* FUAFMontageProvider::CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext)
 {
 	LayerCreationContext.LastNodeLocation += FVector2D(0.0f, 500.0f);
 	

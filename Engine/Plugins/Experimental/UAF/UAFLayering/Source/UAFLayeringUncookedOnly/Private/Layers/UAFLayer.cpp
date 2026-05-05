@@ -4,6 +4,7 @@
 #include "Layers/UAFLayer.h"
 
 #include "UAFLayerStack_EditorData.h"
+#include "AnimNodes/UAFLayerAnimNode.h"
 #include "Layers/UAFLayerDefaultBlendProvider.h"
 #include "Layers/UAFLayerAssetProvider.h"
 #include "Widgets/SLayer.h"
@@ -17,7 +18,7 @@ UUAFLayer::UUAFLayer()
 	SetLayerBlendProvider(TInstancedStruct<FUAFDefaultBlendProvider>::Make());
 }
 
-URigVMPin* UUAFLayer::CreateLayerGraphContentTraits(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext)
+URigVMPin* UUAFLayer::CreateLayerGraphContentTraits(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext)
 {
 	LayerCreationContext.Layer = this;
 	
@@ -44,6 +45,29 @@ URigVMPin* UUAFLayer::CreateLayerGraphContentTraits(UE::UAF::Layering::FLayerCre
 	}
 	
 	return ContentOutputPin;
+}
+
+bool UUAFLayer::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::FUAFAnimNodeData>& OutAnimNodeData)
+{
+	if (LayerContentProvider.IsValid())
+	{
+		return LayerContentProvider.GetMutable().CreateLayerContentAnimNodeDesc(LayerCreationContext, OutAnimNodeData);
+	}
+	
+	return false;
+}
+
+bool UUAFLayer::CreateLayerAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::Layering::FUAFDefaultLayerNodeDesc>& OutAnimNodeData)
+{
+	if (LayerBlendProvider.IsValid() && LayerContentProvider.IsValid())
+	{
+		if (LayerBlendProvider.GetMutable().CreateLayerBlendAnimNodeDesc(LayerCreationContext, OutAnimNodeData))
+		{
+			 return CreateLayerContentAnimNodeDesc(LayerCreationContext, OutAnimNodeData->ContentNodeDesc);
+		}
+	}
+	
+	return false;
 }
 
 void UUAFLayer::TogglePreviewVisibility()

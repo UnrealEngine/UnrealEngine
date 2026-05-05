@@ -5,10 +5,20 @@
 
 #include "CoreMinimal.h"
 #include "LayeringUncookedOnlyTypes.h"
+#include "UAFLayeringCommonTypes.h"
 #include "Layers/UAFLayerBlendProviderBase.h"
 #include "Layers/UAFLayerContentProviderBase.h"
 #include "UAFLayerStack_EditorData.h"
 #include "UAFLayer.generated.h"
+
+namespace UE::UAF
+{
+	struct FUAFAnimNodeData;
+}
+namespace UE::UAF::Layering
+{
+	struct FUAFDefaultLayerNodeDesc;
+}
 
 class UAnimNextController;
 
@@ -30,7 +40,13 @@ public:
 	// Responsible for creating all traits that describe this layer 
 	// Per default this will request the LayerContentProvider and LayerBlendProvider to specify the exact implementation 
 	// @return Returns the output pin of the created layer. This can be nullptr if the creation failed. 
-	virtual URigVMPin* CreateLayerGraphContentTraits(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext);
+	virtual URigVMPin* CreateLayerGraphContentTraits(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext);
+	
+	// Creates the anim node desc for this layer's content (e.g. the animation asset it plays).
+	virtual bool CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::FUAFAnimNodeData>& OutAnimNodeData);
+	
+	// Creates the full anim node desc for this layer, combining blend and content data.
+	virtual bool CreateLayerAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::Layering::FUAFDefaultLayerNodeDesc>& OutAnimNodeData);
 	
 	// Toggles the preview state of this layer 
 	void TogglePreviewVisibility();

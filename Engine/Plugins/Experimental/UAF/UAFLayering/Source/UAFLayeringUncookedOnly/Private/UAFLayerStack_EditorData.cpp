@@ -16,6 +16,7 @@
 #include "Layers/UAFLayerAssetProvider.h"
 #include "Layers/UAFLayerDefaultBlendProvider.h"
 #include "Workspace/UAFLayerStackWorkspaceAssetUserData.h"
+#include "AnimNodes/UAFLayerStackAnimNode.h"
 
 #define LOCTEXT_NAMESPACE "UUAFLayerStack_EditorData"
 
@@ -48,69 +49,117 @@ void UUAFLayerStack_EditorData::PostRedo(bool bSuccess)
 	PostUndo(bSuccess);
 }
 
+void UUAFLayerStack_EditorData::GenerateTraitBasedGraph(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext, TNotNull<UUAFLayerStack*> LayerStack)
+{
+	CreatedGraph = nullptr;
+
+	if (!ShouldCreateTraitData())
+	{
+		return;
+	}
+	
+	// Create procedural RigVM Graph to host our layer content and blend logic 
+	URigVMGraph* Graph = NewObject<URigVMGraph>(this, NAME_None, RF_Transient);
+	Graph->SetSchemaClass(UAnimNextAnimationGraphSchema::StaticClass());
+
+	// Create Controller to manipulate the created graph
+	UAnimNextController* Controller = CastChecked<UAnimNextController>(RigVMClient.GetOrCreateController(Graph));
+
+	// Setup basic graph so we can add our custom trait stacks
+	UE::UAF::UncookedOnly::FAnimGraphUtils::SetupAnimGraph(FRigUnit_AnimNextGraphRoot::DefaultEntryPoint, Controller, false);
+
+	if (Controller->GetGraph()->GetNodes().Num() != 1)
+	{
+		InSettings.ReportError(TEXT("Failed to setup UAFAnimGraph - Expected singular FRigUnit_AnimNextGraphRoot node"));
+		return;
+	}
+
+	URigVMNode* EntryNode = Controller->GetGraph()->GetNodes()[0];
+	URigVMPin* GraphResultPin = EntryNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimNextGraphRoot, Result));
+		
+	UE::UAF::Layering::FLayerTraitCreationContext LayerCreationContext(InSettings);
+	LayerCreationContext.LayerStack = LayerStack; 
+	LayerCreationContext.LastNodeLocation = FVector2D::ZeroVector;
+	LayerCreationContext.GraphController = Controller;
+
+	URigVMPin* LayerOutputPin = nullptr;
+	const TArray<TObjectPtr<UUAFLayer>> AllLayers = GetAllLayers();
+	for (UUAFLayer* LayerToCreate : AllLayers)
+	{
+		if (!LayerToCreate || LayerToCreate->GetLayerState() == EUAFLayerState::Disabled)
+		{
+			continue;
+		}
+			
+		LayerOutputPin = LayerToCreate->CreateLayerGraphContentTraits(LayerCreationContext);
+		if (LayerOutputPin == nullptr)
+		{
+			InSettings.ReportErrorf(TEXT("Failed to create Layer %s"), *LayerToCreate->GetLayerName().ToString());
+			return;
+		}
+			
+		LayerCreationContext.LayerInputs[0] = LayerOutputPin;
+	}
+
+	// adjust location of results node 
+	LayerCreationContext.LastNodeLocation += FVector2D(500.0f, 0.0f);
+	Controller->SetNodePosition(EntryNode, LayerCreationContext.LastNodeLocation, false);
+
+	// Link the final output to the graph result 
+	const bool bLinkedResultNode = Controller->AddLink(LayerOutputPin, GraphResultPin, false);
+	if (!bLinkedResultNode)
+	{
+		InSettings.ReportError(TEXT("Failed to link final Layer and Graph Output pin"));
+		return;
+	}
+
+	CreatedGraph = Graph;
+	OutCompileContext.GetMutableProgrammaticGraphs().Add(Graph);
+}
+
+void UUAFLayerStack_EditorData::GenerateAnimNodeData(const FRigVMCompileSettings& InSettings, TNotNull<UUAFLayerStack*> LayerStack)
+{
+	LayerStack->GeneratedLayers.Reset();
+
+	if (!ShouldCreateAnimNodeData())
+	{
+		return;
+	}
+	
+	UE::UAF::Layering::FLayerAnimNodeCreationContext LayerCreationContext(InSettings);
+	LayerCreationContext.LayerStack = LayerStack;
+	LayerCreationContext.Layer = BaseLayer;
+
+	if (!BaseLayer || !BaseLayer->CreateLayerContentAnimNodeDesc(LayerCreationContext, LayerStack->GeneratedLayers.BaseNodeDesc))
+	{
+		InSettings.ReportError(TEXT("Could not create anim node data for base layer - cannot produce meaningful anim node data"));
+		return;
+	}
+	
+	for (TObjectPtr<UUAFLayer>& Layer : Layers)
+	{
+		if (!Layer || Layer->GetLayerState() == EUAFLayerState::Disabled)
+		{
+			continue;
+		}
+		
+		LayerCreationContext.Layer = Layer;
+		TInstancedStruct<UE::UAF::Layering::FUAFDefaultLayerNodeDesc> LayerDesc;
+		if (Layer->CreateLayerAnimNodeDesc(LayerCreationContext, LayerDesc))
+		{
+			LayerStack->GeneratedLayers.LayerNodeDescs.Add(MoveTemp(LayerDesc));
+		}
+	}
+}
+
 void UUAFLayerStack_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext)
 {
 	Super::OnPreCompileGetProgrammaticGraphs(InSettings, OutCompileContext);
 	
 	if (UUAFLayerStack* LayerStack = UE::UAF::UncookedOnly::FUtils::GetAsset<UUAFLayerStack>(this))
 	{
-		// Create procedural RigVM Graph to host our layer content and blend logic 
-		URigVMGraph* Graph = NewObject<URigVMGraph>(this, NAME_None, RF_Transient);
-		Graph->SetSchemaClass(UAnimNextAnimationGraphSchema::StaticClass());
-
-		// Create Controller to manipulate the created graph
-		UAnimNextController* Controller = CastChecked<UAnimNextController>(RigVMClient.GetOrCreateController(Graph));
-
-		// Setup basic graph so we can add our custom trait stacks
-		UE::UAF::UncookedOnly::FAnimGraphUtils::SetupAnimGraph(FRigUnit_AnimNextGraphRoot::DefaultEntryPoint, Controller, false);
-
-		if (Controller->GetGraph()->GetNodes().Num() != 1)
-		{
-			InSettings.ReportError(TEXT("Failed to setup UAFAnimGraph - Expected singular FRigUnit_AnimNextGraphRoot node"));
-			return;
-		}
-
-		URigVMNode* EntryNode = Controller->GetGraph()->GetNodes()[0];
-		URigVMPin* GraphResultPin = EntryNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimNextGraphRoot, Result));
-		
-		UE::UAF::Layering::FLayerCreationContext LayerCreationContext(InSettings);
-		LayerCreationContext.LayerStack = LayerStack; 
-		LayerCreationContext.LastNodeLocation = FVector2D::ZeroVector;
-		LayerCreationContext.GraphController = Controller;
-
-		URigVMPin* LayerOutputPin = nullptr;
-		const TArray<TObjectPtr<UUAFLayer>> AllLayers = GetAllLayers();
-		for (UUAFLayer* LayerToCreate : AllLayers)
-		{
-			if (!LayerToCreate || LayerToCreate->GetLayerState() == EUAFLayerState::Disabled)
-			{
-				continue;
-			}
-			
-			LayerOutputPin = LayerToCreate->CreateLayerGraphContentTraits(LayerCreationContext);
-			if (LayerOutputPin == nullptr)
-			{
-				InSettings.ReportErrorf(TEXT("Failed to create Layer %s"), *LayerToCreate->GetLayerName().ToString());
-				return;
-			}
-			
-			LayerCreationContext.LayerInputs[0] = LayerOutputPin;
-		}
-
-		// adjust location of results node 
-		LayerCreationContext.LastNodeLocation += FVector2D(500.0f, 0.0f);
-		Controller->SetNodePosition(EntryNode, LayerCreationContext.LastNodeLocation, false);
-
-		// Link the final output to the graph result 
-		const bool bLinkedResultNode = Controller->AddLink(LayerOutputPin, GraphResultPin, false);
-		if (!bLinkedResultNode)
-		{
-			InSettings.ReportError(TEXT("Failed to link final Layer and Graph Output pin"));
-			return;
-		}
-
-		CreatedGraph = Graph;
-		OutCompileContext.GetMutableProgrammaticGraphs().Add(Graph);
+		GenerateTraitBasedGraph(InSettings, OutCompileContext, LayerStack);
+		GenerateAnimNodeData(InSettings, LayerStack);
 	}
 }
 
@@ -450,6 +499,16 @@ TObjectPtr<UUAFLayer> UUAFLayerStack_EditorData::AddDefaultAssetBasedLayer(const
 	OnLayerAdded(NewLayer);
 	
 	return NewLayer;
+}
+
+bool UUAFLayerStack_EditorData::ShouldCreateAnimNodeData() const
+{
+	return GenerationMode == UE::UAF::Layering::ELayerDataGenerationMode::TraitAndAnimNode || GenerationMode == UE::UAF::Layering::ELayerDataGenerationMode::AnimNodeOnly;
+}
+
+bool UUAFLayerStack_EditorData::ShouldCreateTraitData() const
+{
+	return GenerationMode == UE::UAF::Layering::ELayerDataGenerationMode::TraitAndAnimNode || GenerationMode == UE::UAF::Layering::ELayerDataGenerationMode::TraitOnly;
 }
 
 void UUAFLayerStack_EditorData::BroadcastLayerStackChanged(EAnimNextEditorDataNotifType InType, bool bRefreshUI)

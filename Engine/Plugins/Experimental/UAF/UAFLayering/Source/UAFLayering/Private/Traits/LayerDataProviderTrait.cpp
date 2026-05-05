@@ -2,6 +2,7 @@
 
 #include "Traits/LayerDataProviderTrait.h"
 
+#include "UAFLayeringUtils.h"
 #include "UAFLayerStack.h"
 #include "UAFLogging.h"
 #include "RewindDebugger/UAFLayeringTrace.h"
@@ -31,34 +32,34 @@ namespace UE::UAF
 		}
 		
 		// Resolve bindings to be setup with our starting values
-		bLayerEnabled = LayerProperties.LayerEnabled.GetValue(OwningAssetInstance);
-		TargetLayerWeight = LayerProperties.DesiredLayerWeight.GetValue(OwningAssetInstance);
-		EffectiveLayerWeight = LayerProperties.DesiredLayerWeight.GetValue(OwningAssetInstance);
-		LayerBlendInTime = LayerProperties.BlendInTime.GetValue(OwningAssetInstance);
-		LayerBlendOutTime = LayerProperties.BlendOutTime.GetValue(OwningAssetInstance);
+		InstanceBlendData.bLayerEnabled = LayerProperties.LayerEnabled.GetValue(OwningAssetInstance);
+		InstanceBlendData.TargetLayerWeight = LayerProperties.DesiredLayerWeight.GetValue(OwningAssetInstance);
+		InstanceBlendData.EffectiveLayerWeight = LayerProperties.DesiredLayerWeight.GetValue(OwningAssetInstance);
+		InstanceBlendData.LayerBlendInTime = LayerProperties.BlendInTime.GetValue(OwningAssetInstance);
+		InstanceBlendData.LayerBlendOutTime = LayerProperties.BlendOutTime.GetValue(OwningAssetInstance);
 		
 		if (UCurveFloat* BoundCurve = LayerProperties.BlendCurve.GetValue<UCurveFloat>(OwningAssetInstance))
 		{
-			AlphaBlend.SetBlendOption(EAlphaBlendOption::Custom);
-			AlphaBlend.SetCustomCurve(BoundCurve);
+			InstanceBlendData.AlphaBlend.SetBlendOption(EAlphaBlendOption::Custom);
+			InstanceBlendData.AlphaBlend.SetCustomCurve(BoundCurve);
 		}
 		else
 		{
-			AlphaBlend.SetBlendOption(LayerProperties.BlendOption.GetValue<EAlphaBlendOption>(OwningAssetInstance));
+			InstanceBlendData.AlphaBlend.SetBlendOption(LayerProperties.BlendOption.GetValue<EAlphaBlendOption>(OwningAssetInstance));
 		}
 
-		if (bLayerEnabled)
+		if (InstanceBlendData.bLayerEnabled)
 		{
-			AlphaBlend.SetBlendTime(LayerBlendInTime); 
-			AlphaBlend.SetValueRange(0.0f, TargetLayerWeight);
+			InstanceBlendData.AlphaBlend.SetBlendTime(InstanceBlendData.LayerBlendInTime); 
+			InstanceBlendData.AlphaBlend.SetValueRange(0.0f, InstanceBlendData.TargetLayerWeight);
 		}
 		else
 		{
-			AlphaBlend.SetBlendTime(LayerBlendOutTime); 
-			AlphaBlend.SetValueRange(TargetLayerWeight, 0.0f);
+			InstanceBlendData.AlphaBlend.SetBlendTime(InstanceBlendData.LayerBlendOutTime); 
+			InstanceBlendData.AlphaBlend.SetValueRange(InstanceBlendData.TargetLayerWeight, 0.0f);
 		}
 		
-		AlphaBlend.SetAlpha(1.0f);
+		InstanceBlendData.AlphaBlend.SetAlpha(1.0f);
 		
 		if (SharedData->bCreateCacheInput)
 		{
@@ -75,26 +76,9 @@ namespace UE::UAF
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		
-		// Check if any data has changed and handle it accordingly (e.g. override existing data or blend them) 
-		{
-			const FUAFLayerProperties& LayerData = SharedData->LayerProperties;
-			
-			// Update desired layer weight if it has changed 
-			UpdateTargetLayerWeight(InstanceData, LayerData);
-		
-			// Update Blend In/Out times if they have changed 
-			UpdateLayerBlendTimes(InstanceData, LayerData);
-		
-			// Check if the layer enabled flag has changed and handle it if so 
-			HandleLayerActivation(InstanceData, LayerData);
-		}
-		
-		// After any relevant blend data has been updated we can update the blend itself 
-		InstanceData->AlphaBlend.Update(TraitState.GetDeltaTime());
-		
-		// Update the cached effective layer weight post blend update 
-		InstanceData->EffectiveLayerWeight = InstanceData->AlphaBlend.GetBlendedValue();
-		
+		Layering::FUAFLayeringUtils::UpdateLayerBlendData(InstanceData->InstanceBlendData, SharedData->LayerProperties, InstanceData->OwningAssetInstance);
+		Layering::FUAFLayeringUtils::UpdateLayerBlend(InstanceData->InstanceBlendData, TraitState.GetDeltaTime());
+
 #if UAF_TRACE_ENABLED
 		// Traces layer information to display in the rewind debugger 
 		TraceLayer(Context, Binding);
@@ -103,108 +87,18 @@ namespace UE::UAF
 		IUpdate::PostUpdate(Context, Binding, TraitState);
 	}
 	
-	void FLayerDataProviderTrait::UpdateTargetLayerWeight(FInstanceData* InstanceData, const FUAFLayerProperties& LayerData) const
-	{
-		if (InstanceData == nullptr)
-		{
-			UE_LOGF(LogAnimation, Error, "Layer Weight could not be resolved - Instance Data was null.");
-			return;
-		}
-		
-		// Get the desired layer weight from the layer weight binding
-		const float DesiredLayerWeight = LayerData.DesiredLayerWeight.GetValue(InstanceData->OwningAssetInstance);
-		if (DesiredLayerWeight != InstanceData->TargetLayerWeight)
-		{
-			InstanceData->TargetLayerWeight = DesiredLayerWeight;
-			
-			// Update the layer weight blend to take into account the changed layer weight 
-			if (InstanceData->AlphaBlend.IsComplete())
-			{
-				// If we are fully blended in with no active blend, set the weight directly 
-				if (InstanceData->AlphaBlend.GetDesiredValue() > 0.0f)
-				{
-					InstanceData->AlphaBlend.SetDesiredValue(InstanceData->TargetLayerWeight);
-					InstanceData->AlphaBlend.SetAlpha(1.0f);
-				}
-			}
-			else
-			{
-				// If we are currently blending in, we have to adjust the value range 
-				if (InstanceData->AlphaBlend.GetDesiredValue() > 0.0f)
-				{
-					InstanceData->AlphaBlend.SetValueRange(0.0f, InstanceData->TargetLayerWeight);
-				}
-				else
-				{
-					InstanceData->AlphaBlend.SetValueRange(InstanceData->TargetLayerWeight, 0.0f);
-				}
-			}
-		}
-	}
 	
-	void FLayerDataProviderTrait::UpdateLayerBlendTimes(FInstanceData* InstanceData, const FUAFLayerProperties& LayerData) const
-	{
-		if (InstanceData == nullptr)
-		{
-			UE_LOGF(LogAnimation, Error, "Layer blend times could not be resolved - Instance Data was null.");
-			return;
-		}
-		
-		// Update Layer Blend In Time 
-		const float DesiredBlendInTime = LayerData.BlendInTime.GetValue(InstanceData->OwningAssetInstance);
-		if (DesiredBlendInTime != InstanceData->LayerBlendInTime)
-		{
-			InstanceData->LayerBlendInTime = DesiredBlendInTime;
-			
-			// If we are currently blending in, we have to update the blend time
-			if (!InstanceData->AlphaBlend.IsComplete() && InstanceData->AlphaBlend.GetDesiredValue() > 0.0f)
-			{
-				InstanceData->AlphaBlend.SetBlendTime(InstanceData->LayerBlendInTime);
-			}
-		}
-
-		// Update Layer Blend Out Time
-		const float DesiredBlendOutTime = LayerData.BlendOutTime.GetValue(InstanceData->OwningAssetInstance);
-		if (DesiredBlendOutTime != InstanceData->LayerBlendOutTime)
-		{
-			InstanceData->LayerBlendOutTime = DesiredBlendOutTime;
-			if (!InstanceData->AlphaBlend.IsComplete() && InstanceData->AlphaBlend.GetDesiredValue() <= 0.0f)
-			{
-				InstanceData->AlphaBlend.SetBlendTime(InstanceData->LayerBlendOutTime);
-			}
-		}
-	}
-	
-	void FLayerDataProviderTrait::HandleLayerActivation(FInstanceData* InstanceData, const FUAFLayerProperties& LayerData) const
-	{
-		if (InstanceData == nullptr)
-		{
-			UE_LOGF(LogAnimation, Error, "Layer enabled status could not be resolved - Instance Data was null.");
-			return;
-		}
-		
-		const bool bDesiredLayerActivation = LayerData.LayerEnabled.GetValue(InstanceData->OwningAssetInstance);
-		if (bDesiredLayerActivation != InstanceData->bLayerEnabled)
-		{
-			InstanceData->bLayerEnabled = bDesiredLayerActivation;
-			
-			// If the layer is now enabled, we are blending in. 
-			InstanceData->AlphaBlend.SetBlendTime(bDesiredLayerActivation ? InstanceData->LayerBlendInTime : InstanceData->LayerBlendOutTime); 
-			InstanceData->AlphaBlend.SetValueRange(InstanceData->EffectiveLayerWeight, bDesiredLayerActivation ? InstanceData->TargetLayerWeight : 0.0f);
-		}
-	}
-
 	float FLayerDataProviderTrait::GetBlendWeight(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const
 	{		
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		if (ChildIndex == 0)
 		{
-			return 1.0f - InstanceData->EffectiveLayerWeight;
+			return 1.0f - InstanceData->InstanceBlendData.EffectiveLayerWeight;
 		}
 		
 		if (ChildIndex == 1)
 		{
-			return InstanceData->EffectiveLayerWeight;
+			return InstanceData->InstanceBlendData.EffectiveLayerWeight;
 		}
 		
 		UAF_TRAIT_LOG(Warning, TEXT("Requested blend weight for invalid child index %d."), ChildIndex);
@@ -244,19 +138,19 @@ namespace UE::UAF
 		
 		FAnimNextGraphInstance* OwningAssetInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 		Layering::FLayerStateEntry NewLayerStateEntry;
-		NewLayerStateEntry.EffectiveWeight = InstanceData->EffectiveLayerWeight;
-		NewLayerStateEntry.DesiredWeight = InstanceData->TargetLayerWeight;
+		NewLayerStateEntry.EffectiveWeight = InstanceData->InstanceBlendData.EffectiveLayerWeight;
+		NewLayerStateEntry.DesiredWeight = InstanceData->InstanceBlendData.TargetLayerWeight;
 		NewLayerStateEntry.LayerName = SharedData->LayerName;
-		NewLayerStateEntry.BlendInTime = InstanceData->LayerBlendInTime;
-		NewLayerStateEntry.BlendOutTime = InstanceData->LayerBlendOutTime;
+		NewLayerStateEntry.BlendInTime = InstanceData->InstanceBlendData.LayerBlendInTime;
+		NewLayerStateEntry.BlendOutTime = InstanceData->InstanceBlendData.LayerBlendOutTime;
 		NewLayerStateEntry.LayerIndex = SharedData->LayerIndex;
-		NewLayerStateEntry.bEnabled = InstanceData->bLayerEnabled;
-		NewLayerStateEntry.BlendAlpha = InstanceData->AlphaBlend.GetAlpha();
-		NewLayerStateEntry.BlendTimeRemaining = InstanceData->AlphaBlend.GetBlendTimeRemaining();
-		NewLayerStateEntry.BlendOption = static_cast<uint8>(InstanceData->AlphaBlend.GetBlendOption());
+		NewLayerStateEntry.bEnabled = InstanceData->InstanceBlendData.bLayerEnabled;
+		NewLayerStateEntry.BlendAlpha = InstanceData->InstanceBlendData.AlphaBlend.GetAlpha();
+		NewLayerStateEntry.BlendTimeRemaining = InstanceData->InstanceBlendData.AlphaBlend.GetBlendTimeRemaining();
+		NewLayerStateEntry.BlendOption = static_cast<uint8>(InstanceData->InstanceBlendData.AlphaBlend.GetBlendOption());
 		NewLayerStateEntry.LayerStackAssetPath = SharedData->LayerStackPath;
 		
-		if (const UCurveFloat* CustomCurve = InstanceData->AlphaBlend.GetCustomCurve())
+		if (const UCurveFloat* CustomCurve = InstanceData->InstanceBlendData.AlphaBlend.GetCustomCurve())
 		{
 			NewLayerStateEntry.CustomCurvePath = CustomCurve->GetPathName();
 		}

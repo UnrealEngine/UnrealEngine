@@ -1,0 +1,94 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+
+#include "UAFLayerStackAnimNode.generated.h"
+
+class UUAFLayerStack;
+
+#define UE_API UAFLAYERING_API
+
+namespace UE::UAF::Layering
+{
+	struct FUAFDefaultLayerNodeDesc;
+}
+
+namespace UE::UAF::Layering
+{
+	USTRUCT(BlueprintType)
+	struct FUAFLayerConfig
+	{
+		GENERATED_BODY()
+	
+		// Base layer
+		UPROPERTY(EditAnywhere, Category = Layering)
+		TInstancedStruct<FUAFAnimNodeData> BaseNodeDesc;
+		
+		// All additional layers and their content
+		UPROPERTY(EditAnywhere, Category = Layering)
+		TArray<TInstancedStruct<FUAFDefaultLayerNodeDesc>> LayerNodeDescs;
+		
+		void Reset()
+		{
+			BaseNodeDesc.Reset();
+			LayerNodeDescs.Reset();
+		}
+	};
+	
+	USTRUCT(DisplayName = "Layer Stack")
+	struct FUAFLayerStackAnimNodeDesc : public FUAFAnimNodeData
+	{
+		GENERATED_BODY()
+		
+		// The layer stack this node should run
+		// To resolve any bindings to the layer stacks properties/functions correctly layer stack asset it must be added as a shared variable to the system that runs this node 
+		UPROPERTY(EditAnywhere, Category = Layering)
+		TObjectPtr<UUAFLayerStack> LayerStack = nullptr;
+
+		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+	};
+	
+	struct FUAFLayerSlot
+	{
+		bool bActive = false;
+		bool bPendingPrune = false;
+		int32 ChildIndex = INDEX_NONE;
+	};
+	
+	
+	// Layer Stack Anim Node Hierarchy
+	// The layer stack builds a flat hierarchy of child nodes that allows to control the lifecycle of each layer branch more easily
+	//
+	// FUAFLayerStackAnimNode
+	// ├── [Child 0] Base
+	// ├── [Child 1] Layer 1
+	// │               └── Layer 1 Content Node
+	// ├── [Child 2] Layer 2
+	// │               └── Layer 2 Content Node
+	// └── [Child 3] Layer 3
+	//                 └── Layer 3 Content Node
+	class FUAFLayerStackAnimNode : public FUAFAnimNode
+	{
+	public:
+		UE_API FUAFLayerStackAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerConfig& InLayers);
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+		
+#if UAF_TRACE_ENABLED
+		UE_API virtual FString GetDebugName() const override;
+		UE_API virtual UStruct* GetDebugStruct() const override;
+#endif
+	
+	private:
+		// Shared data for all layers
+		FUAFLayerConfig LayerConfig;
+		
+		// Keeps track of the state of layers so we can prune or re-add them when needed
+		TArray<FUAFLayerSlot> LayerStateTracker;
+	};
+}
+
+#undef UE_API

@@ -9,6 +9,9 @@
 #include "AssetThumbnail.h"
 #include "PropertyCustomizationHelpers.h"
 #include "ScopedTransaction.h"
+#include "UAFAnimNodeDataFactory.h"
+#include "UAFAnimNodeDataFactory.h"
+#include "UAFLayeringUtils.h"
 #include "Factory/AnimGraphFactory.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
 #include "Layers/UAFLayer.h"
@@ -22,7 +25,7 @@
 
 #define LOCTEXT_NAMESPACE "UAFLayerAssetContentProvider"
 
-URigVMPin* FUAFLayerAssetProvider::CreateLayerContentTrait(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext)
+URigVMPin* FUAFLayerAssetProvider::CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext)
 {
 	LayerCreationContext.LastNodeLocation += FVector2D(0.0f, 500.0f);
 	URigVMUnitNode* ContentHostTraitStackNode = LayerCreationContext.GraphController->AddUnitNode(FRigUnit_AnimNextTraitStack::StaticStruct(), FRigVMStruct::ExecuteName, LayerCreationContext.LastNodeLocation, FString(), false);
@@ -66,6 +69,23 @@ URigVMPin* FUAFLayerAssetProvider::CreateLayerContentTrait(UE::UAF::Layering::FL
 	return BlendTraitStackResult;
 }
 
+bool FUAFLayerAssetProvider::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::FUAFAnimNodeData>& OutAnimNodeData)
+{
+	if (!AnimNodeAssetData.IsValid())
+	{
+		const bool bSuccess = ConvertTraitAssetDataToAnimNodeData(AssetData, AnimNodeAssetData);
+		if (!bSuccess)
+		{
+			LayerCreationContext.CompileSettings.ReportError(FString::Printf(
+				TEXT("Could not retrieve anim node data for layer %s. Consider setting the Generation Mode on the layer stack to not generate AnimNode data or change the asset on the layer to a supported type."),
+				OuterLayer.IsValid() ? *OuterLayer->GetLayerName().ToString() : TEXT("[INVALID]")));
+		}
+	}
+	
+	OutAnimNodeData = AnimNodeAssetData;
+	return AnimNodeAssetData.IsValid();
+}
+
 TSharedRef<SWidget> FUAFLayerAssetProvider::CreateLayerContentWidget(UUAFLayer* InLayer)
 {
 	OuterLayer = InLayer;
@@ -102,31 +122,68 @@ TSharedRef<SWidget> FUAFLayerAssetProvider::CreateLayerContentWidget(UUAFLayer* 
 
 void FUAFLayerAssetProvider::SetLayerAsset(const UObject* InNewAsset)
 {
-	const FScopedTransaction Transaction(LOCTEXT("OnLayerAssetSelectionChangedAction", "Set Layer Asset"));
-	if (OuterLayer.IsValid())
+	if (!OuterLayer.IsValid())
 	{
-		OuterLayer->Modify();
-	}
-
-	if (InNewAsset)
-	{
-		AssetData = UE::UAF::FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFGraphFactoryAsset>(InNewAsset);
-	}
-	else
-	{
-		AssetData.Reset();
+		return;
 	}
 	
-	if (OuterLayer.IsValid())
+	const FScopedTransaction Transaction(LOCTEXT("OnLayerAssetSelectionChangedAction", "Set Layer Asset"));
+	
+	OuterLayer->Modify();
+	
+	AssetData.Reset();
+	AnimNodeAssetData.Reset();
+
+	const UUAFLayerStack_EditorData* EditorData = OuterLayer->GetTypedOuter<UUAFLayerStack_EditorData>();
+	if (InNewAsset && EditorData)
 	{
-		OuterLayer->BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged);
+		if (EditorData->ShouldCreateAnimNodeData())
+		{
+			if (UE::UAF::FUAFAnimNodeDataFactory::IsAssetRegistered(InNewAsset->GetClass()))
+			{
+				AnimNodeAssetData = UE::UAF::FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObject(const_cast<UObject*>(InNewAsset));
+			}
+			else
+			{
+				UE_LOGFMT(LogAnimation, Error, "Object type {0} in Layer {1} is not supported for AnimNodes", GetNameSafe(InNewAsset->GetClass()), OuterLayer->GetLayerName());
+			}
+		}
+
+		if (EditorData->ShouldCreateTraitData())
+		{
+			AssetData = UE::UAF::FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFGraphFactoryAsset>(InNewAsset);
+		}
 	}
+	
+	OuterLayer->BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged);
 }
 
 void FUAFLayerAssetProvider::OnLayerAssetSelectionChanged(const FAssetData& InAssetData)
 {
 	UObject* Obj = Cast<UObject>(InAssetData.GetAsset());
 	SetLayerAsset(Obj);
+}
+
+bool FUAFLayerAssetProvider::ConvertTraitAssetDataToAnimNodeData(const TInstancedStruct<FUAFGraphFactoryAsset>& InTraitAssetData,TInstancedStruct<UE::UAF::FUAFAnimNodeData>& OutAnimNodeData)
+{
+	if (InTraitAssetData.IsValid())
+	{
+		TArray<const UObject*> OutReferencedObjects;
+		InTraitAssetData->GetObjectReferences(OutReferencedObjects);
+		if (OutReferencedObjects.Num() > 0)
+		{
+			if (const UObject* Object = OutReferencedObjects[0])
+			{
+				if (UE::UAF::FUAFAnimNodeDataFactory::IsAssetRegistered(Object->GetClass()))
+				{
+					OutAnimNodeData = UE::UAF::FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObject(const_cast<UObject*>(Object));
+					return OutAnimNodeData.IsValid();
+				}
+			}
+		}
+	}
+		
+	return false;
 }
 
 #if WITH_EDITOR
