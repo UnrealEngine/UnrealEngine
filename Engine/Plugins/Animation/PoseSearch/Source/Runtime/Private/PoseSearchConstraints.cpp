@@ -216,7 +216,7 @@ namespace UE::PoseSearch
 								{
 									const FTransform Origin = MultiAnimAsset->GetOrigin(Role);
 
-									FAnimationAssetSampler Sampler(Animation, Origin, BlendParameters);
+									FAnimationAssetSampler Sampler(Animation, Origin, BlendParameters, FAnimationAssetSampler::DefaultRootTransformSamplingRate, true, false);
 									const FTransform RootTransform = Sampler.ExtractRootTransform(AssetTime);
 
 									// @todo add support for mirroring if needed
