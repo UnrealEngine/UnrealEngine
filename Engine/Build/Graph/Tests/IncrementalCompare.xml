@@ -10,7 +10,13 @@
 	<EnvVar Name="UE-CloudPublishNamespace"/>
 	<EnvVar Name="UE-CloudPublishBaselineBranch"/>
 
-	<!-- Project Options -->
+	<!--
+	    Project Options. In AutomationTool commandline, ProjectFile, ProjectDir, and ProjectName options can be set by
+	    -project=<shortname>
+	    or by
+	    -set:ProjectFile=<PathToProjectFile> -set:ProjectName=<ProjectName>
+	    if ProjectName differs from the leafname of ProjectFile.
+	 -->
 	<Option Name="ProjectFile" DefaultValue="_Unknown_" Restrict=".+" Description="Path to .uproject of the Project to cook, may be relative to Unreal root directory or absolute."/>
 	<Option Name="ProjectDir" DefaultValue="_Unknown_" Restrict=".+" Description="Path to directory containing the .uproject of the Project to cook. May be relative to Unreal root directory or absolute"/>
 	<Option Name="ProjectName" DefaultValue="_Unknown_" Restrict=".+" Description="Name of the project to cook, used in UnrealBuildTool targets."/>
