@@ -95,14 +95,18 @@ TWEENINGUTILS_API double Blend_SmoothRough(double InBlendValue,
  *	Usually the X of the first key before the blended range; should be InFirstBlendedX if there is none. 
  * @param InAfterBlendRange The value to return if the InLastBlendedX <= ShiftedX.
  *	Usually the X of the first key before the blended range; should be InLastBlendedX if there is none. 
- * @param InEvaluate Evaluates the function to shift; only needs to handle X in range InBlendInfo.FirstBlended <= X InBlendInfo.LastBlended.X. 
- * 
+ * @param InEvaluate Evaluates the function to shift; only needs to handle X in range InBlendInfo.FirstBlended <= X InBlendInfo.LastBlended.X,
+ *	unless bAllowExtrapolation is true, in which case it must handle any X value.
+ * @param bAllowExtrapolation If true, InEvaluate is called for ShiftedX values outside the blended range instead of clamping to the edge.
+ *	Use this when the curve has cyclic extrapolation and InEvaluate already handles out-of-range X via the curve's infinity settings.
+ *
  * @return The new Y value that the current key should have.
  */
 TWEENINGUTILS_API double Blend_OffsetTime(
 	double InBlendValue, const FVector2d& InCurrent,
 	const FVector2d& InFirstBlended, const FVector2d& InLastBlended,
 	const FVector2d& InBeforeBlendRange, const FVector2d& InAfterBlendRange,
-	const TFunctionRef<double(double X)>& InEvaluate
+	const TFunctionRef<double(double X)>& InEvaluate,
+	bool bAllowExtrapolation = false
 	);
 }
