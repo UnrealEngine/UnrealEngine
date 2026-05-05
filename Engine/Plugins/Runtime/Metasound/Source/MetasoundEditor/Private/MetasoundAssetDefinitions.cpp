@@ -1248,7 +1248,7 @@ namespace MenuExtension_MetaSoundTemplate
 							"MetaSound_BrowseInputs",
 							LOCTEXT("BrowseInputsTitle", "Browse MetaSound Inputs..."),
 							LOCTEXT("BrowseInputsTooltip", "Open the MetaSound Input Browser to view and edit input values across selected assets in bulk."),
-							FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Info"),
+							Metasound::Editor::Style::CreateSlateIcon("MetasoundEditor.Metasound.Icon"),
 							UIAction
 						);
 					});
