@@ -89,7 +89,7 @@ TEST_CASE_NAMED(FUnifiedErrorTest_FactoryMethod, "System::Core::Experimental::Un
 	CHECK(WithInt.GetErrorCode() == (int32)ETestErrorCodes::WithInt);
 	CHECK(WithInt.GetErrorCode() == UE::UnifiedErrorTest::WithInt.ErrorCode);
 	const UE::UnifiedErrorTest::FWithInt* IntContext = WithInt.GetErrorContext<UE::UnifiedErrorTest::FWithInt>();
-	CHECK(IntContext != nullptr);
+	REQUIRE(IntContext != nullptr);
 	CHECK(IntContext->IntParam == -7);
 	CHECK(IntContext == WithInt.GetErrorContext<UE::UnifiedErrorTest::WithInt>());
 	
@@ -99,7 +99,7 @@ TEST_CASE_NAMED(FUnifiedErrorTest_FactoryMethod, "System::Core::Experimental::Un
 	CHECK(WithUint.GetErrorCode() == (int32)ETestErrorCodes::WithUint);
 	CHECK(WithUint.GetErrorCode() == UE::UnifiedErrorTest::WithUint.ErrorCode);
 	const UE::UnifiedErrorTest::FWithUint* UintContext = WithUint.GetErrorContext<UE::UnifiedErrorTest::FWithUint>();
-	CHECK(UintContext != nullptr);
+	REQUIRE(UintContext != nullptr);
 	CHECK(UintContext->UintParam == 18);
 	CHECK(UintContext == WithUint.GetErrorContext<UE::UnifiedErrorTest::WithUint>());
 
@@ -109,7 +109,7 @@ TEST_CASE_NAMED(FUnifiedErrorTest_FactoryMethod, "System::Core::Experimental::Un
 	CHECK(WithIntString.GetErrorCode() == (int32)ETestErrorCodes::WithIntString);
 	CHECK(WithIntString.GetErrorCode() == UE::UnifiedErrorTest::WithIntString.ErrorCode);
 	const UE::UnifiedErrorTest::FWithIntString* IntStringContext = WithIntString.GetErrorContext<UE::UnifiedErrorTest::FWithIntString>();
-	CHECK(IntStringContext != nullptr);
+	REQUIRE(IntStringContext != nullptr);
 	CHECK(IntStringContext->IntParam == 180);
 	CHECK(IntStringContext->StringParam == TEXT("Hello"));
 	CHECK(IntStringContext == WithIntString.GetErrorContext<UE::UnifiedErrorTest::WithIntString>());
@@ -120,7 +120,7 @@ TEST_CASE_NAMED(FUnifiedErrorTest_FactoryMethod, "System::Core::Experimental::Un
 	CHECK(WithIntStringFloat.GetErrorCode() == (int32)ETestErrorCodes::WithIntStringFloat);
 	CHECK(WithIntStringFloat.GetErrorCode() == UE::UnifiedErrorTest::WithIntStringFloat.ErrorCode);
 	const UE::UnifiedErrorTest::FWithIntStringFloat* IntStringFloatContext = WithIntStringFloat.GetErrorContext<UE::UnifiedErrorTest::FWithIntStringFloat>();
-	CHECK(IntStringFloatContext != nullptr);
+	REQUIRE(IntStringFloatContext != nullptr);
 	CHECK(IntStringFloatContext->IntParam == 138);
 	CHECK(IntStringFloatContext->StringParam == TEXT("abcdef"));
 	CHECK(IntStringFloatContext->FloatParam == 99.0f);
@@ -132,7 +132,7 @@ TEST_CASE_NAMED(FUnifiedErrorTest_FactoryMethod, "System::Core::Experimental::Un
 	CHECK(WithArray.GetErrorCode() == (int32)ETestErrorCodes::WithArray);
 	CHECK(WithArray.GetErrorCode() == UE::UnifiedErrorTest::WithArray.ErrorCode);
 	const UE::UnifiedErrorTest::FWithArray* ArrayContext = WithArray.GetErrorContext<UE::UnifiedErrorTest::FWithArray>();
-	CHECK(ArrayContext != nullptr);
+	REQUIRE(ArrayContext != nullptr);
 	CHECK(ArrayContext->ArrayParam.Num() == 4);
 	CHECK(ArrayContext->ArrayParam[0] == 1);
 	CHECK(ArrayContext->ArrayParam[1] == 2);
@@ -146,7 +146,7 @@ TEST_CASE_NAMED(FUnifiedErrorTest_FactoryMethod, "System::Core::Experimental::Un
 	CHECK(WithStruct.GetErrorCode() == (int32)ETestErrorCodes::WithStruct);
 	CHECK(WithStruct.GetErrorCode() == UE::UnifiedErrorTest::WithStruct.ErrorCode);
 	const UE::UnifiedErrorTest::FWithStruct* StructContext = WithStruct.GetErrorContext<UE::UnifiedErrorTest::FWithStruct>();
-	CHECK(StructContext != nullptr);
+	REQUIRE(StructContext != nullptr);
 	CHECK(StructContext->Param.X == 1);
 	CHECK(StructContext->Param.Y == 2);
 	CHECK(StructContext->Param.Z == 3);
@@ -157,7 +157,7 @@ TEST_CASE_NAMED(FUnifiedErrorTest_FactoryMethod, "System::Core::Experimental::Un
 	CHECK(WithErrorArray.GetErrorCode() == (int32)ETestErrorCodes::WithErrorArray);
 	CHECK(WithErrorArray.GetErrorCode() == UE::UnifiedErrorTest::WithErrorArray.ErrorCode);
 	const UE::UnifiedErrorTest::FWithErrorArray* ErrorArrayContext = WithErrorArray.GetErrorContext<UE::UnifiedErrorTest::FWithErrorArray>();
-	CHECK(ErrorArrayContext != nullptr);
+	REQUIRE(ErrorArrayContext != nullptr);
 	CHECK(ErrorArrayContext->InnerErrors.Num() == 2);
 	CHECK(ErrorArrayContext->InnerErrors[0] == Empty);
 	CHECK(ErrorArrayContext->InnerErrors[1] == WithInt);
@@ -195,14 +195,14 @@ TEST_CASE_NAMED(FUnifiedErrorTest_DesignatedInitializers, "System::Core::Experim
 	CHECK(WithUint.GetModuleId() == UE::UnifiedErrorTest::GetStaticModuleId());
 	CHECK(WithUint.GetErrorCode() == (int32)ETestErrorCodes::WithUint);
 	const UE::UnifiedErrorTest::FWithUint* UintContext = WithUint.GetErrorContext<UE::UnifiedErrorTest::FWithUint>();
-	CHECK(UintContext != nullptr);
+	REQUIRE(UintContext != nullptr);
 	CHECK(UintContext->UintParam == 81);
 
 	FError WithIntStringFloat = UE::UnifiedErrorTest::WithIntStringFloat( { .IntParam = 18, .StringParam = TEXT("abcdef"), .FloatParam = 99.0f });
 	CHECK(WithIntStringFloat.GetModuleId() == UE::UnifiedErrorTest::GetStaticModuleId());
 	CHECK(WithIntStringFloat.GetErrorCode() == (int32)ETestErrorCodes::WithIntStringFloat);
 	const UE::UnifiedErrorTest::FWithIntStringFloat* IntStringFloatContext = WithIntStringFloat.GetErrorContext<UE::UnifiedErrorTest::FWithIntStringFloat>();
-	CHECK(IntStringFloatContext != nullptr);
+	REQUIRE(IntStringFloatContext != nullptr);
 	CHECK(IntStringFloatContext->IntParam == 18);
 	CHECK(IntStringFloatContext->StringParam == TEXT("abcdef"));
 	CHECK(IntStringFloatContext->FloatParam == 99.0f);
@@ -215,13 +215,13 @@ TEST_CASE_NAMED(FUnifiedErrorTest_PushErrorContext, "System::Core::Experimental:
 	FError Empty = UE::UnifiedErrorTest::Empty();
 	Empty.PushErrorContext(UE::UnifiedErrorTest::FStringContext{ .StringParam = TEXT("Hello") });
 	const UE::UnifiedErrorTest::FStringContext* StringContext = Empty.GetErrorContext<UE::UnifiedErrorTest::FStringContext>();
-	CHECK(StringContext != nullptr);
+	REQUIRE(StringContext != nullptr);
 	CHECK(StringContext->StringParam == TEXT("Hello"));
 
 	FError WithInt = UE::UnifiedErrorTest::WithInt();
 	WithInt.PushErrorContext(UE::UnifiedErrorTest::FStringArrayContext{ .StringArrayParam{{ TEXT("One"), TEXT("Two"), TEXT("Three") }} });
 	const UE::UnifiedErrorTest::FStringArrayContext* StringArrayContext = WithInt.GetErrorContext<UE::UnifiedErrorTest::FStringArrayContext>();
-	CHECK(StringArrayContext != nullptr);
+	REQUIRE(StringArrayContext != nullptr);
 	CHECK(StringArrayContext->StringArrayParam.Num() == 3);
 	CHECK(StringArrayContext->StringArrayParam[0] == TEXT("One"));
 	CHECK(StringArrayContext->StringArrayParam[1] == TEXT("Two"));
@@ -776,7 +776,7 @@ TEST_CASE_NAMED(FUnifiedErrorTest_MoveAndCopy, "System::Core::Experimental::Unif
 		CHECK(Moved.IsValid());
 		CHECK(Moved.GetErrorCode() == (int32)ETestErrorCodes::WithInt);
 		const UE::UnifiedErrorTest::FWithInt* Context = Moved.GetErrorContext<UE::UnifiedErrorTest::FWithInt>();
-		CHECK(Context != nullptr);
+		REQUIRE(Context != nullptr);
 		CHECK(Context->IntParam == -7);
 		CHECK(!Original.IsValid());
 	}
@@ -791,8 +791,8 @@ TEST_CASE_NAMED(FUnifiedErrorTest_MoveAndCopy, "System::Core::Experimental::Unif
 		CHECK(Copy.GetModuleId() == Original.GetModuleId());
 		const UE::UnifiedErrorTest::FWithInt* OrigContext = Original.GetErrorContext<UE::UnifiedErrorTest::FWithInt>();
 		const UE::UnifiedErrorTest::FWithInt* CopyContext = Copy.GetErrorContext<UE::UnifiedErrorTest::FWithInt>();
-		CHECK(OrigContext != nullptr);
-		CHECK(CopyContext != nullptr);
+		REQUIRE(OrigContext != nullptr);
+		REQUIRE(CopyContext != nullptr);
 		CHECK(OrigContext->IntParam == 42);
 		CHECK(CopyContext->IntParam == 42);
 	}
@@ -805,7 +805,7 @@ TEST_CASE_NAMED(FUnifiedErrorTest_MoveAndCopy, "System::Core::Experimental::Unif
 		// Copy has the pushed context, original does not
 		const UE::UnifiedErrorTest::FStringContext* CopyCtx = Copy.GetErrorContext<UE::UnifiedErrorTest::FStringContext>();
 		const UE::UnifiedErrorTest::FStringContext* OrigCtx = Original.GetErrorContext<UE::UnifiedErrorTest::FStringContext>();
-		CHECK(CopyCtx != nullptr);
+		REQUIRE(CopyCtx != nullptr);
 		CHECK(CopyCtx->StringParam == TEXT("CopyOnly"));
 		CHECK(OrigCtx == nullptr);
 	}
