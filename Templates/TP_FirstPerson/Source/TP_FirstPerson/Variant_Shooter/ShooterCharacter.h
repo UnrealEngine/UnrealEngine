@@ -188,4 +188,7 @@ public:
 
 	/** Returns true if the character is dead */
 	bool IsDead() const;
+
+	/** Sets the team ID for this character */
+	void SetTeam(uint8 Team);
 };
