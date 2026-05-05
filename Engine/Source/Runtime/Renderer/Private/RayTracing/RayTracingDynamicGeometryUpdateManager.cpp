@@ -297,13 +297,15 @@ void FRayTracingDynamicGeometryPSOCollector::CollectPSOInitializers(
 
 	FPSOPrecacheData RTPrecacheData;
 	RTPrecacheData.Type = FPSOPrecacheData::EType::Compute;
-	RTPrecacheData.SetComputeShader(Shader);
+	if (RTPrecacheData.SetComputeShader(Shader))
+	{
 #if PSO_PRECACHING_VALIDATE
-	RTPrecacheData.ResourceName = Material.GetAssetName();
-	RTPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
-	RTPrecacheData.VertexFactoryType = VertexFactoryData.VertexFactoryType;
+		RTPrecacheData.ResourceName = Material.GetAssetName();
+		RTPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
+		RTPrecacheData.VertexFactoryType = VertexFactoryData.VertexFactoryType;
 #endif // PSO_PRECACHING_VALIDATE
-	PSOInitializers.Add(MoveTemp(RTPrecacheData));
+		PSOInitializers.Add(MoveTemp(RTPrecacheData));
+	}
 }
 
 IPSOCollector* CreateRayTracingDynamicGeometryPSOCollector(ERHIFeatureLevel::Type FeatureLevel)

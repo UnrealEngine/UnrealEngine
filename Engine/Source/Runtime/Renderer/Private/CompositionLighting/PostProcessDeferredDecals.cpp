@@ -593,7 +593,7 @@ void CollectDeferredDecalPassPSOInitializers(
 	GraphicsPSOInit.PrimitiveType = PT_TriangleList;		
 	GraphicsPSOInit.BlendState = DecalRendering::GetDecalBlendState(DecalBlendDesc, DecalRenderStage, DecalRenderTargetMode);
 
-	if (!DecalRendering::SetupShaderState(FeatureLevel, Material, DecalRenderStage, GraphicsPSOInit.BoundShaderState))
+	if (!DecalRendering::SetupShaderState(FeatureLevel, Material, DecalRenderStage, GraphicsPSOInit.BoundShaderState, false))
 	{
 		return;
 	}

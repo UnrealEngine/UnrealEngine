@@ -2247,18 +2247,20 @@ void CollectBasePassShadingPSOInitializers(
 
 				FPSOPrecacheData ComputePSOPrecacheData;
 				ComputePSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
-				ComputePSOPrecacheData.SetComputeShader(BasePassComputeShader);
-			#if PSO_PRECACHING_VALIDATE
-				ComputePSOPrecacheData.ResourceName = Material.GetAssetName();
-				ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
-				ComputePSOPrecacheData.VertexFactoryType = VertexFactoryData.VertexFactoryType;
-				if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+				if (ComputePSOPrecacheData.SetComputeShader(BasePassComputeShader))
 				{
-					ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
-					ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeInitializer);
+#if PSO_PRECACHING_VALIDATE
+					ComputePSOPrecacheData.ResourceName = Material.GetAssetName();
+					ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
+					ComputePSOPrecacheData.VertexFactoryType = VertexFactoryData.VertexFactoryType;
+					if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+					{
+						ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
+						ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeInitializer);
+					}
+#endif // PSO_PRECACHING_VALIDATE
+					PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));
 				}
-			#endif // PSO_PRECACHING_VALIDATE
-				PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));
 			}
 		}
 	};
