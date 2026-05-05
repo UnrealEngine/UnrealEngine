@@ -363,7 +363,7 @@ TUniquePtr<FChange> FSetRichCurveKeyAction::ExecuteInternal(IAnimationDataModel*
 {
 	const FRichCurve& RichCurve = Model->GetRichCurve(CurveId);
 
-	const FKeyHandle Handle = RichCurve.FindKey(Key.Time, 0.f);
+	const FKeyHandle Handle = RichCurve.FindKey(Key.Time);
 	ensure(Handle != FKeyHandle::Invalid());
 	FRichCurveKey CurrentKey = RichCurve.GetKey(Handle);
 
@@ -384,7 +384,7 @@ TUniquePtr<FChange> FRemoveRichCurveKeyAction::ExecuteInternal(IAnimationDataMod
 {	
 	const FRichCurve& RichCurve = Model->GetRichCurve(CurveId);
 
-	const FKeyHandle Handle = RichCurve.FindKey(Time, 0.f);
+	const FKeyHandle Handle = RichCurve.FindKey(Time);
 	ensure(Handle != FKeyHandle::Invalid());
 	FRichCurveKey CurrentKey = RichCurve.GetKey(Handle);
 
@@ -531,7 +531,7 @@ TUniquePtr<FChange> FSetAtributeKeyAction::ExecuteInternal(IAnimationDataModel* 
 {
 	const FAnimatedBoneAttribute& Attribute = Model->GetAttribute(AttributeId);
 
-	const FKeyHandle Handle = Attribute.Curve.FindKey(Key.Time, 0.f);
+	const FKeyHandle Handle = Attribute.Curve.FindKey(Key.Time);
 	ensure(Handle != FKeyHandle::Invalid());
 
 	FAttributeKey CurrentKey = Attribute.Curve.GetKey(Handle);
@@ -549,7 +549,7 @@ TUniquePtr<FChange> FRemoveAtributeKeyAction::ExecuteInternal(IAnimationDataMode
 {
 	const FAnimatedBoneAttribute& Attribute = Model->GetAttribute(AttributeId);
 
-	const FKeyHandle Handle = Attribute.Curve.FindKey(Time, 0.f);
+	const FKeyHandle Handle = Attribute.Curve.FindKey(Time);
 	ensure(Handle != FKeyHandle::Invalid());
 
 	FAttributeKey CurrentKey = Attribute.Curve.GetKey(Handle);
