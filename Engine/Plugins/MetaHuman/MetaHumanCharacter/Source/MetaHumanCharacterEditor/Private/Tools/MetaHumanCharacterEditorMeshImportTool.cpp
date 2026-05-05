@@ -355,9 +355,17 @@ void UMetaHumanCharacterEditorMeshImportTool::ExportStateToDNA()
 		return;
 	}
 
+	// CreateModalSaveAssetDialog returns a full object path of the form
+	// "/Game/Folder/AssetName.AssetName". ExportPosedDNA expects ProjectPath to be the
+	// containing folder and AssetName to be the asset name (see FMetaHumanPosedDNAExportParams).
+	// Split the dialog result so the library's validation (FPackageName::IsValidLongPackageName)
+	// accepts the folder and the user's chosen name is preserved.
+	const FString PackageName = FPackageName::ObjectPathToPackageName(AssetPathAndName);
+
 	FMetaHumanPosedDNAExportParams ExportParams;
 	ExportParams.TargetMeshKey = TargetMeshKey;
-	ExportParams.ProjectPath = AssetPathAndName;
+	ExportParams.ProjectPath = FPackageName::GetLongPackagePath(PackageName);
+	ExportParams.AssetName = FPackageName::GetLongPackageAssetName(PackageName);
 	ExportParams.bOverwriteExistingAssets = true;
 
 	UMetaHumanCharacterExportBlueprintLibrary::ExportPosedDNA(MetaHumanCharacter, ExportParams);
