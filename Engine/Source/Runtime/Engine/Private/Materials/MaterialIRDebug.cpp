@@ -4,6 +4,7 @@
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIR.h"
 #include "Materials/MaterialIRTypes.h"
+#include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
@@ -11,198 +12,504 @@
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "Engine/Texture.h"
+#include "StringTemplate.h"
 
 #if WITH_EDITOR
-
-static TAutoConsoleVariable<bool> CVarDumpMaterialIRUseGraph_EnableNext(
-	TEXT("r.Material.Translator.DumpUseGraphOpts.EnableSuccessors"),
-	false,
-	TEXT("Whether the Material Module IR 'Uses' graph should also display 'Instruction Next' edges."),
-	ECVF_RenderThreadSafe);
 
 namespace MIR
 {
 
-struct FDebugDumpIRUseGraphState
+// Loads the MIR Visualizer HTML template once and caches it. The template lives at
+// {EngineContent}/Editor/Material/MaterialIRVisualizerTemplate.html and uses
+// FStringTemplate placeholders %{material}, %{nodes}, %{edges}.
+static const FStringTemplate* GetVisualizerTemplate()
+{
+	struct FCachedVisualizerTemplate
+	{
+		FStringTemplate Template;
+		bool bValid = false;
+	};
+
+	static const FCachedVisualizerTemplate Cached = []()
+	{
+		FCachedVisualizerTemplate Result;
+		const FString Path = FPaths::EngineContentDir() / TEXT("Editor/Material/MaterialIRVisualizerTemplate.html");
+		FString Source;
+		if (!FFileHelper::LoadFileToString(Source, *Path))
+		{
+			UE_LOG(LogMaterial, Warning, TEXT("MIR Visualizer: failed to load template '%s'"), *Path);
+			return Result;
+		}
+		FStringTemplate::FErrorInfo ErrorInfo;
+		if (!Result.Template.Load(MoveTemp(Source), ErrorInfo))
+		{
+			UE_LOG(LogMaterial, Warning, TEXT("MIR Visualizer: template parse error at line %d offset %d: %.*s"),
+				ErrorInfo.Line, ErrorInfo.Offset, ErrorInfo.Message.Len(), ErrorInfo.Message.GetData());
+			return Result;
+		}
+		Result.bValid = true;
+		return Result;
+	}();
+
+	return Cached.bValid ? &Cached.Template : nullptr;
+}
+
+
+// Appends Str to Out with the escapes required to embed a string inside a JSON literal that will
+// then be inlined into an HTML document; angle brackets and ampersand are unicode-escaped so the
+// JSON cannot accidentally close the surrounding <script> tag.
+static void AppendJsonEscaped(FString& Out, FStringView Str)
+{
+	for (TCHAR Ch : Str)
+	{
+		switch (Ch)
+		{
+			case TEXT('"'):  Out.Append(TEXT("\\\""));   break;
+			case TEXT('\\'): Out.Append(TEXT("\\\\"));   break;
+			case TEXT('\n'): Out.Append(TEXT("\\n"));    break;
+			case TEXT('\r'): Out.Append(TEXT("\\r"));    break;
+			case TEXT('\t'): Out.Append(TEXT("\\t"));    break;
+			case TEXT('<'):  Out.Append(TEXT("\\u003c")); break;
+			case TEXT('>'):  Out.Append(TEXT("\\u003e")); break;
+			case TEXT('&'):  Out.Append(TEXT("\\u0026")); break;
+			default:
+				if ((uint32)Ch < 0x20)
+				{
+					Out.Appendf(TEXT("\\u%04x"), (uint32)Ch);
+				}
+				else
+				{
+					Out.AppendChar(Ch);
+				}
+				break;
+		}
+	}
+}
+
+// Appends Str to Out with the minimal HTML entity escaping needed when injecting plain text into
+// element bodies and attribute values (used for the material name shown in the page header).
+static void AppendHtmlEscaped(FString& Out, FStringView Str)
+{
+	for (TCHAR Ch : Str)
+	{
+		switch (Ch)
+		{
+			case TEXT('<'): Out.Append(TEXT("&lt;"));   break;
+			case TEXT('>'): Out.Append(TEXT("&gt;"));   break;
+			case TEXT('&'): Out.Append(TEXT("&amp;"));  break;
+			case TEXT('"'): Out.Append(TEXT("&quot;")); break;
+			default: Out.AppendChar(Ch); break;
+		}
+	}
+}
+
+// Builds the inline identifier shown inside a value's box (operator op, constant value, parameter
+// name, output property, subscript index, etc.). Empty when the value has no meaningful identifier.
+static FString BuildValueName(const FValue* Value)
+{
+	FString Result;
+	if (const FConstant* C = Value->As<FConstant>())
+	{
+		switch (C->Type.GetPrimitive().ScalarKind)
+		{
+			case EScalarKind::Boolean: Result = C->Boolean ? TEXT("true") : TEXT("false"); break;
+			case EScalarKind::Integer: Result = FString::Printf(TEXT("%lld"), C->Integer); break;
+			case EScalarKind::Float:   Result = FString::Printf(TEXT("%g"), C->Float); break;
+			case EScalarKind::Double:  Result = FString::Printf(TEXT("%g"), C->Double); break;
+			default: break;
+		}
+	}
+	else if (const FBuiltin* B = Value->As<FBuiltin>())
+	{
+		Result = LexToString(B->Id);
+	}
+	else if (const FSetMaterialOutput* SMO = Value->As<FSetMaterialOutput>())
+	{
+		Result = (SMO->Property == MP_SubsurfaceColor)
+			? FString(TEXT("Subsurface"))
+			: FMaterialAttributeDefinitionMap::GetAttributeName(SMO->Property);
+	}
+	else if (const FSubscript* Sub = Value->As<FSubscript>())
+	{
+		if (Sub->Arg)
+		{
+			if (const UMaterialAggregate* Agg = Sub->Arg->Type.AsAggregate();
+				Agg && Sub->Index >= 0 && Sub->Index < Agg->Attributes.Num())
+			{
+				Result = FString::Printf(TEXT(".%s"), *Agg->Attributes[Sub->Index].Name.ToString());
+			}
+			else if (Sub->Arg->Type.IsVector() && Sub->Index >= 0 && Sub->Index < 4)
+			{
+				Result = FString::Printf(TEXT(".%c"), TEXT("xyzw")[Sub->Index]);
+			}
+			else
+			{
+				Result = FString::Printf(TEXT("[%d]"), Sub->Index);
+			}
+		}
+		else
+		{
+			Result = FString::Printf(TEXT("[%d]"), Sub->Index);
+		}
+	}
+	else if (const FOperator* Op = Value->As<FOperator>())
+	{
+		Result = LexToString(Op->Op);
+	}
+	else if (const FExtern* Ext = Value->As<FExtern>())
+	{
+		Result = FString(Ext->GetInfo().Name);
+	}
+	else if (const FPrimitiveUniform* PU = Value->As<FPrimitiveUniform>())
+	{
+		Result = PU->Name.ToString();
+	}
+	else if (const FTextureUniform* TU = Value->As<FTextureUniform>())
+	{
+		Result = TU->Name.ToString();
+	}
+	else if (const FVirtualTextureUniform* VTU = Value->As<FVirtualTextureUniform>())
+	{
+		Result = VTU->Name.ToString();
+	}
+	return Result;
+}
+
+// Free-form text shown in the Details row of the side panel. Currently just the in-memory address,
+// useful when correlating a node with logs or a debugger session.
+static FString BuildValueDetail(const FValue* Value)
+{
+	return FString::Printf(TEXT("Address: 0x%p"), Value);
+}
+
+// Builds a comma-separated string of the value's EValueFlags. Skips the AnalyzedForStage*
+// flags (always set after analysis) since they are noise for the panel; surfaces only the
+// flags that say something interesting about the value's lifecycle.
+static FString BuildValueFlags(const FValue* Value)
 {
 	FString Out;
-	TSet<const FValue*> Crawled;
-	TArray<const FValue*> ValueStack;
-
-	void DumpModule(const FMaterialIRModule& Module)
+	auto Add = [&](const TCHAR* Name)
 	{
-		Out.Appendf(TEXT(
-			"digraph G {\n\n"
-			"rankdir=LR\n"
-			"node [shape=box,fontname=\"Consolas\"]\n"
-			"edge [fontname=\"Consolas\"]\n\n"
-		));
-
-		for (int32 EntryPointIndex = 0; EntryPointIndex < Module.GetNumEntryPoints(); ++EntryPointIndex)
+		if (!Out.IsEmpty())
 		{
-			const FMaterialIRModule::FEntryPoint& EntryPoint = Module.GetEntryPoint(EntryPointIndex);
+			Out.Append(TEXT(", "));
+		}
+		Out.Append(Name);
+	};
+	if (Value->HasFlags(EValueFlags::Uniform))
+	{
+		Add(TEXT("Uniform"));
+	}
+	if (Value->HasFlags(EValueFlags::Preshader))
+	{
+		Add(TEXT("Preshader"));
+	}
+	if (Value->HasFlags(EValueFlags::PreshaderOut))
+	{
+		Add(TEXT("PreshaderOut"));
+	}
+	if (Value->HasFlags(EValueFlags::TrivialTailSwizzle))
+	{
+		Add(TEXT("TrivialTailSwizzle"));
+	}
+	return Out;
+}
 
-			for (const FValue* Output : EntryPoint.Outputs)
-			{
-				if (Output)
-				{
-					ValueStack.Push(Output);
-				}
-			}
+// Builds a comma-separated string of the value's EGraphProperties (the propagated
+// subgraph properties, e.g. PixelStageOnly).
+static FString BuildGraphProperties(const FValue* Value)
+{
+	FString Out;
+	auto Add = [&](const TCHAR* Name)
+	{
+		if (!Out.IsEmpty())
+		{
+			Out.Append(TEXT(", "));
+		}
+		Out.Append(Name);
+	};
+	if (Value->HasSubgraphProperties(EGraphProperties::PixelStageOnly))
+	{
+		Add(TEXT("PixelStageOnly"));
+	}
+	if (Value->HasSubgraphProperties(EGraphProperties::ReadsPixelNormal))
+	{
+		Add(TEXT("ReadsPixelNormal"));
+	}
+	return Out;
+}
 
-			while (!ValueStack.IsEmpty())
-			{
-				DumpValue(EntryPointIndex, EntryPoint.Stage, ValueStack.Pop());
-			}
+// Builds the label rendered on the edge for a given use slot. Only kinds where the slot has a
+// meaningful name (operator operands, branch arms, composite components) get a label; every other
+// kind gets an empty string. Subscript intentionally returns empty since the slot is implicit and
+// the index is shown inside the node box already.
+static FString BuildUseLabel(const FValue* Value, int32 UseIndex)
+{
+	if (const FComposite* C = Value->As<FComposite>())
+	{
+		if (const UMaterialAggregate* Agg = C->Type.AsAggregate();
+			Agg && UseIndex >= 0 && UseIndex < Agg->Attributes.Num())
+		{
+			return Agg->Attributes[UseIndex].Name.ToString();
+		}
+		if (C->Type.IsVector() && UseIndex >= 0 && UseIndex < 4)
+		{
+			FString S; S.AppendChar(TEXT("xyzw")[UseIndex]); return S;
+		}
+		return FString::FromInt(UseIndex);
+	}
+	if (Value->As<FBranch>())
+	{
+		static const TCHAR* Uses[] = { TEXT("condition"), TEXT("true"), TEXT("false") };
+		if (UseIndex >= 0 && UseIndex < 3)
+		{
+			return Uses[UseIndex];
+		}
+	}
+	if (Value->As<FOperator>())
+	{
+		static const TCHAR* Uses[] = { TEXT("a"), TEXT("b"), TEXT("c") };
+		if (UseIndex >= 0 && UseIndex < 3)
+		{
+			return Uses[UseIndex];
+		}
+	}
+	return FString();
+}
+
+// Helper struct that owns all the state needed to build the Cytoscape graph: streaming node JSON,
+// edge dedup with per-stage merging, and the BFS scratch buffers reused across entry points.
+struct FDebugDumpIRUseGraphState
+{
+	// (src node, tgt node, useIndex) -> (stage mask, source FValue used to render the use label).
+	struct FEdgeSlot
+	{
+		uint8 StageMask = 0;
+		const FValue* SrcValue = nullptr;
+	};
+
+	const FMaterialIRModule* Module = nullptr;
+	FStringView MaterialName;
+
+	// Each FValue gets one node id the first time it is reached.
+	TMap<const FValue*, int32> NodeIds;
+
+	// Each SetMaterialOutput is duplicated per entry point (one for Pixel, one for Compute, etc.),
+	// so naive per-FValue keying creates a separate node per stage. We collapse them by Name so a
+	// single visualization node represents the logical output, and the per-stage edges to its
+	// arg(s) merge via the existing edge dedup logic.
+	TMap<FStringView, int32> OutputIdsByName;
+	int32 NextNodeId = 0;
+	FString NodesJson;
+	bool bFirstNode = true;
+
+	TMap<TTuple<int32, int32, int32>, FEdgeSlot> Edges;
+
+	// BFS scratch, allocated once and reset per entry point.
+	TSet<const FValue*> Visited;
+	TArray<const FValue*> Stack;
+
+	// Crawls the IR graph back from each entry-point's outputs and writes a self-contained
+	// interactive HTML visualization to '{ProjectSavedDir}/Materials/IRDumpUseGraph.html'.
+	void Run()
+	{
+		const FStringTemplate* Template = GetVisualizerTemplate();
+		if (!Template)
+		{
+			return;
 		}
 
-		Out.Appendf(TEXT("\n}\n"));
+		// Crawl each entry point separately so we can tag every visited use with the stage it
+		// originated from. Edges shared across entry points get their stage bits OR-merged in
+		// FEdgeSlot, which the JS later renders as a striped multi-color edge.
+		for (int32 EntryIdx = 0; EntryIdx < Module->GetNumEntryPoints(); ++EntryIdx)
+		{
+			CrawlEntryPoint(Module->GetEntryPoint(EntryIdx));
+		}
+
+		FString MaterialHtml;
+		AppendHtmlEscaped(MaterialHtml, MaterialName);
+
+		TMap<FString, FString> Params;
+		Params.Reserve(Template->GetNumNamedParameters());
+		Params.Add(TEXT("material"), MoveTemp(MaterialHtml));
+		Params.Add(TEXT("nodes"),    MoveTemp(NodesJson));
+		Params.Add(TEXT("edges"),    BuildEdgesJson());
+
+		FStringTemplateResolver Resolver(*Template, Template->GetTemplateString().Len() + 1024);
+		Resolver.SetParameterMap(&Params);
+		const FString Html = Resolver.Finalize();
+
+		const FString FilePath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Materials"), TEXT("IRDumpUseGraph.html"));
+		FFileHelper::SaveStringToFile(Html, *FilePath);
 	}
 
-	void DumpValue(uint32 EntryPointIndex, MIR::EStage Stage, const FValue* Value)
+	// Walks the IR back from one entry point's outputs, populating NodeIds/NodesJson with nodes and
+	// Edges with per-(src, tgt, slot) FEdgeSlot entries whose stage mask is OR-merged across entry
+	// points sharing the same use.
+	void CrawlEntryPoint(const FMaterialIRModule::FEntryPoint& EP)
 	{
-		const bool bDumpInstructionSequence = CVarDumpMaterialIRUseGraph_EnableNext.GetValueOnAnyThread();
+		Visited.Reset();
+		Stack.Reset();
 
-		// Begin the node declaration
-		Out.Appendf(TEXT("\"%p\" [label=< <b>%s</b>  (%s) <br/> "),
-						Value,
-						LexToString(Value->Kind),
-						!Value->Type.IsPoison() ? *Value->Type.GetSpelling() : TEXT("???"));
-
-		DumpValueInfo(Value);
-
-		// End the node declaration
-		Out.Append(TEXT(">]\n"));
-
-		const FInstruction* Instr = AsInstruction(Value);
-		if (bDumpInstructionSequence && Instr && Instr->Linkage[EntryPointIndex].Next)
+		for (const FValue* Output : EP.Outputs)
 		{
-			Out.Appendf(TEXT("\"%p\" -> \"%p\" [color=\"red\"]\n"), Instr, Instr->Linkage[EntryPointIndex].Next);
+			if (Output)
+			{
+				Stack.Push(Output);
+			}
 		}
 
-		int32 UseIndex = -1;
-		for (const FValue* Use : Value->GetUsesForStage(Stage))
+		while (!Stack.IsEmpty())
 		{
-			++UseIndex;
-
-			if (!Use)
+			const FValue* Value = Stack.Pop();
+			if (Visited.Contains(Value))
 			{
 				continue;
 			}
-			
-			Out.Appendf(TEXT("\"%p\" -> \"%p\" [label=\""), Value, Use);
+			Visited.Add(Value);
 
-			DumpUseInfo(Value, Use, UseIndex);
+			const int32 SrcId = GetOrAddNodeId(Value);
 
-			Out.Appendf(TEXT("\"]\n"));
-
-			if (!Crawled.Contains(Use))
+			// UseIndex must mirror the original operand position even when an operand is null,
+			// so BuildUseLabel produces the right label ("a"/"b"/"c", aggregate field name, etc.).
+			int32 UseIndex = -1;
+			for (const FValue* Use : Value->GetUsesForStage(EP.Stage))
 			{
-				Crawled.Add(Use);
-				ValueStack.Push(Use);
-			}
-
-			if (bDumpInstructionSequence && Instr)
-			{
-				const FInstruction* UseInstr = AsInstruction(Use);
-				if (UseInstr && UseInstr->Linkage[EntryPointIndex].Block != Instr->Linkage[EntryPointIndex].Block)
+				++UseIndex;
+				if (!Use)
 				{
-					Out.Appendf(TEXT("\"%p\" -> \"%p\" [color=\"red\", style=\"dashed\"]\n"), UseInstr, Instr);
+					continue;
 				}
+				const int32 TgtId = GetOrAddNodeId(Use);
+				FEdgeSlot& Slot = Edges.FindOrAdd(MakeTuple(SrcId, TgtId, UseIndex));
+				Slot.StageMask |= (uint8)(1u << (uint32)EP.Stage);
+				Slot.SrcValue = Value;
+				Stack.Push(Use);
 			}
 		}
 	}
 
-	void DumpValueInfo(const FValue* Value)
+	// Returns the node id for Value, emitting a fresh node entry the first time Value is seen.
+	// SetMaterialOutput values are deduplicated by Name so that all per-stage instances share a
+	// single visual node.
+	int32 GetOrAddNodeId(const FValue* Value)
 	{
-		if (const FConstant* Constant = Value->As<FConstant>())
+		int32 ExistingId;
+		if (Find(NodeIds, Value, ExistingId))
 		{
-			switch (Constant->Type.GetPrimitive().ScalarKind)
+			return ExistingId;
+		}
+
+		const int32 Id = NextNodeId;
+		if (const FSetMaterialOutput* SMO = Value->As<FSetMaterialOutput>())
+		{
+			const FStringView Key = SMO->Name.ToView();
+			if (Find(OutputIdsByName, Key, ExistingId))
 			{
-				case EScalarKind::Boolean:  Out.Append(Constant->Boolean ? TEXT("true") : TEXT("false")); break;
-				case EScalarKind::Integer:	 Out.Appendf(TEXT("%lld"), Constant->Integer); break;
-				case EScalarKind::Float: Out.Appendf(TEXT("%f"), Constant->Float); break;
-				case EScalarKind::Double:   Out.Appendf(TEXT("%f"), Constant->Double); break;
-				default: UE_MIR_UNREACHABLE();
+				NodeIds.Add(Value, ExistingId);
+				return ExistingId;
 			}
+			OutputIdsByName.Add(Key, Id);
 		}
-		else if (const FBuiltin* ExternalInput = Value->As<FBuiltin>())
-		{
-			Out.Append(LexToString(ExternalInput->Id));
-		}
-		else if (const FSetMaterialOutput* SetMaterailOutput = Value->As<FSetMaterialOutput>())
-		{
-			const FString& PropertyName = (SetMaterailOutput->Property == MP_SubsurfaceColor)
-				? TEXT("Subsurface")
-				: FMaterialAttributeDefinitionMap::GetAttributeName(SetMaterailOutput->Property);
-		
-			Out.Append(PropertyName);
-		}
-		else if (const FSubscript* Subscript = Value->As<FSubscript>())
-		{
-			if (Subscript->Arg->Type.IsVector())
-			{
-				static const TCHAR* Suffix[] = { TEXT(".x"), TEXT(".y"), TEXT(".z"), TEXT(".w") };
-				check(Subscript->Index < 4); 
-				Out.Append(Suffix[Subscript->Index]);
-			}
-			else
-			{
-				Out.Appendf(TEXT("Index: %d"), Subscript->Index);
-			}
-		}
-		else if (const FOperator* Operator = Value->As<FOperator>())
-		{
-			Out.Append(LexToString(Operator->Op));
-		}
-		else if (const FExtern* Extern = Value->As<FExtern>())
-		{
-			Out.Append(Extern->GetInfo().Name);
-		}
+
+		NodeIds.Add(Value, Id);
+		EmitNodeJson(Value, Id);
+		++NextNodeId;
+		return Id;
 	}
 
-	void DumpUseInfo(const FValue* Value, const FValue* Use, int32 UseIndex)
+	// Appends one node entry (a Cytoscape `{data:{...}}` object) to NodesJson. Each field here
+	// mirrors something the JS side reads — keep them in sync with the visualizer template.
+	void EmitNodeJson(const FValue* Value, int32 Id)
 	{
-		if (const FComposite* Composite = Value->As<FComposite>())
+		if (!bFirstNode)
 		{
-			if (Composite->Type.IsVector())
-			{
-				check(UseIndex < 4);
-				Out.AppendChar(TEXT("xyzw")[UseIndex]);
-			}
-			else
-			{
-				Out.AppendInt(UseIndex);
-			}
+			NodesJson.Append(TEXT(","));
 		}
-		else if (const FBranch* If = Value->As<FBranch>())
+		bFirstNode = false;
+		NodesJson.Appendf(TEXT("{\"data\":{\"id\":\"n%d\",\"label\":\""), Id);
+		AppendJsonEscaped(NodesJson, LexToString(Value->Kind));
+		NodesJson.Append(TEXT("\",\"sub\":\""));
+		AppendJsonEscaped(NodesJson, BuildValueName(Value));
+		NodesJson.Append(TEXT("\",\"type\":\""));
+		AppendJsonEscaped(NodesJson, Value->Type.IsPoison() ? FString(TEXT("???")) : Value->Type.GetSpelling());
+		NodesJson.Append(TEXT("\",\"detail\":\""));
+		AppendJsonEscaped(NodesJson, BuildValueDetail(Value));
+		NodesJson.Append(TEXT("\",\"cat\":\""));
+		NodesJson.Append(AsInstruction(Value) ? TEXT("instr") : TEXT("value"));
+		NodesJson.Append(TEXT("\",\"const\":"));
+		NodesJson.Append(Value->IsConstant() ? TEXT("true") : TEXT("false"));
+		NodesJson.Append(TEXT(",\"flags\":\""));
+		AppendJsonEscaped(NodesJson, BuildValueFlags(Value));
+		NodesJson.Append(TEXT("\",\"props\":\""));
+		AppendJsonEscaped(NodesJson, BuildGraphProperties(Value));
+		NodesJson.Append(TEXT("\",\"preshader\":\""));
+		NodesJson.Append(Value->HasFlags(EValueFlags::Preshader) ? TEXT("yes") : TEXT("no"));
+		NodesJson.Append(TEXT("\"}}"));
+	}
+
+	// Builds the edges section of the Cytoscape JSON from the deduped edge map. Each (src, tgt,
+	// useIndex) becomes one entry carrying its merged stage mask.
+	FString BuildEdgesJson() const
+	{
+		FString Out;
+		bool bFirst = true;
+		int32 EdgeId = 0;
+		for (const auto& Pair : Edges)
 		{
-			static const TCHAR* Uses[] = { TEXT("condition"), TEXT("true"), TEXT("false") };
-			Out.Append(Uses[UseIndex]);
+			if (!bFirst)
+			{
+				Out.Append(TEXT(","));
+			}
+			bFirst = false;
+
+			const int32 SrcId = Pair.Key.Get<0>();
+			const int32 TgtId = Pair.Key.Get<1>();
+			const int32 UseIndex = Pair.Key.Get<2>();
+			const FEdgeSlot& Slot = Pair.Value;
+
+			Out.Appendf(TEXT("{\"data\":{\"id\":\"e%d\",\"source\":\"n%d\",\"target\":\"n%d\",\"label\":\""), EdgeId++, SrcId, TgtId);
+			AppendJsonEscaped(Out, BuildUseLabel(Slot.SrcValue, UseIndex));
+			Out.Append(TEXT("\",\"stages\":["));
+			AppendStageList(Out, Slot.StageMask);
+			Out.Append(TEXT("]}}"));
 		}
-		else if (const FOperator* Operator = Value->As<FOperator>())
+		return Out;
+	}
+
+	// Appends the JSON-quoted stage names whose bit is set in StageMask, comma-separated.
+	static void AppendStageList(FString& Out, uint8 StageMask)
+	{
+		bool bFirst = true;
+		for (uint32 StageBit = 0; StageBit < (uint32)NumStages; ++StageBit)
 		{
-			static const TCHAR* Uses[] = { TEXT("a"), TEXT("b"), TEXT("c") };
-			Out.Append(Uses[UseIndex]);
+			if (!(StageMask & (1u << StageBit)))
+			{
+				continue;
+			}
+			if (!bFirst)
+			{
+				Out.Append(TEXT(","));
+			}
+			bFirst = false;
+			Out.Appendf(TEXT("\"%s\""), LexToString((EStage)StageBit));
 		}
 	}
 };
 
-void DebugDumpIRUseGraph(const FMaterialIRModule& Module)
+void DebugDumpIRUseGraph(FStringView MaterialName, const FMaterialIRModule& Module)
 {
 	FDebugDumpIRUseGraphState State;
-	State.DumpModule(Module);
-
-	FString FilePath = FPaths::Combine(FPaths::ProjectSavedDir(), "Materials", TEXT("IRDumpUseGraph.dot"));
-	FFileHelper::SaveStringToFile(State.Out, *FilePath);
+	State.Module = &Module;
+	State.MaterialName = MaterialName;
+	State.Run();
 }
 
 /* Module IR to textual representation dumping */
 
-/**
- * Returns whether given instruction kind has a dynamic number of arguments, such as the
- * Operator instruction which can have one, two or three arguments.
- */
+// Returns whether given instruction kind has a dynamic number of arguments, such as the
+// Operator instruction which can have one, two or three arguments.
 static bool InstrHasVariableArgCount(MIR::EValueKind Kind)
 {
 	return Kind == MIR::VK_Operator;
@@ -478,6 +785,8 @@ struct FDebugDumpIRState
 		return Id;
 	}
 	
+	// Emits indentation followed by LeftColumn, right-aligned to a fixed 8-char column so all the
+	// '=' signs that follow line up vertically across the whole dump.
 	void AppendLeftColumn(int32 Indentation, FStringView LeftColumn)
 	{
 		for (int32 i = 0; i < Indentation; ++i)
@@ -651,6 +960,7 @@ struct FDebugDumpIRState
 		}
 	}
 
+	// Prints the recap of user-authored HLSL functions referenced by the IR, with their parameters.
 	void DumpFunctionHLSLs()
 	{
 		if (ReferencedFunctionHLSLs.IsEmpty())
@@ -704,7 +1014,10 @@ struct FDebugDumpIRState
 				{
 					for (int32 i = 0; i < Captions.Num(); ++i)
 					{
-						if (i > 0) { Out.Append(TEXT(" ")); }
+						if (i > 0)
+						{
+							Out.Append(TEXT(" "));
+						}
 						Out.Append(Captions[i]);
 					}
 				}
@@ -746,7 +1059,10 @@ struct FDebugDumpIRState
 				{
 					for (int32 i = 0; i < Captions.Num(); ++i)
 					{
-						if (i > 0) { Out.Append(TEXT(" ")); }
+						if (i > 0)
+						{
+							Out.Append(TEXT(" "));
+						}
 						Out.Append(Captions[i]);
 					}
 				}
@@ -759,6 +1075,8 @@ struct FDebugDumpIRState
 	}
 };
 
+// Produces the textual IR dump string for the given module: per-entry-point instructions followed
+// by the referenced-parameters / preshader / HLSL-functions / value-origin metadata recaps.
 FString DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module, const FMaterialInsights* Insights)
 {
 	FDebugDumpIRState State{};

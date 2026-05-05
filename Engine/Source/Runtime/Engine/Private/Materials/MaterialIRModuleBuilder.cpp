@@ -35,6 +35,7 @@
 #include "Math/Color.h"
 #include "Engine/Texture.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ScopeExit.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "RenderUtils.h"
 #include "SubstrateTranslatorCommon.h"
@@ -45,8 +46,14 @@ static TAutoConsoleVariable<int32> CVarMaterialIRDebugDumpLevel(
 	0,
 	TEXT("Whether the material translator should dump debug information about the translated module IR.\n")
 	TEXT("0 (Default): No debug dump generated.\n")
-	TEXT("1: Dump the material IR instructions to readable a human readable textual representation (to '{SavedDir}/Materials/IRDump.txt').\n")
-	TEXT("2: Everything above, plus dump the 'Uses' graph in Graphviz Dot syntax (to '{SavedDir}/Materials/IRDumpUseGraph.dot').\n"),
+	TEXT("1: Dump the material IR instructions to a human-readable textual representation (to '{SavedDir}/Materials/IRDump.txt').\n"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<bool> CVarMaterialIREnableDumpIRGraph(
+	TEXT("r.Material.Translator.EnableDumpIRGraph"),
+	false,
+	TEXT("If true, the material IR translator emits a self-contained interactive HTML use-graph ")
+	TEXT("visualization to '{SavedDir}/Materials/IRDumpUseGraph.html' every time a material is built."),
 	ECVF_RenderThreadSafe);
 
 // Returns whether given property is a customized UV.
@@ -1522,21 +1529,10 @@ struct FMaterialIRModuleBuilderImpl
 		Builder->TargetInsights->IRString = MIR::DebugDumpIR(Builder->MaterialInterface->GetFullName(), *Module, Builder->TargetInsights);
 		
 		// Dump the requested debugging information
-		switch (CVarMaterialIRDebugDumpLevel.GetValueOnGameThread())
+		if (CVarMaterialIRDebugDumpLevel.GetValueOnGameThread() >= 1)
 		{
-			case 2:
-			{
-				MIR::DebugDumpIRUseGraph(*Module);
-				// fallthrough
-			}
-
-			case 1:
-			{
-				// Save the dump to file
-				FString FilePath = FPaths::Combine(FPaths::ProjectSavedDir(), "Materials", TEXT("IRDump.txt"));
-				FFileHelper::SaveStringToFile(Builder->TargetInsights->IRString, *FilePath);
-				// fallthrough
-			}
+			FString FilePath = FPaths::Combine(FPaths::ProjectSavedDir(), "Materials", TEXT("IRDump.txt"));
+			FFileHelper::SaveStringToFile(Builder->TargetInsights->IRString, *FilePath);
 		}
 	}
 	
@@ -1683,6 +1679,17 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 	{
 		return false;
 	}
+
+	// Once Step_EmitSetMaterialPropertyInstructions has succeeded the IR graph is complete enough
+	// to visualize. Dump it on scope exit so we always get the visualization regardless of whether
+	// later steps succeed or fail.
+	ON_SCOPE_EXIT
+	{
+		if (CVarMaterialIREnableDumpIRGraph.GetValueOnAnyThread())
+		{
+			MIR::DebugDumpIRUseGraph(MaterialInterface->GetFullName(), *TargetModule);
+		}
+	};
 
 	// Now that the full IR graph has been produced, starting from the output instructions of each
 	// entry point, crawl the IR graph backwards in order to let each value analyze itself. A value

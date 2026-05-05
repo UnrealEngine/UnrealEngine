@@ -39902,6 +39902,7 @@
     <File Name="Engine/Content/Editor/EpicSurvey/survey.json" Hash="b18a4fc5440d7310c863df41611f32a1f7436ff8" />
     <File Name="Engine/Content/Editor/EpicSurvey/survey_banner.png" Hash="1a2c309b3526bcaa98338f67e15ac29ddf6ab4e4" />
     <File Name="Engine/Content/Editor/EpicSurvey/survey_index.json" Hash="c95545f6f96fce4bbc34d0d0a53c7a81a76b4e47" />
+    <File Name="Engine/Content/Editor/Material/MaterialIRVisualizerTemplate.html" Hash="ebeec7c252e3b9194df524eb1bf5311b0c73b42e" />
     <File Name="Engine/Content/Editor/PIEPreviewDeviceSpecs/Android/Galaxy Note 9 (Adreno).json" Hash="7b4b84ff91b1eb3121621f6ae6b116d555cb481c" />
     <File Name="Engine/Content/Editor/PIEPreviewDeviceSpecs/Android/Galaxy Note 9 (Mali).json" Hash="24f44f6a6c098165e1bdec527ef87b545c41c53a" />
     <File Name="Engine/Content/Editor/PIEPreviewDeviceSpecs/Android/Galaxy S7 (Adreno).json" Hash="26a90c402bb2b9b908b10287b33027afd2d024dc" />
@@ -216035,6 +216036,7 @@
     <Blob Hash="ebeb7ec7d583432bded9255e70b1ee12edc0a361" Size="17160" PackHash="7a1230c7dab07058eac35c98cb1aeff592d4cd6c" PackOffset="1103584" />
     <Blob Hash="ebecff71bfcdc2a188ede42168f2f3377999c1ac" Size="5570824" PackHash="86591a4ccf34c53978224fbbbdbb33ee9d010ac2" PackOffset="8" />
     <Blob Hash="ebed6bb95b85843d3f9531aaac1cd26348bf9790" Size="61095" PackHash="4dbbcf4a9915d59a71d452356e8f5559c6cd3f71" PackOffset="1982034" />
+    <Blob Hash="ebeec7c252e3b9194df524eb1bf5311b0c73b42e" Size="17010" PackHash="754e8dc99cf00373a5eb792aac713c54a5adc247" PackOffset="8" />
     <Blob Hash="ebf00ff24628774085db049bde9ae36d0fcd3b5a" Size="6780" PackHash="c418e768f197a31e508d8529333616290420f4ae" PackOffset="1687204" />
     <Blob Hash="ebf0a82dc449c8d116935169fa5cd29019597aa8" Size="337" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="698417" />
     <Blob Hash="ebf0b58ecee961997d7ddf46bab92dc58de73b82" Size="1580" PackHash="0d1a8db8ecac47de71532ff5913a517c64111ce7" PackOffset="528229" />
@@ -228438,6 +228440,7 @@
     <Pack Hash="7541f1cd5b6ee515b545864867c0e41125fe7cad" Size="3491222" CompressedSize="451888" RemotePath="UnrealEngine-52024369" />
     <Pack Hash="754553ae10302921ac031b53c71fb8938d338fa2" Size="2012992" CompressedSize="211153" RemotePath="UnrealEngine-46736329" />
     <Pack Hash="7545546d7bb98d4439bb4868b8c765579f9a7308" Size="2084417" CompressedSize="851531" RemotePath="UnrealEngine-48323088" />
+    <Pack Hash="754e8dc99cf00373a5eb792aac713c54a5adc247" Size="17018" CompressedSize="5296" RemotePath="UnrealEngine-53502976" />
     <Pack Hash="75531423ce0cc73fa66fcf79458c718cf4800c00" Size="15728" CompressedSize="1701" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="755bfe29d9d2dfea2627a5f7c838f7181e8f015e" Size="573581" CompressedSize="107923" RemotePath="UnrealEngine-39995728" />
     <Pack Hash="755ce09cc125b4a782d198f242dd261e818b5fd0" Size="17657752" CompressedSize="3597096" RemotePath="UnrealEngine-49950983" />
