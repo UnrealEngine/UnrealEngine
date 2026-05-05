@@ -224,7 +224,8 @@ TArray<FRigVMExternalVariable> URigVMBlueprint::GetExternalVariables(bool bFallb
 	TArray<FRigVMExternalVariable> ExternalVariables;
 	if (URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass())
 	{
-		if (URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */)))
+		const bool bCreateCDO = !IsAsyncLoading();
+		if (URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */)))
 		{
 			return CDO->GetExternalVariablesImpl(bFallbackToBlueprint /* rely on variables within blueprint */);
 		}
@@ -413,7 +414,8 @@ TMap<FString, FSoftObjectPath>& URigVMBlueprint::GetUserDefinedStructGuidToPathN
 	if (bFromCDO)
 	{
 		URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass();
-		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */));
+		const bool bCreateCDO = !IsAsyncLoading();
+		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */));
 		if (CDO)
 		{
 			return CDO->UserDefinedStructGuidToPathName;
@@ -427,7 +429,8 @@ TMap<FString, FSoftObjectPath>& URigVMBlueprint::GetUserDefinedEnumToPathName(bo
 	if (bFromCDO)
 	{
 		URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass();
-		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */));
+		const bool bCreateCDO = !IsAsyncLoading();
+		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */));
 		if (CDO)
 		{
 			return CDO->UserDefinedEnumToPathName;
@@ -441,7 +444,8 @@ TSet<TObjectPtr<UObject>>& URigVMBlueprint::GetUserDefinedTypesInUse(bool bFromC
 	if (bFromCDO)
 	{
 		URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass();
-		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */));
+		const bool bCreateCDO = !IsAsyncLoading();
+		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */));
 		if (CDO)
 		{
 			return CDO->UserDefinedTypesInUse;
@@ -459,7 +463,8 @@ const TArray<FString>& URigVMBlueprint::GetRequiredPlugins(bool bRefresh) const
 	
 	if (URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass())
 	{
-		if (URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */)))
+		const bool bCreateCDO = !IsAsyncLoading();
+		if (URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */)))
 		{
 			CDO->GenerateRequiredPluginsData(CDO->GetRigVMExtendedExecuteContext());
 			return CDO->GetRequiredPlugins();
@@ -755,7 +760,8 @@ void URigVMBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	IRigVMEditorAssetInterface::PreSave(ObjectSaveContext);
 	if (URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass())
 	{
-		if (const URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */)))
+		const bool bCreateCDO = !IsAsyncLoading();
+		if (const URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */)))
 		{
 			RigClass->SupportedEventNames = SupportedEventNames;
 		}
@@ -801,7 +807,8 @@ void URigVMBlueprint::PreCompile()
 {
 	if (URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass())
 	{
-		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */));
+		const bool bCreateCDO = !IsAsyncLoading();
+		if (URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */)))
 		{
 			SetupDefaultObjectDuringCompilation(CDO);
 			if (!this->HasAnyFlags(RF_Transient | RF_Transactional))
@@ -1183,7 +1190,8 @@ TArray<FRigVMGraphVariableDescription> URigVMBlueprint::GetAssetVariables() cons
 FString URigVMBlueprint::GetVariableDefaultValue(const FName& InName, bool bFromDebuggedObject) const
 {
 	FString DefaultValue;
-	UObject* ObjectContainer = bFromDebuggedObject ? GetObjectBeingDebugged() : GeneratedClass->GetDefaultObject();
+	const bool bCreateCDO = !IsAsyncLoading();
+	UObject* ObjectContainer = bFromDebuggedObject ? GetObjectBeingDebugged() : GeneratedClass->GetDefaultObject(bCreateCDO);
 	if(ObjectContainer)
 	{
 		FProperty* TargetProperty = FindFProperty<FProperty>(GeneratedClass, InName);
