@@ -4,6 +4,7 @@
 #include "ViewDefinitions.h"
 #include "ScenePrivate.h"
 #include "RenderUtils.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinningDefinitions.h"
 #include "ViewData.h"
@@ -1820,11 +1821,28 @@ void FSkinningSceneExtension::FUpdater::PreGPUSceneUpdate(FRDGBuilder& GraphBuil
 
 		FRDGBufferRef TransformBuffer = Parameters.BoneTransforms->GetParent();
 
-		const bool bUseStagingBuffer = DefragStagingBuffer != nullptr;
+		// When there's no defrag happening, the destination and source buffers are the same. This
+		// is safe because the copy algorithm guarantees that no writes and reads overlap.
+		// 
+		// However, OpenGL ES 3.1 doesn't allow the buffer to be used for both reading and writing
+		// like this, so on mobile (the bSelfAliasedOnMobile case) we create an additional UAV to 
+		// get around this problem. There is no additional barrier, so the performance and memory 
+		// overhead is minimal, but still worth the effort to avoid on other platforms.
+		const bool bMobilePlatform = IsMobilePlatform(SceneData->Scene.GetShaderPlatform());
+		const bool bUseStagingBuffer = (DefragStagingBuffer != nullptr) || bMobilePlatform;
+		const bool bSelfAliasedOnMobile = bMobilePlatform && (DefragStagingBuffer == nullptr);
 
 		FCopyPreviousTransformsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCopyPreviousTransformsCS::FParameters>();
-		PassParameters->DstTransformBuffer = GetCompressedBoneTransformUAV(GraphBuilder, TransformBuffer);
-		PassParameters->SrcTransformBuffer = GetCompressedBoneTransformSRV(GraphBuilder, bUseStagingBuffer ? DefragStagingBuffer : GetDefaultCompressedBoneTransformBuffer(GraphBuilder));
+		if (bSelfAliasedOnMobile)
+		{
+			PassParameters->DstTransformBuffer = GraphBuilder.CreateUAV(TransformBuffer, COMPRESSED_BONE_TRANSFORM_PIXEL_FORMAT, ERDGUnorderedAccessViewFlags::SkipBarrier);
+			PassParameters->SrcTransformBuffer = GetCompressedBoneTransformSRV(GraphBuilder, TransformBuffer);
+		}
+		else
+		{
+			PassParameters->DstTransformBuffer = GetCompressedBoneTransformUAV(GraphBuilder, TransformBuffer);
+			PassParameters->SrcTransformBuffer = GetCompressedBoneTransformSRV(GraphBuilder, bUseStagingBuffer ? DefragStagingBuffer : GetDefaultCompressedBoneTransformBuffer(GraphBuilder));
+		}
 		PassParameters->CopyHeaders = GraphBuilder.CreateSRV(HeaderBuffer);
 
 		FCopyPreviousTransformsCS::FPermutationDomain PermutationVector;
@@ -1835,7 +1853,7 @@ void FSkinningSceneExtension::FUpdater::PreGPUSceneUpdate(FRDGBuilder& GraphBuil
 		const uint32 NumElementGroups = FMath::DivideAndRoundUp(MaxElementsPerCopy, GroupSize);
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("CopyTransforms (%d entries, %d max elements, %s)", NumCopies, MaxElementsPerCopy, bUseStagingBuffer ? TEXT("staged") : TEXT("direct")),
+			RDG_EVENT_NAME("CopyTransforms (%d entries, %d max elements, %s)", NumCopies, MaxElementsPerCopy, bSelfAliasedOnMobile ? TEXT("self-aliased") : (bUseStagingBuffer ? TEXT("staged") : TEXT("direct"))),
 			ComputeShader,
 			PassParameters,
 			FIntVector(NumElementGroups, NumCopies, 1)
