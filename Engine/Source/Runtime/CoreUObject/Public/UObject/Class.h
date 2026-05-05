@@ -763,7 +763,7 @@ public:
 
 #if DO_CHECK
 	/** Returns true if this object has been initialized to the point that its property chain data is available. */
-	bool DebugIsPropertyChainReady() const;
+	UE_INTERNAL COREUOBJECT_API bool DebugIsPropertyChainReady() const;
 #endif
 
 	/** Look up a property by an alternate name if it was not found in the first search, this is overridden for user structs */

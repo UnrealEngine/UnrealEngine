@@ -4467,6 +4467,10 @@ static const UStruct* GetSuperToBind(const UStruct* Struct)
 
 static bool BindStructOnly(FBindId Id, const UStruct* Struct)
 {
+#if DO_CHECK
+	checkf(Struct->DebugIsPropertyChainReady(), TEXT("%s has not been linked"), *GUE.Debug.Print(Id));
+#endif
+
 	if (GUE.Customs.FindStruct(Id))
 	{
 		return false;
