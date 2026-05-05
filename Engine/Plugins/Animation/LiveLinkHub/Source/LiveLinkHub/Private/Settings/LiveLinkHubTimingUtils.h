@@ -22,6 +22,11 @@ namespace UE::LiveLinkHubTimingUtils::Private
 	void BroadcastCurrentSettings();
 
 	/**
+	 * Clear GEngine's custom time step if it matches the one defined in the active MediaProfile.
+	 */
+	void ClearMediaProfileCustomTimeStepFromEngine();
+
+	/**
 	 * Transient override for the timecode evaluation type during playback.
 	 * When set, this overrides the EvaluationType in the settings returned by GetTimecodeSettingsFromActiveProfile().
 	 */
