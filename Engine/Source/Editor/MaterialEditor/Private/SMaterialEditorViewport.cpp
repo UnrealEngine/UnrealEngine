@@ -490,12 +490,6 @@ bool SMaterialEditor3DPreviewViewport::SetPreviewAsset(UObject* InAsset)
 		{
 			if (PreviewPrimType != TPT_None)
 			{
-				// Save the preview mesh as default
-				if (MaterialEditorOptions)
-				{
-					MaterialEditorOptions->SetPreviewMesh(InAsset);
-				}
-
 				if (PreviewMaterial)
 				{
 					PreviewMaterial->PreviewMesh = nullptr;
@@ -507,6 +501,12 @@ bool SMaterialEditor3DPreviewViewport::SetPreviewAsset(UObject* InAsset)
 				{
 					PreviewMaterial->PreviewMesh = InAsset->GetPathName();
 				}
+			}
+			
+			// Save the preview mesh as default
+			if (MaterialEditorOptions)
+			{
+				MaterialEditorOptions->SetPreviewMesh(InAsset);
 			}
 		}
 	}
