@@ -235,6 +235,12 @@ static void RefreshAssetInformationInternal(const TArray<FAssetData>* Assets, co
 			// Fake asset name, asset path from the package name
 			TempAssetName = FPackageName::GetShortName(PackageName);
 			TempAssetPath = MoveTemp(PackageName);
+
+			if (FPackageName::IsVerseExtension(*Extension))
+			{
+				TempAssetType = LOCTEXT("SourceControl_VerseFileType", "VERSE File").ToString();
+				TempAssetTypeName = TempAssetType;
+			}
 		}
 		else
 		{
