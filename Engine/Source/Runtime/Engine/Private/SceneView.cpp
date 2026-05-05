@@ -50,6 +50,12 @@ IMPLEMENT_STATIC_AND_SHADER_UNIFORM_BUFFER_STRUCT(FViewUniformShaderParameters, 
 IMPLEMENT_STATIC_AND_SHADER_UNIFORM_BUFFER_STRUCT(FInstancedViewUniformShaderParameters, "InstancedView", InstancedView);
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileDirectionalLightShaderParameters, "MobileDirectionalLight");
 
+static TAutoConsoleVariable<float> CVarSceneDepthFudgeFactor(
+	TEXT("r.SceneDepthFudgeFactor"),
+	1e-13,
+	TEXT("Subtract a tiny number to avoid divide by 0 errors in the shader when a very far distance is decided from the depth buffer."),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<float> CVarSSRMaxRoughness(
 	TEXT("r.SSR.MaxRoughness"),
 	-1.0f,
@@ -536,7 +542,7 @@ FVector4f CreateInvDeviceZToWorldZTransform(const FMatrix& ProjMatrix)
 
 		// Subtract a tiny number to avoid divide by 0 errors in the shader when a very far distance is decided from the depth buffer.
 		// This fixes fog not being applied to the black background in the editor.
-		SubtractValue -= 1e-16;
+		SubtractValue -= CVarSceneDepthFudgeFactor.GetValueOnAnyThread();
 
 		return FVector4f(
 			0.0f,
