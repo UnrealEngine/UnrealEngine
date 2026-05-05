@@ -61,7 +61,6 @@ public class LiveLinkHubTarget : TargetRules
 			"LiveLinkKiProDevice",
 			"LiveLinkSoundDevice",
 			"LiveLinkOBSDevice",
-			"LiveLinkReaperDevice",
 
 			"LiveLinkOpenVR",
 			"LiveLinkOpenTrackIO",
