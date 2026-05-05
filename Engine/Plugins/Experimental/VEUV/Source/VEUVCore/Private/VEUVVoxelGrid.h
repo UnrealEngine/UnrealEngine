@@ -150,6 +150,13 @@ namespace VEUV
 		Eigen::Vector2f SampleUV(const Eigen::VectorXf& SolvedUV, const Eigen::Vector3f& Position) const;
 
 		/**
+		 * Find the voxel index that contains a position via floor lookup.
+		 * @param Position The grid wise position
+		 * @return Voxel index of Position clamped to grid bounds
+		 */
+		int32 GetVoxelIndexAtPosition(const Eigen::Vector3f& Position) const;
+
+		/**
 		 * Allocate a new corner index
 		 * @return Index, may be reused
 		 */

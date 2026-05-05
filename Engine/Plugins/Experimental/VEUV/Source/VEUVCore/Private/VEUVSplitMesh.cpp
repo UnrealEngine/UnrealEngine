@@ -221,11 +221,37 @@ static void SplitFacesInternal(
 				Voxel.Faces.Add(OutMesh.Faces.Num());
 			}
 			
+			// Assign voxel per-vertex so AssignVertexUVs interpolates the chart cage rather 
+			// than extrapolating Class.Value's cage when the triangle straddles voxels.
+			auto VertexVoxel = [&Class, &Grid, SolveContext, bIsVoxelSplit](const Eigen::Vector3f& Pos) -> int32
+			{
+				// Single-voxel case: nothing to disambiguate
+				if (bIsVoxelSplit || Class.Value == INDEX_NONE)
+				{
+					return Class.Value;
+				}
+
+				// Multi-voxel case: Assign by snapping to voxel, but guard against edge case
+				// where that voxel wound up in a different chart 
+				// (e.g. due to floating point error causing the tri-box overlap test to disagree with GetVoxelIndexAtPosition)
+				const int32 PosVoxel = Grid.GetVoxelIndexAtPosition(Pos);
+				if (SolveContext)
+				{
+					const int32 ClassChart = SolveContext->VoxelChartIndices.IsValidIndex(Class.Value) ? SolveContext->VoxelChartIndices[Class.Value] : INDEX_NONE;
+					const int32 PosChart = SolveContext->VoxelChartIndices.IsValidIndex(PosVoxel) ? SolveContext->VoxelChartIndices[PosVoxel] : INDEX_NONE;
+					if (PosChart != ClassChart)
+					{
+						return Class.Value;
+					}
+				}
+				return PosVoxel;
+			};
+
 			// Pull in relevant attributes by its face
 			OutMesh.Faces.Add(Eigen::Vector3i(
-				PullVertex(Remap, Face.x(), Class.Value),
-				PullVertex(Remap, Face.y(), Class.Value),
-				PullVertex(Remap, Face.z(), Class.Value)
+				PullVertex(Remap, Face.x(), VertexVoxel(P0)),
+				PullVertex(Remap, Face.y(), VertexVoxel(P1)),
+				PullVertex(Remap, Face.z(), VertexVoxel(P2))
 			));
 			
 			continue;
