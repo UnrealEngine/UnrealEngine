@@ -311,6 +311,63 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(FindWithByPredicate(FloatMap.CreateConstIterator(), ValueC, GetValueProjectionConst, TestValuePredicate), TEXT("Iterator did not contain expected value"));
 			}
 
+			// Reset
+			{
+				const int32 PreResetMax = FloatMap.Max();
+				UScriptStruct* PreResetValueType = FloatMap.GetValueType();
+
+				AddErrorIfFalse(!FloatMap.IsEmpty(), TEXT("Map should not be empty before reset"));
+				AddErrorIfFalse(FloatMap.Num() == 5, TEXT("Unexpected map size before reset"));
+				AddErrorIfFalse(PreResetMax >= 5, TEXT("Unexpected map capacity before reset"));
+
+				FloatMap.Reset();
+
+				AddErrorIfFalse(FloatMap.IsEmpty(), TEXT("Map should be empty after reset"));
+				AddErrorIfFalse(FloatMap.Num() == 0, TEXT("Unexpected map size after reset"));
+				AddErrorIfFalse(FloatMap.Max() == PreResetMax, TEXT("Reset should preserve reserved capacity"));
+				AddErrorIfFalse(FloatMap.GetValueType() == PreResetValueType, TEXT("Reset should preserve value type"));
+
+				AddErrorIfFalse(!FloatMap.Contains(TEXT("TestValue0")), TEXT("Map should not contain values after reset"));
+				AddErrorIfFalse(!FloatMap.Contains(TEXT("TestValue1")), TEXT("Map should not contain values after reset"));
+				AddErrorIfFalse(!FloatMap.Contains(TEXT("TestValueA")), TEXT("Map should not contain values after reset"));
+				AddErrorIfFalse(!FloatMap.Contains(TEXT("TestValueB")), TEXT("Map should not contain values after reset"));
+				AddErrorIfFalse(!FloatMap.Contains(TEXT("TestValueC")), TEXT("Map should not contain values after reset"));
+
+				AddErrorIfFalse(FloatMap.IndexOf(TEXT("TestValue0")) == INDEX_NONE, TEXT("Map should not contain values after reset"));
+				AddErrorIfFalse(FloatMap.Find(TEXT("TestValue0")) == nullptr, TEXT("Map should not contain values after reset"));
+
+				AddErrorIfFalse(IteratorSize(FloatMap.CreateIterator()) == 0, TEXT("Iterator should be empty after reset"));
+				AddErrorIfFalse(IteratorSize(FloatMap.CreateConstIterator()) == 0, TEXT("Iterator should be empty after reset"));
+
+				// Re-adding after reset should work and reuse the preserved capacity
+				bSuccess = true;
+				bSuccess &= FloatMap.Add(TEXT("TestValue0"), Value0);
+				bSuccess &= FloatMap.Add(TEXT("TestValue1"), Value1);
+
+				AddErrorIfFalse(bSuccess, TEXT("Failed to add values to map after reset"));
+				AddErrorIfFalse(FloatMap.Num() == 2, TEXT("Unexpected map size after re-adding"));
+				AddErrorIfFalse(FloatMap.Max() == PreResetMax, TEXT("Reset should preserve reserved capacity for re-adding"));
+				AddErrorIfFalse(FloatMap.Contains(TEXT("TestValue0")), TEXT("Failed to add value to map after reset"));
+				AddErrorIfFalse(FloatMap.Contains(TEXT("TestValue1")), TEXT("Failed to add value to map after reset"));
+				UE_RETURN_ON_ERROR(FloatMap.Find(TEXT("TestValue0")) != nullptr, TEXT("Failed to add value to map after reset"));
+				UE_RETURN_ON_ERROR(FloatMap.Find(TEXT("TestValue1")) != nullptr, TEXT("Failed to add value to map after reset"));
+				AddErrorIfFalse(FloatMap.Find(TEXT("TestValue0"))->Value == Value0.Value, TEXT("Unexpected mapped value after reset"));
+				AddErrorIfFalse(FloatMap.Find(TEXT("TestValue1"))->Value == Value1.Value, TEXT("Unexpected mapped value after reset"));
+
+				// Reset again, then reset on an already empty map to verify idempotency
+				FloatMap.Reset();
+
+				AddErrorIfFalse(FloatMap.IsEmpty(), TEXT("Map should be empty after second reset"));
+				AddErrorIfFalse(FloatMap.Num() == 0, TEXT("Unexpected map size after second reset"));
+				AddErrorIfFalse(FloatMap.Max() == PreResetMax, TEXT("Reset should preserve reserved capacity"));
+
+				FloatMap.Reset();
+
+				AddErrorIfFalse(FloatMap.IsEmpty(), TEXT("Map should be empty after reset on empty map"));
+				AddErrorIfFalse(FloatMap.Num() == 0, TEXT("Unexpected map size after reset on empty map"));
+				AddErrorIfFalse(FloatMap.Max() == PreResetMax, TEXT("Reset on empty map should preserve reserved capacity"));
+			}
+
 			ReleaseUnboundValueMap(&FloatMap);
 		}
 

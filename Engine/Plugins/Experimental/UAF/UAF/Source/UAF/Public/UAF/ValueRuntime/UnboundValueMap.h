@@ -66,6 +66,9 @@ namespace UE::UAF
 		// The value getter (and/or caller) is responsible for validating the value type
 		virtual void GetValueWithGetter(int32 Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const = 0;
 
+		// Empties the map while preserving its reserved capacity
+		virtual void Reset() = 0;
+
 	protected:
 		// Default construction for an empty map
 		UE_API FUnboundValueMap();
@@ -181,6 +184,9 @@ namespace UE::UAF
 
 		// Removes a mapping, O(1)
 		void RemoveAt(int32 Index);
+
+		// Empties the map while preserving its reserved capacity
+		virtual void Reset() override;
 
 		// Finds a mapping and returns a pointer to it or nullptr if not found, O(logN)
 		[[nodiscard]] InValueType* Find(FName Name);
@@ -537,6 +543,17 @@ namespace UE::UAF
 		RelocateConstructItems<FName>(Names + Index, Names + Index + 1, NumToMove);
 		RelocateConstructItems<InValueType>(Values + Index, Values + Index + 1, NumToMove);
 		NumValues--;
+	}
+
+	template<class InValueType>
+	inline void TUnboundValueMap<InValueType>::Reset()
+	{
+		if (NumValues != 0)
+		{
+			// FNames don't need to be destroyed, only destroy the values
+			DestructItems<InValueType>(GetValues(), NumValues);
+			NumValues = 0;
+		}
 	}
 
 	template<class InValueType>
