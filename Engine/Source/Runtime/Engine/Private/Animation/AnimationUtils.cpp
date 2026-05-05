@@ -1154,9 +1154,6 @@ bool FAnimationUtils::CompressAnimBones(FCompressibleAnimData& AnimSeq, FCompres
 
 bool FAnimationUtils::CompressAnimCurves(FCompressibleAnimData& AnimSeq, FCompressedAnimSequence& Target)
 {
-	// Clear any previous data we might have even if we end up failing to compress
-	Target.ClearCompressedCurveData();
-
 	if (AnimSeq.CurveCompressionSettings == nullptr || !AnimSeq.CurveCompressionSettings->AreSettingsValid())
 	{
 		return false;
