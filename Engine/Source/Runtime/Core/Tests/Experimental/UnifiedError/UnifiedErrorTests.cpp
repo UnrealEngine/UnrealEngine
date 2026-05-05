@@ -989,12 +989,12 @@ TEST_CASE_NAMED(FUnifiedErrorTest_StructuredLogSmoke, "System::Core::Experimenta
 	// Invalidated error — SerializeForLog must not crash when details are null
 	FError Invalidated = UE::UnifiedErrorTest::WithInt(99);
 	Invalidated.Invalidate();
-	UE_LOGFMT(LogTemp, Log, "Invalidated error: {Error}", Invalidated);
+	UE_LOGFMT(LogTemp, Log, "FError that has been invalidated: {Error}", Invalidated);
 
 	// Moved-from error — same concern
 	FError MovedFrom = UE::UnifiedErrorTest::Empty();
 	FError MovedTo(MoveTemp(MovedFrom));
-	UE_LOGFMT(LogTemp, Log, "Moved-from error: {Error}", MovedFrom);
+	UE_LOGFMT(LogTemp, Log, "FError that has been moved from: {Error}", MovedFrom);
 }
 
 #endif // WITH_TESTS
