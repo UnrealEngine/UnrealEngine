@@ -66,9 +66,7 @@ namespace uba
 // TIME_WAIT, no bind contention. Disabled on Wine — CancelSynchronousIo can't
 // reach Linux fds owned by UbaWine.dll.so, and pthread_kill from a Windows
 // binary running under Wine is not portable.
-#ifndef UBA_FAST_SOCKET_EXIT
-#define UBA_FAST_SOCKET_EXIT (PLATFORM_WINDOWS || PLATFORM_LINUX)
-#endif
+#define UBA_FAST_SOCKET_EXIT PLATFORM_LINUX
 
 namespace uba
 {
@@ -2098,42 +2096,28 @@ namespace uba
 #if UBA_FAST_SOCKET_EXIT
 	static void WakeBlockedSocketThread(Thread& t)
 	{
-		void* h = t.GetNativeHandle();
-		if (!h)
-			return;
-		#if PLATFORM_WINDOWS
-		CancelSynchronousIo((HANDLE)h);
-		#else
-		pthread_kill(*(pthread_t*)&h, SIGUSR2);
-		#endif
+		if (void* h = t.GetNativeHandle())
+			pthread_kill(*(pthread_t*)&h, SIGUSR2);
 	}
 #endif
 
 	bool ShutdownSocket(Logger& logger, Socket s, Thread* recvThread, ThreadedSendContext* sendCtx, const tchar* hint)
 	{
 #if UBA_FAST_SOCKET_EXIT
-		// Fast path: wake blocked recv/send threads via per-thread cancellation
-		// (CancelSynchronousIo / pthread_kill SIGUSR2) instead of shutdown(SHUT_RDWR).
-		// No FIN goes on the wire → SetNoLinger {1,0} + close() emit RST → no TIME_WAIT.
-		// Skipped on Wine: CancelSynchronousIo can't reach Linux fds owned by UbaWine.dll.so.
-		bool useFastPath = true;
-		#if PLATFORM_WINDOWS
-		useFastPath = !IsRunningWine();
-		#endif
-		if (useFastPath)
+		if (recvThread && !recvThread->IsInside())
 		{
-			if (recvThread && !recvThread->IsInside())
-				WakeBlockedSocketThread(*recvThread);
+			WakeBlockedSocketThread(*recvThread);
 			if (sendCtx && !sendCtx->thread.IsInside())
 				WakeBlockedSocketThread(sendCtx->thread);
 			return true;
 		}
-#endif
+#else
 		(void)recvThread; (void)sendCtx;
 		if (SocketShutdown(s) == 0)
 			return true;
 		logger.Info(TC("Failed to shutdown socket %llu in %s (%s)"), s.internal, hint, LastErrorToText(WSAGetLastError()).data);
 		return false;
+#endif
 	}
 
 	bool CloseSocket(Logger& logger, Socket s, const tchar* hint)
