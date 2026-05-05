@@ -366,7 +366,14 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewHan
 	VerticalBox->AddSlot()
 		.AutoHeight()
 		[
-			CreatePropertyCheckBoxWidget(ShowHandsProperty->GetDisplayNameText(), ShowHandsProperty, SkinToolProperties, SkinToolPropertiesDefault)
+			SNew(SBox)
+			.IsEnabled_Lambda([SkinToolProperties, ShowHandsProperty]()
+			{
+				return IsValid(SkinToolProperties) && SkinToolProperties->CanEditChange(ShowHandsProperty);
+			})
+			[
+				CreatePropertyCheckBoxWidget(ShowHandsProperty->GetDisplayNameText(), ShowHandsProperty, SkinToolProperties, SkinToolPropertiesDefault)
+			]
 		];
 
 	VerticalBox->AddSlot()

@@ -2,9 +2,14 @@
 
 #include "MetaHumanCharacterEditorSkinTool.h"
 #include "MetaHumanCharacterEditorActor.h"
+#include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
+#include "MetaHumanInvisibleDrivingActor.h"
+#include "MetaHumanCharacterAnimInstance.h"
 #include "MetaHumanCharacterEditorToolCommandChange.h"
 #include "MetaHumanFaceTextureSynthesizer.h"
+#include "Animation/AnimSequence.h"
+#include "Containers/Ticker.h"
 #include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 #include "ToolBuilderUtil.h"
 #include "ToolTargetManager.h"
@@ -13,6 +18,8 @@
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "Editor/EditorEngine.h"
 #include "Misc/MessageDialog.h"
+#include "UObject/Package.h"
+#include "UObject/ObjectSaveContext.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorSkinTool"
 
@@ -191,6 +198,21 @@ bool UMetaHumanCharacterEditorSkinToolProperties::CanEditChange(const FProperty*
 		{
 			bIsEditable = false;
 		}
+
+		// bShowHands needs a rigged character; the open-palm pose drives rigged hand bones, so it
+		// is meaningless on an unrigged character.
+		if (bIsEditable && PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, bShowHands))
+		{
+			UMetaHumanCharacterEditorSkinTool* SkinTool = GetTypedOuter<UMetaHumanCharacterEditorSkinTool>();
+			if (SkinTool)
+			{
+				UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(SkinTool->GetTarget());
+				if (Character)
+				{
+					bIsEditable = UMetaHumanCharacterEditorSubsystem::Get()->GetRiggingState(Character) == EMetaHumanCharacterRigState::Rigged;
+				}
+			}
+		}
 	}
 
 	return bIsEditable;
@@ -213,6 +235,7 @@ bool UMetaHumanCharacterEditorSkinToolProperties::CanEditRigRestrictedProperties
 	const EMetaHumanCharacterRigState RiggingState = UMetaHumanCharacterEditorSubsystem::Get()->GetRiggingState(Character);
 	return RiggingState == EMetaHumanCharacterRigState::Unrigged;
 }
+
 
 bool UMetaHumanCharacterEditorSkinToolProperties::IsRigRestrictedProperty(const FProperty* InProperty)
 {
@@ -279,6 +302,9 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 	check(Character);
 
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	PreShowHandsCameraFrame = Character->ViewportSettings.CameraFrame;
+	bShowHandsPoseActivated = false;
 
 	// Initialize the tool properties from the values stored in the Character
 	FaceState = Subsystem->CopyFaceState(Character);
@@ -519,10 +545,10 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 	FaceTextureIndexProperty->SetMetaData("ClampMax", FString::FromInt(Subsystem->GetMaxHighFrequencyIndex() - 1));
 
 	SkinToolProperties->WatchProperty(SkinToolProperties->bShowHands,
-		[this](bool bInShowHands)
-		{
-			SetShowHandsPose(bInShowHands);
-		});
+		[this](bool bInShowHands) { OnShowHandsChanged(bInShowHands); });
+
+	SkinToolProperties->RestoreProperties(this, FString::Printf(TEXT("MetaHumanCharacterEditorSkinTool_%s"), *Character->GetName()));
+	SetEnableSkinFilter(SkinToolProperties->bIsSkinFilterEnabled);
 
 	// Updates the cached parameters of all property watchers to avoid triggering the update functions when the tool starts
 	SkinToolProperties->SilentUpdateWatched();
@@ -538,6 +564,21 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 	// for the lifetime of the tool.
 	RiggingStateChangedHandle = Character->OnRiggingStateChanged.AddUObject(this, &UMetaHumanCharacterEditorSkinTool::UpdateRiggedWarning);
 	UpdateRiggedWarning();
+
+	SetShowHandsPose(SkinToolProperties->bShowHands);
+
+	// Saving the character's package re-instances the preview actor's anim instances, which wipes
+	// any pose driven by SetShowHandsPose. Re-apply the show-hands pose after the save so the
+	// open-palm pose persists across saves instead of silently snapping back to the default pose.
+	PackageSavedHandle = UPackage::PackageSavedWithContextEvent.AddWeakLambda(this,
+		[this](const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext)
+		{
+			UMetaHumanCharacter* SavedCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+			if (SavedCharacter && SavedCharacter->GetPackage() == Package)
+			{
+				SetShowHandsPose(SkinToolProperties->bShowHands);
+			}
+		});
 }
 
 void UMetaHumanCharacterEditorSkinTool::Shutdown(EToolShutdownType InShutdownType)
@@ -546,6 +587,8 @@ void UMetaHumanCharacterEditorSkinTool::Shutdown(EToolShutdownType InShutdownTyp
 	check(Character);
 
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	SkinToolProperties->SaveProperties(this, FString::Printf(TEXT("MetaHumanCharacterEditorSkinTool_%s"), *Character->GetName()));
 
 	if (bActorWasModified)
 	{
@@ -582,16 +625,42 @@ void UMetaHumanCharacterEditorSkinTool::Shutdown(EToolShutdownType InShutdownTyp
 		}
 	}
 
+	// Cancel the pending hands-focus ticker so it cannot fire after the tool has shut down.
+	if (ShowHandsPoseFocusTickerHandle.IsSet())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(ShowHandsPoseFocusTickerHandle.GetValue());
+		ShowHandsPoseFocusTickerHandle.Reset();
+	}
+
 	SetShowHandsPose(false);
+
+	if (bShowHandsPoseActivated)
+	{
+		Subsystem->OnCameraFocusRequested(Character).ExecuteIfBound(Character, PreShowHandsCameraFrame);
+	}
 
 	// Stop listening for rigging state changes and clear any warning we may have posted.
 	Character->OnRiggingStateChanged.Remove(RiggingStateChangedHandle);
 	RiggingStateChangedHandle.Reset();
+
+	UPackage::PackageSavedWithContextEvent.Remove(PackageSavedHandle);
+	PackageSavedHandle.Reset();
 	GetToolManager()->DisplayMessage(FText::GetEmpty(), EToolMessageLevel::UserWarning);
 }
 
 void UMetaHumanCharacterEditorSkinTool::UpdateRiggedWarning()
 {
+	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	if (Character && SkinToolProperties)
+	{
+		const bool bIsRigged = UMetaHumanCharacterEditorSubsystem::Get()->GetRiggingState(Character) == EMetaHumanCharacterRigState::Rigged;
+		if (!bIsRigged && SkinToolProperties->bShowHands)
+		{
+			SkinToolProperties->bShowHands = false;
+			SetShowHandsPose(false);
+		}
+	}
+
 	if (!SkinToolProperties || SkinToolProperties->CanEditRigRestrictedProperties())
 	{
 		GetToolManager()->DisplayMessage(FText::GetEmpty(), EToolMessageLevel::UserWarning);
@@ -614,12 +683,150 @@ void UMetaHumanCharacterEditorSkinTool::UpdateSkinState() const
 	UMetaHumanCharacterEditorSubsystem::Get()->ApplySkinSettings(Character, CurrentSkinSettings);
 }
 
+void UMetaHumanCharacterEditorSkinTool::OnShowHandsChanged(bool bInShowHands)
+{
+	// Cancel any in-flight focus ticker from a previous toggle
+	if (ShowHandsPoseFocusTickerHandle.IsSet())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(ShowHandsPoseFocusTickerHandle.GetValue());
+		ShowHandsPoseFocusTickerHandle.Reset();
+	}
+
+	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+
+	if (!IsValid(Character))
+	{
+		return;
+	}
+
+	// Capture the camera frame the character was on before entering the show-hands pose
+	// so toggling the pose off (or shutting the tool down) can return to it.
+	if (bInShowHands)
+	{
+		PreShowHandsCameraFrame = Character->ViewportSettings.CameraFrame;
+	}
+
+	SetShowHandsPose(bInShowHands);
+
+	if (!bInShowHands)
+	{
+		UMetaHumanCharacterEditorSubsystem::Get()->OnCameraFocusRequested(Character).ExecuteIfBound(Character, PreShowHandsCameraFrame);
+		return;
+	}
+
+	bShowHandsPoseActivated = true;
+
+	// Wait for the show-hands pose animation to finish playing before focusing the camera, so the
+	// hand bones have moved into the open-palm pose by the time we compute the focus bounds.
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	check(Settings);
+	UAnimSequence* PalmPoseAnim = Settings->ShowHandsPose.LoadSynchronous();
+	const float PalmPoseAnimPlayLength = PalmPoseAnim ? PalmPoseAnim->GetPlayLength() : 0.0f;
+	constexpr float MinSettleDurationSeconds = 0.3f;
+	const float SettleDurationSeconds = FMath::Max(PalmPoseAnimPlayLength, MinSettleDurationSeconds);
+
+	TWeakObjectPtr<UMetaHumanCharacter> WeakCharacter = Character;
+	TWeakObjectPtr<UMetaHumanCharacterEditorSkinTool> WeakThis = this;
+	ShowHandsPoseFocusTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+		[WeakThis, WeakCharacter, SettleDurationSeconds, ElapsedSeconds = 0.0f](float DeltaTime) mutable -> bool
+		{
+			UMetaHumanCharacterEditorSkinTool* StrongThis = WeakThis.Get();
+			UMetaHumanCharacter* StrongCharacter = WeakCharacter.Get();
+			if (!StrongThis || !StrongCharacter)
+			{
+				return false;
+			}
+
+			ElapsedSeconds += DeltaTime;
+			if (ElapsedSeconds < SettleDurationSeconds)
+			{
+				return true;
+			}
+
+			if (UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get())
+			{
+				Subsystem->OnCameraFocusRequested(StrongCharacter).ExecuteIfBound(StrongCharacter, EMetaHumanCharacterCameraFrame::Hands);
+			}
+			StrongThis->ShowHandsPoseFocusTickerHandle.Reset();
+			return false;
+		}));
+}
+
 void UMetaHumanCharacterEditorSkinTool::SetShowHandsPose(bool bShowHandsPose)
 {
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
 
-	UMetaHumanCharacterEditorSubsystem::Get()->SetShowHandsPose(Character, bShowHandsPose);
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	if (!Subsystem)
+	{
+		return;
+	}
+
+	AMetaHumanInvisibleDrivingActor* DrivingActor = Subsystem->GetInvisibleDrivingActor(Character);
+	if (!IsValid(DrivingActor))
+	{
+		return;
+	}
+
+	if (!bShowHandsPose)
+	{
+		// Only restore when a pre-pose snapshot was cached. Without this guard, calling
+		// SetShowHandsPose(false) on a fresh tool start (or any state where the pose was never
+		// activated) would clear whatever animation the preview was already driving.
+		if (bHasPreShowHandsAnim)
+		{
+			DrivingActor->SetAnimation(PreShowHandsFaceAnim.Get(), PreShowHandsBodyAnim.Get());
+			PreShowHandsFaceAnim.Reset();
+			PreShowHandsBodyAnim.Reset();
+			bHasPreShowHandsAnim = false;
+		}
+		return;
+	}
+
+	// Show hands pose only makes sense on a rigged character; the open-palm pose is animated through
+	// the rigged hand bones, so requesting it on an unrigged character yields no visible change.
+	if (Subsystem->GetRiggingState(Character) != EMetaHumanCharacterRigState::Rigged)
+	{
+		return;
+	}
+
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	check(Settings);
+
+	UAnimSequence* PalmPoseAnim = Settings->ShowHandsPose.LoadSynchronous();
+	if (!PalmPoseAnim)
+	{
+		return;
+	}
+
+	// Cache the animation currently driving the character so toggling the pose off can restore it.
+	// Guard against re-capture: re-entrant calls (e.g. from the PackageSaved handler that re-applies
+	// the pose) would otherwise overwrite the cache with the palm pose itself.
+	if (!bHasPreShowHandsAnim)
+	{
+		if (UMetaHumanCharacterAnimInstance* AnimInstance = DrivingActor->GetPreviewAnimInstance())
+		{
+			// UMetaHumanCharacterAnimInstance::SetAnimation packs body into PrimaryAnimation and
+			// face into SecondaryAnimation when both are set, and stores face alone in Primary
+			// otherwise. Reverse that mapping to recover the original face/body pair.
+			if (AnimInstance->SecondaryAnimation)
+			{
+				PreShowHandsBodyAnim = AnimInstance->PrimaryAnimation;
+				PreShowHandsFaceAnim = AnimInstance->SecondaryAnimation;
+			}
+			else
+			{
+				PreShowHandsBodyAnim = nullptr;
+				PreShowHandsFaceAnim = AnimInstance->PrimaryAnimation;
+			}
+			bHasPreShowHandsAnim = true;
+		}
+	}
+
+	DrivingActor->InitPreviewAnimInstance();
+	DrivingActor->SetAnimation(PalmPoseAnim, PalmPoseAnim);
+	DrivingActor->PlayAnimation();
 }
 
 const FText UMetaHumanCharacterEditorSkinTool::GetCommandChangeDescription() const
