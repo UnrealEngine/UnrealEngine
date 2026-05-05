@@ -43,8 +43,7 @@ void UCookGlobalShadersCommandlet::CookGlobalShaders() const
 	// Cook shaders
 	UE_LOGF(LogCookGlobalShaders, Log, "Cooking Global Shaders...");
 	FString OutputDir = FPaths::ProjectSavedDir() / TEXT("CookGlobalShaders") / PlatformName;
-	TArray<uint8> OutGlobalShaderMap;
-	FShaderRecompileData Arguments(PlatformName, SP_NumPlatforms, ODSCRecompileCommand::Global, nullptr, nullptr, &OutGlobalShaderMap);
+	FShaderRecompileData Arguments(PlatformName, SP_NumPlatforms, ODSCRecompileCommand::Global, nullptr, nullptr, nullptr);
 	RecompileShadersForRemote(Arguments, OutputDir);
 
 	// Build list of files to copy

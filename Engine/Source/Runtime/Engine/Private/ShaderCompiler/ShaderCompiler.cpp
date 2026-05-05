@@ -460,6 +460,13 @@ static TAutoConsoleVariable<int32> CVarOptimizeShaders(
 	TEXT("This setting can be overriden in any Engine.ini under the [ShaderCompiler] section."),
 	ECVF_ReadOnly);
 
+static TAutoConsoleVariable<int32> CVarForceOptimizeRayTracingShaders(
+	TEXT("r.Shaders.ForceOptimizeRaytracing"),
+	0,
+	TEXT("Force optimization for ray-tracing shader frequencies even when r.Shaders.Optimize=0.\n")
+	TEXT("This setting can be overriden in any Engine.ini under the [ShaderCompiler] section."),
+	ECVF_ReadOnly);
+
 static TAutoConsoleVariable<int32> CVarShaderFastMath(
 	TEXT("r.Shaders.FastMath"),
 	1,
@@ -3627,7 +3634,14 @@ void GlobalBeginCompileShader(
 
 	{
 		// Check if the compile environment explicitly wants to force optimization
-		const bool bForceOptimization = Input.Environment.CompilerFlags.Contains(CFLAG_ForceOptimization);
+		bool bForceOptimization = Input.Environment.CompilerFlags.Contains(CFLAG_ForceOptimization);
+
+		if (!bForceOptimization
+			&& IsRayTracingShaderFrequency(Input.Target.GetFrequency())
+			&& ShouldForceOptimizeRayTracingShaders(ShaderFormatName))
+		{
+			bForceOptimization = true;
+		}
 
 		if (!bForceOptimization && !ShouldOptimizeShaders(ShaderFormatName))
 		{
@@ -5308,12 +5322,12 @@ FString SaveGlobalShaderFile(EShaderPlatform Platform, FString SavePath, class I
 		GShaderCompilingManager->ProcessAsyncResults(false, true);
 	}
 
-	TArray<uint8> GlobalShaderData;
+	TArray64<uint8> GlobalShaderData;
 	{
 #if WITH_EDITOR
 		TOptional<FArchiveSavePackageDataBuffer> ArchiveSavePackageData;
 #endif
-		FMemoryWriter MemoryWriter(GlobalShaderData, true);
+		FMemoryWriter64 MemoryWriter(GlobalShaderData, true);
 
 #if WITH_EDITOR
 		if (TargetPlatform != nullptr)

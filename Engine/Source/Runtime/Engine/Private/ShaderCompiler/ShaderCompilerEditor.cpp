@@ -237,19 +237,22 @@ static void CompileGlobalShaderMapForRemote(
 	// Block on global shaders
 	FinishRecompileGlobalShaders();
 
-	// Write the shader compilation info to memory, converting FName to strings
-	TOptional<FArchiveSavePackageDataBuffer> ArchiveSavePackageData;
-	FMemoryWriter MemWriter(*OutArray, true);
-	FNameAsStringProxyArchive Ar(MemWriter);
-
-	if (TargetPlatform != nullptr)
+	if (OutArray != nullptr)
 	{
-		ArchiveSavePackageData.Emplace(TargetPlatform);
-		Ar.SetSavePackageData(&ArchiveSavePackageData.GetValue());
-	}
+		// Write the shader compilation info to memory, converting FName to strings
+		TOptional<FArchiveSavePackageDataBuffer> ArchiveSavePackageData;
+		FMemoryWriter MemWriter(*OutArray, true);
+		FNameAsStringProxyArchive Ar(MemWriter);
 
-	// save out the global shader map to the byte array
-	SaveGlobalShadersForRemoteRecompile(Ar, ShaderPlatform);
+		if (TargetPlatform != nullptr)
+		{
+			ArchiveSavePackageData.Emplace(TargetPlatform);
+			Ar.SetSavePackageData(&ArchiveSavePackageData.GetValue());
+		}
+
+		// save out the global shader map to the byte array
+		SaveGlobalShadersForRemoteRecompile(Ar, ShaderPlatform);
+	}
 }
 
 static void SaveShaderMapsForRemote(ITargetPlatform* TargetPlatform, const TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>& CompiledShaderMaps, TArray<uint8>* OutArray)

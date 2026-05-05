@@ -989,6 +989,12 @@ bool ShouldOptimizeShaders(FName ShaderFormat)
 	return Optimize.IsEnabled(ShaderFormat);
 }
 
+bool ShouldForceOptimizeRayTracingShaders(FName ShaderFormat)
+{
+	static const FShaderSymbolSettingHelper ForceOptimizeRT(TEXT("r.Shaders.ForceOptimizeRaytracing"));
+	return ForceOptimizeRT.IsEnabled(ShaderFormat);
+}
+
 #ifndef UE_ALLOW_SHADER_COMPILING
 // is shader compiling allowed at all? (set to 0 in a cooked editor .Target.cs if the target has no shaders available)
 #define UE_ALLOW_SHADER_COMPILING 1

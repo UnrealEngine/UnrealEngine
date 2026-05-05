@@ -100,6 +100,8 @@ extern RENDERCORE_API bool ShouldEnableExtraShaderData(FName ShaderFormat);
 
 extern RENDERCORE_API bool ShouldOptimizeShaders(FName ShaderFormat);
 
+extern RENDERCORE_API bool ShouldForceOptimizeRayTracingShaders(FName ShaderFormat);
+
 /** Returns true is shader compiling is allowed */
 extern RENDERCORE_API bool AllowShaderCompiling();
 
