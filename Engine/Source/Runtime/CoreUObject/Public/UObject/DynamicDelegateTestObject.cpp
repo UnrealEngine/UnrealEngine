@@ -12,68 +12,68 @@
 // Set by the name of the function to say which one was called.
 FAnsiString GCalledFunctionName;
 
-int16 GInt16Arg = 5;
-int16 GInt16Out = 97;
+int16                                          GInt16Arg          = 5;
+int16                                          GInt16Out          = 97;
 
-ETestUnscopedEnum::Type GUnscopedEnumArg = ETestUnscopedEnum::E2;
-ETestUnscopedEnum::Type GUnscopedEnumOut = ETestUnscopedEnum::E1;
+uint8                                          GByteArg           = 42;
+uint8                                          GByteOut           = 255;
 
-FString GStrArg = "Hello";
-FString GStrOut = "Goodbye";
+int64                                          GInt64Arg          = 123456789012345LL;
+int64                                          GInt64Out          = 987654321098765LL;
 
-const UDynamicDelegateTestObject* GPtrArg = nullptr;
-const UDynamicDelegateTestObject* GPtrOut = nullptr;
+bool                                           bGBoolArg          = true;
+bool                                           bGBoolOut          = false;
 
-FName GNameArg = "Package";
-FName GNameOut = "Object";
+float                                          GFloatArg          = 3.14f;
+float                                          GFloatOut          = 9.81f;
 
-bool bGBoolArg = true;
-bool bGBoolOut = false;
+double                                         GDoubleArg         = 2.718281828;
+double                                         GDoubleOut         = 1.41421356;
 
-TWeakObjectPtr<UDynamicDelegateTestObject> GWeakObjPtrArg = nullptr;
-TWeakObjectPtr<UDynamicDelegateTestObject> GWeakObjPtrOut = nullptr;
+FString                                        GStrArg            = "Hello";
+FString                                        GStrOut            = "Goodbye";
 
-UObject* GRawObjPtrArg = nullptr;
-UObject* GRawObjPtrOut = nullptr;
+FName                                          GNameArg           = "Package";
+FName                                          GNameOut           = "Object";
+
+FText                                          GTextArg           = FText::FromString(TEXT("TestText"));
+FText                                          GTextOut           = FText::FromString(TEXT("OutputText"));
+
+FVector                                        GVectorArg         = FVector(1.0, 2.0, 3.0);
+FVector                                        GVectorOut         = FVector(4.0, 5.0, 6.0);
+
+FTestPayloadStruct                             GStructArg         = { 1, 2, 3 };
+FTestPayloadStruct                             GStructOut         = { 10, 20, 30 };
+
+ETestScopedEnum                                GScopedEnumArg     = ETestScopedEnum::Value2;
+ETestScopedEnum                                GScopedEnumOut     = ETestScopedEnum::Value1;
+
+ETestUnscopedEnum::Type                        GUnscopedEnumArg   = ETestUnscopedEnum::E2;
+ETestUnscopedEnum::Type                        GUnscopedEnumOut   = ETestUnscopedEnum::E1;
+
+TArray<int32>                                  GIntArrayArg       = { 10, 20, 30 };
+TArray<int32>                                  GIntArrayOut       = { 40, 50, 60 };
+
+TSet<int32>                                    GIntSetArg         = { 1, 2, 3 };
+TSet<int32>                                    GIntSetOut         = { 4, 5, 6 };
+
+TOptional<int32>                               GOptionalIntArg    = 42;
+TOptional<int32>                               GOptionalIntOut    = 99;
+
+UObject*                                       GRawObjPtrArg      = nullptr;
+UObject*                                       GRawObjPtrOut      = nullptr;
+
+const UDynamicDelegateTestObject*              GPtrArg            = nullptr;
+const UDynamicDelegateTestObject*              GPtrOut            = nullptr;
+
+TWeakObjectPtr<UDynamicDelegateTestObject>     GWeakObjPtrArg     = nullptr;
+TWeakObjectPtr<UDynamicDelegateTestObject>     GWeakObjPtrOut     = nullptr;
+
+TSoftClassPtr<UObject>                         GSoftClassPtrArg;
+TSoftClassPtr<UObject>                         GSoftClassPtrOut;
 
 int32   GIntRet = 99;
 FString GStrRet = "World";
-
-ETestScopedEnum GScopedEnumArg = ETestScopedEnum::Value2;
-ETestScopedEnum GScopedEnumOut = ETestScopedEnum::Value1;
-
-float GFloatArg = 3.14f;
-float GFloatOut = 9.81f;
-
-double GDoubleArg = 2.718281828;
-double GDoubleOut = 1.41421356;
-
-uint8 GByteArg = 42;
-uint8 GByteOut = 255;
-
-int64 GInt64Arg = 123456789012345LL;
-int64 GInt64Out = 987654321098765LL;
-
-FText GTextArg = FText::FromString(TEXT("TestText"));
-FText GTextOut = FText::FromString(TEXT("OutputText"));
-
-FTestPayloadStruct GStructArg = { 1, 2, 3 };
-FTestPayloadStruct GStructOut = { 10, 20, 30 };
-
-FVector GVectorArg = FVector(1.0, 2.0, 3.0);
-FVector GVectorOut = FVector(4.0, 5.0, 6.0);
-
-TArray<int32> GIntArrayArg = { 10, 20, 30 };
-TArray<int32> GIntArrayOut = { 40, 50, 60 };
-
-TSet<int32> GIntSetArg = { 1, 2, 3 };
-TSet<int32> GIntSetOut = { 4, 5, 6 };
-
-TOptional<int32> GOptionalIntArg = 42;
-TOptional<int32> GOptionalIntOut = 99;
-
-TSoftClassPtr<UObject> GSoftClassPtrArg;
-TSoftClassPtr<UObject> GSoftClassPtrOut;
 
 UDynamicDelegateTestObject::UDynamicDelegateTestObject()
 {
