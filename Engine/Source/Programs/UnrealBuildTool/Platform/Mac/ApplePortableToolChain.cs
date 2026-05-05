@@ -109,15 +109,9 @@ namespace UnrealBuildTool
 			IsValid = true;
 		}
 
-		public static string? ResolveVersion(string AppleToolchainDirectory, ILogger Logger)
-		{
-			DirectoryReference AppleToolchainDir = new DirectoryReference(AppleToolchainDirectory);
-			return ResolveVersion(AppleToolchainDir, Logger);
-		}
-
 		private static bool s_hasLoggedMapping = false; 
 
-		private static string? ResolveVersion(DirectoryReference AppleToolchainDir, ILogger Logger)
+		public static string? ResolveVersion(DirectoryReference AppleToolchainDir, ILogger Logger)
 		{
 			string? MainVersion = GetConfigValue("MainVersion");
 			if (!String.IsNullOrEmpty(MainVersion))

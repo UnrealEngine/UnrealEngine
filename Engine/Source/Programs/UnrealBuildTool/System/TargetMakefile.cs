@@ -505,9 +505,9 @@ namespace UnrealBuildTool
 			InternalDependencies = new HashSet<FileItem>();
 			PlatformSDKInfo = new Dictionary<string, string>();
 
-			UbaDisallowedPaths = [.. EpicGames.UBA.Utils.DisallowedPaths.Select(DirectoryItem.GetItemByPath)];
-			UbaCrossArchitecturePaths = new(EpicGames.UBA.Utils.CrossArchitecturePaths.Select(x => new KeyValuePair<DirectoryItem, DirectoryItem>(DirectoryItem.GetItemByPath(x.Key), DirectoryItem.GetItemByPath(x.Value))));
-			UbaPathHashes = new(EpicGames.UBA.Utils.PathHashes.Select(x => new KeyValuePair<DirectoryItem, string>(DirectoryItem.GetItemByPath(x.Key), x.Value)));
+			UbaDisallowedPaths = [.. EpicGames.UBA.Utils.DisallowedPaths.Select(DirectoryItem.GetItemByDirectoryReference)];
+			UbaCrossArchitecturePaths = new(EpicGames.UBA.Utils.CrossArchitecturePaths.Select(x => new KeyValuePair<DirectoryItem, DirectoryItem>(DirectoryItem.GetItemByDirectoryReference(x.Key), DirectoryItem.GetItemByDirectoryReference(x.Value))));
+			UbaPathHashes = new(EpicGames.UBA.Utils.PathHashes.Select(x => new KeyValuePair<DirectoryItem, string>(DirectoryItem.GetItemByDirectoryReference(x.Key), x.Value)));
 
 			RegisterUBAHandlers();
 		}
@@ -566,14 +566,14 @@ namespace UnrealBuildTool
 			UbaPathHashes = Reader.ReadDictionary(() => Reader.ReadDirectoryItem()!, () => Reader.ReadString())!;
 			MemoryPerActionGB = Reader.ReadDouble();
 
-			EpicGames.UBA.Utils.RegisterDisallowedPaths([.. UbaDisallowedPaths.Where(x => x.Exists).Select(x => x.FullName)]);
+			EpicGames.UBA.Utils.RegisterDisallowedPaths([.. UbaDisallowedPaths.Where(x => x.Exists).Select(x => x.Location)]);
 			foreach (KeyValuePair<DirectoryItem, DirectoryItem> item in UbaCrossArchitecturePaths.Where(x => x.Key.Exists && x.Value.Exists))
 			{
-				EpicGames.UBA.Utils.RegisterCrossArchitecturePath(item.Key.FullName, item.Value.FullName);
+				EpicGames.UBA.Utils.RegisterCrossArchitecturePath(item.Key.Location, item.Value.Location);
 			}
 			foreach (KeyValuePair<DirectoryItem, string> item in UbaPathHashes.Where(x => x.Key.Exists))
 			{
-				EpicGames.UBA.Utils.RegisterPathHash(item.Key.FullName, item.Value);
+				EpicGames.UBA.Utils.RegisterPathHash(item.Key.Location, item.Value);
 			}
 
 			RegisterUBAHandlers();
@@ -585,7 +585,7 @@ namespace UnrealBuildTool
 			{
 				lock (UbaDisallowedPaths)
 				{
-					UbaDisallowedPaths.UnionWith(e.Paths.Select(DirectoryItem.GetItemByPath));
+					UbaDisallowedPaths.UnionWith(e.Paths.Select(DirectoryItem.GetItemByDirectoryReference));
 				}
 			};
 
@@ -593,7 +593,7 @@ namespace UnrealBuildTool
 			{
 				lock (UbaCrossArchitecturePaths)
 				{
-					UbaCrossArchitecturePaths.TryAdd(DirectoryItem.GetItemByPath(e.Path), DirectoryItem.GetItemByPath(e.CrossPath));
+					UbaCrossArchitecturePaths.TryAdd(DirectoryItem.GetItemByDirectoryReference(e.Path), DirectoryItem.GetItemByDirectoryReference(e.CrossPath));
 				}
 			};
 
@@ -601,7 +601,7 @@ namespace UnrealBuildTool
 			{
 				lock (UbaPathHashes)
 				{
-					UbaPathHashes.TryAdd(DirectoryItem.GetItemByPath(e.Path), e.Hash);
+					UbaPathHashes.TryAdd(DirectoryItem.GetItemByDirectoryReference(e.Path), e.Hash);
 				}
 			};
 		}

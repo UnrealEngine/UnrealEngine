@@ -6,6 +6,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using EpicGames.Core;
 
 namespace EpicGames.UBA.Impl
 {
@@ -175,9 +176,9 @@ namespace EpicGames.UBA.Impl
 				_trace = new TraceImpl(SessionServer_GetTrace(_handle));
 			}
 
-			foreach (KeyValuePair<string, string> kv in Utils.CrossArchitecturePaths)
+			foreach (KeyValuePair<DirectoryReference, DirectoryReference> kv in Utils.CrossArchitecturePaths)
 			{
-				SessionServer_RegisterCrossArchitectureMapping(_handle, kv.Key, kv.Value);
+				SessionServer_RegisterCrossArchitectureMapping(_handle, kv.Key.FullName, kv.Value.FullName);
 			}
 		}
 

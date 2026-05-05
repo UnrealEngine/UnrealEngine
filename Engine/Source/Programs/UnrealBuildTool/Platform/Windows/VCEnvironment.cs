@@ -325,7 +325,7 @@ namespace UnrealBuildTool
 				DirectoryReference CrossBinDir = DirectoryReference.Combine(ToolPath, !MicrosoftPlatformSDK.MSVCHostUnrealArch.bIsX64 ? "x64" : "arm64");
 				if (DirectoryReference.Exists(HostBinDir) && DirectoryReference.Exists(CrossBinDir))
 				{
-					EpicGames.UBA.Utils.RegisterCrossArchitecturePath(HostBinDir.FullName, CrossBinDir.FullName);
+					EpicGames.UBA.Utils.RegisterCrossArchitecturePath(HostBinDir, CrossBinDir);
 				}
 			}
 		}

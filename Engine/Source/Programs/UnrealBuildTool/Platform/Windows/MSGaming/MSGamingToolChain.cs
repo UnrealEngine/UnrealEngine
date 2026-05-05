@@ -96,7 +96,7 @@ namespace UnrealBuildTool
 			string? currentGDKVersion = GDKExports.GetSDKVersion();
 			if (currentGDKVersion != null)
 			{
-				EpicGames.UBA.Utils.RegisterPathHash(platformGDK.FullName, currentGDKVersion);
+				EpicGames.UBA.Utils.RegisterPathHash(platformGDK, currentGDKVersion);
 			}
 		}
 	}

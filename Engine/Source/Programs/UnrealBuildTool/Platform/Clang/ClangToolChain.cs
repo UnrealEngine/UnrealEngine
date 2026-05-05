@@ -364,7 +364,7 @@ namespace UnrealBuildTool
 					string contents = FileReference.ReadAllText(versionFile).ReplaceLineEndings("-").Trim();
 					pathHash = $"{pathHash}-{contents}";
 				}
-				EpicGames.UBA.Utils.RegisterPathHash(LazyInfo.Value.BasePath.FullName, pathHash);
+				EpicGames.UBA.Utils.RegisterPathHash(LazyInfo.Value.BasePath, pathHash);
 			}
 
 			ShowIncludes = Target.bShowIncludes;
