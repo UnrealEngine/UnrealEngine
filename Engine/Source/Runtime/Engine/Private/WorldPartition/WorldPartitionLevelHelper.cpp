@@ -10,6 +10,7 @@
 
 #if WITH_EDITOR
 #include "Engine/Level.h"
+#include "Engine/World.h"
 #include "Engine/LevelStreamingGCHelper.h"
 #include "Misc/Paths.h"
 #include "Model.h"
@@ -755,35 +756,6 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 		return PackageNameBuilder.ToString();
 	};
 
-	auto GetEffectiveEditorOnlyParentTransform = [](const FTransform& InEditorOnlyParentTransform, const AActor* InActor) -> FTransform
-	{
-		if (USceneComponent* RootComponent = InActor->GetRootComponent())
-		{
-			if (RootComponent->IsUsingAbsoluteLocation() || RootComponent->IsUsingAbsoluteRotation() || RootComponent->IsUsingAbsoluteScale())
-			{
-				FTransform EffectiveTransform = FTransform::Identity;
-
-				if (!RootComponent->IsUsingAbsoluteLocation())
-				{
-					EffectiveTransform.CopyTranslation(InEditorOnlyParentTransform);
-				}
-
-				if (!RootComponent->IsUsingAbsoluteRotation())
-				{
-					EffectiveTransform.CopyRotation(InEditorOnlyParentTransform);
-				}
-
-				if (!RootComponent->IsUsingAbsoluteScale())
-				{
-					EffectiveTransform.CopyScale3D(InEditorOnlyParentTransform);
-				}
-
-				return EffectiveTransform;
-			}
-		}
-		
-		return InEditorOnlyParentTransform;
-	};
 
 	if (!InParams.ActorPackages.IsEmpty())
 	{
@@ -888,7 +860,7 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 			}
 		}
 
-		FLoadPackageAsyncDelegate CompletionCallback = FLoadPackageAsyncDelegate::CreateLambda([LoadProgress, PackageObjectMapping, LoadedOverrides = InLoadedPropertyOverrides, PackageReferencer = InParams.PackageReferencer, WeakOuterWorld = MakeWeakObjectPtr(InParams.OuterWorld), DestLevel = InParams.DestLevel, CompletionCallback = InParams.CompletionCallback, bSilenceLoadFailures = InParams.bSilenceLoadFailures, GetEffectiveEditorOnlyParentTransform](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
+		FLoadPackageAsyncDelegate CompletionCallback = FLoadPackageAsyncDelegate::CreateLambda([LoadProgress, PackageObjectMapping, LoadedOverrides = InLoadedPropertyOverrides, PackageReferencer = InParams.PackageReferencer, WeakOuterWorld = MakeWeakObjectPtr(InParams.OuterWorld), DestLevel = InParams.DestLevel, CompletionCallback = InParams.CompletionCallback, bSilenceLoadFailures = InParams.bSilenceLoadFailures](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
 		{
 			const FName ActorName = *FPaths::GetExtension(PackageObjectMapping->Path.ToString());
 			check(LoadProgress->NumPendingLoadRequests);
@@ -998,11 +970,42 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 						ActorPropertyOverridesAnnotation.AddAnnotation(Actor, FWorldPartitionLevelHelper::FActorPropertyOverridesAnnotation(MoveTemp(ActorPropertyOverrides), PackageObjectMapping->ContainerTransform));
 					}
 
-					const FTransform TransformToApply = PackageObjectMapping->ContainerTransform * GetEffectiveEditorOnlyParentTransform(PackageObjectMapping->EditorOnlyParentTransform, Actor);
-					FLevelUtils::FApplyLevelTransformParams TransformParams(nullptr, TransformToApply);
-					TransformParams.Actor = Actor;
-					TransformParams.bDoPostEditMove = false;
-					FLevelUtils::ApplyLevelTransform(TransformParams);
+					const FTransform& EditorOnlyParentTransform = PackageObjectMapping->EditorOnlyParentTransform;
+					const FTransform& ContainerTransform        = PackageObjectMapping->ContainerTransform;
+
+					USceneComponent* RootComponent = Actor->GetRootComponent();
+					const bool bAbsLoc   = RootComponent && RootComponent->IsUsingAbsoluteLocation();
+					const bool bAbsRot   = RootComponent && RootComponent->IsUsingAbsoluteRotation();
+					const bool bAbsScale = RootComponent && RootComponent->IsUsingAbsoluteScale();
+
+					// Apply the editor-only parent transform inline, per axis, never through
+					// ApplyLevelTransform: that sets bApplyingLevelTransform, which causes
+					// EntityProxyActor to skip local-transform updates — wrong here since we are
+					// baking out a parent-child relationship and local coordinates must change.
+					// If all components flagged as absolute, nothing to do as the parent had no contribution to transform
+					if (!EditorOnlyParentTransform.Equals(FTransform::Identity) && RootComponent && !(bAbsLoc && bAbsRot && bAbsScale))
+					{
+						if (!bAbsLoc)
+						{
+							RootComponent->SetRelativeLocation_Direct(EditorOnlyParentTransform.TransformPosition(RootComponent->GetRelativeLocation()));
+						}
+						if (!bAbsRot)
+						{
+							RootComponent->SetRelativeRotation_Direct(EditorOnlyParentTransform.TransformRotation(RootComponent->GetRelativeRotation().Quaternion()).Rotator());
+						}
+						if (!bAbsScale)
+						{
+							RootComponent->SetRelativeScale3D_Direct(EditorOnlyParentTransform.GetScale3D() * RootComponent->GetRelativeScale3D());
+						}
+						Actor->MarkNeedsRecomputeBoundsOnceForGame();
+					}
+
+					// Apply the container transform unconditionally, absolute flags are
+					// irrelevant here, as the container offset should not be affected by absolute flags
+					FLevelUtils::FApplyLevelTransformParams ContainerParams(nullptr, ContainerTransform);
+					ContainerParams.Actor = Actor;
+					ContainerParams.bDoPostEditMove = false;
+					FLevelUtils::ApplyLevelTransform(ContainerParams);
 
 					// Set the actor's instance guid
 					FSetActorInstanceGuid SetActorInstanceGuid(Actor, PackageObjectMapping->ActorInstanceGuid);
@@ -1037,10 +1040,42 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 				}
 				else if (!PackageObjectMapping->EditorOnlyParentTransform.Equals(FTransform::Identity))
 				{
-					FLevelUtils::FApplyLevelTransformParams TransformParams(nullptr, GetEffectiveEditorOnlyParentTransform(PackageObjectMapping->EditorOnlyParentTransform, Actor));
-					TransformParams.Actor = Actor;
-					TransformParams.bDoPostEditMove = false;
-					FLevelUtils::ApplyLevelTransform(TransformParams);
+					const FTransform& EditorOnlyParentTransform = PackageObjectMapping->EditorOnlyParentTransform;
+
+					USceneComponent* RootComponent = Actor->GetRootComponent();
+					const bool bAbsLoc   = RootComponent && RootComponent->IsUsingAbsoluteLocation();
+					const bool bAbsRot   = RootComponent && RootComponent->IsUsingAbsoluteRotation();
+					const bool bAbsScale = RootComponent && RootComponent->IsUsingAbsoluteScale();
+
+					// Apply the editor-only parent transform inline, per axis, never through
+					// ApplyLevelTransform: that sets bApplyingLevelTransform, which causes
+					// EntityProxyActor to skip local-transform updates - wrong here since we are
+					// baking out a parent-child relationship and local coordinates must change.
+					// If all components flagged as absolute, nothing to do as the parent had no contribution to transform
+					if (RootComponent && !(bAbsLoc && bAbsRot && bAbsScale))
+					{
+						if (!bAbsLoc)
+						{
+							RootComponent->SetRelativeLocation_Direct(EditorOnlyParentTransform.TransformPosition(RootComponent->GetRelativeLocation()));
+						}
+						if (!bAbsRot)
+						{
+							RootComponent->SetRelativeRotation_Direct(EditorOnlyParentTransform.TransformRotation(RootComponent->GetRelativeRotation().Quaternion()).Rotator());
+						}
+						if (!bAbsScale)
+						{
+							RootComponent->SetRelativeScale3D_Direct(EditorOnlyParentTransform.GetScale3D() * RootComponent->GetRelativeScale3D());
+						}
+
+						// Invoke callbacks normally done by FLevelUtils::ApplyLevelTransform, since there was no LevelTransform to apply here, but there are still subsystems
+						// depending on these transform updates
+						Actor->MarkNeedsRecomputeBoundsOnceForGame();
+						if (ULevel* ActorLevel = Actor->GetLevel())
+						{
+							ActorLevel->OnApplyLevelTransform.Broadcast(EditorOnlyParentTransform);
+							FWorldDelegates::PostApplyLevelTransform.Broadcast(ActorLevel, EditorOnlyParentTransform);
+						}
+					}
 				}
 
 				// Path to use when searching for this actor in MoveExternalActorsToLevel
