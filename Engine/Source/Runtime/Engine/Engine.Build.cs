@@ -22,7 +22,6 @@ public class Engine : ModuleRules
 				"AudioMixer", 
 				"AudioMixerCore",
 				"InputCore",
-				"IoStoreOnDemand",
 				"MovieSceneCapture", 
 				"PacketHandler", 
 				"Renderer",
