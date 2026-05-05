@@ -37,6 +37,7 @@ namespace UE::UAF
 
 		FExecutionContext ExecutionContext;
 		TArray<FWeakTraitPtr, TInlineAllocator<8, TMemStackAllocator<>>> Traits;
+		TArray<FWeakTraitPtr, TInlineAllocator<8, TMemStackAllocator<>>> StackChildren;
 		TSet<uint64> TracedInstances;
 		
 		FMemStack& MemStack = FMemStack::Get();
@@ -65,7 +66,8 @@ namespace UE::UAF
 				
 				if (TraitStack.GetInterface(HierarchyTrait))
 				{
-					IHierarchy::GetStackChildren(ExecutionContext, TraitStack, Traits);
+					IHierarchy::GetStackChildren(ExecutionContext, TraitStack, StackChildren);
+					Traits.Append(MoveTemp(StackChildren));
 				}
 			}
 		}
