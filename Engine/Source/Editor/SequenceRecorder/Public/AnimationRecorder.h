@@ -165,6 +165,8 @@ public:
 	uint8 bRecordMaterialCurves : 1;
 	/** If enabled, we will skip any curves that have only zero values */
 	uint8 bSkipCurvesWithZeroValue : 1;
+	/** If enabled, curves in ExcludeAnimationNames that already exist in the target sequence will be removed at the start of recording */
+	uint8 bRemoveExcludedCurves : 1;
 	/** Include list */
 	TArray<FString> IncludeAnimationNames;
 	/** Exclude list */

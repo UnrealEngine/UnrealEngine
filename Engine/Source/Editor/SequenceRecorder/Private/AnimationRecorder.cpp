@@ -274,6 +274,23 @@ void FAnimationRecorder::StartRecord(USkeletalMeshComponent* Component, UAnimSeq
 		AnimationObject->ResetAnimation();
 	}
 
+	if (bRemoveExcludedCurves)
+	{
+		TArray<FName> CurvesToRemove;
+		for (const FFloatCurve& FloatCurve : AnimationObject->GetDataModel()->GetFloatCurves())
+		{
+			if (ShouldSkipName(FloatCurve.GetName()))
+			{
+				CurvesToRemove.Add(FloatCurve.GetName());
+			}
+		}
+		for (const FName& CurveName : CurvesToRemove)
+		{
+			const FAnimationCurveIdentifier CurveId(CurveName, ERawCurveTrackTypes::RCT_Float);
+			Controller.RemoveCurve(CurveId, bTransactRecording);
+		}
+	}
+
 	RecordedCurves.Reset();
 	RecordedTimes.Empty();
 	
@@ -1239,6 +1256,7 @@ void FAnimRecorderInstance::InitInternal(USkeletalMeshComponent* InComponent, co
 	Recorder->bTransactRecording = Settings.bTransactRecording;
 	Recorder->IncludeAnimationNames = Settings.IncludeAnimationNames;
 	Recorder->ExcludeAnimationNames = Settings.ExcludeAnimationNames;
+	Recorder->bRemoveExcludedCurves = Settings.bRemoveExcludedCurves;
 
 	if (InComponent)
 	{

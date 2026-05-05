@@ -22,6 +22,7 @@ void UAnimSeqExportOption::ResetToDefault()
 	bExportAttributeCurves = true;
 	bExportMaterialCurves = true;
 	bSkipCurvesWithZeroValue = true;
+	bRemoveExcludedCurves = false;
 	bRecordInWorldSpace = false;
 	bSetRetargetSourceAsset = CVarSetRetargetSourceAsset.GetValueOnGameThread();
 	Interpolation = EAnimInterpolationType::Linear;

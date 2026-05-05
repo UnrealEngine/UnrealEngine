@@ -146,6 +146,7 @@ void FAnimSequenceBakeRecorder::InitRecorder(const UE::AIE::FBakeTimeRange& InRa
 			RecordingSettings.bSkipCurvesWithZeroValue = LinkItem.bSkipCurvesWithZeroValue;
 			RecordingSettings.IncludeAnimationNames = LinkItem.IncludeAnimationNames;
 			RecordingSettings.ExcludeAnimationNames = LinkItem.ExcludeAnimationNames;
+			RecordingSettings.bRemoveExcludedCurves = LinkItem.bRemoveExcludedCurves;
 			USkeletalMeshComponent* SkelMeshComp = WeakComponent.Get();
 			UAnimSequence* AnimSequence = WeakAnimSequence.Get();
 			AnimationRecorder.Init(SkelMeshComp, AnimSequence, nullptr, RecordingSettings);

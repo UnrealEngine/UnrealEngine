@@ -1618,6 +1618,7 @@ void FCommonAnimationTrackEditor::SaveAnimSequenceLink(FLevelSequenceAnimSequenc
 		const ERichCurveInterpMode SavedCurveInterpolationType = AnimSeqExportOption->CurveInterpolation;
 		const TArray<FString> SavedIncludeAnimationNames = AnimSeqExportOption->IncludeAnimationNames;
 		const TArray<FString> SavedExcludeAnimationNames = AnimSeqExportOption->ExcludeAnimationNames;
+		const bool bSavedRemoveExcludedCurves = AnimSeqExportOption->bRemoveExcludedCurves;
 		const FFrameNumber SavedWarmUpFrames = AnimSeqExportOption->WarmUpFrames;
 		const FFrameNumber SavedDelayBeforeStart = AnimSeqExportOption->DelayBeforeStart;
 		const bool bSavedUseCustomTimeRange = AnimSeqExportOption->bUseCustomTimeRange;
@@ -1656,6 +1657,7 @@ void FCommonAnimationTrackEditor::SaveAnimSequenceLink(FLevelSequenceAnimSequenc
 
 		AnimSeqExportOption->IncludeAnimationNames = Item.IncludeAnimationNames;
 		AnimSeqExportOption->ExcludeAnimationNames = Item.ExcludeAnimationNames;
+		AnimSeqExportOption->bRemoveExcludedCurves = Item.bRemoveExcludedCurves;
 		AnimSeqExportOption->WarmUpFrames = Item.WarmUpFrames;
 		AnimSeqExportOption->DelayBeforeStart = Item.DelayBeforeStart;
 		AnimSeqExportOption->bUseCustomTimeRange = Item.bUseCustomTimeRange;
@@ -1699,6 +1701,7 @@ void FCommonAnimationTrackEditor::SaveAnimSequenceLink(FLevelSequenceAnimSequenc
 
 		AnimSeqExportOption->IncludeAnimationNames = SavedIncludeAnimationNames;
 		AnimSeqExportOption->ExcludeAnimationNames = SavedExcludeAnimationNames;
+		AnimSeqExportOption->bRemoveExcludedCurves = bSavedRemoveExcludedCurves;
 		AnimSeqExportOption->WarmUpFrames = SavedWarmUpFrames;
 		AnimSeqExportOption->DelayBeforeStart = SavedDelayBeforeStart;
 		AnimSeqExportOption->bUseCustomTimeRange = bSavedUseCustomTimeRange;
@@ -2020,6 +2023,7 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 								LevelAnimLinkItem.CurveInterpolation = AnimSeqExportOption->CurveInterpolation;
 								LevelAnimLinkItem.IncludeAnimationNames = AnimSeqExportOption->IncludeAnimationNames;
 								LevelAnimLinkItem.ExcludeAnimationNames = AnimSeqExportOption->ExcludeAnimationNames;
+								LevelAnimLinkItem.bRemoveExcludedCurves = AnimSeqExportOption->bRemoveExcludedCurves;
 								LevelAnimLinkItem.WarmUpFrames = AnimSeqExportOption->WarmUpFrames;
 								LevelAnimLinkItem.DelayBeforeStart = AnimSeqExportOption->DelayBeforeStart;
 								LevelAnimLinkItem.bUseCustomTimeRange = AnimSeqExportOption->bUseCustomTimeRange;
@@ -2054,6 +2058,7 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 						LevelAnimLinkItem.CurveInterpolation = AnimSeqExportOption->CurveInterpolation;
 						LevelAnimLinkItem.IncludeAnimationNames = AnimSeqExportOption->IncludeAnimationNames;
 						LevelAnimLinkItem.ExcludeAnimationNames = AnimSeqExportOption->ExcludeAnimationNames;
+						LevelAnimLinkItem.bRemoveExcludedCurves = AnimSeqExportOption->bRemoveExcludedCurves;
 						LevelAnimLinkItem.WarmUpFrames = AnimSeqExportOption->WarmUpFrames;
 						LevelAnimLinkItem.DelayBeforeStart = AnimSeqExportOption->DelayBeforeStart;
 						LevelAnimLinkItem.bUseCustomTimeRange = AnimSeqExportOption->bUseCustomTimeRange;

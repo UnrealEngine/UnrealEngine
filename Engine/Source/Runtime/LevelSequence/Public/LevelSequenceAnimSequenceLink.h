@@ -60,6 +60,9 @@ public:
 	/** Exclude all animation bones/curves that match this list */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property);
 	TArray<FString> ExcludeAnimationNames;
+	/** If enabled, curves in ExcludeAnimationNames that already exist in the target sequence will be removed at the start of recording */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property)
+	bool bRemoveExcludedCurves = false;
 	/** Number of Display Rate frames to evaluate before doing the export. It will evaluate after any Delay. This will use frames before the start frame. Use it if there is some post anim BP effects you want to run before export start time.*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Property);
 	FFrameNumber WarmUpFrames = 0;
