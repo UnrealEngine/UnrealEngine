@@ -366,6 +366,9 @@ public:
 	and will attempt to convert them. If bConvert is false, it will change the binding type and reset to a default binding of that type.*/
 	UE_API void AddChangeBindingTypeMenu(FMenuBuilder& MenuBuilder, TSharedRef<ISequencer> Sequencer, const TArray<FSequencerChangeBindingInfo>& BindingsToChange, bool bConvert, TFunction<void()> OnBindingChanged);
 
+	/** Add the default movie scene tracks for the given actor to its binding in the sequencer's focused sequence. */
+	UE_API void AddDefaultTracksForActor(TSharedRef<ISequencer> InSequencer, AActor& Actor, const FGuid Binding);
+
 private:
 	void OnFinishedChangingLocators(const FPropertyChangedEvent& PropertyChangedEvent, TWeakPtr<ISequencer> WeakSequencer, TSharedRef<IDetailsView> DetailsView, FGuid ObjectBindingID);
 

@@ -6,6 +6,7 @@
 #include "Scripting/SequencerModuleScriptingLayer.h"
 #include "SequencerCurveEditorObject.h"
 #include "Evaluation/MovieScenePlayback.h"
+#include "ILevelSequenceModule.h"
 #include "ISequencerModule.h"
 #include "LevelSequence.h"
 #include "ISceneOutliner.h"
@@ -26,10 +27,12 @@
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Containers/ArrayBuilder.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Misc/LevelSequenceEditorSettings.h"
 #include "Modules/ModuleManager.h"
 #include "ScopedTransaction.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -39,7 +42,12 @@
 #include "Widgets/Layout/SBox.h"
 #include "MovieSceneToolHelpers.h"
 #include "KeyParams.h"
+#include "KeyPropertyParams.h"
+#include "Sections/MovieScene3DTransformSection.h"
 #include "Sections/MovieSceneBindingLifetimeSection.h"
+#include "Tracks/IMovieSceneTransformOrigin.h"
+#include "Tracks/MovieScene3DTransformTrack.h"
+#include "Tracks/MovieScenePropertyTrack.h"
 #include "Tracks/MovieSceneBindingLifetimeTrack.h"
 #include "Bindings/MovieSceneSpawnableBindingCustomization.h"
 #include "Bindings/MovieSceneSpawnableBinding.h"
@@ -195,6 +203,27 @@ namespace UE::Sequencer
 		TFunction<void(FMovieSceneObjectBindingID)> PreOnPicked;
 		TArray<UE::MovieScene::FFixedObjectBindingID> ExistingBindingIDs;
 	};
+}
+
+namespace UE::LevelSequenceEditor::Private
+{
+	FTransform GetTransformOrigin(TSharedRef<ISequencer> Sequencer)
+	{
+		FTransform TransformOrigin;
+
+		const IMovieScenePlaybackClient* Client = Sequencer->GetPlaybackClient();
+		const UObject* InstanceData = Client ? Client->GetInstanceData() : nullptr;
+		const IMovieSceneTransformOrigin* RawInterface = Cast<const IMovieSceneTransformOrigin>(InstanceData);
+
+		const bool bHasInterface = RawInterface || (InstanceData && InstanceData->GetClass()->ImplementsInterface(UMovieSceneTransformOrigin::StaticClass()));
+		if (bHasInterface)
+		{
+			// Retrieve the current origin
+			TransformOrigin = RawInterface ? RawInterface->GetTransformOrigin() : IMovieSceneTransformOrigin::Execute_BP_GetTransformOrigin(InstanceData);
+		}
+
+		return TransformOrigin;
+	}
 }
 
 class FMovieSceneBindingPropertyInfoListCustomization : public IDetailCustomization
@@ -865,6 +894,312 @@ USequencerCurveEditorObject* ULevelSequenceEditorSubsystem::GetCurveEditor()
 		}
 	}
 	return CurveEditorObject;
+}
+
+void ULevelSequenceEditorSubsystem::AddDefaultTracksForActor(TSharedRef<ISequencer> InSequencer, AActor& Actor, const FGuid Binding)
+{
+	static bool bReentrantUpdate = false;
+	if (bReentrantUpdate)
+	{
+		return;
+	}
+
+	TGuardValue<bool> ReentrancyGuard(bReentrantUpdate, true);
+
+	// get focused movie scene
+	UMovieSceneSequence* Sequence = InSequencer->GetFocusedMovieSceneSequence();
+
+	if (Sequence == nullptr)
+	{
+		return;
+	}
+
+	UMovieScene* MovieScene = Sequence->GetMovieScene();
+
+	if (MovieScene == nullptr)
+	{
+		return;
+	}
+
+
+	// Create a default section for a new track.
+	//
+	// @param InNewTrack the track to create a default section for
+	// @param InComponent for MovieScene3DTransformTrack, optional scene component to initialize the relative transform
+	auto CreateDefaultTrackSection = [&InSequencer, &Actor](UMovieSceneTrack* InNewTrack, UObject* InComponent)
+	{
+		// Track class permissions can deny track creation. (UMovieScene::IsTrackClassAllowed)
+		if (!InNewTrack)
+		{
+			return;
+		}
+
+#if WITH_EDITORONLY_DATA
+		if (!InNewTrack->SupportsDefaultSections())
+		{
+			return;
+		}
+#endif
+
+		UMovieSceneSection* NewSection;
+		if (InNewTrack->GetAllSections().Num() > 0)
+		{
+			NewSection = InNewTrack->GetAllSections()[0];
+		}
+		else
+		{
+			NewSection = InNewTrack->CreateNewSection();
+			InNewTrack->AddSection(*NewSection);
+		}
+
+		// @todo sequencer: hack: setting defaults for transform tracks
+		if (InNewTrack->IsA(UMovieScene3DTransformTrack::StaticClass()) && InSequencer->GetAutoSetTrackDefaults())
+		{
+			auto TransformSection = Cast<UMovieScene3DTransformSection>(NewSection);
+
+			FTransform Transform = Actor.GetTransform();
+
+			if (USceneComponent* SceneComponent = Cast<USceneComponent>(InComponent))
+			{
+				Transform = SceneComponent->GetRelativeTransform();
+
+				if (!SceneComponent->GetAttachParent())
+				{
+					Transform *= UE::LevelSequenceEditor::Private::GetTransformOrigin(InSequencer).Inverse();
+				}
+			}
+
+			FVector Location = Transform.GetTranslation();
+			FRotator Rotation = Transform.GetRotation().Rotator();
+			FVector Scale = Transform.GetScale3D();
+
+			TArrayView<FMovieSceneDoubleChannel*> DoubleChannels = TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+			DoubleChannels[0]->SetDefault(Location.X);
+			DoubleChannels[1]->SetDefault(Location.Y);
+			DoubleChannels[2]->SetDefault(Location.Z);
+
+			DoubleChannels[3]->SetDefault(Rotation.Euler().X);
+			DoubleChannels[4]->SetDefault(Rotation.Euler().Y);
+			DoubleChannels[5]->SetDefault(Rotation.Euler().Z);
+
+			DoubleChannels[6]->SetDefault(Scale.X);
+			DoubleChannels[7]->SetDefault(Scale.Y);
+			DoubleChannels[8]->SetDefault(Scale.Z);
+		}
+
+		if (InSequencer->GetInfiniteKeyAreas())
+		{
+			NewSection->SetRange(TRange<FFrameNumber>::All());
+		}
+	};
+
+	// add default tracks
+	for (const FLevelSequenceTrackSettings& TrackSettings : GetDefault<ULevelSequenceEditorSettings>()->TrackSettings)
+	{
+		UClass* MatchingActorClass = TrackSettings.MatchingActorClass.ResolveClass();
+
+		if ((MatchingActorClass == nullptr) || !Actor.IsA(MatchingActorClass))
+		{
+			continue;
+		}
+
+		// add tracks by type
+		for (const FSoftClassPath& DefaultTrack : TrackSettings.DefaultTracks)
+		{
+			UClass* TrackClass = DefaultTrack.ResolveClass();
+
+			// exclude any tracks explicitly marked for exclusion
+			for (const FLevelSequenceTrackSettings& ExcludeTrackSettings : GetDefault<ULevelSequenceEditorSettings>()->TrackSettings)
+			{
+				UClass* ExcludeMatchingActorClass = ExcludeTrackSettings.MatchingActorClass.ResolveClass();
+
+				if ((ExcludeMatchingActorClass == nullptr) || !Actor.IsA(ExcludeMatchingActorClass))
+				{
+					continue;
+				}
+
+				for (const FSoftClassPath& ExcludeDefaultTrack : ExcludeTrackSettings.ExcludeDefaultTracks)
+				{
+					if (ExcludeDefaultTrack == DefaultTrack)
+					{
+						TrackClass = nullptr;
+						break;
+					}
+				}
+			}
+
+			if (TrackClass != nullptr)
+			{
+				UMovieSceneTrack* NewTrack = MovieScene->FindTrack(TrackClass, Binding);
+				if (!NewTrack)
+				{
+					NewTrack = MovieScene->AddTrack(TrackClass, Binding);
+					CreateDefaultTrackSection(NewTrack, Actor.GetRootComponent());
+				}
+			}
+		}
+
+		// construct a map of the properties that should be excluded per component
+		TMap<UObject*, TArray<FString> > ExcludePropertyTracksMap;
+		for (const FLevelSequenceTrackSettings& ExcludeTrackSettings : GetDefault<ULevelSequenceEditorSettings>()->TrackSettings)
+		{
+			UClass* ExcludeMatchingActorClass = ExcludeTrackSettings.MatchingActorClass.ResolveClass();
+
+			if ((ExcludeMatchingActorClass == nullptr) || !Actor.IsA(ExcludeMatchingActorClass))
+			{
+				continue;
+			}
+
+			for (const FLevelSequencePropertyTrackSettings& PropertyTrackSettings : ExcludeTrackSettings.ExcludeDefaultPropertyTracks)
+			{
+				UObject* PropertyOwner = &Actor;
+
+				// determine object hierarchy
+				TArray<FString> ComponentNames;
+				PropertyTrackSettings.ComponentPath.ParseIntoArray(ComponentNames, TEXT("."));
+
+				for (const FString& ComponentName : ComponentNames)
+				{
+					PropertyOwner = FindObjectFast<UObject>(PropertyOwner, *ComponentName);
+
+					if (PropertyOwner == nullptr)
+					{
+						continue;
+					}
+				}
+
+				if (PropertyOwner)
+				{
+					TArray<FString> PropertyNames;
+					PropertyTrackSettings.PropertyPath.ParseIntoArray(PropertyNames, TEXT("."));
+					ExcludePropertyTracksMap.FindOrAdd(PropertyOwner).Append(PropertyNames);
+				}
+			}
+		}
+
+		// add tracks by property
+		for (const FLevelSequencePropertyTrackSettings& PropertyTrackSettings : TrackSettings.DefaultPropertyTracks)
+		{
+			TSharedRef<FPropertyPath> PropertyPath = FPropertyPath::CreateEmpty();
+			UObject* PropertyOwner = &Actor;
+
+			// determine object hierarchy
+			TArray<FString> ComponentNames;
+			PropertyTrackSettings.ComponentPath.ParseIntoArray(ComponentNames, TEXT("."));
+
+			for (const FString& ComponentName : ComponentNames)
+			{
+				PropertyOwner = FindObjectFast<UObject>(PropertyOwner, *ComponentName);
+
+				if (PropertyOwner == nullptr)
+				{
+					return;
+				}
+			}
+
+			UStruct* PropertyOwnerClass = PropertyOwner->GetClass();
+
+			// determine property path
+			TArray<FString> PropertyNames;
+			PropertyTrackSettings.PropertyPath.ParseIntoArray(PropertyNames, TEXT("."));
+
+			bool bReplaceWithTransformTrack = false;
+			for (const FString& PropertyName : PropertyNames)
+			{
+				// skip past excluded properties
+				if (ExcludePropertyTracksMap.Contains(PropertyOwner) && ExcludePropertyTracksMap[PropertyOwner].Contains(PropertyName))
+				{
+					PropertyPath = FPropertyPath::CreateEmpty();
+					break;
+				}
+
+				FProperty* Property = PropertyOwnerClass->FindPropertyByName(*PropertyName);
+
+				if (Property != nullptr)
+				{
+					PropertyPath->AddProperty(FPropertyInfo(Property));
+
+					// Transform tracks are a special case and must be handled separately.
+					if (PropertyOwner->IsA(USceneComponent::StaticClass()) &&
+						(PropertyName == TEXT("RelativeLocation") || PropertyName == TEXT("RelativeRotation") || PropertyName == TEXT("RelativeScale3D")))
+					{
+						bReplaceWithTransformTrack = true;
+						break;
+					}
+				}
+
+				FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+
+				if (StructProperty != nullptr)
+				{
+					PropertyOwnerClass = StructProperty->Struct;
+					continue;
+				}
+
+				FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property);
+
+				if (ObjectProperty != nullptr)
+				{
+					PropertyOwnerClass = ObjectProperty->PropertyClass;
+					continue;
+				}
+
+				break;
+			}
+
+			const bool bCreateHandleIfMissing = false;
+			FGuid ComponentBinding = InSequencer->GetHandleToObject(PropertyOwner, bCreateHandleIfMissing);
+
+			if (bReplaceWithTransformTrack)
+			{
+				UClass* TrackClass = UMovieScene3DTransformTrack::StaticClass();
+				UMovieSceneTrack* NewTrack = MovieScene->FindTrack(TrackClass, ComponentBinding);
+				if (!NewTrack)
+				{
+					NewTrack = MovieScene->AddTrack(TrackClass, ComponentBinding);
+					CreateDefaultTrackSection(NewTrack, PropertyOwner);
+				}
+				continue;
+			}
+
+			bool bFoundPropertyTrack = false;
+			if (ComponentBinding.IsValid())
+			{
+				TArray<UMovieSceneTrack*> Tracks = MovieScene->FindTracks(UMovieScenePropertyTrack::StaticClass(), ComponentBinding, NAME_None);
+				for (UMovieSceneTrack* Track : Tracks)
+				{
+					UMovieScenePropertyTrack* PropertyTrack = Cast<UMovieScenePropertyTrack>(Track);
+					if (PropertyTrack)
+					{
+						if (PropertyTrack->GetPropertyPath() == PropertyTrackSettings.PropertyPath)
+						{
+							bFoundPropertyTrack = true;
+							break;
+						}
+					}
+				}
+			}
+
+			if (bFoundPropertyTrack)
+			{
+				continue;
+			}
+
+			if (!InSequencer->CanKeyProperty(FCanKeyPropertyParams(PropertyOwner->GetClass(), *PropertyPath)))
+			{
+				continue;
+			}
+
+			// key property
+			FKeyPropertyParams KeyPropertyParams(TArrayBuilder<UObject*>().Add(PropertyOwner), *PropertyPath, ESequencerKeyMode::ManualKey);
+
+			InSequencer->KeyProperty(KeyPropertyParams);
+		}
+	}
+
+	// callback to set up default tracks via code
+	ILevelSequenceModule& LevelSequenceModule = FModuleManager::LoadModuleChecked<ILevelSequenceModule>("LevelSequence");
+	LevelSequenceModule.OnNewActorTrackAdded().Broadcast(Actor, Binding, InSequencer);
 }
 
 TArray<FMovieSceneBindingProxy> ULevelSequenceEditorSubsystem::AddActors(const TArray<AActor*>& InActors)
