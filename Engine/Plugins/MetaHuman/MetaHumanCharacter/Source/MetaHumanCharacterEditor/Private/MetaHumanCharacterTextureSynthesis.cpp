@@ -130,13 +130,14 @@ namespace UE::MetaHuman
 		return false;
 	}
 
+	// this updates PlatformData NOT Source
 	static void CopySynthesizedDataToTexture2D(TConstArrayView<uint8> InSynthesizedRawData, UTexture2D* InOutTexture2D)
 	{
 		check(InOutTexture2D);
 		check(!InSynthesizedRawData.IsEmpty());
 
 		// Make sure the platform data and mips array is available to use
-		InOutTexture2D->FinishCachePlatformData();
+		InOutTexture2D->BlockOnAnyAsyncBuild();
 
 		checkf(InOutTexture2D->GetPlatformData(), TEXT("Invalid platform data for texture %s"), *InOutTexture2D->GetName());
 		checkf(!InOutTexture2D->GetPlatformData()->Mips.IsEmpty(), TEXT("Platform data for texture %s doesn't have Mips"), *InOutTexture2D->GetName());
@@ -393,6 +394,8 @@ UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(EFa
 		Texture->PreEditChange(nullptr);
 
 		Texture->Source.Init(InTextureImage);
+		
+		Texture->SetModernSettingsForNewOrChangedTexture();
 
 		UE::MetaHuman::SetFaceTextureProperties(InTextureType, Texture);
 
@@ -402,10 +405,11 @@ UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(EFa
 		// Enable virtual texture streaming for texture if needed
 		Texture->VirtualTextureStreaming = bShouldEnableVTStreaming;
 
-		Texture->UpdateResource();
+		// no need to UpdateResource
 		Texture->PostEditChange();
 
-		FTextureCompilingManager::Get().FinishCompilation({ Texture });
+	
+		// to wait on the texture being done use Texture->BlockOnAnyAsyncBuild() at the consumer site
 	}
 
 	return Texture;

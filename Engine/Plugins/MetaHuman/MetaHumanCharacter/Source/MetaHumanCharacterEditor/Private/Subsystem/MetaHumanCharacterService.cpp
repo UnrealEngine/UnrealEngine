@@ -284,14 +284,23 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TShare
 					// Clear the existing texture data for transient textures
 					if (Texture->HasAnyFlags(RF_Transient))
 					{
-						Texture->SetPlatformData(nullptr);
+						Texture->BlockOnAnyAsyncBuild();
+						// wipe out the PlatformData (why? if you mean to delete the whole texture, that will do this)
+						Texture->SetPlatformData(new FTexturePlatformData());
 					}
+
+					// note "FoundTexture" variable is overwritten below, 
+					//	we make a new one and replace it in the map
+					//  did we mean to delete the UOBject ?  Mark it for GC ?
+					//Texture->MarkAsGarbage();
 
 					// Create a new texture from the image
 					Texture = FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(TextureType, TextureImage, InCharacterData->bFaceVirtualTextures);
 
 					if (Texture != nullptr)
 					{
+						// we're deleting the source and just keeping the platformdata
+						Texture->BlockOnAnyAsyncBuild();
 						Texture->Source.Reset();
 
 						InMetaHumanCharacter->SynthesizedFaceTextures[TextureType] = Texture;
@@ -363,6 +372,7 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateBodyTexturesFromResponse(TS
 				// Update the respective Texture Object if necessary
 				if (TObjectPtr<UTexture2D>* FoundTexture = InMetaHumanCharacter->BodyTextures.Find(TextureType))
 				{
+					// code dupe of similar logic earlier ; keep them in sync
 					// See FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse() for detailed comments
 
 					UTexture2D* Texture = *FoundTexture;
@@ -370,13 +380,15 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateBodyTexturesFromResponse(TS
 					// Clear the existing texture data for transient textures
 					if (Texture->HasAnyFlags(RF_Transient))
 					{
-						Texture->SetPlatformData(nullptr);
+						Texture->BlockOnAnyAsyncBuild();
+						Texture->SetPlatformData(new FTexturePlatformData());
 					}
-
+					
 					Texture = FMetaHumanCharacterBodyTextureUtils::CreateBodyTextureFromSource(TextureType, TextureImage, InCharacterData->bBodyVirtualTextures);
 
 					if (Texture != nullptr)
 					{
+						Texture->BlockOnAnyAsyncBuild();
 						Texture->Source.Reset();
 
 						InMetaHumanCharacter->BodyTextures[TextureType] = Texture;
