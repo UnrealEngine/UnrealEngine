@@ -14,11 +14,6 @@ namespace UE::MeshPartition
 {
 namespace MegaMeshAttributePaintToolLocals
 {
-	// For use with saving out separate defaults for inherited property sets.
-	// Not to be confused with GetPropertyCacheIdentifier() which exists so that
-	// the base class tool and this tool have separate caches.
-	static const FString PropertyCacheIdOverride = TEXT("MeshPartition::UAttributePaintTool::LocalOverride");
-	
 	/**
 	* Adapter that allows us to only allow painting some weight attributes and not others, used
 	*  for layer modifiers, where we want to keep certain inactive layers around but not paintable,
@@ -126,9 +121,8 @@ void UAttributePaintTool::Setup()
 
 	Super::Setup();
 	// Mesh Partition tools all should default to showing the existing material.
-	// Use PropertyCacheIdOverride to restore a separate cache for ViewProperties for changed defaults.
 	ViewProperties->MaterialMode = EMeshAttributePaintMaterialMode::ExistingMaterial;
-	ViewProperties->RestoreProperties(this, PropertyCacheIdOverride);
+	ViewProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
 
 	// This tool works on dynamic meshes only, currently
 	ensure(EditedDynamicMesh);
@@ -231,9 +225,6 @@ void UAttributePaintTool::OnShutdown(EToolShutdownType ShutdownType)
 	AddChannelProperties->SaveProperties(this, GetPropertyCacheIdentifier());
 	AddChannelProperties = nullptr;
 	bFilteredAttributeSourceInitialized = false;
-	
-	// Use PropertyCacheIdOverride to save a separate cache for ViewProperties for changed defaults. 
-	ViewProperties->SaveProperties(this, PropertyCacheIdOverride);
 }
 
 void UAttributePaintTool::ApplyStamp(const FBrushStampData& Stamp)

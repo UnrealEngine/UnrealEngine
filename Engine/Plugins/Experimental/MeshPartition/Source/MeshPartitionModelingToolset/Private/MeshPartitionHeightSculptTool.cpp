@@ -13,13 +13,6 @@
 
 namespace UE::MeshPartition
 {
-namespace HeightSculptToolLocals
-{
-	// For use with saving out separate defaults for inherited property sets.
-	// Not to be confused with GetPropertyCacheIdentifier() which exists so that
-	// the base class tool and this tool have separate caches.
-	static const FString PropertyCacheIdOverride = TEXT("MeshPartition::UHeightSculptTool::LocalOverride");
-}
 UMeshSurfacePointTool* UHeightSculptToolBuilder::CreateNewTool(const FToolBuilderState& SceneState) const
 {
 	MeshPartition::UHeightSculptTool* SculptTool = NewObject<MeshPartition::UHeightSculptTool>(SceneState.ToolManager);
@@ -72,8 +65,7 @@ void UHeightSculptTool::Setup()
 	ViewProperties->MaterialMode = EMeshEditingMaterialModes::ExistingMaterial;
 	SculptProperties->bLockBoundaries = true;
 	
-	// Use PropertyCacheIdOverride to restore a separate cache for changed defaults of inherited property sets.
-	ViewProperties->RestoreProperties(this, HeightSculptToolLocals::PropertyCacheIdOverride);
+	ViewProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
 }
 
 void UHeightSculptTool::Shutdown(EToolShutdownType ShutdownType)
@@ -85,9 +77,6 @@ void UHeightSculptTool::Shutdown(EToolShutdownType ShutdownType)
 	ToolSettingsProperties = nullptr;
 
 	Super::Shutdown(ShutdownType);
-	
-	// Use PropertyCacheIdOverride to save a separate cache for changed defaults of inherited property sets.
-	ViewProperties->SaveProperties(this, HeightSculptToolLocals::PropertyCacheIdOverride);
 }
 
 
