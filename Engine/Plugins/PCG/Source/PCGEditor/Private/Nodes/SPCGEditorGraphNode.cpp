@@ -276,7 +276,20 @@ TSharedRef<SWidget> SPCGEditorGraphNode::CreateTitleWidget(TSharedPtr<SNodeTitle
 
 TSharedRef<SWidget> SPCGEditorGraphNode::CreateTitleRightWidget()
 {
-	return PCGEditorGraphNode && PCGEditorGraphNode->IsInteractiveNode() ? CreateNodeToolButtonWidget() : SGraphNode::CreateTitleRightWidget();
+	if (PCGEditorGraphNode)
+	{
+		bool bShowToolStartButton = true;
+		if (const UPCGSettings* NodeSettings = PCGEditorGraphNode->GetSettings())
+		{
+			bShowToolStartButton = NodeSettings->GetNodeToolStartBehaviour() == EPCGNodeToolStartBehavior::OnToolStartButton;
+		}
+		
+		if (PCGEditorGraphNode->IsInteractiveNode() && bShowToolStartButton)
+		{
+			return CreateNodeToolButtonWidget();
+		}
+	}
+	return SGraphNode::CreateTitleRightWidget();
 }
 
 TSharedPtr<SGraphPin> SPCGEditorGraphNode::CreatePinWidget(UEdGraphPin* InPin) const

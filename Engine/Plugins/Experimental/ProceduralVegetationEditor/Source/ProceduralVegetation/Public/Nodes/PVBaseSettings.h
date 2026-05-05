@@ -33,6 +33,8 @@ public:
 	virtual ELevelViewportType GetPreferredViewportType() const { return ELevelViewportType::LVT_Perspective; }
 
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	
+	virtual EPCGNodeToolStartBehavior GetNodeToolStartBehaviour() const override { return EPCGNodeToolStartBehavior::OnInspect; }
 #endif
 
 protected:

@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#include "Graph/PCGStackContext.h"
+
 #include "PVToolContext.generated.h"
 
 class UPVData;
@@ -17,5 +19,5 @@ class UPVToolContextObject : public UObject
 
 public:
 	UPROPERTY()
-	TObjectPtr<const UPVData> NodeInputData = nullptr;
+	FPCGStack InspectionStack;
 };

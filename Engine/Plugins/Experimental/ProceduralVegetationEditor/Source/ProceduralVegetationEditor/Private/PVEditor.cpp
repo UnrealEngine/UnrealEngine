@@ -471,9 +471,9 @@ void FPVEditor::OnNodeToolStarted(UPCGEditorGraphNodeBase* InteractiveNode)
 	{
 		if (UEditorInteractiveToolsContext* ToolsContext = Mode->GetInteractiveToolsContext())
 		{
-			UPVToolContextObject* PVCtx = NewObject<UPVToolContextObject>(ToolsContext->ContextObjectStore);
-			PVCtx->NodeInputData = GetDataFromPin(GetInPinFromNode(PCGNode));
-			ToolsContext->ContextObjectStore->AddContextObject(PVCtx);
+			UPVToolContextObject* PVToolContext = NewObject<UPVToolContextObject>(ToolsContext->ContextObjectStore);
+			PVToolContext->InspectionStack = GetStackFromPin(GetInPinFromNode(PCGNode));
+			ToolsContext->ContextObjectStore->AddContextObject(PVToolContext);
 		}
 	}
 	

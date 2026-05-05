@@ -568,13 +568,34 @@ void UPCGEditorGraphNodeBase::SetInspected(bool bInIsInspecting)
 
 		Settings->bIsInspecting = bInIsInspecting;
 
-		if (bWasInspectingBefore && !bInIsInspecting && Settings->IsNodeToolActive())
+		if (!Settings->bEnabled)
 		{
-			if (UPCGEditorGraph* const PCGEditorGraph = Cast<UPCGEditorGraph>(GetGraph()))
+			return;
+		}
+
+		const bool bStartInspection = !bWasInspectingBefore && bInIsInspecting;
+		const bool bStopInspection = bWasInspectingBefore && !bInIsInspecting;
+
+		if (IsInteractiveNode())
+		{
+			if (bStartInspection && !Settings->IsNodeToolActive() && Settings->GetNodeToolStartBehaviour() == EPCGNodeToolStartBehavior::OnInspect)
 			{
-				if (const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorGraph->GetEditor().Pin())
+				if (UPCGEditorGraph* const PCGEditorGraph = Cast<UPCGEditorGraph>(GetGraph()))
 				{
-					PCGEditor->OnNodeToolEnded(this);
+					if (const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorGraph->GetEditor().Pin())
+					{
+						PCGEditor->OnNodeToolStarted(this);
+					}
+				}
+			}
+			else if (bStopInspection && Settings->IsNodeToolActive())
+			{
+				if (UPCGEditorGraph* const PCGEditorGraph = Cast<UPCGEditorGraph>(GetGraph()))
+				{
+					if (const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorGraph->GetEditor().Pin())
+					{
+						PCGEditor->OnNodeToolEnded(this);
+					}
 				}
 			}
 		}
@@ -583,7 +604,7 @@ void UPCGEditorGraphNodeBase::SetInspected(bool bInIsInspecting)
 		// normal workflow optimization that avoids re-executing when moving inspection flag around
 		// graph relies on all nodes storing inspection data which is efficient for CPU but not for GPU,
 		// where we only do expensive GPU->CPU readbacks for the currently inspected GPU node.
-		if (!bWasInspectingBefore && bInIsInspecting && Settings->bEnabled && Settings->ShouldExecuteOnGPU())
+		if (bStartInspection && Settings->ShouldExecuteOnGPU())
 		{
 			const UPCGEditorGraph* EditorGraph = CastChecked<UPCGEditorGraph>(GetGraph());
 			const FPCGEditor* Editor = EditorGraph ? EditorGraph->GetEditor().Pin().Get() : nullptr;

@@ -37,6 +37,8 @@ public:
 
 private:
 	void OnLinkedNodeSettingsChanged(UPCGSettings* InPCGSettings, EPCGChangeType InChangeType);
+	
+	void CacheInspectedCollection();
 
 protected:
 	UPROPERTY(Transient)
@@ -52,5 +54,5 @@ protected:
 	TObjectPtr<UEditorInteractiveToolsContext> InteractiveToolsContext;
 
 private:
-	TUniquePtr<FManagedArrayCollection> Collection;
+	TSharedPtr<FManagedArrayCollection> Collection;
 };

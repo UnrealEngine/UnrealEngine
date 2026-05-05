@@ -718,6 +718,15 @@ enum class EPCGNodeTitleType : uint8
 	ListView,
 };
 
+#if WITH_EDITORONLY_DATA
+UENUM()
+enum class EPCGNodeToolStartBehavior : uint8
+{
+	OnInspect,
+	OnToolStartButton,
+};
+#endif // WITH_EDITORONLY_DATA
+
 namespace PCGQualityHelpers
 {
 	constexpr int32 NumPins = 6;
