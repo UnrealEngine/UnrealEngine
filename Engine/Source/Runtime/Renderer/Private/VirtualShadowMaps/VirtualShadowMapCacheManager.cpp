@@ -725,7 +725,7 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 			if (LastFreePhysicalPages < 0)
 			{
 				uint32 PagePoolOverflowTypeIndex = (uint32)FMath::Log2((double)VSM_STAT_OVERFLOW_FLAG_PAGE_POOL);
-				LastOverflowTimes[PagePoolOverflowTypeIndex] = float(FGameTime::GetTimeSinceAppStart().GetRealTimeSeconds());
+				LastOverflowTimes[PagePoolOverflowTypeIndex] = float(FPlatformTime::Seconds() - GStartTime);
 				if ((LoggedOverflowFlags & VSM_STAT_OVERFLOW_FLAG_PAGE_POOL) == 0)
 				{
 					static const auto* CVarResolutionLodBiasLocalPtr = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal"));
@@ -754,7 +754,7 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 			uint32 OverflowFlags = Message.Read<int32>();
 			if (OverflowFlags)
 			{
-				float CurrentTime = float(FGameTime::GetTimeSinceAppStart().GetRealTimeSeconds());
+				float CurrentTime = float(FPlatformTime::Seconds() - GStartTime);
 				for (uint32 OverflowTypeIndex = 0; OverflowTypeIndex < VSM_STAT_OVERFLOW_FLAG_NUM; OverflowTypeIndex++)
 				{
 					uint32 OverflowTypeFlag = 1 << OverflowTypeIndex;
@@ -844,7 +844,7 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 
 		// Large page area items
 		LastLoggedPageOverlapAppTime.SetNumZeroed(Scene.GetMaxPersistentPrimitiveIndex());
-		float RealTimeSeconds = float(FGameTime::GetTimeSinceAppStart().GetRealTimeSeconds());
+		float RealTimeSeconds = float(FPlatformTime::Seconds() - GStartTime);
 
 		TConstArrayView<uint32> PageAreaDiags = Message.ReadCount(FVirtualShadowMapArray::MaxPageAreaDiagnosticSlots * 2);
 		for (int32 Index = 0; Index < PageAreaDiags.Num(); Index += 2)
@@ -938,7 +938,7 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 #if !UE_BUILD_SHIPPING
 	ScreenMessageDelegate = FRendererOnScreenNotification::Get().AddLambda([this](TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText >& OutMessages)
 	{
-		float RealTimeSeconds = float(FGameTime::GetTimeSinceAppStart().GetRealTimeSeconds());
+		float RealTimeSeconds = float(FPlatformTime::Seconds() - GStartTime);
 
 		if (GVSMAllowScreenOverflowMessages != 0)
 		{
@@ -1994,7 +1994,7 @@ void FVirtualShadowMapArrayCacheManager::TrimLoggingInfo()
 {
 #if !UE_BUILD_SHIPPING
 	// Remove old items
-	float RealTimeSeconds = float(FGameTime::GetTimeSinceAppStart().GetRealTimeSeconds());
+	float RealTimeSeconds = float(FPlatformTime::Seconds() - GStartTime);
 	LargePageAreaItems = LargePageAreaItems.FilterByPredicate([RealTimeSeconds](const TMap<uint32, FLargePageAreaItem>::ElementType& Element)
 	{
 		return RealTimeSeconds - Element.Value.LastTimeSeen < 5.0f;
