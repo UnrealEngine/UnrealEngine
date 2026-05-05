@@ -878,7 +878,7 @@ void UClassReplaceReloadClasses()
 /**
  * Load any outstanding compiled in default properties
  */
-static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNewClasses)
+static void UObjectLoadAllCompiledInDefaultProperties(FName InModuleName, TArray<UClass*>& OutAllNewClasses)
 {
 	TRACE_LOADTIME_REQUEST_GROUP_SCOPE(TEXT("UObjectLoadAllCompiledInDefaultProperties"));
 
@@ -975,6 +975,8 @@ static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNew
 			NotifyClassFinishedRegistrationEvents(NewClassesInEngine);
 			NotifyClassFinishedRegistrationEvents(NewClasses);
 		}
+
+		FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PreCDO);
 
 		{
 			SCOPED_BOOT_TIMING("CoreUObject Classes");
@@ -1130,9 +1132,7 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 		UObjectProcessRegistrants();
 		UObjectLoadAllCompiledInStructs();
 
-		FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PreCDO);
-
-		UObjectLoadAllCompiledInDefaultProperties(AllNewClasses);
+		UObjectLoadAllCompiledInDefaultProperties(InModuleName, AllNewClasses);
 	}
 
 	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PostCDO);
