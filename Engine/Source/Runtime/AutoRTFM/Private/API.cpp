@@ -600,6 +600,14 @@ extern "C" void autortfm_shutdown() noexcept
 {
 	AutoRTFM::UnreachableIfClosed("TODO: Mark this as AUTORTFM_DISABLED and fixup callers");
 
+	if (!FContext::Get())
+	{
+		// autortfm_shutdown() was likely called before autortfm_initialize().
+		// This is a violation of the API, but can happen if the process errors
+		// on initialization. Just return, so the process can exit cleanly.
+		return;
+	}
+
 	FContext::Destroy();
 	AUTORTFM_SANITIZER_ONLY(Sanitizer::Shutdown());
 }
