@@ -16,6 +16,7 @@
 #include "Engine/OverlapInfo.h"
 #include "Components/SceneComponent.h"
 #include "Components/ActorPrimitiveComponentInterface.h"
+#include "Streaming/SimpleStreamableAssetManagerHandle.h"
 #include "RenderCommandFence.h"
 #include "GameFramework/Actor.h"
 #include "CollisionQueryParams.h"
@@ -3279,6 +3280,16 @@ public:
 
 	/** Wheter the component is relevant for first person */
 	inline bool IsFirstPersonRelevant() const { return FirstPersonPrimitiveType != EFirstPersonPrimitiveType::None; }
+
+	/** Thread-safe accessor for this component's SimpleStreamableAssetManager (SSAM) handle.
+	 *  Returns the default-invalid handle if the component was never registered (SSAM disabled,
+	 *  or ClearPrimitiveHandle already ran). */
+	FSSAMPrimitiveHandle GetSSAMPrimitiveHandle() const { return SSAMPrimitiveHandle; }
+private:
+	friend class FSimpleStreamableAssetManager;
+	/** SSAM handle for this component. Aliases the proxy's SSAMPrimitiveHandle when both are
+	 *  live. Same atomicity reasoning as the proxy-side field -- see PrimitiveSceneProxy.h. */
+	FSSAMAtomicPrimitiveHandle SSAMPrimitiveHandle;
 protected:
 
 	UFUNCTION()

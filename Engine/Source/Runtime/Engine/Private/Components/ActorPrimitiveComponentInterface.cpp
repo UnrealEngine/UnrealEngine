@@ -178,12 +178,6 @@ UStreamableRenderAsset* FActorPrimitiveComponentInterface::GetStreamableNaniteAs
 	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetStreamableNaniteAsset();
 }
 
-void FActorPrimitiveComponentInterface::GetStreamableRenderAssetInfo(TArray<FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const
-{
-	FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked(), this);
-	UPrimitiveComponent::GetPrimitiveComponent(this)->GetStreamingRenderAssetInfo(LevelContext, StreamableRenderAssets);
-}
-
 void FActorPrimitiveComponentInterface::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
 {
 	UPrimitiveComponent::GetPrimitiveComponent(this)->GetStreamingRenderAssetInfo(LevelContext, OutStreamingRenderAssets);

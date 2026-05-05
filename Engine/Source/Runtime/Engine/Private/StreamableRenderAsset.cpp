@@ -6,6 +6,7 @@
 #include "RenderAssetUpdate.h"
 #include "Rendering/NaniteCoarseMeshStreamingManager.h"
 #include "RenderingThread.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
@@ -34,6 +35,13 @@ UStreamableRenderAsset::UStreamableRenderAsset(const FObjectInitializer& ObjectI
 	: Super(ObjectInitializer)
 {
 	check(sizeof(FStreamableRenderResourceState) == sizeof(uint64));
+
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		// Pre-publish: no other thread has a reference to this asset yet, so ordering is trivial.
+		// The wrapper's operator= performs a release-store (default), which is more than enough.
+		SSAMAssetHandle = FSimpleStreamableAssetManager::AllocateAssetHandle();
+	}
 
 	SetNoRefStreamingLODBias(-1);
 	NoRefStreamingLODBias.SetQualityLevelCVarForCooking(GNoRefBiasQualityLevelCVarName, GNoRefBiasQualityLevelScalabilitySection);
@@ -448,6 +456,15 @@ void UStreamableRenderAsset::BeginDestroy()
 
 	// Remove from the list of tracked assets if necessary
 	TrackRenderAssetEvent(nullptr, this, false, nullptr);
+
+	// Atomically capture-and-clear the SSAM handle and release the slot. With SSAM enabled the
+	// handle is always valid here: the ctor allocates one, and UnregisterAsset preserves the
+	// "alive asset has a valid handle" invariant by swapping in a fresh replacement before
+	// queueing the old one for release -- so BeginDestroy still has a handle to reclaim even
+	// if UnregisterAsset already ran. With SSAM never enabled, Captured is the default-invalid
+	// handle and ReleaseAssetHandle short-circuits to a no-op.
+	const FSSAMAssetHandle Captured = SSAMAssetHandle.Exchange(FSSAMAssetHandle{});
+	FSimpleStreamableAssetManager::ReleaseAssetHandle(Captured);
 }
 
 bool UStreamableRenderAsset::IsReadyForFinishDestroy()

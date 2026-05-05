@@ -7,50 +7,59 @@
 // FStreamingManagerTexture path for computing per-asset screen sizes.
 //
 // Tests:
-// ┌────────┬──────────────────────────────────────────────┬────────────────────────────────────────────────────────┬──────────────────────────┐
-// │ Group  │ Test                                         │ What it verifies                                       │ Registration path        │
-// ├────────┼──────────────────────────────────────────────┼────────────────────────────────────────────────────────┼──────────────────────────┤
-// │ 1      │ Registration.SingleObject                    │ 1 component, 2 assets → valid indices + bounds         │ Primary (proxy)          │
-// │ 1      │ Registration.MultipleObjectsSharingAsset     │ 2 components share 1 asset → 2 bounds                  │ Primary (proxy)          │
-// │ 1      │ Registration.MultipleAssetsPerObject         │ 1 component, 5 assets → unique indices                 │ Primary (proxy)          │
-// │ 1      │ Registration.AssetDeduplication              │ Same asset twice → merged to 1 bound (highest texel)   │ Primary (proxy)          │
-// │ 1      │ Registration.ZeroTexelFactorFiltered         │ TexelFactor=0 → filtered out, no registration          │ Primary (proxy)          │
-// ├────────┼──────────────────────────────────────────────┼────────────────────────────────────────────────────────┼──────────────────────────┤
-// │ 2      │ Unregistration.Object                        │ DestroyComponent → shared index reset, bounds cleared  │ Primary (proxy)          │
-// │ 2      │ Unregistration.OneOfTwoObjects               │ Destroy 1 of 2 → 1 bound remains                       │ Primary (proxy)          │
-// │ 2      │ Unregistration.SameFrame                     │ Register+destroy before Process → clean state          │ Primary (proxy)          │
-// │ 2      │ Unregistration.Asset                         │ UnregisterAsset → asset index freed                    │ Primary (proxy)          │
-// │ 2      │ Unregistration.InstanceRemovedTimestamp      │ (DISABLED) Unregister → InstanceRemovedTimestamp       │ Primary (proxy)          │
-// ├────────┼──────────────────────────────────────────────┼────────────────────────────────────────────────────────┼──────────────────────────┤
-// │ 3      │ Fallback.Registration                        │ Proxy w/o streaming → fallback component path          │ Fallback (component)     │
-// │ 3      │ Fallback.DoubleRegistrationBug               │ (DISABLED) RecreateRenderState double-register guard   │ Fallback (component)     │
-// ├────────┼──────────────────────────────────────────────┼────────────────────────────────────────────────────────┼──────────────────────────┤
-// │ 4      │ StreamingQuery.MathCorrectness               │ Exact screen size vs bUseNewMetrics formula            │ Primary (proxy)          │
-// │ 4      │ StreamingQuery.RelativeCorrectness           │ Nearer > farther, higher texel > lower, 2x = 2x        │ Primary (proxy)          │
-// │ 4      │ StreamingQuery.UpdatesOnMove                 │ Far view → near view → screen size increases           │ Primary (proxy)          │
-// │ 4      │ StreamingQuery.ForceMipStreaming             │ bForceMipStreaming → MaxSize = FLT_MAX                 │ Primary (proxy)          │
-// │ 4      │ StreamingQuery.VisibilityBased               │ ConsiderVisibility CVar → VisibleOnly = 0 if unrendered│ Primary (proxy)          │
-// │ 4      │ StreamingQuery.ViewInsideBounds              │ Camera inside box → dist=0, max quality                │ Primary (proxy)          │
-// │ 4      │ StreamingQuery.MultipleViews                 │ Split-screen: result = max across views                │ Primary (proxy)          │
-// │ 4      │ StreamingQuery.MaxDrawDistance               │ Beyond CachedMaxDrawDistance → VisibleOnly = 0         │ Primary (proxy)          │
-// │ 4      │ StreamingQuery.ScaleFactor                   │ 2x world scale → >2x screen size (scale + extents)     │ Primary (proxy)          │
-// │ 4      │ StreamingQuery.BoostFactor                   │ 2x ExtraBoost → 2x VisibleOnly                         │ Primary (proxy)          │
-// │ 4      │ StreamingQuery.ObjectMovement                │ SetWorldLocation + FUpdate path → bounds update        │ Primary (proxy) + RT     │
-// ├────────┼──────────────────────────────────────────────┼────────────────────────────────────────────────────────┼──────────────────────────┤
-// │ 5      │ Lifecycle.EmptyProcess                       │ Process() with no pending records → safe no-op         │ N/A                      │
-// │ 5      │ Lifecycle.IndexRecyclingNoLeak               │ Freed indices reused, memory stays bounded             │ Primary (proxy)          │
-// │ 5      │ Lifecycle.RapidCreateDestroy                 │ 50 create/destroy cycles → no leak, no lingering bounds│ Primary (proxy)          │
-// │ 5      │ Lifecycle.MemoryBloatOnLevelTransition       │ UE-363476: inner sparse arrays freed                   │ Primary (proxy)          │
-// │ 5      │ Lifecycle.BulkRegisterUnregister             │ 100 components, 3 assets → bulk add/remove correctness │ Primary (proxy)          │
-// ├────────┼──────────────────────────────────────────────┼────────────────────────────────────────────────────────┼──────────────────────────┤
-// │ 6      │ Concurrency.ParallelRegistration             │ ParallelFor + AddPrimitive via FPrimitiveSceneDesc     │ FPrimitiveSceneDesc (GT) │
-// │ 6      │ Concurrency.ConcurrentProcessAndRegister     │ BG Process() loop + GT register bursts (cooked build)  │ Primary (proxy)          │
-// │ 6      │ Concurrency.ConcurrentProcessAndUnregister   │ BG Process() loop + GT DestroyComponent (cooked build) │ Primary (proxy)          │
-// │ 6      │ Concurrency.ConcurrentProcessAndUpdate       │ BG Process() loop + GT moves via RT (cooked build)     │ Primary (proxy) + RT     │
-// │ 6      │ Concurrency.TripleProducerConcurrency        │ BG Process + parallel GT desc-register + GT unregister │ Both (desc + proxy)      │
-// │ 6      │ Concurrency.GarbageCollectionDuringProcess   │ BG Process() + GT CollectGarbage (real GC path)        │ Primary (proxy)          │
-// │ 6      │ Concurrency.ConcurrentOperationsStress       │ 5 iterations of parallel add/remove (stress test)      │ FPrimitiveSceneDesc (GT) │
-// └────────┴──────────────────────────────────────────────┴────────────────────────────────────────────────────────┴──────────────────────────┘
+// ┌────────┬─────────────────────────────────────────────────────┬────────────────────────────────────────────────────────┬──────────────────────────┐
+// │ Group  │ Test                                                │ What it verifies                                       │ Registration path        │
+// ├────────┼─────────────────────────────────────────────────────┼────────────────────────────────────────────────────────┼──────────────────────────┤
+// │ 1      │ Registration.SingleObject                           │ 1 component, 2 assets → valid indices + bounds         │ Primary (proxy)          │
+// │ 1      │ Registration.MultipleObjectsSharingAsset            │ 2 components share 1 asset → 2 bounds                  │ Primary (proxy)          │
+// │ 1      │ Registration.MultipleAssetsPerObject                │ 1 component, 5 assets → unique indices                 │ Primary (proxy)          │
+// │ 1      │ Registration.AssetDeduplication                     │ Same asset twice → merged to 1 bound (highest texel)   │ Primary (proxy)          │
+// │ 1      │ Registration.ZeroTexelFactorFiltered                │ TexelFactor=0 → filtered out, no registration          │ Primary (proxy)          │
+// │ 1      │ Registration.DoubleRegisterWithoutUnregister        │ Register twice, no unregister → self-heal, 1 bound     │ Primary (proxy)          │
+// ├────────┼─────────────────────────────────────────────────────┼────────────────────────────────────────────────────────┼──────────────────────────┤
+// │ 2      │ Unregistration.Object                               │ DestroyComponent → shared index reset, bounds cleared  │ Primary (proxy)          │
+// │ 2      │ Unregistration.OneOfTwoObjects                      │ Destroy 1 of 2 → 1 bound remains                       │ Primary (proxy)          │
+// │ 2      │ Unregistration.SameFrame                            │ Register+destroy before Process → clean state          │ Primary (proxy)          │
+// │ 2      │ Unregistration.Asset                                │ UnregisterAsset → asset index freed                    │ Primary (proxy)          │
+// │ 2      │ Unregistration.InstanceRemovedTimestamp             │ Unregister → InstanceRemovedTimestamp                  │ Primary (proxy)          │
+// ├────────┼─────────────────────────────────────────────────────┼────────────────────────────────────────────────────────┼──────────────────────────┤
+// │ 3      │ Fallback.Registration                               │ Proxy w/o streaming → fallback component path          │ Fallback (component)     │
+// │ 3      │ Fallback.DoubleRegistrationBug                      │ RecreateRenderState double-register guard              │ Fallback (component)     │
+// ├────────┼─────────────────────────────────────────────────────┼────────────────────────────────────────────────────────┼──────────────────────────┤
+// │ 4      │ StreamingQuery.MathCorrectness                      │ Exact screen size vs bUseNewMetrics formula            │ Primary (proxy)          │
+// │ 4      │ StreamingQuery.RelativeCorrectness                  │ Nearer > farther, higher texel > lower, 2x = 2x        │ Primary (proxy)          │
+// │ 4      │ StreamingQuery.UpdatesOnMove                        │ Far view → near view → screen size increases           │ Primary (proxy)          │
+// │ 4      │ StreamingQuery.ForceMipStreaming                    │ bForceMipStreaming → MaxSize = FLT_MAX                 │ Primary (proxy)          │
+// │ 4      │ StreamingQuery.VisibilityBased                      │ ConsiderVisibility CVar → VisibleOnly = 0 if unrendered│ Primary (proxy)          │
+// │ 4      │ StreamingQuery.ViewInsideBounds                     │ Camera inside box → dist=0, max quality                │ Primary (proxy)          │
+// │ 4      │ StreamingQuery.MultipleViews                        │ Split-screen: result = max across views                │ Primary (proxy)          │
+// │ 4      │ StreamingQuery.MaxDrawDistance                      │ Beyond CachedMaxDrawDistance → VisibleOnly = 0         │ Primary (proxy)          │
+// │ 4      │ StreamingQuery.ScaleFactor                          │ 2x world scale → >2x screen size (scale + extents)     │ Primary (proxy)          │
+// │ 4      │ StreamingQuery.BoostFactor                          │ 2x ExtraBoost → 2x VisibleOnly                         │ Primary (proxy)          │
+// │ 4      │ StreamingQuery.ObjectMovement                       │ SetWorldLocation + FUpdate path → bounds update        │ Primary (proxy) + RT     │
+// ├────────┼─────────────────────────────────────────────────────┼────────────────────────────────────────────────────────┼──────────────────────────┤
+// │ 5      │ ComponentScale.FlagOptOut                           │ Texture flag=false on TS=2 comp → no *TS multiply      │ Primary (proxy)          │
+// │ 5      │ ComponentScale.FallbackComponentScale               │ Fallback path: TS=2 comp scales texel factor           │ Fallback (component)     │
+// │ 5      │ ComponentScale.MeshTransformScaleNotApplied         │ Mesh query skips *ComponentScale (texture-only gate)   │ Primary (proxy)          │
+// │ 5      │ ComponentScale.FallbackFlagOptOut                   │ Fallback texture flag=false → no *TS multiply          │ Fallback (component)     │
+// │ 5      │ ComponentScale.FallbackMeshTransformScaleNotApplied │ Fallback mesh: AssetType gate keeps multiply off       │ Fallback (component)     │
+// │ 5      │ ComponentScale.MeshScaleViaBoundsOnly               │ Mesh: scale=2 → ratio ~1.125 (distance bonus only)     │ Primary (proxy)          │
+// │ 5      │ ComponentScale.FallbackMeshScaleViaBoundsOnly       │ Fallback mesh: scale=2 → ratio ~1.125 (no *TS)         │ Fallback (component)     │
+// ├────────┼─────────────────────────────────────────────────────┼────────────────────────────────────────────────────────┼──────────────────────────┤
+// │ 6      │ Lifecycle.EmptyProcess                              │ Process() with no pending records → safe no-op         │ N/A                      │
+// │ 6      │ Lifecycle.IndexRecyclingNoLeak                      │ Freed indices reused, memory stays bounded             │ Primary (proxy)          │
+// │ 6      │ Lifecycle.RapidCreateDestroy                        │ 50 create/destroy cycles → no leak, no lingering bounds│ Primary (proxy)          │
+// │ 6      │ Lifecycle.MemoryBloatOnLevelTransition              │ UE-363476: inner sparse arrays freed                   │ Primary (proxy)          │
+// │ 6      │ Lifecycle.BulkRegisterUnregister                    │ 100 components, 3 assets → bulk add/remove correctness │ Primary (proxy)          │
+// ├────────┼─────────────────────────────────────────────────────┼────────────────────────────────────────────────────────┼──────────────────────────┤
+// │ 7      │ Concurrency.ParallelRegistration                    │ ParallelFor + AddPrimitive via FPrimitiveSceneDesc     │ FPrimitiveSceneDesc (GT) │
+// │ 7      │ Concurrency.ConcurrentProcessAndRegister            │ BG Process() loop + GT register bursts (cooked build)  │ Primary (proxy)          │
+// │ 7      │ Concurrency.ConcurrentProcessAndUnregister          │ BG Process() loop + GT DestroyComponent (cooked build) │ Primary (proxy)          │
+// │ 7      │ Concurrency.ConcurrentProcessAndUpdate              │ BG Process() loop + GT moves via RT (cooked build)     │ Primary (proxy) + RT     │
+// │ 7      │ Concurrency.TripleProducerConcurrency               │ BG Process + parallel GT desc-register + GT unregister │ Both (desc + proxy)      │
+// │ 7      │ Concurrency.GarbageCollectionDuringProcess          │ BG Process() + GT CollectGarbage (real GC path)        │ Primary (proxy)          │
+// │ 7      │ Concurrency.ConcurrentOperationsStress              │ 5 iterations of parallel add/remove (stress test)      │ FPrimitiveSceneDesc (GT) │
+// └────────┴─────────────────────────────────────────────────────┴────────────────────────────────────────────────────────┴──────────────────────────┘
 //
 // Threading model:
 // ┌──────────────────┬────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -103,7 +112,7 @@ namespace SSAMTests
 	//
 	// Tests the primary SSAM registration flow: component registration
 	// triggers CreateSceneProxy → AddPrimitive → BatchAddPrimitivesInternal
-	// → RegisterHelper → FRegister(proxy) → queue → UpdateTask_Async.
+	// → Register → FRegister(proxy) → queue → UpdateTask_Async.
 	// All tests in this group use FSSAMTestSceneProxy with
 	// bImplementsStreamableAssetGathering = true.
 	// ===================================================================
@@ -127,8 +136,8 @@ namespace SSAMTests
 		Env.SpawnTestComponent({ { AssetA, 512.f }, { AssetB, 256.f } }, TestBounds);
 		Env.ProcessSSAM();
 
-		TestTrue(TEXT("AssetA has valid SSAM index"), AssetA->GetSSAMIndexValue() != INDEX_NONE);
-		TestTrue(TEXT("AssetB has valid SSAM index"), AssetB->GetSSAMIndexValue() != INDEX_NONE);
+		TestTrue(TEXT("AssetA has valid SSAM index"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetA->GetSSAMAssetHandle()));
+		TestTrue(TEXT("AssetB has valid SSAM index"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetB->GetSSAMAssetHandle()));
 
 		TArray<FBox> BoxesA, BoxesB;
 		FSimpleStreamableAssetManager::GetAssetReferenceBounds(AssetA, BoxesA);
@@ -157,7 +166,7 @@ namespace SSAMTests
 
 		Env.ProcessSSAM();
 
-		TestTrue(TEXT("SharedAsset has valid SSAM index"), SharedAsset->GetSSAMIndexValue() != INDEX_NONE);
+		TestTrue(TEXT("SharedAsset has valid SSAM index"), FSimpleStreamableAssetManager::IsAssetRegistered(SharedAsset->GetSSAMAssetHandle()));
 
 		TArray<FBox> Boxes;
 		FSimpleStreamableAssetManager::GetAssetReferenceBounds(SharedAsset, Boxes);
@@ -193,10 +202,10 @@ namespace SSAMTests
 		TSet<int32> SeenIndices;
 		for (int32 i = 0; i < NumAssets; ++i)
 		{
-			TestTrue(FString::Printf(TEXT("Asset[%d] has valid SSAM index"), i), Assets[i]->GetSSAMIndexValue() != INDEX_NONE);
+			TestTrue(FString::Printf(TEXT("Asset[%d] has valid SSAM index"), i), FSimpleStreamableAssetManager::IsAssetRegistered(Assets[i]->GetSSAMAssetHandle()));
 
 			bool bAlreadyInSet = false;
-			SeenIndices.Add(Assets[i]->GetSSAMIndexValue(), &bAlreadyInSet);
+			SeenIndices.Add(FSimpleStreamableAssetManager::GetAssetRegistrationIndex(Assets[i]->GetSSAMAssetHandle()), &bAlreadyInSet);
 			TestFalse(FString::Printf(TEXT("Asset[%d] index is unique"), i), bAlreadyInSet);
 
 			TArray<FBox> Boxes;
@@ -233,7 +242,7 @@ namespace SSAMTests
 		Env.SpawnTestComponent({ { Asset, 128.f }, { Asset, 512.f } });
 		Env.ProcessSSAM();
 
-		TestTrue(TEXT("Asset has valid index"), Asset->GetSSAMIndexValue() != INDEX_NONE);
+		TestTrue(TEXT("Asset has valid index"), FSimpleStreamableAssetManager::IsAssetRegistered(Asset->GetSSAMAssetHandle()));
 
 		TArray<FBox> Boxes;
 		FSimpleStreamableAssetManager::GetAssetReferenceBounds(Asset, Boxes);
@@ -277,7 +286,7 @@ namespace SSAMTests
 	// GROUP 2: Unregistration
 	//
 	// Tests all unregistration paths: object removal (DestroyComponent →
-	// BatchRemovePrimitivesInternal → UnregisterHelper), same-frame
+	// BatchRemovePrimitivesInternal → Unregister), same-frame
 	// register+unregister, partial unregister (one of two objects), and
 	// asset-level removal (UnregisterAsset, simulating texture unload).
 	// ===================================================================
@@ -297,10 +306,10 @@ namespace SSAMTests
 		USSAMTestComponent* Comp = Env.SpawnTestComponent({ { Asset, 512.f } });
 		Env.ProcessSSAM();
 
-		TestTrue(TEXT("Asset registered"), Asset->GetSSAMIndexValue() != INDEX_NONE);
+		TestTrue(TEXT("Asset registered"), FSimpleStreamableAssetManager::IsAssetRegistered(Asset->GetSSAMAssetHandle()));
 
 		// Destroying the component triggers the full
-		// BatchRemovePrimitivesInternal → UnregisterHelper flow
+		// BatchRemovePrimitivesInternal → Unregister flow
 		Comp->DestroyComponent();
 		Env.ProcessSSAM();
 
@@ -343,7 +352,7 @@ namespace SSAMTests
 			TestEqual(TEXT("Asset has 1 bound after partial unregister"), Boxes.Num(), 1);
 		}
 
-		TestTrue(TEXT("SharedAsset still has valid SSAM index"), SharedAsset->GetSSAMIndexValue() != INDEX_NONE);
+		TestTrue(TEXT("SharedAsset still has valid SSAM index"), FSimpleStreamableAssetManager::IsAssetRegistered(SharedAsset->GetSSAMAssetHandle()));
 
 		return true;
 	}
@@ -389,7 +398,7 @@ namespace SSAMTests
 		USSAMTestComponent* Comp = Env.SpawnTestComponent({ { Asset, 512.f } });
 		Env.ProcessSSAM();
 
-		TestTrue(TEXT("Asset has valid index"), Asset->GetSSAMIndexValue() != INDEX_NONE);
+		TestTrue(TEXT("Asset has valid index"), FSimpleStreamableAssetManager::IsAssetRegistered(Asset->GetSSAMAssetHandle()));
 
 		// Unregister the ASSET (not the object)
 		FSimpleStreamableAssetManager::UnregisterAsset(Asset);
@@ -397,7 +406,7 @@ namespace SSAMTests
 
 		// After UnregisterAsset, the asset's shared index should have been
 		// replaced with a fresh INDEX_NONE pointer
-		TestTrue(TEXT("Asset gets INDEX_NONE after UnregisterAsset"), Asset->GetSSAMIndexValue() == INDEX_NONE);
+		TestFalse(TEXT("Asset is unregistered after UnregisterAsset"), FSimpleStreamableAssetManager::IsAssetRegistered(Asset->GetSSAMAssetHandle()));
 
 		TArray<FBox> Boxes;
 		FSimpleStreamableAssetManager::GetAssetReferenceBounds(Asset, Boxes);
@@ -406,8 +415,6 @@ namespace SSAMTests
 		return true;
 	}
 
-// DISABLED - Currently fails - Fix pending
-#ifdef TEST_SSAM_INSTANCE_REMOVED_TIMESTAMP
 	// -----------------------------------------------------------------------
 	// When all SSAM references to an asset are removed (component destroyed),
 	// the streaming manager's InstanceRemovedTimestamp on the corresponding
@@ -500,21 +507,20 @@ namespace SSAMTests
 		StreamingMgr.RemoveStreamingRenderAsset(Asset);
 		return true;
 	}
-#endif // DISABLED_TEST_SSAM_INSTANCE_REMOVED_TIMESTAMP
 
 	// ===================================================================
 	// GROUP 3: Fallback Path
 	//
 	// Tests the fallback registration path for proxies that do NOT
 	// implement GetStreamableRenderAssetInfo (bImplementsStreamableAssetGathering
-	// = false). RegisterHelper pushes the component to
+	// = false). Register pushes the component to
 	// FallbackComponentRegistration, and ProcessFallbackRegistrations_GameThread
 	// gathers assets via the component's GetStreamingRenderAssetInfo override.
 	// ===================================================================
 
 	// -----------------------------------------------------------------------
 	// Use a proxy that does NOT implement GetStreamableRenderAssetInfo.
-	// RegisterHelper takes the fallback path, pushing the component to
+	// Register takes the fallback path, pushing the component to
 	// FallbackComponentRegistration. ProcessFallbackRegistrations_GameThread
 	// then gathers assets from the component (via GetStreamingRenderAssetInfo
 	// override) and creates an FRegister record. Verify full end-to-end
@@ -533,7 +539,7 @@ namespace SSAMTests
 		Env.ProcessFallbackRegistrations();
 		Env.ProcessSSAM();
 
-		TestTrue(TEXT("Asset has valid index after registration"), Asset->GetSSAMIndexValue() != INDEX_NONE);
+		TestTrue(TEXT("Asset has valid index after registration"), FSimpleStreamableAssetManager::IsAssetRegistered(Asset->GetSSAMAssetHandle()));
 
 		TArray<FBox> Boxes;
 		FSimpleStreamableAssetManager::GetAssetReferenceBounds(Asset, Boxes);
@@ -542,24 +548,18 @@ namespace SSAMTests
 		return true;
 	}
 
-// DISABLED - Currently fails - Fix pending
-#ifdef TEST_SSAM_DOUBLE_REGISTRATION_BUG
 	// -----------------------------------------------------------------------
-	// Reproduces the double-registration bug in the fallback path:
-	// 1. Register component via fallback path (proxy A, pushed to queue)
-	// 2. RecreateRenderState → UnregisterHelper (resets component's shared
-	//    index, pushes FUnregister for proxy A) → RegisterHelper (creates
-	//    NEW shared index on component, pushes to fallback queue again)
-	// 3. BEFORE ProcessFallbackRegistrations runs, the fallback queue has
-	//    TWO TWeakObjectPtr entries for the same component
-	// 4. ProcessFallbackRegistrations processes both — the guard
-	//    if (Component->SimpleStreamableAssetManagerIndex) passes for both
-	//    because the component's CURRENT pointer (from step 2) is valid.
-	//    Both entries call Register(FRegister(Component, Assets)) with the
-	//    SAME shared index → double registration.
+	// Regression test for the fallback double-registration bug.
 	//
-	// The asset should end up with exactly 1 reference bound, not 2.
-	// This test currently FAILS, confirming the bug.
+	// RecreateRenderState_Concurrent unregisters the current proxy then creates a new one
+	// synchronously. For a non-gathering (fallback) proxy, Register pushes an entry to
+	// FallbackComponentRegistration on each call -- so two entries for the same component land
+	// in the queue before ProcessFallbackRegistrations runs, each tagged with a different
+	// handle (H1 from the first registration, H2 from the recreated one).
+	//
+	// Fix: each entry carries the handle it was pushed with, and the drain skips entries whose
+	// handle no longer matches the component's current one. Only the latest entry (H2) produces
+	// an FRegister record, so the asset ends up with exactly one bound.
 	// -----------------------------------------------------------------------
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMFallbackDoubleRegistrationBug, SSAM_TEST_NAME ".Fallback.DoubleRegistrationBug", TestFlags)
 
@@ -578,14 +578,74 @@ namespace SSAMTests
 		Env.ProcessSSAM();
 
 		// THE CRITICAL CHECK: the asset should have exactly 1 reference bound.
-		// If the double-registration bug exists, it would have 2.
+		// Without the fix this would be 2 (both stale entry and current entry registered).
 		TArray<FBox> Boxes;
 		FSimpleStreamableAssetManager::GetAssetReferenceBounds(Asset, Boxes);
 		TestEqual(TEXT("Asset has exactly 1 bound (no double registration)"), Boxes.Num(), 1);
 
 		return true;
 	}
-#endif // DISABLED_TEST_SSAM_DOUBLE_REGISTRATION_BUG
+
+	// -----------------------------------------------------------------------
+	// Regression test for the double-register-without-unregister bug on
+	// the primary (gathering) path.
+	//
+	// When Register is called twice on the same proxy without an
+	// intervening Unregister, AssignPrimitiveHandle used to hit a
+	// check(!Proxy->SSAMPrimitiveHandle.IsValid()) guard. The check compiled
+	// out in shipping and the first registration leaked: its ObjectIndex
+	// stayed in ObjectRegistrationIndexToAssetProperty, its asset-reference
+	// bound stayed in the bounds array, and its handle slot stayed live in
+	// the primitive handle table.
+	//
+	// Fix: AssignPrimitiveHandle now detects a live prior handle on the
+	// proxy, logs a warning, unregisters the prior handle via
+	// ClearPrimitiveHandle + Unregister(FUnregister), and then stamps the
+	// new handle. After Process, exactly one bound remains and the prior
+	// handle is stale.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMDoubleRegisterWithoutUnregister, SSAM_TEST_NAME ".Registration.DoubleRegisterWithoutUnregister", TestFlags)
+
+	bool FSSAMDoubleRegisterWithoutUnregister::RunTest(const FString& Parameters)
+	{
+		// The self-heal path logs a warning for the contract violation. Expected, the automation harness doesn't count it as a test failure.
+		AddExpectedError(TEXT("already has a live SSAMPrimitiveHandle"), EAutomationExpectedErrorFlags::Contains, 1);
+
+		FSSAMTestEnvironment Env;
+
+		USSAMTestStreamableAsset* Asset = Env.CreateTestAsset();
+		USSAMTestComponent* Comp = Env.SpawnTestComponent({ { Asset, 512.f } });
+		Env.ProcessSSAM();
+
+		FPrimitiveSceneProxy* Proxy = Comp->GetSceneProxy();
+		TestNotNull(TEXT("Scene proxy exists after registration"), Proxy);
+		if (!Proxy)
+		{
+			return false;
+		}
+
+		const FSSAMPrimitiveHandle FirstHandle = Proxy->GetSSAMPrimitiveHandle();
+		TestTrue(TEXT("First registration produced a live handle"), FirstHandle.IsValid());
+
+		// Second Register with no intervening Unregister. Both proxy- and
+		// component-side handle fields advance in lockstep through the self-heal because
+		// the same IPrimitiveComponent is passed.
+		FSimpleStreamableAssetManager::Register(Comp->GetPrimitiveComponentInterface(), Proxy, Comp->GetRenderMatrix(), Comp->Bounds);
+		Env.ProcessSSAM();
+
+		const FSSAMPrimitiveHandle SecondHandle = Proxy->GetSSAMPrimitiveHandle();
+		TestTrue(TEXT("Second registration produced a live handle"), SecondHandle.IsValid());
+		TestTrue(TEXT("Second handle differs from first"), SecondHandle != FirstHandle);
+		TestTrue(TEXT("First handle is stale after self-heal"), FirstHandle.IsStale());
+
+		// The asset's bounds array must not grow: without the fix it contains
+		// two entries (the leaked first registration and the new one).
+		TArray<FBox> Boxes;
+		FSimpleStreamableAssetManager::GetAssetReferenceBounds(Asset, Boxes);
+		TestEqual(TEXT("Asset has exactly 1 bound (no leaked prior registration)"), Boxes.Num(), 1);
+
+		return true;
+	}
 
 	// ===================================================================
 	// GROUP 4: Streaming Queries
@@ -633,13 +693,13 @@ namespace SSAMTests
 		Env.SpawnTestComponent({ { Asset, TexelFactor } }, Bounds);
 		Env.ProcessSSAM();
 
-		const int32 AssetIndex = Asset->GetSSAMIndexValue();
-		TestTrue(TEXT("Asset registered"), AssetIndex != INDEX_NONE);
+		const FSSAMAssetHandle AssetHandle = Asset->GetSSAMAssetHandle();
+		TestTrue(TEXT("Asset registered"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetHandle));
 
 		// View at (1000, 0, 0), ScreenSize = 1920
 		const float ScreenSizeParam = 1920.f;
 		Env.UpdateBoundSizes(FVector(1000.f, 0.f, 0.f), ScreenSizeParam);
-		FSSAMTestEnvironment::FScreenSizeResult Result = Env.QueryScreenSize(AssetIndex);
+		FSSAMTestEnvironment::FScreenSizeResult Result = Env.QueryScreenSize(AssetHandle);
 
 		// Expected: distance-to-box along X = |1000 - 0| - min(|1000|, 100) = 900
 		//           NormalizedSize = 1920 / 900 = 2.1333
@@ -687,10 +747,10 @@ namespace SSAMTests
 		// View at (500, 0, 0) — closer to origin objects than to far object
 		Env.UpdateBoundSizes(FVector(500.f, 0.f, 0.f));
 
-		const float SizeNear = Env.QueryScreenSize(AssetNear->GetSSAMIndexValue()).MaxSize;
-		const float SizeFar = Env.QueryScreenSize(AssetFar->GetSSAMIndexValue()).MaxSize;
-		const float SizeHighTexel = Env.QueryScreenSize(AssetHighTexel->GetSSAMIndexValue()).MaxSize;
-		const float SizeLowTexel = Env.QueryScreenSize(AssetLowTexel->GetSSAMIndexValue()).MaxSize;
+		const float SizeNear = Env.QueryScreenSize(AssetNear->GetSSAMAssetHandle()).MaxSize;
+		const float SizeFar = Env.QueryScreenSize(AssetFar->GetSSAMAssetHandle()).MaxSize;
+		const float SizeHighTexel = Env.QueryScreenSize(AssetHighTexel->GetSSAMAssetHandle()).MaxSize;
+		const float SizeLowTexel = Env.QueryScreenSize(AssetLowTexel->GetSSAMAssetHandle()).MaxSize;
 
 		// Distance test: nearer object → larger screen size
 		TestTrue(FString::Printf(TEXT("Nearer (%.2f) > Farther (%.2f)"), SizeNear, SizeFar), SizeNear > SizeFar);
@@ -721,13 +781,13 @@ namespace SSAMTests
 		Env.SpawnTestComponent({ { Asset, 512.f } }, FBoxSphereBounds(FVector::ZeroVector, FVector(100.f), 100.f));
 		Env.ProcessSSAM();
 
-		const int32 AssetIndex = Asset->GetSSAMIndexValue();
-		TestTrue(TEXT("Asset registered"), AssetIndex != INDEX_NONE);
+		const FSSAMAssetHandle AssetHandle = Asset->GetSSAMAssetHandle();
+		TestTrue(TEXT("Asset registered"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetHandle));
 
 		Env.UpdateBoundSizes(FVector(5000.f, 0.f, 0.f));
-		const float SizeFar = Env.QueryScreenSize(AssetIndex).MaxSize;
+		const float SizeFar = Env.QueryScreenSize(AssetHandle).MaxSize;
 		Env.UpdateBoundSizes(FVector(500.f, 0.f, 0.f));
-		const float SizeNear = Env.QueryScreenSize(AssetIndex).MaxSize;
+		const float SizeNear = Env.QueryScreenSize(AssetHandle).MaxSize;
 
 		TestTrue(TEXT("Far screen size is positive"), SizeFar > 0.f);
 		TestTrue(TEXT("Near screen size is positive"), SizeNear > 0.f);
@@ -758,12 +818,12 @@ namespace SSAMTests
 		Comp->RecreateRenderState_Concurrent();
 		Env.ProcessSSAM();
 
-		const int32 AssetIndex = Asset->GetSSAMIndexValue();
-		TestTrue(TEXT("Asset registered"), AssetIndex != INDEX_NONE);
+		const FSSAMAssetHandle AssetHandle = Asset->GetSSAMAssetHandle();
+		TestTrue(TEXT("Asset registered"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetHandle));
 
 		// Place view very far away — force mip should still return FLT_MAX
 		Env.UpdateBoundSizes(FVector(100000.f, 0.f, 0.f));
-		FSSAMTestEnvironment::FScreenSizeResult Result = Env.QueryScreenSize(AssetIndex);
+		FSSAMTestEnvironment::FScreenSizeResult Result = Env.QueryScreenSize(AssetHandle);
 
 		TestEqual(TEXT("ForceMipStreaming produces FLT_MAX screen size"), Result.MaxSize, FLT_MAX);
 
@@ -799,11 +859,11 @@ namespace SSAMTests
 		Env.SpawnTestComponent({ { Asset, 512.f } }, FBoxSphereBounds(FVector::ZeroVector, FVector(100.f), 100.f));
 		Env.ProcessSSAM();
 
-		const int32 AssetIndex = Asset->GetSSAMIndexValue();
-		TestTrue(TEXT("Asset registered"), AssetIndex != INDEX_NONE);
+		const FSSAMAssetHandle AssetHandle = Asset->GetSSAMAssetHandle();
+		TestTrue(TEXT("Asset registered"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetHandle));
 
 		Env.UpdateBoundSizes(FVector(500.f, 0.f, 0.f));
-		FSSAMTestEnvironment::FScreenSizeResult Result = Env.QueryScreenSize(AssetIndex);
+		FSSAMTestEnvironment::FScreenSizeResult Result = Env.QueryScreenSize(AssetHandle);
 
 		TestTrue(TEXT("MaxSize is positive for non-visible object"), Result.MaxSize > 0.f);
 		TestEqual(TEXT("MaxSize_VisibleOnly is 0 for never-rendered object"), Result.MaxSizeVisibleOnly, 0.f);
@@ -833,13 +893,13 @@ namespace SSAMTests
 		Env.SpawnTestComponent({ { Asset, TexelFactor } }, Bounds);
 		Env.ProcessSSAM();
 
-		const int32 AssetIndex = Asset->GetSSAMIndexValue();
-		TestTrue(TEXT("Asset registered"), AssetIndex != INDEX_NONE);
+		const FSSAMAssetHandle AssetHandle = Asset->GetSSAMAssetHandle();
+		TestTrue(TEXT("Asset registered"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetHandle));
 
 		// View at origin — inside the 500-unit bounding box
 		const float ScreenSizeParam = 1920.f;
 		Env.UpdateBoundSizes(FVector::ZeroVector, ScreenSizeParam);
-		FSSAMTestEnvironment::FScreenSizeResult Result = Env.QueryScreenSize(AssetIndex);
+		FSSAMTestEnvironment::FScreenSizeResult Result = Env.QueryScreenSize(AssetHandle);
 
 		// Distance-to-box = 0 on all axes → ClampedDistSq = max(1, 0) = 1
 		// NormalizedSize = ScreenSize / sqrt(1) = 1920
@@ -867,17 +927,17 @@ namespace SSAMTests
 		Env.SpawnTestComponent({ { Asset, TexelFactor } }, FBoxSphereBounds(FVector::ZeroVector, FVector(100.f), 100.f));
 		Env.ProcessSSAM();
 
-		const int32 AssetIndex = Asset->GetSSAMIndexValue();
-		TestTrue(TEXT("Asset registered"), AssetIndex != INDEX_NONE);
+		const FSSAMAssetHandle AssetHandle = Asset->GetSSAMAssetHandle();
+		TestTrue(TEXT("Asset registered"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetHandle));
 
 		// Single near view for reference
 		Env.UpdateBoundSizes(FVector(500.f, 0.f, 0.f));
-		const float SizeNearOnly = Env.QueryScreenSize(AssetIndex).MaxSize;
+		const float SizeNearOnly = Env.QueryScreenSize(AssetHandle).MaxSize;
 
 		// Two views — one far (10000), one near (500)
 		const FVector MultiViewOrigins[] = { FVector(10000.f, 0.f, 0.f), FVector(500.f, 0.f, 0.f) };
 		Env.UpdateBoundSizes(MultiViewOrigins);
-		const float MaxSizeMulti = Env.QueryScreenSize(AssetIndex).MaxSize;
+		const float MaxSizeMulti = Env.QueryScreenSize(AssetHandle).MaxSize;
 
 		// Multi-view result should match the near view (which dominates)
 		TestTrue(FString::Printf(TEXT("Multi-view (%.2f) matches near-only (%.2f) within 1%%"), MaxSizeMulti, SizeNearOnly),
@@ -912,16 +972,16 @@ namespace SSAMTests
 		Comp->RecreateRenderState_Concurrent();
 		Env.ProcessSSAM();
 
-		const int32 AssetIndex = Asset->GetSSAMIndexValue();
-		TestTrue(TEXT("Asset registered"), AssetIndex != INDEX_NONE);
+		const FSSAMAssetHandle AssetHandle = Asset->GetSSAMAssetHandle();
+		TestTrue(TEXT("Asset registered"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetHandle));
 
 		// View at 500 — within max draw distance (1000)
 		Env.UpdateBoundSizes(FVector(500.f, 0.f, 0.f));
-		TestTrue(TEXT("Within range: MaxSize_VisibleOnly is positive"), Env.QueryScreenSize(AssetIndex).MaxSizeVisibleOnly > 0.f);
+		TestTrue(TEXT("Within range: MaxSize_VisibleOnly is positive"), Env.QueryScreenSize(AssetHandle).MaxSizeVisibleOnly > 0.f);
 
 		// View at 5000 — beyond max draw distance (1000)
 		Env.UpdateBoundSizes(FVector(5000.f, 0.f, 0.f));
-		TestEqual(TEXT("Beyond range: MaxSize_VisibleOnly is 0"), Env.QueryScreenSize(AssetIndex).MaxSizeVisibleOnly, 0.f);
+		TestEqual(TEXT("Beyond range: MaxSize_VisibleOnly is 0"), Env.QueryScreenSize(AssetHandle).MaxSizeVisibleOnly, 0.f);
 
 		return true;
 	}
@@ -964,14 +1024,14 @@ namespace SSAMTests
 
 		Env.ProcessSSAM();
 
-		TestTrue(TEXT("Unscaled asset registered"), AssetUnscaled->GetSSAMIndexValue() != INDEX_NONE);
-		TestTrue(TEXT("Scaled asset registered"), AssetScaled->GetSSAMIndexValue() != INDEX_NONE);
+		TestTrue(TEXT("Unscaled asset registered"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetUnscaled->GetSSAMAssetHandle()));
+		TestTrue(TEXT("Scaled asset registered"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetScaled->GetSSAMAssetHandle()));
 
 		// Same view for both
 		Env.UpdateBoundSizes(FVector(1000.f, 0.f, 0.f));
 
-		const float SizeUnscaled = Env.QueryScreenSize(AssetUnscaled->GetSSAMIndexValue()).MaxSize;
-		const float SizeScaled = Env.QueryScreenSize(AssetScaled->GetSSAMIndexValue()).MaxSize;
+		const float SizeUnscaled = Env.QueryScreenSize(AssetUnscaled->GetSSAMAssetHandle()).MaxSize;
+		const float SizeScaled = Env.QueryScreenSize(AssetScaled->GetSSAMAssetHandle()).MaxSize;
 
 		TestTrue(TEXT("Unscaled screen size is positive"), SizeUnscaled > 0.f);
 		TestTrue(TEXT("Scaled screen size is positive"), SizeScaled > 0.f);
@@ -1001,14 +1061,14 @@ namespace SSAMTests
 		Env.SpawnTestComponent({ { Asset, 512.f } }, FBoxSphereBounds(FVector::ZeroVector, FVector(100.f), 100.f));
 		Env.ProcessSSAM();
 
-		const int32 AssetIndex = Asset->GetSSAMIndexValue();
-		TestTrue(TEXT("Asset registered"), AssetIndex != INDEX_NONE);
+		const FSSAMAssetHandle AssetHandle = Asset->GetSSAMAssetHandle();
+		TestTrue(TEXT("Asset registered"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetHandle));
 
 		Env.UpdateBoundSizes(FVector(1000.f, 0.f, 0.f), 1920.f, 1.0f);
-		const float VisibleOnly_1x = Env.QueryScreenSize(AssetIndex).MaxSizeVisibleOnly;
+		const float VisibleOnly_1x = Env.QueryScreenSize(AssetHandle).MaxSizeVisibleOnly;
 
 		Env.UpdateBoundSizes(FVector(1000.f, 0.f, 0.f), 1920.f, 2.0f);
-		const float VisibleOnly_2x = Env.QueryScreenSize(AssetIndex).MaxSizeVisibleOnly;
+		const float VisibleOnly_2x = Env.QueryScreenSize(AssetHandle).MaxSizeVisibleOnly;
 
 		TestTrue(TEXT("VisibleOnly with 1x boost is positive"), VisibleOnly_1x > 0.f);
 		TestTrue(TEXT("VisibleOnly with 2x boost is positive"), VisibleOnly_2x > 0.f);
@@ -1039,12 +1099,12 @@ namespace SSAMTests
 		USSAMTestComponent* Comp = Env.SpawnTestComponent({ { Asset, 512.f } }, FBoxSphereBounds(FVector::ZeroVector, FVector(100.f), 100.f));
 		Env.ProcessSSAM();
 
-		const int32 AssetIndex = Asset->GetSSAMIndexValue();
-		TestTrue(TEXT("Asset registered"), AssetIndex != INDEX_NONE);
+		const FSSAMAssetHandle AssetHandle = Asset->GetSSAMAssetHandle();
+		TestTrue(TEXT("Asset registered"), FSimpleStreamableAssetManager::IsAssetRegistered(AssetHandle));
 
 		// View at (1000, 0, 0)
 		Env.UpdateBoundSizes(FVector(1000.f, 0.f, 0.f));
-		const float SizeAtOrigin = Env.QueryScreenSize(AssetIndex).MaxSize;
+		const float SizeAtOrigin = Env.QueryScreenSize(AssetHandle).MaxSize;
 		TestTrue(TEXT("Screen size at origin is positive"), SizeAtOrigin > 0.f);
 
 		// Move the component closer to the view (to 800, 0, 0).
@@ -1066,7 +1126,7 @@ namespace SSAMTests
 		Env.ProcessSSAM();
 
 		Env.UpdateBoundSizes(FVector(1000.f, 0.f, 0.f));
-		const float SizeAfterMove = Env.QueryScreenSize(AssetIndex).MaxSize;
+		const float SizeAfterMove = Env.QueryScreenSize(AssetHandle).MaxSize;
 		TestTrue(TEXT("Screen size after move is positive"), SizeAfterMove > 0.f);
 
 		// Object moved from origin to (800,0,0), view is at (1000,0,0)
@@ -1078,7 +1138,443 @@ namespace SSAMTests
 	}
 
 	// ===================================================================
-	// GROUP 5: Lifecycle / Stress
+	// GROUP 5: ComponentScale
+	//
+	// Tests for SSAM's component-scale handling at query time. Covers:
+	// - The primary (scene-proxy) and fallback (UPrimitiveComponent) paths
+	// - The per-entry FStreamingRenderAssetPrimitiveInfo::bAffectedByComponentScale
+	//   opt-out flag (textures only)
+	// - The AssetType-keyed gate that excludes meshes from the *ComponentScale
+	//   multiply (their TexelFactor already encodes physical world size)
+	// ===================================================================
+
+	// -----------------------------------------------------------------------
+	// FStreamingRenderAssetPrimitiveInfo::bAffectedByComponentScale=false on a
+	// texture entry should opt OUT of the query-time component-scale multiply.
+	// SSAM should NOT multiply TexelFactor by the component's transform scale
+	// when the flag is false.
+	//
+	// Setup: two components both scaled 2x with bSupportScaleFactor=true.
+	// AssetA registered with flag=true (default); AssetB registered with
+	// flag=false. Identical TexelFactor and bounds.
+	//
+	// Expected: SizeFlagTrue ~ 2 * SizeFlagFalse (the only delta is the
+	// extra ComponentScale multiply for the flag=true entry).
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMComponentScaleFlagOptOut, SSAM_TEST_NAME ".ComponentScale.FlagOptOut", TestFlags)
+
+	bool FSSAMComponentScaleFlagOptOut::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		USSAMTestStreamableAsset* AssetFlagTrue = Env.CreateTestAsset();
+		USSAMTestStreamableAsset* AssetFlagFalse = Env.CreateTestAsset();
+
+		const FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(100.f), 100.f);
+		const float TexelFactor = 512.f;
+
+		// 2x-scaled component, asset entry flag=true (should be scaled at query)
+		{
+			USSAMTestComponent* Comp = Env.SpawnTestComponent(
+				{ FSSAMTestAssetEntry{ AssetFlagTrue, TexelFactor, /*bAffectedByComponentScale*/ true } }, Bounds);
+			Comp->bSupportScaleFactor = true;
+			Comp->SetWorldScale3D(FVector(2.f));
+			Comp->MarkRenderStateDirty();
+			Comp->RecreateRenderState_Concurrent();
+		}
+
+		// 2x-scaled component, asset entry flag=false (should NOT be scaled at query)
+		{
+			USSAMTestComponent* Comp = Env.SpawnTestComponent(
+				{ FSSAMTestAssetEntry{ AssetFlagFalse, TexelFactor, /*bAffectedByComponentScale*/ false } }, Bounds);
+			Comp->bSupportScaleFactor = true;
+			Comp->SetWorldScale3D(FVector(2.f));
+			Comp->MarkRenderStateDirty();
+			Comp->RecreateRenderState_Concurrent();
+		}
+
+		Env.ProcessSSAM();
+		Env.UpdateBoundSizes(FVector(1000.f, 0.f, 0.f));
+
+		const float SizeFlagTrue = Env.QueryScreenSize(AssetFlagTrue->GetSSAMAssetHandle()).MaxSize;
+		const float SizeFlagFalse = Env.QueryScreenSize(AssetFlagFalse->GetSSAMAssetHandle()).MaxSize;
+
+		TestTrue(TEXT("flag=true MaxSize > 0"), SizeFlagTrue > 0.f);
+		TestTrue(TEXT("flag=false MaxSize > 0"), SizeFlagFalse > 0.f);
+
+		// Both share identical bounds, view, and TexelFactor. The only difference is whether
+		// the per-entry flag opts the query-time *ComponentScale (=2) multiply in or out.
+		// Verifies SSAM honors bAffectedByComponentScale: flag=true gets the multiply, flag=false
+		// does not, so the ratio is 2.0.
+		const float Ratio = SizeFlagTrue / SizeFlagFalse;
+		TestTrue(FString::Printf(TEXT("flag=true vs flag=false ratio is ~2.0 (actual: %.3f)"), Ratio),
+			FMath::IsNearlyEqual(Ratio, 2.0f, 0.05f));
+
+		return true;
+	}
+
+	// -----------------------------------------------------------------------
+	// SSAM fallback path (UPrimitiveComponent route via
+	// ProcessFallbackRegistrations_GameThread) should apply component
+	// transform scale to texture TexelFactor at query time, exactly like the
+	// primary scene-proxy path does.
+	//
+	// Setup: two fallback components on the same view ray. One unscaled, one
+	// scaled 2x. Identical TexelFactor and bounds (pre-scale).
+	//
+	// Expected: ratio (scaled / unscaled) > 2.0 (the component-scale multiply
+	// is applied to the scaled component's TexelFactor; the larger bounds
+	// also reduce distance-to-box, giving an additional bonus).
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMFallbackComponentScale, SSAM_TEST_NAME ".ComponentScale.FallbackComponentScale", TestFlags)
+
+	bool FSSAMFallbackComponentScale::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		USSAMTestStreamableAsset* AssetUnscaled = Env.CreateTestAsset();
+		USSAMTestStreamableAsset* AssetScaled = Env.CreateTestAsset();
+
+		const FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(100.f), 100.f);
+		const float TexelFactor = 512.f;
+
+		// Unscaled fallback component (TS=1)
+		{
+			USSAMTestComponent* Comp = Env.SpawnTestFallbackComponent({ FSSAMTestAssetEntry{ AssetUnscaled, TexelFactor } }, Bounds);
+			Comp->bSupportScaleFactor = true;
+			Comp->SetWorldScale3D(FVector(1.f));
+			Comp->MarkRenderStateDirty();
+			Comp->RecreateRenderState_Concurrent();
+		}
+
+		// 2x-scaled fallback component
+		{
+			USSAMTestComponent* Comp = Env.SpawnTestFallbackComponent({ FSSAMTestAssetEntry{ AssetScaled, TexelFactor } }, Bounds);
+			Comp->bSupportScaleFactor = true;
+			Comp->SetWorldScale3D(FVector(2.f));
+			Comp->MarkRenderStateDirty();
+			Comp->RecreateRenderState_Concurrent();
+		}
+
+		Env.ProcessFallbackRegistrations();
+		Env.ProcessSSAM();
+		Env.UpdateBoundSizes(FVector(1000.f, 0.f, 0.f));
+
+		const float SizeUnscaled = Env.QueryScreenSize(AssetUnscaled->GetSSAMAssetHandle()).MaxSize;
+		const float SizeScaled = Env.QueryScreenSize(AssetScaled->GetSSAMAssetHandle()).MaxSize;
+
+		TestTrue(TEXT("unscaled MaxSize > 0"), SizeUnscaled > 0.f);
+		TestTrue(TEXT("scaled MaxSize > 0"), SizeScaled > 0.f);
+
+		// Mirrors the primary-path FSSAMStreamingScaleFactor expectation: the 2x scale + the
+		// extents-driven distance-to-box bonus together produce ratio > 2.0. Verifies the
+		// fallback path correctly plumbs GetStreamingScale via FRegister(Component, ...), so
+		// the query-time ComponentScale multiply contributes the expected 2x.
+		const float Ratio = SizeScaled / SizeUnscaled;
+		TestTrue(FString::Printf(TEXT("fallback path: 2x scale produces ratio > 2.0 (actual: %.3f)"), Ratio), Ratio > 2.0f);
+
+		return true;
+	}
+
+	// -----------------------------------------------------------------------
+	// Mesh-typed assets (StaticMesh/SkeletalMesh) must NOT receive the
+	// query-time ComponentScale multiply. Their TexelFactor encodes physical
+	// world size (radius * 2) which already incorporates transform scale via
+	// the world-space bounds, so an extra multiply would double-count.
+	//
+	// SSAM gates the query-time multiply on AssetType == Texture. This test
+	// verifies that gate by registering one texture entry and one mesh entry
+	// on the same scaled-2x component and querying both with their
+	// respective AssetTypes.
+	//
+	// Expected: SizeTexture ~ 2 * SizeMesh — the only delta is the *2
+	// ComponentScale multiply applied to the texture query.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMMeshTransformScaleNotApplied, SSAM_TEST_NAME ".ComponentScale.MeshTransformScaleNotApplied", TestFlags)
+
+	bool FSSAMMeshTransformScaleNotApplied::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		USSAMTestStreamableAsset* TextureAsset = Env.CreateTestAsset();
+		USSAMTestStreamableAsset* MeshAsset = Env.CreateTestAsset();
+
+		const FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(100.f), 100.f);
+		const float TexelFactor = 512.f;
+
+		// One 2x-scaled component holding both entries, ensuring identical bounds + view geometry.
+		{
+			USSAMTestComponent* Comp = Env.SpawnTestComponent(
+				{
+					FSSAMTestAssetEntry{ TextureAsset, TexelFactor, /*bAffectedByComponentScale*/ true },
+					FSSAMTestAssetEntry{ MeshAsset, TexelFactor, /*bAffectedByComponentScale*/ false },
+				}, Bounds);
+			Comp->bSupportScaleFactor = true;
+			Comp->SetWorldScale3D(FVector(2.f));
+			Comp->MarkRenderStateDirty();
+			Comp->RecreateRenderState_Concurrent();
+		}
+
+		Env.ProcessSSAM();
+		Env.UpdateBoundSizes(FVector(1000.f, 0.f, 0.f));
+
+		const float SizeTexture = Env.QueryScreenSize(TextureAsset->GetSSAMAssetHandle(), EStreamableRenderAssetType::Texture).MaxSize;
+		const float SizeMesh = Env.QueryScreenSize(MeshAsset->GetSSAMAssetHandle(), EStreamableRenderAssetType::StaticMesh).MaxSize;
+
+		TestTrue(TEXT("texture MaxSize > 0"), SizeTexture > 0.f);
+		TestTrue(TEXT("mesh MaxSize > 0"), SizeMesh > 0.f);
+
+		// Both share the same component (same bounds, view, TexelFactor input). The only
+		// difference is whether the query path multiplies by BoundsViewInfo.ComponentScale
+		// (textures only). Expected ratio is exactly 2.0.
+		const float Ratio = SizeTexture / SizeMesh;
+		TestTrue(FString::Printf(TEXT("texture (with TS) vs mesh (no TS) ratio is ~2.0 (actual: %.3f)"), Ratio),
+			FMath::IsNearlyEqual(Ratio, 2.0f, 0.01f));
+
+		return true;
+	}
+
+	// -----------------------------------------------------------------------
+	// Fallback-path counterpart of ComponentScaleFlagOptOut: a texture entry
+	// registered through the fallback (UPrimitiveComponent) path with
+	// bAffectedByComponentScale=false on a 2x-scaled component should not
+	// receive the query-time *ComponentScale multiply.
+	//
+	// Expected: flag=true and flag=false differ by the *ComponentScale (=2)
+	// factor — ratio 2.0. Verifies the fallback path correctly plumbs
+	// GetStreamingScale via FRegister(Component, ...) AND honors
+	// bAffectedByComponentScale at query time.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMFallbackComponentScaleFlagOptOut, SSAM_TEST_NAME ".ComponentScale.FallbackFlagOptOut", TestFlags)
+
+	bool FSSAMFallbackComponentScaleFlagOptOut::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		USSAMTestStreamableAsset* AssetFlagTrue = Env.CreateTestAsset();
+		USSAMTestStreamableAsset* AssetFlagFalse = Env.CreateTestAsset();
+
+		const FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(100.f), 100.f);
+		const float TexelFactor = 512.f;
+
+		// 2x-scaled fallback component, flag=true (scaled, since fallback honors GetStreamingScale)
+		{
+			USSAMTestComponent* Comp = Env.SpawnTestFallbackComponent(
+				{ FSSAMTestAssetEntry{ AssetFlagTrue, TexelFactor, /*bAffectedByComponentScale*/ true } }, Bounds);
+			Comp->bSupportScaleFactor = true;
+			Comp->SetWorldScale3D(FVector(2.f));
+			Comp->MarkRenderStateDirty();
+			Comp->RecreateRenderState_Concurrent();
+		}
+
+		// 2x-scaled fallback component, flag=false (NOT scaled, since SSAM honors bAffectedByComponentScale)
+		{
+			USSAMTestComponent* Comp = Env.SpawnTestFallbackComponent(
+				{ FSSAMTestAssetEntry{ AssetFlagFalse, TexelFactor, /*bAffectedByComponentScale*/ false } }, Bounds);
+			Comp->bSupportScaleFactor = true;
+			Comp->SetWorldScale3D(FVector(2.f));
+			Comp->MarkRenderStateDirty();
+			Comp->RecreateRenderState_Concurrent();
+		}
+
+		Env.ProcessFallbackRegistrations();
+		Env.ProcessSSAM();
+		Env.UpdateBoundSizes(FVector(1000.f, 0.f, 0.f));
+
+		const float SizeFlagTrue = Env.QueryScreenSize(AssetFlagTrue->GetSSAMAssetHandle()).MaxSize;
+		const float SizeFlagFalse = Env.QueryScreenSize(AssetFlagFalse->GetSSAMAssetHandle()).MaxSize;
+
+		TestTrue(TEXT("fallback flag=true MaxSize > 0"), SizeFlagTrue > 0.f);
+		TestTrue(TEXT("fallback flag=false MaxSize > 0"), SizeFlagFalse > 0.f);
+
+		// Identical bounds and view; only the flag controls whether the ComponentScale (=2)
+		// multiply is applied. Ratio ~ 2.0.
+		const float Ratio = SizeFlagTrue / SizeFlagFalse;
+		TestTrue(FString::Printf(TEXT("fallback flag=true vs flag=false ratio is ~2.0 (actual: %.3f)"), Ratio),
+			FMath::IsNearlyEqual(Ratio, 2.0f, 0.05f));
+
+		return true;
+	}
+
+	// -----------------------------------------------------------------------
+	// Fallback-path counterpart of MeshTransformScaleNotApplied: verify that
+	// the AssetType-keyed query gate keeps the *ComponentScale multiply off
+	// mesh entries even when registered through the fallback path.
+	//
+	// Setup: one 2x-scaled fallback component carrying both a texture entry
+	// and a mesh entry.
+	//
+	// Expected: SizeTexture ~ 2 * SizeMesh — the only delta is the *2
+	// ComponentScale multiply on the texture query. Verifies the fallback
+	// path plumbs GetStreamingScale (so ComponentScale=2 is visible) AND
+	// the AssetType-keyed gate keeps mesh entries correctly excluded.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMFallbackMeshTransformScaleNotApplied, SSAM_TEST_NAME ".ComponentScale.FallbackMeshTransformScaleNotApplied", TestFlags)
+
+	bool FSSAMFallbackMeshTransformScaleNotApplied::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		USSAMTestStreamableAsset* TextureAsset = Env.CreateTestAsset();
+		USSAMTestStreamableAsset* MeshAsset = Env.CreateTestAsset();
+
+		const FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(100.f), 100.f);
+		const float TexelFactor = 512.f;
+
+		{
+			USSAMTestComponent* Comp = Env.SpawnTestFallbackComponent(
+				{
+					FSSAMTestAssetEntry{ TextureAsset, TexelFactor, /*bAffectedByComponentScale*/ true },
+					FSSAMTestAssetEntry{ MeshAsset, TexelFactor, /*bAffectedByComponentScale*/ false },
+				}, Bounds);
+			Comp->bSupportScaleFactor = true;
+			Comp->SetWorldScale3D(FVector(2.f));
+			Comp->MarkRenderStateDirty();
+			Comp->RecreateRenderState_Concurrent();
+		}
+
+		Env.ProcessFallbackRegistrations();
+		Env.ProcessSSAM();
+		Env.UpdateBoundSizes(FVector(1000.f, 0.f, 0.f));
+
+		const float SizeTexture = Env.QueryScreenSize(TextureAsset->GetSSAMAssetHandle(), EStreamableRenderAssetType::Texture).MaxSize;
+		const float SizeMesh = Env.QueryScreenSize(MeshAsset->GetSSAMAssetHandle(), EStreamableRenderAssetType::StaticMesh).MaxSize;
+
+		TestTrue(TEXT("fallback texture MaxSize > 0"), SizeTexture > 0.f);
+		TestTrue(TEXT("fallback mesh MaxSize > 0"), SizeMesh > 0.f);
+
+		// Both entries share bounds, view, TexelFactor, and component scale. Only delta is the
+		// AssetType-keyed multiply (textures only). Verifies the fallback path plumbs
+		// GetStreamingScale (so ComponentScale=2 reaches the texture query) AND that the
+		// AssetType gate keeps mesh entries at ComponentScale=1, producing ratio = 2.0.
+		const float Ratio = SizeTexture / SizeMesh;
+		TestTrue(FString::Printf(TEXT("fallback texture (with TS) vs fallback mesh (no TS) ratio is ~2.0 (actual: %.3f)"), Ratio),
+			FMath::IsNearlyEqual(Ratio, 2.0f, 0.05f));
+
+		return true;
+	}
+
+	// -----------------------------------------------------------------------
+	// Mesh-only regression guard for the primary (scene-proxy) path: scaling
+	// a mesh-bearing component should change MaxSize ONLY through the
+	// world-space bounds (larger extents -> shorter distance-to-box ->
+	// larger NormalizedSize). No *ComponentScale multiply should be applied
+	// at query time because AssetType != Texture gates the multiplier off.
+	//
+	// Two components with identical TexelFactor, one at scale=1 and one at
+	// scale=2, queried as StaticMesh. Expected MaxSize ratio ~ 1.125 (the
+	// distance-to-box bonus alone): with a view at (1000,0,0) and 100-unit
+	// extents, scale=1 gives Distance=900 (NSize=1920/900) and scale=2 gives
+	// Distance=800 (NSize=1920/800), so 2.4/2.133 = 1.125. A future change
+	// that mistakenly applies *ComponentScale to mesh queries would push the
+	// ratio toward 2.25 and fail this test.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMMeshScaleViaBoundsOnly, SSAM_TEST_NAME ".ComponentScale.MeshScaleViaBoundsOnly", TestFlags)
+
+	bool FSSAMMeshScaleViaBoundsOnly::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		USSAMTestStreamableAsset* MeshUnscaled = Env.CreateTestAsset();
+		USSAMTestStreamableAsset* MeshScaled = Env.CreateTestAsset();
+
+		const FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(100.f), 100.f);
+		const float TexelFactor = 512.f;
+
+		// Unscaled component (TS=1)
+		{
+			USSAMTestComponent* Comp = Env.SpawnTestComponent(
+				{ FSSAMTestAssetEntry{ MeshUnscaled, TexelFactor, /*bAffectedByComponentScale*/ false } }, Bounds);
+			Comp->bSupportScaleFactor = true;
+			Comp->SetWorldScale3D(FVector(1.f));
+			Comp->MarkRenderStateDirty();
+			Comp->RecreateRenderState_Concurrent();
+		}
+
+		// 2x-scaled component (TS=2)
+		{
+			USSAMTestComponent* Comp = Env.SpawnTestComponent(
+				{ FSSAMTestAssetEntry{ MeshScaled, TexelFactor, /*bAffectedByComponentScale*/ false } }, Bounds);
+			Comp->bSupportScaleFactor = true;
+			Comp->SetWorldScale3D(FVector(2.f));
+			Comp->MarkRenderStateDirty();
+			Comp->RecreateRenderState_Concurrent();
+		}
+
+		Env.ProcessSSAM();
+		Env.UpdateBoundSizes(FVector(1000.f, 0.f, 0.f));
+
+		const float SizeUnscaled = Env.QueryScreenSize(MeshUnscaled->GetSSAMAssetHandle(), EStreamableRenderAssetType::StaticMesh).MaxSize;
+		const float SizeScaled = Env.QueryScreenSize(MeshScaled->GetSSAMAssetHandle(), EStreamableRenderAssetType::StaticMesh).MaxSize;
+
+		TestTrue(TEXT("unscaled mesh MaxSize > 0"), SizeUnscaled > 0.f);
+		TestTrue(TEXT("scaled mesh MaxSize > 0"), SizeScaled > 0.f);
+
+		const float Ratio = SizeScaled / SizeUnscaled;
+		TestTrue(FString::Printf(TEXT("mesh: scale=2 vs scale=1 ratio is ~1.125 (distance bonus only) (actual: %.3f)"), Ratio),
+			FMath::IsNearlyEqual(Ratio, 1.125f, 0.02f));
+
+		return true;
+	}
+
+	// -----------------------------------------------------------------------
+	// Fallback-path counterpart of MeshScaleViaBoundsOnly: same expectation
+	// (mesh queries skip the *ComponentScale multiply, so scaling the
+	// component changes MaxSize only through the bounds-driven distance
+	// bonus). The fallback path's StreamingScaleFactor is now plumbed via
+	// GetStreamingScale, but mesh queries don't consult ComponentScale
+	// regardless. Acts as a "the asset-type gate still works through the
+	// fallback path" guard.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMFallbackMeshScaleViaBoundsOnly, SSAM_TEST_NAME ".ComponentScale.FallbackMeshScaleViaBoundsOnly", TestFlags)
+
+	bool FSSAMFallbackMeshScaleViaBoundsOnly::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		USSAMTestStreamableAsset* MeshUnscaled = Env.CreateTestAsset();
+		USSAMTestStreamableAsset* MeshScaled = Env.CreateTestAsset();
+
+		const FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(100.f), 100.f);
+		const float TexelFactor = 512.f;
+
+		{
+			USSAMTestComponent* Comp = Env.SpawnTestFallbackComponent(
+				{ FSSAMTestAssetEntry{ MeshUnscaled, TexelFactor, /*bAffectedByComponentScale*/ false } }, Bounds);
+			Comp->bSupportScaleFactor = true;
+			Comp->SetWorldScale3D(FVector(1.f));
+			Comp->MarkRenderStateDirty();
+			Comp->RecreateRenderState_Concurrent();
+		}
+
+		{
+			USSAMTestComponent* Comp = Env.SpawnTestFallbackComponent(
+				{ FSSAMTestAssetEntry{ MeshScaled, TexelFactor, /*bAffectedByComponentScale*/ false } }, Bounds);
+			Comp->bSupportScaleFactor = true;
+			Comp->SetWorldScale3D(FVector(2.f));
+			Comp->MarkRenderStateDirty();
+			Comp->RecreateRenderState_Concurrent();
+		}
+
+		Env.ProcessFallbackRegistrations();
+		Env.ProcessSSAM();
+		Env.UpdateBoundSizes(FVector(1000.f, 0.f, 0.f));
+
+		const float SizeUnscaled = Env.QueryScreenSize(MeshUnscaled->GetSSAMAssetHandle(), EStreamableRenderAssetType::StaticMesh).MaxSize;
+		const float SizeScaled = Env.QueryScreenSize(MeshScaled->GetSSAMAssetHandle(), EStreamableRenderAssetType::StaticMesh).MaxSize;
+
+		TestTrue(TEXT("unscaled fallback mesh MaxSize > 0"), SizeUnscaled > 0.f);
+		TestTrue(TEXT("scaled fallback mesh MaxSize > 0"), SizeScaled > 0.f);
+
+		const float Ratio = SizeScaled / SizeUnscaled;
+		TestTrue(FString::Printf(TEXT("fallback mesh: scale=2 vs scale=1 ratio is ~1.125 (distance bonus only) (actual: %.3f)"), Ratio),
+			FMath::IsNearlyEqual(Ratio, 1.125f, 0.02f));
+
+		return true;
+	}
+
+	// ===================================================================
+	// GROUP 6: Lifecycle / Stress
 	//
 	// Tests that exercise SSAM's internal sparse array management under
 	// repeated registration/unregistration cycles. Verify index recycling,
@@ -1106,7 +1602,7 @@ namespace SSAMTests
 		Env.SpawnTestComponent({ { Asset, 512.f } });
 		Env.ProcessSSAM();
 
-		TestTrue(TEXT("Registration works after empty Process() calls"), Asset->GetSSAMIndexValue() != INDEX_NONE);
+		TestTrue(TEXT("Registration works after empty Process() calls"), FSimpleStreamableAssetManager::IsAssetRegistered(Asset->GetSSAMAssetHandle()));
 
 		TArray<FBox> Boxes;
 		FSimpleStreamableAssetManager::GetAssetReferenceBounds(Asset, Boxes);
@@ -1334,7 +1830,7 @@ namespace SSAMTests
 
 		for (int32 i = 0; i < NumAssets; ++i)
 		{
-			TestTrue(FString::Printf(TEXT("Asset[%d] has valid index"), i), Assets[i]->GetSSAMIndexValue() != INDEX_NONE);
+			TestTrue(FString::Printf(TEXT("Asset[%d] has valid index"), i), FSimpleStreamableAssetManager::IsAssetRegistered(Assets[i]->GetSSAMAssetHandle()));
 		}
 
 		// Asset[0] is referenced by all 100 components
@@ -1362,7 +1858,7 @@ namespace SSAMTests
 	}
 
 	// ===================================================================
-	// GROUP 6: Concurrency
+	// GROUP 7: Concurrency
 	//
 	// Tests concurrent access to SSAM's MPMC queues. Some tests use the
 	// FPrimitiveSceneDesc path to add/remove primitives from parallel GT
@@ -1819,15 +2315,15 @@ namespace SSAMTests
 		}
 		Env.ProcessSSAM();
 
-		// Save shared pointers to each asset's SSAM index. These survive GC
-		// because TSharedPtr ownership is independent of the UObject lifetime.
-		// After Process() consumes the FRemovedAssetRecord, it sets the
-		// pointed-to int32 to INDEX_NONE — which we can observe through our copy.
-		TArray<TSharedPtr<int32, ESPMode::ThreadSafe>> SavedIndices;
+		// Save each asset's SSAM handle. The handle is an 8-byte POD that survives GC regardless of
+		// the UObject lifetime. After Process() drains the FRemovedAssetRecord and calls Release
+		// on the handle, the slot's generation bumps and our saved handle becomes stale --
+		// IsAssetRegistered() on it will return false.
+		TArray<FSSAMAssetHandle> SavedHandles;
 		for (USSAMTestStreamableAsset* Asset : Assets)
 		{
-			SavedIndices.Add(Asset->GetSSAMIndex());
-			TestTrue(TEXT("Asset has valid SSAM index before GC"), SavedIndices.Last().IsValid() && *SavedIndices.Last() != INDEX_NONE);
+			SavedHandles.Add(Asset->GetSSAMAssetHandle());
+			TestTrue(TEXT("Asset has valid SSAM index before GC"), FSimpleStreamableAssetManager::IsAssetRegistered(SavedHandles.Last()));
 		}
 
 		// Unregister all objects (but keep assets registered in SSAM)
@@ -1862,10 +2358,11 @@ namespace SSAMTests
 		ProcessTask.Wait();
 		Env.ProcessSSAM();
 
-		// Verify: Process() consumed all FRemovedAssetRecords and set indices to INDEX_NONE
+		// Verify: Process() consumed all FRemovedAssetRecords and released the handles; stale
+		// handles now resolve to INDEX_NONE via the generation check.
 		for (int32 i = 0; i < NumAssets; ++i)
 		{
-			TestTrue(FString::Printf(TEXT("Asset[%d] SSAM index is INDEX_NONE after GC"), i), *SavedIndices[i] == INDEX_NONE);
+			TestFalse(FString::Printf(TEXT("Asset[%d] SSAM handle is stale after GC"), i), FSimpleStreamableAssetManager::IsAssetRegistered(SavedHandles[i]));
 		}
 
 		return true;

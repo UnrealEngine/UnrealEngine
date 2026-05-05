@@ -12,6 +12,7 @@
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
 #include "Misc/RuntimeErrors.h"
+#include "Misc/ScopeRWLock.h"
 #include "ObjectCacheEventSink.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInstanceDynamic)
@@ -31,7 +32,7 @@ void FMaterialInstanceCachedData::InitializeForDynamic(const FMaterialLayersFunc
 	}
 }
 
-void UMaterialInstanceDynamic::UpdateCachedDataDynamic()
+void UMaterialInstanceDynamic::UpdateCachedLayerData()
 {
 	FMaterialLayersFunctions ParentLayers;
 	bool bParentHasLayers = false;
@@ -50,6 +51,12 @@ void UMaterialInstanceDynamic::UpdateCachedDataDynamic()
 	{
 		RenderProxy->GameThread_UpdateCachedData(*CachedData);
 	}
+}
+
+void UMaterialInstanceDynamic::UpdateCachedDataDynamic()
+{
+	UpdateCachedLayerData();
+	CacheTexturesSamplingInfo();
 
 #if WITH_EDITOR
 	FObjectCacheEventSink::NotifyReferencedTextureChanged_Concurrent(this);
@@ -66,7 +73,39 @@ void UMaterialInstanceDynamic::UpdateCachedData()
 void UMaterialInstanceDynamic::InitializeMID(class UMaterialInterface* ParentMaterial)
 {
 	SetParentInternal(ParentMaterial, false);
-	UpdateCachedDataDynamic();
+	UpdateCachedLayerData();
+
+	if (CanCacheTexturesSamplingInfo())
+	{
+		/* If there is a parent material we can inherit the cached textures sampling info.
+		 * Since MID can modify the textures or sampling information we make a deep copy.
+		 *
+		 * KNOWN LIMITATION: the deep copy is a snapshot of the parent's cache at MID-init time.
+		 * If the parent UMaterial's cache is rebuilt later (e.g. editor-time texture changes that
+		 * fire UMaterial::PostEditChangeProperty -> CacheTexturesSamplingInfo), MIDs created before
+		 * that point retain the stale snapshot. There is no observer pattern propagating
+		 * parent-cache invalidation to dependent MIDs.
+		 *
+		 * Acceptable today because:
+		 *   - At runtime in cooked content, parent textures don't change after PostLoad.
+		 *   - In editor sessions, MIDs are typically transient and short-lived; recreating the MID
+		 *     picks up the new parent cache.
+		 * Long-lived MIDs that need to track parent edits must call CacheTexturesSamplingInfo()
+		 * manually after the parent edit. */
+		if (const TSharedPtr<const FMaterialCachedTexturesSamplingInfo> ParentCachedTexturesSamplingInfo = ParentMaterial ? ParentMaterial->GetCachedTexturesSamplingInfo() : TSharedPtr<const FMaterialCachedTexturesSamplingInfo>{})
+		{
+			FWriteScopeLock WriteLock(CachedTexturesSamplingInfoLock);
+			CachedTexturesSamplingInfo = MakeShared<FMaterialCachedTexturesSamplingInfo>(*ParentCachedTexturesSamplingInfo);
+		}
+		else
+		{
+			CacheTexturesSamplingInfo();
+		}
+	}
+
+#if WITH_EDITOR
+	FObjectCacheEventSink::NotifyReferencedTextureChanged_Concurrent(this);
+#endif // WITH_EDITOR
 }
 
 UMaterialInstanceDynamic* UMaterialInstanceDynamic::Create(UMaterialInterface* ParentMaterial, UObject* InOuter, FName Name)
@@ -216,18 +255,8 @@ float UMaterialInstanceDynamic::K2_GetScalarParameterValueByInfo(const FMaterial
 
 void UMaterialInstanceDynamic::SetTextureParameterValue(FName ParameterName, UTexture* Value)
 {
-	// Save the texture renaming as it will be useful to remap the texture streaming data.
-	UTexture* RenamedTexture = NULL;
-
 	FMaterialParameterInfo ParameterInfo(ParameterName);
-	Super::GetTextureParameterValue(ParameterInfo, RenamedTexture);
-
-	if (Value && RenamedTexture && Value->GetFName() != RenamedTexture->GetFName())
-	{
-		RenamedTextures.FindOrAdd(Value->GetFName()).AddUnique(RenamedTexture->GetFName());
-	}
-
-	SetTextureParameterValueInternal(ParameterInfo,Value);
+	SetTextureParameterValueByInfo(ParameterInfo, Value);
 }
 
 void UMaterialInstanceDynamic::SetTextureParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo, UTexture* Value)

@@ -5,9 +5,68 @@
 #include "Engine/StreamableRenderAsset.h"
 #include "Engine/TextureDefines.h"
 #include "StaticMeshResources.h"
+#include <atomic>
 
 struct FRenderAssetStreamingManager;
 struct FRenderAssetStreamingSettings;
+
+/**
+ * Atomic bitset backing the per-asset flags on FStreamingRenderAsset. The previous design used
+ * plain ': 1' bitfields packed into shared bytes; concurrent writes from the game thread and the
+ * streaming async task to different bits in the same byte would collide via read-modify-write
+ * stores and could trash each other's updates. fetch_or / fetch_and on a single std::atomic<uint16>
+ * give a true atomic single-bit update on every supported platform (LOCK OR on x86-64, LL/SC retry
+ * loop on ARM64). Each bit is a stand-alone flag with no other data coordinated through it, so
+ * std::memory_order_relaxed is sufficient; cross-thread happens-before is provided by the
+ * task-graph sync event around FRenderAssetStreamingMipCalcTask.
+ */
+class FStreamingRenderAssetFlags
+{
+public:
+	enum EBit : uint8
+	{
+		IsVirtualTexture              = 0,
+		LoadWithHigherPriority        = 1,
+		IsTerrainTexture              = 2,
+		ForceFullyLoad                = 3,
+		IgnoreStreamingMipBias        = 4,
+		HasUpdatePending              = 5,
+		ForceFullyLoadHeuristic       = 6,
+		UseUnkownRefHeuristic         = 7,
+		LooksLowRes                   = 8,
+		MissingTooManyMips            = 9,
+		CachedForceFullyLoadHeuristic = 10,
+		WasSSAMRegistered             = 11,
+	};
+
+	FStreamingRenderAssetFlags() = default;
+	FStreamingRenderAssetFlags(const FStreamingRenderAssetFlags& Other) noexcept : Storage(Other.Storage.load(std::memory_order_relaxed)) {}
+	FStreamingRenderAssetFlags(FStreamingRenderAssetFlags&& Other) noexcept : Storage(Other.Storage.load(std::memory_order_relaxed)) {}
+
+	FStreamingRenderAssetFlags& operator=(const FStreamingRenderAssetFlags& Other) noexcept { Storage.store(Other.Storage.load(std::memory_order_relaxed), std::memory_order_relaxed); return *this; }
+	FStreamingRenderAssetFlags& operator=(FStreamingRenderAssetFlags&& Other) noexcept { Storage.store(Other.Storage.load(std::memory_order_relaxed), std::memory_order_relaxed); return *this; }
+
+	bool Get(EBit Bit) const
+	{
+		return (Storage.load(std::memory_order_relaxed) & (uint16(1) << Bit)) != 0;
+	}
+
+	void Set(EBit Bit, bool Value)
+	{
+		const uint16 Mask = uint16(1) << Bit;
+		if (Value)
+		{
+			Storage.fetch_or(Mask, std::memory_order_relaxed);
+		}
+		else
+		{
+			Storage.fetch_and(static_cast<uint16>(~Mask), std::memory_order_relaxed);
+		}
+	}
+
+private:
+	std::atomic<uint16> Storage{ 0 };
+};
 
 /*-----------------------------------------------------------------------------
 	FStreamingRenderAsset, the streaming system's version of UStreamableRenderAsset.
@@ -24,9 +83,25 @@ struct FStreamingRenderAsset
 		OMS_Num
 	};
 
+	/** std::atomic<double> wrapper with copy/move semantics so the enclosing struct stays TArray-storable. */
+	struct FAtomicTimestamp
+	{
+		std::atomic<double> Value{0.0};
+
+		FAtomicTimestamp() = default;
+		FAtomicTimestamp(double V) noexcept : Value(V) {}
+		FAtomicTimestamp(const FAtomicTimestamp& Other) noexcept : Value(Other.Value.load(std::memory_order_relaxed)) {}
+		FAtomicTimestamp(FAtomicTimestamp&& Other) noexcept : Value(Other.Value.load(std::memory_order_relaxed)) {}
+
+		FAtomicTimestamp& operator=(double V) noexcept { Value.store(V, std::memory_order_relaxed); return *this; }
+		FAtomicTimestamp& operator=(const FAtomicTimestamp& Other) noexcept { Value.store(Other.Value.load(std::memory_order_relaxed), std::memory_order_relaxed); return *this; }
+		FAtomicTimestamp& operator=(FAtomicTimestamp&& Other) noexcept { Value.store(Other.Value.load(std::memory_order_relaxed), std::memory_order_relaxed); return *this; }
+
+		operator double() const noexcept { return Value.load(std::memory_order_relaxed); }
+	};
+
 	FStreamingRenderAsset(
 		UStreamableRenderAsset* InRenderAsset,
-		TSharedPtr<int32, ESPMode::ThreadSafe>& InSimpleStreamableAssetManagerIndex,
 		TConstArrayView<int32> NumStreamedMips,
 		const FRenderAssetStreamingSettings& Settings);
 
@@ -145,7 +220,7 @@ struct FStreamingRenderAsset
 
 	bool IsVirtualTexture() const
 	{
-		return RenderAssetType == EStreamableRenderAssetType::Texture && bIsVirtualTexture;
+		return RenderAssetType == EStreamableRenderAssetType::Texture && GetFlag(FStreamingRenderAssetFlags::IsVirtualTexture);
 	}
 
 	bool IsMesh() const
@@ -156,25 +231,35 @@ struct FStreamingRenderAsset
 
 	bool IsMissingTooManyMips() const
 	{
-		return bMissingTooManyMips;
+		return GetFlag(FStreamingRenderAssetFlags::MissingTooManyMips);
+	}
+
+	bool GetFlag(FStreamingRenderAssetFlags::EBit Bit) const
+	{
+		return Flags.Get(Bit);
+	}
+
+	void SetFlag(FStreamingRenderAssetFlags::EBit Bit, bool Value)
+	{
+		Flags.Set(Bit, Value);
 	}
 
 	FORCEINLINE int32 GetPerfectWantedMips() const { return FMath::Max<int32>(VisibleWantedMips,  HiddenWantedMips); }
 
 	// Whether this texture/mesh can be affected by Global Bias and Budget Bias per texture/mesh.
 	// It controls if the texture/mesh resolution can be scarificed to fit into budget.
-	FORCEINLINE bool IsMaxResolutionAffectedByGlobalBias() const 
+	FORCEINLINE bool IsMaxResolutionAffectedByGlobalBias() const
 	{
 		// In editor, forced stream in should never have reduced mips as they can be edited.
 		return (IsMesh() || LODGroup != TEXTUREGROUP_HierarchicalLOD)
-			&& !bIsTerrainTexture
-			&& !(bForceFullyLoadHeuristic && bIgnoreStreamingMipBias)
-			&& !(GIsEditor && bForceFullyLoadHeuristic); 
+			&& !GetFlag(FStreamingRenderAssetFlags::IsTerrainTexture)
+			&& !(GetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic) && GetFlag(FStreamingRenderAssetFlags::IgnoreStreamingMipBias))
+			&& !(GIsEditor && GetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic));
 	}
 
-	FORCEINLINE bool HasUpdatePending(bool bIsStreamingPaused, bool bHasViewPoint) const 
+	FORCEINLINE bool HasUpdatePending(bool bIsStreamingPaused, bool bHasViewPoint) const
 	{
-		const bool bBudgetedMipsIsValid = bHasViewPoint || bForceFullyLoadHeuristic; // Force fully load don't need any viewpoint info.
+		const bool bBudgetedMipsIsValid = bHasViewPoint || GetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic); // Force fully load don't need any viewpoint info.
 		// If paused, nothing will update anytime soon.
 		// If more mips will be streamed in eventually, wait.
 		// Otherwise, if the distance based computation had no viewpoint, wait.
@@ -193,8 +278,10 @@ struct FStreamingRenderAsset
 	/** (1) Texture/mesh to manage. Note that this becomes null when the texture/mesh is removed. */
 	UStreamableRenderAsset*		RenderAsset;
 
-	/** (1) Index in SSAM. Note that the underlying index becomes INDEX_NONE when the texture/mesh is removed. */
-	TSharedPtr<int32, ESPMode::ThreadSafe> SimpleStreamableAssetManagerIndex;
+	/** (1) SSAM handle for this asset. Consumed via FSimpleStreamableAssetManager::IsAssetRegistered
+	 *  and GetRenderAssetScreenSize. Stale handles (asset unregistered) are silently ignored via
+	 *  the table's generation check. */
+	FSSAMAssetHandle SSAMAssetHandle;
 	
 	/** (1) The optional mip filename hash, see FRenderAssetStreamingManager::OnPakFileChanged() */
 	FIoFilenameHash OptionalFileHash = INVALID_IO_FILENAME_HASH;
@@ -218,8 +305,8 @@ struct FStreamingRenderAsset
 
 	/** (2) How much game time has elapsed since the texture was bound for rendering. Based on FApp::GetCurrentTime(). */
 	float			LastRenderTime;
-	/** (3) If non-zero, the most recent time an instance location was removed for this texture. */
-	double			InstanceRemovedTimestamp;
+	/** (3) FApp::GetCurrentTime() at the most recent instance-location removal (seed: -FLT_MAX in game, current time in editor). */
+	FAtomicTimestamp	InstanceRemovedTimestamp;
 	/** (3) Extra gameplay boost factor. Reset after every update. */
 	float			DynamicBoostFactor;
 
@@ -264,32 +351,40 @@ struct FStreamingRenderAsset
 	/** (2) Cached state on disk of the optional mips for this streaming texture */
 	EOptionalMipsState	OptionalMipsState;
 
-	/** (1) Whether the texture uses virtual texture streaming. */
-	uint8			bIsVirtualTexture : 1;
-	/** (1) Whether the texture is loaded with higher priority. */
-	uint8			bLoadWithHigherPriority : 1;
-	/** (1) Whether the texture should be forcibly fully loaded. */
-	uint8			bIsTerrainTexture : 1;
-
-	/** (2) Whether the texture should be forcibly fully loaded. */
-	uint8			bForceFullyLoad : 1;
-	/** (2) Whether the texture resolution should be affected by the memory budget. Only effective when forced fully resident. */
-	uint8			bIgnoreStreamingMipBias : 1;
-
-	/** (3) Wheter the streamer has streaming plans for this texture. */
-	uint8			bHasUpdatePending : 1;
-
-	/** (4) Same as force fully load, but takes into account component settings. */
-	uint8			bForceFullyLoadHeuristic : 1;
-	/** (4) Whether this has not component referencing it. */
-	uint8			bUseUnkownRefHeuristic : 1;
-	/** (4) Same as force fully load, but takes into account component settings. */
-	uint8			bLooksLowRes : 1;
-	/** (4) Whether too many desired MIPs or LODs are missing. */
-	uint8			bMissingTooManyMips : 1;
-
-	/** (5) */
-	uint8			bCachedForceFullyLoadHeuristic : 1;
+	union
+	{
+		/** Atomic bitset holding all the per-asset boolean flags. See FStreamingRenderAssetFlags::EBit
+		 *  for the bit assignments and category (1)-(5). Accessed only via GetFlag / SetFlag, which
+		 *  issue single-bit atomic loads / fetch_or / fetch_and stores immune to the read-modify-write
+		 *  byte-store races that the old ': 1' bitfield layout exposed when GT and async-task threads
+		 *  touched bits in the same byte. */
+		FStreamingRenderAssetFlags Flags;
+		struct
+		{
+			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
+			uint8			bIsVirtualTexture : 1;
+			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
+			uint8			bLoadWithHigherPriority : 1;
+			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
+			uint8			bIsTerrainTexture : 1;
+			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
+			uint8			bForceFullyLoad : 1;
+			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
+			uint8			bIgnoreStreamingMipBias : 1;
+			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
+			uint8			bHasUpdatePending : 1;
+			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
+			uint8			bForceFullyLoadHeuristic : 1;
+			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
+			uint8			bUseUnkownRefHeuristic : 1;
+			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
+			uint8			bLooksLowRes : 1;
+			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
+			uint8			bMissingTooManyMips : 1;
+			UE_DEPRECATED(5.8, "Access these bits using SetFlag/GetFlag methods")
+			uint8			bCachedForceFullyLoadHeuristic : 1;
+		};
+	};
 
 	/** (5) */
 	TBitArray<>		LevelIndexUsage;
