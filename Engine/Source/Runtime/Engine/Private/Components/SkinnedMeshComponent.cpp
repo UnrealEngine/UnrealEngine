@@ -490,6 +490,10 @@ USkinnedMeshComponent::USkinnedMeshComponent(const FObjectInitializer& ObjectIni
 	bCastCapsuleIndirectShadow = false;
 	CapsuleIndirectShadowMinVisibility = .1f;
 
+	bEvaluateWorldPositionOffset = true;
+	bDisallowNanite = false;
+	bForceDisableNanite = false;
+
 	bDoubleBufferedComponentSpaceTransforms = true;
 	LastStreamerUpdateBoundsRadius = -1.0;
 	CurrentEditableComponentTransforms = 0;
@@ -619,7 +623,7 @@ FPrimitiveSceneProxy* USkinnedMeshComponent::CreateSceneProxy()
 		!bHideSkin &&
 		MeshObject)
 	{
-		if (MeshObject->IsNaniteMesh())
+		if (MeshObject->IsNaniteMesh() && ShouldNaniteSkin())
 		{
 			check(MeshObject->GetNaniteMaterials());
 			Result = ::new Nanite::FSkinnedSceneProxy(*MeshObject->GetNaniteMaterials(), this, SkelMeshRenderData);
@@ -4528,6 +4532,47 @@ void USkinnedMeshComponent::SetCapsuleIndirectShadowMinVisibility(float NewValue
 	if (NewValue != CapsuleIndirectShadowMinVisibility)
 	{
 		CapsuleIndirectShadowMinVisibility = NewValue;
+		MarkRenderStateDirty();
+	}
+}
+
+void USkinnedMeshComponent::SetEvaluateWorldPositionOffset(bool bNewValue)
+{
+	if (bEvaluateWorldPositionOffset != bNewValue)
+	{
+		bEvaluateWorldPositionOffset = bNewValue;
+		if (GetSkinnedAsset() && GetScene() && SceneProxy)
+		{
+			SceneProxy->SetEvaluateWorldPositionOffset_GameThread(bNewValue);
+			MarkRenderTransformDirty();
+		}
+	}
+}
+
+void USkinnedMeshComponent::SetWorldPositionOffsetDisableDistance(int32 NewValue)
+{
+	if (WorldPositionOffsetDisableDistance != NewValue)
+	{
+		WorldPositionOffsetDisableDistance = NewValue;
+		if (GetSkinnedAsset() && GetScene() && SceneProxy)
+		{
+			SceneProxy->SetWorldPositionOffsetDisableDistance_GameThread(NewValue);
+			MarkRenderTransformDirty();
+		}
+	}
+}
+
+void USkinnedMeshComponent::SetForceDisableNanite(bool bInForceDisableNanite)
+{
+	if (bForceDisableNanite == bInForceDisableNanite)
+	{
+		return;
+	}
+	bForceDisableNanite = bInForceDisableNanite;
+
+	// Recreate the proxy iff the decision flips.
+	if (SceneProxy != nullptr && SceneProxy->IsNaniteMesh() != ShouldNaniteSkin())
+	{
 		MarkRenderStateDirty();
 	}
 }

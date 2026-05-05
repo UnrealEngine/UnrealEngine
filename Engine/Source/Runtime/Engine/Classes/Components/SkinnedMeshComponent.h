@@ -741,6 +741,27 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Rendering)
 	float NanitePixelProgrammableDistance;
 
+	/** Distance at which to disable World Position Offset for an entire instance (0 = Never disable WPO). */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Rendering)
+	int32 WorldPositionOffsetDisableDistance = 0;
+
+	/** Whether to evaluate World Position Offset. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = Rendering)
+	uint8 bEvaluateWorldPositionOffset : 1;
+
+	/** Forces this component to use fallback (non-Nanite) rendering even if the asset has Nanite resources. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = Rendering)
+	uint8 bDisallowNanite : 1;
+
+	/** Forces this component to use fallback mesh for rendering if Nanite is enabled on the mesh (run-time override). */
+	UPROPERTY()
+	uint8 bForceDisableNanite : 1;
+
+	bool IsDisallowNanite() const { return bDisallowNanite; }
+	bool IsForceDisableNanite() const { return bForceDisableNanite; }
+	int32 GetWorldPositionOffsetDisableDistance() const { return WorldPositionOffsetDisableDistance; }
+	bool EvaluateWorldPositionOffset() const { return bEvaluateWorldPositionOffset; }
+
 protected:
 	/** Non-URO-based interpolation alpha */
 	float ExternalInterpolationAlpha;
@@ -1100,6 +1121,18 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="Lighting")
 	ENGINE_API void SetCapsuleIndirectShadowMinVisibility(float NewValue);
+
+	/** Set whether World Position Offset is evaluated for this component. Toggles WPO on/off without rebuilding the proxy. */
+	UFUNCTION(BlueprintCallable, Category = "Rendering|LOD")
+	ENGINE_API void SetEvaluateWorldPositionOffset(bool bNewValue);
+
+	/** Set the distance beyond which World Position Offset is suppressed for this component (0 disables). */
+	UFUNCTION(BlueprintCallable, Category = "Rendering|LOD")
+	ENGINE_API void SetWorldPositionOffsetDisableDistance(int32 NewValue);
+
+	/** Force disable Nanite for this component at runtime. When true, the component renders via the classic skinned path. */
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	ENGINE_API void SetForceDisableNanite(bool bInForceDisableNanite);
 
 	/**
 	*  Returns the number of bones in the skeleton.

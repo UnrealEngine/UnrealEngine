@@ -2,6 +2,9 @@
 
 #include "SkeletalMeshSceneProxy.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "EngineModule.h"
+#include "PrimitiveSceneInfo.h"
+#include "RendererInterface.h"
 #include "Engine/MaterialOverlayHelper.h"
 #include "Engine/SkeletalMesh.h"
 #include "EngineUtils.h"
@@ -107,6 +110,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 #endif
 		,	OverlayMaterial(InMeshDesc.GetOverlayMaterial())
 		,	OverlayMaterialMaxDrawDistance(InMeshDesc.GetOverlayMaterialMaxDrawDistance())
+		,	WPODisableDistance(static_cast<float>(InMeshDesc.WorldPositionOffsetDisableDistance))
 #if RHI_RAYTRACING
 		,	bAnySegmentUsesWorldPositionOffset(false)
 #endif
@@ -131,6 +135,8 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 {
 	check(MeshObject);
 	check(RenderData);
+
+	bEvaluateWorldPositionOffset = InMeshDesc.EvaluateWorldPositionOffset();
 
 #if WITH_EDITOR
 	PoseWatchDynamicData = nullptr;
@@ -1669,6 +1675,37 @@ void FSkeletalMeshSceneProxy::OnTransformChanged(FRHICommandListBase& RHICmdList
 {
 	// OnTransformChanged is called on the following frame after FSkeletalMeshObject::Update(), thus omit '+ 1' to frame number.
 	MeshObject->RefreshClothingTransforms(GetLocalToWorld(), GetScene().GetFrameNumber());
+}
+
+bool FSkeletalMeshSceneProxy::GetInstanceWorldPositionOffsetDisableDistance(float& OutWPODisableDistance) const
+{
+	OutWPODisableDistance = WPODisableDistance;
+	return WPODisableDistance > 0.f;
+}
+
+void FSkeletalMeshSceneProxy::SetWorldPositionOffsetDisableDistance_GameThread(int32 NewValue)
+{
+	check(IsInGameThread());
+	ENQUEUE_RENDER_COMMAND(CmdSetSkelMeshWPODisableDistance)(
+		[this, NewValue](FRHICommandList&)
+		{
+			const float NewFloatValue = static_cast<float>(NewValue);
+			const bool bUpdate = !FMath::IsNearlyEqual(WPODisableDistance, NewFloatValue);
+			const bool bToggleZero = bUpdate && (WPODisableDistance == 0.f || NewFloatValue == 0.f);
+			if (bUpdate)
+			{
+				WPODisableDistance = NewFloatValue;
+				if (FPrimitiveSceneInfo* PrimitiveSceneInfo = GetPrimitiveSceneInfo())
+				{
+					GetScene().RequestUniformBufferUpdate(*PrimitiveSceneInfo);
+					GetScene().RequestGPUSceneUpdate(*PrimitiveSceneInfo, EPrimitiveDirtyState::ChangedOther);
+					if (bToggleZero)
+					{
+						GetRendererModule().RequestStaticMeshUpdate(PrimitiveSceneInfo);
+					}
+				}
+			}
+		});
 }
 
 FSkinningSceneExtensionProxy* FSkeletalMeshSceneProxy::GetSkinningSceneExtensionProxy() const

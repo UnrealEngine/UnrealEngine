@@ -69,6 +69,9 @@ protected:
 	const FSkeletalMeshObject* GetMeshObject() const { return MeshObject; }
 	void DestroyMeshObject();
 
+	bool IsDisallowNanite() const { return GetSkinnedMeshSceneProxyDesc().IsDisallowNanite(); }
+	bool IsForceDisableNanite() const { return GetSkinnedMeshSceneProxyDesc().IsForceDisableNanite(); }
+
 	//~ Begin Unsupported
 	UPhysicsAsset* GetPhysicsAsset() const { return nullptr; }
 	int32 GetPredictedLODLevel() const { return 0; }
