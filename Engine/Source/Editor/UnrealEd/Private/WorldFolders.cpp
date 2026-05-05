@@ -267,6 +267,9 @@ bool UWorldFolders::RenameFolder(const FFolder& InOldFolder, const FFolder& InNe
 	check(IsValid(World.Get()));
 	check(InOldFolder.GetRootObject() == InNewFolder.GetRootObject());
 
+	const bool bNeedsReselect = UE::Editor::WorldFolders::CvarRegisterFoldersinTEDS->GetBool()
+		&& UE::Editor::DataStorage::ActorFolders::DeselectFolderIfSelected(DataStorage, InOldFolder);
+
 	bool bSuccess = GetImpl(InOldFolder).RenameFolder(InOldFolder, InNewFolder);
 	if (bSuccess)
 	{
@@ -296,6 +299,11 @@ bool UWorldFolders::RenameFolder(const FFolder& InOldFolder, const FFolder& InNe
 		{
 			RowHandle NewFolderRow = ActorFolders::LookupMappedRow(DataStorage, InNewFolder);
 			DataStorage->AddColumn<FTypedElementSyncFromWorldTag>(NewFolderRow);
+
+			if (bNeedsReselect)
+			{
+				ActorFolders::SelectFolder(DataStorage, InNewFolder);
+			}
 		}
 	}
 	return bSuccess;
