@@ -1994,7 +1994,8 @@ FSubstrateData GetSubstrateToonBSDF(
 {
 	FSubstrateData SubstrateData = GetInitialisedSubstrateData();
 
-#if MATERIAL_USES_ANISOTROPY && SUBSTRATE_FASTPATH==0
+	// On mobile we always enable the anisotropy code path since it fist in the GBuffer. On desktop we check if anisotropy is actually needed based on the outputs of the GBuffer.
+#if MATERIAL_USES_ANISOTROPY && SUBSTRATE_FASTPATH==0 || SHADING_PATH_MOBILE
 	const uint bHasAnisotropy = Anisotropy != 0 ? 1 : 0;
 	if (bHasAnisotropy)
 	{

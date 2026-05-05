@@ -1069,13 +1069,15 @@ FDirectLighting PreintegratedSkinBxDF( FGBufferData GBuffer, half3 N, half3 V, F
 FDirectLighting ToonBxDF(FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms ShadowTerms)
 {
 	const bool bThisPassAppliesDiffuseRamp = true;
-#if SUPPORTS_ANISOTROPIC_MATERIALS
-	bool bHasAnisotropy = HasAnisotropy(GBuffer.SelectiveOutputMask);
-#else
-	bool bHasAnisotropy = false;
-#endif
 	const bool bIsRect = IsRectLight(AreaLight);
 	//Context.VoH = bIsRect ? Context.NoV : Context.VoH;
+
+	// On mobile we always enable the anisotropy code path since it fits in the GBuffer. On desktop we check if anisotropy GBufferF is actually allocated and supported..
+#if SUPPORTS_ANISOTROPIC_MATERIALS
+	bool bHasAnisotropy = SHADING_PATH_MOBILE || HasAnisotropy(GBuffer.SelectiveOutputMask);
+#else
+	bool bHasAnisotropy = SHADING_PATH_MOBILE;
+#endif
 
 	BxDFContext Context;
 	float NoV, VoH, NoH;
