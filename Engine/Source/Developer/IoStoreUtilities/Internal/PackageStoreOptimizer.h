@@ -106,6 +106,11 @@ public:
 		return (PackageFlags & PKG_FilterEditorOnly) == 0;
 	}
 
+	const TArray<FBulkDataMapEntry>& GetBulkDataEntries() const
+	{
+		return BulkDataEntries;
+	}
+
 private:
 	struct FExportGraphNode
 	{
