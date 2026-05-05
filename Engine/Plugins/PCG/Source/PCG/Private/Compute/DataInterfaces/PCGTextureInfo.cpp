@@ -83,14 +83,55 @@ bool FPCGTextureBindingInfo::operator==(const FPCGTextureBindingInfo& Other) con
 		&& Transform.Equals(Other.Transform);
 }
 
-bool FPCGTextureBindingInfo::IsValid() const
+bool FPCGTextureBindingInfo::IsValid(FString* OutInvalidReason) const
 {
 	const int32 MaxTextureDimension = GetMax2DTextureDimension();
 	const int32 MaxTextureArrayLayers = GetMaxTextureArrayLayers();
 
-	return ResourceType != EPCGTextureResourceType::Invalid
-		&& Size.X > 0 && Size.Y > 0
-		&& Size.X <= MaxTextureDimension && Size.Y <= MaxTextureDimension
-		&& (Dimension != ETextureDimension::Texture2DArray || (ArraySize > 0 && ArraySize <= MaxTextureArrayLayers))
-		&& NumMips > 0 && NumMips <= MAX_TEXTURE_MIP_COUNT;
+	if (ResourceType == EPCGTextureResourceType::Invalid)
+	{
+		if (OutInvalidReason)
+		{
+			*OutInvalidReason = TEXT("ResourceType is Invalid");
+		}
+		return false;
+	}
+
+	if (Size.X <= 0 || Size.Y <= 0)
+	{
+		if (OutInvalidReason)
+		{
+			*OutInvalidReason = FString::Format(TEXT("Size ({0}) has zero or negative component (binding may not have been populated)"), { Size.ToString() });
+		}
+		return false;
+	}
+
+	if (Size.X > MaxTextureDimension || Size.Y > MaxTextureDimension)
+	{
+		if (OutInvalidReason)
+		{
+			*OutInvalidReason = FString::Format(TEXT("Size ({0}) exceeds platform MaxTextureDimension ({1})"), { Size.ToString(), MaxTextureDimension });
+		}
+		return false;
+	}
+
+	if (Dimension == ETextureDimension::Texture2DArray && (ArraySize <= 0 || (int32)ArraySize > MaxTextureArrayLayers))
+	{
+		if (OutInvalidReason)
+		{
+			*OutInvalidReason = FString::Format(TEXT("Texture2DArray ArraySize ({0}) out of valid range [1, {1}]"), { ArraySize, MaxTextureArrayLayers });
+		}
+		return false;
+	}
+
+	if (NumMips <= 0 || NumMips > MAX_TEXTURE_MIP_COUNT)
+	{
+		if (OutInvalidReason)
+		{
+			*OutInvalidReason = FString::Format(TEXT("NumMips ({0}) out of valid range [1, {1}]"), { NumMips, MAX_TEXTURE_MIP_COUNT });
+		}
+		return false;
+	}
+
+	return true;
 }
