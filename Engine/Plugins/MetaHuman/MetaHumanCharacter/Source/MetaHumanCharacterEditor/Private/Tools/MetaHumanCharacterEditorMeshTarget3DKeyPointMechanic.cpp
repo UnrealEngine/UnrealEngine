@@ -910,6 +910,12 @@ bool UMeshTarget3DKeyPointMechanic::HitTest(const FRay& InRay, FHitResult& OutHi
 	{
 		UStaticMeshComponent* ManipulatorComponent = ManipulatorComponents[ManipulatorIndex];
 
+		// Skip hidden manipulators
+		if (!ManipulatorComponent || !ManipulatorComponent->IsVisible())
+		{
+			continue;
+		}
+
 		const bool bTraceComplex = false;
 		if (ManipulatorComponent->LineTraceComponent(OutHit, StartPoint, EndPoint, FCollisionQueryParams(SCENE_QUERY_STAT(HitTest), bTraceComplex)))
 		{
