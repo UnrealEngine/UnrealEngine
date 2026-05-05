@@ -1,10 +1,10 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-
 #include "MoveSequencerTimeSliderViewportInteraction.h"
 
 #include "AnimatedRange.h"
 #include "ISequencer.h"
+#include "Misc/InputState.h"
 #include "SequencerCommands.h"
 #include "SequencerEdMode.h"
 #include "EditorViewportClient.h"
@@ -45,6 +45,14 @@ void UMoveSequencerTimeSliderViewportInteraction::OnDragStart(const FInputDevice
 	if (!EdMode)
 	{
 		return;
+	}
+
+	const FEditorViewportClient* const Client = GetEditorViewportClient();
+	if (Client && Client->Viewport && EdMode->IsPressingMoveTimeSlider(Client->Viewport))
+	{
+		UE::CurveEditor::InputState::SetCommandPressed(FSequencerCommands::Get().ScrubTimeViewport, Client->Viewport, /*bInPressed=*/true);
+
+		SetMouseCursorOverride(EMouseCursor::ResizeLeftRight);
 	}
 
 	if (TSharedPtr<ISequencer> Sequencer = EdMode->GetFirstActiveSequencer())

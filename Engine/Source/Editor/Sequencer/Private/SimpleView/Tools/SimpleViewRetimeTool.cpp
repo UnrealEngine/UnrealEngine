@@ -4,6 +4,7 @@
 #include "EditorFontGlyphs.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UICommandList.h"
+#include "Misc/InputState.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"
 #include "SequencerSettings.h"
@@ -586,7 +587,7 @@ FReply FSimpleViewRetimeTool::OnKeyDown(SWidget& OwnerWidget
 		return FReply::Handled();
 	}
 
-	bScrubKeyDown = IsScrubTimeKeyEvent(InKeyEvent);
+	bScrubKeyDown = CurveEditor::InputState::IsCommandPressed(FSequencerCommands::Get().ScrubTimeViewport, InKeyEvent);
 
 	return FReply::Unhandled();
 }
@@ -883,90 +884,6 @@ void FSimpleViewRetimeTool::StopDragIfPossible(const bool bInCommit)
 	}
 
 	ResetDragOperation();
-}
-
-bool FSimpleViewRetimeTool::IsScrubModifierState(const FModifierKeysState& InModifierKeys) const
-{
-	auto ToModifierMask = [](const FModifierKeysState& InModifierKeys) -> EModifierKey::Type
-		{
-			EModifierKey::Type Mask = EModifierKey::None;
-			if (InModifierKeys.IsShiftDown())
-			{
-				Mask = static_cast<EModifierKey::Type>(Mask | EModifierKey::Shift);
-			}
-			if (InModifierKeys.IsControlDown())
-			{
-				Mask = static_cast<EModifierKey::Type>(Mask | EModifierKey::Control);
-			}
-			if (InModifierKeys.IsAltDown())
-			{
-				Mask = static_cast<EModifierKey::Type>(Mask | EModifierKey::Alt);
-			}
-			if (InModifierKeys.IsCommandDown())
-			{
-				Mask = static_cast<EModifierKey::Type>(Mask | EModifierKey::Command);
-			}
-			return Mask;
-		};
-
-	const EModifierKey::Type EventMask = ToModifierMask(InModifierKeys);
-	const FSequencerCommands& SequencerCommands = FSequencerCommands::Get();
-
-	for (uint32 i = 0; i < static_cast<uint8>(EMultipleKeyBindingIndex::NumChords); ++i)
-	{
-		const EMultipleKeyBindingIndex ChordIndex = static_cast<EMultipleKeyBindingIndex>(i);
-		const FInputChord& Chord = *SequencerCommands.ScrubTimeViewport->GetActiveChord(ChordIndex);
-		if (!Chord.IsValidChord())
-		{
-			continue;
-		}
-
-		if (EventMask == Chord.GetModifierKey())
-		{
-			return true;
-		}
-		
-		/*
-		const EMultipleKeyBindingIndex ChordIndex = static_cast<EMultipleKeyBindingIndex>(i);
-		const FInputChord& Chord = *SequencerCommands.ScrubTimeViewport->GetActiveChord(ChordIndex);
-		const EModifierKey::Type ChordMask = Chord.GetModifierKey();
-		const bool bIsMovingTimeSlider = Chord.IsValidChord()
-			&& InKeyEvent.GetKey() == Chord.Key
-			&& EventMask == ChordMask;
-		if (bIsMovingTimeSlider)
-		{
-			return true;
-		}
-		 */
-	}
-
-	return false;
-}
-
-bool FSimpleViewRetimeTool::IsScrubTimeKeyEvent(const FKeyEvent& InKeyEvent) const
-{
-	if (!IsScrubModifierState(InKeyEvent.GetModifierKeys()))
-	{
-		return false;
-	}
-
-	const FSequencerCommands& SequencerCommands = FSequencerCommands::Get();
-
-	for (uint32 i = 0; i < static_cast<uint8>(EMultipleKeyBindingIndex::NumChords); ++i)
-	{
-		const EMultipleKeyBindingIndex ChordIndex = static_cast<EMultipleKeyBindingIndex>(i);
-		const FInputChord& Chord = *SequencerCommands.ScrubTimeViewport->GetActiveChord(ChordIndex);
-
-		const bool bMatchesChord = Chord.IsValidChord()
-			&& InKeyEvent.GetKey() == Chord.Key
-			&& IsScrubModifierState(InKeyEvent.GetModifierKeys());
-		if (bMatchesChord)
-		{
-			return true;
-		}
-	}
-
-	return false;
 }
 
 bool FSimpleViewRetimeTool::HitTestRange(const FMouseInputData& InMouseInput
@@ -1270,7 +1187,7 @@ bool FSimpleViewRetimeTool::ShouldPassThroughToScrub(const FMouseInputData& InMo
 		return false;
 	}
 
-	return IsScrubModifierState(InMouseInput.PointerEvent.GetModifierKeys());
+	return CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport);
 }
 
 bool FSimpleViewRetimeTool::ShouldStartNewRangeCreation(const FMouseInputData& InMouseInput, const FResolvedDragTarget& InTarget) const
@@ -1332,7 +1249,6 @@ bool FSimpleViewRetimeTool::IsDraggingOutsideToolRange(const FMouseInputData& In
 	return RetimeData
 		&& RetimeData->GetAnchorCount() >= 2
 		&& !InTarget.IsValid()
-		&& IsScrubModifierState(InMouseInput.PointerEvent.GetModifierKeys())
 		&& !HitTestRange(InMouseInput, GetToolRange(), /*bInTestVertical=*/false);
 }
 

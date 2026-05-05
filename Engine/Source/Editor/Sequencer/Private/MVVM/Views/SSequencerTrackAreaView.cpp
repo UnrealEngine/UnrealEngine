@@ -9,6 +9,8 @@
 #include "MVVM/Views/SOutlinerView.h"
 
 #include "ITimeSlider.h"
+#include "Misc/InputState.h"
+#include "SequencerCommands.h"
 #include "SequencerTimeSliderController.h"
 #include "Tools/SequencerEditTool_Selection.h"
 
@@ -36,6 +38,18 @@ int32 SSequencerTrackAreaView::OnPaint(const FPaintArgs& Args, const FGeometry& 
 	return STrackAreaView::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 }
 
+FReply SSequencerTrackAreaView::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	const TSharedPtr<FTrackAreaViewModel> ViewModel = WeakViewModel.Pin();
+	if (ViewModel.IsValid() && CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+	{
+		ViewModel->SetHotspot(nullptr);
+		ViewModel->AttemptToActivateTool(FSequencerEditTool_Selection::Identifier);
+	}
+
+	return STrackAreaView::OnMouseButtonDown(MyGeometry, MouseEvent);
+}
+
 FReply SSequencerTrackAreaView::OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
 	//FContextMenuSuppressor SuppressContextMenus(TimeSliderController.ToSharedRef());
@@ -44,9 +58,17 @@ FReply SSequencerTrackAreaView::OnMouseButtonUp( const FGeometry& MyGeometry, co
 
 void SSequencerTrackAreaView::UpdateHoverStates(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	const TSharedPtr<FTrackAreaViewModel> ViewModel = WeakViewModel.Pin();
+
+	if (ViewModel.IsValid() && CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+	{
+		ViewModel->SetHotspot(nullptr);
+		ViewModel->AttemptToActivateTool(FSequencerEditTool_Selection::Identifier);
+		return;
+	}
+
 	STrackAreaView::UpdateHoverStates(MyGeometry, MouseEvent);
 
-	TSharedPtr<FTrackAreaViewModel> ViewModel = WeakViewModel.Pin();
 	TSharedPtr<ITrackAreaHotspot>   Hotspot   = ViewModel ? ViewModel->GetHotspot() : nullptr;
 	if (!Hotspot && ViewModel)
 	{

@@ -16,6 +16,8 @@
 #include "MVVM/ViewModels/ViewModel.h"
 #include "MVVM/Views/STrackAreaView.h"
 
+#include "Misc/InputState.h"
+#include "SequencerCommands.h"
 #include "SequencerCommonHelpers.h"
 #include "MovieSceneTimeHelpers.h"
 #include "Sequencer.h"
@@ -186,6 +188,12 @@ public:
 
 	void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
 	{
+		if (CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+		{
+			SCompoundWidget::OnMouseEnter(MyGeometry, MouseEvent);
+			return;
+		}
+
 		TSharedPtr<SSequencerLayerBar> LayerBarWidget = WeakParent.Pin();
 		TSharedPtr<FSequencer> Sequencer = LayerBarWidget->GetSequencer();
 		if (LayerBarWidget)
@@ -314,7 +322,8 @@ FTrackLaneScreenAlignment SSequencerLayerBar::GetAlignment(const ITrackLaneWidge
 
 EVisibility SSequencerLayerBar::GetHandleVisibility() const
 {
-	return IsHovered() ? EVisibility::Visible : EVisibility::Collapsed;
+	return !CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport) && IsHovered()
+		? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 int32 SSequencerLayerBar::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
@@ -387,6 +396,12 @@ FReply SSequencerLayerBar::OnMouseButtonDown(const FGeometry& MyGeometry, const 
 
 void SSequencerLayerBar::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	if (CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+	{
+		SCompoundWidget::OnMouseEnter(MyGeometry, MouseEvent);
+		return;
+	}
+
 	TSharedPtr<FLayerBarModel> LayerBar = WeakLayerBar.Pin();
 	if (LayerBar)
 	{
