@@ -597,6 +597,7 @@ void AndroidEGL::ResizeRenderContextSurface(FPlatformOpenGLSurfaceContext* Surfa
 		{
 			bool bCreateSurface = !AndroidThunkCpp_IsXRImmersiveHMDApplication();
 			InitRenderSurface(false, bCreateSurface, Surface);
+			SetCurrentRenderingContext(Surface);
 		}
 	}
 }
