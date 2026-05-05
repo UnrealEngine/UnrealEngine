@@ -4468,7 +4468,8 @@ static const UStruct* GetSuperToBind(const UStruct* Struct)
 static bool BindStructOnly(FBindId Id, const UStruct* Struct)
 {
 #if DO_CHECK
-	checkf(Struct->DebugIsPropertyChainReady(), TEXT("%s has not been linked"), *GUE.Debug.Print(Id));
+	checkf(Struct->DebugIsPropertyChainReady() || Struct->GetPackage() == GetTransientPackage(),
+		TEXT("Non-transient struct '%s' has not been linked"), *Struct->GetFullName());
 #endif
 
 	if (GUE.Customs.FindStruct(Id))
@@ -4586,6 +4587,11 @@ void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType)
 	// Declare all UEnums
 	for (TObjectIterator<UEnum> It; It; ++It)
 	{
+		if (BatchType == EBatchType::Linker && It->GetPackage() == GetTransientPackage())
+		{
+			continue;
+		}
+
 		DeclareEnum(*It);
 	}
 
@@ -4594,6 +4600,12 @@ void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType)
 	for (TObjectIterator<UStruct> It; It; ++It)
 	{
 		const UStruct* Struct = *It;
+
+		if (BatchType == EBatchType::Linker && Struct->GetPackage() == GetTransientPackage())
+		{
+			continue;
+		}
+
 		FBindId Id = GUE.Names.IndexBindId(IndexType(Struct));
 		if (Algo::Find(SkipStructs, Id))
 		{
