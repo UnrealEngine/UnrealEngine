@@ -35,6 +35,7 @@
 
 #include "DynamicMeshEditor.h"
 #include "HAL/PlatformMemory.h"
+#include "Editor.h"
 #include "UObject/PropertyIterator.h"
 #include "UObject/UnrealType.h"
 
@@ -1031,6 +1032,14 @@ void UCreateRectangleMeshTool::Render(IToolsContextRenderAPI* RenderAPI)
 
 void UCreateRectangleMeshTool::GenerateAsset()
 {
+	// Save-and-unload writes packages and unloads actors, which isn't reversible by undo.
+	// Skip the transaction wrap and reset the undo buffer afterwards instead, to not leave stranded assets on disk.
+	const bool bSaveAndUnload = CreateRectangleProperties->bSaveAndUnload;
+
+	if (!bSaveAndUnload)
+	{
+		GetToolManager()->BeginUndoTransaction(LOCTEXT("MeshPartitionCreateRectangleTransaction", "Create Mesh Partition Rectangle"));
+	}
 
 	const FTransform PreviewTransform = PreviewMesh->GetTransform();
 
@@ -1042,6 +1051,15 @@ void UCreateRectangleMeshTool::GenerateAsset()
 	if (!RectangleGenerator.Generate(&SourceControlHelper))
 	{
 		GetToolManager()->DisplayMessage(RectangleGenerator.GetErrorText(), EToolMessageLevel::UserError);
+	}
+
+	if (!bSaveAndUnload)
+	{
+		GetToolManager()->EndUndoTransaction();
+	}
+	else if (GEditor)
+	{
+		GEditor->ResetTransaction(LOCTEXT("MeshPartitionCreateRectangleResetTransaction", "Create Mesh Partition Rectangle (Save and Unload)"));
 	}
 }
 
