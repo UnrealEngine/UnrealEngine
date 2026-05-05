@@ -96,7 +96,7 @@ namespace UE::Audio::Insights
 		UE_API void UpdateNodeLayout();
 		UE_API FVector2D GetCachedPositionInGraph() const;
 
-		UE_API void SetSendLabelWidgets(const TArray<FSignalFlowEntryKey>& ReceiverEntryKeys);
+		UE_API void SetSendLabelWidgets(const TSet<FSignalFlowEntryKey>& ReceiverEntryKeys);
 		UE_API void AddSendLabelWidget(const FSignalFlowEntryKey& ReceiverEntryKey);
 		UE_API void RemoveSendLabelWidget(const FSignalFlowEntryKey& ReceiverEntryKey);
 		UE_API bool ContainsSendLabel(const FSignalFlowEntryKey& ReceiverEntryKey) const;

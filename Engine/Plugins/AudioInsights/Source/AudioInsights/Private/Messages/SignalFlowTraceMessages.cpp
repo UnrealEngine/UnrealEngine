@@ -17,7 +17,7 @@ namespace UE::Audio::Insights
 
 	namespace FSignalFlowDashboardEntryPrivate
 	{
-		constexpr uint32 DataPointsCapacity = 128u;
+		constexpr uint32 DataPointsCapacity = 64u;
 	}
 
 	namespace FSignalFlowMessagePrivate
@@ -165,6 +165,7 @@ namespace UE::Audio::Insights
 
 	FSignalFlowDashboardEntry::FSignalFlowDashboardEntry()
 		: AmplitudeDataRange(FSignalFlowDashboardEntryPrivate::DataPointsCapacity, 0.0f)
+		, NumConsecutiveSilentAmplitudeValues(FSignalFlowDashboardEntryPrivate::DataPointsCapacity)
 	{
 	}
 
@@ -172,6 +173,16 @@ namespace UE::Audio::Insights
 	{
 		AmplitudeDataRange[AmplitudeWriteIndex] = Value;
 		AmplitudeWriteIndex = AmplitudeDataRange.GetNextIndex(AmplitudeWriteIndex);
+
+		constexpr float SilentAmplitudeThreshold = UE_KINDA_SMALL_NUMBER;
+		if (FMath::IsNearlyZero(Value, SilentAmplitudeThreshold))
+		{
+			NumConsecutiveSilentAmplitudeValues = FMath::Min(NumConsecutiveSilentAmplitudeValues + 1u, FSignalFlowDashboardEntryPrivate::DataPointsCapacity);
+		}
+		else
+		{
+			NumConsecutiveSilentAmplitudeValues = 0u;
+		}
 	}
 
 	void FSignalFlowDashboardEntry::ResetDataBuffers()
@@ -182,5 +193,11 @@ namespace UE::Audio::Insights
 		}
 
 		AmplitudeWriteIndex = 0;
+		NumConsecutiveSilentAmplitudeValues = FSignalFlowDashboardEntryPrivate::DataPointsCapacity;
+	}
+
+	bool FSignalFlowDashboardEntry::IsEntryAmplitudeWindowSilent() const
+	{
+		return NumConsecutiveSilentAmplitudeValues == FSignalFlowDashboardEntryPrivate::DataPointsCapacity;
 	}
 } // namespace UE::Audio::Insights

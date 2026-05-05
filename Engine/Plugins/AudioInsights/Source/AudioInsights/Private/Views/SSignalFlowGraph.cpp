@@ -78,8 +78,8 @@ namespace UE::Audio::Insights
 
 		// Keep track of any node widgets that were not detected in the new graph
 		// We will clean these up at the end
-		TArray<FSignalFlowEntryKey> RemainingNodeKeys;
-		NodeWidgets.GenerateKeyArray(RemainingNodeKeys);
+		TSet<FSignalFlowEntryKey> RemainingNodeKeys;
+		NodeWidgets.GetKeys(RemainingNodeKeys);
 
 		DummyToRealConnectionKeys.Reset();
 
@@ -486,7 +486,7 @@ namespace UE::Audio::Insights
 			return LayerId;
 		}
 
-		if (AnimateWires.Get() && SenderEntry.IsValid() && SenderEntry->Amplitude.IsSet())
+		if (AnimateWires.Get() && SenderEntry.IsValid() && SenderEntry->Amplitude.IsSet() && !SenderEntry->IsEntryAmplitudeWindowSilent())
 		{
 			LayerId = AnimateWire(AllottedGeometry, OutDrawElements, LayerId, SenderEntry, SendPos, ReceiverPos, SendLevel, bIsSourceBusConnection);
 		}
@@ -529,7 +529,8 @@ namespace UE::Audio::Insights
 
 		// Use the straight line distance between the two points as an approximation of how long the spline length will be
 		const float DistanceBetweenConnections = FVector2D::Distance(ConnectionStartPos, ConnectionEndPos);
-		const int32 NumPoints = DistanceBetweenConnections * SplineAnimPointsPerUnit;
+		const float PointsPerUnit = bIsSourceBusConnection ? BackwardSplineAnimPointsPerUnit : SplineAnimPointsPerUnit;
+		const int32 NumPoints = (DistanceBetweenConnections * PointsPerUnit);
 		if (NumPoints <= 0)
 		{
 			return LayerId;
@@ -538,11 +539,10 @@ namespace UE::Audio::Insights
 		const uint32 NumAmpReadings = Entry->AmplitudeDataRange.Capacity();
 		const float AmpIndexDelta = static_cast<float>(NumAmpReadings) / static_cast<float>(NumPoints);
 
-		TArray<FVector2D> TopPoints;
-		TopPoints.Reserve(NumPoints * 2);
-
-		TArray<FVector2D> BottomPoints;
-		BottomPoints.Reserve(NumPoints * 2);
+		// Reuse member scratch buffers across wires/frames to avoid heap allocation churn.
+		// Reset preserves capacity, so steady-state paint is allocation-free once buffers grow.
+		AnimateWireTopPoints.Reset(NumPoints * 2);
+		AnimateWireBottomPoints.Reset(NumPoints * 2);
 
 		const int32 AmpWriteIndex = Entry->AmplitudeWriteIndex;
 
@@ -570,8 +570,8 @@ namespace UE::Audio::Insights
 											 ConnectionEndPos,
 											 EndDirection,
 											 Prop,
-											 TopPoints,
-											 BottomPoints,
+											 AnimateWireTopPoints,
+											 AnimateWireBottomPoints,
 											 LastPointPos);
 
 			InterpolationAmount += AmpIndexDelta;
@@ -587,20 +587,20 @@ namespace UE::Audio::Insights
 		FSlateDrawElement::MakeLines(OutDrawElements,
 									 ++LayerId,
 									 AllottedGeometry.ToPaintGeometry(),
-									 TopPoints,
+									 AnimateWireTopPoints,
 									 ESlateDrawEffect::None,
 									 ConnectionColor,
 									 true, /* bAntialias */
-									 SplineAnimatedWireThickness);
+									 SplineAnimatedWireThickness * ZoomScaleFactor);
 
 		FSlateDrawElement::MakeLines(OutDrawElements,
 									 ++LayerId,
 									 AllottedGeometry.ToPaintGeometry(),
-									 BottomPoints,
+									 AnimateWireBottomPoints,
 									 ESlateDrawEffect::None,
 									 ConnectionColor,
 									 true, /* bAntialias */
-									 SplineAnimatedWireThickness);
+									 SplineAnimatedWireThickness * ZoomScaleFactor);
 
 		return LayerId;
 	}
@@ -623,8 +623,8 @@ namespace UE::Audio::Insights
 														 EndDirection,
 														 Prop);
 
-		const float SplineThickness = FMath::Lerp(SplineThicknessDefault * SplineThicknessScalarMin, SplineThicknessDefault * WireSplineThicknessScalarMax, FMath::Pow(Amplitude, WireSplineAmplitudePowerFactor));
-		const float PointHeight = SplineThickness * 0.5f;
+		const float SplineThickness = FMath::Lerp(SplineThicknessDefault * SplineThicknessScalarMin, SplineThicknessDefault * WireSplineThicknessScalarMax, FMath::Pow(Amplitude, WireSplineAmplitudePowerFactor)) * ZoomScaleFactor;
+		const float PointHeight = SplineThickness * 0.25f * FMath::Min(ZoomScaleFactor, 1.0f); // Collapse wires closer to single points when far away
 
 		const FVector2D LastTangent(SplinePoint.X - OutLastPoint.X, SplinePoint.Y - OutLastPoint.Y);
 		const FVector2D Normal = FVector2D(LastTangent.Y, -1.0f * LastTangent.X).GetSafeNormal();
@@ -706,7 +706,7 @@ namespace UE::Audio::Insights
 		return GetNodeMaxHeight(MaxNumParamRows, ShowNodeDetails.Get()) + YPaddingBetweenNodes;
 	}
 
-	void SSignalFlowGraph::CreateGraphNodes(TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys, const FGraphLimits& GraphWidthLimits, TArray<TreeDepthPair>& OutTreeDepthStructure)
+	void SSignalFlowGraph::CreateGraphNodes(TSet<FSignalFlowEntryKey>& OutRemainingNodeKeys, const FGraphLimits& GraphWidthLimits, TArray<TreeDepthPair>& OutTreeDepthStructure)
 	{
 		TreeDepthPair CurrentTreeDepth{ ESignalFlowEntryType::InvalidLow, TNumericLimits<int32>::Lowest() };
 		OutTreeDepthStructure.Reset();
@@ -774,7 +774,7 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void SSignalFlowGraph::CleanUpOldWidgets(const TArray<FSignalFlowEntryKey>& NodeKeysToRemove)
+	void SSignalFlowGraph::CleanUpOldWidgets(const TSet<FSignalFlowEntryKey>& NodeKeysToRemove)
 	{
 		// Clean up and remove any old nodes that we did not detect in the new graph
 		for (const FSignalFlowEntryKey& Key : NodeKeysToRemove)
@@ -1014,7 +1014,7 @@ namespace UE::Audio::Insights
 		CachedViewportSize = CurrentViewportSize;
 	}
 
-	void SSignalFlowGraph::CreateGraphNode(const TSharedPtr<ISignalFlowNode>& Node, const float MinXPos, const float MaxXPos, const int32 DepthTracker, TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys)
+	void SSignalFlowGraph::CreateGraphNode(const TSharedPtr<ISignalFlowNode>& Node, const float MinXPos, const float MaxXPos, const int32 DepthTracker, TSet<FSignalFlowEntryKey>& OutRemainingNodeKeys)
 	{
 		using namespace SSignalFlowGraphStyle;
 
@@ -1045,27 +1045,30 @@ namespace UE::Audio::Insights
 				(*NodeWidget)->SetXPos(Node->XPos - MinXPos);
 				(*NodeWidget)->SetYPos(static_cast<float>(DepthTracker));
 
-				OutRemainingNodeKeys.RemoveSwap(EntryKey);
+				OutRemainingNodeKeys.Remove(EntryKey);
 
-				TArray<FSignalFlowEntryKey> ActiveOutputKeys;
+				TSet<FSignalFlowEntryKey> ActiveOutputKeys;
+				ActiveOutputKeys.Reserve(Node->FilteredOutputs.Num()
+										+ Node->FilteredLinkedSoundSources.Num()
+										+ Node->FilteredLinkedBusPatchOutputs.Num());
+
 				for (const FSignalFlowEntryKey& NodeOutputKey : Node->FilteredOutputs)
 				{
 					const TOptional<FSignalFlowEntryKey> RealNodeOutputKeyOpt = FindRealNodeKey(NodeOutputKey, ENodeConnectionType::Output);
 					if (RealNodeOutputKeyOpt.IsSet())
 					{
-						const FSignalFlowEntryKey RealNodeOutputKey = RealNodeOutputKeyOpt.GetValue();
-						ActiveOutputKeys.AddUnique(RealNodeOutputKey);
+						ActiveOutputKeys.Add(RealNodeOutputKeyOpt.GetValue());
 					}
 				}
 
 				for (const FSignalFlowEntryKey& LinkedSoundSourceKey : Node->FilteredLinkedSoundSources)
 				{
-					ActiveOutputKeys.AddUnique(LinkedSoundSourceKey);
+					ActiveOutputKeys.Add(LinkedSoundSourceKey);
 				}
 
 				for (const FSignalFlowEntryKey& BusPatchOutputKey : Node->FilteredLinkedBusPatchOutputs)
 				{
-					ActiveOutputKeys.AddUnique(BusPatchOutputKey);
+					ActiveOutputKeys.Add(BusPatchOutputKey);
 				}
 
 				(*NodeWidget)->SetSendLabelWidgets(ActiveOutputKeys);

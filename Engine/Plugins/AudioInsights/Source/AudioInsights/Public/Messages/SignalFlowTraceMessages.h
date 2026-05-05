@@ -175,6 +175,7 @@ namespace UE::Audio::Insights
 
 		void WriteNewAmplitudeValue(const float Value);
 		void ResetDataBuffers();
+		bool IsEntryAmplitudeWindowSilent() const;
 
 		::Audio::FDeviceId DeviceId = INDEX_NONE;
 		ESignalFlowEntryType EntryType = ESignalFlowEntryType::SoundSource;
@@ -195,6 +196,7 @@ namespace UE::Audio::Insights
 
 		TCircularBuffer<float> AmplitudeDataRange;
 		int32 AmplitudeWriteIndex = 0;
+		uint32 NumConsecutiveSilentAmplitudeValues = 0u;
 
 		TOptional<float> Amplitude;
 		TOptional<float> Volume;
