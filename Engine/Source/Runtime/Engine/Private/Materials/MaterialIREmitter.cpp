@@ -1590,6 +1590,17 @@ void FEmitter::Private_SetMaterialOutput(EMaterialProperty Property, FValueRef A
 
 void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency)
 {
+	SetCustomOutputs(Name, Args, Frequency, TConstArrayView<bool>{});
+}
+
+void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TFunctionRef<void(FMaterialIRModule&)> Func)
+{
+	SetCustomOutputs(Name, Args, Frequency, TConstArrayView<bool>{});
+	Func(*Module);
+}
+
+void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> InlineGetterFlags)
+{
 	// If this is a custom output, check that its name is unique.
 	for (const FMaterialIRModule::FCustomOutputGroup& Group : Module->GetCustomOutputGroups())
 	{
@@ -1625,15 +1636,13 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 		// Create the custom output SetMaterialOutput instructions.
 		TStaticArray<FSetMaterialOutput*, 2> Instrs = CreateSetMaterialOutputs(*this, Module, OutputName, MP_CustomOutput, Frequency, Args[i]);
 
-		// Declare the custom output descriptor onto the module.
-		Module->AddCustomOutput({ Instrs[0]->Name, Args[i]->Type, Frequency });
-	}
-}
+		// Determine whether this output needs an expression getter (re-evaluates subgraph instead of reading cached field).
+		const bool bExpressionGetter = InlineGetterFlags.IsValidIndex(i) && InlineGetterFlags[i];
+		MIR::FValue* Arg = bExpressionGetter ? Instrs[0]->Arg : nullptr;
 
-void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TFunctionRef<void(FMaterialIRModule&)> Func)
-{
-	SetCustomOutputs(Name, Args, Frequency);
-	Func(*Module);
+		// Declare the custom output descriptor onto the module.
+		Module->AddCustomOutput({ Instrs[0]->Name, Args[i]->Type, Frequency, Arg });
+	}
 }
 
 static void InvalidVectorConstructionError(FEmitter& Em, int32 DesiredVectorDimensions, FValueRef A, FValueRef B, FValueRef C = {}, FValueRef D = {})

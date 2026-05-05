@@ -632,6 +632,7 @@ public:
 	// you cast each output argument to the desired type before calling this function.
 	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency);
 	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TFunctionRef<void(FMaterialIRModule&)> Func);
+	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> InlineGetterFlags);
 	
 	// Emits a 2D column vector from X and Y scalars.
 	UE_API FValueRef Vector2(FValueRef X, FValueRef Y);

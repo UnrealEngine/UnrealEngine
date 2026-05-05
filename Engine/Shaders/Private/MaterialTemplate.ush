@@ -3589,9 +3589,9 @@ SHADER_DISABLE_WARNINGS
 
 %{uniform_material_expressions}
 
-%{custom_outputs}
-
 %{custom_functions}
+
+%{custom_outputs}
 
 SHADER_POP_WARNINGS_STATE
 

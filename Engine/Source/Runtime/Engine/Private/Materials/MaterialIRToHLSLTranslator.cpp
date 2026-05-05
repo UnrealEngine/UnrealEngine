@@ -333,6 +333,10 @@ struct FEntryPointCodeGen
 	// Used to increase generated HLSL readability, so that we add a newline before the first instruction that follows a SetMateiralOutput.
 	bool bLastInstructionWasSetMaterialOutput{};
 
+	// When non-null, LowerBlock skips any instruction not present in this set.
+	// Used by GenerateGetterBody to emit only the subgraph reachable from a specific output value.
+	TSet<MIR::FValue const*> const* ReachableFilter = nullptr;
+
 	FEntryPointCodeGen(const FMaterialIRModule* Module, TArray<const UMaterialAggregate*>& MaterialAggregateRequiringDeclaration)
 	: Module { Module }
 	, Printer{ MaterialAggregateRequiringDeclaration, 1 }
@@ -353,11 +357,67 @@ struct FEntryPointCodeGen
 		return { MoveTemp(OutputNormalAttributeCode), MoveTemp(Printer.Buffer) };
 	}
 
+	// Generates an expression getter function body.
+	// Emits locals for the subgraph rooted at Arg, then a return statement. 
+	// Must be called on a fresh FEntryPointCodeGen instance.
+	// After the call, Printer.Buffer holds the body content ready to embed in a function.
+	void GenerateGetterBody(MIR::FValue const* Arg, MIR::EStage Stage)
+	{
+		// Backward DFS from Arg to collect all values it transitively depends on.
+		TSet<MIR::FValue const*> Reachable;
+		TArray<MIR::FValue const*> WorkList;
+		WorkList.Add(Arg);
+		while (WorkList.Num() > 0)
+		{
+			MIR::FValue const* Value = WorkList.Pop();
+			if (Reachable.Contains(Value))
+			{
+				continue; 
+			}
+			Reachable.Add(Value);
+			for (MIR::FValue const* Use : Value->GetUsesForStage(Stage))
+			{
+				if (Use) 
+				{
+					WorkList.Add(Use); 
+				}
+			}
+		}
+
+		// Configure this instance to emit only the reachable subgraph.
+		// Note: CurrentEntryPointIndex is used as an EStage here. This relies on the convention
+		// that stage entry points are added in stage-enum order (Stage_Vertex=0, Stage_Pixel=1,
+		// Stage_Compute=2), so the enum value equals the FMaterialIRModule::EntryPoints array index.
+		ReachableFilter = &Reachable;
+		CurrentEntryPointIndex = Stage;
+		CurrentStage = Stage;
+		InstrToLocalIndex.Empty();
+
+		// Emit local variable declarations for the subgraph.
+		const FMaterialIRModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(Stage);
+		LowerBlock(EntryPoint.RootBlock);
+		ReachableFilter = nullptr;
+
+		// Emit the return statement.
+		Printer << TEXTVIEW("return ") << LowerValue(Arg) << EndOfStatement;
+	}
+
 	ENoOp LowerBlock(const MIR::FBlock& Block)
 	{
 		int32 OldNumLocals = NumLocals;
+		ON_SCOPE_EXIT
+		{
+			NumLocals = OldNumLocals;
+		};
+
 		for (MIR::FInstruction* Instr = Block.Instructions; Instr; Instr = Instr->GetNext(CurrentEntryPointIndex))
 		{
+			// When generating an inline getter subgraph, skip any instruction not in the reachable set.
+			if (ReachableFilter && !ReachableFilter->Contains(Instr))
+			{
+				continue;
+			}
+
 			// @massimo.tristano This works but it isn't ideal. We should instead omit linking instruction
 			// in the Step_LinkInstructions (skip them) that do not satisfy this condition. Only instructions that truly need
 			// evaluation in the various stages should be linked so that here we never skip any.
@@ -426,8 +486,6 @@ struct FEntryPointCodeGen
 				bLastInstructionWasSetMaterialOutput = false;
 			}
 		}
-
-		NumLocals = OldNumLocals;
 
 		return NoOp;
 	}
@@ -2434,13 +2492,30 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FM
 				: TEXTVIEW("(inout FMaterialPixelParameters Parameters)");
 
 			// Print the non-LWC get function.
-			Printer << Output.Type << TEXTVIEW(" Get") << Output.Name << Signature << OpenBlock << TEXTVIEW("return ");
+			if (Output.ExpressionGetterArg)
+			{
+				// Expression getter: re-evaluate the subgraph rather than reading the cached Parameters field.
+				const MIR::EStage Stage = (Output.Frequency == MIR::EMaterialOutputFrequency::PerVertex) ? MIR::Stage_Vertex : MIR::Stage_Pixel;
 
-			Output.Type.IsDouble()
-				? Printer << TEXTVIEW("WSDemote(Parameters.") << Output.Name << TEXT(')')
-				: Printer << TEXTVIEW("Parameters.") << Output.Name;
+				Printer << Output.Type << TEXTVIEW(" Get") << Output.Name << Signature << OpenBlock;
+				Printer.Buffer.LeftChopInline(1); // GetterCG body has its own indentation; undo the tab OpenBlock added
 
-			Printer << EndOfStatement << CloseBlock << NewLine;
+				FEntryPointCodeGen GetterCG(Module, MaterialAggregatesRequiringDeclaration);
+				GetterCG.GenerateGetterBody(Output.ExpressionGetterArg, Stage);
+				Printer.Buffer.Append(GetterCG.Printer.Buffer);
+
+				Printer << CloseBlock << NewLine;
+			}
+			else
+			{
+				Printer << Output.Type << TEXTVIEW(" Get") << Output.Name << Signature << OpenBlock << TEXTVIEW("return ");
+
+				Output.Type.IsDouble()
+					? Printer << TEXTVIEW("WSDemote(Parameters.") << Output.Name << TEXT(')')
+					: Printer << TEXTVIEW("Parameters.") << Output.Name;
+
+				Printer << EndOfStatement << CloseBlock << NewLine;
+			}
 
 			// Print the LWC get function (only valid for primitive float/double types).
 			if (Output.Type.IsPrimitive())
@@ -2448,9 +2523,19 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FM
 				MIR::FType ReturnType = Output.Type.GetPrimitive().ToScalarKind(MIR::EScalarKind::Double);
 				Printer << ReturnType << TEXTVIEW(" Get") << Output.Name << TEXTVIEW("_LWC") << Signature << OpenBlock << TEXTVIEW("return ");
 
-				Output.Type.IsDouble()
-					? Printer << TEXTVIEW("Parameters.") << Output.Name
-					: Printer << TEXTVIEW("WSPromote(Parameters.") << Output.Name << TEXT(')');
+				if (Output.ExpressionGetterArg)
+				{
+					// Delegate to the non-LWC expression getter to avoid duplicating subgraph emission.
+					Output.Type.IsDouble()
+						? Printer << TEXTVIEW("Get") << Output.Name << TEXTVIEW("(Parameters)")
+						: Printer << TEXTVIEW("WSPromote(Get") << Output.Name << TEXTVIEW("(Parameters))");
+				}
+				else
+				{
+					Output.Type.IsDouble()
+						? Printer << TEXTVIEW("Parameters.") << Output.Name
+						: Printer << TEXTVIEW("WSPromote(Parameters.") << Output.Name << TEXT(')');
+				}
 
 				Printer << EndOfStatement << CloseBlock << NewLine;
 			}
