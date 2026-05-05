@@ -17,10 +17,14 @@ public:
 	virtual void Transform(ULevel* InLevel) override;
 
 protected:
+	/** Whether the actor can be processed by the transformer. */
+	virtual bool IsActorTransformable(AActor* InActor) const { return true; }
+	/** Whether the component can be processed by the transformer. */
+	virtual bool IsComponentTransformable(UActorComponent* InComponent) const { return true; }
+
 	virtual bool CanIgnoreComponent(const UActorComponent* InComponent) const override;
-private:
-	bool CanAutoInstanceActor(AActor* InActor) const;
-	bool CanRemoveActor(AActor* InActor) const;
+	virtual bool CanAutoInstanceActor(AActor* InActor) const;
+	virtual bool CanRemoveActor(AActor* InActor) const;
 #endif
 
 #if WITH_EDITORONLY_DATA
