@@ -8,9 +8,13 @@
 #include "Iris/Core/NetObjectReference.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
+#include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"
+#include "Iris/ReplicationSystem/NameTokenStore.h"
+#include "Iris/ReplicationSystem/NetTokenStore.h"
 #include "Iris/ReplicationSystem/ReplicationOperations.h"
 #include "Net/Core/Trace/NetTrace.h"
+#include "UObject/NameTypes.h"
 
 // NOTE: This file should not be included in a header
 
@@ -35,7 +39,22 @@ protected:
 	IRISCORE_API static void CloneQuantizedState(FNetSerializationContext& Context, uint8* RESTRICT DstInternalBuffer, const uint8* RESTRICT SrcInternalBuffer, const FReplicationStateDescriptor* Descriptor);
 };
 
+struct FPolymorphicStructQuantizedData
+{
+	void* StructData = nullptr;
+	FName StructName;
+};
+
+struct FPolymorphicStructQuantizedItem
+{
+	void* StructData = nullptr;
+	FName StructName;
+};
+
 }
+
+template <> struct TIsPODType<UE::Net::Private::FPolymorphicStructQuantizedData> { enum { Value = true }; };
+template <> struct TIsPODType<UE::Net::Private::FPolymorphicStructQuantizedItem> { enum { Value = true }; };
 
 namespace UE::Net
 {
@@ -64,11 +83,7 @@ namespace UE::Net
 template <typename ExternalSourceType, typename ExternalSourceItemType, TSharedPtr<ExternalSourceItemType>&(*GetItem)(ExternalSourceType&)>
 struct TPolymorphicStructNetSerializerImpl : protected Private::FPolymorphicStructNetSerializerInternal
 {
-	struct FQuantizedData
-	{
-		void* StructData;
-		uint32 TypeIndex;
-	};
+	using FQuantizedData = Private::FPolymorphicStructQuantizedData;
 
 	// Traits
 	static constexpr bool bHasDynamicState = true;
@@ -137,12 +152,7 @@ private:
 template <typename ExternalSourceType, typename ExternalSourceArrayItemType, TArrayView<TSharedPtr<ExternalSourceArrayItemType>>(*GetArray)(ExternalSourceType& Source), void(*SetArrayNum)(ExternalSourceType& Source, SIZE_T Num)>
 struct TPolymorphicArrayStructNetSerializerImpl : protected Private::FPolymorphicStructNetSerializerInternal
 {
-	// Our quantized type
-	struct FQuantizedItem
-	{
-		void* StructData;
-		uint32 TypeIndex;
-	};
+	using FQuantizedItem = Private::FPolymorphicStructQuantizedItem;
 
 	struct FQuantizedArray
 	{
@@ -219,11 +229,15 @@ void TPolymorphicStructNetSerializerImpl<ExternalSourceType, ExternalSourceItemT
 	const QuantizedType& Value = *reinterpret_cast<const QuantizedType*>(Args.Source);
 	const ConfigType& Config = *static_cast<const ConfigType*>(Args.NetSerializerConfig);
 
-	const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Value.TypeIndex);
+	const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Value.StructName);
 	if (Writer.WriteBool(TypeInfo != nullptr))
 	{
 		CA_ASSUME(TypeInfo != nullptr);
-		Writer.WriteBits(Value.TypeIndex, FPolymorphicNetSerializerScriptStructCache::RegisteredTypeBits);
+		FNetTokenStore* TokenStore = Context.GetNetTokenStore();
+		FNameTokenStore* NameStore = TokenStore->GetDataStore<FNameTokenStore>();
+		const FNetToken NameToken = NameStore->GetOrCreateToken(Value.StructName);
+		TokenStore->WriteNetTokenWithKnownType<FNameTokenStore>(Context, NameToken);
+		FNetTokenStore::AppendExport(Context, NameToken);
 		UE::Net::FReplicationStateOperations::Serialize(Context, static_cast<const uint8*>(Value.StructData), TypeInfo->Descriptor);
 	}
 }
@@ -240,14 +254,17 @@ void TPolymorphicStructNetSerializerImpl<ExternalSourceType, ExternalSourceItemT
 	QuantizedType TempValue = {};
 	if (const bool bIsValidType = Reader.ReadBool())
 	{
-		const uint32 TypeIndex = Reader.ReadBits(FPolymorphicNetSerializerScriptStructCache::RegisteredTypeBits);
-		if (const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(TypeIndex))
+		FNetTokenStore* TokenStore = Context.GetNetTokenStore();
+		const FNetToken NameToken = TokenStore->ReadNetTokenWithKnownType<FNameTokenStore>(Context);
+		FNameTokenStore* NameStore = TokenStore->GetDataStore<FNameTokenStore>();
+		const FName StructName = NameStore->ResolveToken(NameToken, Context.GetRemoteNetTokenStoreState());
+		if (const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(StructName))
 		{
 			const FReplicationStateDescriptor* Descriptor = TypeInfo->Descriptor;
 
 			// Allocate storage and read struct data
 			TempValue.StructData = FPolymorphicStructNetSerializerInternal::Alloc(Context, Descriptor->InternalSize, Descriptor->InternalAlignment);
-			TempValue.TypeIndex = TypeIndex;
+			TempValue.StructName = StructName;
 
 			FMemory::Memzero(TempValue.StructData, Descriptor->InternalSize);
 			FReplicationStateOperations::Deserialize(Context, static_cast<uint8*>(TempValue.StructData), Descriptor);
@@ -271,9 +288,9 @@ void TPolymorphicStructNetSerializerImpl<ExternalSourceType, ExternalSourceItemT
 	const ConfigType& Config = *static_cast<const ConfigType*>(Args.NetSerializerConfig);
 
 	// If prev has the same type we can delta-compress
-	if (Writer.WriteBool(Value.TypeIndex == PrevValue.TypeIndex))
+	if (Writer.WriteBool(Value.StructName == PrevValue.StructName))
 	{
-		const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Value.TypeIndex);
+		const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Value.StructName);
 		if (TypeInfo != nullptr)
 		{
 			UE::Net::FReplicationStateOperations::SerializeDelta(Context, static_cast<const uint8*>(Value.StructData), static_cast<const uint8*>(PrevValue.StructData), TypeInfo->Descriptor);
@@ -281,11 +298,15 @@ void TPolymorphicStructNetSerializerImpl<ExternalSourceType, ExternalSourceItemT
 	}
 	else
 	{
-		const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Value.TypeIndex);
+		const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Value.StructName);
 		if (Writer.WriteBool(TypeInfo != nullptr))
 		{
 			CA_ASSUME(TypeInfo != nullptr);
-			Writer.WriteBits(Value.TypeIndex, FPolymorphicNetSerializerScriptStructCache::RegisteredTypeBits);
+			FNetTokenStore* TokenStore = Context.GetNetTokenStore();
+			FNameTokenStore* NameStore = TokenStore->GetDataStore<FNameTokenStore>();
+			const FNetToken NameToken = NameStore->GetOrCreateToken(Value.StructName);
+			TokenStore->WriteNetTokenWithKnownType<FNameTokenStore>(Context, NameToken);
+			FNetTokenStore::AppendExport(Context, NameToken);
 			UE::Net::FReplicationStateOperations::Serialize(Context, static_cast<const uint8*>(Value.StructData), TypeInfo->Descriptor);
 		}
 	}
@@ -306,14 +327,14 @@ void TPolymorphicStructNetSerializerImpl<ExternalSourceType, ExternalSourceItemT
 	// If prev has the same type we can delta-compress
 	if (const bool bIsSameType = Reader.ReadBool())
 	{
-		const uint32 TypeIndex = PrevValue.TypeIndex;
-		if (const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(TypeIndex))
+		const FName StructName = PrevValue.StructName;
+		if (const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(StructName))
 		{
 			const FReplicationStateDescriptor* Descriptor = TypeInfo->Descriptor;
 
 			// Allocate storage and read struct data
 			TempValue.StructData = FPolymorphicStructNetSerializerInternal::Alloc(Context, Descriptor->InternalSize, Descriptor->InternalAlignment);
-			TempValue.TypeIndex = TypeIndex;
+			TempValue.StructName = StructName;
 
 			FMemory::Memzero(TempValue.StructData, Descriptor->InternalSize);
 			FReplicationStateOperations::DeserializeDelta(Context, static_cast<uint8*>(TempValue.StructData), static_cast<uint8*>(PrevValue.StructData), Descriptor);
@@ -323,14 +344,17 @@ void TPolymorphicStructNetSerializerImpl<ExternalSourceType, ExternalSourceItemT
 	{
 		if (const bool bIsValidType = Reader.ReadBool())
 		{
-			const uint32 TypeIndex = Reader.ReadBits(FPolymorphicNetSerializerScriptStructCache::RegisteredTypeBits);
-			if (const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(TypeIndex))
+			FNetTokenStore* TokenStore = Context.GetNetTokenStore();
+			const FNetToken NameToken = TokenStore->ReadNetTokenWithKnownType<FNameTokenStore>(Context);
+			FNameTokenStore* NameStore = TokenStore->GetDataStore<FNameTokenStore>();
+			const FName StructName = NameStore->ResolveToken(NameToken, Context.GetRemoteNetTokenStoreState());
+			if (const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(StructName))
 			{
 				const FReplicationStateDescriptor* Descriptor = TypeInfo->Descriptor;
 
 				// Allocate storage and read struct data
 				TempValue.StructData = FPolymorphicStructNetSerializerInternal::Alloc(Context, Descriptor->InternalSize, Descriptor->InternalAlignment);
-				TempValue.TypeIndex = TypeIndex;
+				TempValue.StructName = StructName;
 
 				FMemory::Memzero(TempValue.StructData, Descriptor->InternalSize);
 				FReplicationStateOperations::Deserialize(Context, static_cast<uint8*>(TempValue.StructData), Descriptor);
@@ -357,16 +381,15 @@ void TPolymorphicStructNetSerializerImpl<ExternalSourceType, ExternalSourceItemT
 
 	const TSharedPtr<SourceItemType>& Item = GetItem(SourceValue);
 	const UScriptStruct* ScriptStruct = Item.IsValid() ? Item->GetScriptStruct() : nullptr;
-	const uint32 TypeIndex = Config.RegisteredTypes.GetTypeIndex(ScriptStruct);
+	const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(ScriptStruct);
 
 	// Quantize polymorphic data
 	QuantizedType TempValue = {};
-	if (TypeIndex != FPolymorphicNetSerializerScriptStructCache::InvalidTypeIndex)
+	if (TypeInfo != nullptr)
 	{
-		const FPolymorphicNetSerializerScriptStructCache::FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(TypeIndex);
 		const FReplicationStateDescriptor* Descriptor = TypeInfo->Descriptor;
 
-		TempValue.TypeIndex = TypeIndex;
+		TempValue.StructName = TypeInfo->StructName;
 		TempValue.StructData = FPolymorphicStructNetSerializerInternal::Alloc(Context, Descriptor->InternalSize, Descriptor->InternalAlignment);
 		FMemory::Memzero(TempValue.StructData, Descriptor->InternalSize);
 
@@ -392,7 +415,7 @@ void TPolymorphicStructNetSerializerImpl<ExternalSourceType, ExternalSourceItemT
 	const ConfigType& Config = *static_cast<const ConfigType*>(Args.NetSerializerConfig);
 
 	// Dequantize polymorphic data
-	if (const FPolymorphicNetSerializerScriptStructCache::FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(SourceValue.TypeIndex))
+	if (const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(SourceValue.StructName))
 	{
 		const FReplicationStateDescriptor* Descriptor = TypeInfo->Descriptor;
 		const UScriptStruct* ScriptStruct = TypeInfo->ScriptStruct;
@@ -423,13 +446,12 @@ bool TPolymorphicStructNetSerializerImpl<ExternalSourceType, ExternalSourceItemT
 		const QuantizedType& ValueA = *reinterpret_cast<const QuantizedType*>(Args.Source0);
 		const QuantizedType& ValueB = *reinterpret_cast<const QuantizedType*>(Args.Source1);
 
-		if (ValueA.TypeIndex != ValueB.TypeIndex)
+		if (ValueA.StructName != ValueB.StructName)
 		{
 			return false;
 		}
 
-		const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(ValueA.TypeIndex);
-		checkSlow(TypeInfo != nullptr);
+		const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(ValueA.StructName);
 		if (TypeInfo != nullptr && !UE::Net::FReplicationStateOperations::IsEqualQuantizedState(Context, static_cast<const uint8*>(ValueA.StructData), static_cast<const uint8*>(ValueB.StructData), TypeInfo->Descriptor))
 		{
 			return false;
@@ -455,14 +477,13 @@ bool TPolymorphicStructNetSerializerImpl<ExternalSourceType, ExternalSourceItemT
 
 	const TSharedPtr<SourceItemType>& Item = GetItem(SourceValue);
 	const UScriptStruct* ScriptStruct = Item.IsValid() ? Item->GetScriptStruct() : nullptr;
-	const uint32 TypeIndex = Config.RegisteredTypes.GetTypeIndex(ScriptStruct);
+	const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(ScriptStruct);
 
-	if (ScriptStruct != nullptr && (TypeIndex == FPolymorphicNetSerializerScriptStructCache::InvalidTypeIndex))
+	if (ScriptStruct != nullptr && TypeInfo == nullptr)
 	{
 		return false;
 	}
 
-	const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(TypeIndex);
 	if (TypeInfo != nullptr && !UE::Net::FReplicationStateOperations::Validate(Context, reinterpret_cast<const uint8*>(Item.Get()), TypeInfo->Descriptor))
 	{
 		return false;
@@ -479,8 +500,8 @@ void TPolymorphicStructNetSerializerImpl<ExternalSourceType, ExternalSourceItemT
 	const ConfigType& Config = *static_cast<const ConfigType*>(Args.NetSerializerConfig);
 
 	// Clone polymorphic data
-	const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(SourceValue.TypeIndex);
-	TargetValue.TypeIndex = SourceValue.TypeIndex;
+	const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(SourceValue.StructName);
+	TargetValue.StructName = SourceValue.StructName;
 
 	if (TypeInfo)
 	{
@@ -513,13 +534,12 @@ void TPolymorphicStructNetSerializerImpl<ExternalSourceType, ExternalSourceItemT
 	FNetReferenceCollector& Collector = *reinterpret_cast<UE::Net::FNetReferenceCollector*>(Args.Collector);
 
 	// No references nothing to do
-	if (Value.TypeIndex == FPolymorphicNetSerializerScriptStructCache::InvalidTypeIndex || !Config.RegisteredTypes.CanHaveNetReferences())
+	if (Value.StructName.IsNone() || !Config.RegisteredTypes.CanHaveNetReferences())
 	{
 		return;
 	}
 
-	const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Value.TypeIndex);
-	checkSlow(TypeInfo != nullptr);
+	const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Value.StructName);
 	const FReplicationStateDescriptor* Descriptor = TypeInfo ? TypeInfo->Descriptor.GetReference() : nullptr;
 	if (Descriptor != nullptr && EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::HasObjectReference))
 	{
@@ -530,19 +550,18 @@ void TPolymorphicStructNetSerializerImpl<ExternalSourceType, ExternalSourceItemT
 template <typename ExternalSourceType, typename ExternalSourceItemType, TSharedPtr<ExternalSourceItemType>&(*GetItem)(ExternalSourceType&)>
 void TPolymorphicStructNetSerializerImpl<ExternalSourceType, ExternalSourceItemType, GetItem>::InternalFreeItem(FNetSerializationContext& Context, const ConfigType& Config, QuantizedType& Value)
 {
-	const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Value.TypeIndex);
+	const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Value.StructName);
 	const FReplicationStateDescriptor* Descriptor = TypeInfo ? TypeInfo->Descriptor.GetReference() : nullptr;
 
 	if (Value.StructData != nullptr)
 	{
-		checkSlow(Descriptor != nullptr);
 		if (Descriptor && EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::HasDynamicState))
 		{
 			FReplicationStateOperations::FreeDynamicState(Context, static_cast<uint8*>(Value.StructData), Descriptor);
 		}
 		FPolymorphicStructNetSerializerInternal::Free(Context, Value.StructData);
 		Value.StructData = nullptr;
-		Value.TypeIndex = FPolymorphicNetSerializerScriptStructCache::InvalidTypeIndex;
+		Value.StructName = FName();
 	}
 }
 
@@ -561,11 +580,15 @@ void TPolymorphicArrayStructNetSerializerImpl<ExternalSourceType, ExternalSource
 		UE_NET_TRACE_SCOPE(Element, Writer, Context.GetTraceCollector(), ENetTraceVerbosity::VeryVerbose);
 
 		const FQuantizedItem& Item = SourceValue.Items[It];
-		const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Item.TypeIndex);
+		const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Item.StructName);
 		if (Writer.WriteBool(TypeInfo != nullptr))
-		{			
+		{
 			CA_ASSUME(TypeInfo != nullptr);
-			Writer.WriteBits(Item.TypeIndex, FPolymorphicNetSerializerScriptStructCache::RegisteredTypeBits);
+			FNetTokenStore* TokenStore = Context.GetNetTokenStore();
+			FNameTokenStore* NameStore = TokenStore->GetDataStore<FNameTokenStore>();
+			const FNetToken NameToken = NameStore->GetOrCreateToken(Item.StructName);
+			TokenStore->WriteNetTokenWithKnownType<FNameTokenStore>(Context, NameToken);
+			FNetTokenStore::AppendExport(Context, NameToken);
 			FReplicationStateOperations::Serialize(Context, static_cast<const uint8*>(Item.StructData), TypeInfo->Descriptor);
 		}
 	}
@@ -601,14 +624,17 @@ void TPolymorphicArrayStructNetSerializerImpl<ExternalSourceType, ExternalSource
 		FQuantizedItem& Item = TargetValue.Items[It];
 		if (Reader.ReadBool())
 		{
-			const uint32 TypeIndex = Reader.ReadBits(FPolymorphicNetSerializerScriptStructCache::RegisteredTypeBits);
-			if (const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(TypeIndex))
-			{				
+			FNetTokenStore* TokenStore = Context.GetNetTokenStore();
+			const FNetToken NameToken = TokenStore->ReadNetTokenWithKnownType<FNameTokenStore>(Context);
+			FNameTokenStore* NameStore = TokenStore->GetDataStore<FNameTokenStore>();
+			const FName StructName = NameStore->ResolveToken(NameToken, Context.GetRemoteNetTokenStoreState());
+			if (const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(StructName))
+			{
 				const FReplicationStateDescriptor* Descriptor = TypeInfo->Descriptor;
 
 				// Allocate storage and read struct data
 				Item.StructData = FPolymorphicStructNetSerializerInternal::Alloc(Context, Descriptor->InternalSize, Descriptor->InternalAlignment);
-				Item.TypeIndex = TypeIndex;
+				Item.StructName = StructName;
 
 				FMemory::Memzero(Item.StructData, Descriptor->InternalSize);
 				UE::Net::FReplicationStateOperations::Deserialize(Context, static_cast<uint8*>(Item.StructData), Descriptor);
@@ -663,11 +689,15 @@ void TPolymorphicArrayStructNetSerializerImpl<ExternalSourceType, ExternalSource
 		{
 			UE_NET_TRACE_SCOPE(Element, Writer, Context.GetTraceCollector(), ENetTraceVerbosity::VeryVerbose);
 			const FQuantizedItem& Item = Array.Items[ElementIt];
-			const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Item.TypeIndex);
+			const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Item.StructName);
 			if (Writer.WriteBool(TypeInfo != nullptr))
 			{
 				CA_ASSUME(TypeInfo != nullptr);
-				Writer.WriteBits(Item.TypeIndex, FPolymorphicNetSerializerScriptStructCache::RegisteredTypeBits);
+				FNetTokenStore* TokenStore = Context.GetNetTokenStore();
+				FNameTokenStore* NameStore = TokenStore->GetDataStore<FNameTokenStore>();
+				const FNetToken NameToken = NameStore->GetOrCreateToken(Item.StructName);
+				TokenStore->WriteNetTokenWithKnownType<FNameTokenStore>(Context, NameToken);
+				FNetTokenStore::AppendExport(Context, NameToken);
 				FReplicationStateOperations::Serialize(Context, static_cast<const uint8*>(Item.StructData), TypeInfo->Descriptor);
 			}
 		}
@@ -736,14 +766,17 @@ void TPolymorphicArrayStructNetSerializerImpl<ExternalSourceType, ExternalSource
 			FQuantizedItem& Item = Array.Items[ElementIt];
 			if (Reader.ReadBool())
 			{
-				const uint32 TypeIndex = Reader.ReadBits(FPolymorphicNetSerializerScriptStructCache::RegisteredTypeBits);
-				if (const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(TypeIndex))
+				FNetTokenStore* TokenStore = Context.GetNetTokenStore();
+				const FNetToken NameToken = TokenStore->ReadNetTokenWithKnownType<FNameTokenStore>(Context);
+				FNameTokenStore* NameStore = TokenStore->GetDataStore<FNameTokenStore>();
+				const FName StructName = NameStore->ResolveToken(NameToken, Context.GetRemoteNetTokenStoreState());
+				if (const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(StructName))
 				{
 					const FReplicationStateDescriptor* Descriptor = TypeInfo->Descriptor;
 
 					// Allocate storage and read struct data
 					Item.StructData = FPolymorphicStructNetSerializerInternal::Alloc(Context, Descriptor->InternalSize, Descriptor->InternalAlignment);
-					Item.TypeIndex = TypeIndex;
+					Item.StructName = StructName;
 
 					FMemory::Memzero(Item.StructData, Descriptor->InternalSize);
 					UE::Net::FReplicationStateOperations::Deserialize(Context, static_cast<uint8*>(Item.StructData), Descriptor);
@@ -795,14 +828,13 @@ void TPolymorphicArrayStructNetSerializerImpl<ExternalSourceType, ExternalSource
 		const SIZE_T ArrayIndex = &SourceItem - ItemArrayData;
 		const UScriptStruct* ScriptStruct = SourceItem.IsValid() ? SourceItem->GetScriptStruct() : nullptr;
 		FQuantizedItem& TargetItem = TargetValue.Items[ArrayIndex];
-		const uint32 TypeIndex = Config.RegisteredTypes.GetTypeIndex(ScriptStruct);
+		const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(ScriptStruct);
 
-		if (TypeIndex != FPolymorphicNetSerializerScriptStructCache::InvalidTypeIndex)
+		if (TypeInfo != nullptr)
 		{
-			const FPolymorphicNetSerializerScriptStructCache::FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(TypeIndex);
 			const FReplicationStateDescriptor* Descriptor = TypeInfo->Descriptor;
 
-			TargetItem.TypeIndex = TypeIndex;
+			TargetItem.StructName = TypeInfo->StructName;
 			TargetItem.StructData = FPolymorphicStructNetSerializerInternal::Alloc(Context, Descriptor->InternalSize, Descriptor->InternalAlignment);
 			FMemory::Memzero(TargetItem.StructData, Descriptor->InternalSize);
 
@@ -834,7 +866,7 @@ void TPolymorphicArrayStructNetSerializerImpl<ExternalSourceType, ExternalSource
 	{
 		const FQuantizedItem& Item = SourceValue.Items[It];
 
-		if (const FPolymorphicNetSerializerScriptStructCache::FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Item.TypeIndex))
+		if (const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Item.StructName))
 		{
 			const FReplicationStateDescriptor* Descriptor = TypeInfo->Descriptor;
 			const UScriptStruct* ScriptStruct = TypeInfo->ScriptStruct;
@@ -877,12 +909,12 @@ bool TPolymorphicArrayStructNetSerializerImpl<ExternalSourceType, ExternalSource
 			const FQuantizedItem& ItemA = ValueA.Items[It];
 			const FQuantizedItem& ItemB = ValueB.Items[It];
 
-			if (ItemA.TypeIndex != ItemB.TypeIndex)
+			if (ItemA.StructName != ItemB.StructName)
 			{
 				return false;
 			}
 
-			const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(ItemA.TypeIndex);
+			const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(ItemA.StructName);
 			if (TypeInfo && !UE::Net::FReplicationStateOperations::IsEqualQuantizedState(Context, static_cast<const uint8*>(ItemA.StructData), static_cast<const uint8*>(ItemB.StructData), TypeInfo->Descriptor))
 			{
 				return false;
@@ -916,14 +948,13 @@ bool TPolymorphicArrayStructNetSerializerImpl<ExternalSourceType, ExternalSource
 	for (const TSharedPtr<SourceArrayItemType>& Item : ItemArray)
 	{
 		const UScriptStruct* ScriptStruct = Item.IsValid() ? Item->GetScriptStruct() : nullptr;
-		const uint32 TypeIndex = Config.RegisteredTypes.GetTypeIndex(ScriptStruct);
+		const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(ScriptStruct);
 
-		if (ScriptStruct && (TypeIndex == FPolymorphicNetSerializerScriptStructCache::InvalidTypeIndex))
+		if (ScriptStruct && TypeInfo == nullptr)
 		{
 			return false;
 		}
 
-		const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(TypeIndex);
 		if (TypeInfo && !FReplicationStateOperations::Validate(Context, reinterpret_cast<const uint8*>(Item.Get()), TypeInfo->Descriptor))
 		{
 			return false;
@@ -949,11 +980,11 @@ void TPolymorphicArrayStructNetSerializerImpl<ExternalSourceType, ExternalSource
 	for (uint32 It = 0, EndIt = SourceValue.NumItems; It != EndIt; ++It)
 	{
 		const FQuantizedItem& Item = SourceValue.Items[It];
-		const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Item.TypeIndex);
+		const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Item.StructName);
 		const FReplicationStateDescriptor* Descriptor = TypeInfo ? TypeInfo->Descriptor.GetReference() : nullptr;
 
 		if (Descriptor && EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::HasObjectReference))
-		{			
+		{
 			FPolymorphicStructNetSerializerInternal::CollectReferences(Context, Collector, Args.ChangeMaskInfo, static_cast<const uint8*>(Item.StructData), Descriptor);
 		}
 	}
@@ -974,8 +1005,8 @@ void TPolymorphicArrayStructNetSerializerImpl<ExternalSourceType, ExternalSource
 		const FQuantizedItem& SourceItem = SourceValue.Items[It];
 		FQuantizedItem& TargetItem = TargetValue.Items[It];
 
-		const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(SourceItem.TypeIndex);
-		TargetItem.TypeIndex = SourceItem.TypeIndex;
+		const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(SourceItem.StructName);
+		TargetItem.StructName = SourceItem.StructName;
 
 		if (TypeInfo)
 		{
@@ -1027,18 +1058,18 @@ void TPolymorphicArrayStructNetSerializerImpl<ExternalSourceType, ExternalSource
 	{
 		FQuantizedItem& Item = Value.Items[It];
 
-		const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Item.TypeIndex);
+		const FTypeInfo* TypeInfo = Config.RegisteredTypes.GetTypeInfo(Item.StructName);
 		const FReplicationStateDescriptor* Descriptor = TypeInfo ? TypeInfo->Descriptor.GetReference() : nullptr;
 
 		if (Item.StructData)
 		{
-			checkSlow(Descriptor != nullptr);
 			if (Descriptor && EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::HasDynamicState))
 			{
 				FReplicationStateOperations::FreeDynamicState(Context, static_cast<uint8*>(Item.StructData), Descriptor);
 			}
 			FPolymorphicStructNetSerializerInternal::Free(Context, Value.Items[It].StructData);
 		}
+		Item.StructName = FName();
 	}
 	FPolymorphicStructNetSerializerInternal::Free(Context, Value.Items);
 
