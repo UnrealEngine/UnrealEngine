@@ -92,6 +92,26 @@ FString LexToString(EBulkDataFlags Flags)
 	return LexToString(Flags, Sb).ToString();
 }
 
+EIoChunkType GetIoChunkTypeFromFlags(EBulkDataFlags Flags)
+{
+	if (!FBulkData::HasFlags(Flags, BULKDATA_PayloadAtEndOfFile))
+	{
+		return EIoChunkType::ExportBundleData;
+	}
+
+	if (FBulkData::HasFlags(Flags, BULKDATA_OptionalPayload))
+	{
+		return EIoChunkType::OptionalBulkData;
+	}
+
+	if (FBulkData::HasFlags(Flags, BULKDATA_MemoryMappedPayload))
+	{
+		return EIoChunkType::MemoryMappedBulkData;
+	}
+
+	return EIoChunkType::BulkData;
+}
+
 const FIoFilenameHash FALLBACK_IO_FILENAME_HASH = INVALID_IO_FILENAME_HASH - 1;
 
 FIoFilenameHash MakeIoFilenameHash(const FPackagePath& PackagePath)

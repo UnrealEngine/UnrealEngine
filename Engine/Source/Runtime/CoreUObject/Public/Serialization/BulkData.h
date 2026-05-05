@@ -173,6 +173,9 @@ enum EBulkDataFlags : uint32
 COREUOBJECT_API FStringBuilderBase& LexToString(EBulkDataFlags Flags, FStringBuilderBase& Sb);
 COREUOBJECT_API FString LexToString(EBulkDataFlags Flags);
 
+/** Returns the IoChunk type that we expect to be produced from a given EBulkDataFlags */
+COREUOBJECT_API EIoChunkType GetIoChunkTypeFromFlags(EBulkDataFlags Flags);
+
 /**
  * Allows FArchive to serialize EBulkDataFlags, this will not be required once EBulkDataFlags is promoted
  * to be a enum class.
