@@ -46,6 +46,7 @@ namespace UE::Mutable::Private
 {
 	class NodeImageObject;
 	class NodeSkeletalMeshObjectConvert;
+	class NodeSkeletalMeshObjectSwitch;
 	class NodeSkeletalMeshConvert;
 	class NodeExternalSwitch;
 	extern TAutoConsoleVariable<bool> CVarAllowMulticompose;
@@ -947,6 +948,7 @@ namespace UE::Mutable::Private
     	void GenerateSkeletalMeshObject(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const Ptr<const NodeSkeletalMeshObject>&);
     	void GenerateSkeletalMeshObject_Convert(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectConvert*);
     	void GenerateSkeletalMeshObject_Parameter(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectParameter*);
+    	void GenerateSkeletalMeshObject_Switch(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectSwitch*);
 
 // TODO SKM
 //		void GenerateSkeletalMesh_ClipMeshWithMesh(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshClipMeshWithMesh*);

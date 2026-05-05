@@ -456,28 +456,6 @@ void FirstPass(UCustomizableObjectNodeComponentMesh& ComponentNode, FMutableGrap
 	
 	TArray<const UCustomizableObjectNodeMacroInstance*> LocalMacroContext = GenerationContext.MacroNodesStack;
 
-	const UCONodeSkeletalMeshMake* ConnectedMakeSkeletalMeshNode = ComponentNode.GetConnectedSkeletalMeshMakeNode(LocalMacroContext); // TODO SKMPIN Remove
-	if (!ConnectedMakeSkeletalMeshNode)
-	{
-		const FText Msg = FText::Format(LOCTEXT("NoSkeletalMeshPinConnected", "Missing connection to Skeletal Mesh Make node. [{0}]"), FText::FromString(GenerationContext.CustomizableObjectWithCycle->GetPathName()));
-		GenerationContext.Log(Msg, &ComponentNode, EMessageSeverity::Error);
-		return;
-	}
-	
-	// Fill the basic LOD Settings
-	uint8 NumLODs = ConnectedMakeSkeletalMeshNode->NumLODs;
-	check(NumLODs > 0);
-	
-	// NumLODsInRoot
-	int32 MaxRefMeshLODs = ComponentNode.ReferenceSkeletalMesh->GetLODNum();
-	if (MaxRefMeshLODs < NumLODs)
-	{
-		const FString Msg = FString::Printf(TEXT("The object has %d LODs but the reference mesh only %d. Resulting objects will have %d LODs."),
-			NumLODs, MaxRefMeshLODs, MaxRefMeshLODs);
-		GenerationContext.Log(FText::FromString(Msg), &ComponentNode, EMessageSeverity::Warning);
-		NumLODs = MaxRefMeshLODs;
-	}
-	
 	const FName ComponentName = ComponentNode.GetComponentName(&GenerationContext.MacroNodesStack);
 	UE::Mutable::Private::FComponentId ComponentId = GenerationContext.ComponentNames.Add(ComponentName);
 	
@@ -516,35 +494,6 @@ void FirstPass(UCustomizableObjectNodeComponentMesh& ComponentNode, FMutableGrap
 			// Add path hash to current bone
 			ComponentInfo.BoneNamesToPathHash.Add(Bone.Name, BonePathHash);
 		}
-	}
-
-	ComponentInfo.BonesToRemovePerLOD.SetNum(NumLODs);
-
-	TMap<FName, bool> BonesToRemove;
-	
-	const TArray<FLODReductionSettings>& LODReductionSettings = ConnectedMakeSkeletalMeshNode->LODReductionSettings;
-	const int32 ComponentSettingsLODCount = LODReductionSettings.Num();
-	for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
-	{
-		if (LODIndex < ComponentSettingsLODCount)
-		{
-			const FLODReductionSettings& LODReductionSetting = LODReductionSettings[LODIndex];
-
-			for (const FBoneToRemove& Bone : LODReductionSetting.BonesToRemove)
-			{
-				if (bool* bOnlyRemoveChildren = BonesToRemove.Find(Bone.BoneName))
-				{
-					// Removed by a previous LOD
-					*bOnlyRemoveChildren = (*bOnlyRemoveChildren) && Bone.bOnlyRemoveChildren;
-				}
-				else
-				{
-					BonesToRemove.Add(Bone.BoneName, Bone.bOnlyRemoveChildren);
-				}
-			}
-		}
-		
-		ComponentInfo.BonesToRemovePerLOD[LODIndex] = BonesToRemove;
 	}
 
 	GenerationContext.CompilationContext->ComponentInfos.Add(ComponentInfo);

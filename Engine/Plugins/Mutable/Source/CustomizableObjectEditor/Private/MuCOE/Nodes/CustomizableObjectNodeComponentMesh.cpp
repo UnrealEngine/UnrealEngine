@@ -106,16 +106,7 @@ void UCustomizableObjectNodeComponentMesh::BackwardsCompatibleFixup(int32 Custom
 		{
 			MakeMeshNode = Cast<UCONodeSkeletalMeshMake>(FCustomizableObjectSchemaAction_NewNode::CreateNode(Graph, nullptr, DefaultSpawnPosition, Cast<UEdGraphNode>(NewObject<UCONodeSkeletalMeshMake>())));
 			MakeMeshNode->LODSettings = LODSettings_DEPRECATED;
-			MakeMeshNode->LODReductionSettings = LODReductionSettings_DEPRECATED;
 			MakeMeshNode->NumLODs = NumLODs_DEPRECATED;
-				
-			// It is possible for the LODReductionSettings_DEPRECATED array to be empty if the NumLODs_DEPRECATED was left at the default value of 1.
-			// In that case, due to a bug, the LODReductionSettings_DEPRECATED would be left empty until the NumLODs_DEPRECATED was changed by the user
-			if (MakeMeshNode->LODReductionSettings.Num() != MakeMeshNode->NumLODs)
-			{
-				MakeMeshNode->LODReductionSettings.SetNum(MakeMeshNode->NumLODs);
-			}
-			
 			MakeMeshNode->PassthroughSkeletalMeshPin.Get()->MakeLinkTo(SkeletalMeshPin.Get(), false);
 		}
 		
@@ -225,25 +216,6 @@ bool UCustomizableObjectNodeComponentMesh::IsSingleOutputNode() const
 {
 	// todo UE-225446 : By limiting the number of connections this node can have we avoid a check failure. However, this method should be
 	// removed in the future and the inherent issue with 1:n output connections should be fixed in its place
-	return true;
-}
-
-
-bool UCustomizableObjectNodeComponentMesh::CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin,
-	bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const
-{
-	if (!Super::CanConnect(InOwnedInputPin, InOutputPin, bOutIsOtherNodeBlocklisted, bOutArePinsCompatible))
-	{
-		return false;
-	}
-
-	if (InOwnedInputPin == SkeletalMeshPin.Get())
-	{
-		const UEdGraphNode* OutputPinOwningNode = InOutputPin->GetOwningNode();
-		bOutIsOtherNodeBlocklisted = !OutputPinOwningNode->IsA(UCONodeSkeletalMeshMake::StaticClass());		// prevent connections to any kind of node that it is not the make one
-		return !bOutIsOtherNodeBlocklisted;
-	}
-
 	return true;
 }
 

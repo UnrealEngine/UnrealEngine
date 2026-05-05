@@ -307,8 +307,6 @@ void BuildRemappedBonesArray(const FSkeletalMeshComponentInfo& InComponentInfo, 
 	// Build RemappedBones array
 	OutRemappedBones.Init(0, NumBones);
 
-	const bool bComponentInfoHasBonesToRemove = InComponentInfo.BonesToRemovePerLOD.IsValidIndex(InLODIndex) && !InComponentInfo.BonesToRemovePerLOD[InLODIndex].IsEmpty();
-
 	const TArray<FMeshBoneInfo>& RefBoneInfos = ReferenceSkeleton.GetRefBoneInfo();
 	const int32 NumLODInfos = InSkeletalMesh->GetLODNum();
 
@@ -331,19 +329,6 @@ void BuildRemappedBonesArray(const FSkeletalMeshComponentInfo& InComponentInfo, 
 		{
 			// Check if it has to be removed
 			bool bBoneRemoved = false;
-
-			if (bComponentInfoHasBonesToRemove)
-			{
-				// Remove if found in the BonesToRemove map (ComponentSettings -> LODReductionSettings in the CustomizableObjectNodeObject)
-				if (const bool* bOnlyRemoveChildren = InComponentInfo.BonesToRemovePerLOD[InLODIndex].Find(BoneInfo.Name))
-				{
-					// Mark bone as removed
-					RemovedBones[RequiredBoneIndex] = true;
-
-					// There's the option of only removing the children of this bone
-					bBoneRemoved = !(*bOnlyRemoveChildren);
-				}
-			}
 
 			// If the bone has not been remove yet, check if it's in the BonesToRemove of the SkeletalMesh.
 			for (int32 LODIndex = 0; !bBoneRemoved && LODIndex <= InLODIndex && LODIndex < NumLODInfos; ++LODIndex)

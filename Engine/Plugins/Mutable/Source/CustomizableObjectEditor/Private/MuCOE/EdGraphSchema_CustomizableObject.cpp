@@ -746,14 +746,27 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		// Developer only node switch node types
 		if (EditorSettings->bEnableDeveloperOptions)
 		{
-			const FName PinCategory = PC_SkeletalMesh;
-			
-			UCONodeSwitch* NodeSwitch = ContextMenuBuilder.CreateTemplateNode<UCONodeSwitch>();
-			NodeSwitch->PinType = PinCategory;
-			
-			const FText CategoryFriendlyName = GetPinCategoryFriendlyName(PinCategory);
-			
-			AddNewNodeActionFiltered(NodeSwitch, ContextMenuBuilder, CategoryFriendlyName, GeneralGrouping, Filter);
+			{	// SK Switch
+				const FName PinCategory = PC_SkeletalMesh;
+
+				UCONodeSwitch* NodeSwitch = ContextMenuBuilder.CreateTemplateNode<UCONodeSwitch>();
+				NodeSwitch->PinType = PinCategory;
+
+				const FText CategoryFriendlyName = GetPinCategoryFriendlyName(PinCategory);
+
+				AddNewNodeActionFiltered(NodeSwitch, ContextMenuBuilder, CategoryFriendlyName, GeneralGrouping, Filter);
+			}
+
+			{	// SK Passthrough Switch
+				const FName PinCategory = PC_SkeletalMesh_Passthrough;
+
+				UCONodeSwitch* NodeSwitch = ContextMenuBuilder.CreateTemplateNode<UCONodeSwitch>();
+				NodeSwitch->PinType = PinCategory;
+
+				const FText CategoryFriendlyName = GetPinCategoryFriendlyName(PinCategory);
+
+				AddNewNodeActionFiltered(NodeSwitch, ContextMenuBuilder, CategoryFriendlyName, GeneralGrouping, Filter);
+			}
 		}
 		
 		PinTypes.Append({  PC_Stack, PC_Modifier, PC_Projector, PC_GroupProjector, PC_PoseAsset, PC_Enum });

@@ -39,8 +39,6 @@ public:
 
 	//UCustomizableObjectNode interface
 	virtual bool IsSingleOutputNode() const override;
-	virtual bool CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted,
-		bool& bOutArePinsCompatible) const override;
 	
 	// Own interface
 	FEdGraphPinReference GetOverlayMaterialAssetPin() const;
@@ -69,10 +67,6 @@ public:
 	 * situations of stress where the generation of the Skeletal Mesh might take a few seconds to complete. */
 	UPROPERTY(EditAnywhere, Category = ComponentMesh)
 	TObjectPtr<USkeletalMesh> ReferenceSkeletalMesh;
-
-	/** LOD reduction settings to apply on top of the LOD settings of the Reference Skeletal Mesh. */
-	UPROPERTY()
-	TArray<FLODReductionSettings> LODReductionSettings_DEPRECATED;
 
 	UPROPERTY()
 	TSoftObjectPtr<UMaterialInterface> OverlayMaterial_DEPRECATED;

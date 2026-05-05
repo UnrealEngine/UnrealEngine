@@ -115,7 +115,6 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 		if (ComponentSettings_DEPRECATED.IsEmpty() && bIsBase && !ParentObject)
 		{
 			FComponentSettings ComponentSettingsTemplate;
-			ComponentSettingsTemplate.LODReductionSettings.SetNum(NumLODs_DEPRECATED);
 
 			if (UCustomizableObject* CurrentObject = Cast<UCustomizableObject>(GetOutermostObject()))
 			{
@@ -273,13 +272,6 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 				
 				NodeComponentMesh->SetComponentName(MeshComponent.Name);
 				NodeComponentMesh->NumLODs_DEPRECATED = NumLODs_DEPRECATED;
-				if (FComponentSettings* Result = ComponentSettings_DEPRECATED.FindByPredicate([&](const FComponentSettings& Settings)
-				{
-					return Settings.ComponentName == MeshComponent.Name;
-				}))
-				{
-					NodeComponentMesh->LODReductionSettings_DEPRECATED = Result->LODReductionSettings;
-				}
 
 				NodeComponentMesh->FixupReconstructPins(CreateRemapPinsByName(), NodeComponentMeshBaseAllocateDefaultPins);
 				
@@ -571,11 +563,6 @@ void UCustomizableObjectNodeObject::PostEditChangeProperty(FPropertyChangedEvent
 	if (PropertyThatChanged && PropertyThatChanged->GetName() == TEXT("NumLODs"))
 	{
 		NumLODs_DEPRECATED = FMath::Clamp(NumLODs_DEPRECATED, 1, 64);
-
-		for (int32 CompSetIndex = 0; CompSetIndex < ComponentSettings_DEPRECATED.Num(); ++CompSetIndex)
-		{
-			ComponentSettings_DEPRECATED[CompSetIndex].LODReductionSettings.SetNum(NumLODs_DEPRECATED);
-		}
 
 		ReconstructNode();
 	}

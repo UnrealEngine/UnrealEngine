@@ -5,7 +5,6 @@
 #include "GenerateMutableSource.h"
 #include "GenerateMutableSourceFloat.h"
 #include "GenerateMutableSourceMaterial.h"
-#include "GenerateMutableSourceFloat.h"
 #include "GenerateMutableSourceMesh.h"
 #include "GenerateMutableSourceSurface.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"

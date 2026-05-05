@@ -7,6 +7,7 @@
 #include "MuT/NodeSkeletalMeshConvert.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
 #include "MuT/NodeSkeletalMeshObjectParameter.h"
+#include "MuT/NodeSkeletalMeshObjectSwitch.h"
 
 
 namespace UE::Mutable::Private
@@ -43,6 +44,10 @@ namespace UE::Mutable::Private
 	    case Node::EType::SkeletalMeshObjectParameter:
     		GenerateSkeletalMeshObject_Parameter(Result, Options, static_cast<const NodeSkeletalMeshObjectParameter*>(Node.get()));
     		break;
+
+		case Node::EType::SkeletalMeshObjectSwitch:
+			GenerateSkeletalMeshObject_Switch(Result, Options, static_cast<const NodeSkeletalMeshObjectSwitch*>(Node.get()));
+			break;
 			
 	    default:
     		unimplemented();
@@ -129,5 +134,49 @@ namespace UE::Mutable::Private
 		}
 
 		Result.SkeletalMeshOp = op;
+	}
+
+	void CodeGenerator::GenerateSkeletalMeshObject_Switch(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshObjectSwitch* Node)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(NodeSkeletalmeshSwitch);
+
+		if (Node->Options.Num() == 0)
+		{
+			Result.SkeletalMeshOp = nullptr;
+			return;
+		}
+
+		Ptr<ASTOpSwitch> SwitchOp = new ASTOpSwitch();
+		SwitchOp->Type = EOpType::SK_SWITCH;
+
+		// Variable value
+		if (Node->Parameter)
+		{
+			FScalarGenerationResult ParamResult;
+			GenerateScalar(ParamResult, Options.GenericOptions, Node->Parameter.get());
+			SwitchOp->Variable = ParamResult.op;
+		}
+		else
+		{
+			// This argument is required
+			SwitchOp->Variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, Node->GetMessageContext());
+		}
+
+		// Options
+		for (int32 OptionIndex = 0; OptionIndex < Node->Options.Num(); ++OptionIndex)
+		{
+			Ptr<ASTOp> Branch = nullptr;
+
+			if (Node->Options[OptionIndex])
+			{
+				FSkeletalMeshObjectGenerationResult BaseResult;
+				GenerateSkeletalMeshObject(BaseResult, Options, Node->Options[OptionIndex]);
+				Branch = BaseResult.SkeletalMeshOp;
+			}
+
+			SwitchOp->Cases.Emplace(OptionIndex, SwitchOp, Branch);
+		}
+
+		Result.SkeletalMeshOp = SwitchOp;
 	}
 }

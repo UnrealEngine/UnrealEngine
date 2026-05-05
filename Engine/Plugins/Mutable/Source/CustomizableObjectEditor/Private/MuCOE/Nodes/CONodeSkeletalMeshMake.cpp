@@ -40,8 +40,6 @@ void UCONodeSkeletalMeshMake::AllocateDefaultPins(UCustomizableObjectNodeRemapPi
 	MeshNamePin = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"), LOCTEXT("Name", "Name"));
 	SkeletalMeshPin = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
 	
-	LODReductionSettings.SetNum(NumLODs);
-	
 	PassthroughSkeletalMeshPin = CustomCreatePin(EEdGraphPinDirection::EGPD_Output, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
 }
 
@@ -74,23 +72,6 @@ void UCONodeSkeletalMeshMake::SetPinEditableName(const UEdGraphPin& Pin, const F
 		
 		SkeletalMeshName = InValue.ToString();
 		PinEditableNameChangedDelegate.Broadcast(Pin, InValue);
-	}
-}
-
-
-void UCONodeSkeletalMeshMake::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-	
-	const FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
-	if (!PropertyThatChanged)
-	{
-		return;
-	}
-
-	if (PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED(UCONodeSkeletalMeshMake, NumLODs))
-	{
-		LODReductionSettings.SetNum(NumLODs);
 	}
 }
 

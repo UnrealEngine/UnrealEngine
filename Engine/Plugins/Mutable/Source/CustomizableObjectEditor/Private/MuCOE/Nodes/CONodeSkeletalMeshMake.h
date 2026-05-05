@@ -9,33 +9,6 @@
 
 class UCONodeMutableSkeletalMeshMake;
 
-USTRUCT()
-struct FBoneToRemove
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY(EditAnywhere, Category = SkeletalMesh)
-	FName BoneName;
-	
-	UPROPERTY(EditAnywhere, Category = SkeletalMesh)
-	bool bOnlyRemoveChildren = false;
-};
-
-
-USTRUCT()
-struct FLODReductionSettings
-{
-	GENERATED_USTRUCT_BODY()
-
-	/** Selects which bones will be removed from the final skeleton
-	* BoneName: Name of the bone that will be removed. Its children will be removed too.
-	* Remove Only Children: If true, only the children of the selected bone will be removed. The selected bone will remain.
-	*/
-	UPROPERTY(EditAnywhere, Category = SkeletalMesh, meta=(TitleProperty="BoneName"))	
-	TArray<FBoneToRemove> BonesToRemove;
-};
-
-
 UCLASS()
 class UCONodeSkeletalMeshMake : public UCustomizableObjectNode
 {
@@ -53,7 +26,6 @@ public:
 	virtual bool CanRenamePin(const UEdGraphPin& Pin) const override;
 	virtual FText GetPinEditableName(const UEdGraphPin& Pin) const override;
 	virtual void SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	
 	/**
@@ -70,9 +42,6 @@ public:
 	
 	UPROPERTY(EditAnywhere, Category = SkeletalMesh)
 	FMutableLODSettings LODSettings;
-	
-	UPROPERTY(EditAnywhere, EditFixedSize, Category=SkeletalMesh)
-	TArray<FLODReductionSettings> LODReductionSettings;
 	
 	/** Name to use by the generated skeletal mesh object. */
 	UPROPERTY()

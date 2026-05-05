@@ -461,9 +461,6 @@ struct FSkeletalMeshComponentInfo
 	// Hierarchy hash from parent-bone to root bone, used to check if additional skeletons are compatible with
 	// the RefSkeleton
 	TMap<FName, uint32> BoneNamesToPathHash;
-
-	// Bones to remove on each LOD, include bones on previous LODs. FName (BoneToRemove) - bool (bOnlyRemoveChildren)
-	TArray<TMap<FName, bool>> BonesToRemovePerLOD;
 	
 	UCustomizableObjectNodeComponentMesh* Node = nullptr;
 
