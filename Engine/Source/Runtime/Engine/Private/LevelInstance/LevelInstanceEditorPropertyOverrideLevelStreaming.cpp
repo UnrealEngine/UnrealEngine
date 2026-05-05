@@ -337,7 +337,13 @@ void ULevelStreamingLevelInstanceEditorPropertyOverride::Unload(ULevelStreamingL
 
 		check(LevelStreaming->EditorModule);
 		LevelStreaming->EditorModule->SetPropertyOverridePolicy(nullptr);
-		
+
+		// ObjectReferences holds hard refs to archetype actors for GC protection during
+		// the editing session. Release them now so the archetype world package can be fully GC'd
+		// by UnloadArchetypeWorld; without this the package persists and the next call to
+		// LoadArchetypeWorld would fire: check(!FindPackage(nullptr, *BasePackageName)).
+		LevelStreaming->ObjectReferences.Reset();
+
 		UnloadArchetypeWorld(LevelStreaming->ArchetypeWorld);
 		LevelStreaming->ArchetypeWorld = nullptr;
 				

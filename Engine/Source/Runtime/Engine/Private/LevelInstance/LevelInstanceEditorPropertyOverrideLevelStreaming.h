@@ -124,5 +124,10 @@ private:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Transient)
 	TObjectPtr<UWorld> ArchetypeWorld = nullptr;
+
+	// Central GC-protection store for all UObject hard refs serialized during the editing session.
+	// Populated by FWorldPartitionPropertyOverrideArchive and released in Unload().
+	UPROPERTY(Transient)
+	TSet<TObjectPtr<UObject>> ObjectReferences;
 #endif
 };

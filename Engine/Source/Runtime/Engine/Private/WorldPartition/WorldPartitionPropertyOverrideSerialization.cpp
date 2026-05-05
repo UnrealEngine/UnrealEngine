@@ -7,9 +7,10 @@
 #include "WorldPartition/WorldPartitionSettings.h"
 #include "WorldPartition/WorldPartitionPropertyOverride.h"
 
-FWorldPartitionPropertyOverrideArchive::FWorldPartitionPropertyOverrideArchive(FArchive& InArchive, FPropertyOverrideReferenceTable& InReferenceTable)
+FWorldPartitionPropertyOverrideArchive::FWorldPartitionPropertyOverrideArchive(FArchive& InArchive, FPropertyOverrideReferenceTable& InReferenceTable, TSet<TObjectPtr<UObject>>* InOutObjectReferences)
 	: FNameAsStringProxyArchive(InArchive)
 	, ReferenceTable(InReferenceTable)
+	, OutObjectReferences(InOutObjectReferences)
 {
 	check(InArchive.IsPersistent());
 	check(!InArchive.IsFilterEditorOnly());
@@ -36,21 +37,39 @@ bool FWorldPartitionPropertyOverrideArchive::ShouldSkipProperty(const FProperty*
 	return true;
 }
 
+static bool RemapInstancingPathInPlace(FSoftObjectPath& InOutPath, const FString& InSourcePrefix, const FString& InRemappedPrefix)
+{
+	const FString InPath = InOutPath.ToString();
+	if (!InPath.StartsWith(InSourcePrefix))
+	{
+		return false;
+	}
+	// The match is only valid if InPath ends where InSourcePrefix ends, or if immediately followed by the sub-object delimiter (:)
+	// i.e. don't match /Game/MyMap.MyMap with /Game/MyMap.MyMapAlt
+	const int32 PrefixLen = InSourcePrefix.Len();
+	if (InPath.Len() != PrefixLen && InPath[PrefixLen] != TEXT(':'))
+	{
+		return false;
+	}
+	InOutPath = InRemappedPrefix + InPath.RightChop(PrefixLen);
+	return true;
+}
+
 FSoftObjectPath FWorldPartitionPropertyOverrideArchive::ReadSoftObjectPath()
 {
+	FSoftObjectPath Result;
 	if (ReferenceTable.bIsValid)
 	{
 		int32 Index = INDEX_NONE;
 		*this << Index;
 		if (ReferenceTable.SoftObjectPathTable.IsValidIndex(Index))
 		{
-			return ReferenceTable.SoftObjectPathTable[Index];
+			Result = ReferenceTable.SoftObjectPathTable[Index];
 		}
 		else
 		{
 			// Only invalid Index we can expect is INDEX_NONE if the serialized SoftObjectPath was null
 			ensureMsgf(Index == INDEX_NONE, TEXT("Invalid Index (%d) was read from the SoftObjectPathTable"), Index);
-			return FSoftObjectPath();
 		}
 	}
 	else
@@ -58,8 +77,16 @@ FSoftObjectPath FWorldPartitionPropertyOverrideArchive::ReadSoftObjectPath()
 		// load the path name to the object
 		FString LoadedString;
 		InnerArchive << LoadedString;
-		return FSoftObjectPath(LoadedString);
+		Result = FSoftObjectPath(LoadedString);
 	}
+
+	// Remap paths when a context is set.
+	if (!InstancingOriginalWorldPath.IsEmpty() && !Result.IsNull())
+	{
+		RemapInstancingPathInPlace(Result, InstancingOriginalWorldPath, InstancingRemappedWorldPath);
+	}
+
+	return Result;
 }
 
 void FWorldPartitionPropertyOverrideArchive::WriteSoftObjectPath(FSoftObjectPath SoftObjectPath)
@@ -68,6 +95,11 @@ void FWorldPartitionPropertyOverrideArchive::WriteSoftObjectPath(FSoftObjectPath
 	int32 Index = INDEX_NONE;
 	if (SoftObjectPath.IsValid())
 	{
+		// Remap paths when a context is set.
+		if (!InstancingOriginalWorldPath.IsEmpty())
+		{
+			RemapInstancingPathInPlace(SoftObjectPath, InstancingOriginalWorldPath, InstancingRemappedWorldPath);
+		}
 		Index = ReferenceTable.SoftObjectPathTable.AddUnique(SoftObjectPath);
 	}
 	*this << Index;
@@ -94,7 +126,10 @@ FArchive& FWorldPartitionPropertyOverrideArchive::operator<<(UObject*& Obj)
 	}
 	else
 	{
-		ReferenceTable.ObjectReferences.Add(Obj);
+		if (OutObjectReferences)
+		{
+			OutObjectReferences->Add(Obj);
+		}
 		WriteSoftObjectPath(FSoftObjectPath(Obj));
 	}
 
