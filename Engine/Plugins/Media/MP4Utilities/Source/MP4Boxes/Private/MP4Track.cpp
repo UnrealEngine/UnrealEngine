@@ -493,6 +493,41 @@ namespace MP4Boxes
 		{
 			EndIt = CreateIteratorAtLastFrame();
 			bFound = false;
+			// It is possible for the sample's display interval to fall into a non-existing
+			// time range due to composition time offsets shifting a sample forward in time
+			// (a predicted sample) without there being samples that will fall into the gap
+			// (which would typically be bi-directionally predicted samples; either due to an encoder
+			// not emitting these samples or a problem with the muxer).
+			// If this happens it is best to track the last display interval ending on or before the
+			// mapped timeline end and fall back to using that in this case.
+			int64 LargestActiveSamplePTS = TNumericLimits<int64>::Min();
+			TSharedPtr<FIterator, ESPMode::ThreadSafe> LargestActiveSamplePTSIt;
+			auto AdjustLastSample = [&]() -> void
+			{
+				Convs.LastSample.EndPTS = pts1;
+				Convs.LastSample.SampleNumber = EndIt->GetSampleNumber();
+				// If it is a sync or rap sample then this is also the last sample we need to look at
+				// as no later sample (in decode order) may be needed to decode this one.
+				if (EndIt->IsSyncOrRAPSample() || EndIt->IsLast())
+				{
+					Convs.LastSample.LastSampleNumber = EndIt->GetSampleNumber();
+				}
+				else
+				{
+					// We need decode frames up to this PTS, meaning that everything that comes
+					// earlier in decode order we need to decode as well.
+					Convs.LastSample.LastSampleNumber = EndIt->GetSampleNumber();
+					while(EndIt->Next())
+					{
+						int64 NextS = EndIt->GetDTS().GetNumerator();
+						if (NextS > pts1)
+						{
+							break;
+						}
+						Convs.LastSample.LastSampleNumber = EndIt->GetSampleNumber();
+					}
+				}
+			};
 			while(!bFound)
 			{
 				int64 s = EndIt->GetPTS().GetNumerator();
@@ -501,37 +536,43 @@ namespace MP4Boxes
 				{
 					// This sample contains the end of the mapped duration.
 					Convs.LastSample.SamplePTS = s;
-					Convs.LastSample.EndPTS = pts1;
-					Convs.LastSample.SampleNumber = EndIt->GetSampleNumber();
-					// If it is a sync or rap sample then this is also the last sample we need to look at
-					// as no later sample (in decode order) may be needed to decode this one.
-					if (EndIt->IsSyncOrRAPSample() || EndIt->IsLast())
-					{
-						Convs.LastSample.LastSampleNumber = EndIt->GetSampleNumber();
-					}
-					else
-					{
-						// We need decode frames up to this PTS, meaning that everything that comes
-						// earlier in decode order we need to decode as well.
-						Convs.LastSample.LastSampleNumber = EndIt->GetSampleNumber();
-						while(EndIt->Next())
-						{
-							int64 NextS = EndIt->GetDTS().GetNumerator();
-							if (NextS > pts1)
-							{
-								break;
-							}
-							Convs.LastSample.LastSampleNumber = EndIt->GetSampleNumber();
-						}
-					}
+					AdjustLastSample();
 					bFound = true;
 				}
-				else if (!EndIt->Prev())
+				else
 				{
-					break;
+					// Remember which sample's display interval is closest to the mapped duration.
+					if (e <= pts1 && s > LargestActiveSamplePTS)
+					{
+						LargestActiveSamplePTS = s;
+						LargestActiveSamplePTSIt = EndIt->Clone();
+					}
+					// If we have a fallback position and are now on a sync sample then we can
+					// leave the loop. Nothing earlier can be a better match.
+					if (LargestActiveSamplePTSIt.IsValid() && EndIt->IsSyncOrRAPSample())
+					{
+						break;
+					}
+					if (!EndIt->Prev())
+					{
+						break;
+					}
 				}
 			}
-			check(bFound);
+
+			if (!bFound && LargestActiveSamplePTSIt.IsValid())
+			{
+				EndIt = MoveTemp(LargestActiveSamplePTSIt);
+				UE_LOGF(LogMP4Boxes, Verbose, "Mapped duration in track #%u (%lld) falls in a PTS gap; truncating at last visible sample (PTS=%lld).", Convs.TrackID, (long long int)pts1, (long long int)LargestActiveSamplePTS);
+				Convs.LastSample.SamplePTS = LargestActiveSamplePTS;
+				AdjustLastSample();
+				bFound = true;
+			}
+			if (!bFound)
+			{
+				LastErrorMessage = FString::Printf(TEXT("Could not locate the last media sample mapped to the timeline."));
+				return false;
+			}
 		}
 		return true;
 	}
