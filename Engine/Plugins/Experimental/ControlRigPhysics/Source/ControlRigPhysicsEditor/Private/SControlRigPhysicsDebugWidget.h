@@ -21,7 +21,7 @@ public:
 	void Construct(const FArguments& InArgs);
 
 private:
-	FReply OnResetAllClicked();
+	FReply OnClearOverridesClicked();
 
 	// Binding lifetime matches the widget. Kept as members so OnChangedDelegate bindings stay alive.
 	// The binding types are namespaced (ControlRigPhysicsEditor::) to avoid duplicate-symbol clashes
