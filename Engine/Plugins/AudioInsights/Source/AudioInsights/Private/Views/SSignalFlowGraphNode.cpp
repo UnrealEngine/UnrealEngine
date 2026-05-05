@@ -229,7 +229,7 @@ namespace UE::Audio::Insights
 		{
 			const int32 MaxNumParamRows = FMath::Max(NumParamsVisible, NumOutputPinsShowing);
 
-			const FVector2D ClampedSize = { FMath::Min(Size.X, NodeMaxWidth), FMath::Min(Size.Y, GetNodeMaxHeight(MaxNumParamRows, ShowNodeDetails.Get())) };
+			const FVector2D ClampedSize = { FMath::Min(Size.X, NodeMaxWidth), FMath::Min(Size.Y, GetNodeMaxHeight(MaxNumParamRows, ShowNodeDetails.Get(), ZoomScaleFactor.Get())) };
 			return ClampedSize;
 		}
 		else
@@ -239,7 +239,7 @@ namespace UE::Audio::Insights
 
 			// Make sure Max width/height calculations account for the bottom output pin row
 			const float ScaledMaxWidth = FMath::Max(NodeMaxWidth, PinSectionWidth);
-			const float TotalMaxHeight = GetNodeMaxHeight(NumParamsVisible, ShowNodeDetails.Get()) + OutputPinSectionHeight;
+			const float TotalMaxHeight = GetNodeMaxHeight(NumParamsVisible, ShowNodeDetails.Get(), ZoomScaleFactor.Get()) + OutputPinSectionHeight;
 
 			const FVector2D ClampedSize = { FMath::Min(Size.X, ScaledMaxWidth), FMath::Min(Size.Y, TotalMaxHeight) };
 			return ClampedSize;
@@ -255,12 +255,14 @@ namespace UE::Audio::Insights
 		if (GraphOrientation.IsBound() && GraphOrientation.Get() == EOrientation::Orient_Horizontal)
 		{
 			// Input pos = left center of node
-			return FVector2D{ CachedPositionInGraph.X + SelectedNodeBorderThickness, CachedPositionInGraph.Y + (Size.Y * 0.5f) } * ZoomScaleFactor.Get();
+			return (FVector2D{ CachedPositionInGraph.X, CachedPositionInGraph.Y + (Size.Y * 0.5f) } * ZoomScaleFactor.Get())
+				+ FVector2D{ SelectedNodeBorderThickness, 0.0f };
 		}
 		else
 		{
 			// Input pos = top center of node
-			return FVector2D{ CachedPositionInGraph.X + (Size.X * 0.5f), CachedPositionInGraph.Y + SelectedNodeBorderThickness } * ZoomScaleFactor.Get();
+			return (FVector2D{ CachedPositionInGraph.X + (Size.X * 0.5f), CachedPositionInGraph.Y } * ZoomScaleFactor.Get())
+				+ FVector2D{ 0.0f, SelectedNodeBorderThickness };
 		}
 	}
 	
@@ -273,12 +275,14 @@ namespace UE::Audio::Insights
 		if (GraphOrientation.IsBound() && GraphOrientation.Get() == EOrientation::Orient_Horizontal)
 		{
 			// Out pos = right center of node
-			return FVector2D{ CachedPositionInGraph.X + Size.X - SelectedNodeBorderThickness, CachedPositionInGraph.Y + (Size.Y / 2.0f) } * ZoomScaleFactor.Get();
+			return (FVector2D{ CachedPositionInGraph.X + Size.X, CachedPositionInGraph.Y + (Size.Y / 2.0f) } * ZoomScaleFactor.Get())
+				- FVector2D{ SelectedNodeBorderThickness, 0.0f };
 		}
 		else
 		{
 			// Output pos = bottom center of node
-			return FVector2D{ CachedPositionInGraph.X + (Size.X / 2.0f), CachedPositionInGraph.Y + Size.Y - SelectedNodeBorderThickness } * ZoomScaleFactor.Get();
+			return (FVector2D{ CachedPositionInGraph.X + (Size.X / 2.0f), CachedPositionInGraph.Y + Size.Y } * ZoomScaleFactor.Get())
+				- FVector2D{ 0.0f, SelectedNodeBorderThickness };
 		}
 	}
 
@@ -310,11 +314,11 @@ namespace UE::Audio::Insights
 			XPosInGraph = OutputPos.X;
 
 			const float NodeLabelHeight = NodeLabelHorizontalBox->GetDesiredSize().Y + NodeBorderPadding;
-			const float YOffsetToLabelArea = CachedPositionInGraph.Y + BorderThicknessYOffset + NodeLabelHeight;
+			const float YOffsetToLabelAreaInGraph = CachedPositionInGraph.Y + NodeLabelHeight;
 			const float YOffsetInLabelList = ((SendLabelWidgetSize.Y + NodeDetailVerticalPadding) * LabelIndex) + NodeDetailVerticalPadding;
 			const float HalfLabelHeight = (SendLabelWidgetSize.Y * 0.5f);
 
-			YPosInGraph = (YOffsetToLabelArea + YOffsetInLabelList + HalfLabelHeight) * ZoomScaleFactor.Get();
+			YPosInGraph = ((YOffsetToLabelAreaInGraph + YOffsetInLabelList + HalfLabelHeight) * ZoomScaleFactor.Get()) + BorderThicknessYOffset;
 		}
 		else
 		{
