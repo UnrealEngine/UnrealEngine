@@ -3196,10 +3196,13 @@ void FLandscapeComponentSceneProxy::GetDynamicRayTracingInstances(FRayTracingIns
 
 						check(SectionRayTracingState.Geometry.IsValid() || bNeedsRayTracingGeometryUpdate);
 
+						TArray<FMeshBatch>& CollectorMeshBatches = Collector.AllocateMeshBatchArray();
+						CollectorMeshBatches.Add(MeshBatch);
+
 						FRayTracingInstance RayTracingInstance;
 						RayTracingInstance.Geometry = &SectionRayTracingState.Geometry;
 						RayTracingInstance.InstanceTransforms.Add(GetLocalToWorld());
-						RayTracingInstance.Materials.Add(MeshBatch);
+						RayTracingInstance.MaterialsView = CollectorMeshBatches;
 
 						bool bIsEvicted = SectionRayTracingState.Geometry.IsEvicted();
 						if ((bNeedsRayTracingGeometryUpdate || bIsEvicted) && VertexFactory->GetType()->SupportsRayTracingDynamicGeometry())
@@ -3220,24 +3223,22 @@ void FLandscapeComponentSceneProxy::GetDynamicRayTracingInstances(FRayTracingIns
 							}
 
 							const bool bAlphaMasked = Material.IsMasked() && (CVarRayTracingLandscapeVertexMask.GetValueOnRenderThread() != 0);
-							Collector.AddRayTracingGeometryUpdate(
-								ViewIndex, 
-								FRayTracingDynamicGeometryUpdateParams
-								{
-									RayTracingInstance.Materials,
-									false,
-									(uint32)FMath::Square(RayTracingSectionLODVertCount),
-									FMath::Square(RayTracingSectionLODVertCount) * (uint32)sizeof(FVector3f),
-									(uint32)FMath::Square(RayTracingSectionLODVertCount - 1) * 2,
-									&SectionRayTracingState.Geometry,
-									&SectionRayTracingState.RayTracingDynamicVertexBuffer,
-									true,
-									0,
-									FMatrix44f::Identity,
-									bAlphaMasked,
-									SharedBuffers->ZeroOffsetIndexBuffers[CurrentLODIndex]->IndexBufferRHI
-								}
-							);
+
+							FRayTracingDynamicGeometryUpdateParams UpdateParams;
+							UpdateParams.MeshBatchesView = CollectorMeshBatches;
+							UpdateParams.bUsingIndirectDraw = false;
+							UpdateParams.NumVertices = (uint32)FMath::Square(RayTracingSectionLODVertCount);
+							UpdateParams.VertexBufferSize = FMath::Square(RayTracingSectionLODVertCount) * (uint32)sizeof(FVector3f);
+							UpdateParams.NumTriangles = (uint32)FMath::Square(RayTracingSectionLODVertCount - 1) * 2;
+							UpdateParams.Geometry = &SectionRayTracingState.Geometry;
+							UpdateParams.Buffer = &SectionRayTracingState.RayTracingDynamicVertexBuffer;
+							UpdateParams.bApplyWorldPositionOffset = true;
+							UpdateParams.InstanceId = 0;
+							UpdateParams.WorldToInstance = FMatrix44f::Identity;
+							UpdateParams.bAlphaMasked = bAlphaMasked;
+							UpdateParams.IndexBuffer = SharedBuffers->ZeroOffsetIndexBuffers[CurrentLODIndex]->IndexBufferRHI;
+
+							Collector.AddRayTracingGeometryUpdate(ViewIndex, MoveTemp(UpdateParams));
 						}
 
 						Collector.AddRayTracingInstance(ViewIndex, MoveTemp(RayTracingInstance));

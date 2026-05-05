@@ -1443,6 +1443,12 @@ public:
 	virtual ~FOneFrameResource() = default;
 };
 
+/** One-frame resource that owns a TArray<FMeshBatch> for use as shared backing storage for mesh batch views. */
+struct FOneFrameMeshBatchArray : public FOneFrameResource
+{
+	TArray<FMeshBatch> MeshBatches;
+};
+
 /** 
  * A reference to a mesh batch that is added to the collector, together with some cached relevance flags. 
  */
@@ -1475,7 +1481,21 @@ public:
 
 struct FRayTracingDynamicGeometryUpdateParams
 {
+	UE_DEPRECATED(5.8, "Use MeshBatchesView instead. Allocate mesh batches from FRayTracingInstanceCollector::AllocateMeshBatchArray() for shared ownership.")
 	TArray<FMeshBatch> MeshBatches;
+
+	/** Non-owning view of mesh batches. Preferred over MeshBatches TArray to avoid redundant copies.
+	 *  When set, GetMeshBatches() returns this view instead of the deprecated MeshBatches array. */
+	TConstArrayView<FMeshBatch> MeshBatchesView;
+
+	/** Returns the mesh batches, preferring the view if set, falling back to the deprecated owned array. */
+	TConstArrayView<FMeshBatch> GetMeshBatches() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (MeshBatchesView.Num() > 0) return MeshBatchesView;
+		return TConstArrayView<FMeshBatch>(MeshBatches);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	bool bUsingIndirectDraw = false;
 	// When bUsingIndirectDraw == false, NumVertices == the actual number of vertices to process
@@ -1494,6 +1514,15 @@ struct FRayTracingDynamicGeometryUpdateParams
 
 	bool bAlphaMasked = false;
 	FBufferRHIRef IndexBuffer = nullptr;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FRayTracingDynamicGeometryUpdateParams() = default;
+	FRayTracingDynamicGeometryUpdateParams(const FRayTracingDynamicGeometryUpdateParams&) = default;
+	FRayTracingDynamicGeometryUpdateParams& operator=(const FRayTracingDynamicGeometryUpdateParams&) = default;
+	FRayTracingDynamicGeometryUpdateParams(FRayTracingDynamicGeometryUpdateParams&&) = default;
+	FRayTracingDynamicGeometryUpdateParams& operator=(FRayTracingDynamicGeometryUpdateParams&&) = default;
+	~FRayTracingDynamicGeometryUpdateParams() = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 namespace RayTracing
@@ -1541,6 +1570,14 @@ public:
 	void AddRDGPooledBuffer(int32 ViewIndex, FRDGPooledBuffer* PooledBuffer)
 	{
 		RDGPooledBuffers[ViewIndex].Add(PooledBuffer);
+	}
+
+	/** Allocate a frame-lifetime mesh batch array. Both FRayTracingInstance::MaterialsView and
+	 *  FRayTracingDynamicGeometryUpdateParams::MeshBatchesView can reference the returned array
+	 *  to avoid redundant copies and ensure both paths see the same mesh batch data. */
+	TArray<FMeshBatch>& AllocateMeshBatchArray()
+	{
+		return AllocateOneFrameResource<FOneFrameMeshBatchArray>().MeshBatches;
 	}
 
 private:

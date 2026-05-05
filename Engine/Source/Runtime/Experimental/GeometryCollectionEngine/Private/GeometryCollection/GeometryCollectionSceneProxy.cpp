@@ -617,19 +617,22 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 			return;
 		}
 
-		FRayTracingInstance RayTracingInstance;
-		RayTracingInstance.Geometry = &RayTracingGeometry;
-		RayTracingInstance.InstanceTransforms.Emplace(LocalToWorld);
+		TArray<FMeshBatch>& CollectorMeshBatches = Collector.AllocateMeshBatchArray();
 
 		for (int32 SectionIndex = 0; SectionIndex < SectionArray.Num(); ++SectionIndex)
 		{
 			const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
 
-			FMeshBatch& Mesh = RayTracingInstance.Materials.AddDefaulted_GetRef();
+			FMeshBatch& Mesh = CollectorMeshBatches.AddDefaulted_GetRef();
 			GetMeshElement(LODIndex, SectionIndex, Section, &VertexFactory, MaterialProxies[SectionIndex], SDPG_World, UniformBuffer, bWireframe, bReverseCulling, Mesh);
 
 			//#TODO: bone color, bone selection and render bound?
 		}
+
+		FRayTracingInstance RayTracingInstance;
+		RayTracingInstance.Geometry = &RayTracingGeometry;
+		RayTracingInstance.InstanceTransforms.Emplace(LocalToWorld);
+		RayTracingInstance.MaterialsView = CollectorMeshBatches;
 
 		const bool bAlwaysUpdate = bAnyMaterialHasWorldPositionOffset || (CVarRayTracingGeometryCollectionForceUpdate.GetValueOnRenderThread() != 0);
 		const bool bNeedsUpdate = bAlwaysUpdate
@@ -648,20 +651,17 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 
 		if (bNeedsUpdate)
 		{
-			Collector.AddRayTracingGeometryUpdate(
-				FirstActiveViewIndex,
-				FRayTracingDynamicGeometryUpdateParams
-				{
-					RayTracingInstance.Materials,
-					false,
-					MeshDescription.NumVertices,
-					MeshDescription.NumVertices * (uint32)sizeof(FVector3f),
-					RayTracingGeometry.GetInitializer().TotalPrimitiveCount,
-					&RayTracingGeometry,
-					VertexBuffer,
-					true
-				}
-			);
+			FRayTracingDynamicGeometryUpdateParams UpdateParams;
+			UpdateParams.MeshBatchesView = CollectorMeshBatches;
+			UpdateParams.bUsingIndirectDraw = false;
+			UpdateParams.NumVertices = MeshDescription.NumVertices;
+			UpdateParams.VertexBufferSize = MeshDescription.NumVertices * (uint32)sizeof(FVector3f);
+			UpdateParams.NumTriangles = RayTracingGeometry.GetInitializer().TotalPrimitiveCount;
+			UpdateParams.Geometry = &RayTracingGeometry;
+			UpdateParams.Buffer = VertexBuffer;
+			UpdateParams.bApplyWorldPositionOffset = true;
+
+			Collector.AddRayTracingGeometryUpdate(FirstActiveViewIndex, MoveTemp(UpdateParams));
 		}
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)

@@ -573,7 +573,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDispatchCommands(
 {	
 	const int32 PSOCollectorIndex = FPSOCollectorCreateManager::GetIndex(EShadingPath::Deferred, RayTracingDynamicGeometryPSOCollectorName);
 
-	for (const FMeshBatch& MeshBatch : UpdateParams.MeshBatches)
+	for (const FMeshBatch& MeshBatch : UpdateParams.GetMeshBatches())
 	{
 		if (!ensureMsgf(MeshBatch.VertexFactory->GetType()->SupportsRayTracingDynamicGeometry(),
 		                TEXT("FRayTracingDynamicGeometryConverterCS doesn't support %s. Skipping rendering of %s.  This can happen when the skinning cache runs out of space and falls back to GPUSkinVertexFactory."),
@@ -792,7 +792,7 @@ void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(bool bUseTracingF
 		// Only applies when the geometry actually uses shared buffers (no external buffer provided) 
 		// AND MeshBatches is non-empty (compute shader will write vertex data into the shared buffer).
 		// Geometries with their own buffer or with no dispatch work don't use shared buffers and can safely stay skipped.
-		if (UpdateRequest.bSkipped && bVertexBufferRequired && UpdateRequest.UpdateParams.Buffer == nullptr && !UpdateRequest.UpdateParams.MeshBatches.IsEmpty())
+		if (UpdateRequest.bSkipped && bVertexBufferRequired && UpdateRequest.UpdateParams.Buffer == nullptr && !UpdateRequest.UpdateParams.GetMeshBatches().IsEmpty())
 		{
 			// Try to pin the shared buffer to preserve its vertex data.
 			// If pinning fails (geometry absent too long, buffer already recycled), force the update to be processed regardless of budget,
@@ -851,7 +851,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 			bool bUseSharedVertexBuffer = false;
 
 			// Only update when we have mesh batches
-			if (!UpdateRequest.UpdateParams.MeshBatches.IsEmpty())
+			if (!UpdateRequest.UpdateParams.GetMeshBatches().IsEmpty())
 			{
 				// If update params didn't provide a buffer then use a shared vertex position buffer
 				if (RWBuffer == nullptr)

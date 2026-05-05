@@ -571,20 +571,17 @@ public:
 
 			const uint32 VertexCount = VertexBuffers.PositionVertexBuffer.GetNumVertices() + 1;
 
-			Collector.AddRayTracingGeometryUpdate(
-				FirstActiveViewIndex,
-				FRayTracingDynamicGeometryUpdateParams
-				{
-					CachedRayTracingMaterials, // TODO: this copy can be avoided if FRayTracingDynamicGeometryUpdateParams supported array views
-					false,
-					(uint32)VertexCount,
-					uint32((SIZE_T)VertexCount * sizeof(FVector3f)),
-					Geometry.GetInitializer().TotalPrimitiveCount,
-					&Geometry,
-					VertexBuffer,
-					true
-				}
-			);
+			{
+				FRayTracingDynamicGeometryUpdateParams UpdateParams;
+				UpdateParams.MeshBatchesView = CachedRayTracingMaterials;
+				UpdateParams.NumVertices = (uint32)VertexCount;
+				UpdateParams.VertexBufferSize = uint32((SIZE_T)VertexCount * sizeof(FVector3f));
+				UpdateParams.NumTriangles = Geometry.GetInitializer().TotalPrimitiveCount;
+				UpdateParams.Geometry = &Geometry;
+				UpdateParams.Buffer = VertexBuffer;
+
+				Collector.AddRayTracingGeometryUpdate(FirstActiveViewIndex, MoveTemp(UpdateParams));
+			}
 		}
 
 		check(CachedRayTracingMaterials.Num() == RayTracingInstance.GetMaterials().Num());
