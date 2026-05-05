@@ -13,6 +13,7 @@
 #include "Nodes/PCGEditorGraphNodeBase.h"
 
 #include "Editor.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -21,14 +22,14 @@
 
 #define LOCTEXT_NAMESPACE "PCGDataOverridesListView"
 
-namespace PCGDataOverride
+namespace PCGDataOverride::Constants
 {
-	namespace Constants
-	{
-		static constexpr float CellPadding = 8.f;
-		static constexpr float ScrollBarThickness = 12.f;
-	}
-} // namespace PCGDataOverride
+	static constexpr float CellPadding = 8.f;
+	static constexpr float ScrollBarThickness = 12.f;
+
+	const FText ClearOverride = LOCTEXT("ClearOverride", "Clear Override");
+	const FText ClearOverrides = LOCTEXT("ClearOverrides", "Clear Overrides");
+}
 
 void SPCGDataOverrideRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
 {
@@ -91,6 +92,7 @@ void SPCGEditorGraphDataOverridesView::Construct(const FArguments& InArgs, TShar
 	SAssignNew(ListView, SListView<FPCGDeltaOverrideItemPtr>)
 		.ListItemsSource(&ListViewItems)
 		.OnGenerateRow(this, &SPCGEditorGraphDataOverridesView::OnGenerateRow)
+		.OnContextMenuOpening(this, &SPCGEditorGraphDataOverridesView::OnListViewContextMenuOpening)
 		.HeaderRow(HeaderRow)
 		.SelectionMode(ESelectionMode::Single)
 		.AllowOverscroll(EAllowOverscroll::No)
@@ -315,9 +317,9 @@ void SPCGEditorGraphDataOverridesView::RefreshDataOverrides()
 	using namespace PCG::DataOverride;
 
 	// Process a delta collection into list view items and merge columns.
-	auto ProcessDeltaCollection = [this, &Registry, &TrackedColumnIds, &TrackedVisualizers](const FPCGDeltaCollection* DeltaCollection, FName PinLabel)
+	auto ProcessDeltaCollection = [this, &Registry, &TrackedColumnIds, &TrackedVisualizers](const FPCGDeltaCollection* DeltaCollection, FName PinLabel, const FPCGSourceDataStorageKey& StorageKey)
 	{
-		DeltaCollection->ForEachDelta([this, &Registry, &TrackedColumnIds, &TrackedVisualizers, PinLabel](const FPCGDeltaKey& DeltaKey, const TInstancedStruct<FPCGDeltaBase>& DeltaStruct) -> bool
+		DeltaCollection->ForEachDelta([this, &Registry, &TrackedColumnIds, &TrackedVisualizers, PinLabel, &StorageKey](const FPCGDeltaKey& DeltaKey, const TInstancedStruct<FPCGDeltaBase>& DeltaStruct) -> bool
 		{
 			const UScriptStruct* ScriptStruct = DeltaStruct.GetScriptStruct();
 			const IPCGDeltaVisualization* Visualizer = Registry.GetDeltaVisualization(ScriptStruct);
@@ -349,6 +351,7 @@ void SPCGEditorGraphDataOverridesView::RefreshDataOverrides()
 			NewItem->Visualizer = Visualizer;
 			NewItem->PinLabel = PinLabel;
 			NewItem->OrphanStatus = EPCGDeltaOrphanStatus::Unknown;
+			NewItem->StorageKey = StorageKey;
 
 			ListViewItems.Emplace(MoveTemp(NewItem));
 			return true;
@@ -383,7 +386,7 @@ void SPCGEditorGraphDataOverridesView::RefreshDataOverrides()
 			}
 
 			bFoundAnyPinData = true;
-			ProcessDeltaCollection(DeltaCollection, PinLabel);
+			ProcessDeltaCollection(DeltaCollection, PinLabel, PinDataKey);
 		}
 
 		// Fall back to node-level key if no pin-level data was found.
@@ -395,7 +398,7 @@ void SPCGEditorGraphDataOverridesView::RefreshDataOverrides()
 
 			if (DeltaCollection && !DeltaCollection->IsEmpty())
 			{
-				ProcessDeltaCollection(DeltaCollection, NAME_None);
+				ProcessDeltaCollection(DeltaCollection, NAME_None, NodeDataKey);
 			}
 		}
 	}
@@ -454,6 +457,100 @@ FReply SPCGEditorGraphDataOverridesView::OnClearNodeOverrides()
 	RequestRefresh();
 
 	return FReply::Handled();
+}
+
+TSharedPtr<SWidget> SPCGEditorGraphDataOverridesView::OnListViewContextMenuOpening()
+{
+	if (!ListView.IsValid())
+	{
+		return nullptr;
+	}
+
+	TArray<FPCGDeltaOverrideItemPtr> SelectedItems = ListView->GetSelectedItems();
+	SelectedItems.RemoveAll([](const FPCGDeltaOverrideItemPtr& Item) { return !Item.IsValid(); });
+	if (SelectedItems.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	using namespace PCGDataOverride::Constants;
+	const FText& Label = (SelectedItems.Num() > 1) ? ClearOverrides : ClearOverride;
+
+	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, /*CommandList=*/nullptr);
+	MenuBuilder.BeginSection("PCGDataOverridesContextMenu", LOCTEXT("DataOverridesContextMenuHeader", "Data Override"));
+	{
+		MenuBuilder.AddMenuEntry(
+			Label,
+			LOCTEXT("ClearOverrideTooltip", "Removes the selected delta overrides from the inspected node and re-executes the graph"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+			FUIAction(FExecuteAction::CreateSP(this, &SPCGEditorGraphDataOverridesView::OnClearSelectedOverrides, MoveTemp(SelectedItems))));
+	}
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
+// Removes a specific set of delta overrides from their owning collections and triggers re-execution.
+void SPCGEditorGraphDataOverridesView::OnClearSelectedOverrides(TArray<FPCGDeltaOverrideItemPtr> InItems)
+{
+	if (InItems.IsEmpty())
+	{
+		return;
+	}
+
+	const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorPtr.Pin();
+	IPCGGraphExecutionSource* ExecutionSource = PCGEditor.IsValid() ? PCGEditor->GetInspectionDataManager().GetPCGSourceBeingInspected() : nullptr;
+	FPCGSourceDataContainer* DataContainer = ExecutionSource ? ExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr;
+	if (!DataContainer)
+	{
+		return;
+	}
+
+	using namespace PCGDataOverride::Constants;
+	const FText& TransactionText = (InItems.Num() > 1) ? ClearOverrides : ClearOverride;
+
+	// Wrap in a manual transaction only when possible.
+	UObject* SourceObject = Cast<UObject>(ExecutionSource);
+	if (SourceObject)
+	{
+		GEditor->BeginTransaction(TransactionText);
+		SourceObject->Modify();
+	}
+
+	for (const FPCGDeltaOverrideItemPtr& Item : InItems)
+	{
+		if (!Item.IsValid())
+		{
+			continue;
+		}
+
+		FSharedStruct MutableCollection = DataContainer->GetMutable<FPCGDeltaCollection>(Item->StorageKey);
+		FPCGDeltaCollection* DeltaCollection = MutableCollection.GetPtr<FPCGDeltaCollection>();
+		if (!DeltaCollection)
+		{
+			continue;
+		}
+
+		DeltaCollection->Remove(Item->DeltaKey);
+
+		// Drop the empty collection so its CRC contribution disappears entirely.
+		if (DeltaCollection->IsEmpty())
+		{
+			DataContainer->Remove(Item->StorageKey);
+		}
+	}
+
+	DataContainer->MarkDirty();
+
+	if (SourceObject)
+	{
+		GEditor->EndTransaction();
+	}
+
+	// Re-execute only the inspected source instead of every component using this graph.
+	PCG::DataOverride::Helpers::RefreshExecutionSource(ExecutionSource);
+
+	RequestRefresh();
 }
 
 #undef LOCTEXT_NAMESPACE

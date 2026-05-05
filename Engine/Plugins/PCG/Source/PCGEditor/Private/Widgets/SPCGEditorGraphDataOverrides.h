@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DeltaVisualizations/PCGDeltaVisualization.h"
+#include "Graph/PCGSourceDataContainer.h"
 #include "Graph/DataOverride/PCGDataOverride.h"
 
 #include "StructUtils/InstancedStruct.h"
@@ -29,6 +30,8 @@ struct FPCGDeltaOverrideItem
 	const IPCGDeltaVisualization* Visualizer = nullptr;
 	FName PinLabel;
 	EPCGDeltaOrphanStatus OrphanStatus = EPCGDeltaOrphanStatus::Unknown;
+	/** Data storage key for the collection that owns this delta. */
+	FPCGSourceDataStorageKey StorageKey;
 };
 
 typedef TSharedPtr<FPCGDeltaOverrideItem> FPCGDeltaOverrideItemPtr;
@@ -72,8 +75,10 @@ public:
 
 private:
 	FReply OnClearNodeOverrides();
+	void OnClearSelectedOverrides(TArray<FPCGDeltaOverrideItemPtr> InItems);
 
 	TSharedRef<ITableRow> OnGenerateRow(FPCGDeltaOverrideItemPtr InItem, const TSharedRef<STableViewBase>& InOwnerTable);
+	TSharedPtr<SWidget> OnListViewContextMenuOpening();
 
 	void OnInspectedStackChanged(const FPCGStack& InPCGStack);
 	void RefreshDataOverrides();
