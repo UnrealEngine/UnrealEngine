@@ -356,42 +356,53 @@ bool UAnimSequencerController::RemoveBoneTracksMissingFromSkeleton(const USkelet
 
 	if (Skeleton)
 	{
-		const UObject* BoundControlRigObject = Model->GetControlRig()->GetObjectBinding()->GetBoundObject();
-		if (BoundControlRigObject == Skeleton)
+		if(UControlRig* ControlRig = Model->GetControlRig())
 		{
-			TArray<FName> TracksToBeRemoved;
-			const FReferenceSkeleton& ReferenceSkeleton = Skeleton->GetReferenceSkeleton();
-
-			IAnimationDataModel::FEvaluationAndModificationLock Lock(*ModelInterface);
-			if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
+			TSharedPtr<IControlRigObjectBinding> Binding = ControlRig->GetObjectBinding();
+			const UObject* BoundControlRigObject = Binding.IsValid() ? Binding->GetBoundObject() : nullptr;
+			if (BoundControlRigObject && BoundControlRigObject == Skeleton)
 			{
-				const TArray<FTransformParameterNameAndCurves>& BoneTrackCurves = Section->GetTransformParameterNamesAndCurves();
-				for (const FTransformParameterNameAndCurves& BoneCurve : BoneTrackCurves)
+				TArray<FName> TracksToBeRemoved;
+				const FReferenceSkeleton& ReferenceSkeleton = Skeleton->GetReferenceSkeleton();
+
+				IAnimationDataModel::FEvaluationAndModificationLock Lock(*ModelInterface);
+				if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
 				{
-					const FName ExpectedBoneName = UFKControlRig::GetControlTargetName(BoneCurve.ParameterName, ERigElementType::Bone);
-					
-					if (ReferenceSkeleton.FindBoneIndex(ExpectedBoneName) == INDEX_NONE)
+					const TArray<FTransformParameterNameAndCurves>& BoneTrackCurves = Section->GetTransformParameterNamesAndCurves();
+					for (const FTransformParameterNameAndCurves& BoneCurve : BoneTrackCurves)
 					{
-						// Bone does not exist in the skeleton
-						TracksToBeRemoved.Add(ExpectedBoneName);
+						const FName ExpectedBoneName = UFKControlRig::GetControlTargetName(BoneCurve.ParameterName, ERigElementType::Bone);
+					
+						if (ReferenceSkeleton.FindBoneIndex(ExpectedBoneName) == INDEX_NONE)
+						{
+							// Bone does not exist in the skeleton
+							TracksToBeRemoved.Add(ExpectedBoneName);
+						}
 					}
 				}
-			}
 
-			if (TracksToBeRemoved.Num())
-			{
-				FBracket Bracket = ConditionalBracket(LOCTEXT("RemoveBoneTracksMissingFromSkeleton", "Validating Bone Animation Track Data against Skeleton"), bShouldTransact);
-				for (const FName& TrackName : TracksToBeRemoved)
+				if (TracksToBeRemoved.Num())
 				{
-					RemoveBoneTrack(TrackName, bShouldTransact);
+					FBracket Bracket = ConditionalBracket(LOCTEXT("RemoveBoneTracksMissingFromSkeleton", "Validating Bone Animation Track Data against Skeleton"), bShouldTransact);
+					for (const FName& TrackName : TracksToBeRemoved)
+					{
+						RemoveBoneTrack(TrackName, bShouldTransact);
+					}
+				}
+
+				return TracksToBeRemoved.Num() > 0;
+			}
+			else
+			{
+				if (!BoundControlRigObject)
+				{
+					ReportErrorf(LOCTEXT("MissingControlRigBinding", "ControlRig has no bound object; cannot validate against Skeleton {0}"),  FText::FromString(Skeleton->GetName()));
+				}
+				else
+				{
+					ReportErrorf(LOCTEXT("SkeletonNotBoundToControlRig", "Provided Skeleton {0} does not match bound ControlRigObject {1}"), FText::FromString(Skeleton->GetName()), FText::FromString(BoundControlRigObject->GetName()));
 				}
 			}
-
-			return TracksToBeRemoved.Num() > 0;
-		}
-		else
-		{
-			ReportErrorf(LOCTEXT("SkeletonNotBoundToControlRig", "Provided Skeleton {0} does not match bound ControlRigObject {1}"), FText::FromString(Skeleton->GetName()), FText::FromString(BoundControlRigObject ? BoundControlRigObject->GetName() : TEXT("null")));
 		}
 	}
 	else
