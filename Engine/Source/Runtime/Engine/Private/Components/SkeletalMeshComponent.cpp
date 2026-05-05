@@ -268,7 +268,7 @@ private:
 			const float Max = MaxTime.load(std::memory_order_relaxed);
 			const float Total = TotalTime.load(std::memory_order_relaxed);
 			const float AvgTime = FMath::IsNearlyZero(Total) ? 0.f : Total / NumTasks;
-				    
+
 		    CSV_CUSTOM_STAT(AnimationParallelEvaluation, TotalTaskTime, Total, ECsvCustomStatOp::Set);
 		    CSV_CUSTOM_STAT(AnimationParallelEvaluation, AverageTaskTime, AvgTime, ECsvCustomStatOp::Set);
 		    CSV_CUSTOM_STAT(AnimationParallelEvaluation, NumberOfTasks, NumTasks, ECsvCustomStatOp::Set);
@@ -291,7 +291,7 @@ private:
 		{
 			NewAtomic = OldAtomic + Value;
 		} while (!Atomic.compare_exchange_weak(OldAtomic, NewAtomic, std::memory_order_relaxed));
-		}
+	}
 
 	static void AtomicFloatMinRelaxed(std::atomic<float>& Atomic, float Value)
 	{
@@ -961,7 +961,7 @@ bool USkeletalMeshComponent::NeedToSpawnPostPhysicsInstance(bool bForceReinit) c
 bool USkeletalMeshComponent::IsAnimBlueprintInstanced() const
 {
 	return (AnimScriptInstance && AnimScriptInstance->GetClass() == AnimClass);
-}
+}	
 
 bool USkeletalMeshComponent::AreBoneTransformsValid() const
 {
@@ -1031,10 +1031,10 @@ void USkeletalMeshComponent::OnRegister()
 
 	// Create clothing simulations
 	RecreateClothingActors();
-	}
+}
 
 void USkeletalMeshComponent::OnPreRegister()
-	{
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnPreRegister);
 
 	// Temporarily pause the AsyncPhysicsStateJobQueue
@@ -2011,15 +2011,15 @@ void USkeletalMeshComponent::TickComponent(float DeltaTime, enum ELevelTick Tick
 			CSV_SCOPED_TIMING_STAT(Animation, Cloth);
 			const int32 PredictedLOD = GetPredictedLODLevel();
 
-		// If we are suspended, we will not simulate clothing, but as clothing is simulated in local space
-		// relative to a root bone we need to extract simulation positions as this bone could be animated.
+			// If we are suspended, we will not simulate clothing, but as clothing is simulated in local space
+			// relative to a root bone we need to extract simulation positions as this bone could be animated.
 			if (!CVarEnableClothPhysics.GetValueOnGameThread() || bClothingSimulationSuspended)
 			{
 				for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
-		{
-			// First update the simulation context, since the simulation isn't ticking
-			// and it is still required to get the correct simulation data and bounds.
-			constexpr bool bIsInitialization = false;
+				{
+					// First update the simulation context, since the simulation isn't ticking
+					// and it is still required to get the correct simulation data and bounds.
+					constexpr bool bIsInitialization = false;
 					ClothingSimulationInstance.FillContextAndPrepareTick(this, DeltaTime, bIsInitialization);
 				}
 
@@ -2029,8 +2029,8 @@ void USkeletalMeshComponent::TickComponent(float DeltaTime, enum ELevelTick Tick
 			{
 				// Since cloth isn't ticking, force a teleport and reset the next time it does.
 				ForceClothNextUpdateTeleportAndReset();
+			}
 		}
-	}
 
 		PendingRadialForces.Reset();
 
@@ -2583,7 +2583,7 @@ const IClothingSimulation* USkeletalMeshComponent::GetClothingSimulation() const
 	if (const IClothingSimulationInterface* const ClothingSimulation = GetClothingSimulationInstances().Num() ? ClothingSimulationInstances[0].GetClothingSimulation() : nullptr)
 	{
 		return ClothingSimulation->DynamicCastToIClothingSimulation();
-}
+	}
 	return nullptr;
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -2595,7 +2595,7 @@ IClothingSimulation* USkeletalMeshComponent::GetClothingSimulation()
 	if (IClothingSimulationInterface* const ClothingSimulation = GetClothingSimulationInstances().Num() ? ClothingSimulationInstances[0].GetClothingSimulation() : nullptr)
 	{
 		return ClothingSimulation->DynamicCastToIClothingSimulation();
-}
+	}
 	return nullptr;
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -2684,13 +2684,13 @@ void USkeletalMeshComponent::UpdateClothSimulationContext(float InDeltaTime)
 	// Fill the contexts for the next simulation
 	const int32 PredictedLOD = GetPredictedLODLevel();
 	for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
-		{
+	{
 		constexpr bool bIsInitialization = false;
 		ClothingSimulationInstance.FillContextAndPrepareTick(this, InDeltaTime, bIsInitialization);
-			if (bNeedsHardReset)
-			{
+		if (bNeedsHardReset)
+		{
 			ClothingSimulationInstance.HardResetSimulation();
-			}
+		}
 
 		ClothingSimulationInstance.SyncClothingInteractor();
 	}
@@ -2728,7 +2728,7 @@ void USkeletalMeshComponent::WritebackClothingSimulationData()
 		CSV_SCOPED_TIMING_STAT(Animation, Cloth);
 
 		const USkinnedMeshComponent* OverrideComponent = nullptr;
-		if(LeaderPoseComponent.IsValid())
+		if (LeaderPoseComponent.IsValid())
 		{
 			OverrideComponent = LeaderPoseComponent.Get();
 
@@ -2744,17 +2744,17 @@ void USkeletalMeshComponent::WritebackClothingSimulationData()
 		for (TMap<int32, FClothSimulData>::TIterator DataIter = CurrentSimulationData.CreateIterator(); DataIter; ++DataIter)
 		{
 			DataIter.Value().Reset();
-	}
+		}
 
 		for (const FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
 		{
 			ClothingSimulationInstance.AppendSimulationData(CurrentSimulationData, this, OverrideComponent);
-}
+		}
 
 		for (TMap<int32, FClothSimulData>::TIterator DataIter = CurrentSimulationData.CreateIterator(); DataIter; ++DataIter)
-{
+		{
 			if (DataIter.Value().IsReset())
-	{
+			{
 				DataIter.RemoveCurrent();
 			}
 		}
@@ -2856,7 +2856,7 @@ void USkeletalMeshComponent::RefreshBoneTransforms(FActorComponentTickFunction* 
 									 ((BoneSpaceTransforms.Num() != GetSkeletalMeshAsset()->GetRefSkeleton().GetNum())
 									 || (BoneSpaceTransforms.Num() != CachedBoneSpaceTransforms.Num())
 									 || (GetNumComponentSpaceTransforms() != CachedComponentSpaceTransforms.Num()));
-
+	
 	const bool bInvalidCachedCurve = bDoEvaluationRateOptimization && CachedCurve.Num() != AnimCurves.Num();
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	const bool bInvalidCachedAttributes = bDoEvaluationRateOptimization && CachedAttributes != CustomAttributes;
@@ -3530,7 +3530,7 @@ void USkeletalMeshComponent::SetSkeletalMesh(USkeletalMesh* InSkelMesh, bool bRe
 		
 		if(bEnableAnimation)
 		{
-		InitAnim(bReinitPose);
+			InitAnim(bReinitPose);
 		}
 		else if(IsRegistered() || IsPreRegistering())
 		{
@@ -3761,8 +3761,8 @@ void USkeletalMeshComponent::AllowQueuedAnimEventsNextDispatch()
 {
 	if (!bSuppressNotifyEventDispatch)
 	{
-	bNeedsQueuedAnimEventsDispatched = true;
-}
+		bNeedsQueuedAnimEventsDispatched = true;
+	}
 	else
 	{
 		UE_LOGF(LogSkeletalMesh, Warning, "AllowQueuedAnimEventsNextDispatch called when notify dispatch is disabled on mesh %ls. Re-enable dispatch to allow this.", *GetName());
@@ -3868,8 +3868,8 @@ void USkeletalMeshComponent::ResetAnimInstanceDynamics(ETeleportType InTeleportT
 	{
 		if (LinkedInstance)
 		{
-		LinkedInstance->ResetDynamics(InTeleportType);
-	}
+			LinkedInstance->ResetDynamics(InTeleportType);
+		}
 	}
 
 	if(PostProcessAnimInstance)
@@ -5064,7 +5064,7 @@ void USkeletalMeshComponent::ReinitializeAnimNodes()
 
 void USkeletalMeshComponent::SetAllowRigidBodyAnimNode(bool bInAllow, bool bReinitAnim)
 {
-	if(bDisableRigidBodyAnimNode == bInAllow)
+	if (bDisableRigidBodyAnimNode == bInAllow)
 	{
 		bDisableRigidBodyAnimNode = !bInAllow;
 
@@ -5079,11 +5079,11 @@ void USkeletalMeshComponent::SetAllowRigidBodyAnimNode(bool bInAllow, bool bRein
 void USkeletalMeshComponent::SetAllowAnimDynamicsAnimNode(bool bInAllow, bool bReinitAnim)
 {
 	if (bDisableAnimDynamicsAnimNode == bInAllow)
-			{
+	{
 		bDisableAnimDynamicsAnimNode = !bInAllow;
 
 		if (bReinitAnim)
-			{
+		{
 			// need to reinitialize rigid body nodes for new setting to take effect
 			ReinitializeAnimNodes();
 		}
