@@ -706,7 +706,8 @@ FReply FAnimTimeSliderController::OnMouseMove( SWidget& WidgetOwner, const FGeom
 			const FScrubRangeToScreen ScaleInfo( LocalViewRange, MyGeometry.Size );
 			const FVector2D ScreenDelta = MouseEvent.GetCursorDelta();
 			FVector2D InputDelta;
-			InputDelta.X = ScreenDelta.X/ScaleInfo.PixelsPerInput;
+			// Guard against zero pixels-per-input, happens when LocalViewRange = (0,0) in case of an empty montage/composite timeline
+			InputDelta.X = ScaleInfo.PixelsPerInput > 0.f ? ScreenDelta.X/ScaleInfo.PixelsPerInput : 0.f;
 
 			double NewViewOutputMin = LocalViewRangeMin - InputDelta.X;
 			double NewViewOutputMax = LocalViewRangeMax - InputDelta.X;
