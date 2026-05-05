@@ -189,16 +189,9 @@ void UInteractiveToolPropertySet::RestoreProperties(UInteractiveTool* RestoreToT
 
 void UInteractiveToolPropertySet::SaveRestoreProperties(UInteractiveTool* RestoreToTool, const FString& CacheIdentifier, bool bSaving)
 {
-	bool bWasCreated = false;
-	UInteractiveToolPropertySet* PropertyCache = GetDynamicPropertyCache(CacheIdentifier, bWasCreated);
-	if (bWasCreated && !bSaving)
-	{
-		// if this is the first time we have seen this property set, then we don't have any values to Restore
-		return;
-	}
+	UInteractiveToolPropertySet* PropertyCache = bSaving ? FindOrAddDynamicPropertyCache(CacheIdentifier) : FindDynamicPropertyCache(CacheIdentifier);
 	if (PropertyCache == nullptr)
 	{
-		// if for whatever reason a valid PropertyCache could not be returned, just abort
 		return;
 	}
 	for ( FProperty* Prop : TFieldRange<FProperty>(GetClass()) )
@@ -240,6 +233,39 @@ TObjectPtr<UInteractiveToolPropertySet> UInteractiveToolPropertySet::GetDynamicP
 		ensure(NewPropCache != nullptr);
 		CDO->CachedPropertiesMap[CacheIdentifier] = NewPropCache;
 		bWasCreatedOut = true;
+		return NewPropCache;
+	}
+
+	return *Found;
+}
+
+
+TObjectPtr<UInteractiveToolPropertySet> UInteractiveToolPropertySet::FindDynamicPropertyCache(const FString& CacheIdentifier) const
+{
+	UInteractiveToolPropertySet* CDO = GetMutableDefault<UInteractiveToolPropertySet>(GetClass());
+	TObjectPtr<UInteractiveToolPropertySet>* Found = CDO->CachedPropertiesMap.Find(CacheIdentifier);
+	return Found ? *Found : nullptr;
+}
+
+
+TObjectPtr<UInteractiveToolPropertySet> UInteractiveToolPropertySet::FindOrAddDynamicPropertyCache(const FString& CacheIdentifier) const
+{
+	UInteractiveToolPropertySet* CDO = GetMutableDefault<UInteractiveToolPropertySet>(GetClass());
+	TObjectPtr<UInteractiveToolPropertySet>* Found = CDO->CachedPropertiesMap.Find(CacheIdentifier);
+	if (Found == nullptr)
+	{
+		TObjectPtr<UInteractiveToolPropertySet> NewPropCache = NewObject<UInteractiveToolPropertySet>((UObject*)GetTransientPackage(), GetClass());
+		ensure(NewPropCache != nullptr);
+		CDO->CachedPropertiesMap.Add(CacheIdentifier, NewPropCache);
+		return NewPropCache;
+	}
+
+	if ( ensure(*Found != nullptr) == false )
+	{
+		// this case seems to occur sometimes for Blueprintable Tools, uncertain why, but perhaps this ensure will help to find it
+		TObjectPtr<UInteractiveToolPropertySet> NewPropCache = NewObject<UInteractiveToolPropertySet>((UObject*)GetTransientPackage(), GetClass());
+		ensure(NewPropCache != nullptr);
+		CDO->CachedPropertiesMap[CacheIdentifier] = NewPropCache;
 		return NewPropCache;
 	}
 
