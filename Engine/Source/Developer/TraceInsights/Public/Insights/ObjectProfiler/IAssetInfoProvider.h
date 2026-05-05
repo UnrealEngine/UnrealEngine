@@ -6,9 +6,11 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Containers/SparseSet.h"
 #include "Containers/UnrealString.h"
 #include "Math/Color.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -46,6 +48,19 @@ struct FActorInfo
 	}
 };
 
+struct FActorSet
+{
+	TSet<FActorInfo> Actors;
+
+	FActorSet() = default;
+	FActorSet(TSet<FActorInfo>&& InActors)
+		: Actors(MoveTemp(InActors))
+	{
+	}
+
+	int32 Num() const { return Actors.Num(); }
+};
+
 class IAssetInfoCategory
 {
 public:
@@ -77,7 +92,7 @@ public:
 	virtual bool FindMatchedAsset(const TArray<TSharedPtr<FTableTreeNode>>& InSelectedNodes, FAssetData& OutAsset) const { return false; }
 
 	virtual bool GetActors(const FAssetData& InAssetData, TArray<FSoftObjectPath>& OutActors) const { return false; }
-	virtual TMap<FName, TSet<FActorInfo>> MatchNamesToActors(const TArray<FName>& PackageNames) const { return TMap<FName, TSet<FActorInfo>>(); }
+	virtual TMap<FName, TSharedRef<FActorSet>> MatchNamesToActors(const TArray<FName>& PackageNames) const { return TMap<FName, TSharedRef<FActorSet>>(); }
 
 	virtual void GetValidationIssues(const FAssetData& InAssetData, TArray<FText>& OutIssues) const {}
 

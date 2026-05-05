@@ -1082,6 +1082,8 @@ void SObjectTableTreeView::Tick(const FGeometry& AllottedGeometry, const double 
 
 void SObjectTableTreeView::RebuildTree(bool bResync)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SObjectTableTreeView::RebuildTree);
+
 	FStopwatch Stopwatch;
 	Stopwatch.Start();
 
@@ -1093,6 +1095,8 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 	const uint32 PendingSnapshotId = SelectedSnapshot ? SelectedSnapshot->Id : InvalidSnapshotId;
 	if (bResync || PendingSnapshotId != CurrentSnapshotId)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(RebuildTree_Resync);
+
 		bListHasChanged = true;
 		ObjectNodes.Empty();
 		Classes.Empty();
@@ -1123,139 +1127,173 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 					uint32 StructCount = 0;
 					uint32 FieldCount = 0;
 
-					TSharedPtr<FObjectTable> ObjectTable = StaticCastSharedPtr<FObjectTable>(GetTable());
-					for (uint32 ObjectId = 0; ObjectId < ObjectCount; ++ObjectId)
 					{
-						const TraceServices::FObjectInfo* Object = Snapshot->GetObject(ObjectId);
-						if (Object && Object->Id == ObjectId)
+						TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_CreateNodes);
+
+						TSharedPtr<FObjectTable> ObjectTable = StaticCastSharedPtr<FObjectTable>(GetTable());
+						for (uint32 ObjectId = 0; ObjectId < ObjectCount; ++ObjectId)
 						{
-							TSharedPtr<FObjectNode> ObjectNode;
-							if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsPackage))
+							const TraceServices::FObjectInfo* Object = Snapshot->GetObject(ObjectId);
+							if (Object && Object->Id == ObjectId)
 							{
-								auto PackageNode = MakeShared<FPackageObjectNode>(ObjectTable, *Object);
-								Packages.Add(PackageNode);
-								ObjectNode = PackageNode;
-								++PackageCount;
+								TSharedPtr<FObjectNode> ObjectNode;
+								if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsPackage))
+								{
+									auto PackageNode = MakeShared<FPackageObjectNode>(ObjectTable, *Object);
+									Packages.Add(PackageNode);
+									ObjectNode = PackageNode;
+									++PackageCount;
+								}
+								else if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsFunction))
+								{
+									auto FunctionNode = MakeShared<FFunctionObjectNode>(ObjectTable, *Object);
+									ObjectNode = FunctionNode;
+									++FunctionCount;
+								}
+								else if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsClass))
+								{
+									auto ClassNode = MakeShared<FClassObjectNode>(ObjectTable, *Object);
+									Classes.Add(ClassNode);
+									ObjectNode = ClassNode;
+									++ClassCount;
+								}
+								else if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsStruct))
+								{
+									auto StructNode = MakeShared<FStructObjectNode>(ObjectTable, *Object);
+									ObjectNode = StructNode;
+									++StructCount;
+								}
+								else if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsField))
+								{
+									auto FieldNode = MakeShared<FFieldObjectNode>(ObjectTable, *Object);
+									ObjectNode = FieldNode;
+									++FieldCount;
+								}
+								else
+								{
+									ObjectNode = MakeShared<FObjectNode>(ObjectTable, *Object);
+								}
+								ObjectNodes[ObjectId] = ObjectNode;
+								++ValidObjectCount;
 							}
-							else if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsFunction))
-							{
-								auto FunctionNode = MakeShared<FFunctionObjectNode>(ObjectTable, *Object);
-								ObjectNode = FunctionNode;
-								++FunctionCount;
-							}
-							else if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsClass))
-							{
-								auto ClassNode = MakeShared<FClassObjectNode>(ObjectTable, *Object);
-								Classes.Add(ClassNode);
-								ObjectNode = ClassNode;
-								++ClassCount;
-							}
-							else if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsStruct))
-							{
-								auto StructNode = MakeShared<FStructObjectNode>(ObjectTable, *Object);
-								ObjectNode = StructNode;
-								++StructCount;
-							}
-							else if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsField))
-							{
-								auto FieldNode = MakeShared<FFieldObjectNode>(ObjectTable, *Object);
-								ObjectNode = FieldNode;
-								++FieldCount;
-							}
-							else
-							{
-								ObjectNode = MakeShared<FObjectNode>(ObjectTable, *Object);
-							}
-							ObjectNodes[ObjectId] = ObjectNode;
-							++ValidObjectCount;
 						}
 					}
 
 					UE_LOGF(LogObjectProfiler, Log, "[Obj] Created nodes for %u objects (%u packages, %u functions, %u classes, %u structs, %u fields)",
 						ValidObjectCount, PackageCount, FunctionCount, ClassCount, StructCount, FieldCount);
 
-					TableRowNodes.Reserve(ValidObjectCount);
-
-					// All object nodes are created...
-					for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
 					{
-						if (NodePtr.IsValid())
-						{
-							// ...Now we can resolve pointers to class and outer objects.
-							NodePtr->SetClass(GetObjectNode(NodePtr->GetClassId()));
-							NodePtr->SetOuter(GetObjectNode(NodePtr->GetOuterId()));
+						TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_UpdateTableRowNodes);
 
-							// Also add the valid pointers to the tree view's list of nodes.
-							TableRowNodes.Add(NodePtr);
+						TableRowNodes.Reserve(ValidObjectCount);
+
+						// All object nodes are created...
+						for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
+						{
+							if (NodePtr.IsValid())
+							{
+								// ...Now we can resolve pointers to class and outer objects.
+								NodePtr->SetClass(GetObjectNode(NodePtr->GetClassId()));
+								NodePtr->SetOuter(GetObjectNode(NodePtr->GetOuterId()));
+
+								// Also add the valid pointers to the tree view's list of nodes.
+								TableRowNodes.Add(NodePtr);
+							}
 						}
 					}
 
-					TSet<FName> PackageNamesSet;
-					TSharedPtr<IAssetInfoProvider> AssetInfoProvider = WeakAssetInfoProvider.Pin();
-
-					// The outer objects are set...
-					for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
 					{
-						if (NodePtr.IsValid())
+						TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_UpdateObjectPaths);
+
+						// The outer objects are set...
+						for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
 						{
-							// ...Now we can init the object paths.
-							NodePtr->InitObjectPath();
-
-							if (AssetInfoProvider.IsValid())
+							if (NodePtr.IsValid())
 							{
-								NodePtr->ConvertObjectPath(AssetInfoProvider);
+								// ...Now we can init the object paths.
+								NodePtr->InitObjectPath();
+							}
+						}
+					}
 
-								if (NodePtr->GetEstimatedMemorySize() > 0 || NodePtr->GetTotalEstimatedMemorySize() > 0)
+					TSharedPtr<IAssetInfoProvider> AssetInfoProvider = WeakAssetInfoProvider.Pin();
+					if (AssetInfoProvider.IsValid())
+					{
+						TSet<FName> PackageNamesSet;
+
+						{
+							TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_UpdateAssetData);
+
+							for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
+							{
+								if (NodePtr.IsValid())
 								{
-									FAssetData Data;
-									AssetInfoProvider->GetAssetData(*NodePtr, Data);
-									if (Data.IsValid() && !Data.PackageName.IsNone())
+									NodePtr->ConvertObjectPath(AssetInfoProvider);
+
+									if (NodePtr->GetEstimatedMemorySize() > 0 || NodePtr->GetTotalEstimatedMemorySize() > 0)
 									{
-										PackageNamesSet.Add(Data.PackageName);
-										NodePtr->SetMatchedAsset(MoveTemp(Data));
+										FAssetData Data;
+										{
+											TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_GetAssetData);
+											AssetInfoProvider->GetAssetData(*NodePtr, Data);
+										}
+										if (Data.IsValid() && !Data.PackageName.IsNone())
+										{
+											PackageNamesSet.Add(Data.PackageName);
+											NodePtr->SetMatchedAsset(MoveTemp(Data));
+										}
 									}
 								}
 							}
 						}
-					}
 
-					if (AssetInfoProvider.IsValid())
-					{
-						TArray<FName> PackageNames = PackageNamesSet.Array();
-						TMap<FName, TSet<FActorInfo>> NameToActorMap = AssetInfoProvider->MatchNamesToActors(PackageNames);
+						TMap<FName, TSharedRef<FActorSet>> NameToActorMap;
 
-						for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
 						{
-							if (NodePtr.IsValid() &&
-								(NodePtr->GetEstimatedMemorySize() > 0 || NodePtr->GetTotalEstimatedMemorySize() > 0) && 
-								!NodePtr->GetMatchedAsset().PackageName.IsNone())
+							TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_MatchNamesToActors);
+
+							TArray<FName> PackageNames = PackageNamesSet.Array();
+							NameToActorMap = AssetInfoProvider->MatchNamesToActors(PackageNames);
+						}
+
+						{
+							TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_UpdateMatchedActors);
+
+							for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
 							{
-								TSet<FActorInfo>* ActorSet = NameToActorMap.Find(NodePtr->GetMatchedAsset().PackageName);
-								if (ActorSet)
+								if (NodePtr.IsValid() &&
+								(NodePtr->GetEstimatedMemorySize() > 0 || NodePtr->GetTotalEstimatedMemorySize() > 0) &&
+									!NodePtr->GetMatchedAsset().PackageName.IsNone())
 								{
-									NodePtr->SetMatchedActors(*ActorSet);
+									TSharedRef<FActorSet>* ActorSet = NameToActorMap.Find(NodePtr->GetMatchedAsset().PackageName);
+									if (ActorSet)
+									{
+										NodePtr->SetMatchedActors(*ActorSet);
+									}
 								}
 							}
 						}
-					}
-
-					if (GMaskAssetNames && bIsSimplifiedMode && AssetInfoProvider.IsValid())
-					{
-						for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
+			
+						if (GMaskAssetNames && bIsSimplifiedMode)
 						{
-							if (NodePtr.IsValid()
-								&& !NodePtr->IsField()
-								&& !NodePtr->IsStruct()
-								&& !NodePtr->IsClass()
-								&& !NodePtr->IsFunction())
+							TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_UpdateIdentity);
+
+							for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
 							{
-								if (NodePtr->GetMatchedAsset().IsValid())
+								if (NodePtr.IsValid()
+									&& !NodePtr->IsField()
+									&& !NodePtr->IsStruct()
+									&& !NodePtr->IsClass()
+									&& !NodePtr->IsFunction())
 								{
-									NodePtr->SetIdentityMasked(AssetInfoProvider->ShouldMaskAssetIdentity(NodePtr->GetMatchedAsset()));
-								}
-								else
-								{
-									NodePtr->SetIdentityMasked(true);
+									if (NodePtr->GetMatchedAsset().IsValid())
+									{
+										NodePtr->SetIdentityMasked(AssetInfoProvider->ShouldMaskAssetIdentity(NodePtr->GetMatchedAsset()));
+									}
+									else
+									{
+										NodePtr->SetIdentityMasked(true);
+									}
 								}
 							}
 						}

@@ -309,11 +309,22 @@ bool FEditorAssetInfoProvider::BrowseToActor(const FAssetInfoNode& InAssetInfo) 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TMap<FName, TSet<FActorInfo>> FEditorAssetInfoProvider::MatchNamesToActors(const TArray<FName>& PackageNames) const
+TMap<FName, TSharedRef<FActorSet>> FEditorAssetInfoProvider::MatchNamesToActors(const TArray<FName>& PackageNames) const
 {
-	TMap<FName, TSet<FActorInfo>> ActorMap;
+	TRACE_CPUPROFILER_EVENT_SCOPE(FEditorAssetInfoProvider::MatchNamesToActors);
+
 	FBuildPackageDependencyMapBuilder Builder(GEditor->GetEditorWorldContext().World(), PackageNames);
-	return Builder.Execute();
+	TMap<FName, TSet<FActorInfo>> RawMap = Builder.Execute();
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(MatchNamesToActors_BuildMap);
+
+	TMap<FName, TSharedRef<FActorSet>> SharedMap;
+	SharedMap.Reserve(RawMap.Num());
+	for (TPair<FName, TSet<FActorInfo>>& Pair : RawMap)
+	{
+		SharedMap.Add(Pair.Key, MakeShared<FActorSet>(MoveTemp(Pair.Value)));
+	}
+	return SharedMap;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -116,7 +116,7 @@ public:
 	//////////////////////////////////////////////////
 
 	static uint32 GetNumReferences(const FBaseTreeNode& Node);
-	virtual uint32 GetNumReferences() const { return MatchedActors.Num(); }
+	virtual uint32 GetNumReferences() const { return MatchedActors.IsValid() ? MatchedActors->Num() : 0; }
 
 	bool IsMissing() const { return (uint32(InternalFlags) & uint32(EInternalFlags::IsMissing)) != 0; }
 
@@ -129,13 +129,13 @@ public:
 	FAssetData MakeAssetData();
 
 	void SetMatchedAsset(FAssetData&& InMatchedAsset) { MatchedAsset = MoveTemp(InMatchedAsset); }
-	void SetMatchedActors(TSet<FActorInfo>& InMatchedActors) { MatchedActors = InMatchedActors; }
+	const FAssetData& GetMatchedAsset() const { return MatchedAsset; }
+
+	void SetMatchedActors(const TSharedRef<FActorSet>& InMatchedActors) { MatchedActors = InMatchedActors; }
+	const FActorSet* GetMatchedActors() const { return MatchedActors.Get(); }
 
 	bool IsIdentityMasked() const { return bIdentityMasked; }
 	void SetIdentityMasked(bool bInIdentityMasked) { bIdentityMasked = bInIdentityMasked; }
-
-	const FAssetData& GetMatchedAsset() const { return MatchedAsset; }
-	const TSet<FActorInfo>& GetMatchedActors() const { return MatchedActors; }
 
 	virtual const TCHAR* GetSourcePackageName() const { return nullptr; }
 
@@ -191,7 +191,7 @@ private:
 	EInternalFlags InternalFlags = EInternalFlags::None;
 
 	FAssetData MatchedAsset;
-	TSet<FActorInfo> MatchedActors;
+	TSharedPtr<FActorSet> MatchedActors;
 
 	bool bIdentityMasked = false;
 };

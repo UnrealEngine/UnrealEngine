@@ -482,7 +482,12 @@ const FSlateBrush* SObjectDetailsView::GetThumbnail() const
 		auto AssetInfoProvider = WeakAssetInfoProvider.Pin();
 		if (AssetInfoProvider)
 		{
-			return AssetInfoProvider->GetThumbnail(SelectedAssetData, SelectedAssetClassName);
+			const FSlateBrush* Brush = AssetInfoProvider->GetThumbnail(SelectedAssetData, SelectedAssetClassName);
+			if (Brush)
+			{
+				return Brush;
+			}
+			return AssetInfoProvider->GetIcon(SelectedAssetData, SelectedAssetClassName);
 		}
 	}
 	return nullptr;
@@ -499,6 +504,8 @@ EVisibility SObjectDetailsView::GetActorsVisibility() const
 
 void SObjectDetailsView::SetSelectedNodes(const TArray<TSharedPtr<FTableTreeNode>>& InSelectedNodes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SObjectDetailsView::SetSelectedNodes);
+
 	SelectedNodes = InSelectedNodes;
 	SelectedObjectNodes.Reset();
 
@@ -508,9 +515,12 @@ void SObjectDetailsView::SetSelectedNodes(const TArray<TSharedPtr<FTableTreeNode
 	UniqueActors.Reset();
 	AssetEntries.Reset();
 
-	for (const TSharedPtr<FTableTreeNode>& SelectedNode : SelectedNodes)
 	{
-		GatherObjectNodesRec(SelectedNode);
+		TRACE_CPUPROFILER_EVENT_SCOPE(SetSelectedNodes_GatherObjectNodes);
+		for (const TSharedPtr<FTableTreeNode>& SelectedNode : SelectedNodes)
+		{
+			GatherObjectNodesRec(SelectedNode);
+		}
 	}
 
 	if (SelectedObjectNodes.Num() == 1)
@@ -550,6 +560,8 @@ void SObjectDetailsView::GatherObjectNodesRec(TSharedPtr<FBaseTreeNode> Node)
 
 void SObjectDetailsView::AddObjectNode(TSharedPtr<FObjectNode> InObjectNode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SObjectDetailsView::AddObjectNode);
+
 	SelectedObjectNodes.Add(InObjectNode);
 
 	auto AssetInfoProvider = WeakAssetInfoProvider.Pin();
@@ -560,16 +572,20 @@ void SObjectDetailsView::AddObjectNode(TSharedPtr<FObjectNode> InObjectNode)
 
 	AssetInfoProvider->GetAssetData(*InObjectNode.Get(), SelectedAssetData);
 
-	const TSet<FActorInfo>& Actors = InObjectNode->GetMatchedActors();
-	for (const FActorInfo& Actor : Actors)
+	const FActorSet* ActorSet = InObjectNode->GetMatchedActors();
+	if (ActorSet)
 	{
-		if (!UniqueActors.Contains(Actor))
+		TRACE_CPUPROFILER_EVENT_SCOPE(AddObjectNode_AddActors);
+		for (const FActorInfo& Actor : ActorSet->Actors)
 		{
-			UniqueActors.Add(Actor);
-
-			auto Entry = MakeShared<FAssetInfoNode>();
-			Entry->Actor = Actor;
-			AssetEntries.Add(Entry);
+			bool bIsAlreadyInSet = false;
+			UniqueActors.Add(Actor, &bIsAlreadyInSet);
+			if (!bIsAlreadyInSet)
+			{
+				auto Entry = MakeShared<FAssetInfoNode>();
+				Entry->Actor = Actor;
+				AssetEntries.Add(Entry);
+			}
 		}
 	}
 }
