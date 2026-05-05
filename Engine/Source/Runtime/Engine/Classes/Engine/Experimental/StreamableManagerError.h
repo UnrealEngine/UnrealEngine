@@ -25,7 +25,7 @@ UE_DECLARE_ERROR(UE_API, StreamableManager, 12, AsyncLoadNotInstalled, "Async lo
 
 UE_DECLARE_ERROR_CONTEXT(UE_API, StreamableManager, AdditionalContext, "(RequestedPackage: {RequestedPackageName}, MissingObject: {MissingObject})", (FString, RequestedPackageName), (FString, MissingObject));
 
-UE_DECLARE_ERROR_CONTEXT(UE_API, StreamableManager, RequestContext, "(RequestDebugName: {DebugName}, AttemptedDownload:{AttemptedDownload}, RequestedAssets: {RequestedAssets})", (FString, DebugName), (TArray<FSoftObjectPath>, RequestedAssets), (bool, bAttemptedDownload, false));
+UE_DECLARE_ERROR_CONTEXT(UE_API, StreamableManager, RequestContext, "(RequestDebugName: {DebugName}, AttemptedDownload:{AttemptedDownload}, RequestedAssets: {RequestedAssets})", (FString, DebugName), (TArray<FSoftObjectPath>, RequestedAssets), (bool, AttemptedDownload, false));
 
 namespace StreamableManager
 {
