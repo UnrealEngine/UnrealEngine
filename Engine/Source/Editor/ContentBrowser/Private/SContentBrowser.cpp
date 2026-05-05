@@ -160,6 +160,7 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Navigation/SBreadcrumbTrail.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
@@ -3019,6 +3020,124 @@ void SContentBrowser::PopulateAddNewContextMenu(class UToolMenu* Menu)
 		OnNewFolderRequested,
 		OnGetContentRequested
 		);
+
+	// When right-clicking the asset view with no folder selected, expose folder actions for the current folder
+	if (ContextObject->OwnerDomain == EContentBrowserDataMenuContext_AddNewMenuDomain::AssetView
+		&& ContextObject->SelectedPaths.Num() == 1
+		&& !ContextObject->SelectedPaths[0].IsNone())
+	{
+		const FName CurrentVirtualPath = ContextObject->SelectedPaths[0];
+		const FContentBrowserItemPath CurrentItemPath(CurrentVirtualPath, EContentBrowserPathType::Virtual);
+		const FString CurrentVirtualPathString = CurrentVirtualPath.ToString();
+		const FContentBrowserItem CurrentItem = IContentBrowserDataModule::Get().GetSubsystem()->GetItemAtPath(CurrentVirtualPath, EContentBrowserItemTypeFilter::IncludeFolders);
+
+		FToolMenuSection& Section = Menu->AddSection("ContentBrowserFavorites", LOCTEXT("CurrentFolderFavoritesHeading", "Current Folder"));
+
+		if (CurrentItem.IsValid())
+		{
+			// Show in Explorer (only if there's a real folder on disk)
+			FString PhysicalPath;
+			const bool bHasPhysicalPath = CurrentItem.GetItemPhysicalPath(PhysicalPath) && FPaths::DirectoryExists(PhysicalPath);
+			if (bHasPhysicalPath)
+			{
+				Section.AddMenuEntry(
+					"Explore",
+					ContentBrowserUtils::GetExploreFolderText(),
+					LOCTEXT("CurFolder_ExploreTooltip", "Finds this folder on disk."),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.BrowseContent"),
+					FUIAction(FExecuteAction::CreateSPLambda(this, [this, CurrentItem]()
+					{
+						if (LegacyContentSourceWidgets && LegacyContentSourceWidgets->AssetViewPtr.IsValid())
+						{
+							ContentBrowserUtils::ExploreFolders({ CurrentItem }, LegacyContentSourceWidgets->AssetViewPtr.ToSharedRef());
+						}
+					}))
+				);
+			}
+
+			// Copy Path (only if the folder maps to a real package path)
+			FName PackagePath;
+			if (CurrentItem.Legacy_TryGetPackagePath(PackagePath))
+			{
+				Section.AddMenuEntry(
+					"CopyPath",
+					LOCTEXT("CurFolder_CopyFolderPath", "Copy Path"),
+					LOCTEXT("CurFolder_CopyFolderTooltip", "Copy the paths of the selected folder(s)"),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
+					FUIAction(FExecuteAction::CreateSPLambda(this, [CurrentItem]()
+					{
+						ContentBrowserUtils::CopyFolderReferencesToClipboard({ CurrentItem });
+					}))
+				);
+			}
+
+			// Set Color
+			const FString InvariantPathString = CurrentItem.GetInvariantPath().ToString();
+			Section.AddMenuEntry(
+				"SetColor",
+				LOCTEXT("CurFolder_SetColor", "Set Color"),
+				LOCTEXT("CurFolder_SetColorTooltip", "Sets the color this folder should appear as."),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Color"),
+				FUIAction(FExecuteAction::CreateSPLambda(this, [this, InvariantPathString]()
+				{
+					FLinearColor InitialColor = ContentBrowserUtils::GetDefaultColor();
+					if (const TOptional<FLinearColor> ExistingColor = ContentBrowserUtils::GetPathColor(InvariantPathString))
+					{
+						InitialColor = ExistingColor.GetValue();
+					}
+
+					FColorPickerArgs PickerArgs(InitialColor, FOnLinearColorValueChanged::CreateLambda([InvariantPathString](const FLinearColor InColor)
+					{
+						ContentBrowserUtils::SetPathColor(InvariantPathString, InColor);
+					}));
+					PickerArgs.bIsModal = false;
+					if (LegacyContentSourceWidgets && LegacyContentSourceWidgets->AssetViewPtr.IsValid())
+					{
+						PickerArgs.ParentWidget = LegacyContentSourceWidgets->AssetViewPtr;
+					}
+					OpenColorPicker(PickerArgs);
+				}))
+			);
+		}
+
+		if (ContentBrowserUtils::IsFavoriteFolder(CurrentItemPath))
+		{
+			Section.AddMenuEntry(
+				"RemoveFromFavorites",
+				LOCTEXT("CurFolder_RemoveFromFavorites", "Remove From Favorites"),
+				LOCTEXT("CurFolder_RemoveFromFavoritesTooltip", "Removes this folder from the favorites section."),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "PropertyWindow.Favorites_Disabled"),
+				FUIAction(FExecuteAction::CreateSPLambda(this, [this, CurrentVirtualPathString]()
+				{
+					ToggleFolderFavorite({ CurrentVirtualPathString });
+				}))
+			);
+
+			Section.AddMenuEntry(
+				"EditFavorite",
+				LOCTEXT("CurFolder_EditFavorite", "Edit Favorite Item"),
+				LOCTEXT("CurFolder_EditFavoriteTooltip", "Edit and configure favorite item options"),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
+				FUIAction(FExecuteAction::CreateSPLambda(this, [this, CurrentItemPath]()
+				{
+					EditFolderFavorite(CurrentItemPath);
+				}))
+			);
+		}
+		else
+		{
+			Section.AddMenuEntry(
+				"AddToFavorites",
+				LOCTEXT("CurFolder_AddToFavorites", "Add To Favorites"),
+				LOCTEXT("CurFolder_AddToFavoritesTooltip", "Adds this folder to the favorites section for easy access."),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Star"),
+				FUIAction(FExecuteAction::CreateSPLambda(this, [this, CurrentVirtualPathString]()
+				{
+					ToggleFolderFavorite({ CurrentVirtualPathString });
+				}))
+			);
+		}
+	}
 }
 
 bool SContentBrowser::CanWriteToCurrentPath() const
