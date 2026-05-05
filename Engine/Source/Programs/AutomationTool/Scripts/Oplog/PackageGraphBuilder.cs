@@ -47,11 +47,23 @@ namespace AutomationScripts.Oplog
 			for (int i = 0; i < count; i++)
 			{
 				var entry = PackageEntries[i];
+
+				string className = string.Empty;
+				bool isPrimaryAsset = false;
+				if (entry.AdditionalMetadata.TryGetValue(typeof(GlobalPackageMetaOp), out OplogEntry? globalMeta)
+					&& globalMeta is GlobalPackageMetaOp gm)
+				{
+					className = gm.Class;
+					isPrimaryAsset = gm.IsPrimaryAsset;
+				}
+
 				data.Metadata[i] = new PackageMetadata(
 					entry.PackageName,
 					entry.PackageId,
 					entry.Flags,
 					StartupPackages.Contains(entry.PackageName),
+					className,
+					isPrimaryAsset,
 					entry.PackageFiles,
 					entry.BulkDataFiles);
 
