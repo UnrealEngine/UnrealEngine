@@ -4,12 +4,15 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMContextImpl.h"
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMTask.h"
 
 namespace Verse
 {
+
+COREUOBJECT_API extern FOpErr StopInterpreterSentry;
 
 template <typename VFrameCallback, typename NativeFrameCallback>
 void FNativeFrame::WalkCallstackFrames(const FOp* InPC, VFrame* InFrame, VTask* InTask, VFrameCallback FrameCallback, NativeFrameCallback NativeCallback) const
@@ -18,7 +21,11 @@ void FNativeFrame::WalkCallstackFrames(const FOp* InPC, VFrame* InFrame, VTask* 
 	{
 		while (InFrame)
 		{
-			FrameCallback(InPC, InFrame);
+			if (InPC != &StopInterpreterSentry)
+			{
+				FrameCallback(InPC, InFrame);
+			}
+
 			if (InTask && InFrame == InTask->RootFrame.Get())
 			{
 				// InTask-spawn boundary: pivot to parent InTask's YieldFrame.
