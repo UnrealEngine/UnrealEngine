@@ -1478,8 +1478,12 @@ public:
 	NAVIGATIONSYSTEM_API virtual int GetNavigationBoundsForNavData(const ANavigationData& NavData, TArray<FBox>& OutBounds, ULevel* InLevel = nullptr) const;
 	static NAVIGATIONSYSTEM_API INavigationDataInterface* GetNavDataForActor(const AActor& Actor);
 	NAVIGATIONSYSTEM_API virtual void Configure(const UNavigationSystemConfig& Config) override;
-	NAVIGATIONSYSTEM_API virtual void AppendConfig(const UNavigationSystemConfig& NewConfig) override;
-	
+	NAVIGATIONSYSTEM_API virtual void AppendConfig(const UNavigationSystemConfig& NewConfig) override;	
+
+	/** Use with <UPROPERTY(meta=(GetOptions=NavigationSystem.NavigationSystemV1.GetSupportedAgentNames)) FName MyProp;> to get a dropdown of the project's supported agents.*/
+	UFUNCTION()
+	static NAVIGATIONSYSTEM_API TArray<FName> GetSupportedAgentNames();
+
 #if !UE_BUILD_SHIPPING
 	NAVIGATIONSYSTEM_API void GetOnScreenMessages(TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText>& OutMessages);
 #endif // !UE_BUILD_SHIPPING

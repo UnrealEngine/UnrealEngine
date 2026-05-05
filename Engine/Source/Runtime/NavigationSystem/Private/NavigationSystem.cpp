@@ -6510,6 +6510,34 @@ void UNavigationSystemV1::AppendConfig(const UNavigationSystemConfig& NewConfig)
 	}
 }
 
+TArray<FName> UNavigationSystemV1::GetSupportedAgentNames()
+{
+	TArray<FName> SupportedAgentNames;
+
+	// This is the UNavigationSystemBase subclass initialized via DefaultEngine.ini which is used as project settings.
+	TSubclassOf<const UNavigationSystemBase>  NavigationSystemClass = GEngine->NavigationSystemClass;
+	
+	if (NavigationSystemClass == nullptr)
+	{
+		return SupportedAgentNames;
+	}
+
+	const UNavigationSystemV1* NavigationSystem = Cast<UNavigationSystemV1>(NavigationSystemClass->GetDefaultObject());
+	if (NavigationSystem == nullptr)
+	{
+		// In case the .ini is empty
+		NavigationSystem = GetDefault<UNavigationSystemV1>();
+	}
+
+	SupportedAgentNames.Reserve(NavigationSystem->GetSupportedAgents().Num());
+	for (const FNavDataConfig& Config : NavigationSystem->GetSupportedAgents())
+	{
+		SupportedAgentNames.Add(Config.Name);
+	}
+
+	return SupportedAgentNames;
+}
+
 //----------------------------------------------------------------------//
 // UNavigationSystemModuleConfig
 //----------------------------------------------------------------------//
