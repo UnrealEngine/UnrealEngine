@@ -22,6 +22,24 @@ const EAutomationTestFlags TestFlags =
 	EAutomationTestFlags::EditorContext |
 	EAutomationTestFlags::ProductFilter |
 	EAutomationTestFlags::CriticalPriority;
+
+
+// Test plugin template (mostly exists so it can be marked as explicitly loaded)
+struct FPluginToolsetTestPluginTemplate : public FPluginTemplateDescription
+{
+	FPluginToolsetTestPluginTemplate()
+		: FPluginTemplateDescription(FText::FromString(TEXT("PluginToolsetTestPluginTemplate")),
+			FText::FromString(TEXT("Plugin template for testing creating plugins")),
+			IPluginManager::Get().FindPlugin(TEXT("PluginToolset"))->GetBaseDir() / TEXT("TestPluginTemplate"),
+			false, EHostType::Editor)
+	{
+	}
+
+	virtual void CustomizeDescriptorBeforeCreation(FPluginDescriptor& Descriptor) override
+	{
+		Descriptor.bExplicitlyLoaded = true;
+	}
+};
 }
 
 BEGIN_DEFINE_SPEC(
@@ -54,8 +72,32 @@ void ExpectException()
 	TestNotEqual(TEXT("Has Error"), *ExceptionHandler->GetException(), TEXT(""));
 	ExceptionHandler.Reset();
 }
+
+// Add a test template so at least one template exists
+void AddTestTemplateDescription()
+{
+	if (IModularFeatures::Get().IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
+	{
+		IPluginsEditorFeature& PluginEditor =
+			IModularFeatures::Get().GetModularFeature<IPluginsEditorFeature>(EditorFeatures::PluginsEditor);
+		PluginEditor.RegisterPluginTemplate(TestTemplate);
+	}
+}
+
+void RemoveTestTemplateDescription()
+{
+	if (IModularFeatures::Get().IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
+	{
+		IPluginsEditorFeature& PluginEditor =
+			IModularFeatures::Get().GetModularFeature<IPluginsEditorFeature>(EditorFeatures::PluginsEditor);
+		PluginEditor.UnregisterPluginTemplate(TestTemplate);
+	}
+}
+
 private:
 	TUniquePtr<UE::ToolsetRegistry::FToolCallExceptionHandler> ExceptionHandler;
+	TSharedRef<FPluginTemplateDescription> TestTemplate = MakeShareable(new FPluginToolsetTestPluginTemplate());
+
 END_DEFINE_SPEC(FPluginToolsetSpec)
 
 void FPluginToolsetSpec::Define()
@@ -247,16 +289,29 @@ void FPluginToolsetSpec::Define()
 		It(TEXT("Returns a list of plugin template descriptions"),
 			[this]()
 		{
+			if (!IModularFeatures::Get().IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
+			{
+				AddInfo(TEXT("PluginsEditor modular feature not available. Skipping test."));
+				return;
+			}
+			// Ensure at least one template description is available.
+			AddTestTemplateDescription();
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
 				TArray<FPluginTemplateDescriptionToolsetInfo> Result = UPluginToolset::GetPluginTemplateDescriptions();
 				TestTrue(TEXT("Non-empty result"), !Result.IsEmpty());
 			});
 			ExpectNoException();
+			RemoveTestTemplateDescription();
 		});
 
 		It(TEXT("all results can be found by FindPluginTemplateDescriptionForToolsetInfo"), [this]()
 		{
+			if (!IModularFeatures::Get().IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
+			{
+				AddInfo(TEXT("PluginsEditor modular feature not available. Skipping test."));
+				return;
+			}
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
 				const TArray<FPluginTemplateDescriptionToolsetInfo> Infos = UPluginToolset::GetPluginTemplateDescriptions();
@@ -270,6 +325,11 @@ void FPluginToolsetSpec::Define()
 
 		It(TEXT("empty info produces null result from FindPluginTemplateDescriptionForToolsetInfo"), [this]()
 		{
+			if (!IModularFeatures::Get().IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
+			{
+				AddInfo(TEXT("PluginsEditor modular feature not available. Skipping test."));
+				return;
+			}
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
 				TestFalse(TEXT("Null result"),
@@ -306,33 +366,82 @@ void FPluginToolsetSpec::Define()
 
 	Describe(TEXT("ValidateNewPluginNameAndLocation"), [this]()
 	{
-		It(TEXT("Returns true for valid name and location"), [this]()
+		It(TEXT("Raises error for unresolvable template"), [this]()
 		{
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
-				TestTrue(TEXT("Valid"), UPluginToolset::ValidateNewPluginNameAndLocation(
-					TEXT("TestPluginXYZ12345Valid"), FPaths::ProjectPluginsDir()));
+				TestFalse(TEXT("Valid"), UPluginToolset::ValidateNewPluginNameAndLocation(
+					TEXT("TestPluginXYZ12345Valid"), TEXT(""), false, FPluginTemplateDescriptionToolsetInfo{}));
+			});
+			ExpectExceptionContains(TEXT("PluginToolset"));
+		});
+
+		It(TEXT("Returns true for valid name and location"), [this]()
+		{
+			if (!IModularFeatures::Get().IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
+			{
+				AddInfo(TEXT("PluginsEditor modular feature not available. Skipping test."));
+				return;
+			}
+			// Ensure at least one template description is available.
+			AddTestTemplateDescription();
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				const TArray<FPluginTemplateDescriptionToolsetInfo> Infos = UPluginToolset::GetPluginTemplateDescriptions();
+				if (TestTrue(TEXT("Non-empty template descriptions."), !Infos.IsEmpty()))
+				{
+					TestTrue(TEXT("Valid"), UPluginToolset::ValidateNewPluginNameAndLocation(
+						TEXT("TestPluginXYZ12345Valid"), TEXT(""), false, Infos[0]));
+				}
 			});
 			ExpectNoException();
+			RemoveTestTemplateDescription();
 		});
 
 		It(TEXT("Raises error for taken plugin name"), [this]()
 		{
+			if (!IModularFeatures::Get().IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
+			{
+				AddInfo(TEXT("PluginsEditor modular feature not available. Skipping test."));
+				return;
+			}
+
+			// Ensure at least one template description is available.
+			AddTestTemplateDescription();
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
-				UPluginToolset::ValidateNewPluginNameAndLocation(
-					TEXT("ToolsetRegistry"), FPaths::ProjectPluginsDir());
+				const TArray<FPluginTemplateDescriptionToolsetInfo> Infos = UPluginToolset::GetPluginTemplateDescriptions();
+				if (TestTrue(TEXT("Non-empty template descriptions."), !Infos.IsEmpty()))
+				{
+					TestFalse(TEXT("Valid"), UPluginToolset::ValidateNewPluginNameAndLocation(
+						TEXT("ToolsetRegistry"), TEXT(""), false, Infos[0]));
+				}
 			});
 			ExpectExceptionContains(TEXT("PluginToolset"));
+			RemoveTestTemplateDescription();
 		});
 
 		It(TEXT("Raises error for empty name"), [this]()
 		{
+			if (!IModularFeatures::Get().IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
+			{
+				AddInfo(TEXT("PluginsEditor modular feature not available. Skipping test."));
+				return;
+			}
+
+			// Ensure at least one template description is available.
+			AddTestTemplateDescription();
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
-				UPluginToolset::ValidateNewPluginNameAndLocation(TEXT(""), FPaths::ProjectPluginsDir());
+				const TArray<FPluginTemplateDescriptionToolsetInfo> Infos = UPluginToolset::GetPluginTemplateDescriptions();
+				if (TestTrue(TEXT("Non-empty template descriptions."), !Infos.IsEmpty()))
+				{
+					TestFalse(TEXT("Valid"), UPluginToolset::ValidateNewPluginNameAndLocation(
+						TEXT(""), TEXT(""), false, Infos[0]));
+				}
 			});
 			ExpectExceptionContains(TEXT("PluginToolset"));
+			RemoveTestTemplateDescription();
 		});
 	});
 
@@ -340,25 +449,36 @@ void FPluginToolsetSpec::Define()
 	{
 		It(TEXT("Raises error for taken plugin name"), [this]()
 		{
+			if (!IModularFeatures::Get().IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
+			{
+				AddInfo(TEXT("PluginsEditor modular feature not available. Skipping test."));
+				return;
+			}
+
+			// Ensure at least one template description is available.
+			AddTestTemplateDescription();
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
 				const TArray<FPluginTemplateDescriptionToolsetInfo> Infos = UPluginToolset::GetPluginTemplateDescriptions();
-				if (!Infos.IsEmpty())
+				if (TestTrue(TEXT("Non-empty template descriptions."), !Infos.IsEmpty()))
 				{
-					UPluginToolset::CreatePlugin(
-						TEXT("ToolsetRegistry"), FPaths::ProjectPluginsDir(), Infos[0], TEXT(""));
+					const FString Result = UPluginToolset::CreatePlugin(
+						TEXT("ToolsetRegistry"), TEXT(""), false, Infos[0], TEXT(""));
+					TestTrue(TEXT("Empty result"), Result.IsEmpty());
 				}
 			});
 			ExpectExceptionContains(TEXT("PluginToolset"));
+			RemoveTestTemplateDescription();
 		});
 
 		It(TEXT("Raises error for unresolvable template"), [this]()
 		{
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
-				UPluginToolset::CreatePlugin(
-					TEXT("TestPluginXYZ12345Valid"), FPaths::ProjectPluginsDir(),
+				const FString Result = UPluginToolset::CreatePlugin(
+					TEXT("TestPluginXYZ12345Valid"), TEXT(""), false,
 					FPluginTemplateDescriptionToolsetInfo{}, TEXT(""));
+				TestTrue(TEXT("Empty result"), Result.IsEmpty());
 			});
 			ExpectExceptionContains(TEXT("PluginToolset"));
 		});
@@ -373,80 +493,66 @@ void FPluginToolsetSpec::Define()
 				ExceptionHandler.Reset();
 				return;
 			}
-
-			if (IModularFeatures::Get().IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
+			if (!IModularFeatures::Get().IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
 			{
-				// Test plugin template (mostly exists so it can be marked as explicitly loaded)
-				struct FPluginToolsetTestPluginTemplate : public FPluginTemplateDescription
-				{
-					FPluginToolsetTestPluginTemplate()
-						: FPluginTemplateDescription(FText::FromString(TEXT("PluginToolsetTestPluginTemplate")),
-							FText::FromString(TEXT("Plugin template for testing creating plugins")),
-							IPluginManager::Get().FindPlugin(TEXT("PluginToolset"))->GetBaseDir() / TEXT("TestPluginTemplate"),
-							false, EHostType::Editor)
-					{
-					}
-
-					virtual void CustomizeDescriptorBeforeCreation(FPluginDescriptor& Descriptor) override
-					{
-						Descriptor.bExplicitlyLoaded = true;
-					}
-				};
-
-				// Add test template to plugin editor
-				TSharedRef<FPluginTemplateDescription> TestTemplate = MakeShareable(new FPluginToolsetTestPluginTemplate());
-
-				IPluginsEditorFeature& PluginEditor =
-					IModularFeatures::Get().GetModularFeature<IPluginsEditorFeature>(EditorFeatures::PluginsEditor);
-				PluginEditor.RegisterPluginTemplate(TestTemplate);
-
-
-				// Create our info for our actual test.
-				FPluginTemplateDescriptionToolsetInfo Info;
-				Info.Name = TestTemplate->Name;
-				Info.Description = TestTemplate->Description;
-				Info.OnDiskPath = TestTemplate->OnDiskPath;
-
-				const FString PluginName = TEXT("PluginToolsetTestXYZ12345");
-				const FString PluginLocation = FPaths::ProjectPluginsDir();
-
-				ExceptionHandler->CaptureErrorsIn([this, Info, &PluginName, &PluginLocation]()
-				{
-					TestTrue(TEXT("Created successfully"),
-						UPluginToolset::CreatePlugin(PluginName, PluginLocation, Info, TEXT("Test plugin")));
-				});
-
-
-				// Now clean up
-				const FString PluginFilePath = FPluginUtils::GetPluginFilePath(PluginLocation, PluginName, /*bFullPath*/ true);
-
-				// Remove from project config before unloading so that RefreshPluginsList (called
-				// internally by UnloadPlugin) doesn't re-enable the plugin when it re-discovers it.
-				FText DisableReason;
-				IProjectManager::Get().SetPluginEnabled(PluginName, false, DisableReason);
-
-				FText UnloadFailReason;
-				FPluginUtils::UnloadPlugin(PluginName, &UnloadFailReason);
-
-				// RemoveFromPluginsList expects the .uplugin file path, not the plugin name.
-				FText RemoveFailReason;
-				TestTrue(TEXT("PluginRemoveSuccess"), IPluginManager::Get().RemoveFromPluginsList(PluginFilePath, &RemoveFailReason));
-
-				if (USourceControlHelpers::IsAvailable())
-				{
-					// Revert the pending p4 add operations for all files in the plugin directory.
-					TArray<FString> FilesToRevert;
-					IFileManager::Get().FindFilesRecursive(FilesToRevert, *(PluginLocation / PluginName), TEXT("*"), true, false);
-					if (FilesToRevert.Num() > 0)
-					{
-						USourceControlHelpers::RevertFiles(FilesToRevert);
-					}
-				}
-				IFileManager::Get().DeleteDirectory(*(PluginLocation / PluginName), false, true);
-
-				PluginEditor.UnregisterPluginTemplate(TestTemplate);
-				ExpectNoException();
+				AddInfo(TEXT("PluginsEditor modular feature not available. Skipping test."));
+				return;
 			}
+
+			// Add test template to plugin editor
+			AddTestTemplateDescription();
+
+			// Create our info for our actual test.
+			FPluginTemplateDescriptionToolsetInfo Info;
+			Info.Name = TestTemplate->Name;
+			Info.Description = TestTemplate->Description;
+			Info.OnDiskPath = TestTemplate->OnDiskPath;
+			Info.bCanBePlacedInEngine = false;
+			Info.DefaultTemplateName = FText();
+
+			const FString PluginName = TEXT("PluginToolsetTestXYZ12345");
+			const FString PluginRelativeLocation = TEXT("Nested");
+			const FString ExpectedPluginAbsoluteLocation = FPaths::ProjectPluginsDir() / PluginRelativeLocation;
+			const FString ExpectedPluginPath = FPluginUtils::GetPluginFilePath(ExpectedPluginAbsoluteLocation, PluginName, /*bFullPath*/ true);
+			FString PluginAbsoluteLocation, PluginPath;
+			ExceptionHandler->CaptureErrorsIn([this, Info, &PluginName, &PluginRelativeLocation, &ExpectedPluginPath, &ExpectedPluginAbsoluteLocation, &PluginAbsoluteLocation, &PluginPath]()
+			{
+				PluginAbsoluteLocation = UPluginToolset::GeneratePluginFolderPath(*TestTemplate, false) / PluginRelativeLocation;
+				TestTrue(TEXT("Result plugin folder path matches"), FPaths::IsSamePath(ExpectedPluginAbsoluteLocation, PluginAbsoluteLocation));
+
+				PluginPath = UPluginToolset::CreatePlugin(PluginName, PluginRelativeLocation, false, Info, TEXT("Test plugin"));
+				TestTrue(TEXT("Result path matches"),
+					FPaths::IsSamePath(ExpectedPluginPath, PluginPath));
+			});
+
+
+			// Now clean up
+			// Remove from project config before unloading so that RefreshPluginsList (called
+			// internally by UnloadPlugin) doesn't re-enable the plugin when it re-discovers it.
+			FText DisableReason;
+			IProjectManager::Get().SetPluginEnabled(PluginName, false, DisableReason);
+
+			FText UnloadFailReason;
+			FPluginUtils::UnloadPlugin(PluginName, &UnloadFailReason);
+
+			// RemoveFromPluginsList expects the .uplugin file path, not the plugin name.
+			FText RemoveFailReason;
+			TestTrue(TEXT("PluginRemoveSuccess"), IPluginManager::Get().RemoveFromPluginsList(PluginPath, &RemoveFailReason));
+
+			if (USourceControlHelpers::IsAvailable())
+			{
+				// Revert the pending p4 add operations for all files in the plugin directory.
+				TArray<FString> FilesToRevert;
+				IFileManager::Get().FindFilesRecursive(FilesToRevert, *(PluginAbsoluteLocation / PluginName), TEXT("*"), true, false);
+				if (FilesToRevert.Num() > 0)
+				{
+					USourceControlHelpers::RevertFiles(FilesToRevert);
+				}
+			}
+			IFileManager::Get().DeleteDirectory(*(PluginAbsoluteLocation / PluginName), false, true);
+
+			RemoveTestTemplateDescription();
+			ExpectNoException();
 		});
 	});
 
