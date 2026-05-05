@@ -171,7 +171,8 @@ struct FVertexFactoryInterpolantsVSToPS
 #endif
 
 #if VF_USE_PRIMITIVE_SCENE_DATA
-	nointerpolation uint PrimitiveId : PRIMITIVE_ID;
+	// Note: SHADER_USES_PRIMITIVE_UBO pushes the DrawInstanceId through InstanceId.
+	nointerpolation uint InstanceId : INSTANCE_ID;
 #endif
 };
 
@@ -230,22 +231,23 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 	Result.TwoSidedSign = 1;
 
 #if VF_USE_PRIMITIVE_SCENE_DATA
-	Result.PrimitiveId = Interpolants.PrimitiveId;
-#endif
+	FInstanceSceneData InstanceData = GetInstanceSceneData(Interpolants.InstanceId);
+	Result.PrimitiveId = InstanceData.PrimitiveId;
 
-#if USE_INSTANCE_CULLING
-	FInstanceSceneData InstanceData = GetInstanceSceneData(Interpolants.PrimitiveId);
-	Result.PerInstanceRandom = InstanceData.RandomID;
-#if USES_PER_INSTANCE_CUSTOM_DATA
-	Result.CustomDataOffset = InstanceData.CustomDataOffset;
-	Result.CustomDataCount = InstanceData.CustomDataCount;
-#endif
-#if HAS_INSTANCE_LOCAL_TO_WORLD_PS
-	Result.InstanceLocalToWorld = InstanceData.LocalToWorld;
-#endif
-#if HAS_INSTANCE_WORLD_TO_LOCAL_PS
-	Result.InstanceWorldToLocal = InstanceData.WorldToLocal;
-#endif
+	#if USES_PER_INSTANCE_CUSTOM_DATA
+		Result.CustomDataOffset = InstanceData.CustomDataOffset;
+		Result.CustomDataCount  = InstanceData.CustomDataCount;
+	#endif
+		Result.PerInstanceRandom = InstanceData.RandomID;
+
+	#if HAS_INSTANCE_LOCAL_TO_WORLD_PS
+		Result.InstanceLocalToWorld = InstanceData.LocalToWorld;
+	#endif
+	#if HAS_INSTANCE_WORLD_TO_LOCAL_PS
+		Result.InstanceWorldToLocal = InstanceData.WorldToLocal;
+	#endif
+#else
+	Result.PrimitiveId = 0;
 #endif
 
 	return Result;
@@ -336,6 +338,10 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 #if USE_INSTANCE_CULLING
 	Result.InstanceLocalToWorld = Intermediates.SceneData.InstanceData.LocalToWorld;
 	Result.InstanceWorldToLocal = Intermediates.SceneData.InstanceData.WorldToLocal;
+#endif
+#if USES_PER_INSTANCE_CUSTOM_DATA && VF_USE_PRIMITIVE_SCENE_DATA
+	Result.CustomDataOffset = Intermediates.SceneData.InstanceData.CustomDataOffset;
+	Result.CustomDataCount  = Intermediates.SceneData.InstanceData.CustomDataCount;
 #endif
 	Result.PerInstanceRandom = Intermediates.SceneData.InstanceData.RandomID;
 	Result.PrevFrameLocalToWorld = Intermediates.PrevLocalToWorld;
@@ -892,7 +898,12 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 #endif
 
 #if VF_USE_PRIMITIVE_SCENE_DATA
-	Interpolants.PrimitiveId = Intermediates.SceneData.PrimitiveId;
+#if SHADER_USES_PRIMITIVE_UBO
+	// Note: SHADER_USES_PRIMITIVE_UBO pushes the DrawInstanceId through SceneData.PrimitiveId
+	Interpolants.InstanceId = Intermediates.SceneData.PrimitiveId;
+#else
+	Interpolants.InstanceId = Intermediates.SceneData.InstanceId;
+#endif
 #endif
 
 	return Interpolants;
@@ -968,7 +979,7 @@ FVertexFactoryRayTracingInterpolants VertexFactoryInterpolate(FVertexFactoryRayT
 #endif
 
 #if VF_USE_PRIMITIVE_SCENE_DATA
-	O.InterpolantsVSToPS.PrimitiveId = a.InterpolantsVSToPS.PrimitiveId;
+	O.InterpolantsVSToPS.InstanceId = a.InterpolantsVSToPS.InstanceId;
 #endif
 
 	return O;
@@ -983,7 +994,13 @@ float4 VertexFactoryGetTranslatedPrimitiveVolumeBounds(FVertexFactoryInterpolant
 uint VertexFactoryGetPrimitiveId(FVertexFactoryInterpolantsVSToPS Interpolants)
 {
 #if VF_USE_PRIMITIVE_SCENE_DATA
-	return Interpolants.PrimitiveId;
+#if SHADER_USES_PRIMITIVE_UBO
+	// Note: SHADER_USES_PRIMITIVE_UBO pushes the DrawInstanceId through InstanceId
+	return Interpolants.InstanceId;
+#else
+	FInstanceSceneData InstanceData = GetInstanceSceneData(Interpolants.InstanceId);
+	return InstanceData.PrimitiveId;
+#endif
 #else // VF_USE_PRIMITIVE_SCENE_DATA
 	return 0;
 #endif // VF_USE_PRIMITIVE_SCENE_DATA
