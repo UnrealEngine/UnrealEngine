@@ -1562,7 +1562,9 @@ void FMetaHumanPerformanceEditorToolkit::HandleFrameProcessed(int32 InFrameNumbe
 
 	if (bShowFramesAsTheyAreProcessed)
 	{
-		if (Performance->GetPipelineStage() == 0 || Performance->GetPipelineStage() == 1)
+		// Dont jump to processed frame for stage 2 of depth processing - its a quick stage and too frequent updates overwhelm editor.
+		// Could consider putting an artificial sleep in this stage to rate limit updates!
+		if (Performance->InputType != EDataInputType::DepthFootage || Performance->GetPipelineStage() == 0 || Performance->GetPipelineStage() == 1)
 		{
 			const FFrameRate TickRate = Sequence->GetMovieScene()->GetTickResolution();
 			const FFrameRate FrameRate = GetFrameRate();

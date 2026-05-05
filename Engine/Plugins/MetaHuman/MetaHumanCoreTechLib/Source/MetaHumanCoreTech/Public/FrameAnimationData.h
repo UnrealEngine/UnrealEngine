@@ -15,7 +15,9 @@ enum class EFrameAnimationQuality : uint8
 	Undefined,
 	Preview,
 	Final,
-	PostFiltered
+	PostFiltered,
+	Custom1,
+	Custom2,
 };
 
 UENUM()

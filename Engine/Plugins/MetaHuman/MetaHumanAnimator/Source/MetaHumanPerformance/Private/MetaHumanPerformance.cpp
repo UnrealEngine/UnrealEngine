@@ -1708,7 +1708,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			AddTongueSolveToPipeline(Pipeline, TongueSolver, Solver, DropFrame, AnimationResultsNode, AnimationResultsPinName);
 		}
 	}
-	else if ((PipelineStage == 1 || PipelineStage == 2) && InputType == EDataInputType::MonoFootage) // Further body anim processing passes
+	else if (PipelineStage > 0 && InputType == EDataInputType::MonoFootage) // Further body anim processing passes
 	{
 		if (BodyTrackerMode != EMetaHumanBodyTrackerMode::None && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 		{
@@ -2765,7 +2765,7 @@ void UMetaHumanPerformance::FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FP
 		}
 	}
 
-	if (PipelineStage == 0 || PipelineStage == 1 || PipelineStage == 2)
+	if (PipelineStage >= 0)
 	{
 		FFrameAnimationData& AnimationFrame = AnimationData[AnimationFrameNumber];
 		AnimationFrame = InPipelineData->MoveData<FFrameAnimationData>(AnimationResultsPinName);
@@ -2829,6 +2829,7 @@ void UMetaHumanPerformance::ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::
 	PipelineStageStartTime = 0.0;
 
 	int32 CompletedPipeline = Pipelines.Num() - 1;
+	const int32 MaxStages = 999;
 
 	if (BodyTrackerMode == EMetaHumanBodyTrackerMode::None)
 	{
@@ -2845,12 +2846,17 @@ void UMetaHumanPerformance::ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::
 		{
 			PipelineStage++; // Skip 3rd stage - filtering. 
 		}
+
+		if (PipelineStage == 2)
+		{
+			PipelineStage = MaxStages; // End of depth based processing
+		}
 	}
 	else
 	{ 
 		if (PipelineStage == BodyTrackerFinalPipelineStage)
 		{
-			PipelineStage = 2; // Skip all subsequent stages
+			PipelineStage = MaxStages; // Skip all subsequent stages
 		}
 	}
 
@@ -2861,7 +2867,7 @@ void UMetaHumanPerformance::ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::
 		OnStage1ProcessingFinishedDelegate.Broadcast();
 	}
 
-	if (PipelineStage == 3)
+	if (PipelineStage >= MaxStages)
 	{
 		PipelineFrameRangesIndex++;
 		PipelineStage = 0;
