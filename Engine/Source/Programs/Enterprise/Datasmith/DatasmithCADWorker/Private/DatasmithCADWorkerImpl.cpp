@@ -241,7 +241,7 @@ void FDatasmithCADWorkerImpl::CheckDuration(const CADLibrary::FFileDescriptor& F
 		FPlatformProcess::Sleep(0.1f);
 		if (FPlatformTime::Cycles64() > MaxCycles)
 		{
-			UE_LOGF(LogDatasmithCADWorker, Verbose, "Time exceeded to process %ls %ls. The maximum allowed duration is %ld s", *FileToProcess.GetFileName(), *FileToProcess.GetConfiguration(), MaxDuration);
+			UE_LOGF(LogDatasmithCADWorker, Verbose, "Time exceeded to process %ls %ls. The maximum allowed duration is %lld s", *FileToProcess.GetFileName(), *FileToProcess.GetConfiguration(), MaxDuration);
 			FPlatformMisc::RequestExit(true);
 		}
 	}
