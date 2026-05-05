@@ -335,7 +335,7 @@ bool FTrimAnalyzer::OnNewEvent(uint16 RouteId, const FEventTypeInfo& TypeInfo)
 
 	//////////////////////////////////////////////////
 
-	KnownEvents.OnNewEvent(EventId, LoggerName, EventName);
+	KnownEvents.OnNewEvent(TypeInfo);
 
 	//////////////////////////////////////////////////
 	// Known $Trace.* events
@@ -648,16 +648,6 @@ bool FTrimAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext&
 			else
 			{
 				WriteScalarField(FieldIndex, FieldInfo, EventData, EventBuilder);
-
-				// Detect timestamp fields...
-				if (FieldInfo.GetType() == FEventFieldInfo::EType::Integer &&
-					!FieldInfo.IsSigned() &&
-					FieldInfo.GetTypeSize() == 8 &&
-					FCStringAnsi::Strcmp(FieldInfo.GetName(), "Cycle") == 0)
-				{
-					const uint64 Cycle = EventData.GetValue<uint64>(FieldInfo.GetName());
-					UpdateThreadTime(CurrentThread, Context, Cycle);
-				}
 			}
 		}
 
