@@ -372,7 +372,7 @@ public class ScyllaBlobIndex : IBlobIndex
 		bool noReferencesFound = true;
 
 		IEnumerable<ScyllaBlobIncomingReference>? references = null;
-		const int MaxRetryAttempts = 5;
+		const int MaxRetryAttempts = 10;
 		Exception? timeoutException = null;
 		int delaySeconds = 2;
 		for (int i = 0; i < MaxRetryAttempts; i++)
