@@ -152,9 +152,11 @@ private:
  * Scope used when a test is expected to trigger an ensure. 
  * Prevents the ensure from triggering a DEBUG_BREAK when running with a debugger attached.
  */
+
 class FNetTestEnsureScope : public FEnsureScope
 {
 public:
+#if !UE_BUILD_SHIPPING
 	FNetTestEnsureScope()	
 		: FEnsureScope()
 		, bIgnoreDebugger(GIgnoreDebugger)
@@ -169,7 +171,13 @@ public:
 
 private:
 	bool bIgnoreDebugger;
+#else
+public:
+	FNetTestEnsureScope() = default;
+	~FNetTestEnsureScope() = default;
+#endif //!UE_BUILD_SHIPPING
 };
+
 
 /**
  * Properly scoped/RAII wrapper around a GameInstance/WorldContext/World that makes it easier to write tests
