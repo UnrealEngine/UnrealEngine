@@ -480,6 +480,20 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 		return false;
 	}
 
+	// Nanite skeletal meshes always render from clusters built against LOD 0's bone set.
+	// ASTP must source bone metadata from LOD 0 to match those clusters — if LOD 0's render
+	// data is unavailable (e.g., MinLodLevel > 0 stripped it out), we cannot register.
+	const FSkeletalMeshObject* MeshObject = ExtensionProxy->GetMeshObject();
+	if (MeshObject && MeshObject->IsNaniteMesh())
+	{
+		if (!RenderData->LODRenderData.IsValidIndex(0) || RenderData->LODRenderData[0].RequiredBones.IsEmpty())
+		{
+			UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: Nanite skinned asset '%ls' in provider '%ls' is missing LOD 0 render data. Nanite ASTP requires LOD 0 to be loaded (set MinLodLevel = 0).",
+				*SkinnedAsset->GetPathName(), *GetPathName());
+			return false;
+		}
+	}
+
 	const bool bHasMeshSpaceLayer = Layers.ContainsByPredicate([](const FAnimSequenceTransformProviderLayer& Layer) { return Layer.bMeshSpaceRotation; });
 	const int32 MaxBonesPerGroup = bHasMeshSpaceLayer ? SKINNING_MAX_BONES_PER_GROUP_MESHSPACE : SKINNING_MAX_BONES_PER_GROUP;
 	const int32 MinLODLevel = ExtensionProxy->GetMeshObject() ? ExtensionProxy->GetMeshObject()->MinLODLevel : 0;
@@ -1585,13 +1599,10 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 
 		for (int32 LayerIndex = 0; LayerIndex < NumLayers; LayerIndex++)
 		{
-			if (TrackPools[LayerIndex].GetNumDirtyTracks() > 0)
+			Patches[LayerIndex] = TrackPools[LayerIndex].Finalize([](FAnimSequenceTrackPackedData& Data)
 			{
-				Patches[LayerIndex] = TrackPools[LayerIndex].Finalize([](FAnimSequenceTrackPackedData& Data)
-				{
-					Data.ResetPatchFlags();
-				});
-			}
+				Data.ResetPatchFlags();
+			});
 
 			PatchLayers[LayerIndex].Layer  = Layers[LayerIndex];
 			PatchLayers[LayerIndex].Weight = Layers[LayerIndex].Weight;

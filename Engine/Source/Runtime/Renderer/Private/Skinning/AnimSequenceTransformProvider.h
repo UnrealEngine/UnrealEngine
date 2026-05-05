@@ -71,7 +71,7 @@ private:
 	struct FSequence;
 
 	void ProvideTransforms(FSkinningTransformProvider::FProviderContext& Context);
-	void UploadSequences(FRDGScatterUploader& ScatterUploader, uint32& NumTotalFramesRequested);
+	void UploadSequences(FRDGScatterUploader& ScatterUploader, uint32 NumTotalFramesRequested);
 
 	static void UploadBlockHeaders(
 		FRHICommandList& RHICmdList,
@@ -418,6 +418,7 @@ private:
 		TArray<FLOD> LODs;
 		uint32 MinLODLevel = 0;
 		uint32 NumMeshBones = 0;
+		bool bIsNaniteMesh = false;
 
 		uint64 GetAllocatedSize() const
 		{
