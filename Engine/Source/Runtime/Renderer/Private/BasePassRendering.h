@@ -326,9 +326,11 @@ public:
 		if (Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater))
 		{
 			// Must match GetSingleLayerWaterGBufferLayout: mode 0 = GBL_Default, mode 1 with prepass = GBL_Default,
-			// mode 1 without prepass or mode 2 = GBL_ForceVelocity
+			// mode 1 without prepass or forward renderer, or mode 2 = GBL_ForceVelocity
+			// Forward+MSAA requires multisampled depth target while velocity RT stays as single sampled. Need to fallback to GBL_ForceVelocity. 
 			const bool bDepthPrepass = IsSingleLayerWaterDepthPrepassEnabled(Parameters.Platform, GetMaxSupportedFeatureLevel(Parameters.Platform));
-			const bool bUseForceVelocity = (VelocityMode == 2) || (VelocityMode == 1 && !bDepthPrepass);
+			const bool bForwardMSAA = IsForwardShadingEnabled(Parameters.Platform);
+			const bool bUseForceVelocity = (VelocityMode == 2) || (VelocityMode == 1 && (!bDepthPrepass || bForwardMSAA));
 			OutEnvironment.SetDefine(TEXT("GBUFFER_LAYOUT"), bUseForceVelocity ? GBL_ForceVelocity : GBL_Default);
 		}
 	}
