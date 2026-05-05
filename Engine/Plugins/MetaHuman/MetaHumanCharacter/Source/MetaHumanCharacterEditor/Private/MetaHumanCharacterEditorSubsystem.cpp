@@ -1457,13 +1457,18 @@ void UMetaHumanCharacterEditorSubsystem::RemoveObjectToEdit(const UMetaHumanChar
 		return;
 	}
 
-	ForEachCharacterActor(InCharacter, [](TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface)
+	// Snapshot the actor list — DestroyMetaHumanCharacterEditorActor mutates it (RemoveAll), which would
+	// invalidate iterators if we called ForEachCharacterActor directly.
+	TArray<TScriptInterface<IMetaHumanCharacterEditorActorInterface>> ActorsToDestroy;
+	ForEachCharacterActor(InCharacter, [&ActorsToDestroy](TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface)
 	{
-		if (AActor* Actor = Cast<AActor>(ActorInterface.GetObject()))
-		{
-			Actor->Destroy();
-		}
+		ActorsToDestroy.Add(ActorInterface);
 	});
+
+	for (const TScriptInterface<IMetaHumanCharacterEditorActorInterface>& ActorInterface : ActorsToDestroy)
+	{
+		DestroyMetaHumanCharacterEditorActor(ActorInterface);
+	}
 
 	CharacterDataMap.Remove(InCharacter);
 
@@ -1571,6 +1576,30 @@ TScriptInterface<IMetaHumanCharacterEditorActorInterface> UMetaHumanCharacterEdi
 	});
 
 	return ActorInterface;
+}
+
+void UMetaHumanCharacterEditorSubsystem::DestroyMetaHumanCharacterEditorActor(TScriptInterface<IMetaHumanCharacterEditorActorInterface> InCharacterActor)
+{
+	if (!InCharacterActor)
+	{
+		return;
+	}
+
+	UObject* ActorObject = InCharacterActor.GetObject();
+
+	if (TSharedRef<FMetaHumanCharacterEditorData>* FoundData = CharacterDataMap.Find(InCharacterActor->GetCharacter()))
+	{
+		(*FoundData)->CharacterActorList.RemoveAll(
+			[ActorObject](const TWeakInterfacePtr<IMetaHumanCharacterEditorActorInterface>& Existing)
+			{
+				return Existing.GetObject() == ActorObject;
+			});
+	}
+
+	if (AActor* Actor = Cast<AActor>(ActorObject); IsValid(Actor))
+	{
+		Actor->Destroy();
+	}
 }
 
 AActor* UMetaHumanCharacterEditorSubsystem::SpawnMetaHumanActor(UMetaHumanCharacter* InCharacter, const bool bKeepTransient)
@@ -6160,14 +6189,9 @@ void UMetaHumanCharacterEditorSubsystem::AddReferencedObjects(UObject* InThis, F
 void UMetaHumanCharacterEditorSubsystem::ForEachCharacterActor(TNotNull<const UMetaHumanCharacter*> InCharacter, TFunction<void(TScriptInterface<class IMetaHumanCharacterEditorActorInterface>)> InFunc)
 {
 	check(CharacterDataMap.Contains(InCharacter));
-	TSharedRef<FMetaHumanCharacterEditorData> InCharacterData = CharacterDataMap[InCharacter];
-	for (TWeakInterfacePtr<IMetaHumanCharacterEditorActorInterface> CharacterActor : InCharacterData->CharacterActorList)
-	{
-		if (CharacterActor.IsValid())
-		{
-			InFunc(CharacterActor.ToScriptInterface());
-		}
-	}
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	ForEachCharacterActor(CharacterData, MoveTemp(InFunc));
 }
 
 FOnNotifyLightingEnvironmentChanged& UMetaHumanCharacterEditorSubsystem::OnLightEnvironmentChanged(TNotNull<const UMetaHumanCharacter*> InCharacter)
