@@ -807,6 +807,10 @@ UStreamableRenderAsset* FFastGeoPrimitiveComponent::GetStreamableNaniteAsset() c
 	return nullptr;
 }
 
+void FFastGeoPrimitiveComponent::GetStreamableRenderAssetInfo(TArray<struct FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const
+{
+}
+
 void FFastGeoPrimitiveComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
 {
 }

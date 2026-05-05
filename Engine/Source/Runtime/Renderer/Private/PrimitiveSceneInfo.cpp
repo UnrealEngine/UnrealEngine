@@ -2595,14 +2595,16 @@ void FPrimitiveSceneInfo::UpdateComponentLastRenderTime(float CurrentWorldTime, 
 {
 	SceneData->SetLastRenderTime(CurrentWorldTime, bUpdateLastRenderTimeOnScreen);
 
-	// Cheap inline gate: UpdateLastRenderTime is ENGINE_API (cross-DLL call from the Renderer
-	// module), so without this the common SSAM-disabled path pays a function call per visible
-	// primitive per view per frame just to early-return inside the callee.
-	if (bUpdateLastRenderTimeOnScreen
-		&& FSimpleStreamableAssetManager::IsEnabled()
-		&& FSimpleStreamableAssetManager::ShouldConsiderVisibility())
+	if (bUpdateLastRenderTimeOnScreen && FSimpleStreamableAssetManager::IsEnabled() && FSimpleStreamableAssetManager::ShouldConsiderVisibility())
 	{
-		FSimpleStreamableAssetManager::UpdateLastRenderTime(Proxy, CurrentWorldTime);
+		FSimpleStreamableAssetManager::Update(
+			FSimpleStreamableAssetManager::FUpdateLastRenderTime
+			{
+				Proxy,
+				Proxy->SimpleStreamableAssetManagerIndex,
+				CurrentWorldTime,
+			}
+		);
 	}
 
 #if UE_WITH_PSO_PRECACHING

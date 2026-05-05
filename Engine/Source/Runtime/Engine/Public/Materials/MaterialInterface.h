@@ -67,7 +67,6 @@ enum EShaderPlatform : uint16;
 struct FSubstrateCompilationConfig;
 class UMaterialExpressionCustomOutput;
 struct FMaterialInsights;
-struct FStreamingRenderAssetPrimitiveInfo;
 
 typedef TArray<FMaterialResource*> FMaterialResourceDeferredDeletionArray;
 
@@ -280,48 +279,32 @@ struct FMaterialAnalysisResult
 	uint16 EstimatedNumTextureSamplesPS = 0;
 };
 
+USTRUCT()
 struct FTextureSamplingInfo
 {
-	FTextureSamplingInfo()
-	{
-		for (uint32 Index = 0; Index < MAX_TEXCOORDS; ++Index)
-		{
-			ChannelMinSamplingScale[Index] = UE_MAX_FLT;
-		}
-	}
+	GENERATED_BODY()
 
-	explicit FTextureSamplingInfo(UTexture* InTexture)
-		: FTextureSamplingInfo()
-	{
-		Texture = InTexture;
-	}
+	FTextureSamplingInfo(UTexture* InTexture = nullptr)
+		: bIsValid(false)
+		, Texture(InTexture)
+		, ChannelMinSamplingScale(InPlace, UE_MAX_FLT)
+	{}
 
-	TObjectPtr<UTexture> Texture = nullptr;
+	bool bIsValid;
+	
+	UPROPERTY()
+	TObjectPtr<UTexture> Texture;
 
-	float ChannelMinSamplingScale[MAX_TEXCOORDS] = { };
-
-	ENGINE_API float GetTextureDensity(const FMeshUVChannelInfo& UVChannelData) const;
-	bool operator==(const FTextureSamplingInfo&) const = default;
+	TStaticArray<float, MAX_TEXCOORDS> ChannelMinSamplingScale;
 };
 
+USTRUCT()
 struct FMaterialCachedTexturesSamplingInfo
 {
-	struct FShaderPlatformMapping
-	{
-		TStaticArray<TArray<uint16>, EMaterialQualityLevel::Num> QualityMapping{};
-	};
+	GENERATED_BODY()
 
-	FShaderPlatformMapping ShaderPlatformMapping;
-
+	UPROPERTY()
 	TArray<FTextureSamplingInfo> TextureSamplingInfos;
-
-	void AddReferencedObjects(FReferenceCollector& Collector);
-	void GetStreamingRenderAssetPrimitiveInfo(
-		const FBoxSphereBounds& ComponentBounds,
-		const float ComponentScaling,
-		const FMeshUVChannelInfo& InUVChannelData,
-		const EMaterialQualityLevel::Type& MaterialQualityLevel,
-		TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingTextures) const;
 };
 
 UCLASS(Optional)
@@ -366,11 +349,13 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 public:
-	ENGINE_API TSharedPtr<const FMaterialCachedTexturesSamplingInfo> GetCachedTexturesSamplingInfo() const;
-	ENGINE_API virtual bool CalculateTexturesSamplingInfo(UTexture* Texture, FTextureSamplingInfo& OutTextureSamplingInfo) const;
-
-	UE_DEPRECATED(5.8, "CalculateTexturesSamplingInfo is now const, returns bool, and takes an FTextureSamplingInfo out-parameter. Override the new signature instead.")
-	virtual FTextureSamplingInfo CalculateTexturesSamplingInfo(UTexture* Texture) final { return FTextureSamplingInfo{}; }
+#if !WITH_EDITOR
+	const FMaterialCachedTexturesSamplingInfo* GetCachedTexturesSamplingInfo() const
+	{
+		return CachedTexturesSamplingInfo.GetPtrOrNull();
+	}
+	ENGINE_API virtual FTextureSamplingInfo CalculateTexturesSamplingInfo(UTexture* Texture);
+#endif
 
 	/** SubsurfaceProfile, for Screen Space Subsurface Scattering.. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Material, meta = (DisplayName = "Subsurface Profile"))
@@ -427,22 +412,14 @@ protected:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Instanced, Category = Material)
 	TArray<TObjectPtr<UAssetUserData>> AssetUserData;
 
+#if !WITH_EDITOR
 	ENGINE_API void CacheTexturesSamplingInfo();
 	ENGINE_API virtual bool CanCacheTexturesSamplingInfo() const;
+#endif
 
-	/** Build a fresh cache from GetUsedTextures + CalculateTexturesSamplingInfo. Stateless; holds no
-	 *  locks. Callable on GT/parallel-GT only; must not run on a generic worker. Shared between the
-	 *  proactive CacheTexturesSamplingInfo path and the lazy path inside GetCachedTexturesSamplingInfo. */
-	ENGINE_API TSharedPtr<FMaterialCachedTexturesSamplingInfo> ComputeCachedTexturesSamplingInfo() const;
-
-	/** Pre-cached texture sampling information used for texture streaming. Mutated on first lazy
-	 *  read from GetCachedTexturesSamplingInfo and on each proactive refresh, so the field is mutable
-	 *  to let the const read path populate it. Writes are serialized through CachedTexturesSamplingInfoLock. */
-	mutable TSharedPtr<FMaterialCachedTexturesSamplingInfo> CachedTexturesSamplingInfo = nullptr;
-
-	/** Guards CachedTexturesSamplingInfo publication so game-thread writers cannot tear against
-	 *  worker/render-thread readers that copy the shared pointer through GetCachedTexturesSamplingInfo. */
-	mutable FRWLock CachedTexturesSamplingInfoLock;
+	/** Pre-cached texture sampling information used for texture streaming (calculated on load) **/
+	UPROPERTY(Transient)
+	TOptional<FMaterialCachedTexturesSamplingInfo> CachedTexturesSamplingInfo;
 
 #if !WITH_EDITOR
 	/**
@@ -1453,8 +1430,7 @@ public:
 	ENGINE_API virtual float GetTextureDensity(FName TextureName, const struct FMeshUVChannelInfo& UVChannelData) const;
 
 #if !WITH_EDITOR
-    UE_DEPRECATED(5.8, "Use FTextureSamplingInfo::GetTextureDensity(const FMeshUVChannelInfo&) on the FTextureSamplingInfo directly.")
-    float GetTextureDensityWithCache(const FTextureSamplingInfo& TextureSamplingInfo, const FMeshUVChannelInfo& UVChannelData) const { return 0.0f; }
+	ENGINE_API float GetTextureDensityWithCache(const FTextureSamplingInfo& TextureSamplingInfo, const FMeshUVChannelInfo& UVChannelData) const;
 #endif
 
 	ENGINE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;

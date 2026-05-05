@@ -169,7 +169,7 @@ void FAsyncRenderAssetStreamingData::UpdatePerfectWantedMips_Async(FStreamingRen
 	}
 	else if (Settings.bFullyLoadUsedTextures)
 	{
-		if (StreamingRenderAsset.LastRenderTime < 300 || StreamingRenderAsset.GetFlag(FStreamingRenderAssetFlags::ForceFullyLoad))
+		if (StreamingRenderAsset.LastRenderTime < 300 || StreamingRenderAsset.bForceFullyLoad)
 		{
 			MaxSize_VisibleOnly = FLT_MAX;
 		}
@@ -183,7 +183,7 @@ void FAsyncRenderAssetStreamingData::UpdatePerfectWantedMips_Async(FStreamingRen
 		const EStreamableRenderAssetType AssetType = StreamingRenderAsset.RenderAssetType;
 		DynamicInstancesView.GetRenderAssetScreenSize(AssetType, RenderAsset, MaxSize, MaxSize_VisibleOnly, MaxNumForcedLODs, MaxAssetSize, bOutputToLog ? TEXT("Dynamic") : nullptr);
 		
-		if (FSimpleStreamableAssetManager::IsAssetRegistered(StreamingRenderAsset.SSAMAssetHandle))
+		if (FSimpleStreamableAssetManager::IsEnabled() && *StreamingRenderAsset.SimpleStreamableAssetManagerIndex != INDEX_NONE)
 		{
 			// No need to iterate more if render asset is already at maximum resolution.
 			const bool bAlreadyAtMaximumResolution = MaxSize_VisibleOnly >= MaxAssetSize || MaxNumForcedLODs >= StreamingRenderAsset.MaxAllowedMips;
@@ -192,8 +192,8 @@ void FAsyncRenderAssetStreamingData::UpdatePerfectWantedMips_Async(FStreamingRen
 				float TmpMaxSize = MaxSize;
 				float TmpMaxVisibleOnly = MaxSize_VisibleOnly;
 				int32 TmpMaxNumForcedLODs = MaxNumForcedLODs;
-
-				FSimpleStreamableAssetManager::GetRenderAssetScreenSize(AssetType, StreamingRenderAsset.SSAMAssetHandle, TmpMaxSize, TmpMaxVisibleOnly, TmpMaxNumForcedLODs, MaxAssetSize, StreamingRenderAsset.MaxAllowedMips, bOutputToLog ? TEXT("Static") : nullptr);
+				
+				FSimpleStreamableAssetManager::GetRenderAssetScreenSize(AssetType, *StreamingRenderAsset.SimpleStreamableAssetManagerIndex, TmpMaxSize, TmpMaxVisibleOnly, TmpMaxNumForcedLODs, MaxAssetSize, StreamingRenderAsset.MaxAllowedMips, bOutputToLog ? TEXT("Static") : nullptr);
 
 				MaxSize = FMath::Max(TmpMaxSize, MaxSize);
 				MaxSize_VisibleOnly = FMath::Max(TmpMaxVisibleOnly, MaxSize_VisibleOnly);
@@ -288,35 +288,14 @@ void FAsyncRenderAssetStreamingData::UpdatePerfectWantedMips_Async(FStreamingRen
 			MaxSize_VisibleOnly *= FinalBoostFactor;
 		}
 
-		// SSAM removals don't flow through FRenderAssetStreamingManager::SetRenderAssetsRemovedTimestamp
-		// the way legacy component/level removals do, so InstanceRemovedTimestamp would sit at its
-		// -FLT_MAX default for SSAM-managed assets and bUseUnkownRefHeuristic would fire the instant
-		// MaxSize drops to zero, skipping the 5 sec grace period meant to cover transient ref churn
-		// (component recreation, level transitions). Edge-detect the "SSAM registered -> not registered"
-		// transition here using the handle we already carry, and stamp the timestamp when we observe
-		// the flip. The previous-pass bit lives on the streaming asset so SSAM stays unaware of the
-		// streaming manager and the handle table doesn't grow a per-slot field that only the asset
-		// side would ever use.
-		//
-		// InstanceRemovedTimestamp is FStreamingRenderAsset::FAtomicTimestamp (relaxed-atomic double)
-		// because this write happens on the mip-calc task while legacy GT writers in
-		// FRenderAssetStreamingManager can be stamping concurrently. Both writers use
-		// FApp::GetCurrentTime(); whichever store wins yields a valid recent-removal time.
-		const bool bIsSSAMRegistered = FSimpleStreamableAssetManager::IsAssetRegistered(StreamingRenderAsset.SSAMAssetHandle);
-		if (StreamingRenderAsset.GetFlag(FStreamingRenderAssetFlags::WasSSAMRegistered) && !bIsSSAMRegistered)
-		{
-			StreamingRenderAsset.InstanceRemovedTimestamp = FApp::GetCurrentTime();
-		}
-		StreamingRenderAsset.SetFlag(FStreamingRenderAssetFlags::WasSSAMRegistered, bIsSSAMRegistered);
-
 		// Last part checks that it has been used since the last reference was removed.
 		const float TimeSinceRemoved = (float)(FApp::GetCurrentTime() - StreamingRenderAsset.InstanceRemovedTimestamp);
-		bool bUseUnkownRefHeuristic = MaxSize == 0 && MaxSize_VisibleOnly == 0 && !MaxNumForcedLODs && StreamingRenderAsset.LastRenderTime < TimeSinceRemoved - 5.f;
-		if (bUseUnkownRefHeuristic)
+		StreamingRenderAsset.bUseUnkownRefHeuristic = MaxSize == 0 && MaxSize_VisibleOnly == 0 && !MaxNumForcedLODs && StreamingRenderAsset.LastRenderTime < TimeSinceRemoved - 5.f;
+		if (StreamingRenderAsset.bUseUnkownRefHeuristic)
 		{
 			if (Settings.bMipCalculationEnablePerLevelList)
 			{
-				bUseUnkownRefHeuristic = !bCulled;
+				StreamingRenderAsset.bUseUnkownRefHeuristic = !bCulled;
 			}
 			else
 			{
@@ -326,7 +305,7 @@ void FAsyncRenderAssetStreamingData::UpdatePerfectWantedMips_Async(FStreamingRen
 					const FRenderAssetInstanceAsyncView& StaticInstancesView = StaticInstancesViews[StaticViewIndex];
 					if (StaticInstancesView.HasRenderAssetReferences(RenderAsset))
 					{
-						bUseUnkownRefHeuristic = false;
+						StreamingRenderAsset.bUseUnkownRefHeuristic = false;
 						break;
 					}
 				}
@@ -334,7 +313,7 @@ void FAsyncRenderAssetStreamingData::UpdatePerfectWantedMips_Async(FStreamingRen
 
 			// Ignore bUseUnkownRefHeuristic if they haven't been used in the last 90 sec.
 			// If critical, it must be implemented using the ForceFullyLoad logic.
-			if (bUseUnkownRefHeuristic && StreamingRenderAsset.LastRenderTime < 90.0f && ((Settings.DropMips != 3 && Settings.DropMips != 4) || AssetType == EStreamableRenderAssetType::Texture))
+			if (StreamingRenderAsset.bUseUnkownRefHeuristic && StreamingRenderAsset.LastRenderTime < 90.0f && ((Settings.DropMips != 3 && Settings.DropMips != 4) || AssetType == EStreamableRenderAssetType::Texture))
 			{
 				if (bOutputToLog) UE_LOGF(LogContentStreaming, Log,  "  UnkownRef");
 				MaxSize = FMath::Max(MaxSize, MaxAllowedSize); // affected by HiddenPrimitiveScale
@@ -344,10 +323,9 @@ void FAsyncRenderAssetStreamingData::UpdatePerfectWantedMips_Async(FStreamingRen
 				}
 			}
 		}
-		StreamingRenderAsset.SetFlag(FStreamingRenderAssetFlags::UseUnkownRefHeuristic, bUseUnkownRefHeuristic);
 
 		// TODO: for meshes, how to determine whether they are HLOD?
-		if (StreamingRenderAsset.GetFlag(FStreamingRenderAssetFlags::ForceFullyLoad)
+		if (StreamingRenderAsset.bForceFullyLoad
 			|| (AssetType == EStreamableRenderAssetType::Texture
 				&& StreamingRenderAsset.LODGroup == TEXTUREGROUP_HierarchicalLOD
 				&& Settings.HLODStrategy == 2))
@@ -1035,7 +1013,7 @@ void FRenderAssetStreamingMipCalcTask::UpdatePendingStreamingStatus_Async()
 	for (int32 AssetIndex = 0; AssetIndex < StreamingRenderAssets.Num() && !IsAborted(); ++AssetIndex)
 	{
 		const FStreamingRenderAsset& StreamingTexture = StreamingRenderAssets[AssetIndex];
-		if (StreamingTexture.GetFlag(FStreamingRenderAssetFlags::HasUpdatePending) != StreamingTexture.HasUpdatePending(bIsStreamingPaused, HasAnyView()))
+		if (StreamingTexture.bHasUpdatePending != StreamingTexture.HasUpdatePending(bIsStreamingPaused, HasAnyView()))
 		{
 			// The texture/mesh state are only updated on the gamethread, where we can make sure the UStreamableRenderAsset is in sync.
 			PendingUpdateDirties.Add(AssetIndex);
@@ -1223,11 +1201,11 @@ void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 		Stats.WantedMips += UsedSize;
 		Stats.CachedMips += FMath::Max<int64>(ResidentSize - UsedSize, 0);
 
-		if (GIsEditor && StreamingRenderAsset.GetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic))
+		if (GIsEditor && StreamingRenderAsset.bForceFullyLoadHeuristic)
 		{
 			Stats.ForcedMips += UsedSize;
 		}
-		else if (StreamingRenderAsset.GetFlag(FStreamingRenderAssetFlags::UseUnkownRefHeuristic))
+		else if (StreamingRenderAsset.bUseUnkownRefHeuristic)
 		{
 			Stats.UnkownRefMips += UsedSize;
 		}
@@ -1242,7 +1220,7 @@ void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 				Stats.VisibleMips += VisibleWantedSize;
 
 				// Forced mips are not the same as hidden mips as they are loaded because the user wants them absolutly
-				if (StreamingRenderAsset.GetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic)
+				if (StreamingRenderAsset.bForceFullyLoadHeuristic
 					|| (StreamingRenderAsset.IsTexture()
 						&& StreamingRenderAsset.LODGroup == TEXTUREGROUP_HierarchicalLOD
 						&& Settings.HLODStrategy > 0))

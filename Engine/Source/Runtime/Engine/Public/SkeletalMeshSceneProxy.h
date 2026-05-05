@@ -74,8 +74,6 @@ public:
 
 	virtual bool CanApplyStreamableRenderAssetScaleFactor() const override { return true; }
 
-	ENGINE_API virtual void GetStreamableRenderAssetInfo(const FBoxSphereBounds& InPrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const override;
-
 	/** Return the bounds for the pre-skinned primitive in local space */
 	virtual void GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const override { OutBounds = PreSkinnedLocalBounds; }
 
@@ -165,7 +163,6 @@ protected:
 	TUniquePtr<FSkinningSceneExtensionProxy> SceneExtensionProxy;
 	FSkeletalMeshRenderData* RenderData;
 	int32 MinLODLevel;
-	int32 ForceStreamedLOD;
 	uint8 NumLODs = 1u;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

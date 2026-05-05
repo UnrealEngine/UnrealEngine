@@ -711,7 +711,7 @@ void FStreamingTextureLevelContext::ProcessMaterial(const FBoxSphereBounds& Comp
 {
 	ensure(MaterialData.IsValid());
 
-	auto ProcessTexture = [this, &ComponentBounds, &MaterialData, ComponentScaling, &OutStreamingTextures](UTexture* Texture)
+	auto ProcessTexture = [this, &ComponentBounds, &MaterialData, ComponentScaling, &OutStreamingTextures](UTexture* Texture, const FTextureSamplingInfo* TextureSamplingInfo = nullptr)
 	{
 #if WITH_EDITOR
 		if (GetTextureIsStreamable(*Texture))
@@ -719,7 +719,17 @@ void FStreamingTextureLevelContext::ProcessMaterial(const FBoxSphereBounds& Comp
 		if (Texture->IsStreamable())
 #endif
 		{
-			float TextureDensity = MaterialData.Material->GetTextureDensity(Texture->GetFName(), *MaterialData.UVChannelData);
+			float TextureDensity = 0.f;
+#if !WITH_EDITOR
+			if (TextureSamplingInfo)
+			{
+				TextureDensity = MaterialData.Material->GetTextureDensityWithCache(*TextureSamplingInfo, *MaterialData.UVChannelData);
+			}
+			else
+#endif
+			{
+				TextureDensity = MaterialData.Material->GetTextureDensity(Texture->GetFName(), *MaterialData.UVChannelData);
+			}
 
 			if (!TextureDensity)
 			{
@@ -790,13 +800,15 @@ void FStreamingTextureLevelContext::ProcessMaterial(const FBoxSphereBounds& Comp
 	}
 	else
 	{
-#endif
-		if (TSharedPtr<const FMaterialCachedTexturesSamplingInfo> CachedSamplingInfo = MaterialData.Material->GetCachedTexturesSamplingInfo())
+		if (const FMaterialCachedTexturesSamplingInfo* CachedTexturesSamplingInfo = MaterialData.Material->GetCachedTexturesSamplingInfo())
 		{
-			CachedSamplingInfo->GetStreamingRenderAssetPrimitiveInfo(ComponentBounds, ComponentScaling, *MaterialData.UVChannelData, QualityLevel, OutStreamingTextures);
+			for (const FTextureSamplingInfo& SamplingInfo : CachedTexturesSamplingInfo->TextureSamplingInfos)
+			{
+				ProcessTexture(SamplingInfo.Texture, &SamplingInfo);
+			}
 		}
-		// This is a legacy code path that is not expected to run on worker threads.
-		else if (IsInGameThread() || IsInParallelGameThread())
+		else
+#endif
 		{
 			TArray<UTexture*> Textures;
 			MaterialData.Material->GetUsedTextures(Textures, QualityLevel, GetFeatureLevelShaderPlatform_Checked(FeatureLevel));

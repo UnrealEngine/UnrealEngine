@@ -3735,21 +3735,11 @@ void GetNaniteResourcesSizeEx(const Nanite::FResources& InResources, FResourceSi
 
 void Nanite::FSceneProxyBase::GetStreamableRenderAssetInfo(const FBoxSphereBounds& InPrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const
 {
-
-	constexpr float ComponentScaling = 1.0f;
-	const EMaterialQualityLevel::Type QualityLevel = GetCurrentMaterialQualityLevelChecked();
-
+	FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked());
+	LevelContext.SetForceNoUseBuiltData(true);
+		
 	for (const FMaterialSection& Section : MaterialSections)
 	{
-		// Precache / in-flight proxies can still have a null ShadingMaterialProxy before ResetToDefaultMaterial
-		// or ShadingMaterial->GetRenderProxy() has populated the section. Skip defensively rather than
-		// deref-crash. The outer UMaterialInterface null check below also tolerates GetMaterialInterface()
-		// returning null once we have a proxy.
-		if (!Section.ShadingMaterialProxy)
-		{
-			continue;
-		}
-
 		if (const UMaterialInterface* ShadingMaterial = Section.ShadingMaterialProxy->GetMaterialInterface())
 		{
 			FMeshUVChannelInfo UVChannelData;
@@ -3757,18 +3747,14 @@ void Nanite::FSceneProxyBase::GetStreamableRenderAssetInfo(const FBoxSphereBound
 			UVChannelData.LocalUVDensities[0] = Section.LocalUVDensities[0];
 			UVChannelData.LocalUVDensities[1] = Section.LocalUVDensities[1];
 			UVChannelData.LocalUVDensities[2] = Section.LocalUVDensities[2];
-			UVChannelData.LocalUVDensities[3] = Section.LocalUVDensities[3];
+			UVChannelData.LocalUVDensities[3] = Section.LocalUVDensities[3];			
 
-			if (TSharedPtr<const FMaterialCachedTexturesSamplingInfo> CachedSamplingInfo = ShadingMaterial->GetCachedTexturesSamplingInfo())
-			{
-				CachedSamplingInfo->GetStreamingRenderAssetPrimitiveInfo(InPrimitiveBounds, ComponentScaling, UVChannelData, QualityLevel, OutStreamableRenderAssets);
-			}
-			else
-			{
-				// Unexpected - Cache unavailable
-				// Skip this material, the streamer won't see this material's textures.
-				ensureMsgf(IsRunningCookCommandlet(), TEXT("No cached texture sampling info for material %s; skipping its textures in the streaming report."), *ShadingMaterial->GetName());
-			}
+			FPrimitiveMaterialInfo MaterialData;
+			MaterialData.PackedRelativeBox = PackedRelativeBox_Identity;
+			MaterialData.UVChannelData = &UVChannelData;
+			MaterialData.Material = ShadingMaterial;
+			
+			LevelContext.ProcessMaterial(InPrimitiveBounds, MaterialData, 1.0f, OutStreamableRenderAssets);
 		}
 	}
 }

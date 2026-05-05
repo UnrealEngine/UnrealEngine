@@ -471,7 +471,6 @@ void FRenderAssetStreamingManager::IncrementalUpdate(float Percentage, bool bUpd
 
 	if (FSimpleStreamableAssetManager::IsEnabled())
 	{
-		FSimpleStreamableAssetManager::ProcessFallbackRegistrations_GameThread();
 		return;
 	}
 	
@@ -544,7 +543,7 @@ void FRenderAssetStreamingManager::TickFastResponseAssets()
 		{
 			RenderAsset->StreamIn(Asset.MaxAllowedMips, true);
 			RenderAsset->bHasStreamingUpdatePending = true;
-			Asset.SetFlag(FStreamingRenderAssetFlags::HasUpdatePending, true);
+			Asset.bHasUpdatePending = true;
 			VisibleFastResponseRenderAssetIndices.Add(StreamingIdx);
 
 			for (int32 Idx = 0; Idx < PendingMipCopyRequests.Num(); ++Idx)
@@ -605,7 +604,7 @@ void FRenderAssetStreamingManager::ProcessAddedRenderAssets()
 		{
 			Asset->StreamingIndex = StreamingRenderAssets.Num();
 			TConstArrayView<int32> NumStreamedMips = GetNumStreamedMipsArray(Asset->GetRenderAssetType());
-			new (StreamingRenderAssets) FStreamingRenderAsset(Asset, NumStreamedMips, Settings);
+			new (StreamingRenderAssets) FStreamingRenderAsset(Asset, Asset->SimpleStreamableAssetManagerIndex, NumStreamedMips, Settings);
 		}
 	}
 	PendingStreamingRenderAssets.Reset();
@@ -649,8 +648,7 @@ void FRenderAssetStreamingManager::ConditionalUpdateStaticData()
 #endif
 
 		// If the material quality changes, everything needs to be updated.
-		if (!FSimpleStreamableAssetManager::IsEnabled()
-				&& (bDebugSettingsChanged || PreviousSettings.MaterialQualityLevel != Settings.MaterialQualityLevel))
+		if (!FSimpleStreamableAssetManager::IsEnabled() && (bDebugSettingsChanged || PreviousSettings.MaterialQualityLevel != Settings.MaterialQualityLevel))
 		{
 			TArray<ULevel*, TInlineAllocator<32> > Levels;
 
@@ -760,7 +758,7 @@ void FRenderAssetStreamingManager::UpdatePendingStates(bool bUpdateDynamicCompon
 
 	if (FSimpleStreamableAssetManager::IsEnabled())
 	{
-		return;
+		return; 
 	}
 	
 	if (bUpdateDynamicComponents)
@@ -1398,7 +1396,7 @@ void FRenderAssetStreamingManager::UpdateIndividualRenderAsset( UStreamableRende
 	const TConstArrayView<int32> NumStreamedMips = GetNumStreamedMipsArray(StreamingRenderAsset->RenderAssetType);
 	StreamingRenderAsset->UpdateDynamicData(NumStreamedMips, Settings);
 
-	if (StreamingRenderAsset->GetFlag(FStreamingRenderAssetFlags::ForceFullyLoad)) // Somewhat expected at this point.
+	if (StreamingRenderAsset->bForceFullyLoad) // Somewhat expected at this point.
 	{
 		StreamingRenderAsset->WantedMips = StreamingRenderAsset->BudgetedMips = StreamingRenderAsset->MaxAllowedMips;
 	}
@@ -1660,7 +1658,7 @@ void FRenderAssetStreamingManager::StreamRenderAssets( bool bProcessEverything )
 			const bool bNewState = StreamingRenderAsset.HasUpdatePending(bPauseRenderAssetStreaming, AsyncTask.HasAnyView());
 
 			// Always update the texture/mesh and the streaming texture/mesh together to make sure they are in sync.
-			StreamingRenderAsset.SetFlag(FStreamingRenderAssetFlags::HasUpdatePending, bNewState);
+			StreamingRenderAsset.bHasUpdatePending = bNewState;
 			if (StreamingRenderAsset.RenderAsset)
 			{
 				StreamingRenderAsset.RenderAsset->bHasStreamingUpdatePending = bNewState;
@@ -1677,7 +1675,7 @@ void FRenderAssetStreamingManager::StreamRenderAssets( bool bProcessEverything )
 		{
 			FStreamingRenderAsset& Asset = StreamingRenderAssets[Idx];
 			Asset.BudgetMipBias = 0;
-			Asset.SetFlag(FStreamingRenderAssetFlags::IgnoreStreamingMipBias, true);
+			Asset.bIgnoreStreamingMipBias = true;
 
 			// If optional mips is available but not counted, they will be counted later in UpdateDynamicData
 			if (Asset.RenderAsset)
@@ -2189,8 +2187,7 @@ void FRenderAssetStreamingManager::GetObjectReferenceBounds(const UObject* RefOb
 			}
 		}
 	}
-
-	if (RenderAsset && FSimpleStreamableAssetManager::IsEnabled())
+	else if (RenderAsset)
 	{
 		FSimpleStreamableAssetManager::GetAssetReferenceBounds(RenderAsset, AssetBoxes);
 	}
@@ -2295,7 +2292,7 @@ void FRenderAssetStreamingManager::AddRenderedTextureStats(TMap<FString, FRender
 	for (const FStreamingRenderAsset& StreamingRenderAsset : AsyncUnsafeStreamingRenderAssets)
 	{
 		const UStreamableRenderAsset* RenderAsset = StreamingRenderAsset.RenderAsset;
-		if (RenderAsset == nullptr || StreamingRenderAsset.GetFlag(FStreamingRenderAssetFlags::UseUnkownRefHeuristic)
+		if (RenderAsset == nullptr || StreamingRenderAsset.bUseUnkownRefHeuristic
 			|| StreamingRenderAsset.RenderAssetType != EStreamableRenderAssetType::Texture || StreamingRenderAsset.LastRenderTime == UE_MAX_FLT)
 		{
 			continue;
@@ -2387,7 +2384,7 @@ bool FRenderAssetStreamingManager::HandleListStreamingRenderAssetsCommand( const
 	{
 		const FStreamingRenderAsset& StreamingRenderAsset = StreamingRenderAssets[Idx];
 		if (!StreamingRenderAsset.RenderAsset) continue;
-		if (bShouldOnlyListUnkownRef && !StreamingRenderAsset.GetFlag(FStreamingRenderAssetFlags::UseUnkownRefHeuristic)) continue;
+		if (bShouldOnlyListUnkownRef && !StreamingRenderAsset.bUseUnkownRefHeuristic) continue;
 
 		SortedRenderAssets.Add(StreamingRenderAsset.RenderAsset->GetFullName(), Idx);
 	}
@@ -2887,10 +2884,9 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 		FAsyncRenderAssetStreamingData& StreamingData = AsyncWork->GetTask().StreamingData;
 		
 		FSimpleStreamableAssetManager::FScopedLock ScopedLock(FSimpleStreamableAssetManager::GetCriticalSection(), FSimpleStreamableAssetManager::IsEnabled());
-		FSimpleStreamableAssetManager::Process();
-
 		if (FSimpleStreamableAssetManager::IsEnabled())
 		{
+			FSimpleStreamableAssetManager::Process();
 			StreamingData.Init(CurrentViewInfos, LastWorldUpdateTime);
 		}
 		else
@@ -2970,7 +2966,7 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 					float TimeLeft = (float)(RenderAsset->ForceMipLevelsToBeResidentTimestamp - FApp::GetCurrentTime());
 					UE_LOGF(LogContentStreaming, Log, "  Force all mips:  %.1f seconds left", FMath::Max(TimeLeft, 0.0f));
 				}
-				else if (StreamingRenderAsset.GetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic))
+				else if (StreamingRenderAsset.bForceFullyLoadHeuristic)
 				{
 					UE_LOGF(LogContentStreaming, Log, "  Force all mips:  bForceFullyLoad");
 				}
@@ -3067,7 +3063,7 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 						}
 
 						// Asset cinematic mips : see UTextureLODSettings::CalculateLODBias() and FStreamingRenderAsset::UpdateDynamicData(), included in CachedCombinedLODBias
-						if (RenderAsset->NumCinematicMipLevels && !(StreamingRenderAsset.GetFlag(FStreamingRenderAssetFlags::ForceFullyLoad) && RenderAsset->bUseCinematicMipLevels))
+						if (RenderAsset->NumCinematicMipLevels && !(StreamingRenderAsset.bForceFullyLoad && RenderAsset->bUseCinematicMipLevels))
 						{
 							BiasDesc += FString::Printf(TEXT(" [Asset.Cine:%d]"), RenderAsset->NumCinematicMipLevels);
 							CumuBias += RenderAsset->NumCinematicMipLevels;

@@ -61,7 +61,6 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PrimitiveComponentHelper.h"
 #include "Materials/MaterialInterface.h"
-#include "Streaming/SimpleStreamableAssetManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PrimitiveComponent)
 
@@ -1938,23 +1937,6 @@ void UPrimitiveComponent::BeginDestroy()
 	if (IsAttachedToStreamingManager())
 	{
 		IStreamingManager::Get().NotifyPrimitiveDetached(this);
-	}
-
-	// Capture-and-clear in one atomic op so the leak check sees a stable snapshot. A real
-	// leak is a captured handle that's sentinel-valid AND still points at a live slot
-	// (not stale); stale or default-invalid captures mean cleanup already happened or
-	// never registered.
-	const FSSAMPrimitiveHandle CapturedSSAMHandle = SSAMPrimitiveHandle.Exchange(FSSAMPrimitiveHandle{});
-	const bool bMissedUnregister = CapturedSSAMHandle.IsValid() && !CapturedSSAMHandle.IsStale();
-	ensureMsgf(!bMissedUnregister,
-		TEXT("Component held a live SSAM handle at BeginDestroy -- Unregister was missed. ")
-		TEXT("This component should be created and destroyed alongside its scene proxy."));
-	// Recover even when the ensure has fired (and silently in shipping where ensureMsgf is
-	// compiled out): queue an unregister so the streaming arrays drop their references and the
-	// slot is reclaimed instead of being leaked.
-	if (bMissedUnregister)
-	{
-		FSimpleStreamableAssetManager::RecoverMissedUnregister(CapturedSSAMHandle, this);
 	}
 
 	OnComponentPhysicsStateChanged.RemoveDynamic(this, &UPrimitiveComponent::HandlePostMigrationPhysicsStateChanged);
