@@ -20,6 +20,23 @@ UInteractiveTool* UMetaHumanCharacterEditorExportToolBuilder::BuildTool(const FT
 
 	UMetaHumanCharacterEditorExportToolBase* NewTool = NewObject<UMetaHumanCharacterEditorExportToolBase>(InSceneState.ToolManager, ToolClass);
 	NewTool->SetTarget(Target);
+
+	// Reuse the same property object across activations so details-panel edits are undoable.
+	// Outer is the transient package so Modify() doesn't dirty any asset.
+	if (UClass* PropertiesClass = NewTool->GetExportPropertiesClass())
+	{
+		if (!IsValid(PersistentProperties.Get()))
+		{
+			PersistentProperties.Reset(NewObject<UInteractiveToolPropertySet>(
+				GetTransientPackage(),
+				PropertiesClass,
+				NAME_None,
+				RF_Transactional));
+		}
+
+		NewTool->InitializeExportProperties(PersistentProperties.Get());
+	}
+
 	return NewTool;
 }
 
@@ -31,18 +48,10 @@ void UMetaHumanCharacterEditorExportToolBase::Setup()
 
 	SetToolDisplayName(GetExportToolDisplayName());
 
-	ExportProperties = CreateExportProperties();
+	// ExportProperties is expected to have been assigned by the builder. If it's missing the
+	// tool can still run, but its UI will be empty and undo will not function for it.
 	check(ExportProperties);
-	ExportProperties->SetFlags(RF_Transactional);
-	ExportProperties->RestoreProperties(this);
 	AddToolPropertySource(ExportProperties);
-}
-
-void UMetaHumanCharacterEditorExportToolBase::Shutdown(EToolShutdownType InShutdownType)
-{
-	Super::Shutdown(InShutdownType);
-
-	ExportProperties->SaveProperties(this);
 }
 
 bool UMetaHumanCharacterEditorExportToolBase::CanExport(FText& OutErrorMsg) const

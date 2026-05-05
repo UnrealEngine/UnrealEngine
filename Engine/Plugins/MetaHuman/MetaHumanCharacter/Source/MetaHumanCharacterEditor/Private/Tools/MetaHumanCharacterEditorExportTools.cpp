@@ -11,9 +11,9 @@
 
 // DCC Export
 
-UInteractiveToolPropertySet* UMetaHumanCharacterEditorDCCExportTool::CreateExportProperties()
+UClass* UMetaHumanCharacterEditorDCCExportTool::GetExportPropertiesClass() const
 {
-	return NewObject<UMetaHumanCharacterEditorDCCExportProperties>(this);
+	return UMetaHumanCharacterEditorDCCExportProperties::StaticClass();
 }
 
 FText UMetaHumanCharacterEditorDCCExportTool::GetExportToolDisplayName() const
@@ -81,9 +81,9 @@ void UMetaHumanCharacterEditorDCCExportTool::Export() const
 
 // DNA Export
 
-UInteractiveToolPropertySet* UMetaHumanCharacterEditorDNAExportTool::CreateExportProperties()
+UClass* UMetaHumanCharacterEditorDNAExportTool::GetExportPropertiesClass() const
 {
-	return NewObject<UMetaHumanCharacterEditorDNAExportProperties>(this);
+	return UMetaHumanCharacterEditorDNAExportProperties::StaticClass();
 }
 
 FText UMetaHumanCharacterEditorDNAExportTool::GetExportToolDisplayName() const
@@ -148,9 +148,9 @@ void UMetaHumanCharacterEditorDNAExportTool::Export() const
 
 // Geometry Export
 
-UInteractiveToolPropertySet* UMetaHumanCharacterEditorGeometryExportTool::CreateExportProperties()
+UClass* UMetaHumanCharacterEditorGeometryExportTool::GetExportPropertiesClass() const
 {
-	return NewObject<UMetaHumanCharacterEditorGeometryExportProperties>(this);
+	return UMetaHumanCharacterEditorGeometryExportProperties::StaticClass();
 }
 
 FText UMetaHumanCharacterEditorGeometryExportTool::GetExportToolDisplayName() const
@@ -210,9 +210,9 @@ void UMetaHumanCharacterEditorGeometryExportTool::Export() const
 
 // Materials Export
 
-UInteractiveToolPropertySet* UMetaHumanCharacterEditorMaterialsExportTool::CreateExportProperties()
+UClass* UMetaHumanCharacterEditorMaterialsExportTool::GetExportPropertiesClass() const
 {
-	return NewObject<UMetaHumanCharacterEditorMaterialsExportProperties>(this);
+	return UMetaHumanCharacterEditorMaterialsExportProperties::StaticClass();
 }
 
 FText UMetaHumanCharacterEditorMaterialsExportTool::GetExportToolDisplayName() const

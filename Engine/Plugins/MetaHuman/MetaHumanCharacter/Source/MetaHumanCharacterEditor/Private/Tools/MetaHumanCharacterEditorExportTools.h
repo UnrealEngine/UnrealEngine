@@ -35,7 +35,7 @@ class UMetaHumanCharacterEditorDCCExportTool : public UMetaHumanCharacterEditorE
 
 protected:
 	//~Begin UMetaHumanCharacterEditorExportToolBase interface
-	virtual UInteractiveToolPropertySet* CreateExportProperties() override;
+	virtual UClass* GetExportPropertiesClass() const override;
 	virtual FText GetExportToolDisplayName() const override;
 	//~End UMetaHumanCharacterEditorExportToolBase interface
 
@@ -74,7 +74,7 @@ class UMetaHumanCharacterEditorDNAExportTool : public UMetaHumanCharacterEditorE
 protected:
 
 	//~Begin UMetaHumanCharacterEditorExportToolBase interface
-	virtual UInteractiveToolPropertySet* CreateExportProperties() override;
+	virtual UClass* GetExportPropertiesClass() const override;
 	virtual FText GetExportToolDisplayName() const override;
 	virtual FText GetExportButtonText() const override;
 	//~End UMetaHumanCharacterEditorExportToolBase interface
@@ -119,7 +119,7 @@ class UMetaHumanCharacterEditorGeometryExportTool : public UMetaHumanCharacterEd
 
 protected:
 	//~Begin UMetaHumanCharacterEditorExportToolBase interface
-	virtual UInteractiveToolPropertySet* CreateExportProperties() override;
+	virtual UClass* GetExportPropertiesClass() const override;
 	virtual FText GetExportToolDisplayName() const override;
 	//~End UMetaHumanCharacterEditorExportToolBase interface
 
@@ -155,7 +155,7 @@ class UMetaHumanCharacterEditorMaterialsExportTool : public UMetaHumanCharacterE
 
 protected:
 	//~Begin UMetaHumanCharacterEditorExportToolBase interface
-	virtual UInteractiveToolPropertySet* CreateExportProperties() override;
+	virtual UClass* GetExportPropertiesClass() const override;
 	virtual FText GetExportToolDisplayName() const override;
 	virtual FText GetExportButtonText() const override;
 	//~End UMetaHumanCharacterEditorExportToolBase interface
