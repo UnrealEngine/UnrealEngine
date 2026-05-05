@@ -38,11 +38,21 @@ MapBuildData.cpp
 #include "WorldPartition/StaticLightingData/VolumetricLightmapGrid.h"
 #include "WorldPartition/ActorInstanceGuids.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
+#include "HAL/IConsoleManager.h"
 
 DECLARE_MEMORY_STAT(TEXT("Stationary Light Static Shadowmap"),STAT_StationaryLightBuildData,STATGROUP_MapBuildData);
 DECLARE_MEMORY_STAT(TEXT("Reflection Captures"),STAT_ReflectionCaptureBuildData,STATGROUP_MapBuildData);
 
 DEFINE_LOG_CATEGORY(LogMapBuildDataRegistry);
+
+static TAutoConsoleVariable<bool> CVarReflectionCaptureCookBakedCaptures(
+	TEXT("r.ReflectionCapture.CookBakedCaptures"),
+	true,
+	TEXT("When false, disables baked capture data from being added to cooked packages.  Useful with r.ReflectionCapture.Runtime 1")
+	TEXT("(which disables rendering of baked captures) to avoid data being inadvertently added to packages (say if an artist mis-tags")
+	TEXT("a capture).  For A/B testing between baked and runtime without needing to re-cook, you may want to include the baked data")
+	TEXT("anyway, so this is a separate CVar from the runtime toggle."),
+	ECVF_ReadOnly);
 
 FArchive& operator<<(FArchive& Ar, FMeshMapBuildData& MeshMapBuildData)
 {
@@ -546,6 +556,38 @@ void UMapBuildDataRegistry::Serialize(FArchive& Ar)
 
 		Ar << LightBuildData;
 
+		// When cooking, optionally strip baked cubemap data.  When CVarReflectionCaptureCookBakedCaptures is false, all baked
+		// data is stripped, otherwise baked data is stripped only from runtime-flagged captures (where it wouldn't be used).
+		// Data is stashed rather than dropped so in-memory state can be preserved for the editor.
+		TMap<FGuid, FReflectionCaptureMapBuildData> StashedCaptureData;
+		if (Ar.IsCooking() && Ar.IsSaving())
+		{
+			bool bAllowBakedCaptures = CVarReflectionCaptureCookBakedCaptures.GetValueOnAnyThread();
+
+			if (!bAllowBakedCaptures)
+			{
+				// Don't include any baked capture data, assuming runtime captures are to be used.  Stash everything.
+				StashedCaptureData = MoveTemp(ReflectionCaptureBuildData);
+				ReflectionCaptureBuildData.Empty();
+			}
+			else
+			{
+				// Stash data only for runtime-flagged captures.
+				for (TObjectIterator<UReflectionCaptureComponent> It; It; ++It)
+				{
+					if (It->IsRuntimeCapture())
+					{
+						const FGuid& CaptureId = It->MapBuildDataId;
+						if (FReflectionCaptureMapBuildData* Data = ReflectionCaptureBuildData.Find(CaptureId))
+						{
+							StashedCaptureData.Add(CaptureId, MoveTemp(*Data));
+							ReflectionCaptureBuildData.Remove(CaptureId);
+						}
+					}
+				}
+			}
+		}
+
 		if (Ar.IsSaving())
 		{
 			for (TMap<FGuid, FReflectionCaptureMapBuildData>::TIterator It(ReflectionCaptureBuildData); It; ++It)
@@ -559,6 +601,12 @@ void UMapBuildDataRegistry::Serialize(FArchive& Ar)
 		if (Ar.CustomVer(FReflectionCaptureObjectVersion::GUID) >= FReflectionCaptureObjectVersion::MoveReflectionCaptureDataToMapBuildData)
 		{
 			Ar << ReflectionCaptureBuildData;
+		}
+
+		// Restore stashed capture data so in-memory state is preserved for the editor.
+		for (auto& Pair : StashedCaptureData)
+		{
+			ReflectionCaptureBuildData.Add(Pair.Key, MoveTemp(Pair.Value));
 		}
 		
 		if (Ar.CustomVer(FRenderingObjectVersion::GUID) >= FRenderingObjectVersion::SkyAtmosphereStaticLightingVersioning)

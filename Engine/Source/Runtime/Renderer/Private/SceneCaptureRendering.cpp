@@ -6,6 +6,7 @@
 #include "SceneCaptureRendering.h"
 #include "Containers/ArrayView.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Misc/App.h"
 #include "Misc/MemStack.h"
 #include "EngineDefines.h"
 #include "RHIDefinitions.h"
@@ -83,11 +84,7 @@ static FAutoConsoleVariableRef CVarRayTracingSceneCaptures(
 	TEXT(" 1: on"),
 	ECVF_Default);
 
-static TAutoConsoleVariable<bool> CVarCubeReflectionDiffuseIrradiance(
-	TEXT("r.SceneCapture.CubeReflectionDiffuseIrradiance"),
-	true,
-	TEXT("Compute diffuse irradiance in low mip maps for runtime reflection cube captures.\n"),
-	ECVF_RenderThreadSafe);
+extern TAutoConsoleVariable<bool> CVarMobileDiffuseFromCapture;
 
 static TAutoConsoleVariable<bool> CVarDiffuseIrradianceReference(
 	TEXT("r.SceneCapture.DiffuseIrradianceReference"),
@@ -600,7 +597,7 @@ static void BuildOrthoMatrix(FIntPoint InRenderTargetSize, float InOrthoWidth, i
 	);
 }
 
-void BuildProjectionMatrix(FIntPoint InRenderTargetSize, float InFOV, float InNearClippingPlane, FMatrix& OutProjectionMatrix)
+void BuildProjectionMatrix(FIntPoint InRenderTargetSize, float InFOV, float InNearClippingPlane, float InFarClippingPlane, FMatrix& OutProjectionMatrix)
 {
 	float const XAxisMultiplier = 1.0f;
 	float const YAxisMultiplier = InRenderTargetSize.X / float(InRenderTargetSize.Y);
@@ -611,7 +608,7 @@ void BuildProjectionMatrix(FIntPoint InRenderTargetSize, float InFOV, float InNe
 		XAxisMultiplier,
 		YAxisMultiplier,
 		InNearClippingPlane,
-		InNearClippingPlane
+		InFarClippingPlane
 		);
 }
 
@@ -1205,8 +1202,11 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 			{
 				if (CaptureComponent->ProjectionType == ECameraProjectionMode::Perspective)
 				{
-					const float ClippingPlane = (CaptureComponent->bOverride_CustomNearClippingPlane) ? CaptureComponent->CustomNearClippingPlane : GNearClippingPlane;
-					BuildProjectionMatrix(CaptureSize, FOV, ClippingPlane, ProjectionMatrix);
+					const float NearClip = (CaptureComponent->bOverride_CustomNearClippingPlane) ? CaptureComponent->CustomNearClippingPlane : GNearClippingPlane;
+					const float FarClip = CaptureComponent->MaxViewDistanceOverride > 0.0f && CaptureComponent->bFiniteFarPlane ?
+						FMath::Max(CaptureComponent->MaxViewDistanceOverride, NearClip) : NearClip;
+
+					BuildProjectionMatrix(CaptureSize, FOV, NearClip, FarClip, ProjectionMatrix);
 				}
 				else
 				{
@@ -1765,7 +1765,10 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 		{
 			OutViewRotationMatrix = FLocal::CalcCubeFaceTransform(TargetFace);
 		}
-		BuildProjectionMatrix(CaptureSize, FOVInRadians, GNearClippingPlane, OutProjectionMatrix);
+		const float FarClip = CaptureComponent->MaxViewDistanceOverride > 0.0f && CaptureComponent->bFiniteFarPlane ?
+			FMath::Max(CaptureComponent->MaxViewDistanceOverride, GNearClippingPlane) : GNearClippingPlane;
+
+		BuildProjectionMatrix(CaptureSize, FOVInRadians, GNearClippingPlane, FarClip, OutProjectionMatrix);
 	};
 
 	const FVector Location = CaptureComponent->GetComponentToWorld().GetTranslation();
@@ -1932,7 +1935,13 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				// Set the format now that it's available.  If no render target was specified, we are rendering a reflection capture, which is 16-bit float RGBA.
 				CubeFaceDesc.Format = TextureRenderTarget ? TextureRenderTarget->GetRenderTargetTexture()->GetFormat() : PF_FloatRGBA;
 
-				if (ExternalTarget && ExternalTarget->IsValid())
+				// Reallocate the cached external target if the dimensions or format change.
+				const bool bCanReuseExternalTarget = ExternalTarget
+					&& ExternalTarget->IsValid()
+					&& (*ExternalTarget)->GetDesc().Extent == CubeFaceDesc.Extent
+					&& (*ExternalTarget)->GetDesc().Format == CubeFaceDesc.Format;
+
+				if (bCanReuseExternalTarget)
 				{
 					RenderTarget = *ExternalTarget;
 				}
@@ -2115,7 +2124,8 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				// wait on its next timeslice.
 				if (bIncludesLastFace && !Inputs.Renderer->Scene->ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFailed)
 				{
-					if (CVarCubeReflectionDiffuseIrradiance.GetValueOnRenderThread())
+					// Only generate diffuse irradiance mips if the rendering feature is enabled for the reflection pass.
+					if (CVarMobileDiffuseFromCapture.GetValueOnAnyThread())
 					{
 						if (CVarDiffuseIrradianceReference.GetValueOnRenderThread())
 						{
@@ -2134,6 +2144,18 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 					ReflectionCopyInfo.NumSlices = 6;
 					ReflectionCopyInfo.NumMips = ReflectionSceneData.CubemapArray.GetRenderTarget()->GetDesc().NumMips;
 					AddCopyTexturePass(GraphBuilder, OutputTexture, GraphBuilder.RegisterExternalTexture(ReflectionSceneData.CubemapArray.GetRenderTarget()), ReflectionCopyInfo);
+
+					// The cubemap slot now holds freshly-rendered content, so the capture may be used for shading.  Re-find the state here
+					// rather than reusing the earlier pointer, since the cache may have been mutated (and its TMap storage relocated) during
+					// scene rendering above.  Mark that captures have changed, so SortedCaptures get rebuilt.
+					if (FCaptureComponentSceneState* StateForShading = ReflectionSceneData.AllocatedReflectionCaptureState.Find(ReflectionComponent))
+					{
+						if (!StateForShading->bRenderedForShading)
+						{
+							StateForShading->bRenderedForShading = true;
+							ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
+						}
+					}
 				}
 			}
 			else

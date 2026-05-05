@@ -65,21 +65,47 @@ TAutoConsoleVariable<int32> CVarReflectionCaptureUpdateEveryFrame(
 	TEXT("2:  Update selected every frame.\n")
 );
 
+// Refreshes the render state for captures when the runtime mode changes, either the CVar or the setting on the component.
+// Before the render state refresh, we release the capture's slot in the cubemap array, as active captures disabled by the mode
+// change are no longer going to be rendered.  Releasing the render state otherwise doesn't free up slots, as render state
+// re-create preserves cached slots.  ReleaseReflectionCubemap is a nop for captures that already don't have a slot.
+//
+// We also queue either type of capture for the upload path.  Runtime captures don't have MapBuildData to upload, but that
+// queue is what feeds WorldCombinedCaptures in UpdateReflectionCaptureContents, which in turn is what gets captures into
+// AllocatedReflectionCapturesGameThread.  The queue-processing in UpdateReflectionCaptureContents checks for SceneProxy
+// before adding to WorldCombinedCaptures, so captures that lost their proxy due to a mode change are dropped.
+static void ReflectionCaptureRuntimeModeChanged(UReflectionCaptureComponent* Component)
+{
+	// Plane reflection captures are a separate system that doesn't support runtime capture, so we leave them alone.
+	if (Component->IsA<UPlaneReflectionCaptureComponent>())
+	{
+		return;
+	}
+
+	if (UWorld* World = Component->GetWorld())
+	{
+		if (FSceneInterface* Scene = World->Scene)
+		{
+			Scene->ReleaseReflectionCubemap(Component);
+		}
+	}
+	Component->MarkRenderStateDirty();
+	Component->MarkDirtyForRecaptureOrUpload();
+}
+
 TAutoConsoleVariable<int32> CVarReflectionCaptureRuntime(
 	TEXT("r.ReflectionCapture.Runtime"),
-	1,
-	TEXT("0: Runtime reflection captures disabled (only baked captures render)\n")
-	TEXT("1: Runtime reflection capture opt-in per capture\n")
-	TEXT("2: Runtime reflection captures force enabled for all captures\n"),
+	0,
+	TEXT("Controls which capture type is used.  Components whose bRuntimeCapture flag doesn't match this mode don't render.\n")
+	TEXT("0: Baked captures only (default).  Components flagged as runtime are skipped.\n")
+	TEXT("1: Runtime captures only.  Baked components are skipped.  See also r.ReflectionCapture.CookBakedCaptures CVar.\n"),
 
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* /*Variable*/)
 	{
+		// Any capture's proxy creation depends on the CVar, so every capture needs its render state refreshed on a toggle.  
 		for (TObjectIterator<UReflectionCaptureComponent> It; It; ++It)
 		{
-			if (It->IsRuntimeCapture() && !It->IsA<UPlaneReflectionCaptureComponent>())
-			{
-				It->MarkRenderStateDirty();
-			}
+			ReflectionCaptureRuntimeModeChanged(*It);
 		}
 	})
 );
@@ -95,6 +121,28 @@ static int32 SanitizeReflectionCaptureSize(int32 ReflectionCaptureSize)
 int32 UReflectionCaptureComponent::GetReflectionCaptureSize()
 {
 	return SanitizeReflectionCaptureSize(CVarReflectionCaptureSize.GetValueOnAnyThread());
+}
+
+void UReflectionCaptureComponent::RefreshCapture(bool bFastRender, bool bSmoothBlend)
+{
+	if (!IsRuntimeCapture())
+	{
+		UE_LOGF(LogReflectionCaptureComponent, Warning, "RefreshCapture called on '%ls' which is not a runtime capture (bRuntimeCapture=false). Refresh is a no-op for baked captures.", *GetPathName());
+		return;
+	}
+
+	if (bSmoothBlend)
+	{
+		static const auto CVarSmoothBlendSlots = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ReflectionCapture.Runtime.SmoothBlendSlots"));
+		if (!CVarSmoothBlendSlots || CVarSmoothBlendSlots->GetValueOnGameThread() == 0)
+		{
+			UE_LOGF(LogReflectionCaptureComponent, Warning, "RefreshCapture(bSmoothBlend=true) on '%ls' will pop instead of cross-fading because r.ReflectionCapture.Runtime.SmoothBlendSlots is 0. Set it >0 (max %d) to enable smooth refresh blends.", *GetPathName(), 4);
+		}
+	}
+
+	bRefreshRequested = true;
+	bFastRenderRequested = bFastRender;
+	bSmoothBlendRequested = bSmoothBlend;
 }
 
 FReflectionCaptureMapBuildData* UReflectionCaptureComponent::GetMapBuildData() const
@@ -737,9 +785,15 @@ void UReflectionCaptureComponent::CreateRenderState_Concurrent(FRegisterComponen
 
 	UpdatePreviewShape();
 
-	if (ShouldComponentAddToScene() && ShouldRender() && (!IsRuntimeCapture() || CVarReflectionCaptureRuntime.GetValueOnGameThread() || IsA<UPlaneReflectionCaptureComponent>()))
+	if (ShouldComponentAddToScene() && ShouldRender())
 	{
-		GetWorld()->Scene->AddReflectionCapture(this);
+		// Mutually-exclusive runtime/baked modes (r.ReflectionCapture.Runtime): only add a proxy when this capture's type
+		// matches the current mode.  Plane reflection captures are a separate system and are always added.
+		const bool bRuntimeMode = CVarReflectionCaptureRuntime.GetValueOnGameThread() != 0;
+		if (IsA<UPlaneReflectionCaptureComponent>() || (bRuntimeMode == IsRuntimeCapture()))
+		{
+			GetWorld()->Scene->AddReflectionCapture(this);
+		}
 	}
 }
 
@@ -772,6 +826,50 @@ void UReflectionCaptureComponent::SafeReleaseEncodedHDRCubemapTexture()
 			});
 		EncodedHDRCubemapTexture = nullptr;
 	}
+}
+
+float UReflectionCaptureComponent::ComputeCurrentRuntimeCaptureFade(double Now, float Duration) const
+{
+	if (RuntimeFade.StartValue == RuntimeFade.TargetValue)
+	{
+		return RuntimeFade.TargetValue;
+	}
+	if (Duration <= 0.0f)
+	{
+		return RuntimeFade.TargetValue;
+	}
+	const float Elapsed = static_cast<float>(Now - RuntimeFade.StartTime);
+	const float Delta = Elapsed / Duration;
+	const float Direction = (RuntimeFade.TargetValue >= RuntimeFade.StartValue) ? 1.0f : -1.0f;
+	const float Value = RuntimeFade.StartValue + Direction * Delta;
+	return FMath::Clamp(Value,
+		FMath::Min(RuntimeFade.StartValue, RuntimeFade.TargetValue),
+		FMath::Max(RuntimeFade.StartValue, RuntimeFade.TargetValue));
+}
+
+void UReflectionCaptureComponent::RuntimeCaptureFadeIn(double Now, float FromValue, TArray<FRuntimeFadeEntry>& FadeEntries)
+{
+	RuntimeFade.StartValue = FromValue;
+	RuntimeFade.TargetValue = 1.0f;
+	RuntimeFade.StartTime = Now;
+	FadeEntries.Add({ RuntimeFade, this });
+}
+
+void UReflectionCaptureComponent::RuntimeCaptureFadeOut(double Now, float FromValue, TArray<FRuntimeFadeEntry>& FadeEntries)
+{
+	RuntimeFade.StartValue = FromValue;
+	RuntimeFade.TargetValue = 0.0f;
+	RuntimeFade.StartTime = Now;
+	FadeEntries.Add({ RuntimeFade, this });
+}
+
+/** Reset to a steady state at Value (no fade). */
+void UReflectionCaptureComponent::RuntimeCaptureFadeSet(float Value, TArray<FRuntimeFadeEntry>& FadeEntries)
+{
+	RuntimeFade.StartValue = Value;
+	RuntimeFade.TargetValue = Value;
+	RuntimeFade.StartTime = 0.0;
+	FadeEntries.Add({ RuntimeFade, this });
 }
 
 void UReflectionCaptureComponent::AllocateEncodedHDRCubemapTexture(FStaticShaderPlatform ShaderPlatform)
@@ -1014,6 +1112,11 @@ void UReflectionCaptureComponent::PostEditChangeProperty(FPropertyChangedEvent& 
 		MarkDirtyForRecapture();
 	}
 
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UReflectionCaptureComponent, bRuntimeCapture))
+	{
+		ReflectionCaptureRuntimeModeChanged(this);
+	}
+
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
@@ -1162,7 +1265,13 @@ void UReflectionCaptureComponent::UpdateReflectionCaptureContents(UWorld* WorldT
 
 			if (CaptureComponent->GetWorld() == WorldToUpdate)
 			{
-				WorldCombinedCaptures.Add(CaptureComponent);
+				// Captures without a SceneProxy are runtime captures subject to budgeting, which are handled in the
+				// budgeting code path in FScene::AllocateReflectionCaptures.  Or captures disabled by the current
+				// r.ReflectionCapture.Runtime mode.
+				if (CaptureComponent->SceneProxy)
+				{
+					WorldCombinedCaptures.Add(CaptureComponent);
+				}
 				ReflectionCapturesToUpdate.RemoveAt(CaptureIndex);
 			}
 		}
@@ -1176,7 +1285,10 @@ void UReflectionCaptureComponent::UpdateReflectionCaptureContents(UWorld* WorldT
 
 				if (CaptureComponent->GetWorld() == WorldToUpdate)
 				{
-					WorldCombinedCaptures.Add(CaptureComponent);
+					if (CaptureComponent->SceneProxy)
+					{
+						WorldCombinedCaptures.Add(CaptureComponent);
+					}
 					ReflectionCapturesToUpdateForLoad.RemoveAt(CaptureIndex);
 				}
 			}

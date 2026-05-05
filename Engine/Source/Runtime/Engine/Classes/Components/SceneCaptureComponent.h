@@ -120,6 +120,13 @@ class USceneCaptureComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = SceneCapture)
 	uint8 bExcludeFromSceneTextureExtents : 1;
 
+	/**
+	 * Whether this capture should use a finite far clipping plane in its projection matrix.  Requires Max View Distance Override and
+	 * perspective projection.  Useful to exclude very distant rendering, such as translucent Sky.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = SceneCapture, meta = (EditCondition = "MaxViewDistanceOverride > 0"))
+	uint8 bFiniteFarPlane : 1;
+
 	/** Whether to persist the rendering state even if bCaptureEveryFrame==false.  This allows velocities for Motion Blur and Temporal AA to be computed. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SceneCapture, meta = (editcondition = "!bCaptureEveryFrame"))
 	bool bAlwaysPersistRenderingState;

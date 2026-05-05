@@ -188,6 +188,25 @@ void FReflectionEnvironmentCubemapArray::ReleaseRHI()
 	ReleaseCubeArray();
 }
 
+float FCaptureComponentSceneState::ComputeCurrentFade(double Now, float Duration) const
+{
+	if (FadeStartValue == FadeTargetValue)
+	{
+		return FadeTargetValue;
+	}
+	if (Duration <= 0.0f)
+	{
+		return FadeTargetValue;
+	}
+	const float Elapsed = static_cast<float>(Now - FadeStartTime);
+	const float Delta = Elapsed / Duration;
+	const float Direction = (FadeTargetValue >= FadeStartValue) ? 1.0f : -1.0f;
+	const float Value = FadeStartValue + Direction * Delta;
+	return FMath::Clamp(Value,
+		FMath::Min(FadeStartValue, FadeTargetValue),
+		FMath::Max(FadeStartValue, FadeTargetValue));
+}
+
 
 const FCaptureComponentSceneState* FReflectionCaptureCache::Find(const FGuid& MapBuildDataId) const
 {
@@ -432,22 +451,35 @@ bool FReflectionEnvironmentSceneData::DoesAllocatedDataNeedUpdate(int32 DesiredM
 	return false;
 }
 
-void FReflectionEnvironmentSceneData::ResizeCubemapArrayGPU(uint32 InMaxCubemaps, int32 InCubemapSize)
+void FReflectionEnvironmentSceneData::ResizeCubemapArrayGPU(uint32 InMaxCubemaps, uint32 InNumReserved, int32 InCubemapSize)
 {
 	check(IsInRenderingThread());
+	check(InNumReserved <= InMaxCubemaps);
+
+	const int32 NewRegularEnd = (int32)InMaxCubemaps - (int32)InNumReserved;
 
 	// If the cubemap array isn't setup yet then no copying/reallocation is necessary. Just go through the old path
 	if (!CubemapArray.IsInitialized())
 	{
-		CubemapArraySlotsUsed.Init(false, InMaxCubemaps);
-		CubemapArray.UpdateMaxCubemaps(InMaxCubemaps, InCubemapSize);
+		CubemapArraySlotsUsed.Init(false, NewRegularEnd);
+		CubemapArray.UpdateMaxCubemaps(InMaxCubemaps, InNumReserved, InCubemapSize);
 		return;
 	}
 
-	// Generate a remapping table for the elements
+	const int32 OldNumReserved = CubemapArray.GetNumReservedCubemaps();
+	const int32 OldRegularEnd = CubemapArray.GetMaxRegularCubemaps();
+
+	// Generate a remapping table for regular slot positions.  IndexRemapping applies to the regular slots, ignoring reserved
+	// slots at the end of the cube map array used for smooth blending of refreshed captures.  Runtime reflection captures can add
+	// elements to CubemapArraySlotsUsed, exceeding the original GetMaxRegularCubemaps(), so it's necessary to take the maximum.
+	// In particular, runtime captures allocate new slots in the "PruneReflectionCaptures" render command BEFORE this function is
+	// called, while baked captures allocate their slots AFTER this call in CaptureOrUploadReflectionCapture.  The reserved slots
+	// at the tail of the array are separately remapped below.
+	const int32 RegularRemapCount = FMath::Max(OldRegularEnd, CubemapArraySlotsUsed.Num());
 	TArray<int32> IndexRemapping;
+	IndexRemapping.Reserve(RegularRemapCount);
 	int32 Count = 0;
-	for (int i = 0; i < CubemapArray.GetMaxCubemaps(); i++)
+	for (int i = 0; i < RegularRemapCount; i++)
 	{
 		bool bUsed = i < CubemapArraySlotsUsed.Num() ? CubemapArraySlotsUsed[i] : false;
 		if (bUsed)
@@ -462,7 +494,7 @@ void FReflectionEnvironmentSceneData::ResizeCubemapArrayGPU(uint32 InMaxCubemaps
 	}
 
 	// Reset the CubemapArraySlotsUsed array (we'll recompute it below)
-	CubemapArraySlotsUsed.Init(false, InMaxCubemaps);
+	CubemapArraySlotsUsed.Init(false, NewRegularEnd);
 
 	// Spin through the AllocatedReflectionCaptureState map and remap the indices based on the LUT
 	TArray<FGuid> Components;
@@ -473,7 +505,7 @@ void FReflectionEnvironmentSceneData::ResizeCubemapArrayGPU(uint32 InMaxCubemaps
 		FCaptureComponentSceneState* ComponentStatePtr = AllocatedReflectionCaptureState.Find(Components[i]);
 		check(ComponentStatePtr->CubemapIndex < IndexRemapping.Num());
 		int32 NewIndex = IndexRemapping[ComponentStatePtr->CubemapIndex];
-		CubemapArraySlotsUsed[NewIndex] = true; 
+		CubemapArraySlotsUsed[NewIndex] = true;
 		ComponentStatePtr->CubemapIndex = NewIndex;
 		check(ComponentStatePtr->CubemapIndex > -1);
 		UsedCubemapCount = FMath::Max(UsedCubemapCount, ComponentStatePtr->CubemapIndex + 1);
@@ -488,7 +520,36 @@ void FReflectionEnvironmentSceneData::ResizeCubemapArrayGPU(uint32 InMaxCubemaps
 		}
 	}
 
-	CubemapArray.ResizeCubemapArrayGPU(InMaxCubemaps, InCubemapSize, IndexRemapping);
+	// Build the remapping for reserved elements at the tail of the array.
+	TArray<int32> ReservedTailRemapping;
+	ReservedTailRemapping.Reserve(OldNumReserved);
+	for (int32 i = 0; i < OldNumReserved; i++)
+	{
+		// Note that the number of reserved elements may have been reduced if the CVar shrank, so we need to check for
+		// elements no longer in range, and give them an invalid remap index.
+		ReservedTailRemapping.Add(i < (int32)InNumReserved ? NewRegularEnd + i : -1);
+	}
+
+	// Apply the reserved-tail remap to RuntimeSmoothBlendSlots.  Each occupied entry's SourceCubemapArrayIndex stores the
+	// physical slice index of its source cubemap.  Drop the blend if the slot is being evicted by a CVar shrink.
+	for (int32 i = 0; i < RuntimeSmoothBlendSlots.Num(); i++)
+	{
+		FSmoothBlendEntry& Entry = RuntimeSmoothBlendSlots[i];
+		if (Entry.SourceCubemapArrayIndex != INDEX_NONE)
+		{
+			const int32 LogicalReservedIndex = Entry.SourceCubemapArrayIndex - OldRegularEnd;
+			check(LogicalReservedIndex >= 0 && LogicalReservedIndex < OldNumReserved);
+			Entry.SourceCubemapArrayIndex = ReservedTailRemapping[LogicalReservedIndex];
+			if (Entry.SourceCubemapArrayIndex == INDEX_NONE)
+			{
+				Entry.OwningComponent = nullptr;
+				Entry.BlendStartTime = -1.0;
+			}
+		}
+	}
+	RuntimeSmoothBlendSlots.SetNum((int32)InNumReserved);
+
+	CubemapArray.ResizeCubemapArrayGPU(InMaxCubemaps, InNumReserved, InCubemapSize, IndexRemapping, ReservedTailRemapping);
 }
 
 void FReflectionEnvironmentSceneData::Reset(FScene* Scene)
@@ -506,6 +567,7 @@ void FReflectionEnvironmentSceneData::Reset(FScene* Scene)
 
 	// Fields to reset in the game thread
 	AllocatedReflectionCapturesGameThread.Empty();
+	RuntimeCaptureBudgetCandidates.Empty();
 	MaxAllocatedReflectionCubemapsGameThread = 0;
 	ReflectionCaptureSizeGameThread = 0;
 	DesiredReflectionCaptureSizeGameThread = 0;
@@ -529,6 +591,7 @@ void FReflectionEnvironmentSceneData::Reset(FScene* Scene)
 			PreChangeSortOrder.Empty();
 			NumBoxCaptures = 0;
 			NumSphereCaptures = 0;
+			RuntimeSmoothBlendSlots.Empty();
 		});
 }
 
@@ -546,24 +609,26 @@ void FReflectionEnvironmentSceneData::SetRegisteredReflectionCapturesHasChanged(
 	}
 }
 
-void FReflectionEnvironmentCubemapArray::ResizeCubemapArrayGPU(uint32 InMaxCubemaps, int32 InCubemapSize, const TArray<int32>& IndexRemapping)
+void FReflectionEnvironmentCubemapArray::ResizeCubemapArrayGPU(uint32 InMaxCubemaps, uint32 InNumReserved, int32 InCubemapSize, const TArray<int32>& IndexRemapping, const TArray<int32>& ReservedTailRemapping)
 {
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
 	check(InMaxCubemaps > 0);
 	check(InCubemapSize > 0);
+	check(InNumReserved <= InMaxCubemaps);
 	check(IsInitialized());
 	check(InCubemapSize == CubemapSize);
 
 	// Take a reference to the old cubemap array and then release it to prevent it getting destroyed during InitRHI
 	TRefCountPtr<IPooledRenderTarget> OldReflectionEnvs = ReflectionEnvs;
 	ReflectionEnvs = nullptr;
-	int OldMaxCubemaps = MaxCubemaps;
+	const int32 OldMaxCubemaps = (int32)MaxCubemaps;
+	const int32 OldRegularEnd = (int32)MaxCubemaps - (int32)NumReservedCubemaps;
 	MaxCubemaps = InMaxCubemaps;
+	NumReservedCubemaps = InNumReserved;
 
 	InitRHI(RHICmdList);
 
-	FTextureRHIRef TexRef = OldReflectionEnvs->GetRHI();
 	const int32 NumMips = FMath::CeilLogTwo(InCubemapSize) + 1;
 
 	{
@@ -574,10 +639,32 @@ void FReflectionEnvironmentCubemapArray::ResizeCubemapArrayGPU(uint32 InMaxCubem
 			FRHITransitionInfo(ReflectionEnvs->GetRHI(), ERHIAccess::Unknown, ERHIAccess::CopyDest)
 		});
 
-		// Copy the cubemaps, remapping the elements as necessary
-		for (int32 SourceCubemapIndex = 0; SourceCubemapIndex < OldMaxCubemaps; SourceCubemapIndex++)
+		// Copy the regular cubemaps, remapping the elements as necessary
+		const int32 RegularSourceCount = FMath::Min(OldRegularEnd, IndexRemapping.Num());
+		for (int32 SourceCubemapIndex = 0; SourceCubemapIndex < RegularSourceCount; SourceCubemapIndex++)
 		{
-			int32 DestCubemapIndex = IndexRemapping[SourceCubemapIndex];
+			const int32 DestCubemapIndex = IndexRemapping[SourceCubemapIndex];
+			if (DestCubemapIndex != -1)
+			{
+				check(DestCubemapIndex < (int32)MaxCubemaps);
+
+				for (int32 Face = 0; Face < CubeFace_MAX; Face++)
+				{
+					FRHICopyTextureInfo CopyInfo;
+					CopyInfo.SourceSliceIndex = SourceCubemapIndex * CubeFace_MAX + Face;
+					CopyInfo.DestSliceIndex   = DestCubemapIndex   * CubeFace_MAX + Face;
+					CopyInfo.NumMips          = NumMips;
+
+					RHICmdList.CopyTexture(OldReflectionEnvs->GetRHI(), ReflectionEnvs->GetRHI(), CopyInfo);
+				}
+			}
+		}
+
+		// Copy the reserved tail cubemaps, remapping the elements as necessary
+		for (int32 ReservedTailIndex = 0; ReservedTailIndex < ReservedTailRemapping.Num(); ReservedTailIndex++)
+		{
+			const int32 SourceCubemapIndex = OldRegularEnd + ReservedTailIndex;
+			const int32 DestCubemapIndex = ReservedTailRemapping[ReservedTailIndex];
 			if (DestCubemapIndex != -1)
 			{
 				check(SourceCubemapIndex < OldMaxCubemaps);
@@ -594,7 +681,7 @@ void FReflectionEnvironmentCubemapArray::ResizeCubemapArrayGPU(uint32 InMaxCubem
 				}
 			}
 		}
-		
+
 		RHICmdList.Transition({
 			FRHITransitionInfo(OldReflectionEnvs->GetRHI(), ERHIAccess::CopySrc, ERHIAccess::SRVMask),
 			FRHITransitionInfo(ReflectionEnvs->GetRHI(), ERHIAccess::CopyDest, ERHIAccess::SRVMask)
@@ -603,11 +690,13 @@ void FReflectionEnvironmentCubemapArray::ResizeCubemapArrayGPU(uint32 InMaxCubem
 	GRenderTargetPool.FreeUnusedResource(OldReflectionEnvs);
 }
 
-void FReflectionEnvironmentCubemapArray::UpdateMaxCubemaps(uint32 InMaxCubemaps, int32 InCubemapSize)
+void FReflectionEnvironmentCubemapArray::UpdateMaxCubemaps(uint32 InMaxCubemaps, uint32 InNumReserved, int32 InCubemapSize)
 {
 	check(InMaxCubemaps > 0);
 	check(InCubemapSize > 0);
+	check(InNumReserved <= InMaxCubemaps);
 	MaxCubemaps = InMaxCubemaps;
+	NumReservedCubemaps = InNumReserved;
 	CubemapSize = InCubemapSize;
 
 	FRHICommandListBase& RHICmdList = FRHICommandListImmediate::Get();
@@ -627,6 +716,7 @@ void FReflectionEnvironmentCubemapArray::Reset()
 {
 	ReleaseRHI();
 	MaxCubemaps = 0;
+	NumReservedCubemaps = 0;
 	CubemapSize = 0;
 }
 

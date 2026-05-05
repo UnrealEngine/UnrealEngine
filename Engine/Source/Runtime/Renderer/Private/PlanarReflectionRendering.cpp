@@ -423,7 +423,7 @@ static bool UpdatePlanarReflectionContents_RenderThread(
 	return true;
 }
 
-extern void BuildProjectionMatrix(FIntPoint RenderTargetSize, float FOV, float InNearClippingPlane, FMatrix& ProjectionMatrix);
+extern void BuildProjectionMatrix(FIntPoint RenderTargetSize, float FOV, float InNearClippingPlane, float InFarClippingPlane, FMatrix& ProjectionMatrix);
 
 namespace UE::Renderer::SceneCapture::Private
 {
@@ -518,7 +518,7 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 		else
 		{
 			const float HalfFOV = FMath::Atan(1.0f / View.ViewMatrices.GetViewToClip().M[0][0]);
-			BuildProjectionMatrix(View.UnscaledViewRect.Size(), HalfFOV + FMath::DegreesToRadians(CaptureComponent->ExtraFOV), GNearClippingPlane, ProjectionMatrix);
+			BuildProjectionMatrix(View.UnscaledViewRect.Size(), HalfFOV + FMath::DegreesToRadians(CaptureComponent->ExtraFOV), GNearClippingPlane, GNearClippingPlane, ProjectionMatrix);
 		}
 
 		NewView.ViewLocation = View.ViewLocation;
