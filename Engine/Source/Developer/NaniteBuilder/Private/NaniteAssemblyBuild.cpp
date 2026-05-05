@@ -255,6 +255,46 @@ bool AddAssemblyParts( FIntermediateResources& AssemblyResources, const FInputAs
 		UE_LOGF(LogStaticMesh, Warning, "A skinned Nanite Assembly was encountered with 1 or more parts that have no bone influences - this can lead to rendering artifacts.");
 	}
 
+	// Remap assembly bone influences from skeleton-space to unified-space when the containing
+	// skeletal mesh uses unified bone indices. The bind pose calculation above runs in skeleton
+	// space (using AssemblyData.ComposedRefPose), so we deliberately defer this remap until
+	// after that's done. Downstream consumers (vertex bone buffer encoding, fallback decode)
+	// expect indices in the same space as the rest of the encoded data — unified.
+	if (DAG.bHasSkinning && AssemblyData.SkeletonToUnifiedBoneIndex.Num() > 0)
+	{
+		const TConstArrayView<uint16> SkeletonToUnified = AssemblyData.SkeletonToUnifiedBoneIndex;
+		bool bWarnInvalidMapping = false;
+		for (FVector2f& Influence : DAG.AssemblyBoneInfluences)
+		{
+			const uint32 SkeletonBoneIndex = uint32(Influence.X);
+			if (SkeletonToUnified.IsValidIndex(SkeletonBoneIndex))
+			{
+				const uint16 UnifiedIndex = SkeletonToUnified[SkeletonBoneIndex];
+				if (UnifiedIndex != uint16(INDEX_NONE))
+				{
+					Influence.X = float(UnifiedIndex);
+				}
+				else
+				{
+					// Skeleton bone not in unified map; clamp to root with zero weight.
+					Influence.X = 0.0f;
+					Influence.Y = 0.0f;
+					bWarnInvalidMapping = true;
+				}
+			}
+			else
+			{
+				Influence.X = 0.0f;
+				Influence.Y = 0.0f;
+				bWarnInvalidMapping = true;
+			}
+		}
+		if (bWarnInvalidMapping)
+		{
+			UE_LOGF(LogStaticMesh, Warning, "Nanite Assembly contained one or more bone influences with no corresponding unified bone index. Affected influences were clamped to bone 0 with zero weight.");
+		}
+	}
+
 	// Merge parts' clusters into the assembly output, save the last mip level off for the mip tail.
 	for (int32 InputPartIndex = 0; InputPartIndex < NumInputParts; ++InputPartIndex)
 	{

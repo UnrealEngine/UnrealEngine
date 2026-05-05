@@ -647,6 +647,20 @@ private:
 			{
 				NaniteAssemblyData.ComposedRefPose[i] = FMatrix44f(SkeletalMesh->GetComposedRefPoseMatrix(i));
 			}
+
+			// When the skeletal mesh uses unified bone indices, give the Nanite builder a remap
+			// table so it can convert assembly bone influences from skeleton space to unified
+			// space. Without this, vertex bone indices produced from assembly data end up in a
+			// different index space than vertex bone indices encoded by InitNaniteBuildInput,
+			// and the fallback decode path mis-interprets them.
+			if (UnifiedBoneIndices.IsValid())
+			{
+				NaniteAssemblyData.SkeletonToUnifiedBoneIndex.SetNumUninitialized(NumBones);
+				for (uint32 i = 0; i < NumBones; ++i)
+				{
+					NaniteAssemblyData.SkeletonToUnifiedBoneIndex[i] = UnifiedBoneIndices.GetSkeletonToUnifiedIndex(i);
+				}
+			}
 		}
 	}
 
@@ -698,6 +712,8 @@ private:
 		uint32 CheckIndices = 0;
 		uint32 CheckVertices = 0;
 
+		bool bLogOnce = false;
+
 		for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
 		{
 			const FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
@@ -736,13 +752,17 @@ private:
 
 						if (BoneIndex == INVALID_BONE_INDEX && InfluenceWeight != 0)
 						{
-							UE_LOG(LogSkeletalMesh, Error,
-								TEXT("Nanite ISKM encode: skeleton bone %u (from Section.BoneMap[%u]) has no unified mapping "
-									 "but vertex has non-zero weight %u. Nanite vertex would reference an invalid transform slot. "
-									 "Falling back to bone 0 (root) with zero weight for this influence."),
-								(uint32)PreRemapBoneIndex,
-								(uint32)PreRemapLocalIndex,
-								(uint32)InfluenceWeight);
+							if (!bLogOnce)
+							{
+								UE_LOG(LogSkeletalMesh, Error,
+									TEXT("Nanite ISKM encode: skeleton bone %u (from Section.BoneMap[%u]) has no unified mapping "
+										 "but vertex has non-zero weight %u. Nanite vertex would reference an invalid transform slot. "
+										 "Falling back to bone 0 (root) with zero weight for this influence."),
+									(uint32)PreRemapBoneIndex,
+									(uint32)PreRemapLocalIndex,
+									(uint32)InfluenceWeight);
+								bLogOnce = true;
+							}
 							BoneIndex = 0;
 							InputMeshData.Vertices.BoneIndices[Influence][Section.BaseVertexIndex + VertIndex] = 0;
 							InputMeshData.Vertices.BoneWeights[Influence][Section.BaseVertexIndex + VertIndex] = 0;
