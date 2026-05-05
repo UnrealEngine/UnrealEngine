@@ -35,11 +35,13 @@ public:
 	}
 
 	// The parent body of the joint. If unset, then the system will try to find a suitable body by
-	// looking for a parent that contains a body that is in the same solver as the child body.
+	// looking for a parent/grandparent of the owner etc that contains a body that is in the same
+	// solver as the child body.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control)
 	FRigComponentKey ParentBodyComponentKey;
 
 	// The child body of the joint. If unset, then the system will try to find a suitable body
+	// amongst the body components under owner.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control)
 	FRigComponentKey ChildBodyComponentKey;
 
