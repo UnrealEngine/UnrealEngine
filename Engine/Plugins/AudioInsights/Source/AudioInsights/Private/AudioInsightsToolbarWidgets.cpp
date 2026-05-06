@@ -9,7 +9,6 @@
 #include "Brushes/SlateColorBrush.h"
 #include "Cache/AudioInsightsCacheManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "HAL/PlatformTime.h"
 #include "IAudioInsightsModule.h"
 #include "Internationalization/Text.h"
 #include "Settings/CacheSettings.h"
@@ -165,7 +164,8 @@ namespace UE::Audio::Insights
 			return 0.0;
 		}
 
-		return FPlatformTime::Seconds() - GStartTime - BeginTimestamp;
+		const FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+		return FMath::Max(0.0, CacheManager.GetCacheEndTimeStamp() - BeginTimestamp);
 	}
 
 	void FToolbarWidgets::OnAnalysisStarting(const double Timestamp)
