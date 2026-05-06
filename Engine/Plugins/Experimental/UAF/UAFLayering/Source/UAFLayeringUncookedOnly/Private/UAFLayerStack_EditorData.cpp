@@ -491,6 +491,7 @@ TObjectPtr<UUAFLayer> UUAFLayerStack_EditorData::AddDefaultAssetBasedLayer(const
 	}
 	
 	FUAFLayerAssetProvider NewContentProvider;
+	NewContentProvider.SetOwningLayer(NewLayer);
 	NewContentProvider.SetLayerAsset(InAsset.GetAsset());
 	
 	NewLayer->SetLayerContentProvider(TInstancedStruct<FUAFLayerAssetProvider>::Make(NewContentProvider));

@@ -36,7 +36,8 @@ public:
 	
 	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer) override;
 
-	void SetLayerAsset(const UObject* InNewAsset);
+	void SetOwningLayer(UUAFLayer* InOwningLayer);
+	void SetLayerAsset(UObject* InNewAsset);
 	
 #if WITH_EDITOR
 	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const override;
@@ -48,10 +49,7 @@ public:
 	
 private:
 	void OnLayerAssetSelectionChanged(const FAssetData& InAssetData);
-	
-	// Takes the first referenced object of a FUAFGraphFactoryAsset and tries to convert it to the equivalent FUAFAnimNodeData
-	bool ConvertTraitAssetDataToAnimNodeData(const TInstancedStruct<FUAFGraphFactoryAsset>& InTraitAssetData, TInstancedStruct<UE::UAF::FUAFAnimNodeData>& OutAnimNodeData);
-	
+
 private:
 	UPROPERTY(EditAnywhere, Category = "Layer|Content")
 	TInstancedStruct<FUAFGraphFactoryAsset> AssetData; 
@@ -60,16 +58,15 @@ private:
 	TInstancedStruct<UE::UAF::FUAFAnimNodeData> AnimNodeAssetData;
 	
 	UPROPERTY()
+	TObjectPtr<UObject> LayerAsset = nullptr;
+	
+	UPROPERTY()
 	TWeakObjectPtr<UUAFLayer> OuterLayer = nullptr;
 
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Factory Parameters are not used directly anymore, instead it uses FUAFAssetData internally")
 	UPROPERTY()
 	FAnimNextFactoryParams Parameters_DEPRECATED;
-	
-	UE_DEPRECATED(5.8, "Using UObject based assets directly is deprecated, use AssetData instead")
-	UPROPERTY()
-	TObjectPtr<UObject> LayerAsset_DEPRECATED = nullptr;
 #endif
 	
 };
