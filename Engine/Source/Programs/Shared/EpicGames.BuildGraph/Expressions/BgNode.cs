@@ -148,7 +148,7 @@ namespace EpicGames.BuildGraph.Expressions
 			obj = obj.Set(x => x.InputExprs, Inputs);
 			obj = obj.Set(x => x.OptionalInputExprs, OptionalInputs);
 			obj = obj.Set(x => x.OrderExprs, Fences);
-			obj = obj.Set(x => x.OptionalInputExprs, OptionalInputs);
+			obj = obj.Set(x => x.OrderDependencies, Fences);
 			obj = obj.Set(x => x.RunEarly, RunEarly);
 			obj = obj.Set(x => x.Labels, Labels);
 			obj = obj.Set(x => x.Annotations, Annotations);

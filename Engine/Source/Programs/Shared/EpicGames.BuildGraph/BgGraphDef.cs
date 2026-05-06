@@ -234,11 +234,6 @@ namespace EpicGames.BuildGraph
 				{
 					AddDependencies(inputDependency, retainNodes);
 				}
-				
-				foreach (BgNodeDef orderDependency in node.OrderDependencies)
-				{
-					AddDependencies(orderDependency, retainNodes);
-				}
 
 				foreach (BgNodeDef optionalInputDependency in node.OptionalInputDependencies)
 				{
