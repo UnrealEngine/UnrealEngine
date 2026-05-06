@@ -22,7 +22,9 @@ enum class ECompilerVersion : uint8
 	VisualStudio2017 = 2 UMETA(DisplayName = "Visual Studio 2017 (deprecated)"),
 	VisualStudio2019 = 3 UMETA(DisplayName = "Visual Studio 2019 (deprecated)"),
 	VisualStudio2022 = 4 UMETA(DisplayName = "Visual Studio 2022"),
-	VisualStudio2026 = 5 UMETA(DisplayName = "Visual Studio 2026 (experimental)"),
+	VisualStudio2026 = 5 UMETA(DisplayName = "Visual Studio 2026"),
+	Clang = 6 UMETA(DisplayName = "Clang"),
+	Intel = 7 UMETA(DisplayName = "Intel oneAPI"),
 };
 
 UENUM()
