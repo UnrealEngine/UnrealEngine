@@ -236,6 +236,7 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 				ExecuteOnGameThread(UE_SOURCE_LOCATION,
 					[this]
 					{
+						bHasCompletedInitialRefresh.store(true, std::memory_order_relaxed);
 						RebuildLists();
 					});
 			});
@@ -315,6 +316,44 @@ void SBuildSelection::ActOnBuildArtifact(EBuildArtifactAction Action, const UE::
 				RefreshPresentedBuildGroups();
 			});
 	}
+}
+
+void SBuildSelection::Refresh(TUniqueFunction<void()> OnComplete)
+{
+	if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
+	{
+		// Async; on completion the OnRefreshNamespacesAndBucketsComplete delegate
+		// (subscribed in Construct) re-triggers RebuildLists which rebuilds the
+		// build groups, projects, streams, and platforms from the new state.
+		// We chain through the per-call completion to flip bUserRefreshInFlight
+		// back off, then invoke the caller-provided OnComplete.
+		bUserRefreshInFlight.store(true, std::memory_order_relaxed);
+		ServiceInstance->RefreshNamespacesAndBuckets(
+			[this, OnComplete = MoveTemp(OnComplete)]() mutable
+			{
+				ExecuteOnGameThread(UE_SOURCE_LOCATION,
+					[this, OnComplete = MoveTemp(OnComplete)]() mutable
+					{
+						bUserRefreshInFlight.store(false, std::memory_order_relaxed);
+						if (OnComplete)
+						{
+							OnComplete();
+						}
+					});
+			});
+	}
+	else if (OnComplete)
+	{
+		// No service to refresh against — fire the completion synchronously so
+		// callers tracking in-flight state can clear it without waiting forever.
+		OnComplete();
+	}
+}
+
+bool SBuildSelection::IsRefreshing() const
+{
+	return !bHasCompletedInitialRefresh.load(std::memory_order_relaxed)
+		|| bUserRefreshInFlight.load(std::memory_order_relaxed);
 }
 
 void SBuildSelection::EnforceTargetedBuildActionOnGroup()

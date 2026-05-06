@@ -76,6 +76,28 @@ class SBuildSelection : public SCompoundWidget
 		HighlightAndDownload
 	};
 	UE_API void ActOnBuildArtifact(EBuildArtifactAction Action, const UE::Zen::Build::FBuildReference& BuildReference, bool bRebuildLists = true);
+
+	/**
+	 * Trigger a fresh fetch of the build server's namespaces and buckets. The
+	 * fetch is asynchronous; the build group / build lists rebuild themselves
+	 * via the existing OnRefreshNamespacesAndBucketsComplete subscription set
+	 * up in Construct(). Safe to call from the game thread.
+	 *
+	 * If OnComplete is provided, it is invoked when the asynchronous refresh
+	 * finishes (on the build service's notification thread — marshal back to
+	 * the game thread inside the callback if needed). When no build service
+	 * is attached, OnComplete is invoked synchronously so callers don't get
+	 * stuck waiting.
+	 */
+	UE_API void Refresh(TUniqueFunction<void()> OnComplete = {});
+
+	/**
+	 * Returns true while either the initial population of namespaces / buckets
+	 * has not yet completed, or while a user-instigated Refresh() is in flight.
+	 * Callers gating UI on this should disable refresh-style actions while it
+	 * returns true.
+	 */
+	UE_API bool IsRefreshing() const;
 private:
 	enum class EBuildType
 	{
@@ -200,6 +222,16 @@ private:
 
 	std::atomic<uint32> BuildListRefreshesInProgress = 0;
 	std::atomic<uint32> BuildRefreshGeneration = 0;
+
+	// Flips true the first time OnRefreshNamespacesAndBucketsComplete fires —
+	// i.e., once the initial population finishes. Atomic so IsRefreshing() is
+	// safe to query from any thread; relaxed ordering is sufficient because
+	// the flag isn't gating any data dependencies.
+	std::atomic<bool> bHasCompletedInitialRefresh = false;
+	// Set true while a Refresh() call is awaiting completion. Cleared from the
+	// callback we pass to RefreshNamespacesAndBuckets. Atomic for the same
+	// reason as the flag above.
+	std::atomic<bool> bUserRefreshInFlight = false;
 	TArray<TSharedPtr<SBuildSelection::FBuildGroup, ESPMode::ThreadSafe>> BuildGroups;
 	TArray<TSharedPtr<SBuildSelection::FBuildGroup, ESPMode::ThreadSafe>> PresentedBuildGroups;
 
