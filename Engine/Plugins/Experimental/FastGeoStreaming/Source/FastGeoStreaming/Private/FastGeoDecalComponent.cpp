@@ -277,13 +277,16 @@ void FFastGeoDecalComponent::PrecachePSOs_Concurrent()
 	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
 	FGraphEventArray PSOPrecacheCompileEvents = SceneProxyDesc.DecalMaterial->PrecachePSOs(VertexFactoryDataList, PSOPrecacheParams, EPSOPrecachePriority::High, MaterialPSOPrecacheRequestIDs);
 
-	auto OnPrecacheFinishedGT = [this]()
+	auto OnPrecacheFinishedGT = [WeakComponent = FWeakFastGeoComponent(this)]()
 	{
-		if (GetWorld())
+		if (FFastGeoDecalComponent* Component = WeakComponent.Get<FFastGeoDecalComponent>())
 		{
-			if (UFastGeoContainer* Container = GetOwnerContainer())
+			if (UFastGeoContainer* Container = Component->GetOwnerContainer())
 			{
-				Container->OnComponentPSOPrecacheCompleted(this);
+				if (Container->GetWorld())
+				{
+					Container->OnComponentPSOPrecacheCompleted(Component);
+				}
 			}
 		}
 	};

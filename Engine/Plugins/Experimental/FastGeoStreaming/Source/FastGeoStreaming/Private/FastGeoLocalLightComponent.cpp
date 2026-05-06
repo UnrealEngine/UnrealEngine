@@ -210,13 +210,16 @@ void FFastGeoLocalLightComponent::PrecachePSOs_Concurrent()
 	FLocalLightSceneProxyDesc& SceneProxyDesc = GetLocalLightSceneProxyDesc();
 	FGraphEventArray PSOPrecacheCompileEvents = SceneProxyDesc.LightFunctionMaterial->PrecachePSOs(VertexFactoryDataList, PSOPrecacheParams, EPSOPrecachePriority::High, MaterialPSOPrecacheRequestIDs);
 
-	auto OnPrecacheFinishedGT = [this]()
+	auto OnPrecacheFinishedGT = [WeakComponent = FWeakFastGeoComponent(this)]()
 	{
-		if (GetWorld())
+		if (FFastGeoLocalLightComponent* Component = WeakComponent.Get<FFastGeoLocalLightComponent>())
 		{
-			if (UFastGeoContainer* Container = GetOwnerContainer())
+			if (UFastGeoContainer* Container = Component->GetOwnerContainer())
 			{
-				Container->OnComponentPSOPrecacheCompleted(this);
+				if (Container->GetWorld())
+				{
+					Container->OnComponentPSOPrecacheCompleted(Component);
+				}
 			}
 		}
 	};
