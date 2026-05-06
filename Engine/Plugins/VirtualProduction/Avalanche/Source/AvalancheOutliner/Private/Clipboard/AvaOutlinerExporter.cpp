@@ -4,6 +4,7 @@
 #include "AvaOutliner.h"
 #include "AvaOutlinerClipboardData.h"
 #include "AvaOutlinerDefines.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Item/AvaOutlinerActor.h"
 #include "Misc/StringOutputDevice.h"
@@ -84,7 +85,7 @@ UAvaOutlinerClipboardData* FAvaOutlinerExporter::CreateClipboardData(TConstArray
 			continue;
 		}
 
-		ClipboardData->ActorNames.Add(Actor->GetFName());
+		ClipboardData->ActorNames.Add(*Actor->GetPathName(Actor->GetWorld()));
 	}
 
 	return ClipboardData;
