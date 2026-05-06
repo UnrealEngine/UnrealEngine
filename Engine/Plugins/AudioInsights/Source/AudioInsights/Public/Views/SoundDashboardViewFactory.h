@@ -190,6 +190,7 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
+		void HandleOnTimeControlMethodReset();
 
 		UE_API TSharedRef<SWidget> MakeShowPlotWidget();
 
@@ -255,6 +256,7 @@ namespace UE::Audio::Insights
 		float RecentlyStoppedSoundTimeout = 3.0f;
 
 		bool bIsPinnedCategoryFilterEnabled = true;
+		bool bPinnedSectionNeedsRebuild = false;
 		bool bShowRecentlyStoppedSounds = false;
 		bool bTreeViewModeChanged = false;
 		bool bDisplayAmpPeakInDb = true;

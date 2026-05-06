@@ -33,6 +33,8 @@ namespace UE::Audio::Insights
 
 		void SetDashboardTimeoutTime(const double InTimeOutTime) { DashboardTimeoutTime = InTimeOutTime; }
 
+		bool HasCachedPinnedEntries() const { return !PinnedSoundEntries.IsEmpty(); }
+
 		DECLARE_MULTICAST_DELEGATE(FOnProcessPlotData);
 		FOnProcessPlotData OnProcessPlotData;
 
@@ -51,7 +53,10 @@ namespace UE::Audio::Insights
 		void CollectParamsForTimestamp(const FAudioInsightsCacheManager& CacheManager, const double TimeMarker);
 
 		void CacheIsPlottingFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
+		void CachePinnedFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 		void ResetDataBuffersRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
+
+		void RestoreCachedStateForEntry(FSoundDashboardEntry& OutEntry);
 
 		FSoundMessages TraceMessages;
 
@@ -71,6 +76,8 @@ namespace UE::Audio::Insights
 		TArray<SoundMessageIDs> EntriesTimingOut;
 		TSet<uint32> SoundsStoppedBeforeStart;
 		TSet<uint64> PlottingSoundEntries;
+		TMap<uint64, FLinearColor> PlottingEntryColors;
+		TSet<uint64> PinnedSoundEntries;
 
 		double DashboardTimeoutTime = 3.0;
 
