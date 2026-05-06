@@ -8,9 +8,11 @@ using Microsoft.Extensions.Options;
 namespace HordeServer.Analytics
 {
 	/// <summary>
-	/// Interface that describes an authentication provider.
+	/// Authentication provider for an analytics service. Generic over the plugin's <typeparamref name="TConfig"/> so DI can bind a distinct instance per plugin — each reading it's own config for its own OAuth endpoint, scope, secret ID, and fragment key.
+	/// Without the type parameter, every <see cref="AbstractAnalyticsService{TConfig}"/> would share the same provider and the same config section.
 	/// </summary>
-	public interface IAuthenticationProvider
+	/// <typeparam name="TConfig">The plugin's analytics config type.</typeparam>
+	public interface IAuthenticationProvider<TConfig> where TConfig : class, IOAuthClientCredentialsConfig
 	{
 		/// <summary>
 		/// Gets the token.
@@ -40,7 +42,7 @@ namespace HordeServer.Analytics
 		private readonly ILogger _logger;
 		private readonly IOptionsMonitor<TConfig> _config;
 		private readonly ITableNameFormatter _tableNameFormatter;
-		private readonly IAuthenticationProvider? _tokenProvider;
+		private readonly IAuthenticationProvider<TConfig>? _tokenProvider;
 		private bool _isDisposed = false;
 
 		/// <summary>
@@ -73,7 +75,7 @@ namespace HordeServer.Analytics
 		/// <summary>
 		/// The token provider to use for accessing underlying database.
 		/// </summary>
-		protected IAuthenticationProvider? TokenProvider => _tokenProvider;
+		protected IAuthenticationProvider<TConfig>? TokenProvider => _tokenProvider;
 
 		/// <summary>
 		/// 
@@ -112,7 +114,7 @@ namespace HordeServer.Analytics
 		protected AbstractAnalyticsService(IOptionsMonitor<TConfig> config, IServiceProvider serviceProvider, ITableNameFormatter tableNameFormatter, ILogger logger)
 		{
 			_config = config;
-			_tokenProvider = serviceProvider.GetService<IAuthenticationProvider>();
+			_tokenProvider = serviceProvider.GetService<IAuthenticationProvider<TConfig>>();
 			_tableNameFormatter = tableNameFormatter;
 			_logger = logger;
 

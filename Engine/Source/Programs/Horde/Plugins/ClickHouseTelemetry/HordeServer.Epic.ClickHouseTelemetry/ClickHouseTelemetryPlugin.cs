@@ -46,10 +46,10 @@ namespace HordeServer
 			serviceCollection.AddSingleton<ITelemetrySink>(sp => sp.GetRequiredService<ClickHouseTelemetrySink>());
 			serviceCollection.AddSingleton<IHostedService>(sp => sp.GetRequiredService<ClickHouseTelemetrySink>());
 
-			// Schema migrator: translates portable MigrationPlans into ClickHouse ALTER
-			// TABLE DDL. The schema controller in StructuredAnalytics injects this via
-			// ISchemaMigrator and applies it before committing each new schema version.
 			serviceCollection.AddSingleton<ISchemaMigrator, ClickHouseSchemaMigrator>();
+
+			serviceCollection.AddHttpClient();
+			serviceCollection.AddSingleton<IAuthenticationProvider<ClickHouseTelemetryConfig>, OAuthClientCredentialsTokenProvider<ClickHouseTelemetryConfig>>();
 		}
 	}
 

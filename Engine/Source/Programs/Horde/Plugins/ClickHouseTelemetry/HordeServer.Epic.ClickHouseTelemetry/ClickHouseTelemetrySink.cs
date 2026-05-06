@@ -31,6 +31,7 @@ namespace HordeServer.ClickHouseTelemetry
 		readonly IOptionsMonitor<ClickHouseTelemetryConfig> _globalConfig;
 		readonly IOptionsMonitor<ClickHouseTelemetryServerConfig> _serverConfig;
 		readonly ITelemetrySchemaCache _schemaCache;
+		readonly IAuthenticationProvider<ClickHouseTelemetryConfig> _authProvider;
 		readonly ITableNameFormatter _tableNameFormatter;
 		readonly ITicker _flushTicker;
 		readonly ILogger _logger;
@@ -44,6 +45,7 @@ namespace HordeServer.ClickHouseTelemetry
 		HashSet<string> _eventAllowList;
 
 		ClickHouseConnection? _connection;
+		HttpClient? _connectionHttpClient;
 		bool _disposed;
 
 		/// <inheritdoc/>
@@ -55,14 +57,16 @@ namespace HordeServer.ClickHouseTelemetry
 		/// <param name="config">The config to use throughout.</param>
 		/// <param name="serverConfig">The server config to use throughout.</param>
 		/// <param name="schemaCache">The schema cache.</param>
+		/// <param name="authProvider">The auth provider to use for for connections.</param>
 		/// <param name="tableNameFormatter">The table formatter to use for insertions.</param>
 		/// <param name="clock">The clock for timed events.</param>
 		/// <param name="logger">The logger to use throughout.</param>
-		public ClickHouseTelemetrySink(IOptionsMonitor<ClickHouseTelemetryConfig> config, IOptionsMonitor<ClickHouseTelemetryServerConfig> serverConfig, ITelemetrySchemaCache schemaCache, ITableNameFormatter tableNameFormatter, IClock clock, ILogger<ClickHouseTelemetrySink> logger)
+		public ClickHouseTelemetrySink(IOptionsMonitor<ClickHouseTelemetryConfig> config, IOptionsMonitor<ClickHouseTelemetryServerConfig> serverConfig, ITelemetrySchemaCache schemaCache, IAuthenticationProvider<ClickHouseTelemetryConfig> authProvider, ITableNameFormatter tableNameFormatter, IClock clock, ILogger<ClickHouseTelemetrySink> logger)
 		{
 			_globalConfig = config;
 			_serverConfig = serverConfig;
 			_schemaCache = schemaCache;
+			_authProvider = authProvider;
 			_tableNameFormatter = tableNameFormatter;
 			_logger = logger;
 
@@ -91,8 +95,20 @@ namespace HordeServer.ClickHouseTelemetry
 			try
 			{
 				string connectionString = _globalConfig.CurrentValue.ConnectionString;
-				_connection = new ClickHouseConnection(connectionString);
+
+				// We can disable both for the following reasons:
+				// - The dispose is handled via the HttpClient when provided a nested handler: https://source.dot.net/#System.Net.Http/System/Net/Http/HttpClient.cs,146
+				// - The bearerTokenInjectingHandler sets CheckCertificateRevocationList
+
+#pragma warning disable CA2000 // Dispose objects before losing scope
+#pragma warning disable CA5399 // HttpClient is created without enabling CheckCertificateRevocationList
+				_connectionHttpClient = new HttpClient(new BearerTokenInjectingHandler(_authProvider));
+#pragma warning restore CA5399
+#pragma warning restore CA2000
+				_connection = new ClickHouseConnection(connectionString, _connectionHttpClient);
+
 				await _connection.OpenAsync(cancellationToken);
+
 				_logger.LogInformation("Connected to ClickHouse at {ConnectionString}", SanitizeConnectionString(connectionString));
 
 				if (_globalConfig.CurrentValue.AutoCreateTables)
@@ -139,6 +155,11 @@ namespace HordeServer.ClickHouseTelemetry
 			{
 				await _connection.DisposeAsync();
 			}
+
+			// Dispose the HttpClient (and its inner BearerTokenInjectingHandler) only
+			// after the ClickHouseConnection is gone — the connection drains in-flight
+			// requests during DisposeAsync and they need the transport alive.
+			_connectionHttpClient?.Dispose();
 		}
 
 		/// <inheritdoc/>
@@ -610,7 +631,7 @@ namespace HordeServer.ClickHouseTelemetry
 			}
 
 			List<string> columnList = allColumns.ToList();
-			
+
 			string effectiveSchemaName = schemaName ?? _globalConfig.CurrentValue.DefaultDatabaseName;
 			string destinationTable = _tableNameFormatter.FormatTableName(effectiveSchemaName, tableName);
 

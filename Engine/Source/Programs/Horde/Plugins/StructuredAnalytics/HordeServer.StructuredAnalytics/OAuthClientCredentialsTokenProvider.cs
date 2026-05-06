@@ -9,26 +9,11 @@ using Microsoft.Extensions.Options;
 namespace HordeServer.Analytics
 {
 	/// <summary>
-	/// Generic OAuth2 client-credentials token provider for analytics ODBC
-	/// connections. Exchanges a client_id/client_secret pair (read from the
-	/// secret store) for a short-lived access token at the configured
-	/// <c>OAuthTokenEndpoint</c>, then folds the token into the ODBC connection
-	/// string under the configured fragment key.
-	///
-	/// Single implementation of <see cref="IAuthenticationProvider"/> that handles
-	/// every OAuth2 client-credentials backend the analytics services need —
-	/// Databricks today, anything else (ClickHouse with OAuth, etc.) tomorrow —
-	/// purely by varying config. Replaces the former Databricks-specific provider.
-	///
-	/// When <c>OAuthTokenEndpoint</c> is empty, the provider is **silently inert**:
-	/// every call returns null, no logs are emitted, and AbstractAnalyticsService.BuildConnectionStringAsync falls
-	/// through to the no-fragment branch. That's the path used by
-	/// connection-strings-with-baked-in-credentials deployments (e.g. ClickHouse
-	/// local with <c>UID=default;PWD=</c>) — the StructuredAnalytics plugin still
-	/// loads, the auth path just does nothing.
+	/// Generic OAuth2 client-credentials token provider for analytics ODBC connections. 
+	/// Exchanges a client_id/client_secret pair (read from the secret store) for a short-lived access token at the configured OAuthTokenEndpoint then folds the token into the ODBC connection string under the configured fragment key.
 	/// </summary>
 	/// <remarks>https://datatracker.ietf.org/doc/html/rfc6749#section-4.4 (client_credentials grant)</remarks>
-	public class OAuthClientCredentialsTokenProvider : IAuthenticationProvider
+	public class OAuthClientCredentialsTokenProvider<TConfig> : IAuthenticationProvider<TConfig> where TConfig : class, IOAuthClientCredentialsConfig
 	{
 		private const int DEFAULT_REFRESH_BUFFER = 5;
 		private const int DEFAULT_REFRESH_MIN = 5;
@@ -36,10 +21,10 @@ namespace HordeServer.Analytics
 		private string? _cachedToken = String.Empty;
 		private DateTime _tokenExpiry;
 
-		private readonly IOptionsMonitor<StructuredAnalyticsConfig> _config;
+		private readonly IOptionsMonitor<TConfig> _config;
 		private readonly IServiceProvider _serviceProvider;
 		private readonly IHttpClientFactory _httpClientFactory;
-		private readonly ILogger<OAuthClientCredentialsTokenProvider> _logger;
+		private readonly ILogger<OAuthClientCredentialsTokenProvider<TConfig>> _logger;
 
 		/// <summary>
 		/// Constructor.
@@ -49,20 +34,16 @@ namespace HordeServer.Analytics
 		/// <param name="serviceProvider">Service provider for resolving the secret collection per call.</param>
 		/// <param name="logger">Logger.</param>
 		public OAuthClientCredentialsTokenProvider(
-			IOptionsMonitor<StructuredAnalyticsConfig> config,
+			IOptionsMonitor<TConfig> config,
 			IHttpClientFactory httpClientFactory,
 			IServiceProvider serviceProvider,
-			ILogger<OAuthClientCredentialsTokenProvider> logger)
+			ILogger<OAuthClientCredentialsTokenProvider<TConfig>> logger)
 		{
 			_config = config;
 			_httpClientFactory = httpClientFactory;
 			_serviceProvider = serviceProvider;
 			_logger = logger;
 
-			// Deliberately silent when not configured. ClickHouse-local deployments
-			// load StructuredAnalytics but don't need OAuth — they shouldn't see any
-			// startup error or warning. Logging at Debug keeps the signal available
-			// for ops who turn on verbose logging.
 			if (String.IsNullOrEmpty(_config.CurrentValue.OAuthTokenEndpoint))
 			{
 				_logger.LogDebug("OAuth token endpoint not configured; provider is inert. Connection strings will pass through unmodified.");
@@ -85,7 +66,7 @@ namespace HordeServer.Analytics
 			if (String.IsNullOrEmpty(fragmentKey))
 			{
 				_logger.LogWarning("OAuth access token retrieved but {FragmentKey} is empty; cannot fold into connection string.",
-					nameof(StructuredAnalyticsConfig.OAuthAccessTokenFragmentKey));
+					nameof(IOAuthClientCredentialsConfig.OAuthAccessTokenFragmentKey));
 				return null;
 			}
 
