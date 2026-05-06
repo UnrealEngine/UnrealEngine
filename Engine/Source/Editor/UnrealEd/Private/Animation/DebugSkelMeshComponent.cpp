@@ -505,6 +505,11 @@ void UDebugSkelMeshComponent::ResetRootTransform()
 	}
 
 	SetRelativeTransform(RootMotionTransform);
+
+	// Discard any runtime-extracted root motion still pending on the anim instances. RootMotionTransform
+	// already represents the analytical position for the current playback time, so a pending delta would
+	// be added on top of it by the next AddLocalTransform in ConsumeRootMotion, double-counting the span.
+	ConsumeRootMotion_Internal(1.0f);
 }
 
 bool UDebugSkelMeshComponent::IsTrackingAttachedLOD() const
