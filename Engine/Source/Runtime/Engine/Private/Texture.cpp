@@ -1502,6 +1502,43 @@ void UTexture::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 }
 #endif
 
+#if WITH_EDITOR
+void UTexture::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("SourceCompression",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture", "SourceCompression_Label", "Source Compression"))
+		);
+
+	OutMetadata.Add("SourceFormat",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture", "SourceFormat_Label", "Source Format"))
+		);
+
+	OutMetadata.Add("IsSourceValid",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture", "IsSourceValid_Label", "Is Source Valid"))
+		);
+
+	OutMetadata.Add("PowerOfTwoMode",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture", "PowerOfTwoMode_Label", "Power Of Two Mode"))
+		);
+
+	OutMetadata.Add("MipGenSettings",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture", "MipGenSettings_Label", "Mip Gen Settings"))
+		);
+
+	OutMetadata.Add("MaxTextureSize",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture", "MaxTextureSize_Label", "Max Texture Size"))
+		);
+}
+#endif
+
 FIoFilenameHash UTexture::GetMipIoFilenameHash(const int32 MipIndex) const
 {
 	FTexturePlatformData** PlatformData = const_cast<UTexture*>(this)->GetRunningPlatformData();

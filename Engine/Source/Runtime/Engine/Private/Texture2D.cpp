@@ -724,9 +724,31 @@ void UTexture2D::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	//	it does not tell you if the texture actually has non-opaque alpha
 	Context.AddTag( FAssetRegistryTag("HasAlphaChannel", HasAlphaChannel() ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical) );
 	Context.AddTag( FAssetRegistryTag("Format", GPixelFormats[GetPixelFormat()].Name, FAssetRegistryTag::TT_Alphabetical) );
-	
+
 	Super::GetAssetRegistryTags(Context);
 }
+
+#if WITH_EDITOR
+void UTexture2D::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("Dimensions",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture2D", "Dimensions_Label", "Dimensions"))
+		);
+
+	OutMetadata.Add("HasAlphaChannel",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture2D", "HasAlphaChannel_Label", "Has Alpha Channel"))
+		);
+
+	OutMetadata.Add("Format",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture2D", "Format_Label", "Format"))
+		);
+}
+#endif
 
 void UTexture2D::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 {
