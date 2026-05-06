@@ -108,7 +108,7 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 		DetailsViewArgs.bShowKeyablePropertiesOption = false;
 		DetailsViewArgs.bShowHiddenPropertiesWhilePlayingOption = false;
 		DetailsViewArgs.bShowPropertyMatrixButton = false;
-		DetailsViewArgs.bShowSectionSelector = false;
+		DetailsViewArgs.bShowSectionSelector = true;
 		DetailsViewArgs.bAllowMultipleTopLevelObjects = true;
 		DetailsViewArgs.bCustomNameAreaLocation = true;
 		DetailsViewArgs.bCustomFilterAreaLocation = true;
@@ -126,6 +126,61 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 	TSharedPtr<FSettingsDetailRootObjectCustomization> RootObjectCustomization = MakeShareable(new FSettingsDetailRootObjectCustomization(Model, SettingsView.ToSharedRef()));
 	RootObjectCustomization->Initialize();
 	SettingsView->SetRootObjectCustomizationInstance(RootObjectCustomization);
+	
+	// Extract specific widgets only, we don't need the search bar since we are creating our own...
+	TSharedPtr<SWidget> DetailsViewOptions;
+	TSharedPtr<SWidget> DetailsViewSections;
+	if (const TSharedPtr<SWidget> FilterWidget = SettingsView->GetFilterAreaWidget())
+	{
+		TFunction<TSharedPtr<SWidget>(TSharedRef<SWidget>, TFunctionRef<bool(TSharedRef<SWidget>)>)> FindWidgetByPredicate = 
+			[&FindWidgetByPredicate](TSharedRef<SWidget> InWidget, TFunctionRef<bool(TSharedRef<SWidget>)> InPredicate)->TSharedPtr<SWidget>
+			{
+				if (InPredicate(InWidget))
+				{
+					return InWidget;
+				}
+
+				if (FChildren* Children = InWidget->GetAllChildren())
+				{
+					for (int32 Index = 0; Index < Children->Num(); ++Index)
+					{
+						const TSharedRef<SWidget> Widget = Children->GetChildAt(Index);
+						if (TSharedPtr<SWidget> FoundWidget = FindWidgetByPredicate(Widget, InPredicate))
+						{
+							return FoundWidget;
+						}
+					}
+				}
+
+				return nullptr;
+			};
+		
+		// Extract details view options button containing the menu to toggle settings for the view
+		DetailsViewOptions = FindWidgetByPredicate(FilterWidget.ToSharedRef(), [](TSharedRef<SWidget> InWidget)
+			{
+				const TSharedPtr<FTagMetaData> MetaData = InWidget->GetMetaData<FTagMetaData>();
+				return MetaData && MetaData->Tag.IsEqual(TEXT("ViewOptions"));
+			}
+		);
+		
+		// Extract details view sections selector containing the buttons to filter by section
+		DetailsViewSections = FindWidgetByPredicate(FilterWidget.ToSharedRef(), [](TSharedRef<SWidget> InWidget)
+			{
+				const TSharedPtr<FTagMetaData> MetaData = InWidget->GetMetaData<FTagMetaData>();
+				return MetaData && MetaData->Tag.IsEqual(TEXT("SectionView"));
+			}
+		);
+	}
+
+	if (!ensureMsgf(DetailsViewOptions.IsValid(), TEXT("SettingsEditor : Details view options widget cannot be found")))
+	{
+		DetailsViewOptions = SNullWidget::NullWidget;
+	}
+
+	if (!ensureMsgf(DetailsViewSections.IsValid(), TEXT("SettingsEditor : Details view sections widget cannot be found")))
+	{
+		DetailsViewSections = SNullWidget::NullWidget;
+	}
 
 	FCoreUObjectDelegates::OnObjectTransacted.AddSP(this, &SSettingsEditor::HandleObjectTransacted);
 
@@ -186,6 +241,14 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
+				.Padding(8.0f, 0.f, 0.f, 0.f)
+				[
+					// Details view cogwheel with options
+					DetailsViewOptions.ToSharedRef()
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
 				.Padding(8.0f, 0.0f, 0.0f, 0.0f)
 				[
 					// Import button
@@ -205,6 +268,13 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 					.Text(LOCTEXT("ExportAllButtonText", "Export All..."))
 					.ToolTipText(LOCTEXT("ExportAllButtonTooltip", "Export all editor settings to a file on your computer"))
 				]
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(4.f)
+			[
+				// Details view sections selector
+				DetailsViewSections.ToSharedRef()
 			]
 			+ SVerticalBox::Slot()
 			.Padding(4.f)
