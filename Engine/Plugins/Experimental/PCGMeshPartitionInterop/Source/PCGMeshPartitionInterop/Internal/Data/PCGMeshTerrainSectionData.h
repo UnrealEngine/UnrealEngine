@@ -35,7 +35,7 @@ public:
 	virtual UPCGData* DuplicateData(FPCGContext* Context, bool bInitializeMetadata = true) const override;
 	//~ End UPCGData interface
 
-	AActor* GetSectionActor() const;
+	PCGMESHPARTITIONINTEROP_API AActor* GetSectionActor() const;
 	void SetSectionActor(AActor* InSectionActor);
 
 private:
