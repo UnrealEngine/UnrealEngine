@@ -146,6 +146,7 @@ void FSkyTextureCubeResource::InitRHI(FRHICommandListBase& RHICmdList)
 
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::CreateCube(TEXT("SkyTextureCube"), Size, Format)
+			.SetFlags(TexCreate_ShaderResource)
 			.SetNumMips(NumMips);
 
 		TextureCubeRHI = RHICmdList.CreateTexture(Desc);
@@ -236,7 +237,7 @@ FLinearColor FSkyLightSceneProxy::GetEffectiveLightColor() const
 FSkyLightSceneProxy::FSkyLightSceneProxy(const USkyLightComponent* InLightComponent)
 	: LightComponent(InLightComponent)
 	, ProcessedTexture(InLightComponent->ProcessedSkyTexture)
-	, SkyDistanceThreshold(InLightComponent->SkyDistanceThreshold)
+	, SkyDistanceThreshold(FMath::Max(InLightComponent->SkyDistanceThreshold, 5.0f))
 	, BlendDestinationProcessedTexture(InLightComponent->BlendDestinationProcessedSkyTexture)
 	, bCastShadows(InLightComponent->CastShadows)
 	, bWantsStaticShadowing(InLightComponent->Mobility == EComponentMobility::Stationary)

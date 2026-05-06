@@ -2855,7 +2855,9 @@ void FScene::UpdateSkyCaptureContents(
 		{
 			const bool bStaticSceneOnly = CaptureComponent->Mobility == EComponentMobility::Static;
 			const bool bCapturingForMobile = false;
-			CaptureSceneIntoScratchCubemap(this, *ReflectionCubemapTexture, CaptureComponent->GetComponentLocation(), CubemapResolution, true, bStaticSceneOnly, CaptureComponent->SkyDistanceThreshold, bLowerHemisphereIsBlack, bCaptureEmissiveOnly, LowerHemisphereColor, bCapturingForMobile, false);
+
+			CaptureSceneIntoScratchCubemap(this, *ReflectionCubemapTexture, CaptureComponent->GetComponentLocation(), CubemapResolution, true, bStaticSceneOnly,
+				FMath::Max(CaptureComponent->SkyDistanceThreshold, 5.0f), bLowerHemisphereIsBlack, bCaptureEmissiveOnly, LowerHemisphereColor, bCapturingForMobile, false);
 		}
 		else if (CaptureComponent->SourceType == SLS_SpecifiedCubemap)
 		{

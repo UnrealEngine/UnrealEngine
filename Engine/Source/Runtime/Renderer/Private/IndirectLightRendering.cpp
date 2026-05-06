@@ -721,6 +721,16 @@ void SetupReflectionUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo
 	if (SkyLightTextureResource)
 	{
 		SkyLightTexture = RegisterExternalTexture(GraphBuilder, SkyLightTextureResource, TEXT("SkyLightTexture"), SkyLightTextureFlags);
+
+		// If this is not a realtime sky light capture, support visualizing the cube map.  Realtime sky light cube maps can be
+		// visualized by setting r.SkyLight.RealTimeReflectionCapture.TimeSlice 0, without needing an explicit AddVisualizeTexturePass,
+		// as it gets rendered to every frame.  A similar approach (setting r.SkylightUpdateEveryFrame 1) doesn't work for the
+		// non-realtime code path, because it's written by a copy, which the visualizer ignores.
+		const bool bIsRealtimePath = Scene && Scene->CanSampleSkyLightRealTimeCaptureData();
+		if (!bIsRealtimePath && View.Family->EngineShowFlags.ReflectionEnvironment)
+		{
+			FVisualizeTexture::AddVisualizeTexturePass(GraphBuilder, GetGlobalShaderMap(GMaxRHIShaderPlatform), SkyLightTexture, /*bUseConfig=*/ true);
+		}
 	}
 	else
 	{
