@@ -819,7 +819,14 @@ void SInsightsStatusBarWidget::ToggleTrace_OnClicked()
 		}
 		else
 		{
-			LogMessage(LOCTEXT("TraceFailedToStartMsg", "Trace Failed to Start!"));
+			if (StatusBarTraceSettings.TraceDestination == ETraceDestination::TraceStore)
+			{
+				LogMessage(LOCTEXT("TraceFailedToStartTraceStoreMsg", "Trace failed to start. The Unreal Trace Server may not be running. Restart it from the Trace status bar menu > Unreal Trace Server > Start."));
+			}
+			else
+			{
+				LogMessage(LOCTEXT("TraceFailedToStartFileMsg", "Trace failed to start. Verify the profiling directory is accessible and writable."));
+			}
 		}
 	}
 }
