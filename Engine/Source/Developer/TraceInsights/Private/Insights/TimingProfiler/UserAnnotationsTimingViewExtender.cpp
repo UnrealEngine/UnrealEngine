@@ -919,6 +919,12 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 	TWeakPtr<FUserAnnotationStore> WeakStore = InStore;
 	TWeakPtr<SWindow> WeakWindow = DialogWindow;
 
+	// Shared accept handler — invoked by both the OK button and the Enter-to-commit shortcut.
+	// Heap-allocated so call sites capture by-value (TSharedRef) instead of by-reference to a
+	// stack local, matching the policy used for SelectedColor/EditedTime above. Populated below
+	// after SetContent has assigned TextInput/DescriptionInput/ErrorLabel.
+	TSharedRef<TFunction<FReply()>> AcceptCallback = MakeShared<TFunction<FReply()>>();
+
 	// Frame-numbers + thread line stays read-only; only the time/range values are editable
 	// (and only for non-event annotations — event-anchored timestamps are tied to the source
 	// event so editing them would desync the annotation).
@@ -1058,13 +1064,11 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 				SAssignNew(TextInput, SEditableTextBox)
 				.Text(FText::FromString(bIsEditing && ExistingAnnotation ? ExistingAnnotation->Text : DefaultText))
 				.SelectAllTextWhenFocused(true)
-				.OnTextCommitted_Lambda([&OkButton](const FText& /*Text*/, ETextCommit::Type CommitType)
+				.OnTextCommitted_Lambda([AcceptCallback](const FText& /*Text*/, ETextCommit::Type CommitType)
 				{
-					// &OkButton ref is safe while AddModalWindow blocks the stack frame.
-					if (CommitType == ETextCommit::OnEnter && OkButton.IsValid())
+					if (CommitType == ETextCommit::OnEnter && (*AcceptCallback))
 					{
-						FSlateApplication::Get().SetKeyboardFocus(OkButton);
-						OkButton->SimulateClick();
+						(*AcceptCallback)();
 					}
 				})
 			]
@@ -1164,114 +1168,7 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 			[
 				SAssignNew(OkButton, SButton)
 				.Text(LOCTEXT("OK", "OK"))
-				.OnClicked_Lambda([WeakWindow, TextInput, DescriptionInput, ErrorLabel, WeakStore, Context, bIsEditing, EditAnnotationId, SelectedColor, EditedTime, EditedEndTime, bIsRange, bHasEventAnchor]() -> FReply
-				{
-					TSharedPtr<FUserAnnotationStore> Store = WeakStore.Pin();
-					if (Store.IsValid() && TextInput.IsValid())
-					{
-						const FString Text = TextInput->GetText().ToString();
-						const FString Description = DescriptionInput.IsValid() ? DescriptionInput->GetText().ToString() : FString();
-						if (!Text.IsEmpty())
-						{
-							// For non-event annotations the user can edit the time values. Event
-							// annotations stay locked to their source-event span.
-							double EffectiveTime = bHasEventAnchor ? Context.Time : *EditedTime;
-							double EffectiveEndTime = bHasEventAnchor ? Context.EndTime : *EditedEndTime;
-							if (bIsRange && !bHasEventAnchor && EffectiveEndTime <= EffectiveTime)
-							{
-								if (ErrorLabel.IsValid())
-								{
-									ErrorLabel->SetText(LOCTEXT("RangeInvalidEndBeforeStart",
-										"Range end time must be greater than start time."));
-									ErrorLabel->SetVisibility(EVisibility::Visible);
-								}
-								return FReply::Handled();
-							}
-
-							// Recompute frame numbers from edited time values (skip for event
-							// annotations — their frame numbers still match the source event).
-							uint32 GameFrameStart = Context.GameFrameNumber;
-							uint32 RenderFrameStart = Context.RenderFrameNumber;
-							uint32 GameFrameEnd = Context.GameFrameNumberEnd;
-							uint32 RenderFrameEnd = Context.RenderFrameNumberEnd;
-							if (!bHasEventAnchor)
-							{
-								PopulateFrameNumbers(EffectiveTime, GameFrameStart, RenderFrameStart);
-								if (bIsRange)
-								{
-									PopulateFrameNumbers(EffectiveEndTime, GameFrameEnd, RenderFrameEnd);
-								}
-							}
-
-							bool bSuccess = false;
-							if (bIsEditing)
-							{
-								const FUserAnnotation* Existing = Store->FindAnnotation(EditAnnotationId);
-								if (Existing)
-								{
-									FUserAnnotation Updated = *Existing;
-									Updated.Text = Text;
-									Updated.Description = Description;
-									Updated.Color = *SelectedColor;
-									if (!bHasEventAnchor)
-									{
-										Updated.Time = EffectiveTime;
-										Updated.EndTime = EffectiveEndTime;
-										Updated.GameFrameNumber = GameFrameStart;
-										Updated.RenderFrameNumber = RenderFrameStart;
-										Updated.GameFrameNumberEnd = GameFrameEnd;
-										Updated.RenderFrameNumberEnd = RenderFrameEnd;
-									}
-									Updated.ModifiedAt = FDateTime::UtcNow();
-									bSuccess = Store->UpdateAnnotation(Updated);
-								}
-							}
-							else
-							{
-								FUserAnnotation NewAnnotation;
-								NewAnnotation.Id = FGuid::NewGuid();
-								NewAnnotation.Time = EffectiveTime;
-								NewAnnotation.EndTime = EffectiveEndTime;
-								NewAnnotation.GameFrameNumber = GameFrameStart;
-								NewAnnotation.RenderFrameNumber = RenderFrameStart;
-								NewAnnotation.GameFrameNumberEnd = GameFrameEnd;
-								NewAnnotation.RenderFrameNumberEnd = RenderFrameEnd;
-								NewAnnotation.ThreadName = Context.ThreadName;
-								NewAnnotation.TimerName = Context.TimerName;
-								NewAnnotation.EventStartTime = Context.EventStartTime;
-								NewAnnotation.EventEndTime = Context.EventEndTime;
-								NewAnnotation.EventDepth = Context.EventDepth;
-								NewAnnotation.Text = Text;
-								NewAnnotation.Description = Description;
-								NewAnnotation.Color = *SelectedColor;
-								NewAnnotation.Author = FPlatformProcess::UserName();
-								NewAnnotation.Source = Context.SourceLabel;
-								NewAnnotation.CreatedAt = FDateTime::UtcNow();
-								NewAnnotation.ModifiedAt = FDateTime::UtcNow();
-								bSuccess = Store->AddAnnotation(NewAnnotation);
-							}
-
-							if (!bSuccess)
-							{
-								if (ErrorLabel.IsValid())
-								{
-									// Reset text in case the previous failure was a validation error.
-									ErrorLabel->SetText(LOCTEXT("AnnotationSaveErrorReset",
-										"Failed to save annotation. The file may be read-only."));
-									ErrorLabel->SetVisibility(EVisibility::Visible);
-								}
-								return FReply::Handled();
-							}
-						}
-					}
-
-					TSharedPtr<SWindow> Window = WeakWindow.Pin();
-					if (Window.IsValid())
-					{
-						FSlateApplication::Get().RequestDestroyWindow(Window.ToSharedRef());
-					}
-					return FReply::Handled();
-				})
+				.OnClicked_Lambda([AcceptCallback]() -> FReply { return (*AcceptCallback) ? (*AcceptCallback)() : FReply::Handled(); })
 			]
 
 			+ SHorizontalBox::Slot()
@@ -1291,6 +1188,116 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 			]
 		]
 	);
+
+	// SAssignNew has now populated TextInput/DescriptionInput/ErrorLabel — capture by-value.
+	*AcceptCallback = [WeakWindow, TextInput, DescriptionInput, ErrorLabel, WeakStore, Context, bIsEditing, EditAnnotationId, SelectedColor, EditedTime, EditedEndTime, bIsRange, bHasEventAnchor]() -> FReply
+	{
+		TSharedPtr<FUserAnnotationStore> Store = WeakStore.Pin();
+		if (Store.IsValid() && TextInput.IsValid())
+		{
+			const FString Text = TextInput->GetText().ToString();
+			const FString Description = DescriptionInput.IsValid() ? DescriptionInput->GetText().ToString() : FString();
+			if (!Text.IsEmpty())
+			{
+				// For non-event annotations the user can edit the time values. Event
+				// annotations stay locked to their source-event span.
+				double EffectiveTime = bHasEventAnchor ? Context.Time : *EditedTime;
+				double EffectiveEndTime = bHasEventAnchor ? Context.EndTime : *EditedEndTime;
+				if (bIsRange && !bHasEventAnchor && EffectiveEndTime <= EffectiveTime)
+				{
+					if (ErrorLabel.IsValid())
+					{
+						ErrorLabel->SetText(LOCTEXT("RangeInvalidEndBeforeStart",
+							"Range end time must be greater than start time."));
+						ErrorLabel->SetVisibility(EVisibility::Visible);
+					}
+					return FReply::Handled();
+				}
+
+				// Recompute frame numbers from edited time values (skip for event
+				// annotations — their frame numbers still match the source event).
+				uint32 GameFrameStart = Context.GameFrameNumber;
+				uint32 RenderFrameStart = Context.RenderFrameNumber;
+				uint32 GameFrameEnd = Context.GameFrameNumberEnd;
+				uint32 RenderFrameEnd = Context.RenderFrameNumberEnd;
+				if (!bHasEventAnchor)
+				{
+					PopulateFrameNumbers(EffectiveTime, GameFrameStart, RenderFrameStart);
+					if (bIsRange)
+					{
+						PopulateFrameNumbers(EffectiveEndTime, GameFrameEnd, RenderFrameEnd);
+					}
+				}
+
+				bool bSuccess = false;
+				if (bIsEditing)
+				{
+					const FUserAnnotation* Existing = Store->FindAnnotation(EditAnnotationId);
+					if (Existing)
+					{
+						FUserAnnotation Updated = *Existing;
+						Updated.Text = Text;
+						Updated.Description = Description;
+						Updated.Color = *SelectedColor;
+						if (!bHasEventAnchor)
+						{
+							Updated.Time = EffectiveTime;
+							Updated.EndTime = EffectiveEndTime;
+							Updated.GameFrameNumber = GameFrameStart;
+							Updated.RenderFrameNumber = RenderFrameStart;
+							Updated.GameFrameNumberEnd = GameFrameEnd;
+							Updated.RenderFrameNumberEnd = RenderFrameEnd;
+						}
+						Updated.ModifiedAt = FDateTime::UtcNow();
+						bSuccess = Store->UpdateAnnotation(Updated);
+					}
+				}
+				else
+				{
+					FUserAnnotation NewAnnotation;
+					NewAnnotation.Id = FGuid::NewGuid();
+					NewAnnotation.Time = EffectiveTime;
+					NewAnnotation.EndTime = EffectiveEndTime;
+					NewAnnotation.GameFrameNumber = GameFrameStart;
+					NewAnnotation.RenderFrameNumber = RenderFrameStart;
+					NewAnnotation.GameFrameNumberEnd = GameFrameEnd;
+					NewAnnotation.RenderFrameNumberEnd = RenderFrameEnd;
+					NewAnnotation.ThreadName = Context.ThreadName;
+					NewAnnotation.TimerName = Context.TimerName;
+					NewAnnotation.EventStartTime = Context.EventStartTime;
+					NewAnnotation.EventEndTime = Context.EventEndTime;
+					NewAnnotation.EventDepth = Context.EventDepth;
+					NewAnnotation.Text = Text;
+					NewAnnotation.Description = Description;
+					NewAnnotation.Color = *SelectedColor;
+					NewAnnotation.Author = FPlatformProcess::UserName();
+					NewAnnotation.Source = Context.SourceLabel;
+					NewAnnotation.CreatedAt = FDateTime::UtcNow();
+					NewAnnotation.ModifiedAt = FDateTime::UtcNow();
+					bSuccess = Store->AddAnnotation(NewAnnotation);
+				}
+
+				if (!bSuccess)
+				{
+					if (ErrorLabel.IsValid())
+					{
+						// Reset text in case the previous failure was a validation error.
+						ErrorLabel->SetText(LOCTEXT("AnnotationSaveErrorReset",
+							"Failed to save annotation. The file may be read-only."));
+						ErrorLabel->SetVisibility(EVisibility::Visible);
+					}
+					return FReply::Handled();
+				}
+			}
+		}
+
+		TSharedPtr<SWindow> Window = WeakWindow.Pin();
+		if (Window.IsValid())
+		{
+			FSlateApplication::Get().RequestDestroyWindow(Window.ToSharedRef());
+		}
+		return FReply::Handled();
+	};
 
 	// One-shot focus + select-all on first activation (SetWidgetToFocusOnActivate alone
 	// doesn't reliably trigger SelectAllTextWhenFocused).
