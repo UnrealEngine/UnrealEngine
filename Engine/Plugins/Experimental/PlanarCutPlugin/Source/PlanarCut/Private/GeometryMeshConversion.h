@@ -75,9 +75,7 @@ struct FCellMeshes
 	int32 NumUVLayers = 1;
 
 	// Noise Offsets, to randomize where perlin noise is sampled
-	FVector NoiseOffsetX;
-	FVector NoiseOffsetY;
-	FVector NoiseOffsetZ;
+	FNoiseOffsets NoiseOffsets;
 
 	void SetNumCells(int32 NumMeshes)
 	{
@@ -104,10 +102,6 @@ struct FCellMeshes
 
 	void RemeshForNoise(UE::Geometry::FDynamicMesh3& Mesh, UE::Geometry::EEdgeRefineFlags EdgeFlags, double TargetEdgeLen);
 
-	float OctaveNoise(const FVector& V, const FNoiseSettings& Settings);
-
-	FVector NoiseVector(const FVector& Pos, const FNoiseSettings& Settings);
-
 	FVector3d NoiseDisplacement(const FVector3d& Pos, const FNoiseSettings& Settings);
 
 	void ApplyNoise(UE::Geometry::FDynamicMesh3& Mesh, FVector3d Normal, const FNoiseSettings& Settings, bool bProjectBoundariesToNormal = false);
@@ -132,9 +126,7 @@ struct FCellMeshes
 
 	void InitEmpty(FRandomStream& RandomStream)
 	{
-		NoiseOffsetX = RandomStream.VRand() * 100;
-		NoiseOffsetY = RandomStream.VRand() * 100;
-		NoiseOffsetZ = RandomStream.VRand() * 100;
+		NoiseOffsets.SetOffsets(RandomStream);
 		OutsideCellIndex = -1;
 	}
 

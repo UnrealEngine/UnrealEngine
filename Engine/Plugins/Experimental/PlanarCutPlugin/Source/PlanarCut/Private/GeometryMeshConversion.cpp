@@ -1733,36 +1733,9 @@ void FCellMeshes::RemeshForNoise(FDynamicMesh3& Mesh, EEdgeRefineFlags EdgeFlags
 }
 
 
-float FCellMeshes::OctaveNoise(const FVector& V, const FNoiseSettings& Settings)
-{
-	int32 Octaves = Settings.Octaves;
-	float NoiseValue = 0;
-	float FreqScale = 1;
-	float AmpScale = 1;
-	for (int32 Octave = 0; Octave < Octaves; Octave++, FreqScale *= Settings.Lacunarity, AmpScale *= Settings.Persistence)
-	{
-		NoiseValue += FMath::PerlinNoise3D(V * FreqScale) * AmpScale;
-	}
-	return NoiseValue;
-}
-
-
-FVector FCellMeshes::NoiseVector(const FVector& Pos, const FNoiseSettings& Settings)
-{
-	float Frequency = Settings.Frequency;
-	FVector Base = Pos * Frequency;
-	return FVector(
-		OctaveNoise(Base + NoiseOffsetX, Settings),
-		OctaveNoise(Base + NoiseOffsetY, Settings),
-		OctaveNoise(Base + NoiseOffsetZ, Settings)
-	) * Settings.Amplitude;
-}
-
-
 FVector3d FCellMeshes::NoiseDisplacement(const FVector3d& Pos, const FNoiseSettings& Settings)
 {
-	FVector P = FVector(Pos);
-	return FVector3d(NoiseVector(P, Settings));
+	return FVector3d(Settings.NoiseVector(FVector(Pos), NoiseOffsets));
 }
 
 
