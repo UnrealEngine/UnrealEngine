@@ -184,33 +184,31 @@ void FSubsystemCollectionBase::ForEachSubsystemOfClass(UClass* SubsystemClass, T
 
 void FSubsystemCollectionBase::RemoveSubsystemsInPackages(TConstArrayView<UPackage*> Packages)
 {
-	// safety first
+	// Safety check, cannot remove while iterating any subsystem array.
 	for (TPair<UClass*, TUniquePtr<FSubsystemArray>>& Pair : SubsystemArrayMap)
 	{
 		UE_CLOGF(Pair.Value->bIsIterating, LogSubsystemCollection, Fatal,
-			"FSubsystemCollectionBase::RemoveSubsystemsInPackages called while iterating subsystems of type %ls", *Pair.Key->GetPathName());
+			"FSubsystemCollectionBase::RemoveSubsystemsInPackages called while iterating subsystems of type %ls",
+			*Pair.Key->GetPathName());
 	}
 
-	// release any subsystem class & instances that matches the packages being unloaded
-	for (auto Iter = SubsystemArrayMap.CreateIterator(); Iter; ++Iter)
+	// Collect from SubsystemMap which stores all live subsystems.
+	TArray<USubsystem*> SubsystemsToRemove;
+	SubsystemsToRemove.Reserve(SubsystemMap.Num());
+	for (const TPair<TObjectPtr<UClass>, TObjectPtr<USubsystem>>& Pair : SubsystemMap)
 	{
-		const UClass* KeyClass = Iter.Key();
-
-		if (Packages.Contains(KeyClass->GetPackage()))
+		if (Packages.Contains(Pair.Key->GetPackage()))
 		{
-			UE_LOGF(LogSubsystemCollection, Verbose, "FSubsystemCollectionBase::RemoveSubsystemsInPackages: removing %ls", *KeyClass->GetFullName());
-			
-			for (USubsystem* Subsystem : Iter.Value()->Subsystems)
-			{
-				ensureMsgf(IsValid(Subsystem), TEXT("RemoveSubsystemsInPackages tried to deinit invalid subsystem for SubsystemClass: %s"), *GetPathNameSafe(KeyClass));
-				if (IsValid(Subsystem) && Subsystem->GetClass() == KeyClass)
-				{
-					Subsystem->Deinitialize();
-					Subsystem->InternalOwningSubsystem = nullptr;
-				}
-			}
-			Iter.RemoveCurrent();
+			SubsystemsToRemove.Add(Pair.Value);
 		}
+	}
+
+	// Do the cleaning up.
+	for (USubsystem* Subsystem : SubsystemsToRemove)
+	{
+		UE_LOGF(LogSubsystemCollection, Verbose,
+			"FSubsystemCollectionBase::RemoveSubsystemsInPackages: removing %ls", *Subsystem->GetFullName());
+		RemoveAndDeinitializeSubsystem(Subsystem);
 	}
 }
 
