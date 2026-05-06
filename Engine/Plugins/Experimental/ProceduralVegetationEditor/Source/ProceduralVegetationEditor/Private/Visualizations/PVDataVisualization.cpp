@@ -408,7 +408,7 @@ void FPVDataVisualization::FoliageGridRenderer(const UPVData* Data, const FManag
 
 	UStaticMesh* TextBackgroundMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane"));
 	UMaterial* BackgroundMat = LoadObject<UMaterial>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/TextBackgroundMat.TextBackgroundMat"));
-	UMaterialInterface* TextMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/ScaleTextMaterial.ScaleTextMaterial"));
+	UMaterialInterface* TextMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/GridVisualizationTextMaterial_Inst.GridVisualizationTextMaterial_Inst"));
 
 	const float StartX = -(GridSize - 1) * CellSize / 2.0f;
 	const float StartY = -(GridSize - 1) * CellSize / 2.0f;
@@ -810,7 +810,7 @@ void FPVDataVisualization::GrafterPaletteGridRenderer(const UPVData* InData, con
 
 	UStaticMesh* TextBackgroundMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane"));
 	UMaterial* BackgroundMat = LoadObject<UMaterial>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/TextBackgroundMat.TextBackgroundMat"));
-	UMaterialInterface* TextMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/ScaleTextMaterial.ScaleTextMaterial"));
+	UMaterialInterface* TextMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/GridVisualizationTextMaterial_Inst.GridVisualizationTextMaterial_Inst"));
 	
 	const TArray<TObjectPtr<UPVGrowthData>>& Elements = Data->GetGrowthDataElements();
 	FBox MaxSkeletonBounds(ForceInit);
