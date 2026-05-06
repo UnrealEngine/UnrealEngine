@@ -6,8 +6,11 @@
 #include "UObject/ObjectMacros.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "EdGraphNode_Comment.h"
+#include "Templates/SharedPointer.h"
 
 #include "MaterialGraphNode_Comment.generated.h"
+
+class SGraphNodeMaterialComment;
 
 UCLASS(MinimalAPI, Optional)
 class UMaterialGraphNode_Comment : public UEdGraphNode_Comment
@@ -20,6 +23,10 @@ class UMaterialGraphNode_Comment : public UEdGraphNode_Comment
 
 	/** Marks the Material Editor as dirty so that user prompted to apply change */
 	FSetMaterialDirty MaterialDirtyDelegate;
+
+	/** Mirrors UMaterialExpressionComment::bLocked; synced on load and toggled via the comment title bar */
+	UPROPERTY(EditAnywhere, Category=Comment)
+	bool bLocked = false;
 
 	/** Fix up the node's owner after being copied */
 	UNREALED_API void PostCopyNode();
@@ -44,4 +51,7 @@ class UMaterialGraphNode_Comment : public UEdGraphNode_Comment
 private:
 	/** Make sure the MaterialExpressionComment is owned by the Material */
 	void ResetMaterialExpressionOwner();
+
+	/** Typed weak reference to our Slate widget; set in CreateVisualWidget() */
+	TWeakPtr<SGraphNodeMaterialComment> MaterialCommentWidget;
 };

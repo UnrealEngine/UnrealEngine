@@ -45,6 +45,10 @@ public:
 	/** Whether the comment should move any fully enclosed nodes around when it is moved */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionComment)
 	bool bGroupMode = true;
+
+	/** When true, prevents this comment from being moved or resized in the Material Editor */
+	UPROPERTY(EditAnywhere, Category=MaterialExpressionComment)
+	bool bLocked = false;
 	
 	//~ Begin UObject Interface
 #if WITH_EDITOR

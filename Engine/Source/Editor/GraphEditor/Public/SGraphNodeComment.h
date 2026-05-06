@@ -116,6 +116,9 @@ protected:
 	/** @return the color to tint the comment bubble */
 	UE_API FSlateColor GetCommentBubbleColor() const;
 
+	/** Override to inject additional widgets on the right side of the title bar */
+	UE_API virtual TSharedRef<SWidget> CreateTitleBarAdditionalContent();
+
 private:
 	
 	/** Returns the width to wrap the text of the comment at */
