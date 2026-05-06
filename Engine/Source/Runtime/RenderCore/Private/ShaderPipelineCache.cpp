@@ -1502,7 +1502,7 @@ void UE::ShaderPipeline::CompileJob::ReleasePreloadedShaders()
 			}
 		}
 
-		bShadersPreloaded = true;
+		bShadersPreloaded = false;
 	}
 }
 
