@@ -47,6 +47,8 @@ protected:
 	virtual void ApplyStamp(const FBrushStampData& Stamp);
 	
 	virtual FString GetPropertyCacheIdentifier() const override;
+	
+	virtual void InitializeAttributes() override;
 
 private:
 	UPROPERTY()
