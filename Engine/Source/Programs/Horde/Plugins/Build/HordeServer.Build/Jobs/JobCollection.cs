@@ -845,7 +845,7 @@ namespace HordeServer.Jobs
 
 		readonly IMongoCollection<JobDocument> _jobs;
 
-		[SuppressMessage("CodeQuality", "IDE0052:Remove unread private members")]
+		readonly MongoIndex<JobDocument> _streamThenCreationTimeIndex;
 		readonly MongoIndex<JobDocument> _streamThenTemplateThenCreationTimeIndex;
 		readonly MongoIndex<JobDocument> _startedByBisectTaskIdIndex;
 		readonly ITelemetryWriter _telemetryWriter;
@@ -874,7 +874,7 @@ namespace HordeServer.Jobs
 			_auditLog = auditLog;
 
 			List<MongoIndex<JobDocument>> indexes = new List<MongoIndex<JobDocument>>();
-			indexes.Add(keys => keys.Ascending(x => x.StreamId).Descending(x => x.CreateTimeUtc));
+			indexes.Add(_streamThenCreationTimeIndex = MongoIndex.Create<JobDocument>(keys => keys.Ascending(x => x.StreamId).Descending(x => x.CreateTimeUtc)));
 			indexes.Add(_streamThenTemplateThenCreationTimeIndex = MongoIndex.Create<JobDocument>(keys => keys.Ascending(x => x.StreamId).Ascending(x => x.TemplateId).Descending(x => x.CreateTimeUtc)));
 			indexes.Add(MongoIndex.Create<JobDocument>(keys => keys.Ascending(x => x.StreamId).Ascending(x => x.TemplateId).Descending(x => x.CommitOrder)));
 			indexes.Add(keys => keys.Ascending(x => x.CommitOrder));
@@ -1286,7 +1286,15 @@ namespace HordeServer.Jobs
 			span.SetAttribute("Index", index);
 			span.SetAttribute("Count", count);
 
-			// This find call uses an index hint. Modifying the parameter passed to FindAsync can affect execution time a lot as the query planner is forced to use the specified index.
+			// With $in on TemplateId, the 3-key (StreamId, TemplateId, CreateTimeUtc desc) index returns
+			// matches grouped by TemplateId rather than in CreateTimeUtc order, forcing a blocking
+			// in-memory sort. Hint the 2-key (StreamId, CreateTimeUtc desc) index instead so the scan
+			// emits results already sorted and stops at the limit. Single-template equality has no such
+			// gap and uses the 3-key index for both filter and sort.
+			string indexHint = templates.Length == 1
+				? _streamThenTemplateThenCreationTimeIndex.Name
+				: _streamThenCreationTimeIndex.Name;
+			span.SetAttribute("IndexHint", indexHint);
 			return await FindInternalAsync(
 				new FindJobOptions(
 					StreamId: streamId,
@@ -1297,6 +1305,7 @@ namespace HordeServer.Jobs
 				index: index,
 				count: count,
 				consistentRead: consistentRead,
+				indexHint: indexHint,
 				cancellationToken: cancellationToken);
 		}
 
