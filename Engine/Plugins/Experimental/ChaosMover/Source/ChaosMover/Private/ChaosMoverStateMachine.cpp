@@ -239,7 +239,7 @@ namespace UE::ChaosMover
 	{
 		for (const TSharedPtr<FMovementModifierBase>& QueuedModifier : QueuedMovementModifiers)
 		{
-			if (QueuedModifier->GetScriptStruct() == ModifierType)
+			if (QueuedModifier->GetScriptStruct()->IsChildOf(ModifierType))
 			{
 				return QueuedModifier.Get();
 			}

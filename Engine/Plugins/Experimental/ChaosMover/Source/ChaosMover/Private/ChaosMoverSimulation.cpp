@@ -1659,7 +1659,7 @@ const FMovementModifierBase* UChaosMoverSimulation::FindMovementModifierByType(c
 	{
 		const TSharedPtr<FMovementModifierBase> ActiveModifierFromSyncState = *ActiveModifierFromSyncStateIt;
 
-		if (DataStructType == ActiveModifierFromSyncState->GetScriptStruct())
+		if (ActiveModifierFromSyncState->GetScriptStruct()->IsChildOf(DataStructType))
 		{
 			return ActiveModifierFromSyncState.Get();
 		}
