@@ -263,6 +263,9 @@ private:
 
 void SShaderCostTreeMap::Construct(const FArguments& InArgs)
 {
+	OnExtendAssetContextMenuHook = InArgs._OnExtendAssetContextMenu;
+	OnOpenAssetInContentBrowserHook = InArgs._OnOpenAssetInContentBrowser;
+
 	RootTreeMapNode = MakeShared<FTreeMapNodeData>();
 	RootTreeMapNode->Name = TEXT("/");
 

@@ -19,6 +19,7 @@ public class ShaderAudit : ModuleRules
 				"AssetRegistry",
 				"Core",
 				"CoreUObject",
+				"DesktopPlatform",
 				"Engine",
 				"EditorSubsystem",
 				"InputCore",

@@ -13,12 +13,19 @@ class STableViewBase;
 class STextBlock;
 class ITableRow;
 
+/** Caller-supplied hook to navigate to an asset (typically: focus content browser, or open the asset
+ *  editor when bCtrlDown is true). Unbound -> click does nothing. */
+DECLARE_DELEGATE_TwoParams(FOnNavigateToShaderAsset, const FString& /*AssetPath*/, bool /*bCtrlDown*/);
+
 class SMaterialDiffTable : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SMaterialDiffTable) {}
 		SLATE_ARGUMENT(TSharedPtr<FShaderAuditSession>, SessionA)
 		SLATE_ARGUMENT(TSharedPtr<FShaderAuditSession>, SessionB)
+
+		/** Optional hook invoked when the user activates an asset hyperlink. */
+		SLATE_EVENT(FOnNavigateToShaderAsset, OnNavigateToAsset)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -31,6 +38,9 @@ private:
 	TSharedPtr<FShaderAuditSession> SessionB;
 
 	TSharedPtr<SListView<FMaterialDiffNodePtr>> ListView;
+
+	// --- Editor hooks (bound by caller via Slate args) ---
+	FOnNavigateToShaderAsset OnNavigateToAssetHook;
 	TSharedPtr<STextBlock> SummaryText;
 
 	// Status filter toggles

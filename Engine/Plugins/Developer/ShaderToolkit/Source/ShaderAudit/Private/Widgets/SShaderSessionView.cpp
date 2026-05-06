@@ -137,6 +137,8 @@ void SShaderSessionView::Construct(const FArguments& InArgs)
 			+ SWidgetSwitcher::Slot()
 			[
 				SAssignNew(CostTreeMapWidget, SShaderCostTreeMap)
+				.OnExtendAssetContextMenu(InArgs._OnExtendAssetContextMenu)
+				.OnOpenAssetInContentBrowser(InArgs._OnOpenAssetInContentBrowser)
 			]
 		]
 	];

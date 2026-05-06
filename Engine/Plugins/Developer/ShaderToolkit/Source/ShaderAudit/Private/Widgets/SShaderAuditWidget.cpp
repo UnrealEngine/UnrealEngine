@@ -30,6 +30,8 @@ static TSharedPtr<SDockTab> OpenSessionAsTab(
 	TSharedPtr<FShaderAuditSession> InSession,
 	TSharedPtr<FTabManager> InTabManager,
 	FName TabType,
+	const FOnExtendShaderAssetContextMenu& InOnExtendAssetContextMenu,
+	const FOnOpenShaderAssetInContentBrowser& InOnOpenAssetInContentBrowser,
 	TFunction<void(TSharedPtr<FShaderAuditSession>)> OnActivated = nullptr,
 	TFunction<void(int32)> OnClosed = nullptr)
 {
@@ -48,7 +50,9 @@ static TSharedPtr<SDockTab> OpenSessionAsTab(
 
 	Tab->SetContent(
 		SNew(SShaderSessionView)
-			.Session(InSession));
+			.Session(InSession)
+			.OnExtendAssetContextMenu(InOnExtendAssetContextMenu)
+			.OnOpenAssetInContentBrowser(InOnOpenAssetInContentBrowser));
 
 	if (OnActivated)
 	{
@@ -71,6 +75,10 @@ static TSharedPtr<SDockTab> OpenSessionAsTab(
 void SShaderAuditWidget::Construct(const FArguments& InArgs)
 {
 	SessionsChangedEvent = InArgs._OnSessionsChangedEvent;
+
+	OnExtendAssetContextMenuHook    = InArgs._OnExtendAssetContextMenu;
+	OnOpenAssetInContentBrowserHook = InArgs._OnOpenAssetInContentBrowser;
+	OnNavigateToAssetHook           = InArgs._OnNavigateToAsset;
 
 	// Create invisible host tab to anchor the local tab manager
 	HostTab = SNew(SDockTab).TabRole(ETabRole::MajorTab);
@@ -213,6 +221,7 @@ void SShaderAuditWidget::SpawnSessionTab(TSharedPtr<FShaderAuditSession> Session
 	};
 
 	TSharedPtr<SDockTab> NewTab = OpenSessionAsTab(Session, TabManager, SessionDocTabType,
+		OnExtendAssetContextMenuHook, OnOpenAssetInContentBrowserHook,
 		nullptr, OnClosed);
 	if (NewTab.IsValid())
 	{
@@ -238,6 +247,7 @@ void SShaderAuditWidget::SpawnDiffTab(TSharedPtr<FShaderAuditSession> SessionA, 
 			SNew(SMaterialDiffTable)
 				.SessionA(SessionA)
 				.SessionB(SessionB)
+				.OnNavigateToAsset(OnNavigateToAssetHook)
 		];
 
 	TabManager->InsertNewDocumentTab(SessionDocTabType, FTabManager::ESearchPreference::PreferLiveTab, NewTab);
