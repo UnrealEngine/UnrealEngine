@@ -169,6 +169,9 @@ void CIntrinsicSymbols::Initialize(CSymbolTable& Symbols)
     // @available
     _MinUploadedAtFNVersion = Symbols.AddChecked("MinUploadedAtFNVersion");
 
+    // @deprecated
+    _Message = Symbols.AddChecked("Message");
+
     _VersePath = Symbols.AddChecked("VersePath");
 }
 
@@ -1046,6 +1049,26 @@ void CSemanticProgram::PopulateCoreAPI()
         _experimentalClass->_Definition->AddAttributeClass(_attributeScopeInterface);
         _experimentalClass->_Definition->AddAttributeClass(_attributeScopeTypeDefinition);
         _experimentalClass->_Definition->AddAttributeClass(_attributeScopeAttribute);
+    }
+
+    _deprecatedClass = CreateAttributeClass(VerseModuleBuiltInPart, "deprecated", _attributeClass, SAccessLevel::EKind::EpicInternal);
+    {
+        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeClass);
+        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeStruct);
+        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeData);
+        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeFunction);
+        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeEnum);
+        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeEnumerator);
+        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeInterface);
+        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeAttribute);
+        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeTypeDefinition);
+        _deprecatedClass->_Definition->AddAttributeClass(_attributeScopeModule);
+
+        // Optional Message field — supports `@deprecated{Message := "..."}` syntax. Bare `@deprecated` continues to work.
+        TSPtr<CDataDefinition> deprecatedMessage = _deprecatedClass->_Definition->CreateDataDefinition(_IntrinsicSymbols._Message, _stringAlias->GetType());
+        deprecatedMessage->_NegativeType = _stringAlias->GetType();
+        deprecatedMessage->SetAccessLevel(SAccessLevel(SAccessLevel::EKind::Public));
+        deprecatedMessage->SetHasInitializer();
     }
 
     _persistentClass = CreateAttributeClass(VerseModuleBuiltInPart, "persistent", _attributeClass, SAccessLevel::EKind::EpicInternal);

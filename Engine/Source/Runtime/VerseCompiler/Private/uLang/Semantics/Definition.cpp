@@ -93,8 +93,7 @@ bool CDefinition::IsInstanceMember() const
 
 bool CDefinition::IsDeprecated() const
 {
-    const CClass* DeprecatedClass = _EnclosingScope.GetProgram()._deprecated_attribute.Get();
-    return DeprecatedClass && HasAttributeClass(DeprecatedClass, _EnclosingScope.GetProgram());
+    return HasAttributeClass(_EnclosingScope.GetProgram()._deprecatedClass, _EnclosingScope.GetProgram());
 }
 
 bool CDefinition::IsExperimental() const

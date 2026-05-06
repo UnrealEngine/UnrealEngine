@@ -11567,6 +11567,87 @@ private:
         return ResolveIdentifierToDefinition(Identifier, bIsExtensionField, ResolvedDefn._Definition, Move(Context), Move(Qualifier), ExprCtx, ExprArgs);
     }
 
+    // Extract the optional Message string from an `@deprecated` attribute. Returns empty for bare `@deprecated`
+    // or when the attribute is not an archetype instantiation with a `Message := "..."` argument.
+    TOptional<CUTF8String> GetDeprecatedAttributeMessage(const CAttributable& Attributable) const
+    {
+        const CClass* DeprecatedClass = _Program->_deprecatedClass;
+        if (!DeprecatedClass)
+        {
+            return {};
+        }
+
+        TOptional<SAttribute> DeprecatedAttr = Attributable.FindAttribute(DeprecatedClass, *_Program);
+        if (!DeprecatedAttr.IsSet())
+        {
+            return {};
+        }
+
+        const CExprArchetypeInstantiation* ArchInst = AsNullable<CExprArchetypeInstantiation>(DeprecatedAttr->_Expression);
+        if (!ArchInst)
+        {
+            return {};
+        }
+
+        auto ExtractMessage = [this](const CExpressionBase& Expr) -> TOptional<CUTF8String>
+        {
+            const CExprDefinition* Def = AsNullable<CExprDefinition>(&Expr);
+            if (!Def)
+            {
+                return {};
+            }
+
+            CSymbol ArgName;
+            if (TSPtr<CExprIdentifierData> IdData = AsNullable<CExprIdentifierData>(Def->Element()))
+            {
+                ArgName = IdData->GetName();
+            }
+            else if (TSPtr<CExprIdentifierUnresolved> IdUnresolved = AsNullable<CExprIdentifierUnresolved>(Def->Element()))
+            {
+                ArgName = IdUnresolved->_Symbol;
+            }
+            if (ArgName != _Program->_IntrinsicSymbols._Message)
+            {
+                return {};
+            }
+
+            const CExpressionBase* Value = Def->Value().Get();
+            if (!Value)
+            {
+                return {};
+            }
+            if (const CExprInvokeType* InvokeType = AsNullable<CExprInvokeType>(Value))
+            {
+                Value = InvokeType->_Argument.Get();
+            }
+            if (const CExprString* StringExpr = AsNullable<CExprString>(Value))
+            {
+                if (StringExpr->_String.IsEmpty())
+                {
+                    return {};
+                }
+                return CUTF8String(StringExpr->_String);
+            }
+            return {};
+        };
+
+        for (const TSRef<CExpressionBase>& Argument : ArchInst->Arguments())
+        {
+            if (TOptional<CUTF8String> Result = ExtractMessage(*Argument))
+            {
+                return Result;
+            }
+        }
+        for (const TSRef<CExpressionBase>& Expr : ArchInst->_BodyAst.Exprs())
+        {
+            if (TOptional<CUTF8String> Result = ExtractMessage(*Expr))
+            {
+                return Result;
+            }
+        }
+        return {};
+    }
+
     void ValidateDefinitionUseOrOverride(const CDefinition& Definition, const Vst::Node* VstNode, const CDefinition* OverridingDefinition = nullptr)
     {
         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Definition, VstNode, OverridingDefinition]
@@ -11596,11 +11677,8 @@ private:
 
                 if (bIsDeprecated && !bAllowDeprecated)
                 {
-                    const CClass* DeprecatedClass = _Program->_deprecated_attribute.Get();
-                    TOptional<CUTF8String> DeprecatedMessage = DeprecatedClass
-                        ? DefinitionAccessibilityRoot.GetAttributes().GetAttributeTextValue(DeprecatedClass, *_Program)
-                        : TOptional<CUTF8String>{};
-                    CUTF8String WarningText = (DeprecatedMessage.IsSet() && !DeprecatedMessage.GetValue().IsEmpty())
+                    TOptional<CUTF8String> DeprecatedMessage = GetDeprecatedAttributeMessage(DefinitionAccessibilityRoot.GetAttributes());
+                    CUTF8String WarningText = DeprecatedMessage.IsSet()
                         ? CUTF8String("'%s' is deprecated: %s",
                             GetQualifiedNameString(Definition).AsCString(),
                             DeprecatedMessage.GetValue().AsCString())
