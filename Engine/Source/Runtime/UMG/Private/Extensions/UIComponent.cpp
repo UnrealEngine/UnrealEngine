@@ -131,3 +131,10 @@ const UE::FieldNotification::IClassDescriptor& UUIComponent::GetFieldNotificatio
 	static FFieldNotificationClassDescriptor Local;
 	return Local;
 }
+
+#if WITH_EDITOR
+EDataValidationResult UUIComponent::IsDataValidForOwner(const UWidget* OwnerWidget, FDataValidationContext& Context) const
+{
+	return IsDataValid(Context);
+}
+#endif // WITH_EDITOR

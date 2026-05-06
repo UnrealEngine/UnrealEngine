@@ -81,16 +81,28 @@ UUIComponent* UUIComponentWidgetBlueprintExtension::GetComponent(const UClass* C
 EDataValidationResult UUIComponentWidgetBlueprintExtension::ValidateComponents(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = EDataValidationResult::NotValidated;
-	if (ComponentContainer)
+
+	if (!ComponentContainer)
 	{
-		ComponentContainer->ForEachComponent([&](UUIComponent* Component)
-			{
-				if (Component)
-				{
-					Result = CombineDataValidationResults(Result, Component->IsDataValid(Context));
-				}
-			});
+		return Result;
 	}
+
+	const UWidgetBlueprint* WidgetBlueprint = GetWidgetBlueprint();
+	const UWidgetTree* WidgetTree = WidgetBlueprint ? WidgetBlueprint->WidgetTree : nullptr;
+
+	ComponentContainer->ForEachComponentTarget([&](const FUIComponentTarget& ComponentTarget)
+	{
+		UUIComponent* Component = ComponentTarget.GetComponent();
+		if (!Component)
+		{
+			return;
+		}
+
+		UWidget* OwnerWidget = (WidgetTree ? const_cast<FUIComponentTarget&>(ComponentTarget).Resolve(WidgetTree) : nullptr);
+
+		Result = CombineDataValidationResults(Result, Component->IsDataValidForOwner(OwnerWidget, Context));
+	});
+
 	return Result;
 }
 
