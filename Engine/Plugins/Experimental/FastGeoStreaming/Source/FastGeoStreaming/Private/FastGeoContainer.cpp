@@ -1180,9 +1180,6 @@ void UFastGeoContainer::ExecuteCreateRenderState_Concurrent(FFastGeoRenderStateB
 		ParallelFor(NumThreads, [&](int32 Index)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::ExecuteCreateRenderState_Concurrent);
-			// Currently necessary for FSimpleStreamableAssetManager::FRegister (to be revisited)
-			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-
 			while(true)
 			{
 				// Time budget exceeded ?

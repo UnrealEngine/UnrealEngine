@@ -88,6 +88,7 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	TArrayView<const ESkinCacheUsage> SkinCacheUsage{};
 	int32 PredictedLODLevel = 0;
 	int32 MinLODLevel = 0;
+	int32 ForceStreamedLOD = INDEX_NONE;
 	float MaxDistanceFactor = 1.0f;
 
 	/* SkeletalMesh Archetype Data Begin */

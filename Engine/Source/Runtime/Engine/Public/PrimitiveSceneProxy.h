@@ -25,6 +25,7 @@
 #include "PSOPrecacheFwd.h"
 #include "RayTracingGeometryManagerTypes.h"
 #include "Runtime/Engine/Internal/MaterialCache/MaterialCacheDescriptor.h"
+#include "Streaming/SimpleStreamableAssetManagerHandle.h"
 
 class FLightSceneInfo;
 class FLightSceneProxy;
@@ -1304,9 +1305,21 @@ private:
 	ENGINE_API void BuildUniformShaderParametersInternal(FPrimitiveUniformShaderParametersBuilder& Builder) const;
 
 public:
-	TSharedPtr<int32, ESPMode::ThreadSafe> SimpleStreamableAssetManagerIndex = MakeShared<int32, ESPMode::ThreadSafe>(INDEX_NONE);
-	
+	/** Thread-safe accessor for this proxy's SimpleStreamableAssetManager (SSAM) handle. Returns
+	 *  the default-invalid handle if the proxy was never registered (SSAM disabled, or
+	 *  ClearPrimitiveHandle already ran). */
+	FSSAMPrimitiveHandle GetSSAMPrimitiveHandle() const { return SSAMPrimitiveHandle; }
+
 private:
+	friend class FSimpleStreamableAssetManager;
+	/** SSAM handle for this proxy. Paired with UPrimitiveComponent::SSAMPrimitiveHandle when
+	 *  a matching UPrimitiveComponent exists. Mutated post-publication by Assign/Clear paths
+	 *  (GT/PGT when a UPrimitiveComponent is bound, or true worker threads for proxy-only
+	 *  callers like FastGeo's async render state creation) and by the RT FRemovePrimitiveCommand
+	 *  teardown; concurrent readers on RT/PGT call GetSSAMPrimitiveHandle(). */
+	FSSAMAtomicPrimitiveHandle SSAMPrimitiveHandle;
+
+
 #if !UE_BUILD_TEST
 	FLinearColor WireframeColor;
 	FLinearColor PrimitiveColor;

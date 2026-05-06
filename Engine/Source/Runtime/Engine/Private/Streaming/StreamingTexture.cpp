@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Streaming/StreamingTexture.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
 #include "Streaming/StreamingManagerTexture.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
@@ -25,11 +26,10 @@ static FAutoConsoleVariableRef CVarDefaultNoRefBias(
 
 FStreamingRenderAsset::FStreamingRenderAsset(
 	UStreamableRenderAsset* InRenderAsset,
-	TSharedPtr<int32, ESPMode::ThreadSafe>& InSimpleStreamableAssetManagerIndex,
 	TConstArrayView<int32> NumStreamedMips,
 	const FRenderAssetStreamingSettings& Settings)
 	: RenderAsset(InRenderAsset)
-	, SimpleStreamableAssetManagerIndex(InSimpleStreamableAssetManagerIndex)
+	, SSAMAssetHandle(InRenderAsset->GetSSAMAssetHandle())
 	, RenderAssetType(InRenderAsset->GetRenderAssetType())
 {
 	UpdateStaticData(Settings);
@@ -41,13 +41,14 @@ FStreamingRenderAsset::FStreamingRenderAsset(
 	InstanceRemovedTimestamp = GIsEditor ? FApp::GetCurrentTime() : -FLT_MAX;
 	DynamicBoostFactor = 1.f;
 
-	bHasUpdatePending = InRenderAsset && InRenderAsset->bHasStreamingUpdatePending;
+	SetFlag(FStreamingRenderAssetFlags::HasUpdatePending, InRenderAsset && InRenderAsset->bHasStreamingUpdatePending);
+	SetFlag(FStreamingRenderAssetFlags::WasSSAMRegistered, FSimpleStreamableAssetManager::IsAssetRegistered(SSAMAssetHandle));
 
-	bForceFullyLoadHeuristic = false;
-	bUseUnkownRefHeuristic = false;
+	SetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic, false);
+	SetFlag(FStreamingRenderAssetFlags::UseUnkownRefHeuristic, false);
 	NumMissingMips = 0;
-	bLooksLowRes = false;
-	bMissingTooManyMips = false;
+	SetFlag(FStreamingRenderAssetFlags::LooksLowRes, false);
+	SetFlag(FStreamingRenderAssetFlags::MissingTooManyMips, false);
 	VisibleWantedMips = MinAllowedMips;
 	HiddenWantedMips = MinAllowedMips;
 	RetentionPriority = 0;
@@ -79,9 +80,9 @@ void FStreamingRenderAsset::UpdateStaticData(const FRenderAssetStreamingSettings
 			check(ResourceState.MaxNumLODs <= UE_ARRAY_COUNT(CumulativeLODSizes));
 			const TextureGroup TextureLODGroup = static_cast<TextureGroup>(LODGroup);
 			BoostFactor = GetExtraBoost(TextureLODGroup, Settings);
-			bLoadWithHigherPriority = Settings.HighPriorityLoad_Texture[LODGroup];
-			bIsTerrainTexture = (TextureLODGroup == TEXTUREGROUP_Terrain_Heightmap || TextureLODGroup == TEXTUREGROUP_Terrain_Weightmap);
-			bIsVirtualTexture = ResourceState.bSupportsVirtualStreaming;
+			SetFlag(FStreamingRenderAssetFlags::LoadWithHigherPriority, Settings.HighPriorityLoad_Texture[LODGroup]);
+			SetFlag(FStreamingRenderAssetFlags::IsTerrainTexture, (TextureLODGroup == TEXTUREGROUP_Terrain_Heightmap || TextureLODGroup == TEXTUREGROUP_Terrain_Weightmap));
+			SetFlag(FStreamingRenderAssetFlags::IsVirtualTexture, ResourceState.bSupportsVirtualStreaming);
 		}
 		else
 		{
@@ -90,9 +91,9 @@ void FStreamingRenderAsset::UpdateStaticData(const FRenderAssetStreamingSettings
 
 			// Default boost value .71 is too small for meshes
 			BoostFactor = 1.f;
-			bLoadWithHigherPriority = false;
-			bIsTerrainTexture = false;
-			bIsVirtualTexture = false;
+			SetFlag(FStreamingRenderAssetFlags::LoadWithHigherPriority, false);
+			SetFlag(FStreamingRenderAssetFlags::IsTerrainTexture, false);
+			SetFlag(FStreamingRenderAssetFlags::IsVirtualTexture, false);
 			if (RenderAssetType == EStreamableRenderAssetType::StaticMesh)
 			{
 				const UStaticMesh* StaticMesh = CastChecked<UStaticMesh>(RenderAsset);
@@ -143,8 +144,8 @@ void FStreamingRenderAsset::UpdateStaticData(const FRenderAssetStreamingSettings
 		OptionalMipsState = EOptionalMipsState::OMS_NoOptionalMips;
 		OptionalFileHash = INVALID_IO_FILENAME_HASH;
 
-		bLoadWithHigherPriority = false;
-		bIsTerrainTexture = false;
+		SetFlag(FStreamingRenderAssetFlags::LoadWithHigherPriority, false);
+		SetFlag(FStreamingRenderAssetFlags::IsTerrainTexture, false);
 	}
 }
 
@@ -178,11 +179,12 @@ void FStreamingRenderAsset::UpdateDynamicData(TConstArrayView<int32> NumStreamed
 		const float LastRenderTimeForTexture = RenderAsset->GetLastRenderTimeForStreaming();
 		LastRenderTime = (FApp::GetCurrentTime() > LastRenderTimeForTexture) ? float( FApp::GetCurrentTime() - LastRenderTimeForTexture ) : 0.0f;
 
-		bForceFullyLoad = RenderAsset->ShouldMipLevelsBeForcedResident();
+		const bool bForceFullyLoadFlag = RenderAsset->ShouldMipLevelsBeForcedResident();
+		SetFlag(FStreamingRenderAssetFlags::ForceFullyLoad, bForceFullyLoadFlag);
 
-		bIgnoreStreamingMipBias = RenderAsset->bIgnoreStreamingMipBias;
+		SetFlag(FStreamingRenderAssetFlags::IgnoreStreamingMipBias, RenderAsset->bIgnoreStreamingMipBias);
 
-		const int32 NumCinematicMipLevels = (bForceFullyLoad && RenderAsset->bUseCinematicMipLevels) ? RenderAsset->NumCinematicMipLevels : 0;
+		const int32 NumCinematicMipLevels = (bForceFullyLoadFlag && RenderAsset->bUseCinematicMipLevels) ? RenderAsset->NumCinematicMipLevels : 0;
 
 		int32 LODBias = 0;
 		if (!Settings.bUseAllMips)
@@ -246,8 +248,8 @@ void FStreamingRenderAsset::UpdateDynamicData(TConstArrayView<int32> NumStreamed
 	}
 	else
 	{
-		bForceFullyLoad = false;
-		bIgnoreStreamingMipBias = false;
+		SetFlag(FStreamingRenderAssetFlags::ForceFullyLoad, false);
+		SetFlag(FStreamingRenderAssetFlags::IgnoreStreamingMipBias, false);
 		ResidentMips = 0;
 		RequestedMips = 0;
 		MinAllowedMips = 0;
@@ -325,7 +327,7 @@ int32 FStreamingRenderAsset::GetWantedMipsFromSize(float Size, float InvMaxScree
 				break;
 			}
 		}
-		return bUseUnkownRefHeuristic ? FMath::Max(Result - NoRefLODBias, MinAllowedMips) : Result;;
+		return GetFlag(FStreamingRenderAssetFlags::UseUnkownRefHeuristic) ? FMath::Max(Result - NoRefLODBias, MinAllowedMips) : Result;;
 	}
 }
 
@@ -338,8 +340,8 @@ void FStreamingRenderAsset::SetPerfectWantedMips_Async(
 	bool InLooksLowRes,
 	const FRenderAssetStreamingSettings& Settings)
 {
-	bForceFullyLoadHeuristic = (MaxSize == FLT_MAX || MaxSize_VisibleOnly == FLT_MAX);
-	bLooksLowRes = InLooksLowRes; // Things like lightmaps, HLOD and close instances.
+	SetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic, (MaxSize == FLT_MAX || MaxSize_VisibleOnly == FLT_MAX));
+	SetFlag(FStreamingRenderAssetFlags::LooksLowRes, InLooksLowRes); // Things like lightmaps, HLOD and close instances.
 	NormalizedScreenSize = 0.f;
 
 	if (MaxNumForcedLODs >= MaxAllowedMips)
@@ -360,7 +362,7 @@ void FStreamingRenderAsset::SetPerfectWantedMips_Async(
 	VisibleWantedMips = FMath::Max(GetWantedMipsFromSize(MaxSize_VisibleOnly, InvMaxScreenSizeOverAllViews), NumForcedMips);
 
 	// Terrain, Forced Fully Load and Things that already look bad are not affected by hidden scale.
-	if (bIsTerrainTexture || bForceFullyLoadHeuristic || bLooksLowRes)
+	if (GetFlag(FStreamingRenderAssetFlags::IsTerrainTexture) || GetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic) || GetFlag(FStreamingRenderAssetFlags::LooksLowRes))
 	{
 		HiddenWantedMips = FMath::Max(GetWantedMipsFromSize(MaxSize, InvMaxScreenSizeOverAllViews), NumForcedMips);
 		NumMissingMips = 0; // No impact for terrains as there are not allowed to drop mips.
@@ -386,7 +388,10 @@ int64 FStreamingRenderAsset::UpdateRetentionPriority_Async(bool bPrioritizeMesh)
 	if (RenderAsset)
 	{
 		const bool bIsHuge    = GetSize(BudgetedMips) >= 8 * 1024 * 1024 && LODGroup != TEXTUREGROUP_Lightmap && LODGroup != TEXTUREGROUP_Shadowmap;
-		const bool bShouldKeep = bIsTerrainTexture || bForceFullyLoadHeuristic || (bLooksLowRes && !bIsHuge);
+		const bool bIsTerrainTextureFlag = GetFlag(FStreamingRenderAssetFlags::IsTerrainTexture);
+		const bool bForceFullyLoadHeuristicFlag = GetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic);
+		const bool bLooksLowResFlag = GetFlag(FStreamingRenderAssetFlags::LooksLowRes);
+		const bool bShouldKeep = bIsTerrainTextureFlag || bForceFullyLoadHeuristicFlag || (bLooksLowResFlag && !bIsHuge);
 		const bool bIsSmall   = GetSize(BudgetedMips) <= 200 * 1024; 
 		const bool bIsVisible = VisibleWantedMips >= HiddenWantedMips; // Whether the first mip dropped would be a visible mip or not.
 
@@ -397,7 +402,7 @@ int64 FStreamingRenderAsset::UpdateRetentionPriority_Async(bool bPrioritizeMesh)
 		if (bShouldKeep)						RetentionPriority += 2048; // Keep forced fully load as much as possible.
 		if (bIsVisible)							RetentionPriority += 1024; // Keep visible things as much as possible.
 		if (!bIsHuge)							RetentionPriority += 512; // Drop high resolution which usually target ultra close range quality.
-		if (bLoadWithHigherPriority || bIsSmall)	RetentionPriority += 256; // Try to keep character of small texture as they don't pay off.
+		if (GetFlag(FStreamingRenderAssetFlags::LoadWithHigherPriority) || bIsSmall)	RetentionPriority += 256; // Try to keep character of small texture as they don't pay off.
 		if (!bIsVisible)						RetentionPriority += FMath::Clamp<int32>(255 - (int32)LastRenderTime, 1, 255); // Keep last visible first.
 
 		return GetSize(BudgetedMips);
@@ -490,10 +495,12 @@ int64 FStreamingRenderAsset::GetDropOneMipMemDelta() const
 bool FStreamingRenderAsset::UpdateLoadOrderPriority_Async(const FRenderAssetStreamingSettings& Settings)
 {
 	LoadOrderPriority = 0;
-	bMissingTooManyMips = false;
+	SetFlag(FStreamingRenderAssetFlags::MissingTooManyMips, false);
+
+	const bool bIsTerrainTextureFlag = GetFlag(FStreamingRenderAssetFlags::IsTerrainTexture);
 
 	// First load the visible mips, then later load the non visible part (does not apply to terrain textures as distance fields update may be waiting).
-	if (ResidentMips < VisibleWantedMips && VisibleWantedMips < BudgetedMips && BudgetedMips >= Settings.MinMipForSplitRequest && !bIsTerrainTexture)
+	if (ResidentMips < VisibleWantedMips && VisibleWantedMips < BudgetedMips && BudgetedMips >= Settings.MinMipForSplitRequest && !bIsTerrainTextureFlag)
 	{
 		WantedMips = VisibleWantedMips;
 	}
@@ -506,14 +513,14 @@ bool FStreamingRenderAsset::UpdateLoadOrderPriority_Async(const FRenderAssetStre
 	if (RenderAsset && WantedMips != RequestedMips)
 	{
 		const bool bIsVisible			= ResidentMips < VisibleWantedMips; // Otherwise it means we are loading mips that are only useful for non visible primitives.
-		const bool bMustLoadFirst		= bForceFullyLoadHeuristic || bIsTerrainTexture || bLoadWithHigherPriority;
+		const bool bMustLoadFirst		= GetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic) || bIsTerrainTextureFlag || GetFlag(FStreamingRenderAssetFlags::LoadWithHigherPriority);
 
 		if (WantedMips > RequestedMips)
 		{
-			const bool bMipIsImportant = WantedMips - ResidentMips > (bLooksLowRes || IsMesh() ? 1 : 2);
+			const bool bMipIsImportant = WantedMips - ResidentMips > (GetFlag(FStreamingRenderAssetFlags::LooksLowRes) || IsMesh() ? 1 : 2);
 
 			// Only consider visible assets to reduce the number of high priority requests
-			bMissingTooManyMips = bIsVisible && bMipIsImportant && Settings.LowResHandlingMode != FRenderAssetStreamingSettings::LRHM_DoNothing;
+			SetFlag(FStreamingRenderAssetFlags::MissingTooManyMips, bIsVisible && bMipIsImportant && Settings.LowResHandlingMode != FRenderAssetStreamingSettings::LRHM_DoNothing);
 
 			if (bIsVisible)				LoadOrderPriority += 1024;
 			if (bMustLoadFirst)			LoadOrderPriority += 512;
@@ -552,7 +559,7 @@ void FStreamingRenderAsset::StreamWantedMips(FRenderAssetStreamingManager& Manag
 
 void FStreamingRenderAsset::CacheStreamingMetaData()
 {
-	bCachedForceFullyLoadHeuristic = bForceFullyLoadHeuristic;
+	SetFlag(FStreamingRenderAssetFlags::CachedForceFullyLoadHeuristic, GetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic));
 	CachedWantedMips = WantedMips;
 	CachedVisibleWantedMips = VisibleWantedMips;
 }
@@ -568,7 +575,7 @@ void FStreamingRenderAsset::StreamWantedMips_Internal(FRenderAssetStreamingManag
 	{
 		const FStreamableRenderResourceState ResourceState = RenderAsset->GetStreamableResourceState();
 
-		const uint32 bLocalForceFullyLoadHeuristic = bUseCachedData ? bCachedForceFullyLoadHeuristic : bForceFullyLoadHeuristic;
+		const uint32 bLocalForceFullyLoadHeuristic = bUseCachedData ? GetFlag(FStreamingRenderAssetFlags::CachedForceFullyLoadHeuristic) : GetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic);
 		const int32 LocalVisibleWantedMips = bUseCachedData ? CachedVisibleWantedMips : VisibleWantedMips;
 		// Update ResidentMips now as it is guarantied to not change here (since no pending requests).
 		ResidentMips = ResourceState.NumResidentLODs;
@@ -592,7 +599,7 @@ void FStreamingRenderAsset::StreamWantedMips_Internal(FRenderAssetStreamingManag
 			}
 			else // WantedMips > ResidentMips
 			{
-				const bool bShouldPrioritizeAsyncIORequest = (bLocalForceFullyLoadHeuristic || bIsTerrainTexture || bLoadWithHigherPriority || IsMissingTooManyMips()) && LocalWantedMips <= LocalVisibleWantedMips;
+				const bool bShouldPrioritizeAsyncIORequest = (bLocalForceFullyLoadHeuristic || GetFlag(FStreamingRenderAssetFlags::IsTerrainTexture) || GetFlag(FStreamingRenderAssetFlags::LoadWithHigherPriority) || IsMissingTooManyMips()) && LocalWantedMips <= LocalVisibleWantedMips;
 				RenderAsset->StreamIn(LocalWantedMips, bShouldPrioritizeAsyncIORequest);
 			}
 			UpdateStreamingStatus();

@@ -137,7 +137,7 @@ void UMaterialInstanceConstant::SetScalarParameterAtlasEditorOnly(const FMateria
 void UMaterialInstanceConstant::SetTextureParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, UTexture* Value)
 {
 	check(GIsEditor || IsRunningCommandlet());
-	SetTextureParameterValueInternal(ParameterInfo,Value);
+	SetTextureParameterValueInternal(ParameterInfo, Value);
 }
 
 void UMaterialInstanceConstant::SetTextureCollectionParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, UTextureCollection* Value)
@@ -257,6 +257,8 @@ void UMaterialInstanceConstant::UpdateCachedData()
 		FObjectCacheEventSink::NotifyReferencedTextureChanged_Concurrent(this);
 #endif
 	}
+
+	CacheTexturesSamplingInfo();
 }
 
 void UMaterialInstanceConstant::SetNaniteOverrideMaterial(bool bInEnableOverride, UMaterialInterface* InOverrideMaterial)

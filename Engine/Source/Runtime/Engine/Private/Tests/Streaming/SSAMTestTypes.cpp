@@ -16,7 +16,7 @@
 
 void USSAMTestStreamableAsset::BeginDestroy()
 {
-	if (SimpleStreamableAssetManagerIndex.IsValid() && *SimpleStreamableAssetManagerIndex != INDEX_NONE)
+	if (FSimpleStreamableAssetManager::IsAssetRegistered(GetSSAMAssetHandle()))
 	{
 		FSimpleStreamableAssetManager::UnregisterAsset(this);
 	}
@@ -50,7 +50,7 @@ FPrimitiveSceneProxy* USSAMTestComponent::CreateSceneProxy()
 				Entry.TexelFactor,
 				PackedRelativeBox_Identity,
 				false,	// bAllowInvalidTexelFactorWhenUnregistered
-				true	// bAffectedByComponentScale
+				Entry.bAffectedByComponentScale
 			);
 			AssetInfos.Add(MoveTemp(Info));
 		}
@@ -73,7 +73,7 @@ void USSAMTestComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelConte
 					Entry.TexelFactor,
 					PackedRelativeBox_Identity,
 					false,	// bAllowInvalidTexelFactorWhenUnregistered
-					true	// bAffectedByComponentScale
+					Entry.bAffectedByComponentScale
 				);
 			}
 		}
@@ -309,10 +309,10 @@ void FSSAMTestEnvironment::UpdateBoundSizes(TArrayView<const FVector> ViewOrigin
 	FSimpleStreamableAssetManager::UpdateBoundSizes(ViewInfos, ViewInfoExtras, LastUpdateTime, Settings);
 }
 
-FSSAMTestEnvironment::FScreenSizeResult FSSAMTestEnvironment::QueryScreenSize(int32 AssetIndex)
+FSSAMTestEnvironment::FScreenSizeResult FSSAMTestEnvironment::QueryScreenSize(FSSAMAssetHandle Handle, EStreamableRenderAssetType AssetType)
 {
 	FScreenSizeResult Result;
-	FSimpleStreamableAssetManager::GetRenderAssetScreenSize(EStreamableRenderAssetType::Texture, AssetIndex, Result.MaxSize, Result.MaxSizeVisibleOnly, Result.MaxNumForcedLODs, FLT_MAX, MAX_TEXTURE_MIP_COUNT, TEXT("Test"));
+	FSimpleStreamableAssetManager::GetRenderAssetScreenSize(AssetType, Handle, Result.MaxSize, Result.MaxSizeVisibleOnly, Result.MaxNumForcedLODs, FLT_MAX, MAX_TEXTURE_MIP_COUNT, TEXT("Test"));
 	return Result;
 }
 

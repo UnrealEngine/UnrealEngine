@@ -61,6 +61,8 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PrimitiveComponentHelper.h"
 #include "Materials/MaterialInterface.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
+#include "AutoRTFM.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PrimitiveComponent)
 
@@ -1937,6 +1939,55 @@ void UPrimitiveComponent::BeginDestroy()
 	if (IsAttachedToStreamingManager())
 	{
 		IStreamingManager::Get().NotifyPrimitiveDetached(this);
+	}
+
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		// SSAM uses lock-free atomics + queues whose closed-code clones the AutoRTFM compiler
+		// cannot emit. The atomic accesses (Exchange, IsStale) must run from the open;
+		// OnCommit must be registered from the closed (OnCommit from inside an open nest
+		// runs immediately, defeating the deferral). Reconstruction (StaticConstructObject_Internal)
+		// snapshots the full UObject memory via RecordOpenWrite before BeginDestroy, so the
+		// Exchange below is implicitly rolled back on abort. The queue push to
+		// RecoverMissedUnregister is global state outside that snapshot, so we defer it to
+		// commit via AutoRTFM::OnCommit -- which from closed code is a no-op outside transactions
+		// (work runs immediately) and deferred to commit otherwise.
+
+		// Capture-and-clear in one atomic op so the leak check sees a stable snapshot. A real
+		// leak is a captured handle that's sentinel-valid AND still points at a live slot
+		// (not stale); stale or default-invalid captures mean cleanup already happened or
+		// never registered.
+		const FSSAMPrimitiveHandle CapturedSSAMHandle = AutoRTFM::Open([&]
+		{
+			return SSAMPrimitiveHandle.Exchange(FSSAMPrimitiveHandle{});
+		});
+
+		// IsValid is a non-atomic SlotIndex check -- safe to call from closed. IsStale reaches
+		// into the SSAM handle table's atomic generation counter, so it must run from the open.
+		bool bMissedUnregister = false;
+		if (CapturedSSAMHandle.IsValid())
+		{
+			const bool bStale = AutoRTFM::Open([&]
+			{
+				return CapturedSSAMHandle.IsStale();
+			});
+			bMissedUnregister = !bStale;
+		}
+
+		ensureMsgf(!bMissedUnregister,
+			TEXT("Component held a live SSAM handle at BeginDestroy -- Unregister was missed. ")
+			TEXT("This component should be created and destroyed alongside its scene proxy."));
+
+		// Recover even when the ensure has fired (and silently in shipping where ensureMsgf is
+		// compiled out): queue an unregister so the streaming arrays drop their references and the
+		// slot is reclaimed instead of being leaked.
+		if (bMissedUnregister)
+		{
+			AutoRTFM::OnCommit([CapturedSSAMHandle]
+			{
+				FSimpleStreamableAssetManager::RecoverMissedUnregister(CapturedSSAMHandle);
+			});
+		}
 	}
 
 	OnComponentPhysicsStateChanged.RemoveDynamic(this, &UPrimitiveComponent::HandlePostMigrationPhysicsStateChanged);

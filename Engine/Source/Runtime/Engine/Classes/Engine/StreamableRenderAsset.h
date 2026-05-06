@@ -9,8 +9,10 @@
 #include "Engine/TextureStreamingTypes.h"
 #include "Serialization/BulkData.h"
 #include "Templates/RefCounting.h"
+#include "Streaming/SimpleStreamableAssetManagerHandle.h"
 #include "Streaming/StreamableRenderResourceState.h"
 #include "PerQualityLevelProperties.h"
+
 #include "StreamableRenderAsset.generated.h"
 
 #define STREAMABLERENDERASSET_NODEFAULT(FuncName) LowLevelFatalError(TEXT("UStreamableRenderAsset::%s has no default implementation"), TEXT(#FuncName))
@@ -350,8 +352,20 @@ protected:
 	
 	friend class FAsyncRenderAssetStreamingData;
 	friend class FSimpleStreamableAssetManager;
-	TSharedPtr<int32, ESPMode::ThreadSafe> SimpleStreamableAssetManagerIndex = MakeShared<int32, ESPMode::ThreadSafe>(INDEX_NONE);
+
+private:
+	/** SimpleStreamableAssetManager (SSAM) handle for this asset. Mutated during the asset's
+	 *  lifetime (UnregisterAsset) while workers may be concurrently reading it from
+	 *  FRegister::FRegister(const FPrimitiveSceneProxy*, ...). Private so every external reader must go 
+	 *  through GetSSAMAssetHandle(), which enforces the acquire load via the wrapper's implicit conversion. */
+	FSSAMAtomicAssetHandle SSAMAssetHandle;
+
 public:
+	/** Thread-safe SSAM handle accessor. Callable from any thread including render and worker threads. */
+	FSSAMAssetHandle GetSSAMAssetHandle() const
+	{
+		return SSAMAssetHandle;
+	}
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = LevelOfDetail, AssetRegistrySearchable, AdvancedDisplay)
 	uint8 NeverStream : 1;
 

@@ -62,6 +62,8 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 	OverlayMaterialMaxDrawDistance = InComponent->GetOverlayMaterialMaxDrawDistance();
 	PredictedLODLevel = InComponent->GetPredictedLODLevel();
 	MinLODLevel = InComponent->ComputeMinLOD();
+	const ILODSyncInterface* LODInterface = InComponent;
+	ForceStreamedLOD = LODInterface->GetForceStreamedLOD();
 	MaxDistanceFactor = InComponent->MaxDistanceFactor;
 	ComponentScale = InComponent->GetComponentScale();
 	LODInfo = InComponent->LODInfo;

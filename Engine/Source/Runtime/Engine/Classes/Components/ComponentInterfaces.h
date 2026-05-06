@@ -179,8 +179,8 @@ public:
 	// Nanite assets are managed differently from all other assets, so we return a pointer directly instead of using FStreamingRenderAssetPrimitiveInfo.
 	virtual UStreamableRenderAsset* GetStreamableNaniteAsset() const = 0;
 
-	// Get all streamable render assets. This method is specifically for the "simple" streaming manager.
-	virtual void GetStreamableRenderAssetInfo(TArray<FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const = 0;
+	UE_DEPRECATED(5.8, "Override FPrimitiveSceneProxy::GetStreamableRenderAssetInfo or IPrimitiveComponent::GetStreamingRenderAssetInfo instead.")
+	virtual void GetStreamableRenderAssetInfo(TArray<FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const {}
 
 	// Get all streamable render assets for the given level context. This method is for the legacy static/dynamic streaming managers.
 	virtual void GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const = 0;

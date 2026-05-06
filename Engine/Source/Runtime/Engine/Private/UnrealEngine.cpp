@@ -6912,7 +6912,7 @@ bool UEngine::HandleListTexturesCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 			FStreamingRenderAsset* Asset = Streamer->GetStreamingRenderAsset(Texture);
 			if (Asset)
 			{
-				bUnknownRef = Asset->bUseUnkownRefHeuristic;
+				bUnknownRef = Asset->GetFlag(FStreamingRenderAssetFlags::UseUnkownRefHeuristic);
 			}
 		}
 
@@ -7186,7 +7186,7 @@ bool UEngine::HandleListStaticMeshesCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 			FStreamingRenderAsset* Asset = Streamer->GetStreamingRenderAsset(Mesh);
 			if (Asset)
 			{
-				bUnknownRef = Asset->bUseUnkownRefHeuristic;
+				bUnknownRef = Asset->GetFlag(FStreamingRenderAssetFlags::UseUnkownRefHeuristic);
 			}
 		}
 
@@ -7482,7 +7482,7 @@ bool UEngine::HandleListSkeletalMeshesCommand(const TCHAR* Cmd, FOutputDevice& A
 			FStreamingRenderAsset* Asset = Streamer->GetStreamingRenderAsset(Mesh);
 			if (Asset)
 			{
-				bUnknownRef = Asset->bUseUnkownRefHeuristic;
+				bUnknownRef = Asset->GetFlag(FStreamingRenderAssetFlags::UseUnkownRefHeuristic);
 			}
 		}
 

@@ -46,6 +46,7 @@ void FFastGeoSkinnedMeshComponentBase::Serialize(FArchive& Ar)
 	Ar << SceneProxyDesc.CapsuleIndirectShadowMinVisibility;
 	Ar << SceneProxyDesc.OverlayMaterialMaxDrawDistance;
 	Ar << SceneProxyDesc.PredictedLODLevel;
+	Ar << SceneProxyDesc.ForceStreamedLOD;
 	Ar << SceneProxyDesc.MaxDistanceFactor;
 	Ar << SceneProxyDesc.ComponentScale;
 	Ar << SceneProxyDesc.SkinnedAsset;

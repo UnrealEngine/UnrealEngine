@@ -239,15 +239,12 @@ protected:
 
 	ENGINE_API void InitializeMID(class UMaterialInterface* ParentMaterial);
 
-#if !WITH_EDITOR
-	virtual bool CanCacheTexturesSamplingInfo() const override
-	{
-		return false;
-	}
-#endif
-
 private:
-	
+
 	ENGINE_API void UpdateCachedDataDynamic();
+
+	/** Allocates CachedData if needed, populates ParentLayerIndexRemap from the parent's layers,
+	 *  and pushes the result to the render proxy. Does NOT touch the texture-sampling cache. */
+	void UpdateCachedLayerData();
 };
 

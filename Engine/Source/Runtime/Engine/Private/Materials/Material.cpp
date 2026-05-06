@@ -4803,9 +4803,8 @@ void UMaterial::PostLoad()
 		FPSOPrecacheParams PSOPrecacheParams;
 		PrecachePSOs(VertexFactoryDataList, PSOPrecacheParams, EPSOPrecachePriority::High, MaterialPSOPrecacheRequestIDs);
 	}
-#if !WITH_EDITOR
+
 	CacheTexturesSamplingInfo();
-#endif
 }
 
 #if WITH_EDITORONLY_DATA
