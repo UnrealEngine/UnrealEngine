@@ -6,7 +6,28 @@
 #include "Components/TextBlock.h"
 #include "Components/Image.h"
 #include "Components/Widget.h"
+#include "Extensions/UIComponent.h"
 #include "UMGToolSetTestFixtures.generated.h"
+
+/**
+ * Base UIComponent used to test hierarchy-conflict error reporting in AddUIComponent.
+ * UTestDerivedUIComponent inherits from this class.
+ */
+UCLASS()
+class UTestBaseUIComponent : public UUIComponent
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Derived UIComponent used alongside UTestBaseUIComponent to trigger the
+ * "component in the same class hierarchy" error path in AddUIComponent.
+ */
+UCLASS()
+class UTestDerivedUIComponent : public UTestBaseUIComponent
+{
+	GENERATED_BODY()
+};
 
 /**
  * Test parent widget with BindWidget properties for generic testing.

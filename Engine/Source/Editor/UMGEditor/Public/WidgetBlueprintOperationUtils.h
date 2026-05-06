@@ -108,9 +108,9 @@ public:
 
 	/**
 	 * Adds a UI component of the given class to the named widget.
-	 * Returns true on success.
+	 * Returns the UWidget the component was added to.
 	 */
-	static UE_API bool AddUIComponent(UWidgetBlueprint* WidgetBlueprint, UClass* ComponentClass, FName WidgetName, FText& OutErrorMessage);
+	static UE_API UWidget* AddUIComponent(UWidgetBlueprint* WidgetBlueprint, UClass* ComponentClass, FName WidgetName, FText& OutErrorMessage);
 
 	/**
 	 * Removes a UI component of the given class from the named widget.

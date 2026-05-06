@@ -12,6 +12,7 @@
 #include "Kismet2/SClassPickerDialog.h"
 #include "SPositiveActionButton.h"
 #include "UIComponentUtils.h"
+#include "UMGEditorModule.h"
 #include "WidgetBlueprintEditor.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
@@ -164,13 +165,18 @@ private:
 				// So we move it after only if it's Below
 				const bool bMoveAfter = InItemDropZone == EItemDropZone::BelowItem;
 				
-				FUIComponentUtils::MoveComponent(WidgetBlueprintEditor.Get(),
+				FText MoveErrorMessage;
+				if (!FUIComponentUtils::MoveComponent(WidgetBlueprintEditor.Get(),
 					WidgetBlueprint,
 					DragDropOp->ListItem->Component.Get()->GetClass(),
 					InListItem->Component.Get()->GetClass(),
 					InListItem->Widget.Get()->GetFName(),
-					bMoveAfter
-					);
+					bMoveAfter,
+					MoveErrorMessage
+					))
+				{
+					UE_LOGF(LogUMGEditor, Error, "%ls", *MoveErrorMessage.ToString());
+				}
 								
 				return FReply::Handled();
 			}
@@ -316,7 +322,11 @@ FReply SUIComponentView::OnAddComponentButtonClicked()
 				if (const UWidget* SelectedWidget = Cast<UWidget>(SelectedObject.GetPreview()))
 				{
 					UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj();
-					FUIComponentUtils::AddComponent(WidgetBlueprintEditor.Get(), WidgetBlueprint, ChosenClass, SelectedWidget->GetFName());
+					FText AddErrorMessage;
+					if (!FUIComponentUtils::AddComponent(WidgetBlueprintEditor.Get(), WidgetBlueprint, ChosenClass, SelectedWidget->GetFName(), AddErrorMessage))
+					{
+						UE_LOGF(LogUMGEditor, Error, "%ls", *AddErrorMessage.ToString());
+					}
 				}
 			}
 		}
@@ -364,7 +374,11 @@ void SUIComponentView::OnDeleteSelectedComponent()
 				if (Item && Item->Component != nullptr)
 				{
 					UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj();
-					FUIComponentUtils::RemoveComponent(WidgetBlueprintEditor.Get(), WidgetBlueprint, Item->Component->GetClass(), SelectedWidget->GetFName());
+					FText RemoveErrorMessage;
+					if (!FUIComponentUtils::RemoveComponent(WidgetBlueprintEditor.Get(), WidgetBlueprint, Item->Component->GetClass(), SelectedWidget->GetFName(), RemoveErrorMessage))
+					{
+						UE_LOGF(LogUMGEditor, Error, "%ls", *RemoveErrorMessage.ToString());
+					}
 				}
 			}
 		}		 

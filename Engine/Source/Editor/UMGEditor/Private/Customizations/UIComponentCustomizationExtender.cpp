@@ -13,6 +13,7 @@
 #include "PropertyHandle.h"
 #include "UIComponentUtils.h"
 #include "WidgetBlueprint.h"
+#include "UMGEditorModule.h"
 #include "WidgetBlueprintEditor.h"
 #include "Widgets/Layout/SBox.h"
 
@@ -63,7 +64,11 @@ void FUIComponentCustomizationExtender::CustomizeDetails(IDetailLayoutBuilder& I
 						if (TSharedPtr<FWidgetBlueprintEditor> Editor = WidgetBlueprintEditor.Pin())
 						{
 							UWidgetBlueprint* WidgetBlueprint = Editor->GetWidgetBlueprintObj();
-							FUIComponentUtils::RemoveComponent(Editor.Get(), WidgetBlueprint, ComponentClass, WidgetName);
+							FText RemoveErrorMessage;
+							if (!FUIComponentUtils::RemoveComponent(Editor.Get(), WidgetBlueprint, ComponentClass, WidgetName, RemoveErrorMessage))
+							{
+								UE_LOGF(LogUMGEditor, Error,  "%ls", *RemoveErrorMessage.ToString());
+							}
 						}
 					})
 					, LOCTEXT("RemoveUIComponent", "Remove Component from Widget.")

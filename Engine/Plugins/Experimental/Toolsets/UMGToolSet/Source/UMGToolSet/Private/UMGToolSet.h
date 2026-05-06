@@ -328,18 +328,20 @@ public:
 	 * @param WidgetBlueprint The widget blueprint to modify.
 	 * @param WidgetName Name of the widget instance to add the component to.
 	 * @param ComponentClass The UIComponent subclass to add.
+	 * @return Info for the widget the component was added to, including the populated UIComponents array. Returns an empty info on failure.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Components")
-	static void AddUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClass);
+	static FUMGWidgetInfo AddUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClass);
 
 	/**
 	 * Removes a UI component of the given class from the named widget.
 	 * @param WidgetBlueprint The widget blueprint to modify.
 	 * @param WidgetName Name of the widget instance to remove the component from.
 	 * @param ComponentClass The UIComponent subclass to remove.
+	 * @return True if the component was removed, false if it was not found.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Components")
-	static void RemoveUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClass);
+	static bool RemoveUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClass);
 
 	/**
 	 * Moves a UI component before or after another component on the same widget.
@@ -348,9 +350,10 @@ public:
 	 * @param ComponentClassToMove The UIComponent subclass to reorder.
 	 * @param RelativeToComponentClass The UIComponent subclass to move relative to.
 	 * @param bMoveAfter True to place after RelativeToComponentClass, false to place before.
+	 * @return True if the component was moved, false if either component was not found.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Components")
-	static void MoveUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClassToMove, TSubclassOf<UUIComponent> RelativeToComponentClass, bool bMoveAfter);
+	static bool MoveUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClassToMove, TSubclassOf<UUIComponent> RelativeToComponentClass, bool bMoveAfter);
 
 	/**
 	 * Replaces a widget instance in the blueprint's widget tree with a new instance created from a

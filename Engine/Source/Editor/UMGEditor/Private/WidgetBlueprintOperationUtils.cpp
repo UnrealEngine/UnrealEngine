@@ -1237,17 +1237,16 @@ void FWidgetBlueprintOperationUtils::RemoveTransientWidgetFromTree(UWidgetBluepr
 	}
 }
 
-bool FWidgetBlueprintOperationUtils::AddUIComponent(UWidgetBlueprint* WidgetBlueprint, UClass* ComponentClass, FName WidgetName, FText& OutErrorMessage)
+UWidget* FWidgetBlueprintOperationUtils::AddUIComponent(UWidgetBlueprint* WidgetBlueprint, UClass* ComponentClass, FName WidgetName, FText& OutErrorMessage)
 {
 	if (!WidgetBlueprint || !ComponentClass || WidgetName.IsNone())
 	{
 		OutErrorMessage = LOCTEXT("UIComponentRequiresValidParams", "A valid widget blueprint, component class, and widget name are required.");
-		return false;
+		return nullptr;
 	}
 
 	FWidgetBlueprintEditor* EditorRaw = Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint);
-	FUIComponentUtils::AddComponent(EditorRaw, WidgetBlueprint, ComponentClass, WidgetName);
-	return true;
+	return FUIComponentUtils::AddComponent(EditorRaw, WidgetBlueprint, ComponentClass, WidgetName, OutErrorMessage);
 }
 
 bool FWidgetBlueprintOperationUtils::RemoveUIComponent(UWidgetBlueprint* WidgetBlueprint, UClass* ComponentClass, FName WidgetName, FText& OutErrorMessage)
@@ -1259,8 +1258,7 @@ bool FWidgetBlueprintOperationUtils::RemoveUIComponent(UWidgetBlueprint* WidgetB
 	}
 
 	FWidgetBlueprintEditor* EditorRaw = Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint);
-	FUIComponentUtils::RemoveComponent(EditorRaw, WidgetBlueprint, ComponentClass, WidgetName);
-	return true;
+	return FUIComponentUtils::RemoveComponent(EditorRaw, WidgetBlueprint, ComponentClass, WidgetName, OutErrorMessage);
 }
 
 bool FWidgetBlueprintOperationUtils::MoveUIComponent(UWidgetBlueprint* WidgetBlueprint, UClass* ComponentClassToMove, UClass* RelativeToComponentClass, FName WidgetName, bool bMoveAfter, FText& OutErrorMessage)
@@ -1272,8 +1270,7 @@ bool FWidgetBlueprintOperationUtils::MoveUIComponent(UWidgetBlueprint* WidgetBlu
 	}
 
 	FWidgetBlueprintEditor* EditorRaw = Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint);
-	FUIComponentUtils::MoveComponent(EditorRaw, WidgetBlueprint, ComponentClassToMove, RelativeToComponentClass, WidgetName, bMoveAfter);
-	return true;
+	return FUIComponentUtils::MoveComponent(EditorRaw, WidgetBlueprint, ComponentClassToMove, RelativeToComponentClass, WidgetName, bMoveAfter, OutErrorMessage);
 }
 
 #undef LOCTEXT_NAMESPACE

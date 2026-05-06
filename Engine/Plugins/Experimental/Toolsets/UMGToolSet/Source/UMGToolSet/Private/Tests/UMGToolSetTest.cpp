@@ -747,7 +747,15 @@ void FUMGToolSetTest_UIComponents::Define()
 
 	It("AddUIComponent creates component visible in GetWidgets", [this, FindWidget]()
 	{
-		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetInfo Result = UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		TestNotNull(TEXT("Returned widget is valid"), Result.Widget.Get());
+		TestEqual(TEXT("Returned widget name matches"), Result.WidgetName, WidgetName);
+		TestEqual(TEXT("Returned UIComponents count is 1"), Result.UIComponents.Num(), 1);
+		if (Result.UIComponents.Num() > 0)
+		{
+			TestNotNull(TEXT("Returned component object set"), Result.UIComponents[0].Component.Get());
+			TestTrue(TEXT("Returned component is MouseHover"), Result.UIComponents[0].Component->IsA<UMouseHoverComponent>());
+		}
 		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
@@ -764,8 +772,20 @@ void FUMGToolSetTest_UIComponents::Define()
 
 	It("AddUIComponent two distinct classes both visible in GetWidgets", [this, FindWidget]()
 	{
-		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
-		UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass());
+		FUMGWidgetInfo Result1 = UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		TestNotNull(TEXT("First add returns valid widget"), Result1.Widget.Get());
+		TestEqual(TEXT("First add UIComponents count is 1"), Result1.UIComponents.Num(), 1);
+
+		FUMGWidgetInfo Result2 = UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass());
+		TestNotNull(TEXT("Second add returns valid widget"), Result2.Widget.Get());
+		TestEqual(TEXT("Second add UIComponents count is 2"), Result2.UIComponents.Num(), 2);
+		if (Result2.UIComponents.Num() == 2)
+		{
+			bool bHasMouseHover = Result2.UIComponents.ContainsByPredicate([](const FUMGUIComponentInfo& C) { return C.Component && C.Component->IsA<UMouseHoverComponent>(); });
+			bool bHasSizeBox    = Result2.UIComponents.ContainsByPredicate([](const FUMGUIComponentInfo& C) { return C.Component && C.Component->IsA<USizeBoxComponent>(); });
+			TestTrue(TEXT("Returned info has MouseHover"), bHasMouseHover);
+			TestTrue(TEXT("Returned info has SizeBox"), bHasSizeBox);
+		}
 		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
@@ -781,7 +801,8 @@ void FUMGToolSetTest_UIComponents::Define()
 
 	It("RemoveUIComponent removes component visible in GetWidgets", [this, FindWidget]()
 	{
-		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetInfo AddResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		TestNotNull(TEXT("Add succeeded"), AddResult.Widget.Get());
 		UUMGToolSet::RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
 		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
@@ -794,8 +815,8 @@ void FUMGToolSetTest_UIComponents::Define()
 
 	It("RemoveUIComponent leaves other components intact", [this, FindWidget]()
 	{
-		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
-		UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass());
+		TestNotNull(TEXT("First add succeeded"), UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass()).Widget.Get());
+		TestNotNull(TEXT("Second add succeeded"), UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass()).Widget.Get());
 		UUMGToolSet::RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
 		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
@@ -810,8 +831,8 @@ void FUMGToolSetTest_UIComponents::Define()
 	It("MoveUIComponent bMoveAfter=true reorders components", [this, FindWidget]()
 	{
 		// Add in order: [MouseHover, SizeBox]. Move MouseHover after SizeBox [SizeBox, MouseHover].
-		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
-		UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass());
+		TestNotNull(TEXT("MouseHover add succeeded"), UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass()).Widget.Get());
+		TestNotNull(TEXT("SizeBox add succeeded"), UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass()).Widget.Get());
 		UUMGToolSet::MoveUIComponent(BP, WidgetName,
 			UMouseHoverComponent::StaticClass(), USizeBoxComponent::StaticClass(), /*bMoveAfter=*/true);
 		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
@@ -831,8 +852,8 @@ void FUMGToolSetTest_UIComponents::Define()
 	It("MoveUIComponent bMoveAfter=false reorders components", [this, FindWidget]()
 	{
 		// Add in order: [MouseHover, SizeBox]. Move SizeBox before MouseHover [SizeBox, MouseHover].
-		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
-		UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass());
+		TestNotNull(TEXT("MouseHover add succeeded"), UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass()).Widget.Get());
+		TestNotNull(TEXT("SizeBox add succeeded"), UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass()).Widget.Get());
 		UUMGToolSet::MoveUIComponent(BP, WidgetName,
 			USizeBoxComponent::StaticClass(), UMouseHoverComponent::StaticClass(), /*bMoveAfter=*/false);
 		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
@@ -851,14 +872,16 @@ void FUMGToolSetTest_UIComponents::Define()
 
 	It("AddUIComponent then compile succeeds", [this]()
 	{
-		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetInfo Result = UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		TestNotNull(TEXT("Add returned valid widget"), Result.Widget.Get());
 		bool bCompiled = UUMGToolSet::CompileWidgetBlueprint(BP);
 		TestTrue(TEXT("Compiles with component"), bCompiled);
 	});
 
 	It("Add then remove then compile succeeds", [this]()
 	{
-		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetInfo AddResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		TestNotNull(TEXT("Add returned valid widget"), AddResult.Widget.Get());
 		UUMGToolSet::RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
 		bool bCompiled = UUMGToolSet::CompileWidgetBlueprint(BP);
 		TestTrue(TEXT("Compiles after remove"), bCompiled);
@@ -868,13 +891,14 @@ void FUMGToolSetTest_UIComponents::Define()
 
 	It("AddUIComponent null blueprint does not crash", [this]()
 	{
-		// Passing is the assertion no crash.
-		UUMGToolSet::AddUIComponent(nullptr, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetInfo Result = UUMGToolSet::AddUIComponent(nullptr, WidgetName, UMouseHoverComponent::StaticClass());
+		TestNull(TEXT("Null BP returns empty info"), Result.Widget.Get());
 	});
 
 	It("AddUIComponent none widget name does not add component", [this, FindWidget]()
 	{
-		UUMGToolSet::AddUIComponent(BP, NAME_None, UMouseHoverComponent::StaticClass());
+		FUMGWidgetInfo Result = UUMGToolSet::AddUIComponent(BP, NAME_None, UMouseHoverComponent::StaticClass());
+		TestNull(TEXT("NAME_None returns empty info"), Result.Widget.Get());
 		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
@@ -886,7 +910,8 @@ void FUMGToolSetTest_UIComponents::Define()
 
 	It("AddUIComponent null component class does not add component", [this, FindWidget]()
 	{
-		UUMGToolSet::AddUIComponent(BP, WidgetName, nullptr);
+		FUMGWidgetInfo Result = UUMGToolSet::AddUIComponent(BP, WidgetName, nullptr);
+		TestNull(TEXT("Null class returns empty info"), Result.Widget.Get());
 		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
@@ -912,6 +937,113 @@ void FUMGToolSetTest_UIComponents::Define()
 		if (WidgetInfo)
 		{
 			TestTrue(TEXT("Component still present after bad move"), WidgetInfo->UIComponents.Num() > 0 && WidgetInfo->UIComponents[0].Component && WidgetInfo->UIComponents[0].Component->IsA<UMouseHoverComponent>());
+		}
+	});
+
+	// ---- Error Reporting Tests ----
+	// These tests validate that the error-reporting paths introduced to replace silent failures
+	// and UE_LOG warnings produce the correct observable side-effects.
+
+	It("AddUIComponent duplicate class is rejected and count stays at 1", [this, FindWidget]()
+	{
+		FUMGWidgetInfo FirstResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		TestNotNull(TEXT("First add returns valid widget"), FirstResult.Widget.Get());
+		TestEqual(TEXT("First add UIComponents count is 1"), FirstResult.UIComponents.Num(), 1);
+		// Second add of the same class must be rejected (was previously only a UE_LOG warning).
+		FUMGWidgetInfo DuplicateResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		TestNull(TEXT("Duplicate add returns empty info"), DuplicateResult.Widget.Get());
+		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
+		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
+		if (WidgetInfo)
+		{
+			TestEqual(TEXT("Still exactly one component after duplicate add"), WidgetInfo->UIComponents.Num(), 1);
+			TestTrue(TEXT("Existing component is the original"), WidgetInfo->UIComponents.Num() > 0 && WidgetInfo->UIComponents[0].Component && WidgetInfo->UIComponents[0].Component->IsA<UMouseHoverComponent>());
+		}
+	});
+
+	It("AddUIComponent hierarchy conflict derived class is rejected and count stays at 1", [this, FindWidget]()
+	{
+		// Add the base class first, then attempt to add a derived class in the same hierarchy.
+		// The second add must be rejected (was previously only a UE_LOG warning).
+		FUMGWidgetInfo BaseResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UTestBaseUIComponent::StaticClass());
+		TestNotNull(TEXT("Base class add returns valid widget"), BaseResult.Widget.Get());
+		TestEqual(TEXT("Base class add UIComponents count is 1"), BaseResult.UIComponents.Num(), 1);
+		FUMGWidgetInfo DerivedResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UTestDerivedUIComponent::StaticClass());
+		TestNull(TEXT("Derived class add (hierarchy conflict) returns empty info"), DerivedResult.Widget.Get());
+		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
+		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
+		if (WidgetInfo)
+		{
+			TestEqual(TEXT("Still exactly one component after hierarchy conflict add"), WidgetInfo->UIComponents.Num(), 1);
+			TestTrue(TEXT("Original base component retained"), WidgetInfo->UIComponents.Num() > 0 && WidgetInfo->UIComponents[0].Component && WidgetInfo->UIComponents[0].Component->IsA<UTestBaseUIComponent>());
+		}
+	});
+
+	It("AddUIComponent hierarchy conflict base class is rejected when derived already present", [this, FindWidget]()
+	{
+		// Add derived first, then try to add the base — same hierarchy, must also be rejected.
+		FUMGWidgetInfo DerivedResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UTestDerivedUIComponent::StaticClass());
+		TestNotNull(TEXT("Derived class add returns valid widget"), DerivedResult.Widget.Get());
+		TestEqual(TEXT("Derived class add UIComponents count is 1"), DerivedResult.UIComponents.Num(), 1);
+		FUMGWidgetInfo BaseResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UTestBaseUIComponent::StaticClass());
+		TestNull(TEXT("Base class add (hierarchy conflict) returns empty info"), BaseResult.Widget.Get());
+		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
+		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
+		if (WidgetInfo)
+		{
+			TestEqual(TEXT("Still exactly one component after reverse hierarchy conflict"), WidgetInfo->UIComponents.Num(), 1);
+			TestTrue(TEXT("Original derived component retained"), WidgetInfo->UIComponents.Num() > 0 && WidgetInfo->UIComponents[0].Component && WidgetInfo->UIComponents[0].Component->IsA<UTestDerivedUIComponent>());
+		}
+	});
+
+	It("RemoveUIComponent after already removed does not crash and count stays at 0", [this, FindWidget]()
+	{
+		TestNotNull(TEXT("Add succeeded"), UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass()).Widget.Get());
+		UUMGToolSet::RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		// Second remove: component is gone, extension still exists — must return false.
+		const bool bResult = UUMGToolSet::RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		TestFalse(TEXT("Second remove returns false"), bResult);
+		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
+		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
+		if (WidgetInfo)
+		{
+			TestEqual(TEXT("No components after double remove"), WidgetInfo->UIComponents.Num(), 0);
+		}
+	});
+
+	It("MoveUIComponent component-to-move absent does not remove other components", [this, FindWidget]()
+	{
+		// Only SizeBox is present; trying to move MouseHover (absent) must return false and leave SizeBox untouched.
+		UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass());
+		const bool bResult = UUMGToolSet::MoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass(), USizeBoxComponent::StaticClass(), true);
+		TestFalse(TEXT("Move with absent component-to-move returns false"), bResult);
+		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
+		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
+		if (WidgetInfo)
+		{
+			TestEqual(TEXT("SizeBox still present after bad move"), WidgetInfo->UIComponents.Num(), 1);
+			TestTrue(TEXT("SizeBox is the remaining component"), WidgetInfo->UIComponents.Num() > 0 && WidgetInfo->UIComponents[0].Component && WidgetInfo->UIComponents[0].Component->IsA<USizeBoxComponent>());
+		}
+	});
+
+	It("MoveUIComponent relative-component absent does not move or remove the target", [this, FindWidget]()
+	{
+		// Only MouseHover is present; moving it relative to SizeBox (absent) must return false and leave MouseHover untouched.
+		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		const bool bResult = UUMGToolSet::MoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass(), USizeBoxComponent::StaticClass(), true);
+		TestFalse(TEXT("Move with absent relative component returns false"), bResult);
+		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
+		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
+		if (WidgetInfo)
+		{
+			TestEqual(TEXT("MouseHover still present after bad relative move"), WidgetInfo->UIComponents.Num(), 1);
+			TestTrue(TEXT("MouseHover is the remaining component"), WidgetInfo->UIComponents.Num() > 0 && WidgetInfo->UIComponents[0].Component && WidgetInfo->UIComponents[0].Component->IsA<UMouseHoverComponent>());
 		}
 	});
 }
