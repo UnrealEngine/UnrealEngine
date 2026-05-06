@@ -3114,21 +3114,55 @@ void CollectRasterPSOInitializersForDefaultMaterial(
 	}
 }
 
+static bool IsNanitePrimeHZBEnabled()
+{
+	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.PrimeHZB"));
+	return CVar && CVar->GetValueOnAnyThread() != 0;
+}
+
+// Describes one raster configuration the precache needs to enumerate. 
+struct FRasterPrecacheVariant
+{
+	EPipeline			Pipeline;
+	EOutputBufferMode	RasterMode;
+	bool				bHasVirtualShadowMapArray;
+	bool				bIsMaterialCache;
+};
+
+// Returns the set of raster variants the precache should enumerate for the given platform.
+// Note: Lumen, HitProxy and MaterialCache pipelines are not enumerated here today;
+static TArray<FRasterPrecacheVariant, TInlineAllocator<3>> GetRasterPrecacheVariants(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel)
+{
+	TArray<FRasterPrecacheVariant, TInlineAllocator<3>> Variants;
+
+	// Primary: VisBuffer, no VSM.
+	Variants.Add({ EPipeline::Primary, EOutputBufferMode::VisBuffer, /* bHasVSM */ false, /* bIsMaterialCache */ false });
+
+	// Shadows: depth-only, VSM if supported on this platform.
+	Variants.Add({ EPipeline::Shadows, EOutputBufferMode::DepthOnly, UseVirtualShadowMaps(ShaderPlatform, FeatureLevel), /* bIsMaterialCache */ false });
+
+	// Optional Nanite::PrimeHZB pass: Primary pipeline rasterized depth-only without VSM. This produces
+	// a (DepthOnly=true, VirtualShadowMap=false) permutation that neither Primary nor Shadows covers.
+	if (IsNanitePrimeHZBEnabled())
+	{
+		Variants.Add({ EPipeline::Primary, EOutputBufferMode::DepthOnly, /* bHasVSM */ false, /* bIsMaterialCache */ false });
+	}
+
+	return Variants;
+}
+
 void CollectRasterPSOInitializersForPipeline(
 	ERHIFeatureLevel::Type FeatureLevel,
 	const FMaterial& RasterMaterial,
 	FNaniteRasterPipeline RasterPipeline,
 	int32 PSOCollectorIndex,
-	EPipeline Pipeline,
+	const FRasterPrecacheVariant& Variant,
 	bool bDefaultMaterial,
 	TArray<FPSOPrecacheData>& PSOInitializers)
-{	
+{
 	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-	const ERasterHardwarePath HardwarePath = GetRasterHardwarePath(ShaderPlatform, Pipeline);
+	const ERasterHardwarePath HardwarePath = GetRasterHardwarePath(ShaderPlatform, Variant.Pipeline);
 
-	const EOutputBufferMode RasterMode = Pipeline == EPipeline::Shadows ? EOutputBufferMode::DepthOnly : EOutputBufferMode::VisBuffer;
-	const bool bHasVirtualShadowMapArray = Pipeline == EPipeline::Shadows && UseVirtualShadowMaps(ShaderPlatform, FeatureLevel); // true during shadow pass
-	const bool bIsMaterialCache = Pipeline == EPipeline::MaterialCache && IsMaterialCacheSupported(ShaderPlatform);
 	const bool bVisualizeActive = false; // no precache for visualization modes
 
 	FHWRasterizeVS::FPermutationDomain PermutationVectorVS;
@@ -3139,11 +3173,11 @@ void CollectRasterPSOInitializersForPipeline(
 	FMicropolyRasterizeCS::FPermutationDomain PermutationVectorCS_Patch;
 
 	SetupPermutationVectors(
-		RasterMode,
+		Variant.RasterMode,
 		HardwarePath,
 		bVisualizeActive,
-		bHasVirtualShadowMapArray,
-		bIsMaterialCache,
+		Variant.bHasVirtualShadowMapArray,
+		Variant.bIsMaterialCache,
 		PermutationVectorVS,
 		PermutationVectorMS,
 		PermutationVectorPS,
@@ -3213,9 +3247,10 @@ void CollectRasterPSOInitializers(
 	RasterPipeline.bHasPixelDistance = PreCacheParams.bHasPixelDistance;
 	RasterPipeline.bHasWPODistance = PreCacheParams.bHasWPODistance;
 
-	// Collect for primary & shadows
-	CollectRasterPSOInitializersForPipeline(SceneTexturesConfig.FeatureLevel, RasterMaterial, RasterPipeline, PSOCollectorIndex, EPipeline::Primary, PreCacheParams.bDefaultMaterial, PSOInitializers);
-	CollectRasterPSOInitializersForPipeline(SceneTexturesConfig.FeatureLevel, RasterMaterial, RasterPipeline, PSOCollectorIndex, EPipeline::Shadows, PreCacheParams.bDefaultMaterial, PSOInitializers);
+	for (const FRasterPrecacheVariant& Variant : GetRasterPrecacheVariants(ShaderPlatform, SceneTexturesConfig.FeatureLevel))
+	{
+		CollectRasterPSOInitializersForPipeline(SceneTexturesConfig.FeatureLevel, RasterMaterial, RasterPipeline, PSOCollectorIndex, Variant, PreCacheParams.bDefaultMaterial, PSOInitializers);
+	}
 }
 
 void CollectRasterPSOInitializersForRasterPipeline(
@@ -3228,9 +3263,11 @@ void CollectRasterPSOInitializersForRasterPipeline(
 	const FMaterial& RasterMaterial = RasterPipeline.RasterMaterial->GetIncompleteMaterialWithFallback(FeatureLevel);
 	const bool bDefaultMaterial = false;
 
-	// Collect for primary & shadows
-	CollectRasterPSOInitializersForPipeline(FeatureLevel, RasterMaterial, RasterPipeline, PSOCollectorIndex, EPipeline::Primary, bDefaultMaterial, OutPSOPrecacheData);
-	CollectRasterPSOInitializersForPipeline(FeatureLevel, RasterMaterial, RasterPipeline, PSOCollectorIndex, EPipeline::Shadows, bDefaultMaterial, OutPSOPrecacheData);	
+	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
+	for (const FRasterPrecacheVariant& Variant : GetRasterPrecacheVariants(ShaderPlatform, FeatureLevel))
+	{
+		CollectRasterPSOInitializersForPipeline(FeatureLevel, RasterMaterial, RasterPipeline, PSOCollectorIndex, Variant, bDefaultMaterial, OutPSOPrecacheData);
+	}
 }
 
 class FTessellationTableResources : public FRenderResource
