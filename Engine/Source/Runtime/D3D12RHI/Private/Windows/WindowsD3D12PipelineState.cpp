@@ -888,6 +888,12 @@ static void CreatePipelineStateWithExtensions(ID3D12PipelineState** PSO, FD3D12A
 {
 	for (const FShaderCodeVendorExtension& Extension : VendorExtensions)
 	{
+		// Optional vendor extensions may be present in the shader on GPUs from a different vendor, in which case we skip vendor specific setup.
+		if (Extension.bIsOptional && Extension.VendorId != GetRHIDeviceVendorId())
+		{
+			continue;
+		}
+
 #if WITH_NVAPI
 		if (Extension.VendorId == EGpuVendorId::Nvidia)
 		{
@@ -932,7 +938,8 @@ static void CreatePipelineStateWithExtensions(ID3D12PipelineState** PSO, FD3D12A
 		}
 	}
 
-	check(false); // Unimplemented extension path
+	// All vendor extensions were optional and skipped (vendor mismatch). Create PSO normally.
+	CreatePipelineStateWrapper(PSO, Adapter, CreationArgs);
 }
 #endif
 

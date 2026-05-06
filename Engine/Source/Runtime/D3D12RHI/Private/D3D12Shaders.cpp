@@ -60,6 +60,15 @@ static inline bool ReadShaderOptionalData(FShaderCodeReader& InShaderCode, TShad
 	{
 		FBufferReader Ar((void*)VendorExtensionData, VendorExtensionTableSize, false);
 		Ar << OutShader.VendorExtensions;
+
+		// Reconstruct bIsOptional for NVIDIA extensions.
+		for (FShaderCodeVendorExtension& Extension : OutShader.VendorExtensions)
+		{
+			if (Extension.VendorId == EGpuVendorId::Nvidia && Extension.Parameter.Type == EShaderParameterType::UAV)
+			{
+				Extension.bIsOptional = true;
+			}
+		}
 	}
 #endif
 
@@ -143,6 +152,11 @@ static bool ValidateShaderIsUsable(FD3D12ShaderData* InShader, EShaderFrequency 
 	{
 		if (Extension.VendorId != CurrentVendorId)
 		{
+			if (Extension.bIsOptional)
+			{
+				continue;
+			}
+
 			return false;
 		}
 	}

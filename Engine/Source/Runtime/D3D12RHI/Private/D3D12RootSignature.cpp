@@ -441,7 +441,7 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 	{
 		check(RootParameterCount < MaxRootParameters);
 
-		// Should this use the InitAsUnorderedAccessView???
+		// Must use a DescriptorTable since structured buffers with counters can't be bound via root descriptors
 		DescriptorRanges[RootParameterCount].Init(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, UE_HLSL_SLOT_NV_SHADER_EXTN, UE_HLSL_SPACE_NV_SHADER_EXTN, D3D12_DESCRIPTOR_RANGE_FLAG_NONE, 0);
 		TableSlots[RootParameterCount].InitAsDescriptorTable(1, &DescriptorRanges[RootParameterCount]);
 		RootParameterCount++;
