@@ -33,7 +33,7 @@ FImgMediaLoaderWork::FImgMediaLoaderWork(const TSharedRef<FImgMediaLoader, ESPMo
  *****************************************************************************/
 
 void FImgMediaLoaderWork::Initialize(int32 InJobID, int32 InFrameNumber,
-	TMap<int32, FImgMediaTileSelection> InMipTiles,
+	TMap<int32, FMediaTileSelection> InMipTiles,
 	TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> InExistingFrame)
 {
 	JobID = InJobID;

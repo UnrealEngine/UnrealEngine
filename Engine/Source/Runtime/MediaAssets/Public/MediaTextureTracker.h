@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Delegates/Delegate.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
@@ -11,7 +12,15 @@
 #include "MediaTextureTracker.generated.h"
 
 class AActor;
+class IMediaTileVisibilityProvider;
 class UMediaTexture;
+struct FMediaTextureTrackerObject;
+
+// Workaround to avoid having a comma in the type for the multicast macro.
+using FMediaTextureTrackerObjectPtr = TSharedPtr<FMediaTextureTrackerObject, ESPMode::ThreadSafe>;
+
+/** Fires on register/unregister of a tracker object. Game thread only. Texture may be null on unregister if GC'd. */
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMediaTextureTrackerObjectsChanged, TObjectPtr<UMediaTexture> /*Texture*/, const FMediaTextureTrackerObjectPtr& /*Info*/);
 
 UENUM()
 enum class EMediaTextureVisibleMipsTiles : uint8
@@ -47,6 +56,9 @@ struct FMediaTextureTrackerObject
 	bool bAdaptivePoleMipUpscaling = false;
 	/* Bitwise mask for the target displayed resolution of the media texture (used for mip level estimation). */
 	EMediaTextureTargetViewResolution TargetViewResolutionMask = EMediaTextureTargetViewResolution::RenderResolution;
+
+	/** Optional consumer-supplied tile-visibility provider; takes precedence over VisibleMipsTilesCalculations when set. */
+	TSharedPtr<IMediaTileVisibilityProvider, ESPMode::ThreadSafe> TileVisibilityProvider;
 };
 
 /**
@@ -76,7 +88,9 @@ public:
 	 * Each object should call this for each media texture that the object has.
 	 *
 	 * @param InInfo Object that has the texture.
-	 * @param InTexture Texture to unregister.
+	 * @param InTexture Texture to unregister. May be null if the caller has lost the
+	 *        pointer (e.g. the texture was garbage-collected before the owner was destroyed);
+	 *        in that case the tracker scans for InInfo across all registered textures.
 	 */
 	MEDIAASSETS_API void UnregisterTexture(TSharedPtr<FMediaTextureTrackerObject, ESPMode::ThreadSafe>& InInfo, TObjectPtr<UMediaTexture> InTexture);
 
@@ -93,11 +107,32 @@ public:
 	 *
 	 * @ return List of textures.
 	 */
-	const TArray<TWeakObjectPtr<UMediaTexture>>& GetTextures() { return MediaTextures; }
+	const TArray<TWeakObjectPtr<UMediaTexture>>& GetTextures()
+	{
+		check(IsInGameThread());
+		return MediaTextures;
+	}
+
+	/** Delegate fired after a tracker object has been added for a texture. Subscribe to pick up late registrations. */
+	FOnMediaTextureTrackerObjectsChanged& OnObjectRegistered()
+	{
+		check(IsInGameThread());
+		return ObjectRegisteredDelegate;
+	}
+
+	/** Delegate fired after a tracker object has been removed for a texture. */
+	FOnMediaTextureTrackerObjectsChanged& OnObjectUnregistered()
+	{
+		check(IsInGameThread());
+		return ObjectUnregisteredDelegate;
+	}
 
 protected:
 	/** Maps a media texture to an array of playback components. */
 	TMap<TWeakObjectPtr<UMediaTexture>, TArray<TWeakPtr<FMediaTextureTrackerObject, ESPMode::ThreadSafe>>> MapTextureToObject;
 	/** Array of media textures that we know about. */
 	TArray<TWeakObjectPtr<UMediaTexture>> MediaTextures;
+
+	FOnMediaTextureTrackerObjectsChanged ObjectRegisteredDelegate;
+	FOnMediaTextureTrackerObjectsChanged ObjectUnregisteredDelegate;
 };

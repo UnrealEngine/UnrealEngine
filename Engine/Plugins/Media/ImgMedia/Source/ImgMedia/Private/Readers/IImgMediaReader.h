@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Assets/ImgMediaMipMapInfo.h"
+#include "Assets/MediaTileSelection.h"
 #include "CoreTypes.h"
 #include "IMediaTextureSample.h"
 #include "Math/IntPoint.h"
@@ -137,7 +137,7 @@ struct FImgMediaMipTiles final
 	 * @param InRequestedMipTiles Requested tile selection per mip level.
 	 * @return true if the selection is entirely contained, or the request was empty.
 	 */
-	bool ContainsMipTiles(const TMap<int32, FImgMediaTileSelection>& InRequestedMipTiles)
+	bool ContainsMipTiles(const TMap<int32, FMediaTileSelection>& InRequestedMipTiles)
 	{
 		for (auto Iter = InRequestedMipTiles.CreateConstIterator(); Iter; ++Iter)
 		{
@@ -157,11 +157,11 @@ struct FImgMediaMipTiles final
 	 * @param InSelection Requested tile selection.
 	 * @return true if the selection is contained
 	 */
-	bool ContainsTiles(const int32 InMipLevel, const FImgMediaTileSelection& InSelection)
+	bool ContainsTiles(const int32 InMipLevel, const FMediaTileSelection& InSelection)
 	{
 		FScopeLock Lock(&CriticalSection);
 
-		if (const FImgMediaTileSelection* CachedSelection = MipTiles.Find(InMipLevel))
+		if (const FMediaTileSelection* CachedSelection = MipTiles.Find(InMipLevel))
 		{
 			// Check if requested tile selection is not present.
 			return CachedSelection->Contains(InSelection);
@@ -177,11 +177,11 @@ struct FImgMediaMipTiles final
 	 * @param InMipLevel Specified mip level.
 	 * @param InSelection New tile selection.
 	 */
-	void Include(const int32 InMipLevel, const FImgMediaTileSelection& InSelection)
+	void Include(const int32 InMipLevel, const FMediaTileSelection& InSelection)
 	{
 		FScopeLock Lock(&CriticalSection);
 
-		if (FImgMediaTileSelection* Tiles = MipTiles.Find(InMipLevel))
+		if (FMediaTileSelection* Tiles = MipTiles.Find(InMipLevel))
 		{
 			Tiles->Include(InSelection);
 		}
@@ -197,7 +197,7 @@ struct FImgMediaMipTiles final
 	 * @param InMipLevel Specified mip level.
 	 * @param InSelection New tile selection.
 	 */
-	void Emplace(const int32 InMipLevel, const FImgMediaTileSelection& InSelection)
+	void Emplace(const int32 InMipLevel, const FMediaTileSelection& InSelection)
 	{
 		FScopeLock Lock(&CriticalSection);
 
@@ -211,11 +211,11 @@ struct FImgMediaMipTiles final
 	 * @param OutSelection Returned tile selection.
 	 * @return true if mip level was found
 	 */
-	bool GetSelection(const int32 InMipLevel, FImgMediaTileSelection& OutSelection) const
+	bool GetSelection(const int32 InMipLevel, FMediaTileSelection& OutSelection) const
 	{
 		FScopeLock Lock(&CriticalSection);
 
-		if (const FImgMediaTileSelection* Selection = MipTiles.Find(InMipLevel))
+		if (const FMediaTileSelection* Selection = MipTiles.Find(InMipLevel))
 		{
 			OutSelection = *Selection;
 			return true;
@@ -233,11 +233,11 @@ struct FImgMediaMipTiles final
 	 * @param OutRegions Visible tile regions array.
 	 * @return true if mip level was found
 	 */
-	bool GetVisibleRegions(const int32 InMipLevel, const FImgMediaTileSelection& InSelection, TArray<FIntRect>& OutRegions) const
+	bool GetVisibleRegions(const int32 InMipLevel, const FMediaTileSelection& InSelection, TArray<FIntRect>& OutRegions) const
 	{
 		FScopeLock Lock(&CriticalSection);
 
-		if (const FImgMediaTileSelection* Selection = MipTiles.Find(InMipLevel))
+		if (const FMediaTileSelection* Selection = MipTiles.Find(InMipLevel))
 		{
 			OutRegions = Selection->GetVisibleRegions(&InSelection);
 			return true;
@@ -247,13 +247,13 @@ struct FImgMediaMipTiles final
 	}
 
 	/** Thread-unsafe data getter: the caller is responsible for locking. */
-	TMap<int32, FImgMediaTileSelection>& GetDataUnsafe()
+	TMap<int32, FMediaTileSelection>& GetDataUnsafe()
 	{
 		return MipTiles;
 	}
 
 	/** Thread-unsafe data getter: the caller is responsible for locking. */
-	const TMap<int32, FImgMediaTileSelection>& GetDataUnsafe() const
+	const TMap<int32, FMediaTileSelection>& GetDataUnsafe() const
 	{
 		return MipTiles;
 	}
@@ -279,7 +279,7 @@ private:
 	}
 
 	/** Tiles present per mip level. */
-	TMap<int32, FImgMediaTileSelection> MipTiles;
+	TMap<int32, FMediaTileSelection> MipTiles;
 };
 
 /**
@@ -445,7 +445,7 @@ public:
 	 * @return true on success, false otherwise.
 	 * @see GetFrameInfo
 	 */
-	virtual bool ReadFrame(int32 FrameId, const TMap<int32, FImgMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame) = 0;
+	virtual bool ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame) = 0;
 
 	/**
 	 * Mark Frame to be canceled based on Frame number. Typically this will be

@@ -3,7 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "MediaTextureTracker.h"
 #include "Containers/Set.h"
+#include "HAL/CriticalSection.h"
 #include "SceneTypes.h"
 #include "SceneViewExtension.h"
 
@@ -36,40 +38,58 @@ struct FImgMediaViewInfo
 class FImgMediaSceneViewExtension final : public FSceneViewExtensionBase
 {
 public:
-	FImgMediaSceneViewExtension(const FAutoRegister& AutoReg);
-	~FImgMediaSceneViewExtension();
+	explicit FImgMediaSceneViewExtension(const FAutoRegister& AutoReg);
+	virtual ~FImgMediaSceneViewExtension() override;
 
 	/**
-	 * Get the cached camera information array, updated on the game thread by BeginRenderViewFamily.
-	 *
-	 * @return Array of info on each camera.
+	 * Select the appropriate set(s) of cached view infos based on the target resolution mask.
+	 * When DisplayResolution is requested but the display-resolution cache is empty (which is
+	 * the common case where render resolution equals display resolution), the render-resolution
+	 * cache is returned instead. Callers that need to distinguish the two cases must check the
+	 * cache state externally - this method does not signal which set was actually returned.
+	 * @param InTargetViewResolutionMask Mask to select the set of view infos.
+	 * @return Combined ViewInfos.
 	 */
-	const TArray<FImgMediaViewInfo>& GetViewInfos() const { return CachedViewInfos; };
+	TArray<FImgMediaViewInfo> GetViewInfos(EMediaTextureTargetViewResolution InTargetViewResolutionMask) const;
 
-	/**
-	 * Get the cached camera information array at display resolution for compositing, updated on the game thread by BeginRenderViewFamily.
-	 * Will remain empty if the render resolution matches the display resolution.
-	 *
-	 * @return Array of info on each camera, at display resolution.
-	 */
-	const TArray<FImgMediaViewInfo>& GetDisplayResolutionViewInfos() const { return DisplayResolutionCachedViewInfos; };
-
-	void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override;
-	int32 GetPriority() const override;
+	//~ Begin ISceneViewExtension
+	virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override;
+	virtual int32 GetPriority() const override;
+	//~ End ISceneViewExtension
 
 private:
-	/** Cache camera view information for the current frame. */
-	void CacheViewInfo(FSceneViewFamily& InViewFamily, const FSceneView& View);
+	/** Cache camera view information for the current frame. Caller must hold ViewInfosMutex. */
+	void CacheViewInfo_NoLock(FSceneViewFamily& InViewFamily, const FSceneView& View);
 
-	/** Reset the view info cache. */
-	void ResetViewInfoCache();
-	
-	/** Array of info on each camera used for mipmap calculations. */
+	/** Reset the view info cache. Caller must hold ViewInfosMutex. */
+	void ResetViewInfoCache_NoLock();
+
+	/**
+	 * Protects CachedViewInfos and DisplayResolutionCachedViewInfos.
+	 * BeginRenderViewFamily holds it across the reset+populate sequence on the game thread;
+	 * GetViewInfos holds it across the copy on worker threads. This closes the race where a
+	 * worker iterating CachedViewInfos could observe a TArray::Add reallocation mid-iteration
+	 * (UAF) or a torn Reset->Add transition.
+	 */
+	mutable FCriticalSection ViewInfosMutex;
+
+	/** 
+	 * Array of info on each camera used for mipmap calculations.
+	 * Updated on the game thread by BeginRenderViewFamily.
+	 * Guarded by ViewInfosMutex. 
+	 */
 	TArray<FImgMediaViewInfo> CachedViewInfos;
 
-	/** Array of info on each camera used for mipmap calculations, at display resolution. */
+	/**
+	 * Array of cached camera information at display resolution for compositing.
+	 * Will remain empty if the render resolution matches the display resolution.
+	 * Updated on the game thread by BeginRenderViewFamily.
+	 * Guarded by ViewInfosMutex.
+	 */
 	TArray<FImgMediaViewInfo> DisplayResolutionCachedViewInfos;
 
-	/** FCoreDelegates::OnBeginFrame delegate. */
-	FDelegateHandle OnBeginFrameDelegate;
+	/**
+	 * GFrameNumber when CachedViewInfos was last cleared+populated.
+	 */
+	uint64 LastFrameNumber = ~0ull;
 };

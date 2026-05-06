@@ -2,30 +2,29 @@
 
 #include "Player/ImgMediaPlayer.h"
 
-#include "IImgMediaModulePrivate.h"
-#include "ImgMediaPrivate.h"
-#include "ImgMediaSource.h"
-
+#include "Assets/MediaTileVisibility.h"
+#include "Assets/Providers/ImgMediaPlaneVisibilityProvider.h"
+#include "Assets/Providers/ImgMediaSphereVisibilityProvider.h"
 #include "Async/Async.h"
+#include "Components/MeshComponent.h"
+#include "Decoder/ITmvMediaDemuxerFactory.h"
+#include "GameFramework/Actor.h"
+#include "IImgMediaModule.h"
 #include "IMediaEventSink.h"
 #include "IMediaOptions.h"
-#include "Misc/Paths.h"
-#include "UObject/Class.h"
-#include "UObject/UObjectGlobals.h"
-#include "UObject/WeakObjectPtr.h"
-
-#include "Loader/ImgMediaLoader.h"
-#include "Assets/ImgMediaMipMapInfo.h"
-#include "Scheduler/ImgMediaScheduler.h"
-#include "ImgMediaSettings.h"
 #include "ITmvMediaModule.h"
-#include "Player/ImgMediaTextureSample.h"
-
+#include "ImgMediaPrivate.h"
+#include "ImgMediaSettings.h"
+#include "ImgMediaSource.h"
+#include "Loader/ImgMediaLoader.h"
 #include "MediaPlayer.h"
 #include "MediaPlayerFacade.h"
 #include "MediaTexture.h"
 #include "MediaTextureTracker.h"
-#include "Decoder/ITmvMediaDemuxerFactory.h"
+#include "Misc/Paths.h"
+#include "Player/ImgMediaTextureSample.h"
+#include "Scheduler/ImgMediaScheduler.h"
+#include "UObject/WeakObjectPtr.h"
 
 #define LOCTEXT_NAMESPACE "FImgMediaPlayer"
 
@@ -66,9 +65,9 @@ FImgMediaPlayer::FImgMediaPlayer(IMediaEventSink& InEventSink, const TSharedRef<
 
 FImgMediaPlayer::~FImgMediaPlayer()
 {
-	Close();
+	Close(); // class is final
+	RemoveMediaTextureTrackerEventHandlers();
 }
-
 
 /* IMediaPlayer interface
  *****************************************************************************/
@@ -82,11 +81,8 @@ void FImgMediaPlayer::Close()
 		return;
 	}
 
-	const TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe>& MipMapInfo = Loader->GetMipMapInfo();
-	if (MipMapInfo.IsValid() && MediaTextureWeakPtr.IsValid())
-	{
-		MipMapInfo->RemoveObjectsUsingThisMediaTexture(MediaTextureWeakPtr.Get());
-	}
+	RemoveMediaTextureTrackerEventHandlers();
+	OwnedTileVisibilityProviders.Reset();
 
 	Scheduler->UnregisterLoader(Loader.ToSharedRef());
 	Loader.Reset();
@@ -279,7 +275,6 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 
 	// get frame rate override, if any
 	FFrameRate FrameRateOverride(0, 0);
-	TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe> MipMapInfo;
 	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> SourceColorSettings;
 	bool bFillGapsInSequence = true;
 	FString LayerName;
@@ -292,62 +287,46 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 		FSoftObjectPath ViewTexturePath = GetStringOption(PlayerOptions, MediaPlayerOptionValues::ViewMediaTexture());
 		ViewTexture =  Cast<UMediaTexture>(ViewTexturePath.ResolveObject());
 	}
-	
+
+	// Resolve the active media texture for this player so the tile-visibility resolver
+	// can discover tracker objects bound to it.
+	if (ViewTexture != nullptr)
+	{
+		MediaTextureWeakPtr = ViewTexture;
+	}
+	else
+	{
+		for (TWeakObjectPtr<UMediaTexture> TexturePtr : FMediaTextureTracker::Get().GetTextures())
+		{
+			UMediaTexture* Texture = TexturePtr.Get();
+			if (Texture == nullptr)
+			{
+				continue;
+			}
+			UMediaPlayer* MediaPlayer = Texture->GetMediaPlayer();
+			if (MediaPlayer == nullptr)
+			{
+				continue;
+			}
+			TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> Player = MediaPlayer->GetPlayerFacade()->GetPlayer();
+			if (Player.IsValid() && Player.Get() == this)
+			{
+				MediaTextureWeakPtr = TexturePtr;
+				break;
+			}
+		}
+	}
+
 	if (Options != nullptr)
 	{
 		FrameRateOverride.Denominator = Options->GetMediaOption(ImgMedia::FrameRateOverrideDenonimatorOption, 0LL);
 		FrameRateOverride.Numerator = Options->GetMediaOption(ImgMedia::FrameRateOverrideNumeratorOption, 0LL);
 		bFillGapsInSequence = Options->GetMediaOption(ImgMedia::FillGapsInSequenceOption, true);
 		LayerName = Options->GetMediaOption(ImgMedia::LayerNameOption, FString());
+
 		TSharedPtr<IMediaOptions::FDataContainer, ESPMode::ThreadSafe> DefaultValue;
-		TSharedPtr<IMediaOptions::FDataContainer, ESPMode::ThreadSafe> DataContainer = Options->GetMediaOption(ImgMedia::MipMapInfoOption, DefaultValue);
-		if (DataContainer.IsValid())
-		{
-			MipMapInfo = StaticCastSharedPtr<FImgMediaMipMapInfo, IMediaOptions::FDataContainer, ESPMode::ThreadSafe>(DataContainer);
-		}
-
-		if (!MipMapInfo.IsValid())
-		{
-			MipMapInfo = IImgMediaModulePrivate::GetOrLoad().GetOrCreateSharedMipMapInfo(Cast<const UMediaSource>(Options->ToUObject()));
-		}
-
-		if (MipMapInfo.IsValid())
-		{
-			MipMapInfo->PruneStaleObjects();
-
-			if (ViewTexture)
-			{
-				MediaTextureWeakPtr = ViewTexture;
-				MipMapInfo->AddObjectsUsingThisMediaTexture(MediaTextureWeakPtr.Get());
-			}
-			else
-			{
-				// Look through all the media textures we know about to find the one tied to this player
-				for (TWeakObjectPtr<UMediaTexture> TexturePtr : FMediaTextureTracker::Get().GetTextures())
-				{
-					UMediaTexture* Texture = TexturePtr.Get();
-					if (Texture != nullptr)
-					{
-						// Does this match the player?
-						UMediaPlayer* MediaPlayer = Texture->GetMediaPlayer();
-						if (MediaPlayer != nullptr)
-						{
-							TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> Player = MediaPlayer->GetPlayerFacade()->GetPlayer();
-							if (Player.IsValid())
-							{
-								if (Player.Get() == this)
-								{
-									MediaTextureWeakPtr = TexturePtr;
-									MipMapInfo->AddObjectsUsingThisMediaTexture(MediaTextureWeakPtr.Get());
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-
-		DataContainer  = Options->GetMediaOption(ImgMedia::SourceColorSettingsOption, DefaultValue);
+		TSharedPtr<IMediaOptions::FDataContainer, ESPMode::ThreadSafe> DataContainer =
+			Options->GetMediaOption(ImgMedia::SourceColorSettingsOption, DefaultValue);
 		if (DataContainer.IsValid())
 		{
 			SourceColorSettings = StaticCastSharedPtr<FNativeMediaSourceColorSettings, IMediaOptions::FDataContainer, ESPMode::ThreadSafe>(DataContainer);
@@ -357,8 +336,14 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 	// initialize image loader on a separate thread
 	FImgMediaLoaderSmartCacheSettings SmartCacheSettings(bIsSmartCacheEnabled, (float)SmartCacheTimeToLookAhead);
 	Loader = MakeShared<FImgMediaLoader, ESPMode::ThreadSafe>(Scheduler.ToSharedRef(),
-		GlobalCache.ToSharedRef(), MipMapInfo, SourceColorSettings, bFillGapsInSequence, LayerName, SmartCacheSettings);
+		GlobalCache.ToSharedRef(), SourceColorSettings, bFillGapsInSequence, LayerName, SmartCacheSettings);
 	Scheduler->RegisterLoader(Loader.ToSharedRef());
+
+	RebuildTileVisibilityProviders();
+
+	// Subscribe to tracker change events so consumers that register after Open() (e.g. asset-
+	// editor preview widgets opening over an active player) still get their providers picked up.
+	AddMediaTextureTrackerEventHandlers();
 
 	const FString SequencePath = UrlPath;
 
@@ -382,12 +367,10 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 	return true;
 }
 
-
 bool FImgMediaPlayer::Open(const TSharedRef<FArchive, ESPMode::ThreadSafe>& /*Archive*/, const FString& /*OriginalUrl*/, const IMediaOptions* /*Options*/)
 {
 	return false; // not supported
 }
-
 
 void FImgMediaPlayer::TickInput(FTimespan DeltaTime, FTimespan /*Timecode*/)
 {
@@ -889,6 +872,154 @@ bool FImgMediaPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
 bool FImgMediaPlayer::SetTrackFormat(EMediaTrackType TrackType, int32 TrackIndex, int32 FormatIndex)
 {
 	return (IsInitialized() && (TrackIndex == 0) && (FormatIndex == 0));
+}
+
+/* FImgMediaPlayer implementation
+ *****************************************************************************/
+
+void FImgMediaPlayer::AddMediaTextureTrackerEventHandlers()
+{
+	if (!TrackerObjectRegisteredHandle.IsValid())
+	{
+		TrackerObjectRegisteredHandle = FMediaTextureTracker::Get().OnObjectRegistered().AddLambda(
+			[this](TObjectPtr<UMediaTexture> ChangedTexture, const FMediaTextureTrackerObjectPtr& /*ChangedInfo*/)
+			{
+				if (ChangedTexture == MediaTextureWeakPtr.Get())
+				{
+					RebuildTileVisibilityProviders();
+				}
+			});
+	}
+
+	if (!TrackerObjectUnregisteredHandle.IsValid())
+	{
+		TrackerObjectUnregisteredHandle = FMediaTextureTracker::Get().OnObjectUnregistered().AddLambda(
+			[this](TObjectPtr<UMediaTexture> ChangedTexture, const FMediaTextureTrackerObjectPtr& /*ChangedInfo*/)
+			{
+				if (ChangedTexture == MediaTextureWeakPtr.Get())
+				{
+					RebuildTileVisibilityProviders();
+				}
+			});
+	}
+}
+
+void FImgMediaPlayer::RemoveMediaTextureTrackerEventHandlers()
+{
+	if (TrackerObjectRegisteredHandle.IsValid())
+	{
+		FMediaTextureTracker::Get().OnObjectRegistered().Remove(TrackerObjectRegisteredHandle);
+		TrackerObjectRegisteredHandle.Reset();
+	}
+	if (TrackerObjectUnregisteredHandle.IsValid())
+	{
+		FMediaTextureTracker::Get().OnObjectUnregistered().Remove(TrackerObjectUnregisteredHandle);
+		TrackerObjectUnregisteredHandle.Reset();
+	}
+}
+
+void FImgMediaPlayer::RebuildTileVisibilityProviders()
+{
+	// Two paths per tracker object:
+	//   1. Consumer supplied an explicit TileVisibilityProvider - register it directly.
+	//      This is how non-mesh consumers (e.g. preview viewports) plug in - they construct
+	//      their own provider implementation and own its lifetime.
+	//   2. Otherwise, dispatch on VisibleMipsTilesCalculations to construct a plane- or
+	//      sphere-provider for legacy mesh consumers. The player owns those providers via
+	//      OwnedTileVisibilityProviders.
+	if (!Loader.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<FImgMediaTileVisibilityResolver, ESPMode::ThreadSafe>& Resolver =
+		Loader->GetTileVisibilityResolver();
+	Resolver->ClearProviders();
+	OwnedTileVisibilityProviders.Reset();
+
+	UMediaTexture* Texture = MediaTextureWeakPtr.Get();
+	if (Texture == nullptr)
+	{
+		return;
+	}
+
+	const TArray<TWeakPtr<FMediaTextureTrackerObject, ESPMode::ThreadSafe>>* BoundObjects =
+		FMediaTextureTracker::Get().GetObjects(Texture);
+	if (BoundObjects == nullptr)
+	{
+		return;
+	}
+
+	TSharedPtr<FImgMediaSceneViewExtension, ESPMode::ThreadSafe> SceneViewExtension =
+		IImgMediaModule::Get().GetSceneViewExtension();
+
+	for (const TWeakPtr<FMediaTextureTrackerObject, ESPMode::ThreadSafe>& WeakTrackerObj : *BoundObjects)
+	{
+		TSharedPtr<FMediaTextureTrackerObject, ESPMode::ThreadSafe> TrackerObj = WeakTrackerObj.Pin();
+		if (!TrackerObj.IsValid())
+		{
+			continue;
+		}
+
+		// Path 1: consumer supplied its own provider.
+		if (TrackerObj->TileVisibilityProvider.IsValid())
+		{
+			Resolver->RegisterProvider(TrackerObj->TileVisibilityProvider.ToSharedRef());
+			continue;
+		}
+
+		// Path 2: legacy enum-based mesh dispatch. Requires an actor with a mesh component.
+		// todo: follow up task: extract those visibility providers and move them to MediaPlate module to make them available even when ImgMedia module is not present.
+		AActor* OwnerActor = TrackerObj->Object.Get();
+		if (OwnerActor == nullptr)
+		{
+			continue;
+		}
+		UMeshComponent* MeshComponent = Cast<UMeshComponent>(
+			OwnerActor->FindComponentByClass(UMeshComponent::StaticClass()));
+		if (MeshComponent == nullptr)
+		{
+			continue;
+		}
+
+		TSharedPtr<IMediaTileVisibilityProvider, ESPMode::ThreadSafe> Provider;
+		switch (TrackerObj->VisibleMipsTilesCalculations)
+		{
+		case EMediaTextureVisibleMipsTiles::Plane:
+		{
+			FImgMediaPlaneVisibilityProviderParams ProviderParams;
+			ProviderParams.MeshComponent = MeshComponent;
+			ProviderParams.SceneViewExtension = SceneViewExtension;
+			ProviderParams.MipMapLODBias = TrackerObj->MipMapLODBias;
+			ProviderParams.MipLevelToUpscale = TrackerObj->MipLevelToUpscale;
+			ProviderParams.TargetViewResolutionMask = TrackerObj->TargetViewResolutionMask;
+			Provider = MakeShared<FImgMediaPlaneVisibilityProvider, ESPMode::ThreadSafe>(ProviderParams);
+			break;
+		}
+		case EMediaTextureVisibleMipsTiles::Sphere:
+		{
+			FImgMediaSphereVisibilityProviderParams ProviderParams;
+			ProviderParams.MeshComponent = MeshComponent;
+			ProviderParams.SceneViewExtension = SceneViewExtension;
+			ProviderParams.MipMapLODBias = TrackerObj->MipMapLODBias;
+			ProviderParams.MipLevelToUpscale = TrackerObj->MipLevelToUpscale;
+			ProviderParams.bAdaptivePoleMipUpscaling = TrackerObj->bAdaptivePoleMipUpscaling;
+			ProviderParams.MeshRange = TrackerObj->MeshRange;
+			ProviderParams.TargetViewResolutionMask = TrackerObj->TargetViewResolutionMask;
+			Provider = MakeShared<FImgMediaSphereVisibilityProvider, ESPMode::ThreadSafe>(ProviderParams);
+			break;
+		}
+		case EMediaTextureVisibleMipsTiles::None:
+		default:
+			break;
+		}
+
+		if (Provider.IsValid())
+		{
+			OwnedTileVisibilityProviders.Add(Provider);
+			Resolver->RegisterProvider(Provider.ToSharedRef());
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

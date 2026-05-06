@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ImgMediaSceneViewExtension.h"
-#include "ImgMediaPrivate.h"
 #include "DynamicResolutionState.h"
 #include "Framework/Notifications/NotificationManager.h"
-#include "Widgets/Notifications/SNotificationList.h"
+#include "ImgMediaPrivate.h"
+#include "SceneManagement.h"
 #include "SceneView.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "ImgMediaSceneViewExtension"
 
@@ -34,31 +35,109 @@ static TAutoConsoleVariable<bool> CVarImgMediaProcessTilesInnerOnly(
 #endif
 	ECVF_Default);
 
+namespace
+{
+	/**
+	 * True when CVarImgMediaProcessTilesInnerOnly is on and InViewFamily isn't a Display Cluster
+	 * ICVFX in-camera viewport. Relies on DisplayClusterMediaHelpers::GenerateICVFXViewportName
+	 * to have two strings embedded in ProfileDescription.
+	 */
+	bool IsViewFamilyFilteredOut(const FSceneViewFamily& InViewFamily)
+	{
+		return CVarImgMediaProcessTilesInnerOnly.GetValueOnGameThread()
+			&& !(InViewFamily.ProfileDescription.Contains("_icvfx_") && InViewFamily.ProfileDescription.Contains("_incamera"));
+	}
+}
 
 FImgMediaSceneViewExtension::FImgMediaSceneViewExtension(const FAutoRegister& AutoReg)
 	: FSceneViewExtensionBase(AutoReg)
 	, CachedViewInfos()
 	, DisplayResolutionCachedViewInfos()
 {
-	OnBeginFrameDelegate = FCoreDelegates::OnBeginFrame.AddRaw(this, &FImgMediaSceneViewExtension::ResetViewInfoCache);
 }
 
 FImgMediaSceneViewExtension::~FImgMediaSceneViewExtension()
 {
-	FCoreDelegates::OnBeginFrame.Remove(OnBeginFrameDelegate);
+}
+
+TArray<FImgMediaViewInfo> FImgMediaSceneViewExtension::GetViewInfos(EMediaTextureTargetViewResolution InTargetViewResolutionMask) const
+{
+	FScopeLock Lock(&ViewInfosMutex);
+		
+	TArray<FImgMediaViewInfo> ViewInfos;
+
+	// When the display-resolution cache is empty, fall back to the render-resolution cache for
+	// any caller asking for display - the common case where render and display match.
+	const bool bDisplayCacheIsEmpty = DisplayResolutionCachedViewInfos.IsEmpty();
+	if (EnumHasAllFlags(InTargetViewResolutionMask,
+		EMediaTextureTargetViewResolution::RenderResolution) || bDisplayCacheIsEmpty)
+	{
+		ViewInfos.Append(CachedViewInfos);
+	}
+	if (EnumHasAllFlags(InTargetViewResolutionMask,
+		EMediaTextureTargetViewResolution::DisplayResolution) && !bDisplayCacheIsEmpty)
+	{
+		ViewInfos.Append(DisplayResolutionCachedViewInfos);
+	}
+
+	return ViewInfos;
 }
 
 void FImgMediaSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FImgMediaSceneViewExtension::BeginRenderViewFamily);
 
-	for (const FSceneView* View : InViewFamily.Views)
 	{
-		if (View != nullptr)
+		FScopeLock Lock(&ViewInfosMutex);
+
+		// Reset only on a new frame, immediately before we repopulate. Multiple view families in the
+		// same frame (e.g. split-screen, multi-viewport, nDisplay) must all accumulate, so subsequent
+		// calls within the same GFrameNumber skip the reset and append to CachedViewInfos.
+		const uint64 CurrentFrameNumber = GFrameNumber;
+		if (CurrentFrameNumber != LastFrameNumber)
 		{
-			CacheViewInfo(InViewFamily, *View);
+			ResetViewInfoCache_NoLock();
+			LastFrameNumber = CurrentFrameNumber;
+		}
+
+		for (const FSceneView* View : InViewFamily.Views)
+		{
+			if (View != nullptr)
+			{
+				CacheViewInfo_NoLock(InViewFamily, *View);
+			}
 		}
 	}
+
+	// Debug overlay: hoisted out of CacheViewInfo_NoLock so AddOnScreenDebugMessage doesn't
+	// run while we hold ViewInfosMutex (it acquires GEngine's own internal lock).
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	static const IConsoleVariable* CVarMipMapDebug = IConsoleManager::Get().FindConsoleVariable(TEXT("ImgMedia.MipMapDebug"));
+
+	if (!IsViewFamilyFilteredOut(InViewFamily) && GEngine != nullptr && CVarMipMapDebug != nullptr && CVarMipMapDebug->GetBool())
+	{
+		const FString ViewName = InViewFamily.ProfileDescription.IsEmpty() ? TEXT("View") : InViewFamily.ProfileDescription;
+		for (const FSceneView* View : InViewFamily.Views)
+		{
+			if (View == nullptr)
+			{
+				continue;
+			}
+			int32 Key = -1;
+			float TimeToDisplay = 0.0f;
+			if (View->State)
+			{
+				Key = View->State->GetViewKey();
+				TimeToDisplay = 0.25f; // Reduce flicker for views that refresh at a slower rate than main viewport.
+			}
+			GEngine->AddOnScreenDebugMessage(Key, TimeToDisplay, FColor::Cyan,
+				*FString::Printf(TEXT("%s location: [%s], direction: [%s]"),
+					*ViewName,
+					*View->ViewMatrices.GetViewOrigin().ToString(),
+					*View->GetViewDirection().ToString()));
+		}
+	}
+#endif
 }
 
 int32 FImgMediaSceneViewExtension::GetPriority() const
@@ -67,11 +146,9 @@ int32 FImgMediaSceneViewExtension::GetPriority() const
 	return MIN_int32;
 }
 
-void FImgMediaSceneViewExtension::CacheViewInfo(FSceneViewFamily& InViewFamily, const FSceneView& View)
+void FImgMediaSceneViewExtension::CacheViewInfo_NoLock(FSceneViewFamily& InViewFamily, const FSceneView& View)
 {
-	// This relies on DisplayClusterMediaHelpers::GenerateICVFXViewportName to have two strings embedded.
-	if (CVarImgMediaProcessTilesInnerOnly.GetValueOnGameThread()
-		&& !(InViewFamily.ProfileDescription.Contains("_icvfx_") && InViewFamily.ProfileDescription.Contains("_incamera")))
+	if (IsViewFamilyFilteredOut(InViewFamily))
 	{
 		return;
 	}
@@ -166,16 +243,6 @@ void FImgMediaSceneViewExtension::CacheViewInfo(FSceneViewFamily& InViewFamily, 
 		Info.MaterialTextureMipBias = 0.0f;
 	}
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	static const auto CVarMipMapDebug = IConsoleManager::Get().FindConsoleVariable(TEXT("ImgMedia.MipMapDebug"));
-
-	if (GEngine != nullptr && CVarMipMapDebug != nullptr && CVarMipMapDebug->GetBool())
-	{
-		const FString ViewName = InViewFamily.ProfileDescription.IsEmpty() ? TEXT("View") : InViewFamily.ProfileDescription;
-		GEngine->AddOnScreenDebugMessage(-1, 0.0f, FColor::Cyan, *FString::Printf(TEXT("%s location: [%s], direction: [%s]"), *ViewName, *Info.Location.ToString(), *View.GetViewDirection().ToString()));
-	}
-#endif
-
 	// We cache the display resolution view info in case it's needed for compositing applications
 	const bool bIsDisplayResolutionDifferent = !FMath::IsNearlyEqual(ResolutionFraction, InViewFamily.SecondaryViewFraction);
 	if (bIsDisplayResolutionDifferent)
@@ -193,7 +260,7 @@ void FImgMediaSceneViewExtension::CacheViewInfo(FSceneViewFamily& InViewFamily, 
 	CachedViewInfos.Add(MoveTemp(Info));
 }
 
-void FImgMediaSceneViewExtension::ResetViewInfoCache()
+void FImgMediaSceneViewExtension::ResetViewInfoCache_NoLock()
 {
 	CachedViewInfos.Reset();
 	DisplayResolutionCachedViewInfos.Reset();

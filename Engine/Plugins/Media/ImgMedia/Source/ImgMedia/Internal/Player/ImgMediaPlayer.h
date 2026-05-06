@@ -13,6 +13,7 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class FImgMediaLoader;
+class IMediaTileVisibilityProvider;
 class FImgMediaScheduler;
 class IImgMediaReader;
 class IMediaEventSink;
@@ -20,11 +21,12 @@ class IMediaTextureSample;
 class FImgMediaGlobalCache;
 class UMediaTexture;
 
+#define UE_API IMGMEDIA_API
 
 /**
  * Implements a media player for image sequences.
  */
-class FImgMediaPlayer
+class FImgMediaPlayer final
 	: public IMediaPlayer
 	, protected IMediaCache
 	, protected IMediaControls
@@ -39,20 +41,18 @@ public:
 	 *
 	 * @param InEventSink The object that receives media events from this player.
 	 * @param InScheduler The image loading scheduler to use.
+	 * @param InGlobalCache Optional global cache to use for this player.
 	 */
 	FImgMediaPlayer(IMediaEventSink& InEventSink, const TSharedRef<FImgMediaScheduler, ESPMode::ThreadSafe>& InScheduler,
 		const TSharedRef<FImgMediaGlobalCache, ESPMode::ThreadSafe>& InGlobalCache);
 
 	/** Virtual destructor. */
-	virtual ~FImgMediaPlayer();
+	virtual ~FImgMediaPlayer() override;
 
 	/** Get the loader. */
 	TSharedPtr<FImgMediaLoader, ESPMode::ThreadSafe> GetLoader() { return Loader; }
 
-public:
-
-	//~ IMediaPlayer interface
-
+	//~ Begin IMediaPlayer
 	virtual void Close() override;
 	virtual IMediaCache& GetCache() override;
 	virtual IMediaControls& GetControls() override;
@@ -62,18 +62,18 @@ public:
 	virtual IMediaSamples& GetSamples() override;
 	virtual FString GetStats() const override;
 	virtual IMediaTracks& GetTracks() override;
-	virtual FString GetUrl() const override;
+	UE_API virtual FString GetUrl() const override;
 	virtual IMediaView& GetView() override;
 	virtual bool Open(const FString& Url, const IMediaOptions* Options) override;
 	virtual bool Open(const FString& Url, const IMediaOptions* Options, const FMediaPlayerOptions* PlayerOptions) override;
 	virtual bool Open(const TSharedRef<FArchive, ESPMode::ThreadSafe>& Archive, const FString& OriginalUrl, const IMediaOptions* Options) override;
 	virtual void TickInput(FTimespan DeltaTime, FTimespan Timecode) override;
-	virtual bool FlushOnSeekStarted() const;
-	virtual bool FlushOnSeekCompleted() const;
+	virtual bool FlushOnSeekStarted() const override;
+	virtual bool FlushOnSeekCompleted() const override;
 	virtual bool GetPlayerFeatureFlag(EFeatureFlag flag) const override;
+	//~ End IMediaPlayer
 
 protected:
-
 	/**
 	 * Check whether this player is initialized.
 	 *
@@ -81,16 +81,12 @@ protected:
 	 */
 	bool IsInitialized() const;
 
-protected:
-
-	//~ IMediaCache interface
-
+public:
+	//~ Begin IMediaCache
 	virtual bool QueryCacheState(EMediaCacheState State, TRangeSet<FTimespan>& OutTimeRanges) const override;
+	//~ End IMediaCache
 
-protected:
-
-	//~ IMediaControls interface
-
+	//~ Begin IMediaControls
 	virtual bool CanControl(EMediaControl Control) const override;
 	virtual FTimespan GetDuration() const override;
 	virtual float GetRate() const override;
@@ -105,23 +101,18 @@ protected:
 	virtual bool SetLooping(bool Looping) override;
 	virtual bool SetRate(float Rate) override;
 	virtual void SetBlockingPlaybackHint(bool bFacadeWillUseBlockingPlayback) override;
+	//~ End IMediaControls
 
-protected:
-
-	//~ IMediaSamples interface
-
+	//~ Begin IMediaSamples
 	virtual bool FetchVideo(TRange<FTimespan> TimeRange, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& OutSample) override;
 	virtual void FlushSamples() override;
-
 	virtual void SetMinExpectedNextSequenceIndex(TOptional<int32> InNextSequenceIndex) override;
 	virtual EFetchBestSampleResult FetchBestVideoSampleForTimeRange(const TRange<FMediaTimeStamp>& TimeRange, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& OutSample, bool bReverse, bool bConsistentResult) override;
 	virtual bool PeekVideoSampleTime(FMediaTimeStamp & TimeStamp) override;
 	virtual bool DiscardVideoSamples(const TRange<FMediaTimeStamp>& TimeRange, bool bReverse) override;
+	//~ End IMediaSamples
 
-protected:
-
-	//~ IMediaTracks interface
-
+	//~ Begin IMediaTracks
 	virtual bool GetAudioTrackFormat(int32 TrackIndex, int32 FormatIndex, FMediaAudioTrackFormat& OutFormat) const override;
 	virtual int32 GetNumTracks(EMediaTrackType TrackType) const override;
 	virtual int32 GetNumTrackFormats(EMediaTrackType TrackType, int32 TrackIndex) const override;
@@ -133,8 +124,17 @@ protected:
 	virtual bool GetVideoTrackFormat(int32 TrackIndex, int32 FormatIndex, FMediaVideoTrackFormat& OutFormat) const override;
 	virtual bool SelectTrack(EMediaTrackType TrackType, int32 TrackIndex) override;
 	virtual bool SetTrackFormat(EMediaTrackType TrackType, int32 TrackIndex, int32 FormatIndex) override;
+	//~ End IMediaTracks
 
 private:
+	/** Subscribe to FMediaTextureTracker's register/unregister delegates so providers added after Open() are picked up. Idempotent. */
+	void AddMediaTextureTrackerEventHandlers();
+
+	/** Drop the tracker delegate handles. Called from Close() and the destructor. Idempotent. */
+	void RemoveMediaTextureTrackerEventHandlers();
+
+	/** Re-register providers from the tracker objects bound to MediaTextureWeakPtr. Idempotent. */
+	void RebuildTileVisibilityProviders();
 
 	/** The duration of the currently loaded media. */
 	FTimespan CurrentDuration;
@@ -192,4 +192,13 @@ private:
 
 	/** Weak pointer to the active media texture. */
 	TWeakObjectPtr<UMediaTexture> MediaTextureWeakPtr;
+
+	/** Strong refs to provider instances built by RebuildTileVisibilityProviders; the resolver holds them weakly. */
+	TArray<TSharedPtr<IMediaTileVisibilityProvider, ESPMode::ThreadSafe>> OwnedTileVisibilityProviders;
+
+	/** FMediaTextureTracker delegate handles - subscribed in Open, removed in Close. */
+	FDelegateHandle TrackerObjectRegisteredHandle;
+	FDelegateHandle TrackerObjectUnregisteredHandle;
 };
+
+#undef UE_API

@@ -6,14 +6,13 @@
 #include "BaseMediaSourceColorSettings.h"
 #include "Containers/SortedMap.h"
 #include "HAL/FileManager.h"
-#include "HAL/PlatformProcess.h"
 #include "Hash/Fnv.h"
-#include "IImageWrapperModule.h"
 #include "IImgMediaModule.h"
 #include "ImgMediaGlobalCache.h"
 #include "ImgMediaLoaderUtils.h"
 #include "ImgMediaLoaderWork.h"
 #include "ImgMediaPrivate.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/FrameRate.h"
 #include "Misc/Paths.h"
 #include "Misc/QueuedThreadPool.h"
@@ -26,7 +25,6 @@
 #include "Readers/TmvImgMediaReader.h"
 #include "Scheduler/ImgMediaScheduler.h"
 #include "UObject/Class.h"
-#include "UObject/UObjectGlobals.h"
 
 #if IMGMEDIA_EXR_SUPPORTED_PLATFORM
 	#include "Readers/ExrImgMediaReader.h"
@@ -49,6 +47,14 @@ static TAutoConsoleVariable<int32> CVarImgMediaMaxFrameSequenceGap(
 	TEXT("ImgMedia.MaxFrameSequenceGap"),
 	10000,
 	TEXT("Maximum number of frames that will be filled by empty frames in a sequence when there is a gap in the frame indices of the filenames."));
+
+static TAutoConsoleVariable<bool> CVarImgMediaMipMapDebugEnable(
+	TEXT("ImgMedia.MipMapDebug"),
+	false,
+	TEXT("Display debug on mipmaps and tiles used by the ImgMedia plugin.\n")
+	TEXT("   0: off (default)\n")
+	TEXT("   1: on\n"),
+	ECVF_Default);
 
 namespace ImgMediaLoader
 {
@@ -165,7 +171,6 @@ void FImgMediaLoaderBandwidth::EmptyCache()
 
 FImgMediaLoader::FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::ThreadSafe>& InScheduler,
 	const TSharedRef<FImgMediaGlobalCache, ESPMode::ThreadSafe>& InGlobalCache,
-	const TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe>& InMipMapInfo,
 	const TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe>& InSourceColorSettings,
 	bool bInFillGapsInSequence,
 	const FString& InLayerName,
@@ -181,7 +186,7 @@ FImgMediaLoader::FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::T
 	, NumBytesPerPixel(0)
 	, Scheduler(InScheduler)
 	, GlobalCache(InGlobalCache)
-	, MipMapInfo(InMipMapInfo)
+	, TileVisibilityResolver(MakeShared<FImgMediaTileVisibilityResolver, ESPMode::ThreadSafe>())
 	, SourceColorSettings(InSourceColorSettings)
 	, LayerName(InLayerName)
 	, SequenceDim(FIntPoint::ZeroValue)
@@ -205,6 +210,23 @@ FImgMediaLoader::FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::T
 	QueuedSampleFetch.LastTimeStamp.SetTimeAndIndexValue(FTimespan::Zero(), 0);
 	QueuedSampleFetch.LastDuration = FTimespan::Zero();
 
+	// Resolver invalidates its merged snapshot once per frame; loader workers consuming
+	// the snapshot during decode reuse the cached value within a frame.
+	{
+		TWeakPtr<FImgMediaTileVisibilityResolver, ESPMode::ThreadSafe> WeakResolver(TileVisibilityResolver);
+		TileVisibilityResolverEndFrameHandle = FCoreDelegates::OnEndFrame.AddLambda([WeakResolver]()
+		{
+			if (TSharedPtr<FImgMediaTileVisibilityResolver, ESPMode::ThreadSafe> Pinned = WeakResolver.Pin())
+			{
+				if (CVarImgMediaMipMapDebugEnable.GetValueOnGameThread())
+				{
+					Pinned->AddVisibilitySnapshotDebugOverlay();
+				}
+				Pinned->InvalidateSnapshot();
+			}
+		});
+	}
+
 	UE_LOGF(LogImgMedia, Verbose, "Loader %p: Created", this);
 }
 
@@ -212,6 +234,16 @@ FImgMediaLoader::FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::T
 FImgMediaLoader::~FImgMediaLoader()
 {
 	UE_LOGF(LogImgMedia, Verbose, "Loader %p: Destroyed", this);
+
+	// Unbind explicitly so the lambda cannot fire during member teardown. The lambda's
+	// TWeakPtr<FImgMediaTileVisibilityResolver> capture is the hard guarantee against UAF
+	// (Pin returns null once the resolver's TSharedPtr drops with the rest of the loader),
+	// but the explicit Remove keeps the contract obvious and survives future field reorders.
+	if (TileVisibilityResolverEndFrameHandle.IsValid())
+	{
+		FCoreDelegates::OnEndFrame.Remove(TileVisibilityResolverEndFrameHandle);
+		TileVisibilityResolverEndFrameHandle.Reset();
+	}
 
 	// clean up work item pool
 	for (auto Work : WorkPool)
@@ -297,7 +329,8 @@ void FImgMediaLoader::ResetFetchLogic()
 
 bool FImgMediaLoader::HasMipsOrTilesEnabled() const
 {
-	return MipMapInfo.IsValid() && (NumMipLevels > 1 || IsTiled());
+	const bool bHasResolverProviders = TileVisibilityResolver.IsValid() && TileVisibilityResolver->HasProviders();
+	return bHasResolverProviders && (NumMipLevels > 1 || IsTiled());
 }
 
 void FImgMediaLoader::SetIsPlaybackBlocking(bool bIsBlocking)
@@ -658,7 +691,7 @@ IQueuedWork* FImgMediaLoader::GetWork()
 
 	int32 FrameNumber = PendingFrameNumbers.Pop(EAllowShrinking::No);
 
-	TMap<int32, FImgMediaTileSelection> DesiredMipsAndTiles;
+	TMap<int32, FMediaTileSelection> DesiredMipsAndTiles;
 	GetDesiredMipTiles(FrameNumber, DesiredMipsAndTiles);
 
 	if (DesiredMipsAndTiles.IsEmpty())
@@ -982,10 +1015,16 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 	}
 #endif
 
-	// If we have mips or tiles, set up our MipMapInfoObject.
-	if (HasMipsOrTilesEnabled())
+	// Push the sequence info into the resolver so it's ready when providers register.
 	{
-		MipMapInfo->SetTextureInfo(SequenceName, NumMipLevels, SequenceDim, TilingDescription);
+		FMediaSequenceInfo SequenceInfo;
+		SequenceInfo.Name = SequenceName;
+		SequenceInfo.NumMipLevels = FMath::Max(1, NumMipLevels);
+		SequenceInfo.Dim = SequenceDim;
+		SequenceInfo.TilingDescription = TilingDescription;
+		SequenceInfo.TilingDescription.TileNum.X = FMath::Max(1, SequenceInfo.TilingDescription.TileNum.X);
+		SequenceInfo.TilingDescription.TileNum.Y = FMath::Max(1, SequenceInfo.TilingDescription.TileNum.Y);
+		TileVisibilityResolver->SetSequenceInfo(SequenceInfo);
 	}
 
 	// initialize loader
@@ -1418,7 +1457,7 @@ void FImgMediaLoader::Update(int32 PlayHeadFrame, float PlayRate, bool Loop)
 		else if(ImgMediaLoader::IsCachedFrameInRange(FrameNumber, PlayHeadFrame, FrameInvalidationMaxCount, NumImagePaths, PlayRate))
 		{
 			// Yes. Check if we have all the desired tiles per mip level.
-			TMap<int32, FImgMediaTileSelection> DesiredMipsAndTiles;
+			TMap<int32, FMediaTileSelection> DesiredMipsAndTiles;
 			GetDesiredMipTiles(FrameNumber, DesiredMipsAndTiles);
 
 			NeedFrame = !(*FramePtr)->MipTilesPresent.ContainsMipTiles(DesiredMipsAndTiles);
@@ -1565,21 +1604,23 @@ void FImgMediaLoader::AddFrameToCache(int32 FrameNumber, const TSharedPtr<FImgMe
 	}
 }
 
-void FImgMediaLoader::GetDesiredMipTiles(int32 FrameIndex, TMap<int32, FImgMediaTileSelection>& OutMipsAndTiles) const
+void FImgMediaLoader::GetDesiredMipTiles(int32 FrameIndex, TMap<int32, FMediaTileSelection>& OutMipsAndTiles) const
 {
 	// note: While currently unused, FrameIndex could become useful for recorded frames.
 
-	if(HasMipsOrTilesEnabled() && MipMapInfo->HasObjects())
+	if (HasMipsOrTilesEnabled())
 	{
-		OutMipsAndTiles = MipMapInfo->GetVisibleTiles();
-	}
-	else
-	{
-		//Fallback case where we activate all mips and tiles.
-		for (int32 MipLevel = 0; MipLevel < GetNumMipLevels(); ++MipLevel)
+		if (const TSharedPtr<FMediaTileVisibilityRequest, ESPMode::ThreadSafe> Snapshot = TileVisibilityResolver->GetSnapshot())
 		{
-			OutMipsAndTiles.Emplace(MipLevel, FImgMediaTileSelection::CreateForTargetMipLevel(SequenceDim, TilingDescription.TileSize, MipLevel, true));
+			OutMipsAndTiles = Snapshot->VisibleTiles;
+			return;
 		}
+	}
+
+	//Fallback case where we activate all mips and tiles.
+	for (int32 MipLevel = 0; MipLevel < GetNumMipLevels(); ++MipLevel)
+	{
+		OutMipsAndTiles.Emplace(MipLevel, FMediaTileSelection::CreateForTargetMipLevel(SequenceDim, TilingDescription.TileSize, MipLevel, true));
 	}
 }
 
@@ -1587,7 +1628,7 @@ int32 FImgMediaLoader::GetDesiredMinimumMipLevelToUpscale() const
 {
 	if (HasMipsOrTilesEnabled())
 	{
-		return MipMapInfo->GetMinimumMipLevelToUpscale();
+		return TileVisibilityResolver->GetMinimumMipLevelToUpscale();
 	}
 
 	return -1;

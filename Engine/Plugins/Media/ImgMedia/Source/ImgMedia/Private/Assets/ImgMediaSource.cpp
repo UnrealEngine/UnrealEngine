@@ -2,12 +2,11 @@
 
 #include "ImgMediaSource.h"
 
+#include "GameFramework/Actor.h"
+#include "HAL/FileManager.h"
 #include "IImgMediaModule.h"
 #include "ImgMediaGlobalCache.h"
-#include "Assets/ImgMediaMipMapInfo.h"
 #include "ImgMediaPrivate.h"
-
-#include "HAL/FileManager.h"
 #include "MediaPlayer.h"
 #include "Misc/Paths.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -55,7 +54,6 @@ UImgMediaSource::UImgMediaSource()
 	, FrameRateOverride(0, 0)
 	, LayerName(FString())
 	, bFillGapsInSequence(true)
-	, MipMapInfo(MakeShared<FImgMediaMipMapInfo, ESPMode::ThreadSafe>())
 	, NativeSourceColorSettings(MakeShared<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe>())
 {
 }
@@ -177,13 +175,22 @@ FString UImgMediaSource::SanitizeTokenizedSequencePath(const FString& InPath)
 
 void UImgMediaSource::AddTargetObject(AActor* InActor)
 {
-	MipMapInfo->AddObject(InActor);
+	// Runtime breadcrumb for unmigrated external callers - the deprecation marker is easy to
+	// miss and the function silently does nothing, so a tile-visibility regression would
+	// otherwise surface only as degraded mip selection at playback time.
+	UE_LOG(LogImgMedia, Warning,
+		TEXT("UImgMediaSource::AddTargetObject is deprecated and is now a no-op. ")
+		TEXT("Tile-visibility consumers should register through FMediaTextureTracker. Actor: %s"),
+		*GetNameSafe(InActor));
 }
 
 
 void UImgMediaSource::RemoveTargetObject(AActor* InActor)
 {
-	MipMapInfo->RemoveObject(InActor);
+	UE_LOG(LogImgMedia, Warning,
+		TEXT("UImgMediaSource::RemoveTargetObject is deprecated and is now a no-op. ")
+		TEXT("Tile-visibility consumers should register through FMediaTextureTracker. Actor: %s"),
+		*GetNameSafe(InActor));
 }
 
 
@@ -238,11 +245,6 @@ FString UImgMediaSource::GetMediaOption(const FName& Key, const FString& Default
 
 TSharedPtr<IMediaOptions::FDataContainer, ESPMode::ThreadSafe> UImgMediaSource::GetMediaOption(const FName& Key, const TSharedPtr<FDataContainer, ESPMode::ThreadSafe>& DefaultValue) const
 {
-	if (Key == ImgMedia::MipMapInfoOption)
-	{
-		return MipMapInfo;
-	}
-	
 	if (Key == ImgMedia::SourceColorSettingsOption)
 	{
 		NativeSourceColorSettings->Update(SourceColorSettings);
@@ -260,7 +262,6 @@ bool UImgMediaSource::HasMediaOption(const FName& Key) const
 		(Key == ImgMedia::FrameRateOverrideNumeratorOption) ||
 		(Key == ImgMedia::ProxyOverrideOption) ||
 		(Key == ImgMedia::LayerNameOption) ||
-		(Key == ImgMedia::MipMapInfoOption) ||
 		(Key == ImgMedia::SourceColorSettingsOption))
 	{
 		return true;

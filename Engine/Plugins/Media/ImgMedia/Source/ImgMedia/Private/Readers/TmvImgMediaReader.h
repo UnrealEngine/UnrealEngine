@@ -64,7 +64,7 @@ public:
 public:
 	//~ Begin IImgMediaReader
 	virtual bool GetFrameInfo(const FString& InImagePath, FImgMediaFrameInfo& OutInfo) override;
-	virtual bool ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame) override;
+	virtual bool ReadFrame(int32 InFrameId, const TMap<int32, FMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame) override;
 	virtual void CancelFrame(int32 InFrameNumber) override {}
 	virtual void UncancelFrame(int32 InFrameNumber) override {}
 	//~ End IImgMediaReader

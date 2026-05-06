@@ -1,13 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Assets/ImgMediaMipMapInfo.h"
+#include "Assets/MediaTileSelection.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "HAL/FileManager.h"
+#include "ImgMediaAutomationTestMacros.h"
 #include "ImgMediaSource.h"
 #include "Loader/ImgMediaLoaderUtils.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -16,7 +18,7 @@ bool FImgMediaTests::RunTest(const FString& Parameters)
 {
 	{
 		// Single continuous region
-		FImgMediaTileSelection Selection = FImgMediaTileSelection(10, 10);
+		FMediaTileSelection Selection = FMediaTileSelection(10, 10);
 		for (int32 Ty = 3; Ty < 7; Ty++)
 		{
 			for (int32 Tx = 1; Tx < 6; Tx++)
@@ -32,7 +34,7 @@ bool FImgMediaTests::RunTest(const FString& Parameters)
 
 	{
 		//Two regions on both sides
-		FImgMediaTileSelection Selection = FImgMediaTileSelection(10, 10);
+		FMediaTileSelection Selection = FMediaTileSelection(10, 10);
 		for (int32 Ty = 0; Ty < 10; Ty++)
 		{
 			for (int32 Tx = 0; Tx < 2; Tx++)
@@ -61,7 +63,7 @@ bool FImgMediaTests::RunTest(const FString& Parameters)
 
 	{
 		//Each row has a different length, resulting in one region for each row with the current algo.
-		FImgMediaTileSelection Selection = FImgMediaTileSelection(10, 10);
+		FMediaTileSelection Selection = FMediaTileSelection(10, 10);
 		for (int32 Ty = 0; Ty < 10; Ty++)
 		{
 			for (int32 Tx = 0; Tx < Ty + 1; Tx++)
@@ -77,7 +79,7 @@ bool FImgMediaTests::RunTest(const FString& Parameters)
 
 	{
 		//Worst case: checkerboard pattern where each tile becomes a region.
-		FImgMediaTileSelection Selection = FImgMediaTileSelection(4, 4);
+		FMediaTileSelection Selection = FMediaTileSelection(4, 4);
 		Selection.SetVisible(0, 0); Selection.SetVisible(2, 0);
 		Selection.SetVisible(1, 1); Selection.SetVisible(3, 1);
 		Selection.SetVisible(0, 2); Selection.SetVisible(2, 2);
@@ -86,6 +88,60 @@ bool FImgMediaTests::RunTest(const FString& Parameters)
 		TArray<FIntRect> Result = Selection.GetVisibleRegions();
 
 		AddErrorIfFalse(Result.Num() == 8, TEXT("FImgMediaTests: Expected 8 regions."));
+	}
+
+	// Out-of-range positive coords clamp to the corner tile rather than indexing past
+	// the bit array. The ensure fires (expected) - we only verify the safe-clamp behavior.
+	{
+		FMediaTileSelection Sel(4, 4);
+		{
+			FImgMediaTestEnsureScope Scope;
+			Sel.SetVisible(100, 100);
+		}
+		TestTrue(TEXT("out-of-range positive clamps to corner (3,3)"), Sel.IsVisible(3, 3));
+	}
+
+	// Negative coords clamp to (0,0) rather than producing a negative index.
+	{
+		FMediaTileSelection Sel(4, 4);
+		{
+			FImgMediaTestEnsureScope Scope;
+			Sel.SetVisible(-5, -5);
+		}
+		TestTrue(TEXT("negative coords clamp to (0,0)"), Sel.IsVisible(0, 0));
+	}
+
+	// Contains returns false on dimension mismatch (cross-dim comparison is meaningless).
+	{
+		FMediaTileSelection A(4, 4);
+		A.SetVisible(0, 0);
+
+		FMediaTileSelection B(8, 8);
+		B.SetVisible(0, 0);
+
+		{
+			FImgMediaTestEnsureScope Scope;
+			TestFalse(TEXT("Contains returns false on dimension mismatch"), A.Contains(B));
+		}
+	}
+	
+	// Extreme mip levels must not invoke shift-of-int UB; result collapses to 1x1.
+	{
+		const FMediaTileSelection Sel = FMediaTileSelection::CreateForTargetMipLevel(
+			FIntPoint(1024, 1024), FIntPoint(256, 256), 31, false);
+		TestEqual(TEXT("mip level 31 produces 1x1"), Sel.GetDimensions(), FIntPoint(1, 1));
+	}
+	{
+		const FMediaTileSelection Sel = FMediaTileSelection::CreateForTargetMipLevel(
+			FIntPoint(1024, 1024), FIntPoint(256, 256), 100, false);
+		TestEqual(TEXT("mip level 100 produces 1x1"), Sel.GetDimensions(), FIntPoint(1, 1));
+	}
+
+	// Reasonable mid-range mip levels keep working.
+	{
+		const FMediaTileSelection Sel = FMediaTileSelection::CreateForTargetMipLevel(
+			FIntPoint(1024, 1024), FIntPoint(256, 256), 1, false);
+		TestEqual(TEXT("mip level 1 of 4x4 produces 2x2"), Sel.GetDimensions(), FIntPoint(2, 2));
 	}
 
 	return !HasAnyErrors();
