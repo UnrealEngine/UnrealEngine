@@ -414,7 +414,22 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 	TMap<FRigVMOperand, FRigVMOperand>& OperandMap = OperandMapPerFunction.FindOrAdd(InHash, {});
 	OperandMap.Reset();
 
-	auto ProcessOperand = [this, InHash, InIsCallable, &InHeader, InCompilationData, &OperandMap, &InInterfaceOperands, &InForwardedHandleToInterfaceOperand]
+	// Build a one-shot name -> index lookup over the parent VM's external variables, used
+	// by the External-operand re-resolution path inside ProcessOperand. The rest of this
+	// function (and ProcessOperand) dereferences VM unconditionally, so make the contract
+	// explicit here rather than guarding only the map build.
+	check(VM);
+	TMap<FName, int32> ParentVMExternalNameToIndex;
+	{
+		const TArray<FRigVMExternalVariableDef>& Defs = VM->GetExternalVariableDefs();
+		ParentVMExternalNameToIndex.Reserve(Defs.Num());
+		for (int32 ExtIdx = 0; ExtIdx < Defs.Num(); ++ExtIdx)
+		{
+			ParentVMExternalNameToIndex.Add(Defs[ExtIdx].GetName(), ExtIdx);
+		}
+	}
+
+	auto ProcessOperand = [this, InHash, InIsCallable, &InHeader, InCompilationData, &OperandMap, &InInterfaceOperands, &InForwardedHandleToInterfaceOperand, &ParentVMExternalNameToIndex]
 	(const ERigVMOpCode& InOpCode, const FRigVMOperand& InOldOperand)
 	{
 		FRigVMOperand OldOperandNoOffset(InOldOperand.GetMemoryType(), InOldOperand.GetRegisterIndex());
@@ -503,7 +518,18 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 			{
 				FRigVMFunctionCompilationPropertyDescription CustomDescription;
 				const FRigVMFunctionCompilationPropertyDescription* Description = nullptr;
-				
+
+				// Set to the current parent-VM index when an External operand was re-resolved by
+				// name; the operand emission below uses it instead of the stale function-side
+				// index. INDEX_NONE means no remap was performed.
+				int32 ResolvedExternalIndex = INDEX_NONE;
+
+				// Set to true when the External fallback below gives up and synthesizes a
+				// placeholder description (variable renamed/removed/retyped, or out-of-range
+				// stale index). The operand emission consults this so the bytecode does not
+				// end up referencing an out-of-range/wrong External register at runtime.
+				bool bExternalPlaceholder = false;
+
 				if (Properties && Properties->IsValidIndex(PropertyIndex))
 				{
 					Description = &Properties->operator[](PropertyIndex);
@@ -512,11 +538,10 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 				{
 					check(MemoryType == ERigVMMemoryType::External);
 
-					// Find the argument name for this external operand by looking it up in the
-					// function's InterfaceOperands map (operand -> name), then get the type from
-					// the function header's argument list. We cannot use
-					// VM->GetExternalVariableDefs()[PropertyIndex] because the parent VM's
-					// external variable indices differ from the function's register indices.
+					// Try to recover the argument name via the function's InterfaceOperands map
+					// (operand -> name) and then look it up in the header's argument list. We
+					// cannot use VM->GetExternalVariableDefs()[PropertyIndex] directly because
+					// the parent VM's external indices differ from the function's register indices.
 					FName ArgumentName = NAME_None;
 					for (const TPair<FName, FRigVMOperand>& InterfacePair : InCompilationData->InterfaceOperands)
 					{
@@ -541,6 +566,15 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 						}
 					}
 
+					// Helper so the description-from-parent-VM-def write lives in one place.
+					auto FillDescriptionFromExternalDef = [&CustomDescription](const FRigVMExternalVariableDef& Def)
+					{
+						CustomDescription.Name = Def.GetName();
+						CustomDescription.CPPType = Def.GetExtendedCPPType().ToString();
+						CustomDescription.CPPTypeObject = const_cast<UObject*>(Def.GetCPPTypeObject());
+						CustomDescription.DefaultValue = FString();
+					};
+
 					if (MatchingArgument)
 					{
 						CustomDescription.Name = MatchingArgument->Name;
@@ -550,13 +584,99 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 					}
 					else
 					{
-						// Fallback: use the parent VM's external variable def by index (original behavior)
-						check(VM->GetExternalVariableDefs().IsValidIndex(PropertyIndex));
-						const FRigVMExternalVariableDef& ExternalVariableDef = VM->GetExternalVariableDefs()[PropertyIndex];
-						CustomDescription.Name = ExternalVariableDef.GetName();
-						CustomDescription.CPPType = ExternalVariableDef.GetExtendedCPPType().ToString();
-						CustomDescription.CPPTypeObject = const_cast<UObject*>(ExternalVariableDef.GetCPPTypeObject());
-						CustomDescription.DefaultValue = FString();
+						// Direct external-variable reads inside the function body record the
+						// variable's register index relative to the rig layout at function compile
+						// time. When the parent VM is later rebuilt with a different layout, look
+						// the variable up by name in ExternalRegisterIndexToVariable and remember
+						// the resolved parent-VM index for the operand emission below.
+						auto FillPlaceholderDescription = [&CustomDescription, &bExternalPlaceholder]()
+						{
+							CustomDescription.Name = TEXT("InvalidExternal");
+							CustomDescription.CPPType = TEXT("uint8");
+							CustomDescription.CPPTypeObject = nullptr;
+							CustomDescription.DefaultValue = FString();
+							bExternalPlaceholder = true;
+						};
+
+						if (const FName* MappedName = InCompilationData->ExternalRegisterIndexToVariable.Find(PropertyIndex))
+						{
+							const int32* FoundIdx = ParentVMExternalNameToIndex.Find(*MappedName);
+							if (FoundIdx)
+							{
+								const FRigVMExternalVariableDef& ExternalVariableDef = VM->GetExternalVariableDefs()[*FoundIdx];
+
+								// Refuse to bind if the function recorded a CPPType for this register
+								// and it doesn't match the parent VM's current type — silently
+								// emitting an operand against incompatible memory would corrupt
+								// runtime state. Skip the check when no function-side type info is
+								// available (the common case for direct rig-variable reads, where
+								// ExternalPropertyDescriptions is empty).
+								const FString FunctionSideCPPType =
+									InCompilationData->ExternalPropertyDescriptions.IsValidIndex(PropertyIndex)
+										? InCompilationData->ExternalPropertyDescriptions[PropertyIndex].CPPType
+										: FString();
+								const FString ParentVMCPPType = ExternalVariableDef.GetExtendedCPPType().ToString();
+
+								if (FunctionSideCPPType.IsEmpty() || FunctionSideCPPType == ParentVMCPPType)
+								{
+									FillDescriptionFromExternalDef(ExternalVariableDef);
+									ResolvedExternalIndex = *FoundIdx;
+								}
+								else
+								{
+									UE_LOGF(LogRigVMDeveloper, Error,
+										"External variable '%ls' type changed from '%ls' to '%ls'; function "
+										"compiled against the old type cannot be reused. (Func='%ls')",
+										*MappedName->ToString(),
+										*FunctionSideCPPType,
+										*ParentVMCPPType,
+										*InHeader.LibraryPointer.GetLibraryNodePath());
+									FillPlaceholderDescription();
+								}
+							}
+							else
+							{
+								// Function explicitly named a variable that the parent rig no longer
+								// has. Don't bind to a different variable at the stale index — that
+								// would silently corrupt rig state. Synthesize a placeholder and let
+								// the user fix their data.
+								UE_LOGF(LogRigVMDeveloper, Error,
+									"Function references external variable '%ls' which is not present on "
+									"the parent rig (rig has %d external variables). (Func='%ls')",
+									*MappedName->ToString(),
+									VM->GetExternalVariableDefs().Num(),
+									*InHeader.LibraryPointer.GetLibraryNodePath());
+								FillPlaceholderDescription();
+							}
+						}
+						else
+						{
+							// No name was recorded for this register — likely stale function bytecode
+							// from before ExternalRegisterIndexToVariable was populated. Best-effort
+							// compat: bind to whatever the parent VM has at the same index, matching
+							// the original pre-fix behaviour. If the index is also out of range we
+							// have nothing safe to bind to and synthesize a placeholder.
+							UE_LOGF(LogRigVMDeveloper, Warning,
+								"Function operand references external register %d with no recorded "
+								"variable name; compiled function data is stale. Falling back to the "
+								"parent VM's variable at the same index. (Func='%ls')",
+								PropertyIndex,
+								*InHeader.LibraryPointer.GetLibraryNodePath());
+
+							if (VM->GetExternalVariableDefs().IsValidIndex(PropertyIndex))
+							{
+								FillDescriptionFromExternalDef(VM->GetExternalVariableDefs()[PropertyIndex]);
+							}
+							else
+							{
+								UE_LOGF(LogRigVMDeveloper, Error,
+									"...and the index is out of range in the parent VM (%d external "
+									"variables). (Func='%ls')",
+									VM->GetExternalVariableDefs().Num(),
+									*InHeader.LibraryPointer.GetLibraryNodePath());
+								FillPlaceholderDescription();
+							}
+						}
 					}
 					Description = &CustomDescription;
 
@@ -614,8 +734,28 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 
 				if (MemoryType == ERigVMMemoryType::External)
 				{
-					// for external variables we don't change anything.
-					NewOperandNoOffset = OldOperandNoOffset;
+					if (ResolvedExternalIndex != INDEX_NONE)
+					{
+						// Description was re-resolved by name above — emit the operand with the
+						// current parent-VM index instead of the cached function-side one.
+						NewOperandNoOffset = FRigVMOperand(ERigVMMemoryType::External, ResolvedExternalIndex);
+					}
+					else if (bExternalPlaceholder)
+					{
+						// The External fallback gave up on this operand (variable
+						// renamed/removed/retyped, or out-of-range stale index). Don't emit
+						// bytecode against the original index — at runtime that would either
+						// access out-of-bounds memory or silently bind to the wrong variable.
+						// Emit an Invalid/INDEX_NONE sentinel; the error already logged above
+						// is the real diagnostic.
+						NewOperandNoOffset = FRigVMOperand(ERigVMMemoryType::Invalid, INDEX_NONE);
+					}
+					else
+					{
+						// Legacy compat: no remap needed (function-side and parent-VM indices
+						// coincide) or the no-name-recorded best-effort branch handled it.
+						NewOperandNoOffset = OldOperandNoOffset;
+					}
 				}
 				else
 				{
