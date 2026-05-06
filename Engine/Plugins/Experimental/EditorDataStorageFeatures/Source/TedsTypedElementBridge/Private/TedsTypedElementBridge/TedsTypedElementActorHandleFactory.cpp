@@ -50,7 +50,7 @@ void UTypedElementActorHandleDataStorageFactory::RegisterQueries(UE::Editor::Dat
 	GetAllActorComponentsQuery = DataStorage.RegisterQuery(
 	Select()
 		.ReadOnly<FTypedElementUObjectColumn>()
-	.Where(TColumn<FActorComponentTypeTag>())
+	.From(ActorComponentTableName)
 	.Compile());
 }
 
@@ -89,6 +89,7 @@ void UTypedElementActorHandleDataStorageFactory::RegisterQuery_ActorHandlePopula
 void UTypedElementActorHandleDataStorageFactory::RegisterQuery_ActorComponentHandlePopulate(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	if (!ensureMsgf(ActorComponentHandlePopulateQuery == InvalidQueryHandle, TEXT("Already registered query")))
 	{
@@ -113,7 +114,7 @@ void UTypedElementActorHandleDataStorageFactory::RegisterQuery_ActorComponentHan
 					});
 				}
 			})
-		.Where(TColumn<FActorComponentTypeTag>())
+		.From(ActorComponentTableName)
 		.Compile());
 }
 
