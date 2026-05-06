@@ -5207,8 +5207,8 @@ void UEditorEngine::MoveViewportCamerasToBox(const FBox& BoundingBox, bool bActi
 			// Update all viewports.
 			for (FLevelEditorViewportClient* LinkedViewportClient : GetLevelViewportClients())
 			{
-				// Skip viewports that are locked on an actor, like actor previews, except the current viewport as we want to allow focusing while piloting
-				if (!LinkedViewportClient->IsAnyActorLocked() || LinkedViewportClient == GCurrentLevelEditingViewportClient)
+				// Skip viewports that are locked on an item, like actor previews, except the current viewport as we want to allow focusing while piloting
+				if (!LinkedViewportClient->IsAnyElementLocked() || LinkedViewportClient == GCurrentLevelEditingViewportClient)
 				{
 					LinkedViewportClient->FocusViewportOnBox(BoundingBox);
 				}
@@ -5433,7 +5433,7 @@ void UEditorEngine::RemovePerspectiveViewRotation(bool Roll, bool Pitch, bool Ya
 {
 	for(FLevelEditorViewportClient* ViewportClient : GetLevelViewportClients())
 	{
-		if (ViewportClient->IsPerspective() && !ViewportClient->GetActiveActorLock().IsValid())
+		if (ViewportClient->IsPerspective() && !ViewportClient->IsAnyElementLocked())
 		{
 			FVector RotEuler = ViewportClient->GetViewRotation().Euler();
 
