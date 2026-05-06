@@ -152,19 +152,11 @@ namespace UE::PixelStreaming2
 			}
 			else if constexpr (std::is_same_v<T, EpicRtcDataTrackInterface*>)
 			{
-				FString DataTrackId = ToString(Track->GetId());
-				Participants->ApplyUntil([DataTrackId, &OutPlayerId](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
-					if (Participant->DataTrack)
-					{
-						FString TrackId = ToString(Participant->DataTrack->GetTrackId());
-						if (TrackId == DataTrackId)
-						{
-							OutPlayerId = PlayerId;
-							return true;
-						}
-					}
-					return false;
-				});
+				FString* FoundPlayerId = DataTrackPlayerIdMap.Find(reinterpret_cast<uintptr_t>(Track));
+				if (FoundPlayerId)
+				{
+					OutPlayerId = *FoundPlayerId;
+				}
 			}
 			else
 			{
@@ -209,6 +201,9 @@ namespace UE::PixelStreaming2
 		TMap<FName, FString>														  ConfigOptions;
 		TMap<uintptr_t /* EpicRtcAudioTrackInterface* */, FString /*participant id*/> AudioTrackPlayerIdMap;
 		TMap<uintptr_t /* EpicRtcVideoTrackInterface* */, FString /*participant id*/> VideoTrackPlayerIdMap;
+		// Both the receive Track and the SendTrack on a single FEpicRtcDataTrack wrapper are inserted here
+		// so the signalling-thread callback path can resolve a player without taking the Participants lock.
+		TMap<uintptr_t /* EpicRtcDataTrackInterface* */, FString /*participant id*/>  DataTrackPlayerIdMap;
 
 		TSharedPtr<FStreamerReconnectTimer> ReconnectTimer;
 		TSharedPtr<FSharedTickableTasks>	TickableTasks;

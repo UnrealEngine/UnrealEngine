@@ -793,6 +793,7 @@ namespace UE::PixelStreaming2
 		VideoSourceGroup->RemoveAllVideoSources();
 		AudioTrackPlayerIdMap.Empty();
 		VideoTrackPlayerIdMap.Empty();
+		DataTrackPlayerIdMap.Empty();
 		Participants->Empty();
 		InputControllingId = INVALID_PLAYER_ID;
 	}
@@ -839,6 +840,17 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::CloseDataTrack(const TSharedPtr<FPlayerContext>& Participant, FString PlayerId)
 	{
+		// Drop any raw track pointers still mapped to this player. OnDataTrackState::Stopped removes the
+		// receive-track entry directly, but the SendTrack pointer attached via SetSendTrack does not
+		// always emit its own Stopped event before the wrapper is destroyed.
+		for (auto It = DataTrackPlayerIdMap.CreateIterator(); It; ++It)
+		{
+			if (It.Value() == PlayerId)
+			{
+				It.RemoveCurrent();
+			}
+		}
+
 		if (Participant.IsValid())
 		{
 			Participant->DataTrack = nullptr;
@@ -1823,6 +1835,10 @@ namespace UE::PixelStreaming2
 			{
 				Participant->DataTrack->SetSendTrack(DataTrack);
 			}
+
+			// Map the raw track pointer to the participant. A single wrapper can be backed by both a receive
+			// track and a SendTrack, so OnDataTrackUpdate may fire twice with distinct pointers for the same player.
+			DataTrackPlayerIdMap.Add(reinterpret_cast<uintptr_t>(DataTrack), ParticipantId);
 		}
 	}
 
@@ -2073,6 +2089,7 @@ namespace UE::PixelStreaming2
 		}
 		else if (State == EpicRtcTrackState::Stopped)
 		{
+			DataTrackPlayerIdMap.Remove(reinterpret_cast<uintptr_t>(DataTrack));
 			OnDataTrackClosed(PlayerId);
 		}
 	}
