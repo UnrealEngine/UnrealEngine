@@ -449,7 +449,23 @@ FArchive& operator<<(FArchive& Ar, FVisualLogShapeElement& Element)
 
 	Ar << Element.UniqueId;
 	Ar << Element.Type;
-	Ar << Element.Color;
+
+	if (VLogsVer >= EVisualLoggerVersion::FullColor)
+	{
+		Ar << Element.Color;
+	}
+	else
+	{
+		// Legacy format packed RGBA into 2 bits per channel. Decode with the
+		// historical bit layout so existing recordings keep their (quantized)
+		// colors when replayed.
+		uint8 PackedColor = 0;
+		Ar << PackedColor;
+		FColor Decoded(((PackedColor & 0xc0) << 24) | ((PackedColor & 0x30) << 18) | ((PackedColor & 0x0c) << 12) | ((PackedColor & 0x03) << 6));
+		Decoded.A = (Decoded.A * 255) / 192;
+		Element.Color = Decoded;
+	}
+
 	Ar << Element.Thickness;
 
 	return Ar;

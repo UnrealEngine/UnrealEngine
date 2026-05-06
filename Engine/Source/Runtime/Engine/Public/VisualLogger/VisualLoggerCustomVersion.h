@@ -18,6 +18,7 @@ namespace EVisualLoggerVersion
 		StatusCategoryWithChildren = 3,
 		TransformationForShapes = 4,
 		LargeWorldCoordinatesAndLocationValidityFlag = 5,
+		FullColor = 6,
 		// -----<new versions can be added before this line>-------------------------------------------------
 		// - this needs to be the last line (see note below)
 		VersionPlusOne,

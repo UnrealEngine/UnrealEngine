@@ -180,7 +180,7 @@ struct FVisualLogShapeElement
 	FMatrix TransformationMatrix = FMatrix::Identity;
 	int32 UniqueId = INDEX_NONE;
 	EVisualLoggerShapeElement Type = EVisualLoggerShapeElement::Invalid;
-	uint8 Color = 0xff;
+	FColor Color = FColor::White;
 	union
 	{
 		uint16 Thickness = 0;
@@ -491,7 +491,7 @@ FVisualLogShapeElement::FVisualLogShapeElement(const FString& InDescription, con
 inline
 void FVisualLogShapeElement::SetColor(const FColor& InColor)
 {
-	Color = (uint8)(((InColor.DWColor() >> 30) << 6)	| (((InColor.DWColor() & 0x00ff0000) >> 22) << 4)	| (((InColor.DWColor() & 0x0000ff00) >> 14) << 2)	| ((InColor.DWColor() & 0x000000ff) >> 6));
+	Color = InColor;
 }
 
 inline
@@ -509,9 +509,7 @@ void FVisualLogShapeElement::SetType(EVisualLoggerShapeElement InType)
 inline
 FColor FVisualLogShapeElement::GetFColor() const
 {
-	FColor RetColor(((Color & 0xc0) << 24) | ((Color & 0x30) << 18) | ((Color & 0x0c) << 12) | ((Color & 0x03) << 6));
-	RetColor.A = (RetColor.A * 255) / 192; // convert alpha to 0-255 range
-	return RetColor;
+	return Color;
 }
 
 inline
