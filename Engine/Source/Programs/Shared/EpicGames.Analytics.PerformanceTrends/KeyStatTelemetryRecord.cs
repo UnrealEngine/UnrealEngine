@@ -10,7 +10,7 @@ namespace EpicGames.Analytics
 	/// Telemetry record that describes key stats for performance tests.
 	/// </summary>
 	[AnalyticsTableGen]
-	[Table("ingest.horde.state_performance_key_stats")]
+	[Table("horde.state_performance_key_stats", Schema = "ingest")]
 	public record KeyStatTelemetryRecord : PerformanceTrendTelemetry
 	{
 		/// <summary>

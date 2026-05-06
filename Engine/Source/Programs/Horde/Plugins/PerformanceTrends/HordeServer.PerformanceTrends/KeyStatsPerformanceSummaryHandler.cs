@@ -18,17 +18,32 @@ namespace HordeServer.PerformanceTrends
 	public class KeyStatsPerformanceSummaryHandler : AbstractPerformanceSummaryTrendHandler<KeyStatTelemetryRecord>
 	{
 		/// <summary>
-		///  Constructor.
+		/// Static constructor — registers Dapper column mappings once per type.
 		/// </summary>
 		static KeyStatsPerformanceSummaryHandler()
 		{
 			ColumnHandlers.RegisterDapperColumnMapping<KeyStatTelemetryRecord>();
 		}
 
+		/// <summary>
+		/// Constructor.
+		/// </summary>
+		/// <param name="tableNameFormatter">The table formatter to use.</param>
+		public KeyStatsPerformanceSummaryHandler(ITableNameFormatter tableNameFormatter)
+			: base(tableNameFormatter)
+		{
+		}
+
 		#region -- AbstractPerformanceSummaryTrendHandler API --
 
 		/// <inheritdoc/>
 		public override string PerformanceSummaryType => "KeyStats";
+
+		/// <inheritdoc/>
+		protected override string? SchemaName => EpicGames_Analytics_KeyStatTelemetryRecordGen.SchemaName;
+
+		/// <inheritdoc/>
+		protected override string TableName => EpicGames_Analytics_KeyStatTelemetryRecordGen.TableName;
 
 		/// <inheritdoc/>
 		public override async Task<IEnumerable<PerformanceTrendTelemetry>> ProcessGeneralMetricRequest(OdbcConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken)
@@ -80,7 +95,7 @@ namespace HordeServer.PerformanceTrends
 									{EpicGames_Analytics_KeyStatTelemetryRecordGen.SchemaVersion},
 									COALESCE({EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.StreamId}, {EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.Branch}) AS {EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.ComputedStream},
 									{EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.Branch}
-								FROM {EpicGames_Analytics_KeyStatTelemetryRecordGen.TableName}
+								FROM {GetTableName()}
 								{whereSql}
 								LIMIT {filter.RecordCount}";
 
@@ -100,12 +115,6 @@ namespace HordeServer.PerformanceTrends
 			}
 
 			return results;
-		}
-
-		/// <inheritdoc/>
-		protected override string GetTableName()
-		{
-			return EpicGames_Analytics_KeyStatTelemetryRecordGen.TableName;
 		}
 
 		/// <inheritdoc/>

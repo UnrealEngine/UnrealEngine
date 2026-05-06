@@ -70,6 +70,17 @@ namespace HordeServer.PerformanceTrends
 	/// </summary>
 	public abstract class AbstractPerformanceSummaryTrendHandler<TTelemetry> : IPerformanceSummaryTrendHandler where TTelemetry : PerformanceTrendTelemetry
 	{
+		readonly ITableNameFormatter _tableNameFormatter;
+
+		/// <summary>
+		/// Constructor.
+		/// </summary>
+		/// <param name="tableNameFormatter">The table formatter to use.</param>
+		protected AbstractPerformanceSummaryTrendHandler(ITableNameFormatter tableNameFormatter)
+		{
+			_tableNameFormatter = tableNameFormatter;
+		}
+
 		/// <inheritdoc/>
 		public abstract string PerformanceSummaryType { get; }
 
@@ -214,11 +225,24 @@ namespace HordeServer.PerformanceTrends
 		}
 
 		/// <summary>
-		/// Gets the table name of the handler.
+		/// The schema/database the underlying table lives in (e.g. <c>ingest</c>), or null to use the backend's default database.
 		/// </summary>
-		/// <returns>The string representation of the table.</returns>
-		/// <remarks>This protects from user defined table inputs in sql statements.</remarks>
-		protected abstract string GetTableName();
+		protected abstract string? SchemaName { get; }
+
+		/// <summary>
+		/// The unqualified table name (may itself contain dots, e.g. <c>horde.state_job_summary</c>).
+		/// </summary>
+#pragma warning disable CA1721 // Property names should not match get methods
+		protected abstract string TableName { get; }
+#pragma warning restore CA1721 // Property names should not match get methods
+
+		/// <summary>
+		/// Returns the fully qualified, backend-formatted identifier suitable for inclusion in a SQL <c>FROM</c> clause.
+		/// </summary>
+		protected string GetTableName()
+		{
+			return _tableNameFormatter.FormatTableName(SchemaName, TableName);
+		}
 
 		/// <summary>
 		/// Parses the concrete type from the reader, and returns the abstract telemetry type.

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using HordeServer.Analytics;
 using HordeServer.PerformanceTrends;
 
 namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
@@ -11,7 +12,7 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 		public void PerformanceSummaryType_ReturnsKeyStats()
 		{
 			// Arrange
-			KeyStatsPerformanceSummaryHandler handler = new KeyStatsPerformanceSummaryHandler();
+			KeyStatsPerformanceSummaryHandler handler = new KeyStatsPerformanceSummaryHandler(new StandardTableNameFormatter());
 
 			// Act
 			string summaryType = handler.PerformanceSummaryType;
