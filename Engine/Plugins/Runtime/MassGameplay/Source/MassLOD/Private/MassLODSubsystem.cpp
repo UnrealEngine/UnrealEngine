@@ -531,6 +531,14 @@ void UMassLODSubsystem::AddActorViewer(AActor& ActorViewer)
 #if WITH_EDITOR
 void UMassLODSubsystem::AddEditorViewer(const int32 HashValue, const int32 ClientIndex)
 {
+	using ClientIndexType = decltype(FViewerInfo::EditorViewportClientIndex);
+	if (!ensureMsgf(ClientIndex >= std::numeric_limits<ClientIndexType>::min() && ClientIndex <= std::numeric_limits<ClientIndexType>::max()
+		, TEXT("Editor viewport client index %d does not fit in storage type (range %d..%d); skipping LOD viewer registration.")
+		, ClientIndex, int32(std::numeric_limits<ClientIndexType>::min()), int32(std::numeric_limits<ClientIndexType>::max())))
+	{
+		return;
+	}
+
 	FMassViewerHandle& ViewerHandle = ViewerMap.FindOrAdd(HashValue, FMassViewerHandle());
 	// only add new viewer if it hasn't been added yet
 	if (ViewerHandle.IsValid() == false)
@@ -539,8 +547,6 @@ void UMassLODSubsystem::AddEditorViewer(const int32 HashValue, const int32 Clien
 		const int NewIdx = bAddNew ? Viewers.Num() : ViewerFreeIndices.Pop();
 		FViewerInfo& NewViewerInfo = bAddNew ? Viewers.AddDefaulted_GetRef() : Viewers[NewIdx];
 
-		using ClientIndexType = decltype(NewViewerInfo.EditorViewportClientIndex);
-		check(ClientIndex >= std::numeric_limits<ClientIndexType>::min() && ClientIndex <= std::numeric_limits<ClientIndexType>::max());
 		NewViewerInfo.EditorViewportClientIndex = static_cast<ClientIndexType>(ClientIndex);
 		NewViewerInfo.Handle.Index = NewIdx;
 		NewViewerInfo.Handle.SerialNumber = GetNextViewerSerialNumber();
