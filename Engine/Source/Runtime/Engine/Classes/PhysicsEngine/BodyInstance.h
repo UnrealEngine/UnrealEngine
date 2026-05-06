@@ -1003,7 +1003,8 @@ public:
 	ENGINE_API void AddForceAtPosition(const FVector& Force, const FVector& Position, bool bAllowSubstepping = true, bool bIsLocalForce = false, const FAsyncPhysicsTimestamp TimeStamp = FAsyncPhysicsTimestamp(), APlayerController* PlayerController = nullptr);
 	/** Clear accumulated forces on this body */
 	ENGINE_API void ClearForces(bool bAllowSubstepping = true);
-
+	/** If true, this body will treat bodies that do not have the flag set as having infinite mass */
+	ENGINE_API bool GetOneWayInteraction() const;
 	/** If set to true, this body will treat bodies that do not have the flag set as having infinite mass */
 	ENGINE_API void SetOneWayInteraction(bool InOneWayInteraction = true);
 

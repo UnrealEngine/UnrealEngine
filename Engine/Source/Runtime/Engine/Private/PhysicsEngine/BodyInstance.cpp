@@ -3804,6 +3804,11 @@ void FBodyInstance::ClearForces(bool bAllowSubstepping)
 	});
 }
 
+bool FBodyInstance::GetOneWayInteraction() const 
+{ 
+	return bOneWayInteraction; 
+}
+
 void FBodyInstance::SetOneWayInteraction(bool bInOneWayInteraction)
 {
 	if (bOneWayInteraction != bInOneWayInteraction)
