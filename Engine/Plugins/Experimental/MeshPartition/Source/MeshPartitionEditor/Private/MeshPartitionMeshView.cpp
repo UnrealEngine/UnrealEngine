@@ -576,7 +576,8 @@ void FMeshView::Writeback()
 
 			for (const FName& WeightLayerName : WeightLayerNames)
 			{
-				if (ensure(SubmeshWeightLayers.Contains(WeightLayerName)))
+				// A cached submesh may not have weight layers that were added by modifiers loaded after caching occurred.
+				if (SubmeshWeightLayers.Contains(WeightLayerName))
 				{
 					float WeightLayerValue = 0.;
 					SubmeshWeightLayers[WeightLayerName]->GetValue(SubmeshVertexIndex, &WeightLayerValue);
