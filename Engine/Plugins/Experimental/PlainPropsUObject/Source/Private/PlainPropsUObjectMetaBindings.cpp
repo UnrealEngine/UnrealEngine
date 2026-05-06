@@ -1005,6 +1005,10 @@ private:
 
 void BindStructMeta(FBindId Id, const UStruct* Struct)
 {
+	if (GUE.Customs.FindStruct(Id))
+	{
+		return;
+	}
 	if (!IsNativeOrTransientStruct(Struct))
 	{
 		FPropertyBinderMeta Binder(Id);
