@@ -555,10 +555,23 @@ public:
 		Append		= 1 << 1,
 	};
 
-	/** Attempt to open a file for writing. If successful will return a non-nullptr pointer. Close the file by deleting the handle. **/
-	virtual IFileHandle* OpenWrite(const TCHAR* Filename, bool bAppend = false, bool bAllowRead = false) = 0;
+	/** 
+	 * Attempt to open a file for writing.
+	 * NOTE: Physical IPlatformFile Implementations should override exactly one overload of OpenWrite, preferrably the version with flags.
+	 * This overload will be removed in a future revision.
+	 * This default implementation calls the Flags overload.
+	 * 
+	 * @param Filename		The file to be opened
+	 * @param bAppend		Append to file.
+	 * @param bAllowRead	Allow the returned handle to be read from. On certain platforms allow other handles/processes to read from this file as well.
+	 * 
+	 * @return	If successful will return a non-nullptr pointer. Close the file by deleting the handle. 
+	 **/
+	CORE_API virtual IFileHandle* OpenWrite(const TCHAR* Filename, bool bAppend = false, bool bAllowRead = false);
 	/**
-	 * Open a file handle for writing. 
+	 * Open a file handle for writing.
+	 * NOTE: Physical IPlatformFile Implementations should override exactly one overload of OpenWrite, preferrably this one.
+	 * This default implementation calls the Bools overload.
 	 * 
 	 * @param Filename	The file to be opened
 	 * @param Flags		Allows specialization of the open operation, @see EOpenWriteFlags
