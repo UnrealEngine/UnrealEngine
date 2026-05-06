@@ -7,11 +7,13 @@
 #include "MediaFrameworkWorldSettingsAssetUserData.h"
 #include "MediaPlayer.h"
 #include "MediaTexture.h"
+#include "MediaTextureTracker.h"
 #include "ShowFlagMenuCommands.h"
 #include "SMaskedMediaImage.h"
 #include "CaptureTab/SMediaFrameworkCapture.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Profile/MediaProfilePlaybackManager.h"
+#include "Providers/ViewportTileVisibilityProvider.h"
 #include "Slate/SceneViewport.h"
 #include "UI/MediaFrameworkUtilitiesEditorStyle.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
@@ -59,6 +61,14 @@ void SMediaProfileMediaSourceDisplay::Construct(const FArguments& InArgs, const 
 
 void SMediaProfileMediaSourceDisplay::ConfigureMediaImage()
 {
+	// Tear down any prior registration before we potentially switch to a different source slot.
+	// Idempotent on first call (nothing registered).
+	TeardownTileVisibilityProvider();
+
+	// Forget the previous masked-image widget; it will be rebuilt below if we set up content.
+	// Without this we'd read stale geometry from a widget no longer in the tree.
+	MediaImage.Reset();
+
 	UMediaSource* MediaSource = GetMediaItem();
 	if (!MediaSource)
 	{
@@ -80,9 +90,17 @@ void SMediaProfileMediaSourceDisplay::ConfigureMediaImage()
 		MediaImageContainer->SetContent(SNullWidget::NullWidget);
 		return;
 	}
-	
+
+	UMediaProfilePlaybackManager* PlaybackManager = MediaProfile->GetPlaybackManager();
+
+	// Setup the tile visibility provider before opening the media source so that first video frame has correct tile selection. 
+	if (UMediaTexture* PreOpenTexture = PlaybackManager->GetSourceMediaTextureFromIndex(MediaItemIndex))
+	{
+		SetupTileVisibilityProvider(PreOpenTexture);
+	}
+
 	// Open the media source, registering the media profile editor as a consumer
-	UMediaTexture* MediaTexture = MediaProfile->GetPlaybackManager()->OpenSourceFromIndex(MediaItemIndex, MediaProfileEditor.Pin().Get());
+	UMediaTexture* MediaTexture = PlaybackManager->OpenSourceFromIndex(MediaItemIndex, MediaProfileEditor.Pin().Get());
 
 	if (!MediaTexture)
 	{
@@ -104,7 +122,7 @@ void SMediaProfileMediaSourceDisplay::ConfigureMediaImage()
 		.MinAspectRatio(this, &SMediaProfileMediaSourceDisplay::GetSourceAspectRatio)
 		.MaxAspectRatio(this, &SMediaProfileMediaSourceDisplay::GetSourceAspectRatio)
 		[
-			SNew(SMaskedMediaImage, MediaTexture)
+			SAssignNew(MediaImage, SMaskedMediaImage, MediaTexture)
 			.IsAlphaPremultiplied(false)
 			.ChannelMask(this, &SMediaProfileMediaSourceDisplay::GetChannelMask)
 			.InvertAlphaChannel(this, &SMediaProfileMediaSourceDisplay::GetInvertAlphaChannelMask)
@@ -216,6 +234,72 @@ FText SMediaProfileMediaSourceDisplay::GetFramerateText() const
 	}
 	
 	return FText::Format(LOCTEXT("MediaSourceFramerateFormat", "{0} fps"), MediaPlayer->GetVideoTrackFrameRate(INDEX_NONE, INDEX_NONE));
+}
+
+SMediaProfileMediaSourceDisplay::~SMediaProfileMediaSourceDisplay()
+{
+	TeardownTileVisibilityProvider();
+}
+
+void SMediaProfileMediaSourceDisplay::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SMediaProfileMediaItemDisplayBase::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if (TileVisibilityProvider.IsValid())
+	{
+		// Use the masked-image leaf's tick-space geometry: it reflects the aspect-ratio-constrained
+		// rendered area and tracks resizes on the same Tick. Fall back to the parent's allotted
+		// geometry on the first Tick before the child tree has been arranged.
+		FVector2D AbsSize = FVector2D(AllottedGeometry.GetAbsoluteSize());
+		if (MediaImage.IsValid())
+		{
+			const FVector2D ChildSize = FVector2D(MediaImage->GetTickSpaceGeometry().GetAbsoluteSize());
+			if (ChildSize.X > 0.0 && ChildSize.Y > 0.0)
+			{
+				AbsSize = ChildSize;
+			}
+		}
+		TileVisibilityProvider->SetDisplaySizePx(FIntPoint(
+			FMath::CeilToInt32(AbsSize.X),
+			FMath::CeilToInt32(AbsSize.Y)));
+	}
+}
+
+void SMediaProfileMediaSourceDisplay::SetupTileVisibilityProvider(UMediaTexture* InMediaTexture)
+{
+	if (!InMediaTexture)
+	{
+		return;
+	}
+
+	if (!TileVisibilityProvider.IsValid())
+	{
+		TileVisibilityProvider = MakeShared<UE::MediaPlayerEditor::FViewportTileVisibilityProvider, ESPMode::ThreadSafe>();
+	}
+
+	if (!TextureTrackerObject.IsValid())
+	{
+		TextureTrackerObject = MakeShared<FMediaTextureTrackerObject, ESPMode::ThreadSafe>();
+	}
+	TextureTrackerObject->TileVisibilityProvider = TileVisibilityProvider;
+
+	RegisteredMediaTexture = InMediaTexture;
+	FMediaTextureTracker::Get().RegisterTexture(TextureTrackerObject, InMediaTexture);
+}
+
+void SMediaProfileMediaSourceDisplay::TeardownTileVisibilityProvider()
+{
+	if (TextureTrackerObject.IsValid())
+	{
+		if (UMediaTexture* Texture = RegisteredMediaTexture.Get())
+		{
+			FMediaTextureTracker::Get().UnregisterTexture(TextureTrackerObject, Texture);
+		}
+		TextureTrackerObject->TileVisibilityProvider.Reset();
+		TextureTrackerObject.Reset();
+	}
+	RegisteredMediaTexture.Reset();
+	TileVisibilityProvider.Reset();
 }
 
 /** Base widget for rendering the output of a media capture */

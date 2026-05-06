@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
@@ -13,6 +14,13 @@ class UMediaSoundComponent;
 class UMediaTexture;
 
 enum class EMediaEvent;
+
+struct FMediaTextureTrackerObject;
+
+namespace UE::MediaPlayerEditor
+{
+	class FViewportTileVisibilityProvider;
+}
 
 
 /**
@@ -88,4 +96,14 @@ private:
 
 	/** The image widget displaying the media. */
 	TSharedPtr<SMediaImage> MediaImage;
+
+	/**
+	 * Tile-visibility provider that tells tiled-media readers (e.g. ImgMedia EXR sequences)
+	 * to load only the tiles needed for this widget's on-screen pixel area. Owned here, held
+	 * weakly by the per-loader resolver. Reset in the destructor before unregistering.
+	 */
+	TSharedPtr<UE::MediaPlayerEditor::FViewportTileVisibilityProvider, ESPMode::ThreadSafe> TileVisibilityProvider;
+
+	/** FMediaTextureTracker bookkeeping for our provider. Registered against MediaTexture. */
+	TSharedPtr<FMediaTextureTrackerObject, ESPMode::ThreadSafe> TextureTrackerObject;
 };
