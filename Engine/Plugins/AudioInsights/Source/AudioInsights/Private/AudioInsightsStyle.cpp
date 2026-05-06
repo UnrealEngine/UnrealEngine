@@ -100,10 +100,6 @@ namespace UE::Audio::Insights
 			{ 
 				return TextFunction();
 			})
-			.ColorAndOpacity_Lambda([ColorFunction]()
-			{
-				return ColorFunction();
-			})
 		];
 
 		return SNew(SBox)
