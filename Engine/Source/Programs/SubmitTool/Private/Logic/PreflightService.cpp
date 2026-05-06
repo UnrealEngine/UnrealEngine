@@ -530,6 +530,7 @@ void FPreflightService::StartPreflight(const FString& InTemplateId)
 		{
 			TelemetryService->CustomEvent(TEXT("SubmitTool.PreflightLaunched"), MakeAnalyticsEventAttributeArray(
 				TEXT("PreflightURL"), StartPreflightUrl,
+				TEXT("Template"), FString::Format(TEXT("{Template}"), FormatMap),
 				TEXT("Stream"), StreamName
 			));
 		}
