@@ -8,10 +8,12 @@
 
 namespace UE::UAF
 {
-	FUAFTimedTransition::FUAFTimedTransition(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption)
+	FUAFTimedTransition::FUAFTimedTransition(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption, 
+													EUAFTimedTransitionPhaseSync InPhaseSync)
 		: FUAFAnimNode(Context)
 		, Duration(InDuration)
 		, BlendOption(InBlendOption)
+		, PhaseSync(InPhaseSync)
 		, TimeRemaining(InDuration)
 	{
 		checkf(InSource || InTarget, TEXT("Must have a source and/or target to generate a transition"));
@@ -23,6 +25,29 @@ namespace UE::UAF
 		{
 			AddChild(InSource);
 			AddChild(InTarget);
+			
+						
+			if (PhaseSync != EUAFTimedTransitionPhaseSync::None)
+			{
+				if (IUAFAnimNodeTimeline* SourceTimeline = InSource->FindInterface<IUAFAnimNodeTimeline>())
+				{
+					FUAFAnimNodeTimelineState SourceTimelineState;
+					SourceTimeline->GetTimelineState(SourceTimelineState);
+					
+					if (IUAFAnimNodeTimeline* TargetTimeline = InTarget->FindInterface<IUAFAnimNodeTimeline>())
+					{
+						// ensure the target animation starts phase synced with the source
+						FUAFAnimNodeTimelineInitParams InitParams = { EUAFAnimNodeTimelineInitType::Phase, SourceTimelineState.CurrentPhase };
+						TargetTimeline->SetTimelineInitParams(InitParams);
+					}
+
+					if (PhaseSync == EUAFTimedTransitionPhaseSync::Continuous)
+					{
+						// we only implement IUAFAnimNodeTimeline in continuous mode, so no need to copy state otherwise
+						TimelineState = SourceTimelineState;
+					}
+				}
+			}
 
 			InSource->SetIsBlendingOut(true);
 		}
@@ -120,6 +145,18 @@ namespace UE::UAF
 
 				const float SourceWeight = TimeRemaining / Duration;
 				const float TargetWeight = 1.0f - SourceWeight;
+				
+				if (PhaseSync == EUAFTimedTransitionPhaseSync::Continuous && TargetWeight < 1.0f)
+				{
+					float TargetPhase;
+					if (!GraphContext.GetTargetPhase(TargetPhase)) //  if TargetPhase is already set, a parent node is driving sync, and we don't have to
+					{
+						ComputePhaseVelocity(GraphContext.GetDeltaTime());						
+						TimelineState.CurrentPhase += TimelineState.PhaseVelocity * GraphContext.GetDeltaTime();
+						GraphContext.SetTargetPhase(TimelineState.CurrentPhase);
+						bPushedTargetPhase = true;
+					}
+				}
 
 				UAF_TRACE_ANIMNODE_VALUE(GraphContext, this, "TransitionTargetWeight", TargetWeight);
 			}
@@ -153,12 +190,109 @@ namespace UE::UAF
 		{
 			return static_cast<IUAFTransitionContainerNode*>(this);
 		}
+		
+		if (PhaseSync == EUAFTimedTransitionPhaseSync::Continuous && Id == IUAFAnimNodeTimeline::InterfaceId)
+		{
+			// only implement the timeline interface in continuous sync mode... otherwise, pass through to Target Node
+			return static_cast<IUAFAnimNodeTimeline*>(this);
+		}
 
 		VisitorStack.Add(GetChildAt(TargetChildIndex));
 
 		return nullptr;
 	}
 	
+	void FUAFTimedTransition::PostUpdate(FUAFAnimGraphUpdateContext& Context)
+	{
+		if (bPushedTargetPhase)
+		{
+			// we were driving syncronization, clear the target phase
+			Context.ClearTargetPhase();
+			bPushedTargetPhase = false;
+		}
+		
+		// bubble up timeline state (this is possible to move into the Blending Op, but adds some complexity)
+		if (PhaseSync == EUAFTimedTransitionPhaseSync::Continuous)
+		{
+			// in Phase Synced mode, blend the timeline states from child nodes
+			// outside of Phase Synced mode we don't implement the timeline interface so we don't need to do anything
+			
+			IUAFAnimNodeTimeline* TimelineA;
+			IUAFAnimNodeTimeline* TimelineB;
+			GetChildTimelines(TimelineA, TimelineB);
+		
+			if (TimelineA && TimelineB)
+			{
+				// we have two active children, blend up phase data from our children
+				FUAFAnimNodeTimelineState TimelineStateA;
+				TimelineA->GetTimelineState(TimelineStateA);
+			
+				FUAFAnimNodeTimelineState TimelineStateB;
+				TimelineB->GetTimelineState(TimelineStateB);
+			
+				float AlphaValue = TimeRemaining / Duration; // todo: make this an overridable virtual function so it can be a proper curve
+				FUAFAnimNodeTimelineState::Combine(TimelineStateA, TimelineStateB, AlphaValue, TimelineState);			
+			}
+			else if (TimelineA)
+			{
+				TimelineA->GetTimelineState(TimelineState);
+			}
+			else if (TimelineB)
+			{
+				TimelineB->GetTimelineState(TimelineState);
+			}
+		}
+	}
+	
+	void FUAFTimedTransition::GetChildTimelines(IUAFAnimNodeTimeline*& TimelineA, IUAFAnimNodeTimeline*& TimelineB)
+	{
+		const FUAFAnimNodePtr& ChildA = GetChildAt(SourceChildIndex);
+		const FUAFAnimNodePtr& ChildB = GetChildAt(TargetChildIndex);
+		TimelineA = nullptr;
+		TimelineB = nullptr;
+		
+		if (ChildA.IsValid())
+		{
+			TimelineA = ChildA->FindInterface<IUAFAnimNodeTimeline>();
+		}
+		if (ChildB.IsValid())
+		{
+			TimelineB = ChildB->FindInterface<IUAFAnimNodeTimeline>();
+		}	
+	}
+	
+	float FUAFTimedTransition::ComputePhaseVelocity(float DeltaTime)
+	{
+		IUAFAnimNodeTimeline* TimelineA;
+		IUAFAnimNodeTimeline* TimelineB;
+		GetChildTimelines(TimelineA, TimelineB);
+		
+		if (TimelineA && TimelineB)
+		{
+			// we have two active children, blend up phase data from our children
+			float PhaseVelocityA = TimelineA->ComputePhaseVelocity(DeltaTime);
+			float PhaseVelocityB = TimelineB->ComputePhaseVelocity(DeltaTime);
+			float AlphaValue = TimeRemaining / Duration; // todo: make this an overridable virtual function so it can be a proper curve
+			TimelineState.PhaseVelocity = FMath::Lerp(PhaseVelocityA, PhaseVelocityB, AlphaValue);
+		}
+		else if (TimelineA)
+		{
+			TimelineState.PhaseVelocity = TimelineA->ComputePhaseVelocity(DeltaTime);
+		}
+		else if (TimelineB)
+		{
+			TimelineState.PhaseVelocity = TimelineB->ComputePhaseVelocity(DeltaTime);
+		}	
+		
+		return TimelineState.PhaseVelocity;
+	}
+
+	void FUAFTimedTransition::GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const
+	{
+		OutTimelineState = TimelineState;
+	}
+
+
 #if UAF_TRACE_ENABLED
 	FString FUAFTimedTransition::GetDebugName() const
 	{

@@ -7,18 +7,34 @@
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/IUAFTransitionNode.h"
 #include "UAF/AnimNodeCore/IUAFTransitionContainerNode.h"
+#include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
+
+#include "UAFTimedTransition.generated.h"
 
 #define UE_API UAFANIMNODE_API
 
 namespace UE::UAF
 {
+	UENUM()
+	// Phase Synchronization mode for transitions
+	enum class EUAFTimedTransitionPhaseSync : uint8
+	{
+		// No Synchronization
+		None,
+		// Target animation will start in sync with source animation, then animations will be kept in sync through the transition
+		Continuous,
+		// Target animation will start in sync with source animation, then source and target will update independently during the transition 
+		OnStart
+	};
+	
 	/**
 	 * FUAFTimedTransition
 	 */
-	class FUAFTimedTransition : public FUAFAnimNode, public IUAFTransitionNode, public IUAFTransitionContainerNode 
+	class FUAFTimedTransition : public FUAFAnimNode, public IUAFTransitionNode, public IUAFTransitionContainerNode, public IUAFAnimNodeTimeline 
 	{
 	public:
-		UE_API FUAFTimedTransition(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption);
+		UE_API FUAFTimedTransition(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption,
+									EUAFTimedTransitionPhaseSync InPhaseSync = EUAFTimedTransitionPhaseSync::None);
 
 		// ITransitionInstance impl
 		virtual const FUAFAnimNodePtr& GetSource() const override;
@@ -29,11 +45,21 @@ namespace UE::UAF
 
 		// ITransitionContainer impl
 		UE_API virtual void NotifyTransitionComplete(const IUAFTransitionNode& TransitionNode) override;
-
+		
+		//IUAFAnimNodeTimeline implementation
+				
+		// Update current state
+		UE_API virtual float ComputePhaseVelocity(float DeltaTime) override;
+		
+		// Get current state
+		UE_API virtual void GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const override;
+		
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+		void GetChildTimelines(IUAFAnimNodeTimeline*& TimelineA, IUAFAnimNodeTimeline*& TimelineB);
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
-		
+
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
 		UE_API virtual UStruct* GetDebugStruct() const override;
@@ -45,9 +71,12 @@ namespace UE::UAF
 
 		float Duration = 0.1f;
 		EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;
+		EUAFTimedTransitionPhaseSync PhaseSync = EUAFTimedTransitionPhaseSync::None;
+		FUAFAnimNodeTimelineState TimelineState;
 
 		float TimeRemaining = 0.0f;
 		bool bNestedTransitionComplete = false;
+		bool bPushedTargetPhase = false;
 	};
 	
 	//////////////////////////////////////////////////////////////////////////

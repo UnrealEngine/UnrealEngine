@@ -32,6 +32,9 @@ namespace UE::UAF
 
 		UPROPERTY(EditAnywhere, Category = Blending)
 		EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;
+		
+		UPROPERTY(EditAnywhere, Category = Blending)
+		EUAFTimedTransitionPhaseSync PhaseSync = EUAFTimedTransitionPhaseSync::None;
 
 		// FUAFTransitionNodeData impl
 		virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr Source, FUAFAnimNodePtr Target) const override;
@@ -45,7 +48,8 @@ namespace UE::UAF
 	class FUAFSimpleTransition : public FUAFTimedTransition
 	{
 	public:
-		UE_API FUAFSimpleTransition(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption);
+		UE_API FUAFSimpleTransition(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption,
+			EUAFTimedTransitionPhaseSync PhaseSync = EUAFTimedTransitionPhaseSync::None);
 
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;

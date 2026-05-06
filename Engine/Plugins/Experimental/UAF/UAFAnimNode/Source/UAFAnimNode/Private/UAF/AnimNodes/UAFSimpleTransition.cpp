@@ -16,11 +16,11 @@ namespace UE::UAF
 			return Target;
 		}
 
-		return MakeAnimNode<FUAFSimpleTransition>(Context, Source, Target, Duration, BlendOption);
+		return MakeAnimNode<FUAFSimpleTransition>(Context, Source, Target, Duration, BlendOption, PhaseSync);
 	}
 
-	FUAFSimpleTransition::FUAFSimpleTransition(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption)
-		: FUAFTimedTransition(Context, InSource, InTarget, InDuration, InBlendOption)
+	FUAFSimpleTransition::FUAFSimpleTransition(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption, EUAFTimedTransitionPhaseSync PhaseSync)
+		: FUAFTimedTransition(Context, InSource, InTarget, InDuration, InBlendOption, PhaseSync)
 	{
 		InitializeAs<FUAFSimpleTransition>(Context);
 
