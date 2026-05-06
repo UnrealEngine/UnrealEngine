@@ -81,18 +81,36 @@ namespace AudioWidgetsCore
 			OnReorderItems.ExecuteIfBound(ItemDroppedOnto, bInsertAfter, DragDropItem);
 		}
 
+		void HandleItemDrop(const ItemType& InItemDroppedOnto, bool bInInsertAfter, const ItemType& InDragDropItem, TSharedPtr<SDragReorderableTileView> InDragSourceTileView)
+		{
+			if (InDragSourceTileView.IsValid() && InDragSourceTileView.Get() != this && Base::GetItems().Find(InDragDropItem) != INDEX_NONE)
+			{
+				return;
+			}
+
+			if (InItemDroppedOnto != InDragDropItem)
+			{
+				Base::ClearSelection();
+				ReorderItems(InItemDroppedOnto, bInInsertAfter, InDragDropItem);
+			}
+
+			if (InDragSourceTileView.IsValid() && InDragSourceTileView.Get() != this)
+			{
+				InDragSourceTileView->SetShowItem(InDragDropItem, false);
+				SetShowItem(InDragDropItem, true);
+			}
+		}
+
 		// Begin SWidget overrides.
 		virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override
 		{
 			if (TSharedPtr<DragDropOperationT> DragDropOp = DragDropEvent.GetOperationAs<DragDropOperationT>())
 			{
-				// Respond to drag drop only if we have no items, otherwise the tile will handle it:
-				if (Base::GetItems().IsEmpty())
-				{
-					bPaintDropIndicator = true;
-					return FReply::Handled();
-				}
+				bPaintDropIndicator = Base::GetItems().IsEmpty();
+
+				return FReply::Handled();
 			}
+
 			return FReply::Unhandled();
 		}
 
@@ -107,20 +125,32 @@ namespace AudioWidgetsCore
 
 			if (TSharedPtr<DragDropOperationT> DragDropOp = DragDropEvent.GetOperationAs<DragDropOperationT>())
 			{
-				// Respond to drag drop only if we have no items, otherwise the tile will handle it:
+				TSharedPtr<SDragReorderableTileView> DragSourceTileView = DragDropOp->GetSourceTileView();
+				if (!DragSourceTileView.IsValid())
+				{
+					return FReply::Unhandled();
+				}
+
+				const ItemType& DragDropItem = DragDropOp->GetItem();
+
 				if (Base::GetItems().IsEmpty())
 				{
-					if (TSharedPtr<SDragReorderableTileView> DragSourceTileView = DragDropOp->GetSourceTileView())
-					{
-						const auto& DragDropItem = DragDropOp->GetItem();
+					// Move into empty tile view:
+					DragSourceTileView->SetShowItem(DragDropItem, false);
+					SetShowItem(DragDropItem, true);
 
-						// Move between tile views:
-						DragSourceTileView->SetShowItem(DragDropItem, false);
-						SetShowItem(DragDropItem, true);
-
-						return FReply::Handled();
-					}
+					return FReply::Handled();
 				}
+
+				// Non-empty: drop at the nearest boundary based on cursor position
+				const TConstArrayView<ItemType> Items = Base::GetItems();
+				const FVector2f LocalPos = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
+				const FVector2f Size     = MyGeometry.GetLocalSize();
+				const bool bDropAtEnd    = (LocalPos.X >= Size.X * 0.5f);
+
+				HandleItemDrop(bDropAtEnd ? Items.Last() : Items[0], bDropAtEnd, DragDropItem, DragSourceTileView);
+
+				return FReply::Handled();
 			}
 			return FReply::Unhandled();
 		}
@@ -266,21 +296,8 @@ namespace AudioWidgetsCore
 				{
 					if (const ItemType* ItemPtr = Base::GetItemForThis(OwnerTileView.ToSharedRef()))
 					{
-						const auto& DragDropItem = DragDropOp->GetItem();
-
-						// Place the dropped item as implied by ItemHoverZone:
 						const bool bInsertAfter = (ItemHoverZone == EItemDropZone::BelowItem);
-						OwnerTileView->ClearSelection();
-						OwnerTileView->ReorderItems(*ItemPtr, bInsertAfter, DragDropItem);
-
-						TSharedPtr<STileViewType> DragSourceTileView = DragDropOp->GetSourceTileView();
-						if (DragSourceTileView.IsValid() && DragSourceTileView != OwnerTileView)
-						{
-							// Item was dragged from other tile view, move it between tile views:
-							DragSourceTileView->SetShowItem(DragDropItem, false);
-							OwnerTileView->SetShowItem(DragDropItem, true);
-						}
-
+						OwnerTileView->HandleItemDrop(*ItemPtr, bInsertAfter, DragDropOp->GetItem(), DragDropOp->GetSourceTileView());
 						return FReply::Handled();
 					}
 				}
