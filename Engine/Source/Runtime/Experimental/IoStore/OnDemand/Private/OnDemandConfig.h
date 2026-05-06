@@ -3,40 +3,29 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/AnsiString.h"
 #include "Containers/StringView.h"
 #include "IO/IoStatus.h"
+#include "UObject/NameTypes.h"
 
 namespace UE::IoStore
 {
 
 struct FIasCacheConfig;
 struct FOnDemandInstallCacheConfig;
+struct FOnDemandMountArgs;
+
+struct FOnDemandHostGroupConfig
+{
+	FName				HostGroupName;
+	TArray<FAnsiString> Urls;
+};
 
 struct FOnDemandIoStoreConfig
 {
-	TArray<FString> ServiceUrls;
-	FString			TocPath;
-	FString			TocFilePath;
-
-	bool IsValid() const
-	{
-		return !TocPath.IsEmpty() || !TocFilePath.IsEmpty();
-	}
-
-	bool RequiresTls() const
-	{
-		auto IsHttps = [](FStringView Url) -> bool { return Url.StartsWith(TEXTVIEW("https"), ESearchCase::IgnoreCase); };
-
-		for (const FString& Url : ServiceUrls)
-		{
-			if (IsHttps(Url))
-			{
-				return true;
-			}
-		}
-
-		return false;
-	}
+	TArray<FOnDemandHostGroupConfig>	HostConfigs;
+	TArray<FOnDemandMountArgs>			StartupMountArgs;
+	bool								bUsePerContainerTocs = false;
 };
 
 namespace Config

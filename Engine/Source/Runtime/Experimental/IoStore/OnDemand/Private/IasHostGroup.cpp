@@ -323,6 +323,14 @@ void FIASHostGroup::SetPrimaryHost(int32 Index) const
 	Impl->HostGroup.SetPrimaryHost(Index);
 }
 
+void FIASHostGroup::TrySetTestPath(FAnsiStringView TestPath)
+{
+	if (Impl->TestPath.IsEmpty())
+	{
+		Impl->TestPath = TestPath;
+	}
+}
+
 FAnsiStringView FIASHostGroup::GetPrimaryHostUrl() const
 {
 	return Impl->HostGroup.PrimaryHost();
@@ -385,6 +393,21 @@ FIASHostGroup FHostGroupManager::Find(FName Name)
 	else
 	{
 		return FIASHostGroup();
+	}
+}
+
+void FHostGroupManager::TrySetTestPath(FName Name, FAnsiStringView TestPath)
+{
+	UE::TWriteScopeLock _(Mutex);
+
+	FIASHostGroup* Found = HostGroups.FindByPredicate([Name](const FIASHostGroup& Hg)
+	{
+		return Hg.GetName() == Name;
+	});
+
+	if (Found != nullptr)
+	{
+		Found->TrySetTestPath(TestPath);
 	}
 }
 
