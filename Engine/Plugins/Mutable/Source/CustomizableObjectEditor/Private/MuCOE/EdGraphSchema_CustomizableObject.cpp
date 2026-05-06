@@ -1796,7 +1796,7 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName&
 	}
 	else if (PinCategory == PC_SkeletalMesh_PassthroughParameter)
 	{
-		return LOCTEXT("Passthrough_Skeletal_Mesh_Pin_Category", "Passthrough Skeletal Mesh");
+		return LOCTEXT("Passthrough_Parameter_Skeletal_Mesh_Pin_Category", "Passthrough Skeletal Mesh");
 	}
 	else if (PinCategory == PC_Texture)
 	{
