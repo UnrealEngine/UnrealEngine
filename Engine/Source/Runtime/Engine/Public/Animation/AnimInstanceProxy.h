@@ -966,7 +966,7 @@ protected:
 	ENGINE_API void UpdateCurvesToEvaluationContext(const FAnimationEvaluationContext& InContext);
 
 	/** Update curves once evaluation has taken place. Mostly pushes curves to materials/morphs */
-	ENGINE_API void UpdateCurvesPostEvaluation(USkeletalMeshComponent* SkelMeshComp);
+	ENGINE_API virtual void UpdateCurvesPostEvaluation(USkeletalMeshComponent* SkelMeshComp);
 
 	/** Check whether we have any active curves */
 	ENGINE_API bool HasActiveCurves() const;
