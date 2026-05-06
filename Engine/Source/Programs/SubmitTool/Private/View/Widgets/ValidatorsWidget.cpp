@@ -69,7 +69,7 @@ void SValidatorsWidget::ReevaluateValidatorSection()
 		{
 			FName Section;
 			
-			if (!Pair.Value[i].Pin()->Definition->bIsDisabled && !Pair.Value[i].Pin()->IsRelevantToCL())
+			if (Pair.Value[i].Pin()->IsEnabled() && Pair.Value[i].Pin()->GetState() == EValidationStates::Not_Applicable)
 			{
 				Section = InactiveSection;
 			}
@@ -92,6 +92,12 @@ TSharedRef<SWidget> SValidatorsWidget::BuildValidatorsView(bool bListPreSubmitOp
 {
 	Validators.Reset();
 
+	TWeakPtr<FTasksService> ValidatorService = bListPreSubmitOperations ? ModelInterface->GetPreSubmitOperationsService() : ModelInterface->GetValidationService();
+	if (const TSharedPtr<FTasksService> PinnedService = ValidatorService.Pin())
+	{
+		PinnedService->RefreshTasksApplicability();
+	}
+	
 	TArray<TWeakPtr<const FValidatorBase>> ValidatorsArray = bListPreSubmitOperations ? ModelInterface->GetPreSubmitOperations() : ModelInterface->GetValidators();
 	ActiveSection = bListPreSubmitOperations ? FName(TEXT("Pre-Submit Operations")) : FName(TEXT("Active Validations"));
 	InactiveSection = bListPreSubmitOperations ? FName(TEXT("Inactive Pre-Submit Operations (Not Applicable to your CL)")) : FName(TEXT("Inactive Validators (Not Applicable to your CL)"));
@@ -102,7 +108,7 @@ TSharedRef<SWidget> SValidatorsWidget::BuildValidatorsView(bool bListPreSubmitOp
 	{
 		FName DisplayName;
 
-		if (!Validator.Pin()->Definition->bIsDisabled && !Validator.Pin()->IsRelevantToCL())
+		if (Validator.Pin()->IsEnabled() && Validator.Pin()->GetState() == EValidationStates::Not_Applicable)
 		{
 			DisplayName = InactiveSection;
 		}
@@ -538,7 +544,7 @@ TSharedRef<ITableRow> SValidatorsWidget::GenerateRow(TWeakPtr<const FValidatorBa
 	return SNew(SValidatorNode, OwnerTable, InItem)
 		.ParentWidget(this)
 		.ModelInterface(ModelInterface)
-		.IsRelevantToCL(InItem.Pin()->IsRelevantToCL())
+		.IsRelevantToCL(InItem.Pin()->GetState() != EValidationStates::Not_Applicable)
 		.ViewLogCallback(OnViewLog);
 }
 

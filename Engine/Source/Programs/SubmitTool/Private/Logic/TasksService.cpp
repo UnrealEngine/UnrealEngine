@@ -130,7 +130,7 @@ bool FTasksService::QueueForExecution(const TSharedPtr<FValidatorBase>& InTask, 
 		return false;
 	}
 
-	if (!InTask->IsRelevantToCL())
+	if (!IsTaskRelevantToCL(InTask))
 	{
 		InTask->SetNotApplicable();
 		return false;
@@ -222,7 +222,7 @@ void FTasksService::InvalidateForChanges(ETaskArea InChangeType)
 	for(const TPair<FName, TSharedPtr<FValidatorBase>>& TaskPair : Tasks)
 	{
 		const TSharedPtr<FValidatorBase>& Task = TaskPair.Value;
-		if((Task->Definition->TaskArea & InChangeType) != ETaskArea::None)
+		if((Task->Definition->TaskArea & InChangeType) != ETaskArea::None && Task->IsEnabled() && Task->GetState() != EValidationStates::Not_Applicable)
 		{
 			Task->Invalidate(true);
 		}
@@ -233,16 +233,40 @@ void FTasksService::InvalidateDependants(const TSharedPtr<FValidatorBase>& Task)
 {
 	for(const FName& Id : Task->Dependants)
 	{
-		Tasks[Id]->Invalidate();
-		InvalidateDependants(Tasks[Id]);
+		const TSharedPtr<FValidatorBase>& TaskPtr = Tasks[Id];
+		if (TaskPtr->IsEnabled() && TaskPtr->GetState() != EValidationStates::Not_Applicable)
+		{
+			TaskPtr->Invalidate();
+			InvalidateDependants(Tasks[Id]);
+		}
 	}
+}
+
+bool FTasksService::IsTaskRelevantToCL(const TSharedPtr<FValidatorBase>& InTask, TSet<FName>& InOutVisited) const
+{
+	InOutVisited.Add(InTask->GetValidatorNameId());
+	if (!InTask->Definition->IncompatibleWith.IsEmpty())
+	{
+		for (const FName& Id : InTask->Definition->IncompatibleWith)
+		{
+			if (!InOutVisited.Contains(Id) && Tasks.Contains(Id) && IsTaskRelevantToCL(Tasks[Id], InOutVisited))
+			{
+				return false;
+			}
+		}
+	}
+
+	return InTask->IsRelevantToCL();
 }
 
 void FTasksService::CheckForLocalFileEdit()
 {
 	for(const TPair<FName, TSharedPtr<FValidatorBase>>& TaskPair : Tasks)
 	{
-		TaskPair.Value->InvalidateLocalFileModifications();
+		if (TaskPair.Value->IsEnabled() && TaskPair.Value->GetState() != EValidationStates::Not_Applicable)
+		{
+			TaskPair.Value->InvalidateLocalFileModifications();
+		}
 	}
 }
 
@@ -250,8 +274,11 @@ void FTasksService::CheckForTagSkips()
 {
 	for(const TPair<FName, TSharedPtr<FValidatorBase>>& TaskPair : Tasks)
 	{
-		// If we have a tag in the CL that validates this validator, mark it as valid
-		TaskPair.Value->EvaluateTagSkip();
+		if (TaskPair.Value->IsEnabled() && TaskPair.Value->GetState() != EValidationStates::Not_Applicable)
+		{
+			// If we have a tag in the CL that validates this validator, mark it as valid
+			TaskPair.Value->EvaluateTagSkip();
+		}
 	}
 }
 
@@ -533,6 +560,28 @@ void FTasksService::StopTasksByArea(const ETaskArea& InArea)
 		if ((TaskPair.Value->Definition->TaskArea & InArea) != ETaskArea::None)
 		{
 			TaskPair.Value->CancelValidation();
+		}
+	}
+}
+void FTasksService::RefreshTasksApplicability()
+{
+	for (const TPair<FName, TSharedPtr<FValidatorBase>>& TaskPair : Tasks)
+	{
+		if (TaskPair.Value->IsEnabled())
+		{
+			if (IsTaskRelevantToCL(TaskPair.Value))
+			{
+				// Reset the state when the validator was not applicable but is now.
+				if (TaskPair.Value->GetState() == EValidationStates::Not_Applicable)
+				{
+					TaskPair.Value->Invalidate();
+				}
+			}
+			else
+			{
+				TaskPair.Value->Invalidate();
+				TaskPair.Value->SetNotApplicable();
+			}
 		}
 	}
 }

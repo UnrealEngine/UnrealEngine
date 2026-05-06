@@ -105,6 +105,12 @@ struct FValidatorDefinition
 	UPROPERTY()
 	FString AppliesToCLRegex;
 
+	///
+	/// This validator will not be applicable if any of the specified validator ids applies to the CL
+	/// 
+	UPROPERTY()
+	TArray<FName> IncompatibleWith = TArray<FName>();
+
 	/// 
 	/// Checks if all these files exists as an additional requirement for this validator to run
 	/// 

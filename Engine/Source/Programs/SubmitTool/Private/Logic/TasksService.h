@@ -49,6 +49,7 @@ public:
 
 	virtual void StopTasks(const FName& InValidatorId = FName(), bool InbAsFailed = false);
 	virtual void StopTasksByArea(const ETaskArea& InArea);
+	virtual void RefreshTasksApplicability();
 
 	FOnTaskFinished OnTasksQueueFinished;
 	FOnSingleTaskFinished OnSingleTaskFinished;
@@ -61,6 +62,8 @@ protected:
 	virtual void PrintErrorSummary();
 
 	virtual void InvalidateDependants(const TSharedPtr<FValidatorBase>& InTask);
+	virtual bool IsTaskRelevantToCL(const TSharedPtr<FValidatorBase>& InTask) const { TSet<FName> Visited; return IsTaskRelevantToCL(InTask, Visited); }
+	virtual bool IsTaskRelevantToCL(const TSharedPtr<FValidatorBase>& InTask, TSet<FName>& InOutVisited) const;
 
 	TMap<FName, TSharedPtr<FValidatorBase>> Tasks;
 	TArray<TWeakPtr<const FValidatorBase>> CachedTasksArray;

@@ -311,7 +311,7 @@ bool FValidatorBase::Activate()
 
 void FValidatorBase::InvalidateLocalFileModifications()
 {
-	if ((Definition->TaskArea & ETaskArea::LocalFiles) == ETaskArea::LocalFiles && (State == EValidationStates::Valid || State == EValidationStates::Running || State == EValidationStates::Skipped || State == EValidationStates::Not_Applicable))
+	if (IsEnabled() && (Definition->TaskArea & ETaskArea::LocalFiles) == ETaskArea::LocalFiles && (State == EValidationStates::Valid || State == EValidationStates::Running || State == EValidationStates::Skipped))
 	{
 		FFileManagerGeneric FileManager;
 		for (const FSCFileRef& File : ServiceProvider.Pin()->GetService<IChangelistService>()->GetFilesInCL())
@@ -568,49 +568,11 @@ void FValidatorBase::SetValidationFinished(EValidationStates NewState)
 bool FValidatorBase::EvaluateTagSkip()
 {
 	TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
-	if (Definition->SkipForbiddenFiles.Num() > 0)
-	{
-		for (const FString& File : Definition->SkipForbiddenFiles)
-		{
-			for (const FSCFileRef& SCCFile : ChangelistService->GetFilesInCL())
-			{
-				if (FPaths::GetCleanFilename(SCCFile->GetFilename()).Contains(File))
-				{
-					return false;
-				}
-			}
-		}
-	}
 
-	if (Definition->SkipForbiddenTags.Num() > 0)
+	if (IsSkipForbidden())
 	{
-		for (const FString& Tag : Definition->SkipForbiddenTags)
-		{
-			if (ChangelistService->GetCLDescription().Find(Tag, ESearchCase::IgnoreCase) != INDEX_NONE)
-			{
-				UE_LOGF(LogValidators, Log, "[%ls] The Description contains '%ls'. %ls is not allowed to be skipped", *ValidatorName, *Tag, *ValidatorName);
-				UE_LOGF(LogValidatorsResult, Log, "[%ls] The Description contains '%ls'. %ls is not allowed to be skipped", *ValidatorName, *Tag, *ValidatorName);
-				return false;
-			}
-		}
+		return false;
 	}
-
-	if (Definition->SkipForbiddenStreams.Num() > 0)
-	{
-		for (const FSCFileRef& File : ChangelistService->GetFilesInCL())
-		{
-			for (const FString& Stream : Definition->SkipForbiddenStreams)
-			{
-				if (File->GetDepotPath().StartsWith(Stream, ESearchCase::IgnoreCase))
-				{
-					UE_LOGF(LogValidators, Log, "[%ls] Changes in %ls require the validation to be run from submit tool. %ls won't be skipped", *ValidatorName, *Stream, *ValidatorName);
-					UE_LOGF(LogValidatorsResult, Log, "[%ls] Changes in %ls require the validation to be run from submit tool. %ls won't be skipped", *ValidatorName, *Stream, *ValidatorName);
-					return false;
-				}
-			}
-		}
-	}
-
 
 	if (Definition->bSkipWhenCalledFromEditor && FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag))
 	{
@@ -716,27 +678,65 @@ const FString FValidatorBase::GetValidationConfigId() const
 	return StringBuilder.ToString();
 }
 
+bool FValidatorBase::IsSkipForbidden(bool bSilent) const
+{
+	TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
+	if (Definition->SkipForbiddenFiles.Num() > 0)
+	{
+		for (const FString& File : Definition->SkipForbiddenFiles)
+		{
+			for (const FSCFileRef& SCCFile : ChangelistService->GetFilesInCL())
+			{
+				if (FPaths::GetCleanFilename(SCCFile->GetFilename()).Contains(File))
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	if (Definition->SkipForbiddenTags.Num() > 0)
+	{
+		for (const FString& Tag : Definition->SkipForbiddenTags)
+		{
+			if (ChangelistService->GetCLDescription().Find(Tag, ESearchCase::IgnoreCase) != INDEX_NONE)
+			{
+				if (!bSilent)
+				{
+					UE_LOGF(LogValidators, Log, "[%ls] The Description contains '%ls'. %ls is not allowed to be skipped", *ValidatorName, *Tag, *ValidatorName);
+					UE_LOGF(LogValidatorsResult, Log, "[%ls] The Description contains '%ls'. %ls is not allowed to be skipped", *ValidatorName, *Tag, *ValidatorName);
+				}
+				return true;
+			}
+		}
+	}
+
+	if (Definition->SkipForbiddenStreams.Num() > 0)
+	{
+		for (const FSCFileRef& File : ChangelistService->GetFilesInCL())
+		{
+			for (const FString& Stream : Definition->SkipForbiddenStreams)
+			{
+				if (File->GetDepotPath().StartsWith(Stream, ESearchCase::IgnoreCase))
+				{
+					if (!bSilent)
+					{
+						UE_LOGF(LogValidators, Log, "[%ls] Changes in %ls require the validation to be run from submit tool. %ls won't be skipped", *ValidatorName, *Stream, *ValidatorName);
+						UE_LOGF(LogValidatorsResult, Log, "[%ls] Changes in %ls require the validation to be run from submit tool. %ls won't be skipped", *ValidatorName, *Stream, *ValidatorName);
+					}
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
 bool FValidatorBase::AppliesToFile(const FSCFileRef InFile, bool InbAllowIncremental, bool& OutbIsIncrementalSkip) const
 {
 	bool bIncluded = false;
 	OutbIsIncrementalSkip = false;
-
-	if ((Definition->TaskArea & ETaskArea::LocalFiles) == ETaskArea::None)
-	{
-		// For validators that do not work on local files, we always apply
-		return true;
-	}
-
-
-	// Check "-from-editor" cmdline arg
-	// Don't apply if the validator requires being launched from editor and the arg is not present
-	if ((Definition->bRequiresSTLaunchedFromEditor && !FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag))
-		// Don't apply if the validator requires being launched from standalone and the arg is present
-		|| (Definition->bRequiresSTLaunchedStandalone && FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag)))
-	{
-		return false;
-	}
-
 	FString Filename = InFile->GetFilename();
 	FPaths::NormalizeFilename(Filename);
 	uint32 FileHash = GetTypeHash(InFile->GetFilename());
@@ -852,14 +852,17 @@ bool FValidatorBase::AppliesToCL(const FString& InCLDescription, const TArray<FS
 		return true;
 	}
 
-	// Check "-from-editor" cmdline arg
-	// Don't apply if the validator requires being launched from editor and the arg is not present
-	if ((Definition->bRequiresSTLaunchedFromEditor && !FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag))
-	// Don't apply if the validator requires being launched from standalone and the arg is present
-		|| (Definition->bRequiresSTLaunchedStandalone && FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag)))
+	// Check "-from-editor" cmdline arg only if skip is not forbidden. restrictions take precedence over cmdline arguments
+	if (!IsSkipForbidden(true))
 	{
-		return false;
-	}
+			// Don't apply if the validator requires being launched from editor and the arg is not present
+		if ((Definition->bRequiresSTLaunchedFromEditor && !FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag)) ||
+			// Don't apply if the validator requires being launched from standalone and the arg is present
+			(Definition->bRequiresSTLaunchedStandalone && FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag)))			
+		{
+			return false;
+		}
+	}		
 
 	for (const FString& Filepath : Definition->CheckFileExists)
 	{

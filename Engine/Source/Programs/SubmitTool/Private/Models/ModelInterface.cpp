@@ -853,6 +853,7 @@ void FModelInterface::RequestIntegration()
 void FModelInterface::RefreshStateBasedOnFiles()
 {
 	TArray<FSCFileRef> LocalFiles = ChangelistService->GetFilesInCL();
+	ValidationService->RefreshTasksApplicability();
 
 	if (LocalFiles.IsEmpty())
 	{
@@ -1001,14 +1002,15 @@ void FModelInterface::OnChangelistRefresh(ETaskArea InChangeType)
 			TagService->ParseCLDescription();
 		}
 
+		if ((InChangeType & (ETaskArea::LocalFiles | ETaskArea::ShelvedFiles)) != ETaskArea::None)
+		{
+			// Do state refresh before broadcasting events
+			RefreshStateBasedOnFiles();
+		}
+
 		if ((InChangeType & ETaskArea::LocalFiles) == ETaskArea::LocalFiles)
 		{
 			FileRefreshedCallback.Broadcast();
-		}
-
-		if ((InChangeType & (ETaskArea::LocalFiles | ETaskArea::ShelvedFiles)) != ETaskArea::None)
-		{
-			RefreshStateBasedOnFiles();
 		}
 
 		ValidationService->InvalidateForChanges(InChangeType);
@@ -1309,7 +1311,7 @@ void FModelInterface::ValidateChangelist() const
 	for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
 	{
 		const TSharedPtr<const FValidatorBase> SharedValidator = Validator.Pin();
-		if (SharedValidator != nullptr && !SharedValidator->Definition->bIsDisabled && SharedValidator->IsRelevantToCL())
+		if (SharedValidator != nullptr && SharedValidator->IsEnabled() && SharedValidator->GetState() != EValidationStates::Not_Applicable)
 		{
 			Validators.Add(Validator);
 		}
@@ -1325,7 +1327,7 @@ void FModelInterface::ValidateSingle(const FName& ValidatorId, bool bForce) cons
 	for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
 	{
 		const TSharedPtr<const FValidatorBase> SharedValidator = Validator.Pin();
-		if (SharedValidator != nullptr && SharedValidator->GetValidatorNameId() == ValidatorId && !SharedValidator->Definition->bIsDisabled && SharedValidator->IsRelevantToCL())
+		if (SharedValidator != nullptr && SharedValidator->GetValidatorNameId() == ValidatorId && SharedValidator->IsEnabled() && SharedValidator->GetState() != EValidationStates::Not_Applicable)
 		{
 			Validators.Add(Validator);
 		}
@@ -1341,7 +1343,7 @@ void FModelInterface::ValidateByArea(const ETaskArea InValidateArea) const
 	for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
 	{
 		const TSharedPtr<const FValidatorBase> SharedValidator = Validator.Pin();
-		if (SharedValidator != nullptr && (SharedValidator->Definition->TaskArea & InValidateArea) != ETaskArea::None && !SharedValidator->Definition->bIsDisabled && SharedValidator->IsRelevantToCL())
+		if (SharedValidator != nullptr && (SharedValidator->Definition->TaskArea & InValidateArea) != ETaskArea::None && SharedValidator->IsEnabled() && SharedValidator->GetState() != EValidationStates::Not_Applicable)
 		{
 			Validators.Add(Validator);
 		}
@@ -1357,7 +1359,7 @@ void FModelInterface::PreValidate(const TArray<const TWeakPtr<const FValidatorBa
 	for (const TWeakPtr<const FValidatorBase>& Validator : InValidators)
 	{
 		const TSharedPtr<const FValidatorBase> SharedValidator = Validator.Pin();
-		if (SharedValidator != nullptr && !SharedValidator->Definition->bIsDisabled && SharedValidator->IsRelevantToCL())
+		if (SharedValidator != nullptr && SharedValidator->IsEnabled() && SharedValidator->GetState() != EValidationStates::Not_Applicable)
 		{
 			bRequiresShelf |= SharedValidator->Definition->bRequireShelveOperation;
 		}

@@ -186,11 +186,13 @@ public:
 
 	void StartSubmitProcess(bool bSkipShelfDialog = false);
 
-	TSharedRef<FSubmitToolServiceProvider> GetServiceProvider() { return ServiceProvider.ToSharedRef(); }
+	TSharedRef<FSubmitToolServiceProvider> GetServiceProvider() const { return ServiceProvider.ToSharedRef(); }
 
-	TWeakPtr<FJiraService> GetJiraService() { return this->JiraService; }
-	TWeakPtr<FSwarmService> GetSwarmService() { return this->SwarmService; }
-	TWeakPtr<FPreflightService> GetPreflightService() { return this->PreflightService; }
+	TWeakPtr<FTasksService> GetValidationService() const { return ValidationService; }
+	TWeakPtr<FTasksService> GetPreSubmitOperationsService() const { return PresubmitOperationsService; }
+	TWeakPtr<FJiraService> GetJiraService() const { return JiraService; }
+	TWeakPtr<FSwarmService> GetSwarmService() const { return SwarmService; }
+	TWeakPtr<FPreflightService> GetPreflightService() const { return PreflightService; }
 
 	FSubmitToolLockdownData LockdownStatus;
 	TSet<FString> FixedLockdownIds;
