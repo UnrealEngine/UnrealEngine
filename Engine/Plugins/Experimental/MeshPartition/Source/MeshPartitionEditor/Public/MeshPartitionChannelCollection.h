@@ -53,6 +53,8 @@ struct FChannelCollectionUVLayoutOptions
 	EChannelUVUnwrapQuality UVQuality = EChannelUVUnwrapQuality::Full;
 	UE_EXPERIMENTAL(5.8, "VEUVSamplesPerSquareMeter is an internal setting exposed here for cvar-tweaking+DDC-hashing; it may be renamed or removed without deprecation.")
 	float VEUVSamplesPerSquareMeter = 0.025f;
+	UE_EXPERIMENTAL(5.8, "bVEUVAcceptOutputOnFailure is an internal debug setting exposed here for cvar-tweaking+DDC-hashing; it may be renamed or removed without deprecation.")
+	bool bVEUVAcceptOutputOnFailure = false;
 };
 
 struct FSectionDomainMapping

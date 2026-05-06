@@ -983,8 +983,14 @@ namespace MegaMeshChannelCollectionLocals
 		});
 	}
 
-	void CreateUVLayout_SetTriangleUVsThroughVolumeEncoding(FSectionDomainMapping& InSectionDomainMapping, FMeshData& InOutSectionMesh, EChannelUVUnwrapQuality Quality, 
-			float SamplesPerSquareMeter, const FTransform& WorldTransform)
+	/**
+	 * Use the Volume Encoded UV (VEUV) algorithm to compute and layout UVs for the section mesh
+	 *
+	 * @param bAcceptOutputOnFailure If true, ignore validation failures and always accept the VEUV result (useful for debugging the VEUV failure cases)
+	 * @return true on success, false on failure. On failure, InOutSectionMesh will be restored to the original input mesh.
+	 */
+	bool CreateUVLayout_SetTriangleUVsThroughVolumeEncoding(FSectionDomainMapping& InSectionDomainMapping, FMeshData& InOutSectionMesh, EChannelUVUnwrapQuality Quality,
+			float SamplesPerSquareMeter, const FTransform& WorldTransform, bool bAcceptOutputOnFailure)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::CreateUVLayout_SetTriangleUVsThroughVolumeEncoding);
 
@@ -1036,6 +1042,49 @@ namespace MegaMeshChannelCollectionLocals
 		Config.DebugWorldTransform = WorldTransform;
 
 		const VEUV::FResult Result = VEUV::FOptimizer::Compute(InputMesh, Config);
+
+		auto IsResultAcceptable = [](const VEUV::FResult& InResult) -> bool
+		{
+			// Treat any chart-level failure flag other than Inverted as failure
+			if (EnumHasAnyFlags(InResult.Status, ~VEUV::EChartStatus::Inverted))
+			{
+				UE_LOGF(LogMegaMeshEditor, Warning,
+					"VEUV result rejected: chart-level failure flags%s%s%s (FailedChartCount=%d)",
+					EnumHasAnyFlags(InResult.Status, VEUV::EChartStatus::Empty) ? " Empty" : "",
+					EnumHasAnyFlags(InResult.Status, VEUV::EChartStatus::NonFinite) ? " NonFinite" : "",
+					EnumHasAnyFlags(InResult.Status, VEUV::EChartStatus::PackingFailed) ? " PackingFailed" : "",
+					InResult.Stats.FailedChartCount);
+				return false;
+			}
+
+			// Output faces missing UVs
+			if (InResult.Stats.UnassignedFaceCount > 0)
+			{
+				UE_LOGF(LogMegaMeshEditor, Warning,
+					"VEUV result rejected: %d of %d output faces have no chart assignment",
+					InResult.Stats.UnassignedFaceCount, InResult.Stats.OutputFaces);
+				return false;
+			}
+
+			// Accept a small fraction of inverted triangles; only fail for larger folds
+			constexpr float InvertedAreaToleranceFrac = 0.01f;
+			if (InResult.Stats.InvertedUVArea > InResult.Stats.TotalUVArea * InvertedAreaToleranceFrac)
+			{
+				const double InvertedAreaPct = InResult.Stats.TotalUVArea > 0.0f ? 100.0 * InResult.Stats.InvertedUVArea / InResult.Stats.TotalUVArea : 0.0;
+				UE_LOGF(LogMegaMeshEditor, Warning,
+					"VEUV result rejected: %.3f%% of UV area inverted (threshold %.3f%%)",
+					InvertedAreaPct, 100.0 * InvertedAreaToleranceFrac);
+				return false;
+			}
+
+			return true;
+		};
+
+		if (!IsResultAcceptable(Result) && !bAcceptOutputOnFailure)
+		{
+			InOutSectionMesh = MoveTemp(OldMesh);
+			return false;
+		}
 
 		// Init matching attribs
 		const int32 NumSourceChannels = OldMesh.GetNumSourceUVChannels();
@@ -1117,6 +1166,8 @@ namespace MegaMeshChannelCollectionLocals
 
 			InOutSectionMesh.SetBaseID(NewTID, Result.FaceChartIndices[FaceIdx]);
 		}
+
+		return true;
 	}
 } //Namespace MegaMeshChannelCollectionLocals
 
@@ -1140,17 +1191,27 @@ void FChannelTextureRenderer::CreateSectionUVLayout(FMeshData& InOutSectionMesh,
 		MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(DomainMapping, InOutSectionMesh, IslandTriangles);
 		break;
 
+	case EChannelCollectionUVLayoutMethod::VolumeEncoded:
+	{
+		// VEUV packs charts into the atlas internally; only re-evaluate the final UV-domain dimensions.
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		const bool bVEUVSucceeded = MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughVolumeEncoding(
+			DomainMapping, InOutSectionMesh, GenerationOptions.UVQuality, GenerationOptions.VEUVSamplesPerSquareMeter, OptionalWorldTransform,
+			GenerationOptions.bVEUVAcceptOutputOnFailure);
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		if (bVEUVSucceeded)
+		{
+			MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(DomainMapping, InOutSectionMesh);
+			break;
+		}
+		// On failure, deliberately fall through to ReferenceBoxProject.
+		[[fallthrough]];
+	}
+
 	case EChannelCollectionUVLayoutMethod::ReferenceBoxProject:
 		MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(DomainMapping, InOutSectionMesh, IslandTriangles);
 		MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(DomainMapping, InOutSectionMesh, IslandTriangles);
-		break;
-
-	case EChannelCollectionUVLayoutMethod::VolumeEncoded:
-		// VEUV packs charts into the atlas internally; only re-evaluate the final UV-domain dimensions.
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughVolumeEncoding(DomainMapping, InOutSectionMesh, GenerationOptions.UVQuality, GenerationOptions.VEUVSamplesPerSquareMeter, OptionalWorldTransform);
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-		MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(DomainMapping, InOutSectionMesh);
 		break;
 
 	default:
