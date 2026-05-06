@@ -257,6 +257,103 @@ static void CreateStatistics(
 	}
 }
 
+static void ValidateResult(VEUV::FResult& Result, const VEUV::FGlobalSolveContext& SolveContext)
+{
+	using namespace VEUV;
+
+	// Packing is currently all-or-nothing; flag every chart on failure
+	if (!SolveContext.bPackingSucceeded)
+	{
+		for (FChart& Chart : Result.Charts)
+		{
+			Chart.Status |= EChartStatus::PackingFailed;
+		}
+	}
+
+	auto SignedArea = [&Result](int32 FaceIdx) -> float
+	{
+		const FInt32Vector3& F = Result.OutputMesh.Faces[FaceIdx];
+		return 0.5f * FVector2f::CrossProduct(
+			Result.VertexUVs[F.Y] - Result.VertexUVs[F.X],
+			Result.VertexUVs[F.Z] - Result.VertexUVs[F.X]);
+	};
+
+	auto IsFiniteUV = [&Result](int32 FaceIdx) -> bool
+	{
+		const FInt32Vector3& F = Result.OutputMesh.Faces[FaceIdx];
+		// Note ContainsNaN returns true for NaN OR Inf
+		return !Result.VertexUVs[F.X].ContainsNaN()
+		    && !Result.VertexUVs[F.Y].ContainsNaN()
+		    && !Result.VertexUVs[F.Z].ContainsNaN();
+	};
+
+	// Compute per-chart signed UV area and unsigned area sums, and set NonFinite flags
+	TArray<float> ChartSignedAreaSum;
+	ChartSignedAreaSum.SetNumZeroed(Result.Charts.Num());
+	TArray<int32> ChartFaceCounts;
+	ChartFaceCounts.SetNumZeroed(Result.Charts.Num());
+
+	for (int32 FaceIdx = 0; FaceIdx < Result.OutputMesh.Faces.Num(); FaceIdx++)
+	{
+		const int32 ChartIdx = Result.FaceChartIndices.IsValidIndex(FaceIdx) ? Result.FaceChartIndices[FaceIdx] : INDEX_NONE;
+		if (!Result.Charts.IsValidIndex(ChartIdx))
+		{
+			Result.Stats.UnassignedFaceCount++;
+			continue;
+		}
+
+		ChartFaceCounts[ChartIdx]++;
+
+		if (!IsFiniteUV(FaceIdx))
+		{
+			Result.Charts[ChartIdx].Status |= EChartStatus::NonFinite;
+			continue;
+		}
+
+		const float Signed = SignedArea(FaceIdx);
+		Result.Stats.TotalUVArea     += FMath::Abs(Signed);
+		ChartSignedAreaSum[ChartIdx] += Signed;
+	}
+
+	// Flag charts with no output faces (whether unvoxelized or lost during meshing)
+	for (int32 ChartIdx = 0; ChartIdx < Result.Charts.Num(); ChartIdx++)
+	{
+		if (ChartFaceCounts[ChartIdx] == 0)
+		{
+			Result.Charts[ChartIdx].Status |= EChartStatus::Empty;
+		}
+	}
+
+	// Use signed area sum to count inverted (w.r.t. majority) faces
+	for (int32 FaceIdx = 0; FaceIdx < Result.OutputMesh.Faces.Num(); FaceIdx++)
+	{
+		const int32 ChartIdx = Result.FaceChartIndices.IsValidIndex(FaceIdx) ? Result.FaceChartIndices[FaceIdx] : INDEX_NONE;
+		if (!Result.Charts.IsValidIndex(ChartIdx) || !IsFiniteUV(FaceIdx))
+		{
+			continue;
+		}
+
+		// Note a perfectly zero-net-signed-area chart is treated as nominally positive, so half its faces still get flagged
+		const float MajoritySign = ChartSignedAreaSum[ChartIdx] >= 0.0f ? 1.0f : -1.0f;
+		const float Signed = SignedArea(FaceIdx);
+		if (Signed != 0.0f && FMath::Sign(Signed) != MajoritySign)
+		{
+			Result.Charts[ChartIdx].Status |= EChartStatus::Inverted;
+			Result.Stats.InvertedUVArea += FMath::Abs(Signed);
+			Result.Stats.InvertedFaceCount++;
+		}
+	}
+
+	// Aggregate per-chart status into the result-level status
+	Result.Status = EChartStatus::Valid;
+	Result.Stats.FailedChartCount = 0;
+	for (const FChart& Chart : Result.Charts)
+	{
+		Result.Status |= Chart.Status;
+		Result.Stats.FailedChartCount += int32(Chart.Status != EChartStatus::Valid);
+	}
+}
+
 static void FinalizeDebugCapture(
 	const FVEUVConfig& Config,
 	const VEUV::FResult& Result,
@@ -534,6 +631,9 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const FVEUVConfig& 
 		Dst.PackedBounds = FBox2f(FVector2f(Src.PackedAABounds.Min.x(), Src.PackedAABounds.Min.y()), FVector2f(Src.PackedAABounds.Max.x(), Src.PackedAABounds.Max.y()));
 		Dst.Area         = Src.Area;
 	}
+
+	// Detect failure / inversion and aggregate per-chart status into Result.Status
+	ValidateResult(Result, SolveContext);
 
 	// If requested, create debug capture for visualization
 	if (Capture)

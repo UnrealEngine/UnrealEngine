@@ -39,6 +39,8 @@ namespace VEUV
 		TArray<FChartContext> Charts;
 		
 		TArray<int32> VoxelChartIndices;
+
+		bool bPackingSucceeded = true;
 	};
 
 	struct FChartTraversalContext
