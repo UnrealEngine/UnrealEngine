@@ -120,7 +120,7 @@ FLightSceneProxy* FFastGeoLocalLightComponent::CreateSceneProxy(ESceneProxyCreat
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	// Skip PSO delay during blocking wait -- GT cannot pump tasks so PSO callbacks won't fire.
-	const bool bForceCreate = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>()->IsWaitingForCompletion();
+	const bool bForceCreate = GetOwnerContainer()->GetWorldSubsystem()->IsWaitingForCompletion();
 	if (PSOPrecacheComponentData.IsPSOPrecaching() && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate && !bForceCreate)
 	{
 		OutError = ESceneProxyCreationError::WaitingPSOs;

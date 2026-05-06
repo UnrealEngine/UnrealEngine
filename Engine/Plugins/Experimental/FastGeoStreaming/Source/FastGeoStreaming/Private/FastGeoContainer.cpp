@@ -997,7 +997,10 @@ UWorld* UFastGeoContainer::GetWorld() const
 	{
 		return AsyncContext.GetWorld();
 	}
-	// Fallback when AsyncContext is not initialized (subsystem/time lookups are not safe from workers)
+	// Fallback walks the level outer chain, which is GT-mutable. Allowed only on GT, ParallelGT, or
+	// the AsyncLoadingThread (Serialize/PostLoad can land here before the container is registered).
+	// Worker threads dispatched via the FastGeo pipe MUST go through AsyncContext above; this branch
+	// is unreachable for them.
 	check(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelGameThread());
 	ULevel* Level = GetLevel();
 	return Level ? Level->GetWorld() : nullptr;
@@ -1048,6 +1051,10 @@ float UFastGeoContainer::GetWorldTimeSeconds() const
 	{
 		return AsyncContext.GetTimeSeconds();
 	}
+	// Fallback when AsyncContext is not initialized: read live world time. Worker callers must go
+	// through the cached AsyncContext.GetTimeSeconds() above; UWorld::GetTimeSeconds touches GT-mutable
+	// timer state and is not safe from generic workers.
+	check(IsInGameThread() || IsInParallelGameThread());
 	return GetWorld()->GetTimeSeconds();
 }
 
@@ -1229,7 +1236,7 @@ void UFastGeoContainer::OnDestroyRenderState_Concurrent()
 
 	check(PendingDestroy.RenderState.NumToProcess == PendingDestroy.RenderState.ComponentsToProcess.Num());
 	{
-		FFastGeoDestroyRenderStateContext Context(GetWorld()->Scene);
+		FFastGeoDestroyRenderStateContext Context(GetScene());
 
 		for (FFastGeoComponent* Component : PendingDestroy.RenderState.ComponentsToProcess)
 		{

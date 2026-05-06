@@ -24,7 +24,7 @@
 #include "WorldPartition/HLOD/HLODActor.h"
 #endif
 
-const FFastGeoElementType FFastGeoStaticMeshComponentBase::Type(&FFastGeoPrimitiveComponent::Type);
+const FFastGeoElementType FFastGeoStaticMeshComponentBase::Type(&FFastGeoMeshComponent::Type);
 
 FFastGeoStaticMeshComponentBase::FFastGeoStaticMeshComponentBase(int32 InComponentIndex, FFastGeoElementType InType)
 	: Super(InComponentIndex, InType)

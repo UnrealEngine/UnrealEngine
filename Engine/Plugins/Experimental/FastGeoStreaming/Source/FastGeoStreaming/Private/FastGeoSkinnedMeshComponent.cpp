@@ -14,7 +14,7 @@
 #include "SkeletalRenderPublic.h"
 #include "SkinnedMeshComponentHelper.h"
 
-const FFastGeoElementType FFastGeoSkinnedMeshComponentBase::Type(&FFastGeoPrimitiveComponent::Type);
+const FFastGeoElementType FFastGeoSkinnedMeshComponentBase::Type(&FFastGeoMeshComponent::Type);
 
 FFastGeoSkinnedMeshComponentBase::FFastGeoSkinnedMeshComponentBase(int32 InComponentIndex, FFastGeoElementType InType)
 	: Super(InComponentIndex, InType)
