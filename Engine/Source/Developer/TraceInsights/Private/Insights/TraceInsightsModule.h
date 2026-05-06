@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -9,6 +9,9 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/MiscUtils.h"
+
+// TraceInsights
+#include "Insights/TimingProfiler/UserAnnotationsTimingViewExtender.h"
 
 namespace Insights
 {
@@ -97,6 +100,9 @@ public:
 
 	virtual void OpenMemoryAllocationsView(double InTimeA, const FText& InTabDisplayName, const TSet<FString>& InPackageFilter) override;
 
+	/** Returns the user annotations extender (for accessing annotation stores). */
+	UE::Insights::TimingProfiler::FUserAnnotationsTimingViewExtender& GetUserAnnotationsExtender() { return UserAnnotationsExtender; }
+
 private:
 	void RegisterTabSpawners();
 	void UnregisterTabSpawners();
@@ -130,6 +136,9 @@ private:
 	TSharedPtr<UE::Insights::ObjectProfiler::IAssetInfoProvider> AssetInfoProvider;
 
 	TSharedRef<FVersionWidget> VersionWidgetVM;
+
+	/** User Annotations extender registered as a modular feature. */
+	UE::Insights::TimingProfiler::FUserAnnotationsTimingViewExtender UserAnnotationsExtender;
 };
 
 } // namespace UE::Insights

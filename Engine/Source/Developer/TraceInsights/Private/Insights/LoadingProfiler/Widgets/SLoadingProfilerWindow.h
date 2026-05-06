@@ -9,7 +9,7 @@
 #include "Insights/Widgets/SMajorTabWindow.h"
 
 namespace UE::Insights { class SUntypedTableTreeView; }
-namespace UE::Insights::TimingProfiler { class STimingView; }
+namespace UE::Insights::TimingProfiler { class STimingView; class SUserAnnotationsPanel; }
 
 namespace UE::Insights::LoadingProfiler
 {
@@ -74,6 +74,9 @@ private:
 	TSharedRef<SDockTab> SpawnTab_RequestsTreeView(const FSpawnTabArgs& Args);
 	void OnRequestsTreeViewTabClosed(TSharedRef<SDockTab> TabBeingClosed);
 
+	TSharedRef<SDockTab> SpawnTab_UserAnnotations(const FSpawnTabArgs& Args);
+	void OnUserAnnotationsTabClosed(TSharedRef<SDockTab> TabBeingClosed);
+
 	void OnTimeSelectionChanged(Timing::ETimeChangedFlags InFlags, double InStartTime, double InEndTime);
 
 private:
@@ -94,6 +97,9 @@ private:
 
 	/** The Requests tree view widget */
 	TSharedPtr<SUntypedTableTreeView> RequestsTreeView;
+
+	/** The User Annotations panel widget. */
+	TSharedPtr<TimingProfiler::SUserAnnotationsPanel> UserAnnotationsPanel;
 
 	double SelectionStartTime;
 	double SelectionEndTime;

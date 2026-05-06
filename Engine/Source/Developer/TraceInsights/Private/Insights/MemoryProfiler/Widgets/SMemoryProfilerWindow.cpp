@@ -21,6 +21,7 @@
 #include "Insights/MemoryProfiler/Widgets/SMemTagTreeView.h"
 #include "Insights/TimingProfiler/Tracks/TimeRulerTrack.h"
 #include "Insights/TimingProfiler/ViewModels/TimeMarker.h"
+#include "Insights/TimingProfiler/Widgets/SUserAnnotationsPanel.h"
 #include "Insights/Widgets/SModulesView.h"
 #include "Insights/Widgets/STimingView.h"
 
@@ -31,6 +32,7 @@ const FName FMemoryProfilerTabs::MemInvestigationViewID(TEXT("MemInvestigation")
 const FName FMemoryProfilerTabs::MemTagTreeViewID(TEXT("LowLevelMemTags"));
 const FName FMemoryProfilerTabs::MemAllocTableTreeViewID(TEXT("MemAllocTableTreeView"));
 const FName FMemoryProfilerTabs::ModulesViewID(TEXT("Modules"));
+const FName FMemoryProfilerTabs::UserAnnotationsID(TEXT("UserAnnotations"));
 
 namespace UE::Insights::MemoryProfiler
 {
@@ -414,6 +416,35 @@ void SMemoryProfilerWindow::OnModulesViewClosed(TSharedRef<SDockTab> TabBeingClo
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedRef<SDockTab> SMemoryProfilerWindow::SpawnTab_UserAnnotations(const FSpawnTabArgs& Args)
+{
+	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+		.ShouldAutosize(false)
+		.TabRole(ETabRole::PanelTab)
+		[
+			SAssignNew(UserAnnotationsPanel, TimingProfiler::SUserAnnotationsPanel)
+			.HostTimingView(TimingView)
+		];
+
+	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &SMemoryProfilerWindow::OnUserAnnotationsTabClosed));
+	AddOpenTab(DockTab);
+
+	return DockTab;
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemoryProfilerWindow::OnUserAnnotationsTabClosed(TSharedRef<SDockTab> TabBeingClosed)
+{
+	UserAnnotationsPanel = nullptr;
+
+	RemoveOpenTab(TabBeingClosed);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SMemoryProfilerWindow::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow)
 {
 	TSharedPtr<FMemoryProfilerManager> MemoryProfilerManager = FMemoryProfilerManager::Get();
@@ -479,6 +510,14 @@ void SMemoryProfilerWindow::RegisterTabSpawners()
 			.SetTooltipText(LOCTEXT("ModulesViewTabToolTip", "Opens the Modules panel."))
 			.SetGroup(Group);
 	}
+
+	if (Config.ShouldRegisterMinorTab(FMemoryProfilerTabs::UserAnnotationsID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FMemoryProfilerTabs::UserAnnotationsID, FOnSpawnTab::CreateRaw(this, &SMemoryProfilerWindow::SpawnTab_UserAnnotations))
+			.SetDisplayName(LOCTEXT("UserAnnotationsTabTitle", "Annotations"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Annotation"))
+			.SetGroup(Group);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -486,7 +525,7 @@ void SMemoryProfilerWindow::RegisterTabSpawners()
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<FTabManager::FLayout> SMemoryProfilerWindow::CreateDefaultTabLayout() const
 {
-	return FTabManager::NewLayout("InsightsMemoryProfilerLayout_v1.3")
+	return FTabManager::NewLayout("InsightsMemoryProfilerLayout_v1.4")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -505,6 +544,7 @@ TSharedRef<FTabManager::FLayout> SMemoryProfilerWindow::CreateDefaultTabLayout()
 				->AddTab(FMemoryProfilerTabs::MemInvestigationViewID, ETabState::OpenedTab)
 				->AddTab(FMemoryProfilerTabs::MemTagTreeViewID, ETabState::OpenedTab)
 				->AddTab(FMemoryProfilerTabs::ModulesViewID, ETabState::OpenedTab)
+				->AddTab(FMemoryProfilerTabs::UserAnnotationsID, ETabState::OpenedTab)
 				->SetForegroundTab(FMemoryProfilerTabs::MemInvestigationViewID)
 			)
 		);

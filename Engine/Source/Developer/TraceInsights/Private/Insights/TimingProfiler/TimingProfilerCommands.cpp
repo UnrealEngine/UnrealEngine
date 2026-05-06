@@ -83,6 +83,12 @@ void FTimingProfilerCommands::RegisterCommands()
 		"Toggles the visibility of the Modules view.",
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord());
+
+	UI_COMMAND(ToggleUserAnnotationsViewVisibility,
+		"Annotations",
+		"Toggles the visibility of the Annotations panel",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
 }
 UE_ENABLE_OPTIMIZATION_SHIP
 
@@ -152,6 +158,48 @@ void FTimingViewCommands::RegisterCommands()
 		"Trim the current trace using the selected time range and save it as new trace file.",
 		EUserInterfaceActionType::Button,
 		FInputChord());
+
+	UI_COMMAND(NextAnnotation,
+		"Next Annotation",
+		"Navigate to the next user annotation",
+		EUserInterfaceActionType::Button,
+		FInputChord(EModifierKey::Control, EKeys::N));
+
+	UI_COMMAND(PrevAnnotation,
+		"Previous Annotation",
+		"Navigate to the previous user annotation",
+		EUserInterfaceActionType::Button,
+		FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::N));
+
+	UI_COMMAND(ToggleFloatingAnnotations,
+		"Toggle Floating Annotations",
+		"Toggle floating annotation callouts",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
+
+	UI_COMMAND(ToggleAllAnnotationVisibility,
+		"Toggle All Annotations",
+		"Show or hide all user annotations",
+		EUserInterfaceActionType::Button,
+		FInputChord());
+
+	UI_COMMAND(AddPointAnnotation,
+		"Add Time Annotation",
+		"Add a time annotation at the current position.\nRequires the Annotations track to be visible (toggle via Other menu).",
+		EUserInterfaceActionType::Button,
+		FInputChord(EModifierKey::Control, EKeys::B));
+
+	UI_COMMAND(AddRangeAnnotation,
+		"Add Range Annotation",
+		"Add a range annotation over the current selection.\nRequires the Annotations track to be visible (toggle via Other menu).",
+		EUserInterfaceActionType::Button,
+		FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::B));
+
+	UI_COMMAND(AddEventAnnotation,
+		"Add Event Annotation",
+		"Add an annotation on the hovered event.\nRequires the Annotations track to be visible (toggle via Other menu).",
+		EUserInterfaceActionType::Button,
+		FInputChord(EModifierKey::Control | EModifierKey::Alt, EKeys::B));
 }
 UE_ENABLE_OPTIMIZATION_SHIP
 
@@ -167,6 +215,7 @@ INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FTimingProfilerActionManager, This, ToggleCall
 INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FTimingProfilerActionManager, This, ToggleStatsCountersViewVisibility, IsStatsCountersViewVisible, ShowHideStatsCountersView)
 INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FTimingProfilerActionManager, This, ToggleLogViewVisibility, IsLogViewVisible, ShowHideLogView)
 INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FTimingProfilerActionManager, This, ToggleModulesViewVisibility, IsModulesViewVisible, ShowHideModulesView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FTimingProfilerActionManager, This, ToggleUserAnnotationsViewVisibility, IsUserAnnotationsViewVisible, ShowHideUserAnnotationsView)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

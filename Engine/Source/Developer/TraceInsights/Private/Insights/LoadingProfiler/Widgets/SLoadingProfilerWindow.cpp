@@ -21,6 +21,7 @@
 #include "Insights/InsightsStyle.h"
 #include "Insights/LoadingProfiler/LoadingProfilerManager.h"
 #include "Insights/LoadingProfiler/Widgets/SLoadingProfilerToolbar.h"
+#include "Insights/TimingProfiler/Widgets/SUserAnnotationsPanel.h"
 #include "Insights/Widgets/STimingView.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::LoadingProfiler"
@@ -31,6 +32,7 @@ const FName FLoadingProfilerTabs::ObjectTypeAggregationTreeViewID(TEXT("ObjectTy
 const FName FLoadingProfilerTabs::PackageDetailsTreeViewID(TEXT("PackageDetails"));
 const FName FLoadingProfilerTabs::ExportDetailsTreeViewID(TEXT("ExportDetails"));
 const FName FLoadingProfilerTabs::RequestsTreeViewID(TEXT("Requests"));
+const FName FLoadingProfilerTabs::UserAnnotationsID(TEXT("UserAnnotations"));
 
 namespace UE::Insights::LoadingProfiler
 {
@@ -474,6 +476,35 @@ void SLoadingProfilerWindow::OnRequestsTreeViewTabClosed(TSharedRef<SDockTab> Ta
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedRef<SDockTab> SLoadingProfilerWindow::SpawnTab_UserAnnotations(const FSpawnTabArgs& Args)
+{
+	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+		.ShouldAutosize(false)
+		.TabRole(ETabRole::PanelTab)
+		[
+			SAssignNew(UserAnnotationsPanel, TimingProfiler::SUserAnnotationsPanel)
+			.HostTimingView(TimingView)
+		];
+
+	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &SLoadingProfilerWindow::OnUserAnnotationsTabClosed));
+	AddOpenTab(DockTab);
+
+	return DockTab;
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SLoadingProfilerWindow::OnUserAnnotationsTabClosed(TSharedRef<SDockTab> TabBeingClosed)
+{
+	UserAnnotationsPanel = nullptr;
+
+	RemoveOpenTab(TabBeingClosed);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SLoadingProfilerWindow::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow)
 {
 	TSharedPtr<FLoadingProfilerManager> LoadingProfilerManager = FLoadingProfilerManager::Get();
@@ -552,6 +583,14 @@ void SLoadingProfilerWindow::RegisterTabSpawners()
 			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TableTreeView"))
 			.SetGroup(Group);
 	}
+
+	if (Config.ShouldRegisterMinorTab(FLoadingProfilerTabs::UserAnnotationsID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FLoadingProfilerTabs::UserAnnotationsID, FOnSpawnTab::CreateRaw(this, &SLoadingProfilerWindow::SpawnTab_UserAnnotations))
+			.SetDisplayName(LOCTEXT("UserAnnotationsTabTitle", "Annotations"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Annotation"))
+			.SetGroup(Group);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -559,7 +598,7 @@ void SLoadingProfilerWindow::RegisterTabSpawners()
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<FTabManager::FLayout> SLoadingProfilerWindow::CreateDefaultTabLayout() const
 {
-	return FTabManager::NewLayout("InsightsLoadingProfilerLayout_v1.2")
+	return FTabManager::NewLayout("InsightsLoadingProfilerLayout_v1.3")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -580,6 +619,7 @@ TSharedRef<FTabManager::FLayout> SLoadingProfilerWindow::CreateDefaultTabLayout(
 				->AddTab(FLoadingProfilerTabs::PackageDetailsTreeViewID, ETabState::OpenedTab)
 				->AddTab(FLoadingProfilerTabs::ExportDetailsTreeViewID, ETabState::OpenedTab)
 				->AddTab(FLoadingProfilerTabs::RequestsTreeViewID, ETabState::OpenedTab)
+				->AddTab(FLoadingProfilerTabs::UserAnnotationsID, ETabState::OpenedTab)
 				->SetForegroundTab(FLoadingProfilerTabs::PackageDetailsTreeViewID)
 			)
 		);

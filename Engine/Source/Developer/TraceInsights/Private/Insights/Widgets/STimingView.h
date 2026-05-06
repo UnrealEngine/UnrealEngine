@@ -71,6 +71,7 @@ class FFrameSharedState;
 class FThreadTimingSharedState;
 class FTimingRegionsSharedState;
 class FFileActivitySharedState;
+class FUserAnnotationsTimingViewExtender;
 
 class FTimeRulerTrack;
 class FTimeMarker;
@@ -444,6 +445,49 @@ public:
 	TSharedPtr<FUICommandList> GetCommandList() { return CommandList; }
 
 	void CloseQuickFindTab();
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// User Annotation shortcut handlers
+
+private:
+	// TODO: STimingView here reaches into a specific extender by type, and does so through
+	// FTraceInsightsModule — both of which run against the ITimingViewExtender contract. When
+	// STimingView is eventually split into a trace-agnostic base class (TraceInsightsCore) and a
+	// TimingProfiler-specific derived class, annotations belong in the base as a generic feature.
+	// The intended direction is to register the annotations extender as an IModularFeatures
+	// implementation alongside other plugin extenders (see GetExtenders) and drive it through
+	// generic ITimingViewExtender hooks or a dedicated interface, removing both the type-specific
+	// access and the module dependency. The current direct access is scoped to these private
+	// handlers and the TraceInsights module, so it can be migrated without touching external
+	// callers.
+	UE::Insights::TimingProfiler::FUserAnnotationsTimingViewExtender* FindAnnotationExtender() const;
+
+	/** Cached extender pointer — avoids per-call FModuleManager::GetModulePtr (slow) from CanExecute predicates.
+	 *  Safe because FTraceInsightsModule is process-lifetime: loaded once at IMPLEMENT_MODULE and never
+	 *  unloaded in standalone UnrealInsights or the editor. The extender lives as a value member of the
+	 *  module, so the address is stable for the widget's lifetime. If the module ever becomes unload/
+	 *  reload-capable at runtime, this needs FModuleManager::OnModulesChanged invalidation. */
+	mutable UE::Insights::TimingProfiler::FUserAnnotationsTimingViewExtender* CachedAnnotationExtender = nullptr;
+
+public:
+	void AddPointAnnotation_Execute();
+	bool AddPointAnnotation_CanExecute() const;
+
+	void AddRangeAnnotation_Execute();
+	bool AddRangeAnnotation_CanExecute() const;
+
+	void AddEventAnnotation_Execute();
+	bool AddEventAnnotation_CanExecute() const;
+
+	void ToggleAllAnnotationVisibility_Execute();
+	bool ToggleAllAnnotationVisibility_IsChecked() const;
+
+	void NextAnnotation_Execute();
+	void PrevAnnotation_Execute();
+	bool HasAnyAnnotations() const;
+
+	void ToggleFloatingAnnotations_Execute();
+	bool ToggleFloatingAnnotations_IsChecked() const;
 
 	TSharedPtr<UE::Insights::FFilterConfigurator> GetFilterConfigurator() { return FilterConfigurator; }
 

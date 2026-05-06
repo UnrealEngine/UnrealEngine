@@ -8,6 +8,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/StringBuilder.h"
+#include "Modules/ModuleManager.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Input/SButton.h"
@@ -26,10 +27,15 @@
 #include "InsightsCore/Common/TimeUtils.h"
 
 // TraceInsights
+#include "Insights/IUnrealInsightsModule.h"
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/Log.h"
+#include "Insights/TimingProfiler/Models/UserAnnotation.h"
+#include "Insights/TimingProfiler/Models/UserAnnotationStore.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
+#include "Insights/TimingProfiler/UserAnnotationsTimingViewExtender.h"
+#include "Insights/TraceInsightsModule.h"
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrack.h"
 #include "Insights/TimingProfiler/ViewModels/FrameStatsHelper.h"
 #include "Insights/TimingProfiler/ViewModels/FrameTrackHelper.h"
@@ -61,7 +67,17 @@ SFrameTrack::~SFrameTrack()
 {
 	UnregisterTimingViewCallbacks();
 
-	TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
+	if (OnAnnotationStoreChangedHandle.IsValid())
+	{
+		if (FTraceInsightsModule* Module = static_cast<FTraceInsightsModule*>(
+				FModuleManager::GetModulePtr<IUnrealInsightsModule>("TraceInsights")))
+		{
+			Module->GetUserAnnotationsExtender().GetOnAnnotationStoreChanged().Remove(OnAnnotationStoreChangedHandle);
+		}
+	}
+
+	TSharedPtr<FTimingProfilerManager> ProfilerManager = FTimingProfilerManager::Get();
+	TSharedPtr<STimingProfilerWindow> ProfilerWindow = ProfilerManager.IsValid() ? ProfilerManager->GetProfilerWindow() : nullptr;
 	if (ProfilerWindow.IsValid())
 	{
 		TArray<uint32> TimerIds;
@@ -173,6 +189,31 @@ void SFrameTrack::Construct(const FArguments& InArgs)
 	UpdateHorizontalScrollBar();
 
 	BindCommands();
+
+	// Subscribe to the annotations extender's store-changed broadcast; one-shot acquire below.
+	if (FTraceInsightsModule* Module = static_cast<FTraceInsightsModule*>(
+			FModuleManager::GetModulePtr<IUnrealInsightsModule>("TraceInsights")))
+	{
+		FUserAnnotationsTimingViewExtender& Extender = Module->GetUserAnnotationsExtender();
+		OnAnnotationStoreChangedHandle = Extender.GetOnAnnotationStoreChanged().AddSP(
+			this, &SFrameTrack::RefreshAnnotationStore);
+		RefreshAnnotationStore();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SFrameTrack::RefreshAnnotationStore()
+{
+	FTraceInsightsModule* Module = static_cast<FTraceInsightsModule*>(
+		FModuleManager::GetModulePtr<IUnrealInsightsModule>("TraceInsights"));
+	if (!Module)
+	{
+		AnnotationStoreWeak.Reset();
+		return;
+	}
+	// Assigns null when no current session — prevents stale sibling-window store during trace switch.
+	AnnotationStoreWeak = Module->GetUserAnnotationsExtender().GetAnnotationStoreForCurrentSession();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -687,6 +728,38 @@ int32 SFrameTrack::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 				const double StartTime = TimingView->GetViewport().GetStartTime();
 				const double EndTime = TimingView->GetViewport().GetEndTime();
 				Helper.DrawHighlightedInterval(*GameFrameSeries, StartTime, EndTime);
+			}
+		}
+
+		// Draw annotation indicators. Suppress when annotations are globally toggled off.
+		{
+			TSharedPtr<FUserAnnotationStore> AnnotationStore = AnnotationStoreWeak.Pin();
+			if (AnnotationStore.IsValid() && AnnotationStore->AreAnnotationsVisible())
+			{
+				const FAxisViewportInt32& ViewportX = Viewport.GetHorizontalAxisViewport();
+				constexpr float HeadW = 6.0f;  // Width of the indicator head
+				constexpr float HeadH = 10.0f; // Height of the indicator head
+				constexpr float StemW = 1.0f;   // Width of the vertical stem line
+
+				for (const FUserAnnotation& Annotation : AnnotationStore->GetAllAnnotations())
+				{
+					if (!Annotation.bVisible || Annotation.GameFrameNumber == 0)
+					{
+						continue;
+					}
+
+					const float X = ViewportX.GetOffsetForValue(static_cast<int32>(Annotation.GameFrameNumber));
+					if (X >= -HeadW && X <= ViewWidth + HeadW)
+					{
+						const FLinearColor HeadColor(Annotation.Color.R, Annotation.Color.G, Annotation.Color.B, 0.9f);
+						const FLinearColor StemColor(Annotation.Color.R, Annotation.Color.G, Annotation.Color.B, 0.5f);
+						// Draw head (solid rectangle at the top)
+						DrawContext.DrawBox(X - HeadW * 0.5f, 0.0f, HeadW, HeadH, WhiteBrush, HeadColor);
+						// Draw stem (vertical line spanning the full frame graph height)
+						DrawContext.DrawBox(X - StemW * 0.5f, HeadH, StemW, ViewHeight - HeadH, WhiteBrush, StemColor);
+					}
+				}
+				DrawContext.LayerId++;
 			}
 		}
 

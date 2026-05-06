@@ -48,6 +48,9 @@ public:
 
 	/** Toggles visibility for the Modules view. */
 	TSharedPtr<FUICommandInfo> ToggleModulesViewVisibility;
+
+	/** Toggles visibility for the User Annotations view. */
+	TSharedPtr<FUICommandInfo> ToggleUserAnnotationsViewVisibility;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -83,6 +86,27 @@ public:
 
 	/** Trim the current trace using the selected time range and save it as new trace file. */
 	TSharedPtr<FUICommandInfo> TrimAndSaveAs;
+
+	/** Navigate to the next user annotation. */
+	TSharedPtr<FUICommandInfo> NextAnnotation;
+
+	/** Navigate to the previous user annotation. */
+	TSharedPtr<FUICommandInfo> PrevAnnotation;
+
+	/** Toggle floating annotation callouts. */
+	TSharedPtr<FUICommandInfo> ToggleFloatingAnnotations;
+
+	/** Toggle all annotation visibility. */
+	TSharedPtr<FUICommandInfo> ToggleAllAnnotationVisibility;
+
+	/** Add a point annotation at the current time. */
+	TSharedPtr<FUICommandInfo> AddPointAnnotation;
+
+	/** Add a range annotation over the current selection. */
+	TSharedPtr<FUICommandInfo> AddRangeAnnotation;
+
+	/** Add an event annotation on the hovered event. */
+	TSharedPtr<FUICommandInfo> AddEventAnnotation;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -111,6 +135,7 @@ private:
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleStatsCountersViewVisibility)
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleLogViewVisibility)
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleModulesViewVisibility)
+	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleUserAnnotationsViewVisibility)
 
 	//////////////////////////////////////////////////
 

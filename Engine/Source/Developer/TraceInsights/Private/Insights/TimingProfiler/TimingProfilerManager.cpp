@@ -16,6 +16,9 @@
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsSettings.h"
 #include "Insights/InsightsStyle.h"
+#include "Insights/IUnrealInsightsModule.h"
+#include "Insights/TimingProfiler/UserAnnotationsTimingViewExtender.h"
+#include "Insights/TraceInsightsModule.h"
 #include "Insights/TimingProfiler/ViewModels/TimerButterflyAggregator.h"
 #include "Insights/TimingProfiler/ViewModels/TimerNode.h"
 #include "Insights/TimingProfiler/ViewModels/TimingExporter.h"
@@ -166,6 +169,7 @@ void FTimingProfilerManager::BindCommands()
 	ActionManager.Map_ToggleStatsCountersViewVisibility();
 	ActionManager.Map_ToggleLogViewVisibility();
 	ActionManager.Map_ToggleModulesViewVisibility();
+	ActionManager.Map_ToggleUserAnnotationsViewVisibility();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -522,6 +526,19 @@ void FTimingProfilerManager::ShowHideModulesView(const bool bIsVisible)
 	if (Wnd)
 	{
 		Wnd->ShowHideTab(FTimingProfilerTabs::ModulesViewID, bIsVisible);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTimingProfilerManager::ShowHideUserAnnotationsView(const bool bIsVisible)
+{
+	bIsUserAnnotationsViewVisible = bIsVisible;
+
+	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
+	if (Wnd)
+	{
+		Wnd->ShowHideTab(FTimingProfilerTabs::UserAnnotationsID, bIsVisible);
 	}
 }
 
@@ -1301,6 +1318,22 @@ void FTimingProfilerManager::SetEventDepthLimitMax(uint32 InEventDepthLimitMax)
 	// Persistent option. Save it to the config file.
 	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
 	Settings.SetAndSaveTimingTrackDepthLimitMax(static_cast<int32>(EventDepthLimitMax));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FUserAnnotationsTimingViewExtender* FTimingProfilerManager::GetUserAnnotationsExtender()
+{
+	if (!CachedUserAnnotationsExtender)
+	{
+		FTraceInsightsModule* Module = static_cast<FTraceInsightsModule*>(
+			FModuleManager::GetModulePtr<IUnrealInsightsModule>("TraceInsights"));
+		if (Module)
+		{
+			CachedUserAnnotationsExtender = &Module->GetUserAnnotationsExtender();
+		}
+	}
+	return CachedUserAnnotationsExtender;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

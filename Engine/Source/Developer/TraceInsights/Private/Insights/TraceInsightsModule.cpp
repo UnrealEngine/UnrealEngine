@@ -2,6 +2,7 @@
 
 #include "TraceInsightsModule.h"
 
+#include "Features/IModularFeatures.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/LayoutService.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -45,6 +46,7 @@
 #include "Insights/TaskGraphProfiler/TaskGraphProfilerManager.h"
 #include "Insights/Tests/InsightsTestRunner.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
+#include "Insights/TimingProfiler/UserAnnotationsTimingViewExtender.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -91,6 +93,11 @@ void FTraceInsightsModule::StartupModule()
 	RegisterComponent(UE::Insights::SpatialProfiler::FSpatialProfilerManager::CreateInstance());
 	RegisterComponent(Insights::FTableImportTool::CreateInstance());
 
+	// Register User Annotations extender as a modular feature
+	IModularFeatures::Get().RegisterModularFeature(
+		UE::Insights::Timing::TimingViewExtenderFeatureName,
+		&UserAnnotationsExtender);
+
 #if !WITH_EDITOR
 	ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
 	SourceCodeAccessModule.OnOpenFileFailed().AddRaw(this, &FTraceInsightsModule::HandleCodeAccessorOpenFileFailed);
@@ -112,6 +119,11 @@ void FTraceInsightsModule::ShutdownModule()
 		SourceCodeAccessModule.OnOpenFileFailed().RemoveAll(this);
 	}
 #endif
+
+	// Unregister User Annotations extender
+	IModularFeatures::Get().UnregisterModularFeature(
+		UE::Insights::Timing::TimingViewExtenderFeatureName,
+		&UserAnnotationsExtender);
 
 	if (PersistentLayout.IsValid())
 	{
