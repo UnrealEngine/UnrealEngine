@@ -343,32 +343,38 @@ void UFastGeoContainer::StartRegisterTransition()
 
 bool UFastGeoContainer::IsRegistering() const
 {
+	check(IsInGameThread());
 	return RegistrationState == ERegistrationState::Registering;
 }
 
 bool UFastGeoContainer::IsRegistered() const
 {
+	check(IsInGameThread());
 	return RegistrationState == ERegistrationState::Registered;
 }
 
 bool UFastGeoContainer::IsFullyRegistered() const
 {
+	check(IsInGameThread());
 	// Recreate is post-registration background work -- container IS fully registered.
 	return (RegistrationState == ERegistrationState::Registered) && !HasAnyPendingRegistrationTasks();
 }
 
 bool UFastGeoContainer::IsUnregistering() const
 {
+	check(IsInGameThread());
 	return RegistrationState == ERegistrationState::Unregistering;
 }
 
 bool UFastGeoContainer::IsUnregistered() const
 {
+	check(IsInGameThread());
 	return RegistrationState == ERegistrationState::Unregistered;
 }
 
 bool UFastGeoContainer::IsFullyUnregistered() const
 {
+	check(IsInGameThread());
 	return (RegistrationState == ERegistrationState::Unregistered) && !HasAnyPendingTasks();
 }
 
@@ -2455,6 +2461,15 @@ bool UFastGeoContainer::IsUsingSurrogateComponents() const
 	return IsValid(SurrogateActor) && UFastGeoWorldSubsystem::ShouldAllowSurrogateComponents();
 }
 
+// Worker-thread contract: SurrogateActor is set once via UPROPERTY serialization at PostLoad
+// and is never reassigned at runtime. The async physics-state worker reads this pointer (and
+// dereferences AFastGeoSurrogateActor::SurrogateComponents, which is also set at level load
+// and not mutated at runtime) during OnAsyncCreatePhysicsState. Safety relies on the registered
+// lifetime drain: WaitForAllPendingWorkCompletion ensures no physics worker is in flight when
+// GT marks the surrogate actor as garbage during teardown. If a future change introduces a
+// runtime mutation of SurrogateActor (or of SurrogateComponents on the actor), this getter
+// stops being worker-safe and the value must be cached in FFastGeoAsyncContext on GT before
+// dispatching the worker.
 AFastGeoSurrogateActor* UFastGeoContainer::GetSurrogateActor() const
 {
 	return SurrogateActor;
