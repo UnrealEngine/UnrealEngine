@@ -6,6 +6,7 @@
 #include "Materials/MaterialIRTypes.h"
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRExtern.h"
+#include "Materials/MaterialIRUserData.h"
 #include "Materials/MaterialTranslatorProfile.h"
 
 #if WITH_EDITOR
@@ -316,6 +317,11 @@ struct FSubstrateToonDesc
 class FEmitter
 {
 public:
+	FEmitter(const FEmitter&) = delete;
+	FEmitter& operator=(const FEmitter&) = delete;
+	FEmitter(FEmitter&&) = delete;
+	FEmitter& operator=(FEmitter&&) = delete;
+
 	/*--------------------------------- Error handling ---------------------------------*/
 
 	// Returns whether the emitter is in a non-clean state (pending dependency or error).
@@ -953,7 +959,10 @@ public:
 	// Parameter blended version of SubstrateSelect, selecting and thus enforcing a single BSDF per pixel: A and B.
 	UE_API FValueRef SubstrateSelectParameterBlending(FValueRef A, FValueRef B, FValueRef SelectValueArg, FValueRef SharedLocalBasisIndexMacro);
 
-	/*---------------------------- Pass through accessors -----------------------------*/
+	/*---------------------- User Data & Pass through accessors  -----------------------*/
+	
+	// Returns the user data sidecar bound to the module being built.
+	FMaterialIRUserData& UserData() { check(UserDataPtr); return *UserDataPtr; }
 
 	// Returns the shader platform the source material is translating for.
 	UE_API EShaderPlatform GetShaderPlatform() const;
@@ -1004,8 +1013,11 @@ private:
 	FValueRef EmitPrototype_Internal(FValue& Value);
 
 private:
+	// Non-owning pointer to the module's user data, wired up during emitter initialization.
+	FMaterialIRUserData* UserDataPtr{};
+
 	// Pointer to the builder internal implementation.
-	FMaterialIRModuleBuilderImpl* BuilderImpl{};
+	MIR::Internal::FMaterialIRModuleBuilderImpl* BuilderImpl{};
 
 	// Whether the FMaterial being translated is a preview material
 	bool bIsPreviewMaterial = false;
@@ -1072,8 +1084,7 @@ private:
 	// Whether the current expression opts into on-demand input resolution via MIR_OnDemandInputRequest metadata.
 	bool bExpressionRequestsInputsOnDemand = false;
 
-	friend FMaterialIRModuleBuilder;
-	friend FMaterialIRModuleBuilderImpl;
+	friend MIR::Internal::FMaterialIRModuleBuilderImpl;
 };
 
 //------------------------------------------------------------------------

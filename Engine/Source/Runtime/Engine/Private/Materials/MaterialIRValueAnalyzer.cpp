@@ -72,6 +72,7 @@ static void Extern_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FExtern* Ext
 	MIR::FExternAnalysisContext Context = {
 		.MaterialInterface = Analyzer.MaterialInterface,
 		.Module = Analyzer.Module,
+		.BuilderUserData = Analyzer.BuilderUserData,
 		.Extern_Internal = Extern,
 	};
 	Extern->Analyze(Context);
@@ -82,6 +83,7 @@ static void Extern_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MIR::FExte
 	MIR::FExternAnalysisContext Context = {
 		.MaterialInterface = Analyzer.MaterialInterface,
 		.Module = Analyzer.Module,
+		.BuilderUserData = Analyzer.BuilderUserData,
 		.Extern_Internal = Extern,
 	};
 	Extern->AnalyzeInStage(Context, Stage);
@@ -95,7 +97,7 @@ static int32 AcquireVTStackIndex(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPag
 		FMaterialIRValueAnalyzer::FVTStackEntry& VTStack = Analyzer.VTStacks[VTStackIndex];
 
 		// Don't reuse a full stack unless this texture is already a layer in it
-		const FMaterialVirtualTextureStack& VTStackData = Analyzer.CompilationOutput->UniformExpressionSet.GetVTStack(VTStackIndex);
+		const FMaterialVirtualTextureStack& VTStackData = Analyzer.Module->GetCompilationOutput().UniformExpressionSet.GetVTStack(VTStackIndex);
 		const bool bStackIsFull = VTStackData.AreLayersFull() && VTStackData.FindLayer(TextureUniformIndex) == INDEX_NONE;
 
 		if (!bStackIsFull &&
@@ -125,7 +127,7 @@ static int32 AcquireVTStackIndex(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPag
 	VTStack.AspectRatio = VTPageTableRead.AspectRatio;
 	VTStack.PreallocatedStackTextureIndex = PreallocatedStackTextureIndex;
 
-	return Analyzer.CompilationOutput->UniformExpressionSet.AddVTStack(PreallocatedStackTextureIndex);
+	return Analyzer.Module->GetCompilationOutput().UniformExpressionSet.AddVTStack(PreallocatedStackTextureIndex);
 }
 
 static void VTPageTableRead_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPageTableRead* VTPageTableRead, MIR::EStage Stage)
@@ -166,18 +168,19 @@ static void VTPageTableRead_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, M
 	VTPageTableRead->VTStackIndex = VTStackIndex;
 
 	// Check if VT layer is already known. Otherwise, acquire VT layer
+	FUniformExpressionSet& UniformExpressionSet = Analyzer.Module->GetCompilationOutput().UniformExpressionSet;
 	if (VTLayerIndex != INDEX_NONE)
 	{
 		// The layer index in the VT stack is already known, so fetch the page table from the texture object and assign it to the VT stack
 		VTPageTableRead->VTPageTableIndex = VTPageTableIndex;
-		Analyzer.CompilationOutput->UniformExpressionSet.SetVTLayer(VTStackIndex, VTLayerIndex, TextureUniformIndex);
+		UniformExpressionSet.SetVTLayer(VTStackIndex, VTLayerIndex, TextureUniformIndex);
 	}
 	else
 	{
-		int32 AcquiredVTLayerIndex = Analyzer.CompilationOutput->UniformExpressionSet.GetVTStack(VTStackIndex).FindLayer(TextureUniformIndex);
+		int32 AcquiredVTLayerIndex = UniformExpressionSet.GetVTStack(VTStackIndex).FindLayer(TextureUniformIndex);
 		if (AcquiredVTLayerIndex == INDEX_NONE)
 		{
-			AcquiredVTLayerIndex = Analyzer.CompilationOutput->UniformExpressionSet.AddVTLayer(VTStackIndex, TextureUniformIndex);
+			AcquiredVTLayerIndex = UniformExpressionSet.AddVTLayer(VTStackIndex, TextureUniformIndex);
 		}
 		VTPageTableRead->VTPageTableIndex = AcquiredVTLayerIndex;
 	}
@@ -219,7 +222,7 @@ static UE::Shader::FValue ConstantToShaderValue(const MIR::FValue* Constant)
 static void PrimitiveUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FPrimitiveUniform* PrimitiveUniform)
 {
 	MIR::FPrimitive PrimitiveType = PrimitiveUniform->Type.GetPrimitive();
-	FUniformExpressionSet& UniformExpressionSet = Analyzer.CompilationOutput->UniformExpressionSet;
+	FUniformExpressionSet& UniformExpressionSet = Analyzer.Module->GetCompilationOutput().UniformExpressionSet;
 
 	// Declare the default value on the Uniform Expression Set and retrieve its uniform buffer offset.
 	UE::Shader::FValue DefaultShaderValue = ConstantToShaderValue(PrimitiveUniform->DefaultConstant);
@@ -300,7 +303,7 @@ static int32 RegisterTextureUniform(
 	check(TextureParameterInfo.TextureIndex != INDEX_NONE);
 
 	const EMaterialTextureParameterType ParamType = TextureMaterialValueTypeToParameterType(TextureValueType);
-	return Analyzer.CompilationOutput->UniformExpressionSet.FindOrAddTextureParameter(ParamType, TextureParameterInfo);
+	return Analyzer.Module->GetCompilationOutput().UniformExpressionSet.FindOrAddTextureParameter(ParamType, TextureParameterInfo);
 }
 
 static int32 RegisterTextureExternalUniform(FMaterialIRValueAnalyzer& Analyzer, UTexture* TextureObject)
@@ -314,7 +317,7 @@ static int32 RegisterTextureExternalUniform(FMaterialIRValueAnalyzer& Analyzer, 
 		.SourceTextureIndex = Analyzer.MaterialInterface->GetDefaultTextureIdx(TextureObject),
 	};
 
-	return Analyzer.CompilationOutput->UniformExpressionSet.FindOrAddExternalTextureParameter(ExternalTextureInfo);
+	return Analyzer.Module->GetCompilationOutput().UniformExpressionSet.FindOrAddExternalTextureParameter(ExternalTextureInfo);
 }
 
 static void TextureUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FTextureUniform* TextureUniform)
@@ -347,7 +350,7 @@ static void SparseVolumeTextureUniform_Analyze(FMaterialIRValueAnalyzer& Analyze
 
 static void PreshaderParameter_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FPreshaderParameter* Parameter)
 {
-	FUniformExpressionSet& UniformExpressionSet = Analyzer.CompilationOutput->UniformExpressionSet;
+	FUniformExpressionSet& UniformExpressionSet = Analyzer.Module->GetCompilationOutput().UniformExpressionSet;
 
 	// Get parameter name from source parameter
 	FName SourceParameterName;
@@ -503,7 +506,7 @@ static void TextureUniform_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MI
 		default:							checkNoEntry();			return;
 	}
 
-	Analyzer.CompilationOutput->UniformExpressionSet.AddTextureShaderFrequencyMask(
+	Analyzer.Module->GetCompilationOutput().UniformExpressionSet.AddTextureShaderFrequencyMask(
 		ParamType,
 		TextureUniform->Analysis_UniformIndex,
 		static_cast<EShaderFrequencyMask>(1u << Frequency)
@@ -521,7 +524,7 @@ static void SparseVolumeTextureUniform_AnalyzeInStage(FMaterialIRValueAnalyzer& 
 		default:				checkNoEntry();		return;
 	}
 
-	Analyzer.CompilationOutput->UniformExpressionSet.AddTextureShaderFrequencyMask(
+	Analyzer.Module->GetCompilationOutput().UniformExpressionSet.AddTextureShaderFrequencyMask(
 		EMaterialTextureParameterType::SparseVolume,
 		SVTUniform->Analysis_UniformIndex,
 		static_cast<EShaderFrequencyMask>(1u << Frequency)
@@ -687,18 +690,6 @@ static void AnalyzeForPreshader(FMaterialIRPreshader* Preshader, MIR::FValue* Va
 //////////////////////////////////////////////////////////////////////////////////////////
 // FMaterialIRValueAnalyzer
 //////////////////////////////////////////////////////////////////////////////////////////
-
-void FMaterialIRValueAnalyzer::Setup(UMaterialInterface* InMaterialInterface, FMaterialIRModule* InModule, FMaterialIRPreshader* InPreshader, FMaterialInsights* InInsights)
-{
-	MaterialInterface = InMaterialInterface;
-	Module = InModule;
-	Insights = InInsights;
-	Preshader = InPreshader;
-	CompilationOutput = &InModule->GetCompilationOutput();
-	UniformPrimitiveDefaultValueOffsets = {};
-	VTStacks = {};
-	CurrentEntryPointIndex = INDEX_NONE;
-}
 
 void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 {

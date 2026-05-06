@@ -44,9 +44,6 @@
 // property upstream.
 struct FMaterialIRValueAnalyzer
 {
-	// Resets the analyzer to process a new translation run.
-	void Setup(UMaterialInterface* InMaterialInterface, FMaterialIRModule* InModule, FMaterialIRPreshader* InPreshader, FMaterialInsights* InInsights = nullptr);
-		
 	// Performs stage-agnostic analysis on the given value.
 	void Analyze(MIR::FValue* Value);
 
@@ -58,15 +55,15 @@ struct FMaterialIRValueAnalyzer
 	
 	// The destination module that will contain the result of material translation.
 	FMaterialIRModule* Module{};
+
+	// Reference to the UserData container in the Builder (same as FEmitter::UserData()).
+	FMaterialIRUserData* BuilderUserData{};
 	
 	// Optional. Specifies the target MaterialInsights to populate, if provided.
 	FMaterialInsights* Insights{};
 
 	// Preshader intermediate representation
 	FMaterialIRPreshader* Preshader{};
-
-	// The destination compilation output whose state to populate, based on the values being analyzed.
-	FMaterialCompilationOutput* CompilationOutput{};
 
 	// Entry point currently driving Analyze / AnalyzeInStage. INDEX_NONE outside an analyzer call.
 	// Hooks read this to address per-entry-point linkage (graph properties, num users, blocks, ...).

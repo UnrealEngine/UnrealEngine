@@ -11,6 +11,7 @@
 #if WITH_EDITOR
 
 FMaterialIRModule::FMaterialIRModule()
+: UserData{ Allocator }
 {
 }
 
@@ -38,6 +39,7 @@ void FMaterialIRModule::Empty()
 	CustomOutputs.Empty();
 	CustomOutputGroups.Empty();
 	SubstrateData = {};
+	UserData.Empty();
 	Allocator.Flush();
 }
 

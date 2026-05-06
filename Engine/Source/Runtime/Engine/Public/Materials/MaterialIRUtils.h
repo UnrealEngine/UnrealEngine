@@ -26,10 +26,10 @@ struct FSimpleStringView
 };
 
 // Creates a T instance using specified memstack allocator.
-template<typename T>
-T* MemStackAlloc(FMemStackBase& Allocator)
+template<typename T, typename... TArgs>
+T* MemStackAlloc(FMemStackBase& Allocator, TArgs&&... Args)
 {
-	return new (Allocator.PushBytes(sizeof(T), alignof(T))) T{};
+	return new (Allocator.PushBytes(sizeof(T), alignof(T))) T{ Forward<TArgs>(Args)... };
 }
 
 // Use this to efficiently allocate a temporary array using MemStack, instead

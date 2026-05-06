@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Materials/MaterialIR.h"
+#include "Materials/MaterialIRUserData.h"
 #include "MaterialShared.h"
 #include "Misc/MemStack.h"
 
@@ -110,6 +111,14 @@ public:
 
 	// Clears the module, releasing all stored data.
 	void Empty();
+
+	// Use returned object to Make/Set and then later Get user data that needs bound to a module and with
+	// the same lifetime of this module.
+	// This mechanism is useful to declare feature-specific sidecar data that you can for instance read/write
+	// in support of custom Extern instructions when implementing a new feature. These side effects can be after
+	// translation further manipulated to complete your feature implementation.
+	FMaterialIRUserData& GetUserData() { return UserData; }
+	const FMaterialIRUserData& GetUserData() const { return UserData; }
 
 	// Returns the shader platform associated with this module.
 	EShaderPlatform GetShaderPlatform() const { return ShaderPlatform; }
@@ -245,6 +254,9 @@ private:
 	// The chunk allocator used to contain child allocations (e.g., values, interned strings, etc)
 	FMemStackBase Allocator;
 
+	// Sidecar storage for feature-specific data attached to this module (see GetUserData()).
+	FMaterialIRUserData UserData;
+
 	// Target shader platform.
 	EShaderPlatform ShaderPlatform;
 
@@ -313,8 +325,7 @@ private:
 	// @massimo.tristano remove these friends and instead add the necessary public facing
 	// non-const accessors
 	friend MIR::FEmitter;
-	friend FMaterialIRModuleBuilder;
-	friend FMaterialIRModuleBuilderImpl;
+	friend MIR::Internal::FMaterialIRModuleBuilderImpl;
 };
 
 #endif // #if WITH_EDITOR

@@ -112,16 +112,19 @@ struct FSubgraphContext
 };
 
 // Main implementation struct for the MIR module builder.
-struct FMaterialIRModuleBuilderImpl
+struct MIR::Internal::FMaterialIRModuleBuilderImpl
 {
 	// Public builder interface that owns this implementation.
-	FMaterialIRModuleBuilder* Builder;
+	FMaterialIRModuleBuildParams Params;
 
 	// Target module being constructed.
 	FMaterialIRModule* Module;
 
 	// IR value emitter used by expression Build() methods.
 	MIR::FEmitter Emitter;
+
+	// Build-scoped sidecar data exposed via FMaterialIRModuleBuilder::UserData().
+	FMaterialIRUserData UserData;
 
 	// Receives translation events and populates the target FMaterialInsights.
 	MIR::FMaterialIRMetadataBuilder MetadataBuilder;
@@ -169,22 +172,30 @@ struct FMaterialIRModuleBuilderImpl
 	// The layers expression whose graph was overridden by CachedLayerOverride; restored after build.
 	UMaterialExpressionMaterialAttributeLayers* CachedLayersExpression{};
 
-	// Sets up everything needed before expression graph traversal can begin.
-	void Step_Initialize(FMaterialIRModuleBuilder* InBuilder, FMaterialIRModule* InModule)
+	// Wires UserData to the builder's allocator; other members default-initialize.
+	FMaterialIRModuleBuilderImpl(FMemStackBase& Allocator)
+	: UserData { Allocator }
 	{
-		this->Builder = InBuilder;
+	}
+
+	// Sets up everything needed before expression graph traversal can begin.
+	void Step_Initialize(FMaterialIRModule* InModule)
+	{
 		this->Module = InModule;
 
 		// Setup the Builder implementation
-		ValueAnalyzer.Setup(Builder->MaterialInterface, Module, &Preshader, Builder->TargetInsights);
+		ValueAnalyzer.MaterialInterface = Params.MaterialInterface;
+		ValueAnalyzer.Module = Module;
+		ValueAnalyzer.Insights = Params.TargetInsights;
+		ValueAnalyzer.Preshader = &Preshader;
 
 		// Empty the module and set it up
 		Module->Empty();
-		Module->ShaderPlatform = Builder->ShaderPlatform;
-		Module->TargetPlatform = Builder->TargetPlatform;
-		Module->FeatureLevel = Builder->FeatureLevel;
-		Module->QualityLevel = Builder->QualityLevel;
-		Module->BlendMode = Builder->BlendMode;
+		Module->ShaderPlatform = Params.ShaderPlatform;
+		Module->TargetPlatform = Params.TargetPlatform;
+		Module->FeatureLevel = Params.FeatureLevel;
+		Module->QualityLevel = Params.QualityLevel;
+		Module->BlendMode = Params.BlendMode;
 
 		// Declare a entry point to evaluate the vertex stage.
 		Module->AddEntryPoint(TEXTVIEW("VertexStage"), MIR::Stage_Vertex, 1);
@@ -196,15 +207,16 @@ struct FMaterialIRModuleBuilderImpl
 
 		// Setup the emitter and initialize it
 		Emitter.BuilderImpl = this;
-		Emitter.bIsPreviewMaterial = Builder->bIsPreviewMaterial;
-		Emitter.Profile = Builder->Profile;
-		Emitter.MaterialInterface = Builder->MaterialInterface;
-		Emitter.BaseMaterial = Builder->MaterialInterface->GetBaseMaterial();
+		Emitter.bIsPreviewMaterial = Params.bIsPreviewMaterial;
+		Emitter.Profile = Params.Profile;
+		Emitter.MaterialInterface = Params.MaterialInterface;
+		Emitter.BaseMaterial = Params.MaterialInterface->GetBaseMaterial();
 		Emitter.Module = Module;
-		Emitter.StaticParameterSet = Builder->StaticParameters;
+		Emitter.UserDataPtr = &Module->GetUserData();
+		Emitter.StaticParameterSet = Params.StaticParameters;
 		Emitter.SubstrateTranslatorData = &SubstrateTranslatorData;
 		Emitter.MetadataBuilder = &MetadataBuilder;
-		MetadataBuilder.Setup(Builder->TargetInsights);
+		MetadataBuilder.Setup(Params.TargetInsights);
 
 		// Root scope for values emitted at the material level.
 		RootContext = FSubgraphContext::Create(ContextAllocator, nullptr, nullptr, 0, {});
@@ -218,7 +230,7 @@ struct FMaterialIRModuleBuilderImpl
 		DefaultMaterialAggregate = Emitter.Aggregate(MaterialAttributesAggregate::Get());
 
 		// Set the preview input expression
-		PreviewInput.Expression = Builder->PreviewExpression;
+		PreviewInput.Expression = Params.PreviewExpression;
 
 
 		// SUBSTRATE INITIALIZATION
@@ -229,20 +241,20 @@ struct FMaterialIRModuleBuilderImpl
 		{
 			SubstrateTranslatorData.SubstrateCompilationConfig = *SubstrateCompilationConfig;
 		}
-		SubstrateTranslatorData.Initialize(Builder->MaterialInterface, Module->CompilationOutput, nullptr, &Emitter);
+		SubstrateTranslatorData.Initialize(Params.MaterialInterface, Module->CompilationOutput, nullptr, &Emitter);
 
 		FMaterialShadingModelField MaterialShadingModels;
 		// If the material gets its shading model from material expressions and we have compiled one or more shading model expressions already, 
 		// then use that shading model field instead. It's the most optimal set of shading models
-		if (Builder->MaterialInterface->IsShadingModelFromMaterialExpression())
+		if (Params.MaterialInterface->IsShadingModelFromMaterialExpression())
 		{
 			// This also correctly fetches all shading models form the graphs since material rebuild the "ShadingModels" field.
 			// SUBSTRATE_TODO It would be better to use Module->ShadingModelsFromCompilation gathered from the graph using static evaluation/switches but it is evaluated later.
-			MaterialShadingModels = Builder->MaterialInterface->GetShadingModels();
+			MaterialShadingModels = Params.MaterialInterface->GetShadingModels();
 		}
 		else
 		{
-			MaterialShadingModels = Builder->MaterialInterface->GetShadingModels();
+			MaterialShadingModels = Params.MaterialInterface->GetShadingModels();
 			UMaterialInterface::FilterOutPlatformShadingModels(Module->ShaderPlatform, MaterialShadingModels);
 		}
 
@@ -297,7 +309,7 @@ struct FMaterialIRModuleBuilderImpl
 		}
 		if (CachedLayerOverride.IsSet())
 		{
-			if (FMaterialResource* Resource = Builder->MaterialInterface->GetMaterialResource(Module->ShaderPlatform))
+			if (FMaterialResource* Resource = Params.MaterialInterface->GetMaterialResource(Module->ShaderPlatform))
 			{
 				Resource->FeedbackMaterialLayersInstancedGraphFromCompilation(&CachedLayerOverride.GetValue());
 			}
@@ -341,7 +353,7 @@ struct FMaterialIRModuleBuilderImpl
 	void PushRootExpressionDependencies()
 	{
 		// If we are processing from the Material Attributes output node, push that dependency here.
-		if (Builder->MaterialInterface->GetMaterial()->bUseMaterialAttributes)
+		if (Params.MaterialInterface->GetMaterial()->bUseMaterialAttributes)
 		{
 			FMaterialInputDescription Input;
 			GetExpressionInputDescription(MP_MaterialAttributes, Input);
@@ -371,7 +383,7 @@ struct FMaterialIRModuleBuilderImpl
 		// Note: unfortunately the vertex interpolator expression derives from custom output (even if it isn't a custom output)
 		// 	     as an artifact of the old translator. We're only interested in actual custom outputs, as vertex interpolators are
 		//       handled differently. When the old translator is removed, make UMaterialExpressionVertexInterpolator a simple UMaterialExpression.
-		for (UMaterialExpression* Expression : Builder->MaterialInterface->GetMaterial()->GetExpressions())
+		for (UMaterialExpression* Expression : Params.MaterialInterface->GetMaterial()->GetExpressions())
 		{
 			if (Cast<UMaterialExpressionCustomOutput>(Expression) && !Cast<UMaterialExpressionVertexInterpolator>(Expression))
 			{
@@ -846,7 +858,7 @@ struct FMaterialIRModuleBuilderImpl
 			}
 
 			// Push insight for the MaterialAttributes connection itself so the edge colorizes.
-			MetadataBuilder.OnConnection(Builder->MaterialInterface->GetMaterial(), (int32)MP_MaterialAttributes, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, MaterialAttributesValue->Type);
+			MetadataBuilder.OnConnection(Params.MaterialInterface->GetMaterial(), (int32)MP_MaterialAttributes, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, MaterialAttributesValue->Type);
 		}
 
 		for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
@@ -958,14 +970,14 @@ struct FMaterialIRModuleBuilderImpl
 
 			// Add support for lerp to selection color for PC development builds.
 			if (Property == MP_EmissiveColor &&
-				Builder->MaterialInterface->GetMaterial()->MaterialDomain != MD_Volume &&
-				UE::MaterialTranslatorUtils::IsDevelopmentFeatureEnabled(NAME_SelectionColor, Module->GetShaderPlatform(), Builder->MaterialInterface->GetMaterial()))
+				Params.MaterialInterface->GetMaterial()->MaterialDomain != MD_Volume &&
+				UE::MaterialTranslatorUtils::IsDevelopmentFeatureEnabled(NAME_SelectionColor, Module->GetShaderPlatform(), Params.MaterialInterface->GetMaterial()))
 			{
 				MIR::FValue* SelectionColor = Emitter.NamedPrimitiveUniform(NAME_SelectionColor, Emitter.ConstantFloat4(UE::Math::TVector4<float>{ 0.f, 0.f, 0.f, 0.f }));
 				PropertyValue = Emitter.Lerp(PropertyValue, Emitter.Swizzle(SelectionColor, MIR::FSwizzleMask::XYZ()), Emitter.Subscript(SelectionColor, 3));
 			}
 			// Append refraction depth bias to refraction for translucent and single layer water materials
-			else if (Property == MP_Refraction && (IsTranslucentBlendMode(Builder->BlendMode) || Builder->MaterialInterface->GetShadingModels().HasShadingModel(MSM_SingleLayerWater)))
+			else if (Property == MP_Refraction && (IsTranslucentBlendMode(Params.BlendMode) || Params.MaterialInterface->GetShadingModels().HasShadingModel(MSM_SingleLayerWater)))
 			{
 				MIR::FValueRef RefractionDepthBias = Emitter.NamedPrimitiveUniform(FName(TEXT("RefractionDepthBias")), Emitter.ConstantFloat(Emitter.BaseMaterial->RefractionDepthBias));
 				PropertyValue = Emitter.Vector3(Emitter.CastToFloat(PropertyValue, 2), RefractionDepthBias);
@@ -989,7 +1001,7 @@ struct FMaterialIRModuleBuilderImpl
 			Emitter.Private_SetMaterialOutput(Property, PropertyValue);
 
 			// Finally, push this connection insight
-			MetadataBuilder.OnConnection(Builder->MaterialInterface->GetMaterial(), (int32)Property, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, PropertyValue->Type);
+			MetadataBuilder.OnConnection(Params.MaterialInterface->GetMaterial(), (int32)Property, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, PropertyValue->Type);
 		}
 
 		return Module->IsValid();
@@ -1147,7 +1159,7 @@ struct FMaterialIRModuleBuilderImpl
 		}
 		else
 		{
-			bool bResult = Builder->MaterialInterface->GetMaterial()->GetExpressionInputDescription(Property, Input);
+			bool bResult = Params.MaterialInterface->GetMaterial()->GetExpressionInputDescription(Property, Input);
 			/**
 			* MP_SubsurfaceColor is currently hacked in the old translator to float4, 
 			* but we rely on default types (i.e.float3) for default values in the material editor output.
@@ -1424,9 +1436,9 @@ struct FMaterialIRModuleBuilderImpl
 		Preshader.PreshaderFixup(PreshaderData, Module, ValueAnalyzer.Insights);
 
 		// If the material doesn't use expression shading models, or they aren't valid, initialize the shading models to the ones from the material.
-		if (!Builder->MaterialInterface->IsShadingModelFromMaterialExpression() || !Module->ShadingModelsFromCompilation.IsValid())
+		if (!Params.MaterialInterface->IsShadingModelFromMaterialExpression() || !Module->ShadingModelsFromCompilation.IsValid())
 		{
-			Module->ShadingModelsFromCompilation = Builder->MaterialInterface->GetShadingModels();
+			Module->ShadingModelsFromCompilation = Params.MaterialInterface->GetShadingModels();
 			UMaterialInterface::FilterOutPlatformShadingModels(Module->GetShaderPlatform(), Module->ShadingModelsFromCompilation);
 		}
 
@@ -1456,7 +1468,7 @@ struct FMaterialIRModuleBuilderImpl
 		if (Module->EnvironmentDefines.Contains(TEXT("MIR.SceneDepth")))
 		{
 			// @todo-jason.hoerner - Support for material instance blend mode overrides needed.
-			if (Builder->MaterialInterface->GetMaterial()->MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(Builder->MaterialInterface->GetMaterial()->BlendMode))
+			if (Params.MaterialInterface->GetMaterial()->MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(Params.MaterialInterface->GetMaterial()->BlendMode))
 			{
 				Module->AddError(nullptr, TEXT("Only transparent or postprocess materials can read from scene depth."));
 			}
@@ -1518,7 +1530,7 @@ struct FMaterialIRModuleBuilderImpl
 		SubstrateTranslatorData.EnableAnisotropy(CompilationOutput.bUsesAnisotropy);
 
 		// Check if displacement is actually used (disable if it was left at the default, invalid constant value of -1)
-		CompilationOutput.bUsesDisplacement 	 |= DoesPlatformSupportNanite(Module->GetShaderPlatform()) && Builder->MaterialInterface->IsTessellationEnabled() && Module->IsMaterialPropertyUsed(MP_Displacement);
+		CompilationOutput.bUsesDisplacement 	 |= DoesPlatformSupportNanite(Module->GetShaderPlatform()) && Params.MaterialInterface->IsTessellationEnabled() && Module->IsMaterialPropertyUsed(MP_Displacement);
 		CompilationOutput.bModifiesMeshPosition  |= CompilationOutput.bUsesPixelDepthOffset || CompilationOutput.bUsesWorldPositionOffset || CompilationOutput.bUsesDisplacement;
 		
 		// Run a final material compilation output validation and report any error reported.
@@ -1634,19 +1646,19 @@ struct FMaterialIRModuleBuilderImpl
 	// Produces the debug insight payload consumed by the material editor for diagnostics display.
 	void GenerateDebugInsights()
 	{
-		if (!Builder->TargetInsights)
+		if (!Params.TargetInsights)
 		{
 			return;
 		}
 
 		// Dump the module IR to string and store it inside the material insights.
-		Builder->TargetInsights->IRString = MIR::DebugDumpIR(Builder->MaterialInterface->GetFullName(), *Module, Builder->TargetInsights);
+		Params.TargetInsights->IRString = MIR::DebugDumpIR(Params.MaterialInterface->GetFullName(), *Module, Params.TargetInsights);
 		
 		// Dump the requested debugging information
 		if (CVarMaterialIRDebugDumpLevel.GetValueOnGameThread() >= 1)
 		{
 			FString FilePath = FPaths::Combine(FPaths::ProjectSavedDir(), "Materials", TEXT("IRDump.txt"));
-			FFileHelper::SaveStringToFile(Builder->TargetInsights->IRString, *FilePath);
+			FFileHelper::SaveStringToFile(Params.TargetInsights->IRString, *FilePath);
 		}
 	}
 	
@@ -1670,7 +1682,7 @@ struct FMaterialIRModuleBuilderImpl
 	// Adds an expression connection insight to the MaterialInsights instance, if any.
 	void PushExpressionConnectionInsights(UMaterialExpression* Expression)
 	{
-		if (!Builder->TargetInsights || CurrentContext != RootContext)
+		if (!Params.TargetInsights || CurrentContext != RootContext)
 		{
 			return;
 		}
@@ -1759,21 +1771,35 @@ namespace MIR::Internal {
 
 } // namespace MIR::Internal
 
+FMaterialIRModuleBuilder::FMaterialIRModuleBuilder(const FMaterialIRModuleBuildParams& Params)
+{
+	Impl = MIR::MemStackAlloc<MIR::Internal::FMaterialIRModuleBuilderImpl>(Allocator, Allocator);
+	Impl->Params = Params;
+}
+
+FMaterialIRModuleBuilder::~FMaterialIRModuleBuilder()
+{
+	Impl->~FMaterialIRModuleBuilderImpl();
+}
+	
+FMaterialIRUserData& FMaterialIRModuleBuilder::UserData()
+{
+	return Impl->UserData;
+}
+
 bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 {
-	FMaterialIRModuleBuilderImpl Impl;
-
 	FMemMark MemMark { FMemStack::Get() };
 
 	// Initialize the module to a blank slate, initialize the builder auxiliary data
 	// and the emitter for IR values emission.
-	Impl.Step_Initialize(this, TargetModule);
+	Impl->Step_Initialize(TargetModule);
 	
 	// Main step. It crawls the expression graph and calls the Build() function on each
 	// visited expression in order to emit the IR values that implement that expression
 	// semantics. At the end of this step the IR values graph has been built, but is still
 	// missing the root SetMaterialProperty instructions.
-	if (!Impl.Step_BuildMaterialExpressionsToIRGraph())
+	if (!Impl->Step_BuildMaterialExpressionsToIRGraph())
 	{
 		return false;
 	}
@@ -1781,7 +1807,7 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 	// New that we have generated the IR for the front material output, we store it on a custom output used explicitely later in materials.
 	// We also generate the IR for the fully simplified version of the front material output (reprocess all the substrate nodes with the FullySimplified context).
 	// Then a material shader can decide to use the normal of fully simplified materials based on SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL from this single translated shader file.
-	if (!Impl.Step_BuildSubstrateFrontMaterialOutput())
+	if (!Impl->Step_BuildSubstrateFrontMaterialOutput())
 	{
 		return false;
 	}
@@ -1789,7 +1815,7 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 	// Materials dont have a final "output expression", so this step grabs the values flowing
 	// into the material property output pins (if any) and generates SetMaterialProperty instructions
     // handling details such as default values, preview material expression, etc.
-	if (!Impl.Step_EmitSetMaterialPropertyInstructions())
+	if (!Impl->Step_EmitSetMaterialPropertyInstructions())
 	{
 		return false;
 	}
@@ -1801,7 +1827,7 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 	{
 		if (CVarMaterialIREnableDumpIRGraph.GetValueOnAnyThread())
 		{
-			MIR::DebugDumpIRUseGraph(MaterialInterface->GetFullName(), *TargetModule);
+			MIR::DebugDumpIRUseGraph(Impl->Params.MaterialInterface->GetFullName(), *TargetModule);
 		}
 	};
 
@@ -1812,7 +1838,7 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 	// In this step is performed semantic analysis, where a value can potentially throw new errors depending
 	// on the semantic context it is placed in (for instance, an instruction can be executed only in
 	// specific stages will throw an error if it finds itself being executed in an incorrect stage.
-	if (!Impl.Step_AnalyzeIRGraph())
+	if (!Impl->Step_AnalyzeIRGraph())
 	{
 		return false;
 	}
@@ -1820,7 +1846,7 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 	// Once the module individual IR values have been fully analyzed succesfully, we can do module-wide
 	// analysis and validation, for instance checking that max limits haven't exceeded, or that an
 	// incompatible set of material features are turned on all at once.
-	if (!Impl.Step_PerformModuleWideAnalysis())
+	if (!Impl->Step_PerformModuleWideAnalysis())
 	{
 		return false;
 	}
@@ -1829,11 +1855,11 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 	// placing each instruction into its own parent block. This is done in a way to put instructions in the
 	// narrowest possible scope that still puts them in an execution order that will occur after its dependencies
 	// have occurred.
-	Impl.Step_LinkInstructions();
+	Impl->Step_LinkInstructions();
 	
 	// Populate all other non IR-graph artifacts such as the CompilationOutput and the EnvironmentDefines
 	// data structures.
-	Impl.Step_FinalizeArtifacts();
+	Impl->Step_FinalizeArtifacts();
 
 	return true;
 }

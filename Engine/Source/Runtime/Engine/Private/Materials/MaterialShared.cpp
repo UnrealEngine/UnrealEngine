@@ -3681,10 +3681,8 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 	CompileErrors.Empty();
 	ErrorExpressions.Empty();
 
-	FMaterialIRModule Module;
-
 	// Build the material
-	FMaterialIRModuleBuilder Builder = {
+	FMaterialIRModuleBuildParams BuildParams = {
 		.MaterialInterface = GetMaterialInterface(),
 		.ShaderPlatform = GetShaderPlatform(),
 		.TargetPlatform = InTargetPlatform,
@@ -3694,7 +3692,6 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 		.StaticParameters = &InStaticParameters,
 		.PreviewExpression = GetMaterialGraphNodePreviewExpression(),
 		.Profile = GetMaterialInterface()->GetTranslatorProfile(),
-		.bIsPreviewMaterial = IsPreview(),
 	};
 
 	// If this is a preview material, tell the translator to generate the material insights
@@ -3702,9 +3699,12 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 	// coloring) and other debug facilities.
 	if (IsPreview())
 	{
-		Builder.TargetInsights = GetMaterialInterface()->MaterialInsight.Get();
+		BuildParams.TargetInsights = GetMaterialInterface()->MaterialInsight.Get();
 	}
 
+	FMaterialIRModuleBuilder Builder { BuildParams };
+
+	FMaterialIRModule Module;
 	if (!Builder.Build(&Module))
 	{
 		for (const FMaterialIRModule::FError& Error : Module.GetErrors())
@@ -7023,7 +7023,7 @@ public:
 		{
 			FMaterialIRModule Module;
 
-			FMaterialIRModuleBuilder Builder = {
+			FMaterialIRModuleBuildParams BuildParams = {
 				.MaterialInterface = GetMaterialInterface(),
 				.ShaderPlatform = GetShaderPlatform(),
 				.TargetPlatform = nullptr,
@@ -7033,6 +7033,8 @@ public:
 				.StaticParameters = &UsedStaticParams,
 				.Profile = GetMaterialInterface()->GetTranslatorProfile(),
 			};
+
+			FMaterialIRModuleBuilder Builder { BuildParams };
 
 			if (!Builder.Build(&Module))
 			{

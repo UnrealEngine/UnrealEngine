@@ -23,15 +23,18 @@ enum class EExternDifferential
 struct FExternAnalysisContext
 {
 	// The source material interface being translated.
-	UMaterialInterface* MaterialInterface;
+	UMaterialInterface* MaterialInterface{};
 
 	// The output MIR module the material is being translated into.
 	// Note: You typically use the module to gain access to the CompilationOutput instance
 	//       and to set shader environment defines.
-	FMaterialIRModule* Module;
+	FMaterialIRModule* Module{};
+
+	// Reference to the UserData container in the Builder (same as FEmitter::UserData()).
+	FMaterialIRUserData* BuilderUserData{};
 
 	// For internal use only. Pointer to the extern instruction being analyzed.
-	FExtern* Extern_Internal;
+	FExtern* Extern_Internal{};
 
 	// Adds the given graph properties to the analyzed extern instruction in every entry point. Use this to declare
 	// intrinsic properties of the extern that hold regardless of which entry point reaches it.

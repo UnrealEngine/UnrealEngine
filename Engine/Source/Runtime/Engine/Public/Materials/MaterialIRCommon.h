@@ -38,7 +38,7 @@ struct FMaterialExternalCodeDeclaration;
 struct FMaterialInputDescription;
 struct FMaterialInsights;
 struct FMaterialIRModuleBuilder;
-struct FMaterialIRModuleBuilderImpl;
+struct FMaterialIRUserData;
 struct FShaderCompilerEnvironment;
 struct FStaticParameterSet;
 
@@ -60,6 +60,11 @@ namespace MIR
 	struct FSubgraphOutputMapping;
 	struct FType;
 	struct FValue;
+
+	namespace Internal
+	{
+		struct FMaterialIRModuleBuilderImpl;
+	}
 }
 
 namespace MIR
