@@ -9,9 +9,8 @@ set(ICU_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../ICU/icu4c-78_1")
 project(harfbuzz)
 
 # ICU 78 headers require C++17 (nested namespaces, string_view, inline variables).
-# C++17 is used rather than C++20 because HarfBuzz 2.4.0 has operator== signatures
-# that trigger C2666 ambiguity errors under C++20's synthesized comparison rules.
-set(CMAKE_CXX_STANDARD 17)
+# Compiling against C++20 to test rewritten-candidate behavior.
+set(CMAKE_CXX_STANDARD 20)
 
 # Some platforms need to define these in order to build
 option(USE_INTEL_ATOMIC_PRIMITIVES "Platform needs to define HAVE_INTEL_ATOMIC_PRIMITIVES" FALSE)
