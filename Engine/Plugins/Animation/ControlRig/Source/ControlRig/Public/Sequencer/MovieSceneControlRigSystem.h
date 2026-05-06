@@ -7,11 +7,9 @@
 #include "EntitySystem/MovieSceneOverlappingEntityTracker.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedObjectStorage.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedStateStorage.h"
-#include "Rigs/RigHierarchyDefines.h"
 #include "Sequencer/MovieSceneControlRigComponentTypes.h"
 #include "Sequencer/MovieSceneControlRigParameterBuffer.h"
 #include "SkeletalMeshRestoreState.h"
-#include "Templates/Atomic.h"
 #include "UObject/ObjectKey.h"
 
 #include "MovieSceneControlRigSystem.generated.h"
@@ -20,8 +18,6 @@ class UMovieSceneControlRigParameterTrack;
 class UMovieSceneControlRigParameterSection;
 class UMovieSceneBlenderSystem;
 class UMovieScenePiecewiseDoubleBlenderSystem;
-class UControlRig;
-class URigHierarchy;
 
 namespace UE::MovieScene
 {
@@ -224,31 +220,6 @@ private:
 	 */
 	void RepairOrInvalidateStaleParameterEntities();
 
-	/**
-	 * Register a URigHierarchy::OnModified delegate on the given rig's hierarchy if we haven't
-	 * already. Fires when the rig's hierarchy state changes (e.g. modular rig finalization adds
-	 * new elements). The handler defers a ledger invalidation to the game thread so the section's
-	 * parameter entities get re-imported on the next UpdateEntities pass.
-	 */
-	void RegisterHierarchyModifiedForRig(UControlRig* Rig);
-
-	/** Unregister every OnModified delegate we own. Called from OnUnlink. */
-	void UnregisterAllHierarchyModifiedDelegates();
-
-	/** Per-rig dirty flag, bound into the OnModified delegate so the handler can set it without a lookup. */
-	struct FRigRefreshState
-	{
-		TAtomic<bool> bNeedsRefresh{ false };
-		FDelegateHandle DelegateHandle;
-		bool bNeedsBoneInitialRefresh = false;
-	};
-
-	/** OnModified handler. Sets the rig's dirty flag and schedules a drain on the game thread. */
-	void HandleRigHierarchyModified_AnyThread(ERigHierarchyNotification InNotifType, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject, TWeakObjectPtr<UControlRig> WeakRig, TSharedRef<FRigRefreshState> State);
-
-	/** Drains the dirty rigs: invalidates ledger entries for each section so the next eval re-imports them. */
-	void ProcessPendingHierarchyRefreshes();
-
 private:
 
 	/**
@@ -262,12 +233,6 @@ private:
 	 * Care is taken to avoid async read/write through task dependencies in OnEvaluation.
 	 * */
 	UE::MovieScene::FAccumulatedControlRigValues AccumulatedValues;
-
-	/** Rigs we have subscribed to OnModified on, mapped to their dirty flag. Mutated only on the game thread. */
-	TMap<TWeakObjectPtr<UControlRig>, TSharedRef<FRigRefreshState>> OnModifiedSubscribedRigs;
-
-	/** Coalesces a burst of OnModified events into one drain task. */
-	TAtomic<bool> bHierarchyRefreshTaskPending{ false };
 
 public:
 

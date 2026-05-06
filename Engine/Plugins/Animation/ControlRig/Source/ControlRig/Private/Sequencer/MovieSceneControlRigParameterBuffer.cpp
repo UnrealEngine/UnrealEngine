@@ -864,22 +864,6 @@ UControlRig* FAccumulatedControlRigValues::FindControlRig(UMovieSceneControlRigP
 		: nullptr;
 }
 
-UMovieSceneControlRigParameterTrack* FAccumulatedControlRigValues::FindControlRigTrack(UControlRig* Rig) const
-{
-	if (!Rig)
-	{
-		return nullptr;
-	}
-	for (const FEntry& Entry : ValuesArray)
-	{
-		if (Entry.WeakControlRig.Get() == Rig)
-		{
-			return Entry.Track.Get();
-		}
-	}
-	return nullptr;
-}
-
 const FControlRigParameterBuffer* FAccumulatedControlRigValues::FindParameterBuffer(UMovieSceneControlRigParameterTrack* Track) const
 {
 	const int32* EntryIndex = ParameterValuesByTrack.Find(Track);

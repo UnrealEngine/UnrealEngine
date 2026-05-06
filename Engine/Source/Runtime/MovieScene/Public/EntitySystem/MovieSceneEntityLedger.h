@@ -81,15 +81,6 @@ struct FEntityLedger
 	 */
 	MOVIESCENE_API void Invalidate();
 
-	/** True if InvalidateImportedEntities has cleared entries that still need a gather pass to be re-imported. */
-	bool NeedsNextGather() const { return bNeedsNextGather; }
-
-	/**
-	 * Tag every entity owned by EntityOwner with NeedsUnlink and clear its ledger entry, so the next
-	 * UpdateEntities re-imports it. Must be called on the game thread, outside any ECS phase.
-	 */
-	MOVIESCENE_API void InvalidateImportedEntities(UMovieSceneEntitySystemLinker* Linker, TWeakObjectPtr<UObject> EntityOwner);
-
 	/*
 	* Check whether the ledger has been invalidated.
 	*/
@@ -195,9 +186,6 @@ private:
 
 	/** Whether we have been invalidated, and need to re-instantiate everything */
 	bool bInvalidated;
-
-	/** Forces the next eval to run a gather even if the cached entity range is unchanged. Set by InvalidateImportedEntities, cleared by UpdateEntities. */
-	bool bNeedsNextGather = false;
 };
 
 

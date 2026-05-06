@@ -72,7 +72,6 @@ void FEntityLedger::UpdateEntities(UMovieSceneEntitySystemLinker* Linker, const 
 
 	// Nothing is invalidated now
 	bInvalidated = false;
-	bNeedsNextGather = false;
 }
 
 void FEntityLedger::UpdateOneShotEntities(UMovieSceneEntitySystemLinker* Linker, const FEntityImportSequenceParams& ImportParams, const FMovieSceneEntityComponentField* EntityField, const FMovieSceneEvaluationFieldEntitySet& NewEntities)
@@ -251,22 +250,6 @@ void FEntityLedger::UpdateConditionalEntities(UMovieSceneEntitySystemLinker* Lin
 void FEntityLedger::Invalidate()
 {
 	bInvalidated = true;
-}
-
-void FEntityLedger::InvalidateImportedEntities(UMovieSceneEntitySystemLinker* Linker, TWeakObjectPtr<UObject> EntityOwner)
-{
-	for (TPair<FMovieSceneEvaluationFieldEntityKey, FImportedEntityData>& Pair : ImportedEntities)
-	{
-		if (Pair.Key.EntityOwner == EntityOwner && Pair.Value.EntityID)
-		{
-			Linker->EntityManager.AddComponent(Pair.Value.EntityID, FBuiltInComponentTypes::Get()->Tags.NeedsUnlink, EEntityRecursion::Full);
-			Pair.Value.EntityID = FMovieSceneEntityID();
-			Pair.Value.MetaDataIndex = INDEX_NONE;
-		}
-	}
-
-	// Force a gather next eval so the cleared entries get re-imported even if the cached range hasn't moved.
-	bNeedsNextGather = true;
 }
 
 bool FEntityLedger::IsEmpty() const
