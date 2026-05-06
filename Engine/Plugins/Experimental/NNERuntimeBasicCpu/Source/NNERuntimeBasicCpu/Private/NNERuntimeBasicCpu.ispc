@@ -82,20 +82,25 @@ export void NNERuntimeBasicCPUOperatorLinear(
 {
 	for (uniform int BatchIdx = 0; BatchIdx < BatchNum; BatchIdx++)
 	{
+		uniform const int BatchInputOffset = BatchIdx * InputStride;
+		uniform const int BatchOutputOffset = BatchIdx * OutputStride;
+
 		foreach(ColIdx = 0 ... ColNum)
 		{
-			Output[BatchIdx * OutputStride + ColIdx] = Biases[ColIdx];
+			Output[BatchOutputOffset + ColIdx] = Biases[ColIdx];
 		}
 
 		for (uniform int RowIdx = 0; RowIdx < RowNum; RowIdx++)
 		{
-			uniform const float Value = Input[BatchIdx * InputStride + RowIdx];
+			uniform const int RowOffset = RowIdx * ColNum;
 
-			if (Value != 0.0)
+			uniform const float Value = Input[BatchInputOffset + RowIdx];
+
+			if (Value != 0.0f)
 			{
 				foreach(ColIdx = 0 ... ColNum)
 				{
-					Output[BatchIdx * OutputStride + ColIdx] += Value * Weights[RowIdx * ColNum + ColIdx];
+					Output[BatchOutputOffset + ColIdx] += Value * Weights[RowOffset + ColIdx];
 				}
 			}
 		}
@@ -117,25 +122,38 @@ export void NNERuntimeBasicCPUOperatorCompressedLinear(
 {
 	for (uniform int BatchIdx = 0; BatchIdx < BatchNum; BatchIdx++)
 	{
+		uniform const int BatchInputOffset = BatchIdx * InputStride;
+		uniform const int BatchOutputOffset = BatchIdx * OutputStride;
+
 		foreach(ColIdx = 0 ... ColNum)
 		{
-			Output[BatchIdx * OutputStride + ColIdx] = Biases[ColIdx];
+			Output[BatchOutputOffset + ColIdx] = Biases[ColIdx];
 		}
+
+		uniform float WeightOffsetSum = 0.0f;
 
 		for (uniform int RowIdx = 0; RowIdx < RowNum; RowIdx++)
 		{
-			uniform const float Value = Input[BatchIdx * InputStride + RowIdx];
+			uniform const int RowOffset = RowIdx * ColNum;
 
-			if (Value != 0.0)
+			uniform const float Value = Input[BatchInputOffset + RowIdx];
+
+			WeightOffsetSum += Value * WeightOffsets[RowIdx];
+
+			uniform const float Scale = Value * WeightScales[RowIdx];
+
+			if (Scale != 0.0f)
 			{
-				uniform const float Offset = Value * WeightOffsets[RowIdx];
-				uniform const float Scale = Value * WeightScales[RowIdx];
-
 				foreach(ColIdx = 0 ... ColNum)
 				{
-					Output[BatchIdx * OutputStride + ColIdx] += Scale * Weights[RowIdx * ColNum + ColIdx] + Offset;
+					Output[BatchOutputOffset + ColIdx] += Scale * Weights[RowOffset + ColIdx];
 				}
 			}
+		}
+
+		foreach(ColIdx = 0 ... ColNum)
+		{
+			Output[BatchOutputOffset + ColIdx] += WeightOffsetSum;
 		}
 	}
 }
@@ -165,7 +183,7 @@ export void NNERuntimeBasicCPUOperatorMultiLinear(
 			{
 				uniform const float Value = Input[BatchIdx * InputStride + BlockIdx * RowNum + RowIdx];
 
-				if (Value != 0.0)
+				if (Value != 0.0f)
 				{
 					foreach (ColIdx = 0 ... ColNum)
 					{

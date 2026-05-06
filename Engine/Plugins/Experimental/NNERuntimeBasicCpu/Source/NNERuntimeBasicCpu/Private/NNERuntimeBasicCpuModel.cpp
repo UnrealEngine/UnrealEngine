@@ -310,7 +310,7 @@ namespace UE::NNE::RuntimeBasic
 				{
 					for (uint32 Idx = 0; Idx < InputSize; Idx++)
 					{
-						Output[BatchIdx * OutputStride + Repeats * InputSize + Idx] = Input[BatchIdx * InputStride + Idx];
+						Output[BatchIdx * OutputStride + Repeat * InputSize + Idx] = Input[BatchIdx * InputStride + Idx];
 					}
 				}
 			}
@@ -4118,9 +4118,9 @@ namespace UE::NNE::RuntimeBasic
 			}
 
 			TotalElementNum = 0;
-			ElementAccum.SetNumUninitialized(MaxBatchSize);
-			ElementNums.SetNumUninitialized(MaxBatchSize);
-			ElementOffsets.SetNumUninitialized(MaxBatchSize);
+			ElementAccum.SetNumUninitialized(MaxBatchSize, EAllowShrinking::No);
+			ElementNums.SetNumUninitialized(MaxBatchSize, EAllowShrinking::No);
+			ElementOffsets.SetNumUninitialized(MaxBatchSize, EAllowShrinking::No);
 
 			AttentionMaxsBuffer.SetNumUninitialized(MaxBatchSize * AggregateOrInclusiveLayer.AttentionHeadNum, EAllowShrinking::No);
 			AttentionDenomsBuffer.SetNumUninitialized(MaxBatchSize * AggregateOrInclusiveLayer.AttentionHeadNum, EAllowShrinking::No);
@@ -7120,7 +7120,7 @@ namespace UE::NNE::RuntimeBasic
 		for (uint32 RowIdx = 0; RowIdx < InputSize; RowIdx++)
 		{
 			WeightOffsets[RowIdx] = Mins[RowIdx];
-			WeightScales[RowIdx] = FMath::Max(Maxs[RowIdx] - Mins[RowIdx], UE_SMALL_NUMBER) / 65535.0;
+			WeightScales[RowIdx] = FMath::Max(Maxs[RowIdx] - Mins[RowIdx], UE_SMALL_NUMBER) / 65535.0f;
 		}
 
 		// Compress
@@ -7132,8 +7132,8 @@ namespace UE::NNE::RuntimeBasic
 		{
 			for (uint32 ColIdx = 0; ColIdx < OutputSize; ColIdx++)
 			{
-				Weights[RowIdx * OutputSize + ColIdx] = (uint16)FMath::RoundToFloat(65535.0 *
-					FMath::Clamp((Values[RowIdx * OutputSize + ColIdx] - Mins[RowIdx]) / (Maxs[RowIdx] - Mins[RowIdx]), 0.0f, 1.0f));
+				Weights[RowIdx * OutputSize + ColIdx] = (uint16)FMath::RoundToFloat(65535.0f *
+					FMath::Clamp((Values[RowIdx * OutputSize + ColIdx] - Mins[RowIdx]) / FMath::Max(Maxs[RowIdx] - Mins[RowIdx], UE_SMALL_NUMBER), 0.0f, 1.0f));
 			}
 		}
 
