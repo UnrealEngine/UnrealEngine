@@ -34,6 +34,7 @@ struct FPCGSoftSkinnedMeshComponentDescriptor : public FSoftSkinnedMeshComponent
 	PCG_API explicit FPCGSoftSkinnedMeshComponentDescriptor(const FSkinnedMeshComponentDescriptor& Other);
 	PCG_API virtual void InitFrom(const UInstancedSkinnedMeshComponent* Component, bool bInitBodyInstance = true) override;
 	PCG_API virtual void InitComponent(UInstancedSkinnedMeshComponent* Component) const override;
+	bool HasTags() const { return !ComponentTags.IsEmpty() || !AdditionalCommaSeparatedTags.IsEmpty(); }
 
 	// GW-TODO: 
 	PCG_API int32 GetOrAddAnimationIndex(const FSoftAnimBankItem& BankItem);
@@ -41,4 +42,7 @@ struct FPCGSoftSkinnedMeshComponentDescriptor : public FSoftSkinnedMeshComponent
 public:
 	UPROPERTY(EditAnywhere, Category="Component Settings|Tags", meta = (DisplayAfter = "ComponentClass"))
 	TArray<FName> ComponentTags;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings|Tags", meta = (DisplayAfter = "ComponentTags", Tooltip = "Comma-separated tag list. Normally should be left empty, and used as a property override instead."))
+	FString AdditionalCommaSeparatedTags;
 };

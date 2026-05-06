@@ -306,6 +306,12 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 		{
 			ISKMC->ComponentTags.AddUnique(ComponentTag);
 		}
+
+		const TArray<FString> AdditionalComponentTags = PCGHelpers::GetStringArrayFromCommaSeparatedList(InParams.Descriptor.AdditionalCommaSeparatedTags);
+		for (const FString& AdditionalComponentTag : AdditionalComponentTags)
+		{
+			ISKMC->ComponentTags.AddUnique(FName(AdditionalComponentTag));
+		}
 	};
 
 	if (!Descriptor.ComponentClass)
