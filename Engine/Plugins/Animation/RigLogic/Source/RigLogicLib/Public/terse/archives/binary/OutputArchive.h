@@ -65,6 +65,10 @@ public:
     void label(const char* /*unused*/) {
     }
 
+    std::size_t boundSize(std::size_t size) {
+        return size;
+    }
+
 protected:
     template<typename T>
     void process(Transparent<T>&& source) {

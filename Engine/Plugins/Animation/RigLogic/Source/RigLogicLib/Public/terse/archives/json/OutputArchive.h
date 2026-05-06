@@ -63,6 +63,10 @@ public:
         stream << std::flush;
     }
 
+    std::size_t boundSize(std::size_t size) {
+        return size;
+    }
+
     void label(const char* value) {
         if (state.firstMember) {
             state.firstMember = false;

@@ -418,7 +418,9 @@ struct UnknownLayer {
         archive(terse::proxy(index->offset));
         terse::Anchor<std::uint32_t> base;
         archive(base);
-        data.setSize(index->size.value);
+        // Clamp against stream size on input archives to reject malformed/maliciously
+        // constructed indices before allocating; output archives are identity.
+        data.setSize(archive.boundSize(static_cast<std::size_t>(index->size.value)));
         archive(data);
         archive(terse::proxy(index->size, base));
     }
