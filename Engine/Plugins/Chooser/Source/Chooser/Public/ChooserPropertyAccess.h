@@ -500,6 +500,31 @@ typename TEnableIf<!TIsArithmetic<T>::Value, bool>::Type FChooserPropertyBinding
 		}\
 	}\
 	\
+	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override\
+	{\
+		const UStruct* StructType = nullptr;\
+		TConstArrayView<FInstancedStruct> ContextData = Owner->GetContextData();\
+		\
+		if (!ContextData.IsValidIndex(Binding.ContextIndex))\
+		{\
+			return;\
+		}\
+		\
+		if (const FContextObjectTypeClass* ClassContext = ContextData[Binding.ContextIndex].GetPtr<FContextObjectTypeClass>())\
+		{\
+			StructType = ClassContext->Class;\
+		}\
+		else if (const FContextObjectTypeStruct* StructContext = ContextData[Binding.ContextIndex].GetPtr<FContextObjectTypeStruct>())\
+		{\
+			StructType = StructContext->Struct;\
+		}\
+		\
+		if (StructType != nullptr)\
+		{\
+			OutName = StructType->GetDisplayNameText();\
+		}\
+	}\
+	\
 	virtual void ReplaceString(FStringView FindString, ESearchCase::Type SearchCase, bool bFindWholeWord, FStringView ReplaceString) override\
 	{\
 		for (FName& Entry : Binding.PropertyBindingChain)\

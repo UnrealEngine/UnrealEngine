@@ -87,6 +87,11 @@ void FBoolAnimProperty::GetDisplayName(FText& OutName) const
 	OutName = FText::FromString(DisplayName);
 }
 
+void FBoolAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
+{
+	OutName = FText::FromString(Variable.GetObject().GetName());
+}
+
 #if WITH_EDITORONLY_DATA
 bool FBoolAnimProperty::Serialize(FArchive& Ar)
 {
@@ -134,6 +139,11 @@ void FFloatAnimProperty::GetDisplayName(FText& OutName) const
 	}
 	
 	OutName = FText::FromString(DisplayName);
+}
+
+void FFloatAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
+{
+	OutName = FText::FromString(Variable.GetObject().GetName());
 }
 
 #if WITH_EDITORONLY_DATA
@@ -185,6 +195,11 @@ void FEnumAnimProperty::GetDisplayName(FText& OutName) const
 	OutName = FText::FromString(DisplayName);
 }
 
+void FEnumAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
+{
+	OutName = FText::FromString(Variable.GetObject().GetName());
+}
+
 #if WITH_EDITORONLY_DATA
 bool FEnumAnimProperty::Serialize(FArchive& Ar)
 {
@@ -233,6 +248,11 @@ void FNameAnimProperty::GetDisplayName(FText& OutName) const
 	}
 	
 	OutName = FText::FromString(DisplayName);
+}
+
+void FNameAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
+{
+	OutName = FText::FromString(Variable.GetObject().GetName());
 }
 
 bool FObjectAnimProperty::GetValue(FChooserEvaluationContext& Context, FSoftObjectPath& OutResult) const
@@ -293,6 +313,11 @@ void FObjectAnimProperty::GetDisplayName(FText& OutName) const
 	}
 	
 	OutName = FText::FromString(DisplayName);
+}
+
+void FObjectAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
+{
+	OutName = FText::FromString(Variable.GetObject().GetName());
 }
 
 #if WITH_EDITOR

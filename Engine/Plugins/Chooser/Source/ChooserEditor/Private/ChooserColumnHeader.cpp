@@ -3,15 +3,16 @@
 #include "ChooserColumnHeader.h"
 
 #include "ChooserEditorStyle.h"
-#include "ObjectChooserWidgetFactories.h"
 #include "ChooserTableEditor.h"
-#include "Widgets/Images/SImage.h"
-#include "GraphEditorSettings.h"
-#include "ScopedTransaction.h"
-#include "SPropertyAccessChainWidget.h"
-#include "Widgets/Input/SComboButton.h"
-#include "UObject/FastReferenceCollector.h"
 #include "DetailLayoutBuilder.h"
+#include "GraphEditorSettings.h"
+#include "ObjectChooserWidgetFactories.h"
+#include "SPropertyAccessChainWidget.h"
+#include "ScopedTransaction.h"
+#include "UObject/FastReferenceCollector.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Layout/SScaleBox.h"
 
 #define LOCTEXT_NAMESPACE "ChooserColumnHeader"
 
@@ -37,6 +38,17 @@ namespace UE::ChooserEditor
 	{
 		TSharedPtr<SWidget> InputValueWidget = nullptr;
 		
+		auto GetContainerName = [Chooser, Column]()-> FText
+			{
+				if (FChooserParameterBase* InputValue = Column->GetInputValue())
+				{
+					FText ContainerName;
+					InputValue->GetContainerName(Chooser, ContainerName);
+					return ContainerName;
+				}
+				return FText();
+			};
+
 		if (Column->HasPrimaryInput())
 		{
 			InputValueWidget = SNew(SComboButton)
@@ -161,6 +173,46 @@ namespace UE::ChooserEditor
 							]
 					]
 				]
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth()
+					[
+						SNew(SBorder)
+							.BorderBackgroundColor(FLinearColor(0, 0, 0, 0))
+							.Content()
+							[
+								SNew(SImage)
+									.Image_Lambda([GetContainerName]()
+									{
+										return GetContainerName().IsEmpty() ? FAppStyle::Get().GetBrush("Icons.Warning") : FAppStyle::Get().GetBrush("Icons.Check");
+									})
+									.ColorAndOpacity_Lambda([GetContainerName]()
+									{
+										return GetContainerName().IsEmpty()
+											? FSlateColor(FLinearColor::Red)
+											: FSlateColor(FLinearColor::Green);
+									})
+							]
+					]
+				+ SHorizontalBox::Slot().VAlign(VAlign_Center).FillWidth(1)
+					[
+						SNew(SScaleBox)
+							.Stretch(EStretch::ScaleToFitX)
+							.StretchDirection(EStretchDirection::DownOnly)
+							.HAlign(EHorizontalAlignment::HAlign_Left)
+							[
+								SNew(STextBlock)
+									.Margin(FMargin(5, 0, 0, 0))
+									.Text_Lambda([GetContainerName]()
+										{
+											FText ContainerName = GetContainerName();
+											return ContainerName.IsEmpty() ? LOCTEXT("Unbounded Struct Type", "[Unbound]") : ContainerName;
+										})
+									.TextStyle(FAppStyle::Get(), "SmallText")
+							]
+					]
 			]
 			+ SVerticalBox::Slot().AutoHeight()
 			[

@@ -27,8 +27,10 @@ public:
 
 	virtual bool GetValue(FChooserEvaluationContext& Context, bool& OutResult) const override;
 	virtual bool SetValue(FChooserEvaluationContext& Context, bool InValue) const override;
+
 	virtual void GetDisplayName(FText& OutName) const override;
-	
+	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
+
 #if WITH_EDITORONLY_DATA
 	bool Serialize(FArchive& Ar);
 	void PostSerialize(const FArchive& Ar);
@@ -47,10 +49,11 @@ public:
 	virtual bool GetValue(FChooserEvaluationContext& Context, FSoftObjectPath& OutResult) const override;
 	virtual bool GetValue(FChooserEvaluationContext& Context, UObject*& OutResult) const override;
 	virtual bool SetValue(FChooserEvaluationContext& Context, const FSoftObjectPath& OutResult) const override;
-	virtual bool SetValue(FChooserEvaluationContext& Context, UObject* OutResult) const override;
-	
+	virtual bool SetValue(FChooserEvaluationContext& Context, UObject* OutResult) const override;	
+
 	virtual void GetDisplayName(FText& OutName) const override;
-	
+	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
+
 #if WITH_EDITOR
 	virtual UClass* GetAllowedClass() const;
 #endif
@@ -85,7 +88,9 @@ public:
 
 	virtual bool GetValue(FChooserEvaluationContext& Context, double& OutResult) const override;
 	virtual bool SetValue(FChooserEvaluationContext& Context, double InValue) const override;
+
 	virtual void GetDisplayName(FText& OutName) const override;
+	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
 
 #if WITH_EDITORONLY_DATA
 	bool Serialize(FArchive& Ar);
@@ -124,6 +129,7 @@ public:
 	virtual bool SetValue(FChooserEvaluationContext& Context, uint8 InValue) const override;
 
 	virtual void GetDisplayName(FText& OutName) const override;
+	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
 
 #if WITH_EDITORONLY_DATA
 	bool Serialize(FArchive& Ar);
@@ -178,5 +184,7 @@ public:
 
 	virtual bool GetValue(FChooserEvaluationContext& Context, FName& OutResult) const override;
 	virtual bool SetValue(FChooserEvaluationContext& Context, const FName& InValue) const override;
+	
 	virtual void GetDisplayName(FText& OutName) const override;
+	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
 };

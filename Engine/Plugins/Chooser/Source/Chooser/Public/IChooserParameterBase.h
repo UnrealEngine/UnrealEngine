@@ -22,6 +22,7 @@ struct FChooserParameterBase
 	}
 	
 	virtual void GetDisplayName(FText& OutName) const { }
+	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const {}
 	virtual void AddSearchNames(FStringBuilderBase& Builder) const { }
 	virtual void ReplaceString(FStringView FindString, ESearchCase::Type, bool MatchWholeWord, FStringView ReplaceString) { }
 
