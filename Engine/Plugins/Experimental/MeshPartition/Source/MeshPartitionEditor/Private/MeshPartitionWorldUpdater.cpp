@@ -19,6 +19,37 @@ extern UNREALED_API UEditorEngine* GEditor;
 
 namespace UE::MeshPartition
 {
+	namespace MeshPartitionWorldUpdaterLocals
+	{
+		// Spawns a PIE placeholder section at world Identity (NOT at the parent MeshPartition's
+		// transform) and stores its streaming bounds in world space for World Partition visibility.
+		// The build pipeline produces cell meshes in MeshPartition-local space, so spawning at the
+		// parent's transform would double the offset once those meshes are rendered.
+		ACompiledSection* SpawnPlaceholderSection(UWorld* InWorld, const FActorSpawnParameters& InSpawnParams, const FBox& InStreamingBoundsWorld)
+		{
+			check(InWorld);
+
+			// Callers always set bNoFail = true, so SpawnActor must return a valid actor.
+			// If a future caller drops bNoFail, this check makes the violation loud rather than a deref crash.
+			ACompiledSection* Placeholder = InWorld->SpawnActor<ACompiledSection>(ACompiledSection::StaticClass(), FTransform::Identity, InSpawnParams);
+			check(Placeholder);
+
+			if (Placeholder->GetRootComponent())
+			{
+				Placeholder->GetRootComponent()->SetMobility(EComponentMobility::Static);
+			}
+
+			Placeholder->SetIsPlaceholder(true);
+			Placeholder->SetPlaceholderStreamingBounds(InStreamingBoundsWorld);
+
+			// Post-condition: we spawned at Identity, so the section's world transform must still
+			// be Identity. Catches any future change that moves the placeholder before we return.
+			check(Placeholder->GetActorTransform().Equals(FTransform::Identity));
+
+			return Placeholder;
+		}
+	}
+
 	FMeshPartitionWorldUpdater::FMeshPartitionWorldUpdater(UWorld* InWorld, EUpdateMode InUpdateMode)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FMeshPartitionWorldUpdater::FMeshPartitionWorldUpdater);
@@ -142,6 +173,9 @@ namespace UE::MeshPartition
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FMeshPartitionUpdater::FMeshPartitionUpdater);
 
 		check(AllCachedDescriptors.IsValid());
+		check(InMeshPartition != nullptr);
+
+		MeshPartition = InMeshPartition;
 
 		// create an FBuildVariantUpdater for each of the target build variants in the mesh partition
 		for (const FName& TargetBuildVariantName : InTargetBuildVariantNames)
@@ -431,6 +465,11 @@ namespace UE::MeshPartition
 					const MeshPartition::UMeshPartitionDefinition* Definition = BuildVariantUpdater.GetBuildInfo().GetMegaMeshDefinition();
 					const MeshPartition::FCompiledSectionBuildVariant& BuildVariant = Definition->GetCompiledSectionBuildVariantByName(BuildVariantUpdater.GetBuildVariantName());
 
+					// Resolve the MeshPartition actor once for this group. WorldToLocal/LocalToWorld
+					// reads its live transform, hoisted out of the per-cell loop below.
+					const AMeshPartition* MeshPartitionActor = MeshPartitionUpdater.MeshPartition.Get();
+					check(MeshPartitionActor);
+
 					// Build the bases list from the modifier paths
 					FCompiledSectionBuildInfo BaseBuildInfo = BuildVariantUpdater.GetBuildInfo();
 					BaseBuildInfo.BaseModifierPaths.Empty();
@@ -444,21 +483,28 @@ namespace UE::MeshPartition
 					// ComputeBaseBounds unions BaseDescs bounds, then extends along axes
 					// where non-base modifiers have BaseGrowth set (actual deformations).
 					// This avoids inflating bounds from global modifiers with huge extents.
-					const FBox GroupBounds = ModifierGroup.ComputeBaseBounds();
+					// Result is in WORLD space (descriptor bounds are world-space).
+					const FBox GroupBoundsWorld = ModifierGroup.ComputeBaseBounds();
 
 					// Determine placeholder grid: either N per-cell placeholders or one per group
 					TArray<WorldPartitionHelpers::FGridCellEstimate> PlaceholderCells;
 					const FGridSettings& GridSettings = BuildVariantUpdater.GetGridSettings();
 
+					// The build pipeline produces a mesh in MeshPartition-LOCAL space (BuilderSettings.Transform
+					// is metadata only -- vertices stay local). BuildGridCellMeshes derives cell keys from that
+					// local mesh's bounds, so to make placeholder cell keys match what the build will produce,
+					// estimate cells in local space too. Stream/render with world-space bounds for WP visibility.
+					const FBox GroupBoundsLocal = MeshPartitionActor->WorldToLocal(GroupBoundsWorld);
+
 					if (BuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid && GridSettings.IsGridSplit())
 					{
 						// Grid-split: create one placeholder per estimated grid cell
-						PlaceholderCells = WorldPartitionHelpers::EstimateGridCells(GroupBounds, GridSettings);
+						PlaceholderCells = WorldPartitionHelpers::EstimateGridCells(GroupBoundsLocal, GridSettings);
 					}
 					else
 					{
 						// Non-grid: single placeholder with full group bounds
-						PlaceholderCells.Add({ FCompiledSectionBuildInfo::InvalidGridCellCoord, GroupBounds });
+						PlaceholderCells.Add({ FCompiledSectionBuildInfo::InvalidGridCellCoord, GroupBoundsLocal });
 					}
 
 					// Note: We don't fill out ModifiersSetHash because we don't have the full set of non-base modifiers
@@ -475,21 +521,19 @@ namespace UE::MeshPartition
 						SpawnParams.bNoFail = true;
 						SpawnParams.ObjectFlags = RF_NoFlags;
 
-						MeshPartition::ACompiledSection* Placeholder = InTargetWorld->SpawnActor<MeshPartition::ACompiledSection>(MeshPartition::ACompiledSection::StaticClass(), FTransform::Identity, SpawnParams);
+						// Streaming bounds must be world-space for WP to load the placeholder when the player
+						// enters the cell. Cell.CellBounds is in local space (we passed local bounds to
+						// EstimateGridCells); transform back to world here.
+						const FBox CellBoundsWorld = MeshPartitionActor->LocalToWorld(Cell.CellBounds);
 
-						if (Placeholder->GetRootComponent())
-						{
-							Placeholder->GetRootComponent()->SetMobility(EComponentMobility::Static);
-						}
+						MeshPartition::ACompiledSection* Placeholder = MeshPartitionWorldUpdaterLocals::SpawnPlaceholderSection(InTargetWorld, SpawnParams, CellBoundsWorld);
 
 						FCompiledSectionBuildInfo PlaceholderBuildInfo = BaseBuildInfo;
 						PlaceholderBuildInfo.GridCellCoord = Cell.GridCellCoord;
 						PlaceholderBuildInfo.GridSettings = GridSettings;
 
 						Placeholder->SetBuildInfo(PlaceholderBuildInfo);
-						Placeholder->SetIsPlaceholder(true);
 						Placeholder->SetActorLabel(BaseName);
-						Placeholder->SetPlaceholderStreamingBounds(Cell.CellBounds);
 
 						UE_LOGF(LogMegaMeshEditor, Display, "    ADDED Placeholder %.6ls (%p %ls) GridCell:(%d,%d,%d) CellSize:%u Is2D:%d (for %d bases)",
 							   *Placeholder->GetActorGuid().ToString(), Placeholder, *Placeholder->GetActorNameOrLabel(),

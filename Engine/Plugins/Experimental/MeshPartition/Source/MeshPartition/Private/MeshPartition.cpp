@@ -106,11 +106,21 @@ void AMeshPartition::SetMeshPartitionComponent(UMeshPartitionComponent* InMeshPa
 void AMeshPartition::SetMeshPartitionDefinition(UMeshPartitionDefinition* InMeshPartitionDefinition)
 {
 	MegaMeshDefinition = InMeshPartitionDefinition;
-	
+
 	if (MegaMeshComponent != nullptr)
 	{
 		MegaMeshComponent->OnDefinitionChanged(MegaMeshDefinition);
 	}
+}
+
+FBox AMeshPartition::WorldToLocal(const FBox& InWorldBounds) const
+{
+	return InWorldBounds.InverseTransformBy(GetActorTransform());
+}
+
+FBox AMeshPartition::LocalToWorld(const FBox& InLocalBounds) const
+{
+	return InLocalBounds.TransformBy(GetActorTransform());
 }
 
 void AMeshPartition::InitializeDefinition()

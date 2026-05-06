@@ -8,6 +8,7 @@
 #include "MeshPartitionModifierUtils.h"
 #include "MeshPartitionDefinition.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
+#include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/WorldPartitionHandle.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
@@ -261,26 +262,48 @@ FModifierDesc::FModifierDesc(const FWorldPartitionActorDescInstance& InActorDesc
 	check(this->ModifierPath.IsValid());
 }
 
-FModifierDesc::FModifierDesc(const FWorldPartitionActorDesc& InActorDesc, const FWorldPartitionModifierComponentDesc& InComponentDesc)
+FModifierDesc::FModifierDesc(const FWorldPartitionActorDescInstance& InActorDescInstance, const FWorldPartitionModifierComponentDesc& InComponentDesc)
 	: FModifierDesc()
 {
 	ModifierPath = InComponentDesc.ModifierPath;
 	ClassPath = InComponentDesc.GetComponentNativeClass();
 	Type = InComponentDesc.Type;
 	Priority = InComponentDesc.Priority;
-	OwnerGuid = InActorDesc.GetGuid();
+	OwnerGuid = InActorDescInstance.GetGuid();
 	MegaMeshGuid = InComponentDesc.MegaMeshGuid;
 
-	// Legacy path, for backwards compatibility
+	// Compose the actor's world transform from the descriptor's container-local actor
+	// transform and the container instance's world transform. For actors directly in the
+	// main world the container is identity (or null for detached/unregistered descriptors);
+	// for actors inside a level instance it is the LI's world placement. Without applying
+	// it, modifier bounds inside an LI end up in LI-local space and fail to intersect base
+	// bounds in world space, dropping them from FModifierGroup::ComputeBaseBounds-driven
+	// grouping. Null and identity both degrade to no extra transform, which is the correct
+	// behavior for non-LI cases.
+	const UActorDescContainerInstance* ContainerInstance = InActorDescInstance.GetContainerInstance();
+	const FTransform ContainerTransform = ContainerInstance ? ContainerInstance->GetTransform() : FTransform::Identity;
+	const FTransform ActorWorldTransform = InActorDescInstance.GetActorTransform() * ContainerTransform;
+
+	// Legacy path, for backwards compatibility.
+	// The deprecated ComponentTransform was Modifier->GetComponentTransform() at desc-build time --
+	// a snapshot that goes stale when the actor moves and the component desc is not regenerated.
+	// We can't recover the per-component offset reliably, so reconstruct from the live actor
+	// transform and assume the component sits at the actor origin. This is correct for bases
+	// (the common case) but produces wrong bounds for sub-component modifiers in v7 data; resave
+	// to upgrade to v8 (which stores ComponentToActorTransform explicitly).
 	if (!InComponentDesc.bHasComponentToActorTransform)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Bounds = InComponentDesc.LocalBounds.TransformBy(InComponentDesc.ComponentTransform);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		// Warn per modifier so the user knows exactly which asset to resave to upgrade to v8.
+		UE_LOGF(LogMegaMeshEditor, Warning,
+				"Pre-v8 modifier desc data on actor '%ls' modifier '%ls'; sub-component modifier bounds may be incorrect. Resave the asset to upgrade.",
+				*InActorDescInstance.GetActorName().ToString(),
+				*InComponentDesc.ModifierPath.ToString());
+
+		Bounds = InComponentDesc.LocalBounds.TransformBy(ActorWorldTransform);
 	}
 	else
 	{
-		Bounds = InComponentDesc.LocalBounds.TransformBy(InComponentDesc.ComponentToActorTransform * InActorDesc.GetActorTransform());
+		Bounds = InComponentDesc.LocalBounds.TransformBy(InComponentDesc.ComponentToActorTransform * ActorWorldTransform);
 	}
 
 	BaseGrowth = InComponentDesc.BaseGrowth;

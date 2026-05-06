@@ -121,7 +121,7 @@ struct FModifierDesc
 	// construct from InActorDescInstance (which can have multiple modifiers, this builds the one indicated by InModifierIndex)
 	// #todo: remove once all modifiers in older maps have been resaved.
 	MESHPARTITIONEDITOR_API FModifierDesc(const FWorldPartitionActorDescInstance& InActorDescInstance, int32 InModifierIndex);
-	MESHPARTITIONEDITOR_API FModifierDesc(const FWorldPartitionActorDesc& InActorDesc, const FWorldPartitionModifierComponentDesc& InComponentDesc);
+	MESHPARTITIONEDITOR_API FModifierDesc(const FWorldPartitionActorDescInstance& InActorDescInstance, const FWorldPartitionModifierComponentDesc& InComponentDesc);
 
 	bool operator==(const FModifierDesc&) const = default;
 

@@ -96,6 +96,12 @@ namespace UE::MeshPartition
 		// Maps a compiled section actor guid to its index in the CompiledSections array
 		TMap<FGuid, int32> ActorGuidToCompiledSectionIndex;
 
+		// MeshPartition actor that owns this updater. Held weakly so callers can resolve the live
+		// actor transform on demand (e.g. for AMeshPartition::WorldToLocal/LocalToWorld during
+		// placeholder cell estimation) -- avoids the stale-snapshot class of bug if the actor is
+		// moved between updater construction and placeholder creation.
+		TWeakObjectPtr<const AMeshPartition> MeshPartition;
+
 		// stats for what was updated (NOTE that if this updater is used on multiple copies of the world, i.e. during multi-head PIE, then these stats are aggregated)
 		mutable int32 RemovedOutOfDate = 0;						// compiled sections removed for being out of date
 		mutable int32 RemovedNonTargetBuildVariant = 0;			// compiled sections removed for not being part of a target build variant

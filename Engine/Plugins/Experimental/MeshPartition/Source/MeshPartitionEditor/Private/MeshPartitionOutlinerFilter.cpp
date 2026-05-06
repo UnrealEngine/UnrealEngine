@@ -129,7 +129,7 @@ bool FBaseModifierFilter::PassesFilter(const ISceneOutlinerTreeItem& InItem) con
 				{
 					NumModifiers++;
 					const MeshPartition::FWorldPartitionModifierComponentDesc* ModifierComponentDesc = static_cast<const MeshPartition::FWorldPartitionModifierComponentDesc*>(ComponentDesc.Get());
-					const MeshPartition::FModifierDesc ModifierDesc(*ActorDesc, *ModifierComponentDesc);
+					const MeshPartition::FModifierDesc ModifierDesc(*ActorDescInstance, *ModifierComponentDesc);
 
 					NumBases += static_cast<int32>(ModifierDesc.IsBase());
 				}
