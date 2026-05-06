@@ -27,6 +27,7 @@
 #include "PrimitiveUniformShaderParametersBuilder.h"
 #include "InstanceDataSceneProxy.h"
 #include "GameFramework/ActorPrimitiveColorHandler.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
 
 #if WITH_EDITOR
 #include "ObjectCacheEventSink.h"
@@ -669,6 +670,21 @@ void FPrimitiveSceneProxy::SetUsedMaterialForVerification(const TArray<UMaterial
 
 FPrimitiveSceneProxy::~FPrimitiveSceneProxy()
 {
+	// Safety net for proxy-deletion paths that bypass FScene::RemovePrimitive (proxy-only
+	// callers without a UPrimitiveComponent, error paths that abort before AddPrimitive
+	// completes, custom proxy lifecycles, unit tests). Without this the slot in
+	// PrimitiveHandleTable plus any FAssetBoundElement rows accumulated from queued
+	// FRegister processing would leak. Idempotent against the component-side recovery in
+	// UPrimitiveComponent::BeginDestroy: RecoverMissedUnregister re-checks
+	// IsPrimitiveHandleLive, so whichever path fires second is a no-op.
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		const FSSAMPrimitiveHandle Captured = SSAMPrimitiveHandle.Exchange(FSSAMPrimitiveHandle{});
+		if (Captured.IsValid() && !Captured.IsStale())
+		{
+			FSimpleStreamableAssetManager::RecoverMissedUnregister(Captured);
+		}
+	}
 }
 
 // Potentially invoked by SceneProxy types who still create their proxies through the legacy path
