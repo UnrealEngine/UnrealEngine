@@ -1982,7 +1982,7 @@ namespace UE::Audio::Insights
 							return FText::GetEmpty();
 						}
 
-						return FText::AsNumber(SoundDashboardEntry.DistanceDataPoint, FSlateStyle::Get().GetDefaultFloatFormat());
+						return FText::AsNumber(SoundDashboardEntry.DistanceDataPoint, FSlateStyle::Get().GetDistanceFloatFormat());
 					}
 				}
 			},

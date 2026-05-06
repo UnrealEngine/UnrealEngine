@@ -221,7 +221,7 @@ namespace UE::Audio::Insights
 					return FSlateStyle::Get().GetLinearVolumeFloatFormat();
 
 				case ESignalFlowNodeDetailParam::Distance:
-					return FSlateStyle::Get().GetDefaultFloatFormat();
+					return FSlateStyle::Get().GetDistanceFloatFormat();
 
 				case ESignalFlowNodeDetailParam::Attenuation:
 					return FSlateStyle::Get().GetLinearVolumeFloatFormat();
