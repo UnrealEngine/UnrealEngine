@@ -555,7 +555,7 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::TrackFace()
 	}
 	else
 	{
-		OwnerTool->DisplayError(LOCTEXT("FailedToTrackFaceLandmarks", "Failed to Track Face Contour Landmarks"));
+		OwnerTool->DisplayError(LOCTEXT("FailedToTrackFaceLandmarks", "Failed to Track Facial Features. See documentation for best practices."));
 	}
 }
 
@@ -687,7 +687,7 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 	{
 		if (!OwnerTool->ContourMechanic->TrackFaceWithAutoFraming(MeshOffset))
 		{
-			OwnerTool->DisplayError(LOCTEXT("FailedToAutoTrackFaceLandmarks", "Failed to Auto-Track Face Contour Landmarks"));
+			OwnerTool->DisplayError(LOCTEXT("FailedToAutoTrackFaceLandmarks", "Failed to Auto-Track Face Contour Landmarks.\nUse \"Trace Facial Features\" in \"Manual Solve Actions\". See documentation for best practices."));
 		}
 	}
 	
