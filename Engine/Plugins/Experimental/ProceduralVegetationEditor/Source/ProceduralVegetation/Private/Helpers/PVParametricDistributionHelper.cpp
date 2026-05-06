@@ -59,8 +59,8 @@ float PV::ParametricDistributionHelper::ComputeAttachmentScale(
 
 	const float RandomScaleFactor = IndexedRandomRange(
 		BudIndex + RandomSeed + 36,
-		ScaleSettings.RandomizeScaleAngleMinimum,
-		ScaleSettings.RandomizeScaleAngleMaximum);
+		ScaleSettings.RandomizeScaleMinimum,
+		ScaleSettings.RandomizeScaleMaximum);
 
 	return ScaleRampValue * RandomScaleFactor * ScaleSettings.BaseScale;
 }

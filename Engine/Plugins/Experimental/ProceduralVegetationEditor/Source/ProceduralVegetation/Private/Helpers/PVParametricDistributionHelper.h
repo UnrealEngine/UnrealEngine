@@ -58,8 +58,8 @@ namespace PV::ParametricDistributionHelper
 		{
 			const EDistributionBasis ScaleRampBasis;
 			const float BaseScale;
-			const float RandomizeScaleAngleMinimum;
-			const float RandomizeScaleAngleMaximum;
+			const float RandomizeScaleMinimum;
+			const float RandomizeScaleMaximum;
 			const FPVFloatRamp* ScaleRamp;
 		};
 	}

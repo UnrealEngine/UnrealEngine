@@ -142,39 +142,39 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 			if (Settings->Mode == EPVDistributionSettingsMode::HormoneBasedSettings)
 			{
 				const FHormoneSettings::FDistributionSettings DistributionSettings = {
-					.EthyleneThreshold = HormoneBasedSettings.EthyleneThreshold,
-					.InstanceSpacing = HormoneBasedSettings.InstanceSpacing,
-					.InstanceSpacingRamp = &HormoneBasedSettings.InstanceSpacingRamp,
-					.InstanceSpacingRampEffect = HormoneBasedSettings.InstanceSpacingRampEffect,
-					.MaxPerBranch = HormoneBasedSettings.MaxPerBranch
+					.EthyleneThreshold = HormoneBasedSettings.DistributionSettings.EthyleneThreshold,
+					.InstanceSpacing = HormoneBasedSettings.DistributionSettings.InstanceSpacing,
+					.InstanceSpacingRamp = &HormoneBasedSettings.DistributionSettings.InstanceSpacingRamp,
+					.InstanceSpacingRampEffect = HormoneBasedSettings.DistributionSettings.InstanceSpacingRampEffect,
+					.MaxPerBranch = HormoneBasedSettings.DistributionSettings.MaxPerBranch
 				};
- 
+
 				const FHormoneSettings::FScaleSettings ScaleSettings = {
-					.BaseScale = HormoneBasedSettings.BaseScale,
-					.BranchScaleImpact = HormoneBasedSettings.BranchScaleImpact,
-					.MinScale = HormoneBasedSettings.MinScale,
-					.MaxScale = HormoneBasedSettings.MaxScale,
-					.RandomScaleMin = HormoneBasedSettings.RandomScaleMin,
-					.RandomScaleMax = HormoneBasedSettings.RandomScaleMax,
-					.ScaleRamp = &HormoneBasedSettings.ScaleRamp
+					.BaseScale = HormoneBasedSettings.ScaleSettings.BaseScale,
+					.BranchScaleImpact = HormoneBasedSettings.ScaleSettings.BranchScaleImpact,
+					.MinScale = HormoneBasedSettings.ScaleSettings.MinScale,
+					.MaxScale = HormoneBasedSettings.ScaleSettings.MaxScale,
+					.RandomScaleMin = HormoneBasedSettings.ScaleSettings.RandomScaleMin,
+					.RandomScaleMax = HormoneBasedSettings.ScaleSettings.RandomScaleMax,
+					.ScaleRamp = &HormoneBasedSettings.ScaleSettings.ScaleRamp
 				};
- 
+
 				const FHormoneSettings::FAxilSettings AxilSettings = {
-					.OverrideAxilAngle = HormoneBasedSettings.OverrideAxilAngle,
-					.AxilAngle = HormoneBasedSettings.AxilAngle,
-					.AxilAngleRamp = &HormoneBasedSettings.AxilAngleRamp,
-					.AxilAngleRampUpperValue = HormoneBasedSettings.AxilAngleRampUpperValue,
-					.AxilAngleRampEffect = HormoneBasedSettings.AxilAngleRampEffect
+					.OverrideAxilAngle = HormoneBasedSettings.AngleSettings.OverrideAxilAngle,
+					.AxilAngle = HormoneBasedSettings.AngleSettings.AxilAngle,
+					.AxilAngleRamp = &HormoneBasedSettings.AngleSettings.AxilAngleRamp,
+					.AxilAngleRampUpperValue = HormoneBasedSettings.AngleSettings.AxilAngleRampUpperValue,
+					.AxilAngleRampEffect = HormoneBasedSettings.AngleSettings.AxilAngleRampEffect
 				};
- 
+
 				const FHormoneSettings::FPhyllotaxySettings PhyllotaxySettings = {
-					.PhyllotaxyType = HormoneBasedSettings.PhyllotaxyType,
-					.PhyllotaxyFormation = HormoneBasedSettings.PhyllotaxyFormation,
-					.MinimumNodeBuds = HormoneBasedSettings.MinimumNodeBuds,
-					.MaximumNodeBuds = HormoneBasedSettings.MaximumNodeBuds,
-					.PhyllotaxyAdditionalAngle = HormoneBasedSettings.PhyllotaxyAdditionalAngle,
-					.ResetPhyllotaxy = HormoneBasedSettings.ResetPhyllotaxy,
-					.PhyllotaxyOffset = HormoneBasedSettings.PhyllotaxyOffset
+					.PhyllotaxyType = HormoneBasedSettings.PhyllotaxySettings.PhyllotaxyType,
+					.PhyllotaxyFormation = HormoneBasedSettings.PhyllotaxySettings.PhyllotaxyFormation,
+					.MinimumNodeBuds = HormoneBasedSettings.PhyllotaxySettings.MinimumNodeBuds,
+					.MaximumNodeBuds = HormoneBasedSettings.PhyllotaxySettings.MaximumNodeBuds,
+					.PhyllotaxyAdditionalAngle = HormoneBasedSettings.PhyllotaxySettings.PhyllotaxyAdditionalAngle,
+					.ResetPhyllotaxy = HormoneBasedSettings.PhyllotaxySettings.ResetPhyllotaxy,
+					.PhyllotaxyOffset = HormoneBasedSettings.PhyllotaxySettings.PhyllotaxyOffset
 				};
 
 				PVE_PARAM_DEBUG_INIT(Settings, OutManagedArrayCollectionData);
@@ -197,48 +197,48 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 			else
 			{
 				const FParametricSettings::FSpacingSettings SpacingSettings = {
-					.BranchDensity = ParametricSettings.BranchDensity,
-					.RelativeStart = ParametricSettings.RelativeStart,
-					.RelativeEnd = ParametricSettings.RelativeEnd,
-					.LimitStartGeneration = ParametricSettings.LimitStartGeneration,
-					.StartGeneration = ParametricSettings.StartGeneration,
-					.LimitEndGeneration = ParametricSettings.LimitEndGeneration,
-					.EndGeneration = ParametricSettings.EndGeneration,
-					.SpacingBasis = ParametricSettings.SpacingBasis == EPVDistributionBasis::Plant
+					.BranchDensity = ParametricSettings.SpacingSettings.BranchDensity,
+					.RelativeStart = ParametricSettings.SpacingSettings.RelativeStart,
+					.RelativeEnd = ParametricSettings.SpacingSettings.RelativeEnd,
+					.LimitStartGeneration = ParametricSettings.SpacingSettings.LimitStartGeneration,
+					.StartGeneration = ParametricSettings.SpacingSettings.StartGeneration,
+					.LimitEndGeneration = ParametricSettings.SpacingSettings.LimitEndGeneration,
+					.EndGeneration = ParametricSettings.SpacingSettings.EndGeneration,
+					.SpacingBasis = ParametricSettings.SpacingSettings.SpacingBasis == EPVDistributionBasis::Plant
 					? FParametricSettings::EDistributionBasis::Plant
 					: FParametricSettings::EDistributionBasis::Branch,
-					.SpacingRamp = &ParametricSettings.SpacingRamp
+					.SpacingRamp = &ParametricSettings.SpacingSettings.SpacingRamp
 				};
-				
+
 				const FParametricSettings::FPhyllotaxySettings PhyllotaxySettings = {
-					.PhyllotaxyType = ParametricSettings.PhyllotaxyType,
-					.PhyllotaxyFormation = ParametricSettings.PhyllotaxyFormation,
-					.MinimumNodeBuds = ParametricSettings.MinimumNodeBuds,
-					.MaximumNodeBuds = ParametricSettings.MaximumNodeBuds,
-					.PhyllotaxyAdditionalAngle = ParametricSettings.PhyllotaxyAdditionalAngle,
-					.ResetPhyllotaxy = ParametricSettings.ResetPhyllotaxy,
-					.PhyllotaxyOffset = ParametricSettings.PhyllotaxyOffset
+					.PhyllotaxyType = ParametricSettings.PhyllotaxySettings.PhyllotaxyType,
+					.PhyllotaxyFormation = ParametricSettings.PhyllotaxySettings.PhyllotaxyFormation,
+					.MinimumNodeBuds = ParametricSettings.PhyllotaxySettings.MinimumNodeBuds,
+					.MaximumNodeBuds = ParametricSettings.PhyllotaxySettings.MaximumNodeBuds,
+					.PhyllotaxyAdditionalAngle = ParametricSettings.PhyllotaxySettings.PhyllotaxyAdditionalAngle,
+					.ResetPhyllotaxy = ParametricSettings.PhyllotaxySettings.ResetPhyllotaxy,
+					.PhyllotaxyOffset = ParametricSettings.PhyllotaxySettings.PhyllotaxyOffset
 				};
 
 				const FParametricSettings::FAngleSettings AngleSettings = {
-					.Rotation = ParametricSettings.Rotation,
-					.AxilAngle = ParametricSettings.AxilAngle,
-					.RandomizeAxilAngleMinimum = ParametricSettings.RandomizeAxilAngleMinimum,
-					.RandomizeAxilAngleMaximum = ParametricSettings.RandomizeAxilAngleMaximum,
-					.AxilAngleRampBasis = ParametricSettings.AxilAngleRampBasis == EPVDistributionBasis::Plant
+					.Rotation = ParametricSettings.AngleSettings.Rotation,
+					.AxilAngle = ParametricSettings.AngleSettings.AxilAngle,
+					.RandomizeAxilAngleMinimum = ParametricSettings.AngleSettings.RandomizeAxilAngleMinimum,
+					.RandomizeAxilAngleMaximum = ParametricSettings.AngleSettings.RandomizeAxilAngleMaximum,
+					.AxilAngleRampBasis = ParametricSettings.AngleSettings.AxilAngleRampBasis == EPVDistributionBasis::Plant
 					? FParametricSettings::EDistributionBasis::Plant
 					: FParametricSettings::EDistributionBasis::Branch,
-					.AxilAngleRamp = &ParametricSettings.AxilAngleRamp
+					.AxilAngleRamp = &ParametricSettings.AngleSettings.AxilAngleRamp
 				};
 
 				const FParametricSettings::FScaleSettings ScaleSettings = {
-					.ScaleRampBasis = ParametricSettings.ScaleRampBasis == EPVDistributionBasis::Plant
+					.ScaleRampBasis = ParametricSettings.ScaleSettings.ScaleRampBasis == EPVDistributionBasis::Plant
 					? FParametricSettings::EDistributionBasis::Plant
 					: FParametricSettings::EDistributionBasis::Branch,
-					.BaseScale = ParametricSettings.BaseScale,
-					.RandomizeScaleAngleMinimum = ParametricSettings.RandomizeScaleAngleMinimum,
-					.RandomizeScaleAngleMaximum = ParametricSettings.RandomizeScaleAngleMaximum,
-					.ScaleRamp = &ParametricSettings.ScaleRamp
+					.BaseScale = ParametricSettings.ScaleSettings.BaseScale,
+					.RandomizeScaleMinimum = ParametricSettings.ScaleSettings.RandomizeScaleMinimum,
+					.RandomizeScaleMaximum = ParametricSettings.ScaleSettings.RandomizeScaleMaximum,
+					.ScaleRamp = &ParametricSettings.ScaleSettings.ScaleRamp
 				};
 				
 				FPVFoliage::DistributeFoliageWithParametricSettings(
