@@ -335,7 +335,7 @@ public:
 	*/
 	UE_API UMaterialInterface* GetDefinitionMaterial() const;
 
-	UE_API UMaterialInterface* GetEditorOverrideMaterial() const { return EditorMaterialOverride ? EditorMaterialOverride.Get() : GetDefinitionMaterial(); }
+	UMaterialInterface* GetEditorOverrideMaterial() const { return EditorMaterialOverride ? EditorMaterialOverride.Get() : GetDefinitionMaterial(); }
 
 	/**
 	* Called when a MeshPartition::UModifierComponent has been loaded via WorldPartition.
