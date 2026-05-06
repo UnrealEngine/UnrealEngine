@@ -31,6 +31,7 @@ void UAnimGenAutoEncoderDebugDraw::DrawDebug_Implementation(
 	const FAnimDatabasePoseState& InReconstructedPoseState,
 	const UAnimDatabase* InDatabase,
 	const FAnimDatabaseFrameRanges& InFrameRanges,
+	const FTransform& RangeViewportTransform,
 	const UAnimGenAutoEncoder* InAutoEncoder,
 	const int32 CharacterIdx,
 	const int32 SequenceIdx,
@@ -186,12 +187,20 @@ bool UAnimGenAutoEncoderTrainingSettings::Update()
 
 		// Update Debug Drawer
 
-		if (bQueryUpdateRequired && DebugDrawer)
+		if (bQueryUpdateRequired && (DatabaseDebugDrawer || AutoEncoderDebugDrawer))
 		{
 			FScopedSlowTask SlowTask(0.0f, LOCTEXT("ReinitializingDebugDrawData", "Reinitializing Debug Draw"));
 			SlowTask.MakeDialog();
 
-			DebugDrawer->InitializeDrawDebug(DatabaseObject, QueryRanges, Cast<UAnimGenAutoEncoder>(GetOuter()));
+			if (DatabaseDebugDrawer)
+			{
+				DatabaseDebugDrawer->InitializeDrawDebug(DatabaseObject, QueryRanges);
+			}
+
+			if (AutoEncoderDebugDrawer)
+			{
+				AutoEncoderDebugDrawer->InitializeDrawDebug(DatabaseObject, QueryRanges, Cast<UAnimGenAutoEncoder>(GetOuter()));
+			}
 		}
 
 		// Update Selection
@@ -205,23 +214,6 @@ bool UAnimGenAutoEncoderTrainingSettings::Update()
 			if (QueryEntries[QueryRangeIdx]->bIsSelected)
 			{
 				SelectedRanges.Add(QueryRangeIdx);
-			}
-		}
-
-		// Update Frame Attributes
-
-		if (bQueryUpdateRequired)
-		{
-			const int32 FrameAttributeNum = FrameAttributes.Num();
-
-			FrameAttributeObjects.SetNum(FrameAttributeNum);
-			FrameAttributeNames.SetNum(FrameAttributeNum);
-
-			for (int32 FrameAttributeIdx = 0; FrameAttributeIdx < FrameAttributeNum; FrameAttributeIdx++)
-			{
-
-				FrameAttributeNames[FrameAttributeIdx] = FrameAttributes[FrameAttributeIdx].Name;
-				FrameAttributeObjects[FrameAttributeIdx] = UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(DatabaseObject, QueryRanges, FrameAttributes[FrameAttributeIdx].FrameAttribute);
 			}
 		}
 
@@ -485,6 +477,7 @@ void UAnimGenAutoEncoderDebugDraw_ContactTimings::DrawDebug_Implementation(
 	const FAnimDatabasePoseState& InReconstructedPoseState,
 	const UAnimDatabase* InDatabase,
 	const FAnimDatabaseFrameRanges& InFrameRanges,
+	const FTransform& RangeViewportTransform,
 	const UAnimGenAutoEncoder* InAutoEncoder,
 	const int32 CharacterIdx,
 	const int32 SequenceIdx,
@@ -547,6 +540,7 @@ void UAnimGenAutoEncoderDebugDraw_Attributes::DrawDebug_Implementation(
 	const FAnimDatabasePoseState& InReconstructedPoseState,
 	const UAnimDatabase* InDatabase,
 	const FAnimDatabaseFrameRanges& InFrameRanges,
+	const FTransform& RangeViewportTransform,
 	const UAnimGenAutoEncoder* InAutoEncoder,
 	const int32 CharacterIdx,
 	const int32 SequenceIdx,
@@ -557,7 +551,7 @@ void UAnimGenAutoEncoderDebugDraw_Attributes::DrawDebug_Implementation(
 	const FLinearColor& OriginalColor,
 	const FLinearColor& ReconstructedColor)
 {
-	const int32 AttributeNum = InAutoEncoder->GetAttributeNum();
+	const int32 AttributeNum = UAnimDatabasePoseStateLibrary::PoseStateAttributeNum(InOriginalPoseState);
 
 	const float Offset = VerticalSpacing + CharacterIdx * 2 * AttributeNum * VerticalSpacing;
 
@@ -570,8 +564,8 @@ void UAnimGenAutoEncoderDebugDraw_Attributes::DrawDebug_Implementation(
 			CanvasDrawer,
 			FVector2D(VerticalSpacing, Offset + AttributeIdx * 2 * VerticalSpacing),
 			FString::Printf(TEXT("%s (%s)"),
-				*InAutoEncoder->GetAttributeName(AttributeIdx).ToString(),
-				UAnimDatabaseFrameAttributeLibrary::AttributeTypeNameInternal(InAutoEncoder->GetAttributeType(AttributeIdx))),
+				*UAnimDatabasePoseStateLibrary::PoseStateAttributeName(InOriginalPoseState, AttributeIdx).ToString(),
+				UAnimDatabaseFrameAttributeLibrary::AttributeTypeNameInternal(UAnimDatabasePoseStateLibrary::PoseStateAttributeType(InOriginalPoseState, AttributeIdx))),
 			IdentifierColor,
 			Settings);
 	}

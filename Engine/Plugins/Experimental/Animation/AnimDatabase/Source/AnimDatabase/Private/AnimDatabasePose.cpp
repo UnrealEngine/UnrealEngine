@@ -328,11 +328,13 @@ namespace UE::AnimDatabase
 	int32 FPoseAttributeDataConstView::GetFrameNum() const { return AttributeActive.Num<0>(); }
 	int32 FPoseAttributeDataConstView::GetAttributeNum() const { return AttributeActive.Num<1>(); }
 	TLearningArrayView<1, const EAnimDatabaseAttributeType> FPoseAttributeDataConstView::GetAttributeTypes() const { return AttributeTypes; }
+	TLearningArrayView<1, const FName> FPoseAttributeDataConstView::GetAttributeNames() const { return AttributeNames; }
 
 	FPoseAttributeDataConstView FPoseAttributeDataConstView::Slice(const int32 FrameStart, const int32 FrameNum) const
 	{
 		FPoseAttributeDataConstView View;
 		View.AttributeTypes = AttributeTypes;
+		View.AttributeNames = AttributeNames;
 		View.AttributeOffsets = AttributeOffsets;
 		View.AttributeActive = AttributeActive.Slice(FrameStart, FrameNum);
 		View.AttributeData = AttributeData.Slice(FrameStart, FrameNum);
@@ -342,11 +344,13 @@ namespace UE::AnimDatabase
 	int32 FPoseAttributeDataView::GetFrameNum() const { return AttributeActive.Num<0>(); }
 	int32 FPoseAttributeDataView::GetAttributeNum() const { return AttributeActive.Num<1>(); }
 	TLearningArrayView<1, const EAnimDatabaseAttributeType> FPoseAttributeDataView::GetAttributeTypes() const { return AttributeTypes; }
+	TLearningArrayView<1, const FName> FPoseAttributeDataView::GetAttributeNames() const { return AttributeNames; }
 
 	FPoseAttributeDataConstView FPoseAttributeDataView::ConstView() const
 	{
 		FPoseAttributeDataConstView View;
 		View.AttributeTypes = AttributeTypes;
+		View.AttributeNames = AttributeNames;
 		View.AttributeOffsets = AttributeOffsets;
 		View.AttributeActive = AttributeActive;
 		View.AttributeData = AttributeData;
@@ -357,6 +361,7 @@ namespace UE::AnimDatabase
 	{
 		FPoseAttributeDataView View;
 		View.AttributeTypes = AttributeTypes;
+		View.AttributeNames = AttributeNames;
 		View.AttributeOffsets = AttributeOffsets;
 		View.AttributeActive = AttributeActive.Slice(FrameStart, FrameNum);
 		View.AttributeData = AttributeData.Slice(FrameStart, FrameNum);
@@ -366,13 +371,17 @@ namespace UE::AnimDatabase
 	int32 FPoseAttributeData::GetFrameNum() const { return AttributeActive.Num<0>(); }
 	int32 FPoseAttributeData::GetAttributeNum() const { return AttributeActive.Num<1>(); }
 	TLearningArrayView<1, const EAnimDatabaseAttributeType> FPoseAttributeData::GetAttributeTypes() const { return AttributeTypes; }
+	TLearningArrayView<1, const FName> FPoseAttributeData::GetAttributeNames() const { return AttributeNames; }
 
-	void FPoseAttributeData::Resize(const int32 FrameNum, const TLearningArrayView<1, const EAnimDatabaseAttributeType> InAttributeTypes)
+	void FPoseAttributeData::Resize(const int32 FrameNum, const TLearningArrayView<1, const EAnimDatabaseAttributeType> InAttributeTypes, const TLearningArrayView<1, const FName> InAttributeNames)
 	{
 		const int32 AttributeNum = InAttributeTypes.Num();
+		check(InAttributeNames.Num() == AttributeNum);
 
 		AttributeTypes.SetNumUninitialized({ AttributeNum });
+		AttributeNames.SetNumUninitialized({ AttributeNum });
 		Learning::Array::Copy(AttributeTypes, InAttributeTypes);
+		Learning::Array::Copy(AttributeNames, InAttributeNames);
 		AttributeOffsets.SetNumUninitialized({ AttributeNum });
 
 		int32 TotalAttributeSize = 0;
@@ -394,6 +403,7 @@ namespace UE::AnimDatabase
 	void FPoseAttributeData::Empty()
 	{
 		AttributeTypes.Empty();
+		AttributeNames.Empty();
 		AttributeOffsets.Empty();
 		AttributeActive.Empty();
 		AttributeData.Empty();
@@ -403,6 +413,7 @@ namespace UE::AnimDatabase
 	{
 		FPoseAttributeDataView View;
 		View.AttributeTypes = AttributeTypes;
+		View.AttributeNames = AttributeNames;
 		View.AttributeOffsets = AttributeOffsets;
 		View.AttributeActive = AttributeActive;
 		View.AttributeData = AttributeData;
@@ -413,6 +424,7 @@ namespace UE::AnimDatabase
 	{
 		FPoseAttributeDataConstView View;
 		View.AttributeTypes = AttributeTypes;
+		View.AttributeNames = AttributeNames;
 		View.AttributeOffsets = AttributeOffsets;
 		View.AttributeActive = AttributeActive;
 		View.AttributeData = AttributeData;
@@ -423,6 +435,7 @@ namespace UE::AnimDatabase
 	{
 		FPoseAttributeDataView View;
 		View.AttributeTypes = AttributeTypes;
+		View.AttributeNames = AttributeNames;
 		View.AttributeOffsets = AttributeOffsets;
 		View.AttributeActive = AttributeActive.Slice(FrameStart, FrameNum);
 		View.AttributeData = AttributeData.Slice(FrameStart, FrameNum);
@@ -433,6 +446,7 @@ namespace UE::AnimDatabase
 	{
 		FPoseAttributeDataConstView View;
 		View.AttributeTypes = AttributeTypes;
+		View.AttributeNames = AttributeNames;
 		View.AttributeOffsets = AttributeOffsets;
 		View.AttributeActive = AttributeActive.Slice(FrameStart, FrameNum);
 		View.AttributeData = AttributeData.Slice(FrameStart, FrameNum);
@@ -442,6 +456,11 @@ namespace UE::AnimDatabase
 	EAnimDatabaseAttributeType FPoseAttributeDataConstView::GetAttributeType(const int32 AttributeIdx) const
 	{
 		return AttributeTypes[AttributeIdx];
+	}
+
+	FName FPoseAttributeDataConstView::GetAttributeName(const int32 AttributeIdx) const
+	{
+		return AttributeNames[AttributeIdx];
 	}
 
 	int32 FPoseAttributeDataConstView::GetAttributeOffset(const int32 AttributeIdx) const
@@ -592,6 +611,7 @@ namespace UE::AnimDatabase
 	}
 
 	EAnimDatabaseAttributeType FPoseAttributeDataView::GetAttributeType(const int32 AttributeIdx) const { return ConstView().GetAttributeType(AttributeIdx); }
+	FName FPoseAttributeDataView::GetAttributeName(const int32 AttributeIdx) const { return ConstView().GetAttributeName(AttributeIdx); }
 	int32 FPoseAttributeDataView::GetAttributeOffset(const int32 AttributeIdx) const { return ConstView().GetAttributeOffset(AttributeIdx); }
 	int32 FPoseAttributeDataView::GetAttributeSize(const int32 AttributeIdx) const { return ConstView().GetAttributeSize(AttributeIdx); }
 	bool FPoseAttributeDataView::GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetAttributeActive(FrameIdx, AttributeIdx); }
@@ -699,6 +719,7 @@ namespace UE::AnimDatabase
 	}
 
 	EAnimDatabaseAttributeType FPoseAttributeData::GetAttributeType(const int32 AttributeIdx) const { return ConstView().GetAttributeType(AttributeIdx); }
+	FName FPoseAttributeData::GetAttributeName(const int32 AttributeIdx) const { return ConstView().GetAttributeName(AttributeIdx); }
 	int32 FPoseAttributeData::GetAttributeOffset(const int32 AttributeIdx) const { return ConstView().GetAttributeOffset(AttributeIdx); }
 	int32 FPoseAttributeData::GetAttributeSize(const int32 AttributeIdx) const { return ConstView().GetAttributeSize(AttributeIdx); }
 	bool FPoseAttributeData::GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetAttributeActive(FrameIdx, AttributeIdx); }
@@ -721,16 +742,19 @@ namespace UE::AnimDatabase
 	int32 FPoseDataConstView::GetBoneNum() const { return LocalBoneData.GetBoneNum(); }
 	int32 FPoseDataConstView::GetAttributeNum() const { return AttributeData.GetAttributeNum(); }
 	TLearningArrayView<1, const EAnimDatabaseAttributeType> FPoseDataConstView::GetAttributeTypes() const { return AttributeData.AttributeTypes; }
+	TLearningArrayView<1, const FName> FPoseDataConstView::GetAttributeNames() const { return AttributeData.AttributeNames; }
 
 	int32 FPoseDataView::GetFrameNum() const { return RootData.GetFrameNum(); }
 	int32 FPoseDataView::GetBoneNum() const { return LocalBoneData.GetBoneNum(); }
 	int32 FPoseDataView::GetAttributeNum() const { return AttributeData.GetAttributeNum(); }
 	TLearningArrayView<1, const EAnimDatabaseAttributeType> FPoseDataView::GetAttributeTypes() const { return AttributeData.AttributeTypes; }
+	TLearningArrayView<1, const FName> FPoseDataView::GetAttributeNames() const { return AttributeData.AttributeNames; }
 
 	int32 FPoseData::GetFrameNum() const { return RootData.GetFrameNum(); }
 	int32 FPoseData::GetBoneNum() const { return LocalBoneData.GetBoneNum(); }
 	int32 FPoseData::GetAttributeNum() const { return AttributeData.GetAttributeNum(); }
 	TLearningArrayView<1, const EAnimDatabaseAttributeType> FPoseData::GetAttributeTypes() const { return AttributeData.AttributeTypes; }
+	TLearningArrayView<1, const FName> FPoseData::GetAttributeNames() const { return AttributeData.AttributeNames; }
 
 	FPoseDataView FPoseData::View()
 	{
@@ -778,11 +802,11 @@ namespace UE::AnimDatabase
 		return View;
 	}
 
-	void FPoseData::Resize(const int32 FrameNum, const int32 BoneNum, const TLearningArrayView<1, const EAnimDatabaseAttributeType> InAttributeTypes)
+	void FPoseData::Resize(const int32 FrameNum, const int32 BoneNum, const TLearningArrayView<1, const EAnimDatabaseAttributeType> InAttributeTypes, const TLearningArrayView<1, const FName> InAttributeNames)
 	{
 		RootData.Resize(FrameNum);
 		LocalBoneData.Resize(FrameNum, BoneNum);
-		AttributeData.Resize(FrameNum, InAttributeTypes);
+		AttributeData.Resize(FrameNum, InAttributeTypes, InAttributeNames);
 	}
 
 	bool FPoseData::IsEmpty() const
@@ -4149,7 +4173,7 @@ void FAnimDatabasePoseState::Init(const UE::AnimDatabase::FPoseDataConstView& Po
 	BoneParents.SetNumUninitialized({ InBoneParents.Num() });
 	UE::Learning::Array::Copy(BoneParents, InBoneParents);
 
-	CurrPoseData->Resize(PoseData.GetFrameNum(), PoseData.GetBoneNum(), PoseData.GetAttributeTypes());
+	CurrPoseData->Resize(PoseData.GetFrameNum(), PoseData.GetBoneNum(), PoseData.GetAttributeTypes(), PoseData.GetAttributeNames());
 	PoseGlobalBoneData->Resize(PoseData.GetFrameNum(), PoseData.GetBoneNum());
 }
 
@@ -4283,6 +4307,13 @@ FVector UAnimDatabasePoseStateLibrary::PoseStateBoneWorldLinearVelocity(const FA
 	return (FVector)PoseState.PoseGlobalBoneData->BoneLinearVelocities[PoseState.PoseIdx][BoneIndex];
 }
 
+int32 UAnimDatabasePoseStateLibrary::PoseStateAttributeNum(const FAnimDatabasePoseState& PoseState)
+{
+	if (!PoseState.CurrPoseData) { return 0; }
+	if (PoseState.CurrPoseData->IsEmpty()) { return 0; }
+	return PoseState.CurrPoseData->GetAttributeNum();
+}
+
 bool UAnimDatabasePoseStateLibrary::PoseStateIsAttributeActive(const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex)
 {
 	if (!PoseState.CurrPoseData) { return false; }
@@ -4299,6 +4330,15 @@ EAnimDatabaseAttributeType UAnimDatabasePoseStateLibrary::PoseStateAttributeType
 	if (!(AttributeIndex >= 0 && AttributeIndex < PoseState.CurrPoseData->GetAttributeNum())) { return EAnimDatabaseAttributeType::Null; }
 
 	return PoseState.CurrPoseData->AttributeData.GetAttributeType(AttributeIndex);
+}
+
+FName UAnimDatabasePoseStateLibrary::PoseStateAttributeName(const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex)
+{
+	if (!PoseState.CurrPoseData) { return NAME_None; }
+	if (PoseState.CurrPoseData->IsEmpty()) { return NAME_None; }
+	if (!(AttributeIndex >= 0 && AttributeIndex < PoseState.CurrPoseData->GetAttributeNum())) { return NAME_None; }
+
+	return PoseState.CurrPoseData->AttributeData.GetAttributeName(AttributeIndex);
 }
 
 FString UAnimDatabasePoseStateLibrary::PoseStateAttributeString(const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex)

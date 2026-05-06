@@ -2455,34 +2455,6 @@ bool UAnimDatabaseQuery::Update()
 			SelectedFrameRanges = UAnimDatabaseFrameRangesLibrary::FrameRangesGatherRangesFromIndexSet(QueryRanges, SelectedRanges);
 		}
 
-		// Update Additional Frames/FrameRanges/FrameAttributes
-
-		if (bQueryUpdateRequired)
-		{
-			const int32 FramesNum = AdditionalTimelineFrames.Num();
-			const int32 FrameRangesNum = AdditionalTimelineFrameRanges.Num();
-			const int32 FrameAttributeNum = AdditionalTimelineFrameAttributes.Num();
-
-			AdditionalTimelineFramesObjects.SetNum(FramesNum);
-			AdditionalTimelineFrameRangesObjects.SetNum(FrameRangesNum);
-			AdditionalTimelineFrameAttributeObjects.SetNum(FrameAttributeNum);
-
-			for (int32 FramesIdx = 0; FramesIdx < FramesNum; FramesIdx++)
-			{
-				AdditionalTimelineFramesObjects[FramesIdx] = UAnimDatabaseFramesLibrary::MakeFramesFromFunction(Database, QueryRanges, AdditionalTimelineFrames[FramesIdx]);
-			}
-
-			for (int32 FrameRangesIdx = 0; FrameRangesIdx < FrameRangesNum; FrameRangesIdx++)
-			{
-				AdditionalTimelineFrameRangesObjects[FrameRangesIdx] = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, QueryRanges, AdditionalTimelineFrameRanges[FrameRangesIdx]);
-			}
-
-			for (int32 FrameAttributeIdx = 0; FrameAttributeIdx < FrameAttributeNum; FrameAttributeIdx++)
-			{
-				AdditionalTimelineFrameAttributeObjects[FrameAttributeIdx] = UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(Database, QueryRanges, AdditionalTimelineFrameAttributes[FrameAttributeIdx]);
-			}
-		}
-
 		// Return if query update required
 
 		return bQueryUpdateRequired;
@@ -2809,13 +2781,14 @@ UAnimSequence* UAnimDatabase::GetAnimSequence(const int32 SequenceIdx) const
 
 void UAnimDatabase::WaitForCompressionOnAnimSequence(const int32 SequenceIdx) const
 {
-	UAnimSequence* Sequence = GetAnimSequence(SequenceIdx);
-
 #if WITH_EDITOR
-	if (IsInGameThread() && Sequence)
+	if (IsInGameThread())
 	{
-		Sequence->WaitOnExistingCompression(true);
-		ensure(!Sequence->IsCompressedDataOutOfDate());
+		if (UAnimSequence* Sequence = GetAnimSequence(SequenceIdx))
+		{
+			Sequence->WaitOnExistingCompression(true);
+			ensure(!Sequence->IsCompressedDataOutOfDate());
+		}
 	}
 #endif
 }
@@ -3028,6 +3001,8 @@ void UAnimDatabase::GetRootTransform(const TLearningArrayView<1, FTransform> Out
 	const int32 FrameNum = OutTransforms.Num();
 	if (FrameNum == 0) { return; }
 
+	WaitForCompressionOnAnimSequence(SequenceIdx);
+
 	const UAnimSequence* AnimSequence = GetAnimSequence(SequenceIdx);
 
 	if (!AnimSequence || AnimSequence->GetSkeleton() != Skeleton)
@@ -3035,11 +3010,6 @@ void UAnimDatabase::GetRootTransform(const TLearningArrayView<1, FTransform> Out
 		UE::Learning::Array::Set(OutTransforms, FTransform::Identity);
 		return;
 	}
-
-#if WITH_EDITOR
-	ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-		TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
@@ -3068,6 +3038,8 @@ void UAnimDatabase::GetRootLocation(const TLearningArrayView<1, FVector> OutLoca
 	const int32 FrameNum = OutLocations.Num();
 	if (FrameNum == 0) { return; }
 
+	WaitForCompressionOnAnimSequence(SequenceIdx);
+
 	const UAnimSequence* AnimSequence = GetAnimSequence(SequenceIdx);
 
 	if (!AnimSequence || AnimSequence->GetSkeleton() != Skeleton)
@@ -3075,11 +3047,6 @@ void UAnimDatabase::GetRootLocation(const TLearningArrayView<1, FVector> OutLoca
 		UE::Learning::Array::Zero(OutLocations);
 		return;
 	}
-
-#if WITH_EDITOR
-	ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-		TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
@@ -3112,6 +3079,8 @@ void UAnimDatabase::GetRootRotation(const TLearningArrayView<1, FQuat4f> OutRota
 	const int32 FrameNum = OutRotations.Num();
 	if (FrameNum == 0) { return; }
 
+	WaitForCompressionOnAnimSequence(SequenceIdx);
+
 	const UAnimSequence* AnimSequence = GetAnimSequence(SequenceIdx);
 
 	if (!AnimSequence || AnimSequence->GetSkeleton() != Skeleton)
@@ -3119,11 +3088,6 @@ void UAnimDatabase::GetRootRotation(const TLearningArrayView<1, FQuat4f> OutRota
 		UE::Learning::Array::Set(OutRotations, FQuat4f::Identity);
 		return;
 	}
-
-#if WITH_EDITOR
-	ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-		TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
@@ -3156,6 +3120,8 @@ void UAnimDatabase::GetRootDirection(const TLearningArrayView<1, FVector3f> OutD
 	const int32 FrameNum = OutDirections.Num();
 	if (FrameNum == 0) { return; }
 
+	WaitForCompressionOnAnimSequence(SequenceIdx);
+
 	const UAnimSequence* AnimSequence = GetAnimSequence(SequenceIdx);
 
 	if (!AnimSequence || AnimSequence->GetSkeleton() != Skeleton)
@@ -3163,11 +3129,6 @@ void UAnimDatabase::GetRootDirection(const TLearningArrayView<1, FVector3f> OutD
 		UE::Learning::Array::Set(OutDirections, ForwardVector);
 		return;
 	}
-
-#if WITH_EDITOR
-	ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-		TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
@@ -3200,6 +3161,8 @@ void UAnimDatabase::GetRootLinearVelocity(const TLearningArrayView<1, FVector3f>
 	const int32 FrameNum = OutLinearVelocities.Num();
 	if (FrameNum == 0) { return; }
 
+	WaitForCompressionOnAnimSequence(SequenceIdx);
+
 	const UAnimSequence* AnimSequence = GetAnimSequence(SequenceIdx);
 
 	if (!AnimSequence || AnimSequence->GetSkeleton() != Skeleton)
@@ -3207,11 +3170,6 @@ void UAnimDatabase::GetRootLinearVelocity(const TLearningArrayView<1, FVector3f>
 		UE::Learning::Array::Zero(OutLinearVelocities);
 		return;
 	}
-
-#if WITH_EDITOR
-	ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-		TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
@@ -3238,6 +3196,8 @@ void UAnimDatabase::GetRootAngularVelocity(const TLearningArrayView<1, FVector3f
 	const int32 FrameNum = OutAngularVelocities.Num();
 	if (FrameNum == 0) { return; }
 
+	WaitForCompressionOnAnimSequence(SequenceIdx);
+
 	const UAnimSequence* AnimSequence = GetAnimSequence(SequenceIdx);
 
 	if (!AnimSequence || AnimSequence->GetSkeleton() != Skeleton)
@@ -3245,11 +3205,6 @@ void UAnimDatabase::GetRootAngularVelocity(const TLearningArrayView<1, FVector3f
 		UE::Learning::Array::Zero(OutAngularVelocities);
 		return;
 	}
-
-#if WITH_EDITOR
-	ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-		TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
@@ -3279,6 +3234,8 @@ void UAnimDatabase::GetPoseRootData(
 	const int32 FrameNum = OutPoseRootData.GetFrameNum();
 	if (FrameNum == 0) { return; }
 
+	WaitForCompressionOnAnimSequence(SequenceIdx);
+
 	const UAnimSequence* AnimSequence = GetAnimSequence(SequenceIdx);
 
 	if (!AnimSequence || AnimSequence->GetSkeleton() != Skeleton)
@@ -3286,11 +3243,6 @@ void UAnimDatabase::GetPoseRootData(
 		UE::AnimDatabase::PoseData::Reset(OutPoseRootData);
 		return;
 	}
-
-#if WITH_EDITOR
-	ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-		TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
@@ -3338,6 +3290,8 @@ void UAnimDatabase::GetPoseLocalBoneSubsetData(
 	const int32 BoneNum = BoneIndices.Num();
 	if (FrameNum == 0 || BoneNum == 0) { return; }
 
+	WaitForCompressionOnAnimSequence(SequenceIdx);
+
 	const UAnimSequence* AnimSequence = GetAnimSequence(SequenceIdx);
 
 	if (!AnimSequence || AnimSequence->GetSkeleton() != Skeleton)
@@ -3345,11 +3299,6 @@ void UAnimDatabase::GetPoseLocalBoneSubsetData(
 		UE::AnimDatabase::PoseData::Reset(OutPoseLocalBoneData, Skeleton->GetReferenceSkeleton().GetRefBonePose());
 		return;
 	}
-
-#if WITH_EDITOR
-	ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-		TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
@@ -3389,6 +3338,8 @@ void UAnimDatabase::GetCurveActiveData(
 	const int32 CurveNum = OutCurveActive.Num<1>();
 	if (FrameNum == 0 || CurveNum == 0) { return; }
 
+	WaitForCompressionOnAnimSequence(SequenceIdx);
+
 	const UAnimSequence* AnimSequence = GetAnimSequence(SequenceIdx);
 
 	if (!AnimSequence || AnimSequence->GetSkeleton() != Skeleton)
@@ -3396,11 +3347,6 @@ void UAnimDatabase::GetCurveActiveData(
 		UE::Learning::Array::Zero(OutCurveActive);
 		return;
 	}
-
-#if WITH_EDITOR
-	ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-		TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
@@ -3439,6 +3385,8 @@ void UAnimDatabase::GetCurveData(
 	const int32 CurveNum = OutCurveActive.Num<1>();
 	if (FrameNum == 0 || CurveNum == 0) { return; }
 
+	WaitForCompressionOnAnimSequence(SequenceIdx);
+
 	const UAnimSequence* AnimSequence = GetAnimSequence(SequenceIdx);
 
 	if (!AnimSequence || AnimSequence->GetSkeleton() != Skeleton)
@@ -3448,11 +3396,6 @@ void UAnimDatabase::GetCurveData(
 		UE::Learning::Array::Zero(OutCurveActive);
 		return;
 	}
-
-#if WITH_EDITOR
-	ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-		TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
@@ -3550,17 +3493,14 @@ void UAnimDatabase::GetPoseSubsetData(
 
 FTransform UAnimDatabase::SampleRootTransform(const int32 SequenceIdx, const float SequenceTime) const
 {
+	WaitForCompressionOnAnimSequence(SequenceIdx);
+
 	const UAnimSequence* AnimSequence = GetAnimSequence(SequenceIdx);
 
 	if (!AnimSequence || AnimSequence->GetSkeleton() != Skeleton)
 	{
 		return FTransform::Identity;
 	}
-
-#if WITH_EDITOR
-	ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-		TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
@@ -3586,17 +3526,14 @@ FTransform UAnimDatabase::SampleRootTransform(const int32 SequenceIdx, const flo
 
 FVector UAnimDatabase::SampleRootLocation(const int32 SequenceIdx, const float SequenceTime) const
 {
+	WaitForCompressionOnAnimSequence(SequenceIdx);
+
 	const UAnimSequence* AnimSequence = GetAnimSequence(SequenceIdx);
 
 	if (!AnimSequence || AnimSequence->GetSkeleton() != Skeleton)
 	{
 		return FVector::ZeroVector;
 	}
-
-#if WITH_EDITOR
-	ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-		TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
@@ -3620,17 +3557,14 @@ FVector UAnimDatabase::SampleRootLocation(const int32 SequenceIdx, const float S
 
 FQuat4f UAnimDatabase::SampleRootRotation(const int32 SequenceIdx, const float SequenceTime) const
 {
+	WaitForCompressionOnAnimSequence(SequenceIdx);
+
 	const UAnimSequence* AnimSequence = GetAnimSequence(SequenceIdx);
 
 	if (!AnimSequence || AnimSequence->GetSkeleton() != Skeleton)
 	{
 		return FQuat4f::Identity;
 	}
-
-#if WITH_EDITOR
-	ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-		TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
@@ -3659,17 +3593,14 @@ FVector3f UAnimDatabase::SampleRootDirection(const int32 SequenceIdx, const floa
 
 FVector3f UAnimDatabase::SampleRootLinearVelocity(const int32 SequenceIdx, const float SequenceTime) const
 {
+	WaitForCompressionOnAnimSequence(SequenceIdx);
+
 	const UAnimSequence* AnimSequence = GetAnimSequence(SequenceIdx);
 
 	if (!AnimSequence || AnimSequence->GetSkeleton() != Skeleton)
 	{
 		return FVector3f::ZeroVector;
 	}
-
-#if WITH_EDITOR
-	ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-		TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
@@ -3865,6 +3796,8 @@ void UAnimDatabase::SamplePoseRootData(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabase::SamplePoseRootData);
 
+	WaitForCompressionOnAnimSequencesFromArrayView(SequenceIndices);
+
 	const int32 FrameNum = SequenceTimes.Num();
 	if (FrameNum == 0) { return; }
 
@@ -3888,11 +3821,6 @@ void UAnimDatabase::SamplePoseRootData(
 			UE::AnimDatabase::PoseData::Reset(OutPoseRootData.Slice(FrameIdx, 1));
 			continue;
 		}
-
-#if WITH_EDITOR
-		ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-			TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 		const bool bIsMirrored = GetIsMirrored(SequenceIndices[FrameIdx]);
 
@@ -3938,6 +3866,8 @@ void UAnimDatabase::SamplePoseLocalBoneSubsetData(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabase::SamplePoseLocalBoneSubsetData);
 
+	WaitForCompressionOnAnimSequencesFromArrayView(SequenceIndices);
+
 	const int32 FrameNum = SequenceTimes.Num();
 	const int32 BoneNum = BoneIndices.Num();
 	if (FrameNum == 0 || BoneNum == 0) { return; }
@@ -3962,11 +3892,6 @@ void UAnimDatabase::SamplePoseLocalBoneSubsetData(
 			UE::AnimDatabase::PoseData::Reset(OutPoseLocalBoneData.Slice(FrameIdx, 1), Skeleton->GetReferenceSkeleton().GetRefBonePose());
 			continue;
 		}
-
-#if WITH_EDITOR
-		ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-			TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 		const bool bIsMirrored = GetIsMirrored(SequenceIndices[FrameIdx]);
 
@@ -4028,6 +3953,8 @@ void UAnimDatabase::SampleCurveActiveData(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabase::SampleCurveActiveData);
 
+	WaitForCompressionOnAnimSequencesFromArrayView(SequenceIndices);
+
 	const int32 FrameNum = OutCurveActive.Num<0>();
 	const int32 CurveNum = CurveNames.Num();
 	if (FrameNum == 0 || CurveNum == 0) { return; }
@@ -4051,11 +3978,6 @@ void UAnimDatabase::SampleCurveActiveData(
 			UE::Learning::Array::Zero(OutCurveActive.Slice(FrameIdx, 1));
 			continue;
 		}
-
-#if WITH_EDITOR
-		ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-			TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 		const bool bIsMirrored = GetIsMirrored(SequenceIndices[FrameIdx]);
 
@@ -4091,6 +4013,8 @@ void UAnimDatabase::SampleCurveData(
 	const int32 CurveNum = CurveNames.Num();
 	if (FrameNum == 0 || CurveNum == 0) { return; }
 
+	WaitForCompressionOnAnimSequencesFromArrayView(SequenceIndices);
+
 	check(OutCurveValues.Num<1>() == CurveNum);
 	check(OutCurveActive.Num<1>() == CurveNum);
 	check(OutCurveVelocities.Num<1>() == CurveNum);
@@ -4115,11 +4039,6 @@ void UAnimDatabase::SampleCurveData(
 			UE::Learning::Array::Zero(OutCurveActive.Slice(FrameIdx, 1));
 			continue;
 		}
-
-#if WITH_EDITOR
-		ensureMsgf(!AnimSequence->IsCompressedDataOutOfDate(),
-			TEXT("Sampling uncompressed data is extremely slow. Consider calling WaitForCompressionOnAnimSequences beforehand"));
-#endif
 
 		const bool bIsMirrored = GetIsMirrored(SequenceIndices[FrameIdx]);
 
@@ -5038,7 +4957,7 @@ void UAnimDatabaseLibrary::DatabaseExportAsBVH(UAnimDatabase* Database, const FA
 				UE::AnimDatabase::FPoseData PoseData;
 				UE::AnimDatabase::FPoseGlobalBoneData GlobalPoseData;
 
-				PoseData.Resize(FrameNum, BoneNum, {});
+				PoseData.Resize(FrameNum, BoneNum, {}, {});
 				Database->GetPoseData(PoseData.View(), SequenceIdx, FrameStart, {});
 
 				GlobalPoseData.Resize(FrameNum, BoneNum);
@@ -5362,7 +5281,7 @@ void UAnimDatabaseLibrary::DatabaseImportFromBVH(UAnimDatabase* Database, const 
 			const int32 DatabaseBoneNum = Database->GetBoneNum();
 
 			UE::AnimDatabase::FPoseData PoseData;
-			PoseData.Resize(FrameNum, DatabaseBoneNum);
+			PoseData.Resize(FrameNum, DatabaseBoneNum, {}, {});
 			UE::AnimDatabase::PoseData::Reset(PoseData.View(), Database->GetSkeleton()->GetReferenceSkeleton().GetRefBonePose());
 
 			TLearningArray<2, FVector3f> GlobalBoneLocations = BoneLocations;
@@ -5606,7 +5525,7 @@ void UAnimDatabaseLibrary::DatabaseExportAsAnimSequences(UAnimDatabase* Database
 					continue;
 				}
 
-				PoseData.Resize(FrameNum, BoneNum, {});
+				PoseData.Resize(FrameNum, BoneNum, {}, {});
 				Database->GetPoseData(PoseData.View(), SequenceIdx, FrameStart, {});
 
 				TArray<int32> UsedBones;
@@ -6853,7 +6772,7 @@ void UAnimDatabaseLibrary::DatabaseStripUnusedBoneTracks(UAnimDatabase* Database
 	const int32 BoneNum = Database->GetBoneNum();
 
 	UE::AnimDatabase::FPoseData PoseData;
-	PoseData.Resize(TotalFrameNum, BoneNum);
+	PoseData.Resize(TotalFrameNum, BoneNum, {}, {});
 
 	Database->WaitForCompressionOnAnimSequencesFromArrayView(FilteredFrameRanges.FrameRangeSet->GetEntrySequences());
 
@@ -6923,7 +6842,7 @@ void UAnimDatabaseLibrary::DatabaseModifyPoseData(UAnimDatabase* Database, const
 	const int32 BoneNum = Database->GetBoneNum();
 
 	UE::AnimDatabase::FPoseData PoseData;
-	PoseData.Resize(TotalFrameNum, BoneNum);
+	PoseData.Resize(TotalFrameNum, BoneNum, {}, {});
 
 	Database->WaitForCompressionOnAnimSequencesFromArrayView(FilteredFrameRanges.FrameRangeSet->GetEntrySequences());
 
@@ -7783,6 +7702,51 @@ void UAnimDatabaseFunction_TransitionStatistics::Run_Implementation(UAnimDatabas
 		MinimumAngle,
 		MaximumAngle,
 		UAnimDatabaseFrameAttributeLibrary::MakeRootRotationFrameAttribute(InDatabase, TransitionRanges));
+}
+
+void UAnimDatabaseDebugDraw_Attributes::DrawDebug_Implementation(
+	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
+	const FAnimDatabasePoseState& InPoseState,
+	const UAnimDatabase* InDatabase,
+	const FAnimDatabaseFrameRanges& InFrameRanges,
+	const FTransform& RangeViewportTransform,
+	const int32 CharacterIdx,
+	const int32 SequenceIdx,
+	const float SequenceTime,
+	const int32 RangeStart,
+	const int32 RangeLength,
+	const FLinearColor& IdentifierColor)
+{
+	const int32 AttributeNum = UAnimDatabasePoseStateLibrary::PoseStateAttributeNum(InPoseState);
+
+	const float Offset = VerticalSpacing + CharacterIdx * AttributeNum * VerticalSpacing;
+
+	FDrawDebugCanvasTextSettings Settings;
+	Settings.bShadow = true;
+
+	for (int32 AttributeIdx = 0; AttributeIdx < AttributeNum; AttributeIdx++)
+	{
+		UDrawDebugLibrary::DrawDebugCanvasStringView(
+			CanvasDrawer,
+			FVector2D(VerticalSpacing, Offset + AttributeIdx * VerticalSpacing),
+			FString::Printf(TEXT("%s (%s)"),
+				*UAnimDatabasePoseStateLibrary::PoseStateAttributeName(InPoseState, AttributeIdx).ToString(),
+				UAnimDatabaseFrameAttributeLibrary::AttributeTypeNameInternal(UAnimDatabasePoseStateLibrary::PoseStateAttributeType(InPoseState, AttributeIdx))),
+			IdentifierColor,
+			Settings);
+	}
+
+	for (int32 AttributeIdx = 0; AttributeIdx < AttributeNum; AttributeIdx++)
+	{
+		UDrawDebugLibrary::DrawDebugCanvasStringView(
+			CanvasDrawer,
+			FVector2D(VerticalSpacing + PropertyHorizontalOffset, Offset + AttributeIdx * VerticalSpacing),
+			UAnimDatabasePoseStateLibrary::PoseStateIsAttributeActive(InPoseState, AttributeIdx) ?
+			*UAnimDatabasePoseStateLibrary::PoseStateAttributeString(InPoseState, AttributeIdx) : TEXT("Inactive"),
+			IdentifierColor,
+			Settings);
+	}
 }
 
 void UAnimDatabaseDebugDraw_ContactCurves::InitializeDrawDebug_Implementation(const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges)

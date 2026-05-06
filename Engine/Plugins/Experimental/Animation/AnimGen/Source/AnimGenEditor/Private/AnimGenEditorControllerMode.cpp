@@ -676,7 +676,7 @@ namespace UE::AnimGen::Editor
 		TArray<int32> BoneParents;
 		TrainingDatabase->GetBoneParents(BoneParents);
 
-		PoseState.CurrPoseData->Resize(CharacterNum, BoneNum, TrainingAutoEncoder->AttributeTypes);
+		PoseState.CurrPoseData->Resize(CharacterNum, BoneNum, TrainingAutoEncoder->GetAttributeTypes(), TrainingAutoEncoder->GetAttributeNames());
 		PoseState.PoseGlobalBoneData->Resize(CharacterNum, BoneNum);
 
 		// Frame Attributes
@@ -1054,6 +1054,48 @@ namespace UE::AnimGen::Editor
 						PoseState,
 						ToolKit->Controller->TrainingSettings->Database.Get(),
 						ToolKit->Controller->TrainingSettings->AutoEncoder.Get(),
+						CharacterIdx,
+						CharacterSequenceIndices[CharacterIdx],
+						CharacterRangeTimes[CharacterIdx],
+						CharacterRangeStarts[CharacterIdx],
+						CharacterRangeLengths[CharacterIdx],
+						IdentifierColor);
+				}
+			}
+
+			// Debug Draw
+
+			if (ToolKit->Controller->TrainingSettings->DebugDrawer && ToolKit->Controller->TrainingSettings->Database.Get())
+			{
+				for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
+				{
+					FLinearColor IdentifierColor = ToolKit->Controller->ViewportSettings->bOverrideRangeIdentifierColor ?
+						ToolKit->Controller->ViewportSettings->RangeIdentifierColorOverride : ToolKit->Controller->TrainingSettings->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
+					IdentifierColor.A = ToolKit->Controller->ViewportSettings->DrawRangeIdentifierOpacity;
+
+					const FVector RootOffset = Controller::Private::GetRangeOffset(
+						CharacterIdx, CharacterNum,
+						ToolKit->Controller->ViewportSettings->RangeOffsetSpacing,
+						ToolKit->Controller->ViewportSettings->bOffsetRanges,
+						ToolKit->Controller->ViewportSettings->bOffsetRangesInGrid);
+
+					FTransform RangeStartRootTransform = FTransform::Identity;
+					ToolKit->Controller->TrainingSettings->Database->GetRootTransform(TLearningArrayView<1, FTransform>(&RangeStartRootTransform, 1),
+						CharacterSequenceIndices[CharacterIdx],
+						CharacterRangeStarts[CharacterIdx]);
+
+					const FTransform RangeViewportTransform = !ToolKit->Controller->ViewportSettings->bRangesStartAtOrigin ? FTransform::Identity
+						: RangeStartRootTransform.Inverse() * FTransform(FQuat::Identity, RootOffset, FVector::OneVector);
+
+					PoseState.PoseIdx = CharacterIdx;
+
+					ToolKit->Controller->TrainingSettings->DebugDrawer->DrawDebug(
+						FDebugDrawer::MakeDebugDrawer(PDI),
+						FDebugDrawer::MakeDebugDrawer(static_cast<AnimDatabase::Editor::FViewportClient*>(Viewport->GetClient())->GetOrMakeDebugDrawBuffer()),
+						PoseState,
+						ToolKit->Controller->TrainingSettings->Database.Get(),
+						UAnimDatabaseFrameRangesLibrary::FrameRangesRangeAtIndex(ToolKit->Controller->TrainingSettings->QueryRanges, ActiveRanges[CharacterIdx]),
+						RangeViewportTransform,
 						CharacterIdx,
 						CharacterSequenceIndices[CharacterIdx],
 						CharacterRangeTimes[CharacterIdx],

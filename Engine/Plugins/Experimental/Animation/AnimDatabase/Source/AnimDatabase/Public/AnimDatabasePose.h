@@ -207,10 +207,12 @@ namespace UE::AnimDatabase
 		UE_API int32 GetFrameNum() const;
 		UE_API int32 GetAttributeNum() const;
 		UE_API TLearningArrayView<1, const EAnimDatabaseAttributeType> GetAttributeTypes() const;
+		UE_API TLearningArrayView<1, const FName> GetAttributeNames() const;
 
 		UE_API FPoseAttributeDataConstView Slice(const int32 FrameStart, const int32 FrameNum) const;
 
 		UE_API EAnimDatabaseAttributeType GetAttributeType(const int32 AttributeIdx) const;
+		UE_API FName GetAttributeName(const int32 AttributeIdx) const;
 		UE_API int32 GetAttributeOffset(const int32 AttributeIdx) const;
 		UE_API int32 GetAttributeSize(const int32 AttributeIdx) const;
 		UE_API bool GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const;
@@ -229,6 +231,7 @@ namespace UE::AnimDatabase
 		UE_API void GetEvent(bool& bOutTimeUntilEventKnown, float& OutTimeUntilEvent, const int32 FrameIdx, const int32 AttributeIdx) const;
 
 		TLearningArrayView<1, const EAnimDatabaseAttributeType> AttributeTypes;
+		TLearningArrayView<1, const FName> AttributeNames;
 		TLearningArrayView<1, const int32> AttributeOffsets;
 		TLearningArrayView<2, const bool> AttributeActive;
 		TLearningArrayView<2, const float> AttributeData;
@@ -240,11 +243,13 @@ namespace UE::AnimDatabase
 		UE_API int32 GetFrameNum() const;
 		UE_API int32 GetAttributeNum() const;
 		UE_API TLearningArrayView<1, const EAnimDatabaseAttributeType> GetAttributeTypes() const;
+		UE_API TLearningArrayView<1, const FName> GetAttributeNames() const;
 
 		UE_API FPoseAttributeDataConstView ConstView() const;
 		UE_API FPoseAttributeDataView Slice(const int32 FrameStart, const int32 FrameNum) const;
 
 		UE_API EAnimDatabaseAttributeType GetAttributeType(const int32 AttributeIdx) const;
+		UE_API FName GetAttributeName(const int32 AttributeIdx) const;
 		UE_API int32 GetAttributeOffset(const int32 AttributeIdx) const;
 		UE_API int32 GetAttributeSize(const int32 AttributeIdx) const;
 		UE_API bool GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const;
@@ -278,6 +283,7 @@ namespace UE::AnimDatabase
 		UE_API void SetEvent(const int32 FrameIdx, const int32 AttributeIdx, const bool bTimeUntilEventKnown, const float TimeUntilEvent) const;
 
 		TLearningArrayView<1, EAnimDatabaseAttributeType> AttributeTypes;
+		TLearningArrayView<1, FName> AttributeNames;
 		TLearningArrayView<1, int32> AttributeOffsets;
 		TLearningArrayView<2, bool> AttributeActive;
 		TLearningArrayView<2, float> AttributeData;
@@ -289,8 +295,9 @@ namespace UE::AnimDatabase
 		UE_API int32 GetFrameNum() const;
 		UE_API int32 GetAttributeNum() const;
 		UE_API TLearningArrayView<1, const EAnimDatabaseAttributeType> GetAttributeTypes() const;
+		UE_API TLearningArrayView<1, const FName> GetAttributeNames() const;
 
-		UE_API void Resize(const int32 FrameNum, const TLearningArrayView<1, const EAnimDatabaseAttributeType> InAttributeTypes);
+		UE_API void Resize(const int32 FrameNum, const TLearningArrayView<1, const EAnimDatabaseAttributeType> InAttributeTypes, const TLearningArrayView<1, const FName> InAttributeNames);
 		UE_API bool IsEmpty() const;
 		UE_API void Empty();
 
@@ -300,6 +307,7 @@ namespace UE::AnimDatabase
 		UE_API FPoseAttributeDataConstView ConstSlice(const int32 FrameStart, const int32 FrameNum) const;
 
 		UE_API EAnimDatabaseAttributeType GetAttributeType(const int32 AttributeIdx) const;
+		UE_API FName GetAttributeName(const int32 AttributeIdx) const;
 		UE_API int32 GetAttributeOffset(const int32 AttributeIdx) const;
 		UE_API int32 GetAttributeSize(const int32 AttributeIdx) const;
 		UE_API bool GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const;
@@ -318,6 +326,7 @@ namespace UE::AnimDatabase
 		UE_API void GetEvent(bool& bOutTimeUntilEventKnown, float& OutTimeUntilEvent, const int32 FrameIdx, const int32 AttributeIdx) const;
 
 		TLearningArray<1, EAnimDatabaseAttributeType> AttributeTypes;
+		TLearningArray<1, FName> AttributeNames;
 		TLearningArray<1, int32> AttributeOffsets;
 		TLearningArray<2, bool> AttributeActive;
 		TLearningArray<2, float> AttributeData;
@@ -332,6 +341,7 @@ namespace UE::AnimDatabase
 		UE_API int32 GetBoneNum() const;
 		UE_API int32 GetAttributeNum() const;
 		UE_API TLearningArrayView<1, const EAnimDatabaseAttributeType> GetAttributeTypes() const;
+		UE_API TLearningArrayView<1, const FName> GetAttributeNames() const;
 
 		UE_API FPoseDataConstView Slice(const int32 FrameStart, const int32 FrameNum) const;
 
@@ -347,6 +357,7 @@ namespace UE::AnimDatabase
 		UE_API int32 GetBoneNum() const;
 		UE_API int32 GetAttributeNum() const;
 		UE_API TLearningArrayView<1, const EAnimDatabaseAttributeType> GetAttributeTypes() const;
+		UE_API TLearningArrayView<1, const FName> GetAttributeNames() const;
 
 		UE_API FPoseDataView Slice(const int32 FrameStart, const int32 FrameNum) const;
 
@@ -362,8 +373,9 @@ namespace UE::AnimDatabase
 		UE_API int32 GetBoneNum() const;
 		UE_API int32 GetAttributeNum() const;
 		UE_API TLearningArrayView<1, const EAnimDatabaseAttributeType> GetAttributeTypes() const;
+		UE_API TLearningArrayView<1, const FName> GetAttributeNames() const;
 
-		UE_API void Resize(const int32 FrameNum, const int32 BoneNum, const TLearningArrayView<1, const EAnimDatabaseAttributeType> InAttributeTypes = {});
+		UE_API void Resize(const int32 FrameNum, const int32 BoneNum, const TLearningArrayView<1, const EAnimDatabaseAttributeType> InAttributeTypes, const TLearningArrayView<1, const FName> InAttributeNames);
 		UE_API bool IsEmpty() const;
 		UE_API void Empty();
 
@@ -1026,9 +1038,17 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FTransform PoseStateBoneWorldTransform(const FAnimDatabasePoseState& PoseState, const int32 BoneIndex);
 
+	/** Get if the number of attributes in the pose state */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API int32 PoseStateAttributeNum(const FAnimDatabasePoseState& PoseState);
+
 	/** Get if the given attribute is active in the pose state */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API bool PoseStateIsAttributeActive(const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex);
+
+	/** Get if the given attribute name in the pose state */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FName PoseStateAttributeName(const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex);
 
 	/** Get if the given attribute type in the pose state */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")

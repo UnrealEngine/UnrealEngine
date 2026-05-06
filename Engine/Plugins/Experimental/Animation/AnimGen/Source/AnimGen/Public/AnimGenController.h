@@ -296,6 +296,12 @@ public:
 	/** Seed used for the colors of the range identifiers */
 	int32 RangeIndentifierColorSeed = 1234;
 
+public:
+
+	/** Custom debug draw object that can be used to add additional debug draw behavior */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Debug Draw")
+	TObjectPtr<UAnimDatabaseDebugDraw> DebugDrawer;
+
 #endif
 
 #if WITH_EDITOR

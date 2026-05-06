@@ -279,6 +279,107 @@ namespace UE::AnimGen::Editor
 			}
 		}
 
+		// Update Character Range Data
+
+		CharacterSequenceIndices.SetNumUninitialized(CharacterNum);
+		CharacterRangeTimes.SetNumUninitialized(CharacterNum);
+		CharacterRangeStarts.SetNumUninitialized(CharacterNum);
+		CharacterRangeLengths.SetNumUninitialized(CharacterNum);
+
+		for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
+		{
+			int32 TestEntryIdx, TestEntryRangeIdx = INDEX_NONE;
+			const bool bFound = AutoEncoder->TrainingSettings->QueryRanges.FrameRangeSet->FindTotalRange(TestEntryIdx, TestEntryRangeIdx, ActiveRanges[CharacterIdx]);
+			check(bFound);
+
+			CharacterSequenceIndices[CharacterIdx] = AutoEncoder->TrainingSettings->QueryRanges.FrameRangeSet->GetEntrySequence(TestEntryIdx);
+			CharacterRangeStarts[CharacterIdx] = AutoEncoder->TrainingSettings->QueryRanges.FrameRangeSet->GetAllRangeStarts()[ActiveRanges[CharacterIdx]];
+			CharacterRangeLengths[CharacterIdx] = AutoEncoder->TrainingSettings->QueryRanges.FrameRangeSet->GetAllRangeLengths()[ActiveRanges[CharacterIdx]];
+
+			CharacterRangeTimes[CharacterIdx] = 0.0;
+			if (ActiveRanges.Num() == 1)
+			{
+				CharacterRangeTimes[CharacterIdx] = EditorToolKit->TimelineModel->GetTimelineFrameTime().AsDecimal() / QueryDatabase->GetFrameRate().AsDecimal();
+			}
+			else
+			{
+				CharacterRangeTimes[CharacterIdx] = FMath::Clamp(
+					EditorToolKit->TimelineModel->GetTimelineFrameTime().AsDecimal() + (float)CharacterRangeStarts[CharacterIdx],
+					(float)CharacterRangeStarts[CharacterIdx], 
+					(float)(CharacterRangeStarts[CharacterIdx] + CharacterRangeLengths[CharacterIdx] - 1)) / QueryDatabase->GetFrameRate().AsDecimal();
+			}
+
+			CharacterRangeTimes[CharacterIdx] = FMath::Clamp(CharacterRangeTimes[CharacterIdx],
+				0.0f, FMath::Max(QueryDatabase->GetSequenceDuration(CharacterSequenceIndices[CharacterIdx]), 0.0f));
+
+			check(QueryDatabase->GetAnimSequence(CharacterSequenceIndices[CharacterIdx]))
+		}
+
+		// Is the auto-encoder valid (trained?)
+
+		bAutoEncoderValid = AutoEncoder->IsValid();
+
+		// If Auto-Encoder is valid re-build frame attributes
+
+		if (bAutoEncoderValid && bQueryUpdated)
+		{
+			const int32 AttributeNum = AutoEncoder->TrainedFrameAttributes.Num();
+			FrameAttributeObjects.SetNum(AttributeNum);
+			FrameAttributeTypes.SetNum(AttributeNum);
+			FrameAttributeNames.SetNum(AttributeNum);
+
+			if (AttributeNum > 0)
+			{
+				FScopedSlowTask SlowTask(0.0f, LOCTEXT("RebuildingFrameAttributes", "Rebuilding AutoEncoder Frame Attributes in Database"));
+				SlowTask.MakeDialog();
+
+				for (int32 AttributeIdx = 0; AttributeIdx < AttributeNum; AttributeIdx++)
+				{
+					FrameAttributeObjects[AttributeIdx] = UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(
+						QueryDatabase, AutoEncoder->TrainingSettings->QueryRanges, AutoEncoder->TrainedFrameAttributes[AttributeIdx].FrameAttribute);
+
+					if (!FrameAttributeObjects[AttributeIdx].IsValid())
+					{
+						FrameAttributeObjects[AttributeIdx] = UAnimDatabaseFrameAttributeLibrary::MakeNullFrameAttribute(AutoEncoder->TrainingSettings->QueryRanges);
+					}
+
+					FrameAttributeTypes[AttributeIdx] = FrameAttributeObjects[AttributeIdx].Type;
+					FrameAttributeNames[AttributeIdx] = AutoEncoder->TrainedFrameAttributes[AttributeIdx].Name;
+				}
+			}
+		}
+		else if (!bAutoEncoderValid)
+		{
+			FrameAttributeObjects.Reset();
+			FrameAttributeTypes.Reset();
+			FrameAttributeNames.Reset();
+		}
+
+		if (bAutoEncoderValid && AutoEncoder->AttributeTypes != FrameAttributeTypes)
+		{
+			ViewportClient->SetWarningMessage(LOCTEXT("InvalidFrameAttributes", "Warning: Frame Attributes no longer match AutoEncoder."));
+			bAutoEncoderValid = false;
+		}
+
+		if (bAutoEncoderValid)
+		{
+			const int32 AutoEncoderBoneNum = AutoEncoder->GetBoneNum();
+			for (int32 BoneIdx = 0; BoneIdx < AutoEncoderBoneNum; BoneIdx++)
+			{
+				const FName BoneName = AutoEncoder->GetBoneName(BoneIdx);
+
+				if (QueryDatabase->FindBoneIndex(BoneName) == INDEX_NONE)
+				{
+					ViewportClient->SetWarningMessage(FText::Format(
+						LOCTEXT("BoneMissing", "Warning: Bone {0} from AutoEncoder no longer in database."),
+						FText::FromName(BoneName)));
+
+					bAutoEncoderValid = false;
+					break;
+				}
+			}
+		}
+
 		// If selection has changed or additional frames/frame ranges has changed update tracks
 
 		if (bSelectedRangesUpdated)
@@ -372,17 +473,16 @@ namespace UE::AnimGen::Editor
 					}
 				}
 
-				const int32 FrameAttributeNum = AutoEncoder->TrainingSettings->FrameAttributeObjects.Num();
+				const int32 FrameAttributeNum = FrameAttributeObjects.Num();
 				for (int32 TrainedIdx = 0; TrainedIdx < FrameAttributeNum; TrainedIdx++)
 				{
-					const FAnimDatabaseFrameAttribute TrainedFrameAttribute = AutoEncoder->TrainingSettings->FrameAttributeObjects[TrainedIdx];
-					if (TrainedFrameAttribute.IsValid())
+					if (FrameAttributeObjects[TrainedIdx].IsValid())
 					{
-						const FAnimDatabaseFrameAttribute SequenceTrainedFrameAttribute = UAnimDatabaseFrameAttributeLibrary::FrameAttributeIntersection(TrainedFrameAttribute, SequenceRanges);
+						const FAnimDatabaseFrameAttribute SequenceTrainedFrameAttribute = UAnimDatabaseFrameAttributeLibrary::FrameAttributeIntersection(FrameAttributeObjects[TrainedIdx], SequenceRanges);
 
 						if (SequenceTrainedFrameAttribute.IsValid() && !SequenceTrainedFrameAttribute.FrameAttribute->IsEmpty())
 						{
-							TrackFrameAttributes.Add(AutoEncoder->TrainingSettings->FrameAttributeNames[TrainedIdx]);
+							TrackFrameAttributes.Add(FrameAttributeNames[TrainedIdx]);
 							TrackFrameAttributesStruct.Add(SequenceTrainedFrameAttribute);
 						}
 					}
@@ -406,108 +506,6 @@ namespace UE::AnimGen::Editor
 			EditorToolKit->ReconstructTimelineWidget();
 		}
 
-		// Update Character Range Data
-
-		CharacterSequenceIndices.SetNumUninitialized(CharacterNum);
-		CharacterRangeTimes.SetNumUninitialized(CharacterNum);
-		CharacterRangeStarts.SetNumUninitialized(CharacterNum);
-		CharacterRangeLengths.SetNumUninitialized(CharacterNum);
-
-		for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
-		{
-			int32 TestEntryIdx, TestEntryRangeIdx = INDEX_NONE;
-			const bool bFound = AutoEncoder->TrainingSettings->QueryRanges.FrameRangeSet->FindTotalRange(TestEntryIdx, TestEntryRangeIdx, ActiveRanges[CharacterIdx]);
-			check(bFound);
-
-			CharacterSequenceIndices[CharacterIdx] = AutoEncoder->TrainingSettings->QueryRanges.FrameRangeSet->GetEntrySequence(TestEntryIdx);
-			CharacterRangeStarts[CharacterIdx] = AutoEncoder->TrainingSettings->QueryRanges.FrameRangeSet->GetAllRangeStarts()[ActiveRanges[CharacterIdx]];
-			CharacterRangeLengths[CharacterIdx] = AutoEncoder->TrainingSettings->QueryRanges.FrameRangeSet->GetAllRangeLengths()[ActiveRanges[CharacterIdx]];
-
-			CharacterRangeTimes[CharacterIdx] = 0.0;
-			if (ActiveRanges.Num() == 1)
-			{
-				CharacterRangeTimes[CharacterIdx] = EditorToolKit->TimelineModel->GetTimelineFrameTime().AsDecimal() / QueryDatabase->GetFrameRate().AsDecimal();
-			}
-			else
-			{
-				CharacterRangeTimes[CharacterIdx] = FMath::Clamp(
-					EditorToolKit->TimelineModel->GetTimelineFrameTime().AsDecimal() + (float)CharacterRangeStarts[CharacterIdx],
-					(float)CharacterRangeStarts[CharacterIdx], 
-					(float)(CharacterRangeStarts[CharacterIdx] + CharacterRangeLengths[CharacterIdx] - 1)) / QueryDatabase->GetFrameRate().AsDecimal();
-			}
-
-			CharacterRangeTimes[CharacterIdx] = FMath::Clamp(CharacterRangeTimes[CharacterIdx],
-				0.0f, FMath::Max(QueryDatabase->GetSequenceDuration(CharacterSequenceIndices[CharacterIdx]), 0.0f));
-
-			check(QueryDatabase->GetAnimSequence(CharacterSequenceIndices[CharacterIdx]))
-		}
-
-		// Is the auto-encoder valid (trained?)
-
-		bAutoEncoderValid = AutoEncoder->IsValid();
-
-		// If Auto-Encoder is valid re-build frame attributes
-
-		if (bAutoEncoderValid && (
-			bQueryUpdated ||
-			FrameAttributeEntries != AutoEncoder->TrainedFrameAttributes ||
-			FrameAttributesDatabaseContentHash != SettingsContentHash))
-		{
-			FScopedSlowTask SlowTask(0.0f, LOCTEXT("RebuildingFrameAttributes", "Rebuilding AutoEncoder Frame Attributes in Database"));
-			SlowTask.MakeDialog();
-
-			FrameAttributeEntries = AutoEncoder->TrainedFrameAttributes;
-			FrameAttributesDatabaseContentHash = SettingsContentHash;
-
-			const int32 AttributeNum = FrameAttributeEntries.Num();
-			FrameAttributes.SetNum(AttributeNum);
-			FrameAttributeTypes.SetNum(AttributeNum);
-			for (int32 AttributeIdx = 0; AttributeIdx < AttributeNum; AttributeIdx++)
-			{
-				FrameAttributes[AttributeIdx] = UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(
-					QueryDatabase, AutoEncoder->TrainingSettings->QueryRanges, FrameAttributeEntries[AttributeIdx].FrameAttribute);
-
-				if (!FrameAttributes[AttributeIdx].IsValid())
-				{
-					FrameAttributes[AttributeIdx] = UAnimDatabaseFrameAttributeLibrary::MakeNullFrameAttribute(AutoEncoder->TrainingSettings->QueryRanges);
-				}
-
-				FrameAttributeTypes[AttributeIdx] = FrameAttributes[AttributeIdx].Type;
-			}
-		}
-		else if (!bAutoEncoderValid)
-		{
-			FrameAttributeEntries.Reset();
-			FrameAttributesDatabaseContentHash = 0;
-			FrameAttributes.Reset();
-			FrameAttributeTypes.Reset();
-		}
-
-		if (bAutoEncoderValid && AutoEncoder->AttributeTypes != FrameAttributeTypes)
-		{
-			ViewportClient->SetWarningMessage(LOCTEXT("InvalidFrameAttributes", "Warning: Frame Attributes no longer match AutoEncoder."));
-			bAutoEncoderValid = false;
-		}
-
-		if (bAutoEncoderValid)
-		{
-			const int32 AutoEncoderBoneNum = AutoEncoder->GetBoneNum();
-			for (int32 BoneIdx = 0; BoneIdx < AutoEncoderBoneNum; BoneIdx++)
-			{
-				const FName BoneName = AutoEncoder->GetBoneName(BoneIdx);
-
-				if (QueryDatabase->FindBoneIndex(BoneName) == INDEX_NONE)
-				{
-					ViewportClient->SetWarningMessage(FText::Format(
-						LOCTEXT("BoneMissing", "Warning: Bone {0} from AutoEncoder no longer in database."),
-						FText::FromName(BoneName)));
-
-					bAutoEncoderValid = false;
-					break;
-				}
-			}
-		}
-
 		// Resize Pose State and re-create Network Inference Instances
 
 		if (!OriginalPoseState.IsValid() || !ReconstructedPoseState.IsValid())
@@ -521,7 +519,7 @@ namespace UE::AnimGen::Editor
 		if (!bAutoEncoderValid)
 		{
 			QueryDatabase->GetBoneParents(BoneParents);
-			OriginalPoseState.CurrPoseData->Resize(CharacterNum, QueryDatabase->GetBoneNum());
+			OriginalPoseState.CurrPoseData->Resize(CharacterNum, QueryDatabase->GetBoneNum(), {}, {});
 			OriginalPoseState.PoseGlobalBoneData->Resize(CharacterNum, QueryDatabase->GetBoneNum());
 			ReconstructedPoseState.CurrPoseData->Empty();
 			ReconstructedPoseState.PoseGlobalBoneData->Empty();
@@ -535,9 +533,9 @@ namespace UE::AnimGen::Editor
 			const int32 EncodingSize = AutoEncoder->GetEncodingSize();
 
 			BoneParents = AutoEncoder->GetBoneParents();
-			OriginalPoseState.CurrPoseData->Resize(CharacterNum, AutoEncoder->GetBoneNum(), FrameAttributeTypes);
+			OriginalPoseState.CurrPoseData->Resize(CharacterNum, AutoEncoder->GetBoneNum(), FrameAttributeTypes, FrameAttributeNames);
 			OriginalPoseState.PoseGlobalBoneData->Resize(CharacterNum, AutoEncoder->GetBoneNum());
-			ReconstructedPoseState.CurrPoseData->Resize(CharacterNum, AutoEncoder->GetBoneNum(), FrameAttributeTypes);
+			ReconstructedPoseState.CurrPoseData->Resize(CharacterNum, AutoEncoder->GetBoneNum(), FrameAttributeTypes, FrameAttributeNames);
 			ReconstructedPoseState.PoseGlobalBoneData->Resize(CharacterNum, AutoEncoder->GetBoneNum());
 			OriginalPoseVector.SetNumUninitialized({ CharacterNum, PoseVectorSize });
 			EncodedVector.SetNumUninitialized({ CharacterNum, EncodingSize });
@@ -573,7 +571,7 @@ namespace UE::AnimGen::Editor
 			QueryDatabase->WaitForCompressionOnAnimSequencesFromArrayView(QueryRangeSequenceIndices);
 
 			AnimDatabase::FPoseData QueryPoseData;
-			QueryPoseData.Resize(QueryTotalFrameNum, AutoEncoder->AutoEncodedRequiredBoneIndices.Num(), AutoEncoder->AttributeTypes);
+			QueryPoseData.Resize(QueryTotalFrameNum, AutoEncoder->AutoEncodedRequiredBoneIndices.Num(), FrameAttributeTypes, FrameAttributeNames);
 
 			ParallelFor(QueryTotalRangeNum, [
 				this,
@@ -589,7 +587,7 @@ namespace UE::AnimGen::Editor
 						QueryRangeSequenceIndices[RangeIdx],
 						AutoEncoder->TrainingSettings->QueryRanges.FrameRangeSet->GetAllRangeStarts()[RangeIdx],
 						AutoEncoder->AutoEncodedRequiredBoneIndices,
-						FrameAttributes);
+						FrameAttributeObjects);
 				});
 
 			TLearningArray<2, float> QueryPoseVectors;
@@ -675,7 +673,7 @@ namespace UE::AnimGen::Editor
 				CharacterSequenceIndices,
 				CharacterRangeTimes,
 				AutoEncoderPoseDatabaseIndices,
-				FrameAttributes);
+				FrameAttributeObjects);
 		}
 
 		if (AutoEncoder->ViewportSettings->bRangesStartAtOrigin)
@@ -1277,7 +1275,7 @@ namespace UE::AnimGen::Editor
 
 			// Debug Draw
 
-			if (bAutoEncoderValid && ToolKit->AutoEncoder->TrainingSettings->DebugDrawer)
+			if (bAutoEncoderValid && (ToolKit->AutoEncoder->TrainingSettings->DatabaseDebugDrawer || ToolKit->AutoEncoder->TrainingSettings->AutoEncoderDebugDrawer))
 			{
 				for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 				{
@@ -1285,25 +1283,60 @@ namespace UE::AnimGen::Editor
 						ToolKit->AutoEncoder->ViewportSettings->RangeIdentifierColorOverride : ToolKit->AutoEncoder->TrainingSettings->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
 					IdentifierColor.A = ToolKit->AutoEncoder->ViewportSettings->DrawRangeIdentifierOpacity;
 
+					const FVector RootOffset = AutoEncoder::Private::GetRangeOffset(
+						CharacterIdx, CharacterNum,
+						ToolKit->AutoEncoder->ViewportSettings->RangeOffsetSpacing,
+						ToolKit->AutoEncoder->ViewportSettings->bOffsetRanges,
+						ToolKit->AutoEncoder->ViewportSettings->bOffsetRangesInGrid);
+
+					FTransform RangeStartRootTransform = FTransform::Identity;
+					ToolKit->AutoEncoder->TrainingSettings->Database->GetRootTransform(TLearningArrayView<1, FTransform>(&RangeStartRootTransform, 1),
+						CharacterSequenceIndices[CharacterIdx],
+						CharacterRangeStarts[CharacterIdx]);
+
+					const FTransform RangeViewportTransform = !ToolKit->AutoEncoder->ViewportSettings->bRangesStartAtOrigin ? FTransform::Identity
+						: RangeStartRootTransform.Inverse() * FTransform(FQuat::Identity, RootOffset, FVector::OneVector);
+
 					OriginalPoseState.PoseIdx = CharacterIdx;
 					ReconstructedPoseState.PoseIdx = CharacterIdx;
 
-					ToolKit->AutoEncoder->TrainingSettings->DebugDrawer->DrawDebug(
-						FDebugDrawer::MakeDebugDrawer(PDI),
-						FDebugDrawer::MakeDebugDrawer(static_cast<AnimDatabase::Editor::FViewportClient*>(Viewport->GetClient())->GetOrMakeDebugDrawBuffer()),
-						OriginalPoseState,
-						ReconstructedPoseState,
-						ToolKit->AutoEncoder->TrainingSettings->Database.Get(),
-						ToolKit->AutoEncoder->TrainingSettings->QueryRanges,
-						ToolKit->AutoEncoder,
-						CharacterIdx,
-						CharacterSequenceIndices[CharacterIdx],
-						CharacterRangeTimes[CharacterIdx],
-						CharacterRangeStarts[CharacterIdx],
-						CharacterRangeLengths[CharacterIdx],
-						IdentifierColor,
-						ToolKit->AutoEncoder->ViewportSettings->DrawOriginalSkeletonColor,
-						ToolKit->AutoEncoder->ViewportSettings->DrawReconstructedSkeletonColor);
+					if (ToolKit->AutoEncoder->TrainingSettings->DatabaseDebugDrawer)
+					{
+						ToolKit->AutoEncoder->TrainingSettings->DatabaseDebugDrawer->DrawDebug(
+							FDebugDrawer::MakeDebugDrawer(PDI),
+							FDebugDrawer::MakeDebugDrawer(static_cast<AnimDatabase::Editor::FViewportClient*>(Viewport->GetClient())->GetOrMakeDebugDrawBuffer()),
+							OriginalPoseState,
+							ToolKit->AutoEncoder->TrainingSettings->Database.Get(),
+							ToolKit->AutoEncoder->TrainingSettings->QueryRanges,
+							RangeViewportTransform,
+							CharacterIdx,
+							CharacterSequenceIndices[CharacterIdx],
+							CharacterRangeTimes[CharacterIdx],
+							CharacterRangeStarts[CharacterIdx],
+							CharacterRangeLengths[CharacterIdx],
+							IdentifierColor);
+					}
+
+					if (ToolKit->AutoEncoder->TrainingSettings->AutoEncoderDebugDrawer)
+					{
+						ToolKit->AutoEncoder->TrainingSettings->AutoEncoderDebugDrawer->DrawDebug(
+							FDebugDrawer::MakeDebugDrawer(PDI),
+							FDebugDrawer::MakeDebugDrawer(static_cast<AnimDatabase::Editor::FViewportClient*>(Viewport->GetClient())->GetOrMakeDebugDrawBuffer()),
+							OriginalPoseState,
+							ReconstructedPoseState,
+							ToolKit->AutoEncoder->TrainingSettings->Database.Get(),
+							ToolKit->AutoEncoder->TrainingSettings->QueryRanges,
+							RangeViewportTransform,
+							ToolKit->AutoEncoder,
+							CharacterIdx,
+							CharacterSequenceIndices[CharacterIdx],
+							CharacterRangeTimes[CharacterIdx],
+							CharacterRangeStarts[CharacterIdx],
+							CharacterRangeLengths[CharacterIdx],
+							IdentifierColor,
+							ToolKit->AutoEncoder->ViewportSettings->DrawOriginalSkeletonColor,
+							ToolKit->AutoEncoder->ViewportSettings->DrawReconstructedSkeletonColor);
+					}
 				}
 			}
 		}

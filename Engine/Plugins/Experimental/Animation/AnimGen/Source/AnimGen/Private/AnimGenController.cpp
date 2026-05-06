@@ -166,8 +166,8 @@ bool UAnimGenControllerTrainingSettings::Update()
 			}
 			else
 			{
-				FScopedSlowTask SlowTask(0.0f, LOCTEXT("RebuildingTrainingRanges", "Rebuilding Training Frame Ranges"));
-				SlowTask.MakeDialog();
+				FScopedSlowTask SlowTaskRanges(0.0f, LOCTEXT("RebuildingTrainingRanges", "Rebuilding Training Frame Ranges"));
+				SlowTaskRanges.MakeDialog();
 
 				QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(DatabaseObject, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(DatabaseObject), FrameRanges);
 				if (!QueryRanges.IsValid()) { QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeEmptyFrameRanges(); }
@@ -177,8 +177,8 @@ bool UAnimGenControllerTrainingSettings::Update()
 
 			if (Behavior)
 			{
-				FScopedSlowTask SlowTask(0.0f, LOCTEXT("RebuildingControlSets", "Rebuilding Control Sets"));
-				SlowTask.MakeDialog();
+				FScopedSlowTask SlowTaskControls(0.0f, LOCTEXT("RebuildingControlSets", "Rebuilding Control Sets"));
+				SlowTaskControls.MakeDialog();
 
 				ControlSchema = UAnimGenControls::MakeControlSchema();
 				ControlObject = UAnimGenControls::MakeControlObject();
@@ -201,6 +201,16 @@ bool UAnimGenControllerTrainingSettings::Update()
 				else
 				{
 					ControlSets.Empty();
+				}
+
+				// Update Debug Drawer
+
+				if (DebugDrawer)
+				{
+					FScopedSlowTask SlowTaskDebugDraw(0.0f, LOCTEXT("ReinitializingDebugDrawData", "Reinitializing Debug Draw"));
+					SlowTaskDebugDraw.MakeDialog();
+
+					DebugDrawer->InitializeDrawDebug(DatabaseObject, QueryRanges);
 				}
 			}
 			else

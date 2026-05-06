@@ -3,6 +3,8 @@
 #pragma once
 
 #include "AnimDatabasePose.h"
+#include "AnimDatabaseFrameRanges.h"
+#include "AnimDatabaseFrameAttribute.h"
 
 #include "EdMode.h"
 
@@ -49,6 +51,19 @@ namespace UE::AnimDatabase::Editor
 		/** Trajectories for all currently queried ranges */
 		TArray<TLearningArray<1, FVector>> RangeTrajectoryLocations;
 		TArray<TLearningArray<1, FQuat4f>> RangeTrajectoryRotations;
+
+		/** Cached Frames Objects */
+		TArray<FAnimDatabaseFrames> FramesObjects;
+		TArray<FName> FramesNames;
+		
+		/** Cached Frame Ranges Objects */
+		TArray<FAnimDatabaseFrameRanges> FrameRangesObjects;
+		TArray<FName> FrameRangeNames;
+
+		/** Cached Frame Attributes Objects */
+		TArray<FAnimDatabaseFrameAttribute> FrameAttributeObjects;
+		TArray<EAnimDatabaseAttributeType> FrameAttributeTypes;
+		TArray<FName> FrameAttributeNames;
 	};
 
 }
