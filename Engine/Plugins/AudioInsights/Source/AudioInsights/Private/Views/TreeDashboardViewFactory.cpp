@@ -100,7 +100,7 @@ namespace UE::Audio::Insights
 						SAssignNew(SearchBoxWidget, SSearchBox)
 						.SelectAllTextWhenFocused(true)
 						.HintText(LOCTEXT("TreeDashboardView_SearchBoxHintText", "Search"))
-						.MinDesiredWidth(200)
+						.MinDesiredWidth(100)
 						.OnTextChanged(this, &FTraceTreeDashboardViewFactory::SetSearchBoxFilterText)
 					]
 				]
