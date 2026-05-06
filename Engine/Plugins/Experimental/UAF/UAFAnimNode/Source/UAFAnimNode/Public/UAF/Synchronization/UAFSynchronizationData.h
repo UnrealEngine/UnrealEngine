@@ -32,7 +32,7 @@ struct FUAFCanonicalPhaseMarker
 };
 
 USTRUCT()
-struct FPhaseTypeDescription
+struct FUAFPhaseTypeDescription
 {
 	GENERATED_BODY()
 
@@ -54,14 +54,21 @@ class UUAFSynchronizationSettings : public UDataAsset
 
 public:
 	UPROPERTY(Category=Properties, EditAnywhere)
-	TArray<FPhaseTypeDescription> PhaseTypeDescriptions;
+	TArray<FUAFPhaseTypeDescription> PhaseTypeDescriptions;
 };
-
+	
+UENUM()
+enum class EUAFPhaseCoherence : uint8
+{
+	Coherent = 0,
+	LeftIncoherent = 1, // segment arriving at this point is not defined and thus incoherent
+	RightIncoherent = 2, // segment leaving this point is not defined and thus incoherent
+};
 
 // Entry in a Phase Function for a sequence
 // Maps a time in the sequence to a Phase value, and includes the source Sync Marker name for debugging purposes
 USTRUCT()
-struct FPhaseTrackPoint
+struct FUAFPhaseTrackPoint
 {
 	GENERATED_BODY()
 
@@ -70,20 +77,36 @@ struct FPhaseTrackPoint
 
 	UPROPERTY(Category=Properties, VisibleAnywhere)
 	float Phase;
+	
+	// todo: this property will mark segments in the animation where there is no valid phase data
+	// UPROPERTY(Category=Properties, VisibleAnywhere)
+	// EUAFPhaseCoherence Coherence = EUAFPhaseCoherence::Coherent;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Category=Properties, VisibleAnywhere)
 	FName SyncMarkerName;
 #endif
 };
+	
+// struct for caching
+struct FUAFPhaseTrackCache
+{
+	// Caching the index of the marker which our current time is just after (could add extra data like the previously looked up time/phase)
+	// default 0 -> search from first marker initially
+	uint32 LastMarkerIndex = 0;
+};
 
 // Phase Track is a peicewise linear function which maps Time to Phase, for a particular Phase Id
 // Phase Ids can be for example "Foot Phase" and include L/R markers at phase 0.0 / 0.5
 // The Phase Track for a particular sequence would then have a Phase value of N.5 at each R marker time (where N=0 for the first R marker, and +1 for each following)
 USTRUCT()
-struct FPhaseTrack
+struct FUAFPhaseTrack
 {
 	GENERATED_BODY()
+		
+	float FindPhaseForTime(float Time, FUAFPhaseTrackCache& Cache) const;
+	float GetPhaseVelocity(float CurrentTime, float DeltaTime, FUAFPhaseTrackCache& Cache) const;
+	float FindNextTimeForPhase(float Phase, FUAFPhaseTrackCache& Cache) const;
 
 	// Phase Identifier (from FPhaseTypeDescription::PhaseId)
 	UPROPERTY(Category=Properties, VisibleAnywhere)
@@ -91,7 +114,12 @@ struct FPhaseTrack
 
 	// Sample points
 	UPROPERTY(Category=Properties, VisibleAnywhere)
-	TArray<FPhaseTrackPoint> Points;
+	TArray<FUAFPhaseTrackPoint> Points;
+	
+private:
+	int32 FindIndexForTime(float Time, uint32 StartIndex) const;
+	int32 FindIndexForAbsolutePhase(float Phase, uint32 StartIndex) const;
+	int32 FindNextIndexForPhase(float Phase, uint32 StartIndex, float& OutTargetPhase) const;
 };
 
 // All Sync data for a particular AnimSequence.  One Phase track per Phase Type included in the Anim Sequence (based on which Markers it contains)
@@ -107,7 +135,7 @@ public:
 #endif
 
 	UPROPERTY(Category=Properties, VisibleAnywhere)
-	TArray<FPhaseTrack> PhaseTracks;
+	TArray<FUAFPhaseTrack> PhaseTracks;
 };
 
 }

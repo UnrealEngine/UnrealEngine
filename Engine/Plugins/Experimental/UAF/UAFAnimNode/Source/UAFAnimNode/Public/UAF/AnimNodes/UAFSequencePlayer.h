@@ -9,8 +9,8 @@
 #include "UAF/AnimNodes/IUAFAnimNodeDataHasAsset.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimOps/UAFDecompressAnimSequenceAnimOp.h"
+#include "UAF/Synchronization/UAFSynchronizationData.h"
 #include "Animation/AnimSequence.h"
-#include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "Factory/AnimAssetParams.h" // for EAnimAssetLoopMode
 
 #include "UAFSequencePlayer.generated.h"
@@ -72,6 +72,9 @@ namespace UE::UAF
 		UE_API virtual FTransform ExtractRootMotion(float StartTime, float DeltaTime, bool AllowLooping) const override;
 		
 	private:
+		const UUAFSynchronizationData* SyncData = nullptr;
+		FUAFPhaseTrackCache SyncCache;
+		
 		FUAFDecompressAnimSequenceAnimOp DecompressAnimOp;
 		float CurrentPhase = 0.0f;
 		float PhaseVelocity = 1.0f;

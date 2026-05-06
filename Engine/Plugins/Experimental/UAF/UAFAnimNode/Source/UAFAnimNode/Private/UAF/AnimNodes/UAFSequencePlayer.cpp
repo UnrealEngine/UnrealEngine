@@ -5,10 +5,10 @@
 #include "AnimationRuntime.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Graph/AnimNextAnimationGraph.h"
-#include "UAF/UAFSkeletonUserData.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
 #include "UAFLogging.h"
+#include "UAF/Synchronization/UAFSynchronizationData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFSequencePlayer)
 
@@ -43,6 +43,15 @@ namespace UE::UAF
 			constexpr bool bExtractTrajectory = true;
 			DecompressAnimOp.Initialize(InData->Sequence, InData->StartTime, bIsLooping, bInterpolate, bExtractTrajectory);
 			DecompressAnimOp.SetDebugOwner(this);
+			
+			SyncData = InData->Sequence->FindMetaDataByClass<UUAFSynchronizationData>();
+			if (SyncData)
+			{
+				if (SyncData->PhaseTracks.Num() == 0)
+				{
+					SyncData = nullptr;
+				}
+			}
 
 			SetPostAnimOp(&DecompressAnimOp);
 		}
@@ -65,6 +74,15 @@ namespace UE::UAF
 			constexpr bool bExtractTrajectory = true;
 			DecompressAnimOp.Initialize(InSequence, 0.0f, bIsLooping, bInterpolate, bExtractTrajectory);
 			DecompressAnimOp.SetDebugOwner(this);
+			
+			SyncData = InSequence->FindMetaDataByClass<UUAFSynchronizationData>();
+			if (SyncData)
+			{
+				if (SyncData->PhaseTracks.Num() == 0)
+				{
+					SyncData = nullptr;
+				}
+			}
 
 			SetPostAnimOp(&DecompressAnimOp);
 		}
@@ -84,28 +102,58 @@ namespace UE::UAF
 		float TargetPhase;
 		if (GraphContext.GetTargetPhase(TargetPhase))
 		{
-			// Sync to target Phase for animations with no sync markers
-			TargetPhase = FMath::Fractional(TargetPhase);
-			float TickToPhase = TargetPhase;
-			if (TickToPhase - CurrentPhase < 0)
+			if (SyncData)
 			{
-				// todo: support negative playback rates correctly
-				TickToPhase += 1.0f;
+				const FUAFPhaseTrack& SyncTrack = SyncData->PhaseTracks[0]; // todo: select phase track based on something from the context
+				
+				float Time = SyncTrack.FindNextTimeForPhase(TargetPhase, SyncCache);
+				
+				if (Time < DecompressAnimOp.GetCurrentTime())
+				{
+					// assume we looped (todo: output loop state from FindNextTimeForPhase, and handle negative playback rate)
+					Time = Time + DecompressAnimOp.GetDuration();
+				}
+				
+				DeltaTime = Time - DecompressAnimOp.GetCurrentTime();
+			
+				DecompressAnimOp.AdvanceTime(DeltaTime);
+				
+				CurrentPhase = TargetPhase; // todo: this should be output from FindNextTimeForPhase, so it's actually in the phase range of the sequence
 			}
+			else
+			{
+				// Sync to target Phase for animations with no sync markers
+				TargetPhase = FMath::Fractional(TargetPhase);
+				float TickToPhase = TargetPhase;
+				if (TickToPhase - CurrentPhase < 0)
+				{
+					// todo: support negative playback rates correctly
+					TickToPhase += 1.0f;
+				}
 		
-			DeltaTime = (TickToPhase * DecompressAnimOp.GetDuration()) - DecompressAnimOp.GetCurrentTime();
+				DeltaTime = (TickToPhase * DecompressAnimOp.GetDuration()) - DecompressAnimOp.GetCurrentTime();
 			
-			DecompressAnimOp.AdvanceTime(DeltaTime);
+				DecompressAnimOp.AdvanceTime(DeltaTime);
+				
+				CurrentPhase = TargetPhase;
+			}
 			
-			CurrentPhase = TargetPhase;
 		}
 		else
 		{
 			DeltaTime = GraphContext.GetDeltaTime();
 			DecompressAnimOp.AdvanceTime(DeltaTime);
 			
-			// Phase computation for animations with no sync markers
-			CurrentPhase =  (DecompressAnimOp.GetDuration() < UE_SMALL_NUMBER) ? 0 : DecompressAnimOp.GetCurrentTime() / DecompressAnimOp.GetDuration();
+			if (SyncData)
+			{
+				const FUAFPhaseTrack& SyncTrack = SyncData->PhaseTracks[0]; // todo: select phase track based on something from the context
+				CurrentPhase = SyncTrack.FindPhaseForTime(DecompressAnimOp.GetCurrentTime(), SyncCache);
+			}
+			else
+			{
+				// Phase computation for animations with no sync markers
+				CurrentPhase =  (DecompressAnimOp.GetDuration() < UE_SMALL_NUMBER) ? 0 : DecompressAnimOp.GetCurrentTime() / DecompressAnimOp.GetDuration();
+			}
 		}
 		
 		UAF_TRACE_ANIMNODE_VALUE(GraphContext, this, "DeltaTime", DeltaTime);
@@ -165,8 +213,16 @@ namespace UE::UAF
 	
 	float FUAFSequencePlayer::ComputePhaseVelocity(float DeltaTime)
 	{
-		// PhaseVelocity Computation for animations without sync markers
-		PhaseVelocity =  (DecompressAnimOp.GetDuration() < UE_SMALL_NUMBER) ? 0 : 1.0f / DecompressAnimOp.GetDuration();
+		if (SyncData)
+		{
+			const FUAFPhaseTrack& SyncTrack = SyncData->PhaseTracks[0]; // todo: select phase track based on something from the context
+			PhaseVelocity = SyncTrack.GetPhaseVelocity(DecompressAnimOp.GetCurrentTime(), DeltaTime, SyncCache);
+		}
+		else
+		{
+			// PhaseVelocity Computation for animations without sync markers
+			PhaseVelocity =  (DecompressAnimOp.GetDuration() < UE_SMALL_NUMBER) ? 0 : 1.0f / DecompressAnimOp.GetDuration();
+		}
 		
 		return PhaseVelocity;
 	}
@@ -176,14 +232,33 @@ namespace UE::UAF
 		if (InitParams.Type == EUAFAnimNodeTimelineInitType::Time)
 		{
 			DecompressAnimOp.SetCurrentTime(InitParams.Offset);
-			// Phase computation for animations with no sync markers
-			CurrentPhase =  (DecompressAnimOp.GetDuration() < UE_SMALL_NUMBER) ? 0 : DecompressAnimOp.GetCurrentTime() / DecompressAnimOp.GetDuration();
+			
+			if (SyncData)
+			{
+				const FUAFPhaseTrack& SyncTrack = SyncData->PhaseTracks[0]; // todo: select phase track based on something from the context
+				CurrentPhase = SyncTrack.FindPhaseForTime(DecompressAnimOp.GetCurrentTime(), SyncCache);
+			}
+			else
+			{
+				// Phase computation for animations with no sync markers
+				CurrentPhase =  (DecompressAnimOp.GetDuration() < UE_SMALL_NUMBER) ? 0 : DecompressAnimOp.GetCurrentTime() / DecompressAnimOp.GetDuration();
+			}
 		}
 		else if (InitParams.Type == EUAFAnimNodeTimelineInitType::Phase)
 		{
-			// Phase Initialization for animations with no sync markers
-			DecompressAnimOp.SetCurrentTime(InitParams.Offset * DecompressAnimOp.GetDuration());
-			CurrentPhase = InitParams.Offset;
+			if (SyncData)
+			{
+				const FUAFPhaseTrack& SyncTrack = SyncData->PhaseTracks[0]; // todo: select phase track based on something from the context
+				float StartTime = SyncTrack.FindNextTimeForPhase(InitParams.Offset, SyncCache);
+				CurrentPhase = InitParams.Offset;
+				DecompressAnimOp.SetCurrentTime(StartTime);
+			}
+			else
+			{
+				// Phase Initialization for animations with no sync markers
+				DecompressAnimOp.SetCurrentTime(InitParams.Offset * DecompressAnimOp.GetDuration());
+				CurrentPhase = InitParams.Offset;
+			}
 		}
 	}
 
