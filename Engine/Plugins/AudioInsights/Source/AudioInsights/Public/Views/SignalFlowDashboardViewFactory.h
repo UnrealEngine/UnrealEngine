@@ -115,6 +115,7 @@ namespace UE::Audio::Insights
 
 		virtual void ProcessEntries(EProcessReason Reason) override;
 		void BuildSelectionMenus(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, const EProcessReason Reason);
+		bool IsEntryFilteredOutByText(const FSignalFlowDashboardEntry& Entry) const;
 
 		virtual void RefreshFilteredEntriesListView() override;
 		void OnRequestGraphRefresh();
@@ -207,7 +208,7 @@ namespace UE::Audio::Insights
 		TSharedPtr<FUICommandList> CommandList;
 
 		TSharedPtr<FSignalFlowDashboardEntry> SelectedItem;
-		FText SearchBoxFilterText;
+		FString SearchBoxFilterText;
 
 		FSignalFlowNodeDetailFilterSettings NodeDetailFilters;
 		FSignalFlowEntryTypeListExpansionSettings ActiveEntryMenuExpansionSettings;

@@ -1134,6 +1134,10 @@ namespace UE::Audio::Insights
 						{
 							return bShowNodeDetails;
 						})
+						.IsEntryFilteredOutByText_Lambda([this](const FSignalFlowDashboardEntry& Entry)
+						{
+							return IsEntryFilteredOutByText(Entry);
+						})
 						.DisplayAmpPeakInDb_Lambda([this]()
 						{
 							return bDisplayAmpPeakInDb;
@@ -1376,7 +1380,7 @@ namespace UE::Audio::Insights
 
 	void FSignalFlowDashboardViewFactory::SetSearchBoxFilterText(const FText& NewText)
 	{
-		SearchBoxFilterText = NewText;
+		SearchBoxFilterText = NewText.ToString();
 		UpdateFilterReason = EProcessReason::FilterUpdated;
 	}
 
@@ -1520,8 +1524,6 @@ namespace UE::Audio::Insights
 		ActiveBuses.Reset();
 		ActiveSubmixes.Reset();
 
-		const FString FilterString = SearchBoxFilterText.ToString();
-
 		// Build the left-hand menus of selectable nodes from this device's data
 		for (const auto& [Key, Entry] : DeviceData)
 		{
@@ -1530,7 +1532,7 @@ namespace UE::Audio::Insights
 				continue;
 			}
 
-			if (!SearchBoxFilterText.IsEmpty() && !Entry->GetDisplayName().ToString().Contains(FilterString))
+			if (IsEntryFilteredOutByText(*Entry))
 			{
 				continue;
 			}
@@ -1553,6 +1555,11 @@ namespace UE::Audio::Insights
 					break;
 			}
 		}
+	}
+
+	bool FSignalFlowDashboardViewFactory::IsEntryFilteredOutByText(const FSignalFlowDashboardEntry& Entry) const
+	{
+		return !SearchBoxFilterText.IsEmpty() && !Entry.GetDisplayName().ToString().Contains(SearchBoxFilterText);
 	}
 
 	void FSignalFlowDashboardViewFactory::RefreshFilteredEntriesListView()
