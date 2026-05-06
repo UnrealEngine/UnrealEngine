@@ -1042,6 +1042,9 @@ private:
 	// calculations.
 	TSet<FValue*, FValueKeyFuncs> ValueSet{};
 
+	// Cache for analytical partial derivative results, keyed by (source value, axis).
+	TMap<TTuple<FValue*, EDerivativeAxis>, FValueRef> AnalyticalDerivativeCache;
+
 	// Receives translation events so the FMaterialInsights can be populated alongside emission.
 	FMaterialIRMetadataBuilder* MetadataBuilder{};
 

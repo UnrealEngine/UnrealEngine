@@ -147,6 +147,18 @@ struct FEmitter::FPrivate
 			Emitter.MetadataBuilder->OnValueEmitted(Value);
 		}
 	}
+
+	// Looks up a previously cached analytical partial derivative result.
+	static FValueRef* FindAnalyticalDerivative(FEmitter& Emitter, FValue* Key, EDerivativeAxis Axis)
+	{
+		return Emitter.AnalyticalDerivativeCache.Find(MakeTuple(Key, Axis));
+	}
+
+	// Stores an analytical partial derivative result in the cache.
+	static void CacheAnalyticalDerivative(FEmitter& Emitter, FValue* Key, EDerivativeAxis Axis, FValueRef Result)
+	{
+		Emitter.AnalyticalDerivativeCache.Add(MakeTuple(Key, Axis), Result);
+	}
 };
 
 // Creates a copy of specified array using the Module allocator and returns it.
@@ -4883,14 +4895,8 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 	}
 }
 
-static FValueRef AnalyticalPartialDerivativeImpl(FEmitter& E, FValueRef Value, EDerivativeAxis Axis, bool bReportErrors)
+static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Value, EDerivativeAxis Axis, bool bReportErrors)
 {
-	// Transparently propagate null or poison inputs.
-	if (!Value.IsValid())
-	{
-		return Value;
-	}
-
 	// Non-float values have no analytical derivative.
 	if (!Value->Type.IsAnyFloat())
 	{
@@ -5026,6 +5032,29 @@ static FValueRef AnalyticalPartialDerivativeImpl(FEmitter& E, FValueRef Value, E
 		default:
 			UE_MIR_UNREACHABLE();
 	}
+}
+
+static FValueRef AnalyticalPartialDerivativeImpl(FEmitter& E, FValueRef Value, EDerivativeAxis Axis, bool bReportErrors)
+{
+	// Transparently propagate null or poison inputs without touching the cache.
+	if (!Value.IsValid())
+	{
+		return Value;
+	}
+
+	// Return cached result if available. Only valid (non-poison) results are stored, so non-
+	// differentiable values and error paths always fall through to recompute and report errors.
+	if (FValueRef* Cached = FEmitter::FPrivate::FindAnalyticalDerivative(E, Value.Value, Axis))
+	{
+		return *Cached;
+	}
+
+	const FValueRef Result = AnalyticalPartialDerivativeImplInner(E, Value, Axis, bReportErrors);
+	if (Result.IsValid())
+	{
+		FEmitter::FPrivate::CacheAnalyticalDerivative(E, Value.Value, Axis, Result);
+	}
+	return Result;
 }
 
 FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis Axis)
