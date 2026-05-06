@@ -485,17 +485,22 @@ static int32 CollectComputePSOs(
 			}
 		}
 
-		// Route to the correct group
-		bool bFound = false;
+		FSODBEntry Entry(Hash);
+		Entry.StageDXBC[SF_Compute] = Cached.DXBCData;
+		BuildComputeEntryStream(Entry, RootSigBlob);
+
+		// Route to the correct group. Falls through to the "default" group when no match
+		// is found and -AllCompute is set (no SHK routing in effect).
+		bool bRouted = false;
 		for (FSODBGroup* Group : GroupPtrs)
 		{
 			if (Group->Contains(Hash))
 			{
-				if (Group->StoreComputeShader(Hash, Cached.DXBCData.GetData(), Cached.DXBCData.Num(), RootSigBlob.GetReference()))
+				if (Group->AddEntry(MoveTemp(Entry)))
 				{
 					++OutStats.ComputePSOsWritten;
 				}
-				bFound = true;
+				bRouted = true;
 				break;
 			}
 		}
@@ -505,12 +510,12 @@ static int32 CollectComputePSOs(
 		// are set up, all groups are named and there is no "default", so Find returns null
 		// and routing is skipped. TMap iteration order is non-deterministic so we look up
 		// by name rather than by index.
-		if (!bFound && bAllCompute)
+		if (!bRouted && bAllCompute)
 		{
 			TUniquePtr<FSODBGroup>* DefaultGroup = Groups.Find(TEXT("default"));
 			if (DefaultGroup && DefaultGroup->IsValid())
 			{
-				if ((*DefaultGroup)->StoreComputeShader(Hash, Cached.DXBCData.GetData(), Cached.DXBCData.Num(), RootSigBlob.GetReference()))
+				if ((*DefaultGroup)->AddEntry(MoveTemp(Entry)))
 				{
 					++OutStats.ComputePSOsWritten;
 				}
@@ -580,52 +585,44 @@ static int32 ProcessGraphicsPSO(
 	const uint32 PSOHash32 = GetTypeHash(PSO);
 	const FShaderHash PSOKeyHash = FXxHash64::HashBuffer(&PSOHash32, sizeof(PSOHash32));
 
-	// Resolve per-stage DXBC (native bytecode) and full UE blobs (for root sig extraction)
-	TArray<uint8> StageDXBC[SF_NumGraphicsFrequencies];
-	TArray<uint8> StageBlob[SF_NumGraphicsFrequencies];
+	FSODBEntry Entry(PSOKeyHash);
 
-	const bool bHasVS = LookupShaderDXBC(ShaderCache, GD.VertexShader,        StageDXBC[SF_Vertex],        StageBlob[SF_Vertex]);
-	const bool bHasPS = LookupShaderDXBC(ShaderCache, GD.FragmentShader,      StageDXBC[SF_Pixel],         StageBlob[SF_Pixel]);
-	const bool bHasGS = LookupShaderDXBC(ShaderCache, GD.GeometryShader,      StageDXBC[SF_Geometry],      StageBlob[SF_Geometry]);
-	const bool bHasMS = LookupShaderDXBC(ShaderCache, GD.MeshShader,          StageDXBC[SF_Mesh],          StageBlob[SF_Mesh]);
-	const bool bHasAS = LookupShaderDXBC(ShaderCache, GD.AmplificationShader, StageDXBC[SF_Amplification], StageBlob[SF_Amplification]);
+	// Resolve per-stage DXBC straight into the entry. StageBlob (full UE blob) stays local --
+	// it is only needed for root-sig extraction and is not stored on the entry.
+	TArray<uint8> StageBlob[SF_NumGraphicsFrequencies];
+	const bool bHasVS                    = LookupShaderDXBC(ShaderCache, GD.VertexShader,        Entry.StageDXBC[SF_Vertex],        StageBlob[SF_Vertex]);
+	[[maybe_unused]] const bool bHasPS   = LookupShaderDXBC(ShaderCache, GD.FragmentShader,      Entry.StageDXBC[SF_Pixel],         StageBlob[SF_Pixel]);
+	[[maybe_unused]] const bool bHasGS   = LookupShaderDXBC(ShaderCache, GD.GeometryShader,      Entry.StageDXBC[SF_Geometry],      StageBlob[SF_Geometry]);
+	const bool bHasMS                    = LookupShaderDXBC(ShaderCache, GD.MeshShader,          Entry.StageDXBC[SF_Mesh],          StageBlob[SF_Mesh]);
+	[[maybe_unused]] const bool bHasAS   = LookupShaderDXBC(ShaderCache, GD.AmplificationShader, Entry.StageDXBC[SF_Amplification], StageBlob[SF_Amplification]);
 
 	if (!bHasVS && !bHasMS)
 	{
 		return -1; // failed
 	}
 
-	// Translate RHI state to D3D12 structs
-	FD3D12GraphicsPSOState PSOState;
-	TArray<D3D12_INPUT_ELEMENT_DESC> InputElements;
-	if (!TranslateGraphicsDescToD3D12(GD, PSOState, InputElements))
+	// Translate RHI state directly into the entry.
+	if (!TranslateGraphicsDescToD3D12(GD, Entry.GraphicsState, Entry.InputElements))
 	{
 		UE_LOG(LogASDTool, Warning, TEXT("  Failed to translate graphics PSO state (key=%s)"), *PSOKeyHash.ToString());
 		return -1;
 	}
 
-	// Build root signature
+	// Build root signature (uses StageBlob, not StageDXBC).
 	TRefCountPtr<ID3DBlob> RootSigBlob;
-	if (!BuildGraphicsShaderRootSignature(StageBlob, D3D12_RESOURCE_BINDING_TIER_3, !InputElements.IsEmpty(), RootSigBlob))
+	if (!BuildGraphicsShaderRootSignature(StageBlob, D3D12_RESOURCE_BINDING_TIER_3, !Entry.InputElements.IsEmpty(), RootSigBlob))
 	{
 		UE_LOG(LogASDTool, Warning, TEXT("  Root sig build failed for graphics PSO (key=%s)"), *PSOKeyHash.ToString());
 		return -1;
 	}
 
-	// Build pipeline state stream
-	TArray<uint8> StreamBuffer;
-	if (!BuildGraphicsPipelineStateStream(PSOState, RootSigBlob->GetBufferPointer(), RootSigBlob->GetBufferSize(), StageDXBC, StreamBuffer))
+	if (!BuildGraphicsEntryStream(Entry, RootSigBlob.GetReference()))
 	{
 		UE_LOG(LogASDTool, Warning, TEXT("  Failed to build pipeline state stream for graphics PSO (key=%s)"), *PSOKeyHash.ToString());
 		return -1;
 	}
 
-	// Store in group
-	if (Group->StoreGraphicsPSO(PSOKeyHash, StageDXBC, RootSigBlob.GetReference(), MoveTemp(StreamBuffer), MoveTemp(InputElements)))
-	{
-		return 1; // stored
-	}
-	return 0; // duplicate
+	return Group->AddEntry(MoveTemp(Entry)) ? 1 : 0;
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -733,15 +730,18 @@ static int32 CollectPipelineFileCachePSOs(
 					else
 					{
 						// Compute collection not active -- collect this PSO directly from the cache map.
-						TArray<uint8> DXBC, FullBlob;
-						if (LookupShaderDXBC(ShaderCache, ComputeHash, DXBC, FullBlob))
+						FSODBEntry Entry(ComputeHash);
+
+						TArray<uint8> FullBlob;
+						if (LookupShaderDXBC(ShaderCache, ComputeHash, Entry.StageDXBC[SF_Compute], FullBlob))
 						{
 							TRefCountPtr<ID3DBlob> RootSigBlob;
 							TConstArrayView<uint8> BlobView(FullBlob.GetData(), FullBlob.Num());
 							int32 NativeBytecodeOffset = 0;
 							if (BuildComputeShaderRootSignature(BlobView, D3D12_RESOURCE_BINDING_TIER_3, RootSigBlob, NativeBytecodeOffset))
 							{
-								if (Group->StoreComputeShader(ComputeHash, DXBC.GetData(), DXBC.Num(), RootSigBlob.GetReference()))
+								BuildComputeEntryStream(Entry, RootSigBlob.GetReference());
+								if (Group->AddEntry(MoveTemp(Entry)))
 								{
 									++ComputeDirectWritten;
 								}

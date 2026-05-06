@@ -14,7 +14,9 @@ namespace ASDTool
 // Subcommand entry points. See each .cpp for argument parsing and behavior.
 int32 GenerateSODBs();
 int32 SetupCompileJobs();
-int32 CompilePSDBs();
+int32 CompilePSDBs();        // Dispatcher: spawn N workers, merge shards, compress.
+int32 CompilePSDBWorker();   // Spawned-child compile loop. Not user-facing.
+int32 CompilePSO();          // Single-PSO debug repro tool (in-process).
 int32 RegisterPSDBs();
 
 };

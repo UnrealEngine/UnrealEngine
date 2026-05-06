@@ -14,36 +14,58 @@ namespace ASDTool
 // Plugin discovery + enumeration (internal helpers).
 //--------------------------------------------------------------------------------------------------
 
-/** Scan PluginDir for <IHV>/<CompilerVersion>/*.dll and populate FCompilerPlugin entries. Does not
- *  enumerate adapter families -- DiscoverAndEnumeratePlugins handles that follow-up step. */
+// Static map of supported IHV plugin entry-point DLLs. Each known IHV ships a single entry-point
+// DLL inside <PluginDir>/<IHV>/<CompilerVersion>/. The other DLLs in that folder are runtime
+// dependencies loaded by the entry-point at compile time and don't need to be enumerated. To add
+// support for a new IHV (NVIDIA, Qualcomm, etc.), add a single entry below once you know their
+// plugin's entry-point filename. Folders for IHVs not in this map are skipped entirely.
+static const TMap<FString, FString>& GetIHVEntryPoints()
+{
+	static const TMap<FString, FString> Map = {
+		{ TEXT("AMD"),   TEXT("amdxc64.dll")    },
+		{ TEXT("Intel"), TEXT("igd12umd64.dll") },
+	};
+	return Map;
+}
+
+/** Scan PluginDir for <IHV>/<CompilerVersion>/<EntryPointDll> and populate FCompilerPlugin
+ *  entries. Only IHVs in GetIHVEntryPoints() are scanned; other folders are skipped. Does
+ *  not enumerate adapter families -- DiscoverAndEnumeratePlugins handles that follow-up step. */
 static void DiscoverPlugins(const FString& PluginDir, TArray<FCompilerPlugin>& OutPlugins)
 {
-	TArray<FString> DllFiles;
-	IFileManager::Get().FindFilesRecursive(DllFiles, *PluginDir, TEXT("*.dll"), true, false);
+	const TMap<FString, FString>& EntryPoints = GetIHVEntryPoints();
 
-	for (const FString& DllPath : DllFiles)
+	TArray<FString> IHVDirs;
+	IFileManager::Get().FindFiles(IHVDirs, *(PluginDir / TEXT("*")), false, true);
+
+	for (const FString& IHVName : IHVDirs)
 	{
-		FString RelPath = DllPath;
-		FPaths::MakePathRelativeTo(RelPath, *(PluginDir / TEXT("")));
-
-		TArray<FString> Parts;
-		RelPath.ParseIntoArray(Parts, TEXT("/"));
-		if (Parts.Num() < 3)
+		const FString* EntryPointDll = EntryPoints.Find(IHVName);
+		if (EntryPointDll == nullptr)
 		{
-			RelPath.ParseIntoArray(Parts, TEXT("\\"));
+			UE_LOGF(LogASDTool, Display, "Skipping unsupported IHV folder '%ls' (no entry-point mapping)", *IHVName);
+			continue;
 		}
 
-		if (Parts.Num() >= 3)
+		const FString IHVPath = PluginDir / IHVName;
+		TArray<FString> VersionDirs;
+		IFileManager::Get().FindFiles(VersionDirs, *(IHVPath / TEXT("*")), false, true);
+
+		for (const FString& VersionName : VersionDirs)
 		{
+			const FString DllPath = IHVPath / VersionName / *EntryPointDll;
+			if (!IFileManager::Get().FileExists(*DllPath))
+			{
+				UE_LOGF(LogASDTool, Warning, "Expected entry-point DLL '%ls' not found in '%ls/%ls'",
+					**EntryPointDll, *IHVName, *VersionName);
+				continue;
+			}
+
 			FCompilerPlugin Plugin;
 			Plugin.DllPath         = FPaths::ConvertRelativePathToFull(DllPath);
-			Plugin.IHVName         = Parts[0];
-			Plugin.CompilerVersion = Parts[1];
+			Plugin.IHVName         = IHVName;
+			Plugin.CompilerVersion = VersionName;
 			OutPlugins.Add(MoveTemp(Plugin));
-		}
-		else
-		{
-			UE_LOGF(LogASDTool, Warning, "Skipping DLL with unexpected path structure: %ls", *DllPath);
 		}
 	}
 }
@@ -202,15 +224,17 @@ int32 DiscoverAndEnumeratePlugins(
 	}
 
 	OutTotalFamilies = 0;
-	for (FCompilerPlugin& Plugin : OutPlugins)
+	for (int32 i = OutPlugins.Num() - 1; i >= 0; --i)
 	{
+		FCompilerPlugin& Plugin = OutPlugins[i];
 		if (EnumeratePlugin(CompilerExe, Plugin))
 		{
 			OutTotalFamilies += Plugin.Families.Num();
 		}
 		else
 		{
-			UE_LOGF(LogASDTool, Warning, "  %ls/%ls: enumeration failed, skipping", *Plugin.IHVName, *Plugin.CompilerVersion);
+			UE_LOGF(LogASDTool, Error, "  %ls/%ls: enumeration failed, dropping plugin", *Plugin.IHVName, *Plugin.CompilerVersion);
+			OutPlugins.RemoveAt(i);
 		}
 	}
 

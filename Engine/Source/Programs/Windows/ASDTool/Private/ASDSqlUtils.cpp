@@ -332,7 +332,10 @@ FSqlSODBFile::FGraphicsStateKeys FSqlSODBFile::InsertGraphicsState(
 
 			// Insert element row
 			sqlite3_bind_blob(StmtInputElement, 1, ElemKey, 16, SQLITE_STATIC);
-			sqlite3_bind_text(StmtInputElement, 2, "ATTRIBUTE", -1, SQLITE_STATIC);
+			checkf(Elem.SemanticName != nullptr && FCStringAnsi::Strcmp(Elem.SemanticName, kAssumedInputSemanticName) == 0,
+				TEXT("ASDTool only supports input elements with SemanticName=\"%hs\"; got \"%hs\""),
+				kAssumedInputSemanticName, Elem.SemanticName ? Elem.SemanticName : "(null)");
+			sqlite3_bind_text(StmtInputElement, 2, kAssumedInputSemanticName, -1, SQLITE_STATIC);
 			sqlite3_bind_int(StmtInputElement,  3, Row.SemanticIndex);
 			sqlite3_bind_int(StmtInputElement,  4, Row.Format);
 			sqlite3_bind_int(StmtInputElement,  5, Row.InputSlot);
@@ -974,8 +977,10 @@ bool FSqlSODBFile::ReadEntries(TArray<FSODBEntry>& OutEntries)
 					}
 				}
 
-				// Reconstruct FD3D12GraphicsPSOState from SQL columns
-				FD3D12GraphicsPSOState State;
+				// Reconstruct FD3D12GraphicsPSOState from SQL columns. Stored on the entry
+				// itself so the shared-memory writer can publish it without re-deriving from
+				// the (pointer-bearing) StreamData.
+				FD3D12GraphicsPSOState& State = Entry.GraphicsState;
 
 				// Blend (cols 8-89)
 				State.BlendDesc.AlphaToCoverageEnable  = sqlite3_column_int(Stmt, 8)  != 0;
@@ -1061,7 +1066,7 @@ bool FSqlSODBFile::ReadEntries(TArray<FSODBEntry>& OutEntries)
 						while (sqlite3_step(ElemStmt) == SQLITE_ROW)
 						{
 							D3D12_INPUT_ELEMENT_DESC& Elem = InputElements.AddDefaulted_GetRef();
-							Elem.SemanticName         = "ATTRIBUTE";
+							Elem.SemanticName         = kAssumedInputSemanticName;
 							Elem.SemanticIndex        = (UINT)sqlite3_column_int(ElemStmt, 0);
 							Elem.Format               = (DXGI_FORMAT)sqlite3_column_int(ElemStmt, 1);
 							Elem.InputSlot            = (UINT)sqlite3_column_int(ElemStmt, 2);
@@ -1073,10 +1078,15 @@ bool FSqlSODBFile::ReadEntries(TArray<FSODBEntry>& OutEntries)
 					}
 				}
 
-				// Build the full pipeline state stream from the reconstructed state
+				// Build the full pipeline state stream from the reconstructed state.
+				TArrayView<const uint8> StageViews[SF_NumGraphicsFrequencies];
+				for (int32 s = 0; s < SF_NumGraphicsFrequencies; ++s)
+				{
+					StageViews[s] = Entry.StageDXBC[s];
+				}
 				if (BuildGraphicsPipelineStateStream(State,
 					Entry.RootSigData.GetData(), Entry.RootSigData.Num(),
-					Entry.StageDXBC,
+					StageViews,
 					Entry.StreamData))
 				{
 					// Move InputElements into the entry, then append INPUT_LAYOUT pointing at the stable location

@@ -40,74 +40,22 @@ bool FSODBGroup::DeduplicateAndMark(const FShaderHash& Hash)
 	return true;
 }
 
-bool FSODBGroup::StoreComputeShader(const FShaderHash& Hash, const uint8* DXBCData, int64 DXBCSize, ID3DBlob* RootSignatureBlob)
+bool FSODBGroup::AddEntry(FSODBEntry&& Entry)
 {
+	const FShaderHash Hash = Entry.GetKeyAsHash();
+
 	if (!DeduplicateAndMark(Hash))
 	{
 		return false;
 	}
 
-	FPlatformAtomics::InterlockedAdd(&TotalDXILBytes, DXBCSize);
-
-	// Build PSO stream desc (same layout as the old FD3D12SODBWriter)
-	struct FComputePipelineStream
+	// Accumulate DXIL byte total across all populated stages (graphics: VS+PS+GS+MS+AS, compute: CS).
+	int64 TotalBytes = 0;
+	for (const TArray<uint8>& Stage : Entry.StageDXBC)
 	{
-		struct
-		{
-			D3D12_PIPELINE_STATE_SUBOBJECT_TYPE Type;
-			D3D12_SHADER_BYTECODE CS;
-		} CSSubobject;
-	};
-
-	FComputePipelineStream Stream = {};
-	// NOTE: pShaderBytecode is set after the DXBC is copied into Entry.StageDXBC[SF_Compute]
-	// below, so the stream points at the entry-owned buffer rather than the caller's pointer.
-	Stream.CSSubobject.Type = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CS;
-
-	FSODBEntry Entry;
-	uint8 KeyBytes[sizeof(uint64)];  // FShaderHash is FXxHash64 -- ToByteArray writes exactly 8 bytes
-	Hash.ToByteArray(KeyBytes);
-	Entry.Key.SetNumUninitialized(sizeof(KeyBytes));
-	FMemory::Memcpy(Entry.Key.GetData(), KeyBytes, sizeof(KeyBytes));
-	Entry.Version = 0;
-
-	// Store DXBC for the direct SQLite path (compute = SF_Compute index).
-	// Also point the stream's pShaderBytecode at this owned copy so StreamData doesn't
-	// dangle when the caller's DXBCData pointer goes out of scope.
-	Entry.StageDXBC[SF_Compute].SetNumUninitialized(DXBCSize);
-	FMemory::Memcpy(Entry.StageDXBC[SF_Compute].GetData(), DXBCData, DXBCSize);
-	Stream.CSSubobject.CS.pShaderBytecode = Entry.StageDXBC[SF_Compute].GetData();
-	Stream.CSSubobject.CS.BytecodeLength  = (SIZE_T)DXBCSize;
-
-	// Store root signature blob for the direct SQLite path
-	if (RootSignatureBlob)
-	{
-		Entry.RootSigBlob = RootSignatureBlob;
+		TotalBytes += Stage.Num();
 	}
-
-	// Build StreamData for the D3D12 API path
-	if (RootSignatureBlob)
-	{
-		struct FRootSigSubobject
-		{
-			D3D12_PIPELINE_STATE_SUBOBJECT_TYPE Type;
-			D3D12_SERIALIZED_ROOT_SIGNATURE_DESC RootSig;
-		};
-
-		FRootSigSubobject RootSigSubobject = {};
-		RootSigSubobject.Type = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SERIALIZED_ROOT_SIGNATURE;
-		RootSigSubobject.RootSig.pSerializedBlob = RootSignatureBlob->GetBufferPointer();
-		RootSigSubobject.RootSig.SerializedBlobSizeInBytes = RootSignatureBlob->GetBufferSize();
-
-		Entry.StreamData.SetNumUninitialized(sizeof(FRootSigSubobject) + sizeof(FComputePipelineStream));
-		FMemory::Memcpy(Entry.StreamData.GetData(), &RootSigSubobject, sizeof(FRootSigSubobject));
-		FMemory::Memcpy(Entry.StreamData.GetData() + sizeof(FRootSigSubobject), &Stream, sizeof(FComputePipelineStream));
-	}
-	else
-	{
-		Entry.StreamData.SetNumUninitialized(sizeof(FComputePipelineStream));
-		FMemory::Memcpy(Entry.StreamData.GetData(), &Stream, sizeof(FComputePipelineStream));
-	}
+	FPlatformAtomics::InterlockedAdd(&TotalDXILBytes, TotalBytes);
 
 	{
 		FScopeLock Lock(&EntriesLock);
@@ -117,50 +65,85 @@ bool FSODBGroup::StoreComputeShader(const FShaderHash& Hash, const uint8* DXBCDa
 	return true;
 }
 
-bool FSODBGroup::StoreGraphicsPSO(
-	const FShaderHash& Hash,
-	const TArray<uint8> StageDXBC[SF_NumGraphicsFrequencies],
-	ID3DBlob* RootSignatureBlob,
-	TArray<uint8>&& StreamBuffer,
-	TArray<D3D12_INPUT_ELEMENT_DESC>&& InputElements)
+//--------------------------------------------------------------------------------------------------
+// CheckEntryStreamPointers
+// Verify that every shader subobject in Entry.StreamData has pShaderBytecode pointing into
+// the matching Entry.StageDXBC[stage] buffer. Catches lifetime bugs where the stream was built
+// referencing buffers other than the entry's (the cause of an earlier D3D12-write corruption bug).
+//--------------------------------------------------------------------------------------------------
+
+void CheckEntryStreamPointers(const FSODBEntry& Entry)
 {
-	if (!DeduplicateAndMark(Hash))
+#if DO_CHECK
+	ForEachPSOSubobject(Entry.StreamData, [&Entry](D3D12_PIPELINE_STATE_SUBOBJECT_TYPE Type, const void* Payload, SIZE_T) -> bool
+	{
+		auto Verify = [&](EShaderFrequency Freq)
+		{
+			const D3D12_SHADER_BYTECODE* SB = static_cast<const D3D12_SHADER_BYTECODE*>(Payload);
+			checkf(SB->pShaderBytecode == Entry.StageDXBC[Freq].GetData(),
+				TEXT("FSODBEntry stream pShaderBytecode (0x%p) does not point into entry-owned StageDXBC[%d] (0x%p)"),
+				SB->pShaderBytecode, (int32)Freq, Entry.StageDXBC[Freq].GetData());
+		};
+		switch (Type)
+		{
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VS: Verify(SF_Vertex);        break;
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS: Verify(SF_Pixel);         break;
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_GS: Verify(SF_Geometry);      break;
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS: Verify(SF_Mesh);          break;
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_AS: Verify(SF_Amplification); break;
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CS: Verify(SF_Compute);       break;
+			default: break;
+		}
+		return true;
+	});
+#endif
+}
+
+//--------------------------------------------------------------------------------------------------
+// BuildComputeEntryStream
+//--------------------------------------------------------------------------------------------------
+
+void BuildComputeEntryStream(FSODBEntry& Entry, ID3DBlob* RootSigBlob)
+{
+	Entry.bIsGraphics = false;
+	Entry.RootSigBlob = RootSigBlob;
+	BuildComputePipelineStateStream(
+		RootSigBlob ? RootSigBlob->GetBufferPointer() : nullptr,
+		RootSigBlob ? RootSigBlob->GetBufferSize()    : 0,
+		Entry.StageDXBC[SF_Compute],
+		Entry.StreamData);
+	CheckEntryStreamPointers(Entry);
+}
+
+//--------------------------------------------------------------------------------------------------
+// BuildGraphicsEntryStream
+//--------------------------------------------------------------------------------------------------
+
+bool BuildGraphicsEntryStream(FSODBEntry& Entry, ID3DBlob* RootSigBlob)
+{
+	Entry.bIsGraphics = true;
+	Entry.RootSigBlob = RootSigBlob;
+
+	TArrayView<const uint8> StageViews[SF_NumGraphicsFrequencies];
+	for (int32 s = 0; s < SF_NumGraphicsFrequencies; ++s)
+	{
+		StageViews[s] = Entry.StageDXBC[s];
+	}
+
+	if (!BuildGraphicsPipelineStateStream(
+			Entry.GraphicsState,
+			RootSigBlob ? RootSigBlob->GetBufferPointer() : nullptr,
+			RootSigBlob ? RootSigBlob->GetBufferSize()    : 0,
+			StageViews,
+			Entry.StreamData))
 	{
 		return false;
 	}
 
-	FSODBEntry Entry;
-	Entry.bIsGraphics = true;
-
-	uint8 GraphicsKeyBytes[sizeof(uint64)];  // FShaderHash is FXxHash64 -- ToByteArray writes exactly 8 bytes
-	Hash.ToByteArray(GraphicsKeyBytes);
-	Entry.Key.SetNumUninitialized(sizeof(GraphicsKeyBytes));
-	FMemory::Memcpy(Entry.Key.GetData(), GraphicsKeyBytes, sizeof(GraphicsKeyBytes));
-	Entry.Version = 0;
-
-	// Store per-stage DXBC for the direct SQLite read/write path
-	for (int32 FreqIdx = 0; FreqIdx < SF_NumGraphicsFrequencies; ++FreqIdx)
-	{
-		Entry.StageDXBC[FreqIdx] = StageDXBC[FreqIdx];
-	}
-
-	// Store root signature blob for the direct SQLite path
-	if (RootSignatureBlob)
-	{
-		Entry.RootSigBlob = RootSignatureBlob;
-	}
-
-	// Move the pipeline state stream and input elements into the entry.
-	// Append INPUT_LAYOUT after InputElements is in stable storage.
-	Entry.StreamData    = MoveTemp(StreamBuffer);
-	Entry.InputElements = MoveTemp(InputElements);
+	// Append INPUT_LAYOUT now that Entry.InputElements is in stable storage (lives with the entry).
 	AppendInputLayoutSubobject(Entry.StreamData, Entry.InputElements);
 
-	{
-		FScopeLock Lock(&EntriesLock);
-		CollectedEntries.Add(MoveTemp(Entry));
-	}
-
+	CheckEntryStreamPointers(Entry);
 	return true;
 }
 

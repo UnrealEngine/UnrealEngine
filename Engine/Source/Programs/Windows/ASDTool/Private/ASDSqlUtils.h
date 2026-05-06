@@ -83,7 +83,7 @@ private:
 // Helpers
 //--------------------------------------------------------------------------------------------------
 
-/** Merge N per-thread PSDBs into a single destination PSDB via SQLite ATTACH.
+/** Merge N per-worker PSDBs into a single destination PSDB via SQLite ATTACH.
  *  All inserts are content-addressed (INSERT OR IGNORE), keyids remapped through key content. */
 bool MergePSDBs(const TArray<FString>& SourcePaths, const FString& DestPath, double& OutMergeSeconds);
 
