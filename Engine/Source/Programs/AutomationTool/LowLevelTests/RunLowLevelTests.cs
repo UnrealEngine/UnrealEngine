@@ -165,6 +165,9 @@ namespace LowLevelTests
 
 		public string Tags;
 
+		[AutoParam("")]
+		public string TestName;
+
 		[AutoParam(0)]
 		public int Sleep;
 
@@ -292,6 +295,7 @@ namespace LowLevelTests
 		public IAppInstance Instance { get; protected set; }
 		private LowLevelTestsBuildSource BuildSource { get; set; }
 		private string Tags { get; set; }
+		private string TestName { get; set; }
 		private int Sleep { get; set; }
 		private bool AttachToDebugger { get; set; }
 		private bool VerifyLogin { get; set; }
@@ -307,6 +311,13 @@ namespace LowLevelTests
 		{
 			BuildSource = InBuildSource;
 			Tags = InOptions.Tags;
+			TestName = InOptions.TestName;
+
+			if (!string.IsNullOrEmpty(TestName) && !string.IsNullOrEmpty(Tags))
+			{
+				Log.Warning("Both -testname and -tags parameters were provided. Using -testname=\"{0}\" and ignoring -tags=\"{1}\"", TestName, Tags);
+			}
+
 			Sleep = InOptions.Sleep;
 			AttachToDebugger = InOptions.AttachToDebugger;
 			VerifyLogin = InOptions.VerifyLogin;
@@ -379,7 +390,7 @@ namespace LowLevelTests
 
 			// TargetDevice<Platform> classes have a hard dependency on UnrealAppConfig instead of IAppConfig.
 			// More refactoring needed to support non-packaged applications that can be run natively from a path on the device.
-			UnrealAppConfig AppConfig = BuildSource.GetUnrealAppConfig(Tags, Sleep, AttachToDebugger, ReportType, PerTestTimeout, TestExtraArgs, Containerized);
+			UnrealAppConfig AppConfig = BuildSource.GetUnrealAppConfig(Tags, Sleep, AttachToDebugger, ReportType, PerTestTimeout, TestExtraArgs, Containerized, TestName);
 
 			IEnumerable<ITargetDevice> DevicesToInstallOn = UnrealDeviceReservation.ReservedDevices.ToArray();
 			ITargetDevice Device = DevicesToInstallOn.Where(D => D.IsConnected && D.Platform == BuildSource.Platform).First();
@@ -503,7 +514,7 @@ namespace LowLevelTests
 
 			// TargetDevice<Platform> classes have a hard dependency on UnrealAppConfig instead of IAppConfig.
 			// More refactoring needed to support non-packaged applications that can be run natively from a path on the device.
-			UnrealAppConfig AppConfig = BuildSource.GetUnrealAppConfig(Tags, Sleep, AttachToDebugger, ReportType, PerTestTimeout, TestExtraArgs, Containerized);
+			UnrealAppConfig AppConfig = BuildSource.GetUnrealAppConfig(Tags, Sleep, AttachToDebugger, ReportType, PerTestTimeout, TestExtraArgs, Containerized, TestName);
 
 			IEnumerable<ITargetDevice> DevicesToInstallOn = UnrealDeviceReservation.ReservedDevices.ToArray();
 			ITargetDevice Device = DevicesToInstallOn.Where(D => D.IsConnected && D.Platform == BuildSource.Platform).First();
@@ -1000,7 +1011,7 @@ namespace LowLevelTests
 				.ToArray();
 		}
 
-		public UnrealAppConfig GetUnrealAppConfig(string InTags, int InSleep, bool InAttachToDebugger, string InReportType, int InPerTestTimeout = 0, string InTestExtraArgs = null, bool InContainerized = false)
+		public UnrealAppConfig GetUnrealAppConfig(string InTags, int InSleep, bool InAttachToDebugger, string InReportType, int InPerTestTimeout = 0, string InTestExtraArgs = null, bool InContainerized = false, string InTestName = "")
 		{
 			if (CachedConfig == null)
 			{
@@ -1026,9 +1037,16 @@ namespace LowLevelTests
 					}
 				}
 
-				//Tags needs to be the first argument, if any are provided via --tags=
-				if (!string.IsNullOrEmpty(InTags))
+				// Test name filter takes precedence over tag filters (both are first argument to Catch2)
+				if (!string.IsNullOrEmpty(InTestName))
 				{
+					// Wrap test name in quotes to preserve spaces (e.g., "Http method use Get by default")
+					string QuotedTestName = string.Format("\"{0}\"", InTestName);
+					CachedConfig.CommandLineParams.Add(QuotedTestName, null, true);
+				}
+				else if (!string.IsNullOrEmpty(InTags))
+				{
+					// Tags/filters needs to be the first argument if provided via --tags=
 					CachedConfig.CommandLineParams.Add(InTags, null, true);
 				}
 
