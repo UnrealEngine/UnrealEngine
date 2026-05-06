@@ -331,7 +331,13 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 					(bIsAMDExtensionDX11 || bIsAMDExtensionDX12) ? EGpuVendorId::Amd :
 					bIsIntelExtension ? EGpuVendorId::Intel :
 					EGpuVendorId::Unknown;
-				CompileData.VendorExtensions.Emplace(VendorId, 0, BindDesc.BindPoint, BindCount, EShaderParameterType::UAV);
+
+				// g_NvidiaExt can be included in shaders compiled for different vendors due to usage of dynamic branches (e.g. UsingCLAS) to avoid extra shader permutations.
+				// Mark it optional so the shader can be created on non-NVIDIA GPUs.
+				// TODO: This could be removed once CLAS is part of the DXR spec.
+				const bool bIsOptional = bIsNVExtension;
+
+				CompileData.VendorExtensions.Emplace(VendorId, 0, BindDesc.BindPoint, BindCount, EShaderParameterType::UAV, bIsOptional);
 			}
 			else if (bIsDiagnosticBufferParameter)
 			{

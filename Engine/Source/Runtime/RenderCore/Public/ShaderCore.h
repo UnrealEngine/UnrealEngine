@@ -898,10 +898,15 @@ struct FShaderCodeVendorExtension
 	EGpuVendorId VendorId = EGpuVendorId::NotQueried;
 	FParameterAllocation Parameter;
 
+	// When true, this vendor extension is included in the shader bytecode due to compile-time platform defines
+	// but all code paths that access it are behind runtime dynamic branches, so the shader can safely be created on GPUs from other vendors.
+	bool bIsOptional = false;
+
 	FShaderCodeVendorExtension() = default;
-	FShaderCodeVendorExtension(EGpuVendorId InVendorId, uint16 InBufferIndex, uint16 InBaseIndex, uint16 InSize, EShaderParameterType InType)
+	FShaderCodeVendorExtension(EGpuVendorId InVendorId, uint16 InBufferIndex, uint16 InBaseIndex, uint16 InSize, EShaderParameterType InType, bool InIsOptional = false)
 		: VendorId(InVendorId)
 		, Parameter(InBufferIndex, InBaseIndex, InSize, InType)
+		, bIsOptional(InIsOptional)
 	{
 	}
 

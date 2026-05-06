@@ -7,6 +7,7 @@ D3D12Util.h: D3D RHI utility implementation.
 #include "D3D12Util.h"
 #include "D3D12RHIPrivate.h"
 #include "D3D12ShaderUtils.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "RendererInterface.h"
 #include "CoreGlobals.h"
 #if WITH_ENGINE
@@ -1613,7 +1614,11 @@ const FD3D12RootSignature* FD3D12Adapter::GetGlobalRayTracingRootSignature(const
 	QBSS.ShaderBindingLayout = ShaderBindingLayout;
 	QBSS.RootSignatureType = RS_RayTracingGlobal;
 	QBSS.bUseDiagnosticBuffer = true;
-	QBSS.bNeedsNvIntrinsicsSpace = IsRHIDeviceNVIDIA();
+	// On NVIDIA, the NV intrinsics space is always needed for NVAPI shader extensions.
+	// On non-NVIDIA, it's still needed when the platform compiles shaders with cluster ops support
+	// (PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS=1), because hit group shaders will reference g_NvidiaExt behind a dynamic branch (UsingCLAS). 
+	// The root signature must include this space even on AMD/Intel so the D3D12 runtime accepts the shader bytecode.
+	QBSS.bNeedsNvIntrinsicsSpace = IsRHIDeviceNVIDIA() || FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(GMaxRHIShaderPlatform);
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	QBSS.bUseDirectlyIndexedResourceHeap = GetBindlessDescriptorAllocator().AreResourcesBindless();
