@@ -7,6 +7,7 @@
 #include "IStructureDetailsView.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
+#include "MetaHumanCharacterEditorWardrobeSettings.h"
 #include "MetaHumanInstance.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanWardrobeItem.h"
@@ -231,7 +232,27 @@ void SMetaHumanCharacterEditorCostumeToolView::MakeCostumeItemsBoxes()
 		SlotNameToItemsMap.FindOrAdd(Item->SlotName).Add(Item);
 	}
 
-	SlotNameToItemsMap.KeySort(FNameLexicalLess());
+	const UMetaHumanCharacterEditorWardrobeSettings* WardrobeSettings = GetDefault<UMetaHumanCharacterEditorWardrobeSettings>();
+	SlotNameToItemsMap.KeyStableSort([WardrobeSettings](const FName& ItemA, const FName& ItemB)
+	{
+		if (!WardrobeSettings)
+		{
+			return ItemA.LexicalLess(ItemB);
+		}
+		
+		const int32 IndexA = WardrobeSettings->WardrobeSections.IndexOfByPredicate(
+			[&ItemA](const FMetaHumanCharacterAssetsSection& Section)
+			{
+					return Section.SlotName == ItemA;
+			});
+		const int32 IndexB = WardrobeSettings->WardrobeSections.IndexOfByPredicate(
+			[&ItemB](const FMetaHumanCharacterAssetsSection& Section)
+			{
+				return Section.SlotName == ItemB;
+			});
+
+		return (IndexA != INDEX_NONE && IndexB != INDEX_NONE) ? IndexA < IndexB : ItemA.LexicalLess(ItemB);
+	});
 
 	for (const TPair<FName, TArray<UMetaHumanCharacterEditorCostumeItem*>>& SlotNameToItems : SlotNameToItemsMap)
 	{

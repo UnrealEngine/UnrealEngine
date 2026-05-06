@@ -189,17 +189,24 @@ void UMeshTargetContourMechanic::Initialize(TObjectPtr<UMetaHumanCharacter> InMe
 			}
 
 			TrackingContours = RestoredContours;
-			
-			LandmarkTracker->InitializeContourData(DefaultTrackingImageWidth, DefaultTrackingImageHeight);
-			LandmarkTracker->GetCurveDataController()->UpdateFromContourData(TrackingContourData, true);
-			SubscribeToCurveDataController();
-			
+			RestoredTrackerImageSize = FIntPoint(DefaultTrackingImageWidth, DefaultTrackingImageHeight);
+				
 			// Restore the tracked image as a UTexture2D for the image viewer
 			if (TrackingResults.TrackedImage.Num() > 0)
 			{
 				RestoredTrackerImageSize = TrackingResults.ImageSize;
 				const int32 Width = RestoredTrackerImageSize.X;
 				const int32 Height = RestoredTrackerImageSize.Y;
+
+				// Restore only the missing contour data
+				FFrameTrackingContourData TrackingData = LandmarkTracker->TrackImage(TrackingResults.TrackedImage, RestoredTrackerImageSize.X, RestoredTrackerImageSize.Y);
+				for (const TPair<FString, FTrackingContour>& Pair : TrackingData.TrackingContours)
+				{
+					if (!TrackingContourData.TrackingContours.Contains(Pair.Key))
+					{
+						TrackingContourData.TrackingContours.Add(Pair.Key, Pair.Value);
+					}
+				}
 
 				RestoredTrackerImage = UTexture2D::CreateTransient(Width, Height, PF_B8G8R8A8);
 				if (RestoredTrackerImage)
@@ -211,6 +218,10 @@ void UMeshTargetContourMechanic::Initialize(TObjectPtr<UMetaHumanCharacter> InMe
 				}
 			}
 			
+			LandmarkTracker->InitializeContourData(RestoredTrackerImageSize.X, RestoredTrackerImageSize.Y);
+			LandmarkTracker->GetCurveDataController()->UpdateFromContourData(TrackingContourData, true);
+			SubscribeToCurveDataController();
+
 			ProjectTo3DPoints();
 		}
 	}
