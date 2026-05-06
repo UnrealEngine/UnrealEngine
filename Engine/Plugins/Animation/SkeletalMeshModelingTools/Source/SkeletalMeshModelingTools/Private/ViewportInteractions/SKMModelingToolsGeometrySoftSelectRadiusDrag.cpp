@@ -38,7 +38,7 @@ void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::Draw(FCa
 		return;
 	}
 
-	if (!IsDragging() || InRenderAPI->GetViewInteractionState() != EViewInteractionState::Focused)
+	if (!IsDragging() || !EnumHasAnyFlags(InRenderAPI->GetViewInteractionState(), EViewInteractionState::Focused))
 	{
 		return;
 	}
@@ -70,7 +70,7 @@ void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::Draw(FCa
 
 	double PixelRadius = FMath::Abs(RadiusSamplePointPixel.Y - OriginPixel.Y);
 
-	const int32 NumSides = FMath::Max(20, (int)PixelRadius / 25);
+	const int32 NumSides = FMath::Max(64, (int)PixelRadius / 25);
 	const double AngleDelta = 2.0 * UE_PI / NumSides;
 	const FVector2D AxisX(1., 0.);
 	const FVector2D AxisY(0., -1.);
