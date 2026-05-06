@@ -60,7 +60,7 @@ void FAnimViewportShowCommands::RegisterCommands()
 	UI_COMMAND( ShowBoneDrawSelectedAndChildren, "Selected and Children", "Show the selected bone and its children", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND( ShowBoneDrawSelectedAndParentsAndChildren, "Selected and Parents and Children", "Show the selected bone and its parents and children", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND( ShowBoneDrawAll, "All Hierarchy", "Show all hierarchy joints", EUserInterfaceActionType::RadioButton, FInputChord());
-	UI_COMMAND( ToggleShowBoneDrawAll, "Bones", "When enabled displays all bones, otherwise none", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::B));
+	UI_COMMAND( ToggleShowBoneDrawAll, "Bones", "When enabled displays all bones, otherwise none", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Shift, EKeys::B));
 
 	UI_COMMAND( ShowLocalAxesNone, "None", "Hide all local hierarchy axis", EUserInterfaceActionType::RadioButton, FInputChord() );
 	UI_COMMAND( ShowLocalAxesSelected, "Selected Only", "Show only the local axes of the selected bones", EUserInterfaceActionType::RadioButton, FInputChord() );
