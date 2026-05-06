@@ -573,6 +573,116 @@ bool FMetaHumanCharacterPaletteEditorToolkit::IsApplyButtonEnabled() const
 	return bCollectionHasUnappliedEdits || bInstanceHasUnappliedEdits;
 }
 
+void FMetaHumanCharacterPaletteEditorToolkit::SaveAsset_Execute()
+{
+	if (PromptToApplyEditsBeforeSave())
+	{
+		FBaseAssetToolkit::SaveAsset_Execute();
+	}
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::SaveAssetAs_Execute()
+{
+	if (PromptToApplyEditsBeforeSave())
+	{
+		FBaseAssetToolkit::SaveAssetAs_Execute();
+	}
+}
+
+bool FMetaHumanCharacterPaletteEditorToolkit::PromptToApplyEditsBeforeSave()
+{
+	if (!IsApplyButtonEnabled())
+	{
+		return true;
+	}
+
+	TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+		.Title(LOCTEXT("ApplyChangesOnSaveTitle", "Apply Changes?"))
+		.Content()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("ApplyChangesOnSaveMessage",
+				"This asset has unapplied edits.\n\n"
+				"Saving without applying will mean your edits aren't saved into the asset.\n\n"
+				"Would you like to apply your changes before saving?"))
+			.AutoWrapText(true)
+		]
+		.Buttons({
+			SCustomDialog::FButton(LOCTEXT("ApplyAndSave", "Apply changes and save"))
+				.SetPrimary(true)
+				.SetButtonRole(SCustomDialog::EButtonRole::Confirm)
+				.SetFocus(),
+			SCustomDialog::FButton(LOCTEXT("SaveWithoutApplying", "Save without applying changes")),
+			SCustomDialog::FButton(LOCTEXT("CancelSave", "Cancel"))
+				.SetButtonRole(SCustomDialog::EButtonRole::Cancel)
+		});
+
+	// ShowModal returns the index of the button pressed, or -1 if the window was closed
+	const int32 Pressed = Dialog->ShowModal();
+	if (Pressed == 0)
+	{
+		ApplyEditsToAsset();
+		return true;
+	}
+	if (Pressed == 1)
+	{
+		return true;
+	}
+
+	// Pressed == 2 (Cancel) or -1 (window dismissed) -- abort the save.
+	return false;
+}
+
+bool FMetaHumanCharacterPaletteEditorToolkit::OnRequestClose(EAssetEditorCloseReason InCloseReason)
+{
+	// Skip the prompt for non-interactive close paths.
+	if (InCloseReason == EAssetEditorCloseReason::AssetForceDeleted
+		|| InCloseReason == EAssetEditorCloseReason::AssetUnloadingOrInvalid
+		|| InCloseReason == EAssetEditorCloseReason::EditorRefreshRequested)
+	{
+		return FBaseAssetToolkit::OnRequestClose(InCloseReason);
+	}
+
+	if (IsApplyButtonEnabled())
+	{
+		TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+			.Title(LOCTEXT("ApplyChangesOnCloseTitle", "Apply Changes?"))
+			.Content()
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("ApplyChangesOnCloseMessage",
+					"This asset has unapplied edits.\n\n"
+					"Closing the editor without applying will discard those edits.\n\n"
+					"Would you like to apply your changes before closing?"))
+				.AutoWrapText(true)
+			]
+			.Buttons({
+				SCustomDialog::FButton(LOCTEXT("ApplyChangesOnClose", "Apply changes"))
+					.SetPrimary(true)
+					.SetButtonRole(SCustomDialog::EButtonRole::Confirm)
+					.SetFocus(),
+				SCustomDialog::FButton(LOCTEXT("DiscardChangesOnClose", "Discard changes")),
+				SCustomDialog::FButton(LOCTEXT("CancelClose", "Cancel"))
+					.SetButtonRole(SCustomDialog::EButtonRole::Cancel)
+			});
+
+		// ShowModal returns the index of the button pressed, or -1 if the window was closed
+		const int32 Pressed = Dialog->ShowModal();
+		if (Pressed == 0)
+		{
+			ApplyEditsToAsset();
+		}
+		else if (Pressed == 2 || Pressed == -1)
+		{
+			// User cancelled or dismissed the dialog -- abort the close.
+			return false;
+		}
+		// Pressed == 1 (Discard) -- fall through to close without applying.
+	}
+
+	return FBaseAssetToolkit::OnRequestClose(InCloseReason);
+}
+
 void FMetaHumanCharacterPaletteEditorToolkit::ToggleAutoApplyInstanceEdits()
 {
 	bShouldAutoApplyInstanceEdits = !bShouldAutoApplyInstanceEdits;
