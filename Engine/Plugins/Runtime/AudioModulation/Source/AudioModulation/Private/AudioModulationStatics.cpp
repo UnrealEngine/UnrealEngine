@@ -475,7 +475,10 @@ USoundControlBusMix* UAudioModulationStatics::CreateBusMixFromValue(const UObjec
 
 	if (AudioModulation::FAudioModulationManager* ModSystem = GetModulation(World))
 	{
-		if (USoundControlBusMix* NewMix = ModSystem->CreateBusMixFromValue(Name, Buses, Value, AttackTime, ReleaseTime))
+		// Outer the new bus mix to the resolved world so its lifetime is bound to that world.
+		// Without this it would land in the transient package and survive PIE/world teardown,
+		// continuing to drive bus values past the point the caller expects it to deactivate.
+		if (USoundControlBusMix* NewMix = ModSystem->CreateBusMixFromValue(Name, Buses, Value, AttackTime, ReleaseTime, World))
 		{
 			if (bActivate)
 			{

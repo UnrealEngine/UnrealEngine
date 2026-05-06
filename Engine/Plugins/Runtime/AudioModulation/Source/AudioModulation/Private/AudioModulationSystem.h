@@ -156,8 +156,11 @@ namespace AudioModulation
 		/* Returns whether the given bus Mix is a Global Bus Mix, created using the SetGlobalBusMixValue function. */
 		bool IsBusMixGlobal(FBusMixId InBusMixId) const;
 		
-		/* Create a mix from an array of buses where a supplied default value and associated timing parameters are applied for each bus's stage */
-		USoundControlBusMix* CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime = -1.0f, float ReleaseTime = -1.0f);
+		/* Create a mix from an array of buses where a supplied default value and associated timing parameters are applied for each bus's stage.
+		 * InOuter, when supplied, is used as the new mix's outer object so its lifetime tracks the caller's scope (typically the supplied world);
+		 * the transient package is used otherwise.
+		 */
+		USoundControlBusMix* CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime = -1.0f, float ReleaseTime = -1.0f, UObject* InOuter = nullptr);
 
 		/*
 		 * Commits any changes from a modulator type applied to a UObject definition
@@ -402,7 +405,7 @@ namespace AudioModulation
 		void ClearGlobalBusMixValue(const USoundControlBus& InBus, float FadeTime) { }
 		void ClearAllGlobalBusMixValues(float FadeTime) { }
 
-		USoundControlBusMix* CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime = -1.0f, float ReleaseTime = -1.0f) { return nullptr; }
+		USoundControlBusMix* CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime = -1.0f, float ReleaseTime = -1.0f, UObject* InOuter = nullptr) { return nullptr; }
 
 		void ProcessModulators(const double InElapsed) { }
 		void SoloBusMix(const USoundControlBusMix& InBusMix) { }
