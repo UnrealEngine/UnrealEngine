@@ -4,7 +4,8 @@
 
 // Turns an preprocessor token into a real string (see UBT_COMPILED_PLATFORM)
 #define UE_STRINGIZE(...) UE_PRIVATE_STRINGIZE(__VA_ARGS__)
-#define UE_PRIVATE_STRINGIZE(...) #__VA_ARGS__
+#define UE_PRIVATE_STRINGIZE(...) UE_PRIVATE_STRINGIZE2(__VA_ARGS__)
+#define UE_PRIVATE_STRINGIZE2(...) #__VA_ARGS__
 
 // Concatenates two or more preprocessor tokens, performing macro expansion on them first
 #define UE_JOIN(TokenA, TokenB, ...) UE_APPEND_VA_ARG_COUNT(UE_PRIVATE_JOIN, __VA_ARGS__)(TokenA, TokenB, __VA_ARGS__)
@@ -90,7 +91,7 @@
 // DECLARE_TYPE(Foo, (One), (Two), (Three))
 // expands to
 // struct Foo { int One; int Two; int Three; };
-// 
+//
 // To expand macro arguments as a comma-separated list, use UE_COMMA as the separator
 // e.g.
 //  SomeFunction(UE_FOR_EACH_WITH_SEPARATOR(PASSTHROUGH, UE_COMMA, ## __VA_ARGS__))
