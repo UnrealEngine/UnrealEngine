@@ -35,7 +35,8 @@ RWTexture2D<float4> RWSceneColor;
 #endif
 
 float SpatialFilterMaxDisocclusionFrames;
-float SpatialFilterDisocclusionSpatialVarianceScale;
+float SpatialFilterDisocclusionDiffuseSpatialVarianceScale;
+float SpatialFilterDisocclusionSpecularSpatialVarianceScale;
 float TemporalMaxFramesAccumulated;
 float SpatialFilterDepthWeightScale;
 float SpatialFilterKernelRadius;
@@ -388,10 +389,15 @@ void DenoiserSpatialCS(
 
 				if (DisocclusionFactor > 0.01)
 				{
-					CenterDiffuseStdDev *= SpatialFilterDisocclusionSpatialVarianceScale;
-					CenterSpecularStdDev *= SpatialFilterDisocclusionSpatialVarianceScale;
-					bFilterDiffuse = CenterDiffuseStdDev > 0.01;
-					bFilterSpecular = CenterSpecularStdDev > 0.01;
+					CenterDiffuseStdDev *= SpatialFilterDisocclusionDiffuseSpatialVarianceScale;
+					CenterSpecularStdDev *= SpatialFilterDisocclusionSpecularSpatialVarianceScale;
+
+					NormalizedDiffuseStdDev = CenterDiffuseStdDev / max(CenterLightingMoments.x, 0.1);
+					NormalizedSpecularStdDev = CenterSpecularStdDev / max(CenterLightingMoments.z, 0.1);
+
+					// Don't run any filtering if relative error isn't big enough. TSR can clean it up without adding extra blur
+					bFilterDiffuse = NormalizedDiffuseStdDev > 0.2;
+					bFilterSpecular = NormalizedSpecularStdDev > 0.2 && MaxConfidenceFrames >= 4.0;
 				}
 				else
 				{
@@ -473,6 +479,10 @@ void DenoiserSpatialCS(
 					// Use 2x2 random seed to improve coherency which is important for performance when filtering entire screen
 					uint2 RandomSeed = Rand3DPCG16(int3(ScreenCoord % 2, MegaLightsStateFrameIndex)).xy;
 
+					float SpecularLobeHalfAngle = GetSpecularLobeHalfAngle(Material.Roughness) + 0.01;
+					SpecularLobeHalfAngle *= lerp(1.0, 2.0, DisocclusionFactor);
+					SpecularLobeHalfAngle = clamp(SpecularLobeHalfAngle, 0.01, DegreesToRadians(90.0));
+
 					for (uint NeighborIndex = 0; NeighborIndex < NumSamples; ++NeighborIndex)
 					{
 						float2 NeighborOffsetInRect = Hammersley16(NeighborIndex, NumSamples, RandomSeed);
@@ -494,10 +504,8 @@ void DenoiserSpatialCS(
 							float RelativeDepthDifference = PlaneDistance / Material.Depth;
 							float DepthWeight = exp2(-SpatialFilterDepthWeightScale * (RelativeDepthDifference * RelativeDepthDifference));
 
-							// #MEGALIGHTS_TODO: separate weight for specular accounting for roughness and expose as CVars
 							// Normal weight
 							float AngleBetweenNormals = acosFast(saturate(dot(ScenePlane.xyz, NeighborMaterial.WorldNormalForPositionBias)));
-							float NormalWeight = 1.0f - saturate(AngleBetweenNormals);
 
 							// Diffuse
 							if (bFilterDiffuse)
@@ -506,6 +514,8 @@ void DenoiserSpatialCS(
 
 								if (IsLightingValid(NeighborDiffuseLighting))
 								{
+									float NormalWeight = 1.0 - saturate(AngleBetweenNormals);
+
 									float LuminanceDelta = abs(Luminance(CenterDiffuseLighting) - Luminance(NeighborDiffuseLighting));
 									float LuminanceWeight = exp2(-(LuminanceDelta / max(CenterDiffuseStdDev, 0.001)));
 
@@ -522,6 +532,8 @@ void DenoiserSpatialCS(
 
 								if (IsLightingValid(NeighborSpecularLighting))
 								{
+									float NormalWeight = 1.0 - saturate(AngleBetweenNormals / SpecularLobeHalfAngle);
+
 									float LuminanceDelta = abs(Luminance(CenterSpecularLighting) - Luminance(NeighborSpecularLighting));
 									float LuminanceWeight = exp2(-(LuminanceDelta / max(CenterSpecularStdDev, 0.001)));
 

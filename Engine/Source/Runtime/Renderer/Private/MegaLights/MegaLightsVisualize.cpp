@@ -24,7 +24,7 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVisualize(
 	TEXT("7  - Num Frames Accumulated\n")
 	TEXT("8  - Upsample Mask\n")
 	TEXT("9  - Diffuse Demodulate\n")
-	TEXT("10  - Specular Demodulate\n")
+	TEXT("10 - Specular Demodulate\n")
 	TEXT("11 - Diffuse Sdt Dev\n")
 	TEXT("12 - Specular Sdt Dev\n")
 	TEXT("13 - Diffuse History Spatial Sdt Dev\n")

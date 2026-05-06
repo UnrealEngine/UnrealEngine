@@ -84,10 +84,17 @@ static TAutoConsoleVariable<int32> CVarMegaLightsSpatialMaxDisocclusionFrames(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarMegaLightsSpatialDisocclusionSpatialVarianceScale(
-	TEXT("r.MegaLights.Spatial.DisocclusionSpatialVarianceScale"),
+static TAutoConsoleVariable<float> CVarMegaLightsSpatialDisocclusionDiffuseSpatialVarianceScale(
+	TEXT("r.MegaLights.Spatial.DisocclusionDiffuseSpatialVarianceScale"),
 	2.0f,
-	TEXT("Scale of spatial variance on disocclusion. Higher values reduce noise on disocclusion, but reduce sharpness."),
+	TEXT("Scale of diffuse spatial variance on disocclusion. Higher values reduce noise on disocclusion, but reduce sharpness."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarMegaLightsSpatialDisocclusionSpecularSpatialVarianceScale(
+	TEXT("r.MegaLights.Spatial.DisocclusionSpecularSpatialVarianceScale"),
+	1.0f,
+	TEXT("Scale of specular spatial variance on disocclusion. Higher values reduce noise on disocclusion, but reduce sharpness."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -358,7 +365,8 @@ class FDenoiserSpatialCS : public FGlobalShader
 		SHADER_PARAMETER(float, SpatialFilterKernelRadius)
 		SHADER_PARAMETER(uint32, SpatialFilterNumSamples)
 		SHADER_PARAMETER(float, SpatialFilterMaxDisocclusionFrames)
-		SHADER_PARAMETER(float, SpatialFilterDisocclusionSpatialVarianceScale)
+		SHADER_PARAMETER(float, SpatialFilterDisocclusionDiffuseSpatialVarianceScale)
+		SHADER_PARAMETER(float, SpatialFilterDisocclusionSpecularSpatialVarianceScale)
 		SHADER_PARAMETER(float, HistorySpatialStdDevThreshold)
 		SHADER_PARAMETER(uint32, bSubPixelShading)
 		SHADER_PARAMETER(uint32, DebugModeEnabled)
@@ -475,16 +483,13 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget, E
 				FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 				MEGALIGHTS_RESOURCE_NAME("Visualize.TemporalFilter"));
 
-			if (bSpatial)
-			{
-				VisualizeSpatialFilterTexture = GraphBuilder.CreateTexture(
-					FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-					MEGALIGHTS_RESOURCE_NAME("Visualize.SpatialFilter"));
+			VisualizeSpatialFilterTexture = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+				MEGALIGHTS_RESOURCE_NAME("Visualize.SpatialFilter"));
 
-				VisualizeSpatialFilterTexture2 = GraphBuilder.CreateTexture(
-					FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-					MEGALIGHTS_RESOURCE_NAME("Visualize.SpatialFilter2"));
-			}
+			VisualizeSpatialFilterTexture2 = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+				MEGALIGHTS_RESOURCE_NAME("Visualize.SpatialFilter2"));
 		}
 	}
 
@@ -593,7 +598,8 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget, E
 		PassParameters->SpatialFilterKernelRadius = MegaLights::GetSpatialKernelRadius(InputType);
 		PassParameters->SpatialFilterNumSamples = FMath::Clamp(CVarMegaLightsSpatialNumSamples.GetValueOnRenderThread(), 0, 1024);
 		PassParameters->SpatialFilterMaxDisocclusionFrames = MegaLights::GetSpatialFilterMaxDisocclusionFrames();
-		PassParameters->SpatialFilterDisocclusionSpatialVarianceScale = CVarMegaLightsSpatialDisocclusionSpatialVarianceScale.GetValueOnRenderThread();
+		PassParameters->SpatialFilterDisocclusionDiffuseSpatialVarianceScale = CVarMegaLightsSpatialDisocclusionDiffuseSpatialVarianceScale.GetValueOnRenderThread();
+		PassParameters->SpatialFilterDisocclusionSpecularSpatialVarianceScale = CVarMegaLightsSpatialDisocclusionSpecularSpatialVarianceScale.GetValueOnRenderThread();
 		PassParameters->HistorySpatialStdDevThreshold = MegaLights::GetHistorySpatialStdDevThreshold();
 		PassParameters->bSubPixelShading = bSubPixelShading ? 1u : 0u;
 		PassParameters->DebugModeEnabled = bDebug ? 1u : 0u;
