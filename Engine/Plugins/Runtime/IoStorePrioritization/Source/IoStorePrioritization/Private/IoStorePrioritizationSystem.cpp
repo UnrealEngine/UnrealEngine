@@ -16,6 +16,7 @@
 #include "IoStoreAssetMetadataRegistry.h"
 #include "Misc/CoreDelegates.h"
 #include "Internationalization/Text.h"
+#include "ProfilingDebugging/CountersTrace.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogIoStorePrioritization, Log, All);
 
@@ -128,6 +129,8 @@ void FIoStorePrioritizationSystem::Initialize(const TArray<FIoStorePriorityRule>
 
 void FIoStorePrioritizationSystem::Initialize(const FIoStorePrioritizationConfig& InConfig)
 {
+	LLM_SCOPE_BYNAME(TEXT("PrioritizationSystem"));
+
 	// Load rules from default config section
 	TArray<FIoStorePriorityRule> LoadedRules = LoadPrioritizationRulesFromConfig(TEXT("DefaultPrioritizationRules"));
 
@@ -233,6 +236,8 @@ void FIoStorePrioritizationSystem::Shutdown()
 
 void FIoStorePrioritizationSystem::AddChunkMetadata(const FIoChunkId& ChunkId, TConstArrayView<FChunkMetadataEntry> Metadata)
 {
+	LLM_SCOPE_BYNAME(TEXT("PrioritizationSystem/Metadata"));
+
 	// Convert from the Core-level FChunkMetadataValue (TVariant<double, FName>) to the
 	// plugin's internal FIoStorePriorityValue (which has an FEmptyVariantState slot for
 	// the expression evaluator) and forward to the registry in one lock acquisition.
@@ -315,6 +320,8 @@ void FIoStorePrioritizationSystem::SetMetadataProvider(TSharedPtr<IIoStoreMetada
 
 void FIoStorePrioritizationSystem::AddMetadataProvider(TSharedPtr<IIoStoreMetadataProvider> Provider)
 {
+	LLM_SCOPE_BYNAME(TEXT("PrioritizationSystem/Metadata"));
+
 	if (!Provider.IsValid())
 	{
 		UE_LOG(LogIoStorePrioritization, Warning, TEXT("Attempted to add null metadata provider"));
@@ -359,6 +366,8 @@ bool FIoStorePrioritizationSystem::Tick(float DeltaTime)
 		// Return true to keep ticker registered, but do nothing if not initialized/enabled
 		return true;
 	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(PrioritizationSystem::Tick);
 
 	double CurrentTime = FPlatformTime::Seconds();
 
@@ -549,6 +558,8 @@ int32 FIoStorePrioritizationSystem::GetPriority(const FIoChunkId& ChunkId, int32
 	{
 		return CurrentPriority;
 	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(PrioritizationSystem::Tick);
 
 	double EvalStartTime = FPlatformTime::Seconds();
 
