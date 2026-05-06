@@ -615,6 +615,7 @@ private:
 #if WITH_EDITOR
 	static MOVIERENDERPIPELINECORE_API const FSlateBrush* GetRowIcon(TSharedPtr<TSoftObjectPtr<UWorld>> InSublevel);
 	static MOVIERENDERPIPELINECORE_API FText GetRowText(TSharedPtr<TSoftObjectPtr<UWorld>> InSublevel);
+	static MOVIERENDERPIPELINECORE_API bool IsSublevelInActivePersistentLevel(FName InSublevelPackageName);
 
 	/** Adds the provided levels to the query, updating the UI as needed. Calls InOnAddFinished when done. */
 	MOVIERENDERPIPELINECORE_API void AddLevels(const TArray<UWorld*>& InLevels, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished);
@@ -631,6 +632,15 @@ private:
 	// Not ideal to store a duplicate of Sublevels, but SListView requires TSharedPtr<...> as the data source, and UPROPERTY does not
 	// support TSharedPtr<...>
 	TArray<TSharedPtr<TSoftObjectPtr<UWorld>>> ListDataSource;
+#endif
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Whether the add menu should only show sublevels from the active persistent level. The value is persisted with the query, but
+	 * only impacts how the UI is filtered.
+	 */
+	UPROPERTY()
+	bool bOnlyShowSublevelsFromActivePersistentLevel = true;
 #endif
 
 public:
