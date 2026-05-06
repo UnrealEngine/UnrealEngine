@@ -73,6 +73,9 @@ public:
 	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const;
 	UE_API void AddReferencedObjects(FReferenceCollector& Collector);
 
+	UE_API void SerializeValuesForEntryKeys(TConstArrayView<PCGMetadataEntryKey> EntryKeys, FArchive& InArchive) const;
+	UE_API void SerializeValues(TConstArrayView<PCGMetadataValueKey> ValueKeys, FArchive& InArchive) const;
+
 	const FPCGMetadataAttributeDesc& GetAttributeDesc() const { return CachedDesc; }
 	bool DoesCompressData() const { return UnderlyingProperty && UnderlyingProperty->CompressData(); }
 
@@ -136,6 +139,13 @@ public:
 	UE_API void SetValuesFromValueKeys(const TArrayView<const PCGMetadataEntryKey>& EntryKeys, const TArrayView<const PCGMetadataValueKey>& ValueKeys, bool bResetValueOnDefaultValueKey = true);
 	UE_API void SetValuesFromValueKeys(TConstPCGValueRange<PCGMetadataEntryKey> EntryKeys, const TArrayView<const PCGMetadataValueKey>& ValueKeys, bool bResetValueOnDefaultValueKey = true);
 	UE_API void SetValuesFromValueKeys(const TArrayView<const PCGMetadataEntryKey* const>& EntryKeys, const TArrayView<const PCGMetadataValueKey>& ValueKeys, bool bResetValueOnDefaultValueKey = true);
+
+	/**
+	 * Allow partitioning of the entries. Container can be either TArray<TArray<int32>> or TArray<TBitArray<>>
+	 * If the underlying type is not comparable, it will return an empty array, meaning that all the entry keys are effectively all different.
+	*/
+	template <typename BucketType>
+	TArray<BucketType> AttributePartition(TConstArrayView<PCGMetadataEntryKey> EntryKeys) const;
 
 	bool AllowsInterpolation() const { return bAllowsInterpolation; }
 

@@ -281,41 +281,67 @@ void FPCGMetadataDomain::AddToCrc(FArchiveCrc32& Ar, const UPCGData* Data, bool 
 		return;
 	}
 
+	TArray<const PCGMetadataEntryKey*> EntryKeysPtr;
+	TArray<PCGMetadataEntryKey> EntryKeys;
+
 	// Then for each attribute, serialize the name and its values.
 	for (const FPCGMetadataAttributeBase* Attribute : AllAttributes)
 	{
 		Ar << const_cast<FName&>(Attribute->Name);
 
-		// @todo_pcg: Revisit CRC computation for generic attributes.
-		TUniquePtr<const IPCGAttributeAccessor> InputAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(Attribute, this);
-		if (!InputAccessor.IsValid())
+		// To make sure we are not changing the CRC, for old values keep the old way of doing it (with slight optimization to pull non-trivial types
+		// by pointer)
+		if (Attribute->GetAttributeDesc().IsSingleValue() && Attribute->GetAttributeDesc().ValueType < EPCGMetadataTypes::EndLegacyTypes)
 		{
-			continue;
-		}
-
-		auto Callback = [&InputAccessor, &InputKeys, &Ar](auto&& Dummy)
-		{
-			using AttributeType = std::decay_t<decltype(Dummy)>;
-			TArray<AttributeType> Values;
-			if constexpr (std::is_trivially_copyable_v<AttributeType>)
+			TUniquePtr<const IPCGAttributeAccessor> InputAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(Attribute, this);
+			if (!InputAccessor.IsValid())
 			{
+				continue;
+			}
+
+			auto Callback = [&InputAccessor, &InputKeys, &Ar]<typename T>(T)
+			{
+				// Pull non-trivial types as pointers.
+				constexpr bool bUsePointers = !std::is_trivially_copyable_v<T>;
+				using AttributeType = std::conditional_t<bUsePointers, const T*, T>;
+				TArray<AttributeType> Values;
 				Values.SetNumUninitialized(InputKeys->GetNum());
-			}
-			else
+
+				InputAccessor->GetRange<AttributeType>(Values, 0, *InputKeys);
+
+				for (const AttributeType& Value : Values)
+				{
+					// Add value to Crc
+					if constexpr (bUsePointers)
+					{
+						PCG::Private::Serialize<const T&>(Ar, *Value);
+					}
+					else
+					{
+						PCG::Private::Serialize<const T&>(Ar, Value);
+					}
+				}
+			};
+
+			PCGMetadataAttribute::CallbackWithRightType(InputAccessor->GetUnderlyingType(), Callback);
+		}
+		else
+		{
+			// Pull the keys if they are not yet pulled
+			if (EntryKeys.IsEmpty())
 			{
-				Values.SetNum(InputKeys->GetNum());
+				EntryKeysPtr.SetNumUninitialized(InputKeys->GetNum());
+				if (!InputKeys->GetKeys<PCGMetadataEntryKey>(0, EntryKeysPtr))
+				{
+					continue;
+				}
+	
+				EntryKeys.Reserve(EntryKeysPtr.Num());
+				Algo::Transform(EntryKeysPtr, EntryKeys, [](const PCGMetadataEntryKey* EntryKey) { return EntryKey ? *EntryKey : PCGInvalidEntryKey; });
 			}
 
-			InputAccessor->GetRange<AttributeType>(Values, 0, *InputKeys);
-
-			for (AttributeType& Value : Values)
-			{
-				// Add value to Crc
-				PCG::Private::Serialize(Ar, Value);
-			}
-		};
-
-		PCGMetadataAttribute::CallbackWithRightType(InputAccessor->GetUnderlyingType(), Callback);
+			Attribute->SerializeValuesForEntryKeys(EntryKeys, Ar);
+		}
 	}
 }
 

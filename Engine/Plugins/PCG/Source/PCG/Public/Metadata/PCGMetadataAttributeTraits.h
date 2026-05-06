@@ -472,13 +472,6 @@ namespace PCG
 		}
 
 		template <typename T>
-		void Serialize(FArchive& Ar, const T& A)
-		{
-			ensure(!Ar.IsLoading());
-			Serialize(Ar, const_cast<T&>(A));
-		}
-
-		template <typename T>
 		void Serialize(FArchive& Ar, T& A)
 		{
 			Ar << A;
@@ -489,6 +482,13 @@ namespace PCG
 		inline void Serialize<FSoftObjectPath>(FArchive& Ar, FSoftObjectPath& A)
 		{
 			A.Serialize(Ar);
+		}
+		
+		template <typename T>
+		void Serialize(FArchive& Ar, const T& A)
+		{
+			ensure(!Ar.IsLoading());
+			Serialize(Ar, const_cast<T&>(A));
 		}
 
 		// Wrapper around a standard 2-dimensional CArray that is constexpr, to know if a type is broadcastable to another.
