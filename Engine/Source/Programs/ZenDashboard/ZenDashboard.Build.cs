@@ -6,6 +6,7 @@ public class ZenDashboard : ModuleRules
 {
 	public ZenDashboard(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
 		bTreatAsEngineModule = true;
 		PrivateDefinitions.Add("WITH_CURL=1");
 
