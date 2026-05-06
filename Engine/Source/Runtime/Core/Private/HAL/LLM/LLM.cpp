@@ -2084,7 +2084,7 @@ void FLLMGlobals::TickInnerNoLock()
 	// Update how much overhead LLM is using. Note we used to also added sizeof(FLowLevelMemTracker), but this
 	// isn't allocated and is in the data segment. So adding it throws the numbers off.
 	MemoryUsageCurrentOverhead = Allocator.GetTotal();
-	PlatformTracker.SetTagAmountInUpdate(FindOrAddTagData(ELLMTag::PlatformOverhead), MemoryUsageCurrentOverhead, !FPlatformMemory::TracksLLMAllocations());
+	PlatformTracker.SetTagAmountInUpdate(FindOrAddTagData(ELLMTag::PlatformOverhead), MemoryUsageCurrentOverhead, true);
 
 	// Calculate FMalloc unused stat and set it in the Default tracker.
 	const int64 FMallocAmount = DefaultTracker.GetAllocTypeAmount(ELLMAllocType::FMalloc);
@@ -2115,7 +2115,7 @@ void FLLMGlobals::TickInnerNoLock()
 
 	// remove the MemoryUsageCurrentOverhead from the "Total" for the default LLM as it's not something anyone needs
 	// to investigate when finding what to reduce the platform LLM will have the info
-	const int64 DefaultProcessMemory = PlatformProcessMemory - (!FPlatformMemory::TracksLLMAllocations() ? MemoryUsageCurrentOverhead : 0);
+	const int64 DefaultProcessMemory = PlatformProcessMemory - MemoryUsageCurrentOverhead;
 	const int64 ImmediatelyFreeableCachedMemory = UE::Private::GMalloc ? UE::Private::GMalloc->GetImmediatelyFreeableCachedMemorySize() : 0;
 	// we need to subtract diff between total cached free mem and immediately freeable cached memory as it is not accounted anywhere in the LLM and would artificially inflate Untracked.
 	// while any new allocations from that cached, but not immediately freeable memory would be properly accounted by the LLM

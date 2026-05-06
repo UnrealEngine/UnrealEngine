@@ -897,6 +897,7 @@ public:
 	 * Returns false if LLM uses the regular memory shared with the engine and allocations are not tracked.
 	 * @see GetLLMAllocFunctions
 	 */
+	UE_DEPRECATED(5.8, "This workaround is now obsolete")
 	static bool TracksLLMAllocations() { return false; }
 
 	/**
