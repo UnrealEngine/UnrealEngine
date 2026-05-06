@@ -338,6 +338,7 @@ namespace UE::Audio::Insights
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
+				.MinWidth(105.0f)
 				[
 					ComboBox.ToSharedRef()
 				]
