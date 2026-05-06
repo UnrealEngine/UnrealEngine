@@ -1186,7 +1186,7 @@ void FChannelTextureRenderer::CreateSectionUVLayout(FMeshData& InOutSectionMesh,
 
 	switch (GenerationOptions.UVLayoutMethod)
 	{
-	case EChannelCollectionUVLayoutMethod::Fastest:
+	case EChannelCollectionUVLayoutMethod::FastBoxProject:
 		MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsFromBoxProjection(InOutSectionMesh, IslandTriangles);
 		MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(DomainMapping, InOutSectionMesh, IslandTriangles);
 		break;

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "MeshPartitionMeshData.h"
+#include "MeshPartitionUVLayoutMethod.h"
 #include "Tasks/Task.h"
 
 #define UE_API MESHPARTITIONEDITOR_API
@@ -22,16 +23,6 @@ class UMeshPartitionEditorComponent;
 class UModifierComponent;
 struct FChannelMap;
 struct FModifierGroup;
-
-enum class EChannelCollectionUVLayoutMethod : int32
-{
-	// A fast heuristic projection. May have artifacts.
-	Fastest = 1,
-	// A reference implementation box projection method.
-	ReferenceBoxProject,
-	// Volume-encoded UVs produced by the VEUV plugin.
-	VolumeEncoded
-};
 
 // Quality tier requested for the UV unwrap. Currently only used by the VolumeEncoded method
 enum class EChannelUVUnwrapQuality : uint8
