@@ -59,6 +59,9 @@ namespace uba
 	int SocketSetSendBuf(Socket s, int size);
 	int SocketSetPriority(Socket s);
 	int SocketPoll(Socket s, int events, int timeoutMs, int* outRevents);
+	int SocketPoll2(Socket s, int events, int timeoutMs, Socket wakeupSocket, int* outRevents);
+	Socket SocketCreateWakeupSocket();
+	int SocketWakeup(Socket wakeupSocket);
 	Socket SocketAccept(Socket s, sockaddr* outAddr, int addrLen);
 	int SocketRecv(Socket s, void* data, int len);
 	int SocketRecv2(Socket s, RecvBuf* bufs, int bufCount);

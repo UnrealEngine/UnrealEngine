@@ -39,6 +39,9 @@ namespace uba
 		SOCKET_FUNCTION(GetCongestionAlgorithm) \
 		SOCKET_FUNCTION(GetRecvBuf) \
 		SOCKET_FUNCTION(GetSendBuf) \
+		SOCKET_FUNCTION(Poll2) \
+		SOCKET_FUNCTION(CreateWakeupSocket) \
+		SOCKET_FUNCTION(Wakeup) \
 
 	#define SOCKET_FUNCTION(func) decltype(impl::Socket##func)* g_socket##func##Func = impl::Socket##func;
 	SOCKET_FUNCTIONS
@@ -60,6 +63,9 @@ namespace uba
 	int SocketSetRecvBuf(Socket s, int size) { return g_socketSetRecvBufFunc(s, size); }
 	int SocketSetSendBuf(Socket s, int size) { return g_socketSetSendBufFunc(s, size); }
 	int SocketPoll(Socket s, int events, int timeoutMs, int* outRevents) { return g_socketPollFunc(s, events, timeoutMs, outRevents); }
+	int SocketPoll2(Socket s, int events, int timeoutMs, Socket wakeupSocket, int* outRevents) { return g_socketPoll2Func(s, events, timeoutMs, wakeupSocket, outRevents); }
+	Socket SocketCreateWakeupSocket() { return g_socketCreateWakeupSocketFunc(); }
+	int SocketWakeup(Socket wakeupSocket) { return g_socketWakeupFunc(wakeupSocket); }
 	Socket SocketAccept(Socket s, sockaddr* outAddr, int addrLen) { return g_socketAcceptFunc(s, outAddr, addrLen); }
 	int SocketRecv(Socket s, void* data, int len) { return g_socketRecvFunc(s, data, len); }
 	int SocketRecv2(Socket s, RecvBuf* bufs, int bufCount) { return g_socketRecv2Func(s, bufs, bufCount); }

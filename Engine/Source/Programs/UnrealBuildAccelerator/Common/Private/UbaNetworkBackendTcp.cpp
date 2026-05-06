@@ -60,14 +60,6 @@ namespace uba
 #define UBA_USE_OVERLAPPED_SEND_WITH_LOCK 0
 #define UBA_USE_IOCP PLATFORM_WINDOWS
 
-// When 1, replace shutdown(SHUT_RDWR) with thread-cancel-based wake-up so
-// no FIN ever leaves the box. Combined with SetNoLinger {1,0} on accept/connect,
-// close() emits RST and the 4-tuple disappears immediately on both sides → no
-// TIME_WAIT, no bind contention. Disabled on Wine — CancelSynchronousIo can't
-// reach Linux fds owned by UbaWine.dll.so, and pthread_kill from a Windows
-// binary running under Wine is not portable.
-#define UBA_FAST_SOCKET_EXIT PLATFORM_LINUX
-
 namespace uba
 {
 	constexpr u32 MaxHeaderSize = 33;
@@ -76,7 +68,9 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	bool ShutdownSocket(Logger& logger, Socket s, Thread* recvThread, ThreadedSendContext* sendCtx, const tchar* hint);
+	#define UBA_SEND_WAKEUP(conn) ((conn).threadedSendContext ? (conn).threadedSendContext->sendWakeupSocket : InvalidSocket)
+
+	bool ShutdownSocket(Logger& logger, Socket s, Socket recvWakeupSocket, Socket sendWakeupSocket, const tchar* hint);
 	bool CloseSocket(Logger& logger, Socket s, const tchar* hint);
 	bool SetKeepAlive(Logger& logger, Socket socket);
 	bool SetBlocking(Logger& logger, Socket socket, bool blocking);
@@ -118,17 +112,22 @@ namespace uba
 		EventSlim blockQueueEvent;
 		Futex blockQueueLock;
 		Thread thread;
+		Socket sendWakeupSocket = InvalidSocket;
+		~ThreadedSendContext() { if (sendWakeupSocket != InvalidSocket) SocketClose(sendWakeupSocket); }
 	};
 
 	struct NetworkBackendTcp::Connection
 	{
-		Connection(Logger& l, Socket s) : logger(l), socket(s), ready(EventResetType_Manual) { CreateGuid(uid); }
+		Connection(Logger& l, Socket s) : logger(l), socket(s), ready(EventResetType_Manual)
+		{
+			CreateGuid(uid);
+			recvWakeupSocket = SocketCreateWakeupSocket();
+		}
 		~Connection()
 		{
 			delete threadedSendContext;
-			#if PLATFORM_WINDOWS
-			if (wsaEvent != WSA_INVALID_EVENT) WSACloseEvent(wsaEvent);
-			#endif
+			if (recvWakeupSocket != InvalidSocket)
+				SocketClose(recvWakeupSocket);
 		}
 
 		Logger& logger;
@@ -184,26 +183,7 @@ namespace uba
 		Connection(const Connection&) = delete;
 		void operator=(const Connection&) = delete;
 
-		#if PLATFORM_WINDOWS
-		WSAEVENT wsaEvent = WSA_INVALID_EVENT;
-		#endif
-
-		void CreateWSAEvent(Socket s)
-		{
-			#if PLATFORM_WINDOWS
-			if (IsRunningWine())
-				return;
-			WSAEVENT ev = WSACreateEvent();
-			if (ev == WSA_INVALID_EVENT)
-				return;
-			if (WSAEventSelect(ToPlatformSocket(s), ev, FD_WRITE | FD_CLOSE) == SOCKET_ERROR)
-			{
-				WSACloseEvent(wsaEvent);
-				return;
-			}
-			wsaEvent = ev;
-			#endif
-		}
+		Socket recvWakeupSocket = InvalidSocket;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -255,17 +235,6 @@ namespace uba
 #elif PLATFORM_LINUX
 		struct sigaction sa = { { SIG_IGN } };
 		sigaction(SIGPIPE, &sa, NULL); // Needed for broken pipe that can happen if helpers crash
-
-		#if UBA_FAST_SOCKET_EXIT
-		// SIGUSR2 wakes a thread out of a blocking recv()/send() with EINTR.
-		// Real (non-SIG_IGN) handler with no SA_RESTART so the syscall actually
-		// returns instead of auto-restarting. SIGUSR1 is taken by TraverseAllThreads.
-		struct sigaction sau2;
-		memset(&sau2, 0, sizeof(sau2));
-		sau2.sa_handler = [](int) {};
-		sau2.sa_flags = 0;
-		sigaction(SIGUSR2, &sau2, NULL);
-		#endif
 #endif
 		return true;
 	}
@@ -338,7 +307,7 @@ namespace uba
 			auto context = conn.threadedSendContext;
 			if (context)
 				context->blockQueueEvent.Set();
-			ShutdownSocket(conn.logger, s, &conn.recvThread, conn.threadedSendContext, TC("Dtor"));
+			ShutdownSocket(conn.logger, s, conn.recvWakeupSocket, UBA_SEND_WAKEUP(conn), TC("Dtor"));
 			lock2.Leave();
 			conn.recvThread.Wait();
 			if (context)
@@ -371,7 +340,7 @@ namespace uba
 		if (conn.shutdownCalled)
 			return;
 		conn.shutdownCalled = true;
-		ShutdownSocket(conn.logger, conn.socket, &conn.recvThread, conn.threadedSendContext, TC("Shutdown"));
+		ShutdownSocket(conn.logger, conn.socket, conn.recvWakeupSocket, UBA_SEND_WAKEUP(conn), TC("Shutdown"));
 	}
 
 	bool NetworkBackendTcp::Send(Logger& logger, void* connection, const void* data, u32 dataSize, SendContext& sendContext, const tchar* sendHint)
@@ -447,6 +416,7 @@ namespace uba
 			return;
 		auto context = new ThreadedSendContext();
 		context->blockQueueEvent.Create(EventResetType_Manual);
+		context->sendWakeupSocket = SocketCreateWakeupSocket();
 		context->thread.Start([this, connPtr = &conn] { ThreadSend(*connPtr); return 0; }, TC("UbaTcpSnd"));
 		conn.threadedSendContext = context;
 	}
@@ -685,7 +655,6 @@ namespace uba
 			SCOPED_FUTEX(m_connectionsLock, lock);
 			auto it = m_connections.emplace(m_connections.end(), logger, clientSocket);
 			auto& conn = *it;
-			conn.CreateWSAEvent(clientSocket);
 			#if UBA_USE_IOCP
 			if (m_iocpHandle)
 				CreateIoCompletionPort((HANDLE)ToPlatformSocket(clientSocket), m_iocpHandle, (ULONG_PTR)&conn, 0);
@@ -698,7 +667,7 @@ namespace uba
 			if (!entry.connectedFunc(&conn, remoteSockAddr))
 			{
 				conn.shutdownCalled = true;
-				ShutdownSocket(logger, clientSocket, &conn.recvThread, conn.threadedSendContext, TC("ThreadListen"));
+				ShutdownSocket(logger, clientSocket, conn.recvWakeupSocket, UBA_SEND_WAKEUP(conn), TC("ThreadListen"));
 				conn.ready.Set();
 				conn.recvThread.Wait();
 				SCOPED_FUTEX(m_connectionsLock, lock2);
@@ -796,7 +765,7 @@ namespace uba
 		if (!connection.shutdownCalled)
 		{
 			connection.shutdownCalled = true;
-			ShutdownSocket(logger, s, &connection.recvThread, connection.threadedSendContext, TC("ThreadRecv"));
+			ShutdownSocket(logger, s, connection.recvWakeupSocket, UBA_SEND_WAKEUP(connection), TC("ThreadRecv"));
 		}
 		CloseSocket(logger, s, TC("ThreadRecv"));
 	}
@@ -920,7 +889,6 @@ namespace uba
 		SCOPED_FUTEX(m_connectionsLock, lock);
 		auto it = m_connections.emplace(m_connections.end(), logger, socketFd);
 		auto& conn = *it;
-		conn.CreateWSAEvent(socketFd);
 		#if UBA_USE_IOCP
 		if (m_iocpHandle)
 			CreateIoCompletionPort((HANDLE)ToPlatformSocket(socketFd), m_iocpHandle, (ULONG_PTR)&conn, 0);
@@ -933,7 +901,7 @@ namespace uba
 		if (!connectedFunc(&conn, remoteSocketAddr, timedOut))
 		{
 			conn.shutdownCalled = true;
-			ShutdownSocket(logger, conn.socket, &conn.recvThread, conn.threadedSendContext, TC("Connect"));
+			ShutdownSocket(logger, conn.socket, conn.recvWakeupSocket, UBA_SEND_WAKEUP(conn), TC("Connect"));
 			conn.ready.Set();
 			conn.recvThread.Wait();
 			UBA_ASSERT(!conn.threadedSendContext);
@@ -1104,7 +1072,7 @@ namespace uba
 		if (connection.shutdownCalled)
 			return;
 		connection.shutdownCalled = true;
-		ShutdownSocket(logger, s, &connection.recvThread, connection.threadedSendContext, TC("ThreadSend"));
+		ShutdownSocket(logger, s, connection.recvWakeupSocket, UBA_SEND_WAKEUP(connection), TC("ThreadSend"));
 	}
 
 	bool NetworkBackendTcp::HandleSendError(Connection& connection, Logger& logger, const tchar* hint)
@@ -1116,14 +1084,7 @@ namespace uba
 		bool retry = false;
 		bool shouldPoll = SocketShouldPoll(&retry);
 		if (retry)
-		{
-			#if UBA_FAST_SOCKET_EXIT
-			// EINTR may be from WakeBlockedSocketThread; bail if shutdown was requested.
-			if (connection.socket == InvalidSocket || connection.shutdownCalled)
-				return false;
-			#endif
 			return true;
-		}
 
 		if (!shouldPoll)
 		{
@@ -1135,80 +1096,43 @@ namespace uba
 
 		u32 timeoutMs = 10 * 1000;
 
-#if PLATFORM_WINDOWS
-		if (connection.wsaEvent != WSA_INVALID_EVENT)
+		u32 timeoutCounter = 0;
+		while (true)
 		{
-			u32 timeoutCounter = 0;
-			while (true)
+			int revents = 0;
+			int res = SocketPoll2(socket, PollOUT, timeoutMs, UBA_SEND_WAKEUP(connection), &revents);
+			if (res > 0 && revents == 0) // wakeup fired (no events on real socket) — re-check shutdown and loop back
 			{
-				DWORD wr = WSAWaitForMultipleEvents(1, &connection.wsaEvent, FALSE, timeoutMs, FALSE);
-				if (wr == WSA_WAIT_TIMEOUT)
-				{
-					if (connection.shutdownCalled)
-						return false;
-					++timeoutCounter;
-					if (timeoutCounter == 4)
-						logger.Info(TC("SendSocket - WSAWaitForMultipleEvents returned timeout after 40 seconds for socket %llu (%s)"), socket.internal, hint);
-					if (timeoutCounter < 6*10) // Loop for 10 minutes
-						continue;
-					logger.Info(TC("SendSocket - WSAWaitForMultipleEvents returned timeout after 10 minutes for socket %llu (%s)"), socket.internal, hint);
-					return false;
-				}
-				if (wr == WSA_WAIT_FAILED)
-				{
-					#if UBA_LOG_SOCKET_ERRORS
-					logger.Info(TC("SendSocket - WSAWaitForMultipleEvents returned an error for socket %llu: %s (%s)"), socket.internal, LastErrorToText(WSAGetLastError()).data, hint);
-					#endif
-				}
-				WSANETWORKEVENTS ne{};
-				if (WSAEnumNetworkEvents(ToPlatformSocket(socket), connection.wsaEvent, &ne) == SOCKET_ERROR)
-				{
-					#if UBA_LOG_SOCKET_ERRORS
-					logger.Info(TC("SendSocket - WSAEnumNetworkEvents returned an error for socket %llu: %s (%s)"), socket.internal, LastErrorToText(WSAGetLastError()).data, hint);
-					#endif
-					return false;
-				}
-				if (ne.lNetworkEvents & FD_CLOSE)
-					return false;
-				break;
+				if (connection.shutdownCalled) return false;
+				continue;
 			}
-		}
-		else
-#endif
-		{
-			u32 timeoutCounter = 0;
-			while (true)
+			if (!res)
 			{
-				int revents = 0;
-				int res = SocketPoll(socket, PollOUT, timeoutMs, &revents);
-				if (!res)
-				{
-					if (connection.shutdownCalled)
-						return false;
-					++timeoutCounter;
-					if (timeoutCounter == 4)
-						logger.Info(TC("SendSocket - WSAPoll returned timeout after 40 seconds for socket %llu (%s)"), socket.internal, hint);
-					if (timeoutCounter < 6*10) // Loop for 10 minutes
-						continue;
-					logger.Info(TC("SendSocket - WSAPoll returned timeout after 10 minutes for socket %llu (%s)"), socket.internal, hint);
+				if (connection.shutdownCalled)
 					return false;
-				}
-				if (res < 0)
-				{
-					#if UBA_LOG_SOCKET_ERRORS
-					logger.Info(TC("SendSocket - WSAPoll returned an error for socket %llu: %s (%s)"), socket.internal, LastErrorToText(WSAGetLastError()).data, hint);
-					#endif
-					return false;
-				}
-				if (revents & (PollERR | PollHUP | PollNVAL))
-				{
-					#if UBA_LOG_SOCKET_ERRORS
-					logger.Info(TC("SendSocket - WSAPoll revents contained error flags for socket %llu: %s (%s)"), socket.internal, LastErrorToText(WSAGetLastError()).data, hint);
-					#endif
-					return false;
-				}
-				break;
+				++timeoutCounter;
+				if (timeoutCounter == 4)
+					logger.Info(TC("SendSocket - WSAPoll returned timeout after 40 seconds for socket %llu (%s)"), socket.internal, hint);
+				if (timeoutCounter < 6*10) // Loop for 10 minutes
+					continue;
+				logger.Info(TC("SendSocket - WSAPoll returned timeout after 10 minutes for socket %llu (%s)"), socket.internal, hint);
+				return false;
 			}
+			if (res < 0)
+			{
+				#if UBA_LOG_SOCKET_ERRORS
+				logger.Info(TC("SendSocket - WSAPoll returned an error for socket %llu: %s (%s)"), socket.internal, LastErrorToText(WSAGetLastError()).data, hint);
+				#endif
+				return false;
+			}
+			if (revents & (PollERR | PollHUP | PollNVAL))
+			{
+				#if UBA_LOG_SOCKET_ERRORS
+				logger.Info(TC("SendSocket - WSAPoll revents contained error flags for socket %llu: %s (%s)"), socket.internal, LastErrorToText(WSAGetLastError()).data, hint);
+				#endif
+				return false;
+			}
+			break;
 		}
 		return true;
 	}
@@ -1441,14 +1365,7 @@ namespace uba
 			bool retry = false;
 			bool shouldPoll = SocketShouldPoll(&retry);
 			if (retry)
-			{
-				#if UBA_FAST_SOCKET_EXIT
-				// EINTR may be from WakeBlockedSocketThread; bail if shutdown was requested.
-				if (connection.socket == InvalidSocket || connection.shutdownCalled)
-					return false;
-				#endif
 				continue;
-			}
 
 			if (shouldPoll)
 			{
@@ -1468,7 +1385,13 @@ namespace uba
 				while (true)
 				{
 					int revents = 0;
-					int res = SocketPoll(socket, PollIN, timeoutSliceMs, &revents);
+					int res = SocketPoll2(socket, PollIN, timeoutSliceMs, connection.recvWakeupSocket, &revents);
+					if (res > 0 && revents == 0) // wakeup fired (no events on real socket) — re-check shutdown and loop back
+					{
+						if (connection.shutdownCalled)
+							return false;
+						continue;
+					}
 					if (!res)
 					{
 						if (connection.shutdownCalled)
@@ -1576,7 +1499,7 @@ namespace uba
 
 						if (s != InvalidSocket)
 						{
-							ShutdownSocket(logger, s, &connection.recvThread, connection.threadedSendContext, TC("ThreadRecv"));
+							ShutdownSocket(logger, s, connection.recvWakeupSocket, UBA_SEND_WAKEUP(connection), TC("ThreadRecv"));
 							CloseSocket(logger, s, TC("ThreadRecv"));
 						}
 						return 0;
@@ -2093,31 +2016,17 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#if UBA_FAST_SOCKET_EXIT
-	static void WakeBlockedSocketThread(Thread& t)
+	bool ShutdownSocket(Logger& logger, Socket s, Socket recvWakeupSocket, Socket sendWakeupSocket, const tchar* hint)
 	{
-		if (void* h = t.GetNativeHandle())
-			pthread_kill(*(pthread_t*)&h, SIGUSR2);
-	}
-#endif
-
-	bool ShutdownSocket(Logger& logger, Socket s, Thread* recvThread, ThreadedSendContext* sendCtx, const tchar* hint)
-	{
-#if UBA_FAST_SOCKET_EXIT
-		if (recvThread && !recvThread->IsInside())
-		{
-			WakeBlockedSocketThread(*recvThread);
-			if (sendCtx && !sendCtx->thread.IsInside())
-				WakeBlockedSocketThread(sendCtx->thread);
-			return true;
-		}
-#else
-		(void)recvThread; (void)sendCtx;
-		if (SocketShutdown(s) == 0)
-			return true;
-		logger.Info(TC("Failed to shutdown socket %llu in %s (%s)"), s.internal, hint, LastErrorToText(WSAGetLastError()).data);
-		return false;
-#endif
+		// Wake recv/send threads via their wakeup sockets. SocketWakeup on InvalidSocket is a no-op
+		// from the kernel's POV (send returns -1, harmless). No FIN goes on the wire — the actual
+		// connection teardown happens later in CloseSocket() with SO_LINGER {1,0} → RST.
+		(void)logger; (void)s; (void)hint;
+		if (recvWakeupSocket != InvalidSocket)
+			SocketWakeup(recvWakeupSocket);
+		if (sendWakeupSocket != InvalidSocket)
+			SocketWakeup(sendWakeupSocket);
+		return true;
 	}
 
 	bool CloseSocket(Logger& logger, Socket s, const tchar* hint)

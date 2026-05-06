@@ -169,6 +169,18 @@ extern "C" int WINAPI SocketGetSendBuf(uba::Socket s, int& outSize)
 {
 	return uba::SocketGetSendBuf(s, outSize);
 }
+extern "C" int WINAPI SocketPoll2(uba::Socket s, int events, int timeoutMs, uba::Socket wakeupSocket, int* outRevents)
+{
+	return uba::SocketPoll2(s, events, timeoutMs, wakeupSocket, outRevents);
+}
+extern "C" uba::Socket WINAPI SocketCreateWakeupSocket()
+{
+	return uba::SocketCreateWakeupSocket();
+}
+extern "C" int WINAPI SocketWakeup(uba::Socket wakeupSocket)
+{
+	return uba::SocketWakeup(wakeupSocket);
+}
 
 using FileMappingHandle = uba::FileMappingHandle;
 using tchar = uba::tchar;

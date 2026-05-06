@@ -30,6 +30,9 @@ EXPORTS
 	SocketGetCongestionAlgorithm
 	SocketGetRecvBuf
 	SocketGetSendBuf
+	SocketPoll2
+	SocketCreateWakeupSocket
+	SocketWakeup
 	FileMapping_Create
 	FileMapping_CreateFromFile
 	FileMapping_Map
