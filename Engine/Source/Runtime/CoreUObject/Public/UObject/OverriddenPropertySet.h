@@ -291,6 +291,12 @@ struct FOverriddenPropertyPath
 		return Path.IsEmpty();
 	}
 
+	void Empty(int32 Slack)
+	{
+		Path.Empty(Slack);
+		CachedHash = 0;
+	}
+
 	COREUOBJECT_API FString ToString() const;
 
 private:
