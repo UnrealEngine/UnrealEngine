@@ -1480,6 +1480,11 @@ public:
 	NAVIGATIONSYSTEM_API virtual void Configure(const UNavigationSystemConfig& Config) override;
 	NAVIGATIONSYSTEM_API virtual void AppendConfig(const UNavigationSystemConfig& NewConfig) override;	
 
+	/** Retrieve the UNavigationSystemV1 CDO (could be a child class) used as project settings. CDO's class is declared in DefaultEngine.ini. See NavigationSystemClassName. 
+	 *	Will default to GetDefault<UNavigationSystemV1>() if GEngine is null, NavigationSystemClassName does not resolve to a class or the resolved class is not a child of UNavigationSystemV1.
+	 */
+	static NAVIGATIONSYSTEM_API const UNavigationSystemV1* GetProjectSettingsNavigationSystemCDO();
+
 	/** Use with <UPROPERTY(meta=(GetOptions=NavigationSystem.NavigationSystemV1.GetSupportedAgentNames)) FName MyProp;> to get a dropdown of the project's supported agents.*/
 	UFUNCTION()
 	static NAVIGATIONSYSTEM_API TArray<FName> GetSupportedAgentNames();
