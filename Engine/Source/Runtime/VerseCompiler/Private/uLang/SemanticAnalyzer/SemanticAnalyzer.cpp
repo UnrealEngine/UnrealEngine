@@ -14530,7 +14530,15 @@ private:
             AllowedEffects |= EEffect::suspends;
         }
 
-        RequireEffects(*Invocation, FunctionType->GetEffects(), AllowedEffects, "invocation calls a function that");
+        {
+            CUTF8String InvocationDesc("invocation calls a function that");
+            if (const CExprIdentifierFunction* CalleeFunctionExpr = AsNullable<CExprIdentifierFunction>(Invocation->GetCallee()))
+            {
+                InvocationDesc = CUTF8String("invocation calls a function (`%s`) that",
+                    GetQualifiedNameString(CalleeFunctionExpr->_Function).AsCString());
+            }
+            RequireEffects(*Invocation, FunctionType->GetEffects(), AllowedEffects, InvocationDesc.AsCString());
+        }
 
         // Type check the invocation's argument subexpressions.
 
