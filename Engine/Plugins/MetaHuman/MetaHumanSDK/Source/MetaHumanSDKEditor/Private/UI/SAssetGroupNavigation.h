@@ -132,6 +132,25 @@ private:
 	/** Badge is visible in multi-select mode when this section has checked items. */
 	EVisibility GetSelectionBadgeVisibility() const;
 
+	/** True when this section supports the configured-folder filter (currently SkeletalClothing only). */
+	bool IsFolderFilterApplicable() const;
+
+	/** True when the configured Skeletal Clothing folder is non-empty — drives the filter button's enabled state. */
+	bool IsFolderFilterPathConfigured() const;
+
+	/** Folder filter button is visible only when IsFolderFilterApplicable() is true. */
+	EVisibility GetFolderFilterButtonVisibility() const;
+
+	ECheckBoxState GetFolderFilterButtonCheckedState() const;
+	void OnFolderFilterButtonCheckChanged(ECheckBoxState NewState);
+	FText GetFolderFilterButtonTooltip() const;
+
+	/** Repopulates DisplayedItems from SectionItem according to the current filter state. */
+	void RebuildDisplayedItems();
+
+	/** Called when SectionItem's underlying item list changes. */
+	void OnSectionItemsChanged();
+
 	TSharedPtr<FSectionItem> SectionItem;
 	TSharedPtr<SExpandableArea> ExpandableArea;
 	TSharedPtr<SListView<TSharedRef<FMetaHumanAssetDescription>>> ItemsList;
@@ -141,6 +160,16 @@ private:
 	TAttribute<bool> IsMultiSelectModeAttr;
 	/** Non-owning pointer — owned by SAssetGroupNavigation. */
 	TSet<FName>* CheckedItems = nullptr;
+
+	/**
+	 * Items currently presented to the SListView. Equal to SectionItem's items when no
+	 * filter is active; a folder-filtered subset otherwise. The SListView binds to this
+	 * array directly so filter toggles only require RebuildDisplayedItems + RebuildList.
+	 */
+	TArray<TSharedRef<FMetaHumanAssetDescription>> DisplayedItems;
+
+	/** Folder-filter toggle state. Transient — does not persist across window instances. */
+	bool bFolderFilterActive = false;
 };
 
 // Top-level navigation UI presenting a list of collapsible sections each with a tree underneath
