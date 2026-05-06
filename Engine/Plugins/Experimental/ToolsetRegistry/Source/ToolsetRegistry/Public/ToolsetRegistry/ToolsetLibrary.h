@@ -53,6 +53,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson);
 
+	/** C++-only overload that also reports which property names were successfully set. */
+	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson,
+		TArray<FName>& OutSetPropertyNames);
+
 	/*
 	 * Returns the list of subclasses that derive from a class.
 	 * Uses the Asset Registry to find native and BP subclasses.

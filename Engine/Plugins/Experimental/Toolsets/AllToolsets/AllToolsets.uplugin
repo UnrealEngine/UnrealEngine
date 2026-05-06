@@ -23,6 +23,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ConfigSettingsToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "ConversationToolset",
 			"Enabled": true
 		},

@@ -46,7 +46,7 @@ FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray
 	}
 	TSharedPtr<FJsonObject> PropertyData = MakeShared<FJsonObject>();
 	TArray<FString> InaccessibleProperties;
-	for (const auto& PropertyName : PropertyNames)
+	for (const FName& PropertyName : PropertyNames)
 	{
 		FProperty* Property = PropertyAccessUtil::FindPropertyByName(PropertyName, Object->GetClass());
 		if (!Property)
@@ -76,6 +76,13 @@ FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray
 }
 
 bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& PropertiesJson)
+{
+	TArray<FName> Ignored;
+	return SetObjectProperties(Object, PropertiesJson, Ignored);
+}
+
+bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& PropertiesJson,
+	TArray<FName>& OutSetPropertyNames)
 {
 	if (!Object)
 	{
@@ -118,6 +125,10 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		if (!bWriteSucceeded)
 		{
 			InaccessibleProperties.Add(*Key);
+		}
+		else
+		{
+			OutSetPropertyNames.Add(FName(*Key));
 		}
 	}
 	if (!InaccessibleProperties.IsEmpty())
