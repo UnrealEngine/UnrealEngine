@@ -7,8 +7,33 @@
 #include "MetaHumanCrowdEditorPipeline.generated.h"
 
 class USkeleton;
+class UMaterialInterface;
 class UMetaHumanCrowdAnimationConfig;
 class UDataflow;
+
+/**
+ * Per-slot face material override for the Crowd pipeline. When the slot name on the face
+ * skeletal mesh matches SlotName and Material is non-null, the build replaces that slot's
+ * material with a fresh UMaterialInstanceConstant parented to Material; scalar/vector/texture
+ * parameters from the existing slot MIC are copied across so per-character textures (e.g.
+ * synthesised face basecolor/normal/cavity) survive the swap.
+ *
+ * Slots without an entry, or whose entry has Material == nullptr, keep their source MetaHuman
+ * Character material untouched.
+ */
+USTRUCT()
+struct FMetaHumanCrowdFaceMaterialOverride
+{
+	GENERATED_BODY()
+
+	/** Slot name on the face skeletal mesh. */
+	UPROPERTY(EditAnywhere, Category = "Face")
+	FName SlotName;
+
+	/** Override parent material. None = leave the slot alone. */
+	UPROPERTY(EditAnywhere, Category = "Face")
+	TSoftObjectPtr<UMaterialInterface> Material;
+};
 
 UCLASS(EditInlineNew)
 class UMetaHumanCrowdEditorPipeline : public UMetaHumanCollectionEditorPipeline
@@ -103,6 +128,24 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Category = "Crowd")
 	TArray<FName> BodyForceKeepBones = { TEXT("neck_01"), TEXT("neck_02"), TEXT("head") };
+
+	/**
+	 * Per-slot overrides for face skeletal mesh materials.
+	 * 
+	 * Use this to swap in crowd-specific shading parents (e.g. baked-groom face material, lower
+	 * cost teeth/eye materials) while preserving per-character parameters from the source MICs.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Face")
+	TArray<FMetaHumanCrowdFaceMaterialOverride> FaceMaterialOverrides;
+
+	/**
+	 * Material applied to groom skeletal-mesh slots at face LODs >= the groom's GroomTextureMinLOD.
+	 * Renders nothing (transparent/masked) so the baked-groom texture on the face material can
+	 * take over without competing geometry. Required when any groom item has a BakedGroomTexture
+	 * set; if null, no LOD-based masking happens and cards keep rendering at high LODs.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Face")
+	TSoftObjectPtr<UMaterialInterface> InvisibleMaterial;
 
 
 private:

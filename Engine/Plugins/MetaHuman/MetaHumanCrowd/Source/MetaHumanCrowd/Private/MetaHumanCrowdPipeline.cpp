@@ -11,10 +11,11 @@
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCrowdLog.h"
-#include "MetaHumanWardrobeItem.h"
 
 #include "ChaosOutfitAsset/OutfitAsset.h"
+#include "Engine/SkeletalMesh.h"
 #include "GroomBindingAsset.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 namespace
 {
@@ -26,6 +27,39 @@ namespace
 			|| InSlotName == UE::MetaHuman::CharacterPipelineSlots::Eyelashes
 			|| InSlotName == UE::MetaHuman::CharacterPipelineSlots::Beard
 			|| InSlotName == UE::MetaHuman::CharacterPipelineSlots::Mustache;
+	}
+
+	/**
+	 * Walks InFaceMesh's material slots and, for each whose name is in InWrappedSlotNames, creates
+	 * a UMaterialInstanceDynamic parented to the slot's existing material. The MIDs are stashed in
+	 * OutFaceMaterialOverrides keyed by face slot name. Caller is responsible for plumbing the MIDs
+	 * onto the face mesh component (e.g. via the Mass material-override path).
+	 */
+	void CreateFaceMaterialOverrides(
+		const USkeletalMesh* InFaceMesh,
+		TConstArrayView<FName> InWrappedSlotNames,
+		UObject* InOuter,
+		TMap<FName, TObjectPtr<UMaterialInterface>>& OutFaceMaterialOverrides)
+	{
+		if (!InFaceMesh || InWrappedSlotNames.IsEmpty())
+		{
+			return;
+		}
+
+		const TArray<FSkeletalMaterial>& FaceMaterials = InFaceMesh->GetMaterials();
+		for (const FSkeletalMaterial& SlotEntry : FaceMaterials)
+		{
+			if (!SlotEntry.MaterialInterface || !InWrappedSlotNames.Contains(SlotEntry.MaterialSlotName))
+			{
+				continue;
+			}
+
+			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(SlotEntry.MaterialInterface, InOuter);
+			if (MID)
+			{
+				OutFaceMaterialOverrides.Add(SlotEntry.MaterialSlotName, MID);
+			}
+		}
 	}
 }
 
@@ -231,6 +265,17 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 				AssemblyOutput.InstancedFaceMesh = HeadBuildOutput->InstancedFaceMesh;
 				AssemblyOutput.InstancedFaceMeshTransformProvider = HeadBuildOutput->InstancedFaceMeshTransformProvider;
 				AssemblyOutput.BakedAnimRootProvider = HeadBuildOutput->BakedAnimRootProvider;
+
+				CreateFaceMaterialOverrides(
+					AssemblyOutput.ActorFaceMesh,
+					CollectionBuildOutput.FaceMaterialSlotsForRuntimeMID,
+					Params.OuterForGeneratedObjects,
+					AssemblyOutput.ActorFaceMaterialOverrides);
+				CreateFaceMaterialOverrides(
+					AssemblyOutput.InstancedFaceMesh,
+					CollectionBuildOutput.FaceMaterialSlotsForRuntimeMID,
+					Params.OuterForGeneratedObjects,
+					AssemblyOutput.InstancedFaceMaterialOverrides);
 			}
 		}
 	}
@@ -378,18 +423,26 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 				// build.
 				const TObjectPtr<USkeletalMesh>* ActorMeshPtr = CollectionGroomBuildOutput->ItemToActorGroomMeshMap.Find(HeadItemKey);
 				USkeletalMesh* ActorMesh = (ActorMeshPtr && *ActorMeshPtr) ? ActorMeshPtr->Get() : nullptr;
-				if (!ActorMesh)
-				{
-					// No renderable actor groom mesh for this head -- nothing to assemble against.
-					return;
-				}
 
 				FMetaHumanPaletteBuiltData ItemBuiltDataForAssemble;
 				FMetaHumanPipelineBuiltData& ReconstructedPipelineBuiltData = ItemBuiltDataForAssemble.ItemBuiltData.Edit().Add(GroomItemPath);
 				ReconstructedPipelineBuiltData.SlotName = BuildOutputForSlot->SlotName;
 				FMetaHumanCrowdGroomBuildOutput& ReconstructedOutput = ReconstructedPipelineBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdGroomBuildOutput>();
-				FMetaHumanCrowdMeshGeometryBundle& ReconstructedActorBundle = ReconstructedOutput.ItemToGroomGeometryMap.Add(HeadItemKey);
-				ReconstructedActorBundle.Materials = ActorMesh->GetMaterials();
+				ReconstructedOutput.PipelineSlotName = CollectionGroomBuildOutput->PipelineSlotName;
+
+				// Surface the baked-texture entry for strands-only grooms so AssembleItem can detect
+				// the strands-only case (no geometry bundle for this head, but a baked entry exists)
+				// and emit a synthetic PostAssemblyParameters bag from RuntimeMaterialParameters.
+				if (const FMetaHumanCrowdGroomBakedTextureEntry* BakedEntry = CollectionGroomBuildOutput->ItemToBakedGroomTexture.Find(HeadItemKey))
+				{
+					ReconstructedOutput.ItemToBakedGroomTexture.Add(HeadItemKey, *BakedEntry);
+				}
+
+				if (ActorMesh)
+				{
+					FMetaHumanCrowdMeshGeometryBundle& ReconstructedActorBundle = ReconstructedOutput.ItemToGroomGeometryMap.Add(HeadItemKey);
+					ReconstructedActorBundle.Materials = ActorMesh->GetMaterials();
+				}
 
 				// Also populate the instanced variant so AssembleItem can build instanced MIDs from the ISKM's MICs
 				const TObjectPtr<USkeletalMesh>* InstancedMeshPtr = CollectionGroomBuildOutput->ItemToInstancedGroomMeshMap.Find(HeadItemKey);
@@ -466,9 +519,292 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 		{
 			AssembleGroomSlot(GroomItemKey);
 		}
+
+		// Apply face-side parameter values to the per-instance face MIDs. For each binding emitted at
+		// build time:
+		//  - If the groom item is currently equipped, write the AttributeMap texture (from the groom's
+		//    BakedGroomTexture) and let the existing SetInstanceParameters route fill in color values
+		//    from the user-edited assembly parameter bag at SetPostAssemblyParameters time.
+		//  - If the groom is not equipped, clear {PipelineSlotSlot}AttributeMap on each face MID so an
+		//    earlier equip's texture doesn't leak through.
+		{
+			const FMetaHumanPaletteItemPath HeadItemPath(HeadItemKey);
+			const FMetaHumanPipelineBuiltData* HeadBuiltData = BuildOutput.PaletteBuiltData.ItemBuiltData.View().Find(HeadItemPath);
+			const FMetaHumanCrowdCollectionHeadBuildOutput* HeadBuildOutput = HeadBuiltData
+				? HeadBuiltData->BuildOutput.GetPtr<FMetaHumanCrowdCollectionHeadBuildOutput>()
+				: nullptr;
+
+			if (HeadBuildOutput)
+			{
+				ApplyGroomFaceParameterBindings(Params, HeadItemKey, CollectionBuildOutput, *HeadBuildOutput, AssemblyOutput);
+			}
+		}
 	}
 
 	OnComplete.ExecuteIfBound(MoveTemp(Result));
+}
+
+void UMetaHumanCrowdPipeline::ApplyGroomFaceParameterBindings(
+	const FAssembleCollectionParams& Params,
+	const FMetaHumanPaletteItemKey& HeadItemKey,
+	const FMetaHumanCrowdCollectionBuildOutput& CollectionBuildOutput,
+	const FMetaHumanCrowdCollectionHeadBuildOutput& HeadBuildOutput,
+	FMetaHumanCrowdAssemblyOutput& AssemblyOutput) const
+{
+	if (CollectionBuildOutput.GroomFaceParameterBindings.IsEmpty())
+	{
+		return;
+	}
+	if (AssemblyOutput.ActorFaceMaterialOverrides.IsEmpty()
+		&& AssemblyOutput.InstancedFaceMaterialOverrides.IsEmpty())
+	{
+		// No face MIDs got created (no FaceMaterialOverrides authored on the editor pipeline).
+		return;
+	}
+
+	// Resolve which grooms are currently equipped (have a slot selection in this assembly).
+	// Item key matches against the leaf key of the binding's GroomItemPath.
+	auto IsGroomEquipped = [&Params](const FMetaHumanPaletteItemPath& InGroomItemPath)
+	{
+		if (InGroomItemPath.GetNumPathEntries() == 0)
+		{
+			return false;
+		}
+
+		const FMetaHumanPaletteItemKey GroomLeafKey = InGroomItemPath.GetPathEntry(0);
+
+		for (const FMetaHumanPipelineSlotSelectionData& SlotSelection : Params.SlotSelections)
+		{
+			if (SlotSelection.Selection.SelectedItem == GroomLeafKey)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	};
+
+	const FMetaHumanCollectionBuiltData& BuildOutput = Params.Collection->GetBuiltData();
+
+	// First pass: resolve the final state per PipelineSlot for this head. Multiple bindings can
+	// target the same pipeline slot (e.g. when the collection has duplicate palette items for the
+	// same groom asset, or sub-items). Equipped bindings win -- if any binding for a slot is
+	// equipped, we use its texture; otherwise the slot stays cleared. Without this, the iteration
+	// order of bindings determines whether the texture sticks: a non-equipped duplicate clears
+	// what an equipped one wrote earlier in the loop.
+	struct FResolvedSlotState
+	{
+		const FMetaHumanCrowdGroomFaceParameterBinding* EquippedBinding = nullptr;
+		TOptional<FMetaHumanCrowdGroomBakedTextureEntry> BakedEntry;
+	};
+
+	TMap<FName, FResolvedSlotState> ResolvedBySlot;
+
+	for (const FMetaHumanCrowdGroomFaceParameterBinding& Binding : CollectionBuildOutput.GroomFaceParameterBindings)
+	{
+		if (Binding.HeadItemKey != HeadItemKey)
+		{
+			continue;
+		}
+
+		FResolvedSlotState& State = ResolvedBySlot.FindOrAdd(Binding.PipelineSlotName);
+
+		if (State.EquippedBinding)
+		{
+			// Already resolved by an equipped binding, nothing to do.
+			continue;
+		}
+
+		if (IsGroomEquipped(Binding.GroomItemPath))
+		{
+			State.EquippedBinding = &Binding;
+
+			// Look up the (groom, head) baked-texture entry on the groom's collection-level
+			// build output. Copy by value so a subsequent TMap mutation can't invalidate us.
+			if (const FMetaHumanPipelineBuiltData* GroomBuiltData = BuildOutput.PaletteBuiltData.ItemBuiltData.View().Find(Binding.GroomItemPath))
+			{
+				if (const FMetaHumanCrowdCollectionGroomBuildOutput* GroomOutput = GroomBuiltData->BuildOutput.GetPtr<FMetaHumanCrowdCollectionGroomBuildOutput>())
+				{
+					if (const FMetaHumanCrowdGroomBakedTextureEntry* Entry = GroomOutput->ItemToBakedGroomTexture.Find(HeadItemKey))
+					{
+						State.BakedEntry = *Entry;
+					}
+				}
+			}
+		}
+	}
+
+	// Second pass: write to MIDs once per PipelineSlot.
+	for (const TPair<FName, FResolvedSlotState>& ResolvedPair : ResolvedBySlot)
+	{
+		const FName PipelineSlotName = ResolvedPair.Key;
+		const FResolvedSlotState& State = ResolvedPair.Value;
+		const FName AttributeMapParamName(*FString::Printf(TEXT("%sAttributeMap"), *PipelineSlotName.ToString()));
+
+		auto WriteToVariant = [&AttributeMapParamName, &State, &Params](
+			TMap<FName, TObjectPtr<UMaterialInterface>>& InOutFaceMIDs,
+			const TMap<FName, FMetaHumanCrowdFaceSlotLODs>& InSlotToSourceLODs)
+		{
+			if (InOutFaceMIDs.IsEmpty())
+			{
+				return;
+			}
+
+			TMap<FName, TObjectPtr<UMaterialInstanceDynamic>> MIDMap;
+			MIDMap.Reserve(InOutFaceMIDs.Num());
+
+			for (TPair<FName, TObjectPtr<UMaterialInterface>>& Pair : InOutFaceMIDs)
+			{
+				if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Pair.Value))
+				{
+					MIDMap.Add(Pair.Key, MID);
+				}
+			}
+
+			// Write {PipelineSlot}AttributeMap only on face MIDs whose slot serves a face LOD that
+			// satisfies the binding's AppliesAtFaceLODs (= source LODs >= MinBakedGroomLOD). Skipping
+			// non-matching slots prevents the AttributeMap from overlaying onto LODs where the cards
+			// mesh is the intended renderer. Null clears the override on slots that previously had it.
+			static const TArray<int32> EmptyLODs;
+			
+			const TArray<int32>& AppliesAtFaceLODs = State.BakedEntry.IsSet()
+				? State.BakedEntry.GetValue().AppliesAtFaceLODs
+				: EmptyLODs;
+			
+			UTexture* BakedGroomTexture = State.BakedEntry.IsSet()
+				? State.BakedEntry.GetValue().Texture.Get()
+				: nullptr;
+			
+			for (TPair<FName, TObjectPtr<UMaterialInstanceDynamic>>& MIDPair : MIDMap)
+			{
+				const FMetaHumanCrowdFaceSlotLODs* SlotLODs = InSlotToSourceLODs.Find(MIDPair.Key);
+				const bool bAnyOverlap = SlotLODs && SlotLODs->SourceLODs.ContainsByPredicate(
+					[&AppliesAtFaceLODs](int32 SourceLOD)
+					{
+						return AppliesAtFaceLODs.Contains(SourceLOD);
+					});
+				
+				UTexture* TextureToUse = bAnyOverlap
+					? BakedGroomTexture
+					: nullptr;
+
+				MIDPair.Value->SetTextureParameterValue(AttributeMapParamName, TextureToUse);
+			}
+
+			// Apply color parameters from the equipped binding's assembly bag. Look up the
+			// bag directly (not via FilterByBasePath, which strips the path prefix and breaks
+			// the Find).
+			if (State.EquippedBinding)
+			{
+				if (const FInstancedPropertyBag* AssemblyParameterBag = Params.AssemblyParameters.Find(State.EquippedBinding->GroomItemPath))
+				{
+					UE::MetaHuman::MaterialUtils::SetInstanceParameters(
+						State.EquippedBinding->Parameters,
+						MIDMap,
+						UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate(),
+						*AssemblyParameterBag);
+				}
+			}
+		};
+
+		WriteToVariant(AssemblyOutput.ActorFaceMaterialOverrides, HeadBuildOutput.ActorFaceSlotSourceLODs);
+		WriteToVariant(AssemblyOutput.InstancedFaceMaterialOverrides, HeadBuildOutput.InstancedFaceSlotSourceLODs);
+	}
+}
+
+void UMetaHumanCrowdPipeline::ApplyGroomFaceParametersForBag(
+	const FMetaHumanCrowdCollectionBuildOutput& CollectionBuildOutput,
+	const FMetaHumanPaletteItemPath& GroomItemPath,
+	const FInstancedPropertyBag& ParameterBag,
+	FMetaHumanCrowdAssemblyOutput& AssemblyOutput) const
+{
+	if (CollectionBuildOutput.GroomFaceParameterBindings.IsEmpty())
+	{
+		return;
+	}
+
+	auto WriteToVariant = [](const FMetaHumanCrowdGroomFaceParameterBinding& Binding,
+		const FInstancedPropertyBag& Bag,
+		TMap<FName, TObjectPtr<UMaterialInterface>>& InOutFaceMIDs)
+	{
+		if (InOutFaceMIDs.IsEmpty())
+		{
+			return;
+		}
+		TMap<FName, TObjectPtr<UMaterialInstanceDynamic>> MIDMap;
+		MIDMap.Reserve(InOutFaceMIDs.Num());
+		for (TPair<FName, TObjectPtr<UMaterialInterface>>& Pair : InOutFaceMIDs)
+		{
+			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Pair.Value))
+			{
+				MIDMap.Add(Pair.Key, MID);
+			}
+		}
+		UE::MetaHuman::MaterialUtils::SetInstanceParameters(
+			Binding.Parameters,
+			MIDMap,
+			UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate(),
+			Bag);
+	};
+
+	for (const FMetaHumanCrowdGroomFaceParameterBinding& Binding : CollectionBuildOutput.GroomFaceParameterBindings)
+	{
+		if (Binding.GroomItemPath != GroomItemPath)
+		{
+			continue;
+		}
+
+		WriteToVariant(Binding, ParameterBag, AssemblyOutput.ActorFaceMaterialOverrides);
+		WriteToVariant(Binding, ParameterBag, AssemblyOutput.InstancedFaceMaterialOverrides);
+	}
+}
+
+void UMetaHumanCrowdPipeline::SetPostAssemblyParameters(
+	TNotNull<const UMetaHumanCollection*> Collection,
+	const FMetaHumanPostAssemblyParameterOutputCollectionView& AllPostAssemblyParameters,
+	const FMetaHumanPaletteItemPath& TargetItemPath,
+	const FInstancedPropertyBag& ModifiedPostAssemblyParameters,
+	FInstancedStruct& InOutCollectionAssemblyOutput) const
+{
+	Super::SetPostAssemblyParameters(
+		Collection,
+		AllPostAssemblyParameters,
+		TargetItemPath,
+		ModifiedPostAssemblyParameters,
+		InOutCollectionAssemblyOutput);
+
+	// If a groom item just changed parameters, mirror the same writes onto the face MIDs so the
+	// face material's matching color parameter (HairMelanin/etc.) updates alongside the groom's
+	// own MID. AttributeMap textures aren't touched here, as equip state hasn't changed since
+	// the last AssembleCollection.
+	if (TargetItemPath.IsEmpty())
+	{
+		return;
+	}
+
+	FMetaHumanCrowdAssemblyOutput* AssemblyOutput = InOutCollectionAssemblyOutput.GetMutablePtr<FMetaHumanCrowdAssemblyOutput>();
+	
+	if (!AssemblyOutput)
+	{
+		return;
+	}
+
+	const FMetaHumanCollectionBuiltData& BuildOutput = Collection->GetBuiltData();
+	const FMetaHumanPipelineBuiltData* CollectionBuiltData = BuildOutput.PaletteBuiltData.ItemBuiltData.View().Find(FMetaHumanPaletteItemPath());
+
+	if (!CollectionBuiltData)
+	{
+		return;
+	}
+
+	const FMetaHumanCrowdCollectionBuildOutput* CollectionBuildOutput = CollectionBuiltData->BuildOutput.GetPtr<FMetaHumanCrowdCollectionBuildOutput>();
+
+	if (!CollectionBuildOutput)
+	{
+		return;
+	}
+
+	ApplyGroomFaceParametersForBag(*CollectionBuildOutput, TargetItemPath, ModifiedPostAssemblyParameters, *AssemblyOutput);
 }
 
 bool UMetaHumanCrowdPipeline::AreSlotSelectionsAllowed(

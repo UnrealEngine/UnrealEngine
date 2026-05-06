@@ -2,6 +2,7 @@
 
 #include "MetaHumanCrowdEditorPipeline.h"
 #include "MetaHumanCrowdBodyMerge.h"
+#include "MetaHumanCrowdMaterialEditorUtils.h"
 #include "MetaHumanCrowdTypes.h"
 #include "MetaHumanPipelineBuiltDataCollection.h"
 
@@ -30,11 +31,16 @@
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 
 #include "Engine/SkeletalMesh.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
 #include "Logging/LogMacros.h"
 #include "Misc/NotNull.h"
 #include "Animation/Skeleton.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSequenceTransformProviderData.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialParameters.h"
 
 namespace UE::MetaHuman::CrowdEditorPipelinePrivate
 {
@@ -129,6 +135,7 @@ static bool IsOutfitSlot(const UMetaHumanCharacterPipelineSpecification* Spec, F
 
 	return RealSlotName == UMetaHumanCrowdPipeline::OutfitsSlotName;
 }
+
 
 } // namespace UE::MetaHuman::CrowdEditorPipelinePrivate
 
@@ -464,6 +471,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			GroomBuildInput.FitTargets = Locals.HeadGroomFitTargets;
 			GroomBuildInput.ActorFaceLODs = ActorFaceLODs;
 			GroomBuildInput.InstancedFaceLODs = InstancedFaceLODs;
+			GroomBuildInput.PipelineSlotName = *RealSlotName;
 
 			FMetaHumanPaletteBuiltData ItemBuiltData;
 
@@ -648,6 +656,160 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdCollectionHeadBuildOutput> HeadCollectionBuildOutputs;
 	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdCollectionBodyBuildOutput> BodyCollectionBuildOutputs;
 
+	// Record the face material slots the runtime should wrap in MIDs
+	{
+		TArray<FName>& SlotNames = GetCollectionBuildOutput().FaceMaterialSlotsForRuntimeMID;
+		SlotNames.Reset();
+
+		for (const FMetaHumanCrowdFaceMaterialOverride& Override : FaceMaterialOverrides)
+		{
+			if (!Override.SlotName.IsNone() && !Override.Material.IsNull())
+			{
+				SlotNames.AddUnique(Override.SlotName);
+			}
+		}
+	}
+
+	// Emit per-(groom, head) face-side parameter bindings, one per groom item that targets a
+	// head, so the runtime AssembleCollection can write hair-colour and AttributeMap parameter
+	// values onto the face MIDs. Each binding's parameters are a parallel of the groom's
+	// RuntimeMaterialParameters with MaterialParameter.Name rewritten to {WardrobeSlot}{OriginalName},
+	// SlotNames pointing at the wrapped face slots, and an additional {WardrobeSlot}AttributeMap
+	// entry that takes the groom's BakedGroomTexture as the default value.
+	{
+		TArray<FMetaHumanCrowdGroomFaceParameterBinding>& Bindings = GetCollectionBuildOutput().GroomFaceParameterBindings;
+		Bindings.Reset();
+
+		const TArray<FName>& WrappedSlots = GetCollectionBuildOutput().FaceMaterialSlotsForRuntimeMID;
+
+		if (!WrappedSlots.IsEmpty())
+		{
+			for (TPair<FMetaHumanPaletteItemPath, FMetaHumanCrowdDeferredItemBuild>& DeferredPair : Locals.DeferredGroomBuilds)
+			{
+				const FMetaHumanPaletteItemPath& GroomItemPath = DeferredPair.Key;
+				const FMetaHumanCrowdDeferredItemBuild& Deferred = DeferredPair.Value;
+				const FMetaHumanPipelineBuiltData* GroomBuiltData = Deferred.BuiltData.ItemBuiltData.View().Find(GroomItemPath);
+
+				if (!GroomBuiltData)
+				{
+					continue;
+				}
+
+				const FMetaHumanCrowdGroomBuildOutput* GroomOutput = GroomBuiltData->BuildOutput.GetPtr<FMetaHumanCrowdGroomBuildOutput>();
+
+				if (!GroomOutput)
+				{
+					continue;
+				}
+
+				// Resolve the groom's runtime pipeline so we can read its RuntimeMaterialParameters.
+				// Grooms are top-level items, so the path's first entry is the leaf key.
+				if (GroomItemPath.GetNumPathEntries() == 0)
+				{
+					continue;
+				}
+
+				const FMetaHumanPaletteItemKey GroomLeafKey = GroomItemPath.GetPathEntry(0);
+				const FMetaHumanCharacterPaletteItem* CollectionItem = Params.Collection->GetItems().FindByPredicate(
+					[&GroomLeafKey](const FMetaHumanCharacterPaletteItem& Candidate)
+					{
+						return Candidate.GetItemKey() == GroomLeafKey;
+					});
+				
+				if (!CollectionItem || !CollectionItem->WardrobeItem)
+				{
+					continue;
+				}
+				
+				const UMetaHumanCrowdGroomPipeline* GroomRuntimePipeline =
+					Cast<UMetaHumanCrowdGroomPipeline>(CollectionItem->WardrobeItem->GetPipeline());
+				
+				if (!GroomRuntimePipeline)
+				{
+					continue;
+				}
+
+				const FName PipelineSlotName = CollectionItem->SlotName;
+				const FString PipelineSlotPrefix = PipelineSlotName.ToString();
+				TArray<FMetaHumanMaterialParameter> PrefixedParameters;
+				PrefixedParameters.Reserve(GroomRuntimePipeline->RuntimeMaterialParameters.Num());
+
+				for (const FMetaHumanMaterialParameter& SrcParam : GroomRuntimePipeline->RuntimeMaterialParameters)
+				{
+					FMetaHumanMaterialParameter& DstParam = PrefixedParameters.Add_GetRef(SrcParam);
+
+					// Face material parameter names follow the "{WardrobeSlot}{ParamName}" convention
+					// (e.g. "HairMelanin", "BeardDyeColor"). Source params on
+					// UMetaHumanCrowdGroomPipelineMaterialParameters use the unprefixed names.
+					DstParam.MaterialParameter.Name = FName(*FString::Format(TEXT("{0}{1}"),
+						{ PipelineSlotPrefix, SrcParam.MaterialParameter.Name.ToString() }));
+
+					// Suffix the user-facing slider name with the wardrobe slot so the property bag
+					// UI can disambiguate identical names across slots (e.g. "MelaninHair" vs
+					// "MelaninBeard")
+					DstParam.InstanceParameterName = FName(*FString::Format(TEXT("{0}{1}"),
+						{ SrcParam.InstanceParameterName.ToString(), PipelineSlotPrefix }));
+
+					DstParam.SlotTarget = EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames;
+					DstParam.SlotNames = WrappedSlots;
+				}
+
+				if (PrefixedParameters.IsEmpty())
+				{
+					continue;
+				}
+
+				// One binding per (groom, head). Heads are the keys of HeadGroomFitTargets that
+				// the groom build was given.
+				for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomFitTarget>& HeadPair : Locals.HeadGroomFitTargets)
+				{
+					FMetaHumanCrowdGroomFaceParameterBinding& Binding = Bindings.AddDefaulted_GetRef();
+					Binding.GroomItemPath = GroomItemPath;
+					Binding.HeadItemKey = HeadPair.Key;
+					Binding.PipelineSlotName = PipelineSlotName;
+					Binding.Parameters = PrefixedParameters;
+				}
+
+				// Strands-only UI fix: populate the property bag from the face material so the
+				// MetaHuman Instance UI shows sliders for grooms with no card/helmet geometry.
+				FMetaHumanPipelineBuiltData* MutableGroomBuiltData = DeferredPair.Value.BuiltData.ItemBuiltData.MutableView().Find(GroomItemPath);
+
+				if (MutableGroomBuiltData && !MutableGroomBuiltData->AssemblyParameters.IsValid())
+				{
+					// Use any wrapped slot's override material to query parameters - assumes all
+					// wrapped overrides share a parent so the bag reflects a coherent set.
+					const FMetaHumanCrowdFaceMaterialOverride* AnyOverride = FaceMaterialOverrides.FindByPredicate(
+						[&WrappedSlots](const FMetaHumanCrowdFaceMaterialOverride& Candidate)
+						{
+							return WrappedSlots.Contains(Candidate.SlotName) && !Candidate.Material.IsNull();
+						});
+					UMaterialInterface* SyntheticFaceMaterial = AnyOverride ? AnyOverride->Material.LoadSynchronous() : nullptr;
+					if (SyntheticFaceMaterial)
+					{
+						const auto FetchSyntheticName = UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate::CreateLambda(
+							[SlotName = PipelineSlotName](int32 InSlotIndex)
+							{
+								return SlotName;
+							});
+						const auto FetchSyntheticMaterial = UE::MetaHuman::MaterialUtils::FFetchSlotMaterialDelegate::CreateLambda(
+							[SyntheticFaceMaterial](int32 InSlotIndex) -> const UMaterialInterface*
+							{
+								return SyntheticFaceMaterial;
+							});
+
+						UE::MetaHuman::MaterialUtils::GenerateAssemblyParameters(
+							{},
+							PrefixedParameters,
+							/*NumMaterialSlots=*/ 1,
+							FetchSyntheticName,
+							FetchSyntheticMaterial,
+							MutableGroomBuiltData->AssemblyParameters);
+					}
+				}
+			}
+		}
+	}
+
 	// 3a. Instanced face meshes
 	for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle>& FacePair : FaceGeometryBundles)
 	{
@@ -671,6 +833,22 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		FMetaHumanCrowdCollectionHeadBuildOutput& HeadBuildOutput = HeadCollectionBuildOutputs.FindOrAdd(FacePair.Key);
 		HeadBuildOutput.InstancedFaceMesh = CrowdEditorUtilities::ConstructMeshFromBundle(
 			FacePair.Value, InstancedFaceParams, Params.OuterForGeneratedAssets);
+
+		if (HeadBuildOutput.InstancedFaceMesh)
+		{
+			UE::MetaHuman::CrowdMaterialEditorUtils::ApplySlotMaterialOverrides(
+				HeadBuildOutput.InstancedFaceMesh,
+				FaceMaterialOverrides,
+				TEXT("Face"),
+				FacePair.Key.ToAssetNameString(),
+				TEXT("Inst"),
+				Params.OuterForGeneratedAssets);
+
+			UE::MetaHuman::CrowdMaterialEditorUtils::BuildSlotSourceLODsMap(
+				HeadBuildOutput.InstancedFaceMesh,
+				InstancedFaceLODs,
+				HeadBuildOutput.InstancedFaceSlotSourceLODs);
+		}
 	}
 
 	// 3b. Instanced body meshes
@@ -794,6 +972,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		TArray<FMetaHumanGeneratedAssetMetadata> GroomGeneratedAssetMetadata;
 		const FString GroomAssetName = GroomOutput->GroomAssetName;
 
+		UMaterialInterface* LoadedInvisibleMaterial = InvisibleMaterial.LoadSynchronous();
+
 		// One geometry bundle per (groom, head) pair, with a parallel per-key override map for
 		// the instanced variant's MICs. Geometry is shared; the actor mesh consumes the bundle
 		// directly, the instanced mesh consumes a copy of the bundle with Materials/LODMaterialMaps
@@ -808,6 +988,16 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			const FString HeadAssetName = ItemKey.ToAssetNameString();
 			const FMetaHumanCrowdMeshGeometryBundle& ActorBundle = BundlePair.Value;
 			const FMetaHumanCrowdGroomMaterialOverride* InstancedOverride = GroomOutput->InstancedMaterialOverrides.Find(ItemKey);
+
+			// Cards/helmets at face LODs >= GroomTextureMinLOD render the baked-groom texture on the
+			// face material instead of competing geometry. Geometry is left in place at those LODs
+			// (so LOD switching keeps working) but its material slots are swapped to a mask
+			// material that draws nothing. INT32_MAX (default when no baked entry exists) means no
+			// masking happens.
+			const FMetaHumanCrowdGroomBakedTextureEntry* BakedEntry = GroomOutput->ItemToBakedGroomTexture.Find(ItemKey);
+			const int32 GroomGroomTextureMinLOD = BakedEntry
+				? BakedEntry->GroomTextureMinLOD
+				: INT32_MAX;
 
 			// Instanced groom mesh
 			{
@@ -852,6 +1042,12 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 					InstancedBundle, InstancedParams, Params.OuterForGeneratedAssets);
 				if (Mesh)
 				{
+					UE::MetaHuman::CrowdMaterialEditorUtils::ApplyMaskAtHighLODs(
+						Mesh,
+						InstancedParams.LODsToKeep,
+						GroomGroomTextureMinLOD,
+						LoadedInvisibleMaterial);
+
 					InstancedMeshMap.Add(ItemKey, Mesh);
 					GroomGeneratedAssetMetadata.Emplace(
 						Mesh,
@@ -871,6 +1067,12 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 					ActorBundle, ActorParams, Params.OuterForGeneratedAssets);
 				if (Mesh)
 				{
+					UE::MetaHuman::CrowdMaterialEditorUtils::ApplyMaskAtHighLODs(
+						Mesh,
+						ActorParams.LODsToKeep,
+						GroomGroomTextureMinLOD,
+						LoadedInvisibleMaterial);
+
 					ActorMeshMap.Add(ItemKey, Mesh);
 					GroomGeneratedAssetMetadata.Emplace(
 						Mesh,
@@ -887,6 +1089,12 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		FMetaHumanCrowdCollectionGroomBuildOutput& CollectionGroomOutput = CollectionLevelPipelineBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdCollectionGroomBuildOutput>();
 		CollectionGroomOutput.ItemToActorGroomMeshMap = MoveTemp(ActorMeshMap);
 		CollectionGroomOutput.ItemToInstancedGroomMeshMap = MoveTemp(InstancedMeshMap);
+
+		if (FMetaHumanCrowdGroomBuildOutput* GroomOutputPtr = ItemPipelineBuiltData->BuildOutput.GetMutablePtr<FMetaHumanCrowdGroomBuildOutput>())
+		{
+			CollectionGroomOutput.ItemToBakedGroomTexture = MoveTemp(GroomOutputPtr->ItemToBakedGroomTexture);
+			CollectionGroomOutput.PipelineSlotName = GroomOutputPtr->PipelineSlotName;
+		}
 		CollectionLevelPipelineBuiltData.DefaultUnpackSubfolder = MoveTemp(ItemPipelineBuiltData->DefaultUnpackSubfolder);
 		CollectionLevelPipelineBuiltData.bDefaultSubfolderIsAbsolute = ItemPipelineBuiltData->bDefaultSubfolderIsAbsolute;
 		CollectionLevelPipelineBuiltData.Metadata = MoveTemp(ItemPipelineBuiltData->Metadata);
@@ -919,6 +1127,22 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		FMetaHumanCrowdCollectionHeadBuildOutput& HeadBuildOutput = HeadCollectionBuildOutputs.FindOrAdd(ItemKey);
 		HeadBuildOutput.ActorFaceMesh = CrowdEditorUtilities::ConstructMeshFromBundle(
 			FacePair.Value, ActorFaceParams, Params.OuterForGeneratedAssets);
+
+		if (HeadBuildOutput.ActorFaceMesh)
+		{
+			UE::MetaHuman::CrowdMaterialEditorUtils::ApplySlotMaterialOverrides(
+				HeadBuildOutput.ActorFaceMesh,
+				FaceMaterialOverrides,
+				TEXT("Face"),
+				ItemKey.ToAssetNameString(),
+				TEXT("Actor"),
+				Params.OuterForGeneratedAssets);
+
+			UE::MetaHuman::CrowdMaterialEditorUtils::BuildSlotSourceLODsMap(
+				HeadBuildOutput.ActorFaceMesh,
+				ActorFaceLODs,
+				HeadBuildOutput.ActorFaceSlotSourceLODs);
+		}
 
 		// Copy the post-process anim BP (and its LOD threshold) from the original character
 		// pipeline face mesh -- the actor head mesh drives RigLogic on the actor, so it must

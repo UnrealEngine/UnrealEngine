@@ -16,6 +16,15 @@ class UAnimSequenceTransformProviderData;
 class UAnimSequence;
 
 USTRUCT()
+struct FMetaHumanCrowdFaceSlotLODs
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<int32> SourceLODs;
+};
+
+USTRUCT()
 struct FMetaHumanCrowdCollectionHeadBuildOutput
 {
 	GENERATED_BODY()
@@ -36,6 +45,57 @@ public:
 
 	UPROPERTY()
 	FMetaHumanPaletteItemKey CompatibleBody;
+
+	/**
+	 * Per-slot list of source face-LOD indices the slot serves on the actor face mesh. Computed
+	 * at build time so AssembleCollection can decide whether a {WardrobeSlot}AttributeMap write
+	 * actually applies to a given face MID (the AttributeMap binds at face LODs >= MinBakedGroom-
+	 * LOD; slots whose LOD coverage doesn't intersect that range should skip the write).
+	 */
+	UPROPERTY()
+	TMap<FName, FMetaHumanCrowdFaceSlotLODs> ActorFaceSlotSourceLODs;
+
+	/** See ActorFaceSlotSourceLODs; same meaning, instanced face mesh. */
+	UPROPERTY()
+	TMap<FName, FMetaHumanCrowdFaceSlotLODs> InstancedFaceSlotSourceLODs;
+};
+
+/**
+ * Per-(groom, head) face-side parameter binding emitted by the editor pipeline. At runtime the
+ * collection's AssembleCollection / SetPostAssemblyParameters reads these and writes the values
+ * onto the per-instance face MIDs (FMetaHumanCrowdAssemblyOutput::Actor/InstancedFaceMaterialOverrides),
+ * giving runtime control over hair color and the {WardrobeSlot}AttributeMap binding for grooms
+ * that use baked-groom textures on the face material.
+ *
+ * Each entry is a parallel of the groom's RuntimeMaterialParameters with MaterialParameter.Name
+ * rewritten to "{WardrobeSlot}{OriginalName}" (e.g. "HairMelanin") and SlotNames pointing at the
+ * face slots wrapped by FaceMaterialSlotsForRuntimeMID. The InstanceParameterName is unchanged
+ * so a single user-facing slider drives both the groom's own MID and the face MID.
+ */
+USTRUCT()
+struct FMetaHumanCrowdGroomFaceParameterBinding
+{
+	GENERATED_BODY()
+
+public:
+	/** Groom item path this binding belongs to. */
+	UPROPERTY()
+	FMetaHumanPaletteItemPath GroomItemPath;
+
+	/** Head item this groom binds to. Used to find the right face MID at runtime. */
+	UPROPERTY()
+	FMetaHumanPaletteItemKey HeadItemKey;
+
+	/**
+	 * Pipeline slot the groom lives in (e.g. "Hair", "Beard"); used as a parameter-name prefix
+	 * and to compute the {WardrobeSlot}AttributeMap parameter.
+	 */
+	UPROPERTY()
+	FName PipelineSlotName;
+
+	/** Material parameters with prefixed names targeting the face slots. */
+	UPROPERTY()
+	TArray<FMetaHumanMaterialParameter> Parameters;
 };
 
 /** Build output for the collection pipeline itself (not per-item). */
@@ -56,6 +116,22 @@ public:
 	 */
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UAnimSequence>> SharedAnimBPAnimations;
+
+	/**
+	 * Face material slot names that the editor pipeline reparented during ApplyFaceMaterialOverrides.
+	 * Runtime AssembleCollection wraps the face MIC at each of these slots in a UMaterialInstanceDynamic
+	 * so per-MetaHuman parameter writes (hair color, etc.) can drive the face material.
+	 */
+	UPROPERTY()
+	TArray<FName> FaceMaterialSlotsForRuntimeMID;
+
+	/**
+	 * Per-(groom, head) parameter bindings driving the face material at runtime. See
+	 * FMetaHumanCrowdGroomFaceParameterBinding for the per-entry shape and the routing flow.
+	 * Empty when no grooms target face slots in FaceMaterialSlotsForRuntimeMID.
+	 */
+	UPROPERTY()
+	TArray<FMetaHumanCrowdGroomFaceParameterBinding> GroomFaceParameterBindings;
 };
 
 /** Collection-level build output for a body item. */
@@ -111,6 +187,23 @@ public:
 	/** Pre-built ASTPDs for the instanced groom meshes, keyed by the same head item key as ItemToInstancedGroomMeshMap. */
 	UPROPERTY()
 	TMap<FMetaHumanPaletteItemKey, TObjectPtr<UAnimSequenceTransformProviderData>> ItemToInstancedGroomTransformProviderMap;
+
+	/**
+	 * Per-(groom, head) baked groom texture entries surfaced from the item-level
+	 * FMetaHumanCrowdGroomBuildOutput::ItemToBakedGroomTexture. Promoted to the collection-level
+	 * output so runtime AssembleCollection can resolve the texture for each equipped groom; the
+	 * item-level groom build data is consumed and discarded during integration.
+	 */
+	UPROPERTY()
+	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomBakedTextureEntry> ItemToBakedGroomTexture;
+
+	/**
+	 * Pipeline slot the groom lives in (e.g. "Hair", "Beard"). Surfaced from the item-level
+	 * FMetaHumanCrowdGroomBuildOutput so runtime AssembleItem can scope the PostAssemblyParameters
+	 * bag's keys with the slot suffix.
+	 */
+	UPROPERTY()
+	FName PipelineSlotName;
 };
 
 USTRUCT(BlueprintType)
@@ -249,6 +342,20 @@ public:
 	 * Shared across every character in the collection. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TMap<FName, TObjectPtr<UAnimSequence>> AnimBPAnimations;
+
+	/**
+	 * Per-instance face MIDs for the actor face mesh, keyed by face material slot name.
+	 * Created by AssembleCollection by wrapping each MIC named in
+	 * FMetaHumanCrowdCollectionBuildOutput::FaceMaterialSlotsForRuntimeMID; lets per-MetaHuman
+	 * parameter writes (hair color, etc.) drive the face material at runtime. Empty when no
+	 * face slots were reparented at build time.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TMap<FName, TObjectPtr<UMaterialInterface>> ActorFaceMaterialOverrides;
+
+	/** Per-instance face MIDs for the instanced face mesh. Same shape as ActorFaceMaterialOverrides. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TMap<FName, TObjectPtr<UMaterialInterface>> InstancedFaceMaterialOverrides;
 };
 
 UCLASS(MinimalAPI, Abstract, Blueprintable, EditInlineNew)
@@ -288,7 +395,39 @@ public:
 	UE_API static const FName BottomGarmentSlotName;
 	UE_API static const FName ShoesSlotName;
 
+	virtual void SetPostAssemblyParameters(
+		TNotNull<const UMetaHumanCollection*> Collection,
+		const FMetaHumanPostAssemblyParameterOutputCollectionView& AllPostAssemblyParameters,
+		const FMetaHumanPaletteItemPath& TargetItemPath,
+		const FInstancedPropertyBag& ModifiedPostAssemblyParameters,
+		FInstancedStruct& InOutCollectionAssemblyOutput) const override;
+
 protected:
+	/**
+	 * Full sync pass: writes the AttributeMap texture and color parameters onto the per-instance
+	 * face MIDs for every (groom, head) binding. Equipped grooms get their textures and colors
+	 * applied; non-equipped grooms get their AttributeMap cleared.
+	 */
+	void ApplyGroomFaceParameterBindings(
+		const FAssembleCollectionParams& Params,
+		const FMetaHumanPaletteItemKey& HeadItemKey,
+		const FMetaHumanCrowdCollectionBuildOutput& CollectionBuildOutput,
+		const FMetaHumanCrowdCollectionHeadBuildOutput& HeadBuildOutput,
+		FMetaHumanCrowdAssemblyOutput& AssemblyOutput) const;
+
+	/**
+	 * Parameter-only update: applies color parameters from the given property bag onto the face
+	 * MIDs for a single groom binding. AttributeMap textures are not touched (equip state is
+	 * unchanged from the last AssembleCollection).
+	 *
+	 * Called from SetPostAssemblyParameters when the user edits a groom's parameters.
+	 */
+	void ApplyGroomFaceParametersForBag(
+		const FMetaHumanCrowdCollectionBuildOutput& CollectionBuildOutput,
+		const FMetaHumanPaletteItemPath& GroomItemPath,
+		const FInstancedPropertyBag& ParameterBag,
+		FMetaHumanCrowdAssemblyOutput& AssemblyOutput) const;
+
 	virtual FInstancedStruct GetItemAssemblyOutputValue(
 		TNotNull<const UMetaHumanCollection*> Collection,
 		const FMetaHumanPostAssemblyParameterOutputCollectionView& AllPostAssemblyParameters,
