@@ -969,7 +969,7 @@ void SDebuggerDatabaseView::Construct(const FArguments& InArgs)
 						.VAlign(VAlign_Fill)
 						[
 							SNew(STextBlock)
-							.Text(FText::FromString("Active Pose"))	
+							.Text(LOCTEXT("ActivePoseLabel", "Active Pose"))
 						]
 					]
 				]
@@ -1027,7 +1027,7 @@ void SDebuggerDatabaseView::Construct(const FArguments& InArgs)
 						.VAlign(VAlign_Fill)
 						[
 							SNew(STextBlock)
-							.Text(FText::FromString("Continuing Pose"))	
+							.Text(LOCTEXT("ContinuingPoseLabel", "Continuing Pose"))
 						]
 					]
 				]
@@ -1081,7 +1081,7 @@ void SDebuggerDatabaseView::Construct(const FArguments& InArgs)
 						.VAlign(VAlign_Fill)
 						[
 							SNew(STextBlock)
-							.Text(FText::FromString("Pose Candidates"))
+							.Text(LOCTEXT("PoseCandidatesLabel", "Pose Candidates"))
 						]
 					]
 					.AutoWidth()

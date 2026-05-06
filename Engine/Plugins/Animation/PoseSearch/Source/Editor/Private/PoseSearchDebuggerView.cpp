@@ -691,7 +691,7 @@ TSharedRef<SHorizontalBox> SDebuggerView::GenerateReturnButtonView()
 				.VAlign(VAlign_Center)
 				[
 					SNew(STextBlock)
-					.Text(FText::FromString("Return to Search Selection"))
+					.Text(LOCTEXT("ReturnToSearchSelectionLabel", "Return to Search Selection"))
 					.Justification(ETextJustify::Center)
 				]
 			]
