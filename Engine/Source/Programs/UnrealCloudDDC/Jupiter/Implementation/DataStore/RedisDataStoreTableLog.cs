@@ -74,7 +74,19 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 			Task cacheInsert = db.StringSetAsync(BuildRedisKey(Keyspace, Type, Prefix, key), data, expiry: TimeSpan.FromSeconds(_settings.CurrentValue.PendingValueTTLSeconds));
 
 			// we assume something will flush this hashset into S3 within 30 minutes thus a longer TTL then normal but still a TTL
-			await db.HashFieldSetAndSetExpiryAsync(BuildRedisKeyForSegment(Keyspace, Type, Prefix, _currentSegmentId.Value), entries, expiry: TimeSpan.FromMinutes(30));
+			RedisKey hashSetKey = BuildRedisKeyForSegment(Keyspace, Type, Prefix, _currentSegmentId.Value);
+			// TODO: Determine version support of the redis instance
+			bool supportsCombinedHashSetExpiry = false;
+			if (supportsCombinedHashSetExpiry)
+			{
+				await db.HashFieldSetAndSetExpiryAsync(hashSetKey, entries, expiry: TimeSpan.FromMinutes(30));
+			}
+			else
+			{
+				// avoid using HSETEX as this is only available in redis 8+ or valkey 9+
+				await db.HashSetAsync(hashSetKey, entries);
+				await db.HashFieldExpireAsync(hashSetKey, entries.Select(e => e.Name).ToArray(), expiry: TimeSpan.FromMinutes(30));
+			}
 
 			await cacheInsert;
 		});
