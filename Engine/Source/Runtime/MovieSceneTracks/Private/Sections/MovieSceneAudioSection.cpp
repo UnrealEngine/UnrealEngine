@@ -513,7 +513,8 @@ void UMovieSceneAudioSection::OnSoundAssetPreSave(UObject* Object, FObjectPreSav
 	// Check that Object is the same as Sound as the delegate fires on any asset being saved.
 	if (IsValid(Object) && Object == Sound)
 	{
-		InvalidateChannelProxy();
+		InvalidateChannelProxy();				// Updates the channels and UI
+		SetupSoundInputParameters(Sound.Get());	// Updates the sound itself.
 		MarkAsChanged();
 	}
 }
