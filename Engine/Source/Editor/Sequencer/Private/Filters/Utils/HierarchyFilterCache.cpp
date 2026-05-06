@@ -2,6 +2,9 @@
 
 #include "Filters/Utils/HierarchyFilterCache.h"
 
+#include "Filters/SequencerTrackFilterSelectedExtension.h"
+#include "MVVM/Extensions/IOutlinerExtension.h"
+#include "MVVM/Selection/SequencerOutlinerSelection.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
 
 namespace UE::Sequencer
@@ -38,5 +41,42 @@ FFilterResult EvaluateFilterCache(const FHierarchyFilterCache& InCache, const FV
 	const EItemFilterState ResultState = bPassesFilter ? EItemFilterState::Include : InNotIncludedResult;
 	const EFilterResultFlags ResultFlags = bPassesFilter ? *Flags : EFilterResultFlags::ApplyResultToChildren;
 	return FFilterResult(ResultState, ResultFlags);
+}
+
+void IncludeSelection(
+	FHierarchyFilterCache& InCache, const FOutlinerSelection& InOutlinerSelection, 
+	const ISequencer& InSequencer, TConstArrayView<TWeakObjectPtr<USequencerTrackFilterSelectedExtension>> InExtensions
+	)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IncludeSelection);
+	
+	const auto ProcessSelected = [&InCache](const FViewModelPtr& ViewModel)
+	{
+		if (!InCache.Contains(ViewModel))
+		{
+			IncludeTree(InCache, ViewModel);
+		}
+	};
+
+	for (const FViewModelPtr& ViewModel : InOutlinerSelection)
+	{
+		ProcessSelected(ViewModel);
+	}
+	
+	for (const TWeakObjectPtr<USequencerTrackFilterSelectedExtension>& Extension : InExtensions)
+	{
+		if (!Extension.IsValid())
+		{
+			continue;
+		}
+		
+		Extension->EnumerateViewModelsConsideredAsSelected(InSequencer, [&ProcessSelected](const FViewModelPtr& ViewModel) 
+		{
+			ProcessSelected(ViewModel);
+			return USequencerTrackFilterSelectedExtension::EBreakBehavior::Continue;
+		});
+	}
+	
+	InCache.Shrink();
 }
 } // UE::Sequencer

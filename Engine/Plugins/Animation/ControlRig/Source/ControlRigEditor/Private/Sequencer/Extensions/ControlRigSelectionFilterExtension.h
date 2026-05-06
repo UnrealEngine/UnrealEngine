@@ -15,7 +15,7 @@ class UControlRigSelectionFilterExtension : public USequencerTrackFilterSelected
 public:
 	
 	virtual void EnumerateViewModelsConsideredAsSelected(
-		const FSequencerTrackFilter_Selected& InFilter,
+		const ISequencer& InSequencer,
 		TFunctionRef<EBreakBehavior(const UE::Sequencer::FViewModelPtr&)> InCallback
 		) override;
 

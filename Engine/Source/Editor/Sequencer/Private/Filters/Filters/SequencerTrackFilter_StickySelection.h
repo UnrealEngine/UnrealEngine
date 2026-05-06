@@ -4,6 +4,7 @@
 
 #include "Filters/Filters/SequencerTrackFilter_HierarchyBased.h"
 #include "Filters/SequencerTrackFilterBase.h"
+#include "Filters/SequencerTrackFilterSelectedExtension.h"
 #include "Filters/Utils/HierarchyFilterCache.h"
 #include "HAL/Platform.h"
 #include "MVVM/Selection/SequencerOutlinerSelection.h"
@@ -54,7 +55,9 @@ private:
 	const FSequencer& Sequencer;
 	
 	/** Objects extending this filter. Cached at construction to speed up filtering. */
-	const TArray<TWeakObjectPtr<USequencerTrackFilterStickySelectionExtension>> CachedWeakExtensions;
+	const TArray<TWeakObjectPtr<USequencerTrackFilterStickySelectionExtension>> WeakStickyExtensions;
+	/** Objects extending the selection filter. Cached at construction to speed up filtering. */
+	const TArray<TWeakObjectPtr<USequencerTrackFilterSelectedExtension>> WeakSelectionExtensions;
 	
 	/** Whether IncludedViewModels needs to be rebuilt. */
 	bool bNeedsPrefilterRebuild = true;
