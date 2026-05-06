@@ -13838,12 +13838,16 @@ void UMaterialFunction::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bEnableNewHLSLGenerator) || PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bEnableNewHLSLGeneratorOverridden) || PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, MaterialTranslatorProfile))
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bEnableNewHLSLGenerator)
+		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bEnableNewHLSLGeneratorOverridden)
+		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, MaterialTranslatorProfile)
+		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bMaterialTranslatorProfileOverridden))
 	{
 		if (EditorMaterial)
 		{
 			EditorMaterial->bEnableNewHLSLGenerator = bEnableNewHLSLGenerator;
 			EditorMaterial->bEnableNewHLSLGeneratorOverridden = bEnableNewHLSLGeneratorOverridden;
+			EditorMaterial->bMaterialTranslatorProfileOverridden = bMaterialTranslatorProfileOverridden;
 			EditorMaterial->MaterialTranslatorProfile = MaterialTranslatorProfile;
 		}
 	}

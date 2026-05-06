@@ -30,6 +30,7 @@
 #include "MaterialSceneTextureId.h"
 #include "MaterialShaderPrecompileMode.h"
 #include "MaterialValueType.h"
+#include "Materials/MaterialTranslatorProfile.h"
 #include "VirtualTexturingFwd.h"
 #include "Templates/UnrealTemplate.h"
 #include "PSOPrecacheFwd.h"
@@ -191,6 +192,9 @@ ENGINE_API bool IsAlphaCompositeBlendMode(const UMaterialInterface& In);
 ENGINE_API bool IsAlphaCompositeBlendMode(const FMaterialShaderParameters& In);
 
 ENGINE_API bool IsUsingNewMaterialTranslatorPrototype();
+
+/** Returns the project-wide default translator profile, controlled by r.Material.Translator.DefaultProfile. Per-asset overrides take precedence. */
+ENGINE_API EMaterialTranslatorProfile GetDefaultMaterialTranslatorProfile();
 
 #if WITH_EDITOR
 

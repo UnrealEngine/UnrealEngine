@@ -137,6 +137,21 @@ static void OnNewMaterialTranslatorCVarChanged()
 
 static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelegate::CreateStatic(&OnNewMaterialTranslatorCVarChanged));
 
+static TAutoConsoleVariable<int32> CVarMaterialTranslatorDefaultProfile(
+	TEXT("r.Material.Translator.DefaultProfile"),
+	0,
+	TEXT("Project-wide default profile the new material translator follows. Per-asset overrides take precedence.\n")
+	TEXT(" 0: Compatibility - reproduces the legacy translator's behavior for maximum backwards compatibility\n")
+	TEXT(" 1: Strict - deviates from the legacy translator for stricter, more correct semantics"),
+	FConsoleVariableDelegate::CreateStatic([](IConsoleVariable* Variable){ UMaterial::AllMaterialsCacheResourceShadersForRendering(); }),
+	ECVF_RenderThreadSafe);
+
+EMaterialTranslatorProfile GetDefaultMaterialTranslatorProfile()
+{
+	const int32 Value = CVarMaterialTranslatorDefaultProfile.GetValueOnAnyThread();
+	return Value == 0 ? EMaterialTranslatorProfile::Compatibility : EMaterialTranslatorProfile::Strict;
+}
+
 static TAutoConsoleVariable<int32> CVarMaterialUseShaderCompilationParameters(
 	TEXT("r.Material.UseShaderCompilationParameters"),
 	1,

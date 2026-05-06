@@ -1070,8 +1070,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = Material, meta = (InlineEditConditionToggle))
 	uint8 bEnableNewHLSLGeneratorOverridden : 1;
 
-	/** Behavioral profile the new material translator follows. */
-	UPROPERTY(EditAnywhere, Category = Material, meta = (DisplayName = "Material translator profile", EditCondition = "bEnableNewHLSLGeneratorOverridden && bEnableNewHLSLGenerator"))
+	/** When true, MaterialTranslatorProfile overrides the project-wide default translator profile. */
+	UPROPERTY(EditAnywhere, Category = Material, meta = (InlineEditConditionToggle))
+	uint8 bMaterialTranslatorProfileOverridden : 1;
+
+	/** Behavioral profile the new material translator follows. When not overridden, the project default (r.Material.Translator.DefaultProfile) applies. Only meaningful when the new material translator is enabled. */
+	UPROPERTY(EditAnywhere, Category = Material, meta = (DisplayName = "Material translator profile", EditCondition = "bMaterialTranslatorProfileOverridden"))
 	EMaterialTranslatorProfile MaterialTranslatorProfile = EMaterialTranslatorProfile::Compatibility;
 
 	/** when true, the material casts ray tracing shadows. */

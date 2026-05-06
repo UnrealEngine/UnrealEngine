@@ -352,9 +352,12 @@ EMaterialTranslatorProfile UMaterialInterface::GetTranslatorProfile() const
 {
 	if (const UMaterial* BaseMaterial = GetMaterial_Concurrent())
 	{
-		return BaseMaterial->MaterialTranslatorProfile;
+		if (BaseMaterial->bMaterialTranslatorProfileOverridden)
+		{
+			return BaseMaterial->MaterialTranslatorProfile;
+		}
 	}
-	return EMaterialTranslatorProfile::Compatibility;
+	return GetDefaultMaterialTranslatorProfile();
 }
 
 bool UMaterialInterface::IsUsingNewTranslatorPrototype() const
