@@ -32,7 +32,8 @@ public class TedsTypedElementBridge : ModuleRules
 					"SlateCore",
 					"TedsActorCompatibility",
 					"WorkspaceMenuStructure",
-					"ToolWidgets"
+					"ToolWidgets",
+					"TedsActorCompatibility"
 				});
 		}
 	}
