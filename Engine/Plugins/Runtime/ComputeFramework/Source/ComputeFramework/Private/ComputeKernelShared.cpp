@@ -178,7 +178,10 @@ void FComputeKernelResource::ReleaseShaderMap()
 
 void FComputeKernelResource::DiscardShaderMap()
 {
-	check(RenderingThreadShaderMap == nullptr);
+	FComputeKernelResource* Kernel = this;
+	ENQUEUE_RENDER_COMMAND(DiscardShaderMap)(
+		[Kernel](FRHICommandListImmediate& RHICmdList)
+		{ Kernel->SetRenderingThreadShaderMap(nullptr); });
 	GameThreadShaderMap = nullptr;
 }
 
