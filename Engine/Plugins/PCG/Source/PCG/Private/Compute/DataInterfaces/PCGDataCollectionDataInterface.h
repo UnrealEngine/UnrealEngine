@@ -151,6 +151,9 @@ protected:
 
 	TSharedPtr<const FPCGDataCollectionDesc> PinDesc = nullptr;
 
+	FRDGBufferRef HeaderBuffer = nullptr;
+	FRDGBufferSRVRef HeaderBufferSRV = nullptr;
+
 	FRDGBufferRef Buffer = nullptr;
 	FRDGBufferUAVRef BufferUAV = nullptr;
 

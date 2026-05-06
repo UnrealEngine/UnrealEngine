@@ -90,7 +90,7 @@ FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, con
 	if (UniqueDataCollection && UniqueDataCollection->GetDescription())
 	{
 		ExternalBufferForReuse = UniqueDataCollection->GetBuffer();
-		ExternalBufferSizeBytes = UniqueDataCollection->GetBufferSizeBytes();
+		ExternalBufferDesc = UniqueDataCollection->GetDescription();
 
 		ensureAlways(ExternalBufferMaxStringKeyValue == INDEX_NONE);
 
@@ -214,7 +214,7 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGComputeKernel* InPr
 					return;
 				}
 
-				PCGDataCollectionPackingHelpers::PackDataCollection(Context->DataBinding->GetInputDataCollection(), This->TargetDataCollectionDesc, This->InputPinLabel, Context->DataBinding, This->PackedDataCollection);
+				PCGDataCollectionPackingHelpers::PackDataCollection(Context->DataBinding->GetInputDataCollection(), This->TargetDataCollectionDesc, This->InputPinLabel, Context->DataBinding, This->PackedHeader, This->PackedData);
 			});
 
 			if (!ensure(PackDataCollectionTask.IsValid()))
@@ -316,30 +316,66 @@ FRDGBufferSRVRef FPCGDataUploadAdaptor::GetDataElementCountsBufferSRV(FRDGBuilde
 	}
 }
 
-/** Gets the buffer that can then be used to read the data in kernels. */
+/** Gets the header buffer (read-only). */
+FRDGBufferRef FPCGDataUploadAdaptor::GetHeaderBuffer_RenderThread(FRDGBuilder& InGraphBuilder)
+{
+	RDG_EVENT_SCOPE(InGraphBuilder, "FPCGDataUploadAdaptor::GetHeaderBuffer_RenderThread");
+
+	if (!ExternalBufferForReuse)
+	{
+		check(!PackedHeader.IsEmpty());
+
+		FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(sizeof(uint32) * PackedHeader.Num());
+		FRDGBufferRef Buffer = InGraphBuilder.CreateBuffer(Desc, TEXT("PCGDataCollectionUpload_Header"));
+
+		InGraphBuilder.QueueBufferUpload(Buffer, PackedHeader.GetData(), PackedHeader.Num() * PackedHeader.GetTypeSize());
+
+		return Buffer;
+	}
+	else
+	{
+		TArray<uint32> Header;
+		// For reused GPU buffers, write the header from the source buffer's own description so that
+		// FirstElementAddress values match the actual data layout in the reused buffer.
+		PCGDataCollectionPackingHelpers::WriteHeader(ExternalBufferDesc, Header);
+
+		FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(sizeof(uint32) * Header.Num());
+		FRDGBufferRef Buffer = InGraphBuilder.CreateBuffer(Desc, TEXT("PCGDataCollectionReuse_Header"));
+
+		InGraphBuilder.QueueBufferUpload(Buffer, Header.GetData(), Header.Num() * Header.GetTypeSize());
+
+		return Buffer;
+	}
+}
+
+/** Gets the data buffer (read-write). */
 FRDGBufferRef FPCGDataUploadAdaptor::GetBuffer_RenderThread(FRDGBuilder& InGraphBuilder, EPCGExportMode InExportMode)
 {
 	RDG_EVENT_SCOPE(InGraphBuilder, "FPCGDataUploadAdaptor::GetBuffer_RenderThread");
 
 	if (!ExternalBufferForReuse)
 	{
-		// Not reusing an existing buffer, create a new buffer and pack the input data collection.
-		FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(sizeof(uint32) * PackedDataCollection.Num());
+		// Data buffer must be at least 4 bytes for a valid ByteAddressBuffer.
+		const uint32 BufferSizeBytes = FMath::Max<uint32>(sizeof(uint32) * PackedData.Num(), 4);
+
+		FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(BufferSizeBytes);
 		if (InExportMode != EPCGExportMode::NoExport)
 		{
-			// We don't know for sure whether buffer will be read back or not, so need to flag the possibility if the buffer will be passed downstream.
 			Desc.Usage |= BUF_SourceCopy;
 		}
 
-		FRDGBufferRef Buffer = InGraphBuilder.CreateBuffer(Desc, TEXT("PCGDataCollectionUpload"));
+		FRDGBufferRef Buffer = InGraphBuilder.CreateBuffer(Desc, TEXT("PCGDataCollectionUpload_Data"));
 
-		InGraphBuilder.QueueBufferUpload(Buffer, PackedDataCollection.GetData(), PackedDataCollection.Num() * PackedDataCollection.GetTypeSize());
+		if (!PackedData.IsEmpty())
+		{
+			InGraphBuilder.QueueBufferUpload(Buffer, PackedData.GetData(), PackedData.Num() * PackedData.GetTypeSize());
+		}
 
 		return Buffer;
 	}
 	else
 	{
-		ensure(PackedDataCollection.IsEmpty());
+		ensure(PackedData.IsEmpty());
 
 		return InGraphBuilder.RegisterExternalBuffer(ExternalBufferForReuse);
 	}
