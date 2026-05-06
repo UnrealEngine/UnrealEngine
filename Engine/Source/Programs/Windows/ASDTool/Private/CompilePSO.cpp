@@ -20,7 +20,7 @@ namespace ASDTool
 
 // compilepso -- in-process debug compile tool. Compiles a single PSO, a batch from a .fail
 // file, or every entry in the SODB (default), single-threaded, optionally with the D3D12
-// debug layer. Designed for attach-the-debugger workflows. Flag list in PrintUsage().
+// debug layer. Designed for attach-the-debugger workflows. Flag list in PrintCompilePSOUsage().
 
 struct FCompilePSOArgs
 {
@@ -31,7 +31,7 @@ struct FCompilePSOArgs
 	bool    bDebug     = false;
 };
 
-static void PrintUsage()
+static void PrintCompilePSOUsage()
 {
 	UE_LOGF(LogASDTool, Display, "compilepso: compile a single PSO from a job's SODB in-process for debugging");
 	UE_LOGF(LogASDTool, Display, "");
@@ -70,7 +70,7 @@ static bool ParseCompilePSOArgs(FCompilePSOArgs& OutArgs)
 	if (OutArgs.JobListFile.IsEmpty() || OutArgs.JobIndex == INDEX_NONE)
 	{
 		UE_LOGF(LogASDTool, Error, "compilepso requires -JobListFile=<path> and -JobIndex=<N>.");
-		PrintUsage();
+		PrintCompilePSOUsage();
 		return false;
 	}
 	const bool bHavePSOIndex = (OutArgs.PSOIndex != INDEX_NONE);
@@ -78,7 +78,7 @@ static bool ParseCompilePSOArgs(FCompilePSOArgs& OutArgs)
 	if (bHavePSOIndex && bHaveFailFile)
 	{
 		UE_LOGF(LogASDTool, Error, "compilepso: -PSOIndex and -FailFile are mutually exclusive.");
-		PrintUsage();
+		PrintCompilePSOUsage();
 		return false;
 	}
 	return true;
@@ -165,7 +165,7 @@ int32 CompilePSO()
 	const TCHAR* CmdLine = FCommandLine::Get();
 	if (FParse::Param(CmdLine, TEXT("h")) || FParse::Param(CmdLine, TEXT("help")))
 	{
-		PrintUsage();
+		PrintCompilePSOUsage();
 		return 0;
 	}
 

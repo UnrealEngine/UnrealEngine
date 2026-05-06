@@ -435,7 +435,7 @@ static bool CompileWithProcesses(
 // Usage / arg parsing (dispatcher)
 //--------------------------------------------------------------------------------------------------
 
-static void PrintUsage()
+static void PrintCompilePSDBsUsage()
 {
 	UE_LOGF(LogASDTool, Display, "compilepsdbs: compile a single job from a compile job list into a .psdb");
 	UE_LOGF(LogASDTool, Display, "");
@@ -467,7 +467,7 @@ static bool ParseCompilePSDBsArgs(FCompilePSDBsArgs& OutArgs)
 	if (OutArgs.JobListFile.IsEmpty() || OutArgs.JobIndex == INDEX_NONE)
 	{
 		UE_LOGF(LogASDTool, Error, "compilepsdbs requires -JobListFile=<path> and -JobIndex=<N>. Run setupcompilejobs first.");
-		PrintUsage();
+		PrintCompilePSDBsUsage();
 		return false;
 	}
 
@@ -504,7 +504,7 @@ int32 CompilePSDBs()
 
 	if (FParse::Param(CmdLine, TEXT("h")) || FParse::Param(CmdLine, TEXT("help")))
 	{
-		PrintUsage();
+		PrintCompilePSDBsUsage();
 		return 0;
 	}
 
