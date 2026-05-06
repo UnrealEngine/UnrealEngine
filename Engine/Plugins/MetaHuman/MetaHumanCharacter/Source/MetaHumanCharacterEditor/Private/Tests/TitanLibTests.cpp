@@ -572,6 +572,9 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 		UDNA* FaceDNAAsset = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Face, GetTransientPackage());
 		if (!PluginDir.IsEmpty() && FaceDNAAsset)
 		{
+			// Add expected message (2 occurrences)
+			AddExpectedMessage(TEXT("Error in setting viewport camera. Invalid image size"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+
 			FMetaHumanCharacterBodyIdentity MetaHumanCharacterBodyIdentity;
 			FString BodyPCAModelPath = PluginDir / TEXT("Content/Body/IdentityTemplate");
 			FString LegacyBodiesPath = PluginDir / TEXT("Content/Optional/Body/FixedCompatibility");

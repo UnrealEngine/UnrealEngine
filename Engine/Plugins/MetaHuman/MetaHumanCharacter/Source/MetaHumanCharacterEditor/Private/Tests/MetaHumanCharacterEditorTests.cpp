@@ -1136,6 +1136,9 @@ bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 	FScopedTestWorld TestWorld;
 	UTEST_NOT_NULL_EXPR(TestWorld.World);
 
+	// Add expected message
+	AddExpectedMessage(TEXT("Error in setting viewport camera. Invalid image size"), ELogVerbosity::Warning);
+
 	// Check body archetype
 	USkeletalMesh* BodyArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
 	UTEST_NOT_NULL_EXPR(BodyArchetypeMesh);
