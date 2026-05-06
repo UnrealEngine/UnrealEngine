@@ -6,7 +6,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GenlockedCustomTimeStep)
 
 TAutoConsoleVariable<int32> UGenlockedCustomTimeStep::CVarExperimentalFieldFlipFix(
-	TEXT("MediaIO.PreventFieldFlipping"), 1,
+	TEXT("MediaIO.PreventFieldFlipping"), 0,
 	TEXT("Whether to enable an interlace field flipping fix. (Experimental)"),
 	ECVF_RenderThreadSafe);
 
