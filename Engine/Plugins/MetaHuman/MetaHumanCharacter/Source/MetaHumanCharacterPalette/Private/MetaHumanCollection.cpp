@@ -17,6 +17,7 @@
 #include "Misc/PackageName.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectIterator.h"
 
 bool FMetaHumanCollectionBuiltData::IsValid() const
 {
@@ -461,6 +462,24 @@ TNotNull<const UMetaHumanInstance*> UMetaHumanCollection::GetDefaultInstance() c
 }
 
 #if WITH_EDITOR
+
+TArray<UClass*> UMetaHumanCollection::GetDisallowedPipelineClasses() const
+{
+	static const FName MetaHumanCreatorOnlyTag(TEXT("MetaHumanCreatorOnly"));
+
+	TArray<UClass*> Disallowed;
+	for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
+	{
+		UClass* Class = *ClassIt;
+		if (Class->IsChildOf(UMetaHumanCollectionPipeline::StaticClass())
+			&& Class->HasMetaData(MetaHumanCreatorOnlyTag))
+		{
+			Disallowed.Add(Class);
+		}
+	}
+
+	return Disallowed;
+}
 
 TNotNull<UMetaHumanInstance*> UMetaHumanCollection::GetMutableDefaultInstance()
 {
