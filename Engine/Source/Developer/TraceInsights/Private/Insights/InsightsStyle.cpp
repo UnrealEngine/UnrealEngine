@@ -175,6 +175,9 @@ void FInsightsStyle::FStyle::Initialize()
 
 	Set("Icons.TimeMarker", new IMAGE_BRUSH_SVG("TimeMarker", Icon16x16));
 
+	Set("Icons.Annotation", new IMAGE_BRUSH_SVG("Annotation", Icon16x16));
+	Set("Icons.Annotation.ToolBar", new IMAGE_BRUSH_SVG("Annotation_20", Icon20x20));
+
 	//////////////////////////////////////////////////
 
 	Set("Icons.FindFirst", new IMAGE_BRUSH_SVG("ControlsFirst", Icon16x16));

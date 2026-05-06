@@ -31,12 +31,15 @@ public:
 		uint32				GetId() const;
 		uint64				GetSize() const;
 		uint64				GetTimestamp() const;
+		bool				HasMetadata() const;
+		FString				GetMetadataUri() const;
 
 	private:
 		friend				FStore;
 		FPath				Path;
 		uint64				Timestamp;
 		uint32				Id = 0;
+		FPath				MetadataPath; // Path to .utrace.ini sidecar (empty if not found)
 	};
 
 	struct FNewTrace

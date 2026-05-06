@@ -464,6 +464,13 @@ FUtf8StringView FStoreClient::FTraceInfo::GetName() const
 	return Response->GetString("name", "nameless");
 }
 
+////////////////////////////////////////////////////////////////////////////////
+FUtf8StringView FStoreClient::FTraceInfo::GetMetadataUri() const
+{
+	const FResponse* Response = (const FResponse*)this;
+	return Response->GetString("metadata_uri", "");
+}
+
 
 
 ////////////////////////////////////////////////////////////////////////////////
