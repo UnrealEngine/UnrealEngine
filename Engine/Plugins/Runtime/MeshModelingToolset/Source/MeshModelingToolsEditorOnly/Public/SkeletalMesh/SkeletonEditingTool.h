@@ -5,7 +5,6 @@
 #include "DynamicMeshBrushTool.h"
 #include "GroupTopology.h"
 #include "ISkeletalMeshGeometryIsolationAwareTool.h"
-#include "IHotkeyHintProviderTool.h"
 #include "BaseTools/MeshSurfacePointMeshEditingTool.h"
 
 #include "SkeletalMeshNotifier.h"
@@ -139,13 +138,11 @@ class USkeletonEditingTool :
 	public IClickDragBehaviorTarget,
 	public ISkeletalMeshEditingInterface,
 	public ISkeletalMeshGeometryIsolationAwareTool,
-	public IInteractiveToolManageGeometrySelectionAPI,
-	public IHotkeyHintProviderTool
+	public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 
 public:
-	static constexpr const TCHAR* ActionCommandsContextName = TEXT("SkeletalMeshModelingToolsSkeletonEditing");
 
 	UE_API void Init(const FToolBuilderState& InSceneState);
 	
@@ -207,9 +204,6 @@ public:
 	
 	// IInteractiveToolManageGeometrySelectionAPI
 	UE_API virtual bool IsInputSelectionValidOnOutput() override;
-
-	// IHotkeyHintProviderTool
-	UE_API virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
 protected:
 
 	// UInteractiveTool overrides

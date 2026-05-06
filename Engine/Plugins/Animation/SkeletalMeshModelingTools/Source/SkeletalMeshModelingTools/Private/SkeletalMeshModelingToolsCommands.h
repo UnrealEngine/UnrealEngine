@@ -62,8 +62,6 @@ public:
 	// Opens a context-menu-style popup at the cursor with selection-mode toggles and the last-used tool.
 	TSharedPtr<FUICommandInfo> ShowQuickAccessMenu;
 
-	TSharedPtr<FUICommandInfo> ToggleHotkeyHints;
-
     /** Command to toggle show all local rotation axes */
 	TSharedPtr<FUICommandInfo> ToggleShowAllLocalRotationAxes;
 };

@@ -565,38 +565,9 @@ void USkeletonEditingTool::RegisterActions(FInteractiveToolActionSet& InOutActio
 	RegisterSnapAction(InOutActionSet, GetActionId());
 }
 
-namespace SkeletonEditingTool::Private
-{
-	namespace Commands
-	{
-		constexpr const TCHAR* CreateNewBone               = TEXT("CreateNewBone");
-		constexpr const TCHAR* DeleteSelectedBones         = TEXT("DeleteSelectedBones");
-		constexpr const TCHAR* SelectBones                 = TEXT("SelectBones");
-		constexpr const TCHAR* ParentBones                 = TEXT("ParentBones");
-		constexpr const TCHAR* UnparentBones               = TEXT("UnparentBones");
-		constexpr const TCHAR* CopyBones                   = TEXT("CopyBones");
-		constexpr const TCHAR* PasteBonesLocal             = TEXT("PasteBonesLocal");
-		constexpr const TCHAR* PasteBonesGlobal            = TEXT("PasteBonesGlobal");
-		constexpr const TCHAR* DuplicateBones              = TEXT("DuplicateBones");
-		constexpr const TCHAR* CopyBoneTransforms          = TEXT("CopyBoneTransforms");
-		constexpr const TCHAR* PasteBoneTransformsLocal    = TEXT("PasteBoneTransformsLocal");
-		constexpr const TCHAR* PasteBoneTransformsGlobal   = TEXT("PasteBoneTransformsGlobal");
-		constexpr const TCHAR* SelectComponents            = TEXT("SelectComponents");
-		constexpr const TCHAR* ComponentCycling            = TEXT("ComponentCycling");
-		constexpr const TCHAR* SnapBone                    = TEXT("SnapBone");
-	}
-
-	constexpr const TCHAR* const HotkeyHintCommands[] = {
-		Commands::CreateNewBone, Commands::DeleteSelectedBones, Commands::SelectBones, Commands::UnparentBones,
-		Commands::CopyBones, Commands::PasteBonesLocal, Commands::PasteBonesGlobal, Commands::DuplicateBones,
-	};
-}
-
-namespace Commands = SkeletonEditingTool::Private::Commands;
-
 void USkeletonEditingTool::RegisterCreateAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, Commands::CreateNewBone,
+	InOutActionSet.RegisterAction(this, InActionId, TEXT("CreateNewBone"),
 		LOCTEXT("CreateNewBone", "Create New Bone"),
 		LOCTEXT("CreateNewBoneDesc", "Create New Bone"),
 		EModifierKey::None, EKeys::N,
@@ -610,7 +581,7 @@ void USkeletonEditingTool::RegisterCreateAction(FInteractiveToolActionSet& InOut
 
 void USkeletonEditingTool::RegisterDeleteAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, Commands::DeleteSelectedBones,
+	InOutActionSet.RegisterAction(this, InActionId, TEXT("DeleteSelectedBones"),
 		LOCTEXT("DeleteSelectedBones", "Delete Selected Bone(s)"),
 		LOCTEXT("DeleteSelectedBonesDesc", "Delete Selected Bone(s)"),
 		EModifierKey::None, EKeys::Delete,
@@ -622,7 +593,7 @@ void USkeletonEditingTool::RegisterDeleteAction(FInteractiveToolActionSet& InOut
 
 void USkeletonEditingTool::RegisterSelectAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, Commands::SelectBones,
+	InOutActionSet.RegisterAction(this, InActionId, TEXT("SelectBones"),
 		LOCTEXT("SelectBone", "Select Bone"),
 		LOCTEXT("SelectDesc", "Select Bone"),
 		EModifierKey::None, EKeys::Escape,
@@ -639,7 +610,7 @@ void USkeletonEditingTool::RegisterSelectAction(FInteractiveToolActionSet& InOut
 
 void USkeletonEditingTool::RegisterParentAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, Commands::ParentBones,
+	InOutActionSet.RegisterAction(this, InActionId, TEXT("ParentBones"),
 		LOCTEXT("ParentBones", "Parent Bones"),
 		LOCTEXT("ParentBonesDesc", "Parent Bones"),
 		EModifierKey::None, EKeys::B, // FIXME find another shortcut
@@ -653,7 +624,7 @@ void USkeletonEditingTool::RegisterParentAction(FInteractiveToolActionSet& InOut
 
 void USkeletonEditingTool::RegisterUnParentAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, Commands::UnparentBones,
+	InOutActionSet.RegisterAction(this, InActionId, TEXT("UnparentBones"),
 		LOCTEXT("UnparentBones", "Unparent Bones"),
 		LOCTEXT("UnparentBonesDesc", "Unparent Bones"),
 		EModifierKey::Shift, EKeys::P,
@@ -666,7 +637,7 @@ void USkeletonEditingTool::RegisterUnParentAction(FInteractiveToolActionSet& InO
 
 void USkeletonEditingTool::RegisterCopyAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, Commands::CopyBones,
+	InOutActionSet.RegisterAction(this, InActionId, TEXT("CopyBones"),
 		LOCTEXT("CopyBones", "Copy Bone(s)"),
 		LOCTEXT("CopyBonesDesc", "Copy Bone(s)"),
 		EModifierKey::Control, EKeys::C,
@@ -683,7 +654,7 @@ void USkeletonEditingTool::RegisterCopyAction(FInteractiveToolActionSet& InOutAc
 
 void USkeletonEditingTool::RegisterPasteBonesLocalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, Commands::PasteBonesLocal,
+	InOutActionSet.RegisterAction(this, InActionId, TEXT("PasteBonesLocal"),
 		LOCTEXT("PasteBonesLocal", "Paste Bone(s) Local"),
 		LOCTEXT("PasteBonesDesc", "Paste selected bone(s) using the local transform of the copied bones."),
 		EModifierKey::Control, EKeys::V,
@@ -696,7 +667,7 @@ void USkeletonEditingTool::RegisterPasteBonesLocalAction(FInteractiveToolActionS
 
 void USkeletonEditingTool::RegisterPasteBonesGlobalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, Commands::PasteBonesGlobal,
+	InOutActionSet.RegisterAction(this, InActionId, TEXT("PasteBonesGlobal"),
 		LOCTEXT("PasteBonesGlobal", "Paste Bone(s) Global"),
 		LOCTEXT("PasteBonesGlobalDesc", "Paste selected bone(s) using the global transform of the copied bones"),
 		EModifierKey::Control | EModifierKey::Shift, EKeys::V, 
@@ -709,7 +680,7 @@ void USkeletonEditingTool::RegisterPasteBonesGlobalAction(FInteractiveToolAction
 
 void USkeletonEditingTool::RegisterDuplicateAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, Commands::DuplicateBones,
+	InOutActionSet.RegisterAction(this, InActionId, TEXT("DuplicateBones"),
 		LOCTEXT("DuplicateBones", "Duplicate Bone(s)"),
 		LOCTEXT("DuplicateBonesDesc", "Duplicate Bone(s)"),
 		EModifierKey::Control, EKeys::D,
@@ -744,7 +715,7 @@ void USkeletonEditingTool::RegisterDuplicateAction(FInteractiveToolActionSet& In
 
 void USkeletonEditingTool::RegisterCopyBoneTransformsAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, Commands::CopyBoneTransforms,
+	InOutActionSet.RegisterAction(this, InActionId, TEXT("CopyBoneTransforms"),
 		LOCTEXT("CopyBoneTransforms", "Copy Bone Transforms(s)"),
 		LOCTEXT("CopyBonesTransformsDesc", "Copy Bone Transforms(s)"),
 		EModifierKey::Control | EModifierKey::Shift, EKeys::C,
@@ -761,7 +732,7 @@ void USkeletonEditingTool::RegisterCopyBoneTransformsAction(FInteractiveToolActi
 
 void USkeletonEditingTool::RegisterPasteBoneTransformsLocalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, Commands::PasteBoneTransformsLocal,
+	InOutActionSet.RegisterAction(this, InActionId, TEXT("PasteBoneTransformsLocal"),
 		LOCTEXT("PasteBoneTransformsLocal", "Paste Bone Transform(s) Local"),
 		LOCTEXT("PasteBoneTransformsLocalDesc", "Paste local bone transforms(s) to the selected bones"),
 		EModifierKey::Control | EModifierKey::Alt, EKeys::V, 
@@ -774,7 +745,7 @@ void USkeletonEditingTool::RegisterPasteBoneTransformsLocalAction(FInteractiveTo
 
 void USkeletonEditingTool::RegisterPasteBoneTransformsGlobalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, Commands::PasteBoneTransformsGlobal,
+	InOutActionSet.RegisterAction(this, InActionId, TEXT("PasteBoneTransformsGlobal"),
 	LOCTEXT("PasteBoneTransformsGlobal", "Paste Bone Transform(s) Global"),
 	LOCTEXT("PasteBoneTransformsGlobalDesc", "Paste global bone transfroms(s) to the selected bones"),
 	EModifierKey::Control | EModifierKey::Shift | EModifierKey::Alt, EKeys::V, 
@@ -788,7 +759,7 @@ void USkeletonEditingTool::RegisterPasteBoneTransformsGlobalAction(FInteractiveT
 void USkeletonEditingTool::RegisterSelectComponentsAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
 	InOutActionSet.RegisterAction(this, InActionId,
-		Commands::SelectComponents,
+		TEXT("SelectComponents"),
 		LOCTEXT("SelectComponents", "Select Components"),
 		LOCTEXT("SelectComponentsDesc", "Select Components"),
 		EModifierKey::None, EKeys::T,
@@ -818,7 +789,7 @@ void USkeletonEditingTool::RegisterSelectionFilterCyclingAction(FInteractiveTool
 	};
 	
 	InOutActionSet.RegisterAction(this, InActionId,
-		Commands::ComponentCycling,
+		TEXT("ComponentCycling"),
 		LOCTEXT("ComponentCycling", "Cycle Selection Filter"),
 		LOCTEXT("ComponentCyclingDesc", "Cycle between vertex, edge, face selection"),
 		EModifierKey::None, EKeys::Y,
@@ -845,7 +816,7 @@ void USkeletonEditingTool::RegisterSelectionFilterCyclingAction(FInteractiveTool
 
 void USkeletonEditingTool::RegisterSnapAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, Commands::SnapBone,
+	InOutActionSet.RegisterAction(this, InActionId, TEXT("SnapBone"),
 		LOCTEXT("SnapBone", "Snap Bone"),
 		LOCTEXT("SnapBoneBonesDesc", "Snap Bone"),
 		EModifierKey::None, EKeys::V,
@@ -1732,14 +1703,6 @@ bool USkeletonEditingTool::IsInputIsolationValidOnOutput() const
 bool USkeletonEditingTool::IsInputSelectionValidOnOutput()
 {
 	return true;
-}
-
-void USkeletonEditingTool::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
-{
-	for (const TCHAR* CommandName : SkeletonEditingTool::Private::HotkeyHintCommands)
-	{
-		IHotkeyHintProviderTool::TryAppendCommandHint(OutHints, ActionCommandsContextName, CommandName);
-	}
 }
 
 void USkeletonEditingTool::SelectBone(const FName& InBoneName)

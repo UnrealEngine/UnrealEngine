@@ -7,7 +7,6 @@
 #include "DynamicSubmesh3.h"
 #include "MeshVertexAttributePaintToolBase.h"
 #include "SkeletalMesh/SkeletalMeshToolsHelper.h"
-#include "SkeletalMesh/IHotkeyHintProviderTool.h"
 #include "SkeletalMesh/ISkeletalMeshGeometryIsolationAwareTool.h"
 
 #include "SkeletalMeshVertexAttributePaintTool.generated.h"
@@ -69,8 +68,7 @@ public:
 UCLASS(MinimalAPI)
 class USkeletalMeshVertexAttributePaintTool :
 	public UMeshVertexAttributePaintToolBase,
-	public ISkeletalMeshGeometryIsolationAwareTool,
-	public IHotkeyHintProviderTool
+	public ISkeletalMeshGeometryIsolationAwareTool
 {
 	GENERATED_BODY()
 
@@ -86,9 +84,6 @@ public:
 
 	// ISkeletalMeshGeometryIsolationAwareTool
 	UE_API virtual bool IsInputIsolationValidOnOutput() const override;
-
-	// IHotkeyHintProviderTool
-	UE_API virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
 
 protected:
 	UE_API const TArray<FTransform>& GetComponentSpaceBoneTransforms();

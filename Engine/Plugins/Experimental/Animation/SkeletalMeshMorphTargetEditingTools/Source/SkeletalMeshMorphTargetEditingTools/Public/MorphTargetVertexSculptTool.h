@@ -10,7 +10,6 @@
 #include "MeshDescription.h"
 #include "ReferenceSkeleton.h"
 #include "SkeletalMesh/SkeletalMeshToolsHelper.h"
-#include "SkeletalMesh/IHotkeyHintProviderTool.h"
 #include "SkeletalMesh/ISkeletalMeshGeometryIsolationAwareTool.h"
 
 #include "MorphTargetVertexSculptTool.generated.h"
@@ -38,14 +37,11 @@ class UMorphTargetVertexSculptTool :
 	public UMeshVertexSculptTool,
 	public ISkeletalMeshEditingInterface,
 	public IMorphTargetEditingToolInterface,
-	public ISkeletalMeshGeometryIsolationAwareTool,
-	public IHotkeyHintProviderTool
+	public ISkeletalMeshGeometryIsolationAwareTool 
 {
 	GENERATED_BODY()
 
 public:
-	static constexpr const TCHAR* ActionCommandsContextName = TEXT("SkeletalMeshMorphTargetVertexSculptTool");
-
 	virtual FName GetEditingMorphTarget();
 	virtual TMap<FName, float> GetMorphTargetWeights();
 	virtual const TArray<FTransform>& GetComponentSpaceBoneTransforms();
@@ -77,10 +73,7 @@ public:
 
 	// ISkeletalMeshGeometryIsolationAwareTool
 	virtual bool IsInputIsolationValidOnOutput() const override;
-
-	// IHotkeyHintProviderTool
-	virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
-
+	
 protected:
 	friend class FMorphTargetVertexSculptNonSymmetricChange;
 	virtual void RegisterBrushes() override;

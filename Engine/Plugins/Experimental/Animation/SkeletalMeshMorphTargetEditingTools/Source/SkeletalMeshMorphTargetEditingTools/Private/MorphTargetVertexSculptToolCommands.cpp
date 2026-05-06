@@ -8,7 +8,7 @@
 
 FMorphTargetVertexSculptToolActionCommands::FMorphTargetVertexSculptToolActionCommands()
 	: TInteractiveToolCommands<FMorphTargetVertexSculptToolActionCommands>(
-		UMorphTargetVertexSculptTool::ActionCommandsContextName,
+		TEXT("SkeletalMeshMorphTargetVertexSculptTool"),
 		LOCTEXT("ContextDescription", "Skeletal Mesh Morph Target Vertex Sculpt Tool"),
 		NAME_None,
 		FAppStyle::GetAppStyleSetName())

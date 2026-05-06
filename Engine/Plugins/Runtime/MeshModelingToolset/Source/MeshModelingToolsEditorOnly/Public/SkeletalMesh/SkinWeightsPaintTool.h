@@ -11,7 +11,6 @@
 #include "DynamicSubmesh3.h"
 #include "GroupTopology.h"
 #include "ISkeletalMeshGeometryIsolationAwareTool.h"
-#include "IHotkeyHintProviderTool.h"
 #include "SkeletalMeshAttributes.h"
 #include "Misc/Optional.h"
 #include "Containers/Map.h"
@@ -686,14 +685,11 @@ class USkinWeightsPaintTool :
 	public UDynamicMeshBrushTool, 
 	public ISkeletalMeshEditingInterface, 
 	public ISkeletalMeshGeometryIsolationAwareTool,
-	public IInteractiveToolManageGeometrySelectionAPI,
-	public IHotkeyHintProviderTool
+	public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 
 public:
-	static constexpr const TCHAR* ActionCommandsContextName = TEXT("SkeletalMeshModelingToolsSkinWeightsPaintTool");
-
 	// Derived tools can optionally override these if they are invoked in editors that don't offer skeletal mesh editor context object
 	UE_API virtual EMeshLODIdentifier GetEditingLOD();
 	UE_API virtual const TArray<FTransform>& GetComponentSpaceBoneTransforms();
@@ -892,9 +888,6 @@ public:
 	
 	// IInteractiveToolManageGeometrySelectionAPI
 	UE_API virtual bool IsInputSelectionValidOnOutput() override;
-
-	// IHotkeyHintProviderTool
-	UE_API virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
 protected:
 	// UInteractiveTool overrides
 	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;

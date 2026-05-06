@@ -3167,36 +3167,8 @@ bool USkinWeightsPaintTool::IsInputSelectionValidOnOutput()
 	return true;
 }
 
-namespace SkinWeightsPaintTool::Private
-{
-	namespace Commands
-	{
-		constexpr const TCHAR* ToggleSelectedLockState = TEXT("Toggle Selected Lock State");
-		constexpr const TCHAR* ToggleBypassLocks       = TEXT("Toggle Bypass Locks");
-	}
-
-	constexpr const TCHAR* const HotkeyHintCommands[] = {
-		Commands::ToggleSelectedLockState,
-		Commands::ToggleBypassLocks,
-	};
-}
-
-void USkinWeightsPaintTool::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
-{
-	for (const TCHAR* CommandName : SkinWeightsPaintTool::Private::HotkeyHintCommands)
-	{
-		IHotkeyHintProviderTool::TryAppendCommandHint(OutHints, ActionCommandsContextName, CommandName);
-	}
-
-	// B+drag is owned by BrushEditBehavior (UBaseBrushTool::BrushEditBehavior), not a FUICommandInfo.
-	OutHints.Add({ LOCTEXT("HintBrushSize", "Brush Size"), LOCTEXT("HintBrushSizeChord", "B + drag left/right") });
-	OutHints.Add({ LOCTEXT("HintBrushStrength", "Brush Strength"), LOCTEXT("HintBrushStrengthChord", "B + drag up/down") });
-}
-
 void USkinWeightsPaintTool::RegisterActions(FInteractiveToolActionSet& ActionSet)
 {
-	using namespace SkinWeightsPaintTool::Private;
-
 	Super::RegisterActions(ActionSet);
 	
 	
@@ -3206,7 +3178,7 @@ void USkinWeightsPaintTool::RegisterActions(FInteractiveToolActionSet& ActionSet
 			return ActionId++;
 		};
 
-	ActionSet.RegisterAction(this, GetActionId(), Commands::ToggleSelectedLockState,
+	ActionSet.RegisterAction(this, GetActionId(), TEXT("Toggle Selected Lock State"),
 		LOCTEXT("ToggleSelectedLockState", "Toggle Selected Lock State"),
 		LOCTEXT("ToggleSelectedLockStateDesc", "Toggle the lock state for selected bone(s)"),
 		EModifierKey::None, EKeys::L,
@@ -3216,7 +3188,7 @@ void USkinWeightsPaintTool::RegisterActions(FInteractiveToolActionSet& ActionSet
 			GetToolManager()->DisplayMessage(LOCTEXT("ToggleLockMessage", "Toggled the lock state for selected bone(s) "), EToolMessageLevel::UserNotification);
 		});
 
-	ActionSet.RegisterAction(this, GetActionId(), Commands::ToggleBypassLocks,
+	ActionSet.RegisterAction(this, GetActionId(), TEXT("Toggle Bypass Locks"),
 		LOCTEXT("ToggleBypassLock", "Toggle Bypass Locks"),
 		LOCTEXT("ToggleBypassLockDesc", "Toggle Bypass Locks"),
 		EModifierKey::Alt, EKeys::L,
