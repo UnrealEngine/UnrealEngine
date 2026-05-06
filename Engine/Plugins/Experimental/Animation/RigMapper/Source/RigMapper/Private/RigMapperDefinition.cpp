@@ -380,6 +380,11 @@ bool FRigMapperMathFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinit
 	return OutBakedInput.Key.IsValid() && !bMissingIsNotNullOutput; // if we have a missing definition which is not defined as a NullOutput, flag a failure
 }
 
+bool FRigMapperMathFeature::ContainsInput(const FString& InInput) const
+{
+	return Inputs.ContainsByPredicate([InInput](const FRigMapperMathInput& Other) { return Other.NodeName == InInput; });
+}
+
 bool FRigMapperFeatureDefinitions::AddFromJsonObject(const FString& FeatureName, const TSharedPtr<FJsonObject>& JsonObject)
 {
 	if (!JsonObject->HasTypedField<EJson::String>(TEXT("type")))
@@ -921,74 +926,6 @@ bool URigMapperDefinition::WasDefinitionValidated() const
 	return bValidated;
 }
 
-FRigMapperFeature* URigMapperDefinition::GetFeature(const FString& InFeatureName, const ERigMapperFeatureType InFeatureType)
-{
-	switch (InFeatureType)
-	{
-	case ERigMapperFeatureType::Multiply:
-		return Features.Multiply.FindByPredicate([InFeatureName](const FRigMapperMultiplyFeature& Other) { return Other.Name == InFeatureName; });
-
-	case ERigMapperFeatureType::WeightedSum:
-		return Features.WeightedSums.FindByPredicate([InFeatureName](const FRigMapperWsFeature& Other) { return Other.Name == InFeatureName; });
-
-	case ERigMapperFeatureType::SDK:
-		return Features.SDKs.FindByPredicate([InFeatureName](const FRigMapperSdkFeature& Other) { return Other.Name == InFeatureName; });
-
-	case ERigMapperFeatureType::Input:
-		return Features.Inputs.FindByPredicate([InFeatureName](const FRigMapperFeature& Other) { return Other.Name == InFeatureName; });
-
-	case ERigMapperFeatureType::Output:
-		return Features.Outputs.FindByPredicate([InFeatureName](const FRigMapperOutputFeature& Other) { return Other.Name == InFeatureName; });
-
-	case ERigMapperFeatureType::NullOutput:
-		return Features.NullOutputs.FindByPredicate([InFeatureName](const FRigMapperNullOutputFeature& Other) { return Other.Name == InFeatureName; });
-
-	default:
-		break;
-	}
-	return nullptr;
-}
-
-bool URigMapperDefinition::DeleteFeature(const FString& InFeatureName, const ERigMapperFeatureType InFeatureType)
-{
-	switch (InFeatureType)
-	{
-	case ERigMapperFeatureType::Multiply:
-		return Features.Multiply.RemoveAll([InFeatureName](const FRigMapperFeature& InOther) { return InOther.Name == InFeatureName; }) != 0;		
-
-	case ERigMapperFeatureType::WeightedSum:
-		return Features.WeightedSums.RemoveAll([InFeatureName](const FRigMapperWsFeature& Other) { return Other.Name == InFeatureName; }) != 0;
-
-	case ERigMapperFeatureType::SDK:
-		return Features.SDKs.RemoveAll([InFeatureName](const FRigMapperSdkFeature& Other) { return Other.Name == InFeatureName; }) != 0;
-
-	case ERigMapperFeatureType::Input:		
-		if (Features.Inputs.RemoveAll([InFeatureName](const FRigMapperFeature& Other) { return Other.Name == InFeatureName; }) != 0)
-		{
-			Inputs.Remove(InFeatureName);
-			return true;
-		}
-		break;
-	case ERigMapperFeatureType::Output:		
-		if (Features.Outputs.RemoveAll([InFeatureName](const FRigMapperOutputFeature& Other) { return Other.Name == InFeatureName; }) != 0)
-		{
-			Outputs.Remove(InFeatureName);
-			return true;
-		}
-		break;
-	case ERigMapperFeatureType::NullOutput:
-		if (Features.NullOutputs.RemoveAll([InFeatureName](const FRigMapperNullOutputFeature& Other) { return Other.Name == InFeatureName; }) != 0)
-		{
-			NullOutputs.Remove(InFeatureName);
-			return true;
-		}
-		break;
-	default:
-		break;
-	}
-	return false;
-}
-
 bool URigMapperDefinition::IsDefinitionValid(bool bWarn, bool bForce) const
 {
 	if (!bForce && WasDefinitionValidated())
@@ -1198,6 +1135,11 @@ bool FRigMapperMultiplyFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDef
 	return OutBakedInput.Key.IsValid() && !bMissingIsNotNullOutput; // if we have a missing definition which is not defined as a NullOutput, flag a failure
 }
 
+bool FRigMapperMultiplyFeature::ContainsInput(const FString& InInput) const
+{
+	return Inputs.Contains(InInput);
+}
+
 bool FRigMapperWsFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const
 {
 	const FString BakedInputName = FString::Printf(TEXT("%s:%d"), *Name, DefinitionIndex);
@@ -1240,6 +1182,11 @@ bool FRigMapperWsFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinitio
 	}
 
 	return OutBakedInput.Key.IsValid() && !bMissingIsNotNullOutput; // if we have a missing definition which is not defined as a NullOutput, flag a failure
+}
+
+bool FRigMapperWsFeature::ContainsInput(const FString& InInput) const
+{
+	return Inputs.Contains(InInput);
 }
 
 bool FRigMapperSdkFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const
@@ -1511,6 +1458,48 @@ bool URigMapperLinkedDefinitions::AreLinkedDefinitionsValid() const
 				if (!SourceDefinitions[DefinitionIndex]->Inputs.Contains(Output.Key))
 				{
 					UE_LOGF(LogRigMapper, Warning, "Could not find matching input in definition %d for output %ls in definition %d. Output will be dropped.", DefinitionIndex, *Output.Key, DefinitionIndex - 1)
+				}
+			}
+
+			for (const FString& Input : SourceDefinitions[DefinitionIndex]->Inputs)
+			{
+				// Check if this input is satisfied by a NullOutput from the previous layer
+				if (SourceDefinitions[DefinitionIndex - 1]->NullOutputs.Contains(Input))
+				{
+					// Verify it's not used as a real input to any feature
+					TArray<FString> FeatureNames;
+					SourceDefinitions[DefinitionIndex]->Features.GetFeatureNames(FeatureNames);
+
+					bool bUsedInFeature = false;
+					for (const FString& FeatureName : FeatureNames)
+					{
+						ERigMapperFeatureType FeatureType;
+						if (const FRigMapperFeature* Feature = SourceDefinitions[DefinitionIndex]->Features.Find(FeatureName, FeatureType))
+						{
+							if (Feature->ContainsInput(Input))
+							{
+								bUsedInFeature = true;
+								break;
+							}
+						}
+					}
+
+					// Also check if it's directly referenced by an Output mapping
+					bool bUsedInOutput = false;
+					for (const TPair<FString, FString>& Output : SourceDefinitions[DefinitionIndex]->Outputs)
+					{
+						if (Output.Value == Input)
+						{
+							bUsedInOutput = true;
+							break;
+						}
+					}
+
+					if (bUsedInFeature || bUsedInOutput)
+					{
+						UE_LOGF(LogRigMapper, Warning, "Input %ls in definition %d is sourced from a NullOutput in definition %d but is used in features/outputs. It will have no value at runtime.", *Input, DefinitionIndex, DefinitionIndex - 1)
+							bOk = false;
+					}
 				}
 			}
 		}

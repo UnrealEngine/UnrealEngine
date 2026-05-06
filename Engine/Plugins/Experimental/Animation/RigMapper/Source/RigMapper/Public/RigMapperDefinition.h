@@ -75,6 +75,8 @@ public:
 
 	virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const { return false; }
 
+	virtual bool ContainsInput(const FString& InInput) const { return false; };
+
 	bool operator==(const FRigMapperFeature& InOther) const
 	{
 		return Name == InOther.Name;
@@ -123,6 +125,7 @@ public:
 	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::MathOp; }
 	UE_API virtual void GetInputs(TArray<FString>& OutInputs) const override;
 	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
+	UE_API virtual bool ContainsInput(const FString& InInput) const override;
 
 	static int32 GetMinInputCount(ERigMapperMathOperation Op)
 	{
@@ -196,6 +199,8 @@ public:
 
 	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
 
+	UE_API virtual bool ContainsInput(const FString& InInput) const override;
+
 	bool operator==(const FRigMapperMultiplyFeature& InOther) const
 	{
 		return FRigMapperFeature::operator==(InOther) && Inputs == InOther.Inputs;
@@ -253,6 +258,8 @@ public:
 	UE_API virtual void GetInputs(TArray<FString>& OutInputs) const override;
 
 	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
+
+	UE_API virtual bool ContainsInput(const FString& InInput) const override;
 
 	bool operator==(const FRigMapperWsFeature& InOther) const
 	{
@@ -319,6 +326,8 @@ public:
 
 	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
 
+	UE_API virtual bool ContainsInput(const FString& InInput) const override { return Input == InInput; };
+
 	static UE_API bool BakeKeys(const FRigMapperSdkFeature& InSdk, const FRigMapperSdkFeature& OutSdk, TArray<FRigMapperSdkKey>& BakedKeys);
 
 	bool operator==(const FRigMapperSdkFeature& InOther) const
@@ -327,42 +336,6 @@ public:
 	}
 };
 
-USTRUCT(BlueprintType)
-struct FRigMapperOutputFeature : public FRigMapperFeature
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Animation|Rig Mapper", meta=(DisplayPriority=1))
-	FString Input;
-
-public:
-	FRigMapperOutputFeature() {}
-
-	explicit FRigMapperOutputFeature(const FString& InName) : FRigMapperFeature(InName) { }
-
-	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::Output; }
-
-	virtual void GetInputs(TArray<FString>& OutInputs) const override { OutInputs = { Input }; };
-
-	bool operator==(const FRigMapperOutputFeature& InOther) const
-	{
-		return FRigMapperFeature::operator==(InOther) && Input == InOther.Input;
-	}
-};
-
-USTRUCT(BlueprintType)
-struct FRigMapperNullOutputFeature : public FRigMapperFeature
-{
-	GENERATED_BODY()
-
-public:
-	FRigMapperNullOutputFeature() {}
-
-	explicit FRigMapperNullOutputFeature(const FString& InName) : FRigMapperFeature(InName) { }
-
-	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::NullOutput; }
-};
 
 USTRUCT(BlueprintType)
 struct FRigMapperFeatureDefinitions
@@ -380,16 +353,6 @@ struct FRigMapperFeatureDefinitions
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation|Rig Mapper")
 	TArray<FRigMapperMathFeature> MathOps;
-
-	/** RigMapper Features that are not serialized, but created on startup from strings in the Definition */
-	UPROPERTY(Transient)
-	TArray<FRigMapperFeature> Inputs;
-
-	UPROPERTY(Transient)
-	TArray<FRigMapperOutputFeature> Outputs;
-
-	UPROPERTY(Transient)
-	TArray<FRigMapperNullOutputFeature> NullOutputs;
 
 public:
 	UE_API bool AddFromJsonObject(const FString& FeatureName, const TSharedPtr<FJsonObject>& JsonObject);
@@ -478,13 +441,6 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Animation|Rig Mapper")
 	UE_API bool WasDefinitionValidated() const;
-
-	/**
-	 * Gets the Feature by name and type, including Inputs, Outputs and NullOutputs.
-	 */
-	UE_API FRigMapperFeature* GetFeature(const FString& InFeatureName, const ERigMapperFeatureType InFeatureType);
-
-	UE_API bool DeleteFeature(const FString& InFeatureName, const ERigMapperFeatureType InFeatureType);
 
 private:
 	bool LoadInputsFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject);
