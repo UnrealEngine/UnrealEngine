@@ -35,6 +35,7 @@ public class AudioInsightsEditor : ModuleRules
 				"Slate",
 				"SlateCore",
 				"TraceAnalysis",
+				"TraceLog",
 				"UnrealEd",
 				"WorkspaceMenuStructure",
 			}
