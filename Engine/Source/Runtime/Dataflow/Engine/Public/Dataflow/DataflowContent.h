@@ -243,13 +243,21 @@ public:
 	UE_API virtual void SetActorProperties(TObjectPtr<AActor>& PreviewActor) const override;
 
 protected:
+#if WITH_EDITOR
+	UFUNCTION()
+	bool ShouldFilterAnimation(const FAssetData& AssetData) const;
+#endif
 
 	/** Data flow skeletal mesh*/
 	UPROPERTY(EditAnywhere, Category = "Preview", Transient, SkipSerialization)
 	TObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
 
-	/** Animation asset to be used to preview simulation */
+	/** Enable animation filtering */
 	UPROPERTY(EditAnywhere, Category = "Preview", Transient, SkipSerialization)
+	bool bListCompatibleAnimationsOnly = true;
+
+	/** Animation asset to be used to preview simulation */
+	UPROPERTY(EditAnywhere, Category = "Preview", Transient, SkipSerialization, meta = (GetAssetFilter = "ShouldFilterAnimation"))
 	TObjectPtr<UAnimationAsset> AnimationAsset = nullptr;
 
 	/** Boolean to control if the skeletal mesh could be edited or not */
