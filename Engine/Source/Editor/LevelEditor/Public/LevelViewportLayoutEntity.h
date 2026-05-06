@@ -19,14 +19,15 @@ public:
 	UE_API virtual TSharedRef<SWidget> AsWidget() const override;
 	UE_API virtual TSharedPtr<SLevelViewport> AsLevelViewport() const override;
 
-	UE_API bool IsPlayInEditorViewportActive() const;
-	UE_API void RegisterGameViewportIfPIE();
-	UE_API void SetKeyboardFocus();
-	UE_API void OnLayoutDestroyed();
-	UE_API void SaveConfig(const FString& ConfigSection);
-	UE_API FLevelEditorViewportClient& GetLevelViewportClient() const;
-	UE_API FName GetType() const;
-	UE_API void TakeHighResScreenShot() const;
+	UE_API virtual bool IsPlayInEditorViewportActive() const override;
+
+	UE_API virtual void RegisterGameViewportIfPIE() override;
+	UE_API virtual void SetKeyboardFocus() override;
+	UE_API virtual void OnLayoutDestroyed() override;
+	UE_API virtual void SaveConfig(const FString& ConfigSection) override;
+	UE_API virtual FLevelEditorViewportClient& GetLevelViewportClient() const override;
+	UE_API virtual FName GetType() const override;
+	UE_API virtual void TakeHighResScreenShot() const override;
 
 protected:
 

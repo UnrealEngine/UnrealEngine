@@ -41,12 +41,12 @@ bool FLevelViewportLayoutEntity::IsPlayInEditorViewportActive() const
 
 void FLevelViewportLayoutEntity::RegisterGameViewportIfPIE()
 {
-	return LevelViewport->RegisterGameViewportIfPIE();
+	LevelViewport->RegisterGameViewportIfPIE();
 }
 
 void FLevelViewportLayoutEntity::SetKeyboardFocus()
 {
-	return LevelViewport->SetKeyboardFocusToThisViewport();
+	LevelViewport->SetKeyboardFocusToThisViewport();
 }
 
 void FLevelViewportLayoutEntity::OnLayoutDestroyed()
