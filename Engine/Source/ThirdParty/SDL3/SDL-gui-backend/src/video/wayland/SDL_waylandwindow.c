@@ -2315,71 +2315,6 @@ void Wayland_HideWindow(SDL_VideoDevice *_this, SDL_Window *window)
     }
 
     // Be sure to detach after this is done, otherwise ShowWindow crashes!
-    /* EG BEGIN */
-    /* Epic Games: For Vulkan windows whose roles are kept alive, attach a 1x1
-     * transparent buffer instead of NULL. Attaching NULL unmaps the surface permanently
-     * (the compositor ignores all future commits), but a transparent buffer keeps the
-     * surface mapped while making it invisible. Vulkan's next present overwrites it.
-     * For non-Vulkan windows, use the standard NULL detach.
-     */
-    if (window->flags & SDL_WINDOW_VULKAN) {
-        // Create the transparent buffer lazily on first use. The pool is a transient
-        // allocator: we pull a 1x1 ARGB wl_buffer out of it, zero the mapped memory
-        // (ARGB all zeros = transparent), then release the pool. The wl_buffer
-        // remains valid because the compositor holds its own mapping via the SHM fd.
-        if (!data->transparent_buffer) {
-            Wayland_SHMPool *pool = Wayland_AllocSHMPool(4); // 1 * 1 * sizeof(ARGB)
-            if (pool) {
-                void *buf_data = NULL;
-                data->transparent_buffer = Wayland_AllocBufferFromPool(pool, 1, 1, &buf_data);
-                if (data->transparent_buffer && buf_data) {
-                    SDL_memset(buf_data, 0, 4);
-                }
-                Wayland_ReleaseSHMPool(pool);
-            }
-        }
-        if (data->transparent_buffer) {
-            // Clear the opaque region so the compositor treats the surface as fully
-            // transparent. Without this, the 1x1 buffer renders as a black rectangle.
-            struct wl_region *empty_region = wl_compositor_create_region(data->compositor);
-            wl_surface_set_opaque_region(wind->surface, empty_region);
-            wl_region_destroy(empty_region);
-
-            wl_surface_attach(wind->surface, data->transparent_buffer, 0, 0);
-            wl_surface_damage_buffer(wind->surface, 0, 0, 1, 1);
-            wl_surface_commit(wind->surface);
-        }
-    }
-	
-    /* Epic Games: For Vulkan windows, don't destroy the xdg shell surface roles on hide.
-     * The Vulkan swapchain holds a reference to the wl_surface and may still be presenting
-     * on the RHI thread. Destroying the role while Vulkan is presenting causes a crash.
-     * The roles were assigned during CreateWindow and will be reused on subsequent Show calls.
-     *
-     * For popup/tooltip windows, we keep the roles alive but explicitly transfer keyboard
-     * focus back to the parent so the compositor doesn't hold the grab on the hidden popup.
-     */
-    if (window->flags & SDL_WINDOW_VULKAN) {
-        if (SDL_WINDOW_IS_POPUP(window) && (window->flags & SDL_WINDOW_POPUP_MENU)) {
-            // Transfer keyboard focus back to the parent to avoid the compositor
-            // holding the implicit popup grab on this (now hidden) surface.
-            SDL_Window *new_focus = window->parent;
-            bool set_focus = window == SDL_GetKeyboardFocus();
-            while (SDL_WINDOW_IS_POPUP(new_focus) && (new_focus->is_hiding || new_focus->is_destroying)) {
-                new_focus = new_focus->parent;
-                if (!set_focus) {
-                    set_focus = new_focus == SDL_GetKeyboardFocus();
-                }
-            }
-            Wayland_SetKeyboardFocus(new_focus, set_focus);
-        }
-
-        wind->show_hide_sync_required = true;
-        struct wl_callback *cb = wl_display_sync(_this->internal->display);
-        wl_callback_add_listener(cb, &show_hide_sync_listener, (void*)((uintptr_t)window->id));
-        return;
-    }
-    /* EG END */
 
     // Clean up the export handle.
     if (wind->exported) {
@@ -3028,14 +2963,20 @@ bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
     data->hit_test_result = SDL_HITTEST_NORMAL;
 
     /* EG BEGIN */
-    /* Epic Games: When the window has SDL_WINDOW_VULKAN set, assign the xdg shell surface
-     * role immediately during creation. Vulkan's vkCreateSwapchainKHR commits to the
-     * wl_surface, and without a role assigned this causes a Wayland protocol violation
-     * (xdg_wm_base error 4). We assign just the role here without making the window visible —
-     * ShowWindow will detect the existing role and skip re-creation.
+    /* Epic Games: For SDL_WINDOW_VULKAN windows, assign the xdg shell role here in
+     * CreateWindow rather than waiting for ShowWindow. Vulkan's vkCreateSwapchainKHR
+     * (called by UE between CreateWindow and ShowWindow when setting up the viewport)
+     * internally commits a buffer to the wl_surface via Mesa's WSI. xdg-shell requires
+     * the role to be assigned BEFORE any buffer commit; otherwise the compositor
+     * raises xdg_wm_base error 4: "wl_surface already has a buffer committed".
      *
-     * For libdecor windows, force them to use plain XDG instead — libdecor manages the
-     * entire xdg lifecycle through its frame API and doesn't support pre-creating the surface.
+     * This is independent of the (now-rolled-back) transparent-buffer keep-alive trick:
+     * even with upstream's destroy-role-on-hide pattern, the role still needs to exist
+     * before Vulkan presents to the surface. ShowWindow's role-creation guards detect
+     * the existing role and skip re-creation.
+     *
+     * libdecor manages the entire xdg lifecycle through its frame API and doesn't
+     * support pre-creating the surface, so force libdecor windows to plain XDG.
      */
     if ((window->flags & SDL_WINDOW_VULKAN) && !custom_surface_role && c->shell.xdg &&
         !data->shell_surface.xdg.surface) {
@@ -3043,7 +2984,8 @@ bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
             data->shell_surface_type = WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL;
         }
 
-        /* Create the xdg_surface first — needed for both toplevel and popup. */
+        /* Popups get their role during ShowWindow -- early assignment causes sizing
+         * issues because the window dimensions aren't finalized at creation time. */
         if (data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL) {
             data->shell_surface.xdg.surface = xdg_wm_base_get_xdg_surface(c->shell.xdg, data->surface);
             xdg_surface_set_user_data(data->shell_surface.xdg.surface, data);
@@ -3054,21 +2996,18 @@ bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
             xdg_toplevel_add_listener(data->shell_surface.xdg.toplevel.xdg_toplevel, &toplevel_listener_xdg, data);
             SDL_SetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WAYLAND_XDG_TOPLEVEL_POINTER, data->shell_surface.xdg.toplevel.xdg_toplevel);
 
-            /* The commit below triggers the compositor to send the initial configure. That
-             * event may dispatch before Wayland_ShowWindow runs (for child toplevels whose
-             * first show is deferred until the parent's show iterates its children). The
-             * toplevel configure handler only transitions the status when it is already
-             * WAITING_FOR_CONFIGURE, so set that state here rather than let the configure
-             * race against ShowWindow. */
+            /* The commit below triggers the compositor to send the initial configure.
+             * That event may dispatch before Wayland_ShowWindow runs (for child
+             * toplevels whose first show is deferred until the parent's show iterates
+             * its children). The toplevel configure handler only transitions the
+             * status when it is already WAITING_FOR_CONFIGURE, so set that state here
+             * rather than let the configure race against ShowWindow. */
             data->shell_surface_status = WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE;
 
             wl_surface_commit(data->surface);
         }
-        /* Popups get their role during ShowWindow — early assignment causes sizing issues
-         * because the window dimensions aren't finalized at creation time.
-         */
     }
-	/* EG END */
+    /* EG END */
 
     return true;
 }

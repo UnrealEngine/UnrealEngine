@@ -87,14 +87,6 @@ struct SDL_VideoData
     struct wl_fixes *wl_fixes;
     struct zwp_pointer_gestures_v1 *zwp_pointer_gestures;
 
-    /* EG BEGIN */
-    // Epic Games: 1x1 transparent buffer used to visually hide Vulkan popup surfaces
-    // without unmapping them (which would make them impossible to re-show).
-    // Allocated lazily in Wayland_HideWindow via a transient SHMPool; the wl_buffer
-    // outlives the pool and is destroyed in Wayland_VideoCleanup.
-    struct wl_buffer *transparent_buffer;
-    /* EG END */
-
     struct xkb_context *xkb_context;
 
     struct wl_list seat_list;

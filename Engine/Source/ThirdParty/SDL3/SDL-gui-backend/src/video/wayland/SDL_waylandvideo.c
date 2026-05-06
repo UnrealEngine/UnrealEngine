@@ -1549,15 +1549,6 @@ static void Wayland_VideoCleanup(SDL_VideoDevice *_this)
 
     Wayland_FiniMouse(data);
 
-    /* EG BEGIN */
-    // Epic Games: Destroy the transparent hide buffer. The wl_shm_pool that produced
-    // it was already released back in Wayland_HideWindow; only the wl_buffer survives.
-    if (data->transparent_buffer) {
-        wl_buffer_destroy(data->transparent_buffer);
-        data->transparent_buffer = NULL;
-    }
-    /* EG END */
-
     if (data->pointer_constraints) {
         zwp_pointer_constraints_v1_destroy(data->pointer_constraints);
         data->pointer_constraints = NULL;
