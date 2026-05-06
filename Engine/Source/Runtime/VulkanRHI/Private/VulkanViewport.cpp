@@ -347,7 +347,17 @@ void FVulkanViewport::CheckSwapChain()
 {
 	check(IsInGameThread());
 
-	if (SwapChain && FPlatformAtomics::AtomicRead(&LockToVsync) != SwapChain->DoesLockToVsync())
+	// Honor platform-side recreate requests (Linux uses this after a Hide/Show cycle
+	// Vulkan WSI's OUT_OF_DATE detection across xdg role destroy/recreate is unreliable).
+	// Must NOT gate on SwapChain FVulkanSwapChain::Create can leave it null after a
+	// graceful surface-lost bail, and we still need to recreate when the platform asks.
+	const bool bPlatformRequestsRecreate =
+		FVulkanPlatform::TryConsumeSwapchainRecreateRequest(WindowHandle);
+
+	const bool bVsyncChanged =
+		SwapChain && FPlatformAtomics::AtomicRead(&LockToVsync) != SwapChain->DoesLockToVsync();
+
+	if (bPlatformRequestsRecreate || bVsyncChanged)
 	{
 		FVulkanPlatformWindowContext WindowContext(WindowHandle);
 

@@ -390,7 +390,7 @@ bool FVulkanLinuxPlatform::IsWindowValid(void* WindowHandle)
 		return false;
 	}
 
-	// Also check SDL's own hidden flag — a hidden window has no valid surface role on Wayland.
+	// Also check SDL's own hidden flag -- a hidden window has no valid surface role on Wayland.
 	if (SDL_GetWindowFlags(Window) & SDL_WINDOW_HIDDEN)
 	{
 		return false;
@@ -406,3 +406,29 @@ bool FVulkanLinuxPlatform::IsWindowValid(void* WindowHandle)
 
 	return true;
 }
+
+bool FVulkanLinuxPlatform::TryConsumeSwapchainRecreateRequest(void* WindowHandle)
+{
+	if (!WindowHandle)
+	{
+		return false;
+	}
+
+	SDL_Window* Window = static_cast<SDL_Window*>(WindowHandle);
+
+	// SDL_GetWindowID returns 0 on destroyed windows; don't touch properties on those.
+	if (SDL_GetWindowID(Window) == 0)
+	{
+		return false;
+	}
+
+	SDL_PropertiesID Props = SDL_GetWindowProperties(Window);
+	if (!SDL_GetBooleanProperty(Props, "UE.window.swapchain_needs_recreate", false))
+	{
+		return false;
+	}
+
+	SDL_SetBooleanProperty(Props, "UE.window.swapchain_needs_recreate", false);
+	return true;
+}
+

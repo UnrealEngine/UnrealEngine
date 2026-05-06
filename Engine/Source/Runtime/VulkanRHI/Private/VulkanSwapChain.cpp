@@ -155,8 +155,21 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 #define VERIFYVULKANSURFACERESULT(VkFunction) \
 	{\
 		const VkResult ScopedResult = VkFunction; \
-		if (ScopedResult == VK_ERROR_SURFACE_LOST_KHR) \
+		/* Bail gracefully on the recoverable surface-state errors: \
+		 *  - SURFACE_LOST_KHR: the surface backing has gone away. \
+		 *  - INITIALIZATION_FAILED: on Linux X11/XWayland a destroyed underlying window \
+		 *    surfaces here (driver-translated X11 BadWindow). \
+		 *  - NATIVE_WINDOW_IN_USE_KHR: another swapchain still holds the surface, or \
+		 *    another API holds the native window. Common during rapid popup churn on \
+		 *    XWayland when an old viewport's swapchain is still being torn down. \
+		 * Returning null lets the caller retry next frame; fatal handling kills the \
+		 * editor mid-Slate-popup. */ \
+		if (ScopedResult == VK_ERROR_SURFACE_LOST_KHR || \
+		    ScopedResult == VK_ERROR_INITIALIZATION_FAILED || \
+		    ScopedResult == VK_ERROR_NATIVE_WINDOW_IN_USE_KHR) \
 		{ \
+			UE_LOGF(LogVulkanRHI, Warning, "Swapchain surface bail (%ls) at %ls; returning null for caller retry.", \
+				VK_TYPE_TO_STRING(VkResult, ScopedResult), TEXT(#VkFunction)); \
 			DestroyRecreateInfo(); \
 			VulkanRHI::vkDestroySurfaceKHR(InInstance, Surface, VULKAN_CPU_ALLOCATOR); \
 			return nullptr; \

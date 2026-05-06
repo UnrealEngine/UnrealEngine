@@ -122,6 +122,9 @@ public:
 	// Platforms where surfaces can be invalidated externally (e.g. Wayland) should override this.
 	static bool IsWindowValid(void* WindowHandle) { return WindowHandle != nullptr; }
 
+	// Test-and-clear a platform-side swapchain-recreate request.
+	static bool TryConsumeSwapchainRecreateRequest(void* WindowHandle) { return false; }
+
 	// Ensure the last frame completed on the GPU
 	static bool RequiresWaitingForFrameCompletionEvent() { return true; }
 

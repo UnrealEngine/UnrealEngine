@@ -1049,6 +1049,13 @@ void FSlateUser::LockCursorInternal(const FWidgetPath& WidgetPath)
 
 TSharedRef<SWindow> FSlateUser::GetOrCreateTooltipWindow(TSharedPtr<SWindow> OwnerWindow)
 {
+	// Platforms without per-toplevel parent constraints share one tooltip window across
+	// owners -- avoids spawning a Vulkan viewport per owner.
+	if (!FSlateApplication::Get().GetPlatformApplication()->RequiresPerWindowTooltips())
+	{
+		OwnerWindow.Reset();
+	}
+
 	// Look up existing tooltip window for this owner
 	if (OwnerWindow)
 	{
@@ -1060,7 +1067,7 @@ TSharedRef<SWindow> FSlateUser::GetOrCreateTooltipWindow(TSharedPtr<SWindow> Own
 	}
 	else
 	{
-		// No owner — check for a previously created ownerless tooltip
+		// No owner -- check for a previously created ownerless tooltip
 		TWeakPtr<SWindow> NullKey;
 		TWeakPtr<SWindow>* FoundTooltip = TooltipWindowsByOwner.Find(NullKey);
 		if (FoundTooltip && FoundTooltip->IsValid())
@@ -1079,7 +1086,19 @@ TSharedRef<SWindow> FSlateUser::GetOrCreateTooltipWindow(TSharedPtr<SWindow> Own
 	{
 		TooltipWindowsByOwner.Add(nullptr, NewTooltipWindow);
 	}
-	FSlateApplication::Get().AddWindow(NewTooltipWindow, /*bShowImmediately =*/false);
+
+	// Plumb OwnerWindow through to the native layer when per-toplevel parents are required.
+	// Otherwise the platform falls back to SDL_GetMouseFocus(), which can disagree with the
+	// Slate owner when the cursor briefly sits over a different toplevel at creation time.
+	if (OwnerWindow.IsValid()
+		&& FSlateApplication::Get().GetPlatformApplication()->RequiresPerWindowTooltips())
+	{
+		FSlateApplication::Get().AddWindowAsNativeChild(NewTooltipWindow, OwnerWindow.ToSharedRef(), /*bShowImmediately =*/false);
+	}
+	else
+	{
+		FSlateApplication::Get().AddWindow(NewTooltipWindow, /*bShowImmediately =*/false);
+	}
 	return NewTooltipWindow;
 }
 

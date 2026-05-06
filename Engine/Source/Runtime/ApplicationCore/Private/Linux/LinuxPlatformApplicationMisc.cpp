@@ -360,13 +360,13 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 			}
 			else if (FParse::Value(FCommandLine::Get(), TEXT("-sdlvideodriver="), VideoDriverOverride))
 			{
-				// Command line always wins — use SDL_HINT_OVERRIDE to override even env vars.
+				// Command line always wins -- use SDL_HINT_OVERRIDE to override even env vars.
 				UE_LOGF(LogInit, Log, "Command line override: SDL video driver set to '%ls'", *VideoDriverOverride);
 				SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, TCHAR_TO_UTF8(*VideoDriverOverride), SDL_HINT_OVERRIDE);
 			}
 			else if (!(getenv("SDL_VIDEO_DRIVER") || getenv("SDL_VIDEODRIVER")))
 			{
-				// No command line override and no env var — check INI.
+				// No command line override and no env var -- check INI.
 				if (GConfig)
 				{
 					FString VideoDriverConfig;
@@ -504,6 +504,13 @@ struct FDeferredDestroyWindow
 };
 static TArray<FDeferredDestroyWindow> GWindowsPendingDestroy;
 
+struct FDeferredHideWindow
+{
+	SDL_Window* Window;
+	int32 FramesRemaining;
+};
+static TArray<FDeferredHideWindow> GWindowsPendingHide;
+
 void FLinuxPlatformApplicationMisc::TearDown()
 {
 	FGenericPlatformApplicationMisc::TearDown();
@@ -512,10 +519,12 @@ void FLinuxPlatformApplicationMisc::TearDown()
 	{
 		UE_LOGF(LogInit, Log, "Tearing down SDL.");
 
-		// Flush the deferred destroy queue before SDL_Quit. Windows left in this queue
-		// would be cleaned up by SDL_Quit, but on Wayland this triggers a Mutter bug
-		// (use-after-free in signal handler cleanup during wl_client_destroy).
-		// Explicitly destroying them first lets SDL do an orderly protocol teardown.
+		// SDL_DestroyWindow handles role + buffer teardown directly; pending hides are redundant.
+		GWindowsPendingHide.Empty();
+
+		// Drain destroys before SDL_Quit. SDL_Quit would clean these up itself, but on Wayland
+		// that triggers a Mutter use-after-free in wl_client_destroy signal cleanup; explicit
+		// destroys give an orderly protocol teardown instead.
 		for (int32 i = GWindowsPendingDestroy.Num() - 1; i >= 0; --i)
 		{
 			UE_LOGF(LogInit, Log, "TearDown: Destroying deferred window %p", GWindowsPendingDestroy[i].Window);
@@ -594,17 +603,79 @@ bool FLinuxPlatformApplicationMisc::IsThisApplicationForeground()
 
 void FLinuxPlatformApplicationMisc::DeferDestroyWindow(SDL_Window* Window)
 {
-	// Defer for 3 frames to ensure the RHI thread has fully drained any in-flight
-	// present operations for this window's surface.
-	// :todo: investigate use of sync point instead of fixed 3 frame delay
+	// 3-frame defer gives the RHI thread time to drain in-flight presents.
+	// :todo: replace fixed delay with an explicit RHI sync point.
+
+	// Destroy supersedes hide: SDL_DestroyWindow tears down the role itself, and a stale
+	// hide entry firing on a destroyed pointer is unsafe (SDL may have reissued the
+	// pointer to a different window).
+	for (int32 i = GWindowsPendingHide.Num() - 1; i >= 0; --i)
+	{
+		if (GWindowsPendingHide[i].Window == Window)
+		{
+			GWindowsPendingHide.RemoveAt(i);
+		}
+	}
+
+	// Dedupe -- Slate's destroy paths can fire twice for the same window.
+	for (const FDeferredDestroyWindow& Pending : GWindowsPendingDestroy)
+	{
+		if (Pending.Window == Window)
+		{
+			return;
+		}
+	}
+
 	GWindowsPendingDestroy.Add({Window, 3});
+}
+
+void FLinuxPlatformApplicationMisc::DeferHideWindow(SDL_Window* Window)
+{
+	// 3-frame defer drains the RHI thread before SDL_HideWindow destroys the xdg role.
+	// Caller must set UE.window.present_enabled=false before queueing so IsWindowValid
+	// gates RHI off immediately.
+	// :todo: replace fixed delay with an explicit RHI sync point.
+
+	// Dedupe -- Slate may call Hide() repeatedly during hover transitions.
+	for (const FDeferredHideWindow& Pending : GWindowsPendingHide)
+	{
+		if (Pending.Window == Window)
+		{
+			return;
+		}
+	}
+	GWindowsPendingHide.Add({Window, 3});
+}
+
+void FLinuxPlatformApplicationMisc::CancelDeferredHideWindow(SDL_Window* Window)
+{
+	// FLinuxWindow::Show() calls this to abort a pending hide for the rapid Hide/Show cycle.
+	for (int32 i = GWindowsPendingHide.Num() - 1; i >= 0; --i)
+	{
+		if (GWindowsPendingHide[i].Window == Window)
+		{
+			GWindowsPendingHide.RemoveAt(i);
+		}
+	}
 }
 
 void FLinuxPlatformApplicationMisc::PumpMessages( bool bFromMainLoop )
 {
 	if (GInitializedSDL && bFromMainLoop)
 	{
-		// Destroy windows that have been deferred long enough for the RHI thread to drain.
+		// Tick the deferred-hide queue. Order matters: hide before destroy so a window
+		// queued for both fires hide first while still alive.
+		for (int32 i = GWindowsPendingHide.Num() - 1; i >= 0; --i)
+		{
+			if (--GWindowsPendingHide[i].FramesRemaining <= 0)
+			{
+				UE_LOGF(LogLinuxWindow, Verbose, "Deferred SDL_HideWindow(%p)", GWindowsPendingHide[i].Window);
+				SDL_HideWindow(GWindowsPendingHide[i].Window);
+				GWindowsPendingHide.RemoveAt(i);
+			}
+		}
+
+		// Tick the deferred-destroy queue.
 		for (int32 i = GWindowsPendingDestroy.Num() - 1; i >= 0; --i)
 		{
 			if (--GWindowsPendingDestroy[i].FramesRemaining <= 0)

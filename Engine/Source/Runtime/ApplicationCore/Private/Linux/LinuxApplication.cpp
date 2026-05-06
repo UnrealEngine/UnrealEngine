@@ -233,6 +233,14 @@ bool FLinuxApplication::IsCursorDirectlyOverSlateWindow() const
 	return bInsideOwnWindow;
 }
 
+bool FLinuxApplication::RequiresPerWindowTooltips() const
+{
+	// Wayland needs per-toplevel pooling so xdg_popup gets the correct parent. X11 popups
+	// float over any window without that constraint, and the extra 1x1 SDL/Vulkan windows
+	// pooling produces have triggered NVIDIA WSI cascades there.
+	return FLinuxPlatformApplicationMisc::IsUsingWayland();
+}
+
 TSharedPtr<FGenericWindow> FLinuxApplication::GetWindowUnderCursor()
 {
 	// If we are drag and dropping the current window under the cursor will always be the DnD window
@@ -884,7 +892,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 				MessageHandler->OnCursorSet();
 
 				// Tooltip windows also receive enter/leave events as they map/raise, but they're
-				// decoration — they should never be considered the window "under" the cursor for
+				// decoration -- they should never be considered the window "under" the cursor for
 				// hit-testing.
 				if (!CurrentEventWindow->IsTooltipWindow())
 				{
@@ -894,7 +902,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 
 				UE_LOGF(LogLinuxWindow, Verbose, "Entered one of application windows. Cursor under Window: '%d'%hs",
 					CurrentEventWindow->GetID(),
-					CurrentEventWindow->IsTooltipWindow() ? " (tooltip — cache not updated)" : "");
+					CurrentEventWindow->IsTooltipWindow() ? " (tooltip -- cache not updated)" : "");
 			}
 		}
 		break;
@@ -908,7 +916,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 					UpdateMouseCaptureWindow((SDL_HWindow)GetCapture());
 				}
 
-				// Mirror of the MOUSE_ENTER filter: ignore leaves on tooltip windows — if we never
+				// Mirror of the MOUSE_ENTER filter: ignore leaves on tooltip windows -- if we never
 				// pointed the cache at the tooltip, we don't need to clear it when the tooltip
 				// unmaps.
 				if (CurrentEventWindow->IsTooltipWindow())
@@ -949,7 +957,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 			// SDL_PrivateSendMouseButton dedups the button events via
 			// per-source buttonstate tracking, but HIT_TEST bypasses that
 			// gate, so the editor receives two HIT_TEST events ~1ms apart
-			// for every single click in a draggable region — which the
+			// for every single click in a draggable region -- which the
 			// title-bar double-click detector below would otherwise trip on
 			// every single click. Coalesce duplicates within 50 ms; real
 			// human double-clicks take >100 ms.

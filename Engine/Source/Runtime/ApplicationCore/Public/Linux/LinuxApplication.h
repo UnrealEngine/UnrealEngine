@@ -101,7 +101,7 @@ public:
 
 	virtual bool IsCursorDirectlyOverSlateWindow() const override;
 
-	virtual bool RequiresPerWindowTooltips() const override { return true; }
+	APPLICATIONCORE_API virtual bool RequiresPerWindowTooltips() const override;
 
  	virtual TSharedPtr<FGenericWindow> GetWindowUnderCursor() override;
 
