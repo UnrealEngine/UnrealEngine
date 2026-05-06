@@ -247,7 +247,7 @@ void UModifierToolTarget::UpdateRenderTextureForPreview(const FDynamicMesh3& InP
 		ChannelTexture = SectionChannels.Texture.Get();
 		ChannelTexcoordDesc = SectionChannels.TexcoordMetrics;
 
-		MID = MeshPartition::EditorUtils::GetOrCreateMaterialInstance(MID, EditorComponent->GetDefinitionMaterial(), this, TEXT("ModifierToolTargetMID"), RF_Transient);
+		MID = MeshPartition::EditorUtils::GetOrCreateMaterialInstance(MID, EditorComponent->GetEditorOverrideMaterial(), this, TEXT("ModifierToolTargetMID"), RF_Transient);
 		MID->SetTextureParameterValue(UE::MeshPartition::ChannelTextureParameterName, ChannelTexture);
 	}
 }
