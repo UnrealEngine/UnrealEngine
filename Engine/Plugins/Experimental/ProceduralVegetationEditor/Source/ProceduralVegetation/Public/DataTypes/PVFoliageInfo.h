@@ -26,15 +26,23 @@ struct FPVFoliageAttributes
 	UPROPERTY(EditAnywhere, Category="Info", meta=(Tooltip=""))
 	bool Tip = false;
 
+	UPROPERTY(EditAnywhere, Category="Info", meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip=""))
+	float Height = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category="Info", meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip=""))
+	float Generation = 0.0f;
+
 	FString ToString() const
 	{
 		return FString::Printf(
-			TEXT("Light = %f, Scale = %f, UpAlignment = %f, Health = %f, Tip = %s"),
+			TEXT("Light = %f, Scale = %f, UpAlignment = %f, Health = %f, Tip = %s, Height = %f, Generation = %f"),
 			Light,
 			Scale,
 			UpAlignment,
 			Health,
-			Tip ? TEXT("True") : TEXT("False")
+			Tip ? TEXT("True") : TEXT("False"),
+			Height,
+			Generation
 		);
 	}
 };

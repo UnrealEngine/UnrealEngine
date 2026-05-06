@@ -42,7 +42,9 @@ namespace PV::DistributionConditionUtils
 		TArray<float> Scale;
 		TArray<float> Tip;
 		TArray<float> Health;
-	
+		TArray<float> Height;
+		TArray<float> Generation;
+
 		float GetConditionValue(EPVDistributionCondition InCondition, const int Index) const;
 	};
 	
@@ -51,9 +53,13 @@ namespace PV::DistributionConditionUtils
 		TArray<float> PScales;
 		TArray<float> Light;
 		TArray<float> Health;
+		TArray<float> Height;
+		TArray<float> Generation;
 		bool bHasPScales = false;
 		bool bHasLight  = false;
 		bool bHasHealth = false;
+		bool bHasHeight = false;
+		bool bHasGeneration = false;
 
 		void Reset(const int32 NumPoints);
 	};
@@ -63,6 +69,8 @@ namespace PV::DistributionConditionUtils
 		bool bComputePScales = true;
 		bool bComputeLight  = true;
 		bool bComputeHealth = true;
+		bool bComputeHeight = true;
+		bool bComputeGeneration = true;
 	};
 
 	FORCEINLINE float UpAlignmentNormalized(const FVector3f& ApicalDirection)
@@ -94,6 +102,8 @@ namespace PV::DistributionConditionUtils
 			float UpAlignment = 0.0f;
 			float Tip = 0.0f;
 			float Health = 0.0f;
+			float Height = 0.0f;
+			float Generation = 0.0f;
 
 			FORCEINLINE float Get(EPVDistributionCondition Condition) const
 			{
@@ -109,6 +119,10 @@ namespace PV::DistributionConditionUtils
 					return Tip;
 				case EPVDistributionCondition::Health:
 					return Health;
+				case EPVDistributionCondition::Height:
+					return Height;
+				case EPVDistributionCondition::Generation:
+					return Generation;
 				default:
 					return 0.0f;
 				}

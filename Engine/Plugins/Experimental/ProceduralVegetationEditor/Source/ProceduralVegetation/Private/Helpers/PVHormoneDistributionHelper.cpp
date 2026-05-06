@@ -330,9 +330,11 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 
 					DistributionConditionUtils::ConditionPicker::FPointConditionSample ConditionSample;
 					ConditionSample.UpAlignment = DistributionConditionUtils::UpAlignmentNormalized(BudApicalDirectionVector);
-					ConditionSample.Light = FMath::Lerp(NormalizedPointCaches.Light[CurrentPointIndex], NormalizedPointCaches.Light[NextPointIndex], DistanceAlpha);
-					ConditionSample.Health = FMath::Lerp(NormalizedPointCaches.Health[CurrentPointIndex],NormalizedPointCaches.Health[NextPointIndex], DistanceAlpha);
-					ConditionSample.Scale = FMath::Lerp(NormalizedPointCaches.PScales[CurrentPointIndex], NormalizedPointCaches.PScales[NextPointIndex], DistanceAlpha);
+					ConditionSample.Light      = FMath::Lerp(NormalizedPointCaches.Light[CurrentPointIndex],       NormalizedPointCaches.Light[NextPointIndex],       DistanceAlpha);
+					ConditionSample.Health     = FMath::Lerp(NormalizedPointCaches.Health[CurrentPointIndex],      NormalizedPointCaches.Health[NextPointIndex],      DistanceAlpha);
+					ConditionSample.Scale      = FMath::Lerp(NormalizedPointCaches.PScales[CurrentPointIndex],     NormalizedPointCaches.PScales[NextPointIndex],     DistanceAlpha);
+					ConditionSample.Height     = FMath::Lerp(NormalizedPointCaches.Height[CurrentPointIndex],      NormalizedPointCaches.Height[NextPointIndex],      DistanceAlpha);
+					ConditionSample.Generation = FMath::Lerp(NormalizedPointCaches.Generation[CurrentPointIndex],  NormalizedPointCaches.Generation[NextPointIndex],  DistanceAlpha);
 					ConditionSample.Tip = DistributionConditionUtils::Tip(bIsTip);
 
 					// Tip detection logic shared by Grafter

@@ -35,6 +35,16 @@ namespace PV::DistributionConditionUtils
 				Result = &Health;
 				break;
 			}
+		case EPVDistributionCondition::Height:
+			{
+				Result = &Height;
+				break;
+			}
+		case EPVDistributionCondition::Generation:
+			{
+				Result = &Generation;
+				break;
+			}
 		default:
 			break;
 		}
@@ -53,14 +63,20 @@ namespace PV::DistributionConditionUtils
 		PScales.Reset();
 		Light.Reset();
 		Health.Reset();
-			
+		Height.Reset();
+		Generation.Reset();
+
 		PScales.SetNumZeroed(NumPoints);
 		Light.SetNumZeroed(NumPoints);
 		Health.SetNumZeroed(NumPoints);
-			
+		Height.SetNumZeroed(NumPoints);
+		Generation.SetNumZeroed(NumPoints);
+
 		bHasPScales = false;
 		bHasLight = false;
 		bHasHealth = false;
+		bHasHeight = false;
+		bHasGeneration = false;
 	}
 
 	void BuildNormalizedPointCaches(
@@ -72,6 +88,7 @@ namespace PV::DistributionConditionUtils
 		auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(Collection);
 		auto PointBudHormoneLevelsAttribute = PV::FBudHormoneLevelsAttribute::GetAttribute(Collection);
 		auto PointBudDevelopmentAttribute = PV::FBudDevelopmentAttribute::GetAttribute(Collection);
+		auto PointPositionAttribute = PV::FPointPositionAttribute::FindAttribute(Collection);
 
 		const int32 NumOfPoints = PointScaleAttribute.Num();
 		OutCaches.Reset(NumOfPoints);
@@ -88,6 +105,12 @@ namespace PV::DistributionConditionUtils
 
 		float MinHealth = TNumericLimits<float>::Max();
 		float MaxHealth = TNumericLimits<float>::Lowest();
+
+		float MinGeneration = TNumericLimits<float>::Max();
+		float MaxGeneration = TNumericLimits<float>::Lowest();
+
+		float MinHeight = TNumericLimits<float>::Max();
+		float MaxHeight = TNumericLimits<float>::Lowest();
 
 		for (int32 PointIndex = 0; PointIndex < NumOfPoints; ++PointIndex)
 		{
@@ -117,6 +140,22 @@ namespace PV::DistributionConditionUtils
 
 				MinHealth = FMath::Min(MinHealth, Health);
 				MaxHealth = FMath::Max(MaxHealth, Health);
+			}
+
+			if (Options.bComputeHeight && PointPositionAttribute.IsValid())
+			{
+				const float Z = PointPositionAttribute[PointIndex].Z;
+				OutCaches.Height[PointIndex] = Z;
+				MinHeight = FMath::Min(MinHeight, Z);
+				MaxHeight = FMath::Max(MaxHeight, Z);
+			}
+
+			if (Options.bComputeGeneration)
+			{
+				const float Gen = static_cast<float>(PointBudDevelopmentAttribute[PointIndex].Generation);
+				OutCaches.Generation[PointIndex] = Gen;
+				MinGeneration = FMath::Min(MinGeneration, Gen);
+				MaxGeneration = FMath::Max(MaxGeneration, Gen);
 			}
 		}
 
@@ -153,12 +192,44 @@ namespace PV::DistributionConditionUtils
 		if (Options.bComputeHealth)
 		{
 			OutCaches.bHasHealth = (MaxHealth > MinHealth + KINDA_SMALL_NUMBER);
+
 			for (int32 i = 0; i < NumOfPoints; ++i)
 			{
 				const float Current = OutCaches.Health[i];
 				OutCaches.Health[i] = OutCaches.bHasHealth
 					? FMath::GetMappedRangeValueClamped(
 						FVector2f(MinHealth, MaxHealth),
+						FVector2f(0.f, 1.f),
+						Current)
+					: 0.0f;
+			}
+		}
+
+		if (Options.bComputeHeight && PointPositionAttribute.IsValid())
+		{
+			OutCaches.bHasHeight = (MaxHeight > MinHeight + KINDA_SMALL_NUMBER);
+
+			for (int32 i = 0; i < NumOfPoints; ++i)
+			{
+				OutCaches.Height[i] = OutCaches.bHasHeight
+					? FMath::GetMappedRangeValueClamped(
+						FVector2f(MinHeight, MaxHeight),
+						FVector2f(0.f, 1.f),
+						OutCaches.Height[i])
+					: 0.0f;
+			}
+		}
+
+		if (Options.bComputeGeneration)
+		{
+			OutCaches.bHasGeneration = (MaxGeneration > MinGeneration + KINDA_SMALL_NUMBER);
+
+			for (int32 i = 0; i < NumOfPoints; ++i)
+			{
+				const float Current = OutCaches.Generation[i];
+				OutCaches.Generation[i] = OutCaches.bHasGeneration
+					? FMath::GetMappedRangeValueClamped(
+						FVector2f(MinGeneration, MaxGeneration),
 						FVector2f(0.f, 1.f),
 						Current)
 					: 0.0f;
@@ -336,6 +407,10 @@ namespace PV::DistributionConditionUtils
 				return FoliageAttributes.Tip ? 1.0f : 0.0f;
 			case EPVDistributionCondition::Health:
 				return FoliageAttributes.Health;
+			case EPVDistributionCondition::Height:
+				return FoliageAttributes.Height;
+			case EPVDistributionCondition::Generation:
+				return FoliageAttributes.Generation;
 			default:
 				return 0.0f;
 			}
