@@ -134,16 +134,13 @@ struct FPVGrowerSettingsTargetInfo
 	UPROPERTY(EditAnywhere , Category = "Target")
 	bool bBranch = true;
 
-	// UPROPERTY(EditAnywhere , Category = "Target")
-	// bool bFoliage = false;
-
 	FString ToString() const
 	{
 		auto AddTargetInString = ([](FString& Targets, const FString& CurrentTarget)
 			{
 				if (CurrentTarget.IsEmpty())
 					return;
-			
+
 				if (!Targets.IsEmpty())
 				{
 					Targets += ", ";
@@ -151,7 +148,7 @@ struct FPVGrowerSettingsTargetInfo
 
 				Targets += CurrentTarget;
 			});
-		
+
 		FString Targets;
 
 		if (bTrunk)
@@ -163,17 +160,38 @@ struct FPVGrowerSettingsTargetInfo
 			AddTargetInString(Targets, TEXT("Branch"));
 		}
 
-		// if (bFoliage)
-		// {
-		// 	AddTargetInString(Targets, TEXT("Foliage"));
-		// }
-
 		if (Targets.IsEmpty())
 		{
 			Targets = TEXT("None");
 		}
-		
+
 		return FString::Printf(TEXT("Target(s): %s"), *Targets);
+	}
+};
+
+USTRUCT()
+struct FPVGrowerPhyllotaxyTargetInfo : public FPVGrowerSettingsTargetInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Target", meta = (DisplayAfter = "bBranch"))
+	bool bFoliage = false;
+
+	FString ToString() const
+	{
+		auto AddTargetInString = ([](FString& TargetsStr, const FString& CurrentTarget)
+		{
+			if (CurrentTarget.IsEmpty()) return;
+			if (!TargetsStr.IsEmpty()) TargetsStr += ", ";
+			TargetsStr += CurrentTarget;
+		});
+
+		FString TargetsStr;
+		if (bTrunk)   AddTargetInString(TargetsStr, TEXT("Trunk"));
+		if (bBranch)  AddTargetInString(TargetsStr, TEXT("Branch"));
+		if (bFoliage) AddTargetInString(TargetsStr, TEXT("Foliage"));
+		if (TargetsStr.IsEmpty()) TargetsStr = TEXT("None");
+		return FString::Printf(TEXT("Target(s): %s"), *TargetsStr);
 	}
 };
 
@@ -490,9 +508,9 @@ USTRUCT()
 struct FPVGrowerPhyllotaxyWithTargets
 {
 	GENERATED_BODY()
-	
+
 	UPROPERTY(EditAnywhere , Category = "Targets", meta = (ShowOnlyInnerProperties, PCG_NotOverridable))
-	FPVGrowerSettingsTargetInfo Targets;
+	FPVGrowerPhyllotaxyTargetInfo Targets;
 
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta = (ShowOnlyInnerProperties))
 	FPVGrowerPhyllotaxyParams Params;

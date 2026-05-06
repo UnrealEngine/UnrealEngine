@@ -161,6 +161,23 @@ bool UPVGrowerSettings::CanEditChange(const FProperty* InProperty) const
 		return Combined;
 	};
 
+	// Helper: returns true if any Phyllotaxy Settings node on the given pin has bFoliage enabled.
+	auto GetCombinedFoliageTarget = [Node](const FName& PinLabel) -> bool
+	{
+		const UPCGPin* InputPin = Node->GetInputPin(PinLabel);
+		if (!InputPin) return false;
+		for (const UPCGEdge* Edge : InputPin->Edges)
+		{
+			if (!Edge || !Edge->InputPin || !Edge->InputPin->Node) continue;
+			if (const UPVGrowerPhyllotaxySettings* PhyllotaxyS = Cast<UPVGrowerPhyllotaxySettings>(
+				Edge->InputPin->Node->GetSettings()))
+			{
+				if (PhyllotaxyS->ParamsWithTargets.Targets.bFoliage) return true;
+			}
+		}
+		return false;
+	};
+
 	const UStruct* OwnerStruct = InProperty->GetOwnerStruct();
 
 	// For target-based params (Phyllotaxy, Phototropism, Auxin, Directional, Bifurcation),
@@ -180,11 +197,14 @@ bool UPVGrowerSettings::CanEditChange(const FProperty* InProperty) const
 			return !GetCombinedTargets(PV::Pins::GrowerPhyllotaxyInputLabel).bTrunk;
 		}
 		if (PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, bBranchPhyllotaxySameAsTrunk)
-			|| PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, BranchPhyllotaxy)
-			|| PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, bLeafPhyllotaxySameAsBranch)
-			|| PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, LeafPhyllotaxy))
+			|| PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, BranchPhyllotaxy))
 		{
 			return !GetCombinedTargets(PV::Pins::GrowerPhyllotaxyInputLabel).bBranch;
+		}
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, bLeafPhyllotaxySameAsBranch)
+			|| PropName == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, LeafPhyllotaxy))
+		{
+			return !GetCombinedFoliageTarget(PV::Pins::GrowerPhyllotaxyInputLabel);
 		}
 
 		// ── Trunk growth (no targets) ───────────────────────────────────────────
@@ -357,6 +377,12 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 				{
 					GrowerParams.bBranchPhyllotaxySameAsTrunk = false;
 					GrowerParams.BranchPhyllotaxy = PhyllotaxyData->ParamsWithTargets.Params;
+				}
+
+				if (PhyllotaxyData->ParamsWithTargets.Targets.bFoliage)
+				{
+					GrowerParams.bLeafPhyllotaxySameAsBranch = false;
+					GrowerParams.LeafPhyllotaxy = PhyllotaxyData->ParamsWithTargets.Params;
 				}
 			}
 		}
