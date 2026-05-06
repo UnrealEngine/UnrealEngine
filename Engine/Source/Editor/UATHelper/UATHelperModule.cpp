@@ -61,13 +61,13 @@ class FMainFrameActionsNotificationTask
 {
 public:
 
-	FMainFrameActionsNotificationTask(TWeakPtr<SNotificationItem> InNotificationItemPtr, SNotificationItem::ECompletionState InCompletionState, const FText& InText, const FText& InLinkText = FText(), bool InExpireAndFadeout = true)
+	FMainFrameActionsNotificationTask(TWeakPtr<SNotificationItem> InNotificationItemPtr, SNotificationItem::ECompletionState InCompletionState, const FText& InText, const FText& InLinkText = FText(), bool InExpireAndFadeout = true, const TOptional<FText>& InSubText = TOptional<FText>())
 		: CompletionState(InCompletionState)
 		, NotificationItemPtr(InNotificationItemPtr)
 		, Text(InText)
 		, LinkText(InLinkText)
 		, bExpireAndFadeout(InExpireAndFadeout)
-
+		, SubText(InSubText)
 	{ }
 
 	static void HandleHyperlinkNavigate()
@@ -103,7 +103,12 @@ public:
 			}
 			
 			TSharedPtr<SNotificationItem> NotificationItem = NotificationItemPtr.Pin();
-			NotificationItem->SetText(Text);			
+			NotificationItem->SetText(Text);
+
+			if (SubText.IsSet())
+			{
+				NotificationItem->SetSubText(SubText.GetValue());
+			}
 
 			if (!LinkText.IsEmpty())
 			{
@@ -164,6 +169,7 @@ private:
 	FText Text;
 	FText LinkText;
 	bool bExpireAndFadeout;
+	TOptional<FText> SubText;
 };
 
 TWeakPtr<SNotificationItem> FMainFrameActionsNotificationTask::ExpireNotificationItemPtr;
@@ -373,7 +379,7 @@ public:
 	{
 	}
 
-	virtual void CreateUatTask( const FString& CommandLine, const FText& PlatformDisplayName, const FText& TaskName, const FText &TaskShortName, const FSlateBrush* TaskIcon, const TArray<FAnalyticsEventAttribute>* OptionalAnalyticsParamArray, UatTaskResultCallack ResultCallback, const FString& ResultLocation)
+	virtual void CreateUatTask( const FString& CommandLine, const FText& PlatformDisplayName, const FText& TaskName, const FText &TaskShortName, const FSlateBrush* TaskIcon, const TArray<FAnalyticsEventAttribute>* OptionalAnalyticsParamArray, UatTaskResultCallack ResultCallback, const FString& ResultLocation, const FText& ExtraSubText)
 	{
 		// If this is a packaging or cooking task, clear the PackagingResults log
 		if (!TaskShortName.CompareToCaseIgnored(FText::FromString(TEXT("Packaging"))) || 
@@ -422,6 +428,7 @@ public:
 		Info.ExpireDuration = 0.0f;
 		Info.Hyperlink = FSimpleDelegate::CreateStatic(&FUATHelperModule::HandleUatHyperlinkNavigate);
 		Info.HyperlinkText = LOCTEXT("ShowOutputLogHyperlink", "Show Output Log");
+		Info.SubText = ExtraSubText;
 		Info.ButtonDetails.Add(
 			FNotificationButtonInfo(
 				LOCTEXT("UatTaskCancel", "Cancel"),
@@ -520,10 +527,16 @@ public:
 		Arguments.Add(TEXT("Platform"), PlatformDisplayName);
 		Arguments.Add(TEXT("TaskName"), TaskName);
 
+		const FText NoLinkText;
+		const FText ClearedSubText;
+		const bool bExpireAndFadeout = true;
 		TGraphTask<FMainFrameActionsNotificationTask>::CreateTask().ConstructAndDispatchWhenReady(
 			NotificationItemPtr,
 			SNotificationItem::CS_Fail,
-			FText::Format(LOCTEXT("UatProcessFailedNotification", "{TaskName} canceled!"), Arguments)
+			FText::Format(LOCTEXT("UatProcessFailedNotification", "{TaskName} canceled!"), Arguments),
+			NoLinkText,
+			bExpireAndFadeout,
+			ClearedSubText
 			);
 
 		TArray<FAnalyticsEventAttribute> ParamArray;
@@ -576,13 +589,18 @@ public:
 			//		FMessageLog("PackagingResults").Info(FText::Format(LOCTEXT("UatProcessSuccessMessageLog", "{TaskName} for {Platform} completed successfully"), Arguments));
 		}
 		else
-		{	
+		{
+			const FText ResultsLinkText = FPackagingErrorHandler::GetHasAssetErrors() ? LOCTEXT("ShowResultsLogHyperlink", "Show Results Log") : FText();
+			const FText ClearedSubText;
+			const bool bExpireAndFadeout = false;
 			TGraphTask<FMainFrameActionsNotificationTask>::CreateTask().ConstructAndDispatchWhenReady(
 				NotificationItemPtr,
 				SNotificationItem::CS_Fail,
 				FText::Format(LOCTEXT("PackagerFailedNotification", "{TaskName} failed!"), Arguments),
-				FPackagingErrorHandler::GetHasAssetErrors() ? LOCTEXT("ShowResultsLogHyperlink", "Show Results Log") : FText(),
-				false);
+				ResultsLinkText,
+				bExpireAndFadeout,
+				ClearedSubText
+				);
 
 			TArray<FAnalyticsEventAttribute> ParamArray;
 			ParamArray.Add(FAnalyticsEventAttribute(TEXT("Time"), TimeSec));
