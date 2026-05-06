@@ -285,10 +285,14 @@ private:
 	// Used to unbind extension tool commands
 	TFunction<const UE::IInteractiveToolCommandsInterface& ()> ExtensionToolCommandsGetter;
 
-	// Tool-only command list: holds the bindings BindCommandsForCurrentTool produces, with no
-	// relation to the toolkit list. Chord dispatch on this list sees only the active tool's
-	// contexts and cannot be short-circuited by a disabled mode command sharing a chord.
+	// Separate from the toolkit list so chord dispatch isn't short-circuited by a disabled mode
+	// command sharing the chord (FUICommandList::ConditionalProcessCommandBindings short-circuits
+	// on the first chord match regardless of CanExecute).
 	TSharedPtr<FUICommandList> ActiveToolCommandList;
+
+	bool bShowHotkeyHints = true;
+
+	void DrawActiveToolHotkeyHints(FViewport* Viewport, FCanvas* Canvas) const;
 
 	FSimpleMulticastDelegate OnInitializedDelegate;
 	FSimpleMulticastDelegate OnMorphTargetDataChangedDelegate;
