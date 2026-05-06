@@ -16,6 +16,7 @@ namespace PixelCaptureBufferFormat
 	static const int32 FORMAT_NV12 = 3;
 	static const int32 FORMAT_P010 = 4;
 	static const int32 FORMAT_I010 = 5;
+	static const int32 FORMAT_BGRA = 6;
 
 	static const int32 FORMAT_USER = 128;
 } // namespace PixelCaptureBufferFormat
