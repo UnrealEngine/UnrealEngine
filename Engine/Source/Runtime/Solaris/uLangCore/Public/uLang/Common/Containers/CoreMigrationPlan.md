@@ -17,11 +17,11 @@ These uLang types have **high-compatibility** Core equivalents with matching nam
 Tick off as each item lands. Flip `- [ ]` to `- [x]` on submit.
 
 - [x] **Phase 0** — Remove leaky `using namespace uLang;` directives
-- [ ] **Phase 1** — Dead code sweep
-  - [ ] `TSRefG` (explicit-allocator form)
-  - [ ] `TWeakSPtr`
-  - [ ] `TDirectedGraph` (+ its unit tests)
-  - [ ] `TOPtr` + `CObservedMix` + `ULANG_CHECK_OBSERVER_POINTERS`
+- [x] **Phase 1** — Dead code sweep
+  - [x] `TSRefG` (explicit-allocator form)
+  - [x] `TWeakSPtr`
+  - [x] `TDirectedGraph` (+ its unit tests)
+  - [x] `TOPtr` + `CObservedMix` + `ULANG_CHECK_OBSERVER_POINTERS`
 - [ ] **Phase 2** — Trivial mechanical renames
   - [ ] `TKeyValuePair` / `TPair` → Core `TPair`
   - [ ] `TQueueG` → `TQueue`
