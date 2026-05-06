@@ -2,7 +2,6 @@
 
 #include "TedsTypedElementActorHandleFactory.h"
 
-#include "Columns/TedsActorComponentCompatibilityColumns.h"
 #include "TedsTypedElementBridge/TedsTypedElementBridgeCapabilities.h"
 #include "Elements/Columns/TypedElementHandleColumn.h"
 #include "DataStorage/Features.h"
