@@ -164,8 +164,16 @@ public class HarfBuzz : ModuleRules
 				throw new BuildException(Err);
 			}
 
-			LibPath = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT ? "libharfbuzzd_fPIC.a" : "libharfbuzz_fPIC.a";
-			PublicAdditionalLibraries.Add(Path.Combine(LibHarfBuzzRootPath, "Unix", Target.Architecture.LinuxName, LibPath));
+			if (UseICU78Libs)
+			{
+				// lib-icu78 layout: lib-icu78/Unix/<linuxname>/<Release|Debug>/libharfbuzz.a
+				PublicAdditionalLibraries.Add(Path.Combine(LibHarfBuzzRootPath, "Unix", Target.Architecture.LinuxName, BuildTypeFolderName, "libharfbuzz.a"));
+			}
+			else
+			{
+				LibPath = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT ? "libharfbuzzd_fPIC.a" : "libharfbuzz_fPIC.a";
+				PublicAdditionalLibraries.Add(Path.Combine(LibHarfBuzzRootPath, "Unix", Target.Architecture.LinuxName, LibPath));
+			}
 		}
 	}
 }
