@@ -5,10 +5,13 @@
 #include "Features/IPluginsEditorFeature.h"
 #include "Features/EditorFeatures.h"
 #include "Features/IModularFeatures.h"
+#include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Interfaces/IProjectManager.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Paths.h"
 #include "PluginDescriptor.h"
 #include "PluginUtils.h"
 
@@ -22,12 +25,14 @@ namespace UE::PluginToolset::Private
 		UKismetSystemLibrary::RaiseScriptError(	FString::Printf(TEXT("PluginToolset: %s"), *Message));
 	}
 
-	FPluginTemplateDescriptionToolsetInfo ToToolsetTemplateDescription(const FPluginTemplateDescription& PluginTemplate)
+	FPluginTemplateDescriptionToolsetInfo ToToolsetTemplateDescription(FPluginTemplateDescription& PluginTemplate)
 	{
 		FPluginTemplateDescriptionToolsetInfo ToolsetInfo;
 		ToolsetInfo.Name = PluginTemplate.Name;
 		ToolsetInfo.Description = PluginTemplate.Description;
 		ToolsetInfo.OnDiskPath = PluginTemplate.OnDiskPath;
+		PluginTemplate.UpdatePluginNameTextWhenTemplateSelected(ToolsetInfo.DefaultTemplateName);
+		ToolsetInfo.bCanBePlacedInEngine = PluginTemplate.bCanBePlacedInEngine && !FApp::IsInstalled();
 		return ToolsetInfo;
 	}
 
@@ -167,6 +172,48 @@ TSharedPtr<FPluginTemplateDescription> UPluginToolset::FindPluginTemplateDescrip
 
 // --- Plugin Creation ---
 
+FString UPluginToolset::GeneratePluginFolderPath(FPluginTemplateDescription& PluginTemplate, bool bPlaceInEngine)
+{
+	FString PluginFolderPath = bPlaceInEngine ?
+		IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*FPaths::EnginePluginsDir()) :
+		IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*FPaths::ProjectPluginsDir());
+	FPaths::MakePlatformFilename(PluginFolderPath);
+	PluginTemplate.UpdatePathWhenTemplateSelected(PluginFolderPath);
+
+	return PluginFolderPath;
+}
+
+bool UPluginToolset::ValidateNewPluginNameAndLocationInternal(
+	const FString& PluginName,
+	const FString& RelativePluginLocation,
+	const bool bPlaceInEngine,
+	FPluginTemplateDescription& PluginTemplate,
+	FString& OutAbsolutePluginLocation)
+{
+	if (bPlaceInEngine && !PluginTemplate.bCanBePlacedInEngine)
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin template %s cannot be placed in engine as requested."), *PluginTemplate.Name.ToString()));
+		return false;
+	}
+
+	OutAbsolutePluginLocation = GeneratePluginFolderPath(PluginTemplate, bPlaceInEngine) / RelativePluginLocation;
+
+	FText FailReason;
+	if (!FPluginUtils::ValidateNewPluginNameAndLocation(PluginName, OutAbsolutePluginLocation, &FailReason))
+	{
+		UE::PluginToolset::Private::RaiseError(FailReason.ToString());
+		return false;
+	}
+	const FString PluginFilePath = FPluginUtils::GetPluginFilePath(OutAbsolutePluginLocation, PluginName);
+
+	if (!PluginTemplate.ValidatePathForPlugin(PluginFilePath, FailReason))
+	{
+		UE::PluginToolset::Private::RaiseError(FailReason.ToString());
+		return false;
+	}
+	return true;
+}
+
 bool UPluginToolset::IsPluginCreationAllowed()
 {
 	bool bCreateEnabled = true;
@@ -181,37 +228,45 @@ bool UPluginToolset::IsPluginCreationAllowed()
 
 bool UPluginToolset::ValidateNewPluginNameAndLocation(
 	const FString& PluginName,
-	const FString& PluginLocation)
+	const FString& RelativePluginLocation,
+	const bool bPlaceInEngine,
+	const FPluginTemplateDescriptionToolsetInfo& TemplateInfo)
 {
-	FText FailReason;
-	if (!FPluginUtils::ValidateNewPluginNameAndLocation(PluginName, PluginLocation, &FailReason))
-	{
-		UE::PluginToolset::Private::RaiseError(FailReason.ToString());
-		return false;
-	}
-	return true;
-}
-
-bool UPluginToolset::CreatePlugin(
-	const FString& PluginName,
-	const FString& PluginLocation,
-	const FPluginTemplateDescriptionToolsetInfo& TemplateInfo,
-	const FString& Description)
-{
-	if (!IsPluginCreationAllowed())
-	{
-		return false;
-	}
-	if (!ValidateNewPluginNameAndLocation(PluginName, PluginLocation))
-	{
-		return false;
-	}
-
 	TSharedPtr<FPluginTemplateDescription> Template = FindPluginTemplateDescriptionForToolsetInfo(TemplateInfo);
 	if (!Template.IsValid())
 	{
 		UE::PluginToolset::Private::RaiseError(TEXT("Could not find a plugin template matching the provided TemplateInfo."));
 		return false;
+	}
+
+	FString AbsolutePluginLocationUnused;
+	return ValidateNewPluginNameAndLocationInternal(PluginName, RelativePluginLocation,
+		bPlaceInEngine, *Template, AbsolutePluginLocationUnused);
+}
+
+FString UPluginToolset::CreatePlugin(
+	const FString& PluginName,
+	const FString& RelativePluginLocation,
+	const bool bPlaceInEngine,
+	const FPluginTemplateDescriptionToolsetInfo& TemplateInfo,
+	const FString& Description)
+{
+	if (!IsPluginCreationAllowed())
+	{
+		return FString();
+	}
+	TSharedPtr<FPluginTemplateDescription> Template = FindPluginTemplateDescriptionForToolsetInfo(TemplateInfo);
+	if (!Template.IsValid())
+	{
+		UE::PluginToolset::Private::RaiseError(TEXT("Could not find a plugin template matching the provided TemplateInfo."));
+		return FString();
+	}
+
+	FString AbsolutePluginLocation;
+	if (!ValidateNewPluginNameAndLocationInternal(PluginName, RelativePluginLocation,
+		bPlaceInEngine, *Template, AbsolutePluginLocation))
+	{
+		return FString();
 	}
 
 	FPluginUtils::FNewPluginParamsWithDescriptor CreationParams;
@@ -234,15 +289,15 @@ bool UPluginToolset::CreatePlugin(
 	LoadParams.OutFailReason = &FailReason;
 
 	TSharedPtr<IPlugin> NewPlugin = FPluginUtils::CreateAndLoadNewPlugin(
-		PluginName, PluginLocation, CreationParams, LoadParams);
+		PluginName, AbsolutePluginLocation, CreationParams, LoadParams);
 	if (!NewPlugin.IsValid())
 	{
 		UE::PluginToolset::Private::RaiseError(FailReason.ToString());
-		return false;
+		return FString();
 	}
 
 	Template->OnPluginCreated(NewPlugin);
-	return true;
+	return NewPlugin->GetDescriptorFileName();
 }
 
 // --- Plugin Management ---
