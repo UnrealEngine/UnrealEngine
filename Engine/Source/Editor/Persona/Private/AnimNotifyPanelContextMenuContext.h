@@ -7,7 +7,7 @@
 #include "AnimNotifyPanelContextMenuContext.generated.h"
 
 class SAnimNotifyTrack;
-struct INotifyNodeObjectInterface;
+struct INodeObjectInterface;
 struct FAnimNotifyEvent; 
 
 UCLASS()
@@ -17,7 +17,7 @@ class UAnimNotifyPanelContextMenuContext : public UObject
 
 public:
 	TWeakPtr<SAnimNotifyTrack> NotifyTrack = nullptr;
-	INotifyNodeObjectInterface* NodeObject = nullptr;
+	INodeObjectInterface* NodeObject = nullptr;
 	FAnimNotifyEvent* NotifyEvent = nullptr;
 	int32 NotifyIndex = INDEX_NONE;
 	int32 NodeIndex = INDEX_NONE;

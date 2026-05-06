@@ -1210,7 +1210,7 @@ void SAnimMontagePanel::RefreshTimingNodes()
 		for(int32 Idx = 0 ; Idx < TimingElements.Num() ; ++Idx)
 		{
 			TSharedPtr<FTimingRelevantElementBase>& Element = TimingElements[Idx];
-			if(Element->GetType() == ENotifyTimingElementType::Section)
+			if(Element->GetType() == ETimingElementType::Section)
 			{
 				TSharedRef<SAnimTimingTrackNode> Node = SNew(SAnimTimingTrackNode)
 					.ViewInputMin(ViewInputMin)

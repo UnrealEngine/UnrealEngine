@@ -109,7 +109,7 @@ class SMontageSections : public SLeafWidget
 		{
 			TSharedPtr<FTimingRelevantElementBase> Element = TimingElements[Idx];
 
-			if(Element->GetType() == ENotifyTimingElementType::Section)
+			if(Element->GetType() == ETimingElementType::Section)
 			{
 				// Only the notify type will return the type flags above
 				FTimingRelevantElement_Section* SectionElement = static_cast<FTimingRelevantElement_Section*>(Element.Get());

@@ -265,7 +265,7 @@ void FAnimTimelineTrack_NotifiesPanel::OnCommitTrackName(const FText& InText, ET
 	}
 }
 
-EVisibility FAnimTimelineTrack_NotifiesPanel::OnGetTimingNodeVisibility(ENotifyTimingElementType::Type ElementType) const
+EVisibility FAnimTimelineTrack_NotifiesPanel::OnGetTimingNodeVisibility(ETimingElementType::Type ElementType) const
 {
 	return StaticCastSharedRef<FAnimModel_AnimSequenceBase>(GetModel())->IsNotifiesTimingElementDisplayEnabled(ElementType) ? EVisibility::Visible : EVisibility::Hidden;
 }

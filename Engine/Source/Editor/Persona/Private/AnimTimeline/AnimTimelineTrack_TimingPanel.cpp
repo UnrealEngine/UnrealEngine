@@ -61,9 +61,9 @@ TSharedRef<SWidget> FAnimTimelineTrack_TimingPanel::BuildTimingSubMenu()
 			LOCTEXT("ShowSectionTimingNodes", "Show or hide the timing display for sections"),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateSP(AnimTimingPanel.Get(), &SAnimTimingPanel::OnElementDisplayEnabledChanged, ENotifyTimingElementType::Section),
+				FExecuteAction::CreateSP(AnimTimingPanel.Get(), &SAnimTimingPanel::OnElementDisplayEnabledChanged, ETimingElementType::Section),
 				FCanExecuteAction(),
-				FIsActionChecked::CreateSP(AnimTimingPanel.Get(), &SAnimTimingPanel::IsElementDisplayEnabled, ENotifyTimingElementType::Section)
+				FIsActionChecked::CreateSP(AnimTimingPanel.Get(), &SAnimTimingPanel::IsElementDisplayEnabled, ETimingElementType::Section)
 			),
 			NAME_None,
 			EUserInterfaceActionType::ToggleButton
@@ -74,9 +74,9 @@ TSharedRef<SWidget> FAnimTimelineTrack_TimingPanel::BuildTimingSubMenu()
 			LOCTEXT("ShowNotifyTimingNodes", "Show or hide the timing display for notifies"),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateSP(AnimTimingPanel.Get(), &SAnimTimingPanel::OnElementDisplayEnabledChanged, ENotifyTimingElementType::QueuedNotify),
+				FExecuteAction::CreateSP(AnimTimingPanel.Get(), &SAnimTimingPanel::OnElementDisplayEnabledChanged, ETimingElementType::QueuedNotify),
 				FCanExecuteAction(),
-				FIsActionChecked::CreateSP(AnimTimingPanel.Get(), &SAnimTimingPanel::IsElementDisplayEnabled, ENotifyTimingElementType::QueuedNotify)
+				FIsActionChecked::CreateSP(AnimTimingPanel.Get(), &SAnimTimingPanel::IsElementDisplayEnabled, ETimingElementType::QueuedNotify)
 			),
 			NAME_None,
 			EUserInterfaceActionType::ToggleButton
