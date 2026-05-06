@@ -42,6 +42,10 @@ private:
 	FName GetCategoryName()  const override { return TEXT("Plugins"); }
 	FName GetSectionName()   const override { return TEXT("Audio Insights"); }
 
+#if WITH_EDITOR
+	FText GetSectionText() const override;
+#endif
+
 	void SavePropertyToConfigFile(const FProperty* const PropertyToSave);
 };
 
