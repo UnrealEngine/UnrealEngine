@@ -11,6 +11,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Engine/Engine.h"
 #include "Containers/Ticker.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
     THIRD_PARTY_INCLUDES_START
     #include <XPackage.h>
@@ -95,7 +96,13 @@ public:
 		if (!DLCHandler.IsValid() && IGDKRuntimeModule::Get().IsAvailable())
 		{
 			DLCHandler = MakeShared<FGDKPlatformDLC>();
-			DLCHandler->Initialize();
+
+			bool bAutoInitialize = true;
+			GConfig->GetBool(IPlatformDLC::ConfigSectionName, TEXT("AutoInitialize"), bAutoInitialize, GEngineIni);
+			if (bAutoInitialize)
+			{
+				DLCHandler->InitializeAsync();
+			}
 		}
 	}
 

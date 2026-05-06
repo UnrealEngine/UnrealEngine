@@ -27,9 +27,7 @@ public:
 	virtual ~FGDKPlatformDLC();
 
 	// IPlatformDLC implementation
-	virtual void Initialize() override;
 	virtual void Shutdown() override;
-	virtual bool IsInitialized() const override;
 
 	virtual bool HasEntitlement( FName DLCName ) const override;
 	virtual EState GetState( FName DLCName ) const override;
@@ -124,7 +122,6 @@ private:
 	TMap<FName, FString>             DLCNameToPluginNameMap;
 	mutable FCriticalSection         PackageDataLock;
 	XTaskQueueRegistrationToken      PackageInstalledToken;
-	std::atomic<bool>                bIsInitialized;
 
 	void AsyncInitDLC(const XPackageDetails& Details, bool bMount, bool bNotify);
 	TSharedPtr<FPackageData> FindDLC( FName DLCName );
@@ -134,6 +131,7 @@ private:
 	// DLC processing
 	enum class EProcessingState : uint8
 	{
+		Initializing,
 		Idle,
 		QueryingProducts,
 
@@ -156,6 +154,8 @@ private:
 	TArray<TSharedPtr<FPackageData>> LostLicensePackages;
 	TSharedPtr<FPackageData>         CurrentProcessingPackage;
 	FGDKAsyncTaskMonitor             CurrentProcessingAsyncTask;
+
+	virtual void BeginInitializeInternal() override;
 
 	bool AddToPendingPackages( TSharedPtr<FPackageData> Package );
 	void AsyncQueryingProducts_GameThread();

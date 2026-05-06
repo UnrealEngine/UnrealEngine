@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
 #include "Modules/ModuleInterface.h"
+#include <atomic>
 
 #define UE_API PLATFORMDLC_API
 
@@ -36,8 +37,11 @@ public:
 		Uninstalling,
 	};
 
-	// initialize the platform DLC
-	virtual void Initialize() = 0;
+	// start initializing the platform DLC; subsequent calls after the first are ignored; returns true if initialization was started
+	virtual bool InitializeAsync() = 0;
+
+	// register a callback for when initialization is complete; the callback will still occur if the DLC is already initialized
+	virtual void RegisterInitializationCallback(TFunction<void()> Callback) = 0;
 
 	// shutdown the platform DLC and clean up resources
 	virtual void Shutdown() = 0;
@@ -114,17 +118,13 @@ public:
 class FGenericPlatformDLC : public IPlatformDLC
 {
 public:
-	virtual void Initialize() override
-	{
-	}
-
-	virtual void Shutdown() override
-	{
-	}
+	UE_API virtual bool InitializeAsync() override final;
+	UE_API virtual void RegisterInitializationCallback(TFunction<void()> Callback) override final;
+	UE_API virtual void Shutdown() override;
 
 	virtual bool IsInitialized() const override
 	{
-		return false;
+		return InitState.load(std::memory_order_acquire) == EInitState::Complete;
 	}
 
 	virtual bool IsAvailable() override
@@ -193,9 +193,30 @@ public:
 	}
 
 protected:
+	// override to perform platform-specific initialization on any thread and call EndInitializeInternal() when finished
+	virtual void BeginInitializeInternal() {}
+
+	UE_API void EndInitializeInternal();
+
+	bool IsInitializing() const
+	{
+		return InitState.load(std::memory_order_acquire) == EInitState::InProgress;
+	}
+
 	UE_API void PostNotification( FName DLCName, ENotification Notification, bool bSuccess );
 
 private:
+	enum class EInitState : uint8
+	{
+		NotStarted, 
+		InProgress, 
+		Complete 
+	};
+
+	mutable FCriticalSection      InitLock;
+	TArray<TFunction<void()>>     PendingInitCallbacks;
+	std::atomic<EInitState>       InitState{ EInitState::NotStarted };
+
 	FOnDLCNotification NotificationDelegate;
 };
 
