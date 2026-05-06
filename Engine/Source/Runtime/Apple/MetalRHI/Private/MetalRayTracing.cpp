@@ -444,8 +444,33 @@ private:
 
 	void CompareData(uint32 Offset, const void* InData, uint32 InDataSize)
 	{
-		const void* CurrentData = Data.GetData() + Offset;
-		ensure(FMemory::Memcmp(CurrentData, InData, InDataSize) == 0);
+#if DO_CHECK
+		const uint8* CurrentData = Data.GetData() + Offset;
+		const uint8* InBytes = static_cast<const uint8*>(InData);
+
+		if (FMemory::Memcmp(CurrentData, InBytes, InDataSize) != 0)
+		{
+			// Find first differing byte
+			uint32 FirstDiff = 0;
+			for (uint32 i = 0; i < InDataSize; ++i)
+			{
+				if (CurrentData[i] != InBytes[i])
+				{
+					FirstDiff = i;
+					break;
+				}
+			}
+
+			const int32 BytesToDump = FMath::Min<int32>(64, InDataSize - FirstDiff);
+
+			UE_LOGF(LogMetal, Error, "CompareData mismatch at buffer offset %u + %u (absolute byte %u), comparing %u bytes. Dumping %d bytes from first diff:",
+				Offset, FirstDiff, Offset + FirstDiff, InDataSize, BytesToDump);
+			UE_LOGF(LogMetal, Error, "  Current:  %ls", *BytesToHex(CurrentData + FirstDiff, BytesToDump));
+			UE_LOGF(LogMetal, Error, "  Expected: %ls", *BytesToHex(InBytes + FirstDiff, BytesToDump));
+
+			ensureMsgf(false, TEXT("SBT CompareData mismatch detected. See above log messages for byte offset and hex dump details."));
+		}
+#endif // DO_CHECK
 	}
 
 	void WriteLocalShaderRecord(uint32 ShaderTableOffset, uint32 RecordIndex, uint32 OffsetWithinRecord, const void* InData, uint32 InDataSize)
