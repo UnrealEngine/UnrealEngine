@@ -148,7 +148,7 @@ TSharedRef<SWidget> FRecordingControls::GenerateToggleRecordingStateButton(const
 		.OnUnhovered_Lambda([this]() { bRecordingButtonHovered = false; })
 		.ToolTipText_Lambda([this, StartRecordingTooltip]()
 			{
-				return IsRecording() ? LOCTEXT("StopRecordButtonDesc", "Stop the current recording ") : StartRecordingTooltip;
+				return IsRecording() ? LOCTEXT("StopRecordButtonInlineDesc", "Stop the current recording") : StartRecordingTooltip;
 			})
 		[
 			ButtonContent.ToSharedRef()
