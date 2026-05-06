@@ -6,7 +6,7 @@
 #include "Engine/EngineCustomTimeStep.h"
 #include "TakeRecorderHitchProtectionParameters.generated.h"
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FTakeRecorderHitchProtectionParameters
 {
 	GENERATED_BODY()
@@ -15,7 +15,7 @@ struct FTakeRecorderHitchProtectionParameters
 	 * Attempt to prevent hitches in recorded data. If a frame were to be dropped, Take Recorder will instead slow its evaluation and attempt to
 	 * catch up. This is achieved by using a fixed delta time time-step, which will use the FPS value set in Take Recorder.
 	 */
-	UPROPERTY(Config, EditAnywhere, Category = "Take Recorder")
+	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Take Recorder")
 	bool bEnableHitchProtection = true;
 
 	/**
@@ -30,11 +30,11 @@ struct FTakeRecorderHitchProtectionParameters
 	 * phyiscal time will have moved by a certain amount but the world's simulation time will have remained the same (as simulation time advances only
 	 * when the engine ticks). Then, frame n+1 uses the world's simulation time to perform linear regression on what the frame's timecode should be.
 	 */
-	UPROPERTY(Config, AdvancedDisplay, EditAnywhere, Category = "Take Recorder", meta = (EditCondition = "bEnableHitchProtection", EditConditionHides, ClampMin = 0.01666, ClampMax = 10))
+	UPROPERTY(Config, AdvancedDisplay, EditAnywhere, BlueprintReadWrite, Category = "Take Recorder", meta = (EditCondition = "bEnableHitchProtection", EditConditionHides, ClampMin = 0.01666, ClampMax = 10))
 	float RegressionBufferSizeInSeconds = 1.f;
 
 	/** The custom engine timestep class to use. Allows you to customize the behavior. */
-	UPROPERTY(Config, EditAnywhere, Category = "Take Recorder", meta=(EditCondition = "bEnableHitchProtection", EditConditionHides, AllowAbstract = "false"))
+	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Take Recorder", meta=(EditCondition = "bEnableHitchProtection", EditConditionHides, AllowAbstract = "false"))
 	TSoftClassPtr<UCatchupFixedRateCustomTimeStep> CustomTimestep = UCatchupFixedRateCustomTimeStep::StaticClass();
 
 	/**
@@ -45,6 +45,6 @@ struct FTakeRecorderHitchProtectionParameters
 	 *
 	 * Larger values will allow for jumps in timecode in the final data but will also result in possible larger delays in evaluation.
 	 */
-	UPROPERTY(Config, EditAnywhere, Category = "Take Recorder", meta = (EditCondition = "bEnableHitchProtection", EditConditionHides))
+	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Take Recorder", meta = (EditCondition = "bEnableHitchProtection", EditConditionHides))
 	double MaxCatchupSeconds = 8.f;
 };
