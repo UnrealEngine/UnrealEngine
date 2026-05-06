@@ -323,6 +323,19 @@ namespace AudioWidgets
 			{
 				const TRackUnitSettingsHelper<FLoudnessMeterRackUnitSettings> SettingsHelper(*LoudnessMeterSettingsProperty);
 
+				// Migrate loudness meter default colors (v0 -> v1)
+				{
+					FLoudnessMeterRackUnitSettings& RackSettings = SettingsHelper.GetRackUnitSettings();
+
+					if (RackSettings.ConfigVersion < 1)
+					{
+						RackSettings.LoudnessRange.Color = FLoudnessMeterSettings::DefaultLoudnessRangeColor;
+						RackSettings.TruePeak.Color = FLoudnessMeterSettings::DefaultTruePeakColor;
+						RackSettings.ConfigVersion = 1;
+						SettingsHelper.SaveConfig();
+					}
+				}
+
 				TimerPanelParams.bIsVisible.BindLambda([=]() { return SettingsHelper.GetRackUnitSettings().bDisplayAnalysisTimer; });
 				TimerPanelParams.OnVisibilityToggleRequested.BindLambda([=]()
 					{
@@ -499,10 +512,10 @@ namespace AudioWidgets
 
 						LoudnessMetric.OnColorPickerWindowClosed.BindLambda([=](const TSharedRef<SWindow>& Window) { SettingsHelper.SaveConfig(); });
 
-						LoudnessMetric.OnResetColorRequested.BindLambda([=]()
+						LoudnessMetric.OnResetColorRequested.BindLambda([=, MetricName = LoudnessMetric.Name]()
 							{
 								FLoudnessMetricDisplayOptions* DisplayOptions = GetLoudnessMetricDisplayOptions(SettingsHelper.GetRackUnitSettings());
-								DisplayOptions->Color = FLoudnessMeterWidgetView::GetDefaultMeterColor();
+								DisplayOptions->Color = FLoudnessMeterWidgetView::GetDefaultMeterColor(MetricName);
 								SettingsHelper.SaveConfig();
 							});
 					}

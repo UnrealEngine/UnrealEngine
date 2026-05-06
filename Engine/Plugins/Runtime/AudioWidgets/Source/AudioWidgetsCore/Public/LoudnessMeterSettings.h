@@ -32,6 +32,14 @@ struct FLoudnessMeterSettings
 {
 	GENERATED_BODY()
 
+	static constexpr FLinearColor DefaultLoudnessRangeColor = FLinearColor(0.631f, 0.024f, 1.0f, 0.502f);
+	static constexpr FLinearColor DefaultTruePeakColor      = FLinearColor(0.019f, 0.497f, 1.0f, 0.502f);
+
+	static constexpr int32 LatestConfigVersion = 1;
+
+	UPROPERTY(config)
+	int32 ConfigVersion = 0;
+
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ClampMin = "10", ClampMax = "70", UIMin = "10", UIMax = "70"))
 	int LoudnessScaleRange = 60;
 
@@ -63,10 +71,10 @@ struct FLoudnessMeterSettings
 	FLoudnessMeterDisplayOptions MomentaryLoudness = { .bShowValue = false, .bShowMeter = true };
 
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
-	FLoudnessMeterDisplayOptions LoudnessRange = { .bShowValue = true, .bShowMeter = false };
+	FLoudnessMeterDisplayOptions LoudnessRange = { .bShowValue = true, .bShowMeter = false, .Color = DefaultLoudnessRangeColor };
 
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
-	FLoudnessMeterDisplayOptions TruePeak = { .bShowValue = true, .bShowMeter = false, .bHoldMaxForValue = true, .bHoldMaxForMeter = true };
+	FLoudnessMeterDisplayOptions TruePeak = { .bShowValue = true, .bShowMeter = false, .bHoldMaxForValue = true, .bHoldMaxForMeter = true, .Color = DefaultTruePeakColor };
 
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ClampMin = "0", ClampMax = "119", UIMin = "0", UIMax = "119"))
 	uint64 ValuesOrderingPermutation = 0; // Max == 5! - 1

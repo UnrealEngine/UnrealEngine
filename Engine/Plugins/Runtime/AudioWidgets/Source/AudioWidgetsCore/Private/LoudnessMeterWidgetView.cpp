@@ -753,6 +753,23 @@ namespace AudioWidgetsCore
 		return FStyleColors::AccentGreen.GetSpecifiedColor().CopyWithNewOpacity(0.5f);
 	}
 
+	FLinearColor FLoudnessMeterWidgetView::GetDefaultMeterColor(const FName& InLoudnessMeterName)
+	{
+		static const FName LoudnessRangeName = GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, LoudnessRange);
+		static const FName TruePeakName      = GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, TruePeak);
+
+		if (InLoudnessMeterName == LoudnessRangeName)
+		{
+			return FLoudnessMeterSettings::DefaultLoudnessRangeColor;
+		}
+		else if (InLoudnessMeterName == TruePeakName)
+		{
+			return FLoudnessMeterSettings::DefaultTruePeakColor;
+		}
+
+		return GetDefaultMeterColor();
+	}
+
 	FLinearColor FLoudnessMeterWidgetView::GetDefaultTargetColor()
 	{
 		return FStyleColors::AccentOrange.GetSpecifiedColor();
