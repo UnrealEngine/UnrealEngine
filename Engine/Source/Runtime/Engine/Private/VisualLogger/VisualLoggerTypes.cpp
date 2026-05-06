@@ -64,6 +64,11 @@ void FVisualLogEntry::InitializeEntry(const double InTimeStamp)
 	TimeStamp = InTimeStamp;
 	WorldTimeStamp = InTimeStamp;
 	bIsInitialized = true;
+
+	// Pre-reserve a small amount of capacity to avoid the first 1->4->8 realloc grow steps for the most-used arrays.
+	// Each FVisualLogShapeElement is ~120 bytes; this trades ~1KB of working memory per active entry for fewer reallocs.
+	ElementsToDraw.Reserve(8);
+	LogLines.Reserve(4);
 }
 
 void FVisualLogEntry::Reset()
@@ -140,45 +145,41 @@ void FVisualLogEntry::AddElement(const FVisualLogShapeElement& Element)
 
 void FVisualLogEntry::AddPath(const TArray<FVector>&Points, const FName & CategoryName, ELogVerbosity::Type Verbosity, const FColor & Color, const FString & Description, uint16 Thickness)
 {
-	FVisualLogShapeElement Element(Description, Color, Thickness, CategoryName);
+	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, Thickness, CategoryName);
 	Element.Points = Points;
 	Element.Type = EVisualLoggerShapeElement::Path;
 	Element.Verbosity = Verbosity;
-	ElementsToDraw.Add(Element);
 }
 
 void FVisualLogEntry::AddLocation(const FVector& Point, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness)
 {
-	FVisualLogShapeElement Element(Description, Color, Thickness, CategoryName);
+	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, Thickness, CategoryName);
 	Element.Points.Add(Point);
 	Element.Type = EVisualLoggerShapeElement::SinglePoint;
 	Element.Verbosity = Verbosity;
-	ElementsToDraw.Add(Element);
 }
 
 void FVisualLogEntry::AddSphere(const FVector& Center, float Radius, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, bool bInUseWires)
 {
-	FVisualLogShapeElement Element(Description, Color, Radius, CategoryName);
+	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, Radius, CategoryName);
 	Element.Points.Add(Center);
 	Element.Type = bInUseWires ? EVisualLoggerShapeElement::WireSphere : EVisualLoggerShapeElement::Sphere;
 	Element.Verbosity = Verbosity;
-	ElementsToDraw.Add(Element);
 }
 
 void FVisualLogEntry::AddSegment(const FVector& Start, const FVector& End, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness)
 {
-	FVisualLogShapeElement Element(Description, Color, Thickness, CategoryName);
+	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, Thickness, CategoryName);
 	Element.Points.Reserve(2);
 	Element.Points.Add(Start);
 	Element.Points.Add(End);
 	Element.Type = EVisualLoggerShapeElement::Segment;
 	Element.Verbosity = Verbosity;
-	ElementsToDraw.Add(Element);
 }
 
 void FVisualLogEntry::AddArrow(const FVector& Start, const FVector& End, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, const uint16 Mag)
 {
-	FVisualLogShapeElement Element(EVisualLoggerShapeElement::Arrow);
+	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(EVisualLoggerShapeElement::Arrow);
 	Element.Category = CategoryName;
 	Element.SetColor(Color);
 	Element.Description = Description;
@@ -187,12 +188,11 @@ void FVisualLogEntry::AddArrow(const FVector& Start, const FVector& End, const F
 	Element.Points.Add(End);
 	Element.Verbosity = Verbosity;
 	Element.Mag = Mag;
-	ElementsToDraw.Add(Element);
 }
 
 void FVisualLogEntry::AddCircle(const FVector& Center, const FVector& UpAxis, const float Radius, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, const uint16 Thickness, bool bInUseWires)
 {
-	FVisualLogShapeElement Element(EVisualLoggerShapeElement::Circle);
+	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(EVisualLoggerShapeElement::Circle);
 	Element.Category = CategoryName;
 	Element.SetColor(Color);
 	Element.Thickness = Thickness;
@@ -203,24 +203,22 @@ void FVisualLogEntry::AddCircle(const FVector& Center, const FVector& UpAxis, co
 	Element.Points.Add(FVector(Radius, 0., 0.));
 	Element.Type = bInUseWires ? EVisualLoggerShapeElement::WireCircle : EVisualLoggerShapeElement::Circle;
 	Element.Verbosity = Verbosity;
-	ElementsToDraw.Add(Element);
 }
 
 void FVisualLogEntry::AddBox(const FBox& Box, const FMatrix& Matrix, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness, bool bInUseWires)
 {
-	FVisualLogShapeElement Element(Description, Color, Thickness, CategoryName);
+	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, Thickness, CategoryName);
 	Element.Points.Reserve(2);
 	Element.Points.Add(Box.Min);
 	Element.Points.Add(Box.Max);
 	Element.Type = bInUseWires ? EVisualLoggerShapeElement::WireBox : EVisualLoggerShapeElement::Box;
 	Element.Verbosity = Verbosity;
 	Element.TransformationMatrix = Matrix;
-	ElementsToDraw.Add(Element);
 }
 
 void FVisualLogEntry::AddBoxes(const TArray<FBox>& Boxes, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color)
 {
-	FVisualLogShapeElement& Element = ElementsToDraw[ElementsToDraw.Add(FVisualLogShapeElement(EVisualLoggerShapeElement::Box))];
+	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(EVisualLoggerShapeElement::Box);
 	Element.Category = CategoryName;
 	Element.Verbosity = Verbosity;
 	Element.Points.Reserve(2 * Boxes.Num());
@@ -229,120 +227,104 @@ void FVisualLogEntry::AddBoxes(const TArray<FBox>& Boxes, const FName& CategoryN
 		Element.Points.Add(Box.Min);
 		Element.Points.Add(Box.Max);
 	}
-	Element.Verbosity = Verbosity;
 }
 
 void FVisualLogEntry::AddCone(const FVector& Origin, const FVector& Direction, float Length, float AngleWidth, float AngleHeight, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness, bool bInUseWires)
 {
-	FVisualLogShapeElement Element(Description, Color, Thickness, CategoryName);
+	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, Thickness, CategoryName);
 	Element.Points.Reserve(3);
 	Element.Points.Add(Origin);
 	Element.Points.Add(Direction);
 	Element.Points.Add(FVector(Length, AngleWidth, AngleHeight));
 	Element.Type = bInUseWires ? EVisualLoggerShapeElement::WireCone : EVisualLoggerShapeElement::Cone;
 	Element.Verbosity = Verbosity;
-	ElementsToDraw.Add(Element);
 }
 
 void FVisualLogEntry::AddCylinder(const FVector& Start, const FVector& End, float Radius, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness, bool bInUseWires)
 {
-	FVisualLogShapeElement Element(Description, Color, Thickness, CategoryName);
+	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, Thickness, CategoryName);
 	Element.Points.Reserve(3);
 	Element.Points.Add(Start);
 	Element.Points.Add(End);
 	Element.Points.Add(FVector(Radius, Thickness, 0));
 	Element.Type = bInUseWires ? EVisualLoggerShapeElement::WireCylinder : EVisualLoggerShapeElement::Cylinder;
 	Element.Verbosity = Verbosity;
-	ElementsToDraw.Add(Element);
 }
 
 void FVisualLogEntry::AddCapsule(const FVector& Base, float HalfHeight, float Radius, const FQuat & Rotation, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, bool bInUseWires)
 {
-	FVisualLogShapeElement Element(Description, Color, 0, CategoryName);
+	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, 0, CategoryName);
 	Element.Points.Reserve(3);
 	Element.Points.Add(Base);
 	Element.Points.Add(FVector(HalfHeight, Radius, Rotation.X));
 	Element.Points.Add(FVector(Rotation.Y, Rotation.Z, Rotation.W));
 	Element.Type = bInUseWires ? EVisualLoggerShapeElement::WireCapsule : EVisualLoggerShapeElement::Capsule;
 	Element.Verbosity = Verbosity;
-	ElementsToDraw.Add(Element);
 }
 
 void FVisualLogEntry::AddPulledConvex(const TArray<FVector>& ConvexPoints, FVector::FReal MinZ, FVector::FReal MaxZ, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description)
 {
-	FVisualLogShapeElement Element(Description, Color, 0, CategoryName);
+	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, 0, CategoryName);
 	Element.Points.Reserve(1 + ConvexPoints.Num());
 	Element.Points.Add(FVector(MinZ, MaxZ, 0.));
 	Element.Points.Append(ConvexPoints);
 	Element.Type = EVisualLoggerShapeElement::NavAreaMesh;
 	Element.Verbosity = Verbosity;
-	ElementsToDraw.Add(Element);
 }
 
 void FVisualLogEntry::AddMesh(const TArray<FVector>& Vertices, const TArray<int32>& Indices, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description)
 {
-	FVisualLogShapeElement Element(Description, Color, 0, CategoryName);
-	uint32 FacesNum = Indices.Num() / 3;
+	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, 0, CategoryName);
+	const uint32 FacesNum = Indices.Num() / 3;
 	Element.Points.Reserve(1 + Vertices.Num() + FacesNum);
 	Element.Points.Add(FVector(Vertices.Num(), FacesNum, 0)); //add header data
 	Element.Points.Append(Vertices);
-	TArray<FVector> Faces;
-	Faces.Reserve(FacesNum);
 	for (int32 i = 0; i < Indices.Num(); i += 3)
 	{
-		Faces.Add(FVector(Indices[i + 0], Indices[i + 1], Indices[i + 2]));
+		Element.Points.Add(FVector(Indices[i + 0], Indices[i + 1], Indices[i + 2]));
 	}
-	Element.Points.Append(Faces);
 
 	Element.Type = EVisualLoggerShapeElement::Mesh;
 	Element.Verbosity = Verbosity;
-	ElementsToDraw.Add(Element);
 }
 
 void FVisualLogEntry::AddConvexElement(const TArray<FVector>& Points, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description)
 {
-	FVisualLogShapeElement Element(Description, Color, 0, CategoryName);
+	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, 0, CategoryName);
 	Element.Points = Points;
 	Element.Verbosity = Verbosity;
 	Element.Type = EVisualLoggerShapeElement::Polygon;
-	ElementsToDraw.Add(Element);
 }
 
 void FVisualLogEntry::AddHistogramData(const FVector2D& DataSample, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FName& GraphName, const FName& DataName)
 {
-	FVisualLogHistogramSample Sample;
+	FVisualLogHistogramSample& Sample = HistogramSamples.Emplace_GetRef();
 	Sample.Category = CategoryName;
 	Sample.GraphName = GraphName;
 	Sample.DataName = DataName;
 	Sample.SampleValue = DataSample;
 	Sample.Verbosity = Verbosity;
-
-	HistogramSamples.Add(Sample);
 }
 
 void FVisualLogEntry::AddCoordinateSystem(const FVector& AxisLoc, const FRotator& AxisRot, const float Scale, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness)
 {
-	FVisualLogShapeElement Element(Description, Color, Thickness, CategoryName);
+	FVisualLogShapeElement& Element = ElementsToDraw.Emplace_GetRef(Description, Color, Thickness, CategoryName);
 	Element.Type = EVisualLoggerShapeElement::CoordinateSystem;
 	Element.Verbosity = Verbosity;
 	Element.Points.Reserve(3);
 	Element.Points.Add(AxisLoc);
 	Element.Points.Add(AxisRot.Vector());
 	Element.Points.Add(FVector(Scale, 0., 0.));
-
-	ElementsToDraw.Add(Element);
 }
 
 FVisualLogDataBlock& FVisualLogEntry::AddDataBlock(const FString& TagName, const TArray<uint8>& BlobDataArray, const FName& CategoryName, ELogVerbosity::Type Verbosity)
 {
-	FVisualLogDataBlock DataBlock;
+	FVisualLogDataBlock& DataBlock = DataBlocks.Emplace_GetRef();
 	DataBlock.Category = CategoryName;
 	DataBlock.TagName = *TagName;
 	DataBlock.Data = BlobDataArray;
 	DataBlock.Verbosity = Verbosity;
-
-	const int32 Index = DataBlocks.Add(DataBlock);
-	return DataBlocks[Index];
+	return DataBlock;
 }
 
 #if UE_DEBUG_RECORDING_ENABLED

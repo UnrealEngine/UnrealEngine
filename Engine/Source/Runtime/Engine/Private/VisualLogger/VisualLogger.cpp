@@ -1056,28 +1056,57 @@ UObject* FVisualLogger::RedirectInternal(const UObject* FromObject, const UObjec
 
 UObject* FVisualLogger::FindRedirectionInternal(const UObject* Object) const
 {
-	TWeakObjectPtr TargetWeakPtr(Object);
-	const TWeakObjectPtr<const UObject>* Parent = &TargetWeakPtr;
-
-	while (Parent)
+	// Validate the input by round-tripping through a weak pointer; this matches the previous behavior
+	// of returning nullptr when the caller passed a stale UObject pointer (e.g. an object whose slot
+	// in GUObjectArray has been invalidated). Call sites such as GetEntryToWrite rely on this contract
+	// and use the returned pointer as a TMap key, where a dangling result would produce stale entries.
+	const FWeakObjectPtr WeakObject(Object);
+	UObject* const ResolvedObject = WeakObject.Get(/*bEvenIfPendingKill*/true);
+	if (ResolvedObject == nullptr)
 	{
-		Parent = ChildToOwnerMap.Find(TargetWeakPtr.Get(/*bEvenIfPendingKill*/true));
-		if (Parent)
-		{
-			if (Parent->IsValid())
-			{
-				TargetWeakPtr = *Parent;
-			}
-			else
-			{
-				Parent = nullptr;
-				bContainsInvalidRedirects = true;
-			}
-		}
+		return nullptr;
 	}
 
-	const UObject* const Target = TargetWeakPtr.Get(/*bEvenIfPendingKill*/true);
-	return const_cast<UObject*>(Target);
+	// Fast path: most objects are not redirected. Skip directly to the first map lookup and short-circuit
+	// the loop when it misses, avoiding the per-iteration TWeakObjectPtr assignment that the previous
+	// implementation paid even for non-redirected objects.
+	const TWeakObjectPtr<const UObject>* Parent = ChildToOwnerMap.Find(ResolvedObject);
+	if (Parent == nullptr)
+	{
+		return ResolvedObject;
+	}
+
+	const UObject* Current = ResolvedObject;
+	// Defensive cap on chain depth. Redirect() stores the immediate ToObject without resolving it, so a caller
+	// that registers Redirect(A, A) or Redirect(A, B) followed by Redirect(B, A) creates a cycle that would
+	// otherwise spin here forever (this was equally true before this CL). MaxRedirectHops should be far above
+	// any realistic chain depth; hitting it indicates a malformed redirect graph.
+	constexpr int32 MaxRedirectHops = 64;
+	for (int32 Hop = 0; Hop < MaxRedirectHops; ++Hop)
+	{
+		// An intermediate redirect that no longer points to a live object stops traversal and we return the
+		// last good owner. Note IsValid() defaults to bEvenIfPendingKill=false, so pending-kill targets stop too.
+		if (!Parent->IsValid())
+		{
+			bContainsInvalidRedirects = true;
+			return const_cast<UObject*>(Current);
+		}
+
+		const UObject* const Next = Parent->Get(/*bEvenIfPendingKill*/true);
+		const TWeakObjectPtr<const UObject>* NextParent = ChildToOwnerMap.Find(Next);
+		if (NextParent == nullptr)
+		{
+			return const_cast<UObject*>(Next);
+		}
+
+		Current = Next;
+		Parent = NextParent;
+	}
+
+	UE_LOG(LogVisual, Warning, TEXT("FindRedirectionInternal aborted after %d hops, suspected cycle in ChildToOwnerMap starting from %s."),
+		MaxRedirectHops, *GetNameSafe(ResolvedObject));
+	bContainsInvalidRedirects = true;
+	return const_cast<UObject*>(Current);
 }
 
 FVisualLogger::FObjectNames FVisualLogger::CreateObjectNames(TNotNull<const UObject*> LogOwner)
