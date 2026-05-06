@@ -1147,13 +1147,13 @@ namespace UE::Audio::Insights
 		]
 		
 		+ SOverlay::Slot()
-		.HAlign(HAlign_Center)
+		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Bottom)
 		.Padding(24.0f)
 		[
 			SNew(SBorder)
 			.BorderImage(&GetRoundedBoxBrush())
-			.BorderBackgroundColor(FStyleColors::AccentRed.GetSpecifiedColor())
+			.BorderBackgroundColor(FStyleColors::AccentPurple.GetSpecifiedColor().CopyWithNewOpacity(0.5f))
 			.Visibility_Lambda([this]()
 			{
 #if WITH_EDITOR
@@ -1167,7 +1167,7 @@ namespace UE::Audio::Insights
 				return EVisibility::Collapsed;
 #endif // WITH_EDITOR
 			})
-			.Padding(8.0f)
+			.Padding(8.0f, 4.0f)
 			.Content()
 			[
 				SNew(STextBlock)
