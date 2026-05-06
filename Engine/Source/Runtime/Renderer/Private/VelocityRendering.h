@@ -110,6 +110,18 @@ void ResolveSLWMotionVectorWorldOffset(
 	FRDGTextureRef OutputVelocityTexture,
 	EShaderPlatform ShaderPlatform);
 
+struct FTranslucencyVelocityContext
+{
+	/** Velocity texture produced by early translucent velocity pass. nullptr if early path not taken. */
+	FRDGTextureRef EarlyVelocity = nullptr;
+
+	/** Scratch depth texture used by early translucent velocity pass. nullptr if early path not taken. */
+	FRDGTextureRef EarlyDepth = nullptr;
+
+	/** Holds the original scene depth with stencil bits. Translucency depth is not included. */
+	FRDGTextureRef OriginalSceneDepthForStencil = nullptr;
+};
+
 // Group Velocity Rendering accessors, types, etc.
 struct FVelocityRendering
 {

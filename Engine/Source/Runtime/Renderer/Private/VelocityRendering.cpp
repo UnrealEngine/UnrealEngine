@@ -429,7 +429,7 @@ static FRDGTextureUAVRef CreateDummyVelocityUAV(FRDGBuilder& GraphBuilder, EPixe
 };
 
 TRDGUniformBufferRef<FVelocityClippedDepthUniformParameters> BindTranslucentVelocityClippedDepthPassUniformParameters(FRDGBuilder& GraphBuilder, 
-	const FSceneTextures& SceneTextures, bool bWriteVelocity, EShaderPlatform ShaderPlatform)
+	FRDGTextureRef TargetVelocity, bool bWriteVelocity, EShaderPlatform ShaderPlatform)
 {
 	FVelocityClippedDepthUniformParameters& VelocityClippedDepthUniformParameters = *GraphBuilder.AllocParameters<FVelocityClippedDepthUniformParameters>();
 
@@ -437,7 +437,7 @@ TRDGUniformBufferRef<FVelocityClippedDepthUniformParameters> BindTranslucentVelo
 	
 	if (bNeedVelocityDepth && bWriteVelocity)
 	{
-		VelocityClippedDepthUniformParameters.RWVelocity = GraphBuilder.CreateUAV(SceneTextures.Velocity);
+		VelocityClippedDepthUniformParameters.RWVelocity = GraphBuilder.CreateUAV(TargetVelocity);
 	}
 	else
 	{
@@ -485,7 +485,9 @@ void FSceneRenderer::RenderVelocities(
 	const FSceneTextures& SceneTextures,
 	EVelocityPass VelocityPass,
 	bool bForceVelocity,
-	bool bBindRenderTarget)
+	bool bBindRenderTarget,
+	FRDGTextureRef TargetVelocity,
+	FRDGTextureRef TargetDepth)
 {
 	const bool bIsTranslucentClippedDepthPass = VelocityPass == EVelocityPass::TranslucentClippedDepth;
 	const bool bSupportsTranslucentClippedDepth = SupportsTranslucentClippedDepth(ShaderPlatform);
@@ -500,7 +502,7 @@ void FSceneRenderer::RenderVelocities(
 	SCOPE_CYCLE_COUNTER(STAT_RenderVelocities);
 
 	// Create mask for which GPUs we need clearing on
-	uint32 bNeedsClearMask = HasBeenProduced(SceneTextures.Velocity) ? 0 : ((1u << GNumExplicitGPUsForRendering) - 1);
+	uint32 bNeedsClearMask = HasBeenProduced(TargetVelocity) ? 0 : ((1u << GNumExplicitGPUsForRendering) - 1);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, RenderVelocities, "RenderVelocities(%s)",GetVelocityPassName(VelocityPass));
 
@@ -521,7 +523,7 @@ void FSceneRenderer::RenderVelocities(
 	FRDGTextureRef MotionVectorWorldOffsetTexture = nullptr;
 	if (bSupportPixelShaderMotionVectorWorldOffset)
 	{
-		MotionVectorWorldOffsetTexture = GraphBuilder.CreateTexture(SceneTextures.Velocity->Desc,TEXT("MotionVectorWorldOffsetTexture"));
+		MotionVectorWorldOffsetTexture = GraphBuilder.CreateTexture(TargetVelocity->Desc,TEXT("MotionVectorWorldOffsetTexture"));
 		AddClearRenderTargetPass(GraphBuilder, MotionVectorWorldOffsetTexture);
 	}
 
@@ -550,7 +552,7 @@ void FSceneRenderer::RenderVelocities(
 
 			if (bExplicitlyClearVelocity)
 			{
-				AddClearRenderTargetPass(GraphBuilder, SceneTextures.Velocity);
+				AddClearRenderTargetPass(GraphBuilder, TargetVelocity);
 				bNeedsClearMask &= ~View.GPUMask.GetNative();
 			}
 
@@ -568,7 +570,7 @@ void FSceneRenderer::RenderVelocities(
 			ParallelMeshPass.BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 			PassParameters->SceneTextures = SceneTextures.GetSceneTextureShaderParameters(View.FeatureLevel);
 			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
-				SceneTextures.Depth.Resolve,
+				TargetDepth,
 				ERenderTargetLoadAction::ELoad,
 				ERenderTargetLoadAction::ELoad,
 				ExclusiveDepthStencil);
@@ -595,17 +597,17 @@ void FSceneRenderer::RenderVelocities(
 					//		V[p]		+= Offset[rp]
 
 					PassParameters->RenderTargets[0] = FRenderTargetBinding(MotionVectorWorldOffsetTexture,LoadAction);
-					PassParameters->RenderTargets[1] = FRenderTargetBinding(SceneTextures.Velocity, LoadAction);
+					PassParameters->RenderTargets[1] = FRenderTargetBinding(TargetVelocity, LoadAction);
 				}
 				else
 				{
-					PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.Velocity, LoadAction);
+					PassParameters->RenderTargets[0] = FRenderTargetBinding(TargetVelocity, LoadAction);
 				}
 				
 				bNeedsClearMask &= ~View.GPUMask.GetNative();
 			}
 
-			PassParameters->VelocityClippedDepth = BindTranslucentVelocityClippedDepthPassUniformParameters(GraphBuilder,SceneTextures, bIsTranslucentClippedDepthPass, ShaderPlatform);
+			PassParameters->VelocityClippedDepth = BindTranslucentVelocityClippedDepthPassUniformParameters(GraphBuilder, TargetVelocity, bIsTranslucentClippedDepthPass, ShaderPlatform);
 
 			PassParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
 
@@ -656,11 +658,11 @@ void FSceneRenderer::RenderVelocities(
 					typedef FMotionVectorWorldOffsetVelocityResolveCS SHADER;
 					SHADER::FParameters* PassParameters = GraphBuilder.AllocParameters<SHADER::FParameters>();
 					PassParameters->View = View.GetShaderParameters();
-					PassParameters->DepthTexture = GraphBuilder.CreateSRV(SceneTextures.Depth.Resolve);
+					PassParameters->DepthTexture = GraphBuilder.CreateSRV(TargetDepth);
 
 					// Switch back to avoid an additional copy.
 					PassParameters->VelocityTexture = GraphBuilder.CreateSRV(MotionVectorWorldOffsetTexture);
-					PassParameters->RWMotionVectorWorldOffset = GraphBuilder.CreateUAV(SceneTextures.Velocity);
+					PassParameters->RWMotionVectorWorldOffset = GraphBuilder.CreateUAV(TargetVelocity);
 
 					FMotionVectorWorldOffsetVelocityResolveCS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FMotionVectorWorldOffsetVelocityResolveCS::FSLWResolve>(false);
@@ -685,9 +687,9 @@ void FSceneRenderer::RenderVelocities(
 	if (!bForwardShadingEnabled)
 	{
 		FRenderTargetBindingSlots VelocityRenderTargets;
-		VelocityRenderTargets[0] = FRenderTargetBinding(SceneTextures.Velocity, bNeedsClearMask ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad);
+		VelocityRenderTargets[0] = FRenderTargetBinding(TargetVelocity, bNeedsClearMask ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad);
 		VelocityRenderTargets.DepthStencil = FDepthStencilBinding(
-			SceneTextures.Depth.Resolve,
+			TargetDepth,
 			ERenderTargetLoadAction::ELoad,
 			ERenderTargetLoadAction::ELoad,
 			ExclusiveDepthStencil);
@@ -699,6 +701,18 @@ void FSceneRenderer::RenderVelocities(
 
 }
 
+void FSceneRenderer::RenderVelocities(
+	FRDGBuilder& GraphBuilder,
+	TArrayView<FViewInfo> InViews,
+	const FSceneTextures& SceneTextures,
+	EVelocityPass VelocityPass,
+	bool bForceVelocity,
+	bool bBindRenderTarget)
+{
+	RenderVelocities(GraphBuilder, InViews, SceneTextures, VelocityPass,
+		bForceVelocity, bBindRenderTarget,
+		SceneTextures.Velocity, SceneTextures.Depth.Resolve);
+}
 
 void ResolveSLWMotionVectorWorldOffset(
 	FRDGBuilder& GraphBuilder,
