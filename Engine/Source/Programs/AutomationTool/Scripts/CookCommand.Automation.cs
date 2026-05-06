@@ -266,6 +266,10 @@ namespace AutomationScripts
 				Maps = MapsList.ToArray();
 			}
 
+			if (Params.RunChunkAssigner)
+			{
+				CommandletParams += " -dpcvars=\"ZenStoreWriter.Experimental.OutputPayloadInfo=true\"";
+			}
 		}
 
 		public static void Cook(ProjectParams Params)
