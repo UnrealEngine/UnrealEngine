@@ -177,8 +177,16 @@ public class ICU : ModuleRules
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
-			string ICULibName = UseDebugLibs ? "libicud_fPIC.a" : "libicu_fPIC.a";
-			PublicAdditionalLibraries.Add(Path.Combine(ICULibPath, Target.Architecture.LinuxName, ICULibName));
+			if (ICUVersion == ICU78VersionString)
+			{
+				// ICU 78 layout: <linuxname>/<Release|Debug>/libicu.a
+				PublicAdditionalLibraries.Add(Path.Combine(ICULibPath, Target.Architecture.LinuxName, UseDebugLibs ? "Debug" : "Release", "libicu.a"));
+			}
+			else
+			{
+				string ICULibName = UseDebugLibs ? "libicud_fPIC.a" : "libicu_fPIC.a";
+				PublicAdditionalLibraries.Add(Path.Combine(ICULibPath, Target.Architecture.LinuxName, ICULibName));
+			}
 		}
 
 		// DLL Definitions
