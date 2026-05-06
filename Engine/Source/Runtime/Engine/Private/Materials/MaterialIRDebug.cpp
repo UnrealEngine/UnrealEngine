@@ -9,6 +9,7 @@
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialInsights.h"
+#include "Misc/DateTime.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "Engine/Texture.h"
@@ -215,33 +216,49 @@ static FString BuildValueFlags(const FValue* Value)
 	return Out;
 }
 
-// Builds a comma-separated string of the value's EGraphProperties (the propagated
-// subgraph properties, e.g. PixelStageOnly).
-static FString BuildGraphProperties(const FValue* Value)
+// Builds a per-entry-point summary of the value's EGraphProperties. Each entry point that has at least one
+// property set contributes a "EP<i>: Prop1, Prop2" segment; segments are separated by " | ". Entry points
+// with no properties are skipped, and the empty string is returned if no entry point has any.
+static FString BuildGraphProperties(const FValue* Value, const FMaterialIRModule& Module)
 {
 	FString Out;
-	auto Add = [&](const TCHAR* Name)
+	for (int32 EntryPointIndex = 0; EntryPointIndex < Module.GetNumEntryPoints(); ++EntryPointIndex)
 	{
+		FString PerEntryPoint;
+		auto Add = [&](const TCHAR* Name)
+		{
+			if (!PerEntryPoint.IsEmpty())
+			{
+				PerEntryPoint.Append(TEXT(", "));
+			}
+			PerEntryPoint.Append(Name);
+		};
+		if (Value->HasGraphProperties(EGraphProperties::PixelStageOnly, EntryPointIndex))
+		{
+			Add(TEXT("PixelStageOnly"));
+		}
+		if (Value->HasGraphProperties(EGraphProperties::ReadsPixelNormal, EntryPointIndex))
+		{
+			Add(TEXT("ReadsPixelNormal"));
+		}
+
+		if (PerEntryPoint.IsEmpty())
+		{
+			continue;
+		}
+
 		if (!Out.IsEmpty())
 		{
-			Out.Append(TEXT(", "));
+			Out.Append(TEXT(" | "));
 		}
-		Out.Append(Name);
-	};
-	if (Value->HasSubgraphProperties(EGraphProperties::PixelStageOnly))
-	{
-		Add(TEXT("PixelStageOnly"));
-	}
-	if (Value->HasSubgraphProperties(EGraphProperties::ReadsPixelNormal))
-	{
-		Add(TEXT("ReadsPixelNormal"));
+		Out.Appendf(TEXT("EP%d: %s"), EntryPointIndex, *PerEntryPoint);
 	}
 	return Out;
 }
 
-// Builds the label rendered on the edge for a given use slot. Only kinds where the slot has a
+// Builds the label rendered on the edge for a given use index. Only kinds where the use has a
 // meaningful name (operator operands, branch arms, composite components) get a label; every other
-// kind gets an empty string. Subscript intentionally returns empty since the slot is implicit and
+// kind gets an empty string. Subscript intentionally returns empty since the use is implicit and
 // the index is shown inside the node box already.
 static FString BuildUseLabel(const FValue* Value, int32 UseIndex)
 {
@@ -286,6 +303,11 @@ struct FDebugDumpIRUseGraphState
 	{
 		uint8 StageMask = 0;
 		const FValue* SrcValue = nullptr;
+
+		// True iff at least one entry point that traverses this edge actually reads from it given the consumer's
+		// LiveComponentMask. Edges that are dead in every entry point they appear in are rendered gray to signal
+		// "the use exists in the static graph but no live consumer reads it".
+		bool bLive = false;
 	};
 
 	const FMaterialIRModule* Module = nullptr;
@@ -324,11 +346,14 @@ struct FDebugDumpIRUseGraphState
 		// FEdgeSlot, which the JS later renders as a striped multi-color edge.
 		for (int32 EntryIdx = 0; EntryIdx < Module->GetNumEntryPoints(); ++EntryIdx)
 		{
-			CrawlEntryPoint(Module->GetEntryPoint(EntryIdx));
+			CrawlEntryPoint(EntryIdx, Module->GetEntryPoint(EntryIdx));
 		}
 
 		FString MaterialHtml;
 		AppendHtmlEscaped(MaterialHtml, MaterialName);
+		MaterialHtml.Append(TEXT(" <span class=\"timestamp\">"));
+		AppendHtmlEscaped(MaterialHtml, FDateTime::Now().ToString());
+		MaterialHtml.Append(TEXT("</span>"));
 
 		TMap<FString, FString> Params;
 		Params.Reserve(Template->GetNumNamedParameters());
@@ -345,9 +370,9 @@ struct FDebugDumpIRUseGraphState
 	}
 
 	// Walks the IR back from one entry point's outputs, populating NodeIds/NodesJson with nodes and
-	// Edges with per-(src, tgt, slot) FEdgeSlot entries whose stage mask is OR-merged across entry
+	// Edges with per-(src, tgt, useIndex) FEdgeSlot entries whose stage mask is OR-merged across entry
 	// points sharing the same use.
-	void CrawlEntryPoint(const FMaterialIRModule::FEntryPoint& EP)
+	void CrawlEntryPoint(int32 EntryPointIndex, const FMaterialIRModule::FEntryPoint& EP)
 	{
 		Visited.Reset();
 		Stack.Reset();
@@ -371,12 +396,16 @@ struct FDebugDumpIRUseGraphState
 
 			const int32 SrcId = GetOrAddNodeId(Value);
 
+			// Consumer's accumulated live mask for this entry point. Used to decide which use edges actually
+			// contribute (live) versus exist only in the static graph (dead).
+			const FComponentMask ConsumerLiveMask = Value->GetLiveComponents(EntryPointIndex);
+
 			// UseIndex must mirror the original operand position even when an operand is null,
 			// so BuildUseLabel produces the right label ("a"/"b"/"c", aggregate field name, etc.).
-			int32 UseIndex = -1;
-			for (const FValue* Use : Value->GetUsesForStage(EP.Stage))
+			TConstArrayView<FValue*> Uses = Value->GetUsesInStage(EP.Stage);
+			for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
 			{
-				++UseIndex;
+				const FValue* Use = Uses[UseIndex];
 				if (!Use)
 				{
 					continue;
@@ -385,6 +414,14 @@ struct FDebugDumpIRUseGraphState
 				FEdgeSlot& Slot = Edges.FindOrAdd(MakeTuple(SrcId, TgtId, UseIndex));
 				Slot.StageMask |= (uint8)(1u << (uint32)EP.Stage);
 				Slot.SrcValue = Value;
+
+				// An edge is live in this entry point iff the consumer reads any bits of the use given its live
+				// mask. Stays sticky-true once any traversed entry point finds it live.
+				if (Value->GetMaskReadFromUse(UseIndex, ConsumerLiveMask) != 0)
+				{
+					Slot.bLive = true;
+				}
+
 				Stack.Push(Use);
 			}
 		}
@@ -443,7 +480,7 @@ struct FDebugDumpIRUseGraphState
 		NodesJson.Append(TEXT(",\"flags\":\""));
 		AppendJsonEscaped(NodesJson, BuildValueFlags(Value));
 		NodesJson.Append(TEXT("\",\"props\":\""));
-		AppendJsonEscaped(NodesJson, BuildGraphProperties(Value));
+		AppendJsonEscaped(NodesJson, BuildGraphProperties(Value, *Module));
 		NodesJson.Append(TEXT("\",\"preshader\":\""));
 		NodesJson.Append(Value->HasFlags(EValueFlags::Preshader) ? TEXT("yes") : TEXT("no"));
 		NodesJson.Append(TEXT("\"}}"));
@@ -473,7 +510,7 @@ struct FDebugDumpIRUseGraphState
 			AppendJsonEscaped(Out, BuildUseLabel(Slot.SrcValue, UseIndex));
 			Out.Append(TEXT("\",\"stages\":["));
 			AppendStageList(Out, Slot.StageMask);
-			Out.Append(TEXT("]}}"));
+			Out.Appendf(TEXT("],\"dead\":%s}}"), Slot.bLive ? TEXT("false") : TEXT("true"));
 		}
 		return Out;
 	}
@@ -558,32 +595,109 @@ struct FDebugDumpIRState
 
 	// Prints a block of instructions to `Out`. Indentation indicates how many levels of indentation to put
 	// to the left of printed instruction.
+	// Iterates the block's instructions in order, appending each line.
 	void AppendBlock(const FBlock& Block, int32 Indentation)
 	{
 		for (FInstruction* Instr = Block.Instructions; Instr; Instr = Instr->GetNext(CurrentEntryPointIndex))
 		{
-			// Format the left column (e.g. "%4 = ") string if this instruction is referenceable.
-			Temp.Empty();
-			if (Instr->Kind != VK_SetMaterialOutput)
+			AppendInstruction(Instr, Indentation);
+		}
+	}
+
+	// Appends a single instruction line: "<left column>opcode (uses) <properties> <Users=N> [origin]".
+	void AppendInstruction(FInstruction* Instr, int32 Indentation)
+	{
+		// Left column: "%4 = " for referenceable instructions, blank otherwise.
+		Temp.Empty();
+		if (Instr->Kind != VK_SetMaterialOutput)
+		{
+			Temp.Appendf(TEXT("%%%u = "), ReferenceInstruction(Instr));
+		}
+		AppendLeftColumn(Indentation, Temp);
+
+		// Opcode and use list.
+		Out.Append(LexToString(Instr->Kind));
+		Out.Append(TEXT(" ("));
+	
+		// Composites take a kind-specific path. Everything else uses the generic walker.
+		if (const FComposite* Composite = Instr->As<FComposite>())
+		{
+			AppendCompositeUses(Composite);
+		}
+		else
+		{
+			AppendGenericInstructionUses(Instr, Indentation);
+		}
+		
+		Out.Append(TEXT(")"));
+
+		// Trailing metadata.
+		AppendInstructionProperties(Instr);
+		Out.Appendf(TEXT(" <Users=%d>"), Instr->Linkage[CurrentEntryPointIndex].NumUsers);
+		AppendValueOriginTag(Instr);
+
+		Out.Append(TEXT("\n"));
+	}
+
+	// Generic use list: comma-separated "<type> <ref>" entries. Variable-arg-count kinds skip null slots; otherwise
+	// nulls render as "null". Uses that live in a child block are inlined as "{ ... }" before the reference.
+	void AppendGenericInstructionUses(FInstruction* Instr, int32 Indentation)
+	{
+		bool bAddComma = false;
+		TConstArrayView<FValue*> Uses = Instr->GetUsesInStage(CurrentStage);
+		for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
+		{
+			const FValue* Use = Uses[UseIndex];
+			if (!Use && InstrHasVariableArgCount(Instr->Kind))
 			{
-				Temp.Appendf(TEXT("%%%u = "), ReferenceInstruction(Instr));
+				continue;
 			}
 
-			// Print indentation, then Temp aligned to the right.
-			AppendLeftColumn(Indentation, Temp);
-
-			// Print the kind of the instruction (the opcode, e.g. "Operator")
-			Out.Append(LexToString(Instr->Kind));
-
-			// Begin printing the arguments (used values)
-			Out.Append(TEXT(" ("));
-
-			bool bAddComma = false;
-			TConstArrayView<FValue*> Uses = Instr->GetUsesForStage(CurrentStage);
-			for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
+			if (bAddComma)
 			{
-				const FValue* Use = Uses[UseIndex];
-				if (!Use && InstrHasVariableArgCount(Instr->Kind))
+				Out.Append(TEXT(", "));
+			}
+			bAddComma = true;
+
+			if (!Use)
+			{
+				Out.Append(TEXT("null"));
+				continue;
+			}
+
+			Out.Appendf(TEXT("%s "), *Use->Type.GetSpelling());
+
+			const FBlock* UseBlock = Instr->GetTargetBlockForUse(CurrentEntryPointIndex, UseIndex);
+			if (UseBlock != Instr->GetBlock(CurrentEntryPointIndex) && UseBlock->Instructions)
+			{
+				Out.Append(TEXT("{\n"));
+				AppendBlock(*UseBlock, Indentation + 1);
+
+				AppendLeftColumn(Indentation, TEXT(""));
+				Out.Append(TEXT("} "));
+			}
+
+			AppendValueReference(Use);
+		}
+	}
+
+	// Composite use list. Aggregate composites render sparsely as "index: <type> <ref>" for live, non-null
+	// components only. Primitive composites keep positional layout, with dead lanes as "disabled" and missing
+	// components as "null" so the partial liveness mask is visible at a glance.
+	void AppendCompositeUses(const FComposite* Composite)
+	{
+		TConstArrayView<FValue*> Components = Composite->GetComponents();
+		const bool bIsAggregate = Composite->Type.AsAggregate() != nullptr;
+
+		bool bAddComma = false;
+		for (int32 i = 0; i < Components.Num(); ++i)
+		{
+			const bool bLive = Composite->IsComponentLive(i, CurrentEntryPointIndex);
+			const FValue* Component = Components[i];
+
+			if (bIsAggregate)
+			{
+				if (!bLive || !Component)
 				{
 					continue;
 				}
@@ -593,41 +707,32 @@ struct FDebugDumpIRState
 					Out.Append(TEXT(", "));
 				}
 				bAddComma = true;
-				
-				if (!Use)
+
+				Out.Appendf(TEXT("%d: %s "), i, *Component->Type.GetSpelling());
+				AppendValueReference(Component);
+			}
+			else
+			{
+				if (bAddComma)
+				{
+					Out.Append(TEXT(", "));
+				}
+				bAddComma = true;
+
+				if (!bLive)
+				{
+					Out.Append(TEXT("disabled"));
+					continue;
+				}
+				if (!Component)
 				{
 					Out.Append(TEXT("null"));
 					continue;
 				}
 
-				// First the type...
-				Out.Appendf(TEXT("%s "), *Use->Type.GetSpelling());
-
-				// If this use is in a block different from current's, dump the block in "{}" first.
-				const FBlock* UseBlock = Instr->GetTargetBlockForUse(CurrentEntryPointIndex, UseIndex);
-				if (UseBlock != Instr->GetBlock(CurrentEntryPointIndex) && UseBlock->Instructions)
-				{
-					Out.Append(TEXT("{\n"));
-					AppendBlock(*UseBlock, Indentation + 1);
-
-					AppendLeftColumn(Indentation, TEXT(""));
-					Out.Append(TEXT("} "));
-				}
-				
-				// Finally, reference the used value (this will print "%x" if it's an
-				// instruction, or inline its information otherwise, like in constants).
-				AppendValueReference(Use);
+				Out.Appendf(TEXT("%s "), *Component->Type.GetSpelling());
+				AppendValueReference(Component);
 			}
-
-			Out.Append(TEXT(")"));
-
-			// Dump the instruction properties.
-			AppendInstructionProperties(Instr);
-			Out.Appendf(TEXT(" <Users=%d>"), Instr->Linkage[CurrentEntryPointIndex].NumUsers);
-
-			AppendValueOriginTag(Instr);
-
-			Out.Append(TEXT("\n"));
 		}
 	}
 

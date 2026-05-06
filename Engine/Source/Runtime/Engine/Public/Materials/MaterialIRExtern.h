@@ -33,7 +33,8 @@ struct FExternAnalysisContext
 	// For internal use only. Pointer to the extern instruction being analyzed.
 	FExtern* Extern_Internal;
 
-	// Adds the given graph properties to the analyzed extern instruction.
+	// Adds the given graph properties to the analyzed extern instruction in every entry point. Use this to declare
+	// intrinsic properties of the extern that hold regardless of which entry point reaches it.
 	void AddGraphProperties(MIR::EGraphProperties GraphProperties);
 
 	// Utility function that checks whether the given Stage is within an allowed stages mask.

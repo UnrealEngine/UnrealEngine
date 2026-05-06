@@ -375,7 +375,7 @@ struct FEntryPointCodeGen
 				continue; 
 			}
 			Reachable.Add(Value);
-			for (MIR::FValue const* Use : Value->GetUsesForStage(Stage))
+			for (MIR::FValue const* Use : Value->GetUsesInStage(Stage))
 			{
 				if (Use) 
 				{
@@ -1257,7 +1257,7 @@ struct FEntryPointCodeGen
 		auto Components = Composite->GetComponents();
 		for (int i = 0; i < Components.Num(); ++i)
 		{
-			if (!Components[i])
+			if (!Components[i] || !Composite->IsComponentLive(i, CurrentEntryPointIndex))
 			{
 				continue;
 			}

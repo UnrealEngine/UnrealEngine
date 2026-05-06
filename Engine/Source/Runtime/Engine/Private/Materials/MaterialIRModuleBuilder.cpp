@@ -445,8 +445,8 @@ struct FMaterialIRModuleBuilderImpl
 			SubstrateTranslatorData.CurrentSubstrateCompilationContext = Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
 
 			// Clear the expression stack and push the front material expression in the root context.
-			ExpressionStack.Empty();
-			ExpressionStack.Push( { SubstrateTranslatorData.FrontMaterialExpr, RootContext });
+			ExpressionStack.Reset();
+			ExpressionStack.Push({ SubstrateTranslatorData.FrontMaterialExpr, RootContext });
 			CurrentContext = RootContext;
 
 			while (!ExpressionStack.IsEmpty())
@@ -550,7 +550,7 @@ struct FMaterialIRModuleBuilderImpl
 		if (UMaterialExpressionSubstrateBSDF* NewSubstrateExpr = Cast<UMaterialExpressionSubstrateBSDF>(Emitter.Expression))
 		{
 			Substrate::FSubstrateCompilationContext& SubstrateCtx = SubstrateTranslatorData.SubstrateCompilationContext[Substrate::ESubstrateCompilationContext::SCC_Default];
-			SubstrateCtx.SubstrateNodeIdentifierStack.Empty();
+			SubstrateCtx.SubstrateNodeIdentifierStack.Reset();
 
 			FSubgraphContext* SearchCtx = CurrentContext;
 
@@ -1165,17 +1165,31 @@ struct FMaterialIRModuleBuilderImpl
 			return bResult;
 		}
 	}
-
-	// Semantic pass, propagates liveness, stage assignment, and side-effect info through the IR graph.
+	
+	// Semantic analysis pass over the live IR graph.
+	//
+	// Per entry point, walks back from the entry-point outputs through use edges at component-mask granularity:
+	// mask-aware kinds (aggregate Composite, Subscript, Branch) drag in only the components their consumers
+	// actually read, so dead lanes never reach the analyzer or the codegen.
+	//
+	// Entry points are processed in reverse execution order (vertex last) because some vertex-stage values
+	// depend on what pixel/compute analysis decided (e.g. a CustomizedUV becomes dead in vertex if it's not
+	// interpolated to any pixel-stage consumer).
+	//
+	// Per (instruction, entry point) it records:
+	//   - LiveComponentMask  : the union of bits any consumer demanded.
+	//   - NumUsers           : edge count the link step will tick down via NumProcessedUsers.
+	//   - GraphProperties    : OR-merge of dependency-side graph properties (PixelStageOnly, ReadsPixelNormal, ...).
+	//
+	// It also runs the per-kind analyzer hooks: Analyze() once per value (across all entry points) and
+	// AnalyzeInStage() once per (value, stage). Hooks are responsible for any sidecar state needed by later
+	// phases: uniform parameter registration, preshader emission, virtual-texture stack setup, etc.
+	//
+	// Returns whether the module is still valid (no fatal errors were raised by the analysis).
 	bool Step_AnalyzeIRGraph()
 	{
-		TArray<MIR::FValue*> ValueStack{};
-		TSet<MIR::FValue*> VisitedValues{};
-
-		// The analysis of several vertex values (e.g. interpolators, customized UVs) depend on other non-vertex values
-		// values analysis results. For this reason, analyze stages in reverse order of execution (compute/pixel stages first,
-		// vertex stage last). For example, the entire subgraph evaluating a CustomizedUV can be optimized out if it is found
-		// that during pixel/compute stages that relative texture coordinate isn't actually used.
+		// Several vertex-stage values (interpolators, customized UVs) depend on the analysis results of pixel/compute
+		// stages, so process stages in reverse execution order (vertex last).
 		MIR::TTemporaryArray<int32> SortedEntryPointIndices { Module->GetNumEntryPoints() };
 		for (int32 i = 0; i < Module->GetNumEntryPoints(); ++i)
 		{
@@ -1186,24 +1200,30 @@ struct FMaterialIRModuleBuilderImpl
 			return Module->GetEntryPoint(A).Stage > Module->GetEntryPoint(B).Stage;
 		});
 
-		// Analyze all the nodes in each entry point starting from their root outputs and walking backwards along the Use edges.
+		TArray<TPair<MIR::FValue*, MIR::FComponentMask>> DependencyStack{};
+
 		for (int32 EntryPointIndex : SortedEntryPointIndices)
 		{
-			// Reset bookkeeping to process new output subgraph
-			ValueStack.Empty(ValueStack.Max());
-			VisitedValues.Empty(Module->Values.Num());
-
 			FMaterialIRModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
 
-			// If the analysis of previous stages resulted in some outputs in this stage to be actually unnecessary, remove
-			// these optimized out root outputs now.
-			RemoveDisabledEntryPointsOutputs(EntryPoint);
+			FMemMark MemMark { FMemStack::Get() };
+			DependencyStack.Reset();
+			
+			// Remove instructions from the given entry point outputs that, due to semantic analysis of previous other, are found not to contribute to the end result.
+			// @massimo.tristano hoist this logic out of the analyzer into the translator driver or generalize the condition that decides which outputs are removed
+			if (EntryPoint.Stage == MIR::Stage_Vertex)
+			{
+				EntryPoint.Outputs.RemoveAllSwap([this](const MIR::FInstruction* Instr)
+				 {
+					 const MIR::FSetMaterialOutput* SetMaterialOutput = MIR::As<MIR::FSetMaterialOutput>(Instr);
+					 return SetMaterialOutput
+						 && IsMaterialPropertyCustomizedUV(SetMaterialOutput->Property)
+						 && (Module->GetStatistics().InterpolatedTexCoordsMask & (1 << (SetMaterialOutput->Property - MP_CustomizedUVs0))) == 0;
+				 });
+			}
 
-			// Stable sort the outputs in this entry point by their indicated priority, then name.
-			// Note: this is needed to support situations where a final entry-point instruction needs to execute
-			//    before another, for instance we want to set the Normal attribute before all others, because the
-			//    others may read back the data. This shouldn't really be done this way, but it is currently a
-			//    restriction of how the material shader works traditionally.
+			// Some final-stage outputs must be ordered (e.g. Normal before properties that may read it back); a stable
+			// sort by output priority then name preserves authored order otherwise.
 			Algo::StableSort(EntryPoint.Outputs, [](const MIR::FInstruction* A, const MIR::FInstruction* B)
 			{
 				int32 PriorityA = A->GetOutputPriority();
@@ -1211,98 +1231,187 @@ struct FMaterialIRModuleBuilderImpl
 				return PriorityA != PriorityB ? PriorityA < PriorityB : A->GetName() < B->GetName();
 			});
 
-			// Push this SetOutput instruction the value stack for processing.
-			for (MIR::FValue* Output : EntryPoint.Outputs)
+			// Push the entry point outputs as the roots from which to start the IR graph crawling.
+			for (MIR::FInstruction* Output : EntryPoint.Outputs)
 			{
-				ValueStack.Push(Output);
+				Output->AllocatePerEntryPointStorage(Module->GetNumEntryPoints(), Module->GetAllocator());
+				DependencyStack.Push({ Output, MIR::AllComponentsMask });
 			}
 
-			// Process until the value stack is empty.
-			while (!ValueStack.IsEmpty())
+			// Crawl and analyze each live value in the IR graph by draining the dependency stack. When a value is considered
+			// for analysis, first all its uses must have been processed. If not, they're pushed onto the dependency stack
+			// and the cycle repets.
+			while (!DependencyStack.IsEmpty())
 			{
-				MIR::FValue* Value = ValueStack.Last();
-				
-				// Module building should have interrupted before if poison values were generated.
-				check(!Value->IsPoison());
-
-				// If this instruction has already been analyzed for this entry point, nothing else is left to do for it. Continue.
-				if (VisitedValues.Contains(Value))
-				{
-					ValueStack.Pop();
-					continue;
-				}
-
-				// Before analyzing this value, make sure all used values are analyzed first.
-				for (MIR::FValue* Use : Value->GetUsesForStage(EntryPoint.Stage))
-				{
-					if (Use && !VisitedValues.Contains(Use))
-					{
-						ValueStack.Push(Use);
-					}
-				}
-
-				// If any other value has been pushed to the stack, it means we have a dependency to analyze first.
-				if (ValueStack.Last() != Value)
-				{
-					continue;
-				}
-
-				// All dependencies of this value has been analyzed, we can proceed analyzing this value now.
-				ValueStack.Pop();
-
-				// Go through each use instruction and increment its counter of users (this instruction).
-				for (MIR::FValue* Use : Value->GetUsesForStage(EntryPoint.Stage))
-				{
-					// If this used value is an instruction, update its counter of users (in current stage).
-					if (MIR::FInstruction* UseInstr = MIR::AsInstruction(Use))
-					{
-						UseInstr->Linkage[EntryPointIndex].NumUsers += 1;
-					}
-				}
-
-				// If this is the first time this value is analyzed in any entry point, let the analyzer process it.
-				// Note that individual value processing is independent from the stage it runs on so we can perform it only once.
-				if ((Value->Flags & MIR::EValueFlags::AnalyzedInAllStagesMask) == MIR::EValueFlags::None)
-				{
-					// Allocate the entry points linkage information for this instruction.
-					if (MIR::FInstruction* Instr = MIR::AsInstruction(Value))
-					{
-						Instr->Linkage = Module->AllocateArray<MIR::FInstructionLinkage>(Module->GetNumEntryPoints());
-						MIR::ZeroArray(Instr->Linkage);
-					}
-
-					// Then analyze the instruction based on its kind.
-					ValueAnalyzer.Analyze(Value);
-				}
-
-				// Analyze this instruction in this entry point's stage if it's the first time it's encountered.
-				MIR::EValueFlags StageFlag = MIR::EValueFlags(1 << (int32)EntryPoint.Stage);
-				if (!Value->HasFlags(StageFlag))
-				{
-					Value->SetFlags(StageFlag);
-					ValueAnalyzer.AnalyzeInStage(Value, EntryPoint.Stage);
-				}
-
-				// Mark the used instruction as analyzed for this entry point.
-				VisitedValues.Add(Value);
+				AnalyzeTopDependency(DependencyStack, EntryPointIndex);
 			}
 		}
 
 		return Module->IsValid();
 	}
 
-	// Remove instructions from the given entry point outputs that, due to semantic analysis of previous other, are found not to contribute to the end result.
-	void RemoveDisabledEntryPointsOutputs(FMaterialIRModule::FEntryPoint& EntryPoint)
+	// Single iteration of the analysis pass driven by Step_AnalyzeIRGraph: process the (value, requested-component-mask)
+	// pair currently on top of DependencyStack and either defer it (if it has uncovered deps) or finalize it.
+	//
+	// Defer path: any use whose requested components aren't yet live in this entry point gets pushed onto the stack
+	// with the missing component mask, and we leave the original entry on the stack to be re-processed later.
+	// Per-entry-point storage is allocated lazily for those uses.
+	//
+	// Commit path (all deps resolved): pops the entry, then for the components newly added in this iteration:
+	//   - propagates dependency graph properties into the consumer's Linkage[EntryPoint].GraphProperties.
+	//   - bumps each dependency's Linkage[EntryPoint].NumUsers by one per emitted use edge.
+	//   - runs Analyze() once per value and AnalyzeInStage() once per (value, stage).
+	//   - folds the visited components into this value's live mask in this entry point.
+	//
+	// Per-iteration accounting: aggregate Composite (and other HasPerComponentUses kinds) re-contributes uses on
+	// every iteration that adds new components, while fixed-arity kinds contribute exactly once on their first
+	// iteration, so the sum across iterations equals one full walk over the consumer's final LiveComponentMask,
+	// which is what the link step replays.
+	void AnalyzeTopDependency(TArray<TPair<MIR::FValue*, MIR::FComponentMask>>& DependencyStack, int32 EntryPointIndex)
 	{
-		if (EntryPoint.Stage == MIR::Stage_Vertex)
+		// Returns the components of Value that the analysis pass has already covered, accounting for non-instructions
+		// that don't have per-entry-point linkage. Instructions report their accumulated LiveComponentMask; non-instructions are
+		// atomic and use IsAnalyzed(Stage) as the marker (per-stage so a value reached from multiple entry points is
+		// popped in each one).
+		auto GetVisitedComponents = +[](const MIR::FValue* Value, int32 EntryPointIndex, MIR::EStage Stage) -> MIR::FComponentMask
 		{
-			EntryPoint.Outputs.RemoveAllSwap([this](const MIR::FInstruction* Instr)
+			return MIR::AsInstruction(Value)
+				? Value->GetLiveComponents(EntryPointIndex)
+				: Value->IsAnalyzed(Stage) ? MIR::AllComponentsMask : 0;
+		};
+
+		FMaterialIRModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
+		const MIR::EStage Stage = EntryPoint.Stage;
+		const MIR::EValueFlags StageFlag = MIR::EValueFlags(1 << (int32)Stage);
+
+		// Refer to the stack top value/component mask.
+		MIR::FValue* TopValue = DependencyStack.Last().Key;
+		MIR::FComponentMask TopMask = DependencyStack.Last().Value;
+		check(!TopValue->IsPoison());
+
+		// Retrieve the mask of components currently visited for current value in this stage.
+		// Note: these were made live in previous iterations on this value.
+		const MIR::FComponentMask AllComponentsVisited = GetVisitedComponents(TopValue, EntryPointIndex, Stage);
+
+		// Compute the mask of components to analyze in this iteration.
+		const MIR::FComponentMask NewComponentsToVisit = TopMask & ~AllComponentsVisited;
+
+		// If mask is empty, components have already been processed due to this value having multiple users.
+		if (NewComponentsToVisit == 0)
+		{
+			DependencyStack.Pop();
+			return;
+		}
+
+		// For each use this value has in current stage, make sure the use components we're interested in
+		// have been analyzed, otherwise push the dependency on the stack and bail out.
+		TConstArrayView<MIR::FValue*> Uses = TopValue->GetUsesInStage(Stage);
+		for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
+		{
+			// Some uses may be null. Ignore them.
+			MIR::FValue* UseValue = Uses[UseIndex];
+			if (!UseValue)
 			{
-				const MIR::FSetMaterialOutput* SetMaterialOutput = MIR::As<MIR::FSetMaterialOutput>(Instr);
-				return SetMaterialOutput
-					&& IsMaterialPropertyCustomizedUV(SetMaterialOutput->Property)
-					&& (Module->GetStatistics().InterpolatedTexCoordsMask & (1 << (SetMaterialOutput->Property - MP_CustomizedUVs0))) == 0;
-			});
+				continue;
+			}
+
+			// Get the mask of the new components we need from this use, early out if no components are needed.
+			const MIR::FComponentMask UseComponentsNeeded = TopValue->GetMaskReadFromUse(UseIndex, NewComponentsToVisit);
+			if (UseComponentsNeeded == 0)
+			{
+				continue;
+			}
+
+			// Make sure the use, if it's an instruction, has a chance to allocate its per-entry-point linkage data.
+			if (MIR::FInstruction* UseInstr = MIR::AsInstruction(UseValue))
+			{
+				UseInstr->AllocatePerEntryPointStorage(Module->GetNumEntryPoints(), Module->GetAllocator());
+			}
+
+			// Compute the components that we need from this use but haven't been analyzed yet.
+			const MIR::FComponentMask UseComponentsNeededAndMissing = UseComponentsNeeded & ~GetVisitedComponents(UseValue, EntryPointIndex, Stage);
+			if (UseComponentsNeededAndMissing != 0)
+			{
+				// Some component needs analysis. Push the dependency.
+				DependencyStack.Push({ UseValue, UseComponentsNeededAndMissing });
+			}
+		}
+
+		// If some new dependency were pushed, defer this entry until they all return.
+		if (DependencyStack.Last().Key != TopValue)
+		{
+			return;
+		}
+
+		// All dependencies are resolved; we're ready to process the requested components for this value.
+		DependencyStack.Pop();
+
+		MIR::FInstruction* TopInstr = MIR::AsInstruction(TopValue);
+
+		// In some cases (e.g. Aggregate composites) the set of uses the value has depends on its component mask, which
+		// in turn depends on its uses. This is so that we can accurately identify what components of the composites are
+		// truly needed and dead code the rest. For example, an aggregate branch will tell its true/false values to not
+		// compile the attributes that aren't really requested downstream. This is done for performance, but more importantly
+		// to accurately propagate the graph properties through the graph and avoid cases where the translator rejects
+		// a graph that would have otherwise been valid with more granular analysis.
+		if (AllComponentsVisited == 0 || TopValue->HasPerComponentUses())
+		{
+			// Propagate the graph properties from the use components we haven't seen yet and
+			// increment each use users counter (necessary for accurate instruction linking).
+			MIR::EGraphProperties Properties = MIR::EGraphProperties::None;
+			for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
+			{
+				// Some uses may be null. Ignore them.
+				MIR::FValue* UseValue = Uses[UseIndex];
+				if (!UseValue)
+				{
+					continue;
+				}
+
+				// Get the mask of the new components we need from this use, early out if no components are needed.
+				const MIR::FComponentMask UseComponentsNeeded = TopValue->GetMaskReadFromUse(UseIndex, NewComponentsToVisit);
+				if (UseComponentsNeeded == 0)
+				{
+					continue;
+				}
+
+				// Propagate the graph properties from the use.
+				Properties |= UseValue->GetGraphProperties(EntryPointIndex);
+
+				// Update the number of users the use has, if it's an instruction.
+				if (MIR::FInstruction* UseInstr = MIR::AsInstruction(UseValue))
+				{
+					UseInstr->Linkage[EntryPointIndex].NumUsers += 1;
+				}
+			}
+			if (TopInstr)
+			{
+				TopInstr->Linkage[EntryPointIndex].GraphProperties |= Properties;
+			}
+		}
+
+		// Some instructions (e.g. SetMaterialOutput) need to have this information.
+		ValueAnalyzer.CurrentEntryPointIndex = EntryPointIndex;
+
+		// If value hasn't been analyzed in any stage yet, do so.
+		if ((TopValue->Flags & MIR::EValueFlags::AnalyzedInAllStagesMask) == MIR::EValueFlags::None)
+		{
+			ValueAnalyzer.Analyze(TopValue);
+		}
+
+		// If value hasn't been analyzed in this stage yet, do so.
+		if (!TopValue->HasFlags(StageFlag))
+		{
+			ValueAnalyzer.AnalyzeInStage(TopValue, Stage);
+		}
+
+		// Mark the value as being analyzed in this stage.
+		TopValue->SetFlags(StageFlag);
+
+		// New components visited. Update the live component mask on this value (if an instruction).
+		if (TopInstr)
+		{
+			TopInstr->Linkage[EntryPointIndex].LiveComponentMask |= NewComponentsToVisit;
 		}
 	}
 
@@ -1436,8 +1545,10 @@ struct FMaterialIRModuleBuilderImpl
 
 		for (int32 EntryPointIndex = 0; EntryPointIndex < Module->GetNumEntryPoints(); ++EntryPointIndex)
 		{
+			FMemMark MemMark { FMemStack::Get() };
+
 			// This function walks the instruction graph and puts each instruction into the inner most possible block.
-			InstructionStack.Empty(InstructionStack.Max());
+			InstructionStack.Reset();
 
 			FMaterialIRModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
 
@@ -1470,16 +1581,19 @@ struct FMaterialIRModuleBuilderImpl
 					continue;
 				}
 
-				TConstArrayView<MIR::FValue*> Uses = Instr->GetUsesForStage(EntryPoint.Stage);
+				// Walk the actual uses for this instruction's live components. The analyzer bumped NumUsers across
+				// iterations using the same component-mask filter, so the totals match and NumProcessedUsers reaches
+				// NumUsers exactly when the dep is fully consumed.
+				const MIR::FComponentMask LiveMask = Instr->Linkage[EntryPointIndex].LiveComponentMask;
+				TConstArrayView<MIR::FValue*> Uses = Instr->GetUsesInStage(EntryPoint.Stage);
 				for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
 				{
 					MIR::FInstruction* UseInstr = MIR::AsInstruction(Uses[UseIndex]);
-					if (!UseInstr)
+					if (!UseInstr || Instr->GetMaskReadFromUse(UseIndex, LiveMask) == 0)
 					{
 						continue;
 					}
 
-					// Get the block into which the dependency instruction should go.
 					MIR::FBlock* TargetBlock = Instr->GetTargetBlockForUse(EntryPointIndex, UseIndex);
 
 					// Update dependency's block to be a child of current instruction's block.
@@ -1489,7 +1603,7 @@ struct FMaterialIRModuleBuilderImpl
 						TargetBlock->Level = InstrBlock->Level + 1;
 					}
 
-					// Set the dependency's block to the common block betwen its current block and this one.
+					// Set the dependency's block to the common block between its current block and this one.
 					MIR::FInstructionLinkage& UseLinkage = UseInstr->Linkage[EntryPointIndex];
 
 					UseLinkage.Block = UseLinkage.Block

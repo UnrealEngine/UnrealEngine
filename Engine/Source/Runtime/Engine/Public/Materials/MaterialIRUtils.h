@@ -66,6 +66,20 @@ struct TTemporaryArray : public TArrayView<T>
 	}
 };
 
+// Allocates an uninitialized array of trivially-copyable elements from the given memstack allocator.
+// The returned view is valid until the surrounding FMemMark goes out of scope.
+template <typename T>
+TArrayView<T> AllocArray(FMemStackBase& Allocator, int32 Count)
+{
+	static_assert(TIsTriviallyCopyAssignable<T>::Value);
+	if (Count == 0)
+	{
+		return {};
+	}
+	T* Data = (T*)Allocator.Alloc(sizeof(T) * Count, alignof(T));
+	return { Data, Count };
+}
+
 // Zeroes an array of elements.
 template <typename T>
 void ZeroArray(TArrayView<T> Array)

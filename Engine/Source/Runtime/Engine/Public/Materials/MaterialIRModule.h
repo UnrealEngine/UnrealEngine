@@ -218,6 +218,9 @@ public:
 	// Reports a translation error.
 	void AddError(UMaterialExpression* Source, FString Message);
 	
+	// Returns the internal memory allocator backing all module-owned allocations.
+	FMemStackBase& GetAllocator() { return Allocator; }
+
 	// Allocates a chunk of memory using the module's internal memory block, to be used
 	// by the user as they see fit.
 	// Note: The returned array has the same lifetime as this module.

@@ -6,6 +6,7 @@
 #include "Materials/MaterialIRTypes.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Misc/MemStack.h"
 #include "Misc/LargeWorldRenderPosition.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "VT/RuntimeVirtualTexture.h"
@@ -87,14 +88,33 @@ void FValue::ClearFlags(EValueFlags InFlags)
 	Flags &= ~InFlags;
 }
 
-bool FValue::HasSubgraphProperties(EGraphProperties Properties) const
+EGraphProperties FValue::GetGraphProperties(int32 EntryPointIndex) const
 {
-	return (GraphProperties & Properties) == Properties;
+	const FInstruction* Instr = MIR::AsInstruction(this);
+	return Instr && !Instr->Linkage.IsEmpty()
+		? Instr->Linkage[EntryPointIndex].GraphProperties
+		: EGraphProperties::None; // values don't support graph properties
 }
 
-void FValue::SetSubgraphProperties(EGraphProperties Properties)
+bool FValue::HasGraphProperties(EGraphProperties Properties, int32 EntryPointIndex) const
 {
-	GraphProperties |= Properties;
+	return (GetGraphProperties(EntryPointIndex) & Properties) == Properties;
+}
+
+void FValue::SetGraphProperties(EGraphProperties Properties)
+{
+	FInstruction* Instr = MIR::AsInstruction(this);
+	if (!Instr)
+	{
+		return;
+	}
+	// Caller must wait until per-entry-point linkage has been allocated (i.e. the analysis pass has reached this
+	// instruction). Setting properties before that would silently no-op and lose information.
+	checkf(!Instr->Linkage.IsEmpty(), TEXT("FValue::SetGraphProperties called before per-entry-point linkage was allocated"));
+	for (FInstructionLinkage& Entry : Instr->Linkage)
+	{
+		Entry.GraphProperties |= Properties;
+	}
 }
 
 uint32 FValue::GetSizeInBytes() const
@@ -324,13 +344,63 @@ TConstArrayView<FValue*> FValue::GetUses() const
 	}
 }
 
-TConstArrayView<FValue*> FValue::GetUsesForStage(MIR::EStage Stage) const
+TConstArrayView<FValue*> FValue::GetUsesInStage(MIR::EStage Stage) const
 {
 	if (const FStageSwitch* This = As<FStageSwitch>())
 	{
 		return { &This->Args[int32(Stage)], FStageSwitch::NumStaticUses };
 	}
 	return GetUses();
+}
+
+FComponentMask FValue::GetMaskReadFromUse(int32 UseIndex, FComponentMask ConsumerMask) const
+{
+	switch (Kind)
+	{
+		case VK_Composite:
+			// Aggregate Composite: bit UseIndex of ConsumerMask gates whether the attribute is read at all. Primitive Composite needs every component whole.
+			if (Type.AsAggregate())
+			{
+				return ((ConsumerMask >> UseIndex) & FComponentMask(1)) ? AllComponentsMask : 0;
+			}
+			return AllComponentsMask;
+
+		case VK_Subscript:
+			// Project a single lane: which lane is read is fixed by Index, regardless of ConsumerMask.
+			return FComponentMask(1) << static_cast<const FSubscript*>(this)->Index;
+
+		case VK_Branch:
+			// Use 0 is the condition (read whole); uses 1 and 2 are the arms, read with the consumer's mask.
+			return UseIndex == 0 ? AllComponentsMask : ConsumerMask;
+
+		default:
+			// Opaque kinds read each use as a whole.
+			return AllComponentsMask;
+	}
+}
+
+bool FValue::HasPerComponentUses() const
+{
+	// Aggregate Composite is the only kind whose dep set is per-output-bit; everything else has a fixed dep set
+	// regardless of which output bits are live.
+	return Kind == VK_Composite && Type.AsAggregate();
+}
+
+FComponentMask FValue::GetLiveComponents(int32 EntryPointIndex) const
+{
+	if (const FInstruction* Instr = MIR::AsInstruction(this))
+	{
+		// Empty Linkage means the instruction was never touched by the analysis pass in any entry point (e.g. a
+		// statically-referenced dep that was pruned as dead): no components are live.
+		return Instr->Linkage.IsEmpty() ? 0 : Instr->Linkage[EntryPointIndex].LiveComponentMask;
+	}
+	// Non-instructions are atomic; once analysis has run, every output is considered live.
+	return AllComponentsMask;
+}
+
+bool FValue::IsComponentLive(int32 ComponentIndex, int32 EntryPointIndex) const
+{
+	return ((GetLiveComponents(EntryPointIndex) >> ComponentIndex) & FComponentMask(1)) != 0;
 }
 
 bool FValue::IsTrue() const
@@ -347,11 +417,12 @@ bool FValue::IsFalse() const
 
 FValue* FValue::GetStageValue(MIR::EStage Stage)
 {
-	if (MIR::FStageSwitch* AsStageSwitch = As<MIR::FStageSwitch>())
+	FValue* Current = this;
+	while (MIR::FStageSwitch* AsStageSwitch = Current->As<MIR::FStageSwitch>())
 	{
-		return AsStageSwitch->Args[Stage];
+		Current = AsStageSwitch->Args[Stage];
 	}
-	return this;
+	return Current;
 }
 
 bool FValue::AreAllTrue() const
@@ -740,6 +811,32 @@ bool FComposite::AreComponentsConstant() const
 		}
 	}
 	return true;
+}
+
+void FInstruction::AllocatePerEntryPointStorage(int32 NumEntryPoints, FMemStackBase& Allocator)
+{
+	if (Linkage.IsEmpty())
+	{
+		FInstructionLinkage* Data = (FInstructionLinkage*)Allocator.Alloc(sizeof(FInstructionLinkage) * NumEntryPoints, alignof(FInstructionLinkage));
+		Linkage = { Data, NumEntryPoints };
+		ZeroArray(Linkage);
+	}
+
+	if (FBranch* Branch = As<FBranch>())
+	{
+		if (Branch->TrueBlock.IsEmpty())
+		{
+			FBlock* Data = (FBlock*)Allocator.Alloc(sizeof(FBlock) * NumEntryPoints, alignof(FBlock));
+			Branch->TrueBlock = { Data, NumEntryPoints };
+			ZeroArray(Branch->TrueBlock);
+		}
+		if (Branch->FalseBlock.IsEmpty())
+		{
+			FBlock* Data = (FBlock*)Allocator.Alloc(sizeof(FBlock) * NumEntryPoints, alignof(FBlock));
+			Branch->FalseBlock = { Data, NumEntryPoints };
+			ZeroArray(Branch->FalseBlock);
+		}
+	}
 }
 
 FBlock* FInstruction::GetTargetBlockForUse(int32 EntryPointIndex, int32 UseIndex)

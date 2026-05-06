@@ -12,10 +12,6 @@
 
 #if WITH_EDITOR
 
-struct FMaterialExternalCodeDeclaration;
-class URuntimeVirtualTexture;
-class USparseVolumeTexture;
-
 namespace MIR
 {
 
@@ -112,6 +108,17 @@ enum EValueKind
 // Returns the string representation of given value kind.
 const TCHAR* LexToString(EValueKind Kind);
 
+// Bitmask describing which components of a value are addressed.
+// Bit i corresponds to component i (a vector lane, a matrix entry, or an aggregate attribute).
+// A value can address at most as many components as fit in this mask.
+using FComponentMask = uint64;
+
+// Maximum number of distinct components a single value can carry, dictated by FComponentMask's width.
+inline constexpr int32 MaxComponentsPerValue = 64;
+
+// Component mask with every bit set, denoting "every component of the value".
+inline constexpr FComponentMask AllComponentsMask = ~FComponentMask(0);
+
 // Values
 
 // Base entity of all IR graph nodes.
@@ -146,11 +153,6 @@ struct FValue
 	// Set of fundamental flags true for this value.
 	EValueFlags Flags;
 
-	// The set of properties that are true for this value. Some flags might have been
-	// set but some upstream dependency leading to this value and not this value directly.
-	// See `EGraphProperties` for more information.
-	EGraphProperties GraphProperties;
-
 	// Offset where this value will be written in the Preshader buffer plus one, with zero
 	// indicating the value is not a Preshader.  During value analyze, before PreshaderFixup has
 	// been called, stores a unique "register" index.  PreshaderFixup translates these registers
@@ -170,11 +172,17 @@ struct FValue
 	// Disables the specified flags without affecting others.
 	void ClearFlags(EValueFlags InFlags);
 
-	// Returns whether specified properties are true for this value.
-	bool HasSubgraphProperties(EGraphProperties Properties) const;
+	// Returns the union of graph properties recorded for this value in the given entry point.
+	// Non-instructions have no per-entry-point storage and always return EGraphProperties::None.
+	EGraphProperties GetGraphProperties(int32 EntryPointIndex) const;
 
-	// Enables specified properties for this value.
-	void SetSubgraphProperties(EGraphProperties Properties);
+	// Returns whether all the requested properties are recorded for this value in the given entry point.
+	bool HasGraphProperties(EGraphProperties Properties, int32 EntryPointIndex) const;
+
+	// OR-merges the given properties into this value's record for every entry point. Used to declare intrinsic properties
+	// of the value that hold regardless of which entry point reaches it (e.g. "this extern reads the pixel normal").
+	// No-op for non-instructions.
+	void SetGraphProperties(EGraphProperties Properties);
 
 	// Returns the size in bytes of this value instance.
 	uint32 GetSizeInBytes() const;
@@ -184,10 +192,24 @@ struct FValue
 	// Returns the immutable array of uses.
 	TConstArrayView<FValue*> GetUses() const;
 
-	// Gets the immutable array of this value uses filtered for a specific stage stage.
-	//
+	// Gets the immutable array of this value uses filtered for a specific stage.
 	// Returns the immutable array of uses.
-	TConstArrayView<FValue*> GetUsesForStage(MIR::EStage Stage) const;
+	TConstArrayView<FValue*> GetUsesInStage(MIR::EStage Stage) const;
+
+	// Returns the component mask of use with specified index that this value actually reads given the caller wants
+	// ConsumerMask of this value's output components.
+	FComponentMask GetMaskReadFromUse(int32 UseIndex, FComponentMask ConsumerMask) const;
+
+	// Returns true iff this value's use set depends on the live components it has.
+	bool HasPerComponentUses() const;
+
+	// Returns the mask of the components live for this value, in the specified entry point.
+	// Note that only instructions have per-entry-point dynamic component mask; values simply
+	// return all-components mask.
+	FComponentMask GetLiveComponents(int32 EntryPointIndex) const;
+
+	// Returns whether the given output component is live in the given entry point. Convenience over GetLiveComponents.
+	bool IsComponentLive(int32 ComponentIndex, int32 EntryPointIndex) const;
 
 	// Returns whether this value is of specified kind.
 	bool IsA(EValueKind InKind) const { return Kind == InKind; }
@@ -533,6 +555,15 @@ struct FInstructionLinkage
 	// Note: This information combined with NumUsers is used by the builder to push instructions
 	//      in the appropriate block automatically.
 	uint32 NumProcessedUsers;
+
+	// Bitmask of the components of this instruction that some downstream consumer requested in this entry point.
+	// Populated by the component-aware analysis pass; consumed by code generation and instruction linking to skip
+	// dead components. Bits beyond the instruction's actual component count are unused.
+	FComponentMask LiveComponentMask;
+
+	// Graph properties accumulated for this instruction in this entry point.
+	// Propagated upward as the analysis pass visits each consumer; queried via FValue::GetGraphProperties / HasGraphProperties.
+	EGraphProperties GraphProperties;
 };
 
 // Base struct of an instruction value.
@@ -551,6 +582,10 @@ struct FInstruction : FValue
 	// Array of linkage information (how this instruction is connected inside the IR graph)
 	// for each entry point registered in the module.
 	TArrayView<FInstructionLinkage> Linkage;
+
+	// Lazily allocates and zero-initializes all per-entry-point storage owned by this instruction.
+	// Idempotent. Covers Linkage and any kind-specific per-entry-point arrays (e.g. Branch's TrueBlock/FalseBlock).
+	void AllocatePerEntryPointStorage(int32 NumEntryPoints, FMemStackBase& Allocator);
 
 	// Returns the block in which the dependency with specified index should execute.
 	FBlock* GetTargetBlockForUse(int32 EntryPointIndex, int32 UseIndex);

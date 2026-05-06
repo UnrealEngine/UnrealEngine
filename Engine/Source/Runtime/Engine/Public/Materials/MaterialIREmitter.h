@@ -719,6 +719,7 @@ public:
 	// Emits a stage switch instruction. Use this instruction to select a different value
 	// in each execution stage.
 	// Note: ValuePerStage must have no more than MIR::NumStages elements.
+	UE_API FValueRef StageSwitch(FType Type, FValueRef VertexValue, FValueRef PixelValue, FValueRef ComputeValue);
 	UE_API FValueRef StageSwitch(FType Type, TConstArrayView<FValueRef> ValuePerStage);
 
 	// Emits a NOP instruction that behaves as a default value of Arg type, but will still

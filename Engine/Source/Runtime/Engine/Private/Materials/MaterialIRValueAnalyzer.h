@@ -16,31 +16,32 @@
 
 // It analyzes a value or instruction, performing semantic validation and side-effects execution.
 //
-// These analyze functions allow a value or instruction to perform non-trivial custom operations  
-// and validation. These operations may have side effects, such as setting state in  
-// CompilationOutput, allocating resources, etc. The reason these are done here (rather than at  
-// FValue emission time) is that only values which are *actually* used (not pruned as unused or  
-// optimized out) are analyzed. In other words, while implementing a value's analyze function, you  
+// These analyze functions allow a value or instruction to perform non-trivial custom operations
+// and validation. These operations may have side effects, such as setting state in
+// CompilationOutput, allocating resources, etc. The reason these are done here (rather than at
+// FValue emission time) is that only values which are *actually* used (not pruned as unused or
+// optimized out) are analyzed. In other words, while implementing a value's analyze function, you
 // are guaranteed that the value is needed in the final material.
 //
-// Only values that require this kind of post-emission validation or that generate sidecar  
+// Only values that require this kind of post-emission validation or that generate sidecar
 // resources should define Analyze functions. Otherwise, they can omit them.
 
 // There are two types of analyze functions: Analyze() and AnalyzeInStage().
-// - Analyze() is invoked once, regardless of which stage (vertex, pixel, or both) the value is  
+// - Analyze() is invoked once, regardless of which stage (vertex, pixel, or both) the value is
 //   scheduled for. It runs before any per-stage logic.
-// - Some values require all or part of their analysis logic to run per stage. These should  
+// - Some values require all or part of their analysis logic to run per stage. These should
 //   implement AnalyzeInStage() with that stage-specific logic.
 //
-// IMPORTANT: Only give a value AnalyzeInStage() if it needs per-stage analysis. If the logic is  
-// stage-agnostic, it belongs in Analyze(). A value can implement both Analyze() and  
+// IMPORTANT: Only give a value AnalyzeInStage() if it needs per-stage analysis. If the logic is
+// stage-agnostic, it belongs in Analyze(). A value can implement both Analyze() and
 // AnalyzeInStage() if it needs general logic once and other logic per stage.
 //
-// # GraphProperties  
-// Analyze functions can set and read GraphProperty flags. These are per-value bitflags that are  
-// automatically propagated as the IR graph is analyzed. When a value receives its Analyze() call,  
-// all its dependencies have already been analyzed, so it can freely inspect their GraphProperties.  
-// For example, it can verify that no other value sets a specific graph property upstream.
+// # GraphProperties
+// Analyze functions can set and read GraphProperty flags. These are per-(value, entry-point) bitflags that are
+// automatically propagated as the IR graph is analyzed. When a value receives its Analyze() call,
+// all its dependencies have already been analyzed, so it can freely inspect their GraphProperties
+// for the current entry point. For example, it can verify that no other value sets a specific graph
+// property upstream.
 struct FMaterialIRValueAnalyzer
 {
 	// Resets the analyzer to process a new translation run.
@@ -66,7 +67,11 @@ struct FMaterialIRValueAnalyzer
 
 	// The destination compilation output whose state to populate, based on the values being analyzed.
 	FMaterialCompilationOutput* CompilationOutput{};
-		
+
+	// Entry point currently driving Analyze / AnalyzeInStage. INDEX_NONE outside an analyzer call.
+	// Hooks read this to address per-entry-point linkage (graph properties, num users, blocks, ...).
+	int32 CurrentEntryPointIndex{ INDEX_NONE };
+
 	// Maps default values to their default-value offset, as used in UniformExpressionSet (e.g. UniformExpressionSet.AddDefaultParameterValue() and UniformExpressionSet.FindOrAddNumericParameter()).
 	TMap<UE::Shader::FValue, uint32> UniformPrimitiveDefaultValueOffsets{};
 

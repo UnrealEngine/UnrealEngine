@@ -73,7 +73,7 @@ static void Extern_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FExtern* Ext
 		.MaterialInterface = Analyzer.MaterialInterface,
 		.Module = Analyzer.Module,
 		.Extern_Internal = Extern,
-	};  
+	};
 	Extern->Analyze(Context);
 }
 
@@ -83,7 +83,7 @@ static void Extern_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MIR::FExte
 		.MaterialInterface = Analyzer.MaterialInterface,
 		.Module = Analyzer.Module,
 		.Extern_Internal = Extern,
-	};  
+	};
 	Extern->AnalyzeInStage(Context, Stage);
 }
 
@@ -181,15 +181,6 @@ static void VTPageTableRead_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, M
 		}
 		VTPageTableRead->VTPageTableIndex = AcquiredVTLayerIndex;
 	}
-}
-
-static void Branch_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FBranch* Branch)
-{
-	Branch->TrueBlock = Analyzer.Module->AllocateArray<MIR::FBlock>(Analyzer.Module->GetNumEntryPoints());
-	MIR::ZeroArray(Branch->TrueBlock);
-
-	Branch->FalseBlock = Analyzer.Module->AllocateArray<MIR::FBlock>(Analyzer.Module->GetNumEntryPoints());
-	MIR::ZeroArray(Branch->FalseBlock);
 }
 
 static const MIR::FConstant* GetConstantComponent(const MIR::FValue* Constant, int32 Index)
@@ -408,14 +399,14 @@ static void SetMaterialOutput_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::F
 {
 	// If this output is evaluated in the vertex stage, ensure its input is also valid there.
 	// Inputs marked "PixelStageOnly" cannot be used when generating vertex-stage code
-	if (SetMaterialOutput->Frequency == MIR::EMaterialOutputFrequency::PerVertex && SetMaterialOutput->Arg->HasSubgraphProperties(MIR::EGraphProperties::PixelStageOnly))
+	if (SetMaterialOutput->Frequency == MIR::EMaterialOutputFrequency::PerVertex && SetMaterialOutput->Arg->HasGraphProperties(MIR::EGraphProperties::PixelStageOnly, Analyzer.CurrentEntryPointIndex))
 	{
 		Analyzer.Module->AddError({}, FString::Printf(TEXT("Input to output '%s' is not available during the vertex stage."), *SetMaterialOutput->Name));
 		return;
 	}
-	
+
 	// Normal output cannot read the pixel normal
-	if (SetMaterialOutput->Property == EMaterialProperty::MP_Normal && SetMaterialOutput->HasSubgraphProperties(MIR::EGraphProperties::ReadsPixelNormal))
+	if (SetMaterialOutput->Property == EMaterialProperty::MP_Normal && SetMaterialOutput->HasGraphProperties(MIR::EGraphProperties::ReadsPixelNormal, Analyzer.CurrentEntryPointIndex))
 	{
 		Analyzer.Module->AddError(nullptr, TEXT("Cannot set material attribute %s to a value that depends on reading the pixel normal, as that would create a circular dependency."));
 		return;
@@ -442,6 +433,11 @@ static void MaterialParameterCollection_Analyze(FMaterialIRValueAnalyzer& Analyz
 
 static void GetVertexInterpolator_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FGetVertexInterpolator* GetVertexInterpolator)
 {
+
+	// GetVertexInterpolator is intrinsically pixel-only. Stamp the property onto every entry point so that any walk reaching
+	// this value carries the flag upward, regardless of which entry point happens to discover it first.
+	GetVertexInterpolator->SetGraphProperties(MIR::EGraphProperties::PixelStageOnly);
+
 	// Record in the compilation output that the material is using vertex interpolators
 	Analyzer.Module->GetCompilationOutput().bUsesVertexInterpolator = true;
 
@@ -609,11 +605,12 @@ static bool ApplyTrivialTailSwizzle(FMaterialIRPreshader* Preshader, MIR::FValue
 
 	// A Subscript aliases its underlying Arg, anything else aliases itself. Constants are free to swizzle in.
 	// The composite is a trivial tail swizzle if every non-constant component aliases the same source.
+	// Null component slots are produced by the Branch composite-stripping optimization to mark "this attribute is
+	// shared between the two arms and lives on the parent result instead", so they don't constrain the source either.
 	MIR::FValue* SourceAlias = nullptr;
 	for (MIR::FValue* Component : Composite->GetComponents())
 	{
-		// Constants are free to swizzle in, so they don't constrain the source.
-		if (Component->As<MIR::FConstant>())
+		if (!Component || Component->As<MIR::FConstant>())
 		{
 			continue;
 		}
@@ -700,20 +697,11 @@ void FMaterialIRValueAnalyzer::Setup(UMaterialInterface* InMaterialInterface, FM
 	CompilationOutput = &InModule->GetCompilationOutput();
 	UniformPrimitiveDefaultValueOffsets = {};
 	VTStacks = {};
+	CurrentEntryPointIndex = INDEX_NONE;
 }
 
 void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 {
-	// Flow graph properties upward from the value's uses into this value (OR-union) before the per-kind
-	// handlers run, so handlers that query Value->HasSubgraphProperties see the propagated state.
-	for (MIR::FValue* Use : Value->GetUses())
-	{
-		if (Use)
-		{
-			Value->GraphProperties |= Use->GraphProperties;
-		}
-	}
-
 	#define EXPAND_CASE(ValueType) \
 		case MIR::VK_##ValueType: \
 		{ \
@@ -730,7 +718,6 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 		EXPAND_CASE(TextureUniform);
 		EXPAND_CASE(VirtualTextureUniform);
 		EXPAND_CASE(SparseVolumeTextureUniform);
-		EXPAND_CASE(Branch);
 		EXPAND_CASE(PreshaderParameter);
 		EXPAND_CASE(SetMaterialOutput);
 		EXPAND_CASE(Extern);

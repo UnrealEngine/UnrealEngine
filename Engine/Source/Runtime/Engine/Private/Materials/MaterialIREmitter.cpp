@@ -1917,6 +1917,13 @@ static FValueRef EmitMaterialAttributeDefaultValue(FEmitter& Em, const FMaterial
 
 FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues)
 {
+	// ComponentMask dictates the maximum number of attributes an aggregate can have.
+	if (InAggregate->Attributes.Num() > sizeof(MIR::FComponentMask) * 8)
+	{
+		Errorf({}, TEXT("Aggregate '%s' number of attributes (%d) exceeds maximum allowed (%d)."), *InAggregate->GetName(), InAggregate->Attributes.Num(), (int32)(sizeof(MIR::FComponentMask) * 8));
+		return Poison();
+	}
+
 	// Check that the specified prototype (if any) aggregate matches the one provided.
 	InPrototype = CheckIsAggregate(InPrototype, InAggregate);
 
@@ -3418,6 +3425,141 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 	return Result;
 } 
 
+// Build and emit the FBranch instruction with no further transformations.
+static FValueRef EmitBranchRaw(FEmitter& Em, FValueRef Condition, FValueRef True, FValueRef False)
+{
+	FBranch Proto = MakePrototype<FBranch>(True->Type);
+	Proto.ConditionArg = Condition;
+	Proto.TrueArg = True;
+	Proto.FalseArg = False;
+	return EmitPrototype(Em, Proto);
+}
+
+// When both branches are composites and share some identical components (pointer-equal due
+// to deduplication), extract those directly and only branch on the components that actually
+// differ. Since branch instruction emission is deferred, it is skipped entirely when all
+// components are identical.
+static FValueRef TryCollapseAggregateBranchComponents(FEmitter& Em, FValueRef Condition, FValueRef True, FValueRef False)
+{
+	const FType Type = True->Type;
+
+	// Only aggregates have per-attribute components worth collapsing across arms.
+	if (!Type.AsAggregate())
+	{
+		return {};
+	}
+
+	// Both arms must be Composites for the per-component comparison to apply.
+	const MIR::FComposite* TrueAsComposite = True->As<MIR::FComposite>();
+	const MIR::FComposite* FalseAsComposite = False->As<MIR::FComposite>();
+	if (!TrueAsComposite || !FalseAsComposite)
+	{
+		return {};
+	}
+
+	TConstArrayView<FValue*> TrueComponents = TrueAsComposite->GetComponents();
+	TConstArrayView<FValue*> FalseComponents = FalseAsComposite->GetComponents();
+	const int32 NumComponents = TrueComponents.Num();
+
+	// First pass: check if any component can be collapsed.
+	bool bHasCollapsed = false;
+	for (int32 i = 0; i < NumComponents; ++i)
+	{
+		if (TrueComponents[i] == FalseComponents[i])
+		{
+			bHasCollapsed = true;
+			break;
+		}
+	}
+	if (!bHasCollapsed)
+	{
+		return {};
+	}
+		
+	// Stripped composites for TrueArg/FalseArg: null out identical components so the
+	// translator skips them, emitting only what differs.
+	FComposite* StrippedTrue = MakeCompositePrototype(Em, Type, NumComponents);
+	FComposite* StrippedFalse = MakeCompositePrototype(Em, Type, NumComponents);
+	TArrayView<FValue*> StrippedTrueComponents = StrippedTrue->GetMutableComponents();
+	TArrayView<FValue*> StrippedFalseComponents = StrippedFalse->GetMutableComponents();
+
+	// Result composite, populated with shared components now and differing components
+	// (subscripted from the branch result) after the branch is emitted.
+	FComposite* Result = MakeCompositePrototype(Em, Type, NumComponents);
+	TArrayView<FValue*> ResultComponents = Result->GetMutableComponents();
+
+	for (int32 i = 0; i < NumComponents; ++i)
+	{
+		if (TrueComponents[i] == FalseComponents[i])
+		{
+			ResultComponents[i] = TrueComponents[i];
+		}
+		else
+		{
+			StrippedTrueComponents[i] = TrueComponents[i];
+			StrippedFalseComponents[i] = FalseComponents[i];
+		}
+	}
+
+	FValueRef StrippedTrueRef  = EmitPrototype(Em, *StrippedTrue);
+	FValueRef StrippedFalseRef = EmitPrototype(Em, *StrippedFalse);
+	FValue*   BranchResult     = EmitBranchRaw(Em, Condition, StrippedTrueRef, StrippedFalseRef);
+	for (int32 i = 0; i < NumComponents; ++i)
+	{
+		if (TrueComponents[i] != FalseComponents[i])
+		{
+			ResultComponents[i] = Em.Subscript(BranchResult, i);
+		}
+	}
+
+	return EmitPrototype(Em, *Result);
+}
+
+// Try to fold or rewrite a branch into something cheaper. Returns an invalid FValueRef if no
+// transformation applied, in which case the caller should emit the branch as-is.
+static FValueRef TryTransformBranch(FEmitter& Em, FValueRef Condition, FValueRef True, FValueRef False)
+{
+	// Trivial case, both arms are the same, nothing to branch on.
+	if (True == False)
+	{
+		return True;
+	}
+
+	// Constants don't require deferred evaluation inside scoped blocks. If so instead emit a lighter "select" instead.
+	if (True->Type.IsPrimitive() && True->IsConstant() && False->IsConstant())
+	{
+		return Em.Select(Condition, True, False);
+	}
+
+	// Push a StageSwitch up through the branch so each stage only pulls in its relevant arg
+	// subgraph. The non-switch arm (if any) is shared across all per-stage Branches, and the
+	// condition is shared unchanged.
+	if (FValueRef PushedUp = TryHoistStageSwitch(Em, [&Em, Condition](FValueRef StageTrue, FValueRef StageFalse)
+		{
+			return Em.Branch(Condition, StageTrue, StageFalse);
+		}, True, False))
+	{
+		return PushedUp;
+	}
+
+	// Aggregate branches whose arms share components can drop the branch on the shared ones.
+	if (FValueRef Result = TryCollapseAggregateBranchComponents(Em, Condition, True, False))
+	{
+		return Result;
+	}
+
+	return {};
+}
+
+static FValueRef EmitBranchImpl(FEmitter& Em, FValueRef Condition, FValueRef True, FValueRef False)
+{
+	if (FValueRef Result = TryTransformBranch(Em, Condition, True, False))
+	{
+		return Result;
+	}
+	return EmitBranchRaw(Em, Condition, True, False);
+}
+
 FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 {
 	if (IsAnyNull(Condition, True, False))
@@ -3433,7 +3575,7 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 	Condition = Cast(Condition, FType::MakeBoolScalar());
 	if (!Condition)
 	{
-		return Poison();
+		return FPoison::Get();
 	}
 
 	// If the condition is a scalar constant, then simply evaluate the result now.
@@ -3447,111 +3589,29 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 	FType CommonType = GetCommonType({ True, False });
 	if (CommonType.IsPoison())
 	{
-		return Poison();
+		return FPoison::Get();
 	}
 
 	True = Cast(True, CommonType);
 	False = Cast(False, CommonType);
 	if (!True || !False)
 	{
-		return Poison();
+		return FPoison::Get();
 	}
 
-	// Constants don't require deferred evaluation inside scoped blocks. If so instead emit a lighter "select" instead.
-	if (CommonType.IsPrimitive() && True->IsConstant() && False->IsConstant())
+	// MaterialAttributes is always per-stage, split the branch into one per stage and wrap them
+	// in a StageSwitch so each stage only pulls in its relevant subgraph.
+	if (CommonType.AsAggregate() == MaterialAttributesAggregate::Get())
 	{
-		return Select(Condition, True, False);
-	}
-
-	// Push a StageSwitch up through the branch so each stage only pulls in its relevant arg
-	// subgraph. The non-switch arm (if any) is shared across all per-stage Branches, and the
-	// condition is shared unchanged.
-	if (FValueRef PushedUp = TryHoistStageSwitch(*this, [this, Condition](FValueRef StageTrue, FValueRef StageFalse)
+		FValueRef StageBranches[MIR::NumStages];
+		for (int Stage = 0; Stage < MIR::NumStages; ++Stage)
 		{
-			return Branch(Condition, StageTrue, StageFalse);
-		}, True, False))
-	{
-		return PushedUp;
-	}
-
-	// Create the branch instruction. For aggregate types, if both branches share some identical
-	// attribute values (pointer-equal due to deduplication), we can extract those directly and only
-	// branch on the attributes that actually differ. When the branch result is an aggregate, since branch
-	// instruction emission is deferred, it is skipped entirely when all aggregate attributes are identical.
-	FBranch Proto = MakePrototype<FBranch>(CommonType);
-	Proto.ConditionArg = Condition;
-	Proto.TrueArg = True;
-	Proto.FalseArg = False;
-
-	// When both branches are composite aggregates, build an aggregate result where identical
-	// attributes are extracted directly (bypassing the branch) and differing attributes are
-	// subscripted from the branch result.
-	if (const UMaterialAggregate* Aggregate = CommonType.AsAggregate())
-	{
-		const MIR::FComposite* TrueAsComposite = True->As<MIR::FComposite>();
-		const MIR::FComposite* FalseAsComposite = False->As<MIR::FComposite>();
-		if (TrueAsComposite && FalseAsComposite)
-		{
-			const int32 NumAttributes = Aggregate->Attributes.Num();
-			TConstArrayView<FValue*> TrueComponents = TrueAsComposite->GetComponents();
-			TConstArrayView<FValue*> FalseComponents = FalseAsComposite->GetComponents();
-
-			// First pass: check if any attribute can be collapsed.
-			bool bHasCollapsed = false;
-			for (int32 i = 0; i < NumAttributes; ++i)
-			{
-				if (TrueComponents[i] == FalseComponents[i])
-				{
-					bHasCollapsed = true;
-					break;
-				}
-			}
-
-			if (bHasCollapsed)
-			{
-				// Create stripped composites for TrueArg/FalseArg: null out identical
-				// attributes so the translator skips them, emitting only what differs.
-				FComposite* StrippedTrue = MakeCompositePrototype(*this, CommonType, NumAttributes);
-				FComposite* StrippedFalse = MakeCompositePrototype(*this, CommonType, NumAttributes);
-				TArrayView<FValue*> StrippedTrueComponents = StrippedTrue->GetMutableComponents();
-				TArrayView<FValue*> StrippedFalseComponents = StrippedFalse->GetMutableComponents();
-
-				TTemporaryArray<FValueRef> AttributeValues(NumAttributes);
-
-				for (int32 i = 0; i < NumAttributes; ++i)
-				{
-					if (TrueComponents[i] == FalseComponents[i])
-					{
-						// Both branches produce the same value — use it directly.
-						AttributeValues[i] = TrueComponents[i];
-					}
-					else
-					{
-						StrippedTrueComponents[i] = TrueComponents[i];
-						StrippedFalseComponents[i] = FalseComponents[i];
-					}
-				}
-
-				// Replace the branch args with the stripped composites.
-				Proto.TrueArg = EmitPrototype(*this, *StrippedTrue);
-				Proto.FalseArg = EmitPrototype(*this, *StrippedFalse);
-
-				// Emit the branch, then build the result aggregate.
-				FValue* BranchResult = EmitPrototype(*this, Proto);
-				for (int32 i = 0; i < NumAttributes; ++i)
-				{
-					if (TrueComponents[i] != FalseComponents[i])
-					{
-						AttributeValues[i] = Subscript(BranchResult, i);
-					}
-				}
-
-				return this->Aggregate(Aggregate, FValueRef(), AttributeValues);
-			}
+			StageBranches[Stage] = EmitBranchImpl(*this, Condition, True->GetStageValue((MIR::EStage)Stage), False->GetStageValue((MIR::EStage)Stage));
 		}
+		return StageSwitch(CommonType, StageBranches);
 	}
 
-	return EmitPrototype(*this, Proto);
+	return EmitBranchImpl(*this, Condition, True, False);
 }
 
 FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
@@ -4052,6 +4112,15 @@ FValueRef FEmitter::CastToInt(FValueRef Value, int NumColumns)
 FValueRef FEmitter::CastToFloat(FValueRef Value, int NumColumns)
 {
 	return Cast(Value, FType::MakeVector(EScalarKind::Float, NumColumns));
+}
+
+FValueRef FEmitter::StageSwitch(FType Type, FValueRef VertexValue, FValueRef PixelValue, FValueRef ComputeValue)
+{
+	TStaticArray<FValueRef, MIR::NumStages> StageValues = {};
+	StageValues[MIR::Stage_Vertex]  = VertexValue;
+	StageValues[MIR::Stage_Pixel]   = PixelValue;
+	StageValues[MIR::Stage_Compute] = ComputeValue;
+	return StageSwitch(Type, StageValues);
 }
 
 FValueRef FEmitter::StageSwitch(FType Type, TConstArrayView<FValueRef> ValuePerStage)
@@ -4986,8 +5055,8 @@ FValueRef FEmitter::VertexInterpolator(FValueRef VertexValue)
 	FSetVertexInterpolator SetInstrProto = MakePrototype<FSetVertexInterpolator>(FType::MakeVoid());
 	SetInstrProto.Arg = VertexValue;
 
+	// PixelStageOnly is no longer a per-value flag; GetVertexInterpolator_Analyze stamps it onto the per-EP linkage on every reach.
 	FGetVertexInterpolator GetInstrProto = MakePrototype<FGetVertexInterpolator>(VertexValue->Type);
-	GetInstrProto.SetSubgraphProperties(EGraphProperties::PixelStageOnly);
 	GetInstrProto.SetInstr = EmitPrototype(*this, SetInstrProto)->As<FSetVertexInterpolator>();
 
 	return EmitPrototype(*this, GetInstrProto);

@@ -30,7 +30,7 @@ static EMaterialShaderFrequency MapToMaterialShaderFrequencyOrAny(MIR::EStage St
 
 void FExternAnalysisContext::AddGraphProperties(MIR::EGraphProperties GraphProperties)
 {
-	Extern_Internal->GraphProperties |= GraphProperties;
+	Extern_Internal->SetGraphProperties(GraphProperties);
 }
 
 bool FExternAnalysisContext::CheckStage(EStage Stage, EStageMask AllowedStages, const TCHAR* DebugName)
@@ -210,7 +210,7 @@ void FExternFromInlineDecl::Analyze(FExternAnalysisContext& Context)
 		Context.Module->AddError(nullptr, FString::Printf(TEXT("Inline HLSL instruction requires feature level %s. Current feature level is %s."), *MinimumFeatureLevelName, *FeatureLevelName));
 	}
 
-	// Merge our user specified graph properties
+	// Merge declared graph properties into every entry point: they are intrinsic to this inline HLSL instruction.
 	Context.AddGraphProperties(Decl->GraphProperties);
 }
 

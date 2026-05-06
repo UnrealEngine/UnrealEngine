@@ -18,52 +18,48 @@ enum EMaterialProperty : int;
 enum EMaterialDomain : int;
 enum EMaterialUsage : int;
 
+class FMaterial;
+class FMaterialIRModule;
+class FMemStackBase;
+class ITargetPlatform;
+class UMaterial;
+class UMaterialAggregate;
+class UMaterialExpression;
+class UMaterialExpressionMaterialFunctionCall;
+class UMaterialInterface;
+class URuntimeVirtualTexture;
+class USparseVolumeTexture;
+class UTexture;
 struct FExpressionInput;
 struct FExpressionOutput;
 struct FMaterialAggregateAttribute;
+struct FMaterialExternalCodeDeclaration;
+struct FMaterialExternalCodeDeclaration;
 struct FMaterialInputDescription;
 struct FMaterialInsights;
 struct FMaterialIRModuleBuilder;
 struct FMaterialIRModuleBuilderImpl;
 struct FShaderCompilerEnvironment;
 struct FStaticParameterSet;
-struct FMaterialExternalCodeDeclaration;
-class FMaterial;
-class FMaterialIRModule;
-class ITargetPlatform;
-class UMaterial;
-class UMaterialAggregate;
-class UMaterialExpression;
-class UMaterialExpressionMaterialFunctionCall;
-class UTexture;
-class UMaterialInterface;
 
-namespace Substrate
-{
-	struct FSubstrateTranslatorData;
-};
-
-namespace UE::Shader
-{
-	struct FValue;
-}
-
+namespace Substrate { struct FSubstrateTranslatorData; };
+namespace UE::Shader { struct FValue; }
 namespace ERHIFeatureLevel { enum Type : int; }
 
 namespace MIR
 {
 	class FEmitter;
-	struct FMaterialIRMetadataBuilder;
 	struct FBlock;
 	struct FExtern;
 	struct FExternImpl;
 	struct FExternPrinterHLSL;
 	struct FInstruction;
+	struct FMaterialIRMetadataBuilder;
 	struct FPrimitive;
 	struct FSetMaterialOutput;
+	struct FSubgraphOutputMapping;
 	struct FType;
 	struct FValue;
-	struct FSubgraphOutputMapping;
 }
 
 namespace MIR
