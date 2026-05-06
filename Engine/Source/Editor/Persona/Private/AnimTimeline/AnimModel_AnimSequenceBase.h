@@ -37,8 +37,8 @@ public:
 	FOnEditCurves OnEditCurves;
 
 	/** Notify track timing options */
-	bool IsNotifiesTimingElementDisplayEnabled(ETimingElementType::Type ElementType) const;
-	void ToggleNotifiesTimingElementDisplayEnabled(ETimingElementType::Type ElementType);
+	bool IsNotifiesTimingElementDisplayEnabled(ENotifyTimingElementType::Type ElementType) const;
+	void ToggleNotifiesTimingElementDisplayEnabled(ENotifyTimingElementType::Type ElementType);
 
 	/** 
 	 * Clamps the sequence to the specified length 
@@ -112,7 +112,7 @@ private:
 	TSharedPtr<FAnimTimelineTrack_Attributes> AttributesRoot;
 
 	/** Display flags for notifies track */
-	bool NotifiesTimingElementNodeDisplayFlags[ETimingElementType::Max];
+	bool NotifiesTimingElementNodeDisplayFlags[ENotifyTimingElementType::Max];
 protected:
 	UE::Anim::FAnimDataModelNotifyCollector NotifyCollector;
 };

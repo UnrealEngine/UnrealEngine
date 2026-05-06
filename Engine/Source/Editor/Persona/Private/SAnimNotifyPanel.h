@@ -19,6 +19,9 @@
 #include "EditorUndoClient.h"
 #include "AnimTimeline/AnimModel.h"
 #include "Containers/ArrayView.h"
+#include "SAnimNotifyShared.h"
+
+
 
 class FSlateWindowElementList;
 class SAnimNotifyNode;
@@ -28,8 +31,6 @@ class SScrollBar;
 struct Rect;
 
 DECLARE_DELEGATE_OneParam( FOnSelectionChanged, const TArray<UObject*>& )
-DECLARE_DELEGATE( FOnTrackSelectionChanged )
-DECLARE_DELEGATE( FOnUpdatePanel )
 DECLARE_DELEGATE_RetVal( float, FOnGetScrubValue )
 DECLARE_DELEGATE( FRefreshOffsetsRequest )
 DECLARE_DELEGATE( FDeleteNotify )
@@ -40,7 +41,7 @@ DECLARE_DELEGATE_OneParam( FReplaceWithSyncMarker, FString )
 DECLARE_DELEGATE( FDeselectAllNotifies )
 DECLARE_DELEGATE_OneParam( FOnGetBlueprintNotifyData, TArray<FAssetData>& )
 DECLARE_DELEGATE_OneParam( FOnGetNativeNotifyClasses, TArray<UClass*>&)
-DECLARE_DELEGATE_RetVal_FourParams(bool, FOnSnapPosition, float& /*InOutTimeToSnap*/, float /*InSnapMargin*/, TArrayView<const FName> /*InSkippedSnapTypes*/, FName& /*OutSnapType*/)
+
 
 class SAnimNotifyNode;
 class SAnimNotifyTrack;
@@ -62,16 +63,6 @@ namespace ENotifyPasteMultipleMode
 	{
 		Relative,
 		Absolute
-	};
-}
-
-namespace ENotifyStateHandleHit
-{
-	enum Type
-	{
-		Start,
-		End,
-		None
 	};
 }
 
@@ -139,8 +130,8 @@ public:
 	TArray<TSharedPtr<SAnimNotifyNode>> OriginalSelection;
 };
 
-DECLARE_DELEGATE_FourParams(FOnNotifyStateHandleBeingDragged, TSharedPtr<SAnimNotifyNode> /*NotifyNode*/, const FPointerEvent& /*PointerEvent*/, ENotifyStateHandleHit::Type /*Handle*/, float /*Time*/)
-DECLARE_DELEGATE_FourParams(FOnNotifyNodesBeingDragged, const TArray<TSharedPtr<SAnimNotifyNode>>& /*NotifyNodes*/, const class FDragDropEvent& /*DragDropEvent*/, float /*XPosition*/, float /*Time*/)
+
+
 
 //////////////////////////////////////////////////////////////////////////
 // SAnimNotifyPanel
@@ -389,3 +380,4 @@ private:
 	bool bUpdateRequested;
 	bool bRefreshRequested;
 };
+

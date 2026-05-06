@@ -9,6 +9,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "SAnimTrackPanel.h"
 #include "STrack.h"
+#include "SAnimTimingPanelShared.h"
 
 class SBorder;
 class UAnimMontage;
@@ -19,65 +20,6 @@ class FAnimModel_AnimMontage;
 //////////////////////////////////////////////////////////////////////////
 // FTimingRelevantElement - data object holding timing data
 
-namespace ETimingElementType
-{
-	enum Type
-	{
-		QueuedNotify,
-		BranchPointNotify,
-		NotifyStateBegin,
-		NotifyStateEnd,
-		Section,
-		Max,
-	};
-};
-
-struct FTimingRelevantElementBase
-{
-	virtual ~FTimingRelevantElementBase() = default;
-
-	virtual FName GetTypeName()
-	{
-		return FName(TEXT("BASE"));
-	}
-
-	virtual float GetElementTime() const
-	{
-		return -1.0f;
-	}
-
-	virtual int32 GetElementSortPriority() const
-	{
-		return 0;
-	}
-
-	virtual ETimingElementType::Type GetType()
-	{
-		return ETimingElementType::Max;
-	}
-
-	// Get a list of descriptions key/values to describe the element.
-	// Intended for UI/Tooltip use
-	virtual void GetDescriptionItems(TMap<FString, FText>& Items)
-	{
-
-	}
-
-	// Comparison for sorting lists of elements
-	virtual bool Compare(const FTimingRelevantElementBase& Other)
-	{
-		if(FMath::IsNearlyEqual(GetElementTime(), Other.GetElementTime(), SMALL_NUMBER))
-		{
-			return GetElementSortPriority() < Other.GetElementSortPriority();
-		}
-
-		return GetElementTime() < Other.GetElementTime();
-	}
-
-	// Where in the order for the sequence this element will trigger
-	int32 TriggerIdx;
-};
-
 // Small helper to store information about timing relevant elements (notifies, branch points, sections etc.)
 struct FTimingRelevantElement_Notify : public FTimingRelevantElementBase
 {
@@ -87,7 +29,7 @@ struct FTimingRelevantElement_Notify : public FTimingRelevantElementBase
 	virtual FName GetTypeName() override;
 	virtual float GetElementTime() const override;
 	virtual int32 GetElementSortPriority() const override;
-	virtual ETimingElementType::Type GetType() override;
+	virtual ENotifyTimingElementType::Type GetType() override;
 	virtual void GetDescriptionItems(TMap<FString, FText>& Items) override;
 };
 
@@ -96,7 +38,7 @@ struct FTimingRelevantElement_NotifyStateEnd : public FTimingRelevantElement_Not
 {
 	virtual FName GetTypeName() override;
 	virtual float GetElementTime() const override;
-	virtual ETimingElementType::Type GetType() override;
+	virtual ENotifyTimingElementType::Type GetType() override;
 };
 
 struct FTimingRelevantElement_Section : public FTimingRelevantElementBase
@@ -106,37 +48,14 @@ struct FTimingRelevantElement_Section : public FTimingRelevantElementBase
 
 	virtual FName GetTypeName() override;
 	virtual float GetElementTime() const override;
-	virtual ETimingElementType::Type GetType() override;
+	virtual ENotifyTimingElementType::Type GetType() override;
 	virtual void GetDescriptionItems(TMap<FString, FText>& Items) override;
 };
 
 // Delegate to get the visibility of a type of timing node on an external panel (not the timing track)
-DECLARE_DELEGATE_RetVal_OneParam(EVisibility, FOnGetTimingNodeVisibility, ETimingElementType::Type)
+DECLARE_DELEGATE_RetVal_OneParam(EVisibility, FOnGetTimingNodeVisibility, ENotifyTimingElementType::Type)
 
-//////////////////////////////////////////////////////////////////////////
-// The content of SAnimTimingTrackNode, separated to be used in non STrack widgets
-//////////////////////////////////////////////////////////////////////////
-class SAnimTimingNode : public SCompoundWidget
-{
-public:
-	SLATE_BEGIN_ARGS(SAnimTimingNode)
-		: _InElement()
-		, _bUseTooltip(true)
-	{}
 
-	SLATE_ARGUMENT(TSharedPtr<FTimingRelevantElementBase>, InElement)
-	SLATE_ARGUMENT(bool, bUseTooltip)
-
-	SLATE_END_ARGS()
-
-	void Construct(const FArguments& InArgs);
-	virtual FVector2D ComputeDesiredSize(float) const override;
-
-protected:
-
-	// The observed element
-	TSharedPtr<FTimingRelevantElementBase> Element;
-};
 
 //////////////////////////////////////////////////////////////////////////
 // Track node containing an identifier for trigger order of a timing element
@@ -201,13 +120,13 @@ public:
 
 
 	// Access to display enabled flags in multiple forms
-	bool IsElementDisplayEnabled(ETimingElementType::Type ElementType) const;
-	ECheckBoxState IsElementDisplayChecked(ETimingElementType::Type ElementType) const;
-	EVisibility IsElementDisplayVisible(ETimingElementType::Type ElementType) const;
+	bool IsElementDisplayEnabled(ENotifyTimingElementType::Type ElementType) const;
+	ECheckBoxState IsElementDisplayChecked(ENotifyTimingElementType::Type ElementType) const;
+	EVisibility IsElementDisplayVisible(ENotifyTimingElementType::Type ElementType) const;
 
 	// Callback from slate when element display flag changes
 	// @param ElementType - Flag to set
-	void OnElementDisplayEnabledChanged(ETimingElementType::Type ElementType);
+	void OnElementDisplayEnabledChanged(ENotifyTimingElementType::Type ElementType);
 
 	// Inspects the provided sequence, collect and sorts the requested elements
 	// @param Sequence - Sequence to inspect
