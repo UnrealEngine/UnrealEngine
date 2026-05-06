@@ -33,10 +33,10 @@
 #include "MuT/ASTOpMeshRemoveMask.h"
 #include "MuT/ASTOpMeshDifference.h"
 #include "MuT/ASTOpMeshMorph.h"
-#include "MuT/ASTOpMeshOptimizeSkinning.h"
 #include "MuT/ASTOpMeshExtractLayoutBlocks.h"
 #include "MuT/ASTOpMeshApplyLayout.h"
 #include "MuT/ASTOpMeshMerge.h"
+#include "MuT/ASTOpMeshSetMaterialSlotId.h"
 #include "MuT/ASTOpMeshMaskDiff.h"
 #include "MuT/ASTOpMeshTransformWithBoundingMesh.h"
 #include "MuT/ASTOpMeshTransformWithBone.h"
@@ -953,7 +953,7 @@ namespace UE::Mutable::Private
 					ComponentId, Options, 
 					Modifiers,
 					TargetSurfaces,
-					// We need to call some local methods which should be fine sinc4e. 
+					// We need to call some local methods which should be fine since. 
 					this
 			] 
 			() mutable
@@ -1303,11 +1303,10 @@ namespace UE::Mutable::Private
 			() mutable
 			{
 				// Build a series of operations to assemble the component
-				Ptr<ASTOp> LastCompOp;
-				Ptr<ASTOp> LastMeshOp;
-
 				FLODGenerationResult Result;
-					
+				
+				Ptr<ASTOpLODNew> LODOp = new ASTOpLODNew();
+
 				for (int32 SelectedSurfaceIndex=0; SelectedSurfaceIndex < SurfaceTasks.Num(); ++SelectedSurfaceIndex)
 				{
 					FSurfaceTask& SurfaceTask = SurfaceTasks[SelectedSurfaceIndex];
@@ -1322,24 +1321,20 @@ namespace UE::Mutable::Private
 					
 					const uint32 SurfaceId = GetTypeHash(SurfaceGenerationResult.SharedSurfaceGuid);
 					
-					Ptr<ASTOp> MaterialConditionOp = SurfaceData.FinalCondition;
+					Ptr<ASTOp> MaterialOp = SurfaceGenerationResult.MaterialOp;
 					
-					if (MaterialConditionOp)
+					if (SurfaceData.FinalCondition)
 					{
 						Ptr<ASTOpConditional> Op = new ASTOpConditional();
 						Op->type = EOpType::MI_CONDITIONAL;
-						Op->no = LastCompOp;
-						Op->yes = SurfaceGenerationResult.MaterialOp;
-						Op->condition = MaterialConditionOp;
-						LastCompOp = Op;
-					}
-					else
-					{
-						LastCompOp = SurfaceGenerationResult.MaterialOp;
+						Op->no = nullptr;
+						Op->yes = MaterialOp;
+						Op->condition = SurfaceData.FinalCondition;
+						MaterialOp = Op;
 					}
 				
 					FLODGenerationResult::FMaterialSlot MaterialSlot;
-					MaterialSlot.Material = LastCompOp;
+					MaterialSlot.Material = MaterialOp;
 					MaterialSlot.SlotName = SurfaceData.Node->Name;
 					MaterialSlot.Id = SurfaceId > 0 ? SurfaceId : 1; // It cannot be 0 because it is a special case for the merge operation.
 					MaterialSlot.ExternalId = SurfaceData.Node->ExternalId;
@@ -1347,47 +1342,26 @@ namespace UE::Mutable::Private
 					Result.MaterialSlots.Add(MaterialSlot);
 
 					// Add the mesh with its condition
+					Ptr<ASTOp> MeshOp;
 
-					// We add the merge op even for the first mesh, so that we set the surface id.
-					Ptr<ASTOp> mergeAd;
-					{
-						Ptr<ASTOp> Added = SurfaceData.ResultMeshOp;
+					Ptr<ASTOpMeshSetMaterialSlotId> MeshAddSlotIdOp = new ASTOpMeshSetMaterialSlotId();
+					MeshAddSlotIdOp->Mesh = SurfaceData.ResultMeshOp;
+					MeshAddSlotIdOp->MaterialSlotId = MaterialSlot.Id;
+					MeshOp = MeshAddSlotIdOp;
 
-						Ptr<ASTOpMeshMerge> MergeOp = new ASTOpMeshMerge();
-						MergeOp->Base = LastMeshOp;
-						MergeOp->Added = Added;
-						MergeOp->NewSurfaceID = MaterialSlot.Id;
-						mergeAd = MergeOp;
-					}
-
-					if (MaterialConditionOp)
+					if (SurfaceData.FinalCondition)
 					{
 						Ptr<ASTOpConditional> op = new ASTOpConditional();
 						op->type = EOpType::ME_CONDITIONAL;
-						op->no = LastMeshOp;
-						op->yes = mergeAd;
-						op->condition = MaterialConditionOp;
-						LastMeshOp = op;
+						op->no = nullptr;
+						op->yes = MeshOp;
+						op->condition = SurfaceData.FinalCondition;
+						MeshOp = op;
 					}
-					else
-					{
-						LastMeshOp = mergeAd;
-					}
-				}
-					
-				if (LastMeshOp && LastCompOp)
-				{
-					// Add op to optimize the skinning of the resulting mesh
-					{
-						Ptr<ASTOpMeshOptimizeSkinning> mop = new ASTOpMeshOptimizeSkinning();
-						mop->Source = LastMeshOp;
-						LastMeshOp = mop;
-					}
-					
-					Ptr<ASTOpLODNew> LODOp = new ASTOpLODNew();
+
+					LODOp->Meshes.Add(ASTChild(LODOp, MeshOp));
+
 					Result.LODOp = LODOp;
-				
-					LODOp->Meshes.Add(ASTChild(LODOp, LastMeshOp)); // TODO SKMPIN. For now we add a single single Mesh with everything merged.
 				}
 
 				return Result;

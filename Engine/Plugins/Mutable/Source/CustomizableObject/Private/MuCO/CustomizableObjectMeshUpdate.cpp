@@ -182,7 +182,7 @@ namespace impl
 				const UE::Mutable::Private::FGetSkeletalMeshResult& Result = GetMeshTask.GetResult();
 				check(Result.MutableSkeletalMesh);
 				
-				UpdateContext->Meshes[LODIndex] = Result.MutableSkeletalMesh->LODs[LODIndex]->Meshes[0]; // TODO SKMPIN
+				UpdateContext->LODs[LODIndex] = Result.MutableSkeletalMesh->LODs[LODIndex];
 
 				Task_Mutable_UpdateMesh_Loop(UpdateContext, Task, LODIndex + 1);
 			},
@@ -222,7 +222,7 @@ namespace impl
 			LiveInstance->Cache->Clear(UE::Mutable::Private::FProgramCache::EClearFlags::Full);
 		}
 
-		UpdateContext->Meshes.SetNum(UpdateContext->CurrentFirstLODIdx + UpdateContext->AssetLODBias);
+		UpdateContext->LODs.SetNum(UpdateContext->CurrentFirstLODIdx + UpdateContext->AssetLODBias);
 
 		Task_Mutable_UpdateMesh_Loop(UpdateContext, Task, UpdateContext->PendingFirstLODIdx + UpdateContext->AssetLODBias);
 	}
@@ -310,16 +310,18 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool&
 	{
 		const int32 LODIndexAbsolute = LODIndex + Context.AssetLODBias;
 
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = UpdateContext->Meshes[LODIndexAbsolute];
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLOD> LOD = UpdateContext->LODs[LODIndexAbsolute];
 
-		if (!MutableMesh)
+		if (!LOD || LOD->Meshes.IsEmpty())
 		{
 			//check(false);
 			Abort();
 			return;
 		}
 
-		if (MutableMesh->GetVertexCount() == 0 || MutableMesh->GetSurfaceCount() == 0 || MutableMesh->GetVertexBuffers().IsDescriptor())
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Meshes[0];
+
+		if (!MutableMesh || MutableMesh->GetVertexCount() == 0 || MutableMesh->GetSurfaceCount() == 0 || MutableMesh->GetVertexBuffers().IsDescriptor())
 		{
 			check(false);
 			Abort();

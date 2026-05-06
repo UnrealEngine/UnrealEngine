@@ -280,6 +280,7 @@ namespace UE::Mutable::Private
 				case EDataType::Instance:
 				case EDataType::String:
 				case EDataType::Material:
+				case EDataType::LOD:
 					break;
 
 				default:
@@ -672,6 +673,7 @@ namespace UE::Mutable::Private
 						PushOp(FScheduledOpInline(MeshAddress, Item));
 					}
 
+					StoreNone(Item);
 		            break;
 				}
 
@@ -705,6 +707,7 @@ namespace UE::Mutable::Private
 						}
 					}
 
+					StoreNone(Item);
 					break;
 				}
 				
@@ -721,6 +724,7 @@ namespace UE::Mutable::Private
 						FOperation::FSkeletalMeshMorphArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshMorphArgs>(Item.At);
 						PushOp(FScheduledOpInline(Args.Base, Item));
 
+						StoreNone(Item);
 						break;
 					}
 					default:
@@ -743,6 +747,7 @@ namespace UE::Mutable::Private
 						PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
 						PushOp(FScheduledOpInline(Args.NewMaterial, Item));
 
+						StoreNone(Item);
 						break;
 					}
 					default:
@@ -760,6 +765,7 @@ namespace UE::Mutable::Private
 				PushOp(FScheduledOpInline(Args.BaseMesh, Item));
 				PushOp(FScheduledOpInline(Args.AddedMesh, Item));
 
+				StoreNone(Item);
 				break;
 			}
 
@@ -776,6 +782,7 @@ namespace UE::Mutable::Private
 						PushOp(FScheduledOpInline(Args.Source, Item));
 						PushOp(FScheduledOpInline(Args.Clip, Item));
 
+						StoreNone(Item);
 						break;
 					}
 					default:
@@ -819,6 +826,7 @@ namespace UE::Mutable::Private
 				
 					PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
 
+					StoreNone(Item);
 					break;
 				}
 				
@@ -836,7 +844,6 @@ namespace UE::Mutable::Private
 							
 							break;
 						}
-
 
 					default:
 						unimplemented();
@@ -1701,7 +1708,18 @@ namespace UE::Mutable::Private
 					StoreNone(Item);
 					break;
 				}
-				
+			
+			case EOpType::ME_SETMATERIALSLOTID:
+			{
+				check(!Item.bEvaluate);
+
+				FOperation::MeshSetMaterialSlotIdArgs Args = Program.GetOpArgs<FOperation::MeshSetMaterialSlotIdArgs>(Item.At);
+				PushOp(FScheduledOpInline(Args.Mesh, Item));
+
+				StoreNone(Item);
+				break;
+			}
+
 			case EOpType::ME_PROJECT:
 				{
 					check(!Item.bEvaluate);
@@ -1709,17 +1727,6 @@ namespace UE::Mutable::Private
 					FOperation::MeshProjectArgs Args = Program.GetOpArgs<FOperation::MeshProjectArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.Mesh, Item));
 					PushOp(FScheduledOpInline(Args.Projector, Item));
-
-					StoreNone(Item);
-					break;
-				}
-
-			case EOpType::ME_OPTIMIZESKINNING:
-				{
-					check(!Item.bEvaluate);
-					
-					FOperation::MeshOptimizeSkinningArgs Args = Program.GetOpArgs<FOperation::MeshOptimizeSkinningArgs>(Item.At);
-					PushOp(FScheduledOpInline(Args.source, Item));
 
 					StoreNone(Item);
 					break;

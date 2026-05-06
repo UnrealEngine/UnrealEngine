@@ -2,6 +2,7 @@
 
 #include "MuR/OpSkeletalMeshMerge.h"
 
+#include "MuR/CodeRunner.h"
 #include "MuR/SkeletalMesh.h"
 #include "MuR/LOD.h"
 #include "MuR/Mesh.h"
@@ -25,7 +26,7 @@
 
 namespace UE::Mutable::Private
 {
-	void SkeletalMeshMerge(FSkeletalMesh& Result, const FSkeletalMesh& BaseMesh, const FSkeletalMesh& AddedMesh)
+	void SkeletalMeshMerge(FSkeletalMesh& Result, const FSkeletalMesh& AddedMesh)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(SkeletalMeshMerge);
 
@@ -38,17 +39,6 @@ namespace UE::Mutable::Private
 		FOperation::ADDRESS AdTest = 0;
 
 		// Merge Materials
-		const int32 NumMaterialSlots = BaseMesh.MaterialSlotIds.Num() + AddedMesh.MaterialSlotIds.Num();
-		Result.MaterialSlotExternalIds.Reset(NumMaterialSlots);
-		Result.MaterialSlotIds.Reset(NumMaterialSlots);
-		Result.MaterialSlotMaterials.Reset(NumMaterialSlots);
-		Result.MaterialSlotNames.Reset(NumMaterialSlots);
-
-		Result.MaterialSlotExternalIds.Append(BaseMesh.MaterialSlotExternalIds);
-		Result.MaterialSlotIds.Append(BaseMesh.MaterialSlotIds);
-		Result.MaterialSlotMaterials.Append(BaseMesh.MaterialSlotMaterials);
-		Result.MaterialSlotNames.Append(BaseMesh.MaterialSlotNames);
-
 		for (int32 Index = 0; Index < AddedMesh.MaterialSlotIds.Num(); ++Index)
 		{
 			if (Result.MaterialSlotIds.Find(AddedMesh.MaterialSlotIds[Index]) == INDEX_NONE)
@@ -61,10 +51,36 @@ namespace UE::Mutable::Private
 		}
 
 		// Merge LODs
-		
+		const int32 NumLODs = FMath::Max(Result.LODs.Num(), AddedMesh.LODs.Num());
+		Result.LODs.SetNum(NumLODs);
+
+		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+		{
+			if (AddedMesh.LODs.IsValidIndex(LODIndex))
+			{
+				if (Result.LODs[LODIndex])
+				{
+					TManagedPtr<FLOD> MutableLOD = CloneOrTakeOver<FLOD>(MoveTemp(Result.LODs[LODIndex]));
+
+					for (const TManagedPtr<const FMesh>& Mesh : AddedMesh.LODs[LODIndex]->Meshes)
+					{
+						if (Mesh && Mesh->GetVertexCount())
+						{
+							MutableLOD->Meshes.Add(Mesh);
+						}
+					}
+
+					Result.LODs[LODIndex] = MutableLOD;
+				}
+				else
+				{
+					Result.LODs[LODIndex] = AddedMesh.LODs[LODIndex];
+				}
+			}
+		}
 
 		// Merge Streaming Settings // TODO SKMPIN. Remove.
-		Result.FirstLODAvailable = FMath::Min(BaseMesh.FirstLODAvailable, AddedMesh.FirstLODAvailable);
-		Result.FirstLODResident = FMath::Min(BaseMesh.FirstLODResident, AddedMesh.FirstLODResident);
+		Result.FirstLODAvailable = FMath::Min(Result.FirstLODAvailable, AddedMesh.FirstLODAvailable);
+		Result.FirstLODResident = FMath::Min(Result.FirstLODResident, AddedMesh.FirstLODResident);
 	}	
 }

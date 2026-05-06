@@ -656,6 +656,13 @@ namespace UE::Mutable::Private
 			break;
 		}
 
+		case EOpType::ME_SETMATERIALSLOTID:
+		{
+			FOperation::MeshSetMaterialSlotIdArgs Args = program.GetOpArgs<FOperation::MeshSetMaterialSlotIdArgs>(at);
+			f(Args.Mesh);
+			break;
+		}
+
         case EOpType::ME_FORMAT:
         {
 			FOperation::MeshFormatArgs args = program.GetOpArgs<FOperation::MeshFormatArgs>(at);
@@ -741,13 +748,6 @@ namespace UE::Mutable::Private
 			FOperation::MeshApplyShapeArgs args = program.GetOpArgs<FOperation::MeshApplyShapeArgs>(at);
 			f(args.mesh);
 			f(args.shape);
-			break;
-		}
-
-		case EOpType::ME_OPTIMIZESKINNING:
-		{
-			FOperation::MeshOptimizeSkinningArgs args = program.GetOpArgs<FOperation::MeshOptimizeSkinningArgs>(at);
-			f(args.source);
 			break;
 		}
 
