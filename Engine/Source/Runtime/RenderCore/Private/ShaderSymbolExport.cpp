@@ -12,7 +12,6 @@
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTLS.h"
-#include "Hash/CityHash.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -35,6 +34,7 @@ static const TCHAR* InfoFileExtension = TEXT(".info");
 
 FShaderSymbolExport::FShaderSymbolExport(FName InShaderFormat)
 	: ShaderFormat(InShaderFormat)
+	, ShaderFormatStr(InShaderFormat.ToString())
 {
 }
 
@@ -67,6 +67,11 @@ FShaderSymbolExport& FShaderSymbolExport::GetOrCreate(FName ShaderFormat)
 		Entry = MakeUnique<FShaderSymbolExport>(ShaderFormat);
 	}
 	return *Entry;
+}
+
+bool FShaderSymbolExport::IsDeterministic()
+{
+	return CVarShadersDeterministicSymbolExport.GetValueOnAnyThread();
 }
 
 void FShaderSymbolExport::Shutdown(FName ShaderFormat)
@@ -103,13 +108,6 @@ static void DeleteExisting(IPlatformFile& PlatformFile, const FString& Directory
 	}
 }
 
-static FString AppendHashToFilename(const FString& Filename, uint64 Hash)
-{
-	TStringBuilder<256> Result;
-	Result.Appendf(TEXT("%s.%016llx"), *Filename, Hash);
-	return Result.ToString();
-}
-
 static FString CreateNameAndDeleteOld(uint32 MultiprocessId, IPlatformFile& PlatformFile, const FString& ExportPath, const FString& BaseLeafName, const TCHAR* Extension)
 {
 	FString Name;
@@ -127,11 +125,12 @@ static FString CreateNameAndDeleteOld(uint32 MultiprocessId, IPlatformFile& Plat
 
 void FShaderSymbolExport::Initialize()
 {
-	const bool bSymbolsEnabled = ShouldWriteShaderSymbols(ShaderFormat);
+	const bool bSymbolExportEnabled = ShouldWriteShaderSymbols(ShaderFormat);
+	const bool bSymbolGenerationEnabled = ShouldGenerateShaderSymbols(ShaderFormat);
 	const bool bForceSymbols = FParse::Value(FCommandLine::Get(), TEXT("-ShaderSymbolsExport="), ExportPath);
 	const bool bSymbolsInfoEnabled = ShouldGenerateShaderSymbolsInfo(ShaderFormat);
 
-	if (bSymbolsEnabled || bForceSymbols || bSymbolsInfoEnabled)
+	if (bSymbolExportEnabled || bForceSymbols || bSymbolsInfoEnabled)
 	{
 		// if no command line path is provided, look to the cvar first
 		if (ExportPath.IsEmpty())
@@ -146,7 +145,7 @@ void FShaderSymbolExport::Initialize()
 		if (ExportPath.IsEmpty())
 		{
 			ExportPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(
-				*(FPaths::ProjectSavedDir() / TEXT("ShaderSymbols") / ShaderFormat.ToString()));
+				*(FPaths::ProjectSavedDir() / TEXT("ShaderSymbols") / ShaderFormatStr));
 		}
 
 		// Setup ExportFileName to the default or the cvar override
@@ -154,9 +153,9 @@ void FShaderSymbolExport::Initialize()
 		GetShaderFileNameOverride(ExportFileName, TEXT("r.Shaders.SymbolFileNameOverride"), ShaderFormat, ShaderFormat);
 
 		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-		bExportShaderSymbols = PlatformFile.CreateDirectoryTree(*ExportPath);
+		bCanExport = PlatformFile.CreateDirectoryTree(*ExportPath);
 
-		if (!bExportShaderSymbols)
+		if (!bCanExport)
 		{
 			UE_LOGF(LogShaderSymbolExport, Error, "Failed to create shader symbols output directory. Shader symbol export will be disabled.");
 		}
@@ -165,13 +164,12 @@ void FShaderSymbolExport::Initialize()
 			// setup multiproc data in case we need it
 			uint32 MultiprocessId = UE::GetMultiprocessId();
 			bMultiprocessOwner = MultiprocessId == 0;
-			bDeterministicSymbols = CVarShadersDeterministicSymbolExport.GetValueOnAnyThread();
 
 			// Check if the export mode is to an uncompressed/compressed archive or loose files.
 			const EWriteShaderSymbols WriteShaderSymbolsOptions = GetWriteShaderSymbolsOptions(ShaderFormat);
 			const bool bExportAsZip = WriteShaderSymbolsOptions != EWriteShaderSymbols::Disable;
 
-			if (bSymbolsEnabled && (bExportAsZip || FParse::Param(FCommandLine::Get(), TEXT("ShaderSymbolsExportZip"))))
+			if (bSymbolExportEnabled && (bExportAsZip || FParse::Param(FCommandLine::Get(), TEXT("ShaderSymbolsExportZip"))))
 			{
 				FString LeafName = CreateNameAndDeleteOld(MultiprocessId, PlatformFile, ExportPath, ExportFileName, ZipFileExtension);
 				FString SingleFilePath = ExportPath / LeafName;
@@ -180,7 +178,7 @@ void FShaderSymbolExport::Initialize()
 				if (!OutputZipFile)
 				{
 					UE_LOGF(LogShaderSymbolExport, Error, "Failed to create shader symbols output file \"%ls\". Shader symbol export will be disabled.", *SingleFilePath);
-					bExportShaderSymbols = false;
+					bCanExport = false;
 				}
 				else
 				{
@@ -200,10 +198,16 @@ void FShaderSymbolExport::Initialize()
 		}
 	}
 
-	if (bExportShaderSymbols)
+	if (bSymbolGenerationEnabled || (bCanExport && (bSymbolExportEnabled || bSymbolsInfoEnabled)))
 	{
-		UE_LOGF(LogShaderSymbolExport, Display, "Shader symbol export enabled%ls. Output directory: \"%ls\"",
-			bDeterministicSymbols ? TEXT(" (deterministic)") : TEXT(""), *ExportPath);
+		UE_LOGF(LogShaderSymbolExport, Display, "Shader symbol export settings for format %ls: symbols info %ls, symbol generation %ls, symbol export %ls%ls. Output directory: \"%ls\"",
+			*ShaderFormatStr,
+			bSymbolsInfoEnabled ? TEXT("ON") : TEXT("OFF"),
+			bSymbolGenerationEnabled ? TEXT("ON") : TEXT("OFF"),
+			bSymbolExportEnabled ? TEXT("ON") : TEXT("OFF"),
+			IsDeterministic() ? TEXT(" (deterministic)") : TEXT(""), 
+			*ExportPath);
+			
 		if (ZipWriter)
 		{
 			UE_LOGF(LogShaderSymbolExport, Display, "Shader symbol zip mode enabled. Shader symbols will be archived in a single (uncompressed) zip file.");
@@ -256,7 +260,8 @@ void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString
 
 			if ((TotalSymbolDataBytes - LastReport) >= (64 * 1024 * 1024))
 			{
-				UE_LOGF(LogShaderSymbolExport, Display, "Shader symbols export size: %.2f MB, count: %llu",
+				UE_LOGF(LogShaderSymbolExport, Display, "%ls shader symbols export size: %.2f MB, count: %llu",
+					*ShaderFormatStr,
 					double(TotalSymbolDataBytes) / (1024.0 * 1024.0), TotalSymbolData);
 				LastReport = TotalSymbolDataBytes;
 			}
@@ -274,19 +279,12 @@ void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString
 		}
 	}
 
-	// Loose file write (outside lock scope).
-	if (bWriteLooseFile)
+	// Loose file write (outside lock scope). When deterministic export is on, the hash suffix
+	// is already baked into Filename upstream by compile job processing, so distinct variants
+	// produce distinct names and bAlreadySeen stays false for each — no extra branching needed.
+	if (bWriteLooseFile && !bAlreadySeen)
 	{
-		if (bDeterministicSymbols)
-		{
-			// Write every variant with content hash in filename; coalesced at shutdown.
-			uint64 Hash = CityHash64(reinterpret_cast<const char*>(Contents.GetData()), Contents.Num());
-			WriteFile(AppendHashToFilename(Filename, Hash), Contents);
-		}
-		else if (!bAlreadySeen)
-		{
-			WriteFile(Filename, Contents);
-		}
+		WriteFile(Filename, Contents);
 	}
 }
 
@@ -412,7 +410,7 @@ void FShaderSymbolExport::CoalesceDeterministicSymbols()
 
 	if (BestPerBasePath.Num() > 0)
 	{
-		UE_LOGF(LogShaderSymbolExport, Display, "Coalesced %d deterministic shader symbol files to lowest-hash variants.", BestPerBasePath.Num());
+		UE_LOGF(LogShaderSymbolExport, Display, "Coalesced %d deterministic %ls shader symbol files to lowest-hash variants.", BestPerBasePath.Num(), *ShaderFormatStr);
 	}
 }
 
@@ -429,7 +427,7 @@ void FShaderSymbolExport::ExportSymbols(TConstArrayView<FShaderSymbolFile> Symbo
 		}
 	}
 
-	if (!bExportShaderSymbols)
+	if (!bCanExport)
 	{
 		return;
 	}
@@ -467,7 +465,7 @@ void FShaderSymbolExport::Finalize()
 
 	// In deterministic mode, coalesce all hash-suffixed loose files to the lowest-hash variant.
 	// Only the multiprocess owner coalesces (in single-process mode, this is always true).
-	if (bDeterministicSymbols && bMultiprocessOwner)
+	if (IsDeterministic() && bMultiprocessOwner)
 	{
 		CoalesceDeterministicSymbols();
 	}
@@ -557,7 +555,8 @@ void FShaderSymbolExport::Finalize()
 				UE_LOGF(LogShaderSymbolExport, Display, "Wrote %d records into shader symbols info output file \"%ls\".", ShaderInfos.Num(), *InfoFilePath);
 				const uint32 NumDuplicates = DuplicateSymbols.load(std::memory_order_relaxed);
 				const uint32 TotalShaders = ShaderInfos.Num() + NumDuplicates;
-				UE_LOGF(LogShaderSymbolExport, Display, "%d total shaders, %d shaders after platform deduplication. %d duplicates (%4.1f%%).",
+				UE_LOGF(LogShaderSymbolExport, Display, "%ls %d total shaders, %d shaders after platform deduplication. %d duplicates (%4.1f%%).",
+					*ShaderFormatStr,
 					TotalShaders, TotalShaders - NumDuplicates, NumDuplicates, (float)NumDuplicates / TotalShaders * 100.0f);
 			}
 			else

@@ -44,6 +44,13 @@ public:
 	/** Called at the end of a cook to free resources and finalize artifacts created during the cook. */
 	RENDERCORE_API void Finalize();
 
+	/**
+	 * Returns true if deterministic symbol export is enabled (driven by the r.Shaders.DeterministicSymbolExport cvar).
+	 * When enabled, distinct content variants get distinct filenames via a hash suffix appended on compile job completion;
+	 * on shutdown the multiprocess owner coalesces hash-suffixed loose files to the lowest-hash variant per base name.
+	 */
+	static RENDERCORE_API bool IsDeterministic();
+
 private:
 	RENDERCORE_API void Initialize();
 	RENDERCORE_API void WriteSymbolData(const FString& Filename, const FString& DebugInfo, TConstArrayView<uint8> Contents);
@@ -51,6 +58,7 @@ private:
 	void CoalesceDeterministicSymbols();
 
 	const FName ShaderFormat;
+	const FString ShaderFormatStr;
 
 	TUniquePtr<FZipArchiveWriter> ZipWriter;
 	TSet<FString> ExportedShaders;
@@ -59,7 +67,7 @@ private:
 	FString ExportFileName;
 	uint64 TotalSymbolDataBytes{ 0 };
 	uint64 TotalSymbolData{ 0 };
-	bool bExportShaderSymbols{ false };
+	bool bCanExport{ false };
 
 	TMap<FString, FString> ShaderInfos;
 
@@ -71,14 +79,6 @@ private:
 	 * is necessary for given settings.
 	 */
 	bool bMultiprocessOwner{ false };
-
-	/**
-	 * If true, deterministic symbol export is enabled (driven by the r.Shaders.DeterministicSymbolExport cvar). 
-	 * This only affects the path where loose symbol files are written to disk, and ensures that the exact same copy of symbol files
-	 * are written to disk in each cook (multiple different versions of each resulting file can exist due to deadstripped source not affecting
-	 * the output bytecode hash; functionally this doesn't matter for typical usage).
-	 */
-	bool bDeterministicSymbols{ false };
 
 	std::atomic<bool> bInitialized{ false };
 	FCriticalSection InitCs;

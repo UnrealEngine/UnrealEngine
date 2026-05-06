@@ -1516,7 +1516,7 @@ public:
 	}
 
 	// Populates FShaderCodeResource's header buffer and returns the fully populated resource struct
-	const FShaderCodeResource& GetFinalizedResource(EShaderFrequency Frequency, FShaderHash OutputHash) const;
+	RENDERCORE_API const FShaderCodeResource& GetFinalizedResource(EShaderFrequency Frequency, FShaderHash OutputHash) const;
 
 	void SetFromResource(FShaderCodeResource&& Resource)
 	{

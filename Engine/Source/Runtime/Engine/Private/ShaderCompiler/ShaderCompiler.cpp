@@ -46,10 +46,11 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/NameAsStringProxyArchive.h"
 #include "ShaderCodeLibrary.h"
-#include "ShaderPlatformConfig.h"
-#include "ShaderSerialization.h"
 #include "ShaderDiagnostics.h"
 #include "ShaderPlatformCachedIniValue.h"
+#include "ShaderPlatformConfig.h"
+#include "ShaderSerialization.h"
+#include "ShaderSymbolExport.h"
 #include "StaticBoundShaderState.h"
 #include "StereoRenderUtils.h"
 #include "Tasks/Task.h"
@@ -1649,7 +1650,12 @@ FShaderPipelineCompileJob* FShaderCompilingManager::PreparePipelineCompileJob(ui
 void FShaderCompilingManager::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status)
 {
 	bool bIsPipelineJob = FinishedJob->Type == EShaderCompileJobType::Pipeline;
-	FinishedJob->ForEachSingleShaderJob([this](FShaderCompileJob& SingleJob)
+#if WITH_EDITOR
+	const bool bAppendSymbolHash = FShaderSymbolExport::IsDeterministic();
+#else
+	const bool bAppendSymbolHash = false;
+#endif
+	FinishedJob->ForEachSingleShaderJob([this, bAppendSymbolHash](FShaderCompileJob& SingleJob)
 		{
 			// Log if requested or if there was an exceptionally slow batch, to see the offender easily
 			if (bLogJobCompletionTimes || SingleJob.Output.CompileTime > (double)CVarShaderCompilerLogSlowJobThreshold.GetValueOnAnyThread())
@@ -1665,6 +1671,24 @@ void FShaderCompilingManager::ProcessFinishedJob(FShaderCommonCompileJob* Finish
 					JobName.Appendf(TEXT("(permutation %d, format %s)"), SingleJob.Key.PermutationId, *SingleJob.Input.ShaderFormat.ToString());
 				}
 				UE_LOGF(LogShaderCompilers, Display, "Job %ls compile time exceeded threshold (%.3fs)", JobName.ToString(), SingleJob.Output.CompileTime);
+			}
+
+			// Deterministic symbol export (debug-only): give each distinct content variant a distinct
+			// filename via a content-hash suffix, so the existing CoalesceDeterministicSymbols step
+			// can pick the lowest-hash variant per base name. We only see fresh-from-compile output
+			// here; cache-hit paths bypass FShaderCompilingManager::ProcessFinishedJob and ingest
+			// already-suffixed names from cache. Const-cast is fine — this is debug instrumentation.
+			if (bAppendSymbolHash && SingleJob.bSucceeded)
+			{
+				for (const FShaderSymbolFile& ConstFile : SingleJob.Output.GetFinalizedCodeResource().GetSymbolFiles())
+				{
+					FShaderSymbolFile& File = const_cast<FShaderSymbolFile&>(ConstFile);
+					if (File.CompressedContents.GetRawSize() > 0)
+					{
+						const uint64 HashPrefix = reinterpret_cast<const uint64*>(File.CompressedContents.GetRawHash().GetBytes())[0];
+						File.Name = FString::Printf(TEXT("%s.%016llx"), *File.Name, HashPrefix);
+					}
+				}
 			}
 		});
 
