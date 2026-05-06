@@ -1442,9 +1442,18 @@ bool FCEFWebBrowserWindow::OnJSDialog(CefJSDialogHandler::JSDialogType DialogTyp
 
 bool FCEFWebBrowserWindow::OnFileDialog(CefDialogHandler::FileDialogMode Mode, const CefString& DialogTitle, const CefString& DefaultFilePath, const std::vector<CefString>& AcceptFilters, const std::vector<CefString>& AcceptExtensions, const std::vector<CefString>& AcceptDescriptions, CefRefPtr<CefFileDialogCallback> Callback)
 {
-	// This would prevent a file dialog from opening.
-	UE_LOGF(LogWebBrowser, Error, "FileDialogs are prevented.");
-	return true;
+#if WITH_EDITOR
+	return false;
+#else
+	bool bAllowFileDialogsInClientBuilds = false;
+	GConfig->GetBool(TEXT("Browser"), TEXT("bAllowFileDialogsInClientBuilds"), bAllowFileDialogsInClientBuilds, GEngineIni);
+	if (!bAllowFileDialogsInClientBuilds)
+	{
+		UE_LOGF(LogWebBrowser, Warning, "FileDialogs are prevented by default in client builds. Set bAllowFileDialogsInClientBuilds=true under [Browser] in Engine.ini to enable.");
+		return true;
+	}
+	return false;
+#endif
 }
 
 bool FCEFWebBrowserWindow::OnBeforeUnloadDialog(const CefString& MessageText, bool IsReload, CefRefPtr<CefJSDialogCallback> Callback)
