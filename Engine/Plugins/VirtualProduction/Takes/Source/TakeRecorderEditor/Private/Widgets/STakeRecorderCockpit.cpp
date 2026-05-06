@@ -545,6 +545,30 @@ void STakeRecorderCockpit::UpdateRecordError()
 		return;
 	}
 
+	// Recording into an existing sequence with timecode-relative start would shift every
+	// existing section by the current timecode delta and replace the playback range,
+	// invalidating previously recorded data (UE-375286).
+	if (TakeRecorderSubsystem->GetTakeRecorderMode() == ETakeRecorderMode::RecordIntoSequence)
+	{
+		const FTakeRecorderProjectParameters& ProjectSettings = GetDefault<UTakeRecorderProjectSettings>()->Settings;
+		if (ProjectSettings.bStartAtCurrentTimecode)
+		{
+			RecordErrorText = LOCTEXT("ErrorWidget_RecordIntoSequenceStartAtTimecode",
+				"Recording into an existing sequence is not supported when 'Start At Current Timecode' is enabled, "
+				"because it would shift the existing sections and invalidate previously recorded data. "
+				"Disable 'Start At Current Timecode' in the Take Recorder project settings.");
+			return;
+		}
+		if (ProjectSettings.RecordingClockSource == EUpdateClockSource::Timecode)
+		{
+			RecordErrorText = LOCTEXT("ErrorWidget_RecordIntoSequenceTimecodeClock",
+				"Recording into an existing sequence is not supported when the recording clock source is set to Timecode, "
+				"because it forces sections to start at the current timecode and would invalidate previously recorded data. "
+				"Change the Recording Clock Source in the Take Recorder project settings.");
+			return;
+		}
+	}
+
 	UTakeRecorderSources* SourcesContainer = ITakeRecorderSourcesManager::GetChecked().FindSources(Sequence);
 	bool bValidSources = false;
 	if (SourcesContainer)
