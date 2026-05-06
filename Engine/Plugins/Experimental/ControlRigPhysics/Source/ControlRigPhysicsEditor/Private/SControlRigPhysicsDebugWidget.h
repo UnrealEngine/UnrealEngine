@@ -39,5 +39,7 @@ private:
 	TSharedPtr<ControlRigPhysicsEditor::FCVarOverrideToggleBinding>         ShowInactiveContactsBinding;
 	TSharedPtr<ControlRigPhysicsEditor::FCVarOverrideToggleBinding>         ShowWorldObjectsBinding;
 	TSharedPtr<ControlRigPhysicsEditor::FCVarOverrideToggleBinding>         ShowWorldOverlapBoxBinding;
+	TSharedPtr<ControlRigPhysicsEditor::FCVarSimpleToggleBinding>           EnableDrawInterfaceInGameBinding;
+	TSharedPtr<ControlRigPhysicsEditor::FCVarSimpleToggleBinding>           AnimNodeControlRigDebugBinding;
 	TSharedPtr<ControlRigPhysicsEditor::FCVarSimpleToggleBinding>           ShowSimulationSpaceInfoBinding;
 };

@@ -103,6 +103,13 @@ void SControlRigPhysicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 	const FText ShowSimulationSpaceInfoTooltip = LOCTEXT("ShowSimulationSpaceInfoTooltip",
 		"Shows on-screen text with simulation timing and the simulation-space transform/velocity.");
 
+	const FText EnableDrawInterfaceInGameTooltip = LOCTEXT("EnableDrawInterfaceInGameTooltip",
+		"Enables/disables general Control Rig debug drawing during PIE and in-game. "
+		"Required to be on for any of the Visualization toggles above to take effect at runtime.");
+	const FText AnimNodeControlRigDebugTooltip = LOCTEXT("AnimNodeControlRigDebugTooltip",
+		"Enables/disables debug drawing for AnimNode_ControlRigBase. Required for the Visualization toggles above to take effect "
+		"when the rig is driven by an AnimGraph node. Only registered in builds with ENABLE_ANIM_DEBUG.");
+
 	// --- Create bindings --------------------------------------------------------------------------------------
 
 	EnableStepSolverBinding = MakeShared<FCVarSimpleToggleBinding>(
@@ -134,6 +141,11 @@ void SControlRigPhysicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 		TEXT("ControlRig.Physics.ShowWorldOverlapBoxOverride"), ShowWorldOverlapBoxTooltip);
 	ShowSimulationSpaceInfoBinding = MakeShared<FCVarSimpleToggleBinding>(
 		TEXT("ControlRig.Physics.ShowSimulationSpaceInfo"), ShowSimulationSpaceInfoTooltip);
+
+	EnableDrawInterfaceInGameBinding = MakeShared<FCVarSimpleToggleBinding>(
+		TEXT("ControlRig.EnableDrawInterfaceInGame"), EnableDrawInterfaceInGameTooltip);
+	AnimNodeControlRigDebugBinding = MakeShared<FCVarSimpleToggleBinding>(
+		TEXT("a.AnimNode.ControlRig.Debug"), AnimNodeControlRigDebugTooltip);
 
 	// --- Build grid -------------------------------------------------------------------------------------------
 
@@ -256,6 +268,22 @@ void SControlRigPhysicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 		LOCTEXT("ShowWorldOverlapBoxLabel", "Show World Overlap Box"), ShowWorldOverlapBoxTooltip,
 		ShowWorldOverlapBoxBinding->BuildValueCell());
 
+	// --- In-Game --------------------------------------------------------------------------------------------
+	// Engine-wide gates that suppress all Control Rig debug drawing in PIE / shipped game. These are independent
+	// of the rig's Visualization flags above; both have to be on for any of the rows above to take effect at runtime.
+
+	AddSectionHeader(LOCTEXT("InGameSection", "In-Game"));
+
+	AddBindingRow(
+		EnableDrawInterfaceInGameBinding->BuildOverrideCell(),
+		LOCTEXT("EnableDrawInterfaceInGameLabel", "ControlRig.EnableDrawInterfaceInGame"), EnableDrawInterfaceInGameTooltip,
+		EnableDrawInterfaceInGameBinding->BuildValueCell());
+
+	AddBindingRow(
+		AnimNodeControlRigDebugBinding->BuildOverrideCell(),
+		LOCTEXT("AnimNodeControlRigDebugLabel", "a.AnimNode.ControlRig.Debug"), AnimNodeControlRigDebugTooltip,
+		AnimNodeControlRigDebugBinding->BuildValueCell());
+
 	// --- Debug Info -----------------------------------------------------------------------------------------
 	// Distinct from the Visualization section: these toggles are not gated by Allow Visualization,
 	// since they don't go through the per-rig Draw() path.
@@ -329,6 +357,8 @@ void SControlRigPhysicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 	ShowWorldObjectsBinding->Initialize(WeakSelf);
 	ShowWorldOverlapBoxBinding->Initialize(WeakSelf);
 	ShowSimulationSpaceInfoBinding->Initialize(WeakSelf);
+	EnableDrawInterfaceInGameBinding->Initialize(WeakSelf);
+	AnimNodeControlRigDebugBinding->Initialize(WeakSelf);
 }
 
 //======================================================================================================================
@@ -359,6 +389,16 @@ FReply SControlRigPhysicsDebugWidget::OnClearOverridesClicked()
 	if (IConsoleVariable* ShowSimSpace = ConsoleManager.FindConsoleVariable(TEXT("ControlRig.Physics.ShowSimulationSpaceInfo")))
 	{
 		ShowSimSpace->Set(TEXT("0"), ECVF_SetByConsole);
+	}
+
+	if (IConsoleVariable* EnableDrawInGame = ConsoleManager.FindConsoleVariable(TEXT("ControlRig.EnableDrawInterfaceInGame")))
+	{
+		EnableDrawInGame->Set(TEXT("0"), ECVF_SetByConsole);
+	}
+
+	if (IConsoleVariable* AnimNodeDebug = ConsoleManager.FindConsoleVariable(TEXT("a.AnimNode.ControlRig.Debug")))
+	{
+		AnimNodeDebug->Set(TEXT("0"), ECVF_SetByConsole);
 	}
 
 	return FReply::Handled();
