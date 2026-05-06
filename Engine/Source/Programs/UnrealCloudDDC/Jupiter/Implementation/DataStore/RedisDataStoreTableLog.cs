@@ -75,8 +75,17 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 
 			// we assume something will flush this hashset into S3 within 30 minutes thus a longer TTL then normal but still a TTL
 			RedisKey hashSetKey = BuildRedisKeyForSegment(Keyspace, Type, Prefix, _currentSegmentId.Value);
-			// TODO: Determine version support of the redis instance
+			// This is not technically the feature we need but its the closest one StackExchange has to the version that adds HSETEX
 			bool supportsCombinedHashSetExpiry = false;
+			try
+			{
+				supportsCombinedHashSetExpiry = new RedisFeatures(_redisConnection.GetServers().First().Version).SetWithValueCheck;
+			}
+			catch (Exception)
+			{
+				// if we fail to determine which version is being used we revert to the most commonly supported but less efficient options
+			}
+			
 			if (supportsCombinedHashSetExpiry)
 			{
 				await db.HashFieldSetAndSetExpiryAsync(hashSetKey, entries, expiry: TimeSpan.FromMinutes(30));
@@ -85,7 +94,7 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 			{
 				// avoid using HSETEX as this is only available in redis 8+ or valkey 9+
 				await db.HashSetAsync(hashSetKey, entries);
-				await db.HashFieldExpireAsync(hashSetKey, entries.Select(e => e.Name).ToArray(), expiry: TimeSpan.FromMinutes(30));
+				await db.KeyExpireAsync(hashSetKey, expiry: TimeSpan.FromMinutes(30));
 			}
 
 			await cacheInsert;
