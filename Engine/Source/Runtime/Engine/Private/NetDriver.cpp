@@ -9053,24 +9053,32 @@ void UNetDriver::UpdateNetworkStats()
 					{
 						for (TActorIterator<APlayerController> It(World); It; ++It)
 						{
-							if (It->IsA(ANoPawnPlayerController::StaticClass()))
+							TObjectPtr<APlayerController> ControllerPtr(*It);
+							if (ControllerPtr.GetResidence() == EResidence::Local)
 							{
-								if (Bridge->GetReplicatedRefHandle(*It).IsValid())
+								if (It->IsA(ANoPawnPlayerController::StaticClass()))
 								{
-									NumNoPawnPlayerControllersForReplication++;
+									if (Bridge->GetReplicatedRefHandle(*It).IsValid())
+									{
+										NumNoPawnPlayerControllersForReplication++;
+									}
 								}
-							}
-							else if (Bridge->GetReplicatedRefHandle(*It).IsValid())
-							{
-								NumPlayerControllersForReplication++;
+								else if (Bridge->GetReplicatedRefHandle(*It).IsValid())
+								{
+									NumPlayerControllersForReplication++;
+								}
 							}
 						}
 
 						for (TActorIterator<APawn> It(World); It; ++It)
 						{
-							if (Bridge->GetReplicatedRefHandle(*It).IsValid())
+							TObjectPtr<APawn> PawnPtr(*It);
+							if (PawnPtr.GetResidence() == EResidence::Local)
 							{
-								NumPawnsForReplication++;
+								if (Bridge->GetReplicatedRefHandle(*It).IsValid())
+								{
+									NumPawnsForReplication++;
+								}
 							}
 						}
 					}
