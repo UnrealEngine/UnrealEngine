@@ -1128,7 +1128,7 @@ namespace AudioWidgetsCore
 								[
 									SNew(SButton)
 									.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
-									.IsEnabled(TimerPanelParams.bIsResetButtonEnabled)
+									.Visibility_Lambda([bIsEnabled = TimerPanelParams.bIsResetButtonEnabled]() { return bIsEnabled.Get() ? EVisibility::Visible : EVisibility::Hidden; })
 									.OnClicked(TimerPanelParams.OnResetButtonClicked)
 									[
 										SNew(SImage)
