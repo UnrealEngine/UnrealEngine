@@ -139,19 +139,19 @@ void SAnimTimingNode::Construct(const FArguments& InArgs)
 	FLinearColor NodeColour = FLinearColor::White;
 	switch(Element->GetType())
 	{
-		case ETimingElementType::QueuedNotify:
-		case ETimingElementType::NotifyStateBegin:
-		case ETimingElementType::NotifyStateEnd:
+		case ENotifyTimingElementType::QueuedNotify:
+		case ENotifyTimingElementType::NotifyStateBegin:
+		case ENotifyTimingElementType::NotifyStateEnd:
 		{
 			NodeColour = EditorOptions->NotifyTimingNodeColor;
 			break;
 		}
-		case ETimingElementType::BranchPointNotify:
+		case ENotifyTimingElementType::BranchPointNotify:
 		{
 			NodeColour = EditorOptions->BranchingPointTimingNodeColor;
 			break;
 		}
-		case ETimingElementType::Section:
+		case ENotifyTimingElementType::Section:
 		{
 			NodeColour = EditorOptions->SectionTimingNodeColor;
 			break;
@@ -302,23 +302,23 @@ void SAnimTimingPanel::RefreshTrackNodes()
 	}
 }
 
-bool SAnimTimingPanel::IsElementDisplayEnabled(ETimingElementType::Type ElementType) const
+bool SAnimTimingPanel::IsElementDisplayEnabled(ENotifyTimingElementType::Type ElementType) const
 {
 	return WeakModel.Pin()->IsTimingElementDisplayEnabled(ElementType);
 }
 
-void SAnimTimingPanel::OnElementDisplayEnabledChanged(ETimingElementType::Type ElementType)
+void SAnimTimingPanel::OnElementDisplayEnabledChanged(ENotifyTimingElementType::Type ElementType)
 {
 	WeakModel.Pin()->ToggleTimingElementDisplayEnabled(ElementType);
 	Update();
 }
 
-ECheckBoxState SAnimTimingPanel::IsElementDisplayChecked(ETimingElementType::Type ElementType) const
+ECheckBoxState SAnimTimingPanel::IsElementDisplayChecked(ENotifyTimingElementType::Type ElementType) const
 {
 	return WeakModel.Pin()->IsTimingElementDisplayEnabled(ElementType) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
-EVisibility SAnimTimingPanel::IsElementDisplayVisible(ETimingElementType::Type ElementType) const
+EVisibility SAnimTimingPanel::IsElementDisplayVisible(ENotifyTimingElementType::Type ElementType) const
 {
 	return WeakModel.Pin()->IsTimingElementDisplayEnabled(ElementType) ? EVisibility::Visible : EVisibility::Hidden;
 }
@@ -394,9 +394,9 @@ float FTimingRelevantElement_Section::GetElementTime() const
 	return -1.0f;
 }
 
-ETimingElementType::Type FTimingRelevantElement_Section::GetType()
+ENotifyTimingElementType::Type FTimingRelevantElement_Section::GetType()
 {
-	return ETimingElementType::Section;
+	return ENotifyTimingElementType::Section;
 }
 
 void FTimingRelevantElement_Section::GetDescriptionItems(TMap<FString, FText>& Items)
@@ -425,10 +425,10 @@ FName FTimingRelevantElement_Notify::GetTypeName()
 	FName TypeName;
 	switch(GetType())
 	{
-		case ETimingElementType::NotifyStateBegin:
+		case ENotifyTimingElementType::NotifyStateBegin:
 			TypeName = FName("Notify State (Begin)");
 			break;
-		case ETimingElementType::BranchPointNotify:
+		case ENotifyTimingElementType::BranchPointNotify:
 			TypeName = FName("Branching Point");
 			break;
 		default:
@@ -448,7 +448,7 @@ float FTimingRelevantElement_Notify::GetElementTime() const
 	return -1.0f;
 }
 
-ETimingElementType::Type FTimingRelevantElement_Notify::GetType()
+ENotifyTimingElementType::Type FTimingRelevantElement_Notify::GetType()
 {
 	check(Sequence);
 	if(Sequence->Notifies.IsValidIndex(NotifyIndex))
@@ -457,22 +457,22 @@ ETimingElementType::Type FTimingRelevantElement_Notify::GetType()
 
 		if(Event.IsBranchingPoint())
 		{
-			return ETimingElementType::BranchPointNotify;
+			return ENotifyTimingElementType::BranchPointNotify;
 		}
 		else
 		{
 			if(Event.NotifyStateClass)
 			{
-				return ETimingElementType::NotifyStateBegin;
+				return ENotifyTimingElementType::NotifyStateBegin;
 			}
 			else
 			{
-				return ETimingElementType::QueuedNotify;
+				return ENotifyTimingElementType::QueuedNotify;
 			}
 		}
 	}
 
-	return ETimingElementType::Max;
+	return ENotifyTimingElementType::Max;
 }
 
 void FTimingRelevantElement_Notify::GetDescriptionItems(TMap<FString, FText>& Items)
@@ -536,9 +536,9 @@ float FTimingRelevantElement_NotifyStateEnd::GetElementTime() const
 	return -1.0f;
 }
 
-ETimingElementType::Type FTimingRelevantElement_NotifyStateEnd::GetType()
+ENotifyTimingElementType::Type FTimingRelevantElement_NotifyStateEnd::GetType()
 {
-	return ETimingElementType::NotifyStateEnd;
+	return ENotifyTimingElementType::NotifyStateEnd;
 }
 
 #undef LOCTEXT_NAMESPACE

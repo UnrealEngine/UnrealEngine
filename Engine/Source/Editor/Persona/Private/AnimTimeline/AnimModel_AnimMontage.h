@@ -54,8 +54,8 @@ public:
 	TSharedPtr<FAnimTimelineTrack_MontagePanel> GetMontagePanel() const { return MontagePanel; }
 
 	/** Timing panel display options */
-	bool IsTimingElementDisplayEnabled(ETimingElementType::Type ElementType) const;
-	void ToggleTimingElementDisplayEnabled(ETimingElementType::Type ElementType);
+	bool IsTimingElementDisplayEnabled(ENotifyTimingElementType::Type ElementType) const;
+	void ToggleTimingElementDisplayEnabled(ENotifyTimingElementType::Type ElementType);
 
 	/** Montage section track timing options */
 	bool IsSectionTimingDisplayEnabled() const;
@@ -78,7 +78,7 @@ private:
 	TSharedPtr<FAnimTimelineTrack_TimingPanel> TimingPanel;
 
 	/** Display flags for timing panel */
-	bool TimingElementNodeDisplayFlags[ETimingElementType::Max];
+	bool TimingElementNodeDisplayFlags[ENotifyTimingElementType::Max];
 
 	/** Whether montage section timing is enabled on the section track */
 	bool bSectionTimingEnabled;
