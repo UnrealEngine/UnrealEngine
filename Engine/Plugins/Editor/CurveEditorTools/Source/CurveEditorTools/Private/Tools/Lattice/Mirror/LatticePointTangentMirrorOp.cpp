@@ -32,8 +32,8 @@ static void GetDragStartAndMidpointHeights(
 	const bool bDraggedIsTopEdge = InControlPointIndex == TopStartVertIndex || InControlPointIndex == TopEndVertIndex;
 	OutDragStartHeight = InDeformer.GetControlPoints()[InControlPointIndex].Y;
 	OutMidPointHeight = bDraggedIsTopEdge
-		? ChooseConsistentEdgeVert(EMirroredEdgeType::Bottom, ControlPoints[BottomStartVertIndex], ControlPoints[BottomEndVertIndex])
-		: ChooseConsistentEdgeVert(EMirroredEdgeType::Top, ControlPoints[TopStartVertIndex], ControlPoints[TopEndVertIndex]);
+		? ChooseConsistentEdgeVert(ELatticeEdgeType::Bottom, ControlPoints[BottomStartVertIndex], ControlPoints[BottomEndVertIndex])
+		: ChooseConsistentEdgeVert(ELatticeEdgeType::Top, ControlPoints[TopStartVertIndex], ControlPoints[TopEndVertIndex]);
 }
 }
 
