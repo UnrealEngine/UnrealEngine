@@ -196,7 +196,7 @@ void FRigPhysicsSolver::UpdateWorldObjectsPostPhysics(
 		// when we come to use it we need to check whether it it valid.
 		TWeakPtr<FTransactionallySafeCriticalSection> WeakSimulationMutex = SimulationMutex;
 
-		AsyncTask(ENamedThreads::GameThread,
+		auto TaskBody =
 			[WeakSimulationMutex, WeakWorld, WeakWorldObjects, OverlapAABox, OverlapAABoxCenter, QueryParams, 
 			ObjectQueryParams, UpdateCounterCopy, OwningActorPtrCopy, SimulationCopy,
 			bWorldCollisionIncPhysics, bWorldCollisionIncQuery, bWorldCollisionIncProbe]()
@@ -312,7 +312,19 @@ void FRigPhysicsSolver::UpdateWorldObjectsPostPhysics(
 						}
 					}
 				}
-			});
+			};
+#if WITH_EDITOR
+			if (IsInGameThread())
+			{
+				TaskBody();
+			}
+			else
+			{
+				AsyncTask(ENamedThreads::GameThread, MoveTemp(TaskBody));
+			}
+#else 
+			AsyncTask(ENamedThreads::GameThread, MoveTemp(TaskBody));
+#endif
 	}
 }
 
