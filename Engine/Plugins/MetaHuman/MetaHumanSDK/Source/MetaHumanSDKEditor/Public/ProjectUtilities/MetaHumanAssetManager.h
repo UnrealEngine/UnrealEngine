@@ -438,6 +438,7 @@ public:
 	 * @param AssetType The type of asset to get the folder for
 	 * @return The root folder to use for discovering packageable Asset Groups of this type
 	 */
+	UE_DEPRECATED(5.8, "Per-type packaging folders are no longer honored; packageable assets are discovered across all of /Game/.")
 	static UE_API FString GetPackagingFolderForAssetType(const EMetaHumanAssetType AssetType);
 
 	/**

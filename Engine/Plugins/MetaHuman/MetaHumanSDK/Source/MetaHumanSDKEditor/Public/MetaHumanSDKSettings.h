@@ -32,11 +32,11 @@ public:
 	FDirectoryPath OptimizedImportPath{TEXT("/Game/MetaHumans")};
 
 	// The asset path for finding Editable MetaHuman Character Assets for Packaging.
-	UPROPERTY(EditAnywhere, Config, Category = "MetaHuman Packaging Paths", meta = (ContentDir, DisplayName = "Editable Characters"))
+	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "Per-type packaging paths are no longer honored; packageable assets are discovered across all of /Game/."))
 	FDirectoryPath CharacterAssetPackagingPath{TEXT("/Game/EditableCharacters")};
 
 	// The asset path for finding MetaHuman Character Assemblies for Packaging.
-	UPROPERTY(EditAnywhere, Config, Category = "MetaHuman Packaging Paths", meta = (ContentDir, DisplayName = "Character Assemblies"))
+	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "Per-type packaging paths are no longer honored; packageable assets are discovered across all of /Game/."))
 	FDirectoryPath CharacterAssemblyPackagingPath{TEXT("/Game/CharacterAssemblies")};
 
 	// The asset path for finding MetaHuman Skeletal Clothing Assets for Packaging.
@@ -44,10 +44,10 @@ public:
 	FDirectoryPath SkeletalClothingPackagingPath{TEXT("/Game/SkeletalClothing")};
 
 	// The asset path for finding MetaHuman Outfit-based Clothing Assets for Packaging.
-	UPROPERTY(EditAnywhere, Config, Category = "MetaHuman Packaging Paths", meta = (ContentDir, DisplayName = "Outfits"))
+	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "Per-type packaging paths are no longer honored; packageable assets are discovered across all of /Game/."))
 	FDirectoryPath OutfitPackagingPath{TEXT("/Game/Outfits")};
 
 	// The asset path for finding MetaHuman Groom Assets for Packaging.
-	UPROPERTY(EditAnywhere, Config, Category = "MetaHuman Packaging Paths", meta = (ContentDir, DisplayName = "Grooms"))
+	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "Per-type packaging paths are no longer honored; packageable assets are discovered across all of /Game/."))
 	FDirectoryPath GroomPackagingPath{TEXT("/Game/Grooms")};
 };
