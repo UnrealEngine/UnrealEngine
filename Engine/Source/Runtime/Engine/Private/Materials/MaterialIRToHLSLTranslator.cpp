@@ -727,8 +727,8 @@ struct FEntryPointCodeGen
 				case MIR::ETextureReadMode::MipAuto:
 					Printer << TEXTVIEW("SparseVolumeTextureCalculateMipLevel") << BeginArgs;
 					Printer << ListSeparator << LowerValue(TextureRead->TextureUniform);
-					Printer << ListSeparator << TEXTVIEW("ddx(") << LowerValue(TextureRead->TexCoord) << TEXTVIEW(")");
-					Printer << ListSeparator << TEXTVIEW("ddy(") << LowerValue(TextureRead->TexCoord) << TEXTVIEW(")");
+					Printer << ListSeparator << TEXTVIEW("DDX(") << LowerValue(TextureRead->TexCoord) << TEXTVIEW(")");
+					Printer << ListSeparator << TEXTVIEW("DDY(") << LowerValue(TextureRead->TexCoord) << TEXTVIEW(")");
 					Printer << ListSeparator << TEXTVIEW("0.0");
 					Printer << ListSeparator << TEXTVIEW("Parameters.SvPosition.xy");
 					Printer << EndArgs;
@@ -736,8 +736,8 @@ struct FEntryPointCodeGen
 				case MIR::ETextureReadMode::MipBias:
 					Printer << TEXTVIEW("SparseVolumeTextureCalculateMipLevel") << BeginArgs;
 					Printer << ListSeparator << LowerValue(TextureRead->TextureUniform);
-					Printer << ListSeparator << TEXTVIEW("ddx(") << LowerValue(TextureRead->TexCoord) << TEXTVIEW(")");
-					Printer << ListSeparator << TEXTVIEW("ddy(") << LowerValue(TextureRead->TexCoord) << TEXTVIEW(")");
+					Printer << ListSeparator << TEXTVIEW("DDX(") << LowerValue(TextureRead->TexCoord) << TEXTVIEW(")");
+					Printer << ListSeparator << TEXTVIEW("DDY(") << LowerValue(TextureRead->TexCoord) << TEXTVIEW(")");
 					Printer << ListSeparator << LowerValue(TextureRead->MipValue);
 					Printer << ListSeparator << TEXTVIEW("Parameters.SvPosition.xy");
 					Printer << EndArgs;
