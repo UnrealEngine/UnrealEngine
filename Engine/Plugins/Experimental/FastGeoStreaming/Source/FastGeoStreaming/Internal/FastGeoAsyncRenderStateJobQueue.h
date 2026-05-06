@@ -87,8 +87,13 @@ private:
 	void TriggerIsReadyToRunAsyncTasksEvent();
 
 	FSceneInterface* Scene;
+	FDelegateHandle OnAllLevelsChangedHandle;
 	using FJobs = TUniquePtr<FJobSet>;
 	FJobs PendingJobs;
+	// PipedJobs and PipeTasks are parallel arrays kept aligned by index: PipeTasks[i] is the
+	// pipe task that executes PipedJobs[i]. Both are appended to in Launch() and removed at
+	// matching indices in Tick() and OnAsyncTasksExecuted(). All mutations must preserve the
+	// alignment invariant (PipedJobs.Num() == PipeTasks.Num()).
 	TArray<FJobs> PipedJobs;
 	TArray<UE::Tasks::FTask> PipeTasks;
 	TOptional<UE::Tasks::FTaskEvent> IsReadyToRunAsyncTasksEvent;

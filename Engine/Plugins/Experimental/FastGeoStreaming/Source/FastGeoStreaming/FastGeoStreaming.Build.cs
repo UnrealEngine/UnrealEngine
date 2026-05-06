@@ -6,6 +6,12 @@ namespace UnrealBuildTool.Rules
 	{
 		public FastGeoStreaming(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// FastGeo's render-state, scene-proxy, and physics integrations consume engine
+			// headers (e.g. SimpleStreamableAssetManager internals, async physics state hooks)
+			// that live under Engine/Internal and have not been promoted to the public Engine
+			// module surface. The dependency is intentional and constrained to this private
+			// include path; promote individual headers to Engine/Public when their API
+			// stabilizes and remove this entry.
 			PrivateIncludePaths.Add(System.IO.Path.Combine(EngineDirectory, "Source/Runtime/Engine/Internal"));
 
 			PrivateDependencyModuleNames.AddRange(

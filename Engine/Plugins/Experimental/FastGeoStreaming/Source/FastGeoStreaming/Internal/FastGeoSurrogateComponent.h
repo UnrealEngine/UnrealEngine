@@ -56,8 +56,6 @@ protected:
 
 	TArray<FBodyInstance*> IndexToBodyInstance;
 
-	int32 RegisteredBodyInstanceCount = 0;
-
 	friend class FFastGeoPhysicsBodyInstanceOwner;
 	friend class AFastGeoSurrogateActor;
 	friend class UFastGeoWorldPartitionRuntimeCellTransformer;

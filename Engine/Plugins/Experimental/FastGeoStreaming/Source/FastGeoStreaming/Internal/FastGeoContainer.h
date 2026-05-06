@@ -54,15 +54,23 @@ struct FFastGeoCreateRuntimeResult
 struct FFastGeoAsyncContext
 {
 	void Initialize(UFastGeoContainer& Container);
-	void Reset() { *this = {}; }
+	void Reset()
+	{
+		bInitialized = false;
+		World = nullptr;
+		Scene = nullptr;
+		PhysicsScene = nullptr;
+		WorldSubsystem = nullptr;
+		TimeSeconds.store(0.0f, std::memory_order_relaxed);
+	}
 	bool IsInitialized() const { return bInitialized; }
 
 	UWorld* GetWorld() const { check(bInitialized); return World; }
 	FSceneInterface* GetScene() const { check(bInitialized); return Scene; }
 	FPhysScene* GetPhysicsScene() const { check(bInitialized); return PhysicsScene; }
 	UFastGeoWorldSubsystem* GetWorldSubsystem() const { check(bInitialized); return WorldSubsystem; }
-	float GetTimeSeconds() const { check(bInitialized); return TimeSeconds; }
-	void UpdateTimeSeconds(float InTime) { check(bInitialized); TimeSeconds = InTime; }
+	float GetTimeSeconds() const { check(bInitialized); return TimeSeconds.load(std::memory_order_relaxed); }
+	void UpdateTimeSeconds(float InTime) { check(bInitialized); TimeSeconds.store(InTime, std::memory_order_relaxed); }
 
 private:
 	bool bInitialized = false;
@@ -70,7 +78,7 @@ private:
 	FSceneInterface* Scene = nullptr;
 	FPhysScene* PhysicsScene = nullptr;
 	UFastGeoWorldSubsystem* WorldSubsystem = nullptr;
-	float TimeSeconds = 0.0f;
+	std::atomic<float> TimeSeconds = 0.0f;
 };
 
 /**

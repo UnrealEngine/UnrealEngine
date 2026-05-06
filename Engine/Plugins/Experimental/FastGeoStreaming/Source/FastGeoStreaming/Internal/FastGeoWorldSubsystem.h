@@ -199,7 +199,6 @@ private:
 	// PSO-skip decisions during proxy creation.
 	std::atomic<bool> bWaitingForCompletion{ false };
 	bool bIsReregistering = false;
-	bool bHasWarnedAboutSSAM = false;
 
 	TUniquePtr<FFastGeoAsyncRenderStateJobQueue> AsyncRenderStateJobQueue;
 	TArray<TWeakObjectPtr<UFastGeoContainer>> ReregisteringFastGeoContainers;

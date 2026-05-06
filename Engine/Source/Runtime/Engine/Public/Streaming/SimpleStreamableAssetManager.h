@@ -51,8 +51,13 @@ public:
 	{
 		// TConsumeAllMpmcQueue allocates a private FNode (next-pointer + storage for T)
 		// per outstanding item. Approximation: treat each node as a next-ptr + the item.
+		// ItemCount is a relaxed counter racing with live producers/consumers and can briefly
+		// observe negative skew (ExtractAll's fetch_sub completing before a concurrent Push's
+		// fetch_add). Clamp at zero so the unsigned multiplication does not produce an
+		// astronomical reported size in memory stats.
 		constexpr uint32 PerItemBytes = sizeof(T) + sizeof(void*);
-		return ItemCount.load(std::memory_order_relaxed) * PerItemBytes;
+		const int32 ClampedItemCount = FMath::Max<int32>(0, ItemCount.load(std::memory_order_relaxed));
+		return static_cast<uint32>(ClampedItemCount) * PerItemBytes;
 	}
 
 private:
@@ -86,7 +91,9 @@ public:
 	{
 		FScopedLock(FCriticalSection* InCriticalSection, bool bInShouldLock)
 			: CriticalSection(InCriticalSection)
-			, bShouldLock(bInShouldLock)
+			// GetCriticalSection() returns nullptr while Instance is null (pre-Init / post-Shutdown);
+			// fold the null check into bShouldLock so Lock/Unlock are only issued on a live CS.
+			, bShouldLock(bInShouldLock && InCriticalSection != nullptr)
 		{
 			if (bShouldLock)
 			{
@@ -250,7 +257,9 @@ private:
 		FSSAMAssetHandle AssetHandle{};
 		int32 AssetElementIndex = INDEX_NONE;
 #if SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER
-		const UStreamableRenderAsset* DebugStreamableRenderAsset = nullptr;
+		// Diagnostic key only -- treat as an opaque numeric identifier, NOT a live pointer.
+		// The asset this points to may have been destroyed before the record is drained.
+		UPTRINT DebugStreamableRenderAsset = 0;
 #endif
 		friend bool operator==(const FAssetRecord& A, const FAssetRecord& B) { return A.AssetHandle == B.AssetHandle; }
 		friend uint32 GetTypeHash(const FAssetRecord& Object) { return GetTypeHash(Object.AssetHandle); }
@@ -261,7 +270,9 @@ private:
 		FSSAMAssetHandle AssetHandle{};
 		int32 AssetElementIndex = INDEX_NONE;
 #if SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER
-		const UStreamableRenderAsset* DebugStreamableRenderAsset = nullptr;
+		// Diagnostic key only -- treat as an opaque numeric identifier, NOT a live pointer.
+		// The asset this points to may have been destroyed before the record is drained.
+		UPTRINT DebugStreamableRenderAsset = 0;
 #endif
 		friend bool operator==(const FRemovedAssetRecord& A, const FRemovedAssetRecord& B) { return A.AssetHandle == B.AssetHandle; }
 	};
@@ -317,6 +328,15 @@ private:
 				+ Elements.GetAllocatedSize();
 		}
 
+		// Returns a contiguous view over [0..LastUsed+1) covering every set bit in UsedElements
+		// up to the highest, or an empty view when no bit is set (FindLast returns INDEX_NONE,
+		// so the view length is 0). The view INCLUDES holes at unused indices in between --
+		// consumers must filter via the per-element validity check (typically
+		// ObjectRegistrationIndex == INDEX_NONE) before using an entry. When the array is
+		// sparse the per-iteration cost still scales with the prefix length rather than the
+		// used-element count; a future tightening could iterate UsedElements directly via
+		// TConstSetBitIterator on the screen-size hot path. Cheap when UsedElementsCount is
+		// close to LastUsed+1.
 		TConstArrayView<T> GetSparseView() const
 		{
 			const int32 Max = UsedElements.FindLast(true);

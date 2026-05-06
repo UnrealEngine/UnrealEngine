@@ -1044,6 +1044,7 @@ void UFastGeoWorldSubsystem::PushAsyncCreateRenderStateJob(UFastGeoContainer* Fa
 	check(IsInGameThread());
 	check(FastGeo->GetWorld() == GetWorld());
 
+	static bool bHasWarnedAboutSSAM = false;
 	if (!bHasWarnedAboutSSAM && !FSimpleStreamableAssetManager::IsEnabled())
 	{
 		bHasWarnedAboutSSAM = true;
