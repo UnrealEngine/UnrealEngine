@@ -93,7 +93,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGroomBindingFactory::Beg
 			bSuccess = MeshFactoryNode && MeshFactoryNode->GetCustomReferenceObject(TargetMeshAssetPath);
 			if (!bSuccess)
 			{
-				LogGroomFactoryError(LOCTEXT("GroomBindingFactory_MissingGroomAssetDependency", "Could not retrieve target mesh asset dependency."));
+				LogGroomFactoryError(LOCTEXT("GroomBindingFactory_MissingMeshAssetDependency", "Could not retrieve target mesh asset dependency."));
 				return ImportAssetResult;
 			}
 		}
