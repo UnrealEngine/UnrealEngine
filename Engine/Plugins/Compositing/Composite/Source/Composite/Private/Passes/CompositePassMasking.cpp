@@ -302,6 +302,46 @@ void UCompositePassMasking::SetRenderTargetResolution(FIntPoint InRenderTargetRe
 	RenderTargetResolution.Y = FMath::Max(InRenderTargetResolution.Y, 1);
 }
 
+UCompositePassUltimatteMasking::UCompositePassUltimatteMasking(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+	, MaskTexture{}
+	, bInvert{ true }
+{
+}
+
+bool UCompositePassUltimatteMasking::GetIsActive() const
+{
+	return GetIsEnabled() && IsValid(MaskTexture);
+}
+
+FCompositeCorePassProxy* UCompositePassUltimatteMasking::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
+{
+	using namespace UE::Composite::Private;
+	using namespace UE::CompositeCore;
+
+	if (!ensureMsgf(IsValid(MaskTexture), TEXT("Texture is expected to be valid for active pass.")))
+	{
+		return nullptr;
+	}
+
+	FResourceMetadata MaskMetadata = { .DebugName = TEXT("MaskTexture") };
+	MaskMetadata.Filter = (MaskTexture->Filter == TF_Nearest) ? SF_Point : SF_Bilinear;
+
+	const ResourceId TextureId = InContext.FindOrCreateExternalTexture(MaskTexture, MaskMetadata);
+
+	FPassInputDecl MaskInputDecl;
+	MaskInputDecl.Set<FPassExternalResourceDesc>({ TextureId });
+
+	FPassInputDeclArray Inputs = { InputDecl, MaskInputDecl };
+	FMaskingPassProxy* Proxy = InFrameAllocator.Create<FMaskingPassProxy>(Inputs);
+	Proxy->MaskSourceChannel = static_cast<uint32>(ECompositeColorChannel::Red);
+	Proxy->bInputIsPremultiplied = true;
+	Proxy->bPremultipliedInDisplaySpace = true;
+	Proxy->bInvert = bInvert;
+
+	return Proxy;
+}
+
 #if WITH_EDITOR
 void UCompositePassMasking::PreEditChange(FProperty* PropertyAboutToChange)
 {

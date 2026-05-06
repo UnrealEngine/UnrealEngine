@@ -119,12 +119,12 @@ namespace UE
 			return Parameters;
 		}
 
-		FMergePassProxy::FMergePassProxy(FPassInputDeclArray InPassDeclaredInputs, ECompositeCoreMergeOp InMergeOp, const TCHAR* InParentName, ELensDistortionHandling bInUseLensDistortion, bool bInBlendInDisplaySpace)
+		FMergePassProxy::FMergePassProxy(FPassInputDeclArray InPassDeclaredInputs, ECompositeCoreMergeOp InMergeOp, const TCHAR* InParentName, ELensDistortionHandling bInUseLensDistortion, bool bInUltimatteBlend)
 			: FCompositeCorePassProxy(MoveTemp(InPassDeclaredInputs))
 			, MergeOp(InMergeOp)
 			, ParentName(InParentName)
 			, bUseLensDistortion(bInUseLensDistortion)
-			, bBlendInDisplaySpace(bInBlendInDisplaySpace)
+			, bUltimatteBlend(bInUltimatteBlend)
 		{
 		}
 
@@ -215,7 +215,7 @@ namespace UE
 			PassParameters->MergeOp = static_cast<uint32>(MergeOp);
 			PassParameters->OutputEncoding = static_cast<uint32>(OutMetadata.Encoding);
 			PassParameters->bFlags = static_cast<uint32>(PassContext.bOutputSceneColor);
-			PassParameters->bBlendInDisplaySpace = static_cast<uint32>(bBlendInDisplaySpace);
+			PassParameters->bBlendInDisplaySpace = static_cast<uint32>(bUltimatteBlend);
 			PassParameters->bLuminanceOnly = static_cast<uint32>(bLuminanceOnly);
 			PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 

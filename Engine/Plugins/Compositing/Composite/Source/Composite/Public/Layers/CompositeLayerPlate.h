@@ -210,18 +210,16 @@ public:
 	/**
 	 * When enabled, blending with the background is performed in sRGB display color space rather than linear.
 	 * Use for Ultimatte Key & Fill workflows where the content is in display space.
-	 * 
+	 *
 	 * Additional Ultimatte requirements:
 	 * - "Encoding Override" should be set to "Linear" on the (alpha) key media source to avoid color decoding.
-	 * - The masking pass receiving the (alpha) key will have:
-	 *      - Premultiplied In Display Space: True
-	 *      - Invert: True
+	 * - Use an Ultimatte Masking pass to mask the fill texture with the alpha key texture.
 	 *
-	 * Note: With composite meshes acting as holdouts, blending in display space needs to be set on the main
+	 * Note: With composite meshes acting as holdouts, Ultimatte Blend needs to be set on the main
 	 * render layer instead.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
-	bool bBlendInDisplaySpace = false;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay, meta = (DisplayName = "Ultimatte Blend"))
+	bool bUltimatteBlend = false;
 
 	/**
 	 * Automatically remove overscan from the media texture by reading the camera's overscan value.

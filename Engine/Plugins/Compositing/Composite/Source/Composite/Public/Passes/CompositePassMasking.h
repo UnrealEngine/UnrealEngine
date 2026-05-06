@@ -142,10 +142,10 @@ public:
 	 * Set true when the input's premultiplication was applied in sRGB display space rather than linear
 	 * (e.g. an Ultimatte fill, where the upstream processor multiplies the camera fill by the matte in
 	 * display before delivering it).
-	 * 
+	 *
 	 * Has no effect when bInputIsPremultiplied is false.
 	 */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite", meta = (EditCondition = "bInputIsPremultiplied"))
+	UPROPERTY(BlueprintReadWrite, Interp, Category = "Composite")
 	bool bPremultipliedInDisplaySpace;
 
 	/** Invert mask alpha. */
@@ -201,6 +201,32 @@ namespace UE
 		}
 	}
 }
+
+/**
+ * Convenience masking pass for Ultimatte inputs.
+ * The input is always treated as premultiplied; only the mask texture and invert toggle are exposed.
+ * The mask is sampled from the red channel (the matte is delivered as a grayscale image).
+ */
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Ultimatte Masking"))
+class UCompositePassUltimatteMasking : public UCompositePassBase
+{
+	GENERATED_BODY()
+
+public:
+	UE_API UCompositePassUltimatteMasking(const FObjectInitializer& ObjectInitializer);
+
+	UE_API virtual bool GetIsActive() const override;
+	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
+
+public:
+	/** Masking texture. The red channel is used as the mask source (Ultimatte mattes are grayscale). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
+	TObjectPtr<UTexture> MaskTexture;
+
+	/** Invert mask alpha. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite")
+	bool bInvert;
+};
 
 #undef UE_API
 

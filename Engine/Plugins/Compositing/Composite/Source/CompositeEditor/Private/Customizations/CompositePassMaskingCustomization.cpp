@@ -28,7 +28,7 @@ void FCompositePassMaskingCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 {
 	FCompositePassBaseCustomization::CustomizeDetails(DetailLayout);
 
-	IDetailCategoryBuilder& CompositeCategory = DetailLayout.EditCategory("Composite", UCompositePassMasking::StaticClass()->GetDisplayNameText());
+	IDetailCategoryBuilder& CompositeCategory = DetailLayout.EditCategory("Composite", DetailLayout.GetBaseClass()->GetDisplayNameText());
 
 	const FName MaskTexturePropertyName = GET_MEMBER_NAME_CHECKED(UCompositePassMasking, MaskTexture);
 
