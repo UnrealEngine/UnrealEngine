@@ -1493,15 +1493,15 @@ void UPoseSearchInteractionSubsystem::GetResult_AnyThread(const UObject* AnimCon
 	}
 }
 
-const UE::PoseSearch::FConstraints* UPoseSearchInteractionSubsystem::GetConstraints(const UE::PoseSearch::FInteractionSearchContext& SearchContext) const
+const TConstArrayView<FPoseSearchConstraint> UPoseSearchInteractionSubsystem::GetConstraints(const UE::PoseSearch::FInteractionSearchContext& SearchContext) const
 {
 	using namespace UE::PoseSearch;
 
 	if (const FValidInteractionSearch* ValidInteractionSearch = ValidInteractionSearches.Get(SearchContext))
 	{
-		return &ValidInteractionSearch->GetSearchResult().Constraints;
+		return ValidInteractionSearch->GetSearchResult().Constraints;
 	}
-	return nullptr;
+	return TConstArrayView<FPoseSearchConstraint>();
 }
 
 bool UPoseSearchInteractionSubsystem::GetConstraint(const UObject* AnimContext, FName SocketName, float& OutDesiredReach, FTransform& OutTransform, bool bCompareOwningActors)

@@ -81,8 +81,9 @@ struct FInteractionSearchResult : public FSearchResult
 	// so we don't have to query the pose history to gather it when it's not thread safe to do so
 	TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> ActorRootBoneTransforms;
 
+	// @todo: preallocate some...
 	// all the active constraints in this result
-	FConstraints Constraints;
+	TArray<FPoseSearchConstraint> Constraints;
 
 	bool operator==(const FInteractionSearchResult& Other) const;
 };

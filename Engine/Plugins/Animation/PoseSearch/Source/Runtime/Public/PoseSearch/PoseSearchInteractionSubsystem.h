@@ -109,7 +109,7 @@ public:
 	// garbage collection handling
 	static UE_API void AddReferencedObjects(UObject* This, FReferenceCollector& Collector);
 
-	const UE::PoseSearch::FConstraints* GetConstraints(const UE::PoseSearch::FInteractionSearchContext& SearchContext) const;
+	const TConstArrayView<FPoseSearchConstraint> GetConstraints(const UE::PoseSearch::FInteractionSearchContext& SearchContext) const;
 
 	// use bCompareOwningActors = true in case you're querying the UPoseSearchInteractionSubsystem from a different AnimContext, 
 	// for example when using this API from a different ABP from a different skeletal mesh component
