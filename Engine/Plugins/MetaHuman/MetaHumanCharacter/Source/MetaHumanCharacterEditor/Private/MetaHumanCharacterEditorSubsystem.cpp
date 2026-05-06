@@ -680,8 +680,13 @@ void UMetaHumanCharacterEditorSubsystem::GenerateCharacterTextures(
 	WaitForSynthesizedTextures(InCharacter, CharacterData, OutSynthesizedFaceTextures, OutBodyTextures);
 }
 
-UMetaHumanCollection* UMetaHumanCharacterEditorSubsystem::GetPreviewCollection(TNotNull<const UMetaHumanCharacter*> InCharacter)
+UMetaHumanCollection* UMetaHumanCharacterEditorSubsystem::GetPreviewCollection(const UMetaHumanCharacter* InCharacter)
 {
+	if (!InCharacter)
+	{
+		return nullptr;
+	}
+
 	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
 	if (!CharacterDataPtr)
 	{
@@ -691,11 +696,20 @@ UMetaHumanCollection* UMetaHumanCharacterEditorSubsystem::GetPreviewCollection(T
 	return (*CharacterDataPtr)->PreviewCollection;
 }
 
-void UMetaHumanCharacterEditorSubsystem::OnEditPreviewCollection(TNotNull<UMetaHumanCharacter*> InCharacter)
+void UMetaHumanCharacterEditorSubsystem::OnEditPreviewCollection(UMetaHumanCharacter* InCharacter)
 {
+	if (!InCharacter)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "OnEditPreviewCollection called with invalid character");
+		return;
+	}
+
 	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
 	if (!CharacterDataPtr)
 	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error,
+			"OnEditPreviewCollection: character {Character} is not added for editing",
+			InCharacter->GetName());
 		return;
 	}
 
