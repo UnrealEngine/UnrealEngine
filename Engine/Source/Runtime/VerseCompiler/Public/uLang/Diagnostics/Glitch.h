@@ -369,16 +369,13 @@ struct SGlitchLocus
     // end index of the code being parsed).
     STextRange _Range;
 
-    // Row/column where the issue was encountered - generally inclusively in _Range below
-    STextPosition _ResultPos;
-
     // Unique identifier for abstract syntax tree element where glitch occurred or 0
     // if general error without associated Vst element.
     Verse::Vst::TNodePtr<Verse::Vst::Node> _VstIdentifier;
 
     SGlitchLocus() {}
-    SGlitchLocus(const CUTF8String& SnippetPath, const STextRange& Range, const Verse::Vst::TNodePtr<Verse::Vst::Node> VstIdentifier) : _SnippetPath(SnippetPath), _Range(Range), _ResultPos(Range.GetEnd()), _VstIdentifier(VstIdentifier) {}
-    SGlitchLocus(const CUTF8String& SnippetPath, const STextRange& Range) : _SnippetPath(SnippetPath), _Range(Range), _ResultPos(Range.GetEnd()) {}
+    SGlitchLocus(const CUTF8String& SnippetPath, const STextRange& Range, const Verse::Vst::TNodePtr<Verse::Vst::Node> VstIdentifier) : _SnippetPath(SnippetPath), _Range(Range), _VstIdentifier(VstIdentifier) {}
+    SGlitchLocus(const CUTF8String& SnippetPath, const STextRange& Range) : _SnippetPath(SnippetPath), _Range(Range) {}
     VERSECOMPILER_API SGlitchLocus(const Verse::Vst::Node* VstNode);
     VERSECOMPILER_API SGlitchLocus(const CAstNode* AstNode);
 

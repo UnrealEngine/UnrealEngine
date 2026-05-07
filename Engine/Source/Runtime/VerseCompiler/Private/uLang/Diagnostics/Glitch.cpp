@@ -90,7 +90,6 @@ SGlitchResult::SGlitchResult(EDiagnostic ResultId)
 SGlitchLocus::SGlitchLocus(const Verse::Vst::Node* VstNode)
     : _SnippetPath(VstNode ? VstNode->GetSnippetPath() : CUTF8String::GetEmpty())
     , _Range(VstNode ? VstNode->Whence() : STextRange())
-    , _ResultPos(_Range.GetEnd())
     , _VstIdentifier(VstNode ? VstNode->GetSharedSelf() : Verse::Vst::TNodePtr<Verse::Vst::Node>())
 {
 }
