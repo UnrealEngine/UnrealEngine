@@ -24,6 +24,8 @@
 #include "ToolTargetManager.h"
 #include "ToolTargets/SkeletalMeshComponentToolTarget.h"
 #include "MetaHumanCharacter.h"
+#include "ContextObjectStore.h"
+#include "Tools/MetaHumanCharacterEditorMeshImportContextObject.h"
 
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
@@ -49,6 +51,10 @@ void UMetaHumanCharacterEditorMode::Enter()
 	if (ensure(Context))
 	{
 		Context->SetDeactivateToolsOnLevelChange(false);
+
+		// Create and register the mesh import context object so tools can find it via the context store.
+		MeshImportContextObject = NewObject<UMetaHumanCharacterEditorMeshImportContextObject>(this);
+		Context->ToolManager->GetContextObjectStore()->AddContextObject(MeshImportContextObject);
 	}
 
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
@@ -60,6 +66,13 @@ void UMetaHumanCharacterEditorMode::Exit()
 	// ToolsContext->EndTool only shuts the tool on the next tick, and ToolsContext->DeactivateActiveTool is
 	// inaccessible, so we end up having to do this to force the shutdown right now.
 	GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Cancel);
+
+	// Remove and clear the mesh import context object from the context store.
+	if (MeshImportContextObject)
+	{
+		GetToolManager()->GetContextObjectStore()->RemoveContextObject(MeshImportContextObject);
+		MeshImportContextObject = nullptr;
+	}
 
 	Character->OnRiggingStateChanged.Remove(CharacterRiggingStateChanged);
 	CharacterRiggingStateChanged.Reset();
