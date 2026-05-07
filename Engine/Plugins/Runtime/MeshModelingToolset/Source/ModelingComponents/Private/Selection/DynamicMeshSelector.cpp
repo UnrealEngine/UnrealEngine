@@ -17,6 +17,8 @@
 #include "Selection/ToolSelectionUtil.h"
 #include "ToolDataVisualizer.h"
 #include "Parameterization/MeshDijkstra.h"
+#include "Spatial/SparseDynamicPointOctree3.h"
+#include "Async/ParallelFor.h"
 
 using namespace UE::Geometry;
 
@@ -60,6 +62,7 @@ void FBaseDynamicMeshSelector::InvalidateOnMeshChange(FDynamicMeshChangeInfo Cha
 	ColliderMesh.Reset();
 	GroupEdgeSegmentTree.Reset();
 	PathFinder.Reset();
+	CachedVolumeDistanceToSelection.Reset();
 
 	if (ChangeInfo.Type != EDynamicMeshChangeType::MeshVertexChange)
 	{
@@ -86,6 +89,8 @@ void FBaseDynamicMeshSelector::Shutdown()
 		ColliderMesh.Reset();
 		GroupTopology.Reset();
 		GroupEdgeSegmentTree.Reset();
+		PathFinder.Reset();
+		CachedVolumeDistanceToSelection.Reset();
 	}
 	TargetMesh = nullptr;
 }
@@ -106,6 +111,8 @@ bool FBaseDynamicMeshSelector::Sleep()
 	ColliderMesh.Reset();
 	GroupTopology.Reset();
 	GroupEdgeSegmentTree.Reset();
+	PathFinder.Reset();
+	CachedVolumeDistanceToSelection.Reset();
 
 	return true;
 }
@@ -600,12 +607,35 @@ void FBaseDynamicMeshSelector::UpdateSoftSelection(
 {
 	Selection.SoftSelectedVertices.Reset();
 	
+	if (InSoftSelectionConfig.bRecomputeDistances)
+	{
+		PathFinder.Reset();
+		CachedVolumeDistanceToSelection.Reset();
+	}
+	
 	if (!InSoftSelectionConfig.bEnabled)
 	{
 		return;
 	}
 
-	if (InSoftSelectionConfig.bBaseSelectionChanged || !PathFinder.IsValid())
+	switch (InSoftSelectionConfig.DistanceMode)
+	{
+	case ESoftSelectionDistanceMode::Volume:
+		UpdateSoftSelection_Volume(Selection, InSoftSelectionConfig);
+		break;
+	case ESoftSelectionDistanceMode::Surface:
+	default:
+		UpdateSoftSelection_Surface(Selection, InSoftSelectionConfig);
+		break;
+	}
+}
+
+void FBaseDynamicMeshSelector::UpdateSoftSelection_Surface(
+	FGeometrySelection& Selection,
+	const FUpdateSoftSelectionConfig& InSoftSelectionConfig
+	)
+{
+	if (!PathFinder.IsValid())
 	{
 		// seed a Dijkstra path finder with the selected vertices
 		PathFinder = MakePimpl<TMeshDijkstra<FDynamicMesh3>>(GetDynamicMesh()->GetMeshPtr());
@@ -682,6 +712,131 @@ void FBaseDynamicMeshSelector::UpdateSoftSelection(
 				Selection.SoftSelectedVertices.Add(SelectionIDEncoded, Weight);
 			}
 		});
+}
+
+void FBaseDynamicMeshSelector::UpdateSoftSelection_Volume(
+	FGeometrySelection& Selection,
+	const FUpdateSoftSelectionConfig& InSoftSelectionConfig
+	)
+{
+	GetDynamicMesh()->ProcessMesh([&Selection, &InSoftSelectionConfig, this](const FDynamicMesh3& SourceMesh)
+	{
+		if (CachedVolumeDistanceToSelection.Num() != SourceMesh.MaxVertexID())
+		{
+			CachedVolumeDistanceToSelection.Reset();
+
+			TArray<TPair<int32, FVector3d>> SeedVertices;
+			TSet<int32> SeedVertexIDSet;
+			auto AccumulateSeed = [&SeedVertices, &SeedVertexIDSet](uint32 VertexID, const FVector3d& Position)
+			{
+				bool bAlreadySeen = false;
+				SeedVertexIDSet.Add((int32)VertexID, &bAlreadySeen);
+				if (!bAlreadySeen)
+				{
+					SeedVertices.Emplace((int32)VertexID, Position);
+				}
+			};
+
+			if (Selection.TopologyType == EGeometryTopologyType::Polygroup)
+			{
+				UE::Geometry::EnumeratePolygroupSelectionVertices(Selection, SourceMesh, GetGroupTopology(), FTransform::Identity, AccumulateSeed);
+			}
+			else
+			{
+				UE::Geometry::EnumerateTriangleSelectionVertices(Selection, SourceMesh, nullptr, AccumulateSeed);
+			}
+
+			if (SeedVertices.Num() == 0)
+			{
+				return;
+			}
+
+			FAxisAlignedBox3d UnionBox;
+			for (const TPair<int32, FVector3d>& Seed : SeedVertices)
+			{
+				UnionBox.Contain(Seed.Value);
+			}
+			FSparseDynamicPointOctree3 SeedOctree;
+
+			const double SeedExtent = FMath::Max(UnionBox.MaxDim(), 1.0);
+			SeedOctree.ConfigureFromPointCountEstimate(SeedExtent, SeedVertices.Num());
+			for (int32 SeedIdx = 0; SeedIdx < SeedVertices.Num(); ++SeedIdx)
+			{
+				SeedOctree.InsertPoint(SeedIdx, SeedVertices[SeedIdx].Value);
+			}
+
+			const double DistanceThreshold = FMath::Max(SourceMesh.GetBounds().DiagonalLength() * 2.0, 1.0);
+			CachedVolumeDistanceToSelection.Init(TNumericLimits<double>::Max(), SourceMesh.MaxVertexID());
+
+			ParallelFor(SourceMesh.MaxVertexID(), [&](int32 VertexID)
+			{
+				if (!SourceMesh.IsVertex(VertexID))
+				{
+					return;
+				}
+				if (SeedVertexIDSet.Contains(VertexID))
+				{
+					return;
+				}
+
+				const FVector3d VertexPos = SourceMesh.GetVertex(VertexID);
+				const int32 NearestSeedIdx = SeedOctree.FindClosestPoint(
+					VertexPos, DistanceThreshold,
+					[](int32) { return true; },
+					[&SeedVertices, &VertexPos](int32 SeedIdx) -> double
+					{
+						return FVector3d::DistSquared(VertexPos, SeedVertices[SeedIdx].Value);
+					});
+
+				if (NearestSeedIdx != INDEX_NONE)
+				{
+					CachedVolumeDistanceToSelection[VertexID] = FVector3d::Distance(VertexPos, SeedVertices[NearestSeedIdx].Value);
+				}
+			});
+		}
+
+		const double Radius = InSoftSelectionConfig.Radius;
+		if (Radius <= 0.0)
+		{
+			return;
+		}
+
+		const FGroupTopology* const PolygroupTopology =
+			(Selection.TopologyType == EGeometryTopologyType::Polygroup) ? GetGroupTopology() : nullptr;
+
+		for (const int32 VertexID : SourceMesh.VertexIndicesItr())
+		{
+			const double Distance = CachedVolumeDistanceToSelection[VertexID];
+			if (Distance > Radius)
+			{
+				continue;
+			}
+
+			FGeoSelectionID SelectionID;
+			bool bAddPoint = false;
+			if (Selection.TopologyType == EGeometryTopologyType::Triangle)
+			{
+				SelectionID = FGeoSelectionID((uint32)VertexID);
+				bAddPoint = true;
+			}
+			else if (PolygroupTopology != nullptr)
+			{
+				const int32 CornerID = PolygroupTopology->GetCornerIDFromVertexID(VertexID);
+				if (CornerID != IndexConstants::InvalidID)
+				{
+					bAddPoint = true;
+					SelectionID = FGeoSelectionID((uint32)VertexID, CornerID);
+				}
+			}
+
+			if (bAddPoint)
+			{
+				const double NormalizedDistance = Radius > UE_SMALL_NUMBER ? Distance / Radius : 0.0;
+				const double Weight = FMath::CubicInterp(1.0, 0.0, 0.0, 0.0, NormalizedDistance);
+				Selection.SoftSelectedVertices.Add(SelectionID.Encoded(), Weight);
+			}
+		}
+	});
 }
 
 bool FBaseDynamicMeshSelector::ConvertSelection(
