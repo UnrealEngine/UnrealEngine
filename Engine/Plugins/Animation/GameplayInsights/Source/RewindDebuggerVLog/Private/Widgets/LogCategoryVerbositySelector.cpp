@@ -4,31 +4,42 @@
 
 #include "Common/ProviderLock.h"
 #include "Components/VerticalBox.h"
+#include "DebugDrawCVarNames.h"
+#include "Editor.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "HAL/IConsoleManager.h"
 #include "IRewindDebugger.h"
+#include "ISettingsModule.h"
 #include "IVisualLoggerProvider.h"
+#include "Modules/ModuleManager.h"
 #include "RemoteSessionsManager.h"
 #include "RewindDebuggerEngineEditorBridge.h"
 #include "RewindDebuggerVLogRuntimeTypes.h"
 #include "RewindDebuggerVLogSettings.h"
 #include "SessionInfo.h"
-#include "Fonts/FontMeasure.h"
-#include "Framework/Application/SlateApplication.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Textures/SlateIcon.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "Types/SlateEnums.h"
+#include "VisualLogger/VisualLogger.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/SListView.h"
+#include "LevelEditorViewport.h"
 
 #define LOCTEXT_NAMESPACE "RewindDebuggerVLog"
 
@@ -49,6 +60,25 @@ namespace ColumnIds
 	static const FName Display("Display");
 }
 
+namespace LogCategoryFilterSettings
+{
+	// Apply a setting change synchronously: mutate the property, persist to the per-user .ini, and push
+	// the new value into its backing CVar via ApplyCVars (when the settings type has one).
+	// Templated on the owning settings class so the same helper drives both the RewindDebuggerVLog-owned
+	// toggles (e.g. bSelectedObjectsOnly, no CVar mirror) and the DebugDraw-owned toggles which mirror
+	// to UE.DebugDraw.* CVars and need ApplyCVars to push the new value.
+	template <typename TSettings, typename TValue>
+	void WriteSetting(TValue TSettings::* Member, TValue NewValue)
+	{
+		TNotNull<TSettings*> Settings = TSettings::Get();
+		Settings->*Member = NewValue;
+		Settings->SaveConfig();
+		if constexpr (requires { Settings->ApplyCVars(); })
+		{
+			Settings->ApplyCVars();
+		}
+	}
+}
 
 FVLogExtensionSessionData* GetVLogExtensionData()
 {
@@ -393,6 +423,58 @@ void SLogCategoryFilter::BuildSwitcher()
 				SNew(STextBlock)
 				.Text(LOCTEXT("FilteringEnabled", "Use recording filters"))
 			]
+
+#if UE_DEBUG_RENDERING_ENABLED
+			// bSelectedObjectsOnly drives FRewindDebuggerVLog::AddLogEntries (the trace-replay/immediate-render path), so the toggle gates on UE_DEBUG_RENDERING_ENABLED, not UE_DEBUG_RECORDING_ENABLED.
+			// In a render-only build the recording UI above (verbosity filter rows) is hidden but this checkbox stays available.
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Right)
+			.Padding(FMargin(12.f, 0.f, 2.f, 0.f))
+			[
+				SNew(SCheckBox)
+				.ToolTipText(LOCTEXT("SelectedObjectsOnlyTooltip", "When on (default), only VLog entries whose owner is selected in the RewindDebugger track tree are rendered.\n"
+					"Disable to render every VLog entry regardless of selection.\n"
+					"Persists across editor sessions."))
+				.IsChecked_Lambda([]()
+					{
+						return URewindDebuggerVLogSettings::Get()->bSelectedObjectsOnly ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+				.OnCheckStateChanged_Lambda([](ECheckBoxState InCheckBoxState)
+					{
+						LogCategoryFilterSettings::WriteSetting(&URewindDebuggerVLogSettings::bSelectedObjectsOnly, InCheckBoxState == ECheckBoxState::Checked);
+					})
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("SelectedObjectsOnly", "Selected Objects Only"))
+			]
+#endif // UE_DEBUG_RENDERING_ENABLED
+
+			// Scalability submenu: opens a popup of toggles backed by URewindDebuggerVLogSettings
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(12.f, 0.f, 4.f, 0.f))
+			[
+				SNew(SComboButton)
+				.HasDownArrow(false)
+				.ContentPadding(FMargin(2.f))
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ToolTipText(LOCTEXT("ScalabilityMenuTooltip", "Visual log debug-shape scalability options."))
+				.OnGetMenuContent(this, &SLogCategoryFilter::BuildScalabilityMenu)
+				.ButtonContent()
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Scalability").GetIcon())
+				]
+			]
 		]
 		+ SVerticalBox::Slot()
 		.AutoHeight()
@@ -592,34 +674,34 @@ public:
 		{
 			auto GetDisplayVerbosity = [CategoryName]()
 				{
-					URewindDebuggerVLogSettings& Settings = URewindDebuggerVLogSettings::Get();
-					return Settings.DisplayCategories.Contains(CategoryName)
-						? Settings.GetCategoryVerbosity(CategoryName)
+					TNotNull<URewindDebuggerVLogSettings*> Settings = URewindDebuggerVLogSettings::Get();
+					return Settings->DisplayCategories.Contains(CategoryName)
+						? Settings->GetCategoryVerbosity(CategoryName)
 						: ELogVerbosity::NoLogging;
 				};
 
 			auto SetDisplayVerbosity = [CategoryName](ELogVerbosity::Type InVerbosity)
 				{
-					URewindDebuggerVLogSettings& Settings = URewindDebuggerVLogSettings::Get();
+					TNotNull<URewindDebuggerVLogSettings*> Settings = URewindDebuggerVLogSettings::Get();
 					if (InVerbosity == ELogVerbosity::NoLogging)
 					{
-						Settings.DisplayCategories.Remove(CategoryName);
-						Settings.Modify();
-						Settings.SaveConfig();
+						Settings->DisplayCategories.Remove(CategoryName);
+						Settings->Modify();
+						Settings->SaveConfig();
 					}
 					else
 					{
-						if (!Settings.DisplayCategories.Contains(CategoryName))
+						if (!Settings->DisplayCategories.Contains(CategoryName))
 						{
-							Settings.ToggleCategory(CategoryName);
+							Settings->ToggleCategory(CategoryName);
 						}
-						Settings.SetCategoryVerbosity(CategoryName, InVerbosity);
+						Settings->SetCategoryVerbosity(CategoryName, InVerbosity);
 					}
 				};
 
 			auto CategoryDisplayEnabled = [CategoryName]()
 				{
-					return URewindDebuggerVLogSettings::Get().DisplayCategories.Contains(CategoryName);
+					return URewindDebuggerVLogSettings::Get()->DisplayCategories.Contains(CategoryName);
 				};
 
 			auto IsDisplayCheckboxEnabled = []() { return true; };
@@ -678,8 +760,8 @@ void SLogCategoryFilter::RefreshCategoryList()
 	// appear in the list even when the analysis session has not yet observed them this run
 	// - e.g. before recording starts, or for categories that only fire at specific in-game events.
 	// The analysis session pass below will then add any additional categories discovered in the trace, deduplicated by InsertFunc.
-	const URewindDebuggerVLogSettings& Settings = URewindDebuggerVLogSettings::Get();
-	for (const TPair<FName, uint8>& Pair : Settings.DisplayCategoryVerbosities)
+	const TNotNull<URewindDebuggerVLogSettings*> Settings = URewindDebuggerVLogSettings::Get();
+	for (const TPair<FName, uint8>& Pair : Settings->DisplayCategoryVerbosities)
 	{
 		InsertFunc(Pair.Key);
 	}
@@ -967,6 +1049,144 @@ bool SLogCategoryFilter::CanChangeCategoryVerbosity(const FName InCategoryName) 
 	}
 
 	return false;
+}
+
+TSharedRef<SWidget> SLogCategoryFilter::BuildScalabilityMenu()
+{
+	// Build a checkbox row that reads / writes a UE.DebugDraw.* int CVar (0/1) directly.
+	// CVars are the runtime contract for the DebugDraw module; the menu is a thin live editor over them - no UDeveloperSettings layer in this CL.
+	auto BuildCVarToggleRow = [](const TCHAR* CVarName, FText Label, FText Tooltip)
+	{
+		return SNew(SBox)
+		.Padding(FMargin(8.f, 4.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SCheckBox)
+				.ToolTipText(Tooltip)
+				.IsChecked_Lambda([CVarName]()
+					{
+						const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName);
+						return (CVar && CVar->GetInt() != 0) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+				.OnCheckStateChanged_Lambda([CVarName](ECheckBoxState State)
+					{
+						if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName))
+						{
+							CVar->SetWithCurrentPriority(State == ECheckBoxState::Checked ? 1 : 0);
+						}
+					})
+			]
+			+ SHorizontalBox::Slot()
+			.Padding(FMargin(8.f, 0.f, 0.f, 0.f))
+			.FillWidth(1.f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(Label)
+				.ToolTipText(Tooltip)
+			]
+		];
+	};
+
+	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/false, /*InCommandList=*/nullptr);
+	MenuBuilder.BeginSection(TEXT("Scalability"), LOCTEXT("ScalabilityMenuSection", "Visual log debug shape"));
+	{
+		MenuBuilder.AddWidget(
+			BuildCVarToggleRow(UE::DebugDraw::CVarNames::TransparencyEnabled,
+				LOCTEXT("TransparencyEnabled", "Transparency Enabled"),
+				LOCTEXT("TransparencyEnabledTooltip", "When on (default), VLog shapes honor their submitted alpha and use the translucent render passes.\n"
+					"Disable to clamp every submitted alpha to 255 - skips the translucent sort + draw at the cost of fully-opaque shapes.\n"
+					"Mirrors UE.DebugDraw.TransparencyEnabled CVar.")),
+			FText::GetEmpty(), /*bInNoIndent=*/true);
+
+		MenuBuilder.AddWidget(
+			BuildCVarToggleRow(UE::DebugDraw::CVarNames::WorldDepthEnabled,
+				LOCTEXT("WorldDepth", "World Depth Enabled"),
+				LOCTEXT("WorldDepthTooltip", "Honor world depth for occluded shapes.\n"
+				"Disable to skip the scene-depth-copy pass and render every shape on top.\n"
+				"Mirrors UE.DebugDraw.WorldDepthEnabled.")),
+			FText::GetEmpty(), /*bInNoIndent=*/true);
+
+		MenuBuilder.AddWidget(
+			BuildCVarToggleRow(UE::DebugDraw::CVarNames::SolidOutline,
+				LOCTEXT("SolidOutline", "Solid Outline"),
+				LOCTEXT("SolidOutlineTooltip", "Draw the wireframe outline on top of Solid* shapes.\n"
+					"Disable to save line entries in solid-heavy scenes.\n"
+					"Mirrors UE.DebugDraw.SolidOutline.")),
+			FText::GetEmpty(), /*bInNoIndent=*/true);
+
+		// Segment multiplier slider: linear multiplier on the segment count of every curved shape (sphere, cylinder, capsule, cone, circle, and Solid* variants).
+		// Apply happens on every drag tick via OnValueChanged so the user gets immediate visual feedback while scrubbing.
+		// Slider range mirrors the soft bounds the runtime uses (see DebugDrawModule.cpp::ScaleSegments); the CVar itself accepts any float, so console users can go outside the slider's range.
+		constexpr float SegmentMultiplierSliderMin = 0.25f;
+		constexpr float SegmentMultiplierSliderMax = 2.0f;
+		constexpr float SegmentMultiplierSliderDelta = 0.05f;
+		constexpr float SegmentMultiplierRowMinWidth = 220.f;
+		constexpr float SegmentMultiplierRowVPadding = 4.f;
+		constexpr float SegmentMultiplierRowHPadding = 8.f;
+		MenuBuilder.AddWidget(
+			SNew(SBox)
+			.Padding(FMargin(SegmentMultiplierRowHPadding, SegmentMultiplierRowVPadding))
+			.MinDesiredWidth(SegmentMultiplierRowMinWidth)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(0.f, 0.f, SegmentMultiplierRowHPadding, 0.f))
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("SegmentMultiplier", "Segment Multiplier"))
+					.ToolTipText(LOCTEXT("SegmentMultiplierTooltip", "Multiplier applied to the segment count of every curved debug shape.\n"
+						"Mirrors UE.DebugDraw.SegmentMultiplier."))
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SSpinBox<float>)
+					.MinValue(SegmentMultiplierSliderMin)
+					.MaxValue(SegmentMultiplierSliderMax)
+					.MinSliderValue(SegmentMultiplierSliderMin)
+					.MaxSliderValue(SegmentMultiplierSliderMax)
+					.Delta(SegmentMultiplierSliderDelta)
+					.ToolTipText(LOCTEXT("SegmentMultiplierTooltip", "Multiplier applied to the segment count of every curved debug shape.\n"
+						"Mirrors UE.DebugDraw.SegmentMultiplier."))
+					.Value_Lambda([]()
+						{
+							const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(UE::DebugDraw::CVarNames::SegmentMultiplier);
+							return CVar ? CVar->GetFloat() : 1.0f;
+						})
+					.OnValueChanged_Lambda([](float NewValue)
+						{
+							if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(UE::DebugDraw::CVarNames::SegmentMultiplier))
+							{
+								CVar->SetWithCurrentPriority(NewValue);
+							}
+						})
+				]
+			],
+			FText::GetEmpty(), /*bInNoIndent=*/true);
+	}
+	MenuBuilder.EndSection();
+
+	MenuBuilder.AddMenuSeparator();
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("OpenSettings", "Open settings..."),
+		LOCTEXT("OpenSettingsTooltip", "Open the Rewind Debugger Visual Log settings panel for the full settings surface."),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateLambda([]()
+			{
+				const URewindDebuggerVLogSettings* Settings = GetDefault<URewindDebuggerVLogSettings>();
+				ISettingsModule& SettingsModule = FModuleManager::LoadModuleChecked<ISettingsModule>("Settings");
+				SettingsModule.ShowViewer(Settings->GetContainerName(), Settings->GetCategoryName(), Settings->GetSectionName());
+			})));
+
+	return MenuBuilder.MakeWidget();
 }
 
 } // UE::RewindDebugger

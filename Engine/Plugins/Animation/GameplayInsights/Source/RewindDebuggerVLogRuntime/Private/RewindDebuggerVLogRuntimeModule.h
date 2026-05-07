@@ -9,15 +9,26 @@
 #include "RewindDebuggerVLogRuntime.h"
 #endif // UE_DEBUG_RECORDING_ENABLED
 
+#if UE_DEBUG_RENDERING_ENABLED
+#include "VLogImmediateRenderSink.h"
+#endif // UE_DEBUG_RENDERING_ENABLED
+
 class FRewindDebuggerVLogRuntimeModule : public IModuleInterface
 {
-#if UE_DEBUG_RECORDING_ENABLED
 public:
 	//~ IModuleInterface interface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
 private:
+#if UE_DEBUG_RECORDING_ENABLED
 	UE::RewindDebugger::FRewindDebuggerVLogRuntime VLogExtension;
 #endif // UE_DEBUG_RECORDING_ENABLED
+
+#if UE_DEBUG_RENDERING_ENABLED
+	/**
+	 * Owns the IVisualLoggerImmediateRenderSink registered with FVisualLogger so the immediate-render mode renders shapes via UE::DebugDraw in any target where this runtime module loads - including standalone game builds.
+	 */
+	UE::RewindDebugger::VLog::FVLogImmediateRenderSink ImmediateRenderSink;
+#endif // UE_DEBUG_RENDERING_ENABLED
 };

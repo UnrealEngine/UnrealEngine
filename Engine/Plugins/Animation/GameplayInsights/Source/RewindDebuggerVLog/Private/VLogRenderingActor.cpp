@@ -36,7 +36,7 @@ void AVLogRenderingActor::IterateDebugShapes(TFunction<void(const AVisualLoggerR
 
 bool AVLogRenderingActor::MatchCategoryFilters(const FName& CategoryName, ELogVerbosity::Type Verbosity) const
 {
-	URewindDebuggerVLogSettings& Settings = URewindDebuggerVLogSettings::Get();
-	return Settings.DisplayCategories.Contains(CategoryName) && Verbosity <= Settings.GetCategoryVerbosity(CategoryName);
+	TNotNull<URewindDebuggerVLogSettings*> Settings = URewindDebuggerVLogSettings::Get();
+	return Settings->DisplayCategories.Contains(CategoryName) && Verbosity <= Settings->GetCategoryVerbosity(CategoryName);
 }
 

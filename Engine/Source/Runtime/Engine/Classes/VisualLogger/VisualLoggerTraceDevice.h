@@ -10,11 +10,8 @@
 
 #if UE_DEBUG_RECORDING_ENABLED
 #include "VisualLogger/VisualLoggerTypes.h"
-#include "Delegates/DelegateCombinations.h"
 
 #define UE_API ENGINE_API
-
-DECLARE_DELEGATE_TwoParams(FImmediateRenderDelegate, const UObject*, const FVisualLogEntry&);
 
 class FVisualLoggerTraceDevice : public FVisualLogDevice
 {
@@ -29,8 +26,6 @@ public:
 	UE_API virtual void SetFileName(const FString& InFileName) override;
 	UE_API virtual void Serialize(const UObject* InLogOwner, const FName& InOwnerName, const FName& InOwnerDisplayName, const FName& InOwnerClassName, const FVisualLogEntry& InLogEntry) override;
 	UE_API virtual bool HasFlags(int32 InFlags) const override;
-
-	FImmediateRenderDelegate ImmediateRenderDelegate;
 };
 
 #undef UE_API

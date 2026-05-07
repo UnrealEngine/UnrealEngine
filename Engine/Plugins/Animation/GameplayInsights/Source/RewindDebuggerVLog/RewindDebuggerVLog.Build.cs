@@ -11,6 +11,7 @@ namespace UnrealBuildTool.Rules
 			{
 				"Core",
 				"CoreUObject",
+				"DebugDraw",
 				"DeveloperSettings",
 				"Engine",
 				"GameplayInsights",
@@ -19,6 +20,7 @@ namespace UnrealBuildTool.Rules
 				"RewindDebuggerInterface",
 				"RewindDebuggerRuntime",
 				"RewindDebuggerVLogRuntime",
+				"Settings",
 				"Slate",
 				"SlateCore",
 				"ToolMenus",

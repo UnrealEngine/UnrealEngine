@@ -29,10 +29,9 @@ public:
 	void RefreshCategoryList();
 
 private:
+	[[nodiscard]] TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FLogCategoryVerbosity> InItem, const TSharedRef<STableViewBase>& InTable);
 
-	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FLogCategoryVerbosity> InItem, const TSharedRef<STableViewBase>& InTable);
-
-	TSharedRef<SWidget> BuildContent();
+	[[nodiscard]] TSharedRef<SWidget> BuildContent();
 	void BuildHeaderRow();
 	void BuildSwitcher();
 	void OnSearchTextChanged(const FText& InText);
@@ -41,6 +40,13 @@ private:
 
 	void SetUseVerbosityLevelFiltering(bool bEnable);
 	void SetRecordingColumnVisibility(bool bVisible);
+
+	/**
+	 * Build the scalability submenu populated from URewindDebuggerVLogSettings (Performance
+	 * category) - per-project per-user toggles that mirror the UE.DebugDraw.*
+	 * CVars. Returned widget is owned by the SComboButton that triggered it.
+	 */
+	[[nodiscard]] TSharedRef<SWidget> BuildScalabilityMenu();
 
 	void SyncVerbosityLevels();
 	bool CanChangeCategoryVerbosity(FName InCategoryName) const;

@@ -538,24 +538,47 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 			}
 			DebugShapes.Meshes.Add(TestMesh);
 
+			// Top + bottom cap fills.
+			// Flatten the polygon points to the target Z before triangulation so GetPolygonMesh's VertexOffset does not stack onto input Z.
+			const int32 NumUnique = FMath::Max(0, AreaMeshPoints.Num() - 1);
+			if (NumUnique >= 3)
 			{
-				FDebugRenderSceneProxy::FMesh PolygonMesh;
-				FVisualLogShapeElement PolygonToDraw(EVisualLoggerShapeElement::Polygon);
-				PolygonToDraw.SetColor(ElementToDraw->GetFColor());
-				PolygonToDraw.Points.Reserve(AreaMeshPoints.Num());
-				PolygonToDraw.Points = AreaMeshPoints;
-				GetPolygonMesh(&PolygonToDraw, PolygonMesh, FVector3f(0., 0., HeaderData.MaxZ));
-				DebugShapes.Meshes.Add(PolygonMesh);
+				auto EmitCapMesh = [&](float CapZ)
+				{
+					FDebugRenderSceneProxy::FMesh CapMesh;
+					FVisualLogShapeElement CapElement(EVisualLoggerShapeElement::Polygon);
+					CapElement.SetColor(ElementToDraw->GetFColor());
+					CapElement.Points.Reserve(NumUnique);
+					for (int32 Idx = 0; Idx < NumUnique; ++Idx)
+					{
+						CapElement.Points.Add(FVector(AreaMeshPoints[Idx].X, AreaMeshPoints[Idx].Y, CapZ));
+					}
+					GetPolygonMesh(&CapElement, CapMesh);
+					if (CapMesh.Indices.Num() > 0)
+					{
+						DebugShapes.Meshes.Add(CapMesh);
+					}
+				};
+				EmitCapMesh(HeaderData.MaxZ);
+				EmitCapMesh(HeaderData.MinZ);
 			}
 
+			// Top and bottom edge outlines.
+			// Build positions by replacing Z, not adding to it.
 			for (int32 VIdx = 0; VIdx < AreaMeshPoints.Num(); VIdx++)
 			{
+				const FVector& Pa = AreaMeshPoints[VIdx];
+				const FVector& Pb = AreaMeshPoints[(VIdx + 1) % AreaMeshPoints.Num()];
 				DebugShapes.Lines.Add(FDebugRenderSceneProxy::FDebugLine(
-					AreaMeshPoints[VIdx] + FVector(0., 0., HeaderData.MaxZ),
-					AreaMeshPoints[(VIdx + 1) % AreaMeshPoints.Num()] + FVector(0., 0., HeaderData.MaxZ),
+					FVector(Pa.X, Pa.Y, HeaderData.MaxZ),
+					FVector(Pb.X, Pb.Y, HeaderData.MaxZ),
 					ElementToDraw->GetFColor(),
-					2)
-					);
+					2));
+				DebugShapes.Lines.Add(FDebugRenderSceneProxy::FDebugLine(
+					FVector(Pa.X, Pa.Y, HeaderData.MinZ),
+					FVector(Pb.X, Pb.Y, HeaderData.MinZ),
+					ElementToDraw->GetFColor(),
+					2));
 			}
 
 		}

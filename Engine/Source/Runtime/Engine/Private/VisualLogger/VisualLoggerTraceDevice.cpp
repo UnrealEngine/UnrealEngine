@@ -48,7 +48,7 @@ namespace UE::VisualLogger::Private
 	// When false, every entry goes through the Header + N Chunk path regardless of size, so a single
 	// profiling session can compare both paths by toggling this CVar.
 	static TAutoConsoleVariable<bool> CVarUseSmallEntryFastPath(
-		TEXT("VisualLogger.Record.UseSmallEntryFastPath"),
+		TEXT("vislog.Record.UseSmallEntryFastPath"),
 		true,
 		TEXT("Toggle the single-event VisualLogEntrySmall emission for payloads <= 60 KB. Set to false to force the legacy Header + Chunk path for A/B profiling."),
 		ECVF_Default);
@@ -169,8 +169,6 @@ void FVisualLoggerTraceDevice::Serialize(const UObject* InLogOwner, const FName&
 		}
 	}
 #endif
-
-	ImmediateRenderDelegate.ExecuteIfBound(InLogOwner, InLogEntry);
 }
 
 bool FVisualLoggerTraceDevice::HasFlags(int32 InFlags) const

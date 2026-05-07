@@ -2,25 +2,24 @@
 
 #include "RewindDebuggerVLog.h"
 
+#include "Application/ThrottleManager.h"
 #include "Common/ProviderLock.h"
-#include "FindInBlueprintManager.h"
-#include "IRewindDebugger.h"
-#include "IVisualLoggerProvider.h"
-#include "LogVisualizerSettings.h"
-#include "ObjectTrace.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "RewindDebuggerVLogSettings.h"
-#include "SceneView.h"
-#include "ToolMenus.h"
-#include "VisualLogEntryRenderer.h"
-#include "VLogRenderingActor.h"
 #include "Debug/DebugDrawService.h"
+#include "DebugDrawCVarNames.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
+#include "FindInBlueprintManager.h"
 #include "HAL/IConsoleManager.h"
+#include "IRewindDebugger.h"
+#include "IVisualLoggerProvider.h"
+#include "ObjectTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "RewindDebuggerVLogSettings.h"
+#include "ToolMenus.h"
 #include "TraceServices/Model/Frames.h"
-#include "VisualLogger/VisualLoggerTraceDevice.h"
+#include "VisualLogEntryRenderer.h"
+#include "VLogRenderingActor.h"
 #include "Widgets/LogCategoryVerbositySelector.h"
 
 #define LOCTEXT_NAMESPACE "RewindDebuggerVLog"
@@ -30,13 +29,42 @@ namespace UE::RewindDebugger::VLog
 const FName MenuSectionName("Visual Logger");
 const FName CategoriesMenuName("RewindDebugger.CategoriesMenu");
 
-TAutoConsoleVariable<int32> CVarRewindDebuggerVLogUseActor(TEXT("a.RewindDebugger.VisualLogs.UseActor"), 0, TEXT("Use actor based debug renderer for visual logs"));
+TAutoConsoleVariable<int32> CVarRewindDebuggerVLogRenderUseActor(TEXT("RewindDebugger.DebugRender.UseVLogActor")
+	, 0
+	, TEXT("Use actor based debug renderer for visual logs (legacy)"));
 
-// When 1, live ImmediateRender bypasses the DebuggedObjectIds filter and renders every VLog entry regardless of whether its owner is selected in the RewindDebugger track tree.
-// Intended to be driven from a future UI toggle; exposed as a CVar for now.
-TAutoConsoleVariable<bool> CVarRewindDebuggerVLogRenderAllObjects(TEXT("a.RewindDebugger.VisualLogs.RenderAllObjects")
-	, false
-	, TEXT("When true, live immediate-render draws shapes for every VLog entry without filtering by the selected tracks."));
+/**
+ * RAII Slate-throttle bracket scoped to a widget's lifetime.
+ * Wrap any menu content whose interactive controls drive runtime state outside the menu
+ * (here, the level viewport's debug-draw output) so the editor keeps redrawing while the user adjusts those controls.
+ * Construct disables the throttle; destructor restores it.
+ *
+ * Lifetime caveat: Slate widget destruction is tied to the deferred-cleanup pipeline, not the menu close event itself.
+ * The throttle is therefore disabled from "menu open" until "Slate frees the widget"
+ * - viewport keeps redrawing for a brief tail after the menu closes, then settles back to throttled.
+ * Reentrant DisableThrottle calls are safely refcounted by FSlateThrottleManager, so overlapping menu lifetimes do not strand the throttle in the wrong state.
+ */
+class SMenuThrottleGuard : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SMenuThrottleGuard) {}
+		SLATE_DEFAULT_SLOT(FArguments, Content)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs)
+	{
+		FSlateThrottleManager::Get().DisableThrottle(true);
+		ChildSlot
+		[
+			InArgs._Content.Widget
+		];
+	}
+
+	virtual ~SMenuThrottleGuard() override
+	{
+		FSlateThrottleManager::Get().DisableThrottle(false);
+	}
+};
 }
 
 void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Player)
@@ -45,20 +73,7 @@ void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Pl
 	ScreenTextY = 60;
 	if (IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
 	{
-		if (RewindDebugger->IsPIESimulating())
-		{
-			// make sure this is the primary view, when we are playing in PIE, so we don't clear ImmediateRenderQueue when this has been called on some other editor view.
-			if (Canvas->SceneView->ViewActor)
-			{
-				for (FVisualLogEntry& Entry : ImmediateRenderQueue)
-				{
-					RenderLogEntry(Entry, Canvas);
-				}
-
-				ImmediateRenderQueue.SetNum(0);
-			}
-		}
-		else
+		if (!RewindDebugger->IsPIESimulating())
 		{
 			ObjectsVisited.Empty();
 			if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
@@ -88,10 +103,6 @@ void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Pl
 
 FRewindDebuggerVLog::~FRewindDebuggerVLog()
 {
-	// FVisualLoggerTraceDevice is a singleton that outlives this extension, so leaving the
-	// delegate bound would let the next Serialize call invoke into freed memory on teardown.
-	FVisualLoggerTraceDevice::Get().ImmediateRenderDelegate.Unbind();
-
 	UDebugDrawService::Unregister(DelegateHandle);
 
 	if (UToolMenus* Menus = UToolMenus::Get())
@@ -123,9 +134,15 @@ void FRewindDebuggerVLog::Initialize()
 						Filter->RefreshCategoryList();
 
 						FToolMenuSection& Section = InMenu->AddSection("Visual Logger");
+
+						// Wrap the filter widget in SMenuThrottleGuard so Slate's idle throttle is disabled for the open-to-close lifetime of the menu.
+						// This lets the editor viewport redraw at full FPS while the user drags sliders / toggles checkboxes and see live debug-draw updates.
 						Section.AddEntry(FToolMenuEntry::InitWidget(
 							"VLog Category Filter",
-							Filter.ToSharedRef(),
+							SNew(UE::RewindDebugger::VLog::SMenuThrottleGuard)
+							[
+								Filter.ToSharedRef()
+							],
 							FText::GetEmpty(),
 							true,
 							true,
@@ -135,10 +152,6 @@ void FRewindDebuggerVLog::Initialize()
 			);
 		})
 	);
-
-	FVisualLoggerTraceDevice& TraceDevice = FVisualLoggerTraceDevice::Get();
-	ensure(!TraceDevice.ImmediateRenderDelegate.IsBound());
-	TraceDevice.ImmediateRenderDelegate.BindRaw(this, &FRewindDebuggerVLog::ImmediateRender);
 
 	DelegateHandle = UDebugDrawService::Register(TEXT("VirtualTextureResidency")/*TEXT("VisLog")*/, FDebugDrawDelegate::CreateRaw(this, &FRewindDebuggerVLog::OnShowDebugInfo));
 
@@ -151,14 +164,14 @@ void FRewindDebuggerVLog::Initialize()
 
 bool MatchCategoryFilters(const FName& CategoryName, ELogVerbosity::Type Verbosity)
 {
-	const URewindDebuggerVLogSettings& Settings = URewindDebuggerVLogSettings::Get();
-	return Settings.DisplayCategories.Contains(CategoryName) && Verbosity <= Settings.GetCategoryVerbosity(CategoryName);
+	const TNotNull<URewindDebuggerVLogSettings*> Settings = URewindDebuggerVLogSettings::Get();
+	return Settings->DisplayCategories.Contains(CategoryName) && Verbosity <= Settings->GetCategoryVerbosity(CategoryName);
 }
 
 void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* Canvas)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_RenderLogEntry);
-	if (UE::RewindDebugger::VLog::CVarRewindDebuggerVLogUseActor.GetValueOnAnyThread())
+	if (UE::RewindDebugger::VLog::CVarRewindDebuggerVLogRenderUseActor.GetValueOnAnyThread())
 	{
 		// old actor based code path
 		if (AVLogRenderingActor* RenderingActor = GetRenderingActor())
@@ -173,38 +186,40 @@ void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* 
 	}
 }
 
-void FRewindDebuggerVLog::ImmediateRender(const UObject* Object, const FVisualLogEntry& Entry)
-{
-#if OBJECT_TRACE_ENABLED
-	if (UE::RewindDebugger::VLog::CVarRewindDebuggerVLogRenderAllObjects.GetValueOnAnyThread())
-	{
-		ImmediateRenderQueue.Add(Entry);
-		return;
-	}
-
-	const uint64 ObjectId = FObjectTrace::GetObjectId(Object);
-	if (DebuggedObjectIds.Contains(ObjectId))
-	{
-		ImmediateRenderQueue.Add(Entry);
-	}
-#endif
-}
-
 bool FRewindDebuggerVLog::IsCategoryActive(const FName& Category)
 {
-	URewindDebuggerVLogSettings& Settings = URewindDebuggerVLogSettings::Get();
-	return Settings.DisplayCategories.Contains(Category);
+	return URewindDebuggerVLogSettings::Get()->DisplayCategories.Contains(Category);
 }
 
 void FRewindDebuggerVLog::ToggleCategory(const FName& Category)
 {
-	URewindDebuggerVLogSettings::Get().ToggleCategory(Category);
+	URewindDebuggerVLogSettings::Get()->ToggleCategory(Category);
 
 }
 
 void FRewindDebuggerVLog::AddLogEntries(const TArray<TSharedPtr<FDebugObjectInfo>>& Components, float StartTime, float EndTime, const IVisualLoggerProvider* VisualLoggerProvider, UCanvas* Canvas)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_AddLogEntries);
+
+	// Render all entries when the selection filter is off.
+	if (!URewindDebuggerVLogSettings::Get()->bSelectedObjectsOnly)
+	{
+		VisualLoggerProvider->ReadVisualLogEntryTimelines([this, StartTime, EndTime, Canvas](const IVisualLoggerProvider::VisualLogEntryTimeline& TimelineData)
+			{
+				TimelineData.EnumerateEvents(StartTime, EndTime, [this, StartTime, EndTime, Canvas](const double InStartTime, double InEndTime, uint32 InDepth, const FVisualLogEntry& LogEntry)
+					{
+						if (InStartTime >= StartTime && InStartTime <= EndTime)
+						{
+							RenderLogEntry(LogEntry, Canvas);
+						}
+						return TraceServices::EEventEnumerate::Continue;
+					});
+				return TraceServices::EEventEnumerate::Continue;
+			});
+		return;
+	}
+
+	// Render only entries associated to the object in the active track hierarchy
 	for (const TSharedPtr<FDebugObjectInfo>& ComponentInfo : Components)
 	{
 		const uint64 ObjectId = ComponentInfo->GetUObjectId();
@@ -249,8 +264,6 @@ void FRewindDebuggerVLog::Update(float DeltaTime, IRewindDebugger* RewindDebugge
 
 void FRewindDebuggerVLog::CollectDebuggedObjectIds(const TArray<TSharedPtr<FDebugObjectInfo>>& Objects)
 {
-	// Matches the traversal in AddLogEntries so the live ImmediateRender filter covers the same tree
-	// the replay path renders, including child components.
 	for (const TSharedPtr<FDebugObjectInfo>& Object : Objects)
 	{
 		if (Object->Id.IsSet())

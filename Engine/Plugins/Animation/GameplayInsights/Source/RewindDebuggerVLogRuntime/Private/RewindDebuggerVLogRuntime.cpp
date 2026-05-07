@@ -2,20 +2,60 @@
 
 #include "RewindDebuggerVLogRuntime.h"
 
+#if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
+
 #if UE_DEBUG_RECORDING_ENABLED
 #include "Engine/Engine.h"
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/App.h"
 #include "Misc/StringOutputDevice.h"
-#include "RemoteSessionsManager.h"
 #include "RewindDebuggerVLogRuntimeTypes.h"
 #include "SessionInfo.h"
-#include "VisualLogger/VisualLogger.h"
 #include "VisualLogger/VisualLoggerSettings.h"
+#endif // UE_DEBUG_RECORDING_ENABLED
+
+//#include "RemoteSessionsManager.h"
+
+#include "VisualLogger/VisualLogger.h"
 
 namespace UE::RewindDebugger
 {
+
+void FRewindDebuggerVLogRuntime::RecordingStarted()
+{
+#if UE_DEBUG_RECORDING_ENABLED
+	FVisualLogger& Logger = FVisualLogger::Get();
+	bWasRecording = Logger.IsRecording();
+	Logger.SetIsRecordingToTrace(true);
+#endif // UE_DEBUG_RECORDING_ENABLED
+
+#if UE_DEBUG_RENDERING_ENABLED
+	bWasImmediateRenderEnabled = FVisualLogger::IsImmediateRenderEnabled();
+	FVisualLogger::SetImmediateRenderEnabled(true);
+#endif // UE_DEBUG_RENDERING_ENABLED
+}
+
+void FRewindDebuggerVLogRuntime::RecordingStopped()
+{
+#if UE_DEBUG_RECORDING_ENABLED
+	FVisualLogger& Logger = FVisualLogger::Get();
+	Logger.SetIsRecordingToTrace(false);
+	if (!bWasRecording)
+	{
+		Logger.SetIsRecording(false);
+	}
+#endif // UE_DEBUG_RECORDING_ENABLED
+
+#if UE_DEBUG_RENDERING_ENABLED
+	if (!bWasImmediateRenderEnabled)
+	{
+		FVisualLogger::SetImmediateRenderEnabled(false);
+	}
+#endif // UE_DEBUG_RENDERING_ENABLED
+}
+
+#if UE_DEBUG_RECORDING_ENABLED
 
 using namespace TraceBasedDebuggers;
 
@@ -29,23 +69,6 @@ FVLogExtensionSessionData* GetSessionData(const TSharedPtr<FRemoteSessionsManage
 		}
 	}
 	return nullptr;
-}
-
-void FRewindDebuggerVLogRuntime::RecordingStarted()
-{
-	// start recording visual logger data
-	bWasRecording = FVisualLogger::Get().IsRecording();
-	FVisualLogger::Get().SetIsRecordingToTrace(true);
-}
-
-void FRewindDebuggerVLogRuntime::RecordingStopped()
-{
-	// stop recording visual logger data
-	FVisualLogger::Get().SetIsRecordingToTrace(false);
-	if (!bWasRecording)
-	{
-		FVisualLogger::Get().SetIsRecording(false);
-	}
 }
 
 void FRewindDebuggerVLogRuntime::RegisterMessageHandlers(
@@ -227,7 +250,8 @@ void FRewindDebuggerVLogRuntime::RegisterMessageTypes(
 	InMessageEndpoint.Subscribe<FLogCategoryStateChangeCommandMessage>();
 	InMessageEndpoint.Subscribe<FLogCategoryStatusQueryMessage>();
 }
+#endif // UE_DEBUG_RECORDING_ENABLED
 
 } // UE::RewindDebugger
 
-#endif // UE_DEBUG_RECORDING_ENABLED
+#endif // UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED

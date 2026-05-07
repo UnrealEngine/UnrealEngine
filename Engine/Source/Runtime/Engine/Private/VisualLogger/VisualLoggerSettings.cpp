@@ -11,25 +11,22 @@ void UVisualLoggerSettings::SetUseVerbosityFilterWhenRecording(const bool bEnabl
 	FVisualLogger::bUseVerbosityFilterWhenRecording = bUseVerbosityFilterWhenRecording;
 }
 
+void UVisualLoggerSettings::ApplySettings() const
+{
+	FVisualLogger::bUseVerbosityFilterWhenRecording = bUseVerbosityFilterWhenRecording;
+}
+
 void UVisualLoggerSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
-
-	FVisualLogger::bUseVerbosityFilterWhenRecording = bUseVerbosityFilterWhenRecording;
+	ApplySettings();
 }
 
 #if WITH_EDITOR
 void UVisualLoggerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	static const FName NAME_UseVerbosityFilterWhenRecording = GET_MEMBER_NAME_CHECKED(UVisualLoggerSettings, bUseVerbosityFilterWhenRecording);
-
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	if (PropertyChangedEvent.Property
-		&& PropertyChangedEvent.Property->GetFName() == NAME_UseVerbosityFilterWhenRecording)
-	{
-		SetUseVerbosityFilterWhenRecording(bUseVerbosityFilterWhenRecording);
-	}
+	ApplySettings();
 }
 #endif // WITH_EDITOR
 #endif // UE_DEBUG_RECORDING_ENABLED

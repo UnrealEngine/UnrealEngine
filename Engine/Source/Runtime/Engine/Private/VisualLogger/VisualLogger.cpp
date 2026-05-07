@@ -5,16 +5,19 @@
 #include "AI/NavigationSystemBase.h"
 #include "Containers/StringFwd.h"
 #include "EngineStats.h"
+#include "Features/IModularFeatures.h"
 #include "Framework/Docking/TabManager.h"
 #include "Logging/LogCategory.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UnrealEngine.h"
 #include "VisualLogger/VisualLoggerBinaryFileDevice.h"
 #include "VisualLogger/VisualLoggerCustomVersion.h"
 #include "VisualLogger/VisualLoggerDebugSnapshotInterface.h"
+#include "VisualLogger/VisualLoggerImmediateRenderSink.h"
 #include "VisualLogger/VisualLoggerSettings.h"
 #include "VisualLogger/VisualLoggerTraceDevice.h"
 
@@ -29,8 +32,152 @@
 
 DEFINE_LOG_CATEGORY(LogVisual);
 
-#if UE_DEBUG_RECORDING_ENABLED
+#if UE_DEBUG_RENDERING_ENABLED
 
+// Immediate-render machinery: callable in any build that compiles UE_DEBUG_RENDERING_ENABLED, including recording-disabled builds.
+// The static holds the runtime toggle; sinks are owned by their implementer modules and registered through IModularFeatures.
+// std::atomic with memory_order_relaxed: the toggle is a pure on/off switch; reads on the shape hot path do not need to synchronize anything else.
+// The atomic guarantees the int32 read is well-defined under concurrent writes (TSAN-clean, ARM-safe), which a plain int32 does not.
+std::atomic<int32> FVisualLogger::bImmediateRenderEnabled { 0 };
+
+void FVisualLogger::SetImmediateRenderEnabled(const bool bInImmediateRenderEnabled)
+{
+	bImmediateRenderEnabled.store(bInImmediateRenderEnabled ? 1 : 0, std::memory_order_relaxed);
+}
+
+namespace UE::VisualLogger
+{
+
+// Runtime "immediate-render" mode: shape macros forward raw shape args to every registered IVisualLoggerImmediateRenderSink in addition to (or instead of) building an FVisualLogEntry.
+// "Immediate" because shapes draw as-they-happen rather than only during playback - the recording pipeline is unaffected and remains independently controllable, so the two modes compose.
+//
+// vislog.ImmediateRender is the single source of truth for the runtime toggle:
+//   - Settable from DefaultEngine.ini's [ConsoleVariables] section, autoexec.cfg, per-platform .ini files, the in-editor console, command-line -execcmds=, or programmatically.
+//   - No UPROPERTY mirror in UVisualLoggerSettings (intentional, to avoid splitting the configuration story across the [/Script/...] and [ConsoleVariables] ini sections).
+//   - For per-user persistence in editor workflows, add `vislog.ImmediateRender=1` to the user's autoexec.cfg or DefaultEngine.ini.
+TAutoConsoleVariable<bool> CVarImmediateRender(
+	TEXT("vislog.ImmediateRender"),
+	false,
+	TEXT("Enable the FVisualLogger immediate-render runtime mode.\n")
+	TEXT("When true, shape macros forward to every registered IVisualLoggerImmediateRenderSink in addition to (or instead of) the recording pipeline.\n")
+	TEXT("Independent of the recording state - the two compose."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Var)
+		{
+			FVisualLogger::SetImmediateRenderEnabled(Var->GetBool());
+		}),
+	ECVF_Default);
+
+} // UE::VisualLogger
+
+namespace UE::VisualLogger::Private
+{
+
+/**
+ * Cached snapshot of the registered IVisualLoggerImmediateRenderSink modular features.
+ *
+ * IModularFeatures' lookup helpers (GetModularFeatureImplementationCount + GetModularFeatureImplementation) each take an internal critical section and do an FName-keyed TMultiMap scan.
+ * That cost is acceptable on init paths but unacceptable on the hot shape-submission path where each *LogfImpl can fire thousands of times per frame.
+ *
+ * This cache subscribes to IModularFeatures::OnModularFeatureRegistered/Unregistered once at first use and maintains a TArray of currently-registered sinks behind a single FTransactionallySafeRWLock.
+ *
+ * Hot path takes a SHORT-LIVED read-lock to copy the sink list into a small inline-allocated TArray, then RELEASES the lock before invoking each sink's Draw* method.
+ * The release-before-invoke pattern matters for two reasons:
+ *  1. FRWLock on Windows wraps SRWLOCK, which does not allow recursive same-thread reads. Holding the read lock across Draw* would UB if the sink fired any nested shape macro on the same thread.
+ *  2. Shape macros may execute inside an AutoRTFM transaction; FTransactionallySafeRWLock cooperates with the transactional runtime so the read-acquire/release pair is correctly tracked.
+ *
+ * Snapshot allocation cost: TInlineAllocator<4> stores up to 4 pointers in the local; typical deployments have 0-2 sinks so the snapshot never heap-allocates.
+ */
+class FImmediateRenderSinkCache
+{
+public:
+	static FImmediateRenderSinkCache& Get()
+	{
+		static FImmediateRenderSinkCache Inst;
+		return Inst;
+	}
+
+	using FSinkSnapshot = TArray<IVisualLoggerImmediateRenderSink*, TInlineAllocator<4>>;
+
+	// Copy the registered sinks into a small inline TArray.
+	// Caller iterates the snapshot WITHOUT holding the cache lock.
+	// Safe to call from any thread, including from inside an AutoRTFM transaction.
+	FSinkSnapshot CopyActiveSinks() const
+	{
+		UE::TReadScopeLock<FTransactionallySafeRWLock> Lock(SinksLock);
+		return FSinkSnapshot(Sinks);
+	}
+
+private:
+	FImmediateRenderSinkCache()
+	{
+		IModularFeatures& Features = IModularFeatures::Get();
+
+		// Subscribe BEFORE taking SinksLock.
+		// The reverse order is an ABBA window with concurrent RegisterModularFeature: that path takes the IModularFeatures critical section, then
+		// invokes Broadcast on the multicast delegate which takes the delegate's spinlock, then calls into our handler (which wants SinksLock).
+		// If we held SinksLock while AddRaw'ing (which also touches the delegate spinlock under contention) two threads could acquire the locks in opposite orders.
+		RegisteredHandle = Features.OnModularFeatureRegistered().AddRaw(this, &FImmediateRenderSinkCache::OnFeatureRegistered);
+		UnregisteredHandle = Features.OnModularFeatureUnregistered().AddRaw(this, &FImmediateRenderSinkCache::OnFeatureUnregistered);
+
+		// Prime the cache under the write-lock.
+		// Any registration that arrived after our subscription is serialized through the handler (which also takes SinksLock as a writer);
+		// AddUnique deduplicates the case where a feature was both visible to the prime scan AND fired its registration handler.
+		UE::TWriteScopeLock<FTransactionallySafeRWLock> Lock(SinksLock);
+		const FName FeatureName = IVisualLoggerImmediateRenderSink::GetModularFeatureName();
+		const int32 Count = Features.GetModularFeatureImplementationCount(FeatureName);
+		Sinks.Reserve(Count);
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			if (IModularFeature* Feature = Features.GetModularFeatureImplementation(FeatureName, Index))
+			{
+				Sinks.AddUnique(static_cast<IVisualLoggerImmediateRenderSink*>(Feature));
+			}
+		}
+	}
+
+	~FImmediateRenderSinkCache()
+	{
+		// Unsubscribe before our state (FRWLock, TArray, FDelegateHandles) gets destructed.
+		// Note: this only closes the window when the IModularFeatures singleton outlives this cache.
+		// If IModularFeatures has already been destructed, IModularFeatures::Get() returns a reference to dead storage and Remove() is UB;
+		// we rely on Core (which owns IModularFeatures) outliving Engine (which owns this cache) at process teardown.
+		IModularFeatures& Features = IModularFeatures::Get();
+		Features.OnModularFeatureRegistered().Remove(RegisteredHandle);
+		Features.OnModularFeatureUnregistered().Remove(UnregisteredHandle);
+	}
+
+	void OnFeatureRegistered(const FName& Type, IModularFeature* Feature)
+	{
+		if (Type == IVisualLoggerImmediateRenderSink::GetModularFeatureName())
+		{
+			UE::TWriteScopeLock<FTransactionallySafeRWLock> Lock(SinksLock);
+			Sinks.AddUnique(static_cast<IVisualLoggerImmediateRenderSink*>(Feature));
+		}
+	}
+
+	void OnFeatureUnregistered(const FName& Type, IModularFeature* Feature)
+	{
+		if (Type == IVisualLoggerImmediateRenderSink::GetModularFeatureName())
+		{
+			UE::TWriteScopeLock<FTransactionallySafeRWLock> Lock(SinksLock);
+			Sinks.RemoveSingle(static_cast<IVisualLoggerImmediateRenderSink*>(Feature));
+		}
+	}
+
+	mutable FTransactionallySafeRWLock SinksLock;
+	TArray<IVisualLoggerImmediateRenderSink*> Sinks;
+	FDelegateHandle RegisteredHandle;
+	FDelegateHandle UnregisteredHandle;
+};
+
+} // UE::VisualLogger::Private
+#endif // UE_DEBUG_RENDERING_ENABLED
+
+#if (UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED)
+
+// Recording arm: build an FVisualLogEntry, dispatch to the registered FVisualLogDevice fan-out (file / trace / etc.).
+// Only compiled in when recording is enabled; otherwise expands to nothing so the *LogfImpl bodies still compile cleanly in render-only builds.
+#if UE_DEBUG_RECORDING_ENABLED
 bool FVisualLogger::bUseVerbosityFilterWhenRecording = false;
 
 namespace UE::VisualLogger
@@ -109,49 +256,104 @@ static void CollapsedLogfV(const SerializeFuncType& SerializeFunc, const UObject
 #endif // UE_DEBUG_RECORDING_USING_VLOG
 
 #define COLLAPSED_LOGF(SerializeSnippet) \
-	va_list Args; \
-	va_start(Args, Fmt); \
-	auto SerializeFunc = [&](FVisualLogEntry* CurrentEntry, const TCHAR* Buffer) { SerializeSnippet; }; \
-	CollapsedLogfV(SerializeFunc, Object, CategoryName, Verbosity, Fmt, Args); \
-	va_end(Args);
+	if (FVisualLogger::IsRecording()) \
+	{ \
+		TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_Record); \
+		va_list Args; \
+		va_start(Args, Fmt); \
+		auto SerializeFunc = [&](FVisualLogEntry* CurrentEntry, const TCHAR* Buffer) { SerializeSnippet; }; \
+		CollapsedLogfV(SerializeFunc, Object, CategoryName, Verbosity, Fmt, Args); \
+		va_end(Args); \
+	}
+#else // UE_DEBUG_RECORDING_ENABLED
+#define COLLAPSED_LOGF(SerializeSnippet)
+#endif // UE_DEBUG_RECORDING_ENABLED
 
+// Immediate-render arm: when the runtime "immediate-render" mode is on, forward raw shape args to every registered IVisualLoggerImmediateRenderSink.
+// Skips entry construction, format buffer build, trace serialize, and file output.
+// Independent of the recording arm; both can fire on the same call.
+// Only compiled in when rendering is enabled; otherwise expands to nothing so the *LogfImpl bodies still compile in recording-only builds.
+//
+// The category filter (PassesCategoryFilter) parallels the check the recording arm performs inside CheckVisualLogInputInternal.
+// Only available in the USING_VLOG=1 build (full pipeline); trace-only or render-only builds have no runtime category filter so the macro short-circuits to true.
+#if UE_DEBUG_RECORDING_USING_VLOG
+#define UE_PRIVATE_IMMEDIATE_RENDER_PASSES_CATEGORY_FILTER FVisualLogger::Get().PassesCategoryFilter(CategoryName)
+#else
+#define UE_PRIVATE_IMMEDIATE_RENDER_PASSES_CATEGORY_FILTER true
+#endif // UE_DEBUG_RECORDING_USING_VLOG
+
+#if UE_DEBUG_RENDERING_ENABLED
+#define UE_PRIVATE_IMMEDIATE_RENDER(DrawSnippet) \
+	if (FVisualLogger::IsImmediateRenderEnabled()) \
+	{ \
+		TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_ImmediateRender); \
+		if (UE_PRIVATE_IMMEDIATE_RENDER_PASSES_CATEGORY_FILTER) \
+		{ \
+			const UE::VisualLogger::Private::FImmediateRenderSinkCache::FSinkSnapshot ActiveSinks = UE::VisualLogger::Private::FImmediateRenderSinkCache::Get().CopyActiveSinks(); \
+			for (IVisualLoggerImmediateRenderSink* RenderSink : ActiveSinks) \
+			{ \
+				RenderSink->DrawSnippet; \
+			} \
+		} \
+	}
+#else // UE_DEBUG_RENDERING_ENABLED
+#define UE_PRIVATE_IMMEDIATE_RENDER(DrawSnippet)
+#endif // UE_DEBUG_RENDERING_ENABLED
+
+#if UE_DEBUG_RECORDING_ENABLED
+// Text and histogram have no immediate-render counterpart; only compiled in when recording is enabled.
 void FVisualLogger::CategorizedLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...)
 {
 	COLLAPSED_LOGF(
 		CurrentEntry->AddText(Buffer, CategoryName, Verbosity);
 	);
 }
+#endif // UE_DEBUG_RECORDING_ENABLED
 
-void FVisualLogger::SegmentLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, const uint16 Thickness, const TCHAR* Fmt, ...)
+// Quantize a float Thickness/Mag to the uint16 the recorded format expects.
+// Rounding (vs truncating) keeps the recorded path's quantization symmetric: 0.5 cm -> 1 cm rather than 0.5 cm silently dropped to 0.
+// Negative inputs are clamped to 0; values above the uint16 ceiling are clamped to MAX_uint16.
+static uint16 ThicknessToRecorded(const float ThicknessFloat)
 {
+	const float Clamped = FMath::Clamp(ThicknessFloat, 0.0f, static_cast<float>(MAX_uint16));
+	return static_cast<uint16>(FMath::RoundToInt(Clamped));
+}
+
+void FVisualLogger::SegmentLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, const float Thickness, const TCHAR* Fmt, ...)
+{
+	UE_PRIVATE_IMMEDIATE_RENDER(DrawSegment(Object, CategoryName, Verbosity, Start, End, Color, Thickness));
 	COLLAPSED_LOGF(
-		CurrentEntry->AddSegment(Start, End, CategoryName, Verbosity, Color, Buffer, Thickness);
+		CurrentEntry->AddSegment(Start, End, CategoryName, Verbosity, Color, Buffer, ThicknessToRecorded(Thickness));
 	);
 }
 
-void FVisualLogger::ArrowLineLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, const uint16 Mag, const TCHAR* Fmt, ...)
+void FVisualLogger::ArrowLineLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, const float Mag, const TCHAR* Fmt, ...)
 {
+	UE_PRIVATE_IMMEDIATE_RENDER(DrawArrow(Object, CategoryName, Verbosity, Start, End, Color, Mag));
 	COLLAPSED_LOGF(
-		CurrentEntry->AddArrow(Start, End, CategoryName, Verbosity, Color, Buffer, Mag);
+		CurrentEntry->AddArrow(Start, End, CategoryName, Verbosity, Color, Buffer, ThicknessToRecorded(Mag));
 	);
 }
 
-void FVisualLogger::DiscLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Center, const FVector& UpAxis, const float Radius, const FColor& Color, const uint16 Thickness, bool bWireframe, const TCHAR* Fmt, ...)
+void FVisualLogger::DiscLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Center, const FVector& UpAxis, const float Radius, const FColor& Color, const float Thickness, bool bWireframe, const TCHAR* Fmt, ...)
 {
+	UE_PRIVATE_IMMEDIATE_RENDER(DrawDisc(Object, CategoryName, Verbosity, Center, UpAxis, Radius, Color, Thickness, bWireframe));
 	COLLAPSED_LOGF(
-		CurrentEntry->AddCircle(Center, UpAxis, Radius, CategoryName, Verbosity, Color, Buffer, Thickness, bWireframe);
+		CurrentEntry->AddCircle(Center, UpAxis, Radius, CategoryName, Verbosity, Color, Buffer, ThicknessToRecorded(Thickness), bWireframe);
 	);
 }
 
-void FVisualLogger::LocationLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Location, uint16 Thickness, const FColor& Color, const TCHAR* Fmt, ...)
+void FVisualLogger::LocationLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Location, float Thickness, const FColor& Color, const TCHAR* Fmt, ...)
 {
+	UE_PRIVATE_IMMEDIATE_RENDER(DrawLocation(Object, CategoryName, Verbosity, Location, Thickness, Color));
 	COLLAPSED_LOGF(
-		CurrentEntry->AddLocation(Location, CategoryName, Verbosity, Color, Buffer, Thickness);
+		CurrentEntry->AddLocation(Location, CategoryName, Verbosity, Color, Buffer, ThicknessToRecorded(Thickness));
 	);
 }
 
 void FVisualLogger::SphereLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Center, float Radius, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
 {
+	UE_PRIVATE_IMMEDIATE_RENDER(DrawSphere(Object, CategoryName, Verbosity, Center, Radius, Color, bWireframe));
 	COLLAPSED_LOGF(
 		CurrentEntry->AddSphere(Center, Radius, CategoryName, Verbosity, Color, Buffer, bWireframe);
 	);
@@ -159,6 +361,7 @@ void FVisualLogger::SphereLogfImpl(const UObject* Object, const FName& CategoryN
 
 void FVisualLogger::BoxLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FBox& Box, const FMatrix& Matrix, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
 {
+	UE_PRIVATE_IMMEDIATE_RENDER(DrawBox(Object, CategoryName, Verbosity, Box, Matrix, Color, bWireframe));
 	COLLAPSED_LOGF(
 		CurrentEntry->AddBox(Box, Matrix, CategoryName, Verbosity, Color, Buffer, /*Thickness = */0, bWireframe);
 	);
@@ -166,6 +369,7 @@ void FVisualLogger::BoxLogfImpl(const UObject* Object, const FName& CategoryName
 
 void FVisualLogger::ConeLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Origin, const FVector& Direction, const float Length, const float Angle, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
 {
+	UE_PRIVATE_IMMEDIATE_RENDER(DrawCone(Object, CategoryName, Verbosity, Origin, Direction, Length, Angle, Color, bWireframe));
 	COLLAPSED_LOGF(
 		CurrentEntry->AddCone(Origin, Direction, Length, Angle, Angle, CategoryName, Verbosity, Color, Buffer, /*Thickness = */0, bWireframe);
 	);
@@ -173,6 +377,7 @@ void FVisualLogger::ConeLogfImpl(const UObject* Object, const FName& CategoryNam
 
 void FVisualLogger::CylinderLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const float Radius, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
 {
+	UE_PRIVATE_IMMEDIATE_RENDER(DrawCylinder(Object, CategoryName, Verbosity, Start, End, Radius, Color, bWireframe));
 	COLLAPSED_LOGF(
 		CurrentEntry->AddCylinder(Start, End, Radius, CategoryName, Verbosity, Color, Buffer, /*Thickness = */0, bWireframe);
 	);
@@ -180,6 +385,7 @@ void FVisualLogger::CylinderLogfImpl(const UObject* Object, const FName& Categor
 
 void FVisualLogger::CapsuleLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Base, float HalfHeight, float Radius, const FQuat& Rotation, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)
 {
+	UE_PRIVATE_IMMEDIATE_RENDER(DrawCapsule(Object, CategoryName, Verbosity, Base, HalfHeight, Radius, Rotation, Color, bWireframe));
 	COLLAPSED_LOGF(
 		CurrentEntry->AddCapsule(Base, HalfHeight, Radius, Rotation, CategoryName, Verbosity, Color, Buffer, bWireframe);
 	);
@@ -187,6 +393,7 @@ void FVisualLogger::CapsuleLogfImpl(const UObject* Object, const FName& Category
 
 void FVisualLogger::PulledConvexLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TArray<FVector>& ConvexPoints, float MinZ, float MaxZ, const FColor& Color, const TCHAR* Fmt, ...)
 {
+	UE_PRIVATE_IMMEDIATE_RENDER(DrawPulledConvex(Object, CategoryName, Verbosity, ConvexPoints, MinZ, MaxZ, Color));
 	COLLAPSED_LOGF(
 		CurrentEntry->AddPulledConvex(ConvexPoints, MinZ, MaxZ, CategoryName, Verbosity, Color, Buffer);
 	);
@@ -194,6 +401,7 @@ void FVisualLogger::PulledConvexLogfImpl(const UObject* Object, const FName& Cat
 
 void FVisualLogger::MeshLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TArray<FVector>& Vertices, const TArray<int32>& Indices, const FColor& Color, const TCHAR* Fmt, ...)
 {
+	UE_PRIVATE_IMMEDIATE_RENDER(DrawMesh(Object, CategoryName, Verbosity, Vertices, Indices, Color));
 	COLLAPSED_LOGF(
 		CurrentEntry->AddMesh(Vertices, Indices, CategoryName, Verbosity, Color, Buffer);
 	);
@@ -201,27 +409,37 @@ void FVisualLogger::MeshLogfImpl(const UObject* Object, const FName& CategoryNam
 
 void FVisualLogger::ConvexLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TArray<FVector>& Points, const FColor& Color, const TCHAR* Fmt, ...)
 {
+	UE_PRIVATE_IMMEDIATE_RENDER(DrawConvex(Object, CategoryName, Verbosity, Points, Color));
 	COLLAPSED_LOGF(
 		CurrentEntry->AddConvexElement(Points, CategoryName, Verbosity, Color, Buffer);
 	);
 }
 
+#if UE_DEBUG_RECORDING_ENABLED
 void FVisualLogger::HistogramDataLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, FName GraphName, FName DataName, const FVector2D& Data, const FColor& Color, const TCHAR* Fmt, ...)
 {
 	COLLAPSED_LOGF(
 		CurrentEntry->AddHistogramData(Data, CategoryName, Verbosity, GraphName, DataName);
 	);
 }
+#endif // UE_DEBUG_RECORDING_ENABLED
 
-void FVisualLogger::CoordinateSystemLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& AxisLoc, const FRotator& AxisRot, const float Scale, const FColor& Color, const uint16 Thickness, const TCHAR* Fmt, ...)
+void FVisualLogger::CoordinateSystemLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& AxisLoc, const FRotator& AxisRot, const float Scale, const FColor& Color, const float Thickness, const TCHAR* Fmt, ...)
 {
+	UE_PRIVATE_IMMEDIATE_RENDER(DrawCoordinateSystem(Object, CategoryName, Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness));
 	COLLAPSED_LOGF(
-		CurrentEntry->AddCoordinateSystem(AxisLoc, AxisRot, Scale, CategoryName, Verbosity, Color, Buffer, Thickness);
+		CurrentEntry->AddCoordinateSystem(AxisLoc, AxisRot, Scale, CategoryName, Verbosity, Color, Buffer, ThicknessToRecorded(Thickness));
 	);
 }
 
 #undef COLLAPSED_LOGF
+#undef UE_PRIVATE_IMMEDIATE_RENDER
+#undef UE_PRIVATE_IMMEDIATE_RENDER_PASSES_CATEGORY_FILTER
 
+// Everything below this point is recording-side state machinery: world resolution, redirects, file output, trace dispatch, navigation data dump, FlushThreadsEntries, etc.
+// None of it is reachable from the immediate-render arm, so it's gated strictly on UE_DEBUG_RECORDING_ENABLED.
+// The matching #endif pairs with the outer (UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED) close.
+#if UE_DEBUG_RECORDING_ENABLED
 
 namespace
 {
@@ -1453,3 +1671,5 @@ protected:
 #endif // UE_DEBUG_RECORDING_USING_VLOG
 
 #endif // UE_DEBUG_RECORDING_ENABLED
+
+#endif // (UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED)

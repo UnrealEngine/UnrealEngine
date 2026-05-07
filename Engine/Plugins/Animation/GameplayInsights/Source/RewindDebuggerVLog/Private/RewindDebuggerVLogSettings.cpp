@@ -9,7 +9,7 @@ URewindDebuggerVLogSettings::URewindDebuggerVLogSettings()
 {
 	FCoreDelegates::OnPreExit.AddLambda([]()
 	{
-		Get().SaveConfig();
+		Get()->SaveConfig();
 	});
 }
 
@@ -25,7 +25,7 @@ FText URewindDebuggerVLogSettings::GetSectionDescription() const
 	return NSLOCTEXT("RewindDebuggerVLogSettings", "RewindDebuggerVLogSettingsDescription", "Configure options for the visual log tracks in the Rewind Debugger.");
 }
 
-#endif
+#endif // WITH_EDITOR
 
 FName URewindDebuggerVLogSettings::GetCategoryName() const
 {
@@ -79,11 +79,8 @@ ELogVerbosity::Type URewindDebuggerVLogSettings::GetCategoryVerbosity(FName Cate
 	return ELogVerbosity::Display;
 }
 
-URewindDebuggerVLogSettings& URewindDebuggerVLogSettings::Get()
+TNotNull<URewindDebuggerVLogSettings*> URewindDebuggerVLogSettings::Get()
 {
-	URewindDebuggerVLogSettings* MutableCDO = GetMutableDefault<URewindDebuggerVLogSettings>();
-	check(MutableCDO != nullptr)
-	
-	return *MutableCDO;
+	return GetMutableDefault<URewindDebuggerVLogSettings>();
 }
 

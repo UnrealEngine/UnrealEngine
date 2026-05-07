@@ -15,6 +15,12 @@
 	"IsBetaVersion": false,
 	"Installed": false,
 	"SupportedPrograms": [ "UnrealInsights" ],
+	"Plugins": [
+		{
+			"Name": "DebugDraw",
+			"Enabled": true
+		}
+	],
 	"Modules": [
 		{
 			"Name": "GameplayInsights",
