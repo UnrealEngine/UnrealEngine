@@ -30,9 +30,8 @@
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
 #include "MuT/NodeSkeletalMeshTransformWithBone.h"
-#include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
-#include "MuT/NodeSkeletalMeshModify.h"
+
 
 namespace UE::Mutable::Private
 {
@@ -158,9 +157,9 @@ namespace UE::Mutable::Private
 		{
 			Generate_ComponentNew(static_cast<const NodeComponentNew*>(Root));
 		}
-		else if (Root->GetType() == NodeComponentEdit::GetStaticType())
+		else if (Root->GetType() == NodeModifierSkeletalMeshMerge::GetStaticType())
 		{
-			Generate_ComponentEdit(static_cast<const NodeComponentEdit*>(Root));
+			Generate_ModifierSkeletalMeshMerge(static_cast<const NodeModifierSkeletalMeshMerge*>(Root));
 		}
 		else if (Root->GetType() == NodeComponentSwitch::GetStaticType())
 		{
@@ -181,10 +180,6 @@ namespace UE::Mutable::Private
 		else if (Root->GetType() == NodeLOD::GetStaticType())
 		{
 			Generate_LOD(static_cast<const NodeLOD*>(Root));
-		}
-		else if (Root->GetType() == NodeModifier::GetStaticType())
-		{
-			Generate_Modifier(static_cast<const NodeModifier*>(Root));
 		}
 		else if (Root->GetType() == NodeSkeletalMeshNew::GetStaticType())
 		{
@@ -238,6 +233,10 @@ namespace UE::Mutable::Private
 		{
 			Generate_SkeletalMeshTransform(static_cast<const NodeSkeletalMeshTransform*>(Root));
 		}
+		else if (Root->GetType()->IsA(NodeSurfaceModifier::GetStaticType())) // Cast to super type.
+		{
+			Generate_SurfaceModifier(static_cast<const NodeSurfaceModifier*>(Root));
+		}
 		else
 		{
 			// This node type is not supported in this pass.
@@ -246,7 +245,7 @@ namespace UE::Mutable::Private
 	}
 
 	//---------------------------------------------------------------------------------------------
-	void FirstPassGenerator::Generate_Modifier(const NodeModifier* InNode)
+	void FirstPassGenerator::Generate_SurfaceModifier(const NodeSurfaceModifier* InNode)
 	{
 		// Add the data about this modifier
 		FModifier ThisData;
@@ -309,9 +308,9 @@ namespace UE::Mutable::Private
 				{
 					Generate_Generic(SurfaceNode.get());
 				}
-				for (const Ptr<NodeModifier>& ModifierNode : InNode->DefaultModifiers)
+				for (const Ptr<NodeSurfaceModifier>& ModifierNode : InNode->DefaultModifiers)
 				{
-					Generate_Modifier(ModifierNode.get());
+					Generate_SurfaceModifier(ModifierNode.get());
 				}
 
 				// Restore the NegativeTags to be able to process the non default cases
@@ -329,9 +328,9 @@ namespace UE::Mutable::Private
 						Generate_Generic(SurfaceNode.get());
 					}
 
-					for (const Ptr<NodeModifier>& ModifierNode : InNode->Variations[VariationIndex].Modifiers)
+					for (const Ptr<NodeSurfaceModifier>& ModifierNode : InNode->Variations[VariationIndex].Modifiers)
 					{
-						Generate_Modifier(ModifierNode.get());
+						Generate_SurfaceModifier(ModifierNode.get());
 					}
 				}
 				CurrentPositiveTags.Pop();		// Restore the state prior to processing this variation
@@ -381,9 +380,9 @@ namespace UE::Mutable::Private
 				{
 					Generate_Generic(SurfaceNode.get());
 				}
-				for (const Ptr<NodeModifier>& ModifierNode : InNode->DefaultModifiers)
+				for (const Ptr<NodeSurfaceModifier>& ModifierNode : InNode->DefaultModifiers)
 				{
-					Generate_Modifier(ModifierNode.get());
+					Generate_Generic(ModifierNode.get());
 				}
 
 				CurrentStateCondition.Pop();
@@ -410,9 +409,9 @@ namespace UE::Mutable::Private
 				{
 					Generate_Generic(SurfaceNode.get());
 				}
-				for (const Ptr<NodeModifier>& ModifierNode : v.Modifiers)
+				for (const Ptr<NodeSurfaceModifier>& ModifierNode : v.Modifiers)
 				{
-					Generate_Modifier(ModifierNode.get());
+					Generate_SurfaceModifier(ModifierNode.get());
 				}
 
 				CurrentStateCondition.Pop();
@@ -501,15 +500,15 @@ namespace UE::Mutable::Private
 
 
 	//---------------------------------------------------------------------------------------------
-	void FirstPassGenerator::Generate_ComponentEdit(const NodeComponentEdit* InNode)
+	void FirstPassGenerator::Generate_ModifierSkeletalMeshMerge(const NodeModifierSkeletalMeshMerge* InNode)
 	{
-		CurrentComponent = InNode->GetParentComponentNew();
+		CurrentSkeletalMeshName = InNode->ParentSkeletalMeshName;
 		bIsSkeletalMeshEntryPoint = true;
 
-		Generate_Generic(InNode->SkeletalMesh.get());
+		Generate_Generic(InNode->ToAddSkeletalMesh.get());
 
 		bIsSkeletalMeshEntryPoint = false;
-		CurrentComponent = nullptr;
+		CurrentSkeletalMeshName = {};
 	}
 
 
@@ -545,7 +544,7 @@ namespace UE::Mutable::Private
 	void FirstPassGenerator::AddSkeletalMeshDataForNode(const NodeSkeletalMesh* InNode)
 	{
 		FSkeletalMeshData SkeletalMeshData;
-		SkeletalMeshData.ParentComponent = CurrentComponent;
+		SkeletalMeshData.ParentSkeletalMeshName = CurrentSkeletalMeshName;
 		SkeletalMeshData.SkeletalMeshNode = InNode;
 		Ptr<ASTOp> Dummy;
 		ConditionContext.GetCurrent(SkeletalMeshData.ObjectCondition, Dummy);
@@ -801,14 +800,14 @@ namespace UE::Mutable::Private
 		}
 
 		// Process the modifiers
-		for (const Ptr<NodeModifier>& c : InNode->Modifiers)
+		for (const Ptr<NodeModifier>& Child : InNode->Modifiers)
 		{
-			if (c)
+			if (Child)
 			{
-				Generate_Modifier(c.get());
+				Generate_Generic(Child.get());
 			}
 		}
-
+		
 		// Process the children
 		for (const Ptr<NodeObject>& Child : InNode->Children)
 		{
@@ -952,7 +951,11 @@ namespace UE::Mutable::Private
 
 	void FirstPassGenerator::Generate_SkeletalMeshObjectConvert(const NodeSkeletalMeshObjectConvert* Node)
 	{
+		CurrentSkeletalMeshName = Node->Name;
+		
 		Generate_Generic(Node->SkeletalMesh.get());
+		
+		CurrentSkeletalMeshName = {};
 	}
 
 

@@ -1395,6 +1395,8 @@ enum class ECustomizableObjectVersions : int32
 	SK_TRANSFORM,
 
 	SK_TRANSFORMWITHBONE,
+	
+	SurfaceModifiers,
 
 	MultipleMeshesPerLOD,
 

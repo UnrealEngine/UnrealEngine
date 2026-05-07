@@ -102,7 +102,7 @@
 #include "Animation/PoseAsset.h"
 #include "MuCO/ICustomizableObjectModulePrivate.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshAddTo.h"
+#include "MuCOE/Nodes/CONodeModifierMutableSkeletalMeshMerge.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTransformConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTransformParameter.h"
 #include "MuR/External/FloatAdapter.h"
@@ -518,7 +518,6 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		UCustomizableObjectNode* ComponentTemplateNodes[]
 		{
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeComponentMesh>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeComponentMeshAddTo>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeComponentVariation>(),
 		};
 
@@ -671,6 +670,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureParameter>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeSkeletalMeshParameter>(), // TODO SKMPIN Move to Skeletal Mesh
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMaterialParameter>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeModifierMutableSkeletalMeshMerge>(),
 		};
 
 		AddNewNodeCategoryActionsFiltered(ExperimentalTemplateNodes, ContextMenuBuilder, NC_Experimental, 2, Filter);

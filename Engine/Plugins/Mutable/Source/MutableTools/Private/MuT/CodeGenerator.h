@@ -37,7 +37,7 @@
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeMaterialModify.h"
 #include "MuT/NodeMeshClipWithMesh.h"
-#include "MuT/NodeModifierSurfaceEdit.h"
+#include "MuT/NodeSurfaceModifierSurfaceEdit.h"
 #include "MuT/Table.h"
 #include "MuT/TablePrivate.h"
 #include "Templates/TypeHash.h"
@@ -615,10 +615,10 @@ namespace UE::Mutable::Private
 		Ptr<ASTOp> GenerateImageMulticompose(Ptr<ASTOp> BaseOp, Ptr<ASTOp> LayoutOp, const FImageGenerationOptions& Options, const NodeImagePtrConst& NodeImage, TManagedPtr<const FLayout> SourceLayout, const CodeGenerator::FLayoutBlockDesc& InLayoutBlockDesc );
 
 		/** Generate a layout block-sized image with a mask including all pixels in the blocks defined in the patch node. */
-		TManagedPtr<FImage> GenerateImageBlockPatchMask(const NodeModifierSurfaceEdit::FTexture&, FIntPoint GridSize, int32 BlockPixelsX, int32 BlockPixelsY, box<FIntVector2> RectInCells);
+		TManagedPtr<FImage> GenerateImageBlockPatchMask(const NodeSurfaceModifierSurfaceEdit::FTexture&, FIntPoint GridSize, int32 BlockPixelsX, int32 BlockPixelsY, box<FIntVector2> RectInCells);
 
 		/** Generate all the operations to apply the block patching on top of the BlockOp, and masking with PatchMask. */
-		Ptr<ASTOp> GenerateImageBlockPatch(Ptr<ASTOp> BlockOp, const NodeModifierSurfaceEdit::FTexture&, TManagedPtr<FImage> PatchMask, Ptr<ASTOp> ConditionOp, const FImageGenerationOptions&);
+		Ptr<ASTOp> GenerateImageBlockPatch(Ptr<ASTOp> BlockOp, const NodeSurfaceModifierSurfaceEdit::FTexture&, TManagedPtr<FImage> PatchMask, Ptr<ASTOp> ConditionOp, const FImageGenerationOptions&);
 
 		//-----------------------------------------------------------------------------------------
 		// Materials	

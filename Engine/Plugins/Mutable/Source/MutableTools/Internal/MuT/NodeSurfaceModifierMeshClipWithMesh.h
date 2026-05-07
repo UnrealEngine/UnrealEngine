@@ -2,27 +2,25 @@
 
 #pragma once
 
-#include "HAL/Platform.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
-#include "MuR/Mesh.h"
+#include "MuR/Types.h"
 #include "MuT/Node.h"
-#include "MuT/NodeModifier.h"
+#include "MuT/NodeSurfaceModifier.h"
 #include "MuT/NodeMesh.h"
 
 #define UE_API MUTABLETOOLS_API
 
 namespace UE::Mutable::Private
 {
-	
+
 	/** */
-	class NodeModifierMeshClipDeform : public NodeModifier
+	class NodeSurfaceModifierMeshClipWithMesh : public NodeSurfaceModifier
 	{
 	public:
 
+		/** */
 		Ptr<NodeMesh> ClipMesh;
-
-		EShapeBindingMethod BindingMethod = EShapeBindingMethod::ClipDeformClosestProject;
 
 		/** */
 		EFaceCullStrategy FaceCullStrategy = EFaceCullStrategy::AllVerticesCulled;
@@ -36,14 +34,13 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		inline ~NodeModifierMeshClipDeform() = default;
+		inline ~NodeSurfaceModifierMeshClipWithMesh() = default;
 
 	private:
 
 		static UE_API FNodeType StaticType;
 
 	};
-
 
 }
 

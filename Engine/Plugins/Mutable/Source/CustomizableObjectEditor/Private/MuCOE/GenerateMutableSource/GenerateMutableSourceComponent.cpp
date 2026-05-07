@@ -14,14 +14,14 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMaterial.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshAddTo.h"
+#include "MuCOE/Nodes/CONodeModifierMutableSkeletalMeshMerge.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentPassthroughMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuT/NodeComponent.h"
-#include "MuT/NodeComponentEdit.h"
+#include "MuT/NodeModifierSkeletalMeshMerge.h"
 #include "MuT/NodeComponentNew.h"
 #include "MuT/NodeComponentSwitch.h"
 #include "MuT/NodeComponentVariation.h"
@@ -96,105 +96,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 		}
 	}
 
-	else if (const UCustomizableObjectNodeComponentMeshAddTo* TypedComponentMeshExtend = Cast<UCustomizableObjectNodeComponentMeshAddTo>(Node)) // TODO SKMPIN move to GenerateMutableSourceModifier
-	{
-		const FName& ParentComponentName = TypedComponentMeshExtend->GetParentComponentName(&GenerationContext.MacroNodesStack);
-		const UE::Mutable::Private::FComponentId ComponentId = GenerationContext.ComponentNames.IndexOfByKey(ParentComponentName);
-		
-		FSkeletalMeshComponentInfo* ComponentInfo = GenerationContext.CompilationContext->GetComponentInfo(ComponentId);
-		if (ComponentInfo)
-		{
-			const UCustomizableObjectNodeComponentMesh* TypedParentComponentMesh = ComponentInfo->Node;
-
-			TArray<const UCustomizableObjectNodeMacroInstance*> ComponentMacroContext = ComponentInfo->MacroContext;
-			const UCONodeSkeletalMeshMake* ConnectedMakeSkeletalMeshNode = TypedParentComponentMesh->GetConnectedSkeletalMeshMakeNode(
-				ComponentMacroContext); // TODO SKMPN UCustomizableObjectNodeComponentMeshAddTo should point directly to the UCONodeSkeletalMeshMake
-			
-			// Failure would mean that FirstPass did generate a componentInfo object for an invalid case 
-			// (not SKM connected from where to get the LOD count)
-			check(ConnectedMakeSkeletalMeshNode);
-			
-			// Swap the macro context since this component can be in another macro
-			TArray<const UCustomizableObjectNodeMacroInstance*> MacroContextCopy = GenerationContext.MacroNodesStack;
-			GenerationContext.MacroNodesStack = ComponentInfo->MacroContext;
-
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> ParentNodeComponent = GenerateMutableSourceComponent(TypedParentComponentMesh->OutputPin.Get(), GenerationContext);
-
-			// Get the parent name using the parent's macro context
-			GenerationContext.CurrentSkeletalMeshComponent = ComponentInfo->ComponentId;
-
-			// Restore GenerationContext MacroContext
-			GenerationContext.MacroNodesStack = MacroContextCopy;
-
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponentEdit> NodeComponentEdit = new UE::Mutable::Private::NodeComponentEdit();
-			NodeComponentEdit->Parent = ParentNodeComponent.get();
-			NodeComponentEdit->SetMessageContext(TypedComponentMeshExtend);
-			
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshNew> SkeletalMeshNode = new UE::Mutable::Private::NodeSkeletalMeshNew();
-			
-			const TArray<FEdGraphPinReference>& LODPins = TypedComponentMeshExtend->GetLODPins();
-
-			const int32 NumLODs = LODPins.Num();
-			
-			SkeletalMeshNode->LODs.SetNum(NumLODs);
-			
-			for (int32 CurrentLOD = 0; CurrentLOD < NumLODs; ++CurrentLOD)
-			{
-				GenerationContext.CurrentLOD = CurrentLOD;
-
-				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLOD> LODNode = new UE::Mutable::Private::NodeLOD();
-				LODNode->SetMessageContext(Node);
-
-				SkeletalMeshNode->LODs[CurrentLOD] = LODNode;
-			
-				// Generate all relevant LODs for this object up until the current LODIndex.
-				for (int32 LODIndex = 0; LODIndex <= CurrentLOD; ++LODIndex)
-				{
-					if (!LODPins.IsValidIndex(LODIndex))
-					{
-						continue;
-					}
-					
-					const UEdGraphPin* LODPin = LODPins[LODIndex].Get();
-					check(LODPin);
-					
-					GenerationContext.FromLOD = LODIndex;
-
-					TArray<UEdGraphPin*> ConnectedLODPins = FollowInputPinArray(*LODPin);
-
-					// Process non modifier nodes.
-					for (UEdGraphPin* const ChildNodePin : ConnectedLODPins)
-					{
-						// Modifiers are shared for all components and are processed per LOD and not component.
-						if (Cast<UCustomizableObjectNodeModifierBase>(ChildNodePin->GetOwningNode()))
-						{
-							FString Msg = FString::Printf(TEXT("The object has legacy modifier connections that cannot be generated. Their connections should be updated."));
-							GenerationContext.Log(FText::FromString(Msg), TypedComponentMeshExtend->GetOwningNode(), EMessageSeverity::Warning);
-							continue;
-						}
-
-						UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> SurfaceNode = GenerateMutableSourceSurface(ChildNodePin, GenerationContext);
-						LODNode->Surfaces.Add(SurfaceNode);
-					}
-				}
-			}
-
-			// Clear the context state for LODs
-			GenerationContext.CurrentLOD = 0;
-			GenerationContext.FromLOD = 0;
-
-			NodeComponentEdit->SkeletalMesh = SkeletalMeshNode;
-			
-			GenerationContext.CurrentSkeletalMeshComponent = INDEX_NONE;
-			
-			Result = NodeComponentEdit;	
-		}
-		else
-		{
-			FText Msg = FText::Format(LOCTEXT("ExtendMeshComponent", "Can not find parent Mesh Component {0}."), FText::FromName(ParentComponentName));
-			GenerationContext.Log(Msg, TypedComponentMeshExtend, EMessageSeverity::Error);
-		}
-	}
 	
 	else if (const UCustomizableObjectNodeComponentPassthroughMesh* TypedComponentPassthroughMesh = Cast<UCustomizableObjectNodeComponentPassthroughMesh>(Node)) // TODO SKMPIN Remove. Merged with the other component
 	{

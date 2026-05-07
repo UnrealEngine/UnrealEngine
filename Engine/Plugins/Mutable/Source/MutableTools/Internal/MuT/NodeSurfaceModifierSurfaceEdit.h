@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MuT/NodeModifier.h"
+#include "MuT/NodeSurfaceModifier.h"
 #include "MuT/NodeMesh.h"
 #include "MuT/NodeImage.h"
 #include "MuT/NodeScalar.h"
@@ -21,7 +21,7 @@ namespace UE::Mutable::Private
     * It allows to extend, cut and morph the parent Surface's meshes.
     * It also allows to patch the parent Surface's textures.
 	*/
-    class NodeModifierSurfaceEdit : public NodeModifier
+    class NodeSurfaceModifierSurfaceEdit : public NodeSurfaceModifier
 	{
 	public:
 
@@ -80,7 +80,7 @@ namespace UE::Mutable::Private
 
 	public:
 
-		NodeModifierSurfaceEdit() 
+		NodeSurfaceModifierSurfaceEdit() 
 		{
 			// This modifier needs to be applied at the end of the operations.
 			bApplyBeforeNormalOperations = false;
@@ -93,7 +93,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeModifierSurfaceEdit() = default;
+		~NodeSurfaceModifierSurfaceEdit() = default;
 
 	private:
 

@@ -20,7 +20,7 @@
 #include "MuT/NodeColourSampleImage.h"
 #include "MuT/NodeColourSwitch.h"
 #include "MuT/NodeColourTable.h"
-#include "MuT/NodeComponentEdit.h"
+#include "MuT/NodeModifierSkeletalMeshMerge.h"
 #include "MuT/NodeComponentSwitch.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeImageInterpolate.h"
@@ -56,17 +56,15 @@
 #include "MuT/NodeMeshTransform.h"
 #include "MuT/NodeMeshTransformInMesh.h"
 #include "MuT/NodeMeshTransformWithBone.h"
-#include "MuT/NodeModifierMeshClipDeform.h"
-#include "MuT/NodeModifierMeshClipMorphPlane.h"
-#include "MuT/NodeModifierMeshClipWithUVMask.h"
-#include "MuT/NodeModifierMeshClipMorphPlane.h"
-#include "MuT/NodeModifierSurfaceEdit.h"
+#include "MuT/NodeSurfaceModifierMeshClipDeform.h"
+#include "MuT/NodeSurfaceModifierMeshClipMorphPlane.h"
+#include "MuT/NodeSurfaceModifierMeshClipWithUVMask.h"
 #include "MuT/NodeScalarConstant.h"
 #include "MuT/NodeScalarCurve.h"
 #include "MuT/NodeScalarSwitch.h"
 #include "MuT/NodeScalarTable.h"
-#include "MuT/NodeModifierMeshTransformInMesh.h"
-#include "MuT/NodeModifierMeshTransformWithBone.h"
+#include "MuT/NodeSurfaceModifierMeshTransformInMesh.h"
+#include "MuT/NodeSurfaceModifierMeshTransformWithBone.h"
 #include "MuT/NodeScalarArithmeticOperation.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshModify.h"
@@ -75,6 +73,7 @@
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
 #include "MuT/NodeSkeletalMeshObjectParameter.h"
 #include "MuT/NodeSkeletalMeshTransform.h"
+#include "MuT/NodeSurfaceModifierSurfaceEdit.h"
 #include "Widgets/MutableExpanderArrow.h"
 
 class FExtender;
@@ -225,7 +224,6 @@ static const char* MutableNodeNames[] =
 
 	"Component",
 	"ComponentNew",
-	"ComponentEdit",
 	"ComponentSwitch",
 	"ComponentVariation",
 
@@ -234,13 +232,16 @@ static const char* MutableNodeNames[] =
 	"ObjectGroup",
 
 	"Modifier",
-	"ModifierMeshClipMorphPlane",
-	"ModifierMeshClipWithMesh",
-	"ModifierMeshClipDeform",
-	"ModifierMeshClipWithUVMask",
-	"ModifierSurfaceEdit",
-	"ModifierTransformInMesh",
-	"ModifierTransformWithBone",
+	"ModifierSkeletalMeshMerge",
+
+	"SurfaceModifier",
+	"SurfaceModifierMeshClipMorphPlane",
+	"SurfaceModifierMeshClipWithMesh",
+	"SurfaceModifierMeshClipDeform",
+	"SurfaceModifierMeshClipWithUVMask",
+	"SurfaceModifierSurfaceEdit",
+	"SurfaceModifierTransformInMesh",
+	"SurfaceModifierTransformWithBone",
 
 	"External",
 	"ExternalOperation",
@@ -509,9 +510,9 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 
-	else if (ParentNodeType == UE::Mutable::Private::NodeModifierSurfaceEdit::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeSurfaceModifierSurfaceEdit::GetStaticType())
 	{
-		UE::Mutable::Private::NodeModifierSurfaceEdit* SurfaceEdit = StaticCast<UE::Mutable::Private::NodeModifierSurfaceEdit*>(ParentNode);
+		UE::Mutable::Private::NodeSurfaceModifierSurfaceEdit* SurfaceEdit = StaticCast<UE::Mutable::Private::NodeSurfaceModifierSurfaceEdit*>(ParentNode);
 
 		AddChildFunc(SurfaceEdit->MorphFactor.get(), FString::Printf(TEXT("MORPH_FACTOR [%s]"), *SurfaceEdit->MeshMorph));
 
@@ -583,10 +584,10 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(ComponentVar->OverlayMaterial.get(), TEXT("OVERLAY MATERIAL"));
 	}
 
-	else if (ParentNodeType == UE::Mutable::Private::NodeComponentEdit::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeModifierSkeletalMeshMerge::GetStaticType())
 	{
-		UE::Mutable::Private::NodeComponentEdit* ComponentVar = StaticCast<UE::Mutable::Private::NodeComponentEdit*>(ParentNode);
-		AddChildFunc(ComponentVar->SkeletalMesh.get(), TEXT("SKELETAL MESH"));
+		UE::Mutable::Private::NodeModifierSkeletalMeshMerge* ComponentVar = StaticCast<UE::Mutable::Private::NodeModifierSkeletalMeshMerge*>(ParentNode);
+		AddChildFunc(ComponentVar->ToAddSkeletalMesh.get(), TEXT("TO SKELETAL MESH"));
 	}
 
 	else if (ParentNodeType == UE::Mutable::Private::NodeComponentSwitch::GetStaticType())
@@ -676,14 +677,14 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(MeshFormatVar->Source.get(), FString::Printf(TEXT("SOURCE MESH")));
 	}
 
-	else if (ParentNodeType == UE::Mutable::Private::NodeModifierMeshClipMorphPlane::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeSurfaceModifierMeshClipMorphPlane::GetStaticType())
 	{
 		// Nothing to show
 	}
 
-	else if (ParentNodeType == UE::Mutable::Private::NodeModifierMeshClipWithMesh::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeSurfaceModifierMeshClipWithMesh::GetStaticType())
 	{
-		UE::Mutable::Private::NodeModifierMeshClipWithMesh* ModifierMeshClipWithMeshVar = StaticCast<UE::Mutable::Private::NodeModifierMeshClipWithMesh*>(ParentNode);
+		UE::Mutable::Private::NodeSurfaceModifierMeshClipWithMesh* ModifierMeshClipWithMeshVar = StaticCast<UE::Mutable::Private::NodeSurfaceModifierMeshClipWithMesh*>(ParentNode);
 		AddChildFunc(ModifierMeshClipWithMeshVar->ClipMesh.get(), FString::Printf(TEXT("CLIP MESH")));
 	}
 	
@@ -701,29 +702,29 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(RemoveMeshVar->RemoveMesh.get(), FString::Printf(TEXT("REMOVE MESH")));
 	}
 	
-	else if (ParentNodeType == UE::Mutable::Private::NodeModifierMeshClipDeform::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeSurfaceModifierMeshClipDeform::GetStaticType())
 	{
-		UE::Mutable::Private::NodeModifierMeshClipDeform* ModifierMeshClipDeformVar = StaticCast<UE::Mutable::Private::NodeModifierMeshClipDeform*>(ParentNode);
+		UE::Mutable::Private::NodeSurfaceModifierMeshClipDeform* ModifierMeshClipDeformVar = StaticCast<UE::Mutable::Private::NodeSurfaceModifierMeshClipDeform*>(ParentNode);
 		AddChildFunc(ModifierMeshClipDeformVar->ClipMesh.get(), FString::Printf(TEXT("CLIP MESH")));
 	}
 
-	else if (ParentNodeType == UE::Mutable::Private::NodeModifierMeshClipWithUVMask::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeSurfaceModifierMeshClipWithUVMask::GetStaticType())
 	{
-		UE::Mutable::Private::NodeModifierMeshClipWithUVMask* ModifierMeshClipWithUVMaskVar = StaticCast<UE::Mutable::Private::NodeModifierMeshClipWithUVMask*>(ParentNode);
+		UE::Mutable::Private::NodeSurfaceModifierMeshClipWithUVMask* ModifierMeshClipWithUVMaskVar = StaticCast<UE::Mutable::Private::NodeSurfaceModifierMeshClipWithUVMask*>(ParentNode);
 		AddChildFunc(ModifierMeshClipWithUVMaskVar->ClipMask.get(), FString::Printf(TEXT("CLIP MASK")));
 		AddChildFunc(ModifierMeshClipWithUVMaskVar->ClipLayout.get(), FString::Printf(TEXT("CLIP LAYOUT")));
 	}
 
-	else if (ParentNodeType == UE::Mutable::Private::NodeModifierMeshTransformInMesh::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeSurfaceModifierMeshTransformInMesh::GetStaticType())
 	{
-		UE::Mutable::Private::NodeModifierMeshTransformInMesh* ModifierMeshTransformInMeshVar = StaticCast<UE::Mutable::Private::NodeModifierMeshTransformInMesh*>(ParentNode);
+		UE::Mutable::Private::NodeSurfaceModifierMeshTransformInMesh* ModifierMeshTransformInMeshVar = StaticCast<UE::Mutable::Private::NodeSurfaceModifierMeshTransformInMesh*>(ParentNode);
 		AddChildFunc(ModifierMeshTransformInMeshVar->BoundingMesh.get(), FString::Printf(TEXT("BOUNDING MESH")));
 		AddChildFunc(ModifierMeshTransformInMeshVar->MatrixNode.get(), FString::Printf(TEXT("MESH TRANSFORM")));
 	}
 
-	else if (ParentNodeType == UE::Mutable::Private::NodeModifierMeshTransformWithBone::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeSurfaceModifierMeshTransformWithBone::GetStaticType())
 	{
-		UE::Mutable::Private::NodeModifierMeshTransformWithBone* ModifierMeshTransformWithBoneVar = StaticCast<UE::Mutable::Private::NodeModifierMeshTransformWithBone*>(ParentNode);
+		UE::Mutable::Private::NodeSurfaceModifierMeshTransformWithBone* ModifierMeshTransformWithBoneVar = StaticCast<UE::Mutable::Private::NodeSurfaceModifierMeshTransformWithBone*>(ParentNode);
 		AddChildFunc(ModifierMeshTransformWithBoneVar->MatrixNode.get(), FString::Printf(TEXT("MESH TRANSFORM")));
 	}
 

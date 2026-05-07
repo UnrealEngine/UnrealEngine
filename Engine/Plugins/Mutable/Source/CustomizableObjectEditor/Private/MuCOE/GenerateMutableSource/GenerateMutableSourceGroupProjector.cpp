@@ -429,9 +429,6 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 			return {};
 		}
 
-		FSkeletalMeshComponentInfo* CurrentComponentInfo = GenerationContext.GetCurrentComponentInfo();
-		check(CurrentComponentInfo);
-		
 		PoseEnumParameterNode->Options[0].Value = 0.f;
 		PoseEnumParameterNode->Options[0].Name = "Default pose";
 
@@ -453,7 +450,7 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 
 			check(GroupProjectorTempData.PoseBoneDataArray.Num() == PoseIndex);
 			GroupProjectorTempData.PoseBoneDataArray.AddDefaulted(1);
-			UCustomizableObjectNodeAnimationPose::StaticRetrievePoseInformation(PoseAsset, CurrentComponentInfo->RefSkeletalMesh.Get(),
+			UCustomizableObjectNodeAnimationPose::StaticRetrievePoseInformation(PoseAsset, ProjParamNode->ReferenceSkeletalMesh,
 				GroupProjectorTempData.PoseBoneDataArray[PoseIndex].ArrayBoneName, GroupProjectorTempData.PoseBoneDataArray[PoseIndex].ArrayTransform);
 		}
 	

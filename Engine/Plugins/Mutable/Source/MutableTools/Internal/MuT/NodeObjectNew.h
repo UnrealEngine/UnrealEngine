@@ -16,6 +16,7 @@
 
 namespace UE::Mutable::Private
 {
+	class NodeModifier;
 
 	//! Node that creates a new object by setting its levels-of-detail and its children.
 	class NodeObjectNew : public NodeObject

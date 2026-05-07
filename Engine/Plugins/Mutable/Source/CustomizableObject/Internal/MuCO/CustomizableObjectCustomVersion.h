@@ -249,11 +249,15 @@ struct FCustomizableObjectCustomVersion
 		SkeletalMeshParameterMutableSkeletalMeshPinBackout,
 		
 		NodeComponentMeshAddToNumLODsBackout,
-			
+		
 		NodeComponentMeshAddToNumLODsRestore,
 		
 		SkeletalMeshParameterMutableSkeletalMeshPinRestore,
 
+		ComponentAddSkeletalMeshChangedInputsOrder,		// Make the Component Name pin be above the LOD pins of the Component Mesh Add To node.
+		
+		ComponentAddNodeModifierOutputPin,				// Changed the output type of the Component Mesh Add To node from Component to Modifier.
+		
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

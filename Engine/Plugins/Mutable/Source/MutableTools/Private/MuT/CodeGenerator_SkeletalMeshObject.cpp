@@ -73,7 +73,7 @@ namespace UE::Mutable::Private
     	
     	for (const FirstPassGenerator::FSkeletalMeshData& SkeletalMesh : FirstPass.SkeletalMeshes)
     	{
-    		if (SkeletalMesh.ParentComponent == Options.Component && SkeletalMesh.bIsEntryPoint)
+    		if (SkeletalMesh.ParentSkeletalMeshName == Node->Name && SkeletalMesh.bIsEntryPoint)
     		{
     			GenerateSkeletalMesh(SkeletalMeshResult, SkeletalMeshOptions, SkeletalMesh.SkeletalMeshNode);
     		}

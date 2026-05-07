@@ -5,7 +5,6 @@
 #include "GenerateMutableSource.h"
 #include "GenerateMutableSourceFloat.h"
 #include "GenerateMutableSourceMaterial.h"
-#include "GenerateMutableSourceMesh.h"
 #include "GenerateMutableSourceSurface.h"
 #include "GenerateMutableSourceTransform.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -433,12 +432,8 @@ namespace UE::Mutable::Private
 		{
 			return Generated->Node;
 		}
-
-		if (const UCONodeMutableSkeletalMeshMake* CONodeMutableSkeletalMeshMake = Cast<UCONodeMutableSkeletalMeshMake>(Node))
-		{
-			Result = GenerateMutableSourceSkeletalMeshNew(*CONodeMutableSkeletalMeshMake, GenerationContext, Options);
-		}
-		else if (const UCONodeMutableSkeletalMeshMake* MutableSkeletalMeshNew = Cast<UCONodeMutableSkeletalMeshMake>(Node))
+		
+		if (const UCONodeMutableSkeletalMeshMake* MutableSkeletalMeshNew = Cast<UCONodeMutableSkeletalMeshMake>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshNew(*MutableSkeletalMeshNew, GenerationContext, Options);
 		}

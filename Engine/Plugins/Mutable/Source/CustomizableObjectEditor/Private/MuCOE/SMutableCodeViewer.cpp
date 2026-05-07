@@ -2030,9 +2030,6 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 					const FItemCacheKey Key = { Address, ChildAddress, ChildIndex };
 					const TSharedPtr<FMutableCodeTreeElement>* CachedItem = ItemCache.Find(Key);
 
-					volatile auto a = InProgram.GetOpType(ChildAddress);
-					volatile auto b = InProgram.GetOpType(Address);
-					
 					// If this check fails could mean that in the switch above one type of OP processes its children in one
 					// order but in "ForEachReference" that same operation processes the same children in another order.
 					check(CachedItem);

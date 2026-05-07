@@ -22,7 +22,7 @@
 #include "MuT/NodeImageMaterialBreak.h"
 #include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeMeshApplyPose.h"
-#include "MuT/NodeModifierMeshClipWithMesh.h"
+#include "MuT/NodeSurfaceModifierMeshClipWithMesh.h"
 #include "MuT/NodeObject.h"
 #include "MuT/NodeProjector.h"
 #include "MuT/NodeScalarEnumParameter.h"
@@ -358,6 +358,12 @@ struct FMutableGraphMeshGenerationData
 // Data stored for each processed unreal graph node, stored in the cache.
 struct FGeneratedData
 {
+	FGeneratedData(const UEdGraphNode* InSource, const TArray<UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier>>& InModifierNodes)
+	{
+		Source = InSource;
+		ModifierNodes = InModifierNodes;
+	}
+	
 	FGeneratedData(const UEdGraphNode* InSource, UE::Mutable::Private::NodePtr InNode)
 	{
 		Source = InSource;
@@ -366,6 +372,7 @@ struct FGeneratedData
 
 	const UEdGraphNode* Source;
 	UE::Mutable::Private::NodePtr Node;
+	TArray<UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier>> ModifierNodes;
 };
 
 

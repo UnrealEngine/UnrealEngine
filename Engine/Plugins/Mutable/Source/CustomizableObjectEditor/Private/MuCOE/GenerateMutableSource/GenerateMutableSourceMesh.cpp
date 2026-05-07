@@ -294,7 +294,7 @@ void GetLODAndSection(const FMutableCompilationContext& Context, const FMutableS
 }
 
 
-void BuildRemappedBonesArray(const FSkeletalMeshComponentInfo& InComponentInfo, TObjectPtr<const USkeletalMesh> InSkeletalMesh, int32 InLODIndex, const TArray<FBoneIndexType>& InRequiredBones, TArray<FBoneIndexType>& OutRemappedBones)
+void BuildRemappedBonesArray(TObjectPtr<const USkeletalMesh> InSkeletalMesh, int32 InLODIndex, const TArray<FBoneIndexType>& InRequiredBones, TArray<FBoneIndexType>& OutRemappedBones)
 {
 	if (!InSkeletalMesh)
 	{
@@ -1080,33 +1080,8 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 			return UE::Tasks::MakeCompletedTask<void>();
 		}
 
-		FSkeletalMeshComponentInfo* MutComponentInfo = Context.GetComponentInfo(Source.ComponentId);
-		check(MutComponentInfo);
-
-		USkeletalMesh* ComponentRefSkeletalMesh = MutComponentInfo->RefSkeletalMesh.Get();
-		USkeleton* ComponentRefSkeleton = MutComponentInfo->RefSkeleton;
-		check(ComponentRefSkeletalMesh);
-		check(ComponentRefSkeleton);
-
-		// Compatibility check and add skeleton references
-		{
-			FString ErrorMessage;
-			const bool bCompatible = IsSkeletalMeshCompatibleWithRefSkeleton(*MutComponentInfo, SkeletalMesh, ErrorMessage);
-			MutComponentInfo->SkeletonCompatibility.Add(reinterpret_cast<SIZE_T>(Skeleton), bCompatible);
-
-			if (!bCompatible)
-			{
-				if (!ErrorMessage.IsEmpty())
-				{
-					Context.Log(FText::FromString(ErrorMessage), Source.MessageContext, EMessageSeverity::Warning);
-				}
-				return UE::Tasks::MakeCompletedTask<void>();
-			}
-
-			// Add the skeleton object
-			MutableMesh->SkeletonObjects.AddUnique(Context.PassthroughObjectFactory.Add(*const_cast<USkeleton*>(Skeleton), false));
-		}
-
+		MutableMesh->SkeletonObjects.AddUnique(Context.PassthroughObjectFactory.Add(*const_cast<USkeleton*>(Skeleton), false));
+		
 		// RefSkeleton check
 		{
 			// Ensure the bones used by the Skeletal Mesh exits in the Mesh's Skeleton
@@ -1144,7 +1119,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 
 		// Remove bones and build an array to remap indices of the BoneMap
 		TArray<FBoneIndexType> RemappedBones;
-		BuildRemappedBonesArray(*MutComponentInfo, SkeletalMesh, LODIndex, SourceRequiredBones, RemappedBones);
+		BuildRemappedBonesArray(SkeletalMesh, LODIndex, SourceRequiredBones, RemappedBones);
 
 		// Build RequiredBones array
 		TArray<FBoneIndexType> RequiredBones;
@@ -3298,13 +3273,13 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		{
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> InputMeshNode = GenerateMutableSourceMesh(InputMeshPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
 
-			if (GenerationContext.GetCurrentComponentInfo()->RefSkeletalMesh)
+			if (TypedNode->ReferenceSkeletalMesh)
 			{
 				if (TypedNode->PoseAsset)
 				{
 					TArray<FName> ArrayBoneName;
 					TArray<FTransform> ArrayTransform;
-					UCustomizableObjectNodeAnimationPose::StaticRetrievePoseInformation(TypedNode->PoseAsset, GenerationContext.GetCurrentComponentInfo()->RefSkeletalMesh.Get(), ArrayBoneName, ArrayTransform);
+					UCustomizableObjectNodeAnimationPose::StaticRetrievePoseInformation(TypedNode->PoseAsset, TypedNode->ReferenceSkeletalMesh, ArrayBoneName, ArrayTransform);
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshApplyPose> NodeMeshApplyPose = CreateNodeMeshApplyPose(GenerationContext, InputMeshNode, ArrayBoneName, ArrayTransform);
 
 					if (NodeMeshApplyPose)

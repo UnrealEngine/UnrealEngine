@@ -5,7 +5,7 @@
 #include "MuR/Ptr.h"
 #include "MuR/Types.h"
 #include "MuT/Node.h"
-#include "MuT/NodeModifier.h"
+#include "MuT/NodeSurfaceModifier.h"
 #include "MuT/NodeMesh.h"
 #include "MuT/NodeMatrix.h"
 
@@ -15,7 +15,7 @@ namespace UE::Mutable::Private
 {
 
 /** */
-class NodeModifierMeshTransformInMesh : public NodeModifier
+class NodeSurfaceModifierMeshTransformInMesh : public NodeSurfaceModifier
 {
 public:
 
@@ -33,7 +33,7 @@ public:
 protected:
 
 	/** Forbidden. Manage with the Ptr<> template. */
-	virtual ~NodeModifierMeshTransformInMesh() override = default;
+	virtual ~NodeSurfaceModifierMeshTransformInMesh() override = default;
 
 private:
 

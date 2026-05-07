@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MuT/NodeModifierMeshClipWithMesh.h"
+#include "MuT/NodeSurfaceModifierMeshClipWithMesh.h"
 #include "MuT/Table.h"
 #include "Animation/AnimInstance.h"
 #include "UObject/SoftObjectPtr.h"

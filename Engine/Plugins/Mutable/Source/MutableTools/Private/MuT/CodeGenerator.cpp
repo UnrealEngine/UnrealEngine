@@ -56,14 +56,14 @@
 #include "MuT/NodeImageConstant.h"
 #include "MuT/NodeMesh.h"
 #include "MuT/NodeMeshConstant.h"
-#include "MuT/NodeModifier.h"
-#include "MuT/NodeModifierMeshClipDeform.h"
-#include "MuT/NodeModifierMeshClipMorphPlane.h"
-#include "MuT/NodeModifierMeshClipWithMesh.h"
-#include "MuT/NodeModifierMeshClipWithUVMask.h"
-#include "MuT/NodeModifierMeshTransformInMesh.h"
-#include "MuT/NodeModifierMeshTransformWithBone.h"
-#include "MuT/NodeModifierSurfaceEdit.h"
+#include "MuT/NodeSurfaceModifier.h"
+#include "MuT/NodeSurfaceModifierMeshClipDeform.h"
+#include "MuT/NodeSurfaceModifierMeshClipMorphPlane.h"
+#include "MuT/NodeSurfaceModifierMeshClipWithMesh.h"
+#include "MuT/NodeSurfaceModifierMeshClipWithUVMask.h"
+#include "MuT/NodeSurfaceModifierMeshTransformInMesh.h"
+#include "MuT/NodeSurfaceModifierMeshTransformWithBone.h"
+#include "MuT/NodeSurfaceModifierSurfaceEdit.h"
 #include "MuT/NodeObject.h"
 #include "MuT/NodeObjectNew.h"
 #include "MuT/NodeRange.h"
@@ -225,7 +225,7 @@ namespace UE::Mutable::Private
 			return;
 		}
 
-		else if (InNode->GetType()->IsA(NodeModifier::GetStaticType()))
+		else if (InNode->GetType()->IsA(NodeSurfaceModifier::GetStaticType()))
 		{
 			// This happens only if we generate a node graph that has a modifier at the root.
 			return;
@@ -435,7 +435,7 @@ namespace UE::Mutable::Private
 
 
 	Ptr<ASTOp> CodeGenerator::GenerateImageBlockPatch(Ptr<ASTOp> InBlockOp,
-		const NodeModifierSurfaceEdit::FTexture& Patch,
+		const NodeSurfaceModifierSurfaceEdit::FTexture& Patch,
 		TManagedPtr<FImage> PatchMask,
 		Ptr<ASTOp> conditionAd,
 		const FImageGenerationOptions& ImageOptions )
@@ -553,12 +553,6 @@ namespace UE::Mutable::Private
 		if (Type == NodeComponentNew::GetStaticType())
 		{
 			GenerateComponent_New(InOptions, OutResult, static_cast<const NodeComponentNew*>(InUntypedNode));
-		}
-		else if (Type == NodeComponentEdit::GetStaticType())
-		{
-			// Nothing to do because it is all preprocessed in the first code generator stage
-			//GenerateComponent_Edit(InOptions, OutResult, static_cast<const NodeComponentEdit*>(InUntypedNode));
-			OutResult.Op = InOptions.BaseInstance;
 		}
 		else if (Type == NodeComponentSwitch::GetStaticType())
 		{
@@ -793,7 +787,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	TManagedPtr<FImage> CodeGenerator::GenerateImageBlockPatchMask(const NodeModifierSurfaceEdit::FTexture& Patch, FIntPoint GridSize, int32 BlockPixelsX, int32 BlockPixelsY, box<FIntVector2> RectInCells )
+	TManagedPtr<FImage> CodeGenerator::GenerateImageBlockPatchMask(const NodeSurfaceModifierSurfaceEdit::FTexture& Patch, FIntPoint GridSize, int32 BlockPixelsX, int32 BlockPixelsY, box<FIntVector2> RectInCells )
 	{
 		// Create a patching mask for the block
 		TManagedPtr<FImage> PatchMask;
@@ -1692,9 +1686,9 @@ namespace UE::Mutable::Private
 				continue;
 			}
 
-			if (Modifier.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
+			if (Modifier.Node->GetType() == NodeSurfaceModifierSurfaceEdit::GetStaticType())
 			{
-				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(Modifier.Node);
+				const NodeSurfaceModifierSurfaceEdit* Edit = static_cast<const NodeSurfaceModifierSurfaceEdit*>(Modifier.Node);
 
 				bool bAffectsCurrentLOD = Edit->LODs.IsValidIndex(CurrentLOD);
 				if (bAffectsCurrentLOD && Edit->LODs[CurrentLOD].MeshAdd)
@@ -1864,9 +1858,9 @@ namespace UE::Mutable::Private
 				continue;
 			}
 
-			if (Modifier.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
+			if (Modifier.Node->GetType() == NodeSurfaceModifierSurfaceEdit::GetStaticType())
 			{
-				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(Modifier.Node);
+				const NodeSurfaceModifierSurfaceEdit* Edit = static_cast<const NodeSurfaceModifierSurfaceEdit*>(Modifier.Node);
 
 				bool bAffectsCurrentLOD = Edit->LODs.IsValidIndex(CurrentLOD);
 
@@ -1926,9 +1920,9 @@ namespace UE::Mutable::Private
 				continue;
 			}
 
-			if (Modifier.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
+			if (Modifier.Node->GetType() == NodeSurfaceModifierSurfaceEdit::GetStaticType())
 			{
-				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(Modifier.Node);
+				const NodeSurfaceModifierSurfaceEdit* Edit = static_cast<const NodeSurfaceModifierSurfaceEdit*>(Modifier.Node);
 				if (Edit->MeshMorph.IsEmpty())
 				{
 					continue;
@@ -2042,9 +2036,9 @@ namespace UE::Mutable::Private
 				continue;
 			}
 
-			if (Modifier.Node->GetType() == NodeModifierMeshClipWithMesh::GetStaticType())
+			if (Modifier.Node->GetType() == NodeSurfaceModifierMeshClipWithMesh::GetStaticType())
 			{
-				const NodeModifierMeshClipWithMesh* TypedClipNode = static_cast<const NodeModifierMeshClipWithMesh*>(Modifier.Node);
+				const NodeSurfaceModifierMeshClipWithMesh* TypedClipNode = static_cast<const NodeSurfaceModifierMeshClipWithMesh*>(Modifier.Node);
 
 				FMeshGenerationDynamicOptions RemoveMeshDynamicOptions;
 				RemoveMeshDynamicOptions.bLayouts = false;
@@ -2094,7 +2088,7 @@ namespace UE::Mutable::Private
 				continue;
 			}
 
-			if (Modifier.Node->GetType() == NodeModifierMeshClipWithUVMask::GetStaticType())
+			if (Modifier.Node->GetType() == NodeSurfaceModifierMeshClipWithUVMask::GetStaticType())
 			{
 				// Create a constant mesh with the original UVs required by this modifier.
 				// TODO: Optimize, by caching.
@@ -2126,7 +2120,7 @@ namespace UE::Mutable::Private
 
 				check(TargetMeshTask.IsValid())
 
-				const NodeModifierMeshClipWithUVMask* TypedClipNode = static_cast<const NodeModifierMeshClipWithUVMask*>(Modifier.Node);
+				const NodeSurfaceModifierMeshClipWithUVMask* TypedClipNode = static_cast<const NodeSurfaceModifierMeshClipWithUVMask*>(Modifier.Node);
 
 				Ptr<ASTOp> MaskImage;
 				TManagedPtr<const FLayout> Layout;
@@ -2230,9 +2224,9 @@ namespace UE::Mutable::Private
 				continue;
 			}
 
-			if (Modifier.Node->GetType() == NodeModifierMeshClipMorphPlane::GetStaticType())
+			if (Modifier.Node->GetType() == NodeSurfaceModifierMeshClipMorphPlane::GetStaticType())
 			{
-				const NodeModifierMeshClipMorphPlane* TypedNode = static_cast<const NodeModifierMeshClipMorphPlane*>(Modifier.Node);
+				const NodeSurfaceModifierMeshClipMorphPlane* TypedNode = static_cast<const NodeSurfaceModifierMeshClipMorphPlane*>(Modifier.Node);
 
 				LastMeshTask = UE::Tasks::Launch(TEXT("MutableModifier"),
 					[LastMeshTask, PreModifiersTask, Modifier, TypedNode]() mutable
@@ -2313,9 +2307,9 @@ namespace UE::Mutable::Private
 				continue;
 			}
 
-			if (Modifier.Node->GetType() == NodeModifierMeshClipDeform::GetStaticType())
+			if (Modifier.Node->GetType() == NodeSurfaceModifierMeshClipDeform::GetStaticType())
 			{
-				const NodeModifierMeshClipDeform* TypedClipNode = static_cast<const NodeModifierMeshClipDeform*>(Modifier.Node);
+				const NodeSurfaceModifierMeshClipDeform* TypedClipNode = static_cast<const NodeSurfaceModifierMeshClipDeform*>(Modifier.Node);
 
 				FMeshGenerationStaticOptions ClipStaticOptions(StaticOptions);
 				ClipStaticOptions.ActiveTags.Empty();
@@ -2370,9 +2364,9 @@ namespace UE::Mutable::Private
 				continue;
 			}
 
-			if (Modifier.Node->GetType()== NodeModifierMeshTransformInMesh::GetStaticType())
+			if (Modifier.Node->GetType()== NodeSurfaceModifierMeshTransformInMesh::GetStaticType())
 			{
-				const NodeModifierMeshTransformInMesh* TypedTransformNode = static_cast<const NodeModifierMeshTransformInMesh*>(Modifier.Node);
+				const NodeSurfaceModifierMeshTransformInMesh* TypedTransformNode = static_cast<const NodeSurfaceModifierMeshTransformInMesh*>(Modifier.Node);
 
 				// If a matrix node is not connected, the op won't do anything, so let's not create it at all.
 				if (!TypedTransformNode->MatrixNode)
@@ -2441,9 +2435,9 @@ namespace UE::Mutable::Private
 				);
 
 			}
-			else if (Modifier.Node->GetType() == NodeModifierMeshTransformWithBone::GetStaticType())
+			else if (Modifier.Node->GetType() == NodeSurfaceModifierMeshTransformWithBone::GetStaticType())
 			{
-				const NodeModifierMeshTransformWithBone* TypedTransformNode = static_cast<const NodeModifierMeshTransformWithBone*>(Modifier.Node);
+				const NodeSurfaceModifierMeshTransformWithBone* TypedTransformNode = static_cast<const NodeSurfaceModifierMeshTransformWithBone*>(Modifier.Node);
 
 				// If a matrix node is not connected, the op won't do anything, so let's not create it at all.
 				if (TypedTransformNode->MatrixNode)
@@ -2509,9 +2503,9 @@ namespace UE::Mutable::Private
 		// Process patch image modifiers (from edit modifiers)
 		for (const FirstPassGenerator::FModifier& Modifier : Modifiers)
 		{
-			if (Modifier.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
+			if (Modifier.Node->GetType() == NodeSurfaceModifierSurfaceEdit::GetStaticType())
 			{
-				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(Modifier.Node);
+				const NodeSurfaceModifierSurfaceEdit* Edit = static_cast<const NodeSurfaceModifierSurfaceEdit*>(Modifier.Node);
 
 				bool bAffectsCurrentLOD = Edit->LODs.IsValidIndex(CurrentLOD);
 
@@ -2520,8 +2514,8 @@ namespace UE::Mutable::Private
 					continue;
 				}
 
-				const NodeModifierSurfaceEdit::FTexture* MatchingEdit = Edit->LODs[CurrentLOD].Textures.FindByPredicate(
-					[&](const NodeModifierSurfaceEdit::FTexture& Candidate)
+				const NodeSurfaceModifierSurfaceEdit::FTexture* MatchingEdit = Edit->LODs[CurrentLOD].Textures.FindByPredicate(
+					[&](const NodeSurfaceModifierSurfaceEdit::FTexture& Candidate)
 					{
 						return (Candidate.MaterialParameterKey == ImageParameterKey);
 					});
@@ -2591,9 +2585,9 @@ namespace UE::Mutable::Private
 		int32 EditIndex = 0;
 		for (const FirstPassGenerator::FModifier& Modifier : Modifiers)
 		{
-			if (Modifier.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
+			if (Modifier.Node->GetType() == NodeSurfaceModifierSurfaceEdit::GetStaticType())
 			{
-				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(Modifier.Node);
+				const NodeSurfaceModifierSurfaceEdit* Edit = static_cast<const NodeSurfaceModifierSurfaceEdit*>(Modifier.Node);
 
 				int32 ThisEditIndex = EditIndex;
 				++EditIndex;
@@ -2604,8 +2598,8 @@ namespace UE::Mutable::Private
 					continue;
 				}
 
-				const NodeModifierSurfaceEdit::FTexture* MatchingEdit = Edit->LODs[CurrentLOD].Textures.FindByPredicate(
-					[&](const NodeModifierSurfaceEdit::FTexture& Candidate)
+				const NodeSurfaceModifierSurfaceEdit::FTexture* MatchingEdit = Edit->LODs[CurrentLOD].Textures.FindByPredicate(
+					[&](const NodeSurfaceModifierSurfaceEdit::FTexture& Candidate)
 					{
 						return (Candidate.MaterialParameterKey == ImageParameterKey);
 					});
@@ -2727,9 +2721,9 @@ namespace UE::Mutable::Private
 		for (const FirstPassGenerator::FModifier& Mod : Modifiers)
 		{
 			// A mistake in the surface edit modifier usually results in no change visible. Try to detect it.
-			if (Mod.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType() && Node.Material->GetType() == NodeMaterialModify::GetStaticType())
+			if (Mod.Node->GetType() == NodeSurfaceModifierSurfaceEdit::GetStaticType() && Node.Material->GetType() == NodeMaterialModify::GetStaticType())
 			{
-				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(Mod.Node);
+				const NodeSurfaceModifierSurfaceEdit* Edit = static_cast<const NodeSurfaceModifierSurfaceEdit*>(Mod.Node);
 				const NodeMaterialModify* Material = static_cast<const NodeMaterialModify*>(Node.Material.get());
 
 				// If this edit is not affected by the current LOD, then ignore the check.
@@ -2742,7 +2736,7 @@ namespace UE::Mutable::Private
 
 				bool bAtLeastSomeTexture = false;
 
-				for (const NodeModifierSurfaceEdit::FTexture& Texture : Edit->LODs[CurrentLOD].Textures)
+				for (const NodeSurfaceModifierSurfaceEdit::FTexture& Texture : Edit->LODs[CurrentLOD].Textures)
 				{
 					const FImageParameterData* MatchingEdit = Material->ImageParameters.Find(Texture.MaterialParameterKey);
 
@@ -2763,9 +2757,9 @@ namespace UE::Mutable::Private
 		// Process patch image modifiers (from edit modifiers)
 		for (const FirstPassGenerator::FModifier& Modifier : Modifiers)
 		{
-			if (Modifier.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
+			if (Modifier.Node->GetType() == NodeSurfaceModifierSurfaceEdit::GetStaticType())
 			{
-				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(Modifier.Node);
+				const NodeSurfaceModifierSurfaceEdit* Edit = static_cast<const NodeSurfaceModifierSurfaceEdit*>(Modifier.Node);
 
 				bool bAffectsLOD = Edit->LODs.IsValidIndex(LODIndex);
 
@@ -2774,8 +2768,8 @@ namespace UE::Mutable::Private
 					continue;
 				}
 
-				const NodeModifierSurfaceEdit::FTexture* MatchingEdit = Edit->LODs[LODIndex].Textures.FindByPredicate(
-					[&](const NodeModifierSurfaceEdit::FTexture& Candidate)
+				const NodeSurfaceModifierSurfaceEdit::FTexture* MatchingEdit = Edit->LODs[LODIndex].Textures.FindByPredicate(
+					[&](const NodeSurfaceModifierSurfaceEdit::FTexture& Candidate)
 					{
 						return (Candidate.MaterialParameterKey == ImageKey);
 					});
