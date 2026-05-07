@@ -54,9 +54,6 @@ private:
 		meta=(PCG_NotOverridable, EditCondition="Mode == EPVDistributionSettingsMode::HormoneBasedSettings", EditConditionHides))
 	FPVDistributionHormoneBasedParams HormoneBasedSettings;
 
-	UPROPERTY(EditAnywhere, Category="Misc Settings", meta=(PCG_Overridable))
-	int32 RandomSeed = 123456;
-
 	UPROPERTY(EditAnywhere, Category="Vector Settings",
 		meta=(PCG_NotOverridable, ShowOnlyInnerProperties))
 	FPVDistributionVectorParams VectorSettings;
@@ -64,6 +61,12 @@ private:
 	UPROPERTY(EditAnywhere, Category="ConditionSettings",
 		meta=(PCG_NotOverridable, ShowOnlyInnerProperties))
 	FPVDistributionConditionParams ConditionSettings;
+
+	UPROPERTY(EditAnywhere, Category = "Misc Settings", meta = (PCG_Overridable))
+	int32 RandomSeed = 123456;
+
+	UPROPERTY(EditAnywhere, Category = "Misc Settings", meta = (PCG_Overridable))
+	bool bRecomputeLight = true;
 };
 
 class FPVGrafterElement : public FPVBaseElement

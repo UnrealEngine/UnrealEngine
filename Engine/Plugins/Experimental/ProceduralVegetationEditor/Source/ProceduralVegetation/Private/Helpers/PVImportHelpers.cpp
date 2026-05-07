@@ -850,6 +850,7 @@ PV::ImportHelper::EAppendGrowthDataResult PV::ImportHelper::AppendGrowthData(FMa
 		auto SrcBudLateral    = FBudLateralMeristemAttribute::GetAttribute(Source);
 		auto SrcBudHormone    = FBudHormoneLevelsAttribute::GetAttribute(Source);
 		auto SrcPlantGrad     = FPointPlantGradientAttribute::GetAttribute(Source);
+		auto SrcGroundGrad    = FPointGroundGradientAttribute::GetAttribute(Source);
 		auto SrcBudLight      = FBudLightDetectedAttribute::GetAttribute(Source);
 		auto SrcBudDev        = FBudDevelopmentAttribute::GetAttribute(Source);
 
@@ -864,6 +865,7 @@ PV::ImportHelper::EAppendGrowthDataResult PV::ImportHelper::AppendGrowthData(FMa
 		auto DstBudLateral    = FBudLateralMeristemAttribute::GetAttribute(Target);
 		auto DstBudHormone    = FBudHormoneLevelsAttribute::GetAttribute(Target);
 		auto DstPlantGrad     = FPointPlantGradientAttribute::GetAttribute(Target);
+		auto DstGroundGrad    = FPointGroundGradientAttribute::GetAttribute(Target);
 		auto DstBudLight      = FBudLightDetectedAttribute::GetAttribute(Target);
 		auto DstBudDev        = FBudDevelopmentAttribute::GetAttribute(Target);
 
@@ -877,6 +879,7 @@ PV::ImportHelper::EAppendGrowthDataResult PV::ImportHelper::AppendGrowthData(FMa
 			DstTrunkGrad[Dst]        = SrcTrunkGrad[i];
 			DstScale[Dst]            = SrcScale[i];
 			DstPlantGrad[Dst]        = SrcPlantGrad[i];
+			DstGroundGrad[Dst]       = SrcGroundGrad[i];
 			DstBudDir[Dst].Array     = SrcBudDir[i].Array;
 			DstBudStatus[Dst].Array  = SrcBudStatus[i].Array;
 			DstBudLateral[Dst].Array = SrcBudLateral[i].Array;
@@ -980,6 +983,7 @@ void PV::ImportHelper::CreateEmptyGrowthData(FManagedArrayCollection& OutCollect
 	FBudLateralMeristemAttribute::AddAttribute(OutCollection);
 	FBudHormoneLevelsAttribute::AddAttribute(OutCollection);
 	FPointPlantGradientAttribute::AddAttribute(OutCollection, 0);
+	FPointGroundGradientAttribute::AddAttribute(OutCollection);
 	FPointBudNumberAttribute::AddAttribute(OutCollection, 0);
 	FBudLightDetectedAttribute::AddAttribute(OutCollection);
 	FBudDevelopmentAttribute::AddAttribute(OutCollection);

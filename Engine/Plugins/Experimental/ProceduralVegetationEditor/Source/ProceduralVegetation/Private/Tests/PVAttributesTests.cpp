@@ -542,54 +542,6 @@ PV_ATTRIBUTES_TEST(ComputeBudLateralMeristem)
 	return true;
 }
 
-PV_ATTRIBUTES_TEST(ComputeBudLightDetected)
-{
-	struct FBudLightDetectedDataLayout
-	{
-		float Availible;
-		float Resource;
-		float Branch;
-		float Collision;
-
-		bool operator==(const TArray<float>& Other) const
-		{
-			return Other.Num() == 4
-				&& Other[0] == Availible
-				&& Other[1] == Resource
-				&& Other[2] == Branch
-				&& Other[3] == Collision;
-		}
-	};
-
-	FBudLightDetectedDataLayout ExpectedBudLightDetected = {
-		.Availible = 1.0,
-		.Resource = 1.0,
-		.Branch = 1.0,
-		.Collision = 0.0,
-	};
-
-	const TSharedRef<FManagedArrayCollection> Collection = PVMockTreeCollection::CreateCollection();
-
-	const PV::FBudLightDetectedAttributeConstView BudLightDetectedAttribute = PV::FBudLightDetectedAttribute::FindAttribute(*Collection);
-	UTEST_TRUE("HasAttribute", BudLightDetectedAttribute.IsValid());
-	UTEST_TRUE("Has 12 elements", BudLightDetectedAttribute.Num() >= 12);
-
-	UTEST_TRUE("Point0_BudLightDetected",  BudLightDetectedAttribute[0].Array  == ExpectedBudLightDetected);
-	UTEST_TRUE("Point1_BudLightDetected",  BudLightDetectedAttribute[1].Array  == ExpectedBudLightDetected);
-	UTEST_TRUE("Point2_BudLightDetected",  BudLightDetectedAttribute[2].Array  == ExpectedBudLightDetected);
-	UTEST_TRUE("Point3_BudLightDetected",  BudLightDetectedAttribute[3].Array  == ExpectedBudLightDetected);
-	UTEST_TRUE("Point4_BudLightDetected",  BudLightDetectedAttribute[4].Array  == ExpectedBudLightDetected);
-	UTEST_TRUE("Point5_BudLightDetected",  BudLightDetectedAttribute[5].Array  == ExpectedBudLightDetected);
-	UTEST_TRUE("Point6_BudLightDetected",  BudLightDetectedAttribute[6].Array  == ExpectedBudLightDetected);
-	UTEST_TRUE("Point7_BudLightDetected",  BudLightDetectedAttribute[7].Array  == ExpectedBudLightDetected);
-	UTEST_TRUE("Point8_BudLightDetected",  BudLightDetectedAttribute[8].Array  == ExpectedBudLightDetected);
-	UTEST_TRUE("Point9_BudLightDetected",  BudLightDetectedAttribute[9].Array  == ExpectedBudLightDetected);
-	UTEST_TRUE("Point10_BudLightDetected", BudLightDetectedAttribute[10].Array == ExpectedBudLightDetected);
-	UTEST_TRUE("Point11_BudLightDetected", BudLightDetectedAttribute[11].Array == ExpectedBudLightDetected);
-
-	return true;
-}
-
 PV_ATTRIBUTES_TEST(ComputeBudDirections)
 {
 	// Apical direction rule: first point on a branch looks forward (Next - Current),

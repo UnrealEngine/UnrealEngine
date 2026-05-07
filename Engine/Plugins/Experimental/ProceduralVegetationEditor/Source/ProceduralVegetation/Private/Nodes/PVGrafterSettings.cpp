@@ -285,8 +285,9 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 			ScaleSettings,
 			AxilSettings,
 			VectorSettings,
+			ConditionSettings,
 			Settings->RandomSeed,
-			ConditionSettings);
+			Settings->bRecomputeLight);
 	}
 	else
 	{
@@ -344,8 +345,9 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 			AngleSettings,
 			ScaleSettings,
 			VectorSettings,
+			ConditionSettings,
 			Settings->RandomSeed,
-			ConditionSettings);
+			Settings->bRecomputeLight);
 	}
 
 	OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
