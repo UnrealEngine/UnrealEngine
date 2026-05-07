@@ -1225,15 +1225,45 @@ export class PerforceContext {
 			failures.push(...reasons)
 		}
 
+		const buildPrintCommands = (
+			results: any[],
+			sourceByTarget: Map<string, string>,
+			cmdLabel: string
+		) => {
+			const seen = new Set<string>()
+			for (const r of results) {
+				const sourceDepotFile = sourceByTarget.get(r.depotFile)
+				if (!sourceDepotFile) {
+					failures.push(`p4 ${cmdLabel} returned unexpected target file ${r.depotFile} for CL# ${source.changelist}`)
+					continue
+				}
+				if (seen.has(r.depotFile)) {
+					failures.push(`p4 ${cmdLabel} returned duplicate entry for ${r.depotFile} in CL# ${source.changelist}`)
+					continue
+				}
+				seen.add(r.depotFile)
+				printCommands.push([`${sourceDepotFile}@${source.changelist}`, r.clientFile])
+			}
+			if (seen.size < sourceByTarget.size) {
+				for (const targetDepotFile of sourceByTarget.keys()) {
+					if (!seen.has(targetDepotFile)) {
+						failures.push(`p4 ${cmdLabel} did not return result for target file ${targetDepotFile} in CL# ${source.changelist}`)
+					}
+				}
+			}
+		}
+
 		sortedFiles.forEach((files, action) => {
 			if (action.startsWith('add')) {
 				const fileType = action.slice(4)
 				for (let i=0; i < files.length; i += FILES_PER_ACTION) {
 					const filesSlice = files.slice(i,i+FILES_PER_ACTION)
 					const targetDepotFiles = filesSlice.map(([_, targetDepotFile]) => targetDepotFile)
+					const sourceByTarget = new Map<string, string>(
+						filesSlice.map(([file, targetDepotFile]) => [targetDepotFile, file.depotFile]))
 					promises.push(
 						targetP4.add(roboWorkspace, dest_changelist, targetDepotFiles, fileType, p4quiet)
-						        .then(adds => adds.forEach((add, index) => printCommands.push([`${filesSlice[index][0].depotFile}@${source.changelist}`, add.clientFile])))
+						        .then(adds => buildPrintCommands(adds, sourceByTarget, 'add'))
 						        .catch(reason => HandleCaughtError(reason))
 					)
 				}
@@ -1243,10 +1273,12 @@ export class PerforceContext {
 				for (let i=0; i < files.length; i += FILES_PER_ACTION) {
 					const filesSlice = files.slice(i,i+FILES_PER_ACTION)
 					const targetDepotFiles = filesSlice.map(([_, targetDepotFile]) => targetDepotFile)
+					const sourceByTarget = new Map<string, string>(
+						filesSlice.map(([file, targetDepotFile]) => [targetDepotFile, file.depotFile]))
 					promises.push(
 						targetP4.sync(roboWorkspace, targetDepotFiles, {opts: ['-k'], quiet: p4quiet})
-						        .then(syncs => { 
-									syncs.forEach((sync, index) => printCommands.push([`${filesSlice[index][0].depotFile}@${source.changelist}`, sync.clientFile]))
+						        .then(syncs => {
+									buildPrintCommands(syncs, sourceByTarget, 'sync -k')
 									return targetP4.edit(roboWorkspace, dest_changelist, targetDepotFiles, ['-k', '-t', fileType], p4quiet)
 									               .catch(reason => HandleCaughtError(reason))
 						        })
