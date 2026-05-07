@@ -1296,7 +1296,12 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 					It.GetCurrentPacketTimestamp(Connection);
 				}
 
+				const FDateTime PacketProcessingStartUTC = IngressFlowControl ? FDateTime::UtcNow() : FDateTime();
 				Connection->ReceivedRawPacket((uint8*)ReceivedPacket.DataView.GetData(), ReceivedPacket.DataView.NumBytes());
+				if (IngressFlowControl)
+				{
+					IngressFlowControl->OnPacketProcessed(FDateTime::UtcNow() - PacketProcessingStartUTC);
+				}
 			}
 		}
 	}

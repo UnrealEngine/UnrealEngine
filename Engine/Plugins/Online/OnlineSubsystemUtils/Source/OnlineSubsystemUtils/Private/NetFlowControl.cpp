@@ -6,6 +6,7 @@
 #include "Engine/NetConnection.h"
 #include "HAL/IConsoleManager.h"
 #include "IpNetDriver.h"
+#include "Math/UnrealMathUtility.h"
 #include "Performance/EnginePerformanceTargets.h"
 #include "Templates/UniquePtr.h"
 
@@ -24,6 +25,9 @@ DEFINE_LOG_CATEGORY_STATIC(LogNetFlowControl, Log, LOG_NET_FLOW_CONTROL_MAX_LOG_
 // - net.IpNetDriverUseReceiveThread=1
 // - net.UseRecvMulti=1
 // - net.UseRecvTimestamps=1
+// Additionally, Ingress flow control must be enabled via CVar "net.IngressFlowControl=true" (in IpNetDriver).
+//
+// `net.DoPacketOrderCorrection` should be disabled to avoid undesirable head-of-line blocking.
 
 // Flow control algorithms:
 // - None: Deliver everything that arrives, every frame. Chance of overload (hitching).
@@ -34,7 +38,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogNetFlowControl, Log, LOG_NET_FLOW_CONTROL_MAX_LOG_
 static TAutoConsoleVariable<FString> CVarFlowControlType(
 	TEXT("net.FlowControlType"),
 	FString("None"),
-	TEXT("Flow control algorithm to use for ingress (incoming) network traffic. Supported values: \"None\", \"TargetDuration\", \"CoDel\""));
+	TEXT("Flow control algorithm to use for ingress (incoming) network traffic. "
+		"Supported values: \"None\", \"Aggro\", \"CoDel\", \"TargetDuration\""));
 
 static TAutoConsoleVariable<int32> CVarMinPacketsToDeliver(
 	TEXT("net.FlowControl.MinPacketsToDeliver"),
@@ -63,17 +68,25 @@ static TAutoConsoleVariable<int32> CVarCoDelIntervalMilliseconds(
 	100,
 	TEXT("Sample window (INTERVAL) milliseconds for CoDel flow control algorithm."));
 
+static TAutoConsoleVariable<int32> CVarAggroFlowControlTargetDurationMilliseconds(
+	TEXT("net.AggroFlowControl.TargetDurationMilliseconds"),
+	10,
+	TEXT("Target (maximum) amount of time to spend processing network traffic each tick (frame)."));
+
 namespace UE::Net
 {
 	TUniquePtr<IIngressFlowControl> MakeIngressFlowController()
 	{
-		static const FString CoDel("CoDel");
-		static const FString TargetDuration("TargetDuration");
+		const FString Aggro("Aggro");
+		const FString CoDel("CoDel");
+		const FString TargetDuration("TargetDuration");
 
 		// Local string copy for thread safety
 		const FString ConfiguredController = CVarFlowControlType.GetValueOnAnyThread();
 
-		return ConfiguredController.Equals(CoDel, ESearchCase::IgnoreCase)
+		return ConfiguredController.Equals(Aggro, ESearchCase::IgnoreCase)
+			? TUniquePtr<IIngressFlowControl>(MakeUnique<FAggroFlowControl>())
+			: ConfiguredController.Equals(CoDel, ESearchCase::IgnoreCase)
 			? TUniquePtr<IIngressFlowControl>(MakeUnique<FCoDelFlowControl>())
 			: ConfiguredController.Equals(TargetDuration, ESearchCase::IgnoreCase)
 			? TUniquePtr<IIngressFlowControl>(MakeUnique<FTargetDurationFlowControl>())
@@ -289,6 +302,96 @@ namespace UE::Net
 		UE_LOGF(LogNetFlowControl, Verbose, "Dropping packet due to flow control");
 		Queue.Dequeue();
 		++DropCount;
+	}
+
+	FAggroFlowControl::FAggroFlowControl()
+	{
+		if (const int32 ConfigTargetDurationMilliseconds = CVarAggroFlowControlTargetDurationMilliseconds.GetValueOnAnyThread();
+			ConfigTargetDurationMilliseconds > 0)
+		{
+			TargetProcessingTime = FTimespan::FromMilliseconds(ConfigTargetDurationMilliseconds);
+		}
+
+		UE_LOGF(
+			LogNetFlowControl,
+			Verbose,
+			"Aggro flow control initialized with target duration %.0f ms",
+			TargetProcessingTime.GetTotalMilliseconds());
+	}
+
+	void FAggroFlowControl::ApplyFlowControl(TCircularQueue<UE::Net::FReceivedPacket>& Queue)
+	{
+		if (PacketsProcessedThisTick > 0)
+		{
+			// Calculate new target and reset counter
+			uint32 TargetPacketsLastFrame
+				= AverageTimePerPacket.IsZero()
+				? MaxPacketsPerTick
+				: static_cast<uint32>(FMath::Floor(FTimespan::Ratio(TargetProcessingTime, AverageTimePerPacket)));
+
+			if (TargetPacketsLastFrame <= 0 || TargetPacketsLastFrame < GetMinPacketsToDeliver())
+			{
+				TargetPacketsLastFrame = GetMinPacketsToDeliver();
+			}
+
+			if (TargetPacketsLastFrame > PacketsProcessedThisTick)
+			{
+				// Increment window by 1 packet per tick (up to the limit).
+				if (PermittedPacketsPerTick < MaxPacketsPerTick)
+				{
+					++PermittedPacketsPerTick;
+				}
+			}
+			else if (TargetPacketsLastFrame < PacketsProcessedThisTick)
+			{
+				// Clamp window to only as many packets as can be processed in the target time.
+				PermittedPacketsPerTick = TargetPacketsLastFrame > GetMinPacketsToDeliver() ? TargetPacketsLastFrame : GetMinPacketsToDeliver();
+			}
+
+			UE_LOGF(
+				LogNetFlowControl,
+				VeryVerbose,
+				"Permitting %u packets per tick; %u packets last tick with average processing time %5.2f ms each",
+				PermittedPacketsPerTick,
+				PacketsProcessedThisTick,
+				AverageTimePerPacket.GetTotalMilliseconds());
+
+			PacketsProcessedThisTick = 0;
+		}
+
+		uint32 PacketsDropped = 0;
+		// Note that Queue.Count() could change during iteration due to receiving packets on another thread.
+		while (Queue.Count() > PermittedPacketsPerTick)
+		{
+			Queue.Dequeue();
+			++PacketsDropped;
+		}
+
+		if (PacketsDropped > 0)
+		{
+			UE_LOGF(
+				LogNetFlowControl,
+				Verbose,
+				"Dropped %u packets due to flow control. Limit %u packets, average %5.2f ms per packet, target %.1f ms",
+				PacketsDropped,
+				PermittedPacketsPerTick,
+				AverageTimePerPacket.GetTotalMilliseconds(),
+				TargetProcessingTime.GetTotalMilliseconds());
+		}
+	}
+
+	void FAggroFlowControl::OnPacketProcessed(const FTimespan PacketProcessingTime)
+	{
+		++PacketsProcessedThisTick;
+
+		AverageTimePerPacket
+			= PacketsProcessedThisTick <= 1
+			? PacketProcessingTime
+			: FTimespan::FromMilliseconds(
+				FMath::WeightedMovingAverage(
+					PacketProcessingTime.GetTotalMilliseconds(),
+					AverageTimePerPacket.GetTotalMilliseconds(),
+					1.0 / PacketsProcessedThisTick));
 	}
 
 } // namespace UE::Net

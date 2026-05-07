@@ -22,7 +22,11 @@ namespace UE::Net
 		IIngressFlowControl& operator=(const IIngressFlowControl&) = default;
 		virtual ~IIngressFlowControl() = default;
 
+		// Called once per tick (frame) before processing incoming packets.
 		virtual void ApplyFlowControl(TCircularQueue<UE::Net::FReceivedPacket>& Queue) = 0;
+
+		// Called for each packet processed by the network layer (above).
+		virtual void OnPacketProcessed(const FTimespan PacketProcessingTime) {}
 	};
 
 	// Create & return an ingress flow controller based on the current configuration.
@@ -96,6 +100,24 @@ namespace UE::Net
 		uint32 DropCount = 0; //!< Packets dropped in drop state (RFC: Count)
 		uint32 LastDropCount = 0; //!< Count from previous iteration (RFC: LastCount)
 		bool bDropping = false; //!< Currently in drop state
+	};
+
+	// Aggressive flow controller that reduces the number of packets accepted per tick whenever packet processing takes longer than the target
+	// duration. Slowly ramps the limit back up when packet processing completes within the target duration.
+	class FAggroFlowControl final : public FIngressFlowControlBase
+	{
+	public:
+		FAggroFlowControl();
+
+		virtual void ApplyFlowControl(TCircularQueue<UE::Net::FReceivedPacket>& Queue) override;
+		virtual void OnPacketProcessed(const FTimespan PacketProcessingTime) override;
+
+	private:
+		FTimespan TargetProcessingTime = FTimespan::FromMilliseconds(10);
+		FTimespan AverageTimePerPacket{};
+		uint32 PacketsProcessedThisTick = 0;
+		uint32 PermittedPacketsPerTick = 1;
+		uint32 MaxPacketsPerTick = 100; // Hard limit
 	};
 
 } // namespace UE::Net
