@@ -3,6 +3,8 @@
 #include "GenericPlatform/GenericPlatformTLS.h"
 
 #if WITH_EXTENDED_TLS
+#include "CoreGlobals.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/AssertionMacros.h"
 #include "HAL/UnrealMemory.h"
 
@@ -35,10 +37,18 @@ void FGenericPlatformTLS::FStorage::ResetThread(uint32 ThreadIndex)
 
 void** FGenericPlatformTLS::FSingleton::AllocThreadStorage()
 {
-	uint32 ThreadIndex = Threads.Alloc();
-	void** ThreadStorage = Storage.GetThreadStorage(ThreadIndex);
-	Storage.ResetThread(ThreadIndex);
-	return ThreadStorage;
+	uint32 ThreadIndex;
+	if (Threads.TryAlloc(ThreadIndex))
+	{
+		void** ThreadStorage = Storage.GetThreadStorage(ThreadIndex);
+		Storage.ResetThread(ThreadIndex);
+		return ThreadStorage;
+	}
+	// Note that when LowLevelMemTracker is enabled, any thread using Unreal's memory allocators call AllocTlsSlot,
+	// so this is equivalent to too many threads created that use Unreal code.
+	UE_LOGFMT(LogCore, Fatal,
+		"Maximum number of Threads exceeded, for threads that use FPlatformTLS::AllocTlsSlot. (PLATFORM_MAX_NUM_THREADS_WITH_TLS_SLOTS == {MaxThreads}) exceeded when calling AllocThreadStorage.",
+		GenericPlatformTLS_Private::MaxThreads);
 }
 
 void FGenericPlatformTLS::FSingleton::FreeThreadStorage(void** ThreadStorage)
