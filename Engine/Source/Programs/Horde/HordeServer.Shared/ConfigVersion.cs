@@ -21,17 +21,9 @@ namespace HordeServer
 		Initial,
 
 		/// <summary>
-		/// Ability to add/remove pools via the REST API is removed. Pools should be configured through globals.json instead.
+		/// All pools are managed through config files. Database pool reads are disabled.
 		/// </summary>
 		PoolsInConfigFiles,
-
-		/// <summary>
-		/// Safe hybrid mode for incremental pool migration. Pools are read from both config files
-		/// and the database, with deduplication. Config file pools take priority — database pools
-		/// with matching IDs are skipped. The pool editor UI remains visible for database-managed
-		/// pools. Use /api/v1/server/migrate/pool-config to export remaining database pools.
-		/// </summary>
-		IncrementalPoolMigration,
 
 		/// <summary>
 		/// One after the last defined version number

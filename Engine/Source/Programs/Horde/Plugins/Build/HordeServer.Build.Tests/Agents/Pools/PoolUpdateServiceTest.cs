@@ -157,93 +157,8 @@ public class PoolUpdateServiceTest : BuildTestSetup
 	}
 
 	[TestMethod]
-	public async Task UpdatePools_V3_SkipsConfigManagedPoolAsync()
-	{
-		// Arrange: enable V3 and create a config-managed pool with a stream referencing it
-		await UpdateConfigAsync(config =>
-		{
-			config.Version = (int)ConfigVersion.IncrementalPoolMigration;
-			ComputeConfig computeConfig = config.Plugins.GetComputeConfig();
-			// _pool was already created via config in SetupAsync
-			config.Plugins.GetBuildConfig().Projects.Clear();
-			config.Plugins.GetBuildConfig().Projects.Add(new ProjectConfig
-			{
-				Streams =
-				[
-					new StreamConfig
-					{
-						WorkspaceTypes = new Dictionary<string, WorkspaceConfig>
-						{
-							["ws1"] = new WorkspaceConfig { Identifier = "ws1" }
-						},
-						AgentTypes = new Dictionary<string, AgentConfig>
-						{
-							["at1"] = new AgentConfig { Pool = _pool.Id, Workspace = "ws1" }
-						}
-					}
-				]
-			});
-		});
-
-		// Act: run the ticker
-		await _pus.UpdatePoolsAsync(CancellationToken.None);
-
-		// Assert: the config-managed pool should NOT have a V1 DB document created or updated.
-		// Since the pool was created via config (not DB), no V1 doc should exist.
-		// The V3 guard prevents UpdateConfigAsync from being called for config-managed pools.
-		List<PoolId> dbPoolIds = await PoolCollection.GetDatabasePoolIdsAsync(CancellationToken.None);
-		Assert.IsFalse(dbPoolIds.Contains(_pool.Id), "Config-managed pool should not have a V1 DB document");
-	}
-
-	[TestMethod]
-	public async Task UpdatePools_V3_UpdatesDbOnlyPoolAsync()
-	{
-		// Arrange: enable V3 first so DB pools are visible via GetAsync (default V2 skips DB)
-		await UpdateConfigAsync(config =>
-		{
-			config.Version = (int)ConfigVersion.IncrementalPoolMigration;
-		});
-
-		PoolConfig dbPoolConfig = new PoolConfig { Name = "DbOnlyPool" };
-		IPool dbPool = await CreatePoolAsync(dbPoolConfig, viaConfig: false);
-
-		await UpdateConfigAsync(config =>
-		{
-			config.Version = (int)ConfigVersion.IncrementalPoolMigration;
-			config.Plugins.GetBuildConfig().Projects.Clear();
-			config.Plugins.GetBuildConfig().Projects.Add(new ProjectConfig
-			{
-				Streams =
-				[
-					new StreamConfig
-					{
-						WorkspaceTypes = new Dictionary<string, WorkspaceConfig>
-						{
-							["ws2"] = new WorkspaceConfig { Identifier = "ws2" }
-						},
-						AgentTypes = new Dictionary<string, AgentConfig>
-						{
-							["at2"] = new AgentConfig { Pool = dbPool.Id, Workspace = "ws2" }
-						}
-					}
-				]
-			});
-		});
-
-		// Act
-		await _pus.UpdatePoolsAsync(CancellationToken.None);
-
-		// Assert: the DB-only pool should have its workspaces updated
-		IPool? updatedPool = await PoolCollection.GetAsync(dbPool.Id);
-		Assert.IsNotNull(updatedPool);
-		Assert.AreEqual(1, updatedPool.Workspaces.Count);
-		Assert.AreEqual("ws2", updatedPool.Workspaces[0].Identifier);
-	}
-
-	[TestMethod]
 	public async Task UpdatePools_V1_UpdatesAllPoolsRegardlessAsync()
 	{
-		// Arrange: V1 mode (default) — pool update service should update all pools
 		await UpdateConfigAsync(config =>
 		{
 			config.Version = (int)ConfigVersion.Initial;
@@ -267,12 +182,42 @@ public class PoolUpdateServiceTest : BuildTestSetup
 			});
 		});
 
-		// Act
 		await _pus.UpdatePoolsAsync(CancellationToken.None);
 
-		// Assert: at V1, all pools should be updated regardless
 		IPool? pool = await PoolCollection.GetAsync(_pool.Id);
 		Assert.IsNotNull(pool);
 		Assert.AreEqual(1, pool.Workspaces.Count);
+	}
+
+	[TestMethod]
+	public async Task UpdatePools_V2_SkipsAllPoolsAsync()
+	{
+		await UpdateConfigAsync(config =>
+		{
+			config.Version = (int)ConfigVersion.PoolsInConfigFiles;
+			config.Plugins.GetBuildConfig().Projects.Clear();
+			config.Plugins.GetBuildConfig().Projects.Add(new ProjectConfig
+			{
+				Streams =
+				[
+					new StreamConfig
+					{
+						WorkspaceTypes = new Dictionary<string, WorkspaceConfig>
+						{
+							["ws4"] = new WorkspaceConfig { Identifier = "ws4" }
+						},
+						AgentTypes = new Dictionary<string, AgentConfig>
+						{
+							["at4"] = new AgentConfig { Pool = _pool.Id, Workspace = "ws4" }
+						}
+					}
+				]
+			});
+		});
+
+		await _pus.UpdatePoolsAsync(CancellationToken.None);
+
+		List<PoolId> dbPoolIds = await PoolCollection.GetDatabasePoolIdsAsync(CancellationToken.None);
+		Assert.IsFalse(dbPoolIds.Contains(_pool.Id), "V2+ should not create DB pool documents");
 	}
 }

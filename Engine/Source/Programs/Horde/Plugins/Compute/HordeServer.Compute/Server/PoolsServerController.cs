@@ -121,15 +121,7 @@ namespace HordeServer.Server
 				configs.Add(config);
 			}
 
-			var response = new { Pools = configs };
-			if (_computeConfig.Value.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
-			{
-				int configPoolCount = _computeConfig.Value.Pools.Count;
-				_logger.LogInformation(
-					"Pool migration status: {ConfigPools} in config, {DbPools} remaining in database",
-					configPoolCount, response.Pools.Count);
-			}
-			return response;
+			return new { Pools = configs };
 		}
 
 		/// <summary>

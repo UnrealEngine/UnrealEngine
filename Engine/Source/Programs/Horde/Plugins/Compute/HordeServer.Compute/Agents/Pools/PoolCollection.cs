@@ -282,14 +282,6 @@ namespace HordeServer.Agents.Pools
 				// V0/V1: include all DB pools (no dedup — legacy behavior preserved)
 				pools.AddRange(await _poolsV1.Find(FilterDefinition<PoolDocumentV1>.Empty).ToListAsync(cancellationToken));
 			}
-			else if (computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
-			{
-				// V3+: include DB pools, but skip any whose ID already exists in config
-				HashSet<PoolId> configPoolIds = new HashSet<PoolId>(computeConfig.Pools.Select(x => x.Id));
-				List<PoolDocumentV1> dbPools = await _poolsV1.Find(FilterDefinition<PoolDocumentV1>.Empty).ToListAsync(cancellationToken);
-				pools.AddRange(dbPools.Where(x => !configPoolIds.Contains(x.Id)));
-			}
-			// V2 (PoolsInConfigFiles): neither branch runs — config pools only
 
 			return pools;
 		}
@@ -304,10 +296,9 @@ namespace HordeServer.Agents.Pools
 			{
 				poolConfig = globalPoolConfig;
 			}
-			else if (computeConfig.VersionEnum < ConfigVersion.PoolsInConfigFiles
-				|| computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
+			else if (computeConfig.VersionEnum < ConfigVersion.PoolsInConfigFiles)
 			{
-				// V0/V1 and V3+: fall back to database if not found in config
+				// V0/V1: fall back to database if not found in config
 				poolConfig = await _poolsV1.Find(x => x.Id == id).FirstOrDefaultAsync(cancellationToken);
 			}
 
@@ -324,13 +315,6 @@ namespace HordeServer.Agents.Pools
 				// Try to copy scaling state from V1 document.
 				// Use `as` cast so poolV1 is declared in outer scope for both paths.
 				PoolDocumentV1? poolV1 = poolConfig as PoolDocumentV1;
-				if (poolV1 == null
-					&& computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
-				{
-					// Shadow pool case: config came from file, but V1 doc may have scaling state
-					poolV1 = await _poolsV1.Find(x => x.Id == id).FirstOrDefaultAsync(cancellationToken);
-				}
-
 				if (poolV1 != null)
 				{
 					newState.LastScaleUpTime = poolV1.LastScaleUpTime;
@@ -369,16 +353,6 @@ namespace HordeServer.Agents.Pools
 				ProjectionDefinition<PoolDocumentV1, BsonDocument> projection = Builders<PoolDocumentV1>.Projection.Include(x => x.Id);
 				List<BsonDocument> results = await _poolsV1.Find(FilterDefinition<PoolDocumentV1>.Empty).Project(projection).ToListAsync(cancellationToken);
 				pools.AddRange(results.Select(x => new PoolId(x.GetElement("_id").Value.AsString)));
-			}
-			else if (computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
-			{
-				// V3+: include DB pool IDs, but skip any already in config
-				HashSet<PoolId> configPoolIds = new HashSet<PoolId>(pools);
-				ProjectionDefinition<PoolDocumentV1, BsonDocument> projection = Builders<PoolDocumentV1>.Projection.Include(x => x.Id);
-				List<BsonDocument> results = await _poolsV1.Find(FilterDefinition<PoolDocumentV1>.Empty).Project(projection).ToListAsync(cancellationToken);
-				pools.AddRange(results
-					.Select(x => new PoolId(x.GetElement("_id").Value.AsString))
-					.Where(id => !configPoolIds.Contains(id)));
 			}
 
 			return pools;

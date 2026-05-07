@@ -34,7 +34,6 @@ import { AccountsView } from './components/accounts/AccountsView';
 import { HordeLoginView } from './components/accounts/HordeLoginView';
 import { ServiceAccountsView } from './components/accounts/ServiceAccountsView';
 import { AgentRequestsView } from './components/agents/AgentRequestsView';
-import { PoolMigrationView } from './components/agents/PoolMigration';
 import { ArtifactRedirector } from './components/artifacts/ArtifactsRedirector';
 import { DocView } from './components/docs/DocView';
 import { JobDetailViewV2 } from './components/jobDetailsV2/JobDetailViewV2';
@@ -150,7 +149,6 @@ const Main: React.FC = () => {
                { path: "index", element: <UserHomeView /> },
                { path: "project/:projectId", element: <ProjectHome /> },
                { path: "pools", element: <PoolsView /> },
-               { path: "poolmigration", element: <PoolMigrationView /> },
                { path: "job/:jobId", element: <JobDetailViewV2 /> },
                { path: "job", element: <JobRedirector /> },
                { path: "log/:logId", element: <LogView /> },

@@ -640,11 +640,7 @@ namespace HordeServer.Configuration
 					message.Add("");
 					if (globalConfig.VersionEnum < ConfigVersion.PoolsInConfigFiles)
 					{
-						message.Add($"- v{(int)ConfigVersion.PoolsInConfigFiles}: Pools should now be configured through the globals.json file rather than REST API or database. The /api/v1/server/migrate/pool-config endpoint will transcribe your configured pools into JSON.");
-					}
-					if (globalConfig.VersionEnum < ConfigVersion.IncrementalPoolMigration)
-					{
-						message.Add($"- v{(int)ConfigVersion.IncrementalPoolMigration}: Safe incremental pool migration. Pools from config files and database coexist with deduplication. Use /api/v1/server/migrate/pool-config to see remaining database pools.");
+						message.Add($"- v{(int)ConfigVersion.PoolsInConfigFiles}: Pools should now be configured through the globals.json file rather than REST API or database.");
 					}
 					message.Add("");
 					message.Add($"Please migrate your installation and update the 'Version' property in globals.json to {(int)ConfigVersion.Latest}");

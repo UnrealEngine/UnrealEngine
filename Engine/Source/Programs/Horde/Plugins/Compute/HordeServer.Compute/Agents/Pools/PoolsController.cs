@@ -54,14 +54,9 @@ namespace HordeServer.Agents.Pools
 				return Forbid(PoolAclAction.CreatePool);
 			}
 
-			// In V3+, prevent creating pools that shadow config-managed pools
-			if (_computeConfig.Value.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
+			if (_computeConfig.Value.VersionEnum >= ConfigVersion.PoolsInConfigFiles)
 			{
-				PoolId newPoolId = new PoolId(StringId.Sanitize(create.Name));
-				if (_computeConfig.Value.TryGetPool(newPoolId, out _))
-				{
-					return BadRequest($"Pool '{newPoolId}' already exists in config files and cannot be re-created through the API.");
-				}
+				return BadRequest("All pools are managed via config files. Pool creation through the API is disabled.");
 			}
 
 			List<PoolSizeStrategyInfo>? sizeStrategies = create.SizeStrategies?.Select(x => x.Convert()).ToList();
@@ -115,27 +110,10 @@ namespace HordeServer.Agents.Pools
 
 			IReadOnlyList<IPoolConfig> poolConfigs = await _poolCollection.GetConfigsAsync(cancellationToken);
 
-			// In V3+, fetch database pool IDs to detect shadow pools
-			HashSet<PoolId>? dbPoolIds = null;
-			if (computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
-			{
-				dbPoolIds = new HashSet<PoolId>(await _poolCollection.GetDatabasePoolIdsAsync(cancellationToken));
-			}
-
 			List<object> responses = new List<object>();
 			foreach (IPoolConfig poolConfig in poolConfigs)
 			{
-				GetPoolResponse poolResponse = new GetPoolResponse(poolConfig);
-				if (computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
-				{
-					bool isConfigManaged = computeConfig.TryGetPool(poolConfig.Id, out _);
-					poolResponse.ConfigManaged = isConfigManaged;
-					if (isConfigManaged)
-					{
-						poolResponse.HasDatabaseEntry = dbPoolIds!.Contains(poolConfig.Id);
-					}
-				}
-				responses.Add(poolResponse.ApplyFilter(filter));
+				responses.Add(new GetPoolResponse(poolConfig).ApplyFilter(filter));
 			}
 			return responses;
 		}
@@ -162,13 +140,6 @@ namespace HordeServer.Agents.Pools
 
 			DateTime utcNow = _clock.UtcNow;
 			IReadOnlyList<IPoolConfig> poolConfigs = await _poolCollection.GetConfigsAsync(cancellationToken);
-
-			// In V3+, fetch database pool IDs to detect shadow pools
-			HashSet<PoolId>? dbPoolIds = null;
-			if (computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
-			{
-				dbPoolIds = new HashSet<PoolId>(await _poolCollection.GetDatabasePoolIdsAsync(cancellationToken));
-			}
 
 			// Compute all the expensive response stuff
 			Dictionary<PoolId, PoolInfo>? poolIdToInfo = null;
@@ -258,19 +229,7 @@ namespace HordeServer.Agents.Pools
 						}
 					}
 
-					// In V3+, indicate whether each pool is managed by config files or the database.
-					bool? configManaged = null;
-					bool? hasDatabaseEntry = null;
-					if (computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
-					{
-						configManaged = computeConfig.TryGetPool(poolConfig.Id, out _);
-						if (configManaged == true)
-						{
-							hasDatabaseEntry = dbPoolIds!.Contains(poolConfig.Id);
-						}
-					}
-
-					GetPoolSummaryResponse response = new GetPoolSummaryResponse(poolConfig.Id, poolConfig.Name, poolConfig.GetColorValue(), poolConfig.EnableAutoscaling, statsResponse, agentResponses, utilizationResponses, configManaged, hasDatabaseEntry);
+					GetPoolSummaryResponse response = new GetPoolSummaryResponse(poolConfig.Id, poolConfig.Name, poolConfig.GetColorValue(), poolConfig.EnableAutoscaling, statsResponse, agentResponses, utilizationResponses, null, null);
 					responses.Add(response);
 				}
 			}
@@ -301,18 +260,7 @@ namespace HordeServer.Agents.Pools
 				return NotFound(poolIdValue);
 			}
 
-			GetPoolResponse response = new GetPoolResponse(pool);
-			if (_computeConfig.Value.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
-			{
-				bool isConfigManaged = _computeConfig.Value.TryGetPool(poolIdValue, out _);
-				response.ConfigManaged = isConfigManaged;
-				if (isConfigManaged)
-				{
-					List<PoolId> dbPoolIds = await _poolCollection.GetDatabasePoolIdsAsync();
-					response.HasDatabaseEntry = dbPoolIds.Contains(poolIdValue);
-				}
-			}
-			return response.ApplyFilter(filter);
+			return new GetPoolResponse(pool).ApplyFilter(filter);
 		}
 
 		/// <summary>
@@ -333,11 +281,9 @@ namespace HordeServer.Agents.Pools
 
 			PoolId poolIdValue = new PoolId(poolId);
 
-			// In V3+, config-managed pools cannot be modified through the API
-			if (_computeConfig.Value.VersionEnum >= ConfigVersion.IncrementalPoolMigration
-				&& _computeConfig.Value.TryGetPool(poolIdValue, out _))
+			if (_computeConfig.Value.VersionEnum >= ConfigVersion.PoolsInConfigFiles)
 			{
-				return BadRequest($"Pool '{poolId}' is managed via config files and cannot be modified through the API. Edit pools.global.json in Perforce instead.");
+				return BadRequest($"All pools are managed via config files. Pool '{poolId}' cannot be modified through the API.");
 			}
 
 			List<PoolSizeStrategyInfo>? newSizeStrategies = update.SizeStrategies?.Select(x => x.Convert()).ToList();
@@ -385,15 +331,9 @@ namespace HordeServer.Agents.Pools
 
 			PoolId poolIdValue = new PoolId(poolId);
 
-			if (_computeConfig.Value.VersionEnum >= ConfigVersion.IncrementalPoolMigration
-				&& _computeConfig.Value.TryGetPool(poolIdValue, out _))
+			if (_computeConfig.Value.VersionEnum >= ConfigVersion.PoolsInConfigFiles)
 			{
-				// Shadow pool case: pool exists in config — delete only the database entry
-				if (!await _poolCollection.DeleteConfigAsync(poolIdValue))
-				{
-					return BadRequest($"Pool '{poolId}' is managed via config files and has no database entry to remove.");
-				}
-				return Ok();
+				return BadRequest("All pools are managed via config files. Pool deletion through the API is disabled.");
 			}
 
 			if (!await _poolCollection.DeleteConfigAsync(poolIdValue))
@@ -418,16 +358,9 @@ namespace HordeServer.Agents.Pools
 				return Forbid(PoolAclAction.UpdatePool);
 			}
 
-			if (_computeConfig.Value.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
+			if (_computeConfig.Value.VersionEnum >= ConfigVersion.PoolsInConfigFiles)
 			{
-				List<string> configManagedIds = batchUpdates
-					.Where(u => _computeConfig.Value.TryGetPool(new PoolId(u.Id), out _))
-					.Select(u => u.Id)
-					.ToList();
-				if (configManagedIds.Count > 0)
-				{
-					return BadRequest($"The following pools are config-managed and cannot be modified via API: {String.Join(", ", configManagedIds)}");
-				}
+				return BadRequest("All pools are managed via config files. Batch updates through the API are disabled.");
 			}
 
 			foreach (BatchUpdatePoolRequest update in batchUpdates)
