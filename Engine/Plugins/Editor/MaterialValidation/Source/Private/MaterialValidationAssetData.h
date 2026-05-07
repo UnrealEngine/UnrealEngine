@@ -145,4 +145,6 @@ namespace MaterialValidation
 		TConstArrayView<uint32> InComponentMaskValues,
 		uint32 InMaterialLayerHash
 	);
+
+	uint32 BuildPermutationHash(const FMaterialValidationAssetData_MaterialInstance& InData);
 }

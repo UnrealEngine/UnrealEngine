@@ -1940,11 +1940,6 @@ public:
 		TArray<UMaterialExpression*>& OutExpressions, struct FStaticParameterSet* InStaticParameterSet,
 		ERHIFeatureLevel::Type InFeatureLevel = ERHIFeatureLevel::Num, EMaterialQualityLevel::Type InQuality = EMaterialQualityLevel::Num, ERHIShadingPath::Type InShadingPath = ERHIShadingPath::Num, const bool bInRecurseIntoMaterialFunctions = false);
 
-#endif // WITH_EDITOR
-
-protected:
-
-#if WITH_EDITOR
 	/**
 	 *	Recursively retrieve the expressions contained in the chain of the given expression.
 	 *
@@ -1968,7 +1963,11 @@ protected:
 		EShaderFrequency InShaderFrequency = SF_NumFrequencies, 
 		EMaterialProperty InProperty = MP_MAX,
 		const bool bInRecurseIntoMaterialFunctions = false);
+#endif // WITH_EDITOR
 
+protected:
+
+#if WITH_EDITOR
 	/**
 	*	Recursively update the bRealtimePreview for each expression based on whether it is connected to something that is time-varying.
 	*	This is determined based on the result of UMaterialExpression::NeedsRealtimePreview();

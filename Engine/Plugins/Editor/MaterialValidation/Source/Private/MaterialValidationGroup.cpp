@@ -163,3 +163,8 @@ uint32 MaterialValidation::BuildPermutationHash(FStaticPermutationProperties con
 	return Hash;
 }
 
+uint32 MaterialValidation::BuildPermutationHash(const FMaterialValidationAssetData_MaterialInstance& InData)
+{
+	return BuildPermutationHash(InData.StaticProperties, InData.StaticSwitchOverrideValues, InData.ComponentMaskOverrideValues, InData.MaterialLayerHash);
+}
+
