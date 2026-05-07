@@ -5,6 +5,7 @@
 #include "MetaHumanInstance.h"
 #include "MetaHumanCollection.h"
 #include "PaletteEditor/MetaHumanCharacterPaletteAssetEditor.h"
+#include "MetaHumanCharacterPaletteEditorAnalytics.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
@@ -44,6 +45,9 @@ EAssetCommandResult UAssetDefinition_MetaHumanCollection::OpenAssets(const FAsse
 		UMetaHumanCharacterPaletteAssetEditor* PaletteEditor = NewObject<UMetaHumanCharacterPaletteAssetEditor>(GetTransientPackage(), NAME_None, RF_Transient);
 		PaletteEditor->SetObjectToEdit(Collection);
 		PaletteEditor->Initialize();
+
+		UE::MetaHuman::Analytics::RecordOpenCollectionEditorEvent(Collection);
+
 		HandleResult = EAssetCommandResult::Handled;
 	}
 
@@ -83,6 +87,8 @@ void ExecuteNewInstance(const FToolMenuContext& InContext)
 
 				Instance->SetMetaHumanCollection(Collection);
 				FAssetRegistryModule::AssetCreated(Instance);
+
+				UE::MetaHuman::Analytics::RecordCreateInstanceEvent(Collection, Instance);
 
 				ObjectsToSync.Add(Instance);
 			}

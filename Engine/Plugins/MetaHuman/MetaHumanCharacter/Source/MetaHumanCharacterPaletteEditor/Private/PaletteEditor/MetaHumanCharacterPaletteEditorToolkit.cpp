@@ -5,6 +5,7 @@
 #include "PaletteEditor/SMetaHumanCharacterPaletteEditorViewport.h"
 #include "PaletteEditor/MetaHumanCharacterPaletteAssetEditor.h"
 #include "PaletteEditor/MetaHumanCharacterPaletteEditorCommands.h"
+#include "MetaHumanCharacterPaletteEditorAnalytics.h"
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPaletteItemWrapper.h"
@@ -565,6 +566,8 @@ void FMetaHumanCharacterPaletteEditorToolkit::ApplyEditsToAsset()
 
 			FScopedSlowTask SlowTask(0, LOCTEXT("BuildProductionCollectionSlowTask", "Building Collection for Production..."));
 			SlowTask.MakeDialog();
+
+			UE::MetaHuman::Analytics::RecordBuildCollectionEvent(CollectionAsset);
 
 			CollectionAsset->Build(
 				FInstancedStruct(),
