@@ -51,6 +51,7 @@
  
 #include "Helpers/PVUtilities.h"
  
+#include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "PhysicsEngine/ConstraintUtils.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -710,8 +711,25 @@ namespace PV::Export::Internal
 			PartStaticMesh = LoadObject<UStaticMesh>(nullptr, StaticMeshObjectPath, {}, LOAD_NoWarn | LOAD_Quiet);
 			if (PartStaticMesh)
 			{
-				AddStaticMeshToAssembly(FoliageInstanceObjectPath, PartStaticMesh);
-				continue;
+				const TObjectPtr<USkeletalMesh> SourceSkeletalMesh = LoadObject<USkeletalMesh>(nullptr, *FoliageInstanceObjectPath, {}, LOAD_NoWarn | LOAD_Quiet);
+				if (SourceSkeletalMesh)
+				{
+					const FString SkeletalMeshFile = FPackageName::LongPackageNameToFilename(SourceSkeletalMesh->GetPackage()->GetName(), FPackageName::GetAssetPackageExtension());
+					const FString StaticMeshFile = FPackageName::LongPackageNameToFilename(PartStaticMesh->GetPackage()->GetName(), FPackageName::GetAssetPackageExtension());
+					const FDateTime SkeletalMeshTime = IFileManager::Get().GetTimeStamp(*SkeletalMeshFile);
+					const FDateTime StaticMeshTime = IFileManager::Get().GetTimeStamp(*StaticMeshFile);
+					if (SkeletalMeshTime > StaticMeshTime)
+					{
+						// Source skeletal mesh was modified after the static mesh was generated; fall through to regenerate
+						PartStaticMesh = nullptr;
+					}
+				}
+
+				if (PartStaticMesh)
+				{
+					AddStaticMeshToAssembly(FoliageInstanceObjectPath, PartStaticMesh);
+					continue;
+				}
 			}
  
 			const TObjectPtr<USkeletalMesh> PartSkeletalMesh = LoadObject<USkeletalMesh>(nullptr, *FoliageInstanceObjectPath, {}, LOAD_NoWarn | LOAD_Quiet);
@@ -819,8 +837,25 @@ namespace PV::Export::Internal
 			TObjectPtr<USkeleton> Skeleton = LoadObject<USkeleton>(nullptr, SkeletonObjectPath, {}, LOAD_NoWarn | LOAD_Quiet);
 			if (PartSkeletalMesh && Skeleton)
 			{
-				AddSkeletalMeshToAssembly(FoliageInstanceObjectPath, PartSkeletalMesh);
-				continue;
+				const TObjectPtr<UStaticMesh> SourceStaticMesh = LoadObject<UStaticMesh>(nullptr, *FoliageInstanceObjectPath, {}, LOAD_NoWarn | LOAD_Quiet);
+				if (SourceStaticMesh)
+				{
+					const FString StaticMeshFile = FPackageName::LongPackageNameToFilename(SourceStaticMesh->GetPackage()->GetName(), FPackageName::GetAssetPackageExtension());
+					const FString SkeletalMeshFile = FPackageName::LongPackageNameToFilename(PartSkeletalMesh->GetPackage()->GetName(), FPackageName::GetAssetPackageExtension());
+					const FDateTime StaticMeshTime = IFileManager::Get().GetTimeStamp(*StaticMeshFile);
+					const FDateTime SkeletalMeshTime = IFileManager::Get().GetTimeStamp(*SkeletalMeshFile);
+					if (StaticMeshTime > SkeletalMeshTime)
+					{
+						// Source static mesh was modified after the skeletal mesh was generated; fall through to regenerate
+						PartSkeletalMesh = nullptr;
+					}
+				}
+
+				if (PartSkeletalMesh)
+				{
+					AddSkeletalMeshToAssembly(FoliageInstanceObjectPath, PartSkeletalMesh);
+					continue;
+				}
 			}
  
 			if (!Skeleton)
