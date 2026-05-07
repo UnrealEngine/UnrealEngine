@@ -5,6 +5,8 @@
 #include "ClothCollisionData.h"
 #include "Delegates/Delegate.h"
 
+#define UE_API CHAOSCLOTHASSETENGINE_API
+
 class USkinnedMeshComponent;
 class USkinnedAsset;
 class UPhysicsAsset;
@@ -17,20 +19,20 @@ namespace UE::Chaos::ClothAsset
 	class FCollisionSources final
 	{
 	public:
-		explicit FCollisionSources(USkinnedMeshComponent* InOwnerComponent = nullptr, bool bInCollideWithEnvironment = false);
-		~FCollisionSources();
+		UE_API explicit FCollisionSources(USkinnedMeshComponent* InOwnerComponent = nullptr, bool bInCollideWithEnvironment = false);
+		UE_API ~FCollisionSources();
 
-		void Add(USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset, bool bUseSphylsOnly = false);
+		UE_API void Add(USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset, bool bUseSphylsOnly = false);
 
-		void Remove(const USkinnedMeshComponent* SourceComponent);
+		UE_API void Remove(const USkinnedMeshComponent* SourceComponent);
 
-		void Remove(const USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset);
+		UE_API void Remove(const USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset);
 
 		void AddExternalCollisions(const FClothCollisionData& InExternalCollisions);
 
 		void ClearExternalCollisions();
 
-		void Reset();
+		UE_API void Reset();
 
 		void SetOwnerComponent(USkinnedMeshComponent* InOwnerComponent);
 
@@ -93,7 +95,7 @@ namespace UE::Chaos::ClothAsset
 
 		const FClothCollisionData& GetCollisionData() const { return CollisionData; }
 
-		void ExtractCollisionData();
+		UE_API void ExtractCollisionData();
 
 	protected:
 		FCollisionSources& CollisionSources;
@@ -105,3 +107,5 @@ namespace UE::Chaos::ClothAsset
 		int32 Version = INDEX_NONE;
 	};
 }
+
+#undef UE_API

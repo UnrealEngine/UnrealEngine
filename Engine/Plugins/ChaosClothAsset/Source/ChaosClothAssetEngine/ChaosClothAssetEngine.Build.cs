@@ -50,5 +50,7 @@ public class ChaosClothAssetEngine : ModuleRules
 			new string[] {
 				"DerivedDataCache",
 		});
+
+		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Internal"));
 	}
 }
