@@ -108,6 +108,12 @@ protected:
 
 	// Transient Data
 	FFastGeoComponentCluster* Owner = nullptr;
+
+	// Per-component RWLock guarding the (ProxyState, scene-proxy pointer) pair so readers
+	// always see a consistent tuple. Reader: render-thread UpdateVisibility lambda (cluster).
+	// Writers: Create/DestroyRenderState (worker in cooked-async, GT in sync) and the cluster
+	// UpdateVisibility helpers. Spans Scene->AddPrimitive in Create because the proxy pointer
+	// is populated by AddPrimitive and must become visible atomically with ProxyState=Created.
 	TUniquePtr<FRWLock> Lock;
 
 #ifdef FASTGEO_DEBUG_PHYSICS
