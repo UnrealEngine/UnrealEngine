@@ -123,7 +123,7 @@ public class MSGameStoreCustomDeploymentHandler : CustomDeploymentHandler
 				throw new AutomationException("remote PC GDK package deployment is not supported");
 			}
 
-			RemoteWinSupport.Deploy(UnrealTargetPlatform.Win64, Params, SC);
+			RemoteWinSupport.Deploy(Platform.TargetPlatformType, Params, SC);
 			return true;
 		}
 
@@ -202,7 +202,7 @@ public class MSGameStoreCustomDeploymentHandler : CustomDeploymentHandler
 
 		if (IsRemoteDevice(Params, SC))
 		{
-			return RemoteWinSupport.RunClient(UnrealTargetPlatform.Win64, ClientRunFlags, ClientApp, ClientCmdLine, Params);
+			return RemoteWinSupport.RunClient(Platform.TargetPlatformType, ClientRunFlags, ClientApp, ClientCmdLine, Params);
 		}
 
 		// find the AUMID associated with the given ClientApp
