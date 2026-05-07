@@ -11,6 +11,7 @@ struct FInstancedPropertyBag;
 struct FMetaHumanCollectionBuiltData;
 class UMetaHumanCollectionPipeline;
 class UMetaHumanCollection;
+class UMetaHumanInstance;
 class UMetaHumanWardrobeItem;
 
 #define UE_API METAHUMANCHARACTERPALETTE_API
@@ -99,6 +100,12 @@ public:
 	 */
 	virtual bool CanBuild() const
 		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::CanBuild, return true;);
+
+	/**
+	 * Returns true if the given MetaHuman Instance should have its assembly output baked into
+	 * the cooked package by default.
+	 */
+	UE_API virtual bool ShouldCookInstanceAsAssembled(TNotNull<const UMetaHumanInstance*> Instance) const;
 
 	/**
 	 * IMPORTANT: Don't call this directly. Call UnpackAssets on the Collection.

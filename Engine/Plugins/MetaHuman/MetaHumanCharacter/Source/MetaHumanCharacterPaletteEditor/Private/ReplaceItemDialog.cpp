@@ -832,6 +832,7 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanInstance*>& InInstances)
 		}
 
 		Instance->MarkPackageDirty();
+		Instance->NotifyAssemblyOutputInvalidated();
 		++SuccessCount;
 	}
 

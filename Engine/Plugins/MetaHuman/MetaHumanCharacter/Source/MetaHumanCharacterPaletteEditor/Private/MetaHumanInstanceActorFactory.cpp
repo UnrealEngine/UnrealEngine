@@ -46,7 +46,12 @@ void UMetaHumanInstanceActorFactory::PostSpawnActor(UObject* Asset, AActor* NewA
 	// If CanCreateActorFrom returned true, this asset must be a valid Instance
 	UMetaHumanInstance* CharacterInstance = CastChecked<UMetaHumanInstance>(Asset);
 
+	IMetaHumanCharacterActorInterface::Execute_SetMetaHumanInstance(NewActor, CharacterInstance);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Old name for SetMetaHumanInstance
 	IMetaHumanCharacterActorInterface::Execute_SetCharacterInstance(NewActor, CharacterInstance);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 }
 
 UObject* UMetaHumanInstanceActorFactory::GetAssetFromActorInstance(AActor* ActorInstance)

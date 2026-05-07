@@ -58,6 +58,7 @@ static USkeletalMesh* ResolveMesh(
 			if (AssetUserData->DNAAsset)
 			{
 				AssetUserData->DNAAsset = DuplicateObject(AssetUserData->DNAAsset, InOuterForDuplicate);
+				AssetUserData->DNAAsset->SetFlags(RF_Public);
 			}
 		}
 

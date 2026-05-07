@@ -250,12 +250,12 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 {
 	using namespace UE::MetaHuman::Private;
 
-	if (!InCharacterInstance || !InCharacterInstance->GetAssemblyOutput().IsValid())
+	if (!InCharacterInstance || !InCharacterInstance->GetExistingAssemblyOutput().IsValid())
 	{
 		return false;
 	}
 
-	const FMetaHumanDefaultAssemblyOutput* AssemblyStruct = InCharacterInstance->GetAssemblyOutput().GetPtr<FMetaHumanDefaultAssemblyOutput>();
+	const FMetaHumanDefaultAssemblyOutput* AssemblyStruct = InCharacterInstance->GetExistingAssemblyOutput().GetPtr<FMetaHumanDefaultAssemblyOutput>();
 
 	if (!AssemblyStruct)
 	{

@@ -192,22 +192,29 @@ TSet<UObject*> GetDirectSubobjectsOfOwnerFromStruct(
 	void* NonConstStructMemory = const_cast<void*>(static_cast<const void*>(StructMemory));
 	NonConstStructType->SerializeItem(DependencyFinder, NonConstStructMemory, nullptr);
 
+	TSet<UObject*> Result;
+
 	if (bRecursive)
 	{
-		return GetDirectSubobjectsOfOwnerFromRoots(DependencyFinder.References, OwnerObject, bRecursive);
+		// Initialize Result with the recursive expansion from the references.
+		Result = GetDirectSubobjectsOfOwnerFromRoots(DependencyFinder.References, OwnerObject, bRecursive);
 	}
 
-	TSet<UObject*> Result;
-	Result.Reserve(DependencyFinder.References.Num());
-	
-	// Filter the results to only include direct subobjects
+	// Walk up each reference's outer chain to find the ancestor that has OwnerObject as its outer.
+	Result.Reserve(Result.Num() + DependencyFinder.References.Num());
 	for (UObject* Obj : DependencyFinder.References)
 	{
 		check(Obj);
-		
-		if (Obj->GetOuter() == OwnerObject)
+
+		UObject* DirectSubobjectOfOwner = Obj;
+		while (DirectSubobjectOfOwner && DirectSubobjectOfOwner->GetOuter() != OwnerObject)
 		{
-			Result.Add(Obj);
+			DirectSubobjectOfOwner = DirectSubobjectOfOwner->GetOuter();
+		}
+
+		if (DirectSubobjectOfOwner)
+		{
+			Result.Add(DirectSubobjectOfOwner);
 		}
 	}
 
@@ -240,6 +247,41 @@ TSet<UObject*> GetAllSubobjectsOfOwnerFromRoots(const TArray<UObject*>& RootObje
 		{
 			Result.Add(Obj);
 		});
+}
+
+TSet<UObject*> GetAllSubobjectsOfOwnerFromStruct(
+	TNotNull<const UScriptStruct*> StructType,
+	TNotNull<const void*> StructMemory,
+	TNotNull<const UObject*> OwnerObject,
+	bool bRecursive)
+{
+	Private::FObjectDependencyFinder DependencyFinder(OwnerObject);
+
+	// Const cast needed because SerializeItem is non-const.
+	//
+	// Neither StructType nor StructMemory will be modified.
+	UScriptStruct* NonConstStructType = const_cast<UScriptStruct*>(static_cast<const UScriptStruct*>(StructType));
+	void* NonConstStructMemory = const_cast<void*>(static_cast<const void*>(StructMemory));
+	NonConstStructType->SerializeItem(DependencyFinder, NonConstStructMemory, nullptr);
+
+	TSet<UObject*> Result;
+
+	if (bRecursive)
+	{
+		Result = GetAllSubobjectsOfOwnerFromRoots(DependencyFinder.References, OwnerObject, bRecursive);
+	}
+
+	// Include the references walked from the struct itself. FObjectDependencyFinder already
+	// filtered to objects in OwnerObject's outer chain. In the non-recursive case this is the
+	// only contribution to the result.
+	Result.Reserve(Result.Num() + DependencyFinder.References.Num());
+	for (UObject* Obj : DependencyFinder.References)
+	{
+		check(Obj);
+		Result.Add(Obj);
+	}
+
+	return Result;
 }
 
 void MarkUnreferencedSubobjectsAsTransient(TNotNull<UObject*> OwnerObject)

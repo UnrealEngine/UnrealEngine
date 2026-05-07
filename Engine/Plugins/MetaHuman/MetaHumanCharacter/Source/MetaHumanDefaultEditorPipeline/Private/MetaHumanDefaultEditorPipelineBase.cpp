@@ -952,6 +952,12 @@ bool UMetaHumanDefaultEditorPipelineBase::CanBuild() const
 	return true;
 }
 
+bool UMetaHumanDefaultEditorPipelineBase::ShouldCookInstanceAsAssembled(TNotNull<const UMetaHumanInstance*> Instance) const
+{
+	// Instances of this pipeline shouldn't be cooked at all, but if they are, they shouldn't be assembled on cook
+	return false;
+}
+
 bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 	const FString& TextureOutputFolder, 
 	FMetaHumanCollectionBuiltData& BuiltData,

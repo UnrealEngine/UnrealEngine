@@ -6,6 +6,7 @@
 #include "Item/MetaHumanCrowdGroomPipeline.h"
 #include "Item/MetaHumanCrowdHeadPipeline.h"
 #include "Item/MetaHumanCrowdOutfitPipeline.h"
+#include "Item/MetaHumanMaterialPipelineCommon.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanInstance.h"
 #include "MetaHumanCollection.h"
@@ -54,7 +55,12 @@ namespace
 				continue;
 			}
 
-			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(SlotEntry.MaterialInterface, InOuter);
+			FName GeneratedName(*FString::Printf(TEXT("MID_%s"), *SlotEntry.MaterialSlotName.ToString()));
+			const UMaterialInterface* ParentMaterial = SlotEntry.MaterialInterface;
+			UMaterialInstanceDynamic* MID = UE::MetaHuman::MaterialUtils::CreateUniqueNamedMaterialInstanceDynamic(
+				ParentMaterial,
+				InOuter,
+				GeneratedName);
 			if (MID)
 			{
 				OutFaceMaterialOverrides.Add(SlotEntry.MaterialSlotName, MID);

@@ -495,6 +495,8 @@ public:
 
 	virtual bool CanBuild() const override;
 
+	virtual bool ShouldCookInstanceAsAssembled(TNotNull<const UMetaHumanInstance*> Instance) const override;
+
 	virtual void UnpackCollectionAssets(
 		TNotNull<const UMetaHumanCollection*> Collection,
 		FMetaHumanCollectionBuiltData& CollectionBuiltData,

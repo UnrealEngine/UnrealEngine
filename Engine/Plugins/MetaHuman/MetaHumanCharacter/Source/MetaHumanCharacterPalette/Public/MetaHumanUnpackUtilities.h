@@ -60,6 +60,24 @@ UE_API TSet<UObject*> GetDirectSubobjectsOfOwnerFromRoots(const TArray<UObject*>
 UE_API TSet<UObject*> GetAllSubobjectsOfOwnerFromRoots(const TArray<UObject*>& RootObjects, TNotNull<const UObject*> OwnerObject, bool bRecursive);
 
 /**
+ * Returns a set of objects that are referenced from the given USTRUCT instance and have
+ * OwnerObject in their outer chain.
+ *
+ * If bRecursive is true, references from objects (including those not under OwnerObject) will be
+ * recursively followed until all referenced objects have been found.
+ *
+ * If bRecursive is false, only objects referenced from the USTRUCT will be included in the
+ * results.
+ *
+ * In all cases, only the objects with OwnerObject in their outer chain will be in the returned set.
+ */
+UE_API TSet<UObject*> GetAllSubobjectsOfOwnerFromStruct(
+	TNotNull<const UScriptStruct*> StructType,
+	TNotNull<const void*> StructMemory,
+	TNotNull<const UObject*> OwnerObject,
+	bool bRecursive);
+
+/**
  * Finds all subobjects of OwnerObject (at any nesting depth) that are not referenced, directly
  * or indirectly, from OwnerObject itself, and marks them as RF_Transient to prevent them from
  * being saved.

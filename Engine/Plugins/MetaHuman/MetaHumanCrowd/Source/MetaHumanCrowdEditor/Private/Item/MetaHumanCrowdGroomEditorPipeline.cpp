@@ -1280,7 +1280,7 @@ namespace UE::MetaHuman::Private
 			const FString DesiredName = bMultipleMaterials
 				? FString::Format(TEXT("{0}_{1}"), { InMICBaseName, Material.MaterialSlotName.ToString() })
 				: InMICBaseName;
-			UMaterialInstanceConstant* MaterialInstance = NewObject<UMaterialInstanceConstant>(InOuter, FName(*DesiredName));
+			UMaterialInstanceConstant* MaterialInstance = NewObject<UMaterialInstanceConstant>(InOuter, FName(*DesiredName), RF_Public);
 			if (MaterialInstance)
 			{
 				MaterialInstance->SetParentEditorOnly(ParentMaterial);
