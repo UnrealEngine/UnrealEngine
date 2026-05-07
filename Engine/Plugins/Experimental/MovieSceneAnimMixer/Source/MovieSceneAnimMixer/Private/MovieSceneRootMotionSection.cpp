@@ -7,12 +7,74 @@
 #include "Channels/MovieSceneChannelProxy.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "Evaluation/MovieSceneEvaluationField.h"
+#include "Evaluation/MovieSceneSequenceTransform.h"
 #include "MovieSceneAnimTransitionSectionBase.h"
 #include "MovieScene.h"
 #include "MovieSceneTrack.h"
+#include "MovieSceneTransformTypes.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "Systems/MovieSceneSkeletalAnimationSystem.h"
 #include "Tracks/MovieSceneCommonAnimationTrack.h"
+
+namespace
+{
+	// Computes the runtime's loop index at an outer tick by harvesting the
+	// breadcrumb the transform stack records at the loop sub-transform; that
+	// breadcrumb is exactly what the runtime feeds into LoopTime. Only the
+	// differences between consecutive ticks matter, so any constant offset
+	// from the loop sub-transform's own Offset cancels out.
+	int32 GetRuntimeLoopIndexAt(
+		const FMovieSceneSequenceTransform& Transform,
+		FFrameNumber Tick,
+		float Duration)
+	{
+		FMovieSceneTransformBreadcrumbs Crumbs;
+		UE::MovieScene::FTransformTimeParams Params;
+		Params.HarvestBreadcrumbs(Crumbs);
+		Transform.TransformTime(FFrameTime(Tick), Params);
+
+		if (Crumbs.Num() == 0)
+		{
+			return 0;
+		}
+		const FFrameTime LoopInput = Crumbs[Crumbs.Num() - 1];
+		return FMath::FloorToInt(LoopInput.AsDecimal() / (double)Duration);
+	}
+}
+
+FFrameNumber UMovieSceneRootMotionSection::ResolveLoopTransitionTick(
+	const FMovieSceneSequenceTransform& Transform,
+	FFrameTime ApproximateBoundary,
+	float Duration)
+{
+	const FFrameNumber Floor = ApproximateBoundary.FloorToFrame();
+
+	// Guard the index division below from inf/NaN. Form catches NaN too.
+	if (!(Duration > 0.0f))
+	{
+		return Floor + 1;
+	}
+
+	// Window covers float-precision drift in either direction while staying
+	// small enough that only one transition can fall inside for a sane loop.
+	// Direction-agnostic: forward play increases the index, reverse decreases
+	// it; either way the transition is the tick whose index differs from T-1's.
+	constexpr int32 SearchBefore = 2;
+	constexpr int32 SearchAfter  = 3;
+
+	int32 PrevIndex = GetRuntimeLoopIndexAt(Transform, Floor - (SearchBefore + 1), Duration);
+	for (int32 Offset = -SearchBefore; Offset <= SearchAfter; ++Offset)
+	{
+		const FFrameNumber T = Floor + Offset;
+		const int32 Index = GetRuntimeLoopIndexAt(Transform, T, Duration);
+		if (Index != PrevIndex)
+		{
+			return T;
+		}
+		PrevIndex = Index;
+	}
+	return Floor + 1;
+}
 
 UMovieSceneRootMotionSection::UMovieSceneRootMotionSection(const FObjectInitializer& ObjInit)
 	: Super(ObjInit)
@@ -244,12 +306,14 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 					Transform.ExtractBoundariesWithinRange(
 						FFrameTime(Section->GetInclusiveStartFrame()),
 						FFrameTime(Section->GetExclusiveEndFrame()),
-						[&PendingEntries, Section](FFrameTime Boundary) -> bool
+						[&PendingEntries, Section, &Transform, SequenceLength](FFrameTime Boundary) -> bool
 						{
+							const FFrameNumber TransitionTick = ResolveLoopTransitionTick(Transform, Boundary, SequenceLength);
+
 							FPendingEntry LoopEntry;
-							LoopEntry.EntryStartFrame = Boundary;
+							LoopEntry.EntryStartFrame = FFrameTime(TransitionTick);
 							LoopEntry.Section = Section;
-							LoopEntry.EvalTime = Boundary - 1;
+							LoopEntry.EvalTime = FFrameTime(TransitionTick) - 1;
 							PendingEntries.Add(LoopEntry);
 							return true; // continue to get all boundaries
 						});

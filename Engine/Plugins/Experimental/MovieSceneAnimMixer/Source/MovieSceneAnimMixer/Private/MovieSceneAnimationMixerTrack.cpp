@@ -20,6 +20,7 @@
 #include "MovieSceneSequence.h"
 #include "MovieSceneTrack.h"
 #include "AnimMixerBakeEvaluation.h"
+#include "Evaluation/MovieSceneSequenceTransform.h"
 #include "MovieSceneRootMotionSection.h"
 #include "Compilation/MovieSceneEvaluationTreePopulationRules.h"
 
@@ -151,9 +152,9 @@ TOptional<FFrameTime> UMovieSceneRootMotionSettingsDecoration::GetFirstLoopBound
 	Transform.ExtractBoundariesWithinRange(
 		FFrameTime(OwnerSection->GetInclusiveStartFrame()),
 		FFrameTime(OwnerSection->GetExclusiveEndFrame()),
-		[&FirstBoundary](FFrameTime Boundary) -> bool
+		[&FirstBoundary, &Transform, SequenceLength](FFrameTime Boundary) -> bool
 		{
-			FirstBoundary = Boundary;
+			FirstBoundary = FFrameTime(UMovieSceneRootMotionSection::ResolveLoopTransitionTick(Transform, Boundary, SequenceLength));
 			return false; // stop after first
 		});
 

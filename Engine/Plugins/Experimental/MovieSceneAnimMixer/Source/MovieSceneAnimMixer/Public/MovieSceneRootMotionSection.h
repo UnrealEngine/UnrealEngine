@@ -10,6 +10,8 @@
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneRootMotionSection.generated.h"
 
+struct FMovieSceneSequenceTransform;
+
 UENUM()
 enum class EMovieSceneRootMotionDestination : uint8
 {
@@ -119,6 +121,14 @@ public:
 
 	void InvalidateAccumulatedOffsetCache() { bAccumulatedOffsetCacheDirty = true; }
 	bool IsAccumulatedOffsetCacheDirty() const { return bAccumulatedOffsetCacheDirty; }
+
+	/** Resolve a loop boundary returned by ExtractBoundariesWithinRange to the
+	 *  integer outer tick at which the runtime's loop index actually transitions.
+	 *  Used so cache entries land on exactly the same tick as runtime wraps. */
+	static FFrameNumber ResolveLoopTransitionTick(
+		const FMovieSceneSequenceTransform& Transform,
+		FFrameTime ApproximateBoundary,
+		float Duration);
 
 public:
 
