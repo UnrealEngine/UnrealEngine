@@ -373,7 +373,13 @@ namespace UE::CoreRedirects::Private
 			TArray<const FCoreRedirect> RedirectList;
 			GRedirectCollector.EnumerateRedirectsUnderLock([&RedirectList](FRedirectCollector::FRedirectionData& Data)
 				{
-					RedirectList.Emplace(ECoreRedirectFlags::Type_Asset,
+					ECoreRedirectFlags RedirectFlags = ECoreRedirectFlags::Type_Asset;
+					if (Data.GetFirstTarget() != Data.GetFinalTarget())
+					{
+						RedirectFlags |= ECoreRedirectFlags::Option_Iterate;
+					}
+
+					RedirectList.Emplace(RedirectFlags,
 						Data.GetSource().ToString(),
 						Data.GetFirstTarget().ToString());
 				});
@@ -388,7 +394,7 @@ namespace UE::CoreRedirects::Private
 		FCoreRedirects::RemoveAllAssetRedirects();
 #endif
 
-		// Ensure validation failure if chains exist
+		// Ensure validation failure if chains exist and haven't been marked as ECoreRedirectFlags::Option_Iterate
 		{
 			TMap<FSoftObjectPath, FSoftObjectPath> ChainRedirects;
 
@@ -1743,10 +1749,7 @@ void FCoreRedirects::Initialize()
 
 	// Enable to run startup tests
 #if 0
-	{
-		FScopeCoreRedirectsContext ScopeContext;
-		ensure(RunTests());
-	}
+	ensure(RunTests());
 #endif
 }
 
@@ -2177,6 +2180,7 @@ bool FCoreRedirects::RunTests()
 {
 	bool bSuccess = true;
 
+	FScopeCoreRedirectsContext ScopeContext;
 	UE_LOGF(LogCoreRedirects, Log, "Running FCoreRedirect Tests");
 
 	TArray<FCoreRedirect> NewRedirects;
