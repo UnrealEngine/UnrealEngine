@@ -278,7 +278,6 @@ private:
 	void OnCharacterStateChanged(bool bRebuildKeyPoints, bool bRebuildDynamicMeshes = true);
 	void OnCharacterVerticesChanged(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices, bool bRebuildKeyPoints, bool bRebuildDynamicMeshes = true);
 	void DisplayError(const FText& InErrorMessage) const;
-	void SetTargetPoseData(TSharedRef<FMetaHumanCharacterBodyIdentity::FState> InBodyState, TSharedRef<FMetaHumanCharacterIdentity::FState> InFaceState);
 
 	TSharedPtr<class FMeshImportToolInputProcessor> InputProcessor;
 private:
@@ -308,6 +307,10 @@ private:
 
 	TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState> PreConformBodyState;
 	TSharedPtr<const FMetaHumanCharacterIdentity::FState> PreConformFaceState;
+
+	// Body and face states captured at Setup() — used to restore state on cancel/non-full-update shutdown.
+	TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState> SetupBodyState;
+	TSharedPtr<const FMetaHumanCharacterIdentity::FState> SetupFaceState;
 	
 	FMetaHumanTargetHitResult LastHitResult;
 
@@ -315,6 +318,7 @@ private:
 	
 	bool bHasBeenShutdown = false;
 	bool bNeedsFullUpdate = false;
+	FMetaHumanCharacterTargetMeshKey ConformedTargetMeshKey;
 	bool bTargetMeshChangePending = false;
 	bool bIsLoadingTargetMesh = false;
 	TWeakPtr<SNotificationItem> TargetMeshLoadNotification;

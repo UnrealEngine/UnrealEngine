@@ -6109,16 +6109,10 @@ void UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete(bool bSuccess, boo
 
 	if (bSuccess)
 	{
-		// Serialize target pose state to character
+		// Serialize target pose body state to character 
 		FSharedBuffer BodyStateData;
 		InBodyState->Serialize(BodyStateData);
-
 		InCharacter->SetBodyTargetPoseStateData(InTargetMeshKey, BodyStateData);
-
-		TArray<float> FaceModelCoefficients;
-		InFaceState->GetFaceModelCoefficients(FaceModelCoefficients);
-		InCharacter->SetFaceModelCoefficientsAtTargetPose(InTargetMeshKey, FaceModelCoefficients);
-
 		InCharacter->MarkPackageDirty();
 
 		CommitFaceState(InCharacter, InFaceState);
@@ -7598,7 +7592,7 @@ bool UMetaHumanCharacterEditorSubsystem::AlignToTargetMeshesAsync(TNotNull<UMeta
 	return true;
 }
 
-void UMetaHumanCharacterEditorSubsystem::CommitPosedStateAsAPose(UMetaHumanCharacter* InMetaHumanCharacter)
+void UMetaHumanCharacterEditorSubsystem::CommitPosedStateAsAPose(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey)
 {
 	if (!IsValid(InMetaHumanCharacter))
 	{
@@ -7612,27 +7606,41 @@ void UMetaHumanCharacterEditorSubsystem::CommitPosedStateAsAPose(UMetaHumanChara
 		return;
 	}
 	
-	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);	
 	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = CopyFaceState(InMetaHumanCharacter);
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyStateForFaceFit = CopyBodyState(InMetaHumanCharacter);
-	
-	float faceFromBodyVertexDeltaScale = FaceState->GetFromBodyVertexDeltaScale();
 
+	// Serialize body state in pose before returning to A Pose
+	FSharedBuffer PosedBodyStateData;
+	BodyState->Serialize(PosedBodyStateData);
+
+	// Set body back to A Pose
 	BodyState->SetEvaluatePose(false);
 	BodyStateForFaceFit->SetEvaluatePose(false);	
+	
+	// Retain delta scale on body used for face fitting
+	float faceFromBodyVertexDeltaScale = FaceState->GetFromBodyVertexDeltaScale();
 	BodyStateForFaceFit->SetGlobalDeltaScale(faceFromBodyVertexDeltaScale);
 	
 	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = BodyState->GetVerticesAndVertexNormals();	
 	FaceState->SetBodyJointsAndBodyFaceVertices(BodyState->CopyBindPose(), VerticesAndVertexNormals.Vertices);
 	FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, BodyState->GetNumVerticesPerLOD());
 	FaceState->ClearFromBodyVertexDeltas();
-				
+
+	// Update face state from body evaluated in A Pose
 	FFitToTargetOptions Options;
 	Options.AlignmentOptions = EAlignmentOptions::None;
 	FaceState->FitFromBodyVertices(BodyStateForFaceFit->GetVerticesAndVertexNormals().Vertices, Options);
 	
 	CommitBodyState(InMetaHumanCharacter, BodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
 	CommitFaceState(InMetaHumanCharacter, FaceState);
+
+	// Set target pose data on character
+	InMetaHumanCharacter->SetBodyTargetPoseStateData(InTargetMeshKey, PosedBodyStateData);
+	TArray<float> FaceModelCoefficients;
+	FaceState->GetFaceModelCoefficients(FaceModelCoefficients);
+	InMetaHumanCharacter->SetTargetFaceModelCoefficients(InTargetMeshKey, FaceModelCoefficients);
+	InMetaHumanCharacter->MarkPackageDirty();
 }
 
 bool UMetaHumanCharacterEditorSubsystem::IsAsyncConformPending(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter) const

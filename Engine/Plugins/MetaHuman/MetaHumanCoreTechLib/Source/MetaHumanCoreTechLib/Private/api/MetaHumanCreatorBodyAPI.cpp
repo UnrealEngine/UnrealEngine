@@ -746,6 +746,13 @@ void MetaHumanCreatorBodyAPI::ResetPose(State& State) const
     m->ptr.EvaluateState(*State.m->ptr);
 }
 
+void MetaHumanCreatorBodyAPI::ResetGuiControls(State& State) const
+{
+    const Eigen::VectorXf& guiControls = State.m->ptr->GetGuiControls();
+    State.m->ptr->SetGuiControls(Eigen::VectorXf::Zero(guiControls.size()));
+    m->ptr.EvaluateState(*State.m->ptr);
+}
+
 void MetaHumanCreatorBodyAPI::UpdateEvaluatePoseAndFloorOffset(State& State, bool bEvaluatePose) const
 {
     const bool bApplyFloorOffset = !bEvaluatePose;

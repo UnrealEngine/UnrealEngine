@@ -347,12 +347,12 @@ void UMetaHumanCharacter::SetBodyTargetPoseStateData(const FMetaHumanCharacterTa
 	UE::MetaHuman::CompressAndUpdateBulkData(*BulkData, InBodyStateData, this);
 }
 
-void UMetaHumanCharacter::SetFaceModelCoefficientsAtTargetPose(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const TArray<float>& InCoefficients)
+void UMetaHumanCharacter::SetTargetFaceModelCoefficients(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const TArray<float>& InCoefficients)
 {
 	FaceModelCoefficientsAtTargetPoseMap.FindOrAdd(InTargetMeshKey) = InCoefficients;
 }
 
-TArray<float> UMetaHumanCharacter::GetFaceModelCoefficientsAtTargetPose(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey) const
+TArray<float> UMetaHumanCharacter::GetTargetFaceModelCoefficients(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey) const
 {
 	if (const TArray<float>* Coefficients = FaceModelCoefficientsAtTargetPoseMap.Find(InTargetMeshKey))
 	{
