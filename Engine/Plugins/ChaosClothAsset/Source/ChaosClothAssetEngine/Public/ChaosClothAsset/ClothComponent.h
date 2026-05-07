@@ -329,6 +329,10 @@ protected:
 	UE_API virtual bool IsVisible() const override;
 	//~ End USceneComponent Interface
 
+	//~ Begin UPrimitiveComponent Interface
+	UE_API virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
+	//~ End UPrimitiveComponent Interface
+
 	//~ Begin USkinnedMeshComponent Interface
 	UE_API virtual void RefreshBoneTransforms(FActorComponentTickFunction* TickFunction = nullptr) override;
 	UE_API virtual void GetUpdateClothSimulationData_AnyThread(TMap<int32, FClothSimulData>& OutClothSimulData, FMatrix& OutLocalToWorld, float& OutBlendWeight) const override;
