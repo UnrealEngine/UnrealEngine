@@ -2,6 +2,7 @@
 
 #include "RigVMModel/RigVMClient.h"
 
+#include "RigVMDeveloperModule.h"
 #include "RigVMEditorAsset.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Misc/ScopedSlowTask.h"
@@ -1028,6 +1029,9 @@ FName FRigVMClient::RenameModel(const FString& InNodePathOrName, const FName& In
 			Action.Type = ERigVMClientAction_RenameModel;
 			Action.NodePath = OldNodePath;
 			Action.OtherNodePath = NewNodePath;
+			// Record the slot the model occupies in Models[] so PostTransacted can rebind it
+			// back to the exact slot if the FPersistentObjectRef-by-name restore nulled it out.
+			Action.ModelIndex = (ExternalModelHost == nullptr) ? Models.IndexOfByKey(Model) : INDEX_NONE;
 			UndoStack.Push(Action);
 			RedoStack.Reset();
 		}
@@ -1083,13 +1087,125 @@ void FRigVMClient::PostTransacted(const FTransactionObjectEvent& TransactionEven
 				}
 				case ERigVMClientAction_RenameModel:
 				{
-					const FString NodePathA = bUndo ? InAction.OtherNodePath : InAction.NodePath;
-					const FString NodePathB = bUndo ? InAction.NodePath : InAction.OtherNodePath;
-					FString NodeNameB = NodePathB;
-					NodeNameB.Split(TEXT("|"), nullptr, &NodeNameB, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
-					NodeNameB.RemoveFromEnd(TEXT("::"));
+					// Why this branch repairs Models[] instead of just calling RenameModel:
+					//
+					// The default URigVMGraph (and the URigVMFunctionLibrary) carry
+					// RF_DefaultSubObject. The transaction system serializes RF_DefaultSubObject
+					// references by FName — the captured name is the graph's name at outer-Modify
+					// time, and resolution on undo/redo goes through StaticFindObjectFast(Outer, Name)
+					// (see FPersistentObjectRef in CoreUObject/Public/Misc/TransactionCommon.h).
+					//
+					// FRigVMClient::RenameModel updates the graph's FName but does NOT touch the
+					// captured snapshot. So on undo/redo, each pass leaves the graph at the OPPOSITE
+					// name from what's captured, the name lookup fails, and Models[i] is restored
+					// as nullptr. The graph itself is fine — only the array slot is bad.
+					//
+					// We do NOT call FRigVMClient::RenameModel(...) here because:
+					//   - It looks the graph up via GetModel(), which iterates Models[]. The slot
+					//     we need is exactly the nullptr one, so GetModel() returns nullptr.
+					//   - It calls UObject::Rename without REN_NonTransactional, which would push
+					//     another FObjectRecord into the in-flight transaction we're applying.
+					//   - It routes the new name through GetUniqueName, which would mangle the
+					//     target name we need to restore exactly.
+					//
+					// We DO rename the graph here directly via UObject::Rename when its current FName
+					// isn't already TargetName. In some cases a prior step in FTransaction::Apply has
+					// already restored the name; the GetFName() != TargetName guard makes our Rename
+					// a no-op in that case.
+					//
+					// Steps:
+					//   (1) Find the graph directly via StaticFindObjectFast on the outer (bypassing
+					//       Models[], which may have a nullptr slot). Try SourceName first; fall
+					//       back to TargetName for the already-renamed case.
+					//   (2) Rename it to TargetName if it isn't already there. REN_NonTransactional
+					//       so we don't pollute the in-flight transaction; REN_DoNotDirty because
+					//       undo/redo isn't a user edit.
+					//   (3) Repair Models[]: rebind to the EXACT slot recorded with the action
+					//       (InAction.ModelIndex). Picking the first nullptr would corrupt the
+					//       array order when two slots are simultaneously nullptr (e.g. two root
+					//       renames inside a single outer transaction during redo).
+					//   (4) Rekey the Controllers map. Look up by graph pointer (not by precomputed
+					//       FSoftObjectPath), matching OnCollapseNodeRenamed. The map's existing
+					//       key may not match the graph's current path.
+					//   (5) Fire HandleRigVMGraphRenamed for UI / EdGraph sync.
+					const FString SourcePath = bUndo ? InAction.OtherNodePath : InAction.NodePath;
+					const FString TargetPath = bUndo ? InAction.NodePath : InAction.OtherNodePath;
+					FString TargetNameStr = TargetPath;
+					TargetNameStr.Split(TEXT("|"), nullptr, &TargetNameStr, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+					TargetNameStr.RemoveFromEnd(TEXT("::"));
+					FString SourceNameStr = SourcePath;
+					SourceNameStr.Split(TEXT("|"), nullptr, &SourceNameStr, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+					SourceNameStr.RemoveFromEnd(TEXT("::"));
+					const FName SourceName(*SourceNameStr);
+					const FName TargetName(*TargetNameStr);
 
-					RenameModel(NodePathA, *NodeNameB, false);
+					UObject* OuterObject = GetOuter();
+					URigVMGraph* RenamedModel =
+						Cast<URigVMGraph>(StaticFindObjectFast(URigVMGraph::StaticClass(), OuterObject, SourceName));
+					if (RenamedModel == nullptr)
+					{
+						// Graph is already at TargetName (a prior step in Apply renamed it).
+						RenamedModel =
+							Cast<URigVMGraph>(StaticFindObjectFast(URigVMGraph::StaticClass(), OuterObject, TargetName));
+					}
+					if (RenamedModel == nullptr)
+					{
+						UE_LOG(LogRigVMDeveloper, Warning,
+							TEXT("FRigVMClient::PostTransacted: failed to locate root graph by SourceName='%s' or TargetName='%s' under outer '%s' during %s; skipping repair."),
+							*SourceNameStr, *TargetNameStr, *GetNameSafe(OuterObject), bUndo ? TEXT("undo") : TEXT("redo"));
+						break;
+					}
+
+					if (RenamedModel->GetFName() != TargetName)
+					{
+						RenamedModel->Rename(
+							*TargetNameStr,
+							nullptr,
+							REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch | REN_NonTransactional | REN_DoNotDirty);
+					}
+
+					// Repair Models[]: the FPersistentObjectRef-by-name lookup may have left a slot
+					// nullptr (see comment above). Use the slot index recorded with the action so
+					// we rebind to the EXACT slot (otherwise multi-rename transactions where two
+					// slots are nullptr at once can swap their order).
+					if (ExternalModelHost == nullptr)
+					{
+						const bool bAlreadyInArray = Models.Contains(RenamedModel);
+						if (!bAlreadyInArray && Models.IsValidIndex(InAction.ModelIndex) && Models[InAction.ModelIndex] == nullptr)
+						{
+							Models[InAction.ModelIndex] = RenamedModel;
+						}
+					}
+
+					// Rekey Controllers map. Look up by graph pointer rather than by a precomputed
+					// FSoftObjectPath: the entry's key is whatever path the graph had when RenameModel
+					// (or a prior PostTransacted pass) last rekeyed it, and that may not match the
+					// graph's current path. Same idiom as OnCollapseNodeRenamed.
+					{
+						UE::TScopeLock Lock(ControllersLock);
+						FSoftObjectPath StaleKey;
+						TObjectPtr<URigVMController> ControllerForGraph = nullptr;
+						for (const TPair<FSoftObjectPath, TObjectPtr<URigVMController>>& Pair : Controllers)
+						{
+							if (Pair.Value && Pair.Value->GetGraph() == RenamedModel)
+							{
+								StaleKey = Pair.Key;
+								ControllerForGraph = Pair.Value;
+								break;
+							}
+						}
+						if (ControllerForGraph)
+						{
+							const FSoftObjectPath LiveKey(RenamedModel);
+							if (StaleKey != LiveKey)
+							{
+								Controllers.Add(LiveKey, ControllerForGraph);
+								Controllers.Remove(StaleKey);
+							}
+						}
+					}
+
+					ClientHost->HandleRigVMGraphRenamed(this, SourcePath, TargetPath);
 					break;
 				}
 			}

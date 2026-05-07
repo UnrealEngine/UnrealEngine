@@ -353,6 +353,13 @@ private:
 		ERigVMClientAction Type;
 		FString NodePath;
 		FString OtherNodePath;
+		// For ERigVMClientAction_RenameModel only: the index in Models[] the renamed graph
+		// occupied at action time. Used by PostTransacted to rebind the renamed graph back
+		// into the exact slot that property restoration nulled out, which avoids order
+		// corruption when more than one Models[] slot is nullptr simultaneously
+		// (e.g. two root-graph renames inside the same outer transaction during redo).
+		// INDEX_NONE for non-rename actions or when the graph wasn't tracked in Models.
+		int32 ModelIndex = INDEX_NONE;
 	};
 
 	UE_API URigVMController* CreateController(const URigVMGraph* InModel);
