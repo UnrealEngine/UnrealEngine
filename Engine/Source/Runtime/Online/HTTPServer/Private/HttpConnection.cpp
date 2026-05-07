@@ -180,6 +180,15 @@ void FHttpConnection::CompleteRead(const TSharedPtr<FHttpServerRequest>& Request
 				"EndProcessRequest\t [%d][%u]-%u : %u",
 						 OriginPortCapture, ConnectionIdCapture, LastRequestNumberCapture, int(Response->Code));
 
+			// A streaming handler using `MultipleWriteStream | HasAdditionalWrites` may invoke this callback again after the connection has already been torn down by `HandleWriteError` mid-stream. The `WeakThisPtr` still pins during the window before `FHttpListener::RemoveDestroyedConnections` runs, so the only way to detect the disconnect here is the connection state. Drop the response silently.
+			if (EHttpConnectionState::Destroyed == SharedThisPtr->GetState())
+			{
+				UE_LOGF(LogHttpConnection, Verbose,
+					"EndProcessRequest dropped (connection destroyed)\t [%d][%u]-%u : %u",
+							 OriginPortCapture, ConnectionIdCapture, LastRequestNumberCapture, int(Response->Code));
+				return;
+			}
+
 			// Ensure this result callback was called at least once
 			check(EHttpConnectionState::AwaitingProcessing == SharedThisPtr->GetState());
 
