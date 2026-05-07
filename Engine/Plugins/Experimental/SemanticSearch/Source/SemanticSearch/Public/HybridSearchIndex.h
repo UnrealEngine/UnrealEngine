@@ -156,10 +156,13 @@ public:
 	 * @param QueryEmbedding	Embedding for vector search. Can be empty if not yet available.
 	 * @param K					Number of results to return.
 	 * @param IDFilter			If non-empty, only search among these IDs.
+	 * @param DistanceCutoff	Forwarded to the vector search; results with
+	 *							Distance >= cutoff are dropped before fusion.
+	 *							Pass TNumericLimits<float>::Max() for "no cutoff".
 	 * @param Callback			Receives results on the game thread.
 	 */
 	SEMANTICSEARCH_API void SearchAsync(FString QueryText, TArray<float> QueryEmbedding,
-		int32 K, TArray<int64> IDFilter,
+		int32 K, TArray<int64> IDFilter, float DistanceCutoff,
 		TFunction<void(TArray<FHybridSearchResult>&&)> Callback);
 
 	/**
@@ -296,11 +299,14 @@ private:
 	void ClearFailedStateDirect(int64 AssetID);
 	void PurgePreProcessorFailedNotInDirect(const TSet<int64>& ValidIDs);
 
-	TArray<FHybridSearchResult> SearchDirect(
-		FStringView QueryText,
-		TConstArrayView<float> QueryEmbedding,
+	void SearchDirect(
+		FString QueryText,
+		TArray<float> QueryEmbedding,
 		int32 K,
-		TConstArrayView<int64> IDFilter = {}) const;
+		TArray<int64> IDFilter,
+		float DistanceCutoff,
+		FGraphEventArray* OutIndexReadEvents,
+		TFunction<void(TArray<FHybridSearchResult>&&)> Continuation) const;
 
 	TArray<uint8> SerializeIndexForSave(const TMap<int64, FIoHash>& PackageHashes) const;
 	TArray<uint8> SerializePreProcessorFailedForSave() const;

@@ -1336,6 +1336,7 @@ void FSemanticSearchModule::SearchAsync(
 	TConstArrayView<float> QueryEmbedding,
 	int32 K,
 	TConstArrayView<int64> IDFilter,
+	float DistanceCutoff,
 	TFunction<void(TArray<FHybridSearchResult>&&)> Callback)
 {
 	FHybridSearchIndex::Get().SearchAsync(
@@ -1343,6 +1344,7 @@ void FSemanticSearchModule::SearchAsync(
 		TArray<float>(QueryEmbedding),
 		K,
 		TArray<int64>(IDFilter),
+		DistanceCutoff,
 		MoveTemp(Callback));
 }
 

@@ -9,9 +9,11 @@
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Containers/HashTable.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
 #include "EngineAnalytics.h"
+#include "HAL/IConsoleManager.h"
 #include "IContentBrowserSingleton.h"
 #include "Experimental/ContentBrowserSearchOverride.h"
 #include "HybridSearchIndex.h"
@@ -34,6 +36,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "AssetRegistry/IAssetRegistry.h"
 
+#include <atomic>
+
 DEFINE_LOG_CATEGORY_STATIC(LogSemanticSearchCB, Log, All);
 
 namespace UE::SemanticSearch::ContentBrowser
@@ -45,6 +49,31 @@ namespace UE::SemanticSearch::ContentBrowser
 
 namespace Private
 {
+
+	static TAutoConsoleVariable<int32> CVarForceSequentialContentBrowserSearch(
+		TEXT("SemanticSearch.ForceSequentialContentBrowserSearch"),
+		0,
+		TEXT("Profiling aid. When non-zero, the AsyncTask background dispatches inside the content-browser semantic-search path run inline on the calling thread instead of being scheduled. ")
+		TEXT("Combine with SemanticSearch.ForceSequentialSemanticSearchIndexWorker=1 (and optionally SemanticSearch.KeepParallelFor=0) for an end-to-end flat trace. Default: 0."),
+		ECVF_Default);
+
+	static bool ShouldForceSequentialContentBrowserSearch()
+	{
+		return CVarForceSequentialContentBrowserSearch.GetValueOnAnyThread() != 0;
+	}
+
+	template <typename FuncType>
+	static void DispatchBackgroundOrInline(FuncType&& Func)
+	{
+		if (ShouldForceSequentialContentBrowserSearch())
+		{
+			Func();
+		}
+		else
+		{
+			AsyncTask(ENamedThreads::AnyBackgroundHiPriTask, Forward<FuncType>(Func));
+		}
+	}
 
 	// ---------------------------------------------------------------------------
 
@@ -316,6 +345,7 @@ namespace Private
 				return;
 			}
 
+			const double DispatchStartSeconds = FPlatformTime::Seconds();
 			// Build ItemPaths and ItemPtrs on the game thread. 
 			// Content browser data sourceaccess and CurrentItems iteration both assume GT ownership but blocking the GT while quering them is fine
 			const int32 NumItems = CurrentItems.Num();
@@ -357,35 +387,57 @@ namespace Private
 				? (Settings ? Settings->SimilarityDistanceCutoff : 0.8f)
 				: (Settings ? Settings->VectorDistanceCutoff : 1.25f);
 
-			AsyncTask(ENamedThreads::AnyBackgroundHiPriTask,
-				[WeakSelf, Epoch, bSimilarity, DistanceCutoff, NumItems,
+			DispatchBackgroundOrInline(
+				[WeakSelf, Epoch, bSimilarity, DistanceCutoff, NumItems, DispatchStartSeconds,
 				 QueryText = MoveTemp(QueryText),
 				 QueryEmbedding = MoveTemp(QueryEmbedding),
 				 ItemPaths = MoveTemp(ItemPaths),
 				 ItemPtrs = MoveTemp(ItemPtrs)]() mutable
 				{
-					TMap<int64, TWeakPtr<FAssetViewItem>> IDToItem;
-					IDToItem.Reserve(NumItems);
-					for (int32 i = 0; i < NumItems; ++i)
-					{
-						const FString& ItemPath = ItemPaths[i];
-						if (ItemPath.IsEmpty())
-						{
-							continue;
-						}
-						const int64 ID = GetAssetIndexID(ItemPath);
-						IDToItem.Add(ID, ItemPtrs[i]);
-					}
+					constexpr int32 BuildMinBatchSize = 8192;
 
-					TArray<int64> IDFilter;
-					IDToItem.GetKeys(IDFilter);
+					TArray<int64> EntryIDs;
+					TArray<TWeakPtr<FAssetViewItem>> EntryItems;
+					EntryIDs.SetNumUninitialized(NumItems);
+					EntryItems.SetNum(NumItems);
+
+					const uint32 HashSize = NumItems > 0
+						? FMath::Max<uint32>(32u, FMath::RoundUpToPowerOfTwo((uint32)NumItems))
+						: 32u;
+					FHashTable IDHashTable(HashSize, (uint32)NumItems);
+
+					std::atomic<int32> NextSlot{0};
+					ParallelFor(TEXT("SemanticSearchCB_BuildEntries"), NumItems, BuildMinBatchSize,
+						[&ItemPaths, &ItemPtrs, &EntryIDs, &EntryItems, &IDHashTable, &NextSlot](int32 i)
+						{
+							if (ItemPaths[i].IsEmpty())
+							{
+								return;
+							}
+							const int64 ID = GetAssetIndexID(ItemPaths[i]);
+							const int32 Slot = NextSlot.fetch_add(1, std::memory_order_relaxed);
+							EntryIDs[Slot] = ID;
+							EntryItems[Slot] = ItemPtrs[i];
+							IDHashTable.Add_Concurrent((uint32)MurmurFinalize64((uint64)ID), (uint32)Slot);
+						});
+
+					const int32 NumEntries = NextSlot.load(std::memory_order_relaxed);
+					EntryIDs.SetNum(NumEntries, EAllowShrinking::No);
+					EntryItems.SetNum(NumEntries, EAllowShrinking::No);
 
 					// Empty QueryText on similarity search forces vector-only ranking (skips BM25).
-					const int32 K = IDFilter.Num();
+					const int32 K = EntryIDs.Num();
+					TConstArrayView<int64> IDFilterView(EntryIDs);
+					const double SearchAsyncStartSeconds = FPlatformTime::Seconds();
 					ISemanticSearchModule::Get().SearchAsync(
-						QueryText, QueryEmbedding, K, IDFilter,
-						[WeakSelf, Epoch, bSimilarity, DistanceCutoff, IDToItem = MoveTemp(IDToItem)](TArray<FHybridSearchResult>&& Results) mutable
+						QueryText, QueryEmbedding, K, IDFilterView, DistanceCutoff,
+						[WeakSelf, Epoch, bSimilarity, DistanceCutoff, DispatchStartSeconds, SearchAsyncStartSeconds,
+						 EntryIDs = MoveTemp(EntryIDs), EntryItems = MoveTemp(EntryItems), IDHashTable = MoveTemp(IDHashTable)](TArray<FHybridSearchResult>&& Results) mutable
 						{
+							const double SearchAsyncElapsedMs = (FPlatformTime::Seconds() - SearchAsyncStartSeconds) * 1000.0;
+							UE_LOGF(LogSemanticSearchCB, Verbose, "SearchAsync round-trip latency %.4f ms (Epoch=%u, Results=%d)",
+								SearchAsyncElapsedMs, Epoch, Results.Num());
+
 							// Bail out if the search is cancel
 							TSharedPtr<FSemanticSearchAssetViewOverride> Self = WeakSelf.Pin();
 							if (!Self || Self->ActiveEpoch != Epoch)
@@ -393,9 +445,11 @@ namespace Private
 								return;
 							}
 
-							AsyncTask(ENamedThreads::AnyBackgroundHiPriTask,
-								[WeakSelf, Epoch, bSimilarity, DistanceCutoff,
-								 IDToItem = MoveTemp(IDToItem),
+							DispatchBackgroundOrInline(
+								[WeakSelf, Epoch, bSimilarity, DistanceCutoff, DispatchStartSeconds,
+								 EntryIDs = MoveTemp(EntryIDs),
+								 EntryItems = MoveTemp(EntryItems),
+								 IDHashTable = MoveTemp(IDHashTable),
 								 Results = MoveTemp(Results)]() mutable
 								{
 									struct FScoreEntry
@@ -403,57 +457,78 @@ namespace Private
 										TSharedPtr<FAssetViewItem> Item;
 										int64 ID = -1;
 										FAssetScores Scores;
+										// Populated on the game thread after the parallel mapping pass —
+										// Legacy_TryGetAssetData is GT-only. Default-constructed entries
+										FAssetData AssetData;
 									};
 
 									const int32 NumResults = Results.Num();
-									TArray<FScoreEntry> RawScores;
-									RawScores.SetNum(NumResults);
+									TArray<FScoreEntry> Scores;
+									Scores.SetNum(NumResults);
 
 									constexpr int32 ResultsMinBatchSize = 8192;
 									ParallelFor(TEXT("SemanticSearchCB_MapResults"), NumResults, ResultsMinBatchSize,
-										[&Results, &IDToItem, &RawScores, bSimilarity, DistanceCutoff](int32 i)
+										[&Results, &EntryIDs, &EntryItems, &IDHashTable, &Scores, bSimilarity, DistanceCutoff](int32 i)
 										{
 											const FHybridSearchResult& Result = Results[i];
 											const bool bHasKeywordMatch = !bSimilarity && Result.BM25Score > 0.0f;
-											const bool bHasSemanticMatch = Result.VectorDistance >= 0.0f
-												&& Result.VectorDistance < DistanceCutoff;
+											const bool bHasSemanticMatch = Result.VectorDistance >= 0.0f;
 
 											if (!bHasKeywordMatch && !bHasSemanticMatch)
 											{
 												return;
 											}
 
-											if (const TWeakPtr<FAssetViewItem>* WeakItem = IDToItem.Find(Result.ID))
+											const uint32 ResultHash = (uint32)MurmurFinalize64((uint64)Result.ID);
+											for (uint32 idx = IDHashTable.First(ResultHash); IDHashTable.IsValid(idx); idx = IDHashTable.Next(idx))
 											{
-												if (TSharedPtr<FAssetViewItem> Item = WeakItem->Pin())
+												if (EntryIDs[idx] == Result.ID)
 												{
-													RawScores[i] = FScoreEntry{
-														MoveTemp(Item),
-														Result.ID,
-														{ Result.RRFScore, Result.VectorDistance, Result.BM25Score }
-													};
+													if (TSharedPtr<FAssetViewItem> Item = EntryItems[idx].Pin())
+													{
+														Scores[i] = FScoreEntry{
+															MoveTemp(Item),
+															Result.ID,
+															{ Result.RRFScore, Result.VectorDistance, Result.BM25Score }
+														};
+													}
+													break;
 												}
 											}
 										});
 
-									TArray<FScoreEntry> Scores;
-									Scores.Reserve(NumResults);
-									for (FScoreEntry& Entry : RawScores)
-									{
-										if (Entry.Item.IsValid())
+									// Perserve the order of items
+									Scores.RemoveAll([](const FScoreEntry& Entry)
 										{
-											Scores.Add(MoveTemp(Entry));
-										}
-									}
+											return !Entry.Item.IsValid();
+										});
 
-									// Sort runs in the worker. O(N log N) dominates for large result sets
-									Scores.Sort([](const FScoreEntry& A, const FScoreEntry& B)
-									{
-										return A.Scores.RRFScore > B.Scores.RRFScore;
-									});
+									const int32 NumScoreEntries = Scores.Num();
+									TArray<int64> ScoreEntryIDs;
+									TArray<FAssetScores> ScoreEntryValues;
+									ScoreEntryIDs.SetNum(NumScoreEntries);
+									ScoreEntryValues.SetNum(NumScoreEntries);
+
+									const uint32 ScoreHashSize = NumScoreEntries > 0
+										? FMath::Max<uint32>(32u, FMath::RoundUpToPowerOfTwo((uint32)NumScoreEntries))
+										: 32u;
+									FHashTable ScoreHashTable(ScoreHashSize, (uint32)NumScoreEntries);
+
+									constexpr int32 ScoreBuildMinBatchSize = 8192;
+									ParallelFor(TEXT("SemanticSearchCB_BuildScoreStore"), NumScoreEntries, ScoreBuildMinBatchSize,
+										[&Scores, &ScoreEntryIDs, &ScoreEntryValues, &ScoreHashTable](int32 i)
+										{
+											const int64 ID = Scores[i].ID;
+											ScoreEntryIDs[i] = ID;
+											ScoreEntryValues[i] = MoveTemp(Scores[i].Scores);
+											ScoreHashTable.Add_Concurrent((uint32)MurmurFinalize64((uint64)ID), (uint32)i);
+										});
 
 									AsyncTask(ENamedThreads::GameThread,
-										[WeakSelf, Epoch, Scores = MoveTemp(Scores)]() mutable
+										[WeakSelf, Epoch, DispatchStartSeconds, Scores = MoveTemp(Scores),
+										 ScoreEntryIDs = MoveTemp(ScoreEntryIDs),
+										 ScoreEntryValues = MoveTemp(ScoreEntryValues),
+										 ScoreHashTable = MoveTemp(ScoreHashTable)]() mutable
 										{
 											// Bail if canceled
 											TSharedPtr<FSemanticSearchAssetViewOverride> GTSelf = WeakSelf.Pin();
@@ -462,43 +537,50 @@ namespace Private
 												return;
 											}
 
-											GTSelf->LastMatchedItems.Reset(Scores.Num());
-											TMap<int64, FAssetScores> ScoreMap;
-											ScoreMap.Reserve(Scores.Num());
-											TArray<TPair<int64, FAssetData>> MatchedAssetData;
-											MatchedAssetData.Reserve(Scores.Num());
-											for (auto& Entry : Scores)
-											{
-												ScoreMap.Add(Entry.ID, Entry.Scores);
-												FAssetData AssetData;
-												if (Entry.Item.IsValid() && Entry.Item->GetItem().Legacy_TryGetAssetData(AssetData))
+											const int32 NumScores = Scores.Num();
+											GTSelf->LastMatchedItems.Reset(NumScores);
+											GTSelf->LastMatchedItems.SetNum(NumScores);
+											constexpr int32 ExtractMinBatchSize = 8192;
+											ParallelFor(TEXT("SemanticSearchCB_ExtractAssetData"), NumScores, ExtractMinBatchSize,
+												[&Scores, &GTSelf](int32 i)
 												{
-													MatchedAssetData.Emplace(Entry.ID, MoveTemp(AssetData));
-												}
-												GTSelf->LastMatchedItems.Add(MoveTemp(Entry.Item));
-											}
-											FSearchResultScoreStore::Get().Set(MoveTemp(ScoreMap));
+													FScoreEntry& Entry = Scores[i];
+													if (Entry.Item.IsValid())
+													{
+														Entry.Item->GetItem().Legacy_TryGetAssetData(Entry.AssetData);
+													}
+													GTSelf->LastMatchedItems[i] = MoveTemp(Entry.Item);
+												});
+											FSearchResultScoreStore::Get().Set(MoveTemp(ScoreEntryIDs), MoveTemp(ScoreEntryValues), MoveTemp(ScoreHashTable));
 
 											// Eager-fetch captions + keywords for the tooltip. DDC hits are cheap;
 											// a miss triggers a rebuild but indexed assets should be cached.
-											FAssetProcessorManager& Manager = FAssetProcessorManager::Get();
-											for (TPair<int64, FAssetData>& IDAndAsset : MatchedAssetData)
-											{
-												const int64 AssetID = IDAndAsset.Key;
-												Manager.GetCaptionData(IDAndAsset.Value,
-													[AssetID](FAssetCaptionResult&& Result, FString&& Error, EAssetIndexFailureReason Reason)
+											DispatchBackgroundOrInline(
+												[Scores = MoveTemp(Scores)]() mutable
+												{
+													FAssetProcessorManager& Manager = FAssetProcessorManager::Get();
+													for (FScoreEntry& Entry : Scores)
 													{
-														if (!Error.IsEmpty())
+														if (!Entry.AssetData.IsValid())
 														{
-															return;
+															continue;
 														}
-														AsyncTask(ENamedThreads::GameThread,
-															[AssetID, Caption = MoveTemp(Result.Caption), Keywords = MoveTemp(Result.Keywords)]() mutable
+														const int64 AssetID = Entry.ID;
+														Manager.GetCaptionData(Entry.AssetData,
+															[AssetID](FAssetCaptionResult&& Result, FString&& Error, EAssetIndexFailureReason Reason)
 															{
-																FSearchResultScoreStore::Get().UpdateMetadata(AssetID, MoveTemp(Caption), MoveTemp(Keywords));
+																if (!Error.IsEmpty())
+																{
+																	return;
+																}
+																AsyncTask(ENamedThreads::GameThread,
+																	[AssetID, Caption = MoveTemp(Result.Caption), Keywords = MoveTemp(Result.Keywords)]() mutable
+																	{
+																		FSearchResultScoreStore::Get().UpdateMetadata(AssetID, MoveTemp(Caption), MoveTemp(Keywords));
+																	});
 															});
-													});
-											}
+													}
+												});
 
 											GTSelf->bHasActiveResults = true;
 
@@ -509,6 +591,10 @@ namespace Private
 												GTSelf->bHasInFlightRequest = false;
 												GTSelf->PublishMatchingItems();
 											}
+
+											const double ElapsedMs = (FPlatformTime::Seconds() - DispatchStartSeconds) * 1000.0;
+											UE_LOGF(LogSemanticSearchCB, Verbose, "DispatchHybridSearch: end-to-end latency %.4f ms (Epoch=%u, Query='%ls', Published=%d)",
+												ElapsedMs, Epoch, *GTSelf->ActiveQuery.ToString(), GTSelf->LastMatchedItems.Num());
 										});
 								});
 					});

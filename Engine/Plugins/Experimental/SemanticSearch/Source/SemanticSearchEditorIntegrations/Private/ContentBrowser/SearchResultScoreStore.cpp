@@ -22,28 +22,49 @@ FSearchResultScoreStore& FSearchResultScoreStore::Get()
 	return Instance;
 }
 
-void FSearchResultScoreStore::Set(TMap<int64, FAssetScores>&& InScores)
+void FSearchResultScoreStore::Set(TArray<int64>&& InEntryIDs, TArray<FAssetScores>&& InEntryScores, FHashTable&& InIDHashTable)
 {
-	Scores = MoveTemp(InScores);
+	check(InEntryIDs.Num() == InEntryScores.Num());
+
+	EntryIDs = MoveTemp(InEntryIDs);
+	EntryScores = MoveTemp(InEntryScores);
+	IDHashTable = MoveTemp(InIDHashTable);
 }
 
 void FSearchResultScoreStore::Clear()
 {
-	Scores.Reset();
+	EntryIDs.Reset();
+	EntryScores.Reset();
+	// Reset to default-empty FHashTable. Move-assign from a temporary releases
+	// the old buffers; cheaper and simpler than reaching for Free() directly.
+	IDHashTable = FHashTable();
 }
 
 void FSearchResultScoreStore::UpdateMetadata(int64 AssetID, FString&& Caption, TArray<FString>&& Keywords)
 {
-	if (FAssetScores* Existing = Scores.Find(AssetID))
+	const uint32 IDHash = (uint32)MurmurFinalize64((uint64)AssetID);
+	for (uint32 idx = IDHashTable.First(IDHash); IDHashTable.IsValid(idx); idx = IDHashTable.Next(idx))
 	{
-		Existing->Caption = MoveTemp(Caption);
-		Existing->Keywords = MoveTemp(Keywords);
+		if (EntryIDs[idx] == AssetID)
+		{
+			EntryScores[idx].Caption = MoveTemp(Caption);
+			EntryScores[idx].Keywords = MoveTemp(Keywords);
+			return;
+		}
 	}
 }
 
 const FAssetScores* FSearchResultScoreStore::Find(int64 AssetID) const
 {
-	return Scores.Find(AssetID);
+	const uint32 IDHash = (uint32)MurmurFinalize64((uint64)AssetID);
+	for (uint32 idx = IDHashTable.First(IDHash); IDHashTable.IsValid(idx); idx = IDHashTable.Next(idx))
+	{
+		if (EntryIDs[idx] == AssetID)
+		{
+			return &EntryScores[idx];
+		}
+	}
+	return nullptr;
 }
 
 namespace

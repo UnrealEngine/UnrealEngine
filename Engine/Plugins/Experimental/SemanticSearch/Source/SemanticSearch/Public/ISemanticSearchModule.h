@@ -68,12 +68,17 @@ namespace UE::SemanticSearch
 		/**
 		 * Perform a hybrid search asynchronously via the index command queue.
 		 * The callback is invoked on the game thread with the results.
+		 *
+		 * @param DistanceCutoff  Forwarded to the vector search; results with
+		 *                        Distance >= cutoff are dropped before fusion.
+		 *                        Pass TNumericLimits<float>::Max() for "no cutoff".
 		 */
 		virtual void SearchAsync(
 			const FString& QueryText,
 			TConstArrayView<float> QueryEmbedding,
 			int32 K,
 			TConstArrayView<int64> IDFilter,
+			float DistanceCutoff,
 			TFunction<void(TArray<FHybridSearchResult>&&)> Callback) = 0;
 	};
 }

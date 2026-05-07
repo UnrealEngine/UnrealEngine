@@ -43,7 +43,7 @@ public:
 	virtual void SetIndexingPending() override;
 	virtual bool IsIndexingInProgress() const override;
 	virtual void SearchAsync(const FString& QueryText, TConstArrayView<float> QueryEmbedding,
-		int32 K, TConstArrayView<int64> IDFilter,
+		int32 K, TConstArrayView<int64> IDFilter, float DistanceCutoff,
 		TFunction<void(TArray<FHybridSearchResult>&&)> Callback) override;
 
 private:

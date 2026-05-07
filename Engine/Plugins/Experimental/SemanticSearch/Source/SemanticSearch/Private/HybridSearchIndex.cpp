@@ -5,9 +5,11 @@
 #include "SemanticSearchModule.h"
 #include "AssetRegistry/AssetData.h"
 #include "Async/Async.h"
+#include "Async/ParallelFor.h"
 #include "Tasks/Task.h"
 #include "Tasks/Pipe.h"
 #include "Hash/Blake3.h"
+#include "Implementations/SemanticSearchImplementationUtils.h"
 #include "Interfaces/IPluginManager.h"
 #include "Interfaces/IQuantizedVectorIndex.h"
 #include "Misc/FileHelper.h"
@@ -19,6 +21,7 @@
 #include "TextIndex/BM25Index.h"
 #include "VectorIndex/VectorIndexFactory.h"
 
+#include "Containers/HashTable.h"
 #include "Containers/Queue.h"
 #include "Misc/TVariant.h"
 
@@ -115,6 +118,7 @@ struct FPendingSearch
 	TArray<float> QueryEmbedding;
 	int32 K = 0;
 	TArray<int64> IDFilter;
+	float DistanceCutoff = TNumericLimits<float>::Max();
 	TFunction<void(TArray<FHybridSearchResult>&&)> Callback;
 };
 
@@ -253,6 +257,12 @@ void FHybridSearchIndex::EnsureProcessingTask(UE::Tasks::ETaskPriority Priority)
 void FHybridSearchIndex::Add(FAssetData Asset, TArray<float> Embedding,
 	FString Caption, TArray<FString> Keywords, uint32 InIndexId)
 {
+	// Short-circuit stale callbacks (captured IndexId from before a CancelIndexing / switch).
+	// The consumer re-checks as a backstop for the tiny producer/consumer race window.
+	if (InIndexId != GetIndexId())
+	{
+		return;
+	}
 	QueueData->PendingMutations.Enqueue(
 		FPendingMutation(TInPlaceType<FMutationAdd>{},
 			MoveTemp(Asset), MoveTemp(Embedding), MoveTemp(Caption), MoveTemp(Keywords), InIndexId));
@@ -262,6 +272,10 @@ void FHybridSearchIndex::Add(FAssetData Asset, TArray<float> Embedding,
 void FHybridSearchIndex::AddQuantized(FAssetData Asset, TArray<uint8> QuantizedCodes,
 	FString Caption, TArray<FString> Keywords, uint32 InIndexId)
 {
+	if (InIndexId != GetIndexId())
+	{
+		return;
+	}
 	QueueData->PendingMutations.Enqueue(
 		FPendingMutation(TInPlaceType<FMutationAddQuantized>{},
 			MoveTemp(Asset), MoveTemp(QuantizedCodes), MoveTemp(Caption), MoveTemp(Keywords), InIndexId));
@@ -270,6 +284,10 @@ void FHybridSearchIndex::AddQuantized(FAssetData Asset, TArray<uint8> QuantizedC
 
 void FHybridSearchIndex::MarkFailed(int64 AssetId, EAssetIndexFailureReason Reason, uint32 InIndexId)
 {
+	if (InIndexId != GetIndexId())
+	{
+		return;
+	}
 	QueueData->PendingMutations.Enqueue(
 		FPendingMutation(TInPlaceType<FMutationMarkFailed>{}, AssetId, Reason, InIndexId));
 	EnsureProcessingTask();
@@ -333,7 +351,7 @@ void FHybridSearchIndex::Save(FString FilePath, FString PreProcessorFailedPath, 
 }
 
 void FHybridSearchIndex::SearchAsync(FString QueryText, TArray<float> QueryEmbedding,
-	int32 K, TArray<int64> IDFilter,
+	int32 K, TArray<int64> IDFilter, float DistanceCutoff,
 	TFunction<void(TArray<FHybridSearchResult>&&)> Callback)
 {
 	FPendingSearch PendingSearch;
@@ -341,6 +359,7 @@ void FHybridSearchIndex::SearchAsync(FString QueryText, TArray<float> QueryEmbed
 	PendingSearch.QueryEmbedding = MoveTemp(QueryEmbedding);
 	PendingSearch.K = K;
 	PendingSearch.IDFilter = MoveTemp(IDFilter);
+	PendingSearch.DistanceCutoff = DistanceCutoff;
 	PendingSearch.Callback = MoveTemp(Callback);
 
 	QueueData->PendingQueries.Enqueue(FPendingQuery(TInPlaceType<FPendingSearch>{}, MoveTemp(PendingSearch)));
@@ -411,10 +430,6 @@ void FHybridSearchIndex::ProcessCommandBatch()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FHybridSearchIndex::ProcessCommandBatch);
 
-	// Engine teardown can begin between the EnsureProcessingTask launch and now.
-	// Anything below that calls USemanticSearchSettings::Get (IsHybridEnabled,
-	// EnsureInitialized, SearchDirect, SerializeIndexForSave) crashes if the CDO
-	// has been destroyed. Drop queued work and unwind cleanly.
 	if (QueueData->bShutdownRequested.load(std::memory_order_acquire) || IsEngineExitRequested())
 	{
 		FPendingQuery DiscardedQuery;
@@ -429,6 +444,9 @@ void FHybridSearchIndex::ProcessCommandBatch()
 		return;
 	}
 
+	// Collected all async read event
+	FGraphEventArray PendingIndexReadEvents;
+
 	// --- High priority: drain and process all queued queries ---
 	{
 		FPendingQuery Query;
@@ -436,14 +454,20 @@ void FHybridSearchIndex::ProcessCommandBatch()
 		{
 			if (FPendingSearch* Search = Query.TryGet<FPendingSearch>())
 			{
-				TArray<FHybridSearchResult> Results = SearchDirect(
-					Search->QueryText, Search->QueryEmbedding, Search->K, Search->IDFilter);
-
-				TFunction<void(TArray<FHybridSearchResult>&&)> Callback = MoveTemp(Search->Callback);
-				AsyncTask(ENamedThreads::GameThread,
-					[Callback = MoveTemp(Callback), Results = MoveTemp(Results)]() mutable
+				SearchDirect(
+					MoveTemp(Search->QueryText),
+					MoveTemp(Search->QueryEmbedding),
+					Search->K,
+					MoveTemp(Search->IDFilter),
+					Search->DistanceCutoff,
+					&PendingIndexReadEvents,
+					[Callback = MoveTemp(Search->Callback)](TArray<FHybridSearchResult>&& Results) mutable
 					{
-						Callback(MoveTemp(Results));
+						AsyncTask(ENamedThreads::GameThread,
+							[Callback = MoveTemp(Callback), Results = MoveTemp(Results)]() mutable
+							{
+								Callback(MoveTemp(Results));
+							});
 					});
 			}
 			else if (FPendingQuantize* Quantize = Query.TryGet<FPendingQuantize>())
@@ -556,6 +580,13 @@ void FHybridSearchIndex::ProcessCommandBatch()
 
 	// --- Normal priority: drain and batch process mutations ---
 
+	if (PendingIndexReadEvents.Num() > 0)
+	{
+		// Make sure all read event are finish before executing any queued modifications
+		FTaskGraphInterface::Get().WaitUntilTasksComplete(PendingIndexReadEvents, ENamedThreads::AnyBackgroundHiPriTask);
+		PendingIndexReadEvents.Reset();
+	}
+
 	// If a discard was requested (e.g. CancelIndexing), drain and skip
 	if (QueueData->bDiscardMutations.exchange(false, std::memory_order_acquire))
 	{
@@ -576,6 +607,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 		if (Mutations.Num() > 0)
 		{
 			const uint32 CurrentIndexId = GetIndexId();
+			bool bChanged = false;
 
 			// Partition mutations: order-dependent commands execute immediately in order,
 			// while Add/AddQuantized/Remove/MarkFailed are collected for batching.
@@ -617,10 +649,12 @@ void FHybridSearchIndex::ProcessCommandBatch()
 					// Discard any batched mutations  - they targeted the old index
 					ResetBatches();
 					SetVectorIndexDirect(MoveTemp(SetVectorIdx->NewVectorIndex));
+					bChanged = true;
 				}
 				else if (MutationCommand.IsType<FMutationClearBM25>())
 				{
 					GetBM25Index().Clear();
+					bChanged = true;
 				}
 				else if (MutationCommand.IsType<FMutationResetBM25AndFailed>())
 				{
@@ -630,6 +664,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 					GetBM25Index().Clear();
 					FailedAssets.Empty();
 					PreProcessorFailedAssets.Empty();
+					bChanged = true;
 				}
 				else if (FMutationSave* SaveCmd = MutationCommand.TryGet<FMutationSave>())
 				{
@@ -700,32 +735,47 @@ void FHybridSearchIndex::ProcessCommandBatch()
 			if (BatchRemoveIDs.Num() > 0)
 			{
 				RemoveDirect(BatchRemoveIDs);
+				bChanged = true;
 			}
 
 			if (BatchAddAssets.Num() > 0)
 			{
 				AddDirect(BatchAddAssets, BatchAddEmbeddings, BatchAddCaptions, BatchAddKeywords);
+				bChanged = true;
 			}
 
 			if (BatchAddQuantizedAssets.Num() > 0)
 			{
 				AddQuantizedDirect(BatchAddQuantizedAssets, BatchAddQuantizedCodes,
 					BatchAddQuantizedCaptions, BatchAddQuantizedKeywords);
+				bChanged = true;
 			}
 
-			for (const TPair<int64, EAssetIndexFailureReason>& Pair : BatchMarkFailed)
+			if (BatchMarkFailed.Num() > 0)
 			{
-				MarkFailedDirect(Pair.Key, Pair.Value);
+				for (const TPair<int64, EAssetIndexFailureReason>& Pair : BatchMarkFailed)
+				{
+					MarkFailedDirect(Pair.Key, Pair.Value);
+				}
+				bChanged = true;
 			}
 
-			for (int64 ID : BatchClearFailedIDs)
+			if (BatchClearFailedIDs.Num() > 0)
 			{
-				ClearFailedStateDirect(ID);
+				for (int64 ID : BatchClearFailedIDs)
+				{
+					ClearFailedStateDirect(ID);
+				}
+				bChanged = true;
 			}
 
-			for (const TSet<int64>& ValidIDs : BatchPurgePreProcValidSets)
+			if (BatchPurgePreProcValidSets.Num() > 0)
 			{
-				PurgePreProcessorFailedNotInDirect(ValidIDs);
+				for (const TSet<int64>& ValidIDs : BatchPurgePreProcValidSets)
+				{
+					PurgePreProcessorFailedNotInDirect(ValidIDs);
+				}
+				bChanged = true;
 			}
 
 			// Saves run last so they capture the fully-mutated index state.
@@ -755,8 +805,11 @@ void FHybridSearchIndex::ProcessCommandBatch()
 				}
 			}
 
-			// Snapshot stats so game-thread readers see a consistent, lock-free view
-			UpdateCachedStats();
+			// Snapshot stats so game-thread readers see a consistent, lock-free view.
+			if (bChanged)
+			{
+				UpdateCachedStats();
+			}
 		}
 	}
 
@@ -1169,104 +1222,392 @@ bool FHybridSearchIndex::Contains(const FAssetData& Asset) const
 	return bInVector && BM25Index->Contains(ID);
 }
 
-TArray<FHybridSearchResult> FHybridSearchIndex::SearchDirect(
-	FStringView QueryText,
-	TConstArrayView<float> QueryEmbedding,
+void FHybridSearchIndex::SearchDirect(
+	FString QueryText,
+	TArray<float> QueryEmbedding,
 	int32 K,
-	TConstArrayView<int64> IDFilter) const
+	TArray<int64> IDFilter,
+	float DistanceCutoff,
+	FGraphEventArray* OutIndexReadEvents,
+	TFunction<void(TArray<FHybridSearchResult>&&)> Continuation) const
 {
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 	const int32 RRFk = Settings ? Settings->RRFConstant : 60;
 	const int32 Oversample = Settings ? Settings->RRFOversample : 3;
 
-	// Fetch more candidates than K from each source for better fusion
+	// Fetch more candidates than K from each source for better fusion.
 	const int32 FetchK = K * Oversample;
 
-	// Vector search
-	TArray<FSearchResult> VectorResults;
-	if (VectorIndex && QueryEmbedding.Num() > 0)
+	const bool bWantsVector = VectorIndex && QueryEmbedding.Num() > 0;
+	const bool bWantsText = IsHybridEnabled() && QueryText.Len() > 0;
+
+	if (!bWantsVector && !bWantsText)
 	{
-		VectorResults = VectorIndex->Search(QueryEmbedding, FetchK, IDFilter);
+		Continuation(TArray<FHybridSearchResult>{});
+		return;
 	}
 
-	// BM25 search
-	TArray<FBM25Result> TextResults;
-	if (IsHybridEnabled() && QueryText.Len() > 0)
+	struct FSearchState
 	{
-		TextResults = BM25Index->Search(QueryText, FetchK, IDFilter);
-	}
+		TArray<FSearchResult> VectorResults;
+		TArray<FBM25Result> TextResults;
+		// The search try to reuse the larger buffer when doing the sort of the fusion ranking to reduce the physical page miss
+		TArray<uint32> VectorScratch;
+		TArray<uint32> TextScratch;
+		TFunction<void(TArray<FHybridSearchResult>&&)> Continuation;
+		int32 K = 0;
+		int32 RRFk = 0;
+		int32 NumDispatch = 0;
 
-	// If only one source has results, convert directly
-	if (VectorResults.Num() == 0 && TextResults.Num() == 0)
-	{
-		return {};
-	}
+		// Populated by the first search that finished
+		bool bFirstWasVector = false;
+		int32 N1 = 0;
 
-	if (TextResults.Num() == 0)
-	{
-		// Vector only
 		TArray<FHybridSearchResult> Results;
-		Results.Reserve(FMath::Min(K, VectorResults.Num()));
-		for (int32 i = 0; i < VectorResults.Num() && i < K; ++i)
+		FHashTable IDTable;
+
+		// Pre-created in the dispatch code below so it exists before either
+		// continuation runs. First arriver dispatches SeedFusionTable task that calls
+		// DispatchSubsequents() at end. Second arriver passes this in prereqs.
+		FGraphEventRef FusionTableSeededEvent;
+
+		std::atomic<int32> Pending{0};
+	};
+	using FSharedState = TSharedPtr<FSearchState, ESPMode::ThreadSafe>;
+
+	// Single-source path: only one of vector/text was dispatched. No fusion.
+	auto EmitSingleSourceResults = [](FSharedState State)
+	{
+		const int32 LocalK = State->K;
+		const int32 LocalRRFk = State->RRFk;
+		TArray<FSearchResult>& VectorResults = State->VectorResults;
+		TArray<FBM25Result>& TextResults = State->TextResults;
+
+		if (VectorResults.Num() == 0 && TextResults.Num() == 0)
 		{
-			FHybridSearchResult R;
-			R.ID = VectorResults[i].ID;
-			R.VectorDistance = VectorResults[i].Distance;
-			R.RRFScore = 1.0f / (RRFk + i + 1);
-			Results.Add(R);
+			State->Continuation(TArray<FHybridSearchResult>{});
+			return;
 		}
-		return Results;
-	}
 
-	if (VectorResults.Num() == 0)
-	{
-		// BM25 only
+		if (TextResults.Num() == 0)
+		{
+			TArray<FHybridSearchResult> Results;
+			Results.Reserve(FMath::Min(LocalK, VectorResults.Num()));
+			for (int32 i = 0; i < VectorResults.Num() && i < LocalK; ++i)
+			{
+				FHybridSearchResult R;
+				R.ID = VectorResults[i].ID;
+				R.VectorDistance = VectorResults[i].Distance;
+				R.RRFScore = 1.0f / (LocalRRFk + i + 1);
+				Results.Add(R);
+			}
+			State->Continuation(MoveTemp(Results));
+			return;
+		}
+
+		// VectorResults empty, TextResults non-empty.
 		TArray<FHybridSearchResult> Results;
-		Results.Reserve(FMath::Min(K, TextResults.Num()));
-		for (int32 i = 0; i < TextResults.Num() && i < K; ++i)
+		Results.Reserve(FMath::Min(LocalK, TextResults.Num()));
+		for (int32 i = 0; i < TextResults.Num() && i < LocalK; ++i)
 		{
 			FHybridSearchResult R;
 			R.ID = TextResults[i].ID;
 			R.BM25Score = TextResults[i].Score;
-			R.RRFScore = 1.0f / (RRFk + i + 1);
+			R.RRFScore = 1.0f / (LocalRRFk + i + 1);
 			Results.Add(R);
 		}
-		return Results;
+		State->Continuation(MoveTemp(Results));
+	};
+
+	// SeedFusionTable: insert the FIRST search list into Results+IDTable.
+	auto SeedFusionTable = [](FSharedState State)
+	{
+		const int32 N1 = State->N1;
+		const int32 LocalRRFk = State->RRFk;
+		const bool bFirstIsVector = State->bFirstWasVector;
+
+		// IDTable sized for exactly N1 writers
+		const uint32 IDTableHashSize = FMath::Max(32u, FMath::RoundUpToPowerOfTwo(static_cast<uint32>(FMath::Max(N1, 1))));
+		State->IDTable.Clear(IDTableHashSize, static_cast<uint32>(N1));
+
+		// Reserve up to N1 + N2 in MergeAndRank (we don't know N2 here yet).
+		// For now size to N1; MergeAndRank will grow once second arriver lands.
+		State->Results.SetNumUninitialized(N1);
+
+		if (N1 == 0)
+		{
+			// Nothing to do — MergeAndRank will rebuild Results from second list.
+			State->FusionTableSeededEvent->DispatchSubsequents();
+			return;
+		}
+
+		constexpr int32 FusionMinBatchSize = 8192;
+
+		TArray<FHybridSearchResult>& Results = State->Results;
+		FHashTable& IDTable = State->IDTable;
+
+		if (bFirstIsVector)
+		{
+			TArray<FSearchResult>& VectorResults = State->VectorResults;
+			ParallelFor(TEXT("FHybridSearchIndex::SearchDirect Fusion: Seed (vector)"),
+				N1, FusionMinBatchSize,
+				[&Results, &IDTable, &VectorResults, LocalRRFk](int32 i)
+				{
+					const int64 ID = VectorResults[i].ID;
+					FHybridSearchResult& R = Results[i];
+					R.ID = ID;
+					R.VectorDistance = VectorResults[i].Distance;
+					R.BM25Score = -1.0f;
+					R.RRFScore = 1.0f / (LocalRRFk + i + 1);
+					IDTable.Add_Concurrent(::GetTypeHash(ID), static_cast<uint32>(i));
+				});
+		}
+		else
+		{
+			TArray<FBM25Result>& TextResults = State->TextResults;
+			ParallelFor(TEXT("FHybridSearchIndex::SearchDirect Fusion: Seed (text)"),
+				N1, FusionMinBatchSize,
+				[&Results, &IDTable, &TextResults, LocalRRFk](int32 i)
+				{
+					const int64 ID = TextResults[i].ID;
+					FHybridSearchResult& R = Results[i];
+					R.ID = ID;
+					R.VectorDistance = -1.0f;
+					R.BM25Score = TextResults[i].Score;
+					R.RRFScore = 1.0f / (LocalRRFk + i + 1);
+					IDTable.Add_Concurrent(::GetTypeHash(ID), static_cast<uint32>(i));
+				});
+		}
+
+		State->FusionTableSeededEvent->DispatchSubsequents();
+	};
+
+	// MergeAndRank: Start when the second search is finished and the SeedFusionTable has been done
+	auto MergeAndRank = [](FSharedState State)
+	{
+		const int32 LocalK = State->K;
+		const int32 LocalRRFk = State->RRFk;
+		const int32 N1 = State->N1;
+		const bool bSecondIsVector = !State->bFirstWasVector;
+		const int32 N2 = bSecondIsVector ? State->VectorResults.Num() : State->TextResults.Num();
+
+		// Edge case: second arriver was empty
+		if (N2 == 0)
+		{
+			TArray<FHybridSearchResult>& Results = State->Results;
+			if (Results.Num() > LocalK)
+			{
+				Results.SetNum(LocalK);
+			}
+			State->Continuation(MoveTemp(Results));
+			return;
+		}
+
+		
+		TArray<FHybridSearchResult>& Results = State->Results;
+		FHashTable& IDTable = State->IDTable;
+
+		TArray<int32> MissL2Idx;
+		MissL2Idx.SetNumUninitialized(N2);
+		std::atomic<int32> MissCount{0};
+
+		constexpr int32 FusionMinBatchSize = 8192;
+
+		// Merge result that are present for both search
+		if (bSecondIsVector)
+		{
+			TArray<FSearchResult>& VectorResults = State->VectorResults;
+			ParallelFor(TEXT("FHybridSearchIndex::SearchDirect Fusion: phase 2 (vector find)"),
+				N2, FusionMinBatchSize,
+				[&Results, &IDTable, &VectorResults, &MissL2Idx, &MissCount, LocalRRFk](int32 i)
+				{
+					const int64 ID = VectorResults[i].ID;
+					const uint32 Key = ::GetTypeHash(ID);
+					int32 HitIdx = -1;
+					for (uint32 j = IDTable.First(Key); IDTable.IsValid(j); j = IDTable.Next(j))
+					{
+						if (Results[j].ID == ID)
+						{
+							HitIdx = static_cast<int32>(j);
+							break;
+						}
+					}
+					if (HitIdx >= 0)
+					{
+						FHybridSearchResult& R = Results[HitIdx];
+						R.VectorDistance = VectorResults[i].Distance;
+						R.RRFScore += 1.0f / (LocalRRFk + i + 1);
+					}
+					else
+					{
+						const int32 Slot = MissCount.fetch_add(1, std::memory_order_relaxed);
+						MissL2Idx[Slot] = i;
+					}
+				});
+		}
+		else
+		{
+			TArray<FBM25Result>& TextResults = State->TextResults;
+			ParallelFor(TEXT("FHybridSearchIndex::SearchDirect Fusion: phase 2 (text find)"),
+				N2, FusionMinBatchSize,
+				[&Results, &IDTable, &TextResults, &MissL2Idx, &MissCount, LocalRRFk](int32 i)
+				{
+					const int64 ID = TextResults[i].ID;
+					const uint32 Key = ::GetTypeHash(ID);
+					int32 HitIdx = -1;
+					for (uint32 j = IDTable.First(Key); IDTable.IsValid(j); j = IDTable.Next(j))
+					{
+						if (Results[j].ID == ID)
+						{
+							HitIdx = static_cast<int32>(j);
+							break;
+						}
+					}
+					if (HitIdx >= 0)
+					{
+						FHybridSearchResult& R = Results[HitIdx];
+						R.BM25Score = TextResults[i].Score;
+						R.RRFScore += 1.0f / (LocalRRFk + i + 1);
+					}
+					else
+					{
+						const int32 Slot = MissCount.fetch_add(1, std::memory_order_relaxed);
+						MissL2Idx[Slot] = i;
+					}
+				});
+		}
+
+
+
+		const int32 ActualMissCount = MissCount.load(std::memory_order_relaxed);
+		Results.SetNumUninitialized(N1 + ActualMissCount);
+
+		// Write the search result that are unique to the second search
+		if (bSecondIsVector)
+		{
+			TArray<FSearchResult>& VectorResults = State->VectorResults;
+			ParallelFor(TEXT("FHybridSearchIndex::SearchDirect Fusion: phase 3 (vector miss)"),
+				ActualMissCount, FusionMinBatchSize,
+				[&Results, &VectorResults, &MissL2Idx, N1, LocalRRFk](int32 m)
+				{
+					const int32 i = MissL2Idx[m];
+					FHybridSearchResult& R = Results[N1 + m];
+					R.ID = VectorResults[i].ID;
+					R.VectorDistance = VectorResults[i].Distance;
+					R.BM25Score = -1.0f;
+					R.RRFScore = 1.0f / (LocalRRFk + i + 1);
+				});
+		}
+		else
+		{
+			TArray<FBM25Result>& TextResults = State->TextResults;
+			ParallelFor(TEXT("FHybridSearchIndex::SearchDirect Fusion: phase 3 (text miss)"),
+				ActualMissCount, FusionMinBatchSize,
+				[&Results, &TextResults, &MissL2Idx, N1, LocalRRFk](int32 m)
+				{
+					const int32 i = MissL2Idx[m];
+					FHybridSearchResult& R = Results[N1 + m];
+					R.ID = TextResults[i].ID;
+					R.VectorDistance = -1.0f;
+					R.BM25Score = TextResults[i].Score;
+					R.RRFScore = 1.0f / (LocalRRFk + i + 1);
+				});
+		}
+
+		// Sort descending by RRF score. Reuse the biggest buffer
+		TArray<uint32>& FusionScratch = (State->VectorScratch.Num() >= State->TextScratch.Num())
+			? State->VectorScratch
+			: State->TextScratch;
+		Private::RadixSort(Results, FusionScratch, [](const FHybridSearchResult& R) { return R.RRFScore; }, /*bDescending*/ true);
+
+		if (Results.Num() > LocalK)
+		{
+			Results.SetNum(LocalK);
+		}
+
+		State->Continuation(MoveTemp(Results));
+	};
+
+	FSharedState State = MakeShared<FSearchState, ESPMode::ThreadSafe>();
+	State->Continuation = MoveTemp(Continuation);
+	State->K = K;
+	State->RRFk = RRFk;
+	State->NumDispatch = (bWantsVector ? 1 : 0) + (bWantsText ? 1 : 0);
+
+	// Pre-create the FusionTableSeeded event ONLY for the two-source case.
+	if (State->NumDispatch >= 2)
+	{
+		State->FusionTableSeededEvent = FGraphEvent::CreateGraphEvent();
 	}
 
-	// RRF fusion: combine ranks from both lists
-	TMap<int64, FHybridSearchResult> Merged;
-	Merged.Reserve(FMath::Max(VectorResults.Num(), TextResults.Num()));
+	State->Pending.store(State->NumDispatch, std::memory_order_release);
+	const TSharedRef<const TArray<int64>> SharedIDFilter = MakeShared<TArray<int64>>(MoveTemp(IDFilter));
 
-	for (int32 i = 0; i < VectorResults.Num(); ++i)
+	// Dispatch helper for an arriver: branches on NumDispatch / PrevPending.
+	auto OnArrival = [EmitSingleSourceResults, SeedFusionTable, MergeAndRank](FSharedState State, bool bIsVector)
 	{
-		FHybridSearchResult& R = Merged.FindOrAdd(VectorResults[i].ID);
-		R.ID = VectorResults[i].ID;
-		R.VectorDistance = VectorResults[i].Distance;
-		R.RRFScore += 1.0f / (RRFk + i + 1);
+		const int32 PrevPending = State->Pending.fetch_sub(1, std::memory_order_acq_rel);
+
+		if (State->NumDispatch == 1)
+		{
+			// Only one source dispatched — single-source fast path, no fusion.
+			EmitSingleSourceResults(State);
+			return;
+		}
+
+		// NumDispatch == 2.
+		if (PrevPending == 2)
+		{
+			State->bFirstWasVector = bIsVector;
+			State->N1 = bIsVector ? State->VectorResults.Num() : State->TextResults.Num();
+
+			Private::RunOrDispatchIndexWorker(
+				[State, SeedFusionTable]() { SeedFusionTable(State); });
+		}
+		else
+		{
+			FGraphEventArray Prereqs;
+			Prereqs.Add(State->FusionTableSeededEvent);
+			Private::RunOrDispatchIndexWorker(
+				[State, MergeAndRank]() { MergeAndRank(State); },
+				&Prereqs);
+		}
+	};
+
+
+	if (bWantsVector)
+	{
+		FGraphEventRef VectorIndexReadEvent;
+		if (OutIndexReadEvents)
+		{
+			VectorIndexReadEvent = FGraphEvent::CreateGraphEvent();
+			OutIndexReadEvents->Add(VectorIndexReadEvent);
+		}
+		VectorIndex->Search(QueryEmbedding, FetchK, SharedIDFilter, DistanceCutoff, State->VectorScratch,
+			MoveTemp(VectorIndexReadEvent),
+			[State, OnArrival](TArray<FSearchResult>&& Out)
+			{
+				State->VectorResults = MoveTemp(Out);
+				OnArrival(State, /*bIsVector*/ true);
+			});
 	}
 
-	for (int32 i = 0; i < TextResults.Num(); ++i)
+	if (bWantsText)
 	{
-		FHybridSearchResult& R = Merged.FindOrAdd(TextResults[i].ID);
-		R.ID = TextResults[i].ID;
-		R.BM25Score = TextResults[i].Score;
-		R.RRFScore += 1.0f / (RRFk + i + 1);
+		FGraphEventRef BM25IndexReadEvent;
+		if (OutIndexReadEvents)
+		{
+			BM25IndexReadEvent = FGraphEvent::CreateGraphEvent();
+			OutIndexReadEvents->Add(BM25IndexReadEvent);
+		}
+		BM25Index->Search(QueryText, FetchK, SharedIDFilter, State->TextScratch,
+			MoveTemp(BM25IndexReadEvent),
+			[State, OnArrival](TArray<FBM25Result>&& Out)
+			{
+				State->TextResults = MoveTemp(Out);
+				OnArrival(State, /*bIsVector*/ false);
+			});
 	}
-
-	TArray<FHybridSearchResult> Results;
-	Merged.GenerateValueArray(Results);
-	Results.Sort([](const FHybridSearchResult& R1, const FHybridSearchResult& R2)
-	{
-		return R1.RRFScore > R2.RRFScore;
-	});
-
-	if (Results.Num() > K)
-	{
-		Results.SetNum(K);
-	}
-
-	return Results;
 }
 
 FString FHybridSearchIndex::GetCodebookPath(ESemanticSearchIndexType Type)

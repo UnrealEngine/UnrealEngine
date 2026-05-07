@@ -2,10 +2,17 @@
 
 #include "PQVectorIndex.h"
 
+#include "Async/ParallelFor.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "Containers/ChunkedArray.h"
 #include "Containers/Set.h"
 #include "Hash/Blake3.h"
+#include "Implementations/SemanticSearchImplementationUtils.h"
+#include "Templates/SharedPointer.h"
 
 THIRD_PARTY_INCLUDES_START
+#include "faiss/IndexPQ.h"
+#include "faiss/impl/ProductQuantizer.h"
 #include "faiss/index_io.h"
 #include "faiss/impl/io.h"
 THIRD_PARTY_INCLUDES_END
@@ -170,50 +177,172 @@ int64 FPQVectorIndex::EstimateMemoryBytes() const
 	return CodesBytes + CodebookBytes + IDOverhead;
 }
 
-TArray<FSearchResult> FPQVectorIndex::Search(TConstArrayView<float> QueryVector, int32 K, TConstArrayView<int64> IDFilter) const
+void FPQVectorIndex::Search(
+	TConstArrayView<float> QueryVector,
+	int32 K,
+	const TSharedRef<const TArray<int64>>& IDFilter,
+	float DistanceCutoff,
+	TArray<uint32>& Scratch,
+	FGraphEventRef IndexReadCompleteEvent,
+	TFunction<void(TArray<FSearchResult>&&)> Continuation) const
 {
 	check(QueryVector.Num() == Dimension);
 
-	// IndexPQ::search does not support IDSelector (throws on non-SearchParametersPQ params).
-	// Work around by searching all vectors and post-filtering.
-	const bool bHasFilter = IDFilter.Num() > 0;
-	int32 FetchK = bHasFilter ? static_cast<int32>(IndexWithIDs->ntotal) : K;
-
-	// Clamp FetchK to the actual index size to avoid FAISS exceptions
-	FetchK = FMath::Min(FetchK, static_cast<int32>(IndexWithIDs->ntotal));
-
-	if (FetchK == 0) { return {}; }
-
-	TArray<float> Distances;
-	TArray<faiss::idx_t> Labels;
-	Distances.SetNumUninitialized(FetchK);
-	Labels.SetNumUninitialized(FetchK);
-
-	IndexWithIDs->search(1, QueryVector.GetData(), FetchK, Distances.GetData(), Labels.GetData());
-
-	TSet<int64> FilterSet;
+	const bool bHasFilter = IDFilter->Num() > 0;
+	const int32 NTotal = static_cast<int32>(IndexWithIDs->ntotal);
+	int32 EffectiveK = K;
 	if (bHasFilter)
 	{
-		FilterSet.Reserve(IDFilter.Num());
-		for (int64 ID : IDFilter)
-		{
-			FilterSet.Add(ID);
-		}
+		EffectiveK = FMath::Min(FMath::Min(K, IDFilter->Num()), NTotal);
+	}
+	else
+	{
+		EffectiveK = FMath::Min(K, NTotal);
 	}
 
-	TArray<FSearchResult> Results;
-	Results.Reserve(K);
-	for (int32 i = 0; i < FetchK && Results.Num() < K; ++i)
+	if (EffectiveK <= 0)
 	{
-		if (Labels[i] >= 0 && (!bHasFilter || FilterSet.Contains(static_cast<int64>(Labels[i]))))
+		if (IndexReadCompleteEvent.IsValid())
 		{
-			FSearchResult Result;
-			Result.ID = static_cast<int64>(Labels[i]);
-			Result.Distance = Distances[i];
-			Results.Add(Result);
+			IndexReadCompleteEvent->DispatchSubsequents();
 		}
+		Continuation(TArray<FSearchResult>{});
+		return;
 	}
-	return Results;
+
+	struct FSearchTaskState
+	{
+		TArray<float> QueryVector;
+		TSharedPtr<const TArray<int64>> IDFilter;
+		TFunction<void(TArray<FSearchResult>&&)> Continuation;
+		faiss::IndexIDMap2* IndexWithIDs = nullptr;
+		TArray<uint32>* Scratch = nullptr;
+		// Optional event the body fires after the parallel scan finishes
+		FGraphEventRef IndexReadCompleteEvent;
+		int32 K = 0;
+		int32 EffectiveK = 0;
+		float DistanceCutoff = TNumericLimits<float>::Max();
+		bool bHasFilter = false;
+	};
+	using FSharedState = TSharedPtr<FSearchTaskState, ESPMode::ThreadSafe>;
+
+	FSharedState State = MakeShared<FSearchTaskState, ESPMode::ThreadSafe>();
+	State->QueryVector.Append(QueryVector.GetData(), QueryVector.Num());
+	State->IDFilter = IDFilter.ToSharedPtr();
+	State->Continuation = MoveTemp(Continuation);
+	State->IndexWithIDs = IndexWithIDs;
+	State->Scratch = &Scratch;
+	State->IndexReadCompleteEvent = MoveTemp(IndexReadCompleteEvent);
+	State->K = K;
+	State->EffectiveK = EffectiveK;
+	State->DistanceCutoff = DistanceCutoff;
+	State->bHasFilter = bHasFilter;
+
+	auto SearchBody = [State]()
+	{
+		faiss::IndexPQ* PQIndex = static_cast<faiss::IndexPQ*>(State->IndexWithIDs->index);
+		const faiss::ProductQuantizer& PQ = PQIndex->pq;
+		const int32 PQ_M = static_cast<int32>(PQ.M);
+		const int32 PQ_ksub = static_cast<int32>(PQ.ksub);
+		const int32 CodeSize = static_cast<int32>(PQ.code_size);
+
+		// Per-query LUT: DisTable[m * ksub + c] = distance(query subvec m, centroid c).
+		TArray<float> DisTable;
+		DisTable.SetNumUninitialized(PQ_M * PQ_ksub);
+		PQ.compute_distance_table(State->QueryVector.GetData(), DisTable.GetData());
+
+		const uint8_t* Codes = PQIndex->codes.data();
+		const auto& RevMap = State->IndexWithIDs->rev_map;
+		const faiss::idx_t* IDMap = State->IndexWithIDs->id_map.data();
+		const int32 NTotal = static_cast<int32>(State->IndexWithIDs->ntotal);
+
+		// Iteration source:
+		//   filtered  → walk IDFilter, resolve user-ID to internal Pos via rev_map.
+		//   unfiltered → walk every Pos in [0, ntotal), translate Pos to user-ID via id_map.
+		const int32 ScanCount = State->bHasFilter ? State->IDFilter->Num() : NTotal;
+
+	
+		struct FScanTaskContext
+		{
+			TChunkedArray<FSearchResult> Hits;
+		};
+		TArray<FScanTaskContext> TaskContexts;
+		constexpr int32 ScanMinBatchSize = 8192;
+		ParallelForWithTaskContext(
+			TEXT("FPQVectorIndex::Search Scan"),
+			TaskContexts,
+			ScanCount,
+			ScanMinBatchSize,
+			[State, &DisTable, Codes, &RevMap, IDMap, PQ_M, PQ_ksub, CodeSize]
+			(FScanTaskContext& Ctx, int32 Idx)
+			{
+				int64 UserID;
+				int64 Pos;
+				if (State->bHasFilter)
+				{
+					UserID = (*State->IDFilter)[Idx];
+					const auto It = RevMap.find(static_cast<faiss::idx_t>(UserID));
+					if (It == RevMap.end())
+					{
+						return;
+					}
+					Pos = It->second;
+				}
+				else
+				{
+					Pos = Idx;
+					UserID = static_cast<int64>(IDMap[Pos]);
+				}
+
+				const uint8_t* Code = Codes + Pos * CodeSize;
+				float Dist = 0.0f;
+				for (int32 M = 0; M < PQ_M; ++M)
+				{
+					Dist += DisTable[M * PQ_ksub + Code[M]];
+				}
+
+				if (Dist >= State->DistanceCutoff)
+				{
+					return;
+				}
+
+				FSearchResult R;
+				R.ID = UserID;
+				R.Distance = Dist;
+				Ctx.Hits.AddElement(R);
+			},
+			Private::GetSearchParallelForFlags()
+		);
+
+		if (State->IndexReadCompleteEvent.IsValid())
+		{
+			State->IndexReadCompleteEvent->DispatchSubsequents();
+		}
+
+		// Concatenate per-task hits.
+		int32 TotalHits = 0;
+		for (const FScanTaskContext& Ctx : TaskContexts)
+		{
+			TotalHits += Ctx.Hits.Num();
+		}
+		TArray<FSearchResult> Results;
+		Results.Reserve(TotalHits);
+		for (FScanTaskContext& Ctx : TaskContexts)
+		{
+			Ctx.Hits.MoveToLinearArray(Results);
+		}
+
+		// Sort ascending by distance and truncate to K.
+		Private::RadixSort(Results, *State->Scratch, [](const FSearchResult& R) { return R.Distance; });
+		if (Results.Num() > State->K)
+		{
+			Results.SetNum(State->K);
+		}
+
+		State->Continuation(MoveTemp(Results));
+	};
+
+	Private::RunOrDispatchIndexWorker(MoveTemp(SearchBody));
 }
 
 TArray<uint8> FPQVectorIndex::Quantize(TConstArrayView<float> Vectors, int64 NumVectors) const
