@@ -92,7 +92,7 @@ bool ComesFirstInHierarchy(const FViewModelPtr& ViewModelA, const FViewModelPtr&
 	
 	// Array sorting algorithms require consistent <. We default to this in error cases.
 	const bool bIsLessByPtr = ViewModelA.Get() < ViewModelB.Get(); 
-	if (!ensure(ParentInfo))
+	if (!ParentInfo)
 	{
 		return bIsLessByPtr;
 	}

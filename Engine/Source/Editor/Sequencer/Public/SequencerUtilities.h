@@ -219,6 +219,7 @@ struct FMovieScenePasteBindingsParams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movie Scene")
 	bool bDuplicateExistingActors;
 
+	/** Original (template) actor path name to world to the pasted actor */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movie Scene")
 	TMap<FName, TObjectPtr<AActor>> PastedActors;
 };

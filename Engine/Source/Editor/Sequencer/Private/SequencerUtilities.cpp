@@ -3776,6 +3776,18 @@ bool FSequencerUtilities::PasteBindings(const FString& TextToImport, TSharedRef<
 
 				if (World)
 				{
+					// If PastedActors are specified, replace the existing bound object name with the matching pasted actor path name
+					for (const TPair<FName, TObjectPtr<AActor>>& PastedActorPair : PasteBindingsParams.PastedActors)
+					{
+						for (FString& BoundObjectName : CopyableBinding->BoundObjectNames)
+						{
+							if (BoundObjectName == PastedActorPair.Key)
+							{
+								BoundObjectName = PastedActorPair.Value->GetPathName(World);
+							}
+						}
+					}
+
 					for (TActorIterator<AActor> ActorItr(World); ActorItr; ++ActorItr)
 					{
 						AActor* Actor = *ActorItr;
