@@ -13,10 +13,12 @@ public class ActorPickerMode : ModuleRules
 				"CoreUObject",
 				"Engine",
                 "InputCore",
+                "InteractiveToolsFramework",
                 "Slate",
                 "SlateCore",
 				"EditorFramework",
 				"UnrealEd",
+				"EditorInteractiveToolsFramework",
 			}
 		);
 
