@@ -2,6 +2,7 @@
 
 #include "WindowsOpenGLPlatform.h"
 
+#include "HAL/Platform.h"
 #include "Misc/ScopeLock.h"
 #include "OpenGLDrvPrivate.h"
 #include "OpenGLUtil.h"
@@ -736,9 +737,7 @@ bool PlatformInitOpenGL()
 	static bool bOpenGLSupported = false;
 	if (!bInitialized)
 	{
-		// Disable warning C4191: 'type cast' : unsafe conversion from 'PROC' to 'XXX' while getting GL entry points.
-#pragma warning(push)
-#pragma warning(disable:4191)
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 // Create a dummy context so that wglCreateContextAttribsARB can be initialized.
 		FPlatformOpenGLContext DummyContext;
@@ -790,8 +789,7 @@ bool PlatformInitOpenGL()
 			ENUM_GL_ENTRYPOINTS_OPTIONAL(GET_GL_ENTRYPOINTS);
 #undef GET_GL_ENTRYPOINTS
 
-			// Restore warning C4191.
-#pragma warning(pop)
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 // Check that all of the entry points have been initialized.
 			bool bFoundAllEntryPoints = true;

@@ -90,10 +90,6 @@ void FGameInputBaseModule::StartupModule()
 
 	UE_LOGF(LogGameInput, Log, "Executing with detected GameInput Version: %ls", *UE::GameInput::GetInstalledGameInputVersionInfoString());
 
-// Disable warning C4191: 'type cast' : unsafe conversion from 'PROC' to 'XXX' getting the GameInputCreate function
-#pragma warning(push)
-#pragma warning(disable:4191)
-
 	// The GameInputCreate function can be expensive on windows (~5s on startup!) so run it in an async task
 	UE::Tasks::Launch(UE_SOURCE_LOCATION, [FinishedDelegate = MakeShared<TMulticastDelegate<void(IGameInput*)>>(OnGameInputCreation)]()
 	{		
@@ -141,8 +137,6 @@ void FGameInputBaseModule::StartupModule()
 			LowLevelTasks::ETaskPriority::Normal,
 			UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	});
-
-#pragma warning(pop)
 
 #else 	// PLATFORM_WINDOWS
 	

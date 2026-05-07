@@ -4,6 +4,7 @@
 
 #if RAZER_CHROMA_SUPPORT
 
+#include "HAL/Platform.h"
 #include "HAL/PlatformProcess.h"		// GetProcAddress
 #include "RazerChromaDeviceLogging.h"
 
@@ -44,7 +45,7 @@ bool FRazerChromaEditorDynamicAPI::LoadAPI(void* RazerChromaEditorDLLHandle)
 	}
 	
 	// We have to disable this warning to allow for type casts to the function pointers we need
-#pragma warning(disable: 4191)
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	
 	const HMODULE RazerModule = static_cast<HMODULE>(RazerChromaEditorDLLHandle);
 
@@ -79,7 +80,7 @@ bool FRazerChromaEditorDynamicAPI::LoadAPI(void* RazerChromaEditorDLLHandle)
 	FRazerChromaEditorDynamicAPI::SetEventName = reinterpret_cast<SETEVENTNAME>(GetProcAddress(RazerModule, "PluginCoreSetEventName"));
 	FRazerChromaEditorDynamicAPI::UseForwardChromaEvents = reinterpret_cast<USEFORWARDCHROMAEVENTS>(GetProcAddress(RazerModule, "PluginUseForwardChromaEvents"));
 
-#pragma warning(default: 4191)
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 	return
 		FRazerChromaEditorDynamicAPI::Init &&

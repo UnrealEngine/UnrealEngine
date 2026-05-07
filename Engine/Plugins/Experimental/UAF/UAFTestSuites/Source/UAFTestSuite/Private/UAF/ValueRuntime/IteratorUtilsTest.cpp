@@ -7,6 +7,7 @@
 
 #include "AnimNextTest.h"
 #include "Animation/BuiltInAttributeTypes.h"
+#include "HAL/Platform.h"
 #include "UAF/AbstractSkeleton/SetBindingFactory.h"
 #include "UAF/AbstractSkeleton/SetCollectionFactory.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
@@ -509,18 +510,13 @@ namespace UE::UAF::Tests
 					static void TransformBoundValueMap(FBoundValueMap* SetMap) {}	// No-op
 				};
 
-#ifdef _MSC_VER
-#pragma warning(push)
-#pragma warning(disable : 4191) // unsafe conversion from 'function pointer type A' to 'function pointer type B'
-#endif
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 				FValueTransformerList TransformerList(Transformers::FSanitize::TransformerName);
 				TransformerList.AddBoundValueMapTransformer(FFloatAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FFloatAttributeTransformer_SanitizeTest::TransformBoundValueMap));
 				TransformerList.AddBoundValueMapTransformer(FVectorAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FVectorAttributeTransformer_SanitizeTest::TransformBoundValueMap));
 
-#ifdef _MSC_VER
-#pragma warning(pop)
-#endif
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 				int32 NumPredicateCalls = 0;
 				InnerJoinBy(
@@ -881,18 +877,13 @@ namespace UE::UAF::Tests
 					static void TransformMap(FUnboundValueMap* Map) {}	// No-op
 				};
 
-#ifdef _MSC_VER
-	#pragma warning(push)
-	#pragma warning(disable : 4191) // unsafe conversion from 'function pointer type A' to 'function pointer type B'
-#endif
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 				FValueTransformerList TransformerList(Transformers::FSanitize::TransformerName);
 				TransformerList.AddUnboundValueMapTransformer(FFloatAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FFloatAttributeTransformer_SanitizeTest::TransformMap));
 				TransformerList.AddUnboundValueMapTransformer(FVectorAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FVectorAttributeTransformer_SanitizeTest::TransformMap));
 
-#ifdef _MSC_VER
-	#pragma warning(pop)
-#endif
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 				int32 NumPredicateCalls = 0;
 				InnerJoinBy(
@@ -1348,18 +1339,13 @@ namespace UE::UAF::Tests
 					static void TransformBoundValueMap(FBoundValueMap* SetMap) {}	// No-op
 				};
 
-#ifdef _MSC_VER
-#pragma warning(push)
-#pragma warning(disable : 4191) // unsafe conversion from 'function pointer type A' to 'function pointer type B'
-#endif
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 				FValueTransformerList TransformerList(Transformers::FSanitize::TransformerName);
 				TransformerList.AddBoundValueMapTransformer(FFloatAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FFloatAttributeTransformer_SanitizeTest::TransformBoundValueMap));
 				TransformerList.AddBoundValueMapTransformer(FVectorAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FVectorAttributeTransformer_SanitizeTest::TransformBoundValueMap));
 
-#ifdef _MSC_VER
-#pragma warning(pop)
-#endif
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 				int32 NumPredicateCalls = 0;
 				int32 NumNullCollectionEntries = 0;
@@ -1735,18 +1721,13 @@ namespace UE::UAF::Tests
 					static void TransformMap(FUnboundValueMap* Map) {}	// No-op
 				};
 
-#ifdef _MSC_VER
-	#pragma warning(push)
-	#pragma warning(disable : 4191) // unsafe conversion from 'function pointer type A' to 'function pointer type B'
-#endif
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 				FValueTransformerList TransformerList(Transformers::FSanitize::TransformerName);
 				TransformerList.AddUnboundValueMapTransformer(FFloatAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FFloatAttributeTransformer_SanitizeTest::TransformMap));
 				TransformerList.AddUnboundValueMapTransformer(FVectorAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FVectorAttributeTransformer_SanitizeTest::TransformMap));
 
-#ifdef _MSC_VER
-	#pragma warning(pop)
-#endif
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 				int32 NumPredicateCalls = 0;
 				int32 NumNullCollectionEntries = 0;

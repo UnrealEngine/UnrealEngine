@@ -206,6 +206,17 @@
 		// MSVC doesn't seem to have a warning similar to -Wnonportable-include-path
 	#endif // PRAGMA_ENABLE_NONPORTABLE_INCLUDE_PATH_WARNING
 
+	#ifndef PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+	#define PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS \
+		__pragma(warning(push)) \
+		__pragma(warning(disable: 4191)) /* disable the "unsafe conversion from 'FARPROC' to 'blah'" warning */
+	#endif // PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+
+	#ifndef PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+	#define PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS \
+		__pragma(warning(pop))
+	#endif // PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+
 	#ifndef PRAGMA_POP
 		#define PRAGMA_POP \
 			__pragma(warning(pop))

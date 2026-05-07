@@ -4,6 +4,7 @@
 #include "GDKRuntimeModule.h"
 #if WITH_GRDK
 #include "GDKHandleTracker.h"
+#include "HAL/Platform.h"
 #include "HAL/PlatformProcess.h" 
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
@@ -229,11 +230,10 @@ static bool IsPackagedProcess()
 	}
 
 	// look up the GetCurrentPackageId function
-#pragma warning( push )
-#pragma warning( disable: 4191 )	// unsafe conversion from 'type of expression' to 'type required'
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS	// unsafe conversion from 'type of expression' to 'type required'
 	typedef LONG(WINAPI *GetCurrentPackageIdProc)(UINT32*, BYTE*);
 	GetCurrentPackageIdProc fnGetCurrentPackageId = (GetCurrentPackageIdProc)::GetProcAddress(hModule, "GetCurrentPackageId");
-#pragma warning( pop )
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 	if (fnGetCurrentPackageId == nullptr)
 	{

@@ -3,6 +3,7 @@
 #include "MSGameOSSSelectorModule.h"
 #include "Interfaces/IPluginManager.h"
 #include "HAL/FileManager.h"
+#include "HAL/Platform.h"
 #include "Misc/Paths.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CommandLine.h"
@@ -182,11 +183,10 @@ private:
 		}
 
 		// look up the GetCurrentPackageFullName function
-#pragma warning( push )
-#pragma warning( disable: 4191 )	// unsafe conversion from 'type of expression' to 'type required'
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS	// unsafe conversion from 'type of expression' to 'type required'
 		typedef LONG(WINAPI *GetCurrentPackageFullNameProc)(UINT32*, PWSTR);
 		GetCurrentPackageFullNameProc fnGetCurrentPackageFullName = (GetCurrentPackageFullNameProc)::GetProcAddress(hModule, "GetCurrentPackageFullName");
-#pragma warning( pop )
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 		if (fnGetCurrentPackageFullName == nullptr)
 		{

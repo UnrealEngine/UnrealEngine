@@ -631,7 +631,7 @@ XRAPI_ATTR XrResult XRAPI_CALL xrGetD3D12GraphicsRequirementsKHR(
 #endif
 
 // I could use C-style cast, but I wanted to use the C++ pattern. Couldn't cast directly to PFN_xrVoidFunction, hence the double reinterpret_cast.
-// For MSVC, I could also use #pragma warning(disable:4191)
+// I could also use PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 #define XRSCRIBE_MAP_GLOBAL_FUNCTION(Type,Func) UE::XRScribe::GlobalFunctionMap.Add(FString(TEXT(#Func)), reinterpret_cast<PFN_xrVoidFunction>(reinterpret_cast<void*>(UE::XRScribe::Func)));
 #define XRSCRIBE_MAP_INSTANCE_FUNCTION(Type,Func) UE::XRScribe::InstanceFunctionMap.Add(FString(TEXT(#Func)), reinterpret_cast<PFN_xrVoidFunction>(reinterpret_cast<void*>(UE::XRScribe::Func)));
 

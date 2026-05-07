@@ -300,6 +300,24 @@
 		_Pragma("clang diagnostic pop")
 #endif // PRAGMA_ENABLE_NONPORTABLE_INCLUDE_PATH_WARNING
 
+#ifndef PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+	#if __has_warning("-Wcast-function-type-mismatch")
+		#define PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS \
+			_Pragma("clang diagnostic push") \
+			_Pragma("clang diagnostic ignored \"-Wcast-function-type-mismatch\"") // cast from 'FARPROC' (aka 'long long (*)()') to 'blah' (aka '<signature>') converts to incompatible function type
+	#else
+		#define PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+	#endif // __has_warning("-Wcast-function-type-mismatch")
+#endif // PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+
+#ifndef PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+	#if __has_warning("-Wcast-function-type-mismatch")
+		#define PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS \
+			_Pragma("clang diagnostic pop")
+	#else
+		#define PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+	#endif // __has_warning("-Wcast-function-type-mismatch")
+#endif // PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 #ifndef PRAGMA_POP
 	#define PRAGMA_POP \

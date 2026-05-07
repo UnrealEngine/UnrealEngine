@@ -117,10 +117,9 @@ void FVirtualWinApiHooks::Initialize(bool bInLight)
 		DllInstance = LoadLibrary(TEXT("kernelbase.dll"));
 		if (DllInstance != NULL)
 		{
-#pragma warning(push)
-#pragma warning(disable: 4191) // 'type cast': unsafe conversion from 'FARPROC' to 'FVirtualWinApiHooks::FnVirtualAlloc2'
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 			VmAlloc2Orig = (FnVirtualAlloc2)GetProcAddress(DllInstance, "VirtualAlloc2");
-#pragma warning(pop)
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 			FreeLibrary(DllInstance);
 		}
 		if (VmAlloc2Orig)

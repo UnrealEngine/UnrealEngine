@@ -8,6 +8,7 @@
 #include "Async/Fundamental/Oversubscription.h"
 #include "CoreGlobals.h"
 #include "GenericPlatform/GenericPlatformFile.h"
+#include "HAL/Platform.h"
 #include "HAL/PlatformAffinity.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/FileManager.h"
@@ -2941,10 +2942,9 @@ namespace WindowsPlatformProcessImpl
 
 		typedef HRESULT(WINAPI *SetThreadDescriptionFnPtr)(HANDLE hThread, PCWSTR lpThreadDescription);
 
-	#pragma warning( push )
-	#pragma warning( disable: 4191 )	// unsafe conversion from 'type of expression' to 'type required'
+	PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 		static SetThreadDescriptionFnPtr RealSetThreadDescription = (SetThreadDescriptionFnPtr) GetProcAddress(GetModuleHandle(TEXT("kernel32.dll")), "SetThreadDescription");
-	#pragma warning( pop )
+	PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 		if (RealSetThreadDescription)
 		{

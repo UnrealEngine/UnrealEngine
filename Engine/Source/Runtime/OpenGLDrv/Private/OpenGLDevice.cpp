@@ -27,6 +27,10 @@
 #include "HardwareInfo.h"
 #include "OpenGLProgramBinaryFileCache.h"
 
+#if PLATFORM_WINDOWS
+#include "HAL/Platform.h"
+#endif
+
 #if PLATFORM_ANDROID
 #include "Android/AndroidJniBitmapRendererLegacy.h"
 extern bool AndroidThunkCpp_IsXRImmersiveHMDApplication();
@@ -760,8 +764,7 @@ static void InitRHICapabilitiesForGL()
 	}
 
 #if PLATFORM_WINDOWS
-	#pragma warning(push)
-	#pragma warning(disable:4191)
+	PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	if (!bWindowsSwapControlExtensionPresent)
 	{
 		// Disable warning C4191: 'type cast' : unsafe conversion from 'PROC' to 'XXX' while getting GL entry points.
@@ -778,7 +781,7 @@ static void InitRHICapabilitiesForGL()
 	{
 		wglSwapIntervalEXT_ProcAddress = (PFNWGLSWAPINTERVALEXTPROC) wglGetProcAddress("wglSwapIntervalEXT");
 	}
-	#pragma warning(pop)
+	PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 #endif
 
 	// Set debug flag if context was setup with debugging

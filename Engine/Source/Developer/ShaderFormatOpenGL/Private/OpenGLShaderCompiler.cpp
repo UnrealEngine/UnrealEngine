@@ -18,6 +18,7 @@
 #include <regex>
 
 #if PLATFORM_WINDOWS
+#include "HAL/Platform.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
 	#include <objbase.h>
 	#include <stdio.h>
@@ -225,8 +226,7 @@ static void PlatformInitOpenGL(void*& ContextPtr, void*& PrevContextPtr, int InM
 		PlatformCreateDummyGLWindow(&ShaderCompileContext);
 
 		// Disable warning C4191: 'type cast' : unsafe conversion from 'PROC' to 'XXX' while getting GL entry points.
-		#pragma warning(push)
-		#pragma warning(disable:4191)
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 		if (wglCreateContextAttribsARB == NULL)
 		{
@@ -258,7 +258,7 @@ static void PlatformInitOpenGL(void*& ContextPtr, void*& PrevContextPtr, int InM
 		}
 
 		// Restore warning C4191.
-		#pragma warning(pop)
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	}
 	PlatformMakeGLContextCurrent(&ShaderCompileContext);
 }

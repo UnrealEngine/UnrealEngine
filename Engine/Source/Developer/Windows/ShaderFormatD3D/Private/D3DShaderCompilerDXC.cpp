@@ -32,14 +32,11 @@
 
 #pragma warning(pop)
 
-MSVC_PRAGMA(warning(push))
-MSVC_PRAGMA(warning(disable : 4191)) // warning C4191: 'type cast': unsafe conversion from 'FARPROC' to 'DxcCreateInstanceProc'
 #include <dxc/dxcapi.h>
 #include <dxc/Support/dxcapi.use.h>
 #include <dxc/Support/ErrorCodes.h>
 #include <dxc/DXIL/DxilConstants.h>
 #include <d3d12shader.h>
-MSVC_PRAGMA(warning(pop))
 
 THIRD_PARTY_INCLUDES_START
 	#include <string>
