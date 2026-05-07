@@ -58,6 +58,11 @@ public:
 	/** Refresh the slot filter buttons and items after the pipeline specification has changed */
 	void Refresh();
 
+	/** Refresh the state that determines whether each tile is selectable or not */
+	void InvalidateSelectableState();
+
+	void OnPreviewBuildComplete(bool bSucceeded);
+
 	// Begin SWidget interface
 	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
@@ -116,6 +121,14 @@ private:
 
 	/** All items across all visible slots */
 	TArray<TSharedPtr<FCollectionItemTileData>> AllItems;
+
+	/** Selections deferred until the build completes */
+	struct FDeferredSlotSelection
+	{
+		FName SlotName;
+		FMetaHumanPaletteItemKey ItemKey;
+	};
+	TArray<FDeferredSlotSelection> PendingAutoSelections;
 
 	/** Filtered items currently shown in the tile view */
 	TSharedRef<UE::Slate::Containers::TObservableArray<TSharedPtr<FCollectionItemTileData>>> FilteredItems;

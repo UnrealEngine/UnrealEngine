@@ -56,6 +56,7 @@ struct FCollectionItemTileData
 	TSharedPtr<FMetaHumanCharacterPaletteItem> Item;
 	TSharedPtr<FAssetThumbnail> Thumbnail;
 	FName SlotName;
+	bool bIsSelectable = true;
 };
 
 // --------------------------------------------------------------------------------------------
@@ -261,6 +262,8 @@ void SCollectionItemTileView::Construct(const FArguments& Args)
 
 	// Apply initial filter (show all)
 	RebuildFilteredItems();
+
+	InvalidateSelectableState();
 }
 
 void SCollectionItemTileView::BuildSlotFilterButtons()
@@ -334,6 +337,195 @@ void SCollectionItemTileView::Refresh()
 	BuildSlotFilterButtons();
 	PopulateAllItems();
 	RebuildFilteredItems();
+	InvalidateSelectableState();
+}
+
+void SCollectionItemTileView::InvalidateSelectableState()
+{
+	for (const TSharedPtr<FCollectionItemTileData>& TileData : AllItems)
+	{
+		if (TileData.IsValid())
+		{
+			// Default to selectable, so if we can't determine the selectability the tile will be undimmmed
+			TileData->bIsSelectable = true;
+		}
+	}
+
+	if (!MetaHumanInstance.IsValid())
+	{
+		return;
+	}
+
+	UMetaHumanCollection* InstanceCollection = MetaHumanInstance->GetMetaHumanCollection();
+	if (!InstanceCollection)
+	{
+		return;
+	}
+
+	const UMetaHumanCollectionPipeline* Pipeline = InstanceCollection->GetPipeline();
+	if (!Pipeline)
+	{
+		return;
+	}
+
+	// AreSlotSelectionsAllowed can only be called if the collection has been built
+	if (!InstanceCollection->GetBuiltData().IsValid())
+	{
+		return;
+	}
+
+	const UMetaHumanCharacterPipelineSpecification* Spec = Pipeline->GetSpecification();
+
+	// Compute the propagated real-slot selections once for the whole pass.
+	const TArray<FMetaHumanPipelineSlotSelectionData> RealSlotSelectionData =
+		InstanceCollection->PropagateVirtualSlotSelections(MetaHumanInstance->GetSlotSelectionData());
+
+	TArray<FMetaHumanPipelineSlotSelection> BaseRealSlotSelections;
+	BaseRealSlotSelections.Reserve(RealSlotSelectionData.Num());
+	Algo::Transform(RealSlotSelectionData, BaseRealSlotSelections,
+		[](const FMetaHumanPipelineSlotSelectionData& Data) { return Data.Selection; });
+
+	for (const TSharedPtr<FCollectionItemTileData>& TileData : AllItems)
+	{
+		if (!TileData.IsValid() || !TileData->Item.IsValid())
+		{
+			continue;
+		}
+
+		const TOptional<FName> RealSlotNameMaybe = Spec->ResolveRealSlotName(TileData->SlotName);
+		if (!RealSlotNameMaybe.IsSet())
+		{
+			TileData->bIsSelectable = false;
+			continue;
+		}
+
+		const FName RealSlotName = RealSlotNameMaybe.GetValue();
+		const FMetaHumanCharacterPipelineSlot* SlotSpec = Spec->Slots.Find(RealSlotName);
+		if (!SlotSpec)
+		{
+			TileData->bIsSelectable = false;
+			continue;
+		}
+
+		const FMetaHumanPaletteItemKey ProposedItemKey = TileData->Item->GetItemKey();
+		TArray<FMetaHumanPipelineSlotSelection> ProposedSelections = BaseRealSlotSelections;
+
+		// Find out if this item is already selected
+		bool bAlreadySelected = false;
+		for (const FMetaHumanPipelineSlotSelection& Existing : BaseRealSlotSelections)
+		{
+			if (Existing.SlotName == RealSlotName
+				&& Existing.SelectedItem == ProposedItemKey)
+			{
+				bAlreadySelected = true;
+				break;
+			}
+		}
+
+		// If the item is already selected, we still call AreSlotSelectionsAllowed to see if it's
+		// a valid selection, but skip removing and re-adding it.
+		if (!bAlreadySelected)
+		{
+			// If this is a single-select slot, remove any existing direct selections for it.
+			if (!SlotSpec->bAllowsMultipleSelection)
+			{
+				const int32 NumToKeep = Algo::RemoveIf(ProposedSelections,
+					[RealSlotName](const FMetaHumanPipelineSlotSelection& Selection)
+					{
+						return Selection.SlotName == RealSlotName && Selection.ParentItemPath.IsEmpty();
+					});
+				ProposedSelections.SetNum(NumToKeep);
+			}
+
+			ProposedSelections.Add(FMetaHumanPipelineSlotSelection(RealSlotName, ProposedItemKey));
+		}
+
+		FText DisallowedReason;
+		TileData->bIsSelectable = Pipeline->AreSlotSelectionsAllowed(
+			InstanceCollection,
+			ProposedSelections,
+			DisallowedReason);
+	}
+}
+
+void SCollectionItemTileView::OnPreviewBuildComplete(bool bSucceeded)
+{
+	// If the build succeeded, apply any selections that were queued up
+
+	if (PendingAutoSelections.IsEmpty())
+	{
+		return;
+	}
+
+	if (!bSucceeded || !MetaHumanInstance.IsValid())
+	{
+		PendingAutoSelections.Reset();
+		return;
+	}
+
+	UMetaHumanCollection* InstanceCollection = MetaHumanInstance->GetMetaHumanCollection();
+	const UMetaHumanCollectionPipeline* Pipeline = InstanceCollection ? InstanceCollection->GetPipeline() : nullptr;
+	if (!Pipeline
+		|| !InstanceCollection->GetBuiltData().IsValid())
+	{
+		PendingAutoSelections.Reset();
+		return;
+	}
+
+	const UMetaHumanCharacterPipelineSpecification* Spec = Pipeline->GetSpecification();
+
+	bool bAnyApplied = false;
+	for (const FDeferredSlotSelection& Pending : PendingAutoSelections)
+	{
+		const TOptional<FName> RealSlotNameMaybe = Spec->ResolveRealSlotName(Pending.SlotName);
+		if (!RealSlotNameMaybe.IsSet())
+		{
+			continue;
+		}
+
+		const FName RealSlotName = RealSlotNameMaybe.GetValue();
+		const FMetaHumanCharacterPipelineSlot* SlotSpec = Spec->Slots.Find(RealSlotName);
+		if (!SlotSpec)
+		{
+			continue;
+		}
+
+		// Build the proposed real-slot selection set: existing selections, plus the
+		// newly added item, with any prior single-select entries for the same slot removed.
+		const TArray<FMetaHumanPipelineSlotSelectionData> RealSlotSelectionData =
+			InstanceCollection->PropagateVirtualSlotSelections(MetaHumanInstance->GetSlotSelectionData());
+
+		TArray<FMetaHumanPipelineSlotSelection> ProposedSelections;
+		ProposedSelections.Reserve(RealSlotSelectionData.Num() + 1);
+		Algo::Transform(RealSlotSelectionData, ProposedSelections,
+			[](const FMetaHumanPipelineSlotSelectionData& Data) { return Data.Selection; });
+
+		if (!SlotSpec->bAllowsMultipleSelection)
+		{
+			const int32 NumToKeep = Algo::RemoveIf(ProposedSelections,
+				[RealSlotName](const FMetaHumanPipelineSlotSelection& Selection)
+				{
+					return Selection.SlotName == RealSlotName && Selection.ParentItemPath.IsEmpty();
+				});
+			ProposedSelections.SetNum(NumToKeep);
+		}
+
+		ProposedSelections.Add(FMetaHumanPipelineSlotSelection(RealSlotName, Pending.ItemKey));
+
+		FText DisallowedReason;
+		if (Pipeline->AreSlotSelectionsAllowed(InstanceCollection, ProposedSelections, DisallowedReason))
+		{
+			MetaHumanInstance->SetSingleSlotSelection(Pending.SlotName, Pending.ItemKey);
+			bAnyApplied = true;
+		}
+	}
+
+	PendingAutoSelections.Reset();
+
+	if (bAnyApplied)
+	{
+		InvalidateSelectableState();
+	}
 }
 
 void SCollectionItemTileView::PopulateAllItems()
@@ -474,10 +666,16 @@ TSharedRef<ITableRow> SCollectionItemTileView::OnGenerateTile(
 	}
 
 	const FLinearColor TileSlotColor = GetSlotColorForItem(InItem);
-	const FLinearColor TileTint = GetTintColorForTile(InItem);
 
-	// Use a dynamic attribute so the eye icon updates when slot selections change
 	TWeakPtr<const FCollectionItemTileData> WeakTileData = InItem;
+
+	TAttribute<FLinearColor> TileTint = TAttribute<FLinearColor>::CreateLambda(
+		[this, WeakTileData]()
+		{
+			TSharedPtr<const FCollectionItemTileData> PinnedData = WeakTileData.Pin();
+			return PinnedData.IsValid() ? GetTintColorForTile(PinnedData) : FLinearColor::White;
+		});
+
 	TAttribute<EVisibility> ActiveIconVisibility = TAttribute<EVisibility>::CreateLambda(
 		[this, WeakTileData]()
 		{
@@ -728,53 +926,9 @@ bool SCollectionItemTileView::IsItemActive(TSharedPtr<const FCollectionItemTileD
 
 bool SCollectionItemTileView::IsItemSelectable(TSharedPtr<const FCollectionItemTileData> TileData) const
 {
-	if (!TileData.IsValid() || !TileData->Item.IsValid())
-	{
-		return false;
-	}
-
-	const UMetaHumanCollectionPipeline* Pipeline = MetaHumanCollection->GetPipeline();
-	if (!Pipeline)
-	{
-		return false;
-	}
-
-	const FName VirtualSlotName = TileData->SlotName;
-	const TOptional<FName> RealSlotNameMaybe = Pipeline->GetSpecification()->ResolveRealSlotName(VirtualSlotName);
-	if (!RealSlotNameMaybe.IsSet())
-	{
-		return false;
-	}
-
-	const FName RealSlotName = RealSlotNameMaybe.GetValue();
-
-	const TArray<FMetaHumanPipelineSlotSelectionData> RealSlotSelectionData = MetaHumanCollection->PropagateVirtualSlotSelections(MetaHumanInstance->GetSlotSelectionData());
-
-	TArray<FMetaHumanPipelineSlotSelection> RealSlotSelections;
-	{
-		RealSlotSelections.Reserve(RealSlotSelectionData.Num());
-		Algo::Transform(RealSlotSelectionData, RealSlotSelections, [](const FMetaHumanPipelineSlotSelectionData& Data) { return Data.Selection; });
-	}
-
-	// If this is a single-select slot, remove any existing selections for it
-	if (!Pipeline->GetSpecification()->Slots[RealSlotName].bAllowsMultipleSelection)
-	{
-		const int32 NumToKeep = Algo::RemoveIf(RealSlotSelections,
-			[RealSlotName](const FMetaHumanPipelineSlotSelection& Selection)
-			{
-				return Selection.SlotName == RealSlotName && Selection.ParentItemPath.IsEmpty();
-			});
-		RealSlotSelections.SetNum(NumToKeep);
-	}
-
-	// Add the proposed selection
-	RealSlotSelections.Add(FMetaHumanPipelineSlotSelection(RealSlotName, TileData->Item->GetItemKey()));
-
-	FText DisallowedReason;
-	return Pipeline->AreSlotSelectionsAllowed(
-		MetaHumanCollection.Get(),
-		RealSlotSelections,
-		DisallowedReason);
+	return TileData.IsValid()
+		&& TileData->Item.IsValid()
+		&& TileData->bIsSelectable;
 }
 
 FLinearColor SCollectionItemTileView::GetSlotColorForItem(TSharedPtr<const FCollectionItemTileData> TileData) const
@@ -896,9 +1050,14 @@ FReply SCollectionItemTileView::OnDrop(const FGeometry& MyGeometry, const FDragD
 
 		check(!NewItemKey.IsNull());
 
-		if (!MetaHumanCollection->GetPipeline()->GetSpecification()->Slots[TargetSlotName].bAllowsMultipleSelection)
+		// Queue the newly added item to be selected after the preview auto-build completes.
+		//
+		// The selection is queued because we can only determine whether it's allowed to be 
+		// selected after the build is done.
+		if (MetaHumanCollection->bAutoBuildForPreview
+			&& !MetaHumanCollection->GetPipeline()->GetSpecification()->Slots[TargetSlotName].bAllowsMultipleSelection)
 		{
-			MetaHumanInstance->SetSingleSlotSelection(TargetSlotName, NewItemKey);
+			PendingAutoSelections.Add({ TargetSlotName, NewItemKey });
 		}
 
 		FMetaHumanCharacterPaletteItem NewItem;
