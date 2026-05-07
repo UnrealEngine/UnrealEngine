@@ -4,6 +4,7 @@
 
 #include "CommonUserWidget.h"
 #include "CommonInputActionDomain.h"
+#include "GameplayTagContainer.h"
 #include "CommonActivatableWidget.generated.h"
 
 #define UE_API COMMONUI_API
@@ -174,6 +175,8 @@ protected:
 	UE_API virtual void NativeOnDeactivated();
 	UE_API virtual void DeactivateMappingContext();
 
+	UE_API virtual void UpdateInputModeTags();
+
 	/** 
 	 * Override in BP implementations to provide custom behavior when receiving a back action 
 	 * Note: Only called if native code in the base class hasn't handled it in NativeOnHandleBackAction 
@@ -233,6 +236,14 @@ protected:
 	/** Enhanced Input priority. Higher priority input mappings will be prioritized over mappings with a lower priority. */
 	UPROPERTY(EditAnywhere, Category="Input", meta = (EditCondition = "CommonInput.CommonInputSettings.IsEnhancedInputSupportEnabled", EditConditionHides))
 	int32 InputMappingPriority = 0;
+
+	/** Optional tags to add to the current input mode tag container on activation & remove on deactivation. */
+	UPROPERTY(EditAnywhere, Category="Input", meta = (EditCondition = "CommonInput.CommonInputSettings.IsEnhancedInputSupportEnabled", EditConditionHides))
+	FGameplayTagContainer InputModeTagsToAdd;
+
+	/** Optional tags to remove from the current input mode tag container on activation & add on deactivation. */
+	UPROPERTY(EditAnywhere, Category="Input", meta = (EditCondition = "CommonInput.CommonInputSettings.IsEnhancedInputSupportEnabled", EditConditionHides))
+	FGameplayTagContainer InputModeTagsToRemove;
 
 	/**
 	 * Enable to override the inherited ActionDomain from owning CommonActivatableWidget.

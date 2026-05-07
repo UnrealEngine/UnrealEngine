@@ -289,6 +289,7 @@ void UCommonActivatableWidget::NativeOnActivated()
 		}
 
 		ActivateMappingContext();
+		UpdateInputModeTags();
 		BP_OnActivated();
 		OnActivated().Broadcast();
 		BP_OnWidgetActivated.Broadcast();
@@ -306,6 +307,7 @@ void UCommonActivatableWidget::NativeOnDeactivated()
 		}
 
 		DeactivateMappingContext();
+		UpdateInputModeTags();
 
 		// Cancel any holds that were active
 		ClearActiveHoldInputs();
@@ -339,6 +341,43 @@ void UCommonActivatableWidget::DeactivateMappingContext()
 			if (UEnhancedInputLocalPlayerSubsystem* InputSystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
 			{
 				InputSystem->RemoveMappingContext(InputMapping);
+			}
+		}
+	}
+}
+
+void UCommonActivatableWidget::UpdateInputModeTags()
+{
+	if (CommonUI::IsEnhancedInputSupportEnabled() && (!InputModeTagsToAdd.IsEmpty() || !InputModeTagsToRemove.IsEmpty()))
+	{
+		if (const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+		{
+			if (UEnhancedInputLocalPlayerSubsystem* InputSystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+			{
+				if (bIsActive)
+				{
+					if (!InputModeTagsToAdd.IsEmpty())
+					{
+						InputSystem->AppendTagsToInputMode(InputModeTagsToAdd);
+					}
+
+					if (!InputModeTagsToRemove.IsEmpty())
+					{
+						InputSystem->RemoveTagsFromInputMode(InputModeTagsToRemove);
+					}
+				}
+				else
+				{
+					if (!InputModeTagsToRemove.IsEmpty())
+					{
+						InputSystem->AppendTagsToInputMode(InputModeTagsToRemove);
+					}
+
+					if (!InputModeTagsToAdd.IsEmpty())
+					{
+						InputSystem->RemoveTagsFromInputMode(InputModeTagsToAdd);
+					}
+				}
 			}
 		}
 	}
