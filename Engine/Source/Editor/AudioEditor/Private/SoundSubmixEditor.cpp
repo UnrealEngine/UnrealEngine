@@ -84,6 +84,7 @@ public:
 			if (InAction.Graph && InAction.Graph == PinnedEditor->GetGraph())
 			{
 				PinnedEditor->AddMissingEditableSubmixes();
+				PinnedEditor->RefreshDetails();
 			}
 		}
 		SGraphEditor::OnGraphChanged(InAction);
@@ -566,6 +567,14 @@ void FSoundSubmixEditor::SaveAsset_Execute()
 	const bool bCheckDirty = true;
 	const bool bPromptToSave = false;
 	FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, bCheckDirty, bPromptToSave);
+}
+
+void FSoundSubmixEditor::RefreshDetails()
+{
+	if (DetailsView.IsValid())
+	{
+		DetailsView->ForceRefresh();
+	}
 }
 
 void FSoundSubmixEditor::PostUndo(bool bSuccess)
