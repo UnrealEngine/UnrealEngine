@@ -277,10 +277,16 @@ Socket SocketCreateWakeupSocket()
 	SOCKET fd = WSASocketW(AF_INET, SOCK_DGRAM, IPPROTO_UDP, NULL, 0, WSA_FLAG_OVERLAPPED);
 	if (fd == INVALID_SOCKET)
 		return InvalidSocket;
-#else
+#elif PLATFORM_LINUX
 	int fd = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, IPPROTO_UDP);
 	if (fd == -1)
 		return InvalidSocket;
+#else
+	int fd = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+	if (fd == -1)
+		return InvalidSocket;
+	int fdFlags = fcntl(fd, F_GETFD, 0);
+	if (fdFlags != -1) fcntl(fd, F_SETFD, fdFlags | FD_CLOEXEC);
 #endif
 	sockaddr_in addr = {};
 	addr.sin_family = AF_INET;
