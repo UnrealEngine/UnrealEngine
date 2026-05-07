@@ -40,8 +40,15 @@ protected:
 	/** External Data Layer used by this action. */
 	UPROPERTY(EditAnywhere, Category = DataLayer)
 	TObjectPtr<const UExternalDataLayerAsset> ExternalDataLayerAsset;
-	
+
+	/** Optional console variable name which (when specified) must return true for the external data layer to be added. If not specified, this condition is skipped. */
+	UPROPERTY(EditAnywhere, Category = DataLayer)
+	FName RequiredCVar;
+
 private:
+	/** Returns whether the external data layer should be activated based on RequiredCVarName. Returns true when no CVar is configured. */
+	UE_API bool ShouldActivateExternalDataLayer() const;
+
 #if WITH_EDITOR
 	UE_API void OnExternalDataLayerAssetChanged(const UExternalDataLayerAsset* OldAsset, const UExternalDataLayerAsset* NewAsset);
 #endif

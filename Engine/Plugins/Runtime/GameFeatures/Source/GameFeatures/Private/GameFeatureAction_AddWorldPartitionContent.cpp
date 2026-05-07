@@ -38,7 +38,8 @@ void UGameFeatureAction_AddWorldPartitionContent::OnGameFeatureUnregistering()
 void UGameFeatureAction_AddWorldPartitionContent::OnGameFeatureActivating(FGameFeatureActivatingContext& Context)
 {
 	Super::OnGameFeatureActivating(Context);
-	if (ExternalDataLayerAsset)
+
+	if (ExternalDataLayerAsset && ShouldActivateExternalDataLayer())
 	{
 		check(IsValid(ExternalDataLayerAsset));
 		UExternalDataLayerEngineSubsystem::Get().ActivateExternalDataLayerAsset(ExternalDataLayerAsset, this);
@@ -53,6 +54,24 @@ void UGameFeatureAction_AddWorldPartitionContent::OnGameFeatureDeactivating(FGam
 		UExternalDataLayerEngineSubsystem::Get().DeactivateExternalDataLayerAsset(ExternalDataLayerAsset, this);
 	}
 	Super::OnGameFeatureDeactivating(Context);
+}
+
+bool UGameFeatureAction_AddWorldPartitionContent::ShouldActivateExternalDataLayer() const
+{
+	if (RequiredCVar.IsNone())
+	{
+		return true;
+	}
+
+	const IConsoleVariable* RequiredCVarPtr = IConsoleManager::Get().FindConsoleVariable(*RequiredCVar.ToString());
+	if (!RequiredCVarPtr)
+	{
+		UE_LOG(LogGameFeatures, Display, TEXT("[%ls] RequiredCVarName '%ls' could not be found; treating ExternalDataLayer as inactive."),
+			*GetFullName(), *RequiredCVar.ToString());
+		return false;
+	}
+
+	return RequiredCVarPtr->GetBool();
 }
 
 #if WITH_EDITOR
