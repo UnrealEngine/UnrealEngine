@@ -124,12 +124,6 @@ public:
 	/** Set the global per vertex delta used when evaluating */
 	UE_API void SetGlobalVertexDeltaScale(float InGlobalVertexDeltaScale);
 
-	/** Return true if apply body delta when evaluating */
-	UE_API bool UseBodyDeltaInEvaluation() const;
-
-	/** Set whether or not we are applying body delta when evaluating */
-	UE_API void SetBodyDeltaInEvaluation(bool bInIsBodyDeltaInEvaluation);
-
 	/** Return true if compatibility evaluation is used*/
 	UE_API bool UseCompatibilityEvaluation() const;
 
