@@ -4,6 +4,7 @@
 
 #include "AvaShapeParametricMaterial.h"
 #include "AvaShapeUVParameters.h"
+#include "AvaShapesDefs.h"
 #include "MaterialBridge/AvaMaterialBridge.h"
 #include "MaterialBridge/AvaMaterialContainerState.h"
 #include "MaterialBridge/Slot/AvaMaterialBridgeWriteSlot.h"
@@ -24,7 +25,7 @@ struct FAvaShapeMaterialContainerStateMesh
 	TObjectPtr<UMaterialInterface> Material;
 
 	UPROPERTY()
-	EMaterialType MaterialType;
+	EMaterialType MaterialType = EMaterialType::Default;
 
 	UPROPERTY()
 	FAvaShapeParametricMaterial ParametricMaterial;
