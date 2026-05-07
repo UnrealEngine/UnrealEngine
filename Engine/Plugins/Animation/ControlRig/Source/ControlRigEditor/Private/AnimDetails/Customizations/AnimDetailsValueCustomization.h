@@ -65,6 +65,9 @@ namespace UE::ControlRigEditor
 		/** Gets a color from the property */
 		FLinearColor GetColorFromProperty(const FName& PropertyName) const;
 
+		/** Determines whether the transform property should use an expanded layout for its UI in property customizations */
+		static bool ShouldUseTransformPropertyExpansion(const TSharedRef<IPropertyHandle>& InStructPropertyHandle);
+
 		/** Returns true if the property handle's reset to default button is visible */
 		bool IsResetToDefaultVisible(const TWeakPtr<IPropertyHandle> WeakPropertyHandle) const;
 

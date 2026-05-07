@@ -12,6 +12,10 @@ class UAnimDetailsSettings
 	GENERATED_BODY()
 
 public:	
+	/** Expand transform properties in anim details */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
+	bool bExpandTransformProperties = true;
+
 	/** The number of fractional digits displayed in anim details */
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
 	uint8 NumFractionalDigits = 2;
