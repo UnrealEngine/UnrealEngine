@@ -464,14 +464,41 @@ FExpressionInput FExpressionInput::GetTracedInput() const
 	return *this;
 }
 
+int32 FExpressionInput::GetConnectedOutputIndex() const
+{
+	if (!IsConnected())
+	{
+		return INDEX_NONE;
+	}
+
+	TArray<FExpressionOutput> const& Outputs = Expression->GetOutputs();
+	if (Outputs.Num() == 0)
+	{
+		return INDEX_NONE;
+	}
+
+	if (Outputs.IsValidIndex(OutputIndex) && (OutputIndex != 0 || Mask == 0))
+	{
+		return OutputIndex;
+	}
+
+	// Legacy form of output mask.
+	for (int32 Index = 0; Index < Outputs.Num(); ++Index)
+	{
+		FExpressionOutput const& Output = Outputs[Index];
+		if (Output.Mask == Mask && Output.MaskR == MaskR && Output.MaskG == MaskG && Output.MaskB == MaskB && Output.MaskA == MaskA)
+		{
+			return Index;
+		}
+	}
+
+	return INDEX_NONE;
+}
+
 FExpressionOutput* FExpressionInput::GetConnectedOutput() const
 {
-	if (IsConnected())
-	{
-		TArray<FExpressionOutput>& ExpressionOutputs = Expression->GetOutputs();
-		return ExpressionOutputs.IsValidIndex(OutputIndex) ? &ExpressionOutputs[OutputIndex] : nullptr;
-	}
-	return nullptr;
+	const int32 Index = GetConnectedOutputIndex();
+	return Index != INDEX_NONE ? Expression->GetOutput(Index) : nullptr;
 }
 
 #endif // WITH_EDITOR

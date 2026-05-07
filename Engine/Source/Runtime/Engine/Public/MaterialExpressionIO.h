@@ -93,6 +93,9 @@ struct FExpressionInput
 		MaskA = A;
 	}
 
+	/** Returns the connected output index if this input is connected to one, INDEX_NONE otherwise. */
+	int32 GetConnectedOutputIndex() const;
+
 	/** Returns the connected expression output if this input is connected to one,	nullptr otherwise. */
 	FExpressionOutput* GetConnectedOutput() const;
 

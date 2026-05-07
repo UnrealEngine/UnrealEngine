@@ -718,12 +718,12 @@ struct MIR::Internal::FModuleBuilderImpl
 		}
 
 		UMaterialExpression* Expression = Input->Expression;
-		FExpressionOutput* Output = Input->GetConnectedOutput();
+		int32 CurrentOutputIndex = Input->GetConnectedOutputIndex();
+		FExpressionOutput* Output = Expression->GetOutput(CurrentOutputIndex);
 		FSubgraphContext* Context = CurrentContext;
 
 		// Resolve through possible chain of registered subgraph scopes. A single expression may be the entry point of a nested subgraph.
 		// Without iteratation here the second level would appear as a built expression with no output value. That would cause the build loop to stop too early.
-		int32 CurrentOutputIndex = Input->OutputIndex;
 		FSubgraphContext* SubgraphCtx;
 		while (MIR::Find(SubgraphContexts, { Expression, Context }, SubgraphCtx))
 		{
@@ -1700,20 +1700,21 @@ struct MIR::Internal::FModuleBuilderImpl
 		// Go over all expression inputs and emit the connection insights for those that have a value coming in.
 		for (FExpressionInputIterator It{ Expression }; It; ++It)
 		{
-			FExpressionOutput* Output = It.Input->GetConnectedOutput();
-			if (!Output)
+			const int32 OutputIndex = It.Input->GetConnectedOutputIndex();
+			if (OutputIndex == INDEX_NONE)
 			{
 				continue;
 			}
+			FExpressionOutput* Output = It->Expression->GetOutput(OutputIndex);
 
 			// Resolve through subgraph output mappings if the connected expression declares a subgraph.
 			FSubgraphContext* Context = CurrentContext;
 			FSubgraphContext* SubgraphCtx;
 			if (MIR::Find(SubgraphContexts, {It->Expression, Context}, SubgraphCtx)
-				&& It->OutputIndex < SubgraphCtx->NumOutputs
-				&& SubgraphCtx->Outputs[It->OutputIndex].Expression)
+				&& OutputIndex < SubgraphCtx->NumOutputs
+				&& SubgraphCtx->Outputs[OutputIndex].Expression)
 			{
-				const MIR::FSubgraphOutputMapping& Mapping = SubgraphCtx->Outputs[It->OutputIndex];
+				const MIR::FSubgraphOutputMapping& Mapping = SubgraphCtx->Outputs[OutputIndex];
 				Output  = Mapping.Expression->GetOutput(Mapping.OutputIndex);
 				Context = SubgraphCtx;
 			}
@@ -1721,11 +1722,11 @@ struct MIR::Internal::FModuleBuilderImpl
 			MIR::FValue** ValuePtr = OutputValues.Find({Output, Context});
 			if (ValuePtr)
 			{
-				MetadataBuilder.OnConnection(Expression, It.Index, It->Expression, It->OutputIndex, (*ValuePtr)->Type);
+				MetadataBuilder.OnConnection(Expression, It.Index, It->Expression, OutputIndex, (*ValuePtr)->Type);
 			}
 		}
 	}
-	
+
 	// Returns whether a material property (e.g. MP_BaseColor) has a value assigned that isn't a constant zero.
 	// Used to determine if a property is being used.
 	bool MaterialPropertyHasNonZeroValue(EMaterialProperty InProperty)
