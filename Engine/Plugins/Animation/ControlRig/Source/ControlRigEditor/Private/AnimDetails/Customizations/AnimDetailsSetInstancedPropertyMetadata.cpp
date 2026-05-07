@@ -102,7 +102,10 @@ namespace UE::ControlRigEditor::AnimDetailsMetaDataUtil
 			}
 		}
 
-		/** Gets the min and max value from the component index of the type. When bInApplyLimits is true, each side is gated by the corresponding LimitEnabled flag; otherwise the raw min/max from the control settings is always returned. */
+		/** Gets the min and max value from the component index of the type. 
+		 * When bInApplyLimits is true, each side is gated by the corresponding LimitEnabled flag;
+		 * otherwise the raw min/max from the control settings is always returned. 
+		 */
 		template <typename TValueType>
 		void GetMinMaxValueFromComponentIndex(
 			const FRigControlElement& InControlElement,
@@ -134,7 +137,10 @@ namespace UE::ControlRigEditor::AnimDetailsMetaDataUtil
 			}
 		}
 
-		/** Returns the min and max value at given value index in the control element value. When bInApplyLimits is true, only returns values whose LimitEnabled flag is set; otherwise returns the raw min/max from the control settings. */
+		/** Returns the min and max value at given value index in the control element value. 
+		 * When bInApplyLimits is true, only returns values whose LimitEnabled flag is set; 
+		 * otherwise returns the raw min/max from the control settings. 
+		 */
 		void GetMinMaxFromControlElement(const FRigControlElement& InControlElement, const int32 InComponentIndex, const bool bInApplyLimits, TOptional<float>& OutOptionalMin, TOptional<float>& OutOptionalMax)
 		{
 			switch (InControlElement.Settings.ControlType)
@@ -185,14 +191,19 @@ namespace UE::ControlRigEditor::AnimDetailsMetaDataUtil
 			}
 		}
 
-		/** Returns the min and max value gated by the control's enabled limits. Use for ClampMin / ClampMax property metadata. */
+		/** Returns the min and max value gated by the control's enabled limits. 
+		 * Use for ClampMin / ClampMax property metadata. 
+		 */
 		void GetClampMinMaxFromControlElement(const FRigControlElement& InControlElement, const int32 InComponentIndex, TOptional<float>& OutOptionalMin, TOptional<float>& OutOptionalMax)
 		{
 			constexpr bool bApplyLimits = true;
 			GetMinMaxFromControlElement(InControlElement, InComponentIndex, bApplyLimits, OutOptionalMin, OutOptionalMax);
 		}
 
-		/** Returns the raw min and max value from the control settings, regardless of whether the control's limits are enabled. Use for UIMin / UIMax property metadata. */
+		/** Returns the raw min and max value from the control settings, 
+		 * regardless of whether the control's limits are enabled. 
+		 * Use for UIMin / UIMax property metadata. 
+		 */
 		void GetUIMinMaxFromControlElement(const FRigControlElement& InControlElement, const int32 InComponentIndex, TOptional<float>& OutOptionalMin, TOptional<float>& OutOptionalMax)
 		{
 			constexpr bool bApplyLimits = false;
