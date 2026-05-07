@@ -987,7 +987,7 @@ FTedsSceneOutlinerCurrentDataLayerFilter::FTedsSceneOutlinerCurrentDataLayerFilt
 	LOCTEXT("ToggleShowOnlyCurrentDataLayers", "Only in any Current Data Layers"),
 	LOCTEXT("ToggleShowOnlyCurrentDataLayersToolTip", "When enabled, only shows Actors that are in any Current Data Layers."),
 	UE::Editor::DataStorage::Queries::BuildConstQueryFunction<bool>(
-	[this](UE::Editor::DataStorage::Queries::TConstQueryContext<UE::Editor::DataStorage::Queries::SingleRowInfo,
+	[this](UE::Editor::DataStorage::Queries::TConstQueryContext<UE::Editor::DataStorage::Queries::CurrentRowInfo,
 		UE::Editor::DataStorage::Queries::CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
 		{
 			using namespace UE::Editor::DataStorage;
@@ -1042,7 +1042,7 @@ FTedsSceneOutlinerCurrentContentBundleFilter::FTedsSceneOutlinerCurrentContentBu
 	LOCTEXT("ToggleShowOnlyCurrentContentBundle", "Only in Current Content Bundle"),
 	LOCTEXT("ToggleShowOnlyCurrentContentBundleToolTip", "When enabled, only shows Actors that are in the Current Content Bundle."),
 	UE::Editor::DataStorage::Queries::BuildConstQueryFunction<bool>(
-	[this](UE::Editor::DataStorage::Queries::TConstQueryContext<UE::Editor::DataStorage::Queries::SingleRowInfo,
+	[this](UE::Editor::DataStorage::Queries::TConstQueryContext<UE::Editor::DataStorage::Queries::CurrentRowInfo,
 		UE::Editor::DataStorage::Queries::CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
 		{
 			using namespace UE::Editor::DataStorage;
