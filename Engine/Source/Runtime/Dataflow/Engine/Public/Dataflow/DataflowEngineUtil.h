@@ -114,10 +114,13 @@ namespace UE::Dataflow
 		UE_API UMaterialInterface* GetDataflowColorWireframeMaterial(const bool bTwoSided = false);
 		UE_API UMaterialInterface* GetDataflowCheckerBoardMaterial(const bool bUseVertexColor = false);
 		UE_API UMaterialInterface* GetDataflowVertexColorMaterial();
+		UE_API UMaterialInterface* GetDataflowPointsMaterial();
+		UE_API UMaterialInterface* GetDataflowLinesMaterial();
 	}
 
 	namespace Mesh
 	{
+		// Barycentric interpolation of a vertex attribute
 		template <typename T>
 		T InterpolateAttribute(const FVector& InVertexA,
 			const FVector& InVertexB,

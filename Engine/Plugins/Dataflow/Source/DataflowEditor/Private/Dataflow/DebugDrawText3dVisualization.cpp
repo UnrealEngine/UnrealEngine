@@ -10,6 +10,10 @@ namespace UE::Dataflow
 {
 	namespace Private
 	{
+		float DataflowConstructionFontScale = 1.5;
+		FAutoConsoleVariableRef CVARDataflowConstructionFontScale(TEXT("p.Dataflow.Editor.ConstructionFontScale"), DataflowConstructionFontScale,
+			TEXT("Scale text in the Dataflow Construction View."));
+
 		static void DrawText(FCanvas* Canvas, const FSceneView* SceneView, const FVector& Pos, const FString& Text, const FLinearColor& Color, const float Scale = 1.f)
 		{
 #if WITH_EDITOR
@@ -21,7 +25,8 @@ namespace UE::Dataflow
 					// WorldToPixel doesn't account for DPIScale
 					const float DPIScale = Canvas->GetDPIScale();
 					FCanvasTextItem TextItem(PixelLocation / DPIScale, FText::FromString(Text), GEngine->GetSmallFont(), Color);
-					TextItem.Scale = FVector2D::UnitVector * Scale;
+
+					TextItem.Scale = FVector2D::UnitVector * Scale * DataflowConstructionFontScale;
 					TextItem.EnableShadow(FLinearColor::Black);
 					TextItem.Draw(Canvas);
 				}

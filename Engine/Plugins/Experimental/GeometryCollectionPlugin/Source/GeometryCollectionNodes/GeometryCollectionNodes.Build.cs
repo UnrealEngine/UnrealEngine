@@ -25,7 +25,8 @@ namespace UnrealBuildTool.Rules
 					"MeshDescription",
 					"StaticMeshDescription",
 					"PlanarCut",
-					"Engine"
+					"Engine",
+					"DataflowMedialSkeleton"
 				}
 			);
 

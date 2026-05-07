@@ -262,6 +262,19 @@ namespace UE::Dataflow
 			return LoadObject<UMaterialInterface>(nullptr, Path);
 		}
 
+		UMaterialInterface* GetDataflowPointsMaterial()
+		{
+			const FStringView Path = TEXT("/MeshModelingToolsetExp/Materials/PointSetOverlaidComponentMaterial");
+
+			return LoadObject<UMaterialInterface>(nullptr, Path);
+		}
+
+		UMaterialInterface* GetDataflowLinesMaterial()
+		{
+			const FStringView Path = TEXT("/MeshModelingToolsetExp/Materials/LineSetOverlaidComponentMaterial");
+
+			return LoadObject<UMaterialInterface>(nullptr, Path);
+		}
 	}
 
 	namespace Mesh

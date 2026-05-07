@@ -7,6 +7,10 @@
 #include "DataflowRendering/DataflowRenderableComponents.h"
 #include "Debug/DebugDrawComponent.h"
 #include "UObject/ObjectPtr.h"
+#include "Dataflow/DataflowEngineUtil.h"
+#include "Selections/MeshConnectedComponents.h"
+#include "DynamicMesh/DynamicMesh3.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -17,6 +21,14 @@ UDataflowDebugMeshRenderSettings::UDataflowDebugMeshRenderSettings(const FObject
 
 	FaceSettings.IDsColor = FColor::Orange;
 	FaceSettings.NormalsColor = FColor::Red;
+
+	UMaterialInterface* Material = UE::Dataflow::RenderMaterial::GetDataflowCheckerBoardMaterial();
+	if (Material)
+	{
+		UVSettings.UVMaterial = Material;
+	}
+
+	UVSettings.UVColor = FLinearColor(0.178, 0.287, 1.0).ToFColor(true);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -81,7 +93,7 @@ FBoxSphereBounds UDataflowDebugMeshComponent::CalcBounds(const FTransform& Local
 
 namespace UE::Dataflow::Private
 {
-	static void UpdateDebugDrawComponentFromDynamicMesh(UDataflowDebugMeshComponent& DebugDrawComponent,  UE::Geometry::FDynamicMesh3& Mesh, const UDataflowDebugMeshRenderSettings& Settings)
+	static void UpdateDebugDrawComponentFromDynamicMesh(UDataflowDebugMeshComponent& DebugDrawComponent, const UE::Geometry::FDynamicMesh3& Mesh, const UDataflowDebugMeshRenderSettings& Settings)
 	{
 		if (Settings.VertexSettings.bShowIDs)
 		{
@@ -96,7 +108,7 @@ namespace UE::Dataflow::Private
 					Text.Text = FString::FromInt(VertexId);
 					DebugDrawComponent.IDs.Add(MoveTemp(Text));
 				}
-			}			
+			}
 		}
 		if (Settings.VertexSettings.bShowNormals)
 		{
@@ -196,6 +208,105 @@ namespace UE::Dataflow::Private
 				}
 			}
 		}
+		if (Settings.UVSettings.bShowUVs)
+		{
+			TArray<FVector2f> UVs;
+			const bool bFoundUVs = UE::Dataflow::Mesh::GetMeshUVs(&Mesh, UVs, Settings.UVSettings.UVChannel);
+
+			DebugDrawComponent.IDs.Reserve(DebugDrawComponent.IDs.Num() + Mesh.VertexCount());
+			for (const int32 VertexId : Mesh.VertexIndicesItr())
+			{
+				if (Mesh.IsVertex(VertexId))
+				{
+					UDataflowDebugMeshComponent::FText3d Text;
+					Text.Color = Settings.UVSettings.UVColor;
+					Text.Location = Mesh.GetVertex(VertexId);
+					if (bFoundUVs)
+					{
+						Text.Text = FString::Printf(TEXT("(%.2f,%.2f)"), UVs[VertexId].X, UVs[VertexId].Y);
+					}
+					else
+					{
+						Text.Text = TEXT("No UVs");
+					}
+					DebugDrawComponent.IDs.Add(MoveTemp(Text));
+				}
+			}
+		}
+	}
+	
+	static void SetUVIslandsVertexColors(FDynamicMesh3& Mesh, const UDataflowDebugMeshRenderSettings& Settings)
+	{
+		if (Mesh.HasAttributes())
+		{
+			if (UE::Geometry::FDynamicMeshUVOverlay* UVOverlay = Mesh.Attributes()->GetUVLayer(Settings.UVSettings.UVChannel))
+			{
+				UE::Geometry::FMeshConnectedComponents UVIslands(&Mesh);
+
+				UVIslands.FindConnectedTriangles([&](int32 Triangle0, int32 Triangle1)
+					{
+						// Check Mesh if triangles connected
+						if (!Mesh.IsTriangle(Triangle0) || !Mesh.IsTriangle(Triangle1))
+							return false;
+
+						UE::Geometry::FIndex3i EdgesTriangle0 = Mesh.GetTriEdges(Triangle0);
+
+						for (int32 EdgeIdx = 0; EdgeIdx < 3; ++EdgeIdx)
+						{
+							int32 EdgeID = EdgesTriangle0[EdgeIdx];
+
+							UE::Geometry::FIndex2i ConnectedTris = Mesh.GetEdgeT(EdgeID);
+
+							if (ConnectedTris.A == Triangle1 || (Mesh.IsEdge(ConnectedTris.B) && ConnectedTris.B == Triangle1))
+							{
+								return true;
+							}
+						}
+
+						return false;
+					});
+
+				if (!Mesh.HasAttributes())
+				{
+					Mesh.EnableAttributes();
+				}
+				if (!Mesh.Attributes()->HasPrimaryColors())
+				{
+					Mesh.Attributes()->EnablePrimaryColors();
+				}
+				UE::Geometry::FDynamicMeshColorOverlay* ColorOverlay = Mesh.Attributes()->PrimaryColors();
+				if (ColorOverlay)
+				{
+					ColorOverlay->ClearElements();
+
+					ColorOverlay->CreateFromPredicate([](int ParentVID, int TriIDA, int TriIDB)
+						{
+							return false; // make sure we have a value per corner
+						}
+					, 0.0f);
+
+					int32 UVIslandCounter = 0;
+					for (const UE::Geometry::FMeshConnectedComponents::FComponent& Island : UVIslands.Components)
+					{
+						FLinearColor RandomColor = FLinearColor::MakeRandomSeededColor(Settings.UVSettings.ColorRandomSeed + UVIslandCounter);
+						//						int32 ColorIndex = ColorOverlay->AppendElement(RandomColor);
+
+						for (int32 TriangleID : Island.Indices)
+						{
+							UE::Geometry::FIndex3i AttrTri;
+							if (ColorOverlay->GetTriangleIfValid(TriangleID, AttrTri))
+							{
+								ColorOverlay->SetElement(AttrTri[0], (FVector4f)RandomColor);
+								ColorOverlay->SetElement(AttrTri[1], (FVector4f)RandomColor);
+								ColorOverlay->SetElement(AttrTri[2], (FVector4f)RandomColor);
+							}
+						}
+
+						UVIslandCounter++;
+					}
+				}
+			}
+		}
 	}
 
 	void AddDebugComponents(FRenderableComponents& OutComponents, const UDataflowDebugMeshRenderSettings& Settings)
@@ -207,6 +318,20 @@ namespace UE::Dataflow::Private
 		{
 			if (UDynamicMeshComponent* DynamicMeshComponent = Cast<UDynamicMeshComponent>(InComponent))
 			{
+				if (Settings.UVSettings.bColorUVIslands)
+				{
+					UMaterialInterface* Material = UE::Dataflow::RenderMaterial::GetDataflowVertexColorMaterial();
+					if (Material)
+					{
+						DynamicMeshComponent->SetOverrideRenderMaterial(Material);
+					}
+
+					DynamicMeshComponent->EditMesh([&](FDynamicMesh3& Mesh)
+					{
+						SetUVIslandsVertexColors(Mesh, Settings);
+					});
+				}
+				
 				if (UE::Geometry::FDynamicMesh3* Mesh = DynamicMeshComponent->GetMesh())
 				{
 					if (UDataflowDebugMeshComponent* DebugDrawComponent = OutComponents.AddNewComponent<UDataflowDebugMeshComponent>(DebugMeshComponentBaseName, DynamicMeshComponent))
@@ -215,7 +340,30 @@ namespace UE::Dataflow::Private
 					}
 				}
 			}
-			// TODO : extend this for Static mesh potentially 
+
+			if (Settings.UVSettings.bUseUVMaterial)
+			{
+				UMaterialInterface* Material = UE::Dataflow::RenderMaterial::GetDataflowCheckerBoardMaterial(Settings.UVSettings.bColorUVIslands);
+				if (Material)
+				{
+					UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(Material, InComponent);
+					if (MaterialInstance)
+					{
+						if (UDynamicMeshComponent* DynamicMeshComponent = Cast<UDynamicMeshComponent>(InComponent))
+						{
+							DynamicMeshComponent->SetOverrideRenderMaterial(MaterialInstance);
+						}
+						else
+						{
+							for (int32 MaterialIdx = 0; MaterialIdx < InComponent->GetNumMaterials(); ++MaterialIdx)
+							{
+								InComponent->SetMaterial(MaterialIdx, MaterialInstance);
+							}
+						}
+						MaterialInstance->SetScalarParameterValue(FName("UVChannel"), Settings.UVSettings.UVChannel);
+					}
+				}
+			}
 		}
 	}
 }
