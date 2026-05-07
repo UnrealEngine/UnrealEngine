@@ -2,6 +2,7 @@
 #include "PlacementModeModule.h"
 
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/FeedbackContext.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Object.h"
 #include "Misc/Guid.h"
@@ -119,6 +120,11 @@ void FPlacementModeModule::StartupModule()
 		else
 		{
 			AssetRegistry.OnAssetAdded().AddRaw(this, &FPlacementModeModule::OnAssetAdded);
+		}
+
+		if (GWarn != nullptr)
+		{
+			FinalizeSlowTaskHandle = GWarn->OnFinalizeSlowTask().AddRaw(this, &FPlacementModeModule::OnFinalizeSlowTask);
 		}
 	}
 
@@ -317,8 +323,7 @@ void FPlacementModeModule::StartupModule()
 
 		auto GenerateCategorySubMenu = [this](UToolMenu* InMenu, const FName& InSectionName, const FText& InSectionDisplayName, const FName& PlacementCategory)
 		{
-			
-			RegenerateItemsForCategory(PlacementCategory);
+			RegenerateItemsForCategoryInternal(PlacementCategory);
 			FPlacementCategory* Category = Categories.Find(PlacementCategory);
 			if (!Category->Items.IsEmpty())
 			{
@@ -334,7 +339,7 @@ void FPlacementModeModule::StartupModule()
 					FNewToolMenuDelegate::CreateLambda([this, PlacementCategory](UToolMenu* InMenu)
 					{
 						FToolMenuSection& Section = InMenu->AddSection(PlacementCategory);
-						RegenerateItemsForCategory(PlacementCategory);
+						RegenerateItemsForCategoryInternal(PlacementCategory);
 						FPlacementCategory* Category = Categories.Find(PlacementCategory);
 						for (auto& Pair : Category->Items)
 						{
@@ -412,6 +417,12 @@ void FPlacementModeModule::PreUnloadCallback()
 			AssetRegistry->OnAssetAdded().RemoveAll(this);
 			AssetRegistry->OnFilesLoaded().RemoveAll(this);
 		}
+	}
+
+	if (GWarn != nullptr && FinalizeSlowTaskHandle.IsValid())
+	{
+		GWarn->OnFinalizeSlowTask().Remove(FinalizeSlowTaskHandle);
+		FinalizeSlowTaskHandle.Reset();
 	}
 }
 
@@ -691,7 +702,26 @@ void FPlacementModeModule::GetItemsWithNamesForCategory( FName CategoryName, TAr
 	}
 }
 
-void FPlacementModeModule::RegenerateItemsForCategory(FName Category)
+void FPlacementModeModule::RegenerateItemsForCategory(FName Category, bool bSynchronous)
+{
+	// During slow tasks (plugin unload, game-feature transitions, bulk asset operations, etc.) many
+	// invalidating callbacks can fire in quick succession and each refresh re-walks the asset registry
+	// and class hierarchy. Coalesce by recording the dirty categories and refreshing once when the
+	// outermost slow task ends. Callers that need to read items synchronously after this returns must
+	// pass bSynchronous=true.
+	if (!bSynchronous && GIsSlowTask)
+	{
+		DeferredRefreshCategories.Add(Category);
+		return;
+	}
+
+	// A synchronous refresh fulfils any outstanding deferred request for the same category.
+	DeferredRefreshCategories.Remove(Category);
+
+	RegenerateItemsForCategoryInternal(Category);
+}
+
+void FPlacementModeModule::RegenerateItemsForCategoryInternal(FName Category)
 {
 	if (Category == FBuiltInPlacementCategories::RecentlyPlaced())
 	{
@@ -707,6 +737,23 @@ void FPlacementModeModule::RegenerateItemsForCategory(FName Category)
 	}
 
 	PlacementModeCategoryRefreshed.Broadcast(Category);
+}
+
+void FPlacementModeModule::OnFinalizeSlowTask(const FText& TaskName, double DurationInSeconds)
+{
+	// FFeedbackContext::FinalizeSlowTask broadcasts before clearing GIsSlowTask, and is only invoked for
+	// the outermost slow task (FSlowTask::Destroy gates it on bCreatedDialog). Drain any deferred refreshes
+	// here, bypassing the gate via the *Internal helper since GIsSlowTask is still true at this point.
+	if (DeferredRefreshCategories.IsEmpty())
+	{
+		return;
+	}
+
+	TSet<FName> Pending = MoveTemp(DeferredRefreshCategories);
+	for (const FName Category : Pending)
+	{
+		RegenerateItemsForCategoryInternal(Category);
+	}
 }
 
 void FPlacementModeModule::RefreshRecentlyPlaced()
