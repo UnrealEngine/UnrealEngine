@@ -221,7 +221,8 @@ namespace UE::DebugDraw::Private
 	{
 		check(Segments >= 1);
 		// AutoRTFM::Open: the cache is process-global state, not transactional. Same pattern as ReserveLineSlots / ReserveTriangleSlots.
-		return AutoRTFM::Open([Segments]() -> TConstArrayView<FVector2f>
+		// Return a raw pointer from Open and wrap in the view in the caller: AutoRTFM only supports fundamental types and raw pointers across the open->closed boundary; TConstArrayView has no AutoRTFMReturnFromOpenMode specialization and trips a static_assert in shipping builds.
+		const TArray<FVector2f>* const Table = AutoRTFM::Open([Segments]() -> const TArray<FVector2f>*
 			{
 				// Fast path: lock-free atomic-pointer load.
 				// Acquire pairs with the release store on the build side; a non-null pointer means the array contents are fully visible.
@@ -229,7 +230,7 @@ namespace UE::DebugDraw::Private
 				{
 					if (const TArray<FVector2f>* Existing = GUnitCircleFastPath[Segments].load(std::memory_order_acquire))
 					{
-						return *Existing;
+						return Existing;
 					}
 				}
 
@@ -258,8 +259,9 @@ namespace UE::DebugDraw::Private
 						GUnitCircleFastPath[Segments].store(Slot.Get(), std::memory_order_release);
 					}
 				}
-				return *Slot;
+				return Slot.Get();
 			});
+		return *Table;
 	}
 
 	// Mutate (Depth, Color) at submission boundary to honor ForceOpaque / WorldDepthEnabled.
