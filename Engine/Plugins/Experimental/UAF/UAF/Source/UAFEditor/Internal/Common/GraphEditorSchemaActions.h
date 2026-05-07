@@ -30,6 +30,9 @@ struct FAnimNextSchemaAction : public FEdGraphSchemaAction
 	UE_API virtual const FSlateBrush* GetIconBrush() const;
 
 	UE_API virtual const FLinearColor& GetIconColor() const;
+
+	/** Secondary display label rendered in the action menu widget, e.g., a source plugin name. */
+	FString SecondaryLabel;
 };
 
 USTRUCT()

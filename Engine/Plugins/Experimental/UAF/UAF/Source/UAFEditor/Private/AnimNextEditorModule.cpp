@@ -756,6 +756,20 @@ void FAnimNextEditorModule::UnregisterNodeDblClickHandler(const FDelegateHandle&
 	OnNodeDblClickHandlerMulticast.Remove(InDelegateHandle);
 }
 
+static FString GetPluginLabelFromPackagePath(const FString& PackagePath)
+{
+	// Extracts the first path segment as a plugin/mount-point label.
+	// "/Game/..."       -> "Game"
+	// "/PluginName/..." -> "PluginName"
+
+	if (PackagePath.Len() < 2 || PackagePath[0] != TEXT('/'))
+	{
+		return FString();
+	}
+	const int32 NextSlash = PackagePath.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, 1);
+	return (NextSlash != INDEX_NONE) ? PackagePath.Mid(1, NextSlash - 1) : PackagePath.Mid(1);
+}
+
 void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, FGraphContextMenuBuilder& InContextMenuBuilder, const FActionMenuContextData& InActionMenuContextData)
 {
 	if (OnCollectGraphMenuActionsDelegateImpl.IsBound())
@@ -778,6 +792,22 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 		check(RigVMSchema);
 		const UUAFRigVMAssetEditorData* EditorData = InActionMenuContextData.EditorData;
 		check(EditorData);
+
+		TSet<FName> FilterAssetPackages;
+		if (InActionMenuContextData.bContextSensitive)
+		{
+			if (const UUAFRigVMAsset* CurrentAsset = EditorData->GetTypedOuter<UUAFRigVMAsset>())
+			{
+				FilterAssetPackages.Add(FName(CurrentAsset->GetPackage()->GetName()));
+				for (const UUAFRigVMAsset* Referenced : CurrentAsset->GetReferencedVariableAssets())
+				{
+					if (Referenced)
+					{
+						FilterAssetPackages.Add(FName(Referenced->GetPackage()->GetName()));
+					}
+				}
+			}
+		}
 
 		for (const FRigVMFunction& Function : FRigVMRegistry::Get().GetFunctions())
 		{
@@ -861,7 +891,12 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 				const FText MenuDesc = FText::FromString(FunctionLibraryNode->GetName());
 				const FText ToolTip = FunctionLibraryNode->GetToolTipText();
 
-				InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Function>(FunctionLibraryNode, NodeCategory, MenuDesc, ToolTip));
+				TSharedRef<FAnimNextSchemaAction_Function> LocalFuncAction = MakeShared<FAnimNextSchemaAction_Function>(FunctionLibraryNode, NodeCategory, MenuDesc, ToolTip);
+				if (!InActionMenuContextData.bContextSensitive)
+				{
+					LocalFuncAction->SecondaryLabel = GetPluginLabelFromPackagePath(EditorData->GetPackage()->GetName());
+				}
+				InContextMenuBuilder.AddAction(MoveTemp(LocalFuncAction));
 			}
 		}
 
@@ -877,11 +912,22 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 			{
 				if (FunctionHeader.LibraryPointer.IsValid())
 				{
+					const FName FuncPackageName = FunctionHeader.LibraryPointer.HostObject.GetAssetPath().GetPackageName();
+					if (!FilterAssetPackages.IsEmpty() && !FilterAssetPackages.Contains(FuncPackageName))
+					{
+						continue;
+					}
+
 					const FText NodeCategory = FText::FromString(FunctionHeader.Category);
 					const FText MenuDesc = FText::FromString(FunctionHeader.NodeTitle);
 					const FText ToolTip = FunctionHeader.GetTooltip();
 
-					InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Function>(FunctionHeader, NodeCategory, MenuDesc, ToolTip));
+					TSharedRef<FAnimNextSchemaAction_Function> ExportedFuncAction = MakeShared<FAnimNextSchemaAction_Function>(FunctionHeader, NodeCategory, MenuDesc, ToolTip);
+					if (!InActionMenuContextData.bContextSensitive)
+					{
+						ExportedFuncAction->SecondaryLabel = GetPluginLabelFromPackagePath(FuncPackageName.ToString());
+					}
+					InContextMenuBuilder.AddAction(MoveTemp(ExportedFuncAction));
 				}
 			}
 		}
@@ -893,8 +939,32 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 		
 		for (const UUAFRigVMAssetEditorData::FVariableInfo& VariableInfo : VariableInfoArray)
 		{
-			InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
-			InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get));
+			// UScriptStruct sources are native types, always included regardless of filter.
+			if (!FilterAssetPackages.IsEmpty() && !VariableInfo.SourceObject->IsA<UScriptStruct>())
+			{
+				const FName SourcePackage = FName(VariableInfo.SourceObject->GetPackage()->GetName());
+				if (!FilterAssetPackages.Contains(SourcePackage))
+				{
+					ProcessedVariables.AddUnique(VariableInfo);
+					continue;
+				}
+			}
+
+			TSharedRef<FAnimNextSchemaAction_Variable> SetAction = MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set);
+			TSharedRef<FAnimNextSchemaAction_Variable> GetAction = MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get);
+
+			if (!InActionMenuContextData.bContextSensitive && !VariableInfo.SourceObject->IsA<UScriptStruct>())
+			{
+				const FString VarPluginLabel = GetPluginLabelFromPackagePath(VariableInfo.SourceObject->GetPackage()->GetName());
+				SetAction->SecondaryLabel = VarPluginLabel;
+				GetAction->SecondaryLabel = VarPluginLabel;
+			}
+
+			if (!ProcessedVariables.Contains(VariableInfo))
+			{
+				InContextMenuBuilder.AddAction(MoveTemp(SetAction));
+				InContextMenuBuilder.AddAction(MoveTemp(GetAction));
+			}
 
 			ProcessedVariables.AddUnique(VariableInfo);
 		}
@@ -920,11 +990,32 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 							AssetEditorData->GetAllVariables(VariableInfoArray, UUAFRigVMAssetEditorData::EVariableRecursion::IncludeShared, UUAFRigVMAssetEditorData::EVariableAccessFilter::All);
 							for (const UUAFRigVMAssetEditorData::FVariableInfo& VariableInfo : VariableInfoArray)
 							{
-								if (!ProcessedVariables.Contains(VariableInfo))
+								if (ProcessedVariables.Contains(VariableInfo))
 								{
-									InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
-									InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get));
+									continue;
 								}
+
+								if (!FilterAssetPackages.IsEmpty() && !VariableInfo.SourceObject->IsA<UScriptStruct>())
+								{
+									const FName SourcePackage = FName(VariableInfo.SourceObject->GetPackage()->GetName());
+									if (!FilterAssetPackages.Contains(SourcePackage))
+									{
+										continue;
+									}
+								}
+
+								TSharedRef<FAnimNextSchemaAction_Variable> SetAction = MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set);
+								TSharedRef<FAnimNextSchemaAction_Variable> GetAction = MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get);
+
+								if (!InActionMenuContextData.bContextSensitive && !VariableInfo.SourceObject->IsA<UScriptStruct>())
+								{
+									const FString VarPluginLabel = GetPluginLabelFromPackagePath(VariableInfo.SourceObject->GetPackage()->GetName());
+									SetAction->SecondaryLabel = VarPluginLabel;
+									GetAction->SecondaryLabel = VarPluginLabel;
+								}
+
+								InContextMenuBuilder.AddAction(MoveTemp(SetAction));
+								InContextMenuBuilder.AddAction(MoveTemp(GetAction));
 							}
 						}
 					}

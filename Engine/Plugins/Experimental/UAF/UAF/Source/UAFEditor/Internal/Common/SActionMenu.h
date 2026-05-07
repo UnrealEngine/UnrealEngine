@@ -38,6 +38,7 @@ struct FActionMenuContextData
 	URigVMController* RigVMController = nullptr;
 	UUAFRigVMAssetEditorData* EditorData = nullptr;
 	bool bShowGlobalManifestNodes = true;
+	bool bContextSensitive = true;
 };
 
 class SActionMenu : public SBorder
@@ -84,6 +85,7 @@ private:
 
 	bool bAutoExpandActionMenu = false;
 	bool bActionExecuted = false;
+	bool bContextSensitive = true;
 
 	TArray<UEdGraphPin*> DraggedFromPins;
 	FDeprecateSlateVector2D NewNodePosition = FVector2f::ZeroVector;
