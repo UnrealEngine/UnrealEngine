@@ -2920,10 +2920,8 @@ namespace uba
 				for (auto& fileKv : dir.files)
 				{
 					StringKey fileNameKey = fileKv.first;
-
 					BinaryReader reader(dirTable.m_memory, fileKv.second.internal);
-
-					u64 lastWritten = reader.ReadU64();
+					reader.SkipString();
 					u32 attr = reader.ReadU32();
 					if (IsDirectory(attr))
 						continue;
@@ -2931,10 +2929,11 @@ namespace uba
 					reader.ReadFileIndex();
 
 					#if UBA_SUPPORT_SYMLINKS
-					if (IsSymlink(oldAttr));
+					if (IsSymlink(attr))
 						reader.SkipString();
 					#endif
 
+					u64 lastWritten = reader.ReadFileTime();
 					u64 size = reader.ReadFileSize();
 					FileEntryAdded(fileNameKey, lastWritten, size);
 				}

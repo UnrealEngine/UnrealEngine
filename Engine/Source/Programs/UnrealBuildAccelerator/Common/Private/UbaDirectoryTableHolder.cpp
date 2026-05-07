@@ -917,6 +917,8 @@ namespace uba
 		memoryBlock.resize(4096);
 		BinaryWriter memoryWriter(memoryBlock.data(), 0, memoryBlock.size());
 
+		enum : u32 { NewFileFlag = 0x40000000 };
+
 		if (dirKey != m_directoryForcedEmpty)
 		{
 			StringBuffer<4> realPath;
@@ -946,7 +948,7 @@ namespace uba
 					UBA_ASSERT(e.attributes);
 					UBA_ASSERT(e.nameLen < 512);
 
-					res.first->second = {u32(memoryWriter.GetPosition())}; // Temporary offset that will be used further down to calculate the real offset
+					res.first->second = {u32(memoryWriter.GetPosition()) | NewFileFlag }; // Temporary offset that will be used further down to calculate the real offset
 
 					memoryWriter.WriteString(e.name, e.nameLen);
 
@@ -1000,6 +1002,7 @@ namespace uba
 
 			if (!res)
 			{
+				UBA_ASSERT(!itemCount);
 				#if UBA_DEBUG_TRACK_DIR
 				m_debugLogger->Info(TC("    FAILED (not existing?)"));
 				#endif
@@ -1010,7 +1013,6 @@ namespace uba
 			#if UBA_SUPPORT_SYMLINKS
 			if constexpr (IsDebug)
 			{
-				m_logger.Error("CHECKING PATH %.*s", dirPath.count, dirPath.data);
 				char real[512];
 				StringBuffer<> terminated(dirPath);
 				char* r = realpath(terminated.data, real);
@@ -1067,8 +1069,12 @@ namespace uba
 
 		// Update offsets to be relative to full memory
 		for (auto& kv : dir.files)
-			kv.second.internal += filesOffset;
-
+		{
+			u32& offset = kv.second.internal;
+			UBA_ASSERT(offset != ~0u);
+			if (offset & NewFileFlag)
+				kv.second.internal = (offset & ~NewFileFlag) + filesOffset;
+		}
 
 		outTableOffset = tableOffset;
 		dir.latestOffset = tableOffset;
