@@ -63,22 +63,6 @@ protected:
 	friend class UAgentSkillToolset;
 };
 
-
-/// Provides best practices for writing skills.
-UCLASS(Blueprintable, MinimalAPI)
-class UAgentSkillBestPractices : public UAgentSkill
-{
-	GENERATED_BODY()
-
-public:
-	UAgentSkillBestPractices();
-
-protected:
-	/// Appends Unreal Engine skill authoring best practices to the base instructions.
-	UE_API virtual FString GeneratePrompt_Implementation(const FString& InitialInstructions) const override;
-};
-
-
 /// Provides tools for listing, reading, and creating/updating skills.
 UCLASS(BlueprintType, Hidden)
 class UAgentSkillToolset : public UToolsetDefinition

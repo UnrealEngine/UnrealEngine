@@ -32,24 +32,6 @@ FAgentSkillDetails UAgentSkill::GetDetails() const
 	return SkillDetails;
 }
 
-UAgentSkillBestPractices::UAgentSkillBestPractices()
-{
-	Description = TEXT(
-		"Provides best practices for creating, updating, and reviewing skills in Unreal. "
-		"They should be applied whenever creating, updating, or reviewing skills in Unreal.");
-}
-
-FString UAgentSkillBestPractices::GeneratePrompt_Implementation(const FString& InitialInstructions) const
-{
-	return InitialInstructions + TEXT(
-		"- Skills should focus on providing essential info the LLM doesn't know and can't learn by using tools.\n"
-		"- Skills can include conceptual explanations or step by step instructions or a mix of both.\n"
-		"- Skills should be written like a brief to a colleague, not like a program written in natural language.\n"
-		"- Skills should generally avoid embedding details like property and tool names as they can change over time.\n"
-		"- Skills should be infrastructure-agnostic and avoid referencing orchestration, roles, model names, etc.\n"
-		"- Shorter skills are more context efficient, so remove information that isn't essential or evergreen.\n");
-}
-
 TMap<FString, FString> UAgentSkillToolset::ListSkills()
 {
 	TMap<FString, FString> Summaries;
