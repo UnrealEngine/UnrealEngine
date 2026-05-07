@@ -540,7 +540,21 @@ export class PerforceContext {
 			loginArgs.push('-s')
 		}
 
-		const output = await PerforceContext.execAndParse(logger, null, loginArgs, opts);
+		// Sanitize errors: opts.stdin holds the password and _execP4 includes stdin in the
+		// thrown Error's message on failure. Strip it to the cleaned stderr before letting
+		// the error propagate to the caller (the main retry loop in robo.ts logs `err` via
+		// printException). Mirrors the credential-refresh handling further down.
+		let output
+		try {
+			output = await PerforceContext.execAndParse(logger, null, loginArgs, opts);
+		}
+		catch (reason) {
+			if (!isExecP4Error(reason)) {
+				throw reason
+			}
+			const [_, stderrOutput] = reason
+			throw new Error(`Failed to login to ${serverID} (${serverAddress || 'server'}): ${stderrOutput}`)
+		}
 		let resp = output[0];
 	
 		if (resp && resp.User) {
