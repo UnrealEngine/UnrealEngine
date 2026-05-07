@@ -1752,11 +1752,11 @@ FText UEdGraphSchema_CustomizableObject::GetPinFriendlyName(const FName& PinCate
 {
 	if (PinCategory == PC_SkeletalMesh_Passthrough)
 	{
-		return LOCTEXT("Skeletal_Mesh_Pin_Category", "Skeletal Mesh");
+		return LOCTEXT("Skeletal_Mesh_Pin_FriendlyName", "Skeletal Mesh");
 	}
 	else if (PinCategory == PC_SkeletalMesh_PassthroughParameter)
 	{
-		return LOCTEXT("Passthrough_Skeletal_Mesh_Pin_Category", "Skeletal Mesh");
+		return LOCTEXT("Passthrough_Skeletal_Mesh_Pin_FriendlyName", "Skeletal Mesh");
 	}
 	else
 	{
