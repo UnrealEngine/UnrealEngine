@@ -26,7 +26,6 @@ public:
 	// UCustomizableObjectNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual bool IsSingleOutputNode() const override;
-	virtual bool IsExperimental() const override;
 
 	UPROPERTY(EditAnywhere, Category = RemoveOptions)
 	EFaceCullStrategy FaceCullStrategy = EFaceCullStrategy::AllVerticesCulled;

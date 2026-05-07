@@ -84,7 +84,7 @@ FText UCustomizableObjectNodeAnimationPose::GetNodeTitle(ENodeTitleType::Type Ti
 	}
 	else
 	{
-		return LOCTEXT("PoseMesh", "Pose Mesh");
+		return LOCTEXT("PoseMesh", "Mesh Pose");
 	}
 }
 

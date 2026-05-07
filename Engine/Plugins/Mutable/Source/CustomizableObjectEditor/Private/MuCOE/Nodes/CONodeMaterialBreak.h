@@ -57,7 +57,6 @@ public:
 	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
 	virtual TArray<FName> GetAllowedPinViewerCreationTypes() const override;
 	virtual TArray<FName> GetPinAllowedTypes(const UEdGraphPin& Pin) const override;
-	virtual bool IsExperimental() const override;
 
 	// UCustomizableObjectNode Interface : Editable area of the pin name management
 	virtual bool CanRenamePin(const UEdGraphPin& Pin) const override;

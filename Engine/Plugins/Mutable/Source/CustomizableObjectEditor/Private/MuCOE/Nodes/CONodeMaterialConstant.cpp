@@ -40,7 +40,7 @@ void UCONodeMaterialConstant::BackwardsCompatibleFixup(int32 CustomizableObjectC
 
 FText UCONodeMaterialConstant::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Material_Constant", "Material Constant");
+	return LOCTEXT("Material_Constant", "Material");
 }
 
 

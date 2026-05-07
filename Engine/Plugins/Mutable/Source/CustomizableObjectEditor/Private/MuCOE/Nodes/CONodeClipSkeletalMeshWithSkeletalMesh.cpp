@@ -10,7 +10,7 @@
 
 FText UCONodeClipSkeletalMeshWithSkeletalMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("ClipSkeletalMeshWithSkeletalMesh_NodeTitle", "Clip Skeletal Mesh With Skeletal Mesh");
+	return LOCTEXT("ClipSkeletalMeshWithSkeletalMesh_NodeTitle", "Skeletal Mesh Clip With Skeletal Mesh");
 }
 
 

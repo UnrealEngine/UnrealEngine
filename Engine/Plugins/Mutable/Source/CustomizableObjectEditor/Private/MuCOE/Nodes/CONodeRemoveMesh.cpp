@@ -22,7 +22,7 @@ void UCONodeRemoveMesh::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* Re
 
 FText UCONodeRemoveMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Remove_Mesh", "Remove Mesh");
+	return LOCTEXT("Remove_Mesh", "Mesh Remove");
 }
 
 
@@ -42,12 +42,6 @@ FLinearColor UCONodeRemoveMesh::GetNodeTitleColor() const
 
 
 bool UCONodeRemoveMesh::IsSingleOutputNode() const
-{
-	return true;
-}
-
-
-bool UCONodeRemoveMesh::IsExperimental() const
 {
 	return true;
 }

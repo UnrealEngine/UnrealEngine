@@ -11,7 +11,7 @@
 
 FText UCONodeSkeletalMeshBreak::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("UCONodeSkeletalMeshBreak_NodeTitle","Break Skeletal Mesh");
+	return LOCTEXT("UCONodeSkeletalMeshBreak_NodeTitle","Skeletal Mesh Break");
 }
 
 
@@ -49,12 +49,6 @@ void UCONodeSkeletalMeshBreak::AllocateDefaultPins(UCustomizableObjectNodeRemapP
 			CreateMaterialOutputPin(PinData);
 		}
 	}
-}
-
-
-bool UCONodeSkeletalMeshBreak::IsExperimental() const
-{
-	return true;
 }
 
 

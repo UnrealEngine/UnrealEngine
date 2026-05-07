@@ -70,7 +70,7 @@ UEdGraphPin* UCustomizableObjectNodeTextureToChannels::InputPin() const
 
 FText UCustomizableObjectNodeTextureToChannels::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Texture_To_Channels", "Break Texture");
+	return LOCTEXT("Texture_To_Channels", "Texture Break");
 }
 
 

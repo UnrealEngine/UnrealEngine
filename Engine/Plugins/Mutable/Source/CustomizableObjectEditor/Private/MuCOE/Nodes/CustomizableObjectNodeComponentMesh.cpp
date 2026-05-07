@@ -202,7 +202,7 @@ void UCustomizableObjectNodeComponentMesh::AllocateDefaultPins(UCustomizableObje
 
 FText UCustomizableObjectNodeComponentMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Component_Mesh", "Skeletal Mesh Component");
+	return LOCTEXT("Component_Mesh", "Component Skeletal Mesh");
 }
 
 

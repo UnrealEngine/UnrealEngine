@@ -55,7 +55,6 @@ public:
 	// UCustomizableObjectNode interface
 	UE_API void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	UE_API FString GetRefreshMessage() const override;
-	UE_API virtual bool IsExperimental() const override;
 
 	inline UEdGraphPin* BaseMeshPin() const
 	{

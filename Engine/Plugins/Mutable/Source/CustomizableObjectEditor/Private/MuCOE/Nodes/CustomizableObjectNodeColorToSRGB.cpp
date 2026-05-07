@@ -20,7 +20,7 @@ void UCustomizableObjectNodeColorToSRGB::AllocateDefaultPins(UCustomizableObject
 
 FText UCustomizableObjectNodeColorToSRGB::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("LinearColor_To_sRGB", "Linear To sRGB");
+	return LOCTEXT("LinearColor_To_sRGB", "Color Linear To sRGB");
 }
 
 

@@ -70,7 +70,6 @@ public:
 	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	UE_API virtual UCustomizableObjectNodeMacroInstanceRemapPins* CreateRemapPinsDefault() const override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	UE_API virtual bool IsExperimental() const override;
 
 	// Node MacroInstance Interface
 	/** Given a Macro pin, this function returns its I/O tunnel pin. */

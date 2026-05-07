@@ -25,10 +25,10 @@ void UCONodeMutableSkeletalMeshMerge::AllocateDefaultPins(UCustomizableObjectNod
 {
 	// Inputs
 	
-	const FText BaseSkeletalMeshPinName = LOCTEXT("CONodeSkeletalMeshMerge_BaseSkeletalMeshName", "Base Skeletal Mesh");
+	const FText BaseSkeletalMeshPinName = LOCTEXT("CONodeSkeletalMeshMerge_BaseSkeletalMeshName", "Base");
 	BaseSkeletalMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh,  *BaseSkeletalMeshPinName.ToString(), BaseSkeletalMeshPinName);
 	
-	const FText ToAddSkeletalMeshPinName = LOCTEXT("CONodeSkeletalMeshMerge_ToAddSkeletalMeshName", "To Add Skeletal Mesh");
+	const FText ToAddSkeletalMeshPinName = LOCTEXT("CONodeSkeletalMeshMerge_ToAddSkeletalMeshName", "Added");
 	ToAddSkeletalMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh, *ToAddSkeletalMeshPinName.ToString(), ToAddSkeletalMeshPinName);
 
 	// Output

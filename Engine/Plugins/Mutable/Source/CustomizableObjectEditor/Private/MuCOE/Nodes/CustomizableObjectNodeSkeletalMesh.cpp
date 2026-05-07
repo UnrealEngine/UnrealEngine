@@ -182,7 +182,7 @@ FText UCustomizableObjectNodeSkeletalMesh::GetNodeTitle(ENodeTitleType::Type Tit
 
 FLinearColor UCustomizableObjectNodeSkeletalMesh::GetNodeTitleColor() const
 {
-	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Mesh);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
 }
 
 

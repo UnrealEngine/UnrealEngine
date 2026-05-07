@@ -36,10 +36,4 @@ FLinearColor UCONodeTransformWithBone::GetNodeTitleColor() const
 }
 
 
-bool UCONodeTransformWithBone::IsExperimental() const
-{
-	return true;
-}
-
-
 #undef LOCTEXT_NAMESPACE

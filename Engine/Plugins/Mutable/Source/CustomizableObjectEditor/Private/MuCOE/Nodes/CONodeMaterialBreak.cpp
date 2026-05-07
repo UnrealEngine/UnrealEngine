@@ -71,7 +71,7 @@ void UCONodeMaterialBreakParameterPinData::PostEditChangeProperty(FPropertyChang
 
 FText UCONodeMaterialBreak::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Material_Break", "Break Material");
+	return LOCTEXT("Material_Break", "Material Break");
 }
 
 
@@ -233,12 +233,6 @@ FName UCONodeMaterialBreak::GetPinParameterName(const UEdGraphPin& Pin) const
 int32 UCONodeMaterialBreak::GetPinParameterLayerIndex(const UEdGraphPin& Pin) const
 {
 	return GetPinData<UCONodeMaterialBreakParameterPinData>(Pin).LayerIndex;
-}
-
-
-bool UCONodeMaterialBreak::IsExperimental() const
-{
-	return true;
 }
 
 

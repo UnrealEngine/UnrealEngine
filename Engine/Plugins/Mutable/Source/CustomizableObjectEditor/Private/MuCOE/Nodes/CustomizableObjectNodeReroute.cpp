@@ -47,11 +47,11 @@ FText UCustomizableObjectNodeReroute::GetNodeTitle(ENodeTitleType::Type TitleTyp
 	}
 	else if (TitleType == ENodeTitleType::MenuTitle)
 	{
-		return LOCTEXT("KnotListTitle", "Add Reroute Node...");
+		return LOCTEXT("KnotListTitle", "Add Reroute...");
 	}
 	else
 	{
-		return LOCTEXT("KnotTitle", "Reroute Node");
+		return LOCTEXT("KnotTitle", "Reroute");
 	}
 }
 

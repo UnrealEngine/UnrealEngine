@@ -34,9 +34,6 @@ public:
 	/** Returns the mesh pin of the node. */
 	UE_API UEdGraphPin* GetMeshPin() const;
 
-	/** Returns the stack pin of the node. */
-	UE_API UEdGraphPin* GetStackPin() const;
-
 	/** Returns the morph pin at Index. */
 	UE_API UEdGraphPin* GetMorphPin(int32 Index) const;
 	

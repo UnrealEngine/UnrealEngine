@@ -212,7 +212,7 @@ void SGraphNodeTransformConstant::OnScaleChanged(double Value, ETextCommit::Type
 
 FText UCustomizableObjectNodeTransformConstant::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Transform_Constant", "Transform Constant");
+	return LOCTEXT("Transform_Constant", "Transform");
 }
 
 
