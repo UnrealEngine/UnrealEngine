@@ -659,7 +659,6 @@ void SerializeCacheSave(FAssetRegistryWriter& Ar, const TArray<TPair<FName, FDis
 FCachePayload SerializeCacheLoad(FAssetRegistryReader& Ar);
 TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> CacheFilenames, bool bCacheWriteEnabled);
 void DeleteCacheFilesWithinLock();
-FAssetRegistryWriterOptions GetGathererCacheWriterOptions();
 
 /** InOutResult = Value, but without shrinking the string to fit. */
 void AssignStringWithoutShrinking(FString& InOutResult, FStringView Value)
@@ -5674,7 +5673,7 @@ int64 FAssetDataGatherer::SaveCacheFileInternal(const FString& CacheFilename, co
 			{
 				// We might be able to reduce load time by using AssetRegistry::SerializationOptions
 				// to save certain common tags as FName.
-				FAssetRegistryWriter Ar(UE::AssetDataGather::Private::GetGathererCacheWriterOptions(), FileArHash);
+				FAssetRegistryWriter Ar(FAssetRegistryWriterOptions(), FileArHash);
 				UE::AssetDataGather::Private::SerializeCacheSave(Ar, AssetsToSave);
 			}
 	#else		
@@ -5700,19 +5699,6 @@ int64 FAssetDataGatherer::SaveCacheFileInternal(const FString& CacheFilename, co
 
 namespace UE::AssetDataGather::Private
 {
-
-FAssetRegistryWriterOptions GetGathererCacheWriterOptions()
-{
-	FAssetRegistryWriterOptions Options;
-	int32 WriterChunkSizeKB = 0;
-	if (GConfig &&
-		GConfig->GetInt(TEXT("AssetRegistry"), TEXT("WriterChunkSizeKB"), WriterChunkSizeKB, GEngineIni) &&
-		WriterChunkSizeKB > 0)
-	{
-		Options.SetChunkSizeBytes(static_cast<int64>(WriterChunkSizeKB) * 1024);
-	}
-	return Options;
-}
 
 void SerializeCacheSave(FAssetRegistryWriter& Ar, const TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave)
 {
@@ -6932,7 +6918,7 @@ bool FCacheRefFileLifecycleTest::RunTest(const FString& Parameters)
 			uint64 Version = FGatherSettings::CurrentVersion;
 			HashAr << Version;
 			{
-				FAssetRegistryWriter Writer(UE::AssetDataGather::Private::GetGathererCacheWriterOptions(), HashAr);
+				FAssetRegistryWriter Writer(FAssetRegistryWriterOptions(), HashAr);
 				UE::AssetDataGather::Private::SerializeCacheSave(Writer, Assets);
 			}
 			FBlake3Hash Hash = HashAr.GetHash();

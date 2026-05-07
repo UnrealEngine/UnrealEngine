@@ -5,7 +5,7 @@
 #include "AssetRegistry/AssetDataTagMapSerializationDetails.h"
 #include "AssetRegistry/AssetRegistrySerializationDetails.h"
 #include "AssetRegistry/AssetRegistryStateSerialization.h"
-#include "ChunkedCompressedMemoryArchive.h"
+#include "Serialization/LargeMemoryWriter.h"
 #include "UObject/NameBatchSerialization.h"
 
 struct FAssetData;
@@ -48,18 +48,18 @@ private:
 
 #if ALLOW_NAME_BATCH_SAVING
 
+class FAssetRegistryWriterBase
+{
+protected:
+	FLargeMemoryWriter MemWriter;
+};
+
 struct FAssetRegistryWriterOptions
 {
 	FAssetRegistryWriterOptions() = default;
 	explicit FAssetRegistryWriterOptions(const FAssetRegistrySerializationOptions& Options);
 
 	FixedTagPrivate::FOptions Tags;
-
-	/** Logical chunk size used for the writer's compressed scratch buffer. */
-	int64 ChunkSizeBytes = 256 * 1024;
-
-	/** Override the chunked scratch buffer's logical chunk size for this writer. */
-	void SetChunkSizeBytes(int64 InBytes) { ChunkSizeBytes = InBytes; }
 };
 
 /**
@@ -75,7 +75,7 @@ struct FAssetRegistryWriterOptions
  *
  * Data is written to inner archive in destructor to achieve seek-free loading.
  */
-class FAssetRegistryWriter : public FArchiveProxy
+class FAssetRegistryWriter : public FAssetRegistryWriterBase, public FArchiveProxy
 {
 public:
 	FAssetRegistryWriter(const FAssetRegistryWriterOptions& Options, FArchive& Out);
@@ -86,12 +86,6 @@ public:
 	void SerializeTagsAndBundles(const FAssetData& In);
 
 private:
-	/**
-	 * In-memory archive holding the bytes of the AssetRegistryState; these bytes are written
-	 * out to the final on-disk archive after the FStore and NameMap used for deduplication
-	 * of the AssetRegistryState's data.
-	 */
-	FChunkedCompressedMemoryArchive StateBodyArchive;
 	TMap<FDisplayNameEntryId, uint32> Names;
 	FixedTagPrivate::FStoreBuilder Tags;
 	FArchive& TargetAr;
