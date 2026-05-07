@@ -162,11 +162,17 @@ void UWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 
 	const FVector UpDirection = MoverComp->GetUpDirection();
 	FMovingComponentSet MovingComponents(MoverComp);
+
+	FFloorCheckSettings FloorCheckSettings;
+	FloorCheckSettings.FloorSweepDistance = CommonLegacySettings->FloorSweepDistance;
+	FloorCheckSettings.MaxWalkSlopeCosine = CommonLegacySettings->MaxWalkSlopeCosine;
+	FloorCheckSettings.bUseFlatBaseForFloorChecks = CommonLegacySettings->bUseFlatBaseForFloorChecks;
+	FloorCheckSettings.PerchRadiusThreshold = CommonLegacySettings->PerchRadiusThreshold;
 	
 	// If we don't have cached floor information, we need to search for it again
 	if (!SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, CurrentFloor))
 	{
-		UFloorQueryUtils::FindFloor(MovingComponents, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks, UpdatedComponent->GetComponentLocation(), CurrentFloor);
+		UFloorQueryUtils::FindFloor(MovingComponents, FloorCheckSettings, UpdatedComponent->GetComponentLocation(), CurrentFloor);
 	}
 
 	OutputSyncState.MoveDirectionIntent = (ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector);
@@ -235,7 +241,7 @@ void UWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 					const FVector DownwardDir = -MoverComp->GetUpDirection();
 
 					
-					float StepUpMovePercentage = UGroundMovementUtils::TryMoveToStepUp(Params.MovingComps, DownwardDir, CommonLegacySettings->MaxStepHeight, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks, CommonLegacySettings->FloorSweepDistance, OrigMoveDelta * (1.f - PercentTimeAppliedSoFar), MoveHitResult, CurrentFloor, false, &StepUpFloorResult, MoveRecord);
+					float StepUpMovePercentage = UGroundMovementUtils::TryMoveToStepUp(Params.MovingComps, DownwardDir, CommonLegacySettings->MaxStepHeight, FloorCheckSettings, OrigMoveDelta * (1.f - PercentTimeAppliedSoFar), MoveHitResult, CurrentFloor, false, &StepUpFloorResult, MoveRecord);
 					PercentTimeAppliedSoFar = FMath::Clamp(PercentTimeAppliedSoFar + (StepUpMovePercentage * (1.f - PercentTimeAppliedSoFar)), 0.f, 1.f);
 					if (StepUpMovePercentage <= 0)
 					{
@@ -258,7 +264,7 @@ void UWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 		}
 
 		// Search for the floor we've ended up on
-		UFloorQueryUtils::FindFloor(MovingComponents, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks, UpdatedComponent->GetComponentLocation(), CurrentFloor);
+		UFloorQueryUtils::FindFloor(MovingComponents, FloorCheckSettings, UpdatedComponent->GetComponentLocation(), CurrentFloor);
 
 		if (CurrentFloor.IsWalkableFloor())
 		{
@@ -282,7 +288,7 @@ void UWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 		if ((FloorCheckPolicy == EStaticFloorCheckPolicy::Always) || 
 		    (FloorCheckPolicy == EStaticFloorCheckPolicy::OnDynamicBaseOnly && StartingSyncState->GetMovementBase()))
 		{
-			UFloorQueryUtils::FindFloor(MovingComponents, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks, UpdatedComponent->GetComponentLocation(), CurrentFloor);
+			UFloorQueryUtils::FindFloor(MovingComponents, FloorCheckSettings, UpdatedComponent->GetComponentLocation(), CurrentFloor);
 		
 			FHitResult Hit(CurrentFloor.HitResult);
 			if (Hit.bStartPenetrating)

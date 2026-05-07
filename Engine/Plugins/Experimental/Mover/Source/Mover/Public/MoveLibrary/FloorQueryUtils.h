@@ -17,6 +17,30 @@ namespace UE::FloorQueryUtility
 	extern const float SWEEP_EDGE_REJECT_DISTANCE;
 }
 
+/** Settings that control how floor checks are performed */
+USTRUCT(BlueprintType)
+struct FFloorCheckSettings
+{
+	GENERATED_BODY()
+
+	/** Max distance to scan for floor surfaces under a Mover actor */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Floor", meta = (ForceUnits = "cm"))
+	float FloorSweepDistance = 40.0f;
+
+	/** Walkable slope angle, represented as cosine(max slope angle) for performance reasons */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Floor")
+	float MaxWalkSlopeCosine = 0.71f;
+
+	/** If true, use a flat base shape for floor checks instead of a rounded capsule bottom */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Floor")
+	bool bUseFlatBaseForFloorChecks = true;
+
+	/** Distance from the capsule edge within which floor surface contact is rejected for perching purposes */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Floor", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm"))
+	float PerchRadiusThreshold = 0.f;
+};
+
+
 /** Data about the floor for walking movement, used by Mover simulations */
 USTRUCT(BlueprintType)
 struct FFloorCheckResult
@@ -111,11 +135,17 @@ class UFloorQueryUtils : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 
 public:
-	static UE_API void FindFloor(const FMovingComponentSet& MovingComps, float FloorSweepDistance, float MaxWalkSlopeCosine, bool bUseFlatBaseForFloorChecks, const FVector& Location, FFloorCheckResult& OutFloorResult);
+	static UE_API void FindFloor(const FMovingComponentSet& MovingComps, const FFloorCheckSettings& FloorCheckSettings, const FVector& Location, FFloorCheckResult& OutFloorResult);
 
-	static UE_API void ComputeFloorDist(const FMovingComponentSet& MovingComps, float LineTraceDistance, float FloorSweepDistance, float MaxWalkSlopeCosine, const FVector& Location, bool bUseFlatBaseForFloorChecks, FFloorCheckResult& OutFloorResult);
+	UE_DEPRECATED(5.8, "Use the overload taking FFloorCheckSettings instead.")
+	static UE_API void FindFloor(const FMovingComponentSet& MovingComps, float FloorSweepDistance, float MaxWalkSlopeCosine, bool bUseFlatBaseForFloorChecks, const FVector& Location, FFloorCheckResult& OutFloorResult, float PerchRadiusThreshold = 0.f);
 
-	static UE_API bool FloorSweepTest(const FMovingComponentSet& MovingComps, FHitResult& OutHit, const FVector& Start, const FVector& End, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const struct FCollisionQueryParams& Params, const struct FCollisionResponseParams& ResponseParam, bool bUseFlatBaseForFloorChecks);
+	static UE_API void ComputeFloorDist(const FMovingComponentSet& MovingComps, const FFloorCheckSettings& FloorCheckSettings, float LineTraceDistance, const FVector& Location, FFloorCheckResult& OutFloorResult);
+
+	UE_DEPRECATED(5.8, "Use the overload taking FFloorCheckSettings instead.")
+	static UE_API void ComputeFloorDist(const FMovingComponentSet& MovingComps, float LineTraceDistance, float FloorSweepDistance, float MaxWalkSlopeCosine, const FVector& Location, bool bUseFlatBaseForFloorChecks, FFloorCheckResult& OutFloorResult, float PerchRadiusThreshold = 0.f);
+
+	static UE_API bool FloorSweepTest(const FMovingComponentSet& MovingComps, FHitResult& OutHit, const FVector& Start, const FVector& End, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const struct FCollisionQueryParams& Params, const struct FCollisionResponseParams& ResponseParam, bool bUseFlatBaseForFloorChecks, float PerchRadiusThreshold = 0.f);
 
 	UFUNCTION(BlueprintCallable, Category=Mover)
 	static UE_API bool IsHitSurfaceWalkable(const FHitResult& Hit, const FVector& UpDirection, float MaxWalkSlopeCosine);
