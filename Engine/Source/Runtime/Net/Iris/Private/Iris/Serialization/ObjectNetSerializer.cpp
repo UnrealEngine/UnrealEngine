@@ -156,6 +156,11 @@ protected:
 	static UObject* GetRawPtrValue(const FScriptInterface& Value) { return Value.GetObject(); }
 	static const TObjectPtr<UObject>& GetObjectPtrValue(FScriptInterface& Value) { return Value.GetObjectRef(); }
 
+	// UClass pointer getters/setters (for FClassNetSerializer)
+	static UObject* GetRawPtrValue(UClass* Value) { return Value; }
+	static void SetRawPtrValue(UClass*& Dst, UObject* Value) { Dst = Cast<UClass>(Value); }
+	static UClass* GetValidatedRawPtrValue(UClass* Value, const UClass* PropertyClass);
+
 	static UObject* ResolveObjectReference(FNetSerializationContext&, const FNetObjectReference&);
 
 	inline static const FNetSerializer* RemoteObjectReferenceNetSerializer = &UE_NET_GET_SERIALIZER(FRemoteObjectReferenceNetSerializer);
@@ -211,6 +216,19 @@ struct FScriptInterfaceNetSerializer : public Private::FObjectNetSerializerBase<
 
 UE_NET_IMPLEMENT_SERIALIZER_INTERNAL(FScriptInterfaceNetSerializer);
 
+struct FClassNetSerializer : public Private::FObjectNetSerializerBase<UClass*>
+{
+	static const uint32 Version = 0;
+	typedef FClassNetSerializerConfig ConfigType;
+
+	inline static const ConfigType DefaultConfig;
+
+	static void Dequantize(FNetSerializationContext&, const FNetDequantizeArgs&);
+	static bool Validate(FNetSerializationContext&, const FNetValidateArgs&);
+};
+
+UE_NET_IMPLEMENT_SERIALIZER_INTERNAL(FClassNetSerializer);
+
 // Use a simple traits class to distinguish between raw UObject pointers and TObjectPtrs in the serializer implementation.
 // Raw pointers are never serialized as remote references. Using traits reduces boilerplate code that would be needed
 // in two separate, but very similar, net serializer implementations.
@@ -228,6 +246,12 @@ struct TObjectNetSerializerTraits
 
 template<>
 struct TObjectNetSerializerTraits<UObject*>
+{
+	static constexpr bool bCanSerializeRemoteReference = false;
+};
+
+template<>
+struct TObjectNetSerializerTraits<UClass*>
 {
 	static constexpr bool bCanSerializeRemoteReference = false;
 };
@@ -449,6 +473,18 @@ UObject* FObjectNetSerializerBase<T>::GetValidatedRawPtrValue(UObject* Value, co
 	}
 }
 
+template <typename T>
+UClass* FObjectNetSerializerBase<T>::GetValidatedRawPtrValue(UClass* Value, const UClass* PropertyClass)
+{
+	if (PropertyClass && Value && !Value->IsChildOf(PropertyClass))
+	{
+		UE_LOG(LogIris, Warning, TEXT("FClassNetSerializer: Forged class reference. Got %s, expecting child of %s"), *Value->GetFullName(), *PropertyClass->GetFullName());
+		return nullptr;
+	}
+	
+	return Value;
+}
+
 template<typename T>
 UObject* FObjectNetSerializerBase<T>::ResolveObjectReference(FNetSerializationContext& Context, const FNetObjectReference& NetObjectReference)
 {
@@ -544,6 +580,44 @@ bool FScriptInterfaceNetSerializer::Validate(FNetSerializationContext& Context, 
 		{
 			return false;
 		}
+	}
+
+	return true;
+}
+
+// FClassNetSerializer implementation
+void FClassNetSerializer::Dequantize(FNetSerializationContext& Context, const FNetDequantizeArgs& Args)
+{
+	const ConfigType& Config = *static_cast<const ConfigType*>(Args.NetSerializerConfig);
+	const QuantizedType& Source = *reinterpret_cast<const QuantizedType*>(Args.Source);
+	UClass*& Target = *reinterpret_cast<UClass**>(Args.Target);
+	
+	if (!Source.IsNetReference())
+	{
+		UE_LOG(LogIris, Error, TEXT("FClassNetSerializer::Dequantize: Unexpected remote reference"));
+		Context.SetError(GNetError_InvalidNetHandle);
+		Target = nullptr;
+		return;
+	}
+
+	UObject* ResolvedObject = ResolveObjectReference(Context, Source.NetReference);
+	UClass* ResolvedClass = Cast<UClass>(ResolvedObject);
+	Target = GetValidatedRawPtrValue(ResolvedClass, Config.PropertyClass);
+}
+
+bool FClassNetSerializer::Validate(FNetSerializationContext& Context, const FNetValidateArgs& Args)
+{
+	const ConfigType& Config = *static_cast<const ConfigType*>(Args.NetSerializerConfig);
+	UClass* const& Source = *reinterpret_cast<UClass* const*>(Args.Source);
+	if (Source == nullptr)
+	{
+		return true;
+	}
+
+	if (!GetValidatedRawPtrValue(Source, Config.PropertyClass))
+	{
+		UE_LOG(LogIris, Warning, TEXT("FClassNetSerializer::Validate: Class %s is not a child of expected %s"), *Source->GetFullName(), *Config.PropertyClass->GetFullName());
+		return false;
 	}
 
 	return true;

@@ -129,6 +129,35 @@ struct FWeakObjectPtrPropertyNetSerializerInfo : public FPropertyNetSerializerIn
 };
 UE_NET_IMPLEMENT_NETSERIALIZER_INFO(FWeakObjectPtrPropertyNetSerializerInfo);
 
+// Info struct for UClass* and TSubclassOf<> properties (FClassProperty)
+struct FClassPropertyNetSerializerInfo : public FPropertyNetSerializerInfo
+{
+	virtual const FFieldClass* GetPropertyTypeClass() const override
+	{
+		return FClassProperty::StaticClass();
+	}
+
+	virtual bool IsSupported(const FProperty* Property) const override
+	{
+		return true;
+	}
+
+	virtual const FNetSerializer* GetNetSerializer(const FProperty* Property) const override
+	{
+		return &UE_NET_GET_SERIALIZER(FClassNetSerializer);
+	}
+
+	virtual bool CanUseDefaultConfig(const FProperty*) const override { return false; }
+
+	virtual FNetSerializerConfig* BuildNetSerializerConfig(void* NetSerializerConfigBuffer, const FProperty* Property) const override
+	{
+		FClassNetSerializerConfig* Config = new (NetSerializerConfigBuffer) FClassNetSerializerConfig();
+		const FClassProperty* ClassProperty = static_cast<const FClassProperty*>(Property);
+		Config->PropertyClass = ClassProperty->MetaClass;
+		return Config;
+	}
+};
+UE_NET_IMPLEMENT_NETSERIALIZER_INFO(FClassPropertyNetSerializerInfo);
 
 UE_NET_IMPLEMENT_SIMPLE_NETSERIALIZER_INFO(FSoftObjectProperty, FSoftObjectNetSerializer);
 UE_NET_IMPLEMENT_SIMPLE_NETSERIALIZER_INFO(FSoftClassProperty, FSoftObjectNetSerializer);
@@ -288,6 +317,7 @@ void RegisterDefaultPropertyNetSerializerInfos()
 	UE_NET_REGISTER_NETSERIALIZER_INFO(FObjectPropertyNetSerializerInfo);
 	UE_NET_REGISTER_NETSERIALIZER_INFO(FObjectPtrPropertyNetSerializerInfo);
 	UE_NET_REGISTER_NETSERIALIZER_INFO(FWeakObjectPtrPropertyNetSerializerInfo);
+	UE_NET_REGISTER_NETSERIALIZER_INFO(FClassPropertyNetSerializerInfo);
 	UE_NET_REGISTER_NETSERIALIZER_INFO(FScriptInterfacePropertyNetSerializerInfo);
 	UE_NET_REGISTER_NETSERIALIZER_INFO(FSoftObjectProperty);
 	UE_NET_REGISTER_NETSERIALIZER_INFO(FFieldPathProperty);

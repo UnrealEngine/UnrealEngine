@@ -565,6 +565,21 @@ int32 UTestReplicatedIrisPushModelObject::GetIntB() const
 }
 
 //////////////////////////////////////////////////////////////////////////
+// Implementation for UTestReplicatedIrisObjectWithClassReference
+//////////////////////////////////////////////////////////////////////////
+void UTestReplicatedIrisObjectWithClassReference::GetLifetimeReplicatedProps(TArray<class FLifetimeProperty>& OutLifetimeProps) const
+{
+	DOREPLIFETIME(ThisClass, RawClassRef);
+	DOREPLIFETIME(ThisClass, TypedClassRef);
+}
+
+void UTestReplicatedIrisObjectWithClassReference::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags)
+{
+	this->ReplicationFragments.Reset();
+	UE::Net::FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(this, Context, RegistrationFlags, &this->ReplicationFragments);
+}
+
+//////////////////////////////////////////////////////////////////////////
 // Implementation for UTestReplicatedIrisObjectWithDynamicCondition
 //////////////////////////////////////////////////////////////////////////
 UTestReplicatedIrisObjectWithDynamicCondition::UTestReplicatedIrisObjectWithDynamicCondition()
