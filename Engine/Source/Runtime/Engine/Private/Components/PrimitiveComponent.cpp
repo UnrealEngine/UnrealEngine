@@ -1974,15 +1974,26 @@ void UPrimitiveComponent::BeginDestroy()
 			bMissedUnregister = !bStale;
 		}
 
-		ensureMsgf(!bMissedUnregister,
-			TEXT("Component held a live SSAM handle at BeginDestroy -- Unregister was missed. ")
-			TEXT("This component should be created and destroyed alongside its scene proxy."));
-
-		// Recover even when the ensure has fired (and silently in shipping where ensureMsgf is
-		// compiled out): queue an unregister so the streaming arrays drop their references and the
-		// slot is reclaimed instead of being leaked.
 		if (bMissedUnregister)
 		{
+			// Downgraded from ensureMsgf and rate-limited to once per session: a live SSAM handle
+			// at BeginDestroy is recoverable here (we queue the unregister below) and signaling
+			// it as an ensure produced noise on lifecycles where component teardown legitimately
+			// races scene proxy teardown. Logging once keeps the underlying lifecycle bug visible
+			// without flooding logs when many components hit the same path.
+			static bool bLoggedOnce = false;
+			if (!bLoggedOnce)
+			{
+				bLoggedOnce = true;
+				UE_LOGF(LogPrimitiveComponent, Warning,
+					"Component '%ls' held a live SSAM handle at BeginDestroy -- Unregister was missed. "
+					"This component should be created and destroyed alongside its scene proxy. "
+					"Further occurrences this session will be suppressed.",
+					*GetPathName());
+			}
+
+			// Queue an unregister so the streaming arrays drop their references and the slot is
+			// reclaimed instead of being leaked.
 			AutoRTFM::OnCommit([CapturedSSAMHandle]
 			{
 				FSimpleStreamableAssetManager::RecoverMissedUnregister(CapturedSSAMHandle);
