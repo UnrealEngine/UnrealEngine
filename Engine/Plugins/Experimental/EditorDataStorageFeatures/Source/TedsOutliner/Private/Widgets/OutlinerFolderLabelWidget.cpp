@@ -17,98 +17,193 @@
 #include "SceneOutlinerHelpers.h"
 #include "TedsOutlinerHelpers.h"
 #include "Widgets/Images/SImage.h"
-#include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SBox.h"
-#include "Widgets/Text/STextBlock.h"
-#include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
+#include "Widgets/Text/STextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerFolderLabelWidget)
 
-#define LOCTEXT_NAMESPACE "FOutlinerFolderLabelWidgetConstructor"
+#define LOCTEXT_NAMESPACE "OutlinerFolderLabelWidget"
 
+namespace UE::Editor::Outliner::FolderLabel::Private
+{
+	static TWeakPtr<ISceneOutlinerTreeItem> GetTreeItemForRow(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow)
+	{
+		if (FSceneOutlinerColumn* TedsOutlinerColumn = DataStorage->GetColumn<FSceneOutlinerColumn>(WidgetRow))
+		{
+			if (TSharedPtr<ISceneOutliner> Outliner = TedsOutlinerColumn->Outliner.Pin())
+			{
+				return UE::Editor::Outliner::Helpers::GetTreeItemFromRowHandle(DataStorage, Outliner.ToSharedRef(), TargetRow);
+			}
+		}
+
+		return nullptr;
+	}
+
+	static FText GetDisplayText(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow)
+	{
+		if (const FTypedElementLabelColumn* LabelColumn = DataStorage->GetColumn<FTypedElementLabelColumn>(TargetRow))
+		{
+			FText Label = FText::FromString(LabelColumn->Label);
+
+			const FFolderCompatibilityColumn* FolderCompatibilityColumn = DataStorage->GetColumn<FFolderCompatibilityColumn>(TargetRow);
+			const FTypedElementWorldColumn* WorldColumn = DataStorage->GetColumn<FTypedElementWorldColumn>(TargetRow);
+			const bool IsInEditingMode = DataStorage->HasColumns<FIsInEditingModeTag>(WidgetRow);
+
+			if (FolderCompatibilityColumn && WorldColumn)
+			{
+				if (!IsInEditingMode)
+				{
+					FText IsCurrentSuffixText =
+						SceneOutliner::FSceneOutlinerHelpers::IsFolderCurrent(FolderCompatibilityColumn->Folder, WorldColumn->World.Get())
+							? FText(LOCTEXT("IsCurrentSuffix", " (Current)"))
+							: FText::GetEmpty();
+
+					return FText::Format(LOCTEXT("LevelInstanceDisplay", "{0}{1}"), Label, IsCurrentSuffixText);
+				}
+			}
+
+			return Label;
+		}
+
+		return FText();
+	}
+
+	static FText GetTooltipText(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow)
+	{
+		const FFolderCompatibilityColumn* FolderCompatibilityColumn = DataStorage->GetColumn<FFolderCompatibilityColumn>(TargetRow);
+		const FTypedElementWorldColumn* WorldColumn = DataStorage->GetColumn<FTypedElementWorldColumn>(TargetRow);
+		const FTypedElementLabelColumn* LabelColumn = DataStorage->GetColumn<FTypedElementLabelColumn>(TargetRow);
+
+		if (LabelColumn && WorldColumn && FolderCompatibilityColumn)
+		{
+			FText Description = SceneOutliner::FSceneOutlinerHelpers::IsFolderCurrent(FolderCompatibilityColumn->Folder, WorldColumn->World.Get())
+					? LOCTEXT("ActorFolderIsCurrentDescription", "\nThis is your current folder. New actors you create will appear here.")
+					: FText::GetEmpty();
+
+			return FText::Format(LOCTEXT("DataLayerTooltipText", "{0}{1}"), FText::FromString(LabelColumn->Label), Description);
+		}
+		return FText();
+	}
+
+	static FSlateColor GetForegroundColor(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow)
+	{
+		// CommonLabelData has some Outliner specific color logic
+		TWeakPtr<ISceneOutlinerTreeItem> OutlinerTreeItem = GetTreeItemForRow(DataStorage, TargetRow, WidgetRow);
+
+		if (TSharedPtr<ISceneOutlinerTreeItem> Item = OutlinerTreeItem.Pin())
+		{
+			FSceneOutlinerCommonLabelData CommonLabelData;
+			CommonLabelData.WeakSceneOutliner = Item->WeakSceneOutliner;
+
+			if (TOptional<FLinearColor> BaseColor = CommonLabelData.GetForegroundColor(*Item))
+			{
+				return BaseColor.GetValue();
+			}
+
+			const FFolderCompatibilityColumn* FolderCompatibilityColumn = DataStorage->GetColumn<FFolderCompatibilityColumn>(TargetRow);
+			const FTypedElementWorldColumn* WorldColumn = DataStorage->GetColumn<FTypedElementWorldColumn>(TargetRow);
+
+			if (FolderCompatibilityColumn && WorldColumn)
+			{
+				if (SceneOutliner::FSceneOutlinerHelpers::IsFolderCurrent(FolderCompatibilityColumn->Folder, WorldColumn->World.Get()))
+				{
+					return FAppStyle::Get().GetSlateColor("Colors.AccentGreen");
+				}
+			}
+		}
+
+		return FSlateColor::UseForeground();
+	}
+}
 
 void UOutlinerFolderLabelWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-	DataStorageUi.RegisterWidgetFactory<FOutlinerFolderLabelWidgetConstructor>(
-		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", NAME_None).GeneratePurposeID()),
+	using IUiProvider = UE::Editor::DataStorage::IUiProvider;
+
+	DataStorageUi.RegisterWidgetFactory<FOutlinerFolderIconWidgetConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", "Icon").GeneratePurposeID()),
+		TColumn<FFolderTag>() && TColumn<FFolderCompatibilityColumn>());
+
+	DataStorageUi.RegisterWidgetFactory<FOutlinerFolderTextWidgetConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", "Text").GeneratePurposeID()),
 		TColumn<FTypedElementLabelColumn>() && TColumn<FFolderTag>() && TColumn<FFolderCompatibilityColumn>());
 }
 
-FOutlinerFolderLabelWidgetConstructor::FOutlinerFolderLabelWidgetConstructor()
+// 
+// FOutlinerFolderIconWidgetConstructor
+// 
+
+FOutlinerFolderIconWidgetConstructor::FOutlinerFolderIconWidgetConstructor()
 	: FSimpleWidgetConstructor(StaticStruct())
 {
 }
 
-TSharedPtr<SWidget> FOutlinerFolderLabelWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
-	UE::Editor::DataStorage::IUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
-	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+TSharedPtr<SWidget> FOutlinerFolderIconWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	using namespace UE::Editor::DataStorage;
-	
-	if (DataStorage->IsRowAvailable(TargetRow))
+
+	if (!DataStorage->IsRowAvailable(TargetRow))
 	{
-		return SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(SBox)
-				.WidthOverride(16.0f)
-				.HeightOverride(16.0f)
-				[
-					SNew(SImage)
-						.Image_Lambda([DataStorage, TargetRow, WidgetRow]()
-						{
-							bool bIsExpanded = DataStorage->HasColumns<FExpandedInUITag>(TargetRow);
-
-							TWeakPtr<ISceneOutlinerTreeItem> OutlinerTreeItem = GetTreeItemForRow(DataStorage, TargetRow, WidgetRow);
-							
-							// If this item does not have any children, we want to treat it as not expanded and show the closed folder icon
-							if (TSharedPtr<ISceneOutlinerTreeItem> Item = OutlinerTreeItem.Pin())
-							{
-								bIsExpanded &= !Item->GetChildren().IsEmpty();
-							}
-
-							return bIsExpanded
-								? FAppStyle::GetBrush("SceneOutliner.FolderOpen")
-								: FAppStyle::GetBrush("SceneOutliner.FolderClosed");
-						})
-						// Disabled for now since folder colors are not properly supported yet
-						//.ColorAndOpacity(Binder.BindData(&FSlateColorColumn::Color))
-				]
-			]
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				SNew(SSpacer)
-					.Size(FVector2D(6.0f, 0.0f))
-			]
-			+SHorizontalBox::Slot()
-			.FillWidth(1.0f)
-			.VAlign(VAlign_Center)
-			[
-				CreateLabel(DataStorage, TargetRow, WidgetRow, Arguments)
-			];
+		return SNullWidget::NullWidget;
 	}
-	else
+
+	return SNew(SBox)
+		.WidthOverride(16.0f)
+		.HeightOverride(16.0f)
+		[
+			SNew(SImage)
+				.Image_Lambda([DataStorage, TargetRow, WidgetRow]()
+				{
+					bool bIsExpanded = DataStorage->HasColumns<FExpandedInUITag>(TargetRow);
+
+					TWeakPtr<ISceneOutlinerTreeItem> OutlinerTreeItem =
+						UE::Editor::Outliner::FolderLabel::Private::GetTreeItemForRow(DataStorage, TargetRow, WidgetRow);
+
+					// If this item does not have any children, we want to treat it as not expanded and show the closed folder icon
+					if (TSharedPtr<ISceneOutlinerTreeItem> Item = OutlinerTreeItem.Pin())
+					{
+						bIsExpanded &= !Item->GetChildren().IsEmpty();
+					}
+
+					return bIsExpanded
+						? FAppStyle::GetBrush("SceneOutliner.FolderOpen")
+						: FAppStyle::GetBrush("SceneOutliner.FolderClosed");
+				})
+		];
+}
+
+// 
+// FOutlinerFolderTextWidgetConstructor
+//
+
+FOutlinerFolderTextWidgetConstructor::FOutlinerFolderTextWidgetConstructor()
+	: FSimpleWidgetConstructor(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FOutlinerFolderTextWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!DataStorage->IsRowAvailable(TargetRow))
 	{
 		return SNew(STextBlock)
 			.Text(LOCTEXT("MissingRowReferenceColumn", "Unable to retrieve row reference."));
 	}
-}
-
-TSharedRef<SWidget> FOutlinerFolderLabelWidgetConstructor::CreateLabel(UE::Editor::DataStorage::ICoreProvider* DataStorage,
-	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
-	const UE::Editor::DataStorage::FMetaDataView& Arguments)
-{
-	using namespace UE::Editor::DataStorage;
-	TSharedRef<SWidget> Result = SNullWidget::NullWidget;
 
 	bool bEditable = false;
-	
+
 	FMetaDataEntryView MetaDataEntryView = Arguments.FindForColumn<FTypedElementLabelColumn>(UE::Editor::DataStorage::IsEditableName);
 
 	if (MetaDataEntryView.IsSet())
@@ -118,11 +213,11 @@ TSharedRef<SWidget> FOutlinerFolderLabelWidgetConstructor::CreateLabel(UE::Edito
 			bEditable = *EditableMetaDataPtr;
 		}
 	}
-	
+
 	if (bEditable)
 	{
 		FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
-			
+
 		TSharedPtr<SInlineEditableTextBlock> TextBlock = SNew(SInlineEditableTextBlock)
 			.HighlightText(UE::Editor::Outliner::Helpers::GetHighlightTextAttribute(DataStorage, WidgetRow))
 			.OnTextCommitted_Lambda(
@@ -152,12 +247,12 @@ TSharedRef<SWidget> FOutlinerFolderLabelWidgetConstructor::CreateLabel(UE::Edito
 					}
 
 					ErrorMessage = LOCTEXT("MissingColumns", "Could not find folder information to rename.");
-				
+
 					return false;
 				})
-			.Text_Static(&FOutlinerFolderLabelWidgetConstructor::GetDisplayText, DataStorage, TargetRow, WidgetRow)
-			.ToolTipText_Static(&FOutlinerFolderLabelWidgetConstructor::GetTooltipText, DataStorage, TargetRow)
-			.ColorAndOpacity_Static(&FOutlinerFolderLabelWidgetConstructor::GetForegroundColor, DataStorage, TargetRow, WidgetRow)
+			.Text_Static(&UE::Editor::Outliner::FolderLabel::Private::GetDisplayText, DataStorage, TargetRow, WidgetRow)
+			.ToolTipText_Static(&UE::Editor::Outliner::FolderLabel::Private::GetTooltipText, DataStorage, TargetRow)
+			.ColorAndOpacity_Static(&UE::Editor::Outliner::FolderLabel::Private::GetForegroundColor, DataStorage, TargetRow, WidgetRow)
 			.IsSelected(WidgetRowBinder.BindEvent(&FExternalWidgetSelectionColumn::IsSelected))
 			.OnEnterEditingMode_Lambda([DataStorage, WidgetRow]()
 			{
@@ -176,114 +271,16 @@ TSharedRef<SWidget> FOutlinerFolderLabelWidgetConstructor::CreateLabel(UE::Edito
 				}))
 			});
 
-		Result = TextBlock.ToSharedRef();
-	}
-	else
-	{
-		FAttributeBinder TargetRowBinder(TargetRow, DataStorage);
-		
-		TSharedPtr<STextBlock> TextBlock = SNew(STextBlock)
-			.IsEnabled(false)
-			.Text(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
-			.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
-			.HighlightText(UE::Editor::Outliner::Helpers::GetHighlightTextAttribute(DataStorage, WidgetRow));
-		
-		Result = TextBlock.ToSharedRef();
+		return TextBlock;
 	}
 
-	return Result;
+	FAttributeBinder TargetRowBinder(TargetRow, DataStorage);
+
+	return SNew(STextBlock)
+		.IsEnabled(false)
+		.Text(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
+		.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
+		.HighlightText(UE::Editor::Outliner::Helpers::GetHighlightTextAttribute(DataStorage, WidgetRow));
 }
 
-FText FOutlinerFolderLabelWidgetConstructor::GetDisplayText(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow,
-	UE::Editor::DataStorage::RowHandle WidgetRow)
-{
-	if (const FTypedElementLabelColumn* LabelColumn = DataStorage->GetColumn<FTypedElementLabelColumn>(TargetRow))
-	{
-		FText Label = FText::FromString(LabelColumn->Label);
-		
-		const FFolderCompatibilityColumn* FolderCompatibilityColumn = DataStorage->GetColumn<FFolderCompatibilityColumn>(TargetRow);
-		const FTypedElementWorldColumn* WorldColumn = DataStorage->GetColumn<FTypedElementWorldColumn>(TargetRow);
-		const bool IsInEditingMode = DataStorage->HasColumns<FIsInEditingModeTag>(WidgetRow);
-
-		if (FolderCompatibilityColumn && WorldColumn)
-		{
-			if (!IsInEditingMode)
-			{
-				FText IsCurrentSuffixText =
-					SceneOutliner::FSceneOutlinerHelpers::IsFolderCurrent(FolderCompatibilityColumn->Folder, WorldColumn->World.Get())
-						?	FText(LOCTEXT("IsCurrentSuffix", " (Current)"))
-						: FText::GetEmpty();
-				
-				return FText::Format(LOCTEXT("LevelInstanceDisplay", "{0}{1}"), Label, IsCurrentSuffixText);
-			}
-		}
-
-		return Label;
-	}
-
-	return FText();
-}
-
-FText FOutlinerFolderLabelWidgetConstructor::GetTooltipText(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow)
-{
-	const FFolderCompatibilityColumn* FolderCompatibilityColumn = DataStorage->GetColumn<FFolderCompatibilityColumn>(TargetRow);
-	const FTypedElementWorldColumn* WorldColumn = DataStorage->GetColumn<FTypedElementWorldColumn>(TargetRow);
-	const FTypedElementLabelColumn* LabelColumn = DataStorage->GetColumn<FTypedElementLabelColumn>(TargetRow);
-
-	if (LabelColumn && WorldColumn && FolderCompatibilityColumn)
-	{
-		FText Description = SceneOutliner::FSceneOutlinerHelpers::IsFolderCurrent(FolderCompatibilityColumn->Folder, WorldColumn->World.Get())
-				? LOCTEXT("ActorFolderIsCurrentDescription", "\nThis is your current folder. New actors you create will appear here.")
-				: FText::GetEmpty();
-	
-		return FText::Format(LOCTEXT("DataLayerTooltipText", "{0}{1}"), FText::FromString(LabelColumn->Label), Description);
-	}
-	return FText();
-}
-
-FSlateColor FOutlinerFolderLabelWidgetConstructor::GetForegroundColor(UE::Editor::DataStorage::ICoreProvider* DataStorage,
-	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow)
-{
-	// CommonLabelData has some Outliner specific color logic
-	TWeakPtr<ISceneOutlinerTreeItem> OutlinerTreeItem = GetTreeItemForRow(DataStorage, TargetRow, WidgetRow);
-	
-	if (TSharedPtr<ISceneOutlinerTreeItem> Item = OutlinerTreeItem.Pin())
-	{
-		FSceneOutlinerCommonLabelData CommonLabelData;
-		CommonLabelData.WeakSceneOutliner = Item->WeakSceneOutliner;
-
-		if (TOptional<FLinearColor> BaseColor = CommonLabelData.GetForegroundColor(*Item))
-		{
-			return BaseColor.GetValue();
-		}
-		
-		const FFolderCompatibilityColumn* FolderCompatibilityColumn = DataStorage->GetColumn<FFolderCompatibilityColumn>(TargetRow);
-		const FTypedElementWorldColumn* WorldColumn = DataStorage->GetColumn<FTypedElementWorldColumn>(TargetRow);
-
-		if (FolderCompatibilityColumn && WorldColumn)
-		{
-			if (SceneOutliner::FSceneOutlinerHelpers::IsFolderCurrent(FolderCompatibilityColumn->Folder, WorldColumn->World.Get()))
-			{
-				return FAppStyle::Get().GetSlateColor("Colors.AccentGreen");
-			}
-		}
-	}
-
-	return FSlateColor::UseForeground();
-}
-
-TWeakPtr<ISceneOutlinerTreeItem> FOutlinerFolderLabelWidgetConstructor::GetTreeItemForRow(UE::Editor::DataStorage::ICoreProvider* DataStorage,
-	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow)
-{
-	if (FSceneOutlinerColumn* TedsOutlinerColumn = DataStorage->GetColumn<FSceneOutlinerColumn>(WidgetRow))
-	{
-		if (TSharedPtr<ISceneOutliner> Outliner = TedsOutlinerColumn->Outliner.Pin())
-		{
-			return UE::Editor::Outliner::Helpers::GetTreeItemFromRowHandle(DataStorage, Outliner.ToSharedRef(), TargetRow);
-		}
-	}
-
-	return nullptr;
-}
-
-#undef LOCTEXT_NAMESPACE // "FOutlinerFolderLabelWidgetConstructor"
+#undef LOCTEXT_NAMESPACE
