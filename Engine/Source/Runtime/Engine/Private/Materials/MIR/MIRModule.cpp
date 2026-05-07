@@ -126,6 +126,19 @@ void FModule::AddFunctionHLSL(const MIR::FFunctionHLSL* Function)
 	FunctionHLSLs.Add(Function);
 }
 
+void FModule::AddIntegerEnvironmentDefine(FName Name, int32 Value)
+{
+	for (TPair<FName, int32>& Existing : IntegerEnvironmentDefines)
+	{
+		if (Existing.Key == Name)
+		{
+			Existing.Value = Value;
+			return;
+		}
+	}
+	IntegerEnvironmentDefines.Emplace(Name, Value);
+}
+
 void FModule::AddShadingModel(EMaterialShadingModel InShadingModel)
 {
 	ShadingModelsFromCompilation.AddShadingModel(InShadingModel);

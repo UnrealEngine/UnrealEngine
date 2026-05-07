@@ -5064,8 +5064,10 @@ void UMaterialExpressionDynamicParameter::Build(MIR::FEmitter& Em)
 
 		void Analyze(MIR::FExternAnalysisContext& Context)
 		{
-			const uint32 DynamicParametersMask = 1 << ParameterIndex;
-			Context.Module->GetStatistics().DynamicParticleParameterMask |= DynamicParametersMask;
+			// Accumulate this expression's index bit into the module-wide mask.
+			// AddIntegerEnvironmentDefine() overwrites with latest value.
+			uint32& DynamicParametersMask = Context.Module->GetStatistics().DynamicParticleParameterMask;
+			DynamicParametersMask |= 1 << ParameterIndex;
 			Context.Module->AddIntegerEnvironmentDefine(TEXT("USE_DYNAMIC_PARAMETERS"), 1);
 			Context.Module->AddIntegerEnvironmentDefine(TEXT("DYNAMIC_PARAMETERS_MASK"), DynamicParametersMask);
 		}

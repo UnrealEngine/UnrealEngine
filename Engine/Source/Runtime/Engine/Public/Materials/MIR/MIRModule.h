@@ -183,7 +183,7 @@ public:
 	TConstArrayView<TPair<FName, int32>> GetIntegerEnvironmentDefines() const { return IntegerEnvironmentDefines; }
 
 	// Temporary. @massimo.tristano refactor this
-	void AddIntegerEnvironmentDefine(FName Name, int32 Value) { IntegerEnvironmentDefines.Emplace(Name, Value); }
+	void AddIntegerEnvironmentDefine(FName Name, int32 Value);
 
 	// Provides access to the translated material statistics.
 	const FStatistics& GetStatistics() const { return Statistics; }
