@@ -66,7 +66,6 @@ void FMsg::LogfImpl(const ANSICHAR* File, int32 Line, const FLogCategoryName& Ca
 void FMsg::LogV(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, va_list Args)
 {
 #if !NO_LOGGING
-	LLM_SCOPE_BYNAME("EngineMisc/FMsgLogf")
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FMsgLogf);
 
 	if (LIKELY(Verbosity != ELogVerbosity::Fatal))
