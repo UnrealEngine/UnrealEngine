@@ -299,8 +299,11 @@ namespace UE::MassDebugger
 			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Existing);
 			if (FJsonSerializer::Deserialize(Reader, Loaded) && Loaded.IsValid())
 			{
-				const TArray<TSharedPtr<FJsonValue>>* QueriesArrayJson;;
-				Loaded->TryGetArrayField(TEXT("Queries"), QueriesArrayJson);
+				const TArray<TSharedPtr<FJsonValue>>* QueriesArrayJson = nullptr;
+				if (Loaded->TryGetArrayField(TEXT("Queries"), QueriesArrayJson))
+				{
+					QueriesArray = *QueriesArrayJson;
+				}
 			}
 		}
 
@@ -308,7 +311,9 @@ namespace UE::MassDebugger
 		bool bReplaced = false;
 		for (int32 i = 0; i < QueriesArray.Num(); ++i)
 		{
-			if (QueriesArray[i]->AsObject()->GetStringField(TEXT("Name")) == SelectedQuery->Name)
+			const TSharedPtr<FJsonObject> ExistingJson = QueriesArray[i].IsValid() ? QueriesArray[i]->AsObject() : nullptr;
+			FString ExistingName;
+			if (ExistingJson.IsValid() && ExistingJson->TryGetStringField(TEXT("Name"), ExistingName) && ExistingName == SelectedQuery->Name)
 			{
 				QueriesArray[i] = MakeShared<FJsonValueObject>(SelJson);
 				bReplaced = true;
