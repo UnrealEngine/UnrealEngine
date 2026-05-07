@@ -10,15 +10,18 @@
 #include "IMediaStreamPlayer.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Math/Box2D.h"
 #include "Math/Vector2D.h"
 #include "MediaPlayer.h"
 #include "MediaSource.h"
 #include "MediaStream.h"
 #include "MediaStreamSourceBlueprintLibrary.h"
 #include "MediaTexture.h"
+#include "MediaTextureTracker.h"
 #include "MediaViewerUtils.h"
 #include "Misc/Optional.h"
 #include "Misc/TVariant.h"
+#include "Providers/ViewerTileVisibilityProvider.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/MediaImageStatusBarExtender.h"
 #include "Widgets/SBoxPanel.h"
@@ -302,13 +305,50 @@ FMediaSourceImageViewer::FMediaSourceImageViewer(const FGuid& InId, TNotNull<UMe
 
 	if (UMediaStreamSourceBlueprintLibrary::IsValidMediaSource(Source))
 	{
+		// Register a tile-visibility provider before the media player opens.
+		TSharedPtr<FViewerTileVisibilityProvider, ESPMode::ThreadSafe> LocalProvider;
+		TSharedPtr<FMediaTextureTrackerObject, ESPMode::ThreadSafe> LocalTrackerObject;
+		TWeakObjectPtr<UMediaTexture> LocalRegisteredTexture;
+
+		const FDelegateHandle PreSourceChangeHandle = MediaStream->GetOnPreSourceChange().AddLambda(
+			[&LocalProvider, &LocalTrackerObject, &LocalRegisteredTexture](UMediaStream* InMediaStream)
+			{
+				if (!InMediaStream)
+				{
+					return;
+				}
+
+				const TScriptInterface<IMediaStreamPlayer> Player = InMediaStream->GetPlayer();
+				UMediaTexture* MediaTexture = Player ? Player->GetMediaTexture() : nullptr;
+				if (!MediaTexture)
+				{
+					return;
+				}
+
+				LocalProvider = MakeShared<FViewerTileVisibilityProvider, ESPMode::ThreadSafe>();
+
+				LocalTrackerObject = MakeShared<FMediaTextureTrackerObject, ESPMode::ThreadSafe>();
+				LocalTrackerObject->TileVisibilityProvider = LocalProvider;
+
+				LocalRegisteredTexture = MediaTexture;
+				FMediaTextureTracker::Get().RegisterTexture(LocalTrackerObject, MediaTexture);
+			});
+
 		MediaStream->SetSource(Source);
+
+		// Synchronous: SetSource above has already fired (or skipped) the hook; drop the subscription.
+		MediaStream->GetOnPreSourceChange().Remove(PreSourceChangeHandle);
+
+		// Adopt whatever the synchronous broadcast produced.
+		TileVisibilityProvider = MoveTemp(LocalProvider);
+		TextureTrackerObject = MoveTemp(LocalTrackerObject);
+		RegisteredMediaTexture = LocalRegisteredTexture;
 
 		if (TScriptInterface<IMediaStreamPlayer> Player = MediaStream->GetPlayer())
 		{
 			FMediaStreamTextureConfig TextureConfig = Player->GetTextureConfig();
 			TextureConfig.bEnableMipGen = true;
-			
+
 			Player->SetTextureConfig(TextureConfig);
 
 			if (UMediaTexture* MediaTexture = Player->GetMediaTexture())
@@ -341,11 +381,64 @@ FMediaSourceImageViewer::~FMediaSourceImageViewer()
 	{
 		MediaStream->Close();
 	}
+	
+	if (TextureTrackerObject.IsValid())
+	{
+		// A null RegisteredMediaTexture (GC'd before this dtor) is fine - UnregisterTexture handles null.
+		FMediaTextureTracker::Get().UnregisterTexture(TextureTrackerObject, RegisteredMediaTexture.Get());
+		TextureTrackerObject.Reset();
+	}
+	TileVisibilityProvider.Reset();
 }
 
 UMediaStream* FMediaSourceImageViewer::GetMediaStream() const
 {
 	return MediaStream;
+}
+
+void FMediaSourceImageViewer::UpdateTileVisibilityViewport(FIntPoint InDisplayRectPx, float InDPIScale)
+{
+	if (!TileVisibilityProvider.IsValid())
+	{
+		return;
+	}
+	if (InDisplayRectPx.X <= 0 || InDisplayRectPx.Y <= 0
+		|| ImageInfo.Size.X <= 0 || ImageInfo.Size.Y <= 0)
+	{
+		return;
+	}
+
+	const FMediaImagePaintSettings& Paint = GetPaintSettings();
+
+	// Lift slate-unit values into physical pixels (DPI = slate -> physical ratio).
+	const double DPI = InDPIScale > 0.0f ? static_cast<double>(InDPIScale) : 1.0;
+	const double ZoomScale = static_cast<double>(FMath::Max(Paint.Scale, KINDA_SMALL_NUMBER));
+	const FVector2D SourceDim(ImageInfo.Size);
+	const FVector2D PaintSizePx = SourceDim * ZoomScale * DPI;
+	const FVector2D UserOffsetPx(Paint.Offset.X * DPI, Paint.Offset.Y * DPI);
+
+	// Where the painted image's top-left lands in the panel, in physical pixels (mirrors
+	// FMediaImageViewer::GetPaintOffset). Negative when the image is bigger than the panel
+	// or panned off the left/top edge.
+	const FVector2D PanelCenter = FVector2D(InDisplayRectPx) * 0.5;
+	const FVector2D PaintTopLeft = PanelCenter - PaintSizePx * 0.5 + UserOffsetPx;
+
+	// Visible UV window of the source after pan/zoom, clamped to [0, 1].
+	const FVector2D UvMin(
+		FMath::Clamp((0.0 - PaintTopLeft.X) / PaintSizePx.X, 0.0, 1.0),
+		FMath::Clamp((0.0 - PaintTopLeft.Y) / PaintSizePx.Y, 0.0, 1.0));
+	const FVector2D UvMax(
+		FMath::Clamp((static_cast<double>(InDisplayRectPx.X) - PaintTopLeft.X) / PaintSizePx.X, 0.0, 1.0),
+		FMath::Clamp((static_cast<double>(InDisplayRectPx.Y) - PaintTopLeft.Y) / PaintSizePx.Y, 0.0, 1.0));
+
+	FViewerTileVisibilityProvider::FUpdateInputs Inputs;
+	Inputs.VisibleSourceRect = FBox2D(UvMin * SourceDim, UvMax * SourceDim);
+	Inputs.DisplayedSizePx = (UvMax - UvMin) * PaintSizePx;
+	if (const TOptional<uint8> PaintMipOverride = Paint.GetMipOverride())
+	{
+		Inputs.MipOverride = *PaintMipOverride;
+	}
+	TileVisibilityProvider->Update(Inputs);
 }
 
 TSharedPtr<FMediaViewerLibraryItem> FMediaSourceImageViewer::CreateLibraryItem() const
@@ -589,6 +682,19 @@ void FMediaSourceImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintPar
 
 			MediaTexture->MipGenSettings = MediaSourceSettings.MipGenType;
 		}
+	}
+
+	// Push the actual image-display rect into the tile-visibility provider. ViewerSize is the
+	// image area in slate units; the provider expects post-DPI pixels, so multiply by DPIScale.
+	// Sourcing this from PaintImage (rather than the overlay widget's own geometry) is essential -
+	// the overlay is just the small bottom strip of controls, so its size would clip the visible
+	// rect to a thin horizontal slice and starve the upper/lower tiles.
+	{
+		const float DPI = InPaintParams.DPIScale > 0.0f ? InPaintParams.DPIScale : 1.0f;
+		const FIntPoint DisplayRectPx(
+			FMath::Max(0, FMath::CeilToInt32(InPaintParams.ViewerSize.X * DPI)),
+			FMath::Max(0, FMath::CeilToInt32(InPaintParams.ViewerSize.Y * DPI)));
+		UpdateTileVisibilityViewport(DisplayRectPx, DPI);
 	}
 
 	// Always invalidate the mip texture for video.

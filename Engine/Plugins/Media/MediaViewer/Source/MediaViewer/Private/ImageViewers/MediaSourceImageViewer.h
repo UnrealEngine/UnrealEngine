@@ -18,6 +18,8 @@
 class SHorizontalBox;
 class UMediaSource;
 class UMediaStream;
+class UMediaTexture;
+struct FMediaTextureTrackerObject;
 
 USTRUCT()
 struct FMediaSourceImageViewerSettings
@@ -33,6 +35,8 @@ struct FMediaSourceImageViewerSettings
 
 namespace UE::MediaViewer::Private
 {
+
+class FViewerTileVisibilityProvider;
 
 class FMediaSourceImageViewer : public FMediaImageViewer
 {
@@ -122,6 +126,16 @@ public:
 
 	UMediaStream* GetMediaStream() const;
 
+	/**
+	 * Push the latest panel viewport state to the tile-visibility provider so that the
+	 * underlying tiled-media reader (e.g. ImgMedia EXR) requests only the tiles needed
+	 * for what's actually visible on screen. Called by SMediaSourceOverlay::Tick.
+	 *
+	 * @param InDisplayRectPx Image area in absolute (post-DPI) screen pixels.
+	 * @param InDPIScale      Slate-to-physical DPI scale of the panel.
+	 */
+	void UpdateTileVisibilityViewport(FIntPoint InDisplayRectPx, float InDPIScale);
+
 	//~ Begin FMediaImageViewer
 	virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem() const override;
 	virtual bool OnOwnerCleanup(UObject* InObject) override;
@@ -145,6 +159,15 @@ protected:
 	FMediaSourceImageViewerSettings MediaSourceSettings;
 	TObjectPtr<UMediaStream> MediaStream;
 	TSharedPtr<FTextureSampleCache> SampleCache;
+
+	/** Tile-visibility provider exposed via FMediaTextureTracker; the widget pushes viewport state into it each Tick. */
+	TSharedPtr<FViewerTileVisibilityProvider, ESPMode::ThreadSafe> TileVisibilityProvider;
+
+	/** FMediaTextureTracker bookkeeping for the provider. Registered against the player's MediaTexture. */
+	TSharedPtr<FMediaTextureTrackerObject, ESPMode::ThreadSafe> TextureTrackerObject;
+
+	/** The MediaTexture we registered with on the tracker - kept so the dtor can unregister against the same one. */
+	TWeakObjectPtr<UMediaTexture> RegisteredMediaTexture;
 
 	void AddPlayerName(const TSharedRef<SHorizontalBox>& InStatusBar);
 

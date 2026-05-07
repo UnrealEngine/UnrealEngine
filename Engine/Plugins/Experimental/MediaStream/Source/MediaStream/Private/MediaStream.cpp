@@ -5,6 +5,7 @@
 #include "MediaPlaylist.h"
 #include "MediaSource.h"
 #include "MediaSourceOptions.h"
+#include "MediaStreamModule.h"
 #include "MediaStreamSourceBlueprintLibrary.h"
 #include "MovieScene.h"
 #include "Players/MediaStreamLocalPlayer.h"
@@ -47,6 +48,19 @@ const FMediaStreamSource& UMediaStream::ResolveSource() const
 
 bool UMediaStream::SetSource(const FMediaStreamSource& InSource)
 {
+	if (bIsApplyingSource)
+	{
+		// The outer ApplySource owns the Source field and player lifecycle; nested mutation would leave them inconsistent.
+		UE_LOGF(LogMediaStream, Warning,
+			"UMediaStream::SetSource ignored: called recursively from a delegate handler running inside another SetSource. "
+			"Stream=\"%ls\", AttemptedSource={Scheme=%ls, Path=\"%ls\", Object=\"%ls\"}.",
+			*GetPathName(),
+			*InSource.Scheme.ToString(),
+			*InSource.Path,
+			*GetNameSafe(InSource.Object));
+		return false;
+	}
+
 	if (Source == InSource)
 	{
 		return true;
@@ -97,6 +111,11 @@ UMediaStream::FOnSourceChanged& UMediaStream::GetOnSourceChanged()
 UMediaStream::FOnPlayerChanged& UMediaStream::GetOnPlayerChanged()
 {
 	return OnPlayerChanged;
+}
+
+UMediaStream::FOnPreSourceChange& UMediaStream::GetOnPreSourceChange()
+{
+	return OnPreSourceChange;
 }
 
 void UMediaStream::Close()
@@ -261,6 +280,8 @@ void UMediaStream::ProxySetTextureBlend(int32 LayerIndex, int32 TextureIndex, fl
 
 bool UMediaStream::ApplySource()
 {
+	TGuardValue<bool> ApplyingGuard(bIsApplyingSource, true);
+
 	if (!UMediaStreamSourceBlueprintLibrary::IsValidMediaSource(Source))
 	{
 		if (IsValid(PlayerObject))
@@ -318,6 +339,8 @@ bool UMediaStream::ApplySource()
 
 	if (IMediaStreamPlayer* Player = Cast<IMediaStreamPlayer>(PlayerObject))
 	{
+		OnPreSourceChange.Broadcast(this);
+
 		Player->OnSourceChanged(Source);
 	}
 
