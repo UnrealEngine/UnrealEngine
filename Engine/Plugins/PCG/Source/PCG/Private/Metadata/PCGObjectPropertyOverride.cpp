@@ -288,7 +288,7 @@ bool FPCGObjectSingleOverride::Apply(int32 InputKeyIndex, IPCGAttributeAccessorK
 	}
 	else
 	{
-		return ObjectOverrideInputAccessor->CopyTo(*InputKeys, *ObjectOverrideOutputAccessor, OutputKey, InputKeyIndex, /*OutputIndex=*/0, /*Count=*/1, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
+		return ObjectOverrideInputAccessor->CopyTo(*InputKeys, *ObjectOverrideOutputAccessor, OutputKey, InputKeyIndex, /*OutputIndex=*/0, /*Count=*/1, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible | EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer);
 	}
 }
 

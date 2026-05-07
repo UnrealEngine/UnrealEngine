@@ -38,6 +38,32 @@ public:
 		check(InAttribute && (!InMetadataDomain || InAttribute->GetMetadataDomain() == InMetadataDomain));
 		UnderlyingDesc = InAttribute->GetAttributeDesc();
 	}
+	
+	virtual bool SupportsGet(const PCG::Private::FOutValues& OutValues) const override
+	{
+		using namespace PCG::Private;
+		if (OutValues.IsType<FOutValuesByPtr>())
+		{
+			return UnderlyingDesc.IsValid() && UnderlyingDesc.IsSingleValue();
+		}
+		else
+		{
+			return Super::SupportsGet(OutValues);
+		}
+	}
+	
+	virtual bool SupportsSet(const PCG::Private::FInValues& InValues) const override
+	{
+		using namespace PCG::Private;
+		if (InValues.IsType<FInValuesByPtr>())
+		{
+			return UnderlyingDesc.IsValid() && UnderlyingDesc.IsSingleValue();
+		}
+		else
+		{
+			return Super::SupportsSet(InValues);
+		}
+	}
 
 	virtual bool GetRangeVirtual(PCG::Private::FOutValues OutValues, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys) const override
 	{

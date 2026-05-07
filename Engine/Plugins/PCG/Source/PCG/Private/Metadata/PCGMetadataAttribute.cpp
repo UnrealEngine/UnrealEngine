@@ -600,6 +600,15 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeBase::AddValues_Internal(const 
 						}
 					}
 				}
+				else if constexpr(std::is_same_v<T, FInValuesByPtr>)
+				{
+					Loop([this, &GetRawPtr, &Value](int32 ReadIndex, int32 WriteIndex)
+					{
+						const void* SrcPtr = Value.InValues[ReadIndex];
+						void* DestPtr = GetRawPtr(WriteIndex);
+						UnderlyingProperty->Copy(DestPtr, SrcPtr, 1);
+					});
+				}
 				else if constexpr(std::is_same_v<T, FInValuesSubset>)
 				{
 					// Must be caught earlier
@@ -675,8 +684,8 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeBase::AddCompressedValues(PCG::
 {
 	using namespace PCG::Private;
 
-	// For now only support FInValuesByValue/FInValuesSubset/FInValuesAsArray
-	if (!ensure(InUniqueValues.IsType<FInValuesByValue>() || InUniqueValues.IsType<FInValuesSubset>() || InUniqueValues.IsType<FInValuesAsArray>()))
+	// For now only support FInValuesByValue/FInValuesSubset/FInValuesAsArray/FInValuesByPtr
+	if (!ensure(InUniqueValues.IsType<FInValuesByValue>() || InUniqueValues.IsType<FInValuesSubset>() || InUniqueValues.IsType<FInValuesAsArray>() || InUniqueValues.IsType<FInValuesByPtr>()))
 	{
 		return {};
 	}
@@ -740,7 +749,7 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeBase::AddCompressedValues(const
 {
 	using namespace PCG::Private;
 	
-	if (!UnderlyingProperty || !UnderlyingProperty->IsValid() || Count <= 0 || !ensure(InValues.IsType<FInValuesByValue>() || InValues.IsType<FInValuesAsArray>()))
+	if (!UnderlyingProperty || !UnderlyingProperty->IsValid() || Count <= 0 || !ensure(InValues.IsType<FInValuesByValue>() || InValues.IsType<FInValuesAsArray>() || InValues.IsType<FInValuesByPtr>()))
 	{
 		return {};
 	}
@@ -752,6 +761,7 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeBase::AddCompressedValues(const
 	const FProperty* InnerProperty = UnderlyingProperty->GetProperty()->Inner;
 
 	const bool bIsArray = InValues.IsType<FInValuesAsArray>();
+	const bool bIsPtr = InValues.IsType<FInValuesByPtr>();
 	InnerProperty = bIsArray ? CastFieldChecked<FArrayProperty>(InnerProperty)->Inner : InnerProperty;
 
 	check(InnerProperty);
@@ -765,6 +775,16 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeBase::AddCompressedValues(const
 		for (int32 i = 0; i < Count; ++i)
 		{
 			ValuesToCompare.Emplace(UnderlyingProperty->GetPtrInArray(InValuesByValue->InValues, i), 1);
+		}
+
+		ValuesToCompareView = MakeConstArrayView(ValuesToCompare);
+	}
+	else if (const FInValuesByPtr* InValuesByPtr = InValues.TryGet<FInValuesByPtr>())
+	{
+		ValuesToCompare.Reserve(Count);
+		for (int32 i = 0; i < Count; ++i)
+		{
+			ValuesToCompare.Emplace(InValuesByPtr->InValues[i], 1);
 		}
 
 		ValuesToCompareView = MakeConstArrayView(ValuesToCompare);
@@ -811,12 +831,16 @@ void FPCGMetadataAttributeBase::FindValuesInternal(const PCG::Private::FInValues
 		return;
 	}
 	
-	// For now only support FInValuesByValue and FInValuesSubset
+	// For now only support FInValuesByValue/FInValuesSubset/FInValuesAsArray/FInValuesByPtr
 	const TArray<int32>* OptionalIndices = nullptr;
 	const void* UnderlyingValues = nullptr;
 	TArrayView<TTuple<const void*, int32>> UnderlyingValuesAsArray;
+	TConstArrayView<const void*> UnderlyingValuesAsPtr;
 
-	Visit([this, &OptionalIndices, &UnderlyingValues, &UnderlyingValuesAsArray](auto&& InValue)
+	bool bIsArray = false;
+	bool bIsPtr = false;
+
+	Visit([this, &OptionalIndices, &UnderlyingValues, &UnderlyingValuesAsArray, &UnderlyingValuesAsPtr, &bIsArray, &bIsPtr](auto&& InValue)
 	{
 		using T = std::decay_t<decltype(InValue)>;
 		if constexpr (std::is_same_v<T, FInValuesAsSet> || std::is_same_v<T, FInValuesAsMap>)
@@ -827,6 +851,11 @@ void FPCGMetadataAttributeBase::FindValuesInternal(const PCG::Private::FInValues
 		else if constexpr (std::is_same_v<T, FInValuesByValue>)
 		{
 			UnderlyingValues = InValue.InValues;
+		}
+		else if constexpr (std::is_same_v<T, FInValuesByPtr>)
+		{
+			UnderlyingValuesAsPtr = InValue.InValues;
+			bIsPtr = true;
 		}
 		else if constexpr (std::is_same_v<T, FInValuesSubset>)
 		{
@@ -840,6 +869,12 @@ void FPCGMetadataAttributeBase::FindValuesInternal(const PCG::Private::FInValues
 			else if (const FInValuesAsArray* UnderlyingValueAsArray = UnderlyingVariant->TryGet<FInValuesAsArray>())
 			{
 				UnderlyingValuesAsArray = UnderlyingValueAsArray->InValues;
+				bIsArray = true;
+			}
+			else if (const FInValuesByPtr* UnderlyingValueAsPtr = UnderlyingVariant->TryGet<FInValuesByPtr>())
+			{
+				UnderlyingValuesAsPtr = UnderlyingValueAsPtr->InValues;
+				bIsPtr = true;
 			}
 			else
 			{
@@ -850,6 +885,7 @@ void FPCGMetadataAttributeBase::FindValuesInternal(const PCG::Private::FInValues
 		else if constexpr (std::is_same_v<T, FInValuesAsArray>)
 		{
 			UnderlyingValuesAsArray = InValue.InValues;
+			bIsArray = true;
 		}
 		else
 		{
@@ -857,24 +893,25 @@ void FPCGMetadataAttributeBase::FindValuesInternal(const PCG::Private::FInValues
 		}
 	}, InValues);
 
-	if (!UnderlyingValues && UnderlyingValuesAsArray.IsEmpty())
+	if (!UnderlyingValues && UnderlyingValuesAsArray.IsEmpty() && UnderlyingValuesAsPtr.IsEmpty())
 	{
 		// Unsupported
 		return;
 	}
 
-	// Can't have both at the same time.
-	check(UnderlyingValues == nullptr || UnderlyingValuesAsArray.IsEmpty());
+	// Can only have one at the same time.
+	const int Set = (UnderlyingValues != nullptr) + !UnderlyingValuesAsArray.IsEmpty() + !UnderlyingValuesAsPtr.IsEmpty();
+	check(Set == 1);
+	check(!(bIsArray && bIsPtr));
 
 	const FProperty* InnerProperty = UnderlyingProperty->GetProperty()->Inner;
 
-	const bool bIsArray = !UnderlyingValuesAsArray.IsEmpty();
 	InnerProperty = bIsArray ? CastFieldChecked<FArrayProperty>(InnerProperty)->Inner : InnerProperty;
 
 	check(InnerProperty);
 	check(bIsArray == CachedDesc.IsArray())
 
-	auto Compare = [this, InnerProperty, UnderlyingValues, UnderlyingValuesAsArray, bIsArray](int32 InValueIndex, PCGMetadataValueKey ValueKey) -> bool
+	auto Compare = [this, InnerProperty, UnderlyingValues, UnderlyingValuesAsArray, UnderlyingValuesAsPtr, bIsArray, bIsPtr](int32 InValueIndex, PCGMetadataValueKey ValueKey) -> bool
 	{
 		if (bIsArray)
 		{
@@ -890,7 +927,7 @@ void FPCGMetadataAttributeBase::FindValuesInternal(const PCG::Private::FInValues
 		else
 		{
 			const void* Value1 = GetReadAddressForValueKey_Unsafe(ValueKey);
-			const void* Value2 = UnderlyingProperty->GetPtrInArray(UnderlyingValues, InValueIndex);
+			const void* Value2 = bIsPtr ? UnderlyingValuesAsPtr[InValueIndex] : UnderlyingProperty->GetPtrInArray(UnderlyingValues, InValueIndex);
 			return CompareArrays(InnerProperty, Value1, 1, Value2, 1);
 		}
 	};
