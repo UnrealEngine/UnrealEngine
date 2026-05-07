@@ -98,6 +98,8 @@ namespace UE::PixelStreaming2
 		LastFrameType = InputFrame.GetType();
 		bReady = true;
 
+		OnFramePushed.Broadcast(InputFrame);
+
 		FrameCapturer->Capture(InputFrame);
 	}
 

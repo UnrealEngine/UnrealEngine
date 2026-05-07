@@ -24,6 +24,7 @@ namespace UE::PixelStreaming2
 		, Participants(new TThreadSafeMap<FString, TSharedPtr<FPlayerContext>>())
 		, VideoCapturer(FEpicRtcVideoCapturer::Create())
 		, VideoSourceGroup(FVideoSourceGroup::Create(VideoCapturer))
+		, FreezeFrame(FFreezeFrame::Create(VideoCapturer))
 		, ReconnectTimer(MakeShared<FStreamerReconnectTimer>())
 		, EpicRtcConference(MoveTemp(Conference))
 	{
@@ -57,6 +58,7 @@ namespace UE::PixelStreaming2
 		VideoTrackObserverFactory = MakeRefCount<FEpicRtcVideoTrackObserverFactory>(TObserver<IPixelStreaming2VideoTrackObserver>(WeakStreamer));
 		DataTrackObserverFactory = MakeRefCount<FEpicRtcDataTrackObserverFactory>(TObserver<IPixelStreaming2DataTrackObserver>(WeakStreamer));
 
+		FreezeFrame->OnFreezeFrameReady.AddSP(this, &FEpicRtcStreamer::OnFreezeFrameReady);
 		VideoCapturer->OnFrameCapturerCreated.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnFrameCapturerCreated);
 
 		if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
@@ -73,6 +75,17 @@ namespace UE::PixelStreaming2
 		Participants->Apply([this](FString DataPlayerId, TSharedPtr<FPlayerContext> PlayerContext) {
 			SendProtocol(DataPlayerId);
 		});
+	}
+
+	void FEpicRtcStreamer::OnFreezeFrameReady(const TArray64<uint8>& JpegData)
+	{
+		TSet<FString> ParticipantIds;
+		Participants->GetKeys(ParticipantIds);
+
+		for (const FString& ParticipantId : ParticipantIds)
+		{
+			SendFreezeFrame(ParticipantId, JpegData);
+		}
 	}
 
 	void FEpicRtcStreamer::SetStreamFPS(int32 InFramesPerSecond)
@@ -375,6 +388,15 @@ namespace UE::PixelStreaming2
 		{
 			FreezeFrame->StopFreeze();
 		}
+
+		Participants->Apply([this](FString ParticipantId, TSharedPtr<FPlayerContext> Participant) {
+			if (!Participant->DataTrack || IsSFU(ParticipantId))
+			{
+				return;
+			}
+
+			Participant->DataTrack->SendMessage(EPixelStreaming2FromStreamerMessage::UnfreezeFrame);
+		});
 	}
 
 	void FEpicRtcStreamer::SendAllPlayersMessage(FString MessageType, const FString& Descriptor)
@@ -413,7 +435,7 @@ namespace UE::PixelStreaming2
 		// keys in the map when we start, then one by one get the channel and send the data
 
 		Participants->Apply([&ByteData, &MimeType, &FileExtension](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
-			if (!Participant->DataTrack)
+			if (!Participant->DataTrack || IsSFU(PlayerId))
 			{
 				return;
 			}
@@ -459,9 +481,6 @@ namespace UE::PixelStreaming2
 		{
 			return;
 		}
-
-		// Re-create the freeze frame manager with the new input handler
-		FreezeFrame = FFreezeFrame::Create(Participants, VideoCapturer, InputHandler);
 
 		InputHandler->SetElevatedCheck([this](FString PlayerId) {
 			return GetEnumFromCVar<EInputControllerMode>(UPixelStreaming2PluginSettings::CVarInputController) == EInputControllerMode::Any
@@ -823,9 +842,9 @@ namespace UE::PixelStreaming2
 		SendPeerControllerMessages(PlayerId);
 		
 		// Try to send cached freeze frame (if we have one)
-		if (FreezeFrame)
+		if (FreezeFrame && FreezeFrame->HasCachedFreezeFrame())
 		{
-			FreezeFrame->SendCachedFreezeFrameTo(PlayerId);
+			SendFreezeFrame(PlayerId, FreezeFrame->GetCachedFreezeFrame());
 		}
 	}
 
@@ -1127,6 +1146,19 @@ namespace UE::PixelStreaming2
 
 			DataTrack->SendMessage(EPixelStreaming2FromStreamerMessage::LatencyTest, ReportToTransmitJSON);
 		});
+	}
+
+	void FEpicRtcStreamer::SendFreezeFrame(FString ParticipantId, const TArray64<uint8>& JpegData) const
+	{
+		if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(ParticipantId); Participant.IsValid())
+		{
+			if (!Participant->DataTrack || IsSFU(ParticipantId))
+			{
+				return;
+			}
+			
+			Participant->DataTrack->SendArbitraryData(EPixelStreaming2FromStreamerMessage::FreezeFrame, JpegData);
+		}
 	}
 
 	void FEpicRtcStreamer::HandleRelayStatusMessage(const uint8_t* Data, uint32_t Size, EpicRtcDataTrackInterface* DataTrack)

@@ -15,6 +15,7 @@
 #include "IPixelStreaming2Streamer.h"
 #include "Logging.h"
 #include "PlayerContext.h"
+#include "Serialization/MemoryReader.h"
 #include "SharedTickableTasks.h"
 #include "StreamerReconnectTimer.h"
 #include "ThreadSafeMap.h"
@@ -101,6 +102,7 @@ namespace UE::PixelStreaming2
 	private:
 		// own methods
 		void OnProtocolUpdated();
+		void OnFreezeFrameReady(const TArray64<uint8>& JpegData);
 		void ConsumeStats(FString PlayerId, FName StatName, float StatValue);
 		void DeletePlayerSession(FString PlayerId);
 		void DeleteAllPlayerSessions();
@@ -108,6 +110,7 @@ namespace UE::PixelStreaming2
 		void SendProtocol(FString PlayerId) const;
 		void SendPeerControllerMessages(FString PlayerId) const;
 		void SendLatencyReport(FString PlayerId) const;
+		void SendFreezeFrame(FString PlayerId, const TArray64<uint8>& JpegData) const;
 		void HandleRelayStatusMessage(const uint8_t* Data, uint32_t Size, EpicRtcDataTrackInterface* DataTrack);
 		void TriggerMouseLeave(FString InStreamerId);
 		FUtf8String GetAudioStreamID();
