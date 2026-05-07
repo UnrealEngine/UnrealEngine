@@ -2012,19 +2012,14 @@ void FBuildPatchFileConstructor::Run()
 	// Map of window sizes to counts of that size.
 	TMap<uint32, int32> WindowSizes;
 
-	// lock not requried - no threads yet.
-	DownloadRequirement = 0;
+	// lock not required - no threads yet.
+	// Download requirement is posted later at the bIsDownloadStarted transition in StartFile(),
+	// after staged files' chunks have been dereffed, to avoid an inflated count on resume.
 	for (const TPair<FGuid, EConstructorChunkLocation>& ChunkLocation : ChunkLocations)
 	{
 		FChunkInfo const* ChunkInfo = Configuration.ManifestSet->GetChunkInfo(ChunkLocation.Key);
 		WindowSizes.FindOrAdd(ChunkInfo->DataSizeUncompressed)++;
-
-		if (ChunkLocation.Value == EConstructorChunkLocation::Cloud)
-		{
-			DownloadRequirement += ChunkInfo->FileSize;
-		}
 	}
-	CloudSource->PostRequiredByteCount(DownloadRequirement);
 
 	{
 		ExpectedChunkSize = 0;
@@ -2131,10 +2126,13 @@ void FBuildPatchFileConstructor::Run()
 	// While we have files to construct, run.
 	ConstructFiles(ResumeData);
 
-	// Mark resume complete if we didn't have work to do.
+	// All-Complete safety net: StartFile's bIsDownloadStarted block never fired because every
+	// file was fully staged. Post a clean zero and mark resume complete.
 	if (!bIsDownloadStarted)
 	{
+		CloudSource->PostRequiredByteCount(0);
 		FileConstructorStat->OnResumeCompleted();
+		bIsDownloadStarted = true;
 	}
 
 	if (InstallerError->HasError() == false)
@@ -3528,28 +3526,6 @@ void FBuildPatchFileConstructor::StartFile(FFileConstructionState& CurrentFile, 
 	if (CurrentFile.Stage == EFileStage::Incomplete && CurrentFile.bSuccess)
 	{
 		ResumeFile(CurrentFile);
-
-		// Generally speaking we only expect there to be one file to resume (as of this writing there
-		// is no way for the FilesStarted set to have more than one file), so we update the download requirements
-		// after the first one.
-
-		// Need to sum up the size of all remaining chunks that we need. We can't just look at the
-		// chunk locations because we don't know if it's still needed or not.
-		TSet<FGuid> RemainingNeededChunks = ChunkReferenceTracker->GetReferencedChunks();
-
-		uint64 NewDownloadRequirement = 0;
-		FRWScopeLock ChunkLock(ChunkLocationsLock, SLT_Write); // write because we're updating the download requirement
-		for (FGuid& NeededChunk : RemainingNeededChunks)
-		{
-			EConstructorChunkLocation* LocationPtr = ChunkLocations.Find(NeededChunk);
-			if (LocationPtr && *LocationPtr == EConstructorChunkLocation::Cloud)
-			{
-				NewDownloadRequirement += Configuration.ManifestSet->GetChunkInfo(NeededChunk)->FileSize;
-			}
-		}
-
-		DownloadRequirement = NewDownloadRequirement;
-		CloudSource->PostRequiredByteCount(DownloadRequirement);
 	}
 
 	// If we haven't done so yet, make the initial disk space check. We do this after resume
@@ -3562,6 +3538,24 @@ void FBuildPatchFileConstructor::StartFile(FFileConstructionState& CurrentFile, 
 
 	if (!bIsDownloadStarted)
 	{
+		// Complete files have already dereffed their chunks and ResumeFile has consumed the
+		// already-staged portion. Whatever Cloud chunks remain in the tracker is the real download.
+		const TSet<FGuid> RemainingNeededChunks = ChunkReferenceTracker->GetReferencedChunks();
+		uint64 NewDownloadRequirement = 0;
+		{
+			FRWScopeLock ChunkLock(ChunkLocationsLock, SLT_Write); // SLT_Write because DownloadRequirement is also guarded by this lock
+			for (const FGuid& NeededChunk : RemainingNeededChunks)
+			{
+				const EConstructorChunkLocation* LocationPtr = ChunkLocations.Find(NeededChunk);
+				if (LocationPtr && *LocationPtr == EConstructorChunkLocation::Cloud)
+				{
+					NewDownloadRequirement += Configuration.ManifestSet->GetChunkInfo(NeededChunk)->FileSize;
+				}
+			}
+			DownloadRequirement = NewDownloadRequirement;
+		}
+		CloudSource->PostRequiredByteCount(DownloadRequirement);
+
 		bIsDownloadStarted = true;
 		FileConstructorStat->OnResumeCompleted();
 	}
