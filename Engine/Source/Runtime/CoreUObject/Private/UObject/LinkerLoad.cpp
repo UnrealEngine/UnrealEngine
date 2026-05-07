@@ -891,6 +891,23 @@ FLinkerLoad* FLinkerLoad::CreateLinkerAsync(FUObjectSerializeContext* LoadContex
 	return Linker;
 }
 
+FLinkerLoad::ELinkerStatus FLinkerLoad::SerializePackageOffsetTable()
+{
+	if (IsTextFormat())
+	{
+		return LINKER_Loaded;
+	}
+
+	if (!Summary.HasOffsetTable())
+	{
+		return LINKER_Loaded;
+	}
+
+	check(Align(Loader->Tell(), alignof(uint32)) == Summary.OffsetTableOffset);
+	bool bOk = OffsetTable.Read(*Loader);
+	return bOk ? LINKER_Loaded : LINKER_Failed;
+}
+
 FLinkerLoad::ELinkerStatus FLinkerLoad::ProcessPackageSummary(TMap<TPair<FName, FPackageIndex>, FPackageIndex>* ObjectNameWithOuterToExportMap)
 {
 	TRACE_LOADTIME_BEGIN_PROCESS_SUMMARY(this);
@@ -900,6 +917,13 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::ProcessPackageSummary(TMap<TPair<FName, 
 	{
 		SCOPED_LOADTIMER(LinkerLoad_SerializePackageFileSummary);
 		Status = SerializePackageFileSummary();
+	}
+
+	// Serialize the package offset table
+	if (Status == LINKER_Loaded)
+	{
+		// SCOPED_LOADTIMER(LinkerLoad_SerializeOffsetTable);
+		Status = SerializePackageOffsetTable();
 	}
 
 	// Serialize the header for the package trailer

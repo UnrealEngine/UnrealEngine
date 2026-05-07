@@ -51,6 +51,7 @@
 #include "UObject/Package.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/SavePackage/PackageHarvester.h"
+#include "UObject/SavePackage/PackageOffsetTableBuilder.h"
 #include "UObject/SavePackage/SaveContext.h"
 #include "UObject/SavePackage/SavePackageUtilities.h"
 #include "UObject/UObjectGlobals.h"
@@ -70,6 +71,19 @@
 #if ENABLE_COOK_STATS
 #include "ProfilingDebugging/ScopedTimers.h"
 #endif
+
+namespace KnownSpotNames
+{
+	static const FPackageOffsetTable::FFourCc Bulk("bulk");
+	static const FPackageOffsetTable::FFourCc Dmap("dmap");
+	static const FPackageOffsetTable::FFourCc Emap("emap");
+	static const FPackageOffsetTable::FFourCc Imap("imap");
+	static const FPackageOffsetTable::FFourCc Nmap("nmap");
+	static const FPackageOffsetTable::FFourCc Sobj("sobj");
+	static const FPackageOffsetTable::FFourCc Sref("sref");
+	static const FPackageOffsetTable::FFourCc Text("text");
+	static const FPackageOffsetTable::FFourCc Uexp("uexp");
+};
 
 bool UPackage::SavePackage(UPackage* InOuter, UObject* InAsset, const TCHAR* Filename, const FSavePackageArgs& SaveArgs)
 {
@@ -2379,7 +2393,7 @@ ESavePackageResult SetSummaryTotalHeaderSize(FSaveContext& SaveContext, int64 To
 	}
 }
 
-AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FRecord& StructuredArchiveRoot, FSaveContext& SaveContext)
+AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FRecord& StructuredArchiveRoot, FSaveContext& SaveContext, FPackageOffsetTableBuilder& OffsetTable)
 {
 	FLinkerSave* Linker = SaveContext.GetLinker();
 #if WITH_EDITOR
@@ -2390,6 +2404,18 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 	{
 		StructuredArchiveRoot.GetUnderlyingArchive() << Linker->Summary;
 	}
+
+	// Write Dummy Offset Table
+	if (!SaveContext.IsTextFormat() && SaveContext.GetPackageWriter() == nullptr)
+	{
+		if (uint32 Size = OffsetTable.WritePrimary(*Linker); Size > 0)
+		{
+			uint32 Pos = uint32(Linker->Tell() - Size);
+			Linker->Summary.OffsetTableOffset = Pos;
+			check(Pos < FPackageFileSummary::OffsetTableOffsetMax);
+		}
+	}
+
 	SaveContext.OffsetAfterPackageFileSummary = (int32)Linker->Tell();
 
 	// Write Name Map
@@ -2397,6 +2423,7 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 	{
 		SCOPED_SAVETIMER(UPackage_Save_BuildNameMap);
 		checkf(Linker->Summary.NameCount == Linker->NameMap.Num(), TEXT("Summary NameCount didn't match linker name map count when saving package header for '%s'"), *Linker->LinkerRoot->GetName());
+		FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Nmap, *Linker);
 		for (const FNameEntryId NameEntryId : Linker->NameMap)
 		{
 			FName::GetEntry(NameEntryId)->Write(*Linker);
@@ -2413,6 +2440,7 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 		Linker->Summary.SoftObjectPathsCount = Linker->SoftObjectPathList.Num();
 		// Do not map soft object path during the table serialization itself
 		FStructuredArchive::FStream SoftObjectPathListStream = StructuredArchiveRoot.EnterStream(TEXT("SoftObjectPathList"));
+		FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Sobj, *Linker);
 		for (FSoftObjectPath& Path : Linker->SoftObjectPathList)
 		{
 			SoftObjectPathListStream.EnterElement() << Path;
@@ -2422,6 +2450,7 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 	// Write GatherableText
 	{
 		SCOPED_SAVETIMER(UPackage_Save_WriteGatherableTextData);
+		FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Text, *Linker);
 		WriteGatherableText(StructuredArchiveRoot, SaveContext);
 	}
 
@@ -2438,6 +2467,7 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 	{
 		SCOPED_SAVETIMER(UPackage_Save_WriteDummyImportMap);
 		Linker->Summary.ImportOffset = (int32)Linker->Tell();
+		FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Imap, *Linker);
 		for (FObjectImport& Import : Linker->ImportMap)
 		{
 			StructuredArchiveRoot.GetUnderlyingArchive() << Import;
@@ -2449,6 +2479,7 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 	{
 		SCOPED_SAVETIMER(UPackage_Save_WriteDummyExportMap);
 		Linker->Summary.ExportOffset = (int32)Linker->Tell();
+		FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Emap, *Linker);
 		for (FObjectExport& Export : Linker->ExportMap)
 		{
 			*Linker << Export;
@@ -2480,6 +2511,7 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 
 		FStructuredArchive::FStream DependsStream = StructuredArchiveRoot.EnterStream(TEXT("DependsMap"));
 		Linker->Summary.DependsOffset = (int32)Linker->Tell();
+		FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Dmap, *Linker);
 		if (SaveContext.IsCooking())
 		{
 			//@todo optimization, this should just be stripped entirely from cooked packages
@@ -2510,6 +2542,7 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 		Linker->Summary.SoftPackageReferencesOffset = (int32)Linker->Tell();
 		Linker->Summary.SoftPackageReferencesCount = Linker->SoftPackageReferenceList.Num();
 		{
+			FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Sref, *Linker);
 			FStructuredArchive::FStream SoftReferenceStream = StructuredArchiveRoot.EnterStream(TEXT("SoftReferences"));
 			for (FName& SoftPackageName : Linker->SoftPackageReferenceList)
 			{
@@ -3093,7 +3126,7 @@ ESavePackageResult WriteAdditionalExportFiles(FSaveContext& SaveContext)
 	return ReturnSuccessOrCancel();
 }
 
-ESavePackageResult UpdatePackageHeader(FStructuredArchive::FRecord& StructuredArchiveRoot, FSaveContext& SaveContext)
+ESavePackageResult UpdatePackageHeader(FStructuredArchive::FRecord& StructuredArchiveRoot, FSaveContext& SaveContext, FPackageOffsetTableBuilder& OffsetTable)
 {
 	SCOPED_SAVETIMER(UPackage_Save_UpdatePackageHeader);
 
@@ -3239,6 +3272,11 @@ ESavePackageResult UpdatePackageHeader(FStructuredArchive::FRecord& StructuredAr
 		}
 		{
 			StructuredArchiveRoot.EnterField(TEXT("Summary")) << Linker->Summary;
+		}
+
+		if (!SaveContext.IsTextFormat() && SaveContext.GetPackageWriter() == nullptr)
+		{
+			OffsetTable.WritePrimary(*Linker);
 		}
 
 		if (!SaveContext.IsTextFormat())
@@ -3675,6 +3713,8 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 	// Set the current harvested context to save
 	FSaveContext::FSetSaveRealmToSaveScope Scope(SaveContext, HarvestingContextToSave);
 
+	FPackageOffsetTableBuilder OffsetTable;
+
 	// Create slow task dialog if needed
 	const int32 TotalSaveSteps = 12;
 	FScopedSlowTask SlowTask(TotalSaveSteps, FText(), SaveContext.IsUsingSlowTask());
@@ -3717,7 +3757,7 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 
 	// Write Header
 	SlowTask.EnterProgressFrame();
-	SaveContext.Result = !SaveContext.IsTextFormat() ? WritePackageHeader(StructuredArchiveRoot, SaveContext) : WritePackageTextHeader(StructuredArchiveRoot, SaveContext);
+	SaveContext.Result = !SaveContext.IsTextFormat() ? WritePackageHeader(StructuredArchiveRoot, SaveContext, OffsetTable) : WritePackageTextHeader(StructuredArchiveRoot, SaveContext);
 	if (SaveContext.Result != ESavePackageResult::Success)
 	{
 		return SaveContext.Result;
@@ -3727,6 +3767,7 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 	{
 		SlowTask.EnterProgressFrame();
 		FLinkerSave& Linker = *SaveContext.GetLinker();
+		FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Uexp, Linker);
 
 		// mark the linker archive as currently serializing Optional data
 		bool bOriginalSavingOptionalObject = Linker.IsSavingOptionalObject();
@@ -3801,6 +3842,7 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 	// Write bulk data
 	{
 		SlowTask.EnterProgressFrame();
+		FPackageOffsetTableBuilder::FSpanScope SpotSpan = OffsetTable.Open(KnownSpotNames::Bulk, *(SaveContext.GetLinker()));
 
 		SaveContext.Result = WriteBulkData(SaveContext, VirtualExportsFileOffset);
 		if (SaveContext.Result != ESavePackageResult::Success)
@@ -3815,6 +3857,14 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 	if (SaveContext.Result != ESavePackageResult::Success)
 	{
 		return SaveContext.Result;
+	}
+
+	if (!SaveContext.IsTextFormat() && PackageWriter == nullptr)
+	{
+		FLinkerSave* Linker = SaveContext.GetLinker();
+		int64 Pos = Linker->Tell();
+		OffsetTable.WriteOverflow(*Linker);
+		VirtualExportsFileOffset += Linker->Tell() - Pos;
 	}
 
 	// Write out a tag at the end of the exports and AdditionalFiles
@@ -3866,7 +3916,7 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 
 	// Update Package Header
 	SlowTask.EnterProgressFrame();
-	SaveContext.Result = UpdatePackageHeader(StructuredArchiveRoot, SaveContext);
+	SaveContext.Result = UpdatePackageHeader(StructuredArchiveRoot, SaveContext, OffsetTable);
 	if (SaveContext.Result != ESavePackageResult::Success)
 	{
 		return SaveContext.Result;

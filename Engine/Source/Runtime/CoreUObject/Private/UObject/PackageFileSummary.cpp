@@ -113,8 +113,16 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 		*		   FileVersionTooNew is true.
 		*/
 		const int32 CurrentLegacyFileVersion = -9;
+		check(CurrentLegacyFileVersion > -128);
 		int32 LegacyFileVersion = CurrentLegacyFileVersion;
+
+		check(Sum.OffsetTableOffset <= FPackageFileSummary::OffsetTableOffsetMask);
+		LegacyFileVersion = (Sum.OffsetTableOffset << 8) | (LegacyFileVersion & 0xff);
+
 		Record << SA_VALUE(TEXT("LegacyFileVersion"), LegacyFileVersion);
+
+		Sum.OffsetTableOffset = uint32(LegacyFileVersion) >> 8;
+		LegacyFileVersion |= (CurrentLegacyFileVersion & ~0xff);
 
 		if (BaseArchive.IsLoading())
 		{

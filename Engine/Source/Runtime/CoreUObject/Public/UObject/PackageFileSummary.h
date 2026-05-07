@@ -216,6 +216,11 @@ public:
 	FGuid	PersistentGuid;
 #endif
 
+	static const uint32 OffsetTableOffsetMask = 0x00ff'ffff;
+	static const uint32 OffsetTableOffsetMax = OffsetTableOffsetMask;
+
+	uint32 OffsetTableOffset = OffsetTableOffsetMask;
+
 	/**
 	* Data about previous versions of this package
 	*/
@@ -349,6 +354,12 @@ public:
 	uint32 GetPackageFlags() const
 	{
 		return PackageFlags;
+	}
+
+	/** Indicates if there is an offset table in the package */
+	bool HasOffsetTable() const
+	{
+		return OffsetTableOffset != OffsetTableOffsetMask;
 	}
 
 	/** Set the summary package flags while stripping out temporary flags (i.e. NewlyCreated, IsSaving) */
