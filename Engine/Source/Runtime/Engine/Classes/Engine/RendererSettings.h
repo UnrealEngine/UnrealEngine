@@ -962,7 +962,6 @@ class URendererSettings : public UDeveloperSettings
 	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
 		ConsoleVariable = "r.Water.SingleLayer.VelocityOutputPass",
 		DisplayName = "Single Layer Water Velocity Pass",
-		EditCondition = "bWaterSingleLayerDepthPrepass || SingleLayerWaterVelocityOutputPass != ESingleLayerWaterVelocityOutputPass::DepthPrepass",
 		ToolTip = "When to write velocity for Single Layer Water. Changing this setting requires restarting the editor.",
 		ConfigRestartRequired = true))
 	TEnumAsByte<ESingleLayerWaterVelocityOutputPass::Type> SingleLayerWaterVelocityOutputPass;

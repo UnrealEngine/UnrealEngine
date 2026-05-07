@@ -27,6 +27,7 @@ struct FSingleLayerWaterPrePassResult
 	TArray<FSingleLayerWaterTileClassification> ViewTileClassification;
 	FRDGTextureRef VelocityPrepassTexture = nullptr;
 	FRDGTextureRef MotionVectorWorldOffsetPrepassTexture = nullptr;
+	bool bVelocityPassComplete = false;
 };
 
 

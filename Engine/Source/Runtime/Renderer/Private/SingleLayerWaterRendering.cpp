@@ -1288,6 +1288,7 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 
 	AddResolveSceneDepthPass(GraphBuilder, InViews, OutDepthPrepassTexture);
 
+	Result->bVelocityPassComplete = bSLWPrepassVelocity || (GetSLWVelocityOutputPass() == ESLWVelocityOutputPass::None);
 	if (bAnySLWUsesMVWO && MotionVectorWorldOffsetPrepassTexture)
 	{
 		// Save them into intermediate texture so we can resolve later after SLW pass.
