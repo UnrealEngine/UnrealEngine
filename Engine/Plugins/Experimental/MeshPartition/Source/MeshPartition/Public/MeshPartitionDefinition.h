@@ -189,6 +189,10 @@ public:
 	float GetChannelTexelSize() const { return ChannelTexelSize; }
 	float GetMaterialCacheTexelSize() const { return MaterialCacheTexelSize; }
 	EChannelCollectionUVLayoutMethod GetChannelUVLayoutMethod() const { return ChannelUVLayoutMethod; }
+	UE_EXPERIMENTAL(5.8, "VEUV layout parameters are experimental; the accessor and underlying property may change without deprecation as the algorithm evolves.")
+	float GetChannelVEUVSamplesPerSquareMeter() const { return ChannelVEUVSamplesPerSquareMeter; }
+	UE_EXPERIMENTAL(5.8, "VEUV layout parameters are experimental; the accessor and underlying property may change without deprecation as the algorithm evolves.")
+	FIntVector GetChannelVEUVVoxelCount() const { return ChannelVEUVVoxelCount; }
 
 	const TArray<FPhysicalMaterialChannel>& GetPhysicalMaterialChannels() const { return PhysicalMaterialChannels; }
 	UPhysicalMaterial* GetDefaultPhysicalMaterial() const { return DefaultPhysicalMaterial; }
@@ -269,6 +273,18 @@ private:
 	// Algorithm used to unwrap section UVs when rasterizing channel textures.
 	UPROPERTY(EditAnywhere, Category = "Material", meta=(DisplayName="Channel UV Layout Method"))
 	EChannelCollectionUVLayoutMethod ChannelUVLayoutMethod = EChannelCollectionUVLayoutMethod::ReferenceBoxProject;
+
+	// Target sample count per square meter of section surface area
+	UPROPERTY(EditAnywhere, Category = "Material|Experimental VEUV Controls",
+		meta=(EditCondition="ChannelUVLayoutMethod == EChannelCollectionUVLayoutMethod::VolumeEncoded", EditConditionHides,
+			ClampMin="0.001", DisplayName="VEUV Samples Per Square Meter"))
+	float ChannelVEUVSamplesPerSquareMeter = 0.025f;
+
+	// Voxel grid dimensions
+	UPROPERTY(EditAnywhere, Category = "Material|Experimental VEUV Controls",
+		meta=(EditCondition="ChannelUVLayoutMethod == EChannelCollectionUVLayoutMethod::VolumeEncoded", EditConditionHides,
+			ClampMin="1", ClampMax="16", DisplayName="VEUV Voxel Count"))
+	FIntVector ChannelVEUVVoxelCount = FIntVector(4, 4, 1);
 
 	UPROPERTY(EditAnywhere, Category = "Material|Physics")
 	TArray<FPhysicalMaterialChannel> PhysicalMaterialChannels;

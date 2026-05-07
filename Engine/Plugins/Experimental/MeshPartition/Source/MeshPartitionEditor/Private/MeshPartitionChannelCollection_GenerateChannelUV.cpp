@@ -984,13 +984,11 @@ namespace MegaMeshChannelCollectionLocals
 	}
 
 	/**
-	 * Use the Volume Encoded UV (VEUV) algorithm to compute and layout UVs for the section mesh
-	 *
-	 * @param bAcceptOutputOnFailure If true, ignore validation failures and always accept the VEUV result (useful for debugging the VEUV failure cases)
+	 * Use the Volume Encoded UV (VEUV) algorithm to compute and layout UVs for the section mesh.
 	 * @return true on success, false on failure. On failure, InOutSectionMesh will be restored to the original input mesh.
 	 */
 	bool CreateUVLayout_SetTriangleUVsThroughVolumeEncoding(FSectionDomainMapping& InSectionDomainMapping, FMeshData& InOutSectionMesh, EChannelUVUnwrapQuality Quality,
-			float SamplesPerSquareMeter, const FTransform& WorldTransform, bool bAcceptOutputOnFailure)
+			const FVEUVLayoutOptions& VEUVOptions, const FTransform& WorldTransform)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::CreateUVLayout_SetTriangleUVsThroughVolumeEncoding);
 
@@ -1032,12 +1030,13 @@ namespace MegaMeshChannelCollectionLocals
 			Config = FVEUVConfig::LowQuality();
 		}
 
+		Config.VoxelCount = VEUVOptions.VoxelCount;
 		Config.Packing.AtlasPackWidth = FMath::Max(1, InSectionDomainMapping.ImageResolution);
 		// Limit chart raster to 1024, for overlap detection
 		Config.Charting.RasterizationWidth = FMath::RoundUpToPowerOfTwo(FMath::Clamp(InSectionDomainMapping.ImageResolution, 64, 1024));
 
 		const double AreaInSquareMeters = InSectionDomainMapping.Area3D / 10000.0;
-		Config.Sampling.TotalSamples = FMath::Max(1, FMath::RoundToInt(SamplesPerSquareMeter * AreaInSquareMeters));
+		Config.Sampling.TotalSamples = FMath::Max(1, FMath::RoundToInt(VEUVOptions.SamplesPerSquareMeter * AreaInSquareMeters));
 
 		Config.DebugWorldTransform = WorldTransform;
 
@@ -1080,7 +1079,7 @@ namespace MegaMeshChannelCollectionLocals
 			return true;
 		};
 
-		if (!IsResultAcceptable(Result) && !bAcceptOutputOnFailure)
+		if (!IsResultAcceptable(Result) && !VEUVOptions.bAcceptOutputOnFailure)
 		{
 			InOutSectionMesh = MoveTemp(OldMesh);
 			return false;
@@ -1196,8 +1195,7 @@ void FChannelTextureRenderer::CreateSectionUVLayout(FMeshData& InOutSectionMesh,
 		// VEUV packs charts into the atlas internally; only re-evaluate the final UV-domain dimensions.
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		const bool bVEUVSucceeded = MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughVolumeEncoding(
-			DomainMapping, InOutSectionMesh, GenerationOptions.UVQuality, GenerationOptions.VEUVSamplesPerSquareMeter, OptionalWorldTransform,
-			GenerationOptions.bVEUVAcceptOutputOnFailure);
+			DomainMapping, InOutSectionMesh, GenerationOptions.UVQuality, GenerationOptions.VEUV, OptionalWorldTransform);
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		if (bVEUVSucceeded)

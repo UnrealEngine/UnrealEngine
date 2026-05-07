@@ -89,13 +89,6 @@ TAutoConsoleVariable<int32> CVarMeshPartition_PreviewSectionUVQuality(
 	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
 );
 
-TAutoConsoleVariable<float> CVarMeshPartition_VEUVSamplesPerSquareMeter(
-	TEXT("MeshPartition.Channels.VEUV.SamplesPerSquareMeter"),
-	0.025f,
-	TEXT("Sample budget heuristic for the Volume Encoded UV layout: target sample count per m^2 of section surface area. Increase for denser sampling. Default: 0.025."),
-	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
-);
-
 TAutoConsoleVariable<bool> CVarMeshPartition_VEUVEnableFailureFallback(
 	TEXT("MeshPartition.Channels.VEUV.EnableFailureFallback"),
 	true,
@@ -122,19 +115,20 @@ static TOptional<EChannelCollectionUVLayoutMethod> GetUVLayoutMethodCVarOverride
 	return {};
 }
 
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 FChannelCollectionUVLayoutOptions FChannelCollectionUVLayoutOptions::GetDefaults()
 {
-	return FChannelCollectionUVLayoutOptions
+	FChannelCollectionUVLayoutOptions Options
 	{
 		.TexelSize = FChannelTextureRenderer::DefaultTexelSize,
 		.MaxTextureResolution = FChannelTextureRenderer::DefaultMaxImageResolution,
 		.UVLayoutMethod = GetUVLayoutMethodCVarOverride().Get(EChannelCollectionUVLayoutMethod::ReferenceBoxProject),
-		.VEUVSamplesPerSquareMeter = CVarMeshPartition_VEUVSamplesPerSquareMeter.GetValueOnAnyThread(),
-		.bVEUVAcceptOutputOnFailure = !CVarMeshPartition_VEUVEnableFailureFallback.GetValueOnAnyThread(),
 	};
-}
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	Options.VEUV.bAcceptOutputOnFailure = !CVarMeshPartition_VEUVEnableFailureFallback.GetValueOnAnyThread();
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	
+	return Options;
+}
 
 FChannelCollectionUVLayoutOptions FChannelCollectionUVLayoutOptions::GetFromDefinition(const UMeshPartitionDefinition* InDefinition)
 {
@@ -143,12 +137,16 @@ FChannelCollectionUVLayoutOptions FChannelCollectionUVLayoutOptions::GetFromDefi
 	{
 		Options.TexelSize = InDefinition->GetChannelTexelSize();
 
-		// The cvar default is a -1 sentinel meaning "use the asset value".
+		// The UV-method cvar default is a -1 sentinel meaning "use the asset value".
 		// An explicit, valid cvar value overrides the per-asset choice; anything else falls through to the asset.
 		if (!GetUVLayoutMethodCVarOverride().IsSet())
 		{
 			Options.UVLayoutMethod = InDefinition->GetChannelUVLayoutMethod();
 		}
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		Options.VEUV.SamplesPerSquareMeter = InDefinition->GetChannelVEUVSamplesPerSquareMeter();
+		Options.VEUV.VoxelCount = InDefinition->GetChannelVEUVVoxelCount();
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	}
 	return Options;
 }
