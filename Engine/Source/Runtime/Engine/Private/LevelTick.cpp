@@ -103,6 +103,7 @@ DEFINE_STAT(STAT_PostTickComponentUpdate);
 DEFINE_STAT(STAT_PostTickComponentUpdateWait);
 
 DECLARE_CYCLE_STAT(TEXT("OnEndOfFrameUpdateDuringTick"), STAT_OnEndOfFrameUpdateDuringTick, STATGROUP_Game);
+TRACE_DECLARE_INT_COUNTER(UObjectCount, TEXT("UObject Count"));
 
 DEFINE_STAT(STAT_TickTime);
 DEFINE_STAT(STAT_WorldTickTime);
@@ -1971,6 +1972,7 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 		GEngine->ConditionalCollectGarbage();
 	}
 	
+	TRACE_COUNTER_SET(UObjectCount, GUObjectArray.GetObjectArrayNumMinusAvailable());
 
 	// players only request from last frame
 	if (bPlayersOnlyPending)
