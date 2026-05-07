@@ -30,7 +30,7 @@ private:
 		FAssetInfoCategory() {}
 		virtual ~FAssetInfoCategory() = default;
 
-		virtual uint64 GetId() const override { return uint64(Name.GetComparisonIndex().ToUnstableInt()); }
+		virtual uint32 GetId() const override { return Name.GetComparisonIndex().ToUnstableInt(); }
 
 		virtual FText GetDisplayName() const override { return DisplayName; }
 		virtual FLinearColor GetColor() const override { return Color; }

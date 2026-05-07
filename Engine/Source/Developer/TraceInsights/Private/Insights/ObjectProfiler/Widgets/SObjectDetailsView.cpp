@@ -130,7 +130,7 @@ private:
 				bActorNameCached = true;
 				FString Name;
 #if WITH_EDITOR
-				if (UObject* Obj = Item->Actor.Path.ResolveObject())
+				if (UObject* Obj = Item->Actor.GetPath().ResolveObject())
 				{
 					if (AActor* Actor = Cast<AActor>(Obj))
 					{
@@ -141,7 +141,7 @@ private:
 				if (Name.IsEmpty())
 				{
 					// Fallback: strip "PersistentLevel." prefix from sub-path.
-					FString SubPath = Item->Actor.Path.GetSubPathString();
+					FString SubPath = Item->Actor.GetPath().GetSubPathString();
 					int32 LastDotIndex;
 					if (SubPath.FindLastChar(TEXT('.'), LastDotIndex))
 					{
@@ -166,10 +166,11 @@ private:
 			return FText::GetEmpty();
 		}
 
-		const FString SubPath = Item->Actor.Path.GetSubPathString();
+		const FSoftObjectPath& ActorPath = Item->Actor.GetPath();
+		const FString SubPath = ActorPath.GetSubPathString();
 		const FString Path = SubPath.IsEmpty()
-			? Item->Actor.Path.GetAssetPathString()
-			: Item->Actor.Path.GetAssetPathString() + TEXT(".") + SubPath;
+			? ActorPath.GetAssetPathString()
+			: ActorPath.GetAssetPathString() + TEXT(".") + SubPath;
 		return FText::FromString(Path);
 	}
 
@@ -196,7 +197,7 @@ private:
 	bool IsBrowseToActorEnabled() const
 	{
 		TSharedPtr<FAssetInfoNode> Item = WeakItem.Pin();
-		return Item.IsValid() && Item->Actor.Path.IsValid();
+		return Item.IsValid() && Item->Actor.GetPath().IsValid();
 	}
 
 	FReply OnBrowseToActorClicked()
@@ -576,7 +577,7 @@ void SObjectDetailsView::AddObjectNode(TSharedPtr<FObjectNode> InObjectNode)
 	if (ActorSet)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(AddObjectNode_AddActors);
-		for (const FActorInfo& Actor : ActorSet->Actors)
+		for (const FActorInfo& Actor : ActorSet->GetActors())
 		{
 			bool bIsAlreadyInSet = false;
 			UniqueActors.Add(Actor, &bIsAlreadyInSet);
