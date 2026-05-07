@@ -1521,6 +1521,8 @@ void FPVGrower::ApicalGrowthCycle(const FPVGrowerParams& InGrowerParams, TArray<
 			NewPoint->Bud.LateralMeristem = FPVBudLateralMeristem(0,Sprout->Bud.LateralMeristem.Multiplier,0,0,0,(Sprout->LengthFromRoot + Sprout->NextAxialElongations[0]),0);
 			NewPoint->SeedInfo = Sprout->SeedInfo;
 			NewPoint->LengthFromRoot = NewPoint->Bud.LateralMeristem.RootDistance;
+			NewPoint->Bud.LightDetected = Sprout->Bud.LightDetected;
+			
 			if(Sprout->Bud.Development.Generation > 1)
 			{
 				NewPoint->LengthFromTrunk = GetLengthFromTrunk(Sprout, Sprout->NextAxialElongations[0]);
@@ -1722,6 +1724,7 @@ void FPVGrower::AxillaryGrowthCycle(const FPVGrowerParams& InGrowerParams, TArra
 				NewPoint->Bud.Direction = FPVBudDirection{BaseApicalDirection, BaseAxillaryDirection, BaseApicalDirection, BaseApicalDirection, BaseApicalDirection, BaseUpVector};
 				NewPoint->Bud.LateralMeristem = FPVBudLateralMeristem(0,LateralMultiplier,0,0,ParentDot,(Sprout->LengthFromRoot + Sprout->NextAxialElongations[i]),0);
 				NewPoint->LengthFromRoot = NewPoint->Bud.LateralMeristem.RootDistance;
+				NewPoint->Bud.LightDetected = Sprout->Bud.LightDetected;
 
 				if(Sprout->Bud.Development.Generation > 1)
 				{
@@ -1897,6 +1900,8 @@ void FPVGrower::CodominantSprouting(const FPVGrowerParams& InGrowerParams, UPVGr
 		NewPoint->Bud.Direction = FPVBudDirection{BaseApicalDirection, BaseAxillaryDirection, BaseApicalDirection, BaseApicalDirection, BaseApicalDirection, BaseUpVector};
 		NewPoint->Bud.LateralMeristem = FPVBudLateralMeristem(0,LateralMultiplier,0,0,ParentDot,(Sprout->LengthFromRoot + Sprout->NextAxialElongations[i]),0);
     	NewPoint->LengthFromRoot = NewPoint->Bud.LateralMeristem.RootDistance;
+    	NewPoint->Bud.LightDetected = Sprout->Bud.LightDetected;
+    	
     	if(Sprout->Bud.Development.Generation > 1)
     	{
     		NewPoint->LengthFromTrunk = GetLengthFromTrunk(Sprout, Sprout->NextAxialElongations[i]);
