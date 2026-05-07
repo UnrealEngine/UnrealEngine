@@ -12,7 +12,6 @@ using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace HordeServer.Server
@@ -29,16 +28,14 @@ namespace HordeServer.Server
 
 		readonly IServiceProvider _serviceProvider;
 		readonly IOptionsSnapshot<ComputeConfig> _computeConfig;
-		readonly ILogger<PoolsServerController> _logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public PoolsServerController(IServiceProvider serviceProvider, IOptionsSnapshot<ComputeConfig> computeConfig, ILogger<PoolsServerController> logger)
+		public PoolsServerController(IServiceProvider serviceProvider, IOptionsSnapshot<ComputeConfig> computeConfig)
 		{
 			_serviceProvider = serviceProvider;
 			_computeConfig = computeConfig;
-			_logger = logger;
 		}
 
 		/// <summary>
