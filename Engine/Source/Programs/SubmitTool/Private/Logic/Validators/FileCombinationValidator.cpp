@@ -164,7 +164,7 @@ bool FFileCombinationValidator::EvaluateRules(const TArray<FSCFileRef>& InAllFil
 			const bool bForceWarning = Rule.Severity == EFileCombinationRuleSeverity::Warning;
 			LogFailure(Msg, bForceWarning);
 
-			if (!bForceWarning)
+			if (!bForceWarning && Definition->bTreatWarningsAsErrors)
 			{
 				bAllErrorRulesPassed = false;
 			}
