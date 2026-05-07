@@ -347,7 +347,7 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		if (DefaultValue)
 		{
 			UE_LOGF(LogProperty, Warning,
-				"Failed to serialize value for non-nullable property %ls (previously: %ls) in object %ls. Reference will be defaulted to %ls.",
+				"Failed to serialize value for non-nullable property %ls (previously: %ls) while serializing object %ls. Reference will be defaulted to %ls.",
 				*GetFullName(),
 				*GetFullNameSafe(CurrentValue),
 				*GetPathNameSafe(SerializingObject),
@@ -357,7 +357,7 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		else if (NonNullableBehavior == ENonNullableBehavior::LogWarning)
 		{
 			UE_LOGF(LogProperty, Warning,
-				"Failed to serialize value for non-nullable property %ls (previously: %ls) in object %ls. Reference will be nulled%ls - will cause a runtime error if accessed.",
+				"Failed to serialize value for non-nullable property %ls (previously: %ls) while serializing object %ls. Reference will be nulled%ls - will cause a runtime error if accessed.",
 				*GetFullName(),
 				*GetFullNameSafe(CurrentValue),
 				*GetPathNameSafe(SerializingObject),
@@ -367,7 +367,7 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		else
 		{
 			UE_LOGF(LogProperty, Error,
-				"Failed to serialize value for non-nullable property %ls (previously: %ls) in object %ls. Reference will be nulled%ls - will cause a runtime error if accessed.",
+				"Failed to serialize value for non-nullable property %ls (previously: %ls) while serializing object %ls. Reference will be nulled%ls - will cause a runtime error if accessed.",
 				*GetFullName(),
 				*GetFullNameSafe(CurrentValue),
 				*GetPathNameSafe(SerializingObject),
