@@ -3,6 +3,7 @@
 #include "DataVisualizations/PCGTexture2DArrayDataVisualization.h"
 
 #include "DataVisualizations/PCGVisualizationTexture2D.h"
+#include "Widgets/SPCGTextureSliceSelector.h"
 
 #include "Data/PCGTexture2DArrayData.h"
 
@@ -41,16 +42,17 @@ FPCGSetupSceneFunc FPCGTexture2DArrayDataVisualization::GetViewportSetupFunc(con
 			return;
 		}
 
+		const EPCGTextureResourceType ResourceType = WeakData->GetResourceType();
 		TObjectPtr<UTexture> Texture = nullptr;
 		bool bIsTextureArray = false;
-		uint16 SliceIndex = 0; // @todo_pcg: Need some custom widget to choose the desired slice index. Default to 0 for now.
+		const uint16 SliceIndex = 0;
 
-		if (WeakData->GetResourceType() == EPCGTextureResourceType::TextureObject)
+		if (ResourceType == EPCGTextureResourceType::TextureObject)
 		{
 			Texture = WeakData->GetTexture();
 			bIsTextureArray = true;
 		}
-		else if (WeakData->GetResourceType() == EPCGTextureResourceType::ExportedTexture)
+		else if (ResourceType == EPCGTextureResourceType::ExportedTexture)
 		{
 			FPCGVisualizationTexture2DParams VisParams;
 			VisParams.TextureRHI = WeakData->GetRHI();
@@ -81,6 +83,14 @@ FPCGSetupSceneFunc FPCGTexture2DArrayDataVisualization::GetViewportSetupFunc(con
 		}
 
 		InOutParams.ManagedResources.Add(MaterialInstance);
+
+		if (WeakData->GetArraySize() > 1)
+		{
+			InOutParams.ViewportToolbarWidget = SNew(SPCGTextureSliceSelector)
+				.WeakData(WeakData)
+				.WeakMaterial(MaterialInstance)
+				.ViewportClient(InOutParams.EditorViewportClient);
+		}
 
 		TObjectPtr<UStaticMeshComponent> MeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 		MeshComponent->SetStaticMesh(Cast<UStaticMesh>(InOutParams.Resources[0]));
