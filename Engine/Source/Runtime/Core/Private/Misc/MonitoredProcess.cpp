@@ -199,8 +199,8 @@ void FMonitoredProcess::TickInternal()
 		// Indicate failure in the return code
 		ReturnCode.Store(-1);
 
-		CanceledDelegate.ExecuteIfBound();
 		bIsRunning = false;
+		CanceledDelegate.ExecuteIfBound();
 	}
 	else if (!FPlatformProcess::IsProcRunning(ProcessHandle))
 	{
@@ -224,8 +224,8 @@ void FMonitoredProcess::TickInternal()
 			ReturnCode.Store(-1);
 		}
 
-		CompletedDelegate.ExecuteIfBound(ReturnCode);
 		bIsRunning = false;
+		CompletedDelegate.ExecuteIfBound(ReturnCode);
 	}
 	else
 	{
