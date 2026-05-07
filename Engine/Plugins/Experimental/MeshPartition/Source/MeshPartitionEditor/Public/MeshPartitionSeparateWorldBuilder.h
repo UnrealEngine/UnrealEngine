@@ -28,10 +28,26 @@ struct FSeparateWorldBuilder
 	void ClearRequests();
 
 private:
-	void InitializeToBuildOutOfWorldPackage(const FString& InWorldPackageName);
-	void BuildCompiledSectionMesh(MeshPartition::ACompiledSection* InCompiledSection, FName InBuildVariantName);
-	void TeardownBuilderWorld();
+	// RAII guard for the BuilderWorld lifecycle. Constructs the BuilderWorld + package
+	// on entry; on exit, clears GroupBuildCache->Entries (cached modifier actor refs)
+	// before tearing the world down so cache entries never outlive the world they
+	// live in. Stack-only, used by Tick().
+	class FBuilderWorldScope
+	{
+	public:
+		FBuilderWorldScope(FSeparateWorldBuilder& InOwner, const FString& InWorldPackageName);
+		~FBuilderWorldScope();
 
+		UE_NONCOPYABLE(FBuilderWorldScope)
+
+	private:
+		FSeparateWorldBuilder& Owner;
+	};
+
+private:
+	void BuildCompiledSectionMesh(MeshPartition::ACompiledSection* InCompiledSection, FName InBuildVariantName);
+
+private:
 	// Current package used as a container for the separate world
 	UPROPERTY()
 	TObjectPtr<UPackage> BuilderPackage;
@@ -47,7 +63,7 @@ private:
 	TArray<FGuid> AllMegaMeshGuidsInWorld;
 
 	// Per-group build cache for grid-split sections (avoids N full mesh rebuilds per group).
-	// Created lazily on first grid-split build, cleared after each Tick().
+	// Lifetime is enforced by FBuilderWorldScope.
 	TSharedPtr<FModifierGroupBuildCache> GroupBuildCache;
 };
 } // namespace UE::MeshPartition
