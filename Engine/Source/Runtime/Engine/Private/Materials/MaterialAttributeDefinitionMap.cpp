@@ -2,6 +2,7 @@
 
 #include "Materials/MaterialAttributeDefinitionMap.h"
 
+#include "HAL/CriticalSection.h"
 #include "MaterialCompiler.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
@@ -18,6 +19,7 @@
 #include "Materials/MaterialExpressionMaterialCache.h"
 #include "Materials/MaterialExpressionTemporalResponsivenessOutput.h"
 #include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
+#include "Misc/ScopeRWLock.h"
 #include "Serialization/ShaderKeyGenerator.h"
 #include "SubstrateDefinitions.h"
 #include "RenderUtils.h"
@@ -127,6 +129,12 @@ FMaterialCustomOutputAttributeDefintion::FMaterialCustomOutputAttributeDefintion
 //////////////////////////////////////////////////////////////////////////
 
 FMaterialAttributeDefinitionMap FMaterialAttributeDefinitionMap::GMaterialPropertyAttributesMap;
+namespace UE::MaterialAttributeDefinitionMap
+{
+
+FRWLock GlobalDDCStringLock;
+
+} // namespace UE::MaterialAttributeDefinitionMap
 
 FMaterialAttributeDefinitionMap::FMaterialAttributeDefinitionMap()
 	: AttributeDDCString(TEXT(""))
@@ -139,6 +147,8 @@ FMaterialAttributeDefinitionMap::FMaterialAttributeDefinitionMap()
 /** Compiles the default expression for a material attribute */
 int32 FMaterialAttributeDefinitionMap::CompileDefaultExpression(FMaterialCompiler* Compiler, EMaterialProperty Property)
 {
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	FMaterialAttributeDefintion* Attribute = GMaterialPropertyAttributesMap.Find(Property);
 	return Attribute->CompileDefaultValue(Compiler);
 }
@@ -146,6 +156,8 @@ int32 FMaterialAttributeDefinitionMap::CompileDefaultExpression(FMaterialCompile
 /** Compiles the default expression for a material attribute */
 int32 FMaterialAttributeDefinitionMap::CompileDefaultExpression(FMaterialCompiler* Compiler, const FGuid& AttributeID)
 {
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	FMaterialAttributeDefintion* Attribute = GMaterialPropertyAttributesMap.Find(AttributeID);
 	return Attribute->CompileDefaultValue(Compiler);
 }
@@ -153,6 +165,8 @@ int32 FMaterialAttributeDefinitionMap::CompileDefaultExpression(FMaterialCompile
 /** Returns the display name of a material attribute */
 const FString& FMaterialAttributeDefinitionMap::GetAttributeName(EMaterialProperty Property)
 {
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	FMaterialAttributeDefintion* Attribute = GMaterialPropertyAttributesMap.Find(Property);
 	return Attribute->AttributeName;
 }
@@ -160,6 +174,8 @@ const FString& FMaterialAttributeDefinitionMap::GetAttributeName(EMaterialProper
 /** Returns the display name of a material attribute */
 const FString& FMaterialAttributeDefinitionMap::GetAttributeName(const FGuid& AttributeID)
 {
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	FMaterialAttributeDefintion* Attribute = GMaterialPropertyAttributesMap.Find(AttributeID);
 	return Attribute->AttributeName;
 }
@@ -172,8 +188,9 @@ FText FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(EMaterialProper
 		return FText::FromString(GetAttributeName(Property));
 	}
 
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
 	FMaterialAttributeDefintion* Attribute = GMaterialPropertyAttributesMap.Find(Property);
-	return GetAttributeOverrideForMaterial(Attribute->AttributeID, Material);
+	return GetAttributeOverrideForMaterialInLock(Attribute->AttributeID, Material);
 }
 
 /** Returns the display name of a material attribute, accounting for overrides based on properties of a given material */
@@ -184,13 +201,16 @@ FText FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(const FGuid& At
 		return FText::FromString(GetAttributeName(AttributeID));
 	}
 
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
 	FMaterialAttributeDefintion* Attribute = GMaterialPropertyAttributesMap.Find(AttributeID);
-	return GetAttributeOverrideForMaterial(AttributeID, Material);
+	return GetAttributeOverrideForMaterialInLock(AttributeID, Material);
 }
 
 /** Returns the value type of a material attribute */
 EMaterialValueType FMaterialAttributeDefinitionMap::GetValueType(EMaterialProperty Property)
 {
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	FMaterialAttributeDefintion* Attribute = GMaterialPropertyAttributesMap.Find(Property);
 	return Attribute->ValueType;
 }
@@ -198,6 +218,8 @@ EMaterialValueType FMaterialAttributeDefinitionMap::GetValueType(EMaterialProper
 /** Returns the value type of a material attribute */
 EMaterialValueType FMaterialAttributeDefinitionMap::GetValueType(const FGuid& AttributeID)
 {
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	FMaterialAttributeDefintion* Attribute = GMaterialPropertyAttributesMap.Find(AttributeID);
 	return Attribute->ValueType;
 }
@@ -205,6 +227,8 @@ EMaterialValueType FMaterialAttributeDefinitionMap::GetValueType(const FGuid& At
 /** Returns the default value of a material property */
 FVector4f FMaterialAttributeDefinitionMap::GetDefaultValue(EMaterialProperty Property)
 {
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	FMaterialAttributeDefintion* Attribute = GMaterialPropertyAttributesMap.Find(Property);
 	return (FVector4f)Attribute->DefaultValue;
 }
@@ -212,6 +236,8 @@ FVector4f FMaterialAttributeDefinitionMap::GetDefaultValue(EMaterialProperty Pro
 /** Returns the default value of a material attribute */
 FVector4f FMaterialAttributeDefinitionMap::GetDefaultValue(const FGuid& AttributeID)
 {
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	FMaterialAttributeDefintion* Attribute = GMaterialPropertyAttributesMap.Find(AttributeID);
 	return (FVector4f)Attribute->DefaultValue;
 }
@@ -219,6 +245,8 @@ FVector4f FMaterialAttributeDefinitionMap::GetDefaultValue(const FGuid& Attribut
 /** Returns the shader frequency of a material attribute */
 EShaderFrequency FMaterialAttributeDefinitionMap::GetShaderFrequency(EMaterialProperty Property)
 {
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	FMaterialAttributeDefintion* Attribute = GMaterialPropertyAttributesMap.Find(Property);
 	return Attribute->ShaderFrequency;
 }
@@ -226,11 +254,20 @@ EShaderFrequency FMaterialAttributeDefinitionMap::GetShaderFrequency(EMaterialPr
 /** Returns the shader frequency of a material attribute */
 EShaderFrequency FMaterialAttributeDefinitionMap::GetShaderFrequency(const FGuid& AttributeID)
 {
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	FMaterialAttributeDefintion* Attribute = GMaterialPropertyAttributesMap.Find(AttributeID);
 	return Attribute->ShaderFrequency;
 }
 
 int32 FMaterialAttributeDefinitionMap::GetIndex(EMaterialProperty Property)
+{
+	// GetIndexInLock that takes a Property actually doesn't need the lock, so
+	// we don't enter it here; this function is just an alias for GetIndexInLock.
+	return GetIndexInLock(Property);
+}
+
+int32 FMaterialAttributeDefinitionMap::GetIndexInLock(EMaterialProperty Property)
 {
 	if (Property == MP_CustomOutput || Property == MP_MAX)
 	{
@@ -240,6 +277,12 @@ int32 FMaterialAttributeDefinitionMap::GetIndex(EMaterialProperty Property)
 }
 
 int32 FMaterialAttributeDefinitionMap::GetIndex(const FGuid& AttributeID)
+{
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+	return GetIndexInLock(AttributeID);
+}
+
+int32 FMaterialAttributeDefinitionMap::GetIndexInLock(const FGuid& AttributeID)
 {
 	if (FMaterialAttributeDefintion* Attribute = GMaterialPropertyAttributesMap.Find(AttributeID))
 	{
@@ -259,7 +302,14 @@ int32 FMaterialAttributeDefinitionMap::GetIndex(const FGuid& AttributeID)
 
 uint64 FMaterialAttributeDefinitionMap::GetBitmask(EMaterialProperty Property)
 {
-	const int32 Index = FMaterialAttributeDefinitionMap::GetIndex(Property);
+	// GetBitmaskInLock that takes a Property actually doesn't need the lock, so
+	// we don't enter it here; this function is just an alias for GetBitmaskInLock.
+	return GetBitmaskInLock(Property);
+}
+
+uint64 FMaterialAttributeDefinitionMap::GetBitmaskInLock(EMaterialProperty Property)
+{
+	const int32 Index = FMaterialAttributeDefinitionMap::GetIndexInLock(Property);
 	if (Index != INDEX_NONE)
 	{
 		const uint64 Result = 1ull << static_cast<uint32>(Index);
@@ -270,7 +320,14 @@ uint64 FMaterialAttributeDefinitionMap::GetBitmask(EMaterialProperty Property)
 
 uint64 FMaterialAttributeDefinitionMap::GetBitmask(const FGuid& AttributeID)
 {
-	const int32 Index = FMaterialAttributeDefinitionMap::GetIndex(AttributeID);
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
+	return GetBitmaskInLock(AttributeID);
+}
+
+uint64 FMaterialAttributeDefinitionMap::GetBitmaskInLock(const FGuid& AttributeID)
+{
+	const int32 Index = FMaterialAttributeDefinitionMap::GetIndexInLock(AttributeID);
 	if (Index != INDEX_NONE)
 	{
 		const uint64 Result = 1ull << static_cast<uint32>(Index);
@@ -291,16 +348,18 @@ bool FMaterialAttributeDefinitionMap::IsAttributeInBitmask(uint64 Bitmask, const
 	return (AttributeMask & Bitmask) != 0;
 }
 
-/** Returns the attribute ID for a matching material property */
 FGuid FMaterialAttributeDefinitionMap::GetID(EMaterialProperty Property)
 {
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	FMaterialAttributeDefintion* Attribute = GMaterialPropertyAttributesMap.Find(Property);
 	return Attribute->AttributeID;
 }
 
-/** Returns a the material property matching the specified attribute AttributeID */
 EMaterialProperty FMaterialAttributeDefinitionMap::GetProperty(const FGuid& AttributeID)
 {
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	if (FMaterialAttributeDefintion* Attribute = GMaterialPropertyAttributesMap.Find(AttributeID))
 	{
 		return Attribute->Property;
@@ -308,16 +367,18 @@ EMaterialProperty FMaterialAttributeDefinitionMap::GetProperty(const FGuid& Attr
 	return MP_MAX;
 }
 
-/** Returns the custom blend function of a material attribute */
 MaterialAttributeBlendFunction FMaterialAttributeDefinitionMap::GetBlendFunction(const FGuid& AttributeID)
 {
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	FMaterialAttributeDefintion* Attribute = GMaterialPropertyAttributesMap.Find(AttributeID);
 	return Attribute->BlendFunction;
 }
 
-/** Returns a default attribute AttributeID */
 FGuid FMaterialAttributeDefinitionMap::GetDefaultID()
 {
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	return GMaterialPropertyAttributesMap.Find(MP_MAX)->AttributeID;
 }
 
@@ -381,15 +442,15 @@ void FMaterialAttributeDefinitionMap::InitializeAttributeMap()
 	Add(FGuid(0xA0119D44, 0xC456450D, 0x9C39C933, 0x1F72D8D1), TEXT("TessellationMultiplier"), MP_TessellationMultiplier_DEPRECATED, MCT_Float, FVector4(1, 0, 0, 0), SF_Vertex, INDEX_NONE, bHideAttribute);
 
 	// UMaterialExpression custom outputs
-	AddCustomAttribute(FGuid(0xfbd7b46e, 0xb1234824, 0xbde76b23, 0x609f984c), UMaterialExpressionBentNormalCustomOutput::StaticClass(), "BentNormal", "GetBentNormal", 0, MCT_Float3, FVector4(0, 0, 1, 0), SF_Pixel);
-	AddCustomAttribute(FGuid(0xAA3D5C04, 0x16294716, 0xBBDEC869, 0x6A27DD72), UMaterialExpressionClearCoatNormalCustomOutput::StaticClass(), "ClearCoatBottomNormal", "ClearCoatBottomNormal", 0, MCT_Float3, FVector4(0, 0, 1, 0), SF_Pixel);
-	AddCustomAttribute(FGuid(0x8EAB2CB2, 0x73634A24, 0x8CD14F47, 0x3F9C8E55), UMaterialExpressionTangentOutput::StaticClass(), "CustomEyeTangent", "GetTangentOutput", 0, MCT_Float3, FVector4(0, 0, 0, 0), SF_Pixel);
-	AddCustomAttribute(FGuid(0xF2D8C70E, 0x42ECA0D1, 0x4652D0AD, 0xB785A065), UMaterialExpressionThinTranslucentMaterialOutput::StaticClass(), "TransmittanceColor", "GetThinTranslucentMaterialOutput", 0, MCT_Float3, FVector4(0.5, 0.5, 0.5, 0), SF_Pixel);
-	AddCustomAttribute(FGuid(0xAAA1D0E0, 0xE312458E, 0xF3556BAD, 0xA01277CD), UMaterialExpressionThinTranslucentMaterialOutput::StaticClass(), "ThinTranslucentSurfaceCoverage", "GetThinTranslucentMaterialOutput", 1, MCT_Float, FVector4(1, 0, 0, 0), SF_Pixel);
-	AddCustomAttribute(FGuid(0xDB380E51, 0xBDED47B6, 0xB185A8BE, 0x8EACBFA4), UMaterialExpressionFirstPersonOutput::StaticClass(), "FirstPersonInterpolationAlpha", "GetFirstPersonOutput", 0, MCT_Float, FVector4(1, 0, 0, 0), SF_Vertex, true /*bNeedsPreviousFrameEvaluation*/);
-	AddCustomAttribute(FGuid(0x6B1237CA, 0x1B8C43C2, 0xA9C8A020, 0x430F1258), UMaterialExpressionMaterialCache::StaticClass(), "MaterialCache", "MaterialCache", 0, MCT_Float4, FVector4(0, 0, 0, 0), SF_Pixel);
-	AddCustomAttribute(FGuid(0xB58CD3FB, 0x8CB4411D, 0x83C4C11E, 0xF89953AD), UMaterialExpressionTemporalResponsivenessOutput::StaticClass(), "TemporalResponsiveness", "GetTemporalResponsivenessOutput", 0, MCT_Float, FVector4(0, 0, 0, 0), SF_Pixel);
-	AddCustomAttribute(FGuid(0x48A2CEAB, 0x8E63473F, 0x821345BC, 0x6FA907F7), UMaterialExpressionMotionVectorWorldOffsetOutput::StaticClass(), "MotionVectorWorldOffset", "GetMotionVectorWorldOffsetOutput", 0, MCT_Float3, FVector4(0, 0, 0, 0), SF_Pixel);
+	AddCustomAttributeInner(FGuid(0xfbd7b46e, 0xb1234824, 0xbde76b23, 0x609f984c), UMaterialExpressionBentNormalCustomOutput::StaticClass(), "BentNormal", "GetBentNormal", 0, MCT_Float3, FVector4(0, 0, 1, 0), SF_Pixel);
+	AddCustomAttributeInner(FGuid(0xAA3D5C04, 0x16294716, 0xBBDEC869, 0x6A27DD72), UMaterialExpressionClearCoatNormalCustomOutput::StaticClass(), "ClearCoatBottomNormal", "ClearCoatBottomNormal", 0, MCT_Float3, FVector4(0, 0, 1, 0), SF_Pixel);
+	AddCustomAttributeInner(FGuid(0x8EAB2CB2, 0x73634A24, 0x8CD14F47, 0x3F9C8E55), UMaterialExpressionTangentOutput::StaticClass(), "CustomEyeTangent", "GetTangentOutput", 0, MCT_Float3, FVector4(0, 0, 0, 0), SF_Pixel);
+	AddCustomAttributeInner(FGuid(0xF2D8C70E, 0x42ECA0D1, 0x4652D0AD, 0xB785A065), UMaterialExpressionThinTranslucentMaterialOutput::StaticClass(), "TransmittanceColor", "GetThinTranslucentMaterialOutput", 0, MCT_Float3, FVector4(0.5, 0.5, 0.5, 0), SF_Pixel);
+	AddCustomAttributeInner(FGuid(0xAAA1D0E0, 0xE312458E, 0xF3556BAD, 0xA01277CD), UMaterialExpressionThinTranslucentMaterialOutput::StaticClass(), "ThinTranslucentSurfaceCoverage", "GetThinTranslucentMaterialOutput", 1, MCT_Float, FVector4(1, 0, 0, 0), SF_Pixel);
+	AddCustomAttributeInner(FGuid(0xDB380E51, 0xBDED47B6, 0xB185A8BE, 0x8EACBFA4), UMaterialExpressionFirstPersonOutput::StaticClass(), "FirstPersonInterpolationAlpha", "GetFirstPersonOutput", 0, MCT_Float, FVector4(1, 0, 0, 0), SF_Vertex, true /*bNeedsPreviousFrameEvaluation*/);
+	AddCustomAttributeInner(FGuid(0x6B1237CA, 0x1B8C43C2, 0xA9C8A020, 0x430F1258), UMaterialExpressionMaterialCache::StaticClass(), "MaterialCache", "MaterialCache", 0, MCT_Float4, FVector4(0, 0, 0, 0), SF_Pixel);
+	AddCustomAttributeInner(FGuid(0xB58CD3FB, 0x8CB4411D, 0x83C4C11E, 0xF89953AD), UMaterialExpressionTemporalResponsivenessOutput::StaticClass(), "TemporalResponsiveness", "GetTemporalResponsivenessOutput", 0, MCT_Float, FVector4(0, 0, 0, 0), SF_Pixel);
+	AddCustomAttributeInner(FGuid(0x48A2CEAB, 0x8E63473F, 0x821345BC, 0x6FA907F7), UMaterialExpressionMotionVectorWorldOffsetOutput::StaticClass(), "MotionVectorWorldOffset", "GetMotionVectorWorldOffsetOutput", 0, MCT_Float3, FVector4(0, 0, 0, 0), SF_Pixel);
 }
 
 void FMaterialAttributeDefinitionMap::Add(const FGuid& AttributeID, const FString& AttributeName, EMaterialProperty Property,
@@ -437,7 +498,7 @@ FMaterialAttributeDefintion* FMaterialAttributeDefinitionMap::Find(EMaterialProp
 	return Find(MP_MAX);
 }
 
-FText FMaterialAttributeDefinitionMap::GetAttributeOverrideForMaterial(const FGuid& AttributeID, UMaterial* Material)
+FText FMaterialAttributeDefinitionMap::GetAttributeOverrideForMaterialInLock(const FGuid& AttributeID, UMaterial* Material)
 {
 	TArray<TKeyValuePair<EMaterialShadingModel, FString>> CustomPinNames;
 	EMaterialProperty Property = GMaterialPropertyAttributesMap.Find(AttributeID)->Property;
@@ -462,7 +523,8 @@ FText FMaterialAttributeDefinitionMap::GetAttributeOverrideForMaterial(const FGu
 	case MP_Metallic:
 		CustomPinNames.Add({ MSM_Hair, LOCTEXT("Scatter", "Scatter").ToString()});
 		CustomPinNames.Add({ MSM_Eye, LOCTEXT("Curvature", "Curvature").ToString()});
-		return FText::FromString(GetPinNameFromShadingModelField(Material->GetShadingModels(), CustomPinNames, LOCTEXT("Metallic", "Metallic").ToString()));
+		return FText::FromString(GetPinNameFromShadingModelFieldInLock(Material->GetShadingModels(), CustomPinNames,
+			LOCTEXT("Metallic", "Metallic").ToString()));
 	case MP_Specular:
 		return LOCTEXT("Specular", "Specular");
 	case MP_Roughness:
@@ -471,7 +533,8 @@ FText FMaterialAttributeDefinitionMap::GetAttributeOverrideForMaterial(const FGu
 		return LOCTEXT("Anisotropy", "Anisotropy");
 	case MP_Normal:
 		CustomPinNames.Add({ MSM_Hair, LOCTEXT("Tangent", "Tangent").ToString() });
-		return FText::FromString(GetPinNameFromShadingModelField(Material->GetShadingModels(), CustomPinNames, LOCTEXT("Normal", "Normal").ToString()));
+		return FText::FromString(GetPinNameFromShadingModelFieldInLock(Material->GetShadingModels(), CustomPinNames,
+			LOCTEXT("Normal", "Normal").ToString()));
 	case MP_Tangent:
 		return LOCTEXT("Tangent", "Tangent");
 	case MP_WorldPositionOffset:
@@ -488,18 +551,21 @@ FText FMaterialAttributeDefinitionMap::GetAttributeOverrideForMaterial(const FGu
 			return LOCTEXT("Extinction", "Extinction");
 		}
 		CustomPinNames.Add({ MSM_Cloth, LOCTEXT("FuzzColor", "Fuzz Color").ToString() });
-		return FText::FromString(GetPinNameFromShadingModelField(Material->GetShadingModels(), CustomPinNames, LOCTEXT("SubsurfaceColor", "Subsurface Color").ToString()));
+		return FText::FromString(GetPinNameFromShadingModelFieldInLock(Material->GetShadingModels(), CustomPinNames,
+			LOCTEXT("SubsurfaceColor", "Subsurface Color").ToString()));
 	case MP_CustomData0:
 		CustomPinNames.Add({ MSM_ClearCoat, LOCTEXT("ClearCoat", "Clear Coat").ToString() });
 		CustomPinNames.Add({ MSM_Hair, LOCTEXT("Backlit", "Backlit").ToString() });
 		CustomPinNames.Add({ MSM_Cloth, LOCTEXT("Cloth", "Cloth").ToString() });
 		CustomPinNames.Add({ MSM_Eye, LOCTEXT("IrisMask", "Iris Mask").ToString() });
 		CustomPinNames.Add({ MSM_SubsurfaceProfile, LOCTEXT("Curvature", "Curvature").ToString() });
-		return FText::FromString(GetPinNameFromShadingModelField(Material->GetShadingModels(), CustomPinNames, LOCTEXT("CustomData0", "Custom Data 0").ToString()));
+		return FText::FromString(GetPinNameFromShadingModelFieldInLock(Material->GetShadingModels(), CustomPinNames,
+			LOCTEXT("CustomData0", "Custom Data 0").ToString()));
 	case MP_CustomData1:
 		CustomPinNames.Add({ MSM_ClearCoat, LOCTEXT("ClearCoatRoughness", "Clear Coat Roughness").ToString() });
 		CustomPinNames.Add({ MSM_Eye, LOCTEXT("IrisDistance", "Iris Distance").ToString() });
-		return FText::FromString(GetPinNameFromShadingModelField(Material->GetShadingModels(), CustomPinNames, LOCTEXT("CustomData1", "Custom Data 1").ToString()));
+		return FText::FromString(GetPinNameFromShadingModelFieldInLock(Material->GetShadingModels(), CustomPinNames,
+			LOCTEXT("CustomData1", "Custom Data 1").ToString()));
 	case MP_AmbientOcclusion:
 		return LOCTEXT("AmbientOcclusion", "Ambient Occlusion");
 	case MP_Refraction:
@@ -535,7 +601,9 @@ FText FMaterialAttributeDefinitionMap::GetAttributeOverrideForMaterial(const FGu
 	return  LOCTEXT("Missing", "Missing");
 }
 
-FString FMaterialAttributeDefinitionMap::GetPinNameFromShadingModelField(FMaterialShadingModelField InShadingModels, const TArray<TKeyValuePair<EMaterialShadingModel, FString>>& InCustomShadingModelPinNames, const FString& InDefaultPinName)
+FString FMaterialAttributeDefinitionMap::GetPinNameFromShadingModelFieldInLock(FMaterialShadingModelField InShadingModels,
+	const TArray<TKeyValuePair<EMaterialShadingModel, FString>>& InCustomShadingModelPinNames,
+	const FString& InDefaultPinName)
 {
 	FString OutPinName;
 	for (const TKeyValuePair<EMaterialShadingModel, FString>& CustomShadingModelPinName : InCustomShadingModelPinNames)
@@ -578,8 +646,19 @@ void FMaterialAttributeDefinitionMap::AppendDDCKeyString(FString& String)
 
 void FMaterialAttributeDefinitionMap::AppendDDCKey(FShaderKeyGenerator& KeyGen)
 {
-	FString& DDCString = GMaterialPropertyAttributesMap.AttributeDDCString;
+	{
+		FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+		const FString& DDCString = GMaterialPropertyAttributesMap.AttributeDDCString;
+		if (DDCString.Len() != 0)
+		{
+			// TODO: In debug force re-generate DDC string and compare to catch invalid runtime changes
+			KeyGen.Append(DDCString);
+			return;
+		}
+	}
 
+	FWriteScopeLock WriteScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+	FString& DDCString = GMaterialPropertyAttributesMap.AttributeDDCString;
 	if (DDCString.Len() == 0)
 	{
 		FString AttributeIDs;
@@ -617,32 +696,52 @@ void FMaterialAttributeDefinitionMap::AddCustomAttribute(
 	const FString& FunctionName,
 	int32 OutputIndex,
 	EMaterialValueType ValueType,
-	const FVector4& DefaultValue, 
+	const FVector4& DefaultValue,
+	EShaderFrequency ShaderFrequency,
+	bool bNeedsPreviousFrameEvaluation,
+	MaterialAttributeBlendFunction BlendFunction /*= nullptr*/)
+{
+	FWriteScopeLock WriteScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
+	GMaterialPropertyAttributesMap.AddCustomAttributeInner(AttributeID, ExpressionClass, AttributeName, FunctionName,
+		OutputIndex, ValueType, DefaultValue, ShaderFrequency, bNeedsPreviousFrameEvaluation, BlendFunction);
+}
+
+void FMaterialAttributeDefinitionMap::AddCustomAttributeInner(
+	const FGuid& AttributeID,
+	UClass* ExpressionClass,
+	const FString& AttributeName,
+	const FString& FunctionName,
+	int32 OutputIndex,
+	EMaterialValueType ValueType,
+	const FVector4& DefaultValue,
 	EShaderFrequency ShaderFrequency,
 	bool bNeedsPreviousFrameEvaluation,
 	MaterialAttributeBlendFunction BlendFunction /*= nullptr*/)
 {
 	// Make sure that we init CustomAttributes before DDCString is initialized (before first shader load)
-	check(GMaterialPropertyAttributesMap.AttributeDDCString.Len() == 0);
+	check(AttributeDDCString.Len() == 0);
 
 	FMaterialCustomOutputAttributeDefintion UserAttribute(AttributeID, ExpressionClass, AttributeName, FunctionName, OutputIndex, bNeedsPreviousFrameEvaluation, MP_CustomOutput, ValueType, DefaultValue, ShaderFrequency, BlendFunction);
 #if DO_CHECK
-	for (auto& Attribute : GMaterialPropertyAttributesMap.AttributeMap)
+	for (auto& Attribute : AttributeMap)
 	{
 		checkf(Attribute.Value.AttributeID != AttributeID, TEXT("Tried to add duplicate custom output attribute (%s) already in base attributes (%s)."), *AttributeName, *(Attribute.Value.AttributeName));
 	}
-	checkf(!GMaterialPropertyAttributesMap.CustomAttributes.Contains(UserAttribute), TEXT("Tried to add duplicate custom output attribute (%s)."), *AttributeName);
+	checkf(!CustomAttributes.Contains(UserAttribute), TEXT("Tried to add duplicate custom output attribute (%s)."), *AttributeName);
 #endif
-	GMaterialPropertyAttributesMap.CustomAttributes.Add(UserAttribute);
+	CustomAttributes.Add(UserAttribute);
 
 	if (!UserAttribute.bIsHidden)
 	{
-		GMaterialPropertyAttributesMap.OrderedVisibleAttributeList.Add(AttributeID);
+		OrderedVisibleAttributeList.Add(AttributeID);
 	}
 }
 
 FGuid FMaterialAttributeDefinitionMap::GetCustomAttributeID(const FString& AttributeName)
 {
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	for (auto& Attribute : GMaterialPropertyAttributesMap.CustomAttributes)
 	{
 		if (Attribute.AttributeName == AttributeName)
@@ -656,6 +755,9 @@ FGuid FMaterialAttributeDefinitionMap::GetCustomAttributeID(const FString& Attri
 
 const FMaterialCustomOutputAttributeDefintion* FMaterialAttributeDefinitionMap::GetCustomAttribute(const FString& AttributeName)
 {
+	// This lock is mostly useless since it goes out of scope before we finish reading the out result
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	for (auto& Attribute : GMaterialPropertyAttributesMap.CustomAttributes)
 	{
 		if (Attribute.AttributeName == AttributeName)
@@ -667,8 +769,26 @@ const FMaterialCustomOutputAttributeDefintion* FMaterialAttributeDefinitionMap::
 	return nullptr;
 }
 
+TOptional<FMaterialCustomOutputAttributeDefintion> FMaterialAttributeDefinitionMap::GetCustomAttributeCopy(const FString& AttributeName)
+{
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
+	for (auto& Attribute : GMaterialPropertyAttributesMap.CustomAttributes)
+	{
+		if (Attribute.AttributeName == AttributeName)
+		{
+			return Attribute;
+		}
+	}
+
+	return TOptional<FMaterialCustomOutputAttributeDefintion>();
+}
+
 const FMaterialCustomOutputAttributeDefintion* FMaterialAttributeDefinitionMap::GetCustomAttribute(const FGuid& AttributeID)
 {
+	// This lock is mostly useless since it goes out of scope before we finish reading the out result
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	for (auto& Attribute : GMaterialPropertyAttributesMap.CustomAttributes)
 	{
 		if (Attribute.AttributeID == AttributeID)
@@ -680,13 +800,53 @@ const FMaterialCustomOutputAttributeDefintion* FMaterialAttributeDefinitionMap::
 	return nullptr;
 }
 
+TOptional<FMaterialCustomOutputAttributeDefintion> FMaterialAttributeDefinitionMap::GetCustomAttributeCopy(const FGuid& AttributeID)
+{
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
+	for (auto& Attribute : GMaterialPropertyAttributesMap.CustomAttributes)
+	{
+		if (Attribute.AttributeID == AttributeID)
+		{
+			return Attribute;
+		}
+	}
+
+	return TOptional<FMaterialCustomOutputAttributeDefintion>();
+}
+
 void FMaterialAttributeDefinitionMap::GetCustomAttributeList(TArray<FMaterialCustomOutputAttributeDefintion>& CustomAttributeList)
 {
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	CustomAttributeList.Empty(GMaterialPropertyAttributesMap.CustomAttributes.Num());
 	for (auto& Attribute : GMaterialPropertyAttributesMap.CustomAttributes)
 	{
 		CustomAttributeList.Add(Attribute);
 	}
+}
+
+const TArray<FGuid>& FMaterialAttributeDefinitionMap::GetOrderedVisibleAttributeList()
+{
+	// This lock is mostly useless since it goes out of scope before we finish reading the out result
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+	return GMaterialPropertyAttributesMap.OrderedVisibleAttributeList;
+}
+
+FMaterialAttributeDefinitionMap::FReadLockedOrderVisibleAttributeList::FReadLockedOrderVisibleAttributeList()
+	: List(GMaterialPropertyAttributesMap.OrderedVisibleAttributeList)
+{
+	UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock.ReadLock();
+}
+
+FMaterialAttributeDefinitionMap::FReadLockedOrderVisibleAttributeList::~FReadLockedOrderVisibleAttributeList()
+{
+	UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock.ReadUnlock();
+}
+
+FMaterialAttributeDefinitionMap::FReadLockedOrderVisibleAttributeList FMaterialAttributeDefinitionMap::GetReadLockedOrderedVisibleAttributeList()
+{
+	return FReadLockedOrderVisibleAttributeList();
 }
 
 #if WITH_EDITOR
@@ -734,6 +894,8 @@ inline uint64 FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBit
 uint64 FMaterialAttributeDefinitionMap::GetCustomOutputNodesBitmask(TConstArrayView<UMaterialExpressionCustomOutput*> Expressions)
 {
 	uint64 Out = 0ull;
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	for (const UMaterialExpressionCustomOutput* Expression : Expressions)
 	{
 		if (Expression)
@@ -742,7 +904,7 @@ uint64 FMaterialAttributeDefinitionMap::GetCustomOutputNodesBitmask(TConstArrayV
 			{
 				if (Expression->IsA(Attribute.CustomOutputExpressionStaticClass))
 				{
-					Out |= GetBitmask(Attribute.AttributeID);
+					Out |= GetBitmaskInLock(Attribute.AttributeID);
 				}
 			}
 		}
@@ -753,6 +915,8 @@ uint64 FMaterialAttributeDefinitionMap::GetCustomOutputNodesBitmask(TConstArrayV
 
 void FMaterialAttributeDefinitionMap::GetAttributeNameToIDList(TArray<TPair<FString, FGuid>>& NameToIDList)
 {
+	FReadScopeLock ReadScopeLock(UE::MaterialAttributeDefinitionMap::GlobalDDCStringLock);
+
 	NameToIDList.Empty(GMaterialPropertyAttributesMap.OrderedVisibleAttributeList.Num());
 	for (const FGuid& AttributeID : GMaterialPropertyAttributesMap.OrderedVisibleAttributeList)
 	{

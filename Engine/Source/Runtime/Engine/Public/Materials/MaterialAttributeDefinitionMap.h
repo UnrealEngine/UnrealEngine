@@ -7,6 +7,8 @@
 #include "MaterialValueType.h"
 #include "Math/Vector4.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
+#include "Templates/UnrealTemplate.h"
 
 enum EMaterialProperty : int;
 enum EMaterialShadingModel : int;
@@ -154,24 +156,53 @@ public:
 	static ENGINE_API void AppendDDCKey(FShaderKeyGenerator& KeyGen);
 
 	/** Appends a new attribute definition to the custom output list */
-	static ENGINE_API void AddCustomAttribute(const FGuid& AttributeID, UClass* ExpressionClass, const FString& AttributeName, const FString& FunctionName, int32 OutputIndex, EMaterialValueType ValueType, const FVector4& DefaultValue, EShaderFrequency ShaderFrequency, bool bNeedsPreviousFrameEvaluation = false, MaterialAttributeBlendFunction BlendFunction = nullptr);
+	static ENGINE_API void AddCustomAttribute(const FGuid& AttributeID, UClass* ExpressionClass,
+		const FString& AttributeName, const FString& FunctionName, int32 OutputIndex, EMaterialValueType ValueType,
+		const FVector4& DefaultValue, EShaderFrequency ShaderFrequency, bool bNeedsPreviousFrameEvaluation = false,
+		MaterialAttributeBlendFunction BlendFunction = nullptr);
 
 	/** Returns the first custom attribute ID that has the specificed attribute name */
 	static ENGINE_API FGuid GetCustomAttributeID(const FString& AttributeName);
 
-	/** Returns the first custom attribute definition that has the specificed attribute name */
+	/**
+	 * Returns the first custom attribute definition that has the specificed attribute name.
+	 * This function is not threadsafe, do not use. Use GetCustomAttributeCopy instead.
+	 * TODO: Deprecate this function.
+	 */
 	static ENGINE_API const FMaterialCustomOutputAttributeDefintion* GetCustomAttribute(const FString& AttributeName);
+	/** Returns the first custom attribute definition that has the specificed attribute name. */
+	static ENGINE_API TOptional<FMaterialCustomOutputAttributeDefintion> GetCustomAttributeCopy(const FString& AttributeName);
 
-	/** Returns the first custom attribute definition that has the specificed attribute AttributeID */
+	/**
+	 * Returns the first custom attribute definition that has the specificed attribute AttributeID.
+	 * This function is not threadsafe, do not use. Use GetCustomAttributeCopy instead.
+	 * TODO: Deprecate this function.
+	 */
 	static ENGINE_API const FMaterialCustomOutputAttributeDefintion* GetCustomAttribute(const FGuid& AttributeID);
+	/** Returns the first custom attribute definition that has the specificed attribute AttributeID. */
+	static ENGINE_API TOptional<FMaterialCustomOutputAttributeDefintion> GetCustomAttributeCopy(const FGuid& AttributeID);
 
 	/** Returns a list of registered custom attributes */
 	static ENGINE_API void GetCustomAttributeList(TArray<FMaterialCustomOutputAttributeDefintion>& CustomAttributeList);
 
-	static const TArray<FGuid>& GetOrderedVisibleAttributeList()
+	/**
+	 * This function is not threadsafe, do not use. Use GetReadLockedOrderedVisibleAttributeList instead.
+	 * TODO: Deprecate this function.
+	 */
+	static ENGINE_API const TArray<FGuid>& GetOrderedVisibleAttributeList();
+	
+	struct FReadLockedOrderVisibleAttributeList : public FNoncopyable
 	{
-		return GMaterialPropertyAttributesMap.OrderedVisibleAttributeList;
-	}
+	public:
+		ENGINE_API ~FReadLockedOrderVisibleAttributeList();
+		const TArray<FGuid>& List;
+	private:
+		FReadLockedOrderVisibleAttributeList();
+		FReadLockedOrderVisibleAttributeList(FReadLockedOrderVisibleAttributeList&&) = delete;
+		FReadLockedOrderVisibleAttributeList& operator=(FReadLockedOrderVisibleAttributeList&&) = delete;
+		friend FMaterialAttributeDefinitionMap;
+	};
+	static ENGINE_API FReadLockedOrderVisibleAttributeList GetReadLockedOrderedVisibleAttributeList();
 
 #if WITH_EDITOR
 	/** Returns a bitmask of all attributes/properties that are set via Set/MakeMaterialAttribute expressions, taking material function calls into account */
@@ -182,33 +213,45 @@ public:
 	static ENGINE_API uint64 GetCustomOutputNodesBitmask(TConstArrayView<class UMaterialExpressionCustomOutput*> Expressions);
 #endif
 
-private:
-	// Customization class for displaying data in the material editor
-	friend class FMaterialAttributePropertyDetails;
-
 	/** Returns a list of display names and their associated GUIDs for material properties */
 	static ENGINE_API void GetAttributeNameToIDList(TArray<TPair<FString, FGuid>>& NameToIDList);
 
-	// Internal map management
-	ENGINE_API void InitializeAttributeMap();
+private:
 
-	ENGINE_API void Add(const FGuid& AttributeID, const FString& AttributeName, EMaterialProperty Property,
+	// Internal map management
+	void InitializeAttributeMap();
+
+	void Add(const FGuid& AttributeID, const FString& AttributeName, EMaterialProperty Property,
 		EMaterialValueType ValueType, const FVector4& DefaultValue, EShaderFrequency ShaderFrequency,
 		int32 TexCoordIndex = INDEX_NONE, bool bIsHidden = false, MaterialAttributeBlendFunction BlendFunction = nullptr);
+	void AddCustomAttributeInner(const FGuid& AttributeID, UClass* ExpressionClass, const FString& AttributeName,
+		const FString& FunctionName, int32 OutputIndex, EMaterialValueType ValueType, const FVector4& DefaultValue, 
+		EShaderFrequency ShaderFrequency, bool bNeedsPreviousFrameEvaluation = false,
+		MaterialAttributeBlendFunction BlendFunction = nullptr);
 
-	ENGINE_API FMaterialAttributeDefintion* Find(const FGuid& AttributeID);
-	ENGINE_API FMaterialAttributeDefintion* Find(EMaterialProperty Property);
+
+	FMaterialAttributeDefintion* Find(const FGuid& AttributeID);
+	FMaterialAttributeDefintion* Find(EMaterialProperty Property);
 
 	// Helper functions to determine display name based on shader model, material domain, etc.
-	static ENGINE_API FText GetAttributeOverrideForMaterial(const FGuid& AttributeID, UMaterial* Material);
-	static ENGINE_API FString GetPinNameFromShadingModelField(FMaterialShadingModelField InShadingModels, const TArray<TKeyValuePair<EMaterialShadingModel, FString>>& InCustomShadingModelPinNames, const FString& InDefaultPinName);
+	static FText GetAttributeOverrideForMaterialInLock(const FGuid& AttributeID, UMaterial* Material);
+	static FString GetPinNameFromShadingModelFieldInLock(FMaterialShadingModelField InShadingModels,
+		const TArray<TKeyValuePair<EMaterialShadingModel, FString>>& InCustomShadingModelPinNames, 
+		const FString& InDefaultPinName);
 
 #if WITH_EDITOR
 	template<typename ExpressionsArrayType>
-	static ENGINE_API uint64 GetConnectedMaterialAttributesBitmask_Internal(const ExpressionsArrayType& Expressions);
+	static uint64 GetConnectedMaterialAttributesBitmask_Internal(const ExpressionsArrayType& Expressions);
 #endif
 
-	static ENGINE_API FMaterialAttributeDefinitionMap GMaterialPropertyAttributesMap;
+	// Functions that we call internally from other functions on the class, the caller guarantees that the readlock
+	// is already held.
+	static int32 GetIndexInLock(EMaterialProperty Property);
+	static int32 GetIndexInLock(const FGuid& AttributeID);
+	static uint64 GetBitmaskInLock(EMaterialProperty Property);
+	static uint64 GetBitmaskInLock(const FGuid& AttributeID);
+
+	static FMaterialAttributeDefinitionMap GMaterialPropertyAttributesMap;
 
 	TMap<EMaterialProperty, FMaterialAttributeDefintion>	AttributeMap; // Fixed map of compile-time definitions
 	TArray<FMaterialCustomOutputAttributeDefintion>			CustomAttributes; // Array of custom output definitions
