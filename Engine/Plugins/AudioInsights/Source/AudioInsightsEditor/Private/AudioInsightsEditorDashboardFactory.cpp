@@ -64,6 +64,9 @@ namespace UE::Audio::Insights
 		static const FText RecordingNotificationText = LOCTEXT("AudioDashboardEditor_RecordingButton_NotificationText", "Trace Started");
 		static const FText RecordingNotificationSubText = LOCTEXT("AudioDashboardEditor_RecordingButton_NotificationSubText", "Trace is now active and saving to the following location (file or tracestore):\n");
 
+		static const FText TraceFailedToStartText = LOCTEXT("AudioDashboardEditor_TraceFailedToStart_NotificationText", "Trace failed to start.");
+		static const FText TraceFailedToStartSubText = LOCTEXT("AudioDashboardEditor_TraceFailedToStart_NotificationSubText", "The Unreal Trace Server may not be running. Restart it from the Trace status bar menu > Unreal Trace Server > Start.");
+
 		static const FText SaveCacheSnapshotTooltipText = LOCTEXT("AudioDashboardEditor_SaveCacheSnapshotButton_TooltipText", "Saves a snapshot of the Audio Insights cached data to a .utrace file containing only audio trace events.");
 		static const FText SaveCacheSnapshotNotificationText = LOCTEXT("AudioDashboardEditor_SaveCacheSnapshotButton_NotificationText", "Audio Insights Cache saved.");
 		static const FText SaveCacheSnapshotNotificationSubText = LOCTEXT("AudioDashboardEditor_SaveCacheSnapshotButton_NotificationSubText", "A snapshot .utrace with Audio Insights cache data with audio trace events has been saved to your trace server.");
@@ -94,6 +97,23 @@ namespace UE::Audio::Insights
 			Info.ExpireDuration = 4.0f;
 
 			FSlateNotificationManager::Get().AddNotification(Info);
+		}
+
+		void ShowErrorNotification(const FText& InText, const FText& InSubText)
+		{
+			FNotificationInfo Info(InText);
+			Info.SubText = InSubText;
+			Info.bFireAndForget = false;
+			Info.bUseSuccessFailIcons = true;
+			Info.FadeOutDuration = 2.0f;
+			Info.ExpireDuration = 6.0f;
+
+			TSharedPtr<SNotificationItem> NotificationItem = FSlateNotificationManager::Get().AddNotification(Info);
+			if (NotificationItem.IsValid())
+			{
+				NotificationItem->SetCompletionState(SNotificationItem::CS_Fail);
+				NotificationItem->ExpireAndFadeout();
+			}
 		}
 
 		void ShowRecordingNotification()
@@ -1051,7 +1071,15 @@ namespace UE::Audio::Insights
 
 										IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
 										TraceModule.StartTraceAnalysis(bInOnlyTraceAudioChannels, InTraceMode);
-										ShowRecordingNotification();
+
+										if (TraceModule.IsTraceAnalysisActive())
+										{
+											ShowRecordingNotification();
+										}
+										else
+										{
+											ShowErrorNotification(TraceFailedToStartText, TraceFailedToStartSubText);
+										}
 
 										return false;
 									}));
@@ -1067,9 +1095,16 @@ namespace UE::Audio::Insights
 					{
 						TraceModule.StartTraceAnalysis(ShouldOnlyTraceAudioChannels(), InTraceButtonMode);
 
-						if (InTraceButtonMode == ETraceMode::Recording)
+						if (TraceModule.IsTraceAnalysisActive())
 						{
-							ShowRecordingNotification();
+							if (InTraceButtonMode == ETraceMode::Recording)
+							{
+								ShowRecordingNotification();
+							}
+						}
+						else
+						{
+							ShowErrorNotification(TraceFailedToStartText, TraceFailedToStartSubText);
 						}
 					}
 
