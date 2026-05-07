@@ -115,11 +115,8 @@ namespace UE::Audio::Insights
 		void RefreshFilterBarFromSettings(const TSet<FString>& EventFilters);
 #endif // WITH_EDITOR
 
-		void OnCacheChunkOverwritten(const double NewCacheStartTimestamp);
 		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
 		void OnTimeControlMethodReset();
-
-		void UpdateCacheMessageProcessMethod();
 
 		void BindCommands();
 		void ClearInspectState();

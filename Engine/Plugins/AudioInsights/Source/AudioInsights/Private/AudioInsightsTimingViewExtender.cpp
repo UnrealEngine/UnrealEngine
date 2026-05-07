@@ -1,9 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "AudioInsightsTimingViewExtender.h"
 
+#include "AudioInsightsModule.h"
+#include "AudioInsightsSettings.h"
 #include "AudioInsightsTraceModule.h"
+#include "Cache/AudioInsightsCacheManager.h"
 #include "Insights/ITimingViewSession.h"
 #include "TraceServices/Model/AnalysisSession.h"
+
+#if !WITH_EDITOR
+#include "AudioInsightsComponent.h"
+#endif // !WITH_EDITOR
 
 namespace UE::Audio::Insights
 {
@@ -39,6 +46,7 @@ namespace UE::Audio::Insights
 	void FAudioInsightsTimingViewExtender::ResumeTimeMarker()
 	{
 		SystemControllingTime.Reset();
+		PausedTimeMarker = 0.0;
 
 		// Prevent re-triggering broadcast when we're already resumed
 		if (CacheAndProcessMessageStatus == ECacheAndProcess::Latest)
@@ -71,10 +79,18 @@ namespace UE::Audio::Insights
 		return TraceDurationSeconds;
 	}
 
+	void FAudioInsightsTimingViewExtender::SetPausedTimeMarker(const double InTimeMarker)
+	{
+		PausedTimeMarker = InTimeMarker;
+		ApplyStopCacheWhenPausedBehaviour();
+	}
+
 	void FAudioInsightsTimingViewExtender::PauseTimeMarker(const double InTimestamp, const ESystemControllingTimeMarker InControllingSystem, TOptional<TRange<double>> InPlottingRange /*= TOptional<TRange<double>>()*/)
 	{
 		SystemControllingTime = InControllingSystem;
 		bUserInputDetected = true;
+
+		SetPausedTimeMarker(InTimestamp);
 
 		if (InPlottingRange.IsSet())
 		{
@@ -110,6 +126,20 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	void FAudioInsightsTimingViewExtender::BindToCacheManager(FAudioInsightsCacheManager& InCacheManager)
+	{
+		OnCacheChunkOverwrittenHandle = InCacheManager.OnChunkOverwritten.AddRaw(this, &FAudioInsightsTimingViewExtender::OnCacheChunkOverwritten);
+	}
+
+	void FAudioInsightsTimingViewExtender::UnbindFromCacheManager(FAudioInsightsCacheManager& InCacheManager)
+	{
+		if (OnCacheChunkOverwrittenHandle.IsValid())
+		{
+			InCacheManager.OnChunkOverwritten.Remove(OnCacheChunkOverwrittenHandle);
+			OnCacheChunkOverwrittenHandle.Reset();
+		}
+	}
+
 	void FAudioInsightsTimingViewExtender::OnAnalysisStarting(const double Timestamp)
 	{
 		ResumeTimeMarker();
@@ -134,6 +164,8 @@ namespace UE::Audio::Insights
 				PlottingRange = TRange<double>(InTimeMarker - MaxPlottingHistorySeconds, InTimeMarker);
 			}
 
+			SetPausedTimeMarker(InTimeMarker);
+
 			OnTimingViewTimeMarkerChanged.Broadcast(InTimeMarker);
 		}
 		else
@@ -142,5 +174,73 @@ namespace UE::Audio::Insights
 		}
 
 		bUserInputDetected = false;
+	}
+
+	void FAudioInsightsTimingViewExtender::ApplyStopCacheWhenPausedBehaviour()
+	{
+#if !WITH_EDITOR
+		if (!IAudioInsightsModule::IsLiveSession())
+		{
+			return;
+		}
+#endif // !WITH_EDITOR
+
+		const TObjectPtr<const UAudioInsightsSettings> Settings = GetDefault<UAudioInsightsSettings>();
+
+		const EStopCacheWhenPausedBehaviour StopCacheWhenPausedBehaviour = Settings
+			? Settings->CacheSettings.StopCacheWhenPausedBehaviour
+			: FCacheSettings::DefaultStopCacheWhenPausedBehaviour;
+
+		switch (StopCacheWhenPausedBehaviour)
+		{
+			case EStopCacheWhenPausedBehaviour::WhenMarkedForDeletion:
+			{
+				FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+
+				const bool bPausedTimeAlreadyOverwritten = PausedTimeMarker < CacheManager.GetCacheStartTimeStamp();
+				if (bPausedTimeAlreadyOverwritten || CacheManager.IsTimestampMarkedForDeletion(PausedTimeMarker))
+				{
+					StopCachingAndProcessingNewMessages();
+				}
+				else if (CacheAndProcessMessageStatus != ECacheAndProcess::None)
+				{
+					StopProcessingNewMessages();
+				}
+				break;
+			}
+
+			case EStopCacheWhenPausedBehaviour::Always:
+			{
+				StopCachingAndProcessingNewMessages();
+				break;
+			}
+
+			case EStopCacheWhenPausedBehaviour::Never:
+			{
+				StopProcessingNewMessages();
+				break;
+			}
+		}
+	}
+
+	void FAudioInsightsTimingViewExtender::OnCacheChunkOverwritten(const double /*NewCacheStartTimestamp*/)
+	{
+		auto ReapplyCacheBehaviour = [this]()
+		{
+			const bool bIsPaused = ((SystemControllingTime.IsSet()) && (CacheAndProcessMessageStatus == ECacheAndProcess::CacheLatestNoProcess));
+			if (bIsPaused)
+			{
+				ApplyStopCacheWhenPausedBehaviour();
+			}
+		};
+
+		if (IsInGameThread())
+		{
+			ReapplyCacheBehaviour();
+		}
+		else
+		{
+			ExecuteOnGameThread(TEXT("FAudioInsightsTimingViewExtender::OnCacheChunkOverwritten"), ReapplyCacheBehaviour);
+		}
 	}
 } // namespace UE::Audio::Insights
