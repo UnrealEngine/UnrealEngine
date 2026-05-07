@@ -188,6 +188,13 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Lighting Environments", meta = (EditCondition = "bOpenCustomLightPresetInLevelEditor"))
 	bool bAutoSpawnPreviewActor = true;
 
+	/** 
+	 * When enabled, the MetaHuman lighting environments are validated and MetaHuman Message Log shows validation warnings when a lighting environment 
+	 * uses World Partition or is missing the actors that drive the Light Rig Rotation and Background Color controls. Turn off to silence these messages.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Lighting Environments")
+	bool bValidateLightingEnvironments = true;
+
 	UPROPERTY(Config)
 	int32 CameraSpeed_DEPRECATED = 2;
 

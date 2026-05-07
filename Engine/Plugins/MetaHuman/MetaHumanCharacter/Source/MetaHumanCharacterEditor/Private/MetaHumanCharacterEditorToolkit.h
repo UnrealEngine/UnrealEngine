@@ -113,6 +113,12 @@ private:
 	/** Called when the light rotation changes so the world can be updated */
 	void OnLightRotationChanged(float InRotation);
 
+	/** Scans the preview world for actors implementing IMetaHumanCharacterEnvironmentLightRig and IMetaHumanCharacterEnvironmentBackground, pushes the results into the viewport client, and emits Message Log warnings for each missing capability. */
+	void RefreshEnvironmentCapabilityState();
+
+	/** Logs a Message Log warning if the loaded custom environment world uses World Partition. */
+	void WarnIfWorldPartitionEnvironment(const FSoftObjectPath& InEnvironmentPath, const class UWorld* InLoadedWorld) const;
+
 	/** Called when the background color changes */
 	void OnBackgroundColorChanged(const FLinearColor& InBackgroundColor);
 

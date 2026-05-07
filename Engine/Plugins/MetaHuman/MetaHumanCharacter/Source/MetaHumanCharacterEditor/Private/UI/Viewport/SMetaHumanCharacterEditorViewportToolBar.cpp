@@ -10,6 +10,7 @@
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "PropertyCustomizationHelpers.h"
+#include "SWarningOrErrorBox.h"
 
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorLog.h"
@@ -342,65 +343,96 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 					.Padding(5.0f, 10.0f, 5.0f, 5.0f)
 					.AutoHeight()
 					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.HAlign(HAlign_Left)
-						.VAlign(VAlign_Center)
-						.Padding(5.0f, 5.0f)
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.Padding(FMargin(5.0f, 0.0f, 5.0f, 8.0f))
+						.AutoHeight()
 						[
-							SNew(STextBlock)
-							.Text(BackgroundColorProperty->GetDisplayNameText())
-						]
-						+ SHorizontalBox::Slot()
-						[
-							SNew(SColorBlock)
-							.Color_Lambda([WeakMetaHumanCharacterEditorViewport]
+							SNew(SWarningOrErrorBox)
+							.MessageStyle(EMessageStyle::Warning)
+							.Padding(FMargin(8.0f, 6.0f))
+							.IconSize(FVector2D(16.0f, 16.0f))
+							.Message(LOCTEXT("BackgroundMissingWarning", "No background actor in this environment."))
+							.Visibility_Lambda([WeakMetaHumanCharacterEditorViewport]() -> EVisibility
 							{
 								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 								{
-									TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-									return MetaHumanCharacter->ViewportSettings.BackgroundColor;
+									return MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->DoesEnvironmentHaveBackground() ? EVisibility::Collapsed : EVisibility::Visible;
 								}
-								return FLinearColor::White;
+								return EVisibility::Collapsed;
 							})
-							.OnMouseButtonDown_Lambda([WeakMetaHumanCharacterEditorViewport](const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+						]
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							SNew(SHorizontalBox)
+							.IsEnabled_Lambda([WeakMetaHumanCharacterEditorViewport]() -> bool
 							{
 								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 								{
-									TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-
-									if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
-									{
-										return FReply::Unhandled();
-									}
-
-									FColorPickerArgs Args;
-									Args.bIsModal = false;
-									Args.bOnlyRefreshOnMouseUp = false;
-									Args.bOnlyRefreshOnOk = false;
-									Args.bUseAlpha = false;
-									Args.bOpenAsMenu = false;
-									Args.bClampValue = true;
-									Args.ParentWidget = MetaHumanCharacterEditorViewport;
-									Args.InitialColor = MetaHumanCharacter->ViewportSettings.BackgroundColor;
-									Args.OnColorCommitted = FOnLinearColorValueChanged::CreateWeakLambda(MetaHumanCharacter,
-									[MetaHumanCharacter, WeakMetaHumanCharacterEditorViewport](const FLinearColor& NewColor)
-									{
-										if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-										{
-											UMetaHumanCharacterEditorSubsystem::Get()->UpdateBackgroundColor(MetaHumanCharacter, NewColor);
-											MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
-										}
-									});
-										OpenColorPicker(Args);
-									}
-
-								return FReply::Handled();
+									return MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->DoesEnvironmentHaveBackground();
+								}
+								return true;
 							})
-							.AlphaDisplayMode(EColorBlockAlphaDisplayMode::Ignore)
-							.AlphaBackgroundBrush(FAppStyle::Get().GetBrush("ColorPicker.RoundedAlphaBackground"))
-							.ShowBackgroundForAlpha(true)
-							.CornerRadius(FVector4(2.f, 2.f, 2.f, 2.f))
+							+ SHorizontalBox::Slot()
+							.HAlign(HAlign_Left)
+							.VAlign(VAlign_Center)
+							.Padding(5.0f, 5.0f)
+							[
+								SNew(STextBlock)
+								.Text(BackgroundColorProperty->GetDisplayNameText())
+							]
+							+ SHorizontalBox::Slot()
+							[
+								SNew(SColorBlock)
+								.Color_Lambda([WeakMetaHumanCharacterEditorViewport]
+								{
+									if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+									{
+										TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+										return MetaHumanCharacter->ViewportSettings.BackgroundColor;
+									}
+									return FLinearColor::White;
+								})
+								.OnMouseButtonDown_Lambda([WeakMetaHumanCharacterEditorViewport](const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+								{
+									if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+									{
+										TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+
+										if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+										{
+											return FReply::Unhandled();
+										}
+
+										FColorPickerArgs Args;
+										Args.bIsModal = false;
+										Args.bOnlyRefreshOnMouseUp = false;
+										Args.bOnlyRefreshOnOk = false;
+										Args.bUseAlpha = false;
+										Args.bOpenAsMenu = false;
+										Args.bClampValue = true;
+										Args.ParentWidget = MetaHumanCharacterEditorViewport;
+										Args.InitialColor = MetaHumanCharacter->ViewportSettings.BackgroundColor;
+										Args.OnColorCommitted = FOnLinearColorValueChanged::CreateWeakLambda(MetaHumanCharacter,
+										[MetaHumanCharacter, WeakMetaHumanCharacterEditorViewport](const FLinearColor& NewColor)
+										{
+											if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+											{
+												UMetaHumanCharacterEditorSubsystem::Get()->UpdateBackgroundColor(MetaHumanCharacter, NewColor);
+												MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+											}
+										});
+											OpenColorPicker(Args);
+										}
+
+									return FReply::Handled();
+								})
+								.AlphaDisplayMode(EColorBlockAlphaDisplayMode::Ignore)
+								.AlphaBackgroundBrush(FAppStyle::Get().GetBrush("ColorPicker.RoundedAlphaBackground"))
+								.ShowBackgroundForAlpha(true)
+								.CornerRadius(FVector4(2.f, 2.f, 2.f, 2.f))
+							]
 						]
 					]
 					+ SVerticalBox::Slot()
@@ -409,17 +441,51 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 					[
 						SNew(SVerticalBox)
 						+ SVerticalBox::Slot()
+						.Padding(5.0f, 2.0f)
+						.AutoHeight()
+						[
+							SNew(SWarningOrErrorBox)
+							.MessageStyle(EMessageStyle::Warning)
+							.Padding(FMargin(8.0f, 6.0f))
+							.IconSize(FVector2D(16.0f, 16.0f))
+							.Message(LOCTEXT("LightRigMissingWarning", "No light rig actor in this environment."))
+							.Visibility_Lambda([WeakMetaHumanCharacterEditorViewport]() -> EVisibility
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									return MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->DoesEnvironmentHaveLightRig() ? EVisibility::Collapsed : EVisibility::Visible;
+								}
+								return EVisibility::Collapsed;
+							})
+						]
+						+ SVerticalBox::Slot()
 						.Padding(5.0f, 5.0f)
 						.AutoHeight()
 						[
 							SNew(STextBlock)
 							.Text(LOCTEXT("LightRigRotationLabel", "Light Rig Rotation"))
+							.IsEnabled_Lambda([WeakMetaHumanCharacterEditorViewport]() -> bool
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									return MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->DoesEnvironmentHaveLightRig();
+								}
+								return true;
+							})
 						]
 						+ SVerticalBox::Slot()
 						.Padding(0.0f, 5.0f)
 						.AutoHeight()
 						[
 							SNew(SNumericEntryBox<float>)
+							.IsEnabled_Lambda([WeakMetaHumanCharacterEditorViewport]() -> bool
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									return MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->DoesEnvironmentHaveLightRig();
+								}
+								return true;
+							})
 							.AllowSpin(true)
 							.EditableTextBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"))
 							.SpinBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FSpinBoxStyle>("SpinBox"))
