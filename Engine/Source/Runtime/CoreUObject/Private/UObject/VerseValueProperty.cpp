@@ -422,12 +422,14 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 			V_DIE_UNLESS(Result.IsReturn());
 		}
 
+		FSerializedPropertyScope SerializedProperty(Slot.GetUnderlyingArchive(), this);
 		SerializeResult = SerializeWithConversion(LegacyProperty, Tag, Slot, (uint8*)DeserializedData, DefaultsStruct, (uint8*)DefaultsData);
 
 		LegacyProperty->DestroyAndFreeValue(DefaultsData);
 	}
 	else
 	{
+		FSerializedPropertyScope SerializedProperty(Slot.GetUnderlyingArchive(), this);
 		SerializeResult = SerializeWithConversion(LegacyProperty, Tag, Slot, (uint8*)DeserializedData, DefaultsStruct, nullptr);
 	}
 
