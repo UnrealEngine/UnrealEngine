@@ -66,7 +66,7 @@ namespace UE::MetaHuman::Private
 	void BuildMaterialOverridesArray(
 		TNotNull<const USkinnedAsset*> Asset,
 		const TMap<FName, TObjectPtr<UMaterialInterface>>& InInstancedMaterialData,
-		TArray<TWeakObjectPtr<UMaterialInterface>>& OutMaterialOverrides,
+		TArray<TObjectPtr<UMaterialInterface>>& OutMaterialOverrides,
 		TConstArrayView<TObjectPtr<UMaterialInterface>> InBaselineOverrides = {})
 	{
 		const TArray<FSkeletalMaterial>& AssetMaterials = Asset->GetMaterials();

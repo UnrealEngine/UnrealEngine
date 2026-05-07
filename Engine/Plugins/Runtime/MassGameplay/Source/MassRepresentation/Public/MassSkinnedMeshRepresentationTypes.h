@@ -108,11 +108,11 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 	
 	/** The mesh visual representation */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
-	TWeakObjectPtr<USkinnedAsset> Asset = nullptr;
+	TObjectPtr<USkinnedAsset> Asset = nullptr;
 
 	/** The Animation Transform Provider when using this mesh */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
-	TWeakObjectPtr<UTransformProviderData> TransformProvider = nullptr;
+	TObjectPtr<UTransformProviderData> TransformProvider = nullptr;
 
 	/**
 	 * Material overrides for the mesh visual representation.
@@ -120,7 +120,7 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 	 * Array indices correspond to material slot indices on the mesh.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
-	TArray<TWeakObjectPtr<UMaterialInterface>> MaterialOverrides;
+	TArray<TObjectPtr<UMaterialInterface>> MaterialOverrides;
 
 	/** The minimum inclusive LOD significance to start using this mesh */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
@@ -174,17 +174,17 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 	friend inline uint32 GetTypeHash(const FMassSkinnedMeshInstanceVisualizationMeshDesc& MeshDesc)
 	{
 		uint32 Hash = 0x0;
-		Hash = HashCombine(GetTypeHash(MeshDesc.Asset), Hash);
-		Hash = HashCombine(GetTypeHash(MeshDesc.TransformProvider), Hash);
+		Hash = PointerHash(MeshDesc.Asset, Hash);
+		Hash = HashCombine(PointerHash(MeshDesc.TransformProvider), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.InstancedSkinnedMeshComponentClass), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.bCastShadows), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.Mobility), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.LocalTransform), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.bRequiresExternalInstanceIDTracking), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.AnimationMinScreenSize), Hash);
-		for (const TWeakObjectPtr<UMaterialInterface>& MaterialOverride : MeshDesc.MaterialOverrides)
+		for (UMaterialInterface* MaterialOverride : MeshDesc.MaterialOverrides)
 		{
-			Hash = HashCombine(GetTypeHash(MaterialOverride), Hash);
+			Hash = HashCombine(PointerHash(MaterialOverride), Hash);
 		}
 		return Hash;
 	}

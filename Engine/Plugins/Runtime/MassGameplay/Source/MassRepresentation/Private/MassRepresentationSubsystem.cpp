@@ -476,11 +476,28 @@ void UMassRepresentationSubsystem::Deinitialize()
 	}
 	EntityManager.Reset();
 
+	// Safety net: release visualization data held by the MassVisualizationComponent.
+	// HandleVisualizerEndPlay is the primary cleanup path, but if EndPlay hasn't fired
+	// yet (e.g. subsystem deinit order), clear here to release TObjectPtr refs.
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent())
+	{
+		VisComp->ClearAllVisualInstances();
+	}
+
 	Super::Deinitialize();
 }
 
 void UMassRepresentationSubsystem::HandleVisualizerEndPlay(AActor* Actor, const EEndPlayReason::Type EndPlayReason)
 {
+	// Release all visualization data before nulling the pointer. EndPlay fires before
+	// subsystem Deinitialize and before the Game Feature Action's HandleWorldCleanup,
+	// so if we don't clear here, the strong TObjectPtr references in InstancedSkinnedMeshInfos
+	// will persist and prevent Game Feature Plugin-owned assets from being garbage collected.
+	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent())
+	{
+		VisComp->ClearAllVisualInstances();
+	}
+
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Visualizer = nullptr;
 	VisualizationComponent = nullptr;
@@ -488,7 +505,10 @@ void UMassRepresentationSubsystem::HandleVisualizerEndPlay(AActor* Actor, const 
 
 	if (UWorld* World = GetWorld())
 	{
-		// attempt to create a new visualizer in the case that the old one was destroyed prematurely
+		// Attempt to create a new visualizer in the case that the old one was destroyed prematurely.
+		// Note: We have just called ClearAllVisualInstances on the existing Visualization component,
+		// The new Component will not have the existing visual instances and so the 
+		// callers must re-register their visualization descs after a visualizer re-spawn.
 		if (!SpawnVisualizer(World))
 		{
 			// visualizer could not be created, so try to unregister phase delegates

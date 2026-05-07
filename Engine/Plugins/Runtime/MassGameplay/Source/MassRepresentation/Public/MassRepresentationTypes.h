@@ -741,7 +741,7 @@ protected:
 
 	/** The components handling these instances */
 	UPROPERTY(VisibleAnywhere, Category = "Mass/Debug")
-	TArray<TObjectPtr<UInstancedStaticMeshComponent>> InstancedStaticMeshComponents;
+	TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> InstancedStaticMeshComponents;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mass/Debug")
 	TArray<FMassLODSignificanceRange> LODSignificanceRanges;

@@ -302,25 +302,42 @@ void UMassVisualizationComponent::RemoveVisualDesc(const FStaticMeshInstanceVisu
 {
 	UE_MT_SCOPED_WRITE_ACCESS(InstancedStaticMeshInfosDetector);
 
-	if (ensure(InstancedStaticMeshInfos.IsValidIndex(VisualizationHandle.ToIndex()))
-		&& ensureMsgf(InstancedStaticMeshInfos[VisualizationHandle.ToIndex()].IsValid(), TEXT("Trying to remove visualization data that has already been cleaned")))
+	if (!ensure(InstancedStaticMeshInfos.IsValidIndex(VisualizationHandle.ToIndex())))
 	{
-		for (TObjectPtr<UInstancedStaticMeshComponent>& ISMComponent : InstancedStaticMeshInfos[VisualizationHandle.ToIndex()].InstancedStaticMeshComponents)
+		return;
+	}
+
+	FMassInstancedStaticMeshInfo& Info = InstancedStaticMeshInfos[VisualizationHandle.ToIndex()];
+	if (Info.IsValid())
+	{
+		for (TWeakObjectPtr<UInstancedStaticMeshComponent>& ISMComponent : InstancedStaticMeshInfos[VisualizationHandle.ToIndex()].InstancedStaticMeshComponents)
 		{
-			const bool bValidKey = ISMComponentMap.Contains(ISMComponent);
-			checkf(bValidKey, TEXT("Failed to find ISMC in ISMComponentMap, path: %s"), *ISMComponent.GetPathName());
+			if (!ISMComponent.IsValid())
+			{
+				// Component was already GC'd - skip cleanup for this entry
+				continue;
+			}
+
+			const bool bValidKey = ISMComponentMap.Contains(ISMComponent.Get());
+			checkf(bValidKey, TEXT("Failed to find ISMC in ISMComponentMap, path: %s"), *ISMComponent->GetPathName());
 			if (bValidKey)
 			{
-				const FStaticMeshInstanceVisualizationDescHandle StoredVisualizationDescHandle = ISMComponentMap.FindAndRemoveChecked(ISMComponent);
+				const FStaticMeshInstanceVisualizationDescHandle StoredVisualizationDescHandle = ISMComponentMap.FindAndRemoveChecked(ISMComponent.Get());
 				ensure(StoredVisualizationDescHandle == VisualizationHandle);
 			}
-		
-			ISMCSharedData.Remove(ISMComponent);
+
+			ISMCSharedData.Remove(ISMComponent.Get());
 		}
-		
-		InstancedStaticMeshInfos[VisualizationHandle.ToIndex()].Reset();
-		InstancedStaticMeshInfosFreeIndices.Add(VisualizationHandle);
 	}
+	else
+	{
+		ensureMsgf(Info.GetDesc().Meshes.Num() == 0, TEXT("Trying to remove visualization data that has already been cleaned"));
+	}
+
+	// Always Reset - even if !IsValid() (components not constructed), the Desc can still hold
+	// strong TObjectPtr refs to GFP-owned assets that must be released.
+	Info.Reset();
+	InstancedStaticMeshInfosFreeIndices.Add(VisualizationHandle);
 }
 
 void UMassVisualizationComponent::ConstructStaticMeshComponents()
@@ -516,9 +533,12 @@ void UMassVisualizationComponent::DirtyVisuals()
 	UE_MT_SCOPED_WRITE_ACCESS(InstancedStaticMeshInfosDetector);
 	for (FMassInstancedStaticMeshInfo& Info : InstancedStaticMeshInfos)
 	{
-		for (UInstancedStaticMeshComponent* InstancedStaticMeshComponent : Info.InstancedStaticMeshComponents)
+		for (TWeakObjectPtr<UInstancedStaticMeshComponent> InstancedStaticMeshComponent : Info.InstancedStaticMeshComponents)
 		{
-			InstancedStaticMeshComponent->MarkRenderStateDirty();
+			if (InstancedStaticMeshComponent.IsValid())
+			{
+				InstancedStaticMeshComponent->MarkRenderStateDirty();
+			}
 		}
 	}
 
@@ -1104,13 +1124,16 @@ FSkinnedMeshInstanceVisualizationDescHandle UMassVisualizationComponent::FindOrA
 		{
 			for (const FMassSkinnedMeshInstanceVisualizationMeshDesc& MeshDesc : Desc.Meshes)
 			{
-				if (MeshDesc.Asset.IsValid() && MeshDesc.InstancedSkinnedMeshComponentClass)
+				if (MeshDesc.Asset != nullptr && MeshDesc.InstancedSkinnedMeshComponentClass)
 				{
 					// if we've already encountered MeshDesc in the past MeshDescToInstancedSkinnedMeshComponentMap already contains information
 					// about actual Instanced Mesh Component used to represent it, and at the same time indicates the SharedData data
 					// tied to it. Regardless we need to process all MeshDesc instances here so that we have all the 
 					// data ready when InstancedSkinnedMeshComponentsRequiringConstructing gets processed next time
 					// UMassVisualizationComponent::ConstructSkinnedMeshComponents gets called.
+					// @todo: MeshDescToInstancedSkinnedMeshComponentMap is keyed on raw uint32 hash, so hash collisions
+					// will silently merge two different descs under one key regardless of operator==. Rekey on the
+					// MeshDesc itself (or a handle) in a follow-up CL to eliminate this risk.
 					MeshDescToInstancedSkinnedMeshComponentMap.FindOrAdd(GetTypeHash(MeshDesc), FInstancedSkinnedMeshComponentSharedDataKey());
 				}
 			}
@@ -1150,7 +1173,7 @@ FSkinnedMeshInstanceVisualizationDescHandle UMassVisualizationComponent::AddSkin
 	for (int32 EntryIndex = 0; EntryIndex < Desc.Meshes.Num(); ++EntryIndex)
 	{
 		const FMassSkinnedMeshInstanceVisualizationMeshDesc& MeshDesc = Desc.Meshes[EntryIndex];
-		if (!MeshDesc.Asset.IsValid() || InstancedSkinnedMeshComponents[EntryIndex] == nullptr)
+		if (MeshDesc.Asset == nullptr || InstancedSkinnedMeshComponents[EntryIndex] == nullptr)
 		{
 			// invalid description, log an continue.
 			UE_VLOG_UELOG(this, LogMassRepresentation, Error, TEXT("Empty mesh at index %d while registering FSkinnedMeshInstanceVisualizationDesc instance"), EntryIndex);
@@ -1202,22 +1225,15 @@ void UMassVisualizationComponent::RemoveSkinnedMeshInstanceVisualDesc(const FSki
 		return;
 	}
 
-	if (!ensureMsgf(InstancedSkinnedMeshInfos[VisualizationHandle.ToIndex()].IsValid(), TEXT("Trying to remove visualization data that has already been cleaned")))
-	{
-		return;
-	}
-
 	FMassInstancedSkinnedMeshInfo& Info = InstancedSkinnedMeshInfos[VisualizationHandle.ToIndex()];
 
-	// Info may not be fully initialized (ISM components not yet constructed) but its Desc
-	// can still hold strong TObjectPtr refs to GFP-owned assets. Clean up regardless.
 	if (Info.IsValid())
 	{
 		for (TWeakObjectPtr<UInstancedSkinnedMeshComponent> InstancedSkinnedMeshComponent : InstancedSkinnedMeshInfos[VisualizationHandle.ToIndex()].InstancedSkinnedMeshComponents)
 		{
 			if (!InstancedSkinnedMeshComponent.IsValid())
 			{
-				// Component was already GC'd — skip cleanup for this entry
+				// Component was already GC'd - skip cleanup for this entry
 				continue;
 			}
 
@@ -1232,12 +1248,13 @@ void UMassVisualizationComponent::RemoveSkinnedMeshInstanceVisualDesc(const FSki
 			InstancedSkinnedMeshComponentSharedData.Remove(InstancedSkinnedMeshComponent.Get());
 		}
 	}
-	else if (Info.GetDesc().Meshes.Num() == 0)
+	else 
 	{
-		// Entry was already cleaned - nothing to do
-		return;
+		ensureMsgf(Info.GetDesc().Meshes.Num() == 0, TEXT("Trying to remove visualization data that has already been cleaned"));
 	}
 
+	// Always Reset - even if !IsValid() (components not constructed), the Desc can still hold
+	// strong TObjectPtr refs to GFP-owned assets that must be released.
 	Info.Reset();
 	InstancedSkinnedMeshInfosFreeIndices.Add(VisualizationHandle);
 }
@@ -1435,22 +1452,22 @@ void UMassVisualizationComponent::ConstructSkinnedMeshComponents()
 				// result in referring to the InstancedSkinnedMeshComponent we just created.
 				InstancedSkinnedMeshComponentKey = InstancedSkinnedMeshComponent;
 
-				InstancedSkinnedMeshComponent->SetSkinnedAssetAndUpdate(InstancedSkinnedMeshDesc.Asset.Get());
+				InstancedSkinnedMeshComponent->SetSkinnedAssetAndUpdate(InstancedSkinnedMeshDesc.Asset);
 				for (int32 ElementIndex = 0; ElementIndex < InstancedSkinnedMeshDesc.MaterialOverrides.Num(); ++ElementIndex)
 				{
-					if (UMaterialInterface* MaterialOverride = InstancedSkinnedMeshDesc.MaterialOverrides[ElementIndex].Get())
+					if (UMaterialInterface* MaterialOverride = InstancedSkinnedMeshDesc.MaterialOverrides[ElementIndex])
 					{
 						InstancedSkinnedMeshComponent->SetMaterial(ElementIndex, MaterialOverride);
 					}
 				}
 
-				if (UAnimSequenceTransformProviderData* ASTPD = Cast<UAnimSequenceTransformProviderData>(InstancedSkinnedMeshDesc.TransformProvider.Get()))
+				if (UAnimSequenceTransformProviderData* ASTPD = Cast<UAnimSequenceTransformProviderData>(InstancedSkinnedMeshDesc.TransformProvider))
 				{
 					InstancedSkinnedMeshComponent->SetTransformProvider(UAnimSequenceTransformProviderDataInstance::CreateAnimSequenceTransformProviderDataInstance(ASTPD, InstancedSkinnedMeshComponent));
 				}
 				else
 				{
-					InstancedSkinnedMeshComponent->SetTransformProvider(InstancedSkinnedMeshDesc.TransformProvider.Get());
+					InstancedSkinnedMeshComponent->SetTransformProvider(InstancedSkinnedMeshDesc.TransformProvider);
 				}
 
 				InstancedSkinnedMeshComponent->SetCullDistances(0, 1000000); // @todo: Need to figure out what to do here, either LOD or cull distances.
