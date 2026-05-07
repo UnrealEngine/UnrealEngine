@@ -15,6 +15,24 @@
 #include "UbaStorageServer.h"
 #include "UbaSessionServer.h"
 
+// Several exported entry points cast 2-arg ProcessHandle_ExitCallback* to the 3-arg
+// ProcessStartInfo::ExitedCallback*. The trailing ProcessExitedResponse& is ignored at
+// the call site for these callers, but Clang's -Wcast-function-type-mismatch (and MSVC
+// C4191 under /Wall) flags it. Wrap each cast with the macros below.
+#if defined(__clang__)
+	#define UBA_PUSH_DISABLE_CAST_FN_WARNING \
+		_Pragma("clang diagnostic push") \
+		_Pragma("clang diagnostic ignored \"-Wcast-function-type-mismatch\"")
+	#define UBA_POP_DISABLE_CAST_FN_WARNING _Pragma("clang diagnostic pop")
+#elif defined(_MSC_VER)
+	#define UBA_PUSH_DISABLE_CAST_FN_WARNING \
+		__pragma(warning(push)) __pragma(warning(disable:4191))
+	#define UBA_POP_DISABLE_CAST_FN_WARNING __pragma(warning(pop))
+#else
+	#define UBA_PUSH_DISABLE_CAST_FN_WARNING
+	#define UBA_POP_DISABLE_CAST_FN_WARNING
+#endif
+
 namespace uba
 {
 	CallbackLogWriter::CallbackLogWriter(BeginScopeCallback begin, EndScopeCallback end, LogCallback log) : m_beginScope(begin), m_endScope(end), m_logCallback(log)
@@ -365,7 +383,7 @@ extern "C"
 		using namespace uba;
 		StorageServerCreateInfo info(server, rootDir, writer);
 		info.Apply(GetConfig());
-		if (zone && !zone)
+		if (zone && !*zone)
 			info.zone = zone;
 		info.casCapacityBytes = casCapacityBytes;
 		info.storeCompressed = storeCompressed;
@@ -749,13 +767,17 @@ extern "C"
 		info->logFile = info->logFileStr.c_str();
 		info->priorityClass = priorityClass;
 		info->trackInputs = trackInputs;
+		UBA_PUSH_DISABLE_CAST_FN_WARNING
 		info->exitedFunc = (ProcessStartInfo::ExitedCallback*)exit;
+		UBA_POP_DISABLE_CAST_FN_WARNING
 		return info;
 	}
 
 	uba::ProcessStartInfo* ProcessStartInfo_Create2(const uba::tchar* application, const uba::tchar* arguments, const uba::tchar* workingDir, const uba::tchar* description, uba::u32 priorityClass, uba::u64 rootsHandle, bool trackInputs, const uba::tchar* logFile, ProcessHandle_ExitCallback2* exit)
 	{
+		UBA_PUSH_DISABLE_CAST_FN_WARNING
 		auto info = ProcessStartInfo_Create(application, arguments, workingDir, description, priorityClass, 0, trackInputs, logFile, (ProcessHandle_ExitCallback*)exit);
+		UBA_POP_DISABLE_CAST_FN_WARNING
 		info->rootsHandle = rootsHandle;
 		return info;
 	}
@@ -769,7 +791,9 @@ extern "C"
 
 	void ProcessStartInfo_SetExitedCallback(uba::ProcessStartInfo& info, ProcessHandle_ExitCallback* exitedFunc, void* exitedUserData)
 	{
+		UBA_PUSH_DISABLE_CAST_FN_WARNING
 		info.exitedFunc = (uba::ProcessStartInfo::ExitedCallback*)exitedFunc;
+		UBA_POP_DISABLE_CAST_FN_WARNING
 		info.userData = exitedUserData;
 	}
 	
@@ -1279,7 +1303,9 @@ extern "C"
 		info.workingDir = workDir;
 		info.description = desc;
 		info.userData = userData;
+		UBA_PUSH_DISABLE_CAST_FN_WARNING
 		info.exitedFunc = (uba::ProcessStartInfo::ExitedCallback*)exit;
+		UBA_POP_DISABLE_CAST_FN_WARNING
 		return Scheduler_EnqueueProcess(scheduler, info, 1.0f, nullptr, 0, 0);
 	}
 
