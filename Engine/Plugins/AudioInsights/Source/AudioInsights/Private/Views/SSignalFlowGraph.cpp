@@ -1167,6 +1167,9 @@ namespace UE::Audio::Insights
 			[
 				NodeWidget.ToSharedRef()
 			];
+
+		// SCanvas only invalidates Paint, not Prepass, so force a measure pass to avoid zero GetDesiredSize() on the first frame.
+		NodeWidget->SlatePrepass(1.0f);
 	}
 
 	TSharedPtr<SSignalFlowGraphNode> SSignalFlowGraph::FindRealNode(const FSignalFlowEntryKey& EntryKey, const ENodeConnectionType ConnectionType) const
