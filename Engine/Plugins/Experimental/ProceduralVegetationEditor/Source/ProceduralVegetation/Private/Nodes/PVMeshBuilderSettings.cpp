@@ -44,12 +44,12 @@ void UPVMeshBuilderSettings::PostEditChangeProperty(FPropertyChangedEvent& Prope
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	if (PropertyChangedEvent.Property
-		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FPVMeshBuilderParams, DisplacementTexture))
+		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FPVMeshBuilderDisplacementSettingsParams, Texture))
 	{
 		DisplacementWarnings.Empty();
-		if (MesherSettings.DisplacementTexture)
+		if (MesherSettings.DisplacementSettings.Texture)
 		{
-			FPVMeshBuilder::ExtractDisplacementData(MesherSettings.DisplacementTexture, MesherSettings.DisplacementValues, DisplacementWarnings);
+			FPVMeshBuilder::ExtractDisplacementData(MesherSettings.DisplacementSettings.Texture, MesherSettings.DisplacementValues, DisplacementWarnings);
 		}
 		else
 		{
@@ -98,9 +98,9 @@ void UPVMeshBuilderSettings::PostLoad()
 	Super::PostLoad();
 
 	DisplacementWarnings.Empty();
-	if (MesherSettings.DisplacementTexture)
+	if (MesherSettings.DisplacementSettings.Texture)
 	{
-		FPVMeshBuilder::ExtractDisplacementData(MesherSettings.DisplacementTexture, MesherSettings.DisplacementValues, DisplacementWarnings);
+		FPVMeshBuilder::ExtractDisplacementData(MesherSettings.DisplacementSettings.Texture, MesherSettings.DisplacementValues, DisplacementWarnings);
 	}
 	else
 	{

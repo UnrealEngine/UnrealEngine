@@ -82,7 +82,7 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 	ApplyMinRadius(OutGeometryCollection, MeshBuilderParams);
 	ApplyBranchGenerationScales(OutGeometryCollection, MeshBuilderParams);
 
-	AddPointsToSkeleton(OutGeometryCollection, MeshBuilderParams.SkeletonResolution);
+	AddPointsToSkeleton(OutGeometryCollection, MeshBuilderParams.MeshSettings.SkeletonResolution);
 	ApplyNoiseToSkeleton(OutGeometryCollection, MeshBuilderParams);
 
 	PV::AttributesHelper::ComputeLengthFromRoot(OutGeometryCollection);
@@ -341,7 +341,7 @@ void FPVMeshBuilder::AddPointsToSkeleton(FManagedArrayCollection& OutCollection,
 
 void FPVMeshBuilder::ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams)
 {
-	if (MeshBuilderParams.SkeletonShapingEntries.IsEmpty())
+	if (MeshBuilderParams.SkeletonShapingSettings.Entries.IsEmpty())
 	{
 		return;
 	}
@@ -369,7 +369,7 @@ void FPVMeshBuilder::ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection
 	// Sort entries once by generation ascending so the per-branch lookup can use a
 	// simple linear scan with early termination and always sees fallback candidates
 	// in order from lowest to highest generation.
-	TArray<FPVSkeletonShapingEntry> SortedEntries = MeshBuilderParams.SkeletonShapingEntries;
+	TArray<FPVSkeletonShapingEntry> SortedEntries = MeshBuilderParams.SkeletonShapingSettings.Entries;
 	SortedEntries.Sort([](const FPVSkeletonShapingEntry& A, const FPVSkeletonShapingEntry& B)
 	{
 		return A.Generation < B.Generation;
@@ -849,54 +849,54 @@ TSet<int32> FPVMeshBuilder::ComputePointGradients(PV::FPointHullGradientAttribut
 
 		// Compute scale removal gradient
 		const float PointHullGradient =
-			MeshBuilderParams.HullRetentionGradient.GetRichCurveConst()->Eval(1.0f - HullGradient) * MeshBuilderParams.HullRetention;
+			MeshBuilderParams.MeshSettings.HullRetentionGradient.GetRichCurveConst()->Eval(1.0f - HullGradient) * MeshBuilderParams.MeshSettings.HullRetention;
 
 		const float PointMainTrunkGradient =
-			MeshBuilderParams.MainTrunkRetentionGradient.GetRichCurveConst()->Eval(1.0f - MainTrunkGradient) * MeshBuilderParams.MainTrunkRetention;
+			MeshBuilderParams.MeshSettings.MainTrunkRetentionGradient.GetRichCurveConst()->Eval(1.0f - MainTrunkGradient) * MeshBuilderParams.MeshSettings.MainTrunkRetention;
 
 		const float PointGroundGradient =
-			MeshBuilderParams.GroundRetentionGradient.GetRichCurveConst()->Eval(1.0f - GroundGradient) * MeshBuilderParams.GroundRetention;
+			MeshBuilderParams.MeshSettings.GroundRetentionGradient.GetRichCurveConst()->Eval(1.0f - GroundGradient) * MeshBuilderParams.MeshSettings.GroundRetention;
 
 		const float ScaleRemovalGradient =
 			(ScaleGradient + PointHullGradient + PointMainTrunkGradient + PointGroundGradient) * MaxPointScale / 100.0f;
 
 		// Compute mesh divisions gradient
-		const float DivisionsScaleGradient = MeshBuilderParams.ScaleRetentionGradient.GetRichCurveConst()->Eval(1.0f - ScaleGradient);
-		const float DivisionsHullGradient = MeshBuilderParams.HullRetentionGradient.GetRichCurveConst()->Eval(1.0f - HullGradient);
-		const float DivisionsMainTrunkGradient = MeshBuilderParams.MainTrunkRetentionGradient.GetRichCurveConst()->Eval(1.0f - MainTrunkGradient);
-		const float DivisionsGroundGradient = MeshBuilderParams.GroundRetentionGradient.GetRichCurveConst()->Eval(1.0f - GroundGradient);
+		const float DivisionsScaleGradient = MeshBuilderParams.MeshSettings.ScaleRetentionGradient.GetRichCurveConst()->Eval(1.0f - ScaleGradient);
+		const float DivisionsHullGradient = MeshBuilderParams.MeshSettings.HullRetentionGradient.GetRichCurveConst()->Eval(1.0f - HullGradient);
+		const float DivisionsMainTrunkGradient = MeshBuilderParams.MeshSettings.MainTrunkRetentionGradient.GetRichCurveConst()->Eval(1.0f - MainTrunkGradient);
+		const float DivisionsGroundGradient = MeshBuilderParams.MeshSettings.GroundRetentionGradient.GetRichCurveConst()->Eval(1.0f - GroundGradient);
 
 		const float InterpolatedHullGradient = FMath::GetMappedRangeValueClamped(
 			FVector2f(0.0f, 1.0f),
 			FVector2f(DivisionsHullGradient, 1.0f),
-			1.0f - MeshBuilderParams.HullRetention);
+			1.0f - MeshBuilderParams.MeshSettings.HullRetention);
 		const float InterpolatedMainTrunkGradient = FMath::GetMappedRangeValueClamped(
 			FVector2f(0.0f, 1.0f),
 			FVector2f(DivisionsMainTrunkGradient, 1.0f),
-			1.0f - MeshBuilderParams.MainTrunkRetention);
+			1.0f - MeshBuilderParams.MeshSettings.MainTrunkRetention);
 		const float InterpolatedGroundGradient = FMath::GetMappedRangeValueClamped(
 			FVector2f(0.0f, 1.0f),
 			FVector2f(DivisionsGroundGradient, 1.0f),
-			1.0f - MeshBuilderParams.GroundRetention);
+			1.0f - MeshBuilderParams.MeshSettings.GroundRetention);
 
 		const float MeshDivisionsGradient = DivisionsScaleGradient * InterpolatedHullGradient * InterpolatedMainTrunkGradient *
 			InterpolatedGroundGradient;
 		OutMeshDivisionsGradients.Add(MeshDivisionsGradient);
 
 		// Compute delta modifier gradient
-		const float SegmentScaleGradient = MeshBuilderParams.ScaleRetentionGradient.GetRichCurveConst()->Eval(1.0f - ScaleGradient);
-		const float SegmentHullGradient = MeshBuilderParams.HullRetentionGradient.GetRichCurveConst()->Eval(1.0f - HullGradient);
-		const float SegmentMainTrunkGradient = MeshBuilderParams.MainTrunkRetentionGradient.GetRichCurveConst()->Eval(1.0f - MainTrunkGradient);
-		const float SegmentGroundGradient = MeshBuilderParams.GroundRetentionGradient.GetRichCurveConst()->Eval(1.0f - GroundGradient);
+		const float SegmentScaleGradient = MeshBuilderParams.MeshSettings.ScaleRetentionGradient.GetRichCurveConst()->Eval(1.0f - ScaleGradient);
+		const float SegmentHullGradient = MeshBuilderParams.MeshSettings.HullRetentionGradient.GetRichCurveConst()->Eval(1.0f - HullGradient);
+		const float SegmentMainTrunkGradient = MeshBuilderParams.MeshSettings.MainTrunkRetentionGradient.GetRichCurveConst()->Eval(1.0f - MainTrunkGradient);
+		const float SegmentGroundGradient = MeshBuilderParams.MeshSettings.GroundRetentionGradient.GetRichCurveConst()->Eval(1.0f - GroundGradient);
 
 		const float DeltaModifierGradient =
-			(SegmentScaleGradient * MeshBuilderParams.ScaleRetention) +
-			(SegmentHullGradient * MeshBuilderParams.HullRetention) +
-			(SegmentMainTrunkGradient * MeshBuilderParams.MainTrunkRetention) +
-			(SegmentGroundGradient * MeshBuilderParams.GroundRetention);
+			(SegmentScaleGradient * MeshBuilderParams.MeshSettings.ScaleRetention) +
+			(SegmentHullGradient * MeshBuilderParams.MeshSettings.HullRetention) +
+			(SegmentMainTrunkGradient * MeshBuilderParams.MeshSettings.MainTrunkRetention) +
+			(SegmentGroundGradient * MeshBuilderParams.MeshSettings.GroundRetention);
 
 		// Should the point be removed per scale gradient
-		if (!HardPoints.Contains(PointIndex) && MeshBuilderParams.PointRemoval > 0.0f && ScaleRemovalGradient < MeshBuilderParams.PointRemoval)
+		if (!HardPoints.Contains(PointIndex) && MeshBuilderParams.MeshSettings.PointRemoval > 0.0f && ScaleRemovalGradient < MeshBuilderParams.MeshSettings.PointRemoval)
 		{
 			PointsToRemove.Add(PointIndex);
 		}
@@ -905,7 +905,7 @@ TSet<int32> FPVMeshBuilder::ComputePointGradients(PV::FPointHullGradientAttribut
 		float DeltaModifier = 1.0f;
 		if (!HardPoints.Contains(PointIndex))
 		{
-			DeltaModifier = MeshBuilderParams.SegmentRetentionImpact * DeltaModifierGradient;
+			DeltaModifier = MeshBuilderParams.MeshSettings.SegmentRetentionImpact * DeltaModifierGradient;
 		}
 		OutDeltaModifiers.Add(DeltaModifier);
 	}
@@ -969,9 +969,9 @@ void FPVMeshBuilder::PerformPathSimplification(const PV::Facades::FBranchFacade&
                                                const float MaxPointScale, const TSet<int32>& HardPoints, const TArray<float>& DeltaModifiers,
                                                TSet<int32>& InOutPointsToRemove)
 {
-	const int32 Iterations = MeshBuilderParams.Accuracy;
+	const int32 Iterations = MeshBuilderParams.MeshSettings.Accuracy;
 	// Epsilon is the maximum allowed curvature error
-	const float Epsilon = FMath::Pow(MeshBuilderParams.SegmentReduction, 2) / static_cast<float>(Iterations);
+	const float Epsilon = FMath::Pow(MeshBuilderParams.MeshSettings.SegmentReduction, 2) / static_cast<float>(Iterations);
 	const float MaxDeltaBetweenHardPoints = GetMaxDeltaBetweenHardPoints(BranchFacade, PointFacade, HardPoints);
 
 	for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
@@ -1035,7 +1035,7 @@ void FPVMeshBuilder::PerformPathSimplification(const PV::Facades::FBranchFacade&
 				TravelDistance = 0.0f;
 			}
 
-			if (TravelDistance > MeshBuilderParams.LongestSegmentLength)
+			if (TravelDistance > MeshBuilderParams.MeshSettings.LongestSegmentLength)
 			{
 				InOutPointsToRemove.Remove(CurrentPointIndex);
 				TravelDistance = 0.0f;
@@ -1058,7 +1058,7 @@ void FPVMeshBuilder::PerformPathSimplification(const PV::Facades::FBranchFacade&
 			FVector3f CurrentPointPosition = PointFacade.GetPosition(CurrentPointIndex);
 			const float Distance = FVector3f::Distance(PreviousPointPosition, CurrentPointPosition) / 100.0f;
 
-			if (Distance < MeshBuilderParams.ShortestSegmentLength && !HardPoints.Contains(CurrentPointIndex))
+			if (Distance < MeshBuilderParams.MeshSettings.ShortestSegmentLength && !HardPoints.Contains(CurrentPointIndex))
 			{
 				InOutPointsToRemove.Add(CurrentPointIndex);
 			}
@@ -1081,8 +1081,8 @@ TArray<int32> FPVMeshBuilder::ComputeMeshDivisions(const PV::Facades::FBranchFac
 	for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
 	{
 		const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-		const float MinDivisions = static_cast<float>(MeshBuilderParams.MinMeshDivisions);
-		const float MaxDivisions = static_cast<float>(MeshBuilderParams.MaxMeshDivisions);
+		const float MinDivisions = static_cast<float>(MeshBuilderParams.MeshSettings.MinDivisions);
+		const float MaxDivisions = static_cast<float>(MeshBuilderParams.MeshSettings.MaxDivisions);
 		const FVector2f NormalRange(0.0f, 1.0f);
 		const FVector2f DivisionsRange(MinDivisions, MaxDivisions);
 
@@ -1263,7 +1263,7 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 
 	bool bShouldApplyProfile =
 		PlantProfileFacade.NumProfileEntries() > 0
-		&& (MeshBuilderParams.bApplyProfileToBranches || bPrimitiveIsTrunk);
+		&& (MeshBuilderParams.PlantProfileSettings.bApplyToBranches || bPrimitiveIsTrunk);
 
 	TArray<float> ProfilePoints;
 	if (bShouldApplyProfile)
@@ -1285,7 +1285,7 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 		DisplacementData.Values.Num() > 0
 		&& DisplacementData.TextureWidth > 0
 		&& DisplacementData.TextureHeight > 0
-		&& GenerationNumber <= MeshBuilderParams.DisplacementGenerationUpperLimit;
+		&& GenerationNumber <= MeshBuilderParams.DisplacementSettings.GenerationUpperLimit;
 
 	const PV::FBudDirectionAttributeConstView BudDirectionAttribute = PV::FBudDirectionAttribute::FindAttribute(Collection);
 	const PV::FPointPositionAttributeConstView PointPositionAttribute = PV::FPointPositionAttribute::FindAttribute(Collection);
@@ -1408,7 +1408,7 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 			FVector2f(0.0f, 1.0f),
 			LengthFromRoot);
 
-		const float ProfileFallOff = MeshBuilderParams.PlantProfileFallOff.GetRichCurveConst()->Eval(BranchGradient);
+		const float ProfileFallOff = MeshBuilderParams.PlantProfileSettings.FallOff.GetRichCurveConst()->Eval(BranchGradient);
 		if (PointScale == 0.0f)
 		[[unlikely]]
 		{
@@ -1432,7 +1432,7 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 				if (bShouldApplyProfile)
 				{
 					ProfileMultiplier = GetProfileMultiplier(ProfilePoints, Displacement_UV_U);
-					ProfileMultiplier = FMath::Lerp(1.0f, ProfileMultiplier * MeshBuilderParams.PlantProfileScale, ProfileFallOff);
+					ProfileMultiplier = FMath::Lerp(1.0f, ProfileMultiplier * MeshBuilderParams.PlantProfileSettings.Scale, ProfileFallOff);
 				}
 
 				const FVector3f Direction = FQuat4f(TangentVector, RotationDelta * Division).RotateVector(UpVector).GetSafeNormal();
@@ -1442,20 +1442,20 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 				{
 					const int32 X = FMath::Clamp(
 						FMath::FloorToInt(
-							Displacement_UV_U * MeshBuilderParams.DisplacementUVScale.X * (DisplacementData.TextureWidth - 1)
+							Displacement_UV_U * MeshBuilderParams.DisplacementSettings.UVScale.X * (DisplacementData.TextureWidth - 1)
 						) % DisplacementData.TextureWidth,
 						0, DisplacementData.TextureWidth - 1
 					);
 					const int32 Y = FMath::Clamp(
 						FMath::FloorToInt(
-							Displacement_UV_V * MeshBuilderParams.DisplacementUVScale.Y * (DisplacementData.TextureHeight - 1)
+							Displacement_UV_V * MeshBuilderParams.DisplacementSettings.UVScale.Y * (DisplacementData.TextureHeight - 1)
 						) % DisplacementData.TextureHeight,
 						0, DisplacementData.TextureHeight - 1
 					);
 
 					const int32 Idx = Y * DisplacementData.TextureWidth + X;
 					float DisplacementMultiplier =
-						MeshBuilderParams.DisplacementStrength * (DisplacementData.Values[Idx] - MeshBuilderParams.DisplacementBias);
+						MeshBuilderParams.DisplacementSettings.Strength * (DisplacementData.Values[Idx] - MeshBuilderParams.DisplacementSettings.Bias);
 					DisplacementMultiplier = DisplacementMultiplier * PointScale / MaxPointScale;
 
 					RadialPoint = RadialPoint + (Direction * DisplacementMultiplier);
@@ -1486,7 +1486,7 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 	
 	// Add End-cap
 	const int32 NumOfLastRingVertices = PreviousIndices.Num();
-	if (NumOfLastRingVertices >= 3 && MeshBuilderParams.AddEndCaps)
+	if (NumOfLastRingVertices >= 3 && MeshBuilderParams.MeshSettings.AddEndCaps)
 	{
 		const int32 LastPointIndex = PrimitivePoints.Last();
 		float CurrentLengthFromRoot = PointFacade.GetLengthFromRoot(LastPointIndex);
@@ -1779,16 +1779,16 @@ void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection
 
 	int32 DisplacementWidth = 0;
 	int32 DisplacementHeight = 0;
-	if (MeshBuilderParams.DisplacementTexture
-		&& IsDisplacementTextureValid(MeshBuilderParams.DisplacementTexture)
+	if (MeshBuilderParams.DisplacementSettings.Texture
+		&& IsDisplacementTextureValid(MeshBuilderParams.DisplacementSettings.Texture)
 		&& MeshBuilderParams.DisplacementValues.Num() > 0
-		&& MeshBuilderParams.DisplacementStrength > 0.0f)
+		&& MeshBuilderParams.DisplacementSettings.Strength > 0.0f)
 	{
 #if WITH_EDITOR
-		DisplacementWidth = MeshBuilderParams.DisplacementTexture->Source.GetSizeX();
-		DisplacementHeight = MeshBuilderParams.DisplacementTexture->Source.GetSizeY();
+		DisplacementWidth = MeshBuilderParams.DisplacementSettings.Texture->Source.GetSizeX();
+		DisplacementHeight = MeshBuilderParams.DisplacementSettings.Texture->Source.GetSizeY();
 #endif
-		if (MeshBuilderParams.DisplacementTexture->SRGB)
+		if (MeshBuilderParams.DisplacementSettings.Texture->SRGB)
 		{
 			UE_LOGF(LogProceduralVegetation, Warning,
 				"Displacement texture selected has sRGB enabled! This will corrupt displacement data. Please disable it.");
@@ -1930,7 +1930,7 @@ bool FPVMeshBuilder::ExtractDisplacementData(const TObjectPtr<UTexture2D>& Textu
 
 void FPVMeshBuilder::ApplyDaVinciRule(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams)
 {
-	if (FMath::IsNearlyZero(MeshBuilderParams.DaVinciRuleStrength))
+	if (FMath::IsNearlyZero(MeshBuilderParams.BranchRadiusSettings.DaVinciRuleStrength))
 	{
 		return;
 	}
@@ -1963,7 +1963,7 @@ void FPVMeshBuilder::ApplyDaVinciRule(FManagedArrayCollection& OutCollection, co
 		}
 	}
 
-	const float Bias = MeshBuilderParams.DaVinciRuleStrength;
+	const float Bias = MeshBuilderParams.BranchRadiusSettings.DaVinciRuleStrength;
 	for (auto& [PlantNumber, PlantBranches] : PlantToBranches)
 	{
 		const float MaxDavinciPscale = PlantMaxDavinci[PlantNumber];
@@ -1985,7 +1985,7 @@ void FPVMeshBuilder::ApplyDaVinciRule(FManagedArrayCollection& OutCollection, co
 
 void FPVMeshBuilder::ApplyBranchGenerationRamps(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams)
 {
-	if (MeshBuilderParams.BranchGenerationRamps.IsEmpty())
+	if (MeshBuilderParams.BranchRadiusSettings.GenerationRamps.IsEmpty())
 	{
 		return;
 	}
@@ -2011,7 +2011,7 @@ void FPVMeshBuilder::ApplyBranchGenerationRamps(FManagedArrayCollection& OutColl
 
 	const int32 NumBranches = BranchPointsAttr.Num();
 	const int32 NumPoints   = PointScaleAttr.Num();
-	const int32 NumRamps    = MeshBuilderParams.BranchGenerationRamps.Num();
+	const int32 NumRamps    = MeshBuilderParams.BranchRadiusSettings.GenerationRamps.Num();
 
 	// BranchNumber (logical ID) -> branch array index
 	TMap<int32, int32> BranchNumberToIndex;
@@ -2048,7 +2048,7 @@ void FPVMeshBuilder::ApplyBranchGenerationRamps(FManagedArrayCollection& OutColl
 	{
 		const int32 LookupGeneration = RampIdx + 1; // generations are 1-based
 		const bool  bIsLastRamp      = (RampIdx == NumRamps - 1);
-		const FRichCurve* RichCurve  = MeshBuilderParams.BranchGenerationRamps[RampIdx].Ramp.GetRichCurveConst();
+		const FRichCurve* RichCurve  = MeshBuilderParams.BranchRadiusSettings.GenerationRamps[RampIdx].Ramp.GetRichCurveConst();
 		if (!RichCurve)
 		{
 			continue;
@@ -2158,7 +2158,7 @@ void FPVMeshBuilder::ApplyBranchGenerationRamps(FManagedArrayCollection& OutColl
 
 void FPVMeshBuilder::ApplyBranchGenerationScales(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams)
 {
-	if (MeshBuilderParams.BranchGenerationScales.IsEmpty())
+	if (MeshBuilderParams.BranchRadiusSettings.GenerationScales.IsEmpty())
 	{
 		return;
 	}
@@ -2173,7 +2173,7 @@ void FPVMeshBuilder::ApplyBranchGenerationScales(FManagedArrayCollection& OutCol
 	}
 
 	const int32 NumBranches     = BranchPointsAttr.Num();
-	const int32 NumScaleEntries = MeshBuilderParams.BranchGenerationScales.Num();
+	const int32 NumScaleEntries = MeshBuilderParams.BranchRadiusSettings.GenerationScales.Num();
 
 	// Sort by ascending generation so parent branches claim shared junction points first.
 	// A junction point is the last point of a gen-N branch AND the first point of a gen-N+1
@@ -2193,7 +2193,7 @@ void FPVMeshBuilder::ApplyBranchGenerationScales(FManagedArrayCollection& OutCol
 	{
 		const int32 BranchGen   = BranchHierarchyNumberAttr[BranchIdx];
 		const int32 EntryIdx    = FMath::Clamp(BranchGen - 1, 0, NumScaleEntries - 1);
-		const float ScaleFactor = MeshBuilderParams.BranchGenerationScales[EntryIdx].Scale;
+		const float ScaleFactor = MeshBuilderParams.BranchRadiusSettings.GenerationScales[EntryIdx].Scale;
 
 		for (const int32 Pt : BranchPointsAttr[BranchIdx])
 		{
@@ -2209,7 +2209,7 @@ void FPVMeshBuilder::ApplyBranchGenerationScales(FManagedArrayCollection& OutCol
 
 void FPVMeshBuilder::ApplyMinRadius(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams)
 {
-	if (FMath::IsNearlyZero(MeshBuilderParams.MinRadius))
+	if (FMath::IsNearlyZero(MeshBuilderParams.BranchRadiusSettings.MinRadius))
 	{
 		return;
 	}
@@ -2237,7 +2237,7 @@ void FPVMeshBuilder::ApplyMinRadius(FManagedArrayCollection& OutCollection, cons
 	// Remap the full distribution from [AbsMin, AbsMax] → [MinRadius, AbsMax],
 	// matching the Houdini fit() behaviour: thinnest branch is raised to MinRadius,
 	// thickest branch stays at AbsMax.
-	const float MinRadius = MeshBuilderParams.MinRadius * 100;
+	const float MinRadius = MeshBuilderParams.BranchRadiusSettings.MinRadius * 100;
 	for (int32 i = 0; i < PointScaleAttr.Num(); ++i)
 	{
 		const float T = FMath::GetRangePct(AbsMin, AbsMax, PointScaleAttr[i]);

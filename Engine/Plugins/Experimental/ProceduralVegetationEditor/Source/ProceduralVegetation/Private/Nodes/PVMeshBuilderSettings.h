@@ -40,15 +40,6 @@ public:
 	FPVMeshBuilderParams MesherSettings;
 
 	UPROPERTY()
-	FPVMaterialSettings CustomMaterialSettings;
-
-	UPROPERTY()
-	FPVMaterialSettings DefaultMaterialSettings;
-
-	UPROPERTY()
-	bool bCustomMaterialSet = false;
-
-	UPROPERTY()
 	FString DisplacementWarnings;
 };
 
