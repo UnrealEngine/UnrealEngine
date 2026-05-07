@@ -57,6 +57,9 @@ import { TestTerminal } from './tests/test-terminal'
 import { UnreachableSkip } from './tests/unreachable-skip'
 
 import { CrossBotTest, CrossBotTest2, ComplexCrossBot, ComplexCrossBot2, ComplexCrossBot3 } from './tests/cross-bot'
+import { CrossServerTransfer } from './tests/cross-server-transfer'
+import { CrossServerTransferMove } from './tests/cross-server-transfer-move'
+import { CrossServerTransferViewExclusion } from './tests/cross-server-transfer-view-exclusion'
 
 const P4_USERS: [string, string][] = [
 	['testuser1', 'RoboMerge TestUser1'],
@@ -164,6 +167,11 @@ async function go() {
 	const p4 = new Perforce()
 	await p4.init()
 
+	// Server B (used only by cross-server transfer tests). Registered in vault.json so
+	// robomerge sees both servers and routes transfer-flagged edges through transfer().
+	const p4b = new Perforce('p4docker_b:1666')
+	await p4b.init()
+
 	const availableTests: FunctionalTest[] = [
 		new BlockAssets(p4),
 
@@ -239,7 +247,11 @@ async function go() {
 
 		new SyntaxErrDeferDefaultBot(p4),
 		new SyntaxErrDeferNonDefaultBot(p4),
-		new ManualEdgeMerges(p4)
+		new ManualEdgeMerges(p4),
+
+		new CrossServerTransfer(p4, p4b),
+		new CrossServerTransferMove(p4, p4b),
+		new CrossServerTransferViewExclusion(p4, p4b)
 
 	]
 
@@ -291,6 +303,11 @@ async function go() {
 	// set up users and data depot
 	await Promise.all(P4_USERS.map(([id, name]) =>
 		p4.user(P4Util.specFormat(['User', id], ['FullName', name], ['Email', id + '@robomerge']))
+	))
+
+	// Same users on server B. No RoboMergeData on B — branchspecs only live on A.
+	await Promise.all(P4_USERS.map(([id, name]) =>
+		p4b.user(P4Util.specFormat(['User', id], ['FullName', name], ['Email', id + '@robomerge']))
 	))
 
 	// hack - depotSpec is effectively static if you provide a name

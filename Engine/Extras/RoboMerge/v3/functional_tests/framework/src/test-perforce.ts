@@ -28,7 +28,14 @@ export class Perforce {
 	static readonly P4_EXE = process.platform === 'win32' ? 'p4.exe' : 'p4'
 	static readonly REGEX_NEWLINE = /\r\n|\n|\r/g
 
+	// If serverPort is set, every command is prefixed with -p <port>. Lets a single test
+	// driver talk to multiple p4d instances (used by cross-server transfer tests).
+	constructor(private readonly serverPort?: string) {}
+
 	init() {
+		if (this.serverPort) {
+			return this.exec(['login', '-s'])
+		}
 		return this.exec(process.platform === 'darwin' ? ['-plocalhost:1666', 'login', '-s'] : ['login', '-s'])
 	}
 
@@ -48,6 +55,9 @@ export class Perforce {
 		return this.exec(['-u', user, '-c', workspace, 'edit', ...(opts || []), path]) 
 	}
 	delete(user: string, workspace: string, path: string) { return this.exec(['-u', user, '-c', workspace, 'delete', path]) }
+	move(user: string, workspace: string, fromPath: string, toPath: string) {
+		return this.exec(['-u', user, '-c', workspace, 'move', fromPath, toPath])
+	}
 	sync(user: string, workspace: string) { return this.exec(['-u', user, '-c', workspace, 'sync']) }
 	populate(stream: string, description: string) { return this.exec(['populate', '-S', stream, '-r', '-d', description]) }
 	print(client: string, path: string) { return this.exec(['-c', client, 'print', '-q', path]) }
@@ -256,6 +266,9 @@ export class Perforce {
 	}
 
 	private exec(args: string[], optOpts?: ExecOpts): Promise<string> {
+		if (this.serverPort) {
+			args = ['-p', this.serverPort, ...args]
+		}
 		if (VERBOSE) console.log('Running: ' + args.join(' '))
 		let options: ExecFileOptions = {maxBuffer: 1024*1024}
 

@@ -79,6 +79,11 @@ export class P4Client {
 		return this.p4.delete(this.user, this.workspace, Path.join(this.root, file))
 	}
 
+	move(fromFile: string, toFile: string) {
+		return this.p4.move(this.user, this.workspace,
+			Path.join(this.root, fromFile), Path.join(this.root, toFile))
+	}
+
 	// submit default changelist
 	submit(description: string): Promise<string>
 
@@ -153,6 +158,7 @@ type RobomergeBranchOptions = {
 	blockAssetReconsider: string[]
 	disallowDeadend: boolean
 
+	streamServer: string
 	streamDepot: string
 	streamName: string
 	streamSubpath: string
@@ -1133,6 +1139,15 @@ export class P4Util {
 			commitMessage += '\n#robomerge ' + robomergeCommand
 		}
 		return client.delete(name)
+			.then(() => this.submit(client, commitMessage))
+	}
+
+	// Open `oldName` for edit, then p4 move to `newName`, then submit. Produces a CL with
+	// both move/delete and move/add records — needed to exercise transfer()'s move branch.
+	static moveFileAndSubmit(client: P4Client, oldName: string, newName: string, submitMessage?: string) {
+		const commitMessage = submitMessage || `Move '${oldName}' to '${newName}'`
+		return client.edit(oldName)
+			.then(() => client.move(oldName, newName))
 			.then(() => this.submit(client, commitMessage))
 	}
 	

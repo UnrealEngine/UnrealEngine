@@ -5,9 +5,10 @@
     "lib": ["esnext"],
     "target": "esnext",
     "module": "commonjs",
+    "ignoreDeprecations": "5.0",
 
+    "rootDir": "./src",
     "outDir": "./dist",
-    "baseUrl": "./src",
 
     "inlineSources": true,
     "inlineSourceMap": true,

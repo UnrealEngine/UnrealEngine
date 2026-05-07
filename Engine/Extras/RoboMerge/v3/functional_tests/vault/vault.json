@@ -1,0 +1,12 @@
+{
+  "servers": {
+    "default": {
+      "port": "p4docker:1666",
+      "user": "robomerge"
+    },
+    "serverB": {
+      "port": "p4docker_b:1666",
+      "user": "robomerge"
+    }
+  }
+}

@@ -16,12 +16,14 @@ cleanup() {
     # Cleanup any old containers
     docker stop robomerge_unittests &
     docker stop p4docker &
+    docker stop p4docker_b &
     docker stop robomerge_functtest &
     docker stop robomerge_functionaltests &
     wait
 
     docker rm robomerge_unittests &
     docker rm p4docker &
+    docker rm p4docker_b &
     docker rm robomerge_functtest &
     docker rm robomerge_functionaltests &
     wait
@@ -79,8 +81,16 @@ echo "Running functional tests" | green
 echo "------------------------" | green
 
 docker run -d -p 1666:1666 -h p4docker --name p4docker --network robomerge_functtest_network p4docker
-sleep 5
-docker run -d -p 8877:8877 -p 8811:8811 -p 25:25 -h robomerge_functtest --name robomerge_functtest --network robomerge_functtest_network \
+docker run -d -p 1667:1666 -h p4docker_b --name p4docker_b --network robomerge_functtest_network \
+    -e SERVER_ID=FunctionalTestServerB \
+    p4docker
+sleep 7
+# vault.json must be inside the robomerge container so multi-server perforce config is
+# picked up. Bind-mounting from the host doesn't work when the Docker daemon is remote
+# (e.g. running against a Linux EC2 host from a Windows dev box). Instead, create the
+# container, copy vault.json into it, then start it. docker cp creates parent dirs as
+# needed, so /vault doesn't have to exist in the image.
+docker create -p 8877:8877 -p 8811:8811 -p 25:25 -h robomerge_functtest --name robomerge_functtest --network robomerge_functtest_network \
     -e ROBO_DEV_MODE=true  \
     -e ROBO_DEV_MODE_USER=testuser1  \
     -e P4PORT=p4docker:1666  \
@@ -98,6 +108,8 @@ docker run -d -p 8877:8877 -p 8811:8811 -p 25:25 -h robomerge_functtest --name r
     -e ROBO_SLACK_DOMAIN=http://localhost:8811 \
     -e ROBO_EXCLUSIVE_LOCK_OPENEDS_TO_RUN=1 \
     robomerge node --trace-warnings dist/robo/watchdog.js
+docker cp functional_tests/vault robomerge_functtest:/vault
+docker start robomerge_functtest
 
 docker run -t --hostname robomerge_functionaltests --name robomerge_functionaltests --network robomerge_functtest_network  \
     -e P4PORT=p4docker:1666 robomerge_functionaltests
