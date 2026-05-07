@@ -68,7 +68,7 @@ struct FRigUnit_AddPhysicsSolver : public FRigUnit_PhysicsBaseMutable
  * Adds a new physics solver as a component on the owner element.
  * Note: This node only runs as part of the construction event.
  */
-USTRUCT(meta=(Keywords="Add,Construction,Create,New,Simulation", Varying))
+USTRUCT(meta=(DisplayName="Spawn Physics Solver", Keywords="Add,Construction,Create,New,Simulation", Varying))
 struct FRigUnit_SpawnPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
