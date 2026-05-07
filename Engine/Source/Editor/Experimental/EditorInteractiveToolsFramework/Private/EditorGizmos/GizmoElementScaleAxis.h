@@ -55,6 +55,9 @@ public:
 
 		/** The active coordinate system (World, Local, etc.). */
 		EToolContextCoordinateSystem CoordinateSystem = EToolContextCoordinateSystem::World;
+		
+		/** The scale type being used for the interaction. */
+		EGizmoTransformScaleType ScaleType = EGizmoTransformScaleType::PercentageBased;
 
 		/** Direction of the scale axis in the current coordinate system. */
 		FVector AxisDirection = FVector::ZeroVector;

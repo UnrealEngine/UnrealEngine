@@ -23,6 +23,7 @@ namespace UE::Editor::InteractiveToolsFramework::Private
 			AxisDeltaParameters.TransformLocation2D = InGroupParameters.TransformLocation2D;
 			AxisDeltaParameters.Scale = InGroupParameters.DeltaScale.GetComponentForAxis(InAxis);
 			AxisDeltaParameters.CoordinateSystem = InGroupParameters.CoordinateSystem;
+			AxisDeltaParameters.ScaleType = InGroupParameters.ScaleType;
 			AxisDeltaParameters.PlaneNormal = InGroupParameters.PlaneNormal;
 			AxisDeltaParameters.PlaneIntersectionPoint = InGroupParameters.PlaneIntersectionPoint;
 			AxisDeltaParameters.bIsIndirectInteraction = InGroupParameters.bIsIndirectInteraction;

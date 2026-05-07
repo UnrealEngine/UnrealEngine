@@ -523,7 +523,7 @@ void UGizmoElementScaleAxis::UpdateDelta(const FDeltaParameters& InParameters)
 		DeltaWidgetElement->SetVisibleState(InParameters.bIsTrustworthy && CurrentState.bIsSingleAxis && EnumHasAnyFlags(Style.ShowFlags, EGizmoElementScaleShowFlags::DeltaLabel));
 
 		// Start at 1.0 for Percentage (multiplier), and 0.0 for Default (offset)
-		const double ScaleBase = Interaction.GetScaleType() == EGizmoTransformScaleType::PercentageBased ? 1.0 : 0.0;
+		const double ScaleBase = InParameters.ScaleType == EGizmoTransformScaleType::PercentageBased ? 1.0 : 0.0;
 
 		// GetTotalAxisLength() returns the *visual* axis length where SizeCoefficient also scales the offset. 
 		// Using it here would break the round-trip when SizeCoefficient != 1.0.
@@ -533,8 +533,8 @@ void UGizmoElementScaleAxis::UpdateDelta(const FDeltaParameters& InParameters)
 		double ScaleFraction = ScaleBase + ((CurrentState.DeltaRadius * CurrentState.DeltaSign) / LabelDivisor);
 		ScaleFraction = FMath::IsNearlyZero(ScaleFraction) ? UE_DOUBLE_SMALL_NUMBER : ScaleFraction; // Clamp minimum near 0 to ensure the prepended sign string is +
 
-		const FText Prefix = Style.GetDeltaTextPrefixForScaleType(Interaction.GetScaleType());
-		const FText Suffix = Style.GetDeltaTextSuffixForScaleType(Interaction.GetScaleType());
+		const FText Prefix = Style.GetDeltaTextPrefixForScaleType(InParameters.ScaleType);
+		const FText Suffix = Style.GetDeltaTextSuffixForScaleType(InParameters.ScaleType);
 
 		const FText ScaleText = FText::Format(
 			FText::FromString(TEXT("{0}{1}{2}")),

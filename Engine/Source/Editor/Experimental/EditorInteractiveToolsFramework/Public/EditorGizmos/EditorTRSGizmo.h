@@ -612,6 +612,7 @@ private:
 	EToolContextCoordinateSystem GetCurrentPartCoordinateSystem() const;
 
 	EToolContextCoordinateSystem GetCoordinateSystem() const;
+	EGizmoTransformScaleType GetScaleType() const;
 
 	FGizmoPerStateValueMaterialVariant GetAxisMaterials(const EAxis::Type InAxis);
 	FGizmoPerStateValueLinearColor GetAxisColors(const EAxis::Type InAxis) const;
