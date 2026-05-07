@@ -48,6 +48,53 @@ class IDirectoryWatcher;
 
 namespace UE::FileSandboxCore
 {
+/**
+ * Use this to force a sync of the Asset Registry immediately to process the file changes. 
+ * This ensures that the Asset Registry is brought up to date especially after file/package deletes, since otherwise it may not get updated before 
+ * packages are hot reloaded and stale entries could still be present in the registry.
+ */
+class FScopedRegisterExternalFileChanges
+{
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
+	TArray<FFileChangeData> FileChanges;
+#endif
+public:
+	
+	~FScopedRegisterExternalFileChanges()
+	{
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
+		FDirectoryWatcherModule* DirectoryWatcherModule = GetDirectoryWatcherModuleIfLoaded();
+		if (DirectoryWatcherModule && FileChanges.Num() > 0)
+		{
+			DirectoryWatcherModule->RegisterExternalChanges(FileChanges);
+			SynchronizeAssetRegistry();
+		}
+#endif
+	}
+	
+	void RegisterFileChange(const FFileChange& Change)
+	{
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
+		FileChanges.Emplace(Change.ToDirectoryWatcherChange());
+#endif
+	}
+};
+
+/** Only registers added or edited file action. Only */
+static void RegisterAddedOrEditedOnPersist(
+	FScopedRegisterExternalFileChanges& InChanges, ESandboxFileChange InActionPerformed, const FSandboxedPlatformFilePath& InFilePath
+	)
+{
+	if (InActionPerformed == ESandboxFileChange::Added)
+	{
+		InChanges.RegisterFileChange(FFileChange(InFilePath.GetNonSandboxPath(), EFileChangeAction::Added));
+	}
+	else if (InActionPerformed == ESandboxFileChange::Edited)
+	{
+		InChanges.RegisterFileChange(FFileChange(InFilePath.GetNonSandboxPath(), EFileChangeAction::Modified));
+	}
+}
+
 FSandboxPlatformFile::FSandboxPlatformFile(const FString& InSandboxRootPath)
 	: RootPath(InSandboxRootPath)
 	, LowerLevel(nullptr)
@@ -730,23 +777,30 @@ bool FSandboxPlatformFile::PersistSandbox(
 	// We need to disable the sandbox while we do this
 	bool bFullOperationSuccess = true;
 	TGuardValue<TAtomic<bool>, bool> DisableSandboxGuard(bSandboxEnabled, false);
+	
+	FScopedRegisterExternalFileChanges FileChanges;
 	for (const FString& File : InParams.Files)
 	{
 		InPersistFeedback.StartFile(*File);
-		
+
 		const FSandboxedPlatformFilePath FilePath = ToSandboxPath(File, true);
 		const ESandboxFileChange ActionPerformed = PersistItem(FilePath, InSourceControlProvider, InParams, InPersistFeedback);
 		const bool bSuccess = ActionPerformed != ESandboxFileChange::None;
-		
+
 		// if the file operation was successful, mark the file as persisted
 		if (bSuccess)
 		{
 			InPersistFeedback.HandleSuccess(*File);
 			InOnPersistFile(FilePath, ActionPerformed);
+
+			// Persisting an Added/Edited file moves it from the sandbox path to the non-sandbox path and detaches the package's linker.
+			// Without notifying, the Asset Registry can see only the sandbox-side delete and drop the asset from the Content Browser.
+			RegisterAddedOrEditedOnPersist(FileChanges, ActionPerformed, FilePath);
 		}
 
 		bFullOperationSuccess &= bSuccess;
 	}
+
 	return bFullOperationSuccess;
 }
 
@@ -806,22 +860,15 @@ void FSandboxPlatformFile::DiscardSandboxInternal(
 {
 	// We need to disable the sandbox while we do this
 	const TGuardValue<TAtomic<bool>, bool> DisableSandboxGuard(bSandboxEnabled, false);
-
-#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
-	TArray<FFileChangeData> FileChanges;
-	const auto EmplaceFileChange = [&FileChanges](const FFileChange& Change)
-	{
-		FileChanges.Emplace(Change.ToDirectoryWatcherChange());
-	};
-#else 
-	const auto EmplaceFileChange = [](const FFileChange& Change) {};
-#endif
-
+	
+	// At the end, notify the Asset Registry (AR) / Content Browser that the sandboxed directories have been restored to their original state.
+	FScopedRegisterExternalFileChanges FileChanges;
+	
 	// Add any files that were deleted by the sandbox but exist in the non-sandbox directory
 	DiscardRemoved(InFilesToDiscard, OutPackagesPendingPurge, [&](const FString& NonSandboxPath)
 	{
 		const FFileChange Change(NonSandboxPath, EFileChangeAction::Added);
-		EmplaceFileChange(Change);
+		FileChanges.RegisterFileChange(Change);
 		InProcessRemoved(Change);
 	});
 
@@ -831,27 +878,10 @@ void FSandboxPlatformFile::DiscardSandboxInternal(
 			InFilesToDiscard, SandboxMountPoints, *LowerLevel, OutPackagesPendingHotReload, OutPackagesPendingPurge, 
 			[&](const FSandboxedPlatformFilePath& Path, EFileChangeAction Action)
 			{
-				EmplaceFileChange(FFileChange(Path.GetNonSandboxPath(), Action));
+				FileChanges.RegisterFileChange(FFileChange(Path.GetNonSandboxPath(), Action));
 				InProcessAddedOrEdited(Path, Action);
 			});
 	}
-
-#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
-	// Notify that the sandboxed directories have been restored to their original state
-	FDirectoryWatcherModule* DirectoryWatcherModule = GetDirectoryWatcherModuleIfLoaded();
-	if (DirectoryWatcherModule && FileChanges.Num() > 0)
-	{
-		DirectoryWatcherModule->RegisterExternalChanges(FileChanges);
-
-		// Force a sync of the Asset Registry immediately to process the
-		// file changes. This ensures that the Asset Registry is brought
-		// up to date especially after file/package deletes, since
-		// otherwise it may not get updated before packages are hot
-		// reloaded and stale entries could still be present in the
-		// registry.
-		SynchronizeAssetRegistry();
-	}
-#endif
 }
 
 void FSandboxPlatformFile::DiscardRemoved(
