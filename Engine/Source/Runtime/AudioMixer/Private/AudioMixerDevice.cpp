@@ -301,8 +301,6 @@ namespace Audio
 			}
 		})
 	);
-
-
 	
 	static void DrawSubmixHierarchy(USoundSubmixBase* InSubmix, const TSharedPtr<Audio::FMixerSubmix, ESPMode::ThreadSafe> InInstance, const FMixerDevice* InDevice, int32 InIdent, FOutputDevice& Ar, const TCHAR* GroupingText)
 	{
@@ -311,17 +309,54 @@ namespace Audio
 			return;
 		}
 		
-		FString Indet = FCString::Spc(InIdent*3);
+		FString Indent = FCString::Spc(InIdent*3);
 		FString FxChain;
-		if (USoundSubmix* Submix = Cast<USoundSubmix>(InSubmix))
-		{		
+		
+		// Show what FX the mixer is actually using: the live FMixerSubmix's current chain
+		// This reflects any active override 
+		// Fall back to the static USoundSubmix asset chain only when no runtime instance exists yet.
+		if (InInstance.IsValid())
+		{
+			const int32 NumEffects = InInstance->GetNumChainEffects();
+			for (int32 EffectIdx = 0; EffectIdx < NumEffects; ++EffectIdx)
+			{
+				FSoundEffectSubmixPtr EffectPtr = InInstance->GetSubmixEffect(EffectIdx);
+				const USoundEffectPreset* Preset = EffectPtr.IsValid() ? EffectPtr->GetPreset() : nullptr;
+				FxChain += FString::Printf(TEXT("[%s]"), *GetNameSafe(Preset));
+			}
+		}
+		else if (USoundSubmix* Submix = Cast<USoundSubmix>(InSubmix))
+		{	
 			for (const TObjectPtr<USoundEffectSubmixPreset>& i: Submix->SubmixEffectChain)
 			{
 				FxChain += FString::Printf(TEXT("[%s]"), *GetNameSafe(i));
 			}
 		}
 
-		Ar.Logf(TEXT("%sName=%s,Instance=0x%p,Id=%u,Fx=%s,[%s]"), *Indet, *InSubmix->GetName(), InInstance.Get(), InInstance ? InInstance->GetId() : 0, *FxChain, GroupingText);
+		//Get Mute/Solo state
+		FString MuteSoloStateString = FCString::Spc(3);
+
+#if ENABLE_AUDIO_DEBUG
+		if (FAudioDeviceManager* Manager = FAudioDeviceManager::Get())
+		{
+			FAudioDebugger& Debugger = Manager->GetDebugger();
+			bool bIsSoloed = false;
+			bool bIsMuted = false;
+			FString SoloMuteStateReason;
+			Debugger.QuerySoloMuteSubmix(InSubmix->GetName(), bIsSoloed, bIsMuted, SoloMuteStateReason);
+
+			if  (bIsSoloed)
+			{
+				MuteSoloStateString = "[S]";
+			}
+			else if (bIsMuted)
+			{
+				MuteSoloStateString = "[M]";
+			}
+		}
+#endif
+		
+		Ar.Logf(TEXT("%s%sName=%s,Instance=0x%p,Id=%u,Fx=%s,[%s]"), *MuteSoloStateString, *Indent, *InSubmix->GetName(), InInstance.Get(), InInstance ? InInstance->GetId() : 0, *FxChain, GroupingText);
 		for (const auto& i : InSubmix->ChildSubmixes)
 		{
 			DrawSubmixHierarchy(i, InDevice->GetSubmixInstance(i).Pin(), InDevice, InIdent+1, Ar, TEXT("Static"));
@@ -415,6 +450,128 @@ namespace Audio
 			}
 		}
 	}
+
+	// While solo is active, the soloed submix, all its ancestors and descendants must be audible.
+	// Everything else is silenced.
+	TSet<FString> CollectSubmixSoloChain(const FString& InSoloedSubmixName)
+	{
+		TSet<FString> AudibleSubmixes;
+		USoundSubmix* Soloed = nullptr;
+		
+		for (TObjectIterator<USoundSubmix> It; It; ++It)
+		{
+			if (It->GetName().Equals(InSoloedSubmixName, ESearchCase::IgnoreCase))
+			{
+				Soloed = *It;
+				break;
+			}
+		}
+		
+		if (!Soloed)
+		{
+			return AudibleSubmixes;
+		}
+		
+		// Walk up via ParentSubmix.
+		USoundSubmixBase* Ancestor = Soloed;
+		while (Ancestor)
+		{
+			AudibleSubmixes.Add(Ancestor->GetName());
+			USoundSubmixWithParentBase* Parented = Cast<USoundSubmixWithParentBase>(Ancestor);
+			Ancestor = Parented ? Parented->ParentSubmix : nullptr;
+		}
+		// Walk down via ChildSubmixes (DFS).
+		TArray<USoundSubmixBase*> Stack;
+		Stack.Add(Soloed);
+		while (Stack.Num() > 0)
+		{
+			USoundSubmixBase* Node = Stack.Pop();
+			for (const TObjectPtr<USoundSubmixBase>& Child : Node->ChildSubmixes)
+			{
+				if (Child)
+				{
+					bool bAlreadyAdded = false;
+					AudibleSubmixes.Add(Child->GetName(), &bAlreadyAdded);
+					if (!bAlreadyAdded)
+					{
+						Stack.Add(Child);
+					}
+				}
+			}
+		}
+		return AudibleSubmixes;
+	}
+	
+	void ApplySubmixSoloState(const FString& InSoloedSubmixName)
+	{
+		FAudioDeviceManager* Manager = FAudioDeviceManager::Get();
+		if (!Manager)
+		{
+			return;
+		}
+
+		FAudioDebugger& AudioDebugger = Manager->GetDebugger();
+
+		// get state of the target submix
+		bool bTargetIsSoloed = false;
+		bool bTargetIsMuted = false;
+		FString SoloMuteStateReason;
+		AudioDebugger.QuerySoloMuteSubmix(InSoloedSubmixName, bTargetIsSoloed, bTargetIsMuted, SoloMuteStateReason);
+
+		AudioDebugger.ClearMutesAndSolos();	
+		
+		const TSet<FString> SubmixesToSolo = CollectSubmixSoloChain(InSoloedSubmixName);
+		
+		for (const FString& SubmixName : SubmixesToSolo)
+		{			
+			AudioDebugger.SetSoloSubmix(FName(SubmixName), !bTargetIsSoloed);
+		}
+	}
+	
+	static FAutoConsoleCommand SubmixSoloCmd(
+    	TEXT("au.submix.solo"),
+    	TEXT("Toggle solo on a submix by name. Soloed submix is audible, all others are silenced. Usage: au.submix.solo <SubmixName>"),
+    	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& InArgs)
+    	{
+    		FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get();
+    			
+			if (!AudioDeviceManager)
+			{
+				return;
+			}
+    			
+   			if (InArgs.Num() < 1 || InArgs[0].IsEmpty())
+        	{
+   				AudioDeviceManager->GetDebugger().ClearMutesAndSolos();
+        		return;
+        	}
+
+    		ApplySubmixSoloState(InArgs[0]);
+    	}));
+    	
+    	static FAutoConsoleCommand SubmixMuteCmd(
+        TEXT("au.submix.mute"),
+        TEXT("Toggle mute on a submix by name. Usage: au.submix.mute <SubmixName>"),
+        FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& InArgs)
+		{
+			FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get();
+			
+			if (!AudioDeviceManager)
+			{
+				return;
+			}
+
+        	FAudioDebugger& Debugger = AudioDeviceManager->GetDebugger();
+        		
+        	if (InArgs.Num() < 1 || InArgs[0].IsEmpty())
+            {
+        		Debugger.ClearMutesAndSolos();
+        		return;
+            }                              				
+        		
+            Debugger.ToggleMuteSubmix(FName(InArgs[0]));
+        }));
+        
 #endif // ENABLE_AUDIO_DEBUG
 
 	FMixerDevice::FMixerDevice(IAudioMixerPlatformInterface* InAudioMixerPlatform)
