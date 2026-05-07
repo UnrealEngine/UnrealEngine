@@ -378,7 +378,7 @@ void FMetaHumanPerformanceEditorToolkit::UpdateVisualizationObject(UObject* InVi
 	}
 	else if (InVisualizeObject->IsA(UBlueprint::StaticClass()))
 	{
-		if (Performance->BodyTrackerMode != EMetaHumanBodyTrackerMode::None && BodyDriverActor)
+		if (Performance->BodyTrackerMode != EMetaHumanBodyTrackerMode::None && BodyDriverActor && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 		{
 			UChildActorComponent* BlueprintComponent = NewObject<UChildActorComponent>(PreviewActor, TEXT("Blueprint"));
 			VisualizationObjectComponent = BlueprintComponent;
@@ -403,7 +403,9 @@ void FMetaHumanPerformanceEditorToolkit::UpdateVisualizationObject(UObject* InVi
 
 			BodyDriverActor->SetBodyDriverSkeletalMeshComponent(Driver);
 
-			UIKRetargeter* Retargeter = LoadObject<UIKRetargeter>(BlueprintActor, TEXT("/MetaHumanCharacter/Animation/Retargeting/RTG_MH_IKRig.RTG_MH_IKRig"));
+			IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
+
+			UIKRetargeter* Retargeter = LoadObject<UIKRetargeter>(BlueprintActor, BodyTracker.GetMetaHumanRetargterAssetPath());
 
 			URetargetComponent* RetargetComponent = NewObject<URetargetComponent>(BlueprintActor, "Retarget");
 			BlueprintActor->AddInstanceComponent(RetargetComponent);
