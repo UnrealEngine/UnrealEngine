@@ -47,7 +47,7 @@ public:
 	TSoftObjectPtr<AActor> TargetActor;
 #endif
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "Mode!= EPCGCreateSplineMode::CreateDataOnly", EditConditionHides))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, DisplayName="Tags to add on actors/components"))
 	TArray<FName> TagsToAddOnActors;
 
 	/** Override the default property values on the target actor. Applied before post-process functions. */

@@ -202,13 +202,20 @@ bool FPCGApplyOnObjectElement::ExecuteInternal(FPCGContext* Context) const
 			PCGObjectPropertyOverrideHelpers::ApplyOverrides(Params);
 		}
 
-		if (!TargetObjectsAndIndices.IsEmpty())
+		if (!TargetObjectsAndIndices.IsEmpty() && !Settings->TagsToAddOnActors.IsEmpty())
 		{
 			if (UActorComponent* ActorComponent = Cast<UActorComponent>(TargetObjectsAndIndices[0].Key))
 			{
 				for (const FName& Tag : Settings->TagsToAddOnActors)
 				{
 					ActorComponent->ComponentTags.AddUnique(Tag);
+				}
+			}
+			else if (AActor* Actor = Cast<AActor>(TargetObjectsAndIndices[0].Key))
+			{
+				for (const FName& Tag : Settings->TagsToAddOnActors)
+				{
+					Actor->Tags.AddUnique(Tag);
 				}
 			}
 		}
