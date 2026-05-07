@@ -341,30 +341,36 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 			}
 		}
 
+		const FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+		const UObject* SerializingObject = SerializeContext ? SerializeContext->SerializedObject : nullptr;
+
 		if (DefaultValue)
 		{
 			UE_LOGF(LogProperty, Warning,
-				"Failed to serialize value for non-nullable property %ls (previously: %ls). Reference will be defaulted to %ls.",
+				"Failed to serialize value for non-nullable property %ls (previously: %ls) in object %ls. Reference will be defaulted to %ls.",
 				*GetFullName(),
 				*GetFullNameSafe(CurrentValue),
+				*GetPathNameSafe(SerializingObject),
 				*GetFullNameSafe(DefaultValue)
 			);
 		}
 		else if (NonNullableBehavior == ENonNullableBehavior::LogWarning)
 		{
 			UE_LOGF(LogProperty, Warning,
-				"Failed to serialize value for non-nullable property %ls (previously: %ls). Reference will be nulled%ls - will cause a runtime error if accessed.",
+				"Failed to serialize value for non-nullable property %ls (previously: %ls) in object %ls. Reference will be nulled%ls - will cause a runtime error if accessed.",
 				*GetFullName(),
 				*GetFullNameSafe(CurrentValue),
+				*GetPathNameSafe(SerializingObject),
 				*DefaultValueFailureReason
 			);
 		}
 		else
 		{
 			UE_LOGF(LogProperty, Error,
-				"Failed to serialize value for non-nullable property %ls (previously: %ls). Reference will be nulled%ls - will cause a runtime error if accessed.",
+				"Failed to serialize value for non-nullable property %ls (previously: %ls) in object %ls. Reference will be nulled%ls - will cause a runtime error if accessed.",
 				*GetFullName(),
 				*GetFullNameSafe(CurrentValue),
+				*GetPathNameSafe(SerializingObject),
 				*DefaultValueFailureReason
 			);
 		}
