@@ -19,15 +19,24 @@ namespace UE::Dataflow
 {
 	void GeometryCollectionSamplingNodes()
 	{
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FFilterPointSetWithMeshDataflowNode_v2);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FUniformPointSamplingDataflowNode_v2);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FNonUniformPointSamplingDataflowNode_v2);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVertexWeightedPointSamplingDataflowNode_v2);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshMedialSkeletonSamplingDataflowNode_v2);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSimplifyMedialSkeletonDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSubdivideMedialSkeletonDataflowNode);
+
+		// Deprecated
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FFilterPointSetWithMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FUniformPointSamplingDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FNonUniformPointSamplingDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVertexWeightedPointSamplingDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FFilterPointSetWithMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshMedialSkeletonSamplingDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSimplifyMedialSkeletonDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSubdivideMedialSkeletonDataflowNode);
 	}
 }
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------
 
 FFilterPointSetWithMeshDataflowNode::FFilterPointSetWithMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
@@ -199,6 +208,199 @@ void FFilterPointSetWithMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Conte
 	}
 }
 
+// -------------------------------------------------------------------------------------------------------------------------------------------------
+
+FFilterPointSetWithMeshDataflowNode_v2::FFilterPointSetWithMeshDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&TargetMesh);
+	RegisterInputConnection(&SamplePoints);
+	RegisterInputConnection(&bKeepInside).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&WindingThreshold).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MinDistance).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MaxDistance).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bUseSignedDistance).SetCanHidePin(true).SetPinIsHidden(true);
+
+	RegisterOutputConnection(&SamplePoints);
+}
+
+void FFilterPointSetWithMeshDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&SamplePoints))
+	{
+		FDataflowPoints InSamplePoints = GetValue(Context, &SamplePoints);
+		GeometryCollection::Facades::FPointsFacade PointFacade = InSamplePoints.GetPointsFacade();
+
+		TArray<FVector> InSamplePointsArr = PointFacade.GetPointsAsArray();
+
+		const double InWindingThreshold = (double)GetValue(Context, &WindingThreshold);
+		const bool bInKeepInside = GetValue(Context, &bKeepInside);
+		const double InMinDistance = (double)GetValue(Context, &MinDistance);
+		const double InMaxDistance = (double)GetValue(Context, &MaxDistance);
+		const bool bInUseSignedDistance = GetValue(Context, &bUseSignedDistance);
+
+		if (TObjectPtr<const UDataflowMesh> InTargetDataflowMesh = GetValue(Context, &TargetMesh))
+		{
+			if (const FDynamicMesh3* DynMesh = InTargetDataflowMesh->GetDynamicMesh())
+			{
+				TObjectPtr<UDynamicMesh> InTargetMesh = NewObject<UDynamicMesh>();
+				InTargetMesh->SetMesh(*DynMesh);
+
+				if (InTargetMesh)
+				{
+					using namespace UE::Geometry;
+					InTargetMesh->ProcessMesh(
+						[&InSamplePointsArr, InWindingThreshold, bInKeepInside, InMinDistance, InMaxDistance, bInUseSignedDistance, this]
+						(const FDynamicMesh3& Mesh)
+						{
+							const bool bFilterWinding = bool(FilterMethod & (uint8)EFilterPointSetWithMeshDataflowMethodFlags::Winding);
+							const bool bFilterMinDist = bool(FilterMethod & (uint8)EFilterPointSetWithMeshDataflowMethodFlags::MinDistance);
+							const bool bFilterMaxDist = bool(FilterMethod & (uint8)EFilterPointSetWithMeshDataflowMethodFlags::MaxDistance);
+
+							if (!bFilterWinding && !bFilterMinDist && !bFilterMaxDist)
+							{
+								// No filtering, early-out
+								return;
+							}
+
+							// Clamp unsigned distances to 0
+							double UseMinDistance = InMinDistance;
+							double UseMaxDistance = InMaxDistance;
+							if (!bInUseSignedDistance)
+							{
+								UseMinDistance = FMath::Max(0, UseMinDistance);
+								UseMaxDistance = FMath::Max(0, UseMaxDistance);
+							}
+
+							if (bFilterMinDist && bFilterMaxDist)
+							{
+								// If Min > Max, impossible for points to pass the filter, so early-out
+								if (UseMinDistance > UseMaxDistance)
+								{
+									InSamplePointsArr.Empty();
+									return;
+								}
+							}
+
+							const bool bNeedWinding = bFilterWinding || bInUseSignedDistance;
+							const bool bNeedDistance = bFilterMinDist || bFilterMaxDist;
+							const double MaxRelevantDistance = UE_DOUBLE_KINDA_SMALL_NUMBER + FMath::Max(
+								bFilterMinDist ? FMath::Abs(UseMinDistance) : 0,
+								bFilterMaxDist ? FMath::Abs(UseMaxDistance) : 0);
+
+							//  set up AABBTree and FWNTree lists
+							TMeshAABBTree3<FDynamicMesh3> Spatial(&Mesh);
+							TFastWindingTree<FDynamicMesh3> FastWinding(&Spatial, bNeedWinding);
+
+							// square threshold distances, but keep their signs, so we can do threshold testing w/out sqrt
+							const double UseSignSqMinDist = FMath::CopySign(UseMinDistance * UseMinDistance, UseMinDistance);
+							const double UseSignSqMaxDist = FMath::CopySign(UseMaxDistance * UseMaxDistance, UseMaxDistance);
+
+							// Filter points 
+							TArray<bool> KeepPoint;
+							KeepPoint.SetNumUninitialized(InSamplePointsArr.Num());
+							ParallelFor(KeepPoint.Num(),
+								[&KeepPoint, &Spatial, &FastWinding, &InSamplePointsArr,
+								bFilterWinding, bFilterMinDist, bFilterMaxDist, bInUseSignedDistance, bInKeepInside,
+								bNeedWinding, InWindingThreshold, bNeedDistance, UseSignSqMinDist, UseSignSqMaxDist, MaxRelevantDistance]
+								(int32 PointIdx)
+								{
+									FVector Pt = InSamplePointsArr[PointIdx];
+
+									bool bWindingInside = false;
+									if (bNeedWinding)
+									{
+										bWindingInside = FastWinding.IsInside(Pt, InWindingThreshold);
+										// test if we fail the winding filter
+										if (bFilterWinding && bInKeepInside != bWindingInside)
+										{
+											KeepPoint[PointIdx] = false;
+											return;
+										}
+									}
+									double FoundDistSq = 0;
+									if (bNeedDistance)
+									{
+										const int32 FoundTID = Spatial.FindNearestTriangle(Pt, FoundDistSq, UE::Geometry::IMeshSpatial::FQueryOptions(MaxRelevantDistance));
+										if (FoundTID == INDEX_NONE)
+										{
+											// we have a max dist, lack of closest point -> we fail the max dist filter
+											// or it's inside the shape w/ signed distances -> it's too far inside, fail the min filter
+											if (bFilterMaxDist || (bInUseSignedDistance && bWindingInside))
+											{
+												KeepPoint[PointIdx] = false;
+												return;
+											}
+											else
+											{
+												// point at least passes the min distance threshold
+												FoundDistSq = UseSignSqMinDist;
+											}
+										}
+										else
+										{
+											if (bInUseSignedDistance && bWindingInside)
+											{
+												// sign the squared distance
+												FoundDistSq = -FoundDistSq;
+											}
+										}
+										if (bFilterMinDist && FoundDistSq < UseSignSqMinDist)
+										{
+											KeepPoint[PointIdx] = false;
+											return;
+										}
+										else if (bFilterMaxDist && FoundDistSq > UseSignSqMaxDist)
+										{
+											KeepPoint[PointIdx] = false;
+											return;
+										}
+									}
+
+									// passed all filters, keep the point
+									KeepPoint[PointIdx] = true;
+								}
+							);
+
+							// Move the points we're keeping to the front of the array, and trim the array
+							int32 FoundPoints = 0;
+							for (int32 Idx = 0; ; ++Idx)
+							{
+								while (Idx < InSamplePointsArr.Num() && !KeepPoint[Idx])
+								{
+									Idx++;
+								}
+								if (Idx < InSamplePointsArr.Num())
+								{
+									if (Idx != FoundPoints)
+									{
+										InSamplePointsArr[FoundPoints] = InSamplePointsArr[Idx];
+									}
+									FoundPoints++;
+								}
+								else
+								{
+									break;
+								}
+							}
+
+							InSamplePointsArr.SetNum(FoundPoints);
+						}
+					);
+				}
+			}
+		}
+
+		FDataflowPoints OutPoints;
+		GeometryCollection::Facades::FPointsFacade PointFacadeOutPoints = OutPoints.GetPointsFacade();
+		PointFacadeOutPoints.AddPoints(InSamplePointsArr);
+
+		SetValue(Context, MoveTemp(OutPoints), &SamplePoints);
+	}
+}
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------
+
 void FUniformPointSamplingDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA(&SamplePoints) || 
@@ -243,6 +445,78 @@ void FUniformPointSamplingDataflowNode::Evaluate(UE::Dataflow::FContext& Context
 		SetValue(Context, OutPoints.Num(), &NumSamplePoints);
 	}
 }
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------
+
+FUniformPointSamplingDataflowNode_v2::FUniformPointSamplingDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&TargetMesh);
+	RegisterInputConnection(&SamplingRadius).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MaxNumSamples).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SubSampleDensity).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&RandomSeed).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterOutputConnection(&SamplePoints);
+	RegisterOutputConnection(&SampleTriangleIDs);
+	RegisterOutputConnection(&SampleBarycentricCoords);
+	RegisterOutputConnection(&NumSamplePoints);
+}
+
+void FUniformPointSamplingDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&SamplePoints) ||
+		Out->IsA(&SampleTriangleIDs) ||
+		Out->IsA(&SampleBarycentricCoords) ||
+		Out->IsA(&NumSamplePoints))
+	{
+		TArray<FVector> OutPoints;
+		TArray<FTransform> OutSamples;
+		TArray<int32> OutTriangleIDs;
+		TArray<FVector> OutBarycentricCoords;
+
+		if (TObjectPtr<const UDataflowMesh> InTargetDataflowMesh = GetValue(Context, &TargetMesh))
+		{
+			const FDynamicMesh3& DynMesh = InTargetDataflowMesh->GetDynamicMeshRef();
+
+			const float InSamplingRadius = GetValue(Context, &SamplingRadius);
+			const int32 InMaxNumSamples = GetValue(Context, &MaxNumSamples);
+			const float InSubSampleDensity = GetValue(Context, &SubSampleDensity);
+			const int32 InRandomSeed = GetValue(Context, &RandomSeed);
+
+			if (DynMesh.VertexCount() > 0)
+			{
+				FFractureEngineSampling::ComputeUniformPointSampling(DynMesh,
+					InSamplingRadius,
+					InMaxNumSamples,
+					InSubSampleDensity,
+					InRandomSeed,
+					OutSamples,
+					OutTriangleIDs,
+					OutBarycentricCoords);
+
+				const int32 NumSamples = OutSamples.Num();
+
+				OutPoints.AddUninitialized(NumSamples);
+
+				for (int32 Idx = 0; Idx < NumSamples; ++Idx)
+				{
+					OutPoints[Idx] = OutSamples[Idx].GetTranslation();
+				}
+			}
+		}
+
+		FDataflowPoints NewPoints;
+		GeometryCollection::Facades::FPointsFacade PointFacade = NewPoints.GetPointsFacade();
+		PointFacade.AddPoints(OutPoints);
+
+		SetValue(Context, MoveTemp(NewPoints), &SamplePoints);
+		SetValue(Context, MoveTemp(OutTriangleIDs), &SampleTriangleIDs);
+		SetValue(Context, MoveTemp(OutBarycentricCoords), &SampleBarycentricCoords);
+		SetValue(Context, OutPoints.Num(), &NumSamplePoints);
+	}
+}
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------
 
 void FNonUniformPointSamplingDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -295,6 +569,83 @@ void FNonUniformPointSamplingDataflowNode::Evaluate(UE::Dataflow::FContext& Cont
 		SetValue(Context, OutPoints.Num(), &NumSamplePoints);
 	}
 }
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------
+
+FNonUniformPointSamplingDataflowNode_v2::FNonUniformPointSamplingDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&TargetMesh);
+	RegisterInputConnection(&SamplingRadius).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MaxNumSamples).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SubSampleDensity).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&RandomSeed).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MaxSamplingRadius).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SizeDistributionPower).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterOutputConnection(&SamplePoints);
+	RegisterOutputConnection(&SampleRadii);
+	RegisterOutputConnection(&SampleTriangleIDs);
+	RegisterOutputConnection(&SampleBarycentricCoords);
+	RegisterOutputConnection(&NumSamplePoints);
+}
+
+void FNonUniformPointSamplingDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&SamplePoints) ||
+		Out->IsA(&SampleRadii) ||
+		Out->IsA(&SampleTriangleIDs) ||
+		Out->IsA(&SampleBarycentricCoords) ||
+		Out->IsA(&NumSamplePoints))
+	{
+		TArray<FVector> OutPoints;
+		TArray<FTransform> OutSamples;
+		TArray<float> OutSampleRadii;
+		TArray<int32> OutTriangleIDs;
+		TArray<FVector> OutBarycentricCoords;
+
+		if (TObjectPtr<const UDataflowMesh> InTargetDataflowMesh = GetValue(Context, &TargetMesh))
+		{
+			const FDynamicMesh3& DynMesh = InTargetDataflowMesh->GetDynamicMeshRef();
+
+			if (DynMesh.VertexCount() > 0)
+			{
+				FFractureEngineSampling::ComputeNonUniformPointSampling(DynMesh,
+					GetValue(Context, &SamplingRadius),
+					GetValue(Context, &MaxNumSamples),
+					GetValue(Context, &SubSampleDensity),
+					GetValue(Context, &RandomSeed),
+					GetValue(Context, &MaxSamplingRadius),
+					SizeDistribution,
+					GetValue(Context, &SizeDistributionPower),
+					OutSamples,
+					OutSampleRadii,
+					OutTriangleIDs,
+					OutBarycentricCoords);
+
+				const int32 NumSamples = OutSamples.Num();
+
+				OutPoints.AddUninitialized(NumSamples);
+
+				for (int32 Idx = 0; Idx < NumSamples; ++Idx)
+				{
+					OutPoints[Idx] = OutSamples[Idx].GetTranslation();
+				}
+			}
+		}
+
+		FDataflowPoints NewPoints;
+		GeometryCollection::Facades::FPointsFacade PointFacade = NewPoints.GetPointsFacade();
+		PointFacade.AddPoints(OutPoints);
+
+		SetValue(Context, MoveTemp(NewPoints), &SamplePoints);
+		SetValue(Context, MoveTemp(OutSampleRadii), &SampleRadii);
+		SetValue(Context, MoveTemp(OutTriangleIDs), &SampleTriangleIDs);
+		SetValue(Context, MoveTemp(OutBarycentricCoords), &SampleBarycentricCoords);
+		SetValue(Context, OutPoints.Num(), &NumSamplePoints);
+	}
+}
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------
 
 void FVertexWeightedPointSamplingDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -355,6 +706,98 @@ void FVertexWeightedPointSamplingDataflowNode::Evaluate(UE::Dataflow::FContext& 
 	}
 }
 
+// -------------------------------------------------------------------------------------------------------------------------------------------------
+
+FVertexWeightedPointSamplingDataflowNode_v2::FVertexWeightedPointSamplingDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&TargetMesh);
+	RegisterInputConnection(&VertexWeights);
+	RegisterInputConnection(&SamplingRadius).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MaxNumSamples).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SubSampleDensity).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&RandomSeed).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MaxSamplingRadius).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SizeDistributionPower).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterOutputConnection(&SamplePoints);
+	RegisterOutputConnection(&SampleRadii);
+	RegisterOutputConnection(&SampleTriangleIDs);
+	RegisterOutputConnection(&SampleBarycentricCoords);
+	RegisterOutputConnection(&NumSamplePoints);
+}
+
+void FVertexWeightedPointSamplingDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&SamplePoints) ||
+		Out->IsA(&SampleRadii) ||
+		Out->IsA(&SampleTriangleIDs) ||
+		Out->IsA(&SampleBarycentricCoords) ||
+		Out->IsA(&NumSamplePoints))
+	{
+		TArray<FVector> OutPoints;
+		TArray<FTransform> OutSamples;
+		TArray<float> OutSampleRadii;
+		TArray<int32> OutTriangleIDs;
+		TArray<FVector> OutBarycentricCoords;
+
+		if (TObjectPtr<const UDataflowMesh> InTargetDataflowMesh = GetValue(Context, &TargetMesh))
+		{
+			const FDynamicMesh3& DynMesh = InTargetDataflowMesh->GetDynamicMeshRef();
+
+			const int32 NumVertices = DynMesh.VertexCount();
+			if (NumVertices > 0)
+			{
+				TArray<float> InVertexWeights;
+
+				if (IsConnected(&VertexWeights))
+				{
+					InVertexWeights = GetValue(Context, &VertexWeights);
+				}
+				else
+				{
+					InVertexWeights.Init(1.0, NumVertices);
+				}
+
+				FFractureEngineSampling::ComputeVertexWeightedPointSampling(DynMesh,
+					InVertexWeights,
+					GetValue(Context, &SamplingRadius),
+					GetValue(Context, &MaxNumSamples),
+					GetValue(Context, &SubSampleDensity),
+					GetValue(Context, &RandomSeed),
+					GetValue(Context, &MaxSamplingRadius),
+					SizeDistribution,
+					GetValue(Context, &SizeDistributionPower),
+					WeightMode,
+					bInvertWeights,
+					OutSamples,
+					OutSampleRadii,
+					OutTriangleIDs,
+					OutBarycentricCoords);
+
+				const int32 NumSamples = OutSamples.Num();
+
+				OutPoints.AddUninitialized(NumSamples);
+
+				for (int32 Idx = 0; Idx < NumSamples; ++Idx)
+				{
+					OutPoints[Idx] = OutSamples[Idx].GetTranslation();
+				}
+			}
+		}
+
+		FDataflowPoints NewPoints;
+		GeometryCollection::Facades::FPointsFacade PointFacade = NewPoints.GetPointsFacade();
+		PointFacade.AddPoints(OutPoints);
+
+		SetValue(Context, MoveTemp(NewPoints), &SamplePoints);
+		SetValue(Context, MoveTemp(OutSampleRadii), &SampleRadii);
+		SetValue(Context, MoveTemp(OutTriangleIDs), &SampleTriangleIDs);
+		SetValue(Context, MoveTemp(OutBarycentricCoords), &SampleBarycentricCoords);
+		SetValue(Context, OutPoints.Num(), &NumSamplePoints);
+	}
+}
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------
 
 FMeshMedialSkeletonSamplingDataflowNode::FMeshMedialSkeletonSamplingDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
@@ -408,6 +851,63 @@ void FMeshMedialSkeletonSamplingDataflowNode::Evaluate(UE::Dataflow::FContext& C
 		SetValue(Context, MoveTemp(Spheres), &MedialSpheres);
 	}
 }
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------
+
+FMeshMedialSkeletonSamplingDataflowNode_v2::FMeshMedialSkeletonSamplingDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&TargetMesh);
+	RegisterInputConnection(&MaxSpheres).SetCanHidePin(true);
+	RegisterInputConnection(&MinClusterErrorToSplit).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MinClusterSizeToKeep).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bSplitClustersIfEdgesIntersectSurface).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&ErrorScaleNearEdgeSurfaceIntersection).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&PosErrorWt).SetCanHidePin(true).SetPinIsHidden(true);
+
+	RegisterOutputConnection(&MedialSkeleton);
+	RegisterOutputConnection(&MedialSpheres);
+}
+
+void FMeshMedialSkeletonSamplingDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&MedialSkeleton) ||
+		Out->IsA(&MedialSpheres))
+	{
+		FDataflowMedialSkeleton OutMedialSkeleton;
+		UE::Geometry::MedialAxis::FMedialSkeleton& Skeleton = OutMedialSkeleton.Skeleton;
+
+		if (TObjectPtr<const UDataflowMesh> InTargetDataflowMesh = GetValue(Context, &TargetMesh))
+		{
+			const FDynamicMesh3& InDynTargetMesh = InTargetDataflowMesh->GetDynamicMeshRef();
+
+			if (InDynTargetMesh.TriangleCount() > 0)
+			{
+				UE::Geometry::TMeshAABBTree3<FDynamicMesh3> Spatial(&InDynTargetMesh);
+				UE::Geometry::TFastWindingTree<FDynamicMesh3> FWTree(&Spatial);
+				UE::Geometry::MedialAxis::FSkeletonViaSampling SkelSample;
+				SkelSample.MaxSpheres = GetValue(Context, &MaxSpheres);
+				SkelSample.MinClusterErrorToSplit = GetValue(Context, &MinClusterErrorToSplit);
+				SkelSample.MinClusterSizeToKeep = GetValue(Context, &MinClusterSizeToKeep);
+				SkelSample.bSplitClustersIfEdgesIntersectSurface = GetValue(Context, &bSplitClustersIfEdgesIntersectSurface);
+				SkelSample.ErrorScaleNearEdgeSurfaceIntersection = GetValue(Context, &ErrorScaleNearEdgeSurfaceIntersection);
+				SkelSample.PosErrorWt = GetValue(Context, &PosErrorWt);
+
+				Skeleton = SkelSample.ComputeSkeleton(Spatial, 1e-4, &FWTree);
+			}
+		}
+		else
+		{
+			Context.Error(LOCTEXT("MedialSkeletonSamplingNullMeshError", "MeshMedialSkeletonSampling: TargetMesh input is null"), this, Out);
+		}
+
+		TArray<FSphere> Spheres = Skeleton.Spheres;
+		SetValue(Context, MoveTemp(OutMedialSkeleton), &MedialSkeleton);
+		SetValue(Context, MoveTemp(Spheres), &MedialSpheres);
+	}
+}
+
+// -------------------------------------------------------------------------------------------------------------------------------------------------
 
 FSimplifyMedialSkeletonDataflowNode::FSimplifyMedialSkeletonDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
