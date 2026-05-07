@@ -3185,7 +3185,7 @@ void USkinWeightsPaintTool::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
 {
 	for (const TCHAR* CommandName : SkinWeightsPaintTool::Private::HotkeyHintCommands)
 	{
-		IHotkeyHintProviderTool::TryAppendCommandHint(OutHints, ActionCommandsContextName, CommandName);
+		IHotkeyHintProvider::TryAppendCommandHint(OutHints, ActionCommandsContextName, CommandName);
 	}
 
 	// B+drag is owned by BrushEditBehavior (UBaseBrushTool::BrushEditBehavior), not a FUICommandInfo.

@@ -11,6 +11,7 @@
 #include "SkeletalMeshNotifier.h"
 #include "ToolContextInterfaces.h"
 #include "Interfaces/ISKMBackedDynaMeshComponentProvider.h"
+#include "SkeletalMesh/IHotkeyHintProvider.h"
 #include "Changes/ValueWatcher.h"
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
@@ -82,7 +83,8 @@ class USkeletalMeshModelingToolsEditorMode :
 	public UBaseLegacyWidgetEdMode,
 	public ISkeletalMeshBackedDynamicMeshComponentProvider,
 	public IGizmoEdModeInterface,
-	public IMorphTargetManagerDataSource
+	public IMorphTargetManagerDataSource,
+	public IHotkeyHintProvider
 {
 	GENERATED_BODY()
 public:
@@ -138,7 +140,7 @@ public:
 
 	void SetEditorBinding(const TWeakPtr<ISkeletalMeshEditor>& InSkeletalMeshEditor);
 	TSharedPtr<ISkeletalMeshEditorBinding> GetEditorBinding();
-	TSharedPtr<ISkeletalMeshEditor> GetEditor();
+	TSharedPtr<ISkeletalMeshEditor> GetEditor() const;
 	
 	USkeletalMesh* GetSkeletalMesh() const;
 	void HandleSkeletalMeshPreChange();
@@ -289,10 +291,12 @@ private:
 	// command sharing the chord (FUICommandList::ConditionalProcessCommandBindings short-circuits
 	// on the first chord match regardless of CanExecute).
 	TSharedPtr<FUICommandList> ActiveToolCommandList;
+	TSharedPtr<FUICommandList> ActiveGeometrySelectionCommandList;
 
 	bool bShowHotkeyHints = true;
 
 	void DrawActiveToolHotkeyHints(FViewport* Viewport, FCanvas* Canvas) const;
+	virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
 
 	FSimpleMulticastDelegate OnInitializedDelegate;
 	FSimpleMulticastDelegate OnMorphTargetDataChangedDelegate;

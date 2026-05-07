@@ -44,6 +44,13 @@ void FSkeletalMeshModelingToolsCommands::RegisterCommands()
 	UI_COMMAND(HideSelection, "Hide Selected", "Hide the selected geometry from the viewport", EUserInterfaceActionType::Button, FInputChord(EKeys::H));
 	UI_COMMAND(ShowFullMesh, "Show Full Mesh", "Restore visibility of all geometry", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::H));
 
+	UI_COMMAND(BeginSelectionAction_SelectAll, "Select All", "Select all elements", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::A));
+	UI_COMMAND(BeginSelectionAction_Invert, "Invert Selection", "Invert the current selection", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::I));
+	UI_COMMAND(BeginSelectionAction_ExpandToConnected, "Expand To Connected (double click)", "Expand the selection to all geometrically-connected elements", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(BeginSelectionAction_InvertConnected, "Invert Connected", "Invert the current selection across geometrically-connected elements", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control|EModifierKey::Shift, EKeys::I));
+	UI_COMMAND(BeginSelectionAction_Expand, "Expand Selection", "Expand the current selection by one ring of elements", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Shift, EKeys::Period));
+	UI_COMMAND(BeginSelectionAction_Contract, "Contract Selection", "Contract the current selection by one ring of elements", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Shift, EKeys::Comma));
+
 	UI_COMMAND(ShowQuickAccessMenu, "Quick Access Menu", "Open a context menu at the cursor with selection-mode toggles and the most recently used tool", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::Q));
 
 	UI_COMMAND(ToggleHotkeyHints, "Toggle Hotkey Hints", "Show/hide the active tool's hotkey hints overlay in the viewport", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::Slash));

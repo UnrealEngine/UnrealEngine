@@ -575,7 +575,7 @@ void UMorphTargetVertexSculptTool::GetHotkeyHints(TArray<FHotkeyHint>& OutHints)
 {
 	for (const TCHAR* CommandName : MorphTargetVertexSculptTool::Private::HotkeyHintCommands)
 	{
-		IHotkeyHintProviderTool::TryAppendCommandHint(OutHints, ActionCommandsContextName, CommandName);
+		IHotkeyHintProvider::TryAppendCommandHint(OutHints, ActionCommandsContextName, CommandName);
 	}
 
 	// B+drag is owned by BrushEditBehavior (ULocalTwoAxisPropertyEditInputBehavior), not a FUICommandInfo.

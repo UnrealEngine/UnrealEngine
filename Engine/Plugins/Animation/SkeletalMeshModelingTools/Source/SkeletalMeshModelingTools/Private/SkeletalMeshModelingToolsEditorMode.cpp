@@ -20,6 +20,7 @@
 #include "SkeletalMeshModelingToolsModule.h"
 #include "Selection/SKMGeometrySelectionTransformTweaker.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryClickSelection.h"
+#include "ViewportInteractions/SKMModelingToolsGeometryDoubleClickSelection.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryFrustumSelection.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryHoverInteraction.h"
 #include "ViewportInteractions/SKMModelingToolsGeometrySoftSelectRadiusDrag.h"
@@ -92,7 +93,7 @@
 #include "SkeletalMesh/RefSkeletonPoser.h"
 
 
-#include "SkeletalMesh/IHotkeyHintProviderTool.h"
+#include "SkeletalMesh/IHotkeyHintProvider.h"
 #include "SkeletalMesh/ISkeletalMeshGeometryIsolationAwareTool.h"
 #include "SkeletalMesh/SkeletalMeshEditingInterface.h"
 #include "SkeletalMesh/SkeletonEditingTool.h"
@@ -1036,26 +1037,29 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 	// Colors initialized here any time Modeling mode is entered
 	SelectionManager->SetSelectionColors(ModelingEditorSettings->UnselectedColor, ModelingEditorSettings->HoverOverSelectedColor, ModelingEditorSettings->HoverOverUnselectedColor, ModelingEditorSettings->GeometrySelectedColor, ModelingEditorSettings->GeometrySoftSelectedColor);
 
-	// This function registers and tracks an active UGeometrySelectionEditCommand and it's associated UICommand
+	ActiveGeometrySelectionCommandList = MakeShared<FUICommandList>();
+
 	auto RegisterSelectionCommand = [this, &CommandList](UGeometrySelectionEditCommand* Command, TSharedPtr<FUICommandInfo> UICommand, bool bAlwaysVisible)
 	{
 		ModelingModeCommands.Add(Command);
-		CommandList->MapAction(UICommand,
+		const FUIAction Action(
 			FExecuteAction::CreateUObject(GetSelectionManager(), &UGeometrySelectionManager::ExecuteSelectionCommand, Command),
 			FCanExecuteAction::CreateUObject(GetSelectionManager(), &UGeometrySelectionManager::CanExecuteSelectionCommand, Command),
 			FIsActionChecked(),
-			(bAlwaysVisible) ? FIsActionButtonVisible() : 
+			(bAlwaysVisible) ? FIsActionButtonVisible() :
 				FIsActionButtonVisible::CreateUObject(GetSelectionManager(), &UGeometrySelectionManager::CanExecuteSelectionCommand, Command),
 			EUIActionRepeatMode::RepeatDisabled);
+		CommandList->MapAction(UICommand, Action);
+		ActiveGeometrySelectionCommandList->MapAction(UICommand, Action);
 	};
 
-	// Create and register InteractiveCommands for mesh selections
-	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand>(), ToolManagerCommands.BeginSelectionAction_SelectAll, true);
-	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_Invert>(), ToolManagerCommands.BeginSelectionAction_Invert, true);
-	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_ExpandToConnected>(), ToolManagerCommands.BeginSelectionAction_ExpandToConnected, true);
-	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_InvertConnected>(), ToolManagerCommands.BeginSelectionAction_InvertConnected, true);
-	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_Expand>(), ToolManagerCommands.BeginSelectionAction_Expand, true);
-	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_Contract>(), ToolManagerCommands.BeginSelectionAction_Contract, true);
+	const FSkeletalMeshModelingToolsCommands& ModeCommands = FSkeletalMeshModelingToolsCommands::Get();
+	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand>(), ModeCommands.BeginSelectionAction_SelectAll, true);
+	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_Invert>(), ModeCommands.BeginSelectionAction_Invert, true);
+	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_ExpandToConnected>(), ModeCommands.BeginSelectionAction_ExpandToConnected, true);
+	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_InvertConnected>(), ModeCommands.BeginSelectionAction_InvertConnected, true);
+	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_Expand>(), ModeCommands.BeginSelectionAction_Expand, true);
+	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_Contract>(), ModeCommands.BeginSelectionAction_Contract, true);
 
 
 
@@ -1360,6 +1364,24 @@ void USkeletalMeshModelingToolsEditorMode::OnBuildViewportInteractions(UViewport
 		Source->AddInteraction<USkeletalMeshModelingToolsGeometryClickSelection>();
 	GeometryClickSelection->BindSelectionManager(SelectionManager);
 
+	USkeletalMeshModelingToolsGeometryDoubleClickSelection* GeometryDoubleClickSelection =
+		Source->AddInteraction<USkeletalMeshModelingToolsGeometryDoubleClickSelection>();
+	{
+		TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode> WeakThis(this);
+		GeometryDoubleClickSelection->BindSelection(SelectionManager,
+			[WeakThis]() -> UPrimitiveComponent*
+			{
+				if (USkeletalMeshModelingToolsEditorMode* Mode = WeakThis.Get())
+				{
+					if (USkeletalMeshEditingCache* Cache = Mode->GetCurrentEditingCache())
+					{
+						return Cache->GetEditingMeshComponent();
+					}
+				}
+				return nullptr;
+			});
+	}
+
 	USkeletalMeshModelingToolsGeometryHoverInteraction* GeometryHoverInteraction =
 		Source->AddInteraction<USkeletalMeshModelingToolsGeometryHoverInteraction>();
 	GeometryHoverInteraction->BindSelectionManager(SelectionManager);
@@ -1394,6 +1416,7 @@ void USkeletalMeshModelingToolsEditorMode::ToggleGeometrySelectionViewportIntera
 		
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryFrustumSelection::StaticClass())->SetEnabled(bEnable);
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryClickSelection::StaticClass())->SetEnabled(bEnable);
+		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryDoubleClickSelection::StaticClass())->SetEnabled(bEnable);
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryHoverInteraction::StaticClass())->SetEnabled(bEnable);
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::StaticClass())->SetEnabled(bEnable);
 		
@@ -1719,14 +1742,17 @@ void USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus(UInteractiveToo
 
 bool USkeletalMeshModelingToolsEditorMode::InputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event)
 {
-	// Tool action chord bindings live on ActiveToolCommandList (see OnToolStarted). Dispatching that
-	// list first lets Slate's chord match decide whether the chord belongs to the active tool, without
-	// risking the FUICommandList::ConditionalProcessCommandBindings short-circuit that would otherwise
-	// fire when a disabled mode-level command shares the chord. Releases never fire commands.
-	if (Event != IE_Released && ActiveToolCommandList.IsValid())
+	if (Event != IE_Released)
 	{
 		const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
-		if (ActiveToolCommandList->ProcessCommandBindings(Key, ModifierKeys, Event == IE_Repeat))
+		if (ActiveToolCommandList.IsValid()
+			&& ActiveToolCommandList->ProcessCommandBindings(Key, ModifierKeys, Event == IE_Repeat))
+		{
+			return true;
+		}
+		if (IsGeometrySelectionActive()
+			&& ActiveGeometrySelectionCommandList.IsValid()
+			&& ActiveGeometrySelectionCommandList->ProcessCommandBindings(Key, ModifierKeys, Event == IE_Repeat))
 		{
 			return true;
 		}
@@ -1843,20 +1869,29 @@ void USkeletalMeshModelingToolsEditorMode::DrawActiveToolHotkeyHints(FViewport* 
 
 	UInteractiveToolManager* ToolManager = GetToolManager();
 	UInteractiveTool* ActiveTool = ToolManager ? ToolManager->GetActiveTool(EToolSide::Left) : nullptr;
-	const IHotkeyHintProviderTool* Provider = Cast<IHotkeyHintProviderTool>(ActiveTool);
-	if (Provider == nullptr)
-	{
-		return;
-	}
 
-	using FHotkeyHint = IHotkeyHintProviderTool::FHotkeyHint;
+	using FHotkeyHint = IHotkeyHintProvider::FHotkeyHint;
 	TArray<FHotkeyHint> Hints;
-	Provider->GetHotkeyHints(Hints);
-	if (Hints.IsEmpty())
+	
+	// Give Quick Access Menu the priority so users are aware they can switch to geo mode even if a tool is active
 	{
-		return;
+		const FSkeletalMeshModelingToolsCommands& ModeCommands = FSkeletalMeshModelingToolsCommands::Get();
+		const TSharedPtr<FUICommandList> ToolkitCommandList = Toolkit.IsValid() ? Toolkit->GetToolkitCommands().ToSharedPtr(): nullptr;
+		IHotkeyHintProvider::TryAppendCommandHint(Hints, ModeCommands.ShowQuickAccessMenu, ToolkitCommandList);
 	}
-
+	
+	if (ActiveTool)
+	{
+		if (const IHotkeyHintProvider* Provider = Cast<IHotkeyHintProvider>(ActiveTool))
+		{
+			Provider->GetHotkeyHints(Hints);
+		}
+	}
+	else
+	{
+		GetHotkeyHints(Hints);
+	}
+	
 	const float DPIInvScale = Canvas->GetDPIScale() > 0.f ? (1.f / Canvas->GetDPIScale()) : 1.f;
 	constexpr int32 RightMargin = 20;
 	constexpr int32 TopInset    = 20;
@@ -1934,6 +1969,39 @@ void USkeletalMeshModelingToolsEditorMode::DrawActiveToolHotkeyHints(FViewport* 
 		Canvas->DrawItem(ValueItem);
 
 		Y += LabelItem.DrawnSize.Y * DPIInvScale + RowPadding;
+	}
+}
+
+void USkeletalMeshModelingToolsEditorMode::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
+{
+	const FSkeletalMeshModelingToolsCommands& ModeCommands = FSkeletalMeshModelingToolsCommands::Get();
+	const TSharedPtr<FUICommandList> ToolkitCommandList = Toolkit.IsValid() ? Toolkit->GetToolkitCommands().ToSharedPtr(): nullptr;
+
+
+	if (IsGeometrySelectionActive())
+	{
+		IHotkeyHintProvider::TryAppendCommandHint(OutHints, ModeCommands.BeginSelectionAction_SelectAll, ToolkitCommandList);
+		IHotkeyHintProvider::TryAppendCommandHint(OutHints, ModeCommands.BeginSelectionAction_Invert, ToolkitCommandList);
+		IHotkeyHintProvider::TryAppendCommandHint(OutHints, ModeCommands.BeginSelectionAction_InvertConnected, ToolkitCommandList);
+		IHotkeyHintProvider::TryAppendCommandHint(OutHints, ModeCommands.BeginSelectionAction_Expand, ToolkitCommandList);
+		IHotkeyHintProvider::TryAppendCommandHint(OutHints, ModeCommands.BeginSelectionAction_Contract, ToolkitCommandList);
+
+		OutHints.Add({ LOCTEXT("HintSelectIsland", "Select Connected Island"),
+			LOCTEXT("HintSelectIslandChord", "Double-click") });
+		OutHints.Add({ LOCTEXT("HintSoftSelectRadius", "Soft Selection Radius"),
+			LOCTEXT("HintSoftSelectRadiusChord", "B + drag left/right") });
+
+		IHotkeyHintProvider::TryAppendCommandHint(OutHints, ModeCommands.IsolateSelection, ToolkitCommandList);
+		IHotkeyHintProvider::TryAppendCommandHint(OutHints, ModeCommands.HideSelection, ToolkitCommandList);
+		IHotkeyHintProvider::TryAppendCommandHint(OutHints, ModeCommands.ShowFullMesh, ToolkitCommandList);
+
+		IHotkeyHintProvider::TryAppendCommandHint(OutHints, ModeCommands.MirrorEditingMorphTarget, ToolkitCommandList);
+	}
+	else if (GetEditor())
+	{
+		const TSharedPtr<FUICommandList> EditorCommandList = GetEditor()->GetToolkitCommands();
+		IHotkeyHintProvider::TryAppendCommandHint(OutHints, GetEditor()->GetResetBoneTransformsCommand(), EditorCommandList);
+		IHotkeyHintProvider::TryAppendCommandHint(OutHints, GetEditor()->GetResetAllBonesTransformsCommand(), EditorCommandList);
 	}
 }
 
@@ -2176,7 +2244,7 @@ TSharedPtr<ISkeletalMeshEditorBinding> USkeletalMeshModelingToolsEditorMode::Get
 	return EditorBinding.Pin();
 }
 
-TSharedPtr<ISkeletalMeshEditor> USkeletalMeshModelingToolsEditorMode::GetEditor()
+TSharedPtr<ISkeletalMeshEditor> USkeletalMeshModelingToolsEditorMode::GetEditor() const
 {
 	if (!Editor.IsValid())
 	{
