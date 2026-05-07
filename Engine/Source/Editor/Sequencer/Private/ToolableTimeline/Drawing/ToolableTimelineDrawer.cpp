@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ToolableTimelineDrawer.h"
 #include "Fonts/FontMeasure.h"
@@ -1248,7 +1248,7 @@ int32 DrawAreaViewScrubPosition(FMouseDrawInputData& MouseDrawInput, const bool 
 		// Handle timewarp by drawing the white (unwarped) position up to the bottom of the active timewarp track,
 		// then draw the orange (warped) time from there
 		const FVirtualGeometry Geometry = ActiveTimeWarpTrack->GetVirtualGeometry();
-		const float UnwarpedScrubVerticalClip = StaticCastSharedRef<SSequencer>(Sequencer->GetSequencerWidget())->GetPinnedTreeView()->VirtualToPhysical(Geometry.GetTop() + Geometry.GetNestedHeight());
+		const float UnwarpedScrubVerticalClip = Sequencer->GetUnderlyingSequencerWidget()->GetPinnedTreeView()->VirtualToPhysical(Geometry.GetTop() + Geometry.GetNestedHeight());
 
 		const FQualifiedFrameTime UnwarpedScrubPosition = Sequencer->GetUnwarpedLocalTime();
 		const FQualifiedFrameTime WarpedScrubPosition = Sequencer->GetLocalTime();

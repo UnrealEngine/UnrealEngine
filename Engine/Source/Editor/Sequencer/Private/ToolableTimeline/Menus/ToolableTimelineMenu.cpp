@@ -586,7 +586,7 @@ void FToolableTimelineMenu::AddSnapSection(UToolMenu* const InMenu)
 
 	Section.AddMenuEntryWithCommandList(SequencerCommands.ToggleForceWholeFrames, CommandBindings);
 
-	const TSharedPtr<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer->GetSequencerWidget());
+	const TSharedPtr<SSequencer> SequencerWidget = Sequencer->GetUnderlyingSequencerWidget();
 	const TWeakPtr<ISequencer> WeakSequencer = Sequencer;
 
 	FToolMenuEntry PlayRateEntry = FToolMenuEntry::InitWidget(TEXT("PlayRate")

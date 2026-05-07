@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SSequencerSimpleView.h"
 #include "CurveEditor.h"
@@ -288,9 +288,9 @@ FReply SSequencerSimpleView::OnMouseButtonUp(const FGeometry& InGeometry, const 
 
 TSharedPtr<SSequencer> SSequencerSimpleView::GetSequencerWidget() const
 {
-	if (const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer())
+	if (const TSharedPtr<FSequencer> Sequencer = Timeline->GetSequencer())
 	{
-		return StaticCastSharedRef<SSequencer>(Sequencer->GetSequencerWidget());
+		return Sequencer->GetUnderlyingSequencerWidget();
 	}
 	return nullptr;
 }
