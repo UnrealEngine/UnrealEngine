@@ -81,7 +81,7 @@ namespace PV::DistributionConditionUtils
 
 	void BuildNormalizedPointCaches(
 		const FManagedArrayCollection& Collection,
-		const FBuildOptions& Options,
+		const FNormalizationInputs& Options,
 		FNormalizedPointCaches& OutCaches)
 	{
 		auto PointBudLightDetectedAttribute = PV::FBudLightDetectedAttribute::GetAttribute(Collection);
@@ -97,9 +97,6 @@ namespace PV::DistributionConditionUtils
 			return;
 		}
 
-		float MinPScale = TNumericLimits<float>::Max();
-		float MaxPScale = TNumericLimits<float>::Lowest();
-
 		float MinLight = TNumericLimits<float>::Max();
 		float MaxLight = TNumericLimits<float>::Lowest();
 
@@ -114,13 +111,6 @@ namespace PV::DistributionConditionUtils
 
 		for (int32 PointIndex = 0; PointIndex < NumOfPoints; ++PointIndex)
 		{
-			if (Options.bComputePScales)
-			{
-				const float PScale = PointScaleAttribute[PointIndex];
-				MinPScale = FMath::Min(MinPScale, PScale);
-				MaxPScale = FMath::Max(MaxPScale, PScale);
-			}
-
 			if (Options.bComputeLight)
 			{
 				const float Available = PointBudLightDetectedAttribute[PointIndex].Availible;
@@ -161,17 +151,8 @@ namespace PV::DistributionConditionUtils
 
 		if (Options.bComputePScales)
 		{
-			OutCaches.bHasPScales = (MaxPScale > MinPScale + KINDA_SMALL_NUMBER);
-			for (int32 i = 0; i < NumOfPoints; ++i)
-			{
-				const float PScale = PointScaleAttribute[i];
-				OutCaches.PScales[i] = OutCaches.bHasPScales
-					? FMath::GetMappedRangeValueClamped(
-						FVector2f(MinPScale, MaxPScale),
-						FVector2f(0.f, 1.f),
-						PScale)
-					: 0.0f;
-			}
+			OutCaches.PScales     = Options.PScalesOverride;
+			OutCaches.bHasPScales = true;
 		}
 
 		if (Options.bComputeLight)

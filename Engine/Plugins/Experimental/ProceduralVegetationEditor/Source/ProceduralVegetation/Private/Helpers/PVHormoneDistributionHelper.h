@@ -58,6 +58,11 @@ namespace PV::HormoneDistributionHelper
 		PV::FBudHormoneLevelsAttributeConstView BudHormoneLevels,
 		float EthyleneThreshold);
 
+	TArray<float> RemapPScalesToEthyleneThreshold(
+		PV::FPointScaleAttributeConstView PointScaleAttribute,
+		PV::FBudHormoneLevelsAttributeConstView BudHormoneLevels,
+		float EthyleneThreshold);
+
 	TArray<TArray<float>> RemapBranchGradientToEthyleneThreshold(
 		PV::FBranchPointsAttributeConstView BranchPoints,
 		PV::FPointLengthFromRootAttributeConstView PointLengthFromRoot,

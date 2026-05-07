@@ -59,10 +59,10 @@ struct FPVDistributionConditionParams
 	UPROPERTY(EditAnywhere, Category = "ConditionSettings", meta = (EditCondition = "bActivateLight", Tooltip = ""))
 	FPVDistributionConditionInfluence Light;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "ConditionSettings", meta = (PinHiddenByDefault, InlineEditConditionToggle))
 	bool bActivateScale = false;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "ConditionSettings", meta = (EditCondition = "bActivateScale", Tooltip = ""))
 	FPVDistributionConditionInfluence Scale;
 
 	UPROPERTY(EditAnywhere, Category = "ConditionSettings", meta = (PinHiddenByDefault, InlineEditConditionToggle))

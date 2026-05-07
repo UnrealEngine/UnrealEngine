@@ -91,6 +91,13 @@ namespace PV::ParametricDistributionHelper
 		const int32 RandomSeed,
 		TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints);
 
+	TArray<float> RemapPScalesToGradientRange(
+		FBranchPointsAttributeConstView BranchPointsAttribute,
+		FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+		FPointScaleAttributeConstView PointScaleAttribute,
+		float RelativeStart,
+		float RelativeEnd);
+
 	TMap<int32, float> ComputeBranchLengths(
 		FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
 		FBranchPointsAttributeConstView BranchPointsAttribute);

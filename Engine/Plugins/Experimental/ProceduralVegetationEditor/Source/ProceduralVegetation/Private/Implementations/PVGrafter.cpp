@@ -754,14 +754,14 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 	BranchFacadeOut.RecomputeBranchParents();
 
 	FNormalizedPointCaches NormalizedPointCaches;
-	FBuildOptions BuildOptions;
-	BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
-	BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
-	BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
+	FNormalizationInputs Inputs;
+	Inputs.bComputePScales = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
+	Inputs.bComputeLight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
+	Inputs.bComputeHealth = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
 
 	BuildNormalizedPointCaches(
 		OutCollection,
-		BuildOptions,
+		Inputs,
 		NormalizedPointCaches);
 
 	// We extract all individual plants from the graft source as separate collections for simplicity
@@ -894,14 +894,14 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 	RandomStream.Initialize(RandomSeed);
 
 	FNormalizedPointCaches NormalizedPointCaches;
-	FBuildOptions BuildOptions;
-	BuildOptions.bComputePScales = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
-	BuildOptions.bComputeLight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
-	BuildOptions.bComputeHealth = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
+	FNormalizationInputs Inputs;
+	Inputs.bComputePScales = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
+	Inputs.bComputeLight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
+	Inputs.bComputeHealth = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
 
 	BuildNormalizedPointCaches(
 		OutCollection,
-		BuildOptions,
+		Inputs,
 		NormalizedPointCaches);
 
 	// We extract all individual plants from the graft source as separate collections for simplicity
