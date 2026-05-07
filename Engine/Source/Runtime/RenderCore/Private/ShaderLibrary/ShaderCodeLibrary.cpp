@@ -1094,13 +1094,16 @@ public:
 						UE_LOGF(LogShaderLibrary, Display, "Running without a pakfile/IoStore and did not find a monolithic library '%ls' - attempting disk search for its chunks", *Name);
 
 						TArray<FString> UshaderbytecodeFiles;
-#if PLATFORM_APPLE
-						// Metal doesn't support ushaderbytecode
-						FString SearchMask = Directory / FString::Printf(TEXT("%s*.metallib"), *Name);
-#else
 						FString SearchMask = Directory / FString::Printf(TEXT("ShaderArchive-*%s*.ushaderbytecode"), *Name);
-#endif
 						ShaderFindFiles(UshaderbytecodeFiles, *SearchMask, true, false);
+#if PLATFORM_APPLE
+						// In case we are using bSharedMaterialNativeLibraries=True, attempt to load fat metallibs instead.
+						if (UshaderbytecodeFiles.Num() == 0)
+						{
+							SearchMask = Directory / FString::Printf(TEXT("%s*.metallib"), *Name);
+							ShaderFindFiles(UshaderbytecodeFiles, *SearchMask, true, false);
+						}
+#endif
 
 						if (UshaderbytecodeFiles.Num() > 0)
 						{
