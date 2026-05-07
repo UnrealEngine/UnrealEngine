@@ -186,6 +186,8 @@ private:
 	bool bHidePackages = false; // hide packages
 	bool bHideSubObjects = false; // hide sub-objects
 
+	bool bHideObjectsExternalToProject = false; // UEFN: hide objects whose matched asset is not under the user's currently-opened project mount points or who don't have a matching asset
+
 	bool bFilterByClassType = false;
 	bool bShowOnlyFieldObjects = false; // shows only the UField objects (including UStruct objects)
 	bool bShowOnlyStructObjects = false; // shows only the UStruct objects (including UClass and UFunction objects)

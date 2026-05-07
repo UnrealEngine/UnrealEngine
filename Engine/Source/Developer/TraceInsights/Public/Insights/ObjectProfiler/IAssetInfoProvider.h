@@ -121,6 +121,8 @@ public:
 	virtual void ConvertRuntimePathToEditorPath(FString& ObjectPath) const {}
 
 	virtual bool ShouldMaskAssetIdentity(const FAssetData& MatchedAsset) const { return false; }
+
+	virtual bool IsAssetOwnedByCurrentProject(const FAssetData& MatchedAsset) const { return true; }
 };
 
 } // namespace UE::Insights::ObjectProfiler
