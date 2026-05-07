@@ -2,6 +2,7 @@
 
 #include "CurveEditorWidgetOwner.h"
 
+#include "AnimatedRange.h"
 #include "CurveEditorWidgetOwnerArgs.h"
 #include "CurveEditor/Widgets/SSequencerCurveEditor.h"
 #include "CurveEditor/Widgets/SCurveTreeContent.h"
@@ -101,6 +102,16 @@ void FCurveEditorWidgetOwner::OpenCurveEditor()
 		return;
 	}
 
+	// Do this on first open so we capture Sequencer's current view range, not the stale range from construction
+	if (!bHasOpenedCurveEditor)
+	{
+		if (const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin())
+		{
+			const FAnimatedRange ViewRange = Sequencer->GetViewRange();
+			CurveEditor->GetBounds().SetInputBounds(ViewRange.GetLowerBoundValue(), ViewRange.GetUpperBoundValue());
+		}
+	}
+
 	// Request the Tab Manager invoke the tab. This will spawn the tab if needed, otherwise pull it to focus. This assumes
 	// that the Toolkit Host's Tab Manager has already registered a tab with a NullWidget for content.
 	if (const TSharedPtr<SDockTab> CurveEditorTab = TabManager->TryInvokeTab(FCurveEditorExtension::CurveEditorTabName))
@@ -111,7 +122,7 @@ void FCurveEditorWidgetOwner::OpenCurveEditor()
 		CurveEditorTab->SetTabIcon(SequencerGraphIcon.GetIcon());
 		CurveEditorTab->SetLabel(LOCTEXT("SequencerMainGraphEditorTitle", "Sequencer Curves"));
 
-		CurveEditor->ZoomToFit();
+		bHasOpenedCurveEditor = true;
 	}
 }
 
