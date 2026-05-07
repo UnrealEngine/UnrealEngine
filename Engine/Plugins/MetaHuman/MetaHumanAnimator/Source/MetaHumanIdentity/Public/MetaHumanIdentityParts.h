@@ -39,6 +39,7 @@ enum class ETargetTemplateCompatibility : uint8
 	MismatchNumVertices,
 	MismatchStartImportedVertex,
 	InvalidArchetype,				// Status for all errors with the archetype, should never occur
+	PotentialDegenerateTriangles,	// Mesh has zero-area triangles which may fail to autorig (hint only)
 
 	Count UMETA(Hidden)
 };
