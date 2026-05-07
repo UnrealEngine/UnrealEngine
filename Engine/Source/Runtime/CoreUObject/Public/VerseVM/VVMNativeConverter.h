@@ -42,6 +42,7 @@
 #include "VerseVM/VVMUnreachable.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseEnum.h"
 
 enum class EVerseFalse : uint8;
 enum class EVerseTrue : uint8;
@@ -307,6 +308,7 @@ struct AUTORTFM_DISABLE FNativeConverter
 	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<EVerseTrue>& OutNative)
 	{
 		V_REQUIRE_CONCRETE(Value);
+		OutNative.Value = EVerseTrue::Value;
 		return {FOpResult::Return};
 	}
 
