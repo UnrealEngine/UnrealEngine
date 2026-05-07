@@ -256,9 +256,6 @@ namespace ELauncherProfileValidationErrors
 		/** Fallback Build Target is required */
 		FallbackBuildTargetIsRequired,
 
-		/** Packaging and deploying are mutually exclusive */
-		CopyToDeviceRequiresNoPackaging,
-
 		/** Zen Pak Streaming requires deployment and launching */
 		ZenPakStreamingRequiresDeployAndLaunch,
 

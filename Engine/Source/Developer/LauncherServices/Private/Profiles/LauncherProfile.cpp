@@ -75,7 +75,7 @@ ILauncherProfileBuildCookRunPtr FLauncherProfile::LoadBuildCookRunInternal(const
 
 FString LexToStringLocalized(ELauncherProfileValidationErrors::Type Value)
 {
-	static_assert(ELauncherProfileValidationErrors::Count == 32, "GetLocalizedValidationErrorMessage() needs to be updated to account for modified enum values.");
+	static_assert(ELauncherProfileValidationErrors::Count == 31, "GetLocalizedValidationErrorMessage() needs to be updated to account for modified enum values.");
 	switch (Value)
 	{
 		case ELauncherProfileValidationErrors::CopyToDeviceRequiresCookByTheBook:
@@ -136,8 +136,6 @@ FString LexToStringLocalized(ELauncherProfileValidationErrors::Type Value)
 			return LOCTEXT("BuildTargetIsRequired", "This profile requires an explicit Build Target set.").ToString();
 		case ELauncherProfileValidationErrors::FallbackBuildTargetIsRequired:
 			return LOCTEXT("FallbackBuildTargetIsRequired", "An explicit Default Build Target is required for the selected Variant.").ToString();
-		case ELauncherProfileValidationErrors::CopyToDeviceRequiresNoPackaging:
-			return LOCTEXT("CopyToDeviceRequiresNoPackaging", "Deployment by copying to device requires 'Do not package' packaging.").ToString();
 		case ELauncherProfileValidationErrors::ZenPakStreamingRequiresDeployAndLaunch:
 			return LOCTEXT("ZenPakStreamingRequiresDeployAndLaunch", "Zen Pak Streaming requires deployment to a device and launching.").ToString();
 		case ELauncherProfileValidationErrors::AutomatedTestRequiredBuildCookRun:

@@ -2571,12 +2571,6 @@ protected:
 			ValidationData.Errors.Add(ELauncherProfileValidationErrors::CopyToDeviceRequiresCookByTheBook);
 		}
 
-		// Deploy: deployment by copying to devices requires no packaging
-		if ((BuildCookRun->GetDeploymentMode() == ELauncherProfileDeploymentModes::CopyToDevice) && (BuildCookRun->GetPackagingMode() != ELauncherProfilePackagingModes::DoNotPackage))
-		{
-			ValidationData.Errors.Add(ELauncherProfileValidationErrors::CopyToDeviceRequiresNoPackaging);
-		}
-
 		// Deploy: deployment by copying a packaged build to devices requires a package dir
 		if ((BuildCookRun->GetDeploymentMode() == ELauncherProfileDeploymentModes::CopyRepository) && (BuildCookRun->GetPackageDirectory() == TEXT("")))
 		{
