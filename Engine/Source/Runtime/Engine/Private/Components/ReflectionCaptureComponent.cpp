@@ -1298,6 +1298,11 @@ void UReflectionCaptureComponent::UpdateReflectionCaptureContents(UWorld* WorldT
 	}
 }
 
+bool UReflectionCaptureComponent::HasReflectionCapturesToUpdate()
+{
+	return !ReflectionCapturesToUpdate.IsEmpty() || !ReflectionCapturesToUpdateForLoad.IsEmpty() || (CVarReflectionCaptureUpdateEveryFrame.GetValueOnGameThread() != 0);
+}
+
 #if WITH_EDITOR
 void UReflectionCaptureComponent::PreFeatureLevelChange(ERHIFeatureLevel::Type PendingFeatureLevel)
 {
