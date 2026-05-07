@@ -7,7 +7,7 @@
 #include "UObject/Package.h"
 #include "NNEModelData.h"
 
-#include "SpeechAnimationSolverV3.h"
+#include "SpeechAnimationSolverV4.h"
 
 #include "GuiToRawControlsUtils.h"
 
@@ -128,10 +128,15 @@ bool FRealtimeSpeechToAnimNode::LoadModels()
 
 	if (!Solver)
 	{
-		Solver = MakeShared<FSpeechAnimationSolverV3>(ModelData, GetNNEBackend());
+		Solver = MakeShared<FSpeechAnimationSolverV4>(ModelData, GetNNEBackend());
 	}
 
-	return Solver->Initialize();
+	if (!Solver->Initialize())
+	{
+		Solver = nullptr;
+	}
+
+	return Solver.IsValid();
 }
 
 void FRealtimeSpeechToAnimNode::SetMood(EAudioDrivenAnimationMood InMood)

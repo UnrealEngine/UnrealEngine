@@ -365,7 +365,7 @@ public:
 
 	/* The mood of the realtime audio driven animation solve */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters|Solve Overrides", meta = (DisplayName = "Mood", EditCondition = "InputType == EDataInputType::Audio && bRealtimeAudio", EditConditionHides))
-	EAudioDrivenAnimationMood RealtimeAudioMood = EAudioDrivenAnimationMood::Neutral;
+	EAudioDrivenAnimationMood RealtimeAudioMood = EAudioDrivenAnimationMood::AutoDetect;
 
 	/* The mood intensity of the realtime audio driven animation solve */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters|Solve Overrides", meta = (UIMin = 0.0, ClampMin = 0.0, UIMax = 1.0, ClampMax = 1.0, Delta = 0.01, DisplayName = "Mood Intensity", EditCondition = "InputType == EDataInputType::Audio && bRealtimeAudio", EditConditionHides))

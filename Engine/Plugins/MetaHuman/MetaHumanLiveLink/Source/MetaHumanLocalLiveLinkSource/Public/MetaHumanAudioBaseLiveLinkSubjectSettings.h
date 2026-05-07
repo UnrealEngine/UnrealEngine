@@ -29,7 +29,7 @@ public:
 	float Level = 0;
 
 	UPROPERTY(EditAnywhere, Category = "AudioControls")
-	EAudioDrivenAnimationMood Mood = EAudioDrivenAnimationMood::Neutral;
+	EAudioDrivenAnimationMood Mood = EAudioDrivenAnimationMood::AutoDetect;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	void SetMood(UPARAM(DisplayName = "Mood") EAudioDrivenAnimationMood InMood);
