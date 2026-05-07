@@ -478,7 +478,7 @@ namespace Audio
 		{
 			AudibleSubmixes.Add(Ancestor->GetName());
 			USoundSubmixWithParentBase* Parented = Cast<USoundSubmixWithParentBase>(Ancestor);
-			Ancestor = Parented ? Parented->ParentSubmix : nullptr;
+			Ancestor = Parented ? Parented->ParentSubmix.Get() : nullptr;
 		}
 		// Walk down via ChildSubmixes (DFS).
 		TArray<USoundSubmixBase*> Stack;
