@@ -40,7 +40,7 @@ bool FTimeWarpOutlinerIndicatorBuilder::IsItemCompatibleWithIndicator(const FCre
 
 			if (FMovieSceneTimeWarpVariant* Variant = Section->GetTimeWarp())
 			{
-				if (Variant->GetType() == EMovieSceneTimeWarpType::Custom)
+				if (Variant->GetType() == EMovieSceneTimeWarpType::Custom && Variant->AsCustom() != nullptr)
 				{
 					return true;
 				}

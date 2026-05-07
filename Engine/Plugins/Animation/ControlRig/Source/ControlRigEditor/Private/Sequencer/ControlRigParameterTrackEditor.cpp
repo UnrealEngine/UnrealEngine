@@ -7975,13 +7975,11 @@ bool FControlRigParameterSection::RequestDeleteKeyArea(const TArray<FName>& KeyA
 		return false;
 	}
 
-	if (KeyAreaNamePaths.Num() == 1)
+	const FName KeyAreaLeafName = KeyAreaNamePaths.Last();
+	if (KeyAreaLeafName == TEXT("TimeWarp") || KeyAreaLeafName == TEXT("PlayRate"))
 	{
-		if (KeyAreaNamePaths[0] == FName(TEXT("TimeWarp")) || (KeyAreaNamePaths[0] == FName(TEXT("PlayRate"))))
-		{
-			ControlRigSection->DeleteTimeWarp();
-			return true;
-		}
+		ControlRigSection->DeleteTimeWarp();
+		return true;
 	}
 
 	if (KeyAreaNamePaths.Num() != 2)
