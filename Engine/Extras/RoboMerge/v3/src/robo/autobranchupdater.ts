@@ -41,7 +41,7 @@ export class AutoBranchUpdater implements Bot {
 	
 	prevLastCl: number
 	lastCl: number
-	lastModifiedTime: number // Only used in devmode
+	lastModifiedTime?: number // Only used in devmode
 
 	// public: used by NodeBot
 	isRunning = false

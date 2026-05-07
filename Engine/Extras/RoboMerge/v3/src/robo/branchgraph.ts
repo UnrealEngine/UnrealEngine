@@ -10,16 +10,16 @@ type ConfigBlendMode = 'override' | 'accumulate'
 
 export class BranchGraph implements BranchGraphInterface {
 	// would ideally create branch list then assign it to a non-editable
-	branches: EditableBranch[]
+	branches!: EditableBranch[]
 
 // should have separate type for processed edge info, but this will do for now
-	edges: EdgeProperties[]
+	edges!: EdgeProperties[]
 
 
 	botname: string
 
-	filename: string
-	config: BotConfig
+	filename!: string
+	config!: BotConfig
 
 	disabled = new Set<string>()
 

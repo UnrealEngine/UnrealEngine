@@ -11,8 +11,8 @@ const GATE_FILENAME = 'TestGate-gate.json'
 
 
 export class TestGate extends FunctionalTest {
-	gateClient: P4Client
-	mainSpec: RobomergeBranchSpec
+	gateClient!: P4Client
+	mainSpec!: RobomergeBranchSpec
 
 	async setup() {
 		await this.p4.depot('stream', this.depotSpec())

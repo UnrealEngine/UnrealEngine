@@ -68,7 +68,7 @@ export class ForwardCommands extends FunctionalTest {
 		return this.getClient(stream, 'testuser1', DEPOT_NAME)
 	}
 
-	private mainClient: P4Client
+	private mainClient!: P4Client
 }
 
 export class ForwardCommands2 extends FunctionalTest {

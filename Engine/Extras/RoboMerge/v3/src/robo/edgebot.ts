@@ -1287,21 +1287,21 @@ class EdgeBotImpl extends PerforceStatefulBot {
 }
 
 abstract class EdgeBotEntryPoints implements IPCControls {
-	createStatus: EdgeBotImpl["createStatus"]
-	block: EdgeBotImpl["block"]
-	unblock: EdgeBotImpl["unblock"]
-	pause: EdgeBotImpl["pause"]
-	unpause: EdgeBotImpl["unpause"]
-	reconsider: EdgeBotImpl["reconsider"]
-	acknowledge: EdgeBotImpl["acknowledge"]
-	unacknowledge: EdgeBotImpl["unacknowledge"]
-	forceSetLastClWithContext: EdgeBotImpl["forceSetLastClWithContext"]
-	setGateCl: EdgeBotImpl["setGateCl"]
-	resetIntegrationTimestamp: EdgeBotImpl["resetIntegrationTimestamp"]
+	createStatus!: EdgeBotImpl["createStatus"]
+	block!: EdgeBotImpl["block"]
+	unblock!: EdgeBotImpl["unblock"]
+	pause!: EdgeBotImpl["pause"]
+	unpause!: EdgeBotImpl["unpause"]
+	reconsider!: EdgeBotImpl["reconsider"]
+	acknowledge!: EdgeBotImpl["acknowledge"]
+	unacknowledge!: EdgeBotImpl["unacknowledge"]
+	forceSetLastClWithContext!: EdgeBotImpl["forceSetLastClWithContext"]
+	setGateCl!: EdgeBotImpl["setGateCl"]
+	resetIntegrationTimestamp!: EdgeBotImpl["resetIntegrationTimestamp"]
 
 	// async methods
-	revertPendingCLWithShelf: EdgeBotImpl["revertPendingCLWithShelf"] 
-	performMerge: EdgeBotImpl["performMerge"]
+	revertPendingCLWithShelf!: EdgeBotImpl["revertPendingCLWithShelf"]
+	performMerge!: EdgeBotImpl["performMerge"]
 }
 
 /* This wrapper class allows us to control what is accessing the EdgeBotImpl internals, and

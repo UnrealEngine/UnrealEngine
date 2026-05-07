@@ -7,8 +7,8 @@ const streams: Stream[] = [
 ]
 
 export class ExclusiveCheckout extends FunctionalTest {
-	mainSpec: RobomergeBranchSpec
-	releaseUser2Client: P4Client
+	mainSpec!: RobomergeBranchSpec
+	releaseUser2Client!: P4Client
 
 	async setup() {
 		await this.p4.depot('stream', this.depotSpec())

@@ -109,14 +109,12 @@ export interface CertFiles {
 }
 
 export class WebServer {
-	protected server: http.Server | https.Server | null
+	protected server: http.Server | https.Server | null = null
 
 	protected serverLogger: ContextualLogger
 
 	public secure = false
 	protected behindLoadBalancer = false
-
-	temp_debug_id: number
 
 	constructor(parentLogger: ContextualLogger, behindLoadBalancer?: boolean) {
 		this.serverLogger = parentLogger.createChild('WebServer')

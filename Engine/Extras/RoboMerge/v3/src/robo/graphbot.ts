@@ -32,18 +32,18 @@ const MAX_ERROR_LENGTH_TO_REPORT = 2000
 export type ReloadListeners = (graphBot: GraphBot, logger: ContextualLogger) => void
 export class GraphBot implements BotEventHandler {
 	static dataDirectory: string
-	branchGraph: BranchGraph
-	filename: string
+	branchGraph!: BranchGraph
+	filename!: string
 	reloadAsyncListeners = new Set<ReloadListeners>()
-	autoUpdater: AutoBranchUpdater | null
+	autoUpdater: AutoBranchUpdater | null = null
 
-	private botLogger: ContextualLogger;
+	private botLogger!: ContextualLogger;
 	private slackMessages?: SlackMessages
 
 	// separate off into class that only exists while bots are running?
 	private eventTriggers?: BotEventTriggers;
 
-	private p4: PerforceContext;
+	private p4!: PerforceContext;
 
 	private constructor(private mailer: Mailer, private externalUrl: string) {
 	}
@@ -507,7 +507,7 @@ export class GraphBot implements BotEventHandler {
 		}
 	}
 
-	private _settings: Settings
+	private _settings!: Settings
 
 	get settings() {
 		return this._settings;

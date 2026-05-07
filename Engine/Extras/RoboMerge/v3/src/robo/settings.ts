@@ -109,7 +109,7 @@ type SavingState = 'Saving' | 'NeedsSave'
 export class Settings {
 	botname: string
 	enableSave: boolean
-	object: { [key: string]: any }
+	object!: { [key: string]: any }
 	private savingState: Map<string, SavingState> = new Map()
 	private	lastPersistBackupTime: Date
 	private readonly settingsLogger: ContextualLogger

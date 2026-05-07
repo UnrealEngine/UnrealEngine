@@ -8,7 +8,7 @@ import { Context } from "./settings";
 import { PauseState } from "./state-interfaces";
 
 export abstract class PerforceStatefulBot implements BotIPC {
-	protected p4: PerforceContext
+	protected p4!: PerforceContext
 	abstract branch: Branch
 	private _lastClProcessed: number
 

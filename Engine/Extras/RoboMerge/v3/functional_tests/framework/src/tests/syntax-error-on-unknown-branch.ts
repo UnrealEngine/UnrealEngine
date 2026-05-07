@@ -35,5 +35,5 @@ export class SyntaxErrorOnUnknownBranch extends SimpleMainAndReleaseTestBase {
 		return true
 	}
 
-	private mainClient: P4Client
+	private mainClient!: P4Client
 }

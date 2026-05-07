@@ -53,6 +53,6 @@ export class RequestShelfIndirectTarget extends MultipleDevAndReleaseTestBase {
 		return false
 	}
 
-	private r2client: P4Client
-	private shelfCl: number
+	private r2client!: P4Client
+	private shelfCl!: number
 }

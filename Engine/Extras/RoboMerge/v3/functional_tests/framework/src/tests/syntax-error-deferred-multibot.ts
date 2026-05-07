@@ -38,7 +38,7 @@ function createStreams(p4: Perforce, test: FunctionalTest) {
 // Default bot: default bot #ROBOMERGE directives are processed here.
 // Submitting '#robomerge unknownNode' triggers a syntax error and blocks Main.
 export class SyntaxErrDeferDefaultBot extends FunctionalTest {
-	private mainClient: P4Client
+	private mainClient!: P4Client
 
 	async setup() {
 		await createStreams(this.p4, this)

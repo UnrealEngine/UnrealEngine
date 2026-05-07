@@ -239,11 +239,11 @@ export interface AlreadyIntegrated {
 
 export class ResolveResultAdditionalInfo {
 
-	protected remainingConflicts: ConflictedResolveNFile[]
-	readonly conflictsText: string
-	readonly hasUnknownConflicts: boolean
+	protected remainingConflicts: ConflictedResolveNFile[] = []
+	readonly conflictsText: string = ""
+	readonly hasUnknownConflicts: boolean = false
 	readonly parsingError: string = ""
-	readonly successfullyParsedConflicts: boolean
+	readonly successfullyParsedConflicts: boolean = false
 
 	constructor(resolveResult?: ResolveResult) {
 		if (resolveResult) {

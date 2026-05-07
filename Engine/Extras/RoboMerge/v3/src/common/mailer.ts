@@ -103,9 +103,9 @@ export interface MailParamValue {
 export type MailParams = {[key: string]: string | MailParamValue}
 
 export class Mailer {
-	transport: ReturnType<typeof createTransport>;
-	readonly templates : Map<string, string>
-	analytics: Analytics | null;
+	transport?: ReturnType<typeof createTransport>;
+	readonly templates!: Map<string, string>
+	analytics: Analytics | null = null;
 	private readonly mailerLogger = new ContextualLogger('Mailer')
 
 	constructor(analytics: Analytics, parentLogger: ContextualLogger, mailDisabled: boolean) {

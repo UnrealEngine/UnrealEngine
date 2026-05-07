@@ -14,7 +14,7 @@ const streams: Stream[] = [
 const GATE_FILENAME = 'TestEdgeGate-gate'
 
 export class TestEdgeGate extends FunctionalTest {
-	gateClient: P4Client
+	gateClient!: P4Client
 
 	async setup() {
 		await this.p4.depot('stream', this.depotSpec())

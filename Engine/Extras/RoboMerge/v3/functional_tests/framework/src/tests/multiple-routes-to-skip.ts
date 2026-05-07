@@ -51,5 +51,5 @@ export class MultipleRoutesToSkip extends FunctionalTest {
 		]
 	}
 
-	mainClient: P4Client
+	mainClient!: P4Client
 }

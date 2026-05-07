@@ -7,10 +7,10 @@ import { Change, Perforce, VERBOSE } from './test-perforce';
 
 // This must be kept in sync with dummyslackserver.ts
 class DummyThread {
-	CL: number
-	target: string
-	timestamp: number
-	messages: string[] // the first message is the original post, the rest are replies
+	CL!: number
+	target!: string
+	timestamp!: number
+	messages!: string[] // the first message is the original post, the rest are replies
 }
 
 const getJson = bent('json')
@@ -244,8 +244,8 @@ export async function retryWithBackoff<T extends {}>(desc: string, f: (last: boo
 
 export abstract class FunctionalTest {
 	readonly testName: string
-	botName: string
-	
+	botName!: string
+
 	constructor(protected p4: Perforce, overrideTestName?: string) {
 		this.testName = overrideTestName || this.constructor.name
 	}

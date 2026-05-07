@@ -18,7 +18,8 @@
     "removeComments": false,
     
     "noImplicitAny": true,
-    "strictNullChecks": true,    
+    "strictNullChecks": true,
+    "strictPropertyInitialization": true,
     "alwaysStrict": true,
     "forceConsistentCasingInFileNames": true,
     "noFallthroughCasesInSwitch": true,

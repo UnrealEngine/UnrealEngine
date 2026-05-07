@@ -45,6 +45,6 @@ export class RequestShelf extends SimpleMainAndReleaseTestBase {
 		])
 	}
 
-	private mainClient: P4Client
-	private shelfCl: number
+	private mainClient!: P4Client
+	private shelfCl!: number
 }

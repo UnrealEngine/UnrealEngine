@@ -62,5 +62,5 @@ export class ManualEdgeMerges extends FunctionalTest {
 		]
 	}
 
-	private mainClient: P4Client
+	private mainClient!: P4Client
 }

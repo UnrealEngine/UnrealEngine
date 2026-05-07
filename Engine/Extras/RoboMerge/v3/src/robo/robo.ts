@@ -333,8 +333,8 @@ GraphBot.dataDirectory = args.branchSpecsDirectory;
 export class RoboMerge {
 	readonly roboMergeLogger = new ContextualLogger('RoboMerge')
 	readonly graphBots = new Map<string, GraphBot>()
-	graph: GraphAPI
-	mailer: Mailer
+	graph!: GraphAPI
+	mailer!: Mailer
 	
 	static VERSION : BuildVersion = VersionReader.getBuildVersionObj();
 

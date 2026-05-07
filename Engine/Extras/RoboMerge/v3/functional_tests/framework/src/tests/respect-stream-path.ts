@@ -13,8 +13,8 @@ export class RespectStreamPath extends FunctionalTest {
 		}
 	}
 
-	private mainClient: P4Client
-	private developmentClient: P4Client
+	private mainClient!: P4Client
+	private developmentClient!: P4Client
 
 	constructor(p4: Perforce) {
 		super(p4)

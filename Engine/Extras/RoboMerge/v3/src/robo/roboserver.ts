@@ -193,7 +193,7 @@ export class RoboServer {
 
 class RoboWebApp implements AppInterface {
 	private readonly webAppLogger: ContextualLogger
-	private authData: AuthData | null
+	private authData: AuthData | null = null
 
 	// could put access to various parts of request in an App base class?
 	constructor(

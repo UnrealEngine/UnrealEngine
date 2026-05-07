@@ -5,10 +5,10 @@ import { setDefault } from './helper'
 
 // This must be kept in sync with tests.ts
 class DummyThread {
-	CL: number
-	target: string
-	timestamp: number
-	messages: string[] // the first message is the original post, the rest are replies
+	CL!: number
+	target!: string
+	timestamp!: number
+	messages!: string[] // the first message is the original post, the rest are replies
 }
 
 // The initial messages of any threads

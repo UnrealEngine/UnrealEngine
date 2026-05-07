@@ -14,10 +14,10 @@ const COLLECTION_FILENAME = 'fake.collection'
 export class ConfirmBinaryStomp extends FunctionalTest {
 
 	// per user list
-	mainClient: P4Client[]
+	mainClient!: P4Client[]
 
 	// per dev branch list
-	devClient: P4Client[]
+	devClient!: P4Client[]
 
 	async setup() {
 		// Set up depot

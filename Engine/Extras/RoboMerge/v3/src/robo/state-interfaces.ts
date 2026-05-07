@@ -40,9 +40,9 @@ export class PauseState {
 	private _manualPauseInfo: ManualPauseInfo | null = null
 	private _blockagePauseInfo: BlockagePauseInfo | null = null
 
-	private lastActionDate: Date
+	private lastActionDate!: Date
 
-	private _infoStr: string
+	private _infoStr!: string
 
 	private blockagePauseTimeout: ReturnType<typeof setTimeout> | null = null;
 

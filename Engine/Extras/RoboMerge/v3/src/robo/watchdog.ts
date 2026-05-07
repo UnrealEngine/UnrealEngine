@@ -398,7 +398,7 @@ class Watchdog {
 		}, 3000);
 	}
 
-	private analytics: Analytics
+	private analytics!: Analytics
 
 	private respawnTimer: ReturnType<typeof setTimeout> | null = null
 	private memUsageTimer: ReturnType<typeof setTimeout>
