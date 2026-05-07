@@ -13044,6 +13044,9 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 					}
 					else if (GStallDetectorTimeout != 0.0f && PendingIoRequestsCounter.load() == 0 && FPlatformTime::Seconds() - LastActivity > GStallDetectorTimeout && ++IdleLoopCount > GStallDetectorIdleLoops)
 					{
+						// Before crashing dump any loader stats. Do this first so that the DumpState() calls below (if enabled)
+						// are closer to the crash site since they are likely more relevant than the loader stats.
+						LoaderStats.DumpToLog();
 #if ALT2_DUMP_STATE_ON_HANG
 						{
 							if (GameThreadState->CurrentlyExecutingEventNodeStack.Num() > 0)
@@ -13338,8 +13341,6 @@ void FAsyncPackage2::DumpState()
 	DumpStateImpl(Set);
 
 	UE_LOGF(LogStreaming, Warning, "============");
-
-	AsyncLoadingThread.LoaderStats.DumpToLog();
 }
 
 void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMultiMap<FEventLoadNode2*, FEventLoadNode2*>* MappedNodes)
