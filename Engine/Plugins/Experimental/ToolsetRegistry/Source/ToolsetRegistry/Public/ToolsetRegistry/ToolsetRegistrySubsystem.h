@@ -29,14 +29,28 @@ public:
 	// Toolsets and tools whose names match any of these patterns are hidden. Patterns
 	// enclosed in forward slashes (e.g., /^Fake.*/) are treated as regular expressions;
 	// all others are matched as case-insensitive substrings. Block takes precedence over
-	// AllowedNames.
-	UPROPERTY(config, EditAnywhere, Category="Toolset Registry")
+	// ToolsetAllowedNames.
+	UPROPERTY(config, EditAnywhere, Category="Toolsets", meta=(DisplayName="ToolsetBlockedNames"))
 	TArray<FString> BlockedNames;
 
 	// When non-empty, only toolsets and tools whose names match one of these patterns are
-	// visible. Same pattern syntax as BlockedNames. Block takes precedence over this list.
-	UPROPERTY(config, EditAnywhere, Category="Toolset Registry")
+	// visible. Same pattern syntax as ToolsetBlockedNames. Block takes precedence over
+	// this list.
+	UPROPERTY(config, EditAnywhere, Category="Toolsets", meta=(DisplayName="ToolsetAllowedNames"))
 	TArray<FString> AllowedNames;
+
+	// AgentSkills whose paths match any of these patterns are hidden from ListSkills
+	// and GetSkills. Patterns enclosed in forward slashes (e.g., /^Foo.*/) are treated
+	// as regular expressions; all others are matched as case-insensitive substrings
+	// against the skill's full path. Block takes precedence over AgentSkillAllowedNames.
+	UPROPERTY(config, EditAnywhere, Category="Agent Skills")
+	TArray<FString> AgentSkillBlockedNames;
+
+	// When non-empty, only AgentSkills whose paths match one of these patterns are
+	// visible. Same pattern syntax as AgentSkillBlockedNames. Block takes precedence
+	// over this list.
+	UPROPERTY(config, EditAnywhere, Category="Agent Skills")
+	TArray<FString> AgentSkillAllowedNames;
 };
 
 UCLASS(BlueprintType, MinimalAPI)

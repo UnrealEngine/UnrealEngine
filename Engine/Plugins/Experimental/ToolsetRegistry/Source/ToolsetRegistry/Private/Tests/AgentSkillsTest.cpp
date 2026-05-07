@@ -21,6 +21,7 @@
 #include "Tests/ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistry/AgentSkill.h"
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
+#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -33,6 +34,8 @@ BEGIN_DEFINE_SPEC(FAgentSkillSpec, "AI.ToolsetRegistry.AgentSkillSpec",
 	FString DefaultInstructions = FString(TEXT("Do important testy things."));
 	UAgentSkill* AgentSkill;
 	UAgentSkill* PromptSkill;
+	TArray<FString> SavedAgentSkillBlockedNames;
+	TArray<FString> SavedAgentSkillAllowedNames;
 END_DEFINE_SPEC(FAgentSkillSpec)
 
 void FAgentSkillSpec::Define()
@@ -199,6 +202,95 @@ void FAgentSkillSpec::Define()
 		AgentSkillCustom->Instructions = FString(TEXT("FooBar"));
 		FAgentSkillDetails Details = AgentSkillCustom->GetDetails();
 		TestEqual("Details", Details.Instructions, FString(TEXT("FooBarBishBosh")));
+	});
+
+	Describe("Filtering", [this]()
+	{
+		BeforeEach([this]()
+		{
+			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
+			SavedAgentSkillBlockedNames = Settings->AgentSkillBlockedNames;
+			SavedAgentSkillAllowedNames = Settings->AgentSkillAllowedNames;
+		});
+
+		AfterEach([this]()
+		{
+			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
+			Settings->AgentSkillBlockedNames = SavedAgentSkillBlockedNames;
+			Settings->AgentSkillAllowedNames = SavedAgentSkillAllowedNames;
+			SavedAgentSkillBlockedNames.Empty();
+			SavedAgentSkillAllowedNames.Empty();
+		});
+
+		It("AgentSkillBlockedNames hides skills from ListSkills via simple substring", [this]()
+		{
+			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
+			Settings->AgentSkillBlockedNames = { TEXT("/Automation/") };
+			Settings->AgentSkillAllowedNames = {};
+
+			TMap<FString, FString> Skills = UAgentSkillToolset::ListSkills();
+			TestFalse("Blocked", Skills.Contains(AgentSkill->GetClass()->GetPathName()));
+			TestTrue("Other present",
+				Skills.Contains(PromptSkill->GetClass()->GetPathName()));
+		});
+
+		It("AgentSkillBlockedNames hides skills from GetSkills", [this]()
+		{
+			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
+			Settings->AgentSkillBlockedNames = { TEXT("Test") };
+			Settings->AgentSkillAllowedNames = {};
+
+			const FString ClassPath = AgentSkill->GetClass()->GetPathName();
+			TMap<FString, FAgentSkillDetails> Skills =
+				UAgentSkillToolset::GetSkills(TArray<FString>({ ClassPath }));
+			TestEqual("Blocked", Skills.Num(), 0);
+		});
+
+		It("AgentSkillBlockedNames supports regex patterns", [this]()
+		{
+			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
+			Settings->AgentSkillBlockedNames = { TEXT("/Test_C$/") };
+			Settings->AgentSkillAllowedNames = {};
+
+			TMap<FString, FString> Skills = UAgentSkillToolset::ListSkills();
+			TestFalse("Blocked", Skills.Contains(AgentSkill->GetClass()->GetPathName()));
+		});
+
+		It("AgentSkillAllowedNames restricts ListSkills to matching skills", [this]()
+		{
+			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
+			Settings->AgentSkillBlockedNames = {};
+			Settings->AgentSkillAllowedNames = { TEXT("/Automation/") };
+
+			TMap<FString, FString> Skills = UAgentSkillToolset::ListSkills();
+			TestTrue("Allowed",
+				Skills.Contains(AgentSkill->GetClass()->GetPathName()));
+			TestFalse("Other hidden",
+				Skills.Contains(PromptSkill->GetClass()->GetPathName()));
+		});
+
+		It("AgentSkillAllowedNames restricts GetSkills to matching skills", [this]()
+		{
+			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
+			Settings->AgentSkillBlockedNames = {};
+			Settings->AgentSkillAllowedNames = { TEXT("Nothing matches this") };
+
+			const FString ClassPath = AgentSkill->GetClass()->GetPathName();
+			TMap<FString, FAgentSkillDetails> Skills =
+				UAgentSkillToolset::GetSkills(TArray<FString>({ ClassPath }));
+			TestEqual("Hidden", Skills.Num(), 0);
+		});
+
+		It("AgentSkillBlockedNames takes precedence over AgentSkillAllowedNames", [this]()
+		{
+			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
+			Settings->AgentSkillBlockedNames = { TEXT("Test") };
+			Settings->AgentSkillAllowedNames = { TEXT("Test") };
+
+			TMap<FString, FString> Skills = UAgentSkillToolset::ListSkills();
+			TestFalse("Block wins",
+				Skills.Contains(AgentSkill->GetClass()->GetPathName()));
+		});
 	});
 }
 

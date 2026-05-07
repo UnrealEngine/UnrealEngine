@@ -7,10 +7,12 @@
 #include "EditorAssetLibrary.h"
 #include "Factories/BlueprintFactory.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Internationalization/Regex.h"
 #include "Kismet/KismetSystemLibrary.h"
 
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/Module.h"
+#include "ToolsetRegistry/NamePatternFilter.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
@@ -34,6 +36,12 @@ FAgentSkillDetails UAgentSkill::GetDetails() const
 
 TMap<FString, FString> UAgentSkillToolset::ListSkills()
 {
+	const UToolsetRegistrySettings* Settings = GetDefault<UToolsetRegistrySettings>();
+	const TArray<FRegexPattern> BlockPatterns =
+		UE::ToolsetRegistry::Internal::CompilePatterns(Settings->AgentSkillBlockedNames);
+	const TArray<FRegexPattern> AllowPatterns =
+		UE::ToolsetRegistry::Internal::CompilePatterns(Settings->AgentSkillAllowedNames);
+
 	TMap<FString, FString> Summaries;
 	TArray<FSoftClassPath> DerivedClasses = UToolsetLibrary::GetDerivedClasses(UAgentSkill::StaticClass());
 	for (const auto& DerivedClass : DerivedClasses)
@@ -45,10 +53,15 @@ TMap<FString, FString> UAgentSkillToolset::ListSkills()
 				"Unable to load agent skill: %ls", *DerivedClass.ToString());
 			continue;
 		}
+		const FString SkillPath = AgentSkillClass->GetPathName();
+		if (!UE::ToolsetRegistry::Internal::IsNameAllowed(SkillPath, BlockPatterns, AllowPatterns))
+		{
+			continue;
+		}
 		UAgentSkill* AgentSkill = Cast<UAgentSkill>(AgentSkillClass->GetDefaultObject());
 		if (AgentSkill && !AgentSkill->Description.IsEmpty())
 		{
-			Summaries.Add(AgentSkillClass->GetPathName(), AgentSkill->Description);
+			Summaries.Add(SkillPath, AgentSkill->Description);
 		}
 	}
 
@@ -57,9 +70,19 @@ TMap<FString, FString> UAgentSkillToolset::ListSkills()
 
 TMap<FString, FAgentSkillDetails> UAgentSkillToolset::GetSkills(const TArray<FString>& SkillPaths)
 {
+	const UToolsetRegistrySettings* Settings = GetDefault<UToolsetRegistrySettings>();
+	const TArray<FRegexPattern> BlockPatterns =
+		UE::ToolsetRegistry::Internal::CompilePatterns(Settings->AgentSkillBlockedNames);
+	const TArray<FRegexPattern> AllowPatterns =
+		UE::ToolsetRegistry::Internal::CompilePatterns(Settings->AgentSkillAllowedNames);
+
 	TMap<FString, FAgentSkillDetails> Skills;
 	for (const auto& SkillPath : SkillPaths)
 	{
+		if (!UE::ToolsetRegistry::Internal::IsNameAllowed(SkillPath, BlockPatterns, AllowPatterns))
+		{
+			continue;
+		}
 		UClass* AgentSkillClass = LoadObject<UClass>(nullptr, SkillPath);
 		if (AgentSkillClass)
 		{
@@ -69,7 +92,7 @@ TMap<FString, FAgentSkillDetails> UAgentSkillToolset::GetSkills(const TArray<FSt
 				Skills.Add(SkillPath, AgentSkill->GetDetails());
 			}
 		}
-	}	
+	}
 	return Skills;
 }
 
