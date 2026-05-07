@@ -40,17 +40,23 @@ struct FRootObjectSettings
 
 /**
  * Class that is added by composition to any UObject that wants to be a replicated root object
- * The expectation if for the UObject class to:
- * 1) Initialize the adapter early via InitAdapter()
- * 2) Configure the replication settings via Configure() prior to starting replication
- * 3) Provide the ULevel the UObject is a part of
- * 4) Make the object replicated via StartReplication or RelevantWith
- * 5) Implement a INetRootObjectFactoryExtension either in the class itself or as a standalone class able to retrieve this adapter and call FillRootObjectReplicationParams on it. 
  * 
  * This class is meant to provide an easy to use solution for quickly transforming any non-actor into an autonomous replicated object.
  * But be aware it is not made to be the optimal solution if you intend to create alot of instances of the class using it.
  * The memory overheaded of the variables in this class could be optimized away entirely if your class directly interacted with the Iris API in a similar way to what the adapter does.
  * So for a more optimal solution, it is recommended to look at this class for inspiration and instead add the minimum necessary features you need to your own base class.
+ * 
+ * Important: The class that wants to be replicate autonomously must immplement a INetRootObjectFactoryExtension either in the class itself or as a standalone class able to retrieve this adapter and call FillRootObjectReplicationParams on it. 
+  * 
+ * The expectation is then for the class to call at runtime in order:
+ * 
+ * 1) InitAdapter() : Initialize the adapter so it knows who to replicate
+ * 2) Configure() : Configure the replication settings prior to starting replication
+ * 3) Provide the ULevel the UObject is a part of via SetAttachedLevel() or in StartReplication()
+ * 4) StartReplication() or RelevantWith() to add the object to the replication system
+ * 5) StopReplication() or RemoveRelevantWith when the object no longer should replicate
+ * 6) DeinitAdapter() before the object goes out of existing (optional)
+ * 
  */
 class FNetRootObjectAdapter
 {
@@ -71,19 +77,30 @@ public:
 	 */
 	ENGINE_API void Configure(const FRootObjectSettings& Settings);
 
+	enum class ELevelValidation
+	{
+		/** Default behavior is to make sure the level passed is valid */
+		All,
+		/** Don't validate that the level matches the Object's outer */
+		IgnoreObjectOuter,
+	};
+
 	/** 
 	 * Every object needs to be assigned to a ULevel to know which UWorld->ReplicationSystem it will be added to. 
 	 * The level will also be used to set level filtering logic to replicate the object only to clients that loaded the level locally.
 	 * This must be called early if your object will be replicated conditionally via RelevantWith
 	 * Note: if you don't have a specific level you can use the World->PersistentLevel.
+	 * 
+	 * @param Level: The level under which the object resides
+	 * @param LevelValidation: Use this to skip unecessary validations
 	 */
-	ENGINE_API void SetAttachedLevel(ULevel* Level);
+	ENGINE_API void SetAttachedLevel(ULevel* Level, ELevelValidation LevelValidation=ELevelValidation::All);
 
 	/** 
 	 * Start replicating the object. This will cause the UNetRootObjectFactory to look for an INetRootObjectFactoryExtension for the class to retrieve the replication details.
-	 * @param Level: Level the object is a part of. Can be set to null if SetAttachedLevel was previously set.
+	 * @param Level: Level the object is a part of. Can be set to null if SetAttachedLevel was previously set of if you want to use the ReplicatedObject's Level found via his outer chain.
 	 */
-	ENGINE_API void StartReplication(ULevel* Level);
+	ENGINE_API void StartReplication(ULevel* Level=nullptr);
 
 	/** Stop replicating the object. */
 	ENGINE_API void StopReplication();
@@ -141,6 +158,12 @@ public:
 	{
 		return bIsNotRouted;
 	}
+
+private:
+
+	bool ValidateRootObject();
+
+	ULevel* FindLevelForObject(UObject* InObject) const;
 
 private:
 
