@@ -27,6 +27,49 @@ FText UPVGrafterSettings::GetNodeTooltipText() const
 		"\n\nPress Ctrl + L to lock/unlock node output"
 	);
 }
+
+bool UPVGrafterSettings::CanEditChange(const FProperty* InProperty) const
+{
+	if (!InProperty || !Super::CanEditChange(InProperty))
+	{
+		return false;
+	}
+
+	const UPCGNode* Node = Cast<UPCGNode>(GetOuter());
+	if (!Node)
+	{
+		return true;
+	}
+
+	const FName PropertyName = InProperty->GetFName();
+	const UStruct* OwnerStruct = InProperty->GetOwnerStruct();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVGrafterSettings, ParametricSettings))
+	{
+		return !Node->IsInputPinConnected(PV::Pins::DistributionParametricSettingsInputLabel);
+	}
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVGrafterSettings, HormoneBasedSettings))
+	{
+		return !Node->IsInputPinConnected(PV::Pins::DistributionHormoneBasedSettingsInputLabel);
+	}
+
+	// VectorSettings uses ShowOnlyInnerProperties, so CanEditChange is called for each inner field.
+	// Check both the struct property itself and any property owned by the struct.
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVGrafterSettings, VectorSettings) ||
+		OwnerStruct == FPVDistributionVectorParams::StaticStruct())
+	{
+		return !Node->IsInputPinConnected(PV::Pins::DistributionVectorSettingsInputLabel);
+	}
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVGrafterSettings, ConditionSettings) ||
+		OwnerStruct == FPVDistributionConditionParams::StaticStruct())
+	{
+		return !Node->IsInputPinConnected(PV::Pins::DistributionConditionSettingsInputLabel);
+	}
+
+	return true;
+}
 #endif
 
 TArray<FPCGPinProperties> UPVGrafterSettings::InputPinProperties() const

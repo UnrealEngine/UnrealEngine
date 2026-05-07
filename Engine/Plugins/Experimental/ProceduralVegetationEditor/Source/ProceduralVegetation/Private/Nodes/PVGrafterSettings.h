@@ -22,21 +22,19 @@ class UPVGrafterSettings : public UPVBaseSettings
 
 public:
 #if WITH_EDITOR
-	virtual FName GetDefaultNodeName() const override
-	{
-		return FName(TEXT("Grafter"));
-	}
-
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("Grafter")); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
-
-	virtual TArray<EPVRenderType> GetDefaultRenderType() const override
-	{
-		return TArray{EPVRenderType::PointData};
-	}
+	
+	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{EPVRenderType::PointData}; }
 #endif
 
 protected:
+
+#if WITH_EDITOR
+	virtual bool CanEditChange(const FProperty* InProperty) const override;
+#endif
+
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
 	virtual FPCGDataTypeIdentifier GetSkeletonPinTypeIdentifier() const;
