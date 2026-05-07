@@ -1527,9 +1527,19 @@ void FObjectTable::AddDefaultColumns()
 		Column.SetTitleName(LOCTEXT("TotalEstimatedSizeColumnTitle", "Total Estimated Size (MiB)"));
 		Column.SetDescription(LOCTEXT("TotalEstimatedSizeColumnDesc", "The total estimated memory size (system memory + video memory, including sub-objects), in MiB"));
 
-		Column.SetFlags(ETableColumnFlags::CanBeHidden |
-						ETableColumnFlags::CanBeFiltered |
-						ETableColumnFlags::IsDynamic);
+		if (bIsSimplifiedMode)
+		{
+			Column.SetFlags(ETableColumnFlags::ShouldBeVisible |
+							ETableColumnFlags::CanBeHidden |
+							ETableColumnFlags::CanBeFiltered |
+							ETableColumnFlags::IsDynamic);
+		}
+		else
+		{
+			Column.SetFlags(ETableColumnFlags::CanBeHidden |
+							ETableColumnFlags::CanBeFiltered |
+							ETableColumnFlags::IsDynamic);
+		}
 
 		Column.SetHorizontalAlignment(HAlign_Right);
 		Column.SetInitialWidth(100.0f);
