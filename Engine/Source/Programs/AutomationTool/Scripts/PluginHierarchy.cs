@@ -54,9 +54,9 @@ namespace AutomationScripts
 		/// <summary>
 		/// Tries to return the <c>.uplugin</c> <see cref="FileReference"/> for the given plugin.
 		/// Callers that need to read additional non-standard JSON fields (e.g. game-specific metadata)
-		/// can use this to open the file directly.
+		/// or inspect the on-disk location of a plugin can use this to open the file directly.
 		/// </summary>
-		internal bool TryGetPluginFile(string pluginName, out FileReference? file) =>
+		public bool TryGetPluginFile(string pluginName, out FileReference? file) =>
 			_pluginFiles.TryGetValue(pluginName, out file);
 
 		/// <summary>
