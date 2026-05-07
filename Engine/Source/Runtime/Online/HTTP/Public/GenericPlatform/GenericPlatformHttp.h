@@ -203,11 +203,22 @@ public:
 	 * Check if getting proxy information from the current operating system is supported
 	 * Useful for "Network Settings" type pages.  GetProxyAddress may return an empty or populated string but that does not imply
 	 * the operating system does or does not support proxies (or that it has been implemented here)
-	 * 
+	 *
 	 * @return true if we are able to get proxy information from the current operating system, false if not
 	 */
 	static HTTP_API bool IsOperatingSystemProxyInformationSupported();
 
+protected:
+	/**
+	 * Internal helper that checks command-line and INI config for a proxy address.
+	 * Returns the proxy if found (set), or unset if neither cmdline nor INI has a proxy.
+	 * Callers use this to determine whether to fallback to OS-specific proxy queries.
+	 *
+	 * @return Set with proxy address if found in cmdline/INI, unset otherwise
+	 */
+	static HTTP_API TOptional<FString> GetProxyAddressFromConfig();
+
+public:
 	/**
 	 * Helper function for checking if a byte array is in URL encoded format.
 	 */
