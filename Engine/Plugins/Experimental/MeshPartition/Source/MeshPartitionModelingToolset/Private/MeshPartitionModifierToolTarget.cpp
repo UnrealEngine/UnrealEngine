@@ -107,9 +107,15 @@ void UModifierToolTarget::SetOwnerVisibility(bool bInVisible) const
 				TWeakObjectPtr<MeshPartition::APreviewSection> RegisteredPreview = *It;
 				if (!RegisteredPreview.IsValid())
 				{
-					if (TObjectPtr<AActor>* PreviewMesh = PreviewActors.Find(RegisteredPreview))
+					if (TWeakObjectPtr<AActor>* WeakPreviewActor = PreviewActors.Find(RegisteredPreview))
 					{
-						(*PreviewMesh)->GetWorld()->DestroyActor(*PreviewMesh, false);
+						if (AActor* PreviewActor = WeakPreviewActor->Get())
+						{
+							if (UWorld* World = PreviewActor->GetWorld())
+							{
+								World->DestroyActor(PreviewActor, false);
+							}
+						}
 					}
 					It.RemoveCurrent();
 				}
@@ -203,9 +209,15 @@ void UModifierToolTarget::SetOwnerVisibility(bool bInVisible) const
 		}
 		HiddenBaseSections.Reset();
 
-		for (const TPair<TWeakObjectPtr<MeshPartition::APreviewSection>, TObjectPtr<AActor>>& PreviewPair : PreviewActors)
+		for (const TPair<TWeakObjectPtr<MeshPartition::APreviewSection>, TWeakObjectPtr<AActor>>& PreviewPair : PreviewActors)
 		{
-			PreviewPair.Value->GetWorld()->DestroyActor(PreviewPair.Value, false);
+			if (AActor* PreviewActor = PreviewPair.Value.Get())
+			{
+				if (UWorld* World = PreviewActor->GetWorld())
+				{
+					World->DestroyActor(PreviewActor, false);
+				}
+			}
 		}
 		PreviewActors.Empty();
 	}

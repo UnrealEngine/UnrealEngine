@@ -98,7 +98,7 @@ protected:
 	/** Cached UV topology for fast texture updates during painting */
 	TOptional<MeshPartition::FChannelTextureRenderer::FChannelRenderUVMeshTopology> CachedUVTopology;
 
-	mutable TWeakObjectPtrKeyMap<TWeakObjectPtr<MeshPartition::APreviewSection>, TObjectPtr<AActor>> PreviewActors;
+	mutable TWeakObjectPtrKeyMap<TWeakObjectPtr<MeshPartition::APreviewSection>, TWeakObjectPtr<AActor>> PreviewActors;
 
 private:
 	// When using SetOwnerVisibility, we hide all base sections that were entangled with our preview sections. This
