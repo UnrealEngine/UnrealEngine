@@ -570,7 +570,7 @@ public:
 	UPROPERTY(EditAnywhere , Category = "Basic", meta =(PCG_NotOverridable))
 	uint32 RandomSeed = 0;
 	
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy | Trunk", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy | Trunk", meta =(PCG_NotOverridable))
 	FPVGrowerPhyllotaxyParams Phyllotaxy;
 
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta =(PCG_NotOverridable))
@@ -585,10 +585,10 @@ public:
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy | Leaf" , meta = (EditCondition = "bLeafPhyllotaxySameAsBranch == false" , EditConditionHides, PCG_NotOverridable))
 	FPVGrowerPhyllotaxyParams LeafPhyllotaxy;
 
-	UPROPERTY(EditAnywhere , Category = "Growth", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	UPROPERTY(EditAnywhere , Category = "Growth", meta =(PCG_NotOverridable))
 	FPVTrunkGrowthParams TrunkGrowth;
 
-	UPROPERTY(EditAnywhere , Category = "Phototropism | Trunk", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	UPROPERTY(EditAnywhere , Category = "Phototropism | Trunk", meta =(PCG_NotOverridable))
 	FPVPhototropismParams Phototropism;
 
 	UPROPERTY(EditAnywhere , Category = "Phototropism", meta =(PCG_NotOverridable))
@@ -597,25 +597,25 @@ public:
 	UPROPERTY(EditAnywhere , Category = "Phototropism | Branch" , meta = (EditCondition = "bBranchPhototropismSameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
 	FPVPhototropismParams BranchPhototropism;
 
-	UPROPERTY(EditAnywhere , Category = "Phototropism", meta =(ShowOnlyInnerProperties, PCG_NotOverridable, EditCondition = bSenescence))
+	UPROPERTY(EditAnywhere , Category = "Phototropism", meta =(PCG_NotOverridable, EditCondition = bSenescence))
 	FPVLightSenescenceParams LightSenescence;
 
-	UPROPERTY(EditAnywhere , Category = "Gravity", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	UPROPERTY(EditAnywhere , Category = "Gravity", meta =(PCG_NotOverridable))
 	FPVGrowerGravityParams GravityParams;
 
 	UPROPERTY(EditAnywhere, Category = "Gravity", meta =(PCG_NotOverridable))
 	bool bSenescence = true;
 
-	UPROPERTY(EditAnywhere , Category = "Gravity", meta =(ShowOnlyInnerProperties, PCG_NotOverridable, EditCondition = bSenescence))
+	UPROPERTY(EditAnywhere , Category = "Gravity", meta =(PCG_NotOverridable, EditCondition = bSenescence))
 	FPVAgeSenescenceParams AgeSenescence;
 
-	UPROPERTY(EditAnywhere , Category = "Bifurcation | Trunk", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	UPROPERTY(EditAnywhere , Category = "Bifurcation | Trunk", meta =(PCG_NotOverridable))
 	FPVGrowerBifurcationParams Bifurcation;
 
 	UPROPERTY(EditAnywhere , Category = "Bifurcation | Branch" , meta = (PCG_NotOverridable))
 	FPVGrowerBifurcationParams BranchBifurcation;
 
-	UPROPERTY(EditAnywhere , Category = "Directional | Trunk", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	UPROPERTY(EditAnywhere , Category = "Directional | Trunk", meta =(PCG_NotOverridable))
 	FPVDirectionalParams Directional;
 
 	UPROPERTY(EditAnywhere , Category = "Directional", meta =(PCG_NotOverridable))
@@ -624,7 +624,7 @@ public:
 	UPROPERTY(EditAnywhere , Category = "Directional | Branch", meta = (EditCondition = "bBranchDirectionalSameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
 	FPVDirectionalParams BranchDirectional;
 
-	UPROPERTY(EditAnywhere , Category = "Auxin | Trunk", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	UPROPERTY(EditAnywhere , Category = "Auxin | Trunk", meta =(PCG_NotOverridable))
 	FPVAuxinParams Auxin;
 
 	UPROPERTY(EditAnywhere , Category = "Auxin", meta =(PCG_NotOverridable))
@@ -633,7 +633,7 @@ public:
 	UPROPERTY(EditAnywhere , Category = "Auxin | Branch" , meta = (EditCondition = "bBranchAuxinConditionSameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
 	FPVAuxinParams BranchAuxin;
 
-	UPROPERTY(EditAnywhere, Category = "Foliage", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	UPROPERTY(EditAnywhere, Category = "Foliage", meta =(PCG_NotOverridable))
 	FPVFoliageParams Foliage;
 
 	UPROPERTY()
