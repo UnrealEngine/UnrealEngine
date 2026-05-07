@@ -491,6 +491,8 @@ public:
 
 	int32 GetPipelineStage() const { return PipelineStage; }
 
+	int32 GetTotalPipelineStage() const;
+
 	/**
 	 * Returns the effective Head Skeletal Mesh used for visualization.
 	 * If a VisualizationObject if set then this will be that object if its a Skel Mesh, but

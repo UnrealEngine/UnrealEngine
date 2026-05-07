@@ -1030,6 +1030,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleSourceDataChanged(UFootageCapture
 					if (UMetaHumanPerformanceMovieSceneMediaSection* PerformanceMediaSection = Cast<UMetaHumanPerformanceMovieSceneMediaSection>(MediaSection))
 					{
 						PerformanceMediaSection->PerformanceShot = Performance;
+						PerformanceMediaSection->bIsDepthTrack = true;
 					}
 				}
 			}

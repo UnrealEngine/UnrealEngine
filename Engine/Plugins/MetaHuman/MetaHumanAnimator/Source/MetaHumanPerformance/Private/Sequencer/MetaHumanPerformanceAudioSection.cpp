@@ -37,6 +37,11 @@ int32 FMetaHumanPerformanceAudioSection::OnPaintSection(FSequencerSectionPainter
 		LayerId = MetaHumanSectionPainterHelper::PaintExcludedFrames(InPainter, LayerId, ISequencer.Get(), Section);
 
 		LayerId = MetaHumanPerformanceSectionPainterHelper::PaintAnimationResults(InPainter, LayerId, ISequencer.Get(), Section, Performance, true);
+
+		if (Performance->IsProcessing() && Performance->InputType == EDataInputType::Audio)
+		{
+			LayerId = MetaHumanPerformanceSectionPainterHelper::PaintCurrentProcessingStage(InPainter, LayerId, ISequencer.Get(), Section, Performance);
+		}
 	}
 
 	return LayerId;

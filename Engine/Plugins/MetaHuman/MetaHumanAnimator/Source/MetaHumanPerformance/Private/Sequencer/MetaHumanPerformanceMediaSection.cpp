@@ -6,6 +6,7 @@
 #include "MetaHumanPerformance.h"
 #include "SequencerSectionPainter.h"
 #include "Styling/AppStyle.h"
+#include "Fonts/FontMeasure.h"
 
 
 FMetaHumanPerformanceMediaSection::FMetaHumanPerformanceMediaSection(UMovieSceneMediaSection& InSection, TSharedPtr<class FTrackEditorThumbnailPool> InThumbnailPool, TSharedPtr<class ISequencer> InSequencer)
@@ -35,6 +36,11 @@ int32 FMetaHumanPerformanceMediaSection::OnPaintSection(FSequencerSectionPainter
 		if (const UMetaHumanPerformance* Performance = MHSection->PerformanceShot)
 		{
 			LayerId = MetaHumanPerformanceSectionPainterHelper::PaintAnimationResults(InPainter, LayerId, Sequencer.Get(), Section, Performance, false);
+
+			if (Performance->IsProcessing() && Performance->InputType != EDataInputType::Audio && !MHSection->bIsDepthTrack)
+			{
+				LayerId = MetaHumanPerformanceSectionPainterHelper::PaintCurrentProcessingStage(InPainter, LayerId, Sequencer.Get(), Section, Performance);
+			}
 		}	
 	}
 
@@ -153,6 +159,60 @@ int32 PaintAnimationResults(FSequencerSectionPainter& InPainter, int32 InLayerId
 	}
 
 	return LayerId;
+}
+
+int32 PaintCurrentProcessingStage(FSequencerSectionPainter& InPainter, int32 InLayerId, const ISequencer* InSequencer, const UMovieSceneSection* InSection, const UMetaHumanPerformance* InPerformance)
+{
+	int32 LayerId = InLayerId + 100; // Ensuring it is always on top
+
+	int32 PipelineStage = InPerformance->GetPipelineStage() + 1;
+	int32 TotalPipelineStage = InPerformance->GetTotalPipelineStage();
+
+	const FString CustomText = FString::Printf(TEXT("Processing (%d of %d)"), PipelineStage, TotalPipelineStage);
+
+	// Most of the code is taken from how MediaFramework draws text on the Media Track (FMediaThumbnailSection::DrawMediaInfo)
+	const FSlateFontInfo FontInfo = FAppStyle::GetFontStyle("SmallFont");
+	const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	const FVector2f TextSize = FontMeasure->Measure(CustomText, FontInfo);
+	FVector2D TextOffset(EForceInit::ForceInitToZero);
+	FMargin ContentPadding = FMargin(8.0f, 15.0f);
+
+	const float AvailableSectionHeight = InPainter.SectionGeometry.Size.Y - 9.0f;
+	float FontHeight = FontInfo.Size + 4.f;
+
+	constexpr float TextYOffsetFromTop = 13.0f;
+
+	const FVector2f SectionSize = InPainter.SectionGeometry.GetLocalSize();
+
+	FVector2D TopLeft = InPainter.SectionGeometry.AbsoluteToLocal(InPainter.SectionClippingRect.GetTopLeft());
+	TextOffset.X = SectionSize.X - TextSize.X - ContentPadding.Right;
+	TextOffset.Y += TextYOffsetFromTop;
+
+	FColor TextColor(220, 220, 220);
+	TextColor.A = static_cast<uint8>(InPainter.GhostAlpha * 255);
+
+	FSlateDrawElement::MakeText(
+		InPainter.DrawElements,
+		LayerId,
+		InPainter.SectionGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(TextOffset + FVector2D(1.f, 1.f))),
+		CustomText,
+		FontInfo,
+		ESlateDrawEffect::None,
+		FLinearColor(0, 0, 0, .5f * InPainter.GhostAlpha)
+	);
+
+	FSlateDrawElement::MakeText(
+		InPainter.DrawElements,
+		LayerId,
+		InPainter.SectionGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(TextOffset)),
+		CustomText,
+		FontInfo,
+		ESlateDrawEffect::None,
+		TextColor
+	);
+
+	// Returning next layer for the next user
+	return InLayerId + 1;
 }
 
 }

@@ -20,4 +20,7 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<class UMetaHumanPerformance> PerformanceShot;
+
+	UPROPERTY()
+	bool bIsDepthTrack = false;
 };
