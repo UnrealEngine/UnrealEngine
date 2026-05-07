@@ -40,6 +40,7 @@ public:
 		, _MeterBackgroundColor(FLinearColor::Gray)
 		, _MeterValueColor(FLinearColor::Green)
 		, _MeterPeakColor(FLinearColor::Blue)
+		, _MeterClippingColor(FLinearColor::Transparent)
 		, _MeterScaleColor(FLinearColor::White)
 		, _MeterScaleLabelColor(FLinearColor::Gray)
 		, _Style(&FAudioMeterWidgetStyle::GetDefault())
