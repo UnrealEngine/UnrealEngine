@@ -10,7 +10,9 @@ using System.Threading.Tasks;
 using Jupiter.Common;
 using Jupiter.DataStore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using SharpYaml.Tokens;
 using StackExchange.Redis;
 
 namespace Jupiter.Implementation;
@@ -20,15 +22,17 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 	private readonly FilesystemDataStoreTableLog _filesystemTableLog;
 	private readonly IOptionsMonitor<DataStoreSettings> _settings;
 	private readonly IConnectionMultiplexer _redisConnection;
+	private readonly ILogger<RedisDataStoreTableLog> _logger;
 	private readonly ICloudEventPublisher _cloudEventPublisher;
 	private readonly ICloudEventSource _cloudEventSource;
 	private DataStoreSegmentId? _currentSegmentId;
-	public RedisDataStoreTableLog(IServiceProvider provider, IOptionsMonitor<DataStoreSettings> settings, IConnectionMultiplexer redisConnection, ICloudEventPublisher cloudEventPublisher, ICloudEventSource cloudEventSource, KeyspaceId keyspaceId, TableType type, string prefix)
+	public RedisDataStoreTableLog(IServiceProvider provider, IOptionsMonitor<DataStoreSettings> settings, IConnectionMultiplexer redisConnection, ILogger<RedisDataStoreTableLog> logger, ICloudEventPublisher cloudEventPublisher, ICloudEventSource cloudEventSource, KeyspaceId keyspaceId, TableType type, string prefix)
 	{
 		_filesystemTableLog = ActivatorUtilities.CreateInstance<FilesystemDataStoreTableLog>(provider, keyspaceId, type, prefix);
 
 		_settings = settings;
 		_redisConnection = redisConnection;
+		_logger = logger;
 		_cloudEventPublisher = cloudEventPublisher;
 		_cloudEventSource = cloudEventSource;
 		Keyspace = keyspaceId;
@@ -146,6 +150,7 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 				// we wait a while to make sure any write that needed to happen has happened
 				await Task.Delay(TimeSpan.FromMilliseconds(100));
 
+				_logger.LogInformation("Moving Segment {SegmentId} from Redis to Object Store for Keyspace {Type} {Keyspace} {Prefix}", oldSegmentId, Type, Keyspace, Prefix);
 				DirectoryInfo baseDirectory = _filesystemTableLog.GetStateDirectory();
 				using FilesystemTableWriter tempTableLog = new FilesystemTableWriter(baseDirectory, oldSegmentId);
 
@@ -167,6 +172,8 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 				}
 
 				tempTableLog.Flush();
+
+				await _filesystemTableLog.UploadLogSegmentAsync(oldSegmentId, cancellationToken: CancellationToken.None);
 
 				// we have finished processing this segment so we can delete it
 				await db.KeyDeleteAsync(BuildRedisKeyForSegment(Keyspace, Type, Prefix, oldSegmentId));

@@ -188,7 +188,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 
 	public async Task FlushAsync()
 	{
-		FileInfo oldLogFilePath = GetFilePath(SegmentId);
+		DataStoreSegmentId oldSegment = SegmentId;
 
 		try
 		{
@@ -206,12 +206,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 			_rwLock.ExitWriteLock();
 		}
 
-		oldLogFilePath.Refresh();
-		if (oldLogFilePath.Exists && oldLogFilePath.Length != 0)
-		{
-			// upload to object store for backup
-			await _objectStore.PutFileAsync(_keyspaceId, oldLogFilePath, _remotePathBase + oldLogFilePath.Name, CancellationToken.None);
-		}
+		await UploadLogSegmentAsync(oldSegment, CancellationToken.None);
 	}
 
 	public async Task DownloadLogSegmentAsync(DataStoreSegmentId segmentId, CancellationToken cancellationToken)
@@ -228,6 +223,25 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		if (!await _objectStore.GetFileAsync(_keyspaceId, _remotePathBase + s, fi, cancellationToken))
 		{
 			throw new Exception($"Failed to download missing remote file {fi.Name}");
+		}
+	}
+
+	public async Task UploadLogSegmentAsync(DataStoreSegmentId segmentId, CancellationToken cancellationToken)
+	{
+		string s = segmentId.ToString() + ".bulk";
+
+		DirectoryInfo stateDirectory = GetStateDirectory();
+		if (!stateDirectory.Exists)
+		{
+			Directory.CreateDirectory(stateDirectory.FullName);
+		}
+
+		FileInfo fi = new FileInfo(Path.Combine(stateDirectory.FullName, s));
+
+		if (fi.Exists && fi.Length != 0)
+		{
+			// upload to object store for backup
+			await _objectStore.PutFileAsync(_keyspaceId, fi, _remotePathBase + fi.Name, CancellationToken.None);
 		}
 	}
 

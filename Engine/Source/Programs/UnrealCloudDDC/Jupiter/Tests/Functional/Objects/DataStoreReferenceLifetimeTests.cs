@@ -17,10 +17,12 @@ using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Serilog;
 using Serilog.Core;
+using StackExchange.Redis;
 
 namespace Jupiter.FunctionalTests.References
 {
@@ -62,6 +64,12 @@ namespace Jupiter.FunctionalTests.References
 				using HttpClient httpClient = server.CreateClient();
 
 				await SubmitReferencesAsync(httpClient, key, ObjectContents);
+
+				IConnectionMultiplexer? redisConnection = host.Services.GetService<IConnectionMultiplexer>();
+				Assert.IsNotNull(redisConnection);
+
+				// drop all data in the redis db
+				await redisConnection.GetServers().First().FlushDatabaseAsync();
 			}
 
 			// start a new server, the old is expected to have flushed all state so just verify the same keys can be found
