@@ -910,30 +910,33 @@ void FCurveEditor::ZoomToFitInternal(EAxisList::Type Axes, const TMap<FCurveMode
 void FCurveEditor::TranslateSelectedKeys(double SecondsToAdd)
 {
 	using namespace UE::CurveEditor;
-	if (Selection.Count() > 0)
+
+	const TMap<FCurveModelID, FKeyHandleSet> CurvesToKeys = ResolveSelectedOrRelativeKeys(*this);
+	if (CurvesToKeys.IsEmpty())
 	{
-		const TMap<FCurveModelID, FKeyHandleSet>& CurvesToKeys = Selection.GetAll();
-		const FScopedCurveChange CurveChange(FCurvesSnapshotBuilder(SharedThis(this), CurvesToKeys, ECurveChangeFlags::MoveKeys));
-		for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : CurvesToKeys)
+		return;
+	}
+
+	const FScopedCurveChange CurveChange(FCurvesSnapshotBuilder(SharedThis(this), CurvesToKeys, ECurveChangeFlags::MoveKeys));
+	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : CurvesToKeys)
+	{
+		if (FCurveModel* Curve = FindCurve(Pair.Key))
 		{
-			if (FCurveModel* Curve = FindCurve(Pair.Key))
+			int32 NumKeys = Pair.Value.Num();
+
+			if (NumKeys > 0)
 			{
-				int32 NumKeys = Pair.Value.Num();
+				TArrayView<const FKeyHandle> KeyHandles = Pair.Value.AsArray();
+				TArray<FKeyPosition> KeyPositions;
+				KeyPositions.SetNum(KeyHandles.Num());
 
-				if (NumKeys > 0)
+				Curve->GetKeyPositions(KeyHandles, KeyPositions);
+
+				for (int KeyIndex = 0; KeyIndex < KeyPositions.Num(); ++KeyIndex)
 				{
-					TArrayView<const FKeyHandle> KeyHandles = Pair.Value.AsArray();
-					TArray<FKeyPosition> KeyPositions;
-					KeyPositions.SetNum(KeyHandles.Num());
-
-					Curve->GetKeyPositions(KeyHandles, KeyPositions);
-
-					for (int KeyIndex = 0; KeyIndex < KeyPositions.Num(); ++KeyIndex)
-					{
-						KeyPositions[KeyIndex].InputValue += SecondsToAdd;
-					}
-					Curve->SetKeyPositions(KeyHandles, KeyPositions);
+					KeyPositions[KeyIndex].InputValue += SecondsToAdd;
 				}
+				Curve->SetKeyPositions(KeyHandles, KeyPositions);
 			}
 		}
 	}

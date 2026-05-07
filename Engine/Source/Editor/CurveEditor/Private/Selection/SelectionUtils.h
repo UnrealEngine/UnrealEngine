@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Containers/ContainersFwd.h"
+#include "Containers/Map.h"
+#include "CurveEditorSelection.h"
 #include "Templates/SharedPointerFwd.h"
 
 struct FCurveModelID;
@@ -20,4 +22,8 @@ ECleanseResult CleanseSelection(const TSharedRef<FCurveEditor>& InCurveEditor, F
 ECleanseResult CleanseSelection(const TSharedRef<FCurveEditor>& InCurveEditor, FCurveEditorSelection& InSelection,
 	TConstArrayView<FCurveModelID> InOnlyTheseCurves
 	);
+
+/** Returns the explicit key selection, or keys after the current scrub time if nothing is selected. */
+TMap<FCurveModelID, FKeyHandleSet> ResolveSelectedOrRelativeKeys(const FCurveEditor& InCurveEditor);
+
 }
