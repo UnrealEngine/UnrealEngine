@@ -312,9 +312,8 @@ TArray<FPCGPinProperties> UPVGrowerSettings::InputPinProperties() const
 	AgeSenescencePin.bAllowMultipleData = false;
 
 	FPCGPinProperties& BifurcationPin = Properties.Emplace_GetRef(PV::Pins::GrowerBifurcationInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerBifurcation::AsId()});
-    BifurcationPin.SetAllowMultipleConnections(false);
+    BifurcationPin.SetAllowMultipleConnections(true);
     BifurcationPin.SetAdvancedPin();
-    BifurcationPin.bAllowMultipleData = false;
 
 	FPCGPinProperties& DirectionalPin = Properties.Emplace_GetRef(PV::Pins::GrowerDirectionalInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerDirectional::AsId()});
 	DirectionalPin.SetAllowMultipleConnections(true);
