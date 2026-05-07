@@ -57,7 +57,7 @@ struct FApertureSamplerConfig
 	//
 
 	/** Number of aperture samples requested. Actual count may differ for Ring pattern. */
-	int32 NumSamples = 512;
+	int32 NumSamples = 256;
 
 	/** Sampling pattern (Halton, Hexaweb, Vogel). */
 	EApertureSamplingPattern SamplingPattern = EApertureSamplingPattern::Hexaweb;
