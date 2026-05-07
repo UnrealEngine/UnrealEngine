@@ -2,7 +2,6 @@
 
 using System.Data;
 using System.Data.Common;
-using System.Data.Odbc;
 using Dapper;
 using EpicGames.Analytics;
 using EpicGames.Analytics.Generated;
@@ -28,9 +27,7 @@ namespace HordeServer.PerformanceTrends
 		/// <summary>
 		/// Constructor.
 		/// </summary>
-		/// <param name="tableNameFormatter">The table formatter to use.</param>
-		public KeyStatsPerformanceSummaryHandler(ITableNameFormatter tableNameFormatter)
-			: base(tableNameFormatter)
+		public KeyStatsPerformanceSummaryHandler()
 		{
 		}
 
@@ -46,18 +43,18 @@ namespace HordeServer.PerformanceTrends
 		protected override string TableName => EpicGames_Analytics_KeyStatTelemetryRecordGen.TableName;
 
 		/// <inheritdoc/>
-		public override async Task<IEnumerable<PerformanceTrendTelemetry>> ProcessGeneralMetricRequest(OdbcConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken)
+		public override async Task<IEnumerable<PerformanceTrendTelemetry>> ProcessGeneralMetricRequest(DbConnection dbConnection, PerformanceTrendFilter filter, ILogger logger, CancellationToken cancellationToken)
 		{
 			List<KeyStatTelemetryRecord> results = [];
 
-			using (OdbcCommand cmd = dbConnection.CreateCommand())
+			using (DbCommand cmd = dbConnection.CreateCommand())
 			{
 				WhereClauseResult whereClauseResult = filter.BuildWhereClause();
 				string whereSql = whereClauseResult.Clause;
 				whereClauseResult.ApplyTo(cmd);
 
 				string sql = $@"
-								SELECT 
+								SELECT
 									{EpicGames_Analytics_KeyStatTelemetryRecordGen.EventName},
 									{EpicGames_Analytics_KeyStatTelemetryRecordGen.StreamId},
 									{EpicGames_Analytics_KeyStatTelemetryRecordGen.JobId},
@@ -95,13 +92,13 @@ namespace HordeServer.PerformanceTrends
 									{EpicGames_Analytics_KeyStatTelemetryRecordGen.SchemaVersion},
 									COALESCE({EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.StreamId}, {EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.Branch}) AS {EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.ComputedStream},
 									{EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.Branch}
-								FROM {GetTableName()}
+								FROM {GetTableName(filter)}
 								{whereSql}
 								LIMIT {filter.RecordCount}";
 
 				// We can suppress these as the issue here is:
 				// - recordCount - whilst it is user provided, it's bound by hard limits.
-				// - whereSql - which is not user provided, and represents compliant OdbcParameters.
+				// - whereSql - which is not user provided, and represents compliant parameter bindings.
 #pragma warning disable CA2100 // Review SQL queries for security vulnerabilities
 				cmd.CommandText = sql;
 #pragma warning restore CA2100 // Review SQL queries for security vulnerabilities

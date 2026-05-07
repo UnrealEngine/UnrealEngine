@@ -3,6 +3,7 @@
 using HordeServer.Analytics;
 using HordeServer.Analytics.Schemas;
 using HordeServer.ClickHouseTelemetry;
+using HordeServer.DataSources;
 using HordeServer.Plugins;
 using HordeServer.Telemetry;
 using Microsoft.AspNetCore.Builder;
@@ -32,15 +33,6 @@ namespace HordeServer
 		/// <inheritdoc/>
 		public void ConfigureServices(IServiceCollection serviceCollection)
 		{
-			// Register ClickHouse-specific table name formatter (override any existing registration)
-			ServiceDescriptor? existingFormatter = serviceCollection.FirstOrDefault(d => d.ServiceType == typeof(ITableNameFormatter));
-			if (existingFormatter != null)
-			{
-				serviceCollection.Remove(existingFormatter);
-			}
-
-			serviceCollection.AddSingleton<ITableNameFormatter, ClickHouseTableNameFormatter>();
-
 			// Sink depends on registry for schema lookup
 			serviceCollection.AddSingleton<ClickHouseTelemetrySink>();
 			serviceCollection.AddSingleton<ITelemetrySink>(sp => sp.GetRequiredService<ClickHouseTelemetrySink>());
@@ -50,7 +42,16 @@ namespace HordeServer
 
 			serviceCollection.AddHttpClient();
 			serviceCollection.AddSingleton<IAuthenticationProvider<ClickHouseTelemetryConfig>, OAuthClientCredentialsTokenProvider<ClickHouseTelemetryConfig>>();
+
+			// Query-side data source: enables StructuredAnalytics/PerformanceTrends to run reads against ClickHouse natively (no ODBC).
+			// Registered under the keyed-services key "ClickHouse" so consumers can opt in via BackendName in their config.
+			serviceCollection.AddKeyedSingleton<IAnalyticsDataSource, ClickHouseAnalyticsDataSource>(BackendKey);
 		}
+
+		/// <summary>
+		/// Key under which this plugin's <see cref="IAnalyticsDataSource"/> is registered. Consumer plugins reference this in their <c>BackendName</c> config field.
+		/// </summary>
+		public const string BackendKey = "ClickHouse";
 	}
 
 	/// <summary>

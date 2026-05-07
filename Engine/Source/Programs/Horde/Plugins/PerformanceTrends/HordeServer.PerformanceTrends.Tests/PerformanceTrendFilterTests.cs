@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Data.Odbc;
+using System.Data;
 using EpicGames.Analytics.Generated;
 using HordeServer.Analytics;
 using HordeServer.PerformanceTrends;
@@ -107,7 +107,7 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 			Assert.IsTrue(result.Clause.Contains(EpicGames_Analytics_PerformanceTrends_PerformanceTrendTelemetryGen.TestName, StringComparison.Ordinal));
 			Assert.AreEqual(1, result.Parameters.Count);
 			Assert.AreEqual("TestProject1", result.Parameters[0].Value);
-			Assert.AreEqual(OdbcType.VarChar, result.Parameters[0].OdbcType);
+			Assert.AreEqual(DbType.AnsiString, result.Parameters[0].DbType);
 		}
 
 		[TestMethod]
@@ -204,7 +204,7 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 			Assert.IsTrue(result.Clause.Contains(">=", StringComparison.Ordinal));
 			Assert.AreEqual(1, result.Parameters.Count);
 			Assert.AreEqual(12345, result.Parameters[0].Value);
-			Assert.AreEqual(OdbcType.Int, result.Parameters[0].OdbcType);
+			Assert.AreEqual(DbType.Int32, result.Parameters[0].DbType);
 		}
 
 		[TestMethod]
@@ -246,7 +246,7 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 			Assert.IsTrue(result.Clause.Contains(">=", StringComparison.Ordinal));
 			Assert.AreEqual(1, result.Parameters.Count);
 			Assert.AreEqual(minDate, result.Parameters[0].Value);
-			Assert.AreEqual(OdbcType.DateTime, result.Parameters[0].OdbcType);
+			Assert.AreEqual(DbType.DateTime, result.Parameters[0].DbType);
 		}
 
 		[TestMethod]

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Data;
 using System.Data.Odbc;
 using HordeServer.Analytics;
 using HordeServer.PerformanceTrends;
@@ -16,7 +17,7 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 		{
 			// Arrange
 			string clause = "WHERE column = ?";
-			List<OdbcParameter> parameters = new List<OdbcParameter>();
+			List<ParameterEntry> parameters = new List<ParameterEntry>();
 
 			// Act
 			WhereClauseResult result = new WhereClauseResult(clause, parameters);
@@ -30,9 +31,9 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 		{
 			// Arrange
 			string clause = "WHERE column = ?";
-			List<OdbcParameter> parameters = new List<OdbcParameter>
+			List<ParameterEntry> parameters = new List<ParameterEntry>
 			{
-				new OdbcParameter { OdbcType = OdbcType.VarChar, Value = "test" }
+				new ParameterEntry("p0", "test", DbType.AnsiString)
 			};
 
 			// Act
@@ -48,7 +49,7 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 		{
 			// Arrange
 			string clause = String.Empty;
-			List<OdbcParameter> parameters = new List<OdbcParameter>();
+			List<ParameterEntry> parameters = new List<ParameterEntry>();
 
 			// Act
 			WhereClauseResult result = new WhereClauseResult(clause, parameters);
@@ -63,11 +64,11 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 		{
 			// Arrange
 			string clause = "WHERE col1 = ? AND col2 = ? AND col3 >= ?";
-			List<OdbcParameter> parameters = new List<OdbcParameter>
+			List<ParameterEntry> parameters = new List<ParameterEntry>
 			{
-				new OdbcParameter { OdbcType = OdbcType.VarChar, Value = "value1" },
-				new OdbcParameter { OdbcType = OdbcType.VarChar, Value = "value2" },
-				new OdbcParameter { OdbcType = OdbcType.Int, Value = 100 }
+				new ParameterEntry("p0", "value1", DbType.AnsiString),
+				new ParameterEntry("p1", "value2", DbType.AnsiString),
+				new ParameterEntry("p2", 100, DbType.Int32)
 			};
 
 			// Act
@@ -89,9 +90,9 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 		{
 			// Arrange
 			string clause = "WHERE column = ?";
-			List<OdbcParameter> parameters = new List<OdbcParameter>
+			List<ParameterEntry> parameters = new List<ParameterEntry>
 			{
-				new OdbcParameter { OdbcType = OdbcType.VarChar, Value = "test" }
+				new ParameterEntry("p0", "test", DbType.AnsiString)
 			};
 			WhereClauseResult result = new WhereClauseResult(clause, parameters);
 
@@ -109,10 +110,10 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 		{
 			// Arrange
 			string clause = "WHERE col1 = ? AND col2 = ?";
-			List<OdbcParameter> parameters = new List<OdbcParameter>
+			List<ParameterEntry> parameters = new List<ParameterEntry>
 			{
-				new OdbcParameter { OdbcType = OdbcType.VarChar, Value = "value1" },
-				new OdbcParameter { OdbcType = OdbcType.Int, Value = 42 }
+				new ParameterEntry("p0", "value1", DbType.AnsiString),
+				new ParameterEntry("p1", 42, DbType.Int32)
 			};
 			WhereClauseResult result = new WhereClauseResult(clause, parameters);
 
@@ -130,7 +131,7 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 		{
 			// Arrange
 			string clause = String.Empty;
-			List<OdbcParameter> parameters = new List<OdbcParameter>();
+			List<ParameterEntry> parameters = new List<ParameterEntry>();
 			WhereClauseResult result = new WhereClauseResult(clause, parameters);
 
 			using OdbcCommand cmd = new OdbcCommand();
@@ -147,11 +148,11 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 		{
 			// Arrange
 			string clause = "WHERE col1 = ? AND col2 = ? AND col3 = ?";
-			List<OdbcParameter> parameters = new List<OdbcParameter>
+			List<ParameterEntry> parameters = new List<ParameterEntry>
 			{
-				new OdbcParameter { OdbcType = OdbcType.VarChar, Value = "first" },
-				new OdbcParameter { OdbcType = OdbcType.VarChar, Value = "second" },
-				new OdbcParameter { OdbcType = OdbcType.VarChar, Value = "third" }
+				new ParameterEntry("p0", "first", DbType.AnsiString),
+				new ParameterEntry("p1", "second", DbType.AnsiString),
+				new ParameterEntry("p2", "third", DbType.AnsiString)
 			};
 			WhereClauseResult result = new WhereClauseResult(clause, parameters);
 
@@ -171,10 +172,10 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 		{
 			// Arrange
 			string clause = "WHERE col1 = ? AND col2 >= ?";
-			List<OdbcParameter> parameters = new List<OdbcParameter>
+			List<ParameterEntry> parameters = new List<ParameterEntry>
 			{
-				new OdbcParameter { OdbcType = OdbcType.VarChar, Value = "string" },
-				new OdbcParameter { OdbcType = OdbcType.Int, Value = 100 }
+				new ParameterEntry("p0", "string", DbType.AnsiString),
+				new ParameterEntry("p1", 100, DbType.Int32)
 			};
 			WhereClauseResult result = new WhereClauseResult(clause, parameters);
 
@@ -184,8 +185,8 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 			result.ApplyTo(cmd);
 
 			// Assert
-			Assert.AreEqual(OdbcType.VarChar, cmd.Parameters[0].OdbcType);
-			Assert.AreEqual(OdbcType.Int, cmd.Parameters[1].OdbcType);
+			Assert.AreEqual(DbType.AnsiString, cmd.Parameters[0].DbType);
+			Assert.AreEqual(DbType.Int32, cmd.Parameters[1].DbType);
 		}
 
 		[TestMethod]
@@ -193,9 +194,9 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 		{
 			// Arrange
 			string clause = "WHERE col1 = ?";
-			List<OdbcParameter> parameters = new List<OdbcParameter>
+			List<ParameterEntry> parameters = new List<ParameterEntry>
 			{
-				new OdbcParameter { OdbcType = OdbcType.VarChar, Value = "new" }
+				new ParameterEntry("p0", "new", DbType.AnsiString)
 			};
 			WhereClauseResult result = new WhereClauseResult(clause, parameters);
 
@@ -211,6 +212,26 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 			Assert.AreEqual("new", cmd.Parameters[1].Value);
 		}
 
+		[TestMethod]
+		public void ApplyTo_NullValueBecomesDBNull()
+		{
+			// Arrange
+			string clause = "WHERE col1 = ?";
+			List<ParameterEntry> parameters = new List<ParameterEntry>
+			{
+				new ParameterEntry("p0", null, DbType.AnsiString)
+			};
+			WhereClauseResult result = new WhereClauseResult(clause, parameters);
+
+			using OdbcCommand cmd = new OdbcCommand();
+
+			// Act
+			result.ApplyTo(cmd);
+
+			// Assert
+			Assert.AreEqual(DBNull.Value, cmd.Parameters[0].Value);
+		}
+
 		#endregion -- ApplyTo Tests --
 
 		#region -- Readonly Struct Tests --
@@ -220,11 +241,10 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 		{
 			// Arrange
 			string clause = "WHERE column = ?";
-			List<OdbcParameter> parameters = new List<OdbcParameter>();
+			List<ParameterEntry> parameters = new List<ParameterEntry>();
 			WhereClauseResult result = new WhereClauseResult(clause, parameters);
 
-			// Assert - Clause property has no setter (init only), this is a compile-time check
-			// The test verifies the struct behaves as expected
+			// Assert - Clause property has no setter, this is a compile-time check
 			Assert.AreEqual(clause, result.Clause);
 		}
 
@@ -233,14 +253,14 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 		{
 			// Arrange
 			string clause = "WHERE column = ?";
-			List<OdbcParameter> parameters = new List<OdbcParameter>
+			List<ParameterEntry> parameters = new List<ParameterEntry>
 			{
-				new OdbcParameter { OdbcType = OdbcType.VarChar, Value = "test" }
+				new ParameterEntry("p0", "test", DbType.AnsiString)
 			};
 			WhereClauseResult result = new WhereClauseResult(clause, parameters);
 
 			// Assert
-			Assert.IsInstanceOfType(result.Parameters, typeof(IReadOnlyList<OdbcParameter>));
+			Assert.IsInstanceOfType(result.Parameters, typeof(IReadOnlyList<ParameterEntry>));
 		}
 
 		#endregion -- Readonly Struct Tests --

@@ -3,6 +3,7 @@
 using ClickHouse.Client.ADO;
 using HordeServer.Analytics;
 using HordeServer.Analytics.Schemas;
+using HordeServer.Dialects;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -29,23 +30,17 @@ namespace HordeServer.ClickHouseTelemetry
 		readonly IOptionsMonitor<ClickHouseTelemetryConfig> _globalConfig;
 		readonly ITelemetrySchemaCollection _schemaCollection;
 		readonly IAuthenticationProvider<ClickHouseTelemetryConfig> _authProvider;
-		readonly ITableNameFormatter _tableNameFormatter;
+		readonly ISqlDialect _dialect = new ClickHouseSqlDialect();
 		readonly ILogger<ClickHouseSchemaMigrator> _logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public ClickHouseSchemaMigrator(
-			IOptionsMonitor<ClickHouseTelemetryConfig> globalConfig,
-			ITelemetrySchemaCollection schemaCollection,
-			IAuthenticationProvider<ClickHouseTelemetryConfig> authProvider,
-			ITableNameFormatter tableNameFormatter,
-			ILogger<ClickHouseSchemaMigrator> logger)
+		public ClickHouseSchemaMigrator(IOptionsMonitor<ClickHouseTelemetryConfig> globalConfig, ITelemetrySchemaCollection schemaCollection, IAuthenticationProvider<ClickHouseTelemetryConfig> authProvider, ILogger<ClickHouseSchemaMigrator> logger)
 		{
 			_globalConfig = globalConfig;
 			_schemaCollection = schemaCollection;
 			_authProvider = authProvider;
-			_tableNameFormatter = tableNameFormatter;
 			_logger = logger;
 		}
 
@@ -188,7 +183,7 @@ namespace HordeServer.ClickHouseTelemetry
 			}
 
 			string effectiveSchemaName = plan.SchemaName ?? _globalConfig.CurrentValue.DefaultDatabaseName;
-			string quotedTableName = _tableNameFormatter.FormatTableName(effectiveSchemaName, plan.TableName);
+			string quotedTableName = _dialect.FormatTableName(effectiveSchemaName, plan.TableName);
 
 			// We can disable both for the following reasons:
 			// - The dispose is handled via the HttpClient when provided a nested handler: https://source.dot.net/#System.Net.Http/System/Net/Http/HttpClient.cs,146

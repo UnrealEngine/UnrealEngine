@@ -5,7 +5,6 @@ using HordeServer.Analytics.Schemas;
 using HordeServer.Plugins;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 
 namespace HordeServer
@@ -33,11 +32,7 @@ namespace HordeServer
 		{
 			serviceCollection.AddSingleton<AnalyticsService>();
 
-			serviceCollection.TryAddSingleton<ITableNameFormatter, StandardTableNameFormatter>();
-
 			serviceCollection.AddHttpClient();
-
-			serviceCollection.AddSingleton<IAuthenticationProvider<StructuredAnalyticsConfig>, OAuthClientCredentialsTokenProvider<StructuredAnalyticsConfig>>();
 
 			// Schema management services
 			serviceCollection.AddSingleton<ITelemetrySchemaCollection, TelemetrySchemaCollection>();

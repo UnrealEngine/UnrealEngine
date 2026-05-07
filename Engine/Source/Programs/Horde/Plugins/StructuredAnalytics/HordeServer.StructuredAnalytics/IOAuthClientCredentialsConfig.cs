@@ -3,10 +3,9 @@
 namespace HordeServer.Analytics
 {
 	/// <summary>
-	/// Subset of analytics config that drives the generic OAuth2 client-credentials token exchange. 
-	/// Split out from <see cref="IAnalyticsConnectionConfig"/> so configs that don't need ODBC (e.g. write-side sinks like ClickHouseTelemetry using the native HTTP protocol) can participate in OAuth token retrieval without dragging in <c>ODBCConnectionString</c> fields they'd never populate.
+	/// Common shape for any analytics-backend config that drives the generic OAuth2 client-credentials token exchange.
 	///
-	/// Any class implementing this can be the <c>TConfig</c> of <see cref="OAuthClientCredentialsTokenProvider{TConfig}"/>. ODBC consumers continue to satisfy this via <see cref="IAnalyticsConnectionConfig"/> which inherits from here.
+	/// Each backend plugin's config (e.g. <c>OdbcTelemetryConfig</c>, <c>ClickHouseTelemetryConfig</c>, <c>DatabricksTelemetryConfig</c>) implements this directly — or via a stricter interface that adds backend-specific fields — so it can be the <c>TConfig</c> of <see cref="OAuthClientCredentialsTokenProvider{TConfig}"/>.
 	/// </summary>
 	public interface IOAuthClientCredentialsConfig
 	{

@@ -10,6 +10,7 @@ using EpicGames.Core;
 using EpicGames.Horde.Telemetry;
 using HordeServer.Analytics;
 using HordeServer.Analytics.Schemas;
+using HordeServer.Dialects;
 using HordeServer.Telemetry;
 using HordeServer.Utilities;
 using Microsoft.Extensions.Hosting;
@@ -32,7 +33,7 @@ namespace HordeServer.ClickHouseTelemetry
 		readonly IOptionsMonitor<ClickHouseTelemetryServerConfig> _serverConfig;
 		readonly ITelemetrySchemaCache _schemaCache;
 		readonly IAuthenticationProvider<ClickHouseTelemetryConfig> _authProvider;
-		readonly ITableNameFormatter _tableNameFormatter;
+		readonly ISqlDialect _dialect = new ClickHouseSqlDialect();
 		readonly ITicker _flushTicker;
 		readonly ILogger _logger;
 		readonly JsonSerializerOptions _jsonOptions;
@@ -58,16 +59,14 @@ namespace HordeServer.ClickHouseTelemetry
 		/// <param name="serverConfig">The server config to use throughout.</param>
 		/// <param name="schemaCache">The schema cache.</param>
 		/// <param name="authProvider">The auth provider to use for for connections.</param>
-		/// <param name="tableNameFormatter">The table formatter to use for insertions.</param>
 		/// <param name="clock">The clock for timed events.</param>
 		/// <param name="logger">The logger to use throughout.</param>
-		public ClickHouseTelemetrySink(IOptionsMonitor<ClickHouseTelemetryConfig> config, IOptionsMonitor<ClickHouseTelemetryServerConfig> serverConfig, ITelemetrySchemaCache schemaCache, IAuthenticationProvider<ClickHouseTelemetryConfig> authProvider, ITableNameFormatter tableNameFormatter, IClock clock, ILogger<ClickHouseTelemetrySink> logger)
+		public ClickHouseTelemetrySink(IOptionsMonitor<ClickHouseTelemetryConfig> config, IOptionsMonitor<ClickHouseTelemetryServerConfig> serverConfig, ITelemetrySchemaCache schemaCache, IAuthenticationProvider<ClickHouseTelemetryConfig> authProvider, IClock clock, ILogger<ClickHouseTelemetrySink> logger)
 		{
 			_globalConfig = config;
 			_serverConfig = serverConfig;
 			_schemaCache = schemaCache;
 			_authProvider = authProvider;
-			_tableNameFormatter = tableNameFormatter;
 			_logger = logger;
 
 			_eventAllowList = BuildAllowList(_globalConfig.CurrentValue.AllowList);
@@ -96,15 +95,7 @@ namespace HordeServer.ClickHouseTelemetry
 			{
 				string connectionString = _globalConfig.CurrentValue.ConnectionString;
 
-				// We can disable both for the following reasons:
-				// - The dispose is handled via the HttpClient when provided a nested handler: https://source.dot.net/#System.Net.Http/System/Net/Http/HttpClient.cs,146
-				// - The bearerTokenInjectingHandler sets CheckCertificateRevocationList
-
-#pragma warning disable CA2000 // Dispose objects before losing scope
-#pragma warning disable CA5399 // HttpClient is created without enabling CheckCertificateRevocationList
-				_connectionHttpClient = new HttpClient(new BearerTokenInjectingHandler(_authProvider));
-#pragma warning restore CA5399
-#pragma warning restore CA2000
+				_connectionHttpClient = ClickHouseHttpClientFactory.Create(_authProvider);
 				_connection = new ClickHouseConnection(connectionString, _connectionHttpClient);
 
 				await _connection.OpenAsync(cancellationToken);
@@ -592,7 +583,7 @@ namespace HordeServer.ClickHouseTelemetry
 			// in the authoring form). Fall back to the configured default database so those
 			// tables land somewhere sensible instead of being silently skipped.
 			string databaseName = schema.SchemaName ?? _globalConfig.CurrentValue.DefaultDatabaseName;
-			string quotedTableName = _tableNameFormatter.FormatTableName(databaseName, schema.TableName);
+			string quotedTableName = _dialect.FormatTableName(databaseName, schema.TableName);
 
 			await EnsureDatabaseExistsInternalAsync(databaseName, cancellationToken);
 
@@ -633,7 +624,7 @@ namespace HordeServer.ClickHouseTelemetry
 			List<string> columnList = allColumns.ToList();
 
 			string effectiveSchemaName = schemaName ?? _globalConfig.CurrentValue.DefaultDatabaseName;
-			string destinationTable = _tableNameFormatter.FormatTableName(effectiveSchemaName, tableName);
+			string destinationTable = _dialect.FormatTableName(effectiveSchemaName, tableName);
 
 			// Query the table to get actual column names
 			List<string> tableColumns = await GetTableColumnsAsync(destinationTable, cancellationToken);
