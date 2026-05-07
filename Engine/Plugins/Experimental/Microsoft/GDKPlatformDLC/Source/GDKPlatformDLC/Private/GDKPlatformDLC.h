@@ -7,6 +7,7 @@
 #if WITH_GRDK
 #include "GDKPlatformDLCModule.h"
 #include "GDKTaskQueueHelpers.h"
+#include "Async/Future.h"
 #include "Containers/Array.h"
 #include "Containers/Ticker.h"
 #include "Math/Color.h"
@@ -95,7 +96,7 @@ private:
 		FString                           MountPath;
 		FGDKPlatformDLC*                  Owner = nullptr;
 		bool                              bAllowPurchasePrompt = false;
-		bool                              bIsPurchased = false;
+		std::atomic<bool>                 bIsPurchased = false;
 		bool                              bIsAgeRestricted = false;
 		FName                             DLCName;
 		XPackageMountHandle               DLCHandle = nullptr;
@@ -121,6 +122,7 @@ private:
 	TMap<FName, FString>             DLCNameToStoreIdMap;
 	TMap<FName, FString>             DLCNameToPluginNameMap;
 	mutable FCriticalSection         PackageDataLock;
+	TFuture<void>                    InitFuture;
 	XTaskQueueRegistrationToken      PackageInstalledToken;
 
 	void AsyncInitDLC(const XPackageDetails& Details, bool bMount, bool bNotify);

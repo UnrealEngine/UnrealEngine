@@ -49,8 +49,13 @@ void FGDKPlatformDLC::BeginInitializeInternal()
 	check(ProcessingState == EProcessingState::Idle);
 	ProcessingState = EProcessingState::Initializing;
 
-	Async(EAsyncExecution::Thread, [this]()
+	InitFuture = Async(EAsyncExecution::Thread, [this]()
 	{
+		if (ProcessingState == EProcessingState::Destroying)
+		{
+			return;
+		}
+
 		// read configuration
 		GConfig->GetBool(ConfigSectionName, TEXT("AutoMountDLC"), bAutoMountDLC, GEngineIni);
 		GConfig->GetBool(ConfigSectionName, TEXT("AutoMountExistingDLC"), bAutoMountExistingDLC, GEngineIni);
@@ -150,20 +155,27 @@ void FGDKPlatformDLC::Shutdown()
 {
 	// try to stop any current processing tasks
 	ProcessingState = EProcessingState::Destroying;
+	if (InitFuture.IsValid())
+	{
+		InitFuture.Wait();
+	}
 	CurrentProcessingAsyncTask.TryCancel(true);
 	for (TSharedPtr<FPackageData>& Package : AllPackages)
 	{
 		Package->DownloadAsyncTask.TryCancel(true);
 	}
-	PendingPackages.Reset();
-	LostLicensePackages.Reset();
-	CurrentProcessingPackage.Reset();
+
+	XPackageUnregisterPackageInstalled(PackageInstalledToken, true);
+
+	{
+		FScopeLock Lock(&PackageDataLock);
+		PendingPackages.Reset();
+		LostLicensePackages.Reset();
+		CurrentProcessingPackage.Reset();
+	}
 
 	// release all packages (only the package captured by AsyncGDKTask blocks will be kept alive)
 	AllPackages.Reset();
-
-
-	XPackageUnregisterPackageInstalled(PackageInstalledToken, true);
 
 	if (CurrentStoreContext != nullptr)
 	{
@@ -1050,6 +1062,7 @@ TSharedPtr<const FGDKPlatformDLC::FPackageData> FGDKPlatformDLC::FindDLC( FName 
 
 TSharedPtr<FGDKPlatformDLC::FPackageData> FGDKPlatformDLC::FindDLCByStoreId( const char* StoreId )
 {
+	FScopeLock Lock(&PackageDataLock);
 	for (const TSharedPtr<FPackageData>& Package : AllPackages)
 	{
 		if (FCStringAnsi::Strcmp(Package->StoreId, StoreId) == 0)
