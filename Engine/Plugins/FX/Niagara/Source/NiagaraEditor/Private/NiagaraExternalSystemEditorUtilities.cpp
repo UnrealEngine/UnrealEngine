@@ -31,6 +31,7 @@
 
 #include "NiagaraNodeOutput.h"
 #include "NiagaraNodeAssignment.h"
+#include "EdGraphSchema_Niagara.h"
 
 #include "NiagaraEmitter.h"
 
@@ -2020,6 +2021,64 @@ void UNiagaraExternalEditUtilities::AddModule(const FNiagaraExt_StackItemReferen
 	}
 }
 
+namespace
+{
+	/**
+	 * Convert a typed FNiagaraExt_VariableValue default into the legacy pin-default FString
+	 * form expected by FNiagaraStackGraphUtilities::AddParameterModuleToStack /
+	 * UNiagaraNodeAssignment::AddParameter. An invalid FNiagaraExt_VariableValue is treated
+	 * as "no default" -- returns an empty string with no error, matching the original
+	 * FString-DefaultValue behaviour where empty meant unset.
+	 *
+	 * Returns true on success (including the no-default case). Returns false and pushes
+	 * an entry onto Context.Errors when a value was supplied but could not be coerced.
+	 */
+	static bool ResolveSetParameterPinDefaultString(
+		const FNiagaraExt_SetParameterEntry& Entry,
+		FNiagaraExternalEditContext& Context,
+		FString& OutPinDefault)
+	{
+		OutPinDefault.Reset();
+
+		if (!Entry.DefaultValue.IsValid())
+		{
+			return true; // no default supplied -- pin default stays empty
+		}
+
+		FNiagaraVariableBase Var(Entry.Variable.Type, Entry.Variable.Name);
+		FNiagaraVariant Variant;
+		Entry.DefaultValue.Get(Variant, Context);
+
+		// Reject supplied defaults whose VariableValue branch doesn't match the parameter's declared type.
+		// TryGetPinDefaultValueFromNiagaraVariant silently substitutes type-zero when the variant's bytes
+		// don't match the variable's type and returns true, which would land us a misleading "default 0"
+		// for a clearly malformed input. Catch the mismatch up front instead.
+		if (!Variant.IsValid(Entry.Variable.Type))
+		{
+			Context.Error(FText::Format(
+				NSLOCTEXT("NiagaraExternalEdit", "SetParameter_DefaultTypeMismatch",
+					"DefaultValue branch does not match parameter '{0}' (declared type '{1}'). "
+					"Pick the FNiagaraExt_VariableValue branch that matches the parameter's type."),
+				FText::FromName(Entry.Variable.Name),
+				FText::FromString(Entry.Variable.Type.GetName())));
+			return false;
+		}
+
+		const UEdGraphSchema_Niagara* Schema = GetDefault<UEdGraphSchema_Niagara>();
+		if (Schema && Schema->TryGetPinDefaultValueFromNiagaraVariant(Var, Variant, OutPinDefault))
+		{
+			return true;
+		}
+
+		Context.Error(FText::Format(
+			NSLOCTEXT("NiagaraExternalEdit", "SetParameter_DefaultCoerceFailed",
+				"Could not convert the supplied default value for parameter '{0}' (type '{1}') into a pin-default string."),
+			FText::FromName(Entry.Variable.Name),
+			FText::FromString(Entry.Variable.Type.GetName())));
+		return false;
+	}
+}
+
 void UNiagaraExternalEditUtilities::AddSetParametersModule(const FNiagaraExt_StackItemReference& NewModuleLocationRef, const TArray<FNiagaraExt_SetParameterEntry>& Parameters, FNiagaraExt_ModuleTopology& OutTopology, FNiagaraExternalEditContext& Context)
 {
 	if (Parameters.IsEmpty())
@@ -2072,10 +2131,19 @@ void UNiagaraExternalEditUtilities::AddSetParametersModule(const FNiagaraExt_Sta
 
 	TArray<FNiagaraVariable> ParameterVariables;
 	TArray<FString> DefaultValues;
+	ParameterVariables.Reserve(Parameters.Num());
+	DefaultValues.Reserve(Parameters.Num());
 	for (const FNiagaraExt_SetParameterEntry& Entry : Parameters)
 	{
+		FString PinDefault;
+		if (!ResolveSetParameterPinDefaultString(Entry, Context, PinDefault))
+		{
+			// Coercion error already pushed onto Context.Errors. Bail before opening a transaction
+			// so we don't leave a half-built SetParameters module behind.
+			return;
+		}
 		ParameterVariables.Emplace(Entry.Variable.Type, Entry.Variable.Name);
-		DefaultValues.Add(Entry.DefaultValue);
+		DefaultValues.Add(MoveTemp(PinDefault));
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("ExternalAddSetParametersModule", "External System Add Set Parameters Module"));
@@ -2146,12 +2214,19 @@ void UNiagaraExternalEditUtilities::AddSetParameterEntry(const FNiagaraExt_Stack
 		return;
 	}
 
+	FString PinDefault;
+	if (!ResolveSetParameterPinDefaultString(Entry, Context, PinDefault))
+	{
+		// Coercion error already pushed onto Context.Errors. Bail before opening a transaction.
+		return;
+	}
+
 	FScopedTransaction Transaction(LOCTEXT("ExternalAddSetParameterEntry", "External System Add Set Parameter Entry"));
 	System->Modify();
 	// AddParameter opens its own nested FScopedTransaction and calls Modify() on the assignment node,
 	// FunctionScript, the script source, the source graph, and every node in that graph before mutating
 	// anything. Nested transactions merge into this outer one, so undo correctly restores all objects.
-	AssignmentNode->AddParameter(FNiagaraVariable(Entry.Variable.Type, Entry.Variable.Name), Entry.DefaultValue);
+	AssignmentNode->AddParameter(FNiagaraVariable(Entry.Variable.Type, Entry.Variable.Name), PinDefault);
 
 	ScriptItem->RefreshChildren();
 
