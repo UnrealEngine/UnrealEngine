@@ -542,7 +542,7 @@ void FModuleManager::RefreshModuleFilenameFromManifest(const FName InModuleName)
 
 void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& LibraryToLoad)
 {
-	UE_LOGF(LogModuleManager, Verbose, "InternalLoadLibrary: '%ls' ('%ls')", *ModuleName.ToString(), *LibraryToLoad);
+	UE_LOGF(LogModuleManager, Log, "InternalLoadLibrary: '%ls' ('%ls')", *ModuleName.ToString(), *LibraryToLoad);
 
 	LLM_SCOPE_BYNAME(TEXT("Modules"));
 
@@ -559,7 +559,7 @@ void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& Libra
 	DelayUnloadLibraries.Remove(LibraryToLoad);
 	if (void** ExistingHandle = LibraryHandles.Find(LibraryToLoad))
 	{
-		UE_LOGF(LogModuleManager, Verbose, "InternalLoadLibrary: already loaded library '%ls'", *LibraryToLoad);
+		UE_LOGF(LogModuleManager, Log, "InternalLoadLibrary: already loaded library '%ls'", *LibraryToLoad);
 
 		return ExistingHandle;
 	}
@@ -572,7 +572,7 @@ void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& Libra
 	{
 		if (LibraryHandles.Find(Dependency.ToString()) == nullptr)
 		{
-			UE_LOGF(LogModuleManager, Verbose, "InternalLoadLibrary: loading dependency '%ls'", *Dependency.ToString());
+			UE_LOGF(LogModuleManager, Log, "InternalLoadLibrary: loading dependency '%ls'", *Dependency.ToString());
 			InternalLoadLibrary(NAME_None, Dependency.ToString());
 		}
 	}
@@ -722,7 +722,7 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 
 			if (LoadedModules.IsEmpty() && LoadedLibraries.IsEmpty())
 			{
-				UE_LOGF(LogModuleManager, Verbose, "InternalFreeLibrary: '%ls' is now unused", *LibraryName);
+				UE_LOGF(LogModuleManager, Log, "InternalFreeLibrary: '%ls' is now unused", *LibraryName);
 
 				InternalFreeLibrary(NAME_None, LibraryNameAndHandle.Value);
 			}
