@@ -101,6 +101,7 @@ class FPCGBakeStaticMeshAttributesElement : public IPCGElementWithCustomContext<
 {
 public:
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
+	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
 
 protected:
 	virtual bool PrepareDataInternal(FPCGContext* Context) const override;
