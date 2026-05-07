@@ -133,9 +133,9 @@ namespace PV::Facades
 			}
 		}
 
-		if (!FoundBone && bFallbackToClosestBone)
+		if (!FoundBone && bFallbackToClosestBone && ClosestBone)
 		{
-			OutMessage = "FindParentBoneForBranch fallback to closest bone";
+			OutMessage = FString::Printf(TEXT("FindParentBoneForBranch fallback to closest bone Index : %i closest bone Branch %i"), ClosestBone->BoneIndex, ClosestBone->BranchIndex);
 			return ClosestBone;
 		}
 
@@ -287,11 +287,12 @@ namespace PV::Facades
 		
 			check(Positions.Num() > 0 && Positions.Num() >= RootPointIndex);
 			const FVector RootPointPosition = FVector(Positions[RootPointIndex]);
-			FBoneNode TrunkBoneNode{ "Root",CurrentBoneIndex, RootBoneIndex, RootPointIndex, TrunkIndex, 1.0, FTransform{RootPointPosition}};
+			const int32 TrunkBoneIndex = CurrentBoneIndex;
+			FBoneNode TrunkBoneNode{ "Root", TrunkBoneIndex, RootBoneIndex, RootPointIndex, TrunkIndex, 1.0, FTransform{RootPointPosition}};
 			CurrentBoneIndex++;
 			Bones.Emplace(MoveTemp(TrunkBoneNode));
 
-			int ParentBoneIndex = TrunkBoneNode.BoneIndex;
+			int ParentBoneIndex = TrunkBoneIndex;
 			FVector PreviousPosition = RootPointPosition;
 
 			TArray<int32> SortedBranchIndices = PlantFacade.GetBranchIndicesSortedByHierarchyNumber(PlantNumber);
@@ -320,13 +321,13 @@ namespace PV::Facades
 				{
 					UE_LOGF(LogProceduralVegetation, Log, "Parent bone not found for branch (%i) ParentIndex {%i}", BranchIndex, ParentIndex);
 				}
-
+				
 				if (!Message.IsEmpty())
 				{
 					UE_LOGF(LogProceduralVegetation, Log, "%ls Branch (%i) ParentIndex {%i}", *Message, BranchIndex, ParentIndex);
 				}
 			
-				ParentBoneIndex = FoundBoneNode ? FoundBoneNode->BoneIndex : ParentBoneIndex;
+				ParentBoneIndex = FoundBoneNode ? FoundBoneNode->BoneIndex : TrunkBoneIndex;
 				PreviousPosition = FoundBoneNode ? FVector(FoundBoneNode->AbsolutePosition) : RootPointPosition;
 
 				TArray<int32> ConnectingPoints;
