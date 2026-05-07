@@ -58,7 +58,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshInfoDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshToCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionToMeshDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FStaticMeshToMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FStaticMeshToMeshDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetMeshBoundingBoxDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshAppendDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMeshAppendDataflowNode);
@@ -73,6 +73,9 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSelectionToMeshesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAppendMeshesToCollectionDataflowNode);
 
+		// Deeprecated
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FStaticMeshToMeshDataflowNode);
+
 		UE_DATAFLOW_REGISTER_AUTOCONVERT(TObjectPtr<UStaticMesh>, TObjectPtr<UDynamicMesh>, FStaticMeshToMeshDataflowNode);
 		UE_DATAFLOW_REGISTER_AUTOCONVERT(FManagedArrayCollection, TObjectPtr<UDynamicMesh>, FCollectionToMeshDataflowNode);
 		UE_DATAFLOW_REGISTER_AUTOCONVERT(TObjectPtr<UDynamicMesh>, FManagedArrayCollection, FMeshToCollectionDataflowNode);
@@ -80,6 +83,7 @@ namespace UE::Dataflow
 		UE_DATAFLOW_REGISTER_AUTOCONVERT(FBox, TObjectPtr<UDynamicMesh>, FBoxToMeshDataflowNode);
 		UE_DATAFLOW_REGISTER_AUTOCONVERT(TObjectPtr<UDynamicMesh>, TObjectPtr<UDataflowMesh>, FMakeDataflowMeshDataflowNode);
 		UE_DATAFLOW_REGISTER_AUTOCONVERT(TObjectPtr<UDataflowMesh>, TObjectPtr<UDynamicMesh>, FSplitDataflowMeshDataflowNode);
+		UE_DATAFLOW_REGISTER_AUTOCONVERT(TObjectPtr<UStaticMesh>, TObjectPtr<UDataflowMesh>, FStaticMeshToMeshDataflowNode_v2);
 	}
 }
 
@@ -302,6 +306,7 @@ void FCollectionToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 	}
 }
 
+// -----------------------------------------------------------------------------------------------------------------------------------
 
 void FStaticMeshToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -365,7 +370,76 @@ void FStaticMeshToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 #endif
 }
 
-///////////////////////////////////////////////////////////////////////////////////////
+// -----------------------------------------------------------------------------------------------------------------------------------
+
+FStaticMeshToMeshDataflowNode_v2::FStaticMeshToMeshDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&StaticMesh);
+	RegisterOutputConnection(&Mesh);
+}
+
+void FStaticMeshToMeshDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+#if WITH_EDITORONLY_DATA
+	if (Out->IsA(&Mesh))
+	{
+		if (const UStaticMesh* const InStaticMesh = GetValue(Context, &StaticMesh))
+		{
+			if (const FMeshDescription* const MeshDescription = bUseHiRes ? InStaticMesh->GetHiResMeshDescription() : InStaticMesh->GetMeshDescription(LODLevel))
+			{
+				TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+				NewMesh->Reset();
+
+				UE::Geometry::FDynamicMesh3& DynMesh = NewMesh->GetMeshRef();
+				{
+					FMeshDescriptionToDynamicMesh ConverterToDynamicMesh;
+					ConverterToDynamicMesh.Convert(MeshDescription, DynMesh);
+				}
+
+				TObjectPtr<UDataflowMesh> NewDataflowMesh = NewObject<UDataflowMesh>();
+				NewDataflowMesh->SetDynamicMesh(DynMesh);
+
+				// Materials
+				TArray<TObjectPtr<UMaterialInterface>> OutMaterials;
+
+				const TArray<FStaticMaterial>& StaticMaterials = InStaticMesh->GetStaticMaterials();
+
+				if (bUseHiRes)				
+				{
+					const FStaticMeshConstAttributes MeshDescriptionAttributes(*MeshDescription);
+					TPolygonGroupAttributesConstRef<FName> MaterialSlotNames = MeshDescriptionAttributes.GetPolygonGroupMaterialSlotNames();
+					OutMaterials.Reserve(MaterialSlotNames.GetNumElements());
+					for (int32 PolyGroupID = 0; PolyGroupID < MaterialSlotNames.GetNumElements(); ++PolyGroupID)
+					{
+						const int32 MaterialIndex = InStaticMesh->GetMaterialIndexFromImportedMaterialSlotName(MaterialSlotNames[PolyGroupID]);
+						OutMaterials.Emplace(StaticMaterials.IsValidIndex(MaterialIndex) ? StaticMaterials[MaterialIndex].MaterialInterface : nullptr);
+					}
+				}
+				else
+				{
+					const FMeshSectionInfoMap& SectionMap = InStaticMesh->GetSectionInfoMap();
+					const int32 LODSectionNum = SectionMap.GetSectionNumber(LODLevel);
+					for (int32 SectionIndex = 0; SectionIndex < LODSectionNum; ++SectionIndex)
+					{
+						const int32 MaterialIndex = SectionMap.IsValidSection(LODLevel, SectionIndex) ? SectionMap.Get(LODLevel, SectionIndex).MaterialIndex : INDEX_NONE;
+						OutMaterials.Emplace(StaticMaterials.IsValidIndex(MaterialIndex) ? StaticMaterials[MaterialIndex].MaterialInterface : nullptr);
+					}
+				}
+
+				NewDataflowMesh->SetMaterials(OutMaterials);
+
+				SetValue(Context, NewDataflowMesh, &Mesh);
+				return;
+			}
+		}
+
+		SetValue(Context, TObjectPtr<UDataflowMesh>(NewObject<UDataflowMesh>()), &Mesh);
+	}
+#endif
+}
+
+// -----------------------------------------------------------------------------------------------------------------------------------
 
 FGetMeshBoundingBoxDataflowNode::FGetMeshBoundingBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid) 
 	: FDataflowNode(InParam, InGuid)
