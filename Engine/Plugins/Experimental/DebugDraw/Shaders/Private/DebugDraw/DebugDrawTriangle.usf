@@ -29,7 +29,8 @@ struct FGpuTriangle
 	uint   _Pad1;
 };
 
-StructuredBuffer<FGpuTriangle> TriangleBuffer;
+// Avoid 'TriangleBuffer': PSSL (PS5) reserves Triangle as a geometry-shader primitive-type keyword and the lexer rejects identifiers starting with 'Triangle'. See DebugDrawLine.usf for the parallel rename.
+StructuredBuffer<FGpuTriangle> TriangleDataBuffer;
 // LWC-aware projection: PreViewTranslation = -ViewOrigin (typically), TranslatedWorldToClip
 // operates on (WorldPos + PreViewTranslation). See DebugDrawLine.usf for the rationale.
 float4x4 TranslatedWorldToClip;
@@ -52,7 +53,7 @@ void MainVS(
 	out nointerpolation float4 OutColor : COLOR0)
 {
 	const uint SafeIndex = min(InstanceID, TriangleCount - 1u);
-	FGpuTriangle Tri = TriangleBuffer[SafeIndex];
+	FGpuTriangle Tri = TriangleDataBuffer[SafeIndex];
 
 	float3 WorldPos;
 	if (VertexID == 0u)      { WorldPos = Tri.V0; }

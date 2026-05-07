@@ -32,7 +32,8 @@ namespace UE::DebugDraw::Private
 	// This catastrophic-cancellation in float keeps the projected-position precision tied to the camera-relative offset rather than the absolute world coordinate,
 	// which is what scene rendering does and is what avoids the ground-flush clipping that absolute WorldToClip produces on maps with the camera far from world origin.
 	BEGIN_SHADER_PARAMETER_STRUCT(FDebugDrawLineParameters,)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGpuLine>, LineBuffer)
+		// 'LineDataBuffer' / 'TriangleDataBuffer' to match the .usf rename: PSSL (PS5) treats Line / Triangle as reserved geometry-shader primitive keywords and rejects identifiers like 'LineBuffer'. See DebugDrawLine.usf.
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGpuLine>, LineDataBuffer)
 		SHADER_PARAMETER(FMatrix44f, TranslatedWorldToClip)
 		SHADER_PARAMETER(FVector3f, PreViewTranslation)
 		SHADER_PARAMETER(FVector2f, ViewportSizePx)
@@ -42,7 +43,7 @@ namespace UE::DebugDraw::Private
 	END_SHADER_PARAMETER_STRUCT()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FDebugDrawTriangleParameters,)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGpuTriangle>, TriangleBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGpuTriangle>, TriangleDataBuffer)
 		SHADER_PARAMETER(FMatrix44f, TranslatedWorldToClip)
 		SHADER_PARAMETER(FVector3f, PreViewTranslation)
 		SHADER_PARAMETER(uint32, TriangleCount)
@@ -514,7 +515,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 		const FTierRenderState State = GetTierState(TierIdx);
 
 		FDebugDrawTriangleParameters* Parameters = GraphBuilder.AllocParameters<FDebugDrawTriangleParameters>();
-		Parameters->TriangleBuffer = GraphBuilder.CreateSRV(FrameTriangleBuffer_RT[TierIdx]);
+		Parameters->TriangleDataBuffer = GraphBuilder.CreateSRV(FrameTriangleBuffer_RT[TierIdx]);
 		Parameters->TranslatedWorldToClip = TranslatedWorldToClip;
 		Parameters->PreViewTranslation = PreViewTranslation;
 		Parameters->TriangleCount = TriangleCount;
@@ -594,7 +595,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 		// AOT lines also stay bDepthWrite=false since AOT doesn't bind a depth attachment.
 
 		FDebugDrawLineParameters* Parameters = GraphBuilder.AllocParameters<FDebugDrawLineParameters>();
-		Parameters->LineBuffer = GraphBuilder.CreateSRV(FrameLineBuffer_RT[TierIdx]);
+		Parameters->LineDataBuffer = GraphBuilder.CreateSRV(FrameLineBuffer_RT[TierIdx]);
 		Parameters->TranslatedWorldToClip = TranslatedWorldToClip;
 		Parameters->PreViewTranslation = PreViewTranslation;
 		Parameters->ViewportSizePx = ViewportSizePx;

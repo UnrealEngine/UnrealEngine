@@ -25,7 +25,8 @@ struct FGpuLine
 	uint   PackedColor;
 };
 
-StructuredBuffer<FGpuLine> LineBuffer;
+// Buffer / local-variable names avoid the bare 'Line' identifier: PSSL (PS5) reserves Line, Triangle, Point, LineAdj, TriangleAdj as geometry-shader primitive-type keywords, and rejects user identifiers like 'Line' or - via the same lexer rule - 'LineBuffer'. DXC and SPIRV accept them, so the conflict is platform-specific.
+StructuredBuffer<FGpuLine> LineDataBuffer;
 // LWC-aware projection: PreViewTranslation = -ViewOrigin (typically), TranslatedWorldToClip
 // operates on (WorldPos + PreViewTranslation). Per-vertex catastrophic cancellation in single
 // precision keeps the projected-z precision tied to the camera-relative offset rather than
@@ -57,10 +58,10 @@ void MainVS(
 	//   V1 = Start - Perp      V3 = End - Perp
 	const uint SafeIndex = min(InstanceID, LineCount - 1u);
 
-	FGpuLine Line = LineBuffer[SafeIndex];
+	FGpuLine LineData = LineDataBuffer[SafeIndex];
 
-	const float3 TranslatedStart = Line.Start + PreViewTranslation;
-	const float3 TranslatedEnd   = Line.End   + PreViewTranslation;
+	const float3 TranslatedStart = LineData.Start + PreViewTranslation;
+	const float3 TranslatedEnd   = LineData.End   + PreViewTranslation;
 	float4 StartClip = mul(float4(TranslatedStart, 1.0), TranslatedWorldToClip);
 	float4 EndClip   = mul(float4(TranslatedEnd,   1.0), TranslatedWorldToClip);
 
@@ -97,11 +98,11 @@ void MainVS(
 	const float3 BasePosTranslated = bIsEnd ? TranslatedEnd : TranslatedStart;
 	float4 BaseClip = bIsEnd ? EndClip : StartClip;
 
-	if (Line.Thickness > 0.0)
+	if (LineData.Thickness > 0.0)
 	{
 		// World-space billboard. Cross-section faces the camera at each endpoint, so the line projects to a thinner quad as the camera pulls back (matches DrawDebugLine cylinder behavior).
 		// Perpendicular = cross(line direction, view direction at this endpoint), scaled to half the world-space thickness.
-		float3 LineDirWorld = Line.End - Line.Start;
+		float3 LineDirWorld = LineData.End - LineData.Start;
 		const float LineLenWorld = length(LineDirWorld);
 		LineDirWorld = (LineLenWorld > 1e-4) ? LineDirWorld / LineLenWorld : float3(1, 0, 0);
 
@@ -122,7 +123,7 @@ void MainVS(
 			const float3 Up = abs(LineDirWorld.z) < 0.9 ? float3(0, 0, 1) : float3(1, 0, 0);
 			PerpWorld = normalize(cross(LineDirWorld, Up));
 		}
-		const float HalfThickness = Line.Thickness * 0.5;
+		const float HalfThickness = LineData.Thickness * 0.5;
 		PerpWorld *= HalfThickness;
 
 		// End-cap: push each endpoint outward along the line direction by HalfThickness so the quad extends by ThicknessWorld/2 past Start and End (matches DrawDebugLine's behavior of drawing visible caps at each endpoint).
@@ -149,7 +150,7 @@ void MainVS(
 	}
 
 	OutPosition = BaseClip;
-	OutColor    = UnpackColorR8G8B8A8(Line.PackedColor);
+	OutColor    = UnpackColorR8G8B8A8(LineData.PackedColor);
 }
 
 void MainPS(
