@@ -97,7 +97,13 @@ public:
 
 	TArray<FMetaHumanCharacterBodyConstraintItemPtr> GetConstraintItems(const TArray<FName>& ConstraintNames);
 	void OnBodyStateChanged();
-	void UpdateMeasurements();
+	/**
+	 * Refreshes BodyConstraintItems' ActualMeasurement (and optionally MinMeasurement / MaxMeasurement)
+	 * plus ActiveContours from the current body state.
+	 *
+	 * @param bUpdateRanges  When true, also recomputes Min/MaxMeasurement via BodyState->GetBodyConstraints()
+	 */
+	void UpdateMeasurements(bool bUpdateRanges = true);
 
 	/** Multiplier applied to the measurement ranges defined in the body model to expand or contract the range of the sliders for each constraint. This does not affect the actual constraints in the model, just the UI representation of them. */
 	UPROPERTY(EditAnywhere, Category = "Parametric Body", meta = (UIMin = "1.0", UIMax = "5.0", ClampMin = "1.0", ClampMax = "5.0"))
