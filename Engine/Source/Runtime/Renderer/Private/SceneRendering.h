@@ -3020,8 +3020,13 @@ protected:
 	void RenderMobileDebugPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View);
 #endif
 
-	/** Renders the debug view pass for mobile. */
-	void RenderMobileDebugView(FRHICommandList& RHICmdList, const FViewInfo& View, const FInstanceCullingDrawParams* DebugViewModeInstanceCullingDrawParams);
+	/** Renders the debug view pass for mobile in its own render pass */
+	void RenderMobileDebugViewMode(
+		FRDGBuilder& GraphBuilder,
+		FViewInfo& View,
+		FSceneTextures& SceneTextures,
+		FInstanceCullingManager& InstanceCullingManager,
+		const class FMobileRenderPassParameters& BasePassParameters);
 
 	/** Render modulated shadow projections in to the scene, loops over any unrendered shadows until all are processed.*/
 	void RenderModulatedShadowProjections(FRHICommandList& RHICmdList, int32 ViewIndex, const FViewInfo& View);

@@ -727,6 +727,12 @@ void FMobileSceneRenderer::InitViews(
 		bKeepDepthContent = true;
 	}
 
+	// Depth is needed for the mobile DebugView render pass which runs separately from the base pass.
+	if (ViewFamily.UseDebugViewPS())
+	{
+		bKeepDepthContent = true;
+	}
+
 	// In the editor RHIs may split a render-pass into several cmd buffer submissions, so all targets need to Store
 	if (IsSimulatedPlatform(ShaderPlatform))
 	{
@@ -2197,7 +2203,6 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 	{
 		FInstanceCullingDrawParams DepthPassInstanceCullingDrawParams;
 		FInstanceCullingDrawParams SkyPassInstanceCullingDrawParams;
-		FInstanceCullingDrawParams DebugViewModeInstanceCullingDrawParams;
 		FInstanceCullingDrawParams MeshDecalSceneColorInstanceCullingDrawParams;
 		FInstanceCullingDrawParams TranslucencyInstanceCullingDrawParams;
 	};
@@ -2210,7 +2215,6 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 	}
 	BuildMeshRenderingCommands(GraphBuilder, EMeshPass::BasePass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
 	BuildMeshRenderingCommands(GraphBuilder, EMeshPass::SkyPass, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->SkyPassInstanceCullingDrawParams);
-	BuildMeshRenderingCommands(GraphBuilder, EMeshPass::DebugViewMode, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->DebugViewModeInstanceCullingDrawParams);
 	BuildMeshRenderingCommands(GraphBuilder, EMeshPass::MeshDecal_SceneColor, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->MeshDecalSceneColorInstanceCullingDrawParams);
 	BuildMeshRenderingCommands(GraphBuilder, StandardTranslucencyMeshPass, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->TranslucencyInstanceCullingDrawParams);
 
@@ -2251,7 +2255,6 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 		RenderMaskedPrePass(RHICmdList, View, &ParameterCollection->DepthPassInstanceCullingDrawParams);
 		// Opaque and masked
 		RenderMobileBasePass(RHICmdList, View, &PassParameters->InstanceCullingDrawParams, &ParameterCollection->SkyPassInstanceCullingDrawParams);
-		RenderMobileDebugView(RHICmdList, View, &ParameterCollection->DebugViewModeInstanceCullingDrawParams);
 
 		PostRenderBasePass(RHICmdList, View);
 		// scene depth is read only and can be fetched
@@ -2286,6 +2289,8 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 			RenderMobileCustomResolve(RHICmdList, View, NumMSAASamples, SceneTextures);
 		}
 	});
+
+	RenderMobileDebugViewMode(GraphBuilder, View, SceneTextures, InstanceCullingManager, *PassParameters);
 
 #if UE_ENABLE_DEBUG_DRAWING
 	if (ViewFamily.EngineShowFlags.VisualizeInstanceOcclusionQueries && Scene->InstanceCullingOcclusionQueryRenderer)
@@ -2332,7 +2337,6 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 	{
 		FInstanceCullingDrawParams DepthPassInstanceCullingDrawParams;
 		FInstanceCullingDrawParams SkyPassInstanceCullingDrawParams;
-		FInstanceCullingDrawParams DebugViewModeInstanceCullingDrawParams;
 	};
 	auto ParameterCollection = GraphBuilder.AllocParameters<FForwardFirstPassParameterCollection>();
 
@@ -2343,7 +2347,6 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 	}
 	BuildMeshRenderingCommands(GraphBuilder, EMeshPass::BasePass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
 	BuildMeshRenderingCommands(GraphBuilder, EMeshPass::SkyPass, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->SkyPassInstanceCullingDrawParams);
-	BuildMeshRenderingCommands(GraphBuilder, EMeshPass::DebugViewMode, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->DebugViewModeInstanceCullingDrawParams);
 
 	EDecalRenderStage DecalStage = bRequiresDBufferDecals ? EDecalRenderStage::Emissive : EDecalRenderStage::Mobile;
 	FDecalViewInfo DecalViewInfo = FDecalViewInfo(ViewContext.DecalViewOffset, ViewContext.ViewIndex, 
@@ -2368,10 +2371,11 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 		RenderMaskedPrePass(RHICmdList, View, &ParameterCollection->DepthPassInstanceCullingDrawParams);
 		// Opaque and masked
 		RenderMobileBasePass(RHICmdList, View, &PassParameters->InstanceCullingDrawParams, &ParameterCollection->SkyPassInstanceCullingDrawParams);
-		RenderMobileDebugView(RHICmdList, View, &ParameterCollection->DebugViewModeInstanceCullingDrawParams);
 
 		PostRenderBasePass(RHICmdList, View);
 	});
+
+	RenderMobileDebugViewMode(GraphBuilder, View, SceneTextures, InstanceCullingManager, *PassParameters);
 
 	// resolve MSAA depth
 	if (!bIsFullDepthPrepassEnabled)
@@ -2643,7 +2647,6 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 			FMobileRenderPassParameters PassParameters;
 			FInstanceCullingDrawParams DepthPassInstanceCullingDrawParams;
 			FInstanceCullingDrawParams SkyPassInstanceCullingDrawParams;
-			FInstanceCullingDrawParams DebugViewModeInstanceCullingDrawParams;
 			FInstanceCullingDrawParams MeshDecalSceneColorAndGBufferInstanceCullingDrawParams;
 			FInstanceCullingDrawParams TranslucencyInstanceCullingDrawParams;
 		};
@@ -2670,7 +2673,6 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 		}
 		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::BasePass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
 		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::SkyPass, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->SkyPassInstanceCullingDrawParams);
-		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::DebugViewMode, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->DebugViewModeInstanceCullingDrawParams);
 		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::MeshDecal_SceneColorAndGBuffer, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->MeshDecalSceneColorAndGBufferInstanceCullingDrawParams);
 		BuildMeshRenderingCommands(GraphBuilder, StandardTranslucencyMeshPass, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->TranslucencyInstanceCullingDrawParams);
 
@@ -2703,7 +2705,6 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 				RenderMaskedPrePass(RHICmdList, View, &ParameterCollection->DepthPassInstanceCullingDrawParams);
 				// Opaque and masked
 				RenderMobileBasePass(RHICmdList, View, &PassParameters->InstanceCullingDrawParams, &ParameterCollection->SkyPassInstanceCullingDrawParams);
-				RenderMobileDebugView(RHICmdList, View, &ParameterCollection->DebugViewModeInstanceCullingDrawParams);
 
 				PostRenderBasePass(RHICmdList, View);
 				// SceneColor + GBuffer write, SceneDepth is read only
@@ -2730,6 +2731,8 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 					RenderOcclusion(RHICmdList, View, ViewQueries);
 				}
 			});
+
+		RenderMobileDebugViewMode(GraphBuilder, View, SceneTextures, InstanceCullingManager, *PassParameters);
 	}
 }
 
@@ -2836,7 +2839,6 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 			FMobileRenderPassParameters PassParameters;
 			FInstanceCullingDrawParams DepthPassInstanceCullingDrawParams;
 			FInstanceCullingDrawParams SkyPassInstanceCullingDrawParams;
-			FInstanceCullingDrawParams DebugViewModeInstanceCullingDrawParams;
 			FInstanceCullingDrawParams MeshDecalSceneColorAndGBufferInstanceCullingDrawParams;
 		};
 		auto ParameterCollection = GraphBuilder.AllocParameters<FDeferredMultiPassParameterCollection>();
@@ -2866,7 +2868,6 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 		}
 		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::BasePass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
 		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::SkyPass, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->SkyPassInstanceCullingDrawParams);
-		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::DebugViewMode, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->DebugViewModeInstanceCullingDrawParams);
 
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("BasePass"),
@@ -2887,7 +2888,6 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 				RenderMaskedPrePass(RHICmdList, View, &ParameterCollection->DepthPassInstanceCullingDrawParams);
 				// Opaque and masked
 				RenderMobileBasePass(RHICmdList, View, &PassParameters->InstanceCullingDrawParams, &ParameterCollection->SkyPassInstanceCullingDrawParams);
-				RenderMobileDebugView(RHICmdList, View, &ParameterCollection->DebugViewModeInstanceCullingDrawParams);
 
 				PostRenderBasePass(RHICmdList, View);
 
@@ -2898,6 +2898,8 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 				}
 
 			});
+
+		RenderMobileDebugViewMode(GraphBuilder, View, SceneTextures, InstanceCullingManager, *PassParameters);
 	}
 
 	SceneTextures.MobileSetupMode = EMobileSceneTextureSetupMode::SceneDepth | EMobileSceneTextureSetupMode::GBuffers | EMobileSceneTextureSetupMode::SceneVelocity;
@@ -3173,6 +3175,81 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 	}
 }
 
+void FMobileSceneRenderer::RenderMobileDebugViewMode(
+	FRDGBuilder& GraphBuilder,
+	FViewInfo& View,
+	FSceneTextures& SceneTextures,
+	FInstanceCullingManager& InstanceCullingManager,
+	const FMobileRenderPassParameters& BasePassParameters)
+{
+#if WITH_DEBUG_VIEW_MODES
+	if (!ViewFamily.UseDebugViewPS())
+	{
+		return;
+	}
+
+	auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::DebugViewMode];
+	if (!Pass)
+	{
+		return;
+	}
+
+	FRDGTextureRef SceneColorTexture = BasePassParameters.RenderTargets[0].GetTexture();
+	if (!SceneColorTexture)
+	{
+		return;
+	}
+	FRDGTextureRef SceneColorResolveTexture = BasePassParameters.RenderTargets[0].GetResolveTexture();
+
+	auto* PassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
+	PassParameters->View = BasePassParameters.View;
+	PassParameters->MobileBasePass = BasePassParameters.MobileBasePass;
+	PassParameters->ReflectionCapture = BasePassParameters.ReflectionCapture;
+	PassParameters->LocalFogVolumeInstances = BasePassParameters.LocalFogVolumeInstances;
+	PassParameters->LocalFogVolumeTileDrawIndirectBuffer = BasePassParameters.LocalFogVolumeTileDrawIndirectBuffer;
+	PassParameters->LocalFogVolumeTileDataTexture = BasePassParameters.LocalFogVolumeTileDataTexture;
+	PassParameters->LocalFogVolumeTileDataBuffer = BasePassParameters.LocalFogVolumeTileDataBuffer;
+	PassParameters->HalfResLocalFogVolumeViewSRV = BasePassParameters.HalfResLocalFogVolumeViewSRV;
+	PassParameters->HalfResLocalFogVolumeDepthSRV = BasePassParameters.HalfResLocalFogVolumeDepthSRV;
+	// Shader-complexity output is additive over black; folding the clear into the load action avoids
+	// an extra render-pass scope on tile GPUs.
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, SceneColorResolveTexture, ERenderTargetLoadAction::EClear);
+
+	// Only emit a dummy SV_Target1 sink when the base pass actually had a second RT bound
+	// (DepthAux / ViewFamilyTexture / GBuffer).
+	// Memoryless: write-only, never sampled or read back — keeps the dummy in tile memory.
+	if (BasePassParameters.RenderTargets[1].GetTexture())
+	{
+		FRDGTextureDesc DummyDesc = SceneColorTexture->Desc;
+		DummyDesc.Format = PF_R8_UINT;
+		DummyDesc.Flags = TexCreate_RenderTargetable | TexCreate_Memoryless;
+		DummyDesc.ClearValue = FClearValueBinding::None;
+		FRDGTextureRef DummyDebugAux = GraphBuilder.CreateTexture(DummyDesc, TEXT("DummyDebugAux"));
+		PassParameters->RenderTargets[1] = FRenderTargetBinding(DummyDebugAux, ERenderTargetLoadAction::ENoAction);
+	}
+	
+	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
+		SceneTextures.Depth.Target,
+		ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad,
+		FExclusiveDepthStencil::DepthRead_StencilRead);
+	PassParameters->RenderTargets.MultiViewCount = BasePassParameters.RenderTargets.MultiViewCount;
+
+	BuildMeshRenderingCommands(
+			GraphBuilder, EMeshPass::DebugViewMode, View, Scene->GPUScene,
+			InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
+
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("MobileDebugViewMode"),
+		PassParameters,
+		ERDGPassFlags::Raster,
+		[&View, Pass, PassParameters](FRHICommandList& RHICmdList)
+		{
+			RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1);
+			Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+		});
+#endif
+}
+
 void FMobileSceneRenderer::PostRenderBasePass(FRHICommandList& RHICmdList, FViewInfo& View)
 {
 	if (ViewFamily.ViewExtensions.Num() > 1)
@@ -3184,37 +3261,6 @@ void FMobileSceneRenderer::PostRenderBasePass(FRHICommandList& RHICmdList, FView
 			ViewFamily.ViewExtensions[ViewExt]->PostRenderBasePassMobile_RenderThread(RHICmdList, View);
 		}
 	}
-}
-
-void FMobileSceneRenderer::RenderMobileDebugView(FRHICommandList& RHICmdList, const FViewInfo& View, const FInstanceCullingDrawParams* DebugViewModeInstanceCullingDrawParams)
-{
-#if WITH_DEBUG_VIEW_MODES
-	if (ViewFamily.UseDebugViewPS())
-	{
-		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RenderDebugView);
-		SCOPED_DRAW_EVENT(RHICmdList, MobileDebugView);
-		SCOPE_CYCLE_COUNTER(STAT_BasePassDrawTime);
-
-		// Here we use the base pass depth result to get z culling for opaque and masque.
-		// The color needs to be cleared at this point since shader complexity renders in additive.
-		const static FLinearColor ClearColors[] = {
-			FLinearColor::Black, FLinearColor::Black, FLinearColor::Black, FLinearColor::Black,
-			FLinearColor::Black, FLinearColor::Black, FLinearColor::Black, FLinearColor::Black
-		};
-
-		FGraphicsPipelineStateInitializer GraphicsPSOInit;
-		RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
-		check(GraphicsPSOInit.RenderTargetsEnabled <= UE_ARRAY_COUNT(ClearColors));
-		DrawClearQuadMRT(RHICmdList, true, GraphicsPSOInit.RenderTargetsEnabled, ClearColors, false, 0, false, 0);
-
-		RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1);
-
-		if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::DebugViewMode])
-		{
-			Pass->Draw(RHICmdList, DebugViewModeInstanceCullingDrawParams);
-		}
-	}
-#endif // WITH_DEBUG_VIEW_MODES
 }
 
 int32 FMobileSceneRenderer::ComputeNumOcclusionQueriesToBatch() const
