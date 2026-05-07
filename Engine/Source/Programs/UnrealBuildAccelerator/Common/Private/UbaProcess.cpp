@@ -2542,7 +2542,7 @@ namespace uba
 			res = posix_spawnattr_setsigmask(&attr, &emptymask);
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_setsigmask (%s)"), strerror(errno));
 			short spawnFlags = POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK;
-			
+
 			#if PLATFORM_MAC
 			// POSIX_SPAWN_CLOEXEC_DEFAULT closes all fds in the child that aren't explicitly
 			// set up via fileActions. This prevents a race on Mac where another thread can fork
@@ -2550,8 +2550,8 @@ namespace uba
 			// and the parent to hang forever in poll() waiting for an EOF that never comes.
 			spawnFlags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
 			#endif
-			
-			res = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK);
+
+			res = posix_spawnattr_setflags(&attr, spawnFlags);
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_setflags (%s)"), strerror(errno));
 			res = posix_spawnattr_setpgroup(&attr, getpgrp());
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_setpgroup (%s)"), strerror(errno));
@@ -2880,7 +2880,9 @@ namespace uba
 		{
 			// Grandchildren are not our direct OS child; waitpid would return ECHILD.
 			// Their teardown is driven by their own parent process via the detour cancel event.
-			// PR_SET_CHILD_SUBREAPER means reparented orphans land on the Session's final drain.
+			// On Linux: PR_SET_CHILD_SUBREAPER + PR_SET_PDEATHSIG cascade kills detoured grandchildren on parent death.
+			// On Mac: the detour's kqueue NOTE_EXIT watch on getppid() (UbaDetoursMainPosix.cpp) plays the same role —
+			// once the root dies here, each grandchild's kqueue thread fires and self-exits.
 			if (m_nativeProcessId && m_parentProcess == nullptr)
 			{
 				kill((pid_t)m_nativeProcessId, SIGTERM);

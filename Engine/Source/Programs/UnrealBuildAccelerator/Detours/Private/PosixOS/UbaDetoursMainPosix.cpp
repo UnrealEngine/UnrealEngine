@@ -8,7 +8,13 @@
 #include <dlfcn.h>
 #if PLATFORM_LINUX
 #include <sys/prctl.h>
-#elif UBA_USE_NATIVE_MAC_SEMAPHORES
+#endif
+#if PLATFORM_MAC
+#include <pthread.h>
+#include <sys/event.h>
+#include <unistd.h>
+#endif
+#if UBA_USE_NATIVE_MAC_SEMAPHORES
 #include <mach/mach.h>
 #include <servers/bootstrap.h>
 #endif
@@ -40,6 +46,44 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	// SIGKILL would skip the exit-message machinery and drop grandchild exit messages.
 	// UbaNinja's SetupOrphanReaper handles the orphan case.
 	prctl(PR_SET_PDEATHSIG, SIGHUP, 0, 0, 0);
+	#elif PLATFORM_MAC
+	// Mac equivalent of PR_SET_PDEATHSIG. macOS has no kernel-managed parent-death signal, so we
+	// register a kqueue NOTE_EXIT watch on getppid() and self-exit when the parent dies. This is
+	// what makes "kill UbaHost" actually clean up: UBA dies → clang++ kqueue fires → clang++ exits
+	// → cc1 kqueue fires (its parent clang++ now gone) → cc1 exits. Without this, killing UBA
+	// externally orphans every spawned compile to launchd.
+	{
+		int kq = kqueue();
+		if (kq != -1)
+		{
+			struct kevent ke;
+			EV_SET(&ke, getppid(), EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, NULL);
+			if (kevent(kq, &ke, 1, NULL, 0, NULL) == 0)
+			{
+				pthread_t t;
+				if (pthread_create(&t, NULL, [](void* arg) -> void*
+					{
+						int kqLocal = (int)(intptr_t)arg;
+						struct kevent ev;
+						kevent(kqLocal, NULL, 0, &ev, 1, NULL);
+						close(kqLocal);
+						_exit(1340); // Parent gone — bail before we orphan to launchd.
+						return NULL;
+					}, (void*)(intptr_t)kq) == 0)
+				{
+					pthread_detach(t);
+				}
+				else
+				{
+					close(kq);
+				}
+			}
+			else
+			{
+				close(kq);
+			}
+		}
+	}
 	#endif
 
 	InitSharedVariables();
