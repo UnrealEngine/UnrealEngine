@@ -24,7 +24,7 @@ Tick off as each item lands. Flip `- [ ]` to `- [x]` on submit.
   - [x] `TOPtr` + `CObservedMix` + `ULANG_CHECK_OBSERVER_POINTERS`
 - [ ] **Phase 2** — Trivial mechanical renames
   - [ ] `TKeyValuePair` / `TPair` → Core `TPair`
-  - [ ] `TQueueG` → `TQueue`
+  - [x] `TQueueG` → `TQueue`
   - [ ] `TFunction` / `TUniqueFunction` / `TFunctionRef` → Core equivalents
 - [ ] **Phase 3** — Core containers
   - [ ] `TMap` / `TMapG`
