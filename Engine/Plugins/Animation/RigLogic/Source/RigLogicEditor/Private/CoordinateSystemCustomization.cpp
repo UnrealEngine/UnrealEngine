@@ -102,6 +102,7 @@ void FCoordinateSystemCustomization::CustomizeHeader(TSharedRef<IPropertyHandle>
 	auto MakeAxisSlot = [this](int32 Index) -> TSharedRef<SWidget>
 		{
 			TSharedRef<SComboBox<TSharedPtr<FString>>> Combo = SNew(SComboBox<TSharedPtr<FString>>)
+				.IsEnabled(this, &FCoordinateSystemCustomization::IsValueEditable)
 				.OptionsSource(&DirectionOptions)
 				.InitiallySelectedItem(FindOption(StagedAxes[Index]))
 				.OnSelectionChanged_Lambda([this, Index](TSharedPtr<FString> NewVal, ESelectInfo::Type SelectInfo)
@@ -175,6 +176,10 @@ void FCoordinateSystemCustomization::CustomizeHeader(TSharedRef<IPropertyHandle>
 				[
 					SNew(SButton)
 						.OnClicked(this, &FCoordinateSystemCustomization::OnApplyClicked)
+						.Visibility_Lambda([this]()
+							{
+								return IsValueEditable() ? EVisibility::Visible : EVisibility::Collapsed;
+							})
 						.IsEnabled_Lambda([this]() { return IsValid() && HasPendingChanges(); })
 						.HAlign(HAlign_Center)
 						.VAlign(VAlign_Center)
@@ -289,6 +294,11 @@ bool FCoordinateSystemCustomization::IsValid() const
 	const int32 DimY = GetDimensionIndex(StagedAxes[1]);
 	const int32 DimZ = GetDimensionIndex(StagedAxes[2]);
 	return (DimX != DimY) && (DimX != DimZ) && (DimY != DimZ);
+}
+
+bool FCoordinateSystemCustomization::IsValueEditable() const
+{
+	return StructPropertyHandle.IsValid() && !StructPropertyHandle->IsEditConst();
 }
 
 FReply FCoordinateSystemCustomization::OnApplyClicked()
