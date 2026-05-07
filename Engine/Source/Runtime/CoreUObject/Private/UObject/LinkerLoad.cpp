@@ -7628,7 +7628,22 @@ bool FLinkerLoad::DoesSavedClassMatchActualClass(int32 ExportIndex) const
 		return false;
 	}
 
-	return Export.Object->GetClass()->IsChildOf(LoadClass);
+	if(Export.Object->GetClass() == LoadClass)
+	{
+		return true;
+	}
+
+	// class mismatch, if the native parent of LoadClass matches the 
+	// native parent of the object, then use the native serialize:
+	const auto GetNativeClass = [](const UClass* InClass)
+	{
+		while (InClass && !InClass->HasAnyClassFlags(CLASS_Native))
+		{
+			InClass = InClass->GetSuperClass();
+		}
+		return InClass;
+	};
+	return GetNativeClass(Export.Object->GetClass()) == GetNativeClass(LoadClass);
 }
 
 const UObject* FLinkerLoad::GetCurrentObjectAtIndex(FPackageIndex ObjectIndex) const
