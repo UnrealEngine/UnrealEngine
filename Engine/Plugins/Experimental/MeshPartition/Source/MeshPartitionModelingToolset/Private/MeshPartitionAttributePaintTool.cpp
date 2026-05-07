@@ -133,24 +133,6 @@ void UAttributePaintTool::Setup()
 	ensure(EditedDynamicMesh);
 	bFilteredAttributeSourceInitialized = false;
 
-	AddChannelProperties = NewObject<MeshPartition::UAttributePaintToolAddChannelProperties>();
-	AddChannelProperties->Initialize(this);
-	AddChannelProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
-	AddToolPropertySource(AddChannelProperties);
-	
-	// Initialize the weight channel if restored from the property cache.
-	if (!AddChannelProperties->WeightChannelName.IsNone())
-	{
-		AddChannel(AddChannelProperties->WeightChannelName.GetName());
-	}
-
-	WeightChannelNameWatcher.Initialize(
-		[this]() { return AddChannelProperties->WeightChannelName.GetName(); },
-		[this](FName NewName)
-		{
-			AddChannel(NewName);
-		},
-		AddChannelProperties->WeightChannelName.GetName());
 
 	// Layer modifiers need special handling, because we need to only allow painting on active layers,
 	//  but keep around any that we might have built up in case a user adds that channel.
@@ -171,6 +153,28 @@ void UAttributePaintTool::Setup()
 			PendingNewSelectedIndex = AttribProps->Attributes.Num() > 0 ? 0 : -1;
 		}
 	}
+
+
+	AddChannelProperties = NewObject<MeshPartition::UAttributePaintToolAddChannelProperties>();
+	AddChannelProperties->Initialize(this);
+	AddChannelProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
+	AddToolPropertySource(AddChannelProperties);
+
+	// Initialize the weight channel if restored from the property cache.
+	// Ensure that this occurs after the above AttributeSource filtering to guarantee
+	// that the Channel and SelectedAttribute are in sync.
+	if (!AddChannelProperties->WeightChannelName.IsNone())
+	{
+		AddChannel(AddChannelProperties->WeightChannelName.GetName());
+	}
+
+	WeightChannelNameWatcher.Initialize(
+		[this]() { return AddChannelProperties->WeightChannelName.GetName(); },
+		[this](FName NewName)
+		{
+			AddChannel(NewName);
+		},
+		AddChannelProperties->WeightChannelName.GetName());
 
 	if (UEditableModifierToolTarget* ModifierTarget = Cast<UEditableModifierToolTarget>(Target))
 	{
