@@ -3,8 +3,11 @@
 #include "DetailsCustomizations/ModelingToolsBrushSizeCustomization.h"
 
 #include "DetailWidgetRow.h"
+#include "InteractiveTool.h"
+#include "PropertyHandle.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/MeshTerrainModeUtil.h"
 #include "ModelingWidgets/ModelingCustomizationUtil.h"
 
 #include "Sculpting/MeshSculptToolBase.h"
@@ -34,6 +37,15 @@ void FModelingToolsBrushSizeCustomization::CustomizeHeader(TSharedRef<IPropertyH
 	TSharedPtr<IPropertyHandle> WorldRadius = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FBrushToolRadius, WorldRadius));
 	WorldRadius->MarkHiddenByCustomization();
 
+	// Identify the tool that owns this BrushSize struct so the slider range can be tool-specific.
+	// StructPropertyHandle's outer object is the property set (e.g. USculptBrushProperties); its
+	// outer is the tool.
+	TArray<UObject*> OuterObjects;
+	StructPropertyHandle->GetOuterObjects(OuterObjects);
+	const UInteractiveTool* OwningTool = (OuterObjects.Num() > 0 && OuterObjects[0])
+		? Cast<UInteractiveTool>(OuterObjects[0]->GetOuter())
+		: nullptr;
+
 	auto GetCurrentSizeType = [SizeType]() -> EBrushToolSizeType
 	{
 		uint8 SizeTypeInt = 0;
@@ -58,13 +70,17 @@ void FModelingToolsBrushSizeCustomization::CustomizeHeader(TSharedRef<IPropertyH
 		GetSizeHandle()->GetValue(Size);
 		return Size;
 	};
-	NumericSource->GetValueRange = [GetCurrentSizeType]() -> TInterval<float>
+	NumericSource->GetValueRange = [GetCurrentSizeType, OwningTool]() -> TInterval<float>
 	{
-		return (GetCurrentSizeType() == EBrushToolSizeType::Adaptive) ? TInterval<float>(0.0f, 10.0f) : TInterval<float>(0.01f, 50000.0f);
+		TInterval<float> UI, Value;
+		UE::MeshTerrain::GetSculptBrushSizeRange(OwningTool, GetCurrentSizeType(), UI, Value);
+		return Value;
 	};
-	NumericSource->GetUIRange = [GetCurrentSizeType]() -> TInterval<float>
+	NumericSource->GetUIRange = [GetCurrentSizeType, OwningTool]() -> TInterval<float>
 	{
-		return (GetCurrentSizeType() == EBrushToolSizeType::Adaptive) ? TInterval<float>(0.0f, 1.0f) : TInterval<float>(1.0f, 1000.0f);
+		TInterval<float> UI, Value;
+		UE::MeshTerrain::GetSculptBrushSizeRange(OwningTool, GetCurrentSizeType(), UI, Value);
+		return UI;
 	};
 
 	HeaderRow

@@ -17,6 +17,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "IDetailsView.h"
 #include "MeshPartitionAttributePaintTool.h"
+#include "MeshPartitionHeightSculptTool.h"
 #include "MeshTerrainModeSettings.h"
 #include "ModelingWidgets/ModelingCustomizationUtil.h"
 #include "ModelingWidgets/SDynamicNumericEntry.h"
@@ -749,11 +750,24 @@ bool UE::MeshTerrain::CreateBrushSizeToggleWidget(FProperty* BrushSizeProperty, 
 		PropListOwner->PostEditChangeProperty(PropertyChangedEvent);
 	};
 
-	// functions to support the slider
-	TFunction<float()> GetActualMin = [GetCurrentSizeType]() { return (GetCurrentSizeType() == EBrushToolSizeType::Adaptive) ? 0.0f : 0.01f; };
-	TFunction<float()> GetActualMax = [GetCurrentSizeType]() { return (GetCurrentSizeType() == EBrushToolSizeType::Adaptive) ? 10.0f : 50000.0f; };
-	TFunction<float()> GetUIMin = [GetCurrentSizeType]() { return (GetCurrentSizeType() == EBrushToolSizeType::Adaptive) ? 0.0f : 1.0f; };
-	TFunction<float()> GetUIMax = [GetCurrentSizeType]() { return (GetCurrentSizeType() == EBrushToolSizeType::Adaptive) ? 1.0f : 1000.0f; };
+	// functions to support the slider - delegate to GetSculptBrushSizeRange so the override values
+	// stay in one place and the Details-panel customization sees the same ranges.
+	TFunction<TInterval<float>()> GetUIRange = [GetCurrentSizeType, Tool]()
+	{
+		TInterval<float> UI, Value;
+		GetSculptBrushSizeRange(Tool, GetCurrentSizeType(), UI, Value);
+		return UI;
+	};
+	TFunction<TInterval<float>()> GetValueRange = [GetCurrentSizeType, Tool]()
+	{
+		TInterval<float> UI, Value;
+		GetSculptBrushSizeRange(Tool, GetCurrentSizeType(), UI, Value);
+		return Value;
+	};
+	TFunction<float()> GetActualMin = [GetValueRange]() { return GetValueRange().Min; };
+	TFunction<float()> GetActualMax = [GetValueRange]() { return GetValueRange().Max; };
+	TFunction<float()> GetUIMin     = [GetUIRange]()    { return GetUIRange().Min; };
+	TFunction<float()> GetUIMax     = [GetUIRange]()    { return GetUIRange().Max; };
 
 	// construct the widget representation of the brush size property
 	SHorizontalBox::FArguments BrushSizePropArgs;
@@ -1104,6 +1118,35 @@ bool UE::MeshTerrain::GetBrushRadiusRangeOverride(
 		return true;
 	}
 	return false;
+}
+
+void UE::MeshTerrain::GetSculptBrushSizeRange(
+	const UInteractiveTool* Tool,
+	EBrushToolSizeType SizeType,
+	TInterval<float>& OutUIRange,
+	TInterval<float>& OutValueRange)
+{
+	// Defaults match the values previously hardcoded in the two customizations
+	// (FModelingToolsBrushSizeCustomization::CustomizeHeader and CreateBrushSizeToggleWidget).
+	if (SizeType == EBrushToolSizeType::Adaptive)
+	{
+		OutUIRange    = TInterval<float>(0.0f, 1.0f);
+		OutValueRange = TInterval<float>(0.0f, 10.0f);
+	}
+	else // World
+	{
+		OutUIRange    = TInterval<float>(1.0f, 1000.0f);
+		OutValueRange = TInterval<float>(0.01f, 50000.0f);
+	}
+
+	// MeshPartition height-sculpt brushes paint terrain at scales much larger than the default
+	// 1000 cm slider ceiling. Widen the World UI range so users can dial up to 10000 cm without
+	// having to type. The value range stays at 50000 (already permissive enough for typed input).
+	if (SizeType == EBrushToolSizeType::World &&
+		Cast<const UE::MeshPartition::UHeightSculptTool>(Tool) != nullptr)
+	{
+		OutUIRange = TInterval<float>(1.0f, 10000.0f);
+	}
 }
 
 bool UE::MeshTerrain::CreateBrushRadiusWidget(FProperty* BrushRadiusProperty, UObject* PropListOwner,

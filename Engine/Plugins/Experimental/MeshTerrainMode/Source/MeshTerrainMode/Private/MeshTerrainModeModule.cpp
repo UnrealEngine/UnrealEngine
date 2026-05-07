@@ -3,6 +3,8 @@
 #include "MeshTerrainModeModule.h"
 
 #include "BaseTools/BaseBrushTool.h"
+#include "Sculpting/MeshSculptToolBase.h" // for FBrushToolRadius
+
 #include "MeshTerrainDetailCustomizations.h"
 #include "MeshTerrainModeActions.h"
 #include "MeshTerrainModeManagerActions.h"
@@ -12,6 +14,7 @@
 #include "PropertyEditorModule.h"
 #include "MeshTerrainDetailsSections.h"
 #include "DetailsCustomizations/BrushBasePropertiesCustomizations.h"
+#include "DetailsCustomizations/ModelingToolsBrushSizeCustomization.h"
 #include "DetailsCustomizations/SculptSubmodeCustomizations.h"
 
 #define LOCTEXT_NAMESPACE "FMeshTerrainModeModule"
@@ -63,7 +66,6 @@ void FMeshTerrainModeModule::OnPostEngineInit()
 	FMeshTerrainModeManagerCommands::Register();
 	FMeshTerrainModeActionCommands::Register();
 
-	// same as ClassesToUnregisterOnShutdown but for properties, there is none right now
 	PropertiesToUnregisterOnShutdown.Reset();
 	ClassesToUnregisterOnShutdown.Reset();
 	
@@ -71,6 +73,9 @@ void FMeshTerrainModeModule::OnPostEngineInit()
 
 	PropertyModule.RegisterCustomClassLayout("BrushBaseProperties", FOnGetDetailCustomizationInstance::CreateStatic(&UE::MeshTerrain::FBrushBasePropertiesDetails::MakeInstance));
 	ClassesToUnregisterOnShutdown.Add(UBrushBaseProperties::StaticClass()->GetFName());
+
+	PropertyModule.RegisterCustomPropertyTypeLayout("BrushToolRadius", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::MeshTerrain::FModelingToolsBrushSizeCustomization::MakeInstance));
+	PropertiesToUnregisterOnShutdown.Add(FBrushToolRadius::StaticStruct()->GetFName());
 }
 
 void FMeshTerrainModeModule::RegisterCustomizations()
