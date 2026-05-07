@@ -17,10 +17,13 @@
 #include "Verification/VerifyMetaHumanPackageSource.h"
 #include "Verification/VerifyObjectValid.h"
 
+#include "ContentBrowserMenuContexts.h"
 #include "DesktopPlatformModule.h"
+#include "Engine/SkeletalMesh.h"
 #include "EngineAnalytics.h"
 #include "FileHelpers.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GroomBindingAsset.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Interfaces/IPluginManager.h"
 #include "MetaHumanSDKEditor.h"
@@ -29,6 +32,7 @@
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "ToolMenus.h"
+#include "UObject/UnrealType.h"
 #include "Algo/AllOf.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
@@ -112,6 +116,21 @@ public:
 			Refresh();
 		}
 		return SWindow::OnIsActiveChanged(ActivateEvent);
+	}
+
+	/**
+	 * Refresh the navigation from disk and select the supplied asset, if it is currently
+	 * surfaced in the navigation. Called from the "Open in MetaHuman Manager" content browser
+	 * action; if the asset is not packageable or cannot be matched, the window still opens with
+	 * the default first-item selection.
+	 */
+	void SelectAsset(const FAssetData& Asset)
+	{
+		Refresh();
+		if (Navigation.IsValid() && Asset.IsValid())
+		{
+			Navigation->SelectAsset(Asset);
+		}
 	}
 
 private:
@@ -451,6 +470,97 @@ private:
 	bool bHasItems = false;
 };
 
+namespace Private
+{
+	/** True when AssetData refers to one of the packageable MetaHuman asset types listed by the MM navigation. */
+	bool IsAssetSupportedByMetaHumanManager(const FAssetData& AssetData)
+	{
+		// Mirror UMetaHumanAssetManager::GetMainAssetClassPathForAssetType — Character /
+		// SkeletalClothing / OutfitClothing / Groom. CharacterAssembly is intentionally
+		// excluded: it is a UBlueprint with a sibling VersionInfo.txt, which we cannot test
+		// from a class-path comparison alone, and the context menu visibility filter does not
+		// surface this entry on UBlueprint assets in the first place.
+		static const FTopLevelAssetPath OutfitClassPath(FName("/Script/ChaosOutfitAssetEngine"), FName("ChaosOutfitAsset"));
+		static const FTopLevelAssetPath CharacterClassPath(FName("/Script/MetaHumanCharacter"), FName("MetaHumanCharacter"));
+
+		return AssetData.IsValid()
+			&& (AssetData.AssetClassPath == USkeletalMesh::StaticClass()->GetClassPathName()
+			||  AssetData.AssetClassPath == UGroomBindingAsset::StaticClass()->GetClassPathName()
+			||  AssetData.AssetClassPath == OutfitClassPath
+			||  AssetData.AssetClassPath == CharacterClassPath);
+	}
+
+	/**
+	 * Resolve a content-browser asset to the asset that the MetaHuman Manager should select.
+	 *
+	 * - If the asset is itself a packageable MM type, it is returned unchanged.
+	 * - If the asset is a UMetaHumanWardrobeItem, its PrincipalAsset is read via FProperty
+	 *   reflection (the property is an FEditorOnlyAssetReference whose AssetIdentifier is the
+	 *   always-available FSoftObjectPath form). The resolved asset is returned only if it is
+	 *   itself a packageable MM type; otherwise an invalid FAssetData is returned.
+	 * - Anything else returns an invalid FAssetData.
+	 *
+	 * Reflection — rather than a build-time dependency on MetaHumanCharacterPalette — keeps
+	 * MetaHumanSDKEditor's link surface unchanged. If the WardrobeItem schema ever changes
+	 * (property renamed or restructured) the resolution gracefully fails and the caller opens
+	 * the manager with no auto-selection.
+	 */
+	FAssetData ResolveSelectionTarget(const FAssetData& AssetData)
+	{
+		static const FTopLevelAssetPath WardrobeItemClassPath(FName("/Script/MetaHumanCharacterPalette"), FName("MetaHumanWardrobeItem"));
+
+		if (IsAssetSupportedByMetaHumanManager(AssetData))
+		{
+			return AssetData;
+		}
+
+		if (AssetData.AssetClassPath != WardrobeItemClassPath)
+		{
+			return FAssetData();
+		}
+
+		UObject* Loaded = AssetData.GetAsset();
+		if (!Loaded)
+		{
+			return FAssetData();
+		}
+
+		FStructProperty* PrincipalAssetStructProp = CastField<FStructProperty>(Loaded->GetClass()->FindPropertyByName(TEXT("PrincipalAsset")));
+		if (!PrincipalAssetStructProp
+			|| !PrincipalAssetStructProp->Struct
+			|| PrincipalAssetStructProp->Struct->GetFName() != TEXT("EditorOnlyAssetReference"))
+		{
+			// Property name matches but the struct shape isn't what we expect — bail out
+			// rather than reinterpret unrelated memory below.
+			return FAssetData();
+		}
+
+		FStructProperty* IdentifierStructProp = CastField<FStructProperty>(PrincipalAssetStructProp->Struct->FindPropertyByName(TEXT("AssetIdentifier")));
+		if (!IdentifierStructProp || IdentifierStructProp->Struct != TBaseStructure<FSoftObjectPath>::Get())
+		{
+			// AssetIdentifier exists but is not an FSoftObjectPath — refusing to do a typed
+			// reinterpret on memory of unknown layout. ContainerPtrToValuePtr<FSoftObjectPath>
+			// is a typed reinterpret, not a runtime-validated cast.
+			return FAssetData();
+		}
+
+		void* PrincipalAssetPtr = PrincipalAssetStructProp->ContainerPtrToValuePtr<void>(Loaded);
+		if (!PrincipalAssetPtr)
+		{
+			return FAssetData();
+		}
+
+		const FSoftObjectPath* PathPtr = IdentifierStructProp->ContainerPtrToValuePtr<FSoftObjectPath>(PrincipalAssetPtr);
+		if (!PathPtr || PathPtr->IsNull())
+		{
+			return FAssetData();
+		}
+
+		const FAssetData PrincipalAssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(*PathPtr);
+		return IsAssetSupportedByMetaHumanManager(PrincipalAssetData) ? PrincipalAssetData : FAssetData();
+	}
+} // namespace Private
+
 class FMetaHumanManagerImpl
 {
 	static void RegisterMenuItems()
@@ -468,6 +578,54 @@ class FMetaHumanManagerImpl
 							FExecuteAction::CreateStatic(&FMetaHumanManager::CreateWindow)
 						)
 					);
+		}
+	}
+
+	static void RegisterContentBrowserMenus()
+	{
+		// Surface "Open in MetaHuman Manager" on the asset context menu for the two
+		// MetaHuman-authored asset types whose lifecycle the manager owns.
+		// MetaHumanWardrobeItem is included because, while not a packageable type itself, its
+		// PrincipalAsset is — clicking on the wardrobe item opens MM and selects the
+		// underlying mesh / groom / outfit / character.
+		const FName ContextMenuPaths[] = {
+			TEXT("ContentBrowser.AssetContextMenu.MetaHumanCharacter"),
+			TEXT("ContentBrowser.AssetContextMenu.MetaHumanWardrobeItem"),
+		};
+
+		for (const FName MenuPath : ContextMenuPaths)
+		{
+			UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(MenuPath);
+			if (!Menu)
+			{
+				continue;
+			}
+
+			FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
+			Section.AddDynamicEntry(
+				ContentBrowserMenuEntryName,
+				FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+				{
+					// Use the FAssetData from the context — never trigger a load just to render the menu.
+					const UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>();
+					if (!Context || Context->SelectedAssets.IsEmpty())
+					{
+						return;
+					}
+
+					const FAssetData AssetForAction = Context->SelectedAssets[0];
+					InSection.AddMenuEntry(
+						ContentBrowserMenuEntryName,
+						LOCTEXT("OpenInMHM_Label", "Open in MetaHuman Manager"),
+						LOCTEXT("OpenInMHM_Tooltip", "Open the MetaHuman Manager window with this asset selected."),
+						FSlateIcon(FMetaHumanStyleSet::Get().GetStyleSetName(), "MenuIcon"),
+						FUIAction(FExecuteAction::CreateLambda([AssetForAction]()
+						{
+							FMetaHumanManager::OpenAndSelectAsset(AssetForAction);
+						}))
+					);
+				})
+			);
 		}
 	}
 
@@ -489,6 +647,7 @@ class FMetaHumanManagerImpl
 
 	// UI element names
 	static const FName MetaHumanManagerMenuItemName;
+	static const FName ContentBrowserMenuEntryName;
 
 	// Handle to UI instance
 	TWeakPtr<SWindow> MaybeCurrentWindow;
@@ -501,6 +660,7 @@ public:
 			// Register UI entrypoints
 			InitializeStyle();
 			RegisterMenuItems();
+			RegisterContentBrowserMenus();
 		}
 	}
 
@@ -535,6 +695,25 @@ public:
 			MaybeCurrentWindow = NewWindow.ToWeakPtr();
 		}
 	}
+
+	void OpenAndSelectAsset(const FAssetData& Asset)
+	{
+		// Resolve once before opening — for WardrobeItems this may load the asset to read
+		// PrincipalAsset via reflection, which is acceptable on an explicit user click.
+		const FAssetData Target = Private::ResolveSelectionTarget(Asset);
+
+		CreateWindow();
+
+		const TSharedPtr<SWindow> Window = MaybeCurrentWindow.Pin();
+		if (!Window.IsValid())
+		{
+			return;
+		}
+
+		// SMetaHumanManagerWindow is the only SWindow subclass we put into MaybeCurrentWindow.
+		const TSharedPtr<SMetaHumanManagerWindow> ManagerWindow = StaticCastSharedPtr<SMetaHumanManagerWindow>(Window);
+		ManagerWindow->SelectAsset(Target);
+	}
 };
 
 // Statics:
@@ -544,6 +723,7 @@ const FText FMetaHumanManagerImpl::MetaHumanManagerName = LOCTEXT("MenuName", "M
 
 // UI element names
 const FName FMetaHumanManagerImpl::MetaHumanManagerMenuItemName = TEXT("OpenMetaHumanManagerTab");
+const FName FMetaHumanManagerImpl::ContentBrowserMenuEntryName = TEXT("OpenInMetaHumanManager");
 
 
 void FMetaHumanManager::Initialize()
@@ -565,6 +745,14 @@ void FMetaHumanManager::CreateWindow()
 	if (Instance.IsValid())
 	{
 		Instance->CreateWindow();
+	}
+}
+
+void FMetaHumanManager::OpenAndSelectAsset(const FAssetData& Asset)
+{
+	if (Instance.IsValid())
+	{
+		Instance->OpenAndSelectAsset(Asset);
 	}
 }
 

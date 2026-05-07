@@ -388,6 +388,44 @@ void SNavigationSection::RefreshList()
 	}
 }
 
+void SNavigationSection::Expand()
+{
+	if (ExpandableArea.IsValid())
+	{
+		// SetExpanded fires OnAreaExpansionChanged, which routes through OnExpansionChanged
+		// and notifies SAssetGroupNavigation to collapse the other sections.
+		ExpandableArea->SetExpanded(true);
+	}
+}
+
+bool SNavigationSection::SelectAsset(const FAssetData& Asset)
+{
+	if (!SectionItem.IsValid() || !ItemsList.IsValid())
+	{
+		return false;
+	}
+
+	const FName TargetPackage = Asset.PackageName;
+	for (const TSharedRef<FMetaHumanAssetDescription>& Item : DisplayedItems)
+	{
+		if (Item->AssetData.PackageName == TargetPackage)
+		{
+			ItemsList->SetSelection(Item);
+
+			// SetSelection above uses ESelectInfo::Direct which OnSelectionChanged
+			// intentionally ignores, so fire the navigate callback explicitly to update
+			// the parent's detail pane. This mirrors the initial-selection path in Construct.
+			FNavigatePayload Payload;
+			Payload.DetailItems = {Item};
+			Payload.MultiSelectItems = {Item};
+			NavigateCallback.ExecuteIfBound(Payload);
+			return true;
+		}
+	}
+
+	return false;
+}
+
 int32 SNavigationSection::GetCheckedCountInSection() const
 {
 	if (CheckedItems == nullptr || CheckedItems->IsEmpty() || !SectionItem.IsValid())
@@ -723,6 +761,29 @@ void SAssetGroupNavigation::RefreshAllSectionLists()
 	for (const TSharedRef<SNavigationSection>& Section : SectionWidgets)
 	{
 		Section->RefreshList();
+	}
+}
+
+void SAssetGroupNavigation::SelectAsset(const FAssetData& Asset)
+{
+	if (!Asset.IsValid())
+	{
+		return;
+	}
+
+	for (const TSharedRef<SNavigationSection>& Section : SectionWidgets)
+	{
+		// Expand the matching section first so the SListView selection has somewhere to land.
+		// Expand cascades through OnExpansionChanged to collapse the other sections.
+		Section->Expand();
+		if (Section->SelectAsset(Asset))
+		{
+			return;
+		}
+
+		// SelectAsset failed on this section — collapse it again so the next iteration's
+		// Expand() doesn't leave us with multiple expanded sections if no match is ever found.
+		Section->Collapse();
 	}
 }
 
