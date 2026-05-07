@@ -4,8 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
-#include "Widgets/SMaterialDiffTable.h"  // for FOnNavigateToShaderAsset / FOnRequestSaveFilePath
-#include "Widgets/SShaderCostTreeMap.h"  // for FOnExtendShaderAssetContextMenu / FOnOpenShaderAssetInContentBrowser
+#include "Widgets/SMaterialDiffTable.h"   // for FOnNavigateToShaderAsset
+#include "Widgets/SShaderCostTreeMap.h"   // for FOnExtendShaderAssetContextMenu / FOnOpenShaderAssetInContentBrowser
+#include "Widgets/SShaderSessionView.h"   // for FOnFetchMaterialHierarchy
 
 struct FShaderAuditSession;
 class FTabManager;
@@ -34,6 +35,8 @@ public:
 		SLATE_EVENT(FOnOpenShaderAssetInContentBrowser, OnOpenAssetInContentBrowser)
 		/** Handles asset-hyperlink clicks in the material-diff table. */
 		SLATE_EVENT(FOnNavigateToShaderAsset, OnNavigateToAsset)
+		/** Provides the material parent map (typically by walking the editor's Asset Registry). */
+		SLATE_EVENT(FOnFetchMaterialHierarchy, OnFetchMaterialHierarchy)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -61,6 +64,7 @@ private:
 	FOnExtendShaderAssetContextMenu    OnExtendAssetContextMenuHook;
 	FOnOpenShaderAssetInContentBrowser OnOpenAssetInContentBrowserHook;
 	FOnNavigateToShaderAsset           OnNavigateToAssetHook;
+	FOnFetchMaterialHierarchy          OnFetchMaterialHierarchyHook;
 
 	// Track open session tabs to avoid duplicates (key = SessionId)
 	TMap<int32, TWeakPtr<SDockTab>> OpenSessionTabs;

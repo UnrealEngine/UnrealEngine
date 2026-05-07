@@ -16,6 +16,7 @@
 #include "MaterialValidationModule.h"
 #include "Modules/ModuleManager.h"
 #include "ShaderAuditEditorSubsystem.h"
+#include "ShaderAuditSession.h"
 #include "ShaderAuditUtils.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Subsystems/EditorAssetSubsystem.h"
@@ -27,7 +28,6 @@
 #define LOCTEXT_NAMESPACE "ShaderAudit"
 
 DEFINE_LOG_CATEGORY(LogShaderAudit);
-
 
 // ---------------------------------------------------------------------------
 // Editor-side implementations of widget hooks.
@@ -95,6 +95,22 @@ namespace UE::ShaderAudit::Editor
 			FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 			ContentBrowserModule.Get().SyncBrowserToAssets({ AssetData });
 		}
+	}
+
+	static void FetchMaterialHierarchy(TSharedPtr<FShaderAuditSession> Session)
+	{
+		if (!Session.IsValid())
+		{
+			return;
+		}
+		const UE::ShaderAudit::Utils::FMaterialParentMapResult MapResult = UE::ShaderAudit::Utils::BuildMaterialParentMap(FString());
+		TMap<FString, FString> ParentMap;
+		ParentMap.Reserve(MapResult.Pairs.Num());
+		for (const UE::ShaderAudit::Utils::FMaterialParentEntry& Entry : MapResult.Pairs)
+		{
+			ParentMap.Add(Entry.Child, Entry.Parent);
+		}
+		Session->SetupMaterialParents(ParentMap);
 	}
 
 }
@@ -179,6 +195,7 @@ TSharedRef<SDockTab> FShaderAuditEditorModule::SpawnToolTab(const FSpawnTabArgs&
 				.OnExtendAssetContextMenu_Static(&UE::ShaderAudit::Editor::ExtendAssetContextMenu)
 				.OnOpenAssetInContentBrowser_Static(&UE::ShaderAudit::Editor::OpenAssetInContentBrowser)
 				.OnNavigateToAsset_Static(&UE::ShaderAudit::Editor::NavigateToAsset)
+				.OnFetchMaterialHierarchy_Static(&UE::ShaderAudit::Editor::FetchMaterialHierarchy)
 		]
 	);
 
