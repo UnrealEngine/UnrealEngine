@@ -2,15 +2,58 @@
 
 #include "LevelStreamingPersistenceSettings.h"
 #include "UObject/UnrealType.h"
+#include "GameFramework/Actor.h"
 
+ULevelStreamingPersistenceSettings::ULevelStreamingPersistenceSettings()
+{
+#if WITH_EDITOR
+	PropertyOwningClassFilter.Add(AActor::StaticClass()->GetPathName());
+	PropertyOwningClassFilter.Add(UActorComponent::StaticClass()->GetPathName());
+#endif
+}
+
+bool ULevelStreamingPersistenceSettings::ShouldPersistRuntimeActorClass(TSubclassOf<AActor> Class) const
+{
+	UClass* SuperClass = Class;
+	while (SuperClass && SuperClass != UObject::StaticClass())
+	{
+		if (RuntimeRespawnedActorClasses.Contains(SuperClass))
+		{
+			return true;
+		}
+		SuperClass = SuperClass->GetSuperClass();
+	}
+	return false;
+}
+
+bool ULevelStreamingPersistenceSettings::ShouldPersistActorDestruction(const AActor* Actor) const
+{
+	if (bPersistAllActorDestruction)
+	{
+		return true;
+	}
+
+	UClass* SuperClass = Actor ? Actor->GetClass() : nullptr;
+	while (SuperClass && SuperClass != UObject::StaticClass())
+	{
+		if (PersistedActorDestructionAllowList.Contains(SuperClass))
+		{
+			return true;
+		}
+		SuperClass = SuperClass->GetSuperClass();
+	}
+	return false;
+}
+
+#if WITH_EDITOR
 TArray<FString> ULevelStreamingPersistenceSettings::ListClassProperties()
 {
 	TSet<FString> Options;
-	for (const FLevelStreamingPersistenceClassSettings& EditableProp : PersistenceSettingsPerClass)
+	for (const FSoftClassPath& ClassPath : PropertyOwningClassFilter)
 	{
-		if (UClass* Class = EditableProp.ObjectClass.TryLoadClass<UObject>())
+		if (UClass* Class = ClassPath.TryLoadClass<UObject>())
 		{
-			for (TFieldIterator<FProperty> PropertyIt(Class); PropertyIt; ++PropertyIt)
+			for (TFieldIterator<FProperty> PropertyIt(Class, EFieldIterationFlags::None); PropertyIt; ++PropertyIt)
 			{
 				// Properties that aren't instance editable aren't supported for persistence.
 				// For BP variables, users can just mark them instance editable. For native
@@ -27,35 +70,4 @@ TArray<FString> ULevelStreamingPersistenceSettings::ListClassProperties()
 	OptionsSorted.Sort();
 	return OptionsSorted;
 }
-
-TArray<FLevelStreamingPersistentProperty> ULevelStreamingPersistenceSettings::GetPersistedProperties() const
-{
-	// Convert into TSets to avoid duplicate entries
-	TSet<FLevelStreamingPersistentProperty> Result;
-
-	// First, append directly configured property paths. This was the original, INI-only way to configure properties to persist.
-	Result.Append(Properties);
-
-	// Then, iterate the project settings exposed class settings and gather properties from there.
-	for (const FLevelStreamingPersistenceClassSettings& EditableProp : PersistenceSettingsPerClass)
-	{
-		for (const FString& PublicProp : EditableProp.PublicPersistedProps)
-		{
-			FLevelStreamingPersistentProperty RawProp;
-			RawProp.Path = PublicProp;
-			RawProp.bIsPublic = true;
-			Result.Add(RawProp);
-		}
-
-		for (const FString& PrivateProp : EditableProp.PrivatePersistedProps)
-		{
-			FLevelStreamingPersistentProperty RawProp;
-			RawProp.Path = PrivateProp;
-			RawProp.bIsPublic = false;
-			Result.Add(RawProp);
-		}
-
-	}
-
-	return Result.Array();
-}
+#endif
