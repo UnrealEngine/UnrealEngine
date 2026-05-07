@@ -115,9 +115,11 @@ float PV::ParametricDistributionHelper::ComputeAttachmentScale(
 
 	if (ScaleSettings.ScaleRampBasis == FParametricSettings::EDistributionBasis::Branch)
 	{
+		const float ModifiedLengthRatio = FMath::Lerp(1,LengthRatio, ScaleSettings.BranchScaleImpact);
+		
 		ScaleRampValue = FMath::GetMappedRangeValueClamped(
 			FVector2f(0.0f, 1.0f),
-			FVector2f(0.0f, LengthRatio),
+			FVector2f(0.0f, ModifiedLengthRatio),
 			ScaleRampValue);
 	}
 
@@ -429,7 +431,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 				FMath::IsNearlyEqual(AttachmentPointLengthFromRoot, LFRofTip, 0.001f) &&
 				(BranchGradientRemapped >= 0.999f || FMath::IsNearlyEqual(BranchGradientRemapped, SpacingSettings.RelativeEnd, 0.001f));
 			
-			if (j == 0 || bIsTipInstance)
+			if (j == 0 || (bIsTipInstance && PhyllotaxySettings.bSingleBudTip))
 			{
 				NumBuds = 1;
 			}

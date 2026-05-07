@@ -40,8 +40,15 @@ bool UPVGrafterSettings::CanEditChange(const FProperty* InProperty) const
 	{
 		return true;
 	}
-
+	
 	const FName PropertyName = InProperty->GetFName();
+	
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(FPVHormonePhyllotaxySettings, bSingleBudTip)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(FPVParametricPhyllotaxySettings, bSingleBudTip))
+	{
+		return false;
+	}
+	
 	const UStruct* OwnerStruct = InProperty->GetOwnerStruct();
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVGrafterSettings, ParametricSettings))
@@ -321,7 +328,8 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 			.BaseScale = ParametricSettings.ScaleSettings.BaseScale,
 			.RandomizeScaleMinimum = ParametricSettings.ScaleSettings.RandomizeScaleMinimum,
 			.RandomizeScaleMaximum = ParametricSettings.ScaleSettings.RandomizeScaleMaximum,
-			.ScaleRamp = &ParametricSettings.ScaleSettings.ScaleRamp
+			.ScaleRamp = &ParametricSettings.ScaleSettings.ScaleRamp,
+			.BranchScaleImpact = ParametricSettings.ScaleSettings.BranchScaleImpact
 		};
 
 		FPVGrafter::DistributeGraftWithParametricSettings(

@@ -39,6 +39,7 @@ namespace PV::ParametricDistributionHelper
 			const EPhyllotaxyFormation PhyllotaxyFormation;
 			const int32 MinimumNodeBuds;
 			const int32 MaximumNodeBuds;
+			const bool bSingleBudTip = true;
 			const float PhyllotaxyAdditionalAngle;
 			const bool ResetPhyllotaxy;
 			const float PhyllotaxyOffset;
@@ -61,6 +62,7 @@ namespace PV::ParametricDistributionHelper
 			const float RandomizeScaleMinimum;
 			const float RandomizeScaleMaximum;
 			const FPVFloatRamp* ScaleRamp;
+			const float BranchScaleImpact;
 		};
 	}
 
