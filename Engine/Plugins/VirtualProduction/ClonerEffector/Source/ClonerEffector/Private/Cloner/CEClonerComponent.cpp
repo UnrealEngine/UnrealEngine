@@ -33,6 +33,7 @@
 #include "Misc/MessageDialog.h"
 #include "Misc/ScopedSlowTask.h"
 #include "ScopedTransaction.h"
+#include "UObject/ObjectSaveContext.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "CEClonerComponent"
@@ -121,6 +122,15 @@ void UCEClonerComponent::PostLoad()
 }
 
 #if WITH_EDITOR
+void UCEClonerComponent::PreSave(FObjectPreSaveContext InSaveContext)
+{
+	Super::PreSave(InSaveContext);
+
+	// Used MIDs could get gc'd on save, causing the mesh renderer to have an array of dangling pointers.
+	// MarkRenderStateDirty to update to the latest state.
+	MarkRenderStateDirty();
+}
+
 void UCEClonerComponent::PreDuplicate(FObjectDuplicationParameters& InParams)
 {
 	Super::PreDuplicate(InParams);
