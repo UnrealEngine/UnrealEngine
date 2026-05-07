@@ -3,7 +3,6 @@
 #include "MuCOE/Nodes/CONodeClipMeshWithMesh.h"
 
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
-#include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 
 

@@ -36,6 +36,7 @@
 #include "MuT/NodeString.h"
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeMaterialModify.h"
+#include "MuT/NodeMeshClipWithMesh.h"
 #include "MuT/NodeModifierSurfaceEdit.h"
 #include "MuT/Table.h"
 #include "MuT/TablePrivate.h"
@@ -44,6 +45,7 @@
 
 namespace UE::Mutable::Private
 {
+	class NodeSkeletalMeshClipWithSkeletalMesh;
 	class NodeImageObject;
 	class NodeSkeletalMeshObjectConvert;
 	class NodeSkeletalMeshObjectSwitch;
@@ -930,6 +932,7 @@ namespace UE::Mutable::Private
 		void GenerateSkeletalMesh_Modify(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshModify*);
 		void GenerateSkeletalMesh_Transform(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshTransform*);
 		void GenerateSkeletalMesh_TransformWithBone(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshTransformWithBone*);
+		void GenerateSkeletalMesh_ClipWithSkeletalMesh(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshClipWithSkeletalMesh*);
 
     	//-----------------------------------------------------------------------------------------
     	// Skeletal Mesh Object
@@ -951,9 +954,6 @@ namespace UE::Mutable::Private
     	void GenerateSkeletalMeshObject_Convert(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectConvert*);
     	void GenerateSkeletalMeshObject_Parameter(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectParameter*);
     	void GenerateSkeletalMeshObject_Switch(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectSwitch*);
-
-// TODO SKM
-//		void GenerateSkeletalMesh_ClipMeshWithMesh(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshClipMeshWithMesh*);
 
     	//-----------------------------------------------------------------------------------------
     	struct FExternalGenerationOptions 

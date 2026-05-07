@@ -13,6 +13,7 @@
 
 #include "CustomizableObjectEditor.generated.h"
 
+class UCONodeClipSkeletalMeshWithSkeletalMesh;
 struct FMutableSourceTextureData;
 struct FMutableSourceMeshData;
 enum class ECustomizableObjectProjectorType : uint8;
@@ -112,7 +113,6 @@ public:
 
 	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
 	virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
-	void CreateCommentBoxFromKey();
 
 	/**
 	 * Initialize a new Customizable Object editor. Called immediately after construction.
@@ -345,6 +345,12 @@ private:
 	
 	TSharedPtr<SWidget> StatsWidget;
 
+	/** Pointer to the CLip Skeletal Mesh with Skeletal Mesh node that was being shown in the CO Editor*/
+	TStrongObjectPtr<UCONodeClipSkeletalMeshWithSkeletalMesh> PreviouslySelectedNodeWithPreview = nullptr;
+	
+	/** Handle for the callback performed when the PreviewMesh of the PreviouslySelectedNodeWithPreview is changed (or any of its related properties) */
+	FDelegateHandle PreviewMeshChangedDelegateHandle;
+	
 protected:
 	/** @return the documentation location for this editor */
 	virtual FString GetDocumentationLink() const override;

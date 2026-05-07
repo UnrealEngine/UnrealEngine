@@ -7,23 +7,25 @@
 #include "GenerateMutableSourceMaterial.h"
 #include "GenerateMutableSourceMesh.h"
 #include "GenerateMutableSourceSurface.h"
+#include "GenerateMutableSourceTransform.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CONodeMutableSkeletalMeshMerge.h"
 #include "MuCOE/Nodes/CONodeMutableSkeletalMeshModify.h"
 #include "MuCOE/Nodes/CONodeMutableSkeletalMeshMorph.h"
+#include "MuCOE/Nodes/CONodeMutableSkeletalMeshTransformWithBone.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
 #include "MuT/NodeSkeletalMeshSwitch.h"
+#include "MuT/NodeSkeletalMeshTransform.h"
 #include "MuT/NodeSkeletalMeshVariation.h"
-#include <MuCOE/Nodes/CONodeSkeletalMeshVariation.h>
+#include "MuCOE/Nodes/CONodeSkeletalMeshVariation.h"
 
 #include "GenerateMutableSourceSkeletalMeshObject.h"
-#include "GenerateMutableSourceTransform.h"
-#include "MuCOE/Nodes/CONodeMutableSkeletalMeshTransformWithBone.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
+#include "MuCOE/Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuR/MutableTrace.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
+#include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
@@ -165,7 +167,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	Ptr<NodeSkeletalMeshMorph> GenerateMutableSkeletalMeshMorph(const UCONodeMutableSkeletalMeshMorph& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	Ptr<NodeSkeletalMeshMorph> GenerateMutableSourceSkeletalMeshMorph(const UCONodeMutableSkeletalMeshMorph& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		Ptr<NodeSkeletalMeshMorph> Result = new NodeSkeletalMeshMorph();
 
@@ -343,6 +345,64 @@ namespace UE::Mutable::Private
 	}
 
 
+	Ptr<NodeSkeletalMeshClipWithSkeletalMesh> GenerateMutableSourceSkeletalMeshClip(const UCONodeClipSkeletalMeshWithSkeletalMesh& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	{
+		Ptr<NodeSkeletalMeshClipWithSkeletalMesh> Result = new UE::Mutable::Private::NodeSkeletalMeshClipWithSkeletalMesh();
+
+		// Base Mesh
+		const UEdGraphPin* BaseSkeletalMeshPin = Node.BaseSkeletalMeshPin.Get();
+		check(BaseSkeletalMeshPin);
+		if (const UEdGraphPin* ConnectedSkeletalMeshPin = FollowInputPin(*BaseSkeletalMeshPin))
+		{
+			Result->SourceSkeletalMesh = GenerateMutableSourceSkeletalMesh(ConnectedSkeletalMeshPin, GenerationContext, Options);
+		}
+		else
+		{
+			const FText ErrorMsg = LOCTEXT("ClipSkeletalMeshWithSkeletalMesh_Base_Mesh_missing", "This node requires an input base skeletal mesh.");
+			GenerationContext.Log(ErrorMsg, &Node, EMessageSeverity::Warning);
+		}
+
+		// Clipping mesh
+		const UEdGraphPin* ClippingSkeletalMeshPin = Node.ClipSkeletalMeshPin.Get();
+		check(ClippingSkeletalMeshPin);
+		if (const UEdGraphPin* ConnectedSkeletalMeshPin = FollowInputPin(*ClippingSkeletalMeshPin))
+		{
+			constexpr EMutableMeshConversionFlags ClipMeshFlags =
+				EMutableMeshConversionFlags::IgnoreSkinning |
+				EMutableMeshConversionFlags::IgnorePhysics |
+				EMutableMeshConversionFlags::IgnoreMorphs |
+				EMutableMeshConversionFlags::IgnoreTexCoords |
+				EMutableMeshConversionFlags::IgnoreAUD |
+				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+			GenerationContext.MeshGenerationFlags.Push(ClipMeshFlags);
+			
+			Ptr<NodeSkeletalMesh> ClipMesh = GenerateMutableSourceSkeletalMesh(ConnectedSkeletalMeshPin, GenerationContext, Options);
+
+		 	if (const FMatrix Matrix = Node.Transform.ToMatrixWithScale(); Matrix != FMatrix::Identity)
+			{
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshTransform> TransformSkeletalMesh = new UE::Mutable::Private::NodeSkeletalMeshTransform();
+				TransformSkeletalMesh->Source = ClipMesh;
+			 
+				TransformSkeletalMesh->Transform = FMatrix44f(Matrix);
+				ClipMesh = TransformSkeletalMesh;
+			}
+
+			Result->ClipSkeletalMesh = ClipMesh;
+			
+			GenerationContext.MeshGenerationFlags.Pop();
+		}
+		else
+		{
+			const FText ErrorMsg = LOCTEXT("ClipSkeletalMeshWithSkeletalMesh_Clipping_Mesh_missing", "This node requires an input clipping skeletal mesh.");
+			GenerationContext.Log(ErrorMsg, &Node, EMessageSeverity::Warning);
+		}
+
+		Result->FaceCullStrategy = Node.FaceCullStrategy;
+		
+		return Result;
+	}
+	
+
 	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMesh(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceSkeletalMesh);
@@ -383,7 +443,7 @@ namespace UE::Mutable::Private
 		}
 		else if (const UCONodeMutableSkeletalMeshMorph* SkeletalMeshMorphNode = Cast<UCONodeMutableSkeletalMeshMorph>(Node))
 		{
-			Result = GenerateMutableSkeletalMeshMorph(*SkeletalMeshMorphNode, GenerationContext, Options);
+			Result = GenerateMutableSourceSkeletalMeshMorph(*SkeletalMeshMorphNode, GenerationContext, Options);
 		}
 		else if (UCONodeSwitch* SkeletalMeshSwitchNode = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh))
 		{
@@ -397,9 +457,9 @@ namespace UE::Mutable::Private
 		{
 			Result = GenerateMutableSourceSkeletalMeshParameter(*SkeletalMeshParameterNode, GenerationContext, Options);
 		}
-		else if (UCONodeMutableSkeletalMeshTransformWithBone* MutableSkeletalMeshTransformWithBoneNode = Cast<UCONodeMutableSkeletalMeshTransformWithBone>(Node))
+		else if (UCONodeClipSkeletalMeshWithSkeletalMesh* SkeletalMeshClipNode = Cast<UCONodeClipSkeletalMeshWithSkeletalMesh>(Node))
 		{
-			Result = GenerateMutableSkeletalMeshTransformWithBone(*MutableSkeletalMeshTransformWithBoneNode, GenerationContext, Options);
+			Result = GenerateMutableSourceSkeletalMeshClip(*SkeletalMeshClipNode, GenerationContext, Options);
 		}
 		else
 		{

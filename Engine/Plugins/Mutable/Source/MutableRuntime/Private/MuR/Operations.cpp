@@ -860,6 +860,15 @@ namespace UE::Mutable::Private
         	break;
         }
 
+        case EOpType::SK_CLIPMESHWITHMESH:
+        {
+        	FOperation::FSkeletalMeshClipMeshWithMeshArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshClipMeshWithMeshArgs>(at);
+        	f(Args.Source);
+        	f(Args.Clip);
+
+        	break;
+        }
+
         case EOpType::SKO_CONVERT:
         {
         	FOperation::FSkeletalMeshObjectConvertArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshObjectConvertArgs>(at);
@@ -968,6 +977,13 @@ namespace UE::Mutable::Private
         {
         	const FOperation::MaterialSkeletalMeshBreakArgs Args = program.GetOpArgs<FOperation::MaterialSkeletalMeshBreakArgs>(at);
         	f(Args.SkeletalMesh);
+        	break;
+        }
+        	
+        case EOpType::SK_TRANSFORM:
+        {
+        	const FOperation::FSkeletalMeshTransformArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshTransformArgs>(at);
+        	f(Args.Source);
         	break;
         }
         	
