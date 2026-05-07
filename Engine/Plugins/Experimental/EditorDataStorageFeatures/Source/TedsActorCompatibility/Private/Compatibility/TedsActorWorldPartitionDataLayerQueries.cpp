@@ -80,7 +80,7 @@ void UActorWorldPartitionDataLayerDataStorageFactory::RegisterActorAddWorldParti
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Actor World Partition Data Layer Object to New Column"),
-			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)).SetExecutionMode(EExecutionMode::GameThread),
+			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)).SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& Object, const FTypedElementWorldColumn& WorldColumn)
 			{
 				// Return if not a WP World

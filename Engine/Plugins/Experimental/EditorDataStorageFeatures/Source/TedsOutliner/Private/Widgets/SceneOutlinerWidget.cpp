@@ -19,6 +19,7 @@
 #include "TedsOutlinerMode.h"
 #include "TedsOutlinerModeSettings.h"
 #include "TedsOutlinerImpl.h"
+#include "Columns/TedsActorWorldPartitionColumns.h"
 #include "EditorActorFolders.h"
 #include "Editor.h"
 #include "Engine/GameViewportClient.h"
@@ -36,7 +37,11 @@
 #include "WorldTreeItem.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ScopedTransaction.h"
+#include "Subsystems/ActorEditorContextSubsystem.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
+#include "WorldPartition/DataLayer/DataLayerInstance.h"
+#include "WorldPartition/DataLayer/DataLayerManager.h"
+#include "WorldPartition/DataLayer/WorldDataLayers.h"
 
 #define LOCTEXT_NAMESPACE "SceneOutlinerWidget"
 
@@ -349,11 +354,16 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 		nullptr,
 		[DataStorage, IsLevelALevelInstance](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
 		 {
-			if (DataStorage && Context.CurrentTableHasColumns<FTypedElementLevelColumn>())
+			if (DataStorage)
 			{
 				if (const FTypedElementLevelColumn* LevelColumn = DataStorage->GetColumn<FTypedElementLevelColumn>(Context.GetCurrentRow()))
 				{
 					return !IsLevelALevelInstance(*LevelColumn, WorldColumn);
+				}
+				if (const FFolderCompatibilityColumn* FolderColumn = DataStorage->GetColumn<FFolderCompatibilityColumn>(Context.GetCurrentRow()))
+				{
+					const ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(FolderColumn->Folder.GetRootObjectPtr());
+					return LevelInstance == nullptr;
 				}
 			}
 
@@ -413,10 +423,12 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 		}));
 
 	// Only in any Current Data Layers
-	// TODO When in TEDS
+	const FName ShowOnlyInCurrentDataLayerName = TEXT("ShowOnlyInCurrentDataLayer");
+	Filters.Add(ShowOnlyInCurrentDataLayerName, MakeShared<FTedsSceneOutlinerCurrentDataLayerFilter>(ShowOnlyInCurrentDataLayerName));
 
 	// Only in Current Content Bundle
-	// TODO When in TEDS
+	const FName ShowOnlyInCurrentContentBundleName = TEXT("ShowOnlyInCurrentContentBundle");
+	Filters.Add(ShowOnlyInCurrentContentBundleName, MakeShared<FTedsSceneOutlinerCurrentContentBundleFilter>(ShowOnlyInCurrentContentBundleName));
 
 	// Hide Actor Components
 	const FName HideComponentsFilterName = TEXT("HideComponentsFilter");
@@ -436,7 +448,17 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 		));
 
 	// Hide Unloaded Actors
-	// TODO When in TEDS
+	const FName HideUnloadedActorsFilterName = TEXT("HideUnloadedActorsFilter");
+    Filters.Add(HideUnloadedActorsFilterName, MakeShared<FTedsOutlinerFilter>(
+    	HideUnloadedActorsFilterName,
+    	LOCTEXT("ToggleHideUnloadedActors", "Hide Unloaded Actors"),
+    	LOCTEXT("ToggleHideUnloadedActorsToolTip", "When enabled, hides all unloaded world partition actors."),
+    	NAME_None,
+    	nullptr,
+    	[](TConstQueryContext<CurrentTableInfo> Context)
+    	{
+			return !Context.CurrentTableHasColumns<FActorDescTag>();
+    	}));
 
 	// Hide Empty Folders
 	const FName HideEmptyFoldersFilterName = TEXT("HideEmptyFoldersFilter");
@@ -903,5 +925,154 @@ void FTedsSceneOutlinerWidgetConstructor::AddFavoriteFilters(UE::Editor::DataSto
 			.Compile())
 		));
 }
+
+FTedsSceneOutlinerActorEditorContextSubsystemFilter::FTedsSceneOutlinerActorEditorContextSubsystemFilter(const FName& InFilterName, const FText InFilterDisplayName,
+	const FText InFilterTooltip, const UE::Editor::DataStorage::Queries::TConstQueryFunction<bool>& InFilterQuery)
+	: FTedsOutlinerFilter(
+		InFilterName,
+		InFilterDisplayName,
+		InFilterTooltip,
+		NAME_None,
+		nullptr,
+		InFilterQuery)
+{
+	using namespace UE::Editor::DataStorage;
+
+	WorldPartitionModule = FModuleManager::GetModulePtr<IWorldPartitionEditorModule>("WorldPartitionEditor");
+	DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+}
+
+FTedsSceneOutlinerActorEditorContextSubsystemFilter::~FTedsSceneOutlinerActorEditorContextSubsystemFilter()
+{
+	if (OnActorEditorContextSubsystemChangedDelegate.IsValid())
+	{
+		if (UActorEditorContextSubsystem* ActorEditorContextSubsystem = UActorEditorContextSubsystem::Get())
+		{
+			ActorEditorContextSubsystem->OnActorEditorContextSubsystemChanged().Remove(OnActorEditorContextSubsystemChangedDelegate);
+		}
+	}
+}
+
+void FTedsSceneOutlinerActorEditorContextSubsystemFilter::ActiveStateChanged(bool bActive)
+{
+	if (UActorEditorContextSubsystem* ActorEditorContextSubsystem = UActorEditorContextSubsystem::Get())
+	{
+		if (bActive)
+		{
+			OnActorEditorContextSubsystemChangedDelegate = ActorEditorContextSubsystem->OnActorEditorContextSubsystemChanged()
+				.AddRaw(this, &FTedsSceneOutlinerActorEditorContextSubsystemFilter::OnActorEditorContextSubsystemChanged);
+		}
+		else
+		{
+			ActorEditorContextSubsystem->OnActorEditorContextSubsystemChanged().Remove(OnActorEditorContextSubsystemChangedDelegate);
+			OnActorEditorContextSubsystemChangedDelegate.Reset();
+		}
+	}
+	
+	FTedsOutlinerFilter::ActiveStateChanged(bActive);
+}
+
+void FTedsSceneOutlinerActorEditorContextSubsystemFilter::OnActorEditorContextSubsystemChanged() const
+{
+	if (const TSharedPtr<UE::Editor::Outliner::FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin();
+		TedsOutlinerImplPin.IsValid() && WorldPartitionModule)
+	{
+		TedsOutlinerImplPin->FullRefresh();
+	}
+}
+
+FTedsSceneOutlinerCurrentDataLayerFilter::FTedsSceneOutlinerCurrentDataLayerFilter(const FName& InFilterName)
+	: FTedsSceneOutlinerActorEditorContextSubsystemFilter(
+	InFilterName,
+	LOCTEXT("ToggleShowOnlyCurrentDataLayers", "Only in any Current Data Layers"),
+	LOCTEXT("ToggleShowOnlyCurrentDataLayersToolTip", "When enabled, only shows Actors that are in any Current Data Layers."),
+	UE::Editor::DataStorage::Queries::BuildConstQueryFunction<bool>(
+	[this](UE::Editor::DataStorage::Queries::TConstQueryContext<UE::Editor::DataStorage::Queries::SingleRowInfo,
+		UE::Editor::DataStorage::Queries::CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
+		{
+			using namespace UE::Editor::DataStorage;
+
+			const AWorldDataLayers* WorldDataLayers = WorldColumn.World.IsValid() ? WorldColumn.World->GetCurrentLevel()->GetWorldDataLayers() : nullptr;
+			if (!DataStorage || !WorldDataLayers || WorldDataLayers->GetActorEditorContextDataLayers().IsEmpty())
+			{
+			   return true;
+			}
+
+			if (Context.CurrentTableHasColumns<FWorldPartitionDataLayerColumn>())
+			{
+				if (const FWorldPartitionHandleColumn* HandleColumn = DataStorage->GetColumn<FWorldPartitionHandleColumn>(Context.GetCurrentRow()))
+				{
+				   if (const FWorldPartitionActorDescInstance* const ActorDescInstance = *HandleColumn->Handle)
+				   {
+					   const UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(WorldColumn.World.Get());
+					   for (const UDataLayerInstance* const DataLayerInstance : DataLayerManager->GetDataLayerInstances(ActorDescInstance->GetDataLayerInstanceNames().ToArray()))
+					   {
+						   if (DataLayerInstance->IsInActorEditorContext())
+						   {
+							   return true;
+						   }
+					   }
+					   return false;
+				   }
+				}
+
+				if (const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(Context.GetCurrentRow()))
+				{
+				   if (const AActor* Actor = Cast<AActor>(ObjectColumn->Object.Get()))
+				   {
+					   for (const UDataLayerInstance* DataLayerInstance : Actor->GetDataLayerInstances())
+					   {
+						   if (DataLayerInstance->IsInActorEditorContext())
+						   {
+							   return true;
+						   }
+					   }
+					   return false;
+				   }
+				}
+			}
+
+			return false;
+		}))
+{}
+
+FTedsSceneOutlinerCurrentContentBundleFilter::FTedsSceneOutlinerCurrentContentBundleFilter(const FName& InFilterName)
+	: FTedsSceneOutlinerActorEditorContextSubsystemFilter(
+	InFilterName,
+	LOCTEXT("ToggleShowOnlyCurrentContentBundle", "Only in Current Content Bundle"),
+	LOCTEXT("ToggleShowOnlyCurrentContentBundleToolTip", "When enabled, only shows Actors that are in the Current Content Bundle."),
+	UE::Editor::DataStorage::Queries::BuildConstQueryFunction<bool>(
+	[this](UE::Editor::DataStorage::Queries::TConstQueryContext<UE::Editor::DataStorage::Queries::SingleRowInfo,
+		UE::Editor::DataStorage::Queries::CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
+		{
+			using namespace UE::Editor::DataStorage;
+	  		
+			if (WorldPartitionModule && WorldPartitionModule->IsEditingContentBundle() )
+			{
+				// Only Unloaded Actors and Actors can have content bundles
+				if (Context.CurrentTableHasColumns<FWorldPartitionContentBundleColumn>())
+				{
+					if (const FWorldPartitionHandleColumn* HandleColumn = DataStorage->GetColumn<FWorldPartitionHandleColumn>(Context.GetCurrentRow()))
+					{
+						if (const FWorldPartitionActorDescInstance* const ActorDescInstance = *HandleColumn->Handle)
+						{
+							const FGuid& Guid = ActorDescInstance->GetContentBundleGuid();
+							return Guid.IsValid() && WorldPartitionModule->IsEditingContentBundle(Guid);
+						}
+					}
+					if (const FTypedElementUObjectColumn* ObjColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(Context.GetCurrentRow()))
+					{
+						if (const AActor* Actor = Cast<AActor>(ObjColumn->Object.Get()))
+						{
+							const FGuid& Guid = Actor->GetContentBundleGuid();
+							return Guid.IsValid() && WorldPartitionModule->IsEditingContentBundle(Guid);
+						}
+					}
+				}
+				return false;
+			}
+			return true;
+		}))
+{}
 
 #undef LOCTEXT_NAMESPACE
