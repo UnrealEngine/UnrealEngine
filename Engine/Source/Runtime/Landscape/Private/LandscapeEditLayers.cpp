@@ -5025,7 +5025,7 @@ void ALandscape::UpdateForChangedHeightmaps(const TArrayView<FLandscapeEditLayer
 			ComponentReadbackResult.LandscapeComponent->SetPendingCollisionDataUpdate(true);
 		}
 
-		const uint32 HeightUpdateMode = ComponentReadbackResult.UpdateModes & (ELandscapeLayerUpdateMode::Update_Heightmap_All | ELandscapeLayerUpdateMode::Update_Heightmap_Editing | ELandscapeLayerUpdateMode::Update_Heightmap_Editing_NoCollision);
+		const uint32 HeightUpdateMode = ComponentReadbackResult.UpdateModes & (ELandscapeLayerUpdateMode::Update_Heightmap_All_Modes | ELandscapeLayerUpdateMode::Update_Heightmap_Editing | ELandscapeLayerUpdateMode::Update_Heightmap_Editing_NoCollision);
 
 		// Only update collision if there was an actual change performed on the source data : 
 		if (ComponentReadbackResult.LandscapeComponent->GetPendingCollisionDataUpdate())
@@ -5673,8 +5673,9 @@ bool ALandscape::ResolveLayersTexture(
 	return bChanged;
 }
 
-void ALandscape::ReallocateLayersWeightmaps(FUpdateLayersContentContext& InUpdateLayersContentContext, const TArray<ULandscapeLayerInfoObject*>& InBrushRequiredAllocations, 
-	const TMap<ULandscapeComponent*, TArray<ULandscapeLayerInfoObject*>>* InPerComponentAllocations, TSet<ULandscapeComponent*>* InRestrictTextureSharingToComponents)
+void ALandscape::ReallocateLayersWeightmaps(FUpdateLayersContentContext& InUpdateLayersContentContext, 
+	const TMap<ULandscapeComponent*, TArray<ULandscapeLayerInfoObject*>>& InPerComponentAllocations, 
+	const TSet<ULandscapeComponent*>& InRestrictTextureSharingToComponents)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeLayers_ReallocateLayersWeightmaps);
 
@@ -5704,53 +5705,6 @@ void ALandscape::ReallocateLayersWeightmaps(FUpdateLayersContentContext& InUpdat
 		}
 	}
 
-	// Build a map of all the allocation per components
-	TMap<ULandscapeComponent*, TArray<ULandscapeLayerInfoObject*>> LayerAllocsPerComponent;
-	// If the job of building the per-component allocations has already been done, just use them : 
-	if (InPerComponentAllocations != nullptr)
-	{
-		LayerAllocsPerComponent = *InPerComponentAllocations;
-	}
-	else
-	{
-		for (FLandscapeLayer& Layer : LandscapeEditLayers)
-		{
-			for (ULandscapeComponent* Component : InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve)
-			{
-				TArray<ULandscapeLayerInfoObject*>* ComponentLayerAlloc = LayerAllocsPerComponent.Find(Component);
-				if (ComponentLayerAlloc == nullptr)
-				{
-					TArray<ULandscapeLayerInfoObject*> NewLayerAllocs;
-					ComponentLayerAlloc = &LayerAllocsPerComponent.Add(Component, NewLayerAllocs);
-				}
-
-				// No need for an allocation if the edit layer is invisible : 
-				if (Layer.EditLayer->IsVisible())
-				{
-					if (FLandscapeLayerComponentData* LayerComponentData = Component->GetLayerData(Layer.EditLayer->GetGuid()))
-					{
-						for (const FWeightmapLayerAllocationInfo& LayerWeightmapAllocation : LayerComponentData->WeightmapData.LayerAllocations)
-						{
-							if (LayerWeightmapAllocation.LayerInfo != nullptr)
-							{
-								ComponentLayerAlloc->AddUnique(LayerWeightmapAllocation.LayerInfo);
-							}
-						}
-					}
-				}
-
-				// Add the brush alloc also (only if !InMergeParams.bSkipBrush, but InBrushRequiredAllocations should be empty already if InMergeParams.bSkipBrush is true) :
-				for (ULandscapeLayerInfoObject* BrushLayerInfo : InBrushRequiredAllocations)
-				{
-					if (BrushLayerInfo != nullptr)
-					{
-						ComponentLayerAlloc->AddUnique(BrushLayerInfo);
-					}
-				}
-			}
-		}
-	}
-
 	int32 NumToResolve = InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve.Num();
 	int32 NumNoAllocs = 0;
 	int32 NumUndoFlagged = 0;
@@ -5762,9 +5716,9 @@ void ALandscape::ReallocateLayersWeightmaps(FUpdateLayersContentContext& InUpdat
 	// Record which components have no allocations or had previously had their allocations changed by undo/redo.  These might need InvalidateGeneratedComponentData to fix up dependencies.
 	TSet<ULandscapeComponent*> ComponentsWithChangedAllocs;
 	ComponentsWithChangedAllocs.Reserve(InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve.Num());
-	InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve.RemoveAllSwap([&LayerAllocsPerComponent, &ComponentsWithChangedAllocs, &NumNoAllocs, &NumUndoFlagged](ULandscapeComponent* Component) -> bool
+	InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve.RemoveAllSwap([&InPerComponentAllocations, &ComponentsWithChangedAllocs, &NumNoAllocs, &NumUndoFlagged](ULandscapeComponent* Component) -> bool
 		{
-			TArray<ULandscapeLayerInfoObject*>* ComponentLayerAlloc = LayerAllocsPerComponent.Find(Component);
+			const TArray<ULandscapeLayerInfoObject*>* ComponentLayerAlloc = InPerComponentAllocations.Find(Component);
 			check(ComponentLayerAlloc != nullptr);
 			bool bNoAllocs = ComponentLayerAlloc->IsEmpty();
 			NumNoAllocs += bNoAllocs ? 1 : 0;
@@ -5781,10 +5735,10 @@ void ALandscape::ReallocateLayersWeightmaps(FUpdateLayersContentContext& InUpdat
 		EAllowShrinking::No);
 
 	// Determine if the Final layer need to add/remove some alloc
-	for (auto& ItPair : LayerAllocsPerComponent)
+	for (auto& ItPair : InPerComponentAllocations)
 	{
 		ULandscapeComponent* Component = ItPair.Key;
-		TArray<ULandscapeLayerInfoObject*>& ComponentLayerAlloc = ItPair.Value;
+		const TArray<ULandscapeLayerInfoObject*>& ComponentLayerAlloc = ItPair.Value;
 		TArray<FWeightmapLayerAllocationInfo>& ComponentBaseLayerAlloc = Component->GetWeightmapLayerAllocations();
 
 		bool bRemoved = false;
@@ -5829,7 +5783,7 @@ void ALandscape::ReallocateLayersWeightmaps(FUpdateLayersContentContext& InUpdat
 	{
 		// If requested, don't allow the component to use textures that have a weightmap in another component than those provided when reallocating weightmaps :
 		NewCreatedTextures.Append(Component->ReallocateWeightmaps(/*DataInterface = */nullptr, /*InEditLayerGuid = */FGuid(), /*bInSaveToTransactionBuffer = */false, /*bool bInForceReallocate = */false, 
-			/*InTargetProxy = */nullptr, InRestrictTextureSharingToComponents));
+			/*InTargetProxy = */nullptr, &InRestrictTextureSharingToComponents));
 	}
 
 	// TODO: correctly only recreate what is required instead of everything..
@@ -5946,15 +5900,15 @@ int32 ALandscape::PerformLayersWeightmapsBatchedMerge(FUpdateLayersContentContex
 		TMap<ULandscapeComponent*, TArray<ULandscapeLayerInfoObject*>> PerComponentAllocations;
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(PrepareComponentAllocations);
-			PerComponentAllocations.Reserve(MergeRenderContext.ComponentToTargetLayerBitIndices.Num());
-			for (auto ItPair : MergeRenderContext.ComponentToTargetLayerBitIndices)
+			PerComponentAllocations.Reserve(InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve.Num());
+			for (ULandscapeComponent* ComponentToResolve : InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve)
 			{
-				ULandscapeComponent* Component = ItPair.Key;
-				const TBitArray<>& ComponentTargetLayerBitIndices = ItPair.Value;
-				TArray<ULandscapeLayerInfoObject*>& ComponentAllocations = PerComponentAllocations.Add(Component, MergeRenderContext.ConvertTargetLayerBitIndicesToLayerInfos(ComponentTargetLayerBitIndices));
+				const TBitArray<>* ComponentTargetLayerBitIndices = MergeRenderContext.ComponentToTargetLayerBitIndices.Find(ComponentToResolve);
+				check(ComponentTargetLayerBitIndices != nullptr);
+				TArray<ULandscapeLayerInfoObject*>& ComponentAllocations = PerComponentAllocations.Add(ComponentToResolve, MergeRenderContext.ConvertTargetLayerBitIndicesToLayerInfos(*ComponentTargetLayerBitIndices));
 				if (!ComponentAllocations.IsEmpty())
 				{
-					FinalComponentsToResolve.Add(Component);
+					FinalComponentsToResolve.Add(ComponentToResolve);
 				}
 			}
 		}
@@ -5962,7 +5916,7 @@ int32 ALandscape::PerformLayersWeightmapsBatchedMerge(FUpdateLayersContentContex
 		// We don't want new components to be required for rendering because of ReallocateLayersWeightmaps, as that would so would require re-running the merge preparation step. 
 		//  So we prevent new texture allocations from using textures from components that are not already in the list of components to render : 
 		TSet<ULandscapeComponent*> RestrictTextureSharingToComponents(InUpdateLayersContentContext.LandscapeComponentsWeightmapsToRender);
-		ReallocateLayersWeightmaps(InUpdateLayersContentContext, /*InBrushRequiredAllocations = */{}, &PerComponentAllocations, &RestrictTextureSharingToComponents);
+		ReallocateLayersWeightmaps(InUpdateLayersContentContext, PerComponentAllocations, RestrictTextureSharingToComponents);
 
 		checkf(Algo::AllOf(InUpdateLayersContentContext.LandscapeComponentsWeightmapsToRender, [&LandscapeComponentsWeightmapsToRenderBefore](ULandscapeComponent* InComponent) { return LandscapeComponentsWeightmapsToRenderBefore.Contains(InComponent); }), 
 			TEXT("If this asserts, the list of components involved in the weightmaps being merged has changed, which would require re-running the merge preparation step. bInRestrictTextureSharingToTheseComponents should prevent this from happening"));
@@ -6478,7 +6432,7 @@ void ALandscape::UpdateForChangedWeightmaps(const TArrayView<FLandscapeEditLayer
 			}
 		}
 
-		const int32 WeightUpdateMode = ComponentReadbackResult.UpdateModes & (ELandscapeLayerUpdateMode::Update_Weightmap_All | ELandscapeLayerUpdateMode::Update_Weightmap_Editing | ELandscapeLayerUpdateMode::Update_Weightmap_Editing_NoCollision);
+		const int32 WeightUpdateMode = ComponentReadbackResult.UpdateModes & (ELandscapeLayerUpdateMode::Update_Weightmap_All_Modes | ELandscapeLayerUpdateMode::Update_Weightmap_Editing | ELandscapeLayerUpdateMode::Update_Weightmap_Editing_NoCollision);
 		if (IsUpdateFlagEnabledForModes(ELandscapeComponentUpdateFlag::Component_Update_Weightmap_Collision, WeightUpdateMode) 
 			|| ComponentReadbackResult.bCleared)
 		{
@@ -6783,16 +6737,16 @@ void ALandscape::RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode In
 		return;
 	}
 
-	const bool bUpdateWeightmap = (InModeMask & (ELandscapeLayerUpdateMode::Update_Weightmap_All | ELandscapeLayerUpdateMode::Update_Weightmap_Editing | ELandscapeLayerUpdateMode::Update_Weightmap_Editing_NoCollision)) != 0;
-	const bool bUpdateHeightmap = (InModeMask & (ELandscapeLayerUpdateMode::Update_Heightmap_All | ELandscapeLayerUpdateMode::Update_Heightmap_Editing | ELandscapeLayerUpdateMode::Update_Heightmap_Editing_NoCollision)) != 0;
-	const bool bUpdateWeightCollision = (InModeMask & (ELandscapeLayerUpdateMode::Update_Weightmap_All | ELandscapeLayerUpdateMode::Update_Weightmap_Editing)) != 0;
-	const bool bUpdateHeightCollision = (InModeMask & (ELandscapeLayerUpdateMode::Update_Heightmap_All | ELandscapeLayerUpdateMode::Update_Heightmap_Editing)) != 0;
-	const bool bUpdateAllHeightmap = (InModeMask & ELandscapeLayerUpdateMode::Update_Heightmap_All) != 0;
-	const bool bUpdateAllWeightmap = (InModeMask & ELandscapeLayerUpdateMode::Update_Weightmap_All) != 0;
-	const bool bUpdateClientUdpateEditing = (InModeMask & ELandscapeLayerUpdateMode::Update_Client_Editing) != 0;
+	const bool bUpdateWeightmap = (InModeMask & (ELandscapeLayerUpdateMode::Update_Weightmap_All_Modes | ELandscapeLayerUpdateMode::Update_Weightmap_Editing | ELandscapeLayerUpdateMode::Update_Weightmap_Editing_NoCollision)) != 0;
+	const bool bUpdateHeightmap = (InModeMask & (ELandscapeLayerUpdateMode::Update_Heightmap_All_Modes | ELandscapeLayerUpdateMode::Update_Heightmap_Editing | ELandscapeLayerUpdateMode::Update_Heightmap_Editing_NoCollision)) != 0;
+	const bool bUpdateWeightCollision = (InModeMask & (ELandscapeLayerUpdateMode::Update_Weightmap_All_Modes | ELandscapeLayerUpdateMode::Update_Weightmap_Editing)) != 0;
+	const bool bUpdateHeightCollision = (InModeMask & (ELandscapeLayerUpdateMode::Update_Heightmap_All_Modes | ELandscapeLayerUpdateMode::Update_Heightmap_Editing)) != 0;
+	const bool bUpdateAllHeightmapModes = (InModeMask & ELandscapeLayerUpdateMode::Update_Heightmap_All_Modes) != 0;
+	const bool bUpdateAllWeightmapModes = (InModeMask & ELandscapeLayerUpdateMode::Update_Weightmap_All_Modes) != 0;
+	const bool bUpdateClientUpdateEditing = (InModeMask & ELandscapeLayerUpdateMode::Update_Client_Editing) != 0;
 	if (ULandscapeInfo* LandscapeInfo = GetLandscapeInfo())
 	{
-		LandscapeInfo->ForEachLandscapeProxy([bUpdateHeightmap, bUpdateWeightmap, bUpdateAllHeightmap, bUpdateAllWeightmap, bUpdateHeightCollision, bUpdateWeightCollision, bUpdateClientUdpateEditing, bInUserTriggered](ALandscapeProxy* Proxy)
+		LandscapeInfo->ForEachLandscapeProxy([bUpdateHeightmap, bUpdateWeightmap, bUpdateAllHeightmapModes, bUpdateAllWeightmapModes, bUpdateHeightCollision, bUpdateWeightCollision, bUpdateClientUpdateEditing, bInUserTriggered](ALandscapeProxy* Proxy)
 		{
 			if (Proxy)
 			{
@@ -6800,15 +6754,15 @@ void ALandscape::RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode In
 				{
 					if (bUpdateHeightmap)
 					{
-						Component->RequestHeightmapUpdate(bUpdateAllHeightmap, bUpdateHeightCollision, bInUserTriggered);
+						Component->RequestHeightmapUpdate(bUpdateAllHeightmapModes, bUpdateHeightCollision, bInUserTriggered);
 					}
 
 					if (bUpdateWeightmap)
 					{
-						Component->RequestWeightmapUpdate(bUpdateAllWeightmap, bUpdateWeightCollision, bInUserTriggered);
+						Component->RequestWeightmapUpdate(bUpdateAllWeightmapModes, bUpdateWeightCollision, bInUserTriggered);
 					}
 
-					if (bUpdateClientUdpateEditing)
+					if (bUpdateClientUpdateEditing)
 					{
 						Component->RequestEditingClientUpdate(bInUserTriggered);
 					}
@@ -6823,7 +6777,7 @@ void ALandscape::RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode In
 
 bool ALandscape::IsUpdateFlagEnabledForModes(ELandscapeComponentUpdateFlag InFlag, uint32 InUpdateModes)
 {
-	if (InUpdateModes & ELandscapeLayerUpdateMode::Update_Heightmap_All)
+	if (InUpdateModes & ELandscapeLayerUpdateMode::Update_Heightmap_All_Modes)
 	{
 		const uint32 HeightmapAllFlags = ELandscapeComponentUpdateFlag::Component_Update_Heightmap_Collision | ELandscapeComponentUpdateFlag::Component_Update_Recreate_Collision | ELandscapeComponentUpdateFlag::Component_Update_Client;
 		if (HeightmapAllFlags & InFlag)
@@ -6841,7 +6795,7 @@ bool ALandscape::IsUpdateFlagEnabledForModes(ELandscapeComponentUpdateFlag InFla
 		}
 	}
 
-	if (InUpdateModes & ELandscapeLayerUpdateMode::Update_Weightmap_All)
+	if (InUpdateModes & ELandscapeLayerUpdateMode::Update_Weightmap_All_Modes)
 	{
 		const uint32 WeightmapAllFlags = ELandscapeComponentUpdateFlag::Component_Update_Weightmap_Collision | ELandscapeComponentUpdateFlag::Component_Update_Recreate_Collision | ELandscapeComponentUpdateFlag::Component_Update_Client;
 		if (WeightmapAllFlags & InFlag)
@@ -6917,7 +6871,7 @@ void ULandscapeComponent::RequestHeightmapUpdate(bool bUpdateAll, bool bUpdateCo
 	if (bUpdateAll || bUpdateCollision)
 	{
 		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Heightmap_Editing;
-		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Heightmap_All;
+		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Heightmap_All_Modes;
 	}
 	else
 	{
@@ -6926,14 +6880,12 @@ void ULandscapeComponent::RequestHeightmapUpdate(bool bUpdateAll, bool bUpdateCo
 
 	LayerUpdateFlagPerMode |= NewLayerUpdateFlags;
 
-	// The typical codepath for sculpt or paint will have bUpdateCollision=true and bUpdateAll=false.  It's unclear why this also causes
-	// Update_Heightmap_All on the component flags, but that's how it's been for a while.  We want either of the "_Editing" flags also
-	// passed through to the landscape actor.  Only pass through the _All flag in the case of bUpdateAll, not just from bUpdateCollision.
-	// Note that Update_Heightmap_All on the actor will cause the entire landscape to re-evaluate, not just this component.
+	// The typical codepath for sculpt or paint will have bUpdateCollision=true and bUpdateAll=false.  Only pass through
+	// the _All_Modes flag in the case of bUpdateAll, not just from bUpdateCollision.
 	uint32 ActorFlags = NewLayerUpdateFlags;
 	if (!bUpdateAll)
 	{
-		ActorFlags &= ~ELandscapeLayerUpdateMode::Update_Heightmap_All;  // Remove _All flag
+		ActorFlags &= ~ELandscapeLayerUpdateMode::Update_Heightmap_All_Modes;  // Remove _All_Modes flag
 	}
 
 	if (ALandscape* LandscapeActor = GetLandscapeActor())
@@ -6955,7 +6907,7 @@ void ULandscapeComponent::RequestWeightmapUpdate(bool bUpdateAll, bool bUpdateCo
 	if (bUpdateAll || bUpdateCollision)
 	{
 		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Weightmap_Editing;
-		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Weightmap_All;
+		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Weightmap_All_Modes;
 	}
 	else
 	{
@@ -6964,14 +6916,12 @@ void ULandscapeComponent::RequestWeightmapUpdate(bool bUpdateAll, bool bUpdateCo
 
 	LayerUpdateFlagPerMode |= NewLayerUpdateFlags;
 
-	// The typical codepath for sculpt or paint will have bUpdateCollision=true and bUpdateAll=false.  It's unclear why this also causes
-	// Update_Weightmap_All on the component flags, but that's how it's been for a while.  We want either of the "_Editing" flags also
-	// passed through to the landscape actor.  Only pass through the _All flag in the case of bUpdateAll, not just from bUpdateCollision.
-	// Note that Update_Weightmap_All on the actor will cause the entire landscape to re-evaluate, not just this component.
+	// The typical codepath for sculpt or paint will have bUpdateCollision=true and bUpdateAll=false.  Only pass through
+	// the _All_Modes flag in the case of bUpdateAll, not just from bUpdateCollision.
 	uint32 ActorFlags = NewLayerUpdateFlags;
 	if (!bUpdateAll)
 	{
-		ActorFlags &= ~ELandscapeLayerUpdateMode::Update_Weightmap_All;  // Remove _All flag
+		ActorFlags &= ~ELandscapeLayerUpdateMode::Update_Weightmap_All_Modes;  // Remove _All_Modes flag
 	}
 
 	if (ALandscape* LandscapeActor = GetLandscapeActor())
@@ -7425,8 +7375,8 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 		return;
 	}
 
-	bool bUpdateAll = LayerContentUpdateModes & Update_All;
-	bool bPartialUpdate = !bUpdateAll && CVarLandscapeLayerOptim.GetValueOnAnyThread() == 1;
+	bool bUpdateAllComponents = LayerContentUpdateModes & Update_All_Components;
+	bool bPartialUpdate = !bUpdateAllComponents && CVarLandscapeLayerOptim.GetValueOnAnyThread() == 1;
 
 	FUpdateLayersContentContext UpdateLayersContentContext(MapHelper, bPartialUpdate);
 
@@ -7436,6 +7386,7 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 	ProcessedModes |= RegenerateLayersWeightmaps(UpdateLayersContentContext);
 	ProcessedModes |= (LayerContentUpdateModes & ELandscapeLayerUpdateMode::Update_Client_Deferred);
 	ProcessedModes |= (LayerContentUpdateModes & ELandscapeLayerUpdateMode::Update_Client_Editing);
+	ProcessedModes |= (LayerContentUpdateModes & ELandscapeLayerUpdateMode::Update_All_Components);
 
 	// If we are flushing then read back resolved textures immediately
 	if (bFlushRender || CVarLandscapeForceFlush.GetValueOnGameThread() != 0)
@@ -9615,20 +9566,20 @@ void LandscapeForceLayersFullUpdate(const TArray<FString>& Args)
 	else
 	{
 		// Look for perfect matches first :
-		for (ALandscape* Landscape : TActorRange<ALandscape>(World))
-		{
-			const FString ActorName = Landscape->GetActorNameOrLabel();
+	for (ALandscape* Landscape : TActorRange<ALandscape>(World))
+	{
+		const FString ActorName = Landscape->GetActorNameOrLabel();
 			// If we've found a landscape whose name perfectly matches, update layers and remove the name from the filters so that we don't run the command
 			//  on other landscapes with a partial name match
 			if (int32 PerfectMatchFilterIndex = StringFilters.IndexOfByKey(ActorName); PerfectMatchFilterIndex != INDEX_NONE)
-			{
+		{
 				UpdateLandscapeLayers(Landscape, FString::Format(TEXT(" (perfect name match with: \"{0}\")"), { StringFilters[PerfectMatchFilterIndex] }));
 				// Note : don't use RemoveAt here in order to remove all potential duplicate filters
 				StringFilters.Remove(ActorName);
 				RemovedFilters.Add(ActorName);
-			}
 		}
-	
+	}
+
 		// Run again for the landscapes whose name may only partially match one of the filters
 		for (ALandscape* Landscape : TActorRange<ALandscape>(World))
 		{
