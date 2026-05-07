@@ -73,7 +73,7 @@ public:
 	UE_API bool IsUsingVirtualPointer() const;
 	UE_API void SetVirtualPointerVisibility(bool bVisible);
 
-	FVirtualPointerVisibilityChanged& GetOnVirtualPointerVisibilityChanged();
+	UE_API FVirtualPointerVisibilityChanged& GetOnVirtualPointerVisibilityChanged();
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 	{
@@ -147,6 +147,7 @@ private:
 	float TimeUntilScrollUpdate = 0.f;
 
 	bool bShowVirtualPointer = false;
+	bool bLastBroadcastVirtualPointerVisible = false;
 	ECursorVisualState CurrentVirtualPointerVisualState = ECursorVisualState::Default;
 	bool bVirtualAcceptDown = false;
 	bool bVirtualAcceptHeld = false;

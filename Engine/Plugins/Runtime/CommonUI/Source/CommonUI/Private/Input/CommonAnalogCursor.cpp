@@ -647,7 +647,11 @@ bool FCommonAnalogCursor::IsGameViewportInFocusPathWithoutCapture() const
 		if (TSharedPtr<SViewport> GameViewportWidget = ViewportClient->GetGameViewportWidget())
 		{
 			TSharedPtr<FSlateUser> SlateUser = FSlateApplication::Get().GetUser(GetOwnerUserIndex());
-			if (SlateUser && !SlateUser->DoesWidgetHaveCursorCapture(GameViewportWidget))
+			// In gameplay-style modes the SViewport is expected to hold cursor capture, so we must override that to drive the virtual pointer
+			const ECommonInputMode ActiveInputMode = ActionRouter.GetActiveInputMode();
+			const bool bIsInGameInputMode = (ActiveInputMode == ECommonInputMode::Game || ActiveInputMode == ECommonInputMode::All);
+			const bool bBypassCaptureCheck = bIsInGameInputMode && IsUsingVirtualPointer();
+			if (SlateUser && (bBypassCaptureCheck || !SlateUser->DoesWidgetHaveCursorCapture(GameViewportWidget)))
 			{
 #if PLATFORM_DESKTOP
 				// Not captured - is it in the focus path?
@@ -688,6 +692,11 @@ void FCommonAnalogCursor::RefreshCursorVisibility()
 	if (TSharedPtr<FSlateUser> SlateUser = SlateApp.GetUser(GetOwnerUserIndex()))
 	{
 		const bool bVirtualPointerEnabled = IsUsingVirtualPointer();
+		if (bVirtualPointerEnabled != bLastBroadcastVirtualPointerVisible)
+		{
+			bLastBroadcastVirtualPointerVisible = bVirtualPointerEnabled;
+			OnVirtualPointerVisibilityChanged.Broadcast(bVirtualPointerEnabled);
+		}
 		const bool bShowCursor = bIsAnalogMovementEnabled || ActionRouter.ShouldAlwaysShowCursor() || ActiveInputMethod == ECommonInputType::MouseAndKeyboard || bVirtualPointerEnabled;
 
 		if (!bShowCursor || bVirtualPointerEnabled)
@@ -753,7 +762,6 @@ void FCommonAnalogCursor::SetVirtualPointerVisibility(bool bVisible)
 		CurrentVirtualPointerVisualState = ECursorVisualState::Default;
 	}
 	RefreshCursorVisibility();
-	OnVirtualPointerVisibilityChanged.Broadcast(IsUsingVirtualPointer());
 }
 
 FVirtualPointerVisibilityChanged& FCommonAnalogCursor::GetOnVirtualPointerVisibilityChanged()
@@ -837,7 +845,6 @@ void FCommonAnalogCursor::HandleOnEnableVirtualPointerChanged(IConsoleVariable* 
 		return;
 	}
 	bEnableCommonUIVirtualPointer = ConsoleVariable->GetBool();
-	OnVirtualPointerVisibilityChanged.Broadcast(IsUsingVirtualPointer());
 	UpdateInputPreProcessor();
 	RefreshCursorVisibility();
 }
