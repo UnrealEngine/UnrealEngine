@@ -3273,7 +3273,7 @@ static void BuildTransformVector(
 
 	FValueRef OutputValue = EmitTransformVector(Em, InputValue, TransformSourceBasis, TransformDestBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue);
 
-	if (TransformSourceBasis == MCB_World && bIsPositionTransform)
+	if (TransformDestBasis == MCB_World && bIsPositionTransform)
 	{
 		if (!OutputValue->Type.IsDouble())
 		{
