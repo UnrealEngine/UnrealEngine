@@ -21,6 +21,14 @@ class UMaterialExpressionStaticBoolParameter : public UMaterialExpressionParamet
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionStaticBoolParameter, DisplayName="Dynamic")
 	uint32 DynamicBranch:1;
 
+	/** Custom label for the "true" segment in the material instance editor. If empty, displays "True". */
+	UPROPERTY(EditAnywhere, Category=UI)
+	FString TrueLabel;
+
+	/** Custom label for the "false" segment in the material instance editor. If empty, displays "False". */
+	UPROPERTY(EditAnywhere, Category=UI)
+	FString FalseLabel;
+
 public:
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

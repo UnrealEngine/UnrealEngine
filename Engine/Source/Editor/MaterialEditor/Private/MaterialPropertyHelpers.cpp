@@ -8,8 +8,10 @@
 #include "Misc/Attribute.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SToolTip.h"
+#include "Widgets/Input/SSegmentedControl.h"
 #include "Styling/AppStyle.h"
 #include "Materials/MaterialEnumeration.h"
 #include "Materials/MaterialInterface.h"
@@ -29,6 +31,7 @@
 #include "Materials/MaterialExpressionFontSampleParameter.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionChannelMaskParameter.h"
+#include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "EditorSupportDelegates.h"
 #include "DetailWidgetRow.h"
@@ -721,6 +724,68 @@ void FMaterialPropertyHelpers::SetPropertyRowParameterWidget(IDetailPropertyRow&
 				bUseDefaultWidget = true;
 			}
 		}
+	}
+	else if (UDEditorStaticSwitchParameterValue* SwitchParam = Cast<UDEditorStaticSwitchParameterValue>(Parameter))
+	{
+		const UMaterialExpressionStaticBoolParameter* SourceExpr = nullptr;
+		if (MaterialEditorParameters && SwitchParam->ExpressionId.IsValid())
+		{
+			UMaterialInterface* MI = MaterialEditorParameters->GetMaterialInterface();
+			UMaterial* Material = MI ? MI->GetMaterial() : nullptr;
+			SourceExpr = Material ? Material->FindExpressionByGUID<UMaterialExpressionStaticBoolParameter>(SwitchParam->ExpressionId) : nullptr;
+		}
+
+		auto LabelOrDefault = [](const FString& Override, FText Default) -> FText
+		{
+			return Override.IsEmpty() ? Default : FText::FromString(Override);
+		};
+
+		const FText TrueText  = LabelOrDefault(SourceExpr ? SourceExpr->TrueLabel  : FString(), NSLOCTEXT("MaterialEditor", "StaticSwitchTrue",  "True"));
+		const FText FalseText = LabelOrDefault(SourceExpr ? SourceExpr->FalseLabel : FString(), NSLOCTEXT("MaterialEditor", "StaticSwitchFalse", "False"));
+
+		TWeakPtr<IPropertyHandle> WeakHandle = ParameterValueProperty;
+
+		auto GetValue = [WeakHandle]() -> bool
+		{
+			if (TSharedPtr<IPropertyHandle> H = WeakHandle.Pin())
+			{
+				bool V = false;
+				if (H->GetValue(V) == FPropertyAccess::Success)
+				{
+					return V;
+				}
+			}
+			return false;
+		};
+
+		auto SetValue = [WeakHandle](bool V)
+		{
+			if (TSharedPtr<IPropertyHandle> H = WeakHandle.Pin())
+			{
+				H->SetValue(V);
+			}
+		};
+
+		PropertyRow.CustomWidget(true)
+			.NameContent()
+			[
+				ParameterValueProperty->CreatePropertyNameWidget()
+			]
+			.ValueContent()
+			.MinDesiredWidth(125.f)
+			.MaxDesiredWidth(250.f)
+			[
+				SNew(SBox)
+				.MaxDesiredHeight(20.f)
+				[
+					SNew(SSegmentedControl<bool>)
+					.UniformPadding(FMargin(6, 1))
+					.Value_Lambda(GetValue)
+					.OnValueChanged_Lambda(SetValue)
+					+ SSegmentedControl<bool>::Slot(true).Text(TrueText)
+					+ SSegmentedControl<bool>::Slot(false).Text(FalseText)
+				]
+			];
 	}
 	else
 	{
