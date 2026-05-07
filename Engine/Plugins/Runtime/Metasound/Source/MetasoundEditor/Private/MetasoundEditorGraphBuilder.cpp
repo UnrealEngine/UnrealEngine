@@ -2109,13 +2109,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					if (ensure(NewGraphNode))
 					{
+						// Establish the editor node's identity GUID directly from the frontend Display.Locations
+						// key being iterated. SyncLocationFromFrontendNode (called via GraphBuilderPrivate::AddNode)
+						// picks the first map entry, which is order-sensitive across duplicated page graphs and can
+						// diverge from the outer iterator's current Location.Key.
+						if (Location.Key.IsValid())
+						{
+							NewGraphNode->NodeGuid = Location.Key;
+						}
+						else
+						{
+							// Legacy assets occasionally carry an invalid GUID key from older interface
+							// migrations. Leave the freshly-finalized editor NodeGuid in place; the node
+							// will reposition the next time the user moves it (which routes through
+							// SetNodeLocation and rewrites the entry with a valid GUID).
+							UE_LOGF(LogMetasoundEditor, Display, "Frontend node %ls has an invalid Display.Locations key; editor node will use a fresh GUID until next user move.", *NodeID.ToString());
+						}
 
 						FAssociatedNodes& AssociatedNodeData = AssociatedNodes.FindOrAdd(NodeID);
 						if (AssociatedNodeData.EditorNodes.IsEmpty())
 						{
-							ensureMsgf(NewGraphNode->NodeGuid.IsValid(), TEXT("New editor NodeGuid must be valid."));
-							ensureMsgf(NewGraphNode->NodeGuid == Location.Key, TEXT("New editor NodeGuid must match location key"));
-
 							if (AssociatedNodeData.Node)
 							{
 								ensure(AssociatedNodeData.Node == Pair.Key);

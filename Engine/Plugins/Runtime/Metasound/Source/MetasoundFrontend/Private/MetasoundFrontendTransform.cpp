@@ -327,7 +327,7 @@ namespace Metasound
 				// Cache off node locations to push to new node
 				// Default add output node to origin.
 				TMap<FGuid, FVector2D> Locations;
-				Locations.Add(FGuid(), FVector2D { 0.f, 0.f });
+				Locations.Add(FGuid::NewGuid(), FVector2D { 0.f, 0.f });
 #endif // WITH_EDITOR
 
 				FOutputHandle ConnectedOutput = IOutputController::GetInvalidHandle();
@@ -469,7 +469,7 @@ namespace Metasound
 					if (AddedNames.Contains(NodeName))
 					{
 						FMetasoundFrontendNodeStyle NewStyle = NodeHandle->GetNodeStyle();
-						NewStyle.Display.Locations.Add(FGuid(), NextLocation);
+						NewStyle.Display.Locations.Add(FGuid::NewGuid(), NextLocation);
 						NextLocation += DisplayStyle::NodeLayout::DefaultOffsetY;
 						NodeHandle->SetNodeStyle(NewStyle);
 					}
