@@ -22,13 +22,9 @@ namespace UE::Editor::Outliner
 	// Delegate that refreshes columns on the Teds Outliner it is bound to when executed
 	DECLARE_DELEGATE_OneParam(FOnRefreshColumns, const UE::Editor::Outliner::FTedsOutlinerColumnDescription&)
 
-	// Delegate called when the selection in the Outliner changes. SelectInfo is Direct when the change originated
+	// Delegate called when the selection in the Outliner changes. SelectInfo is Direct when the change originated 
 	// outside the outliner/through code (ex: viewport), and OnMouseClick/OnKeyPress/etc when from the Outliner.
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTedsOutlinerSelectionChanged, ESelectInfo::Type)
-
-	// Delegate broadcast to register Select/Rename/ScrollIntoView actions on a row's TreeItem the next time
-	// it is added to the tree. Item actions are a bitmask of SceneOutliner::ENewItemAction values.
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnRegisterPendingItemActions, DataStorage::RowHandle, uint8)
 
 	// Delegate to get the TreeItemID for a row
 	DECLARE_DELEGATE_RetVal_OneParam(FSceneOutlinerTreeItemID, FTreeItemIDDealiaser, DataStorage::RowHandle);
@@ -74,15 +70,6 @@ struct FTedsOutlinerSelectionChangeColumn final : public FEditorDataStorageColum
 	GENERATED_BODY()
 
 	TSharedPtr<UE::Editor::Outliner::FOnTedsOutlinerSelectionChanged> OnSelectionChanged;
-};
-
-/** Column with a delegate that is broadcast to register pending item actions (select/rename/scroll) for a row */
-USTRUCT()
-struct FTedsOutlinerPendingItemActionsColumn final : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-
-	TSharedPtr<UE::Editor::Outliner::FOnRegisterPendingItemActions> OnRegisterPendingItemActions;
 };
 
 /** Column with a map containing boolean settings for a SceneOutliner */
