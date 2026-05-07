@@ -35,6 +35,13 @@ public:
 	static HTTP_API IHttpRequest* ConstructRequest();
 
 	/**
+	 * Get the proxy address from the highest-priority available source:
+	 * command-line (-httpproxy=), INI ([HTTP] HttpProxyAddress), or OS proxy settings.
+	 * It's to ensure FAndroidPlatformHttp::GetOperatingSystemProxyAddress() is called.
+	 */
+	static HTTP_API FString GetConfiguredProxyAddress();
+
+	/**
 	 * Get the proxy address specified by the operating system
 	 *
 	 * @return optional FString: If unset: we are unable to get information from the operating system. If set: the proxy address set by the operating system (may be blank)
@@ -45,7 +52,7 @@ public:
 	 * Check if getting proxy information from the current operating system is supported
 	 * Useful for "Network Settings" type pages.  GetProxyAddress may return an empty or populated string but that does not imply
 	 * the operating system does or does not support proxies (or that it has been implemented here)
-	 * 
+	 *
 	 * @return true if we are able to get proxy information from the current operating system, false if not
 	 */
 	static HTTP_API bool IsOperatingSystemProxyInformationSupported();

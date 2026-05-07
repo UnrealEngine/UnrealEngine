@@ -623,20 +623,31 @@ FString FGenericPlatformHttp::EscapeUserAgentString(const FString& UnescapedStri
 	}
 }
 
-FString FGenericPlatformHttp::GetConfiguredProxyAddress()
+TOptional<FString> FGenericPlatformHttp::GetProxyAddressFromConfig()
 {
 	FString ProxyAddress;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("httpproxy="), ProxyAddress))
+	if (FParse::Value(FCommandLine::Get(), TEXT("httpproxy="), ProxyAddress))
 	{
-		if (!GConfig->GetString(TEXT("HTTP"), TEXT("HttpProxyAddress"), ProxyAddress, GEngineIni))
-		{
-			if (TOptional<FString> OperatingSystemProxyAddress = GetOperatingSystemProxyAddress())
-			{
-				ProxyAddress = MoveTemp(OperatingSystemProxyAddress.GetValue());
-			}
-		}
+		return ProxyAddress;
 	}
-	return ProxyAddress;
+	if (GConfig->GetString(TEXT("HTTP"), TEXT("HttpProxyAddress"), ProxyAddress, GEngineIni))
+	{
+		return ProxyAddress;
+	}
+	return TOptional<FString>();
+}
+
+FString FGenericPlatformHttp::GetConfiguredProxyAddress()
+{
+	if (TOptional<FString> ConfigProxy = GetProxyAddressFromConfig())
+	{
+		return ConfigProxy.GetValue();
+	}
+	if (TOptional<FString> OsProxy = GetOperatingSystemProxyAddress())
+	{
+		return OsProxy.GetValue();
+	}
+	return FString();
 }
 
 TOptional<FString> FGenericPlatformHttp::GetOperatingSystemProxyAddress()

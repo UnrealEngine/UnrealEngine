@@ -184,6 +184,19 @@ bool FWindowsPlatformHttp::IsOperatingSystemProxyInformationSupported()
 	return true;
 }
 
+FString FWindowsPlatformHttp::GetConfiguredProxyAddress()
+{
+	if (TOptional<FString> ConfigProxy = GetProxyAddressFromConfig())
+	{
+		return ConfigProxy.GetValue();
+	}
+	if (TOptional<FString> OsProxy = FWindowsPlatformHttp::GetOperatingSystemProxyAddress())
+	{
+		return OsProxy.GetValue();
+	}
+	return FString();
+}
+
 bool FWindowsPlatformHttp::VerifyPeerSslCertificate(bool verify)
 {
 	bool bPreviousValue = FCurlHttpManager::CurlRequestOptions.bVerifyPeer;
