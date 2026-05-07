@@ -41,7 +41,6 @@
 #include "PlayInEditorDataTypes.h"
 #include "RenderingThread.h"
 #include "SceneView.h"
-#include "SLevelViewport.h"
 #include "Selection.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
 #include "Templates/SharedPointer.h"
@@ -62,138 +61,6 @@
 
 namespace
 {
-	// Helper that captures a single viewport screenshot and resolves a result.
-	// The object is kept alive by a strong reference captured in the screenshot
-	// delegate lambda, which is released once the callback fires.
-	class FViewportScreenshotCapture : public TSharedFromThis<FViewportScreenshotCapture>
-	{
-	public:
-		explicit FViewportScreenshotCapture(bool bInShowUI)
-			: Result(NewObject<UToolCallAsyncResultImage>())
-			, bShowUI(bInShowUI)
-		{}
-		~FViewportScreenshotCapture()
-		{
-			if (LevelEditorViewport.IsValid())
-			{
-				FLevelEditorViewportClient& ViewportClient =
-					LevelEditorViewport->GetLevelViewportClient();
-				ViewportClient.RemoveRealtimeOverride(FText::FromString(Label));
-				if (!bShowUI)
-				{
-					ViewportClient.EngineShowFlags.SetModeWidgets(bSavedModeWidgets);
-					ViewportClient.EngineShowFlags.SetSelectionOutline(bSavedSelectionOutline);
-					ViewportClient.EngineShowFlags.SetSelection(bSavedSelection);
-				}
-			}
-		}
-
-		static TStrongObjectPtr<UToolCallAsyncResultImage> Start(bool bShowUI)
-		{
-			return MakeShared<FViewportScreenshotCapture>(bShowUI)->StartCapture();
-		}
-
-	private:
-		TStrongObjectPtr<UToolCallAsyncResultImage> StartCapture()
-		{
-			if (!ConfigureViewport())
-			{
-				Result->SetError(TEXT("Editor viewport is not available."));
-				return Result;
-			}
-			FOnScreenshotCaptured& OnScreenshotCaptured =
-				FScreenshotRequest::OnScreenshotCaptured();
-			Handle =
-				UE::ToolsetRegistry::FDelegateHandleRaii::Create(
-					OnScreenshotCaptured,
-					OnScreenshotCaptured.AddLambda(
-						[This = AsShared().ToSharedPtr()](
-							int32 Width, int32 Height, const TArray<FColor>& Colors) mutable
-						{
-							This->OnCaptured(Width, Height, Colors);
-							This.Reset();
-						}));
-			FScreenshotRequest::RequestScreenshot(bShowUI);
-			return Result;
-		}
-
-		bool ConfigureViewport()
-		{
-			check(!LevelEditorViewport.IsValid());
-			FLevelEditorModule* LevelEditor =
-					FModuleManager::Get().IsModuleLoaded(TEXT("LevelEditor"))
-						? &FModuleManager::GetModuleChecked<FLevelEditorModule>(
-							TEXT("LevelEditor"))
-						: nullptr;
-			if (!LevelEditor) return false;
-
-			LevelEditorViewport = LevelEditor->GetFirstActiveLevelViewport();
-			if (!LevelEditorViewport) return false;
-
-			FLevelEditorViewportClient& ViewportClient =
-				LevelEditorViewport->GetLevelViewportClient();
-			ViewportClient.AddRealtimeOverride(true, FText::FromString(Label));
-
-			if (!bShowUI)
-			{
-				bSavedModeWidgets = ViewportClient.EngineShowFlags.ModeWidgets != 0;
-				bSavedSelectionOutline = ViewportClient.EngineShowFlags.SelectionOutline != 0;
-				bSavedSelection = ViewportClient.EngineShowFlags.Selection != 0;
-				ViewportClient.EngineShowFlags.SetModeWidgets(false);
-				ViewportClient.EngineShowFlags.SetSelectionOutline(false);
-				ViewportClient.EngineShowFlags.SetSelection(false);
-			}
-
-			return true;
-		}
-
-		void OnCaptured(int32 Width, int32 Height, const TArray<FColor>& Colors)
-		{
-			const int32 MaxSize = 1280;
-			FIntPoint Dimensions(Width, Height);
-			TArray<FColor> ScaledPixels;
-			if (Width > MaxSize || Height > MaxSize)
-			{
-				const float Scale =
-					(Width >= Height) ? (float)MaxSize / Width : (float)MaxSize / Height;
-				Dimensions.X = FMath::Max(1, (int32)(Width * Scale));
-				Dimensions.Y = FMath::Max(1, (int32)(Height * Scale));
-				ScaledPixels.SetNumUninitialized(Dimensions.X * Dimensions.Y);
-				for (int32 Y = 0; Y < Dimensions.Y; ++Y)
-				{
-					for (int32 X = 0; X < Dimensions.X; ++X)
-					{
-						ScaledPixels[Y * Dimensions.X + X] =
-							Colors[(int32)(Y / Scale) * Width + (int32)(X / Scale)];
-					}
-				}
-			}
-
-			FToolsetImage Image;
-			const TArray<FColor>& Final = ScaledPixels.Num() > 0 ? ScaledPixels : Colors;
-			if (Image.SetFromBitmap(Final, Dimensions))
-			{
-				Result->SetValue(Image);
-			}
-			else
-			{
-				Result->SetError(TEXT("Failed to encode viewport screenshot."));
-			}
-		}
-
-	private:
-		TStrongObjectPtr<UToolCallAsyncResultImage> Result;
-		UE::ToolsetRegistry::FDelegateHandleRaii Handle;
-		TSharedPtr<SLevelViewport> LevelEditorViewport;
-		bool bShowUI = true;
-		bool bSavedModeWidgets = true;
-		bool bSavedSelectionOutline = true;
-		bool bSavedSelection = true;
-
-	private:
-		static constexpr TCHAR Label[] = TEXT("ViewportScreenshotCapture");
-	};
-
 	// Helper that renders an asset thumbnail and resolves a result.
 	// Initiates an async load then polls each tick until the asset is loaded and
 	// all compilation (assets and shaders) is complete before rendering.
@@ -392,20 +259,8 @@ TSharedPtr<FJsonObject> UEditorAppToolset::CVarToJson(IConsoleObject* CVar)
 	return CVarData;
 }
 
-UToolCallAsyncResultImage* UEditorAppToolset::CaptureAssetImage(const FString& AssetPath, bool bShowUI)
+UToolCallAsyncResultImage* UEditorAppToolset::CaptureAssetImage(const FString& AssetPath)
 {
-	// An empty path or the currently loaded level to viewport screenshot.
-	UWorld* EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
-	FString CurrentLevelPackage = EditorWorld
-		? EditorWorld->GetOutermost()->GetName()
-		: TEXT("");
-	if (AssetPath.IsEmpty() ||
-		CurrentLevelPackage == FPackageName::ObjectPathToPackageName(AssetPath))
-	{
-		return FViewportScreenshotCapture::Start(bShowUI).Get();
-	}
-
-	// Thumbnail rendering path
 	TObjectPtr<UToolCallAsyncResultImage> Result = NewObject<UToolCallAsyncResultImage>();
 	// Normalize a bare package path to a full object path so the registry lookup
 	// and async load both work. e.g. /Game/Foo/Bar  ->  /Game/Foo/Bar.Bar
@@ -428,7 +283,8 @@ UToolCallAsyncResultImage* UEditorAppToolset::CaptureAssetImage(const FString& A
 	else if (AssetData.IsInstanceOf<UWorld>())
 	{
 		Result->SetError(FString::Printf(
-			TEXT("Cannot capture a level that is not currently loaded: %s"), *ObjectPath));
+			TEXT("CaptureAssetImage does not support levels; use CaptureViewport for the current level: %s"),
+			*ObjectPath));
 	}
 	else if (!AssetData.IsInstanceOf<UAnimationAsset>() &&
 		!AssetData.IsInstanceOf<USkeleton>() &&
@@ -1210,16 +1066,14 @@ namespace
 
 }
 
-FAnnotatedViewportCapture UEditorAppToolset::CaptureAnnotatedViewport(
-	float GridSpacing, float GridExtent, float GridHeight, float MaxLabelDistance,
-	TSubclassOf<AActor> ClassFilter, int32 MaxLabels)
+FViewportCapture UEditorAppToolset::CaptureViewport(
+	TOptional<FTransform> CaptureTransform,
+	TOptional<FViewportAnnotationConfig> Annotations,
+	bool bShowUI)
 {
 	using namespace UE::ToolsetRegistry::BitmapAnnotation;
 
-	FAnnotatedViewportCapture Out;
-	Out.Grid.SpacingCm = GridSpacing;
-	Out.Grid.ExtentCm = GridExtent;
-	Out.Grid.Height = GridHeight;
+	FViewportCapture Out;
 
 	// --- 1. Find the active level viewport and capture its framebuffer ----------------------
 	// Use GCurrentLevelEditingViewportClient to match the idiom used elsewhere in this
@@ -1240,6 +1094,53 @@ FAnnotatedViewportCapture UEditorAppToolset::CaptureAnnotatedViewport(
 		return Out;
 	}
 
+	// Save the viewport state we may modify (camera pose + UI show flags). We use the
+	// low-level SetViewLocation / SetViewRotation rather than SetViewLocationForOrbiting so
+	// the orbit pivot isn't disturbed — restore is then a clean round-trip. ON_SCOPE_EXIT
+	// guarantees restoration on every return path, including failures.
+	const FVector SavedLocation = ViewportClient->GetViewLocation();
+	const FRotator SavedRotation = ViewportClient->GetViewRotation();
+	const bool bSavedModeWidgets = ViewportClient->EngineShowFlags.ModeWidgets != 0;
+	const bool bSavedSelectionOutline = ViewportClient->EngineShowFlags.SelectionOutline != 0;
+	const bool bSavedSelection = ViewportClient->EngineShowFlags.Selection != 0;
+
+	const bool bModifyTransform = CaptureTransform.IsSet();
+	const bool bModifyShowFlags = !bShowUI;
+
+	if (bModifyTransform)
+	{
+		ViewportClient->SetViewLocation(CaptureTransform->GetLocation());
+		ViewportClient->SetViewRotation(CaptureTransform->Rotator());
+	}
+	if (bModifyShowFlags)
+	{
+		ViewportClient->EngineShowFlags.SetModeWidgets(false);
+		ViewportClient->EngineShowFlags.SetSelectionOutline(false);
+		ViewportClient->EngineShowFlags.SetSelection(false);
+	}
+
+	ON_SCOPE_EXIT
+	{
+		if (bModifyTransform)
+		{
+			ViewportClient->SetViewLocation(SavedLocation);
+			ViewportClient->SetViewRotation(SavedRotation);
+		}
+		if (bModifyShowFlags)
+		{
+			ViewportClient->EngineShowFlags.SetModeWidgets(bSavedModeWidgets);
+			ViewportClient->EngineShowFlags.SetSelectionOutline(bSavedSelectionOutline);
+			ViewportClient->EngineShowFlags.SetSelection(bSavedSelection);
+		}
+	};
+
+	// GetViewportScreenShot reads the *current* framebuffer, so any modification to camera
+	// pose or show flags requires a synchronous redraw before the read.
+	if (bModifyTransform || bModifyShowFlags)
+	{
+		Viewport->Draw();
+	}
+
 	TArray<FColor> Bitmap;
 	if (!GetViewportScreenShot(Viewport, Bitmap))
 	{
@@ -1253,6 +1154,26 @@ FAnnotatedViewportCapture UEditorAppToolset::CaptureAnnotatedViewport(
 	{
 		Pixel.A = 255;
 	}
+
+	// Camera fields reflect the capture pose, not the (about-to-be-restored) live pose.
+	Out.CameraLocation = ViewportClient->GetViewLocation();
+	Out.CameraRotation = ViewportClient->GetViewRotation();
+	Out.CameraFOV      = ViewportClient->ViewFOV;
+
+	// Plain capture: skip annotation overlay, encode the framebuffer as-is, and return.
+	if (!Annotations.IsSet())
+	{
+		if (!Out.Image.SetFromBitmap(Bitmap, Size))
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to encode viewport screenshot."));
+		}
+		return Out;
+	}
+
+	const FViewportAnnotationConfig& Config = Annotations.GetValue();
+	Out.Grid.SpacingCm = Config.GridSpacing;
+	Out.Grid.ExtentCm = Config.GridExtent;
+	Out.Grid.Height = Config.GridHeight;
 
 	// Wrap the framebuffer in a canvas so drawing primitives don't need to re-thread
 	// Bitmap + Size through every call.
@@ -1268,20 +1189,20 @@ FAnnotatedViewportCapture UEditorAppToolset::CaptureAnnotatedViewport(
 		return Out;
 	}
 	const FMatrix& ViewProj = ViewProjOpt.GetValue();
-	const FVector CamLoc = ViewportClient->GetViewLocation();
-	const FVector CamFwd = ViewportClient->GetViewRotation().Vector();
+	const FVector CamLoc = Out.CameraLocation;
+	const FVector CamFwd = Out.CameraRotation.Vector();
 
 	// --- 3. Draw the multi-LOD 3D grid ------------------------------------------------------
 	// GridSpacing <= 0 disables the grid entirely.
-	if (GridSpacing > 0.f)
+	if (Config.GridSpacing > 0.f)
 	{
 		DrawWorldGrid(Canvas, ViewProj, CamLoc, CamFwd,
-			GridSpacing, GridExtent, GridHeight, MaxLabelDistance);
+			Config.GridSpacing, Config.GridExtent, Config.GridHeight, Config.MaxLabelDistance);
 	}
 
 	// --- 4. Collect labeled actors and lay out their text ----------------------------------
 	// MaxLabelDistance <= 0 disables actor labels entirely.
-	if (MaxLabelDistance > 0.f)
+	if (Config.MaxLabelDistance > 0.f)
 	{
 		UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
 		if (World)
@@ -1289,8 +1210,8 @@ FAnnotatedViewportCapture UEditorAppToolset::CaptureAnnotatedViewport(
 			// Collect candidates from the actor iterator. FActorEntry is intentionally a
 			// superset of BitmapAnnotation::FActorLabelCandidate: the renderer only needs
 			// what's drawn (text + screen pos + scale), while we also need Name/Class/
-			// WorldPos/Distance to populate the public FAnnotatedViewportLabel output. Keeping
-			// the rendering struct minimal lets it stay decoupled from FAnnotatedViewportLabel.
+			// WorldPos/Distance to populate the public FViewportLabel output. Keeping
+			// the rendering struct minimal lets it stay decoupled from FViewportLabel.
 			struct FActorEntry
 			{
 				FString Name;
@@ -1318,7 +1239,7 @@ FAnnotatedViewportCapture UEditorAppToolset::CaptureAnnotatedViewport(
 
 				UClass* ActorClass = Actor->GetClass();
 
-				if (ClassFilter && !ActorClass->IsChildOf(ClassFilter))
+				if (Config.ClassFilter && !ActorClass->IsChildOf(Config.ClassFilter))
 				{
 					continue;
 				}
@@ -1329,7 +1250,7 @@ FAnnotatedViewportCapture UEditorAppToolset::CaptureAnnotatedViewport(
 
 				const FVector ActorLocation = Actor->GetActorLocation();
 				const float Distance = FVector::Dist(CamLoc, ActorLocation);
-				if (Distance > MaxLabelDistance)
+				if (Distance > Config.MaxLabelDistance)
 				{
 					continue;
 				}
@@ -1383,10 +1304,10 @@ FAnnotatedViewportCapture UEditorAppToolset::CaptureAnnotatedViewport(
 			});
 
 			// Cap labels to keep the image readable and bound the layout work.
-			// Caller can override via the MaxLabels parameter; <= 0 disables the cap.
-			if (MaxLabels > 0 && Entries.Num() > MaxLabels)
+			// Caller can override via Config.MaxLabels; <= 0 disables the cap.
+			if (Config.MaxLabels > 0 && Entries.Num() > Config.MaxLabels)
 			{
-				Entries.SetNum(MaxLabels);
+				Entries.SetNum(Config.MaxLabels);
 			}
 
 			// Build candidate list for the rendering pass and emit public output entries.
@@ -1403,7 +1324,7 @@ FAnnotatedViewportCapture UEditorAppToolset::CaptureAnnotatedViewport(
 				Cand.TextScale    = Entry.TextScale;
 				Candidates.Add(MoveTemp(Cand));
 
-				FAnnotatedViewportLabel OutLabel;
+				FViewportLabel OutLabel;
 				OutLabel.Name           = Entry.Name;
 				OutLabel.Label          = Entry.DisplayLabel;
 				OutLabel.Class          = Entry.Class;
@@ -1423,9 +1344,6 @@ FAnnotatedViewportCapture UEditorAppToolset::CaptureAnnotatedViewport(
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to encode annotated viewport screenshot."));
 		return Out;
 	}
-	Out.CameraLocation = ViewportClient->GetViewLocation();
-	Out.CameraRotation = ViewportClient->GetViewRotation();
-	Out.CameraFOV      = ViewportClient->ViewFOV;
 
 	return Out;
 }
