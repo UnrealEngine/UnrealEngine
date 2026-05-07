@@ -57,9 +57,10 @@ void FMeshImportTaskRunner::StartConform(const TSharedRef<FMetaHumanCharacterBod
 				ThisTaskRunner->FaceState->SetBodyJointsAndBodyFaceVertices(ThisTaskRunner->BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
 				ThisTaskRunner->FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, ThisTaskRunner->BodyState->GetNumVerticesPerLOD());
 				
-				FFitToTargetOptions Options;
-				Options.AlignmentOptions = EAlignmentOptions::None;
-				ThisTaskRunner->FaceState->FitFromBodyVertices(VerticesAndVertexNormals.Vertices, Options);
+				TArray<FVector3f> BodyVerticesNoDelta;
+				TArray<FVector3f> BodyVerticesWithDelta;
+				ThisTaskRunner->BodyState->GetVerticesWithAndWithoutDeltas(BodyVerticesNoDelta, BodyVerticesWithDelta);
+				ThisTaskRunner->FaceState->FitWithVertexDeltasFromBody(BodyVerticesNoDelta, BodyVerticesWithDelta);
 			}
 		}
     },
@@ -157,10 +158,11 @@ void FMeshImportTaskRunner::StartRefineVertices(const TSharedRef<FMetaHumanChara
 				const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = ThisTaskRunner->BodyState->GetVerticesAndVertexNormals();
 				ThisTaskRunner->FaceState->SetBodyJointsAndBodyFaceVertices(ThisTaskRunner->BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
 				ThisTaskRunner->FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, ThisTaskRunner->BodyState->GetNumVerticesPerLOD());
-					
-				FFitToTargetOptions Options;
-				Options.AlignmentOptions = EAlignmentOptions::None;
-				ThisTaskRunner->FaceState->FitFromBodyVertices(VerticesAndVertexNormals.Vertices, Options);
+				
+				TArray<FVector3f> BodyVerticesNoDelta;
+				TArray<FVector3f> BodyVerticesWithDelta;
+				ThisTaskRunner->BodyState->GetVerticesWithAndWithoutDeltas(BodyVerticesNoDelta, BodyVerticesWithDelta);
+				ThisTaskRunner->FaceState->FitWithVertexDeltasFromBody(BodyVerticesNoDelta, BodyVerticesWithDelta);
 			}
 		}
     },

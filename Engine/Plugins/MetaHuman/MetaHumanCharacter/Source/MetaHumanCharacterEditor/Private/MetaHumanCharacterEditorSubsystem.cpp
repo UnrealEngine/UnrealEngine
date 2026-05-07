@@ -5043,9 +5043,10 @@ bool UMetaHumanCharacterEditorSubsystem::SetToTargetPosedState(TNotNull<UMetaHum
 		ApplyBodyState(InCharacter, PosedBodyState, EBodyMeshUpdateMode::Minimal);
 
 		TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = CopyFaceState(InCharacter);
-		FFitToTargetOptions Options;
-		Options.AlignmentOptions = EAlignmentOptions::None;
-		FaceState->FitFromBodyVertices(VerticesAndVertexNormals.Vertices, Options);
+		TArray<FVector3f> BodyVerticesNoDelta;
+		TArray<FVector3f> BodyVerticesWithDelta;
+		PosedBodyState->GetVerticesWithAndWithoutDeltas(BodyVerticesNoDelta, BodyVerticesWithDelta);
+		FaceState->FitWithVertexDeltasFromBody(BodyVerticesNoDelta, BodyVerticesWithDelta);
 
 		ApplyFaceState(InCharacter, FaceState);
 
@@ -6463,7 +6464,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<
 
 	if (InImportParams.bImportWholeRig)
 	{
-		FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::None, /*bDisableHighFrequencyDelta*/ true };
+		FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::None, /*bDisableHighFrequencyDelta*/ true, /*bAdaptNeck*/ true };
 
 		const bool bFitted = FitToFaceDna(InMetaHumanCharacter, InFaceDna, FitToTargetOptions);
 
@@ -6479,7 +6480,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<
 	}
 	else
 	{
-		FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bDisableHighFrequencyDelta*/ true };
+		FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bDisableHighFrequencyDelta*/ true, /*bAdaptNeck*/ InImportParams.bAdaptNeck };
 
 		const bool bFitted = FitToFaceDna(InMetaHumanCharacter, InFaceDna, FitToTargetOptions);
 
@@ -6591,7 +6592,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull
 					}
 				}
 
-				FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::ScalingRotationTranslation, /*bDisableHighFrequencyDelta*/ true };
+				FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::ScalingRotationTranslation, /*bDisableHighFrequencyDelta*/ true, /*bAdaptNeck*/ true };
 
 				if (InImportParams.bUseMetricScale)
 				{
@@ -6666,7 +6667,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(UMetaHum
 		return ErrorCode;
 	}
 
-	FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bDisableHighFrequencyDelta*/ true};
+	FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bDisableHighFrequencyDelta*/ true, /*bAdaptNeck*/ InImportParams.bAdaptNeck};
 
 	const bool bFitted = FitStateToTargetVertices(InCharacter, ConformalVertices, FitToTargetOptions);
 
@@ -7588,16 +7589,23 @@ void UMetaHumanCharacterEditorSubsystem::CommitPosedStateAsAPose(UMetaHumanChara
 	}
 	
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
-	BodyState->SetEvaluatePose(false);
 	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = CopyFaceState(InMetaHumanCharacter);
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyStateForFaceFit = CopyBodyState(InMetaHumanCharacter);
+	
+	float faceFromBodyVertexDeltaScale = FaceState->GetFromBodyVertexDeltaScale();
+
+	BodyState->SetEvaluatePose(false);
+	BodyStateForFaceFit->SetEvaluatePose(false);	
+	BodyStateForFaceFit->SetGlobalDeltaScale(faceFromBodyVertexDeltaScale);
 	
 	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = BodyState->GetVerticesAndVertexNormals();	
 	FaceState->SetBodyJointsAndBodyFaceVertices(BodyState->CopyBindPose(), VerticesAndVertexNormals.Vertices);
 	FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, BodyState->GetNumVerticesPerLOD());
+	FaceState->ClearFromBodyVertexDeltas();
 				
 	FFitToTargetOptions Options;
 	Options.AlignmentOptions = EAlignmentOptions::None;
-	FaceState->FitFromBodyVertices(VerticesAndVertexNormals.Vertices, Options);
+	FaceState->FitFromBodyVertices(BodyStateForFaceFit->GetVerticesAndVertexNormals().Vertices, Options);
 	
 	CommitBodyState(InMetaHumanCharacter, BodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
 	CommitFaceState(InMetaHumanCharacter, FaceState);

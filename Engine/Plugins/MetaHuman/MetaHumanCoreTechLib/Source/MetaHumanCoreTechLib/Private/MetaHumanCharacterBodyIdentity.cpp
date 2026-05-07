@@ -694,6 +694,19 @@ FMetaHumanRigEvaluatedState FMetaHumanCharacterBodyIdentity::FState::GetVertices
 	return Out;
 }
 
+void FMetaHumanCharacterBodyIdentity::FState::GetVerticesWithAndWithoutDeltas(TArray<FVector3f>& OutNoDelta, TArray<FVector3f>& OutWithDelta) const
+{
+	check(Impl->MHCBodyState);
+
+	const TSharedRef<FMetaHumanCharacterBodyIdentity::FState> TempState = MakeShared<FMetaHumanCharacterBodyIdentity::FState>(*this);
+
+	TempState->SetGlobalDeltaScale(0.0f);
+	OutNoDelta = TempState->GetVerticesAndVertexNormals().Vertices;
+
+	TempState->SetGlobalDeltaScale(1.0f);
+	OutWithDelta = TempState->GetVerticesAndVertexNormals().Vertices;
+}
+
 TArray<int32> FMetaHumanCharacterBodyIdentity::FState::GetNumVerticesPerLOD() const
 {
 	TArray<int32> NumVerticesPerLOD;

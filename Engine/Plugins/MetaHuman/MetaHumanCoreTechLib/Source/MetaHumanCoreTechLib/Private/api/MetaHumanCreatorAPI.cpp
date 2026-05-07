@@ -438,6 +438,20 @@ public:
     //! canoncial body vertices (debug)
     std::shared_ptr<const Eigen::Matrix<float, 3, -1>> canoncialBodyVertices;
 
+    //! M2MH residual delta - face mesh only (3 x numFaceVertices). Runtime-only,
+    //! not serialized. Captures target_face - current_evaluated_face so subsequent
+    //! Evaluate calls land on the target. Cleared by ResetM2MHDelta.
+    std::shared_ptr<const Eigen::Matrix<float, 3, -1>> m2mhDelta;
+
+    //! Runtime-only multiplier applied to m2mhDelta during Evaluate. Mirrors body
+    //! VertexDeltaScale lifecycle - not persisted across save/load.
+    float m2mhDeltaScale { 1.0f };
+
+    //! Runtime-only switch - when false, UpdateCombinedState skips the bodyState
+    //! merge so combinedState mirrors faceState. Used by m2mh / preview flows where
+    //! the body-side contribution should be temporarily ignored. Not persisted.
+    bool evaluateBodyState { true };
+
     std::shared_ptr<const std::map<std::string, Eigen::VectorXf>> calibratedModelParameters;
 
     std::shared_ptr<const std::map<std::string, float>> expressionActivations;
@@ -550,7 +564,7 @@ const std::shared_ptr<const PatchBlendModel<float>::State>& MetaHumanCreatorAPI:
 
 void MetaHumanCreatorAPI::State::Private::UpdateCombinedState()
 {
-    if (bodyState)
+    if (bodyState && evaluateBodyState)
     {
         auto newCombinedState = std::make_shared<PatchBlendModel<float>::State>(*faceState);
         if(settings->UseCompatibilityEvaluation())
@@ -571,10 +585,10 @@ void MetaHumanCreatorAPI::State::Private::UpdateCombinedState()
                     newCombinedState->SetPatchVertexDeltas(regionId, bodyVertexDeltas);
             }
         } else {
-            const Eigen::Matrix3Xf Vertices = mhcApi->m->patchBlendModel->DeformedVertices(*newCombinedState); 
+            const Eigen::Matrix3Xf Vertices = mhcApi->m->patchBlendModel->DeformedVertices(*newCombinedState);
             Eigen::Matrix3Xf vertexDeltas = newCombinedState->EvaluateVertexDeltas(*mhcApi->m->patchBlendModel);
             const int offset = mhcApi->m->patchBlendModelDataManipulator->NumJoints();
-            const Eigen::Matrix3Xf BodyVertices = mhcApi->m->patchBlendModel->DeformedVertices(*bodyState); 
+            const Eigen::Matrix3Xf BodyVertices = mhcApi->m->patchBlendModel->DeformedVertices(*bodyState);
             auto it = mhcApi->m->masks.find(BodyBlendMaskName);
             if (it != mhcApi->m->masks.end())
             {
@@ -594,6 +608,9 @@ void MetaHumanCreatorAPI::State::Private::UpdateCombinedState()
     }
     else
     {
+        // No bodyState (or body eval disabled) - clear combinedState so Evaluate
+        // falls back to faceState directly. combinedScale tracks face only.
+        combinedState.reset();
         combinedScale = faceScale;
     }
 }
@@ -1445,6 +1462,28 @@ bool MetaHumanCreatorAPI::Evaluate(const State& State, float* OutVertices) const
             {
                 auto range = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(meshIndex);
                 m->faceToBodySkinning->UpdateVertices(meshIndex, Vertices.block(0, range.first, 3, range.second - range.first), faceToBodyJointDeltas);
+            }
+        }
+
+        // Apply runtime M2MH residual delta into the face mesh range BEFORE the body
+        // delta seam-closure runs. This way the seam blends against the m2mh-corrected
+        // face surface (not raw PCA), and the delta is visible whether body state is
+        // in play or not. Face mesh only; eyes/teeth keep PCA + face-joint output.
+        // Captured by CalculateM2MHDelta in the post-scaling output space, so applied
+        // here after scaling + body joint warp.
+        if (State.m->m2mhDelta && State.m->m2mhDeltaScale != 0.0f)
+        {
+            const auto faceRange = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0);
+            const int numFaceVertices = faceRange.second - faceRange.first;
+            if ((int)State.m->m2mhDelta->cols() == numFaceVertices)
+            {
+                Vertices.block(0, faceRange.first, 3, numFaceVertices) +=
+                    State.m->m2mhDeltaScale * (*State.m->m2mhDelta);
+            }
+            else
+            {
+                LOG_ERROR("M2MH delta size mismatch: {} vs face vertices {}",
+                          State.m->m2mhDelta->cols(), numFaceVertices);
             }
         }
 
@@ -2653,12 +2692,94 @@ bool MetaHumanCreatorAPI::State::AdaptNeck()
     }
 }
 
+bool MetaHumanCreatorAPI::State::CalculateM2MHDelta(const Eigen::Matrix<float, 3, -1>& targetFaceVertices)
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+
+        const auto faceRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0);
+        const int numFaceVertices = faceRange.second - faceRange.first;
+
+        if ((int)targetFaceVertices.cols() != numFaceVertices)
+        {
+            CARBON_CRITICAL("CalculateM2MHDelta: targetFaceVertices has {} cols, expected {}",
+                            targetFaceVertices.cols(), numFaceVertices);
+        }
+
+        // Evaluate without prior m2mhDelta contribution so the residual is captured
+        // against the current PCA + per-patch + body-delta baseline only.
+        m->m2mhDelta.reset();
+
+        const int totalSize = m->mhcApi->m->patchBlendModelDataManipulator->Size();
+        Eigen::Matrix<float, 3, -1> evaluated(3, totalSize);
+        m->mhcApi->Evaluate(*this, evaluated.data());
+
+        m->m2mhDelta = std::make_shared<Eigen::Matrix<float, 3, -1>>(
+            targetFaceVertices - evaluated.block(0, faceRange.first, 3, numFaceVertices));
+    	return true;
+    }
+    catch (const std::exception& e)
+    {
+    	TITAN_HANDLE_EXCEPTION("failure to calculate M2MH delta: {}", e.what());
+    }
+}
+	
+bool MetaHumanCreatorAPI::State::CalculateM2MHDeltaFromBodyVertices(const Eigen::Matrix<float, 3, -1>& InBodyVertices)
+{
+	try
+	{
+		TITAN_RESET_ERROR;
+		constexpr int faceMeshIndex = 0;
+		std::pair<int, int> faceRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(faceMeshIndex);
+		const int numFaceVertices = faceRange.second - faceRange.first;
+		if (numFaceVertices > InBodyVertices.cols())
+		{
+			return false;
+		}
+		
+		Eigen::Ref<const Eigen::Matrix<float, 3, -1>> targetFaceVertices(InBodyVertices.leftCols(numFaceVertices));
+		return CalculateM2MHDelta(targetFaceVertices);
+	}
+	catch (const std::exception& e)
+	{
+		TITAN_HANDLE_EXCEPTION("failure to calculate M2MH delta from body vertices: {}", e.what());
+	}
+}
+
+void MetaHumanCreatorAPI::State::ResetM2MHDelta()
+{
+    m->m2mhDelta.reset();
+    m->m2mhDeltaScale = 1.0f;
+}
+
+void MetaHumanCreatorAPI::State::SetM2MHDeltaScale(float scale)
+{
+    m->m2mhDeltaScale = scale;
+}
+
+float MetaHumanCreatorAPI::State::GetM2MHDeltaScale() const
+{
+	return m->m2mhDeltaScale;
+}
+
+void MetaHumanCreatorAPI::State::SetEvaluateBodyState(bool enabled)
+{
+    m->evaluateBodyState = enabled;
+    m->UpdateCombinedState();
+}
+
 bool MetaHumanCreatorAPI::State::Reset(bool resetBody)
 {
     try
     {
         TITAN_RESET_ERROR;
         m->faceState = m->mhcApi->m->defaultState->m->faceState;
+        // Drop the runtime M2MH residual delta channel - Reset is supposed to bring
+        // the render back to the default face state, leaving the delta in place
+        // would silently re-shift subsequent Evaluate calls.
+        m->m2mhDelta.reset();
+        m->m2mhDeltaScale = 1.0f;
         if (resetBody)
         {
             m->bodyState.reset();
@@ -2721,9 +2842,10 @@ bool MetaHumanCreatorAPI::State::Serialize(std::string& OutArchive) const
         OutArchive.clear();
         JsonElement StateJson(JsonElement::JsonType::Object);
 
-        int Version = 2;
+        int Version = 3;
         StateJson.Insert("Version", JsonElement(Version));
         StateJson.Insert("ModelVersionIdentifier", JsonElement(m->mhcApi->m->rigCalibrationModelData->GetModelVersionIdentifier()));
+        StateJson.Insert("EvaluateBodyState", JsonElement(m->evaluateBodyState));
 
         auto PcaWeights = m->faceState->ConcatenatePatchPcaWeights();
         StateJson.Insert("PcaWeights", io::ToJson(PcaWeights));
@@ -2803,7 +2925,7 @@ bool MetaHumanCreatorAPI::State::Deserialize(const std::string& InArchive)
             return false;
         }
 
-        if (Version != 2)
+        if (Version != 2 && Version != 3)
         {
             return false;
         }
@@ -2893,6 +3015,16 @@ bool MetaHumanCreatorAPI::State::Deserialize(const std::string& InArchive)
 
         m->settings = LocalSettings;
 
+        // EvaluateBodyState added in Version 3 - older blobs default to true.
+        if (Version >= 3 && StateJson.Contains("EvaluateBodyState"))
+        {
+            m->evaluateBodyState = StateJson["EvaluateBodyState"].Boolean();
+        }
+        else
+        {
+            m->evaluateBodyState = true;
+        }
+
         newDmtLandmarkData->vertexIndices = LandmarkIndices;
         newDmtLandmarkData->symmetries = GetSymmetricIndices(newDmtLandmarkData->vertexIndices, m->mhcApi->m->symmetries);
         m->faceState = newState;
@@ -2925,7 +3057,7 @@ bool MetaHumanCreatorAPI::State::Serialize(trio::BoundedIOStream* OutputStream) 
         MHCBinaryOutputArchive archive { OutputStream };
         using SizeType = MHCBinaryOutputArchive::SizeType;
 
-        int32_t Version = 2;
+        int32_t Version = 3;
         archive(m->MagicNumber);
         archive(Version);
         archive(m->mhcApi->m->rigCalibrationModelData->GetModelVersionIdentifier());
@@ -2949,6 +3081,8 @@ bool MetaHumanCreatorAPI::State::Serialize(trio::BoundedIOStream* OutputStream) 
 
         archive(m->settings->GlobalVertexDeltaScale());
         archive(m->settings->DmtWithSymmetry());
+        // Added in Version 3 - runtime body-state-evaluation toggle.
+        archive(m->evaluateBodyState);
 
         return true;
     }
@@ -2980,7 +3114,7 @@ bool MetaHumanCreatorAPI::State::Deserialize(trio::BoundedIOStream* InputStream)
             return false;
         }
         archive(m->serializationVersionOnLoad);
-        if (m->serializationVersionOnLoad > 2)
+        if (m->serializationVersionOnLoad > 3)
         {
             LOG_ERROR("version {} is not supported", m->serializationVersionOnLoad);
             return false;
@@ -3048,6 +3182,16 @@ bool MetaHumanCreatorAPI::State::Deserialize(trio::BoundedIOStream* InputStream)
         LocalSettings->SetDmtWithSymmetry(DmtWithSymmetry);
 
         m->settings = LocalSettings;
+
+        // EvaluateBodyState added in Version 3 - older blobs default to true.
+        if (m->serializationVersionOnLoad >= 3)
+        {
+            archive(m->evaluateBodyState);
+        }
+        else
+        {
+            m->evaluateBodyState = true;
+        }
 
         m->faceState = newState;
         m->dmtLandmarkData = newDmtLandmarkData;
