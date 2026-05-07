@@ -107,11 +107,13 @@ void UMeshSculptToolBase::SetWorld(UWorld* World)
 void UMeshSculptToolBase::Setup()
 {
 	UMeshSurfacePointTool::Setup();
+	
+	const FString PropertyCacheId = GetPropertyCacheIdentifier();
 
 	BrushProperties = NewObject<USculptBrushProperties>(this);
 	if (SharesBrushPropertiesChanges())
 	{
-		BrushProperties->RestoreProperties(this);
+		BrushProperties->RestoreProperties(this, PropertyCacheId);
 	}
 	// Note that brush properties includes BrushRadius, which, when not used as a constant,
 	// serves as an output property based on target size and brush size, and so it would need
@@ -121,7 +123,7 @@ void UMeshSculptToolBase::Setup()
 
 	// work plane
 	GizmoProperties = NewObject<UWorkPlaneProperties>();
-	GizmoProperties->RestoreProperties(this);
+	GizmoProperties->RestoreProperties(this, PropertyCacheId);
 
 	// create proxy for plane gizmo, but not gizmo itself, as it only appears in FixedPlane brush mode
 	// listen for changes to the proxy and update the plane when that happens
@@ -143,7 +145,7 @@ void UMeshSculptToolBase::Setup()
 
 	// display
 	ViewProperties = NewObject<UMeshEditingViewProperties>();
-	ViewProperties->RestoreProperties(this);
+	ViewProperties->RestoreProperties(this, PropertyCacheId);
 
 	ViewProperties->WatchProperty(ViewProperties->bShowWireframe,
 		[this](bool bNewValue) { UpdateWireframeVisibility(bNewValue); });
@@ -251,6 +253,8 @@ void UMeshSculptToolBase::Shutdown(EToolShutdownType ShutdownType)
 	}
 
 	UMeshSurfacePointTool::Shutdown(ShutdownType);
+	
+	const FString PropertyCacheId = GetPropertyCacheIdentifier();
 
 	BrushIndicatorMesh->Disconnect();
 	BrushIndicatorMesh = nullptr;
@@ -261,14 +265,14 @@ void UMeshSculptToolBase::Shutdown(EToolShutdownType ShutdownType)
 
 	if (SharesBrushPropertiesChanges())
 	{
-		BrushProperties->SaveProperties(this);
+		BrushProperties->SaveProperties(this, PropertyCacheId);
 	}
 	if (GizmoProperties)
 	{
-		GizmoProperties->SaveProperties(this);
+		GizmoProperties->SaveProperties(this, PropertyCacheId);
 	}
 
-	ViewProperties->SaveProperties(this);
+	ViewProperties->SaveProperties(this, PropertyCacheId);
 
 	SaveAllBrushTypeProperties(this);
 
@@ -368,7 +372,10 @@ void UMeshSculptToolBase::Render(IToolsContextRenderAPI* RenderAPI)
 }
 
 
-
+FString UMeshSculptToolBase::GetPropertyCacheIdentifier() const
+{
+	return TEXT("UMeshSculptToolBase");
+}
 
 
 void UMeshSculptToolBase::InitializeSculptMeshComponent(UBaseDynamicMeshComponent* Component, AActor* Actor)
@@ -455,24 +462,26 @@ void UMeshSculptToolBase::RegisterSecondaryBrushType(int32 Identifier, FText Nam
 
 void UMeshSculptToolBase::SaveAllBrushTypeProperties(UInteractiveTool* SaveFromTool)
 {
+	const FString PropertyCacheId = GetPropertyCacheIdentifier();
 	for (auto Pair : BrushOpPropSets)
 	{
-		Pair.Value->SaveProperties(SaveFromTool);
+		Pair.Value->SaveProperties(SaveFromTool, PropertyCacheId);
 	}
 	for (auto Pair : SecondaryBrushOpPropSets)
 	{
-		Pair.Value->SaveProperties(SaveFromTool);
+		Pair.Value->SaveProperties(SaveFromTool, PropertyCacheId);
 	}
 }
 void UMeshSculptToolBase::RestoreAllBrushTypeProperties(UInteractiveTool* RestoreToTool)
 {
+	const FString PropertyCacheId = GetPropertyCacheIdentifier();
 	for (auto Pair : BrushOpPropSets)
 	{
-		Pair.Value->RestoreProperties(RestoreToTool);
+		Pair.Value->RestoreProperties(RestoreToTool, PropertyCacheId);
 	}
 	for (auto Pair : SecondaryBrushOpPropSets)
 	{
-		Pair.Value->RestoreProperties(RestoreToTool);
+		Pair.Value->RestoreProperties(RestoreToTool, PropertyCacheId);
 	}
 }
 
