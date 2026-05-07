@@ -10,6 +10,7 @@ public class RemoteControlUI : ModuleRules
         PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"ApplicationCore",
+				"AssetDefinition",
 				"AssetRegistry",
 				"AssetTools",
 				"BlueprintGraph",

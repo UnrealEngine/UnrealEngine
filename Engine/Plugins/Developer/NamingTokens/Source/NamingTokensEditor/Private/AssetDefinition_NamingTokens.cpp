@@ -14,7 +14,7 @@ TSoftClassPtr<UObject> UAssetDefinition_NamingTokens::GetAssetClass() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_NamingTokens::GetAssetCategories() const
 {
-	static const FAssetCategoryPath Categories[] = { FAssetCategoryPath(EAssetCategoryPaths::Misc) };
+	static const FAssetCategoryPath Categories[] = { FAssetCategoryPath(EAssetCategoryPaths::Misc, NSLOCTEXT("AssetDefinition_NamingTokens", "NamingTokens_CategorySection", "Other"), ECategoryMenuType::Section) };
 	return Categories;
 }
 

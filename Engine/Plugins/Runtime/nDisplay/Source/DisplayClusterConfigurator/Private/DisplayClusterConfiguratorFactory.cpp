@@ -2,6 +2,7 @@
 
 #include "DisplayClusterConfiguratorFactory.h"
 
+#include "AssetToolsModule.h"
 #include "DisplayClusterConfiguratorEditorSubsystem.h"
 #include "DisplayClusterConfigurationStrings.h"
 #include "DisplayClusterConfigurationTypes.h"
@@ -24,6 +25,7 @@
 #include "Misc/MessageDialog.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
+#include "IAssetTools.h"
 
 
 #define LOCTEXT_NAMESPACE "DisplayClusterConfiguratorFactory"
@@ -157,6 +159,12 @@ FString UDisplayClusterConfiguratorFactory::GetDefaultNewAssetName() const
 	}
 
 	return FString(TEXT("nDisplayConfig"));
+}
+
+uint32 UDisplayClusterConfiguratorFactory::GetMenuCategories() const
+{
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	return AssetTools.FindAdvancedAssetCategory("VirtualProduction");
 }
 
 void UDisplayClusterConfiguratorFactory::SetupNewBlueprint(UDisplayClusterBlueprint* NewBlueprint)

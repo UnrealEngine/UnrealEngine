@@ -16,7 +16,7 @@ public:
 	virtual FLinearColor GetAssetColor() const override { return FColor::Red; }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Media, NSLOCTEXT("AssetDefinition", "AssetDefinition_MediaPlayerSubMenu", "Other"), ECategoryMenuType::Section) };
+		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Media, NSLOCTEXT("AssetDefinition", "AssetDefinition_MediaPlayerSubMenu", "Basic"), ECategoryMenuType::Section) };
 		return Categories;
 	}
 	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;

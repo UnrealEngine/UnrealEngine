@@ -26,7 +26,7 @@ FLinearColor UAssetDefinition_CineAssemblySchema::GetAssetColor() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_CineAssemblySchema::GetAssetCategories() const
 {
-	static const FAssetCategoryPath Categories[] = { EAssetCategoryPaths::Cinematics };
+	static const FAssetCategoryPath Categories[] = { UE::CineAssemblyTools::CineAssemblyAssetCategory };
 	return Categories;
 }
 

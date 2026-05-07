@@ -2,8 +2,10 @@
 
 #include "OpenColorIOConfigurationFactory.h"
 
+#include "AssetToolsModule.h"
 #include "AssetTypeCategories.h"
 #include "Editor.h"
+#include "IAssetTools.h"
 #include "Misc/Paths.h"
 #include "OpenColorIOConfiguration.h"
 
@@ -52,3 +54,8 @@ bool UOpenColorIOConfigurationFactory::FactoryCanImport(const FString& Filename)
 	return FPaths::GetExtension(Filename) == TEXT("ocio");
 }
 
+uint32 UOpenColorIOConfigurationFactory::GetMenuCategories() const
+{
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	return AssetTools.FindAdvancedAssetCategory("VirtualProduction");
+}

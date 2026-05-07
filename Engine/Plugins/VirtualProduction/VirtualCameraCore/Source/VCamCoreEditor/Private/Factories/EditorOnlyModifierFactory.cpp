@@ -7,6 +7,7 @@
 #include "Modifier/VCamModifier.h"
 
 #include "AssetToolsModule.h"
+#include "IVCamCoreEditorModule.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 
@@ -60,8 +61,7 @@ UObject* UEditorOnlyModifierFactory::FactoryCreateNew(UClass* Class, UObject* In
 
 uint32 UEditorOnlyModifierFactory::GetMenuCategories() const
 {
-	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	return AssetTools.RegisterAdvancedAssetCategory("VirtualCamera", LOCTEXT("AssetCategoryName", "VCam"));
+	return UE::VCamCoreEditor::IVCamCoreEditorModule::Get().GetAdvancedAssetCategoryForVCam();
 }
 
 #undef LOCTEXT_NAMESPACE

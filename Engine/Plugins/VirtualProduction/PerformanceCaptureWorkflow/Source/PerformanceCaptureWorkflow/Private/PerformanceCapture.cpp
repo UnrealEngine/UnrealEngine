@@ -2,7 +2,9 @@
 
 #include "PerformanceCapture.h"
 
+#include "AssetToolsModule.h"
 #include "EditorUtilityWidgetBlueprint.h"
+#include "IAssetTools.h"
 #include "PerformanceCaptureStyle.h"
 #include "PerformanceCaptureCommands.h"
 #include "ISettingsModule.h"
@@ -55,6 +57,9 @@ void FPerformanceCaptureModule::StartupModule()
 
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.RegisterLogListing(MessageLogName, LOCTEXT("MessageLogPerformanceCaptureName", "PerformanceCapture"));
+	
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	AssetTools.RegisterAdvancedAssetCategory("VirtualProduction", LOCTEXT("VirtualProductionCategory", "Virtual Production"));
 
 }
 

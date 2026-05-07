@@ -40,6 +40,11 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogCineAssemblyToolsEditorModule, Log, All)
 
+namespace UE::CineAssemblyTools
+{
+	FAssetCategoryPath CineAssemblyAssetCategory = FAssetCategoryPath(EAssetCategoryPaths::Cinematics, LOCTEXT("CineAssemblyCategorySection", "Cinematic Assembly Tools"), ECategoryMenuType::Section);
+}
+
 static const FName ProductionWizardTabName("ProductionWizard");
 
 const FString FCineAssemblyToolsEditorModule::OpenTabSection = TEXT("CinematicAssemblyTools_OpenTabs");

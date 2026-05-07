@@ -132,10 +132,6 @@ private:
 	};
 
 private:
-	//~ Asset tool actions
-	void RegisterAssetTools();
-	void UnregisterAssetTools();
-
 	//~ Remote Control Commands
 	void BindRemoteControlCommands();
 	void UnbindRemoteControlCommands();
@@ -277,9 +273,6 @@ private:
 	TSharedPtr<FPropertyPath> ResolveProperty(const TSharedRef<FRemoteControlProperty>& InProperty, TArray<UObject*>& InOutBoundObjects);
 
 private:
-	/** The custom actions added to the actor context menu. */
-	TSharedPtr<class FRemoteControlPresetActions> RemoteControlPresetActions;
-
 	/** Holds the context menu extender. */
 	FLevelEditorModule::FLevelViewportMenuExtender_SelectedActors LevelViewportContextMenuRemoteControlExtender;
 

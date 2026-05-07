@@ -39,7 +39,10 @@ void FDMXControlConsoleEditorModule::StartupModule()
 
 	// Register Asset Tools for control console
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	DMXEditorAssetCategory = AssetTools.RegisterAdvancedAssetCategory(FName(TEXT("DMX")), LOCTEXT("DmxCategory", "DMX"));
+	DMXEditorAssetCategory = AssetTools.RegisterAdvancedAssetCategory("VirtualProduction", LOCTEXT("VirtualProductionCategory", "Virtual Production"));
+
+	FAssetCategoryPath VPCategory = FAssetCategoryPath(LOCTEXT("VirtualProductionCategory", "Virtual Production"));
+	ControlConsoleCategory = FAssetCategoryPath(VPCategory, LOCTEXT("DMXCategorySection", "DMX"), ECategoryMenuType::Section);
 
 	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FDMXControlConsoleEditorModule::OnPostEnginInit);
 

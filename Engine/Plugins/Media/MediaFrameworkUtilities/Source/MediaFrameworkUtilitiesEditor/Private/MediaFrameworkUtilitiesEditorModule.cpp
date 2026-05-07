@@ -8,8 +8,6 @@
 #include "PropertyEditorModule.h"
 
 #include "AssetEditor/MediaProfileCommands.h"
-#include "AssetTypeActions/AssetTypeActions_MediaBundle.h"
-#include "AssetTypeActions/AssetTypeActions_MediaProfile.h"
 #include "CaptureTab/SMediaFrameworkCapture.h"
 #include "MediaBundleActorDetails.h"
 #include "MediaBundleActorBase.h"
@@ -58,18 +56,6 @@ public:
 			}
 
 			FMediaFrameworkUtilitiesPlacement::RegisterPlacement();
-
-			// Register AssetTypeActions
-			auto RegisterAssetTypeAction = [this](const TSharedRef<IAssetTypeActions>& InAssetTypeAction)
-			{
-				IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-				RegisteredAssetTypeActions.Add(InAssetTypeAction);
-				AssetTools.RegisterAssetTypeActions(InAssetTypeAction);
-			};
-
-			// register asset type actions
-			RegisterAssetTypeAction(MakeShared<FAssetTypeActions_MediaBundle>());
-			RegisterAssetTypeAction(MakeShared<FAssetTypeActions_MediaProfile>());
 
 			// register detail panel customization
 			FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
@@ -136,19 +122,6 @@ public:
 			PropertyModule.UnregisterCustomClassLayout(UMediaProfile::StaticClass()->GetFName());
 			PropertyModule.UnregisterCustomClassLayout(AMediaBundleActorBase::StaticClass()->GetFName());
 
-			// Unregister AssetTypeActions
-			FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools");
-
-			if (AssetToolsModule != nullptr)
-			{
-				IAssetTools& AssetTools = AssetToolsModule->Get();
-
-				for (auto Action : RegisteredAssetTypeActions)
-				{
-					AssetTools.UnregisterAssetTypeActions(Action);
-				}
-			}
-
 			FMediaFrameworkUtilitiesPlacement::UnregisterPlacement();
 
 			GEditor->ActorFactories.RemoveAll([](const UActorFactory* ActorFactory) { return ActorFactory->IsA<UActorFactoryMediaBundle>(); });
@@ -175,7 +148,6 @@ private:
 	
 private:
 
-	TArray<TSharedRef<IAssetTypeActions>> RegisteredAssetTypeActions;
 	TStrongObjectPtr<UActorFactoryMediaBundle> ActorFactoryMediaBundle;
 };
 

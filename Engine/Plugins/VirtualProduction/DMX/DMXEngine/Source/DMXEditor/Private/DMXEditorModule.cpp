@@ -3,7 +3,6 @@
 #include "DMXEditorModule.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetTools/AssetTypeActions_DMXEditorLibrary.h"
 #include "AssetToolsModule.h"
 #include "Commands/DMXConflictMonitorCommands.h"
 #include "Commands/DMXEditorCommands.h"
@@ -68,7 +67,6 @@ void FDMXEditorModule::StartupModule()
 	ToolBarExtensibilityManager = MakeShared<FExtensibilityManager>();
 
 	RegisterAssetTypeCategories();
-	RegisterAssetTypeActions();
 
 	RegisterClassCustomizations();
 	RegisterPropertyTypeCustomizations();
@@ -97,7 +95,6 @@ void FDMXEditorModule::ShutdownModule()
 	ToolBarExtensibilityManager.Reset();
 	DMXLevelEditorMenuCommands.Reset();
 
-	UnregisterAssetTypeActions();
 	UnregisterCustomClassLayouts();
 	UnregisterCustomPropertyTypeLayouts();
 	UnregisterCustomSequencerTrackTypes();
@@ -335,13 +332,7 @@ TSharedRef<SWidget> FDMXEditorModule::GenerateDMXLevelEditorToolbarMenu()
 void FDMXEditorModule::RegisterAssetTypeCategories()
 {
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	DMXEditorAssetCategory = AssetTools.RegisterAdvancedAssetCategory(FName(TEXT("DMX")), LOCTEXT("DmxCategory", "DMX")); 
-}
-
-void FDMXEditorModule::RegisterAssetTypeActions()
-{
-	// Register the DMX Library asset type
-	RegisterAssetTypeAction(MakeShared<FAssetTypeActions_DMXEditorLibrary>());
+	DMXEditorAssetCategory = AssetTools.RegisterAdvancedAssetCategory("VirtualProduction", LOCTEXT("VirtualProductionCategory", "Virtual Production"));
 }
 
 void FDMXEditorModule::RegisterClassCustomizations()
@@ -567,28 +558,6 @@ void FDMXEditorModule::OnToggleReceiveDMX()
 bool FDMXEditorModule::IsReceiveDMXEnabled()
 {
 	return UDMXProtocolBlueprintLibrary::IsReceiveDMXEnabled();
-}
-
-void FDMXEditorModule::RegisterAssetTypeAction(TSharedRef<IAssetTypeActions> Action)
-{
-	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
-	AssetTools.RegisterAssetTypeActions(Action);
-	RegisteredAssetTypeActions.Add(Action);
-}
-
-void FDMXEditorModule::UnregisterAssetTypeActions()
-{
-	if (UObjectInitialized() && FModuleManager::Get().IsModuleLoaded("AssetTools"))
-	{
-		IAssetTools& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		for (TSharedPtr<IAssetTypeActions>& AssetIt : RegisteredAssetTypeActions)
-		{
-			AssetToolsModule.UnregisterAssetTypeActions(AssetIt.ToSharedRef());
-		}
-	}
-
-	RegisteredAssetTypeActions.Reset();
 }
 
 void FDMXEditorModule::RegisterCustomClassLayout(FName ClassName, FOnGetDetailCustomizationInstance DetailLayoutDelegate)

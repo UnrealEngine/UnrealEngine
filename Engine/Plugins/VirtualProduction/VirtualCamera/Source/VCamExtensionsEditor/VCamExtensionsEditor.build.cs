@@ -19,6 +19,7 @@ public class VCamExtensionsEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AssetDefinition",
 				"AssetTools",
 				"CoreUObject",
 				"Engine",

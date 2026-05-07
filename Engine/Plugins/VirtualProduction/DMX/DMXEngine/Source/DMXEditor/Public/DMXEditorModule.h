@@ -96,9 +96,6 @@ protected:
 	/** Registers asset types categories */
 	void RegisterAssetTypeCategories();
 
-	/** Registers asset types actions */
-	void RegisterAssetTypeActions();
-
 	/** Registers global class customizations */
 	void RegisterClassCustomizations();
 
@@ -155,16 +152,6 @@ private:
 	TSharedPtr<class FUICommandList> DMXLevelEditorMenuCommands;
 
 private:
-	/** 
-	 * Helper to register a custom asset type action, to ease unregistering with the corresponding unregister method.
-	 * 
-	 * @param Action					The asset type action to register
-	 */
-	void RegisterAssetTypeAction(TSharedRef<IAssetTypeActions> Action);
-
-	/** Unregisteres all registered asset type actions */
-	void UnregisterAssetTypeActions();
-
 	/**
 	 * Helper to register a custom class layout, to ease unregistering with the corresponding unregister method.
 	 *
@@ -218,9 +205,6 @@ private:
 
 	/** List of registered property types that must be unregistered when the module shuts down */
 	TSet<FName> RegisteredPropertyTypes;
-
-	/** All created asset type actions that must be unregistered when the module shuts down */
-	TArray<TSharedPtr<IAssetTypeActions>> RegisteredAssetTypeActions;
 
 	/** All custom sequencer track handles */
 	TSet<FDelegateHandle> RegisteredSequencerTrackHandles;

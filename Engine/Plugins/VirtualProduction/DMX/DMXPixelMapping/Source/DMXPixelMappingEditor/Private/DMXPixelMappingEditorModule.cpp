@@ -1,13 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DMXPixelMappingEditorModule.h"
+
+#include "AssetToolsModule.h"
 #include "DMXPixelMappingEditorStyle.h"
 #include "DMXPixelMappingEditorCommands.h"
 #include "DMXPixelMapping.h"
 #include "DMXPixelMappingThumbnailRendering.h"
-#include "AssetsTools/AssetTypeActions_DMXPixelMapping.h"
 
 #include "Misc/CoreDelegates.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
 
 #define LOCTEXT_NAMESPACE "DMXPixelMappingEditorModule"
 
@@ -21,8 +23,7 @@ void FDMXPixelMappingEditorModule::StartupModule()
 
 	// Register Asset Tools for pixel mapping
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	DMXPixelMappingCategory = AssetTools.RegisterAdvancedAssetCategory(FName(TEXT("DMX")), LOCTEXT("DmxCategory", "DMX"));
-	RegisterAssetTypeAction(AssetTools, MakeShared<FAssetTypeActions_DMXPixelMapping>());
+	DMXPixelMappingCategory = AssetTools.RegisterAdvancedAssetCategory("VirtualProduction", LOCTEXT("VirtualProductionCategory", "Virtual Production"));
 
 	FDMXPixelMappingEditorCommands::Register();
 
