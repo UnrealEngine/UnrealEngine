@@ -2444,6 +2444,24 @@ StopLocalService(const TCHAR* DataPath, double MaximumWaitDurationSeconds)
 FString
 GetLocalServiceInstallPath()
 {
+	FString ZenEnvPath = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_ZEN_BINARY_PATH"));
+
+	if (!ZenEnvPath.IsEmpty())
+	{
+		// The convention is that UE_ZEN_BINARY_PATH points at the zen CLI executable
+		// so we'll need to map zen -> zenserver here
+		FString Dir = FPaths::GetPath(ZenEnvPath);
+		FString Ext = FPaths::GetExtension(ZenEnvPath, /*bIncludeDot=*/true);
+		ZenEnvPath = Dir / (TEXT("zenserver") + Ext);
+
+		static bool bOnce = [&] {
+			UE_LOG(LogZenServiceInstance, Display, TEXT("Using server path from UE_ZEN_BINARY_PATH: '%s'"), *ZenEnvPath);
+			return true;
+		}();
+
+		return ZenEnvPath;
+	}
+
 	if (FZenServiceLink Link = FZenServiceLink::Read(GetServiceLinkPath()); Link)
 	{
 		return Link.ServicePath;
@@ -2457,6 +2475,19 @@ GetLocalServiceInstallPath()
 FString
 GetLocalInstallUtilityPath()
 {
+	FString ZenEnvPath = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_ZEN_BINARY_PATH"));
+
+	if (!ZenEnvPath.IsEmpty())
+	{
+		// The convention is that UE_ZEN_BINARY_PATH points at the zen CLI executable
+		static bool bOnce = [&] {
+			UE_LOG(LogZenServiceInstance, Display, TEXT("Using utility path from UE_ZEN_BINARY_PATH: '%s'"), *ZenEnvPath);
+			return true;
+		}();
+
+		return ZenEnvPath;
+	}
+
 	if (FZenServiceLink Link = FZenServiceLink::Read(GetServiceLinkPath()); Link)
 	{
 		return Link.UtilityPath;
