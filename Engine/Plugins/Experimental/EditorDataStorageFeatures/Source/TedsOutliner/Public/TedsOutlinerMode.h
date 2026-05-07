@@ -55,12 +55,13 @@ public:
 	UE_API virtual bool CanCut() const override;
 	UE_API virtual bool CanCopy() const override;
 	UE_API virtual bool CanPaste() const override;
+	UE_API virtual FFolder::FRootObject GetRootObject() const override;
 	/* end ISceneOutlinerMode interface */
 
 	UE_API int32 GetFilteredRowCount() const;
 
 protected:
-	
+
 	UE_API virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
 	// Called by TedsOutlinerImpl when the selection in TEDS changes
 	UE_API void OnSelectionChanged(ESelectInfo::Type SelectionType);
@@ -94,6 +95,14 @@ private:
 	bool CanExecuteRename();
 	void OnExecuteRename();
 
+	/**
+	 * Register Select/Rename/ScrollIntoView actions to apply to a row's TreeItem the next time it is added to the tree.
+	 * NewItemActions (what OnItemAdded writes to) gets cleared at SSceneOutliner::Populate whenever PendingOperations is empty. 
+	 * For TEDS, the new row surfaces via RowMonitor on the next TEDS tick so a Populate pass with empty PendingOperations can fire in between, wiping the entry before SSceneOutliner::AddItemToTree ever sees it.
+	 * RegisterPendingItemActions bypasses that by storing the mask on the TEDS side and consuming it in FTedsOutlinerMode::OnItemAdded after the race window. 
+	 */
+	void RegisterPendingItemActions(DataStorage::RowHandle Row, uint8 ItemActions);
+
 protected:
 	bool bShowViewButton = false;
 	
@@ -116,6 +125,8 @@ protected:
 	// Number of items currently visible in the tree (reduced by text filter)
 	int32 TedsOutlinerItemCount = 0;
 
+	// Per-row Select/Rename/ScrollIntoView actions to apply when the matching TreeItem first appears in the tree.
+	TMap<DataStorage::RowHandle, uint8> PendingItemActionsByRow;
 };
 } // namespace UE::Editor::Outliner
 

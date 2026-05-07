@@ -37,6 +37,7 @@ public:
 	/* Begin ISceneOutlinerTreeItem Implementation */
 	TEDSOUTLINER_API virtual bool IsValid() const override;
 	TEDSOUTLINER_API virtual FSceneOutlinerTreeItemID GetID() const override;
+	TEDSOUTLINER_API virtual FFolder::FRootObject GetRootObject() const override;
 	TEDSOUTLINER_API virtual FString GetDisplayString() const override;
 	TEDSOUTLINER_API virtual bool CanInteract() const override;
 	TEDSOUTLINER_API virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
