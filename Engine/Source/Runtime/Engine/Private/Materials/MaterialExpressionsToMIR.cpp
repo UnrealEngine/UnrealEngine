@@ -9,7 +9,6 @@
 #include "Engine/SpecularProfile.h"
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/ToonProfile.h"
-#include "MaterialIRInternal.h"
 #include "MaterialDomain.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/Material.h"
@@ -270,9 +269,9 @@
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialExpressionsToMIRCommon.h"
 #include "MaterialShared.h"
-#include "Materials/MaterialIREmitter.h"
-#include "Materials/MaterialIRModule.h"
-#include "Materials/MaterialIRExtern.h"
+#include "Materials/MIR/MIREmitter.h"
+#include "Materials/MIR/MIRModule.h"
+#include "Materials/MIR/MIRExtern.h"
 #include "Misc/MemStackUtility.h"
 #include "RenderUtils.h"
 #include "Shader/Preshader2.h"
@@ -1409,7 +1408,7 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Em)
 	Em.Output(0, OutputValue);
 }
 
-static void ErrorUnlessFeatureLevelSupported(FMaterialIRModule* Module, ERHIFeatureLevel::Type RequiredFeatureLevel, const TCHAR* Message)
+static void ErrorUnlessFeatureLevelSupported(MIR::FModule* Module, ERHIFeatureLevel::Type RequiredFeatureLevel, const TCHAR* Message)
 {
 	ERHIFeatureLevel::Type FeatureLevel = Module->GetFeatureLevel();
 	if (FeatureLevel < RequiredFeatureLevel)
@@ -1985,12 +1984,12 @@ void UMaterialExpressionTextureSample::Build(MIR::FEmitter& Em)
 		return;
 	}
 
-	BuildTextureSampleExpression(Em, this, TextureValue, MIR::Internal::GetTextureMaterialValueType(DefaultTexture));
+	BuildTextureSampleExpression(Em, this, TextureValue, MIR::GetTextureMaterialValueType(DefaultTexture));
 }
 
 static void EmitParticleSubUV(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef TextureValue, bool bBlend, FValueRef DummyDependency)
 {
-	EMaterialValueType TextureType = MIR::Internal::GetTextureMaterialValueType(TextureValue->GetTextureObject());
+	EMaterialValueType TextureType = MIR::GetTextureMaterialValueType(TextureValue->GetTextureObject());
 
 	// Although the parent UMaterialExpressionTextureSample class includes an automatic view mip bias flag, it is specifically ignored by ParticleSubUV.
 	const bool bAutomaticViewMipBias = false;
@@ -2168,7 +2167,7 @@ void UMaterialExpressionTextureProperty::Build(MIR::FEmitter& Em)
 		return;
 	}
 
-	const EMaterialValueType TextureType = MIR::Internal::GetTextureMaterialValueType(SourceParameterTexture);
+	const EMaterialValueType TextureType = MIR::GetTextureMaterialValueType(SourceParameterTexture);
 	const EMaterialValueType PropertyType = UE::MaterialTranslatorUtils::GetTexturePropertyValueType(TextureType);
 
 	Em.Output(0, Em.PreshaderParameter(MIR::FType::FromMaterialValueType(PropertyType), PreshaderOpcode, TextureValue));
@@ -2784,7 +2783,7 @@ void UMaterialExpressionRuntimeVirtualTextureOutput::Build(MIR::FEmitter& Em)
 		TEXTVIEW("VirtualTextureOutput"),
 		OutputValues,
 		MIR::EMaterialOutputFrequency::PerPixel,
-		[AttributeMask](FMaterialIRModule& Module)
+		[AttributeMask](MIR::FModule& Module)
 		{
 			FMaterialCompilationOutput& Out = Module.GetCompilationOutput();
 			Out.bHasRuntimeVirtualTextureOutputNode |= (AttributeMask != 0);
@@ -5417,7 +5416,7 @@ void UMaterialExpressionClearCoatNormalCustomOutput::Build(MIR::FEmitter& Em)
 void UMaterialExpressionFirstPersonOutput::Build(MIR::FEmitter& Em)
 {
 	FValueRef InputValue = Em.CastToFloat(Em.InputDefaultFloat(&FirstPersonInterpolationAlpha, ConstFirstPersonInterpolationAlpha), 1);
-	Em.SetCustomOutputs(TEXTVIEW("FirstPersonOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerVertex, [] (FMaterialIRModule& Module)
+	Em.SetCustomOutputs(TEXTVIEW("FirstPersonOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerVertex, [] (MIR::FModule& Module)
 	{
 		Module.GetCompilationOutput().bModifiesMeshPosition |= true;
 	});
@@ -5510,7 +5509,7 @@ void UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::Build(MIR::FEmi
 	Em.CheckMaterialDomainIsAnyOf({ MD_Volume });
 
 	FValueRef InputValue = Em.CastToFloat(Em.InputDefaultFloat(&ContainsMatter, 1.0f), 1);
-	Em.SetCustomOutputs(TEXTVIEW("VolumetricCloudEmptySpaceSkippingOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel, [](FMaterialIRModule& Module)
+	Em.SetCustomOutputs(TEXTVIEW("VolumetricCloudEmptySpaceSkippingOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel, [](MIR::FModule& Module)
 	{
 		Module.AddEnvironmentDefine(TEXT("MATERIAL_VOLUMETRIC_CLOUD_EMPTY_SPACE_SKIPPING_OUTPUT"));
 	});

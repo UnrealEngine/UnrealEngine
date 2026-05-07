@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Materials/MaterialIRUtils.h"
+#include "Materials/MIR/MIRUtils.h"
 #include "Containers/Map.h"
 #include "Misc/MemStack.h"
 #include "Misc/Optional.h"

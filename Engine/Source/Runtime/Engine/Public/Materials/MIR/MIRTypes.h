@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Materials/MaterialIRCommon.h"
+#include "Materials/MIR/MIRCommon.h"
 #include "Shader/ShaderTypes.h"
 #include "MaterialValueType.h"
 #include "Materials/MaterialParameters.h"

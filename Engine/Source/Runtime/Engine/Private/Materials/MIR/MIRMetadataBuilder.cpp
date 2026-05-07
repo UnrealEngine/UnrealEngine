@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Materials/MaterialIRMetadataBuilder.h"
+#include "Materials/MIR/MIRMetadataBuilder.h"
 
 #if WITH_EDITOR
 
-#include "Materials/MaterialIRTypes.h"
-#include "Materials/MaterialIRUtils.h"
+#include "Materials/MIR/MIRTypes.h"
+#include "Materials/MIR/MIRUtils.h"
 #include "Materials/MaterialExpression.h"
 
 namespace MIR

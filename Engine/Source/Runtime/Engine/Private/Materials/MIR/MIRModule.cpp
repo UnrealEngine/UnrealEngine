@@ -1,26 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Materials/MaterialIRModule.h"
-#include "Materials/MaterialIR.h"
-#include "Materials/MaterialIRTypes.h"
-#include "Materials/MaterialIRInternal.h"
+#include "Materials/MIR/MIRModule.h"
+#include "Materials/MIR/MIRValues.h"
+#include "Materials/MIR/MIRTypes.h"
+#include "Materials/MIR/MIRInternal.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "ParameterCollection.h"
 
 #if WITH_EDITOR
 
-FMaterialIRModule::FMaterialIRModule()
+namespace MIR
+{
+
+FModule::FModule()
 : UserData{ Allocator }
 {
 }
 
-FMaterialIRModule::~FMaterialIRModule()
+FModule::~FModule()
 {
 	Empty();
 }
 
-void FMaterialIRModule::Empty()
+void FModule::Empty()
 {
 	Errors.Empty();
 	ShadingModelsFromCompilation = {};
@@ -43,7 +46,7 @@ void FMaterialIRModule::Empty()
 	Allocator.Flush();
 }
 
-int32 FMaterialIRModule::AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutputsHint)
+int32 FModule::AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutputsHint)
 {
 	uint32 Index = EntryPoints.Num();
 
@@ -58,12 +61,12 @@ int32 FMaterialIRModule::AddEntryPoint(FStringView Name, MIR::EStage Stage, int3
 	return Index;
 }
 
-void FMaterialIRModule::BeginCustomOutputGroup(FStringView Name, int32 NumOutputs)
+void FModule::BeginCustomOutputGroup(FStringView Name, int32 NumOutputs)
 {
 	CustomOutputGroups.Push(FCustomOutputGroup{ Name, NumOutputs, CustomOutputs.Num() });
 }
 
-FStringView FMaterialIRModule::InternString(FStringView InString)
+FStringView FModule::InternString(FStringView InString)
 {
 	// Precompute the hash first, to be used in both finding and inserting the string into the set of interned strings
 	uint32 KeyHash = GetTypeHash(InString);
@@ -93,12 +96,12 @@ FStringView FMaterialIRModule::InternString(FStringView InString)
 	return View;
 }
 
-void FMaterialIRModule::AddError(UMaterialExpression* Source, FString Message)
+void FModule::AddError(UMaterialExpression* Source, FString Message)
 {
 	Errors.Push({ Source, MoveTemp(Message) });
 }
 
-int32 FMaterialIRModule::FindOrAddParameterCollection(UMaterialParameterCollection* ParameterCollection)
+int32 FModule::FindOrAddParameterCollection(UMaterialParameterCollection* ParameterCollection)
 {
 	int32 CollectionIndex = ParameterCollections.Find(ParameterCollection);
 
@@ -118,20 +121,22 @@ int32 FMaterialIRModule::FindOrAddParameterCollection(UMaterialParameterCollecti
 	return CollectionIndex;
 }
 
-void FMaterialIRModule::AddFunctionHLSL(const MIR::FFunctionHLSL* Function)
+void FModule::AddFunctionHLSL(const MIR::FFunctionHLSL* Function)
 {
 	FunctionHLSLs.Add(Function);
 }
 
-void FMaterialIRModule::AddShadingModel(EMaterialShadingModel InShadingModel)
+void FModule::AddShadingModel(EMaterialShadingModel InShadingModel)
 {
 	ShadingModelsFromCompilation.AddShadingModel(InShadingModel);
 }
 
-bool FMaterialIRModule::IsMaterialPropertyUsed(EMaterialProperty InProperty) const
+bool FModule::IsMaterialPropertyUsed(EMaterialProperty InProperty) const
 {
 	return PropertyValues[InProperty] && !PropertyValues[InProperty]->EqualsConstant(FMaterialAttributeDefinitionMap::GetDefaultValue(InProperty));
 }
 
+
+} // namespace MIR
 
 #endif // #if WITH_EDITOR

@@ -6,8 +6,8 @@
 #include "Engine/Engine.h"
 #include "EngineGlobals.h"
 #include "MaterialCompiler.h"
-#include "Materials/MaterialIREmitter.h"
-#include "Materials/MaterialIRTypes.h"
+#include "Materials/MIR/MIREmitter.h"
+#include "Materials/MIR/MIRTypes.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapePhysicalMaterialOutput)

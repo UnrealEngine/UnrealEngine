@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Materials/MaterialIRDebug.h"
-#include "Materials/MaterialIRModule.h"
-#include "Materials/MaterialIR.h"
-#include "Materials/MaterialIRTypes.h"
+#include "Materials/MIR/MIRDebug.h"
+#include "Materials/MIR/MIRModule.h"
+#include "Materials/MIR/MIRValues.h"
+#include "Materials/MIR/MIRTypes.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpression.h"
@@ -13,7 +13,8 @@
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "Engine/Texture.h"
-#include "StringTemplate.h"
+#include "Materials/StringTemplate.h" // @todo: StringTemplate.h is a generic utility and should be moved out of Materials
+#include "Shader/Preshader2.h"
 
 #if WITH_EDITOR
 
@@ -219,7 +220,7 @@ static FString BuildValueFlags(const FValue* Value)
 // Builds a per-entry-point summary of the value's EGraphProperties. Each entry point that has at least one
 // property set contributes a "EP<i>: Prop1, Prop2" segment; segments are separated by " | ". Entry points
 // with no properties are skipped, and the empty string is returned if no entry point has any.
-static FString BuildGraphProperties(const FValue* Value, const FMaterialIRModule& Module)
+static FString BuildGraphProperties(const FValue* Value, const MIR::FModule& Module)
 {
 	FString Out;
 	for (int32 EntryPointIndex = 0; EntryPointIndex < Module.GetNumEntryPoints(); ++EntryPointIndex)
@@ -310,7 +311,7 @@ struct FDebugDumpIRUseGraphState
 		bool bLive = false;
 	};
 
-	const FMaterialIRModule* Module = nullptr;
+	const MIR::FModule* Module = nullptr;
 	FStringView MaterialName;
 
 	// Each FValue gets one node id the first time it is reached.
@@ -372,7 +373,7 @@ struct FDebugDumpIRUseGraphState
 	// Walks the IR back from one entry point's outputs, populating NodeIds/NodesJson with nodes and
 	// Edges with per-(src, tgt, useIndex) FEdgeSlot entries whose stage mask is OR-merged across entry
 	// points sharing the same use.
-	void CrawlEntryPoint(int32 EntryPointIndex, const FMaterialIRModule::FEntryPoint& EP)
+	void CrawlEntryPoint(int32 EntryPointIndex, const MIR::FModule::FEntryPoint& EP)
 	{
 		Visited.Reset();
 		Stack.Reset();
@@ -535,7 +536,7 @@ struct FDebugDumpIRUseGraphState
 	}
 };
 
-void DebugDumpIRUseGraph(FStringView MaterialName, const FMaterialIRModule& Module)
+void DebugDumpIRUseGraph(FStringView MaterialName, const MIR::FModule& Module)
 {
 	FDebugDumpIRUseGraphState State;
 	State.Module = &Module;
@@ -556,7 +557,7 @@ static bool InstrHasVariableArgCount(MIR::EValueKind Kind)
 struct FDebugDumpIRState
 {
 	// The module we are printing the IR for.
-	const FMaterialIRModule* Module{};
+	const MIR::FModule* Module{};
 
 	// Output string containing the generated result.
 	FString Out{}; 
@@ -1182,7 +1183,7 @@ struct FDebugDumpIRState
 
 // Produces the textual IR dump string for the given module: per-entry-point instructions followed
 // by the referenced-parameters / preshader / HLSL-functions / value-origin metadata recaps.
-FString DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module, const FMaterialInsights* Insights)
+FString DebugDumpIR(FStringView MaterialName, const MIR::FModule& Module, const FMaterialInsights* Insights)
 {
 	FDebugDumpIRState State{};
 	State.Module = &Module;
@@ -1195,7 +1196,7 @@ FString DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module, c
 	static const TCHAR* Header = TEXT("; Material \"%s\" translated IR dump\n\n");
 	for (int32 EntryPointIndex = 0; EntryPointIndex < Module.GetNumEntryPoints(); ++EntryPointIndex)
 	{
-		const FMaterialIRModule::FEntryPoint& EntryPoint = Module.GetEntryPoint(EntryPointIndex);
+		const MIR::FModule::FEntryPoint& EntryPoint = Module.GetEntryPoint(EntryPointIndex);
 		State.Out.Appendf(TEXT("\n; Entry Point %d \"%s\" (stage \"%s\")\n"), EntryPointIndex, EntryPoint.Name.GetData(), MIR::LexToString(EntryPoint.Stage));
 
 		State.CurrentEntryPointIndex = EntryPointIndex;

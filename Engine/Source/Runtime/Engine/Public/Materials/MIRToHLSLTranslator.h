@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Materials/MaterialIRCommon.h"
+#include "Materials/MIR/MIRCommon.h"
 
 #if WITH_EDITOR
 
@@ -10,7 +10,7 @@
 struct FMaterialIRToHLSLTranslation
 {
 	// The Material IR module, which contains the intermediate representation of the material graph.
-	const FMaterialIRModule* Module{};
+	const MIR::FModule* Module{};
 
 	// The material being translated.
 	const FMaterial* Material{};

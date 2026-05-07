@@ -1,15 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Materials/MaterialIR.h"
+#include "Materials/MIR/MIRValues.h"
 
 #include "Engine/Texture.h"
-#include "Materials/MaterialIRTypes.h"
+#include "Materials/MIR/MIRTypes.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Misc/MemStack.h"
 #include "Misc/LargeWorldRenderPosition.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "VT/RuntimeVirtualTexture.h"
+#include "Shader/Preshader2.h"
 
 #if WITH_EDITOR
 

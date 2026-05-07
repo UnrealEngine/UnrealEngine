@@ -1,21 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Materials/MaterialIREmitter.h"
+#include "Materials/MIR/MIREmitter.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionUtils.h"
-#include "Materials/MaterialIRModule.h"
-#include "Materials/MaterialIRModuleBuilder.h"
-#include "Materials/MaterialIRInternal.h"
+#include "Materials/MIR/MIRModule.h"
+#include "Materials/MIR/MIRModuleBuilder.h"
+#include "Materials/MIR/MIRInternal.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialInterface.h"
-#include "Materials/MaterialIRExtern.h"
-#include "Materials/MaterialIRMetadataBuilder.h"
+#include "Materials/MIR/MIRExtern.h"
+#include "Materials/MIR/MIRMetadataBuilder.h"
 #include "Shader/Preshader2.h"
 #include "Shader/ShaderTypes.h"
 #include "MaterialShared.h"
-#include "MaterialSharedPrivate.h"
+#include "Materials/MaterialSharedPrivate.h"
 #include "MaterialExpressionIO.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
@@ -420,7 +420,7 @@ void FEmitter::Error(FValueRef Source, FStringView Message)
 
 void FEmitter::Error(FStringView Message)
 {
-	FMaterialIRModule::FError Error;
+	MIR::FModule::FError Error;
 	Error.Expression = Expression;
 
 	// Add the node type to the error message
@@ -1540,7 +1540,7 @@ static FValueRef TryHoistStageSwitch(FEmitter& Em, EmitFn&& EmitPerStage, FValue
 }
 
 // Emits one SetMaterialOutput instruction bound to a specific stage, with Arg peeled to its stage-pure value.
-static FSetMaterialOutput* EmitSetMaterialOutputForStage(FEmitter& Em, FMaterialIRModule* Module, FStringView Name, EMaterialProperty Property, EMaterialOutputFrequency Frequency, FValueRef Arg, MIR::EStage Stage)
+static FSetMaterialOutput* EmitSetMaterialOutputForStage(FEmitter& Em, MIR::FModule* Module, FStringView Name, EMaterialProperty Property, EMaterialOutputFrequency Frequency, FValueRef Arg, MIR::EStage Stage)
 {
 	if (Arg.IsValid())
 	{
@@ -1569,7 +1569,7 @@ static FSetMaterialOutput* EmitSetMaterialOutputForStage(FEmitter& Em, FMaterial
 // Pixel-frequency outputs emit one instruction for the pixel stage and one for the
 // compute stage, each with its own stage-pure value. Unused slots in the returned
 // array are left as nullptr.
-static TStaticArray<FSetMaterialOutput*, 2> CreateSetMaterialOutputs(FEmitter& Em, FMaterialIRModule* Module, FStringView Name, EMaterialProperty Property, EMaterialOutputFrequency Frequency, FValueRef Arg)
+static TStaticArray<FSetMaterialOutput*, 2> CreateSetMaterialOutputs(FEmitter& Em, MIR::FModule* Module, FStringView Name, EMaterialProperty Property, EMaterialOutputFrequency Frequency, FValueRef Arg)
 {
 	// Material attributes is not a real material attribute, the translator should never create a SetMaterialOutput on this property.
 	check(Property != MP_MaterialAttributes);
@@ -1605,7 +1605,7 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 	SetCustomOutputs(Name, Args, Frequency, TConstArrayView<bool>{});
 }
 
-void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TFunctionRef<void(FMaterialIRModule&)> Func)
+void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TFunctionRef<void(MIR::FModule&)> Func)
 {
 	SetCustomOutputs(Name, Args, Frequency, TConstArrayView<bool>{});
 	Func(*Module);
@@ -1614,7 +1614,7 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> InlineGetterFlags)
 {
 	// If this is a custom output, check that its name is unique.
-	for (const FMaterialIRModule::FCustomOutputGroup& Group : Module->GetCustomOutputGroups())
+	for (const MIR::FModule::FCustomOutputGroup& Group : Module->GetCustomOutputGroups())
 	{
 		if (Group.Name == Name)
 		{

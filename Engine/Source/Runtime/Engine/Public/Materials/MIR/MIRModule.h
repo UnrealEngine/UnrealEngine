@@ -1,12 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Materials/MaterialIR.h"
-#include "Materials/MaterialIRUserData.h"
+#include "Materials/MIR/MIRValues.h"
+#include "Materials/MIR/MIRUserData.h"
 #include "MaterialShared.h"
 #include "Misc/MemStack.h"
 
 #if WITH_EDITOR
+
+namespace MIR
+{
 
 // This class represents the intermediate representation (IR) of a material build.
 // The IRModule includes an IR value graph, produced through expression analysis,
@@ -18,7 +21,7 @@
 // HLSL code nor does it configure a MaterialCompilationOutput instance. The data
 // stored within this class should be sufficient to enable translation to any supported
 // backend without requiring additional processing or validation.
-class FMaterialIRModule
+class FModule
 {
 public:
 	// Represents an error encountered during material processing.
@@ -76,7 +79,7 @@ public:
 		// The number of outputs in this group.
 		int32 NumOutputs;
 
-		// The index in FMaterialIRModule::GetCustomOutputs() of the first output in this group.
+		// The index in FModule::GetCustomOutputs() of the first output in this group.
 		// E.g. the index of "TangentOutput0"
 		int32 CustomOutputInstructionsBegin;
 	};
@@ -106,8 +109,8 @@ public:
 	};
 
 public:
-	FMaterialIRModule();
-	~FMaterialIRModule();
+	FModule();
+	~FModule();
 
 	// Clears the module, releasing all stored data.
 	void Empty();
@@ -324,8 +327,10 @@ private:
 
 	// @massimo.tristano remove these friends and instead add the necessary public facing
 	// non-const accessors
-	friend MIR::FEmitter;
-	friend MIR::Internal::FMaterialIRModuleBuilderImpl;
+	friend FEmitter;
+	friend Internal::FModuleBuilderImpl;
 };
+
+} // namespace MIR
 
 #endif // #if WITH_EDITOR

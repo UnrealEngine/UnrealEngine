@@ -3,10 +3,10 @@
 #include "Materials/MaterialExpressionEvaluate.h"
 
 #if WITH_EDITOR
-#include "Materials/MaterialIRUtils.h"
-#include "Materials/MaterialIREmitter.h"
+#include "Materials/MIR/MIRUtils.h"
+#include "Materials/MIR/MIREmitter.h"
 #include "Materials/MaterialAggregate.h"
-#include "Materials/MaterialIRExtern.h"
+#include "Materials/MIR/MIRExtern.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "EdGraph/EdGraphNode.h"
 #include "MaterialGraph/MaterialGraphNode.h"

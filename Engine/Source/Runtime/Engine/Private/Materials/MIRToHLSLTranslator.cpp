@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Materials/MaterialIRToHLSLTranslator.h"
+#include "Materials/MIRToHLSLTranslator.h"
 
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Font.h"
@@ -12,10 +12,10 @@
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionVolumetricAdvancedMaterialOutput.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
-#include "Materials/MaterialIR.h"
-#include "Materials/MaterialIRModule.h"
-#include "Materials/MaterialIRTypes.h"
-#include "Materials/MaterialIRInternal.h"
+#include "Materials/MIR/MIRValues.h"
+#include "Materials/MIR/MIRModule.h"
+#include "Materials/MIR/MIRTypes.h"
+#include "Materials/MIR/MIRInternal.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "MaterialShared.h"
 #include "MaterialSharedPrivate.h"
@@ -305,7 +305,7 @@ struct FEntryPointCodeGen
 	};
 
 	// The Material IR module, which contains the intermediate representation of the material graph.
-	const FMaterialIRModule* Module{};
+	const MIR::FModule* Module{};
 
 	// Utility for emitting HLSL code
 	FPrinter Printer;
@@ -337,7 +337,7 @@ struct FEntryPointCodeGen
 	// Used by GenerateGetterBody to emit only the subgraph reachable from a specific output value.
 	TSet<MIR::FValue const*> const* ReachableFilter = nullptr;
 
-	FEntryPointCodeGen(const FMaterialIRModule* Module, TArray<const UMaterialAggregate*>& MaterialAggregateRequiringDeclaration)
+	FEntryPointCodeGen(const MIR::FModule* Module, TArray<const UMaterialAggregate*>& MaterialAggregateRequiringDeclaration)
 	: Module { Module }
 	, Printer{ MaterialAggregateRequiringDeclaration, 1 }
 	{}
@@ -345,7 +345,7 @@ struct FEntryPointCodeGen
 	// Generates the full HLSL of the specified entry point.
 	FResult GenerateEntryPoint(int32 ModuleEntryPointIndex, bool bPreviousFrame = false)
 	{
-		const FMaterialIRModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(ModuleEntryPointIndex);
+		const MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(ModuleEntryPointIndex);
 
 		CurrentEntryPointIndex = ModuleEntryPointIndex;
 		CurrentStage = EntryPoint.Stage;
@@ -387,14 +387,14 @@ struct FEntryPointCodeGen
 		// Configure this instance to emit only the reachable subgraph.
 		// Note: CurrentEntryPointIndex is used as an EStage here. This relies on the convention
 		// that stage entry points are added in stage-enum order (Stage_Vertex=0, Stage_Pixel=1,
-		// Stage_Compute=2), so the enum value equals the FMaterialIRModule::EntryPoints array index.
+		// Stage_Compute=2), so the enum value equals the MIR::FModule::EntryPoints array index.
 		ReachableFilter = &Reachable;
 		CurrentEntryPointIndex = Stage;
 		CurrentStage = Stage;
 		InstrToLocalIndex.Empty();
 
 		// Emit local variable declarations for the subgraph.
-		const FMaterialIRModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(Stage);
+		const MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(Stage);
 		LowerBlock(EntryPoint.RootBlock);
 		ReachableFilter = nullptr;
 
@@ -2423,7 +2423,7 @@ struct FEntryPointCodeGen
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-static void GenerateStageEntryPoints(const FMaterialIRModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
+static void GenerateStageEntryPoints(const MIR::FModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
 {
 	FEntryPointCodeGen CodeGen { Module, MaterialAggregatesRequiringDeclaration };
 	FEntryPointCodeGen::FResult Result;
@@ -2449,7 +2449,7 @@ static void GenerateStageEntryPoints(const FMaterialIRModule* Module, TMap<FStri
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_other_inputs"), MoveTemp(Result.NonNormalHLSL));
 }
 
-static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FMaterialIRModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
+static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MIR::FModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
 {
 	// Generate the custom output fields of the struct FMaterialPixelParameters. These fields will be computed and 
 	// set by the function that calculates all material outputs (e.g. BaseColor).
@@ -2462,7 +2462,7 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FM
 		VertexPrinter << TEXTVIEW("MaterialFloat2 CustomizedUVs[") << NumCustomizedUVs << TEXT(']') << EndOfStatement;
 	}
 
-	for (const FMaterialIRModule::FCustomOutput& Output : Module->GetCustomOutputs())
+	for (const MIR::FModule::FCustomOutput& Output : Module->GetCustomOutputs())
 	{
 		FPrinter& ThePrinter = Output.Frequency == MIR::EMaterialOutputFrequency::PerVertex ? VertexPrinter : PixelPrinter;
 		ThePrinter << Output.Type << TEXT(' ') << Output.Name << EndOfStatement;
@@ -2477,13 +2477,13 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FM
 	// 	  old translator supported custom outputs and could be removed entirely with a little refactoring
 	//    of MaterialTemplate.ush.
 	FPrinter Printer = { MaterialAggregatesRequiringDeclaration };
-	for (const FMaterialIRModule::FCustomOutputGroup& Group : Module->GetCustomOutputGroups())
+	for (const MIR::FModule::FCustomOutputGroup& Group : Module->GetCustomOutputGroups())
 	{
 		Printer << TEXTVIEW("#define NUM_MATERIAL_OUTPUTS_GET") << *FString(Group.Name).ToUpper() << TEXT(' ') << Group.NumOutputs << NewLine;
 
 		for (int i = 0; i < Group.NumOutputs; ++i)
 		{
-			const FMaterialIRModule::FCustomOutput& Output = Module->GetCustomOutputs()[i + Group.CustomOutputInstructionsBegin];
+			const MIR::FModule::FCustomOutput& Output = Module->GetCustomOutputs()[i + Group.CustomOutputInstructionsBegin];
 			Printer << TEXTVIEW("#define HAVE_Get") << Output.Name << TEXTVIEW(" 1") << NewLine << NewLine;
 
 			// Select the right XXXParameters HLSL struct used by this output based on its frequency.
@@ -2547,7 +2547,7 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FM
 
 // Generates the definitions of all the custom HLSL functions in the module and puts the resulting string
 // into the "custom_functions" source template parameter.
-static void GenerateCustomFunctionsHLSL(const FMaterialIRModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
+static void GenerateCustomFunctionsHLSL(const MIR::FModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
 {
 	FPrinter Printer = { MaterialAggregatesRequiringDeclaration };
 
@@ -2649,10 +2649,10 @@ static void GenerateCustomFunctionsHLSL(const FMaterialIRModule* Module, TMap<FS
 	OutParameters.Add(TEXT("custom_functions"), MoveTemp(Printer.Buffer));
 }
 	
-static void GenerateOtherTemplateStringParameters(const FMaterial* Material, const FMaterialIRModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
+static void GenerateOtherTemplateStringParameters(const FMaterial* Material, const MIR::FModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
 {
-	const FMaterialIRModule::FStatistics ModuleStatistics = Module->GetStatistics();
-	const FMaterialIRModule::FSubstrateData& SubstrateData = Module->GetSubstrateData();
+	const MIR::FModule::FStatistics ModuleStatistics = Module->GetStatistics();
+	const MIR::FModule::FSubstrateData& SubstrateData = Module->GetSubstrateData();
 
 	// pixel_material_inputs (field declarations of the FPixelMaterialInputs struct)
 	{
@@ -2839,7 +2839,7 @@ static void GenerateMaterialAggregatesDeclarations(TMap<FString, FString>& OutPa
 	OutParameters.Add(TEXT("material_aggregates_declarations"), MoveTemp(Printer.Buffer));
 }
 
-static void GetShaderCompilerEnvironment(const FMaterial* Material, const FMaterialIRModule* Module, const ITargetPlatform* TargetPlatform, FShaderCompilerEnvironment& OutEnvironment)
+static void GetShaderCompilerEnvironment(const FMaterial* Material, const MIR::FModule* Module, const ITargetPlatform* TargetPlatform, FShaderCompilerEnvironment& OutEnvironment)
 {
 	const FMaterialCompilationOutput& CompilationOutput = Module->GetCompilationOutput();
 	EShaderPlatform ShaderPlatform = Module->GetShaderPlatform();

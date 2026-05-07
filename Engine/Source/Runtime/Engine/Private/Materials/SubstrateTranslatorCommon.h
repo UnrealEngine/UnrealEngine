@@ -8,7 +8,7 @@
 #include "SubstrateMaterial.h"
 #include "MaterialShared.h"
 #include "MaterialExpressionIO.h"
-#include "Materials/MaterialIREmitter.h"
+#include "Materials/MIR/MIREmitter.h"
 #include "Containers/Array.h"
 
 

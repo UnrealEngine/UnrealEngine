@@ -66,9 +66,9 @@
 #include "ProfilingDebugging/CookStats.h"
 #include "Engine/NeuralProfile.h"
 
-#include "Materials/MaterialIRModule.h"
-#include "Materials/MaterialIRModuleBuilder.h"
-#include "Materials/MaterialIRToHLSLTranslator.h"
+#include "Materials/MIR/MIRModule.h"
+#include "Materials/MIR/MIRModuleBuilder.h"
+#include "Materials/MIRToHLSLTranslator.h"
 #include "Materials/MaterialSourceTemplate.h"
 #include "Materials/MaterialInsights.h"
 #include "Materials/MaterialExpressionCustom.h"
@@ -3682,7 +3682,7 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 	ErrorExpressions.Empty();
 
 	// Build the material
-	FMaterialIRModuleBuildParams BuildParams = {
+	MIR::FModuleBuildParams BuildParams = {
 		.MaterialInterface = GetMaterialInterface(),
 		.ShaderPlatform = GetShaderPlatform(),
 		.TargetPlatform = InTargetPlatform,
@@ -3702,12 +3702,12 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 		BuildParams.TargetInsights = GetMaterialInterface()->MaterialInsight.Get();
 	}
 
-	FMaterialIRModuleBuilder Builder { BuildParams };
+	MIR::FModuleBuilder Builder { BuildParams };
 
-	FMaterialIRModule Module;
+	MIR::FModule Module;
 	if (!Builder.Build(&Module))
 	{
-		for (const FMaterialIRModule::FError& Error : Module.GetErrors())
+		for (const MIR::FModule::FError& Error : Module.GetErrors())
 		{
 			ErrorExpressions.Push(Error.Expression);
 			CompileErrors.Push(Error.Message);
@@ -7021,9 +7021,9 @@ public:
 		// TODO: Handle DDC Key creation once new translator supports it
 		if (ShaderMapId.bUsingNewHLSLGenerator && !bEnableRestrictiveMaterialMode)
 		{
-			FMaterialIRModule Module;
+			MIR::FModule Module;
 
-			FMaterialIRModuleBuildParams BuildParams = {
+			MIR::FModuleBuildParams BuildParams = {
 				.MaterialInterface = GetMaterialInterface(),
 				.ShaderPlatform = GetShaderPlatform(),
 				.TargetPlatform = nullptr,
@@ -7034,7 +7034,7 @@ public:
 				.Profile = GetMaterialInterface()->GetTranslatorProfile(),
 			};
 
-			FMaterialIRModuleBuilder Builder { BuildParams };
+			MIR::FModuleBuilder Builder { BuildParams };
 
 			if (!Builder.Build(&Module))
 			{

@@ -3,8 +3,8 @@
 
 #if WITH_EDITOR
 
-#include "Materials/MaterialIRCommon.h"
-#include "Materials/MaterialIRTypes.h"
+#include "Materials/MIR/MIRCommon.h"
+#include "Materials/MIR/MIRTypes.h"
 #include "MaterialDomain.h"
 
 namespace MIR
@@ -28,7 +28,7 @@ struct FExternAnalysisContext
 	// The output MIR module the material is being translated into.
 	// Note: You typically use the module to gain access to the CompilationOutput instance
 	//       and to set shader environment defines.
-	FMaterialIRModule* Module{};
+	MIR::FModule* Module{};
 
 	// Reference to the UserData container in the Builder (same as FEmitter::UserData()).
 	FMaterialIRUserData* BuilderUserData{};

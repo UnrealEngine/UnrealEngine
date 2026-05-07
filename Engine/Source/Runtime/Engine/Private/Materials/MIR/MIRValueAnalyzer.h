@@ -4,13 +4,13 @@
 
 #if WITH_EDITOR
 
-#include "Materials/MaterialIRModule.h"
-#include "Materials/MaterialIRDebug.h"
-#include "Materials/MaterialIR.h"
-#include "Materials/MaterialIRTypes.h"
-#include "Materials/MaterialIRInternal.h"
+#include "Materials/MIR/MIRModule.h"
+#include "Materials/MIR/MIRDebug.h"
+#include "Materials/MIR/MIRValues.h"
+#include "Materials/MIR/MIRTypes.h"
+#include "Materials/MIR/MIRInternal.h"
 #include "Materials/MaterialInsights.h"
-#include "Materials/MaterialIRPreshader.h"
+#include "Materials/MIR/MIRPreshader.h"
 #include "MaterialShared.h"
 #include "Engine/Texture.h"
 
@@ -54,7 +54,7 @@ struct FMaterialIRValueAnalyzer
 	UMaterialInterface* MaterialInterface{};
 	
 	// The destination module that will contain the result of material translation.
-	FMaterialIRModule* Module{};
+	MIR::FModule* Module{};
 
 	// Reference to the UserData container in the Builder (same as FEmitter::UserData()).
 	FMaterialIRUserData* BuilderUserData{};

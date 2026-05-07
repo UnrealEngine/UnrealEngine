@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Materials/MaterialIR.h"
+#include "Materials/MIR/MIRValues.h"
 #include "Materials/MaterialInsights.h"
+#include "Shader/Preshader2.h"
 
 #if WITH_EDITOR
 
@@ -270,7 +271,7 @@ struct FMaterialIRPreshader
 	void EmitValue(MIR::FValue* Value);
 
 	// Final fixup after entire value tree has been processed.
-	void PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, FMaterialIRModule* Module, FMaterialInsights* Insights);
+	void PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, MIR::FModule* Module, FMaterialInsights* Insights);
 };
 
 #endif  // WITH_EDITOR

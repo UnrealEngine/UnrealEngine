@@ -6,7 +6,7 @@
 #include "Containers/Array.h"
 #include "Math/MathFwd.h"
 #include "Misc/MemStack.h"
-#include "Materials/MaterialIRUtils.h"
+#include "Materials/MIR/MIRUtils.h"
 
 #if WITH_EDITOR
 
@@ -19,7 +19,6 @@ enum EMaterialDomain : int;
 enum EMaterialUsage : int;
 
 class FMaterial;
-class FMaterialIRModule;
 class FMemStackBase;
 class ITargetPlatform;
 class UMaterial;
@@ -34,10 +33,8 @@ struct FExpressionInput;
 struct FExpressionOutput;
 struct FMaterialAggregateAttribute;
 struct FMaterialExternalCodeDeclaration;
-struct FMaterialExternalCodeDeclaration;
 struct FMaterialInputDescription;
 struct FMaterialInsights;
-struct FMaterialIRModuleBuilder;
 struct FMaterialIRUserData;
 struct FShaderCompilerEnvironment;
 struct FStaticParameterSet;
@@ -49,6 +46,7 @@ namespace ERHIFeatureLevel { enum Type : int; }
 namespace MIR
 {
 	class FEmitter;
+	class FModule;
 	struct FBlock;
 	struct FExtern;
 	struct FExternImpl;
@@ -60,10 +58,11 @@ namespace MIR
 	struct FSubgraphOutputMapping;
 	struct FType;
 	struct FValue;
+	struct FModuleBuilder;
 
 	namespace Internal
 	{
-		struct FMaterialIRModuleBuilderImpl;
+		struct FModuleBuilderImpl;
 	}
 }
 

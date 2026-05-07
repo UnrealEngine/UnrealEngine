@@ -2,7 +2,7 @@
 
 #if WITH_EDITOR
 
-#include "Materials/MaterialIREmitter.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #define UE_API ENGINE_API
 

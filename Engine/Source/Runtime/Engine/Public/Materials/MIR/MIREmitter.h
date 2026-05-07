@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Materials/MaterialIRCommon.h"
-#include "Materials/MaterialIR.h"
-#include "Materials/MaterialIRTypes.h"
-#include "Materials/MaterialIRModule.h"
-#include "Materials/MaterialIRExtern.h"
-#include "Materials/MaterialIRUserData.h"
+#include "Materials/MIR/MIRCommon.h"
+#include "Materials/MIR/MIRTypes.h"
+#include "Materials/MIR/MIRModule.h"
+#include "Materials/MIR/MIRExtern.h"
+#include "Materials/MIR/MIRUserData.h"
 #include "Materials/MaterialTranslatorProfile.h"
 
 #if WITH_EDITOR
@@ -300,7 +299,7 @@ struct FSubstrateToonDesc
 // During the emission process, the emitter automatically performs various
 // simplifications and constant folding optimizations where possible.
 //
-// An instance of the emitter is created and managed by the FMaterialIRModuleBuilder.
+// An instance of the emitter is created and managed by the MIR::FModuleBuilder.
 // This instance is then passed to the UMaterialExpression::Build() functions
 // so that they can emit their corresponding IR values.
 //
@@ -637,7 +636,7 @@ public:
 	// The type of each custom output is inferred by the type of the argument value it is set to, therefore make sure
 	// you cast each output argument to the desired type before calling this function.
 	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency);
-	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TFunctionRef<void(FMaterialIRModule&)> Func);
+	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TFunctionRef<void(MIR::FModule&)> Func);
 	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> InlineGetterFlags);
 	
 	// Emits a 2D column vector from X and Y scalars.
@@ -1017,7 +1016,7 @@ private:
 	FMaterialIRUserData* UserDataPtr{};
 
 	// Pointer to the builder internal implementation.
-	MIR::Internal::FMaterialIRModuleBuilderImpl* BuilderImpl{};
+	MIR::Internal::FModuleBuilderImpl* BuilderImpl{};
 
 	// Whether the FMaterial being translated is a preview material
 	bool bIsPreviewMaterial = false;
@@ -1032,7 +1031,7 @@ private:
 	UMaterial* BaseMaterial{};
 
 	// The IR module being built.
-	FMaterialIRModule* Module{};
+	MIR::FModule* Module{};
 
 	// The set of static parameter assignments to use during this translation.
 	const FStaticParameterSet* StaticParameterSet{};
@@ -1084,7 +1083,7 @@ private:
 	// Whether the current expression opts into on-demand input resolution via MIR_OnDemandInputRequest metadata.
 	bool bExpressionRequestsInputsOnDemand = false;
 
-	friend MIR::Internal::FMaterialIRModuleBuilderImpl;
+	friend MIR::Internal::FModuleBuilderImpl;
 };
 
 //------------------------------------------------------------------------

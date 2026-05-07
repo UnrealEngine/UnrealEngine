@@ -10,8 +10,8 @@
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialExpressionShadingModel.h"
-#include "Materials/MaterialIREmitter.h"
-#include "Materials/MaterialIRTypes.h"
+#include "Materials/MIR/MIREmitter.h"
+#include "Materials/MIR/MIRTypes.h"
 
 #if WITH_EDITOR
 #include "MaterialGraph/MaterialGraphNode.h"

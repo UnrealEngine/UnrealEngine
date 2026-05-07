@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Runtime/Engine/Private/Materials/MaterialIRValueAnalyzer.h"
+#include "MIRValueAnalyzer.h"
 
 #if WITH_EDITOR
 
@@ -13,11 +13,11 @@
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialExpressionDBufferTexture.h"
 #include "Materials/MaterialExpressionUtils.h"
-#include "Materials/MaterialIRModule.h"
-#include "Materials/MaterialIRDebug.h"
-#include "Materials/MaterialIR.h"
-#include "Materials/MaterialIRTypes.h"
-#include "Materials/MaterialIRInternal.h"
+#include "Materials/MIR/MIRModule.h"
+#include "Materials/MIR/MIRDebug.h"
+#include "Materials/MIR/MIRValues.h"
+#include "Materials/MIR/MIRTypes.h"
+#include "Materials/MIR/MIRInternal.h"
 #include "Materials/MaterialInsights.h"
 #include "Materials/Material.h"
 #include "ParameterCollection.h"

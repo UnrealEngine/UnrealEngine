@@ -3,9 +3,9 @@
 #if WITH_EDITOR
 
 #include "Materials/MaterialExpressionsToMIRCommon.h"
-#include "Materials/MaterialIREmitter.h"
-#include "Materials/MaterialIRModule.h"
-#include "Materials/MaterialIRExtern.h"
+#include "Materials/MIR/MIREmitter.h"
+#include "Materials/MIR/MIRModule.h"
+#include "Materials/MIR/MIRExtern.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialExpressionReroute.h"
@@ -51,7 +51,7 @@ MIR::FValueRef EmitTexCoord(MIR::FEmitter& Em, int32 Index)
 
 			// @massimo.tristano this follows the logic in the old translator. A better way would instead be
 			// to **allocate** an index to a texture coordinate based on usage and map that index here. 
-			FMaterialIRModule::FStatistics& Statistics = Context.Module->GetStatistics();
+			MIR::FModule::FStatistics& Statistics = Context.Module->GetStatistics();
 			Statistics.NumInterpolatedTexCoords = FMath::Max(Statistics.NumInterpolatedTexCoords, Index + 1);
 			Statistics.InterpolatedTexCoordsMask |= 1 << Index;
 		}

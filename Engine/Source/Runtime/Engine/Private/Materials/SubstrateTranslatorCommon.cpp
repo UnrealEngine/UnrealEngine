@@ -5,7 +5,7 @@
 #include "SubstrateTranslatorCommon.h"
 #include "HLSLMaterialTranslator.h"
 #include "Materials/MaterialExpressionsToMIRCommon.h"
-#include "Materials/MaterialIREmitter.h"
+#include "Materials/MIR/MIREmitter.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
 #include "Materials/MaterialExpressionTangentOutput.h"

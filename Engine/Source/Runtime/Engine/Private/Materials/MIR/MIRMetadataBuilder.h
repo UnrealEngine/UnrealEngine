@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Materials/MaterialIRCommon.h"
+#include "Materials/MIR/MIRCommon.h"
 #include "Materials/MaterialInsights.h"
 
 #if WITH_EDITOR

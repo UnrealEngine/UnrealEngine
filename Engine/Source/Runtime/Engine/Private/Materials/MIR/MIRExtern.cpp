@@ -2,10 +2,10 @@
 
 #if WITH_EDITOR
 
-#include "Materials/MaterialIRExtern.h"
-#include "Materials/MaterialIRModule.h"
+#include "Materials/MIR/MIRExtern.h"
+#include "Materials/MIR/MIRModule.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
-#include "Materials/MaterialIR.h"
+#include "Materials/MIR/MIRValues.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionUtils.h"
 #include "UObject/Package.h"

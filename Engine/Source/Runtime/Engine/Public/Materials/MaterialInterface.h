@@ -1600,5 +1600,5 @@ ENGINE_API FMaterialResource* FindOrCreateMaterialResource(TArray<FMaterialResou
 	EMaterialQualityLevel::Type QualityLevel);
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Materials/MaterialIRModule.h"
+#include "Materials/MIR/MIRModule.h"
 #endif

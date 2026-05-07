@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Materials/MaterialIRUserData.h"
+#include "Materials/MIR/MIRUserData.h"
 
 #if WITH_EDITOR
 

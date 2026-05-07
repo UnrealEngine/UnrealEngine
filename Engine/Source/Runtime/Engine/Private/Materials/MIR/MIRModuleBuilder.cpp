@@ -1,17 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Materials/MaterialIRModuleBuilder.h"
+#include "Materials/MIR/MIRModuleBuilder.h"
 
 #if WITH_EDITOR
 
-#include "Materials/MaterialIRValueAnalyzer.h"
-#include "Materials/MaterialIRMetadataBuilder.h"
-#include "Materials/MaterialIRModule.h"
-#include "Materials/MaterialIRDebug.h"
-#include "Materials/MaterialIR.h"
-#include "Materials/MaterialIRTypes.h"
-#include "Materials/MaterialIREmitter.h"
-#include "Materials/MaterialIRInternal.h"
+#include "Materials/MIR/MIRValueAnalyzer.h"
+#include "Materials/MIR/MIRMetadataBuilder.h"
+#include "Materials/MIR/MIRModule.h"
+#include "Materials/MIR/MIRDebug.h"
+#include "Materials/MIR/MIRValues.h"
+#include "Materials/MIR/MIRTypes.h"
+#include "Materials/MIR/MIREmitter.h"
+#include "Materials/MIR/MIRInternal.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionAbsorptionMediumMaterialOutput.h"
@@ -38,8 +38,10 @@
 #include "Misc/ScopeExit.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "RenderUtils.h"
-#include "SubstrateTranslatorCommon.h"
+#include "Materials/SubstrateTranslatorCommon.h"
 #include "Engine/SubsurfaceProfile.h"
+
+namespace MIR {
 
 static TAutoConsoleVariable<int32> CVarMaterialIRDebugDumpLevel(
 	TEXT("r.Material.Translator.DebugDump"),
@@ -112,18 +114,18 @@ struct FSubgraphContext
 };
 
 // Main implementation struct for the MIR module builder.
-struct MIR::Internal::FMaterialIRModuleBuilderImpl
+struct MIR::Internal::FModuleBuilderImpl
 {
 	// Public builder interface that owns this implementation.
-	FMaterialIRModuleBuildParams Params;
+	MIR::FModuleBuildParams Params;
 
 	// Target module being constructed.
-	FMaterialIRModule* Module;
+	MIR::FModule* Module;
 
 	// IR value emitter used by expression Build() methods.
 	MIR::FEmitter Emitter;
 
-	// Build-scoped sidecar data exposed via FMaterialIRModuleBuilder::UserData().
+	// Build-scoped sidecar data exposed via FModuleBuilder::UserData().
 	FMaterialIRUserData UserData;
 
 	// Receives translation events and populates the target FMaterialInsights.
@@ -173,13 +175,13 @@ struct MIR::Internal::FMaterialIRModuleBuilderImpl
 	UMaterialExpressionMaterialAttributeLayers* CachedLayersExpression{};
 
 	// Wires UserData to the builder's allocator; other members default-initialize.
-	FMaterialIRModuleBuilderImpl(FMemStackBase& Allocator)
+	FModuleBuilderImpl(FMemStackBase& Allocator)
 	: UserData { Allocator }
 	{
 	}
 
 	// Sets up everything needed before expression graph traversal can begin.
-	void Step_Initialize(FMaterialIRModule* InModule)
+	void Step_Initialize(MIR::FModule* InModule)
 	{
 		this->Module = InModule;
 
@@ -1216,7 +1218,7 @@ struct MIR::Internal::FMaterialIRModuleBuilderImpl
 
 		for (int32 EntryPointIndex : SortedEntryPointIndices)
 		{
-			FMaterialIRModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
+			MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
 
 			FMemMark MemMark { FMemStack::Get() };
 			DependencyStack.Reset();
@@ -1292,7 +1294,7 @@ struct MIR::Internal::FMaterialIRModuleBuilderImpl
 				: Value->IsAnalyzed(Stage) ? MIR::AllComponentsMask : 0;
 		};
 
-		FMaterialIRModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
+		MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
 		const MIR::EStage Stage = EntryPoint.Stage;
 		const MIR::EValueFlags StageFlag = MIR::EValueFlags(1 << (int32)Stage);
 
@@ -1562,7 +1564,7 @@ struct MIR::Internal::FMaterialIRModuleBuilderImpl
 			// This function walks the instruction graph and puts each instruction into the inner most possible block.
 			InstructionStack.Reset();
 
-			FMaterialIRModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
+			MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
 
 			// Push all entry point final outputs onto the instruction stack to begin.
 			// Note: the first output on the stack will be the first to be evaluated in the entry point root block.
@@ -1732,62 +1734,62 @@ struct MIR::Internal::FMaterialIRModuleBuilderImpl
 	}
 };
 
-namespace MIR::Internal {
+namespace Internal {
 
-	TOptional<FValue*> RequestInputValue(FMaterialIRModuleBuilderImpl* Builder, const FExpressionInput* Input)
+	TOptional<FValue*> RequestInputValue(FModuleBuilderImpl* Builder, const FExpressionInput* Input)
 	{
 		return Builder->RequestInputValue(Input);
 	}
 	
-	void BindValueToExpressionOutput(FMaterialIRModuleBuilderImpl* Builder, const FExpressionOutput* Output, FValue* Value)
+	void BindValueToExpressionOutput(FModuleBuilderImpl* Builder, const FExpressionOutput* Output, FValue* Value)
 	{
 		Builder->OutputValues.Add({Output, Builder->CurrentContext}, Value);
 	}
 
-	void DeclareSubgraph(FMaterialIRModuleBuilderImpl* Builder, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs)
+	void DeclareSubgraph(FModuleBuilderImpl* Builder, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs)
 	{
 		Builder->DeclareSubgraph(NumInputs, Outputs);
 	}
 
-	void DeclareSubgraph(FMaterialIRModuleBuilderImpl* Builder, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner)
+	void DeclareSubgraph(FModuleBuilderImpl* Builder, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner)
 	{
 		Builder->DeclareSubgraph(NumInputs, Outputs, ParameterOwner);
 	}
 
-	FMaterialParameterInfo GetCurrentParameterOwner(FMaterialIRModuleBuilderImpl* Builder)
+	FMaterialParameterInfo GetCurrentParameterOwner(FModuleBuilderImpl* Builder)
 	{
 		return Builder->GetCurrentParameterOwner();
 	}
 
-	TOptional<FValue*> RequestSubgraphInputValue(FMaterialIRModuleBuilderImpl* Builder, int32 InputIndex)
+	TOptional<FValue*> RequestSubgraphInputValue(FModuleBuilderImpl* Builder, int32 InputIndex)
 	{
 		return Builder->RequestSubgraphInputValue(InputIndex);
 	}
 
-	UMaterialExpression* GetSubgraphExpression(FMaterialIRModuleBuilderImpl* Builder)
+	UMaterialExpression* GetSubgraphExpression(FModuleBuilderImpl* Builder)
 	{
 		return Builder->CurrentContext->SubgraphExpression;
 	}
 
-} // namespace MIR::Internal
+} // namespace Internal
 
-FMaterialIRModuleBuilder::FMaterialIRModuleBuilder(const FMaterialIRModuleBuildParams& Params)
+FModuleBuilder::FModuleBuilder(const MIR::FModuleBuildParams& Params)
 {
-	Impl = MIR::MemStackAlloc<MIR::Internal::FMaterialIRModuleBuilderImpl>(Allocator, Allocator);
+	Impl = MIR::MemStackAlloc<MIR::Internal::FModuleBuilderImpl>(Allocator, Allocator);
 	Impl->Params = Params;
 }
 
-FMaterialIRModuleBuilder::~FMaterialIRModuleBuilder()
+FModuleBuilder::~FModuleBuilder()
 {
-	Impl->~FMaterialIRModuleBuilderImpl();
+	Impl->~FModuleBuilderImpl();
 }
 	
-FMaterialIRUserData& FMaterialIRModuleBuilder::UserData()
+FMaterialIRUserData& FModuleBuilder::UserData()
 {
 	return Impl->UserData;
 }
 
-bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
+bool FModuleBuilder::Build(MIR::FModule* TargetModule)
 {
 	FMemMark MemMark { FMemStack::Get() };
 
@@ -1863,5 +1865,7 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 
 	return true;
 }
+
+} // namespace MIR
 
 #endif // #if WITH_EDITOR

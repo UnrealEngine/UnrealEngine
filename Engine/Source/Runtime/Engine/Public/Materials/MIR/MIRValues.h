@@ -1,16 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Materials/MaterialIRCommon.h"
-#include "Materials/MaterialIRTypes.h"
-#include "Materials/MaterialIRExtern.h"
-#include "Materials/MaterialParameters.h"
-#include "Materials/MaterialExpressionDBufferTexture.h" // @massimo.tristano remove this
+#include "Materials/MIR/MIRCommon.h"
+#include "Materials/MIR/MIRTypes.h"
+#include "Materials/MIR/MIRExtern.h"
+#include "Materials/MaterialParameters.h" // @todo remove this dependency
 #include "Engine/TextureDefines.h"
-#include "Shader/Preshader.h"
-#include "Shader/Preshader2.h"
 
 #if WITH_EDITOR
+
+enum class EPreshader2Opcode : uint8;
 
 namespace MIR
 {

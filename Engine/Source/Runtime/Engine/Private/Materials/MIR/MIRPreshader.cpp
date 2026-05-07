@@ -1,24 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MaterialIRPreshader.h"
-#include "Materials/MaterialIRModule.h"
-#include "ShaderCompiler.h"
+#include "Materials/MIR/MIRPreshader.h"
+#include "Materials/MIR/MIRModule.h"
 
 #if WITH_EDITOR
 
-// Returns whether all components of the given composite are identical, and it could be aliased as a scalar.
-static bool CompositeIsScalar(const MIR::FComposite* Composite)
-{
-	TConstArrayView<MIR::FValue*> Components = Composite->GetComponents();
-	for (int32 ComponentIndex = 1; ComponentIndex < Components.Num(); ComponentIndex++)
-	{
-		if (Components[ComponentIndex] != Components[0])
-		{
-			return false;
-		}
-	}
-	return true;
-}
+bool UseMaterialVSUniformBuffer();
+
 
 // Checks if the composite is a subset of another vector, and could be aliased.  Returns index of component
 // where the alias starts in the alias source vector, or INDEX_NONE if not an alias.  For example, if a
@@ -84,7 +72,7 @@ static bool UnpackConstantValue(const MIR::FValue* Value, TArray<uint32, TFixedA
 	{
 		TConstArrayView<MIR::FValue*> Components = Composite->GetComponents();
 
-		if (CompositeIsScalar(Composite))
+		if (Composite->IsSplat())
 		{
 			// By design, we leave zero for child components that aren't constants (rather than say an error).
 			// This is so constants can be generated for an output with some elements constant, and some requiring
@@ -359,7 +347,7 @@ void FMaterialIRPreshader::EmitValue(MIR::FValue* Value)
 		else
 		{
 			// Composites that are a copy of the same value can be aliases.
-			if (CompositeIsScalar(Composite))
+			if (Composite->IsSplat())
 			{
 				// In this case, AliasOffset is left as INDEX_NONE, indicating this is a Scalar alias
 				FMaterialIRPreshader::FValueInfo& ValueInfo = AddValueInfo_GetRef(Value);
@@ -887,7 +875,7 @@ static MIR::FPrimitive GetPrimitive(const FMaterialIRPreshader* Preshader, const
 	}
 }
 
-void FMaterialIRPreshader::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, FMaterialIRModule* Module, FMaterialInsights* Insights)
+void FMaterialIRPreshader::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, MIR::FModule* Module, FMaterialInsights* Insights)
 {
 	// One is added to Remap offsets during processing, so zero represents uninitialized, then subtracted after processing is finished.
 	// Note: for bool scalar values, the offset is a packed bit offset (component * 32 + bit) rather than a component offset.

@@ -3,8 +3,6 @@
 #include "Materials/MaterialAggregate.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "Materials/MaterialIREmitter.h"
-#include "Materials/MaterialIRInternal.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "RenderUtils.h"
 #include "SceneTypes.h"

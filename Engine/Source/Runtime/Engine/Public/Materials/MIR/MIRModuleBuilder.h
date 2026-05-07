@@ -4,13 +4,15 @@
 #include "Engine/EngineTypes.h"
 #include "RHIFeatureLevel.h"
 #include "SceneTypes.h"
-#include "Materials/MaterialIRCommon.h"
-#include "Materials/MaterialIRUserData.h"
+#include "Materials/MIR/MIRCommon.h"
+#include "Materials/MIR/MIRUserData.h"
 #include "Materials/MaterialTranslatorProfile.h"
 
 #if WITH_EDITOR
 
-struct FMaterialIRModuleBuildParams
+namespace MIR {
+
+struct FModuleBuildParams
 {
 	UMaterialInterface* MaterialInterface{};
 	EShaderPlatform ShaderPlatform = EShaderPlatform::SP_NumPlatforms;
@@ -25,12 +27,12 @@ struct FMaterialIRModuleBuildParams
 	bool bIsPreviewMaterial = false;
 };
 
-struct FMaterialIRModuleBuilder
+struct FModuleBuilder
 {
-	UE_NONCOPYABLE(FMaterialIRModuleBuilder);
+	UE_NONCOPYABLE(FModuleBuilder);
 
-	FMaterialIRModuleBuilder(const FMaterialIRModuleBuildParams& Params);
-	~FMaterialIRModuleBuilder();
+	FModuleBuilder(const FModuleBuildParams& Params);
+	~FModuleBuilder();
 	
 	// Build-scoped sidecar data accessible to expression Build() implementations during translation.
 	FMaterialIRUserData& UserData();
@@ -38,7 +40,7 @@ struct FMaterialIRModuleBuilder
 	// @massimo.tristano Decompose this function and expose each individual stage
 	// so that we can move more some material specific logic still living in the
 	// builder outside of MIR to the frontend (the translator driver, currently FMaterial::Translate_New).
-	bool Build(FMaterialIRModule* TargetModule);
+	bool Build(FModule* TargetModule);
 
 	/*--------------------------------- Internal ---------------------------------*/
 
@@ -46,7 +48,9 @@ struct FMaterialIRModuleBuilder
 	FMemStackBase Allocator;
 
 	// Pointer to the private builder state; allocated at construction time.
-	MIR::Internal::FMaterialIRModuleBuilderImpl* Impl{};
+	Internal::FModuleBuilderImpl* Impl{};
 };
+
+} // namespace MIR
 
 #endif

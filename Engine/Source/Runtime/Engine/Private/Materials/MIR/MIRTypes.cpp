@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Materials/MaterialIRTypes.h"
+#include "Materials/MIR/MIRTypes.h"
 #include "Materials/MaterialAggregate.h"
 
 #if WITH_EDITOR
