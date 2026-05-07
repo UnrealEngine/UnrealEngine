@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "Engine/Engine.h"
 #include "MovieRenderPipelineCoreModule.h"
+#include "MoviePipelineTelemetry.h"
 #include "MoviePipelineUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoviePipelineGameOverrideSetting)
@@ -29,6 +30,10 @@ void UMoviePipelineGameOverrideSetting::TeardownForPipelineImpl(UMoviePipeline* 
 	ApplyCVarSettings(false);
 }
 
+void UMoviePipelineGameOverrideSetting::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->ScalabilityQualityLevel = bCinematicQualitySettings ? TEXT("Cinematic") : TEXT("Default");
+}
 
 void UMoviePipelineGameOverrideSetting::PostLoad()
 {

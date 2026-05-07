@@ -432,8 +432,9 @@ bool UMovieGraphTmvEncoderNode::IsAudioSupported() const
 
 void UMovieGraphTmvEncoderNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
-	// Todo: add bUsesTmv?
-	//InTelemetry->bUsesTmv = true;
+	const ETmvMediaTranscodeOutputFormat TranscodeOutputFormat = UE::TmvMediaUtils::Encoder::GetTranscodeOutputFormat(OutputType);
+	InTelemetry->bUsesTmvMovie |= (TranscodeOutputFormat == ETmvMediaTranscodeOutputFormat::Container);
+	InTelemetry->bUsesTmvImageSequence |= (TranscodeOutputFormat == ETmvMediaTranscodeOutputFormat::FileSequence);
 }
 
 void UMovieGraphTmvEncoderNode::InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes)

@@ -4,6 +4,7 @@
 
 #include "Graph/DeferredLayerWarmUpHelpers.h"
 #include "Graph/MovieGraphDataTypes.h"
+#include "Graph/MovieGraphDefaultRenderer.h"
 #include "Graph/Renderers/MovieGraphDeferredPass.h"
 #include "Graph/Renderers/MovieGraphImagePassBase.h"
 #include "MoviePipelineTelemetry.h"
@@ -225,9 +226,12 @@ void UMovieGraphDeferredRenderPassNode::GetFormatResolveArgs(FMovieGraphResolveA
 
 void UMovieGraphDeferredRenderPassNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
+	Super::UpdateTelemetry(InTelemetry);
+
 	InTelemetry->bUsesDeferred = true;
 	InTelemetry->bUsesPPMs |= Algo::AnyOf(AdditionalPostProcessMaterials, [](const FMoviePipelinePostProcessPass& Pass) { return Pass.bEnabled; });
 	InTelemetry->SpatialSampleCount = FMath::Max(InTelemetry->SpatialSampleCount, SpatialSampleCount);
+	InTelemetry->AntiAliasingType = UEnum::GetValueAsString(UE::MovieRenderPipeline::GetEffectiveAntiAliasingMethod(bOverride_AntiAliasingMethod, AntiAliasingMethod));
 	InTelemetry->HighResTileCount = FMath::Max(InTelemetry->HighResTileCount, TileCount);
 	InTelemetry->HighResOverlap = FMath::Max(InTelemetry->HighResOverlap, OverlapPercentage);
 	InTelemetry->bUsesPageToSystemMemory |= bPageToSystemMemory;

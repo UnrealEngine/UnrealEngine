@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/Nodes/MovieGraphWarmUpSettingNode.h"
+
+#include "MoviePipelineTelemetry.h"
 #include "Styling/AppStyle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphWarmUpSettingNode)
@@ -14,6 +16,19 @@ UMovieGraphWarmUpSettingNode::UMovieGraphWarmUpSettingNode()
 EMovieGraphBranchRestriction UMovieGraphWarmUpSettingNode::GetBranchRestriction() const 
 { 
 	return EMovieGraphBranchRestriction::Globals; 
+}
+
+void UMovieGraphWarmUpSettingNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	if (bOverride_NumWarmUpFrames)
+	{
+		InTelemetry->WarmUpFrames = FMath::Max(InTelemetry->WarmUpFrames, FMath::Max(NumWarmUpFrames, 0));
+	}
+
+	if (bOverride_LayerWarmUpFrames)
+	{
+		InTelemetry->LayerWarmUpFrames = FMath::Max(InTelemetry->LayerWarmUpFrames, FMath::Max(LayerWarmUpFrames, 0));
+	}
 }
 
 #if WITH_EDITOR

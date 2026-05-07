@@ -128,6 +128,17 @@ void UMovieGraphImagePassBaseNode::GatherRenderCameraSourcesImpl(TArray<TSharedR
 	}
 }
 
+void UMovieGraphImagePassBaseNode::UpdateRenderPassTelemetryImpl(FMoviePipelineEndShotRenderTelemetryContext& InOutTelemetry) const
+{
+	for (const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InstanceIt : CurrentInstances)
+	{
+		if (InstanceIt.IsValid())
+		{
+			InstanceIt->UpdateRenderPassTelemetry(InOutTelemetry);
+		}
+	}
+}
+
 void UMovieGraphImagePassBaseNode::GetPreviewBannerMessagesImpl(const FMovieGraphRenderDataIdentifier& InIdentifier, TArray<FMovieGraphPreviewBannerMessage>& OutMessages) const
 {
 	// Forward to the pass instance that produced this preview tile. The renderer creates one instance per

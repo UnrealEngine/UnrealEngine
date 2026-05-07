@@ -3,6 +3,7 @@
 #include "MoviePipelineConsoleVariableSetting.h"
 
 #include "MoviePipelineQueue.h"
+#include "MoviePipelineTelemetry.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "MovieScene.h"
 #include "LevelSequence.h"
@@ -218,6 +219,15 @@ void UMoviePipelineConsoleVariableSetting::SetupForPipelineImpl(UMoviePipeline* 
 void UMoviePipelineConsoleVariableSetting::TeardownForPipelineImpl(UMoviePipeline* InPipeline)
 {
 	ApplyCVarSettings(false);
+}
+
+void UMoviePipelineConsoleVariableSetting::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bSetsConsoleVariables |= CVars.ContainsByPredicate([](const FMoviePipelineConsoleVariableEntry& Entry)
+	{
+		return Entry.bIsEnabled;
+	});
+	InTelemetry->bUsesConsoleVariablePreset |= !ConsoleVariablePresets.IsEmpty();
 }
 	
 void UMoviePipelineConsoleVariableSetting::ApplyCVarSettings(const bool bOverrideValues)

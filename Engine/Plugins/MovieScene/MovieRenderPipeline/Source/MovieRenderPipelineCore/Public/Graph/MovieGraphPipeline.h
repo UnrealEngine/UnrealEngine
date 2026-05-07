@@ -306,6 +306,9 @@ protected:
 
 	int32 CurrentShotIndex;
 
+	/** Output frame number at the start of the current shot. */
+	int32 CurrentShotStartOutputFrameNumber = 0;
+
 	/** True if we're in a TransitionToState call. Used to prevent reentrancy. */
 	bool bIsTransitioningState;
 
@@ -360,6 +363,9 @@ protected:
 	
 	/** Whether an insights capture was started when the pipeline was initialized. */
 	bool bDidStartInsightsCapture;
+
+	/** Whether the original job used Basic config before it was converted to a graph. */
+	bool bWasInitializedWithBasicConfig = false;
 	
 public:
 	static UE_API FString DefaultPreviewWidgetAsset;

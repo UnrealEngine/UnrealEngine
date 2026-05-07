@@ -11,6 +11,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "MoviePipelineCommandLineEncoderSettings.h"
+#include "MoviePipelineTelemetry.h"
 #include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "Styling/AppStyle.h"
@@ -71,6 +72,11 @@ FSlateIcon UMovieGraphCommandLineEncoderNode::GetIconAndTint(FLinearColor& OutCo
 EMovieGraphBranchRestriction UMovieGraphCommandLineEncoderNode::GetBranchRestriction() const
 {
 	return EMovieGraphBranchRestriction::Globals;
+}
+
+void UMovieGraphCommandLineEncoderNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesCommandLineEncoder = true;
 }
 
 void UMovieGraphCommandLineEncoderNode::StartEncodingProcess(TArray<FMovieGraphRenderOutputData>& InGeneratedData, const bool bInIsShotEncode)

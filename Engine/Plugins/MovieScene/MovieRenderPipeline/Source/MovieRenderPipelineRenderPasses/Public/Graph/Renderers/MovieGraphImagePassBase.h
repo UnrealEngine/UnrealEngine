@@ -10,6 +10,7 @@
 
 // Forward Declares
 class UMovieGraphImagePassBaseNode;
+struct FMoviePipelineEndShotRenderTelemetryContext;
 
 namespace UE::MovieGraph::Rendering
 {
@@ -79,6 +80,7 @@ namespace UE::MovieGraph::Rendering
 
 		virtual void Render(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) {}
 		virtual void GatherOutputPasses(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const {}
+		UE_API virtual void UpdateRenderPassTelemetry(FMoviePipelineEndShotRenderTelemetryContext& InOutTelemetry) const;
 		UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector);
 		virtual FName GetBranchName() const { return NAME_None; }
 		virtual FString GetCameraName() const { return FString(); }

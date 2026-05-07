@@ -18,6 +18,7 @@ public:
 
 	UE_API virtual FString GetNodeInstanceName() const override;
 	UE_API virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 	UE_API virtual TArray<FMovieGraphPropertyInfo> GetOverrideablePropertyInfo() const override;
 
 #if WITH_EDITOR

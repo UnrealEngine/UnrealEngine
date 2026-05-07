@@ -43,6 +43,7 @@ protected:
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 	//~ FMovieGraphImagePassBase Interface
+	virtual void UpdateRenderPassTelemetry(FMoviePipelineEndShotRenderTelemetryContext& InOutTelemetry) const override;
 	virtual TSharedRef<FSceneViewFamilyContext> CreateSceneViewFamily(const UE::MovieGraph::Rendering::FViewFamilyInitData& InInitData) const override;
 	virtual FVector2D ComputeProjectionMatrixJitter(const FVector2D& InDefaultJitter, const FIntPoint& InBackbufferResolution) const override;
 	virtual FSceneViewInitOptions CreateViewInitOptions(const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo, FSceneViewFamilyContext* InViewFamily, FSceneViewStateInterface* InViewStateInterface) const override;
@@ -99,6 +100,10 @@ private:
 
 	/** Saved LUT size before override (0 if not overridden). */
 	int32 SavedLUTSize = 0;
+
+	/** Effective telemetry values captured while render-layer modifiers are active. */
+	int32 CachedActualNumSamples = 0;
+	float CachedEffectiveDOFSplatSize = 0.f;
 
 private:
 	/** Build sampler config from graph settings and component. */

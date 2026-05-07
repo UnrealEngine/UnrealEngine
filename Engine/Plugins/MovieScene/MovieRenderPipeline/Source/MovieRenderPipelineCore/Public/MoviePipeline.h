@@ -357,6 +357,9 @@ private:
 
 	FMoviePipelineFrameOutputState CachedOutputState;
 
+	/** Number of final output frames rendered for the current shot. */
+	int32 CurrentShotRenderedFrameCount = 0;
+
 	MoviePipeline::FAudioState AudioState;
 
 	/** Cached state of GAreScreenMessagesEnabled. We disable them since some messages are written to the FSceneView directly otherwise. */

@@ -185,4 +185,5 @@ FText UMoviePipelineAppleProResOutput::GetDisplayText() const
 void UMoviePipelineAppleProResOutput::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
 	InTelemetry->bUsesProRes = true;
+	InTelemetry->bMovieEncodesAudio |= bIncludeAudio;
 }

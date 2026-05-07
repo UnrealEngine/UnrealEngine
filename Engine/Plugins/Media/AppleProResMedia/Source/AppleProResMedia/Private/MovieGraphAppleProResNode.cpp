@@ -267,13 +267,13 @@ const TCHAR* UMovieGraphAppleProResNode::GetFilenameExtension() const
 
 bool UMovieGraphAppleProResNode::IsAudioSupported() const
 {
-	// The current ProRes SDK does not support audio so we don't write audio.
-	return false;
+	return true;
 }
 
 void UMovieGraphAppleProResNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
 	InTelemetry->bUsesProRes = true;
+	InTelemetry->bMovieEncodesAudio |= bIncludeAudio;
 }
 
 void UMovieGraphAppleProResNode::InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes)

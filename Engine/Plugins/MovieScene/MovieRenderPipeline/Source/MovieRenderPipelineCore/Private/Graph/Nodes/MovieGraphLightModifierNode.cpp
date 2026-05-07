@@ -13,6 +13,7 @@
 #include "GameFramework/Actor.h"
 #include "Graph/MovieGraphValueUtils.h"
 #include "Graph/Nodes/MovieGraphClassPropertyModifier.h"
+#include "MoviePipelineTelemetry.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphLightModifierNode)
 
@@ -408,6 +409,11 @@ bool UMovieGraphLightModifierNode::RemoveCollection(const FName& InCollectionNam
 FString UMovieGraphLightModifierNode::GetNodeInstanceName() const
 {
 	return ModifierName;
+}
+
+void UMovieGraphLightModifierNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesLightModifier = true;
 }
 
 bool UMovieGraphLightModifierNode::AddCustomLightProperty(UClass* InLightComponentClass, const FProperty* InLightProperty)

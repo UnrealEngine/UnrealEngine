@@ -14,6 +14,7 @@
 #include "MoviePipelineQueue.h"
 #include "MoviePipelineDebugSettings.h"
 #include "MoviePipelineBlueprintLibrary.h"
+#include "MoviePipelineTelemetry.h"
 #include "Misc/FileHelper.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -434,6 +435,11 @@ void UMoviePipelineCommandLineEncoder::SetupForPipelineImpl(UMoviePipeline* InPi
 
 	// Register a delegate so we can listen each frame for finished encode processes
 	FCoreDelegates::OnEndFrame.AddUObject(this, &UMoviePipelineCommandLineEncoder::OnTick);
+}
+
+void UMoviePipelineCommandLineEncoder::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesCommandLineEncoder = true;
 }
 
 FString UMoviePipelineCommandLineEncoder::GetQualitySettingString() const

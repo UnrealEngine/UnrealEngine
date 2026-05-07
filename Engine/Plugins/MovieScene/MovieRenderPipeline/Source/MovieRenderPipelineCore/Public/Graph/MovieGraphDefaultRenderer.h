@@ -7,6 +7,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "HAL/ThreadSafeBool.h"
 #include "Camera/CameraTypes.h"
+#include "MoviePipelineTelemetry.h"
 #include "Tasks/Task.h"
 #include "MovieGraphDefaultRenderer.generated.h"
 
@@ -365,6 +366,9 @@ public:
 		return NewAccumulatorPool;
 	}
 
+	/** Updates telemetry as needed. Generally should only be called by the pipeline. */
+	UE_API void UpdateRenderPassTelemetry(FMoviePipelineEndShotRenderTelemetryContext& InOutTelemetry) const;
+
 protected:
 	UE_API TObjectPtr<UTextureRenderTarget2D> CreateViewRenderTarget(const UE::MovieGraph::DefaultRenderer::FRenderTargetInitParams& InInitParams) const;
 	UE_API FMoviePipelineSurfaceQueuePtr CreateSurfaceQueue(const UE::MovieGraph::DefaultRenderer::FRenderTargetInitParams& InInitParams) const;
@@ -388,6 +392,9 @@ protected:
 	/** A pointer to the CDOs of the Render Pass nodes that are valid for the current shot render. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMovieGraphRenderPassNode>> RenderPassesInUse;
+
+	/** Telemetry gathered from live render pass instances before they are torn down. */
+	FMoviePipelineEndShotRenderTelemetryContext CachedRenderPassTelemetry;
 
 	/** For this engine tick, has any view been submitted yet? */
 	bool bHasRenderedFirstViewThisFrame = false;
