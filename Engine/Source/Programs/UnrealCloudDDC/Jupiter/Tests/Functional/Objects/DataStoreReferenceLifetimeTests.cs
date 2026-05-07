@@ -27,6 +27,7 @@ using StackExchange.Redis;
 namespace Jupiter.FunctionalTests.References
 {
 	[TestClass]
+	[DoNotParallelize]
 	public class DataStoreReferenceLifetimeTests
 	{
 
