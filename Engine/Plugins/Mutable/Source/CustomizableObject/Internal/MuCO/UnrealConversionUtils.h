@@ -25,6 +25,7 @@ namespace UE::Mutable::Private
 {
 	class FPhysicsBody;
 	class FMesh;
+	class FSkeletalMesh;
 	class FMeshBufferSet;
 	class FPhysicsBody;
 }
@@ -179,6 +180,19 @@ namespace UnrealConversionUtils
 			FMorphTargetVertexInfoBuffers* OptionalMorphTargetVertexBuffer);
 
 	CUSTOMIZABLEOBJECT_API UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, uint8 ConversionFlags, UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result);
+
+	/**
+	 * Converts a LOD range of a USkeletalMesh to a FSkeletalMesh.
+	 * @param SkeletalMesh - USkeletalMesh to convert.
+	 * @param LODBegin - Begin of the LOD range to load.
+	 * @param LODEnd - End of the LOD range to load.
+	 * @param GeometryLODBegin - Begin of the LOD range for which the geometry will be loaded.
+	 * @param GeometryLODEnd - End of the LOD rnage for which the geometry will be loaded.
+	 * @param ConversionFlags - Flags used in the conversion to discard or modify some of the data. 
+	 * @param Result - Result FSkeletalMesh.
+	 * @return The task which upon completion Result will contain the conversion result.
+	 */
+	CUSTOMIZABLEOBJECT_API UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh> Result);
 
 	TSharedPtr<UE::Mutable::Private::FPhysicsBody> MakePhysicsBodyFromAsset(UPhysicsAsset* Asset, const TArray<uint8>& BodySetupRelevancyMap);
 	

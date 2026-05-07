@@ -413,12 +413,15 @@ namespace UE::Mutable::Private
     	
     	/** Create a new Skeletal Mesh from LODs. */
 		SK_NEW,
-
+	
     	/** User parameter */
 		SK_PARAMETER,
 
 		SK_MERGE,
     
+        /** Convert a SkeletalMesh in Passthrough mode to an FSkeletalMesh with data. */
+		SK_CONVERT,
+
 		/** Apply a morph to a Skeletal Mesh */
 		SK_MORPH,
 
@@ -1520,6 +1523,13 @@ namespace UE::Mutable::Private
 			CONSTANT_LIST_FLOAT LODHysteresis;
 			CONSTANT_LIST_BOOL bSupportUniformlyDistributedSampling;
 			CONSTANT_LIST_BOOL bAllowCPUAccess;
+    	};
+
+    	struct FSkeletalMeshConvertArgs
+    	{
+    		ADDRESS SkeletalMeshObject;
+			uint32 MeshID;
+			uint8 ConversionFlags;
     	};
 
         struct InstanceAddArgs

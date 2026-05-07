@@ -273,6 +273,34 @@ namespace UE::Mutable::Private
 		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 	}
 
+	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalSkeletalMeshAsync(FExternalResourceId Id, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(TManagedPtr<FSkeletalMesh>)>& ResultCallback)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(LoadExternalSkeletalMeshAsync);
+
+		if (ExternalResourceProvider)
+		{
+			if (Id.ReferenceResourceId == PASSTHROUGH_ID_INVALID)
+			{
+				// It's a parameter mesh
+				return ExternalResourceProvider->GetSkeletalMeshAsync(
+						Id.MeshParameter, LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags, ResultCallback);
+			}
+			else
+			{
+				// It's a mesh reference
+				check(false);
+			}
+		}
+		else
+		{
+			// Not found and there is no generator!
+			check(false);
+		}
+
+		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
+	}
+
+
 	
 	FExtendedImageDesc CodeRunner::GetExternalImageDesc(UTexture* Image)
 	{
@@ -7483,59 +7511,59 @@ namespace UE::Mutable::Private
 					}
 					else
 					{
-						TManagedPtr<FSkeletalMesh> NewSkeletalMesh = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
+						if (SkeletalMesh && SkeletalMesh->LODs.IsValidIndex(LODIndex))
+						{ 
+							TManagedPtr<FSkeletalMesh> NewSkeletalMesh = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
 
-						MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT_MeshMergeForStreaming);
-
-						for (int32 LocalLODIndex = FirstLODAvailable; LocalLODIndex < Args.NumLODs; ++LocalLODIndex)
-						{
-							if(!NewSkeletalMesh->LODs[LocalLODIndex])
+							MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT_MeshMergeForStreaming);
 							{
-								continue;
-							}
+								TManagedPtr<FLOD> LOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(NewSkeletalMesh->LODs[LODIndex]));
 
-							TManagedPtr<FLOD> LOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(NewSkeletalMesh->LODs[LocalLODIndex]));
-
-							int32 FinalMeshSize = 0;
-							for (const TManagedPtr<const FMesh>& Mesh : LOD->Meshes)
-							{
-								if (Mesh)
+								int32 FinalMeshSize = 0;
+								for (const TManagedPtr<const FMesh>& Mesh : LOD->Meshes)
 								{
-									FinalMeshSize += Mesh->GetDataSize();
-								}
-							}
-
-							EnsureBudgetBelow(FinalMeshSize);
-
-							TManagedPtr<const FMesh> LastMesh;
-							for (TManagedPtr<const FMesh>& Mesh : LOD->Meshes)
-							{
-								if (Mesh && Mesh->GetVertexCount() > 0)
-								{
-									if (LastMesh)
+									if (Mesh)
 									{
-										TManagedPtr<FMesh> Result = CreateMesh(LastMesh->GetDataSize() + Mesh->GetDataSize());
-
-										MeshMerge(Result.Get(), LastMesh.Get(), Mesh.Get(), false);
-
-										LastMesh = Result;
-									}
-									else
-									{
-										LastMesh = Mesh;
+										FinalMeshSize += Mesh->GetDataSize();
 									}
 								}
 
-								Mesh.Reset();
+								EnsureBudgetBelow(FinalMeshSize);
+
+								TManagedPtr<const FMesh> LastMesh;
+								for (TManagedPtr<const FMesh>& Mesh : LOD->Meshes)
+								{
+									if (Mesh && Mesh->GetVertexCount() > 0)
+									{
+										if (LastMesh)
+										{
+											TManagedPtr<FMesh> Result = CreateMesh(LastMesh->GetDataSize() + Mesh->GetDataSize());
+
+											MeshMerge(Result.Get(), LastMesh.Get(), Mesh.Get(), false);
+
+											LastMesh = Result;
+										}
+										else
+										{
+											LastMesh = Mesh;
+										}
+									}
+
+									Mesh.Reset();
+								}
+
+								LOD->Meshes.SetNum(1);
+								LOD->Meshes[0] = LastMesh;
+
+								NewSkeletalMesh->LODs[LODIndex] = LOD;
 							}
 
-							LOD->Meshes.SetNum(1);
-							LOD->Meshes[0] = LastMesh;
-
-							NewSkeletalMesh->LODs[LocalLODIndex] = LOD;
+							StoreSkeletalMesh(Item, NewSkeletalMesh);
 						}
-
-						StoreSkeletalMesh(Item, NewSkeletalMesh);
+						else
+						{
+							StoreSkeletalMesh(Item, SkeletalMesh);
+						}
 					}
 					
 					break;
@@ -7547,6 +7575,29 @@ namespace UE::Mutable::Private
 
 				break;
 			}
+
+		case EOpType::SK_CONVERT:
+        {
+        	FOperation::FSkeletalMeshConvertArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshConvertArgs>(Item.At);
+        	switch (Item.Stage)
+        	{
+        	case 0:
+        		AddOp(FScheduledOp(Item.At, Item, 1), 
+						FScheduledOp(Args.SkeletalMeshObject, Item));
+        		break;
+
+        	case 1:
+        	{
+        		// This has been moved to a task. It should have been intercepted in IssueOp.
+        		check(false);
+        	}
+
+        	default:
+        		check(false);
+        	}
+
+	        break;
+        }
 
 		case EOpType::SK_MORPH:
 		{

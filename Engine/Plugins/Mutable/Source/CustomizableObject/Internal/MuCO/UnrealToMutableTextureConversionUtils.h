@@ -31,7 +31,10 @@ enum class EMutableMeshConversionFlags : uint8
 	IgnoreAUD = 1 << 4,
 
 	// Prevent this mesh generation from adding per mesh metadata. 
-	DoNotCreateMeshMetadata = 1 << 5
+	DoNotCreateMeshMetadata = 1 << 5,
+
+	// Add morphs as realtime morphs.
+	AddMorphsAsRealTime =  1 << 6,
 };
 
 

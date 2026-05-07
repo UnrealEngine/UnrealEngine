@@ -37,7 +37,15 @@ namespace UE::Mutable::Private
 			
 			New->FirstLODAvailable = FirstLODAvailable;
 			New->FirstLODResident = FirstLODResident;
-			
+		
+			New->MinLODs = MinLODs;
+			New->MinQualityLevelLODs = MinQualityLevelLODs;
+		
+			New->ScreenSize = ScreenSize;
+			New->LODHysteresis = LODHysteresis;
+			New->bSupportUniformlyDistributedSampling = bSupportUniformlyDistributedSampling;
+			New->bAllowCPUAccess = bAllowCPUAccess;
+
 			return New;
 		}
 

@@ -821,6 +821,13 @@ namespace UE::Mutable::Private
 
         	break;
         }
+		
+		case EOpType::SK_CONVERT:
+		{
+			FOperation::FSkeletalMeshConvertArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshConvertArgs>(at);
+			f(Args.SkeletalMeshObject);
+			break;
+		}
 
 		case EOpType::SK_MORPH:
 		{
@@ -842,6 +849,16 @@ namespace UE::Mutable::Private
 			break;
 		}
 
+		case EOpType::SK_CLIPMESHWITHMESH:
+		{
+			FOperation::FSkeletalMeshClipMeshWithMeshArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshClipMeshWithMeshArgs>(at);
+			
+			f(Args.Source);
+			f(Args.Clip);
+
+			break;
+		}
+
 		case EOpType::SK_MERGE:
 		{
 			FOperation::FSkeletalMeshMergeArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshMergeArgs>(at);
@@ -856,15 +873,6 @@ namespace UE::Mutable::Private
         	FOperation::FSkeletalMeshTransformWithBoneArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshTransformWithBoneArgs>(at);
         	f(Args.SourceSkeletalMesh);
         	f(Args.Matrix);
-
-        	break;
-        }
-
-        case EOpType::SK_CLIPMESHWITHMESH:
-        {
-        	FOperation::FSkeletalMeshClipMeshWithMeshArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshClipMeshWithMeshArgs>(at);
-        	f(Args.Source);
-        	f(Args.Clip);
 
         	break;
         }

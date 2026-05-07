@@ -4304,6 +4304,12 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 
 	const TSharedRef<const FInstanceUpdateData::FMaterial>& Material = Context->InstanceUpdateData.Materials[MaterialIndex];
 
+	if (!Material->MaterialId)
+	{
+		Out.Material = Material->Material->PassthroughObject.Get();
+		return Out;
+	}
+
 	TStrongObjectPtr<UMaterialInterface>* CachedMaterial = Context->MaterialUpdateCache.Find(Material->MaterialId);
 	if (CachedMaterial)
 	{
