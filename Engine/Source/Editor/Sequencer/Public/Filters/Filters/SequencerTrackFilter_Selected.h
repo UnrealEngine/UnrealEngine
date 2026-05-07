@@ -62,11 +62,6 @@ private:
 	void OnSequencerSelectionChanged();
 	void OnViewportSelectionChanged(UObject* const InObject);
 
-	/**
-	 * Cached weak reference to the view model, stored during BindEvents().
-	 * Used in UnbindEvents() instead of GetSequencer().GetViewModel() to avoid
-	 * accessing FilterInterface (a raw reference) when it may have already been
-	 * destroyed (e.g. if a UToolMenu outlives the owning FSequencerFilterBar).
-	 */
+	/** Cached weak reference to the view model captured at construction. */
 	TWeakPtr<UE::Sequencer::FSequencerEditorViewModel> WeakViewModel;
 };

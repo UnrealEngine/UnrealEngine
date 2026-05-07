@@ -40,6 +40,7 @@ FSequencerTrackFilter_StickySelection::FSequencerTrackFilter_StickySelection(
 	, WeakStickyExtensions(StickySelection::GetSelectionExtensions<USequencerTrackFilterStickySelectionExtension>())
 	, WeakSelectionExtensions(StickySelection::GetSelectionExtensions<USequencerTrackFilterSelectedExtension>())
 {
+	WeakViewModel = InSequencer.GetViewModel();
 	if (const TSharedPtr<FSequencerSelection> Selection = GetSequencerSelection())
 	{
 		Selection->Outliner.OnChanged.AddRaw(this, &FSequencerTrackFilter_StickySelection::OnSelectionChanged);
@@ -48,9 +49,12 @@ FSequencerTrackFilter_StickySelection::FSequencerTrackFilter_StickySelection(
 
 FSequencerTrackFilter_StickySelection::~FSequencerTrackFilter_StickySelection()
 {
-	if (const TSharedPtr<FSequencerSelection> Selection = GetSequencerSelection())
+	const TSharedPtr<FSequencerEditorViewModel> RootViewModel = WeakViewModel.Pin();
+	WeakViewModel.Reset();
+	const TSharedPtr<FSequencerSelection> SequencerSelection = RootViewModel ? RootViewModel->GetSelection() : nullptr;
+	if (SequencerSelection)
 	{
-		Selection->Outliner.OnChanged.RemoveAll(this);
+		SequencerSelection->Outliner.OnChanged.RemoveAll(this);
 	}
 }
 
