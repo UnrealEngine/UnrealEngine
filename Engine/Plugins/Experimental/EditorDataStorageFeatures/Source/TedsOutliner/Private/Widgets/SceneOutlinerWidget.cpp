@@ -13,6 +13,7 @@
 #include "LevelEditor.h"
 #include "LevelEditorContextMenu.h"
 #include "LevelEditorMenuContext.h"
+#include "TedsOutlinerContextMenuHelpers.h"
 #include "Modules/ModuleManager.h"
 #include "TedsOutlinerHelpers.h"
 #include "TedsOutlinerModule.h"
@@ -23,6 +24,7 @@
 #include "EditorActorFolders.h"
 #include "Editor.h"
 #include "Engine/GameViewportClient.h"
+#include "ToolMenus.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
@@ -218,11 +220,36 @@ void FTedsSceneOutlinerWidgetConstructor::GetSceneOutlinerInitializationOptions(
 	{
 		WeakLevelEditor = LevelEditorModule->GetLevelEditorInstance();
 	}
-	InitOptions.ModifyContextMenu.BindLambda([WeakLevelEditor](FName& OutMenuName, FToolMenuContext& MenuContext)
+	InitOptions.ModifyContextMenu.BindLambda([WeakWorldFilter = WorldFilter.ToWeakPtr(), WeakLevelEditor](FName& OutMenuName, FToolMenuContext& MenuContext)
 	{
 		static const FName ContextMenuName = "LevelEditor.TedsOutliner.ContextMenu";
+		UToolMenus* ToolMenus = UToolMenus::Get();
+		const bool bFirstRegistration = ToolMenus && !ToolMenus->IsMenuRegistered(ContextMenuName);
+
 		FLevelEditorContextMenu::RegisterAsDerivedMenu(ContextMenuName, OutMenuName);
 		OutMenuName = ContextMenuName;
+
+		if (bFirstRegistration)
+		{
+			if (UToolMenu* DerivedMenu = ToolMenus->FindMenu(ContextMenuName))
+			{
+				DerivedMenu->AddDynamicSection(
+					"TedsOutlinerFolderSection",
+					FNewToolMenuDelegate::CreateLambda([WeakWorldFilter](UToolMenu* InMenu)
+					{
+						using namespace UE::Editor::DataStorage;
+						using namespace UE::Editor::DataStorage::ActorCompatibility;
+
+						TWeakObjectPtr<UWorld> World;
+						if (const TSharedPtr<UE::Editor::Outliner::FTedsSceneOutlinerWorldFilter> WorldFilterPinned = WeakWorldFilter.Pin())
+						{
+							World = WorldFilterPinned->GetRepresentingWorld();
+						}
+
+						UE::Editor::Outliner::Helpers::FillFolderContextMenuSection(InMenu, World);
+					}));
+			}
+		}
 
 		if (WeakLevelEditor.IsValid())
 		{

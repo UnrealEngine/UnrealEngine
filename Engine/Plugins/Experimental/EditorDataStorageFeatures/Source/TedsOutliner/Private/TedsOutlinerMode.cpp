@@ -2,8 +2,12 @@
 
 #include "TedsOutlinerMode.h"
 
+#include "ActorFolderPickingMode.h"
+#include "ActorFolders/ActorFolderColumns.h"
 #include "Editor.h"
+#include "EditorActorFolders.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -11,10 +15,12 @@
 #include "Elements/Interfaces/TedsTypedElementBridgeInterface.h"
 #include "FolderTreeItem.h"
 #include "DragAndDrop/TedsDragDropOp.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "DragAndDrop/TedsDragDropOpUtility.h"
 #include "DragAndDrop/DropOperationInput.h"
 #include "DragAndDrop/DropOperationSystem.h"
 #include "ScopedTransaction.h"
+#include "TedsOutlinerFolderHelpers.h"
 #include "TedsOutlinerHierarchy.h"
 #include "TedsOutlinerItem.h"
 #include "ToolMenus.h"
@@ -25,7 +31,12 @@
 #include "LevelEditorViewport.h"
 #include "SceneOutlinerFilters.h"
 #include "TedsOutlinerHelpers.h"
+#include "TedsActorTableNames.h"
 #include "TedsOutlinerModeSettings.h"
+#include "ActorFolders/ActorFolderColumns.h"
+#include "ActorFolders/TedsActorFolderUtils.h"
+#include "Elements/Columns/TypedElementFolderColumns.h"
+#include "Widgets/Input/SButton.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsOutlinerMode)
 
@@ -72,6 +83,18 @@ FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 	TedsOutlinerImpl = MakeShared<FTedsOutlinerImpl>(InParams, this, false /* bHybridMode */);
 	TedsOutlinerImpl->Init();
 	TedsOutlinerImpl->OnSelectionChanged().AddRaw(this, &FTedsOutlinerMode::OnSelectionChanged);
+
+	if (ICoreProvider* Storage = TedsOutlinerImpl->GetStorage())
+	{
+		if (FTedsOutlinerPendingItemActionsColumn* Column = Storage->GetColumn<FTedsOutlinerPendingItemActionsColumn>(TedsOutlinerImpl->GetOutlinerRowHandle()))
+		{
+			if (!Column->OnRegisterPendingItemActions)
+			{
+				Column->OnRegisterPendingItemActions = MakeShared<FOnRegisterPendingItemActions>();
+			}
+			Column->OnRegisterPendingItemActions->AddRaw(this, &FTedsOutlinerMode::RegisterPendingItemActions);
+		}
+	}
 
 	bAlwaysFrameSelection = LocalSettings.bAlwaysFrameSelection;
 	bCollapseOutlinerTreeOnNewSelection = LocalSettings.bCollapseOutlinerTreeOnNewSelection;
@@ -128,6 +151,17 @@ FTedsOutlinerMode::~FTedsOutlinerMode()
 {
 	if (TedsOutlinerImpl)
 	{
+		if (DataStorage::ICoreProvider* Storage = TedsOutlinerImpl->GetStorage())
+		{
+			if (FTedsOutlinerPendingItemActionsColumn* Column =
+				Storage->GetColumn<FTedsOutlinerPendingItemActionsColumn>(TedsOutlinerImpl->GetOutlinerRowHandle()))
+			{
+				if (Column->OnRegisterPendingItemActions)
+				{
+					Column->OnRegisterPendingItemActions->RemoveAll(this);
+				}
+			}
+		}
 		TedsOutlinerImpl->OnSelectionChanged().RemoveAll(this);
 		TedsOutlinerImpl->UnregisterQueries();
 	}
@@ -142,6 +176,39 @@ void FTedsOutlinerMode::Rebuild()
 void FTedsOutlinerMode::OnItemAdded(FSceneOutlinerTreeItemPtr Item)
 {
 	++TedsOutlinerItemCount;
+
+	// Replicate the flag handling in SSceneOutliner::AddItemToTree
+	if (SceneOutliner && !PendingItemActionsByRow.IsEmpty() && Item.IsValid())
+	{
+		if (const FTedsOutlinerTreeItem* TedsItem = Item->CastTo<FTedsOutlinerTreeItem>())
+		{
+			uint8 Actions = 0;
+			if (PendingItemActionsByRow.RemoveAndCopyValue(TedsItem->GetRowHandle(), Actions))
+			{
+				if (Actions & SceneOutliner::ENewItemAction::Select)
+				{
+					SceneOutliner->SetItemSelection(Item, true);
+				}
+				if ((Actions & SceneOutliner::ENewItemAction::Rename) && SceneOutliner->CanExecuteRenameRequest(*Item))
+				{
+					SceneOutliner->SetPendingRenameItem(Item);
+				}
+				if (Actions & (SceneOutliner::ENewItemAction::ScrollIntoView | SceneOutliner::ENewItemAction::Rename))
+				{
+					SceneOutliner->ScrollItemIntoView(Item);
+				}
+			}
+		}
+	}
+}
+
+void FTedsOutlinerMode::RegisterPendingItemActions(DataStorage::RowHandle Row, uint8 ItemActions)
+{
+	if (ItemActions == 0)
+	{
+		return;
+	}
+	PendingItemActionsByRow.FindOrAdd(Row) |= ItemActions;
 }
 
 void FTedsOutlinerMode::OnItemRemoved(FSceneOutlinerTreeItemPtr Item)
@@ -554,10 +621,8 @@ bool FTedsOutlinerMode::CanExecuteRename()
 
 bool FTedsOutlinerMode::CanRenameItem(const ISceneOutlinerTreeItem& Item) const
 {
-	// Ideally we would verify that the rename request event will do something, i.e. that the
-	//  label widget's TEDS row for this item has a FWidgetEnterEditModeColumn. However we currently
-	//  add the column right before binding to this event, so this check should be sufficient.
-	return Item.RenameRequestEvent.IsBound();
+	// RenameRequestEvent is bound during label widget construction (after AddItemToTree), so gate on type.
+	return Item.IsValid() && Item.IsA<FTedsOutlinerTreeItem>();
 }
 
 bool FTedsOutlinerMode::CanDelete() const
@@ -647,6 +712,24 @@ bool FTedsOutlinerMode::CanPaste() const
 		}
 	}
 	return false;
+}
+
+FFolder::FRootObject FTedsOutlinerMode::GetRootObject() const
+{
+	if (TedsOutlinerImpl)
+	{
+		if (ICoreProvider* Storage = TedsOutlinerImpl->GetStorage())
+		{
+			if (const FTypedElementWorldColumn* WorldColumn = Storage->GetColumn<FTypedElementWorldColumn>(TedsOutlinerImpl->GetOutlinerRowHandle()))
+			{
+				if (UWorld* World = WorldColumn->World.Get())
+				{
+					return FFolder::GetWorldRootFolder(World).GetRootObject();
+				}
+			}
+		}
+	}
+	return ISceneOutlinerMode::GetRootObject();
 }
 
 int32 FTedsOutlinerMode::GetFilteredRowCount() const
