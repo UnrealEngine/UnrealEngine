@@ -93,10 +93,20 @@ void FSubdivideMeshCatmullClarkDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 					bool bShouldRetry = false;
 					auto ApplySubdiv = [this, &OutDynamicMesh, SubdivLevel, &bGeneratedQuads, &Context, Out, &InMesh, &bShouldRetry]() -> bool
 					{
+						constexpr bool bAutoBuild = false;
 						TUniquePtr<FGroupTopology> Topo = bDefaultLayer
-							? MakeUnique<FGroupTopology>(&OutDynamicMesh, true)
-							: MakeUnique<FGroupTopology>(&OutDynamicMesh, OutDynamicMesh.Attributes()->GetPolygroupLayer(ExtendedLayerIndex), true);
+							? MakeUnique<FGroupTopology>(&OutDynamicMesh, bAutoBuild)
+							: MakeUnique<FGroupTopology>(&OutDynamicMesh, OutDynamicMesh.Attributes()->GetPolygroupLayer(ExtendedLayerIndex), bAutoBuild);
 
+						Topo->ShouldAddExtraCornerAtVert = 
+							[&OutDynamicMesh](const FGroupTopology& GroupTopology, int32 Vid, const FIndex2i& AttachedGroupEdgeEids)
+								{
+									// Help avoid creating group boundary with only 2 group edges
+									return OutDynamicMesh.IsBoundaryVertex(Vid);
+								};
+							
+						Topo->RebuildTopology();
+							
 						FSubdividePoly SubD(*Topo, OutDynamicMesh, SubdivLevel);
 						if (SubD.ValidateTopology() != FSubdividePoly::ETopologyCheckResult::Ok)
 						{
