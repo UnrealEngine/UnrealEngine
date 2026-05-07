@@ -175,9 +175,6 @@ void FPCGToolsetExecutionSpec::Define()
 				return;
 			}
 
-			AddExpectedError(TEXT("CellSize must not be less than 0"),
-				EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/0);
-
 			/* Force the "CellSize must not be less than 0" branch — logs a Warning and returns
 			 * success, so the captured message lands in Result->Value.
 			 */
