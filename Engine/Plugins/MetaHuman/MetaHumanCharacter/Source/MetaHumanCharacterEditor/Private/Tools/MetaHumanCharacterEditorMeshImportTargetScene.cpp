@@ -471,49 +471,57 @@ bool UMetaHumanCharacterEditorMeshImportTargetScene::HitTestMesh(const FRay& InR
 			OutHitResult.HitResult = TargetHeadHitResult;
 			OutHitResult.HitVertexID = INDEX_NONE;
 		}
-		else if (CharacterBodyDistance < CharacterHeadDistance)
-		{
-			OutHitResult.HitMeshType = EHitMeshType::CharacterBody;
-			OutHitResult.HitResult = CharacterBodyHitResult;
-			OutHitResult.HitVertexID = INDEX_NONE;
-
-			if (bSelectVertexId)
-			{
-				FVector HitVertex;
-				FVector HitNormal;
-				OutHitResult.HitVertexID = UMetaHumanCharacterEditorSubsystem::Get()->SelectBodyVertex(MetaHumanCharacter, InRay, HitVertex, HitNormal);
-			
-				if (OutHitResult.HitVertexID != INDEX_NONE)
-				{
-					OutHitResult.HitResult.Location = HitVertex;
-					OutHitResult.HitResult.Normal = HitNormal;
-				}
-				else
-				{
-					return false;
-				}
-			}
-		}
 		else
 		{
-			OutHitResult.HitMeshType = EHitMeshType::CharacterHead;
-			OutHitResult.HitResult = CharacterHeadHitResult;
-			OutHitResult.HitVertexID = INDEX_NONE;
+			constexpr float CharacterHeadPreferenceTolerance = 1.0f;
+			const bool bPreferCharacterHead =
+				CharacterHeadDistance < TNumericLimits<float>::Max()
+				&& CharacterHeadDistance < CharacterBodyDistance + CharacterHeadPreferenceTolerance;
 
-			if (bSelectVertexId)
+			if (!bPreferCharacterHead)
 			{
-				FVector HitVertex;
-				FVector HitNormal;
-				OutHitResult.HitVertexID = UMetaHumanCharacterEditorSubsystem::Get()->SelectFaceVertex(MetaHumanCharacter, InRay, HitVertex, HitNormal);
-		
-				if (OutHitResult.HitVertexID != INDEX_NONE)
+				OutHitResult.HitMeshType = EHitMeshType::CharacterBody;
+				OutHitResult.HitResult = CharacterBodyHitResult;
+				OutHitResult.HitVertexID = INDEX_NONE;
+
+				if (bSelectVertexId)
 				{
-					OutHitResult.HitResult.Location = HitVertex;
-					OutHitResult.HitResult.Normal = HitNormal;
+					FVector HitVertex;
+					FVector HitNormal;
+					OutHitResult.HitVertexID = UMetaHumanCharacterEditorSubsystem::Get()->SelectBodyVertex(MetaHumanCharacter, InRay, HitVertex, HitNormal);
+
+					if (OutHitResult.HitVertexID != INDEX_NONE)
+					{
+						OutHitResult.HitResult.Location = HitVertex;
+						OutHitResult.HitResult.Normal = HitNormal;
+					}
+					else
+					{
+						return false;
+					}
 				}
-				else
+			}
+			else
+			{
+				OutHitResult.HitMeshType = EHitMeshType::CharacterHead;
+				OutHitResult.HitResult = CharacterHeadHitResult;
+				OutHitResult.HitVertexID = INDEX_NONE;
+
+				if (bSelectVertexId)
 				{
-					return false;
+					FVector HitVertex;
+					FVector HitNormal;
+					OutHitResult.HitVertexID = UMetaHumanCharacterEditorSubsystem::Get()->SelectFaceVertex(MetaHumanCharacter, InRay, HitVertex, HitNormal);
+
+					if (OutHitResult.HitVertexID != INDEX_NONE)
+					{
+						OutHitResult.HitResult.Location = HitVertex;
+						OutHitResult.HitResult.Normal = HitNormal;
+					}
+					else
+					{
+						return false;
+					}
 				}
 			}
 		}
