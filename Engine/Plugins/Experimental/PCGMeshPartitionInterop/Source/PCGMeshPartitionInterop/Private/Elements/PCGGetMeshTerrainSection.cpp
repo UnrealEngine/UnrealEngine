@@ -95,7 +95,7 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 		auto BoundsCheck = [&InputBounds](const AActor* Actor) -> bool
 		{
 			const FBox Bounds = Actor ? Actor->GetComponentsBoundingBox(/*bNonColliding=*/ true) : FBox(EForceInit::ForceInit);
-			return Bounds.IsValid && InputBounds.Intersect(Bounds);
+			return Bounds.IsValid && InputBounds.Overlap(Bounds).GetVolume() > UE_KINDA_SMALL_NUMBER;
 		};
 
 		TArray<AActor*> CompiledSectionActors = PCGActorSelector::FindActors(ActorSelector, ExecutionSource, BoundsCheck, SelfIgnoreCheck);
@@ -148,7 +148,7 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 				}
 
 				const FBox PreviewBounds = PreviewSection->GetPreviewMeshBounds();
-				if (!PreviewBounds.IsValid || !InputBounds.Intersect(PreviewBounds))
+				if (!PreviewBounds.IsValid || InputBounds.Overlap(PreviewBounds).GetVolume() <= UE_KINDA_SMALL_NUMBER)
 				{
 					return true;
 				}
