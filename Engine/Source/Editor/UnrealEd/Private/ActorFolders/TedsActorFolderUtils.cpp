@@ -9,6 +9,7 @@
 #include "Editor.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Engine/World.h"
 #include "Selection.h"
@@ -81,6 +82,7 @@ namespace UE::Editor::DataStorage::ActorFolders
 		if (UActorFolder* ActorFolder = Folder.GetActorFolder())
 		{
 			Storage->AddColumn(Row, FTypedElementUObjectColumn{.Object = ActorFolder});
+			Storage->AddColumn(Row, FTypedElementClassTypeInfoColumn{ .TypeInfo = UActorFolder::StaticClass() });
 		}
 
 		// Add the sync tag so other columns are synced through processors correctly

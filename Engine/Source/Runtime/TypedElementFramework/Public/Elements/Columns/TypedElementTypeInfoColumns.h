@@ -31,3 +31,16 @@ struct FTypedElementScriptStructTypeInfoColumn final : public FEditorDataStorage
 
 	TWeakObjectPtr<const UScriptStruct> TypeInfo;
 };
+
+/**
+ * Column that stores a type display name that should override the main Class Type Info column
+ * Note: Can be used to display types that aren't a UClass or UStruct (i.e. folders)
+ */
+UE_EXPERIMENTAL(5.8, "This column may be removed and replaced with some other mechanism.")
+USTRUCT(meta = (DisplayName = "Type Display Override"))
+struct FTypedElementTypeInfoDisplayOverrideColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	FText TypeDisplayName;
+};

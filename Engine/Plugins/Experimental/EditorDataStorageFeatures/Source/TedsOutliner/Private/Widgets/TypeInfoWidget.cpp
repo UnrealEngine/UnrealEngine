@@ -25,24 +25,41 @@ namespace UE::Editor::DataStorage
 		return LOCTEXT("TypeInfoWidgetSorter", "Type Info Sorter");
 	}
 
-	int32 FTypeInfoWidgetSorter::Compare(const FTypedElementClassTypeInfoColumn& Left, const FTypedElementClassTypeInfoColumn& Right) const
+	FColumnSorterInterface::ESortType FTypeInfoWidgetSorter::GetSortType() const
 	{
-		return Left.TypeInfo->GetName().Compare(Right.TypeInfo->GetName(), ESearchCase::IgnoreCase);
+		return ESortType::HybridSort;
 	}
 
-	FPrefixInfo FTypeInfoWidgetSorter::CalculatePrefix(const FTypedElementClassTypeInfoColumn& Column, uint32 ByteIndex) const
+	FString GetTypeSortString(const ICoreProvider& Storage, RowHandle Row)
 	{
-		TObjectPtr<const UClass> TypeInfoPtr = Column.TypeInfo.Get();
-		FString TypeInfoName = TypeInfoPtr ? TypeInfoPtr->GetName() : TEXT("NULL");
-		return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, TypeInfoName));
-	}
-
-	void FTypeInfoWidgetSearcher::GetSearchableString(FString& SearchableString, const ICoreProvider& Storage, const FTypedElementClassTypeInfoColumn& Column) const
-	{
-		if (const TWeakObjectPtr<const UClass> TypeInfo = Column.TypeInfo; TypeInfo.IsValid())
+		if (const FTypedElementTypeInfoDisplayOverrideColumn* Override = Storage.GetColumn<FTypedElementTypeInfoDisplayOverrideColumn>(Row))
 		{
-			SearchableString = TypeInfo->GetName();
+			return Override->TypeDisplayName.ToString();
 		}
+		if (const FTypedElementClassTypeInfoColumn* TypeInfo = Storage.GetColumn<FTypedElementClassTypeInfoColumn>(Row))
+		{
+			if (TObjectPtr<const UClass> TypeInfoPtr = TypeInfo->TypeInfo.Get())
+			{
+				return TypeInfoPtr->GetName();
+			}
+		}
+		return FString("");
+	}
+
+	int32 FTypeInfoWidgetSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
+	{
+		return GetTypeSortString(Storage, Left).Compare(GetTypeSortString(Storage, Right), ESearchCase::IgnoreCase);
+	}
+
+	FPrefixInfo FTypeInfoWidgetSorter::CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	{
+		const FString TypeName = GetTypeSortString(Storage, Row);
+		return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, TypeName));
+	}
+
+	void FTypeInfoWidgetSearcher::GetSearchableString(FString& SearchableString, const ICoreProvider& Storage, RowHandle Row) const
+	{
+		SearchableString = GetTypeSortString(Storage, Row);
 	}
 
 }
@@ -52,9 +69,9 @@ void UTypeInfoWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage:
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-
+	
 	DataStorageUi.RegisterWidgetFactory<FTypeInfoWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
-		TColumn<FTypedElementClassTypeInfoColumn>());
+		TColumn<FTypedElementClassTypeInfoColumn>() || TColumn<FTypedElementTypeInfoDisplayOverrideColumn>());
 
 }
 
@@ -141,21 +158,26 @@ TSharedRef<SWidget> FTypeInfoWidgetConstructor::CreateTextWidget(UE::Editor::Dat
 			return HyperlinkWidget.ToSharedRef();
 		}
 	}
-
-	FAttributeBinder Binder(TargetRow, DataStorage);
-
+	
 	// If not, we simply show a text block with the type
 	TSharedPtr<STextBlock> TextBlock = SNew(STextBlock)
-						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-						.Text(Binder.BindData(&FTypedElementClassTypeInfoColumn::TypeInfo, [](TWeakObjectPtr<const UClass> InTypeInfo)
-							{
-								if (TObjectPtr<const UClass> TypeInfoPtr = InTypeInfo.Get())
-								{
-									return TypeInfoPtr->GetDisplayNameText();
-								}
-								return FText::GetEmpty();
-							}))
-						.HighlightText(UE::Editor::Outliner::Helpers::GetHighlightTextAttribute(DataStorage, WidgetRow));
+		.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+		.Text_Lambda([DataStorage, TargetRow]()
+			{
+				if (const FTypedElementTypeInfoDisplayOverrideColumn* Override = DataStorage->GetColumn<FTypedElementTypeInfoDisplayOverrideColumn>(TargetRow))
+				{
+					return Override->TypeDisplayName;
+				}
+				if (const FTypedElementClassTypeInfoColumn* TypeInfo = DataStorage->GetColumn<FTypedElementClassTypeInfoColumn>(TargetRow))
+				{
+					if (TObjectPtr<const UClass> TypeInfoPtr = TypeInfo->TypeInfo.Get())
+					{
+						return TypeInfoPtr->GetDisplayNameText();
+					}
+				}
+				return FText::GetEmpty();
+			})
+		.HighlightText(UE::Editor::Outliner::Helpers::GetHighlightTextAttribute(DataStorage, WidgetRow));
 	
 	return TextBlock.ToSharedRef();
 }

@@ -20,6 +20,7 @@ public:
 
 private:
 	void RegisterLabelQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
+	void RegisterTypeInfoQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 	void RegisterMiscQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 };
 
