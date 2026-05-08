@@ -304,6 +304,10 @@ FReply SDuplicateAssemblyWindow::OnDuplicateClicked()
 		ProcessAssociatedAssets(Item);
 	}
 
+	// AssociatedAsset CreatedAsset references just changed, so re-resolve MetadataLinks to push the new
+	// references into linked properties (e.g. Level) and metadata fields on the duplicate and its sub-assemblies.
+	UCineAssemblyFactory::PopulateLinkedMetadataRecursive(DuplicateAssembly.Get());
+
 	// Remove any subsequences that are set to Remove
 	RemoveSubsequencesRecursive(DuplicateAssembly.Get());
 
@@ -684,8 +688,6 @@ void SDuplicateAssemblyWindow::ProcessAssociatedAssets(const TSharedPtr<FSequenc
 		switch (InItem->DuplicationData.DuplicationMode)
 		{
 		case ECineAssemblyDuplicationMode::DuplicateOriginal:
-			// Update the AssetDesc name to match the value of the Item
-			AssetDesc->AssetName.Template = InItem->DuplicationData.DuplicateName;
 			UCineAssemblyFactory::DuplicateAssociatedAsset(Assembly, *AssetDesc);
 			break;
 
@@ -952,6 +954,14 @@ void SSubsequenceDuplicationRow::OnSubsequenceNameCommitted(const FText& InText,
 	if (UCineAssembly* DuplicateSubAssembly = TreeItem->GetDuplicateSubAssembly())
 	{
 		DuplicateSubAssembly->AssemblyName.Template = InText.ToString();
+	}
+	else if (TreeItem->AssociatedAssetID.IsValid() && TreeItem->OwningAssembly.IsValid())
+	{
+		// Update the associated asset desc so any linked metadata widgets reflect the current duplicate name
+		if (FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(TreeItem->OwningAssembly->AssociatedAssets, TreeItem->AssociatedAssetID, &FAssemblyAssociatedAssetDesc::AssetID))
+		{
+			AssetDesc->AssetName.Template = InText.ToString();
+		}
 	}
 }
 

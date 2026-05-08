@@ -49,6 +49,9 @@ public:
 	/** Duplicate the associated assets of a duplicated assembly, updating each definition's CreatedAsset to point to the duplicate */
 	static void DuplicateAssociatedAssets(UCineAssembly* DuplicatedAssembly, EDuplicateExternalAssetPreference ExternalAssetPreference = EDuplicateExternalAssetPreference::DuplicateIntoAssemblyFolder);
 
+	/** Populate metadata fields of the input assembly (and managed SubAssemblies) that are linked to associated assets */
+	static void PopulateLinkedMetadataRecursive(UCineAssembly* Assembly);
+
 	/** Takes a CineAssembly and a creation path and makes a formatted CineAssembly package name. */
 	static FString MakeAssemblyPackageName(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath);
 
