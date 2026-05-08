@@ -16,6 +16,8 @@
 #include "Components/ListView.h"
 #include "Components/ScrollBar.h"
 #include "Components/ScrollBox.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Slate/SGameLayerManager.h"
 #include "UnrealClient.h"
 
@@ -153,6 +155,13 @@ void FCommonAnalogCursor::Initialize()
 
 void FCommonAnalogCursor::Deinitialize()
 {
+	// Cancel any in-flight async load so the streamable callback does not run after we are torn down.
+	if (DefaultVirtualPointerLoadHandle.IsValid())
+	{
+		DefaultVirtualPointerLoadHandle->CancelHandle();
+		DefaultVirtualPointerLoadHandle.Reset();
+	}
+
 	if (DefaultVirtualPointerWidget)
 	{
 		DefaultVirtualPointerWidget = nullptr;
@@ -337,10 +346,19 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 		LastCursorTarget.Reset();
 	}
 
-	if (IsUsingVirtualPointer())
+	// Accumulate hold time while accept is down so UpdateVirtualPointerVisualState can derive Hold flag and progress
+	if (bVirtualAcceptDown)
 	{
-		UpdateVirtualPointerVisualState();
+		HoldElapsedTime += DeltaTime;
 	}
+	else
+	{
+		HoldElapsedTime = 0.f;
+	}
+
+	// Always call UpdateVirtualPointerVisualState - it short-circuits when there is no widget and handles the
+	// transition out of "in use" by clearing all flags and firing one final state-change event.
+	UpdateVirtualPointerVisualState();
 }
 
 bool FCommonAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
@@ -375,10 +393,6 @@ bool FCommonAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const 
 		if (bIsVirtualAccept)
 		{
 			bVirtualAcceptDown = true;
-			if (InKeyEvent.IsRepeat())
-			{
-				bVirtualAcceptHeld = true;
-			}
 			UpdateVirtualPointerVisualState();
 		}
 		if (bIsVirtualAccept && ActionRouter.ProcessInput(InKeyEvent.GetKey(), InputEventType) == ERouteUIInputResult::Handled)
@@ -418,6 +432,17 @@ bool FCommonAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const 
 
 bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
+	// Always clear our accept-down tracking when the virtual accept key goes up, regardless of input
+	// relevance or our previous belief about whether the key was down. If we gate this on bVirtualAcceptDown
+	// being true, any path that silently cleared it (e.g. SetVirtualPointerVisibility) makes us miss the
+	// keyup-driven recompute, leaving the BP's last state stale.
+	if (InKeyEvent.GetKey() == EKeys::Virtual_Gamepad_Accept.GetVirtualKey())
+	{
+		bVirtualAcceptDown = false;
+		HoldElapsedTime = 0.f;
+		UpdateVirtualPointerVisualState();
+	}
+
 	if (IsRelevantInput(InKeyEvent))
 	{
 #if !UE_BUILD_SHIPPING
@@ -430,14 +455,7 @@ bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FK
 
 		TGuardValue<TOptional<FKeyEvent>> KeyUpEventGuard(ActiveKeyUpEvent, TOptional<FKeyEvent>(InKeyEvent));
 
-		// We support binding actions to the virtual accept key, so it's a special flower that gets processed right now
 		const bool bIsVirtualAccept = InKeyEvent.GetKey() == EKeys::Virtual_Gamepad_Accept.GetVirtualKey();
-		if (bIsVirtualAccept)
-		{
-			bVirtualAcceptDown = false;
-			bVirtualAcceptHeld = false;
-			UpdateVirtualPointerVisualState();
-		}
 		if (bIsVirtualAccept && ActionRouter.ProcessInput(InKeyEvent.GetKey(), IE_Released) == ERouteUIInputResult::Handled)
 		{
 			return true;
@@ -758,10 +776,13 @@ void FCommonAnalogCursor::SetVirtualPointerVisibility(bool bVisible)
 	if (!bVisible)
 	{
 		bVirtualAcceptDown = false;
-		bVirtualAcceptHeld = false;
-		CurrentVirtualPointerVisualState = ECursorVisualState::Default;
+		HoldElapsedTime = 0.f;
 	}
 	RefreshCursorVisibility();
+	// Let UpdateVirtualPointerVisualState recompute and fire a state-change event if the visibility flip
+	// caused active flags to drop (so the widget can return to its idle visual). Avoid silently zeroing
+	// CurrentVirtualPointerVisualState here - that desyncs the BP from our internal state.
+	UpdateVirtualPointerVisualState();
 }
 
 FVirtualPointerVisibilityChanged& FCommonAnalogCursor::GetOnVirtualPointerVisibilityChanged()
@@ -870,64 +891,179 @@ void FCommonAnalogCursor::UpdateInputPreProcessor()
 
 TObjectPtr<UUserWidget> FCommonAnalogCursor::GetOrLoadDefaultVirtualPointer()
 {
+	// Cached widget - return immediately, no asset I/O.
 	if (DefaultVirtualPointerWidget)
 	{
 		return DefaultVirtualPointerWidget;
 	}
 
-	const TSoftClassPtr<UUserWidget>& VirtualPointerClass = UCommonUIInputSettings::Get().GetDefaultVirtualPointerClass();
-	if (!VirtualPointerClass.IsNull())
+	// A previous async load resolved to nothing usable. Don't retry every frame.
+	if (bDefaultVirtualPointerLoadFailed)
 	{
-		if (UClass* Class = VirtualPointerClass.LoadSynchronous())
-		{
-			if (ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(ActionRouter.GetLocalPlayer()))
-			{
-				if (APlayerController* PC = LocalPlayer->GetPlayerController(ActionRouter.GetWorld()))
-				{
-					DefaultVirtualPointerWidget = CreateWidget(PC, Class);
-				}
-			}
-		}
+		return nullptr;
 	}
 
-	return DefaultVirtualPointerWidget;
+	const TSoftClassPtr<UUserWidget>& VirtualPointerClass = UCommonUIInputSettings::Get().GetDefaultVirtualPointerClass();
+	if (VirtualPointerClass.IsNull())
+	{
+		return nullptr;
+	}
+
+	// Class is already resident in memory (e.g. async load completed previously, or another system loaded
+	// it). Create the widget right away - no need to round-trip through the streamable manager.
+	if (UClass* LoadedClass = VirtualPointerClass.Get())
+	{
+		if (ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(ActionRouter.GetLocalPlayer()))
+		{
+			if (APlayerController* PC = LocalPlayer->GetPlayerController(ActionRouter.GetWorld()))
+			{
+				DefaultVirtualPointerWidget = CreateWidget(PC, LoadedClass);
+			}
+		}
+		return DefaultVirtualPointerWidget;
+	}
+
+	// Async load already in flight. Don't kick off another - guarantees we don't request the asset every
+	// frame while waiting for the first request to complete.
+	if (DefaultVirtualPointerLoadHandle.IsValid() && DefaultVirtualPointerLoadHandle->IsActive())
+	{
+		return nullptr;
+	}
+
+	// Kick off the one and only async load. CreateSP with SharedThis keeps the cursor alive until the
+	// callback fires (cancelled in Deinitialize if the cursor is torn down before completion).
+	DefaultVirtualPointerLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+		VirtualPointerClass.ToSoftObjectPath(),
+		FStreamableDelegate::CreateSP(SharedThis(this), &FCommonAnalogCursor::OnDefaultVirtualPointerClassLoaded));
+
+	return nullptr;
+}
+
+void FCommonAnalogCursor::OnDefaultVirtualPointerClassLoaded()
+{
+	DefaultVirtualPointerLoadHandle.Reset();
+
+	const TSoftClassPtr<UUserWidget>& VirtualPointerClass = UCommonUIInputSettings::Get().GetDefaultVirtualPointerClass();
+	UClass* LoadedClass = VirtualPointerClass.Get();
+	if (!LoadedClass)
+	{
+		// Asset failed to resolve - flag so we never re-request. Fixing the config requires a session restart.
+		bDefaultVirtualPointerLoadFailed = true;
+		return;
+	}
+
+	if (ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(ActionRouter.GetLocalPlayer()))
+	{
+		if (APlayerController* PC = LocalPlayer->GetPlayerController(ActionRouter.GetWorld()))
+		{
+			DefaultVirtualPointerWidget = CreateWidget(PC, LoadedClass);
+			// Fire an immediate state recompute so the widget transitions from its constructed default into
+			// whatever the cursor's current input state is (e.g. gamepad-Pressed if accept was held while loading).
+			UpdateVirtualPointerVisualState();
+		}
+	}
+	// If LP/PC is unavailable here, leave DefaultVirtualPointerWidget null. The next call to
+	// GetOrLoadDefaultVirtualPointer will hit the "class is in memory" branch and try widget creation
+	// again - no further async load needed.
 }
 
 void FCommonAnalogCursor::UpdateVirtualPointerVisualState()
 {
-	if (!IsUsingVirtualPointer())
-	{
-		CurrentVirtualPointerVisualState = ECursorVisualState::Default;
-		return;
-	}
-
 	UUserWidget* Widget = VirtualPointerWidget ? VirtualPointerWidget : GetOrLoadDefaultVirtualPointer();
 	if (!Widget || !Widget->Implements<UVirtualPointerVisualStateInterface>())
 	{
 		return;
 	}
 
-	ECursorVisualState NewState = ECursorVisualState::Default;
-	if (bVirtualAcceptHeld)
+	ECursorVisualState NewStates = ECursorVisualState::Default;
+
+	// Only compute active flags while the virtual pointer is actually in use. Otherwise NewStates stays
+	// Default and the change-detection below will fire a final event clearing any active flags so the
+	// widget can return to its idle visual.
+	if (IsUsingVirtualPointer())
 	{
-		NewState = ECursorVisualState::Hold;
-	}
-	else if (bVirtualAcceptDown)
-	{
-		NewState = ECursorVisualState::Pressed;
-	}
-	else if (GetAnalogValues(EAnalogStick::Left).SizeSquared() > FMath::Square(DeadZone))
-	{
-		NewState = ECursorVisualState::Drag;
+		// Hover: read Slate's cached widget-path-under-cursor (FSlateUser::GetLastWidgetsUnderCursor) instead
+		// of running a fresh hittest. Slate refreshes that cache on every mouse move event - including the
+		// synthetic ones generated when the analog stick drives SetCursorPosition - so it tracks our virtual
+		// pointer's location without us paying for the hittest grid traversal each tick.
+		// Skip the game viewport (it supports keyboard focus so the game receives input) and any descendant
+		// of our own cursor widget (defensive - it is normally drawn via UGameViewportClient::MapCursor
+		// outside the hittest grid, but a project-supplied widget may end up in the hit path).
+		FSlateApplication& SlateApp = FSlateApplication::Get();
+		if (TSharedPtr<FSlateUser> SlateUser = SlateApp.GetUser(GetOwnerUserIndex()))
+		{
+			const FWeakWidgetPath WeakPath = SlateUser->GetLastWidgetsUnderCursor();
+			if (WeakPath.IsValid())
+			{
+				const UGameViewportClient* ViewportClient = GetViewportClient();
+				const TSharedPtr<SViewport> GameViewport = ViewportClient ? ViewportClient->GetGameViewportWidget() : nullptr;
+				const TSharedPtr<SWidget> CursorSWidget = Widget->GetCachedWidget();
+
+				auto IsCursorWidgetOrDescendant = [&CursorSWidget](const TSharedRef<SWidget>& In) -> bool
+				{
+					if (!CursorSWidget.IsValid())
+					{
+						return false;
+					}
+					TSharedPtr<SWidget> Current = In;
+					while (Current.IsValid())
+					{
+						if (Current.Get() == CursorSWidget.Get())
+						{
+							return true;
+						}
+						Current = Current->GetParentWidget();
+					}
+					return false;
+				};
+
+				for (const TWeakPtr<SWidget>& WeakHit : WeakPath.Widgets)
+				{
+					TSharedPtr<SWidget> HitWidget = WeakHit.Pin();
+					if (!HitWidget.IsValid())
+					{
+						continue;
+					}
+					const bool bIsViewport = GameViewport.IsValid() && HitWidget.Get() == GameViewport.Get();
+					if (HitWidget->SupportsKeyboardFocus() && !bIsViewport && !IsCursorWidgetOrDescendant(HitWidget.ToSharedRef()))
+					{
+						NewStates |= ECursorVisualState::Hover;
+						break;
+					}
+				}
+			}
+		}
+
+		// Pressed / Hold (time-based): progress runs from 0 to 1 over MaxHoldDuration starting at press.
+		if (bVirtualAcceptDown)
+		{
+			NewStates |= ECursorVisualState::Pressed;
+
+			if (HoldElapsedTime > 0.f)
+			{
+				NewStates |= ECursorVisualState::Hold;
+
+				const FCommonAnalogCursorSettings& Settings = UCommonUIInputSettings::Get().GetAnalogCursorSettings();
+				const float Progress = FMath::Clamp(HoldElapsedTime / FMath::Max(Settings.MaxHoldDuration, UE_SMALL_NUMBER), 0.f, 1.f);
+				IVirtualPointerVisualStateInterface::Execute_OnVirtualPointerHoldProgress(Widget, Progress);
+			}
+
+			// Drag: only when the user is actively dragging - holding accept while moving the analog stick.
+			if (GetAnalogValues(EAnalogStick::Left).SizeSquared() > FMath::Square(DeadZone))
+			{
+				NewStates |= ECursorVisualState::Drag;
+			}
+		}
 	}
 
-	if (NewState == CurrentVirtualPointerVisualState)
+	if (NewStates == CurrentVirtualPointerVisualState)
 	{
 		return;
 	}
 
-	IVirtualPointerVisualStateInterface::Execute_OnVirtualPointerVisualStateChanged(Widget, CurrentVirtualPointerVisualState, NewState);
-	CurrentVirtualPointerVisualState = NewState;
+	const ECursorVisualState OldStates = CurrentVirtualPointerVisualState;
+	CurrentVirtualPointerVisualState = NewStates;
+	IVirtualPointerVisualStateInterface::Execute_OnVirtualPointerVisualStateChanged(Widget, OldStates, NewStates);
 }
 
 #undef LOCTEXT_NAMESPACE

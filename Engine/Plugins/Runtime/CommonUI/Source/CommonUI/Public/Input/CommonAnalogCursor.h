@@ -20,6 +20,7 @@ class UUserWidget;
 class UGameViewportClient;
 
 struct FInputEvent;
+struct FStreamableHandle;
 enum class ECommonInputType : uint8;
 enum EOrientation : int;
 
@@ -131,6 +132,7 @@ private:
 	UE_API void HandleOnEnableVirtualPointerChanged(IConsoleVariable* ConsoleVariable);
 	UE_API void UpdateInputPreProcessor();
 	UE_API TObjectPtr<UUserWidget> GetOrLoadDefaultVirtualPointer();
+	UE_API void OnDefaultVirtualPointerClassLoaded();
 	UE_API void UpdateVirtualPointerVisualState();
 
 	/** The current set of pointer buttons being used as keys. */
@@ -144,13 +146,18 @@ private:
 	TObjectPtr<UUserWidget> DefaultVirtualPointerWidget = nullptr;
 	TObjectPtr<UUserWidget> VirtualPointerWidget = nullptr;
 
+	/** In-flight async load handle for the default virtual pointer class. Reset once load completes or is cancelled. */
+	TSharedPtr<FStreamableHandle> DefaultVirtualPointerLoadHandle;
+	/** Set when the configured class fails to resolve so we don't keep firing async loads every frame. */
+	bool bDefaultVirtualPointerLoadFailed = false;
+
 	float TimeUntilScrollUpdate = 0.f;
 
 	bool bShowVirtualPointer = false;
 	bool bLastBroadcastVirtualPointerVisible = false;
 	ECursorVisualState CurrentVirtualPointerVisualState = ECursorVisualState::Default;
 	bool bVirtualAcceptDown = false;
-	bool bVirtualAcceptHeld = false;
+	float HoldElapsedTime = 0.f;
 	
 #if !UE_BUILD_SHIPPING
 	enum EShoulderButtonFlags

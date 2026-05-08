@@ -100,6 +100,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = AnalogCursor)
 	float ScrollMultiplier = 2.5f;
 
+	/** Duration in seconds for hold progress to go from 0.0 to 1.0 while the accept button is held. */
+	UPROPERTY(EditDefaultsOnly, Category = AnalogCursor)
+	float MaxHoldDuration = 1.0f;
+
 	FCommonAnalogCursorSettings() {}
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FCommonAnalogCursorSettings& operator=(const FCommonAnalogCursorSettings&) = default;
