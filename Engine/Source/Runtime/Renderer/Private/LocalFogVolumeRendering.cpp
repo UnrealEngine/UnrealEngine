@@ -1011,7 +1011,7 @@ FScreenPassTexture RenderLocalFogVolumeVisualizationPostProcess(
 
 	if (!OutputRT.IsValid())
 	{
-		OutputRT = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, ScreenPassSceneColor, View.GetOverwriteLoadAction(), TEXT("VisualizeLightFunctionAtlas"));
+		OutputRT = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, ScreenPassSceneColor, View.GetOverwriteLoadAction(), TEXT("VisualizeLocalFogVolumes"));
 	}
 
 	if (ScreenPassSceneColor.Texture != OutputRT.GetRenderTargetBinding().GetTexture())
