@@ -21,6 +21,7 @@ public class NamingTokensEditor : ModuleRules
             {
 	            "AssetDefinition",
 	            "BlueprintGraph",
+	            "Blutility",
                 "CoreUObject",
                 "EditorToolEvents",
                 "Engine",
