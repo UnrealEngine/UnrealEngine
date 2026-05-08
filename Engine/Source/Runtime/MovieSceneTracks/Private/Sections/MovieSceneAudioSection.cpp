@@ -7,6 +7,9 @@
 #include "Async/Async.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundCue.h"
+#include "Sound/SoundNode.h"
+#include "Sound/SoundNodeBranch.h"
+#include "Sound/SoundNodeRandom.h"
 #include "Sound/SoundNodeWavePlayer.h"
 #include "Sound/SoundWave.h"
 #include "UObject/SequencerObjectVersion.h"
@@ -26,10 +29,10 @@
 
 static bool bUseRepeatingForAudioSectionsCVar = true;
 
-void UMovieSceneAudioSection::OnUseRepeatingCVarChanged(IConsoleVariable* /*Variable*/)
+void UMovieSceneAudioSection::OnUseRepeatingCVarChanged(IConsoleVariable*)
 {
 	check(IsInGameThread());
-	
+
 	ForEachObjectOfClass(UMovieSceneAudioSection::StaticClass(), [](UObject* Object)
 	{
 		CastChecked<UMovieSceneAudioSection>(Object)->UpdateCompletionMode();
@@ -41,6 +44,29 @@ FAutoConsoleVariableRef CVarUseRepeatingForAudioSections(
 	bUseRepeatingForAudioSectionsCVar,
 	TEXT("When enabled, audio sections use 'Repeating' instead of legacy 'Looping'."),
 	FConsoleVariableDelegate::CreateStatic(&UMovieSceneAudioSection::OnUseRepeatingCVarChanged),
+	ECVF_Default);
+
+// Enables the new bPlayUntilFinished UI/runtime path, hides the legacy "When Finished" (CompletionMode) dropdown, and switches UpdateCompletionMode() to always RestoreState.
+static bool bUsePlayUntilFinishedForAudioSectionsCVar = false;
+
+void UMovieSceneAudioSection::OnUsePlayUntilFinishedCVarChanged(IConsoleVariable*)
+{
+	check(IsInGameThread());
+
+	ForEachObjectOfClass(UMovieSceneAudioSection::StaticClass(), [](UObject* Object)
+	{
+		UMovieSceneAudioSection* Section = CastChecked<UMovieSceneAudioSection>(Object);
+		Section->Modify();
+		Section->UpdateCompletionMode();
+		Section->MarkAsChanged();
+	});
+}
+
+FAutoConsoleVariableRef CVarUsePlayUntilFinishedForAudioSections(
+	TEXT("Sequencer.Audio.UsePlayUntilFinished"),
+	bUsePlayUntilFinishedForAudioSectionsCVar,
+	TEXT("When enabled, audio sections expose 'Play Until Finished' and hide the 'When Finished' (CompletionMode) UI."),
+	FConsoleVariableDelegate::CreateStatic(&UMovieSceneAudioSection::OnUsePlayUntilFinishedCVarChanged),
 	ECVF_Default);
 
 static float DefaultStreamingPreRollSecondsCVar = 1.0f;
@@ -116,8 +142,8 @@ UMovieSceneAudioSection::UMovieSceneAudioSection( const FObjectInitializer& Obje
 	BlendType = EMovieSceneBlendType::Absolute;
 
 	EvalOptions.EnableAndSetCompletionMode
-		(GetLinkerCustomVersion(FSequencerObjectVersion::GUID) < FSequencerObjectVersion::WhenFinishedDefaultsToProjectDefault ? 
-			EMovieSceneCompletionMode::RestoreState : 
+		(GetLinkerCustomVersion(FSequencerObjectVersion::GUID) < FSequencerObjectVersion::WhenFinishedDefaultsToProjectDefault ?
+			EMovieSceneCompletionMode::RestoreState :
 			EMovieSceneCompletionMode::ProjectDefault);
 	CachedCompletionMode = EvalOptions.CompletionMode;
 
@@ -129,6 +155,50 @@ UMovieSceneAudioSection::UMovieSceneAudioSection( const FObjectInitializer& Obje
 
 namespace MovieSceneAudioSectionPrivate
 {
+	// Returns true when the cue's node tree has a deterministic playback duration. False if any
+	// Random/Branch node is present: USoundNode::GetDuration() returns the MAX of all branches,
+	// so the runtime branch may finish earlier than PUF's extension expects.
+	static bool IsDeterministic(const USoundNode* Node)
+	{
+		if (!Node)
+		{
+			return true;
+		}
+
+		if (Node->IsA<USoundNodeRandom>() || Node->IsA<USoundNodeBranch>())
+		{
+			return false;
+		}
+
+		for (const USoundNode* Child : Node->ChildNodes)
+		{
+			if (!IsDeterministic(Child))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	static bool IsPlayUntilFinishedCompatible(const USoundBase* Sound)
+	{
+		if (!Sound || !Sound->IsOneShot())
+		{
+			return false;
+		}
+
+		if (Sound->IsA<USoundCue>())
+		{
+			const USoundCue* Cue = CastChecked<USoundCue>(Sound);
+
+			return IsDeterministic(Cue->FirstNode);
+		}
+
+		// Sound is a OneShot
+		return true;
+	}
+
 	template<typename ChannelType, typename ValueType>
 	void AddInputChannels(UMovieSceneAudioSection* InSection, FMovieSceneChannelProxyData& InChannelProxyData)
 	{
@@ -363,8 +433,62 @@ bool UMovieSceneAudioSection::IsRepeatingCVarEnabled()
 	return bUseRepeatingForAudioSectionsCVar;
 }
 
+bool UMovieSceneAudioSection::IsPlayUntilFinishedEditable() const
+{
+	return bUsePlayUntilFinishedForAudioSectionsCVar && bSoundIsPlayUntilFinishedCompatible;
+}
+
+bool UMovieSceneAudioSection::IsPlayUntilFinishedActive() const
+{
+	return bUsePlayUntilFinishedForAudioSectionsCVar && bPlayUntilFinished;
+}
+
+void UMovieSceneAudioSection::SetPlayUntilFinished(bool bInPlayUntilFinished)
+{
+	if (bPlayUntilFinished == bInPlayUntilFinished)
+	{
+		return;
+	}
+
+	Modify();
+	bPlayUntilFinished = bInPlayUntilFinished;
+	MarkAsChanged();
+}
+
+TOptional<FFrameNumber> UMovieSceneAudioSection::ComputeDeterministicSoundEndFrame() const
+{
+	if (!Sound || !Sound->IsOneShot() || Sound->IsProcedurallyGenerated() || !HasStartFrame())
+	{
+		return TOptional<FFrameNumber>();
+	}
+
+	const UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
+	if (!MovieScene)
+	{
+		return TOptional<FFrameNumber>();
+	}
+
+	const float SoundDuration = MovieSceneHelpers::GetSoundDuration(Sound);
+	if (SoundDuration <= 0.f || SoundDuration == INDEFINITELY_LOOPING_DURATION)
+	{
+		return TOptional<FFrameNumber>();
+	}
+
+	const FFrameRate FrameRate = MovieScene->GetTickResolution();
+	return GetInclusiveStartFrame() + (SoundDuration * FrameRate).FloorToFrame() - StartFrameOffset;
+}
+
 void UMovieSceneAudioSection::UpdateCompletionMode()
 {
+	EvalOptions.bCanEditCompletionMode = !bUsePlayUntilFinishedForAudioSectionsCVar;
+
+	if (bUsePlayUntilFinishedForAudioSectionsCVar)
+	{
+		// PlayUntilFinished: cleanup is driven by the (possibly extended) evaluation range, never KeepState.
+		EvalOptions.CompletionMode = EMovieSceneCompletionMode::RestoreState;
+		return;
+	}
+
 	// All looping/repeating sounds are set to restore state to prevent "stuck on" sounds
 	if (IsLoopingOrRepeating())
 	{
@@ -374,6 +498,66 @@ void UMovieSceneAudioSection::UpdateCompletionMode()
 	{
 		EvalOptions.CompletionMode = CachedCompletionMode;
 	}
+}
+
+void UMovieSceneAudioSection::RefreshPlayUntilFinishedCompatibilityAndMigrate()
+{
+	bSoundIsPlayUntilFinishedCompatible = MovieSceneAudioSectionPrivate::IsPlayUntilFinishedCompatible(Sound);
+
+	if (GetLinkerCustomVersion(FUE5ReleaseStreamObjectVersion::GUID)
+		< FUE5ReleaseStreamObjectVersion::AudioSectionPlayUntilFinished)
+	{
+		// PlayUntilFinished compatible sections previously saved with KeepState were effectively asking for "play until finished" semantics and are set to true. 
+		// Non-PlayUntilFinished compatible sections or sections with RestoreState or ProjectDefault migrate to false.
+		// Part of a property change, therefore doesn't need to use SetPlayUntilFinished() to modify the property and mark as changed
+		bPlayUntilFinished = (Sound && bSoundIsPlayUntilFinishedCompatible && EvalOptions.CompletionMode == EMovieSceneCompletionMode::KeepState);
+	}
+
+	UpdateCompletionMode();
+}
+
+TRange<FFrameNumber> UMovieSceneAudioSection::ComputePlayUntilFinishedRange() const
+{
+	if (!bUsePlayUntilFinishedForAudioSectionsCVar
+		|| !bPlayUntilFinished
+		|| !bSoundIsPlayUntilFinishedCompatible
+		|| !HasStartFrame()
+		|| !HasEndFrame())
+	{
+		return GetRange();
+	}
+
+	const UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
+	if (!MovieScene)
+	{
+		return GetRange();
+	}
+
+	FFrameNumber ExtendedEnd = GetExclusiveEndFrame();
+
+	if (Sound && !Sound->IsProcedurallyGenerated())
+	{
+		// Deterministic duration (one-shot SoundWave or non-branching one-shot SoundCue):
+		// extend to SectionStart + GetDuration().
+		// Limitation: PitchMultiplier != 1.0 changes effective playback duration but the
+		// extension uses unscaled SoundDuration; section sits silent for the surplus tail.
+		if (TOptional<FFrameNumber> SoundEndFrame = ComputeDeterministicSoundEndFrame())
+		{
+			ExtendedEnd = FMath::Max(ExtendedEnd, *SoundEndFrame);
+		}
+	}
+	else
+	{
+		// One-shot MetaSound: Extend to playback range end; the MetaSound fires OnFinished when done
+		// and the audio system idles. RestoreState cleans up at the extended end.
+		const TRange<FFrameNumber> PlaybackRange = MovieScene->GetPlaybackRange();
+		if (PlaybackRange.HasUpperBound())
+		{
+			ExtendedEnd = FMath::Max(ExtendedEnd, PlaybackRange.GetUpperBoundValue());
+		}
+	}
+
+	return TRange<FFrameNumber>(GetInclusiveStartFrame(), ExtendedEnd);
 }
 
 TOptional<FFrameTime> UMovieSceneAudioSection::GetOffsetTime() const
@@ -460,20 +644,21 @@ void UMovieSceneAudioSection::PostLoad()
 
 	if (Sound && !IsInGameThread())
 	{
-		// IsOneShot can drive ConditionalPostLoad on child nodes for certain USoundBase subclasses,
-		// which is unsafe under async loading (e.g. USoundCue), defer to the game thread.
+		// IsPlayUntilFinishedCompatible calls IsOneShot, which can drive ConditionalPostLoad on child
+		// nodes for certain USoundBase subclasses (e.g. USoundCue) - unsafe under async loading.
+		// Defer the whole refresh-and-migrate step to the game thread.
 		TWeakObjectPtr<UMovieSceneAudioSection> WeakThis(this);
 		AsyncTask(ENamedThreads::GameThread, [WeakThis]()
 		{
 			if (TStrongObjectPtr<UMovieSceneAudioSection> Section = WeakThis.Pin())
 			{
-				Section->UpdateCompletionMode();
+				Section->RefreshPlayUntilFinishedCompatibilityAndMigrate();
 			}
 		});
 	}
 	else
 	{
-		UpdateCompletionMode();
+		RefreshPlayUntilFinishedCompatibilityAndMigrate();
 	}
 
 #if WITH_EDITOR
@@ -599,12 +784,31 @@ void UMovieSceneAudioSection::TrimSection(FQualifiedFrameTime TrimTime, bool bTr
 
 	if (TryModify())
 	{
+		// Capture pre-trim end so the PlayUntilFinished auto-disable below can detect the threshold transition.
+		const FFrameNumber PreTrimEnd = HasEndFrame() ? GetExclusiveEndFrame() : FFrameNumber(MAX_int32);
+
 		if (bTrimLeft)
 		{
 			StartFrameOffset = HasStartFrame() ? GetStartOffsetAtTrimTime(TrimTime, StartFrameOffset, GetInclusiveStartFrame()) : 0;
 		}
 
 		Super::TrimSection(TrimTime, bTrimLeft, bDeleteKeys);
+
+		// Auto-disable PlayUntilFinished only when this trim crosses the section below the sound's natural duration.
+		// Trims of an already-too-short section (e.g. user re-enabled PUF manually) leave it alone.
+		// ComputeDeterministicSoundEndFrame() is shared with ComputePlayUntilFinishedRange so the
+		// auto-disable threshold matches the extension threshold exactly.
+		if (!bTrimLeft && bPlayUntilFinished && HasEndFrame())
+		{
+			if (TOptional<FFrameNumber> SoundEndFrame = ComputeDeterministicSoundEndFrame())
+			{
+				if (PreTrimEnd >= *SoundEndFrame && GetExclusiveEndFrame() < *SoundEndFrame)
+				{
+					// Part of a property change, therefore doesn't need to use SetPlayUntilFinished() to modify the property and mark as changed
+					bPlayUntilFinished = false;
+				}
+			}
+		}
 	}
 }
 
@@ -649,13 +853,25 @@ void UMovieSceneAudioSection::SetSoundInternal(USoundBase* InSound, const bool b
 
 	Sound = InSound;
 
+	// Cache PlayUntilFinished-compatibility now while we're already paying for the SoundCue node walk -- IsPlayUntilFinishedEditable()
+	// is called per-tick by the property grid and ComputePlayUntilFinishedRange() runs every evaluation cycle.
+	bSoundIsPlayUntilFinishedCompatible = MovieSceneAudioSectionPrivate::IsPlayUntilFinishedCompatible(Sound);
+
 	if (bSoundChanged && InSound)
 	{
 		// Derive looping/repeating state from the new sound asset.
 		// Only do this when the sound itself changes to prevent user edits to bLooping/bRepeating
 		// from being overwritten (e.g. on undo of unrelated properties like StartFrameOffset).
 		bLooping = !Sound->IsOneShot();
-		
+
+		// Default Play Until Finished from sound type so an asset swap from one-shot to looping
+		// auto-clears the bool (the EditCondition then greys the checkbox).
+		if (bUsePlayUntilFinishedForAudioSectionsCVar)
+		{
+			// Part of a property change, therefore doesn't need to use SetPlayUntilFinished() to modify the property and mark as changed
+			bPlayUntilFinished &= bSoundIsPlayUntilFinishedCompatible;
+		}
+
 		// We don't alter bRepeating here to preserve existing intent for the track
 	}
 
@@ -735,9 +951,22 @@ bool UMovieSceneAudioSection::PopulateEvaluationFieldImpl(const TRange<FFrameNum
 
 	int32 MetaDataIndex = OutFieldBuilder->AddMetaData(MetaData);
 
+	// When PlayUntilFinished is on, extend the main + inputs entity range past the visual section
+	// end so the AudioComponent stays under sequencer control until the sound finishes naturally.
+	// Trigger entities continue to use EffectiveRange below so triggers don't re-fire during the tail.
+	const TRange<FFrameNumber> ExtendedRange = ComputePlayUntilFinishedRange();
+	
+	const bool bIsATrailingSegment = TRangeBound<FFrameNumber>::MaxUpper(EffectiveRange.GetUpperBound(), ExtendedRange.GetUpperBound())  == ExtendedRange.GetUpperBound();
+	const bool bExtendsThisSegment = ExtendedRange.GetUpperBound() != EffectiveRange.GetUpperBound() && bIsATrailingSegment
+				&& IsPlayUntilFinishedActive();
+
+	const TRange<FFrameNumber> MainEntityRange = bExtendsThisSegment
+		? TRange<FFrameNumber>(EffectiveRange.GetLowerBound(), ExtendedRange.GetUpperBound())
+		: EffectiveRange;
+
 	// Add the default entity first.
 	int32 MainEntityIndex = OutFieldBuilder->FindOrAddEntity(this, EncodeEntityID(0, EAudioSectionEntityType::MainEntity));
-	OutFieldBuilder->AddPersistentEntity(EffectiveRange, MainEntityIndex, MetaDataIndex);
+	OutFieldBuilder->AddPersistentEntity(MainEntityRange, MainEntityIndex, MetaDataIndex);
 
 	// Preroll for streaming sounds: register the main entity for a window before the section start, 
 	// so the audio system primes the first streaming chunk before Play() is called.
@@ -779,7 +1008,7 @@ bool UMovieSceneAudioSection::PopulateEvaluationFieldImpl(const TRange<FFrameNum
 	for (int32 InputDataEntity = 0; InputDataEntity < NumInputDataEntities; ++InputDataEntity)
 	{
 		int32 EntityIndex = OutFieldBuilder->FindOrAddEntity(this, EncodeEntityID(InputDataEntity, EAudioSectionEntityType::InputsEntity));
-		OutFieldBuilder->AddPersistentEntity(EffectiveRange, EntityIndex, MetaDataIndex);
+		OutFieldBuilder->AddPersistentEntity(MainEntityRange, EntityIndex, MetaDataIndex);
 	}
 
 	// Audio triggers are added differently, as one-shot entities.

@@ -124,6 +124,24 @@ public:
 	 * Handles CVar legacy fallback: returns bLooping when Sequencer.Audio.UseRepeating is off. */
 	MOVIESCENETRACKS_API bool IsLoopingOrRepeating() const;
 
+	/** Returns true if the section should play through the sound's full duration past its visual end. */
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Section")
+	bool GetPlayUntilFinished() const { return bPlayUntilFinished; }
+
+	/** True only when PlayUntilFinished is both set on the section and globally enabled by the Sequencer.Audio.UsePlayUntilFinished CVar. */
+	MOVIESCENETRACKS_API bool IsPlayUntilFinishedActive() const;
+
+	/** Sets whether the section should play through the sound's full duration past its visual end. */
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
+	MOVIESCENETRACKS_API void SetPlayUntilFinished(bool bInPlayUntilFinished);
+
+	/**
+	 * Returns the section frame at which a deterministic-duration one-shot sound naturally finishes,
+	 * accounting for StartFrameOffset. Returns unset for procedural, looping, or duration-unknown sounds,
+	 * or when the section has no start frame / no outer MovieScene.
+	 */
+	MOVIESCENETRACKS_API TOptional<FFrameNumber> ComputeDeterministicSoundEndFrame() const;
+
 	/**
 	 * @return Whether subtitles should be suppressed
 	 */
@@ -244,6 +262,9 @@ public:
 	/** CVar change callback -- updates all existing audio sections when Sequencer.Audio.UseRepeating changes. */
 	static void OnUseRepeatingCVarChanged(IConsoleVariable* Variable);
 
+	/** CVar change callback -- hides/shows the When Finished UI on existing sections when Sequencer.Audio.UsePlayUntilFinished flips. */
+	static void OnUsePlayUntilFinishedCVarChanged(IConsoleVariable* Variable);
+
 private:
 
 	template<typename ChannelType, typename ForEachFunction>
@@ -261,15 +282,32 @@ private:
 	UFUNCTION()
 	static bool IsRepeatingCVarEnabled();
 
+	/** 
+	 * Reflects Sequencer.Audio.UsePlayUntilFinished AND the sound being one-shot (and not a branching SoundCue).
+	 * Used as the EditCondition for the bPlayUntilFinished UPROPERTY so the checkbox greys out when PUF can't apply. 
+	 */
+	UFUNCTION()
+	bool IsPlayUntilFinishedEditable() const;
+
 	/** Updates completion mode in response to looping state changes. */
 	void UpdateCompletionMode();
 
+	/** Refreshes the cached Play Until Finished compatibility flag and migrates legacy KeepState sections to bPlayUntilFinished on first load. */
+	void RefreshPlayUntilFinishedCompatibilityAndMigrate();
+
+	/** Computes the (potentially extended) evaluation range for Play Until Finished. */
+	TRange<FFrameNumber> ComputePlayUntilFinishedRange() const;
+
 	void SetSoundInternal(class USoundBase* InSound, const bool bInvalidateChannelProxy, const bool bSoundChanged);
 
-	// Cache the users intended CompletionMode. 
+	// Cache the users intended CompletionMode.
 	// Used to revert the CompletionMode back to the users intent when not looping (when looping, completion mode is always RestoreState)
 	UPROPERTY()
 	EMovieSceneCompletionMode CachedCompletionMode = EMovieSceneCompletionMode::ProjectDefault;
+
+	// Cached PUF-compatibility of the current Sound asset. Refreshed only when Sound changes, since IsPlayUntilFinishedEditable() is hit
+	// per-tick by the property grid and the underlying SoundCue node walk is non-trivial.
+	bool bSoundIsPlayUntilFinishedCompatible = false;
 
 	/** The sound cue or wave that this section plays */
 	UPROPERTY(EditAnywhere, Category="Audio", BlueprintGetter=GetSound, BlueprintSetter=SetSound)
@@ -326,6 +364,14 @@ private:
 	  * Active when Sequencer.Audio.UseRepeating CVAR is enabled. */
 	UPROPERTY(EditAnywhere, Category = "Audio", meta = (EditCondition = "IsRepeatingCVarEnabled()"))
 	bool bRepeating;
+
+	/**
+	 * When true, the section's evaluation range is extended past its visual end so the sound plays
+	 * to completion while remaining under sequencer control (pause, volume/pitch keyframes still apply).
+	 * Only used for one-shot sounds. Active when Sequencer.Audio.UsePlayUntilFinished CVAR is enabled. 
+	 */
+	UPROPERTY(EditAnywhere, Category = "Audio", DisplayName = "Play Until Finished", meta = (EditCondition = "IsPlayUntilFinishedEditable()"))
+	bool bPlayUntilFinished = false;
 
 	UPROPERTY(EditAnywhere, Category = "Audio")
 	bool bSuppressSubtitles;

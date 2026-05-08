@@ -41,6 +41,9 @@ namespace UE::MovieScene
 		/** The audio component that was created to play audio */
 		TWeakObjectPtr<UAudioComponent> AudioComponent;
 
+		/** The audio section that currently owns this entry. Stamped when the entry is created or stolen so the reuse loop can ask the section directly (e.g. PUF state). */
+		TWeakObjectPtr<UMovieSceneAudioSection> OwningSection;
+
 		/** The movie section managing the lifespan of the audio component */
 		TObjectPtr<UMovieSceneSection> AudioComponentLifespanControlSection = nullptr;
 
@@ -105,8 +108,10 @@ public:
 
 	/**
 	 * Get the evaluation data for the given actor and section. Pass a null actor key for root (world) audio.
+	 * Section is the audio section requesting the entry; when the fallback steal path adopts an existing entry,
+	 * the moved data has its OwningSection re-stamped to Section so subsequent reuse-loop checks see the new owner.
 	 */
-	FAudioComponentEvaluationData* GetAudioComponentEvaluationData(FInstanceHandle InstanceHandle, FObjectKey ActorKey, FObjectKey SectionKey);
+	FAudioComponentEvaluationData* GetAudioComponentEvaluationData(FInstanceHandle InstanceHandle, FObjectKey ActorKey, FObjectKey SectionKey, UMovieSceneAudioSection* Section);
 
 	/**
 	 * Adds an audio component to the given bound sequencer object.

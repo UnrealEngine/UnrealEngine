@@ -555,7 +555,7 @@ private:
 				}
 			}
 
-			FAudioComponentEvaluationData* EvaluationData = AudioSystem->GetAudioComponentEvaluationData(InstanceHandle, FObjectKey(), SectionKey);
+			FAudioComponentEvaluationData* EvaluationData = AudioSystem->GetAudioComponentEvaluationData(InstanceHandle, FObjectKey(), SectionKey, AudioSection);
 			if (!EvaluationData)
 			{
 				// Initialize the sound
@@ -630,7 +630,7 @@ private:
 		// Object binding audio track
 		else
 		{
-			FAudioComponentEvaluationData* EvaluationData = AudioSystem->GetAudioComponentEvaluationData(InstanceHandle, ActorKey, SectionKey);
+			FAudioComponentEvaluationData* EvaluationData = AudioSystem->GetAudioComponentEvaluationData(InstanceHandle, ActorKey, SectionKey, AudioSection);
 			if (!EvaluationData)
 			{
 				// Initialize the sound
@@ -743,7 +743,7 @@ private:
 		}
 
 		FFrameNumber SectionStartFrame = (AudioSection.HasStartFrame() ? AudioSection.GetInclusiveStartFrame() : 0);
-		
+
 		// If this audio seciton is a scaling driver (ie, it has the section anchors decoration),
 		//     we need to 'undo' the scaling from the evaluation time and use the scaled section start time
 		FFrameTime EvalTime = Context.GetTime();
@@ -817,7 +817,29 @@ private:
 			// Procedurally generated sounds don't have a defined duration so when the audio component is done, it's done
 			if (Sound->IsProcedurallyGenerated())
 			{
-				if (Context.GetStatus() == EMovieScenePlayerStatus::Playing)
+				const EMovieScenePlayerStatus::Type Status = Context.GetStatus();
+
+				if (AudioSection.IsPlayUntilFinishedActive() && AudioSection.HasEndFrame() && EvalTime.FrameNumber >= AudioSection.GetExclusiveEndFrame())
+				{
+					// PlayUntilFinished tail: once eval time is past the section's visual end, suppress all further
+					// trigger work so seeking through the silent extension doesn't restart the sound
+					// (procedural sounds without a StartTime interface can only play from t=0).
+					if (IsSeekingStatus(Status))
+					{
+						return;
+					}
+
+					// Press-Play / resume-from-Pause with the playhead in the PUF tail: don't retrigger a finished
+					// procedural sound. Gated on !IsPlaying() so a normal play-through (AC actively rendering the tail)
+					// still gets through to the volume/pitch/spatialization updates below.
+					if (Status == EMovieScenePlayerStatus::Playing && !AudioComponent.IsPlaying())
+					{
+						EvaluationData.bAudioComponentHasBeenPlayed = true;
+						return;
+					}
+				}
+
+				if (Status == EMovieScenePlayerStatus::Playing)
 				{
 					if (EvaluationData.bAudioComponentHasBeenPlayed && !AudioSection.IsRepeating())
 					{
@@ -832,7 +854,13 @@ private:
 				}
 				else
 				{
-					EvaluationData.bAudioComponentHasBeenPlayed = false;
+					// PUF sections deliberately stay alive past their visual end. Don't reset the
+					// "has been played" flag on pause/resume in that case, otherwise a finished
+					// MetaSound would be re-triggered on the next Playing tick.
+					if (!AudioSection.IsPlayUntilFinishedActive())
+					{
+						EvaluationData.bAudioComponentHasBeenPlayed = false;
+					}
 				}
 			}
 			else
@@ -1362,7 +1390,7 @@ void UMovieSceneAudioSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites, FS
 	.template Dispatch_PerAllocation<FEvaluateAudio>(&Linker->EntityManager, Prereqs, &Subsequents, this);
 }
 
-UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::GetAudioComponentEvaluationData(FInstanceHandle InstanceHandle, FObjectKey ActorKey, FObjectKey SectionKey)
+UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::GetAudioComponentEvaluationData(FInstanceHandle InstanceHandle, FObjectKey ActorKey, FObjectKey SectionKey, UMovieSceneAudioSection* Section)
 {
 	FAudioComponentBySectionKey* Map = AudioComponentsByActorKey.Find(ActorKey);
 	if (Map != nullptr)
@@ -1382,9 +1410,19 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::G
 		for (FAudioComponentBySectionKey::ElementType& Pair : *Map)
 		{
 			UAudioComponent* ExistingComponent = Pair.Value.AudioComponent.Get();
-			if (ExistingComponent && !ExistingComponent->IsPlaying() && 
+			if (ExistingComponent && !ExistingComponent->IsPlaying() &&
 				(ExistingComponent->Sound == nullptr || !ExistingComponent->Sound->IsProcedurallyGenerated()))
 			{
+				// Skip ACs still owned by a PUF audio section sitting in its tail - stealing them leaves the old section's
+				// pre-animated contributor holding the AC alive past the new section's end.
+				if (TStrongObjectPtr<UMovieSceneAudioSection> OwningSection = Pair.Value.OwningSection.Pin())
+				{
+					if (OwningSection->IsPlayUntilFinishedActive())
+					{
+						continue;
+					}
+				}
+
 				// Replace this entry with the new entity ID to claim it
 				FAudioComponentEvaluationData MovedData(Pair.Value);
 				Map->Remove(Pair.Key);
@@ -1392,6 +1430,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::G
 
 				MovedData.LastAudioTime.Reset();
 				MovedData.LastContextTime.Reset();
+				MovedData.OwningSection = Section;
 
 				return &Map->Add(DataKey, MovedData);
 			}
@@ -1410,7 +1449,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 
 	FAudioComponentBySectionKey& ActorAudioComponentMap = AudioComponentsByActorKey.FindOrAdd(ObjectKey);
 
-	FAudioComponentEvaluationData* ExistingData = GetAudioComponentEvaluationData(InstanceHandle, ObjectKey, SectionKey);
+	FAudioComponentEvaluationData* ExistingData = GetAudioComponentEvaluationData(InstanceHandle, ObjectKey, SectionKey, Section);
 	if (!ExistingData)
 	{
 		USoundCue* TempPlaybackAudioCue = NewObject<USoundCue>();
@@ -1461,6 +1500,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 		FInstanceObjectKey DataKey{ InstanceHandle, SectionKey };
 		ExistingData = &ActorAudioComponentMap.Add(DataKey);
 		ExistingData->AudioComponent = NewComponent;
+		ExistingData->OwningSection = Section;
 		ExistingData->bAudioComponentHasBeenPlayed = false;
 
 		if (Section->GetOnQueueSubtitles().IsBound())
@@ -1505,7 +1545,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 
 	FAudioComponentBySectionKey& RootAudioComponentMap = AudioComponentsByActorKey.FindOrAdd(NullKey);
 
-	FAudioComponentEvaluationData* ExistingData = GetAudioComponentEvaluationData(InstanceHandle, NullKey, SectionKey);
+	FAudioComponentEvaluationData* ExistingData = GetAudioComponentEvaluationData(InstanceHandle, NullKey, SectionKey, Section);
 	if (!ExistingData)
 	{
 		USoundCue* TempPlaybackAudioCue = NewObject<USoundCue>();
@@ -1526,6 +1566,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 		FInstanceObjectKey DataKey{ InstanceHandle, SectionKey };
 		ExistingData = &RootAudioComponentMap.Add(DataKey);
 		ExistingData->AudioComponent = NewComponent;
+		ExistingData->OwningSection = Section;
 		ExistingData->bAudioComponentHasBeenPlayed = false;
 
 		if (Section->GetOnQueueSubtitles().IsBound())

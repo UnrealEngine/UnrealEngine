@@ -210,5 +210,8 @@ UE5_RELEASE_VERSION(BlendProfileLayeredBlendRotationSpace, 66)
 // Add guarding against negative blend times in AlphaBlends
 UE5_RELEASE_VERSION(AlphaBlendNegativeBlendTimeGuard, 67)
 
+// Audio section: add bPlayUntilFinished property and stop using CompletionMode for play/stop decisions
+UE5_RELEASE_VERSION(AudioSectionPlayUntilFinished, 68)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_RELEASE_VERSION

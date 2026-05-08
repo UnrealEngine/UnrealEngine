@@ -27,6 +27,7 @@
 #include "ISequencer.h"
 #include "Misc/QualifiedFrameTime.h"
 #include "Modules/ModuleManager.h"
+#include "MovieSceneCommonHelpers.h"
 #include "MovieSceneObjectBindingIDPicker.h"
 #include "MovieSceneToolHelpers.h"
 #include "MVVM/Extensions/ITrackExtension.h"
@@ -1087,17 +1088,28 @@ FText FAudioSection::GetSectionToolTip() const
 			}
 		}
 
+		// EvalOptions.bCanEditCompletionMode is the section's CVAR mirror: false when
+		// Sequencer.Audio.UsePlayUntilFinished is on, true (the default) for the legacy path.
 		FText CompletionModeToolTip;
-		switch (AudioSection->EvalOptions.CompletionMode)
+		if (!AudioSection->EvalOptions.bCanEditCompletionMode)
 		{
-		case EMovieSceneCompletionMode::KeepState:
-			CompletionModeToolTip = LOCTEXT("ToolTipCompletionModeKeep", "\nPlays to end of sound");
-			break;
-		case EMovieSceneCompletionMode::RestoreState:
-			CompletionModeToolTip = LOCTEXT("ToolTipCompletionModeRestore", "\nStops on section end");
-			break;
-		default:
-			CompletionModeToolTip = LOCTEXT("ToolTipCompletionModeDefault", "\nCompletionMode: ProjectDefault");
+			CompletionModeToolTip = AudioSection->GetPlayUntilFinished()
+				? LOCTEXT("ToolTipPlayUntilFinished", "\nPlays until sound finishes")
+				: LOCTEXT("ToolTipStopsOnSectionEnd", "\nStops on section end");
+		}
+		else
+		{
+			switch (AudioSection->EvalOptions.CompletionMode)
+			{
+			case EMovieSceneCompletionMode::KeepState:
+				CompletionModeToolTip = LOCTEXT("ToolTipCompletionModeKeep", "\nPlays to end of sound");
+				break;
+			case EMovieSceneCompletionMode::RestoreState:
+				CompletionModeToolTip = LOCTEXT("ToolTipCompletionModeRestore", "\nStops on section end");
+				break;
+			default:
+				CompletionModeToolTip = LOCTEXT("ToolTipCompletionModeDefault", "\nCompletionMode: ProjectDefault");
+			}
 		}
 
 		FText LoopStateDivergenceToolTip;
@@ -1359,6 +1371,20 @@ void FAudioSection::ResizeSection(ESequencerSectionResizeMode ResizeMode, FFrame
 		}
 
 		AudioSection->SetStartOffset(NewStartOffset);
+	}
+	else if (ResizeMode == SSRM_TrailingEdge && AudioSection && AudioSection->GetPlayUntilFinished() && AudioSection->HasEndFrame())
+	{
+		// Auto-disable PlayUntilFinished only when the trailing edge crosses below the sound's natural duration.
+		// Subsequent trims of an already-too-short section (e.g. user re-enabled PUF manually) leave PUF alone.
+		if (TOptional<FFrameNumber> SoundEndFrame = AudioSection->ComputeDeterministicSoundEndFrame())
+		{
+			const FFrameNumber PreResizeEnd = AudioSection->GetExclusiveEndFrame();
+
+			if (PreResizeEnd >= *SoundEndFrame && ResizeTime < *SoundEndFrame)
+			{
+				AudioSection->SetPlayUntilFinished(false);
+			}
+		}
 	}
 
 	ISequencerSection::ResizeSection(ResizeMode, ResizeTime);
