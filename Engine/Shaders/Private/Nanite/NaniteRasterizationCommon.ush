@@ -51,12 +51,17 @@ struct FRaster
 #endif
 };
 
-float4 CalculateSubpixelCoordinates( FRaster Raster, float4 PointClip )
+float4 CalculateSubpixelCoordinates( float2 ViewportScale, float2 ViewportBias, float4 PointClip )
 {
 	float4 Subpixel = float4( PointClip.xyz, 1 ) / PointClip.w;
-	Subpixel.xy = Subpixel.xy * Raster.ViewportScale + Raster.ViewportBias;
+	Subpixel.xy = Subpixel.xy * ViewportScale + ViewportBias;
 	Subpixel.xy = floor(Subpixel.xy);
 	return Subpixel;
+}
+
+float4 CalculateSubpixelCoordinates( FRaster Raster, float4 PointClip )
+{
+	return CalculateSubpixelCoordinates( Raster.ViewportScale, Raster.ViewportBias, PointClip );
 }
 
 float3 GetPerspectiveCorrectBarycentrics( float3 C, float3 InvW )
@@ -378,7 +383,7 @@ struct FMaterialShader
 	float								DisplacementFadeOffset;
 #endif
 
-	void InitVertexParameters(FNanitePostDeformVertex InputVert)
+	void InitVertexParameters(FNanitePostDeformVertex InputVert, float4x4 LocalToTranslatedWorld)
 	{
 	#if NANITE_VERTEX_PROGRAMMABLE || NANITE_PIXEL_PROGRAMMABLE
 		// Should be Pow2(InvScale) but that requires renormalization
@@ -390,7 +395,7 @@ struct FMaterialShader
 
 		VertexParameters = MakeInitializedMaterialVertexParameters();
 		SetVertexParameterInstanceData(VertexParameters, InstanceData, PrimitiveData, true /* WPO */);
-		SetVertexParameterAttributeData(VertexParameters, InputVert, InstanceDynamicData.LocalToTranslatedWorld, LocalToWorld, false /*bUsePrevPosition*/);
+		SetVertexParameterAttributeData(VertexParameters, InputVert, LocalToTranslatedWorld, LocalToWorld, false /*bUsePrevPosition*/);
 
 	#if ENABLE_NEW_HLSL_GENERATOR
 		BRANCH
@@ -401,6 +406,11 @@ struct FMaterialShader
 		}
 	#endif // ENABLE_NEW_HLSL_GENERATOR
 	#endif
+	}
+
+	void InitVertexParameters(FNanitePostDeformVertex InputVert)
+	{
+		InitVertexParameters(InputVert, InstanceDynamicData.LocalToTranslatedWorld);
 	}
 
 #if NANITE_PIXEL_PROGRAMMABLE && NUM_TEX_COORD_INTERPOLATORS > 0
@@ -424,13 +434,18 @@ struct FMaterialShader
 		return WorldPositionOffset;
 	}
 
-	void ApplyFirstPersonTransform(inout float3 TranslatedWorldPosition)
+	void ApplyFirstPersonTransform(inout float3 TranslatedWorldPosition, float3x3 FirstPersonTransform)
 	{
 		if (IsFirstPerson_FromFlags(PrimitiveData.Flags))
 		{
 			const float InterpolationAlpha = GetMaterialFirstPersonInterpolationAlpha(VertexParameters);
-			TranslatedWorldPosition = lerp(TranslatedWorldPosition, mul(TranslatedWorldPosition, NaniteView.FirstPersonTransform), InterpolationAlpha);
+			TranslatedWorldPosition = lerp(TranslatedWorldPosition, mul(TranslatedWorldPosition, FirstPersonTransform), InterpolationAlpha);
 		}
+	}
+
+	void ApplyFirstPersonTransform(inout float3 TranslatedWorldPosition)
+	{
+		ApplyFirstPersonTransform(TranslatedWorldPosition, NaniteView.FirstPersonTransform);
 	}
 
 #if MATERIAL_SHADER_HAS_DISPLACEMENT
