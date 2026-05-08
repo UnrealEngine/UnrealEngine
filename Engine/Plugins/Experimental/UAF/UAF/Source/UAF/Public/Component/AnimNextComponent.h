@@ -292,6 +292,12 @@ private:
 
 	// Called on registration, or lazily on dependent registration, as component registration order is not guaranteed 
 	void AllocateSystem();
+	
+	// If applicable, sets up a tick order dependency between this UAF System and the Character Movement Component
+	// Only set up for characters and if this component targets the character mesh and bSetupCharacterMovementDependency is set
+	void SetupCharacterMovementDependency();
+	// Removes the tick dependency between the system this component runs and the character movement component, if it was previously set
+	void ReleaseCharacterMovementDependency();
 
 private:
 	friend struct UE::UAF::UncookedOnly::FUtils;
@@ -357,4 +363,11 @@ private:
 	/** When checked, the system's debug drawing instructions are drawn in the viewport */
 	UPROPERTY(EditAnywhere, Category = "Animation")
 	uint8 bShowDebugDrawing : 1 = false;
+	
+	// When set, this component automatically adds a tick prerequisite to ensure the owning character's movement component ticks before this system.
+	// Only takes effect if the owner is or inherits from ACharacter and this component outputs to its Mesh component.
+	// This mimics the default behavior on a character when animation blueprints are used. */
+	UPROPERTY(EditAnywhere, Category = "Animation")
+	uint8 bSetupCharacterMovementDependency : 1 = true;
+	uint8 bCharacterMovementDependencyHasBeenSet : 1 = false;
 };
