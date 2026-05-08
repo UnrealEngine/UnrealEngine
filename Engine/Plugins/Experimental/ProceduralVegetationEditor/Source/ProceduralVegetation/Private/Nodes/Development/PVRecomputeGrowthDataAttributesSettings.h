@@ -20,6 +20,7 @@ public:
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(FColor::Black); }
+	virtual FText GetCategoryOverride() const override { return NSLOCTEXT("PVNodeCategories", "CategoryDevelopmentLabel", "Development"); }
 
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::PointData }; }
 #endif

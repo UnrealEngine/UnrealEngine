@@ -20,6 +20,13 @@ public:
 	bool bLockInspection = false;
 	
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
+
+	/**
+	 * Free-form category override for the PV action menu.
+	 * Return an empty FText to fall back to the EPCGSettingsType enum-derived name.
+	 */
+	virtual FText GetCategoryOverride() const { return FText::GetEmpty(); }
+
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray<EPVRenderType>(); }
 	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const override { return GetDefaultRenderType(); }
 	virtual TArray<EPVRenderType> GetCurrentRenderTypes() const override { return Visualization.CurrentRenderType; }

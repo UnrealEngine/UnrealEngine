@@ -18,4 +18,7 @@ public:
 
 	// Return the graph customization for this editor. By default it is the one provided by the graph.
 	virtual const FPCGGraphEditorCustomization& GetGraphEditorCustomization(const UEdGraph* InEdGraph) const override;
+
+protected:
+	virtual void GetNativeElementActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const override;
 };

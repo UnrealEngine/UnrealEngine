@@ -66,6 +66,8 @@ public:
 		return FLinearColor::Yellow;
 	}
 
+	virtual FText GetCategoryOverride() const override { return NSLOCTEXT("PVNodeCategories", "CategoryPostGrowthModifiersLabel", "Post Growth Modifiers"); }
+
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override
 	{
 		return TArray{EPVRenderType::PointData};
