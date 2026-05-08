@@ -1207,7 +1207,7 @@ void UModularVehicleBaseComponent::ParallelUpdate(const Chaos::FCreatedModules& 
 					else if (PVehicleOutput->SimTreeOutputData[I]->IsSimType<Chaos::FEngineSimModule>())
 					{
 						// if there is more than one engine then the last one will inform us of the engine RPM
-						Chaos::FEngineOutputData* Engine = static_cast<Chaos::FEngineOutputData*>(CurrentOutput->VehicleSimOutput.SimTreeOutputData[I]);
+						Chaos::FEngineOutputData* Engine = static_cast<Chaos::FEngineOutputData*>(PVehicleOutput->SimTreeOutputData[I]);
 
 						EngineRPM = Engine->RPM;
 						EngineTorque = Engine->Torque;

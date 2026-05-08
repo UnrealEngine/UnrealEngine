@@ -91,6 +91,7 @@ namespace Chaos
 		if (const FEngineSimModule* Sim = static_cast<const FEngineSimModule*>(SimModule))
 		{
 			RPM = Sim->GetRPM();
+			Torque = Sim->GetDriveTorque();
 		}
 	}
 
