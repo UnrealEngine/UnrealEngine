@@ -74,7 +74,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTexture.h"
-#include "MuCOE/Nodes/CustomizableObjectNodePassThroughTexture.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureBinarise.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureColourMap.h"
@@ -631,7 +630,6 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 	{
 		UCustomizableObjectNode* TextureTemplateNodes[] =
 		{
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodePassThroughTexture>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodePassThroughTextureVariation>(),
 		};
 
@@ -1796,6 +1794,14 @@ FText UEdGraphSchema_CustomizableObject::GetPinFriendlyName(const FName& PinCate
 	else if (PinCategory == PC_SkeletalMesh_PassthroughParameter)
 	{
 		return LOCTEXT("Passthrough_Skeletal_Mesh_Pin_FriendlyName", "Skeletal Mesh");
+	}
+	else if (PinCategory == PC_Texture_Passthrough)
+	{
+		return LOCTEXT("Texture_Pin_FriendlyName", "Texture");
+	}
+	else if (PinCategory == PC_Texture_PassthroughParameter)
+	{
+		return LOCTEXT("Passthrough_Texture_Pin_FriendlyName", "Texture");
 	}
 	else
 	{
