@@ -85687,9 +85687,9 @@
     <File Name="Engine/Extras/ThirdPartyNotUE/streaming_shared_preferences/streaming_shared_preferences_v2.0.0.license" Hash="d219485a46b5544d7f6113381dfa16cdc58a406d" />
     <File Name="Engine/Extras/UnrealEngineLauncher/EpicGamesLauncher.dmg" Hash="ca39c6c8a638682573e968f1b0b8a63ef4be29b6" />
     <File Name="Engine/Extras/UnrealEngineLauncher/EpicGamesLauncherInstaller.msi" Hash="c5cbe980879d33ae223ca1711bda49f5bdaf3307" />
-    <File Name="Engine/Extras/UnrealVS/VS2022/UnrealVS.vsix" Hash="6c7680314d997d84c8741d24426a246444811fba" />
-    <File Name="Engine/Extras/UnrealVS/VS2022/ddbf523f-7eb6-4887-bd51-85a714ff87eb_Icon_Icon.png" Hash="d4403dabd753a1ca49c1ece8d178422248307db0" />
-    <File Name="Engine/Extras/UnrealVS/VS2022/ddbf523f-7eb6-4887-bd51-85a714ff87eb_Preview_Preview.png" Hash="d4403dabd753a1ca49c1ece8d178422248307db0" />
+    <File Name="Engine/Extras/UnrealVS/UnrealVS.vsix" Hash="6c7680314d997d84c8741d24426a246444811fba" />
+    <File Name="Engine/Extras/UnrealVS/ddbf523f-7eb6-4887-bd51-85a714ff87eb_Icon_Icon.png" Hash="d4403dabd753a1ca49c1ece8d178422248307db0" />
+    <File Name="Engine/Extras/UnrealVS/ddbf523f-7eb6-4887-bd51-85a714ff87eb_Preview_Preview.png" Hash="d4403dabd753a1ca49c1ece8d178422248307db0" />
     <File Name="Engine/Extras/VirtualProduction/EpicStageApp/.metadata" Hash="030f32d1bf89a42f0e955c56ce5f68e882dfdc55" />
     <File Name="Engine/Extras/VirtualProduction/EpicStageApp/IOS/Flutter/AppFrameworkInfo.plist" Hash="f3989a003139b5cfcdba4442f8a19d899699d190" />
     <File Name="Engine/Extras/VirtualProduction/EpicStageApp/IOS/Podfile" Hash="ef19549a9bc3046e7bb7d2fab4d021637c0c58a3" />
