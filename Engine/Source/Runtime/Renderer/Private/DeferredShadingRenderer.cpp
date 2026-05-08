@@ -4214,7 +4214,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		RenderTranslucencyVolumeVisualization(GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures);
 
-		if (ShouldVisualizeCSMOverlay(ViewFamily))
+		if (Views.Num() > 0 && ShouldVisualizeCSMOverlay(Views[0]))
 		{
 			RenderVisualizeCSMOverlay(GraphBuilder, Views, SceneTextures, Scene, VisibleLightInfos);
 		}
@@ -4260,7 +4260,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			PostProcessingInputs.PathTracingResources = PathTracingResources;
 			PostProcessingInputs.OriginalSceneDepthForStencil = TranslucencyVelocityContext.OriginalSceneDepthForStencil;
 			
-			if (Views.Num() > 0 && IsVisualizeCSMDepthBuffersEnabled(Views[0].GetShaderPlatform()))
+			if (Views.Num() > 0 && ShouldVisualizeCSMDepthBuffers(Views[0]))
 			{
 				PostProcessingInputs.CSMDepthBufferTiles = CollectVisualizeCSMDepthBufferTiles(SortedShadowsForShadowDepthPass.ShadowMapAtlases);
 			}

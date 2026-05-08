@@ -3,7 +3,7 @@
 #pragma once
 class FRDGBuilder;
 class FScene;
-class FSceneViewFamily;
+class FSceneView;
 class FViewInfo;
 struct FMinimalSceneTextures;
 
@@ -27,7 +27,7 @@ inline bool IsVisualizeCSMOverlayEnabled(EShaderPlatform) { return false; }
 inline void RenderVisualizeCSMOverlay(FRDGBuilder&, TArrayView<FViewInfo>, const FMinimalSceneTextures&, const FScene*, const FVisibleLightInfoArray&) {}
 #endif // WITH_DEBUG_VIEW_MODES
 
-inline bool ShouldVisualizeCSMOverlay(const FSceneViewFamily& ViewFamily)
+inline bool ShouldVisualizeCSMOverlay(const FSceneView& View)
 {
-	return IsVisualizeCSMOverlayEnabled(ViewFamily.GetShaderPlatform()) && ViewFamily.EngineShowFlags.DynamicShadows;
+	return IsVisualizeCSMOverlayEnabled(View.GetShaderPlatform()) && View.Family->EngineShowFlags.DynamicShadows;
 }

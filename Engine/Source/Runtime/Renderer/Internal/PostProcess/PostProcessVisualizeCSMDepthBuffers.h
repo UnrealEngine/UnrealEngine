@@ -4,6 +4,7 @@
 #include "RHI.h"
 #include "RenderTargetPool.h"
 #include "ScreenPass.h"
+#include "SceneView.h"
 #include "DebugViewModeHelpers.h"
 
 class FViewInfo;
@@ -33,3 +34,8 @@ inline bool IsVisualizeCSMDepthBuffersEnabled(EShaderPlatform) { return false; }
 inline TArray<FVisualizeCSMDepthBufferTile> CollectVisualizeCSMDepthBufferTiles(TArrayView<const FSortedShadowMapAtlas>) { return {}; }
 inline FScreenPassTexture AddVisualizeCSMDepthBuffersPass(FRDGBuilder&, const FViewInfo&, FScreenPassTexture SceneColor, TArrayView<const FVisualizeCSMDepthBufferTile>) { return SceneColor; }
 #endif // WITH_DEBUG_VIEW_MODES
+
+inline bool ShouldVisualizeCSMDepthBuffers(const FSceneView& View)
+{
+	return IsVisualizeCSMDepthBuffersEnabled(View.GetShaderPlatform()) && View.Family->EngineShowFlags.DynamicShadows;
+}

@@ -699,7 +699,7 @@ void FMobileSceneRenderer::InitViews(
 	const bool bPostProcessUsesSceneDepth = PostProcessUsesSceneDepth(Views[0]);
 	const bool bRequireSeparateViewPass = Views.Num() > 1 && !Views[0].bIsMobileMultiViewEnabled;
 	bRequiresMultiPass = RequiresMultiPass(NumMSAASamples, ShaderPlatform);
-	const bool bVisualizeCSMOverlay = ShouldVisualizeCSMOverlay(ViewFamily);
+	const bool bVisualizeCSMOverlay = Views.Num() > 0 && ShouldVisualizeCSMOverlay(Views[0]);
 
 	bKeepDepthContent =
 		bRequiresMultiPass ||
@@ -1389,7 +1389,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			FVirtualTextureSystem::Get().FinalizeRequests(GraphBuilder, this);
 		}
 
-		const bool bVisualizeCSMOverlay = ShouldVisualizeCSMOverlay(ViewFamily);
+		const bool bVisualizeCSMOverlay = Views.Num() > 0 && ShouldVisualizeCSMOverlay(Views[0]);
 		const bool bNeedsForwardLightData =	bDeferredShading || bEnableClusteredLocalLights || bEnableClusteredReflections || bVisualizeCSMOverlay;
 
 		if (bNeedsForwardLightData)
@@ -1876,7 +1876,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			RenderMeshDistanceFieldVisualization(GraphBuilder, SceneTextures);
 		}
 
-		if (ShouldVisualizeCSMOverlay(ViewFamily))
+		if (Views.Num() > 0 && ShouldVisualizeCSMOverlay(Views[0]))
 		{
 			RenderVisualizeCSMOverlay(GraphBuilder, Views, SceneTextures, Scene, VisibleLightInfos);
 		}
@@ -1897,7 +1897,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 					PostProcessingInputs.ViewFamilyDepthTexture = ViewFamilyDepthTexture;
 					PostProcessingInputs.SceneTextures = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, EMobileSceneTextureSetupMode::All);
 					
-					if (IsVisualizeCSMDepthBuffersEnabled(MainView->GetShaderPlatform()))
+					if (ShouldVisualizeCSMDepthBuffers(*MainView))
 					{
 						PostProcessingInputs.CSMDepthBufferTiles = CollectVisualizeCSMDepthBufferTiles(SortedShadowsForShadowDepthPass.ShadowMapAtlases);
 					}
