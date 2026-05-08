@@ -8,6 +8,7 @@
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
+#include "Iris/Serialization/NetReferenceCollector.h"
 #include "Iris/Serialization/QuantizedObjectReference.h"
 #include "Iris/Serialization/QuantizedRemoteObjectReference.h"
 #include "Iris/Serialization/RemoteObjectReferenceNetSerializer.h"
@@ -126,6 +127,9 @@ struct FObjectNetSerializerBase
 
 	static void CloneDynamicState(FNetSerializationContext&, const FNetCloneDynamicStateArgs&);
 	static void FreeDynamicState(FNetSerializationContext&, const FNetFreeDynamicStateArgs&);
+
+	/** For custom serializers with access only to FObjectNetSerializerQuantizedReferenceStorage rather than FQuantizedObjectReference they need to forward their calls to the appropriate object serializer. */
+	static void CollectNetReferences(FNetSerializationContext&, const FNetCollectReferencesArgs&);
 
 protected:
 
@@ -457,6 +461,17 @@ void FObjectNetSerializerBase<T>::FreeDynamicState(FNetSerializationContext& Con
 	QuantizedType& SourceValue = *reinterpret_cast<QuantizedType*>(Args.Source);
 
 	SourceValue.FreeRemoteReference(Context, Args);
+}
+
+template<typename T>
+void FObjectNetSerializerBase<T>::CollectNetReferences(FNetSerializationContext&, const FNetCollectReferencesArgs& Args)
+{
+	FNetReferenceCollector& Collector = *reinterpret_cast<FNetReferenceCollector*>(Args.Collector);
+
+	const QuantizedType& Value = *reinterpret_cast<QuantizedType*>(Args.Source);
+
+	const FNetReferenceInfo ReferenceInfo(FNetReferenceInfo::EResolveType::ResolveOnClient);
+	Collector.Add(ReferenceInfo, Value, Args.ChangeMaskInfo);
 }
 
 template<typename T>
