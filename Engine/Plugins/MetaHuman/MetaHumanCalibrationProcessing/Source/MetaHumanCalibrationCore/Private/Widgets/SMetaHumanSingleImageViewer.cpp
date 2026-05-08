@@ -4,6 +4,31 @@
 
 #include "Utils/MetaHumanCalibrationUtils.h"
 #include "ImageUtils.h"
+#include "ImageCoreUtils.h"
+#include "TextureResource.h"
+
+
+namespace UE::MetaHuman::Private
+{
+
+void CopyImageToTexture(const FImage& InImage, UTexture2D* InOutTexture)
+{
+	ERawImageFormat::Type PixelFormatRawFormat;
+	FImageCoreUtils::GetPixelFormatForRawImageFormat(InImage.Format, &PixelFormatRawFormat);
+
+	uint8* MipData = static_cast<uint8*>(InOutTexture->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE));
+	check(MipData != nullptr);
+	ON_SCOPE_EXIT { InOutTexture->GetPlatformData()->Mips[0].BulkData.Unlock(); };
+
+	const int64 MipDataSize = InOutTexture->GetPlatformData()->Mips[0].BulkData.GetBulkDataSize();
+
+	FImageView MipImage(MipData, InImage.SizeX, InImage.SizeY, 1, PixelFormatRawFormat, InImage.GammaSpace);
+	check(MipImage.GetImageSizeBytes() <= MipDataSize);
+
+	FImageCore::CopyImage(InImage, MipImage);
+}
+
+}
 
 void SMetaHumanCalibrationSingleImageViewer::Construct(const FArguments& InArgs)
 {
@@ -44,27 +69,53 @@ void SMetaHumanCalibrationSingleImageViewer::ShowImage(int32 InImageIndex)
 		return;
 	}
 
+	const FImage& Image = MaybeImage.GetValue();
+
+	bool bShouldCreateNewTexture = true;
+
 	if (CameraImageTexture)
 	{
-		CameraImageTexture->MarkAsGarbage();
-		CameraImageTexture = nullptr;
-		CameraImageViewerBrush.SetResourceObject(nullptr);
+		ERawImageFormat::Type PixelFormatRawFormat;
+		EPixelFormat ExpectedPixelFormat = FImageCoreUtils::GetPixelFormatForRawImageFormat(Image.Format, &PixelFormatRawFormat);
+
+		if (Image.SizeX == CameraImageTexture->GetSizeX() && 
+			Image.SizeY == CameraImageTexture->GetSizeY() && 
+			ExpectedPixelFormat == CameraImageTexture->GetPixelFormat())
+		{
+			UE::MetaHuman::Private::CopyImageToTexture(Image, CameraImageTexture.Get());
+			CameraImageTexture->UpdateResource();
+
+			bShouldCreateNewTexture = false;
+		}
+		else
+		{
+			// Teardown old Texture
+			CameraImageViewerBrush.SetResourceObject(nullptr);
+			CameraImageTexture->MarkAsGarbage();
+			CameraImageTexture.Reset();
+		}
 	}
 
-	UTexture2D* Texture = FImageUtils::CreateTexture2DFromImage(MaybeImage.GetValue());
-
-	if (!Texture)
+	if (bShouldCreateNewTexture)
 	{
-		return;
-	}
+		UTexture2D* Texture = FImageUtils::CreateTexture2DFromImage(Image);
 
-	CameraImageTexture.Reset(Texture);
+		if (!Texture)
+		{
+			return;
+		}
+
+		CameraImageTexture.Reset(Texture);
+	}
 
 	CameraImageViewerBrush.SetResourceObject(CameraImageTexture.Get());
 	CameraImageViewerBrush.SetImageSize(FVector2D(CameraImageTexture->GetSizeX(), CameraImageTexture->GetSizeY()));
 	CameraImageViewerBrush.DrawAs = ESlateBrushDrawType::Image;
 
-	ResetView();
+	if (bShouldCreateNewTexture)
+	{
+		ResetView();
+	}
 }
 
 FIntVector2 SMetaHumanCalibrationSingleImageViewer::GetImageSize() const
