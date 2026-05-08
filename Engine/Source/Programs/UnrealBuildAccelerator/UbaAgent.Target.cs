@@ -184,6 +184,8 @@ public class UbaAgentTarget : TargetRules
 
 		Rules.WindowsPlatform.bSetResourceVersions = true;
 		Rules.BuildVersion = $"{UbaVersion}-{Rules.Version.Changelist}";
+
+		Rules.CppCompileWarningSettings.CastFunctionTypeMismatchWarningLevel = WarningLevel.Off;
 	}
 
 	public UbaAgentTarget(TargetInfo Target) : base(Target)
