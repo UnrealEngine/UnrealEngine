@@ -17,6 +17,12 @@ FSimpleMulticastDelegate& FSequencerSimpleViewExtender::OnChannelFiltersChanged(
 	return ChannelFiltersChangedDelegate;
 }
 
+FSimpleMulticastDelegate& FSequencerSimpleViewExtender::OnAdditionalSelectedModelsChanged()
+{
+	static FSimpleMulticastDelegate AdditionalSelectedModelsChangedDelegate;
+	return AdditionalSelectedModelsChangedDelegate;
+}
+
 FDelegateHandle FSequencerSimpleViewExtender::RegisterChannelFilter(ToolableTimeline::FChannelFilterFunction&& InFilter)
 {
 	ToolableTimeline::FRegisteredChannelFilter& Entry = GetRegisteredChannelFilters().AddDefaulted_GetRef();
@@ -37,6 +43,29 @@ void FSequencerSimpleViewExtender::UnregisterChannelFilter(const FDelegateHandle
 		});
 
 	OnChannelFiltersChanged().Broadcast();
+}
+
+FDelegateHandle FSequencerSimpleViewExtender::RegisterAdditionalSelectedModels(FOnEnumerateAdditionalSimpleViewSelectedModels::FDelegate&& InDelegate)
+{
+	const FDelegateHandle DelegateHandle(FDelegateHandle::GenerateNewHandle);
+	GetRegisteredAdditionalSelectedModels().Add(DelegateHandle, MoveTemp(InDelegate));
+
+	OnAdditionalSelectedModelsChanged().Broadcast();
+
+	return DelegateHandle;
+}
+
+void FSequencerSimpleViewExtender::UnregisterAdditionalSelectedModels(const FDelegateHandle& InDelegateHandle)
+{
+	GetRegisteredAdditionalSelectedModels().Remove(InDelegateHandle);
+
+	OnAdditionalSelectedModelsChanged().Broadcast();
+}
+
+TMap<FDelegateHandle, FOnEnumerateAdditionalSimpleViewSelectedModels::FDelegate>& FSequencerSimpleViewExtender::GetRegisteredAdditionalSelectedModels()
+{
+	static TMap<FDelegateHandle, FOnEnumerateAdditionalSimpleViewSelectedModels::FDelegate> RegisteredAdditionalSelectedModels;
+	return RegisteredAdditionalSelectedModels;
 }
 
 } // UE::Sequencer::SimpleView

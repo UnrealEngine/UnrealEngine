@@ -73,7 +73,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnChannelModelsChanged, const TSet<TWeakViewModelPtr<FChannelModel>>&)
 
 	template<typename TToolType, typename = TEnableIf<TIsDerivedFrom<TToolType, FToolableTimeline>::IsDerived>::Type>
-	static TSharedRef<FToolableTimeline> MakeInstance(const TWeakPtr<FSequencer>& InWeakSequencer
+	static TSharedRef<TToolType> MakeInstance(const TWeakPtr<FSequencer>& InWeakSequencer
 		, const FTimeSliderArgs& InTimeSliderArgs
 		, const FTimeRangeArgs& InTimeRangeArgs)
 	{

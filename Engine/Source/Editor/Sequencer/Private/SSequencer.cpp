@@ -397,8 +397,8 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 
 	if (SequencerRef->GetHostCapabilities().bSupportsSimpleView)
 	{
-		SimpleViewTimeline = StaticCastSharedRef<SimpleView::FSimpleViewTimeline>(
-			ToolableTimeline::FToolableTimeline::MakeInstance<SimpleView::FSimpleViewTimeline>(SequencerRef, TimeSliderArgs, BottomTimeRangeArgs)
+		SimpleViewTimeline = ToolableTimeline::FToolableTimeline::MakeInstance<SimpleView::FSimpleViewTimeline>(
+			SequencerRef, TimeSliderArgs, BottomTimeRangeArgs
 		);
 	}
 

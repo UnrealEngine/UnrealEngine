@@ -52,6 +52,7 @@ void FSimpleViewTimeline::Initialize()
 	}
 
 	FSequencerSimpleViewExtender::OnChannelFiltersChanged().AddSP(this, &FSimpleViewTimeline::HandleChannelFiltersChanged);
+	FSequencerSimpleViewExtender::OnAdditionalSelectedModelsChanged().AddSP(this, &FSimpleViewTimeline::HandleAdditionalSelectedModelsChanged);
 
 	// Default to 1 frame
 	const FFrameNumber DefaultDeltaTime = FFrameRate::TransformTime(FFrameTime(1)
@@ -64,6 +65,7 @@ void FSimpleViewTimeline::Initialize()
 void FSimpleViewTimeline::Shutdown()
 {
 	FSequencerSimpleViewExtender::OnChannelFiltersChanged().RemoveAll(this);
+	FSequencerSimpleViewExtender::OnAdditionalSelectedModelsChanged().RemoveAll(this);
 
 	if (TabsTemporarilySidebaredDelegate.IsValid())
 	{
@@ -259,6 +261,11 @@ void FSimpleViewTimeline::HandleChannelFiltersChanged()
 {
 	ChannelFilters = FSequencerSimpleViewExtender::GetRegisteredChannelFilters();
 
+	RequestRecacheChannels();
+}
+
+void FSimpleViewTimeline::HandleAdditionalSelectedModelsChanged()
+{
 	RequestRecacheChannels();
 }
 

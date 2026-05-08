@@ -53,6 +53,7 @@ private:
 	void HandleToggleTemporarilySidebaredTabs(const bool bInSidebared, const TSet<FTabId>& InExceptions);
 
 	void HandleChannelFiltersChanged();
+	void HandleAdditionalSelectedModelsChanged();
 
 	void ToggleToolbarVisible();
 

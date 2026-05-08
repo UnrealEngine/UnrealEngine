@@ -7,6 +7,10 @@
 #include "LevelSequence.h"
 #include "MovieSceneSequence.h"
 #include "MVVM/ViewModels/ChannelModel.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "MVVM/ViewModels/ViewModelIterators.h"
+#include "Sequencer/ControlRigSelectionUtils.h"
+#include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "SequencerToolMenuContext.h"
 #include "SimpleView/SequencerSimpleViewExtender.h"
 #include "ToolMenu.h"
@@ -20,17 +24,20 @@ namespace UE::ControlRig::SimpleView
 static const FName SimpleViewControlRigToolbarOwner(TEXT("SimpleViewControlRigToolbar"));
 
 static FDelegateHandle ChannelFilterDelegateHandle;
+static FDelegateHandle AdditionalSelectedModelsDelegateHandle;
 
 void FSequencerSimpleViewExtension::Register()
 {
 	AddSequencerToolbarMenuExtension();
 	AddSequencerSimpleViewChannelFilters();
+	AddAdditionalSelectedViewModels();
 }
 
 void FSequencerSimpleViewExtension::Unregister()
 {
 	RemoveSequencerToolbarMenuExtension();
 	RemoveSequencerSimpleViewChannelFilters();
+	RemoveAdditionalSelectedViewModels();
 }
 
 void FSequencerSimpleViewExtension::AddSequencerToolbarMenuExtension()
@@ -197,6 +204,94 @@ void FSequencerSimpleViewExtension::AddSequencerSimpleViewChannelFilters()
 void FSequencerSimpleViewExtension::RemoveSequencerSimpleViewChannelFilters()
 {
 	Sequencer::SimpleView::FSequencerSimpleViewExtender::UnregisterChannelFilter(ChannelFilterDelegateHandle);
+}
+
+static void EnumerateChannelModelsForCurrentControlSelection(const ISequencer& InSequencer
+	, TFunctionRef<bool(const Sequencer::FViewModelPtr&)> InCallback)
+{
+	using namespace UE::Sequencer;
+
+	const TSharedPtr<FSequencerEditorViewModel> ViewModel = InSequencer.GetViewModel();
+	if (!ViewModel.IsValid())
+	{
+		return;
+	}
+
+	const TViewModelPtr<FViewModel> RootModel = ViewModel->GetRootModel();
+	if (!RootModel.IsValid())
+	{
+		return;
+	}
+
+	TMap<const UControlRig*, TSet<FName>> SelectedControlsByRig;
+
+	for (const TViewModelPtr<FChannelModel>& ChannelModel : RootModel->GetDescendantsOfType<FChannelModel>())
+	{
+		if (!ChannelModel.IsValid() || !ChannelModel->GetKeyArea().IsValid())
+		{
+			continue;
+		}
+
+		const UMovieSceneControlRigParameterSection* const ControlRigSection = Cast<UMovieSceneControlRigParameterSection>(ChannelModel->GetSection());
+		if (!ControlRigSection)
+		{
+			continue;
+		}
+
+		const UControlRig* const ControlRig = ControlRigSection->GetControlRig();
+		if (!ControlRig)
+		{
+			continue;
+		}
+
+		const TSet<FName>* SelectedControls = SelectedControlsByRig.Find(ControlRig);
+		if (!SelectedControls)
+		{
+			TSet<FName> ControlNames;
+
+			for (const FName ControlName : ControlRig->CurrentControlSelection())
+			{
+				ControlNames.Add(ControlName);
+			}
+
+			SelectedControls = &SelectedControlsByRig.Add(ControlRig, MoveTemp(ControlNames));
+		}
+
+		if (SelectedControls->IsEmpty())
+		{
+			continue;
+		}
+
+		const MovieScene::FControlRigChannelMetaData ChannelMetaData = ControlRigSection->GetChannelMetaData(ChannelModel->GetChannel());
+		if (!ChannelMetaData || !SelectedControls->Contains(ChannelMetaData.GetControlName()))
+		{
+			continue;
+		}
+
+		if (!InCallback(ChannelModel))
+		{
+			return;
+		}
+	}
+}
+
+void FSequencerSimpleViewExtension::AddAdditionalSelectedViewModels()
+{
+	AdditionalSelectedModelsDelegateHandle = Sequencer::SimpleView::FSequencerSimpleViewExtender::RegisterAdditionalSelectedModels(
+		FOnEnumerateAdditionalSimpleViewSelectedModels::FDelegate::CreateLambda(
+		[](const ISequencer& InSequencer, TFunctionRef<bool(const Sequencer::FViewModelPtr&)> InCallback)
+		{
+			// E.g. if "Dragon.ChestCtrl.Location.X" is selected, then also show the other child properties: Location, Rotation, etc.
+			EnumerateParentControlChildren(InSequencer, InCallback);
+
+			// Also keep channels for viewport-selected rig controls visible even if actor selection sync replaces the outliner selection.
+			EnumerateChannelModelsForCurrentControlSelection(InSequencer, InCallback);
+		}));
+}
+
+void FSequencerSimpleViewExtension::RemoveAdditionalSelectedViewModels()
+{
+	Sequencer::SimpleView::FSequencerSimpleViewExtender::UnregisterAdditionalSelectedModels(AdditionalSelectedModelsDelegateHandle);
 }
 
 } // UE::ControlRig::SimpleView
