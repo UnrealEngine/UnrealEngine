@@ -98,6 +98,7 @@ void UTransformGizmoEditorSettings::PostEditChangeProperty(FPropertyChangedEvent
 
 	if (!InPropertyChangedEvent.Property)
 	{
+		BroadcastGizmosParametersChange();
 		return;
 	}
 
