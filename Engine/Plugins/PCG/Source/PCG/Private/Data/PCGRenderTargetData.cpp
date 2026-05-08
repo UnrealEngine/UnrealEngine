@@ -47,7 +47,7 @@ void UPCGRenderTargetData::InitializeInternal(UTextureRenderTarget2D* InRenderTa
 
 		if (!PCGRenderTargetDataHelpers::IsReadbackSupported(RenderTarget->RenderTargetFormat))
 		{
-			UE_LOGF(LogPCG, Warning, "UPCGRenderTargetData initialized with render target format '%ls' which does not support CPU readback. Sampling from CPU will return empty data.", *UEnum::GetValueAsString(RenderTarget->RenderTargetFormat));
+			UE_LOGF(LogPCG, Verbose, "UPCGRenderTargetData initialized with render target format '%ls' which does not support CPU readback. Sampling from CPU will return empty data.", *UEnum::GetValueAsString(RenderTarget->RenderTargetFormat));
 
 			// Mark CPU data as "done" even though we have none. Consumers should stop waiting for readback and treat this as unsamplable (IsValid will return false because ColorData is empty).
 			bIsReadbackComplete = true;
