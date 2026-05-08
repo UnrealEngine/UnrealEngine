@@ -556,12 +556,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 
 	const void* MeshImportPropertiesDefault = MeshImportProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorMeshImportToolProperties>();
 
-	TSharedRef<SWidget> HeadDeltaWidget = CreatePropertySpinBoxWidget(HeadDeltaProperty->GetDisplayNameText(), HeadDeltaProperty, MeshImportProperties, MeshImportPropertiesDefault);
-	HeadDeltaWidget->SetEnabled(TAttribute<bool>::CreateLambda([MeshImportProperties]() { return MeshImportProperties && MeshImportProperties->CanProcess(); }));
-
-	TSharedRef<SWidget> BodyDeltaWidget = CreatePropertySpinBoxWidget(BodyDeltaProperty->GetDisplayNameText(), BodyDeltaProperty, MeshImportProperties, MeshImportPropertiesDefault);
-	BodyDeltaWidget->SetEnabled(TAttribute<bool>::CreateLambda([MeshImportProperties]() { return MeshImportProperties && MeshImportProperties->CanProcess(); }));
-
 	const TSharedRef<SWidget> ImportSectionWidget =
 		SNew(SBorder)
 		.Padding(-4.f, 4.f, -4.f, -4.f)
@@ -600,14 +594,14 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 							+ SVerticalBox::Slot()
 							.AutoHeight()
 							[
-								HeadDeltaWidget
+								CreatePropertySpinBoxWidget(HeadDeltaProperty->GetDisplayNameText(), HeadDeltaProperty, MeshImportProperties, MeshImportPropertiesDefault)
 							]
 
 							// Body Delta
 							+ SVerticalBox::Slot()
 							.AutoHeight()
 							[
-								BodyDeltaWidget
+								CreatePropertySpinBoxWidget(BodyDeltaProperty->GetDisplayNameText(), BodyDeltaProperty, MeshImportProperties, MeshImportPropertiesDefault)
 							]
 						]
 					]

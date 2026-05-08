@@ -417,7 +417,8 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::OnAsyncConformComplete(b
 	
 	// Update skel mesh fully on tool exit
 	// Capture the key actually conformed - used in Shutdown()
-	OwnerTool->SetNeedsFullUpdate(GetTargetMeshKey());
+	OwnerTool->bNeedsFullUpdate = true;
+	OwnerTool->ConformedTargetMeshKey = GetTargetMeshKey();
 
 	if (bInSuccess && OwnerTool->PreConformBodyState.IsValid() && OwnerTool->PreConformFaceState.IsValid())
 	{
@@ -581,7 +582,6 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetBody()
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
 	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
 	BodyState->ResetBodyOnly();
-	BodyState->ClearVertexDeltas();
 
 	Subsystem->CommitBodyState(MetaHumanCharacter, BodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
 	TUniquePtr<FMetaHumanCharacterEditorStateCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorStateCommandChange>(
@@ -595,8 +595,6 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetBody()
 	OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(
 		MetaHumanCharacter, MoveTemp(CommandChange),
 		LOCTEXT("MeshImportResetBodyChange", "Reset Body"));
-
-	OwnerTool->SetNeedsFullUpdate(GetTargetMeshKey());
 }
 
 void UMetaHumanCharacterEditorMeshImportToolProperties::ResetHead()
@@ -606,15 +604,15 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetHead()
 	check(MetaHumanCharacter);
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	
-	TSharedRef<FMetaHumanCharacterIdentity::FState> OldFaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
-	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
-	FaceState->Reset();
-	Subsystem->CommitFaceState(MetaHumanCharacter, FaceState);
-	
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> OldBodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
 	BodyState->ResetFaceModel();
 	Subsystem->CommitBodyState(MetaHumanCharacter, BodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+
+	TSharedRef<FMetaHumanCharacterIdentity::FState> OldFaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	FaceState->Reset();
+	Subsystem->CommitFaceState(MetaHumanCharacter, FaceState);
 
 	TUniquePtr<FMetaHumanCharacterEditorStateCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorStateCommandChange>(
 			OwnerTool->GetToolManager(),
@@ -630,7 +628,6 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetHead()
 	
 	constexpr bool bRebuildKeyPoints = true;
 	OwnerTool->OnCharacterStateChanged(bRebuildKeyPoints);
-	OwnerTool->SetNeedsFullUpdate(GetTargetMeshKey());
 }
 
 
@@ -836,6 +833,7 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 
 	constexpr bool bEvaluatePose = true;
 	MetaHumanSubsystem->SetEvaluateBodyPose(MetaHumanCharacter, bEvaluatePose);
+	MeshImportProperties->HeadDelta = MetaHumanSubsystem->GetFaceState(MetaHumanCharacter)->GetSettings().GlobalVertexDeltaScale();
 	MeshImportProperties->BodyDelta = MetaHumanSubsystem->GetBodyState(MetaHumanCharacter)->GetGlobalDeltaScale();
 	
 	KeyPointsMechanic3D = NewObject<UMeshTarget3DKeyPointMechanic>(this);
@@ -1447,7 +1445,6 @@ void UMetaHumanCharacterEditorMeshImportTool::SetBodyDelta(float InBodyDelta, bo
 
 	constexpr bool bRebuildKeyPoints = false;
 	OnCharacterStateChanged(bRebuildKeyPoints, bRebuildDynamicMeshes);
-	SetNeedsFullUpdate(MeshImportProperties->GetTargetMeshKey());
 }
 
 void UMetaHumanCharacterEditorMeshImportTool::SetHeadDelta(float InHeadDelta, bool bRebuildDynamicMeshes)
@@ -1458,13 +1455,6 @@ void UMetaHumanCharacterEditorMeshImportTool::SetHeadDelta(float InHeadDelta, bo
 
 	constexpr bool bRebuildKeyPoints = false;
 	OnCharacterStateChanged(bRebuildKeyPoints, bRebuildDynamicMeshes);
-	SetNeedsFullUpdate(MeshImportProperties->GetTargetMeshKey());
-}
-
-void UMetaHumanCharacterEditorMeshImportTool::SetNeedsFullUpdate(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey)
-{
-	bNeedsFullUpdate = true;
-	ConformedTargetMeshKey = InTargetMeshKey;
 }
 
 void UMetaHumanCharacterEditorMeshImportTool::DeselectAllKeyPoints()

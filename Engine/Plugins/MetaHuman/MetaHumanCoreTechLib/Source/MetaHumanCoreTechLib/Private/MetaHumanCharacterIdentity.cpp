@@ -452,17 +452,9 @@ bool FMetaHumanCharacterIdentity::FState::FitFromBodyVertices(const TArray<FVect
 	return false;
 }
 
-bool FMetaHumanCharacterIdentity::FState::FitWithVertexDeltasFromBody(
-	const TArray<FMatrix44f>& InBodyJoints,
-	const TArray<FVector3f>& InBodyStateVerticesNoDelta,
-	const TArray<FVector3f>& InBodyStateVerticesWithDelta,
-	const TArray<FVector3f>& InBodyVertexNormals,
-	const TArray<int32>& InNumVerticesPerLod)
+bool FMetaHumanCharacterIdentity::FState::FitWithVertexDeltasFromBody(const TArray<FVector3f>& InBodyStateVerticesNoDelta, const TArray<FVector3f>& InBodyStateVerticesWithDelta)
 {
 	check(Impl->MHCState);
-
-	SetBodyJointsAndBodyFaceVertices(InBodyJoints, InBodyStateVerticesWithDelta);
-	SetBodyVertexNormals(InBodyVertexNormals, InNumVerticesPerLod);
 
 	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> NoDeltaVerticesEigen((const float*)InBodyStateVerticesNoDelta.GetData(), 3, InBodyStateVerticesNoDelta.Num());
 	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> WithDeltaVerticesEigen((const float*)InBodyStateVerticesWithDelta.GetData(), 3, InBodyStateVerticesWithDelta.Num());

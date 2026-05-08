@@ -2258,7 +2258,7 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
         if (m->facePatchBlendModel && !State.m->faceState)
             State.m->faceState = m->facePatchBlendModel->CreateState();
 
-        AdaptNeckSeam(State, /*laplacianWeight=*/1.5f, /*rings=*/12, /*iterations=*/15, SeamLockSide::Body);
+        AdaptNeckSeam(State, /*laplacianWeight=*/1.5f, /*rings=*/30, /*iterations=*/15, SeamLockSide::Body);
     }
     else
     {
@@ -4044,20 +4044,16 @@ void BodyShapeEditor::RefineVertices(
     const int totalVertices = m->rigGeometry->GetMesh(0).NumVertices();
     Eigen::Matrix<float, 3, -1> fullOffset = Eigen::Matrix<float, 3, -1>::Zero(3, totalVertices);
 
-    // Bake the existing VertexDeltas into the rest at full strength (i.e.
-    // as if VertexDeltaScale = 1) so refinement is deterministic w.r.t. the
-    // runtime slider. The slider's job is post-evaluation attenuation; the
-    // refiner always operates on the "full" VD and writes the full result
-    // back. Without this, refining at slider=0.5 stored 2× the residual,
-    // and bumping the slider back to 1 over-shot the fit.
-    //
-    // We still need the laplacian / strain / bending terms to see the prior
-    // VD, otherwise they pull the optimisation back to the un-deltaed mesh
-    // and erase prior refinements wherever the fit term is weak (mask=0 or
-    // far-from-scan).
-    const bool haveVD = (state.m->VertexDeltas.cols() == totalVertices);
+    // Bake the existing VertexDeltas into the rest, scaled by VertexDeltaScale
+    // — same composition EvaluateState uses (line ~1874) so refinement sees
+    // the same world-space rest the rest of the system sees. Without this,
+    // laplacian / strain / bending pull the optimisation back toward the un-
+    // deltaed mesh and erase prior VD wherever the fit term is weak (mask=0
+    // or far-from-scan). Post-solve we'll divide the change back out by
+    // VertexDeltaScale so the stored (raw) VD round-trips correctly.
+    const bool haveVD = (state.m->VertexDeltas.cols() == totalVertices) && (state.m->VertexDeltaScale > 0.0f);
     if (haveVD)
-        fullOffset += state.m->VertexDeltas;
+        fullOffset += state.m->VertexDeltaScale * state.m->VertexDeltas;
 
     if (m->facePatchBlendModel && state.m->faceState)
     {
@@ -4260,13 +4256,15 @@ void BodyShapeEditor::RefineVertices(
 
     if (state.m->VertexDeltas.cols() == newDeltas.cols() && fitWeights.size() == newDeltas.cols() && haveVD)
     {
-        // Refinement runs at scale=1 internally (see the bake above), so
-        // newDeltas is already in stored (raw) space — just add it on
-        // weighted by the fit mask. Accumulate so mask=0 preserves the
-        // prior VD instead of being overwritten — fix for laplacian eating
-        // VD on far-from-scan / unmasked regions.
+        // newDeltas is the *change* in scaled (world) space — same scale we
+        // baked the prior VD with. VertexDeltas is stored raw and Evaluate-
+        // State multiplies by VertexDeltaScale on use, so divide here to
+        // round-trip correctly. Accumulate additively so the unmasked side
+        // preserves existing delta instead of getting overwritten — fix for
+        // laplacian eating VD.
+        const float invScale = 1.0f / state.m->VertexDeltaScale;
         for (int i = 0; i < static_cast<int>(newDeltas.cols()); ++i)
-            state.m->VertexDeltas.col(i) += fitWeights(i) * newDeltas.col(i);
+            state.m->VertexDeltas.col(i) += fitWeights(i) * invScale * newDeltas.col(i);
     }
     else
     {
@@ -5424,14 +5422,14 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
             state->m->faceState = m->facePatchBlendModel->CreateState();
         }
 
-        float scaleFactor = 1.0f;
+    	float scaleFactor = 1.0f;
         if (Version > 11)
         {
             archive(scaleFactor);
         }
         if (!bRefitted)
         {
-            state->m->ScaleFactor = scaleFactor;
+        	state->m->ScaleFactor = scaleFactor;
         }
     }
 

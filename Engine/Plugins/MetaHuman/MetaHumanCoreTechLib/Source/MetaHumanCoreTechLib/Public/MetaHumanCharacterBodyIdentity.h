@@ -136,9 +136,9 @@ public:
 	/* Get the DNA vertices and vertex normals from the state */
 	UE_API FMetaHumanRigEvaluatedState GetVerticesAndVertexNormals() const;
 
-	/* Get body state evaluated with no deltas and with full deltas at scale 1.
+	/* Get body vertices evaluated with no deltas (OutNoDelta) and with full deltas at scale 1 (OutWithDelta).
 	   Neither modifies the current state - both operate on internal clones. */
-	UE_API void GetVerticesWithAndWithoutDeltas(FMetaHumanRigEvaluatedState& OutNoDelta, FMetaHumanRigEvaluatedState& OutWithDelta) const;
+	UE_API void GetVerticesWithAndWithoutDeltas(TArray<FVector3f>& OutNoDelta, TArray<FVector3f>& OutWithDelta) const;
 
 	/* Get the number of vertices per LOD */
 	UE_API TArray<int32> GetNumVerticesPerLOD() const;
@@ -203,9 +203,6 @@ public:
 	
 	/** Reset the body model only in body state, leaving the face unchanged */
 	UE_API void ResetBodyOnly();
-
-	/** Clear any vertex-level deltas from the body state */
-	UE_API void ClearVertexDeltas();
 
 	/** Get MetaHuman body type */
 	UE_API EMetaHumanBodyType GetMetaHumanBodyType() const;
