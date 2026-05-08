@@ -38,6 +38,8 @@ private:
 	TSharedPtr<ControlRigDynamicsEditor::FCVarOverrideToggleBinding>         ShowSoftConstraintsBinding;
 	TSharedPtr<ControlRigDynamicsEditor::FCVarOverrideToggleBinding>         ShowAngleLimitsBinding;
 	TSharedPtr<ControlRigDynamicsEditor::FCVarOverrideToggleBinding>         ShowConeLimitsBinding;
+	TSharedPtr<ControlRigDynamicsEditor::FCVarOverrideToggleBinding>         ShowForceFieldsBinding;
+	TSharedPtr<ControlRigDynamicsEditor::FCVarOverrideNumericBinding<float>> ForceFieldDebugScaleBinding;
 	TSharedPtr<ControlRigDynamicsEditor::FCVarEnumDropdownBinding>           ParticleValueDisplayBinding;
 	TSharedPtr<ControlRigDynamicsEditor::FCVarSimpleToggleBinding>           EnableDrawInterfaceInGameBinding;
 	TSharedPtr<ControlRigDynamicsEditor::FCVarSimpleToggleBinding>           AnimNodeControlRigDebugBinding;

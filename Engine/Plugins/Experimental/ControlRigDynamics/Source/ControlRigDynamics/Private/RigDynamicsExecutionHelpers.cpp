@@ -3,6 +3,7 @@
 #include "RigDynamicsExecutionHelpers.h"
 
 #include "RigDynamicsHelpers.h"
+#include "RigDynamicsSolver.h"
 
 #include "Rigs/RigHierarchyController.h"
 #include "Units/RigUnitContext.h"
@@ -485,5 +486,29 @@ FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset1_Execute()
 			}
 		}
 
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchyAddDynamicsParticleForceField_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	FRigDynamicsSolverComponent* SolverComponent = GetSolver(*ExecuteContext.Hierarchy, DynamicsSolverComponentKey);
+	if (!SolverComponent)
+	{
+		return;
+	}
+	if (FRigDynamicsSolver* Solver = SolverComponent->GetDynamicsSolver())
+	{
+		Solver->AddFieldForcesToParticles(
+			*ExecuteContext.Hierarchy, *SolverComponent,
+			Space, FieldTransform, Type,
+			RadialForce, FieldCurves.RadialMultiplier.GetRichCurveConst(),
+			LinearForceDirection, LinearForce, FieldCurves.LinearMultiplier.GetRichCurveConst(),
+			RotationalForceAxis, RotationalForce, FieldCurves.RotationalMultiplier.GetRichCurveConst(),
+			ExecuteContext.GetDrawInterface(), bDrawDebug, DebugForceScale);
 	}
 }

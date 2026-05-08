@@ -558,6 +558,11 @@ struct FRigUnit_GetDynamicsSolverData : public FRigUnit_DynamicsBase
 	// particle's sim-space distance from the origin exceeded PositionThresholdForReset.
 	UPROPERTY(meta = (Output))
 	bool bPositionResetTriggered = false;
+
+	// True if the most recent step snapped the simulation back to the animation pose because the
+	// interval between successive evaluations exceeded EvaluationIntervalThresholdForReset.
+	UPROPERTY(meta = (Output))
+	bool bEvaluationIntervalResetTriggered = false;
 };
 
 

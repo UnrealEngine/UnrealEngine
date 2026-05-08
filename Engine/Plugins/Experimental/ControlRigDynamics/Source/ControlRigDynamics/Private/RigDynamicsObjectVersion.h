@@ -41,6 +41,7 @@ struct FRigDynamicsObjectVersion
 		SimulationSpaceRegrouping,
 		InertialForcePerTermAmounts,
 		SimulationAdditionalDrag,
+		EvaluationIntervalReset,
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,

@@ -236,5 +236,10 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsSolverSettings& Data)
 		Data.bResetFromPosition       = Data.PositionThresholdForReset       > 0.0f;
 		Data.bResetFromKinematicSpeed = Data.KinematicSpeedThresholdForReset > 0.0f;
 	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::EvaluationIntervalReset)
+	{
+		Ar << Data.bResetFromEvaluationInterval;
+		Ar << Data.EvaluationIntervalThresholdForReset;
+	}
 	return Ar;
 }

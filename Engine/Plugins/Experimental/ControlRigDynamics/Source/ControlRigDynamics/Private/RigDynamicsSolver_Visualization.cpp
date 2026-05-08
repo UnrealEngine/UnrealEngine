@@ -40,9 +40,21 @@ TAutoConsoleVariable<int> CVarControlRigDynamicsShowConeLimitsOverride(
 	TEXT("ControlRig.Dynamics.ShowConeLimitsOverride"), -1,
 	TEXT("Whether to draw cone limits (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
 
+TAutoConsoleVariable<int> CVarControlRigDynamicsShowForceFieldsOverride(
+	TEXT("ControlRig.Dynamics.ShowForceFieldsOverride"), -1,
+	TEXT("Whether per-instance force-field debug drawing is enabled (requires visualization to be enabled). -1 uses the field node's bDrawDebug pin, 0 forces drawing to be disabled, 1 forces it to be enabled."));
+
+TAutoConsoleVariable<float> CVarControlRigDynamicsForceFieldDebugScaleOverride(
+	TEXT("ControlRig.Dynamics.ForceFieldDebugScaleOverride"), -1.0f,
+	TEXT("Override on the field node's DebugForceScale. Negative uses the field node's pin value; non-negative forces this scale (0 hides arrows; larger values elongate them)."));
+
 TAutoConsoleVariable<FString> CVarControlRigDynamicsParticleValueDisplayOverride(
 	TEXT("ControlRig.Dynamics.ParticleValueDisplayOverride"), TEXT(""),
 	TEXT("Override for the per-particle numeric overlay. Empty string uses the visualization setting; otherwise the name of an ERigDynamicsParticleValueDisplay value (None, Radius, Mass, GravityMultiplier, Strength, DampingRatio, ExtraDamping, Drag, TargetMode, AngleLimit, AngleLimitStrength). Invalid strings silently fall back to the setting."));
+
+// Owned by RigDynamicsSolverExecution.cpp; re-declared here so the force-field draw helpers can
+// gate themselves the same way the step node does.
+extern TAutoConsoleVariable<int32> CVarControlRigDynamicsAllowVisualization;
 
 //======================================================================================================================
 inline bool GetControlRigDynamicsShow(const bool SettingsValue, const TAutoConsoleVariable<int>& CVar)
@@ -93,6 +105,19 @@ bool RigDynamicsShouldVisualize(const FRigDynamicsVisualizationSettings& Visuali
 }
 
 //======================================================================================================================
+bool ShouldDrawForceFieldDebug(const bool SettingsValue)
+{
+	return GetControlRigDynamicsShow(SettingsValue, CVarControlRigDynamicsShowForceFieldsOverride);
+}
+
+//======================================================================================================================
+float GetForceFieldDebugScale(const float SettingsValue)
+{
+	const float Override = CVarControlRigDynamicsForceFieldDebugScaleOverride.GetValueOnAnyThread();
+	return Override < 0.0f ? SettingsValue : Override;
+}
+
+//======================================================================================================================
 namespace RigDynamicsSolverDraw
 {
 	const FLinearColor SimulatedParticleColor = FColor::Yellow;
@@ -102,6 +127,7 @@ namespace RigDynamicsSolverDraw
 	const FLinearColor ConstraintColor        = FColor::White;  // target/satisfied portion
 	const FLinearColor StretchColor           = FColor::Green;  // over-extended portion
 	const FLinearColor CompressColor          = FColor::Red;    // "needs to grow" overhang
+	const FLinearColor ForceFieldColor        = FLinearColor(1.0f, 0.0f, 1.0f); // magenta
 
 	// Angle-limit and cone-limit cones share a primitive but use different colour families so they
 	// can be told apart at a glance when both are enabled. The "exceeded" variants are red with the
@@ -523,5 +549,80 @@ void FRigDynamicsSolver::Draw(
 				FTransform::Identity, ComponentSpacePos, FString::Printf(TEXT("%.2f"), Value), FLinearColor::White);
 		}
 	}
+}
+
+//======================================================================================================================
+void DrawForceFieldEllipsoid(
+	FRigVMDrawInterface* DI, const FTransform& Pose, const FVector& Radii,
+	float Thickness, int32 Detail)
+{
+	if (!DI || CVarControlRigDynamicsAllowVisualization.GetValueOnAnyThread() == 0)
+	{
+		return;
+	}
+
+	const int32 NumSides = FMath::Max(Detail, 6);
+	const float StepAngle = TWO_PI / static_cast<float>(NumSides);
+
+	TArray<FVector, TInlineAllocator<32>> Points;
+	Points.Reserve(NumSides + 1);
+
+	// XY ring (Z = 0 in field-local space)
+	Points.Reset();
+	for (int32 i = 0; i <= NumSides; ++i)
+	{
+		const float Theta = StepAngle * i;
+		const FVector LocalP(Radii.X * FMath::Cos(Theta), Radii.Y * FMath::Sin(Theta), 0.0);
+		Points.Add(Pose.TransformPositionNoScale(LocalP));
+	}
+	DI->DrawLineStrip(FTransform::Identity, Points, RigDynamicsSolverDraw::ForceFieldColor, Thickness);
+
+	// YZ ring (X = 0 in field-local space)
+	Points.Reset();
+	for (int32 i = 0; i <= NumSides; ++i)
+	{
+		const float Theta = StepAngle * i;
+		const FVector LocalP(0.0, Radii.Y * FMath::Cos(Theta), Radii.Z * FMath::Sin(Theta));
+		Points.Add(Pose.TransformPositionNoScale(LocalP));
+	}
+	DI->DrawLineStrip(FTransform::Identity, Points, RigDynamicsSolverDraw::ForceFieldColor, Thickness);
+
+	// XZ ring (Y = 0 in field-local space)
+	Points.Reset();
+	for (int32 i = 0; i <= NumSides; ++i)
+	{
+		const float Theta = StepAngle * i;
+		const FVector LocalP(Radii.X * FMath::Cos(Theta), 0.0, Radii.Z * FMath::Sin(Theta));
+		Points.Add(Pose.TransformPositionNoScale(LocalP));
+	}
+	DI->DrawLineStrip(FTransform::Identity, Points, RigDynamicsSolverDraw::ForceFieldColor, Thickness);
+}
+
+//======================================================================================================================
+void DrawForceFieldArrow(
+	FRigVMDrawInterface* DI, const FVector& Origin, const FVector& Vector,
+	float Thickness)
+{
+	if (!DI || CVarControlRigDynamicsAllowVisualization.GetValueOnAnyThread() == 0)
+	{
+		return;
+	}
+
+	const float Length = static_cast<float>(Vector.Size());
+	if (Length < KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	// Pick a perpendicular axis using the same up-guess pattern as DrawAngleLimit. Side controls
+	// the barb placement on FRigVMDrawInterface::DrawArrow: the barbs sit Side.Size() back along
+	// Direction from the tip, offset by ±Side perpendicular to the shaft.
+	const FVector Dir = Vector / Length;
+	const FVector UpGuess = (FMath::Abs(Dir.Z) < 0.9f) ? FVector(0.0, 0.0, 1.0) : FVector(1.0, 0.0, 0.0);
+	const FVector PerpUnit = FVector::CrossProduct(Dir, UpGuess).GetSafeNormal();
+	const FVector Side = PerpUnit * (Length * 0.15f);
+
+	const FTransform WorldOffset(FQuat::Identity, Origin);
+	DI->DrawArrow(WorldOffset, Vector, Side, RigDynamicsSolverDraw::ForceFieldColor, Thickness);
 }
 

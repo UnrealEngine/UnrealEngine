@@ -300,6 +300,7 @@ FRigUnit_GetDynamicsSolverData_Execute()
 			bTeleportDetected = State.WasTeleportDetectedInLastUpdate();
 			bKinematicSpeedResetTriggered = Solver->WasKinematicSpeedResetInLastStep();
 			bPositionResetTriggered = Solver->WasPositionResetInLastStep();
+			bEvaluationIntervalResetTriggered = Solver->WasEvaluationIntervalResetInLastStep();
 		}
 	}
 }

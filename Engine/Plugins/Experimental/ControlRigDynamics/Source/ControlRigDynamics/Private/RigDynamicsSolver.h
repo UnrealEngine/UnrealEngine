@@ -15,6 +15,7 @@ using RigParticleSimulation::FSimVector2D;
 
 struct FRigVMExecuteContext;
 struct FRigVMDrawInterface;
+struct FRichCurve;
 class URigHierarchy;
 
 //======================================================================================================================
@@ -23,6 +24,35 @@ class URigHierarchy;
 // & ParticleValueDisplayOverride CVars
 //======================================================================================================================
 bool RigDynamicsShouldVisualize(const FRigDynamicsVisualizationSettings& VisualizationSettings);
+
+//======================================================================================================================
+// Returns the effective per-call bDrawDebug for the force-field node, after applying the
+// ControlRig.Dynamics.ShowForceFieldsOverride CVar (-1 = use SettingsValue, 0/1 = force).
+//======================================================================================================================
+bool ShouldDrawForceFieldDebug(bool SettingsValue);
+
+//======================================================================================================================
+// Returns the effective DebugForceScale for the force-field node, after applying the
+// ControlRig.Dynamics.ForceFieldDebugScaleOverride CVar (negative = use SettingsValue).
+//======================================================================================================================
+float GetForceFieldDebugScale(float SettingsValue);
+
+//======================================================================================================================
+// Traces three orthogonal ellipses (XY/YZ/XZ planes in the pose's local frame) using DrawLineStrip.
+// Detail is per-ring segment count. No-op if DI is null or the ControlRig.Dynamics.AllowVisualization
+// CVar is disabled.
+//======================================================================================================================
+void DrawForceFieldEllipsoid(
+	FRigVMDrawInterface* DI, const FTransform& Pose, const FVector& Radii,
+	float Thickness = 0.0f, int32 Detail = 24);
+
+//======================================================================================================================
+// Draws an arrow from Origin along Vector (Vector is in the same component space as Origin). Barbs
+// scale with arrow length. No-op if DI is null, the CVar is disabled, or Vector is near-zero.
+//======================================================================================================================
+void DrawForceFieldArrow(
+	FRigVMDrawInterface* DI, const FVector& Origin, const FVector& Vector,
+	float Thickness = 0.0f);
 
 //======================================================================================================================
 // This is the main solver for Dynamics, handling the particles and constraints, as well as reading
@@ -64,11 +94,40 @@ public:
 	// (or tracking pass-through). Used by inspection nodes.
 	const FRigDynamicsSimulationSpaceState& GetSimulationSpaceState() const { return SimulationSpaceState; }
 
+	// Adds a per-particle FRigDynamicsParticleForce on every simulated particle that lies inside
+	// the given ellipsoidal field, computed from a radial + linear + rotational contribution shaped
+	// by the supplied per-radius-fraction curves. The field's transform's translation+rotation
+	// gives the ellipsoid centre and orientation. The transform's scale gives the per-axis radii.
+	// Particles outside the ellipsoid are not affected. Passing nullptr for any curve makes that
+	// contribution a flat 1.0.
+	void AddFieldForcesToParticles(
+		URigHierarchy&                     Hierarchy,
+		const FRigDynamicsSolverComponent& SolverComponent,
+		const ERigDynamicsSimulationSpace  FieldSpace,
+		const FTransform&                  FieldTransform,
+		const EPhysicsControlForceType     Type,
+		const float                        RadialForce,
+		const FRichCurve*                  RadialMultiplier,
+		const FVector&                     LinearForceDirection,
+		const float                        LinearForce,
+		const FRichCurve*                  LinearMultiplier,
+		const FVector&                     RotationalForceAxis,
+		const float                        RotationalForce,
+		const FRichCurve*                  RotationalMultiplier,
+		FRigVMDrawInterface*               DrawInterface,
+		const bool                         bDrawDebug,
+		const float                        DebugForceScale);
+
 	// True if KinematicSpeedThresholdForReset tripped during the most recent full StepSimulation.
 	bool WasKinematicSpeedResetInLastStep() const { return bKinematicSpeedResetInLastStep; }
 
 	// True if PositionThresholdForReset tripped during the most recent full StepSimulation.
 	bool WasPositionResetInLastStep() const { return bPositionResetInLastStep; }
+
+	// True if a long interval between solver evaluations was detected during the most recent full
+	// StepSimulation (gated by bResetFromEvaluationInterval / EvaluationIntervalThresholdForReset
+	// on the solver).
+	bool WasEvaluationIntervalResetInLastStep() const { return bEvaluationIntervalResetInLastStep; }
 
 private:
 	// Returns the index into ComponentInfos/Particles for the given element, or INDEX_NONE
@@ -193,6 +252,13 @@ private:
 	// Exposed read-only via the Was*InLastStep accessors and surfaced through the Get-data node.
 	bool bKinematicSpeedResetInLastStep = false;
 	bool bPositionResetInLastStep = false;
+	bool bEvaluationIntervalResetInLastStep = false;
+
+	// Absolute time (from the rig's ExecuteContext) at the end of the most recent StepSimulation
+	// call. Sentinel < 0 means "no prior evaluation" - the interval test is skipped on the first
+	// frame after instantiation. Populated regardless of bResetFromEvaluationInterval so toggling
+	// the flag on doesn't have a one-frame priming delay.
+	double LastEvaluationAbsoluteTime = -1.0;
 
 	// Each array here here is paired with the relevant one in the simulation state. Infos contain
 	// data that refers to control rig, and is used to process inputs. The simulation state data are

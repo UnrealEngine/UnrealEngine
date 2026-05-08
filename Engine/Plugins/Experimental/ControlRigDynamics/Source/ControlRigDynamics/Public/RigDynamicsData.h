@@ -192,6 +192,17 @@ struct FRigDynamicsSolverSettings
 	// animation has teleports/jumps etc.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (ClampMin = "0.0", EditCondition = "bResetFromKinematicSpeed", Units = "CentimetersPerSecond"))
 	float KinematicSpeedThresholdForReset = 10000.0f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (InlineEditConditionToggle))
+	bool bResetFromEvaluationInterval = false;
+
+	// If the time between successive solver evaluations (measured via the rig's absolute time)
+	// exceeds this value AND is also greater than the frame's delta time, the pose and velocities
+	// of all objects in the simulation are reset. This detects cases where evaluation was genuinely
+	// skipped - e.g. the rig stopped being ticked, or the editor was paused, without triggering
+	// just because the frame's delta time was rather large.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (ClampMin = "0.0", EditCondition = "bResetFromEvaluationInterval", Units = "Seconds"))
+	float EvaluationIntervalThresholdForReset = 0.1f;
 };
 
 //======================================================================================================================
