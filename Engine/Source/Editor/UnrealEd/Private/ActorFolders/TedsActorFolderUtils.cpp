@@ -8,6 +8,7 @@
 #include "DataStorage/Features.h"
 #include "Editor.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
@@ -48,6 +49,17 @@ namespace UE::Editor::DataStorage::ActorFolders
 		
 		void UnregisterFolder_Internal(ICoreProvider* Storage, const FFolder& Folder)
 		{
+			// Sync the parent folder (if it has one) before removing this row so it can update after losing the child folder
+			const FFolder ParentFolder = Folder.GetParent();
+			if (!ParentFolder.IsNone())
+			{
+				const RowHandle ParentRow = LookupMappedRow(Storage, ParentFolder);
+				if (Storage->IsRowAvailable(ParentRow) && Storage->HasColumns<FFolderTag>(ParentRow))
+				{
+					Storage->AddColumn<FFolderVisibilityDirtyTag>(ParentRow);
+				}
+			}
+			
 			if (Folder.GetActorFolder())
 			{
 				ICompatibilityProvider* StorageCompat = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
