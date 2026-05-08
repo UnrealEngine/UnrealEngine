@@ -23,6 +23,7 @@
 #include "Sound/SoundNodeWavePlayer.h"
 #include "Sound/SoundWave.h"
 #include "Tracks/MovieSceneAudioTrack.h"
+#include "Tracks/MovieSceneCinematicShotTrack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAudioSystem)
 
@@ -384,10 +385,10 @@ private:
 		check(AudioSection != nullptr);
 		check(AudioComponent != nullptr);
 
-		// When bRootMovieSceneIsRecordingAudio (e.g. MRQ is active) and the audio section doesn't end in this camera cut,
+		// When bRootMovieSceneIsRecordingAudio (e.g. MRQ is active) and the audio section doesn't end in this cinematic shot or camera cut,
 		// use EPreAnimatedAudioStateType::AudioComponentLifespanBeyondCurrentCameraCut.
-		// This is applied on the first frame of each camera cut, flagged by setting EvaluationData->AudioComponentLifespanControlSection
-		// to the current camera cut.
+		// This is applied on the first frame of each cinematic shot and camera cut, flagged by setting EvaluationData->AudioComponentLifespanControlSection
+		// to the current cinematic shot or camera cut.
 		// When not bRootMovieSceneIsRecordingAudio, EvaluationData->AudioComponentLifespanControlSection is set to the AudioSection itself,
 		// and is thus applied once for the life of the audio component / evaluation data.
 		UMovieSceneSection* CurrentLifespanControlSection = AudioSection;
@@ -397,20 +398,41 @@ private:
 			check(Instance.GetSharedPlaybackState()->GetRootSequence() != nullptr);
 			const UMovieScene* RootMovieScene = Instance.GetSharedPlaybackState()->GetRootSequence()->GetMovieScene();
 			const UMovieSceneTrack* CameraCutTrack = RootMovieScene->GetCameraCutTrack();
-			if (CameraCutTrack)
+			const UMovieSceneTrack* MovieSceneCinematicShotTrack = RootMovieScene->FindTrack<UMovieSceneCinematicShotTrack>();
+			if (CameraCutTrack || MovieSceneCinematicShotTrack)
 			{
 				const FFrameNumber CurrentFrame = Context.GetTime().FrameNumber;
 				const FFrameNumber AudioSectionEndFrame = AudioSection->GetExclusiveEndFrame();
-				for (UMovieSceneSection* CameraCutSection : CameraCutTrack->GetAllSections())
+				if (MovieSceneCinematicShotTrack)
 				{
-					if (CameraCutSection && CameraCutSection->GetRange().Contains(CurrentFrame)) // determine current camera cut
+					for (UMovieSceneSection* MovieSceneCinematicShotSection : MovieSceneCinematicShotTrack->GetAllSections())
 					{
-						CurrentLifespanControlSection = CameraCutSection;
-						if (!CameraCutSection->GetRange().Contains(AudioSectionEndFrame))
+						if (MovieSceneCinematicShotSection && MovieSceneCinematicShotSection->GetRange().Contains(CurrentFrame)) // determine current cinematic shot
 						{
-							LifespanType = EPreAnimatedAudioStateType::AudioComponentLifespanBeyondCurrentCameraCut;
+							CurrentLifespanControlSection = MovieSceneCinematicShotSection;
+							if (!MovieSceneCinematicShotSection->GetRange().Contains(AudioSectionEndFrame))
+							{
+								LifespanType = EPreAnimatedAudioStateType::AudioComponentLifespanBeyondCurrentCameraCut;
+							}
+							break;
 						}
-						break;
+					}
+				}
+				// If no cinematic section contains the audio section's end frame, check if a camera cut section contains it instead.
+				// If either contains the audio section's end frame, use EPreAnimatedAudioStateType::AudioComponentLifespanBeyondCurrentCameraCut.
+				if (CameraCutTrack && LifespanType != EPreAnimatedAudioStateType::AudioComponentLifespanBeyondCurrentCameraCut)
+				{
+					for (UMovieSceneSection* CameraCutSection : CameraCutTrack->GetAllSections())
+					{
+						if (CameraCutSection && CameraCutSection->GetRange().Contains(CurrentFrame)) // determine current camera cut
+						{
+							CurrentLifespanControlSection = CameraCutSection;
+							if (!CameraCutSection->GetRange().Contains(AudioSectionEndFrame))
+							{
+								LifespanType = EPreAnimatedAudioStateType::AudioComponentLifespanBeyondCurrentCameraCut;
+							}
+							break;
+						}
 					}
 				}
 			}
