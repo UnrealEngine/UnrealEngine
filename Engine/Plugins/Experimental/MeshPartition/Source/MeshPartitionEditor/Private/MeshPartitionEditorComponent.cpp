@@ -253,9 +253,8 @@ void UMeshPartitionEditorComponent::PostRegisterMegaMeshComponents()
 		World->PersistentLevel->OnLoadedActorRemovedFromLevelEvent.AddUObject(this, &UMeshPartitionEditorComponent::OnLoadedActorRemovedFromLevel);
 	}
 	// Auto-managed by the pipeline; transient so transactions never capture it.
-	FActorSpawnParameters InteractiveSectionParams;
-	InteractiveSectionParams.ObjectFlags = RF_Transient;
-	InteractiveSection = World->SpawnActor<MeshPartition::AInteractiveSection>(MeshPartition::AInteractiveSection::StaticClass(), InteractiveSectionParams);
+	
+	InteractiveSection = SpawnTransientActor<MeshPartition::AInteractiveSection>();
 
 	constexpr bool bIsHidden = true;
 	InteractiveSection->SetParent(Cast<AMeshPartition>(GetOwner()));
@@ -740,6 +739,16 @@ AActor* UMeshPartitionEditorComponent::SpawnBaseModifier(FDynamicMesh3&& InMesh,
 	}
 
 	return NewActor;
+}
+
+AActor* UMeshPartitionEditorComponent::SpawnTransientActor(TSubclassOf<AActor> InClass, const FTransform& InTransform)
+{
+	UWorld* World = GetWorld();
+	check(World);
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags = RF_Transient;
+	SpawnParams.OverrideLevel = World->PersistentLevel;
+	return World->SpawnActor(InClass, &InTransform, SpawnParams);
 }
 
 void UMeshPartitionEditorComponent::UpdateMaterial()
@@ -1746,10 +1755,7 @@ void UMeshPartitionEditorComponent::FinalizePreviewSectionBuilds()
 
 			TSharedPtr<const MeshPartition::FMeshData> ProcessedMesh = TaskHandle.GetTask()->GetMesh();
 
-			// Transient: managed entirely by the pipeline, never serialized.
-			FActorSpawnParameters PreviewSectionSpawnParams;
-			PreviewSectionSpawnParams.ObjectFlags = RF_Transient;
-			MeshPartition::APreviewSection* PreviewSection = World->SpawnActor<MeshPartition::APreviewSection>(MeshPartition::APreviewSection::StaticClass(), TaskHandle.GetTask()->GetTransform(), PreviewSectionSpawnParams);
+			MeshPartition::APreviewSection* PreviewSection = SpawnTransientActor<MeshPartition::APreviewSection>(TaskHandle.GetTask()->GetTransform());
 
 			TSharedPtr<const MeshPartition::FSectionChannels> SectionChannel = TaskHandle.GetTask()->GetSectionChannels();
 
