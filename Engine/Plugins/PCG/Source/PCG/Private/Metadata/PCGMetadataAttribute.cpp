@@ -1703,7 +1703,8 @@ FInstancedPropertyBag FPCGMetadataAttributeBase::BuildStructForDebug(PCGMetadata
 
 	FInstancedPropertyBag Result;
 
-	FPropertyBagPropertyDesc Desc{Name, UnderlyingProperty->GetProperty()->Inner};
+	// Property system doesn't like a None name for the properties, so use `_` to differentiate.
+	FPropertyBagPropertyDesc Desc{Name == NAME_None ? "_None_" : Name, UnderlyingProperty->GetProperty()->Inner};
 
 	const UPropertyBag* PropertyBag = UPropertyBag::GetOrCreateFromDescs(MakeConstArrayView(&Desc, 1));
 	Result.InitializeFromBagStruct(PropertyBag);
