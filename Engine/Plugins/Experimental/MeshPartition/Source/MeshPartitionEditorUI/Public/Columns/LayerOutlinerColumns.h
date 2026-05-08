@@ -53,7 +53,7 @@ struct FIsMegaMeshObjectTag final : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
-USTRUCT(meta = (DisplayName = "Is this Object a Mega Mesh Modifier"))
+USTRUCT(meta = (DisplayName = "Is this Object a Mesh Partition Modifier"))
 struct FIsMegaMeshModifierTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
@@ -71,19 +71,19 @@ struct FMegaMeshAffectsFilterBounds final : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
-USTRUCT(meta = (DisplayName = "Is this Mega Mesh Modifier assigned to a Mega Mesh?"))
+USTRUCT(meta = (DisplayName = "Is this Mesh Partition Modifier assigned to a Mesh Partition?"))
 struct FIsMegaMeshModifierAssignedTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
 
-USTRUCT(meta = (DisplayName = "Not Hidden in MegaMesh Outliner"))
+USTRUCT(meta = (DisplayName = "Not Hidden in Mesh Partition Outliner"))
 struct FMegaMeshNotHiddenInOutlinerTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 }; 
 
-USTRUCT(meta = (DisplayName = "MegaMesh Timing Statistics"))
+USTRUCT(meta = (DisplayName = "Mesh Partition Timing Statistics"))
 struct FMegaMeshTimingStatistics : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
@@ -211,7 +211,7 @@ struct FMegaMeshLayerNameColumn final : public FEditorDataStorageColumn
 	FName Name;
 };
 
-USTRUCT(meta = (DisplayName = "This row is visible in the megamesh outliner"))
+USTRUCT(meta = (DisplayName = "This row is visible in the Mesh Partition outliner"))
 struct FIsMegaMeshActiveInOutlinerTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()

@@ -680,7 +680,7 @@ void UExpandTool::Mirror()
 
 void UExpandTool::CreateNewBaseModifiers()
 {
-	GetToolManager()->BeginUndoTransaction(LOCTEXT("MegaMeshExpandToolTransactionName", "MegaMesh Expand Tool"));
+	GetToolManager()->BeginUndoTransaction(LOCTEXT("MegaMeshExpandToolTransactionName", "Mesh Partition Expand Tool"));
 
 	for (const UPreviewMesh* const PreviewMesh : PreviewMeshes)
 	{

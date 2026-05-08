@@ -237,7 +237,7 @@ void UStitchTool::OnShutdown(EToolShutdownType InShutdownType)
 	if (InShutdownType == EToolShutdownType::Accept)
 	{
 		check(CurrentMesh.IsValid());
-		GetToolManager()->BeginUndoTransaction(LOCTEXT("MegaMeshStitchTransactionName", "Stitch MegaMesh"));
+		GetToolManager()->BeginUndoTransaction(LOCTEXT("MegaMeshStitchTransactionName", "Stitch Mesh Partition"));
 		UE::ToolTarget::CommitDynamicMeshUpdate(Target, *CurrentMesh.Get(), true);
 
 		// We consume the actor that gets stitched into the megamesh, destroy it now.

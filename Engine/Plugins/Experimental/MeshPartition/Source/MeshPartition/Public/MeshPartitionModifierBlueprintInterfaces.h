@@ -25,7 +25,7 @@ class IModifierBlueprintInterface
 
 public:
 	/**  */
-	UFUNCTION(BlueprintCallable, Category = "MegaMeshModifier", meta = (DisplayName = "Set Affected MegaMesh"))
+	UFUNCTION(BlueprintCallable, Category = "MeshPartitionModifier", meta = (DisplayName = "Set Affected Mesh Partition"))
 	virtual void BP_SetAffectedMegaMesh(AMeshPartition* InMegaMesh) = 0;
 };
 

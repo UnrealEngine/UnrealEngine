@@ -243,10 +243,10 @@ void FMegaMeshEditorUIModule::RegisterTabSpawners(const TSharedPtr<FWorkspaceIte
 		UnregisterTabSpawners();
 	}
 
-	FTabSpawnerEntry& MegaMeshSettingsSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner("MegaMeshSettings",
+	FTabSpawnerEntry& MegaMeshSettingsSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner("MeshPartitionOutliner",
 		FOnSpawnTab::CreateRaw(this, &FMegaMeshEditorUIModule::MakeMegaMeshSettingsTab))
-		.SetDisplayName(LOCTEXT("MegaMeshEditorMegaMeshSettingsTitle", "Mega Mesh Settings"))
-		.SetTooltipText(LOCTEXT("MegaMeshEditorMegaMeshSettingsTooltipText", "Open the Mega Mesh Settings tab, which allows control over Mega Mesh processing layers and modifier visuals."))
+		.SetDisplayName(LOCTEXT("MeshPartitionEditorMeshPartitionOutlinerTitle", "Mesh Partition Outliner"))
+		.SetTooltipText(LOCTEXT("MeshPartitionEditorMeshPartitionOutlinerTooltipText", "Open the Mesh Partition Outliner tab, which allows control over Mesh Partition processing layers and modifier visuals."))
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetDeveloperToolsMiscCategory())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.LandscapeComponent"));
 
@@ -262,7 +262,7 @@ void FMegaMeshEditorUIModule::UnregisterTabSpawners()
 {
 	bHasRegisteredTabSpawners = false;
 
-	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner("MegaMeshSettings");
+	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner("MeshPartitionOutliner");
 }
 
 TSharedRef<SDockTab> FMegaMeshEditorUIModule::MakeMegaMeshSettingsTab(const FSpawnTabArgs&)
@@ -288,8 +288,8 @@ TSharedRef<SWidget> FMegaMeshEditorUIModule::GetMegaMeshSettings(const TSharedRe
 
 void FMegaMeshEditorUIModule::AddScalabilitySubMenu(FMenuBuilder& InMenuBuilder)
 {
-	InMenuBuilder.AddSubMenu(LOCTEXT("MegaMeshScalability", "MegaMesh Scalability"),
-							LOCTEXT("MegaMeshScalability_Tooltip", "MegaMesh Scalability settings"),
+	InMenuBuilder.AddSubMenu(LOCTEXT("MegaMeshScalability", "Mesh Partition Scalability"),
+							LOCTEXT("MegaMeshScalability_Tooltip", "Mesh Partition Scalability settings"),
 							FNewMenuDelegate::CreateRaw(this, &FMegaMeshEditorUIModule::FillScalabilitySubmenu));
 }
 

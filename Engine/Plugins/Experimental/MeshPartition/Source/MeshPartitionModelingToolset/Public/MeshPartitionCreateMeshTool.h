@@ -86,7 +86,7 @@ public:
 	UPROPERTY(meta = (TransientToolProperty))
 	bool bShowGizmoOptions = false;
 
-	/** Should snap the boundary of the new mesh to the existing base mesh boundary.  Available only if this mesh is being added to an existing Mega Mesh. */
+	/** Should snap the boundary of the new mesh to the existing base mesh boundary.  Available only if this mesh is being added to an existing Mesh Partition. */
 	UPROPERTY(EditAnywhere, Category = Snapping, meta = (EditCondition = "bEnableSnapOptions", HideEditConditionToggle))
 	bool bSnapToExistingMegaMesh;
 

@@ -50,74 +50,74 @@ struct FCompiledSectionBuildInfo
 
 public:
 	// Uniquely identifies the build job that produced this section.
-	UPROPERTY(VisibleAnywhere, Category = "MegaMesh", meta = (NoResetToDefault))
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition", meta = (NoResetToDefault))
 	FGuid BuildKey;
 
 	// Name of the Build Variant that produced this section.
-	UPROPERTY(VisibleAnywhere, Category = "MegaMesh", meta = (NoResetToDefault))
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition", meta = (NoResetToDefault))
 	FName BuildVariantName;
 
 	// Definition used to build this section (asset reference)
-	UPROPERTY(VisibleAnywhere, Category = "MegaMesh")
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	FTopLevelAssetPath MegaMeshDefinitionPath;
 
 	// list of ModifierPaths for each base modifier in this compiled section
-	UPROPERTY(VisibleAnywhere, Category = "MegaMesh")
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	TArray<FSoftObjectPath> BaseModifierPaths;
 
 	// hash of ALL of the Modifiers affecting this compiled section (base modifiers and non-base modifiers) -- used to detect changes to modifier settings
-	UPROPERTY(VisibleAnywhere, Category = "MegaMesh")
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	FGuid ModifiersHash;
 
 	// package names for all asset dependencies, gathered from modifiers affecting this section
-	UPROPERTY(VisibleAnywhere, Category = "MegaMesh")
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	TArray<FName> PackageDependencies;
 
 	// hash of ALL of the Packages affecting this compiled section (detects if any package has changed)
-	UPROPERTY(VisibleAnywhere, Category = "MegaMesh")
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	FGuid PackageHash;
 
 #if WITH_EDITORONLY_DATA
 	// partial hash of each individual package dependency, useful to debug invalidation behaviors
-	UPROPERTY(VisibleAnywhere, Category = "MegaMesh")
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	TArray<uint32> PackageChecksums;
 #endif // WITH_EDITORONLY_DATA
 
 	// hash of ALL Modifier Paths affecting this compiled section -- used by PackageHash to detect when a modifier is added or removed
-	UPROPERTY(VisibleAnywhere, Category = "MegaMesh")
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	FGuid ModifierSetHash;
 
 	// class names for all modifier classes used to construct this compiled section
-	UPROPERTY(VisibleAnywhere, Category = "MegaMesh")
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	TArray<FName> ClassDependencies;
 
 	// hash of the MegaMeshClassVersion for each class in the list above -- used to detect when modifier class implementations are changed
-	UPROPERTY(VisibleAnywhere, Category = "MegaMesh")
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	FGuid ClassHash;
 
 #if WITH_EDITORONLY_DATA
 	// partial hash of each individual class dependency, useful to debug invalidation behaviors
-	UPROPERTY(VisibleAnywhere, Category = "MegaMesh")
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	TArray<uint32> ClassChecksums;
 #endif // WITH_EDITORONLY_DATA
 
 	// hash of the general MegaMeshDefinition and specific BuildVariant settings that produced this compiled section
-	UPROPERTY(VisibleAnywhere, Category = "MegaMesh")
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	FGuid BuildVariantHash;
 
 	// actor desc GUID of the AMegaMesh actor
-	UPROPERTY(VisibleAnywhere, Category = "MegaMesh")
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	FGuid MegaMeshGUID;
 
 	// path to the AMegaMesh actor this was built for
-	UPROPERTY(VisibleAnywhere, Category = "MegaMesh")
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	FSoftObjectPath MegaMeshPath;
 
 	// Sentinel for sections not produced by a grid-aligned split.
 	static inline const FIntVector InvalidGridCellCoord = FIntVector(MIN_int32, MIN_int32, MIN_int32);
 
 	// Absolute world-space grid coordinate of this section's cell.
-	UPROPERTY(VisibleAnywhere, Category = "MegaMesh", meta = (NoResetToDefault))
+	UPROPERTY(VisibleAnywhere, Category = "MeshPartition", meta = (NoResetToDefault))
 	FIntVector GridCellCoord = InvalidGridCellCoord;
 
 	// Grid configuration that produced this section (CellSize=0 means non-grid section).

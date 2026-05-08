@@ -58,12 +58,12 @@ void FMegaMeshModelingToolsetModule::ShutdownModule()
 
 FText FMegaMeshModelingToolsetModule::GetExtensionName()
 {
-	return LOCTEXT("MegaMeshTools_ExtensionName", "MegaMeshTools");
+	return LOCTEXT("MegaMeshTools_ExtensionName", "MeshPartitionTools");
 }
 
 FText FMegaMeshModelingToolsetModule::GetToolSectionName()
 {
-	return LOCTEXT("MegaMeshTools_SectionName", "Mega Mesh");
+	return LOCTEXT("MegaMeshTools_SectionName", "Mesh Partition");
 }
 
 void FMegaMeshModelingToolsetModule::GetExtensionTools(const FExtensionToolQueryInfo& Info, TArray<FExtensionToolDescription>& OutTools)
@@ -71,7 +71,7 @@ void FMegaMeshModelingToolsetModule::GetExtensionTools(const FExtensionToolQuery
 	const FMegaMeshModelingToolCommands& Commands = FMegaMeshModelingToolCommands::Get();
 	{
 		FExtensionToolDescription ToolDesc;
-		ToolDesc.ToolName = LOCTEXT("MegaMeshConvertTool", "Mega Mesh Convert");
+		ToolDesc.ToolName = LOCTEXT("MegaMeshConvertTool", "Mesh Partition Convert");
 		ToolDesc.ToolCommand = Commands.BeginConvertMeshTool;
 		ToolDesc.ToolBuilder = NewObject<MeshPartition::UConvertToolBuilder>();
 		OutTools.Add(ToolDesc);
@@ -79,7 +79,7 @@ void FMegaMeshModelingToolsetModule::GetExtensionTools(const FExtensionToolQuery
 
 	{
 		FExtensionToolDescription ToolDesc;
-		ToolDesc.ToolName = LOCTEXT("MegaMeshSplitTool", "Mega Mesh Split");
+		ToolDesc.ToolName = LOCTEXT("MegaMeshSplitTool", "Mesh Partition Split");
 		ToolDesc.ToolCommand = Commands.BeginSplitMeshTool;
 		ToolDesc.ToolBuilder = NewObject<MeshPartition::USplitToolBuilder>();
 		OutTools.Add(ToolDesc);
@@ -87,7 +87,7 @@ void FMegaMeshModelingToolsetModule::GetExtensionTools(const FExtensionToolQuery
 
 	{
 		FExtensionToolDescription ToolDesc;
-		ToolDesc.ToolName = LOCTEXT("MegaMeshMergeTool", "Mega Mesh Merge");
+		ToolDesc.ToolName = LOCTEXT("MegaMeshMergeTool", "Mesh Partition Merge");
 		ToolDesc.ToolCommand = Commands.BeginMergeMeshTool;
 		ToolDesc.ToolBuilder = NewObject<MeshPartition::UMergeToolBuilder>();
 		OutTools.Add(ToolDesc);
@@ -103,7 +103,7 @@ void FMegaMeshModelingToolsetModule::GetExtensionTools(const FExtensionToolQuery
 
 	{
 		FExtensionToolDescription ToolDesc;
-		ToolDesc.ToolName = LOCTEXT("MegaMeshStitchTool", "Mega Mesh Stitch");
+		ToolDesc.ToolName = LOCTEXT("MegaMeshStitchTool", "Mesh Partition Stitch");
 		ToolDesc.ToolCommand = Commands.BeginStitchMeshTool;
 		ToolDesc.ToolBuilder = NewObject<MeshPartition::UStitchToolBuilder>();
 		OutTools.Add(ToolDesc);
@@ -111,7 +111,7 @@ void FMegaMeshModelingToolsetModule::GetExtensionTools(const FExtensionToolQuery
 
 	{
 		FExtensionToolDescription ToolDesc;
-		ToolDesc.ToolName = LOCTEXT("MegaMeshHeightmapImport", "Mega Mesh Heightmap Import");
+		ToolDesc.ToolName = LOCTEXT("MegaMeshHeightmapImport", "Mesh Partition Heightmap Import");
 		ToolDesc.ToolCommand = Commands.BeginHeightmapImport;
 		ToolDesc.ToolBuilder = NewObject<MeshPartition::UHeightmapImportToolBuilder>();
 		OutTools.Add(ToolDesc);
@@ -119,7 +119,7 @@ void FMegaMeshModelingToolsetModule::GetExtensionTools(const FExtensionToolQuery
 
 	{
 		FExtensionToolDescription ToolDesc;
-		ToolDesc.ToolName = LOCTEXT("MegaMeshHeightSculpt", "Mega Mesh Height Sculpt");
+		ToolDesc.ToolName = LOCTEXT("MegaMeshHeightSculpt", "Mesh Partition Height Sculpt");
 		ToolDesc.ToolCommand = Commands.BeginHeightSculptTool;
 		TObjectPtr<MeshPartition::UHeightSculptToolBuilder> ToolBuilder = NewObject<MeshPartition::UHeightSculptToolBuilder>();
 		ToolBuilder->StylusAPI = Info.StylusAPI;
@@ -133,7 +133,7 @@ void FMegaMeshModelingToolsetModule::GetExtensionTools(const FExtensionToolQuery
 
 	{
 		FExtensionToolDescription ToolDesc;
-		ToolDesc.ToolName = LOCTEXT("MegaMeshCreateRectangle", "Mega Mesh Create Rectangle");
+		ToolDesc.ToolName = LOCTEXT("MegaMeshCreateRectangle", "Mesh Partition Create Rectangle");
 		ToolDesc.ToolCommand = FMegaMeshModelingToolCommands::Get().BeginCreateMegaMeshRectangleTool;
 		ToolDesc.ToolBuilder = NewObject<MeshPartition::UCreateMeshToolBuilder>();
 		MeshPartition::UCreateMeshToolBuilder* Builder = StaticCast< MeshPartition::UCreateMeshToolBuilder*>(ToolDesc.ToolBuilder);
@@ -143,7 +143,7 @@ void FMegaMeshModelingToolsetModule::GetExtensionTools(const FExtensionToolQuery
 
 	{
 		FExtensionToolDescription ToolDesc;
-		ToolDesc.ToolName = LOCTEXT("MegaMeshAddModifier", "Mega Mesh Add Modifier");
+		ToolDesc.ToolName = LOCTEXT("MegaMeshAddModifier", "Mesh Partition Add Modifier");
 		ToolDesc.ToolCommand = FMegaMeshModelingToolCommands::Get().BeginAddModifierTool;
 		ToolDesc.ToolBuilder = NewObject<MeshPartition::UPlaceModifierToolBuilder>();
 		OutTools.Add(ToolDesc);
@@ -151,7 +151,7 @@ void FMegaMeshModelingToolsetModule::GetExtensionTools(const FExtensionToolQuery
 
 	{
 		FExtensionToolDescription ToolDesc;
-		ToolDesc.ToolName = LOCTEXT("MegaMeshExpandTool", "Mega Mesh Expand");
+		ToolDesc.ToolName = LOCTEXT("MegaMeshExpandTool", "Mesh Partition Expand");
 		ToolDesc.ToolCommand = Commands.BeginExpandMeshTool;
 		ToolDesc.ToolBuilder = NewObject<MeshPartition::UExpandToolBuilder>();
 		OutTools.Add(ToolDesc);
