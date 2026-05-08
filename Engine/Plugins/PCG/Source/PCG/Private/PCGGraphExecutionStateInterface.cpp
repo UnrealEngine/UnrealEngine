@@ -3,11 +3,16 @@
 #include "PCGGraphExecutionStateInterface.h"
 
 #include "PCGGraphExecutionInspection.h"
-#include "PCGModule.h"
 #include "PCGManagedResourceContainer.h"
+#include "PCGModule.h"
 #include "Editor/IPCGEditorModule.h"
-#include "Subsystems/PCGSubsystem.h"
+#include "Graph/PCGSourceDataContainer.h"
 #include "Subsystems/PCGEngineSubsystem.h"
+#include "Subsystems/PCGSubsystem.h"
+
+#if WITH_EDITOR
+#include "Misc/ITransactionObjectAnnotation.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGraphExecutionStateInterface)
 
@@ -199,3 +204,62 @@ int32 GetTypeHash(const FPCGSoftGraphExecutionSource& This)
 {
 	return GetTypeHash(This.SoftObjectPtr);
 }
+
+#if WITH_EDITOR
+namespace PCG::Transaction
+{
+	// Carries an FPCGSourceDataContainer snapshot through the transaction buffer.
+	// Property diffing can't capture FSharedStruct payloads since they're shared-pointer references to live state.
+	class FPCGExecutionSourceTransactionAnnotation : public ITransactionObjectAnnotation
+	{
+	public:
+		FPCGExecutionSourceTransactionAnnotation() = default;
+		explicit FPCGExecutionSourceTransactionAnnotation(const FPCGSourceDataContainer& InSnapshot) : Snapshot(InSnapshot) {}
+
+		virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+		{
+			Snapshot.AddStructReferencedObjects(Collector);
+		}
+
+		virtual void Serialize(FArchive& Ar) override
+		{
+			Snapshot.Serialize(Ar);
+		}
+
+		const FPCGSourceDataContainer& GetSnapshot() const { return Snapshot; }
+
+	private:
+		FPCGSourceDataContainer Snapshot;
+	};
+
+	TSharedPtr<ITransactionObjectAnnotation> CreateAnnotation()
+	{
+		return MakeShared<FPCGExecutionSourceTransactionAnnotation>();
+	}
+
+	TSharedPtr<ITransactionObjectAnnotation> CreateAnnotation(const IPCGGraphExecutionSource& Source)
+	{
+		const FPCGSourceDataContainer* Container = Source.GetExecutionState().GetSourceDataContainer();
+		if (!Container)
+		{
+			return nullptr;
+		}
+
+		return MakeShared<FPCGExecutionSourceTransactionAnnotation>(*Container);
+	}
+
+	void RestoreFromAnnotation(IPCGGraphExecutionSource& Source, const TSharedPtr<ITransactionObjectAnnotation>& Annotation)
+	{
+		const TSharedPtr<FPCGExecutionSourceTransactionAnnotation> PCGAnnotation = StaticCastSharedPtr<FPCGExecutionSourceTransactionAnnotation>(Annotation);
+		if (!PCGAnnotation)
+		{
+			return;
+		}
+
+		if (FPCGSourceDataContainer* Container = Source.GetExecutionState().GetSourceDataContainer())
+		{
+			*Container = PCGAnnotation->GetSnapshot();
+		}
+	}
+} // namespace PCG::Transaction
+#endif // WITH_EDITOR

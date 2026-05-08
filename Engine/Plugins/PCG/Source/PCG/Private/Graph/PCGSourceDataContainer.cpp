@@ -14,18 +14,12 @@ FPCGSourceDataStorageKey::FPCGSourceDataStorageKey(const FName InLabel, const ui
 
 FPCGSourceDataContainer::FPCGSourceDataContainer(const FPCGSourceDataContainer& Other)
 {
-	bAutoDirty.Store(Other.bAutoDirty.Load());
-	DirtyGeneration = Other.DirtyGeneration;
-	DataStorage = Other.DataStorage;
+	*this = Other;
 }
 
 FPCGSourceDataContainer::FPCGSourceDataContainer(FPCGSourceDataContainer&& Other)
 {
-	DataStorage = MoveTemp(Other.DataStorage);
-	DirtyGeneration = Other.DirtyGeneration;
-	bAutoDirty.Store(Other.bAutoDirty.Load());
-	Other.DirtyGeneration = 0;
-	Other.bAutoDirty.Store(false);
+	*this = MoveTemp(Other);
 }
 
 FPCGSourceDataContainer& FPCGSourceDataContainer::operator=(FPCGSourceDataContainer&& Other)
@@ -88,11 +82,8 @@ bool FPCGSourceDataContainer::Serialize(FArchive& Ar)
 	// Save container
 	else if (Ar.IsSaving())
 	{
-		for (TPair<FPCGSourceDataStorageKey, FPCGSourceDataStorageValue>& Pair : DataStorage)
+		for (auto& [Key, Value] : DataStorage)
 		{
-			FPCGSourceDataStorageKey& Key = Pair.Key;
-			FPCGSourceDataStorageValue& Value = Pair.Value;
-
 			Ar << Key.Label;
 			Ar << Key.Hash;
 
@@ -106,13 +97,34 @@ bool FPCGSourceDataContainer::Serialize(FArchive& Ar)
 	return true;
 }
 
+void FPCGSourceDataContainer::AddStructReferencedObjects(FReferenceCollector& Collector) const
+{
+	// Add references to the heap allocated objects, to keep them alive for transactional lifetime.
+	for (const auto& [Key, Value] : DataStorage)
+	{
+		Value.Data.AddStructReferencedObjects(Collector);
+	}
+}
+
 FPCGSourceDataContainer& FPCGSourceDataContainer::operator=(const FPCGSourceDataContainer& Other)
 {
 	if (this != &Other)
 	{
 		bAutoDirty.Store(Other.bAutoDirty.Load());
 		DirtyGeneration = Other.DirtyGeneration;
-		DataStorage = Other.DataStorage;
+
+		// Deep copy required for transactional memory.
+		DataStorage.Empty(Other.DataStorage.Num());
+		for (const auto& [Key, Value] : Other.DataStorage)
+		{
+			FPCGSourceDataStorageValue NewValue;
+			if (Value.Data.IsValid())
+			{
+				NewValue.Data = FSharedStruct::Make(Value.Data.GetScriptStruct(), Value.Data.GetMemory());
+			}
+
+			DataStorage.Add(Key, MoveTemp(NewValue));
+		}
 	}
 
 	return *this;

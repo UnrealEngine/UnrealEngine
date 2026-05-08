@@ -6,6 +6,7 @@
 #include "PCGDebug.h"
 #include "PCGEditorModule.h"
 #include "PCGGraph.h"
+#include "PCGModule.h"
 #include "PCGNode.h"
 #include "Data/PCGBasePointData.h"
 #include "DeltaViewportExtensions/PCGDeltaViewportExtension.h"
@@ -976,6 +977,7 @@ void FPCGComponentVisualizer::OnGizmoReleased(const FTransform& FinalTransform)
 	Selection->Transform = FinalTransform;
 
 	FScopedTransaction Transaction(LOCTEXT("MovePointDelta", "PCG Manual Edit: Move Point"));
+	EditTarget->PCGComponent->Modify();
 
 	FPCGSourceDataContainer* DataContainer = EditTarget->PCGComponent->GetExecutionState().GetSourceDataContainer();
 	if (!DataContainer)
@@ -1026,17 +1028,21 @@ void FPCGComponentVisualizer::RestoreDelta(const FPCGDeltaKey& Key)
 		return;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("RestoreDelta", "PCG Manual Edit: Restore Element"));
-
-	if (Collection->Remove(Key))
+	if (UPCGComponent* PCGComponent = LastPCGComponent.Get())
 	{
-		if (EditTarget.IsSet() && EditTarget->DeltaKey == Key)
-		{
-			EditTarget.Reset();
-			ResetGizmo();
-		}
+		FScopedTransaction Transaction(LOCTEXT("RestoreDelta", "PCG Manual Edit: Restore Element"));
+		PCGComponent->Modify();
 
-		PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(LastPCGComponent.Get(), CachedDeltaContext.DataContainer);
+		if (Collection->Remove(Key))
+		{
+			if (EditTarget.IsSet() && EditTarget->DeltaKey == Key)
+			{
+				EditTarget.Reset();
+				ResetGizmo();
+			}
+
+			PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(LastPCGComponent.Get(), CachedDeltaContext.DataContainer);
+		}
 	}
 }
 
@@ -1066,28 +1072,32 @@ void FPCGComponentVisualizer::RestoreAllDeltas()
 
 	if (RestorableKeys.Num() > 0)
 	{
-		FScopedTransaction Transaction(LOCTEXT("RestoreAllElements", "PCG Manual Edit: Restore All Elements"));
-
-		for (const FPCGDeltaKey& Key : RestorableKeys)
+		if (UPCGComponent* PCGComponent = LastPCGComponent.Get())
 		{
-			Collection->Remove(Key);
-		}
+			FScopedTransaction Transaction(LOCTEXT("RestoreAllElements", "PCG Manual Edit: Restore All Elements"));
+			PCGComponent->Modify();
 
-		// If the current selection was one of the removed deltas, clear it
-		if (EditTarget.IsSet())
-		{
 			for (const FPCGDeltaKey& Key : RestorableKeys)
 			{
-				if (EditTarget->DeltaKey == Key)
+				Collection->Remove(Key);
+			}
+
+			// If the current selection was one of the removed deltas, clear it
+			if (EditTarget.IsSet())
+			{
+				for (const FPCGDeltaKey& Key : RestorableKeys)
 				{
-					EditTarget.Reset();
-					ResetGizmo();
-					break;
+					if (EditTarget->DeltaKey == Key)
+					{
+						EditTarget.Reset();
+						ResetGizmo();
+						break;
+					}
 				}
 			}
-		}
 
-		PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(LastPCGComponent.Get(), CachedDeltaContext.DataContainer);
+			PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(LastPCGComponent.Get(), CachedDeltaContext.DataContainer);
+		}
 	}
 }
 
@@ -1164,6 +1174,7 @@ void FPCGComponentVisualizer::RemoveAllDeltas()
 	if (LastPCGComponent.IsValid() && CachedDeltaContext.IsValid())
 	{
 		FScopedTransaction Transaction(LOCTEXT("RemoveAllElements", "PCG Manual Edit: Remove All Elements"));
+		LastPCGComponent->Modify();
 
 		CachedDeltaContext.DataContainer->Remove(CachedDeltaContext.StorageKey);
 		PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(LastPCGComponent.Get(), CachedDeltaContext.DataContainer);
@@ -1177,24 +1188,28 @@ void FPCGComponentVisualizer::RemoveSelectedDeltas()
 {
 	if (LastPCGComponent.IsValid() && EditTarget.IsSet())
 	{
-		FScopedTransaction Transaction(LOCTEXT("RemoveSelectedElement", "PCG Manual Edit: Remove Selected Element"));
-
-		FPCGSourceDataContainer* DataContainer = EditTarget->PCGComponent->GetExecutionState().GetSourceDataContainer();
-		if (!DataContainer)
+		if (UPCGComponent* PCGComponent = EditTarget->PCGComponent.Get())
 		{
-			return;
+			FScopedTransaction Transaction(LOCTEXT("RemoveSelectedElement", "PCG Manual Edit: Remove Selected Element"));
+			PCGComponent->Modify();
+
+			FPCGSourceDataContainer* DataContainer = PCGComponent->GetExecutionState().GetSourceDataContainer();
+			if (!DataContainer)
+			{
+				return;
+			}
+
+			FSharedStruct SharedStruct = DataContainer->GetMutable<FPCGDeltaCollection>(EditTarget->StorageKey);
+			if (FPCGDeltaCollection* Collection = SharedStruct.IsValid() ? SharedStruct.GetPtr<FPCGDeltaCollection>() : nullptr)
+			{
+				Collection->Remove(EditTarget->DeltaKey);
+			}
+
+			EditTarget.Reset();
+			ClearActiveSelection();
+
+			PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(LastPCGComponent.Get(), DataContainer);
 		}
-
-		FSharedStruct SharedStruct = DataContainer->GetMutable<FPCGDeltaCollection>(EditTarget->StorageKey);
-		if (FPCGDeltaCollection* Collection = SharedStruct.IsValid() ? SharedStruct.GetPtr<FPCGDeltaCollection>() : nullptr)
-		{
-			Collection->Remove(EditTarget->DeltaKey);
-		}
-
-		EditTarget.Reset();
-		ClearActiveSelection();
-
-		PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(LastPCGComponent.Get(), DataContainer);
 	}
 }
 

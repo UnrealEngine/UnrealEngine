@@ -51,7 +51,9 @@
 #include "ScopedTransaction.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/Transactor.h"
+#include "Misc/ITransactionObjectAnnotation.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/UObjectGlobals.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/WorldPartitionHandle.h"
@@ -103,6 +105,7 @@ namespace PCGComponent
 UPCGComponent::UPCGComponent(const FObjectInitializer& InObjectInitializer)
 	: Super(InObjectInitializer)
 {
+	SetFlags(RF_Transactional);
 	ExecutionState.Component = this;
 	GraphInstance = InObjectInitializer.CreateDefaultSubobject<UPCGGraphInstance>(this, TEXT("PCGGraphInstance"));
 	SchedulingPolicyClass = UPCGSchedulingPolicyDistanceAndDirection::StaticClass();
@@ -2462,6 +2465,30 @@ void UPCGComponent::UpdateRuntimeGridDescriptorHash()
 		FPCGGridDescriptor GridDescriptor = GetGridDescriptorInternal(0, /*bRuntimeHashUpdate=*/true);
 		RuntimeGridDescriptorHash = GridDescriptor.GetRuntimeHash();
 	}
+}
+
+bool UPCGComponent::Modify(const bool bAlwaysMarkDirty)
+{
+	const bool bResult = Super::Modify(bAlwaysMarkDirty);
+
+	// UActorComponent::Modify forwards BP construction-script components to the owner, which would skip recording the component.
+	// Implementation Note: SaveObject is idempotent, so this should be okay.
+	SaveToTransactionBuffer(this, /*bMarkDirty=*/false);
+
+	return bResult;
+}
+
+TSharedPtr<ITransactionObjectAnnotation> UPCGComponent::FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const
+{
+	return InCreationMode == ETransactionAnnotationCreationMode::DefaultInstance ? PCG::Transaction::CreateAnnotation() : PCG::Transaction::CreateAnnotation(*this);
+}
+
+void UPCGComponent::PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation)
+{
+	PCG::Transaction::RestoreFromAnnotation(*this, TransactionAnnotation);
+
+	// UObject::PostEditUndo(annotation) calls UObject::PostEditUndo() qualified (no virtual dispatch). Invoke PCGComponent's directly.
+	UPCGComponent::PostEditUndo();
 }
 
 void UPCGComponent::PreEditUndo()

@@ -703,11 +703,21 @@ private:
 	UE_API void OnManagedResourceAdded(UPCGManagedResource* InResource);
 
 #if WITH_EDITOR
+
+public:
+	UE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
+
+private:
 	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PreEditUndo() override;
 	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
 
+protected:
+	UE_API virtual TSharedPtr<ITransactionObjectAnnotation> FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const override;
+
+private:
 	/** Sets up actor, tracking, landscape and graph callbacks */
 	UE_API void SetupCallbacksOnCreation();
 
