@@ -2478,6 +2478,58 @@ namespace UE::Editor::DataStorage::Tests
 			});
 		});
 
+		// ===================================================================
+		// HasRelation guard: unassigned (removed) rows
+		// ===================================================================
+
+		Describe("HasRelation.InvalidRows", [this]()
+		{
+			// These tests exercise the IsRowAssigned guard added to HasRelation.
+			// A removed row retains a structurally well-formed handle whose
+			// serial number no longer matches, so IsRowAssigned returns false.
+			// The guard must catch this before asking Mass's RelationManager,
+			// which otherwise treats the recycled entity handle as valid.
+
+			It("HasRelation returns false when Subject row has been removed", [this]()
+			{
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_HasRelGuard_RemovedSubj"));
+				RowHandle Object = CreateTestRow();
+
+				// Create a row, then immediately remove it so IsRowAssigned returns false.
+				RowHandle RemovedSubject = TedsInterface->AddRow(TestTable);
+				TedsInterface->RemoveRow(RemovedSubject);
+
+				TestFalse("Removed Subject returns false",
+					TedsInterface->HasRelation(Type, RemovedSubject, Object));
+			});
+
+			It("HasRelation returns false when Object row has been removed", [this]()
+			{
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_HasRelGuard_RemovedObj"));
+				RowHandle Subject = CreateTestRow();
+
+				RowHandle RemovedObject = TedsInterface->AddRow(TestTable);
+				TedsInterface->RemoveRow(RemovedObject);
+
+				TestFalse("Removed Object returns false",
+					TedsInterface->HasRelation(Type, Subject, RemovedObject));
+			});
+
+			It("HasRelation returns false when both rows have been removed", [this]()
+			{
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_HasRelGuard_BothRemoved"));
+
+				RowHandle RemovedSubject = TedsInterface->AddRow(TestTable);
+				TedsInterface->RemoveRow(RemovedSubject);
+
+				RowHandle RemovedObject = TedsInterface->AddRow(TestTable);
+				TedsInterface->RemoveRow(RemovedObject);
+
+				TestFalse("Both removed returns false",
+					TedsInterface->HasRelation(Type, RemovedSubject, RemovedObject));
+			});
+		});
+
 		AfterEach([this]()
 		{
 			for (RowHandle Row : Rows)

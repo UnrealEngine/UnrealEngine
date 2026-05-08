@@ -1592,6 +1592,14 @@ bool UEditorDataStorage::HasRelation(
 		return false;
 	}
 
+	// Mass's RelationManager treats entity handles as valid; returning early
+	// for unassigned rows avoids asking about relations on entities that do
+	// not yet (or no longer) exist.
+	if (!IsRowAssigned(Subject) || !IsRowAssigned(Object))
+	{
+		return false;
+	}
+
 	// Guard: Mass populates RelationData lazily on first CreateRelationInstance.
 	if (!Environment->GetRelationAdapter().HasMassRelationData(Type))
 	{
