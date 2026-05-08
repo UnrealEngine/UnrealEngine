@@ -5,6 +5,13 @@
 #include "Common.h"
 
 #include "BlackmagicHelper.h"
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<bool> CVarBlackmagicAlwaysLockToFieldRate(
+	TEXT("Blackmagic.Genlock.AlwaysLockToFieldRate"),
+	true,
+	TEXT("When true, the synthetic odd-field event is fired on every received frame regardless of whether the SDK reports an interlaced display mode. This allows picking a non input source and still getting the desired frame rate (e.g. 60Hz for an interlaced source instead of 30Hz). When false, the event is only fired when the source is interlaced."),
+	ECVF_Default);
 
 // Do not use all the available thread. Keep 4 for the 4 Unreal Engine's virtual thread.
 const int32_t NumberOfThread = std::thread::hardware_concurrency()-4;
@@ -332,7 +339,7 @@ namespace BlackmagicDesign
 				}
 			}
 
-			if (Helpers::IsInterlacedDisplayMode(InputChannel->DisplayMode) && FrameInfo.bHasInputSource)
+			if (Helpers::IsInterlacedDisplayMode(InputChannel->DisplayMode) && (FrameInfo.bHasInputSource || CVarBlackmagicAlwaysLockToFieldRate.GetValueOnAnyThread()))
 			{
 				if (!InputChannel->bIsWaitingForInterlaceEvent)
 				{

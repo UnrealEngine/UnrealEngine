@@ -108,33 +108,33 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		EMediaIOInterlaceFieldOrder InterlaceFieldOrder = EMediaIOInterlaceFieldOrder::TopFieldFirst; 
 	};
 	
-	/** Double field lines, keeping temporal resolution but halving texture vertical resolution. */
+	/** Line-double each field independently. Two output samples per source frame at full vertical resolution; doubles temporal resolution. */
 	class FBobDeinterlacer : public FDeinterlacer
 	{
 	public:
-		FBobDeinterlacer(FOnAcquireSample_AnyThread InOnAcquireSample, EMediaIOInterlaceFieldOrder InInterlaceFieldOrder) 
+		FBobDeinterlacer(FOnAcquireSample_AnyThread InOnAcquireSample, EMediaIOInterlaceFieldOrder InInterlaceFieldOrder)
 			: FDeinterlacer(MoveTemp(InOnAcquireSample), InInterlaceFieldOrder)
 		{
 		}
 		virtual TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> Deinterlace(const FVideoFrame& InVideoFrame) const override;
 	};
 
-	/** Blend the top and bottom field, halving temporal and texture vertical resoluton. */
+	/** Line-doubles both fields to full height and per-pixel averages them. One sample per source frame. */
 	class FBlendDeinterlacer : public FDeinterlacer
 	{
 	public:
-		FBlendDeinterlacer(FOnAcquireSample_AnyThread InOnAcquireSample, EMediaIOInterlaceFieldOrder InInterlaceFieldOrder) 
+		FBlendDeinterlacer(FOnAcquireSample_AnyThread InOnAcquireSample, EMediaIOInterlaceFieldOrder InInterlaceFieldOrder)
 			: FDeinterlacer(MoveTemp(InOnAcquireSample), InInterlaceFieldOrder)
 		{
 		}
 		virtual TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> Deinterlace(const FVideoFrame& InVideoFrame) const override;
 	};
 
-	/** Discards one of the field entirely (based on InterlaceFieldOrder), halving both temporal and spatial resolutions. */
+	/** Discards one of the fields (based on InterlaceFieldOrder) and line-doubles the kept field to full height. Halves temporal resolution; preserves vertical resolution via line-doubling. */
 	class FDiscardDeinterlacer : public FDeinterlacer
 	{
 	public:
-		FDiscardDeinterlacer(FOnAcquireSample_AnyThread InOnAcquireSample, EMediaIOInterlaceFieldOrder InInterlaceFieldOrder) 
+		FDiscardDeinterlacer(FOnAcquireSample_AnyThread InOnAcquireSample, EMediaIOInterlaceFieldOrder InInterlaceFieldOrder)
 			: FDeinterlacer(MoveTemp(InOnAcquireSample), InInterlaceFieldOrder)
 		{
 		}
@@ -159,7 +159,7 @@ public:
 };
 
 
-/** Double field lines, keeping temporal resolution but halving texture vertical resolution. */
+/** Doubles the frame rate by treating each field as its own moment. Smoothest motion when the engine can sustain the doubled rate. */
 UCLASS(MinimalAPI)
 class UBobDeinterlacer : public UVideoDeinterlacer
 {
@@ -171,7 +171,7 @@ public:
 	}
 };
 
-/** Blend the top and bottom field, keeping temporal resolution but halving texture vertical resoluton. */
+/** Combines both fields into a single full-resolution image. Moving objects appear slightly ghosted. */
 UCLASS(MinimalAPI)
 class UBlendDeinterlacer : public UVideoDeinterlacer
 {
@@ -183,7 +183,7 @@ public:
 	}
 };
 
-/** Discards one of the field entirely (based on InterlaceFieldOrder), halving both temporal and spatial resolutions. */
+/** Keeps a single field and line-doubles it. Simple and clean, but with reduced vertical detail. */
 UCLASS(MinimalAPI)
 class UDiscardDeinterlacer : public UVideoDeinterlacer
 {
