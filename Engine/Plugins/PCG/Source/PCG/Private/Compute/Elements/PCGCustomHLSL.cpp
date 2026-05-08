@@ -281,16 +281,38 @@ bool UPCGCustomHLSLSettings::IsPinUsedByNodeExecution(const UPCGPin* InPin) cons
 		return false;
 	}
 
-	// NumElements override pins are not used by processor kernels.
 	if (InPin)
 	{
 		const FName PinLabel = InPin->Properties.Label;
+
+		// Processor kernels never use the NumElements size override pins.
 		if (IsProcessorKernel()
 			&& (PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements)
 			|| PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsX)
-			|| PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsY)))
+			|| PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsY)
+			|| PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsZ)))
 		{
 			return false;
+		}
+
+		// Generator kernels only use size override pins matching their dispatch dimension.
+		if (IsGeneratorKernel())
+		{
+			const EPCGElementDimension Dim = GetElementDimension();
+
+			if (PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements))
+			{
+				return Dim == EPCGElementDimension::One;
+			}
+			else if (PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsX)
+				|| PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsY))
+			{
+				return Dim > EPCGElementDimension::One;
+			}
+			else if (PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsZ))
+			{
+				return Dim > EPCGElementDimension::Two;
+			}
 		}
 	}
 
@@ -368,6 +390,9 @@ EPCGElementDimension UPCGCustomHLSLSettings::GetElementDimension() const
 	case EPCGKernelType::TextureGenerator:
 	case EPCGKernelType::TextureProcessor:
 		return EPCGElementDimension::Two;
+	case EPCGKernelType::TextureArrayGenerator:
+	case EPCGKernelType::TextureArrayProcessor:
+		return EPCGElementDimension::Three;
 	default:
 		checkNoEntry();
 		return EPCGElementDimension::One;
@@ -384,6 +409,9 @@ FPCGDataTypeIdentifier UPCGCustomHLSLSettings::GetElementType() const
 	case EPCGKernelType::TextureGenerator:
 	case EPCGKernelType::TextureProcessor:
 		return FPCGDataTypeInfoTexture2DSingleBase::AsId();
+	case EPCGKernelType::TextureArrayGenerator:
+	case EPCGKernelType::TextureArrayProcessor:
+		return FPCGDataTypeInfoTexture2DArray::AsId();
 	case EPCGKernelType::AttributeSetProcessor:
 	case EPCGKernelType::AttributeSetGenerator:
 		return FPCGDataTypeInfoParam::AsId();

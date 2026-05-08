@@ -27,6 +27,8 @@ enum class EPCGKernelType : uint8
 	Custom UMETA(Tooltip = "Execution thread counts and output buffer sizes configurable on node. All data read/write indices must be manually bounds checked."),
 	AttributeSetProcessor UMETA(Tooltip = "Kernel executes on each element of the attribute sets in the first input pin."),
 	AttributeSetGenerator UMETA(Tooltip = "Kernel executes on an attribute set with a fixed number of elements, configurable on node."),
+	TextureArrayGenerator UMETA(Tooltip = "Kernel executes for each texel-slice in a fixed size Texture2DArray, configurable on node."),
+	TextureArrayProcessor UMETA(Tooltip = "Kernel executes on each texel-slice in the first input Texture2DArray pin."),
 };
 
 /** Total number of threads that will be dispatched for this kernel. */
@@ -147,8 +149,8 @@ protected:
 	/** Will the ThreadCountMultiplier value be applied when calculating the dispatch thread count. */
 	bool IsThreadCountMultiplierInUse() const { return KernelType == EPCGKernelType::Custom && DispatchThreadCount != EPCGDispatchThreadCount::Fixed; }
 
-	bool IsProcessorKernel() const { return KernelType == EPCGKernelType::PointProcessor || KernelType == EPCGKernelType::TextureProcessor || KernelType == EPCGKernelType::AttributeSetProcessor; }
-	bool IsGeneratorKernel() const { return KernelType == EPCGKernelType::PointGenerator || KernelType == EPCGKernelType::TextureGenerator || KernelType == EPCGKernelType::AttributeSetGenerator; }
+	bool IsProcessorKernel() const { return KernelType == EPCGKernelType::PointProcessor || KernelType == EPCGKernelType::TextureProcessor || KernelType == EPCGKernelType::AttributeSetProcessor || KernelType == EPCGKernelType::TextureArrayProcessor; }
+	bool IsGeneratorKernel() const { return KernelType == EPCGKernelType::PointGenerator || KernelType == EPCGKernelType::TextureGenerator || KernelType == EPCGKernelType::AttributeSetGenerator || KernelType == EPCGKernelType::TextureArrayGenerator; }
 
 	/** The dimensionality of the kernels processing. Custom kernel type is 1D. */
 	EPCGElementDimension GetElementDimension() const;
@@ -156,7 +158,7 @@ protected:
 	/** Primary element data type of the kernel, if there is one (returns None for Custom kernel type). */
 	FPCGDataTypeIdentifier GetElementType() const;
 
-	bool IsTextureKernel() const { return GetElementType() == EPCGDataType::BaseTexture; }
+	bool IsTextureKernel() const { return KernelType == EPCGKernelType::TextureGenerator || KernelType == EPCGKernelType::TextureProcessor || KernelType == EPCGKernelType::TextureArrayGenerator || KernelType == EPCGKernelType::TextureArrayProcessor; }
 	bool IsPointKernel() const { return GetElementType() == EPCGDataType::Point; }
 	bool IsAttributeSetKernel() const { return GetElementType() == EPCGDataType::Param; }
 	bool IsCustomKernel() const { return KernelType == EPCGKernelType::Custom; }
@@ -165,6 +167,8 @@ protected:
 	bool DisplayNumElements1D() const { return IsGeneratorKernel() && GetElementDimension() == EPCGElementDimension::One; }
 	UFUNCTION()
 	bool DisplayNumElements2D() const { return IsGeneratorKernel() && GetElementDimension() == EPCGElementDimension::Two; }
+	UFUNCTION()
+	bool DisplayNumElements3D() const { return IsGeneratorKernel() && GetElementDimension() == EPCGElementDimension::Three; }
 
 protected:
 	UPROPERTY(EditAnywhere, Category = "Settings")
@@ -174,22 +178,25 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "DisplayNumElements1D()", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
 	int NumElements = 256;
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "DisplayNumElements2D()", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "DisplayNumElements2D() || DisplayNumElements3D()", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
 	int NumElementsX = 64;
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "DisplayNumElements2D()", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "DisplayNumElements2D() || DisplayNumElements3D()", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
 	int NumElementsY = 64;
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::TextureGenerator", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "DisplayNumElements3D()", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
+	int NumElementsZ = 1;
+
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::TextureGenerator || KernelType == EPCGKernelType::TextureArrayGenerator", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
 	EPCGRenderTargetFormat TextureFormat = EPCGRenderTargetFormat::RGBA16f;
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::TextureGenerator", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::TextureGenerator || KernelType == EPCGKernelType::TextureArrayGenerator", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
 	EPCGTextureFilter TextureFilter = EPCGTextureFilter::Bilinear;
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::TextureGenerator", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::TextureGenerator || KernelType == EPCGKernelType::TextureArrayGenerator", EditConditionHides))
 	bool bOverrideTextureTransform = false;
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::TextureGenerator && bOverrideTextureTransform", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "(KernelType == EPCGKernelType::TextureGenerator || KernelType == EPCGKernelType::TextureArrayGenerator) && bOverrideTextureTransform", EditConditionHides))
 	FTransform TextureTransform = FTransform::Identity;
 
 	UPROPERTY(EditAnywhere, Category = "Settings|Thread Count", meta = (EditCondition = "KernelType == EPCGKernelType::Custom", EditConditionHides))

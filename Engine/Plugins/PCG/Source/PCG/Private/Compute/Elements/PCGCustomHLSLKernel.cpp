@@ -611,7 +611,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 		// Generators always produce a single data with known element count.
 		OutDataDesc->GetDataDescriptionsMutable().Emplace(CustomHLSLSettings->GetElementType(), KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements)));
 	}
-	else if (InOutputPinLabel == FirstOutputPinLabel && CustomHLSLSettings->KernelType == EPCGKernelType::TextureGenerator)
+	else if (InOutputPinLabel == FirstOutputPinLabel && (CustomHLSLSettings->KernelType == EPCGKernelType::TextureGenerator || CustomHLSLSettings->KernelType == EPCGKernelType::TextureArrayGenerator))
 	{
 		const FPCGKernelParams* KernelParams = InBinding->GetCachedKernelParams(this);
 
@@ -622,14 +622,24 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 
 		OutDataDesc = FPCGDataCollectionDesc::MakeShared();
 
+		const bool bIsArray = CustomHLSLSettings->KernelType == EPCGKernelType::TextureArrayGenerator;
 		const int NumElementsX = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsX));
 		const int NumElementsY = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsY));
+		const int NumElementsZ = bIsArray ? KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsZ)) : 0;
 		const EPCGRenderTargetFormat TextureFormat = KernelParams->GetValueEnum<EPCGRenderTargetFormat>(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, TextureFormat));
 		const EPCGTextureFilter TextureFilter = KernelParams->GetValueEnum<EPCGTextureFilter>(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, TextureFilter));
 
-		// Generators always produce a single texture data with known size.
-		OutDataDesc->GetDataDescriptionsMutable().Emplace(EPCGDataType::BaseTexture, FIntVector4(NumElementsX, NumElementsY, 0, 0));
+		// Generators always produce a single texture (or texture array) data with known size.
+		const FPCGDataTypeIdentifier DataType = bIsArray ? FPCGDataTypeInfoTexture2DArray::AsId() : FPCGDataTypeIdentifier(EPCGDataType::BaseTexture);
+		OutDataDesc->GetDataDescriptionsMutable().Emplace(DataType, FIntVector4(NumElementsX, NumElementsY, NumElementsZ, 0));
 		OutDataDesc->SetRenderTargetFormatForAllData(TextureFormat);
+		OutDataDesc->SetTextureFilterForAllData(TextureFilter);
+
+		// For arrays, ElementCount.Z sets the array size.
+		if (bIsArray)
+		{
+			OutDataDesc->SetTextureArraySizeForAllData(NumElementsZ);
+		}
 
 		if (CustomHLSLSettings->bOverrideTextureTransform)
 		{
@@ -871,7 +881,9 @@ FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutCo
 	};
 
 	// Expand code below and update this ensure when functionality comes online.
-	ensure(CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::One || CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Two);
+	ensure(CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::One
+		|| CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Two
+		|| CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Three);
 
 	if (CustomHLSLSettings->IsProcessorKernel())
 	{
@@ -887,6 +899,10 @@ FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutCo
 			else if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Two)
 			{
 				KernelSpecificPreamble += TEXT("    uint2 ElementIndex; // Assumption - element index identical in input and output data.\n");
+			}
+			else if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Three)
+			{
+				KernelSpecificPreamble += TEXT("    uint3 ElementIndex; // Assumption - element index identical in input and output data.\n");
 			}
 
 			AddThreadInfoForPin(InputPin);
@@ -927,6 +943,10 @@ FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutCo
 		{
 			KernelSpecificPreamble += TEXT("    const uint2 NumElements = uint2(NumElementsX_GetOverridableValue(), NumElementsY_GetOverridableValue());\n");
 		}
+		else if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Three)
+		{
+			KernelSpecificPreamble += TEXT("    const uint3 NumElements = uint3(NumElementsX_GetOverridableValue(), NumElementsY_GetOverridableValue(), NumElementsZ_GetOverridableValue());\n");
+		}
 
 		if (CustomHLSLSettings->IsPointKernel())
 		{
@@ -944,6 +964,10 @@ FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutCo
 			else if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Two)
 			{
 				KernelSpecificPreamble += TEXT("    uint2 ElementIndex; // Assumption - element index identical in input and output data.\n");
+			}
+			else if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Three)
+			{
+				KernelSpecificPreamble += TEXT("    uint3 ElementIndex; // Assumption - element index identical in input and output data.\n");
 			}
 
 			AddThreadInfoForPin(OutputPin);
@@ -1047,6 +1071,15 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 
 			// Texture generator has fixed thread count.
 			ThreadCount = NumElementsX * NumElementsY;
+		}
+		else if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Three)
+		{
+			const int NumElementsX = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsX));
+			const int NumElementsY = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsY));
+			const int NumElementsZ = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsZ));
+
+			// Texture array generator has fixed thread count.
+			ThreadCount = NumElementsX * NumElementsY * NumElementsZ;
 		}
 		else
 		{
@@ -1921,13 +1954,13 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 				return false;
 			}
 		}
-		else if (bIsFirstInputPin && CustomHLSLSettings->KernelType == EPCGKernelType::TextureProcessor)
+		else if (bIsFirstInputPin && (CustomHLSLSettings->KernelType == EPCGKernelType::TextureProcessor || CustomHLSLSettings->KernelType == EPCGKernelType::TextureArrayProcessor))
 		{
-			if (!(Properties.AllowedTypes & EPCGDataType::BaseTexture))
+			if (!Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DBase::AsId()))
 			{
 #if PCG_KERNEL_LOGGING_ENABLED
 				AddStaticLogEntry(FText::Format(
-					LOCTEXT("InvalidNonTexturePrimaryInput", "'Texture Processor' nodes require primary input pin to be of type 'Base Texture', but found '{0}'."),
+					LOCTEXT("InvalidNonTexturePrimaryInput", "Texture processor nodes require primary input pin to be a 2D texture type, but found '{0}'."),
 					FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes))),
 					EPCGKernelLogVerbosity::Error);
 #endif
@@ -1989,11 +2022,11 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 		}
 		else if (bIsFirstOutputPin && CustomHLSLSettings->IsTextureKernel())
 		{
-			if (!(Properties.AllowedTypes & EPCGDataType::BaseTexture))
+			if (!Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DBase::AsId()))
 			{
 #if PCG_KERNEL_LOGGING_ENABLED
 				AddStaticLogEntry(FText::Format(
-					LOCTEXT("InvalidNonTexturePrimaryOutput", "'Texture Processor' and 'Texture Generator' nodes require primary output pin to be of type 'Base Texture', but found '{0}'."),
+					LOCTEXT("InvalidNonTexturePrimaryOutput", "Texture kernel nodes require primary output pin to be a 2D texture type, but found '{0}'."),
 					FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes))),
 					EPCGKernelLogVerbosity::Error);
 #endif

@@ -24,6 +24,7 @@ public:
 	//~ Begin UComputeDataInterface Interface
 	virtual TCHAR const* GetClassName() const override { return TEXT("PCGCustomHLSL"); }
 	virtual void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	virtual void GetShaderHash(FString& InOutKey) const override;
 	virtual UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 };
@@ -55,6 +56,7 @@ public:
 		int32 NumElements = 0;
 		int32 NumElementsX = 0;
 		int32 NumElementsY = 0;
+		int32 NumElementsZ = 0;
 		int32 ThreadCountMultiplier = 0;
 		int32 FixedThreadCount = 0;
 	};
