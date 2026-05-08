@@ -166,7 +166,9 @@ void FDataflowTextureToAttributeNode::Evaluate(UE::Dataflow::FContext& Context, 
 									const int32 UvIndex = (*UvLookup)[Index][0];
 									if (UvAttribute->IsValidIndex(UvIndex))
 									{
-										return (*UvAttribute)[UvIndex];
+										// SimPosition2D = (1 - UV) * UVScale (see ClothGeometryTools::BuildIslandsFromDynamicMeshUVs).
+										// For default UVScale=(1,1): UV = 1 - SimPosition2D, recovering both U and V correctly.
+										return FVector2f(1.0f) - (*UvAttribute)[UvIndex];
 									}
 								}
 							}
