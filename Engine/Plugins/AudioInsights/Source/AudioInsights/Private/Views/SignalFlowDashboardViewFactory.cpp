@@ -1315,7 +1315,7 @@ namespace UE::Audio::Insights
 							return GetSelectableListIsExpanded(EntryType) ? EVisibility::Visible : EVisibility::Collapsed;
 						});
 			})
-			.OnSelectionChanged(this, &FSignalFlowDashboardViewFactory::OnSelectionChanged)
+			.OnSelectionChanged(this, &FSignalFlowDashboardViewFactory::OnListSelectionChanged)
 #if WITH_EDITOR
 			.OnContextMenuOpening(this, &FSignalFlowDashboardViewFactory::OnConstructContextMenu)
 #endif // WITH_EDITOR
@@ -1449,7 +1449,12 @@ namespace UE::Audio::Insights
 		UpdateFilterReason = EProcessReason::FilterUpdated;
 	}
 
-	void FSignalFlowDashboardViewFactory::OnSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> InSelectedItem, ESelectInfo::Type SelectInfo)
+	void FSignalFlowDashboardViewFactory::OnListSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> InSelectedItem, ESelectInfo::Type SelectInfo)
+	{
+		OnSelectionChanged(InSelectedItem, SelectInfo, true /*bCenterViewAfterSelection*/);
+	}
+
+	void FSignalFlowDashboardViewFactory::OnSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> InSelectedItem, ESelectInfo::Type SelectInfo, const bool bCenterViewAfterSelection/*= false*/)
 	{
 		if (SelectInfo == ESelectInfo::Direct)
 		{
@@ -1480,7 +1485,7 @@ namespace UE::Audio::Insights
 			return;
 		}
 
-		SetNewSelection(InSelectedItem);
+		SetNewSelection(InSelectedItem, bCenterViewAfterSelection);
 
 #if WITH_EDITOR
 		FAudioInsightsDetailsSelectionManager& SelectionManager = IAudioInsightsModule::GetChecked().GetDetailsSelectionManager();
@@ -1507,7 +1512,7 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 	}
 
-	void FSignalFlowDashboardViewFactory::SetNewSelection(const TSharedPtr<FSignalFlowDashboardEntry>& InSelectedItem)
+	void FSignalFlowDashboardViewFactory::SetNewSelection(const TSharedPtr<FSignalFlowDashboardEntry>& InSelectedItem, const bool bCenterViewAfterSelection /*= false*/)
 	{
 		ClearListHighlights();
 		HighlightedItem.Reset();
@@ -1588,7 +1593,7 @@ namespace UE::Audio::Insights
 
 		OnRequestGraphRefresh();
 
-		if (SelectedItem.IsValid())
+		if (bCenterViewAfterSelection && SelectedItem.IsValid())
 		{
 			bAutoFocusAfterGraphRefresh = true;
 		}

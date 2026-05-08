@@ -112,8 +112,11 @@ namespace UE::Audio::Insights
 		void SetSelectableListSlotSize(SVerticalBox::FSlot& OutMenuSlot, const float ExpandedStretchCoeff, const bool bIsExpanded);
 
 		void SetSearchBoxFilterText(const FText& NewText);
-		void OnSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> SelectedItem, ESelectInfo::Type SelectInfo);
-		void SetNewSelection(const TSharedPtr<FSignalFlowDashboardEntry>& InSelectedItem);
+
+		void OnListSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> InSelectedItem, ESelectInfo::Type SelectInfo);
+		void OnSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> InSelectedItem, ESelectInfo::Type SelectInfo, const bool bCenterViewAfterSelection = false);
+		void SetNewSelection(const TSharedPtr<FSignalFlowDashboardEntry>& InSelectedItem, const bool bCenterViewAfterSelection = false);
+
 		void SetHighlightedItem(const TSharedPtr<FSignalFlowDashboardEntry>& InHighlightedItem);
 		void RecomputeHighlightedPathKeys(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData);
 		void ClearListHighlights();
