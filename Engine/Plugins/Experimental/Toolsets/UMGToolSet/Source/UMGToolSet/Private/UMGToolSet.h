@@ -157,7 +157,7 @@ struct FUMGWidgetTreeInfo
 	TArray<FUMGWidgetInfo> Widgets;
 };
 
-/** Widget class entry for ListWidgetClasses. */
+/** Widget class entry for ListWidgetClasses and GetWidgetClassInfo. */
 USTRUCT(BlueprintType)
 struct FUMGWidgetClassEntry
 {
@@ -170,6 +170,14 @@ struct FUMGWidgetClassEntry
 	/** Whether this class is a panel (can have children). */
 	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
 	bool bIsPanel = false;
+
+	/** Category for this widget class. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	FText Category;
+
+	/** Description for this widget class that may contain more information on how the Widget is used and when to use it. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	FText Description;
 };
 
 // ============================================================================
@@ -262,6 +270,16 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
 	static TArray<FUMGWidgetClassEntry> ListWidgetClasses(const FString& Filter = TEXT(""));
+
+	/**
+	 * Returns the Category, Description and if it's a Panel for a single widget class.
+	 * Same per-entry data as ListWidgetClasses, but lets callers query a class they already have
+	 * without scanning every UClass. Returns an empty entry if WidgetClass is null. 
+	 * Can be used to get more information on the class from the Description and Category. 
+	 * @param WidgetClass The widget class to inspect.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
+	static FUMGWidgetClassEntry GetWidgetClassInfo(TSubclassOf<UWidget> WidgetClass);
 
 	// ---- Modification ----
 

@@ -215,6 +215,127 @@ void FUMGToolSetTest_HappyPath::Define()
 		TArray<FUMGWidgetClassEntry> Classes = UUMGToolSet::ListWidgetClasses(TEXT(""));
 		TestTrue(TEXT("Found many classes"), Classes.Num() > 10);
 	});
+
+	It("ListWidgetClasses returns Category matching the widget's palette category", [this]()
+	{
+		TArray<FUMGWidgetClassEntry> Classes = UUMGToolSet::ListWidgetClasses(TEXT(""));
+
+		const FUMGWidgetClassEntry* TextBlockEntry = Classes.FindByPredicate(
+			[](const FUMGWidgetClassEntry& E) { return E.WidgetClass == UTextBlock::StaticClass(); });
+		const FUMGWidgetClassEntry* CanvasEntry = Classes.FindByPredicate(
+			[](const FUMGWidgetClassEntry& E) { return E.WidgetClass == UCanvasPanel::StaticClass(); });
+
+		TestNotNull(TEXT("TextBlock entry present"), TextBlockEntry);
+		TestNotNull(TEXT("CanvasPanel entry present"), CanvasEntry);
+
+		if (TextBlockEntry)
+		{
+			TestEqual(TEXT("TextBlock category"),
+				TextBlockEntry->Category.ToString(),
+				GetMutableDefault<UTextBlock>()->GetPaletteCategory().ToString());
+		}
+		if (CanvasEntry)
+		{
+			TestEqual(TEXT("CanvasPanel category"),
+				CanvasEntry->Category.ToString(),
+				GetMutableDefault<UCanvasPanel>()->GetPaletteCategory().ToString());
+		}
+	});
+
+	It("ListWidgetClasses populates Category for every entry", [this]()
+	{
+		TArray<FUMGWidgetClassEntry> Classes = UUMGToolSet::ListWidgetClasses(TEXT(""));
+		TestTrue(TEXT("Has entries to inspect"), Classes.Num() > 0);
+
+		for (const FUMGWidgetClassEntry& Entry : Classes)
+		{
+			// Every UWidget supplies a default palette category ("Misc"), so Category must never be empty.
+			TestFalse(
+				FString::Printf(TEXT("Category empty for %s"), *GetNameSafe(Entry.WidgetClass)),
+				Entry.Category.IsEmpty());
+		}
+	});
+
+	It("ListWidgetClasses returns Description matching the widget class's tooltip text", [this]()
+	{
+		TArray<FUMGWidgetClassEntry> Classes = UUMGToolSet::ListWidgetClasses(TEXT("TextBlock"));
+
+		const FUMGWidgetClassEntry* TextBlockEntry = Classes.FindByPredicate(
+			[](const FUMGWidgetClassEntry& E) { return E.WidgetClass == UTextBlock::StaticClass(); });
+		TestNotNull(TEXT("TextBlock entry present"), TextBlockEntry);
+
+		if (TextBlockEntry)
+		{
+			// FWidgetTemplateClass::GetToolTip wraps WidgetClass->GetToolTipText, so the entry must reflect it verbatim.
+			TestEqual(TEXT("Description text"),
+				TextBlockEntry->Description.ToString(),
+				UTextBlock::StaticClass()->GetToolTipText().ToString());
+		}
+	});
+
+	It("ListWidgetClasses Category and Description are stable across calls", [this]()
+	{
+		TArray<FUMGWidgetClassEntry> First = UUMGToolSet::ListWidgetClasses(TEXT("Button"));
+		TArray<FUMGWidgetClassEntry> Second = UUMGToolSet::ListWidgetClasses(TEXT("Button"));
+		TestEqual(TEXT("Same number of entries"), First.Num(), Second.Num());
+
+		for (const FUMGWidgetClassEntry& A : First)
+		{
+			const FUMGWidgetClassEntry* B = Second.FindByPredicate(
+				[&](const FUMGWidgetClassEntry& E) { return E.WidgetClass == A.WidgetClass; });
+			TestNotNull(TEXT("Matching entry on second call"), B);
+			if (B)
+			{
+				TestEqual(TEXT("Category stable"), A.Category.ToString(), B->Category.ToString());
+				TestEqual(TEXT("Description stable"), A.Description.ToString(), B->Description.ToString());
+			}
+		}
+	});
+
+	// ---- GetWidgetClassInfo ----
+
+	It("GetWidgetClassInfo returns the requested class", [this]()
+	{
+		FUMGWidgetClassEntry Entry = UUMGToolSet::GetWidgetClassInfo(UTextBlock::StaticClass());
+		TestTrue(TEXT("Class roundtrips"), Entry.WidgetClass == UTextBlock::StaticClass());
+	});
+
+	It("GetWidgetClassInfo flags panels", [this]()
+	{
+		FUMGWidgetClassEntry CanvasEntry = UUMGToolSet::GetWidgetClassInfo(UCanvasPanel::StaticClass());
+		FUMGWidgetClassEntry TextEntry = UUMGToolSet::GetWidgetClassInfo(UTextBlock::StaticClass());
+		TestTrue(TEXT("CanvasPanel is panel"), CanvasEntry.bIsPanel);
+		TestFalse(TEXT("TextBlock is not panel"), TextEntry.bIsPanel);
+	});
+
+	It("GetWidgetClassInfo populates Category and Description", [this]()
+	{
+		FUMGWidgetClassEntry Entry = UUMGToolSet::GetWidgetClassInfo(UTextBlock::StaticClass());
+		TestEqual(TEXT("Category matches palette"),
+			Entry.Category.ToString(),
+			GetMutableDefault<UTextBlock>()->GetPaletteCategory().ToString());
+		TestEqual(TEXT("Description matches class tooltip"),
+			Entry.Description.ToString(),
+			UTextBlock::StaticClass()->GetToolTipText().ToString());
+	});
+
+	It("GetWidgetClassInfo matches the ListWidgetClasses entry for the same class", [this]()
+	{
+		FUMGWidgetClassEntry Single = UUMGToolSet::GetWidgetClassInfo(UButton::StaticClass());
+		TArray<FUMGWidgetClassEntry> Listed = UUMGToolSet::ListWidgetClasses(TEXT("Button"));
+
+		const FUMGWidgetClassEntry* FromList = Listed.FindByPredicate(
+			[](const FUMGWidgetClassEntry& E) { return E.WidgetClass == UButton::StaticClass(); });
+		TestNotNull(TEXT("Button entry found in list"), FromList);
+
+		if (FromList)
+		{
+			TestTrue(TEXT("WidgetClass equal"), Single.WidgetClass == FromList->WidgetClass);
+			TestEqual(TEXT("bIsPanel equal"), Single.bIsPanel, FromList->bIsPanel);
+			TestEqual(TEXT("Category equal"), Single.Category.ToString(), FromList->Category.ToString());
+			TestEqual(TEXT("Description equal"), Single.Description.ToString(), FromList->Description.ToString());
+		}
+	});
 }
 
 // ============================================================================
@@ -325,6 +446,16 @@ void FUMGToolSetTest_Errors::Define()
 	It("CompileWidgetBlueprint null raises error", [this]()
 	{
 		TestFalse(TEXT("Null BP"), UUMGToolSet::CompileWidgetBlueprint(nullptr));
+	});
+
+	It("GetWidgetClassInfo null class returns empty entry", [this]()
+	{
+		// RaiseScriptError fires through Blueprint VM (visible to AI), not in direct C++ calls
+		FUMGWidgetClassEntry Entry = UUMGToolSet::GetWidgetClassInfo(nullptr);
+		TestNull(TEXT("Null class"), Entry.WidgetClass.Get());
+		TestFalse(TEXT("Not panel"), Entry.bIsPanel);
+		TestTrue(TEXT("Category empty"), Entry.Category.IsEmpty());
+		TestTrue(TEXT("Description empty"), Entry.Description.IsEmpty());
 	});
 
 	It("CreateWidgetBlueprint duplicate raises error", [this]()

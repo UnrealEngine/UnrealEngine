@@ -12,6 +12,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Templates/WidgetTemplateClass.h"
 #include "WidgetBlueprintOperationUtils.h"
 #include "UMGEditorProjectSettings.h"
 #include "UObject/UObjectIterator.h"
@@ -124,6 +125,23 @@ FUMGWidgetInfo MakeWidgetInfo(UWidget* Widget, UPanelWidget* Parent, UWidgetBlue
 	Info.bIsVariable = Widget->bIsVariable;
 	Info.bInherited = false;
 	return Info;
+}
+
+/**
+ * Builds a FUMGWidgetClassEntry from a widget class, sourcing description via FWidgetTemplateClass
+ * so the toolset matches what the UMG editor's palette shows. Caller must ensure Class is non-null and
+ * derives from UWidget.
+ */
+FUMGWidgetClassEntry MakeWidgetClassEntry(UClass* Class)
+{
+	FUMGWidgetClassEntry Entry;
+	Entry.WidgetClass = Class;
+	Entry.bIsPanel = Class->IsChildOf(UPanelWidget::StaticClass());
+
+	FWidgetTemplateClass Template(Class);
+	Entry.Category = Template.GetCategory();
+	Entry.Description = Template.GetToolTipText();
+	return Entry;
 }
 
 } // anonymous namespace
@@ -630,13 +648,21 @@ TArray<FUMGWidgetClassEntry> UUMGToolSet::ListWidgetClasses(const FString& Filte
 			continue;
 		}
 
-		FUMGWidgetClassEntry Entry;
-		Entry.WidgetClass = Class;
-		Entry.bIsPanel = Class->IsChildOf(UPanelWidget::StaticClass());
-		Result.Add(MoveTemp(Entry));
+		Result.Add(Private::MakeWidgetClassEntry(Class));
 	}
 
 	return Result;
+}
+
+FUMGWidgetClassEntry UUMGToolSet::GetWidgetClassInfo(TSubclassOf<UWidget> WidgetClass)
+{
+	if (!WidgetClass)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetWidgetClassInfo: WidgetClass is required."));
+		return FUMGWidgetClassEntry();
+	}
+
+	return Private::MakeWidgetClassEntry(WidgetClass.Get());
 }
 
 // ============================================================================
