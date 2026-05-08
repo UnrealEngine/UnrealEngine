@@ -692,6 +692,7 @@ void FFusionSampler::SetPatch(FFusionPatchDataProxy::NodePtr PatchData)
 
 	if (FusionPatchData)
 	{
+		FusionPatchData->ConnectSampler(this);
 		ApplyPatchSettings();
 	}
 }
