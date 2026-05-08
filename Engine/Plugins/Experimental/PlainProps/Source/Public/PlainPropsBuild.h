@@ -143,8 +143,8 @@ inline uint64 ValueCast(uint8 Value)		{ return Value; }
 inline uint64 ValueCast(uint16 Value)		{ return Value; }
 inline uint64 ValueCast(uint32 Value)		{ return Value; }
 inline uint64 ValueCast(uint64 Value)		{ return Value; }
-uint64 ValueCast(float Value);
-uint64 ValueCast(double Value);
+PLAINPROPS_API uint64 ValueCast(float Value);
+PLAINPROPS_API uint64 ValueCast(double Value);
 inline uint64 ValueCast(char8_t Value)		{ return static_cast<uint8>(Value); }
 inline uint64 ValueCast(char16_t Value)		{ return static_cast<uint16>(Value); }
 inline uint64 ValueCast(char32_t Value)		{ return static_cast<uint32>(Value); }
