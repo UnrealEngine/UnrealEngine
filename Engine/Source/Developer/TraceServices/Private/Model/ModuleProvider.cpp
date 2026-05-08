@@ -13,6 +13,8 @@
 #include "Containers/StringView.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/ConfigContext.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/ScopeRWLock.h"
@@ -84,6 +86,7 @@ public:
 
 private:
 	uint32 GetNumCachedSymbolsFromModule(uint64 Base, uint32 Size);
+	const TCHAR* GetSafeFullName(FStringView InName);
 
 	struct FSavedSymbol
 	{
@@ -346,6 +349,39 @@ bool TModuleProvider<SymbolResolverType>::HasFinishedResolving() const
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 template<typename SymbolResolverType>
+const TCHAR* TModuleProvider<SymbolResolverType>::GetSafeFullName(FStringView InFullName)
+{
+	// Module names cannot start with a network path.
+	if (InFullName.StartsWith(TEXT("\\\\")))
+	{
+		// Read the list of allowed network paths once.
+		static TArray<FString> AllowedNetworkPaths = [](){
+			FString SettingsIni;
+			TArray<FString> OutPaths;
+			if (FConfigContext::ReadIntoGConfig().Load(TEXT("UnrealInsightsSettings"), SettingsIni) && GConfig != nullptr)
+			{
+				GConfig->GetArray(TEXT("Insights"), TEXT("AllowedNetworkPaths"), OutPaths, SettingsIni);
+			}
+			return MoveTemp(OutPaths);
+		}();
+
+		for (const auto& AllowedNetworkPath : AllowedNetworkPaths)
+		{
+			if (FPathViews::IsParentPathOf(AllowedNetworkPath, InFullName))
+			{
+				return Session.StoreString(InFullName);
+			}
+		}
+
+		UE_LOGF(LogTraceServices, Warning, "[Modules] Module '%.*ls' is ignored. If trusted add to 'AllowedNetworkPaths' setting.", InFullName.Len(), InFullName.GetData());
+		return nullptr;
+	}
+	return Session.StoreString(InFullName);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+template<typename SymbolResolverType>
 void TModuleProvider<SymbolResolverType>::OnModuleLoad(const FStringView& ModuleName, uint64 Base, uint32 Size, const uint8* ImageId, uint32 ImageIdSize)
 {
 	if (ModuleName.Len() == 0)
@@ -356,7 +392,11 @@ void TModuleProvider<SymbolResolverType>::OnModuleLoad(const FStringView& Module
 
 	const FStringView NameTemp = FPathViews::GetCleanFilename(ModuleName);
 	const TCHAR* Name = Session.StoreString(NameTemp);
-	const TCHAR* FullName = Session.StoreString(ModuleName);
+	const TCHAR* FullName = GetSafeFullName(ModuleName);
+	if (!FullName)
+	{
+		return;
+	}
 
 	FWriteScopeLock _(ModulesLock);
 
