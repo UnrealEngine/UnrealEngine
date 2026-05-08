@@ -636,7 +636,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 
 		if (SubmitOverFailedValidatorsMessages.Len() > 0)
 		{
-			SubmitOverFailedValidatorsMessages.InsertAt(0, TEXT("You have failed important validations, please review each one carefully and confirm you want to continue:\n\n"));
+			SubmitOverFailedValidatorsMessages.InsertAt(0, TEXT("This change has failed important validations, please review each one carefully and confirm you want to continue:\n\n"));
 
 			TArray<FString> Buttons{TEXT("Continue with submission"), TEXT("Cancel")};
 
