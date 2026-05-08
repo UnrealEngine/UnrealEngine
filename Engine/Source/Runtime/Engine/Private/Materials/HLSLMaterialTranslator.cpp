@@ -245,7 +245,7 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 	bool bNeedsSceneTextures;
 	bool bAlphaPropagatePostProcessInput0;
 	bool bAlphaPropagateUserSceneTexture;
-	uint32 UsedSceneTextures;
+	uint64 UsedSceneTextures;
 	bool bUsesEyeAdaptation;
 	bool bVirtualTextureOutput;
 	bool bUsesPerInstanceCustomData;
@@ -2280,7 +2280,10 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 	if (EnvironmentDefines->bAlphaPropagatePostProcessInput0 || EnvironmentDefines->bAlphaPropagateUserSceneTexture)
 	{
 		OutEnvironment.SetDefine(TEXT("POST_PROCESS_PROPAGATE_ALPHA_INPUT"), EnvironmentDefines->bAlphaPropagatePostProcessInput0 ? TEXT("PPI_PostProcessInput0") : TEXT("UserSceneTextureSceneColorInput"));
-		OutEnvironment.SetDefine(TEXT("POST_PROCESS_USED_SCENE_TEXTURES"), EnvironmentDefines->UsedSceneTextures);
+
+		// For RETURN_POST_PROCESS_INPUT_SAMPLE, we only need the PPI_PostProcessInput0..4 bits from POST_PROCESS_USED_SCENE_TEXTURES, so only the lower 32 bits are sent to the shader.
+		uint32 UsedSceneTexturesLowerMask = uint32(uint64(EnvironmentDefines->UsedSceneTextures) & 0x00000000FFFFFFFF);
+		OutEnvironment.SetDefine(TEXT("POST_PROCESS_USED_SCENE_TEXTURES"), UsedSceneTexturesLowerMask);
 	}
 
 	if (EnvironmentDefines->bUsesEyeAdaptation)

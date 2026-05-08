@@ -931,14 +931,14 @@ public:
 #endif
 	}
 
-	bool IsSceneTextureUsed(ESceneTextureId TexId) const { return (UsedSceneTextures & (1 << TexId)) != 0; }
+	bool IsSceneTextureUsed(ESceneTextureId TexId) const { return (UsedSceneTextures & (1llu << TexId)) != 0; }
 
 	void SetIsSceneTextureUsed(ESceneTextureId TexId)
 	{
 		// User scene textures aren't added to used bits -- those are stored separately in UserSceneTextureInputs
 		if (TexId < PPI_UserSceneTexture0)
 		{
-			UsedSceneTextures |= (1 << TexId);
+			UsedSceneTextures |= (1llu << TexId);
 		}
 	}
 
@@ -963,28 +963,29 @@ public:
 	bool RequiresSceneColorCopy() const { return IsSceneTextureUsed(PPI_SceneColor); }
 
 	/** Returns mask for all scene textures that are from the GBuffer */
-	static uint32 GetGBufferMask()
+	static uint64 GetGBufferMask()
 	{
 		return
-			(1u << PPI_DiffuseColor) |
-			(1u << PPI_SpecularColor) |
-			(1u << PPI_SubsurfaceColor) |
-			(1u << PPI_BaseColor) |
-			(1u << PPI_Specular) |
-			(1u << PPI_Metallic) |
-			(1u << PPI_WorldNormal) |
-			(1u << PPI_WorldTangent) |
-			(1u << PPI_Opacity) |
-			(1u << PPI_Roughness) |
-			(1u << PPI_Anisotropy) |
-			(1u << PPI_MaterialAO) |
-			(1u << PPI_DecalMask) |
-			(1u << PPI_ShadingModelColor) |
-			(1u << PPI_ShadingModelID) |
-			(1u << PPI_StoredBaseColor) |
-			(1u << PPI_StoredSpecular) |
-			(1u << PPI_Velocity) |
-			(1u << PPI_IsFirstPerson);
+			(1llu << PPI_DiffuseColor) |
+			(1llu << PPI_SpecularColor) |
+			(1llu << PPI_SubsurfaceColor) |
+			(1llu << PPI_BaseColor) |
+			(1llu << PPI_Specular) |
+			(1llu << PPI_Metallic) |
+			(1llu << PPI_WorldNormal) |
+			(1llu << PPI_WorldTangent) |
+			(1llu << PPI_Opacity) |
+			(1llu << PPI_Roughness) |
+			(1llu << PPI_Anisotropy) |
+			(1llu << PPI_MaterialAO) |
+			(1llu << PPI_DecalMask) |
+			(1llu << PPI_ShadingModelColor) |
+			(1llu << PPI_ShadingModelID) |
+			(1llu << PPI_StoredBaseColor) |
+			(1llu << PPI_StoredSpecular) |
+			(1llu << PPI_Velocity) |
+			(1llu << PPI_IsFirstPerson) |
+			(1llu << PPI_ToonShadingId);
 	}
 
 	/** true if the material uses any GBuffer textures */
@@ -1005,7 +1006,7 @@ public:
 	LAYOUT_FIELD(TMemoryImageArray<FScriptName>, UserSceneTextureInputs);
 
 	/** Bitfield of the ESceneTextures used */
-	LAYOUT_FIELD(uint32, UsedSceneTextures);
+	LAYOUT_FIELD(uint64, UsedSceneTextures);
 
 	/** Bitfield of the EPathTracingBufferTextureId used */
 	LAYOUT_FIELD(uint8, UsedPathTracingBufferTextures);

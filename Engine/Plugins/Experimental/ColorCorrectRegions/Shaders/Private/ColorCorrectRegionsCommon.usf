@@ -72,6 +72,7 @@ SamplerState PostProcessInput_BilinearSampler;
 #define PPI_WorldTangent 29
 #define PPI_Anisotropy 30
 #define PPI_IsFirstPerson 31
+#define PPI_ToonShadingId 32
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -369,6 +370,8 @@ float4 SceneTextureLookup(float2 UV, int SceneTextureIndex, bool bFiltered)
 		return ScreenSpaceData.GBuffer.Anisotropy;
 	case PPI_IsFirstPerson:
 		return IsFirstPerson(ScreenSpaceData.GBuffer) ? 1.0f : 0.0f;
+	case PPI_ToonShadingId:
+		return GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON ? GBuffer.CustomData.a * 255.0f : -1.0f;
 #endif
 	default:
 		return float4(0, 0, 0, 0);

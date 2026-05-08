@@ -96,6 +96,7 @@
 #define PPI_WorldTangent 29
 #define PPI_Anisotropy 30
 #define PPI_IsFirstPerson 31
+#define PPI_ToonShadingId 32
 
 #ifdef POST_PROCESS_PROPAGATE_ALPHA_INPUT
 // Arbitrary internal value to fetch local variable propagated alpha stored in the SceneTextureLookup function
@@ -3317,7 +3318,7 @@ float4 SceneTextureLookup(float2 UV, int SceneTextureIndex, bool bFiltered)
 		case PPI_StoredSpecular:		return 0.0f;
 		case PPI_WorldTangent:			return 0.0f;
 		case PPI_Anisotropy:			return 0.0f;
-		case PPI_IsFirstPerson:			return 0.0f;
+		case PPI_ToonShadingId:			return -1.0f;
 		}
 	}
 	#elif SUBSTRATE_ENABLED && (SUBSTRATE_GBUFFER_FORMAT==0 || SUBSTRATE_GBUFFER_FORMAT==1) && !SHADING_PATH_MOBILE // Not on mobile that is not using dbuffer decal but the legacy GBuffer blending.
@@ -3344,6 +3345,7 @@ float4 SceneTextureLookup(float2 UV, int SceneTextureIndex, bool bFiltered)
 			case PPI_WorldTangent:			return float4(SubstrateGBuffer.WorldTangent, 0);
 			case PPI_Anisotropy:			return SubstrateGBuffer.Anisotropy;
 			case PPI_IsFirstPerson:			return SubstrateGBuffer.bIsFirstPerson ? 1.0f : 0.0f;
+			case PPI_ToonShadingId:			return SubstrateGBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON ? SubstrateGBuffer.ToonShadingId : -1.0f;
 		}
 		#endif
 	}
@@ -3374,6 +3376,7 @@ float4 SceneTextureLookup(float2 UV, int SceneTextureIndex, bool bFiltered)
 			case PPI_WorldTangent:			return float4(ScreenSpaceData.GBuffer.WorldTangent, 0);
 			case PPI_Anisotropy:			return ScreenSpaceData.GBuffer.Anisotropy;
 			case PPI_IsFirstPerson:			return IsFirstPerson(ScreenSpaceData.GBuffer) ? 1.0f : 0.0f;
+			case PPI_ToonShadingId:			return ScreenSpaceData.GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON ? ScreenSpaceData.GBuffer.CustomData.a * 255.0f : -1.0f; // GBuffer.CustomData.a is the 8 bits Toon Profile Index.
 		}
 	}
 	#endif // SUBSTRATE_ENABLED
