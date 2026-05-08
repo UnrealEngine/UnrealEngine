@@ -3034,9 +3034,13 @@ static FValueRef EmitMultiplyLWCMatrix(MIR::FEmitter& Em, FValueRef VectorValue,
 	static const MIR::FExternInlineDeclaration DeclB{ .Type = MIR::FType::MakeDoubleVector(3), .CodeHLSL = TEXT("WSMultiply($0, $1)") };
 	static const MIR::FExternInlineDeclaration DeclC{ .Type = MIR::FType::MakeFloatVector(3), .CodeHLSL = TEXT("WSMultiplyVector($0, $1)") };
 
-	const MIR::FExternInlineDeclaration& Decl = bHasWComponent
-		? ( bDemote ? DeclA : DeclB )
-		: DeclC;
+	const MIR::FExternInlineDeclaration& Decl = bHasWComponent ? ( bDemote ? DeclA : DeclB ) : DeclC;
+	const bool bRequiresVectorDouble = (bHasWComponent && bDemote);
+
+	if (VectorValue->Type.IsDouble() != bRequiresVectorDouble)
+	{
+		VectorValue = Em.CastToScalarKind(VectorValue, bRequiresVectorDouble ? MIR::EScalarKind::Double : MIR::EScalarKind::Float);
+	}
 
 	return Em.Extern<MIR::FExternFromInlineDecl>(&Decl, VectorValue, MatrixValue);
 }
