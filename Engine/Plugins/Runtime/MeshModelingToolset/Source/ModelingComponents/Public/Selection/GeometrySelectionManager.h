@@ -496,11 +496,13 @@ public:
 	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
 	double GetSoftSelectionRadius() const {return SoftSelectionRadius; }
 
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
 	UE_API void SetSoftSelectionDistanceMode(IGeometrySelector::ESoftSelectionDistanceMode InMode);
 
 	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
 	IGeometrySelector::ESoftSelectionDistanceMode GetSoftSelectionDistanceMode() const { return SoftSelectionDistanceMode; }
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 protected:
 	bool bHitBackFaces = true;
