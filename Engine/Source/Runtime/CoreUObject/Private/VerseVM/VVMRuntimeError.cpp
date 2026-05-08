@@ -133,22 +133,13 @@ void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FT
 
 	if (AutoRTFM::IsTransactional())
 	{
-		// We do not expect this function to be called from the closed, but
-		// for now ensure this is true and emit a call to AutoRTFM::Close() to
-		// guarantee the call to CascadingAbortTransaction() is closed.
-		// Once we're confident that this is not called from the open, the
-		// AutoRTFM::Close() can be replaced with the body of the lambda.
-		ensure(AutoRTFM::IsClosed());
-
-		(void)AutoRTFM::Close([&] {
-			// We use a cascading abort here because when a runtime error occurs, script execution is entirely halted.
-			// Runtime errors are unrecoverable.
-			AutoRTFM::OnComplete([Diagnostic, Str = MessageText.BuildSourceString()] {
-				FText MessageTextCopy = FText::FromString(Str);
-				DoRaiseVerseRuntimeErrorInOpen(Diagnostic, MessageTextCopy);
-			});
-			AutoRTFM::CascadingAbortTransaction();
+		// We use a cascading abort here because when a runtime error occurs, script execution is entirely halted.
+		// Runtime errors are unrecoverable.
+		AutoRTFM::OnComplete<AutoRTFM::EOpenBehavior::SameAsClosed>([Diagnostic, Str = MessageText.BuildSourceString()] {
+			FText MessageTextCopy = FText::FromString(Str);
+			DoRaiseVerseRuntimeErrorInOpen(Diagnostic, MessageTextCopy);
 		});
+		AutoRTFM::CascadingAbortTransaction();
 	}
 	else
 	{

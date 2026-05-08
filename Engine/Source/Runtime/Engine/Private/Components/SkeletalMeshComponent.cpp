@@ -4963,17 +4963,14 @@ bool USkeletalMeshComponent::HandleExistingParallelEvaluationTask(bool bBlockOnT
 			// had also taken in the transaction, we'd have caused a deadlock if we didn't have this here.
 			if (AutoRTFM::IsTransactional())
 			{
-				(void)AutoRTFM::Close([&]
+				AutoRTFM::OnRetry<AutoRTFM::EOpenBehavior::SameAsClosed>([strong_this = TObjectPtr<USkeletalMeshComponent>(this), bPerformPostAnimEvaluation]
 					{
-						AutoRTFM::OnRetry([strong_this = TObjectPtr<USkeletalMeshComponent>(this), bPerformPostAnimEvaluation]
-							{
-								UE_LOGF(LogSkeletalMesh, Display, "A call to `HandleExistingParallelEvaluationTask` that is blocking is causing Verse to abort and retry.");
-								const bool bBlockOnTask = true; // Was true from the if block above!
-								strong_this->HandleExistingParallelEvaluationTask(bBlockOnTask, bPerformPostAnimEvaluation);
-								UE_LOGF(LogSkeletalMesh, Display, "`HandleExistingParallelEvaluationTask` has completed after Verse aborted, and we are now retrying.");
-							});
-						AutoRTFM::CascadingRetryTransaction();
+						UE_LOGF(LogSkeletalMesh, Display, "A call to `HandleExistingParallelEvaluationTask` that is blocking is causing Verse to abort and retry.");
+						const bool bBlockOnTask = true; // Was true from the if block above!
+						strong_this->HandleExistingParallelEvaluationTask(bBlockOnTask, bPerformPostAnimEvaluation);
+						UE_LOGF(LogSkeletalMesh, Display, "`HandleExistingParallelEvaluationTask` has completed after Verse aborted, and we are now retrying.");
 					});
+				AutoRTFM::CascadingRetryTransaction();
 				return true;
 			}
 

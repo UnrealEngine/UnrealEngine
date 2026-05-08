@@ -296,32 +296,28 @@ TPair<uint32, bool> VMapBase::AddWithoutLocking(FAllocationContext Context, uint
 
 	if (bTransactional && (bGrewCapacity || bAddedNewEntry))
 	{
-		const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([this, bAddedNewEntry, bGrewCapacity, OldCapacity, OldData, OldSequenceData] {
-			// TODO: Check that `this` always lives long enough!
-			AutoRTFM::OnAbort([this, bAddedNewEntry, bGrewCapacity, OldCapacity, OldData, OldSequenceData] {
-				// It's safe to do this in a different critical section to reverting the
-				// stores to key/value because the pair table is zero initialized. The
-				// GC is guaranteed to visit valid VValues even if we race with it. It
-				// might see uninitialized, the new value, or the old value -- all which
-				// are valid VValues.
-				FCellUniqueLock Lock(Mutex);
+		// TODO: Check that `this` always lives long enough!
+		AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this, bAddedNewEntry, bGrewCapacity, OldCapacity, OldData, OldSequenceData] {
+			// It's safe to do this in a different critical section to reverting the
+			// stores to key/value because the pair table is zero initialized. The
+			// GC is guaranteed to visit valid VValues even if we race with it. It
+			// might see uninitialized, the new value, or the old value -- all which
+			// are valid VValues.
+			FCellUniqueLock Lock(Mutex);
 
-				if (bAddedNewEntry)
-				{
-					--NumElements;
-				}
+			if (bAddedNewEntry)
+			{
+				--NumElements;
+			}
 
-				if (bGrewCapacity)
-				{
-					FRunningContext CurrentContext = FRunningContext(FRunningContextPromise());
-					Capacity = OldCapacity;
-					Data.Set(CurrentContext, OldData);
-					SequenceData.Set(CurrentContext, OldSequenceData);
-				}
-			});
+			if (bGrewCapacity)
+			{
+				FRunningContext CurrentContext = FRunningContext(FRunningContextPromise());
+				Capacity = OldCapacity;
+				Data.Set(CurrentContext, OldData);
+				SequenceData.Set(CurrentContext, OldSequenceData);
+			}
 		});
-
-		check(AutoRTFM::ETransactionStatus::Executing == Status);
 	}
 
 	bool bReplacedExistingEntry = !bAddedNewEntry;

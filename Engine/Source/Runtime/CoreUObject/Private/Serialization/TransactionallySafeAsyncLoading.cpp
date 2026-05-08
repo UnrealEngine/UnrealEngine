@@ -197,14 +197,10 @@ public:
 						// captured transactional local allocations that could be destroyed by the time
 						// we came to destruct all the items in `TransactionallyDeferredLoadPackages`
 						// when we empty it, causing use-after-frees.
-						const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
+						AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this, Index]
 						{
-							AutoRTFM::OnAbort([this, Index]
-							{
-								TransactionallyDeferredLoadPackages[Index].CompletionDelegate.Unbind();
-							});
+							TransactionallyDeferredLoadPackages[Index].CompletionDelegate.Unbind();
 						});
-						ensure(Status == AutoRTFM::ETransactionStatus::Executing);
 					}
 
 					// If we are the first, we need to register our handlers so that
@@ -212,23 +208,22 @@ public:
 					// array of them.
 					if (bFirst)
 					{
-						const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
+						AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([this]
 						{
-							AutoRTFM::OnCommit([this] { DrainTransactionallyDeferredLoadPackages(); });
-							AutoRTFM::OnComplete([this]
-							{
-								if (!TransactionallyDeferredLoadPackages.IsEmpty())
-								{
-									for (const FTransactionallyDeferredLoadPackagePayload& Payload : TransactionallyDeferredLoadPackages)
-									{
-										UE_LOGF(LogStreaming, Display, "Ignoring aborted load for package '%ls'", *Payload.PackagePath.GetDebugNameWithExtension());
-									}
-									
-									TransactionallyDeferredLoadPackages.Empty();
-								}
-							});
+							DrainTransactionallyDeferredLoadPackages();
 						});
-						ensure(Status == AutoRTFM::ETransactionStatus::Executing);
+						AutoRTFM::OnComplete<AutoRTFM::EOpenBehavior::SameAsClosed>([this]
+						{
+							if (!TransactionallyDeferredLoadPackages.IsEmpty())
+							{
+								for (const FTransactionallyDeferredLoadPackagePayload& Payload : TransactionallyDeferredLoadPackages)
+								{
+									UE_LOGF(LogStreaming, Display, "Ignoring aborted load for package '%ls'", *Payload.PackagePath.GetDebugNameWithExtension());
+								}
+								
+								TransactionallyDeferredLoadPackages.Empty();
+							}
+						});
 					}
 
 					return PackageCacheMiss;
@@ -248,31 +243,27 @@ public:
 
 						if (bFirst)
 						{
-							AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
+							AutoRTFM::OnComplete<AutoRTFM::EOpenBehavior::SameAsClosed>([this]
 							{
-								AutoRTFM::OnComplete([this]
+								UE::TScopeLock _(Mutex);
+
+								for (const FString& PackagePathAsString : TransactionallyLoadedPackagesThatDidNotSucceed)
 								{
-									UE::TScopeLock _(Mutex);
+									FMapPayload MapPayload;
 
-									for (const FString& PackagePathAsString : TransactionallyLoadedPackagesThatDidNotSucceed)
+									// This can return false if we've issued multiple async loads to the same failing
+									// package within a transaction. The first would remove the element from the cache
+									// then all subsequent wouldn't find a map payload.
+									if (PackageCache.RemoveAndCopyValue(PackagePathAsString, MapPayload))
 									{
-										FMapPayload MapPayload;
-
-										// This can return false if we've issued multiple async loads to the same failing
-										// package within a transaction. The first would remove the element from the cache
-										// then all subsequent wouldn't find a map payload.
-										if (PackageCache.RemoveAndCopyValue(PackagePathAsString, MapPayload))
-										{
-											// We'll remove this later - but do an additional check that we definitely only
-											// removed a package that did not succeed (as we intended).
-											ensure(MapPayload.Result != EAsyncLoadingResult::Succeeded);
-										}
+										// We'll remove this later - but do an additional check that we definitely only
+										// removed a package that did not succeed (as we intended).
+										ensure(MapPayload.Result != EAsyncLoadingResult::Succeeded);
 									}
+								}
 
-									TransactionallyLoadedPackagesThatDidNotSucceed.Empty();
-								});
+								TransactionallyLoadedPackagesThatDidNotSucceed.Empty();
 							});
-							ensure(Status == AutoRTFM::ETransactionStatus::Executing);
 						}
 					}
 
@@ -371,14 +362,10 @@ public:
 			{
 				if (RequestIds.IsEmpty() && TransactionallyDeferredLoadPackages.IsEmpty())
 				{
-					const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
+					AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([this]
 					{
-						AutoRTFM::OnCommit([this]
-						{
-							WrappedPackageLoader->FlushLoading({});
-						});
+						WrappedPackageLoader->FlushLoading({});
 					});
-					check(Status == AutoRTFM::ETransactionStatus::Executing);
 					return;
 				}
 
@@ -417,19 +404,15 @@ public:
 						RequestIdsClone.Add(RequestId);
 					}
 
-					const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
+					AutoRTFM::OnRetry<AutoRTFM::EOpenBehavior::SameAsClosed>([this, RequestIdsClone = ::MoveTemp(RequestIdsClone)]() mutable
 					{
-						AutoRTFM::OnRetry([this, RequestIdsClone = ::MoveTemp(RequestIdsClone)]() mutable
-						{
-							UE_LOGF(LogStreaming, Display, "A call to `FlushLoading` that is flushing non-cached packages is causing Verse to abort and retry.");
-							DrainTransactionallyDeferredLoadPackages(&RequestIdsClone, true);
-							UpdateMaxFlushedRequestId(RequestIdsClone);
-							WrappedPackageLoader->FlushLoading(RequestIdsClone);
-							UE_LOGF(LogStreaming, Display, "`FlushLoading` has completed after Verse aborted, and we are now retrying.");
-						});
-						AutoRTFM::CascadingRetryTransaction();
+						UE_LOGF(LogStreaming, Display, "A call to `FlushLoading` that is flushing non-cached packages is causing Verse to abort and retry.");
+						DrainTransactionallyDeferredLoadPackages(&RequestIdsClone, true);
+						UpdateMaxFlushedRequestId(RequestIdsClone);
+						WrappedPackageLoader->FlushLoading(RequestIdsClone);
+						UE_LOGF(LogStreaming, Display, "`FlushLoading` has completed after Verse aborted, and we are now retrying.");
 					});
-					check(Status == AutoRTFM::ETransactionStatus::AbortedByCascadingRetry);
+					AutoRTFM::CascadingRetryTransaction();
 				}
 			});
 		}

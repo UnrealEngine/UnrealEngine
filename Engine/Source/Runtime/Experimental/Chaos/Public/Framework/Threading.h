@@ -1003,15 +1003,10 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 		{
 			if (AutoRTFM::IsTransactional())
 			{
-				const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([this]
-					{
-						AutoRTFM::PushOnAbortHandler(this, [this]
-							{
-								this->~FPhysSceneLockTransactionallySafe();
-							});
-					});
-
-				ensure(AutoRTFM::ETransactionStatus::Executing == Status);
+				AutoRTFM::PushOnAbortHandler<AutoRTFM::EOpenBehavior::SameAsClosed>(this, [this]
+				{
+					this->~FPhysSceneLockTransactionallySafe();
+				});
 			}
 		}
 
@@ -1019,19 +1014,14 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 		{
 			if (AutoRTFM::IsTransactional())
 			{
-				const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([this]
-					{
-						AutoRTFM::PopOnAbortHandler(this);
+				AutoRTFM::PopOnAbortHandler<AutoRTFM::EOpenBehavior::SameAsClosed>(this);
 
-						// We explicitly copy the state here for the case that `this` was stack
-						// allocated and has already died before the on-commit is hit.
-						AutoRTFM::OnCommit([State = AutoRTFM::TOpenWrapper{this->State}]
-							{
-								ensure(0 == State.Object->TransactionalLockCount);
-							});
-					});
-
-				ensure(AutoRTFM::ETransactionStatus::Executing == Status);
+				// We explicitly copy the state here for the case that `this` was stack
+				// allocated and has already died before the on-commit is hit.
+				AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([State = AutoRTFM::TOpenWrapper{this->State}]
+				{
+					ensure(0 == State.Object->TransactionalLockCount);
+				});
 			}
 
 			// As the State was constructed in the open, it must be released in the open.
