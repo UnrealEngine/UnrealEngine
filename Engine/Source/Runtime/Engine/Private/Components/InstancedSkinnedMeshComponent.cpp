@@ -379,7 +379,15 @@ void UInstancedSkinnedMeshComponent::OptimizeInstanceData(bool bShouldRetainIdMa
 			ReorderArray(PerInstancePrevTransform, IndexRemap);
 		}
 #if WITH_EDITOR
-		ReorderArray(SelectedInstances, IndexRemap);
+		if (SelectedInstances.Num() == InstanceData.Num())
+		{
+			ReorderArray(SelectedInstances, IndexRemap);
+		}
+		else
+		{
+			// Force to correct length and zero fill. Safe because nothing actually sets the flags yet.
+			SelectedInstances.Init(false, InstanceData.Num());
+		}
 #endif
 
 		ReorderArray(BoneAttachmentBindings, IndexRemap);
