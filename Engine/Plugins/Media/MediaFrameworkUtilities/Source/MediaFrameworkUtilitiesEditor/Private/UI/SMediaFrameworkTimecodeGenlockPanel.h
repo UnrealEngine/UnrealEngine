@@ -25,7 +25,10 @@ public:
 	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FEditPropertyChain* PropertyThatChanged) override;
 	//~ End FNotifyHook Interface
 
-	
+private:
+	/** Refreshes the timecode and genlock to match the settings in the current media profile */
+	void RefreshTimecodeGenlock(bool bRefreshTimecode, bool bRefreshGenlock);
+
 private:
 	/** Media profile whose timecode/genlock settings are being displayed */
 	TWeakObjectPtr<UMediaProfile> MediaProfile;
