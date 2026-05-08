@@ -156,6 +156,21 @@ FPCGElementPtr UPCGGetMeshTerrainSectionChannelTexturesSettings::CreateElement()
 	return MakeShared<FPCGGetMeshTerrainSectionChannelTexturesElement>();
 }
 
+FPCGGetMeshTerrainSectionChannelTexturesContext::~FPCGGetMeshTerrainSectionChannelTexturesContext()
+{
+	if (bStreamingRequested)
+	{
+		if (UTexture* SourceTexture = SourceChannelTextureArray.Get())
+		{
+			// Only restore if the flag is still set. If something else explicitly unpinned the texture while we were using it, preserve that intent rather than re-pinning.
+			if (SourceTexture->bForceMiplevelsToBeResident)
+			{
+				SourceTexture->bForceMiplevelsToBeResident = bPriorForceMipsResident;
+			}
+		}
+	}
+}
+
 void FPCGGetMeshTerrainSectionChannelTexturesContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
 {
 	if (OutputTextureArrayData)
@@ -320,13 +335,13 @@ bool FPCGGetMeshTerrainSectionChannelTexturesElement::ExecuteInternal(FPCGContex
 	}
 
 	// Phase 2: Wait for the source channel texture to be fully streamed in.
-	// @todo_pcg: This pins the texture at full residency for the lifetime of the UTexture (the flag is transient but never reset here), matching FPCGGenerateLandscapeTexturesElement.
-	// The output PCG data wraps the source texture and is sampled by downstream nodes after this element finishes, so releasing the hold here would risk the streamer evicting mips mid-graph.
-	// The proper fix is to push residency ownership into UPCGTextureData / UPCGTexture2DArrayData so the PCG data pins the texture for its own lifetime.
 	if (!Context->bStreamingComplete)
 	{
 		if (!Context->bStreamingRequested)
 		{
+			// Snapshot bForceMiplevelsToBeResident before flipping it so we can restore the setting when execution finishes.
+			// @todo_pcg: Fast path and per-channel mode both wrap the source UTexture in the output data. Once this element exits the mip residency pin is released and the streamer can evict mips out from under downstream samplers.
+			Context->bPriorForceMipsResident = SourceTexture->bForceMiplevelsToBeResident;
 			SourceTexture->bForceMiplevelsToBeResident = true;
 			Context->bStreamingRequested = true;
 		}

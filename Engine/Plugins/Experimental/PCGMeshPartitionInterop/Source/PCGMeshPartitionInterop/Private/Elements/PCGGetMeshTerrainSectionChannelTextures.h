@@ -64,6 +64,13 @@ public:
 
 struct FPCGGetMeshTerrainSectionChannelTexturesContext : public FPCGContext
 {
+public:
+	virtual ~FPCGGetMeshTerrainSectionChannelTexturesContext();
+
+protected:
+	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
+
+public:
 	// Mode A: composited texture array
 	TObjectPtr<UPCGTexture2DArrayData> OutputTextureArrayData = nullptr;
 	TRefCountPtr<IPooledRenderTarget> CompositedHandle;
@@ -88,6 +95,9 @@ struct FPCGGetMeshTerrainSectionChannelTexturesContext : public FPCGContext
 	// Source texture has requested streaming.
 	bool bStreamingRequested = false;
 
+	// Snapshot of bForceMiplevelsToBeResident captured before we set it. Restored when execution exits.
+	bool bPriorForceMipsResident = false;
+
 	// Source texture is fully streamed in.
 	bool bStreamingComplete = false;
 
@@ -99,15 +109,13 @@ struct FPCGGetMeshTerrainSectionChannelTexturesContext : public FPCGContext
 
 	// Source array maps 1:1 onto the output; skip the GPU composite.
 	bool bUseFastPath = false;
-
-protected:
-	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
 };
 
 class FPCGGetMeshTerrainSectionChannelTexturesElement : public IPCGElementWithCustomContext<FPCGGetMeshTerrainSectionChannelTexturesContext>
 {
 public:
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
+	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
 
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
