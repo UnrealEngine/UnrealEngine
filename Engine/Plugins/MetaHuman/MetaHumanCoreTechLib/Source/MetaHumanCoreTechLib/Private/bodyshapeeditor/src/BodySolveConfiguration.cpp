@@ -18,51 +18,56 @@ BodySolveConfiguration::BodySolveConfiguration(Configuration b, Configuration f,
 
 Configuration CreateBodySolveConfig()
 {
+    // Defaults match the BODY step of the BSFT "combined" pipeline (the one
+    // every preset variant — body_only / head_only / head_body / combined —
+    // uses for the primary body solve). Keeps "new step" parity with the
+    // baked combined preset so adding a fresh BodySolve step lands at known-
+    // good values out of the box.
     return Configuration("BodySolve", {
-        {"iterations",       ConfigurationParameter(38, 1, 100)},
+        {"iterations",       ConfigurationParameter(13, 1, 100)},
         // ICP weight schedule
-        {"icp",              ConfigurationParameter(7.611f, 0.0f, 100.0f)},
-        {"icpEnd",           ConfigurationParameter(100.0f, 0.0f, 100.0f)},
-        {"icpCurve",         ConfigurationParameter(1, 0, 3)},
-        // ICP tolerance schedule
-        {"icpTol",           ConfigurationParameter(30.0f, 0.0f, 30.0f)},
-        {"icpTolEnd",        ConfigurationParameter(10.0f, 0.0f, 30.0f)},
-        {"icpTolCurve",      ConfigurationParameter(1, 0, 3)},
+        {"icp",              ConfigurationParameter(70.0f, 0.0f, 100.0f)},
+        {"icpEnd",           ConfigurationParameter(70.0f, 0.0f, 100.0f)},
+        {"icpCurve",         ConfigurationParameter(0, 0, 3)},
+        // ICP tolerance schedule (combined uses 50, so range bumped to 50).
+        {"icpTol",           ConfigurationParameter(50.0f, 0.0f, 50.0f)},
+        {"icpTolEnd",        ConfigurationParameter(50.0f, 0.0f, 50.0f)},
+        {"icpTolCurve",      ConfigurationParameter(0, 0, 3)},
         // Normal compatibility threshold schedule
-        {"normalCompat",      ConfigurationParameter(0.92f, 0.0f, 1.0f)},
-        {"normalCompatEnd",   ConfigurationParameter(0.92f, 0.0f, 1.0f)},
+        {"normalCompat",      ConfigurationParameter(0.8f, 0.0f, 1.0f)},
+        {"normalCompatEnd",   ConfigurationParameter(0.8f, 0.0f, 1.0f)},
         {"normalCompatCurve", ConfigurationParameter(0, 0, 3)},
         // Keypoint weight schedule
-        {"keypoint",         ConfigurationParameter(0.1f, 0.0f, 200.0f)},
-        {"keypointEnd",      ConfigurationParameter(0.1f, 0.0f, 200.0f)},
+        {"keypoint",         ConfigurationParameter(1.0f, 0.0f, 200.0f)},
+        {"keypointEnd",      ConfigurationParameter(1.0f, 0.0f, 200.0f)},
         {"keypointCurve",    ConfigurationParameter(0, 0, 3)},
         // Pose-driver chain consistency: penalises adjacent drivers in a
         // joint chain (e.g. neck_01 → neck_02 → head) rotating in opposite
         // directions on the same axis. Cost = Σ ||c_i − c_{i+1}||² per axis.
         // 0 = off; small (0.1–1.0) is enough since each pair contributes its
         // squared difference.
-        {"poseChain",        ConfigurationParameter(0.0f, 0.0f, 100.0f)},
+        {"poseChain",        ConfigurationParameter(2.0f, 0.0f, 100.0f)},
         // Landmark2D weight schedule
-        {"landmark2D",       ConfigurationParameter(0.754f, 0.0f, 1.0f)},
-        {"landmark2DEnd",    ConfigurationParameter(0.754f, 0.0f, 1.0f)},
-        {"landmark2DCurve",  ConfigurationParameter(0, 0, 3)},
+        {"landmark2D",       ConfigurationParameter(0.557f, 0.0f, 1.0f)},
+        {"landmark2DEnd",    ConfigurationParameter(0.0f, 0.0f, 1.0f)},
+        {"landmark2DCurve",  ConfigurationParameter(1, 0, 3)},
         // Joint2D weight schedule
-        {"joint2D",          ConfigurationParameter(0.01f, 0.0f, 1.0f)},
-        {"joint2DEnd",       ConfigurationParameter(0.01f, 0.0f, 1.0f)},
+        {"joint2D",          ConfigurationParameter(0.0f, 0.0f, 1.0f)},
+        {"joint2DEnd",       ConfigurationParameter(0.0f, 0.0f, 1.0f)},
         {"joint2DCurve",     ConfigurationParameter(0, 0, 3)},
         // Regularization weight schedules
         {"regGlobal",        ConfigurationParameter(0.682f, 0.0f, 10.0f)},
-        {"regGlobalEnd",     ConfigurationParameter(0.671f, 0.0f, 10.0f)},
-        {"regGlobalCurve",   ConfigurationParameter(2, 0, 3)},
-        {"regLocal",         ConfigurationParameter(0.517f, 0.0f, 10.0f)},
-        {"regLocalEnd",      ConfigurationParameter(0.299f, 0.0f, 10.0f)},
-        {"regLocalCurve",    ConfigurationParameter(2, 0, 3)},
-        {"regProportions",   ConfigurationParameter(0.517f, 0.0f, 10.0f)},
-        {"regProportionsEnd",ConfigurationParameter(0.517f, 0.0f, 10.0f)},
+        {"regGlobalEnd",     ConfigurationParameter(0.682f, 0.0f, 10.0f)},
+        {"regGlobalCurve",   ConfigurationParameter(0, 0, 3)},
+        {"regLocal",         ConfigurationParameter(1.0f, 0.0f, 10.0f)},
+        {"regLocalEnd",      ConfigurationParameter(1.0f, 0.0f, 10.0f)},
+        {"regLocalCurve",    ConfigurationParameter(0, 0, 3)},
+        {"regProportions",   ConfigurationParameter(1.0f, 0.0f, 10.0f)},
+        {"regProportionsEnd",ConfigurationParameter(1.0f, 0.0f, 10.0f)},
         {"regProportionsCurve", ConfigurationParameter(0, 0, 3)},
-        {"regPose",          ConfigurationParameter(2.238f, 0.0f, 10.0f)},
-        {"regPoseEnd",       ConfigurationParameter(0.895f, 0.0f, 10.0f)},
-        {"regPoseCurve",     ConfigurationParameter(2, 0, 3)},
+        {"regPose",          ConfigurationParameter(2.0f, 0.0f, 10.0f)},
+        {"regPoseEnd",       ConfigurationParameter(0.5f, 0.0f, 10.0f)},
+        {"regPoseCurve",     ConfigurationParameter(1, 0, 3)},
         {"curveResampling",  ConfigurationParameter(5, 1, 10)},
         {"symmetry",         ConfigurationParameter(false)},
         {"logCostBreakdown", ConfigurationParameter(false)},
@@ -71,31 +76,32 @@ Configuration CreateBodySolveConfig()
 
 Configuration CreateFaceSolveConfig()
 {
+    // Defaults match the Face step of the BSFT "combined" pipeline.
     return Configuration("FaceSolve", {
-        {"iterations",       ConfigurationParameter(3, 1, 20)},
+        {"iterations",       ConfigurationParameter(7, 1, 20)},
         // ICP weight schedule
-        {"icp",              ConfigurationParameter(0.008f, 0.0f, 100.0f)},
-        {"icpEnd",           ConfigurationParameter(0.008f, 0.0f, 100.0f)},
+        {"icp",              ConfigurationParameter(30.0f, 0.0f, 100.0f)},
+        {"icpEnd",           ConfigurationParameter(30.0f, 0.0f, 100.0f)},
         {"icpCurve",         ConfigurationParameter(0, 0, 3)},
         // ICP tolerance schedule
-        {"icpTol",           ConfigurationParameter(30.0f, 0.0f, 30.0f)},
-        {"icpTolEnd",        ConfigurationParameter(1.0f,  0.1f, 50.0f)},
-        {"icpTolCurve",      ConfigurationParameter(1, 0, 3)},
+        {"icpTol",           ConfigurationParameter(30.0f, 0.0f, 50.0f)},
+        {"icpTolEnd",        ConfigurationParameter(30.0f, 0.0f, 50.0f)},
+        {"icpTolCurve",      ConfigurationParameter(0, 0, 3)},
         // Normal compatibility threshold schedule
         {"normalCompat",      ConfigurationParameter(0.8f, 0.0f, 1.0f)},
         {"normalCompatEnd",   ConfigurationParameter(0.8f, 0.0f, 1.0f)},
         {"normalCompatCurve", ConfigurationParameter(0, 0, 3)},
         // Keypoint weight schedule
-        {"keypoint",         ConfigurationParameter(100.0f, 0.0f, 200.0f)},
-        {"keypointEnd",      ConfigurationParameter(100.0f, 0.0f, 200.0f)},
+        {"keypoint",         ConfigurationParameter(10.0f, 0.0f, 200.0f)},
+        {"keypointEnd",      ConfigurationParameter(10.0f, 0.0f, 200.0f)},
         {"keypointCurve",    ConfigurationParameter(0, 0, 3)},
         // Landmark2D weight schedule
-        {"landmark2D",       ConfigurationParameter(0.01f, 0.0f, 1.0f)},
-        {"landmark2DEnd",    ConfigurationParameter(0.01f, 0.0f, 1.0f)},
+        {"landmark2D",       ConfigurationParameter(0.2f, 0.0f, 1.0f)},
+        {"landmark2DEnd",    ConfigurationParameter(0.2f, 0.0f, 1.0f)},
         {"landmark2DCurve",  ConfigurationParameter(0, 0, 3)},
         // Regularization
-        {"modelRegularization",    ConfigurationParameter(100.0f, 0.001f, 1000.0f)},
-        {"modelRegularizationEnd", ConfigurationParameter(100.0f, 0.001f, 1000.0f)},
+        {"modelRegularization",    ConfigurationParameter(10.0f, 0.001f, 1000.0f)},
+        {"modelRegularizationEnd", ConfigurationParameter(10.0f, 0.001f, 1000.0f)},
         {"modelRegularizationCurve", ConfigurationParameter(0, 0, 3)},
         {"patchSmoothness",        ConfigurationParameter(1.0f, 0.001f, 10.0f)},
         {"patchSmoothnessEnd",     ConfigurationParameter(1.0f, 0.001f, 10.0f)},
@@ -108,8 +114,9 @@ Configuration CreateFaceSolveConfig()
 
 Configuration CreateRefinementConfig()
 {
+    // Defaults match the Refine step of the BSFT "combined" pipeline.
     return Configuration("Refinement", {
-        {"iterations",       ConfigurationParameter(2, 0, 20)},
+        {"iterations",       ConfigurationParameter(5, 0, 20)},
         // Constraints
         {"vertexWeight",     ConfigurationParameter(0.5f, 0.0f, 2.0f)},
         {"keypoint",         ConfigurationParameter(0.0f, 0.0f, 200.0f)},
@@ -117,10 +124,10 @@ Configuration CreateRefinementConfig()
         // Regularization
         {"laplacian",        ConfigurationParameter(0.8f, 0.0f, 5.0f)},
         {"bending",          ConfigurationParameter(0.0f, 0.0f, 2.0f)},
-        {"strain",           ConfigurationParameter(0.053f, 0.0f, 2.0f)},
+        {"strain",           ConfigurationParameter(0.135f, 0.0f, 2.0f)},
         {"vertexOffsetReg",  ConfigurationParameter(0.0f, 0.0f, 1.0f)},
-        {"vertexReg",        ConfigurationParameter(1e-4f, 1e-6f, 1e-1f)},
-        {"icpTol",           ConfigurationParameter(0.0f, 0.0f, 30.0f)},
+        {"vertexReg",        ConfigurationParameter(3e-3f, 1e-6f, 1e-1f)},
+        {"icpTol",           ConfigurationParameter(5.95f, 0.0f, 50.0f)},
     });
 }
 

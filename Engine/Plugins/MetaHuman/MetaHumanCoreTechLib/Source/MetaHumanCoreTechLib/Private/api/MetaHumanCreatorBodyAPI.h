@@ -177,6 +177,17 @@ public:
     TITAN_API bool BlendPresets(State& state, int RegionIndex, const std::vector<std::pair<float, std::string>>& alphaAndPresetNames, BodyAttribute Type) const;
 
     TITAN_API bool SetVertexDeltaScale(State& state, float VertexDeltaScale) const;
+    TITAN_API bool ClearVertexDeltas(State& State) const;
+
+	struct AdaptNeckSeamParams
+    {
+        TITAN_NAMESPACE::SeamLockSide seamLockSide  = TITAN_NAMESPACE::SeamLockSide::None;
+        float laplacianWeight      = 1.5f;
+        int   rings                = 12;
+        int   iterations           = 15;
+    };
+
+    TITAN_API bool AdaptNeckSeam(State& State, const AdaptNeckSeamParams& Params) const;
 
     struct FitToTargetOptions
     {
@@ -338,7 +349,6 @@ public:
     bool GetEvaluatePose() const;
 
     float VertexDeltaScale() const;
-    void ClearVertexDeltas();
 
 private:
     State();

@@ -6,6 +6,13 @@
 #include "MetaHumanCharacterBodyIdentity.h"
 #include "MetaHumanCharacterIdentity.h"
 #include "Async/Async.h"
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<bool> CVarMeshImportShowIterations(
+	TEXT("mh.Character.FromCustomMeshImportShowIterations"),
+	true,
+	TEXT("When true, the viewport is updated after each solve iteration. Set to false to skip iteration updates and only show the final result."),
+	ECVF_Default);
 
 FMeshImportTaskRunner::FOnMeshImportIteration& FMeshImportTaskRunner::OnMeshImportIteration()
 {
@@ -53,14 +60,16 @@ void FMeshImportTaskRunner::StartConform(const TSharedRef<FMetaHumanCharacterBod
 
 			if (ThisTaskRunner->bSuccess)
 			{
-				const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = ThisTaskRunner->BodyState->GetVerticesAndVertexNormals();			
-				ThisTaskRunner->FaceState->SetBodyJointsAndBodyFaceVertices(ThisTaskRunner->BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
-				ThisTaskRunner->FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, ThisTaskRunner->BodyState->GetNumVerticesPerLOD());
-				
-				TArray<FVector3f> BodyVerticesNoDelta;
-				TArray<FVector3f> BodyVerticesWithDelta;
-				ThisTaskRunner->BodyState->GetVerticesWithAndWithoutDeltas(BodyVerticesNoDelta, BodyVerticesWithDelta);
-				ThisTaskRunner->FaceState->FitWithVertexDeltasFromBody(BodyVerticesNoDelta, BodyVerticesWithDelta);
+				FMetaHumanRigEvaluatedState BodyStateNoDelta;
+				FMetaHumanRigEvaluatedState BodyStateWithDelta;
+				ThisTaskRunner->BodyState->GetVerticesWithAndWithoutDeltas(BodyStateNoDelta, BodyStateWithDelta);
+
+				ThisTaskRunner->FaceState->FitWithVertexDeltasFromBody(
+					ThisTaskRunner->BodyState->CopyComponentPose(),
+					BodyStateNoDelta.Vertices,
+					BodyStateWithDelta.Vertices,
+					BodyStateWithDelta.VertexNormals,
+					ThisTaskRunner->BodyState->GetNumVerticesPerLOD());
 			}
 		}
     },
@@ -155,14 +164,16 @@ void FMeshImportTaskRunner::StartRefineVertices(const TSharedRef<FMetaHumanChara
 
 			if (ThisTaskRunner->bSuccess)
 			{
-				const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = ThisTaskRunner->BodyState->GetVerticesAndVertexNormals();
-				ThisTaskRunner->FaceState->SetBodyJointsAndBodyFaceVertices(ThisTaskRunner->BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
-				ThisTaskRunner->FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, ThisTaskRunner->BodyState->GetNumVerticesPerLOD());
-				
-				TArray<FVector3f> BodyVerticesNoDelta;
-				TArray<FVector3f> BodyVerticesWithDelta;
-				ThisTaskRunner->BodyState->GetVerticesWithAndWithoutDeltas(BodyVerticesNoDelta, BodyVerticesWithDelta);
-				ThisTaskRunner->FaceState->FitWithVertexDeltasFromBody(BodyVerticesNoDelta, BodyVerticesWithDelta);
+				FMetaHumanRigEvaluatedState BodyStateNoDelta;
+				FMetaHumanRigEvaluatedState BodyStateWithDelta;
+				ThisTaskRunner->BodyState->GetVerticesWithAndWithoutDeltas(BodyStateNoDelta, BodyStateWithDelta);
+
+				ThisTaskRunner->FaceState->FitWithVertexDeltasFromBody(
+					ThisTaskRunner->BodyState->CopyComponentPose(),
+					BodyStateNoDelta.Vertices,
+					BodyStateWithDelta.Vertices,
+					BodyStateWithDelta.VertexNormals,
+					ThisTaskRunner->BodyState->GetNumVerticesPerLOD());
 			}
 		}
     },
@@ -193,6 +204,11 @@ bool FMeshImportTaskRunner::OnIterationUpdate(const FMetaHumanRigEvaluatedState&
 		{
 			return false;
 		}
+	}
+	
+	if (!CVarMeshImportShowIterations.GetValueOnAnyThread())
+	{
+		return true;
 	}
 	
 	{
