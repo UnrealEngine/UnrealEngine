@@ -317,6 +317,11 @@ namespace UE::Dataflow::Private
 					bKeep = false;
 				}
 			}
+			else
+			{
+				// invalid node , remove the message even if the node does not match
+				bKeep = false;
+			}
 			if (bKeep)
 			{
 				NewEntries.Emplace(Entry);
