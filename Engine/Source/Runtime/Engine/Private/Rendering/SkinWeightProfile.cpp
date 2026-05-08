@@ -785,7 +785,12 @@ void FSkinWeightProfilesData::ReleaseCPUResources()
 
 void FSkinWeightProfilesData::CreateRHIBuffers(FRHICommandListBase& RHICmdList, TArray<TPair<FSkinWeightProfileStack, FSkinWeightRHIInfo>>& OutBuffers)
 {
-	UE::TReadScopeLock Lock(ProfileBufferMapLock);
+	// Write lock: ApplyOverrideProfileStack mutates each OverrideBuffer's WeightData / Data /
+	// NumBoneWeights via delete + new + memcpy. Concurrent mutators (InitialiseProfileBuffer,
+	// SetupDynamicDefaultSkinWeightProfile) must be excluded from the buffer values, not just
+	// the map, otherwise CreateRHIBuffer can read a torn / freed WeightData and produce a
+	// null-InitialData buffer create (FORT-1093721 / similar stream-in crashes).
+	UE::TWriteScopeLock Lock(ProfileBufferMapLock);
 
 	const int32 NumActiveProfiles = ProfileStackToBuffer.Num();
 	check(BaseBuffer || !NumActiveProfiles);
@@ -805,6 +810,48 @@ bool FSkinWeightProfilesData::IsPendingReadback() const
 	FScopeLock Lock(&ReadbackData.Mutex);
 	
 	return !ReadbackData.BufferReadback.IsValid();
+}
+
+bool FSkinWeightProfilesData::ShouldEnqueueGPUReadback() const
+{
+	if (!BaseBuffer)
+	{
+		return false;
+	}
+
+	const FSkinWeightDataVertexBuffer* DataVB = BaseBuffer->GetDataVertexBuffer();
+	if (!DataVB || DataVB->GetVertexDataSize() == 0)
+	{
+		return false;
+	}
+
+	// EnqueueGPUReadback's non-delayed-loads branch additionally requires weight data to be valid.
+	if (!FSkinWeightProfileManager::HandleDelayedLoads() && !DataVB->IsWeightDataValid())
+	{
+		return false;
+	}
+
+	// CPU-side weights already available — caller should take the CPU path
+	// (FSkinWeightProfilesData::InitialiseProfileBuffer) instead of paying for a GPU readback.
+
+	if (FSkinWeightProfileManager::AllowCPU())
+	{
+		const bool bHasCPUData =
+			(FSkinWeightProfileManager::HandleDelayedLoads() && DataVB->IsWeightDataValid())
+			|| (!FSkinWeightProfileManager::HandleDelayedLoads() && BaseBuffer->GetNeedsCPUAccess());
+		if (bHasCPUData)
+		{
+			return false;
+		}
+	}
+
+	const EReadbackStatus Status = GetReadbackStatus();
+	if (Status == EReadbackStatus::BufferInitialized)
+	{
+		return false;
+	}
+
+	return true;
 }
 
 void FSkinWeightProfilesData::EnqueueGPUReadback()
@@ -1049,13 +1096,16 @@ void FSkinWeightProfilesData::InitialiseProfileBuffer(const FSkinWeightProfileSt
 			FSkinWeightVertexBuffer* OverrideBuffer = new FSkinWeightVertexBuffer();
 			OverrideBuffer->SetNeedsCPUAccess(BaseBuffer->GetNeedsCPUAccess());
 
+			// Hold the write lock across Add + Apply so concurrent readers (CreateRHIBuffers
+			// on the streaming worker, GetSkinWeightVertexBuffer on the render thread) cannot
+			// observe the entry while its WeightData / Data / NumBoneWeights are still being
+			// populated. See CreateRHIBuffers for the full contract.
 			{
 				UE::TWriteScopeLock Lock(ProfileBufferMapLock);
 				ProfileStackToBuffer.Add(InProfileStack, OverrideBuffer);
+				ApplyOverrideProfileStack(InProfileStack, OverrideBuffer, BaseBufferData);
+				SetReadbackStatus(EReadbackStatus::BufferInitialized);
 			}
-
-			ApplyOverrideProfileStack(InProfileStack, OverrideBuffer, BaseBufferData);
-			SetReadbackStatus(EReadbackStatus::BufferInitialized);
 
 			if (!bIsCPUData)
 			{
@@ -1111,11 +1161,14 @@ void FSkinWeightProfilesData::ApplyOverrideProfileStack(
 }
 
 void FSkinWeightProfilesData::InitRHIForStreaming(
-	const TArray<TPair<FSkinWeightProfileStack, FSkinWeightRHIInfo>>& IntermediateBuffers, 
+	const TArray<TPair<FSkinWeightProfileStack, FSkinWeightRHIInfo>>& IntermediateBuffers,
 	FRHIResourceReplaceBatcher& Batcher
 	)
 {
-	UE::TReadScopeLock Lock(ProfileBufferMapLock);
+	// Write lock: publishing new VertexBufferRHI handles via the Batcher. Pair this with
+	// the write lock taken by CreateRHIBuffers / ReleaseRHIForStreaming so the streaming
+	// pipeline runs as one critical section per LOD.
+	UE::TWriteScopeLock Lock(ProfileBufferMapLock);
 	for (int32 Idx = 0; Idx < IntermediateBuffers.Num(); ++Idx)
 	{
 		const FSkinWeightProfileStack& ProfileStack = IntermediateBuffers[Idx].Key;
@@ -1126,7 +1179,10 @@ void FSkinWeightProfilesData::InitRHIForStreaming(
 
 void FSkinWeightProfilesData::ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher)
 {
-	UE::TReadScopeLock Lock(ProfileBufferMapLock);
+	// Write lock: nulling VertexBufferRHI handles via the Batcher. See CreateRHIBuffers
+	// for the contract — buffer-content access (including RHI pointer publication) requires
+	// the write lock so concurrent readers cannot observe a torn state.
+	UE::TWriteScopeLock Lock(ProfileBufferMapLock);
 	for (TPair<FSkinWeightProfileStack, FSkinWeightVertexBuffer*>& Item: ProfileStackToBuffer)
 	{
 		Item.Value->ReleaseRHIForStreaming(Batcher);

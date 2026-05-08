@@ -16,6 +16,7 @@
 #include "SkinWeightProfileManager.generated.h"
 
 class FSkinWeightProfileManager;
+class USkinnedAsset;
 class UWorld;
 
 typedef TFunction<void(TWeakObjectPtr<USkeletalMesh> WeakMesh, FSkinWeightProfileStack ProfileStack)> FRequestFinished;
@@ -118,11 +119,18 @@ public:
 	void CancelSkinWeightProfileRequest(UObject* Requester);
 	
 	void DoTick(float DeltaTime, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent);
-protected:	
+
+	/** Track an asset for which TryRegisterStreamOutProtectedAsset succeeded.
+	 *  Safe to call from the async task */
+	void ENGINE_API RegisterStreamOutProtection_AsyncSafe(USkinnedAsset* SkinnedAsset);
+protected:
 	void CleanupRequest(const FSetProfileRequest& Request);
 	bool ShouldIgnoreLOD(const FSkinWeightProfilesData& SkinWeightProfilesData, const USkeletalMesh& SkeletalMesh, int32 NumResidentLODsRequired) const;
 	bool ShouldSkipTick() const;
 	int32 ConvertLODIndexToCount(const USkeletalMesh& SkeletalMesh, int32 Index) const;
+
+	/** Walk ProtectedMeshes and unregister any whose readback is past the danger window. */
+	void TickReleaseStreamOutProtection_GameThread();
 protected:
 	TArray<FSetProfileRequest, TInlineAllocator<4>> CanceledRequest;
 	TArray<FSetProfileRequest> PendingSetProfileRequests;
@@ -134,6 +142,10 @@ protected:
 	TWeakObjectPtr<UWorld> WeakWorld;
 
 	FGraphEventRef AsyncTask;
+
+	/** Skinned assets for which we hold a stream-out protection registration on the streaming manager. */
+	TSet<TWeakObjectPtr<USkinnedAsset>> ProtectedSkinnedAssets;
+	FCriticalSection ProtectedSkinnedAssetsCS;
 public:
 	virtual bool IsTickableWhenPaused() const override;
 	virtual bool IsTickableInEditor() const override;
