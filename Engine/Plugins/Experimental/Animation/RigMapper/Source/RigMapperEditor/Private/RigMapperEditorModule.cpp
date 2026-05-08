@@ -39,6 +39,11 @@
 #include "ControlRigBlueprintLegacy.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/SBoxPanel.h"
 
 const FName FRigMapperEditorModule::AppIdentifier("RigMapperEditorApp");
 
@@ -580,42 +585,125 @@ void FRigMapperEditorModule::ValidateLinkedDefinitions(const FToolMenuContext& T
 static void OpenImportCurvesDialogue(TArray<FName>& OutCurveNames)
 {
 	TSharedPtr<SWindow> PickerWindow;
+	USkeletalMesh* SelectedMesh = nullptr;
 	bool bImportControls = false;
+	bool bUserConfirmed = false;
+
 	FContentBrowserModule& ContentBrowserModule =
 		FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 
-	USkeletalMesh* SelectedMesh = nullptr;
 	FAssetPickerConfig AssetPickerConfig;
 	AssetPickerConfig.SelectionMode = ESelectionMode::Single;
 	AssetPickerConfig.Filter.ClassPaths.Add(USkeletalMesh::StaticClass()->GetClassPathName());
 	AssetPickerConfig.Filter.bRecursiveClasses = false;
 	AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
+
+	// Just store the selection — don't close the window
 	AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda(
-		[&SelectedMesh, &bImportControls, &PickerWindow](const FAssetData& AssetData)
+		[&SelectedMesh](const FAssetData& AssetData)
 		{
 			SelectedMesh = Cast<USkeletalMesh>(AssetData.GetAsset());
-			bImportControls = true;
-			PickerWindow->RequestDestroyWindow();
 		});
+
+	// Double-click confirms the selection (common UX pattern)
+	AssetPickerConfig.OnAssetDoubleClicked = FOnAssetDoubleClicked::CreateLambda(
+		[&SelectedMesh, &bUserConfirmed, &PickerWindow](const FAssetData& AssetData)
+		{
+			SelectedMesh = Cast<USkeletalMesh>(AssetData.GetAsset());
+			if (SelectedMesh)
+			{
+				bUserConfirmed = true;
+				PickerWindow->RequestDestroyWindow();
+			}
+		});
+
+	TSharedRef<SCheckBox> ImportControlsCheckBox = SNew(SCheckBox)
+		.IsChecked(ECheckBoxState::Unchecked)
+		.OnCheckStateChanged_Lambda(
+			[&bImportControls](ECheckBoxState NewState)
+			{
+				bImportControls = (NewState == ECheckBoxState::Checked);
+			})
+		[
+			SNew(STextBlock)
+				.Text(LOCTEXT("RigMapperEditor_IncludeControlRigCurves", "Include curves from attached Control Rig"))
+				.ToolTipText(LOCTEXT("RigMapperEditor_IncludeControlRigCurvesTooltip",
+					"If enabled, also imports float controls and curves from the mesh's default animating rig."))
+		];
 
 	PickerWindow = SNew(SWindow)
 		.Title(LOCTEXT("RigMapperEditorActions_PickSourceMesh", "Select Skeletal Mesh"))
-		.ClientSize(FVector2D(500, 600))
+		.ClientSize(FVector2D(500, 650))
 		.SupportsMinimize(false).SupportsMaximize(false)
 		[
 			SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+				.Padding(8)
 				[
-					ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
+					SNew(SVerticalBox)
+
+						// Asset picker
+						+ SVerticalBox::Slot()
+						.FillHeight(1.0f)
+						[
+							ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
+						]
+
+						// Checkbox
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(0, 8)
+						[
+							ImportControlsCheckBox
+						]
+
+						// OK / Cancel buttons
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.HAlign(HAlign_Right)
+						[
+							SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.Padding(0, 0, 4, 0)
+								[
+									SNew(SButton)
+										.Text(LOCTEXT("RigMapperEditor_OK", "OK"))
+										.IsEnabled_Lambda([&SelectedMesh]() { return SelectedMesh != nullptr; })
+										.OnClicked_Lambda(
+											[&bUserConfirmed, &PickerWindow]()
+											{
+												bUserConfirmed = true;
+												PickerWindow->RequestDestroyWindow();
+												return FReply::Handled();
+											})
+								]
+							+ SHorizontalBox::Slot()
+								.AutoWidth()
+								[
+									SNew(SButton)
+										.Text(LOCTEXT("RigMapperEditor_Cancel", "Cancel"))
+										.OnClicked_Lambda(
+											[&PickerWindow]()
+											{
+												PickerWindow->RequestDestroyWindow();
+												return FReply::Handled();
+											})
+								]
+						]
 				]
 		];
 
 	GEditor->EditorAddModalWindow(PickerWindow.ToSharedRef());
 
-	if (SelectedMesh)
+	if (!bUserConfirmed || !SelectedMesh)
 	{
-		// Skeleton-level curves:
-		USkeleton* Skeleton = SelectedMesh->GetSkeleton();
+		return;
+	}
+
+	// Skeleton-level curves
+	if (USkeleton* Skeleton = SelectedMesh->GetSkeleton())
+	{
 		if (UAnimCurveMetaData* SkeletonCurveData = Skeleton->GetAssetUserData<UAnimCurveMetaData>())
 		{
 			SkeletonCurveData->ForEachCurveMetaData(
@@ -624,44 +712,38 @@ static void OpenImportCurvesDialogue(TArray<FName>& OutCurveNames)
 					OutCurveNames.Add(CurveName);
 				});
 		}
+	}
 
-		// Mesh-level curves (additional curves not on the skeleton):
-		if (UAnimCurveMetaData* MeshCurveData = SelectedMesh->GetAssetUserData<UAnimCurveMetaData>())
-		{
-			MeshCurveData->ForEachCurveMetaData(
-				[&OutCurveNames](const FName& CurveName, const FCurveMetaData& MetaData)
-				{
-					OutCurveNames.Add(CurveName);
-				});
-		}
-
-		if (bImportControls)
-		{
-			// Control Rig-level curves:
-			if (UObject* DefaultAnimatingRig = SelectedMesh->GetDefaultAnimatingRig().LoadSynchronous())
+	// Mesh-level curves
+	if (UAnimCurveMetaData* MeshCurveData = SelectedMesh->GetAssetUserData<UAnimCurveMetaData>())
+	{
+		MeshCurveData->ForEachCurveMetaData(
+			[&OutCurveNames](const FName& CurveName, const FCurveMetaData& MetaData)
 			{
-				if (UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(DefaultAnimatingRig))
+				OutCurveNames.Add(CurveName);
+			});
+	}
+
+	// Control Rig curves (only if user opted in)
+	if (bImportControls)
+	{
+		if (UObject* DefaultAnimatingRig = SelectedMesh->GetDefaultAnimatingRig().LoadSynchronous())
+		{
+			if (UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(DefaultAnimatingRig))
+			{
+				URigHierarchy* Hierarchy = ControlRigBlueprint->GetHierarchy();
+
+				for (FRigControlElement* Control : Hierarchy->GetControls())
 				{
-					URigHierarchy* Hierarchy = ControlRigBlueprint->GetHierarchy();
-
-					// Iterate controls:
-					TArray<FRigControlElement*> Controls = Hierarchy->GetControls();
-					for (FRigControlElement* Control : Controls)
+					if (Control->Settings.ControlType == ERigControlType::Float)
 					{
-						if (Control->Settings.ControlType == ERigControlType::Float)
-						{
-							FName ControlName = Control->GetFName();
-							OutCurveNames.Add(ControlName);
-						}
+						OutCurveNames.Add(Control->GetFName());
 					}
+				}
 
-					// Iterate curves:
-					TArray<FRigCurveElement*> Curves = Hierarchy->GetCurves();
-					for (FRigCurveElement* Curve : Curves)
-					{
-						FName CurveName = Curve->GetFName();
-						OutCurveNames.Add(CurveName);
-					}
+				for (FRigCurveElement* Curve : Hierarchy->GetCurves())
+				{
+					OutCurveNames.Add(Curve->GetFName());
 				}
 			}
 		}
