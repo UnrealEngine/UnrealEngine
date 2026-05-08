@@ -191,7 +191,7 @@ void FGameFeatureStateHandleReferenceController::UnregisterStateHandle(const FGa
 }
 
 // TODO possibly its faster/better to write an EnumerateOverDepends + a lambda callback to avoid storing a data structure to return
-static TMap<FString, EGameFeaturePluginState> CollectDependencies(const FString& GameFeaturePluginURL, EGameFeaturePluginState PluginState)
+static TMap<FString, EGameFeaturePluginState> CollectDependencies(const FString& GameFeaturePluginURL, EGameFeaturePluginState PluginState, const FGameFeatureStateHandleInternal& InternalHandle)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GameFeatureStateHandle_CollectDependencies);
 
@@ -251,12 +251,19 @@ static TMap<FString, EGameFeaturePluginState> CollectDependencies(const FString&
 						{
 							*DependsRequiredState = DependsMinimualRequiredState;
 						}
+						continue;
 					}
-					else
+
+					// AddRef + ownership are upgrade-only; skipping a dep at >= state covers it and its subtree.
+					const FString DependsPluginName = GetPluginNameFromURL(DependsPluginURL);
+					EGameFeaturePluginState ExistingHandleState;
+					if (InternalHandle.FindPluginRequiredState(DependsPluginName, ExistingHandleState) && ExistingHandleState >= DependsMinimualRequiredState)
 					{
-						DFSStack.Add(DependsPluginURL);
-						OutDependencies.Add(DependsPluginURL, DependsMinimualRequiredState);
+						continue;
 					}
+
+					DFSStack.Add(DependsPluginURL);
+					OutDependencies.Add(DependsPluginURL, DependsMinimualRequiredState);
 				}
 			}
 		}
@@ -313,7 +320,7 @@ void FGameFeatureStateHandleReferenceController::AddOrUpdateReference(const FGui
 	TMap<FString, EGameFeaturePluginState> AllGFPDependencies;
 	if (bCollectDepends && EnumHasAnyFlags(InternalHandle->GetOptions(), EGameFeatureStateHandleOptions::TrackDependencies) && PluginState > EGameFeaturePluginState::Installed) // only being registered or higher requires depends to be around
 	{
-		AllGFPDependencies = CollectDependencies(GameFeaturePluginURL, PluginState);
+		AllGFPDependencies = CollectDependencies(GameFeaturePluginURL, PluginState, *InternalHandle);
 	}
 	else
 	{
