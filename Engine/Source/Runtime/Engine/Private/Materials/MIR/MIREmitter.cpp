@@ -3935,7 +3935,7 @@ static FValueRef CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType Targe
 		else
 		{
 			// Otherwise emit a cast instruction of the subscript value to the target type.
-			// MIR_TODO Scalar casts are not currently treated as Uniform; FMaterialIRPreshader support for generating cast ops has not been implemented.
+			// MIR_TODO Scalar casts are not currently treated as Uniform; FPreshaderEmitter support for generating cast ops has not been implemented.
 			FScalar Prototype = MakePrototype<FScalar>(TargetType);
 			Prototype.Arg = Value;
 			return EmitPrototype(Emitter, Prototype);
@@ -5591,6 +5591,11 @@ FValueRef FEmitter::SubstrateSelectParameterBlending(FValueRef A, FValueRef B, F
 	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
 
 	return EmitPrototype(*this, Prototype);
+}
+
+FUserData& FEmitter::ModuleUserData()
+{
+	return Module->UserData();
 }
 
 EShaderPlatform FEmitter::GetShaderPlatform() const

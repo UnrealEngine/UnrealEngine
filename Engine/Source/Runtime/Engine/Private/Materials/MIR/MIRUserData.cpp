@@ -4,24 +4,26 @@
 
 #if WITH_EDITOR
 
-struct FMaterialIRUserData::FOwnedNode
+namespace MIR {
+
+struct FUserData::FOwnedNode
 {
 	FOwnedNode* Next;
 	void* Data;
 	void (*Destructor)(void*);
 };
 
-FMaterialIRUserData::FMaterialIRUserData(FMemStackBase& InAllocator)
+FUserData::FUserData(FMemStackBase& InAllocator)
 : Allocator(InAllocator)
 {
 }
 
-FMaterialIRUserData::~FMaterialIRUserData()
+FUserData::~FUserData()
 {
 	Empty();
 }
 
-void FMaterialIRUserData::Empty()
+void FUserData::Empty()
 {
 	Data.Empty();
 
@@ -34,7 +36,7 @@ void FMaterialIRUserData::Empty()
 	OwnedHead = nullptr;
 }
 
-void FMaterialIRUserData::DeferDestruct(void* InData, void (*InDestructor)(void*))
+void FUserData::DeferDestruct(void* InData, void (*InDestructor)(void*))
 {
 	FOwnedNode* Node = (FOwnedNode*)Allocator.Alloc(sizeof(FOwnedNode), alignof(FOwnedNode));
 	Node->Data = InData;
@@ -42,5 +44,7 @@ void FMaterialIRUserData::DeferDestruct(void* InData, void (*InDestructor)(void*
 	Node->Next = OwnedHead;
 	OwnedHead = Node;
 }
+
+} // namespace MIR
 
 #endif // WITH_EDITOR

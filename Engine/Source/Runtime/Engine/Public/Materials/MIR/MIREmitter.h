@@ -316,10 +316,7 @@ struct FSubstrateToonDesc
 class FEmitter
 {
 public:
-	FEmitter(const FEmitter&) = delete;
-	FEmitter& operator=(const FEmitter&) = delete;
-	FEmitter(FEmitter&&) = delete;
-	FEmitter& operator=(FEmitter&&) = delete;
+	UE_NONCOPYABLE(FEmitter);
 
 	/*--------------------------------- Error handling ---------------------------------*/
 
@@ -960,8 +957,11 @@ public:
 
 	/*---------------------- User Data & Pass through accessors  -----------------------*/
 	
-	// Returns the user data sidecar bound to the module being built.
-	FMaterialIRUserData& UserData() { check(UserDataPtr); return *UserDataPtr; }
+	// Returns the builder's user-data (same lifetime).
+	FUserData& BuildUserData() { check(BuildUserDataPtr); return *BuildUserDataPtr; }
+	
+	// Returns the module's user-data (same lifetime).
+	UE_API FUserData& ModuleUserData();
 
 	// Returns the shader platform the source material is translating for.
 	UE_API EShaderPlatform GetShaderPlatform() const;
@@ -1013,7 +1013,7 @@ private:
 
 private:
 	// Non-owning pointer to the module's user data, wired up during emitter initialization.
-	FMaterialIRUserData* UserDataPtr{};
+	FUserData* BuildUserDataPtr{};
 
 	// Pointer to the builder internal implementation.
 	MIR::Internal::FModuleBuilderImpl* BuilderImpl{};
@@ -1057,7 +1057,7 @@ private:
 	TMap<TTuple<FValue*, EDerivativeAxis>, FValueRef> AnalyticalDerivativeCache;
 
 	// Receives translation events so the FMaterialInsights can be populated alongside emission.
-	FMaterialIRMetadataBuilder* MetadataBuilder{};
+	FMetadataBuilder* MetadataBuilder{};
 
 	// Key funcs for deduplicating HLSL functions by content.
 	struct FFunctionHLSLKeyFuncs : DefaultKeyFuncs<const FFunctionHLSL*>

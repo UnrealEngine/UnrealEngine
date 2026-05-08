@@ -8,8 +8,7 @@
 
 #if WITH_EDITOR
 
-namespace MIR
-{
+namespace MIR {
 
 // This class represents the intermediate representation (IR) of a material build.
 // The IRModule includes an IR value graph, produced through expression analysis,
@@ -120,8 +119,8 @@ public:
 	// This mechanism is useful to declare feature-specific sidecar data that you can for instance read/write
 	// in support of custom Extern instructions when implementing a new feature. These side effects can be after
 	// translation further manipulated to complete your feature implementation.
-	FMaterialIRUserData& GetUserData() { return UserData; }
-	const FMaterialIRUserData& GetUserData() const { return UserData; }
+	FUserData& UserData() { return MyUserData; }
+	const FUserData& UserData() const { return MyUserData; }
 
 	// Returns the shader platform associated with this module.
 	EShaderPlatform GetShaderPlatform() const { return ShaderPlatform; }
@@ -258,7 +257,7 @@ private:
 	FMemStackBase Allocator;
 
 	// Sidecar storage for feature-specific data attached to this module (see GetUserData()).
-	FMaterialIRUserData UserData;
+	FUserData MyUserData;
 
 	// Target shader platform.
 	EShaderPlatform ShaderPlatform;

@@ -7,8 +7,7 @@
 #include "Materials/MIR/MIRTypes.h"
 #include "MaterialDomain.h"
 
-namespace MIR
-{
+namespace MIR {
 
 // Selects which value to generate from an extern, either the undifferentiated original value or any screen-space partial differential.
 enum class EExternDifferential
@@ -30,8 +29,8 @@ struct FExternAnalysisContext
 	//       and to set shader environment defines.
 	MIR::FModule* Module{};
 
-	// Reference to the UserData container in the Builder (same as FEmitter::UserData()).
-	FMaterialIRUserData* BuilderUserData{};
+	// Reference to the translation-lifetime UserData container in the Builder (same as FEmitter::TempUserData()).
+	MIR::FUserData* BuildUserData{};
 
 	// For internal use only. Pointer to the extern instruction being analyzed.
 	FExtern* Extern_Internal{};

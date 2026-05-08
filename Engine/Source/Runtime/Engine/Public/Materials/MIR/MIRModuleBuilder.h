@@ -35,7 +35,7 @@ struct FModuleBuilder
 	~FModuleBuilder();
 	
 	// Build-scoped sidecar data accessible to expression Build() implementations during translation.
-	FMaterialIRUserData& UserData();
+	FUserData& UserData();
 
 	// @massimo.tristano Decompose this function and expose each individual stage
 	// so that we can move more some material specific logic still living in the

@@ -11,6 +11,8 @@
 
 #define UE_API ENGINE_API
 
+namespace MIR {
+
 // A typed container for arbitrary user data, backed by an external FMemStackBase.
 //
 // Entries are keyed by a (FName, TypeId) pair. The no-name overloads use FName{} as the
@@ -24,12 +26,12 @@
 //
 // The latest Put/Emplace wins for the matching Get. Earlier overrides remain owned and
 // are still destroyed when this FUserData dies.
-struct FMaterialIRUserData
+struct FUserData
 {
-	explicit FMaterialIRUserData(FMemStackBase& InAllocator);
-	~FMaterialIRUserData();
+	explicit FUserData(FMemStackBase& InAllocator);
+	~FUserData();
 
-	UE_NONCOPYABLE(FMaterialIRUserData);
+	UE_NONCOPYABLE(FUserData);
 
 	// Constructs T in memory owned by this container under given Name, forwarding Args to T's constructor.
 	template <typename T, typename... TArgs>
@@ -86,7 +88,7 @@ struct FMaterialIRUserData
 
 
 template <typename T, typename... TArgs>
-T* FMaterialIRUserData::Emplace(FName Name, TArgs&&... Args)
+T* FUserData::Emplace(FName Name, TArgs&&... Args)
 {
 	T* Ptr = new (Allocator.Alloc(sizeof(T), alignof(T))) T { Forward<TArgs>(Args)... };
 	Data.FindOrAdd(MakePair(Name, GetTypeId<T>())) = Ptr;
@@ -98,25 +100,25 @@ T* FMaterialIRUserData::Emplace(FName Name, TArgs&&... Args)
 }
 
 template <typename T, typename... TArgs>
-T* FMaterialIRUserData::Emplace(TArgs&&... Args)
+T* FUserData::Emplace(TArgs&&... Args)
 {
 	return Emplace<T>(FName{}, Forward<TArgs>(Args)...);
 }
 
 template <typename T>
-void FMaterialIRUserData::Put(FName Name, T&& Value)
+void FUserData::Put(FName Name, T&& Value)
 {
 	Emplace<typename TDecay<T>::Type>(Name, Forward<T>(Value));
 }
 
 template <typename T>
-void FMaterialIRUserData::Put(T&& Value)
+void FUserData::Put(T&& Value)
 {
 	Emplace<typename TDecay<T>::Type>(FName{}, Forward<T>(Value));
 }
 
 template <typename T>
-TOptional<T> FMaterialIRUserData::Get(FName Name)
+TOptional<T> FUserData::Get(FName Name)
 {
 	void* Found;
 	if (MIR::Find(Data, MakePair(Name, GetTypeId<T>()), Found))
@@ -127,10 +129,12 @@ TOptional<T> FMaterialIRUserData::Get(FName Name)
 }
 
 template <typename T>
-TOptional<T> FMaterialIRUserData::Get()
+TOptional<T> FUserData::Get()
 {
 	return Get<T>(FName{});
 }
+
+} // namespace MIR
 
 #undef UE_API
 

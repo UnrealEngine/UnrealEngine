@@ -27,28 +27,19 @@
 #include "UObject/Package.h"
 #include "VT/RuntimeVirtualTexture.h"
 
-static void AnalysisError_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FAnalysisError* AnalysisError)
+namespace MIR {
+
+static void AnalysisError_Analyze(FValueAnalyzer& Analyzer, MIR::FAnalysisError* AnalysisError)
 {
 	Analyzer.Module->AddError(AnalysisError->Expression, AnalysisError->Message.ToString());
 }
 
-static void PartialDerivative_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MIR::FPartialDerivative* PartialDerivative, MIR::EStage Stage)
+static void PartialDerivative_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FPartialDerivative* PartialDerivative, MIR::EStage Stage)
 {
 	if (Stage == MIR::Stage_Vertex)
 	{
 		Analyzer.Module->AddError(nullptr, FString::Printf(TEXT("Screen-space partial derivative DD%c cannot be computed in the vertex stage."), 'X' + (int32)PartialDerivative->Axis));
 	}
-}
-
-static EMaterialShaderFrequency MapToMaterialShaderFrequencyOrAny(MIR::EStage Stage)
-{
-	switch (Stage)
-	{
-		case MIR::EStage::Stage_Vertex: return EMaterialShaderFrequency::Vertex;
-		case MIR::EStage::Stage_Pixel: return EMaterialShaderFrequency::Pixel;
-		case MIR::EStage::Stage_Compute: return EMaterialShaderFrequency::Compute;
-	}
-	return EMaterialShaderFrequency::Any;
 }
 
 // Maps texture EMaterialValueType values to EMaterialTextureParameterType.
@@ -67,34 +58,34 @@ static EMaterialTextureParameterType TextureMaterialValueTypeToParameterType(EMa
 	}
 }
 
-static void Extern_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FExtern* Extern)
+static void Extern_Analyze(FValueAnalyzer& Analyzer, MIR::FExtern* Extern)
 {
 	MIR::FExternAnalysisContext Context = {
 		.MaterialInterface = Analyzer.MaterialInterface,
 		.Module = Analyzer.Module,
-		.BuilderUserData = Analyzer.BuilderUserData,
+		.BuildUserData = Analyzer.BuilderUserData,
 		.Extern_Internal = Extern,
 	};
 	Extern->Analyze(Context);
 }
 
-static void Extern_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MIR::FExtern* Extern, MIR::EStage Stage)
+static void Extern_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FExtern* Extern, MIR::EStage Stage)
 {
 	MIR::FExternAnalysisContext Context = {
 		.MaterialInterface = Analyzer.MaterialInterface,
 		.Module = Analyzer.Module,
-		.BuilderUserData = Analyzer.BuilderUserData,
+		.BuildUserData = Analyzer.BuilderUserData,
 		.Extern_Internal = Extern,
 	};
 	Extern->AnalyzeInStage(Context, Stage);
 }
 
-static int32 AcquireVTStackIndex(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPageTableRead& VTPageTableRead, bool bGenerateFeedback, int32 TextureUniformIndex, int32 PreallocatedStackTextureIndex = INDEX_NONE)
+static int32 AcquireVTStackIndex(FValueAnalyzer& Analyzer, MIR::FVTPageTableRead& VTPageTableRead, bool bGenerateFeedback, int32 TextureUniformIndex, int32 PreallocatedStackTextureIndex = INDEX_NONE)
 {
 	// Try to find matching VT stack entry, ignoring bGenerateFeedback to share stacks
 	for (int32 VTStackIndex = 0; VTStackIndex < Analyzer.VTStacks.Num(); ++VTStackIndex)
 	{
-		FMaterialIRValueAnalyzer::FVTStackEntry& VTStack = Analyzer.VTStacks[VTStackIndex];
+		FValueAnalyzer::FVTStackEntry& VTStack = Analyzer.VTStacks[VTStackIndex];
 
 		// Don't reuse a full stack unless this texture is already a layer in it
 		const FMaterialVirtualTextureStack& VTStackData = Analyzer.Module->GetCompilationOutput().UniformExpressionSet.GetVTStack(VTStackIndex);
@@ -116,7 +107,7 @@ static int32 AcquireVTStackIndex(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPag
 	}
 
 	// Add new VT stack entry
-	FMaterialIRValueAnalyzer::FVTStackEntry& VTStack = Analyzer.VTStacks.AddDefaulted_GetRef();
+	FValueAnalyzer::FVTStackEntry& VTStack = Analyzer.VTStacks.AddDefaulted_GetRef();
 	VTStack.TexCoord = VTPageTableRead.TexCoord;
 	VTStack.bGenerateFeedback = bGenerateFeedback;
 	VTStack.AddressU = VTPageTableRead.AddressU;
@@ -130,7 +121,7 @@ static int32 AcquireVTStackIndex(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPag
 	return Analyzer.Module->GetCompilationOutput().UniformExpressionSet.AddVTStack(PreallocatedStackTextureIndex);
 }
 
-static void VTPageTableRead_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPageTableRead* VTPageTableRead, MIR::EStage Stage)
+static void VTPageTableRead_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FVTPageTableRead* VTPageTableRead, MIR::EStage Stage)
 {
 	// The VirtualTextureUniform can be either an RVT (URuntimeVirtualTexture) or a VT (UTexture2D)
 	int32 TextureUniformIndex = INDEX_NONE;
@@ -219,7 +210,7 @@ static UE::Shader::FValue ConstantToShaderValue(const MIR::FValue* Constant)
 	return DefaultShaderValue;
 }
 
-static void PrimitiveUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FPrimitiveUniform* PrimitiveUniform)
+static void PrimitiveUniform_Analyze(FValueAnalyzer& Analyzer, MIR::FPrimitiveUniform* PrimitiveUniform)
 {
 	MIR::FPrimitive PrimitiveType = PrimitiveUniform->Type.GetPrimitive();
 	FUniformExpressionSet& UniformExpressionSet = Analyzer.Module->GetCompilationOutput().UniformExpressionSet;
@@ -281,7 +272,7 @@ static void PrimitiveUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FP
 }
 
 static int32 RegisterTextureUniform(
-	FMaterialIRValueAnalyzer& Analyzer, 
+	FValueAnalyzer& Analyzer, 
 	FName Name, 
 	UObject* TextureObject, 
 	EMaterialValueType TextureValueType, 
@@ -306,7 +297,7 @@ static int32 RegisterTextureUniform(
 	return Analyzer.Module->GetCompilationOutput().UniformExpressionSet.FindOrAddTextureParameter(ParamType, TextureParameterInfo);
 }
 
-static int32 RegisterTextureExternalUniform(FMaterialIRValueAnalyzer& Analyzer, UTexture* TextureObject)
+static int32 RegisterTextureExternalUniform(FValueAnalyzer& Analyzer, UTexture* TextureObject)
 {
 	// It should not be possible to have nullptr here as we fail before translation
 	check(TextureObject);
@@ -320,7 +311,7 @@ static int32 RegisterTextureExternalUniform(FMaterialIRValueAnalyzer& Analyzer, 
 	return Analyzer.Module->GetCompilationOutput().UniformExpressionSet.FindOrAddExternalTextureParameter(ExternalTextureInfo);
 }
 
-static void TextureUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FTextureUniform* TextureUniform)
+static void TextureUniform_Analyze(FValueAnalyzer& Analyzer, MIR::FTextureUniform* TextureUniform)
 {
 	// We need to handle downgrading virtual texture to texture 2D when virtual texturing is disabled in the project setting
 	EMaterialValueType TextureValueType = TextureUniform->Texture->GetMaterialType();
@@ -338,17 +329,17 @@ static void TextureUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FTex
 	}
 }
 
-static void VirtualTextureUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FVirtualTextureUniform* VirtualTextureUniform)
+static void VirtualTextureUniform_Analyze(FValueAnalyzer& Analyzer, MIR::FVirtualTextureUniform* VirtualTextureUniform)
 {
 	VirtualTextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(VirtualTextureUniform->Name), VirtualTextureUniform->VirtualTexture, MCT_TextureVirtual, VirtualTextureUniform->VTLayerIndex, VirtualTextureUniform->Association, VirtualTextureUniform->LayerIndex);
 }
 
-static void SparseVolumeTextureUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FSparseVolumeTextureUniform* SVTUniform)
+static void SparseVolumeTextureUniform_Analyze(FValueAnalyzer& Analyzer, MIR::FSparseVolumeTextureUniform* SVTUniform)
 {
 	SVTUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(SVTUniform->Name), SVTUniform->SparseVolumeTexture, MCT_SparseVolumeTexture, UINT8_MAX, SVTUniform->Association, SVTUniform->LayerIndex);
 }
 
-static void PreshaderParameter_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FPreshaderParameter* Parameter)
+static void PreshaderParameter_Analyze(FValueAnalyzer& Analyzer, MIR::FPreshaderParameter* Parameter)
 {
 	FUniformExpressionSet& UniformExpressionSet = Analyzer.Module->GetCompilationOutput().UniformExpressionSet;
 
@@ -381,7 +372,7 @@ static void PreshaderParameter_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::
 
 	// Get Preshader2 type, and if it's an RVT double parameter, convert its type as LWC.  These are never read by
 	// other non-uniforms, and so are directly stored as LWC by the op.
-	EPreshader2Type Preshader2Type = FMaterialIRPreshader::ToPreshader2Type(PrimitiveType.ScalarKind);
+	EPreshader2Type Preshader2Type = FPreshaderEmitter::ToPreshader2Type(PrimitiveType.ScalarKind);
 
 	if (Parameter->Opcode == EPreshader2Opcode::RuntimeVirtualTextureUniform && Preshader2Type == EPreshader2Type::Double)
 	{
@@ -398,7 +389,7 @@ static void PreshaderParameter_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::
 		HashedSourceParameterInfo, Parameter->TextureIndex, Parameter->Payload.UniformIndex);
 }
 
-static void SetMaterialOutput_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FSetMaterialOutput* SetMaterialOutput)
+static void SetMaterialOutput_Analyze(FValueAnalyzer& Analyzer, MIR::FSetMaterialOutput* SetMaterialOutput)
 {
 	// If this output is evaluated in the vertex stage, ensure its input is also valid there.
 	// Inputs marked "PixelStageOnly" cannot be used when generating vertex-stage code
@@ -422,7 +413,7 @@ static void SetMaterialOutput_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::F
 	}
 }
 
-static void MaterialParameterCollection_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FMaterialParameterCollection* MaterialParameterCollection)
+static void MaterialParameterCollection_Analyze(FValueAnalyzer& Analyzer, MIR::FMaterialParameterCollection* MaterialParameterCollection)
 {
 	int32 CollectionIndex = Analyzer.Module->FindOrAddParameterCollection(MaterialParameterCollection->Collection);
 		
@@ -434,7 +425,7 @@ static void MaterialParameterCollection_Analyze(FMaterialIRValueAnalyzer& Analyz
 	MaterialParameterCollection->Analysis_CollectionIndex = CollectionIndex;
 }
 
-static void GetVertexInterpolator_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FGetVertexInterpolator* GetVertexInterpolator)
+static void GetVertexInterpolator_Analyze(FValueAnalyzer& Analyzer, MIR::FGetVertexInterpolator* GetVertexInterpolator)
 {
 
 	// GetVertexInterpolator is intrinsically pixel-only. Stamp the property onto every entry point so that any walk reaching
@@ -449,7 +440,7 @@ static void GetVertexInterpolator_Analyze(FMaterialIRValueAnalyzer& Analyzer, MI
 	Analyzer.Module->GetEntryPoint(MIR::EStage::Stage_Vertex).Outputs.Push(GetVertexInterpolator->SetInstr);
 }
 
-static void SetVertexInterpolator_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FSetVertexInterpolator* SetVertexInterpolator)
+static void SetVertexInterpolator_Analyze(FValueAnalyzer& Analyzer, MIR::FSetVertexInterpolator* SetVertexInterpolator)
 {
 	int32& NumInterpRegisters = Analyzer.Module->GetStatistics().NumUsedVertexInterpolatorFloatRegisters;
 
@@ -467,7 +458,7 @@ static void SetVertexInterpolator_Analyze(FMaterialIRValueAnalyzer& Analyzer, MI
 	}
 }
 
-static void Call_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FCall* Call)
+static void Call_Analyze(FValueAnalyzer& Analyzer, MIR::FCall* Call)
 {
 	if (Call->Function->UniqueId == 0)
 	{
@@ -479,12 +470,12 @@ static void Call_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FCall* Call)
 	}
 }
 
-static void Call_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MIR::FCall* Call, MIR::EStage Stage)
+static void Call_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FCall* Call, MIR::EStage Stage)
 {
 	Call->Function->Analysis_CallStageMask |= MIR::StageToMask(Stage);
 }
 
-static void TextureUniform_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MIR::FTextureUniform* TextureUniform, MIR::EStage Stage)
+static void TextureUniform_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FTextureUniform* TextureUniform, MIR::EStage Stage)
 {
 	EMaterialTextureParameterType ParamType;
 	switch (TextureUniform->Type.GetKind())
@@ -513,7 +504,7 @@ static void TextureUniform_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MI
 	);
 }
 
-static void SparseVolumeTextureUniform_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MIR::FSparseVolumeTextureUniform* SVTUniform, MIR::EStage Stage)
+static void SparseVolumeTextureUniform_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FSparseVolumeTextureUniform* SVTUniform, MIR::EStage Stage)
 {
 	EShaderFrequency Frequency;
 	switch (Stage)
@@ -550,7 +541,7 @@ static bool IsPreshaderCandidate(const MIR::FValue* Value)
 // PreshaderOut is additive with Preshader (it does not clear it): every PreshaderOut is also a
 // Preshader since it is evaluated on the CPU-side preshader. Called for uniform uses of a non-uniform
 // value, i.e. on the fringe of the uniform subgraph.
-static void MarkPreshaderOut(FMaterialIRPreshader* Preshader, MIR::FValue* Value)
+static void MarkPreshaderOut(FPreshaderEmitter* Preshader, MIR::FValue* Value)
 {
 	if (!IsPreshaderCandidate(Value) || Value->HasFlags(MIR::EValueFlags::PreshaderOut))
 	{
@@ -593,7 +584,7 @@ static void MarkPreshaderOut(FMaterialIRPreshader* Preshader, MIR::FValue* Value
 // order of components, but this optimization also applies if the components are reordered.  We want to apply this
 // optimization here, to simplify downstream logic, which may involve multiple passes over the tree.  We can also
 // accept constants as any of the parameters, as swizzling in a constant is also free.
-static bool ApplyTrivialTailSwizzle(FMaterialIRPreshader* Preshader, MIR::FValue* Value)
+static bool ApplyTrivialTailSwizzle(FPreshaderEmitter* Preshader, MIR::FValue* Value)
 {
 	if (Value->HasFlags(MIR::EValueFlags::TrivialTailSwizzle))
 	{
@@ -645,7 +636,7 @@ static bool ApplyTrivialTailSwizzle(FMaterialIRPreshader* Preshader, MIR::FValue
 	return true;
 }
 
-static void AnalyzeForPreshader(FMaterialIRPreshader* Preshader, MIR::FValue* Value) 
+static void AnalyzeForPreshader(FPreshaderEmitter* Preshader, MIR::FValue* Value) 
 {
 	MIR::FSubscript* ValueAsSubscript = Value->As<MIR::FSubscript>();
 	for (MIR::FValue* Use : Value->GetUses())
@@ -688,10 +679,10 @@ static void AnalyzeForPreshader(FMaterialIRPreshader* Preshader, MIR::FValue* Va
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////
-// FMaterialIRValueAnalyzer
+// FValueAnalyzer
 //////////////////////////////////////////////////////////////////////////////////////////
 
-void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
+void FValueAnalyzer::Analyze(MIR::FValue* Value)
 {
 	#define EXPAND_CASE(ValueType) \
 		case MIR::VK_##ValueType: \
@@ -700,7 +691,7 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 			break; \
 		}
 
-	// IMPORTANT: Before adding a case here, read the FMaterialIRValueAnalyzer documentation.
+	// IMPORTANT: Before adding a case here, read the FValueAnalyzer documentation.
 	switch (Value->Kind)
 	{
 		EXPAND_CASE(AnalysisError);
@@ -723,7 +714,7 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 	AnalyzeForPreshader(Preshader, Value);
 }
 
-void FMaterialIRValueAnalyzer::AnalyzeInStage(MIR::FValue* Value, MIR::EStage Stage)
+void FValueAnalyzer::AnalyzeInStage(MIR::FValue* Value, MIR::EStage Stage)
 {
 	#define EXPAND_CASE(ValueType) \
 	case MIR::VK_##ValueType: \
@@ -732,7 +723,7 @@ void FMaterialIRValueAnalyzer::AnalyzeInStage(MIR::FValue* Value, MIR::EStage St
 		break; \
 	}
 
-	// IMPORTANT: Before adding a case here, read the FMaterialIRValueAnalyzer documentation.
+	// IMPORTANT: Before adding a case here, read the FValueAnalyzer documentation.
 	switch (Value->Kind)
 	{
 		EXPAND_CASE(Extern);
@@ -746,5 +737,7 @@ void FMaterialIRValueAnalyzer::AnalyzeInStage(MIR::FValue* Value, MIR::EStage St
 
 	#undef EXPAND_CASE
 }
+
+} // namespace MIR
 
 #endif // #if WITH_EDITOR

@@ -7,6 +7,8 @@
 
 #if WITH_EDITOR
 
+namespace MIR {
+
 // Manages data related to preshaders (expressions evaluated on the CPU, outside the GPU).  Expressions can be evaluated on the CPU if they
 // are only dependent on uniform values, meaning values that don't vary per vertex or pixel.  The types of leaf values that are uniform are
 // parameters and constants.  Constants by themselves don't need to be evaluated as preshaders, since they can just be inlined in the shader
@@ -181,9 +183,9 @@
 // Achieving the minimal number of ops for this particular case in a different way.  Although this approach breaks down in
 // cases where the components modified are not adjacent.
 //
-struct FMaterialIRPreshader
+struct FPreshaderEmitter
 {
-	FMaterialIRPreshader()
+	FPreshaderEmitter()
 	{
 		// Add an invalid dummy element to the array.
 		ValueInfos.AddDefaulted();
@@ -236,13 +238,13 @@ struct FMaterialIRPreshader
 		int32 PreshaderIndex = ValueInfos.AddDefaulted();
 		Value->Analysis_PreshaderOffset = PreshaderIndex;
 
-		FMaterialIRPreshader::FValueInfo& ValueInfo = ValueInfos[PreshaderIndex];
+		FPreshaderEmitter::FValueInfo& ValueInfo = ValueInfos[PreshaderIndex];
 		ValueInfo.Value = Value;
 
 		return PreshaderIndex;
 	}
 
-	FMaterialIRPreshader::FValueInfo& AddValueInfo_GetRef(MIR::FValue* Value)
+	FPreshaderEmitter::FValueInfo& AddValueInfo_GetRef(MIR::FValue* Value)
 	{
 		return ValueInfos[AddValueInfo(Value)];
 	}
@@ -273,5 +275,7 @@ struct FMaterialIRPreshader
 	// Final fixup after entire value tree has been processed.
 	void PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, MIR::FModule* Module, FMaterialInsights* Insights);
 };
+
+} // namespace MIR
 
 #endif  // WITH_EDITOR

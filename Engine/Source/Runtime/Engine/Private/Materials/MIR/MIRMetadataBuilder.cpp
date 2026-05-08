@@ -15,7 +15,7 @@ using FValueContextInsight = FMaterialInsights::FValueContextInsight;
 using FValueOriginInsight = FMaterialInsights::FValueOriginInsight;
 using FConnectionInsight = FMaterialInsights::FConnectionInsight;
 
-static const FValueContextInsight* InternContext(FMaterialIRMetadataBuilder& Builder, const FValueContextInsight* Parent, const UMaterialExpression* SubgraphExpression)
+static const FValueContextInsight* InternContext(FMetadataBuilder& Builder, const FValueContextInsight* Parent, const UMaterialExpression* SubgraphExpression)
 {
 	FValueContextInsight Prototype;
 	Prototype.Parent = Parent;
@@ -34,7 +34,7 @@ static const FValueContextInsight* InternContext(FMaterialIRMetadataBuilder& Bui
 	return Node;
 }
 
-static const FValueOriginInsight* InternOrigin(FMaterialIRMetadataBuilder& Builder, UMaterialExpression* OriginExpression, const FValueContextInsight* Context)
+static const FValueOriginInsight* InternOrigin(FMetadataBuilder& Builder, UMaterialExpression* OriginExpression, const FValueContextInsight* Context)
 {
 	FValueOriginInsight Prototype;
 	Prototype.OriginExpression = OriginExpression;
@@ -53,8 +53,7 @@ static const FValueOriginInsight* InternOrigin(FMaterialIRMetadataBuilder& Build
 	return Node;
 }
 
-
-void FMaterialIRMetadataBuilder::Setup(FMaterialInsights* InInsights)
+void FMetadataBuilder::Setup(FMaterialInsights* InInsights)
 {
 	Insights = InInsights;
 	ContextKeyToInsight.Empty();
@@ -63,7 +62,7 @@ void FMaterialIRMetadataBuilder::Setup(FMaterialInsights* InInsights)
 	CurrentOrigin = nullptr;
 }
 
-void FMaterialIRMetadataBuilder::OnSubgraphContextCreated(const void* ContextKey, const void* ParentContextKey, const UMaterialExpression* SubgraphExpression)
+void FMetadataBuilder::OnSubgraphContextCreated(const void* ContextKey, const void* ParentContextKey, const UMaterialExpression* SubgraphExpression)
 {
 	if (!Insights)
 	{
@@ -79,7 +78,7 @@ void FMaterialIRMetadataBuilder::OnSubgraphContextCreated(const void* ContextKey
 	ContextKeyToInsight.Add(ContextKey, ContextInsight);
 }
 
-void FMaterialIRMetadataBuilder::OnEnteredExpression(UMaterialExpression* OriginExpression, const void* ContextKey)
+void FMetadataBuilder::OnEnteredExpression(UMaterialExpression* OriginExpression, const void* ContextKey)
 {
 	if (!Insights)
 	{
@@ -90,7 +89,7 @@ void FMaterialIRMetadataBuilder::OnEnteredExpression(UMaterialExpression* Origin
 	CurrentOrigin = InternOrigin(*this, OriginExpression, Context);
 }
 
-void FMaterialIRMetadataBuilder::OnValueEmitted(const MIR::FValue* NewValue)
+void FMetadataBuilder::OnValueEmitted(const MIR::FValue* NewValue)
 {
 	if (!Insights || !CurrentOrigin)
 	{
@@ -99,7 +98,7 @@ void FMaterialIRMetadataBuilder::OnValueEmitted(const MIR::FValue* NewValue)
 	Insights->ValueOriginInsights.AddUnique(NewValue, CurrentOrigin);
 }
 
-void FMaterialIRMetadataBuilder::OnConnection(const UObject* InputObject, int32 InputIndex, const UMaterialExpression* OutputExpression, int32 OutputIndex, MIR::FType Type)
+void FMetadataBuilder::OnConnection(const UObject* InputObject, int32 InputIndex, const UMaterialExpression* OutputExpression, int32 OutputIndex, MIR::FType Type)
 {
 	if (!Insights || Type.IsPoison() || !OutputExpression)
 	{
@@ -117,22 +116,22 @@ void FMaterialIRMetadataBuilder::OnConnection(const UObject* InputObject, int32 
 	Insights->ConnectionInsights.Push(Insight);
 }
 
-bool FMaterialIRMetadataBuilder::FValueOriginInsightKeyFuncs::Matches(KeyInitType A, KeyInitType B)
+bool FMetadataBuilder::FValueOriginInsightKeyFuncs::Matches(KeyInitType A, KeyInitType B)
 {
 	return A->OriginExpression == B->OriginExpression && A->Context == B->Context;
 }
 
-uint32 FMaterialIRMetadataBuilder::FValueOriginInsightKeyFuncs::GetKeyHash(KeyInitType Key)
+uint32 FMetadataBuilder::FValueOriginInsightKeyFuncs::GetKeyHash(KeyInitType Key)
 {
 	return HashCombineFast(GetTypeHash(Key->OriginExpression), GetTypeHash(Key->Context));
 }
 
-bool FMaterialIRMetadataBuilder::FValueContextInsightKeyFuncs::Matches(KeyInitType A, KeyInitType B)
+bool FMetadataBuilder::FValueContextInsightKeyFuncs::Matches(KeyInitType A, KeyInitType B)
 {
 	return A->Parent == B->Parent && A->SubgraphExpression == B->SubgraphExpression;
 }
 
-uint32 FMaterialIRMetadataBuilder::FValueContextInsightKeyFuncs::GetKeyHash(KeyInitType Key)
+uint32 FMetadataBuilder::FValueContextInsightKeyFuncs::GetKeyHash(KeyInitType Key)
 {
 	return HashCombineFast(GetTypeHash(Key->Parent), GetTypeHash(Key->SubgraphExpression));
 }

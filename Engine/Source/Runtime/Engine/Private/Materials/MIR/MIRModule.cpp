@@ -14,7 +14,7 @@ namespace MIR
 {
 
 FModule::FModule()
-: UserData{ Allocator }
+: MyUserData{ Allocator }
 {
 }
 
@@ -42,7 +42,7 @@ void FModule::Empty()
 	CustomOutputs.Empty();
 	CustomOutputGroups.Empty();
 	SubstrateData = {};
-	UserData.Empty();
+	MyUserData.Empty();
 	Allocator.Flush();
 }
 

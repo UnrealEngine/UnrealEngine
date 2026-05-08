@@ -35,7 +35,6 @@ struct FMaterialAggregateAttribute;
 struct FMaterialExternalCodeDeclaration;
 struct FMaterialInputDescription;
 struct FMaterialInsights;
-struct FMaterialIRUserData;
 struct FShaderCompilerEnvironment;
 struct FStaticParameterSet;
 
@@ -52,13 +51,15 @@ namespace MIR
 	struct FExternImpl;
 	struct FExternPrinterHLSL;
 	struct FInstruction;
-	struct FMaterialIRMetadataBuilder;
+	struct FMetadataBuilder;
 	struct FPrimitive;
 	struct FSetMaterialOutput;
 	struct FSubgraphOutputMapping;
 	struct FType;
 	struct FValue;
 	struct FModuleBuilder;
+	struct FUserData;
+	struct FPreshaderEmitter;
 
 	namespace Internal
 	{

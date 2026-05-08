@@ -7,6 +7,7 @@
 
 bool UseMaterialVSUniformBuffer();
 
+namespace MIR {
 
 // Checks if the composite is a subset of another vector, and could be aliased.  Returns index of component
 // where the alias starts in the alias source vector, or INDEX_NONE if not an alias.  For example, if a
@@ -130,7 +131,7 @@ static void ExpandScalarConstant(int32 NumComponents, TArray<uint32, TFixedAlloc
 	}
 }
 
-void FMaterialIRPreshader::AddValueUse(const MIR::FValue* Source, const MIR::FValue* Dest)
+void FPreshaderEmitter::AddValueUse(const MIR::FValue* Source, const MIR::FValue* Dest)
 {
 	// If source isn't a preshader (meaning its a constant), we don't care about uses.  Also ignore nullptr
 	// for Source, to handle passing a null BArg for a unary operator, without needing the caller to check.
@@ -165,7 +166,7 @@ void FMaterialIRPreshader::AddValueUse(const MIR::FValue* Source, const MIR::FVa
 }
 
 // Explicitly emit a primitive composite that's any combination of preshader values and constants as a full preshader value.
-void FMaterialIRPreshader::EmitComposite(MIR::FComposite* Composite)
+void FPreshaderEmitter::EmitComposite(MIR::FComposite* Composite)
 {
 	int32 PreshaderIndex = AddValueInfo(Composite);
 
@@ -208,7 +209,7 @@ void FMaterialIRPreshader::EmitComposite(MIR::FComposite* Composite)
 			// We need to create an aliased location to write this constant to, as we are starting at an offset.  This alias
 			// doesn't correspond to any value -- Value is left NULL in FValueInfo.
 			int32 AliasIndex = ValueInfos.AddDefaulted();
-			FMaterialIRPreshader::FValueInfo& AliasInfo = ValueInfos[AliasIndex];
+			FPreshaderEmitter::FValueInfo& AliasInfo = ValueInfos[AliasIndex];
 			AliasInfo.Alias = Composite;
 			AliasInfo.AliasOffset = FirstConstantIndex;
 
@@ -236,7 +237,7 @@ void FMaterialIRPreshader::EmitComposite(MIR::FComposite* Composite)
 				ComponentStart = ComponentIndex;
 			}
 
-			FMaterialIRPreshader::FValueInfo& ComponentInfo = ValueInfos[Components[ComponentIndex]->Analysis_PreshaderOffset];
+			FPreshaderEmitter::FValueInfo& ComponentInfo = ValueInfos[Components[ComponentIndex]->Analysis_PreshaderOffset];
 			if (ComponentInfo.Alias)
 			{
 				SourceRegisters.Add(ComponentInfo.Alias->Analysis_PreshaderOffset);
@@ -263,7 +264,7 @@ void FMaterialIRPreshader::EmitComposite(MIR::FComposite* Composite)
 }
 
 // Emit SourceConstant to Destination.
-MIR::FValue* FMaterialIRPreshader::EmitConstant(const MIR::FValue* SourceConstant, EPreshader2Type Preshader2Type, MIR::FValue* Destination)
+MIR::FValue* FPreshaderEmitter::EmitConstant(const MIR::FValue* SourceConstant, EPreshader2Type Preshader2Type, MIR::FValue* Destination)
 {
 	check(Destination->Analysis_PreshaderOffset && !SourceConstant->Analysis_PreshaderOffset);
 
@@ -289,7 +290,7 @@ MIR::FValue* FMaterialIRPreshader::EmitConstant(const MIR::FValue* SourceConstan
 // to be passed to the Dot operation, where storing the constant in place in the output isn't possible, since
 // the output of Dot is a smaller dimension than the input.  Since these are allocated via the MemStack
 // context used by translation, they will get automatically freed when that goes out of scope.
-MIR::FValue* FMaterialIRPreshader::EmitDummyConstant(const MIR::FValue* SourceConstant, EPreshader2Type Preshader2Type, int32 NumComponents)
+MIR::FValue* FPreshaderEmitter::EmitDummyConstant(const MIR::FValue* SourceConstant, EPreshader2Type Preshader2Type, int32 NumComponents)
 {
 	MIR::FValue* DummyConstant = (MIR::FValue*)FMemStack::Get().Alloc(sizeof(MIR::FValue), alignof(MIR::FValue));
 	FMemory::Memzero(DummyConstant, sizeof(MIR::FValue));
@@ -317,9 +318,9 @@ MIR::FValue* FMaterialIRPreshader::EmitDummyConstant(const MIR::FValue* SourceCo
 	return DummyConstant;
 }
 
-void FMaterialIRPreshader::EmitValue(MIR::FValue* Value)
+void FPreshaderEmitter::EmitValue(MIR::FValue* Value)
 {
-	// FUniformParameter and FPreshaderParameter will already have their preshader code emitted in FMaterialIRValueAnalyzer::Analyze,
+	// FUniformParameter and FPreshaderParameter will already have their preshader code emitted in FValueAnalyzer::Analyze,
 	// and will already have Analysis_PreshaderOffset set, so we can ignore those here.
 	if (Value->Analysis_PreshaderOffset)
 	{
@@ -329,7 +330,7 @@ void FMaterialIRPreshader::EmitValue(MIR::FValue* Value)
 	if (MIR::FSubscript* Subscript = Value->As<MIR::FSubscript>())
 	{
 		// Subscripts are always aliases of components of the underlying value, and don't generate opcodes.
-		FMaterialIRPreshader::FValueInfo& ValueInfo = AddValueInfo_GetRef(Value);
+		FPreshaderEmitter::FValueInfo& ValueInfo = AddValueInfo_GetRef(Value);
 		ValueInfo.Alias = Subscript->Arg;
 		ValueInfo.AliasOffset = Subscript->Index;
 	}
@@ -340,7 +341,7 @@ void FMaterialIRPreshader::EmitValue(MIR::FValue* Value)
 		int32 AliasOffset = CompositeIsAlias(Composite, Alias);
 		if (AliasOffset != INDEX_NONE)
 		{
-			FMaterialIRPreshader::FValueInfo& ValueInfo = AddValueInfo_GetRef(Value);
+			FPreshaderEmitter::FValueInfo& ValueInfo = AddValueInfo_GetRef(Value);
 			ValueInfo.Alias = Alias;
 			ValueInfo.AliasOffset = AliasOffset;
 		}
@@ -350,7 +351,7 @@ void FMaterialIRPreshader::EmitValue(MIR::FValue* Value)
 			if (Composite->IsSplat())
 			{
 				// In this case, AliasOffset is left as INDEX_NONE, indicating this is a Scalar alias
-				FMaterialIRPreshader::FValueInfo& ValueInfo = AddValueInfo_GetRef(Value);
+				FPreshaderEmitter::FValueInfo& ValueInfo = AddValueInfo_GetRef(Value);
 				ValueInfo.Alias = Composite->GetComponents()[0];
 			}
 			else
@@ -396,7 +397,7 @@ void FMaterialIRPreshader::EmitValue(MIR::FValue* Value)
 
 		// Generate preshader operator
 		int32 PreshaderIndex = AddValueInfo(Value);
-		FMaterialIRPreshader::FValueInfo& ValueInfo = ValueInfos[PreshaderIndex];
+		FPreshaderEmitter::FValueInfo& ValueInfo = ValueInfos[PreshaderIndex];
 
 		MIR::FPrimitive PrimitiveType = *Operator->Type.AsPrimitive();
 		EPreshader2Type Preshader2Type = ToPreshader2Type(PrimitiveType.ScalarKind);
@@ -860,7 +861,7 @@ struct FBoolBitAllocator
 };
 
 // Gets the primitive type for a preshader value, taking into account the uniform component counts override table.
-static MIR::FPrimitive GetPrimitive(const FMaterialIRPreshader* Preshader, const TArray<uint8>& UniformComponentCounts, int32 PreshaderIndex)
+static MIR::FPrimitive GetPrimitive(const FPreshaderEmitter* Preshader, const TArray<uint8>& UniformComponentCounts, int32 PreshaderIndex)
 {
 	MIR::FPrimitive Primitive = Preshader->ValueInfos[PreshaderIndex].Value->Type.GetPrimitive();
 
@@ -875,7 +876,7 @@ static MIR::FPrimitive GetPrimitive(const FMaterialIRPreshader* Preshader, const
 	}
 }
 
-void FMaterialIRPreshader::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, MIR::FModule* Module, FMaterialInsights* Insights)
+void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, MIR::FModule* Module, FMaterialInsights* Insights)
 {
 	// One is added to Remap offsets during processing, so zero represents uninitialized, then subtracted after processing is finished.
 	// Note: for bool scalar values, the offset is a packed bit offset (component * 32 + bit) rather than a component offset.
@@ -944,7 +945,7 @@ void FMaterialIRPreshader::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderO
 	// Helper to allocate a single PreshaderOut value in the OutAllocator.
 	auto AllocatePreshaderOut = [&](int32 PreshaderIndex)
 	{
-		FMaterialIRPreshader::FValueInfo& ValueInfo = ValueInfos[PreshaderIndex];
+		FPreshaderEmitter::FValueInfo& ValueInfo = ValueInfos[PreshaderIndex];
 
 		// Value can be null for constant aliases, which should be ignored here.
 		MIR::FValue* Value = ValueInfo.Value;
@@ -1035,7 +1036,7 @@ void FMaterialIRPreshader::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderO
 	//
 	for (int32 PreshaderIndex = 1; PreshaderIndex < ValueInfos.Num(); PreshaderIndex++)
 	{
-		FMaterialIRPreshader::FValueInfo& ValueInfo = ValueInfos[PreshaderIndex];
+		FPreshaderEmitter::FValueInfo& ValueInfo = ValueInfos[PreshaderIndex];
 
 		// If this already has a Remap location, it's a PreshaderOut, and can be skipped, as well as null Values.
 		if (Remap[PreshaderIndex] || !ValueInfo.Value)
@@ -1076,7 +1077,7 @@ void FMaterialIRPreshader::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderO
 	// Then allocate all remaining intermediate values and assign locations to aliases
 	for (int32 PreshaderIndex = 1; PreshaderIndex < ValueInfos.Num(); PreshaderIndex++)
 	{
-		FMaterialIRPreshader::FValueInfo& ValueInfo = ValueInfos[PreshaderIndex];
+		FPreshaderEmitter::FValueInfo& ValueInfo = ValueInfos[PreshaderIndex];
 
 		// Mark temporary items as free that have encountered their last use, if allocated from the temporary buffer.
 		// We do this before emitting the current item, so the current item can potentially use that space immediately.
@@ -1214,5 +1215,7 @@ void FMaterialIRPreshader::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderO
 		}
 	}
 }
+
+} // namespace MIR
 
 #endif  // WITH_EDITOR

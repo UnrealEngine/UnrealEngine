@@ -6,8 +6,6 @@
 
 #if WITH_EDITOR
 
-class UMaterialExpression;
-
 namespace MIR
 {
 
@@ -22,7 +20,7 @@ namespace MIR
 // edge is connected) and this builder records them into the target FMaterialInsights,
 // interning and deduplicating along the way. This keeps editor-only bookkeeping out of
 // the hot translation paths.
-struct FMaterialIRMetadataBuilder
+struct FMetadataBuilder
 {
 	// Connects this instance to the target insights. Passing nullptr disables recording.
 	void Setup(FMaterialInsights* InInsights);

@@ -126,16 +126,16 @@ struct MIR::Internal::FModuleBuilderImpl
 	MIR::FEmitter Emitter;
 
 	// Build-scoped sidecar data exposed via FModuleBuilder::UserData().
-	FMaterialIRUserData UserData;
+	FUserData UserData;
 
 	// Receives translation events and populates the target FMaterialInsights.
-	MIR::FMaterialIRMetadataBuilder MetadataBuilder;
+	MIR::FMetadataBuilder MetadataBuilder;
 
 	// Preshader manager for CPU-side uniform expressions.
-	FMaterialIRPreshader Preshader;
+	FPreshaderEmitter Preshader;
 
 	// Semantic analyzer for the IR value graph.
-	FMaterialIRValueAnalyzer ValueAnalyzer;
+	FValueAnalyzer ValueAnalyzer;
 
 	// Default zero-valued material attributes aggregate.
 	MIR::FValue* DefaultMaterialAggregate;
@@ -214,7 +214,7 @@ struct MIR::Internal::FModuleBuilderImpl
 		Emitter.MaterialInterface = Params.MaterialInterface;
 		Emitter.BaseMaterial = Params.MaterialInterface->GetBaseMaterial();
 		Emitter.Module = Module;
-		Emitter.UserDataPtr = &Module->GetUserData();
+		Emitter.BuildUserDataPtr = &UserData;
 		Emitter.StaticParameterSet = Params.StaticParameters;
 		Emitter.SubstrateTranslatorData = &SubstrateTranslatorData;
 		Emitter.MetadataBuilder = &MetadataBuilder;
@@ -1515,7 +1515,7 @@ struct MIR::Internal::FModuleBuilderImpl
 
 		// NumVirtualTextureFeedbackRequests / EstimatedNumVirtualTextureLookups
 		int32 NumVirtualTextureFeedbackRequests = 0;
-		for (const FMaterialIRValueAnalyzer::FVTStackEntry& VTStack : ValueAnalyzer.VTStacks)
+		for (const FValueAnalyzer::FVTStackEntry& VTStack : ValueAnalyzer.VTStacks)
 		{
 			NumVirtualTextureFeedbackRequests += VTStack.bGenerateFeedback ? 1 : 0;
 		}
@@ -1785,7 +1785,7 @@ FModuleBuilder::~FModuleBuilder()
 	Impl->~FModuleBuilderImpl();
 }
 	
-FMaterialIRUserData& FModuleBuilder::UserData()
+FUserData& FModuleBuilder::UserData()
 {
 	return Impl->UserData;
 }
