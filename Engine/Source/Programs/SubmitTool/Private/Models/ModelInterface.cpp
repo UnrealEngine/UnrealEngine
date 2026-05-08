@@ -1109,6 +1109,7 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 			SubmittedCL = *SubmittedCLString;
 		}
 
+		FConfiguration::AddOrUpdateEntry(TEXT("$(SubmittedCL)"), SubmittedCL);
 
 		TArray<FAnalyticsEventAttribute> SubmitSuccessAttribs = MakeAnalyticsEventAttributeArray(
 			TEXT("Stream"), SourceControlService->GetCurrentStreamName(),
@@ -1154,6 +1155,11 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 					}
 				}
 			}
+		}
+
+		if (FSubmitToolUserPrefs::Get()->bOpenTrackCL && !Parameters.GeneralParameters.RobomergeTrackUrl.IsEmpty() && SubmittedCLString != nullptr && SubmittedCLString->IsNumeric())
+		{
+			FPlatformProcess::LaunchURL(*FConfiguration::Substitute(Parameters.GeneralParameters.RobomergeTrackUrl), nullptr, nullptr);
 		}
 
 		SubmitFinishedCallback.Broadcast(true);

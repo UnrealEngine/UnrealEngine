@@ -84,6 +84,9 @@ struct FGeneralParameters
 
 	UPROPERTY()
 	FString DescriptionGenDocumentationUrl;
+
+	UPROPERTY()
+	FString RobomergeTrackUrl;
 };
 
 USTRUCT()

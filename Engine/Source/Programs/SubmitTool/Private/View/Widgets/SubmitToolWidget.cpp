@@ -531,7 +531,40 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 					.Justification(ETextJustify::Left)
 					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
 					.MinDesiredWidth(60)
-					.Text(FText::FromString(TEXT("Submit On Successful Validation")))
+					.Text(FText::FromString(TEXT("Auto-Submit")))
+				]
+			]
+		]+SHorizontalBox::Slot()
+		.FillWidth(1.f)
+		.HAlign(HAlign_Right)
+		.MaxWidth(700)
+		.Padding(4, 0)
+		.AutoWidth()
+		[
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this]() { return FSubmitToolUserPrefs::Get()->bOpenTrackCL ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState InNewState) { FSubmitToolUserPrefs::Get()->bOpenTrackCL = !FSubmitToolUserPrefs::Get()->bOpenTrackCL; })
+				.IsFocusable(false)
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
+				.IsFocusable(false)	
+				.OnClicked_Lambda([this]() { FSubmitToolUserPrefs::Get()->bOpenTrackCL = !FSubmitToolUserPrefs::Get()->bOpenTrackCL; return FReply::Handled(); })
+				[
+					SNew(STextBlock)
+					.Justification(ETextJustify::Left)
+					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
+					.MinDesiredWidth(60)
+					.Text(FText::FromString(TEXT("Open Track CL")))
 				]
 			]
 		]
@@ -563,7 +596,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 					.Justification(ETextJustify::Left)
 					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
 					.MinDesiredWidth(60)
-					.Text(FText::FromString(TEXT("Open Ticket on Submit")))
+					.Text(FText::FromString(TEXT("Open Browser to Jira")))
 				]
 			]
 		]
@@ -595,7 +628,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 					.Justification(ETextJustify::Left)
 					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
 					.MinDesiredWidth(60)
-					.Text(FText::FromString(TEXT("Close on Submit Success")))
+					.Text(FText::FromString(TEXT("Close on Submit")))
 				]
 			]
 		]
