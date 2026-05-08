@@ -293,6 +293,10 @@ namespace uba
 		InitMemory();
 		SetMemoryWorkingSet(DefaultMemoryWorkingSet);
 
+		#if PLATFORM_LINUX
+		SetupOrphanReaper();
+		#endif
+
 		u32 storageCapacityGb = DefaultCapacityGb;
 		StringBuffer<256> workDir;
 		StringBuffer<128> listenIp;

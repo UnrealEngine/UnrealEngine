@@ -9,6 +9,12 @@
 #include <powerbase.h>
 #pragma comment(lib, "Powrprof.lib")
 #include <winternl.h>
+#elif PLATFORM_LINUX
+#include <sys/prctl.h>
+#include <poll.h>
+#ifndef __NR_pidfd_open
+#define __NR_pidfd_open 434
+#endif
 #elif PLATFORM_MAC
 #include <mach/vm_statistics.h>
 #include <mach/mach_types.h>
@@ -598,6 +604,64 @@ namespace uba
 		}
 		#endif
 	}
+
+	#if PLATFORM_LINUX
+	// Guarantee every UbaNinja descendant dies when UbaNinja exits (any cause,
+	// including SIGKILL/OOM). UbaNinja becomes pgrp leader; sidecar watchdog
+	// detaches from the pgrp, blocks on pidfd_open(parent), then pgrp-kills on
+	// parent exit. Beats PR_SET_PDEATHSIG alone: PDEATHSIG is reset on fork
+	// (window between fork and detour ctor) and only fires on REAL parent death.
+	void SetupOrphanReaper()
+	{
+		// Best-effort; if EPERM we still run, just with a wider pgrp blast radius.
+		if (setpgid(0, 0) != 0 && errno != EPERM)
+		{
+		}
+
+		pid_t parentPid = getpid();
+		pid_t parentPgid = getpgrp();
+
+		pid_t watcher = fork();
+		if (watcher < 0)
+			return;
+		if (watcher == 0)
+		{
+			setpgid(0, 0);
+			prctl(PR_SET_NAME, (unsigned long)"uba-orphankill", 0, 0, 0);
+
+			int pidfd = (int)syscall(__NR_pidfd_open, parentPid, 0u);
+			if (pidfd >= 0)
+			{
+				struct pollfd pf;
+				pf.fd = pidfd;
+				pf.events = POLLIN;
+				pf.revents = 0;
+				while (poll(&pf, 1, -1) < 0 && errno == EINTR) {}
+				close(pidfd);
+			}
+			else
+			{
+				// Kernels < 5.3: poll getppid(); reparent to init = parent died.
+				while (getppid() == parentPid)
+				{
+					struct timespec ts;
+					ts.tv_sec = 0;
+					ts.tv_nsec = 200 * 1000 * 1000;
+					nanosleep(&ts, nullptr);
+				}
+			}
+
+			// SIGTERM, brief grace, then SIGKILL the original pgrp.
+			kill(-parentPgid, SIGTERM);
+			struct timespec ts;
+			ts.tv_sec = 0;
+			ts.tv_nsec = 200 * 1000 * 1000;
+			nanosleep(&ts, nullptr);
+			kill(-parentPgid, SIGKILL);
+			_exit(0);
+		}
+	}
+	#endif
 
 	#if PLATFORM_WINDOWS
 	StringView GetUbaWineModulePath()

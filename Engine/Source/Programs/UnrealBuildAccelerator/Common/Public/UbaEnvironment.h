@@ -33,6 +33,10 @@ namespace uba
 	void SetMemoryWorkingSet(Logger& logger, u64 minWorkingSet);
 	void LockMemory(Logger& logger, void* dest, u64 size, const tchar* hint);
 
+	#if PLATFORM_LINUX
+	void SetupOrphanReaper();
+	#endif
+
 	#if PLATFORM_WINDOWS
 	StringView GetUbaWineModulePath();
 	void* GetUbaWineModule();
