@@ -173,6 +173,10 @@ static TAutoConsoleVariable<bool> CVarSceneCullingHierarchicalCPUCulling(
 	TEXT("r.SceneCulling.HierarchicalCPUCulling"), 
 	false, 
 	TEXT("Use to enable hierarchical CPU culling, which works for instanced things that have pre computed instance bounds."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		FGlobalComponentRecreateRenderStateContext Context;
+	}),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<bool> CVarSceneCullingHierarchicalCPUCullingProjectEnabled(
@@ -2795,7 +2799,7 @@ void FSceneCulling::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 
 	auto AddOrUpdateHierarchicalCPUCUlling = [&](FPersistentPrimitiveIndex PersistentPrimitiveId, FPrimitiveSceneInfo* PrimitiveSceneInfo) -> bool
 	{
-		if (PrimitiveSceneInfo->GetInstanceDataHeader().Flags.bHasCompressedSpatialHash && !PrimitiveSceneInfo->Proxy->IsNaniteMesh())
+		if (PrimitiveSceneInfo->GetInstanceDataHeader().Flags.bHasCompressedSpatialHash && PrimitiveSceneInfo->GpuLodInstanceRadius > 0.0f && !PrimitiveSceneInfo->Proxy->IsNaniteMesh())
 		{
 			// Note: this causes stall, can we move precomputed ref to Header?
 			if (const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = PrimitiveSceneInfo->GetInstanceSceneDataBuffers())

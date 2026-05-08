@@ -12,6 +12,7 @@ class FVisibilityTaskData;
 class FSceneRenderer;
 class FInstanceCullingManager;
 class FVirtualTextureUpdater;
+class FSceneCullingRendererHierarchicalCullingQuery;
 
 class FViewCommands
 {
@@ -92,3 +93,8 @@ inline bool IsScreenSizeCulled(const FSceneView& View, const FBoxSphereBounds& B
 	const float ComputedScreenRadiusSquared = ComputeBoundsScreenRadiusSquared(Bounds.Origin, Bounds.SphereRadius, View);
 	return ComputedScreenRadiusSquared < MinScreenBoundsRadiusSquared;
 }
+
+/**
+ * Compute the static mesh LODs for a primitive.
+ */
+FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, int32 PrimitiveIndex, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery);

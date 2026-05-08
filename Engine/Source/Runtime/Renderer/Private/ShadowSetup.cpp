@@ -1127,7 +1127,8 @@ void FProjectedShadowInfo::SetupWholeSceneProjection(
 	uint32 InResolutionY,
 	uint32 InSnapResolutionX,
 	uint32 InSnapResolutionY,
-	uint32 InBorderSize)
+	uint32 InBorderSize, 
+	int32 InSelectedViewIndex)
 {	
 	LightSceneInfo = InLightSceneInfo;
 	LightSceneInfoCompact = InLightSceneInfo;
@@ -1144,6 +1145,7 @@ void FProjectedShadowInfo::SetupWholeSceneProjection(
 	bHairStrandsDeepShadow = InLightSceneInfo->Proxy->CastsHairStrandsDeepShadow();
 	bVolumetricShadow = InLightSceneInfo->Proxy->CastsVolumetricShadow();
 	BorderSize = InBorderSize;
+	SelectedViewIndex = InSelectedViewIndex;
 
 	// Scale matrix to also include the border
 	FMatrix BorderScaleMatrix = FScaleMatrix(FVector(ResolutionX / float(ResolutionX + 2 * BorderSize), ResolutionY / float(ResolutionY + 2 * BorderSize), 1.0f));
@@ -1915,31 +1917,23 @@ void FProjectedShadowInfo::AddCachedMeshDrawCommands_AnyThread(
 
 FLODMask FProjectedShadowInfo::CalcAndUpdateLODToRender(FViewInfo& CurrentView, const FBoxSphereBounds& Bounds, const FPrimitiveSceneInfo* PrimitiveSceneInfo, int32 ForcedLOD) const
 {
+	const int32 PrimitiveId = PrimitiveSceneInfo->GetIndex();
+
 	// must match logic in FProjectedShadowInfo::ModifyViewForShadow(...)
 	const float ShadowLODDistanceFactor = GetLODDistanceFactor();
-	const float bShadowLODDistanceFactorEnabled = ShadowLODDistanceFactor != 1.0f;
-
-	const int32 PrimitiveId = PrimitiveSceneInfo->GetIndex();
+	const bool bNeedsIndependentLODMask = ShadowLODDistanceFactor != 1.0f
+		// Must always trigger the culling calculations for this case as they compute both the LOD mask and culling result.
+		|| (SceneCullingRendererCullingQuery && SceneCullingRendererCullingQuery->HasCullingInfo(PrimitiveId));
 
 	FLODMask ShadowLODToRender = CurrentView.PrimitivesLODMask[PrimitiveId];
 	// calculate it it's not set OR if LOD is overridden
-	if (ForcedLOD > -1 || !ShadowLODToRender.IsValid() || bShadowLODDistanceFactorEnabled)
+	if (ForcedLOD > -1 || !ShadowLODToRender.IsValid() || bNeedsIndependentLODMask)
 	{
-		float MeshScreenSizeSquared = 0;
-		const FDesiredLODLevel DesiredLODLevel = PrimitiveSceneInfo->Proxy->GetDesiredLODLevel_RenderThread(&CurrentView);
-
-		if (DesiredLODLevel.IsFixed())
-		{
-			ShadowLODToRender.SetLOD(DesiredLODLevel.LOD);
-		}
-		else
-		{
-			const float LODScale = ShadowLODDistanceFactor * CurrentView.LODDistanceFactor * GetCachedScalabilityCVars().StaticMeshLODDistanceScale;
-			ShadowLODToRender = ComputeLODForMeshes(PrimitiveSceneInfo->StaticMeshRelevances, CurrentView, Bounds.Origin, Bounds.SphereRadius, PrimitiveSceneInfo->GpuLodInstanceRadius, ForcedLOD, MeshScreenSizeSquared, DesiredLODLevel.LOD, LODScale);
-		}
+		const float LODScale = ShadowLODDistanceFactor * CurrentView.LODDistanceFactor * GetCachedScalabilityCVars().StaticMeshLODDistanceScale;
+		ShadowLODToRender = ComputePrimitiveMeshLODs(CurrentView, ForcedLOD, LODScale, PrimitiveSceneInfo->Proxy, PrimitiveSceneInfo, PrimitiveId, Bounds, SceneCullingRendererCullingQuery);
 
 		// TODO: support caching when ShadowLODDistanceFactorEnabled (cascades of the same type (regular/far) could reuse results)
-		if (!bShadowLODDistanceFactorEnabled)
+		if (!bNeedsIndependentLODMask)
 		{
 			CurrentView.PrimitivesLODMask[PrimitiveId] = ShadowLODToRender;
 		}
@@ -2139,6 +2133,10 @@ bool FProjectedShadowInfo::AddSubjectPrimitive(FPrimitiveSceneInfo* PrimitiveSce
 		{
 			Views = TArrayView<FViewInfo>(DependentView, 1);
 		}
+		else if (SelectedViewIndex != INDEX_NONE)
+		{
+			Views = TArrayView<FViewInfo>(&ViewArray[SelectedViewIndex], 1);
+		}
 		else
 		{
 			checkf(ViewArray.Num(),
@@ -2284,11 +2282,6 @@ bool FProjectedShadowInfo::AddSubjectPrimitive(FPrimitiveSceneInfo* PrimitiveSce
 			bWasAdded = true;
 		}
 	}
-	if (bWasAdded && SceneCullingRendererCullingQuery)
-	{
-		check(PrimitiveId != INDEX_NONE);
-		SceneCullingRendererCullingQuery->QueueVisiblePrimitive(PrimitiveId);
-	}
 	return bWasAdded;
 }
 
@@ -2351,6 +2344,10 @@ uint64 FProjectedShadowInfo::AddSubjectPrimitive_AnyThread(
 		if (bWholeSceneDirectionalShadow)
 		{
 			CurrentView = DependentView;
+		}
+		else if (SelectedViewIndex != INDEX_NONE)
+		{
+			CurrentView = &ViewArray[SelectedViewIndex];
 		}
 		else
 		{
@@ -2631,11 +2628,6 @@ void FProjectedShadowInfo::FinalizeAddSubjectPrimitive(
 	{
 		SubjectHeterogeneousVolumePrimitives.Add(PrimitiveSceneInfo);
 	}
-
-	if (SceneCullingRendererCullingQuery)
-	{
-		SceneCullingRendererCullingQuery->QueueVisiblePrimitive(PrimitiveSceneInfo->GetIndex());
-	}
 }
 
 bool FProjectedShadowInfo::HasSubjectPrims() const
@@ -2691,39 +2683,15 @@ FCullingVolume FProjectedShadowInfo::GetCullingVolume() const
 	return CullingVolume;
 }
 
-const FViewInfo* FProjectedShadowInfo::GetClosestViewForCulling(TConstArrayView<FViewInfo> CullingViews) const
-{
-	int32 ClosestCullingViewIndex = 0;
-	if (CullingViews.Num() > 1)
-	{
-		double MinDistanceSq = (CullingViews[0].GetShadowViewMatrices().GetViewOrigin() + PreShadowTranslation).SquaredLength();
-		for (int Index = 1; Index < CullingViews.Num(); ++Index)
-		{
-			FVector TestOrigin = CullingViews[Index].CullingOrigin;
-			double TestDistanceSq = (TestOrigin + PreShadowTranslation).SquaredLength();
-			if (TestDistanceSq < MinDistanceSq)
-			{
-				ClosestCullingViewIndex = Index;
-				MinDistanceSq = TestDistanceSq;
-			}
-		}
-	}
-
-	return &CullingViews[ClosestCullingViewIndex];
-}
-
 void FProjectedShadowInfo::SetupCullingQuery(FSceneRenderer& SceneRenderer)
 {
 	if (FSceneCullingRenderer* SceneCullingRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>())
 	{
 		if (SceneCullingRenderer->UseHierarchicalCPUCulling())
 		{
-			const FViewInfo* View = DependentView ? DependentView : GetClosestViewForCulling(SceneRenderer.Views);
-			check(View);
-			SceneCullingRendererCullingQuery = SceneCullingRenderer->CreateHierarchicalCullingQuery(
-				GetCullingVolume(), 
-				View->CullingOrigin, 
-				CalcStaticMeshLODScreenMultipleForRadius(View->ViewMatrices.GetViewToClip(), View->LODDistanceFactor * GetLODDistanceFactor()));
+			check(DependentView || SelectedViewIndex != INDEX_NONE);
+			const FViewInfo& View = DependentView ? *DependentView : SceneRenderer.Views[SelectedViewIndex];
+			SceneCullingRendererCullingQuery = SceneCullingRenderer->CreateHierarchicalCullingQuery(GetCullingVolume());
 		}
 	}
 }								
@@ -4446,16 +4414,32 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 		float MaxScreenRadius = 0.0f;
 
 		TArray<float, TInlineAllocator<2> > FadeAlphas;
-		float MaxFadeAlpha = 0;
+		const int32 ViewCount = Views.Num(); 
+		FadeAlphas.SetNumZeroed(ViewCount);
+
+		float MaxFadeAlpha = 0.0f;
 		bool bStaticSceneOnly = false;
 		bool bAnyViewIsSceneCapture = false;
 
-		for(int32 ViewIndex = 0, ViewCount = Views.Num(); ViewIndex < ViewCount; ++ViewIndex)
+		// For whole scene lights, select the view index up-front such that culling & rendering can be consistent.
+		int32 SelectedViewIndex = 0;
+
+		for(int32 ViewIndex = 0; ViewIndex < ViewCount; ++ViewIndex)
 		{
 			const FViewInfo& View = Views[ViewIndex];
+			const FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[LightSceneInfo->Id];
+
+			if (!VisibleLightViewInfo.bInViewFrustum)
+			{
+				continue;
+			}
 
 			const float ScreenRadius = LightSceneInfo->Proxy->GetEffectiveScreenRadius(View.GetShadowViewMatrices(), View.ViewRect.Size());
-			MaxScreenRadius = FMath::Max(MaxScreenRadius, ScreenRadius);
+			if (ScreenRadius > MaxScreenRadius)
+			{
+				SelectedViewIndex = ViewIndex;
+				MaxScreenRadius = ScreenRadius;
+			}
 
 			// Determine the amount of shadow buffer resolution needed for this view.
 			float UnclampedResolution = 1.0f;
@@ -4486,7 +4470,7 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 				const float FadeCalcResolution = GDoesShadowFadeUseResolutionScale ? ClampedResolution : UnclampedResolution;
 				const float FadeAlpha = CalculateShadowFadeAlpha( FadeCalcResolution, ShadowFadeResolution, MinShadowResolution ) * LightSceneInfo->Proxy->GetShadowAmount();
 				MaxFadeAlpha = FMath::Max(MaxFadeAlpha, FadeAlpha);
-				FadeAlphas.Add(FadeAlpha);
+				FadeAlphas[ViewIndex] = FadeAlpha;
 			}
 		
 
@@ -4570,7 +4554,8 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 							VirtualSizeY,
 							VirtualSizeX,
 							VirtualSizeY,
-							0 // no border
+							0, // no border
+							SelectedViewIndex
 						);
 						FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
 
@@ -4654,7 +4639,8 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 							SizeY,
 							SizeX,
 							SizeY,
-							ShadowBorder
+							ShadowBorder,
+							SelectedViewIndex
 							);
 
 						ProjectedShadowInfo->CacheMode = CacheMode[CacheModeIndex];

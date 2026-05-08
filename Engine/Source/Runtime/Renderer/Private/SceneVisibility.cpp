@@ -1487,6 +1487,32 @@ void FRelevancePacket::Finalize()
 	}
 }
 
+FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, int32 PrimitiveIndex, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery)
+{
+	const FDesiredLODLevel DesiredLODLevel = PrimitiveSceneProxy->GetDesiredLODLevel_RenderThread(&View);
+	// Always perform this first, since it will also calculate culling results that are needed for rendering (not just LOD selection).
+	TOptional<FLODMask> InstanceLODMask;
+	if (SceneCullingQuery)
+	{
+		InstanceLODMask = SceneCullingQuery->ComputeCulling(PrimitiveIndex, Bounds, View, ViewForcedLODLevel, DesiredLODLevel, ViewLODScale);
+	}
+
+	check(DesiredLODLevel.LOD >= 0);
+	if (DesiredLODLevel.IsFixed())
+	{
+		FLODMask LODToRender;
+		LODToRender.SetLOD(DesiredLODLevel.LOD);
+		return LODToRender;
+	}
+	else if (InstanceLODMask.IsSet())
+	{
+		return InstanceLODMask.GetValue();
+	}
+
+	float MeshScreenSizeSquared = 0.0f;
+	return ComputeLODForMeshes(PrimitiveSceneInfo->StaticMeshRelevances, View, Bounds.Origin, Bounds.SphereRadius, PrimitiveSceneInfo->GpuLodInstanceRadius, ViewForcedLODLevel, MeshScreenSizeSquared, DesiredLODLevel.LOD, ViewLODScale);
+}
+
 void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimitiveIndexList)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeViewRelevance);
@@ -1600,26 +1626,11 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 
 		if (bStaticRelevance && (bDrawRelevance || bShadowRelevance))
 		{
-			const FDesiredLODLevel DesiredLODLevel = PrimitiveSceneProxy->GetDesiredLODLevel_RenderThread(&View);
-
 			int32 PrimitiveIndex = BitIndex;
 			const FPrimitiveBounds& Bounds = Scene.PrimitiveBounds[PrimitiveIndex];
 			const bool bIsPrimitiveDistanceCullFading = View.PrimitiveFadeUniformBufferMap[PrimitiveIndex];
 
-			check(DesiredLODLevel.LOD >= 0);
-			float MeshScreenSizeSquared = 0;
-
-			FLODMask LODToRender;
-
-			if (DesiredLODLevel.IsFixed())
-			{
-				LODToRender.SetLOD(DesiredLODLevel.LOD);
-			}
-			else
-			{
-				LODToRender = ComputeLODForMeshes(PrimitiveSceneInfo->StaticMeshRelevances, View, Bounds.BoxSphereBounds.Origin, Bounds.BoxSphereBounds.SphereRadius, PrimitiveSceneInfo->GpuLodInstanceRadius, ViewData.ForcedLODLevel, MeshScreenSizeSquared, DesiredLODLevel.LOD, ViewData.LODScale);
-			}
-
+			FLODMask LODToRender = ComputePrimitiveMeshLODs(View, ViewData.ForcedLODLevel, ViewData.LODScale, PrimitiveSceneProxy, PrimitiveSceneInfo, PrimitiveIndex, Bounds.BoxSphereBounds, SceneCullingQuery);
 			PrimitivesLODMask.AddPrim(FRelevancePacket::FPrimitiveLODMask(PrimitiveIndex, LODToRender));
 
 			const bool bIsHLODFading = HLODState ? HLODState->IsNodeFading(PrimitiveIndex) : false;
@@ -1997,12 +2008,6 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 		{
 			NotDrawRelevant.AddPrim(BitIndex);
 			continue;
-		}
-
-		if (SceneCullingQuery)
-		{
-			// Enqueue a scene culling context query (hierarchical instance culling), may or may not execute at once or run async.
-			SceneCullingQuery->QueueVisiblePrimitive(BitIndex);
 		}
 
 		if (bEditorRelevance)

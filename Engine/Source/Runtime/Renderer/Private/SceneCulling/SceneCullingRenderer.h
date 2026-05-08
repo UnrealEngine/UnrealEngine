@@ -4,12 +4,14 @@
 
 #include "SceneCulling.h"
 #include "GPUWorkGroupLoadBalancer.h"
+#include "SceneManagement.h"
 
 class FSceneCulling;
 class FSceneInstanceCullResult;
 class FSceneInstanceCullingQuery;
 class FSceneCullingRenderer;
 class FSceneCullingRendererHierarchicalCullingQuery;
+struct FDesiredLODLevel;
 
 BEGIN_SHADER_PARAMETER_STRUCT( FInstanceHierarchyParameters, )
 	SHADER_PARAMETER(uint32, NumCellsPerBlockLog2)
@@ -76,7 +78,7 @@ public:
 	 * Create a query for hierarchical CPU instance culling with a lifetime managed by FSceneRenderer::Allocator.
 	 * Safe to call from multiple threads.
 	 */
-	FSceneCullingRendererHierarchicalCullingQuery* CreateHierarchicalCullingQuery(const FCullingVolume& InCullingVolume, const FVector& InOriginForDistanceCulling, float ScreenMultipleForLOD);
+	FSceneCullingRendererHierarchicalCullingQuery* CreateHierarchicalCullingQuery(const FCullingVolume& InCullingVolume);
 
 	/**
 	 * Primary (SceneRenderer.View) queries are always created if the data is available and can be accessed through the view index.
@@ -107,6 +109,7 @@ private:
 	// Bit map using non-persistent primitive index to determine if a primitive has any culling data.
 	TBitArray<SceneRenderingAllocator> PrimitivesWithHierachicalCullingInfoMap;
 	bool bIsHierarchicalCPUCullingActive = false;
+	bool bUseExplicitBounds = false;
 };
 
 /**
@@ -210,22 +213,14 @@ public:
 class FSceneCullingRendererHierarchicalCullingQuery
 {
 public:
-	FSceneCullingRendererHierarchicalCullingQuery(
-		const FCullingVolume& InCullingVolume,
-		const FVector& InOriginForDistanceCulling,
-		float InScreenMultipleForLOD,
-		FSceneCullingRenderer& InSceneCullingRenderer);
+	FSceneCullingRendererHierarchicalCullingQuery(const FCullingVolume& InCullingVolume, FSceneCullingRenderer& InSceneCullingRenderer);
 	
-	const FCullingVolume	CullingVolume;
-	const FVector			OriginForDistanceCulling;
-	const float				ScreenMultipleForLOD;
+	const FCullingVolume CullingVolume;
 
 	/**
-	 * Queue a visible primitive for processing in this context, it may run async. 
-	 * If the primitive has hierarchical culling data (either precomputed or dynamic), the corresponding sub-ranges are processed and marked.
-	 * Thread safe in the case that no two threads call with the same primitive.
+	 * returns true if the primitive has per instance culling info & therefore requires culling to be run for each view (including shadow views).
 	 */
-	void QueueVisiblePrimitive(int32 ScenePrimitiveIndex);
+	bool HasCullingInfo(int32 ScenePrimitiveIndex) const { return SceneCullingRenderer.PrimitivesWithHierachicalCullingInfoMap[ScenePrimitiveIndex]; }
 
 	/**
 	 * 
@@ -244,9 +239,14 @@ public:
 	}
 
 	/**
+	 * Runs per-cell culling via ComputeCulling, then derives a tight LOD range from the union of
+	 * visible-cell footprints rather than the conservative full primitive bounds.
+	 * Returns empty if there is no per-cell culling data (caller should fall back to standard LOD path).
+	 * Returns a set-but-invalid FLODMask if all cells are culled (suppresses all draw calls).
+	 * Returns a set valid FLODMask with the tight LOD range otherwise.
 	 * Thread safe in the case that no two threads call with the same primitive.
 	 */
-	void ComputeCulling(const FSceneCulling::FPrimitiveCullingInfo& CullingInfo, const FPrimitiveSceneInfo* PrimitiveSceneInfo);
+	TOptional<FLODMask> ComputeCulling(int32 ScenePrimitiveIndex, const FBoxSphereBounds& PrimitiveBounds, const FSceneView& View, int32 ForcedLODLevel, const FDesiredLODLevel& DesiredLODLevel, float LODScale);
 
 private:
 	FSceneCullingRenderer& SceneCullingRenderer;
@@ -257,6 +257,5 @@ private:
 	/**
 	 * Allocated min/max footprints
 	 */
-	TArray<FVector2f> HashGroupMinMaxFootprints;
-
+	TArray<FVector2f, SceneRenderingAllocator> HashGroupMinMaxFootprints;
 };

@@ -220,10 +220,14 @@ public:
 		RenderingSpatialHash::FLocation64 Location;
 		int32 NumInstances;
 
+		/** Explicit cell-space bounds for this cell's instances. */
+		FRenderBounds ExplicitBounds;
+
 		friend inline FArchive& operator<<(FArchive& Ar, FCompressedSpatialHashItem& Item)
 		{
 			Ar << Item.Location;
 			Ar << Item.NumInstances;
+			Ar << Item.ExplicitBounds;
 			return Ar;
 		}
 	};

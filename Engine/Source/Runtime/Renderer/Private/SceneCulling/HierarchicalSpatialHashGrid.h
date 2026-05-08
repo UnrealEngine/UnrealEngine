@@ -407,9 +407,7 @@ public:
 
 	static FVector CalcCellCenter(const FLocation64& CellLoc)
 	{
-		double LevelCellSize = GetCellSize(CellLoc.Level);
-		FVector Center = FVector(CellLoc.Coord) * LevelCellSize + LevelCellSize * 0.5;
-		return Center;
+		return RenderingSpatialHash::CalcWorldCellCenter(CellLoc);
 	}
 
 	// Padded by half a cell size since loose (NOT 1/2 block size!)

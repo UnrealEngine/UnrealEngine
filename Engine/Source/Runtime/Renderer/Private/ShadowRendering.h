@@ -570,7 +570,8 @@ public:
 		uint32 InResolutionY,
 		uint32 InSnapResolutionX,
 		uint32 InSnapResolutionY,
-		uint32 InBorderSize
+		uint32 InBorderSize,
+		int32 InSelectedViewIndex = INDEX_NONE
 		);
 
 	/** for a clipmap shadow. */
@@ -896,15 +897,15 @@ public:
 	FCullingVolume GetCullingVolume() const;
 
 	/**
-	 * Select the closest view for use in distance culling based on distance between PreShadowTranslation and FViewInfo::CullingOrigin.
-	 */
-	const FViewInfo* GetClosestViewForCulling(TConstArrayView<FViewInfo> CullingViews) const;
-
-	/**
 	 * Create a FSceneCullingRendererHierarchicalCullingQuery and initialize the SceneCullingRendererCullingQuery pointer to drive hierarchical CPU culling for the projected shadow.
 	 * The SceneCullingRendererCullingQuery may be null if the system is not enabled (or there are no primitives with hierarchical instance culling set up).
 	 */
 	void SetupCullingQuery(FSceneRenderer& SceneRenderer);
+
+	/**
+	 * Finds a relevant view for a shadow
+	 */
+	const FViewInfo* FindViewForShadow(TConstArrayView<FViewInfo> SceneRendererViews) const;
 
 	/** Get the densely-packed CSMShadowDepthReuse array index for this shadow. */
 	FORCEINLINE int32 GetCSMShadowDepthReuseIndex() const
@@ -975,6 +976,9 @@ private:
 	float ShaderSlopeDepthBias;
 	float ShaderMaxSlopeDepthBias;
 
+	/** The scene renderer primary view selected for this whole-scene shadow (i.e, local light shadow), not used for directional or per object shadows.*/
+	int32 SelectedViewIndex = INDEX_NONE;
+
 	/**  Cached light tile intersection parameters in case we needed to trace a distance field multiple times for a view but for different depth buffer*/
 	struct DistanceFieldShadowViewGPUData 
 	{
@@ -1004,11 +1008,6 @@ private:
 
 	friend class FVirtualShadowMapArray;
 	void BeginRenderView(FRDGBuilder& GraphBuilder, FScene* Scene);
-
-	/**
-	* Finds a relevant view for a shadow
-	*/
-	FViewInfo* FindViewForShadow(FSceneRenderer* SceneRenderer) const;
 
 	void AddCachedMeshDrawCommandsForPass(
 		const FMeshDrawCommandPrimitiveIdInfo &PrimitiveIdInfo,
