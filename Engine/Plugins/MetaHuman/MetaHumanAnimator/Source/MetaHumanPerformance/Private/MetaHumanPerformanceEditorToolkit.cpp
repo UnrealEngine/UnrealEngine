@@ -2678,6 +2678,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleBodyTrackerModeChanged(EMetaHuman
 			BodyDriverActorComponent->RegisterComponent();
 
 			BodyDriverActor = Cast<AMetaHumanBodyDriverActorInterface>(BodyDriverActorComponent->GetChildActor());
+			BodyDriverActor->Initialize();
 
 			PreviewActor->SetActorRelativeLocation(BodyDriverActor->GetCameraRelativeLocation());
 
