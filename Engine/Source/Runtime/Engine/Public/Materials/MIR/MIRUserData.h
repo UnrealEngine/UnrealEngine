@@ -49,14 +49,24 @@ struct FUserData
 	template <typename T>
 	void Put(T&& Value);
 
-	// Returns a copy of the previously registered entry under (Name, T). Empty if absent or
-	// if the slot at Name was registered with a different type.
+	// Returns a pointer to the previously registered entry under (Name, T), or null if absent
+	// or if the slot at Name was registered with a different type.
 	template <typename T>
-	TOptional<T> Get(FName Name);
+	T* Get(FName Name);
 
 	// Equivalent to Get<T>(FName{}).
 	template <typename T>
-	TOptional<T> Get();
+	T* Get();
+
+	// Returns the stored value at (Name, T), or DefaultValue if absent or registered with a different type.
+	// DefaultValue is taken by value so lvalues and rvalues both work; it's MoveTemp'd into the return slot
+	// when no entry exists. For primitives and small types this lowers to plain copies.
+	template <typename T>
+	T GetOrDefault(FName Name, T DefaultValue);
+
+	// Equivalent to GetOrDefault<T>(FName{}, DefaultValue).
+	template <typename T>
+	T GetOrDefault(T DefaultValue);
 
 	/*--------------------------------- Internal ---------------------------------*/
 
@@ -91,7 +101,7 @@ template <typename T, typename... TArgs>
 T* FUserData::Emplace(FName Name, TArgs&&... Args)
 {
 	T* Ptr = new (Allocator.Alloc(sizeof(T), alignof(T))) T { Forward<TArgs>(Args)... };
-	Data.FindOrAdd(MakePair(Name, GetTypeId<T>())) = Ptr;
+	Data.FindOrAdd(TPair<FName, uintptr_t>{ Name, GetTypeId<T>() }) = Ptr;
 	if constexpr (!std::is_trivially_destructible_v<T>)
 	{
 		DeferDestruct(Ptr, +[] (void* P) { static_cast<T*>(P)->~T(); });
@@ -118,20 +128,33 @@ void FUserData::Put(T&& Value)
 }
 
 template <typename T>
-TOptional<T> FUserData::Get(FName Name)
+T* FUserData::Get(FName Name)
 {
 	void* Found;
-	if (MIR::Find(Data, MakePair(Name, GetTypeId<T>()), Found))
+	if (MIR::Find(Data, TPair<FName, uintptr_t>{ Name, GetTypeId<T>() }, Found))
 	{
-		return *static_cast<T*>(Found);
+		return static_cast<T*>(Found);
 	}
-	return {};
+	return nullptr;
 }
 
 template <typename T>
-TOptional<T> FUserData::Get()
+T* FUserData::Get()
 {
 	return Get<T>(FName{});
+}
+
+template <typename T>
+T FUserData::GetOrDefault(FName Name, T DefaultValue)
+{
+	T* Ptr = Get<T>(Name);
+	return Ptr ? *Ptr : MoveTemp(DefaultValue);
+}
+
+template <typename T>
+T FUserData::GetOrDefault(T DefaultValue)
+{
+	return GetOrDefault<T>(FName{}, MoveTemp(DefaultValue));
 }
 
 } // namespace MIR
