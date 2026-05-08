@@ -399,6 +399,11 @@ void FInstallBundleSourcePlatformDLC::RequestUpdateContent(FRequestUpdateContent
 	}
 	else
 	{
+		FPlatformUserId StoreUserId = GetDLCStoreUserId();
+		if (StoreUserId != PLATFORMUSERID_NONE)
+		{
+			PlatformDLC->SetStoreUser(StoreUserId);
+		}
 		bool bIsInstalling = PlatformDLC->Download(BundleInfo->DLCName);
 		if (bIsInstalling)
 		{

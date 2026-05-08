@@ -99,6 +99,13 @@ public:
 	// get the store id for the DLC (should be convertible to FUniqueOfferId)
 	virtual FString GetStoreId( FName DLCName ) const = 0;
 
+	// set the user who will be used to purchase any DLC
+	virtual void SetStoreUser( FPlatformUserId PlatformUserId ) = 0;
+
+	// returns the user who will be used to purchase any DLC, if any
+	virtual FPlatformUserId GetStoreUser() const = 0;
+
+
 
 	// config section for Platform DLC settings
 	static UE_API const TCHAR* ConfigSectionName;
@@ -190,6 +197,15 @@ public:
 	virtual FString GetStoreId( FName DLCName ) const override
 	{
 		return FString();
+	}
+
+	virtual void SetStoreUser( FPlatformUserId PlatformUserId ) override
+	{
+	}
+
+	virtual FPlatformUserId GetStoreUser() const override
+	{
+		return PLATFORMUSERID_NONE;
 	}
 
 protected:

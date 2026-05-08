@@ -984,6 +984,18 @@ void FGDKPlatformDLC::OnPackageLicenseLost(void* Context)
 }
 
 
+void FGDKPlatformDLC::SetStoreUser( FPlatformUserId PlatformUserId )
+{
+	FGDKUserHandle NewStoreUser = IGDKRuntimeModule::Get().GetUserHandleByPlatformId(PlatformUserId);
+	SetStoreUserHandle(NewStoreUser);
+}
+
+
+FPlatformUserId FGDKPlatformDLC::GetStoreUser() const
+{
+	return CurrentStoreUserId;
+}
+
 
 void FGDKPlatformDLC::SetStoreUserHandle(const FGDKUserHandle& NewStoreUser)
 {
