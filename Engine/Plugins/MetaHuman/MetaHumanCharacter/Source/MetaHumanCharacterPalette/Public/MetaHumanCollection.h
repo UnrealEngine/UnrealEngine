@@ -299,7 +299,7 @@ private:
 	TObjectPtr<UMetaHumanCollectionPipeline> Pipeline;
 	
 #if WITH_EDITORONLY_DATA
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Character", meta = (AllowPrivateAccess))
 	TObjectPtr<UMetaHumanInstance> DefaultInstance;
 #endif // WITH_EDITORONLY_DATA
 
