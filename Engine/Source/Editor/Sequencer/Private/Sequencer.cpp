@@ -1029,6 +1029,18 @@ TSharedPtr<ISequencerTrackEditor> FSequencer::GetTrackEditor(UMovieSceneTrack* I
 	return TrackEditor;
 }
 
+namespace
+{
+	// Used by FindDecorationOwner when no class-specific editor has been registered.
+	// Inherits the base ISequencerDecorationEditor::AddOrUpdateKey, which keys the
+	// channel via the standard channel editor interface.
+	class FDefaultDecorationEditor : public ISequencerDecorationEditor
+	{
+	public:
+		virtual UClass* GetDecorationClass() const override { return nullptr; }
+	};
+}
+
 ISequencerDecorationEditor* FSequencer::FindDecorationEditor(UClass* DecorationClass) const
 {
 	if (!DecorationClass)
@@ -1045,6 +1057,15 @@ ISequencerDecorationEditor* FSequencer::FindDecorationEditor(UClass* DecorationC
 	return nullptr;
 }
 
+ISequencerDecorationEditor* FSequencer::GetOrCreateDefaultDecorationEditor() const
+{
+	if (!DefaultDecorationEditor.IsValid())
+	{
+		DefaultDecorationEditor = MakeShared<FDefaultDecorationEditor>();
+	}
+	return DefaultDecorationEditor.Get();
+}
+
 TTuple<ISequencerDecorationEditor*, UObject*> FSequencer::FindDecorationOwner(
 	const FMovieSceneChannelHandle& ChannelHandle, UMovieSceneSection* Section) const
 {
@@ -1053,10 +1074,12 @@ TTuple<ISequencerDecorationEditor*, UObject*> FSequencer::FindDecorationOwner(
 		UObject* OwningObject = MetaData->WeakOwningObject.Get();
 		if (OwningObject && OwningObject != static_cast<UObject*>(Section))
 		{
-			if (ISequencerDecorationEditor* Editor = FindDecorationEditor(OwningObject->GetClass()))
+			ISequencerDecorationEditor* Editor = FindDecorationEditor(OwningObject->GetClass());
+			if (!Editor)
 			{
-				return MakeTuple(Editor, OwningObject);
+				Editor = GetOrCreateDefaultDecorationEditor();
 			}
+			return MakeTuple(Editor, OwningObject);
 		}
 	}
 	return MakeTuple(nullptr, static_cast<UObject*>(nullptr));
