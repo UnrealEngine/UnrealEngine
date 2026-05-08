@@ -811,6 +811,14 @@ protected:
 	static UE_API FStateTreeExecutionFrame* FindMutableExecutionFrame(UE::StateTree::FActiveFrameID InFrameID, TArrayView<FStateTreeExecutionFrame> ActiveFrames, TArrayView<FStateTreeExecutionFrame> InTemporaryFrames);
 
 public:
+	/**
+	 * Forces transition to a state. It will skip all conditions.
+	 * Primarily used for replication purposes so that a client state tree stays in sync with its server counterpart.
+	 * It has to be a running instance. It will not work if you didn't call Start or if the execution previously failed.
+	 * @param StateHandle State handle to transition to.
+	 * @return The new run status for the state tree.
+	 */
+	UE_API EStateTreeRunStatus ForceTransition(const FStateTreeStateHandle StateHandle);
 
 	/**
 	 * Forces transition to a state. It will skip all conditions.
@@ -820,12 +828,16 @@ public:
 	 * @return The new run status for the state tree.
 	 */
 	UE_API EStateTreeRunStatus ForceTransition(const FRecordedStateTreeTransitionResult& Transition);
-	
+
 	/** Returns the recorded transitions for this context. */
 	TConstArrayView<FRecordedStateTreeTransitionResult> GetRecordedTransitions() const
 	{
 		return RecordedTransitions;
 	}
+
+private:
+	//~ Common functionality shared by the ForceTransition
+	UE_API EStateTreeRunStatus ForceTransitionPrelude();
 
 protected:
 	/** Event used during state selection. Identified by the ID of the active state that consumed it. */

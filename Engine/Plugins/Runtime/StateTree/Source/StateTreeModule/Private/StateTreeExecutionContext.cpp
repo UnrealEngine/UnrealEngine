@@ -2883,11 +2883,106 @@ FStateTreeDataView FStateTreeExecutionContext::GetExecutionRuntimeDataView() con
 	return UE::StateTree::InstanceData::GetDataView(Storage, CurrentlyProcessedSharedInstanceStorage, *CurrentlyProcessedFrame, DataHandle);
 }
 
+EStateTreeRunStatus FStateTreeExecutionContext::ForceTransitionPrelude()
+{
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return EStateTreeRunStatus::Unset;
+	}
+
+	FStateTreeExecutionState& Exec = GetExecState();
+
+	// No transition if the tree is done or stopped.
+	if (Exec.TreeRunStatus != EStateTreeRunStatus::Running)
+	{
+		return Exec.TreeRunStatus;
+	}
+
+	if (!ensureMsgf(Exec.CurrentPhase == EStateTreeUpdatePhase::Unset, TEXT("%hs can't be called while already in %s ('%s' using StateTree '%s')."),
+		__FUNCTION__, *UEnum::GetDisplayValueAsText(Exec.CurrentPhase).ToString(), *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree)))
+	{
+		return EStateTreeRunStatus::Unset;
+	}
+
+	if (!CollectActiveExternalData())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: Failed to collect external data ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return EStateTreeRunStatus::Unset;
+	}
+
+	return EStateTreeRunStatus::Running;
+}
+
+EStateTreeRunStatus FStateTreeExecutionContext::ForceTransition(const FStateTreeStateHandle StateHandle)
+{
+	using namespace UE::StateTree;
+	using namespace UE::StateTree::ExecutionContext;
+	using namespace UE::StateTree::ExecutionContext::Private;
+
+	if (!StateHandle.IsValid() || StateHandle.IsCompletionState())
+	{
+		return EStateTreeRunStatus::Unset;
+	}
+
+	const EStateTreeRunStatus PreludeResult = ForceTransitionPrelude();
+	if (PreludeResult != EStateTreeRunStatus::Running)
+	{
+		return PreludeResult;
+	}
+
+	UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::ApplyTransitions);
+
+	const UStateTree* StateTree = GetStateTree();
+	check(StateTree);
+
+	// Build the path from root to target state
+	FStateHandleContextInlineArray StateContexts;
+	if (!GetStatesListToState(FStateHandleContext(StateTree, StateHandle), StateContexts))
+	{
+		UE_STATETREE_DEBUG_LOG_EVENT(this, Verbose, TEXT("The force transition with StateHandle '%s' failed to build state path."), *StateHandle.Describe());
+		return EStateTreeRunStatus::Unset;
+	}
+
+	TSharedRef<FSelectStateResult> SelectStateResult = MakeShared<FSelectStateResult>();
+	TGuardValue<TSharedPtr<FSelectStateResult>> TemporaryStorageScope(CurrentlyProcessedTemporaryStorage, SelectStateResult);
+	if (!ForceTransitionInternal(StateContexts, SelectStateResult))
+	{
+		UE_STATETREE_DEBUG_LOG_EVENT(this, Verbose, TEXT("The force transition with StateHandle '%s' failed."), *StateHandle.Describe());
+		return EStateTreeRunStatus::Unset;
+	}
+
+	FStateTreeTransitionResult TransitionResult;
+	TransitionResult.TargetState = StateHandle;
+	TransitionResult.CurrentState = FStateTreeStateHandle::Invalid;
+	TransitionResult.CurrentRunStatus = GetExecState().LastTickStatus;
+	TransitionResult.ChangeType = EStateTreeStateChangeType::Changed;
+	TransitionResult.Priority = EStateTreeTransitionPriority::Normal;
+
+	BeginApplyTransition(TransitionResult);
+
+	ExitState(SelectStateResult, TransitionResult);
+	return EnterState(SelectStateResult, TransitionResult);
+}
+
 EStateTreeRunStatus FStateTreeExecutionContext::ForceTransition(const FRecordedStateTreeTransitionResult& RecordedTransition)
 {
 	using namespace UE::StateTree;
 	using namespace UE::StateTree::ExecutionContext;
 	using namespace UE::StateTree::ExecutionContext::Private;
+
+	if (RecordedTransition.States.Num() == 0)
+	{
+		return EStateTreeRunStatus::Unset;
+	}
+
+	const EStateTreeRunStatus PreludeResult = ForceTransitionPrelude();
+	if (PreludeResult != EStateTreeRunStatus::Running)
+	{
+		return PreludeResult;
+	}
 
 	TArray<FStateHandleContext, FNonconcurrentLinearArrayAllocator> StateContexts;
 	StateContexts.Reserve(RecordedTransition.States.Num());
@@ -2900,17 +2995,13 @@ EStateTreeRunStatus FStateTreeExecutionContext::ForceTransition(const FRecordedS
 		StateContexts.Add(FStateHandleContext(RecordedActiveState.StateTree, RecordedActiveState.State));
 	}
 
+	UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::ApplyTransitions);
+
 	TSharedRef<FSelectStateResult> SelectStateResult = MakeShared<FSelectStateResult>();
 	TGuardValue<TSharedPtr<FSelectStateResult>> TemporaryStorageScope(CurrentlyProcessedTemporaryStorage, SelectStateResult);
 	if (!ForceTransitionInternal(StateContexts, SelectStateResult))
 	{
 		UE_STATETREE_DEBUG_LOG_EVENT(this, Verbose, TEXT("The force transition failed."));
-		return EStateTreeRunStatus::Unset;
-	}
-
-	if (SelectStateResult->SelectedStates.Num() != StateContexts.Num())
-	{
-		UE_STATETREE_DEBUG_LOG_EVENT(this, Verbose, TEXT("The force transition failed to find the target."));
 		return EStateTreeRunStatus::Unset;
 	}
 
