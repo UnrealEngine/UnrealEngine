@@ -3145,7 +3145,10 @@ static FValue* TryFoldComponentwiseOperator(FEmitter& Emitter, EOperator Op, FVa
 
 	// Allocate the temporary array to store the folded component results
 	TTemporaryArray<FValue*> TempResultComponents{ ResultType.GetPrimitive().NumComponents() };
-	
+
+	// Per-component folding produces scalar results.
+	const FType ScalarResultType = ResultType.GetPrimitive().ToScalar();
+
 	for (int32 i = 0; i < TempResultComponents.Num(); ++i)
 	{
 		// Extract the arguments individual components
@@ -3154,7 +3157,7 @@ static FValue* TryFoldComponentwiseOperator(FEmitter& Emitter, EOperator Op, FVa
 		FValue* CComponent = C ? Emitter.Subscript(C, i).Value : nullptr;
 
 		// Try folding the operation, it may return null
-		FValue* ResultComponent = TryFoldOperatorScalar(Emitter, Op, AComponent, BComponent, CComponent, ResultType);
+		FValue* ResultComponent = TryFoldOperatorScalar(Emitter, Op, AComponent, BComponent, CComponent, ScalarResultType);
 
 		// Update the flags
 		bSomeResultComponentWasFolded |= (bool)ResultComponent;
