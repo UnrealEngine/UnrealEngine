@@ -23,6 +23,10 @@ class UPCGMetadata;
 template<typename T>
 class FPCGMetadataAttribute : public FPCGMetadataAttributeBase
 {
+	static_assert(PCG::Private::TIsBasicType<T>::Value,
+		"FPCGMetadataAttribute<T> only supports basic types (int32, float, FVector, etc.). "
+		"Use FPCGMetadataAttributeBase for non-basic types.");
+
 	template<typename U>
 	friend class FPCGMetadataAttribute;
 	
