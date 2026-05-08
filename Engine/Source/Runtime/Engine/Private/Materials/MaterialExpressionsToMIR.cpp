@@ -979,8 +979,6 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
 		return;
 	}
 
-	check(Dimensions >= 2 && Dimensions <= 4);
-
 	// Construct the output vector type.
 	MIR::EScalarKind ResultKind = (AType.IsDouble() || (BVal && BType.IsDouble())) ? MIR::EScalarKind::Double : MIR::EScalarKind::Float;
 	MIR::FType ResultType = MIR::FType::MakeVector(ResultKind, Dimensions);
@@ -1003,7 +1001,11 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
 
 	// Create the vector value and output it.
 	FValueRef Output{};
-	if (Dimensions == 2)
+	if (Dimensions == 1)
+	{
+		Output = Components[0];
+	}
+	else if (Dimensions == 2)
 	{
 		Output = Em.Vector2(Components[0], Components[1]);
 	}
