@@ -246,10 +246,6 @@ TPakChunkHash ComputePakChunkHash(const void* InData, int64 InDataSizeInBytes)
 #endif
 }
 
-#ifndef EXCLUDE_NONPAK_UE_EXTENSIONS
-#define EXCLUDE_NONPAK_UE_EXTENSIONS 1	// Use .Build.cs file to disable this if the game relies on accessing loose files
-#endif
-
 namespace UE::PakFile::Private
 {
 
@@ -4578,13 +4574,20 @@ bool FPakPlatformFile::IsNonPakFilenameAllowed(const FString& InFilename)
 	bool bAllowed = true;
 
 #if EXCLUDE_NONPAK_UE_EXTENSIONS
-	if (PakFiles.Num() || UE_BUILD_SHIPPING)
+
+#if !UE_BUILD_SHIPPING
+	// Always test the ExcludedNonPakExtensions in shipping builds, because we always expect pak files in shipping builds
+	// and we therefore are not allowed to skip the test.
+	// But development might be running without pakfiles; we need to allow otherwise-excluded extensions in development
+	// builds that are not using pakfiles.
+	if (bProcessHasEverMountedAPakFile.load(std::memory_order_relaxed))
+#endif // !UE_BUILD_SHIPPING
 	{
 		FName Ext = FName(*FPaths::GetExtension(InFilename));
 		bAllowed = !ExcludedNonPakExtensions.Contains(Ext);
 		UE_CLOGF(!bAllowed, LogPakFile, VeryVerbose, "Access to file '%ls' is limited to pak contents due to file extension being listed in ExcludedNonPakExtensions.", *InFilename)
 	}
-#endif
+#endif // EXCLUDE_NONPAK_UE_EXTENSIONS
 
 	bool bIsIniFile = InFilename.EndsWith(IniFileExtension);
 #if DISABLE_NONUFS_INI_WHEN_COOKED
@@ -5700,7 +5703,7 @@ bool FPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 
 	RetireReadersHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("RetirePakReaders"), 1.0f, [this](float){ this->ReleaseOldReaders(); return true; });
 
-#if EXCLUDE_NONPAK_UE_EXTENSIONS && !WITH_EDITOR
+#if EXCLUDE_NONPAK_UE_EXTENSIONS
 	// Extensions for file types that should only ever be in a pak file. Used to stop unnecessary access to the lower level platform file
 	ExcludedNonPakExtensions.Add(TEXT("uasset"));
 	ExcludedNonPakExtensions.Add(TEXT("umap"));
@@ -6206,6 +6209,9 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 					Entry.PakFile = Pak;
 					Pak->SetIsMounted(true);
 					PakFiles.Add(Entry);
+#if !UE_BUILD_SHIPPING
+					bProcessHasEverMountedAPakFile.store(true, std::memory_order_relaxed);
+#endif
 					PakFiles.StableSort();
 
 					if (OutPakListEntry)
