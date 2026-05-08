@@ -11,45 +11,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScene3DAttachTrackRecorder)
 
-namespace UE::TakeTrackRecorders::Private
-{
-	/**
-	 * Returns true if InActor has an existing possessable binding
-	 * whose only track is a UMovieScene3DAttachTrack. In that case a new attach track recorder
-	 * would duplicate/overwrite the attach track already on the reused binding, so the attach
-	 * track recorder should be skipped.
-	 */
-	static bool ShouldSkipAttachForReusedBinding(ULevelSequence* InRootSequence, AActor* InActor)
-	{
-		if (InRootSequence == nullptr || InActor == nullptr)
-		{
-			return false;
-		}
-
-		UE::TakesCore::FActorSequenceInformation SequenceInfo(InRootSequence, InActor);
-		if (!SequenceInfo.IsPossessable())
-		{
-			return false;
-		}
-
-		TStrongObjectPtr<UMovieSceneSequence> StrongControllingSequence = SequenceInfo.GetControllingSequence().Pin();
-		UMovieScene* ControllingMovieScene = StrongControllingSequence.IsValid() ? StrongControllingSequence->GetMovieScene() : nullptr;
-		if (ControllingMovieScene == nullptr)
-		{
-			return false;
-		}
-
-		FMovieSceneBinding* Binding = ControllingMovieScene->FindBinding(SequenceInfo.GetCachedObjectBindingGuid());
-		if (Binding == nullptr)
-		{
-			return false;
-		}
-
-		const TArray<UMovieSceneTrack*>& Tracks = Binding->GetTracks();
-		return Tracks.Num() == 1 && Tracks[0]->IsA<UMovieScene3DAttachTrack>();
-	}
-}
-
 bool FMovieScene3DAttachTrackRecorderFactory::CanRecordObject(UObject* InObjectToRecord) const
 {
 	return InObjectToRecord->IsA<AActor>();
@@ -73,15 +34,6 @@ bool FMovieScene3DAttachTrackRecorderFactory::CanCreateTrackRecorderForHost(cons
 		{
 			if (AActor* TargetActor = Cast<AActor>(ObjectToRecord))
 			{
-				// If the target already has a possessable binding whose only track
-				// is an attach track, that binding will be reused for this recording and we must
-				// not create a new attach track recorder - it would duplicate or overwrite the
-				// attach already on the reused binding.
-				if (UE::TakeTrackRecorders::Private::ShouldSkipAttachForReusedBinding(Host->GetRootLevelSequence(), TargetActor))
-				{
-					return false;
-				}
-
 				AActor* ParentActor = TargetActor->GetAttachParentActor();
 
 				if (ParentActor == nullptr)
@@ -104,12 +56,6 @@ bool FMovieScene3DAttachTrackRecorderFactory::CanCreateTrackRecorderForHost(cons
 		{
 			if (AActor* TargetActor = Cast<AActor>(ObjectToRecord))
 			{
-				// Same reuse guard as the Attachments case — see comment above.
-				if (UE::TakeTrackRecorders::Private::ShouldSkipAttachForReusedBinding(Host->GetRootLevelSequence(), TargetActor))
-				{
-					return false;
-				}
-
 				// If we have a valid parent, then we will also be recording it in this mode.
 				return TargetActor->GetAttachParentActor() != nullptr;
 			}
@@ -153,16 +99,16 @@ void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 			if (AttachedToActor)
 			{
 				UE::TakesCore::FActorSequenceInformation SeqInfo(OwningTakeRecorderSource->GetRootLevelSequence(), AttachedToActor);
-				if (SeqInfo.IsControlledBySequence())
+				if (OwningTakeRecorderSource->IsOtherActorBeingRecorded(AttachedToActor))
+				{
+					Guid = OwningTakeRecorderSource->GetRecordedActorGuid(AttachedToActor);
+					CachedTargetSequenceID = OwningTakeRecorderSource->GetLevelSequenceID(AttachedToActor);
+				}
+				else if (SeqInfo.IsControlledBySequence())
 				{
 					bIsControlledBySequence = true;
 					Guid = SeqInfo.GetCachedObjectBindingGuid();
 					CachedTargetSequenceID = SeqInfo.GetControllingSequenceID();
-				}
-				else if (OwningTakeRecorderSource->IsOtherActorBeingRecorded(AttachedToActor))
-				{
-					Guid = OwningTakeRecorderSource->GetRecordedActorGuid(AttachedToActor);
-					CachedTargetSequenceID = OwningTakeRecorderSource->GetLevelSequenceID(AttachedToActor);
 				}
 			}
 		}
@@ -172,14 +118,39 @@ void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 			// create the Section if we haven't already
 			if (!AttachTrack.IsValid())
 			{
-				AttachTrack = MovieScene->AddTrack<UMovieScene3DAttachTrack>(ObjectGuid);
+				if (UMovieScene3DAttachTrack* ExistingTrack = MovieScene->FindTrack<UMovieScene3DAttachTrack>(ObjectGuid))
+				{
+					// Reuse an existing track to prevent double attach tracks on the same binding.
+					AttachTrack = ExistingTrack;
+				}
+				else
+				{
+					AttachTrack = MovieScene->AddTrack<UMovieScene3DAttachTrack>(ObjectGuid);
+				}
 			}
 
 			// check if we need a section or if the actor we are attached to has changed
 			if (!MovieSceneSection.IsValid() || bTargetActorChanged)
 			{
-				MovieSceneSection = Cast<UMovieScene3DAttachSection>(AttachTrack->CreateNewSection());
-				AttachTrack->AddSection(*MovieSceneSection);
+				// Explicitly clear out the existing movie scene section in case it was bTargetActorChanged that caused this to trigger.
+				MovieSceneSection.Reset();
+
+				if (const TArray<UMovieSceneSection*>& AllExistingSections = AttachTrack->GetAllSections();
+					!AllExistingSections.IsEmpty())
+				{
+					if (UMovieScene3DAttachSection* ExistingSection = Cast<UMovieScene3DAttachSection>(AllExistingSections.Top()))
+					{
+						// reuse an existing section
+						MovieSceneSection = ExistingSection;
+					}
+				}
+				
+				// If we failed to find an existing section, create a new one.
+				if (!MovieSceneSection.IsValid())
+				{
+					MovieSceneSection = Cast<UMovieScene3DAttachSection>(AttachTrack->CreateNewSection());
+					AttachTrack->AddSection(*MovieSceneSection);
+				}
 
 				MovieSceneSection->AttachSocketName = SocketName;
 				MovieSceneSection->AttachComponentName = ComponentName;

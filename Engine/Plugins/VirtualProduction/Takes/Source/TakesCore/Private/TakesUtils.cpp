@@ -7,8 +7,11 @@
 #include "Engine/World.h"
 #include "LevelSequence.h"
 #include "Math/Range.h"
+#include "Channels/MovieSceneChannel.h"
+#include "Channels/MovieSceneChannelProxy.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneTimeHelpers.h"
+#include "MovieSceneTrack.h"
 #include "Sections/MovieSceneCameraCutSection.h"
 #include "TakeRecorderSource.h"
 #include "TrackRecorders/IMovieSceneTrackRecorderHost.h"
@@ -552,6 +555,31 @@ bool IsSourcePossessable(const UTakeRecorderSource* InSource)
 	check(Sources);
 	return Sources->GetSettings().bRecordToPossessable;
 }
+
+bool DoesTrackHaveAnyKeys(UMovieSceneTrack& Track)
+{
+	for (UMovieSceneSection* Section : Track.GetAllSections())
+	{
+		if (!Section)
+		{
+			continue;
+		}
+
+		for (const FMovieSceneChannelEntry& Entry : Section->GetChannelProxy().GetAllEntries())
+		{
+			for (const FMovieSceneChannel* Channel : Entry.GetChannels())
+			{
+				if (Channel && Channel->GetNumKeys() > 0)
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
 }
 
 #undef LOCTEXT_NAMESPACE

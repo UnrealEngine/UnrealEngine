@@ -241,7 +241,7 @@ void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> In
 			// The Sequencer Take system is built around swapping out sub-sequences. If they want to use this system, we create a sub-sequence
 			// for the Source and tell it to write into this sub-sequence instead of the root sequence. We then keep track of which Source
 			// is using which sub-sequence so that we can push the correct sequence for all points of the Source's recording lifecycle.
-			if (Settings.bRecordSourcesIntoSubSequences && Source->SupportsSubscenes() && Source->SupportsSubsceneForTarget(InRootSequence))
+			if (Settings.bRecordSourcesIntoSubSequences && Source->SupportsSubscenes())
 			{
 				const FString BaseSubSequenceTrackName = TakesUtils::SanitizeObjectName(Source->GetSubsceneTrackName(InRootSequence));
 				FString SubSequenceTrackName = BaseSubSequenceTrackName;

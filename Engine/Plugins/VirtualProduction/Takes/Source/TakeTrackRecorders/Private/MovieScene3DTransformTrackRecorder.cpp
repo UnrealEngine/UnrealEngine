@@ -17,6 +17,7 @@
 #include "Evaluation/MovieSceneEvaluationState.h"
 #include "TakeTrackRecordersUtils.h"
 #include "ActorSequenceInformation.h"
+#include "TakesUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScene3DTransformTrackRecorder)
 
@@ -60,7 +61,22 @@ void UMovieScene3DTransformTrackRecorder::CreateTrackImpl()
 	}
 	else
 	{
-		MovieSceneTrack->RemoveAllAnimationData();
+		// If the existing track is not empty, allow it to evaluate during the recording, and we will remove it at the end.
+		if (TakesUtils::DoesTrackHaveAnyKeys(*MovieSceneTrack))
+		{
+			// Track the existing section to remove in finalize.
+			// We cannot use the new section to drive the right attachment as it is set to not active so it is does not get evaluated in sequencer while recording.
+			// Therefore if we have an attachment, we need to keep any existing data around, and then remove it once we have finished recording to allow
+			// the recorded section to then take control.
+			for (UMovieSceneSection* Section : MovieSceneTrack->GetAllSections())
+			{
+				SectionsToRemoveOnFinalize.Add(Section);
+			}
+		}
+		else
+		{
+			MovieSceneTrack->RemoveAllAnimationData();
+		}
 	}
 
 	if (MovieSceneTrack.IsValid())
@@ -106,7 +122,19 @@ void UMovieScene3DTransformTrackRecorder::FinalizeTrackImpl()
  		return;
  	}
  
- 	FScopedSlowTask SlowTask(4.0f, NSLOCTEXT("TakeRecorder", "ProcessingTransforms", "Processing Transforms"));
+ 	FScopedSlowTask SlowTask(5.0f, NSLOCTEXT("TakeRecorder", "ProcessingTransforms", "Processing Transforms"));
+
+	// Remove any sections we want to remove on finalize
+	for (const TWeakObjectPtr<UMovieSceneSection>& WeakSection : SectionsToRemoveOnFinalize)
+	{
+		if (TStrongObjectPtr<UMovieSceneSection> StrongSection = WeakSection.Pin())
+		{
+			MovieSceneTrack->RemoveSection(*StrongSection.Get());
+		}
+	}
+	SectionsToRemoveOnFinalize.Reset();
+
+	SlowTask.EnterProgressFrame();
  
  	check (	BufferedTransforms.Times.Num() == BufferedTransforms.LocationX.Num());	
  	check (	BufferedTransforms.Times.Num() == BufferedTransforms.LocationY.Num());
