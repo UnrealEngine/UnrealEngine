@@ -62,9 +62,6 @@ namespace UE::Editor::DataStorage
 			// it from outside (e.g. clicking a RowHandle hyperlink elsewhere in the debugger).
 			TWeakPtr<SDiscoveryDebuggerTab> DiscoveryTabWidget;
 
-			// Table Viewer
-			QueryHandle TableViewerQuery;
-
 			static constexpr int32 MaxQueryEditorTabs = 4;
 			TArray<TUniquePtr<QueryEditor::FTedsQueryEditorModel>, TInlineAllocator<MaxQueryEditorTabs>> Models;
 		};

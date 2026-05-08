@@ -44,10 +44,6 @@ enum class EQueryEditorTabs
 
 STedsDebugger::~STedsDebugger()
 {
-	if (AreEditorDataStorageFeaturesEnabled())
-	{
-		GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName)->UnregisterQuery(TableViewerQuery);
-	}
 }
 
 void STedsDebugger::FocusDiscoveryRowHandleSearch(RowHandle Row)
