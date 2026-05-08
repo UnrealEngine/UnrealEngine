@@ -18,9 +18,15 @@ bool FThumbnailBaseAssetProcessor::GenerateAssetHash(const FAssetData& Asset, FM
 	{
 		return false;
 	}
+	
+	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+	if (!AssetRegistry)
+	{
+		return false;
+	}
 
 	FAssetPackageData AssetPackageData;
-	if (IAssetRegistry::GetChecked().TryGetAssetPackageData(Asset.PackageName, AssetPackageData) != AssetRegistry::EExists::Exists)
+	if (AssetRegistry->TryGetAssetPackageData(Asset.PackageName, AssetPackageData) != AssetRegistry::EExists::Exists)
 	{
 		return false;
 	}
@@ -47,6 +53,13 @@ bool FThumbnailBaseAssetProcessor::GenerateAssetHash(const FAssetData& Asset, FM
 
 void FThumbnailBaseAssetProcessor::GenerateCaptionRequest(const TSharedRef<const FAssetData>& InAsset, bool bCanDisruptUser, DerivedData::FRequestOwner& RequestOwner, FOnRequestComplete OnRequestComplete) const
 {
+
+	if (IsEngineExitRequested())
+	{
+		OnRequestComplete(false, FCaptionRequest(), FString(), EAssetIndexFailureReason::None);
+		return;
+	}
+
 	FString PackagePath;
 	if (FPackageName::DoesPackageExist(InAsset->PackageName.ToString(), &PackagePath))
 	{

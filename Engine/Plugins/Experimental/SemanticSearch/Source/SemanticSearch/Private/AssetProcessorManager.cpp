@@ -135,6 +135,7 @@ namespace UE::SemanticSearch
 	{
 		BuildsJobs.ForEach([](auto& Pair) { Pair.Value->KeepAlive(); });
 		BuildsJobs.ForEach([](auto& Pair) { Pair.Value->Cancel(); });
+		BuildsJobs.ForEach([](auto& Pair) { Pair.Value->Wait(); });
 		BuildsJobs.Empty();
 	}
 
