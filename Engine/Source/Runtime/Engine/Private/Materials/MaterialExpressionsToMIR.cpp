@@ -5701,7 +5701,7 @@ void UMaterialExpressionPathTracingBufferTexture::Build(MIR::FEmitter& Em)
 		}
 	};
 
-	Em.Output(0, Em.Extern<FPathTracingBufferTextureExtern>({ PathTracingBufferTextureId }, CoordinatesValue, PathTracingBufferTextureIndexValue));
+	Em.OutputsWithComponentMask(Em.Extern<FPathTracingBufferTextureExtern>({ PathTracingBufferTextureId }, CoordinatesValue, PathTracingBufferTextureIndexValue));
 }
 
 void UMaterialExpressionPostVolumeUserFlagTest::Build(MIR::FEmitter& Em)
