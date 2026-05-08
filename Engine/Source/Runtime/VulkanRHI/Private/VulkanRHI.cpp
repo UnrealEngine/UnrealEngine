@@ -347,6 +347,18 @@ static bool CheckVulkanProfile(ERHIFeatureLevel::Type FeatureLevel, bool bRaytra
 			{
 				return true;
 			}
+			else if (vpGetProfileAPIVersion(&ProfileProperties) >= VK_API_VERSION_1_2)
+			{
+				// If we're in Vulkan 1.2+, print more information about the device being tested when it fails
+				VkPhysicalDeviceVulkan12Properties Vulkan12Properties;
+				ZeroVulkanStruct(Vulkan12Properties, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES);
+				VkPhysicalDeviceProperties2 PhysicalDeviceProperties2;
+				ZeroVulkanStruct(PhysicalDeviceProperties2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
+				PhysicalDeviceProperties2.pNext = &Vulkan12Properties;
+				VulkanRHI::vkGetPhysicalDeviceProperties2(PhysicalDevice, &PhysicalDeviceProperties2);
+				UE_LOGF(LogVulkanRHI, Log, "   - Selected PhysicalDevice: [%s | %s | %s]",
+					PhysicalDeviceProperties2.properties.deviceName, Vulkan12Properties.driverName, Vulkan12Properties.driverInfo);
+			}
 		}
 	}
 
