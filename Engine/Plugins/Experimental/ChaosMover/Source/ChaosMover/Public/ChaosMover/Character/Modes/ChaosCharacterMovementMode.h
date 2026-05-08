@@ -26,7 +26,9 @@ enum class ECharacterMoverFrictionOverrideMode : uint8
 UCLASS(MinimalAPI, Abstract, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
 class UChaosCharacterMovementMode :	public UChaosMovementMode,
 									public IChaosCharacterMovementModeInterface,
-									public IChaosCharacterConstraintMovementModeInterface
+									public IChaosCharacterConstraintMovementModeInterface,
+									public IChaosPreSimulationTickInterface,
+									public IChaosPostSimulationTickInterface
 {
 	GENERATED_BODY()
 
@@ -34,6 +36,12 @@ public:
 	CHAOSMOVER_API UChaosCharacterMovementMode(const FObjectInitializer& ObjectInitializer);
 
 	CHAOSMOVER_API virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
+
+	// IChaosPreSimulationTickInterface
+	CHAOSMOVER_API virtual void PreSimulationTick_Async(FChaosMoverPreSimContext& Context) override;
+
+	// IChaosPostSimulationTickInterface
+	CHAOSMOVER_API virtual void PostSimulationTick_Async(FChaosMoverPostSimContext& Context) override;
 
 	// IChaosCharacterConstraintMovementModeInterface
 	virtual bool ShouldEnableConstraint() const override

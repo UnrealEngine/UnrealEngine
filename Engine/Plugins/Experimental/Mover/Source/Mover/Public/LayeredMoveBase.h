@@ -134,7 +134,11 @@ public:
 
 	// Helper function for validating move data when passing data and logic to/from BP
 	static bool ValidateMoveDataGetSet(const UObject* ObjectValidatingData, const ULayeredMoveLogic* MoveLogic, const FStructProperty* MoveDataProperty, const uint8* MoveDataPtr, FFrame& StackFrame);
-	
+
+	// Returns true if this logic class supports async (worker-thread) execution via GenerateMove_Async.
+	// Subclasses that override GenerateMove_Async must also return true here.
+	virtual bool SupportsAsync() const { return false; }
+
 private:
 	// These functions all assume validity of CurrentActiveMoveData to perform logic from the perspective of that chunk of properties
 	// To that end, the only external entity capable of invoking them is the FScopedMoveLogicExecContext, which guarantees the active move data has been set
@@ -161,7 +165,23 @@ protected:
 	virtual void OnEnd_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard) {}
 	virtual bool GenerateMove_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, FProposedMove& OutProposedMove) { return false; }
 	UE_API virtual bool IsFinished_Implementation(const FMoverTimeStep& TimeStep, const UMoverBlackboard* SimBlackboard);
-	
+
+	/** Async version of OnStart, called on the simulation worker thread when SupportsAsync() returns true */
+	UFUNCTION(BlueprintNativeEvent)
+	UE_API void OnStart_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime);
+
+	/** Async version of GenerateMove, called on the simulation worker thread when SupportsAsync() returns true */
+	UFUNCTION(BlueprintNativeEvent)
+	UE_API bool GenerateMove_Async(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, UPARAM(ref) const FMoverTickStartData& StartState, UPARAM(ref) FProposedMove& OutProposedMove);
+
+	/** Async version of OnEnd, called on the simulation worker thread when SupportsAsync() returns true */
+	UFUNCTION(BlueprintNativeEvent)
+	UE_API void OnEnd_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime);
+
+	virtual void OnStart_Async_Implementation(UMoverBlackboard*, const FMoverTime&) {}
+	virtual bool GenerateMove_Async_Implementation(const FMoverTimeStep&, UMoverBlackboard*, const FMoverTickStartData&, FProposedMove&) { return false; }
+	virtual void OnEnd_Async_Implementation(UMoverBlackboard*, const FMoverTime&) {}
+
 	/** Accessor to the FLayeredMoveInstancedData established for the execution of a virtual move logic function */
 	template <typename MoveDataT = FLayeredMoveInstancedData UE_REQUIRES(std::is_base_of_v<FLayeredMoveInstancedData, MoveDataT>)>
 	MoveDataT& AccessExecutionMoveData() const
@@ -252,6 +272,14 @@ struct FLayeredMoveInstance
 	UE_API void EndMove(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard) const;
 	UE_API bool IsFinished(const FMoverTimeStep& TimeStep, const UMoverBlackboard* SimBlackboard) const;
 
+	/** Async equivalents, safe to call from the simulation worker thread when the logic SupportsAsync() */
+	UE_API void StartMove_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime) const;
+	UE_API bool GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) const;
+	UE_API void EndMove_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime) const;
+
+	/** Returns the logic object; used by GenerateActiveMoves_Async to filter by SupportsAsync() */
+	ULayeredMoveLogic* GetLogic() const { return MoveLogic.Get(); }
+
 	UE_API const FLayeredMoveFinishVelocitySettings& GetFinishVelocitySettings() const;
 	UE_API EMoveMixMode GetMixMode() const;
 	uint8 GetPriority() const { return MoveLogic->GetPriority(); }
@@ -272,7 +300,7 @@ struct FLayeredMoveInstance
 	 * Note: Currently we are NetSerializing the MoveLogic class so that we can then populate Logic from using the registered move array
 	 * on the MoverComponent but eventually we should use a ID mapping or something better to avoid serializing the MoveLogic class.
 	 */
-	bool PopulateMissingActiveMoveLogic(const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves);
+	UE_API bool PopulateMissingActiveMoveLogic(const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves);
 	
 private:
 	TSharedPtr<FLayeredMoveInstancedData> InstanceMoveData;

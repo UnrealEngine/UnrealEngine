@@ -2,10 +2,13 @@
 
 #include "ChaosMover/PathedMovement/ChaosPathedMovementMode.h"
 
+#include "Chaos/PBDJointConstraintData.h"
+#include "Chaos/PBDJointConstraints.h"
 #include "ChaosMover/PathedMovement/ChaosPathedMovementPatternBase.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "MoverComponent.h"
+#include "MoverSimulationTypes.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsAdapters.h"
 #include "Framework/Threading.h"
 #include "Kismet/KismetMathLibrary.h"
@@ -634,5 +637,49 @@ EDataValidationResult UChaosPathedMovementMode::IsDataValid(FDataValidationConte
 	return Result;
 }
 #endif
+
+// ---------------------------------------------------------------------------
+// IChaosPostSimulationTickInterface
+// ---------------------------------------------------------------------------
+
+void UChaosPathedMovementMode::PostSimulationTick_Async(FChaosMoverPostSimContext& Context)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosPathedMovementMode_PostSimulationTick);
+
+	if (!Simulation)
+	{
+		return;
+	}
+
+	Chaos::FPBDJointConstraintHandle* ActuationConstraintHandle = Simulation->GetActuationConstraintHandle();
+	if (!ActuationConstraintHandle)
+	{
+		return;
+	}
+
+	if (ShouldUseConstraint())
+	{
+		Simulation->EnableActuationConstraint();
+
+		if (!Simulation->IsControlledParticleDynamic())
+		{
+			Simulation->SetControlledParticleDynamic();
+		}
+
+		ActuationConstraintHandle->SetSettings(GetConstraintSettings());
+	}
+	else
+	{
+		if (!Simulation->IsControlledParticleKinematic())
+		{
+			Simulation->SetControlledParticleKinematic();
+		}
+	}
+
+	const FMoverDefaultSyncState* PostSimDefaultSyncState =
+		Context.OutputData.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	check(PostSimDefaultSyncState);
+	Simulation->SetActuationTargetTransform(PostSimDefaultSyncState->GetTransform_WorldSpace());
+}
 
 #undef LOCTEXT_NAMESPACE

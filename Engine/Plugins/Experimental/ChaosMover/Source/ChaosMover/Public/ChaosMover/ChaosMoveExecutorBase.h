@@ -24,9 +24,10 @@ struct FMoverTickEndData;
  * AActor or UActorComponent is permitted.
  *
  * Concrete subclasses that support the Chaos character ground constraint should
- * additionally implement IChaosCharacterMovementModeInterface and
- * IChaosCharacterConstraintMovementModeInterface so that
- * UChaosCharacterCompositeMovementMode can delegate those interfaces to them.
+ * additionally implement IChaosCharacterMovementModeInterface and/or
+ * IChaosCharacterConstraintMovementModeInterface. UChaosCompositeMovementMode
+ * automatically exposes those interfaces to the simulation via
+ * CollectSimulationInterfaces.
  */
 UCLASS(Abstract, MinimalAPI, EditInlineNew, DefaultToInstanced)
 class UChaosMoveExecutorBase : public UObject
@@ -39,19 +40,19 @@ public:
 	 * Subclasses may override to perform initialization that requires game-thread
 	 * access (e.g. reading character mesh offset, finding shared settings).
 	 */
-	UE_API virtual void OnModeRegistered(const FName ModeName) {}
+	virtual void OnModeRegistered(const FName ModeName) {}
 
 	/**
 	 * Called by the owning mode during its OnUnregistered, on the game thread.
 	 * Subclasses may override to release any references acquired in OnModeRegistered.
 	 */
-	UE_API virtual void OnModeUnregistered() {}
+	virtual void OnModeUnregistered() {}
 
 	/**
 	 * Applies Params.ProposedMove to the simulation output state. Thread-safe —
 	 * no AActor or UActorComponent access.
 	 */
-	UE_API virtual void ExecuteMove_Async(
+	virtual void ExecuteMove_Async(
 		const FSimulationTickParams& Params,
 		FMoverTickEndData& OutputState) {}
 
@@ -60,7 +61,7 @@ public:
 	 * queries (e.g. floor sweeps) when needed. Called by the owning mode during
 	 * OnRegistered and cleared during OnUnregistered.
 	 */
-	UE_API virtual void SetSimulation(UChaosMoverSimulation* InSimulation)
+	virtual void SetSimulation(UChaosMoverSimulation* InSimulation)
 	{
 		Simulation = InSimulation;
 	}

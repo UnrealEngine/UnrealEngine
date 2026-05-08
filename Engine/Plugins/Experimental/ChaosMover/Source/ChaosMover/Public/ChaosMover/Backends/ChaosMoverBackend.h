@@ -137,10 +137,31 @@ protected:
 	// This is used in the non input producing case.
 	void InjectLayeredMovesIntoLocalSimInput();
 
+	// GT-callable: schedule a FLayeredMoveInstance move for injection into the worker thread simulation.
+	// bShouldRollBack should be false for GT-issued moves (GT is not resimulated and cannot reissue them).
+	CHAOSMOVER_API void QueueLayeredMoveInstance(TSharedPtr<FLayeredMoveInstance> Move, bool bShouldRollBack = false);
+
+	// Transfers queued FLayeredMoveInstance moves to the simulation (via networked input or local sim input).
+	void InjectLayeredMoveInstancesIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData);
+
+	// Transfers queued FLayeredMoveInstance moves to the (networked) simulation input.
+	void InjectLayeredMoveInstancesIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData);
+
+	// Transfers queued FLayeredMoveInstance moves to the simulation directly, bypassing networked input.
+	void InjectLayeredMoveInstancesIntoLocalSimInput();
+
 private:
 
 	void ConvertToSerializable(const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects, FChaosNetInstantMovementEffectsQueue& OutNetInstantMovementEffectsQueue);
 	void ConvertToSerializable(const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves, FChaosNetLayeredMovesQueue& OutNetLayeredMovesQueue);
+	void ConvertToSerializable(const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledMoveInstances, FChaosNetLayeredMoveInstancesQueue& OutNetQueue);
+
+	// GT-side queue of FLayeredMoveInstance moves waiting to be injected into the simulation.
+	TArray<FChaosScheduledLayeredMoveInstance> LayeredMoveInstancesToInject;
+
+	// Removes past-due layered move entries from LocalSimInput so they are not re-marshalled to the
+	// PT on every tick. Called once per ProduceInputData before the inject calls.
+	void CullPastDueLocalSimInputMoves();
 
 	// Returns the next unique ID used to prevent multiple application of the same sim command
 	uint8 GetNextUniqueSimCommandID();

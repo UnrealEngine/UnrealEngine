@@ -2,7 +2,9 @@
 
 #include "ChaosMover/Character/Executors/ChaosCharacterWalkingExecutor.h"
 
+#include "Character/ChaosCharacterSimUtils.h"
 #include "Chaos/Character/CharacterGroundConstraintSettings.h"
+#include "Chaos/PhysicsObjectInternalInterface.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
@@ -10,14 +12,15 @@
 #include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
 #include "GameFramework/Character.h"
 #include "Math/UnitConversion.h"
 #include "MoverComponent.h"
 #include "MoveLibrary/FloorQueryUtils.h"
+#include "MoveLibrary/MoverBlackboard.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/WaterMovementUtils.h"
 #include "MoverSimulationTypes.h"
-#include "Chaos/PhysicsObjectInternalInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosCharacterWalkingExecutor)
 
@@ -339,4 +342,26 @@ void UChaosCharacterWalkingExecutor::UpdateConstraintSettings(Chaos::FCharacterG
 	ConstraintSettings.DampingFactor = GroundDamping;
 	ConstraintSettings.MotionTargetMassBias = FractionalGroundReaction;
 	ConstraintSettings.RadialForceMotionTargetScaling = FractionalRadialForceLimitScaling;
+}
+
+// ---------------------------------------------------------------------------
+// IChaosPreSimulationTickInterface
+// ---------------------------------------------------------------------------
+
+void UChaosCharacterWalkingExecutor::PreSimulationTick_Async(FChaosMoverPreSimContext& Context)
+{
+	UE::ChaosMover::ProcessCharacterInputs(Context);
+	UE::ChaosMover::UpdateCurrentFloor(Context, *this);
+}
+
+// ---------------------------------------------------------------------------
+// IChaosPostSimulationTickInterface
+// ---------------------------------------------------------------------------
+
+void UChaosCharacterWalkingExecutor::PostSimulationTick_Async(FChaosMoverPostSimContext& Context)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosCharacterWalkingExecutor_PostSimulationTick);
+	UE::ChaosMover::ReconcileParticleVelocity(Context, this);
+	UE::ChaosMover::ApplyGroundAndWaterResults(Context, this);
+	UE::ChaosMover::ConfigureCharacterGroundConstraint(Context, this, this);
 }

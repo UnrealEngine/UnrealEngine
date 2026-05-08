@@ -54,9 +54,11 @@ public:
 	CHAOSMOVER_API FMoverDataCollection& GetLocalSimInput_Mutable();
 
 	CHAOSMOVER_API TWeakObjectPtr<const UBaseMovementMode> GetCurrentMovementMode() const;
+	CHAOSMOVER_API TWeakObjectPtr<UBaseMovementMode> GetCurrentMovementMode_Mutable();
 	CHAOSMOVER_API TWeakObjectPtr<const UBaseMovementMode> FindMovementModeByName(const FName& Name) const;
 	CHAOSMOVER_API TWeakObjectPtr<UBaseMovementMode> FindMovementModeByName_Mutable(const FName& Name);
 	CHAOSMOVER_API bool HasMovementMode(const FName& Name) const;
+	CHAOSMOVER_API void QueueNextMovementMode(FName ModeName);
 
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, meta = (CustomStructureParam = "EffectAsRawData", AllowAbstract = "false", DisplayName = "Queue Instant Movement Effect"))
 	void K2_QueueInstantMovementEffect(UPARAM(DisplayName = "Instant Movement Effect") const int32& EffectAsRawData);
@@ -76,6 +78,10 @@ public:
 	// Queue a scheduled layered move
 	CHAOSMOVER_API void QueueLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove, bool bShouldRollBack = true);
 
+	// Updates the cached snapshot of registered ULayeredMoveLogic objects. Call from the game thread
+	// before each simulation tick to keep the cache current with any dynamic re-registration.
+	CHAOSMOVER_API void SetRegisteredMoves(const TArray<TObjectPtr<ULayeredMoveLogic>>& Moves);
+
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, meta = (CustomStructureParam = "MoveAsRawData", AllowAbstract = "false", DisplayName = "Queue Movement Modifier"))
 	CHAOSMOVER_API FMovementModifierHandle K2_QueueMovementModifier(UPARAM(DisplayName = "Movement Modifier") const int32& MoveAsRawData);
 	DECLARE_FUNCTION(execK2_QueueMovementModifier);
@@ -89,6 +95,7 @@ public:
 	/** Find a movement modifier of a specific type in this components movement modifiers. If not found, null will be returned. */
 	template <typename ModifierT = FMovementModifierBase UE_REQUIRES(std::is_base_of_v<FMovementModifierBase, ModifierT>)>
 	const ModifierT* FindMovementModifierByType() const { return static_cast<const ModifierT*>(FindMovementModifierByType(ModifierT::StaticStruct())); }
+
 
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	CHAOSMOVER_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
@@ -111,7 +118,7 @@ public:
 		TWeakObjectPtr<UImmediateMovementModeTransition> ImmediateModeTransition = nullptr;
 		TWeakObjectPtr<UMovementMixer> MovementMixer = nullptr;
 		FTransform TransformOnInit = FTransform::Identity;
-		Chaos::FCharacterGroundConstraintHandle* CharacterConstraintHandle = nullptr;
+		Chaos::FCharacterGroundConstraintHandle* CharacterGroundConstraintHandle = nullptr;
 		Chaos::FPBDJointConstraintHandle* ActuationConstraintHandle = nullptr;
 		Chaos::FKinematicGeometryParticleHandle* ActuationConstraintEndPointParticleHandle = nullptr;
 		Chaos::FConstPhysicsObjectHandle PhysicsObject = nullptr;
@@ -157,16 +164,6 @@ protected:
 	CHAOSMOVER_API virtual void OnModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier);
 	CHAOSMOVER_API virtual void OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& PrevSyncState);
 
-	// Character-like movement sim steps
-	CHAOSMOVER_API virtual void PreSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData);
-	CHAOSMOVER_API virtual void PostSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
-	CHAOSMOVER_API virtual void PostSimulationTickCharacterConstraint(const IChaosCharacterConstraintMovementModeInterface& CharacterConstraintMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
-
-	// Pathed movement sim steps (kinematic or constrained)
-	CHAOSMOVER_API virtual void PostSimulationTickMovementActuation(const IChaosMovementActuationInterface& ConstraintMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
-
-	CHAOSMOVER_API Chaos::FPBDRigidParticleHandle* GetControlledParticle() const;
-
 	CHAOSMOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& ModeChangedData);
 	CHAOSMOVER_API virtual void OnMovementModeChanged(const FMovementModeChangedEventData& ModeChangedData);
 
@@ -191,24 +188,35 @@ public:
 
 	const FMoverSyncState& GetCurrentSyncState() const { return CurrentSyncState; }
 
-protected:
-	// Object State.
-	// In kinematic mode, the updated primitive component needs both its SimulatePhysics and UpdateKinematicFromSimulation options checked
+	// Physics state accessors -- callable from IChaosPostSimulationTickInterface implementations.
+	CHAOSMOVER_API Chaos::FPBDRigidParticleHandle* GetControlledParticle() const;
+	CHAOSMOVER_API Chaos::FCharacterGroundConstraintHandle* GetCharacterGroundConstraintHandle() const;
+	CHAOSMOVER_API Chaos::FPBDJointConstraintHandle* GetActuationConstraintHandle() const;
+	CHAOSMOVER_API bool IsNonResimSimProxy() const;
+
+	// Object state -- callable from IChaosPostSimulationTickInterface implementations
+	// (e.g. executor classes that need to switch the particle between dynamic and kinematic).
 	CHAOSMOVER_API void SetControlledParticleDynamic();
 	CHAOSMOVER_API void SetControlledParticleKinematic();
 	CHAOSMOVER_API bool IsControlledParticleDynamic() const;
 	CHAOSMOVER_API bool IsControlledParticleKinematic() const;
 
+	// Constraint enable helpers -- called by IChaosPostSimulationTickInterface implementations
+	// to re-enable the constraint after the simulation disables it upfront each tick.
+	CHAOSMOVER_API void EnableCharacterGroundConstraint();
+	CHAOSMOVER_API void EnableActuationConstraint();
+
+	// Target transform for the actuation joint -- callable from pathed movement mode.
+	CHAOSMOVER_API void SetActuationTargetTransform(const FTransform& TargetTransform);
+
+protected:
 	// Character ground constraint
-	CHAOSMOVER_API void EnableCharacterConstraint();
-	CHAOSMOVER_API void DisableCharacterConstraint();
-	CHAOSMOVER_API bool IsCharacterConstraintEnabled() const;
+	CHAOSMOVER_API void DisableCharacterGroundConstraint();
+	CHAOSMOVER_API bool IsCharacterGroundConstraintEnabled() const;
 
 	// General purpose actuation joint constraint
-	CHAOSMOVER_API void EnableActuationConstraint();
 	CHAOSMOVER_API void DisableActuationConstraint();
 	CHAOSMOVER_API bool IsActuationConstraintEnabled() const;
-	CHAOSMOVER_API void SetActuationTargetTransform(const FTransform& TargetTransform);
 	CHAOSMOVER_API void TeleportActuationTarget(const FTransform& TargetTransform, bool AlsoTeleportControlledParticle = false);
 	
 	// State structs
@@ -230,7 +238,7 @@ protected:
 	Chaos::FConstPhysicsObjectHandle PhysicsObject = nullptr;
 
 	// Character ground constraint, specifically for moving on ground like characters
-	Chaos::FCharacterGroundConstraintHandle* CharacterConstraintHandle = nullptr;
+	Chaos::FCharacterGroundConstraintHandle* CharacterGroundConstraintHandle = nullptr;
 
 	// General purpose actuation joint constraint
 	Chaos::FPBDJointConstraintHandle* ActuationConstraintHandle = nullptr;
@@ -244,6 +252,7 @@ protected:
 
 private:
 	void UpdateEvents(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
+	FChaosMoverPostSimContext BuildPostSimContext(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
 
 	FMoverInputCmdContext NetInputCmd;
 	FMoverSyncState NetSyncState;

@@ -102,3 +102,17 @@ void UChaosCompositeMovementMode::SimulationTick_Implementation(const FSimulatio
 		}
 	}
 }
+
+void UChaosCompositeMovementMode::CollectSimulationInterfaces(FChaosMoverSimulationInterfaceCache& OutCache)
+{
+	Super::CollectSimulationInterfaces(OutCache);
+
+	if (IChaosPreSimulationTickInterface* PreSim = Cast<IChaosPreSimulationTickInterface>(MoveExecutor))
+	{
+		OutCache.PreSimInterfaces.AddUnique(PreSim);
+	}
+	if (IChaosPostSimulationTickInterface* PostSim = Cast<IChaosPostSimulationTickInterface>(MoveExecutor))
+	{
+		OutCache.PostSimInterfaces.AddUnique(PostSim);
+	}
+}

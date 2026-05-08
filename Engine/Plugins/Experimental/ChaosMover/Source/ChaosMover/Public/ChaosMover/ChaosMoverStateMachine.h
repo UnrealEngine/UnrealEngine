@@ -10,6 +10,7 @@
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 
 class UChaosMoverSimulation;
+class ULayeredMoveLogic;
 
 namespace UE::ChaosMover
 {
@@ -62,7 +63,13 @@ namespace UE::ChaosMover
 
 		CHAOSMOVER_API void QueueLayeredMove(const FChaosScheduledLayeredMove& ScheduledMove);
 
+		CHAOSMOVER_API void QueueLayeredMoveInstance(const FChaosScheduledLayeredMoveInstance& ScheduledMove);
+
 		CHAOSMOVER_API void QueueInstantMovementEffect(const FChaosScheduledInstantMovementEffect& ScheduledEffect);
+
+		// Updates the cached snapshot of registered ULayeredMoveLogic objects. Call from the game thread
+		// before each simulation tick to keep the cache current with any dynamic re-registration.
+		CHAOSMOVER_API void SetRegisteredMoves(const TArray<TObjectPtr<ULayeredMoveLogic>>& Moves);
 
 		CHAOSMOVER_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
 		CHAOSMOVER_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
@@ -105,6 +112,9 @@ namespace UE::ChaosMover
 		/** Moves that are queued to be executed when their scheduled time comes (earliest is at the start of the next sim subtick) */
 		TArray<FChaosScheduledLayeredMove> QueuedLayeredMoves;
 
+		/** FLayeredMoveInstance moves queued from the GT or network, flushed into LayeredMoveInstances at the appropriate sim frame */
+		TArray<FChaosScheduledLayeredMoveInstance> QueuedLayeredMoveInstances;
+
 		/** Effects that are queued to be applied when their schduled time comes (earliest at the start of the next sim subtick or at the end of the ongoing tick if queued mid tick) */
 		TArray<FChaosScheduledInstantMovementEffect> QueuedInstantEffects;
 
@@ -125,6 +135,10 @@ namespace UE::ChaosMover
 		FGameplayTagContainer LastKnownGameplayTags;
 
 	private:
+		// Snapshot of UMoverComponent::RegisteredMoves, used on the simulation thread to re-link
+		// logic pointers on FLayeredMoveInstance moves that arrive via the replicated sync state.
+		TArray<TObjectPtr<ULayeredMoveLogic>> CachedRegisteredMoves;
+
 		void ConstructDefaultModes();
 
 		/** Collect all gameplay tags contributed by the active mode, modifiers, and layered moves in SyncState. */
@@ -141,8 +155,11 @@ namespace UE::ChaosMover
 		bool UpdateWorkingStateFromSyncState(const FMoverTimeStep& TimeStep, FMoverSyncState& OutputState);
 		void ReceiveInstantMovementEffects(const FMoverTimeStep& TimeStep, const FChaosNetInstantMovementEffectsQueue* InstantMovementEffectsQueue);
 		void ReceiveLayeredMoves(const FMoverTimeStep& TimeStep, const FChaosNetLayeredMovesQueue* LayeredMovesQueue);
+		void ReceiveLayeredMoveInstances(const FMoverTimeStep& TimeStep, const FChaosNetLayeredMoveInstancesQueue* Queue);
 		void RollBackQueuedInstantMovementEffects(int32 NewServerFrame);
 		void RollBackQueuedLayeredMoves(int32 NewServerFrame);
+		void RollBackQueuedLayeredMoveInstances(int32 NewServerFrame);
+		void FlushQueuedMoveInstancesToGroup(const FMoverTimeStep& TimeStep, FLayeredMoveInstanceGroup& Group);
 		FMoverSimContext GetSimContext() const;
 	
 		FMoverTimeStep InternalSimTime;
@@ -159,6 +176,7 @@ namespace UE::ChaosMover
 
 		FIDHistory InstantMovementEffectsIDHistory;
 		FIDHistory LayeredMovesIDHistory;
+		FIDHistory LayeredMoveInstancesIDHistory;
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 		// If true, queued simulation commands (instant movement effects. layered moves, etc.) will be added to DebugSimData
@@ -168,6 +186,7 @@ namespace UE::ChaosMover
 		bool bCaptureSimCommandsForCVD = false;
 		void TraceInstantMovementEffect(const FChaosScheduledInstantMovementEffect& ScheduledEffect);
 		void TraceLayeredMove(const FChaosScheduledLayeredMove& ScheduledMove);
+		void TraceLayeredMoveInstance(const FChaosScheduledLayeredMoveInstance& ScheduledMove);
 #endif
 	};
 }

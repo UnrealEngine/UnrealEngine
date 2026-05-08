@@ -24,6 +24,7 @@ class UChaosPathedMovementMode
 	: public UChaosMovementMode
 	, public IChaosMovementActuationInterface
 	, public IChaosPathedMovementModeInterface
+	, public IChaosPostSimulationTickInterface
 {
 	GENERATED_BODY()
 
@@ -42,6 +43,9 @@ public:
 
 	// IChaosPathedMovementModeInterface
 	virtual FTransform CalcTargetTransform(float OverallPathProgress, const FTransform& BasisTransform) const override;
+
+	// IChaosPostSimulationTickInterface
+	virtual void PostSimulationTick_Async(FChaosMoverPostSimContext& Context) override;
 
 
 #if WITH_EDITOR
