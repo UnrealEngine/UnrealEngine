@@ -980,7 +980,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleSourceDataChanged(UFootageCapture
 		{
 			const TObjectPtr<class UImgMediaSource> ImageSequence = InFootageCaptureData->ImageSequences[ViewIndex];
 
-			if (ImageSequence)
+			if (ImageSequence && MediaFrameRanges.Contains(ImageSequence))
 			{
 				FTimecode ImageTimecode = UImageSequenceTimecodeUtils::GetTimecode(ImageSequence.Get());
 
@@ -1012,6 +1012,10 @@ void FMetaHumanPerformanceEditorToolkit::HandleSourceDataChanged(UFootageCapture
 			}
 			else
 			{
+				if (ImageSequence)
+				{
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Image sequence available but no frame range found - skipping colour track setup. This can occur when image media is missing.");
+				}
 				ImageViewerBrush.SetResourceObject(nullptr);
 			}
 		}
@@ -1020,7 +1024,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleSourceDataChanged(UFootageCapture
 		{
 			const TObjectPtr<class UImgMediaSource> DepthSequence = InFootageCaptureData->DepthSequences[ViewIndex];
 
-			if (DepthSequence)
+			if (DepthSequence && MediaFrameRanges.Contains(DepthSequence))
 			{
 				FTimecode DepthTimecode = UImageSequenceTimecodeUtils::GetTimecode(DepthSequence.Get());
 
@@ -1035,6 +1039,10 @@ void FMetaHumanPerformanceEditorToolkit::HandleSourceDataChanged(UFootageCapture
 						PerformanceMediaSection->bIsDepthTrack = true;
 					}
 				}
+			}
+			else if (DepthSequence)
+			{
+				UE_LOGF(LogMetaHumanPerformance, Warning, "Depth sequence available but no frame range found - skipping depth track setup. This can occur when image media is missing.");
 			}
 		}
 
