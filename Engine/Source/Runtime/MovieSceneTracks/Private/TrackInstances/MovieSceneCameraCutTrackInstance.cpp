@@ -211,13 +211,13 @@ public:
 			const IMovieScenePlaybackClient*  Client       = SharedPlaybackState->FindCapability<IMovieScenePlaybackClient>();
 			const UObject*                    InstanceData = Client ? Client->GetInstanceData() : nullptr;
 			const IMovieSceneTransformOrigin* RawInterface = Cast<const IMovieSceneTransformOrigin>(InstanceData);
-
+			
 			const bool bHasInterface = RawInterface || (InstanceData && InstanceData->GetClass()->ImplementsInterface(UMovieSceneTransformOrigin::StaticClass()));
 			if (bHasInterface)
 			{
 				// Retrieve the current origin
 				FTransform TransformOrigin = RawInterface ? RawInterface->GetTransformOrigin() : IMovieSceneTransformOrigin::Execute_BP_GetTransformOrigin(InstanceData);
-				Location += TransformOrigin.GetLocation();
+				Location = TransformOrigin.TransformPosition(Location);
 			}
 				
 			IStreamingManager::Get().AddViewLocation(Location);
