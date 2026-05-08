@@ -56,13 +56,16 @@ void FChaosVDHeightFieldMeshGenerator::GenerateFromHeightField(const Chaos::FHei
 
 	EParallelForFlags PolygonsRowsProcessingLoopFlags = PolygonsGridNumRows > MaxRowsNumToProcessInSingleThread ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None;
 
-	ParallelFor(PolygonsGridNumRows, [this, VertexGridNumColumns, PolygonsGridNumColumns, &InHeightField](int32 RowIndex)
+	FThreadSafeBool bHasHoles = false;
+
+	ParallelFor(PolygonsGridNumRows, [this, VertexGridNumColumns, PolygonsGridNumColumns, &InHeightField, &bHasHoles](int32 RowIndex)
 	{
 		for (int32 ColumIndex = 0; ColumIndex < PolygonsGridNumColumns; ++ColumIndex)
 		{
 			if (InHeightField.IsHole(ColumIndex, RowIndex))
 			{
-				return;
+				bHasHoles = true;
+				continue;
 			}
 
 			Chaos::TVec2<Chaos::FReal> CellCoordinates(ColumIndex,RowIndex);
@@ -90,6 +93,35 @@ void FChaosVDHeightFieldMeshGenerator::GenerateFromHeightField(const Chaos::FHei
 			AppendTriangle(CellCoordinates, Triangle2, InHeightField, PolygonID, LocalTriangleStartIndex + 1);
 		}
 	}, PolygonsRowsProcessingLoopFlags);
+
+	// If the heightmap has holes, then some triangle slots will be invalid. This causes warnings further down in the CVD mesh pipeline, so compact the triangle set here to remove all invalid triangles from holes.
+	if (bHasHoles)
+	{
+		int32 WriteIndex = 0;
+		for (int32 ReadIndex = 0; ReadIndex < NumTris; ReadIndex++)
+		{
+			const UE::Geometry::FIndex3i& TriangleIndices = Triangles[ReadIndex];
+
+			//Only case for invalid indices in this generator are holes.
+			if (TriangleIndices.A < 0 || TriangleIndices.B < 0 || TriangleIndices.C < 0)
+			{
+				continue;
+			}
+			if (WriteIndex != ReadIndex)
+			{
+				Triangles[WriteIndex] = TriangleIndices;
+				TrianglePolygonIDs[WriteIndex] = TrianglePolygonIDs[ReadIndex];
+				TriangleUVs[WriteIndex] = TriangleUVs[ReadIndex];
+				TriangleNormals[WriteIndex] = TriangleNormals[ReadIndex];
+			}
+			WriteIndex++;
+		}
+
+		Triangles.SetNum(WriteIndex, EAllowShrinking::No);
+		TrianglePolygonIDs.SetNum(WriteIndex, EAllowShrinking::No);
+		TriangleUVs.SetNum(WriteIndex, EAllowShrinking::No);
+		TriangleNormals.SetNum(WriteIndex, EAllowShrinking::No);
+	}
 
 	bIsGenerated = true;
 }
