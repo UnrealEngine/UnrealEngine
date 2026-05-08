@@ -436,7 +436,13 @@ namespace UE::Audio::Insights
 		};
 
 		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
-		CacheManager.IterateTo<FSubmixLoadedMessage>(SubmixMessageNames::Loaded, TimeMarker, [&ProcessSubmixLoadedMessage](const FSubmixLoadedMessage& SubmixLoadedCachedMessage)
+
+		// IsAlive pings are sent every second - therefore we should only need to check for alive nodes from the last second
+		// Double this to 2s to ensure we do catch all alive sounds
+		constexpr double MaxLookbackTime = 2.0;
+		const double RangeCheckStart = FMath::Max(TimeMarker - MaxLookbackTime, 0.0);
+
+		CacheManager.IterateOverRange<FSubmixLoadedMessage>(SubmixMessageNames::Loaded, RangeCheckStart, TimeMarker, [&ProcessSubmixLoadedMessage](const FSubmixLoadedMessage& SubmixLoadedCachedMessage)
 		{
 			ProcessSubmixLoadedMessage(SubmixLoadedCachedMessage);
 		});
@@ -461,7 +467,7 @@ namespace UE::Audio::Insights
 			});
 		};
 
-		CacheManager.IterateTo<FSubmixAlivePingMessage>(SubmixMessageNames::IsAlivePing, TimeMarker, [&ProcessSubmixAlivePingMessage](const FSubmixAlivePingMessage& SubmixAlivePingCachedMessage)
+		CacheManager.IterateOverRange<FSubmixAlivePingMessage>(SubmixMessageNames::IsAlivePing, RangeCheckStart, TimeMarker, [&ProcessSubmixAlivePingMessage](const FSubmixAlivePingMessage& SubmixAlivePingCachedMessage)
 		{
 			ProcessSubmixAlivePingMessage(SubmixAlivePingCachedMessage);
 		});
@@ -478,7 +484,7 @@ namespace UE::Audio::Insights
 			}
 		};
 
-		CacheManager.IterateTo<FSubmixUnloadedMessage>(SubmixMessageNames::Unloaded, TimeMarker, [&ProcessSubmixUnloadedMessage](const FSubmixUnloadedMessage& SubmixUnloadedCachedMessage)
+		CacheManager.IterateOverRange<FSubmixUnloadedMessage>(SubmixMessageNames::Unloaded, RangeCheckStart, TimeMarker, [&ProcessSubmixUnloadedMessage](const FSubmixUnloadedMessage& SubmixUnloadedCachedMessage)
 		{
 			ProcessSubmixUnloadedMessage(SubmixUnloadedCachedMessage);
 		});

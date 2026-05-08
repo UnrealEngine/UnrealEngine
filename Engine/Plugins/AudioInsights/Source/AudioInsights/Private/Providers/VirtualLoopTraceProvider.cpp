@@ -54,14 +54,19 @@ namespace UE::Audio::Insights
 
 		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
 
+		// IsAlive pings are sent every second - therefore we should only need to check for alive nodes from the last second
+		// Double this to 2s to ensure we do catch all alive sounds
+		constexpr double MaxLookbackTime = 2.0;
+		const double RangeCheckStart = FMath::Max(TimeMarker - MaxLookbackTime, 0.0);
+
 		// Virtualize cached messages
-		CacheManager.IterateTo<FVirtualLoopVirtualizeMessage>(VirtualLoopMessageNames::Virtualize, TimeMarker, [&ProcessVirtualizeMessage](const FVirtualLoopVirtualizeMessage& VirtualizeCachedMessage)
+		CacheManager.IterateOverRange<FVirtualLoopVirtualizeMessage>(VirtualLoopMessageNames::Virtualize, RangeCheckStart, TimeMarker, [&ProcessVirtualizeMessage](const FVirtualLoopVirtualizeMessage& VirtualizeCachedMessage)
 		{
 			ProcessVirtualizeMessage(VirtualizeCachedMessage);
 		});
 
 		// Stop or realize cached messages
-		CacheManager.IterateTo<FVirtualLoopStopOrRealizeMessage>(VirtualLoopMessageNames::StopOrRealize, TimeMarker, [&ProcessStopOrRealizeMessage](const FVirtualLoopStopOrRealizeMessage& StopOrRealizeCachedMessage)
+		CacheManager.IterateOverRange<FVirtualLoopStopOrRealizeMessage>(VirtualLoopMessageNames::StopOrRealize, RangeCheckStart, TimeMarker, [&ProcessStopOrRealizeMessage](const FVirtualLoopStopOrRealizeMessage& StopOrRealizeCachedMessage)
 		{
 			ProcessStopOrRealizeMessage(StopOrRealizeCachedMessage);
 		});

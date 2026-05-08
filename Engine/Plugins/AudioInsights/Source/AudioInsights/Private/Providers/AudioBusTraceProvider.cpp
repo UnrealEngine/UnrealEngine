@@ -463,6 +463,11 @@ namespace UE::Audio::Insights
 
 		DeviceDataMap.Empty();
 
+		// IsAlive pings are sent every second - therefore we should only need to check for alive nodes from the last second
+		// Double this to 2s to ensure we do catch all alive sounds
+		constexpr double MaxLookbackTime = 2.0;
+		const double RangeCheckStart = FMath::Max(TimeMarker - MaxLookbackTime, 0.0);
+
 		// Collect all the audio bus start messages registered until this point in time 
 		auto ProcessBusStartMessage = [this](const FAudioBusStartMessage& Msg)
 		{
@@ -483,7 +488,7 @@ namespace UE::Audio::Insights
 		};
 
 		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
-		CacheManager.IterateTo<FAudioBusStartMessage>(AudioBusMessageNames::Start, TimeMarker, [&ProcessBusStartMessage](const FAudioBusStartMessage& AudioBusStartCachedMessage)
+		CacheManager.IterateOverRange<FAudioBusStartMessage>(AudioBusMessageNames::Start, RangeCheckStart, TimeMarker, [&ProcessBusStartMessage](const FAudioBusStartMessage& AudioBusStartCachedMessage)
 		{
 			ProcessBusStartMessage(AudioBusStartCachedMessage);
 		});
@@ -500,7 +505,7 @@ namespace UE::Audio::Insights
 			}
 		};
 
-		CacheManager.IterateTo<FAudioBusStopMessage>(AudioBusMessageNames::Stop, TimeMarker, [&ProcessBusStopMessage](const FAudioBusStopMessage& AudioBusStopCachedMessage)
+		CacheManager.IterateOverRange<FAudioBusStopMessage>(AudioBusMessageNames::Stop, RangeCheckStart, TimeMarker, [&ProcessBusStopMessage](const FAudioBusStopMessage& AudioBusStopCachedMessage)
 		{
 			ProcessBusStopMessage(AudioBusStopCachedMessage);
 		});
