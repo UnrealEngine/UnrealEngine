@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections;
 using System.ComponentModel.DataAnnotations.Schema;
 
@@ -10,6 +11,15 @@ namespace EpicGames.Analytics
 	/// </summary>
 	public abstract record AbstractTelemetryRecord
 	{
+		#region -- Constants --
+
+		/// <summary>
+		/// Canonical column name for <see cref="TelemetryTimestamp"/>. Read-side query code references this constant so consumer plugins (StructuredAnalytics, PerformanceTrends, ...) never carry a string literal that could drift from the wire format.
+		/// </summary>
+		public const string TelemetryTimestampColumnName = "telemetry_timestamp";
+
+		#endregion -- Constants --
+
 		#region -- Public Properties --
 
 		/// <summary>
@@ -23,6 +33,12 @@ namespace EpicGames.Analytics
 		/// </summary>
 		[Column("schema_version")]
 		public int SchemaVersion { get; init; }
+
+		/// <summary>
+		/// When the telemetry record was created. Stamped to <see cref="DateTime.UtcNow"/> by the constructor so any record instance implicitly carries a value; producers can override via record-init for backfill / replay scenarios. Distinct from datarouter's <c>zz_received_timestamp</c> column, which captures the upstream pipeline's receive time.
+		/// </summary>
+		[Column(TelemetryTimestampColumnName)]
+		public DateTime TelemetryTimestamp { get; init; }
 
 		#endregion -- Public Properties --
 
@@ -55,6 +71,7 @@ namespace EpicGames.Analytics
 		{
 			EventName = System.String.Empty;
 			SchemaVersion = -1;
+			TelemetryTimestamp = DateTime.UtcNow;
 		}
 
 		/// <summary>
@@ -66,6 +83,7 @@ namespace EpicGames.Analytics
 		{
 			EventName = eventName;
 			SchemaVersion = schemaVersion;
+			TelemetryTimestamp = DateTime.UtcNow;
 		}
 
 		/// <summary>
@@ -77,6 +95,7 @@ namespace EpicGames.Analytics
 		{
 			hashtable[nameof(EventName)] = EventName;
 			hashtable[nameof(SchemaVersion)] = SchemaVersion;
+			hashtable[nameof(TelemetryTimestamp)] = TelemetryTimestamp;
 		}
 
 		#endregion -- Protected Api --

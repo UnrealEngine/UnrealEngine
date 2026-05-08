@@ -5,6 +5,7 @@ using System.Data.Common;
 using System.Text.Json;
 using ClickHouse.Client.ADO;
 using ClickHouse.Client.Copy;
+using EpicGames.Analytics;
 using EpicGames.Analytics.Telemetry;
 using EpicGames.Core;
 using EpicGames.Horde.Telemetry;
@@ -446,7 +447,12 @@ namespace HordeServer.ClickHouseTelemetry
 			values["_app_version"] = telemetryEvent.RecordMeta.AppVersion;
 			values["_app_environment"] = telemetryEvent.RecordMeta.AppEnvironment;
 			values["_session_id"] = telemetryEvent.RecordMeta.SessionId;
-			values["_insert_time"] = DateTime.UtcNow;
+
+			// Stamp telemetry_timestamp only if upstream hasn't already provided one — typed records inheriting from AbstractTelemetryRecord set it via their ctor, JSON payloads may carry it explicitly. Sink fills the gap for everything else.
+			if (!values.ContainsKey(AbstractTelemetryRecord.TelemetryTimestampColumnName))
+			{
+				values[AbstractTelemetryRecord.TelemetryTimestampColumnName] = DateTime.UtcNow;
+			}
 		}
 
 		/// <summary>

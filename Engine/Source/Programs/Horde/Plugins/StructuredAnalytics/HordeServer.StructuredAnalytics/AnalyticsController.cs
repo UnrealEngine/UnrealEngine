@@ -182,6 +182,8 @@ namespace HordeServer.Analytics
 		/// </summary>
 		/// <param name="streamIds">The stream IDs to filter by. Required parameter.</param>
 		/// <param name="count">The number of records to retrieve.</param>
+		/// <param name="minDate">The minimum date to filter by (against the record's <c>telemetry_timestamp</c>).</param>
+		/// <param name="maxDate">The maximum date to filter by (against the record's <c>telemetry_timestamp</c>).</param>
 		/// <param name="cancellationToken">Cancellation token.</param>
 		/// <returns>A list of issue span telemetry records.</returns>
 		[HttpGet]
@@ -190,6 +192,8 @@ namespace HordeServer.Analytics
 		public async Task<IActionResult> GetIssueSpansAsync(
 			[FromQuery] string[] streamIds,
 			[FromQuery] int count = StructuredAnalyticsFilter.DefaultRecordCount,
+			[FromQuery] DateTime? minDate = null,
+			[FromQuery] DateTime? maxDate = null,
 			CancellationToken cancellationToken = default)
 		{
 			// Validate streams parameter is provided
@@ -208,7 +212,9 @@ namespace HordeServer.Analytics
 			StructuredAnalyticsFilter filter = new StructuredAnalyticsFilter
 			{
 				RecordCount = count,
-				StreamIds = authorizedStreams
+				StreamIds = authorizedStreams,
+				MinDate = minDate,
+				MaxDate = maxDate
 			};
 
 			List<IssueSpanTelemetry> results = await _analyticsService.GetIssueSpansAsync(filter, cancellationToken);
@@ -224,6 +230,8 @@ namespace HordeServer.Analytics
 		/// </summary>
 		/// <param name="streamIds">The stream IDs to filter by. Required parameter.</param>
 		/// <param name="count">The number of records to retrieve.</param>
+		/// <param name="minDate">The minimum date to filter by (against the record's <c>telemetry_timestamp</c>).</param>
+		/// <param name="maxDate">The maximum date to filter by (against the record's <c>telemetry_timestamp</c>).</param>
 		/// <param name="cancellationToken">Cancellation token.</param>
 		/// <returns>A list of job label telemetry records.</returns>
 		[HttpGet]
@@ -232,6 +240,8 @@ namespace HordeServer.Analytics
 		public async Task<IActionResult> GetJobLabelsAsync(
 			[FromQuery] string[] streamIds,
 			[FromQuery] int count = StructuredAnalyticsFilter.DefaultRecordCount,
+			[FromQuery] DateTime? minDate = null,
+			[FromQuery] DateTime? maxDate = null,
 			CancellationToken cancellationToken = default)
 		{
 			// Validate streams parameter is provided
@@ -250,7 +260,9 @@ namespace HordeServer.Analytics
 			StructuredAnalyticsFilter filter = new StructuredAnalyticsFilter
 			{
 				RecordCount = count,
-				StreamIds = authorizedStreams
+				StreamIds = authorizedStreams,
+				MinDate = minDate,
+				MaxDate = maxDate
 			};
 
 			List<JobLabelTelemetry> results = await _analyticsService.GetJobLabelsAsync(filter, cancellationToken);
@@ -262,6 +274,8 @@ namespace HordeServer.Analytics
 		/// </summary>
 		/// <param name="streamIds">The stream IDs to filter by. Required parameter.</param>
 		/// <param name="count">The number of records to retrieve.</param>
+		/// <param name="minDate">The minimum date to filter by (against the record's <c>telemetry_timestamp</c>).</param>
+		/// <param name="maxDate">The maximum date to filter by (against the record's <c>telemetry_timestamp</c>).</param>
 		/// <param name="cancellationToken">Cancellation token.</param>
 		/// <returns>A list of job label summary telemetry records.</returns>
 		[HttpGet]
@@ -270,6 +284,8 @@ namespace HordeServer.Analytics
 		public async Task<IActionResult> GetJobLabelSummariesAsync(
 			[FromQuery] string[] streamIds,
 			[FromQuery] int count = StructuredAnalyticsFilter.DefaultRecordCount,
+			[FromQuery] DateTime? minDate = null,
+			[FromQuery] DateTime? maxDate = null,
 			CancellationToken cancellationToken = default)
 		{
 			// Validate streams parameter is provided
@@ -288,7 +304,9 @@ namespace HordeServer.Analytics
 			StructuredAnalyticsFilter filter = new StructuredAnalyticsFilter
 			{
 				RecordCount = count,
-				StreamIds = authorizedStreams
+				StreamIds = authorizedStreams,
+				MinDate = minDate,
+				MaxDate = maxDate
 			};
 
 			List<JobLabelSummaryTelemetry> results = await _analyticsService.GetJobLabelSummariesAsync(filter, cancellationToken);

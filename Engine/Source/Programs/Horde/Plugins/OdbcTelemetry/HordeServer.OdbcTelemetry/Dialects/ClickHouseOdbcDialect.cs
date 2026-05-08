@@ -6,10 +6,15 @@ using System.Data.Common;
 namespace HordeServer.Dialects
 {
 	/// <summary>
-	/// Hybrid SQL dialect for the "ClickHouse via the clickhouse-odbc driver" deployment shape: ODBC-style positional <c>?</c> placeholders (because the driver binds positionally and ClickHouse never sees the placeholder text), but ClickHouse-style identifier handling (backtick quoting for table names that contain dots, otherwise pass-through).
+	/// Hybrid SQL dialect for the "ClickHouse via the clickhouse-odbc driver" deployment shape: ODBC-style positional <c>?</c> placeholders (because the driver binds positionally and ClickHouse never sees the placeholder text), but ClickHouse-style identifier handling.
 	/// </summary>
 	public sealed class ClickHouseOdbcDialect : ISqlDialect
 	{
+		/// <summary>
+		/// Standard name of the dialect.
+		/// </summary>
+		public const string DialectIdentifier = "ClickHouseOdbc";
+
 		/// <inheritdoc/>
 		public string FormatParameterPlaceholder(string canonicalName, DbType dbType) => "?";
 
@@ -29,17 +34,10 @@ namespace HordeServer.Dialects
 		/// <inheritdoc/>
 		public string FormatTableName(string? schemaName, string tableName)
 		{
-			// Match ClickHouse's table-naming rules: dotted table names need backtick quoting
-			// so the dot inside the name isn't read as a database/table separator.
-			// Schema name is the database; never quoted.
-			bool tableContainsDot = tableName.Contains('.', StringComparison.InvariantCultureIgnoreCase);
+			// Logical table names from the schema document may contain dots (e.g. "horde.state_job_summary"), we will normalize to '_' to provide a better direct-query experience.
+			string physicalTableName = tableName.Replace('.', '_');
 
-			if (String.IsNullOrEmpty(schemaName))
-			{
-				return tableContainsDot ? $"`{tableName}`" : tableName;
-			}
-
-			return tableContainsDot ? $"{schemaName}.`{tableName}`" : $"{schemaName}.{tableName}";
+			return String.IsNullOrEmpty(schemaName) ? physicalTableName : $"{schemaName}.{physicalTableName}";
 		}
 	}
 }

@@ -454,12 +454,13 @@ namespace HordeServer.Analytics
 		/// Constructs a <see cref="WhereClauseResult"/> based on the AND of every enabled filter parameter.
 		/// </summary>
 		/// <param name="streamIdColumn">The column name for stream ID filtering.</param>
-		/// <param name="dateColumn">The column name for date filtering (optional).</param>
+		/// <param name="dateColumn">The column name for date filtering. When null, defaults to <see cref="EpicGames.Analytics.AbstractTelemetryRecord.TelemetryTimestampColumnName"/> — the wire-format-guaranteed per-record timestamp present on every <see cref="EpicGames.Analytics.AbstractTelemetryRecord"/>-derived row. Pass an explicit domain timestamp (e.g. <c>create_time_utc</c>) to filter on that column instead.</param>
 		/// <param name="schemaVersionColumn">The column name for schema version filtering (optional).</param>
 		/// <param name="dialect">Backend dialect supplying placeholder syntax. When null, defaults to positional <c>?</c> (ODBC/test behavior).</param>
 		/// <returns>A where clause result containing the sql where clause, and the bound <see cref="ParameterEntry"/> list.</returns>
 		public WhereClauseResult BuildWhereClause(string streamIdColumn, string? dateColumn = null, string? schemaVersionColumn = null, ISqlDialect? dialect = null)
 		{
+			string effectiveDateColumn = dateColumn ?? EpicGames.Analytics.AbstractTelemetryRecord.TelemetryTimestampColumnName;
 			WhereClauseBuilder builder = new WhereClauseBuilder(dialect ?? PositionalQuestionMarkDialect.Instance);
 
 			// Add stream ID filter
@@ -475,12 +476,9 @@ namespace HordeServer.Analytics
 				builder.EndGroup();
 			}
 
-			// Add date filters
-			if (!String.IsNullOrEmpty(dateColumn))
-			{
-				builder.AndIfNotNull(MinDate, dateColumn, ">=", DbType.DateTime);
-				builder.AndIfNotNull(MaxDate, dateColumn, "<=", DbType.DateTime);
-			}
+			// Add date filters. effectiveDateColumn is never null (defaults to TelemetryTimestampColumnName when caller passes null).
+			builder.AndIfNotNull(MinDate, effectiveDateColumn, ">=", DbType.DateTime);
+			builder.AndIfNotNull(MaxDate, effectiveDateColumn, "<=", DbType.DateTime);
 
 			// Add schema version filter
 			if (!String.IsNullOrEmpty(schemaVersionColumn))

@@ -6,10 +6,15 @@ using System.Data.Common;
 namespace HordeServer.Dialects
 {
 	/// <summary>
-	/// SQL dialect for ClickHouse's native ADO.NET driver. Emits parameter placeholders as <c>{name:Type}</c> per ClickHouse's HTTP/native protocol convention, quotes identifiers with backticks (matching <c>ClickHouseTableNameFormatter</c>'s output), and binds values via the command's own <see cref="DbCommand.CreateParameter"/> factory so the driver materialises <c>ClickHouseParameter</c> instances.
+	/// SQL dialect for ClickHouse's native ADO.NET driver. Emits parameter placeholders as <c>{name:Type}</c> per ClickHouse's HTTP/native protocol convention, and binds values via the command's own <see cref="DbCommand.CreateParameter"/> factory so the driver materialises <c>ClickHouseParameter</c> instances.
 	/// </summary>
 	public sealed class ClickHouseSqlDialect : ISqlDialect
 	{
+		/// <summary>
+		/// Standard name of the dialect.
+		/// </summary>
+		public const string DialectIdentifier = "ClickHouse";
+
 		/// <inheritdoc/>
 		public string FormatParameterPlaceholder(string canonicalName, DbType dbType)
 		{
@@ -33,16 +38,13 @@ namespace HordeServer.Dialects
 		/// <inheritdoc/>
 		public string FormatTableName(string? schemaName, string tableName)
 		{
-			// ClickHouse requires backtick quoting for identifiers with dots
-			// e.g., ingest.`horde.state_job_summary`
-			bool tableContainsDot = tableName.Contains('.', StringComparison.InvariantCultureIgnoreCase);
-
-			if (String.IsNullOrEmpty(schemaName))
-			{
-				return tableContainsDot ? $"`{tableName}`" : tableName;
-			}
-
-			return tableContainsDot ? $"{schemaName}.`{tableName}`" : $"{schemaName}.{tableName}";
+			// Logical table names from the schema document may contain dots (e.g. "horde.state_job_summary"),
+			// which ClickHouse parses as a database.table separator and chokes on. The dialect projects the
+			// logical name to a physical name by replacing in-name dots with underscores so the FROM clause
+			// is plain "schema.table_name" — no backticks, no driver-specific quoting, no parser ambiguity.
+			// The schema/database separator dot between schemaName and tableName is preserved.
+			string physicalTableName = tableName.Replace('.', '_');
+			return String.IsNullOrEmpty(schemaName) ? physicalTableName : $"{schemaName}.{physicalTableName}";
 		}
 
 		/// <summary>

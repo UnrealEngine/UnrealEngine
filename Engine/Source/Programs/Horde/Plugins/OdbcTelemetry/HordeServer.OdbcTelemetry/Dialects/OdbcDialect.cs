@@ -10,6 +10,12 @@ namespace HordeServer.Dialects
 	/// </summary>
 	public sealed class OdbcDialect : ISqlDialect
 	{
+
+		/// <summary>
+		/// Standard name of the dialect.
+		/// </summary>
+		public const string DialectIdentifier = "StandardOdbc";
+
 		/// <inheritdoc/>
 		public string FormatParameterPlaceholder(string canonicalName, DbType dbType) => "?";
 
