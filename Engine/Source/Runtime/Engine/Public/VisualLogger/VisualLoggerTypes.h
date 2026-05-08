@@ -155,18 +155,8 @@ struct FVisualLogStatusCategory
 
 struct FVisualLogShapeElement
 {
-	FVisualLogShapeElement(FVisualLogShapeElement&& Other)
-		:	Description(MoveTemp(Other.Description)),
-			Category(Other.Category),
-			Verbosity(Other.Verbosity),
-			Points(MoveTemp(Other.Points)),
-			TransformationMatrix(Other.TransformationMatrix),
-			UniqueId(Other.UniqueId),
-			Type(Other.Type),
-			Thickness(Other.Thickness)
-	{
-	}
-
+	FVisualLogShapeElement(FVisualLogShapeElement&& Other) = default;
+	FVisualLogShapeElement& operator=(FVisualLogShapeElement&& Other) = default;
 	FVisualLogShapeElement(const FVisualLogShapeElement& Other) = default;
 	FVisualLogShapeElement& operator=(const FVisualLogShapeElement& Other) = default;
 

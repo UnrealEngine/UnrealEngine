@@ -28,6 +28,100 @@ namespace UE::VisualLogger
 	const FName NAME_UnnamedCategory = "UnnamedCategory";
 }
 
+#if UE_DEBUG_RECORDING_ENABLED
+namespace UE::VisualLogger::Private
+{
+	// Per-archive serialize context. Built once at the FVisualLogEntry boundary so that:
+	//  1) CustomVer() (a linear scan of the archive's custom-versions array) is paid once instead of per shape / per line / per histogram sample.
+	//  2) An FName field that repeats across many sub-elements (Category for every shape in a frame) hits a 1-entry FString -> FName cache and skips the heap allocation + name-table lookup.
+	struct FSerializeContext
+	{
+		int32 VLogsOldVer = 0;
+		int32 VLogsStreamObjectVer = 0;
+		FString LastNameStr;
+		FName LastName;
+	};
+
+	static FSerializeContext MakeContext(const FArchive& Ar)
+	{
+		FSerializeContext Context;
+		Context.VLogsOldVer = Ar.CustomVer(EVisualLoggerVersion::GUID);
+		Context.VLogsStreamObjectVer = Ar.CustomVer(FUE5MainStreamObjectVersion::GUID);
+		return Context;
+	}
+
+	static void SerializeName(FArchive& Ar, FName& Name, FSerializeContext& Context)
+	{
+		if (Ar.IsLoading())
+		{
+			FString String;
+			Ar << String;
+			if (String == Context.LastNameStr)
+			{
+				Name = Context.LastName;
+				return;
+			}
+			Name = FName(String);
+			Context.LastNameStr = MoveTemp(String);
+			Context.LastName = Name;
+		}
+		else
+		{
+			// Integer FName-equality check first; reuse the cached ToString result for repeated names so a frame of same-Category shapes pays one heap alloc instead of N.
+			if (Name != Context.LastName)
+			{
+				Context.LastName = Name;
+				Context.LastNameStr = Name.ToString();
+			}
+			Ar << Context.LastNameStr;
+		}
+	}
+
+	// Manual-loop array serializer that lets us call a per-element helper with a shared FSerializeContext,
+	// instead of going through the global Ar << Element which would re-fetch CustomVer per element.
+	// Mirrors the relevant subset of TArray::Serialize.
+	template <typename T, typename FuncType>
+	static void SerializeArrayWithContext(FArchive& Ar, TArray<T>& Array, FSerializeContext& Context, FuncType&& ElementSerializer)
+	{
+		Array.CountBytes(Ar);
+
+		int32 Num = Ar.IsLoading() ? 0 : Array.Num();
+		Ar << Num;
+
+		if (Num == 0)
+		{
+			if (Ar.IsLoading())
+			{
+				Array.Empty();
+			}
+			return;
+		}
+
+		if (Ar.IsError() || Num < 0)
+		{
+			Ar.SetError();
+			return;
+		}
+
+		if (Ar.IsLoading())
+		{
+			Array.Empty(Num);
+			for (int32 Index = 0; Index < Num; ++Index)
+			{
+				ElementSerializer(Ar, Array.AddDefaulted_GetRef(), Context);
+			}
+		}
+		else
+		{
+			for (T& Element : Array)
+			{
+				ElementSerializer(Ar, Element, Context);
+			}
+		}
+	}
+}
+#endif // UE_DEBUG_RECORDING_ENABLED
+
 //----------------------------------------------------------------------//
 // FVisualLogShapeElement
 //----------------------------------------------------------------------//
@@ -328,33 +422,34 @@ FVisualLogDataBlock& FVisualLogEntry::AddDataBlock(const FString& TagName, const
 }
 
 #if UE_DEBUG_RECORDING_ENABLED
-FArchive& operator<<(FArchive& Ar, FVisualLogDataBlock& Data)
+namespace UE::VisualLogger::Private
+{
+
+static void SerializeDataBlock(FArchive& Ar, FVisualLogDataBlock& Data, FSerializeContext& Context)
 {
 	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
 	// Make sure to add proper versioning for any modifications
 	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
 
-	FVisualLoggerHelpers::Serialize(Ar, Data.TagName);
-	FVisualLoggerHelpers::Serialize(Ar, Data.Category);
+	SerializeName(Ar, Data.TagName, Context);
+	SerializeName(Ar, Data.Category, Context);
 	Ar << Data.Verbosity;
 	Ar << Data.Data;
 	Ar << Data.UniqueId;
-
-	return Ar;
 }
 
-FArchive& operator<<(FArchive& Ar, FVisualLogHistogramSample& Sample)
+static void SerializeHistogramSample(FArchive& Ar, FVisualLogHistogramSample& Sample, FSerializeContext& Context)
 {
 	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
 	// Make sure to add proper versioning for any modifications
 	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
 
-	FVisualLoggerHelpers::Serialize(Ar, Sample.Category);
-	FVisualLoggerHelpers::Serialize(Ar, Sample.GraphName);
-	FVisualLoggerHelpers::Serialize(Ar, Sample.DataName);
+	SerializeName(Ar, Sample.Category, Context);
+	SerializeName(Ar, Sample.GraphName, Context);
+	SerializeName(Ar, Sample.DataName, Context);
 	Ar << Sample.Verbosity;
 
-	if (Ar.CustomVer(EVisualLoggerVersion::GUID) >= EVisualLoggerVersion::LargeWorldCoordinatesAndLocationValidityFlag)
+	if (Context.VLogsOldVer >= EVisualLoggerVersion::LargeWorldCoordinatesAndLocationValidityFlag)
 	{
 		Ar << Sample.SampleValue;
 	}
@@ -366,7 +461,173 @@ FArchive& operator<<(FArchive& Ar, FVisualLogHistogramSample& Sample)
 	}
 
 	Ar << Sample.UniqueId;
+}
 
+static void SerializeShape(FArchive& Ar, FVisualLogShapeElement& Element, FSerializeContext& Context)
+{
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+	// Make sure to add proper versioning for any modifications
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+
+	SerializeName(Ar, Element.Category, Context);
+	Ar << Element.Description;
+	Ar << Element.Verbosity;
+
+	const bool bUseLargeWorldCoordinates = (Context.VLogsOldVer >= EVisualLoggerVersion::LargeWorldCoordinatesAndLocationValidityFlag);
+
+	if (Context.VLogsOldVer >= EVisualLoggerVersion::TransformationForShapes)
+	{
+		if (bUseLargeWorldCoordinates)
+		{
+			Ar << Element.TransformationMatrix;
+		}
+		else
+		{
+			FMatrix44f TransformationMatrixFlt;
+			Ar << TransformationMatrixFlt;
+			Element.TransformationMatrix = FMatrix(TransformationMatrixFlt);
+		}
+	}
+
+	if (bUseLargeWorldCoordinates)
+	{
+		Ar << Element.Points;
+	}
+	else
+	{
+		TArray<FVector3f> FltPoints;
+		Ar << FltPoints;
+		Element.Points.Reserve(FltPoints.Num());
+		for (FVector3f Point : FltPoints)
+		{
+			Element.Points.Emplace(Point);
+		}
+	}
+
+	Ar << Element.UniqueId;
+	Ar << Element.Type;
+
+	if (Context.VLogsOldVer >= EVisualLoggerVersion::FullColor)
+	{
+		Ar << Element.Color;
+	}
+	else
+	{
+		// Legacy format packed RGBA into 2 bits per channel. Decode with the
+		// historical bit layout so existing recordings keep their (quantized)
+		// colors when replayed.
+		uint8 PackedColor = 0;
+		Ar << PackedColor;
+		FColor Decoded(((PackedColor & 0xc0) << 24) | ((PackedColor & 0x30) << 18) | ((PackedColor & 0x0c) << 12) | ((PackedColor & 0x03) << 6));
+		Decoded.A = (Decoded.A * 255) / 192;
+		Element.Color = Decoded;
+	}
+
+	Ar << Element.Thickness;
+}
+
+static void SerializeEvent(FArchive& Ar, FVisualLogEvent& Event, FSerializeContext& Context)
+{
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+	// Make sure to add proper versioning for any modifications
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+
+	Ar << Event.Name;
+	Ar << Event.UserFriendlyDesc;
+	Ar << Event.Verbosity;
+
+	int32 NumberOfTags = Event.EventTags.Num();
+	Ar << NumberOfTags;
+	if (Ar.IsLoading())
+	{
+		for (int32 Index = 0; Index < NumberOfTags; ++Index)
+		{
+			FName Key = NAME_None;
+			int32 Value = 0;
+			SerializeName(Ar, Key, Context);
+			Ar << Value;
+			Event.EventTags.Add(Key, Value);
+		}
+	}
+	else
+	{
+		for (auto& CurrentTag : Event.EventTags)
+		{
+			SerializeName(Ar, CurrentTag.Key, Context);
+			Ar << CurrentTag.Value;
+		}
+	}
+
+	Ar << Event.Counter;
+	Ar << Event.UserData;
+	SerializeName(Ar, Event.TagName, Context);
+}
+
+static void SerializeLine(FArchive& Ar, FVisualLogLine& LogLine, FSerializeContext& Context)
+{
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+	// Make sure to add proper versioning for any modifications
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+
+	SerializeName(Ar, LogLine.Category, Context);
+	SerializeName(Ar, LogLine.TagName, Context);
+	Ar << LogLine.Verbosity;
+	Ar << LogLine.UniqueId;
+	Ar << LogLine.UserData;
+
+	if (Context.VLogsStreamObjectVer > FUE5MainStreamObjectVersion::VisualLoggerAddedSeparateWorldTime)
+	{
+		Ar << LogLine.Color;
+		Ar << LogLine.bMonospace;
+	}
+
+	Ar << LogLine.Line;
+}
+
+static void SerializeStatus(FArchive& Ar, FVisualLogStatusCategory& Status, FSerializeContext& Context)
+{
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+	// Make sure to add proper versioning for any modifications
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+
+	Ar << Status.Category;
+	Ar << Status.Data;
+
+	if (Context.VLogsOldVer >= EVisualLoggerVersion::StatusCategoryWithChildren)
+	{
+		int32 NumChildren = Status.Children.Num();
+		Ar << NumChildren;
+		if (Ar.IsLoading())
+		{
+			for (int32 Index = 0; Index < NumChildren; ++Index)
+			{
+				FVisualLogStatusCategory CurrentChild;
+				SerializeStatus(Ar, CurrentChild, Context);
+				Status.Children.Add(MoveTemp(CurrentChild));
+			}
+		}
+		else
+		{
+			for (FVisualLogStatusCategory& CurrentChild : Status.Children)
+			{
+				SerializeStatus(Ar, CurrentChild, Context);
+			}
+		}
+	}
+}
+} // UE::VisualLogger::Private
+
+FArchive& operator<<(FArchive& Ar, FVisualLogDataBlock& Data)
+{
+	UE::VisualLogger::Private::FSerializeContext Context = UE::VisualLogger::Private::MakeContext(Ar);
+	UE::VisualLogger::Private::SerializeDataBlock(Ar, Data, Context);
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, FVisualLogHistogramSample& Sample)
+{
+	UE::VisualLogger::Private::FSerializeContext Context = UE::VisualLogger::Private::MakeContext(Ar);
+	UE::VisualLogger::Private::SerializeHistogramSample(Ar, Sample, Context);
 	return Ar;
 }
 
@@ -389,164 +650,29 @@ FArchive& operator<<(FArchive& Ar, EVisualLoggerShapeElement& Shape)
 
 FArchive& operator<<(FArchive& Ar, FVisualLogShapeElement& Element)
 {
-	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
-	// Make sure to add proper versioning for any modifications
-	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
-
-	FVisualLoggerHelpers::Serialize(Ar, Element.Category);
-	Ar << Element.Description;
-	Ar << Element.Verbosity;
-	const int32 VLogsVer = Ar.CustomVer(EVisualLoggerVersion::GUID);
-
-	const bool bUseLargeWorldCoordinates = (VLogsVer >= EVisualLoggerVersion::LargeWorldCoordinatesAndLocationValidityFlag);
-	
-	if (VLogsVer >= EVisualLoggerVersion::TransformationForShapes)
-	{
-		if (bUseLargeWorldCoordinates)
-		{
-			Ar << Element.TransformationMatrix;
-		}
-		else
-		{
-			FMatrix44f TransformationMatrixFlt;
-        	Ar << TransformationMatrixFlt;
-        	Element.TransformationMatrix = FMatrix(TransformationMatrixFlt);
-		}
-	}
-
-	if (bUseLargeWorldCoordinates)
-	{
-		Ar << Element.Points;
-	}
-	else
-	{
-		TArray<FVector3f> FltPoints;
-		Ar << FltPoints;
-		Element.Points.Reserve(FltPoints.Num());
-		for (FVector3f Point : FltPoints)
-		{
-			Element.Points.Emplace(Point);
-		}
-	}
-
-	Ar << Element.UniqueId;
-	Ar << Element.Type;
-
-	if (VLogsVer >= EVisualLoggerVersion::FullColor)
-	{
-		Ar << Element.Color;
-	}
-	else
-	{
-		// Legacy format packed RGBA into 2 bits per channel. Decode with the
-		// historical bit layout so existing recordings keep their (quantized)
-		// colors when replayed.
-		uint8 PackedColor = 0;
-		Ar << PackedColor;
-		FColor Decoded(((PackedColor & 0xc0) << 24) | ((PackedColor & 0x30) << 18) | ((PackedColor & 0x0c) << 12) | ((PackedColor & 0x03) << 6));
-		Decoded.A = (Decoded.A * 255) / 192;
-		Element.Color = Decoded;
-	}
-
-	Ar << Element.Thickness;
-
+	UE::VisualLogger::Private::FSerializeContext Context = UE::VisualLogger::Private::MakeContext(Ar);
+	UE::VisualLogger::Private::SerializeShape(Ar, Element, Context);
 	return Ar;
 }
 
 FArchive& operator<<(FArchive& Ar, FVisualLogEvent& Event)
 {
-	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
-	// Make sure to add proper versioning for any modifications
-	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
-
-	Ar << Event.Name;
-	Ar << Event.UserFriendlyDesc;
-	Ar << Event.Verbosity;
-
-	int32 NumberOfTags = Event.EventTags.Num();
-	Ar << NumberOfTags;
-	if (Ar.IsLoading())
-	{
-		for (int32 Index = 0; Index < NumberOfTags; ++Index)
-		{
-			FName Key = NAME_None;
-			int32 Value = 0;
-			FVisualLoggerHelpers::Serialize(Ar, Key);
-			Ar << Value;
-			Event.EventTags.Add(Key, Value);
-		}
-	}
-	else
-	{
-		for (auto& CurrentTag : Event.EventTags)
-		{
-			FVisualLoggerHelpers::Serialize(Ar, CurrentTag.Key);
-			Ar << CurrentTag.Value;
-		}
-	}
-
-	Ar << Event.Counter;
-	Ar << Event.UserData;
-	FVisualLoggerHelpers::Serialize(Ar, Event.TagName);
-
+	UE::VisualLogger::Private::FSerializeContext Context = UE::VisualLogger::Private::MakeContext(Ar);
+	UE::VisualLogger::Private::SerializeEvent(Ar, Event, Context);
 	return Ar;
 }
 
 FArchive& operator<<(FArchive& Ar, FVisualLogLine& LogLine)
 {
-	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
-	// Make sure to add proper versioning for any modifications
-	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
-
-	const int32 VLogsStreamObjectVer = Ar.CustomVer(FUE5MainStreamObjectVersion::GUID);
-
-	FVisualLoggerHelpers::Serialize(Ar, LogLine.Category);
-	FVisualLoggerHelpers::Serialize(Ar, LogLine.TagName);
-	Ar << LogLine.Verbosity;
-	Ar << LogLine.UniqueId;
-	Ar << LogLine.UserData;
-
-	if (VLogsStreamObjectVer > FUE5MainStreamObjectVersion::VisualLoggerAddedSeparateWorldTime)
-	{
-		Ar << LogLine.Color;
-		Ar << LogLine.bMonospace;
-	}
-
-	Ar << LogLine.Line;
+	UE::VisualLogger::Private::FSerializeContext Context = UE::VisualLogger::Private::MakeContext(Ar);
+	UE::VisualLogger::Private::SerializeLine(Ar, LogLine, Context);
 	return Ar;
 }
 
 FArchive& operator<<(FArchive& Ar, FVisualLogStatusCategory& Status)
 {
-	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
-	// Make sure to add proper versioning for any modifications
-	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
-
-	Ar << Status.Category;
-	Ar << Status.Data;
-
-	const int32 VLogsVer = Ar.CustomVer(EVisualLoggerVersion::GUID);
-	if (VLogsVer >= EVisualLoggerVersion::StatusCategoryWithChildren)
-	{
-		int32 NumChildren = Status.Children.Num();
-		Ar << NumChildren;
-		if (Ar.IsLoading())
-		{
-			for (int32 Index = 0; Index < NumChildren; ++Index)
-			{
-				FVisualLogStatusCategory CurrentChild;
-				Ar << CurrentChild;
-				Status.Children.Add(CurrentChild);
-			}
-		}
-		else
-		{
-			for (auto& CurrentChild : Status.Children)
-			{
-				Ar << CurrentChild;
-			}
-		}
-	}
+	UE::VisualLogger::Private::FSerializeContext Context = UE::VisualLogger::Private::MakeContext(Ar);
+	UE::VisualLogger::Private::SerializeStatus(Ar, Status, Context);
 	return Ar;
 }
 
@@ -556,10 +682,12 @@ FArchive& operator<<(FArchive& Ar, FVisualLogEntry& LogEntry)
 	// Make sure to add proper versioning for any modifications
 	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
 
-	const int32 VLogsOldVer = Ar.CustomVer(EVisualLoggerVersion::GUID);
-	const int32 VLogsStreamObjectVer = Ar.CustomVer(FUE5MainStreamObjectVersion::GUID);
+	using namespace UE::VisualLogger::Private;
 
-	if (VLogsStreamObjectVer >= FUE5MainStreamObjectVersion::VisualLoggerTimeStampAsDouble)
+	// CustomVer scans the archive's custom-versions array; build the context once and reuse it across every sub-array's per-element work below.
+	FSerializeContext Context = MakeContext(Ar);
+
+	if (Context.VLogsStreamObjectVer >= FUE5MainStreamObjectVersion::VisualLoggerTimeStampAsDouble)
 	{
 		Ar << LogEntry.TimeStamp;
 	}
@@ -570,7 +698,7 @@ FArchive& operator<<(FArchive& Ar, FVisualLogEntry& LogEntry)
 		LogEntry.TimeStamp = TimeStampFlt;
 	}
 
-	if (VLogsStreamObjectVer < FUE5MainStreamObjectVersion::VisualLoggerAddedSeparateWorldTime)
+	if (Context.VLogsStreamObjectVer < FUE5MainStreamObjectVersion::VisualLoggerAddedSeparateWorldTime)
 	{
 		LogEntry.WorldTimeStamp = LogEntry.TimeStamp;
 	}
@@ -579,7 +707,7 @@ FArchive& operator<<(FArchive& Ar, FVisualLogEntry& LogEntry)
 		Ar << LogEntry.WorldTimeStamp;
 	}
 
-	if (VLogsOldVer >= EVisualLoggerVersion::LargeWorldCoordinatesAndLocationValidityFlag)
+	if (Context.VLogsOldVer >= EVisualLoggerVersion::LargeWorldCoordinatesAndLocationValidityFlag)
 	{
 		Ar << LogEntry.Location;
 
@@ -594,15 +722,15 @@ FArchive& operator<<(FArchive& Ar, FVisualLogEntry& LogEntry)
 		LogEntry.Location = FVector(LocationFlt);
 	}
 
-	Ar << LogEntry.LogLines;
-	Ar << LogEntry.Status;
-	Ar << LogEntry.Events;
-	Ar << LogEntry.ElementsToDraw;
-	Ar << LogEntry.DataBlocks;
-	
-	if (VLogsOldVer > EVisualLoggerVersion::Initial)
+	SerializeArrayWithContext(Ar, LogEntry.LogLines, Context, &SerializeLine);
+	SerializeArrayWithContext(Ar, LogEntry.Status, Context, &SerializeStatus);
+	SerializeArrayWithContext(Ar, LogEntry.Events, Context, &SerializeEvent);
+	SerializeArrayWithContext(Ar, LogEntry.ElementsToDraw, Context, &SerializeShape);
+	SerializeArrayWithContext(Ar, LogEntry.DataBlocks, Context, &SerializeDataBlock);
+
+	if (Context.VLogsOldVer > EVisualLoggerVersion::Initial)
 	{
-		Ar << LogEntry.HistogramSamples;
+		SerializeArrayWithContext(Ar, LogEntry.HistogramSamples, Context, &SerializeHistogramSample);
 	}
 
 	return Ar;
@@ -645,7 +773,7 @@ FArchive& FVisualLoggerHelpers::Serialize(FArchive& Ar, FName& Name)
 	{
 		FString StringName;
 		Ar << StringName;
-		Name = FName(*StringName);
+		Name = FName(StringName);
 	}
 	else
 	{
