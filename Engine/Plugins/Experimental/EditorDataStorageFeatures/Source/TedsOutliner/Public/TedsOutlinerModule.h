@@ -68,6 +68,7 @@ private:
 private:
 	FName TedsOutlinerTabName;
 	FDelegateHandle LevelEditorTabManagerChangedHandle;
+	FDelegateHandle EditorInitializedHandle;
 	DataStorage::ICoreProvider* Storage = nullptr;
 	DataStorage::IUiProvider* StorageUi = nullptr;
 };
