@@ -5,12 +5,15 @@
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
 
+class FActiveTimerHandle;
 class FMediaProfileEditor;
 class SVerticalBox;
 class SHorizontalBox;
 class UMediaOutput;
-class UMediaSource;
+class UMediaPlayer;
 class UMediaProfile;
+class UMediaSource;
+class UMediaTexture;
 
 /**
  * Info panel that is displayed above the details panel, and displays a summary of a media item's configuration
@@ -59,7 +62,19 @@ private:
 	FText GetCaptureStatusText() const;
 	FSlateColor GetCaptureStatusColor() const;
 	FText GetCaptureColorConversionText() const;
-	
+
+	/** Returns the live preview UMediaTexture that the profile's playback manager has opened for the displayed media source, if any. */
+	UMediaTexture* GetActivePreviewMediaTexture() const;
+	/** Returns the live preview UMediaPlayer driving the active preview UMediaTexture, if any. */
+	UMediaPlayer* GetActivePreviewMediaPlayer() const;
+
+	FText GetStreamResolutionText() const;
+	FText GetStreamFrameRateText() const;
+	FText GetStreamFormatText() const;
+
+	/** Active timer that drives periodic re-paint of StreamInfo while a media source is displayed. */
+	EActiveTimerReturnType RefreshStreamInfo(double InCurrentTime, float InDeltaTime);
+
 private:
 	/** Media profile editor that owns this widget */
 	TWeakPtr<FMediaProfileEditor> MediaProfileEditor;
@@ -81,4 +96,10 @@ private:
 
 	/** Column that displays details about the media capture settings if the object is a media output */
 	FTwoColumnInfo CaptureInfo;
+
+	/** Column that displays runtime stream details when the displayed media source has an active preview player */
+	FTwoColumnInfo StreamInfo;
+
+	/** Handle for the active timer that re-paints StreamInfo; valid only while the Stream Info group is shown. */
+	TSharedPtr<FActiveTimerHandle> StreamInfoRefreshTimerHandle;
 };

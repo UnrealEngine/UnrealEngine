@@ -6,6 +6,7 @@
 #include "DummyMediaObject.h"
 #include "MediaFrameworkWorldSettingsAssetUserData.h"
 #include "MediaOutput.h"
+#include "MediaPlayer.h"
 #include "MediaProfileEditor.h"
 #include "MediaProfileEditorUserSettings.h"
 #include "MediaSource.h"
@@ -22,6 +23,17 @@
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SMediaObjectInfoPanel"
+
+namespace UE::MediaFrameworkUtilities::Private
+{
+	static TAutoConsoleVariable<float> CVarStreamInfoRefreshPeriod(
+		TEXT("MediaProfileEditor.StreamInfoRefreshPeriod"),
+		0.5f,
+		TEXT("Period (in seconds) at which the Media Profile editor's Stream Info panel re-reads ")
+		TEXT("runtime resolution, frame rate, and format from the active preview player. ")
+		TEXT("Takes effect the next time a media source is selected. Values below 0.05 are clamped."),
+		ECVF_Default);
+}
 
 TSharedRef<SWidget> SMediaObjectInfoPanel::FTwoColumnInfo::CreateWidget()
 {
@@ -194,7 +206,14 @@ void SMediaObjectInfoPanel::ClearInfo()
 	BasicInfo.ClearEntries();
 	TypeInfo.ClearEntries();
 	CaptureInfo.ClearEntries();
-	
+	StreamInfo.ClearEntries();
+
+	if (StreamInfoRefreshTimerHandle.IsValid())
+	{
+		UnRegisterActiveTimer(StreamInfoRefreshTimerHandle.ToSharedRef());
+		StreamInfoRefreshTimerHandle.Reset();
+	}
+
 	MediaObjectInfoBox->ClearChildren();
 }
 
@@ -288,13 +307,29 @@ void SMediaObjectInfoPanel::FillInfo()
 		[
 			CreateInfoGroupWidget(LOCTEXT("CaptureSettingsGroupLabel", "Capture Settings"), CaptureInfo)
 		];
-		
+
 		CaptureInfo.AddEntry(LOCTEXT("CaptureMethodLabel", "Capture Method:"), TAttribute<FText>::CreateSP(this, &SMediaObjectInfoPanel::GetCaptureMethodText));
 		CaptureInfo.AddEntry(TAttribute<FText>::CreateSP(this, &SMediaObjectInfoPanel::GetCaptureObjectLabelText), TAttribute<FText>::CreateSP(this, &SMediaObjectInfoPanel::GetCaptureObjectValueText));
 		CaptureInfo.AddEntry(LOCTEXT("CaptureStatsLabel", "Status:"),
 			TAttribute<FText>::CreateSP(this, &SMediaObjectInfoPanel::GetCaptureStatusText),
 			TAttribute<FSlateColor>::CreateSP(this, &SMediaObjectInfoPanel::GetCaptureStatusColor));
 		CaptureInfo.AddEntry(LOCTEXT("CaptureColorConversionLabel", "Color Conversion:"), TAttribute<FText>::CreateSP(this, &SMediaObjectInfoPanel::GetCaptureColorConversionText));
+	}
+	else if (Cast<UMediaSource>(ActualMediaObject))
+	{
+		MediaObjectInfoBox->AddSlot()
+		[
+			CreateInfoGroupWidget(LOCTEXT("StreamInfoGroupLabel", "Stream Info"), StreamInfo)
+		];
+
+		StreamInfo.AddEntry(LOCTEXT("StreamResolutionLabel", "Resolution:"), TAttribute<FText>::CreateSP(this, &SMediaObjectInfoPanel::GetStreamResolutionText));
+		StreamInfo.AddEntry(LOCTEXT("StreamFrameRateLabel", "Frame Rate:"), TAttribute<FText>::CreateSP(this, &SMediaObjectInfoPanel::GetStreamFrameRateText));
+		StreamInfo.AddEntry(LOCTEXT("StreamFormatLabel", "Format:"), TAttribute<FText>::CreateSP(this, &SMediaObjectInfoPanel::GetStreamFormatText));
+
+		const float RefreshPeriod = FMath::Max(0.05f,
+			UE::MediaFrameworkUtilities::Private::CVarStreamInfoRefreshPeriod.GetValueOnGameThread());
+		StreamInfoRefreshTimerHandle = RegisterActiveTimer(RefreshPeriod,
+			FWidgetActiveTimerDelegate::CreateSP(this, &SMediaObjectInfoPanel::RefreshStreamInfo));
 	}
 }
 
@@ -565,6 +600,89 @@ FText SMediaObjectInfoPanel::GetCaptureColorConversionText() const
 	}
 
 	return ColorConversionText;
+}
+
+UMediaTexture* SMediaObjectInfoPanel::GetActivePreviewMediaTexture() const
+{
+	UMediaSource* MediaSource = ObjectAsMediaSource();
+	if (!MediaSource || !MediaProfile.IsValid())
+	{
+		return nullptr;
+	}
+
+	UMediaProfile* PinnedProfile = MediaProfile.Pin().Get();
+	if (!PinnedProfile)
+	{
+		return nullptr;
+	}
+
+	UMediaProfilePlaybackManager* PlaybackManager = PinnedProfile->GetPlaybackManager();
+	return PlaybackManager ? PlaybackManager->GetSourceMediaTexture(MediaSource) : nullptr;
+}
+
+UMediaPlayer* SMediaObjectInfoPanel::GetActivePreviewMediaPlayer() const
+{
+	UMediaTexture* Texture = GetActivePreviewMediaTexture();
+	return Texture ? Texture->GetMediaPlayer() : nullptr;
+}
+
+FText SMediaObjectInfoPanel::GetStreamResolutionText() const
+{
+	UMediaTexture* Texture = GetActivePreviewMediaTexture();
+	if (!Texture)
+	{
+		return LOCTEXT("StreamValueUnavailable", "-");
+	}
+
+	const int32 Width = static_cast<int32>(Texture->GetSurfaceWidth());
+	const int32 Height = static_cast<int32>(Texture->GetSurfaceHeight());
+	if (Width <= 0 || Height <= 0)
+	{
+		return LOCTEXT("StreamValueUnavailable", "-");
+	}
+
+	FNumberFormattingOptions NumberFormat;
+	NumberFormat.SetUseGrouping(false);
+	return FText::Format(LOCTEXT("StreamResolutionFormat", "{0} x {1}"),
+		FText::AsNumber(Width, &NumberFormat),
+		FText::AsNumber(Height, &NumberFormat));
+}
+
+FText SMediaObjectInfoPanel::GetStreamFrameRateText() const
+{
+	UMediaPlayer* Player = GetActivePreviewMediaPlayer();
+	if (!Player || !Player->IsReady())
+	{
+		return LOCTEXT("StreamValueUnavailable", "-");
+	}
+
+	const float FrameRate = Player->GetVideoTrackFrameRate(INDEX_NONE, INDEX_NONE);
+	if (FrameRate <= 0.0f)
+	{
+		return LOCTEXT("StreamValueUnavailable", "-");
+	}
+
+	FNumberFormattingOptions NumberFormat;
+	NumberFormat.SetMinimumFractionalDigits(2).SetMaximumFractionalDigits(3);
+	return FText::Format(LOCTEXT("StreamFrameRateFormat", "{0} fps"), FText::AsNumber(FrameRate, &NumberFormat));
+}
+
+FText SMediaObjectInfoPanel::GetStreamFormatText() const
+{
+	UMediaPlayer* Player = GetActivePreviewMediaPlayer();
+	if (!Player || !Player->IsReady())
+	{
+		return LOCTEXT("StreamValueUnavailable", "-");
+	}
+
+	const FString TrackType = Player->GetVideoTrackType(INDEX_NONE, INDEX_NONE);
+	return TrackType.IsEmpty() ? LOCTEXT("StreamValueUnavailable", "-") : FText::FromString(TrackType);
+}
+
+EActiveTimerReturnType SMediaObjectInfoPanel::RefreshStreamInfo(double InCurrentTime, float InDeltaTime)
+{
+	Invalidate(EInvalidateWidgetReason::Paint);
+	return EActiveTimerReturnType::Continue;
 }
 
 #undef LOCTEXT_NAMESPACE
