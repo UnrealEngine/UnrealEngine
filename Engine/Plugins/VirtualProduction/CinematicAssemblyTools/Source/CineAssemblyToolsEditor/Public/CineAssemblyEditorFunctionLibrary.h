@@ -106,12 +106,12 @@ public:
 	 * @param bDuplicateSubsequences           If true, recursively duplicate all descendant subsequences. If false, subsequences will reference the same sequences as the source Assembly.
 	 * @param bDuplicateAssociatedAssets       If true, the schema-defined associated assets are duplicated from the source assembly and its managed SubAssemblies.
 	 * @param NameOverride                     Optional name for the duplicate. If empty, the source assembly's name is used.
-	 * @param ExternalSequencePreference       Preference for handling subsequences that live outside the source assembly's content tree
+	 * @param ExternalAssetPreference          Preference for handling assets (subsequences, sublevels, etc.) that live outside the source assembly's content tree
 	 *
 	 * @return The duplicated assembly, or nullptr if duplication failed
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "Metadata", AdvancedDisplay = "ExternalSequencePreference"))
-	static UCineAssembly* DuplicateAssembly(UCineAssembly* SourceAssembly, const FString& DuplicatePath, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences = true, bool bDuplicateAssociatedAssets = true, const FString& NameOverride = FString(), EDuplicateExternalSequencePreference ExternalSequencePreference = EDuplicateExternalSequencePreference::DuplicateIntoAssemblyFolder);
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "Metadata", AdvancedDisplay = "ExternalAssetPreference"))
+	static UCineAssembly* DuplicateAssembly(UCineAssembly* SourceAssembly, const FString& DuplicatePath, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences = true, bool bDuplicateAssociatedAssets = true, const FString& NameOverride = FString(), EDuplicateExternalAssetPreference ExternalAssetPreference = EDuplicateExternalAssetPreference::DuplicateIntoAssemblyFolder);
 
 	/**
 	 * Creates an in-memory (transient) duplicate of the source CineAssembly, ready for further configuration.
@@ -136,14 +136,14 @@ public:
 	 * @param ConfiguredDuplicateAssembly    The transient assembly to persist
 	 * @param DuplicatePath                  The content browser path where the duplicate should be created
 	 * @param NameOverride                   Optional name for the assembly. If empty, the configured name (tokens resolved) is used.
-	 * @param bDuplicateSubsequences         If true, unmanaged subsequences are duplicated using ExternalSequencePreference.
+	 * @param bDuplicateSubsequences         If true, unmanaged subsequences are duplicated using ExternalAssetPreference.
 	 * @param bDuplicateAssociatedAssets     If true, the schema-defined associated assets are duplicated from the source assembly and its managed SubAssemblies.
-	 * @param ExternalSequencePreference     Preference for handling subsequences that live outside the source assembly's content tree
+	 * @param ExternalAssetPreference        Preference for handling assets (subsequences, sublevels, etc.) that live outside the source assembly's content tree
 	 *
 	 * @return The now-persisted assembly, or nullptr if the input was not a transient assembly or the path was invalid
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AdvancedDisplay = "ExternalSequencePreference"))
-	static UCineAssembly* FinalizeDuplicateAssembly(UCineAssembly* ConfiguredDuplicateAssembly, const FString& DuplicatePath, const FString& NameOverride = FString(), bool bDuplicateSubsequences = true, bool bDuplicateAssociatedAssets = true, EDuplicateExternalSequencePreference ExternalSequencePreference = EDuplicateExternalSequencePreference::DuplicateIntoAssemblyFolder);
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AdvancedDisplay = "ExternalAssetPreference"))
+	static UCineAssembly* FinalizeDuplicateAssembly(UCineAssembly* ConfiguredDuplicateAssembly, const FString& DuplicatePath, const FString& NameOverride = FString(), bool bDuplicateSubsequences = true, bool bDuplicateAssociatedAssets = true, EDuplicateExternalAssetPreference ExternalAssetPreference = EDuplicateExternalAssetPreference::DuplicateIntoAssemblyFolder);
 
 	/**
 	 * Creates a new CineAssemblySchema asset at the specified path.

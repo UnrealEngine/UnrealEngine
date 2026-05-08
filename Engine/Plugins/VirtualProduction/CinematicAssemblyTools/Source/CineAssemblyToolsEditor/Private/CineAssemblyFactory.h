@@ -8,14 +8,14 @@
 #include "CineAssemblyFactory.generated.h"
 
 /**
- * Options for handling the duplication of subsequences that live outside of the source assembly's content tree
+ * Options for handling the duplication of assets (subsequences, sublevels, etc.) that live outside of the source assembly's content tree
  */
 UENUM(BlueprintType)
-enum class EDuplicateExternalSequencePreference : uint8
+enum class EDuplicateExternalAssetPreference : uint8
 {
-	DuplicateIntoAssemblyFolder UMETA(ToolTip = "Duplicate external subsequences into the same folder as the duplicate assembly"),
-	DuplicateIntoOriginalFolder UMETA(ToolTip = "Duplicate external subsequences into the same folder as the original subsequence"),
-	DoNotDuplicate              UMETA(ToolTip = "Do not duplicate external subsequences. Maintain the reference to the original subsequence.")
+	DuplicateIntoAssemblyFolder UMETA(ToolTip = "Duplicate external assets into the same folder as the duplicate assembly"),
+	DuplicateIntoOriginalFolder UMETA(ToolTip = "Duplicate external assets into the same folder as the original asset"),
+	DoNotDuplicate              UMETA(ToolTip = "Do not duplicate external assets. Maintain the reference to the original asset.")
 };
 
 /** 
@@ -38,16 +38,16 @@ public:
 	 * Recursively duplicate all subsequences of the input Assembly. This will skip over managed SubAssemblies which are handled by CreateConfiguredSubAssemblies.
 	 * Note: The input assembly should have its SourceAssemblyPath set before calling this, so that relative paths can be computed correctly for the duplicated subsequences.
 	 */
-	static void DuplicateSubsequences(UCineAssembly* Assembly, EDuplicateExternalSequencePreference ExternalSequencePreference = EDuplicateExternalSequencePreference::DuplicateIntoAssemblyFolder);
+	static void DuplicateSubsequences(UCineAssembly* Assembly, EDuplicateExternalAssetPreference ExternalAssetPreference = EDuplicateExternalAssetPreference::DuplicateIntoAssemblyFolder);
 
 	/** Create new assets for each associated asset definition on the input Assembly */
 	static void CreateAssociatedAssets(UCineAssembly* ConfiguredAssembly);
 
 	/** Duplicate the input asset associated with the duplicated assembly */
-	static void DuplicateAssociatedAsset(UCineAssembly* DuplicatedAssembly, FAssemblyAssociatedAssetDesc& AssetDesc);
+	static void DuplicateAssociatedAsset(UCineAssembly* DuplicatedAssembly, FAssemblyAssociatedAssetDesc& AssetDesc, EDuplicateExternalAssetPreference ExternalAssetPreference = EDuplicateExternalAssetPreference::DuplicateIntoAssemblyFolder);
 
 	/** Duplicate the associated assets of a duplicated assembly, updating each definition's CreatedAsset to point to the duplicate */
-	static void DuplicateAssociatedAssets(UCineAssembly* DuplicatedAssembly);
+	static void DuplicateAssociatedAssets(UCineAssembly* DuplicatedAssembly, EDuplicateExternalAssetPreference ExternalAssetPreference = EDuplicateExternalAssetPreference::DuplicateIntoAssemblyFolder);
 
 	/** Takes a CineAssembly and a creation path and makes a formatted CineAssembly package name. */
 	static FString MakeAssemblyPackageName(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath);
