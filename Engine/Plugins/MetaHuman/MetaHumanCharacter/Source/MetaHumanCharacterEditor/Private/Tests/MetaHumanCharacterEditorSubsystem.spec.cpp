@@ -1023,6 +1023,28 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 					TestEqual(TEXT("Back to Unrigged"), Subsystem->GetRiggingState(Character.Get()), EMetaHumanCharacterRigState::Unrigged);
 				}
 			});
+
+			It("should be a no-op when given a null character", [this]()
+			{
+				UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+				TestNotNull(TEXT("Subsystem"), Subsystem);
+
+				// Now that RemoveFaceRig takes a raw pointer (for BP/Python reflection),
+				// passing nullptr must short-circuit cleanly rather than crash.
+				AddExpectedError(TEXT("called with invalid character"), EAutomationExpectedErrorFlags::Contains);
+				Subsystem->RemoveFaceRig(nullptr);
+			});
+
+			It("should be a no-op when given a character not opened for editing", [this]()
+			{
+				UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+				TestNotNull(TEXT("Subsystem"), Subsystem);
+
+				TStrongObjectPtr<UMetaHumanCharacter> UneditedCharacter(NewObject<UMetaHumanCharacter>(GetTransientPackage()));
+				Subsystem->InitializeMetaHumanCharacter(UneditedCharacter.Get());
+				AddExpectedError(TEXT("was not previously opened for edit"), EAutomationExpectedErrorFlags::Contains);
+				Subsystem->RemoveFaceRig(UneditedCharacter.Get());
+			});
 		});
 
 		Describe("RemoveBodyRig", [this]()
