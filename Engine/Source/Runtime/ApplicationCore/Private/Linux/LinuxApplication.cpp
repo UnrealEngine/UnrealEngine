@@ -37,6 +37,31 @@ namespace
 
 		return Input & 0xFFFF;
 	}
+
+	// Returns the screen-absolute origin of an SDL window. SDL_GetWindowPosition reports
+	// parent-relative coordinates for popup-class windows, so walk up the popup chain until
+	// the first non-popup ancestor (whose own position is screen-absolute) and sum offsets.
+	void GetWindowScreenPosition(SDL_HWindow Window, int32& OutX, int32& OutY)
+	{
+		OutX = 0;
+		OutY = 0;
+		SDL_HWindow Current = Window;
+		while (Current)
+		{
+			int32 CurX = 0;
+			int32 CurY = 0;
+			SDL_GetWindowPosition(Current, &CurX, &CurY);
+			OutX += MaskAwayHigherBits(CurX);
+			OutY += MaskAwayHigherBits(CurY);
+
+			const SDL_WindowFlags Flags = SDL_GetWindowFlags(Current);
+			if (!(Flags & (SDL_WINDOW_POPUP_MENU | SDL_WINDOW_TOOLTIP)))
+			{
+				break;
+			}
+			Current = SDL_GetWindowParent(Current);
+		}
+	}
 }
 
 float ShortToNormalFloat(short AxisVal)
@@ -399,6 +424,28 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 					CurrentEventWindow->GetNativeBordersSize(BorderSizeX, BorderSizeY);
 
 					LinuxCursor->SetCachedPosition((float)(motionEvent.x + Props.Location.X + BorderSizeX), (float)(motionEvent.y + Props.Location.Y + BorderSizeY));
+				}
+
+				// Coordinate trace for diagnosing menu and tooltip cursor-offset issues. Logs
+				// the SDL window-local event coords, the cached window screen origin, and the
+				// SDL global cursor query side-by-side so a divergence is visible at a glance.
+				if (UE_LOG_ACTIVE(LogLinuxWindow, VeryVerbose))
+				{
+					float GlobalX = 0.0f;
+					float GlobalY = 0.0f;
+					SDL_GetGlobalMouseState(&GlobalX, &GlobalY);
+					int32 ParentX = 0;
+					int32 ParentY = 0;
+					SDL_GetWindowPosition(NativeWindow, &ParentX, &ParentY);
+					FVector2D Cached = LinuxCursor->GetPosition();
+					UE_LOGF(LogLinuxWindow, VeryVerbose,
+						"MOUSE_MOTION wid=%u local=(%.1f,%.1f) sdl_win_pos=(%d,%d) props_loc=(%.1f,%.1f) global=(%.1f,%.1f) cached=(%.1f,%.1f)",
+						motionEvent.windowID,
+						motionEvent.x, motionEvent.y,
+						ParentX, ParentY,
+						Props.Location.X, Props.Location.Y,
+						GlobalX, GlobalY,
+						Cached.X, Cached.Y);
 				}
 
 				if( !CurrentEventWindow->GetDefinition().HasOSWindowBorder )
@@ -1585,6 +1632,10 @@ FPlatformRect FLinuxApplication::GetWorkArea( const FPlatformRect& CurrentWindow
 	WorkArea.Right	= BestDisplayBounds.x + BestDisplayBounds.w;
 	WorkArea.Bottom	= BestDisplayBounds.y + BestDisplayBounds.h;
 
+	UE_LOGF(LogLinuxWindow, Verbose, "GetWorkArea: input=(L=%d,T=%d,R=%d,B=%d) -> WorkArea=(L=%d,T=%d,R=%d,B=%d)",
+		CurrentWindow.Left, CurrentWindow.Top, CurrentWindow.Right, CurrentWindow.Bottom,
+		WorkArea.Left, WorkArea.Top, WorkArea.Right, WorkArea.Bottom);
+
 	return WorkArea;
 }
 
@@ -1689,7 +1740,11 @@ void FDisplayMetrics::RebuildDisplayMetrics(FDisplayMetrics& OutDisplayMetrics)
 				OutDisplayMetrics.PrimaryDisplayWidth = DisplayBounds.w;
 				OutDisplayMetrics.PrimaryDisplayHeight = DisplayBounds.h;
 
-				OutDisplayMetrics.VirtualDisplayRect = OutDisplayMetrics.PrimaryDisplayWorkAreaRect;
+				// VirtualDisplayRect is the union of all monitors' full display bounds (matching
+				// the Windows and Mac platform layers). The non-primary branch below accumulates
+				// from DisplayBounds for the same reason; seed with the same rect here so the
+				// single-monitor case stays consistent with the multi-monitor case.
+				OutDisplayMetrics.VirtualDisplayRect = FPlatformRect(DisplayBounds.x, DisplayBounds.y, DisplayBounds.x + DisplayBounds.w, DisplayBounds.y + DisplayBounds.h);
 			}
 			else
 			{
@@ -1914,9 +1969,7 @@ void FLinuxApplication::SaveWindowPropertiesForEventLoop(void)
 		int Width = 0;
 		int Height = 0;
 		SDL_HWindow NativeWindow = Window->GetHWnd();
-		SDL_GetWindowPosition(NativeWindow, &X, &Y);
-		X = MaskAwayHigherBits(X);
-		Y = MaskAwayHigherBits(Y);
+		GetWindowScreenPosition(NativeWindow, X, Y);
 		SDL_GetWindowSize(NativeWindow, &Width, &Height);
 
 		FWindowProperties Props;
@@ -1967,10 +2020,11 @@ void FLinuxApplication::GetWindowPropertiesInEventLoop(SDL_HWindow NativeWindow,
 	}
 	else if(NativeWindow)
 	{
-		int X, Y, Width, Height;
-		SDL_GetWindowPosition(NativeWindow, &X, &Y);
-		X = MaskAwayHigherBits(X);
-		Y = MaskAwayHigherBits(Y);
+		int X = 0;
+		int Y = 0;
+		int Width = 0;
+		int Height = 0;
+		GetWindowScreenPosition(NativeWindow, X, Y);
 		SDL_GetWindowSize(NativeWindow, &Width, &Height);
 		Properties.Location = FVector2D(static_cast<float>(X), static_cast<float>(Y));
 		Properties.Size = FVector2D(static_cast<float>(Width), static_cast<float>(Height));
