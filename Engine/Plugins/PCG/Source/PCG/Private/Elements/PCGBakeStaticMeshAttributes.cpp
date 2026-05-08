@@ -38,6 +38,16 @@ FText UPCGBakeStaticMeshAttributesSettings::GetNodeTooltipText() const
 }
 #endif // WITH_EDITOR
 
+FString UPCGBakeStaticMeshAttributesSettings::GetAdditionalTitleInformation() const
+{
+	if (const UEnum* EnumPtr = StaticEnum<EPCGMeshAttribute>())
+	{
+		return EnumPtr->GetDisplayNameTextByValue(static_cast<int64>(Attribute)).ToString();
+	}
+
+	return FString();
+}
+
 TArray<FPCGPinProperties> UPCGBakeStaticMeshAttributesSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
