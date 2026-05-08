@@ -112,6 +112,7 @@ public:
 		FGeometrySelectionUpdateResult& ResultOut 
 	) override;
 
+	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
 	UE_API virtual void UpdateSoftSelection(FGeometrySelection& Selection, const FUpdateSoftSelectionConfig& InSoftSelectionConfig) override;
 
 	UE_API virtual bool ConvertSelection(const FGeometrySelection& FromSelectionIn, FGeometrySelection& ToSelectionOut, const UE::Geometry::EEnumerateSelectionConversionParams ConversionParams) override;
@@ -209,7 +210,9 @@ protected:
 	//
 	TArray<double> CachedVolumeDistanceToSelection;
 
+	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
 	UE_API virtual void UpdateSoftSelection_Surface(FGeometrySelection& Selection, const FUpdateSoftSelectionConfig& InSoftSelectionConfig);
+	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
 	UE_API virtual void UpdateSoftSelection_Volume(FGeometrySelection& Selection, const FUpdateSoftSelectionConfig& InSoftSelectionConfig);
 
 	

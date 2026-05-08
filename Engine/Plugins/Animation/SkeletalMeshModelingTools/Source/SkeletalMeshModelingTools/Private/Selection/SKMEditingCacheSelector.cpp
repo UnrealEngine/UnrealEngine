@@ -463,6 +463,7 @@ bool FSkeletalMeshEditingCacheSelector::ConvertSelection(
 	return bResult;
 }
 
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 void FSkeletalMeshEditingCacheSelector::UpdateSoftSelection(
 	FGeometrySelection& Selection,
 	const FUpdateSoftSelectionConfig& InSoftSelectionConfig)
@@ -490,6 +491,7 @@ void FSkeletalMeshEditingCacheSelector::UpdateSoftSelection(
 		}
 	}
 }
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 
 // ============================================================================

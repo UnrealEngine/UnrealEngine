@@ -668,7 +668,9 @@ private:
 
 	double SoftSelectionRadius = 20.0;
 
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	IGeometrySelector::ESoftSelectionDistanceMode SoftSelectionDistanceMode = IGeometrySelector::ESoftSelectionDistanceMode::Surface;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 };
 
 

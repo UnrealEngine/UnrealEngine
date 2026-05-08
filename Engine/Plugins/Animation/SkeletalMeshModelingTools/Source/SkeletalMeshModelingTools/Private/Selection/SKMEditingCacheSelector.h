@@ -91,6 +91,7 @@ public:
 		FGeometrySelection& ToSelectionOut,
 		const UE::Geometry::EEnumerateSelectionConversionParams ConversionParams) override;
 
+	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
 	UE_API virtual void UpdateSoftSelection(
 		FGeometrySelection& Selection,
 		const FUpdateSoftSelectionConfig& InSoftSelectionConfig) override;

@@ -302,6 +302,7 @@ void UGeometrySelectionManager::RebuildSelectable() const
 	}
 }
 
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 void UGeometrySelectionManager::UpdateSoftSelectionOnSelectionModified()
 {
 	if (!HasActiveTargets())
@@ -320,6 +321,7 @@ void UGeometrySelectionManager::UpdateSoftSelectionOnSelectionModified()
 	
 	MarkRenderCachesDirty(false);
 }
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 
 
@@ -442,6 +444,7 @@ void UGeometrySelectionManager::SetHitBackFaces(const bool bInHitBackFaces)
 	}
 }
 
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 void UGeometrySelectionManager::UpdateSoftSelectionOnConfigModified(bool bRecomputeDistances)
 {
 	if (!HasActiveTargets())
@@ -460,6 +463,7 @@ void UGeometrySelectionManager::UpdateSoftSelectionOnConfigModified(bool bRecomp
 
 	MarkRenderCachesDirty(false);
 }
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 void UGeometrySelectionManager::SetSoftSelectionEnabled(bool bEnable)
 {
@@ -482,6 +486,7 @@ void UGeometrySelectionManager::SetSoftSelectionRadius(double Radius)
 	}
 }
 
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 void UGeometrySelectionManager::SetSoftSelectionDistanceMode(IGeometrySelector::ESoftSelectionDistanceMode InMode)
 {
 	if (SoftSelectionDistanceMode != InMode)
@@ -491,6 +496,7 @@ void UGeometrySelectionManager::SetSoftSelectionDistanceMode(IGeometrySelector::
 		UpdateSoftSelectionOnConfigModified(bRecomputeDistances);
 	}
 }
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 
 bool UGeometrySelectionManager::HasSelection() const
