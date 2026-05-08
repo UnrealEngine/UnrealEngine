@@ -3,12 +3,13 @@
 #include "AlphaBlend.h"
 #include "Curves/CurveFloat.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/UE5ReleaseStreamObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AlphaBlend)
 
 FAlphaBlend::FAlphaBlend(float NewBlendTime) 
 	: CustomCurve(nullptr)
-	, BlendTime(NewBlendTime)
+	, BlendTime(FMath::Max(NewBlendTime, 0.0f))
 	, BeginValue(0.0f)
 	, DesiredValue(1.0f)
 	, BlendOption(UE::Anim::DefaultBlendOption)
@@ -18,7 +19,7 @@ FAlphaBlend::FAlphaBlend(float NewBlendTime)
 
 FAlphaBlend::FAlphaBlend(const FAlphaBlend& Other, float NewBlendTime)
 	: CustomCurve(Other.CustomCurve)
-	, BlendTime(NewBlendTime)
+	, BlendTime(FMath::Max(NewBlendTime, 0.0f))
 	, BeginValue(Other.BeginValue)
 	, DesiredValue(Other.DesiredValue)
 	, BlendOption(Other.BlendOption)
@@ -30,6 +31,8 @@ FAlphaBlend::FAlphaBlend(const FAlphaBlend& Other, float NewBlendTime)
 bool FAlphaBlendArgs::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
+
 	if (Ar.IsLoading() && Ar.IsSerializingDefaults())
 	{
 		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
@@ -47,6 +50,7 @@ bool FAlphaBlendArgs::Serialize(FStructuredArchive::FSlot Slot)
 {
 	FArchive& Ar = Slot.GetUnderlyingArchive();
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
 
 	if (Ar.IsLoading() && Ar.IsSerializingDefaults())
 	{
@@ -60,9 +64,19 @@ bool FAlphaBlendArgs::Serialize(FStructuredArchive::FSlot Slot)
 	return false;
 }
 
+void FAlphaBlendArgs::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading() && Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::AlphaBlendNegativeBlendTimeGuard)
+	{
+		BlendTime = FMath::Max(BlendTime, 0.0f);
+	}
+}
+
 bool FAlphaBlend::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
+
 	if (Ar.IsLoading() && Ar.IsSerializingDefaults())
 	{
 		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
@@ -80,6 +94,7 @@ bool FAlphaBlend::Serialize(FStructuredArchive::FSlot Slot)
 {
 	FArchive& Ar = Slot.GetUnderlyingArchive();
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
 
 	if (Ar.IsLoading() && Ar.IsSerializingDefaults())
 	{
@@ -93,11 +108,19 @@ bool FAlphaBlend::Serialize(FStructuredArchive::FSlot Slot)
 	return false;
 }
 
+void FAlphaBlend::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading() && Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::AlphaBlendNegativeBlendTimeGuard)
+	{
+		BlendTime = FMath::Max(BlendTime, 0.0f);
+	}
+}
+
 #endif // WITH_EDITORONLY_DATA
 
 FAlphaBlend::FAlphaBlend(const FAlphaBlendArgs& InArgs)
 	: CustomCurve(InArgs.CustomCurve)
-	, BlendTime(InArgs.BlendTime)
+	, BlendTime(FMath::Max(InArgs.BlendTime, 0.0f))
 	, BeginValue(0.0f)
 	, DesiredValue(1.0f)
 	, BlendOption(InArgs.BlendOption)
@@ -310,7 +333,7 @@ FAlphaBlendArgs::FAlphaBlendArgs()
 
 FAlphaBlendArgs::FAlphaBlendArgs(float InBlendTime)
 	: CustomCurve(nullptr)
-	, BlendTime(InBlendTime)
+	, BlendTime(FMath::Max(InBlendTime, 0.f))
 	, BlendOption(UE::Anim::DefaultBlendOption)
 {
 
@@ -318,7 +341,7 @@ FAlphaBlendArgs::FAlphaBlendArgs(float InBlendTime)
 
 FAlphaBlendArgs::FAlphaBlendArgs(const struct FAlphaBlend& InAlphaBlend)
 	: CustomCurve(InAlphaBlend.GetCustomCurve())
-	, BlendTime(InAlphaBlend.GetBlendTime())
+	, BlendTime(FMath::Max(InAlphaBlend.GetBlendTime(), 0.0f))
 	, BlendOption(InAlphaBlend.GetBlendOption())
 {
 

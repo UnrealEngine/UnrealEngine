@@ -166,6 +166,11 @@ void UAnimSingleNodeInstance::SetMontagePreviewSlot(FName PreviewSlot)
 
 void UAnimSingleNodeInstance::UpdateMontageWeightForTimeSkip(float TimeDifference)
 {
+	if (!ensureMsgf(TimeDifference >= 0, TEXT("Cannot update montage weights with a negative time difference [Passed in TimeDifference: %f]"), TimeDifference))
+	{
+		TimeDifference = 0.0f;
+	}
+	
 	Montage_UpdateWeight(TimeDifference);
 	if (UAnimMontage * Montage = Cast<UAnimMontage>(CurrentAsset))
 	{
