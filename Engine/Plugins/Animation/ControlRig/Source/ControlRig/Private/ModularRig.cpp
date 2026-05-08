@@ -1096,11 +1096,9 @@ bool UModularRig::SetModuleVariableBindings(const FName& InModuleName, const TMa
 			FRigVMExternalVariable SourceVariable;
 			if (SourceModuleName.IsEmpty())
 			{
-				const FRigVMExternalVariable Variable = GetVariableByName(*SourceVariableName);
-				if (const FProperty* Property = Variable.GetProperty())
-				{
-					SourceVariable = FRigVMExternalVariable::Make(Variable.GetGuid(), Property, (UObject*)this);
-				}
+				// Use GetVariableByName directly: it already routes through GetVariablesMemory(),
+				// which for BP-independent rigs points at the dynamic UPropertyBag (Variables.GetMutableValue().GetMemory())
+				SourceVariable = GetVariableByName(*SourceVariableName);
 			}
 			else if(const FRigModuleInstance* SourceModule = FindModule(*SourceModuleName))
 			{
