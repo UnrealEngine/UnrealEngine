@@ -652,6 +652,9 @@ FString FGenericPlatformHttp::GetConfiguredProxyAddress()
 
 TOptional<FString> FGenericPlatformHttp::GetOperatingSystemProxyAddress()
 {
+#if UE_HTTP_PLATFORM_SUPPORTS_OS_PROXY_ADDRESS
+	checkf(false, TEXT("Platform supports OS proxy address but did not override GetOperatingSystemProxyAddress()"));
+#endif
 	return TOptional<FString>();
 }
 
