@@ -11,6 +11,8 @@
 
 #include "Curves/RichCurve.h"
 
+DEFINE_LOG_CATEGORY(LogRigDynamics);
+
 TAutoConsoleVariable<float> CVarControlRigDynamicsMaxTimeStepOverride(
 	TEXT("ControlRig.Dynamics.MaxTimeStepOverride"), -1,
 	TEXT("-1 disables the override, so the max timestep authored in the simulation settings will be used. A +ve value is used to specify the maximum timestep."));
@@ -1250,15 +1252,19 @@ void FRigDynamicsSolver::StepSimulation(
 		Instantiate(ExecuteContext, Hierarchy, SolverComponent);
 	}
 
-	// Evalualation interval reset. If the rig wasn't ticked for a while (and the interval is larger
-	// than this frame's delta time), reset to the input pose so we don't integrate across the
-	// discontinuity. A -ve value for PreviousAbsoluteTime indicates it's from the first
-	// frame/hasn't been updated yet.
+	// Evalualation interval reset. If the rig wasn't ticked for a while (and the interval is
+	// significantly larger than this frame's delta time), reset to the input pose so we don't
+	// integrate across the discontinuity. A -ve value for PreviousAbsoluteTime indicates it's from
+	// the first frame/hasn't been updated yet.
 	if (SolverComponent.Settings.bResetFromEvaluationInterval && PreviousAbsoluteTime >= 0.0)
 	{
+		// Slightly more than the typical variability between absolute delta times and the frame delta time
+		double constexpr DeltaTimeMargin = 0.01;
 		const double Interval = CurrentAbsoluteTime - PreviousAbsoluteTime;
-		if (Interval > SolverComponent.Settings.EvaluationIntervalThresholdForReset && Interval > DeltaTime)
+		if (Interval > SolverComponent.Settings.EvaluationIntervalThresholdForReset && 
+			Interval > (DeltaTime + DeltaTimeMargin))
 		{
+			UE_LOGF(LogRigDynamics, Log, "Evaluation interval %f triggered reset", Interval);
 			bNeedToResetPose = true;
 			bEvaluationIntervalResetInLastStep = true;
 		}
@@ -1300,6 +1306,7 @@ void FRigDynamicsSolver::StepSimulation(
 		if (SolverSettings.bResetFromKinematicSpeed &&
 			AnyKinematicExceedsSpeed(SolverSettings.KinematicSpeedThresholdForReset))
 		{
+			UE_LOGF(LogRigDynamics, Log, "Kinematic speed triggered reset");
 			ResetPoseFromAnimation(Hierarchy);
 			bKinematicSpeedResetInLastStep = true;
 		}
@@ -1311,6 +1318,7 @@ void FRigDynamicsSolver::StepSimulation(
 		if (SolverSettings.bResetFromPosition &&
 			AnyParticleExceedsDistanceFromOrigin(SolverSettings.PositionThresholdForReset))
 		{
+			UE_LOGF(LogRigDynamics, Log, "Distance from origin triggered reset");
 			ResetPoseFromAnimation(Hierarchy);
 			bPositionResetInLastStep = true;
 		}

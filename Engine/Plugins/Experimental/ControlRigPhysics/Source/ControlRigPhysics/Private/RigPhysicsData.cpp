@@ -606,10 +606,16 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsSolverSettings& Data)
 		{ 
 			Data.KinematicSpeedThresholdForReset = 5000.0f;  
 		}
-		if (Data.KinematicAccelerationThresholdForReset == 0.0f) 
-		{ 
-			Data.KinematicAccelerationThresholdForReset = 100000.0f; 
+		if (Data.KinematicAccelerationThresholdForReset == 0.0f)
+		{
+			Data.KinematicAccelerationThresholdForReset = 100000.0f;
 		}
+	}
+
+	if (Ar.CustomVer(FRigPhysicsObjectVersion::GUID) >= FRigPhysicsObjectVersion::EvaluationIntervalReset)
+	{
+		Ar << Data.bResetFromEvaluationInterval;
+		Ar << Data.EvaluationIntervalThresholdForReset;
 	}
 
 	return Ar;

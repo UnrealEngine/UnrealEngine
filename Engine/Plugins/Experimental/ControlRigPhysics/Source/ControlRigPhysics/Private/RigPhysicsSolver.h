@@ -476,6 +476,12 @@ private:
 	// or be postponed until there is a simulation step.
 	bool bNeedToInstantiate = true;
 
+	// Absolute time (from the rig's ExecuteContext) at the start of the most recent StepSimulation
+	// call. A value < 0 means "no prior evaluation" - the interval test is skipped on the first
+	// frame after instantiation. Populated regardless of bResetFromEvaluationInterval so toggling
+	// the flag on doesn't have a one-frame priming delay.
+	double LastEvaluationAbsoluteTime = -1.0;
+
 	// Record of a world object that we want to track, and "import" into our simulation for collision.
 	struct FWorldObject
 	{
