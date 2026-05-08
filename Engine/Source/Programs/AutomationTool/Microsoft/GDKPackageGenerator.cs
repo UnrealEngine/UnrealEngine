@@ -306,7 +306,7 @@ namespace AutomationUtils.GDK
 			// fall back to legacy packaging if there is no metadata
 			if (!PrecachePackageLayout || Params.PreStaged)
 			{
-				PackageImmediate(Params, SC, PackageOutputDir, CustomLogger, DLCPackage, OnlyConfig);
+				PackageImmediate(Params, SC, PackageOutputDir, CustomLogger, DLCPackage, OnlyConfig, PackageOutputPathFragment);
 				return;
 			}
 
@@ -320,13 +320,13 @@ namespace AutomationUtils.GDK
 			}
 
 			// attempt to package
-			PackageInternal(Params, SC, PackageOutputDir, LayoutXmlFile, PackageMetadataDir, CustomLogger, DLCPackage, OnlyConfig);
+			PackageInternal(Params, SC, PackageOutputDir, LayoutXmlFile, PackageMetadataDir, CustomLogger, DLCPackage, OnlyConfig, PackageOutputPathFragment);
 		}
 
 
 
 
-		protected virtual void PackageInternal(ProjectParams Params, DeploymentContext SC, DirectoryReference PackagePath, FileReference LayoutPath, DirectoryReference SourceFolder, ILogger Logger, string DLCPackage, UnrealTargetConfiguration? OnlyConfig = null)
+		protected virtual void PackageInternal(ProjectParams Params, DeploymentContext SC, DirectoryReference PackagePath, FileReference LayoutPath, DirectoryReference SourceFolder, ILogger Logger, string DLCPackage, UnrealTargetConfiguration? OnlyConfig = null, string PackageOutputPathFragment = "")
 		{
 			// sanity check
 			if (SC.StageDirectory == null)
@@ -426,6 +426,10 @@ namespace AutomationUtils.GDK
 			if (Params.HasBasedOnReleaseVersion && Params.DLCFile == null)
 			{
 				DirectoryReference ReleaseVersionBasePath = new DirectoryReference(Params.GetBasedOnReleaseVersionPath(SC, Params.Client));
+				if (!string.IsNullOrEmpty(PackageOutputPathFragment))
+				{
+					ReleaseVersionBasePath = DirectoryReference.Combine(ReleaseVersionBasePath, PackageOutputPathFragment);
+				}
 				if (DLCPackage != null)
 				{
 					ReleaseVersionBasePath = DirectoryReference.Combine(ReleaseVersionBasePath, DLCPackage);
@@ -572,7 +576,7 @@ namespace AutomationUtils.GDK
 
 
 
-		protected void PackageImmediate(ProjectParams Params, DeploymentContext SC, DirectoryReference PackagePath, ILogger Logger, string DLCPackage, UnrealTargetConfiguration? OnlyConfig = null)
+		protected void PackageImmediate(ProjectParams Params, DeploymentContext SC, DirectoryReference PackagePath, ILogger Logger, string DLCPackage, UnrealTargetConfiguration? OnlyConfig = null, string PackageOutputPathFragment = "")
 		{
 			// prepare intermediate packaging directory
 			DirectoryReference IntermediatePath = DirectoryReference.Combine(SC.ProjectRoot, "Intermediate", PlatformType.ToString(), "Packaging");
@@ -600,7 +604,7 @@ namespace AutomationUtils.GDK
 
 			// attempt to package
 			FileReference LayoutXmlFile = FileReference.Combine(IntermediatePath, "layout.xml");
-			PackageInternal(Params, SC, PackagePath, LayoutXmlFile, IntermediatePath, Logger, DLCPackage, OnlyConfig);
+			PackageInternal(Params, SC, PackagePath, LayoutXmlFile, IntermediatePath, Logger, DLCPackage, OnlyConfig, PackageOutputPathFragment);
 		}
 
 
