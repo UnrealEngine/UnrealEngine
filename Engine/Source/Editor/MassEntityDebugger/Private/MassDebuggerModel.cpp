@@ -21,6 +21,8 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonWriter.h"
 #include "Dom/JsonObject.h"
+#include "Misc/PackageName.h"
+#include "UObject/CoreRedirects.h"
 
 #define LOCTEXT_NAMESPACE "SMassDebugger"
 
@@ -1895,12 +1897,37 @@ namespace UE::MassDebugger
 		{
 			return false;
 		}
-		const FString StructPath = JsonObject->GetStringField(TEXT("StructType"));
+		FString StructPath = JsonObject->GetStringField(TEXT("StructType"));
 		if (StructPath.IsEmpty())
 		{
 			return false;
 		}
-		UScriptStruct* const Found = FindObject<UScriptStruct>(nullptr, *StructPath);
+
+		// Honor struct redirects so JSON authored against an older struct path (e.g. before a USTRUCT
+		// was moved between modules) still resolves. FindObject/LoadObject only consult Type_Package
+		// redirects internally; Type_Struct must be applied explicitly here. Mirrors the pattern in
+		// FInstancedStruct::ImportTextItem.
+		{
+			const FCoreRedirectObjectName OldName(StructPath);
+			const FCoreRedirectObjectName NewName = FCoreRedirects::GetRedirectedName(
+				ECoreRedirectFlags::Type_Struct, OldName, ECoreRedirectMatchFlags::AllowPartialMatch);
+			if (OldName != NewName)
+			{
+				StructPath = NewName.ToString();
+			}
+		}
+
+		// Validate before LoadObject to suppress the warning it emits internally on malformed paths
+		// (clipboard JSON can carry arbitrary strings).
+		if (!FPackageName::IsValidObjectPath(StructPath))
+		{
+			UE_LOGF(LogMass, Warning, "Mass Debugger: invalid struct path '%ls' - entry skipped.", *StructPath);
+			return false;
+		}
+
+		// LoadObject (rather than FindObject) so the new struct's module is loaded if it isn't already
+		// — important when a redirect points to a package the editor session hasn't touched yet.
+		UScriptStruct* const Found = LoadObject<UScriptStruct>(nullptr, *StructPath);
 		if (Found == nullptr)
 		{
 			UE_LOGF(LogMass, Warning, "Mass Debugger: cannot resolve struct type '%ls' - entry skipped.", *StructPath);
