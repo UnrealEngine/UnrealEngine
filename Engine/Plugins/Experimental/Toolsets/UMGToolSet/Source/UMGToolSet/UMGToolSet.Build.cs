@@ -29,6 +29,9 @@ public class UMGToolSet : ModuleRules
 				"Kismet",
 				"AssetRegistry",
 				"MessageLog",
+				"BlueprintGraph",
+				"MovieScene",
+				"MovieSceneTracks",
 			}
 		);
 	}

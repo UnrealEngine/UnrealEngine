@@ -88,15 +88,22 @@ public:
 
 	/**
 	 * Replaces a widget instance in the blueprint's widget tree with a new instance created from a
-	 * different template widget class. Attempts to preserves all references: MVVM bindings, BP graph variable
-	 * references, animation bindings, and delegate bindings. Validates property and
-	 * function upfront and aborts without side effects if validation fails.
+	 * different template widget class. Performs hard validations (params, widget identity in the
+	 * tree, circular blueprint reference, BindWidget contract on the parent class chain, panel
+	 * rules and child-capacity for panel-to-panel swaps) and aborts without mutating on failure.
+	 * On success, references to compatible members on the new class are retargeted; references to
+	 * members that don't exist on the new class are left pointing at the old class so the user
+	 * sees them as orphaned in the graph.
+	 *
+	 * Panel handling: if WidgetToReplace is a panel with children, TemplateClass must also be a
+	 * panel widget that can hold every existing child. Slot properties are preserved across the
+	 * move where the new slot accepts them.
 	 *
 	 * @param WidgetBlueprint    The widget blueprint containing the widget to replace.
 	 * @param WidgetToReplace    The widget instance to replace (must be in WidgetBlueprint's tree).
-	 * @param TemplateClass		 The widget class to create the replacement from.
+	 * @param TemplateClass      The widget class to create the replacement from.
 	 * @param OutErrorMessage    Filled on failure with a description of what went wrong.
-	 * @return true on success, false if validation failed (no side effects on failure).
+	 * @return true on success, false on hard failure (no side effects on failure).
 	 */
 	static UE_API bool ReplaceWidgetWithTemplate(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, TSubclassOf<UWidget> TemplateClass, FText& OutErrorMessage);
 
@@ -123,6 +130,23 @@ public:
 	 * Returns true on success.
 	 */
 	static UE_API bool MoveUIComponent(UWidgetBlueprint* WidgetBlueprint, UClass* ComponentClassToMove, UClass* RelativeToComponentClass, FName WidgetName, bool bMoveAfter, FText& OutErrorMessage);
+
+	/**
+	 * Returns true if Class declares (or inherits) a property with Property's name and a compatible
+	 * type. On failure OutError is populated with the reason ("no member of that name on the new
+	 * class" vs "name exists but the type is incompatible"). On success OutError is left untouched.
+	 * Used both internally by FixupWidgetBlueprintReferences and by higher layers (e.g. UMG toolset)
+	 * that need to audit member compatibility ahead of a widget replacement.
+	 */
+	static UE_API bool DoesPropertyExistInClass(UClass* Class, FProperty* Property, FText& OutError);
+
+	/**
+	 * Returns true if Class declares (or inherits) a function with Function's name and a signature
+	 * compatible with Function. On failure OutError is populated with the reason ("no function of
+	 * that name on the new class" vs "name exists but the signature is incompatible"). On success
+	 * OutError is left untouched.
+	 */
+	static UE_API bool DoesFunctionExistInClass(UClass* Class, UFunction* Function, FText& OutError);
 
 private:
 	static void FixupWidgetBlueprintReferences(UWidgetBlueprint* WidgetBlueprint, UClass* OldClass, UClass* NewWidgetClass, FName VariableName);

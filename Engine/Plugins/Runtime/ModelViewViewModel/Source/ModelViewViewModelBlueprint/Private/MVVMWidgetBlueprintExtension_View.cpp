@@ -9,9 +9,14 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "MVVMBlueprintInstancedViewModel.h"
+#include "MVVMBlueprintPin.h"
 #include "MVVMBlueprintView.h"
+#include "MVVMBlueprintViewBinding.h"
+#include "MVVMBlueprintViewCondition.h"
+#include "MVVMBlueprintViewEvent.h"
 #include "MVVMBlueprintViewModel.h"
 #include "MVVMBlueprintViewConversionFunction.h"
+#include "MVVMPropertyPath.h"
 #include "MVVMViewBlueprintCompiler.h"
 #include "MVVMWidgetBlueprintDiff.h"
 #include "ScopedTransaction.h"
@@ -433,6 +438,99 @@ UMVVMWidgetBlueprintExtension_View::FSearchData UMVVMWidgetBlueprintExtension_Vi
 void UMVVMWidgetBlueprintExtension_View::FindDiffs(const UWidgetBlueprint* OwningBlueprint, const UWidgetBlueprint* OtherBlueprint, FDiffResults& Results) const
 {
 	UE::MVVM::FMVVMWidgetBlueprintDiff::FindDiffs(OwningBlueprint, OtherBlueprint, Results);
+}
+
+void UMVVMWidgetBlueprintExtension_View::GatherWidgetMemberReferences(FName WidgetVariableName, const UClass* WidgetClass, TSet<FName>& OutReferencedProperties, TSet<FName>& OutReferencedFunctions) const
+{
+	if (!BlueprintView || !WidgetClass || WidgetVariableName.IsNone())
+	{
+		return;
+	}
+
+	// Walk every hop in a property path; record any hop whose parent is in the widget class
+	// chain.
+	auto VisitPath = [&](const FMVVMBlueprintPropertyPath& Path)
+	{
+		if (Path.GetWidgetName() != WidgetVariableName)
+		{
+			return;
+		}
+		for (const FMVVMBlueprintFieldPath& FieldPath : Path.GetFieldPaths())
+		{
+			const UClass* ParentClass = FieldPath.GetParentClass(WidgetClass);
+			if (!ParentClass || !WidgetClass->IsChildOf(ParentClass))
+			{
+				continue;
+			}
+			const FName MemberName = FieldPath.GetFieldName(WidgetClass);
+			if (MemberName.IsNone())
+			{
+				continue;
+			}
+			if (FieldPath.GetBindingKind() == EBindingKind::Function)
+			{
+				OutReferencedFunctions.Add(MemberName);
+			}
+			else
+			{
+				OutReferencedProperties.Add(MemberName);
+			}
+		}
+	};
+
+	auto VisitConversionFunction = [&](const UMVVMBlueprintViewConversionFunction* ConversionFunction)
+	{
+		if (!ConversionFunction)
+		{
+			return;
+		}
+
+		VisitPath(ConversionFunction->GetDestinationPath());
+		// Each saved pin is a conversion function argument whose value can be a widget property
+		// path; surface those as references just like the binding's main paths.
+		for (const FMVVMBlueprintPin& Pin : ConversionFunction->GetPins())
+		{
+			VisitPath(Pin.GetPath());
+		}
+	};
+
+	for (const FMVVMBlueprintViewBinding& Binding : BlueprintView->GetBindings())
+	{
+		VisitPath(Binding.SourcePath);
+		VisitPath(Binding.DestinationPath);
+		VisitConversionFunction(Binding.Conversion.GetConversionFunction(/*bSourceToDestination=*/ true));
+		VisitConversionFunction(Binding.Conversion.GetConversionFunction(/*bSourceToDestination=*/ false));
+	}
+
+	// Events
+	for (const UMVVMBlueprintViewEvent* Event : BlueprintView->GetEvents())
+	{
+		if (!Event)
+		{
+			continue;
+		}
+		VisitPath(Event->GetEventPath());
+		VisitPath(Event->GetDestinationPath());
+		for (const FMVVMBlueprintPin& Pin : Event->GetPins())
+		{
+			VisitPath(Pin.GetPath());
+		}
+	}
+
+	// Conditions: same shape as events — predicate path, destination path, and argument pins.
+	for (const UMVVMBlueprintViewCondition* Condition : BlueprintView->GetConditions())
+	{
+		if (!Condition)
+		{
+			continue;
+		}
+		VisitPath(Condition->GetConditionPath());
+		VisitPath(Condition->GetDestinationPath());
+		for (const FMVVMBlueprintPin& Pin : Condition->GetPins())
+		{
+			VisitPath(Pin.GetPath());
+		}
+	}
 }
 
 #endif //WITH_EDITOR

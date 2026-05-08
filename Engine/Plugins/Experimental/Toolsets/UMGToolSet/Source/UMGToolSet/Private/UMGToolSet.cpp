@@ -1,24 +1,43 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UMGToolSet.h"
+#include "Animation/WidgetAnimation.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
+#include "Blueprint/BlueprintExtension.h"
 #include "Components/ContentWidget.h"
 #include "Components/NamedSlotInterface.h"
 #include "EdGraph/EdGraph.h"
 #include "IMessageLogListing.h"
+#include "K2Node_BaseMCDelegate.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_CallFunctionOnMember.h"
+#include "K2Node_ComponentBoundEvent.h"
+#include "K2Node_DynamicCast.h"
+#include "K2Node_GetArrayItem.h"
+#include "K2Node_Knot.h"
+#include "K2Node_Select.h"
+#include "K2Node_StructMemberGet.h"
+#include "K2Node_Variable.h"
+#include "K2Node_VariableGet.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Templates/WidgetTemplateClass.h"
+#include "MovieScene.h"
+#include "MovieSceneBinding.h"
+#include "Tracks/MovieScenePropertyTrack.h"
 #include "WidgetBlueprintOperationUtils.h"
+#include "WidgetBlueprintExtension.h"
 #include "UMGEditorProjectSettings.h"
 #include "UObject/UObjectIterator.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorUtils.h"
 #include "UIComponentWidgetBlueprintExtension.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogUMGToolSet, Log, All);
 
 // ============================================================================
 // Internal helpers
@@ -144,7 +163,250 @@ FUMGWidgetClassEntry MakeWidgetClassEntry(UClass* Class)
 	return Entry;
 }
 
-} // anonymous namespace
+
+/**
+ * Walks the blueprint-visible members declared on OldClass above UWidget/UUserWidget and
+ * collects those that have no compatible counterpart on NewClass, with a per-member reason.
+ */
+static void CollectUnmatchedMembers(UClass* OldClass, UClass* NewClass, TArray<FWidgetUnmatchedMember>& OutUnmatchedProperties, TArray<FWidgetUnmatchedMember>& OutUnmatchedFunctions)
+{
+	if (!OldClass || !NewClass)
+	{
+		return;
+	}
+
+	for (TFieldIterator<FProperty> PropertyIt(OldClass); PropertyIt && PropertyIt.GetStruct() != UUserWidget::StaticClass() && PropertyIt.GetStruct() != UWidget::StaticClass(); ++PropertyIt)
+	{
+		FProperty* Property = *PropertyIt;
+		if (!Property || !Property->HasAnyPropertyFlags(CPF_BlueprintVisible | CPF_BlueprintAssignable))
+		{
+			continue;
+		}
+		FText Reason;
+		if (!FWidgetBlueprintOperationUtils::DoesPropertyExistInClass(NewClass, Property, Reason))
+		{
+			OutUnmatchedProperties.Add(FWidgetUnmatchedMember{ Property->GetFName(), MoveTemp(Reason) });
+		}
+	}
+
+	for (TFieldIterator<UFunction> FuncIt(OldClass); FuncIt && FuncIt.GetStruct() != UUserWidget::StaticClass() && FuncIt.GetStruct() != UWidget::StaticClass(); ++FuncIt)
+	{
+		UFunction* Function = *FuncIt;
+		if (!Function || !Function->HasAnyFunctionFlags(FUNC_BlueprintCallable | FUNC_BlueprintEvent))
+		{
+			continue;
+		}
+		FText Reason;
+		if (!FWidgetBlueprintOperationUtils::DoesFunctionExistInClass(NewClass, Function, Reason))
+		{
+			OutUnmatchedFunctions.Add(FWidgetUnmatchedMember{ Function->GetFName(), MoveTemp(Reason) });
+		}
+	}
+}
+
+/**
+ * Walks the blueprint and records every member of OldClass referenced through the named widget
+ * variable: graph nodes (both pin-flow and name-keyed), legacy delegate bindings, animation
+ * property tracks, and extension-defined references via UWidgetBlueprintExtension.
+ */
+static void CollectReferencedMembers(UWidgetBlueprint* BP, UClass* OldClass, FName VariableName, TSet<FName>& OutReferencedProperties, TSet<FName>& OutReferencedFunctions)
+{
+	if (!BP || !OldClass || VariableName.IsNone())
+	{
+		return;
+	}
+
+	TArray<UEdGraph*> AllGraphs;
+	BP->GetAllGraphs(AllGraphs);
+
+	// Get any graph not included in GetAllGraphs
+	TSet<UEdGraph*> SeenGraphs(AllGraphs);
+	ForEachObjectWithOuter(BP, [&AllGraphs, &SeenGraphs](UObject* Inner)
+		{
+			if (UEdGraph* Graph = Cast<UEdGraph>(Inner))
+			{
+				bool bAlreadyIn = false;
+				SeenGraphs.Add(Graph, &bAlreadyIn);
+				if (!bAlreadyIn)
+				{
+					AllGraphs.Add(Graph);
+					Graph->GetAllChildrenGraphs(AllGraphs);
+				}
+			}
+		}, EGetObjectsFlags::IncludeNestedObjects);
+
+	// Phase 1: BFS forward from the variable's Get nodes, following the widget value through
+	// reroutes / casts / array gets / selects.
+	TArray<UEdGraphPin*> Worklist;
+	for (UEdGraph* Graph : AllGraphs)
+	{
+		for (UEdGraphNode* Node : Graph->Nodes)
+		{
+			if (UK2Node_VariableGet* VarGet = Cast<UK2Node_VariableGet>(Node))
+			{
+				if (VarGet->VariableReference.IsSelfContext() && VarGet->GetVarName() == VariableName)
+				{
+					if (UEdGraphPin* ValuePin = VarGet->GetValuePin())
+					{
+						Worklist.Append(ValuePin->LinkedTo);
+					}
+				}
+			}
+		}
+	}
+
+	TSet<UEdGraphNode*> VisitedNodes;
+	for (int32 WorkIdx = 0; WorkIdx < Worklist.Num(); ++WorkIdx)
+	{
+		UEdGraphNode* Node = Worklist[WorkIdx]->GetOwningNode();
+		bool bAlreadyVisited = false;
+		VisitedNodes.Add(Node, &bAlreadyVisited);
+		if (bAlreadyVisited)
+		{
+			continue;
+		}
+
+		if (UK2Node_Knot* Knot = Cast<UK2Node_Knot>(Node))
+		{
+			if (UEdGraphPin* Out = Knot->GetOutputPin())
+			{
+				Worklist.Append(Out->LinkedTo);
+			}
+		}
+		else if (UK2Node_DynamicCast* CastNode = Cast<UK2Node_DynamicCast>(Node))
+		{
+			if (UEdGraphPin* CastResult = CastNode->GetCastResultPin())
+			{
+				Worklist.Append(CastResult->LinkedTo);
+			}
+		}
+		else if (UK2Node_GetArrayItem* GetItem = Cast<UK2Node_GetArrayItem>(Node))
+		{
+			if (UEdGraphPin* Result = GetItem->GetResultPin())
+			{
+				Worklist.Append(Result->LinkedTo);
+			}
+		}
+		else if (UK2Node_Select* SelectNode = Cast<UK2Node_Select>(Node))
+		{
+			if (UEdGraphPin* Ret = SelectNode->GetReturnValuePin())
+			{
+				Worklist.Append(Ret->LinkedTo);
+			}
+		}
+		else if (Cast<UK2Node_StructMemberGet>(Node) != nullptr)
+		{
+			for (UEdGraphPin* Pin : Node->Pins)
+			{
+				if (Pin->Direction == EGPD_Output && Pin->PinType.PinSubCategoryObject.Get() == OldClass)
+				{
+					Worklist.Append(Pin->LinkedTo);
+				}
+			}
+		}
+		else if (UK2Node_CallFunction* CallNode = Cast<UK2Node_CallFunction>(Node))
+		{
+			if (CallNode->FunctionReference.GetMemberParentClass() == OldClass)
+			{
+				OutReferencedFunctions.Add(CallNode->FunctionReference.GetMemberName());
+			}
+		}
+		else if (UK2Node_BaseMCDelegate* DelegateNode = Cast<UK2Node_BaseMCDelegate>(Node))
+		{
+			if (DelegateNode->DelegateReference.GetMemberParentClass() == OldClass)
+			{
+				OutReferencedFunctions.Add(DelegateNode->DelegateReference.GetMemberName());
+			}
+		}
+		else if (UK2Node_Variable* VarNode = Cast<UK2Node_Variable>(Node))
+		{
+			if (!VarNode->VariableReference.IsSelfContext() &&
+				!VarNode->VariableReference.IsLocalScope() &&
+				VarNode->VariableReference.GetMemberParentClass() == OldClass)
+			{
+				OutReferencedProperties.Add(VarNode->VariableReference.GetMemberName());
+			}
+		}
+	}
+
+	// Phase 2: name-keyed references that don't flow through pins.
+	for (UEdGraph* Graph : AllGraphs)
+	{
+		for (UEdGraphNode* Node : Graph->Nodes)
+		{
+			if (UK2Node_ComponentBoundEvent* EventNode = Cast<UK2Node_ComponentBoundEvent>(Node))
+			{
+				if (EventNode->ComponentPropertyName == VariableName && EventNode->DelegateOwnerClass == OldClass)
+				{
+					OutReferencedFunctions.Add(EventNode->DelegatePropertyName);
+				}
+			}
+			else if (UK2Node_CallFunctionOnMember* MemberCallNode = Cast<UK2Node_CallFunctionOnMember>(Node))
+			{
+				if (MemberCallNode->MemberVariableToCallOn.GetMemberName() == VariableName &&
+					MemberCallNode->FunctionReference.GetMemberParentClass() == OldClass)
+				{
+					OutReferencedFunctions.Add(MemberCallNode->FunctionReference.GetMemberName());
+				}
+			}
+		}
+	}
+
+	// Phase 3: legacy property-delegate bindings.
+	const FString VariableNameString = VariableName.ToString();
+	for (const FDelegateEditorBinding& Binding : BP->Bindings)
+	{
+		if (Binding.ObjectName == VariableNameString && !Binding.PropertyName.IsNone())
+		{
+			OutReferencedProperties.Add(Binding.PropertyName);
+		}
+	}
+
+	// Phase 4: animation bindings. Each binding is keyed by widget name; each tracked property
+	// inside the bound possessable identifies a property on the widget.
+	for (UWidgetAnimation* Animation : BP->Animations)
+	{
+		if (!Animation || !Animation->MovieScene)
+		{
+			continue;
+		}
+		for (const FWidgetAnimationBinding& AnimBinding : Animation->AnimationBindings)
+		{
+			if (AnimBinding.WidgetName != VariableName)
+			{
+				continue;
+			}
+			const FMovieSceneBinding* SceneBinding = Animation->MovieScene->FindBinding(AnimBinding.AnimationGuid);
+			if (!SceneBinding)
+			{
+				continue;
+			}
+			for (UMovieSceneTrack* Track : SceneBinding->GetTracks())
+			{
+				if (UMovieScenePropertyTrack* PropertyTrack = Cast<UMovieScenePropertyTrack>(Track))
+				{
+					const FName AnimatedProperty = PropertyTrack->GetPropertyName();
+					if (!AnimatedProperty.IsNone())
+					{
+						OutReferencedProperties.Add(AnimatedProperty);
+					}
+				}
+			}
+		}
+	}
+
+	// Phase 5: extension-defined references. Each UWidgetBlueprintExtension reports its own
+	// widget-member references via GatherWidgetMemberReferences
+	for (const TObjectPtr<UBlueprintExtension>& Extension : BP->GetExtensions())
+	{
+		if (const UWidgetBlueprintExtension* WidgetExt = Cast<UWidgetBlueprintExtension>(Extension))
+		{
+			WidgetExt->GatherWidgetMemberReferences(VariableName, OldClass, OutReferencedProperties, OutReferencedFunctions);
+		}
+	}
+}
+} // Private namespace
+
 
 // ============================================================================
 // Creation
@@ -583,15 +845,85 @@ TArray<FUMGNamedSlotEntry> UUMGToolSet::GetNamedSlots(UWidgetBlueprint* WidgetBl
 	return Result;
 }
 
-bool UUMGToolSet::ReplaceWidgetWithTemplate(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, TSubclassOf<UWidget> TemplateClass)
+FWidgetReplacementReport UUMGToolSet::ReplaceWidgetWithTemplate(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, TSubclassOf<UWidget> TemplateClass)
 {
-	FText OutErrorMessage;
-	if (!FWidgetBlueprintOperationUtils::ReplaceWidgetWithTemplate(WidgetBlueprint, WidgetToReplace, TemplateClass, OutErrorMessage))
+	FWidgetReplacementReport Report;
+
+	if (!WidgetBlueprint || !WidgetToReplace || !TemplateClass)
 	{
-		UKismetSystemLibrary::RaiseScriptError(OutErrorMessage.ToString());
-		return false;
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ReplaceWidgetWithTemplate: WidgetBlueprint, WidgetToReplace, and TemplateClass must all be valid."));
+		return Report;
 	}
-	return true;
+
+	// Enumerate the public members on the old class with no compatible counterpart on the new class, and intersect with what's actually referenced.
+	UClass* OldClass = WidgetToReplace->GetClass();
+	const FName OriginalName = WidgetToReplace->GetFName();
+
+	Private::CollectUnmatchedMembers(OldClass, TemplateClass, Report.UnmatchedProperties, Report.UnmatchedFunctions);
+
+	TSet<FName> ReferencedProperties;
+	TSet<FName> ReferencedFunctions;
+	Private::CollectReferencedMembers(WidgetBlueprint, OldClass, OriginalName, ReferencedProperties, ReferencedFunctions);
+
+	for (const FWidgetUnmatchedMember& UnmatchedProperty : Report.UnmatchedProperties)
+	{
+		if (ReferencedProperties.Contains(UnmatchedProperty.Name))
+		{
+			Report.UnmatchedReferencedProperties.Add(UnmatchedProperty);
+		}
+	}
+	for (const FWidgetUnmatchedMember& UnmatchedFunction : Report.UnmatchedFunctions)
+	{
+		if (ReferencedFunctions.Contains(UnmatchedFunction.Name))
+		{
+			Report.UnmatchedReferencedFunctions.Add(UnmatchedFunction);
+		}
+	}
+
+	// This is not a hard fail so that we can support replacement-then-remap. 
+	// In some cases, we might want to map a function/property in the old widget class to another function/property with a different name in the new widget class.
+	if (Report.UnmatchedReferencedProperties.Num() > 0 || Report.UnmatchedReferencedFunctions.Num() > 0)
+	{
+		TArray<FString> Lines;
+		Lines.Reserve(Report.UnmatchedReferencedProperties.Num() + Report.UnmatchedReferencedFunctions.Num() + 2);
+
+		if (Report.UnmatchedReferencedProperties.Num() > 0)
+		{
+			Lines.Add(FString::Printf(TEXT("Properties (%d):"), Report.UnmatchedReferencedProperties.Num()));
+			for (const FWidgetUnmatchedMember& Member : Report.UnmatchedReferencedProperties)
+			{
+				Lines.Add(FString::Printf(TEXT("  - %s: %s"), *Member.Name.ToString(), *Member.Reason.ToString()));
+			}
+		}
+		if (Report.UnmatchedReferencedFunctions.Num() > 0)
+		{
+			Lines.Add(FString::Printf(TEXT("Functions (%d):"), Report.UnmatchedReferencedFunctions.Num()));
+			for (const FWidgetUnmatchedMember& Member : Report.UnmatchedReferencedFunctions)
+			{
+				Lines.Add(FString::Printf(TEXT("  - %s: %s"), *Member.Name.ToString(), *Member.Reason.ToString()));
+			}
+		}
+
+		Report.MissingReferencesWarning = FText::Format(
+			NSLOCTEXT("UMGToolSet", "ReplaceWidgetWithTemplate_UnmatchedReferencedMembers",
+				"Warning on replacing widget '{0}' with class '{1}': {2} member(s) referenced by the blueprint have no compatible counterpart on the new class. Remove or update those references, otherwise the widget blueprint won't compile.\n\n{3}"),
+			FText::FromName(OriginalName),
+			FText::FromString(TemplateClass->GetName()),
+			FText::AsNumber(Report.UnmatchedReferencedProperties.Num() + Report.UnmatchedReferencedFunctions.Num()),
+			FText::FromString(FString::Join(Lines, TEXT("\n"))));
+
+		UE_LOG(LogUMGToolSet, Warning, TEXT("%s"), *Report.MissingReferencesWarning.ToString());
+	}
+
+	FText ReplaceError;
+	if (!FWidgetBlueprintOperationUtils::ReplaceWidgetWithTemplate(WidgetBlueprint, WidgetToReplace, TemplateClass, ReplaceError))
+	{
+		UKismetSystemLibrary::RaiseScriptError(ReplaceError.ToString());
+		return Report;
+	}
+
+	Report.bSuccess = true;
+	return Report;
 }
 
 TArray<FSoftObjectPath> UUMGToolSet::ListWidgetBlueprints(const FString& FolderPath)

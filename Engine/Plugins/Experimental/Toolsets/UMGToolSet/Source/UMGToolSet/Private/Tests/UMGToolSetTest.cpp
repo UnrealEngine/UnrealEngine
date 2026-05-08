@@ -1480,8 +1480,8 @@ void FUMGToolSetTest_ReplaceWidget::Define()
 
 			const FName OriginalName = CreatedWidget.Widget->GetFName();
 
-			bool bResult = UUMGToolSet::ReplaceWidgetWithTemplate(BP, CreatedWidget.Widget, NewTemplate->GeneratedClass.Get());
-			TestTrue(TEXT("Replacement succeeded"), bResult);
+			FWidgetReplacementReport Result = UUMGToolSet::ReplaceWidgetWithTemplate(BP, CreatedWidget.Widget, NewTemplate->GeneratedClass.Get());
+			TestTrue(TEXT("Replacement succeeded"), Result.bSuccess);
 
 			// Post-conditions: a widget exists at the original name, it's an instance of the new
 			// template class, and it's not the same object as the (now-trashed) old widget.
@@ -1499,60 +1499,43 @@ void FUMGToolSetTest_ReplaceWidget::Define()
 	It("Null WidgetBlueprint rejected", [this]()
 		{
 			FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("X"), nullptr);
-			bool bResult = UUMGToolSet::ReplaceWidgetWithTemplate(nullptr, Info.Widget, TemplateBP->GeneratedClass.Get());
-			TestFalse(TEXT("Null WidgetBlueprint rejected"), bResult);
+			FWidgetReplacementReport Result = UUMGToolSet::ReplaceWidgetWithTemplate(nullptr, Info.Widget, TemplateBP->GeneratedClass.Get());
+			TestFalse(TEXT("Null WidgetBlueprint rejected"), Result.bSuccess);
 		});
 
 	It("Null WidgetToReplace rejected", [this]()
 		{
-			bool bResult = UUMGToolSet::ReplaceWidgetWithTemplate(BP, nullptr, TemplateBP->GeneratedClass.Get());
-			TestFalse(TEXT("Null WidgetToReplace rejected"), bResult);
+			FWidgetReplacementReport Result = UUMGToolSet::ReplaceWidgetWithTemplate(BP, nullptr, TemplateBP->GeneratedClass.Get());
+			TestFalse(TEXT("Null WidgetToReplace rejected"), Result.bSuccess);
 		});
 
 	It("Null TemplateClass rejected", [this]()
 		{
 			FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("X"), nullptr);
-			bool bResult = UUMGToolSet::ReplaceWidgetWithTemplate(BP, Info.Widget, nullptr);
-			TestFalse(TEXT("Null TemplateClass rejected"), bResult);
+			FWidgetReplacementReport Result = UUMGToolSet::ReplaceWidgetWithTemplate(BP, Info.Widget, nullptr);
+			TestFalse(TEXT("Null TemplateClass rejected"), Result.bSuccess);
 		});
 
 	It("Self template rejected as circular reference", [this]()
 		{
 			if (!TestNotNull(TEXT("BP"), BP)) return;
 			FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("RootText"), nullptr);
-			// Inserting BP into BP would create a cycle — circular check fires before
-			// property compatibility, so this is a true circular-ref signal.
-			bool bResult = UUMGToolSet::ReplaceWidgetWithTemplate(BP, Info.Widget, BP->GeneratedClass.Get());
-			TestFalse(TEXT("Self template rejected"), bResult);
+			// Inserting BP into BP would create a cycle — the circular-ref pre-check fires
+			// regardless of member compatibility.
+			FWidgetReplacementReport Result = UUMGToolSet::ReplaceWidgetWithTemplate(BP, Info.Widget, BP->GeneratedClass.Get());
+			TestFalse(TEXT("Self template rejected"), Result.bSuccess);
 		});
 
-	It("Incompatible class properties rejected", [this]()
+	It("Incompatible properties replace and are reported", [this]()
 		{
-			// UTextBlock has properties (Text, Font, ColorAndOpacity, ...) that don't exist on
-			// a vanilla UUserWidget template, so property compatibility validation fails.
+			// UTextBlock has properties (Text, Font, ColorAndOpacity, ...) that don't exist on a
+			// vanilla UUserWidget template. Under the flexible behavior the replacement still
+			// happens; the report surfaces the unmatched properties so the caller can warn.
 			FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Incompat"), nullptr);
 			if (!TestNotNull(TEXT("Widget added"), Info.Widget.Get())) return;
-			bool bResult = UUMGToolSet::ReplaceWidgetWithTemplate(BP, Info.Widget, TemplateBP->GeneratedClass.Get());
-			TestFalse(TEXT("Incompatible class rejected"), bResult);
-		});
-
-	It("Validation failure leaves tree unchanged", [this]()
-		{
-			FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Original"), nullptr);
-			if (!TestNotNull(TEXT("Widget added"), Info.Widget.Get())) return;
-			UClass* OriginalClass = Info.Widget->GetClass();
-
-			// Trigger a validation failure (incompatible properties).
-			bool bResult = UUMGToolSet::ReplaceWidgetWithTemplate(BP, Info.Widget, TemplateBP->GeneratedClass.Get());
-			TestFalse(TEXT("Validation failed"), bResult);
-
-			// Widget must still be in the tree with its original class — no partial mutation.
-			UWidget* StillThere = BP->WidgetTree->FindWidget(FName("Original"));
-			TestNotNull(TEXT("Original widget still in tree"), StillThere);
-			if (StillThere)
-			{
-				TestEqual(TEXT("Class unchanged"), StillThere->GetClass(), OriginalClass);
-			}
+			FWidgetReplacementReport Result = UUMGToolSet::ReplaceWidgetWithTemplate(BP, Info.Widget, TemplateBP->GeneratedClass.Get());
+			TestTrue(TEXT("Replacement succeeded"), Result.bSuccess);
+			TestTrue(TEXT("Unmatched properties reported"), Result.UnmatchedProperties.Num() > 0);
 		});
 }
 

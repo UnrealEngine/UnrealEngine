@@ -89,59 +89,63 @@ namespace Private
 		return nullptr;
 	}
 
-	bool ValidatePropertyCompatibility(UClass* OldClass, UClass* NewClass, TTuple<FName, FString>& OutFailedProperty)
+}
+
+bool FWidgetBlueprintOperationUtils::DoesPropertyExistInClass(UClass* Class, FProperty* Property, FText& OutError)
+{
+	if (!Class || !Property)
 	{
-		for (TFieldIterator<FProperty> PropertyIt(OldClass); PropertyIt && PropertyIt.GetStruct() != UUserWidget::StaticClass() && PropertyIt.GetStruct() != UWidget::StaticClass(); ++PropertyIt)
-		{
-			FProperty* Property = *PropertyIt;
-
-			if (Property)
-			{
-				FProperty* NewProperty = NewClass->FindPropertyByName(Property->GetFName());
-				if (!NewProperty)
-				{
-					OutFailedProperty.Key = Property->GetFName();
-					OutFailedProperty.Value = FString::Printf(TEXT("Property with name '%s' doesn't exist in class '%s'."), *Property->GetName(), *NewClass->GetName());
-
-					return false;
-				}
-				else if (!NewProperty->SameType(Property))
-				{
-					OutFailedProperty.Key = Property->GetFName();
-					OutFailedProperty.Value = FString::Printf(TEXT("Property '%s' in class '%s' is of type '%s' and is not compatible with type '%s'."), *Property->GetName(), *NewClass->GetName(), *NewProperty->GetClass()->GetName(), *Property->GetClass()->GetName());
-
-					return false;
-				}
-			}
-		}
-		return true;
+		OutError = NSLOCTEXT("UMG", "PropertyExistCheck_InvalidArgs", "Cannot check property existence: missing class or property.");
+		return false;
 	}
-
-	bool ValidateFunctionCompatibility(UClass* OldClass, UClass* NewClass, TTuple<FName, FString>& OutFailedFunction)
+	FProperty* FoundProperty = Class->FindPropertyByName(Property->GetFName());
+	if (!FoundProperty)
 	{
-		for (TFieldIterator<UFunction> FuncIt(OldClass); FuncIt && FuncIt.GetStruct() != UUserWidget::StaticClass() && FuncIt.GetStruct() != UWidget::StaticClass(); ++FuncIt)
-		{
-			UFunction* Function = *FuncIt;
-
-			if (Function->HasAnyFunctionFlags(FUNC_BlueprintCallable | FUNC_BlueprintEvent))
-			{
-				UFunction* NewFunction = NewClass->FindFunctionByName(Function->GetFName());
-				if (!NewFunction)
-				{
-					OutFailedFunction.Key = Function->GetFName();
-					OutFailedFunction.Value = FString::Printf(TEXT("Function with name '%s' doesn't exist in class '%s'."), *Function->GetName(), *NewClass->GetName());
-					return false;
-				}
-				else if (!NewFunction->IsSignatureCompatibleWith(Function))
-				{
-					OutFailedFunction.Key = Function->GetFName();
-					OutFailedFunction.Value = FString::Printf(TEXT("Function with name '%s' in class '%s' does not have the same signature as function '%s' in class '%s'."), *NewFunction->GetName(), *NewClass->GetName(), *Function->GetName(), *OldClass->GetName());
-					return false;
-				}
-			}
-		}
-		return true;
+		OutError = FText::Format(
+			NSLOCTEXT("UMG", "PropertyExistCheck_NameMissing", "Property '{0}' does not exist on class '{1}'."),
+			FText::FromName(Property->GetFName()),
+			FText::FromString(Class->GetName()));
+		return false;
 	}
+	if (!FoundProperty->SameType(Property))
+	{
+		OutError = FText::Format(
+			NSLOCTEXT("UMG", "PropertyExistCheck_TypeMismatch", "Property '{0}' on class '{1}' has type '{2}' which is not compatible with the original type '{3}'."),
+			FText::FromName(Property->GetFName()),
+			FText::FromString(Class->GetName()),
+			FText::FromString(FoundProperty->GetClass()->GetName()),
+			FText::FromString(Property->GetClass()->GetName()));
+		return false;
+	}
+	return true;
+}
+
+bool FWidgetBlueprintOperationUtils::DoesFunctionExistInClass(UClass* Class, UFunction* Function, FText& OutError)
+{
+	if (!Class || !Function)
+	{
+		OutError = NSLOCTEXT("UMG", "FunctionExistCheck_InvalidArgs", "Cannot check function existence: missing class or function.");
+		return false;
+	}
+	UFunction* FoundFunction = Class->FindFunctionByName(Function->GetFName());
+	if (!FoundFunction)
+	{
+		OutError = FText::Format(
+			NSLOCTEXT("UMG", "FunctionExistCheck_NameMissing", "Function '{0}' does not exist on class '{1}'."),
+			FText::FromName(Function->GetFName()),
+			FText::FromString(Class->GetName()));
+		return false;
+	}
+	if (!FoundFunction->IsSignatureCompatibleWith(Function))
+	{
+		OutError = FText::Format(
+			NSLOCTEXT("UMG", "FunctionExistCheck_SignatureMismatch", "Function '{0}' on class '{1}' has a signature incompatible with the original on class '{2}'."),
+			FText::FromName(Function->GetFName()),
+			FText::FromString(Class->GetName()),
+			FText::FromString(Function->GetOuterUClass() ? Function->GetOuterUClass()->GetName() : FString(TEXT("?"))));
+		return false;
+	}
+	return true;
 }
 
 UWidgetBlueprint* FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(UObject* InParent, FName Name, EBlueprintType BlueprintType, TSubclassOf<UUserWidget> ParentClass, TSubclassOf<UWidget> RootWidgetClass, FName CallingContext, bool bRegisterAndCompile)
@@ -814,6 +818,7 @@ void FWidgetBlueprintOperationUtils::FixupWidgetBlueprintReferences(UWidgetBluep
 			}
 		}
 
+		FText MissingReason;
 		TSet<UEdGraphNode*> VisitedNodes;
 
 		for (int32 WorkIdx = 0; WorkIdx < Worklist.Num(); ++WorkIdx)
@@ -877,8 +882,19 @@ void FWidgetBlueprintOperationUtils::FixupWidgetBlueprintReferences(UWidgetBluep
 			{
 				if (CallNode->FunctionReference.GetMemberParentClass() == OldClass)
 				{
-					FName FuncName = CallNode->FunctionReference.GetMemberName();
-					CallNode->FunctionReference.SetExternalMember(FuncName, NewWidgetClass);
+					if (DoesFunctionExistInClass(NewWidgetClass, CallNode->GetTargetFunction(), MissingReason))
+					{
+						CallNode->FunctionReference.SetExternalMember(CallNode->FunctionReference.GetMemberName(), NewWidgetClass);
+					}
+					else
+					{
+						UE_LOG(LogUMGEditor, Warning, TEXT("Invalid Widget Blueprint Reference: Function '%s' on node '%s' has no compatible counterpart on class '%s': %s"),
+							*CallNode->FunctionReference.GetMemberName().ToString(),
+							*CallNode->GetNodeTitle(ENodeTitleType::ListView).ToString(),
+							*NewWidgetClass->GetName(),
+							*MissingReason.ToString());
+					}
+					MissingReason = FText::GetEmpty();
 				}
 			}
 			else if (UK2Node_BaseMCDelegate* DelegateNode = Cast<UK2Node_BaseMCDelegate>(Node))
@@ -886,8 +902,21 @@ void FWidgetBlueprintOperationUtils::FixupWidgetBlueprintReferences(UWidgetBluep
 				// Covers UK2Node_AddDelegate, CallDelegate, RemoveDelegate, ClearDelegate, AssignDelegate.
 				if (DelegateNode->DelegateReference.GetMemberParentClass() == OldClass)
 				{
-					FName DelegateName = DelegateNode->DelegateReference.GetMemberName();
-					DelegateNode->DelegateReference.SetExternalMember(DelegateName, NewWidgetClass);
+					// Multicast delegate properties on a widget appear as FMulticastDelegateProperty,
+					// so the property compatibility check is the right shape here.
+					if (DoesPropertyExistInClass(NewWidgetClass, DelegateNode->GetProperty(), MissingReason))
+					{
+						DelegateNode->DelegateReference.SetExternalMember(DelegateNode->DelegateReference.GetMemberName(), NewWidgetClass);
+					}
+					else
+					{
+						UE_LOG(LogUMGEditor, Warning, TEXT("Invalid Widget Blueprint Reference: Delegate '%s' on node '%s' has no compatible counterpart on class '%s': %s"),
+							*DelegateNode->DelegateReference.GetMemberName().ToString(),
+							*DelegateNode->GetNodeTitle(ENodeTitleType::ListView).ToString(),
+							*NewWidgetClass->GetName(),
+							*MissingReason.ToString());
+					}
+					MissingReason = FText::GetEmpty();
 				}
 			}
 			else if (UK2Node_Variable* VarNode = Cast<UK2Node_Variable>(Node))
@@ -896,8 +925,19 @@ void FWidgetBlueprintOperationUtils::FixupWidgetBlueprintReferences(UWidgetBluep
 					!VarNode->VariableReference.IsLocalScope() &&
 					VarNode->VariableReference.GetMemberParentClass() == OldClass)
 				{
-					FName VarName = VarNode->VariableReference.GetMemberName();
-					VarNode->VariableReference.SetExternalMember(VarName, NewWidgetClass);
+					if (DoesPropertyExistInClass(NewWidgetClass, VarNode->GetPropertyForVariable(), MissingReason))
+					{
+						VarNode->VariableReference.SetExternalMember(VarNode->VariableReference.GetMemberName(), NewWidgetClass);
+					}
+					else
+					{
+						UE_LOG(LogUMGEditor, Warning, TEXT("Invalid Widget Blueprint Reference: Property '%s' on node '%s' has no compatible counterpart on class '%s': %s"),
+							*VarNode->VariableReference.GetMemberName().ToString(),
+							*VarNode->GetNodeTitle(ENodeTitleType::ListView).ToString(),
+							*NewWidgetClass->GetName(),
+							*MissingReason.ToString());
+					}
+					MissingReason = FText::GetEmpty();
 				}
 			}
 		}
@@ -910,9 +950,24 @@ void FWidgetBlueprintOperationUtils::FixupWidgetBlueprintReferences(UWidgetBluep
 			{
 				if (UK2Node_ComponentBoundEvent* EventNode = Cast<UK2Node_ComponentBoundEvent>(Node))
 				{
-					if (EventNode->ComponentPropertyName == VariableName && EventNode->DelegateOwnerClass == OldClass)
+					if (EventNode->ComponentPropertyName == VariableName && OldClass->IsChildOf(EventNode->DelegateOwnerClass))
 					{
-						EventNode->DelegateOwnerClass = NewWidgetClass;
+						if (DoesPropertyExistInClass(NewWidgetClass, EventNode->GetTargetDelegateProperty(), MissingReason))
+						{
+							EventNode->DelegateOwnerClass = NewWidgetClass;
+						}
+						else
+						{
+							UE_LOG(LogUMGEditor, Warning, TEXT("Invalid Widget Blueprint Reference: Bound-event delegate '%s' on node '%s' has no compatible counterpart on class '%s': %s"),
+								*EventNode->DelegatePropertyName.ToString(),
+								*EventNode->GetNodeTitle(ENodeTitleType::ListView).ToString(),
+								*NewWidgetClass->GetName(),
+								*MissingReason.ToString());
+
+							// Clear out the name so that the event node doesn't attempt to attach to the new replacement widget
+							EventNode->ComponentPropertyName = FName();
+						}
+						MissingReason = FText::GetEmpty();
 					}
 				}
 				else if (UK2Node_CallFunctionOnMember* MemberCallNode = Cast<UK2Node_CallFunctionOnMember>(Node))
@@ -920,8 +975,19 @@ void FWidgetBlueprintOperationUtils::FixupWidgetBlueprintReferences(UWidgetBluep
 					if (MemberCallNode->MemberVariableToCallOn.GetMemberName() == VariableName &&
 						MemberCallNode->FunctionReference.GetMemberParentClass() == OldClass)
 					{
-						FName FuncName = MemberCallNode->FunctionReference.GetMemberName();
-						MemberCallNode->FunctionReference.SetExternalMember(FuncName, NewWidgetClass);
+						if (DoesFunctionExistInClass(NewWidgetClass, MemberCallNode->GetTargetFunction(), MissingReason))
+						{
+							MemberCallNode->FunctionReference.SetExternalMember(MemberCallNode->FunctionReference.GetMemberName(), NewWidgetClass);
+						}
+						else
+						{
+							UE_LOG(LogUMGEditor, Warning, TEXT("Invalid Widget Blueprint Reference: Function '%s' on node '%s' has no compatible counterpart on class '%s': %s"),
+								*MemberCallNode->FunctionReference.GetMemberName().ToString(),
+								*MemberCallNode->GetNodeTitle(ENodeTitleType::ListView).ToString(),
+								*NewWidgetClass->GetName(),
+								*MissingReason.ToString());
+						}
+						MissingReason = FText::GetEmpty();
 					}
 				}
 			}
@@ -963,7 +1029,7 @@ bool FWidgetBlueprintOperationUtils::ReplaceWidgetsWithTemplateClass(UWidgetBlue
 
 		const FName OriginalWidgetName = WidgetToReplace->GetFName();
 
-		// Look if the Widget to replace is a NamedSlot.
+		// Look if the Widget to replace is inside a NamedSlot.
 		if (TScriptInterface<INamedSlotInterface> NamedSlotHost = FWidgetBlueprintEditorUtils::FindNamedSlotHostForContent(WidgetToReplace, BP->WidgetTree))
 		{
 			const bool bDidReplace = FWidgetBlueprintEditorUtils::ReplaceNamedSlotHostContent(WidgetToReplace, NamedSlotHost, NewReplacementWidget);
@@ -1007,7 +1073,20 @@ bool FWidgetBlueprintOperationUtils::ReplaceWidgetsWithTemplateClass(UWidgetBlue
 					Widget->SetFlags(RF_Transactional);
 					Widget->Modify();
 
-					NewReplacementPanelWidget->AddChild(Widget);
+					// Preserve the child's slot properties as text so any properties shared with
+					// the new slot type carry over. Properties unique to the old slot type are
+					// silently dropped during import - that's the "as much as possible" semantic.
+					TMap<FName, FString> ExportedSlotProperties;
+					if (Widget->Slot)
+					{
+						FWidgetBlueprintEditorUtils::ExportPropertiesToText(Widget->Slot, ExportedSlotProperties);
+					}
+
+					UPanelSlot* NewSlot = NewReplacementPanelWidget->AddChild(Widget);
+					if (NewSlot && ExportedSlotProperties.Num() > 0)
+					{
+						FWidgetBlueprintEditorUtils::ImportPropertiesFromText(NewSlot, ExportedSlotProperties);
+					}
 				}
 			}
 		}
@@ -1168,15 +1247,12 @@ bool FWidgetBlueprintOperationUtils::VerifyWidgetRename(UWidgetBlueprint* Widget
 
 bool FWidgetBlueprintOperationUtils::ReplaceWidgetWithTemplate(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, TSubclassOf<UWidget> TemplateClass, FText& OutErrorMessage)
 {
-	// Validations (no side effects)
 	if (!WidgetBlueprint || !WidgetToReplace || !TemplateClass)
 	{
 		OutErrorMessage = LOCTEXT("ReplaceWidgetWithTemplate_InvalidParams", "WidgetBlueprint, WidgetToReplace, and TemplateClass must all be valid.");
 		return false;
 	}
 
-	// Identity check (not name-based): a stale or transient widget with a colliding name
-	// could otherwise pass FindWidget and crash in mutation.
 	UWidgetTree* WidgetTree = WidgetBlueprint->WidgetTree;
 	if (!WidgetTree || WidgetTree->FindWidget(WidgetToReplace->GetFName()) != WidgetToReplace)
 	{
@@ -1192,36 +1268,46 @@ bool FWidgetBlueprintOperationUtils::ReplaceWidgetWithTemplate(UWidgetBlueprint*
 		return false;
 	}
 
-	// Property compatibility
 	UClass* OldClass = WidgetToReplace->GetClass();
-	TTuple<FName, FString> FailedProperty;
-	if (!Private::ValidatePropertyCompatibility(OldClass, TemplateClass, FailedProperty))
+	const FName OriginalName = WidgetToReplace->GetFName();
+
+	// BindWidget contract: if a property up the parent class chain is bound to this widget by
+	// name (UPROPERTY meta=(BindWidget) / BindWidgetOptional), the new class must satisfy that
+	// property's declared widget class — otherwise the binding will be invalid as soon as the
+	// blueprint compiles. FindPropertyByName walks ancestors, so checking from ParentClass
+	// covers BindWidget declared on any C++ ancestor or intermediate widget blueprint.
+	if (UClass* ParentClass = WidgetBlueprint->ParentClass)
 	{
-		OutErrorMessage = FText::Format(
-			LOCTEXT("ReplaceWidgetWithTemplate_PropertyIncompat", "Property '{0}' on the old widget is not compatible with the template class."),
-			FText::FromName(FailedProperty.Key));
-		return false;
+		if (FObjectPropertyBase* BindProperty = CastField<FObjectPropertyBase>(ParentClass->FindPropertyByName(OriginalName)))
+		{
+			if (FWidgetBlueprintEditorUtils::IsBindWidgetProperty(BindProperty)
+				&& BindProperty->PropertyClass
+				&& !TemplateClass->IsChildOf(BindProperty->PropertyClass))
+			{
+				OutErrorMessage = FText::Format(
+					LOCTEXT("ReplaceWidgetWithTemplate_BindWidgetMismatch",
+						"Cannot replace widget '{0}': it is bound to a BindWidget property declared as '{1}', and the new class '{2}' is not a subclass of that type."),
+					FText::FromName(OriginalName),
+					FText::FromString(BindProperty->PropertyClass->GetName()),
+					FText::FromString(TemplateClass->GetName()));
+				return false;
+			}
+		}
 	}
 
-	// Function compatibility
-	TTuple<FName, FString> FailedFunction;
-	if (!Private::ValidateFunctionCompatibility(OldClass, TemplateClass, FailedFunction))
-	{
-		OutErrorMessage = FText::Format(
-			LOCTEXT("ReplaceWidgetWithTemplate_FunctionIncompat", "Function '{0}' on the old widget is not compatible with the template class."),
-			FText::FromName(FailedFunction.Key));
-		return false;
-	}
-
-	FName OriginalName = WidgetToReplace->GetFName();
-
+	const bool bCanWidgetHaveBlueprintReferences = WidgetToReplace->bIsVariable;
 	TSharedPtr<FWidgetTemplateClass> Template = MakeShared<FWidgetTemplateClass>(TemplateClass);
 
-	if (ReplaceWidgetsWithTemplateClass(WidgetBlueprint, { WidgetToReplace }, Template, FWidgetBlueprintEditorUtils::EReplaceWidgetNamingMethod::MaintainNameAndReferencesForUnmatchingClass))
+	if (!ReplaceWidgetsWithTemplateClass(WidgetBlueprint, { WidgetToReplace }, Template, FWidgetBlueprintEditorUtils::EReplaceWidgetNamingMethod::MaintainNameAndReferencesForUnmatchingClass))
+	{
+		OutErrorMessage = LOCTEXT("ReplaceWidgetWithTemplate_InnerFailed", "Replacement could not be performed (the widget could not be re-parented in the tree).");
+		return false;
+	}
+
+	if (bCanWidgetHaveBlueprintReferences)
 	{
 		FixupWidgetBlueprintReferences(WidgetBlueprint, OldClass, TemplateClass, OriginalName);
 	}
-
 	return true;
 }
 

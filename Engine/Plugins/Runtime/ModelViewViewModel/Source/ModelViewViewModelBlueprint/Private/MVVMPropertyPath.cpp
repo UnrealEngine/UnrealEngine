@@ -9,8 +9,10 @@
 #include "StructUtils/UserDefinedStruct.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/StructureEditorUtils.h"
+#include "Logging/StructuredLog.h"
 #include "MVVMBlueprintView.h"
 #include "MVVMBlueprintViewModelContext.h"
+#include "MVVMMessageLog.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
 #include "Types/MVVMFieldVariant.h"
 #include "UIComponentWidgetBlueprintExtension.h"
@@ -581,11 +583,25 @@ bool FMVVMBlueprintPropertyPath::OnFieldRenamed(const UBlueprint* InContext, UCl
 			{
 				if (!Path.IsFieldSelfContext() && OwnerStruct)
 				{
+					FName FieldName = Path.GetFieldName(nullptr);
 					// We need to update the stored parent in the path in case the parent changed type
-					FProperty* UpdatedProperty = OwnerStruct->FindPropertyByName(Path.GetFieldName(nullptr));
-					if (ensure(UpdatedProperty))
+					FProperty* UpdatedProperty = OwnerStruct->FindPropertyByName(FieldName);
+					if (UpdatedProperty)
 					{
 						Path = { InContext, UE::MVVM::FMVVMConstFieldVariant(UpdatedProperty) };
+					}
+					else if (const UClass* OwnerClass = Cast<UClass>(OwnerStruct))
+					{
+						if (UFunction* UpdatedFunction = OwnerClass->FindFunctionByName(FieldName))
+						{
+							Path = { InContext, UE::MVVM::FMVVMConstFieldVariant(UpdatedFunction) };
+						}
+					}
+					else
+					{
+						UE_LOGFMT(LogMVVM, Error, "OnFieldRenamed: Field name '{Field}' does not exist in class '{Struct}'. Binding won't compile.",
+							("Field", FieldName.ToString()),
+							("Struct", OwnerStruct->GetName()));
 					}
 				}
 				

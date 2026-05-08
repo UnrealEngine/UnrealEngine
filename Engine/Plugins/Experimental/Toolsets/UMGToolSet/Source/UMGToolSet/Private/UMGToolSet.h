@@ -180,6 +180,63 @@ struct FUMGWidgetClassEntry
 	FText Description;
 };
 
+/**
+ * One member (property or function) on the old widget class that has no compatible counterpart
+ * on the new class, paired with a human-readable explanation: "no member of that name on the new
+ * class" vs "name exists but the type/signature is incompatible".
+ */
+USTRUCT(BlueprintType)
+struct FWidgetUnmatchedMember
+{
+	GENERATED_BODY()
+
+	/** Name of the member on the old class. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	FName Name;
+
+	/** Reason this member couldn't be matched on the new class (missing name or type/signature mismatch). */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	FText Reason;
+};
+
+/**
+ * Result of ReplaceWidgetWithTemplate. Carries success/error state plus the lists of public
+ * members on the old widget that don't have a compatible counterpart on the new widget class.
+ * Each list is split into "still referenced in the outer blueprint" (BP graphs, bindings,
+ * animation property tracks, extension bindings) and the broader "all unmatched" set so
+ * callers can warn the user about references that will dangle. Every entry carries the
+ * per-member reason.
+ */
+USTRUCT(BlueprintType)
+struct FWidgetReplacementReport
+{
+	GENERATED_BODY()
+
+	/** True if the replacement was performed. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	bool bSuccess = false;
+
+	/** List of referenced properties/functions that are missing from the new class. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	FText MissingReferencesWarning;
+
+	/** Blueprint-visible properties on the old class that are missing or type-incompatible on the new class, with per-member reasons. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	TArray<FWidgetUnmatchedMember> UnmatchedProperties;
+
+	/** Subset of UnmatchedProperties that the outer blueprint references through this widget (graphs, bindings, animation property tracks). */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	TArray<FWidgetUnmatchedMember> UnmatchedReferencedProperties;
+
+	/** BlueprintCallable / BlueprintEvent functions and multicast delegates on the old class that are missing or signature-incompatible on the new class, with per-member reasons. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	TArray<FWidgetUnmatchedMember> UnmatchedFunctions;
+
+	/** Subset of UnmatchedFunctions that the outer blueprint's graphs currently reference through this widget. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	TArray<FWidgetUnmatchedMember> UnmatchedReferencedFunctions;
+};
+
 // ============================================================================
 // Toolset
 // ============================================================================
@@ -274,8 +331,8 @@ public:
 	/**
 	 * Returns the Category, Description and if it's a Panel for a single widget class.
 	 * Same per-entry data as ListWidgetClasses, but lets callers query a class they already have
-	 * without scanning every UClass. Returns an empty entry if WidgetClass is null. 
-	 * Can be used to get more information on the class from the Description and Category. 
+	 * without scanning every UClass. Returns an empty entry if WidgetClass is null.
+	 * Can be used to get more information on the class from the Description and Category.
 	 * @param WidgetClass The widget class to inspect.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
@@ -375,17 +432,22 @@ public:
 
 	/**
 	 * Replaces a widget instance in the blueprint's widget tree with a new instance created from a
-	 * different template widget class. Attempts to preserve all references: MVVM bindings, BP graph variable
-	 * references, animation bindings, and delegate bindings. Validates property and
-	 * function upfront and aborts without side effects if validation fails.
+	 * different template widget class. Preserves references for members that exist on both classes
+	 * with a compatible type/signature: bindings, BP graph variable references, animation
+	 * bindings, and delegate bindings. Members without a compatible counterpart on the new class
+	 * are listed in the returned report; references to those members in the outer blueprint will
+	 * become orphaned graph nodes / dangling bindings.
 	 *
 	 * @param WidgetBlueprint    The widget blueprint containing the widget to replace.
 	 * @param WidgetToReplace    The widget instance to replace (must be in WidgetBlueprint's tree).
 	 * @param TemplateClass      The widget class to create the replacement from.
-	 * @return true on success, false if validation failed (no side effects on failure).
+	 * @return Report whose bSuccess flag indicates whether the replacement happened, MissingReferencesWarning
+	 *         describes warnings that need action, and the Unmatched* arrays list members that have no
+	 *         compatible counterpart on the new class (with the *Referenced* subsets being the
+	 *         ones the blueprint actually uses today).
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
-	static bool ReplaceWidgetWithTemplate(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, TSubclassOf<UWidget> TemplateClass);
+	static FWidgetReplacementReport ReplaceWidgetWithTemplate(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, TSubclassOf<UWidget> TemplateClass);
 
 	// ---- Lifecycle ----
 
