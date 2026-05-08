@@ -60,12 +60,25 @@ TSharedRef<SDockTab> FTedsDebuggerModule::OpenTedsDebuggerTab(const FSpawnTabArg
 	.TabRole(ETabRole::MajorTab);
 
 	const TSharedRef<STedsDebugger> TedsDebuggerWidget = SNew(STedsDebugger, MajorTab, SpawnTabArgs.GetOwnerWindow());
-	
+
 	TedsDebuggerInstance = TedsDebuggerWidget;
 
 	MajorTab->SetContent(TedsDebuggerWidget);
-	
+
 	return MajorTab;
+}
+
+void FTedsDebuggerModule::NavigateToDiscoveryRowHandleSearch(RowHandle Row)
+{
+	FTedsDebuggerModule* Module = FModuleManager::GetModulePtr<FTedsDebuggerModule>(TEXT("TedsDebugger"));
+	if (!Module)
+	{
+		return;
+	}
+	if (TSharedPtr<STedsDebugger> Pinned = Module->TedsDebuggerInstance.Pin())
+	{
+		Pinned->FocusDiscoveryRowHandleSearch(Row);
+	}
 }
 } // namespace UE::Editor::DataStorage::Debug
 

@@ -55,9 +55,12 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		UiProvider = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 		checkf(UiProvider, TEXT("Cannot create SResultsView without TEDS UI"));
 
+		TSharedPtr<FMetaData> NavigatorMetaData = MakeShared<FMetaData>();
+		NavigatorMetaData->AddOrSetMutableData("TedsDebugEnableHyperlinkNavToDiscoveryTab", true);
+
 		// Create a custom column for the table viewer to display row handles
 		CreateRowHandleColumn();
-	
+
 		QueryNode = MakeShared<FQueryNode>(Model->GetTedsInterface());
 		
 		ChildSlot
@@ -91,6 +94,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 				.Value(0.5f)
 				[
 					SAssignNew(RowDetailsNavigator, SRowDetailsNavigator)
+						.DataMetaData(NavigatorMetaData)
 				]
 			]
 			+SVerticalBox::Slot()

@@ -10,6 +10,8 @@ namespace UE::Editor::DataStorage
 
 void SRowDetailsNavigator::Construct(const FArguments& InArgs)
 {
+	DataMetaData = InArgs._DataMetaData;
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -80,6 +82,7 @@ void SRowDetailsNavigator::OnBreadcrumbClicked(const RowHandle& Row)
 TSharedRef<SRowDetails> SRowDetailsNavigator::CreatePanel()
 {
 	return SNew(SRowDetails)
+		.DataMetaData(DataMetaData)
 		.OnRelatedRowSelected_Lambda([this](RowHandle RelatedRow)
 		{
 			NavigateTo(RelatedRow);

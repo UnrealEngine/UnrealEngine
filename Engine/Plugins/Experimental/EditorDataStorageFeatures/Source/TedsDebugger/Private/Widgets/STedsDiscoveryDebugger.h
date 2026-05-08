@@ -33,6 +33,9 @@ namespace UE::Editor::DataStorage::Debug
 
 		void Construct(const FArguments& InArgs);
 
+		// Switches the tab to RowHandle search mode and runs the search for the given row.
+		void SetRowHandleSearch(RowHandle Row);
+
 	private:
 
 		TSharedRef<SWidget> CreateToolbar();

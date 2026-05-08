@@ -6,6 +6,7 @@
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "TedsDebuggerModule.h"
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Layout/SBox.h"
 
@@ -47,23 +48,52 @@ TSharedPtr<SWidget> FPackageReferenceWidgetConstructor::CreateWidget(UE::Editor:
 	FNumberFormattingOptions NumberFormattingOptions;
 	NumberFormattingOptions.SetUseGrouping(false);
 
+	TAttribute<FText> TextAttribute = Binder.BindData(&FTypedElementPackageReference::Row,
+		[NumberFormattingOptions](const RowHandle& Row)
+		{
+			return FText::AsNumber(Row, &NumberFormattingOptions);
+		});
+
+	TAttribute<FText> TooltipAttribute = Binder.BindData(&FTypedElementPackageReference::Row,
+		[DataStorage](const RowHandle& Row)
+		{
+			if (const FTypedElementPackagePathColumn* PathColumn = DataStorage->GetColumn<FTypedElementPackagePathColumn>(Row))
+			{
+				return FText::FromString(PathColumn->Path);
+			}
+			return FText::GetEmpty();
+		});
+
+	UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = Arguments.FindGeneric("TedsDebugEnableHyperlinkNavToDiscoveryTab");
+	const bool *bHyperlinkEnabled = MetaDataEntryView.TryGetExact<bool>();
+
+	if (bHyperlinkEnabled && *bHyperlinkEnabled)
+	{
+		return SNew(SBox)
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+			[
+				SNew(SHyperlink)
+					.Text(TextAttribute)
+					.ToolTipText(TooltipAttribute)
+					.Style(FAppStyle::Get(), "Common.GotoBlueprintHyperlink")
+					.OnNavigate(FSimpleDelegate::CreateLambda([DataStorage, TargetRow]()
+					{
+						if (const FTypedElementPackageReference* Ref = DataStorage->GetColumn<FTypedElementPackageReference>(TargetRow))
+						{
+							UE::Editor::DataStorage::Debug::FTedsDebuggerModule::NavigateToDiscoveryRowHandleSearch(Ref->Row);
+						}
+					}))
+			];
+	}
+
 	return SNew(SBox)
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
 		[
 			SNew(STextBlock)
-				.Text(Binder.BindData(&FTypedElementPackageReference::Row, [NumberFormattingOptions](const RowHandle& Row)
-				{
-					return FText::AsNumber(Row, &NumberFormattingOptions);
-				}))
-				.ToolTipText(Binder.BindData(&FTypedElementPackageReference::Row, [DataStorage](const RowHandle& Row)
-				{
-					if (const FTypedElementPackagePathColumn* PathColumn = DataStorage->GetColumn<FTypedElementPackagePathColumn>(Row))
-					{
-						return FText::FromString(PathColumn->Path);
-					}
-					return FText::GetEmpty();
-				}))
+				.Text(TextAttribute)
+				.ToolTipText(TooltipAttribute)
 		];
 }
 

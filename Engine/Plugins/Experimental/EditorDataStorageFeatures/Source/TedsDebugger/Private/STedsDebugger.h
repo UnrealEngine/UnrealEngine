@@ -13,12 +13,13 @@ namespace UE::Editor::DataStorage
 	namespace Debug
 	{
 		enum class EQueryEditorTabs;
-		
+		class SDiscoveryDebuggerTab;
+
 		class STedsDebugger : public SCompoundWidget
 		{
 		public:
 
-			SLATE_BEGIN_ARGS(STedsDebugger) 
+			SLATE_BEGIN_ARGS(STedsDebugger)
 			{
 			}
 			SLATE_END_ARGS()
@@ -35,6 +36,10 @@ namespace UE::Editor::DataStorage
 			* @param ConstructUnderWindow The window in which this widget is being constructed.
 			*/
 			void Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow);
+
+			// Activates the Discover sub-tab and runs a RowHandle search for the given row.
+			void FocusDiscoveryRowHandleSearch(RowHandle Row);
+
 		private:
 			QueryEditor::FTedsQueryEditorModel* FindQueryEditorModel(const EQueryEditorTabs QueryTabIdentifier);
 			static FName GetQueryTabName(const EQueryEditorTabs QueryTabIdentifier);
@@ -52,6 +57,10 @@ namespace UE::Editor::DataStorage
 	
 			// Holds the tab manager that manages the front-end's tabs.
 			TSharedPtr<FTabManager> TabManager;
+
+			// Cached weak reference to the Discover sub-tab content widget so we can drive
+			// it from outside (e.g. clicking a RowHandle hyperlink elsewhere in the debugger).
+			TWeakPtr<SDiscoveryDebuggerTab> DiscoveryTabWidget;
 
 			// Table Viewer
 			QueryHandle TableViewerQuery;

@@ -50,6 +50,22 @@ STedsDebugger::~STedsDebugger()
 	}
 }
 
+void STedsDebugger::FocusDiscoveryRowHandleSearch(RowHandle Row)
+{
+	if (!TabManager)
+	{
+		return;
+	}
+
+	// Bring the Discover sub-tab to the front (opens it if it was closed in the layout).
+	TabManager->TryInvokeTab(FTabId(Private::DiscoveryTabName));
+
+	if (TSharedPtr<SDiscoveryDebuggerTab> Discovery = DiscoveryTabWidget.Pin())
+	{
+		Discovery->SetRowHandleSearch(Row);
+	}
+}
+
 void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow)
 {
 	// Create the tab manager for our sub tabs
@@ -228,7 +244,9 @@ TSharedRef<SDockTab> STedsDebugger::SpawnDiscoverTab(const FSpawnTabArgs& Args)
 		.TabRole(ETabRole::PanelTab)
 		.Label(LOCTEXT("TedsDebugger_DiscoverDisplayName", "Discover"));
 
-	DockTab->SetContent(SNew(SDiscoveryDebuggerTab));
+	TSharedRef<SDiscoveryDebuggerTab> DiscoveryWidget = SNew(SDiscoveryDebuggerTab);
+	DiscoveryTabWidget = DiscoveryWidget;
+	DockTab->SetContent(DiscoveryWidget);
 	return DockTab;
 }
 
