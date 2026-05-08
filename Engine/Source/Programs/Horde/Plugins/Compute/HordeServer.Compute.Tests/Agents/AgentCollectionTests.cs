@@ -561,6 +561,47 @@ public class AgentCollectionTests : ComputeTestSetup
 		Assert.AreEqual(expectedToolId, actual.ToString());
 	}
 
+	[TestMethod]
+	public async Task FindAsync_ReturnsNonDeletedAgentAsync()
+	{
+		// _agent is freshly inserted via AddAsync; the Deleted field is absent in BSON
+		// (BsonIgnoreIfDefault on a default-false bool). This is also the legacy-doc case.
+		List<IAgent> agents = await AgentCollection.FindAsync(
+			poolId: null, modifiedAfter: null, property: null, status: null,
+			enabled: null, includeDeleted: false, consistentRead: true,
+			cancellationToken: default).ToListAsync();
+
+		Assert.IsTrue(agents.Any(a => a.Id == _agent.Id));
+	}
+
+	[TestMethod]
+	public async Task FindAsync_ExcludesDeletedAgentAsync()
+	{
+		IAgent? deleted = await _agent.TryDeleteAsync();
+		Assert.IsNotNull(deleted);
+
+		List<IAgent> agents = await AgentCollection.FindAsync(
+			poolId: null, modifiedAfter: null, property: null, status: null,
+			enabled: null, includeDeleted: false, consistentRead: true,
+			cancellationToken: default).ToListAsync();
+
+		Assert.IsFalse(agents.Any(a => a.Id == _agent.Id));
+	}
+
+	[TestMethod]
+	public async Task FindAsync_IncludesDeletedAgent_WhenIncludeDeletedTrueAsync()
+	{
+		IAgent? deleted = await _agent.TryDeleteAsync();
+		Assert.IsNotNull(deleted);
+
+		List<IAgent> agents = await AgentCollection.FindAsync(
+			poolId: null, modifiedAfter: null, property: null, status: null,
+			enabled: null, includeDeleted: true, consistentRead: true,
+			cancellationToken: default).ToListAsync();
+
+		Assert.IsTrue(agents.Any(a => a.Id == _agent.Id));
+	}
+
 	private async Task UpdateAgentAsync()
 	{
 		IAgent? agent = await AgentCollection.GetAsync(_agent.Id);

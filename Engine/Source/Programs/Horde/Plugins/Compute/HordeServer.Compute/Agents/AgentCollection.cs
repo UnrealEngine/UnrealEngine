@@ -686,7 +686,7 @@ namespace HordeServer.Agents
 			FilterDefinition<AgentDocument> filter = filterBuilder.Empty;
 			if (!includeDeleted)
 			{
-				filter &= filterBuilder.Ne(x => x.Deleted, true);
+				filter &= filterBuilder.In<bool?>(nameof(AgentDocument.Deleted), new bool?[] { false, null });
 			}
 
 			if (poolId != null)
