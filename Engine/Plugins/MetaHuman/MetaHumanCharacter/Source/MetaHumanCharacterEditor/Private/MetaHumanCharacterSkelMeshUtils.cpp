@@ -717,19 +717,11 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(TSharedRef<IDNARead
 	if (EnumHasAnyFlags(InUpdateFlags, EUpdateFlags::DNA))
 	{
 		// Set the Reader of DNA in skeletal mesh AssetUserData
-		USkelMeshDNAUtils::SetDNAReader(OutSkeletalMesh, InDNAReader, ERigLogicInitPolicy::Defer);
+		USkelMeshDNAUtils::SetDNAReader(OutSkeletalMesh, InDNAReader);
 		UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(OutSkeletalMesh);
 		if (DNAAsset)
 		{
 			DNAAsset->ConvertDNAReaderToInitialSource();
-		}
-		else
-		{
-			UDNAAsset* LegacyDNAAsset = USkelMeshDNAUtils::GetMeshDNA(OutSkeletalMesh);
-			if (LegacyDNAAsset)
-			{
-				LegacyDNAAsset->ConvertDNAReaderToInitialSource();
-			}
 		}
 	}
 
@@ -1531,7 +1523,8 @@ USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(con
 		Skeleton = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetCharacterPluginBodySkeletonPath());
 	}
 	
-	FDNAConfig DNAConfig = FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform);
+	FDNAConfig DNAConfig = FDNAConfig::Legacy();
+	DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
 	if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InAssetName, InAssetPath, InDNAReader, Skeleton, DNAConfig))
 	{
 		// Interchange system doesn't make an asset transient when the transient path is supplied

@@ -128,7 +128,7 @@ static UDNA* CreateDNAAsset(const FString& InPackagePath, const FString& InAsset
 
 	UPackage* NewPackage = CreatePackage(*PackageName);
 	UDNA* NewDNA = NewObject<UDNA>(NewPackage, FName(*AssetName));
-	NewDNA->SetDNAReader(InDNAReader, ERigLogicInitPolicy::Defer);
+	NewDNA->SetDNAReader(InDNAReader);
 	NewDNA->ConvertDNAReaderToInitialSource();
 	NewDNA->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
 

@@ -91,13 +91,9 @@ public:
 	UE_API void PreSave(FObjectPreSaveContext SaveContext);
 
 	/** Used when importing behavior into archetype SkelMesh in the editor,
-	* and when updating SkeletalMesh runtime with GeneSplicer.
-	*
-	* Pass ERigLogicInitPolicy::Defer when this call is immediately followed by another
-	* operation that rebuilds the runtime context (e.g. ConvertDNAReaderToInitialSource)
-	* to avoid constructing an FRigLogic that will be thrown away.
+	* and when updating SkeletalMesh runtime with GeneSplicer
 	**/
-	UE_API void SetDNAReader(TSharedPtr<IDNAReader> SourceDNAReader, ERigLogicInitPolicy InitPolicy = ERigLogicInitPolicy::Initialize);
+	UE_API void SetDNAReader(TSharedPtr<IDNAReader> SourceDNAReader);
 
 	/** Initialize this object for use at runtime from another instance that has already been
 	  * initialized. 

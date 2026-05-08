@@ -29,7 +29,8 @@ static TSharedPtr<IDNAReader> ReloadDNAInUESpace(TSharedPtr<IDNAReader> InDNARea
 	DNAWriter->setFrom(InDNAReader->Unwrap());
 	DNAWriter->write();
 	MemoryStream->seek(0);
-	FDNAConfig Config = FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform);
+	FDNAConfig Config = FDNAConfig::Legacy();
+	Config.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
 	return LoadDNAFromStream(MemoryStream.get(), Config);
 }
 

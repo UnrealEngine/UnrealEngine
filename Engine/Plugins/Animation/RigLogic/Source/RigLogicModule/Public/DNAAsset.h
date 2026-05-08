@@ -90,13 +90,9 @@ public:
 	UE_API void Serialize(FArchive& Ar) override;
 
 	/** Used when importing behavior into archetype SkelMesh in the editor,
-	* and when updating SkeletalMesh runtime with GeneSplicer.
-	*
-	* Pass ERigLogicInitPolicy::Defer when this call is immediately followed by another
-	* operation that rebuilds the runtime context (e.g. ConvertDNAReaderToInitialSource)
-	* to avoid constructing an FRigLogic that will be thrown away.
+	* and when updating SkeletalMesh runtime with GeneSplicer
 	**/
-	UE_API void SetDNAReader(TSharedPtr<IDNAReader> SourceDNAReader, ERigLogicInitPolicy InitPolicy = ERigLogicInitPolicy::Initialize);
+	UE_API void SetDNAReader(TSharedPtr<IDNAReader> SourceDNAReader);
 	
 	UE_DEPRECATED(5.8, "This function has been deprecated, use SetDNAReader instead")
 	UE_API void SetBehaviorReader(TSharedPtr<IDNAReader> SourceDNAReader);

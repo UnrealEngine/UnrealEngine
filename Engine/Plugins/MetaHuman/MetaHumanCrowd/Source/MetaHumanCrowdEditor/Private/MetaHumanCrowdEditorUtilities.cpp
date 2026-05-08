@@ -1345,7 +1345,7 @@ USkeletalMesh* ConstructMeshFromBundle(
 						FDNACalibSetLODsCommand SetLODsCommand{ LODsToSet };
 						TSharedPtr<FDNACalibDNAReader> OutputDNAReader = MakeShared<FDNACalibDNAReader>(DNAReader.Get());
 						SetLODsCommand.Run(OutputDNAReader.Get());
-						USkelMeshDNAUtils::SetDNAReader(Mesh, OutputDNAReader, ERigLogicInitPolicy::Defer);
+						USkelMeshDNAUtils::SetDNAReader(Mesh, OutputDNAReader);
 						if (NewDNAUserData->DNAAsset)
 						{
 							NewDNAUserData->DNAAsset->ConvertDNAReaderToInitialSource();

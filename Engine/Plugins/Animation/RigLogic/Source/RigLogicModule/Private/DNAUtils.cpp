@@ -153,7 +153,7 @@ TSharedPtr<IDNAReader> LoadDNAFromBuffer(TArray<uint8>* DNABuffer, const FDNACon
 TSharedPtr<IDNAReader> ReadDNAFromFile(const FString& Path, EDNADataLayer Layer, uint16_t MaxLOD)
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
-	FDNAConfig DNAConfig = FDNAConfig::Source();
+	FDNAConfig DNAConfig;
 	DNAConfig.Layers = static_cast<int32>(Layer);
 	DNAConfig.MaxLODPerPlatform = FPerPlatformInt(static_cast<int32>(MaxLOD));
 	return LoadDNAFromFileImpl<FLegacyDNAReader<dna::BinaryStreamReader>>(Path, DNAConfig);
@@ -163,7 +163,7 @@ TSharedPtr<IDNAReader> ReadDNAFromFile(const FString& Path, EDNADataLayer Layer,
 TSharedPtr<IDNAReader> ReadDNAFromFile(const FString& Path, EDNADataLayer Layer, TArrayView<uint16_t> LODs)
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
-	FDNAConfig DNAConfig = FDNAConfig::Source();
+	FDNAConfig DNAConfig;
 	DNAConfig.Layers = static_cast<int32>(Layer);
 	DNAConfig.ExactLODs = LODs;
 	return LoadDNAFromFileImpl<FLegacyDNAReader<dna::BinaryStreamReader>>(Path, DNAConfig);
@@ -173,7 +173,7 @@ TSharedPtr<IDNAReader> ReadDNAFromFile(const FString& Path, EDNADataLayer Layer,
 TSharedPtr<IDNAReader> ReadDNAFromBuffer(TArray<uint8>* DNABuffer, EDNADataLayer Layer, uint16_t MaxLOD)
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
-	FDNAConfig DNAConfig = FDNAConfig::Source();
+	FDNAConfig DNAConfig;
 	DNAConfig.Layers = static_cast<int32>(Layer);
 	DNAConfig.MaxLODPerPlatform = FPerPlatformInt(static_cast<int32>(MaxLOD));
 	return LoadDNAFromBufferImpl<FLegacyDNAReader<dna::BinaryStreamReader>>(DNABuffer, DNAConfig);
@@ -183,7 +183,7 @@ TSharedPtr<IDNAReader> ReadDNAFromBuffer(TArray<uint8>* DNABuffer, EDNADataLayer
 TSharedPtr<IDNAReader> ReadDNAFromBuffer(TArray<uint8>* DNABuffer, EDNADataLayer Layer, TArrayView<uint16_t> LODs)
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
-	FDNAConfig DNAConfig = FDNAConfig::Source();
+	FDNAConfig DNAConfig;
 	DNAConfig.Layers = static_cast<int32>(Layer);
 	DNAConfig.ExactLODs = LODs;
 	return LoadDNAFromBufferImpl<FLegacyDNAReader<dna::BinaryStreamReader>>(DNABuffer, DNAConfig);
@@ -229,7 +229,7 @@ void WriteDNAToFile(const IDNAReader* Reader, EDNADataLayer Layer, const FString
 }
 
 template<typename ReaderWrapper>
-static TObjectPtr<class UDNAAsset> LoadDNAAssetFromFileImpl(const FString& InFilePath, UObject* InOuter, EDNADataLayer InLayer, ERigLogicInitPolicy InitPolicy)
+static TObjectPtr<class UDNAAsset> LoadDNAAssetFromFileImpl(const FString& InFilePath, UObject* InOuter, EDNADataLayer InLayer)
 {
 	UDNAAsset* DNAAsset = nullptr;
 	TArray<uint8> DNADataAsBuffer;
@@ -240,7 +240,7 @@ static TObjectPtr<class UDNAAsset> LoadDNAAssetFromFileImpl(const FString& InFil
 		if (TSharedPtr<IDNAReader> DNAReader = LoadDNAFromBufferImpl<ReaderWrapper>(&DNADataAsBuffer, DNAConfig))
 		{
 			DNAAsset = NewObject<UDNAAsset>(InOuter);
-			DNAAsset->SetDNAReader(DNAReader, InitPolicy);
+			DNAAsset->SetDNAReader(DNAReader);
 		}
 	}
 
@@ -261,7 +261,7 @@ TObjectPtr<class UDNA> ReadDNAAssetFromFile(const FString& InFilePath, UObject* 
 		if (TSharedPtr<IDNAReader> DNAReader = ReadDNAFromBuffer(&DNADataAsBuffer, InLayer))
 		{
 			DNAAsset = NewObject<UDNA>(InOuter);
-			DNAAsset->SetDNAReader(DNAReader, ERigLogicInitPolicy::Defer);
+			DNAAsset->SetDNAReader(DNAReader);
 			DNAAsset->ConvertDNAReaderToInitialSource();
 		}
 	}
@@ -271,12 +271,12 @@ TObjectPtr<class UDNA> ReadDNAAssetFromFile(const FString& InFilePath, UObject* 
 
 TObjectPtr<class UDNAAsset> LoadDNAAssetFromFile(const FString& InFilePath, UObject* InOuter, EDNADataLayer InLayer)
 {
-	return LoadDNAAssetFromFileImpl<FDNAReader<dna::BinaryStreamReader>>(InFilePath, InOuter, InLayer, ERigLogicInitPolicy::Initialize);
+	return LoadDNAAssetFromFileImpl<FDNAReader<dna::BinaryStreamReader>>(InFilePath, InOuter, InLayer);
 }
 
 TObjectPtr<class UDNAAsset> GetDNAAssetFromFile(const FString& InFilePath, UObject* InOuter, EDNADataLayer InLayer)
 {
-	TObjectPtr<class UDNAAsset> OutAsset = LoadDNAAssetFromFileImpl<FLegacyDNAReader<dna::BinaryStreamReader>>(InFilePath, InOuter, InLayer, ERigLogicInitPolicy::Defer);
+	TObjectPtr<class UDNAAsset> OutAsset = LoadDNAAssetFromFileImpl<FLegacyDNAReader<dna::BinaryStreamReader>>(InFilePath, InOuter, InLayer);
 	OutAsset->ConvertDNAReaderToInitialSource();
 	return OutAsset;
 }

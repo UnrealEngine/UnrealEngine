@@ -147,7 +147,8 @@ UDNA* UDNAImporter::ImportDNA(const FString Filename, USkeletalMesh* SkeletalMes
 	else if (UDNAAsset* OldDNA = SkeletalMesh->GetAssetUserData<UDNAAsset>())
 	{
 		UDNAConfigHolder* DNAConfigHolder = NewObject<UDNAConfigHolder>();
-		DNAConfigHolder->Config = FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform);
+		DNAConfigHolder->Config = FDNAConfig::Legacy();
+		DNAConfigHolder->Config.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
 		ImportTask->Options = DNAConfigHolder;
 	}
 	else
