@@ -9,10 +9,6 @@
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollection.h"
 
-#include "ChaosClothAsset/ClothAssetBase.h"
-#include "Engine/SkeletalMesh.h"
-#include "GroomAsset.h"
-#include "GroomBindingAsset.h"
 #include "Algo/Transform.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultPipelineBase"
@@ -33,7 +29,6 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 		{
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Hair);
-				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
 				Slot.AssemblyInputStruct = FMetaHumanGroomPipelineAssemblyInput::StaticStruct();
 				Slot.AssemblyOutputStruct = FMetaHumanGroomPipelineAssemblyOutput::StaticStruct();
@@ -47,7 +42,6 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Eyebrows);
-				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
 				Slot.AssemblyInputStruct = FMetaHumanGroomPipelineAssemblyInput::StaticStruct();
 				Slot.AssemblyOutputStruct = FMetaHumanGroomPipelineAssemblyOutput::StaticStruct();
@@ -61,7 +55,6 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Beard);
-				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
 				Slot.AssemblyInputStruct = FMetaHumanGroomPipelineAssemblyInput::StaticStruct();
 				Slot.AssemblyOutputStruct = FMetaHumanGroomPipelineAssemblyOutput::StaticStruct();
@@ -75,7 +68,6 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 		
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Mustache);
-				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
 				Slot.AssemblyInputStruct = FMetaHumanGroomPipelineAssemblyInput::StaticStruct();
 				Slot.AssemblyOutputStruct = FMetaHumanGroomPipelineAssemblyOutput::StaticStruct();
@@ -89,7 +81,6 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 		
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Eyelashes);
-				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
 				Slot.AssemblyInputStruct = FMetaHumanGroomPipelineAssemblyInput::StaticStruct();
 				Slot.AssemblyOutputStruct = FMetaHumanGroomPipelineAssemblyOutput::StaticStruct();
@@ -103,7 +94,6 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 				
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Peachfuzz);
-				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
 				Slot.AssemblyInputStruct = FMetaHumanGroomPipelineAssemblyInput::StaticStruct();
 				Slot.AssemblyOutputStruct = FMetaHumanGroomPipelineAssemblyOutput::StaticStruct();
@@ -128,7 +118,6 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 					.Method = EMetaHumanAssemblyOutputMappingMethod::ArrayProperty,
 					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanDefaultAssemblyOutput, ClothData)
 				};
-				Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
 				// This is hidden for now, since the UI doesn't support multi-select. We may expose it later.
 				Slot.bVisibleToUser = false;
 				Slot.bAllowsMultipleSelection = true;
@@ -136,14 +125,12 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(TopGarmentSlotName);
-				Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
 				Slot.TargetSlot = OutfitsSlotName;
 				Slot.SlotColor = FLinearColor(0.3f, 0.5f, 0.85f); // Blue
 			}
 
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(BottomGarmentSlotName);
-				Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
 				Slot.TargetSlot = OutfitsSlotName;
 				Slot.SlotColor = FLinearColor(0.25f, 0.7f, 0.65f); // Teal
 			}
@@ -160,7 +147,6 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 					.Method = EMetaHumanAssemblyOutputMappingMethod::ArrayProperty,
 					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanDefaultAssemblyOutput, SkeletalMeshData)
 				};
-				Slot.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
 				Slot.bAllowsMultipleSelection = true;
 			}
 		}
@@ -168,7 +154,6 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 		// Character
 		{
 			FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Character);
-			Slot.SupportedPrincipalAssetTypes.Add(UMetaHumanCharacter::StaticClass());
 			Slot.SlotColor = FLinearColor(0.9f, 0.45f, 0.25f); // Warm orange
 		}
 	}

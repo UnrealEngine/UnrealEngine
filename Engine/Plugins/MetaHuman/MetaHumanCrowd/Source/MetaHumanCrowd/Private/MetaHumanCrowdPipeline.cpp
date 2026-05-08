@@ -13,9 +13,7 @@
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCrowdLog.h"
 
-#include "ChaosOutfitAsset/OutfitAsset.h"
 #include "Engine/SkeletalMesh.h"
-#include "GroomBindingAsset.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 namespace
@@ -87,7 +85,6 @@ UMetaHumanCrowdPipeline::UMetaHumanCrowdPipeline()
 		{
 			FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(HeadSlotName);
 			Slot.BuildOutputStruct = FMetaHumanCrowdCharacterBuildOutput::StaticStruct();
-			Slot.SupportedPrincipalAssetTypes.Add(UMetaHumanCharacter::StaticClass());
 			Slot.SlotColor = FLinearColor(0.9f, 0.45f, 0.25f); // Warm orange
 		}
 
@@ -95,7 +92,6 @@ UMetaHumanCrowdPipeline::UMetaHumanCrowdPipeline()
 			FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(BodySlotName);
 			Slot.BuildOutputStruct = FMetaHumanCrowdCharacterBuildOutput::StaticStruct();
 			Slot.AssemblyOutputStruct = FMetaHumanCrowdCharacterAssemblyOutput::StaticStruct();
-			Slot.SupportedPrincipalAssetTypes.Add(UMetaHumanCharacter::StaticClass());
 			Slot.SlotColor = FLinearColor(0.85f, 0.7f, 0.55f); // Skin/tan
 		}
 
@@ -110,8 +106,6 @@ UMetaHumanCrowdPipeline::UMetaHumanCrowdPipeline()
 					.Method = EMetaHumanAssemblyOutputMappingMethod::CustomValue
 				};
 				Slot.BuildOutputStruct = FMetaHumanCrowdOutfitBuildOutput::StaticStruct();
-				// TODO: This should be on the editor pipeline, to support pipelines that transform an asset into another type at build time
-				Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
 
 				Slot.bVisibleToUser = false;
 				Slot.bAllowsMultipleSelection = true;
@@ -120,21 +114,18 @@ UMetaHumanCrowdPipeline::UMetaHumanCrowdPipeline()
 			// Virtual slots to allow single-select UI for these garments
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(TopGarmentSlotName);
-				Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
 				Slot.TargetSlot = OutfitsSlotName;
 				Slot.SlotColor = FLinearColor(0.3f, 0.5f, 0.85f); // Blue
 			}
 
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(BottomGarmentSlotName);
-				Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
 				Slot.TargetSlot = OutfitsSlotName;
 				Slot.SlotColor = FLinearColor(0.25f, 0.7f, 0.65f); // Teal
 			}
 
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(ShoesSlotName);
-				Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
 				Slot.TargetSlot = OutfitsSlotName;
 				Slot.SlotColor = FLinearColor(0.55f, 0.45f, 0.3f); // Brown
 			}
@@ -150,7 +141,6 @@ UMetaHumanCrowdPipeline::UMetaHumanCrowdPipeline()
 				{
 					.Method = EMetaHumanAssemblyOutputMappingMethod::CustomValue
 				};
-				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 				Slot.SlotColor = FLinearColor(0.45f, 0.25f, 0.7f); // Purple
 			}
 
@@ -162,7 +152,6 @@ UMetaHumanCrowdPipeline::UMetaHumanCrowdPipeline()
 				{
 					.Method = EMetaHumanAssemblyOutputMappingMethod::CustomValue
 				};
-				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 				Slot.SlotColor = FLinearColor(0.6f, 0.4f, 0.25f); // Brown-orange
 			}
 			
@@ -174,7 +163,6 @@ UMetaHumanCrowdPipeline::UMetaHumanCrowdPipeline()
 				{
 					.Method = EMetaHumanAssemblyOutputMappingMethod::CustomValue
 				};
-				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 				Slot.SlotColor = FLinearColor(0.5f, 0.5f, 0.5f); // Grey
 			}
 
@@ -186,7 +174,6 @@ UMetaHumanCrowdPipeline::UMetaHumanCrowdPipeline()
 				{
 					.Method = EMetaHumanAssemblyOutputMappingMethod::CustomValue
 				};
-				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 				Slot.SlotColor = FLinearColor(0.65f, 0.35f, 0.35f); // Muted red
 			}
 
@@ -198,7 +185,6 @@ UMetaHumanCrowdPipeline::UMetaHumanCrowdPipeline()
 				{
 					.Method = EMetaHumanAssemblyOutputMappingMethod::CustomValue
 				};
-				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 				Slot.SlotColor = FLinearColor(0.4f, 0.55f, 0.35f); // Olive green
 			}
 		}

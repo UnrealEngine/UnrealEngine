@@ -21,7 +21,7 @@ class IDetailsView;
 class SMetaHumanCharacterEditorAssetViewsPanel;
 class UMetaHumanCharacter;
 class UMetaHumanCharacterEditorWardrobeTool;
-class UMetaHumanCharacterPipelineSpecification;
+class UMetaHumanCharacterEditorPipelineSpecification;
 
 /** View for displaying the Wardrobe Tool in the MetahHumanCharacter editor */
 class SMetaHumanCharacterEditorWardrobeToolView
@@ -89,7 +89,7 @@ private:
 	TArray<FMetaHumanCharacterAssetViewItem> GetWardrobeIndividualAssets(const FName& SlotName) const;
 
 	/** Gets the sections array for the wardrobe asset views panel. */
-	TArray<FMetaHumanCharacterAssetsSection> GetWardrobeAssetViewsSections(const UMetaHumanCharacter* InCharacter, const UMetaHumanCharacterPipelineSpecification* InSpec) const;
+	TArray<FMetaHumanCharacterAssetsSection> GetWardrobeAssetViewsSections(const UMetaHumanCharacter* InCharacter, const UMetaHumanCharacterEditorPipelineSpecification* InSpec) const;
 
 	/** True if item is considered valid to be applied in the character */
 	bool IsItemValid(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const;

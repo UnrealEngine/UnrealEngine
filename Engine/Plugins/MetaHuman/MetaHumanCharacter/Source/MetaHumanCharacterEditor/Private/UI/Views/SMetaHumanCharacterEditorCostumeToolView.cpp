@@ -10,6 +10,7 @@
 #include "MetaHumanCharacterEditorWardrobeSettings.h"
 #include "MetaHumanInstance.h"
 #include "MetaHumanCollection.h"
+#include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanWardrobeItem.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -29,9 +30,12 @@ namespace UE::MetaHuman::Private
 	template<typename T>
 	bool SlotSupportsType(TObjectPtr<UMetaHumanCollection> Collection, const FName& InSlotName)
 	{
-		if (const FMetaHumanCharacterPipelineSlot* Slot = Collection->GetPipeline()->GetSpecification()->Slots.Find(InSlotName))
+		if (const UMetaHumanCollectionEditorPipeline* EditorPipeline = Collection->GetEditorPipeline())
 		{
-			return Slot->SupportsAssetType(T::StaticClass());
+			if (const FMetaHumanCharacterPipelineSlotEditorData* SlotEditorEntry = EditorPipeline->GetSpecification()->SlotEditorData.Find(InSlotName))
+			{
+				return SlotEditorEntry->SupportsAssetType(T::StaticClass());
+			}
 		}
 
 		return false;

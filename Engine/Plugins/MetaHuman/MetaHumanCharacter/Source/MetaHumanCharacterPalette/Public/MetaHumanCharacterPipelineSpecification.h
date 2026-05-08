@@ -122,21 +122,6 @@ struct FMetaHumanCharacterPipelineSlot
 public:
 	UE_API bool IsVirtual() const;
 
-	/** Returns true if the given asset is accepted by this slot */
-	UE_API bool SupportsAsset(const FAssetData& Asset) const;
-
-	/** Returns true if the given asset class is supported by the slot */
-	UE_API bool SupportsAssetType(TNotNull<const UClass*> AssetType) const;
-
-	/*
-	 * The asset types accepted by this slot.
-	 * 
-	 * If this is a virtual slot, SupportedPrincipalAssetTypes on this slot must be a subset of 
-	 * the target slot's SupportedPrincipalAssetTypes.
-	 */
-	UPROPERTY()
-	TArray<TSoftClassPtr<UObject>> SupportedPrincipalAssetTypes;
-
 	/**
 	 * The type of the PipelineProperties struct stored on FMetaHumanCharacterPaletteItem for 
 	 * items in this slot.

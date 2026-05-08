@@ -2,10 +2,16 @@
 
 #include "MetaHumanCharacterTestEditorPipeline.h"
 
+#include "MetaHumanCharacterEditorPipelineSpecification.h"
 #include "MetaHumanWardrobeItem.h"
 #include "Tests/MetaHumanCharacterTestPipeline.h"
 
 #include "AssetRegistry/AssetData.h"
+
+void UMetaHumanCharacterTestEditorPipeline::SetSpecification(UMetaHumanCharacterEditorPipelineSpecification* InSpecification)
+{
+	Specification = InSpecification;
+}
 
 void UMetaHumanCharacterTestEditorPipeline::BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const
 {
@@ -31,7 +37,7 @@ bool UMetaHumanCharacterTestEditorPipeline::TryUnpackInstanceAssets(
 
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanCharacterTestEditorPipeline::GetSpecification() const
 {
-	return GetDefault<UMetaHumanCharacterEditorPipelineSpecification>();
+	return Specification ? Specification.Get() : GetDefault<UMetaHumanCharacterEditorPipelineSpecification>();
 }
 
 TSubclassOf<AActor> UMetaHumanCharacterTestEditorPipeline::GetEditorActorClass() const

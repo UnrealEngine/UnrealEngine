@@ -234,31 +234,62 @@ UMetaHumanDefaultEditorPipelineBase::UMetaHumanDefaultEditorPipelineBase()
 	{
 		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Hair);
 		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
+		Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 	}
 
 	{
 		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Eyebrows);
 		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
+		Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 	}
 
 	{
 		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Beard);
 		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
+		Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 	}
-		
+
 	{
 		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Mustache);
 		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
+		Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 	}
-		
+
 	{
 		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Eyelashes);
 		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
+		Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 	}
-				
+
 	{
 		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Peachfuzz);
 		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
+		Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
+	}
+
+	{
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UMetaHumanDefaultPipelineBase::OutfitsSlotName);
+		Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
+	}
+
+	{
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UMetaHumanDefaultPipelineBase::TopGarmentSlotName);
+		Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
+	}
+
+	{
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UMetaHumanDefaultPipelineBase::BottomGarmentSlotName);
+		Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
+	}
+
+	{
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UMetaHumanDefaultPipelineBase::SkeletalMeshSlotName);
+		Slot.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
+	}
+
+	{
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Character);
+		Slot.SupportedPrincipalAssetTypes.Add(UMetaHumanCharacter::StaticClass());
 	}
 
 	FaceSkeleton = FSoftObjectPath(FMetaHumanCommonDataUtils::GetCharacterPluginFaceSkeletonPath());
