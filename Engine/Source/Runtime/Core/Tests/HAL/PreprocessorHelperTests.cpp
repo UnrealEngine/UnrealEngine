@@ -91,19 +91,28 @@ TEST_CASE_NAMED(FPreprocessorHelperApplyTest, "System::Core::HAL::UE_FOR_EACH", 
 	const char* Strings[] = {
 		UE_FOR_EACH(UE_STRINGIZE, (One), (Two), (Three)),
 		UE_FOR_EACH(UE_STRINGIZE, One, Two, Three),
-		UE_FOR_EACH(TESTMACRO, (One, 1), (Two, 2), (Three, 3))
+		UE_FOR_EACH(TESTMACRO, (One, 1), (Two, 2), (Three, 3)),
+		UE_FOR_EACH_IN_TUPLE(UE_STRINGIZE, ((One), (Two), (Three))),
+		UE_FOR_EACH_IN_TUPLE(UE_STRINGIZE, (One, Two, Three)),
+		UE_FOR_EACH_IN_TUPLE(TESTMACRO, ((One, 1), (Two, 2), (Three, 3)))
 	};
-	static_assert(UE_ARRAY_COUNT(Strings) == 3);
+	static_assert(UE_ARRAY_COUNT(Strings) == 6);
 	CHECK(FCStringAnsi::Strcmp(Strings[0], "OneTwoThree") == 0);
 	CHECK(FCStringAnsi::Strcmp(Strings[1], "OneTwoThree") == 0);
 	CHECK(FCStringAnsi::Strcmp(Strings[2], "One1Two2Three3") == 0);
+	CHECK(FCStringAnsi::Strcmp(Strings[3], "OneTwoThree") == 0);
+	CHECK(FCStringAnsi::Strcmp(Strings[4], "OneTwoThree") == 0);
+	CHECK(FCStringAnsi::Strcmp(Strings[5], "One1Two2Three3") == 0);
 
 	const char* StringsSeparated[] = {
 		UE_FOR_EACH_WITH_SEPARATOR(UE_STRINGIZE, UE_COMMA, (One), (Two), (Three)),
 		UE_FOR_EACH_WITH_SEPARATOR(UE_STRINGIZE, UE_COMMA, One, Two, Three),
-		UE_FOR_EACH_WITH_SEPARATOR(TESTMACRO, UE_COMMA, (One, 1), (Two, 2), (Three, 3))
+		UE_FOR_EACH_WITH_SEPARATOR(TESTMACRO, UE_COMMA, (One, 1), (Two, 2), (Three, 3)),
+		UE_FOR_EACH_IN_TUPLE_WITH_SEPARATOR(UE_STRINGIZE, UE_COMMA, ((One), (Two), (Three))),
+		UE_FOR_EACH_IN_TUPLE_WITH_SEPARATOR(UE_STRINGIZE, UE_COMMA, (One, Two, Three)),
+		UE_FOR_EACH_IN_TUPLE_WITH_SEPARATOR(TESTMACRO, UE_COMMA, ((One, 1), (Two, 2), (Three, 3)))
 	};
-	static_assert(UE_ARRAY_COUNT(StringsSeparated) == 9);
+	static_assert(UE_ARRAY_COUNT(StringsSeparated) == 18);
 	CHECK(FCStringAnsi::Strcmp(StringsSeparated[0], "One") == 0);
 	CHECK(FCStringAnsi::Strcmp(StringsSeparated[1], "Two") == 0);
 	CHECK(FCStringAnsi::Strcmp(StringsSeparated[2], "Three") == 0);
@@ -113,12 +122,27 @@ TEST_CASE_NAMED(FPreprocessorHelperApplyTest, "System::Core::HAL::UE_FOR_EACH", 
 	CHECK(FCStringAnsi::Strcmp(StringsSeparated[6], "One1") == 0);
 	CHECK(FCStringAnsi::Strcmp(StringsSeparated[7], "Two2") == 0);
 	CHECK(FCStringAnsi::Strcmp(StringsSeparated[8], "Three3") == 0);
+	CHECK(FCStringAnsi::Strcmp(StringsSeparated[9], "One") == 0);
+	CHECK(FCStringAnsi::Strcmp(StringsSeparated[10], "Two") == 0);
+	CHECK(FCStringAnsi::Strcmp(StringsSeparated[11], "Three") == 0);
+	CHECK(FCStringAnsi::Strcmp(StringsSeparated[12], "One") == 0);
+	CHECK(FCStringAnsi::Strcmp(StringsSeparated[13], "Two") == 0);
+	CHECK(FCStringAnsi::Strcmp(StringsSeparated[14], "Three") == 0);
+	CHECK(FCStringAnsi::Strcmp(StringsSeparated[15], "One1") == 0);
+	CHECK(FCStringAnsi::Strcmp(StringsSeparated[16], "Two2") == 0);
+	CHECK(FCStringAnsi::Strcmp(StringsSeparated[17], "Three3") == 0);
 
 	// Test empty var-args
 	const char* NoArgsStrings[] = {
 		"Prefix",
 		UE_FOR_EACH(UE_STRINGIZE)
 		UE_FOR_EACH(TESTMACRO)
+		UE_FOR_EACH_WITH_SEPARATOR(UE_STRINGIZE, UE_COMMA)
+		UE_FOR_EACH_WITH_SEPARATOR(TESTMACRO, UE_COMMA)
+		UE_FOR_EACH_IN_TUPLE(UE_STRINGIZE, ())
+		UE_FOR_EACH_IN_TUPLE(TESTMACRO, ())
+		UE_FOR_EACH_IN_TUPLE_WITH_SEPARATOR(UE_STRINGIZE, UE_COMMA, ())
+		UE_FOR_EACH_IN_TUPLE_WITH_SEPARATOR(TESTMACRO, UE_COMMA, ())
 	};
 	static_assert(UE_ARRAY_COUNT(NoArgsStrings) == 1);
 
