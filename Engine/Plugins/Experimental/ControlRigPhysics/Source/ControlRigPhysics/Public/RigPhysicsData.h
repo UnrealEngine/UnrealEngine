@@ -851,7 +851,7 @@ struct FRigPhysicsSolverSettings
 	float PositionThresholdForReset = 10000.0f;
 
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
-	bool bResetFromKinematicSpeed = true;
+	bool bResetFromKinematicSpeed = false;
 
 	// If any kinematic object in the simulation exceeds this speed, we will reset the velocities
 	// of all objects in the simulation. This is to detect problems - for example if the
