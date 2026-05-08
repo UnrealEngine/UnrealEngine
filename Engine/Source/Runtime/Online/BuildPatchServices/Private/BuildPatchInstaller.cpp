@@ -1024,6 +1024,7 @@ namespace BuildPatchServices
 				RunningOptimisedDeltas.Add(FManifestInfoDeltaPair{ InstallerAction, MoveTemp(OptimisedDelta) });
 			}
 		}
+		int32 InstallActionIndex = 0;
 		for (FManifestInfoDeltaPair& RunningOptimisedDelta : RunningOptimisedDeltas)
 		{
 			FBuildPatchInstallerAction& InstallerAction = RunningOptimisedDelta.Get<0>();
@@ -1042,6 +1043,8 @@ namespace BuildPatchServices
 				}
 				else
 				{
+					bool bGotOptimizedDelta = InstallerAction.TryGetSharedInstallManifest() != OptimisedDeltaResult.GetValue();
+					UE_LOG(LogBuildPatchServices, Display, TEXT("InstallAction %d %s"), InstallActionIndex, bGotOptimizedDelta ? TEXT("HAS optimized delta") : TEXT("DOES NOT HAVE optimized delta"));
 					InstallerAction.SetDeltaManifest(OptimisedDeltaResult.GetValue().ToSharedRef());
 				}
 				// Report delta manifest use and response code to analytics.
@@ -1054,6 +1057,7 @@ namespace BuildPatchServices
 				bInstallerInitSuccess = false;
 				break;
 			}
+			InstallActionIndex++;
 		}
 
 		// We can now build out any systems that need late construction but can survive between retries.
@@ -1719,7 +1723,7 @@ namespace BuildPatchServices
 		const bool bHasCorruptFiles = CorruptFiles.Num() > 0;
 
 		GenerateFilesToConstruct(FilesToConstruct, ManifestSet.Get(), CorruptFiles, TaggedFiles, OutdatedFiles, bIsPrereqOnly);
-		UE_LOGF(LogBuildPatchServices, Log, "Requiring %d files", FilesToConstruct.Num());
+		UE_LOGF(LogBuildPatchServices, Display, "Requiring %d files (tagged: %d), install actions %d", FilesToConstruct.Num(), TaggedFiles.Num(), InstallerActions.Num());
 
 		if (!FilesToConstruct.IsEmpty() && Configuration.CloudDirectories.IsEmpty())
 		{
