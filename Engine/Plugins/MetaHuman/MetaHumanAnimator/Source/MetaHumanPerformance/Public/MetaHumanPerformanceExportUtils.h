@@ -21,10 +21,10 @@ enum class EPerformanceExportRange : uint8
 };
 
 UENUM()
-enum class EPerformanceExportBodyAnimationType
+enum class EPerformanceExportSkeleton
 {
-	ActorCompatible        UMETA(DisplayName = "Actor Compatible"),
-	TargetCompatible       UMETA(DisplayName = "Target Compatible"),
+	CreatedSkeleton        UMETA(DisplayName = "Created Skeleton"),
+	ExistingSkeleton	   UMETA(DisplayName = "Existing Skeleton"),
 	Raw					   UMETA(Hidden, DisplayName = "Raw")
 };
 
@@ -45,7 +45,8 @@ public:
 		, bAutoSaveAnimSequence(true)
 		, bFortniteCompatibility(true)
 		, ExportRange(EPerformanceExportRange::WholeSequence)
-		, bRemoveRedundantKeys(true)
+		, bExportFace(true)
+		, bRemoveRedundantCurveKeys(true)
 	{}
 
 	// Whether or not to enable the Head Movement in the exported Animation Sequence, default to true if head pose available
@@ -81,25 +82,26 @@ public:
 			  meta = (EditCondition = "IsBodyTrackerEnabled()", EditConditionHides))
 	uint8 bExportBody : 1;
 
-	// How body animation is exported.
-		// Actor Compatible: bake onto a duplicate of the source skeletal mesh (preserves source proportions).
-		// Target Compatible: retarget onto the user-selected target skeleton via IK Retargeting. 
+	// On which skeleton the animation is exported
+		// Created Skeleton: bake onto a duplicate of the source skeletal mesh (preserves source proportions).
+		// Existing Skeleton: retarget onto the user-selected target skeleton via IK Retargeting. 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings",
 			  meta = (EditCondition = "IsBodyTrackerEnabled() && bExportBody", EditConditionHides))
-	EPerformanceExportBodyAnimationType ExportBodyAnimationType = EPerformanceExportBodyAnimationType::ActorCompatible;
+	EPerformanceExportSkeleton ExportSkeleton = EPerformanceExportSkeleton::CreatedSkeleton;
 
 	// The Skeleton or Skeletal Mesh to be used when recording the Animation Sequence
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings", 
-			  meta = (AllowedClasses = "/Script/Engine.Skeleton, /Script/Engine.SkeletalMesh", EditCondition = "(bExportFace && !bExportBody) || (bExportBody && ExportBodyAnimationType == EPerformanceExportBodyAnimationType::TargetCompatible)", EditConditionHides))
+			  meta = (AllowedClasses = "/Script/Engine.Skeleton, /Script/Engine.SkeletalMesh", EditCondition = "(bExportFace && !bExportBody) || (bExportBody && ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton)", EditConditionHides))
 	TObjectPtr<UObject> TargetSkeletonOrSkeletalMesh;
 
 	// This defines how values between keys are calculated for curves
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings");
 	TEnumAsByte<ERichCurveInterpMode> CurveInterpolation = ERichCurveInterpMode::RCIM_Linear;
 
-	// Whether or not to remove redundant keys, default to true
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings")
-	uint8 bRemoveRedundantKeys : 1;
+	// Whether or not to remove redundant curve keys, default to true
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings",
+			  meta = (ScriptName = "remove_redundant_curve_keys;remove_redundant_keys"))
+	uint8 bRemoveRedundantCurveKeys : 1;
 
 	// The name of the level sequence. If bShowExportDialog is true the user will be able to select this value
 	UPROPERTY(BlueprintReadWrite, Category = "Asset Placement")
