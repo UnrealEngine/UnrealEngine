@@ -32,6 +32,8 @@ enum class EByteBufferStructuredSize
 	Uint2,
 	Uint4,
 	Uint8,
+	Uint12,
+	Uint16,
 	Count
 };
 
@@ -39,6 +41,16 @@ enum class EByteBufferStructuredSize
 struct FUint8
 {
 	uint32 Values[8];
+};
+
+struct FUint12
+{
+	uint32 Values[12];
+};
+
+struct FUint16
+{
+	uint32 Values[16];
 };
 
 class FByteBufferShader : public FGlobalShader
@@ -212,6 +224,8 @@ class FRDGByteBufferShader : public FGlobalShader
 		SHADER_PARAMETER(uint32, SrcOffset)
 		SHADER_PARAMETER(uint32, DstOffset)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float4>, DstBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FUint16>, DstStructuredBuffer16x)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FUint12>, DstStructuredBuffer12x)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FUint8>, DstStructuredBuffer8x)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint4>, DstStructuredBuffer4x)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint2>, DstStructuredBuffer2x)
@@ -235,6 +249,8 @@ class FRDGMemcpyCS : public FRDGByteBufferShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FRDGByteBufferShader::FParameters, Common)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, SrcBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUint16>, SrcStructuredBuffer16x)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUint12>, SrcStructuredBuffer12x)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUint8>, SrcStructuredBuffer8x)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, SrcStructuredBuffer4x)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, SrcStructuredBuffer2x)
@@ -253,6 +269,8 @@ class FRDGScatterCopyCS : public FRDGByteBufferShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FRDGByteBufferShader::FParameters, Common)
 		SHADER_PARAMETER(uint32, NumScatters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, UploadByteAddressBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUint16>, UploadStructuredBuffer16x)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUint12>, UploadStructuredBuffer12x)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUint8>, UploadStructuredBuffer8x)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, UploadStructuredBuffer4x)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, UploadStructuredBuffer2x)
@@ -310,12 +328,19 @@ void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGBuffer* DstResource, FRDGBuff
 
 static EByteBufferStructuredSize GetStructuredBufferElementSize(FRDGBufferUAV * RDGBufferUAV)
 {
-	int32 BytesPerElement = RDGBufferUAV->Desc.Buffer->Desc.BytesPerElement;
-	uint32 Log2NumElements = FMath::FloorLog2(BytesPerElement / 4);
-	checkf((BytesPerElement % 4) == 0 && FMath::IsPowerOfTwo(BytesPerElement / 4) && Log2NumElements < uint32(EByteBufferStructuredSize::Count), TEXT("Unsupported structured buffer BytesPerElement size (%d) for buffer '%s' (supported sizes are 4,8,16,32)."), BytesPerElement, RDGBufferUAV->Name);
-
-	return static_cast<EByteBufferStructuredSize>(Log2NumElements);
-
+	const int32 BytesPerElement = RDGBufferUAV->Desc.Buffer->Desc.BytesPerElement;
+	switch (BytesPerElement)
+	{
+	case 4:  return EByteBufferStructuredSize::Uint1;
+	case 8:  return EByteBufferStructuredSize::Uint2;
+	case 16: return EByteBufferStructuredSize::Uint4;
+	case 32: return EByteBufferStructuredSize::Uint8;
+	case 48: return EByteBufferStructuredSize::Uint12;
+	case 64: return EByteBufferStructuredSize::Uint16;
+	default:
+		checkf(false, TEXT("Unsupported structured buffer BytesPerElement size (%d) for buffer '%s' (supported sizes are 4, 8, 16, 32, 48, 64)."), BytesPerElement, RDGBufferUAV->Name);
+		return EByteBufferStructuredSize::Uint4;
+	}
 }
 
 void MemsetResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, const FMemsetResourceParams& Params)
@@ -364,6 +389,12 @@ void MemsetResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, con
 			break;
 		case EByteBufferStructuredSize::Uint8:
 			PassParameters->DstStructuredBuffer8x = RDGBufferUAV;
+			break;
+		case EByteBufferStructuredSize::Uint12:
+			PassParameters->DstStructuredBuffer12x = RDGBufferUAV;
+			break;
+		case EByteBufferStructuredSize::Uint16:
+			PassParameters->DstStructuredBuffer16x = RDGBufferUAV;
 			break;
 		default:
 			break;
@@ -445,6 +476,14 @@ void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, FRD
 			case EByteBufferStructuredSize::Uint8:
 				PassParameters->SrcStructuredBuffer8x = GetAs<FRDGBufferSRV>(SRV);
 				PassParameters->Common.DstStructuredBuffer8x = RDGBufferUAV;
+				break;
+			case EByteBufferStructuredSize::Uint12:
+				PassParameters->SrcStructuredBuffer12x = GetAs<FRDGBufferSRV>(SRV);
+				PassParameters->Common.DstStructuredBuffer12x = RDGBufferUAV;
+				break;
+			case EByteBufferStructuredSize::Uint16:
+				PassParameters->SrcStructuredBuffer16x = GetAs<FRDGBufferSRV>(SRV);
+				PassParameters->Common.DstStructuredBuffer16x = RDGBufferUAV;
 				break;
 			default:
 				break;
@@ -747,6 +786,14 @@ static void GetScatterCopyParamsAndPermutation(
 		case EByteBufferStructuredSize::Uint8:
 			OutParameters.UploadStructuredBuffer8x = UploadBufferSRV;
 			OutParameters.Common.DstStructuredBuffer8x = RDGBufferUAV;
+			break;
+		case EByteBufferStructuredSize::Uint12:
+			OutParameters.UploadStructuredBuffer12x = UploadBufferSRV;
+			OutParameters.Common.DstStructuredBuffer12x = RDGBufferUAV;
+			break;
+		case EByteBufferStructuredSize::Uint16:
+			OutParameters.UploadStructuredBuffer16x = UploadBufferSRV;
+			OutParameters.Common.DstStructuredBuffer16x = RDGBufferUAV;
 			break;
 		default:
 			break;
