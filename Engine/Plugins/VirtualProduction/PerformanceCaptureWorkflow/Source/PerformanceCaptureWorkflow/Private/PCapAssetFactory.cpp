@@ -2,7 +2,11 @@
 
 
 #include "PCapAssetFactory.h"
+#include "AnalyticsEventAttribute.h"
+#include "EngineAnalytics.h"
+#include "Interfaces/IAnalyticsProvider.h"
 #include "PCapDatabase.h"
+#include "PCapWorkflowCustomization.h"
 #include "AssetToolsModule.h"
 #include "ClassViewerModule.h"
 #include "ClassViewerFilter.h"
@@ -233,7 +237,19 @@ FName UPCapDataTableFactory::GetNewAssetThumbnailOverride() const
 
 UDataTable* UPCapDataTableFactory::MakeNewDataTable(UObject* InParent, FName Name, EObjectFlags Flags)
 {
-	return NewObject<UPCapDataTable>(InParent, Name, Flags);
+	UPCapDataTable* NewTable = NewObject<UPCapDataTable>(InParent, Name, Flags);
+
+	if (NewTable && FEngineAnalytics::IsAvailable())
+	{
+		TArray<FAnalyticsEventAttribute> Attributes;
+		Attributes.Reserve(3);
+		Attributes.Emplace(TEXT("Action"), TEXT("AssetCreated"));
+		Attributes.Emplace(TEXT("AssetClass"), UPCapDataTable::StaticClass()->GetName());
+		Attributes.Emplace(TEXT("RowStruct"), Struct ? Struct->GetName() : TEXT("None"));
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.PerformanceCapture"), Attributes);
+	}
+
+	return NewTable;
 }
 
 #undef  LOCTEXT_NAMESPACE
@@ -318,6 +334,17 @@ UObject* UPCap_DataAssetFactory::FactoryCreateNew(UClass* Class, UObject* InPare
 		NewDataAsset = NewObject<UPCapDataAsset>(InParent, DataAssetClass, Name, Flags | RF_Transactional, Context);
 	}
 	check(NewDataAsset);
+
+	if (NewDataAsset && FEngineAnalytics::IsAvailable())
+	{
+		const UClass* CreatedClass = DataAssetClass ? DataAssetClass.Get() : NewDataAsset->GetClass();
+		TArray<FAnalyticsEventAttribute> Attributes;
+		Attributes.Reserve(2);
+		Attributes.Emplace(TEXT("Action"), TEXT("AssetCreated"));
+		Attributes.Emplace(TEXT("AssetClass"), CreatedClass->GetName());
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.PerformanceCapture"), Attributes);
+	}
+
 	return NewDataAsset;
 }
 

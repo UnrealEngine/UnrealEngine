@@ -3,8 +3,12 @@
 #include "PerformanceCapture.h"
 
 #include "AssetToolsModule.h"
+#include "AnalyticsEventAttribute.h"
 #include "EditorUtilityWidgetBlueprint.h"
 #include "IAssetTools.h"
+#include "EngineAnalytics.h"
+#include "Interfaces/IAnalyticsProvider.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "PerformanceCaptureStyle.h"
 #include "PerformanceCaptureCommands.h"
 #include "ISettingsModule.h"
@@ -61,6 +65,8 @@ void FPerformanceCaptureModule::StartupModule()
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 	AssetTools.RegisterAdvancedAssetCategory("VirtualProduction", LOCTEXT("VirtualProductionCategory", "Virtual Production"));
 
+	IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
+	MainFrameModule.OnMainFrameCreationFinished().AddRaw(this, &FPerformanceCaptureModule::OnMainFrameCreationFinished);
 }
 
 void FPerformanceCaptureModule::ShutdownModule()
@@ -73,7 +79,11 @@ void FPerformanceCaptureModule::ShutdownModule()
 
 	//Clean up nomad tab spawner
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(PerformanceCapturePanelTabName);
-	
+
+	if (IMainFrameModule* MainFrameModule = FModuleManager::GetModulePtr<IMainFrameModule>("MainFrame"))
+	{
+		MainFrameModule->OnMainFrameCreationFinished().RemoveAll(this);
+	}
 
 	UToolMenus::UnRegisterStartupCallback(this);
 
@@ -82,20 +92,41 @@ void FPerformanceCaptureModule::ShutdownModule()
 	FPerformanceCaptureStyle::Shutdown();
 
 	FPerformanceCaptureCommands::Unregister();
-	
+
+}
+
+void FPerformanceCaptureModule::OnMainFrameCreationFinished(TSharedPtr<SWindow> InRootWindow, bool bIsNewProjectWindow)
+{
+	bEditorStartupInProgress = false;
 }
 
 TSharedRef<SDockTab> FPerformanceCaptureModule::OnSpawnMocapManager(const FSpawnTabArgs& SpawnTabArgs)
 {
 	const UPerformanceCaptureSettings* Settings = GetDefault<UPerformanceCaptureSettings>();
-	
-	if(Settings->MocapManagerUI.IsValid())
+
+	if (Settings)
 	{
-		UEditorUtilityWidgetBlueprint* MocapManagerEW = LoadObject<UEditorUtilityWidgetBlueprint>(nullptr, *Settings->MocapManagerUI.ToString(), nullptr, LOAD_None, nullptr);
+		const bool bWidgetLoaded = Settings->MocapManagerUI.IsValid();
 	
-		TSharedRef<SDockTab> TabWidget = MocapManagerEW->SpawnEditorUITab(SpawnTabArgs);
+
+		if (FEngineAnalytics::IsAvailable())
+		{
+			TArray<FAnalyticsEventAttribute> Attributes;
+			Attributes.Reserve(3);
+			Attributes.Emplace(TEXT("Action"), TEXT("MocapManagerTabSpawned"));
+			Attributes.Emplace(TEXT("Trigger"), bEditorStartupInProgress ? TEXT("LayoutRestore") : TEXT("UserInvoked"));
+			Attributes.Emplace(TEXT("WidgetLoaded"), bWidgetLoaded);
+			FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.PerformanceCapture"), Attributes);
+		}
+
+		if(bWidgetLoaded)
+		{
+			UEditorUtilityWidgetBlueprint* MocapManagerEW = LoadObject<UEditorUtilityWidgetBlueprint>(nullptr, *Settings->MocapManagerUI.ToString(), nullptr, LOAD_None, nullptr);
+	
+			TSharedRef<SDockTab> TabWidget = MocapManagerEW->SpawnEditorUITab(SpawnTabArgs);
 		
 			return TabWidget;
+		}
 	}
 	
 	{
