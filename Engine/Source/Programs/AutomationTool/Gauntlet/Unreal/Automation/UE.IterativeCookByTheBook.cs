@@ -24,6 +24,10 @@ namespace UE
 		public IterativeCookByTheBook(UnrealTestContext InContext) : base(InContext)
 		{
 			PacketsStatistics = [];
+			CookRuns = [
+				new CookRunConfig { IsZenStoreUsed = false, IsIncrementalCook = false },
+				new CookRunConfig { IsZenStoreUsed = false, IsIncrementalCook = false }
+			];
 			BaseEditorCommandLine += " -cookcultures=en -IgnoreIniSettingsOutOfDate -legacyiterative";
 		}
 
@@ -40,7 +44,7 @@ namespace UE
 		{
 			base.TickTest();
 
-			if (!IsEditorRestarted && Checker.HasValidated(StatisticsShownKey))
+			if (CookRunIndex == 0 && Checker.HasValidated(StatisticsShownKey))
 			{
 				RestartEditorRole();
 				Checker.AddValidation(PacketsSkippedKey, AreCookedPacketsSkipped);

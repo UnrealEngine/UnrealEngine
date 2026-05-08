@@ -8,14 +8,17 @@ namespace UE
 	{
 		public InterruptedCookByTheBook(UnrealTestContext InContext) : base(InContext)
 		{
-			// Do nothing
+			CookRuns = [
+				new CookRunConfig { IsZenStoreUsed = false, IsIncrementalCook = false },
+				new CookRunConfig { IsZenStoreUsed = false, IsIncrementalCook = false }
+			];
 		}
 
 		public override void TickTest()
 		{
 			base.TickTest();
 
-			if (!IsEditorRestarted && Checker.HasValidated(CookingInProgressKey))
+			if (CookRunIndex == 0 && Checker.HasValidated(CookingInProgressKey))
 			{
 				RestartEditorRole();
 			}
