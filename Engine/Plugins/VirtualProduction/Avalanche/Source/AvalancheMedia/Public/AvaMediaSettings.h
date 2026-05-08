@@ -148,6 +148,13 @@ public:
 	FString PreviewChannelName;
 
 	/**
+	 * Whether to allow re-using the instances of a page when doing preview frame.
+	 * Default to false as preview frame kicks everything existing in the layer of the page to preview.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Rundown")
+	bool bAllowReuseInPreviewFrame = false;
+
+	/**
 	 * Special logic will not play any transition if the RC values are the same.
 	 * This applies to combo templates.
 	 */
