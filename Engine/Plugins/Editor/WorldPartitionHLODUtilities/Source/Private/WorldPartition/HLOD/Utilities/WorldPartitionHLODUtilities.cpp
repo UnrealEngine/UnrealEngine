@@ -29,6 +29,8 @@
 #include "AssetCompilingManager.h"
 #include "BodySetupEnums.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/RuntimeVirtualTextureComponent.h"
+#include "VT/RuntimeVirtualTextureVolume.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreaming.h"
@@ -845,9 +847,66 @@ bool FWorldPartitionHLODUtilities::BuildHLOD(const FHLODBuildParams& InBuildPara
 	UWorld* BuildHLODWorld = UWorld::CreateWorld(EWorldType::Editor, bInformEngineOfWorld, TEXT("BuildHLODWorld"), BuildHLODPackage, bAddToRoot);
 	check(BuildHLODWorld);
 
+	UWorld* SourceWorld = HLODActor->GetWorld();
+
+	// Mirror the source world's RVT volumes into BuildHLODWorld so that materials sampling RVT
+	// (e.g. landscape) render correctly during HLOD capture.
+	{
+		TArray<ARuntimeVirtualTextureVolume*> SourceRVTVolumes;
+		for (TActorIterator<ARuntimeVirtualTextureVolume> It(SourceWorld); It; ++It)
+		{
+			SourceRVTVolumes.Add(*It);
+		}
+
+		if (SourceRVTVolumes.Num())
+		{
+			UActorContainer* ActorContainer = NewObject<UActorContainer>(SourceWorld->PersistentLevel);
+
+			for (ARuntimeVirtualTextureVolume* SourceVolume : SourceRVTVolumes)
+			{
+				SourceVolume->UObject::Rename(nullptr, ActorContainer, REN_DoNotDirty);
+				ActorContainer->Actors.Add(SourceVolume->GetFName(), SourceVolume);
+			}
+
+			FObjectDuplicationParameters Parameters(ActorContainer, BuildHLODWorld->PersistentLevel);
+			Parameters.DestClass = ActorContainer->GetClass();
+			Parameters.FlagMask = RF_AllFlags & ~(RF_MarkAsRootSet | RF_MarkAsNative | RF_HasExternalPackage);
+			Parameters.InternalFlagMask = EInternalObjectFlags_AllFlags;
+			Parameters.DuplicationSeed.Add(SourceWorld->PersistentLevel, BuildHLODWorld->PersistentLevel);
+
+			UActorContainer* ActorContainerDup = (UActorContainer*)StaticDuplicateObjectEx(Parameters);
+			check(ActorContainerDup);
+
+			for (TPair<FName, AActor*> Pair : ActorContainerDup->Actors)
+			{
+				Pair.Value->Rename(nullptr, BuildHLODWorld->PersistentLevel, REN_DoNotDirty);
+			}
+
+			for (ARuntimeVirtualTextureVolume* SourceVolume : SourceRVTVolumes)
+			{
+				SourceVolume->UObject::Rename(nullptr, SourceWorld->PersistentLevel, REN_DoNotDirty);
+			}
+
+			ActorContainer->MarkAsGarbage();
+			ActorContainerDup->MarkAsGarbage();
+		}
+	}
+
 	ON_SCOPE_EXIT
 	{
 		BuildHLODWorld->DestroyWorld(bInformEngineOfWorld);
+
+		// Once the build world (and its RVT proxies) are gone the shared URuntimeVirtualTexture
+		// asset is left with a null producer - source-world RVT sampling would break until
+		// something forced re-registration (map reload, material recompile). Mark the source
+		// components dirty so they re-Initialize the asset and reclaim the producer slot.
+		for (TActorIterator<ARuntimeVirtualTextureVolume> It(SourceWorld); It; ++It)
+		{
+			if (URuntimeVirtualTextureComponent* RVTComponent = It->VirtualTextureComponent)
+			{
+				RVTComponent->MarkRenderStateDirty();
+			}
+		}
 	};
 
 	{
