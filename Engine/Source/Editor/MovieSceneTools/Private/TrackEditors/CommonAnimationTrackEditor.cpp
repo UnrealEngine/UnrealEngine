@@ -2412,6 +2412,7 @@ void FCommonAnimationTrackEditor::ConfigureAutoBake(TArray<FGuid> Bindings)
 									{
 										if (SequencerBaker->FindRecorder(Binding, AnimSequence) == nullptr)
 										{
+											LevelSequence->Modify();
 											TSharedPtr<ISequencerBakeRecorder> Recorder = FAnimSequenceBakeRecorder::CreateRecorderAndAddToBaker(SequencerBaker, Binding, AnimSequence, Item);
 											SequencerBaker->AddRecorderToBake(Recorder);
 										}
@@ -2670,6 +2671,7 @@ bool FCommonAnimationTrackEditor::UnlinkLinkedAnimSequence(UAnimSequence* AnimSe
 					ULevelSequenceAnimSequenceLink* LevelAnimLink = LevelSequenceUserData->GetAssetUserData<ULevelSequenceAnimSequenceLink>();
 					if (LevelAnimLink)
 					{
+						LevelAnimLink->Modify();
 						for (int32 Index = 0; Index < LevelAnimLink->AnimSequenceLinks.Num(); ++Index)
 						{
 							if (LevelAnimLink->AnimSequenceLinks[Index].ResolveAnimSequence() == AnimSequence)
@@ -2678,10 +2680,6 @@ bool FCommonAnimationTrackEditor::UnlinkLinkedAnimSequence(UAnimSequence* AnimSe
 								bDidUnlink = true;
 								break;
 							}
-						}
-						if (LevelAnimLink->AnimSequenceLinks.Num() == 0)
-						{
-							LevelSequenceUserData->RemoveUserDataOfClass(ULevelSequenceAnimSequenceLink::StaticClass());
 						}
 					}
 				}
@@ -2694,11 +2692,19 @@ bool FCommonAnimationTrackEditor::UnlinkLinkedAnimSequence(UAnimSequence* AnimSe
 
 void FCommonAnimationTrackEditor::HandleRemoveAutoBake(TArray<FGuid> Bindings)
 {
-	FScopedTransaction Transaction(LOCTEXT("RemoveAutoBake_Transaction", "Remove AutoBake"));
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencer();
-	for (const FGuid& Binding : Bindings)
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+	if (!SequencerPtr.IsValid())
 	{
-		DeleteLinkedAnimTrackForBinding(WeakSequencer, Binding, /*bOnlyAutoBaked=*/true);
+		return;
+	}
+	if(ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence()))
+	{
+		FScopedTransaction Transaction(LOCTEXT("RemoveAutoBake_Transaction", "Remove AutoBake"));
+		LevelSequence->Modify();
+		for (const FGuid& Binding : Bindings)
+		{
+			DeleteLinkedAnimTrackForBinding(SequencerPtr, Binding, /*bOnlyAutoBaked=*/true);
+		}
 	}
 }
 
