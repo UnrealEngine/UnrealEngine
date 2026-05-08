@@ -58,6 +58,19 @@ static EMaterialTextureParameterType TextureMaterialValueTypeToParameterType(EMa
 	}
 }
 
+// Maps a MIR analysis stage to the EShaderFrequency mask bit.
+static EShaderFrequencyMask StageToShaderFrequencyMask(MIR::EStage Stage)
+{
+	switch (Stage)
+	{
+		case MIR::EStage::Stage_Vertex:		return static_cast<EShaderFrequencyMask>(1u << SF_Vertex);
+		case MIR::EStage::Stage_Pixel:		return static_cast<EShaderFrequencyMask>(1u << SF_Pixel);
+		case MIR::EStage::Stage_Compute:	return static_cast<EShaderFrequencyMask>(1u << SF_Compute);
+	}
+	checkNoEntry();
+	return static_cast<EShaderFrequencyMask>(0);
+}
+
 static void Extern_Analyze(FValueAnalyzer& Analyzer, MIR::FExtern* Extern)
 {
 	MIR::FExternAnalysisContext Context = {
@@ -160,6 +173,12 @@ static void VTPageTableRead_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FVTPag
 
 	// Check if VT layer is already known. Otherwise, acquire VT layer
 	FUniformExpressionSet& UniformExpressionSet = Analyzer.Module->GetCompilationOutput().UniformExpressionSet;
+
+	// Mark the VT stack and the VT texture parameter as used in this stage.
+	EShaderFrequencyMask const FrequencyMask = StageToShaderFrequencyMask(Stage);
+	UniformExpressionSet.AddVTStackShaderFrequencyMask(VTStackIndex, FrequencyMask);
+	UniformExpressionSet.AddTextureShaderFrequencyMask(EMaterialTextureParameterType::Virtual, TextureUniformIndex, FrequencyMask);
+
 	if (VTLayerIndex != INDEX_NONE)
 	{
 		// The layer index in the VT stack is already known, so fetch the page table from the texture object and assign it to the VT stack
@@ -488,37 +507,19 @@ static void TextureUniform_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FTextur
 		default:								return;		// VT / RVT handled via VT stacks
 	}
 
-	EShaderFrequency Frequency;
-	switch (Stage)
-	{
-		case MIR::EStage::Stage_Vertex:		Frequency = SF_Vertex;	break;
-		case MIR::EStage::Stage_Pixel:		Frequency = SF_Pixel;	break;
-		case MIR::EStage::Stage_Compute:	Frequency = SF_Compute;	break;
-		default:							checkNoEntry();			return;
-	}
-
 	Analyzer.Module->GetCompilationOutput().UniformExpressionSet.AddTextureShaderFrequencyMask(
 		ParamType,
 		TextureUniform->Analysis_UniformIndex,
-		static_cast<EShaderFrequencyMask>(1u << Frequency)
+		StageToShaderFrequencyMask(Stage)
 	);
 }
 
 static void SparseVolumeTextureUniform_AnalyzeInStage(FValueAnalyzer& Analyzer, MIR::FSparseVolumeTextureUniform* SVTUniform, MIR::EStage Stage)
 {
-	EShaderFrequency Frequency;
-	switch (Stage)
-	{
-		case MIR::EStage::Stage_Vertex:		Frequency = SF_Vertex;	break;
-		case MIR::EStage::Stage_Pixel:		Frequency = SF_Pixel;	break;
-		case MIR::EStage::Stage_Compute:	Frequency = SF_Compute;	break;
-		default:				checkNoEntry();		return;
-	}
-
 	Analyzer.Module->GetCompilationOutput().UniformExpressionSet.AddTextureShaderFrequencyMask(
 		EMaterialTextureParameterType::SparseVolume,
 		SVTUniform->Analysis_UniformIndex,
-		static_cast<EShaderFrequencyMask>(1u << Frequency)
+		StageToShaderFrequencyMask(Stage)
 	);
 }
 

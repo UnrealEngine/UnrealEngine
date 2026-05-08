@@ -1858,7 +1858,11 @@ struct FEntryPointCodeGen
 				break;
 		}
 
-		Printer << ListSeparator << TEXTVIEW("Parameters.SvPosition.xy");
+		// Lower argument for SvPosition. Not used by TextureComputeVirtualMipLevel overloads.
+		if (VTPageTableRead->MipValueMode != TMVM_MipLevel)
+		{
+			Printer << ListSeparator << TEXTVIEW("Parameters.SvPosition.xy");
+		}
 
 		// Lower final arguments for VT feedback.
 		if (VTPageTableRead->bEnableFeedback && (CurrentStage == MIR::EStage::Stage_Pixel || CurrentStage == MIR::EStage::Stage_Compute))
