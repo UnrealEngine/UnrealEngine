@@ -16,7 +16,8 @@ private:
 	virtual void ShutdownModule() override;
 
 	FTopLevelAssetPath AnimSequenceClassPath;
-
+	FTopLevelAssetPath BlendSpaceClassPath;
+	
 	TArray<FName> PropertiesToUnregisterOnShutdown;
 };
 

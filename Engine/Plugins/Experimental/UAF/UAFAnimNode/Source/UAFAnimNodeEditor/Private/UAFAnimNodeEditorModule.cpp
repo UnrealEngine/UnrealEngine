@@ -16,6 +16,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDataExDetails.h"
 #include "UAF/AnimNodes/UAFSequencePlayer.h"
 #include "RewindDebugger/UAFAnimNodeTrack.h"
+#include "UAF/AnimNodes/UAFBlendSpacePlayer.h"
 
 #define LOCTEXT_NAMESPACE "UAFAnimNodeEditorModule"
 
@@ -39,6 +40,14 @@ void FModule::StartupModule()
 				FUAFSequencePlayerData SequencePlayer;
 				SequencePlayer.Sequence = AnimSequence;
 				return SequencePlayer;
+			});
+	
+	BlendSpaceClassPath = FUAFAnimNodeDataFactory::RegisterAsset<FUAFBlendSpacePlayerData, UBlendSpace>(
+		[](UBlendSpace* BlendSpace)
+			{
+				FUAFBlendSpacePlayerData BlendSpacePlayer;
+				BlendSpacePlayer.BlendSpace.SetConstantValue(BlendSpace);
+				return BlendSpacePlayer;
 			});
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
@@ -75,6 +84,7 @@ void FModule::ShutdownModule()
 	}
 
 	FUAFAnimNodeDataFactory::UnregisterAsset(AnimSequenceClassPath);
+	FUAFAnimNodeDataFactory::UnregisterAsset(BlendSpaceClassPath);
 }
 	
 }
