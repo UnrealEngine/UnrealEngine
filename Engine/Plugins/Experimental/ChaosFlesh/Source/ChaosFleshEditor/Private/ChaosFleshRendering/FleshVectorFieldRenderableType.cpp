@@ -18,10 +18,13 @@
 
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
+#include "Dataflow/DataflowEngineUtil.h"
 
 #include "UObject/ObjectPtr.h"
 
 #include "Field/FieldSystemTypes.h"
+
+#define LOCTEXT_NAMESPACE "DataflowFleshVectorFieldRenderableType"
 
 namespace UE::Flesh::Private
 {
@@ -37,10 +40,7 @@ namespace UE::Flesh::Private
 	public:
 		FFleshVectorFieldRenderableType()
 		{
-			constexpr bool bDepthTested = false;
-			Material = (bDepthTested) 
-				? LoadObject<UMaterial>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/PointSetComponentMaterial"))
-				: LoadObject<UMaterial>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/PointSetOverlaidComponentMaterial"));
+			Material = UE::Dataflow::RenderMaterial::GetDataflowLinesMaterial();
 		}
 
 	private:
@@ -57,7 +57,7 @@ namespace UE::Flesh::Private
 		{
 			const UDataflowFleshVectorFieldRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowFleshVectorFieldRenderSettings>();
 
-			if (Settings)
+			if (Settings && Settings->bVisible)
 			{
 				const FFieldCollection& Collection = GetCollection(Instance);
 
@@ -103,5 +103,17 @@ namespace UE::Flesh::Private
 	void RegisterFleshVectorFieldRenderableTypes()
 	{
 		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FFleshVectorFieldRenderableType);
+
+		static const FName VectorFieldCategoryName(TEXT("VectorField"));
+
+		UDataflowRenderableTypeSettings::RegisterSection(
+			UDataflowFleshVectorFieldRenderSettings::StaticClass(),
+			"VectorField",
+			LOCTEXT("VectorField", "VectorField"),
+			{ VectorFieldCategoryName }
+		);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE 
+
