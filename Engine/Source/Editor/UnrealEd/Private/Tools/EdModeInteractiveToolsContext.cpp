@@ -504,7 +504,7 @@ UWorld* UEditorInteractiveToolsContext::GetWorld() const
 	return nullptr;
 }
 
-void UEditorInteractiveToolsContext::Tick(FEditorViewportClient* ViewportClient, float DeltaTime)
+void UEditorInteractiveToolsContext::PropagateInvalidations(FEditorViewportClient* ViewportClient)
 {
 	// Invalidate this viewport if its timestamp is not current.
 	// During active tracking (e.g. gizmo drag), only invalidate the focused viewport
@@ -518,7 +518,10 @@ void UEditorInteractiveToolsContext::Tick(FEditorViewportClient* ViewportClient,
 			ViewportInvalidation = InvalidationTimestamp;
 		}
 	}
+}
 
+void UEditorInteractiveToolsContext::Tick(FEditorViewportClient* ViewportClient, float DeltaTime)
+{
 	if ( PendingToolShutdownType )
 	{
 		UInteractiveToolsContext::EndTool(EToolSide::Mouse, *PendingToolShutdownType);
@@ -951,6 +954,15 @@ void UEditorInteractiveToolsContext::SetDeactivateToolsOnSaveWorld(bool bDeactiv
 void UEditorInteractiveToolsContext::SetDeactivateToolsOnLevelChange(bool bDeactivateTools)
 {
 	bDeactivateOnLevelChange = bDeactivateTools;
+}
+
+void UModeManagerInteractiveToolsContext::PropagateInvalidations(FEditorViewportClient* ViewportClient)
+{
+	UEditorInteractiveToolsContext::PropagateInvalidations(ViewportClient);
+	for (const TObjectPtr<UEdModeInteractiveToolsContext>& EdModeContext : EdModeToolsContexts)
+	{
+		EdModeContext->PropagateInvalidations(ViewportClient);
+	}
 }
 
 void UModeManagerInteractiveToolsContext::Tick(FEditorViewportClient* ViewportClient, float DeltaTime)

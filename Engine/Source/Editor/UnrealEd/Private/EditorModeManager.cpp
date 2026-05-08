@@ -1356,6 +1356,14 @@ bool FEditorModeTools::ShouldDrawBrushVertices() const
 	return true;
 }
 
+void FEditorModeTools::PropagateInvalidations( FEditorViewportClient* ViewportClient )
+{
+	if (InteractiveToolsContext)
+	{
+		InteractiveToolsContext->PropagateInvalidations(ViewportClient);
+	}
+}
+
 /** Ticks all active modes */
 void FEditorModeTools::Tick( FEditorViewportClient* ViewportClient, float DeltaTime )
 {	
