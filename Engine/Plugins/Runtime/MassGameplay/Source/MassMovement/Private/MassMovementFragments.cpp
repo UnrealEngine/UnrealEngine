@@ -6,6 +6,9 @@
 
 void FMassMovementParameters::Update()
 {
+	// Snap-up branch in UMassApplyForceProcessor would otherwise push DesiredVelocity above MaxSpeed.
+	MinSpeedAccelerating = FMath::Min(MinSpeedAccelerating, MaxSpeed);
+
 	for (FMassMovementStyleParameters& Style : MovementStyles)
 	{
 		if (Style.DesiredSpeeds.IsEmpty())
