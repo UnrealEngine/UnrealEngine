@@ -360,7 +360,10 @@ void FNetworkVehicleStates::ApplyData(UActorComponent* NetworkComponent) const
 		
 		if (TUniquePtr<Chaos::FSimpleWheeledVehicle>& Vehicle = VehicleSimulation->PVehicle)
 		{
-			Vehicle->GetEngine().SetEngineOmega(EngineOmega);
+			if (Vehicle->HasEngine())
+			{
+				Vehicle->GetEngine().SetEngineOmega(EngineOmega);
+			}
 
 			// get the size of the source data - all arrays are always going to be the same length		
 			const int32 NumWheels = FMath::Min(SuspensionLastSpringLength.Num(), Vehicle->Wheels.Num());
@@ -396,7 +399,10 @@ void FNetworkVehicleStates::BuildData(const UActorComponent* NetworkComponent)
 			StateLastVelocity = VehicleSimulation->VehicleState.LastFrameVehicleLocalVelocity;
 			if (const TUniquePtr<Chaos::FSimpleWheeledVehicle>& Vehicle = VehicleSimulation->PVehicle)
 			{
-				EngineOmega = Vehicle->GetEngine().GetEngineOmega();
+				if (Vehicle->HasEngine())
+				{
+					EngineOmega = Vehicle->GetEngine().GetEngineOmega();
+				}
 				
 				const int32 NumWheels = Vehicle->Wheels.Num();
 				
