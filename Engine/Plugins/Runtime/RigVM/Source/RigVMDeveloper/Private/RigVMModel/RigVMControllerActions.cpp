@@ -1669,14 +1669,42 @@ bool FRigVMChangePinTypeAction::Undo()
 		return false;
 	}
 
-	if(const URigVMGraph* Graph = GetController()->GetGraph())
+	URigVMController* Controller = GetController();
+	if(Controller == nullptr)
 	{
-		if(URigVMPin* Pin = Graph->FindPin(PinPath))
+		return false;
+	}
+
+	const URigVMGraph* Graph = Controller->GetGraph();
+	if(Graph == nullptr)
+	{
+		return false;
+	}
+
+	URigVMPin* Pin = Graph->FindPin(PinPath);
+	if(Pin == nullptr)
+	{
+		return false;
+	}
+
+	if(!Controller->ChangePinType(Pin, OldTypeIndex, false, bSetupOrphanPins, bBreakLinks, bRemoveSubPins))
+	{
+		return false;
+	}
+
+	// If the pin belongs to a function definition's exposed interface, mirror the
+	// cross-graph propagation that ChangeExposedPinType_Internal does on the forward edit
+	// (interface entry/return repopulate + function reference refresh). That side effect is
+	// not on the action stack on its own, so without this call the function reference and
+	// interface pin layouts would remain at the new type after undo.
+	if(URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Pin->GetNode()))
+	{
+		if(CollapseNode->IsGraphFunctionDefinition())
 		{
-			return GetController()->ChangePinType(Pin, OldTypeIndex, false, bSetupOrphanPins, bBreakLinks, bRemoveSubPins);
+			Controller->PropagateExposedPinTypeChangeToReferencesAndInterface(CollapseNode, bSetupOrphanPins);
 		}
 	}
-	return false;
+	return true;
 }
 
 bool FRigVMChangePinTypeAction::Redo()
@@ -1685,24 +1713,39 @@ bool FRigVMChangePinTypeAction::Redo()
 	{
 		return false;
 	}
-	if(const URigVMGraph* Graph = GetController()->GetGraph())
-	{
-		if(URigVMPin* Pin = Graph->FindPin(PinPath))
-		{
-			if(!GetController()->ChangePinType(Pin, NewTypeIndex, false, bSetupOrphanPins, bBreakLinks, bRemoveSubPins))
-			{
-				return false;
-			}
-		}
-		else
-		{
-			return false;
-		}
-	}
-	else
+
+	URigVMController* Controller = GetController();
+	if(Controller == nullptr)
 	{
 		return false;
 	}
+
+	const URigVMGraph* Graph = Controller->GetGraph();
+	if(Graph == nullptr)
+	{
+		return false;
+	}
+
+	URigVMPin* Pin = Graph->FindPin(PinPath);
+	if(Pin == nullptr)
+	{
+		return false;
+	}
+
+	if(!Controller->ChangePinType(Pin, NewTypeIndex, false, bSetupOrphanPins, bBreakLinks, bRemoveSubPins))
+	{
+		return false;
+	}
+
+	// See FRigVMChangePinTypeAction::Undo for rationale.
+	if(URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Pin->GetNode()))
+	{
+		if(CollapseNode->IsGraphFunctionDefinition())
+		{
+			Controller->PropagateExposedPinTypeChangeToReferencesAndInterface(CollapseNode, bSetupOrphanPins);
+		}
+	}
+
 	return FRigVMBaseAction::Redo();
 }
 

@@ -23205,6 +23205,43 @@ void URigVMController::RefreshFunctionReferences(const URigVMLibraryNode* InFunc
 	}
 }
 
+void URigVMController::PropagateExposedPinTypeChangeToReferencesAndInterface(const URigVMLibraryNode* InFunctionDefinition, bool bSetupOrphanPins)
+{
+	if (InFunctionDefinition == nullptr)
+	{
+		return;
+	}
+
+	// Repopulate the function entry/return nodes from the now-current library node layout,
+	// preserving and restoring links to keep the contained graph valid. The compile bracket
+	// matches ChangeExposedPinType_Internal's batching so we don't fire intermediate
+	// notifications/recompiles mid-undo.
+	if (URigVMGraph* ContainedGraph = InFunctionDefinition->GetContainedGraph())
+	{
+		if (URigVMController* ContainedController = GetControllerForGraph(ContainedGraph))
+		{
+			FRigVMControllerCompileBracketScope ContainedCompileScope(ContainedController);
+
+			URigVMNode* InterfaceNodes[] = { ContainedGraph->GetEntryNode(), ContainedGraph->GetReturnNode() };
+			for (URigVMNode* InterfaceNode : InterfaceNodes)
+			{
+				if (InterfaceNode == nullptr)
+				{
+					continue;
+				}
+				const TArray<FLinkedPath> LinkedPaths = GetLinkedPaths(InterfaceNode);
+				ContainedController->FastBreakLinkedPaths(LinkedPaths);
+				ContainedController->RepopulatePinsOnNode(InterfaceNode, true, bSetupOrphanPins, true);
+				ContainedController->RestoreLinkedPaths(LinkedPaths, FRestoreLinkedPathSettings());
+				ContainedController->RemoveUnusedOrphanedPins(InterfaceNode);
+			}
+		}
+	}
+
+	// Function reference nodes rebuild their pin layout from the (now-current) function header.
+	RefreshFunctionReferences(InFunctionDefinition, false, false);
+}
+
 void URigVMController::PropagateNotificationToFunctionReferences(const URigVMLibraryNode* InFunctionDefinition, ERigVMGraphNotifType InNotifType, UObject* InSubject, bool bLoadIfNecessary)
 {
 	check(InFunctionDefinition);

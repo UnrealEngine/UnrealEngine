@@ -1500,6 +1500,10 @@ private:
 
 	UE_API void RefreshFunctionReferences(const URigVMLibraryNode* InFunctionDefinition, bool bSetupUndoRedo, bool bLoadIfNecessary);
 	UE_API void PropagateNotificationToFunctionReferences(const URigVMLibraryNode* InFunctionDefinition, ERigVMGraphNotifType InNotifType, UObject* InSubject, bool bLoadIfNecessary);
+	
+	// Mirror of the cross-graph pin layout propagation in ChangeExposedPinType_Internal —
+	// not on the action stack on its own, so FRigVMChangePinTypeAction::Undo/Redo replays it.
+	UE_API void PropagateExposedPinTypeChangeToReferencesAndInterface(const URigVMLibraryNode* InFunctionDefinition, bool bSetupOrphanPins);
 
 public:
 	
