@@ -1284,6 +1284,16 @@ void UChaosVehicleMovementComponent::UpdateState(float DeltaTime)
 	// Should we remove input instead of relying on replicated state in that case?
 	if (bProcessLocally && PVehicleOutput)
 	{
+		// For automatic transmission with network physics prediction, the physics simulation
+		// (TransmissionSystem::Simulate) owns gear changes. Sync the GT's TargetGear from the
+		// physics output so FillAsyncInput doesn't send a stale value that overrides the
+		// simulation's automatic upshift/downshift decisions each frame.
+		// See UE-374761: gear stuck at N because GT kept forcing TargetGear=1 via ProcessInputs_Internal.
+		if (bUsingNetworkPhysicsPrediction && TransmissionType == Chaos::ETransmissionType::Automatic)
+		{
+			TargetGear = PVehicleOutput->TargetGear;
+		}
+
 		if (bReverseAsBrake)
 		{
 			// Automatically shift between reverse and first gear based on input.
