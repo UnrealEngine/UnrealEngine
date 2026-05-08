@@ -1510,6 +1510,7 @@ void IRigVMEditorAssetInterface::PostLoad()
 
 			PatchVariableNodesOnLoad();
 			PatchVariableNodesWithIncorrectType();
+			RepairDuplicateVariableGuidsOnLoad();
 			PathDomainSpecificContentOnLoad();
 			PatchBoundVariables();
 			PatchParameterNodesOnLoad();
@@ -3788,6 +3789,331 @@ void IRigVMEditorAssetInterface::PatchVariableNodesWithIncorrectType()
 	}
 }
 
+void IRigVMEditorAssetInterface::RepairDuplicateVariableGuidsOnLoad()
+{
+#if WITH_EDITOR
+	// [GuidDedupe] One-shot recovery for the duplicate-Guid corruption. See header comment for
+	// the full rationale. Short version: the Guid is the ground-truth identity of a variable;
+	// the corruption is "two variables share an identity"; recovery is "give later duplicates a
+	// fresh identity and rewrite each variable node that previously pointed at the now-old Guid
+	// to point at the matching variable's new Guid".
+	//
+	// Two independent passes: Pass A is asset-variables-bag (only runs if the bag exists and has
+	// duplicates), Pass B is per-graph local variables (per-graph detect, runs unconditionally —
+	// local variables live on the graph, not the bag, so they can have duplicates even when the
+	// bag is healthy or absent). Detection scans always run (a TSet<FGuid> per scope); no writes
+	// occur on a healthy asset and bDirtyDuringLoad is left untouched.
+
+	// Each FRepair captures everything the per-node patch step needs at scan time, so neither
+	// step has to re-look anything up after the bag/array has been mutated.
+	struct FRepair
+	{
+		FName VarName;
+		FGuid OldGuid;                     // the duplicate Guid that was originally on this variable
+		FGuid NewGuid;                     // freshly-generated replacement
+		int32 OriginalIndex;               // index in the bag's desc array (Pass A only); INDEX_NONE for Pass B
+		FString CPPType;                   // captured at scan time so RefreshVariableNode can preserve type info
+		TObjectPtr<UObject> CPPTypeObject; // captured at scan time
+	};
+
+	int32 BagRepairCount = 0;
+	int32 ReconciledCount = 0;
+	int32 LocalRepairCount = 0;
+	int32 LocalNodeReconciledCount = 0;
+
+	TGuardValue<bool> GuardNotifsSelf(bSuspendModelNotificationsForSelf, true);
+
+	const TArray<URigVMGraph*> AllModels = GetAllModels();
+
+	// Pass A: bag-level (asset variables) duplicate detection + repair.
+	if (FRigVMPropertyBag* Bag = GetVariablesPropertyBag())
+	{
+		if (const UPropertyBag* BagStruct = Bag->GetPropertyBagStruct())
+		{
+			TArray<FRepair> Repairs;
+			{
+				const TConstArrayView<FPropertyBagPropertyDesc> Descs = BagStruct->GetPropertyDescs();
+				TSet<FGuid> SeenGuids;
+				const TArray<FRigVMGraphVariableDescription> AssetVariables = GetAssetVariables();
+				for (int32 DescIndex = 0; DescIndex < Descs.Num(); ++DescIndex)
+				{
+					const FPropertyBagPropertyDesc& Desc = Descs[DescIndex];
+					if (!Desc.ID.IsValid())
+					{
+						continue;
+					}
+					bool bAlreadyIn = false;
+					SeenGuids.Add(Desc.ID, &bAlreadyIn);
+					if (bAlreadyIn)
+					{
+						// Capture type info now — at scan time the bag is still consistent with
+						// what GetAssetVariables() reports, so we don't need to re-resolve later.
+						FString CapturedCPPType;
+						TObjectPtr<UObject> CapturedCPPTypeObject = nullptr;
+						for (const FRigVMGraphVariableDescription& Variable : AssetVariables)
+						{
+							if (Variable.Name == Desc.Name)
+							{
+								CapturedCPPType = Variable.CPPType;
+								CapturedCPPTypeObject = Variable.CPPTypeObject;
+								break;
+							}
+						}
+						Repairs.Add({Desc.Name, Desc.ID, FGuid::NewGuid(), DescIndex,
+							MoveTemp(CapturedCPPType), CapturedCPPTypeObject});
+					}
+				}
+			}
+
+			if (Repairs.Num() > 0)
+			{
+				UE_LOGF(LogRigVMDeveloper, Warning,
+					"RepairDuplicateVariableGuidsOnLoad: asset '%ls' has %d variable(s) sharing a Guid with another variable. Repairing in place.",
+					*GetObject()->GetPathName(), Repairs.Num());
+
+				// Step 1: regenerate Guids in the bag for each duplicated variable. Verify the
+				// re-add succeeded — this is recovery code on a load path, and AddProperties is
+				// fallible (the existing AddHostMemberVariableFromExternal path also checks the
+				// bag's count to detect failure).
+				for (const FRepair& R : Repairs)
+				{
+					// Look up the variable in the asset list to capture its current state. We can't
+					// use FindAssetVariableByGuid here — the corruption being fixed makes Guid
+					// lookup ambiguous (returns the first match, which may be the wrong variable).
+					FRigVMGraphVariableDescription Snapshot;
+					{
+						for (const FRigVMGraphVariableDescription& Variable : GetAssetVariables())
+						{
+							if (Variable.Name == R.VarName)
+							{
+								Snapshot = Variable;
+								break;
+							}
+						}
+					}
+					if (Snapshot.Name.IsNone())
+					{
+						continue;
+					}
+					FRigVMGraphVariableDescription Replacement = Snapshot;
+					Replacement.Guid = R.NewGuid;
+					FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Replacement, true);
+
+					if (Bag->RemovePropertyByName(R.VarName) != EPropertyBagAlterationResult::Success)
+					{
+						UE_LOGF(LogRigVMDeveloper, Error,
+							"  Bag: failed to remove '%ls' for repair; skipping.",
+							*R.VarName.ToString());
+						continue;
+					}
+
+					const int32 NumBeforeAdd = Bag->GetPropertyBagStruct() ? Bag->GetPropertyBagStruct()->GetPropertyDescs().Num() : 0;
+					Bag->AddProperties({Description});
+					const int32 NumAfterAdd = Bag->GetPropertyBagStruct() ? Bag->GetPropertyBagStruct()->GetPropertyDescs().Num() : 0;
+					if (NumAfterAdd <= NumBeforeAdd)
+					{
+						// Re-add failed; the variable was lost. Loud error and skip the node patch.
+						UE_LOGF(LogRigVMDeveloper, Error,
+							"  Bag: re-add of '%ls' failed after Guid regen; variable was dropped. Skipping node patch for this entry.",
+							*R.VarName.ToString());
+						continue;
+					}
+
+					if (R.OriginalIndex != INDEX_NONE)
+					{
+						SetVariableIndex(R.VarName, R.OriginalIndex);
+					}
+					++BagRepairCount;
+					UE_LOGF(LogRigVMDeveloper, Verbose, "  Bag: regenerated Guid for variable '%ls': %ls -> %ls",
+						*R.VarName.ToString(), *R.OldGuid.ToString(), *R.NewGuid.ToString());
+				}
+
+				// Build a Guid->Repair lookup so the per-node walk is O(1) per node instead of
+				// O(repairs) per node. The lookup is also self-documenting about the invariant
+				// that each (VarName, OldGuid) tuple is added at most once.
+				TMap<FGuid, const FRepair*> RepairByOldGuid;
+				RepairByOldGuid.Reserve(Repairs.Num());
+				for (const FRepair& R : Repairs)
+				{
+					RepairByOldGuid.Add(R.OldGuid, &R);
+				}
+
+				// Step 2: walk variable nodes that pointed at one of the duplicate Guids; update
+				// only the ones whose Name pin matches a regenerated variable. The (NodeGuid ==
+				// OldGuid) check is the primary signal; the Name match disambiguates which of
+				// the (formerly identical-Guid) variables this node belonged to.
+				for (URigVMGraph* Graph : AllModels)
+				{
+					if (!Graph)
+					{
+						continue;
+					}
+					URigVMController* Controller = GetOrCreateController(Graph);
+					if (!ensureMsgf(Controller, TEXT("RepairDuplicateVariableGuidsOnLoad: failed to obtain controller for graph '%s'; node patch skipped, asset will be left half-repaired."), *Graph->GetName()))
+					{
+						continue;
+					}
+
+					const TArray<URigVMNode*> Nodes = Graph->GetNodes();
+					for (URigVMNode* Node : Nodes)
+					{
+						URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node);
+						if (!VariableNode)
+						{
+							continue;
+						}
+						if (VariableNode->IsInputArgument() || VariableNode->IsLocalVariable())
+						{
+							continue;
+						}
+
+						const FGuid NodeGuid = VariableNode->GetVariableGuid();
+						const FRepair* const* Found = RepairByOldGuid.Find(NodeGuid);
+						if (!Found)
+						{
+							continue;
+						}
+						const FRepair& R = **Found;
+						if (VariableNode->GetVariableName() != R.VarName)
+						{
+							continue;
+						}
+
+						UE_LOGF(LogRigVMDeveloper, Verbose,
+							"  Node: patching '%ls' in graph '%ls' (variable '%ls'): %ls -> %ls",
+							*Node->GetName(), *Graph->GetName(), *R.VarName.ToString(),
+							*R.OldGuid.ToString(), *R.NewGuid.ToString());
+						Controller->RefreshVariableNode(Node->GetFName(), R.NewGuid, R.VarName,
+							R.CPPType, R.CPPTypeObject.Get(),
+							/*bSetupUndoRedo=*/false, /*bSetupOrphanPins=*/false);
+						++ReconciledCount;
+					}
+				}
+			}
+		}
+	}
+
+	// Pass B: per-graph local-variable duplicate detection + repair. Local variables live on each
+	// URigVMGraph and are graph-scoped, so this pass is independent of Pass A and runs even when
+	// the bag is absent or healthy. Through the normal URigVMController::AddLocalVariable path
+	// local vars always get a fresh Guid, so this is defense in depth (corrupted assets from
+	// older engine versions, scripting bypassing the controller, etc.).
+	for (URigVMGraph* Graph : AllModels)
+	{
+		if (!Graph)
+		{
+			continue;
+		}
+
+		TArray<FRepair> LocalRepairs;
+		{
+			TSet<FGuid> SeenLocalGuids;
+			for (const FRigVMGraphVariableDescription& LocalVar : Graph->LocalVariables)
+			{
+				if (!LocalVar.Guid.IsValid())
+				{
+					continue;
+				}
+				bool bAlreadyIn = false;
+				SeenLocalGuids.Add(LocalVar.Guid, &bAlreadyIn);
+				if (bAlreadyIn)
+				{
+					LocalRepairs.Add({LocalVar.Name, LocalVar.Guid, FGuid::NewGuid(), INDEX_NONE,
+						LocalVar.CPPType, LocalVar.CPPTypeObject});
+				}
+			}
+		}
+		if (LocalRepairs.Num() == 0)
+		{
+			continue;
+		}
+
+		URigVMController* Controller = GetOrCreateController(Graph);
+		if (!ensureMsgf(Controller, TEXT("RepairDuplicateVariableGuidsOnLoad: failed to obtain controller for graph '%s'; local-var node patch skipped, graph will be left half-repaired."), *Graph->GetName()))
+		{
+			continue;
+		}
+
+		UE_LOGF(LogRigVMDeveloper, Warning,
+			"RepairDuplicateVariableGuidsOnLoad: graph '%ls' has %d local variable(s) sharing a Guid. Repairing in place.",
+			*Graph->GetName(), LocalRepairs.Num());
+
+		// Step 1: regenerate Guids in-place. Direct array access works here via the
+		// IRigVMEditorAssetInterface friendship on URigVMGraph; no remove+add round-trip needed
+		// since this isn't a property bag.
+		for (const FRepair& R : LocalRepairs)
+		{
+			for (FRigVMGraphVariableDescription& LocalVar : Graph->LocalVariables)
+			{
+				if (LocalVar.Name == R.VarName && LocalVar.Guid == R.OldGuid)
+				{
+					LocalVar.Guid = R.NewGuid;
+					++LocalRepairCount;
+					UE_LOGF(LogRigVMDeveloper, Verbose,
+						"  LocalVar: regenerated Guid for '%ls' in graph '%ls': %ls -> %ls",
+						*R.VarName.ToString(), *Graph->GetName(),
+						*R.OldGuid.ToString(), *R.NewGuid.ToString());
+					break;
+				}
+			}
+		}
+
+		// Build a Guid->Repair lookup for the per-node walk (same shape as Pass A Step 2).
+		TMap<FGuid, const FRepair*> LocalRepairByOldGuid;
+		LocalRepairByOldGuid.Reserve(LocalRepairs.Num());
+		for (const FRepair& R : LocalRepairs)
+		{
+			LocalRepairByOldGuid.Add(R.OldGuid, &R);
+		}
+
+		// Step 2: patch local variable nodes within this graph that pointed at the old (duplicate)
+		// Guid for the regenerated variable.
+		const TArray<URigVMNode*> Nodes = Graph->GetNodes();
+		for (URigVMNode* Node : Nodes)
+		{
+			URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node);
+			if (!VariableNode)
+			{
+				continue;
+			}
+			if (!VariableNode->IsLocalVariable())
+			{
+				continue;
+			}
+
+			const FGuid NodeGuid = VariableNode->GetVariableGuid();
+			const FRepair* const* Found = LocalRepairByOldGuid.Find(NodeGuid);
+			if (!Found)
+			{
+				continue;
+			}
+			const FRepair& R = **Found;
+			if (VariableNode->GetVariableName() != R.VarName)
+			{
+				continue;
+			}
+
+			UE_LOGF(LogRigVMDeveloper, Verbose,
+				"  Local Node: patching '%ls' in graph '%ls' (variable '%ls'): %ls -> %ls",
+				*Node->GetName(), *Graph->GetName(), *R.VarName.ToString(),
+				*R.OldGuid.ToString(), *R.NewGuid.ToString());
+			Controller->RefreshVariableNode(Node->GetFName(), R.NewGuid, R.VarName,
+				R.CPPType, R.CPPTypeObject.Get(),
+				/*bSetupUndoRedo=*/false, /*bSetupOrphanPins=*/false);
+			++LocalNodeReconciledCount;
+		}
+	}
+
+	if (BagRepairCount > 0 || ReconciledCount > 0 || LocalRepairCount > 0 || LocalNodeReconciledCount > 0)
+	{
+		bDirtyDuringLoad = true;
+		UE_LOGF(LogRigVMDeveloper, Warning,
+			"RepairDuplicateVariableGuidsOnLoad: asset-variables { regenerated %d Guid(s), patched %d node(s) }, local-variables { regenerated %d Guid(s), patched %d node(s) }.",
+			BagRepairCount, ReconciledCount, LocalRepairCount, LocalNodeReconciledCount);
+	}
+#endif
+}
+
 void IRigVMEditorAssetInterface::PatchLinksWithCast()
 {
 #if WITH_EDITOR
@@ -4897,6 +5223,8 @@ bool URigVMEditorAsset::OnPasteVariable(const FString& InText)
 			{
 				FScopedTransaction Transaction(FText::Format(LOCTEXT("PasteVariable", "Paste Variable: {0}"), FText::FromName(Description.VarName)));
 
+				Description.VarName = FRigVMBlueprintUtils::FindUniqueVariableName(this, Description.VarName.ToString());
+				Description.VarGuid = FGuid::NewGuid();
 				FRigVMExternalVariable ExternalVariable = RigVMTypeUtils::ExternalVariableFromBPVariableDescription(Description);
 				ExternalVariable.SetName(FRigVMBlueprintUtils::FindUniqueVariableName(this, ExternalVariable.GetName().ToString()));
 				FName Result = RuntimeAsset->AddHostMemberVariableFromExternal(ExternalVariable, Description.DefaultValue);

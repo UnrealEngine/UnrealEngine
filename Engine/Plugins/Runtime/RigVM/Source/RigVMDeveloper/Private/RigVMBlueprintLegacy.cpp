@@ -1418,6 +1418,32 @@ int32 URigVMBlueprint::AddHostMemberVariable(URigVMBlueprint* InBlueprint, const
 
 	NewVar.VarName = InVarName;
 	NewVar.VarGuid = InVarGuid;
+
+	// [GuidDedupe] If the caller passed a Guid that's already in use by another variable in this
+	// blueprint (e.g. a duplicate-paste of a variable description carried the source's Guid forward),
+	// regenerate it. Two NewVariables sharing a Guid corrupts tagged-property load via the
+	// PropertyGuid-based name redirect — see URigVMRuntimeAsset::AddHostMemberVariableFromExternal
+	// for the full rationale. This is the symmetric guard for the legacy blueprint path.
+	// InBlueprint is assumed non-null by the existing function contract — the unconditional
+	// InBlueprint->NewVariables.Add(NewVar) at the bottom of this function relies on it.
+	if (NewVar.VarGuid.IsValid())
+	{
+		for (const FBPVariableDescription& ExistingVar : InBlueprint->NewVariables)
+		{
+			if (ExistingVar.VarGuid == NewVar.VarGuid)
+			{
+				// Reaching this branch IS the bug we want surfaced. Symmetric to the runtime-asset
+				// guard in URigVMRuntimeAsset::AddHostMemberVariableFromExternal.
+				ensureMsgf(false, TEXT("AddHostMemberVariable: incoming variable '%s' shared Guid %s with existing variable '%s'; regenerating Guid."),
+					*InVarName.ToString(), *NewVar.VarGuid.ToString(), *ExistingVar.VarName.ToString());
+				UE_LOGF(LogRigVMDeveloper, Warning,
+					"AddHostMemberVariable: incoming variable '%ls' shared Guid %ls with existing variable '%ls'; regenerating Guid.",
+					*InVarName.ToString(), *NewVar.VarGuid.ToString(), *ExistingVar.VarName.ToString());
+				NewVar.VarGuid = FGuid::NewGuid();
+				break;
+			}
+		}
+	}
 	NewVar.FriendlyName = FName::NameToDisplayString(InVarName.ToString(), (InVarType.PinCategory == UEdGraphSchema_K2::PC_Boolean) ? true : false);
 	NewVar.VarType = InVarType;
 

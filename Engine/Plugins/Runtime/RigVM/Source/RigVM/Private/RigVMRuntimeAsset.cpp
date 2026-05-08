@@ -745,6 +745,34 @@ FName URigVMRuntimeAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariab
 		Description.PropertyFlags |= CPF_DisableEditOnInstance;
 	}
 
+	// [GuidDedupe] If the caller passed a Guid that is already in use by another property in this
+	// bag (e.g. duplicate-paste of a variable carries the source's Guid forward), regenerate it.
+	// Two descs sharing a Guid corrupt tagged-property load via the PropertyGuid name-redirect at
+	// UStruct::SerializeVersionedTaggedProperties — the second tag's name gets rewritten to the first
+	// matching property's name and the second variable's payload silently overwrites the first.
+	if (Description.Guid.IsValid())
+	{
+		if (const UPropertyBag* BagStruct = Variables.GetPropertyBagStruct())
+		{
+			for (const FPropertyBagPropertyDesc& ExistingDesc : BagStruct->GetPropertyDescs())
+			{
+				if (ExistingDesc.ID == Description.Guid)
+				{
+					// Reaching this branch IS the bug we want surfaced: a caller fed us a Guid
+					// already used by another variable in this bag. Unconditional ensure breaks
+					// in dev builds; the warning surfaces in shipping logs.
+					ensureMsgf(false, TEXT("AddHostMemberVariableFromExternal: incoming variable '%s' shared Guid %s with existing variable '%s'; regenerating Guid."),
+						*VariableName, *Description.Guid.ToString(), *ExistingDesc.Name.ToString());
+					UE_LOGF(LogRigVM, Warning,
+						"AddHostMemberVariableFromExternal: incoming variable '%ls' shared Guid %ls with existing variable '%ls'; regenerating Guid.",
+						*VariableName, *Description.Guid.ToString(), *ExistingDesc.Name.ToString());
+					Description.Guid = FGuid::NewGuid();
+					break;
+				}
+			}
+		}
+	}
+
 	int32 OldNumVariables = Variables.Num();
 
 	Variables.AddProperties({Description});

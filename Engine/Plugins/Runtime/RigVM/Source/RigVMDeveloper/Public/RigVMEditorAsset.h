@@ -639,6 +639,17 @@ protected:
 
 	UE_API virtual void CreateMemberVariablesOnLoad();
 	UE_API virtual void PatchVariableNodesOnLoad();
+	// [GuidDedupe] One-shot recovery for the corrupted-state where two member variables in the
+	// bag ended up with identical FGuids (a real bug: AddHostMemberVariableFromExternal used to
+	// accept whatever Guid the caller passed, so duplicate-paste of a variable carried the source's
+	// Guid forward). Detect duplicates, regenerate Guids on later occurrences, and rewrite any
+	// variable node that was pointing at the now-old Guid for the regenerated variable.
+	// The Guid is the ground truth of variable identity; variable Name is used here ONLY as the
+	// disambiguator at the point of corruption (i.e. "of the nodes referencing the duplicate Guid,
+	// the ones whose Name pin equals the regenerated variable's name belonged to that variable").
+	// Idempotent: detection scans (a TSet<FGuid> for the asset bag and one per graph) always run,
+	// but no writes occur on a healthy asset and bDirtyDuringLoad is left untouched.
+	UE_API virtual void RepairDuplicateVariableGuidsOnLoad();
 	TMap<FName, int32> AddedMemberVariableMap;
 
 	UE_API void PropagateRuntimeSettingsFromBPToInstances();
