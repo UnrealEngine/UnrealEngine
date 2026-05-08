@@ -437,13 +437,6 @@ private:
 			OutputSchema,
 			InnerInstanceMemory);
 
-		// TOptional<T> is not required and its natural default is null (unset).
-		// Emit "default": null if no explicit default was already provided via metadata.
-		if (!OutputSchema->HasField(TEXT("default")))
-		{
-			OutputSchema->SetField(TEXT("default"), MakeShared<FJsonValueNull>());
-		}
-
 		return true;
 	}
 

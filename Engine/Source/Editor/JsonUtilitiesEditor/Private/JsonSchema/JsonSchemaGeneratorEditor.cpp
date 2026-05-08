@@ -404,16 +404,21 @@ namespace FJsonSchemaMetadataPropertyDefaults
 			}
 			else
 			{
-				UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". " 
+				UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
 					"%ls.\n"
 					"Reason: Property type \"%ls\" is not recognized.\n"
 					"Default string: \"%ls\"",
-					*FunctionDebugName, 
-					*Property->GetName(), 
+					*FunctionDebugName,
+					*Property->GetName(),
 					*ParameterDefaultStringErrorPhraseString,
 					*Property->GetClass()->GetName(),
 					*ParameterDefaultString);
 			}
+		}
+		else if (CastField<FOptionalProperty>(Property))
+		{
+			// TOptional<T> with no explicit default string: natural state is unset (null).
+			OutPropertyMetadata->SetField(TEXT("default"), MakeShared<FJsonValueNull>());
 		}
 	}
 };
@@ -515,7 +520,7 @@ public:
 		{
 			FJsonSchemaMetadataPropertyDefaults::SetFunctionPropertyDefaultInPropertyMetadata(PropertyOwnerFunction, Property, PropertyFilter, PropertyMetadata);
 		}
-		
+
 		if (PropertyMetadata->Values.Num())
 		{
 			OutputEditorMetadata.SetPropertyMetadataForCurrentPropertyMemberPath(PropertyMetadata);
