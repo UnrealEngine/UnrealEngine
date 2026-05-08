@@ -1148,6 +1148,15 @@ void UMaterialExpressionComponentMask::Build(MIR::FEmitter& Em)
 		Mask.Append(MIR::EVectorComponent::W);
 	}
 
+	// Treat scalar input with multi-component mask as a splat.
+	if (Value.IsValid() && Value->Type.IsScalar())
+	{
+		for (int32 Index = 0; Index < Mask.NumComponents; ++Index)
+		{
+			Mask.Components[Index] = MIR::EVectorComponent::X;
+		}
+	}
+
 	Em.Output(0, Em.Swizzle(Value, Mask));
 }
 
