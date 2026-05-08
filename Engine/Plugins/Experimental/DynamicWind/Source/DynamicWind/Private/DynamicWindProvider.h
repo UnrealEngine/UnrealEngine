@@ -40,23 +40,22 @@ private:
 	using FBoneDataBuffer = TPersistentByteAddressBuffer<FDynamicWindBoneData>;
 	using FBoneDataUploader = TByteAddressBufferScatterUploader<FDynamicWindBoneData>;
 
-	struct FSkeletonKey
+	struct FAssetKey
 	{
-		FGuid SkeletonGuid;
-		bool bUsesBoneMap = false;
+		uint32 AssetUniqueId = 0;
 
-		bool operator==(const FSkeletonKey& Other) const
+		bool operator==(const FAssetKey& Other) const
 		{
-			return SkeletonGuid == Other.SkeletonGuid && bUsesBoneMap == Other.bUsesBoneMap;
+			return AssetUniqueId == Other.AssetUniqueId;
 		}
 
-		friend uint32 GetTypeHash(const FSkeletonKey& Key)
+		friend uint32 GetTypeHash(const FAssetKey& Key)
 		{
-			return HashCombine(GetTypeHash(Key.SkeletonGuid), GetTypeHash(Key.bUsesBoneMap));
+			return GetTypeHash(Key.AssetUniqueId);
 		}
 	};
 
-	struct FSkeletonEntry
+	struct FAssetEntry
 	{	
 		uint64 UserDataHash = 0;
 		uint32 NumBones = 0;
@@ -73,7 +72,13 @@ private:
 private:
 	FScene& Scene;
 
-	TMap<FSkeletonKey, FSkeletonEntry> SkeletonLookup;
+	TMap<FAssetKey, FAssetEntry> AssetLookup;
+
+	const FAssetEntry* FindAssetEntry(uint32 AssetUniqueId) const
+	{
+		return AssetLookup.Find(FAssetKey{ AssetUniqueId });
+	}
+
 	FSpanAllocator BoneDataAllocator;
 	TUniquePtr<FBoneDataUploader> BoneDataUploader;
 	FBoneDataBuffer BoneDataBuffer;

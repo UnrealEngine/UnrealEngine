@@ -4,12 +4,25 @@
 #include "SkeletalRenderPublic.h"
 #include "SkinningDefinitions.h"
 #include "AnimationRuntime.h"
+#include "Animation/Skeleton.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "InstancedSkinnedMeshSceneProxyDesc.h"
+#include "SkinningSceneExtensionInterface.h"
 
 extern TAutoConsoleVariable<int32> CVarInstancedSkinnedMeshesForceRefPose;
+
+FSkinningAssetBatchKey FSkinningAssetBatchKey::Create(const USkinnedAsset* Asset, const UTransformProviderData* Provider)
+{
+	FSkinningAssetBatchKey Key;
+#if ENABLE_SKINNING_DEBUG_NAME
+	Key.DebugName = Asset ? Asset->GetFName() : NAME_None;
+#endif
+	Key.AssetUniqueId    = Asset    ? Asset->GetUniqueID()    : 0;
+	Key.ProviderUniqueId = Provider ? Provider->GetUniqueID() : 0;
+	return Key;
+}
 
 FSkinningSceneExtensionProxy::FSkinningSceneExtensionProxy(
 	const FSkeletalMeshObject* InMeshObject,
@@ -226,6 +239,11 @@ FInstancedSkinningSceneExtensionProxy::FInstancedSkinningSceneExtensionProxy(
 		static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
 		TransformProviderId = RefPoseProviderId;
 	}
+
+	// Identity is (asset, provider). Provider is null in the ref-pose fallback path,
+	// so the key only uses the asset; ref-pose primitives don't share allocations
+	// with provider-driven primitives even on the same asset.
+	BatchKey = FSkinningAssetBatchKey::Create(GetSkinnedAsset(), bSucceeded ? TransformProvider : nullptr);
 }
 
 void FInstancedSkinningSceneExtensionProxy::CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList)

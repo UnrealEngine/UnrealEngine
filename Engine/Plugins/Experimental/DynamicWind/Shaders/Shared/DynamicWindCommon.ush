@@ -55,8 +55,11 @@ struct FDynamicWindBlockHeader
 	/** Index of the related FDynamicWindSkeletonData for the block */
 	uint SkeletonDataIndex;
 
-	/** Byte offset of the transforms to be written in the transform buffer */
-	uint BlockDstTransformOffset;
+	/** Byte offset of the current-frame transform slot to write */
+	uint CurrentTransformOffset;
+
+	/** Byte offset of the previous-frame transform slot to duplicate-write (or ~0u to skip) */
+	uint PreviousTransformOffset;
 
 	/** Packed: BlockNumBones (bits 0-7), BlockBoneOffset (bits 8-31) */
 	uint PackedNumBonesAndOffset;

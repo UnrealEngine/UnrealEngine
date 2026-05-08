@@ -2246,6 +2246,7 @@ public:
 	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() override;
 	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() override;
 	virtual IAnimSequenceTransformProvider* GetAnimSequenceTransformProvider() override;
+	virtual ISkinningSceneExtension* GetSkinningSceneExtension() override;
 
 	virtual void SetPhysicsField(class FPhysicsFieldSceneProxy* PhysicsFieldSceneProxy) override;
 	virtual void ResetPhysicsField() override;

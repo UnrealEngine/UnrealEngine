@@ -214,23 +214,26 @@ void FDynamicWindTransformProvider::RegisterProxy(const FSkinningSceneExtensionP
 
 	const uint64 UserDataHash = Data->GetSkeletalDataHash();
 
-	const bool bUsesBoneMap = ExtensionProxy->GetBoneTransformStorageMode() == EBoneTransformStorageMode::BoneMap;
-	FSkeletonEntry& SkeletonEntry = SkeletonLookup.FindOrAdd(FSkeletonKey{ Skeleton->GetGuid(), bUsesBoneMap });
+	// Key on the mesh asset's UniqueID — matches the AssetUniqueId carried in the skinning
+	// extension's per-batch FSkinningAssetBatchKey, so a single TransformProvider data instance
+	// shared across N meshes still produces N distinct entries.
+	const FAssetKey AssetKey{ SkeletalMesh->GetUniqueID() };
+	FAssetEntry& AssetEntry = AssetLookup.FindOrAdd(AssetKey);
 
-	++SkeletonEntry.ReferenceCount;
-	if (SkeletonEntry.ReferenceCount == 1)
+	++AssetEntry.ReferenceCount;
+	if (AssetEntry.ReferenceCount == 1)
 	{
-		SkeletonEntry.Data.BoneDataOffset = BoneDataAllocator.Allocate(NumBonesInSkeleton);
-		SkeletonEntry.NumBones = NumBonesInSkeleton;
+		AssetEntry.Data.BoneDataOffset = BoneDataAllocator.Allocate(NumBonesInSkeleton);
+		AssetEntry.NumBones = NumBonesInSkeleton;
 	#if DYNAMIC_WIND_DEBUG_SKELETON_NAMES
-		SkeletonEntry.SkeletonName = Skeleton->GetFName();
+		AssetEntry.SkeletonName = Skeleton->GetFName();
 	#endif
 	}
 	else
 	{
-		check(SkeletonEntry.Data.BoneDataOffset != INDEX_NONE);
-		check(SkeletonEntry.NumBones == NumBonesInSkeleton);
-		if (SkeletonEntry.UserDataHash == UserDataHash)
+		check(AssetEntry.Data.BoneDataOffset != INDEX_NONE);
+		check(AssetEntry.NumBones == NumBonesInSkeleton);
+		if (AssetEntry.UserDataHash == UserDataHash)
 		{
 			// no upload necessary
 			return;
@@ -244,14 +247,14 @@ void FDynamicWindTransformProvider::RegisterProxy(const FSkinningSceneExtensionP
 
 	const FBoxSphereBounds Bounds = SkeletalMesh->GetBounds();
 
-	SkeletonEntry.UserDataHash = UserDataHash;
-	SkeletonEntry.Data.PackedSimGroupAndGroundCover = 0;
-	SetMaxSimulationGroupIndex(SkeletonEntry.Data, uint32(FMath::Max(Data->SimulationGroups.Num() - 1, 0)));
-	SetIsGroundCover(SkeletonEntry.Data, Data->bIsGroundCover ? 1u : 0u);
-	SkeletonEntry.Data.SkeletonHeight = Bounds.BoxExtent.Z + Bounds.Origin.Z;
-	SkeletonEntry.Data.GustAttenuation = Data->GustAttenuation;
+	AssetEntry.UserDataHash = UserDataHash;
+	AssetEntry.Data.PackedSimGroupAndGroundCover = 0;
+	SetMaxSimulationGroupIndex(AssetEntry.Data, uint32(FMath::Max(Data->SimulationGroups.Num() - 1, 0)));
+	SetIsGroundCover(AssetEntry.Data, Data->bIsGroundCover ? 1u : 0u);
+	AssetEntry.Data.SkeletonHeight = Bounds.BoxExtent.Z + Bounds.Origin.Z;
+	AssetEntry.Data.GustAttenuation = Data->GustAttenuation;
 
-	TArrayView<FDynamicWindBoneData> BoneData = BoneDataUploader->AddMultiple_GetRef(SkeletonEntry.Data.BoneDataOffset, NumBonesInSkeleton);
+	TArrayView<FDynamicWindBoneData> BoneData = BoneDataUploader->AddMultiple_GetRef(AssetEntry.Data.BoneDataOffset, NumBonesInSkeleton);
 	for (uint32 BoneIndex = 0; BoneIndex < NumBonesInSkeleton; ++BoneIndex)
 	{
 		const uint32 ParentBoneIndex = FMath::Min<uint32>(RefSkeleton.GetParentIndex(BoneIndex), DYNAMIC_WIND_INVALID_BONE_INDEX);			
@@ -292,22 +295,21 @@ void FDynamicWindTransformProvider::UnregisterProxy(const FSkinningSceneExtensio
 		return;
 	}
 
-	const USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
-	const bool bUsesBoneMap = ExtensionProxy->GetBoneTransformStorageMode() == EBoneTransformStorageMode::BoneMap;
-	auto EntryID = SkeletonLookup.FindId(FSkeletonKey{ Skeleton->GetGuid(), bUsesBoneMap });
+	const FAssetKey AssetKey{ SkeletalMesh->GetUniqueID() };
+	auto EntryID = AssetLookup.FindId(AssetKey);
 
-	if (!SkeletonLookup.IsValidId(EntryID))
+	if (!AssetLookup.IsValidId(EntryID))
 	{
 		return;
 	}
 
-	FSkeletonEntry& SkeletonEntry = SkeletonLookup.Get(EntryID).Value;
-	--SkeletonEntry.ReferenceCount;
-	if (SkeletonEntry.ReferenceCount == 0)
+	FAssetEntry& AssetEntry = AssetLookup.Get(EntryID).Value;
+	--AssetEntry.ReferenceCount;
+	if (AssetEntry.ReferenceCount == 0)
 	{
 		// Last proxy out, remove the whole entry
-		BoneDataAllocator.Free(SkeletonEntry.Data.BoneDataOffset, SkeletonEntry.NumBones);
-		SkeletonLookup.Remove(EntryID);
+		BoneDataAllocator.Free(AssetEntry.Data.BoneDataOffset, AssetEntry.NumBones);
+		AssetLookup.Remove(EntryID);
 	}
 }
 
@@ -328,7 +330,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	
 	// There are multiple broadcasts from SkinningSceneExtension, for primary view as well virtual texture updates.
 	// But we need to run the simulation only once.
-	if (bHasAlreadySimulatedThisFrame || SkeletonLookup.IsEmpty())
+	if (bHasAlreadySimulatedThisFrame || AssetLookup.IsEmpty())
 	{
 		return;
 	}
@@ -351,7 +353,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	FRDGBuilder& GraphBuilder = Context.GraphBuilder;
 
 	// Create the skeleton data and block header buffers
-	const int32 SkeletonCount = SkeletonLookup.Num();
+	const int32 SkeletonCount = AssetLookup.Num();
 	UE::HLSL::FDynamicWindSkeletonData* SkeletonData = GraphBuilder.AllocPODArray<UE::HLSL::FDynamicWindSkeletonData>(SkeletonCount);
 	UE::HLSL::FDynamicWindBlockHeader* BlockHeaders = GraphBuilder.AllocPODArray<UE::HLSL::FDynamicWindBlockHeader>(BlockCount);
 
@@ -359,17 +361,23 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		[
 			BlockHeaders,
 			SkeletonData,
-			SkeletonLookup = TMap<FSkeletonKey, FSkeletonEntry, SceneRenderingSetAllocator>(SkeletonLookup), // Copy for task
+			AssetLookup = TMap<FAssetKey, FAssetEntry, SceneRenderingSetAllocator>(AssetLookup), // Copy for task
 			Indirections = Context.Indirections,
 			SkeletonBatches = Context.SkeletonBatches
 		]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FDynamicWindTransformProvider::ProvideTransforms);
 
+			// Flatten asset entries into the GPU skeleton data array, and remember each asset's
+			// row index so per-batch indirections can resolve their FDynamicWindSkeletonData by AssetUniqueId.
+			TMap<uint32, int32, FDefaultSetAllocator, TDefaultMapHashableKeyFuncs<uint32, int32, false>> AssetIdToSkeletonIndex;
+			AssetIdToSkeletonIndex.Reserve(AssetLookup.Num());
+
 			int32 SkeletonIndex = 0;
-			for (const auto& [_, SkeletonEntry] : SkeletonLookup)
+			for (const auto& [Key, Entry] : AssetLookup)
 			{
-				SkeletonData[SkeletonIndex] = SkeletonEntry.Data;
+				SkeletonData[SkeletonIndex] = Entry.Data;
+				AssetIdToSkeletonIndex.Add(Key.AssetUniqueId, SkeletonIndex);
 				++SkeletonIndex;
 			}
 
@@ -384,10 +392,22 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				const uint32 FullBlockCount = TransformCount / BonesPerGroup;
 				const uint32 PartialTransformCount = TransformCount - (FullBlockCount * BonesPerGroup);
 
-				uint32 DstTransformOffset = Indirection.CurrentTransformOffset;
+				// Each batch reserves 2 * TransformCount slots; current and previous slots flip every frame.
+				const uint32 SlotStrideBytes = sizeof(FCompressedBoneTransform) * TransformCount;
 
-				const bool bUsesBoneMap = Indirection.BoneMapOffset != INDEX_NONE;
-				FSetElementId SkeletonId = SkeletonLookup.FindId(FSkeletonKey{ SkinnedAnimationBatch.SkeletonGuid, bUsesBoneMap });
+				uint32 CurrentDstOffset  = Indirection.CurrentTransformOffset;
+				uint32 PreviousDstOffset = Indirection.PreviousTransformOffset;
+
+				// Only write to the previous slot when it is dirty (first frame after activation, or when the consumer
+				// requested a refresh). Otherwise the previous slot already contains last frame's current data.
+				const bool bWritePrevious = EnumHasAnyFlags(Indirection.DirtyBoneTransforms, EDirtyBoneTransforms::Previous);
+
+				// Per-batch FSkinningAssetBatchKey carries the AssetUniqueId we keyed on at register time.
+				// Resolve it to the row index in the GPU SkeletonData buffer; missing entries fall back to
+				// ~0u, which the shader interprets as "skip wind, write identity" via the SkeletonDataIndex check.
+				const uint32 AssetUniqueId         = SkinnedAnimationBatch.BatchKey.GetAssetUniqueId();
+				const int32* SkeletonIndexPtr      = AssetIdToSkeletonIndex.Find(AssetUniqueId);
+				const uint32 SkeletonDataIndex     = SkeletonIndexPtr ? uint32(*SkeletonIndexPtr) : ~uint32(0);
 
 				const uint32 BoneMapBufferOffset = Indirection.BoneMapOffset;
 
@@ -395,44 +415,40 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				{
 					uint32 BoneOffset = 0;
 
-					for (uint32 BlockIndex = 0; BlockIndex < FullBlockCount; ++BlockIndex)
+					auto WriteBlock = [&](uint32 NumBonesInBlock)
 					{
 						FDynamicWindBlockHeader& Header = BlockHeaders[BlockWrite];
-						Header.SkeletonDataIndex = SkeletonId.AsInteger(); // NOTE: Can be INDEX_NONE
-						Header.BlockDstTransformOffset = DstTransformOffset;
+						Header.SkeletonDataIndex      = SkeletonDataIndex; // ~0u when no asset entry — shader writes identity
+						Header.CurrentTransformOffset = CurrentDstOffset;
+						Header.PreviousTransformOffset = bWritePrevious ? PreviousDstOffset : ~uint32(0);
 						Header.PackedNumBonesAndOffset = 0;
-						SetBlockNumBones(Header, BonesPerGroup);
+						SetBlockNumBones(Header, NumBonesInBlock);
 						SetBlockBoneOffset(Header, BoneOffset);
 						Header.PackedDirectionalityAndTransformCount = 0;
 						SetBlockDirectionalityIndex(Header, DirectionalityIndex);
 						SetTotalTransformCount(Header, TransformCount);
 						Header.BoneMapBufferOffset = BoneMapBufferOffset;
-						
-						BoneOffset += BonesPerGroup;
-						DstTransformOffset += (BonesPerGroup * sizeof(FCompressedBoneTransform));
+
+						BoneOffset        += NumBonesInBlock;
+						CurrentDstOffset  += (NumBonesInBlock * sizeof(FCompressedBoneTransform));
+						PreviousDstOffset += (NumBonesInBlock * sizeof(FCompressedBoneTransform));
 						++BlockWrite;
+					};
+
+					for (uint32 BlockIndex = 0; BlockIndex < FullBlockCount; ++BlockIndex)
+					{
+						WriteBlock(BonesPerGroup);
 					}
 
 					if (PartialTransformCount > 0)
 					{
-						FDynamicWindBlockHeader& Header = BlockHeaders[BlockWrite];
-						Header.SkeletonDataIndex = SkeletonId.AsInteger(); // NOTE: Can be INDEX_NONE
-						Header.BlockDstTransformOffset = DstTransformOffset;
-						Header.PackedNumBonesAndOffset = 0;
-						SetBlockNumBones(Header, PartialTransformCount);
-						SetBlockBoneOffset(Header, BoneOffset);
-						Header.PackedDirectionalityAndTransformCount = 0;
-						SetBlockDirectionalityIndex(Header, DirectionalityIndex);
-						SetTotalTransformCount(Header, TransformCount);
-						Header.BoneMapBufferOffset = BoneMapBufferOffset;
-
-						BoneOffset += PartialTransformCount;
-						DstTransformOffset += (PartialTransformCount * sizeof(FCompressedBoneTransform));
-						++BlockWrite;
+						WriteBlock(PartialTransformCount);
 					}
 
-					// Advance past all the previous transforms as well
-					DstTransformOffset += (sizeof(FCompressedBoneTransform) * TransformCount);
+					// Advance to the next directionality slice. Each slice is 2 * TransformCount slots
+					// (current + previous), so account for the slot we did not step through above.
+					CurrentDstOffset  += SlotStrideBytes;
+					PreviousDstOffset += SlotStrideBytes;
 				}
 			}
 		},

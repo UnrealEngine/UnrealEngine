@@ -21,7 +21,7 @@ class FSkinningSceneParameters;
 struct FGPUSceneWriteDelegateParams;
 
 class FSkinnedSceneProxy;
-class FSkinningSceneExtension : public ISceneExtension
+class FSkinningSceneExtension : public ISceneExtension, public ISkinningSceneExtension
 {
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FSkinningSceneExtension);
 	struct FHeaderData;
@@ -95,6 +95,10 @@ public:
 	RENDERER_API static const FSkinningTransformProvider::FProviderId& GetRefPoseProviderId();
 	RENDERER_API static const FSkinningTransformProvider::FProviderId& GetMeshObjectProviderId();
 
+	//~ Begin ISkinningSceneExtension Interface
+	virtual void SetUniqueAnimationCount(const FSkinningAssetBatchKey& Key, uint32 NewCount) override;
+	//~ End ISkinningSceneExtension Interface
+
 private:
 	enum ETask : uint32
 	{
@@ -115,6 +119,7 @@ private:
 		FSkinningSceneExtensionProxy* Proxy     = nullptr;
 		const FSkeletalMeshObject* MeshObject   = nullptr;
 		FGuid ProviderId;
+		FSkinningAssetBatchKey BatchKey;
 		uint32 UpdateCounter                     = 0;
 		uint32 InstanceSceneDataOffset           = 0;
 		uint32 NumInstanceSceneDataEntries       = 0;
@@ -148,7 +153,10 @@ private:
 			return UpdateCounter == 0;
 		}
 
-		FSkeletonBatchKey GetSkeletonBatchKey() const;
+		FSkinningAssetBatchKey GetBatchKey() const
+		{
+			return BatchKey;
+		}
 
 		FSkinningHeader Pack() const
 		{
@@ -218,6 +226,7 @@ private:
 	void ResolveAttachments(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params);
 
 	bool ProcessBufferDefragmentation();
+	void ProcessPendingBatchAnimationCountResizes(TArray<int32, FSceneRenderingArrayAllocator>& InOutHeaderDataUpdateList);
 
 	UWorld* GetWorld() const;
 
@@ -238,13 +247,15 @@ private:
 	FSpanAllocator TransformAllocator;
 	TSparseArray<FHeaderData> HeaderDatas;
 	TSet<int32> AllocatedHeaderDataIndices;
-	TSet<int32> InstancedHeaderDataIndices;
+	TSet<int32> UnbatchedInstancedHeaderDataIndices;
 	struct FBatchHeaderEntry
 	{
-		FHeaderData HeaderData;
-		uint32 RefCount = 0;
+		FHeaderData    HeaderData;
+		TArray<int32>  PrimitiveIndices;
 	};
-	TMap<FSkeletonBatchKey, FBatchHeaderEntry> BatchHeaderDatas;
+	TMap<FSkinningAssetBatchKey, FBatchHeaderEntry> BatchHeaderDatas;
+	TMap<FSkinningAssetBatchKey, uint32> PendingBatchAnimationCountResizes;
+
 	TUniquePtr<FBuffers> Buffers;
 	TUniquePtr<FUploader> Uploader;
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;

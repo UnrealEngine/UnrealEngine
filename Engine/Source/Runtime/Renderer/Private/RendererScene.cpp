@@ -2731,6 +2731,11 @@ IAnimSequenceTransformProvider* FScene::GetAnimSequenceTransformProvider()
 	return SceneExtensions.GetExtensionPtr<FAnimSequenceTransformProvider>();
 }
 
+ISkinningSceneExtension* FScene::GetSkinningSceneExtension()
+{
+	return SceneExtensions.GetExtensionPtr<FSkinningSceneExtension>();
+}
+
 void FScene::GetLightIESAtlasSlot(const FLightSceneProxy* Proxy, FLightRenderParameters* Out)
 {
 	if (Proxy)
@@ -6976,6 +6981,7 @@ public:
 	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() { return nullptr; }
 	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() { return nullptr; }
 	virtual IAnimSequenceTransformProvider* GetAnimSequenceTransformProvider() { return nullptr; }
+	virtual ISkinningSceneExtension* GetSkinningSceneExtension() override { return nullptr; }
 
 	virtual void AddHairStrands(FHairStrandsInstance* Proxy) override {}
 	virtual void RemoveHairStrands(FHairStrandsInstance* Proxy) override {}

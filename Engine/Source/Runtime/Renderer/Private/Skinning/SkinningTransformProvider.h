@@ -11,43 +11,15 @@
 #include "Delegates/DelegateCombinations.h"
 #include "Delegates/Delegate.h"
 #include "GameTime.h"
-
-#define ENABLE_SKELETON_DEBUG_NAME (UE_BUILD_DEBUG | UE_BUILD_DEVELOPMENT)
+#include "SkinningSceneExtensionInterface.h"
 
 struct FSkeletonBatch
 {
-#if ENABLE_SKELETON_DEBUG_NAME
-	FName SkeletonName = "Invalid";
-#endif
-	FGuid SkeletonGuid;
+	FSkinningAssetBatchKey BatchKey;
 	uint32 MaxBoneTransforms = 0u;
 	uint32 UniqueAnimationCount = 0u;
 };
 
-struct FSkeletonBatchKey
-{
-#if ENABLE_SKELETON_DEBUG_NAME
-	FName SkeletonName = "Invalid";
-#endif
-	FGuid SkeletonGuid;
-	FGuid TransformProviderId;
-	bool bNanite = false;
-
-	bool operator == (const FSkeletonBatchKey& InOther) const
-	{
-		return SkeletonGuid == InOther.SkeletonGuid && TransformProviderId == InOther.TransformProviderId && bNanite == InOther.bNanite;
-	}
-
-	bool operator != (const FSkeletonBatchKey& InOther) const
-	{
-		return !(*this == InOther);
-	}
-
-	friend inline SIZE_T GetTypeHash(const FSkeletonBatchKey& InKey)
-	{
-		return HashCombine(HashCombine(GetTypeHash(InKey.SkeletonGuid), GetTypeHash(InKey.TransformProviderId)), GetTypeHash(InKey.bNanite));
-	}
-};
 
 enum class EDirtyBoneTransforms : uint8
 {

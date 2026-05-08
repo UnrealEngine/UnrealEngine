@@ -112,7 +112,7 @@ void WindEvalCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInde
 	const uint BlockNumBones = GetBlockNumBones(Header);
 	const uint BlockBoneOffset = GetBlockBoneOffset(Header);
 	const uint BlockDirectionalityIndex = GetBlockDirectionalityIndex(Header);
-	const uint TotalTransformCount = GetTotalTransformCount(Header);
+	const bool bWritePrevious = Header.PreviousTransformOffset != ~uint(0);
 
 	if (BoneIndexInBlock >= BlockNumBones)
 	{
@@ -128,8 +128,11 @@ void WindEvalCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInde
 			float3(0, 0, 1),
 			float3(0, 0, 0)
 		};
-		StoreCompressedBoneTransform(TransformBuffer, Header.BlockDstTransformOffset, BoneIndexInBlock, Identity);
-		StoreCompressedBoneTransform(TransformBuffer, Header.BlockDstTransformOffset, BoneIndexInBlock + TotalTransformCount, Identity);
+		StoreCompressedBoneTransform(TransformBuffer, Header.CurrentTransformOffset, BoneIndexInBlock, Identity);
+		if (bWritePrevious)
+		{
+			StoreCompressedBoneTransform(TransformBuffer, Header.PreviousTransformOffset, BoneIndexInBlock, Identity);
+		}
 
 		return;
 	}
@@ -256,10 +259,12 @@ void WindEvalCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInde
 #endif
 
 	const float4x3 CurrentTransform = (float4x3)MatrixFromBoneTransform(BoneTransform);
-	const float4x3 PreviousTransform = LoadCompressedBoneTransform(TransformBuffer, Header.BlockDstTransformOffset, BoneIndexInBlock);
-	
-	// TODO: Handle first frame by writing CurrentTransform for both
 
-	StoreCompressedBoneTransform(TransformBuffer, Header.BlockDstTransformOffset, BoneIndexInBlock, CurrentTransform);
-	StoreCompressedBoneTransform(TransformBuffer, Header.BlockDstTransformOffset, BoneIndexInBlock + TotalTransformCount, PreviousTransform);
+	StoreCompressedBoneTransform(TransformBuffer, Header.CurrentTransformOffset, BoneIndexInBlock, CurrentTransform);
+	if (bWritePrevious)
+	{
+		// First frame / dirty-previous: duplicate current to the previous slot so motion vectors are zero.
+		// Otherwise, the previous slot already holds last frame's current — leave it untouched.
+		StoreCompressedBoneTransform(TransformBuffer, Header.PreviousTransformOffset, BoneIndexInBlock, CurrentTransform);
+	}
 }

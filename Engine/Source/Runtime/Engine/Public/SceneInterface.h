@@ -16,6 +16,7 @@
 class AWorldSettings;
 class IAnimBankTransformProvider;
 class IAnimSequenceTransformProvider;
+class ISkinningSceneExtension;
 class IAnimRuntimeTransformProvider;
 class FArchive;
 class FFloat16Color;
@@ -441,6 +442,7 @@ public:
 	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() = 0;
 	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() = 0;
 	virtual IAnimSequenceTransformProvider* GetAnimSequenceTransformProvider() = 0;
+	virtual ISkinningSceneExtension* GetSkinningSceneExtension() = 0;
 
 	/**
 	 * Adds the unique volumetric cloud component to the scene
