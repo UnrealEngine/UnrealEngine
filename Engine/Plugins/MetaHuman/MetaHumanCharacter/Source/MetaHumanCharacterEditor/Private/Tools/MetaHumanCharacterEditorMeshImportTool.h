@@ -275,6 +275,7 @@ private:
 	void UpdateSelectedPointFromMechanic();
 	void SetBodyDelta(float InBodyDelta, bool bRebuildDynamicMeshes);
 	void SetHeadDelta(float InHeadDelta, bool bRebuildDynamicMeshes);
+	void SetNeedsFullUpdate(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey);
 	void OnCharacterStateChanged(bool bRebuildKeyPoints, bool bRebuildDynamicMeshes = true);
 	void OnCharacterVerticesChanged(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices, bool bRebuildKeyPoints, bool bRebuildDynamicMeshes = true);
 	void DisplayError(const FText& InErrorMessage) const;

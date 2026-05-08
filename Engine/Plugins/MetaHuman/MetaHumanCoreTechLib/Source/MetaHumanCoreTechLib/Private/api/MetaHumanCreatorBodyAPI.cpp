@@ -963,6 +963,36 @@ bool MetaHumanCreatorBodyAPI::SetVertexDeltaScale(State& state, float VertexDelt
     }
 }
 
+bool MetaHumanCreatorBodyAPI::ClearVertexDeltas(State& State) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        const Eigen::Index numVerts = State.m->ptr->GetVertexDeltas().cols();
+        State.m->ptr->SetVertexDeltas(Eigen::Matrix<float, 3, -1>::Zero(3, numVerts));
+        m->ptr.EvaluateState(*State.m->ptr);
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to clear vertex deltas: {}", e.what());
+    }
+}
+
+bool MetaHumanCreatorBodyAPI::AdaptNeckSeam(State& State, const AdaptNeckSeamParams& Params) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        m->ptr.AdaptNeckSeam(*State.m->ptr, Params.laplacianWeight, Params.rings, Params.iterations, Params.seamLockSide);
+    	return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to adapt neck seam: {}", e.what());
+    }
+}
+
 bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions& options, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices, av::ConstArrayView<float> jointRotations, IterationFunc iterationFunc) const
 {
 	struct FCancelled {};
@@ -973,16 +1003,15 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
         BodyShapeEditor::FitToTargetOptions bseOptions;
         bseOptions.iterations = options.iterations;
 
-
         newState->ClearLockedControls();
-    	newState->SetUniformScale(1.0f);
+        newState->SetUniformScale(1.0f);
         if (options.isAPose)
         {
             const auto& controlNames = m->ptr.GetGuiControlNames();
             std::vector<int> poseIndices;
             for (int i = 0; i < static_cast<int>(controlNames.size()); ++i)
             {
-                if (controlNames[i].find("pose_driver") == 0)
+                if (controlNames[i].find("pose_") == 0)
                     poseIndices.push_back(i);
             }
             newState->SetLockedControlIndices(poseIndices);
@@ -1006,6 +1035,7 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
         {
             newState->RemoveConstraintTarget(constraintIndex);
         }
+        newState->ClearLockedControls();
         state.m->ptr = newState;
         return true;
     }
@@ -1094,7 +1124,7 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
             const auto& cn = m->ptr.GetGuiControlNames();
             std::vector<int> pi;
             for (int i = 0; i < static_cast<int>(cn.size()); ++i)
-                if (cn[i].find("pose_driver") == 0) pi.push_back(i);
+                if (cn[i].find("pose_") == 0) pi.push_back(i);
             // Locks must go on newState (the solver's working copy) — writing them
             // to state.m->ptr is a no-op against the solve because the solver never
             // reads the caller's state. bSolveForPose=false was silently broken here.
@@ -1132,6 +1162,7 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
 			newState->RemoveConstraintTarget(constraintIndex);
 		}
 
+        newState->ClearLockedControls();
         state.m->ptr = newState;
         return true;
     }
@@ -1193,7 +1224,7 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
             const auto& cn = m->ptr.GetGuiControlNames();
             std::vector<int> pi;
             for (int i = 0; i < static_cast<int>(cn.size()); ++i)
-                if (cn[i].find("pose_driver") == 0) pi.push_back(i);
+                if (cn[i].find("pose_") == 0) pi.push_back(i);
             // Locks must go on newState (the solver's working copy) — writing them
             // to state.m->ptr is a no-op against the solve because the solver never
             // reads the caller's state. bSolveForPose=false was silently broken here.
@@ -1230,6 +1261,7 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
 			newState->RemoveConstraintTarget(constraintIndex);
 		}
 
+        newState->ClearLockedControls();
         state.m->ptr = newState;
         return true;
     }
@@ -1318,7 +1350,7 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
             const auto& cn = m->ptr.GetGuiControlNames();
             std::vector<int> pi;
             for (int i = 0; i < static_cast<int>(cn.size()); ++i)
-                if (cn[i].find("pose_driver") == 0) pi.push_back(i);
+                if (cn[i].find("pose_") == 0) pi.push_back(i);
             // Locks must go on newState (the solver's working copy) — writing them
             // to state.m->ptr is a no-op against the solve because the solver never
             // reads the caller's state. bSolveForPose=false was silently broken here.
@@ -1417,6 +1449,7 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
 			newState->RemoveConstraintTarget(constraintIndex);
 		}
 
+        newState->ClearLockedControls();
         state.m->ptr = newState;
         return true;
     }
@@ -1627,12 +1660,6 @@ bool MetaHumanCreatorBodyAPI::State::GetEvaluatePose() const
 float MetaHumanCreatorBodyAPI::State::VertexDeltaScale() const
 {
     return m->ptr->VertexDeltaScale();
-}
-
-void MetaHumanCreatorBodyAPI::State::ClearVertexDeltas()
-{
-    const Eigen::Index numVerts = m->ptr->GetVertexDeltas().cols();
-    m->ptr->SetVertexDeltas(Eigen::Matrix<float, 3, -1>::Zero(3, numVerts));
 }
 
 } // namespace TITAN_API_NAMESPACE

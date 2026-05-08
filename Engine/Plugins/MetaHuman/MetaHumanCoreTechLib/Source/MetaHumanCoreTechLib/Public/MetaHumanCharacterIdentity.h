@@ -254,11 +254,17 @@ public:
 	/** Returns the face scale relative to the body. */
 	UE_API float GetFaceScale() const;
 
+	/* Fits the face state to the supplied body joints and vertices, calculates the M2MH delta from NoDelta to WithDelta vertices */
+	UE_API bool FitWithVertexDeltasFromBody(const TArray<FMatrix44f>& InBodyJoints,
+		const TArray<FVector3f>& InBodyStateVerticesNoDelta,
+		const TArray<FVector3f>& InBodyStateVerticesWithDelta,
+		const TArray<FVector3f>& InBodyVertexNormals,
+		const TArray<int32>& InNumVerticesPerLod);
+
 	/* Update the face state from body (bind pose, vertices) */
 	UE_API void SetBodyJointsAndBodyFaceVertices(const TArray<FMatrix44f>& InBodyJoints, const TArray<FVector3f>& InVertices);
 
 	/* Set the body vertex normals, and an array giving the number of vertices for each lod */
-	// TODO perhaps combined this with the method above
 	UE_API void SetBodyVertexNormals(const TArray<FVector3f>& InVertexNormals, const TArray<int32>& InNumVerticesPerLod);
 
 	/** Reset the neck exclusion mask */
@@ -297,12 +303,6 @@ public:
 	 */
 	UE_API bool FitFromBodyVertices(const TArray<FVector3f>& InBodyStateVertices, const FFitToTargetOptions& InFitToTargetOptions);
 
-	/**
-	 * Fits the face state to the supplied body vertices without deltas, then calculates the M2MH delta
-	 * from the body vertices with full deltas. The delta is stored on the state and applied during
-	 * subsequent Evaluate calls. Returns true if successful, false if not.
-	 */
-	UE_API bool FitWithVertexDeltasFromBody(const TArray<FVector3f>& InBodyStateVerticesNoDelta, const TArray<FVector3f>& InBodyStateVerticesWithDelta);
 
 	/** Sets the runtime scale applied to the M2MH vertex delta during Evaluate */
 	UE_API void SetFromBodyVertexDeltaScale(float InFromBodyVertexDeltaScale);
