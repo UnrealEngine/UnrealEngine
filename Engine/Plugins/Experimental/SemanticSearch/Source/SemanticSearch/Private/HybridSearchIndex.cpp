@@ -1600,8 +1600,11 @@ void FHybridSearchIndex::SearchDirect(
 			BM25IndexReadEvent = FGraphEvent::CreateGraphEvent();
 			OutIndexReadEvents->Add(BM25IndexReadEvent);
 		}
+		// TODO: Move into game thread safe function
+		const int32 MinShouldMatchPercent = Settings ? Settings->BM25MinShouldMatchPercent : 75;
 		BM25Index->Search(QueryText, FetchK, SharedIDFilter, State->TextScratch,
 			MoveTemp(BM25IndexReadEvent),
+			MinShouldMatchPercent,
 			[State, OnArrival](TArray<FBM25Result>&& Out)
 			{
 				State->TextResults = MoveTemp(Out);

@@ -76,6 +76,13 @@ public:
 	 *                                 phase finishes (before sort + continuation),
 	 *                                 letting waiters release index mutations early.
 	 *                                 Pass an unset FGraphEventRef when not needed.
+	 * @param MinShouldMatchPercent    Minimum percentage of unique productive query
+	 *                                 tokens a document must match to be eligible.
+	 *                                 0 = pure OR (any single term match returns the
+	 *                                 doc). 100 = strict AND. Required match count
+	 *                                 is computed via ceiling against the number of
+	 *                                 query tokens that appear in at least one doc,
+	 *                                 e.g. 75% of 4 terms = 3.
 	 * @param Continuation             Invoked exactly once with the result array.
 	 */
 	void Search(
@@ -84,6 +91,7 @@ public:
 		const TSharedRef<const TArray<int64>>& IDFilter,
 		TArray<uint32>& Scratch,
 		FGraphEventRef IndexReadCompleteEvent,
+		int32 MinShouldMatchPercent,
 		TFunction<void(TArray<FBM25Result>&&)> Continuation) const;
 
 	/** Remove all documents from the index. */

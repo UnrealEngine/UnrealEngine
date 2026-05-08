@@ -790,6 +790,7 @@ void FBM25Index::Search(
 	const TSharedRef<const TArray<int64>>& IDFilter,
 	TArray<uint32>& Scratch,
 	FGraphEventRef IndexReadCompleteEvent,
+	int32 MinShouldMatchPercent,
 	TFunction<void(TArray<FBM25Result>&&)> Continuation) const
 {
 	TArray<uint32> QueryTokenHashes = Tokenizer::Tokenize(Query);
@@ -825,6 +826,7 @@ void FBM25Index::Search(
 		FGraphEventRef IndexReadCompleteEvent;
 		int32 K = 0;
 		int32 NumDocs = 0;
+		int32 MinShouldMatchPercent = 0;
 	};
 	using FSharedState = TSharedPtr<FSearchTaskState, ESPMode::ThreadSafe>;
 
@@ -837,6 +839,7 @@ void FBM25Index::Search(
 	State->IndexReadCompleteEvent = MoveTemp(IndexReadCompleteEvent);
 	State->K = K;
 	State->NumDocs = NumDocs;
+	State->MinShouldMatchPercent = FMath::Clamp(MinShouldMatchPercent, 0, 100);
 
 	auto SearchBody = [State]()
 	{
@@ -919,6 +922,14 @@ void FBM25Index::Search(
 			return;
 		}
 
+		// Min-should-match: require docs to hit at least this many of the productive
+		// query tokens. Denominator is TokenCtx.Num() (terms present in the corpus),
+		// not the raw query length, so a typo / unindexed word doesn't suppress all
+		// results.
+		const int32 RequiredMatches = (State->MinShouldMatchPercent <= 0)
+			? 1
+			: FMath::Max(1, FMath::CeilToInt(TokenCtx.Num() * (State->MinShouldMatchPercent / 100.0f)));
+
 		// Per-doc scorer.
 		struct FTokenHit
 		{
@@ -939,7 +950,7 @@ void FBM25Index::Search(
 					}
 				}
 			}
-			if (HitsScratch.Num() == 0)
+			if (HitsScratch.Num() < RequiredMatches)
 			{
 				return false;
 			}
