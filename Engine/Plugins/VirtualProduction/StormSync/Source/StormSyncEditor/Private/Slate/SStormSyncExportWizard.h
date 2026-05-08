@@ -66,10 +66,10 @@ private:
 	TArray<TSharedPtr<FStormSyncFileDependency>> FileDependencyList;
 
 	/** The filename of the actual pak buffer (without extension) */
-	FString ExportFilename;
+	FText ExportFilename;
 
 	/** The path to place the file for the pak being generated */
-	FString ExportDirectory;
+	FText ExportDirectory;
 
 	/** The editable text box to enter the current name */
 	TSharedPtr<SEditableTextBox> FilenameEditBox;
