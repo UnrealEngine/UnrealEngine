@@ -2631,8 +2631,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 		AnimationController.NotifyPopulated();
 		AnimationController.CloseBracket(bShouldTransact);
 
-		if (InExportSettings->bExportBody &&
-			InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton)
+		if (InExportSettings->bExportBody)
 		{
 			USkeletalMesh* TargetBodyMesh = Cast<USkeletalMesh>(InExportSettings->TargetSkeletonOrSkeletalMesh);
 			AnimSequence->RetargetSource = NAME_None;
