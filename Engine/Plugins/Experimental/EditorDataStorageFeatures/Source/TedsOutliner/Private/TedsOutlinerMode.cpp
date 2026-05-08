@@ -2,25 +2,20 @@
 
 #include "TedsOutlinerMode.h"
 
-#include "ActorFolderPickingMode.h"
-#include "ActorFolders/ActorFolderColumns.h"
 #include "Editor.h"
 #include "EditorActorFolders.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
-#include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TedsTypedElementBridgeInterface.h"
-#include "FolderTreeItem.h"
 #include "DragAndDrop/TedsDragDropOp.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "DragAndDrop/TedsDragDropOpUtility.h"
 #include "DragAndDrop/DropOperationInput.h"
 #include "DragAndDrop/DropOperationSystem.h"
 #include "ScopedTransaction.h"
-#include "TedsOutlinerFolderHelpers.h"
 #include "TedsOutlinerHierarchy.h"
 #include "TedsOutlinerItem.h"
 #include "ToolMenus.h"
@@ -33,10 +28,6 @@
 #include "TedsOutlinerHelpers.h"
 #include "TedsActorTableNames.h"
 #include "TedsOutlinerModeSettings.h"
-#include "ActorFolders/ActorFolderColumns.h"
-#include "ActorFolders/TedsActorFolderUtils.h"
-#include "Elements/Columns/TypedElementFolderColumns.h"
-#include "Widgets/Input/SButton.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsOutlinerMode)
 
@@ -140,6 +131,7 @@ FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 	OnExtendOptionsMenu = InParams.OnExtendOptionsMenu;
 	OnItemDoubleClickDelegate = InParams.OnItemDoubleClick;
 	OnCanPopulateDelegate = InParams.OnCanPopulate;
+	OnCustomAddToToolbarDelegate = InParams.OnCustomAddToToolbar;
 
 	TedsOutlinerImpl->IsItemCompatible().BindLambda([](const ISceneOutlinerTreeItem& Item)
 	{
@@ -608,6 +600,14 @@ void FTedsOutlinerMode::OnExecuteRename()
 	}
 }
 
+void FTedsOutlinerMode::CustomAddToToolbar(TSharedPtr<class SHorizontalBox> Toolbar)
+{
+	if (OnCustomAddToToolbarDelegate.IsBound())
+	{
+		OnCustomAddToToolbarDelegate.Execute(Toolbar, TedsOutlinerImpl->GetOutlinerRowHandle());
+	}
+}
+
 bool FTedsOutlinerMode::CanExecuteRename()
 {
 	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
@@ -730,6 +730,11 @@ FFolder::FRootObject FTedsOutlinerMode::GetRootObject() const
 		}
 	}
 	return ISceneOutlinerMode::GetRootObject();
+}
+
+bool FTedsOutlinerMode::CanCustomizeToolbar() const
+{
+	return OnCustomAddToToolbarDelegate.IsBound();
 }
 
 int32 FTedsOutlinerMode::GetFilteredRowCount() const

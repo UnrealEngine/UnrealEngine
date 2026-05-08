@@ -94,6 +94,8 @@ public:
 	virtual bool CanRenameItem(const ISceneOutlinerTreeItem& Item) const { return false; }
 	/** Whether the toolbar can be customized. */
 	virtual bool CanCustomizeToolbar() const { return false; }
+	/** Add mode-specific controls to the toolbar. Called when CanCustomizeToolbar() returns true. */
+	virtual void CustomAddToToolbar(TSharedPtr<SHorizontalBox> Toolbar) {}
 	/** Check if an item is interactive */
 	virtual bool CanInteract(const ISceneOutlinerTreeItem& Item) const { return true; }
 	/** Check if we are allowed to repopulate */

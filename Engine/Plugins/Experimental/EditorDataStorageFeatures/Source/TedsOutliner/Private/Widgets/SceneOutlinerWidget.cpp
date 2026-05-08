@@ -8,14 +8,18 @@
 #include "Columns/SceneOutlinerColumns.h"
 #include "Columns/TedsOutlinerColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
+#include "Elements/Columns/TypedElementFolderColumns.h"
 #include "ILevelEditor.h"
 #include "ISourceControlModule.h"
 #include "LevelEditor.h"
 #include "LevelEditorContextMenu.h"
 #include "LevelEditorMenuContext.h"
+#include "SSceneOutliner.h"
 #include "TedsOutlinerContextMenuHelpers.h"
 #include "Modules/ModuleManager.h"
+#include "TedsOutlinerFolderHelpers.h"
 #include "TedsOutlinerHelpers.h"
+#include "TedsOutlinerItem.h"
 #include "TedsOutlinerModule.h"
 #include "TedsOutlinerMode.h"
 #include "TedsOutlinerModeSettings.h"
@@ -40,6 +44,9 @@
 #include "Framework/Application/SlateApplication.h"
 #include "ScopedTransaction.h"
 #include "Subsystems/ActorEditorContextSubsystem.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/SBoxPanel.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
@@ -167,6 +174,7 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 	GetInitializeOptionsMenuExtender(Params, DataStorage);
 	GetExpansionStateBridge(Params);
 	GetAdditionalObserverQueries(Params);
+	GetOnCustomAddToToolbar(Params, DataStorage);
 
 	const FTedsOutlinerModule& TedsOutlinerModule = FModuleManager::Get().LoadModuleChecked<FTedsOutlinerModule>(TedsOutlinerModuleName);
 	TSharedRef<ISceneOutliner> Outliner = TedsOutlinerModule.CreateTedsOutliner(InitOptions, Params);
@@ -843,6 +851,85 @@ void FTedsSceneOutlinerWidgetConstructor::GetAdditionalObserverQueries(UE::Edito
 	
 	// Flip the logic here, we want to ADD rows to the Outliner when the FHideRowFromUITag is REMOVED
 	OutlinerParams.AddObserverQuery = MoveTemp(OnRemoveObserver);
+}
+
+void FTedsSceneOutlinerWidgetConstructor::GetOnCustomAddToToolbar(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams, UE::Editor::DataStorage::ICoreProvider* DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::Outliner;
+
+	OutlinerParams.OnCustomAddToToolbar = FOnCustomAddToToolbar::CreateLambda(
+		[DataStorage](TSharedPtr<SHorizontalBox> Toolbar, RowHandle OutlinerRow)
+		{
+			Toolbar->AddSlot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(4.f, 0.f, 0.f, 0.f)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.ToolTipText(LOCTEXT("CreateFolderToolTip", "Create a new folder containing the current selection"))
+					.OnClicked(FOnClicked::CreateLambda([DataStorage, OutlinerRow]() -> FReply
+					{
+						if (!DataStorage)
+						{
+							return FReply::Handled();
+						}
+
+						const FSceneOutlinerColumn* OutlinerColumn = DataStorage->GetColumn<FSceneOutlinerColumn>(OutlinerRow);
+						const FTypedElementWorldColumn* WorldColumn = DataStorage->GetColumn<FTypedElementWorldColumn>(OutlinerRow);
+						if (!OutlinerColumn || !WorldColumn)
+						{
+							return FReply::Handled();
+						}
+
+						TSharedPtr<SSceneOutliner> Outliner = StaticCastSharedPtr<SSceneOutliner>(OutlinerColumn->Outliner.Pin());
+						UWorld* World = WorldColumn->World.Get();
+						if (!Outliner.IsValid() || !World)
+						{
+							return FReply::Handled();
+						}
+
+						// Snapshot folder rows in the current selection so they can be moved under the new folder.
+						const TArray<FSceneOutlinerTreeItemPtr> SelectedItems = Outliner->GetTree().GetSelectedItems();
+						TArray<FFolder> PreviouslySelectedFolders;
+						for (const FSceneOutlinerTreeItemPtr& Item : SelectedItems)
+						{
+							if (const FTedsOutlinerTreeItem* TedsItem = Item->CastTo<FTedsOutlinerTreeItem>())
+							{
+								if (const FFolderCompatibilityColumn* FolderCol = DataStorage->GetColumn<FFolderCompatibilityColumn>(TedsItem->GetRowHandle()))
+								{
+									if (!FolderCol->Folder.IsNone())
+									{
+										PreviouslySelectedFolders.Add(FolderCol->Folder);
+									}
+								}
+							}
+						}
+
+						const FFolder NewFolder = Helpers::CreateFolderForSelection(*DataStorage, *Outliner, *World, SelectedItems);
+
+						if (!NewFolder.IsNone() && !PreviouslySelectedFolders.IsEmpty())
+						{
+							for (const FFolder& SelectedFolder : PreviouslySelectedFolders)
+							{
+								if (SelectedFolder.GetRootObject() == NewFolder.GetRootObject())
+								{
+									const FFolder NewPath = FActorFolders::Get().GetFolderName(*World, NewFolder, SelectedFolder.GetLeafName());
+									FActorFolders::Get().RenameFolderInWorld(*World, SelectedFolder, NewPath);
+								}
+							}
+						}
+
+						return FReply::Handled();
+					}))
+					[
+						SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseForeground())
+						.Image(FAppStyle::Get().GetBrush("SceneOutliner.NewFolderIcon"))
+					]
+				];
+		});
 }
 
 

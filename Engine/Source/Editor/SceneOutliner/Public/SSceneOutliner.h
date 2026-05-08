@@ -412,8 +412,8 @@ public:
 	/** Tells the scene outliner that it should do a full refresh, which will clear the entire tree and rebuild it from scratch. */
 	UE_API virtual void FullRefresh() override;
 
-	/** Hook to add custom options to toolbar in a derived class */
-	virtual void CustomAddToToolbar(TSharedPtr<class SHorizontalBox> Toolbar) {}
+	/** Hook to add custom options to toolbar in a derived class. Defaults to delegating to the mode's CustomAddToToolbar. */
+	UE_API virtual void CustomAddToToolbar(TSharedPtr<class SHorizontalBox> Toolbar);
 
 	/** Check if a filter with the given name exists and is active in the filter bar for this Outliner (if this Outliner has a filter bar). */
 	UE_API virtual bool IsFilterActive(const FString& FilterName) const override;

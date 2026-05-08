@@ -56,6 +56,8 @@ public:
 	UE_API virtual bool CanCopy() const override;
 	UE_API virtual bool CanPaste() const override;
 	UE_API virtual FFolder::FRootObject GetRootObject() const override;
+	UE_API virtual bool CanCustomizeToolbar() const override;
+	UE_API virtual void CustomAddToToolbar(TSharedPtr<class SHorizontalBox> Toolbar) override;
 	/* end ISceneOutlinerMode interface */
 
 	UE_API int32 GetFilteredRowCount() const;
@@ -119,6 +121,8 @@ protected:
 	FOnOutlinerItemDoubleClick OnItemDoubleClickDelegate;
 	// Delegate called in CanPopulate if there is logic needed to disable populating (i.e during PIE)
 	FOnCanPopulate OnCanPopulateDelegate;
+	// Delegate that adds widgets to the outliner toolbar.
+	FOnCustomAddToToolbar OnCustomAddToToolbarDelegate;
 	// The actual model for the TEDS Outliner
 	TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImpl;
 
