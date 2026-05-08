@@ -644,6 +644,68 @@ void FManagedArrayCollection::CopyAttribute(const FManagedArrayCollection& InCol
 	Map[DestKey].InitFrom(OriginalValue);
 }
 
+void FManagedArrayCollection::CopyTo(FManagedArrayCollection* Collection, const TArray<FName>& GroupsToSkip, TArray<TTuple<FName, FName>> AttributesToSkip) const
+{
+	Collection->Version = Version;
+
+	TArray<FKeyType> AttributesToCopy;
+	AttributesToCopy.Reserve(Map.Num());
+
+	// Find all the attributes to copy
+	for (const TTuple<FKeyType, FValueType>& Attribute : Map)
+	{
+		const FName& AttributeName = Attribute.Key.Get<0>();
+		const FName& GroupName = Attribute.Key.Get<1>();
+		if (AttributesToSkip.Num() > 0)
+		{
+			const TTuple<FName, FName> GroupAndAttribute{ AttributeName, GroupName };
+			if (AttributesToSkip.Contains(GroupAndAttribute))
+			{
+				continue;
+			}
+		}
+		if (!GroupsToSkip.Contains(GroupName))
+		{
+			AttributesToCopy.Add(Attribute.Key);
+		}
+	}
+
+	// Add missing groups and attributes in the destination collection 
+	for (const FKeyType& AttributeKey : AttributesToCopy)
+	{
+		// Create group is missing and resize it to fit the source collection (this)
+		const FName& GroupName = AttributeKey.Get<1>();
+		if (!Collection->HasGroup(GroupName))
+		{
+			Collection->AddGroup(GroupName);
+		}
+		if (NumElements(GroupName) != Collection->NumElements(GroupName))
+		{
+			ensure(!Collection->NumElements(GroupName));
+			Collection->AddElements(NumElements(GroupName), GroupName);
+		}
+
+		// Add attribute if missing 
+		// no data copy is made, the attribute is only referenced via a shared pointer
+		const FName& AttributeName = AttributeKey.Get<0>();
+		if (!Collection->HasAttribute(AttributeName, GroupName))
+		{
+			FValueType NewAttribute(this->Map[AttributeKey]);
+			Collection->Map.Add(AttributeKey, MoveTemp(NewAttribute));
+		}
+	}
+
+	// now that all structures are in place we can paralellize copy of the data
+	// FindChecked (rather than operator[]) makes explicit that the lambda only looks up existing entries
+	constexpr int32 MinBatch = 1;
+	ParallelFor(TEXT("ManagedArrayCollection::CopyTo::DataCopy"), AttributesToCopy.Num(), MinBatch,
+		[&AttributesToCopy, &SourceMap = this->Map, &DestMap = Collection->Map](const int32 AttributeIndex)
+		{
+			const FKeyType& AttributeKey = AttributesToCopy[AttributeIndex];
+			DestMap.FindChecked(AttributeKey).InitFrom(SourceMap.FindChecked(AttributeKey));
+		});
+}
+
 bool FManagedArrayCollection::IsConnected(FName StartingNode, FName TargetNode)
 {
 	if (!StartingNode.IsNone())
