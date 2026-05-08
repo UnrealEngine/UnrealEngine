@@ -17,10 +17,6 @@ THIRD_PARTY_INCLUDES_END
 	#define WITH_ICU_V64 0
 #endif
 
-#ifndef WITH_ICU_V78
-	#define WITH_ICU_V78 0
-#endif
-
 namespace ICUUtilities
 {
 	// InternationalizationUtilities was split from ICUUtilities, so import its functions to avoid breaking existing code
