@@ -81,7 +81,8 @@ public class LiveLinkHubTarget : TargetRules
 			{
 				"MetaHumanLiveLink",
 				"WmfMedia",
-				"AvfMedia"
+				"AvfMedia",
+				"StreamingADA"
 			});
 		}
 
