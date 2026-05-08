@@ -242,19 +242,16 @@ void FTedsSceneOutlinerWidgetConstructor::GetSceneOutlinerInitializationOptions(
 			if (UToolMenu* DerivedMenu = ToolMenus->FindMenu(ContextMenuName))
 			{
 				DerivedMenu->AddDynamicSection(
-					"TedsOutlinerFolderSection",
+					"TedsOutlinerSelectionSection",
 					FNewToolMenuDelegate::CreateLambda([WeakWorldFilter](UToolMenu* InMenu)
 					{
-						using namespace UE::Editor::DataStorage;
-						using namespace UE::Editor::DataStorage::ActorCompatibility;
-
 						TWeakObjectPtr<UWorld> World;
 						if (const TSharedPtr<UE::Editor::Outliner::FTedsSceneOutlinerWorldFilter> WorldFilterPinned = WeakWorldFilter.Pin())
 						{
 							World = WorldFilterPinned->GetRepresentingWorld();
 						}
 
-						UE::Editor::Outliner::Helpers::FillFolderContextMenuSection(InMenu, World);
+						UE::Editor::Outliner::Helpers::BuildTedsOutlinerContextMenu(InMenu, World);
 					}));
 			}
 		}

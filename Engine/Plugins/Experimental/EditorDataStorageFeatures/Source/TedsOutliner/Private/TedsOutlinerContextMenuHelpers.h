@@ -4,10 +4,11 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class UToolMenu;
+class UWorld;
 
 namespace UE::Editor::Outliner::Helpers
 {
-	// Populates the folder-specific section of the LevelEditor TedsOutliner context menu.
-	// Mirrors the layout of FActorBrowsingMode::FillDefaultContextBaseMenu.
-	void FillFolderContextMenuSection(UToolMenu* InMenu, const TWeakObjectPtr<UWorld> World);
+	// Snapshot the current outliner selection and dispatch to all registered section builders.
+	// Call this from ModifyContextMenu / AddDynamicSection in GetSceneOutlinerInitializationOptions.
+	void BuildTedsOutlinerContextMenu(UToolMenu* InMenu, TWeakObjectPtr<UWorld> World);
 }
