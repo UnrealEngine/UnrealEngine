@@ -953,6 +953,8 @@ namespace UE::Audio::Insights
 
 	void SSignalFlowGraph::UpdateContentPadding(const FGraphLimits& GraphWidthLimits, const TArray<TreeDepthPair>& TreeDepthOrder)
 	{
+		using namespace SSignalFlowGraphStyle;
+
 		const TSharedPtr<SScrollBox> VerticalScrollBoxPinned = VerticalScrollBox.Get().Pin();
 		if (!VerticalScrollBoxPinned.IsValid())
 		{
@@ -972,8 +974,8 @@ namespace UE::Audio::Insights
 		// Solving: Padding >= ViewportSize / ZoomScaleFactor - RawSize * 0.5
 		if (ensure(!FMath::IsNearlyZero(ZoomScaleFactor)))
 		{
-			const float PaddingX = FMath::Max(0.0f, (ViewportSize.X / ZoomScaleFactor) - (RawContentSize.X * 0.5f));
-			const float PaddingY = FMath::Max(0.0f, (ViewportSize.Y / ZoomScaleFactor) - (RawContentSize.Y * 0.5f));
+			const float PaddingX = FMath::Max(GraphMinPadding, (ViewportSize.X / ZoomScaleFactor) - (RawContentSize.X * 0.5f));
+			const float PaddingY = FMath::Max(GraphMinPadding, (ViewportSize.Y / ZoomScaleFactor) - (RawContentSize.Y * 0.5f));
 
 			ContentPadding = FVector2D(PaddingX, PaddingY);
 		}
