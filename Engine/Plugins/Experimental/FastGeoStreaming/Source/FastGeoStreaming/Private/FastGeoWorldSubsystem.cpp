@@ -1305,6 +1305,9 @@ void UFastGeoWorldSubsystem::TickDebugTraceHUD()
 	ECollisionChannel SurrogateObjectType = ECC_WorldStatic;
 	FName SurrogateCollisionProfile;
 	FCollisionResponseContainer SurrogateResponses;
+	Chaos::FPhysicsObject* SurrogatePhysicsObject = nullptr;
+	FBodyInstance* SurrogateBodyInstance = nullptr;
+	FWalkableSlopeOverride SurrogateWalkableSlope;
 
 	// Surrogate section (only when a surrogate component was hit)
 	if (const UFastGeoSurrogateComponent* SurrogateComponent = Cast<UFastGeoSurrogateComponent>(HitResult.GetComponent()))
@@ -1317,6 +1320,7 @@ void UFastGeoWorldSubsystem::TickDebugTraceHUD()
 		DebugPrint(SurrogateColor, TEXT("  [Surrogate]"));
 		DebugPrint(SurrogateColor, FString::Printf(TEXT("    Name: %s"), *SurrogateName));
 		DebugPrint(SurrogateColor, FString::Printf(TEXT("    Transform: %s"), *SurrogateComponent->GetComponentTransform().ToString()));
+		DebugPrint(SurrogateColor, FString::Printf(TEXT("    BodyCount: %d"), SurrogateComponent->GetAllPhysicsObjects().Num()));
 
 		if (FBodyInstance* BodyInstance = SurrogateComponent->GetBodyInstance(NAME_None, true, HitResult.Item))
 		{
@@ -1331,11 +1335,14 @@ void UFastGeoWorldSubsystem::TickDebugTraceHUD()
 			DebugPrint(SurrogateColor, FString::Printf(TEXT("    BodyInstance (0x%08X -> idx:%d): %hs"), HitResult.Item, DecodedIndex, DebugName));
 
 			bHasSurrogate = true;
+			SurrogateBodyInstance = BodyInstance;
 			SurrogateBodySetup = BodyInstance->GetBodySetup();
 			SurrogateCollisionEnabled = SurrogateComponent->GetCollisionEnabled();
 			SurrogateObjectType = SurrogateComponent->GetCollisionObjectType();
 			SurrogateCollisionProfile = BodyInstance->GetCollisionProfileName();
 			SurrogateResponses = BodyInstance->GetResponseToChannels();
+			SurrogatePhysicsObject = SurrogateComponent->GetPhysicsObjectById(HitResult.Item);
+			SurrogateWalkableSlope = SurrogateComponent->GetWalkableSlopeOverride();
 
 			// Surrogate physics properties
 			DebugPrint(FColor::Orange, TEXT("    [Physics]"));
@@ -1344,6 +1351,7 @@ void UFastGeoWorldSubsystem::TickDebugTraceHUD()
 			DebugPrint(FColor::Orange, FString::Printf(TEXT("      ObjectType: %s"), *GetCollisionChannelName(SurrogateObjectType)));
 			DebugPrint(FColor::Orange, FString::Printf(TEXT("      CollisionProfile: %s"), *SurrogateCollisionProfile.ToString()));
 			DebugPrint(FColor::Orange, FString::Printf(TEXT("      Responses: %s"), *FormatCollisionResponses(SurrogateResponses)));
+			DebugPrint(FColor::Orange, FString::Printf(TEXT("      PhysicsObject: %p"), SurrogatePhysicsObject));
 
 			// Character movement properties
 			const TCHAR* StepUpStr = (SurrogateComponent->CanCharacterStepUpOn == ECB_Yes) ? TEXT("Yes") : (SurrogateComponent->CanCharacterStepUpOn == ECB_No) ? TEXT("No") : TEXT("Owner");
@@ -1372,6 +1380,29 @@ void UFastGeoWorldSubsystem::TickDebugTraceHUD()
 
 	if (bHasSurrogate)
 	{
+		// HitResult.PhysicsObject is populated by the engine collision conversion via the IPhysicsBodyInstanceOwner path.
+		// The surrogate's GetPhysicsObjectById(Hit.Item) override must resolve to the same per-item Chaos handle.
+		if (SurrogatePhysicsObject != HitResult.PhysicsObject)
+		{
+			DebugPrint(FColor::Red, FString::Printf(TEXT("      MISMATCH PhysicsObject: Surrogate=%p vs HitResult=%p"), SurrogatePhysicsObject, HitResult.PhysicsObject));
+		}
+		// SurrogateComponent->GetWalkableSlopeOverride() reads the placeholder BodyInstance, which is seeded from the descriptor in
+		// SetSurrogateComponentDescriptor. The per-item BodyInstance carries the canonical value. A divergence means the placeholder
+		// was not seeded (or seeded with the wrong value).
+		if (SurrogateBodyInstance)
+		{
+			const FWalkableSlopeOverride& PerItemWalkableSlope = SurrogateBodyInstance->GetWalkableSlopeOverride();
+			if (SurrogateWalkableSlope.GetWalkableSlopeBehavior() != PerItemWalkableSlope.GetWalkableSlopeBehavior()
+				|| SurrogateWalkableSlope.GetWalkableSlopeAngle() != PerItemWalkableSlope.GetWalkableSlopeAngle())
+			{
+				UEnum* BehaviorEnum = StaticEnum<EWalkableSlopeBehavior>();
+				DebugPrint(FColor::Red, FString::Printf(TEXT("      MISMATCH WalkableSlope: Surrogate=%s/%.1f vs PerItem=%s/%.1f"),
+					*BehaviorEnum->GetNameStringByValue(SurrogateWalkableSlope.GetWalkableSlopeBehavior()),
+					SurrogateWalkableSlope.GetWalkableSlopeAngle(),
+					*BehaviorEnum->GetNameStringByValue(PerItemWalkableSlope.GetWalkableSlopeBehavior()),
+					PerItemWalkableSlope.GetWalkableSlopeAngle()));
+			}
+		}
 		if (SurrogateBodySetup != OwnerBodySetup)
 		{
 			DebugPrint(FColor::Red, FString::Printf(TEXT("      MISMATCH BodySetup: Surrogate=%s (%p) vs Owner=%s (%p)"),

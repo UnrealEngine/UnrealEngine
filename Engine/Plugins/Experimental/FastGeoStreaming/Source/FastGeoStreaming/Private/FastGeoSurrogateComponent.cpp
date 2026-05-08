@@ -8,6 +8,7 @@
 #include "FastGeoWorldSubsystem.h"
 #include "FastGeoSurrogateBodyInstanceIndex.h"
 #include "FastGeoSurrogateComponentDescriptor.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "WorldPartition/WorldPartitionRuntimeCellInterface.h"
 #include "GameFramework/Actor.h"
 #include "Engine/Level.h"
@@ -190,4 +191,42 @@ FBodyInstance* UFastGeoSurrogateComponent::GetBodyInstance(FName BoneName, bool 
 		return nullptr;
 	}
 	return Super::GetBodyInstance(BoneName, bGetWelded, Index);
+}
+
+Chaos::FPhysicsObject* UFastGeoSurrogateComponent::GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const
+{
+	// The Id is expected to be an encoded surrogate body index, sourced from HitResult.Item by the engine's collision conversion. Callers
+	// that pass 0/INDEX_NONE for "the root body" can't be served by a multi-body surrogate, so we return nullptr in that case.
+	if (!FFastGeoSurrogateBodyInstanceIndex::IsEncoded(Id))
+	{
+		return nullptr;
+	}
+
+	const int32 LocalIndex = FFastGeoSurrogateBodyInstanceIndex::Decode(Id);
+	if (!IndexToBodyInstance.IsValidIndex(LocalIndex))
+	{
+		return nullptr;
+	}
+
+	const FBodyInstance* BI = IndexToBodyInstance[LocalIndex];
+	if (!BI || !BI->IsValidBodyInstance())
+	{
+		return nullptr;
+	}
+
+	return BI->GetPhysicsActor()->GetPhysicsObject();
+}
+
+TArray<Chaos::FPhysicsObject*> UFastGeoSurrogateComponent::GetAllPhysicsObjects() const
+{
+	TArray<Chaos::FPhysicsObject*> Result;
+	Result.Reserve(IndexToBodyInstance.Num());
+	for (const FBodyInstance* BI : IndexToBodyInstance)
+	{
+		if (BI && BI->IsValidBodyInstance())
+		{
+			Result.Add(BI->GetPhysicsActor()->GetPhysicsObject());
+		}
+	}
+	return Result;
 }
