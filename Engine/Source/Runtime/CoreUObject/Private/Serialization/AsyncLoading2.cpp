@@ -9535,13 +9535,13 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 					}
 				}
 			}
-			else
-			{
-				checkf(ExportObject.TemplateObject->IsA(LoadClass),
-					TEXT("ExportObject.TemplateObject: '%s' is not a child of class: '%s'"),
-					*GetNameSafe(ExportObject.TemplateObject),
-					*GetNameSafe(LoadClass));
-			}
+		}
+		else
+		{
+			checkf(ExportObject.TemplateObject->IsA(LoadClass),
+				TEXT("ExportObject.TemplateObject: '%s' is not a child of class: '%s'"),
+				*GetNameSafe(ExportObject.TemplateObject),
+				*GetNameSafe(LoadClass));
 		}
 #endif
 		checkf(!LoadClass->HasAnyFlags(RF_NeedLoad),
