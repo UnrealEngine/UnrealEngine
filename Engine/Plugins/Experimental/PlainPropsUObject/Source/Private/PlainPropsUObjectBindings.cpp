@@ -1784,11 +1784,13 @@ struct TLeafRangeSerializer
 	using RangeSaver = TLeafRangeSaver<EquivalentType>;
 	static constexpr SIZE_T	Size = sizeof(EquivalentType);
 
+	FLeafBindType			LeafBindType;
 	FMemberType				InnerType;
 	FOptionalInnerId		EnumId;
 
 	explicit TLeafRangeSerializer(FMemberBinding In)
-	: InnerType(ToLeafType(In.InnermostType.AsLeaf()))
+	: LeafBindType(In.InnermostType.AsLeaf())
+	, InnerType(ToLeafType(LeafBindType))
 	, EnumId(In.InnermostId)
 	{
 		check(In.RangeBindings.IsEmpty());
@@ -1808,6 +1810,11 @@ struct TLeafRangeSerializer
 	inline FMemberSpec SpecMember() const
 	{
 		return DefaultRangeOf(FMemberSpec(InnerType, FOptionalInnerId(EnumId)));
+	}
+
+	inline FLeafMemberBinding GetMemberBinding() const
+	{
+		return { FUnpackedLeafBindType(LeafBindType), ToOptionalEnum(EnumId), 0 };
 	}
 
 	inline static EquivalentType SaveItem(const void* In, const FSaveContext&)
@@ -1849,6 +1856,11 @@ struct FStructRangeSerializer
 	{
 		// Lowercast is safe since FProperty doesnt support type-erasure
 		return DefaultRangeOf(LowerCast(SaveId));
+	}
+
+	inline FStructMemberBinding GetMemberBinding() const
+	{
+		return { InnerType.AsStruct(), SaveId, 0 };
 	}
 
 	inline FBuiltStruct* SaveItem(const void* In, const FSaveContext& Ctx) const
@@ -1899,10 +1911,14 @@ struct FNestedRangeSerializer
 		return DefaultRangeOf(FMemberSpec(InnerTypes, InnermostSaveId));
 	}
 
+	inline FRangeMemberBinding GetMemberBinding() const
+	{
+		return { InnerBindTypes.GetData() + 1, InnerBindings.GetData(), static_cast<uint16>(NumInners - 1), InnermostSaveId, 0 };
+	}
+
 	FBuiltRange* SaveItem(const void* In, const FSaveContext& Ctx) const
 	{
-		FRangeMemberBinding Member = { InnerBindTypes.GetData() + 1, InnerBindings.GetData(), NumInners - 1, InnermostSaveId, 0 };
-		return SaveRange(In, Member, Ctx);
+		return SaveRange(In, GetMemberBinding(), Ctx);
 	}
 
 	inline void LoadItem(void* Dst, FByteReader& SrcBytes, FBitCacheReader& SrcBits, FOptionalSchemaId InnermostLoadId, const FLoadBatch& Batch) const
@@ -1918,6 +1934,52 @@ template<> struct TSelectRangeSerializer<EPropertyKind::Struct>	{ using Type = F
 
 template<EPropertyKind Kind>
 using TPropertyRangeSerializer = typename TSelectRangeSerializer<Kind>::Type;
+
+template<EPropertyKind Kind> struct TSelectMemberBinding { using Type = FLeafMemberBinding; };
+template<> struct TSelectMemberBinding<EPropertyKind::Range> { using Type = FRangeMemberBinding; };
+template<> struct TSelectMemberBinding<EPropertyKind::Struct> { using Type = FStructMemberBinding; };
+
+template<EPropertyKind Kind>
+using TPropertyMemberBinding = typename TSelectMemberBinding<Kind>::Type;
+
+template<EPropertyKind KeyKind, EPropertyKind ValueKind>
+struct TPairRangeSerializer : public FStructRangeSerializer
+{
+	uint64										ValueOffset;
+	TPropertyMemberBinding<KeyKind>				KeyMemberBinding;
+	TPropertyMemberBinding<ValueKind>			ValueMemberBinding;
+	mutable FStructDeclarationPtr				DeclarationPtr;
+
+	TPairRangeSerializer(FMemberBinding Pair, const TPropertyMemberBinding<KeyKind>& InKeyMemberBinding, const TPropertyMemberBinding<ValueKind>& InValueMemberBinding, uint64 InValueOffset)
+	: FStructRangeSerializer(Pair)
+	, ValueOffset(InValueOffset)
+	, KeyMemberBinding(InKeyMemberBinding)
+	, ValueMemberBinding(InValueMemberBinding)
+	{
+		check(Pair.InnermostType.IsStruct());
+	}
+
+	inline FBuiltStruct* SaveItem(const void* In, const FSaveContext& Ctx) const
+	{
+		if (!DeclarationPtr)
+		{
+			DeclarationPtr = &Ctx.Schemas.GetDeclaration(SaveId);
+		}
+		
+		const FStructDeclaration& Declaration = *DeclarationPtr;
+		
+		// todo: find a way to reuse this instead of reconstructing (might be able to keep as a reusable mutable member if there are no thread safety concerns)
+		FMemberBuilder Builder;
+		const uint8* Pair = static_cast<const uint8*>(In);
+
+		// todo: temp solution to disable delta serialization until we extend SaveMember API
+		FSaveContext NoDefaults(Ctx);
+		NoDefaults.Defaults = nullptr;
+		SaveMember(Builder, Pair,				GUE.Members.Key,	NoDefaults, KeyMemberBinding);
+		SaveMember(Builder, Pair + ValueOffset,	GUE.Members.Value,	Ctx,		ValueMemberBinding);
+		return Builder.BuildAndReset(Ctx.Scratch, Declaration, Ctx.Schemas.GetDebug());
+	}
+};
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -2753,16 +2815,16 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 	
 	const TPropertyRangeSerializer<KeyKind>			KeyRange;
 	const TPropertyRangeSerializer<ValueKind>		ValueRange;
-	const FStructRangeSerializer					PairRange;
+	const TPairRangeSerializer<KeyKind, ValueKind>	PairRange;
 
 	const TPropertyRangeSerializer<KeyKind>&		GetKeyRange() const { return KeyRange; }
-	const FStructRangeSerializer&					GetItemRange() const { return PairRange; }
+	const TPairRangeSerializer<KeyKind, ValueKind>& GetItemRange() const { return PairRange; }
 
 	TMapPropertyCustomBinding(FMapProperty* Map, FMapMemberBindings Members)
 	: Super(Map)
 	, KeyRange(Members.Key)
 	, ValueRange(Members.Value)
-	, PairRange(Members.Pair)
+	, PairRange(Members.Pair, KeyRange.GetMemberBinding(), ValueRange.GetMemberBinding(), Members.Value.Offset)
 	{}
 
 	FStructDeclarationPtr Declare(FDeclId Id) const

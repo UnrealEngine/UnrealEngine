@@ -683,20 +683,11 @@ void SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const F
 {
 	if (Ctx.Defaults)
 	{
-		const FValidDefaultsContext& DefaultSaveContext = static_cast<const FValidDefaultsContext&>(Ctx);
-		if (GetDeclaration(Ctx, Member.Id).Occupancy == EMemberPresence::RequireAll)
-		{
-			SaveStructMember<EMemberPresence::RequireAll>(Out, Struct, FNoBaseline{}, nullptr, Name, DefaultSaveContext, Member);
-		}
-		else
-		{
-			SaveStructMember<EMemberPresence::AllowSparse>(Out, Struct, FNoBaseline{}, nullptr, Name, DefaultSaveContext, Member);
-		}
+		SaveStructMember<EMemberPresence::RequireAll>(Out, Struct, FNoBaseline{}, nullptr, Name, static_cast<const FValidDefaultsContext&>(Ctx), Member);
 	}
 	else
 	{
-		const FNoDefaultsContext& NoDefaultSaveContext = static_cast<const FNoDefaultsContext&>(Ctx);
-		SaveStructMember<EMemberPresence::RequireAll>(Out, Struct, FNoBaseline{}, nullptr, Name, NoDefaultSaveContext, Member);
+		SaveStructMember<EMemberPresence::RequireAll>(Out, Struct, FNoBaseline{}, nullptr, Name, static_cast<const FNoDefaultsContext&>(Ctx), Member);
 	}
 }
 
@@ -748,8 +739,6 @@ FBuiltStruct* SaveStructDeltaIfDiff(const void* Struct, FBaseline Base, FBindId 
 
 FBuiltStruct* SaveStruct(const void* Struct, FBindId Id, const FSaveContext& Ctx)
 {
-	// todo: temporarly pass down FValidDefaultsContext here allows proper delta serialization of TMap<Type,UserDefinedStruct>
-	// implementing proper TMap pair bindings (ex: TMapEntry) will allow us to delta serialize the value but not the key and restore this method to FNoDefaultsContext
 	if (Ctx.Defaults)
 	{
 		return SaveStructDelta(Struct, FNoBaseline{}, Id, static_cast<const FValidDefaultsContext&>(Ctx));
