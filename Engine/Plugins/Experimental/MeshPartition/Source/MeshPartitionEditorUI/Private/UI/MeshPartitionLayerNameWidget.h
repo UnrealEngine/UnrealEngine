@@ -11,6 +11,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Elements/Framework/TypedElementSorter.h"
+#include "Widgets/TypeInfoWidget.h"
 
 #include "ScopedTransaction.h"
 
@@ -43,6 +44,47 @@ public:
 		const Editor::DataStorage::FMetaDataView& Arguments) override;
 
 protected:
+};
+
+// Header constructor for the Type column in the Mesh Partition outliner.
+// Explicitly returns no sorter, so it won't interfere with the primary sort column.
+USTRUCT()
+struct FMeshPartitionTypeInfoHeaderConstructor : public FSimpleWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	FMeshPartitionTypeInfoHeaderConstructor();
+	~FMeshPartitionTypeInfoHeaderConstructor() override = default;
+
+	virtual TSharedPtr<SWidget> CreateWidget(
+		Editor::DataStorage::ICoreProvider* DataStorage,
+		Editor::DataStorage::IUiProvider* DataStorageUi,
+		Editor::DataStorage::RowHandle TargetRow,
+		Editor::DataStorage::RowHandle WidgetRow,
+		const Editor::DataStorage::FMetaDataView& Arguments) override;
+
+	virtual TArray<TSharedPtr<const Editor::DataStorage::FColumnSorterInterface>> ConstructColumnSorters(
+		Editor::DataStorage::ICoreProvider* DataStorage,
+		Editor::DataStorage::IUiProvider* DataStorageUi,
+		const Editor::DataStorage::FMetaDataView& Arguments) override;
+};
+
+// Cell constructor for the Type column in the Mesh Partition outliner.
+// Inherits display behavior from FTypeInfoWidgetConstructor but returns no sorter.
+USTRUCT()
+struct FMeshPartitionTypeInfoCellConstructor : public FTypeInfoWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	FMeshPartitionTypeInfoCellConstructor();
+	~FMeshPartitionTypeInfoCellConstructor() override = default;
+
+	virtual TArray<TSharedPtr<const Editor::DataStorage::FColumnSorterInterface>> ConstructColumnSorters(
+		Editor::DataStorage::ICoreProvider* DataStorage,
+		Editor::DataStorage::IUiProvider* DataStorageUi,
+		const Editor::DataStorage::FMetaDataView& Arguments) override;
 };
 
 class FMegaMeshNameWidgetSorter : public Editor::DataStorage::FColumnSorterInterface

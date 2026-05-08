@@ -82,6 +82,48 @@ TArray<TSharedPtr<const Editor::DataStorage::FColumnSorterInterface>> FNameWidge
 }
 
 //
+// FMeshPartitionTypeInfoHeaderConstructor
+//
+
+FMeshPartitionTypeInfoHeaderConstructor::FMeshPartitionTypeInfoHeaderConstructor()
+	: Super(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FMeshPartitionTypeInfoHeaderConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	return SNew(STextBlock)
+		.Text(LOCTEXT("TypeInfoWidget_Header", "Type"));
+}
+
+TArray<TSharedPtr<const Editor::DataStorage::FColumnSorterInterface>> FMeshPartitionTypeInfoHeaderConstructor::ConstructColumnSorters(
+	Editor::DataStorage::ICoreProvider* DataStorage,
+	Editor::DataStorage::IUiProvider* DataStorageUi,
+	const Editor::DataStorage::FMetaDataView& Arguments)
+{
+	return {};
+}
+
+//
+// FMeshPartitionTypeInfoCellConstructor
+//
+
+FMeshPartitionTypeInfoCellConstructor::FMeshPartitionTypeInfoCellConstructor()
+	: Super(StaticStruct())
+{
+}
+
+TArray<TSharedPtr<const Editor::DataStorage::FColumnSorterInterface>> FMeshPartitionTypeInfoCellConstructor::ConstructColumnSorters(
+	Editor::DataStorage::ICoreProvider* DataStorage,
+	Editor::DataStorage::IUiProvider* DataStorageUi,
+	const Editor::DataStorage::FMetaDataView& Arguments)
+{
+	return {};
+}
+
+//
 // FMegaMeshNameWidgetConstructorDelegator
 //
 
