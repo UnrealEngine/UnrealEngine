@@ -28,6 +28,7 @@ LightGridInjection.cpp
 #include "VolumetricFog.h"
 #include "VolumetricCloudRendering.h"
 #include "Components/LightComponent.h"
+#include "Shadows/CSMSceneExtension.h"
 #include "Components/RectLightComponent.h"
 #include "Engine/MapBuildDataRegistry.h"
 #include "PixelShaderUtils.h"
@@ -1555,6 +1556,24 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 								DirLightShadowParameters->NumDirectionalLightCascades = 0;
 								// Unused cascades should compare > all scene depths
 								DirLightShadowParameters->CascadeEndDepths = FVector4f(MAX_FLT, MAX_FLT, MAX_FLT, MAX_FLT);
+								DirLightShadowParameters->NumFarShadowCascades = 0;
+								DirLightShadowParameters->FarShadowEndDepths = FVector4f(MAX_FLT, MAX_FLT, MAX_FLT, MAX_FLT);
+
+								int32 FarShadowSplitIndexBase = MAX_int32;
+								for (const FProjectedShadowInfo* ShadowInfo : DirectionalLightShadowInfos)
+								{
+									if (ShadowInfo->DependentView)
+									{
+										if (ShadowInfo->DependentView != &View && ShadowInfo->DependentView != View.GetPrimaryView())
+										{
+											continue;
+										}
+									}
+									if (ShadowInfo->CascadeSettings.bFarShadowCascade)
+									{
+										FarShadowSplitIndexBase = FMath::Min(FarShadowSplitIndexBase, ShadowInfo->CascadeSettings.ShadowSplitIndex);
+									}
+								}
 
 								for (const FProjectedShadowInfo* ShadowInfo : DirectionalLightShadowInfos)
 								{
@@ -1569,14 +1588,29 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 									const int32 CascadeIndex = ShadowInfo->CascadeSettings.ShadowSplitIndex;
 
-									if (ShadowInfo->IsWholeSceneDirectionalShadow() && !ShadowInfo->HasVirtualShadowMap() && ShadowInfo->bAllocated && CascadeIndex < GMaxForwardShadowCascades)
+									if (ShadowInfo->IsWholeSceneDirectionalShadow() && !ShadowInfo->HasVirtualShadowMap() && ShadowInfo->bAllocated && !ShadowInfo->CascadeSettings.bFarShadowCascade && CascadeIndex < GMaxForwardShadowCascades)
 									{
 										const FMatrix WorldToShadow = ShadowInfo->GetWorldToShadowMatrix(DirLightShadowParameters->DirectionalLightShadowmapMinMax[CascadeIndex]);
 										const FMatrix44f TranslatedWorldToShadow = FMatrix44f(TranslatedWorldToWorld * WorldToShadow);
 
 										DirLightShadowParameters->NumDirectionalLightCascades++;
 										DirLightShadowParameters->DirectionalLightTranslatedWorldToShadowMatrix[CascadeIndex] = TranslatedWorldToShadow;
-										DirLightShadowParameters->CascadeEndDepths[CascadeIndex] = ShadowInfo->CascadeSettings.SplitFar;
+										float CascadeSplitFar = ShadowInfo->CascadeSettings.SplitFar;
+										if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0)
+										{
+											const FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
+											const int32 DepthReuseIndex = ShadowInfo->GetCSMShadowDepthReuseIndex();
+											const FCSMDepthReuse* CSMDepthReuse = CSMExt.GetCSMDepthReuse(ShadowInfo->GetLightSceneInfo().Id, DepthReuseIndex);
+											if (CSMDepthReuse && CSMDepthReuse->bHasEverRendered
+												&& !ShadowInfo->ShouldCSMRenderDepthThisFrame(Scene, CSMDepthReuse)
+												&& !CSMDepthReuse->FrozenViewForward.IsNearlyZero())
+											{
+												const FVector CurOrigin   = FVector(View.ViewMatrices.GetViewOrigin());
+												const float   DepthOffset = FVector::DotProduct(CurOrigin - CSMDepthReuse->FrozenViewOrigin, CSMDepthReuse->FrozenViewForward);
+												CascadeSplitFar = FMath::Max(0.0f, CSMDepthReuse->FrozenSplitFar - DepthOffset);
+											}
+										}
+										DirLightShadowParameters->CascadeEndDepths[CascadeIndex] = CascadeSplitFar;
 
 										if (CascadeIndex == 0)
 										{
@@ -1584,6 +1618,16 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 											DirLightShadowParameters->DirectionalLightDepthBias = ShadowInfo->GetShaderDepthBias();
 											FVector2D AtlasSize = DirLightShadowParameters->DirectionalLightShadowmapAtlas->Desc.Extent;
 											DirLightShadowParameters->DirectionalLightShadowmapAtlasBufferSize = FVector4f(AtlasSize.X, AtlasSize.Y, 1.0f / AtlasSize.X, 1.0f / AtlasSize.Y);
+										}
+									}
+									else if (ShadowInfo->IsWholeSceneDirectionalShadow() && !ShadowInfo->HasVirtualShadowMap() && ShadowInfo->bAllocated && ShadowInfo->CascadeSettings.bFarShadowCascade)
+									{
+										// Far shadow cascade - fill per-slot end depth for the overlay visualisation.
+										const int32 FarIdx = CascadeIndex - FarShadowSplitIndexBase;
+										if (FarIdx >= 0 && FarIdx < GMaxForwardFarShadowCascades)
+										{
+											DirLightShadowParameters->FarShadowEndDepths[FarIdx] = ShadowInfo->CascadeSettings.SplitFar;
+											DirLightShadowParameters->NumFarShadowCascades = FMath::Max<uint32>(DirLightShadowParameters->NumFarShadowCascades, FarIdx + 1);
 										}
 									}
 								}

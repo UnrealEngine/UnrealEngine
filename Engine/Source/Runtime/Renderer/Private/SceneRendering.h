@@ -723,7 +723,8 @@ public:
 	void UpdateParameterData(float MaxOcclusionDistance, bool bLumenEnabled, float LumenSceneViewDistance, FVector PreViewTranslation);
 };
 
-const int32 GMaxForwardShadowCascades = 4;
+const int32 GMaxForwardShadowCascades    = 4;
+const int32 GMaxForwardFarShadowCascades = 4; 
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FForwardLightUniformParameters, )
 	SHADER_PARAMETER(uint32, NumLocalLights)
@@ -765,6 +766,8 @@ END_GLOBAL_SHADER_PARAMETER_STRUCT()
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FForwardDirectionalLightShadowMapParameters, )
 	SHADER_PARAMETER(uint32, NumDirectionalLightCascades)
 	SHADER_PARAMETER(FVector4f, CascadeEndDepths)
+	SHADER_PARAMETER(uint32, NumFarShadowCascades)
+	SHADER_PARAMETER(FVector4f, FarShadowEndDepths)
 	SHADER_PARAMETER_ARRAY(FMatrix44f, DirectionalLightTranslatedWorldToShadowMatrix, [GMaxForwardShadowCascades])
 	SHADER_PARAMETER_ARRAY(FVector4f, DirectionalLightShadowmapMinMax, [GMaxForwardShadowCascades])
 	SHADER_PARAMETER(FVector4f, DirectionalLightShadowmapAtlasBufferSize)

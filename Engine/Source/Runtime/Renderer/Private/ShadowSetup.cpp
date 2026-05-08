@@ -464,7 +464,7 @@ TAutoConsoleVariable<bool> CVarCSMShadowDepthReuse(
 	TEXT("1: Enable CSM ShadowDepth Reuse. This is orthogonal to scrolling."),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseInterval(
+TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseInterval(
 	TEXT("r.Shadow.CSMShadowDepthReuse.Interval"),
 	1,
 	TEXT("Interval for any given cascade to call RenderDepth if reuse is on.\n")
@@ -478,7 +478,7 @@ TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseSeparateDynamic(
 	TEXT("1: Separate static and dynamic atlas regions per cascade"),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseDynamicInterval(
+TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseDynamicInterval(
 	TEXT("r.Shadow.CSMShadowDepthReuse.DynamicInterval"),
 	1,
 	TEXT("Interval for any dynamic-only cascade to call RenderDepth if reuse is on.\n")

@@ -24,10 +24,10 @@ struct FLumenSceneFrameTemporaries;
 struct FMegaLightsFrameTemporaries;
 class FSceneUniformBuffer;
 struct FPostProcessingInputs;
+struct FMobilePostProcessingInputs;
 class FInstanceCullingManager;
 struct FSceneWithoutWaterTextures;
 class UMaterialInterface;
-class FMobileSceneTextureUniformParameters;
 class FScene;
 
 namespace Nanite
@@ -72,19 +72,6 @@ void AddDebugViewPostProcessingPasses(
 	FVirtualShadowMapArray* VirtualShadowMapArray);
 
 void AddVisualizeCalibrationMaterialPostProcessingPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FPostProcessingInputs& Inputs, const UMaterialInterface* InMaterialInterface);
-
-struct FMobilePostProcessingInputs
-{
-	TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> SceneTextures = nullptr;
-	FRDGTextureRef ViewFamilyTexture = nullptr;
-	FRDGTextureRef ViewFamilyDepthTexture = nullptr;
-
-	void Validate() const
-	{
-		check(ViewFamilyTexture);
-		check(SceneTextures);
-	}
-};
 
 void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, const FViewInfo& View, int32 ViewIndex, FSceneUniformBuffer &SceneUniformBuffer, const FMobilePostProcessingInputs& Inputs, FInstanceCullingManager& InstanceCullingManager);
 

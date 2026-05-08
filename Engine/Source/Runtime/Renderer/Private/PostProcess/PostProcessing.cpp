@@ -77,6 +77,7 @@
 #include "PostProcess/PostProcessHistogram.h"
 #include "PostProcess/PostProcessHMD.h"
 #include "PostProcess/PostProcessInputs.h"
+#include "PostProcess/MobilePostProcessInputs.h"
 #include "PostProcess/PostProcessLensFlares.h"
 #include "PostProcess/PostProcessLocalExposure.h"
 #include "PostProcess/PostProcessLODColorationLegend.h"
@@ -2262,6 +2263,11 @@ void AddPostProcessingPasses(
 		PassInputs.SceneColor = SceneColor;
 		SceneColor = AlphaInvert::AddAlphaInvertPass(GraphBuilder, View, PassInputs);
 	}
+
+	if (!Inputs.CSMDepthBufferTiles.IsEmpty())
+	{
+		AddVisualizeCSMDepthBuffersPass(GraphBuilder, View,	FScreenPassTexture(Inputs.ViewFamilyTexture, View.UnscaledViewRect), Inputs.CSMDepthBufferTiles);
+	}
 }
 
 void AddDebugViewPostProcessingPasses(
@@ -3884,6 +3890,11 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	{
 		const uint32 RTMultiViewCount = View.GetMultiViewCount();
 		AddDrawTexturePass(GraphBuilder, View, SceneColor, ViewFamilyOutput, RTMultiViewCount);
+	}
+
+	if (!Inputs.CSMDepthBufferTiles.IsEmpty())
+	{
+		AddVisualizeCSMDepthBuffersPass(GraphBuilder, View,	FScreenPassTexture(Inputs.ViewFamilyTexture, View.UnscaledViewRect), Inputs.CSMDepthBufferTiles);
 	}
 }
 

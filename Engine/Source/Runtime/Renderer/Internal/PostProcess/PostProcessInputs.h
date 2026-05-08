@@ -4,6 +4,7 @@
 
 #include "TranslucentPassResource.h"
 #include "PathTracingResources.h"
+#include "PostProcess/PostProcessVisualizeCSMDepthBuffers.h"
 
 struct FPostProcessingInputs
 {
@@ -17,6 +18,7 @@ struct FPostProcessingInputs
 	FPathTracingResources PathTracingResources;
 
 	bool bSeparateCustomStencil = false;
+	TArray<FVisualizeCSMDepthBufferTile> CSMDepthBufferTiles;
 
 	void Validate() const
 	{

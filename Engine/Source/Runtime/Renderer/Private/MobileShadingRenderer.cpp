@@ -15,6 +15,7 @@
 #include "CustomRenderPassSceneCapture.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DBufferTextures.h"
+#include "DebugViewModeHelpers.h"
 #include "DebugViewModeRendering.h"
 #include "DecalRenderingCommon.h"
 #include "DecalRenderingShared.h"
@@ -73,11 +74,14 @@
 #include "PipelineStateCache.h"
 #include "PlanarReflectionSceneProxy.h"
 #include "PostProcess/AlphaInvert.h"
+#include "PostProcess/PostProcessVisualizeCSMDepthBuffers.h"
+#include "PostProcess/PostProcessVisualizeCSMOverlay.h"
 #include "PostProcess/PostProcessAmbientOcclusionMobile.h"
 #include "PostProcess/PostProcessCombineLUTs.h"
 #include "PostProcess/PostProcessCompositeDebugPrimitives.h"
 #include "PostProcess/PostProcessEyeAdaptation.h"
 #include "PostProcess/PostProcessing.h"
+#include "PostProcess/MobilePostProcessInputs.h"
 #include "PostProcess/PostProcessTonemap.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -139,6 +143,7 @@
 #include "VT/VirtualTextureSystem.h"
 #include "WaterInfoTextureRendering.h"
 #include "SceneViewState.h"
+#include "ShadowRendering.h"
 
 CSV_DECLARE_CATEGORY_EXTERN(LightCount);
 
@@ -691,6 +696,7 @@ void FMobileSceneRenderer::InitViews(
 	const bool bPostProcessUsesSceneDepth = PostProcessUsesSceneDepth(Views[0]);
 	const bool bRequireSeparateViewPass = Views.Num() > 1 && !Views[0].bIsMobileMultiViewEnabled;
 	bRequiresMultiPass = RequiresMultiPass(NumMSAASamples, ShaderPlatform);
+	const bool bVisualizeCSMOverlay = ShouldVisualizeCSMOverlay(ViewFamily);
 
 	bKeepDepthContent =
 		bRequiresMultiPass ||
@@ -704,7 +710,9 @@ void FMobileSceneRenderer::InitViews(
 		bIsFullDepthPrepassEnabled ||
 		bShouldRenderHZB ||
 		(bAdrenoOcclusionMode && IsVulkanPlatform(ShaderPlatform)) ||
-		GraphBuilder.IsDumpingFrame();
+		GraphBuilder.IsDumpingFrame() ||
+		bVisualizeCSMOverlay;
+
 	// never keep MSAA depth if SceneDepthAux is enabled
 	bKeepDepthContent = ((NumMSAASamples > 1) && bRequiresSceneDepthAux) ? false : bKeepDepthContent;
 
@@ -1378,9 +1386,10 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			FVirtualTextureSystem::Get().FinalizeRequests(GraphBuilder, this);
 		}
 
-		if (bDeferredShading ||
-			bEnableClusteredLocalLights ||
-			bEnableClusteredReflections)
+		const bool bVisualizeCSMOverlay = ShouldVisualizeCSMOverlay(ViewFamily);
+		const bool bNeedsForwardLightData =	bDeferredShading || bEnableClusteredLocalLights || bEnableClusteredReflections || bVisualizeCSMOverlay;
+
+		if (bNeedsForwardLightData)
 		{
 			RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, SortLights);
 			// Shadows are applied in clustered shading on mobile forward and separately on mobile deferred.
@@ -1392,7 +1401,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			GatherAndSortLights(SortedLightSet, bShadowedLightsInClustered);
 
 			const int32 NumReflectionCaptures = Views[0].NumBoxReflectionCaptures + Views[0].NumSphereReflectionCaptures;
-			const bool bCullLightsToGrid = (((bEnableClusteredReflections || bDeferredShading) && NumReflectionCaptures > 0) || bEnableClusteredLocalLights);
+			const bool bCullLightsToGrid = (((bEnableClusteredReflections || bDeferredShading) && NumReflectionCaptures > 0) || bEnableClusteredLocalLights	|| bVisualizeCSMOverlay);
 			PrepareForwardLightData(GraphBuilder, bCullLightsToGrid, SortedLightSet);
 
 			LightFunctionAtlas.RenderLightFunctionAtlas(GraphBuilder, Views);
@@ -1864,6 +1873,11 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			RenderMeshDistanceFieldVisualization(GraphBuilder, SceneTextures);
 		}
 
+		if (ShouldVisualizeCSMOverlay(ViewFamily))
+		{
+			RenderVisualizeCSMOverlay(GraphBuilder, Views, SceneTextures, Scene, VisibleLightInfos);
+		}
+
 		if (ViewFamily.bResolveScene)
 		{
 			if (bRenderToSceneColor && !bTonemapSubpassInline)
@@ -1879,6 +1893,11 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 					PostProcessingInputs.ViewFamilyTexture = ViewFamilyTexture;
 					PostProcessingInputs.ViewFamilyDepthTexture = ViewFamilyDepthTexture;
 					PostProcessingInputs.SceneTextures = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, EMobileSceneTextureSetupMode::All);
+					
+					if (IsVisualizeCSMDepthBuffersEnabled(MainView->GetShaderPlatform()))
+					{
+						PostProcessingInputs.CSMDepthBufferTiles = CollectVisualizeCSMDepthBufferTiles(SortedShadowsForShadowDepthPass.ShadowMapAtlases);
+					}
 
 					for (int32 ViewExt = 0; ViewExt < ViewFamily.ViewExtensions.Num(); ++ViewExt)
 					{
@@ -1900,7 +1919,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 								AddMobileCustomResolvePass(GraphBuilder, Views[ViewIndex], SceneTextures, ViewFamilyTexture);
 							}
 							else
-							{ 
+							{
 								AddMobilePostProcessingPasses(GraphBuilder, Scene, Views[ViewIndex], ViewIndex, GetSceneUniforms(), PostProcessingInputs, InstanceCullingManager);
 							}
 

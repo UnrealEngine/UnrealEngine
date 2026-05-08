@@ -17,6 +17,8 @@ class FSceneUniformBuffer;
 extern TAutoConsoleVariable<bool> CVarCSMShadowDepthReuse;
 extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseSeparateDynamic;
 extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseDynamicCascadeMask;
+extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseInterval;
+extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseDynamicInterval;
 
 /**
  * Cached shadow map data for whole-scene shadows (CSM, point, spot).
@@ -70,12 +72,24 @@ public:
 	FVector PreShadowTranslation;
 	uint32 X;
 	uint32 Y;
+	float FrozenSplitFar;
+	float FrozenSplitNear;
+	float FrozenFadePlaneOffset;
+	float FrozenFadePlaneLength;
+	FVector FrozenViewOrigin;
+	FVector FrozenViewForward;
 
 	FCSMDepthReuse()
 		: bHasEverRendered(false)
 		, PreviousRenderDepthFrameNumber(0)
 		, X(0)
 		, Y(0)
+		, FrozenSplitFar(0.0f)
+		, FrozenSplitNear(0.0f)
+		, FrozenFadePlaneOffset(0.0f)
+		, FrozenFadePlaneLength(0.0f)
+		, FrozenViewOrigin(FVector::ZeroVector)
+		, FrozenViewForward(FVector::ZeroVector)
 	{}
 };
 

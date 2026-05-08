@@ -1234,6 +1234,38 @@ void FProjectedShadowInfo::RenderDepth(
 				X = CSMDepthReuse->X;
 				Y = CSMDepthReuse->Y;
 
+				// Reproject the frozen cascade depth range into the current view to keep shadow coverage world-space-anchored to the frozen frustum
+				if (DependentView != nullptr && !CSMDepthReuse->FrozenViewForward.IsNearlyZero())
+				{
+					const FVector CurOrigin   = FVector(DependentView->ViewMatrices.GetViewOrigin());
+					const float   DepthOffset = FVector::DotProduct(CurOrigin - CSMDepthReuse->FrozenViewOrigin, CSMDepthReuse->FrozenViewForward);
+
+					const float ProjectedNear = CSMDepthReuse->FrozenSplitNear - DepthOffset;
+					const float ProjectedFar  = CSMDepthReuse->FrozenSplitFar  - DepthOffset;
+
+					CascadeSettings.SplitNear = FMath::Max(0.0f, FMath::Min(ProjectedNear, ProjectedFar));
+					CascadeSettings.SplitFar  = FMath::Max(CascadeSettings.SplitNear, FMath::Max(ProjectedNear, ProjectedFar));
+
+					if (CSMDepthReuse->FrozenFadePlaneLength > 0.0f)
+					{
+						const float ProjectedFade = CSMDepthReuse->FrozenFadePlaneOffset - DepthOffset;
+						CascadeSettings.FadePlaneOffset = FMath::Clamp(ProjectedFade, CascadeSettings.SplitNear, CascadeSettings.SplitFar);
+						CascadeSettings.FadePlaneLength = CascadeSettings.SplitFar - CascadeSettings.FadePlaneOffset;
+					}
+					else
+					{
+						CascadeSettings.FadePlaneOffset = CascadeSettings.SplitFar;
+						CascadeSettings.FadePlaneLength = 0.0f;
+					}
+				}
+				else
+				{
+					CascadeSettings.SplitNear       = CSMDepthReuse->FrozenSplitNear;
+					CascadeSettings.SplitFar        = CSMDepthReuse->FrozenSplitFar;
+					CascadeSettings.FadePlaneOffset = CSMDepthReuse->FrozenFadePlaneOffset;
+					CascadeSettings.FadePlaneLength = CSMDepthReuse->FrozenFadePlaneLength;
+				}
+
 				// For directional lights, InvMaxSubjectDepth is always 1.0f
 				InvMaxSubjectDepth = 1.0f;
 
@@ -1356,8 +1388,17 @@ void FProjectedShadowInfo::RenderDepth(
 			CSMDepthReuseRef.PreShadowTranslation = PreShadowTranslation;
 			CSMDepthReuseRef.TranslatedWorldToClipInnerMatrix = TranslatedWorldToClipInnerMatrix;
 			CSMDepthReuseRef.TranslatedWorldToClipOuterMatrix = TranslatedWorldToClipOuterMatrix;
+			CSMDepthReuseRef.FrozenSplitFar       = CascadeSettings.SplitFar;
+			CSMDepthReuseRef.FrozenSplitNear       = CascadeSettings.SplitNear;
+			CSMDepthReuseRef.FrozenFadePlaneOffset = CascadeSettings.FadePlaneOffset;
+			CSMDepthReuseRef.FrozenFadePlaneLength = CascadeSettings.FadePlaneLength;
 			CSMDepthReuseRef.X = X;
 			CSMDepthReuseRef.Y = Y;
+			if (DependentView != nullptr)
+			{
+				CSMDepthReuseRef.FrozenViewOrigin = FVector(DependentView->ViewMatrices.GetViewOrigin());
+				CSMDepthReuseRef.FrozenViewForward = DependentView->GetViewDirection();
+			}
 		}
 	}
 }
