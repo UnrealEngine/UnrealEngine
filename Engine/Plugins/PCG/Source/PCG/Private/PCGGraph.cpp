@@ -3342,7 +3342,6 @@ bool FPCGOverrideInstancedPropertyBag::RefreshParameters(const FInstancedPropert
 	case EPCGGraphParameterEvent::PropertyRenamed: // fall-through
 	case EPCGGraphParameterEvent::PropertyMoved: // fall-through
 	case EPCGGraphParameterEvent::CategoryChanged: // fall-through
-	case EPCGGraphParameterEvent::MetadataModified: // fall-through
 	case EPCGGraphParameterEvent::PropertyTypeModified:
 	{
 		bWasModified = true;
@@ -3353,6 +3352,15 @@ bool FPCGOverrideInstancedPropertyBag::RefreshParameters(const FInstancedPropert
 			UpdatePropertyOverride(ThisPropertyDesc->CachedProperty, false, ParentUserParameters);
 		}
 
+		MigrateToNewBagInstance(*ParentUserParameters);
+#if WITH_EDITOR
+		// Notify the UI to force refresh
+		PCGDelegates::OnInstancedPropertyBagLayoutChanged.Broadcast(Parameters);
+#endif // WITH_EDITOR
+		break;
+	}
+	case EPCGGraphParameterEvent::MetadataModified:
+	{
 		MigrateToNewBagInstance(*ParentUserParameters);
 #if WITH_EDITOR
 		// Notify the UI to force refresh
