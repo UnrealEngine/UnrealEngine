@@ -37,6 +37,7 @@
 #include "SourceControlHelpers.h"
 #include "StormSyncEditor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "Subsystems/StormSyncNotificationSubsystem.h"
 #include "Toolkits/ToolkitManager.h"
 #endif
 
@@ -171,6 +172,13 @@ bool UStormSyncImportSubsystem::ParsePak(const FStormSyncArchivePtr& InArchive, 
 	TArray<FText> Errors;
 	if (!FStormSyncCoreUtils::ExtractPakBuffer(*InArchive.Get(), ParseArgs, Errors))
 	{
+#if WITH_EDITOR
+		if (GIsEditor)
+		{
+			UStormSyncNotificationSubsystem::Get().AddSimpleNotification(LOCTEXT("StormSyncParsePak_Error", "Error extracting package. See log for details"));
+		}
+#endif
+
 		UE_LOGF(LogStormSyncImport, Warning, "FStormSyncEditorUtils::PerformImport - Error extracting package ...");
 		for (const FText& Error : Errors)
 		{
