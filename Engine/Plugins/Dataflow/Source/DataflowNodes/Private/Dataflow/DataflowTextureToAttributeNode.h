@@ -47,6 +47,10 @@ private:
 	UPROPERTY(EditAnywhere, Category = Target)
 	FScalarVertexPropertyGroup VertexGroup;
 
+	/** transfers texture data to vertices using Parallelfor */
+	UPROPERTY(EditAnywhere, Category = Performance)
+	bool bMultithreadProcessing = true;
+
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	virtual FAttributeKey GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const override;
 
