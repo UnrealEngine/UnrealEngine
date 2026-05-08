@@ -12,7 +12,6 @@ using Jupiter.DataStore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using SharpYaml.Tokens;
 using StackExchange.Redis;
 
 namespace Jupiter.Implementation;
@@ -154,6 +153,7 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 				DirectoryInfo baseDirectory = _filesystemTableLog.GetStateDirectory();
 				using FilesystemTableWriter tempTableLog = new FilesystemTableWriter(baseDirectory, oldSegmentId);
 
+				bool tableItemFound = false;
 				// Read all the redis values and insert them into the filesystem log
 				await foreach (HashEntry v in db.HashScanAsync(BuildRedisKeyForSegment(Keyspace, Type, Prefix, oldSegmentId)))
 				{
@@ -169,11 +169,16 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 					DataStorePartitionKey key = new DataStorePartitionKey((byte[])v.Name!);
 					byte[] data = v.Value!;
 					tempTableLog.Insert(key, data);
+
+					tableItemFound = true;
 				}
 
-				tempTableLog.Flush();
+				if (tableItemFound)
+				{
+					tempTableLog.Flush();
 
-				await _filesystemTableLog.UploadLogSegmentAsync(oldSegmentId, cancellationToken: CancellationToken.None);
+					await _filesystemTableLog.UploadLogSegmentAsync(oldSegmentId, cancellationToken: CancellationToken.None);
+				}
 
 				// we have finished processing this segment so we can delete it
 				await db.KeyDeleteAsync(BuildRedisKeyForSegment(Keyspace, Type, Prefix, oldSegmentId));

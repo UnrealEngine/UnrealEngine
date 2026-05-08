@@ -162,12 +162,12 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 				// this makes sure we have all the segments of each prefix available locally, this needs to be as fast as possible as it will block startup
 				IDataStoreTableLog log = GetLogFor(keyspaceId, type, prefix);
-				//_logger.LogInformation("Reconciling log entries for {Type} {Namespace} {Prefix}", type, ns, prefix);
+				//_logger.LogInformation("Reconciling log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
 				await log.ReconcileLogEntriesAsync(innertoken);
 
-				//_logger.LogInformation("Hydrating log entries in {Type} {Namespace} {Prefix}", type, ns, prefix);
 				if (shouldHydrate)
 				{
+					//_logger.LogInformation("Hydrating log entries in {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
 					await HydratePrefixAsync(type, keyspaceId, prefix, innertoken);
 				}
 

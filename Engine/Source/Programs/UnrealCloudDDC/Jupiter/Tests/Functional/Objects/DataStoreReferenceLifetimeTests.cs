@@ -17,12 +17,11 @@ using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Serilog;
-using Serilog.Core;
 using StackExchange.Redis;
+using Logger = Serilog.Core.Logger;
 
 namespace Jupiter.FunctionalTests.References
 {
@@ -30,26 +29,26 @@ namespace Jupiter.FunctionalTests.References
 	[DoNotParallelize]
 	public class DataStoreReferenceLifetimeTests
 	{
-
 		[TestMethod]
 		public async Task PutGetReferenceAsync()
 		{
-			IConfigurationRoot configuration = new ConfigurationBuilder()
-				// we are not reading the base appSettings here as we want exact control over what runs in the tests
-				.AddJsonFile("appsettings.Testing.json", true)
-				.AddInMemoryCollection(GetSettings())
-				.AddEnvironmentVariables()
-				.Build();
-
-			Logger logger = new LoggerConfiguration()
-				.ReadFrom.Configuration(configuration)
-				.CreateLogger();
-
 			const string ObjectContents = $"This is treated as a opaque blob in {nameof(PutGetReferenceAsync)}";
 			RefId key = RefId.FromName("newBlobLifetimeObject");
+
+			string? redisConnectionString;
 			// run a submission of references
 			{
+				IConfigurationRoot configuration = new ConfigurationBuilder()
+					// we are not reading the base appSettings here as we want exact control over what runs in the tests
+					.AddJsonFile("appsettings.Testing.json", true)
+					.AddInMemoryCollection(GetSettings(CbObjectId.NewObjectId()))
+					.AddEnvironmentVariables()
+					.Build();
 
+				redisConnectionString = configuration["Redis:ConnectionString"];
+				Logger logger = new LoggerConfiguration()
+					.ReadFrom.Configuration(configuration)
+					.CreateLogger();
 				using IHost host = new HostBuilder()
 					.ConfigureWebHost(webHostBuilder =>
 					{
@@ -65,8 +64,11 @@ namespace Jupiter.FunctionalTests.References
 				using HttpClient httpClient = server.CreateClient();
 
 				await SubmitReferencesAsync(httpClient, key, ObjectContents);
+			}
 
-				IConnectionMultiplexer? redisConnection = host.Services.GetService<IConnectionMultiplexer>();
+			{
+				Assert.IsNotNull(redisConnectionString);
+				IConnectionMultiplexer? redisConnection = await ConnectionMultiplexer.ConnectAsync(redisConnectionString!);
 				Assert.IsNotNull(redisConnection);
 
 				// drop all data in the redis db
@@ -75,6 +77,16 @@ namespace Jupiter.FunctionalTests.References
 
 			// start a new server, the old is expected to have flushed all state so just verify the same keys can be found
 			{
+				IConfigurationRoot configuration = new ConfigurationBuilder()
+					// we are not reading the base appSettings here as we want exact control over what runs in the tests
+					.AddJsonFile("appsettings.Testing.json", true)
+					.AddInMemoryCollection(GetSettings(CbObjectId.NewObjectId()))
+						.AddEnvironmentVariables()
+						.Build();
+
+				Logger logger = new LoggerConfiguration()
+					.ReadFrom.Configuration(configuration)
+					.CreateLogger();
 
 				using IHost host = new HostBuilder()
 					.ConfigureWebHost(webHostBuilder =>
@@ -259,7 +271,7 @@ namespace Jupiter.FunctionalTests.References
 
 		private const string TestNamespace = "test-datastore-redis-lifetime";
 
-		private static IEnumerable<KeyValuePair<string, string?>> GetSettings()
+		private static IEnumerable<KeyValuePair<string, string?>> GetSettings(CbObjectId storeStateFolderId)
 		{
 			return new[]
 			{
@@ -268,7 +280,7 @@ namespace Jupiter.FunctionalTests.References
 				new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.DataStore.ToString()),
 				new KeyValuePair<string, string?>("UnrealCloudDDC:ReplicationLogWriterImplementation", UnrealCloudDDCSettings.ReplicationLogWriterImplementations.Memory.ToString()),
 				new KeyValuePair<string, string?>("UnrealCloudDDC:StorageImplementations:0", UnrealCloudDDCSettings.StorageBackendImplementations.S3.ToString()),
-				new KeyValuePair<string, string?>("DataStore:RootDir", $"$(ExecutableLocation)/DataStore/{CbObjectId.NewObjectId()}"),
+				new KeyValuePair<string, string?>("DataStore:RootDir", $"$(ExecutableLocation)/DataStore/{storeStateFolderId}"),
 				new KeyValuePair<string, string?>("DataStore:Enabled", bool.TrueString),
 				new KeyValuePair<string, string?>("S3:BucketName", $"tests-{TestNamespace}"),
 				new KeyValuePair<string, string?>("S3:SiteBucketsPerStoragePool:default:test", $"tests-{TestNamespace}"),

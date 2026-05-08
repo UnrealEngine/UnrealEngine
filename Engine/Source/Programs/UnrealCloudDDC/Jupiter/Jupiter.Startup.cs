@@ -146,6 +146,7 @@ namespace Jupiter
 			services.AddSingleton(serviceType: typeof(IContentIdStore), ContentIdStoreFactory);
 
 			services.AddSingleton(serviceType: typeof(IBlobIndex), BlobIndexFactory);
+			services.AddSingleton<S3StorageBackendFactory>();
 			services.AddSingleton(serviceType: typeof(IAmazonS3), CreateS3);
 
 			services.AddSingleton(serviceType: typeof(IBlockStore), BlockIndexFactory);
