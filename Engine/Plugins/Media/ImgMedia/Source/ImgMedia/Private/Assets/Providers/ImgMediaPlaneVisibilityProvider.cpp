@@ -75,11 +75,8 @@ void FImgMediaPlaneVisibilityProvider::GatherVisibleTiles(
 	using namespace ImgMediaPlaneProvider;
 	using namespace UE::ImgMediaProviders;
 
-	// Pin the mesh under FGCScopeGuard so GC can't reclaim it between the IsValid/ShouldRender
-	// check and the property reads. We snapshot every UObject-derived value we need, then drop
-	// the guard for the rest of GatherVisibleTiles - the math below works on plain values, no
-	// further UObject access. Holding the guard for milliseconds of frustum walking would
-	// stall GC unnecessarily.
+	// Snapshot UObject-derived values then drop the GC guard; the math loop below
+	// runs on plain values, and holding the guard across a frustum walk would stall GC.
 	FTransform MeshTransform;
 	FVector MeshScale;
 	FPrimitiveComponentId MeshPrimitiveSceneId;
@@ -127,17 +124,35 @@ void FImgMediaPlaneVisibilityProvider::GatherVisibleTiles(
 	const bool bDrawDebugSpheres = GetDebugDrawEnabled();
 #endif
 	const FIntPoint& SequenceTileNum = InSequenceInfo.TilingDescription.TileNum;
+	const int32 CornerCacheRowSize = SequenceTileNum.X + 1;
 
-	// Stack-local: GatherVisibleTiles runs outside the resolver mutex, so
-	// concurrent calls cannot share state. Reset per view inside the loop below.
+	// Stack-local: concurrent gathers don't share state. Reset per view in the loop.
 	TArray<float> CornerMipLevelsCached;
-	CornerMipLevelsCached.SetNum((SequenceTileNum.X + 1) * (SequenceTileNum.Y + 1));
+	CornerMipLevelsCached.SetNum(CornerCacheRowSize * (SequenceTileNum.Y + 1));
 
 	FVector PlaneCornerWS = MeshTransform.TransformPosition(FVector(0, -0.5f * PlaneSize.Y, 0.5f * PlaneSize.Z));
 	FVector DirXWS = MeshTransform.TransformVector(FVector(0, PlaneSize.Y, 0));
 	FVector DirYWS = MeshTransform.TransformVector(FVector(0, 0, -PlaneSize.Z));
 	FVector TexelOffsetXWS = MeshTransform.TransformVector(FVector(0, PlaneSize.Y / InSequenceInfo.Dim.X, 0));
 	FVector TexelOffsetYWS = MeshTransform.TransformVector(FVector(0, 0, -PlaneSize.Z / InSequenceInfo.Dim.Y));
+
+#if WITH_EDITOR
+	// Shared center/radius for the above-cap debug spheres; radii are offset per mip
+	// below so a stack of them reads as concentric rings instead of one solid sphere.
+	const FVector PlateCenterWS = MeshTransform.TransformPosition(FVector::ZeroVector);
+	const float PlateBoundingRadiusWS = 0.5f * (float)FMath::Sqrt(
+		2.0 * FMath::Square((PlaneSize * MeshScale).GetAbsMax()));
+
+	// Debug spheres batched into one TaskGraph dispatch.
+	struct FPendingDebugSphere
+	{
+		FVector Center;
+		float Radius;
+		FColor Color;
+		int32 Segments;
+	};
+	TArray<FPendingDebugSphere> PendingDebugSpheres;
+#endif
 
 	for (const FImgMediaViewInfo& ViewInfo : ViewInfos)
 	{
@@ -152,7 +167,12 @@ void FImgMediaPlaneVisibilityProvider::GatherVisibleTiles(
 		FConvexVolume ViewFrustum;
 		GetViewFrustumBounds(ViewFrustum, ViewInfo.OverscanViewProjectionMatrix, false, false);
 
-		const int32 MaxLevel = InSequenceInfo.NumMipLevels - 1;
+		// Cap the quadtree at the tile-pyramid root; above it, GetPartialTileNum() drops
+		// below 1 and StepX/StepY walk the tile center off the plate. MipLevelRange stays
+		// clamped to NumMipsMax so the high-mip emission below still sees the actual mip.
+		const int32 NumMipsMax = FMath::Max(0, InSequenceInfo.NumMipLevels - 1);
+		const int32 MaxLevel = ComputeQuadtreeMaxMipLevel(
+			InSequenceInfo.NumMipLevels, SequenceTileNum, InSequenceInfo.IsTiled());
 		int MipLevelDiv = 1 << MaxLevel;
 
 		FIntPoint CurrentNumTiles = FIntPoint(1, 1);
@@ -163,9 +183,8 @@ void FImgMediaPlaneVisibilityProvider::GatherVisibleTiles(
 			CurrentNumTiles.Y = FMath::CeilToInt(float(InSequenceInfo.Dim.Y) / MipLevelDiv / InSequenceInfo.TilingDescription.TileSize.Y);
 		}
 
-		// Starting with tiles at the highest mip level
-		// Quadtree traversal stack. The output set (OutRequest.VisibleTiles) is order-independent
-		// so DFS (Pop from the back) is equivalent to BFS while avoiding TQueue's per-node alloc.
+		// Quadtree stack. Output is order-independent so DFS via TArray::Pop is equivalent
+		// to BFS without TQueue's per-node alloc.
 		TArray<FIntVector> Tiles;
 		Tiles.Reserve(CurrentNumTiles.X * CurrentNumTiles.Y);
 		for (int32 TileY = 0; TileY < CurrentNumTiles.Y; ++TileY)
@@ -221,12 +240,10 @@ void FImgMediaPlaneVisibilityProvider::GatherVisibleTiles(
 						int32 TileCornerY = Tile.Y + CornerY;
 
 						// First we query the cached corner mip levels.
-						int32 MaxCornerX = SequenceTileNum.X + 1;
-						int32 MaxCornerY = SequenceTileNum.Y + 1;
 						FIntPoint BaseLevelCorner;
 						BaseLevelCorner.X = FMath::Clamp(TileCornerX << CurrentMipLevel, 0, SequenceTileNum.X);
 						BaseLevelCorner.Y = FMath::Clamp(TileCornerY << CurrentMipLevel, 0, SequenceTileNum.Y);
-						bool bValidLevel = GetCachedMipLevel(CornerMipLevelsCached, BaseLevelCorner.X, BaseLevelCorner.Y, MaxCornerX, CalculatedLevel);
+						bool bValidLevel = GetCachedMipLevel(CornerMipLevelsCached, BaseLevelCorner.X, BaseLevelCorner.Y, CornerCacheRowSize, CalculatedLevel);
 
 						// If not found, calculate and cache it.
 						if (!bValidLevel)
@@ -239,15 +256,15 @@ void FImgMediaPlaneVisibilityProvider::GatherVisibleTiles(
 							{
 								CalculatedLevel += MipMapBias + ViewInfo.MaterialTextureMipBias;
 
-								SetCachedMipLevel(CornerMipLevelsCached, BaseLevelCorner.X, BaseLevelCorner.Y, MaxCornerX, CalculatedLevel);
+								SetCachedMipLevel(CornerMipLevelsCached, BaseLevelCorner.X, BaseLevelCorner.Y, CornerCacheRowSize, CalculatedLevel);
 								bValidLevel = true;
 							}
 						}
 
 						if (bValidLevel)
 						{
-							MipLevelRange[0] = FMath::Min(MipLevelRange[0], FMath::Clamp(FMath::FloorToInt32(CalculatedLevel - MipMapLevelPadding), 0, MaxLevel));
-							MipLevelRange[1] = FMath::Max(MipLevelRange[1], FMath::Clamp(FMath::CeilToInt32(CalculatedLevel + MipMapLevelPadding), 0, MaxLevel));
+							MipLevelRange[0] = FMath::Min(MipLevelRange[0], FMath::Clamp(FMath::FloorToInt32(CalculatedLevel - MipMapLevelPadding), 0, NumMipsMax));
+							MipLevelRange[1] = FMath::Max(MipLevelRange[1], FMath::Clamp(FMath::CeilToInt32(CalculatedLevel + MipMapLevelPadding), 0, NumMipsMax));
 							NumVisibleCorners++;
 						}
 					}
@@ -271,8 +288,10 @@ void FImgMediaPlaneVisibilityProvider::GatherVisibleTiles(
 					}
 				}
 
-				// If the highest (calculated) mip level equals or exceeds our current mip level, we register the tile as visible.
-				if (MipLevelRange[1] >= CurrentMipLevel)
+				// Mark visible only when CurrentMipLevel sits inside the calculated range; the
+				// lower-bound check skips redundant cap-level entries when the tile is entirely
+				// above the cap and the high-mip emission below already covers it.
+				if (MipLevelRange[0] <= CurrentMipLevel && MipLevelRange[1] >= CurrentMipLevel)
 				{
 					if (!OutRequest.VisibleTiles.Contains(CurrentMipLevel))
 					{
@@ -281,19 +300,51 @@ void FImgMediaPlaneVisibilityProvider::GatherVisibleTiles(
 
 					OutRequest.VisibleTiles[CurrentMipLevel].SetVisible(Tile.X, Tile.Y);
 				}
+
+				// Emit single-tile visibility for mips above the cap; without these, far views
+				// have no loaded mip and render black.
+				EmitVisibilityAboveQuadtreeCap(InSequenceInfo.Dim,
+					InSequenceInfo.TilingDescription.TileSize, MaxLevel, MipLevelRange, OutRequest);
 #if WITH_EDITOR
 				if (bDrawDebugSpheres)
 				{
-					Async(EAsyncExecution::TaskGraphMainThread, [TileCenterWS, TileRadiusInWS]()
+					// Red per-tile sphere; gated to match the mark-visible condition above so the
+					// debug view stays in sync with the emitted mip list.
+					if (MipLevelRange[0] <= CurrentMipLevel && MipLevelRange[1] >= CurrentMipLevel)
 					{
-						if (const UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : GWorld)
+						PendingDebugSpheres.Add({TileCenterWS, TileRadiusInWS, FColor::Red, 8});
+					}
+
+					// Green concentric spheres - one per above-cap mip; nested radii visualize the count.
+					if (MipLevelRange[1] > MaxLevel)
+					{
+						const int32 HighMipMin = FMath::Max(MaxLevel + 1, MipLevelRange[0]);
+						for (int32 HighMip = HighMipMin; HighMip <= MipLevelRange[1]; ++HighMip)
 						{
-							DrawDebugSphere(World, TileCenterWS, TileRadiusInWS, 8, FColor::Red, false, 0.05f);
+							const float SphereRadius = PlateBoundingRadiusWS *
+								(1.0f + 0.05f * static_cast<float>(HighMip - HighMipMin));
+							PendingDebugSpheres.Add({PlateCenterWS, SphereRadius, FColor::Orange, 12});
 						}
-					});
+					}
 				}
 #endif // WITH_EDITOR
 			}
 		}
 	}
+
+#if WITH_EDITOR
+	if (!PendingDebugSpheres.IsEmpty())
+	{
+		Async(EAsyncExecution::TaskGraphMainThread, [Spheres = MoveTemp(PendingDebugSpheres)]()
+		{
+			if (const UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : GWorld)
+			{
+				for (const FPendingDebugSphere& Sphere : Spheres)
+				{
+					DrawDebugSphere(World, Sphere.Center, Sphere.Radius, Sphere.Segments, Sphere.Color, false, 0.05f);
+				}
+			}
+		});
+	}
+#endif
 }

@@ -111,6 +111,15 @@ void FImgMediaSphereVisibilityProvider::GatherVisibleTiles(
 
 #if WITH_EDITOR
 	const bool bDrawDebugSpheres = GetDebugDrawEnabled();
+
+	// Batched into one TaskGraph dispatch at end of function; per-sphere Async measured
+	// ~5x cost on dense visibility frames in the plane provider, same fix applies here.
+	struct FPendingDebugSphere
+	{
+		FVector Center;
+		float Radius;
+	};
+	TArray<FPendingDebugSphere> PendingDebugSpheres;
 #endif
 	const FVector2f MeshRange = FVector2f(Params.MeshRange);
 	const float MipMapBias = Params.MipMapLODBias;
@@ -253,13 +262,7 @@ void FImgMediaSphereVisibilityProvider::GatherVisibleTiles(
 					if (bDrawDebugSpheres)
 					{
 						const float DebugSphereRadius = FMath::Max(CollisionSphereRadius, MeshTransform.GetMaximumAxisScale());
-						Async(EAsyncExecution::TaskGraphMainThread, [TileLocationWS, DebugSphereRadius]()
-						{
-							if (const UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : GWorld)
-							{
-								DrawDebugSphere(World, TileLocationWS, DebugSphereRadius, 8, FColor::Red, false, 0.05f);
-							}
-						});
+						PendingDebugSpheres.Add({TileLocationWS, DebugSphereRadius});
 					}
 #endif // WITH_EDITOR
 				}
@@ -282,6 +285,22 @@ void FImgMediaSphereVisibilityProvider::GatherVisibleTiles(
 	{
 		OutRequest.MipLevelToUpscale = RuntimeMipLevelToUpscale;
 	}
+
+#if WITH_EDITOR
+	if (!PendingDebugSpheres.IsEmpty())
+	{
+		Async(EAsyncExecution::TaskGraphMainThread, [Spheres = MoveTemp(PendingDebugSpheres)]()
+		{
+			if (const UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : GWorld)
+			{
+				for (const FPendingDebugSphere& Sphere : Spheres)
+				{
+					DrawDebugSphere(World, Sphere.Center, Sphere.Radius, 8, FColor::Red, false, 0.05f);
+				}
+			}
+		});
+	}
+#endif
 }
 
 namespace UE::ImgMediaSphereVisibility::Tests
