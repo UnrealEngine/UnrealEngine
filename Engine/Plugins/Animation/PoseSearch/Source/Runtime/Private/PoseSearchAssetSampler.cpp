@@ -312,6 +312,22 @@ float FAnimationAssetSampler::GetPlayLength(const UAnimationAsset* AnimAsset, co
 	return PlayLength;
 }
 
+float FAnimationAssetSampler::WrapOrClampTime(float Time, float PlayLength, bool bLoopable)
+{
+	if (PlayLength <= UE_SMALL_NUMBER)
+	{
+		return 0.f;
+	}
+	
+	if (bLoopable)
+	{
+		const float Result = FMath::Fmod(Time, PlayLength);
+		return (Result < 0.f) ? (Result + PlayLength) : Result;
+	}
+		
+	return FMath::Clamp(Time, 0.f, PlayLength);
+}
+
 const UAnimationAsset* FAnimationAssetSampler::GetAsset() const
 {
 	return AnimationAssetPtr.Get();
@@ -459,9 +475,12 @@ void FAnimationAssetSampler::ExtractPose(float Time, FCompactPose& OutPose) cons
 	UnusedCurve.InitFrom(OutPose.GetBoneContainer());
 	FAnimationPoseData AnimPoseData = { OutPose, UnusedCurve, UnusedAtrribute };
 
+	const bool bLoopable = IsLoopable();
+	const float WrappedOrClampedTime = WrapOrClampTime(Time, GetPlayLength(), bLoopable);
+
 	FDeltaTimeRecord DeltaTimeRecord;
-	DeltaTimeRecord.Set(Time, 0.f);
-	FAnimExtractContext ExtractionCtx(double(Time), false, DeltaTimeRecord, IsLoopable());
+	DeltaTimeRecord.Set(WrappedOrClampedTime, 0.f);
+	FAnimExtractContext ExtractionCtx(double(WrappedOrClampedTime), false, DeltaTimeRecord, bLoopable);
 
 #if WITH_EDITOR
 	ExtractionCtx.bExtractWithRootMotionProvider = false;
@@ -469,7 +488,9 @@ void FAnimationAssetSampler::ExtractPose(float Time, FCompactPose& OutPose) cons
 	ExtractionCtx.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 #endif // WITH_EDITOR
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ExtractPose(ExtractionCtx, AnimPoseData);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FAnimationAssetSampler::ExtractPose(float Time, FCompactPose& OutPose, FBlendedCurve& OutCurve) const
@@ -478,9 +499,12 @@ void FAnimationAssetSampler::ExtractPose(float Time, FCompactPose& OutPose, FBle
 	OutCurve.InitFrom(OutPose.GetBoneContainer());
 	FAnimationPoseData AnimPoseData = { OutPose, OutCurve, UnusedAtrribute };
 
+	const bool bLoopable = IsLoopable();
+	const float WrappedOrClampedTime = WrapOrClampTime(Time, GetPlayLength(), bLoopable);
+
 	FDeltaTimeRecord DeltaTimeRecord;
-	DeltaTimeRecord.Set(Time, 0.f);
-	FAnimExtractContext ExtractionCtx(double(Time), false, DeltaTimeRecord, IsLoopable());
+	DeltaTimeRecord.Set(WrappedOrClampedTime, 0.f);
+	FAnimExtractContext ExtractionCtx(double(WrappedOrClampedTime), false, DeltaTimeRecord, bLoopable);
 
 #if WITH_EDITOR
 	ExtractionCtx.bExtractWithRootMotionProvider = false;
@@ -488,7 +512,9 @@ void FAnimationAssetSampler::ExtractPose(float Time, FCompactPose& OutPose, FBle
 	ExtractionCtx.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 #endif // WITH_EDITOR
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ExtractPose(ExtractionCtx, AnimPoseData);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FTransform FAnimationAssetSampler::ExtractRootTransform(float Time) const
