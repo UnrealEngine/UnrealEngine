@@ -295,6 +295,10 @@ namespace Metasound::Editor
 
 		FGraphAppearanceInfo GetGraphAppearance() const;
 
+		// Returns the user-assigned page color for the page currently being edited, or
+		// FLinearColor::Transparent when no color is assigned or no valid page context exists.
+		FLinearColor GetGraphPageColor() const;
+
 		UMetasoundEditorGraph& GetMetaSoundGraphChecked();
 		UMetasoundEditorGraph* GetMetaSoundGraph();
 

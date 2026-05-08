@@ -96,6 +96,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
@@ -1193,16 +1194,30 @@ namespace Metasound
 
 			FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
 
+			TWeakPtr<FEditor> WeakEditor = SharedThis(this);
 			InTabManager->RegisterTabSpawner(TabNamesPrivate::GraphCanvas, FOnSpawnTab::CreateLambda(
 				[
 					InPageStatsWidget = PageStatsWidget,
 					InMetasoundGraphEditor = MetasoundGraphEditor,
-					InRenderStatsWidget = RenderStatsWidget
+					InRenderStatsWidget = RenderStatsWidget,
+					WeakEditor
 				] (const FSpawnTabArgs& Args)
 			{
-				TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab).Label(
-					FText::Format(LOCTEXT("GraphCanvasTabLabel", "Graph Page: {0}"), InPageStatsWidget.IsValid() ?
-						FText::FromName(InPageStatsWidget->GetDisplayedPageName()) : LOCTEXT("MetasoundGraphCanvasTitle", "MetaSound Graph")));
+				TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
+					.Label(FText::Format(LOCTEXT("GraphCanvasTabLabel", "Graph Page: {0}"), InPageStatsWidget.IsValid() ?
+						FText::FromName(InPageStatsWidget->GetDisplayedPageName()) : LOCTEXT("MetasoundGraphCanvasTitle", "MetaSound Graph")))
+					.ForegroundColor_Lambda([WeakEditor]() -> FSlateColor
+					{
+						if (TSharedPtr<FEditor> PinnedEditor = WeakEditor.Pin())
+						{
+							const FLinearColor PageColor = PinnedEditor->GetGraphPageColor();
+							if (PageColor.A > 0.0f)
+							{
+								return FSlateColor(PageColor);
+							}
+						}
+						return FSlateColor::UseStyle();
+					});
 
 				TSharedRef<SOverlay> Overlay = SNew(SOverlay)
 					+ SOverlay::Slot()
@@ -1233,7 +1248,26 @@ namespace Metasound
 					];
 				}
 
-				SpawnedTab->SetContent(Overlay);
+				TSharedRef<SBorder> GraphBorder = SNew(SBorder)
+					.BorderImage(FAppStyle::GetBrush("Brushes.White"))
+					.Padding(4.0f)
+					.BorderBackgroundColor_Lambda([WeakEditor]() -> FSlateColor
+					{
+						if (TSharedPtr<FEditor> PinnedEditor = WeakEditor.Pin())
+						{
+							FLinearColor PageColor = PinnedEditor->GetGraphPageColor();
+							constexpr float BorderTransparentScalar = 0.6f;
+							PageColor.A *= BorderTransparentScalar;
+							return FSlateColor(PageColor);
+						}
+
+						return FSlateColor(FLinearColor::Transparent);
+					})
+					[
+						Overlay
+					];
+
+				SpawnedTab->SetContent(GraphBorder);
 				return SpawnedTab;
 			}))
 			.SetDisplayName(LOCTEXT("GraphCanvasTab", "Viewport"))
@@ -3586,6 +3620,31 @@ namespace Metasound
 			return AppearanceInfo;
 		}
 
+		FLinearColor FEditor::GetGraphPageColor() const
+		{
+			using namespace Engine;
+			using namespace Frontend;
+
+			if (!Builder.IsValid() || !ShowPageGraphDetails())
+			{
+				return FLinearColor::Transparent;
+			}
+
+			const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
+			if (!Settings)
+			{
+				return FLinearColor::Transparent;
+			}
+
+			const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetConstBuilder();
+			if (const FMetaSoundPageSettings* GraphPageSettings = Settings->FindPageSettings(DocBuilder.GetBuildPageID()))
+			{
+				return GraphPageSettings->PageColor;
+			}
+
+			return FLinearColor::Transparent;
+		}
+
 		void FEditor::OnSelectedNodesChanged(const TSet<UObject*>& InSelectedNodes)
 		{
 			TArray<UObject*> Selection;
@@ -5795,6 +5854,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (PageStatsWidget.IsValid())
 			{
 				const FSlateColor* Color = nullptr;
+				FSlateColor PageColor;
 				const FMetaSoundPageSettings* GraphPageSettings = nullptr;
 				const FMetaSoundPageSettings* AuditionPageSettings = nullptr;
 
@@ -5818,6 +5878,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						}
 					}
 					GraphPageSettings = Settings->FindPageSettings(PageID);
+
+					if (Color == nullptr && GraphPageSettings && GraphPageSettings->PageColor.A > 0.0f)
+					{
+						PageColor = FSlateColor(GraphPageSettings->PageColor);
+						Color = &PageColor;
+					}
 				}
 
 				PageStatsWidget->Update(AuditionPageSettings, GraphPageSettings, Color);
@@ -5826,8 +5892,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				TSharedPtr<SDockTab> GraphTab = TabManager->FindExistingLiveTab(TabNamesPrivate::GraphCanvas);
 				if (GraphTab.IsValid())
 				{
-					const FText GraphTabLabel = FText::Format(LOCTEXT("GraphCanvasPageTab", "Graph Page: {0}"), PageStatsWidget.IsValid() ?
-						FText::FromName(PageStatsWidget->GetDisplayedPageName()) : LOCTEXT("MetasoundGraphCanvasTitle", "MetaSound Graph"));
+					const FText GraphTabLabel = PageStatsWidget.IsValid()
+						? FText::FromName(PageStatsWidget->GetDisplayedPageName())
+						: LOCTEXT("GraphCanvasTitle", "Graph");
 					GraphTab->SetLabel(GraphTabLabel);
 				}
 			}

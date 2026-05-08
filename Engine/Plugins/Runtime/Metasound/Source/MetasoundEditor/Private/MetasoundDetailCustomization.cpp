@@ -44,7 +44,10 @@
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -827,29 +830,57 @@ namespace Metasound::Editor
 
 			// Page Focus
 			{
-				TSharedRef<SWidget> SelectButtonWidget = PropertyCustomizationHelpers::MakeUseSelectedButton(
-					FSimpleDelegate::CreateLambda([this, PageID = InEntryPageID, InName]()
-					{
-						constexpr bool bOpenEditor = false; // Already focused by user action
-						UMetaSoundEditorSubsystem::GetConstChecked().SetFocusedPage(*Builder.Get(), PageID, bOpenEditor);
-						IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(&GetMetaSoundChecked(), /*bFocusIfOpen=*/false);
-						FEditor* MetaSoundEditor = static_cast<FEditor*>(AssetEditor);
-						if (MetaSoundEditor)
-						{
-							MetaSoundEditor->RefreshDetails();
-						}
-						BuildPageName = InName;
-					}),
-					TAttribute<FText>::Create([this, InName]()
+				TSharedRef<SWidget> SelectButtonWidget = SNew(SBox)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.WidthOverride(22.0f)
+					.HeightOverride(22.0f)
+					.ToolTipText_Lambda([this, InName]()
 					{
 						return BuildPageName == InName
 							? LOCTEXT("FocusedPageTooltip", "Currently focused page.")
 							: LOCTEXT("SetFocusedPageTooltip", "Sets the actively focused graph page of the MetaSound.");
-					}),
-					TAttribute<bool>::Create([this, InName]()
-					{
-						return BuildPageName != InName;
-					}));
+					})
+					[
+						SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+						.ContentPadding(0.0f)
+						.IsFocusable(false)
+						.IsEnabled_Lambda([this, InName]()
+						{
+							return BuildPageName != InName;
+						})
+						.OnClicked_Lambda([this, PageID = InEntryPageID, InName]()
+						{
+							constexpr bool bOpenEditor = false; // Already focused by user action
+							UMetaSoundEditorSubsystem::GetConstChecked().SetFocusedPage(*Builder.Get(), PageID, bOpenEditor);
+							IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(&GetMetaSoundChecked(), /*bFocusIfOpen=*/false);
+							if (FEditor* MetaSoundEditor = static_cast<FEditor*>(AssetEditor))
+							{
+								MetaSoundEditor->RefreshDetails();
+							}
+							BuildPageName = InName;
+							return FReply::Handled();
+						})
+						[
+							SNew(SImage)
+							.Image(FAppStyle::GetBrush("Icons.Use"))
+							.ColorAndOpacity_Lambda([PageID = InEntryPageID]() -> FSlateColor
+							{
+								if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>())
+								{
+									if (const FMetaSoundPageSettings* PageSettings = Settings->FindPageSettings(PageID))
+									{
+										if (PageSettings->PageColor.A > 0.0f)
+										{
+											return FSlateColor(PageSettings->PageColor);
+										}
+									}
+								}
+								return FSlateColor::UseForeground();
+							})
+						]
+					];
 
 				EntryWidget->AddSlot()
 					.Padding(2.0f)
@@ -868,6 +899,11 @@ namespace Metasound::Editor
 				[
 					SNew(STextBlock)
 					.Text(FText::FromName(InName))
+					.Font_Lambda([this, InName]()
+					{
+						return FSlateFontInfo(FCoreStyle::GetDefaultFont(), 10,
+							BuildPageName == InName ? "Bold" : "Regular");
+					})
 				];
 			}
 

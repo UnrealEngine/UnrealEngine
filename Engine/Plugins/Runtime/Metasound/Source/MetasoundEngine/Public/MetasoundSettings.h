@@ -89,6 +89,13 @@ struct FMetaSoundPageSettings
 	UPROPERTY(EditAnywhere, Category = "Pages", meta = (EditCondition = "!bIsDefaultPage"))
 	FName Name = Metasound::Frontend::DefaultPageName;
 
+#if WITH_EDITORONLY_DATA
+	// Optional color used by the MetaSound editor to surround the graph panel and tint the active
+	// page's labels. Alpha 0 (Transparent) disables colorization for backward compatibility.
+	UPROPERTY(EditAnywhere, Category = "Pages")
+	FLinearColor PageColor = FLinearColor::Transparent;
+#endif //WITH_EDITORONLY_DATA
+
 private:
 #if WITH_EDITORONLY_DATA
 	// When true, page asset data (i.e. graphs and input defaults) can be targeted
