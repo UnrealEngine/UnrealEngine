@@ -2,6 +2,7 @@
 
 #include "TraceQuery.h"
 #include "JsonTraceAnalyzer.h"
+#include "CsvTraceAnalyzer.h"
 
 #include "Misc/CommandLine.h"
 #include "Dom/JsonObject.h"
@@ -151,7 +152,9 @@ static void PrintUsage()
 	fprintf(stderr, "  TraceQuery <file.utrace> [options]\n");
 	fprintf(stderr, "\n");
 	fprintf(stderr, "Options:\n");
-	fprintf(stderr, "  -logger=<name>        Filter by logger (Stats, Counters, CpuProfiler, MemoryTags,\n");
+	fprintf(stderr, "  -mode=<name>          Analyzer mode (Json, Csv)\n");
+	fprintf(stderr, "  -columns=<name>       Comma-separated list of the columns to output when processing in CSV mode (possible values: TimerName,TimerId,ThreadName,ThreadId,StartTime,EndTime,Duration,Depth)\n");
+	fprintf(stderr, "  -logger=<name>        Filter by logger when using Json analyzer Mode (Stats, Counters, CpuProfiler, MemoryTags,\n");
 	fprintf(stderr, "                        MemoryTimeline, MemoryAssets, MemoryPackages, Memory,\n");
 	fprintf(stderr, "                        Regions, Log, CsvFrames, or *)\n");
 	fprintf(stderr, "  -event=<pattern>      Filter by event name (* wildcard)\n");
@@ -204,7 +207,11 @@ static bool ParseArgs(int32 ArgC, TCHAR const* const* ArgV, FTraceQueryOptions& 
 	{
 		FString Arg = ArgV[ArgIndex];
 
-		if (Arg.StartsWith(TEXT("-logger=")))
+		if (Arg.StartsWith(TEXT("-mode=")))
+		{
+			OutOptions.Mode = Arg.Mid(6);
+		}
+		else if (Arg.StartsWith(TEXT("-logger=")))
 		{
 			OutOptions.Logger = Arg.Mid(8);
 		}
@@ -219,6 +226,14 @@ static bool ParseArgs(int32 ArgC, TCHAR const* const* ArgV, FTraceQueryOptions& 
 		else if (Arg.StartsWith(TEXT("-timers=")))
 		{
 			OutOptions.TimerFilter = Arg.Mid(8);
+		}
+		else if (Arg.StartsWith(TEXT("-columns=")))
+		{
+			OutOptions.CsvColumns = Arg.Mid(9);
+		}
+		else if (Arg == TEXT("-aggregateStats"))
+		{
+			OutOptions.bAggregateStats = true;
 		}
 		else if (Arg == TEXT("-summary"))
 		{
@@ -399,6 +414,7 @@ static int32 TraceQueryMain(int32 ArgC, TCHAR const* const* ArgV)
 		return (int32)ETraceQueryExit::FileOpenFailed;
 	}
 
+	if(Options.AnalyzerMode == ETraceQueryAnalyzerMode::Json)
 	{
 		FJsonTraceAnalyzer Analyzer(Options);
 
@@ -436,9 +452,8 @@ static int32 TraceQueryMain(int32 ArgC, TCHAR const* const* ArgV)
 		if (Options.bWantCounters || Options.bWantAllEvents)
 		{
 			CountersProvider.Options = &Options;
-			CountersProvider.EmitCallback = [&Analyzer](const char* Line) { Analyzer.EmitJsonLine(Line); };
+			CountersProvider.TraceCounterCallback = [&Analyzer](const FTraceCounterValue& T) { return Analyzer.OnTraceCounterValue(T); };
 			CountersProvider.TimeFilterCallback = [&Analyzer](double T) { return Analyzer.PassesTimeFilter(T); };
-			CountersProvider.JsonEscapeCallback = [](const FString& S) { return FJsonTraceAnalyzer::JsonEscape(S); };
 			CountersProvider.NumCounterSpecs = &Analyzer.NumCounterSpecs;
 			CountersProvider.NumCounterValues = &Analyzer.NumCounterValues;
 			CountersAnalyzer = TraceServices::CreateCountersAnalyzer(*Session, CountersProvider);
@@ -597,6 +612,39 @@ static int32 TraceQueryMain(int32 ArgC, TCHAR const* const* ArgV)
 				}
 			}
 		}
+	}
+
+	if (Options.AnalyzerMode == ETraceQueryAnalyzerMode::Csv)
+	{
+		FCsvTraceAnalyzer Analyzer(Options);
+
+		UE::Trace::FAnalysisContext AnalysisContext;
+		AnalysisContext.AddAnalyzer(Analyzer);
+
+		// Create an analysis session (needed by TraceServices factory analyzers for string
+		// interning, edit scopes, etc.). We drive analysis ourselves via FAnalysisContext::Process,
+		// so the session doesn't need a data stream.
+		TSharedPtr<TraceServices::IAnalysisSession> Session =
+			TraceServices::CreateAnalysisSession(0, nullptr, TUniquePtr<UE::Trace::IInDataStream>(nullptr));
+
+		// CPU profiler via TraceServices factory analyzer
+		TSharedPtr<UE::Trace::IAnalyzer> CpuProfilerAnalyzer;
+		FTraceQueryCpuProfilerProvider CpuProfilerProvider;
+		if (Options.bWantCpuProfiler || Options.bWantAllEvents)
+		{
+			CpuProfilerProvider.Options = &Options;
+			CpuProfilerProvider.ScopeGroups = &Analyzer.ScopeGroups;
+			CpuProfilerProvider.NumCpuSpecs = &Analyzer.NumCpuSpecs;
+			CpuProfilerProvider.NumCpuEvents = &Analyzer.NumCpuEvents;
+			CpuProfilerProvider.ScopeDataPointCallback = [&Analyzer](const FScopeDataPoint& P) { Analyzer.OnScopeDataPointCallback(P); };
+			Analyzer.CpuProfilerProvider = &CpuProfilerProvider;
+			Analyzer.ProcessingMode = Options.bAggregateStats ? ECsvTraceProcessingMode::AggregateStats : ECsvTraceProcessingMode::TimingEvents;
+			CpuProfilerAnalyzer = TraceServices::CreateCpuProfilerAnalyzer(
+				*Session, CpuProfilerProvider, CpuProfilerProvider);
+			AnalysisContext.AddAnalyzer(*CpuProfilerAnalyzer);
+		}
+
+		AnalysisContext.Process(DataStream).Wait();
 	}
 
 	RequestEngineExit(TEXT("TraceQuery completed"));

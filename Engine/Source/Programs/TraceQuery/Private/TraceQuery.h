@@ -8,6 +8,12 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTraceQuery, Log, All);
 
+enum class ETraceQueryAnalyzerMode
+{
+	Json,
+	Csv
+};
+
 /**
  * Options parsed from the command line that control which trace events are decoded
  * and how the JSONL output is filtered and formatted.
@@ -15,6 +21,9 @@ DECLARE_LOG_CATEGORY_EXTERN(LogTraceQuery, Log, All);
 struct FTraceQueryOptions
 {
 	FString InputFile;
+
+	// Analyzer Mode (e.g., "json", "csv")
+	FString Mode;
 
 	// Filter by logger name (e.g., "Stats", "Counters", "CpuProfiler")
 	FString Logger;
@@ -39,8 +48,14 @@ struct FTraceQueryOptions
 	// Empty = auto-derive from TimeA/TimeB (backward compatible).
 	FString ExplicitRule;
 
+	// Comma-separated list of the columns to output when processing in CSV mode (possible values: TimerName,TimerId,ThreadName,ThreadId,StartTime,EndTime,Duration,Depth)
+	FString CsvColumns;
+
 	// Print event type summary to stdout, then exit
 	bool bSummaryOnly = false;
+
+	// Output the Aggregate Timing values of applicable events (e.g Count, I.avg etc) rather than raw export of timing events themselves. Mimics functionality of UnrealInsights ExportTimerStatistics
+	bool bAggregateStats = false;
 
 	// Whether to include specific loggers (derived from -logger and filter flags)
 	bool bWantStats = true;
@@ -71,8 +86,19 @@ struct FTraceQueryOptions
 	// Individual -timeA / -timeB (and their -startTime/-endTime aliases) are ignored when this is set.
 	FString QueryFile;              // -queryFile=<path>
 
+	//Which Analyzer are we going to instantiate and use for this session?
+	ETraceQueryAnalyzerMode AnalyzerMode = ETraceQueryAnalyzerMode::Json;
+
 	void ResolveLoggerFlags()
 	{
+		if (!Mode.IsEmpty())
+		{
+			if (Mode.Equals(TEXT("Csv"), ESearchCase::IgnoreCase))
+			{
+				AnalyzerMode = ETraceQueryAnalyzerMode::Csv;
+			}
+		}
+
 		if (!Logger.IsEmpty())
 		{
 			// If a specific logger is requested, only enable that one
@@ -116,8 +142,8 @@ struct FTraceQueryOptions
 			bWantCounters = true;
 		}
 
-		// -timers filter implies we want CpuProfiler
-		if (!TimerFilter.IsEmpty())
+		// -timers filter implies we want CpuProfiler (Csv profiler also requires this)
+		if (!TimerFilter.IsEmpty() || AnalyzerMode == ETraceQueryAnalyzerMode::Csv)
 		{
 			bWantCpuProfiler = true;
 		}
