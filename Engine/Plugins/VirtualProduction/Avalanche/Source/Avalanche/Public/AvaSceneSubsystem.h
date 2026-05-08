@@ -37,6 +37,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Motion Design", meta=(DefaultToSelf="InContextObject"))
 	UE_API bool IsReadyToPlay(const UObject* InContextObject) const;
 
+	/** Completes all pending work from Motion Design build systems (e.g. Text3D) */
+	UFUNCTION(BlueprintCallable, Category="Motion Design", meta=(DefaultToSelf="InContextObject"))
+	UE_API void FlushBuilds();
+
 	/**
 	 * Gathers actors in order of their appearance in the tree 
 	 * @param InContextObject the context object to get the level from
