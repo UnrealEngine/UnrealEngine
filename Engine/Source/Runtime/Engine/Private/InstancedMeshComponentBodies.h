@@ -37,8 +37,10 @@ public:
 	void InitInstanceBody(FBodyInstance* Body, FBodyInstance* ReferenceBody, int32 Idx,
 		const FTransform& Transform, bool bRuntime, UBodySetup* BodySetup);
 
-	/** Create all instance bodies from world-space transforms. */
-	void CreateAll(TConstArrayView<FTransform> WorldTransforms);
+	/** Create all instance bodies from world-space transforms.
+	 *  @param bSkipWalkableSlopeOverrideFromBodySetup  If true, do not read BodySetup->WalkableSlopeOverride
+	 *      (caller has already pre-cached it on GT to avoid an editor-PIE race with a designer mid-edit). */
+	void CreateAll(TConstArrayView<FTransform> WorldTransforms, bool bSkipWalkableSlopeOverrideFromBodySetup = false);
 
 	/** Terminate and delete all instance bodies. */
 	void ClearAll();

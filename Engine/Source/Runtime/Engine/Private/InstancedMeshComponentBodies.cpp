@@ -53,7 +53,7 @@ void FInstancedMeshComponentBodies::InitInstanceBody(
 	Body->InitBody(BodySetup, Transform, Owner, Owner->GetWorld()->GetPhysicsScene(), nullptr);
 }
 
-void FInstancedMeshComponentBodies::CreateAll(TConstArrayView<FTransform> WorldTransforms)
+void FInstancedMeshComponentBodies::CreateAll(TConstArrayView<FTransform> WorldTransforms, bool bSkipWalkableSlopeOverrideFromBodySetup)
 {
 	check(Bodies.Num() == 0);
 
@@ -70,7 +70,13 @@ void FInstancedMeshComponentBodies::CreateAll(TConstArrayView<FTransform> WorldT
 	FPhysScene* PhysScene = Owner->GetWorld()->GetPhysicsScene();
 	const EComponentMobility::Type Mobility = Owner->Mobility;
 
-	if (!ReferenceBody.GetOverrideWalkableSlopeOnInstance())
+	// When bSkipWalkableSlopeOverrideFromBodySetup is set, the caller has already written
+	// ReferenceBody.WalkableSlopeOverride on GT in OnAsyncCreatePhysicsStateBegin_GameThread.
+	// Skipping here avoids re-reading BodySetup from the worker (UActorComponent::OnAsyncCreatePhysicsState
+	// falls through to OnCreatePhysicsState in editor PIE; designer mid-edits would tear the struct)
+	// and avoids clobbering the GT-captured value. In cooked, BodySetup is immutable post-PostLoad and
+	// the worker read is uncontested -- bSkipWalkableSlopeOverrideFromBodySetup stays false.
+	if (!bSkipWalkableSlopeOverrideFromBodySetup && !ReferenceBody.GetOverrideWalkableSlopeOnInstance())
 	{
 		ReferenceBody.SetWalkableSlopeOverride(BodySetup->WalkableSlopeOverride, false);
 	}

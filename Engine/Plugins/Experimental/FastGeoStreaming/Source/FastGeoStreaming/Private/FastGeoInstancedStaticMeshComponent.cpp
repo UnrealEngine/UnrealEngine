@@ -372,6 +372,24 @@ FPrimitiveSceneProxy* FFastGeoInstancedStaticMeshComponent::CreateStaticMeshScen
 	return PrimitiveSceneData.SceneProxy;
 }
 
+#if WITH_EDITOR
+void FFastGeoInstancedStaticMeshComponent::OnAsyncCreatePhysicsStateBegin_GameThread()
+{
+	// GT-side capture of WalkableSlopeOverride from the (potentially designer-mutable) BodySetup.
+	// The worker step (CreateAllInstanceBodies) skips its own read in editor (#if !WITH_EDITOR).
+	// In cooked, BodySetup is immutable post-PostLoad and the worker read is uncontested.
+	if (UBodySetup* BodySetup = GetBodySetup())
+	{
+		if (!BodyInstance.GetOverrideWalkableSlopeOnInstance())
+		{
+			BodyInstance.SetWalkableSlopeOverride(BodySetup->WalkableSlopeOverride, false);
+		}
+	}
+
+	Super::OnAsyncCreatePhysicsStateBegin_GameThread();
+}
+#endif
+
 void FFastGeoInstancedStaticMeshComponent::OnAsyncCreatePhysicsState()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoInstancedStaticMeshComponent::OnAsyncCreatePhysicsState);
@@ -519,10 +537,15 @@ void FFastGeoInstancedStaticMeshComponent::CreateAllInstanceBodies()
 	{
 		FPhysScene* PhysScene = GetPhysicsScene();
 
+#if !WITH_EDITOR
+		// Cooked: BodySetup is immutable post-PostLoad, safe to read on worker. In editor this is
+		// hoisted to OnAsyncCreatePhysicsStateBegin_GameThread to avoid the designer-mid-edit race
+		// during PIE.
 		if (!BodyInstance.GetOverrideWalkableSlopeOnInstance())
 		{
 			BodyInstance.SetWalkableSlopeOverride(BodySetup->WalkableSlopeOverride, false);
 		}
+#endif
 
 		InstanceBodies.SetNumUninitialized(NumBodies);
 
