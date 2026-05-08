@@ -1452,8 +1452,29 @@ uint2 WaveBallot( bool Expr )
 #ifndef WaveReadLaneLast
 uint WaveGetActiveLaneIndexLast()
 {
-	uint2 ActiveMask = WaveActiveBallot( true ).xy;
-	return firstbithigh( ActiveMask.y ? ActiveMask.y : ActiveMask.x ) + ( ActiveMask.y ? 32 : 0 );
+	uint4 ActiveMask = WaveActiveBallot(true);
+	uint Value, Offset;
+	if (ActiveMask.w)
+	{
+		Value = ActiveMask.w;
+		Offset = 96;
+	}
+	else if (ActiveMask.z)
+	{
+		Value = ActiveMask.z;
+		Offset = 64;
+	}
+	else if (ActiveMask.y)
+	{
+		Value = ActiveMask.y;
+		Offset = 32;
+	}
+	else
+	{
+		Value = ActiveMask.x;
+		Offset = 0;
+	}
+	return firstbithigh(Value) + Offset;
 }
 
 #define WaveReadLaneLast(x) WaveReadLaneAt( x, WaveGetActiveLaneIndexLast() )
