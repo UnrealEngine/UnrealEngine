@@ -25,6 +25,12 @@ struct FMovieSceneMixerBakeTarget : public FMovieSceneMixedAnimationTarget
 {
 	GENERATED_BODY()
 
+	// Identifies the owning FBakeEvaluationScope. UPROPERTY so that
+	// FMovieSceneAnimMixerKey (which hashes the target via reflection over
+	// UPROPERTY fields) keys each scope to a distinct mixer entity.
+	UPROPERTY()
+	int32 ScopeID = 0;
+
 	UE::MovieScene::AnimMixerBakeEvaluation::FBakeFilter Filter;
 };
 

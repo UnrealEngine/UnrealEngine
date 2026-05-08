@@ -2,6 +2,7 @@
 
 #include "Systems/MovieSceneMixerBakeTargetSystem.h"
 
+#include "EntitySystem/BuiltInComponentTypes.h"
 #include "EntitySystem/Interrogation/MovieSceneInterrogationLinker.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieSceneEntitySystemTask.h"
@@ -133,14 +134,19 @@ void UMovieSceneMixerBakeTargetSystem::OnSchedulePersistentTasks(UE::MovieScene:
 {
 	using namespace UE::MovieScene;
 
+	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
 	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 
 	FTaskParams Params(TEXT("Capture Bake Results"));
 	Params.ForceGameThread();
+	// Skip entities tagged for unlink within this same Flush - they still
+	// carry the MixerTask component during Schedule but their mixer is
+	// being removed in the same pass.
 	FEntityTaskBuilder()
 		.Read(AnimMixerComponents->MeshComponent)
 		.Read(AnimMixerComponents->Target)
 		.Read(AnimMixerComponents->MixerTask)
+		.FilterNone({ BuiltInComponents->Tags.NeedsUnlink })
 		.SetParams(Params)
 		.Schedule_PerEntity<FCaptureBakeResults>(&Linker->EntityManager, TaskScheduler,
 			Linker, this);

@@ -7,6 +7,7 @@
 #include "EntitySystem/MovieSceneInstanceRegistry.h"
 #include "EntitySystem/MovieSceneSequenceInstance.h"
 #include "Evaluation/MovieScenePlayback.h"
+#include "HAL/ThreadSafeCounter.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "Systems/MovieSceneMixerBakeTargetSystem.h"
 #include "StructUtils/InstancedStruct.h"
@@ -19,6 +20,9 @@ namespace UE::MovieScene::AnimMixerBakeEvaluation
 //
 // The bake filter flows through the entity system via FMovieSceneMixerBakeTarget,
 // so the mixer system applies it during evaluation without a separate lookup.
+
+static FThreadSafeCounter GBakeScopeIDCounter;
+
 struct FBakeEvaluationScope
 {
 	UMovieSceneEntitySystemLinker* Linker;
@@ -52,6 +56,7 @@ struct FBakeEvaluationScope
 		OriginalTarget = MixerTrack->MixedAnimationTarget;
 
 		FMovieSceneMixerBakeTarget BakeTarget;
+		BakeTarget.ScopeID = GBakeScopeIDCounter.Increment();
 		BakeTarget.Filter = Filter;
 
 		// When the bake includes root motion conversion, capture the

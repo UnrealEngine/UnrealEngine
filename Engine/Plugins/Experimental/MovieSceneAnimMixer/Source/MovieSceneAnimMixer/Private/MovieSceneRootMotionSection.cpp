@@ -277,6 +277,9 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 		FFrameTime EntryStartFrame;
 		UMovieSceneSection* Section;
 		FFrameTime EvalTime;
+		// Transition entries use the prior accumulator as-is; the runtime
+		// applies its own Delta on top during the transition.
+		bool bIsTransition = false;
 	};
 
 	TArray<FPendingEntry> PendingEntries;
@@ -343,6 +346,7 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 			Entry.EntryStartFrame = TransitionStart;
 			Entry.Section = Transition->FromSection.Get();
 			Entry.EvalTime = FFrameTime(TransitionStart);
+			Entry.bIsTransition = true;
 			PendingEntries.Add(Entry);
 		}
 
@@ -354,6 +358,7 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 			Entry.EntryStartFrame = TransitionEnd;
 			Entry.Section = Transition->FromSection.Get();
 			Entry.EvalTime = FFrameTime(TransitionEnd - 1);
+			Entry.bIsTransition = true;
 			PendingEntries.Add(Entry);
 		}
 	}
@@ -406,6 +411,19 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 
 		if (bUsesAccumulatedOffset && Settings->bInitialRootTransformValid)
 		{
+			FRootMotionAccumulatedOffset CacheEntry;
+			CacheEntry.StartFrame = Pending.EntryStartFrame;
+			CacheEntry.Weight = 1.0f;
+			CacheEntry.OwnerSection = Pending.Section;
+
+			if (Pending.bIsTransition)
+			{
+				CacheEntry.AccumulatedOffset = GetAccumulatedOffsetForSection(Pending.EntryStartFrame, Pending.Section);
+				CacheEntry.AnimSpaceAccumulatedOffset = GetAnimSpaceAccumulatedOffsetForSection(Pending.EntryStartFrame, Pending.Section);
+				AccumulatedOffsetCache.Add(CacheEntry);
+				continue;
+			}
+
 			// Bake in animation space (skip conversion), then combine
 			// with the accumulated offset from earlier entries.
 			AnimMixerBakeEvaluation::FBakeFilter Filter;
@@ -444,11 +462,6 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 					Delta *= FTransform(Pivot);
 				}
 			}
-
-			FRootMotionAccumulatedOffset CacheEntry;
-			CacheEntry.StartFrame = Pending.EntryStartFrame;
-			CacheEntry.Weight = 1.0f;
-			CacheEntry.OwnerSection = Pending.Section;
 
 			if (Pending.Section->HasStartFrame())
 			{
