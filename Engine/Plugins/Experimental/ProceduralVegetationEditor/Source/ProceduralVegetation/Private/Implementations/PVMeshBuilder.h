@@ -30,27 +30,23 @@ struct FPVMeshBuilderParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Skeleton Shaping", meta=(ShowOnlyInnerProperties))
-	FPVMeshBuilderSkeletonShapingSettingsParams SkeletonShapingSettings;
+	UPROPERTY(EditAnywhere, Category="Skeleton Shaping", meta=(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVMeshBuilderSkeletonShapingParams SkeletonShaping;
 
-	UPROPERTY(EditAnywhere, Category="Branch Radius Settings", meta=(ShowOnlyInnerProperties))
-	FPVMeshBuilderBranchRadiusSettingsParams BranchRadiusSettings;
+	UPROPERTY(EditAnywhere, Category="Branch Radius", meta=(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVMeshBuilderBranchRadiusParams BranchRadius;
 
-	UPROPERTY(EditAnywhere, Category="Plant Profile Settings", meta=(ShowOnlyInnerProperties))
-	FPVMeshBuilderPlantProfileSettingsParams PlantProfileSettings;
+	UPROPERTY(EditAnywhere, Category="Profile Details", meta=(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVMeshBuilderProfileDetailParams ProfileDetails;
 
-	UPROPERTY(EditAnywhere, Category="Mesh Settings", meta=(ShowOnlyInnerProperties))
-	FPVMeshBuilderMeshSettingsParams MeshSettings;
+	UPROPERTY(EditAnywhere, Category="Mesh Details", meta=(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVMeshBuilderMeshDetailParams MeshDetails;
 
-	UPROPERTY(EditAnywhere, Category="Materials",
-		meta=(PCG_NotOverridable, PinHiddenByDefault, InlineEditConditionToggle))
-	bool bOverrideMaterial = false;
+	UPROPERTY(EditAnywhere, Category="Material Details", meta=(PCG_NotOverridable))
+	FPVMaterialSettings MaterialDetails;
 
-	UPROPERTY(EditAnywhere, Category="Materials", meta=(PCG_NotOverridable))
-	FPVMaterialSettings MaterialSettings;
-
-	UPROPERTY(EditAnywhere, Category="Displacement Settings", meta=(ShowOnlyInnerProperties))
-	FPVMeshBuilderDisplacementSettingsParams DisplacementSettings;
+	UPROPERTY(EditAnywhere, Category="Displacement", meta=(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVMeshBuilderDisplacementParams Displacement;
 
 	UPROPERTY(Transient, NonTransactional)
 	TArray<float> DisplacementValues;

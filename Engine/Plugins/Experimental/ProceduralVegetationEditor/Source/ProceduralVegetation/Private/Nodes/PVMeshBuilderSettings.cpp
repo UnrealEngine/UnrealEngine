@@ -9,6 +9,8 @@
 #include "Data/PCGBasePointData.h"
 #include "DataTypes/PVTextureSetupData.h"
 #include "DataTypes/PVPlantProfileData.h"
+#include "DataTypes/PVMeshBuilderSettingsData.h"
+#include "PCGNode.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVProfileFacade.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
@@ -44,12 +46,12 @@ void UPVMeshBuilderSettings::PostEditChangeProperty(FPropertyChangedEvent& Prope
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	if (PropertyChangedEvent.Property
-		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FPVMeshBuilderDisplacementSettingsParams, Texture))
+		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FPVMeshBuilderDisplacementParams, Texture))
 	{
 		DisplacementWarnings.Empty();
-		if (MesherSettings.DisplacementSettings.Texture)
+		if (MesherSettings.Displacement.Texture)
 		{
-			FPVMeshBuilder::ExtractDisplacementData(MesherSettings.DisplacementSettings.Texture, MesherSettings.DisplacementValues, DisplacementWarnings);
+			FPVMeshBuilder::ExtractDisplacementData(MesherSettings.Displacement.Texture, MesherSettings.DisplacementValues, DisplacementWarnings);
 		}
 		else
 		{
@@ -82,11 +84,14 @@ void UPVMeshBuilderSettings::PostEditChangeChainProperty(FPropertyChangedChainEv
 			{
 				int Index = PropertyChangedEvent.GetArrayIndex("MaterialSetups");
 
-				if (Index >= 0 && MesherSettings.MaterialSettings.MaterialSetups.Num() > Index)
+				if (Index >= 0 && MesherSettings.MaterialDetails.MaterialSetups.Num() > Index)
 				{
-					FString MatPath = MesherSettings.MaterialSettings.MaterialSetups[Index].Material->GetPathName();
-
-					PV::Analytics::SendMaterialChangeEvent(MatPath);
+					if (UMaterialInterface* Mat = MesherSettings.MaterialDetails.MaterialSetups[Index].Material)
+					{
+						FString MatPath = Mat->GetPathName();
+						PV::Analytics::SendMaterialChangeEvent(MatPath);	
+					}
+					
 				}
 			}
 		}
@@ -98,14 +103,70 @@ void UPVMeshBuilderSettings::PostLoad()
 	Super::PostLoad();
 
 	DisplacementWarnings.Empty();
-	if (MesherSettings.DisplacementSettings.Texture)
+	if (MesherSettings.Displacement.Texture)
 	{
-		FPVMeshBuilder::ExtractDisplacementData(MesherSettings.DisplacementSettings.Texture, MesherSettings.DisplacementValues, DisplacementWarnings);
+		FPVMeshBuilder::ExtractDisplacementData(MesherSettings.Displacement.Texture, MesherSettings.DisplacementValues, DisplacementWarnings);
 	}
 	else
 	{
 		MesherSettings.DisplacementValues.Empty();
 	}
+}
+
+bool UPVMeshBuilderSettings::CanEditChange(const FProperty* InProperty) const
+{
+	if (!InProperty || !Super::CanEditChange(InProperty))
+	{
+		return false;
+	}
+
+	const UPCGNode* Node = Cast<UPCGNode>(GetOuter());
+	if (!Node)
+	{
+		return true;
+	}
+
+	auto Disconnected = [Node](const FName& PinLabel) -> bool
+	{
+		return !Node->IsInputPinConnected(PinLabel);
+	};
+
+	if (InProperty->GetOwnerStruct() == FPVMeshBuilderParams::StaticStruct())
+	{
+		const FName PropName = InProperty->GetFName();
+
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVMeshBuilderParams, MeshDetails))
+		{
+			return Disconnected(PV::Pins::MeshBuilderMeshDetailsInputLabel);
+		}
+
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVMeshBuilderParams, ProfileDetails))
+		{
+			return Disconnected(PV::Pins::MeshBuilderProfileDetailsInputLabel);
+		}
+
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVMeshBuilderParams, BranchRadius))
+		{
+			return Disconnected(PV::Pins::MeshBuilderBranchRadiusInputLabel);
+		}
+
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVMeshBuilderParams, Displacement))
+		{
+			return Disconnected(PV::Pins::MeshBuilderDisplacementInputLabel);
+		}
+
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVMeshBuilderParams, SkeletonShaping))
+		{
+			return Disconnected(PV::Pins::MeshBuilderSkeletonShapingInputLabel);
+		}
+
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVMeshBuilderParams, MaterialDetails))
+		{
+			return Disconnected(PV::Pins::MeshBuilderMaterialDetailsInputLabel);
+		}
+	}
+
+	return true;
 }
 #endif
 
@@ -128,15 +189,46 @@ TArray<FPCGPinProperties> UPVMeshBuilderSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties = Super::InputPinProperties();
 
-	FPCGPinProperties& PlantProfilePin = Properties.Emplace_GetRef(PV::Pins::MeshBuilderPlantProfileInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoPlantProfile::AsId()});
-	PlantProfilePin.SetAllowMultipleConnections(false);
-	PlantProfilePin.SetAdvancedPin();
+	FPCGPinProperties& ProfilePin = Properties.Emplace_GetRef(PV::Pins::MeshBuilderProfileInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoPlantProfile::AsId()});
+	ProfilePin.SetAllowMultipleConnections(false);
+	ProfilePin.SetAdvancedPin();
+	ProfilePin.bAllowMultipleData = false;
 
 	FPCGPinProperties& PinTextureSetup = Properties.Emplace_GetRef(TEXT("Texture Setup"), FPCGDataTypeIdentifier{ FPVDataTypeInfoTextureSetup::AsId()});
 	PinTextureSetup.SetAllowMultipleConnections(false);
 	PinTextureSetup.SetOverrideOrUserParamPin();
 	PinTextureSetup.bAllowMultipleData = false;
-	
+
+	FPCGPinProperties& SkeletonShapingSettingsPin = Properties.Emplace_GetRef(PV::Pins::MeshBuilderSkeletonShapingInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoMeshBuilderSkeletonShaping::AsId() });
+	SkeletonShapingSettingsPin.SetAllowMultipleConnections(false);
+	SkeletonShapingSettingsPin.SetAdvancedPin();
+	SkeletonShapingSettingsPin.bAllowMultipleData = false;
+
+	FPCGPinProperties& BranchRadiusSettingsPin = Properties.Emplace_GetRef(PV::Pins::MeshBuilderBranchRadiusInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoMeshBuilderBranchRadius::AsId() });
+	BranchRadiusSettingsPin.SetAllowMultipleConnections(false);
+	BranchRadiusSettingsPin.SetAdvancedPin();
+	BranchRadiusSettingsPin.bAllowMultipleData = false;
+
+	FPCGPinProperties& PlantProfileSettingsPin = Properties.Emplace_GetRef(PV::Pins::MeshBuilderProfileDetailsInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoMeshBuilderProfileDetail::AsId() });
+	PlantProfileSettingsPin.SetAllowMultipleConnections(false);
+	PlantProfileSettingsPin.SetAdvancedPin();
+	PlantProfileSettingsPin.bAllowMultipleData = false;
+
+	FPCGPinProperties& MeshSettingsPin = Properties.Emplace_GetRef(PV::Pins::MeshBuilderMeshDetailsInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoMeshBuilderMeshDetail::AsId() });
+	MeshSettingsPin.SetAllowMultipleConnections(false);
+	MeshSettingsPin.SetAdvancedPin();
+	MeshSettingsPin.bAllowMultipleData = false;
+
+	FPCGPinProperties& MaterialSettingsPin = Properties.Emplace_GetRef(PV::Pins::MeshBuilderMaterialDetailsInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoMeshBuilderMaterialDetail::AsId() });
+	MaterialSettingsPin.SetAllowMultipleConnections(false);
+	MaterialSettingsPin.SetAdvancedPin();
+	MaterialSettingsPin.bAllowMultipleData = false;
+
+	FPCGPinProperties& DisplacementSettingsPin = Properties.Emplace_GetRef(PV::Pins::MeshBuilderDisplacementInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoMeshBuilderDisplacement::AsId() });
+	DisplacementSettingsPin.SetAllowMultipleConnections(false);
+	DisplacementSettingsPin.SetAdvancedPin();
+	DisplacementSettingsPin.bAllowMultipleData = false;
+
 	return Properties;
 }
 
@@ -151,7 +243,7 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 
 	FManagedArrayCollection PlantProfileCollection;
 
-	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PV::Pins::MeshBuilderPlantProfileInputLabel))
+	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PV::Pins::MeshBuilderProfileInputLabel))
 	{
 		if (const UPVPlantProfileData* Profile = Cast<UPVPlantProfileData>(Input.Data))
 		{
@@ -172,6 +264,58 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 			// bDeriveFromTextureSetup overrides without mutating the settings asset.
 			FPVMeshBuilderParams ResolvedParams = Settings->MesherSettings;
 
+			for (const FPCGTaggedData& TD : InContext->InputData.GetInputsByPin(PV::Pins::MeshBuilderMeshDetailsInputLabel))
+			{
+				if (const UPVMeshBuilderMeshDetailData* Data = Cast<UPVMeshBuilderMeshDetailData>(TD.Data))
+				{
+					ResolvedParams.MeshDetails = Data->Params;
+				}
+			}
+
+			for (const FPCGTaggedData& TD : InContext->InputData.GetInputsByPin(PV::Pins::MeshBuilderProfileDetailsInputLabel))
+			{
+				if (const UPVMeshBuilderProfileDetailData* Data = Cast<UPVMeshBuilderProfileDetailData>(TD.Data))
+				{
+					ResolvedParams.ProfileDetails = Data->Params;
+				}
+			}
+
+			for (const FPCGTaggedData& TD : InContext->InputData.GetInputsByPin(PV::Pins::MeshBuilderBranchRadiusInputLabel))
+			{
+				if (const UPVMeshBuilderBranchRadiusData* Data = Cast<UPVMeshBuilderBranchRadiusData>(TD.Data))
+				{
+					ResolvedParams.BranchRadius = Data->Params;
+				}
+			}
+
+			for (const FPCGTaggedData& TD : InContext->InputData.GetInputsByPin(PV::Pins::MeshBuilderSkeletonShapingInputLabel))
+			{
+				if (const UPVMeshBuilderSkeletonShapingData* Data = Cast<UPVMeshBuilderSkeletonShapingData>(TD.Data))
+				{
+					ResolvedParams.SkeletonShaping = Data->Params;
+				}
+			}
+
+			for (const FPCGTaggedData& TD : InContext->InputData.GetInputsByPin(PV::Pins::MeshBuilderMaterialDetailsInputLabel))
+			{
+				if (const UPVMeshBuilderMaterialDetailData* Data = Cast<UPVMeshBuilderMaterialDetailData>(TD.Data))
+				{
+					ResolvedParams.MaterialDetails = Data->Params;
+				}
+			}
+
+			// Displacement override: consume the pre-extracted values cached on the override-node
+			// data object. The override node performs the extraction once in its
+			// PostEditChangeProperty / PostLoad, so the Mesher just copies the cached array.
+			for (const FPCGTaggedData& TD : InContext->InputData.GetInputsByPin(PV::Pins::MeshBuilderDisplacementInputLabel))
+			{
+				if (const UPVMeshBuilderDisplacementData* Data = Cast<UPVMeshBuilderDisplacementData>(TD.Data))
+				{
+					ResolvedParams.Displacement = Data->Params;
+					ResolvedParams.DisplacementValues = Data->Values;
+				}
+			}
+
 			const UPVTextureSetupData* TextureSetup = nullptr;
 			if (InputTextureSetups.IsValidIndex(0))
 			{
@@ -184,9 +328,9 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 			// Material is set to null and URange resets to the full default (0, 1).
 			const TArray<FPVGenerationUVRange>* GenUVs =
 				TextureSetup ? &TextureSetup->TextureSetupInfo.GenerationUVs : nullptr;
-			for (int32 i = 0; i < ResolvedParams.MaterialSettings.MaterialSetups.Num(); ++i)
+			for (int32 i = 0; i < ResolvedParams.MaterialDetails.MaterialSetups.Num(); ++i)
 			{
-				FTrunkGenerationMaterialSetup& Entry = ResolvedParams.MaterialSettings.MaterialSetups[i];
+				FTrunkGenerationMaterialSetup& Entry = ResolvedParams.MaterialDetails.MaterialSetups[i];
 				if (!Entry.bDeriveFromTextureSetup)
 					continue;
 

@@ -314,6 +314,7 @@ TArray<FPCGPinProperties> UPVGrowerSettings::InputPinProperties() const
 	FPCGPinProperties& BifurcationPin = Properties.Emplace_GetRef(PV::Pins::GrowerBifurcationInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerBifurcation::AsId()});
     BifurcationPin.SetAllowMultipleConnections(true);
     BifurcationPin.SetAdvancedPin();
+    BifurcationPin.bAllowMultipleData = false;
 
 	FPCGPinProperties& DirectionalPin = Properties.Emplace_GetRef(PV::Pins::GrowerDirectionalInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerDirectional::AsId()});
 	DirectionalPin.SetAllowMultipleConnections(true);
