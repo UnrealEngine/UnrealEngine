@@ -399,7 +399,7 @@ void FRigMapperEditorModule::ValidateDefinition(const FToolMenuContext& ToolMenu
 		const bool bValid = Definition->Validate(&Context);
 
 		// Log to output log
-		Context.LogAll();
+		Definition->LogAll(Context);
 
 		// Update the validation banner
 		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
@@ -449,7 +449,7 @@ void FRigMapperEditorModule::BakeDefinitions(const FToolMenuContext& ToolMenuCon
 		const bool bValid = LinkedDefinition->BakeDefinitions(&Context);
 
 		// Log to output log
-		Context.LogAll();
+		LinkedDefinition->LogAll(Context);
 
 		FNotificationInfo Info(FText::GetEmpty());
 		Info.bFireAndForget = false;  // Persists until dismissed
@@ -518,7 +518,7 @@ void FRigMapperEditorModule::ValidateLinkedDefinitions(const FToolMenuContext& T
 		const bool bValid = LinkedDefinition->Validate(&Context);
 
 		// Log to output log
-		Context.LogAll();
+		LinkedDefinition->LogAll(Context);
 
 		FNotificationInfo Info(FText::GetEmpty());
 		Info.bFireAndForget = false;  // Persists until dismissed
