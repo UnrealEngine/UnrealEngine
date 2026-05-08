@@ -4343,8 +4343,9 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 
 	FTextureRead PrototypeCompute = PrototypePixel;
 
-	FValueRef AnalyticalDdx = TryAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X);
-	FValueRef AnalyticalDdy = AnalyticalDdx.IsValid() ? TryAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y) : FValueRef{};
+	// Demote any LWC that the analytical derivative chain introduces. Texture sampler grad inputs only consume float.
+	FValueRef AnalyticalDdx = CastToFloatKind(TryAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X));
+	FValueRef AnalyticalDdy = AnalyticalDdx.IsValid() ? CastToFloatKind(TryAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y)) : FValueRef{};
 	const bool bHasAnalyticDerivatives = AnalyticalDdy.IsValid(); // we checked DDX already
 
 	if (bHasAnalyticDerivatives)
@@ -4483,8 +4484,9 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 
 	FTextureRead PrototypeCompute = PrototypePixel;
 
-	FValueRef AnalyticalDdx = TryAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X);
-	FValueRef AnalyticalDdy = AnalyticalDdx.IsValid() ? TryAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y) : FValueRef{};
+	// Demote any LWC that the analytical derivative chain introduces. Texture sampler grad inputs only consume float.
+	FValueRef AnalyticalDdx = CastToFloatKind(TryAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X));
+	FValueRef AnalyticalDdy = AnalyticalDdx.IsValid() ? CastToFloatKind(TryAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y)) : FValueRef{};
 	const bool bHasAnalyticDerivatives = AnalyticalDdy.IsValid(); // we checked DDX already
 
 	if (bHasAnalyticDerivatives)

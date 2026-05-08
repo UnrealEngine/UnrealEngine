@@ -1915,8 +1915,9 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 
 			case TMVM_Derivative:
 			{
-				FValueRef TexCoordsDdx = Em.Cast(Em.Input(&Expr->CoordinatesDX), TexCoords->Type);
-				FValueRef TexCoordsDdy = Em.Cast(Em.Input(&Expr->CoordinatesDY), TexCoords->Type);
+				// Match column count to TexCoords then demote any LWC to float.
+				FValueRef TexCoordsDdx = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDX), TexCoords->Type));
+				FValueRef TexCoordsDdy = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDY), TexCoords->Type));
 				TextureRead = Em.TextureSampleGrad(Texture, TexCoords, TexCoordsDdx, TexCoordsDdy, bAutomaticViewMipBias, { Expr->SamplerSource });
 				break;
 			}
@@ -2649,18 +2650,18 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 
 		if (MipValueMode == RVTMVM_DerivativeUV)
 		{
-			MipValue0Value = Ddx;
-			MipValue1Value = Ddy;
+			MipValue0Value = Em.CastToFloatKind(Ddx);
+			MipValue1Value = Em.CastToFloatKind(Ddy);
 		}
 		else if (MipValueMode == RVTMVM_DerivativeWorld)
 		{
 			MIR::FValueRef UDdx = Em.Dot(Ddx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1]);
 			MIR::FValueRef VDdx = Em.Dot(Ddx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
-			MipValue0Value = Em.Vector2(UDdx, VDdx);
+			MipValue0Value = Em.CastToFloatKind(Em.Vector2(UDdx, VDdx));
 
 			MIR::FValueRef UDdy = Em.Dot(Ddy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1]);
 			MIR::FValueRef VDdy = Em.Dot(Ddy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
-			MipValue1Value = Em.Vector2(UDdy, VDdy);
+			MipValue1Value = Em.CastToFloatKind(Em.Vector2(UDdy, VDdy));
 		}
 	}
 
@@ -2856,8 +2857,9 @@ static void BuildSparseVolumeTextureSampleExpression(MIR::FEmitter& Em, UMateria
 				break;
 			case TMVM_Derivative:
 			{
-				FValueRef DdX = Em.Cast(Em.Input(&Expr->CoordinatesDX), UVW->Type);
-				FValueRef DdY = Em.Cast(Em.Input(&Expr->CoordinatesDY), UVW->Type);
+				// Match column count to UVW then demote any LWC to float.
+				FValueRef DdX = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDX), UVW->Type));
+				FValueRef DdY = Em.CastToFloatKind(Em.Cast(Em.Input(&Expr->CoordinatesDY), UVW->Type));
 				Sample = Em.TextureSampleGrad(SVTValue, UVW, DdX, DdY, false, Attrs);
 				break;
 			}
