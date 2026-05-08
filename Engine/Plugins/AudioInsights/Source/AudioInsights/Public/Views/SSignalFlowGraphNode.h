@@ -58,6 +58,7 @@ namespace UE::Audio::Insights
 		SLATE_ATTRIBUTE(float, YPos)
 		SLATE_ATTRIBUTE(float, ZoomScaleFactor)
 		SLATE_ATTRIBUTE(bool, IsSelected)
+		SLATE_ATTRIBUTE(bool, IsHighlighted)
 		SLATE_ATTRIBUTE(bool, ShowNodeDetails)
 		SLATE_ATTRIBUTE(bool, IsFilteredOutByText)
 		SLATE_ATTRIBUTE(bool, DisplayAmpPeakInDb)
@@ -146,6 +147,7 @@ namespace UE::Audio::Insights
 		TAttribute<float> YPos;
 		TAttribute<float> ZoomScaleFactor;
 		TAttribute<bool> IsSelected;
+		TAttribute<bool> IsHighlighted;
 		TAttribute<bool> ShowNodeDetails;
 		TAttribute<bool> IsFilteredOutByText;
 		TAttribute<bool> DisplayAmpPeakInDb;
