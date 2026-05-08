@@ -19,14 +19,28 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constant used to estimate file size for generated files
 		/// </summary>
-		public const long PlaceholderFileSize = 5000; // The generated files compile quite fast.. so we can pretend they are smaller than they are
+		/// <remarks>
+		/// When sampled, the median size for a generated file going into a Unity module was ~7.3KB.
+		/// 4KB is rounding down to the closest power of two, as generated code has been observed to
+		/// compile faster than non-generated code of equivalent size.
+		/// </remarks>
+		public const long PlaceholderFileSize = 4 * 1024;
 
 		/// <summary>
 		/// Safe way to get file length
 		/// </summary>
 		static long FileLength(FileItem file)
 		{
-			return file.IsPlaceholder ? PlaceholderFileSize : file.Length;
+			// Temp: Currently there is a race between unity generation and UHT file generation that can cause files to move across Unity TUs
+			// based on whether they've been generated or not yet, which can cause errors about modified build files if multiple targets
+			// generate unity sets for the same intermediates (e.g. DebugGame, Development).
+			// Until this is fixed properly, we'll always use the placeholder size to make this deterministic.
+			if (file.Location.ContainsName("Intermediate", Unreal.RootDirectory))
+			{
+				return PlaceholderFileSize;
+			}
+			// Files outside of an Intermediate directory must never be placeholder.
+			return file.Length;
 		}
 
 		/// <summary>
