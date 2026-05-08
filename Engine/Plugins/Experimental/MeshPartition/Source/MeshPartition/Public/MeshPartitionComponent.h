@@ -19,12 +19,8 @@ class UMeshPartitionDefinition;
 * This is a component to be able to be stripped during the cook process.
 * This should contain common interfaces between runtime and editor,
 * but also allows to implement the differences only useful for specific modes.
-*
-* #todo_megamesh [roey]: This is derived from UPrimitiveComponent so that it is targetable by any UPrimitiveComponentBackedTarget modeling tools.
-*                        Ideally this wouldn't be necessary, and perhaps we should solve this with a UMegaMeshTargetComponent specifically for this purpose
-*                        so that runtime is not affected.
 */
-UCLASS(MinimalAPI, ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
+UCLASS(MinimalAPI, ClassGroup=(MeshPartition))
 class UMeshPartitionComponent : public UPrimitiveComponent
 {
 	GENERATED_BODY()
