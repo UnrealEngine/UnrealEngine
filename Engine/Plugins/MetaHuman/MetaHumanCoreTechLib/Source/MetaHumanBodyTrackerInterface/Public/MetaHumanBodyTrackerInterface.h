@@ -22,8 +22,7 @@ enum class EMetaHumanBodyTrackerMode : uint8
 {
 	None = 0,
 	Realtime,
-	Offline,
-	Dummy, // TO BE REMOVED 
+	Offline
 };
 
 UCLASS()

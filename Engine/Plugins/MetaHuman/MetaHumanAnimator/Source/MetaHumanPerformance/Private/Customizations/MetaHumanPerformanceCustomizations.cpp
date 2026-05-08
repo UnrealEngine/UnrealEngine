@@ -16,7 +16,191 @@
 #include "Misc/MessageDialog.h"
 #include "PropertyRestriction.h"
 
+#include "IDetailGroup.h"
+
 #define LOCTEXT_NAMESPACE "MetaHumanPerformance"
+
+namespace UE::MetaHuman::Private
+{
+
+void AddFocalLengthProperty(IDetailLayoutBuilder& InDetailBuilder, IDetailGroup& InFacialTrackingGroup, UMetaHumanPerformance* InPerformance)
+{
+	TSharedRef<IPropertyHandle> FocalLengthProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, FocalLength));
+
+	IDetailPropertyRow& FocalLengthRow = InFacialTrackingGroup.AddPropertyRow(FocalLengthProperty);
+
+	TSharedPtr<SWidget> NameWidget;
+	TSharedPtr<SWidget> ValueWidget;
+	FocalLengthRow.GetDefaultWidgets(NameWidget, ValueWidget);
+
+	FocalLengthRow.CustomWidget()
+		.NameContent()
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0, 5, 0, 0)
+			[
+				SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.ToolTipText_Lambda([InPerformance]()
+				{
+					if (InPerformance->FocalLength < 0)
+					{
+						return LOCTEXT("FocalNotSetTooltip", "Focal length is set when the \"Estimate\" button is pressed");
+					}
+					else
+					{
+						return FText::FromString(FString::Printf(TEXT("%.2f pixels"), InPerformance->FocalLength));
+					}
+				})
+				.Text_Lambda([InPerformance]()
+				{
+					if (InPerformance->FocalLength < 0)
+					{ 
+						return LOCTEXT("FocalNotSet", "Not Set");
+					}
+					else
+					{
+						return FText::FromString(FString::Printf(TEXT("%.2f px"), InPerformance->FocalLength));
+					}
+				})
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(10, 0, 0, 0)
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("FocalEstimate", "Estimate"))
+				.IsEnabled_Lambda([InPerformance]()
+				{
+					return InPerformance->CanProcess();
+				})
+				.OnClicked_Lambda([InPerformance]()
+				{
+					FString ErrorMessage;
+					if (!InPerformance->EstimateFocalLength(ErrorMessage))
+					{
+						FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(FString::Printf(TEXT("Failed to estimate focal length:\n%s"), *ErrorMessage)));
+					}
+
+					return FReply::Handled();
+				})
+			]
+		];
+}
+
+void AddHeadPoseCalibrationProperties(UMetaHumanPerformance* InPerformance, 
+									  IDetailPropertyRow& InOutNeutralPoseCalibrationEnabledRow,
+									  IDetailPropertyRow& InOutNeutralPoseCalibrationFrameRow,
+									  IDetailPropertyRow& InOutNeutralPoseCalibrationAlphaRow,
+									  IDetailPropertyRow& InOutNeutralPoseCalibrationCurvesRow)
+{
+	if (InPerformance->InputType == EDataInputType::MonoFootage)
+	{
+		InOutNeutralPoseCalibrationEnabledRow.EditCondition(true, {});
+		InOutNeutralPoseCalibrationFrameRow.EditCondition(TAttribute<bool>::CreateLambda([InPerformance]
+		{
+			return InPerformance->bNeutralPoseCalibrationEnabled;
+		}), {});
+		InOutNeutralPoseCalibrationAlphaRow.EditCondition(TAttribute<bool>::CreateLambda([InPerformance]
+		{
+			return InPerformance->bNeutralPoseCalibrationEnabled;
+		}), {});
+		InOutNeutralPoseCalibrationCurvesRow.EditCondition(TAttribute<bool>::CreateLambda([InPerformance]
+		{
+			return InPerformance->bNeutralPoseCalibrationEnabled;
+		}), {});
+
+		InOutNeutralPoseCalibrationEnabledRow.EditConditionHides(false);
+		InOutNeutralPoseCalibrationFrameRow.EditConditionHides(false);
+		InOutNeutralPoseCalibrationAlphaRow.EditConditionHides(false);
+		InOutNeutralPoseCalibrationCurvesRow.EditConditionHides(false);
+	}
+	else
+	{
+		InOutNeutralPoseCalibrationEnabledRow.EditCondition(false, {});
+		InOutNeutralPoseCalibrationFrameRow.EditCondition(false, {});
+		InOutNeutralPoseCalibrationAlphaRow.EditCondition(false, {});
+		InOutNeutralPoseCalibrationCurvesRow.EditCondition(false, {});
+
+		InOutNeutralPoseCalibrationEnabledRow.EditConditionHides(true);
+		InOutNeutralPoseCalibrationFrameRow.EditConditionHides(true);
+		InOutNeutralPoseCalibrationAlphaRow.EditConditionHides(true);
+		InOutNeutralPoseCalibrationCurvesRow.EditConditionHides(true);
+	}
+}
+
+void AddHeadMovementProperties(UMetaHumanPerformance* InPerformance,
+							   IDetailPropertyRow& InOutAutoChooseReferenceFrameRow,
+							   IDetailPropertyRow& InOutHeadMovementReferenceFrameRow)
+{
+	if (InPerformance->InputType == EDataInputType::DepthFootage || InPerformance->InputType == EDataInputType::MonoFootage)
+	{
+		InOutAutoChooseReferenceFrameRow.EditCondition(TAttribute<bool>::CreateLambda([] { return true; }), {});
+		InOutHeadMovementReferenceFrameRow.EditCondition(TAttribute<bool>::CreateLambda([InPerformance] { return !InPerformance->bAutoChooseHeadMovementReferenceFrame; }), {});
+
+		InOutAutoChooseReferenceFrameRow.EditConditionHides(false);
+		InOutHeadMovementReferenceFrameRow.EditConditionHides(false);
+	}
+	else
+	{
+		InOutAutoChooseReferenceFrameRow.EditCondition(TAttribute<bool>::CreateLambda([] { return false; }), {});
+		InOutHeadMovementReferenceFrameRow.EditCondition(TAttribute<bool>::CreateLambda([] { return false; }), {});
+
+		InOutAutoChooseReferenceFrameRow.EditConditionHides(true);
+		InOutHeadMovementReferenceFrameRow.EditConditionHides(true);
+	}
+}
+
+template<typename FCheckLambda>
+void AddInvertedBooleanProperty(UMetaHumanPerformance* InPerformance, TSharedRef<IPropertyHandle> InBooleanProperty, IDetailPropertyRow& InOutBooleanRow, FCheckLambda InCheckLambda)
+{
+	TSharedPtr<SWidget> NameWidget;
+	TSharedPtr<SWidget> ValueWidget;
+
+	InOutBooleanRow.GetDefaultWidgets(NameWidget, ValueWidget);
+
+	InOutBooleanRow.CustomWidget()
+		.NameContent()
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
+		.MinDesiredWidth(250.0f)
+		.MaxDesiredWidth(0.0f)
+		[
+			SNew(SCheckBox)
+			.IsChecked_Lambda([InPerformance, CheckLambda = MoveTemp(InCheckLambda)]()
+			{
+				return CheckLambda() ? ECheckBoxState::Unchecked : ECheckBoxState::Checked;
+			})
+			.OnCheckStateChanged_Lambda([InBooleanProperty](ECheckBoxState InState)
+			{
+				InBooleanProperty->SetValue(InState != ECheckBoxState::Checked);
+			})
+			.IsEnabled_Lambda([InPerformance, InBooleanProperty]()
+			{
+				return InPerformance && InPerformance->CanEditChange(InBooleanProperty->GetProperty());
+			})
+			.ToolTipText_Lambda([InBooleanProperty]()
+			{
+				FText OutText;
+				InBooleanProperty->GetValueAsDisplayText(OutText);
+				const FText Inverted = OutText.EqualTo(FText::FromString(TEXT("True")))
+					? FText::FromString(TEXT("False"))
+					: FText::FromString(TEXT("True"));
+
+				return Inverted;
+			})
+		];
+}
+
+}
 
 TSharedRef<IDetailCustomization> FMetaHumanPerformanceCustomization::MakeInstance()
 {
@@ -25,6 +209,8 @@ TSharedRef<IDetailCustomization> FMetaHumanPerformanceCustomization::MakeInstanc
 
 void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder)
 {
+	using namespace UE::MetaHuman::Private;
+
 	UMetaHumanPerformance* Performance = nullptr;
 
 	// Get the performance object that we're building the details panel for.
@@ -88,138 +274,57 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 	}
 
 	TSharedRef<IPropertyHandle> SkipPreviewProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bSkipPreview));
-	IDetailPropertyRow* SkipPreviewRow = InDetailBuilder.EditDefaultProperty(SkipPreviewProperty);
-	check(SkipPreviewRow);
 
-	SkipPreviewRow->GetDefaultWidgets(NameWidget, ValueWidget);
+	if (Performance->InputType != EDataInputType::MonoFootage)
+	{
+		IDetailPropertyRow* SkipPreviewRow = InDetailBuilder.EditDefaultProperty(SkipPreviewProperty);
+		check(SkipPreviewRow);
 
-	SkipPreviewRow->CustomWidget()
-		.NameContent()
-		[
-			NameWidget.ToSharedRef()
-		]
-		.ValueContent()
-		.MinDesiredWidth(250.0f)
-		.MaxDesiredWidth(0.0f)
-		[
-			SNew(SCheckBox)
-			.IsChecked_Lambda([Performance]()
-			{
-				return (Performance && Performance->bSkipPreview && Performance->SolveType != ESolveType::Preview) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-			})
-			.OnCheckStateChanged_Lambda([SkipPreviewProperty](ECheckBoxState InState)
-			{
-				SkipPreviewProperty->SetValue(InState == ECheckBoxState::Checked);
-			})
-			.IsEnabled_Lambda([Performance, SkipPreviewProperty]()
-			{
-				return Performance && Performance->CanEditChange(SkipPreviewProperty->GetProperty());
-			})
-			.ToolTipText_Lambda([SkipPreviewProperty]()
-			{ 
-				FText BoolValueText;
-				SkipPreviewProperty->GetValueAsDisplayText(BoolValueText);
-				return BoolValueText;
-			})
-		];
+		AddInvertedBooleanProperty(Performance, SkipPreviewProperty, *SkipPreviewRow, [Performance]()
+								   {
+									   return Performance && Performance->bSkipPreview && Performance->SolveType != ESolveType::Preview;
+								   });
+	}
+
+	TSharedRef<IPropertyHandle> SkipFilteringProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bSkipFiltering));
+	IDetailPropertyRow* SkipFilteringRow = InDetailBuilder.EditDefaultProperty(SkipFilteringProperty);
+	check(SkipFilteringRow);
+
+	AddInvertedBooleanProperty(Performance, SkipFilteringProperty, *SkipFilteringRow, [Performance]()
+							   {
+								   return Performance && Performance->bSkipFiltering && Performance->FootageCaptureData;
+							   });
 
 	TSharedRef<IPropertyHandle> SkipTongueSolveProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bSkipTongueSolve));
-	IDetailPropertyRow* SkipTongueSolveRow = InDetailBuilder.EditDefaultProperty(SkipTongueSolveProperty);
-	check(SkipTongueSolveRow);
 
-	SkipTongueSolveRow->GetDefaultWidgets(NameWidget, ValueWidget);
+	if (Performance->InputType != EDataInputType::MonoFootage)
+	{
+		IDetailPropertyRow* SkipTongueSolveRow = InDetailBuilder.EditDefaultProperty(SkipTongueSolveProperty);
+		check(SkipTongueSolveRow);
 
-	SkipTongueSolveRow->CustomWidget()
-		.NameContent()
-		[
-			NameWidget.ToSharedRef()
-		]
-		.ValueContent()
-		.MinDesiredWidth(250.0f)
-		.MaxDesiredWidth(0.0f)
-		[
-			SNew(SCheckBox)
-			.IsChecked_Lambda([Performance]()
-			{
-				return (Performance && Performance->bSkipTongueSolve && Performance->GetAudioForProcessing()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-			})
-			.OnCheckStateChanged_Lambda([SkipTongueSolveProperty](ECheckBoxState InState)
-			{
-				SkipTongueSolveProperty->SetValue(InState == ECheckBoxState::Checked);
-			})
-			.IsEnabled_Lambda([Performance, SkipTongueSolveProperty]()
-			{
-				return Performance && Performance->CanEditChange(SkipTongueSolveProperty->GetProperty());
-			})
-			.ToolTipText_Lambda([SkipTongueSolveProperty]()
-			{
-				FText BoolValueText;
-				SkipTongueSolveProperty->GetValueAsDisplayText(BoolValueText);
-				return BoolValueText;
-			})
-		];
-
+		AddInvertedBooleanProperty(Performance, SkipTongueSolveProperty, *SkipTongueSolveRow, [Performance]()
+								   {
+									   return Performance && Performance->bSkipTongueSolve && Performance->GetAudioForProcessing();
+								   });
+	}
 
 	TSharedRef<IPropertyHandle> SkipPerVertexSolveProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bSkipPerVertexSolve));
 	IDetailPropertyRow* SkipPerVertexSolveRow = InDetailBuilder.EditDefaultProperty(SkipPerVertexSolveProperty);
 	check(SkipPerVertexSolveRow);
 
-	SkipPerVertexSolveRow->GetDefaultWidgets(NameWidget, ValueWidget);
+	AddInvertedBooleanProperty(Performance, SkipPerVertexSolveProperty, *SkipPerVertexSolveRow, [Performance]()
+							   {
+								   return Performance && Performance->bSkipPerVertexSolve && Performance->FootageCaptureData;
+							   });
 
-	SkipPerVertexSolveRow->CustomWidget()
-		.NameContent()
-		[
-			NameWidget.ToSharedRef()
-		]
-		.ValueContent()
-		.MinDesiredWidth(250.0f)
-		.MaxDesiredWidth(0.0f)
-		[
-			SNew(SCheckBox)
-			.IsChecked_Lambda([Performance]()
-			{
-				return (Performance && Performance->bSkipPerVertexSolve && Performance->FootageCaptureData) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-			})
-			.OnCheckStateChanged_Lambda([SkipPerVertexSolveProperty](ECheckBoxState InState)
-			{
-				SkipPerVertexSolveProperty->SetValue(InState == ECheckBoxState::Checked);
-			})
-			.IsEnabled_Lambda([Performance, SkipPerVertexSolveProperty]()
-			{
-				return Performance && Performance->CanEditChange(SkipPerVertexSolveProperty->GetProperty());
-			})
-			.ToolTipText_Lambda([SkipPerVertexSolveProperty]()
-			{
-				FText BoolValueText;
-				SkipPerVertexSolveProperty->GetValueAsDisplayText(BoolValueText);
-				return BoolValueText;
-			})
-		];
+	TSharedRef<IPropertyHandle> SkipDiagnosticsProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bSkipDiagnostics));
+	IDetailPropertyRow* SkipDiagnosticsRow = InDetailBuilder.EditDefaultProperty(SkipDiagnosticsProperty);
+	check(SkipDiagnosticsRow);
 
-	TSharedRef<IPropertyHandle> SkipFaceProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bSkipFace));
-	IDetailPropertyRow* SkipFaceRow = InDetailBuilder.EditDefaultProperty(SkipFaceProperty);
-	check(SkipFaceRow);
-
-	TSharedRef<IPropertyHandle> BodyTrackerModeProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyTrackerMode));
-	IDetailPropertyRow* BodyTrackerModeRow = InDetailBuilder.EditDefaultProperty(BodyTrackerModeProperty);
-	check(BodyTrackerModeRow);
-
-	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
-	{
-		SkipFaceRow->EditCondition(TAttribute<bool>::CreateLambda([Performance] { return Performance->InputType == EDataInputType::MonoFootage; }), {});
-		BodyTrackerModeRow->EditCondition(TAttribute<bool>::CreateLambda([Performance] { return Performance->InputType == EDataInputType::MonoFootage; }), {});
-
-		SkipFaceRow->EditConditionHides(true);
-		BodyTrackerModeRow->EditConditionHides(true);
-	}
-	else
-	{ 
-		SkipFaceRow->EditCondition(TAttribute<bool>::CreateLambda([] { return false; }), {});
-		BodyTrackerModeRow->EditCondition(TAttribute<bool>::CreateLambda([] { return false; }), {});
-
-		SkipFaceRow->EditConditionHides(true);
-		BodyTrackerModeRow->EditConditionHides(true);
-	}
+	AddInvertedBooleanProperty(Performance, SkipDiagnosticsProperty, *SkipDiagnosticsRow, [Performance]()
+							   {
+								   return Performance && Performance->bSkipDiagnostics && Performance->FootageCaptureData;
+							   });
 
 	TSharedRef<IPropertyHandle> UserExcludedFramesProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, UserExcludedFrames));
 	TSharedRef<IPropertyHandle> ProcessingExcludedFramesProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, ProcessingExcludedFrames));
@@ -228,67 +333,6 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 
 	ExcludedFramesCategory.AddCustomBuilder(MakeShareable(new FFrameRangeArrayBuilder(UserExcludedFramesProperty, Performance->UserExcludedFrames, &Performance->OnGetCurrentFrame())), false);
 	ExcludedFramesCategory.AddCustomBuilder(MakeShareable(new FFrameRangeArrayBuilder(ProcessingExcludedFramesProperty, Performance->ProcessingExcludedFrames)), false);
-
-	// Update edit conditions based on data input type.
-	// Need to set an edit condition when input type uses a head movement reference frame. But need to use edit condition hides to hide properties when using other types.
-	bool bShowHeadMovementReferenceFrameDetails = (Performance->InputType == EDataInputType::DepthFootage || Performance->InputType == EDataInputType::MonoFootage);
-	
-	TSharedRef<IPropertyHandle> HeadMovementReferenceFrameProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, HeadMovementReferenceFrame));
-	TSharedRef<IPropertyHandle> AutoChooseReferenceFrameProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bAutoChooseHeadMovementReferenceFrame));
-	IDetailPropertyRow* HeadMovementReferenceFrameRow = InDetailBuilder.EditDefaultProperty(HeadMovementReferenceFrameProperty);
-	IDetailPropertyRow* AutoChooseReferenceFrameRow = InDetailBuilder.EditDefaultProperty(AutoChooseReferenceFrameProperty);
-
-	if (bShowHeadMovementReferenceFrameDetails)
-	{
-		HeadMovementReferenceFrameRow->EditCondition(TAttribute<bool>::CreateLambda([Performance] { return !Performance->bAutoChooseHeadMovementReferenceFrame; }), {});
-		AutoChooseReferenceFrameRow->EditCondition(TAttribute<bool>::CreateLambda([] { return true; }), {});
-
-		HeadMovementReferenceFrameRow->EditConditionHides(false);
-		AutoChooseReferenceFrameRow->EditConditionHides(false);
-	}
-	else
-	{
-		HeadMovementReferenceFrameRow->EditCondition(TAttribute<bool>::CreateLambda([] { return false; }), {});
-		AutoChooseReferenceFrameRow->EditCondition(TAttribute<bool>::CreateLambda([] { return false; }), {});
-
-		HeadMovementReferenceFrameRow->EditConditionHides(true);
-		AutoChooseReferenceFrameRow->EditConditionHides(true);
-	}
-
-	const bool bShowNeutralPoseCalibrationDetails = Performance->InputType == EDataInputType::MonoFootage;
-	TSharedRef<IPropertyHandle> NeutralPoseCalibrationEnabledProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bNeutralPoseCalibrationEnabled));
-	TSharedRef<IPropertyHandle> NeutralPoseCalibrationFrameProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, NeutralPoseCalibrationFrame));
-	TSharedRef<IPropertyHandle> NeutralPoseCalibrationAlphaProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, NeutralPoseCalibrationAlpha));
-	TSharedRef<IPropertyHandle> NeutralPoseCalibrationCurvesProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, NeutralPoseCalibrationCurves));
-	IDetailPropertyRow* NeutralPoseCalibrationEnabledRow = InDetailBuilder.EditDefaultProperty(NeutralPoseCalibrationEnabledProperty);
-	IDetailPropertyRow* NeutralPoseCalibrationFrameRow = InDetailBuilder.EditDefaultProperty(NeutralPoseCalibrationFrameProperty);
-	IDetailPropertyRow* NeutralPoseCalibrationAlphaRow = InDetailBuilder.EditDefaultProperty(NeutralPoseCalibrationAlphaProperty);
-	IDetailPropertyRow* NeutralPoseCalibrationCurvesRow = InDetailBuilder.EditDefaultProperty(NeutralPoseCalibrationCurvesProperty);
-
-	if (bShowNeutralPoseCalibrationDetails)
-	{
-		NeutralPoseCalibrationEnabledRow->EditCondition(true, {});
-		NeutralPoseCalibrationFrameRow->EditCondition(TAttribute<bool>::CreateLambda([Performance] { return Performance->bNeutralPoseCalibrationEnabled; }), {});
-		NeutralPoseCalibrationAlphaRow->EditCondition(TAttribute<bool>::CreateLambda([Performance] { return Performance->bNeutralPoseCalibrationEnabled; }), {});
-		NeutralPoseCalibrationCurvesRow->EditCondition(TAttribute<bool>::CreateLambda([Performance] { return Performance->bNeutralPoseCalibrationEnabled; }), {});
-
-		NeutralPoseCalibrationEnabledRow->EditConditionHides(false);
-		NeutralPoseCalibrationFrameRow->EditConditionHides(false);
-		NeutralPoseCalibrationAlphaRow->EditConditionHides(false);
-		NeutralPoseCalibrationCurvesRow->EditConditionHides(false);
-	}
-	else
-	{
-		NeutralPoseCalibrationEnabledRow->EditCondition(false, {});
-		NeutralPoseCalibrationFrameRow->EditCondition(false, {});
-		NeutralPoseCalibrationAlphaRow->EditCondition(false, {});
-		NeutralPoseCalibrationCurvesRow->EditCondition(false, {});
-
-		NeutralPoseCalibrationEnabledRow->EditConditionHides(true);
-		NeutralPoseCalibrationFrameRow->EditConditionHides(true);
-		NeutralPoseCalibrationAlphaRow->EditConditionHides(true);
-		NeutralPoseCalibrationCurvesRow->EditConditionHides(true);
-	}
 
 	bool bShowAudioChannelDetail = Performance->InputType == EDataInputType::Audio && !Performance->bRealtimeAudio;
 	TSharedRef<IPropertyHandle> AudioChannelProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, AudioChannelIndex));
@@ -332,70 +376,164 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 	ExcludedFramesCategory.SetSortOrder(1003);
 	DiagnosticsCategory.SetSortOrder(1004);
 
-	TSharedRef<IPropertyHandle> FocalLengthProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, FocalLength));
-	IDetailPropertyRow& FocalLengthRow = InDetailBuilder.AddPropertyToCategory(FocalLengthProperty);
+	TSharedRef<IPropertyHandle> AutoChooseReferenceFrameProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bAutoChooseHeadMovementReferenceFrame));
+	TSharedRef<IPropertyHandle> HeadMovementReferenceFrameProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, HeadMovementReferenceFrame));
 
-	FocalLengthRow.GetDefaultWidgets(NameWidget, ValueWidget);
+	TSharedRef<IPropertyHandle> NeutralPoseCalibrationEnabledProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bNeutralPoseCalibrationEnabled));
+	TSharedRef<IPropertyHandle> NeutralPoseCalibrationFrameProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, NeutralPoseCalibrationFrame));
+	TSharedRef<IPropertyHandle> NeutralPoseCalibrationAlphaProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, NeutralPoseCalibrationAlpha));
+	TSharedRef<IPropertyHandle> NeutralPoseCalibrationCurvesProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, NeutralPoseCalibrationCurves));
 
-	FocalLengthRow.CustomWidget()
-		.NameContent()
-		[
-			NameWidget.ToSharedRef()
-		]
-		.ValueContent()
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(0, 5, 0, 0)
+	TSharedRef<IPropertyHandle> FaceTrackingProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bFaceTracking));
+	TSharedRef<IPropertyHandle> BodyTrackingProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bBodyTracking));
+
+	InDetailBuilder.HideProperty(FaceTrackingProperty);
+	InDetailBuilder.HideProperty(BodyTrackingProperty);
+
+	if (Performance->InputType == EDataInputType::MonoFootage)
+	{
+		// Face
+		IDetailGroup& FacialTrackingGroup = ProcessingCategory.AddGroup(TEXT("FacialTracking"), LOCTEXT("FacialTracking", "Facial Tracking"), false, true);
+
+		FacialTrackingGroup.HeaderRow()
+			.NameContent()
 			[
-				SNew(STextBlock)
-				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.ToolTipText_Lambda([Performance]()
-				{
-					if (Performance->FocalLength < 0)
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SCheckBox)
+					.IsChecked_Lambda([FaceTrackingProperty]
 					{
-						return LOCTEXT("FocalNotSetTooltip", "Focal length is set when the \"Estimate\" button is pressed");
-					}
-					else
+						bool bValue = false;
+						FaceTrackingProperty->GetValue(bValue);
+						return bValue ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+					.OnCheckStateChanged_Lambda([FaceTrackingProperty, &FacialTrackingGroup](ECheckBoxState NewState)
 					{
-						return FText::FromString(FString::Printf(TEXT("%.2f pixels"), Performance->FocalLength));
-					}
-				})
-				.Text_Lambda([Performance]()
-				{
-					if (Performance->FocalLength < 0)
-					{ 
-						return LOCTEXT("FocalNotSet", "Not Set");
-					}
-					else
-					{
-						return FText::FromString(FString::Printf(TEXT("%.2f px"), Performance->FocalLength));
-					}
-				})
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(10, 0, 0, 0)
-			[
-				SNew(SButton)
-				.Text(LOCTEXT("FocalEstimate", "Estimate"))
-				.IsEnabled_Lambda([Performance]()
-				{
-					return Performance->CanProcess();
-				})
-				.OnClicked_Lambda([Performance]()
-				{
-					FString ErrorMessage;
-					if (!Performance->EstimateFocalLength(ErrorMessage))
-					{
-						FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(FString::Printf(TEXT("Failed to estimate focal length:\n%s"), *ErrorMessage)));
-					}
+						FacialTrackingGroup.ToggleExpansion(NewState == ECheckBoxState::Checked);
+						FaceTrackingProperty->SetValue(NewState == ECheckBoxState::Checked);
+					})
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4, 0, 0, 0)
+				[
+					SNew(STextBlock)
+					.Font(IDetailLayoutBuilder::GetDetailFontBold())
+					.Text(LOCTEXT("FacialTracking", "Facial Tracking"))
+				]
+			];
 
-					return FReply::Handled();
-				})
-			]
-		];
+		IDetailPropertyRow& SkipPreviewRow = FacialTrackingGroup.AddPropertyRow(SkipPreviewProperty);
+		AddInvertedBooleanProperty(Performance, SkipPreviewProperty, SkipPreviewRow, [Performance]()
+								   {
+									   return Performance && Performance->bSkipPreview && Performance->SolveType != ESolveType::Preview;
+								   });
+
+		IDetailPropertyRow& SkipTongueSolveRow = FacialTrackingGroup.AddPropertyRow(SkipTongueSolveProperty);
+		AddInvertedBooleanProperty(Performance, SkipTongueSolveProperty, SkipTongueSolveRow, [Performance]()
+								   {
+									   return Performance && Performance->bSkipTongueSolve && Performance->GetAudioForProcessing();
+								   });
+
+		IDetailPropertyRow& AutoChooseReferenceFrameRow = FacialTrackingGroup.AddPropertyRow(AutoChooseReferenceFrameProperty);
+		IDetailPropertyRow& HeadMovementReferenceFrameRow = FacialTrackingGroup.AddPropertyRow(HeadMovementReferenceFrameProperty);
+		
+		UE::MetaHuman::Private::AddHeadMovementProperties(Performance, AutoChooseReferenceFrameRow, HeadMovementReferenceFrameRow);
+
+		IDetailPropertyRow& NeutralPoseCalibrationEnabledRow = FacialTrackingGroup.AddPropertyRow(NeutralPoseCalibrationEnabledProperty);
+		IDetailPropertyRow& NeutralPoseCalibrationFrameRow = FacialTrackingGroup.AddPropertyRow(NeutralPoseCalibrationFrameProperty);
+		IDetailPropertyRow& NeutralPoseCalibrationAlphaRow = FacialTrackingGroup.AddPropertyRow(NeutralPoseCalibrationAlphaProperty);
+		IDetailPropertyRow& NeutralPoseCalibrationCurvesRow = FacialTrackingGroup.AddPropertyRow(NeutralPoseCalibrationCurvesProperty);
+
+		UE::MetaHuman::Private::AddHeadPoseCalibrationProperties(Performance,
+																 NeutralPoseCalibrationEnabledRow,
+																 NeutralPoseCalibrationFrameRow,
+																 NeutralPoseCalibrationAlphaRow,
+																 NeutralPoseCalibrationCurvesRow);
+
+		FacialTrackingGroup.AddPropertyRow(
+			InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, HeadMovementMode)));
+
+		FacialTrackingGroup.AddPropertyRow(
+			InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bHeadStabilization)));
+
+		FacialTrackingGroup.AddPropertyRow(
+			InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, MonoSmoothingParams)));
+
+		UE::MetaHuman::Private::AddFocalLengthProperty(InDetailBuilder, FacialTrackingGroup, Performance);
+
+		IDetailGroup& AdvancedGroup = FacialTrackingGroup.AddGroup(
+			TEXT("Advanced"), LOCTEXT("Advanced", "Advanced"), false);
+
+		AdvancedGroup.AddPropertyRow(
+			InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, MonocularAnimationPipelineModels)));
+
+		IDetailPropertyRow& BodyTrackingCustomRow = ProcessingCategory.AddProperty(BodyTrackingProperty);
+		BodyTrackingCustomRow.CustomWidget()
+			.NameContent()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SCheckBox)
+					.IsChecked_Lambda([BodyTrackingProperty]
+					{
+						bool bValue = false;
+						BodyTrackingProperty->GetValue(bValue);
+						return bValue ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+					.OnCheckStateChanged_Lambda([BodyTrackingProperty](ECheckBoxState NewState)
+					{
+						BodyTrackingProperty->SetValue(NewState == ECheckBoxState::Checked);
+					})
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4, 0, 0, 0)
+				[
+					SNew(STextBlock)
+					.Font(IDetailLayoutBuilder::GetDetailFontBold())
+					.Text(LOCTEXT("BodyTracking", "Body Tracking"))
+				]
+			];
+
+		BodyTrackingCustomRow.EditCondition(TAttribute<bool>::CreateLambda([Performance] { return IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()); }), {});
+		BodyTrackingCustomRow.EditConditionHides(true);
+	}
+	else
+	{
+		IDetailPropertyRow* AutoChooseReferenceFrameRow = InDetailBuilder.EditDefaultProperty(AutoChooseReferenceFrameProperty);
+		check(AutoChooseReferenceFrameRow);
+
+		IDetailPropertyRow* HeadMovementReferenceFrameRow = InDetailBuilder.EditDefaultProperty(HeadMovementReferenceFrameProperty);
+		check(HeadMovementReferenceFrameRow);
+
+		UE::MetaHuman::Private::AddHeadMovementProperties(Performance,
+														  *AutoChooseReferenceFrameRow,
+														  *HeadMovementReferenceFrameRow);
+
+		IDetailPropertyRow* NeutralPoseCalibrationEnabledRow = InDetailBuilder.EditDefaultProperty(NeutralPoseCalibrationEnabledProperty);
+		check(NeutralPoseCalibrationEnabledRow);
+		IDetailPropertyRow* NeutralPoseCalibrationFrameRow = InDetailBuilder.EditDefaultProperty(NeutralPoseCalibrationFrameProperty);
+		check(NeutralPoseCalibrationFrameRow);
+		IDetailPropertyRow* NeutralPoseCalibrationAlphaRow = InDetailBuilder.EditDefaultProperty(NeutralPoseCalibrationAlphaProperty);
+		check(NeutralPoseCalibrationAlphaRow);
+		IDetailPropertyRow* NeutralPoseCalibrationCurvesRow = InDetailBuilder.EditDefaultProperty(NeutralPoseCalibrationCurvesProperty);
+		check(NeutralPoseCalibrationCurvesRow);
+
+		UE::MetaHuman::Private::AddHeadPoseCalibrationProperties(Performance,
+																 *NeutralPoseCalibrationEnabledRow,
+																 *NeutralPoseCalibrationFrameRow,
+																 *NeutralPoseCalibrationAlphaRow,
+																 *NeutralPoseCalibrationCurvesRow);
+	}
 
 	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 	{

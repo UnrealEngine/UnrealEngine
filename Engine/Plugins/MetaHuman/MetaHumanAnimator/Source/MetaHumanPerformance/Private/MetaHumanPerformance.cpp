@@ -498,7 +498,7 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 		const bool bNeutralPoseCalibrationAlphaChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, NeutralPoseCalibrationAlpha);
 		const bool bNeutralPoseCalibrationCurvesChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, NeutralPoseCalibrationCurves);
 		const bool bExcludedFrameChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, UserExcludedFrames);
-		const bool bBodyTrackerModeChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, BodyTrackerMode);
+		const bool bBodyTrackingChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bBodyTracking);
 		const bool bDepthDistanceChanged = (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MinDistance) || PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MaxDistance));
 
 		if (bTimecodeAlignmentChanged && ContainsAnimationDataType(EFrameAnimationDataType::Any) && (TimecodeAlignment == ETimecodeAlignment::None || PreviousTimecodeAlignment == ETimecodeAlignment::None))
@@ -744,9 +744,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			OnExcludedFramesChangedDelegate.Broadcast();
 		}
-		else if (bBodyTrackerModeChanged)
+		else if (bBodyTrackingChanged)
 		{
-			OnBodyTrackerModeChangedDelegate.Broadcast(BodyTrackerMode);
+			EMetaHumanBodyTrackerMode Mode = bBodyTracking ? EMetaHumanBodyTrackerMode::Offline : EMetaHumanBodyTrackerMode::None;
+			OnBodyTrackerModeChangedDelegate.Broadcast(Mode);
 		}
 		else if (bDepthDistanceChanged)
 		{
@@ -1128,14 +1129,14 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 			SpeechToAnimSolver->SetOutputControls(AudioDrivenAnimationOutputControls);
 		}
 	}
-	else if ((InputType == EDataInputType::DepthFootage || InputType == EDataInputType::MonoFootage) && !bSkipFace && !bSkipTongueSolve && GetAudioForProcessing() != nullptr)
+	else if ((InputType == EDataInputType::DepthFootage || InputType == EDataInputType::MonoFootage) && bFaceTracking && !bSkipTongueSolve && GetAudioForProcessing() != nullptr)
 	{
 		TongueSolver = MakeShared<UE::MetaHuman::Pipeline::FTongueTrackerNode>("TongueSolver");
 		TongueSolver->LoadModels();
 	}
 
 	// Setup realtime mono solver node here since, like the above, it does a LoadObject
-	if (InputType == EDataInputType::MonoFootage && !bSkipFace)
+	if (InputType == EDataInputType::MonoFootage && bFaceTracking)
 	{
 		RealtimeMonoSolver = MakeShared<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode>("RealtimeMonoSolver");
 		RealtimeMonoSolver->SetModels(MonocularAnimationPipelineModels);
@@ -1282,7 +1283,7 @@ void UMetaHumanPerformance::StartPipelineStage()
 		TSharedPtr<UE::MetaHuman::Pipeline::FNode> AnimationResultsNode = nullptr;
 		AnimationResultsPinName.Reset();
 
-		if (!bSkipFace)
+		if (bFaceTracking)
 		{
 			TSharedPtr<UE::MetaHuman::Pipeline::FNeutralFrameNode> NeutralFrame = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FNeutralFrameNode>("Neutral Frame");
 
@@ -1311,12 +1312,12 @@ void UMetaHumanPerformance::StartPipelineStage()
 			AddTongueSolveToPipeline(Pipeline, TongueSolver, AnimationResultsNode, DropFrame, AnimationResultsNode, AnimationResultsPinName);
 		}
 
-		if (BodyTrackerMode != EMetaHumanBodyTrackerMode::None && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+		if (bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 		{
 			IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
 
 			IMetaHumanBodyTrackerInterface::FBodyTrackerInputParams BodyTrackerInputParams;
-			BodyTrackerInputParams.BodyTrackerMode = BodyTrackerMode;
+			BodyTrackerInputParams.BodyTrackerMode = EMetaHumanBodyTrackerMode::Offline;
 			BodyTrackerInputParams.PipelineStage = PipelineStage;
 			BodyTrackerInputParams.PipelineFrameRangesIndex = PipelineFrameRangesIndex;
 			BodyTrackerInputParams.PipelineFrameRanges = PipelineFrameRanges;
@@ -1710,12 +1711,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else if (PipelineStage > 0 && InputType == EDataInputType::MonoFootage) // Further body anim processing passes
 	{
-		if (BodyTrackerMode != EMetaHumanBodyTrackerMode::None && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+		if (bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 		{
 			IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
 
 			IMetaHumanBodyTrackerInterface::FBodyTrackerInputParams BodyTrackerInputParams;
-			BodyTrackerInputParams.BodyTrackerMode = BodyTrackerMode;
+			BodyTrackerInputParams.BodyTrackerMode = EMetaHumanBodyTrackerMode::Offline;
 			BodyTrackerInputParams.PipelineStage = PipelineStage;
 			BodyTrackerInputParams.PipelineFrameRangesIndex = PipelineFrameRangesIndex;
 			BodyTrackerInputParams.PipelineFrameRanges = PipelineFrameRanges;
@@ -2102,8 +2103,10 @@ void UMetaHumanPerformance::SendTelemetryForProcessFootageRequest(TSharedPtr<con
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("HeadStabilization"), bHeadStabilization));
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FocalLength"), FocalLength));
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SkipPreview"), bSkipPreview));
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SkipFace"), bSkipFace));
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("BodyTrackingMode"), UEnum::GetDisplayValueAsText(BodyTrackerMode).ToString()));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SkipFace"), !bFaceTracking));
+
+		EMetaHumanBodyTrackerMode Mode = bBodyTracking ? EMetaHumanBodyTrackerMode::Offline : EMetaHumanBodyTrackerMode::None;
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("BodyTrackingMode"), UEnum::GetDisplayValueAsText(Mode).ToString()));
 	}
 
 	if (TObjectPtr<class USoundWave> AudioForProcessing = GetAudioForProcessing())
@@ -2347,7 +2350,7 @@ bool UMetaHumanPerformance::CanProcess() const
 				return false;
 			}
 
-			if (bSkipFace && (!IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) || BodyTrackerMode == EMetaHumanBodyTrackerMode::None))
+			if (!bFaceTracking && (!IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) || !bBodyTracking))
 			{
 				return false;
 			}
@@ -2472,7 +2475,7 @@ FText UMetaHumanPerformance::GetCannotProcessTooltipText() const
 				return FText::Format(LOCTEXT("CannotProcessMonoFootageDataNotVerifiedTooltipText", "{0} set a valid Footage Capture Data property of this Performance in the Details panel. {1}."), ToEnableThisOption, FText::FromString(*VerifyResult.StealError()));
 			}
 
-			if (bSkipFace && (!IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) || BodyTrackerMode == EMetaHumanBodyTrackerMode::None))
+			if (!bFaceTracking && (!IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) || !bBodyTracking))
 			{
 				return LOCTEXT("FaceAndBodyDisabled", "Enable either face or body solving");
 			}
@@ -2792,7 +2795,7 @@ void UMetaHumanPerformance::FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FP
 		}
 
 		// if first valid frame, get the estimated scale from the estimated scale pin
-		if (!bSkipDiagnostics && 
+		if (!bSkipDiagnostics &&
 			ScaleEstimate < 0 && 
 			PipelineStage == 0 && 
 			InputType == EDataInputType::DepthFootage &&
@@ -2830,7 +2833,7 @@ void UMetaHumanPerformance::ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::
 	int32 CompletedPipeline = Pipelines.Num() - 1;
 	const int32 MaxStages = 999;
 
-	if (BodyTrackerMode == EMetaHumanBodyTrackerMode::None)
+	if (!bBodyTracking)
 	{
 		if (PipelineStage == 0 && SolveType == ESolveType::Preview)
 		{
@@ -3113,7 +3116,7 @@ int32 UMetaHumanPerformance::GetTotalPipelineStage() const
 	// MonoFootage: single-stage by default; body tracker can extend to 2 or 3.
 	if (InputType == EDataInputType::MonoFootage)
 	{
-		if (BodyTrackerMode == EMetaHumanBodyTrackerMode::None)
+		if (!bBodyTracking)
 		{
 			return 1;
 		}
