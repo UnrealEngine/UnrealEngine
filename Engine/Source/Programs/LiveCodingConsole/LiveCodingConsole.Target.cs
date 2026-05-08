@@ -11,7 +11,8 @@ public class LiveCodingConsoleTarget : TargetRules
 		bool UseLiveCoding2ToNotGetCompileWarning = LiveCoding.UseLiveCoding2;
 		if (UseLiveCoding2ToNotGetCompileWarning && !bGenerateProjectFiles)
 		{
-			throw new BuildException("ERROR: LiveCodingConsole is not used when LiveCoding2 is enabled. You should not build this target");
+			throw new BuildException("ERROR: LiveCodingConsole is not used when LiveCoding2 is enabled. You should not build this target."
+				+ " If this is happening from SubmitTool, report it to SubmitTool developers. THIS IS NOT A LIVE CODING ISSUE, IT IS A SUBMITTOOL ISSUE!!");
 		}
 
 		Type = TargetType.Program;
