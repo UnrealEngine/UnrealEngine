@@ -249,7 +249,7 @@ FInterchangeDnaModule& FInterchangeDnaModule::GetModule()
 void FInterchangeDnaModule::SetSkelMeshDNAData(TNotNull<USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader)
 {
 	TObjectPtr<UDNAAsset> DNAAsset = NewObject<UDNAAsset>(InSkelMesh);
-	DNAAsset->SetDNAReader(InDNAReader);
+	DNAAsset->SetDNAReader(InDNAReader, EDNACopyPolicy::Alias, ERigLogicInitPolicy::Defer);
 	DNAAsset->ConvertDNAReaderToInitialSource();
 	if (DNAAsset)
 	{
@@ -298,7 +298,7 @@ void FInterchangeDnaModule::CreateAndAttachDNAToSkeletalMesh(TNotNull<class USke
 		return;
 	}
 
-	DNAAsset->SetDNAReader(InDNAReader);
+	DNAAsset->SetDNAReader(InDNAReader, EDNACopyPolicy::Alias, ERigLogicInitPolicy::Defer);
 	DNAAsset->ConvertDNAReaderToInitialSource();
 
 	UDNAAssetUserData* DNAUserData = NewObject<UDNAAssetUserData>(InSkelMesh);

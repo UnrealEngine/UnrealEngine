@@ -904,15 +904,22 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 				
 				if (ArchetypeDNA && CharacterEditorDataPtr)
 				{
-					UDNA* DefaultFaceDNA = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterEditorDataPtr->Get().FaceMesh);
-					TestNotNull(TEXT("Face mesh has DNA asset"), DefaultFaceDNA);
+					UDNA* FaceMeshUDNA = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterEditorDataPtr->Get().FaceMesh);
+					TestNotNull(TEXT("Face mesh has DNA asset"), FaceMeshUDNA);
+
+					// Snapshot the face mesh's reader BEFORE applying so we can verify ApplyFaceDNA
+					// actually mutated the face mesh's DNA. Comparing the post-apply mesh reader
+					// against the returned reader is not a robust check: whether they alias depends
+					// on the SetDNAReader copy policy (an internal implementation detail), not on
+					// whether ApplyFaceDNA did its job.
+					TSharedPtr<IDNAReader> BeforeFaceMeshReader = FaceMeshUDNA->GetDNAReader();
 
 					TSharedPtr<IDNAReader> ArchetypeDNAReader = ArchetypeDNA->GetDNAReader();
 					TSharedPtr<IDNAReader> AppliedDNAReader = Subsystem->ApplyFaceDNA(Character.Get(), ArchetypeDNAReader);
 					TestTrue(TEXT("ApplyFaceDNA returned valid reader"), AppliedDNAReader.IsValid());
-					
-					// Pointer comparison, no straightforward way to compare DNAs
-					TestNotEqual(TEXT("Applied face DNA is not the same as default"), DefaultFaceDNA->GetDNAReader().Get(), AppliedDNAReader.Get());
+
+					TestNotEqual(TEXT("Face mesh DNA reader changed after ApplyFaceDNA"),
+						BeforeFaceMeshReader.Get(), FaceMeshUDNA->GetDNAReader().Get());
 
 					UDNA* AfterFaceDNA = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterEditorDataPtr->Get().FaceMesh);
 					TestNotNull(TEXT("Face mesh has DNA asset"), AfterFaceDNA);
@@ -920,9 +927,6 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 					{
 						TestTrue(TEXT("DNA reader valid on mesh"), AfterFaceDNA->GetDNAReader().IsValid());
 					}
-
-					// The DNA reader assigned to the SKM is a deep copy of the DNA reader returned from ApplyFaceDNA() so cannot compare as pointers
-					//TestEqual(TEXT("Face mesh DNA matches the one applied to the character"), AppliedDNAReader.Get(), AfterFaceDNA->GetDNAReader().Get());
 				}
 			});
 		});
@@ -966,17 +970,25 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 				TestNotNull(TEXT("Body archetype DNA"), BodyArchetypeDNA);
 				if (BodyArchetypeDNA && CharacterEditorDataPtr)
 				{
-					UDNA* DefaultBodyDNA = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterEditorDataPtr->Get().BodyMesh);
-					TestNotNull(TEXT("Face mesh has DNA asset"), DefaultBodyDNA);
+					// ApplyBodyDNA with the default bImportMesh=true creates a brand-new
+					// USkeletalMesh and replaces CharacterData->BodyMesh with it. The previous
+					// body mesh's UDNA is orphaned, not mutated. Verify the swap happened by
+					// comparing the BodyMesh pointer before and after the call.
+					USkeletalMesh* BeforeBodyMesh = CharacterEditorDataPtr->Get().BodyMesh;
+					TestNotNull(TEXT("Body mesh exists before apply"), BeforeBodyMesh);
 
 					TSharedPtr<IDNAReader> AppliedDNAReader = Subsystem->ApplyBodyDNA(Character.Get(), BodyArchetypeDNA->GetDNAReader().ToSharedRef());
 					TestTrue(TEXT("ApplyBodyDNA returned valid reader"), AppliedDNAReader.IsValid());
 
-					// Pointer comparison, no straightforward way to compare DNAs
-					TestNotEqual(TEXT("Applied body DNA is not the same as default"), DefaultBodyDNA->GetDNAReader().Get(), AppliedDNAReader.Get());
+					TestNotEqual(TEXT("Body mesh was replaced after ApplyBodyDNA"),
+						BeforeBodyMesh, CharacterEditorDataPtr->Get().BodyMesh.Get());
 
 					UDNA* MeshDNA = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterEditorDataPtr->Get().BodyMesh);
-					TestNotNull(TEXT("Body mesh has DNA asset"), MeshDNA);
+					TestNotNull(TEXT("Post-apply body mesh has DNA asset"), MeshDNA);
+					if (MeshDNA)
+					{
+						TestTrue(TEXT("Post-apply body mesh DNA reader is valid"), MeshDNA->GetDNAReader().IsValid());
+					}
 				}
 			});
 		});
