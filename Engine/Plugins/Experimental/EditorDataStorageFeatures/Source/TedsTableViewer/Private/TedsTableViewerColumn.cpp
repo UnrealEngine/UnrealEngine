@@ -41,16 +41,31 @@ namespace UE::Editor::DataStorage
 		}
 		MatchedColumnConditions.Compile(Queries::FEditorStorageQueryConditionCompileContext(Storage));
 
-		// Retrieve sort functors to allow the content of the column to be used for sorting
+		// Check if sorting has been explicitly disabled for this column via per-column metadata
+		const bool* bColumnDisableSorting = nullptr;
+		for (const TWeakObjectPtr<const UScriptStruct>& Column : InMatchedColumns)
+		{
+			const FMetaDataEntryView DisableSortingEntry = GetMetaData().FindForColumn(Column, "bColumnDisableSorting");
+			bColumnDisableSorting = DisableSortingEntry.TryGetExact<bool>();
+			if (bColumnDisableSorting)
+			{
+				break;
+			}
+		}
+
+		// Retrieve sort and search functors to allow the content of the column to be used for sorting and filtering
 		if (HeaderWidgetConstructor)
 		{
-			ColumnSorters = HeaderWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, GetMetaData());
+			if (!bColumnDisableSorting || !*bColumnDisableSorting)
+			{
+				ColumnSorters = HeaderWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, GetMetaData());
+			}
 			ColumnSearchers = HeaderWidgetConstructor->ConstructColumnSearchers(Storage, StorageUi, GetMetaData());
 		}
-		// Prefer to use the sort function in the header, but if it doesn't exist, use the one from the cell.
+		// Prefer to use the sort/search function in the header, but if it doesn't exist, use the one from the cell.
 		if (CellWidgetConstructor && ColumnSorters.IsEmpty())
 		{
-			if (ColumnSorters.IsEmpty())
+			if (ColumnSorters.IsEmpty() && (!bColumnDisableSorting || !*bColumnDisableSorting))
 			{
 				ColumnSorters = CellWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, GetMetaData());
 			}

@@ -650,7 +650,10 @@ TSharedRef<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> SMegaMeshSett
 	TSharedPtr<FMetaData> GenericMetaData = MakeShared<FMetaData>();
 	GenericMetaData->AddOrSetMutableData("bAllowSorting", false);
 	GenericMetaData->AddOrSetMutableData("bColumnInitialSortIsAscending", true);
-	
+
+	TSharedPtr<FColumnMetaData> TypeInfoColumnMetaData = MakeShared<FColumnMetaData>(FTypedElementClassTypeInfoColumn::StaticStruct(), FColumnMetaData::EFlags::None);
+	TypeInfoColumnMetaData->AddOrSetMutableData("bColumnDisableSorting", true);
+
 	TSharedPtr<FFilterCategory> MeshPartitionFilterCategory = MakeShared<FFilterCategory>(
 		LOCTEXT("MeshPartitionFilterCategory","Mesh Partition"),
 		LOCTEXT("MeshPartitionFilterCategory_Tooltip","Filters related to the Mesh Partition")
@@ -692,6 +695,7 @@ TSharedRef<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> SMegaMeshSett
 				FParentActorRefColumn::StaticStruct()
 				})
 			.GenericMetaData(GenericMetaData)
+			.ColumnMetaData({TypeInfoColumnMetaData})
 			.CellWidgetPurpose(CellWidgetPurpose)
 			.HeaderWidgetPurpose(HeaderWidgetPurpose)
 			.PrimaryColumn(FTypedElementLabelColumn::StaticStruct())
