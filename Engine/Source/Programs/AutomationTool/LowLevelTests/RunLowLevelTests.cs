@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
+using System.Text;
 using AutomationTool;
 using UnrealBuildTool;
 using UnrealBuildBase;
@@ -165,8 +166,7 @@ namespace LowLevelTests
 
 		public string Tags;
 
-		[AutoParam("")]
-		public string TestName;
+		public List<string> TestNames { get; set; } = new List<string>();
 
 		[AutoParam(0)]
 		public int Sleep;
@@ -259,6 +259,21 @@ namespace LowLevelTests
 			TestApp = Globals.Params.ParseValue("testapp=", "");
 
 			Tags = Params.ParseValue("tags=", null);
+
+			// Parse all -testnames= parameters (supports multiple test names)
+			TestNames = new List<string>();
+			foreach (string Arg in Params.AllArguments)
+			{
+				if (Arg.StartsWith("testnames=", StringComparison.OrdinalIgnoreCase))
+				{
+					string TestName = Arg.Substring("testnames=".Length);
+					if (!string.IsNullOrEmpty(TestName))
+					{
+						TestNames.Add(TestName);
+					}
+				}
+			}
+
 			AttachToDebugger = Params.ParseParam("attachtodebugger");
 			VerifyLogin = Params.ParseParam("verifylogin");
 			NoPlayProtect = Params.ParseParam("no-play-protect");
@@ -295,7 +310,7 @@ namespace LowLevelTests
 		public IAppInstance Instance { get; protected set; }
 		private LowLevelTestsBuildSource BuildSource { get; set; }
 		private string Tags { get; set; }
-		private string TestName { get; set; }
+		private List<string> TestNames { get; set; }
 		private int Sleep { get; set; }
 		private bool AttachToDebugger { get; set; }
 		private bool VerifyLogin { get; set; }
@@ -311,12 +326,7 @@ namespace LowLevelTests
 		{
 			BuildSource = InBuildSource;
 			Tags = InOptions.Tags;
-			TestName = InOptions.TestName;
-
-			if (!string.IsNullOrEmpty(TestName) && !string.IsNullOrEmpty(Tags))
-			{
-				Log.Warning("Both -testname and -tags parameters were provided. Using -testname=\"{0}\" and ignoring -tags=\"{1}\"", TestName, Tags);
-			}
+			TestNames = new List<string>(InOptions.TestNames);
 
 			Sleep = InOptions.Sleep;
 			AttachToDebugger = InOptions.AttachToDebugger;
@@ -390,7 +400,7 @@ namespace LowLevelTests
 
 			// TargetDevice<Platform> classes have a hard dependency on UnrealAppConfig instead of IAppConfig.
 			// More refactoring needed to support non-packaged applications that can be run natively from a path on the device.
-			UnrealAppConfig AppConfig = BuildSource.GetUnrealAppConfig(Tags, Sleep, AttachToDebugger, ReportType, PerTestTimeout, TestExtraArgs, Containerized, TestName);
+			UnrealAppConfig AppConfig = BuildSource.GetUnrealAppConfig(Tags, Sleep, AttachToDebugger, ReportType, PerTestTimeout, TestExtraArgs, Containerized, TestNames);
 
 			IEnumerable<ITargetDevice> DevicesToInstallOn = UnrealDeviceReservation.ReservedDevices.ToArray();
 			ITargetDevice Device = DevicesToInstallOn.Where(D => D.IsConnected && D.Platform == BuildSource.Platform).First();
@@ -514,7 +524,7 @@ namespace LowLevelTests
 
 			// TargetDevice<Platform> classes have a hard dependency on UnrealAppConfig instead of IAppConfig.
 			// More refactoring needed to support non-packaged applications that can be run natively from a path on the device.
-			UnrealAppConfig AppConfig = BuildSource.GetUnrealAppConfig(Tags, Sleep, AttachToDebugger, ReportType, PerTestTimeout, TestExtraArgs, Containerized, TestName);
+			UnrealAppConfig AppConfig = BuildSource.GetUnrealAppConfig(Tags, Sleep, AttachToDebugger, ReportType, PerTestTimeout, TestExtraArgs, Containerized, TestNames);
 
 			IEnumerable<ITargetDevice> DevicesToInstallOn = UnrealDeviceReservation.ReservedDevices.ToArray();
 			ITargetDevice Device = DevicesToInstallOn.Where(D => D.IsConnected && D.Platform == BuildSource.Platform).First();
@@ -1011,7 +1021,7 @@ namespace LowLevelTests
 				.ToArray();
 		}
 
-		public UnrealAppConfig GetUnrealAppConfig(string InTags, int InSleep, bool InAttachToDebugger, string InReportType, int InPerTestTimeout = 0, string InTestExtraArgs = null, bool InContainerized = false, string InTestName = "")
+		public UnrealAppConfig GetUnrealAppConfig(string InTags, int InSleep, bool InAttachToDebugger, string InReportType, int InPerTestTimeout = 0, string InTestExtraArgs = null, bool InContainerized = false, List<string> InTestNames = null)
 		{
 			if (CachedConfig == null)
 			{
@@ -1037,16 +1047,33 @@ namespace LowLevelTests
 					}
 				}
 
-				// Test name filter takes precedence over tag filters (both are first argument to Catch2)
-				if (!string.IsNullOrEmpty(InTestName))
+				// Both test names and tags can be provided as positional arguments to Catch2
+				// Multiple test names are passed as quoted strings without spaces between them: "Test1","Test2"
+				// This allows Catch2 to treat them as comma-separated filters (OR logic)
+				// Commas within test names are escaped with backslash (\,) for Catch2
+				if (InTestNames != null && InTestNames.Count > 0)
 				{
-					// Wrap test name in quotes to preserve spaces (e.g., "Http method use Get by default")
-					string QuotedTestName = string.Format("\"{0}\"", InTestName);
-					CachedConfig.CommandLineParams.Add(QuotedTestName, null, true);
+					// Build comma-separated test names as adjacent quoted strings
+					StringBuilder TestNamesBuilder = new StringBuilder();
+					for (int i = 0; i < InTestNames.Count; ++i)
+					{
+						// Escape commas in the test name for Catch2 parsing
+						string EscapedTestName = InTestNames[i].Replace(",", "\\,");
+						TestNamesBuilder.AppendFormat("\"{0}\"", EscapedTestName);
+
+						// Add comma between test names (no space, so shell concatenates them)
+						if (i < InTestNames.Count - 1)
+						{
+							TestNamesBuilder.Append(",");
+						}
+					}
+					// Pass as single argument (e.g., "Test1","Test2" or "Test, with comma\, in name","Test2")
+					CachedConfig.CommandLineParams.Add(TestNamesBuilder.ToString(), null, true);
 				}
-				else if (!string.IsNullOrEmpty(InTags))
+				if (!string.IsNullOrEmpty(InTags))
 				{
-					// Tags/filters needs to be the first argument if provided via --tags=
+					// Tags/filters as a positional argument
+					// Catch2 applies AND logic when both test names and tags are provided
 					CachedConfig.CommandLineParams.Add(InTags, null, true);
 				}
 
