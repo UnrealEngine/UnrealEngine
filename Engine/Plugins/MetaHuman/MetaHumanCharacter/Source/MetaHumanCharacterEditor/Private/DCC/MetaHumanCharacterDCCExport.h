@@ -2,11 +2,48 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Misc/DateTime.h"
 #include "Misc/NotNull.h"
 
 #include "MetaHumanCharacterDCCExport.generated.h"
+
+USTRUCT()
+struct FMetaHumanExportDCCManifestDna
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Head;
+
+	UPROPERTY()
+	FString Body;
+};
+
+USTRUCT()
+struct FMetaHumanExportDCCManifestFolders
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Maps;
+
+	UPROPERTY()
+	FString Masks;
+};
+
+USTRUCT()
+struct FMetaHumanExportDCCManifestFiles
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FString> Maps;
+
+	UPROPERTY()
+	TArray<FString> Masks;
+};
 
 /**
  * Information about the exported MetaHuman.
@@ -15,14 +52,30 @@ USTRUCT()
 struct FMetaHumanExportDCCManifest
 {
 	GENERATED_BODY()
+
 	UPROPERTY()
 	FString MetaHumanName;
+
 	UPROPERTY()
 	FString ExportPluginVersion;
+
 	UPROPERTY()
 	FString ExportEngineVersion;
+
 	UPROPERTY()
 	FDateTime ExportedAt;
+
+	UPROPERTY()
+	FMetaHumanExportDCCManifestDna Dna;
+
+	UPROPERTY()
+	FString Thumbnail;
+
+	UPROPERTY()
+	FMetaHumanExportDCCManifestFolders Folders;
+
+	UPROPERTY()
+	FMetaHumanExportDCCManifestFiles Files;
 };
 
 struct FMetaHumanCharacterEditorDCCExportParameters
