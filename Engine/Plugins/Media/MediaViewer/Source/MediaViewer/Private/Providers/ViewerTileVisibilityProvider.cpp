@@ -21,11 +21,13 @@ void FViewerTileVisibilityProvider::GatherVisibleTiles(const FMediaSequenceInfo&
 	{
 		return;
 	}
-	const FIntPoint TileSize = InSequenceInfo.TilingDescription.TileSize;
-	if (TileSize.X <= 0 || TileSize.Y <= 0)
-	{
-		return;
-	}
+	// FImgMediaLoader leaves TileSize=(0,0) for non-tiled sequences (DDS without tile metadata).
+	// FMediaTileSelection::CreateForTargetMipLevel treats that sentinel as "single 1x1 tile";
+	// substitute the full image dim here so the per-mip tile-coordinate math agrees and the
+	// loop below ends up emitting exactly one (0, 0) tile per mip.
+	const FIntPoint TileSize = (InSequenceInfo.TilingDescription.TileSize.X > 0 && InSequenceInfo.TilingDescription.TileSize.Y > 0)
+		? InSequenceInfo.TilingDescription.TileSize
+		: FIntPoint(FMath::Max(1, InSequenceInfo.Dim.X), FMath::Max(1, InSequenceInfo.Dim.Y));
 
 	FUpdateInputs Snapshot;
 	{
