@@ -84,7 +84,7 @@ namespace uba
 		void RegisterService(u8 serviceId, const WorkerFunction& function, TypeToNameFunction* typeToNameFunc = nullptr);
 		void UnregisterService(u8 serviceId);
 
-		using OnConnectionFunction = Function<void(const Guid& clientUid, u32 clientId)>;
+		using OnConnectionFunction = Function<bool(const Guid& clientUid, u32 clientId)>;
 		void RegisterOnClientConnected(u8 id, const OnConnectionFunction& func);
 		void UnregisterOnClientConnected(u8 id);
 

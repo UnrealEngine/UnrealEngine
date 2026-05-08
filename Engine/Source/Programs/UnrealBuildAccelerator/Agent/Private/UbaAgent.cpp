@@ -754,6 +754,10 @@ namespace uba
 		InitMemory();
 		SetMemoryWorkingSet(DefaultMemoryWorkingSet);
 
+		#if PLATFORM_LINUX
+		SetupOrphanReaper();
+		#endif
+
 		if (useExceptionHandler)
 			AddExceptionHandler();
 
@@ -1229,7 +1233,7 @@ namespace uba
 
 					storageProxy = new StorageProxy(proxyInfo);
 
-					proxyServer->RegisterOnClientConnected(0, [&wakeupSessionWait](const Guid& clientUid, u32 clientId) { wakeupSessionWait.Set(); });
+					proxyServer->RegisterOnClientConnected(0, [&wakeupSessionWait](const Guid& clientUid, u32 clientId) { wakeupSessionWait.Set(); return true; });
 					proxyServer->SetWorkTracker(client->GetWorkTracker());
 					proxyServer->StartListen(networkBackendMem, proxyPort);
 					
@@ -1239,6 +1243,10 @@ namespace uba
 						if (sessionClient)
 							sessionClient->SendNotification(TCV("Failed to create proxy server"));
 						//NetworkBackendTcp::KillTcpHogs(logger, proxyPort)
+						delete storageProxy;
+						storageProxy = nullptr;
+						delete proxyServer;
+						proxyServer = nullptr;
 						return false;
 					}
 

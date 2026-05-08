@@ -415,7 +415,14 @@ namespace uba
 			if (oldCount == 0)
 			{
 				if (server.m_onConnectionFunction)
-					server.m_onConnectionFunction(clientUid, clientId);
+					if (!server.m_onConnectionFunction(clientUid, clientId))
+					{
+						--client.refCount;
+						client.connectionCount.fetch_sub(1);
+						conn.m_client = nullptr;
+						return false;
+					}
+
 				if (server.m_logConnections)
 					server.m_logger.Detail(TC("Client %u (%s) connected on connection %u (%s)"), clientId, GuidToString(clientUid).str, conn.m_id, GuidToString(connectionUid).str);
 			}
@@ -1470,7 +1477,7 @@ namespace uba
 
 	void NetworkServer::RemoveDisconnectedConnections()
 	{
-		bool clientRefCountChanged = false;
+		bool updateClients = false;
 
 		for (auto it=m_connections.begin(); it!=m_connections.end();)
 		{
@@ -1484,16 +1491,13 @@ namespace uba
 			auto& backend = con.m_backend;
 			void* backendConnection = con.m_backendConnection;
 			if (auto client = con.m_client)
-			{
 				--client->refCount;
-				clientRefCountChanged = true;
-			}
-
 			it = m_connections.erase(it);
 			backend.DeleteConnection(backendConnection);
+			updateClients = true;
 		}
 
-		if (!clientRefCountChanged)
+		if (!updateClients)
 			return;
 
 		SCOPED_WRITE_LOCK(m_clientsLock, lock);
