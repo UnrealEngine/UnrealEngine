@@ -18,6 +18,7 @@ public:
 	}
 
 	TSharedPtr<FUICommandInfo> FocusConnectedNodes;
+	TSharedPtr<FUICommandInfo> CreateComment;
 
 	virtual void RegisterCommands() override;
 };

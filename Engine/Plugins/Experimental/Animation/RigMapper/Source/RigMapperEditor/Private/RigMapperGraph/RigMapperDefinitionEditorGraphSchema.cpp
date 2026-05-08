@@ -11,6 +11,9 @@
 #include "ToolMenu.h"
 #include "ScopedTransaction.h"
 #include "EdGraph/EdGraph.h"
+#include "GraphEditor.h"
+#include "SGraphPanel.h"
+#include "SGraphNode.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperDefinitionEditorGraphSchema)
 
@@ -46,20 +49,24 @@ UEdGraphNode* FSchemaAction_SpawnRigMapperNode::PerformAction(UEdGraph* ParentGr
 
 UEdGraphNode* FSchemaAction_AddRigMapperComment::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
 {
-	TSharedPtr<FScopedTransaction> Transaction = MakeShared<FScopedTransaction>(LOCTEXT("RigMapperDefinitionEditor_SpawnNewCommentNode", "Spawn comment node"));
-	ParentGraph->Modify();
+	TArray<UEdGraphNode*> SelectedNodes;
 
-	URigMapperCommentNode* CommentNode = NewObject<URigMapperCommentNode>(ParentGraph, NAME_None, RF_Transactional);
-	ParentGraph->AddNode(CommentNode, /*bUserAction=*/true, bSelectNewNode);
-	CommentNode->CreateNewGuid();
-	CommentNode->NodeComment = LOCTEXT("RigMapperDefinitionEditor_CommentDefaultText", "Comment").ToString();
-	CommentNode->PostPlacedNewNode();
-	CommentNode->NodePosX = Location.X;
-	CommentNode->NodePosY = Location.Y;
-	
-	Transaction.Reset();
+	// Grab the current selection from the graph editor hosting this graph
+	if (TSharedPtr<SGraphEditor> GraphEditor = SGraphEditor::FindGraphEditorForGraph(ParentGraph))
+	{
+		const FGraphPanelSelectionSet& Selection = GraphEditor->GetSelectedNodes();
+		SelectedNodes.Reserve(Selection.Num());
+		for (UObject* Obj : Selection)
+		{
+			if (UEdGraphNode* Node = Cast<UEdGraphNode>(Obj))
+			{
+				SelectedNodes.Add(Node);
+			}
+		}
+	}
 
-	return CommentNode;
+	return URigMapperDefinitionEditorGraphSchema::CreateCommentNode(
+		ParentGraph, Location, SelectedNodes, bSelectNewNode);
 }
 
 
@@ -70,10 +77,6 @@ void URigMapperDefinitionEditorGraphSchema::GetContextMenuActions(UToolMenu* Men
 		// TODO: Implement context menu actions.
 		FToolMenuSection& Section = Menu->AddSection("RigMapperDefinitionEditorNodeActions", LOCTEXT("RigMapperDefinitionEditor_NodeActionsMenuHeader", "Node Actions"));
 		Section.AddMenuEntry(FGenericCommands::Get().Delete);
-		//Section.AddMenuEntry(FGenericCommands::Get().Cut);
-		//Section.AddMenuEntry(FGenericCommands::Get().Copy);
-		//Section.AddMenuEntry(FGenericCommands::Get().Duplicate);
-		//Section.AddMenuEntry(FGenericCommands::Get().Rename);
 		Section.AddMenuEntry(FGraphEditorCommands::Get().BreakNodeLinks);
 		// Focus Connected Nodes
 		Section.AddMenuEntry(
@@ -418,6 +421,88 @@ TSharedPtr<FEdGraphSchemaAction> URigMapperDefinitionEditorGraphSchema::GetCreat
 		FText(),
 		LOCTEXT("RigMapperDefinitionEditor_AddComment", "Add Comment"),
 		LOCTEXT("RigMapperDefinitionEditor_AddCommentTooltip", "Add a comment box"));
+}
+
+URigMapperCommentNode* URigMapperDefinitionEditorGraphSchema::CreateCommentNode(UEdGraph* InParentGraph, const FVector2f& InLocation, const TArray<UEdGraphNode*>& InSelectedNodes, bool bInSelectNewNode)
+{
+	if (!InParentGraph)
+	{
+		return nullptr;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("RigMapperDefinitionEditor_SpawnNewCommentNode", "Spawn comment node"));
+	InParentGraph->Modify();
+
+	URigMapperCommentNode* CommentNode = NewObject<URigMapperCommentNode>(InParentGraph, NAME_None, RF_Transactional);
+	InParentGraph->AddNode(CommentNode, /*bUserAction=*/true, bInSelectNewNode);
+	CommentNode->CreateNewGuid();
+	CommentNode->PostPlacedNewNode();
+
+	// Filter out comment nodes from bounds calculation
+	TArray<UEdGraphNode*> NodesToEnclose;
+	NodesToEnclose.Reserve(InSelectedNodes.Num());
+	for (UEdGraphNode* Node : InSelectedNodes)
+	{
+		if (Node && !Node->IsA<URigMapperCommentNode>())
+		{
+			NodesToEnclose.Add(Node);
+		}
+	}
+
+	if (NodesToEnclose.IsEmpty())
+	{
+		CommentNode->NodePosX = static_cast<int32>(InLocation.X);
+		CommentNode->NodePosY = static_cast<int32>(InLocation.Y);
+	}
+	else
+	{
+		// Get the live graph panel so we can query actual rendered widget sizes
+		SGraphPanel* GraphPanel = nullptr;
+		if (TSharedPtr<SGraphEditor> GraphEditor = SGraphEditor::FindGraphEditorForGraph(InParentGraph))
+		{
+			GraphPanel = GraphEditor->GetGraphPanel();
+		}
+
+		FSlateRect Bounds(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
+		for (UEdGraphNode* Node : NodesToEnclose)
+		{
+			const float NodeX = static_cast<float>(Node->NodePosX);
+			const float NodeY = static_cast<float>(Node->NodePosY);
+
+			// Prefer the actual rendered size from the Slate widget; fall back to the node's stored size
+			FVector2D NodeSize(
+				FMath::Max(Node->NodeWidth, 100),
+				FMath::Max(Node->NodeHeight, 50));
+
+			if (GraphPanel)
+			{
+				if (TSharedPtr<SGraphNode> NodeWidget = GraphPanel->GetNodeWidgetFromGuid(Node->NodeGuid))
+				{
+					const FVector2D DesiredSize = NodeWidget->GetDesiredSize();
+					if (DesiredSize.X > 0.0f && DesiredSize.Y > 0.0f)
+					{
+						NodeSize = DesiredSize;
+					}
+				}
+			}
+
+			Bounds.Left = FMath::Min(Bounds.Left, NodeX);
+			Bounds.Top = FMath::Min(Bounds.Top, NodeY);
+			Bounds.Right = FMath::Max(Bounds.Right, NodeX + static_cast<float>(NodeSize.X));
+			Bounds.Bottom = FMath::Max(Bounds.Bottom, NodeY + static_cast<float>(NodeSize.Y));
+		}
+
+		constexpr float HorizontalPadding = 30.0f;
+		constexpr float VerticalPadding = 30.0f;
+		constexpr float TitleBarHeight = 35.0f;
+
+		CommentNode->NodePosX = static_cast<int32>(Bounds.Left - HorizontalPadding);
+		CommentNode->NodePosY = static_cast<int32>(Bounds.Top - VerticalPadding - TitleBarHeight);
+		CommentNode->NodeWidth = static_cast<int32>((Bounds.Right - Bounds.Left) + HorizontalPadding * 2.0f);
+		CommentNode->NodeHeight = static_cast<int32>((Bounds.Bottom - Bounds.Top) + VerticalPadding * 2.0f + TitleBarHeight);
+	}
+
+	return CommentNode;
 }
 
 #undef LOCTEXT_NAMESPACE

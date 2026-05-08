@@ -11,6 +11,7 @@
 #define UE_API RIGMAPPEREDITOR_API
 
 enum class ERigMapperFeatureType : uint8;
+class URigMapperCommentNode;
 
 USTRUCT()
 struct FSchemaAction_SpawnRigMapperNode : public FEdGraphSchemaAction
@@ -94,6 +95,17 @@ public:
 	bool SafeDeleteNodeFromGraph(UEdGraph* Graph, UEdGraphNode* Node) const override;
 	UE_API virtual TSharedPtr<FEdGraphSchemaAction> GetCreateCommentAction() const override;
 	// End of UEdGraphSchema interface
+
+	/**
+	 * Creates a comment node on the graph. 
+	 * If SelectedNodes is not empty, sizes the comment to enclose them and ignores Location. 
+	 * Otherwise places at Location with default size.
+	 */
+	static UE_API URigMapperCommentNode* CreateCommentNode(
+		UEdGraph* InParentGraph,
+		const FVector2f& InLocation,
+		const TArray<UEdGraphNode*>& InSelectedNodes,
+		bool bInSelectNewNode = true);
 
 private:
 	/** The name of the owning node of the pin that is being dropped on another node during a drag-drop operation. Controlled by SupportsDropPinOnNode(). */
