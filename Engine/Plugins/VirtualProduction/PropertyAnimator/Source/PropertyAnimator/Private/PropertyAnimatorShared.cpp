@@ -297,13 +297,13 @@ double Wave::InvertedSquare(double InTime, double InAmplitude, double InFrequenc
 
 double Wave::Sawtooth(double InTime, double InAmplitude, double InFrequency, double InOffset)
 {
-	return InAmplitude * (2 * FMath::Fmod(InTime + InOffset, 1.0f / InFrequency) * InFrequency - 1);
+	return InAmplitude * (2 * FMath::Wrap(InTime + InOffset, 0.0, 1.0f / InFrequency) * InFrequency - 1);
 }
 
 double Wave::Triangle(double InTime, double InAmplitude, double InFrequency, double InOffset)
 {
 	const double Period = 1.0 / InFrequency;
-	const double NormalizedTime = FMath::Fmod(InTime + InOffset, Period) / Period;
+	const double NormalizedTime = FMath::Wrap(InTime + InOffset, 0.0, Period) / Period;
 
 	return (NormalizedTime >= 0.5)
 		? 2 * FMath::GetMappedRangeValueClamped(FVector2D(0.5, 1), FVector2D(1, 0), NormalizedTime) - 1
@@ -313,7 +313,7 @@ double Wave::Triangle(double InTime, double InAmplitude, double InFrequency, dou
 double Wave::Bounce(double InTime, double InAmplitude, double InFrequency, double InOffset)
 {
 	const double Period = 1.0 / InFrequency;
-	const double NormalizedTime = FMath::Fmod(InTime + InOffset, Period) / Period;
+	const double NormalizedTime = FMath::Wrap(InTime + InOffset, 0.0, Period) / Period;
 
 	return (NormalizedTime < 0.5)
 		? (4.0 * InAmplitude * NormalizedTime - InAmplitude)
@@ -325,7 +325,7 @@ double Wave::Pulse(double InTime, double InAmplitude, double InFrequency, double
 	const double Period = 1.0 / InFrequency;
 	constexpr double DutyCycle = 0.2; // 20% duty cycle
 	const double Time = DutyCycle * Period;
-	const double NormalizedTime = FMath::Fmod(InTime + InOffset, Period);
+	const double NormalizedTime = FMath::Wrap(InTime + InOffset, 0.0, Period);
 
 	return (NormalizedTime < Time) ? InAmplitude : -InAmplitude;
 }

@@ -29,10 +29,10 @@ void UPropertyAnimatorBounce::OnAnimatorRegistered(FPropertyAnimatorCoreMetadata
 
 bool UPropertyAnimatorBounce::EvaluateProperty(const FPropertyAnimatorCoreData& InPropertyData, UPropertyAnimatorCoreContext* InContext, FInstancedPropertyBag& InParameters, FInstancedPropertyBag& OutEvaluationResult) const
 {
-	const float Frequency = InParameters.GetValueDouble(FrequencyParameterName).GetValue();
+	const double Frequency = InParameters.GetValueDouble(FrequencyParameterName).GetValue();
 	const double TimeElapsed = InParameters.GetValueDouble(TimeElapsedParameterName).GetValue();
 
-	double TimeProgress = FMath::Fmod(TimeElapsed, 1.f / Frequency);
+	double TimeProgress = FMath::Wrap(TimeElapsed, 0.0, 1.0 / Frequency);
 
 	TimeProgress = bInvertEffect ? TimeProgress : 1 - TimeProgress;
 
