@@ -2,6 +2,7 @@
 
 #include "SRigMapperDefinitionGraphEditor.h"
 
+#include "SRigMapperValidationBanner.h"
 #include "RigMapperDefinitionEditorGraph.h"
 #include "RigMapperDefinitionEditorGraphNode.h"
 #include "RigMapperGraphCommands.h"
@@ -62,6 +63,10 @@ void SRigMapperDefinitionGraphEditor::Construct(const FArguments& InArgs, URigMa
 	ChildSlot
 	[
 		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SAssignNew(ValidationBanner, SRigMapperValidationBanner)
+		]
 		+SVerticalBox::Slot()
 		.FillHeight(1.f)
 		[

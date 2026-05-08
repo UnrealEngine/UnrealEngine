@@ -47,6 +47,58 @@ enum class ERigMapperMathOperation : uint8
 	Average
 };
 
+UENUM(BlueprintType)
+enum class ERigMapperValidationSeverity : uint8
+{
+	Warning,
+	Error
+};
+
+USTRUCT(BlueprintType)
+struct FRigMapperValidationMessage
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Animation|Rig Mapper")
+	ERigMapperValidationSeverity Severity;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Animation|Rig Mapper")
+	FString Message;
+
+	// Optional: which definition in the chain caused it (INDEX_NONE for single definitions)
+	UPROPERTY(BlueprintReadOnly, Category = "Animation|Rig Mapper")
+	int32 DefinitionIndex = INDEX_NONE;
+};
+
+USTRUCT(BlueprintType)
+struct FRigMapperValidationContext
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Animation|Rig Mapper")
+	TArray<FRigMapperValidationMessage> Messages;
+
+	void AddWarning(const FString& Message, int32 DefinitionIndex = INDEX_NONE)
+	{
+		Messages.Add({ ERigMapperValidationSeverity::Warning, Message, DefinitionIndex });
+	}
+
+	void AddError(const FString& Message, int32 DefinitionIndex = INDEX_NONE)
+	{
+		Messages.Add({ ERigMapperValidationSeverity::Error, Message, DefinitionIndex });
+	}
+
+	UE_API int32 GetErrorCount() const;
+
+	UE_API int32 GetWarningCount() const;
+
+	bool HasErrors() const { return GetErrorCount() > 0; }
+	bool HasWarnings() const { return GetWarningCount() > 0; }
+
+	// Flush all messages to UE_LOG
+	UE_API void LogAll() const;
+};
+
 USTRUCT(BlueprintType)
 struct FRigMapperFeature
 {
@@ -67,13 +119,13 @@ public:
 
 	virtual bool LoadFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject) { return false; };
 
-	UE_API virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false) const;
+	UE_API virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false, FRigMapperValidationContext* OutContext = nullptr) const;
 
 	virtual ERigMapperFeatureType GetFeatureType() const { return ERigMapperFeatureType::Input; }
 
 	virtual void GetInputs(TArray<FString>& OutInputs) const {}
 
-	virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const { return false; }
+	virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput, FRigMapperValidationContext* OutContext = nullptr) const { return false; }
 
 	virtual bool ContainsInput(const FString& InInput) const { return false; };
 
@@ -121,10 +173,10 @@ public:
 	explicit FRigMapperMathFeature(const FString& InName) : FRigMapperFeature(InName) {}
 
 	UE_API virtual bool LoadFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject) override;
-	UE_API virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false) const override;
+	UE_API virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false, FRigMapperValidationContext* OutContext = nullptr) const override;
 	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::MathOp; }
 	UE_API virtual void GetInputs(TArray<FString>& OutInputs) const override;
-	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
+	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput, FRigMapperValidationContext* OutContext = nullptr) const override;
 	UE_API virtual bool ContainsInput(const FString& InInput) const override;
 
 	static int32 GetMinInputCount(ERigMapperMathOperation Op)
@@ -191,13 +243,13 @@ public:
 
 	UE_API virtual bool LoadFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject) override;
 
-	UE_API virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false) const override;
+	UE_API virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false, FRigMapperValidationContext* OutContext = nullptr) const override;
 
 	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::Multiply; }
 
 	UE_API virtual void GetInputs(TArray<FString>& OutInputs) const override { OutInputs = Inputs; }
 
-	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
+	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput, FRigMapperValidationContext* OutContext = nullptr) const override;
 
 	UE_API virtual bool ContainsInput(const FString& InInput) const override;
 
@@ -251,13 +303,13 @@ public:
 
 	UE_API virtual bool LoadFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject) override;
 
-	UE_API virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false) const override;
+	UE_API virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false, FRigMapperValidationContext* OutContext = nullptr) const override;
 
 	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::WeightedSum; }
 
 	UE_API virtual void GetInputs(TArray<FString>& OutInputs) const override;
 
-	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
+	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput, FRigMapperValidationContext* OutContext = nullptr) const override;
 
 	UE_API virtual bool ContainsInput(const FString& InInput) const override;
 
@@ -318,13 +370,13 @@ public:
 
 	UE_API virtual bool LoadFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject) override;
 	
-	UE_API virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false) const override;
+	UE_API virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false, FRigMapperValidationContext* OutContext = nullptr) const override;
 
 	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::SDK; }
 
 	virtual void GetInputs(TArray<FString>& OutInputs) const override { OutInputs = { Input }; };
 
-	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
+	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput, FRigMapperValidationContext* OutContext = nullptr) const override;
 
 	UE_API virtual bool ContainsInput(const FString& InInput) const override { return Input == InInput; };
 
@@ -335,7 +387,6 @@ public:
 		return FRigMapperFeature::operator==(InOther) && Input == InOther.Input && Keys == InOther.Keys;
 	}
 };
-
 
 USTRUCT(BlueprintType)
 struct FRigMapperFeatureDefinitions
@@ -359,7 +410,7 @@ public:
 
 	UE_API bool GetFeatureNames(TArray<FString>& OutFeatureNames) const;
 	
-	UE_API bool IsValid(const TArray<FString>& InputNames, bool bWarn = false) const;
+	UE_API bool IsValid(const TArray<FString>& InputNames, bool bWarn = false, FRigMapperValidationContext* OutContext = nullptr) const;
 
 	UE_API void Empty();
 	
@@ -435,9 +486,11 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Animation|Rig Mapper")
 	UE_API bool IsDefinitionValid(bool bWarn = false, bool bForce = false) const;
+	UE_API bool IsDefinitionValid(FRigMapperValidationContext* OutContext, bool bWarn = false, bool bForce = false) const;
 
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
 	UE_API bool Validate();
+	UE_API bool Validate(FRigMapperValidationContext* OutContext);
 
 	UFUNCTION(BlueprintCallable, Category = "Animation|Rig Mapper")
 	UE_API bool WasDefinitionValidated() const;
@@ -487,14 +540,17 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
 	UE_API bool BakeDefinitions();
-	
+	UE_API bool BakeDefinitions(FRigMapperValidationContext* OutContext);
+
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
 	UE_API bool Validate();
+	UE_API bool Validate(FRigMapperValidationContext* OutContext);
 
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
 	UE_API bool AreLinkedDefinitionsValid() const;
-	
-	UE_API bool GetBakedInputRec(const FString& InputName, const int32 DefinitionIndex, FRigMapperFeature::FBakedInput& OutBakedInput, bool& bOutMissingIsNotNullOutput);
+	UE_API bool AreLinkedDefinitionsValid(FRigMapperValidationContext* OutContext) const;
+
+	UE_API bool GetBakedInputRec(const FString& InputName, const int32 DefinitionIndex, FRigMapperFeature::FBakedInput& OutBakedInput, bool& bOutMissingIsNotNullOutput, FRigMapperValidationContext* OutContext);
 	
 private:
 	bool AddBakedInputFeature(const TSharedPtr<FRigMapperFeature>& Feature) const;

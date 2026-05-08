@@ -39,6 +39,11 @@ public:
 	UE_API void PostRedo(bool bSuccess) override;
 	//~ FSelfRegisteringEditorUndoClient Interface
 
+	TSharedPtr<SRigMapperDefinitionGraphEditor> GetGraphEditorWidget() const
+	{
+		return GraphEditor;
+	}
+
 	class FDetailsViewCustomization : public IDetailCustomization
 	{
 	public:

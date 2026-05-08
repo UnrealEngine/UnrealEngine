@@ -30,7 +30,7 @@ public:
 	FOnFocusNodeRequested OnFocusNodeRequested;
 
 	/**
-	 * Applies graph nodes state to definition, validates it and invalidates cache.
+	 * Applies graph nodes state to definition, discarding the previous state.
 	 * Intended to call only on save and close so it does not call Modify() in order not to dirty the state of Definition again.
 	 * If needed elsewhere, in order to preserve the undo stack, call Modify outside this method.
 	 */
