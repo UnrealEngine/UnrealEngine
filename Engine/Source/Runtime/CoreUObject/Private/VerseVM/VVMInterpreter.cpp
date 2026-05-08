@@ -546,6 +546,37 @@ class AUTORTFM_DISABLE FInterpreter
 		return GetOperand(Value.Get());
 	}
 
+	V_FORCEINLINE VValue GetOperandIfConcrete(FValueOperand Operand)
+	{
+		if (Operand.IsRegister())
+		{
+			return GetOperandIfConcrete(Operand.AsRegister());
+		}
+		if (Operand.IsConstant())
+		{
+			VValue Value = State.Constants[Operand.AsConstant().Index].Get().Follow();
+			return Value.IsPlaceholder() ? VValue() : Value;
+		}
+		return VValue();
+	}
+
+	V_FORCEINLINE VValue GetOperandIfConcrete(FRegisterIndex RegisterIndex)
+	{
+		auto& RegSlot = State.Registers[RegisterIndex.Index];
+		if (RegSlot.IsRoot())
+		{
+			return VValue();
+		}
+		VValue Value = RegSlot.Get(Context);
+		return Value.IsPlaceholder() ? VValue() : Value;
+	}
+
+	static VValue GetOperandIfConcrete(const TWriteBarrier<VValue>& Value)
+	{
+		VValue Followed = Value.Get().Follow();
+		return Followed.IsPlaceholder() ? VValue() : Followed;
+	}
+
 	TArrayView<FValueOperand> GetOperands(TOperandRange<FValueOperand> Operands)
 	{
 		return TArrayView<FValueOperand>(State.Operands + Operands.Index, Operands.Num);
@@ -1587,8 +1618,8 @@ class AUTORTFM_DISABLE FInterpreter
 		else
 		{
 			NextPC = Op.OnFailure.GetLabeledPC();
-			VValue LeniencyIndicator = GetOperand(Op.LeniencyIndicator);
-			if (!LeniencyIndicator.IsPlaceholder())
+
+			if (VValue LeniencyIndicator = GetOperandIfConcrete(Op.LeniencyIndicator))
 			{
 				VFastFailureContext& FastFailureContext = LeniencyIndicator.StaticCast<VFastFailureContext>();
 				FastFailureContext.bFailed = true;
@@ -4063,7 +4094,6 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			return SuspendOnLeniencyIndicator(Op, ObjectOperand);
 		}
-		VValue LeniencyIndicator = GetOperand(Op.LeniencyIndicator);
 
 		auto DoImpl = [&] {
 			V_DIE_UNLESS_MSG(ObjectOperand.IsCell(), "Unsupported object operand to a `CreateField` operation!")
@@ -4090,7 +4120,7 @@ class AUTORTFM_DISABLE FInterpreter
 					if (!Object->CreateFieldCached(Context, {Kind, Op.FieldIndex, Op.NextEmergentTypeOffset}))
 					{
 						NextPC = Op.OnFailure.GetLabeledPC();
-						if (!LeniencyIndicator.IsPlaceholder())
+						if (VValue LeniencyIndicator = GetOperandIfConcrete(Op.LeniencyIndicator))
 						{
 							LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
 						}
@@ -4110,7 +4140,7 @@ class AUTORTFM_DISABLE FInterpreter
 					if (!WrappedObject->CreateFieldCached(Context, {Kind, Op.FieldIndex, Op.NextEmergentTypeOffset}))
 					{
 						NextPC = Op.OnFailure.GetLabeledPC();
-						if (!LeniencyIndicator.IsPlaceholder())
+						if (VValue LeniencyIndicator = GetOperandIfConcrete(Op.LeniencyIndicator))
 						{
 							LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
 						}
@@ -4126,7 +4156,7 @@ class AUTORTFM_DISABLE FInterpreter
 				if (!WrappedObject->CreateField(Context, FieldName, &CacheCase))
 				{
 					NextPC = Op.OnFailure.GetLabeledPC();
-					if (!LeniencyIndicator.IsPlaceholder())
+					if (VValue LeniencyIndicator = GetOperandIfConcrete(Op.LeniencyIndicator))
 					{
 						LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
 					}
@@ -4137,7 +4167,7 @@ class AUTORTFM_DISABLE FInterpreter
 				if (!Object->CreateField(Context, FieldName, &CacheCase))
 				{
 					NextPC = Op.OnFailure.GetLabeledPC();
-					if (!LeniencyIndicator.IsPlaceholder())
+					if (VValue LeniencyIndicator = GetOperandIfConcrete(Op.LeniencyIndicator))
 					{
 						LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
 					}
@@ -4149,12 +4179,12 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 
 			// clang-format off
-			if constexpr (
-				std::is_same_v<OpType, FOpCreateField> ||
-				std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant> ||
-				std::is_same_v<OpType, FOpCreateFieldICValueObjectField> ||
-				std::is_same_v<OpType, FOpCreateFieldICNativeStruct> ||
-				std::is_same_v<OpType, FOpCreateFieldICUObject>)
+				if constexpr (
+					std::is_same_v<OpType, FOpCreateField> ||
+					std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant> ||
+					std::is_same_v<OpType, FOpCreateFieldICValueObjectField> ||
+					std::is_same_v<OpType, FOpCreateFieldICNativeStruct> ||
+					std::is_same_v<OpType, FOpCreateFieldICUObject>)
 			// clang-format on
 			{
 				EOpcode NewOpcode;
@@ -4191,7 +4221,6 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			DEF(EffectToken, IncomingEffectToken);
 		}
-
 		return Result;
 	}
 
@@ -5415,8 +5444,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 	BEGIN_OP_CASE(EndFastFailureContext)
 	{
-		VValue LeniencyIndicator = GetOperand(Op.LeniencyIndicator);
-		if (!LeniencyIndicator.IsPlaceholder())
+		if (VValue LeniencyIndicator = GetOperandIfConcrete(Op.LeniencyIndicator))
 		{
 			VFastFailureContext& FastFailureContext = LeniencyIndicator.StaticCast<VFastFailureContext>();
 			if (FastFailureContext.Suspensions)
