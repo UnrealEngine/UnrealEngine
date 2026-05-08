@@ -467,7 +467,7 @@ namespace Jupiter.Implementation
 						}
 						else
 						{
-							foundPrefixes.Add(keyspace, new HashSet<string> {prefix});
+							foundPrefixes.Add(foundKeyspace, new HashSet<string> {prefix});
 							yield return (new KeyspaceId(foundKeyspace), prefix);
 						}
 					}
