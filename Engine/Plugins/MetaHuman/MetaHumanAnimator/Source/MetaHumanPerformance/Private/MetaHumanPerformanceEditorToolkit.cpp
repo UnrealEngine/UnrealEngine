@@ -405,7 +405,7 @@ void FMetaHumanPerformanceEditorToolkit::UpdateVisualizationObject(UObject* InVi
 
 			IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
 
-			UIKRetargeter* Retargeter = LoadObject<UIKRetargeter>(BlueprintActor, BodyTracker.GetMetaHumanRetargterAssetPath());
+			UIKRetargeter* Retargeter = LoadObject<UIKRetargeter>(BlueprintActor, BodyTracker.GetMetaHumanRetargeterAssetPath());
 
 			URetargetComponent* RetargetComponent = NewObject<URetargetComponent>(BlueprintActor, "Retarget");
 			BlueprintActor->AddInstanceComponent(RetargetComponent);

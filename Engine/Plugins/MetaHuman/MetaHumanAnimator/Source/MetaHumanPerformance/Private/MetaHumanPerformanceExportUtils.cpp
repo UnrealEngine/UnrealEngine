@@ -2507,7 +2507,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 				if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 				{
 					IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
-					BodyRetargeter = LoadObject<UIKRetargeter>(nullptr, BodyTracker.GetMetaHumanRetargterAssetPath());
+					BodyRetargeter = LoadObject<UIKRetargeter>(nullptr, BodyTracker.GetMetaHumanRetargeterAssetPath());
 				}
 
 				USkeletalMesh* TargetBodyMesh = Cast<USkeletalMesh>(InExportSettings->TargetSkeletonOrSkeletalMesh);
