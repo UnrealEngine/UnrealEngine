@@ -156,7 +156,7 @@ bool ULevelViewportClickSelection::OnUpdateHover(const FInputDeviceRay& DevicePo
 	if (HHitProxy* HitProxy = GetHitProxy(DevicePos))
 	{
 		const EMouseCursor::Type Cursor = FEditorViewportSelectability::PassesAdditionalObjectSelectablePredicates(HitProxy)
-			? HitProxy->GetMouseCursor() : EMouseCursor::SlashedCircle;
+			? HitProxy->GetMouseCursor() : EMouseCursor::Default;
 		SetMouseCursorOverride(Cursor);
 		if (FEditorViewportClient* Client = GetEditorViewportClient())
 		{
