@@ -1382,6 +1382,32 @@ USkeletalMesh* ConstructMeshFromBundle(
 				}
 			}
 		}
+
+		// Optional chain alignment. Done here, inside the build scope, so the body-aligned
+		// ref-pose is in place when the engine builds vertex data when the scope exits.
+		// MeshDescription bone poses already hold the bundle's original ref pose (written
+		// in Step 4), so vertex bind data ends up authored against the original frame while
+		// the persisted ref skeleton is body-aligned -- the intentional mismatch that shifts
+		// skinned vertices to the aligned position at runtime.
+		if (Params.AlignmentRefSkeleton && !Params.AlignmentBoneName.IsNone())
+		{
+			{
+				FReferenceSkeletonModifier Modifier(Mesh->GetRefSkeleton(), nullptr);
+				int32 SourceBoneIdx = Params.AlignmentRefSkeleton->FindRawBoneIndex(Params.AlignmentBoneName);
+				while (SourceBoneIdx != INDEX_NONE)
+				{
+					const FName BoneName = Params.AlignmentRefSkeleton->GetBoneName(SourceBoneIdx);
+					const FTransform& SourceLocalPose = Params.AlignmentRefSkeleton->GetRawRefBonePose()[SourceBoneIdx];
+					const int32 MeshBoneIdx = Modifier.FindBoneIndex(BoneName);
+					if (MeshBoneIdx != INDEX_NONE)
+					{
+						Modifier.UpdateRefPoseTransform(MeshBoneIdx, SourceLocalPose);
+					}
+					SourceBoneIdx = Params.AlignmentRefSkeleton->GetParentIndex(SourceBoneIdx);
+				}
+			}
+			Mesh->CalculateInvRefMatrices();
+		}
 	}
 
 	// Step 11: Populate LODMaterialMap using the per-LOD remap captured before MoveTemp.

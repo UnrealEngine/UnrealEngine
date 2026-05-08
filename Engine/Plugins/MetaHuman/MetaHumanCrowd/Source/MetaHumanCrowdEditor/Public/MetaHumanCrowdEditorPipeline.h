@@ -126,8 +126,15 @@ public:
 	 * every variant the pipeline produces (instanced and actor) so ISKM playback (which
 	 * skips runtime retargeting) lines up with ABP playback.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Crowd")
+	UPROPERTY(EditDefaultsOnly, Category = "Crowd")
 	TArray<FName> BodyForceKeepBones = { TEXT("neck_01"), TEXT("neck_02"), TEXT("head") };
+
+	/**
+	 * Bone used to align the head and body skeletons. Set it to the common bone where
+	 * the two skeletons should align (typically 'head' on standard MetaHumans).
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Crowd")
+	FName HeadAlignmentBoneName = TEXT("head");
 
 	/**
 	 * Per-slot overrides for face skeletal mesh materials.
@@ -144,7 +151,7 @@ public:
 	 * take over without competing geometry. Required when any groom item has a BakedGroomTexture
 	 * set; if null, no LOD-based masking happens and cards keep rendering at high LODs.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Face")
+	UPROPERTY(EditDefaultsOnly, Category = "Face")
 	TSoftObjectPtr<UMaterialInterface> InvisibleMaterial;
 
 

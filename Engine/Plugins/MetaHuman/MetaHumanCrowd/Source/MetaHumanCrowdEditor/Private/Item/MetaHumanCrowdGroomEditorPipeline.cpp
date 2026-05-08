@@ -43,7 +43,7 @@
 namespace UE::MetaHuman::Private
 {
 	// Bump this GUID whenever the groom fitting logic changes in a way that invalidates cached results.
-	static const FGuid GroomFittingDDCVersion(0x9F2C6E4D, 0xA1B345F7, 0x6D8E2BC0, 0x4A75183F);
+	static const FGuid GroomFittingDDCVersion(0xA3D8F1B2, 0xC4E907A5, 0x812D6F4B, 0x5E093C7A);
 
 	static UE::DerivedData::FCacheKey MakeGroomFittingCacheKey(
 		const FString& TargetMeshDerivedDataKey,
@@ -440,13 +440,24 @@ namespace UE::MetaHuman::Private
 		TNotNull<const USkeletalMesh*> InSourceSkelMesh,
 		const FMeshDescription& InTargetMeshDesc,
 		const FGroomCardConversionParams& InParams,
+		int32 InSourceLODIndex,
 		FCardConversionContext& OutContext)
 	{
-		const FMeshDescription* SourceMeshDesc = InSourceSkelMesh->GetMeshDescription(0);
-
-		if (!SourceMeshDesc)
+		if (!InSourceSkelMesh->IsValidLODIndex(InSourceLODIndex))
 		{
-			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "BuildCardConversionContext: source mesh has no MeshDescription");
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Error,
+				"BuildCardConversionContext: LOD {LOD} out of range on source mesh '{Mesh}' (has {NumLODs} LODs).",
+				InSourceLODIndex, InSourceSkelMesh->GetName(), InSourceSkelMesh->GetLODNum());
+			return false;
+		}
+
+		const FMeshDescription* SourceMeshDesc = InSourceSkelMesh->GetMeshDescription(InSourceLODIndex);
+
+		if (!SourceMeshDesc || SourceMeshDesc->Vertices().Num() == 0)
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Error,
+				"BuildCardConversionContext: source mesh '{Mesh}' has no MeshDescription or vertices at LOD {LOD}.",
+				InSourceSkelMesh->GetName(), InSourceLODIndex);
 			return false;
 		}
 
@@ -681,20 +692,22 @@ namespace UE::MetaHuman::Private
 	 * @param InSourceSkelMesh Source skeletal mesh to copy weights from (e.g., face)
 	 * @param InOutTargetMeshDesc Mesh Description to update
 	 * @param InParams Parameters controlling weight transfer
+	 * @param InSourceLODIndex LOD index to copy skin weights from
 	 * @return True if successful, false otherwise
 	 */
 	bool CopySkinWeightsStrandBased(
 		TNotNull<const USkeletalMesh*> InSourceSkelMesh,
 		FMeshDescription& InOutTargetMeshDesc,
-		const FGroomCardConversionParams& InParams)
+		const FGroomCardConversionParams& InParams,
+		int32 InSourceLODIndex)
 	{
 		FCardConversionContext Context;
-		if (!BuildCardConversionContext(InSourceSkelMesh, InOutTargetMeshDesc, InParams, Context))
+		if (!BuildCardConversionContext(InSourceSkelMesh, InOutTargetMeshDesc, InParams, InSourceLODIndex, Context))
 		{
 			return false;
 		}
 
-		const FMeshDescription* SourceMeshDesc = InSourceSkelMesh->GetMeshDescription(0);
+		const FMeshDescription* SourceMeshDesc = InSourceSkelMesh->GetMeshDescription(InSourceLODIndex);
 		FSkinWeightsVertexAttributesConstRef SourceSkinWeights = FSkeletalMeshConstAttributes(*SourceMeshDesc).GetVertexSkinWeights();
 		const FReferenceSkeleton& RefSkeleton = InSourceSkelMesh->GetRefSkeleton();
 
@@ -812,22 +825,22 @@ namespace UE::MetaHuman::Private
 	 * @param InSourceSkelMesh Source skeletal mesh to copy weights from (e.g., face)
 	 * @param InOutTargetMeshDesc Mesh Description to update
 	 * @param InParams Parameters controlling weight transfer
+	 * @param InSourceLODIndex LOD index to copy skin weights from
 	 * @return True if successful, false otherwise
 	 */
 	bool CopySkinWeightsPerVertex(
 		TNotNull<const USkeletalMesh*> InSourceSkelMesh,
 		FMeshDescription& InOutTargetMeshDesc,
-		const FGroomCardConversionParams& InParams)
+		const FGroomCardConversionParams& InParams,
+		int32 InSourceLODIndex)
 	{
 		FCardConversionContext Context;
-		if (!BuildCardConversionContext(InSourceSkelMesh, InOutTargetMeshDesc, InParams, Context))
+		if (!BuildCardConversionContext(InSourceSkelMesh, InOutTargetMeshDesc, InParams, InSourceLODIndex, Context))
 		{
 			return false;
 		}
 
-		// Source-mesh handles are kept as stack locals here rather than in the context, so
-		// their lifetime is obviously tied to InSourceSkelMesh which is alive for this call.
-		const FMeshDescription* SourceMeshDesc = InSourceSkelMesh->GetMeshDescription(0);
+		const FMeshDescription* SourceMeshDesc = InSourceSkelMesh->GetMeshDescription(InSourceLODIndex);
 		FSkinWeightsVertexAttributesConstRef SourceSkinWeights = FSkeletalMeshConstAttributes(*SourceMeshDesc).GetVertexSkinWeights();
 		const FReferenceSkeleton& RefSkeleton = InSourceSkelMesh->GetRefSkeleton();
 
@@ -898,7 +911,8 @@ namespace UE::MetaHuman::Private
 	bool CopySkinWeights(
 		TNotNull<const USkeletalMesh*> InSourceSkelMesh,
 		FMeshDescription& InOutTargetMeshDesc,
-		const FGroomCardConversionParams& InParams)
+		const FGroomCardConversionParams& InParams,
+		int32 InSourceLODIndex)
 	{
 		switch (InParams.SkinWeightMethod)
 		{
@@ -907,9 +921,9 @@ namespace UE::MetaHuman::Private
 		case EMetaHumanCrowdGroomSkinWeightCopyMethod::SingleBone:
 			return AssignAllVerticesToBone(InOutTargetMeshDesc, InParams.TargetBoneName);
 		case EMetaHumanCrowdGroomSkinWeightCopyMethod::PerVertex:
-			return CopySkinWeightsPerVertex(InSourceSkelMesh, InOutTargetMeshDesc, InParams);
+			return CopySkinWeightsPerVertex(InSourceSkelMesh, InOutTargetMeshDesc, InParams, InSourceLODIndex);
 		case EMetaHumanCrowdGroomSkinWeightCopyMethod::StrandBased:
-			return CopySkinWeightsStrandBased(InSourceSkelMesh, InOutTargetMeshDesc, InParams);
+			return CopySkinWeightsStrandBased(InSourceSkelMesh, InOutTargetMeshDesc, InParams, InSourceLODIndex);
 		default:
 			return false;
 		}
@@ -1122,9 +1136,9 @@ namespace UE::MetaHuman::Private
 
 			PrepareMeshDescriptionForSkeletalMesh(MeshDesc, InSourceSkelMesh->GetRefSkeleton());
 
-			if (!CopySkinWeights(InSourceSkelMesh, MeshDesc, InPerLODParams[LODIndex]))
+			if (!CopySkinWeights(InSourceSkelMesh, MeshDesc, InPerLODParams[LODIndex], LODIndex))
 			{
-				UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "TryPrepareGroomGeometryBundle: failed to transfer skin weights");
+				UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "TryPrepareGroomGeometryBundle: failed to transfer skin weights at LOD {LOD}", LODIndex);
 				return false;
 			}
 
