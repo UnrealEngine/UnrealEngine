@@ -229,8 +229,12 @@ struct FSetTransformHelpers
 {
 	//get a copy of a transform and possibly use it to set a constrainted transform on a control, if this happens it returns true
 	static UE_API bool SetConstrainedTransform(FTransform LocalTransform, UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context);
-	//set a control transform, will set a constrainted transform if one is needed, otherwise will just set a normal one.
-	static UE_API void SetControlTransform(const FEulerTransform& EulerTransform, UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context);
+	//set a control transform from a local transform, will set a constrainted transform if one is needed, otherwise will just set a normal one.
+	static UE_API void SetControlTransform(const FEulerTransform& LocalTransform, UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context);
+	//set a control transform from a global transform, will call SetControlTransform but handles doing the converstion to local space
+	static UE_API void SetControlGlobalTransform(const FTransform& GlobalTransform, UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context);
+
+	
 	//set a set of tranfsorms on an scene component, will handle constraints
 	static UE_API bool SetActorTransform(ISequencer* Sequencer, USceneComponent* SceneComponent, UMovieScene3DTransformSection* TransformSection, const TArray<FFrameNumber>& Frames,
 		const TArray<FTransform>& WorldTransformsToSnapTo, const TArray<FTransform>& ParentWorldTransforms);
