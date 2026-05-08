@@ -28,6 +28,7 @@ PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING
 PRAGMA_POP_PLATFORM_DEFAULT_PACKING
 	#include <unicode/uclean.h>
 	#include <unicode/udata.h>
+	#include <unicode/uversion.h>
 THIRD_PARTY_INCLUDES_END
 
 DEFINE_LOG_CATEGORY_STATIC(LogICUInternationalization, Log, All);
@@ -35,7 +36,10 @@ DEFINE_LOG_CATEGORY_STATIC(LogICUInternationalization, Log, All);
 static_assert(sizeof(UChar) == 2, "UChar (from ICU) is assumed to always be 2-bytes!");
 static_assert(PLATFORM_LITTLE_ENDIAN, "ICU data is only built for little endian platforms. You'll need to rebuild the data for your platform and update this code!");
 
-#if WITH_ICU_V64 && PLATFORM_WINDOWS
+
+#if WITH_ICU_V78 && PLATFORM_WINDOWS
+	static_assert(sizeof(icu::Calendar) == 264, "icu::Calendar should be 264-bytes! Ensure relevant includes are wrapped in PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING and PRAGMA_POP_PLATFORM_DEFAULT_PACKING.");
+#elif WITH_ICU_V64 && PLATFORM_WINDOWS
 	static_assert(sizeof(icu::Calendar) == 616, "icu::Calendar should be 616-bytes! Ensure relevant includes are wrapped in PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING and PRAGMA_POP_PLATFORM_DEFAULT_PACKING.");
 #endif
 
@@ -103,7 +107,13 @@ FICUInternationalization::FICUInternationalization(FInternationalization* const 
 
 bool FICUInternationalization::Initialize()
 {
+	UVersionInfo VersionInfo;
+	u_getVersion(VersionInfo);
+	UE_LOGF(LogICUInternationalization, Display, "Initializing ICU version %d.%d...", VersionInfo[0], VersionInfo[1]);
+	
 	UErrorCode ICUStatus = U_ZERO_ERROR;
+
+	
 
 #if NEEDS_ICU_DLLS
 	LoadDLLs();
@@ -124,11 +134,17 @@ bool FICUInternationalization::Initialize()
 		if (FPaths::DirectoryExists(PotentialDataDirectory))
 		{
 			u_setDataDirectory(StringCast<char>(*PotentialDataDirectory).Get());
-#if WITH_ICU_V64
+#if WITH_ICU_V78
+			ICUDataDirectory = PotentialDataDirectory / TEXT("icudt78l") / TEXT(""); // We include the sub-folder here as it prevents ICU I/O requests outside of this folder
+#elif WITH_ICU_V64
 			ICUDataDirectory = PotentialDataDirectory / TEXT("icudt64l") / TEXT(""); // We include the sub-folder here as it prevents ICU I/O requests outside of this folder
-#else	// WITH_ICU_V64
+#else
 			ICUDataDirectory = PotentialDataDirectory / TEXT("icudt53l") / TEXT(""); // We include the sub-folder here as it prevents ICU I/O requests outside of this folder
-#endif	// WITH_ICU_V64
+#endif
+			// Normalize so the path is in the same form (lowercased on Windows) that OpenDataFile
+			// produces via FPaths::NormalizeFilename — ensures StartsWith comparisons don't fail
+			// due to casing mismatches on case-insensitive platforms.
+			FPaths::NormalizeFilename(ICUDataDirectory);
 			break;
 		}
 	}
@@ -155,6 +171,10 @@ bool FICUInternationalization::Initialize()
 	udata_setFileAccess(UDATA_FILES_FIRST, &ICUStatus); // We always need to load loose ICU data files
 	u_setDataFileFunctions(this, &FICUInternationalization::OpenDataFile, &FICUInternationalization::CloseDataFile, &ICUStatus);
 	u_init(&ICUStatus);
+	if (U_SUCCESS(ICUStatus))
+	{
+		UE_LOGF(LogICUInternationalization, Display, "ICU %d.%d initialized successfully. Data: %ls", VersionInfo[0], VersionInfo[1], *ICUDataDirectory);
+	}
 	checkf(U_SUCCESS(ICUStatus), TEXT("Failed to open ICUInternationalization data file, missing or corrupt?"));
 
 	FICURegexManager::Create();
@@ -202,6 +222,7 @@ bool FICUInternationalization::Initialize()
 
 void FICUInternationalization::Terminate()
 {
+	UE_LOGF(LogICUInternationalization, Display, "Shutting down ICU internationalization");
 	InvariantGregorianCalendar.Reset();
 
 	FICURegexManager::Destroy();
@@ -769,7 +790,21 @@ UDate FICUInternationalization::UEDateTimeToICUDate(const FDateTime& DateTime)
 	return ICUDate;
 }
 
+/**
+ * Callback installed via u_setDataFileFunctions(), replacing ICU's default fopen()/mmap() data loading.
+ * ICU's native file I/O bypasses UE's virtual filesystem and is unavailable on some platforms; this
+ * implementation routes all ICU data file access through IFileManager and caches loaded files by path.
+ *
+ * OutLength is new in ICU 78. initAliasData() (ucnv_io.cpp) now validates each loaded file's size via
+ * udata_getLength() before use. Without a valid length, udata_getLength() returns -1 and u_init() fails
+ * with U_INVALID_FORMAT_ERROR. ICU's native paths populate UDataMemory::length from the OS file size
+ * automatically; the callback path had no equivalent until this parameter was added.
+ */
+#if WITH_ICU_V78
+UBool FICUInternationalization::OpenDataFile(const void* InContext, void** OutFileContext, void** OutContents, const char* InPath, int32_t* OutLength)
+#else
 UBool FICUInternationalization::OpenDataFile(const void* InContext, void** OutFileContext, void** OutContents, const char* InPath)
+#endif
 {
 	LLM_SCOPE_BYNAME(TEXT("Localization/ICU"));
 
@@ -820,6 +855,9 @@ UBool FICUInternationalization::OpenDataFile(const void* InContext, void** OutFi
 				CachedDataFileBytesInUseCount = DataFileBytesInUseCount;
 			}
 #endif
+				This->TotalCachedFileDataBytes += FileSize;
+				UE_LOGF(LogICUInternationalization, Verbose, "Loaded: %ls (%.1f KB, %d files cached, %.1f KB total)",
+					*PathStr, static_cast<double>(FileSize) / 1024.0, This->PathToCachedFileDataMap.Num(), static_cast<double>(This->TotalCachedFileDataBytes) / 1024.0);
 		}
 	}
 
@@ -833,6 +871,15 @@ UBool FICUInternationalization::OpenDataFile(const void* InContext, void** OutFi
 
 		// Use the buffer from the cached file data.
 		*OutContents = CachedFileData->Buffer;
+
+#if WITH_ICU_V78
+		// ICU 78 requires the data length for integrity validation in initAliasData (ucnv_io.cpp).
+		// OutLength is always non-null — ICU's uprv_mapFileFromCallback always passes a valid pointer.
+		// An if-guard would silently return true without writing the length, causing udata_getLength()
+		// to return -1 and a deferred U_INVALID_FORMAT_ERROR at u_init() rather than failing here.
+		checkf(OutLength, TEXT("uprv_mapFileFromCallback must always pass a non-null OutLength — contract of UE Patch 2 to ICU 78 (umapfile.cpp)"));
+		*OutLength = CachedFileData->FileSize;
+#endif
 
 		return true;
 	}
@@ -879,6 +926,10 @@ void FICUInternationalization::CloseDataFile(const void* InContext, void* const 
 		}
 #endif
 
+		This->TotalCachedFileDataBytes -= CachedFileData->FileSize;
+		UE_LOGF(LogICUInternationalization, Verbose, "Unloaded: %ls (%.1f KB, %d files remain, %.1f KB total)",
+			**Path, CachedFileData->FileSize / 1024.0, This->PathToCachedFileDataMap.Num() - 1, static_cast<double>(This->TotalCachedFileDataBytes) / 1024.0);
+
 		// Delete the cached file data.
 		This->PathToCachedFileDataMap.Remove(*Path);
 	}
@@ -887,17 +938,21 @@ void FICUInternationalization::CloseDataFile(const void* InContext, void* const 
 	delete Path;
 }
 
-FICUInternationalization::FICUCachedFileData::FICUCachedFileData(const int64 FileSize)
+FICUInternationalization::FICUCachedFileData::FICUCachedFileData(const int64 InFileSize)
 	: ReferenceCount(0)
-	, Buffer(FICUOverrides::Malloc(nullptr, FileSize))
+	, FileSize(static_cast<int32>(InFileSize))
+	, Buffer(FICUOverrides::Malloc(nullptr, InFileSize))
 {
+	checkf(InFileSize <= static_cast<int64>(TNumericLimits<int32>::Max()), TEXT("ICU data file exceeds int32 capacity: %lld bytes"), InFileSize);
 }
 
 FICUInternationalization::FICUCachedFileData::FICUCachedFileData(FICUCachedFileData&& Source)
 	: ReferenceCount(Source.ReferenceCount)
+	, FileSize(Source.FileSize)
 	, Buffer(Source.Buffer)
 {
 	Source.ReferenceCount = 0;
+	Source.FileSize = 0;
 	Source.Buffer = nullptr;
 }
 
