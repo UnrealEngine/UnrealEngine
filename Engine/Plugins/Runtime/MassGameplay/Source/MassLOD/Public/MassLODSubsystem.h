@@ -51,7 +51,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FVector Location;
 	FRotator Rotation;
+
+	/** Effective horizontal field of view in degrees at the viewer's actual viewport. */
 	float FOV = 90.0f;
+
+	/** Effective viewport aspect ratio (W/H) used when constructing the cull frustum. */
 	float AspectRatio = 16.0f / 9.0f;
 
 	bool bEnabled = true;

@@ -8,7 +8,9 @@
 #include "Engine/World.h"
 #include "MassSimulationSubsystem.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Engine/LocalPlayer.h"
 #include "GameFramework/Pawn.h"
+#include "SceneView.h"
 #if WITH_EDITOR
 #include "CoreGlobals.h" // GIsEditor
 #include "Editor.h" // GEditor
@@ -375,13 +377,27 @@ void UMassLODSubsystem::SynchronizeViewers()
 				ViewerInfo.Rotation = PlayerCameraRotation;
 			}
 
-			// Try to fetch a more precise FOV
-			if (ViewerAsPlayerController->PlayerCameraManager)
+			int32 ViewportSizeX = 0;
+			int32 ViewportSizeY = 0;
+			ViewerAsPlayerController->GetViewportSize(ViewportSizeX, ViewportSizeY);
+			const ULocalPlayer* LocalPlayer = ViewerAsPlayerController->GetLocalPlayer();
+			// On a dedicated server GetViewportSize returns (0,0) so leave FOV and AspectRatio at their defaults.
+			if (ViewerAsPlayerController->PlayerCameraManager && LocalPlayer && ViewportSizeX > 0 && ViewportSizeY > 0)
 			{
-				ViewerInfo.FOV = ViewerAsPlayerController->PlayerCameraManager->GetFOVAngle();
+				FMinimalViewInfo ViewInfo = ViewerAsPlayerController->PlayerCameraManager->GetCameraCacheView();
+				if (ViewInfo.ProjectionMode == ECameraProjectionMode::Perspective)
+				{
+					const FIntRect ViewRect(0, 0, ViewportSizeX, ViewportSizeY);
+					FSceneViewProjectionData ProjectionData;
+					ProjectionData.SetViewRectangle(ViewRect);
+					FMinimalViewInfo::CalculateProjectionMatrixGivenViewRectangle(ViewInfo, LocalPlayer->AspectRatioAxisConstraint, ViewRect, ProjectionData);
 
-				// @todo need to find a way to retrieve aspect ratio, this does not seems to work
-				//ViewerInfo.AspectRatio = MinViewInfo.AspectRatio;
+					const FMatrix& Proj = ProjectionData.ProjectionMatrix;
+					const double TanHalfH = (FMath::Abs(Proj.M[0][0]) > UE_KINDA_SMALL_NUMBER) ? 1.0 / FMath::Abs(Proj.M[0][0]) : 1.0;
+					const double TanHalfV = (FMath::Abs(Proj.M[1][1]) > UE_KINDA_SMALL_NUMBER) ? 1.0 / FMath::Abs(Proj.M[1][1]) : 1.0;
+					ViewerInfo.FOV = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan(TanHalfH) * 2.0));
+					ViewerInfo.AspectRatio = static_cast<float>(TanHalfH / TanHalfV);
+				}
 			}
 		}
 		else if (AActor* Actor = ViewerInfo.ActorViewer.Get())
