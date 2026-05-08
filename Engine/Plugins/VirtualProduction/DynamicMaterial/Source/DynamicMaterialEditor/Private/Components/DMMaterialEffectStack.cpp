@@ -122,9 +122,11 @@ bool UDMMaterialEffectStack::AddEffect(UDMMaterialEffect* InEffect)
 
 	if (GUndo)
 	{
+		Modify();
 		InEffect->Modify();
 	}
 
+	Effects.Remove(nullptr);
 	TArray<UDMMaterialEffect*> IncompatibleEffects = GetIncompatibleEffects(InEffect);
 
 	if (IncompatibleEffects.Num() == 1)
@@ -219,6 +221,11 @@ bool UDMMaterialEffectStack::MoveEffect(int32 InIndex, int32 InNewIndex)
 
 	UDMMaterialEffect* MovedEffect = Effects[InIndex];
 
+	if (GUndo)
+	{
+		Modify();
+	}
+
 	Effects.RemoveAt(InIndex, EAllowShrinking::No); // Don't allow shrinking.
 	Effects.Insert(MovedEffect, InNewIndex);
 
@@ -262,6 +269,7 @@ UDMMaterialEffect* UDMMaterialEffectStack::RemoveEffect(int32 InIndex)
 
 	if (GUndo)
 	{
+		Modify();
 		Effect->Modify();
 	}
 
@@ -480,7 +488,7 @@ TArray<UDMMaterialEffect*> UDMMaterialEffectStack::GetIncompatibleEffects(UDMMat
 
 	for (const TObjectPtr<UDMMaterialEffect>& Effect : Effects)
 	{
-		if (!Effect->IsCompatibleWith(InEffect))
+		if (!Effect || !Effect->IsCompatibleWith(InEffect))
 		{
 			IncompatibleEffects.Add(Effect);
 		}
@@ -502,7 +510,7 @@ TArray<UDMMaterialEffect*> UDMMaterialEffectStack::RemoveIncompatibleEffects(UDM
 	{
 		UDMMaterialEffect* Effect = Effects[Index];
 
-		if (!Effect->IsCompatibleWith(InEffect))
+		if (!Effect || !Effect->IsCompatibleWith(InEffect))
 		{
 			IncompatibleEffects.Add(Effect);
 			RemoveEffect(Index);
