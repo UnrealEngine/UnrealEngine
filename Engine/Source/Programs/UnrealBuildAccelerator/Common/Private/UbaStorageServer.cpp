@@ -210,7 +210,6 @@ namespace uba
 				SCOPED_WRITE_LOCK(m_connectionInfoLock, lock);
 				auto findIt = m_connectionInfo.find(clientId);
 				bool found = findIt != m_connectionInfo.end();
-				UBA_ASSERT(found);
 				if (found)
 				{
 					info = std::move(findIt->second);
