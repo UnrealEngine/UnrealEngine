@@ -981,6 +981,13 @@ namespace UE::Mutable::Private
        		break;
         }
 
+        case EOpType::MI_SKELETALMESHOBJECT_BREAK:
+        {
+        	const FOperation::MaterialSkeletalMeshObjectBreakArgs Args = program.GetOpArgs<FOperation::MaterialSkeletalMeshObjectBreakArgs>(at);
+        	f(Args.SkeletalMeshObject);
+        	break;
+        }
+        	
         case EOpType::MI_SKELETALMESH_BREAK:
         {
         	const FOperation::MaterialSkeletalMeshBreakArgs Args = program.GetOpArgs<FOperation::MaterialSkeletalMeshBreakArgs>(at);

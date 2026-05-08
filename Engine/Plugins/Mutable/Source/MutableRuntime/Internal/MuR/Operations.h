@@ -519,6 +519,9 @@ namespace UE::Mutable::Private
 		MI_SWITCH,
     	
         /** Get a material from a given skeletal mesh */
+		MI_SKELETALMESHOBJECT_BREAK,
+
+    	/** Get a material from a given skeletal mesh */
 		MI_SKELETALMESH_BREAK,
 
         /** Get a material from a given skeletal mesh slot */
@@ -795,12 +798,18 @@ namespace UE::Mutable::Private
 			CONSTANT_LIST_UINT32 ImageParameterAddress;
 		};
 
-    	struct MaterialSkeletalMeshBreakArgs
+    	struct MaterialSkeletalMeshObjectBreakArgs
     	{
-    		CONSTANT_STRING SlotNameStringIndex;
-    		ADDRESS SkeletalMesh;
+    		CONSTANT_NAME SlotName;
+    		ADDRESS SkeletalMeshObject;
     	};
 
+    	struct MaterialSkeletalMeshBreakArgs
+    	{
+    		CONSTANT_NAME SlotName;
+    		ADDRESS SkeletalMesh;
+    	};
+    	
     	struct MeshSkeletalMeshBreakArgs
     	{
     		PARAMETER SkeletalMeshParameter;

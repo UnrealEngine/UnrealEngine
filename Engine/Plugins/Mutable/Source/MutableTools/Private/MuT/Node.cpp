@@ -110,13 +110,14 @@
 #include "MuT/NodeMaterialSwitch.h"
 #include "MuT/NodeMaterialVariation.h"
 #include "MuT/NodeMaterialParameter.h"
-#include "MuT/NodeMaterialSkeletalMeshBreak.h"
+#include "MuT/NodeMaterialSkeletalMeshObjectBreak.h"
 #include "MuT/NodeMeshExternal.h"
 #include "MuT/NodeScalarExternal.h"
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/NodeSkeletalMeshObjectParameter.h"
 #include "MuT/NodeMaterialModify.h"
+#include "MuT/NodeMaterialSkeletalMeshBreak.h"
 #include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshTransformInMesh.h"
 #include "MuT/NodeMeshTransformWithBone.h"
@@ -296,6 +297,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeMaterialVariation::StaticType = FNodeType(Node::EType::MaterialVariation, NodeMaterial::GetStaticType());
 	FNodeType NodeMaterialParameter::StaticType = FNodeType(Node::EType::MaterialParameter, NodeMaterial::GetStaticType());
 	FNodeType NodeMaterialExternal::StaticType = FNodeType(Node::EType::MaterialExternal, NodeMaterial::GetStaticType());
+	FNodeType NodeMaterialSkeletalMeshObjectBreak::StaticType = FNodeType(Node::EType::MaterialSkeletalMeshObjectBreak, NodeMaterial::GetStaticType());
 	FNodeType NodeMaterialSkeletalMeshBreak::StaticType = FNodeType(Node::EType::MaterialSkeletalMeshBreak, NodeMaterial::GetStaticType());
 	FNodeType NodeMaterialModify::StaticType = FNodeType(Node::EType::MaterialModify, NodeMaterial::GetStaticType());
 	

@@ -1401,6 +1401,8 @@ enum class ECustomizableObjectVersions : int32
 	MultipleMeshesPerLOD,
 
 	SK_CONVERT,
+	
+	MI_SKELETALMESHOBJECT_BREAK,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

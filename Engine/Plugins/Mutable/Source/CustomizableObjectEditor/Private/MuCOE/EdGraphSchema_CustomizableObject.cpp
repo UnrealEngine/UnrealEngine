@@ -115,13 +115,14 @@
 #include "Nodes/CONodeExternalOperation.h"
 #include "Nodes/CONodeExternalTypeParameter.h"
 #include "Nodes/CONodeRemoveMesh.h"
-#include "Nodes/CONodeSkeletalMeshBreak.h"
+#include "Nodes/CONodeSkeletalMeshObjectBreak.h"
 #include "Nodes/CONodeMutableSkeletalMeshMake.h"
 #include "Nodes/CONodeSkeletalMeshVariation.h"
 #include "Nodes/CONodeMutableSkeletalMeshMerge.h"
 #include "Nodes/CONodeMutableSkeletalMeshModify.h"
 #include "Nodes/CONodeMutableSkeletalMeshMorph.h"
 #include "Nodes/CONodeMutableSkeletalMeshTransformWithBone.h"
+#include "Nodes/CONodeSkeletalMeshBreak_V2.h"
 #include "Nodes/CONodeTransformWithBone.h"
 #include "Nodes/CONodeTransformInMesh.h"
 #include "Nodes/CONodeSwitch.h"
@@ -304,10 +305,10 @@ const FName UEdGraphSchema_CustomizableObject::PC_Modifier("modifier");
 const FName UEdGraphSchema_CustomizableObject::PC_Mesh("mesh");
 const FName UEdGraphSchema_CustomizableObject::PC_SkeletalMesh("skeletalMesh");
 const FName UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough("passThroughSkeletalMesh");
-const FName UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_PassthroughParameter("passThroughParameterSkeletalMesh");
+const FName UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Object("passThroughParameterSkeletalMesh");
 const FName UEdGraphSchema_CustomizableObject::PC_Texture("image");
 const FName UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough("passThroughImage");
-const FName UEdGraphSchema_CustomizableObject::PC_Texture_PassthroughParameter("passThroughParameterImage");
+const FName UEdGraphSchema_CustomizableObject::PC_Texture_Object("passThroughParameterImage");
 const FName UEdGraphSchema_CustomizableObject::PC_Projector("projector");
 const FName UEdGraphSchema_CustomizableObject::PC_GroupProjector("groupProjector");
 const FName UEdGraphSchema_CustomizableObject::PC_Color("color");
@@ -577,9 +578,9 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshTransformWithBone>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeClipSkeletalMeshWithSkeletalMesh>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeSkeletalMeshParameter>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshBreak>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMake>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMerge>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshBreak_V2>(),
 		};
 			
 		AddNewNodeCategoryActionsFiltered(DeveloperModeMeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_SkeletalMesh), GeneralGrouping, Filter);
@@ -588,10 +589,11 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 	{
 		UCustomizableObjectNode* DeveloperModeMeshTemplateNodes[]
 		{
+			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshObjectBreak>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshMake>(),
 		};
 			
-		AddNewNodeCategoryActionsFiltered(DeveloperModeMeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_SkeletalMesh_Passthrough), GeneralGrouping, Filter);
+		AddNewNodeCategoryActionsFiltered(DeveloperModeMeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_SkeletalMesh_Object), GeneralGrouping, Filter);
 	}
 	
 	{
@@ -975,7 +977,7 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 			const FLinearColor Color = AssetDefinitionRegistry->GetAssetDefinitionForClass(USkeletalMesh::StaticClass())->GetAssetColor();
 			PinCategoryColors.Add(PC_SkeletalMesh, Color);
 			PinCategoryColors.Add(PC_SkeletalMesh_Passthrough, Color); 	
-			PinCategoryColors.Add(PC_SkeletalMesh_PassthroughParameter, Color);
+			PinCategoryColors.Add(PC_SkeletalMesh_Object, Color);
 		}
 		
 		{
@@ -987,7 +989,7 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 			const FLinearColor Color = AssetDefinitionRegistry->GetAssetDefinitionForClass(UTexture::StaticClass())->GetAssetColor();
 			PinCategoryColors.Add(PC_Texture, Color);
 			PinCategoryColors.Add(PC_Texture_Passthrough, Color);	
-			PinCategoryColors.Add(PC_Texture_PassthroughParameter, Color);	
+			PinCategoryColors.Add(PC_Texture_Object, Color);	
 		}
 
 		{
@@ -1663,7 +1665,7 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 	{
 		return TEXT("Passthrough Skeletal Mesh");
 	}
-	else if (PinCategory == PC_SkeletalMesh_PassthroughParameter)
+	else if (PinCategory == PC_SkeletalMesh_Object)
 	{
 		return TEXT("Passthrough Skeletal Mesh");
 	}
@@ -1675,7 +1677,7 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 	{
 		return TEXT("Passthrough Texture");
 	}
-	else if (PinCategory == PC_Texture_PassthroughParameter)
+	else if (PinCategory == PC_Texture_Object)
 	{
 		return TEXT("Passthrough Texture");
 	}
@@ -1791,7 +1793,7 @@ FText UEdGraphSchema_CustomizableObject::GetPinFriendlyName(const FName& PinCate
 	{
 		return LOCTEXT("Skeletal_Mesh_Pin_FriendlyName", "Skeletal Mesh");
 	}
-	else if (PinCategory == PC_SkeletalMesh_PassthroughParameter)
+	else if (PinCategory == PC_SkeletalMesh_Object)
 	{
 		return LOCTEXT("Passthrough_Skeletal_Mesh_Pin_FriendlyName", "Skeletal Mesh");
 	}
@@ -1799,7 +1801,7 @@ FText UEdGraphSchema_CustomizableObject::GetPinFriendlyName(const FName& PinCate
 	{
 		return LOCTEXT("Texture_Pin_FriendlyName", "Texture");
 	}
-	else if (PinCategory == PC_Texture_PassthroughParameter)
+	else if (PinCategory == PC_Texture_Object)
 	{
 		return LOCTEXT("Passthrough_Texture_Pin_FriendlyName", "Texture");
 	}
@@ -1844,7 +1846,7 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName&
 	{
 		return LOCTEXT("Passthrough_Skeletal_Mesh_Pin_Category", "Passthrough Skeletal Mesh");
 	}
-	else if (PinCategory == PC_SkeletalMesh_PassthroughParameter)
+	else if (PinCategory == PC_SkeletalMesh_Object)
 	{
 		return LOCTEXT("Passthrough_Parameter_Skeletal_Mesh_Pin_Category", "Passthrough Skeletal Mesh");
 	}
@@ -1856,7 +1858,7 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName&
 	{
 		return LOCTEXT("Passthrough_Texture_Pin_Category", "Passthrough Texture");
 	}
-	else if (PinCategory == PC_Texture_PassthroughParameter)
+	else if (PinCategory == PC_Texture_Object)
 	{
 		return LOCTEXT("Passthrough_Texture_Pin_Category", "Passthrough Texture");
 	}
@@ -1945,9 +1947,9 @@ FText UEdGraphSchema_CustomizableObject::GetPinSubCategoryFriendlyName(const FNa
 bool UEdGraphSchema_CustomizableObject::IsPassthrough(const FName& PinCategory)
 {
 	return PinCategory == PC_Texture_Passthrough || 
-		PinCategory == PC_Texture_PassthroughParameter ||
+		PinCategory == PC_Texture_Object ||
 		PinCategory == PC_SkeletalMesh_Passthrough ||
-		PinCategory == PC_SkeletalMesh_PassthroughParameter;
+		PinCategory == PC_SkeletalMesh_Object;
 }
 
 TSharedPtr<IAssetReferenceFilter> UEdGraphSchema_CustomizableObject::MakeAssetReferenceFilter(const UEdGraph* Graph)

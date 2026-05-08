@@ -6591,28 +6591,26 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::MI_SKELETALMESH_BREAK:
+		case EOpType::MI_SKELETALMESHOBJECT_BREAK:
 		{
-			MUTABLE_CPUPROFILER_SCOPE(RunCodeMaterial_MI_SKELETALMESH_BREAK);
+			MUTABLE_CPUPROFILER_SCOPE(MI_SKELETALMESHOBJECT_BREAK);
 
-			FOperation::MaterialSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::MaterialSkeletalMeshBreakArgs >(Item.At);
+			FOperation::MaterialSkeletalMeshObjectBreakArgs Args = Program.GetOpArgs<FOperation::MaterialSkeletalMeshObjectBreakArgs >(Item.At);
 			
 			switch (Item.Stage)
 			{
 			case 0:
 				{
-					check(Program.ConstantStrings.IsValidIndex(Args.SlotNameStringIndex));
-					const FString& SlotName = Program.ConstantStrings[Args.SlotNameStringIndex];
-					check (!SlotName.IsEmpty())
+					const FName& SlotName = Program.ConstantNames[Args.SlotName];
 				
 					// Request the preparation of the skeletal mesh before doing any work
 					AddOp( FScheduledOp( Item.At, Item, 1),
-						   FScheduledOp( Args.SkeletalMesh, Item));
+						   FScheduledOp( Args.SkeletalMeshObject, Item));
 					break;
 				}
 			case 1:
 				{
-					TManagedPtr<const FSkeletalMesh> LoadedSkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMesh, Item));
+					TManagedPtr<const FSkeletalMesh> LoadedSkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMeshObject, Item));
 					
 					TPassthroughObjectPtr<USkeletalMesh> PassthroughMesh = LoadedSkeletalMesh->PassthroughObject;
 					check(PassthroughMesh);
@@ -6621,7 +6619,7 @@ namespace UE::Mutable::Private
 					if (USkeletalMesh* EngineSkeletalMesh = PassthroughMesh.Get())
 					{
 						// From the Skeletal mesh get the material in the override slot with the provided name.
-						const FString& SlotName = Program.ConstantStrings[Args.SlotNameStringIndex];
+						const FName& SlotName = Program.ConstantNames[Args.SlotName];
 						FSkeletalMaterial* FoundSlotNameMaterial = EngineSkeletalMesh->GetMaterials().FindByPredicate(
 						[SlotName](const FSkeletalMaterial& Material)
 						{
@@ -6649,7 +6647,71 @@ namespace UE::Mutable::Private
 			break;
 		}
 			
-		default: unimplemented();
+		case EOpType::MI_SKELETALMESH_BREAK:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(MI_SKELETALMESH_BREAK);
+
+			FOperation::MaterialSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::MaterialSkeletalMeshBreakArgs >(Item.At);
+		
+			switch (Item.Stage)
+			{
+			case 0:
+				{
+					
+					// Request the preparation of the skeletal mesh before doing any work
+					AddOp(FScheduledOp( Item.At, Item, 1),
+						FScheduledOp( Args.SkeletalMesh, Item));
+					break;
+				}
+			case 1:
+				{
+					const FName& SlotName = Program.ConstantNames[Args.SlotName];
+			
+					const TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMesh, Item));
+					if (SkeletalMesh)
+					{
+						const int32 Index = SkeletalMesh->MaterialSlotNames.Find(SlotName);
+						if (Index != INDEX_NONE)
+						{
+							const TVariant<FOperation::ADDRESS, TManagedPtr<const FMaterial>>& LazyMaterial = SkeletalMesh->MaterialSlotMaterials[Index];
+							if (LazyMaterial.IsType<TManagedPtr<const FMaterial>>())
+							{
+								StoreMaterial(Item, LazyMaterial.Get<TManagedPtr<const FMaterial>>());
+							}
+							else
+							{
+								AddOp(FScheduledOp(Item.At, Item, 2),
+									FScheduledOp(LazyMaterial.Get<FOperation::ADDRESS>(), Item));
+							}
+						}
+						else
+						{
+							StoreMaterial(Item, nullptr);
+						}
+					}
+					else
+					{
+						StoreMaterial(Item, nullptr);
+					}
+					
+					break;
+				}
+			case 2:
+				{
+					TManagedPtr<const FMaterial> Material = LoadMaterial(Item);
+					StoreMaterial(Item, Material);
+					break;
+				}
+
+			default:
+				unimplemented();
+			}
+		
+			break;
+		}
+			
+		default: 
+			unimplemented();
 		}
 	}
 

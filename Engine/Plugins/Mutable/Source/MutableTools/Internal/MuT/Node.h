@@ -197,6 +197,7 @@ namespace UE::Mutable::Private
 			MaterialVariation,
 			MaterialParameter,
 			MaterialExternal,
+			MaterialSkeletalMeshObjectBreak,
 			MaterialSkeletalMeshBreak,
 			MaterialModify,
 			

@@ -4,10 +4,10 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
-#include "CONodeSkeletalMeshBreak.generated.h"
+#include "CONodeSkeletalMeshBreak_V2.generated.h"
 
 UCLASS(MinimalAPI)
-class UCONodeSkeletalMeshBreakPinData : public UCustomizableObjectNodePinData
+class UCONodeSkeletalMeshBreakPinData_V2 : public UCustomizableObjectNodePinData
 {
 	GENERATED_BODY()
 
@@ -19,7 +19,7 @@ public:
 
 
 UCLASS(MinimalAPI)
-class UCONodeSkeletalMeshBreak : public UCustomizableObjectNode
+class UCONodeSkeletalMeshBreak_V2 : public UCustomizableObjectNode
 {
 	GENERATED_BODY()
 
@@ -53,7 +53,7 @@ private:
 
 	bool IsMaterialOutputPin(const UEdGraphPin& Pin) const;
 
-	bool CreateMaterialOutputPin(UCONodeSkeletalMeshBreakPinData* InPinData);
+	bool CreateMaterialOutputPin(UCONodeSkeletalMeshBreakPinData_V2* InPinData);
 
 protected:
 	

@@ -45,6 +45,7 @@
 
 namespace UE::Mutable::Private
 {
+	class NodeMaterialSkeletalMeshBreak;
 	class NodeSkeletalMeshClipWithSkeletalMesh;
 	class NodeImageObject;
 	class NodeSkeletalMeshObjectConvert;
@@ -62,7 +63,7 @@ namespace UE::Mutable::Private
 	class NodeSkeletalMeshSwitch;
 	class NodeMaterialExternal;
 	class NodeScalarExternal;
-	class NodeMaterialSkeletalMeshBreak;
+	class NodeMaterialSkeletalMeshObjectBreak;
 	class NodeImageExternal;
 	class NodeMeshExternal;
 	class ASTOpMaterialModify;
@@ -706,6 +707,7 @@ namespace UE::Mutable::Private
 		void GenerateMaterial_Variation(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialVariation* node);
 		void GenerateMaterial_Parameter(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialParameter* node);
 		void GenerateMaterial_External(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialExternal* node);
+    	void GenerateMaterial_BreakSkeletalMeshObject(const FMaterialGenerationOptions&, FMaterialGenerationResult& OutResult, const NodeMaterialSkeletalMeshObjectBreak* InNode);
     	void GenerateMaterial_BreakSkeletalMesh(const FMaterialGenerationOptions&, FMaterialGenerationResult& OutResult, const NodeMaterialSkeletalMeshBreak* InNode);
 		void GenerateMaterial_Modify(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialModify* node);
 
