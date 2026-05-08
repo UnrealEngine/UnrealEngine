@@ -326,7 +326,8 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API BOOL RTFM_TlsSetValue(DWORD dwTlsIn
 {
 	LPVOID OriginalValue = TlsGetValue(dwTlsIndex);
 
-	AutoRTFM::ForTheRuntime::RegisterOnAbortFromTheOpen([dwTlsIndex, OriginalValue] { TlsSetValue(dwTlsIndex, OriginalValue); });
+	AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>(
+		[dwTlsIndex, OriginalValue] { TlsSetValue(dwTlsIndex, OriginalValue); });
 
 	return TlsSetValue(dwTlsIndex, lpTlsValue);
 }
@@ -335,7 +336,8 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API BOOL RTFM_FlsSetValue(DWORD dwFlsIn
 {
 	LPVOID OriginalValue = FlsGetValue(dwFlsIndex);
 
-	AutoRTFM::ForTheRuntime::RegisterOnAbortFromTheOpen([dwFlsIndex, OriginalValue] { FlsSetValue(dwFlsIndex, OriginalValue); });
+	AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>(
+		[dwFlsIndex, OriginalValue] { FlsSetValue(dwFlsIndex, OriginalValue); });
 
 	return FlsSetValue(dwFlsIndex, lpFlsValue);
 }

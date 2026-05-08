@@ -892,3 +892,509 @@ TEST_CASE("Open.Collision")
     }
 }
 #endif // AUTORTFM_SANITIZER
+
+TEST_CASE("Open.OpenBehavior.OnCommit")
+{
+    SECTION("SameAsClosed.FromOpen.Commit")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Commit([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([&Value]
+                {
+                    Value = 77;
+                });
+                // Default behavior would run the work immediately here; SameAsClosed
+                // defers it until commit.
+                REQUIRE(Value == 55);
+            });
+            REQUIRE(Value == 55);
+        });
+        REQUIRE(Value == 77);
+    }
+
+    SECTION("SameAsClosed.FromOpen.Abort")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Abort([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([&Value]
+                {
+                    Value = 77;
+                });
+            });
+            AutoRTFM::AbortTransaction();
+        });
+        REQUIRE(Value == 55);
+    }
+
+    SECTION("Default.FromOpen.RunsImmediately")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Commit([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::OnCommit([&Value]
+                {
+                    Value = 77;
+                });
+                REQUIRE(Value == 77);
+            });
+        });
+        REQUIRE(Value == 77);
+    }
+
+    SECTION("SameAsClosed.NoTransaction.RunsImmediately")
+    {
+        int Value = 55;
+        AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([&Value]
+        {
+            Value = 77;
+        });
+        REQUIRE(Value == 77);
+    }
+}
+
+TEST_CASE("Open.OpenBehavior.OnPreAbort")
+{
+    AUTORTFM_SCOPED_DISABLE_RETRY();
+
+    SECTION("SameAsClosed.FromOpen.Abort")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Abort([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::OnPreAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([&Value]
+                {
+                    Value = 77;
+                });
+            });
+            AutoRTFM::AbortTransaction();
+        });
+        REQUIRE(Value == 77);
+    }
+
+    SECTION("SameAsClosed.FromOpen.Commit")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Commit([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::OnPreAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([&Value]
+                {
+                    Value = 77;
+                });
+            });
+        });
+        REQUIRE(Value == 55);
+    }
+
+    SECTION("Default.FromOpen.Ignored")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Abort([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::OnPreAbort([&Value]
+                {
+                    Value = 77;
+                });
+            });
+            AutoRTFM::AbortTransaction();
+        });
+        REQUIRE(Value == 55);
+    }
+}
+
+TEST_CASE("Open.OpenBehavior.OnAbort")
+{
+    AUTORTFM_SCOPED_DISABLE_RETRY();
+
+    SECTION("SameAsClosed.FromOpen.Abort")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Abort([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([&Value]
+                {
+                    Value = 77;
+                });
+            });
+            AutoRTFM::AbortTransaction();
+        });
+        REQUIRE(Value == 77);
+    }
+
+    SECTION("SameAsClosed.FromOpen.Commit")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Commit([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([&Value]
+                {
+                    Value = 77;
+                });
+            });
+        });
+        REQUIRE(Value == 55);
+    }
+
+    SECTION("Default.FromOpen.Ignored")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Abort([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::OnAbort([&Value]
+                {
+                    Value = 77;
+                });
+            });
+            AutoRTFM::AbortTransaction();
+        });
+        REQUIRE(Value == 55);
+    }
+
+    SECTION("SameAsClosed.NoTransaction.Ignored")
+    {
+        int Value = 55;
+        AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([&Value]
+        {
+            Value = 77;
+        });
+        REQUIRE(Value == 55);
+    }
+
+    SECTION("SameAsClosed.FromOpen.LIFO")
+    {
+        int Order = 0;
+        int FirstRanAt = -1;
+        int SecondRanAt = -1;
+        AutoRTFM::Testing::Abort([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([&]
+                {
+                    FirstRanAt = Order++;
+                });
+                AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([&]
+                {
+                    SecondRanAt = Order++;
+                });
+            });
+            AutoRTFM::AbortTransaction();
+        });
+        // OnAbort handlers run in LIFO order.
+        REQUIRE(SecondRanAt == 0);
+        REQUIRE(FirstRanAt == 1);
+    }
+}
+
+TEST_CASE("Open.OpenBehavior.OnComplete")
+{
+    SECTION("SameAsClosed.FromOpen.Commit")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Commit([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::OnComplete<AutoRTFM::EOpenBehavior::SameAsClosed>([&Value]
+                {
+                    Value = 77;
+                });
+            });
+        });
+        REQUIRE(Value == 77);
+    }
+
+    SECTION("SameAsClosed.FromOpen.Abort")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Abort([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::OnComplete<AutoRTFM::EOpenBehavior::SameAsClosed>([&Value]
+                {
+                    Value = 77;
+                });
+            });
+            AutoRTFM::AbortTransaction();
+        });
+        REQUIRE(Value == 77);
+    }
+
+    SECTION("Default.FromOpen.Ignored")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Commit([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::OnComplete([&Value]
+                {
+                    Value = 77;
+                });
+            });
+        });
+        REQUIRE(Value == 55);
+    }
+}
+
+TEST_CASE("Open.OpenBehavior.OnRetry")
+{
+    SECTION("SameAsClosed.FromOpen.NoCascade")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Commit([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::OnRetry<AutoRTFM::EOpenBehavior::SameAsClosed>([&Value]
+                {
+                    Value = 77;
+                });
+            });
+        });
+        // OnRetry only fires under cascading retry; a plain commit does not run it.
+        REQUIRE(Value == 55);
+    }
+}
+
+TEST_CASE("Open.OpenBehavior.PushOnCommitHandler")
+{
+    static int OpenBehaviorCommitKey;
+
+    SECTION("SameAsClosed.FromOpen.Commit")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Commit([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::PushOnCommitHandler<AutoRTFM::EOpenBehavior::SameAsClosed>(
+                    &OpenBehaviorCommitKey, [&Value]
+                {
+                    Value = 77;
+                });
+            });
+        });
+        REQUIRE(Value == 77);
+    }
+
+    SECTION("SameAsClosed.FromOpen.PoppedFromOpen")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Commit([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::PushOnCommitHandler<AutoRTFM::EOpenBehavior::SameAsClosed>(
+                    &OpenBehaviorCommitKey, [&Value]
+                {
+                    Value = 77;
+                });
+                AutoRTFM::PopOnCommitHandler<AutoRTFM::EOpenBehavior::SameAsClosed>(
+                    &OpenBehaviorCommitKey);
+            });
+        });
+        REQUIRE(Value == 55);
+    }
+
+    SECTION("SameAsClosed.FromOpen.PopAllFromOpen")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Commit([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::PushOnCommitHandler<AutoRTFM::EOpenBehavior::SameAsClosed>(
+                    &OpenBehaviorCommitKey, [&Value]
+                {
+                    Value = 77;
+                });
+                AutoRTFM::PushOnCommitHandler<AutoRTFM::EOpenBehavior::SameAsClosed>(
+                    &OpenBehaviorCommitKey, [&Value]
+                {
+                    Value = 88;
+                });
+                AutoRTFM::PopAllOnCommitHandlers<AutoRTFM::EOpenBehavior::SameAsClosed>(
+                    &OpenBehaviorCommitKey);
+            });
+        });
+        REQUIRE(Value == 55);
+    }
+
+    SECTION("Default.FromOpen.Ignored")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Commit([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::PushOnCommitHandler(&OpenBehaviorCommitKey, [&Value]
+                {
+                    Value = 77;
+                });
+            });
+        });
+        REQUIRE(Value == 55);
+    }
+
+    SECTION("Closed.PoppedFromOpen.SameAsClosed")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Commit([&]
+        {
+            AutoRTFM::PushOnCommitHandler(&OpenBehaviorCommitKey, [&Value]
+            {
+                Value = 77;
+            });
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::PopOnCommitHandler<AutoRTFM::EOpenBehavior::SameAsClosed>(
+                    &OpenBehaviorCommitKey);
+            });
+        });
+        REQUIRE(Value == 55);
+    }
+}
+
+TEST_CASE("Open.OpenBehavior.PushOnAbortHandler")
+{
+    static int OpenBehaviorAbortKey;
+
+    SECTION("SameAsClosed.FromOpen.Abort")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Abort([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::PushOnAbortHandler<AutoRTFM::EOpenBehavior::SameAsClosed>(
+                    &OpenBehaviorAbortKey, [&Value]
+                {
+                    Value = 77;
+                });
+            });
+            AutoRTFM::AbortTransaction();
+        });
+        REQUIRE(Value == 77);
+    }
+
+    SECTION("SameAsClosed.FromOpen.PoppedFromOpen")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Abort([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::PushOnAbortHandler<AutoRTFM::EOpenBehavior::SameAsClosed>(
+                    &OpenBehaviorAbortKey, [&Value]
+                {
+                    Value = 77;
+                });
+                AutoRTFM::PopOnAbortHandler<AutoRTFM::EOpenBehavior::SameAsClosed>(
+                    &OpenBehaviorAbortKey);
+            });
+            AutoRTFM::AbortTransaction();
+        });
+        REQUIRE(Value == 55);
+    }
+
+    SECTION("SameAsClosed.FromOpen.PopAllFromOpen")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Abort([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::PushOnAbortHandler<AutoRTFM::EOpenBehavior::SameAsClosed>(
+                    &OpenBehaviorAbortKey, [&Value]
+                {
+                    Value = 77;
+                });
+                AutoRTFM::PushOnAbortHandler<AutoRTFM::EOpenBehavior::SameAsClosed>(
+                    &OpenBehaviorAbortKey, [&Value]
+                {
+                    Value = 88;
+                });
+                AutoRTFM::PopAllOnAbortHandlers<AutoRTFM::EOpenBehavior::SameAsClosed>(
+                    &OpenBehaviorAbortKey);
+            });
+            AutoRTFM::AbortTransaction();
+        });
+        REQUIRE(Value == 55);
+    }
+
+    SECTION("Default.FromOpen.Ignored")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Abort([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::PushOnAbortHandler(&OpenBehaviorAbortKey, [&Value]
+                {
+                    Value = 77;
+                });
+            });
+            AutoRTFM::AbortTransaction();
+        });
+        REQUIRE(Value == 55);
+    }
+
+    SECTION("Closed.PoppedFromOpen.SameAsClosed")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Abort([&]
+        {
+            AutoRTFM::PushOnAbortHandler(&OpenBehaviorAbortKey, [&Value]
+            {
+                Value = 77;
+            });
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::PopOnAbortHandler<AutoRTFM::EOpenBehavior::SameAsClosed>(
+                    &OpenBehaviorAbortKey);
+            });
+            AutoRTFM::AbortTransaction();
+        });
+        REQUIRE(Value == 55);
+    }
+
+    SECTION("SameAsClosed.FromOpen.PoppedFromClosed")
+    {
+        int Value = 55;
+        AutoRTFM::Testing::Abort([&]
+        {
+            AutoRTFM::Open([&]
+            {
+                AutoRTFM::PushOnAbortHandler<AutoRTFM::EOpenBehavior::SameAsClosed>(
+                    &OpenBehaviorAbortKey, [&Value]
+                {
+                    Value = 77;
+                });
+            });
+            AutoRTFM::PopOnAbortHandler(&OpenBehaviorAbortKey);
+            AutoRTFM::AbortTransaction();
+        });
+        REQUIRE(Value == 55);
+    }
+}
