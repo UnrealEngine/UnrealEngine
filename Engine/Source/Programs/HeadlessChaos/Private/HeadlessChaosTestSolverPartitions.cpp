@@ -279,6 +279,41 @@ namespace ChaosTest
 		if (SerialIndices.Num() > 3 && SerialIndices[3].Num() > 0)
 			EXPECT_EQ(SerialIndices[3][0], 14);
 	}
+
+	TEST_F(SolverPartitionTest, GraphColoring_Exceed64ConstraintsPerParticle)
+	{
+		constexpr int32 NumParticles = 80;
+		TArray<FPBDRigidParticleHandle*> Particles = SOAs.CreateDynamicParticles(NumParticles);
+		Settings.SetNum(1);
+		Data.SetNum(1);
+
+		TArray<FCharacterGroundConstraintHandle*> Constraints;
+
+		// Particles[0] is connected to all other particles
+		for (int PId = 1; PId < NumParticles; ++PId)
+		{
+			Constraints.Add(Container.AddConstraint(Settings[0], Data[0], Particles[0], Particles[PId]));
+		}
+
+		Solver->AddConstraints();
+		EXPECT_EQ(Solver->GetNumConstraints(), Constraints.Num());
+
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		const int32 MaxSerialBatches = Solver->PrepareSolverPartitions();
+		const TArray<TArray<int32>> SerialIndices = Solver->GetConstraintsBatchIndices();
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
+
+		// We've added 79 constraints between Particles[0] and all other particles.
+		// This exceeds the limit of parallel colors supported
+		// There should 65 serial indices, the last one is the overflow group.
+		EXPECT_EQ(SerialIndices.Num(), 65);
+		EXPECT_EQ(Solver->GetNumConstraints(), 79);
+		for (int ColorId = 0; ColorId < 65; ++ColorId)
+		{
+			EXPECT_EQ(SerialIndices[ColorId].Num(), 1);
+			EXPECT_EQ(SerialIndices[ColorId][0], ColorId);
+		}
+	}
 }
 
 namespace ChaosTest

@@ -607,20 +607,27 @@ namespace Chaos
 		CollisionConstraints.Add(&Constraint);
 	}
 
-	bool FPBDCollisionContainerSolver::SortConstraintsByPartitionIndex()
+	bool FPBDCollisionContainerSolver::SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum)
 	{
-		CollisionConstraints.StableSort(
-			[](const FConstraintHandle& L, const FConstraintHandle& R)
-			{
-				return L.GetSolverPartitionIndex() < R.GetSolverPartitionIndex();
-			});
-
+		Private::SortArrayByPartitionIndex(CollisionConstraints, PartitionIndices, PrefixSum);
 		return true;
+	}
+
+	void FPBDCollisionContainerSolver::GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const
+	{
+		ParticleHandles.Reset();
+		ParticleHandles.Reserve(CollisionConstraints.Num() * 2);
+
+		for (const FPBDCollisionConstraint* Constraint : CollisionConstraints)
+		{
+			ParticleHandles.Add(Constraint->GetParticle0());
+			ParticleHandles.Add(Constraint->GetParticle1());
+		}
 	}
 
 	void FPBDCollisionContainerSolver::AddBodies(FSolverBodyContainer& SolverBodyContainer)
 	{
-		// All constarints are now added. We can allocate the solver buffers.
+		// All constraints are now added. We can allocate the solver buffers.
 		PrepareSolverBuffer();
 
 		if (CollisionSolverManifoldPoints == nullptr)

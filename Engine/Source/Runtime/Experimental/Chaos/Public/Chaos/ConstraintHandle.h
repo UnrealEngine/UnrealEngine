@@ -106,14 +106,12 @@ namespace Chaos
 		FConstraintHandle() 
 			: ConstraintContainer(nullptr)
 			, GraphEdge(nullptr)
-			, SolverPartitionIndex(INDEX_NONE)
 		{
 		}
 
 		FConstraintHandle(FPBDConstraintContainer* InContainer)
 			: ConstraintContainer(InContainer)
 			, GraphEdge(nullptr)
-			, SolverPartitionIndex(INDEX_NONE)
 		{
 		}
 
@@ -180,9 +178,6 @@ namespace Chaos
 		virtual bool WasAwakened() const { return false; }
 		virtual void SetWasAwakened(const bool bInWasAwakened) {}
 
-		UE_INTERNAL int32 GetSolverPartitionIndex() const { return SolverPartitionIndex; }
-		UE_INTERNAL void SetSolverPartitionIndex(const int32 InIndex) { SolverPartitionIndex = InIndex; }
-
 		// Implemented in ConstraintContainer.h
 		int32 GetContainerId() const;
 
@@ -218,8 +213,6 @@ namespace Chaos
 		FPBDConstraintContainer* ConstraintContainer;
 		
 		Private::FPBDIslandConstraint* GraphEdge;
-
-		int32 SolverPartitionIndex;
 	};
 
 

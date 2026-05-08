@@ -54,9 +54,8 @@ namespace Chaos
 		private:
 			virtual void ResetImpl(const int32 InMaxConstraints) override final;
 			virtual bool SupportsPartitioning() const override final { return true; }
-			virtual bool SortConstraintsByPartitionIndex() override final;
-			virtual const FConstraintHandle* GetConstraintHandle(const int32 Index) const { return SolvedConstraints[Index]; }
-			virtual FConstraintHandle* GetConstraintHandle(const int32 Index) { return SolvedConstraints[Index]; }
+			virtual bool SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum) override final;
+			virtual void GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const override final;
 
 			void AddConstraint(FCharacterGroundConstraintHandle* Constraint);
 

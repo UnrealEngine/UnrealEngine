@@ -333,17 +333,22 @@ namespace Chaos
 			CollisionSolvers[Index].Reset();
 		}
 
-		bool FPBDCollisionContainerSolverJacobi::SortConstraintsByPartitionIndex()
+		bool FPBDCollisionContainerSolverJacobi::SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum)
 		{
-			CollisionConstraints.StableSort(
-				[](const FConstraintHandle& L, const FConstraintHandle& R)
-				{
-					return L.GetSolverPartitionIndex() < R.GetSolverPartitionIndex();
-				});
-
-			// NOTE: CollisionSolvers is not sorted, but it will be repopulated with updated information in AddBodies and GatherInput
-
+			Private::SortArrayByPartitionIndex(CollisionConstraints, PartitionIndices, PrefixSum);
 			return true;
+		}
+
+		void FPBDCollisionContainerSolverJacobi::GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const
+		{
+			ParticleHandles.Reset();
+			ParticleHandles.Reserve(CollisionConstraints.Num() * 2);
+
+			for (const FPBDCollisionConstraint* Constraint : CollisionConstraints)
+			{
+				ParticleHandles.Add(Constraint->GetParticle0());
+				ParticleHandles.Add(Constraint->GetParticle1());
+			}
 		}
 
 		void FPBDCollisionContainerSolverJacobi::AddBodies(FSolverBodyContainer& SolverBodyContainer)

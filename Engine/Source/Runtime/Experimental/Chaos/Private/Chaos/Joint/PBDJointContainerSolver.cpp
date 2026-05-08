@@ -179,17 +179,24 @@ namespace Chaos
 		}
 
 		template <typename JointSolverType>
-		bool TPBDJointContainerSolver<JointSolverType>::SortConstraintsByPartitionIndex()
+		bool TPBDJointContainerSolver<JointSolverType>::SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum)
 		{
-			ContainerIndices.StableSort(
-				[this](const int32& L, const int32& R)
-				{
-					const FConstraintHandle* HandleL = ConstraintContainer.GetConstraintHandle(L);
-					const FConstraintHandle* HandleR = ConstraintContainer.GetConstraintHandle(R);
-					return HandleL->GetSolverPartitionIndex() < HandleR->GetSolverPartitionIndex();
-				});
-
+			Private::SortArrayByPartitionIndex(ContainerIndices, PartitionIndices, PrefixSum);
 			return true;
+		}
+
+		template <typename JointSolverType>
+		void TPBDJointContainerSolver<JointSolverType>::GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const
+		{
+			ParticleHandles.Reset();
+			ParticleHandles.Reserve(ContainerIndices.Num() * 2);
+
+			for (int32 Index : ContainerIndices)
+			{
+				const FParticlePair& ParticlePair = ConstraintContainer.GetConstrainedParticles(Index);
+				ParticleHandles.Add(ParticlePair[0]);
+				ParticleHandles.Add(ParticlePair[1]);
+			}
 		}
 
 		template <typename SolverType>

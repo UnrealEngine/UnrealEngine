@@ -60,15 +60,22 @@ namespace Chaos
 			SolvedConstraints.Add(Constraint);
 		}
 
-		bool FCharacterGroundConstraintContainerSolver::SortConstraintsByPartitionIndex()
+		bool FCharacterGroundConstraintContainerSolver::SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum)
 		{
-			SolvedConstraints.StableSort(
-				[](const FConstraintHandle& L, const FConstraintHandle& R)
-				{
-					return L.GetSolverPartitionIndex() < R.GetSolverPartitionIndex();
-				});
-
+			Private::SortArrayByPartitionIndex(SolvedConstraints, PartitionIndices, PrefixSum);
 			return true;
+		}
+
+		void FCharacterGroundConstraintContainerSolver::GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const
+		{
+			ParticleHandles.Reset();
+			ParticleHandles.Reserve(SolvedConstraints.Num() * 2);
+
+			for (const FCharacterGroundConstraintHandle* Constraint : SolvedConstraints)
+			{
+				ParticleHandles.Add(Constraint->GetCharacterParticle());
+				ParticleHandles.Add(Constraint->GetGroundParticle());
+			}
 		}
 
 		void FCharacterGroundConstraintContainerSolver::AddBodies(FSolverBodyContainer& SolverBodyContainer)

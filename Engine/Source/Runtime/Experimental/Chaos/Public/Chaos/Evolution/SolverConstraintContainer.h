@@ -182,9 +182,12 @@ namespace Chaos
 
 		// Returns true if the sort constraints function is implemented for the respective container type.
 		// This function should only be called before initializing the constraint solvers (in AddBodies) since it will only sort the constraints but not the constraint solvers.
-		virtual bool SortConstraintsByPartitionIndex() = 0;
-		virtual const FConstraintHandle* GetConstraintHandle(const int32 Index) const = 0;
-		virtual FConstraintHandle* GetConstraintHandle(const int32 Index) = 0;
+		virtual bool SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum) = 0;
+
+		// Returns an array of particles constrained by all constraints in this container.
+		// 2 particles per constraint are returned in the order of the constraints.
+		// NOTE: Only implemented by container types which support partitioning.
+		virtual void GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const = 0;
 
 		int32 Priority;
 
@@ -299,13 +302,16 @@ namespace Chaos
 
 		virtual bool SupportsPartitioning() const override final { return false; }
 
-		virtual bool SortConstraintsByPartitionIndex() override final
+		virtual bool SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum) override final
 		{
 			// @todo(Chaos): Do we want to implement a parallelized solver option here? This would likely mean sorting constraints and handles by color.
 			return false;
 		}
 
-		virtual const FConstraintHandle* GetConstraintHandle(const int32 Index) const { return ConstraintContainer.GetConstraintHandles()[Index]; }
-		virtual FConstraintHandle* GetConstraintHandle(const int32 Index) { return ConstraintContainer.GetConstraintHandles()[Index]; }
+		virtual void GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const override final
+		{
+			// @todo(Chaos): Do we want to implement a parallelized solver option here?
+			ParticleHandles.Reset();
+		}
 	};
 }
