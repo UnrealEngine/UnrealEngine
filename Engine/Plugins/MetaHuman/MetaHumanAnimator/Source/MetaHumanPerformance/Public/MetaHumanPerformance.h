@@ -295,7 +295,8 @@ public:
 	bool bSkipFiltering = false;
 
 	/* Flag indicating if facial solving should be performed */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Processing Parameters",
+			  meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	bool bFaceTracking = true;
 
 	/* Flag indicating if the process should run tongue solving */
@@ -304,7 +305,8 @@ public:
 	bool bSkipTongueSolve = false;
 
 	/* Flag indicating if body tracking should be performed */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters")
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters", BlueprintSetter = "SetBodyTracking",
+			  meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	bool bBodyTracking = false;
 
 	/* Flag indicating if the process should run per-vertex solve (which is slow to process but gives slightly better animation results) */
@@ -459,6 +461,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Processing")
 	METAHUMANPERFORMANCE_API void SetBlockingProcessing(bool bInBlockingProcessing);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetBodyTracking(bool bInBodyTracking);
 
 	// Outputs
 	UPROPERTY()

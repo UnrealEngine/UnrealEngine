@@ -2585,6 +2585,14 @@ void UMetaHumanPerformance::SetBlockingProcessing(bool bInBlockingProcessing)
 	bBlockingProcessing = bInBlockingProcessing;
 }
 
+void UMetaHumanPerformance::SetBodyTracking(bool bInBodyTracking)
+{
+	bBodyTracking = bInBodyTracking;
+
+	EMetaHumanBodyTrackerMode Mode = bBodyTracking ? EMetaHumanBodyTrackerMode::Offline : EMetaHumanBodyTrackerMode::None;
+	OnBodyTrackerModeChangedDelegate.Broadcast(Mode);
+}
+
 inline FVector CalcCameraLocation(const FMatrix& InCameraTransform)
 {
 	// the camera location is -R'T from the camera transform
