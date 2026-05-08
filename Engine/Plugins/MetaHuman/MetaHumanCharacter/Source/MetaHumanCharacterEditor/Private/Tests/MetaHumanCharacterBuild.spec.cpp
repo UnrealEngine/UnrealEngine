@@ -8,6 +8,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "HAL/FileManager.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
@@ -376,6 +378,186 @@ void FMetaHumanCharacterBuildSpec::Define()
 				UE::MetaHuman::SetObjectsForGC(SourcePackage);
 				UE::MetaHuman::SetObjectsForGC(TargetPackage);
 			});
+		});
+
+		Describe("ReplaceOutOfDateCommonDependencies", [this]
+		{
+			// -----------------------------------------------------------------------
+			// Test: DeleteMaterialInstanceChildren cascade does NOT mark a sibling-child
+			// dependency target as garbage.
+			//
+			// Two MIs are in InDependencies — a parent material and a child UMaterialInstanceConstant 
+			// whose Parent is the parent material. Pre-existing targets exist at both destination paths.
+			// The parent target has no MHAssetVersion metadata, so its iteration falls
+			// through to DeleteMaterialInstanceChildren. .
+			//
+			// Pre-call package state:
+			//   /Game/MHCascade/Source/ParentMI (UPackage)
+			//       -- ParentMI (UMaterial)                                   <- source
+			//   /Game/MHCascade/Source/ChildMI (UPackage)
+			//       -- ChildMI (UMaterialInstanceConstant, Parent=SourceParentMat)  <- source
+			//   /Game/MHCascade/Common/MHCascade/Source/ParentMI (UPackage)
+			//       -- ParentMI (UMaterial, no MHAssetVersion)                 <- out-of-date target
+			//   /Game/MHCascade/Common/MHCascade/Source/ChildMI (UPackage)
+			//       -- ChildMI (UMaterialInstanceConstant, Parent=TargetParentMat,
+			//                   MHAssetVersion=current)                        <- up-to-date target
+			// -----------------------------------------------------------------------
+			It("should preserve an up to date MI dependency even when the parent MI is out of date", [this]
+			{
+				// Sources
+				UPackage* SourceParentPkg = CreatePackage(TEXT("/Game/MHCascade/Source/ParentMI"));
+				UPackage* SourceChildPkg  = CreatePackage(TEXT("/Game/MHCascade/Source/ChildMI"));
+				TestNotNull(TEXT("Source parent pkg"), SourceParentPkg);
+				TestNotNull(TEXT("Source child pkg"),  SourceChildPkg);
+
+				UMaterial* SourceParentMat = NewObject<UMaterial>(SourceParentPkg, TEXT("ParentMI"), RF_Public | RF_Standalone);
+				UMaterialInstanceConstant* SourceChildMI = NewObject<UMaterialInstanceConstant>(SourceChildPkg, TEXT("ChildMI"), RF_Public | RF_Standalone);
+				TestNotNull(TEXT("Source ParentMat"), SourceParentMat);
+				TestNotNull(TEXT("Source ChildMI"),   SourceChildMI);
+
+				SourceChildMI->Parent = SourceParentMat;
+				SourceChildMI->PostLoad();
+
+				// Targets
+				const FString CommonFolderPath = TEXT("/Game/MHCascade/Common");
+				UPackage* TargetParentPkg = CreatePackage(*(CommonFolderPath / TEXT("MHCascade/Source/ParentMI")));
+				UPackage* TargetChildPkg  = CreatePackage(*(CommonFolderPath / TEXT("MHCascade/Source/ChildMI")));
+				TestNotNull(TEXT("Target parent pkg"), TargetParentPkg);
+				TestNotNull(TEXT("Target child pkg"),  TargetChildPkg);
+
+				UMaterial* TargetParentMat = NewObject<UMaterial>(TargetParentPkg, TEXT("ParentMI"), RF_Public | RF_Standalone);
+				UMaterialInstanceConstant* TargetChildMI = NewObject<UMaterialInstanceConstant>(TargetChildPkg, TEXT("ChildMI"), RF_Public | RF_Standalone);
+				TestNotNull(TEXT("Target ParentMat"), TargetParentMat);
+				TestNotNull(TEXT("Target ChildMI"),   TargetChildMI);
+
+				// This is the link that makes IsChildOf(TargetParentMat) true on
+				// TargetChildMI — i.e. arms the cascade.
+				TargetChildMI->Parent = TargetParentMat;
+				TargetChildMI->PostLoad();
+
+				// Mark TargetChildMI up-to-date so its iteration takes the version-check
+				// shortcut. TargetParentMat is left without metadata so its iteration
+				// falls through to DeleteMaterialInstanceChildren.
+				FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(TargetChildMI);
+
+				TestFalse(TEXT("Child target starts alive"), TargetChildMI->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
+
+				TSet<UObject*> Dependencies;
+				Dependencies.Add(SourceParentMat);
+				Dependencies.Add(SourceChildMI);
+				TSet<UObject*> ObjectsToReplaceWithin;
+				TMap<UObject*, UObject*> DuplicatedDependencies;
+
+				const bool bSuccess = FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
+					Dependencies, CommonFolderPath, ObjectsToReplaceWithin, DuplicatedDependencies,
+					[](const UObject*) -> bool { return true; });
+
+				TestTrue (TEXT("DuplicateDepedenciesToNewRoot succeeds"), bSuccess);
+				TestFalse(TEXT("Child target NOT marked garbage by cascade"), TargetChildMI->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
+				TestTrue (TEXT("Parent dependency duplicated"), DuplicatedDependencies.Contains(SourceParentMat));
+				TestTrue (TEXT("Child dependency duplicated"),  DuplicatedDependencies.Contains(SourceChildMI));
+
+				// The child took the version-check shortcut, so the recorded duplicate
+				// for SourceChildMI is the still-alive TargetChildMI.
+				if (UObject* const* DupChild = DuplicatedDependencies.Find(SourceChildMI))
+				{
+					TestEqual(TEXT("Child shortcut reused TargetChildMI"), Cast<UMaterialInstanceConstant>(*DupChild), TargetChildMI);
+					TestNotNull(TEXT("Child duplicate is non-null"), *DupChild);
+					if (*DupChild != nullptr)
+					{
+						TestFalse(TEXT("Child duplicate not garbage"), (*DupChild)->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
+					}
+				}
+
+				UE::MetaHuman::SetObjectsForGC(SourceParentPkg);
+				UE::MetaHuman::SetObjectsForGC(SourceChildPkg);
+				UE::MetaHuman::SetObjectsForGC(TargetParentPkg);
+				UE::MetaHuman::SetObjectsForGC(TargetChildPkg);
+			});
+
+
+			// Fixture: a single out-of-date parent dependency, plus an unnamed runtime
+			// UMIC sitting in memory whose Parent is the existing target's parent material.
+			// The runtime UMIC is NOT in InDependencies and not in OutDuplicatedDependencies,
+			// so it is NOT in the post-loop NewDependencies protect set and should marked as garbage.
+			It("should GC unnamed runtime MICs when their parent is out of date", [this]
+			{
+				// Source: out-of-date parent material dependency
+				UPackage* SourceParentPkg = CreatePackage(TEXT("/Game/MHCascadeOOD/Source/ParentMI"));
+				TestNotNull(TEXT("Source parent pkg"), SourceParentPkg);
+				UMaterial* SourceParentMat = NewObject<UMaterial>(SourceParentPkg, TEXT("ParentMI"), RF_Public | RF_Standalone);
+				TestNotNull(TEXT("Source ParentMat"), SourceParentMat);
+
+				// Target: existing parent material (out-of-date — no MHAssetVersion)
+				const FString CommonFolderPath = TEXT("/Game/MHCascadeOOD/Common");
+				UPackage* TargetParentPkg = CreatePackage(*(CommonFolderPath / TEXT("MHCascadeOOD/Source/ParentMI")));
+				TestNotNull(TEXT("Target parent pkg"), TargetParentPkg);
+				UMaterial* TargetParentMat = NewObject<UMaterial>(TargetParentPkg, TEXT("ParentMI"), RF_Public | RF_Standalone);
+				TestNotNull(TEXT("Target ParentMat"), TargetParentMat);
+
+				// Unnamed runtime UMIC sitting in memory, derived from TargetParentMat.
+				// Not part of InDependencies — the kind of orphan the cascade is
+				// designed to clean up.
+				UMaterialInstanceConstant* RuntimeMI = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient);
+				TestNotNull(TEXT("Runtime MI"), RuntimeMI);
+				RuntimeMI->Parent = TargetParentMat;
+				RuntimeMI->PostLoad();
+
+				TestFalse(TEXT("Runtime MI starts alive"),
+					RuntimeMI->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
+
+				TSet<UObject*> Dependencies;
+				Dependencies.Add(SourceParentMat);
+				TSet<UObject*> ObjectsToReplaceWithin;
+				TMap<UObject*, UObject*> DuplicatedDependencies;
+
+				const bool bSuccess = FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
+					Dependencies, CommonFolderPath, ObjectsToReplaceWithin, DuplicatedDependencies,
+					[](const UObject*) -> bool { return true; });
+
+				TestTrue(TEXT("DuplicateDepedenciesToNewRoot succeeds (replacement path)"), bSuccess);
+				TestTrue(TEXT("Parent dependency duplicated"), DuplicatedDependencies.Contains(SourceParentMat));
+				TestTrue(TEXT("Unnamed runtime MI IS marked garbage by deferred cascade"),
+					RuntimeMI->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
+
+				UE::MetaHuman::SetObjectsForGC(SourceParentPkg);
+				UE::MetaHuman::SetObjectsForGC(TargetParentPkg);
+			});
+		});
+	});
+
+	// DeleteMaterialInstanceChildren regression spec.
+	Describe("DeleteMaterialInstanceChildren", [this]
+	{
+		It("should skip MIs in the protected set and still mark unprotected children garbage", [this]
+		{
+			UPackage* Pkg = CreatePackage(TEXT("/Game/MHDMICTest/Materials"));
+			TestNotNull(TEXT("Package"), Pkg);
+
+			UMaterial* Parent = NewObject<UMaterial>(Pkg, TEXT("Parent"), RF_Public | RF_Standalone);
+			TestNotNull(TEXT("Parent material"), Parent);
+
+			UMaterialInstanceConstant* Unprotected = NewObject<UMaterialInstanceConstant>(Pkg, TEXT("Unprotected"), RF_Public | RF_Standalone);
+			UMaterialInstanceConstant* Shielded    = NewObject<UMaterialInstanceConstant>(Pkg, TEXT("Shielded"),    RF_Public | RF_Standalone);
+			TestNotNull(TEXT("Unprotected child"), Unprotected);
+			TestNotNull(TEXT("Shielded child"),    Shielded);
+
+			Unprotected->Parent = Parent;
+			Shielded->Parent    = Parent;
+			Unprotected->PostLoad();
+			Shielded->PostLoad();
+
+			TSet<UObject*> Protected;
+			Protected.Add(Shielded);
+
+			FMetaHumanCharacterEditorBuild::DeleteMaterialInstanceChildren(Parent, &Protected);
+
+			TestTrue (TEXT("Unprotected child IS marked garbage"),
+				Unprotected->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
+			TestFalse(TEXT("Shielded child is NOT marked garbage"),
+				Shielded->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
+
+			UE::MetaHuman::SetObjectsForGC(Pkg);
 		});
 	});
 }

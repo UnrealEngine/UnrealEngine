@@ -992,6 +992,9 @@ bool FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 
 	TArray<TStrongObjectPtr<UObject>> NewAssets;
 
+	// Collect parent materials whose child MIs need cleanup
+	TArray<UMaterialInterface*> MaterialParentsForChildCleanup;
+
 	// Perform the duplication of each collected dependency
 	for (UObject* DependencyAsset : InDependencies)
 	{
@@ -1051,6 +1054,17 @@ bool FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 					UE::MetaHuman::FMetaHumanAssetVersion AssetMetaHumanVersion(*AssetMetaHumanVersionStr);
 					if (AssetMetaHumanVersion >= CurrentMetaHumanVersion)
 					{
+						// This should never occur, dependencies that are up to date and about to be used should not be marked for delete
+						if (!FoundObject->IsValidLowLevel()
+							|| FoundObject->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed)
+							|| FoundObject->HasAnyInternalFlags(EInternalObjectFlags::Garbage))
+						{
+							UE_LOGFMT(LogMetaHumanCharacterEditor, Verbose,
+								"DuplicateDepedenciesToNewRoot: cannot reuse Common asset {0} — existing up-to-date target is pending destruction; aborting Assemble.",
+								*DependencyAsset->GetName());
+							return false;
+						}
+
 						OutDuplicatedDependencies.Emplace(DependencyAsset, FoundObject);
 						continue;
 					}
@@ -1074,11 +1088,12 @@ bool FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 				FoundBlueprint->RenameGeneratedClasses(*UniqueName.ToString(), GetTransientPackage(), REN_DontCreateRedirectors);
 			}
 
-			// Any loaded MIDs/MICs of this (older version) MI need to be deleted since their render proxies 
-			// could cause a crash during the render resource update, after the MI is replaced with the latest one
+			// Any loaded MIDs/MICs of this (older version) MI need to be deleted since their render proxies
+			// could cause a crash during the render resource update, after the MI is replaced with the latest one.
+			// Defer to after the duplication loop so we can pass the full set of just-produced/just-reused dependency targets as a protected set 
 			if (UMaterialInterface* ParentMI = Cast<UMaterialInterface>(FoundObject))
 			{
-				DeleteMaterialInstanceChildren(ParentMI);
+				MaterialParentsForChildCleanup.AddUnique(ParentMI);
 			}
 		}
 
@@ -1096,6 +1111,21 @@ bool FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 		OutDuplicatedDependencies.Emplace(DependencyAsset, DuplicatedDependency);
 	}
 
+	// Remove MIs & MICs that have an out of date parent MI, but ensure this does not touch any of the dependency MIs
+	{
+		TSet<UObject*> NewDependencies;
+		NewDependencies.Reserve(OutDuplicatedDependencies.Num());
+		Algo::Transform(OutDuplicatedDependencies, NewDependencies, &TPair<UObject*, UObject*>::Value);
+
+		for (UMaterialInterface* ParentMI : MaterialParentsForChildCleanup)
+		{
+			if (ParentMI && ParentMI->IsValidLowLevel())
+			{
+				DeleteMaterialInstanceChildren(ParentMI, &NewDependencies);
+			}
+		}
+	}
+
 	TArray<UObject*> DuplicatedDependenciesArray;
 	OutDuplicatedDependencies.GenerateValueArray(DuplicatedDependenciesArray);
 	InOutObjectsToReplaceWithin.Append(DuplicatedDependenciesArray);
@@ -1104,7 +1134,18 @@ bool FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 
 	TArray<TArray<UObject*>> Storage;
 
-	// Perform the actual reference placement
+	// Ensure compilation has finished for duplicated objects since replacing refs
+	// can potentially trigger further compilation requests. Done BEFORE building
+	// ReplaceRequests so each Request.New is read from post-flush state and never
+	// captures a UBlueprint::GeneratedClass that the reinstancer subsequently
+	// renames to REINST_* and the internal CollectGarbage reclaims.
+	FAssetCompilingManager::Get().FinishCompilationForObjects(DuplicatedDependenciesArray);
+
+	// Hold strong refs to every Request.New across ForceReplaceReferences.
+	TArray<TStrongObjectPtr<UObject>> RequestNewRoots;
+	RequestNewRoots.Reserve(OutDuplicatedDependencies.Num() * 2);
+
+	// Perform the actual reference placement.
 	for (const TPair<UObject*, UObject*>& DependencyPair : OutDuplicatedDependencies)
 	{
 		UObject* OldObject = DependencyPair.Key;
@@ -1115,6 +1156,11 @@ bool FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 		TArray<UObject*>& OldObjectArray = Storage.AddDefaulted_GetRef();
 		OldObjectArray.Add(OldObject);
 
+		if (ObjectToReplaceWith != nullptr)
+		{
+			RequestNewRoots.Emplace(ObjectToReplaceWith);
+		}
+
 		ReplaceRequests.Emplace(ObjectTools::FReplaceRequest
 			{
 				.New = ObjectToReplaceWith,
@@ -1123,23 +1169,26 @@ bool FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 
 		if (UBlueprint* OldBlueprint = Cast<UBlueprint>(OldObject))
 		{
+			UBlueprint* NewBlueprint = Cast<UBlueprint>(ObjectToReplaceWith);
 			UClass* OldClass = OldBlueprint->GeneratedClass;
-			UClass* ClassToReplaceWith = ObjectToReplaceWith ? CastChecked<UBlueprint>(ObjectToReplaceWith)->GeneratedClass : nullptr;
+			UClass* ClassToReplaceWith = (NewBlueprint != nullptr) ? NewBlueprint->GeneratedClass : nullptr;
 
-			TArray<UObject*>& OldClassArray = Storage.AddDefaulted_GetRef();
-			OldClassArray.Add(OldClass);
+			if (OldClass != nullptr && ClassToReplaceWith != nullptr)
+			{
+				TArray<UObject*>& OldClassArray = Storage.AddDefaulted_GetRef();
+				OldClassArray.Add(OldClass);
 
-			// Replace any references to the blueprint generated classes
-			ReplaceRequests.Emplace(ObjectTools::FReplaceRequest
-				{
-					.New = ClassToReplaceWith,
-					.Old = MakeArrayView(OldClassArray)
-				});
+				RequestNewRoots.Emplace(ClassToReplaceWith);
+
+				// Replace any references to the blueprint generated classes
+				ReplaceRequests.Emplace(ObjectTools::FReplaceRequest
+					{
+						.New = ClassToReplaceWith,
+						.Old = MakeArrayView(OldClassArray)
+					});
+			}
 		}
 	}
-
-	// Ensure compilation has finished for duplicated objects since replacing refs can potentially trigger further compilation requests
-	FAssetCompilingManager::Get().FinishCompilationForObjects(DuplicatedDependenciesArray);
 
 	ObjectTools::ForceReplaceReferences(ReplaceRequests, InOutObjectsToReplaceWithin);
 
@@ -1158,21 +1207,26 @@ bool FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 	return true;
 }
 
-void FMetaHumanCharacterEditorBuild::DeleteMaterialInstanceChildren(TNotNull<UMaterialInterface*> InParentMI)
+void FMetaHumanCharacterEditorBuild::DeleteMaterialInstanceChildren(TNotNull<UMaterialInterface*> InParentMI, const TSet<UObject*>* InProtectedAssets)
 {
 	TArray<UMaterialInstance*> ChildMIs;
 	// Limit the search to MID and MIC types
 	ForEachObjectOfClasses(
 		{ UMaterialInstanceDynamic::StaticClass(), UMaterialInstanceConstant::StaticClass() },
-		[InParentMI, &ChildMIs](UObject* Obj)
+		[InParentMI, InProtectedAssets, &ChildMIs](UObject* Obj)
 		{
 			if (UMaterialInstance* MI = Cast<UMaterialInstance>(Obj))
 			{
 				// Skip garbage objects
-				if (!MI->HasAnyInternalFlags(EInternalObjectFlags::Garbage) && MI->IsChildOf(InParentMI))
+				if (MI->HasAnyInternalFlags(EInternalObjectFlags::Garbage) || !MI->IsChildOf(InParentMI))
 				{
-					ChildMIs.Add(MI);
+					return;
 				}
+				if (InProtectedAssets && InProtectedAssets->Contains(MI))
+				{
+					return;
+				}
+				ChildMIs.Add(MI);
 			}
 		});
 
