@@ -473,8 +473,22 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 			
 			if (Bundle->MediaSource && Bundle->MediaSource.IsA(UFileMediaSource::StaticClass()))
 			{
-				// Only WmfMedia backend is supported - other backends deliver the texture sample in GPU memory not the main memory we need
-				IMediaPlayerFactory* MediaFactory = FModuleManager::LoadModuleChecked<IMediaModule>("Media").GetPlayerFactory("WmfMedia");
+				// Only WmfMedia (Windows) and AvfMedia (Apple platforms) are supported - other backends deliver the texture sample in GPU memory not the main memory we need
+#if PLATFORM_WINDOWS
+				const TCHAR* RequiredPlayerName = TEXT("WmfMedia");
+#elif PLATFORM_APPLE
+				const TCHAR* RequiredPlayerName = TEXT("AvfMedia");
+#else
+				const TCHAR* RequiredPlayerName = nullptr;
+#endif
+
+				if (!RequiredPlayerName)
+				{
+					UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Error, "No supported media player backend on this platform");
+					return false;
+				}
+
+				IMediaPlayerFactory* MediaFactory = FModuleManager::LoadModuleChecked<IMediaModule>("Media").GetPlayerFactory(RequiredPlayerName);
 
 				if (MediaFactory)
 				{
@@ -482,7 +496,7 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 				}
 				else
 				{
-					UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "WmfMedia not found");
+					UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "%ls not found", RequiredPlayerName);
 					return false;
 				}
 			}
