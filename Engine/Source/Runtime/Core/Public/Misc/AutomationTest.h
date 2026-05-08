@@ -148,6 +148,46 @@ inline constexpr EAutomationTestFlags EAutomationTestFlags_MediumPriorityAndAbov
 inline constexpr EAutomationTestFlags EAutomationTestFlags_PriorityMask           = EAutomationTestFlags::CriticalPriority | EAutomationTestFlags::HighPriority | EAutomationTestFlags::MediumPriority | EAutomationTestFlags::LowPriority;
 inline constexpr EAutomationTestFlags EAutomationTestFlags_FilterMask             = EAutomationTestFlags::SmokeFilter | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::PerfFilter | EAutomationTestFlags::StressFilter | EAutomationTestFlags::NegativeFilter;
 
+/**
+ * A mapping of a single automation test flag name to EAutomationTestFlags value.
+ */
+struct FAutomationTestFlagEntry
+{
+	FAnsiStringView Name;
+	EAutomationTestFlags Flag;
+};
+
+/**
+ * Table of all automation test flag names to EAutomationTestFlags values.
+ */
+inline constexpr FAutomationTestFlagEntry AutomationTestFlagEntries[] = {
+	{ANSITEXTVIEW("EditorContext"),          EAutomationTestFlags::EditorContext},
+	{ANSITEXTVIEW("ClientContext"),          EAutomationTestFlags::ClientContext},
+	{ANSITEXTVIEW("ServerContext"),          EAutomationTestFlags::ServerContext},
+	{ANSITEXTVIEW("CommandletContext"),      EAutomationTestFlags::CommandletContext},
+	{ANSITEXTVIEW("ProgramContext"),         EAutomationTestFlags::ProgramContext},
+	{ANSITEXTVIEW("SupportsAutoRTFM"),       EAutomationTestFlags::SupportsAutoRTFM},
+	{ANSITEXTVIEW("ApplicationContextMask"), EAutomationTestFlags_ApplicationContextMask},
+	{ANSITEXTVIEW("NonNullRHI"),             EAutomationTestFlags::NonNullRHI},
+	{ANSITEXTVIEW("RequiresUser"),           EAutomationTestFlags::RequiresUser},
+	{ANSITEXTVIEW("FeatureMask"),            EAutomationTestFlags_FeatureMask},
+	{ANSITEXTVIEW("Disabled"),               EAutomationTestFlags::Disabled},
+	{ANSITEXTVIEW("CriticalPriority"),       EAutomationTestFlags::CriticalPriority},
+	{ANSITEXTVIEW("HighPriority"),           EAutomationTestFlags::HighPriority},
+	{ANSITEXTVIEW("HighPriorityAndAbove"),   EAutomationTestFlags_HighPriorityAndAbove},
+	{ANSITEXTVIEW("MediumPriority"),         EAutomationTestFlags::MediumPriority},
+	{ANSITEXTVIEW("MediumPriorityAndAbove"), EAutomationTestFlags_MediumPriorityAndAbove},
+	{ANSITEXTVIEW("LowPriority"),            EAutomationTestFlags::LowPriority},
+	{ANSITEXTVIEW("PriorityMask"),           EAutomationTestFlags_PriorityMask},
+	{ANSITEXTVIEW("SmokeFilter"),            EAutomationTestFlags::SmokeFilter},
+	{ANSITEXTVIEW("EngineFilter"),           EAutomationTestFlags::EngineFilter},
+	{ANSITEXTVIEW("ProductFilter"),          EAutomationTestFlags::ProductFilter},
+	{ANSITEXTVIEW("PerfFilter"),             EAutomationTestFlags::PerfFilter},
+	{ANSITEXTVIEW("StressFilter"),           EAutomationTestFlags::StressFilter},
+	{ANSITEXTVIEW("NegativeFilter"),         EAutomationTestFlags::NegativeFilter},
+	{ANSITEXTVIEW("FilterMask"),             EAutomationTestFlags_FilterMask},
+};
+
 CORE_API const TMap<FString, EAutomationTestFlags>& EAutomationTestFlags_GetTestFlagsMap();
 
 /** Flags for indicating the matching type to use for an expected message */
@@ -2694,7 +2734,32 @@ protected:
 	virtual void SetTestContext(FString Context) { TestParameterContext = Context; }
 
 	/** Extracts a combined EAutomationTestFlags value from a string representation using tag notation "[Filter_1]...[Filter_n][Tag_1]...[Tag_m]" */
+	UE_DEPRECATED(5.9, "Use ParseFlags instead.")
 	CORE_API EAutomationTestFlags ExtractAutomationTestFlags(FString InTagNotation);
+
+	/** static and constexpr form of ExtractAutomationTestFlags() that takes a FAnsiStringView */
+	static constexpr EAutomationTestFlags ParseFlags(FAnsiStringView InTagNotation)
+	{
+		EAutomationTestFlags Result = EAutomationTestFlags::None;
+		int32 Pos = 0;
+		while (Pos < InTagNotation.Len())
+		{
+			int32 Open = AnsiStringViewFind(InTagNotation, '[', Pos);
+			if (Open == INDEX_NONE)
+			{
+				break;
+			}
+			int32 Close = AnsiStringViewFind(InTagNotation, ']', Open + 1);
+			if (Close == INDEX_NONE)
+			{
+				break;
+			}
+			FAnsiStringView Tag(InTagNotation.GetData() + Open + 1, Close - Open - 1);
+			Result |= LookupAutomationTestFlag(Tag);
+			Pos = Close + 1;
+		}
+		return Result;
+	}
 
 protected:
 
@@ -2734,6 +2799,66 @@ private:
 	 * @param	bSuccessful	true to mark the test successful, false to mark the test as failed
 	 */
 	CORE_API void InternalSetSuccessState(bool bSuccessful);
+
+	// AnsiStringViewFind() and AnsiStringViewEquals() exist because
+	// FAnsiStringView::Find() and FAnsiStringView::Equals() are not constexpr,
+	// and these are used by the constexpr ParseFlags() function.
+	// They can be removed once FAnsiStringView has been made more constexpr-friendly.
+
+	/**
+	 * Constexpr single-char find.
+	 * Returns INDEX_NONE if not found.
+	 */
+	static constexpr int32 AnsiStringViewFind(FAnsiStringView Str, ANSICHAR Ch, int32 StartPos)
+	{
+		const ANSICHAR* Data = Str.GetData();
+		for (int32 I = StartPos; I < Str.Len(); ++I)
+		{
+			if (Data[I] == Ch)
+			{
+				return I;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	/**
+	 * Constexpr character-by-character equality.
+	 * Returns true if the two string views are equal, false otherwise.
+	 */
+	static constexpr bool AnsiStringViewEquals(FAnsiStringView A, FAnsiStringView B)
+	{
+		if (A.Len() != B.Len())
+		{
+			return false;
+		}
+		const ANSICHAR* AData = A.GetData();
+		const ANSICHAR* BData = B.GetData();
+		for (int32 I = 0; I < A.Len(); ++I)
+		{
+			if (AData[I] != BData[I])
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Looks up a single tag name.
+	 * Returns None for unrecognized tags.
+	 */
+	static constexpr EAutomationTestFlags LookupAutomationTestFlag(FAnsiStringView Tag)
+	{
+		for (const FAutomationTestFlagEntry& Entry : AutomationTestFlagEntries)
+		{
+			if (AnsiStringViewEquals(Entry.Name, Tag))
+			{
+				return Entry.Flag;
+			}
+		}
+		return EAutomationTestFlags::None;
+	}
 
 	/**
 	 * Returns a string description of the value stored in the passed string view in a form suitable for error messages.

@@ -159,6 +159,13 @@ namespace AutomationTest
 FAutomationTestBase::FAutomationTestBase( const FString& InName, const bool bInComplexTask )
 	: bComplexTask( bInComplexTask )
 {
+	// Some minimal ParseFlags() validation tests.
+	// Placed in the constructor, as the ParseFlags() is protected and we don't
+	// want this in the header, as each CU would test these. 
+	static_assert(ParseFlags(ANSITEXTVIEW("[ClientContext][ServerContext]")) == (EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext));
+	static_assert(ParseFlags(ANSITEXTVIEW("[ClientContext][ServerContext")) == (EAutomationTestFlags::ClientContext));
+	static_assert(ParseFlags(ANSITEXTVIEW("ClientContext][ServerContext]")) == (EAutomationTestFlags::ServerContext));
+
 	LLM_SCOPE_BYNAME(TEXT("AutomationTest/Framework"));
 	TestName = InName.Replace(TEXT(" "), TEXT("_"));
 	// Register the newly created automation test into the automation testing framework
@@ -185,35 +192,18 @@ CORE_API const TMap<FString, EAutomationTestFlags>& EAutomationTestFlags_GetTest
 {
 	LLM_SCOPE_BYNAME(TEXT("AutomationTest/Framework"));
 	/** String to EAutomationTestFlags map */
-	static const TMap<FString, EAutomationTestFlags> FlagsMap = {
-		{ TEXT("EditorContext"),          EAutomationTestFlags::EditorContext},
-		{ TEXT("ClientContext"),          EAutomationTestFlags::ClientContext},
-		{ TEXT("ServerContext"),          EAutomationTestFlags::ServerContext},
-		{ TEXT("CommandletContext"),      EAutomationTestFlags::CommandletContext},
-		{ TEXT("ProgramContext"),         EAutomationTestFlags::ProgramContext},
-		{ TEXT("SupportsAutoRTFM"),       EAutomationTestFlags::SupportsAutoRTFM},
-		{ TEXT("ApplicationContextMask"), EAutomationTestFlags_ApplicationContextMask},
-		{ TEXT("NonNullRHI"),             EAutomationTestFlags::NonNullRHI},
-		{ TEXT("RequiresUser"),           EAutomationTestFlags::RequiresUser},
-		{ TEXT("FeatureMask"),            EAutomationTestFlags_FeatureMask},
-		{ TEXT("Disabled"),               EAutomationTestFlags::Disabled},
-		{ TEXT("CriticalPriority"),       EAutomationTestFlags::CriticalPriority},
-		{ TEXT("HighPriority"),           EAutomationTestFlags::HighPriority},
-		{ TEXT("HighPriorityAndAbove"),   EAutomationTestFlags_HighPriorityAndAbove},
-		{ TEXT("MediumPriority"),         EAutomationTestFlags::MediumPriority},
-		{ TEXT("MediumPriorityAndAbove"), EAutomationTestFlags_MediumPriorityAndAbove},
-		{ TEXT("LowPriority"),            EAutomationTestFlags::LowPriority},
-		{ TEXT("PriorityMask"),           EAutomationTestFlags_PriorityMask},
-		{ TEXT("SmokeFilter"),            EAutomationTestFlags::SmokeFilter},
-		{ TEXT("EngineFilter"),           EAutomationTestFlags::EngineFilter},
-		{ TEXT("ProductFilter"),          EAutomationTestFlags::ProductFilter},
-		{ TEXT("PerfFilter"),             EAutomationTestFlags::PerfFilter},
-		{ TEXT("StressFilter"),           EAutomationTestFlags::StressFilter},
-		{ TEXT("NegativeFilter"),         EAutomationTestFlags::NegativeFilter},
-		{ TEXT("FilterMask"),             EAutomationTestFlags_FilterMask}
-	};
+	static const TMap<FString, EAutomationTestFlags> FlagsMap = []
+	{
+		TMap<FString, EAutomationTestFlags> Map;
+		Map.Reserve(UE_ARRAY_COUNT(AutomationTestFlagEntries));
+		for (const FAutomationTestFlagEntry& Entry : AutomationTestFlagEntries)
+		{
+			Map.Add(FString(Entry.Name.GetData()), Entry.Flag);
+		}
+		return Map;
+	}();
 	return FlagsMap;
-};
+}
 
 void FAutomationTestFramework::FAutomationTestOutputDevice::Serialize( const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category )
 {
