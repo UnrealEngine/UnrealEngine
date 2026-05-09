@@ -167,16 +167,38 @@ void FMeshDescription::Cache()
 	InitializeIndexers();
 }
 
+TConstArrayView<TPair<FGuid, int32>> FMeshDescription::GetSerializationFormatVersions()
+{
+	// These are versions that affect the serialization of the FMeshDescription objects. Any time FMeshDescription serialization changes
+	// the version should be updated to match the serialization version for the version GUID that got changed alongside it. 
+	// This is to avoid the ID string changing every time the version gets updated for potentially unrelated serialization changes causing
+	// unnecessary data store / DDC churn.
+	static TPair<FGuid, int32> Versions[] {
+			{ FEditorObjectVersion::GUID, FEditorObjectVersion::SkeletalMeshSourceDataSupport16bitOfMaterialNumber },
+			{ FReleaseObjectVersion::GUID, FReleaseObjectVersion::GeometryCollectionCacheRemovesMassToLocal },
+			{ FEnterpriseObjectVersion::GUID, FEnterpriseObjectVersion::AddedParametricSurfaceData },
+			{ FUE5MainStreamObjectVersion::GUID, FUE5MainStreamObjectVersion::RuntimeVirtualTextureMaterialValidation },
+			{ FFortniteMainBranchObjectVersion::GUID, FFortniteMainBranchObjectVersion::DynamicMeshAttributesTriangleLabels },
+		};	
+	return MakeArrayView(Versions); 
+}
+
 
 void FMeshDescription::Serialize(FArchive& BaseAr)
 {
 	FNameAsStringProxyArchive Ar(BaseAr);
-
+	
+	// IMPORTANT: When adding a new version index to augment the FMeshDescription serialization format,
+	// please update the version listing in FMeshDescription::GetSerializationFormatVersions to either add
+	// the new GUID + version or update the version for the specific CustomVersion GUID that the format
+	// has been bumped up to. Otherwise, there will be issues in the various systems that rely on that
+	// table to construct their DDC keys to ensure that they won't try to load wrongly versioned FMeshDescription
+	// objects, whether raw or via bulk data.
 	Ar.UsingCustomVersion(FReleaseObjectVersion::GUID);
 	Ar.UsingCustomVersion(FEditorObjectVersion::GUID);
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
-
+	
 	if (Ar.IsLoading() && Ar.CustomVer(FReleaseObjectVersion::GUID) < FReleaseObjectVersion::MeshDescriptionNewSerialization)
 	{
 		UE_LOGF(LogLoad, Warning, "Deprecated serialization format");
@@ -2038,28 +2060,37 @@ void FMeshDescription::TransferPolygonGroup(FPolygonGroupID SourceID, FPolygonGr
 	}
 }
 
+
+
 #if WITH_EDITORONLY_DATA
 
 TConstArrayView<FGuid> FMeshDescriptionBulkData::GetMeshDescriptionCustomVersions()
 {
-	static FGuid Versions[]
+	// Wrap the aggregation in a static struct to ensure that the compiler only initializes it once and
+	// in a thread-safe manner.
+	static struct FVersionAggregator
 	{
-		FEditorObjectVersion::GUID,
-		FReleaseObjectVersion::GUID,
-		FEnterpriseObjectVersion::GUID,
-		FUE5MainStreamObjectVersion::GUID,
-		FFortniteMainBranchObjectVersion::GUID
-	};
-	return MakeArrayView(Versions);
+		FVersionAggregator()
+		{
+			for (const TPair<FGuid, int32>& Version: FMeshDescription::GetSerializationFormatVersions())
+			{
+				Versions.Add(Version.Key);
+			}
+		}
+		
+		TArray<FGuid> Versions;
+	} AggregatedVersions;
+	
+	return AggregatedVersions.Versions;
 }
+
 
 void FMeshDescriptionBulkData::Serialize( FArchive& Ar, UObject* Owner )
 {
-	Ar.UsingCustomVersion( FEditorObjectVersion::GUID );
-	Ar.UsingCustomVersion( FReleaseObjectVersion::GUID );
-	Ar.UsingCustomVersion( FEnterpriseObjectVersion::GUID );
-	Ar.UsingCustomVersion( FUE5MainStreamObjectVersion::GUID );
-	Ar.UsingCustomVersion( FFortniteMainBranchObjectVersion::GUID );
+	for (const FGuid& VersionGuid: GetMeshDescriptionCustomVersions())
+	{
+		Ar.UsingCustomVersion(VersionGuid);
+	}
 
 	// Make sure to serialize only actual data
 	if (Ar.ShouldSkipBulkData() || Ar.IsObjectReferenceCollector())
@@ -2280,22 +2311,16 @@ void FMeshDescriptionBulkData::Empty()
 	BulkData.Reset();
 }
 
-FString FMeshDescriptionBulkData::GetIdString() const
+FString FMeshDescriptionBulkData::GetIdStringFromVersionList(TConstArrayView<TPair<FGuid, int32>> InVersionList) const
 {
-	// Create the IDString by combining this->Guid with the version information that will be used
-	// used for save serialization, hashed down into a Guid to keep the string length the same as the original Guid.
-	// Use the current binary's value for all versions, because this will be the versioning used during
-	// save serialization.
 	UE::DerivedData::FBuildVersionBuilder Builder;
 	Builder << const_cast<FGuid&>(Guid);
 	Builder << GPackageFileUEVersion;
 	Builder << GPackageFileLicenseeUEVersion;
-	for (const FGuid& CustomVersionGuid : GetMeshDescriptionCustomVersions())
+	for (const TPair<FGuid, int32>& Version : InVersionList)
 	{
-		Builder << const_cast<FGuid&>(CustomVersionGuid);
-		TOptional<FCustomVersion> CustomVersion = FCurrentCustomVersions::Get(CustomVersionGuid);
-		check(CustomVersion);
-		Builder << CustomVersion->Version;
+		Builder << const_cast<FGuid&>(Version.Key);
+		Builder << Version.Value;
 	}
 
 	FString GuidString = Builder.Build().ToString();
@@ -2314,6 +2339,33 @@ FGuid FMeshDescriptionBulkData::GetHash() const
 	}
 
 	return FGuid();
+}
+
+FString FMeshDescriptionBulkData::GetSerializationVersionIdString()
+{
+	UE::DerivedData::FBuildVersionBuilder Builder;
+	Builder << GPackageFileUEVersion;
+	Builder << GPackageFileLicenseeUEVersion;
+	for (const TPair<FGuid, int32>& Version : FMeshDescription::GetSerializationFormatVersions())
+	{
+		Builder << const_cast<FGuid&>(Version.Key);
+		Builder << Version.Value;
+	}
+
+	return Builder.Build().ToString();
+}
+
+TConstArrayView<TPair<FGuid, int32>> FMeshDescriptionBulkData::GetFrozenVersions()
+{
+	// These versions are frozen and will never change.
+	// DO NOT ALTER THIS LIST OR DDC READS WILL GET UNNECESSARILY INVALIDATED.
+	static TPair<FGuid, int32> Versions[] {
+			{ FEditorObjectVersion::GUID, FEditorObjectVersion::SkeletalMeshSourceDataSupport16bitOfMaterialNumber },
+			{ FReleaseObjectVersion::GUID, FReleaseObjectVersion::GeometryCollectionCacheRemovesMassToLocal },
+			{ FEnterpriseObjectVersion::GUID, FEnterpriseObjectVersion::AddedParametricSurfaceData },
+			{ FUE5MainStreamObjectVersion::GUID, FUE5MainStreamObjectVersion::RuntimeVirtualTextureMaterialValidation },
+		};
+	return MakeArrayView(Versions); 
 }
 
 void FMeshDescriptionBulkData::UseHashAsGuid()
