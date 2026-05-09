@@ -448,7 +448,9 @@ public:
 				ContainerFilePath.Append(TEXT(".ucas"));
 
 				ContainerFileAccessors.Emplace(new FContainerFileAccess(Ipf, *ContainerFilePath));
-				if (ContainerFileAccessors.Last().IsValid() == false)
+				// Use -> not . here: TUniquePtr::IsValid only checks non-null (always true after Emplace<new>).
+				// The FCFA::IsValid() check is what tells us whether file handles opened successfully.
+				if (ContainerFileAccessors.Last()->IsValid() == false)
 				{
 					return FIoStatusBuilder(EIoErrorCode::FileOpenFailed) << TEXT("Failed to open IoStore container file '") << *TocFilePath << TEXT("'");
 				}
