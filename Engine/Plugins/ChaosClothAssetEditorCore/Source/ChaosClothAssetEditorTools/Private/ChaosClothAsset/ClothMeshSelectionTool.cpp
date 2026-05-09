@@ -25,6 +25,9 @@
 #include "Selections/GeometrySelectionUtil.h"
 #include "Materials/Material.h"
 #include "Selections/MeshConnectedComponents.h"
+#include "CanvasItem.h"
+#include "CanvasTypes.h"
+#include "UnrealEngine.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothMeshSelectionTool)
 
@@ -408,6 +411,27 @@ void UClothMeshSelectionTool::Render(IToolsContextRenderAPI* RenderAPI)
 void UClothMeshSelectionTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
 {
 	SelectionMechanic->DrawHUD(Canvas, RenderAPI);
+
+	if (Canvas && RenderAPI)
+	{
+		const UE::Geometry::FGroupTopologySelection& Selection = SelectionMechanic->GetActiveSelection();
+
+		const UE::Geometry::FDynamicMesh3* Mesh = PreviewMesh ? PreviewMesh->GetPreviewDynamicMesh() : nullptr;
+
+		const FText BaseText = LOCTEXT("UClothMeshSelectionTool_Info", "Selected : Vertices: {0} / {1} - Triangles: {2} / {3}");
+		const FText InfoText = FText::Format(BaseText, 
+			FText::AsNumber(Selection.SelectedCornerIDs.Num()),
+			FText::AsNumber(Mesh? Mesh->VertexCount(): 0),
+			FText::AsNumber(Selection.SelectedGroupIDs.Num()),
+			FText::AsNumber(Mesh ? Mesh->TriangleCount() : 0)
+		);
+		const FVector2D TextPosition = { 0.5f * Canvas->GetViewRect().Width() * Canvas->GetDPIScale(), 10};
+		FCanvasTextItem TextItem(TextPosition, InfoText, GEngine->GetLargeFont(), FLinearColor::White);
+		TextItem.EnableShadow(FLinearColor::Black);
+		TextItem.bCentreX = true;
+		TextItem.Scale = FVector2D(1.2);
+		Canvas->DrawItem(TextItem);
+	}
 }
 
 void UClothMeshSelectionTool::OnTick(float DeltaTime)
