@@ -12,7 +12,7 @@ namespace CSVInfo
 {
     class Version
     {
-        private static string VersionString = "1.07";
+        private static string VersionString = "1.08";
 
         public static string Get() { return VersionString; }
     };
@@ -78,6 +78,7 @@ namespace CSVInfo
 				"  [-showTotals] Output stat totals.\n" +
 				"  [-showAllStats] Output stat values from all frames.\n" +
 				"  [-showEvents] Output CSV Events and the frame they occured on.\n" +
+				"  [-showMetadata] Output CSV Metadata (default: true).\n" +
 				"  [-forceFullRead] (always reads the full CSV)\n" +
 				"  [-quiet] (no logging. Just throws returns a non-zero error code if the CSV is bad)\n" +
 				"  [-toJson <filename>] Output to a json file instead of stdout.\n" +
@@ -101,10 +102,11 @@ namespace CSVInfo
 			bool showTotals= GetBoolArg("showTotals");
 			bool showAllStats = GetBoolArg("showAllStats");
 			bool showEvents = GetBoolArg("showEvents");
+			bool showMetdata = GetBoolArg("showMetadata", true);
 			string jsonFilename = GetArg("toJson",false);
 			string statFilterString = GetArg("statFilters",false);
-			bool bReadJustHeader = !GetBoolArg("forceFullRead") && !showAverages && !showTotals && !showMin && !showMax
-			                       && (statFilterString.Length == 0);
+			bool bReadJustHeader = !GetBoolArg("forceFullRead") && !showAverages && !showTotals && !showMin && !showMax && !showEvents && !showAllStats
+								   && (statFilterString.Length == 0);
 
 			string[] statFilters = statFilterString.Length > 0 ? statFilterString.Split(',') : null;
 
@@ -124,7 +126,7 @@ namespace CSVInfo
 				jsonLines.Add("{");
 				jsonLines.Add("  \"sampleCount\":" + fileInfo.SampleCount+",");
 
-				if (csvStats.metaData != null)
+				if (showMetdata && csvStats.metaData != null)
 				{
 					jsonLines.Add("  \"metadata\": {");
 					Dictionary<string, string> metadata = csvStats.metaData.Values;
@@ -250,13 +252,16 @@ namespace CSVInfo
 				}
 
 				// Write out the sorted stat names
-				Console.Out.WriteLine("Stats:");
-				foreach (string statLine in statLines)
+				if (statLines.Count > 0)
 				{
-					Console.Out.WriteLine("  " + statLine);
+					Console.Out.WriteLine("Stats:");
+					foreach (string statLine in statLines)
+					{
+						Console.Out.WriteLine("  " + statLine);
+					}
 				}
 
-				if (csvStats.metaData != null)
+				if (showMetdata && csvStats.metaData != null)
 				{
 					// Write out the metadata, if it exists
 					Console.Out.WriteLine("\nMetadata:");
