@@ -627,6 +627,183 @@ namespace UE::MetaHuman::CrowdBodyMerge
 	};
 
 	/**
+	 * Rebakes the body geometry into the outfit's ref pose.
+	 *
+	 * For resizable outfits the two ref poses match, every delta is identity, and this is a cheap 
+	 * no-op.
+	 */
+	static void RebakeBodyGeometryToOutfitRefPose(
+		FMeshDescription& BodyGeometryMD,
+		const FReferenceSkeleton& BodyRefSkel,
+		const FReferenceSkeleton& OutfitRefSkel)
+	{
+		const int32 NumBodyBones = BodyRefSkel.GetNum();
+		if (NumBodyBones == 0)
+		{
+			return;
+		}
+
+		// Build component-space ref-pose transforms for both skeletons. Ref skeletons
+		// are topologically sorted (parent index < child index), so a single forward
+		// pass composes each bone with its parent.
+		auto BuildComponentSpacePose = [](const FReferenceSkeleton& RefSkel) -> TArray<FTransform>
+		{
+			const TArray<FTransform>& LocalPose = RefSkel.GetRawRefBonePose();
+			const int32 NumBones = LocalPose.Num();
+			TArray<FTransform> CSPose;
+			CSPose.SetNum(NumBones);
+			for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+			{
+				const int32 ParentIdx = RefSkel.GetParentIndex(BoneIdx);
+				if (ParentIdx == INDEX_NONE)
+				{
+					CSPose[BoneIdx] = LocalPose[BoneIdx];
+				}
+				else
+				{
+					// Row-vector convention: child_CS = child_local * parent_CS.
+					CSPose[BoneIdx] = LocalPose[BoneIdx] * CSPose[ParentIdx];
+				}
+			}
+			return CSPose;
+		};
+
+		const TArray<FTransform> BodyCS = BuildComponentSpacePose(BodyRefSkel);
+		const TArray<FTransform> OutfitCS = BuildComponentSpacePose(OutfitRefSkel);
+
+		// Per body-bone delta matrix in CS: V_outfit_cs = V_body_cs * (BodyCS^-1 * OutfitCS_match).
+		TArray<FMatrix44f> BoneDeltaMatrices;
+		BoneDeltaMatrices.SetNum(NumBodyBones);
+		bool bAnyNonIdentity = false;
+		constexpr float TranslationEpsilonSq = 1e-10f; // ~1e-5 units
+		constexpr float RotationCosEpsilon = 1.0f - 1e-6f; // very tight
+
+		for (int32 BodyBoneIdx = 0; BodyBoneIdx < NumBodyBones; ++BodyBoneIdx)
+		{
+			const FName BoneName = BodyRefSkel.GetBoneName(BodyBoneIdx);
+			const int32 OutfitBoneIdx = OutfitRefSkel.FindBoneIndex(BoneName);
+
+			FTransform Delta;
+			if (OutfitBoneIdx != INDEX_NONE)
+			{
+				Delta = BodyCS[BodyBoneIdx].Inverse() * OutfitCS[OutfitBoneIdx];
+			}
+			// else: identity (default-constructed FTransform).
+
+			BoneDeltaMatrices[BodyBoneIdx] = FMatrix44f(Delta.ToMatrixWithScale());
+
+			if (!bAnyNonIdentity)
+			{
+				const FVector Translation = Delta.GetTranslation();
+				const FQuat Rotation = Delta.GetRotation();
+				const FVector Scale = Delta.GetScale3D();
+				if (Translation.SizeSquared() > TranslationEpsilonSq ||
+					FMath::Abs(Rotation.W) < RotationCosEpsilon ||
+					!Scale.Equals(FVector::OneVector, 1e-5))
+				{
+					bAnyNonIdentity = true;
+				}
+			}
+		}
+
+		if (!bAnyNonIdentity)
+		{
+			return;
+		}
+
+		FSkeletalMeshConstAttributes BodyAttrs(BodyGeometryMD);
+		FSkinWeightsVertexAttributesConstRef SkinWeights = BodyAttrs.GetVertexSkinWeights();
+		if (!SkinWeights.IsValid())
+		{
+			return;
+		}
+
+		// Body MeshDescription's skin weights index into the bundle's RefSkeleton
+		// (matches the convention used by the bone-remap and missing-bones blocks
+		// surrounding this call).
+		TVertexAttributesRef<FVector3f> VertexPositions = BodyGeometryMD.GetVertexPositions();
+		FStaticMeshAttributes StaticAttrs(BodyGeometryMD);
+		TVertexInstanceAttributesRef<FVector3f> VINormals = StaticAttrs.GetVertexInstanceNormals();
+		TVertexInstanceAttributesRef<FVector3f> VITangents = StaticAttrs.GetVertexInstanceTangents();
+
+		// Compute one blended LBS matrix per vertex and cache it for the per-vertex-instance
+		// tangent pass
+		TArray<FMatrix44f> PerVertexBlendMatrices;
+		PerVertexBlendMatrices.SetNum(BodyGeometryMD.Vertices().GetArraySize());
+
+		const FMatrix44f IdentityMatrix = FMatrix44f::Identity;
+
+		for (const FVertexID VertexID : BodyGeometryMD.Vertices().GetElementIDs())
+		{
+			FVertexBoneWeightsConst Weights = SkinWeights.Get(VertexID);
+
+			// Standard LBS: M(v) = sum_i W_i * Delta_i. Sum can drift slightly from 1.0
+			// due to quantization in the import pipeline, so we accumulate a weight total
+			// and renormalize the matrix at the end (cheap, makes the rebake invariant
+			// under tiny weight drift and avoids visible scale artefacts).
+			FMatrix44f Blended(ForceInitToZero);
+			float TotalWeight = 0.0f;
+
+			for (int32 Idx = 0; Idx < Weights.Num(); ++Idx)
+			{
+				const float Weight = Weights[Idx].GetWeight();
+				if (Weight <= 0.0f)
+				{
+					continue;
+				}
+				const FBoneIndexType BoneIdx = Weights[Idx].GetBoneIndex();
+				if (BoneIdx >= static_cast<FBoneIndexType>(NumBodyBones))
+				{
+					continue;
+				}
+				Blended += BoneDeltaMatrices[BoneIdx] * Weight;
+				TotalWeight += Weight;
+			}
+
+			FMatrix44f VertexMatrix;
+			if (TotalWeight > KINDA_SMALL_NUMBER)
+			{
+				if (FMath::Abs(TotalWeight - 1.0f) > 1e-4f)
+				{
+					Blended *= (1.0f / TotalWeight);
+				}
+				VertexMatrix = Blended;
+			}
+			else
+			{
+				VertexMatrix = IdentityMatrix;
+			}
+
+			PerVertexBlendMatrices[VertexID.GetValue()] = VertexMatrix;
+
+			const FVector3f& OldPos = VertexPositions[VertexID];
+			VertexPositions[VertexID] = VertexMatrix.TransformPosition(OldPos);
+		}
+
+		// Transform per-vertex-instance normals and tangents by the 3x3 part of the
+		// blended matrix. Renormalize the new normal, then Gram-Schmidt the tangent
+		// against it so the basis stays orthonormal under non-uniform delta scale.
+		// Binormal sign is preserved -- the engine reconstructs the binormal from
+		// (normal x tangent) * binormal_sign at runtime, and the delta's
+		// orientation-preserving rotation keeps the handedness intact.
+		for (const FVertexInstanceID VIID : BodyGeometryMD.VertexInstances().GetElementIDs())
+		{
+			const FVertexID VertexID = BodyGeometryMD.GetVertexInstanceVertex(VIID);
+			const FMatrix44f& VertexMatrix = PerVertexBlendMatrices[VertexID.GetValue()];
+
+			FVector3f Normal = VertexMatrix.TransformVector(VINormals[VIID]);
+			Normal.Normalize();
+			VINormals[VIID] = Normal;
+
+			FVector3f Tangent = VertexMatrix.TransformVector(VITangents[VIID]);
+			// Gram-Schmidt: remove the component of Tangent along Normal.
+			Tangent -= Normal * FVector3f::DotProduct(Normal, Tangent);
+			Tangent.Normalize();
+			VITangents[VIID] = Tangent;
+		}
+	}
+
+	/**
 	 * Extracts body geometry for a specific slot from a body mesh LOD, filtered by
 	 * the slot's ownership bitmap and a specific item's face map, then appends it
 	 * to the outfit mesh.
@@ -1035,6 +1212,8 @@ namespace UE::MetaHuman::CrowdBodyMerge
 				}
 			}
 		}
+
+		RebakeBodyGeometryToOutfitRefPose(BodyGeometryMD, BodyBundle.RefSkeleton, OutfitBundle.RefSkeleton);
 
 		// Append body geometry into the outfit MeshDescription. Skin weights are
 		// handled separately below. AppendMeshDescription matches polygon groups by

@@ -94,5 +94,5 @@ public:
 
 	/** Default pipelines for any items that don't have a pipeline */
 	UPROPERTY()
-	TMap<FName, TObjectPtr<const UMetaHumanItemPipeline>> SlotNameToDefaultPipeline;
+	TMap<FName, TObjectPtr<const UMetaHumanItemPipeline>> DefaultPipelinesByClass;
 };
