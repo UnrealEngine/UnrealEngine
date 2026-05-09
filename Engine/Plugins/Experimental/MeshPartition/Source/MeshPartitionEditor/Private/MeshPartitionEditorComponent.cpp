@@ -1958,7 +1958,10 @@ bool UMeshPartitionEditorComponent::IsModifierParticipatingInActivePreviewSectio
 
 bool UMeshPartitionEditorComponent::IsAnyPreviewSectionBuildActive() const
 {
-	return PreviewSectionBuildContexts.Num() != 0;
+	return PreviewSectionBuildContexts.Num() != 0
+		|| !PendingChangedModifiers.IsEmpty()
+		|| !PendingChangedBounds.IsEmpty()
+		|| bPendingModifierListChange;
 }
 
 void UMeshPartitionEditorComponent::ResetGroupRegistry(TConstArrayView<const MeshPartition::FModifierGroup> InModifierGroups)

@@ -385,7 +385,7 @@ public:
 	/** Search all active preview section builds and check if a given modifier is participating in one or more builds. */
 	UE_API bool IsModifierParticipatingInActivePreviewSectionBuild(const MeshPartition::UModifierComponent* InModifier) const;
 
-	/** Check if any of the preview section builds are running. */
+	/** True if any preview section build is running, queued, or pending modifier-list reconciliation. */
 	UE_API bool IsAnyPreviewSectionBuildActive() const;
 
 	/** Re-initializes the group registry with the provided modifier groups. */

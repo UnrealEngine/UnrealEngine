@@ -43,6 +43,7 @@ public:
 	UE_API bool IsEnabled() const;
 
 	void SetMaxZDistance(const double InMaxZDistance) { MaxZDistance = InMaxZDistance; }
+	double GetMaxZDistance() const { return MaxZDistance; }
 	
 protected:
 
