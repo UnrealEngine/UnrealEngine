@@ -3963,6 +3963,7 @@ void UMaterialExpressionBreakMaterialAttributes::Build(MIR::FEmitter& Em)
 	FValueRef Prototype = Em.CheckIsAggregate(Em.Input(&MaterialAttributes), MaterialAttributesAggregate::Get());
 	UE_MIR_CHECKPOINT(Em);
 
+	// Order must match UMaterialExpressionBreakMaterialAttributes constructor output pins.
 	static const EMaterialProperty Properties[] = {
 		MP_BaseColor,
 		MP_Metallic,
@@ -3976,14 +3977,23 @@ void UMaterialExpressionBreakMaterialAttributes::Build(MIR::FEmitter& Em)
 		MP_Tangent,
 		MP_WorldPositionOffset,
 		MP_SubsurfaceColor,
-		MP_CustomData0, // ClearColor
-		MP_CustomData1, // ClearColorRoughness
+		MP_CustomData0, // ClearCoat
+		MP_CustomData1, // ClearCoatRoughness
 		MP_AmbientOcclusion,
 		MP_Refraction,
+		MP_CustomizedUVs0,
+		MP_CustomizedUVs1,
+		MP_CustomizedUVs2,
+		MP_CustomizedUVs3,
+		MP_CustomizedUVs4,
+		MP_CustomizedUVs5,
+		MP_CustomizedUVs6,
+		MP_CustomizedUVs7,
 		MP_PixelDepthOffset,
 		MP_ShadingModel,
 		MP_Displacement
 	};
+	check(UE_ARRAY_COUNT(Properties) == Outputs.Num());
 
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Properties); ++Index)
 	{
