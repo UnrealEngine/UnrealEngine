@@ -232,8 +232,8 @@ namespace uba
 						ProxyEntry& e = findIt2->second;
 						if (e.clientId == clientId || e.clientId == ~0u)
 						{
-							m_proxies.erase(findIt2->first);
 							m_logger.Detail(TC("Proxy %s:%u for zone %s removed"), e.host.c_str(), e.port, e.zone.c_str());
+							m_proxies.erase(findIt2->first);
 						}
 						else
 						{
