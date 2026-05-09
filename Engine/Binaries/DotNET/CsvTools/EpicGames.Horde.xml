@@ -26721,9 +26721,10 @@
             Owner of the budget.
             </summary>
         </member>
-        <member name="P:EpicGames.Horde.PerformanceTrends.IPerformanceBudget.StreamId">
+        <member name="P:EpicGames.Horde.PerformanceTrends.IPerformanceBudget.ComputedStream">
             <summary>
-            The Horde stream this budget belongs to.
+            The computed stream this budget belongs to.
+            This is typically sourced from the performance data's ComputedStream field (e.g., "++Fortnite+Main").
             </summary>
         </member>
         <member name="P:EpicGames.Horde.PerformanceTrends.IPerformanceBudget.TestProject">
@@ -26780,11 +26781,11 @@
             <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
             <returns>The budget, if found.</returns>
         </member>
-        <member name="M:EpicGames.Horde.PerformanceTrends.IPerformanceBudgetCollection.GetPerformanceBudgetsAsync(EpicGames.Horde.Streams.StreamId,System.String,System.String,System.Threading.CancellationToken)">
+        <member name="M:EpicGames.Horde.PerformanceTrends.IPerformanceBudgetCollection.GetPerformanceBudgetsAsync(System.String,System.String,System.String,System.Threading.CancellationToken)">
             <summary>
             Gets performance budgets matching the specified criteria.
             </summary>
-            <param name="streamId">The Horde stream to filter budgets by (required for authorization).</param>
+            <param name="computedStream">The computed stream to filter budgets by (e.g., stream-main (Horde semantics) or "++Stream+Main" (branch semantics)).</param>
             <param name="testProject">Optional test project name filter.</param>
             <param name="platform">Optional platform filter. Returns budgets that include this platform or have no platform restriction.</param>
             <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
@@ -26903,9 +26904,9 @@
             Optional description of this budget group.
             </summary>
         </member>
-        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetAddRequest.StreamId">
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetAddRequest.ComputedStream">
             <summary>
-            The Horde stream this budget belongs to.
+            The computed stream this budget belongs to (e.g., stream-main or "++Stream+Main").
             </summary>
         </member>
         <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetAddRequest.TestProject">
@@ -27053,9 +27054,9 @@
             The owner of the budget.
             </summary>
         </member>
-        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetResponse.StreamId">
+        <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetResponse.ComputedStream">
             <summary>
-            The Horde stream this budget belongs to (used for authorization).
+            The computed stream this budget belongs to (e.g., stream-main or "++Stream+Main").
             </summary>
         </member>
         <member name="P:EpicGames.Horde.PerformanceTrends.PerformanceBudgetResponse.TestProject">
