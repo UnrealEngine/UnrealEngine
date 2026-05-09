@@ -272,6 +272,7 @@ void FMeshToSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, U
 	if (!OutSkeletalMesh)
 	{
 		// Out of options
+		Context.Error(LOCTEXT("MeshToSkeletalMeshInvalidSkeletalMesh", "Invalid destination Skeletal Mesh, check the asset path or if the asset bound to this dataflow is a skeletal mesh."), this);
 		SetOutputsOnFailure();
 		return;
 	}
@@ -298,7 +299,8 @@ void FMeshToSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, U
 	}
 	else if (!OutSkeleton)
 	{
-		OutSkeleton = MeshToSkeletalMeshAssetLocals::MakeAssetFromPath<USkeleton>(LogErr, FString::Printf(TEXT("%s_Skeleton"), *InAssetPath), bUsingExistingSkeleton, true, CanOverwriteSkeletonAsset);
+		const FString BaseName = InAssetPath.IsEmpty() ? OutSkeletalMesh->GetPathName() : InAssetPath;
+		OutSkeleton = MeshToSkeletalMeshAssetLocals::MakeAssetFromPath<USkeleton>(LogErr, FString::Printf(TEXT("%s_Skeleton"), *BaseName), bUsingExistingSkeleton, true, CanOverwriteSkeletonAsset);
 	}
 	if (!OutSkeleton)
 	{
