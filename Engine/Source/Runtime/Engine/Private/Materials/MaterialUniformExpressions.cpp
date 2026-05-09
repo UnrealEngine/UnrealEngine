@@ -7,6 +7,7 @@
 #include "Materials/MaterialUniformExpressions.h"
 
 #include "EngineModule.h"
+#include "Math/Float16.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
 #include "SceneManagement.h"
@@ -1614,6 +1615,18 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 
 					CopyValueToUniformBuffer(FieldValue, PreshaderBuffer, Preshader.BufferOffset);
 				}
+			}
+		}
+
+		// Mobile preview FP16 emulation on D3D PCD3D_ES3_1: round-trip the PreshaderBuffer floats through FFloat16,
+		// to reduce their apparent precision to what can be represented as FP16.  With MFPM_Half_WithShaderParameters
+		// on a real mobile platform, the constant buffer slot would have been actual 16-bit floats.
+		if (bQuantizePreshaderToHalf)
+		{
+			const uint32 NumFloats = UniformPreshaderBufferSize * 4;
+			for (uint32 i = 0; i < NumFloats; ++i)
+			{
+				PreshaderBuffer[i] = FFloat16(PreshaderBuffer[i]).GetFloat();
 			}
 		}
 

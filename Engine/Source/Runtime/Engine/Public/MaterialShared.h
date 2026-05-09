@@ -864,6 +864,9 @@ protected:
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialTextureCollectionParameterInfo>, UniformTextureCollectionParameters);
 	LAYOUT_FIELD(uint32, UniformPreshaderBufferSize);
 
+	/** When true, FillUniformBuffer will round-trip the PreshaderBuffer floats through FFloat16 to emulate FP16 precision. */
+	LAYOUT_FIELD_INITIALIZED(bool, bQuantizePreshaderToHalf, false);
+
 	LAYOUT_FIELD(UE::Shader::FPreshaderData, UniformPreshaderData);
 	LAYOUT_FIELD(TMemoryImageArray<uint8>, DefaultValues);
 

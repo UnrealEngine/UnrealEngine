@@ -229,6 +229,14 @@ public:
 		{
 			Input.Environment.SetDefine(TEXT("FORCE_FLOATS"), (uint32)1);
 		}
+
+		// Enable relaxed precision define when targeting a mobile preview platform, so "half" types alias to "min16float" instead of "float".
+		if (Input.ShaderFormat == NAME_PCD3D_ES3_1
+			&& (Input.Environment.CompilerFlags.Contains(CFLAG_UseHalfFloatPrecision)
+				|| (Input.SharedEnvironment.IsValid() && Input.SharedEnvironment->CompilerFlags.Contains(CFLAG_UseHalfFloatPrecision))))
+		{
+			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_RELAXED_PRECISION"), 1);
+		}
 	}
 
 	virtual const TCHAR* GetPlatformIncludeDirectory() const

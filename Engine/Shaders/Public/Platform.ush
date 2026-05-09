@@ -354,6 +354,15 @@
 	#define half3x3 min16float3x3
 	#define half3x4 min16float3x4
 	#define half4x4 min16float4x4
+	#define half4x3 min16float4x3
+	#define fixed min16float
+	#define fixed1 min16float1
+	#define fixed2 min16float2
+	#define fixed3 min16float3
+	#define fixed4 min16float4
+	#define fixed3x3 min16float3x3
+	#define fixed4x4 min16float4x4
+	#define fixed4x3 min16float4x3
 #elif FORCE_FLOATS || !PLATFORM_SUPPORTS_REAL_TYPES
 	#define half float
 	#define half1 float1

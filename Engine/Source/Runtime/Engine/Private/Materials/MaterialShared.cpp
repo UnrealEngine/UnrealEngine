@@ -50,6 +50,7 @@
 #include "MaterialKeyGeneratorContext.h"
 #include "Misc/AsciiSet.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
+#include "RHIShaderFormatDefinitions.inl"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
@@ -102,6 +103,41 @@ static TAutoConsoleVariable<bool> CVarMaterialEdPreshaderDumpToHLSL(
 	true,
 	TEXT("Controls whether to append preshader expressions and parameter reference counts to the HLSL source window (as comments at the end of the code)."),
 	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarMobileD3DPreviewHalfFloat(
+	TEXT("r.Mobile.D3DPreviewHalfFloat"),
+	0,
+	TEXT("When non-zero, materials with MFPM_Half or MFPM_Half_WithShaderParameters compiled against PC D3D mobile preview\n")
+	TEXT("shader platforms (e.g. PCD3D_ES31, PCD3D_ES31_NONSDF) are generated with half precision enabled.  Android / IOS\n")
+	TEXT("previews alway generate with half precision enabled regardless of this setting.  Recompile materials after toggling."),
+	ECVF_RenderThreadSafe);
+
+// Returns true when materials targeting "ShaderPlatform" should run with half-precision emulation enabled.
+static bool ShouldEnableMobilePreviewHalfPrecision(EShaderPlatform ShaderPlatform)
+{
+	if (FDataDrivenShaderPlatformInfo::GetIsLanguageD3D(ShaderPlatform))
+	{
+		// Android and iOS always display previews with half float.
+		FName PreviewPlatformName;
+		if (UObject::OnGetPreviewPlatform.IsBound() && UObject::OnGetPreviewPlatform.Execute(PreviewPlatformName))
+		{
+			static const FName NAME_Android(TEXT("Android"));
+			static const FName NAME_IOS(TEXT("IOS"));
+			if (PreviewPlatformName == NAME_Android || PreviewPlatformName == NAME_IOS)
+			{
+				return true;
+			}
+		}
+
+		// Other D3D mobile platform variations only display with half float if the CVar is enabled.
+		if (CVarMobileD3DPreviewHalfFloat.GetValueOnAnyThread() && FDataDrivenShaderPlatformInfo::GetIsMobile(ShaderPlatform))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
 
 #endif
 
@@ -2987,6 +3023,17 @@ void FMaterial::SetupMaterialEnvironment(
 
 	OutEnvironment.FullPrecisionInPS |= bFullPrecisionInPS;
 
+	// Mobile-preview half-precision emulation: when targeting D3D PCD3D_ES3_1 with a material that requested half precision,
+	// flag the compile so ShaderFormatD3D defines PLATFORM_SUPPORTS_RELAXED_PRECISION and 'half' aliases to 'min16float'.
+	{
+		const EMaterialFloatPrecisionMode FloatPrecisionMode = GetMaterialFloatPrecisionMode();
+		if ((FloatPrecisionMode == MFPM_Half || FloatPrecisionMode == MFPM_Half_WithShaderParameters)
+			&& ShouldEnableMobilePreviewHalfPrecision((EShaderPlatform)GetShaderPlatform()))
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_UseHalfFloatPrecision);
+		}
+	}
+
 	switch(GetMaterialDomain())
 	{
 		case MD_Surface:				SET_SHADER_DEFINE(OutEnvironment, MATERIAL_DOMAIN_SURFACE,			1); break;
@@ -3847,6 +3894,13 @@ bool FMaterial::BeginCompileShaderMap(
 			// Sets the floating point precision to be used for the PreshaderBuffer uniform. This is controlled via this material's floating point override set in the material editor
 			EShaderPrecisionModifier::Type ParameterPrecision = (IsMobilePlatform((EShaderPlatform)GetShaderPlatform()) && MaterialFloatPrecisionMode == MFPM_Half_WithShaderParameters) ? EShaderPrecisionModifier::Half : EShaderPrecisionModifier::Float;
 			TArray<FShaderParametersMetadata*> UniformBufferStructs = NewCompilationOutput.UniformExpressionSet.CreateBufferStructs(ParameterPrecision);
+
+			// Mobile-preview: on D3D PCD3D_ES3_1 the constant buffer stays FP32 in memory, as D3D doesn't natively support half
+			// types in uniform buffers (would need manual unpacking logic).  So to emulate the lower precision with minimal added
+			// complexity, we round-trip the PreshaderBuffer floats through FFloat16 in FillUniformBuffer.
+			NewCompilationOutput.UniformExpressionSet.bQuantizePreshaderToHalf =
+				(MaterialFloatPrecisionMode == MFPM_Half_WithShaderParameters
+					&& ShouldEnableMobilePreviewHalfPrecision((EShaderPlatform)GetShaderPlatform()));
 
 			SetupMaterialEnvironment(UniformBufferStructs, NewCompilationOutput.UniformExpressionSet, *MaterialEnvironment);
 			for (FShaderParametersMetadata* UniformBufferStruct : UniformBufferStructs)
