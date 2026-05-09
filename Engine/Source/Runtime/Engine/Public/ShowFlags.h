@@ -520,6 +520,7 @@ private:
 		SetRayTracingDebug(false);
 		SetVisualizeSkyAtmosphere(false);
 		SetVisualizeLightFunctionAtlas(false);
+		SetVisualizeToonProfileAtlas(false);
 		SetVisualizeCalibrationColor(false);
 		SetVisualizeCalibrationGrayscale(false);
 		SetVisualizeCalibrationCustom(false);

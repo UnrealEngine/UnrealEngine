@@ -160,6 +160,9 @@ public:
 	// @param InProfile must not be 0, game thread pointer, do not dereference, only for comparison
 	void UpdateProfile(FToonProfileIdQuery ToonProfileIdQuery, const FToonProfileStruct Settings);
 
+	// @param Data receives the visualisation data, useful for debugging and testing.
+	void FillUpVisualizationData(ToonProfile::FToonProfileAtlasVisualizationData& Data);
+
 	// return the parameter name for a given profile
 	FName GetParameterName(const UToonProfile* InProfile) const;
 
@@ -184,6 +187,9 @@ private:
 		FToonProfileStruct Settings;
 		const UToonProfile* Profile = nullptr; // Game thread pointer! Do not dereference, only for comparison.
 		FName ParameterName;
+	#if WITH_EDITOR
+		FString DebugAssetName; // A copy of the asset name because Profile cannot be accessed from render thread later.
+	#endif
 		FIntPoint DiffuseRampOffsetTextureCachedResolution = FIntPoint::ZeroValue;
 		FIntPoint SpecularRampOffsetTextureCachedResolution = FIntPoint::ZeroValue;
 		FIntPoint ShadowHatchingPatternTextureCachedResolution = FIntPoint::ZeroValue;
@@ -206,6 +212,9 @@ FToonProfileTextureManager::FToonProfileTextureManager()
 	FToonProfileEntry& Entry = ToonProfileEntries.AddDefaulted_GetRef();
 	Entry.Settings = FToonProfileStruct();
 	Entry.Profile = nullptr;
+#if WITH_EDITOR
+	Entry.DebugAssetName = TEXT("DefaultProfile");
+#endif
 }
 
 FToonProfileTextureManager::~FToonProfileTextureManager()
@@ -244,6 +253,9 @@ int32 FToonProfileTextureManager::AddProfile(const UToonProfile* InProfile, cons
 				FToonProfileEntry& Entry= ToonProfileEntries[ToonProfileIdQuery.AllocationId];
 				Entry.Profile 		= InProfile;
 				Entry.ParameterName = FName(TEXT("__ToonProfile") + Guid.ToString());
+			#if WITH_EDITOR
+				Entry.DebugAssetName = InProfile->GetName();
+			#endif
 				break;
 			}
 		}
@@ -256,6 +268,9 @@ int32 FToonProfileTextureManager::AddProfile(const UToonProfile* InProfile, cons
 			FToonProfileEntry& Entry= ToonProfileEntries.AddDefaulted_GetRef();
 			Entry.Profile 		= InProfile;
 			Entry.ParameterName = FName(TEXT("__ToonProfile") + Guid.ToString());
+		#if WITH_EDITOR
+			Entry.DebugAssetName = InProfile->GetName();
+		#endif
 		}
 	}
 
@@ -278,6 +293,9 @@ void FToonProfileTextureManager::RemoveProfile(const UToonProfile* InProfile)
 		ToonProfileEntries[ToonProfileIdQuery.AllocationId].Profile = nullptr;
 		ToonProfileEntries[ToonProfileIdQuery.AllocationId].Settings.Invalidate();
 		ToonProfileEntries[ToonProfileIdQuery.AllocationId].ParameterName = FName();
+	#if WITH_EDITOR
+		ToonProfileEntries[ToonProfileIdQuery.AllocationId].DebugAssetName = TEXT("Deleted");
+	#endif
 	}
 }
 
@@ -295,6 +313,24 @@ void FToonProfileTextureManager::UpdateProfile(FToonProfileIdQuery ToonProfileId
 		check(ToonProfileIdQuery.AllocationId < uint32(ToonProfileEntries.Num()));
 		ToonProfileEntries[ToonProfileIdQuery.AllocationId].Settings = Settings;
 		GToonProfileTextureAtlas.SafeRelease();
+	}
+}
+
+void FToonProfileTextureManager::FillUpVisualizationData(ToonProfile::FToonProfileAtlasVisualizationData& Data)
+{
+	Data.ToonProfileEntries.Reserve(ToonProfileEntries.Num());
+	
+	uint32 SliceIndex = 0;
+	for (const FToonProfileEntry& Entry : ToonProfileEntries)
+	{
+		ToonProfile::FToonProfileAtlasVisualizationData::FToonProfileAtlasEntry& NewEntry = Data.ToonProfileEntries.AddDefaulted_GetRef();
+
+	#if WITH_EDITOR
+		NewEntry.AssetName = Entry.DebugAssetName;
+	#endif
+		NewEntry.SliceIndex = SliceIndex;
+
+		SliceIndex++;
 	}
 }
 
@@ -716,4 +752,16 @@ namespace ToonProfile
 	{
 		return InProfile ? CreateToonProfileParameterName(InProfile->Guid) : FName();
 	}
+
+	FToonProfileAtlasVisualizationData GetToonProfileAtlasVisualizationData()
+	{
+		FToonProfileAtlasVisualizationData Data;
+
+		Data.ToonProfileAtlasTexture = GToonProfileTextureAtlas;
+
+		GToonProfileTextureManager.FillUpVisualizationData(Data);
+
+		return Data;
+	}
+
 } // namespace ToonProfile

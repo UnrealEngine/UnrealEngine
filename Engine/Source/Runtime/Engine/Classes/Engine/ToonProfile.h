@@ -17,6 +17,7 @@ class UTexture2D;
 class FRDGBuilder;
 class FTextureReference;
 
+struct IPooledRenderTarget;
 
 
 // Struct with all the settings we want in UToonProfile, separate to make it easer to pass this data around in the engine.
@@ -198,4 +199,17 @@ ENGINE_API float GetToonProfileId(const UToonProfile* In);
 
 // Profile - Returns the shader parameter name for a toon profile.
 ENGINE_API FName CreateToonProfileParameterName(UToonProfile* InProfile);
+
+struct FToonProfileAtlasVisualizationData
+{
+	struct FToonProfileAtlasEntry
+	{
+		FString AssetName;
+		uint32 SliceIndex;
+	};
+	TArray<FToonProfileAtlasEntry> ToonProfileEntries;
+	TRefCountPtr<IPooledRenderTarget> ToonProfileAtlasTexture;
+};
+ENGINE_API FToonProfileAtlasVisualizationData GetToonProfileAtlasVisualizationData();
+
 }
