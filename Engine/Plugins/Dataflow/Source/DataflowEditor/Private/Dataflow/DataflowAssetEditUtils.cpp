@@ -370,6 +370,244 @@ namespace UE::Dataflow
 			}
 		}
 
+		/**
+		* Serialize a flat list of EdGraph nodes (regular + comment) into the per-graph payload arrays.
+		* Connections are emitted only when both endpoints are inside the same input set.
+		* Used by both the top-level copy path and the recursive subgraph-copy walk.
+		*/
+		void SerializeNodesToPayload(
+			const TArray<const UEdGraphNode*>& NodesToCopy,
+			TArray<FDataflowNodeData>& OutNodeData,
+			TArray<FDataflowCommentNodeData>& OutCommentNodeData,
+			TArray<FDataflowConnectionData>& OutConnectionData)
+		{
+			TSet<FGuid> NodeGuids;
+			TArray<const FDataflowInput*> NodeInputsToSave;
+
+			for (const UEdGraphNode* EdNode : NodesToCopy)
+			{
+				if (const UDataflowEdNode* DataflowEdNode = Cast<const UDataflowEdNode>(EdNode))
+				{
+					if (const TSharedPtr<const FDataflowNode> DataflowNode = DataflowEdNode->GetDataflowNode())
+					{
+						NodeGuids.Add(DataflowNode->GetGuid());
+						NodeInputsToSave.Append(DataflowNode->GetInputs());
+
+						FString ContentString;
+						const TUniquePtr<FDataflowNode> DefaultElement;
+						DataflowNode->TypedScriptStruct()->ExportText(ContentString, DataflowNode.Get(), DataflowNode.Get(), UDataflow::GetDataflowAssetFromEdGraph(EdNode->GetGraph()), PPF_Copy, nullptr);
+
+						FDataflowNodeData NodeData
+						{
+							.Type = DataflowNode->GetType().ToString(),
+							.Name = DataflowNode->GetName().ToString(),
+							.Properties = MoveTemp(ContentString),
+							.Position = { (double)EdNode->NodePosX, (double)EdNode->NodePosY },
+						};
+						OutNodeData.Emplace(NodeData);
+					}
+				}
+				else if (const UEdGraphNode_Comment* CommentEdNode = Cast<const UEdGraphNode_Comment>(EdNode))
+				{
+					FDataflowCommentNodeData CommentNodeData
+					{
+						.Name = CommentEdNode->NodeComment,
+						.Size = { (double)CommentEdNode->NodeWidth, (double)CommentEdNode->NodeHeight },
+						.Color = CommentEdNode->CommentColor,
+						.Position = { (double)CommentEdNode->NodePosX, (double)CommentEdNode->NodePosY },
+						.FontSize = CommentEdNode->FontSize,
+					};
+					OutCommentNodeData.Emplace(CommentNodeData);
+				}
+			}
+
+			for (const FDataflowInput* Input : NodeInputsToSave)
+			{
+				if (!Input)
+				{
+					continue;
+				}
+
+				const FDataflowOutput* Output = Input->GetConnection();
+				if (!Output)
+				{
+					continue;
+				}
+
+				if (NodeGuids.Contains(Output->GetOwningNodeGuid()))
+				{
+					FDataflowConnectionData DataflowConnectionData;
+					DataflowConnectionData.Set(*Output, *Input);
+					OutConnectionData.Emplace(DataflowConnectionData);
+				}
+			}
+		}
+
+		/**
+		* Recreate nodes / comments / connections inside TargetEdGraph from a payload.
+		* Pasted node positions are computed as Location + (NodePosition - RefLocation),
+		* where RefLocation is taken from the first node/comment in the payload (matches the
+		* legacy in-place behavior). Used by both the top-level paste path and the new
+		* subgraph paste path (which passes Location = RefLocation to preserve absolute coords).
+		*/
+		void PastePayloadIntoEdGraph(
+			UEdGraph& TargetEdGraph,
+			const FVector2D& Location,
+			const TArray<FDataflowNodeData>& NodeData,
+			const TArray<FDataflowCommentNodeData>& CommentNodeData,
+			const TArray<FDataflowConnectionData>& ConnectionData,
+			TArray<UEdGraphNode*>& OutPastedNodes)
+		{
+			UDataflow* DataflowAsset = UDataflow::GetDataflowAssetFromEdGraph(&TargetEdGraph);
+			if (!DataflowAsset)
+			{
+				return;
+			}
+
+			TMap<FString, UDataflowEdNode*> OriginalNodeNameToEdNode;
+
+			FVector2D RefLocation { 0, 0 };
+			if (NodeData.Num())
+			{
+				RefLocation.X = NodeData[0].Position.X;
+				RefLocation.Y = NodeData[0].Position.Y;
+			}
+			else if (CommentNodeData.Num())
+			{
+				RefLocation.X = CommentNodeData[0].Position.X;
+				RefLocation.Y = CommentNodeData[0].Position.Y;
+			}
+
+			for (const FDataflowNodeData& Node : NodeData)
+			{
+				const FName NodeType(*Node.Type);
+				const FName NodeName(*Node.Name);
+				const FVector2D NodeLocation(Location + (Node.Position - RefLocation));
+
+				if (TSharedPtr<FDataflowNode> DataflowNode = AddDataflowNode(DataflowAsset, NodeName, NodeType))
+				{
+					if (!Node.Properties.IsEmpty())
+					{
+						DataflowNode->TypedScriptStruct()->ImportText(*Node.Properties, DataflowNode.Get(), DataflowAsset, EPropertyPortFlags::PPF_InstanceSubobjects, nullptr, DataflowNode->TypedScriptStruct()->GetName(), true);
+					}
+
+					// if we are pasting a dataflow variable, let's create the variable if needed
+					if (FGetDataflowVariableNode* VariableNode = DataflowNode->AsType<FGetDataflowVariableNode>())
+					{
+						VariableNode->TryAddVariableToDataflowAsset(*DataflowAsset);
+					}
+
+					// Do any post-import fixup.
+					FArchive Ar;
+					Ar.SetIsLoading(true);
+					DataflowNode->PostSerialize(Ar);
+
+					if (UDataflowEdNode* EdNode = CreateDataflowEdNode(&TargetEdGraph, DataflowNode, NodeLocation, /*FromPin*/nullptr))
+					{
+						OriginalNodeNameToEdNode.Add(Node.Name, EdNode);
+						OutPastedNodes.Add(EdNode);
+					}
+				}
+			}
+
+			for (const FDataflowCommentNodeData& Comment : CommentNodeData)
+			{
+				const FVector2D CommentNodeLocation(Location + (Comment.Position - RefLocation));
+
+				if (UEdGraphNode_Comment* CommentEdNode = CreateCommentEdNode(&TargetEdGraph, CommentNodeLocation, Comment.Name, Comment.Size, Comment.Color, Comment.FontSize))
+				{
+					OutPastedNodes.Add(CommentEdNode);
+				}
+			}
+
+			for (const FDataflowConnectionData& Connection : ConnectionData)
+			{
+				FString NodeIn, PropertyIn, TypeIn;
+				FDataflowConnectionData::GetNodePropertyAndType(Connection.In, NodeIn, PropertyIn, TypeIn);
+
+				FString NodeOut, PropertyOut, TypeOut;
+				FDataflowConnectionData::GetNodePropertyAndType(Connection.Out, NodeOut, PropertyOut, TypeOut);
+
+				if (TypeIn == TypeOut)
+				{
+					const UDataflowEdNode* EdNodeIn = OriginalNodeNameToEdNode.FindRef(NodeIn);
+					const UDataflowEdNode* EdNodeOut = OriginalNodeNameToEdNode.FindRef(NodeOut);
+
+					const FGuid GuidIn = EdNodeIn ? EdNodeIn->DataflowNodeGuid : FGuid();
+					const FGuid GuidOut = EdNodeOut ? EdNodeOut->DataflowNodeGuid : FGuid();
+
+					const FName InputputName = *PropertyIn;
+					const FName OutputputName = *PropertyOut;
+
+					if (TSharedPtr<UE::Dataflow::FGraph> DataflowGraph = DataflowAsset->GetDataflow())
+					{
+						if (TSharedPtr<FDataflowNode> DataflowNodeFrom = DataflowGraph->FindBaseNode(GuidOut))
+						{
+							if (TSharedPtr<FDataflowNode> DataflowNodeTo = DataflowGraph->FindBaseNode(GuidIn))
+							{
+								FDataflowInput* InputConnection = DataflowNodeTo->FindInput(InputputName);
+								FDataflowOutput* OutputConnection = DataflowNodeFrom->FindOutput(OutputputName);
+
+								// make sure we set the right type before attempting any connection
+								DataflowNodeFrom->TrySetConnectionType(OutputConnection, FName(TypeOut));
+								DataflowNodeTo->TrySetConnectionType(InputConnection, FName(TypeIn));
+
+								// first connect the edgraph as this may affect the dataflow inputs ( for AnyType )
+								UEdGraphPin* OutputPin = FindPin(EdNodeOut, EEdGraphPinDirection::EGPD_Output, OutputputName);
+								UEdGraphPin* InputPin = FindPin(EdNodeIn, EEdGraphPinDirection::EGPD_Input, InputputName);
+								if (OutputPin && InputPin)
+								{
+									TargetEdGraph.GetSchema()->TryCreateConnection(OutputPin, InputPin);
+								}
+
+								// now connect the dataflow
+								DataflowGraph->Connect(OutputConnection, InputConnection);
+							}
+						}
+					}
+				}
+				else
+				{
+					UE_LOGF(LogChaosDataflow, Error, "Failed to reconnect output [%ls] to input [%ls] - incompatible types", *Connection.Out, *Connection.In);
+				}
+			}
+		}
+
+	}
+
+	/**
+	* Create a new UDataflowSubGraph that preserves a specific GUID and ForEach state,
+	* mirrors the setup done by FEditAssetUtils::AddNewSubGraph (schema, transactional flag,
+	* AddSubGraph + Created broadcast). Caller is expected to populate the subgraph's
+	* contents via PastePayloadIntoEdGraph afterwards. UniqueName must already be unique.
+	*
+	* Lives on FEditAssetUtils so that UDataflowSubGraph's friend-only SetSubGraphGuid
+	* setter is reachable here.
+	*/
+	UDataflowSubGraph* FEditAssetUtils::CreateSubGraphWithGuid(UDataflow& DataflowAsset, FName UniqueName, const FGuid& Guid, bool bIsForEach)
+	{
+		UDataflowSubGraph* NewSubGraph = NewObject<UDataflowSubGraph>(&DataflowAsset, UniqueName);
+		ensure(NewSubGraph->GetFName().IsEqual(UniqueName));
+		NewSubGraph->Schema = UDataflowSchema::StaticClass();
+		NewSubGraph->SetFlags(RF_Transactional);
+
+		// Override the auto-generated GUID. Friend access via UDataflowSubGraph's friendship with FEditAssetUtils.
+		NewSubGraph->SetSubGraphGuid(Guid);
+
+		DataflowAsset.AddSubGraph(NewSubGraph);
+
+		// Broadcast Pasted (not Created) so listeners refresh their views but don't auto-open
+		// the subgraph in a tab - the paste happened in a different graph.
+		FDataflowAssetDelegates::OnSubGraphsChanged.Broadcast(&DataflowAsset, NewSubGraph->GetSubGraphGuid(), UE::Dataflow::ESubGraphChangedReason::Pasted);
+
+		// SetForEachSubGraph may broadcast ChangedType - run it after the subgraph is registered
+		// on the asset so listeners can resolve its GUID against UDataflow::FindSubGraphByGuid.
+		if (bIsForEach)
+		{
+			NewSubGraph->SetForEachSubGraph(true);
+		}
+
+		return NewSubGraph;
 	}
 
 	bool FEditAssetUtils::IsUniqueDataflowSubObjectName(UDataflow* DataflowAsset, FName SubObjectName)
@@ -618,76 +856,97 @@ namespace UE::Dataflow
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////
 	void FEditAssetUtils::CopyNodesToClipboard(const TArray<const UEdGraphNode*>& NodesToCopy, int32& OutNumCopiedNodes)
 	{
+		using namespace EditAssetUtils::Private;
+
 		FDataflowCopyPasteContent CopyPasteContent;
 
-		TSet<FGuid> NodeGuids;
-		TArray<const FDataflowInput*> NodeInputsToSave;
+		// Top-level selection serialization.
+		SerializeNodesToPayload(NodesToCopy, CopyPasteContent.NodeData, CopyPasteContent.CommentNodeData, CopyPasteContent.ConnectionData);
 
-		// no need for transaction when copying to external system like the clipboard
+		// Resolve the source asset (any node in the selection lives in the same UDataflow).
+		const UDataflow* SourceDataflowAsset = nullptr;
 		for (const UEdGraphNode* EdNode : NodesToCopy)
 		{
-			if (const UDataflowEdNode* DataflowEdNode = Cast<const UDataflowEdNode>(EdNode))
+			if (EdNode)
 			{
-				if (const TSharedPtr<const FDataflowNode> DataflowNode = DataflowEdNode->GetDataflowNode())
+				SourceDataflowAsset = UDataflow::GetDataflowAssetFromEdGraph(EdNode->GetGraph());
+				if (SourceDataflowAsset)
 				{
-					NodeGuids.Add(DataflowNode->GetGuid());
-					NodeInputsToSave.Append(DataflowNode->GetInputs());
-
-					FString ContentString;
-					const TUniquePtr<FDataflowNode> DefaultElement;
-					DataflowNode->TypedScriptStruct()->ExportText(ContentString, DataflowNode.Get(), DataflowNode.Get(), UDataflow::GetDataflowAssetFromEdGraph(EdNode->GetGraph()), PPF_Copy, nullptr);
-
-					FDataflowNodeData NodeData
-					{
-						.Type = DataflowNode->GetType().ToString(),
-						.Name = DataflowNode->GetName().ToString(),
-						.Properties = MoveTemp(ContentString),
-						.Position = { (double)EdNode->NodePosX, (double)EdNode->NodePosY },
-					};
-					CopyPasteContent.NodeData.Emplace(NodeData);
+					break;
 				}
 			}
-			else if (const UEdGraphNode_Comment* CommentEdNode = Cast<const UEdGraphNode_Comment>(EdNode))
-			{
-				FDataflowCommentNodeData CommentNodeData
-				{
-					.Name = CommentEdNode->NodeComment,
-					.Size = { (double)CommentEdNode->NodeWidth, (double)CommentEdNode->NodeHeight },
-					.Color = CommentEdNode->CommentColor,
-					.Position = { (double)CommentEdNode->NodePosX, (double)CommentEdNode->NodePosY },
-					.FontSize = CommentEdNode->FontSize,
-				};
-				CopyPasteContent.CommentNodeData.Emplace(CommentNodeData);
-			}
 		}
 
-		// now gather connection data 
-		// Build connection data
-		for (const FDataflowInput* Input : NodeInputsToSave)
+		// Walk every FDataflowCallSubGraphNode in the selection and embed the referenced subgraphs
+		// (transitively, since a subgraph may itself contain call nodes pointing at other subgraphs).
+		if (SourceDataflowAsset)
 		{
-			if (!Input)
+			auto CollectCallSubGraphGuids = [](const TArray<const UEdGraphNode*>& Nodes, TArray<FGuid>& OutGuids)
 			{
-				continue;
-			}
+				for (const UEdGraphNode* EdNode : Nodes)
+				{
+					if (const UDataflowEdNode* DataflowEdNode = Cast<const UDataflowEdNode>(EdNode))
+					{
+						if (TSharedPtr<const FDataflowNode> DataflowNode = DataflowEdNode->GetDataflowNode())
+						{
+							if (const FDataflowCallSubGraphNode* CallNode = DataflowNode->AsType<const FDataflowCallSubGraphNode>())
+							{
+								if (CallNode->GetSubGraphGuid().IsValid())
+								{
+									OutGuids.Add(CallNode->GetSubGraphGuid());
+								}
+							}
+						}
+					}
+				}
+			};
 
-			const FDataflowOutput* Output = Input->GetConnection();
-			if (!Output)
+			TSet<FGuid> VisitedSubGraphGuids;
+			TArray<FGuid> PendingGuids;
+			CollectCallSubGraphGuids(NodesToCopy, PendingGuids);
+
+			while (PendingGuids.Num())
 			{
-				continue;
-			}
-			
-			if (NodeGuids.Contains(Output->GetOwningNodeGuid()))
-			{
-				FDataflowConnectionData DataflowConnectionData;
-				DataflowConnectionData.Set(*Output, *Input);
-				CopyPasteContent.ConnectionData.Emplace(DataflowConnectionData);
+				const FGuid SubGraphGuid = PendingGuids.Pop(EAllowShrinking::No);
+				bool bAlreadyVisited = false;
+				VisitedSubGraphGuids.Add(SubGraphGuid, &bAlreadyVisited);
+				if (bAlreadyVisited)
+				{
+					continue;
+				}
+
+				const UDataflowSubGraph* SubGraph = SourceDataflowAsset->FindSubGraphByGuid(SubGraphGuid);
+				if (!SubGraph)
+				{
+					continue;
+				}
+
+				FDataflowSubGraphData SubGraphData;
+				SubGraphData.SubGraphGuid = SubGraph->GetSubGraphGuid();
+				SubGraphData.Name = SubGraph->GetFName().ToString();
+				SubGraphData.bIsForEach = SubGraph->IsForEachSubGraph();
+
+				TArray<const UEdGraphNode*> SubGraphNodes;
+				SubGraphNodes.Reserve(SubGraph->Nodes.Num());
+				for (const UEdGraphNode* SubGraphEdNode : SubGraph->Nodes)
+				{
+					SubGraphNodes.Add(SubGraphEdNode);
+				}
+
+				SerializeNodesToPayload(SubGraphNodes, SubGraphData.NodeData, SubGraphData.CommentNodeData, SubGraphData.ConnectionData);
+
+				// Queue any nested subgraph references for the next iteration.
+				CollectCallSubGraphGuids(SubGraphNodes, PendingGuids);
+
+				CopyPasteContent.SubGraphData.Emplace(MoveTemp(SubGraphData));
 			}
 		}
 
-		// copy to clipboard 
+		// copy to clipboard
 		if (CopyPasteContent.NodeData.Num() ||
 			CopyPasteContent.CommentNodeData.Num() ||
-			CopyPasteContent.ConnectionData.Num())
+			CopyPasteContent.ConnectionData.Num() ||
+			CopyPasteContent.SubGraphData.Num())
 		{
 			FString ClipboardContent;
 			const FDataflowCopyPasteContent DefaultContent;
@@ -730,118 +989,114 @@ namespace UE::Dataflow
 		auto PasteNodesInternal =
 		[&EdGraph, &CopyPasteContent, &Location, &OutPastedNodes](UDataflow& DataflowAsset)->EChangeResult
 		{
-			TMap<FString, UDataflowEdNode*> OriginalNodeNameToEdNode;
+			// 1) Recreate any subgraphs from the payload that the destination doesn't already have
+			//    (matched by GUID). Two-pass: create-all-then-fill so nested call-subgraph references
+			//    resolve regardless of the array order in the payload.
+			//
+			//    A newly created subgraph is given a *fresh* GUID rather than the original one. This
+			//    intentionally breaks the GUID linkage between source and destination so that later
+			//    edits in either asset don't silently appear "the same subgraph" on subsequent copy
+			//    passes. Any call nodes pasted in this same operation that referenced the original
+			//    GUID are remapped to the fresh GUID at the end (see the remap pass below).
+			//
+			//    Same-asset paste (e.g. Ctrl+C / Ctrl+V the call node in the same Dataflow asset)
+			//    still short-circuits via FindSubGraphByGuid: the existing subgraph is reused with
+			//    no recreation and no remap, matching the original behavior.
+			TArray<UDataflowSubGraph*> NewlyCreatedSubGraphs;
+			NewlyCreatedSubGraphs.Reserve(CopyPasteContent.SubGraphData.Num());
 
-			// compute a ref for all nodes to refer to 
-			FVector2D RefLocation { 0, 0 };
-			if (CopyPasteContent.NodeData.Num())
-			{
-				RefLocation.X = CopyPasteContent.NodeData[0].Position.X;
-				RefLocation.Y = CopyPasteContent.NodeData[0].Position.Y;
-			}
-			else if (CopyPasteContent.CommentNodeData.Num())
-			{
-				RefLocation.X = CopyPasteContent.CommentNodeData[0].Position.X;
-				RefLocation.Y = CopyPasteContent.CommentNodeData[0].Position.Y;
-			}
+			TMap<FGuid, FGuid> SubGraphGuidRemap; // original GUID -> fresh GUID for subgraphs we just created
 
-			// paste nodes
-			for (const FDataflowNodeData& NodeData : CopyPasteContent.NodeData)
+			for (int32 SubGraphIndex = 0; SubGraphIndex < CopyPasteContent.SubGraphData.Num(); ++SubGraphIndex)
 			{
-				const FName NodeType(*NodeData.Type);
-				const FName NodeName(*NodeData.Name);
-				const FVector2D NodeLocation(Location + (NodeData.Position - RefLocation));
-
-				if (TSharedPtr<FDataflowNode> DataflowNode = AddDataflowNode(&DataflowAsset, NodeName, NodeType))
+				const FDataflowSubGraphData& SubGraphData = CopyPasteContent.SubGraphData[SubGraphIndex];
+				if (!SubGraphData.SubGraphGuid.IsValid())
 				{
-					// load properties to DataflowNode
-					if (!NodeData.Properties.IsEmpty())
-					{
-						DataflowNode->TypedScriptStruct()->ImportText(*NodeData.Properties, DataflowNode.Get(), &DataflowAsset, EPropertyPortFlags::PPF_InstanceSubobjects, nullptr, DataflowNode->TypedScriptStruct()->GetName(), true);
-					}
-
-					// if we are pasting a dataflow variable, let's create the variable if needed
-					if (FGetDataflowVariableNode* VariableNode = DataflowNode->AsType<FGetDataflowVariableNode>())
-					{
-						VariableNode->TryAddVariableToDataflowAsset(DataflowAsset);
-					}
-
-					// Do any post-import fixup.
-					FArchive Ar;
-					Ar.SetIsLoading(true);
-					DataflowNode->PostSerialize(Ar);
-		
-					if (UDataflowEdNode* EdNode = CreateDataflowEdNode(EdGraph, DataflowNode, NodeLocation, nullptr))
-					{
-						OriginalNodeNameToEdNode.Add(NodeData.Name, EdNode);
-						OutPastedNodes.Add(EdNode);
-					}
+					NewlyCreatedSubGraphs.Add(nullptr);
+					continue;
 				}
-			}
 
-			// Paste Comment nodes
-			for (const FDataflowCommentNodeData& CommentNodeData : CopyPasteContent.CommentNodeData)
-			{
-				const FVector2D CommentNodeLocation(Location + (CommentNodeData.Position - RefLocation));
-
-				if (UEdGraphNode_Comment* CommentEdNode = CreateCommentEdNode(EdGraph, CommentNodeLocation, CommentNodeData.Name, CommentNodeData.Size, CommentNodeData.Color, CommentNodeData.FontSize))
+				if (DataflowAsset.FindSubGraphByGuid(SubGraphData.SubGraphGuid))
 				{
-					OutPastedNodes.Add(CommentEdNode);
+					// destination already has this subgraph (same GUID) - leave it untouched
+					NewlyCreatedSubGraphs.Add(nullptr);
+					continue;
 				}
+
+				const FGuid FreshGuid = FGuid::NewGuid();
+				SubGraphGuidRemap.Add(SubGraphData.SubGraphGuid, FreshGuid);
+
+				const FName UniqueName = GenerateUniqueObjectName(&DataflowAsset, FName(*SubGraphData.Name));
+				UDataflowSubGraph* NewSubGraph = CreateSubGraphWithGuid(DataflowAsset, UniqueName, FreshGuid, SubGraphData.bIsForEach);
+				NewlyCreatedSubGraphs.Add(NewSubGraph);
 			}
 
-			// Recreate connections
-			for (const FDataflowConnectionData& Connection : CopyPasteContent.ConnectionData)
+			for (int32 SubGraphIndex = 0; SubGraphIndex < CopyPasteContent.SubGraphData.Num(); ++SubGraphIndex)
 			{
-				FString NodeIn, PropertyIn, TypeIn;
-				FDataflowConnectionData::GetNodePropertyAndType(Connection.In, NodeIn, PropertyIn, TypeIn);
-
-				FString NodeOut, PropertyOut, TypeOut;
-				FDataflowConnectionData::GetNodePropertyAndType(Connection.Out, NodeOut, PropertyOut, TypeOut);
-
-				if (TypeIn == TypeOut)
+				UDataflowSubGraph* NewSubGraph = NewlyCreatedSubGraphs[SubGraphIndex];
+				if (!NewSubGraph)
 				{
-					const UDataflowEdNode* EdNodeIn = OriginalNodeNameToEdNode[NodeIn];
-					const UDataflowEdNode* EdNodeOut = OriginalNodeNameToEdNode[NodeOut];
+					continue;
+				}
 
-					const FGuid GuidIn = EdNodeIn ? EdNodeIn->DataflowNodeGuid : FGuid();
-					const FGuid GuidOut = EdNodeOut ? EdNodeOut->DataflowNodeGuid : FGuid();
+				const FDataflowSubGraphData& SubGraphData = CopyPasteContent.SubGraphData[SubGraphIndex];
 
-					const FName InputputName = *PropertyIn;
-					const FName OutputputName = *PropertyOut;
+				// Preserve original positions inside subgraphs by aligning Location with the payload's
+				// first-node position (the helper subtracts RefLocation, so the offset cancels out).
+				FVector2D SubGraphRefLocation { 0, 0 };
+				if (SubGraphData.NodeData.Num())
+				{
+					SubGraphRefLocation.X = SubGraphData.NodeData[0].Position.X;
+					SubGraphRefLocation.Y = SubGraphData.NodeData[0].Position.Y;
+				}
+				else if (SubGraphData.CommentNodeData.Num())
+				{
+					SubGraphRefLocation.X = SubGraphData.CommentNodeData[0].Position.X;
+					SubGraphRefLocation.Y = SubGraphData.CommentNodeData[0].Position.Y;
+				}
 
-					if (TSharedPtr<UE::Dataflow::FGraph> DataflowGraph = DataflowAsset.GetDataflow())
+				TArray<UEdGraphNode*> IgnoredPastedNodes;
+				PastePayloadIntoEdGraph(*NewSubGraph, SubGraphRefLocation, SubGraphData.NodeData, SubGraphData.CommentNodeData, SubGraphData.ConnectionData, IgnoredPastedNodes);
+			}
+
+			// 2) Top-level paste into the user-clicked graph.
+			PastePayloadIntoEdGraph(*EdGraph, Location, CopyPasteContent.NodeData, CopyPasteContent.CommentNodeData, CopyPasteContent.ConnectionData, OutPastedNodes);
+
+			// 3) Remap call-subgraph references in any pasted node (top-level + inside recreated subgraphs)
+			//    so they point at the fresh GUIDs assigned in pass 1. Calling SetSubGraphGuid forces the
+			//    call node to re-resolve against the destination asset and re-sync its dynamic pin bag.
+			if (SubGraphGuidRemap.Num() > 0)
+			{
+				auto RemapCallNodes = [&SubGraphGuidRemap](TArrayView<UEdGraphNode* const> Nodes)
+				{
+					for (UEdGraphNode* EdNode : Nodes)
 					{
-						if (TSharedPtr<FDataflowNode> DataflowNodeFrom = DataflowGraph->FindBaseNode(GuidOut))
+						if (UDataflowEdNode* DataflowEdNode = Cast<UDataflowEdNode>(EdNode))
 						{
-							if (TSharedPtr<FDataflowNode> DataflowNodeTo = DataflowGraph->FindBaseNode(GuidIn))
+							if (TSharedPtr<FDataflowNode> DataflowNode = DataflowEdNode->GetDataflowNode())
 							{
-								FDataflowInput* InputConnection = DataflowNodeTo->FindInput(InputputName);
-								FDataflowOutput* OutputConnection = DataflowNodeFrom->FindOutput(OutputputName);
-
-								// make sure we set the right type before attempting any connection
-								DataflowNodeFrom->TrySetConnectionType(OutputConnection, FName(TypeOut));
-								DataflowNodeTo->TrySetConnectionType(InputConnection, FName(TypeIn));
-
-								// first connect the edgraph as this may affect the dataflow inputs ( for AnyType )
-								UEdGraphPin* OutputPin = FindPin(EdNodeOut, EEdGraphPinDirection::EGPD_Output, OutputputName);
-								UEdGraphPin* InputPin = FindPin(EdNodeIn, EEdGraphPinDirection::EGPD_Input, InputputName);
-								if (OutputPin && InputPin)
+								if (FDataflowCallSubGraphNode* CallNode = DataflowNode->AsType<FDataflowCallSubGraphNode>())
 								{
-									EdGraph->GetSchema()->TryCreateConnection(OutputPin, InputPin);
+									if (const FGuid* RemappedGuid = SubGraphGuidRemap.Find(CallNode->GetSubGraphGuid()))
+									{
+										CallNode->SetSubGraphGuid(*RemappedGuid);
+									}
 								}
-
-								// now connect the dataflow
-								DataflowGraph->Connect(OutputConnection, InputConnection);
 							}
 						}
 					}
-				}
-				else
+				};
+
+				RemapCallNodes(OutPastedNodes);
+				for (UDataflowSubGraph* NewSubGraph : NewlyCreatedSubGraphs)
 				{
-					UE_LOGF(LogChaosDataflow, Error, "Failed to reconnect output [%ls] to input [%ls] - incompatible types", *Connection.Out, *Connection.In);
+					if (NewSubGraph)
+					{
+						RemapCallNodes(NewSubGraph->Nodes);
+					}
 				}
 			}
+
 			return EChangeResult::Changed;
 		};
 

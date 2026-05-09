@@ -15,6 +15,7 @@ struct FPropertyBagPropertyDesc;
 class IAssetReferenceFilter;
 class UDataflow;
 class UDataflowEdNode;
+class UDataflowSubGraph;
 class UEdGraph;
 class UEdGraphNode;
 class UEdGraphPin;
@@ -176,5 +177,13 @@ namespace UE::Dataflow
 		* Delete a Dataflow SubGraph
 		*/
 		UE_INTERNAL static DATAFLOWEDITOR_API void DeleteSubGraph(UDataflow* DataflowAsset, FGuid SubGraphGuid);
+
+	private:
+		/**
+		* Create a UDataflowSubGraph that preserves a specific GUID and ForEach state.
+		* Restricted to FEditAssetUtils via UDataflowSubGraph friend access so only the
+		* paste-from-clipboard path can recreate a subgraph with a non-fresh GUID.
+		*/
+		static UDataflowSubGraph* CreateSubGraphWithGuid(UDataflow& DataflowAsset, FName UniqueName, const FGuid& Guid, bool bIsForEach);
 	};
 }

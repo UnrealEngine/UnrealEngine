@@ -124,6 +124,30 @@ struct FDataflowConnectionData
 };
 
 USTRUCT()
+struct FDataflowSubGraphData
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid SubGraphGuid;
+
+	UPROPERTY()
+	FString Name;
+
+	UPROPERTY()
+	bool bIsForEach = false;
+
+	UPROPERTY()
+	TArray<FDataflowNodeData> NodeData;
+
+	UPROPERTY()
+	TArray<FDataflowCommentNodeData> CommentNodeData;
+
+	UPROPERTY()
+	TArray<FDataflowConnectionData> ConnectionData;
+};
+
+USTRUCT()
 struct FDataflowCopyPasteContent
 {
 	GENERATED_BODY()
@@ -136,6 +160,9 @@ struct FDataflowCopyPasteContent
 
 	UPROPERTY()
 	TArray<FDataflowConnectionData> ConnectionData;
+
+	UPROPERTY()
+	TArray<FDataflowSubGraphData> SubGraphData;
 };
 
 

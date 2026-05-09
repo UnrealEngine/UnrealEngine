@@ -9,6 +9,11 @@
 struct FDataflowSubGraphInputNode;
 struct FDataflowSubGraphOutputNode;
 
+namespace UE::Dataflow
+{
+	struct FEditAssetUtils;
+}
+
 class UDataflowSubGraph;
 
 struct FDataflowSubGraphDelegates
@@ -37,11 +42,19 @@ private:
 	virtual void PostLoad() override;
 
 	/**
+	* Editor-only override of the SubGraph GUID.
+	* Restricted to FEditAssetUtils via friend access so the paste-from-clipboard path
+	* can preserve the original GUID when re-creating a copied subgraph.
+	*/
+	friend struct UE::Dataflow::FEditAssetUtils;
+	void SetSubGraphGuid(const FGuid& InGuid) { SubGraphGuid = InGuid; }
+
+	/**
 	* Guid that uniquely identify this SubGraph
-	* this allow to identify the SubGraph across renames for example 
+	* this allow to identify the SubGraph across renames for example
 	*/
 	UPROPERTY()
-	FGuid SubGraphGuid; 
+	FGuid SubGraphGuid;
 
 	UPROPERTY()
 	bool bIsForEach = false;
