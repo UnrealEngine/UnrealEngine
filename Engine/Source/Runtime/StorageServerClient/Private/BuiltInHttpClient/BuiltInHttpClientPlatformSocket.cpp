@@ -104,6 +104,46 @@ void FBuiltInHttpClientPlatformSocket::Close()
 	Communication->CloseConnection(Socket);
 }
 
+bool FBuiltInHttpClientPlatformSocket::IsAlive() const
+{
+	if (!Socket || Socket->GetState() != IPlatformHostSocket::EConnectionState::Connected)
+	{
+		return false;
+	}
+
+	// Any buffered bytes indicate the previous response wasn't fully drained; treat as
+	// poisoned and drop rather than reusing.
+	if (!ConnectionBuffer.IsEmpty())
+	{
+		return false;
+	}
+
+	// The IPlatformHostSocket interface has no peek primitive. Probe peer-EOF / error
+	// state by attempting a non-blocking read of a single byte. A healthy idle pooled
+	// socket reports Ok with zero bytes; anything else (transport error, disconnected
+	// host, or unexpectedly pending bytes) means we must not reuse this socket.
+	//
+	// If a byte is actually read here it is intentionally discarded along with the
+	// socket - returning a poisoned socket to the caller would corrupt the next
+	// request's response stream.
+	uint8 ProbeByte = 0;
+	uint64 BytesReceived = 0;
+	const IPlatformHostSocket::EResultNet ProbeResult =
+		Socket->Receive(&ProbeByte, sizeof(ProbeByte), BytesReceived, IPlatformHostSocket::EReceiveFlags::DontWait);
+
+	if (ProbeResult != IPlatformHostSocket::EResultNet::Ok)
+	{
+		return false;
+	}
+
+	if (BytesReceived > 0)
+	{
+		return false;
+	}
+
+	return true;
+}
+
 FBuiltInHttpClientPlatformSocketPool::FBuiltInHttpClientPlatformSocketPool(const FString InAddress)
 	: Address(InAddress)
 {
@@ -123,10 +163,16 @@ FBuiltInHttpClientPlatformSocketPool::~FBuiltInHttpClientPlatformSocketPool()
 
 IBuiltInHttpClientSocket* FBuiltInHttpClientPlatformSocketPool::AcquireSocket(float TimeoutSeconds)
 {
-	IBuiltInHttpClientSocket* SocketWrapper = SocketPool.Pop();
-	if (SocketWrapper)
+	// Drain stale sockets out of the pool before reusing - matches the policy used by
+	// the other transports (UDS, FSocket).
+	while (IBuiltInHttpClientSocket* Pooled = SocketPool.Pop())
 	{
-		return SocketWrapper;
+		if (Pooled->IsAlive())
+		{
+			return Pooled;
+		}
+		UE_LOGF(LogStorageServerPlatformBackend, Verbose, "Discarded stale pooled platform socket");
+		delete Pooled;
 	}
 
 	int32 ProtocolNumber = -1;

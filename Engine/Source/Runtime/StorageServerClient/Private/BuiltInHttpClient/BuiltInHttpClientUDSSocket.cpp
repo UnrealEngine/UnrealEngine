@@ -52,23 +52,23 @@ bool FBuiltInHttpClientUDSSocket::Send(
 		return false;
 	}
 
-	if (DataSize > INT_MAX)
+	uint64 TotalBytesSent = 0;
+	while (TotalBytesSent < DataSize)
 	{
-		return false;
-	}
-
-	int32 TotalBytesSent = 0;
-	while (TotalBytesSent < (int64)DataSize)
-	{
-		int32 BytesSent = send(Socket, (const char*)Data, (int)DataSize, 0);
-		if (BytesSent < 0)
+		const uint64 BytesRemaining = DataSize - TotalBytesSent;
+		const int32 BytesToSend = (int32)FMath::Min<uint64>(BytesRemaining, (uint64)INT32_MAX);
+		int32 BytesSent = send(Socket, (const char*)(Data + TotalBytesSent), BytesToSend, 0);
+		if (BytesSent <= 0)
 		{
+			// send() returning 0 on a Winsock stream socket indicates the peer has
+			// closed the connection or no forward progress is possible; either way,
+			// continuing the loop would spin forever sending zero bytes.
 			return false;
 		}
-		TotalBytesSent += BytesSent;
+		TotalBytesSent += (uint64)BytesSent;
 	}
 
-	return TotalBytesSent >= 0;
+	return true;
 }
 
 bool FBuiltInHttpClientUDSSocket::Recv(
@@ -142,6 +142,40 @@ void FBuiltInHttpClientUDSSocket::Close()
 	}
 }
 
+bool FBuiltInHttpClientUDSSocket::IsAlive() const
+{
+	if (Socket == INVALID_SOCKET)
+	{
+		return false;
+	}
+
+	// Use select() with a zero timeout to determine readability. A correctly-drained
+	// pooled keep-alive socket should report not-readable; any other outcome means we
+	// can't safely reuse it:
+	//   - readable + EOF (peer closed) - reuse would cause a hang on the next recv()
+	//   - readable + bytes pending (previous response not fully drained) - reuse would
+	//     corrupt the next response stream
+	//   - readable for any other reason - rare, and conservatively also discarded
+	// We deliberately don't peek to distinguish EOF from pending bytes - both cases
+	// must be dropped, so the extra recv(MSG_PEEK) round-trip would only add cost.
+	fd_set ReadSet;
+	FD_ZERO(&ReadSet);
+	FD_SET(Socket, &ReadSet);
+
+	timeval ZeroTimeout = { 0, 0 };
+	const int SelectResult = select(0, &ReadSet, nullptr, nullptr, &ZeroTimeout);
+
+	if (SelectResult == 0)
+	{
+		// Not readable: connection open and idle - the expected state for a pooled socket.
+		return true;
+	}
+
+	// Either select() failed or the socket is readable; either way it is not safe to
+	// reuse. Caller will close and create a fresh connection.
+	return false;
+}
+
 FBuiltInHttpClientUDSSocketPool::FBuiltInHttpClientUDSSocketPool(
 	FString InServerAddr)
 	: Address(InServerAddr)
@@ -158,12 +192,19 @@ FBuiltInHttpClientUDSSocketPool::~FBuiltInHttpClientUDSSocketPool()
 }
 
 IBuiltInHttpClientSocket* FBuiltInHttpClientUDSSocketPool::AcquireSocket(
-	float /*TimeoutSeconds*/)
+	float TimeoutSeconds)
 {
-	IBuiltInHttpClientSocket* SocketWrapper = SocketPool.Pop();
-	if (SocketWrapper)
+	// Drain stale sockets out of the pool. A busy server commonly reaps idle keep-alive
+	// connections, leaving us holding peer-closed sockets that look fine until we try to
+	// recv from them; check liveness explicitly before reuse.
+	while (IBuiltInHttpClientSocket* Pooled = SocketPool.Pop())
 	{
-		return SocketWrapper;
+		if (Pooled->IsAlive())
+		{
+			return Pooled;
+		}
+		UE_LOGF(LogStorageServerConnection, Verbose, "Discarded stale pooled UDS socket");
+		delete Pooled;
 	}
 
 	SOCKET ListenSocket = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -178,9 +219,98 @@ IBuiltInHttpClientSocket* FBuiltInHttpClientUDSSocketPool::AcquireSocket(
 	TExternalStringBuilder<char> Builder(SocketAddress.sun_path, UNIX_PATH_MAX);
 	Builder.Append(*Address, Address.Len());
 
-	if (connect(ListenSocket, (struct sockaddr*)&SocketAddress, sizeof(SOCKADDR_UN)) == -1)
+	bool bConnected = false;
+	int ConnectError = 0;
+
+	if (TimeoutSeconds > 0.0f)
 	{
-		UE_LOGF(LogStorageServerConnection, Error, "connect failed: %ls", *Address);
+		// Non-blocking connect bounded by select() so a busy server with a full accept
+		// backlog doesn't leave us hanging on connect().
+		uint32 NonBlocking = 1;
+		if (ioctlsocket(ListenSocket, FIONBIO, (u_long*)(&NonBlocking)) == 0)
+		{
+			const int InitialResult = connect(ListenSocket, (struct sockaddr*)&SocketAddress, sizeof(SOCKADDR_UN));
+			if (InitialResult == 0)
+			{
+				bConnected = true;
+			}
+			else
+			{
+				ConnectError = WSAGetLastError();
+				if (ConnectError == WSAEWOULDBLOCK || ConnectError == WSAEINPROGRESS)
+				{
+					fd_set WriteSet;
+					FD_ZERO(&WriteSet);
+					FD_SET(ListenSocket, &WriteSet);
+
+					fd_set ErrorSet;
+					FD_ZERO(&ErrorSet);
+					FD_SET(ListenSocket, &ErrorSet);
+
+					timeval Timeout;
+					Timeout.tv_sec = (long)TimeoutSeconds;
+					Timeout.tv_usec = (long)((TimeoutSeconds - (float)Timeout.tv_sec) * 1000000.0f);
+
+					const int SelectResult = select(0, nullptr, &WriteSet, &ErrorSet, &Timeout);
+					if (SelectResult > 0 && FD_ISSET(ListenSocket, &WriteSet))
+					{
+						int SockError = 0;
+						int SockErrorLen = sizeof(SockError);
+						if (getsockopt(ListenSocket, SOL_SOCKET, SO_ERROR, (char*)&SockError, &SockErrorLen) == 0 && SockError == 0)
+						{
+							bConnected = true;
+						}
+						else
+						{
+							ConnectError = SockError;
+						}
+					}
+					else if (SelectResult == 0)
+					{
+						ConnectError = WSAETIMEDOUT;
+					}
+					else
+					{
+						ConnectError = WSAGetLastError();
+					}
+				}
+			}
+
+			// Restore blocking mode for the request/response phase. If this fails the
+			// socket would be left non-blocking, and our Send()/Recv() expect blocking
+			// semantics (with SO_SNDTIMEO/SO_RCVTIMEO providing the deadline). A stray
+			// WSAEWOULDBLOCK from send() would be misread as a fatal error, so treat a
+			// failed restore the same as a failed connect.
+			uint32 Blocking = 0;
+			if (ioctlsocket(ListenSocket, FIONBIO, (u_long*)(&Blocking)) != 0)
+			{
+				if (bConnected)
+				{
+					ConnectError = WSAGetLastError();
+					bConnected = false;
+				}
+			}
+		}
+		else
+		{
+			ConnectError = WSAGetLastError();
+		}
+	}
+	else
+	{
+		if (connect(ListenSocket, (struct sockaddr*)&SocketAddress, sizeof(SOCKADDR_UN)) == 0)
+		{
+			bConnected = true;
+		}
+		else
+		{
+			ConnectError = WSAGetLastError();
+		}
+	}
+
+	if (!bConnected)
+	{
+		UE_LOGF(LogStorageServerConnection, Error, "connect failed: %ls (WSA error %d)", *Address, ConnectError);
 		closesocket(ListenSocket);
 		return nullptr;
 	}

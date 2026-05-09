@@ -25,8 +25,10 @@ public:
 
 	virtual bool HasPendingData(
 		uint64& PendingDataSize) const override;
-	
+
 	virtual void Close() override;
+
+	virtual bool IsAlive() const override;
 
 private:
 	uint64 Socket;

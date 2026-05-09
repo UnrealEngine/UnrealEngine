@@ -16,6 +16,11 @@ public:
 	virtual bool Recv(uint8* Data, const uint64 DataSize, uint64& BytesRead, ESocketReceiveFlags::Type ReceiveFlags) = 0;
 	virtual bool HasPendingData(uint64& PendingDataSize) const                                                       = 0;
 	virtual void Close()                                                                                             = 0;
+
+	// Probe whether a pooled socket is still usable. Returns true only when the
+	// connection is open and idle (no buffered data, no peer-closed state). A busy
+	// server can reap idle keep-alive connections, so pools must check before reusing.
+	virtual bool IsAlive() const = 0;
 };
 
 class IBuiltInHttpClientSocketPool

@@ -30,16 +30,23 @@ bool FBuiltInHttpClientFSocket::Send(const uint8* Data, const uint64 DataSize)
 		return false;
 	}
 
-	int32 TotalBytesSent = 0;
-	while (TotalBytesSent < (int64)DataSize)
+	uint64 TotalBytesSent = 0;
+	while (TotalBytesSent < DataSize)
 	{
+		const uint64 BytesRemaining = DataSize - TotalBytesSent;
+		const int32 BytesToSend = (int32)FMath::Min<uint64>(BytesRemaining, (uint64)INT32_MAX);
 		int32 BytesSent = 0;
-		if (!Socket->Send(Data, DataSize, BytesSent))
+		if (!Socket->Send(Data + TotalBytesSent, BytesToSend, BytesSent))
 		{
 			return false;
 		}
-
-		TotalBytesSent += BytesSent;
+		if (BytesSent <= 0)
+		{
+			// No forward progress - abort instead of spinning. A well-behaved FSocket
+			// should never report success with zero bytes sent, but guard regardless.
+			return false;
+		}
+		TotalBytesSent += (uint64)BytesSent;
 	}
 
 	return true;
@@ -76,6 +83,29 @@ void FBuiltInHttpClientFSocket::Close()
 	Socket->Close();
 }
 
+bool FBuiltInHttpClientFSocket::IsAlive() const
+{
+	if (!Socket)
+	{
+		return false;
+	}
+
+	if (Socket->GetConnectionState() != SCS_Connected)
+	{
+		return false;
+	}
+
+	// A pooled keep-alive socket should have nothing readable. If select()-style Wait
+	// reports readability, that means either buffered data (poisoned - previous response
+	// not drained) or peer EOF/error - both reasons to discard rather than reuse.
+	if (Socket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::Zero()))
+	{
+		return false;
+	}
+
+	return true;
+}
+
 FBuiltInHttpClientFSocketPool::FBuiltInHttpClientFSocketPool(TSharedPtr<FInternetAddr> InServerAddr, ISocketSubsystem& InSocketSubsystem)
 	: ServerAddr(InServerAddr)
 	, SocketSubsystem(InSocketSubsystem)
@@ -93,10 +123,17 @@ FBuiltInHttpClientFSocketPool::~FBuiltInHttpClientFSocketPool()
 
 IBuiltInHttpClientSocket* FBuiltInHttpClientFSocketPool::AcquireSocket(float TimeoutSeconds)
 {
-	IBuiltInHttpClientSocket* SocketWrapper = SocketPool.Pop();
-	if (SocketWrapper)
+	// Drain stale sockets out of the pool. A busy server commonly reaps idle keep-alive
+	// connections, leaving us holding peer-closed sockets that look fine until we try to
+	// recv from them; check liveness explicitly before reuse.
+	while (IBuiltInHttpClientSocket* Pooled = SocketPool.Pop())
 	{
-		return SocketWrapper;
+		if (Pooled->IsAlive())
+		{
+			return Pooled;
+		}
+		UE_LOGF(LogStorageServerConnection, Verbose, "Discarded stale pooled FSocket");
+		delete Pooled;
 	}
 
 	if (ServerAddr.IsValid())
