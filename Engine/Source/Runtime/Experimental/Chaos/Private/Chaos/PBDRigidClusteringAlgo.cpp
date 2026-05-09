@@ -36,6 +36,12 @@ namespace Chaos
 	FRealSingle ClusterSnapDistance = 1.f;
 	FAutoConsoleVariableRef CVarClusterSnapDistance2(TEXT("p.ClusterSnapDistance"), ClusterSnapDistance, TEXT(""));
 
+	int32 GUseLockedChildToParentInMassProps = 0;
+	FAutoConsoleVariableRef CVarUseLockedChildToParentInMassProps(
+		TEXT("p.Chaos.ClusterUnion.UseLockedChildToParentInMassProps"),
+		GUseLockedChildToParentInMassProps,
+		TEXT("If 1, UpdateClusterMassProperties uses the stored ChildToParent for locked children instead of deriving it from cached world XR. Fixes a wrong-CoM bug when the parent XR has been updated without a corresponding child re-enforcement (same-tick parent push + child Remove, or free dynamic simulation of the parent)."));
+
 	DECLARE_CYCLE_STAT(TEXT("TPBDRigidClustering<>::UpdateClusterMassProperties()"), STAT_UpdateClusterMassProperties, STATGROUP_Chaos);
 	void UpdateClusterMassProperties(
 		FPBDRigidClusteredParticleHandle* Parent,
@@ -54,9 +60,22 @@ namespace Chaos
 			ChildMasses.Reserve(Children.Num());
 			for (const FPBDRigidParticleHandle* Child : Children)
 			{
-				// Get the child's transform relative to the parent
-				const FRigidTransform3 ChildTM = Child->GetTransformXR();
-				const FRigidTransform3 ChildToParentTM = ChildTM.GetRelativeTransform(ParentTM);
+				// For locked children, ChildToParent is authoritative; use it directly
+				// rather than re-deriving from cached world XR, which may be stale relative
+				// to a parent XR that was just updated by simulation, replication, or
+				// correction without a corresponding child re-enforcement.
+				FRigidTransform3 ChildToParentTM;
+				const FPBDRigidClusteredParticleHandle* ClusteredChild = Child->CastToClustered();
+				if (GUseLockedChildToParentInMassProps && ClusteredChild && ClusteredChild->IsChildToParentLocked())
+				{
+					ChildToParentTM = ClusteredChild->ChildToParent();
+				}
+				else
+				{
+					const FRigidTransform3 ChildTM = Child->GetTransformXR();
+					ChildToParentTM = ChildTM.GetRelativeTransform(ParentTM);
+				}
+
 				const FRigidTransform3 ChildCoM(Child->CenterOfMass(), Child->RotationOfMass());
 				const FRigidTransform3 ChildCoMInParentSpace = ChildCoM * ChildToParentTM;
 
