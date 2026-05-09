@@ -685,9 +685,9 @@ public:
 /**
  *
  * Simplify a medial skeleton using the quadric error metric
- *
+ * DEPRECATED 5.8 - use FSimplifyMedialSkeletonDataflowNode_v2 instead
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
 struct FSimplifyMedialSkeletonDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -762,6 +762,83 @@ public:
 	FSimplifyMedialSkeletonDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
+/**
+ * Simplify a medial skeleton using the quadric error metric
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FSimplifyMedialSkeletonDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FSimplifyMedialSkeletonDataflowNode_v2, "SimplifyMedialSkeleton", "MedialSkeletonSampling", "Reduce")
+
+private:
+	/** Medial skeleton to simplify */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowIntrinsic))
+	FDataflowMedialSkeleton MedialSkeleton;
+
+	/** Mesh the skeleton was sampled from, used to compute the error metric */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TObjectPtr<UDataflowMesh> TargetMesh;
+
+	UPROPERTY(meta = (DataflowOutput, DataflowRenderGroups = "None"))
+	TArray<FSphere> MedialSpheres;
+
+	// Stop simplifying at this sphere count
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 1))
+	int32 MinSpheres = 1;
+
+	// If positive, will not collapse edges if it would introduce more quadric error than the square of this threshold.
+	// (Note: Not a distance error threshold.)
+	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DataflowInput, ClampMin = 0, DisplayName = "Quadric Error Threshold (Sqrt)"))
+	float QEMErrorThresholdSqrt = 0.;
+
+	// If positive, the maximum edge length to consider for collapse
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, Units = "cm"))
+	float EdgeLengthThreshold = 0.;
+
+	// If positive, the maximum sphere radius to consider for collapse.  If either cluster's medial sphere on an edge has smaller radii, it is allowed to collapse.
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, Units = "cm"))
+	float SphereRadiusThreshold = 0.;
+
+	// If positive, the minimum medial sphere overlap fraction to consider for collapse -- so e.g. at 1.0 we will only collapse an edge if its smaller medial sphere is contained in the larger.
+	// (A degenerate zero-radius sphere is considered to fully overlap any sphere it touches.)
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, ClampMax = 1))
+	float SphereOverlapThreshold = 0.;
+
+	// If true, only simplify edges of skeleton surfaces (edges that have triangles associated)
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	bool bOnlySimplifySurfaces = true;
+
+	// How much the simplifier should attempt to remain close to the initial skeleton, vs keeping medial spheres close to the mesh surface.
+	// In the [0,1] range. At 0 the original skeleton is not considered; at 1 the mesh surface is not considered.
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, ClampMax = 1, UIMax = .9999))
+	float ClusterSkeletonDistanceWt = .5f;
+
+	// If true, prevent collapses that would introduce intersections between skeleton edges and the mesh
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	bool bPreventEdgeSurfaceIntersections = true;
+
+	// Regularization weight encouraging skeleton clusters to keep their original positions and radii
+	//~ Not exposed to users currently
+	float ClusterRegularizeWeight = 1e-6f;
+
+	// Whether to split edges attached to skinny triangles before simplifying, which can add useful degrees of freedom to the simplifier
+	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DataflowInput))
+	bool bSplitThinTriEdges = true;
+
+	// Minimum angle (degrees) at the opposite vertex for an edge to be a split candidate
+	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (EditCondition = "bSplitThinTriEdges", DataflowInput, ClampMin = 90, ClampMax = 180))
+	float SplitThinTriEdgeAngleThresholdDeg = 120.f;
+
+	// Position error weight used when re-clustering vertices after thin-triangle edge splits
+	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (EditCondition = "bSplitThinTriEdges", DataflowInput, ClampMin = 0, ClampMax = 1))
+	float SplitThinTriEdgePosErrorWt = .2f;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FSimplifyMedialSkeletonDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
 
 /** Which sphere radius to use when computing radius-based target edge lengths */
 UENUM()
@@ -776,11 +853,10 @@ enum class ESubdivideEdgeRadiusReference : uint8
 };
 
 /**
- *
  * Subdivide a medial skeleton by splitting edges that exceed a target length
- *
+ * DEPRECATED 5.8 - use FSubdivideMedialSkeletonDataflowNode_v2 instead
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
 struct FSubdivideMedialSkeletonDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -830,6 +906,63 @@ private:
 
 public:
 	FSubdivideMedialSkeletonDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+ *
+ * Subdivide a medial skeleton by splitting edges that exceed a target length
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FSubdivideMedialSkeletonDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FSubdivideMedialSkeletonDataflowNode_v2, "SubdivideMedialSkeleton", "MedialSkeletonSampling", "Subdivide Refine Split")
+
+private:
+	/** Medial skeleton to subdivide */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowIntrinsic))
+	FDataflowMedialSkeleton MedialSkeleton;
+
+	/** Mesh the skeleton was sampled from, used to re-cluster vertices after subdivision */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TObjectPtr<UDataflowMesh> TargetMesh;
+
+	UPROPERTY(meta = (DataflowOutput, DataflowRenderGroups = "None"))
+	TArray<FSphere> MedialSpheres;
+
+	// If positive, target edge length as a fraction of a medial sphere radius on the edge (see Radius Reference)
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0))
+	float TargetEdgeLengthRadiusFraction = 0.f;
+
+	// Which sphere radius to reference when computing radius-based target edge lengths
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, EditCondition = "TargetEdgeLengthRadiusFraction > 0"))
+	ESubdivideEdgeRadiusReference RadiusReference = ESubdivideEdgeRadiusReference::Average;
+
+	// If positive, minimum target edge length
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, Units = "cm"))
+	float MinTargetEdgeLength = 0.f;
+
+	// If positive, maximum target edge length. Also used as the target directly when Radius Fraction and Min are both 0
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, Units = "cm"))
+	float MaxTargetEdgeLength = 0.f;
+
+	// If true, also subdivide edges that have associated triangles (splitting those triangles)
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	bool bSubdivideOnSurfaces = false;
+
+	// Position error weight for re-clustering vertices after edge splits
+	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DataflowInput, ClampMin = 0, ClampMax = 1))
+	float ReassignClusterPosErrorWt = .2f;
+
+	// If true, project newly-added spheres to the medial axis. Otherwise, new spheres will linearly interpolate their source edge spheres.
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	bool bProjectNewMedialSpheres = false;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FSubdivideMedialSkeletonDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
 namespace UE::Dataflow
