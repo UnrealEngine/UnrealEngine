@@ -1184,7 +1184,7 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 			UDNA* OutDNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(OutFaceMesh);
 			if (OutDNAAsset)
 			{
-				OutDNAAsset->ConvertDNAReaderToInitialSource();
+				OutDNAAsset->RestoreLegacyUEMHCCompatibility();
 			}
 		}
 
@@ -1195,7 +1195,7 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 			UDNA* OutDNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(OutBodyMesh);
 			if (OutDNAAsset)
 			{
-				OutDNAAsset->ConvertDNAReaderToInitialSource();
+				OutDNAAsset->RestoreLegacyUEMHCCompatibility();
 			}
 		}
 	}
@@ -2715,7 +2715,7 @@ void UMetaHumanCharacterEditorSubsystem::ImportFaceDNA(TNotNull<const UMetaHuman
 	UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(NewAsset);
 	if (DNAAsset)
 	{
-		DNAAsset->ConvertDNAReaderToInitialSource();
+		DNAAsset->RestoreLegacyUEMHCCompatibility();
 	}
 
 	FAssetRegistryModule::AssetCreated(NewAsset);
@@ -4802,7 +4802,7 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHum
 				{
 					AssetUserData->DNAAsset = DuplicateObject(AssetUserData->DNAAsset, OuterForGeneratedAssets);
 					AssetUserData->DNAAsset->SetFlags(RF_Public);
-					AssetUserData->DNAAsset->ConvertDNAReaderToInitialSource();
+					AssetUserData->DNAAsset->RestoreLegacyUEMHCCompatibility();
 				}
 			}
 		}
@@ -4847,7 +4847,7 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHum
 				{
 					AssetUserData->DNAAsset = DuplicateObject(AssetUserData->DNAAsset, OuterForGeneratedAssets);
 					AssetUserData->DNAAsset->SetFlags(RF_Public);
-					AssetUserData->DNAAsset->ConvertDNAReaderToInitialSource();
+					AssetUserData->DNAAsset->RestoreLegacyUEMHCCompatibility();
 				}
 			}
 		}
@@ -6759,7 +6759,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		if (UDNA* DNA = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterData->BodyMesh))
 		{
 			DNA->SetDNAReader(BodyDNAReader, EDNACopyPolicy::Alias, ERigLogicInitPolicy::Defer);
-			DNA->ConvertDNAReaderToInitialSource();
+			DNA->RestoreLegacyUEMHCCompatibility();
 			TArray<uint8> DnaBuffer;
 			SaveDNAToBuffer(BodyDNAReader.Get(), EDNADataLayer::All, DnaBuffer);
 			InMetaHumanCharacter->SetBodyDNABuffer(DnaBuffer);

@@ -1395,7 +1395,7 @@ USkeletalMesh* ConstructMeshFromBundle(
 						USkelMeshDNAUtils::SetDNAReader(Mesh, OutputDNAReader, EDNACopyPolicy::Alias, ERigLogicInitPolicy::Defer);
 						if (NewDNAUserData->DNAAsset)
 						{
-							NewDNAUserData->DNAAsset->ConvertDNAReaderToInitialSource();
+							NewDNAUserData->DNAAsset->RestoreLegacyUEMHCCompatibility();
 						}
 					}
 

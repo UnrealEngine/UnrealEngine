@@ -513,7 +513,7 @@ void USkelMeshDNAUtils::SetDNAReader(USkeletalMesh* InSkelMesh, TSharedPtr<IDNAR
 		// A skeletal mesh should only ever have one of UDNA or UDNAAsset attached. On asset
 		// upgrade, UDNAAsset is replaced by UDNA. If both ever appear together, the InitPolicy
 		// contract here is ambiguous: only one of them gets paired with a follow-up
-		// ConvertDNAReaderToInitialSource at the call site, leaving the other with a stale or
+		// RestoreLegacyUEMHCCompatibility at the call site, leaving the other with a stale or
 		// uninitialized RigLogic context.
 		ensureMsgf(!(DNAAsset && OldDNAAsset),
 			TEXT("USkelMeshDNAUtils::SetDNAReader: skeletal mesh '%s' has both UDNA and UDNAAsset attached. ")

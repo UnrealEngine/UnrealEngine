@@ -262,7 +262,7 @@ TObjectPtr<class UDNA> ReadDNAAssetFromFile(const FString& InFilePath, UObject* 
 		{
 			DNAAsset = NewObject<UDNA>(InOuter);
 			DNAAsset->SetDNAReader(DNAReader, EDNACopyPolicy::Alias, ERigLogicInitPolicy::Defer);
-			DNAAsset->ConvertDNAReaderToInitialSource();
+			DNAAsset->RestoreLegacyUEMHCCompatibility();
 		}
 	}
 
@@ -277,6 +277,6 @@ TObjectPtr<class UDNAAsset> LoadDNAAssetFromFile(const FString& InFilePath, UObj
 TObjectPtr<class UDNAAsset> GetDNAAssetFromFile(const FString& InFilePath, UObject* InOuter, EDNADataLayer InLayer)
 {
 	TObjectPtr<class UDNAAsset> OutAsset = LoadDNAAssetFromFileImpl<FLegacyDNAReader<dna::BinaryStreamReader>>(InFilePath, InOuter, InLayer, EDNACopyPolicy::Alias, ERigLogicInitPolicy::Defer);
-	OutAsset->ConvertDNAReaderToInitialSource();
+	OutAsset->RestoreLegacyUEMHCCompatibility();
 	return OutAsset;
 }

@@ -721,14 +721,14 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(TSharedRef<IDNARead
 		UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(OutSkeletalMesh);
 		if (DNAAsset)
 		{
-			DNAAsset->ConvertDNAReaderToInitialSource();
+			DNAAsset->RestoreLegacyUEMHCCompatibility();
 		}
 		else
 		{
 			UDNAAsset* LegacyDNAAsset = USkelMeshDNAUtils::GetMeshDNA(OutSkeletalMesh);
 			if (LegacyDNAAsset)
 			{
-				LegacyDNAAsset->ConvertDNAReaderToInitialSource();
+				LegacyDNAAsset->RestoreLegacyUEMHCCompatibility();
 			}
 		}
 	}

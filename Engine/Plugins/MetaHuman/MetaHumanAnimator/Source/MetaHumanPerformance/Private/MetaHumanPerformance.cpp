@@ -3509,12 +3509,12 @@ FVector UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(USkeletalMeshCom
 	{
 		if (UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(SkelMesh))
 		{
-			DNAAsset->ConvertDNAReaderToInitialSource();
+			DNAAsset->RestoreLegacyUEMHCCompatibility();
 		}
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		else if (UDNAAsset* OldDNAAsset = USkelMeshDNAUtils::GetMeshDNA(SkelMesh))
 		{
-			OldDNAAsset->ConvertDNAReaderToInitialSource();
+			OldDNAAsset->RestoreLegacyUEMHCCompatibility();
 		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FReferenceSkeleton& RefSkel = SkelMesh->GetRefSkeleton();

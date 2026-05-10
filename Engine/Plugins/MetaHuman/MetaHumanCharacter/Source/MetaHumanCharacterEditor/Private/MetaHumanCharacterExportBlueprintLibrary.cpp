@@ -129,7 +129,7 @@ static UDNA* CreateDNAAsset(const FString& InPackagePath, const FString& InAsset
 	UPackage* NewPackage = CreatePackage(*PackageName);
 	UDNA* NewDNA = NewObject<UDNA>(NewPackage, FName(*AssetName));
 	NewDNA->SetDNAReader(InDNAReader, EDNACopyPolicy::Alias, ERigLogicInitPolicy::Defer);
-	NewDNA->ConvertDNAReaderToInitialSource();
+	NewDNA->RestoreLegacyUEMHCCompatibility();
 	NewDNA->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
 
 	FAssetRegistryModule::AssetCreated(NewDNA);
@@ -308,7 +308,7 @@ static USkeletalMesh* DuplicateSkeletalMeshToPackage(const USkeletalMesh* InSour
 
 	if (UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(NewMesh))
 	{
-		DNAAsset->ConvertDNAReaderToInitialSource();
+		DNAAsset->RestoreLegacyUEMHCCompatibility();
 	}
 
 	NewMesh->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
