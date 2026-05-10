@@ -61,6 +61,11 @@ struct FDataflowTerminalNode : public FDataflowNode
 	//
 	// Error Checking
 	//
+	/**
+	 * Write the terminal node's evaluated value into the bound asset.
+	 * Note: Asset may be null when the graph is evaluated standalone (no owning asset).
+	 * Implementations must tolerate a null Asset and simply do nothing in that case.
+	 */
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const { ensure(false); }
 
 	//
