@@ -62,6 +62,16 @@ namespace PCGTests
 
 	void FPCGTestsLogOutputDevice::SerializeRecord(const UE::FLogRecord& Record)
 	{
+		// Making sure we catch any re-entry
+		thread_local bool bReentryGuard = false;
+
+		if (bReentryGuard)
+		{
+			return;
+		}
+
+		bReentryGuard = true;
+
 		const ELogVerbosity::Type Verbosity = ResolveVerbosity(Record.GetVerbosity());
 		if (Verbosity <= ELogVerbosity::Warning)
 		{
@@ -82,5 +92,7 @@ namespace PCGTests
 		{
 			OldContext->SerializeRecord(Record);
 		}
+
+		bReentryGuard = false;
 	}
 }
