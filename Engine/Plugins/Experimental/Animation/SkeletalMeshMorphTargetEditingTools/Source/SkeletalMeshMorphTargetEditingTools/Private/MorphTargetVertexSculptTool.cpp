@@ -29,7 +29,9 @@
 #include "TargetInterfaces/MeshDescriptionProvider.h"
 #include "TargetInterfaces/SkeletonProvider.h"
 #include "DynamicMesh/MeshNormals.h"
+#include "Sculpting/MeshMoveBrushOps.h"
 #include "Sculpting/MeshSmoothingBrushOps.h"
+#include "BaseBehaviors/TwoAxisPropertyEditBehavior.h"
 #include "ToolSetupUtil.h"
 #include "Parameterization/MeshPlanarSymmetry.h"
 #include "InteractiveToolActionSet.h"
@@ -192,7 +194,11 @@ void UMorphTargetVertexSculptTool::Setup()
 	EditorContext = GetToolManager()->GetContextObjectStore()->FindContext<USkeletalMeshEditorContextObjectBase>();
 	
 	SetupMorphEditingToolCommon();
-	
+
+	// Allow brush radius to shrink small enough to affect roughly a single vertex on dense morph target meshes.
+	// Base class default is 0.01 which is too coarse for face sculpting at typical mesh scales.
+	MinimumBrushAdaptiveSizeRatio = 0.001;
+
 	// Setup Vertex Sculpt Tool
 	Super::Setup();
 
@@ -217,6 +223,24 @@ void UMorphTargetVertexSculptTool::Setup()
 	PoseChangeDetector.GetNotifier().AddUObject(this, &UMorphTargetVertexSculptTool::HandlePoseChangeDetectorEvent);
 }
 
+void UMorphTargetVertexSculptTool::SetupBrushEditBehaviorSetup(ULocalTwoAxisPropertyEditInputBehavior& OutBehavior)
+{
+	Super::SetupBrushEditBehaviorSetup(OutBehavior);
+
+	// Make Adaptive-mode scrub match World-mode's screen-space behavior: 1 cursor pixel = constant on-screen
+	// radius pixels
+	OutBehavior.HorizontalProperty.MutateDeltaFunc = [this](float Delta) -> float
+	{
+		const float CameraDistance = static_cast<float>((CameraState.Position - LastBrushFrameWorld.Origin).Length());
+		if (BrushProperties->BrushSize.SizeType == EBrushToolSizeType::Adaptive)
+		{
+			const float RangeSize = BrushProperties->BrushSize.WorldSizeRange.Size();
+			return RangeSize > KINDA_SMALL_NUMBER ? Delta * CameraDistance / RangeSize : Delta;
+		}
+		return Delta * CameraDistance;
+	};
+}
+
 void UMorphTargetVertexSculptTool::RegisterBrushes()
 {
 	Super::RegisterBrushes();
@@ -236,6 +260,40 @@ void UMorphTargetVertexSculptTool::RegisterBrushes()
 		LOCTEXT("EraseSculptLayerBrushTypeName", "EraseSculptLayer"),
 		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<FEraseMorphTargetBrushOp>(GetMeshWithoutCurrentMorphFunc);}),
 		NewObject<UEraseMorphTargetBrushOpProps>(this));
+
+	// Override a few brush-op-property defaults. These run before OnCompleteSetup() calls
+	// RestoreAllBrushTypeProperties; that restore is a no-op when no cache entry exists for a
+	// brush, so the overrides act as one-time defaults for fresh sessions while in-session user
+	// adjustments still persist (CachedPropertiesMap is transient and resets on editor restart,
+	// restoring these defaults again).
+
+	// Move brush: default Falloff to 1.0 (UMoveBrushOpProps default is 0.5).
+	if (TObjectPtr<UMeshSculptBrushOpProps>* Props = BrushOpPropSets.Find((int32)EMeshVertexSculptBrushType::Move))
+	{
+		if (UMoveBrushOpProps* MoveProps = Cast<UMoveBrushOpProps>(*Props))
+		{
+			MoveProps->Falloff = 1.0f;
+		}
+	}
+
+	// Smooth brushes (primary + secondary): favor PolyGroup edges by default to better preserve
+	// edge flow during morph target sculpting. Per the UPROPERTY comment in MeshSmoothingBrushOps.h:
+	// "No effect where PolyGroups are not defined." On vertices not on a polygroup boundary the
+	// branch is a no-op (FoundGroupEdges == 0).
+	if (TObjectPtr<UMeshSculptBrushOpProps>* Props = BrushOpPropSets.Find((int32)EMeshVertexSculptBrushType::Smooth))
+	{
+		if (USmoothBrushOpProps* SmoothProps = Cast<USmoothBrushOpProps>(*Props))
+		{
+			SmoothProps->bFavorPolyGroupEdges = true;
+		}
+	}
+	if (TObjectPtr<UMeshSculptBrushOpProps>* Props = SecondaryBrushOpPropSets.Find(0))
+	{
+		if (USecondarySmoothBrushOpProps* SmoothProps = Cast<USecondarySmoothBrushOpProps>(*Props))
+		{
+			SmoothProps->bFavorPolyGroupEdges = true;
+		}
+	}
 }
 
 void UMorphTargetVertexSculptTool::Shutdown(EToolShutdownType ShutdownType)
