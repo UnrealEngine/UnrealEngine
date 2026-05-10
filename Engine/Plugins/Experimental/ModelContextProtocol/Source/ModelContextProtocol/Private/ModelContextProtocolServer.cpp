@@ -437,6 +437,7 @@ void FModelContextProtocolServer::StartServer(uint32 Port, const FString& UrlPat
 	}
 
 	UE_LOGF(LogModelContextProtocol, Log, "Starting MCP server on port %u (override with -ModelContextProtocolPort=N).", ActiveServerPort);
+	UE_LOGF(LogModelContextProtocol, Warning, "Data transmitted via this plugin to your connected LLM service is Licensed Technology under the UE EULA. You are responsible for ensuring your LLM provider does not use it as training input. See Section 6(e) of the UE EULA for full terms.");
 	FHttpServerModule::Get().StartAllListeners();
 
 	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("ModelContextProtocolServer"), 0.0f, [this](float DeltaTime)
