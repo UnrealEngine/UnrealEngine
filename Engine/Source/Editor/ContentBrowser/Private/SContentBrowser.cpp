@@ -1813,11 +1813,16 @@ void SContentBrowser::LoadSelectedObjectsIfNeeded()
 	}
 }
 
+bool SContentBrowser::IsLegacyContentSourceActive() const
+{
+	return ContentSourcesContainer.IsValid() && ContentSourcesContainer->IsLegacyContentSourceActive();
+}
+
 void SContentBrowser::GetSelectedAssets(TArray<FAssetData>& SelectedAssets)
 {
 	// For now we just forcefully enable the legacy content source when this public function is called so it succeeds
 	ContentSourcesContainer->ActivateLegacyContentSource();
-	
+
 	SelectedAssets = LegacyContentSourceWidgets->AssetViewPtr->GetSelectedAssets();
 }
 
