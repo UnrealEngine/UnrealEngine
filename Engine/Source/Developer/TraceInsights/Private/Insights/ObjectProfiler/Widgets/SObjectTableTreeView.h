@@ -120,7 +120,7 @@ public:
 
 	bool HasTotalEstimatedMemory() const { return bHasTotalEstimatedMemory; }
 
-	void PostApplyAssetsViewPreset(bool bUpdateTree = true);
+	void PostApplyAssetsViewPreset();
 
 protected:
 	virtual void InternalCreateGroupings() override;
