@@ -386,15 +386,16 @@ void FToolableTimelineMenu::AddMarksSection(UToolMenu* const InMenu)
 	}
 
 	Section.AddMenuEntry(TEXT("AddMark"),
-		LOCTEXT("AddMark", "Add Mark"),
+		LOCTEXT("AddMarkAtPlayhead", "Add Mark at Playhead"),
 		FText(),
 		FSlateIcon(),
 		FUIAction(
-			FExecuteAction::CreateLambda( [WeakTimeline, FrameNumber]
+			FExecuteAction::CreateLambda( [WeakTimeline]
 			{
 				if (const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin())
 				{
-					Timeline->GetTimeSliderController()->AddMarkAtFrame(FrameNumber);
+					const TSharedRef<FToolableTimeSliderController> Controller = Timeline->GetTimeSliderController();
+					Controller->AddMarkAtFrame(Controller->GetTimeSliderArgs().ScrubPosition.Get().FloorToFrame());
 				}
 			}),
 			FCanExecuteAction::CreateLambda([WeakTimeline, MarkedIndex]
