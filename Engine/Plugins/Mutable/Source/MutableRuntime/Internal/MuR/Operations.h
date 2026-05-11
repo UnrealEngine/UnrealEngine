@@ -681,13 +681,15 @@ namespace UE::Mutable::Private
 
 	enum class EMeshBindShapeFlags : uint32
 	{
-		None				   = 0,
-		ReshapeSkeleton		   = 1 << 0,
-		EnableRigidParts       = 1 << 2,
-		ReshapePhysicsVolumes  = 1 << 4,
-		ReshapeVertices		   = 1 << 5,
-		ApplyLaplacian		   = 1 << 6,
-		RecomputeNormals	   = 1 << 7,
+		None				   		= 0,
+		ReshapeSkeleton		   		= 1 << 0,
+		EnableRigidParts       		= 1 << 2,
+		ReshapePhysicsVolumes  		= 1 << 4,
+		ReshapeVertices		   		= 1 << 5,
+		ApplyLaplacian		   		= 1 << 6,
+		RecomputeNormals	   		= 1 << 7,
+    	ReshapeSkeletonInvertSelection	= 1 << 8,
+    	ReshapePhysicsVolumesInvertSelection = 1 << 9
 	};
 	ENUM_CLASS_FLAGS(EMeshBindShapeFlags);
 

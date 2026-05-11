@@ -115,6 +115,7 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithPhysicsBody))
 	{
 		PhysicsBody = From.PhysicsBody;
+		PhysicsAssets = From.PhysicsAssets;
 	}
 
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithGameplayTags))

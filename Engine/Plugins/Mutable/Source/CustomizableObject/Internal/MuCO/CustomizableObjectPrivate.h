@@ -1404,6 +1404,8 @@ enum class ECustomizableObjectVersions : int32
 	
 	MI_SKELETALMESHOBJECT_BREAK,
 
+	ReshapeMorphInvertedSelection,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

@@ -308,15 +308,6 @@ const FGuid FMutableGraphGenerationContext::GetNodeIdUnchecked(const UCustomizab
 }
 
 
-FSkeletalMeshComponentInfo* FMutableGraphGenerationContext::GetCurrentComponentInfo()
-{
-	return CompilationContext->ComponentInfos.FindByPredicate([&](const FSkeletalMeshComponentInfo& ComponentInfo)
-	{
-		return ComponentInfo.ComponentId == CurrentSkeletalMeshComponent;
-	});
-}
-
-
 UObject* FMutableGraphGenerationContext::LoadObject(const FSoftObjectPtr& SoftObject)
 {
 	return  UE::Mutable::Private::LoadObject(SoftObject);

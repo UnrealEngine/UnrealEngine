@@ -12,13 +12,7 @@ enum class EBoneDeformSelectionMethod : uint8
 	ONLY_SELECTED = 0 UMETA(DisplayName = "Only Selected"),
 
 	// All bones will be deform except the selected ones
-	ALL_BUT_SELECTED = 1 UMETA(DisplayName = "All But Selected"),
-
-	// Deform only the bones of the reference skeleton
-	DEFORM_REF_SKELETON = 2 UMETA(DisplayName = "Deform Only Ref.Seleton Bones"),
-
-	// Deform only the bones that are not in the reference skeleton
-	DEFORM_NONE_REF_SKELETON = 3 UMETA(DisplayName = "Deform All But not Ref.Skeleton Bones")
+	ALL_BUT_SELECTED = 1 UMETA(DisplayName = "All But Selected")
 };
 
 

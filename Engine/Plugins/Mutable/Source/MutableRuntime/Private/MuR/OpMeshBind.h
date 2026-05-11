@@ -507,7 +507,7 @@ namespace UE::Mutable::Private
 
 	inline TTuple<TArray<FReshapePointBindingData>, TArray<int32>, TArray<int32>> BindPhysicsBodies( 
 			TArray<const FPhysicsBody*> PhysicsBodies, FShapeMeshTree& ShapeMeshTree, const FMesh& Mesh, const FSkeleton& Skeleton, 
-			const TArray<FName>& PhysicsToDeform )
+			const TArray<FName>& PhysicsToDeform, bool bInvertSelection)
 	{
 		TTuple<TArray<FReshapePointBindingData>, TArray<int32>, TArray<int32>> ReturnValue;
 
@@ -527,7 +527,8 @@ namespace UE::Mutable::Private
 				const int32 NumBodies = PhysicsBodies[PhysicsBodyIndex]->GetBodyCount();
 				for (int32 BodyIndex = 0; BodyIndex < NumBodies; ++BodyIndex)
 				{
-					if (PhysicsToDeform.Contains(Body->GetBodyBoneName(BodyIndex)))
+					const bool bContains = PhysicsToDeform.Contains(Body->GetBodyBoneName(BodyIndex));
+					if (bInvertSelection != bContains)
 					{
 						BodiesToDeformIndices.Add(BodyIndex);
 					}
@@ -1015,7 +1016,7 @@ namespace UE::Mutable::Private
 
 
 	inline TTuple<TArray<FReshapePointBindingData>, TArray<int32>> BindPose(
-			const FMesh& Mesh, const FSkeleton& Skeleton, FShapeMeshTree& ShapeMeshTree, const TArray<FName>& BonesToDeform )
+			const FMesh& Mesh, const FSkeleton& Skeleton, FShapeMeshTree& ShapeMeshTree, const TArray<FName>& BonesToDeform, bool bInvertSelection)
 	{
 		UE::Geometry::FAxisAlignedBox3d ShapeAABBox = ShapeMeshTree.GetBoundingBox();
 
@@ -1041,7 +1042,8 @@ namespace UE::Mutable::Private
 				continue;
 			}
 
-			if (!BonesToDeform.Contains(Skeleton.BoneNames[Mesh.BonePoses[BoneIndex].BoneId.Index]))
+			const bool bContains = BonesToDeform.Contains(Skeleton.BoneNames[Mesh.BonePoses[BoneIndex].BoneId.Index]);
+			if (bInvertSelection != bContains)
 			{
 				continue;
 			}
@@ -1121,6 +1123,8 @@ namespace UE::Mutable::Private
 		const bool bApplyLaplacian    = EnumHasAnyFlags(BindFlags, EMeshBindShapeFlags::ApplyLaplacian);
 		const bool bReshapeSkeleton   = EnumHasAnyFlags(BindFlags, EMeshBindShapeFlags::ReshapeSkeleton);
 		const bool bReshapePhysics    = EnumHasAnyFlags(BindFlags, EMeshBindShapeFlags::ReshapePhysicsVolumes);
+		const bool bReshapeSkeletonInvertSelection = EnumHasAnyFlags(BindFlags, EMeshBindShapeFlags::ReshapeSkeletonInvertSelection);
+		const bool bReshapePhysicsVolumesInvertSelection = EnumHasAnyFlags(BindFlags, EMeshBindShapeFlags::ReshapePhysicsVolumesInvertSelection);
 
 		const FMeshBindColorChannelUsageMasks ColorUsagesMasks = MakeColorChannelUsageMasks(ColorChannelUsages);
 
@@ -1244,12 +1248,12 @@ namespace UE::Mutable::Private
 
 		// Bind the skeleton bones
 		// \TODO: Build bind data only for actually modified bones?
-		if (bReshapeSkeleton && BonesToDeform.Num() && Result->GetSkeleton())
+		if (bReshapeSkeleton && Result->GetSkeleton())
 		{
 			MUTABLE_CPUPROFILER_SCOPE(BindSkeleton);
 
 			TTuple<TArray<FReshapePointBindingData>, TArray<int32>> SkeletonBindingData = 
-					BindPose(*Result, *Result->GetSkeleton(), ShapeMeshTree, BonesToDeform);
+				BindPose(*Result, *Result->GetSkeleton(), ShapeMeshTree, BonesToDeform, bReshapeSkeletonInvertSelection);
 			const TArray<FReshapePointBindingData>& SkeletonBindDataArray = SkeletonBindingData.Get<0>();
 			const TArray<int32>& BoneIndices = SkeletonBindingData.Get<1>();
 
@@ -1280,7 +1284,7 @@ namespace UE::Mutable::Private
 		}
 
 		const FPhysicsBody* ResultPhysicsBody = Result->PhysicsBody.Get();
-		if (bReshapePhysics && Result->GetSkeleton() && (ResultPhysicsBody || Result->AdditionalPhysicsBodies.Num()) && PhysicsToDeform.Num())
+		if (bReshapePhysics && Result->GetSkeleton() && (ResultPhysicsBody || Result->AdditionalPhysicsBodies.Num()))
 		{
 			MUTABLE_CPUPROFILER_SCOPE(BindPhysicsBody);
 
@@ -1298,7 +1302,7 @@ namespace UE::Mutable::Private
 			}
 
 			TTuple<TArray<FReshapePointBindingData>, TArray<int32>, TArray<int32>> PhysicsBindingData = 
-					BindPhysicsBodies(PhysicsBodiesToBind, ShapeMeshTree, *Result, *Result->GetSkeleton(), PhysicsToDeform);
+					BindPhysicsBodies(PhysicsBodiesToBind, ShapeMeshTree, *Result, *Result->GetSkeleton(), PhysicsToDeform, bReshapePhysicsVolumesInvertSelection);
 
 			const TArray<FReshapePointBindingData>& PhysicsBindDataArray = PhysicsBindingData.Get<0>();
 			const TArray<int32>& DeformedBodyIndices = PhysicsBindingData.Get<1>();

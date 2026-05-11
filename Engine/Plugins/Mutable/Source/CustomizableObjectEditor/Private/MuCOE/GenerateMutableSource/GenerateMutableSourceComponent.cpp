@@ -355,52 +355,20 @@ void FirstPass(UCustomizableObjectNodeComponentMesh& ComponentNode, FMutableGrap
 		return;
 	}
 	
-	TArray<const UCustomizableObjectNodeMacroInstance*> LocalMacroContext = GenerationContext.MacroNodesStack;
-
 	const FName ComponentName = ComponentNode.GetComponentName(&GenerationContext.MacroNodesStack);
 	UE::Mutable::Private::FComponentId ComponentId = GenerationContext.ComponentNames.Add(ComponentName);
 	
 	// Add a new entry to the list of Component Infos
 	FSkeletalMeshComponentInfo ComponentInfo;
-	ComponentInfo.ComponentName = ComponentName;
 	ComponentInfo.ComponentId = ComponentId;
 	ComponentInfo.Node = &ComponentNode;
-	ComponentInfo.MacroContext = GenerationContext.MacroNodesStack;
 	
 	if (RefSkeletalMesh && RefSkeleton)
 	{
 		ComponentInfo.RefSkeletalMesh = TStrongObjectPtr(RefSkeletalMesh);
-		ComponentInfo.RefSkeleton = RefSkeleton;
-
-		const int32 NumBones = RefSkeleton->GetReferenceSkeleton().GetRawBoneNum();
-		ComponentInfo.BoneNamesToPathHash.Reserve(NumBones);
-
-		const TArray<FMeshBoneInfo>& Bones = RefSkeleton->GetReferenceSkeleton().GetRawRefBoneInfo();
-
-		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
-		{
-			const FMeshBoneInfo& Bone = Bones[BoneIndex];
-
-			// Retrieve parent bone name and respective hash, root-bone is assumed to have a parent hash of 0
-			const FName ParentName = Bone.ParentIndex != INDEX_NONE ? Bones[Bone.ParentIndex].Name : NAME_None;
-			const uint32 ParentHash = Bone.ParentIndex != INDEX_NONE ? GetTypeHash(ParentName) : 0;
-
-			// Look-up the path-hash from root to the parent bone
-			const uint32* ParentPath = ComponentInfo.BoneNamesToPathHash.Find(ParentName);
-			const uint32 ParentPathHash = ParentPath ? *ParentPath : 0;
-
-			// Append parent hash to path to give full path hash to current bone
-			const uint32 BonePathHash = HashCombine(ParentPathHash, ParentHash);
-
-			// Add path hash to current bone
-			ComponentInfo.BoneNamesToPathHash.Add(Bone.Name, BonePathHash);
-		}
 	}
 
 	GenerationContext.CompilationContext->ComponentInfos.Add(ComponentInfo);
-
-	// Make sure the Skeleton from the reference mesh is added to the list of referenced Skeletons.
-	GenerationContext.CompilationContext->ReferencedSkeletons.Add(RefSkeleton);
 }
 
 
