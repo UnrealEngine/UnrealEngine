@@ -600,11 +600,24 @@ namespace UE::CoreUObject::Private
 			ConcretePayload.Struct->SerializeBin(Ar, ConcretePayload.Data);
 		}
 
-		virtual TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> Deserialize(FArchive& Ar, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema) const override
+		virtual TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> CreateForMigration(const UE::Core::Private::FDelegatePayloadSchema* TargetSchema, const FWeakObjectPtr& Object, FName FunctionName, bool& bOutDiscard) const override
 		{
-			// TargetSchema is wired up here for callers; the body still trusts the serialized
-			// stream as-is. Migration is deferred to Step 3b.
+			// Stub: actual compatibility check + tail-slice payload construction lands in Step 3b CL 2.
+			// Returning nullptr/false here causes the framing to behave exactly as before this CL —
+			// no migration target is produced, so saved values flow through Deserialize unchanged.
 			(void)TargetSchema;
+			(void)Object;
+			(void)FunctionName;
+			bOutDiscard = false;
+			return nullptr;
+		}
+
+		virtual TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> Deserialize(FArchive& Ar, UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>* TargetPayload) const override
+		{
+			// TargetPayload is wired up here for callers; the body still trusts the serialized
+			// stream as-is and produces a fresh payload. Mapping saved values into the pre-created
+			// target by name+type is the Step 3b CL 2 migration body.
+			(void)TargetPayload;
 
 			UE::Core::Private::FDelegatePayloadSchema SerializedSchema;
 			Ar << SerializedSchema.Fields;
@@ -649,10 +662,10 @@ namespace UE::CoreUObject::Private
 			Adapter.Close();
 		}
 
-		virtual TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> DeserializeSlot(FStructuredArchiveSlot Slot, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema) const override
+		virtual TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> DeserializeSlot(FStructuredArchiveSlot Slot, UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>* TargetPayload) const override
 		{
 			FArchiveUObjectFromStructuredArchive Adapter(Slot);
-			TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> Result = Deserialize(Adapter.GetArchive(), TargetSchema);
+			TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> Result = Deserialize(Adapter.GetArchive(), TargetPayload);
 			Adapter.Close();
 			return Result;
 		}
