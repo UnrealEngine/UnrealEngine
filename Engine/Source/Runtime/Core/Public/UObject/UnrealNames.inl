@@ -235,6 +235,7 @@ REGISTER_NAME(292,MeshNetDriver)
 REGISTER_NAME(293,LiveStreamVoice)
 REGISTER_NAME(294,LiveStreamAnimation)
 REGISTER_NAME(295,DataStream)
+REGISTER_NAME(296,QueuedActor)
 
 // Texture settings.
 REGISTER_NAME(300,Linear)
