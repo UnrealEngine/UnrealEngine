@@ -21,11 +21,30 @@ bool FInputDeviceRegistry::RegisterDevice(const FInputDeviceDescriptor& Descript
 	}
 
 	FInputDeviceRegistry& Registry = Get();
-	FWriteScopeLock ScopeLock(Registry.Lock);
+	bool bDescriptorChanged = false;
+	{
+		FWriteScopeLock ScopeLock(Registry.Lock);
 
-	UE_LOGF(LogInputDeviceRegistry, Log, "RegisterDevice: %ls", *Descriptor.ToString());
-	
-	Registry.Descriptors.Add(Descriptor.HardwareDeviceHandle, Descriptor);
+		// First registration of this DeviceId counts as a change. A re-registration is a change only
+		// if any of the descriptor's fields differs from what was previously stored.
+		const FInputDeviceDescriptor* PreviousDescriptor = Registry.Descriptors.Find(Descriptor.HardwareDeviceHandle);
+		bDescriptorChanged = (PreviousDescriptor == nullptr) || (*PreviousDescriptor != Descriptor);
+
+		UE_LOGF(LogInputDeviceRegistry, Log, "RegisterDevice: %ls (changed=%ls)",
+			*Descriptor.ToString(),
+			bDescriptorChanged ? TEXT("true") : TEXT("false"));
+
+		Registry.Descriptors.Add(Descriptor.HardwareDeviceHandle, Descriptor);
+	}
+
+	// Broadcast outside the write lock so subscribers can safely call back into the registry without
+	// risking a deadlock on the same thread. Only fire when the descriptor actually changed — a
+	// re-registration with identical fields is a no-op for downstream consumers.
+	if (bDescriptorChanged)
+	{
+		Registry.DescriptorChangedDelegate.Broadcast(Descriptor);
+	}
+
 	return true;
 }
 
@@ -95,6 +114,45 @@ void FInputDeviceRegistry::ClearAllSimulatedDescriptors()
 	FWriteScopeLock ScopeLock(Registry.Lock);
 	Registry.SimulatedDescriptors.Reset();
 }
+#endif // !UE_BUILD_SHIPPING
+
+FOnInputDeviceDescriptorChanged& FInputDeviceRegistry::OnInputDeviceDescriptorChanged()
+{
+	return Get().DescriptorChangedDelegate;
+}
+
+void FInputDeviceRegistry::LogRegistryContents()
+{
+	FInputDeviceRegistry& Registry = Get();
+	FReadScopeLock ScopeLock(Registry.Lock);
+
+	UE_LOGF(LogInputDeviceRegistry, Display, "Input Device Registry contents:");
+	UE_LOGF(LogInputDeviceRegistry, Display, "  Registered descriptors: %d", Registry.Descriptors.Num());
+	for (const TPair<FInputDeviceId, FInputDeviceDescriptor>& Pair : Registry.Descriptors)
+	{
+#if !UE_BUILD_SHIPPING
+		const bool bSimulated = Registry.SimulatedDescriptors.Contains(Pair.Key);
+#else
+		const bool bSimulated = false;
+#endif
+		UE_LOGF(LogInputDeviceRegistry, Display, "    [%ls] %ls",
+			bSimulated ? TEXT("OVERRIDDEN") : TEXT("ACTIVE    "),
+			*Pair.Value.ToString());
+	}
+
+#if !UE_BUILD_SHIPPING
+	UE_LOGF(LogInputDeviceRegistry, Display, "  Simulated descriptors: %d", Registry.SimulatedDescriptors.Num());
+	for (const TPair<FInputDeviceId, FInputDeviceDescriptor>& Pair : Registry.SimulatedDescriptors)
+	{
+		const bool bShadowsReal = Registry.Descriptors.Contains(Pair.Key);
+		UE_LOGF(LogInputDeviceRegistry, Display, "    [%ls] %ls",
+			bShadowsReal ? TEXT("SHADOWS  ") : TEXT("STANDALONE"),
+			*Pair.Value.ToString());
+	}
+#endif // !UE_BUILD_SHIPPING
+}
+
+#if !UE_BUILD_SHIPPING
 
 //-----------------------------------------------------------------------------
 // Non-shipping console commands
@@ -182,3 +240,13 @@ static FAutoConsoleCommand CmdClearAllSimulatedDescriptors(
 );
 
 #endif // !UE_BUILD_SHIPPING
+
+// Input.Devices.List
+static FAutoConsoleCommand CmdListDevices(
+	TEXT("Input.Devices.List"),
+	TEXT("Log the current contents of the input device registry. In non-shipping builds this also includes any simulated descriptors."),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+		FInputDeviceRegistry::LogRegistryContents();
+	})
+);

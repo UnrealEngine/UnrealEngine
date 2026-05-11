@@ -224,7 +224,15 @@ public:
 protected:
 
 	void HandleDeviceConnectionChange(EInputDeviceConnectionState NewState, FPlatformUserId User, FInputDeviceId DeviceId);
-	
+
+	/**
+	 * Handler subscribed to FInputDeviceRegistry::OnInputDeviceDescriptorChanged. Routes a descriptor
+	 * change into SetMostRecentlyUsedHardwareDevice so OnInputHardwareDeviceChanged becomes the single
+	 * delegate gameplay code needs to subscribe to in order to be notified of device-identity changes
+	 * (initial connect, descriptor refresh as the platform layer finalizes hardware metadata, etc).
+	 */
+	void HandleInputDeviceDescriptorChanged(const struct FInputDeviceDescriptor& Descriptor);
+
 	/** Set the most recently used hardware device from the input processor */
 	ENGINE_API void SetMostRecentlyUsedHardwareDevice(const FInputDeviceId InDeviceId, const FHardwareDeviceIdentifier& InHardwareId);
 
