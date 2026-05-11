@@ -5,6 +5,7 @@
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/PropertyNames.h"
+#include "UObject/UObjectDebugHelpers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OverridableManager)
 
@@ -20,6 +21,9 @@ void FOverridableManager::Create()
 	if (!OverridableManager)
 	{
 		OverridableManager = new FOverridableManager();
+#if !UE_BUILD_SHIPPING && WITH_EDITORONLY_DATA
+		FUObjectDebugHelpers::RegisterOverridableManager(OverridableManager);
+#endif // !UE_BUILD_SHIPPING && WITH_EDITORONLY_DATA
 	}
 }
 

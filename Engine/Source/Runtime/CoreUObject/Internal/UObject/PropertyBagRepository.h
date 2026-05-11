@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Templates/FunctionFwd.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/UObjectHash.h"
@@ -60,10 +61,13 @@ private:
 	// Managed within UObjectBase and synced with object lifetime. The repo tracks pointers to bags, not the bags themselves.
 
 	/** Map of objects/subobjects to their top level property bag. */
-	// TODO: Currently will only exist in editor world, but could tracking per world make some sense for teardown in future? We're relying on object destruction to occur properly to free these up. 
+	// TODO: Currently will only exist in editor world, but could tracking per world make some sense for teardown in future? We're relying on object destruction to occur properly to free these up.
 	TMap<const UObject*, FPropertyBagAssociationData> AssociatedData;
-	
+
 	TMap<const UObject*, const UObject*> InstanceDataObjectToOwner;
+
+	friend class FPropertyBagPlaceholderTypeRegistry;
+	TSet<TObjectPtr<const UStruct>> PlaceholderTypes;
 
 	FPropertyBagRepository();
 

@@ -3,6 +3,7 @@
 #include "UObject/PropertyBagRepository.h"
 
 #include "UObject/PropertyPathFunctions.h"
+#include "UObject/UObjectDebugHelpers.h"
 
 #if WITH_EDITORONLY_DATA
 
@@ -60,26 +61,32 @@ public:
 
 	void Remove(const UStruct* Type)
 	{
-		PlaceholderTypes.Remove(Type);
+		FPropertyBagRepository::Get().PlaceholderTypes.Remove(Type);
 	}
 
 	bool Contains(const UStruct* Type)
 	{
 		ConsumePendingPlaceholderTypes();
-		return PlaceholderTypes.Contains(Type);
+		return FPropertyBagRepository::Get().PlaceholderTypes.Contains(Type);
 	}
 
 	void GetTypes(TSet<TObjectPtr<const UStruct>>& OutTypes)
 	{
 		ConsumePendingPlaceholderTypes();
-		
+
 		FScopeLock ScopeLock(&CriticalSection);
-		OutTypes.Append(PlaceholderTypes);
+		OutTypes.Append(FPropertyBagRepository::Get().PlaceholderTypes);
 	}
 
 	int32 Num() const
 	{
-		return PlaceholderTypes.Num();
+		return FPropertyBagRepository::Get().PlaceholderTypes.Num();
+	}
+
+	// Exposed so FPropertyBagRepository can bind a reference for natvis access via the repo (which has wide PDB visibility).
+	const TSet<TObjectPtr<const UStruct>>& GetPlaceholderTypes() const
+	{
+		return FPropertyBagRepository::Get().PlaceholderTypes;
 	}
 
 protected:
@@ -94,18 +101,15 @@ protected:
 			FScopeLock ScopeLock(&CriticalSection);
 
 			TObjectPtr<const UStruct> PendingType;
-			while(PendingPlaceholderTypes.Dequeue(PendingType))
+			while (PendingPlaceholderTypes.Dequeue(PendingType))
 			{
-				PlaceholderTypes.Add(PendingType);
+				FPropertyBagRepository::Get().PlaceholderTypes.Add(PendingType);
 			}
 		}
 	}
 
 private:
 	FCriticalSection CriticalSection;
-
-	// List of types that have been registered.
-	TSet<TObjectPtr<const UStruct>> PlaceholderTypes;
 
 	// Types that have been added but not yet registered. Utilizes a thread-safe queue so we can avoid race conditions during an async load.
 	TQueue<TObjectPtr<const UStruct>> PendingPlaceholderTypes;
@@ -186,6 +190,9 @@ FPropertyBagRepository::FPropertyBagRepository()
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnPostObjectPropertyChanged.AddRaw(this, &FPropertyBagRepository::PostEditChangeChainProperty);
 #endif // WITH_EDITOR
+#if !UE_BUILD_SHIPPING
+	FUObjectDebugHelpers::RegisterPropertyBagRepo(this);
+#endif
 }
 
 FPropertyBagRepository& FPropertyBagRepository::Get()
