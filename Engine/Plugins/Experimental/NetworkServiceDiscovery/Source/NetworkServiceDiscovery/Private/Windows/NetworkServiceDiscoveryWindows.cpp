@@ -62,7 +62,6 @@ bool FNetworkServiceDiscoveryWindows::LoadDnsApi()
 	}
 
 	#define NSD_LOAD_FUNC(Name) \
-		__pragma(warning(suppress: 4191)) /* FARPROC to typed function pointer cast is expected */ \
 		p##Name = reinterpret_cast<Fn##Name>(GetProcAddress(hDnsApi, #Name)); \
 		if (!p##Name) \
 		{ \
@@ -71,6 +70,7 @@ bool FNetworkServiceDiscoveryWindows::LoadDnsApi()
 			return false; \
 		}
 
+	PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	NSD_LOAD_FUNC(DnsServiceConstructInstance);
 	NSD_LOAD_FUNC(DnsServiceFreeInstance);
 	NSD_LOAD_FUNC(DnsServiceRegister);
@@ -81,6 +81,7 @@ bool FNetworkServiceDiscoveryWindows::LoadDnsApi()
 	NSD_LOAD_FUNC(DnsServiceResolve);
 	NSD_LOAD_FUNC(DnsServiceResolveCancel);
 	NSD_LOAD_FUNC(DnsRecordListFree);
+	PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 	#undef NSD_LOAD_FUNC
 
