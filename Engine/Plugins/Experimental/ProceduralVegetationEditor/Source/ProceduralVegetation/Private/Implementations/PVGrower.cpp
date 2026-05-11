@@ -280,14 +280,14 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 
 	// Embed the final-cycle leaf spawn data so the viewport visualizer can render
 	// leaf instances without needing access to FPVGrowerParams.
-	if (!GrowerParams.FoliageMesh.IsNull() && Skeleton->LastLeafTransforms.Num() > 0)
+	if (GrowerParams.FoliageMesh && Skeleton->LastLeafTransforms.Num() > 0)
 	{
 		const int32 NumLeaves = Skeleton->LastLeafTransforms.Num();
 
 		// Single-element group carrying the leaf mesh soft-object path.
 		auto MeshPaths = PV::FLeafMeshPathAttribute::AddAttribute(Collection);
 		Collection.AddElements(1, PV::GroupNames::LeafMetaGroup);
-		MeshPaths[0] = GrowerParams.FoliageMesh.ToSoftObjectPath().ToString();
+		MeshPaths[0] = GrowerParams.FoliageMesh->GetPathName();
 
 		// Per-leaf transform data (position cm, rotation as XYZW float4, uniform scale).
 		auto Positions = PV::FLeafPositionAttribute::AddAttribute(Collection);
@@ -547,22 +547,49 @@ void FPVGrower::InitializeGrowth(const FManagedArrayCollection& InCollection, UP
 	TRACE_CPUPROFILER_EVENT_SCOPE(PV::Grower::InitializeGrowth);
 	check(Skeleton);
 
+	// Capture max bud age from the collection before FillFromCollection potentially resets
+	// ages (bAgeReset).  This represents the foliage maturity already reached by the
+	// upstream grower and is used as a cycle offset in GenerateLeaves.
+	const int32 MaxBudAge = PV::AttributesHelper::GetMaxBudAge(PV::FBudDevelopmentAttribute::FindAttribute(InCollection));
+	if (MaxBudAge > 0)
+	{
+		Skeleton->InputCycleOffset = MaxBudAge;
+	}
+
 	FillFromCollection(InCollection, Skeleton, bAgeReset, bUseSplitPoints);
+
+	// Restore the upstream grower's final-cycle leaf transforms into LastLeafTransforms so
+	// that DetectLight on cycle 0 uses them as occluders.  Without this the array is empty
+	// and the first growth cycle runs without any leaf occlusion, regardless of what the
+	// upstream grower produced.
+	const auto Positions = PV::FLeafPositionAttribute::FindAttribute(InCollection);
+	const auto Rotations = PV::FLeafRotationAttribute::FindAttribute(InCollection);
+	const auto Scales    = PV::FLeafScaleAttribute::FindAttribute(InCollection);
+
+	if (PV::ValidateAttributeCollection(Positions, Rotations, Scales))
+	{
+		const int32 NumLeaves = Positions.Num();
+		if (NumLeaves > 0 && Rotations.Num() == NumLeaves && Scales.Num() == NumLeaves)
+		{
+			Skeleton->LastLeafTransforms.Reserve(NumLeaves);
+			for (int32 i = 0; i < NumLeaves; ++i)
+			{
+				const FVector4f R = Rotations[i];
+				const float     S = Scales[i];
+				FPVLeafTransform& Leaf = Skeleton->LastLeafTransforms.AddDefaulted_GetRef();
+				Leaf.Transform = FTransform(
+					FQuat(R.X, R.Y, R.Z, R.W),
+					FVector(Positions[i]),
+					FVector(S, S, S));
+			}
+		}
+	}
 }
 
 void FPVGrower::IterateGrowthCycles(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton)
 {
 	FPVColliderMeshData ColliderMeshData;
 	FPVLightDetection::BuildPVCollisionData(InGrowerParams.ColliderSettings, ColliderMeshData);
-
-	// Ensure leaf mesh geometry is pre-calculated.
-	// Normally built in PostEditChangeProperty; this is the fallback for the first run after load.
-	if (InGrowerParams.FoliageMesh.IsValid() && !InGrowerParams.CachedLeafMeshGeometry.IsValid())
-	{
-		FPVLightDetection::BuildLeafMeshGeometry(
-			InGrowerParams.FoliageMesh.LoadSynchronous(),
-			InGrowerParams.CachedLeafMeshGeometry);
-	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(PV::Grower::IterateGrowthCycles);
 
@@ -676,7 +703,9 @@ void FPVGrower::ExecuteGrowthCycle(const FPVGrowerParams& InGrowerParams, UPVGro
 	UpdateAge(Skeleton);
 
 	// Use leaf transforms cached at the end of the previous cycle for light occlusion.
-	// On the first cycle LastLeafTransforms is empty — correct, no leaves exist yet.
+	// On the first cycle with no input pin connected LastLeafTransforms is empty — correct,
+	// no leaves exist yet.  When loaded from an upstream grower the array is pre-populated
+	// in InitializeGrowth so cycle 0 already benefits from the upstream leaves.
 	DetectLight(Skeleton, InColliderMeshData, InGrowerParams.CachedLeafMeshGeometry, Skeleton->LastLeafTransforms, InCycle);
 
 	if (InGrowerParams.bSenescence)
@@ -746,9 +775,14 @@ void FPVGrower::GenerateLeaves(const FPVGrowerParams& InGrowerParams, UPVGrowerD
 	const uint32 MinBuds           = GetPhyllotaxyMin(LeafPhyllotaxy);
 	const uint32 MaxBuds           = GetPhyllotaxyMax(LeafPhyllotaxy);
 
-	// Sapling age: ramps from 0 to 1 as cycles progress (controls leaf scale)
-	const float SaplingAge = FMath::Clamp(
-		FMath::GetRangePct(0.0f, 100.0f * LeafGrowth.DevelopmentTime + 1.0f, (float)Cycle), 0.0f, 1.0f);
+	// Sapling age: ramps from 0 to 1 as cycles progress (controls leaf scale).
+	// When loaded from an upstream grower, InputCycleOffset is the max bud age accumulated
+	// by that grower.  Adding it to the local cycle gives an effective cycle that reflects
+	// the plant's true cumulative age, so foliage maturity continues from where the
+	// upstream grower left off rather than restarting from zero.
+	const float MaxAge        = 100.0f * LeafGrowth.DevelopmentTime + 1.0f;
+	const float EffectiveCycle = (float)Cycle + (float)Skeleton->InputCycleOffset;
+	const float SaplingAge    = FMath::Clamp(FMath::GetRangePct(0.0f, MaxAge, EffectiveCycle), 0.0f, 1.0f);
 
 	for (UPVGrowerPrimitive* Primitive : Skeleton->Primitives)
 	{

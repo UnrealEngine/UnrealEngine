@@ -31,6 +31,7 @@ public:
 
 	virtual bool CanCullTaskIfUnwired() const override { return false; }
 	virtual void PostInitProperties() override;
+	virtual void PostLoad() override;
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;

@@ -1176,3 +1176,16 @@ bool PV::AttributesHelper::RecomputeAllGrowthDataAttributes(const FRecomputeGrow
 
 	return true;
 }
+
+int32 PV::AttributesHelper::GetMaxBudAge(PV::FBudDevelopmentAttributeConstView BudDevelopment)
+{
+	int32 MaxBudAge = -1;
+	if (BudDevelopment.IsValid())
+	{
+		for (int32 i = 0; i < BudDevelopment.Num(); ++i)
+		{
+			MaxBudAge = FMath::Max(MaxBudAge, BudDevelopment[i].BudAge);
+		}
+	}
+	return MaxBudAge;
+}

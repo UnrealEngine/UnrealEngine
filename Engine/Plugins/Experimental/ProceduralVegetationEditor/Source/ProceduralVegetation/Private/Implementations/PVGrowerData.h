@@ -365,6 +365,12 @@ public:
 	// collection by FillCollection for viewport visualization.
 	TArray<FPVLeafTransform> LastLeafTransforms;
 
+	// Cycle offset derived from the max bud age in the upstream grower's collection.
+	// Added to the current cycle when computing SaplingAge in GenerateLeaves so that a
+	// chained grower begins with the foliage maturity the upstream plant already reached.
+	// Zero for fresh (seed-initialised) skeletons.
+	int32 InputCycleOffset = 0;
+
 public:
 	/*
 	 * Add the point to Points list and associate to the branch
