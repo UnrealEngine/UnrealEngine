@@ -23,6 +23,7 @@
 #include "MeshPartition.h"
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionDefinition.h"
+#include "MeshPartitionModelingToolsetModule.h" // LogMegaMeshModelingToolset
 #include "Parameterization/DynamicMeshUVEditor.h"
 
 
@@ -194,16 +195,16 @@ void UExpandTool::Setup()
 				{
 					if (AMeshPartition* OwnerMegaMeshActor = Cast<AMeshPartition>(OwnerActor))
 					{
-						ensure(MegaMeshActor == nullptr || MegaMeshActor == OwnerMegaMeshActor);		// There should be only one AMeshPartition in the target owners
+						ensure(!MegaMeshActor.IsValid() || MegaMeshActor == OwnerMegaMeshActor);		// There should be only one AMeshPartition in the target owners
 						MegaMeshActor = OwnerMegaMeshActor;
 						break;
 					}
 					OwnerActor = OwnerActor->GetAttachParentActor();
 				}
 			}
-			checkf(MegaMeshActor, TEXT("No AMeshPartition selected, should have been checked in CanBuildTool"));
+			checkf(MegaMeshActor.Get(), TEXT("No AMeshPartition selected, should have been checked in CanBuildTool"));
 
-			const UMeshPartitionEditorComponent* const MeshPartitionEditorComponent = Cast<UMeshPartitionEditorComponent>(MegaMeshActor->GetMeshPartitionComponent());
+			const UMeshPartitionEditorComponent* const MeshPartitionEditorComponent = Cast<UMeshPartitionEditorComponent>(MegaMeshActor.Get()->GetMeshPartitionComponent());
 			checkf(MeshPartitionEditorComponent, TEXT("No UMeshPartitionEditorComponent selected, should be checked in CanBuildTool"));
 		}
 	}
@@ -680,6 +681,15 @@ void UExpandTool::Mirror()
 
 void UExpandTool::CreateNewBaseModifiers()
 {
+	AMeshPartition* const ResolvedMegaMeshActor = MegaMeshActor.Get();
+	if (!ResolvedMegaMeshActor)
+	{
+		// The target MegaMesh was destroyed while the tool was open; nothing to commit to.
+		UE_LOG(LogMegaMeshModelingToolset, Warning,
+			TEXT("UExpandTool: target AMeshPartition was destroyed while the tool was open; discarding tool changes."));
+		return;
+	}
+
 	GetToolManager()->BeginUndoTransaction(LOCTEXT("MegaMeshExpandToolTransactionName", "Mesh Partition Expand Tool"));
 
 	for (const UPreviewMesh* const PreviewMesh : PreviewMeshes)
@@ -705,7 +715,7 @@ void UExpandTool::CreateNewBaseModifiers()
 				Geometry::FDynamicMesh3 NewComponentMesh = Submesh.GetSubmesh();
 
 				TArray<UMaterialInterface*> Materials;
-				if (const UMeshPartitionDefinition* const MeshPartitionDefinition = MegaMeshActor->GetMeshPartitionDefinition())
+				if (const UMeshPartitionDefinition* const MeshPartitionDefinition = ResolvedMegaMeshActor->GetMeshPartitionDefinition())
 				{
 					if (UMaterialInterface* const MegaMeshMaterial = MeshPartitionDefinition->GetMaterial())
 					{
@@ -719,7 +729,7 @@ void UExpandTool::CreateNewBaseModifiers()
 				const FTransform SectionToWorld = FTransform(Center);
 				MeshTransforms::ApplyTransformInverse(NewComponentMesh, SectionToWorld);
 
-				UMeshPartitionEditorComponent* MeshPartitionEditorComponent = Cast<UMeshPartitionEditorComponent>(MegaMeshActor->GetMeshPartitionComponent());
+				UMeshPartitionEditorComponent* MeshPartitionEditorComponent = Cast<UMeshPartitionEditorComponent>(ResolvedMegaMeshActor->GetMeshPartitionComponent());
 				if (ensure(MeshPartitionEditorComponent != nullptr))
 				{
 					const FTransform BaseTransform = SectionToWorld * PreviewTransform;
