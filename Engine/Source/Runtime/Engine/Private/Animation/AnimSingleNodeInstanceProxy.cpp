@@ -218,6 +218,9 @@ void FAnimSingleNodeInstanceProxy::SetAnimationAsset(class UAnimationAsset* NewA
 	BlendSpacePosition = FVector::ZeroVector;
 	BlendSampleData.Reset();
 	MarkerTickRecord.Reset();
+	// CurrentAsset is only supposed to be valid between PreUpdate and PostEvaluate
+	// so only update CurrentAsset if it is valid
+	CurrentAsset = CurrentAsset ? NewAsset : nullptr;
 	ResetSync();
 	UpdateBlendspaceSamples(BlendSpacePosition);
 
