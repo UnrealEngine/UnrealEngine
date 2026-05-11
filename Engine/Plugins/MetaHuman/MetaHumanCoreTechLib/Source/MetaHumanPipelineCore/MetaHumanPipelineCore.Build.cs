@@ -24,6 +24,7 @@ public class MetaHumanPipelineCore : ModuleRules
 			"CaptureDataCore",
 			"MetaHumanCoreTech",
 			"MetaHumanCaptureData",
+			"Projects"
 		});
 
 		if (Target.Type == TargetType.Editor)

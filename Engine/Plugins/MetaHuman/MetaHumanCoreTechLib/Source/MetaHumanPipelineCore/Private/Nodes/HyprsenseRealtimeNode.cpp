@@ -4,6 +4,7 @@
 
 #include "Pipeline/Log.h"
 #include "CoreUtils.h"
+#include "Interfaces/IPluginManager.h"
 
 #include "UObject/Package.h"
 #include "Math/TransformCalculus2D.h"
@@ -70,17 +71,39 @@ void FMonocularAnimationPipelineModels::SetModelConfiguration(EHyprsenseRealtime
 	const FString ContentRoot = (NNEBackend == TEXT("NNERuntimeCoreML")) ? TEXT("/MetaHumanCoreML") : TEXT("/MetaHumanCoreTech");
 	const FString RealtimeMonoRoot = ContentRoot + TEXT("/RealtimeMono");
 
-	FaceDetector = ContentRoot + TEXT("/GenericTracker/FaceDetector.FaceDetector");
 	FaceHeadPoseTracker = RealtimeMonoRoot + TEXT("/HeadPoseTracker.HeadPoseTracker");
+
+	bool bFoundBodyTrackerPlugin = false;
+	const FString MetaHumanBodyPluginContentDir = TEXT("/MetaHumanBodyTracker");;
+	if (TSharedPtr<IPlugin> BodyPlugin = IPluginManager::Get().FindPlugin(TEXT("MetaHumanBodyTracker")))
+	{
+		bFoundBodyTrackerPlugin = true;
+	}
 
 	switch (ModelConfiguration)
 	{
 	case EHyprsenseRealtimeNodeModelConfiguration::Default:
+		FaceDetector = ContentRoot + TEXT("/GenericTracker/FaceDetector.FaceDetector");
 		FaceSolver = RealtimeMonoRoot + TEXT("/GenericRigSolver.GenericRigSolver");
 		break;
 
 	case EHyprsenseRealtimeNodeModelConfiguration::StereoHMC:
+		FaceDetector = ContentRoot + TEXT("/GenericTracker/FaceDetector.FaceDetector");
 		FaceSolver = RealtimeMonoRoot + TEXT("/StereoHMCRigSolver.StereoHMCRigSolver");
+		break;
+
+	case EHyprsenseRealtimeNodeModelConfiguration::SmallFace:
+		if (bFoundBodyTrackerPlugin)
+		{
+			FaceDetector = MetaHumanBodyPluginContentDir + TEXT("/FaceModels/SmallFaceDetector.SmallFaceDetector");
+			FaceSolver = MetaHumanBodyPluginContentDir + TEXT("/FaceModels/SmallFaceSolver.SmallFaceSolver");
+		}
+		else
+		{
+			UE_LOGF(LogMetaHumanPipeline, Warning, "MetaHumanBodyTracker plugin not found; using default face model configuration");
+			FaceDetector = ContentRoot + TEXT("/GenericTracker/FaceDetector.FaceDetector");
+			FaceSolver = RealtimeMonoRoot + TEXT("/GenericRigSolver.GenericRigSolver");
+		}
 		break;
 
 	default:
