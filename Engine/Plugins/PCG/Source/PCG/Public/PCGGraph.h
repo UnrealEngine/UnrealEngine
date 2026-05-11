@@ -390,6 +390,9 @@ public:
 	/** ~Begin UPCGGraphInterface interface */
 	virtual UPCGGraph* GetGraph() override { return this; }
 	virtual const UPCGGraph* GetGraph() const override { return this; }
+#if WITH_EDITOR
+	virtual UObject* GetUserParameterHierarchyRoot() const override { return UserParameterHierarchyRoot; }
+#endif
 	/** ~End UPCGGraphInterface interface */
 
 	/** Default grid for generation. For hierarchical generation, nodes outside of grid size graph ranges will generate on this grid. */
@@ -689,7 +692,6 @@ protected:
 	TObjectPtr<UObject> UserParameterHierarchyRoot;
 
 	UE_API void OnUserParameterHierarchyModified();
-	virtual UObject* GetUserParameterHierarchyRoot() const override { return UserParameterHierarchyRoot; }
 #endif // WITH_EDITORONLY_DATA
 
 	// Parameters
