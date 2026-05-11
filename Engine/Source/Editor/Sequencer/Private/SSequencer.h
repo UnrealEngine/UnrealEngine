@@ -237,9 +237,6 @@ public:
 		/** Called when the user adds a marked frame */
 		SLATE_EVENT(FOnAddMarkedFrame, OnAddMarkedFrame)
 
-		/** Called when the user deletes a marked frame */
-		SLATE_EVENT(FOnDeleteMarkedFrame, OnDeleteMarkedFrame)
-
 		/** Called when all marked frames should be deleted */
 		SLATE_EVENT( FSimpleDelegate, OnDeleteAllMarkedFrames)
 
