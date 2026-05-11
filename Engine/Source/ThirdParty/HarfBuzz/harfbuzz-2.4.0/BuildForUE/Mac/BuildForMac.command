@@ -1,94 +1,31 @@
-#!/bin/sh
-
-#!/bin/sh
+#!/bin/zsh -eux
 # Copyright Epic Games, Inc. All Rights Reserved.
+#
+# Builds HarfBuzz 2.4.0 static libraries for macOS (arm64 + x86_64), recompiled
+# against ICU 78 headers. Outputs universal static libraries to:
+#   harfbuzz-2.4.0/lib-icu78/Mac/{Debug,Release}/libharfbuzz{,d}.a
 
-## 
-## Most of the following script is intended to be consistent for building all Mac 
-## third-party source. The sequence of steps are -
-## 1) Set up constants, create temp dir, checkout files, save file info
-## 2) lib-specific build steps
-## 3) Check files were updated
+ENGINE_ROOT=${0:a:h:h:h:h:h:h:h}
+THIRD_PARTY_DIRECTORY=${ENGINE_ROOT}/Source/ThirdParty
 
-##
-## Lib specific constants
+TOOLCHAIN_FILE=${ENGINE_ROOT}/Source/ThirdParty/CMake/PlatformScripts/Mac/Mac.cmake
+HB_MAC_VERSION=harfbuzz-2.4.0
 
-# Name of lib
-LIB_NAME="HarfBuzz"
-# Drops from the location of this script to where libfiles are relative to
-#  e.g.
-#  {DROP_TO_LIBROOT}/README
-#  {DROP_TO_LIBROOT}/include)
-#  ${DROP_TO_LIBROOT}/$LIBFILES[0])
-DROP_TO_LIBROOT=../..
-# Drops from the location of LIBROOT to Engine/Source/ThirdParrty
-DROP_TO_THIRDPARTY=../..
+CMAKE_ADDITIONAL_ARGUMENTS=-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+# Uncomment this to output debug messages while building the library
+#CMAKE_ADDITIONAL_ARGUMENTS+=" -DCMAKE_FIND_DEBUG_MODE=ON"
+CMAKE_ADDITIONAL_ARGUMENTS+=" -DCMAKE_TOOLCHAIN_FILE=${TOOLCHAIN_FILE}"
 
-# Path to libs from libroot
-LIB_PATH=lib/Mac
+MAKE_TARGET=harfbuzz
 
-# files we build
-LIBFILES=( 
-    "${LIB_PATH}/libharfbuzz.a"
-    "${LIB_PATH}/libharfbuzzd.a"
-)
+for ARCH in arm64 x86_64;
+do
+  "${ENGINE_ROOT}/Build/BatchFiles/RunUAT.command" BuildCMakeLib -TargetPlatform=Mac -TargetArchitecture=${ARCH} -TargetLib=HarfBuzz -TargetLibVersion=${HB_MAC_VERSION} -TargetConfigs=Debug+Release -LibOutputPath=lib-icu78 -CMakeGenerator=Makefile -CMakeAdditionalArguments="${CMAKE_ADDITIONAL_ARGUMENTS}" -MakeTarget=${MAKE_TARGET} -SkipCreateChangelist
+done
 
-##
-## Common setup steps
-
-# Build script will be in <lib>/Build/Mac so get that path and drop two folders to leave us
-# in the actual lib folder
-pushd . > /dev/null
-SCRIPT_DIR="`dirname "${BASH_SOURCE[0]}"`"
-cd ${SCRIPT_DIR}/${DROP_TO_LIBROOT}
-LIB_ROOT_DIR=${PWD}
-echo Changed to ${LIB_ROOT_DIR}
-
-# We should be in ThirdParty/LibName and we want to pull in some common things from
-# ThirdParty/BuildScripts/Mac/Common
-source ${DROP_TO_THIRDPARTY}/BuildScripts/Mac/Common/Common.sh
-
-echo Rebuilding ${LIB_NAME}
-
-# create a tempdir and save it (note the tmpdir variable is used by the functions that 
-# check file state)
-TMPDIR="/tmp/${LIB_NAME}-$$"
-mkdir -p ${TMPDIR} > /dev/null 2>&1
-
-# checkout the library list and save their state
-checkoutFiles ${LIBFILES[@]}
-saveFileStates ${LIBFILES[@]}
-# Set this for other arch if not on x86_64
-TEMP_DIR_RELEASE="${TMPDIR}/release"
-TEMP_DIR_DEBUG="${TMPDIR}/debug"
-
-CXXFLAGS="-std=c++11"
-ARCHFLAGS="x86_64"
-
-if [ "$BUILD_UNIVERSAL" = true ] ; then
-    ARCHFLAGS="${ARCHFLAGS};arm64"
-fi
-
-mkdir -p $TEMP_DIR_RELEASE && cd $TEMP_DIR_RELEASE
-cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS="$CXXFLAGS" -DCMAKE_OSX_ARCHITECTURES="$ARCHFLAGS" "${LIB_ROOT_DIR}/BuildForUE"
-make clean && make -j$(get_core_count)
-cp -v ../libharfbuzz.a "${LIB_ROOT_DIR}/${LIB_PATH}/libharfbuzz.a"
-rm ../libharfbuzz.a
-
-mkdir -p $TEMP_DIR_DEBUG && cd $TEMP_DIR_DEBUG
-cmake -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS="$CXXFLAGS -gdwarf-2" -DCMAKE_OSX_ARCHITECTURES="$ARCHFLAGS" "${LIB_ROOT_DIR}/BuildForUE"
-make clean && make -j$(get_core_count)
-cp -v ../libharfbuzz.a "${LIB_ROOT_DIR}/${LIB_PATH}/libharfbuzzd.a"
-rm ../libharfbuzz.a
-
-# back to where our libs are relative to
-cd ${LIB_ROOT_DIR}
-
-# check the files were all touched
-checkFilesWereUpdated ${LIBFILES[@]}
-
-checkFilesAreFatBinaries ${LIBFILES[@]}
-
-echo The following files were rebuilt: ${LIBFILES[@]}
-
-popd > /dev/null
+pushd "${ENGINE_ROOT}/Source/ThirdParty/HarfBuzz/${HB_MAC_VERSION}/lib-icu78/Mac"
+mkdir -p Debug Release
+lipo -create arm64/Debug/libharfbuzz.a x86_64/Debug/libharfbuzz.a -output Debug/libharfbuzz.a
+lipo -create arm64/Release/libharfbuzz.a x86_64/Release/libharfbuzz.a -output Release/libharfbuzz.a
+rm -rf arm64 x86_64
+popd
