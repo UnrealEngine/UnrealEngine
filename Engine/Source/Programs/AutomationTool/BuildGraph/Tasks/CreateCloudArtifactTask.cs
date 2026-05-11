@@ -693,6 +693,14 @@ namespace AutomationTool.Tasks
 
 			if (buildUri != null)
 			{
+				{
+					// output the cloud url to file so that subsequent steps can read it back and reference it
+					FileReference cloudBuildUrlFile = FileReference.Combine(Unreal.RootDirectory, $"Engine/Saved/cloud-build-url.txt");
+					Directory.CreateDirectory(cloudBuildUrlFile.Directory.FullName);
+
+					await FileReference.WriteAllTextAsync(cloudBuildUrlFile, buildUri.ToString());
+				}
+
 				try
 				{
 					await RegisterHordeArtifactAsync(buildUri, hordeArtifactID, type, streamIdTyped, commitId, metadata);
