@@ -30,7 +30,6 @@
 #include "TargetInterfaces/SkeletonProvider.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "Sculpting/MeshMoveBrushOps.h"
-#include "Sculpting/MeshPinchBrushOps.h"
 #include "Sculpting/MeshPlaneBrushOps.h"
 #include "Sculpting/MeshSculptBrushOps.h"
 #include "Sculpting/MeshSmoothingBrushOps.h"
@@ -226,6 +225,33 @@ void UMorphTargetVertexSculptTool::Setup()
 	PoseChangeDetector.GetNotifier().AddUObject(this, &UMorphTargetVertexSculptTool::HandlePoseChangeDetectorEvent);
 }
 
+namespace MorphTargetVertexSculptTool::Private
+{
+	// Subclass FSmoothBrushOp / FFlattenBrushOp to also support Spacing-mode stroke emission so the
+	// morph target tool's Smooth/Flatten brushes stop accumulating while the cursor is stationary.
+	// The upstream base default rejects Spacing, which drops UpdateStampPendingState into a per-tick
+	// emit fallback.
+	class FMorphTargetSmoothBrushOp : public FSmoothBrushOp
+	{
+	public:
+		virtual bool SupportsStrokeType(EMeshSculptStrokeType StrokeType) const override
+		{
+			return StrokeType == EMeshSculptStrokeType::Spacing
+				|| FSmoothBrushOp::SupportsStrokeType(StrokeType);
+		}
+	};
+
+	class FMorphTargetFlattenBrushOp : public FFlattenBrushOp
+	{
+	public:
+		virtual bool SupportsStrokeType(EMeshSculptStrokeType StrokeType) const override
+		{
+			return StrokeType == EMeshSculptStrokeType::Spacing
+				|| FFlattenBrushOp::SupportsStrokeType(StrokeType);
+		}
+	};
+}
+
 void UMorphTargetVertexSculptTool::SetupBrushEditBehaviorSetup(ULocalTwoAxisPropertyEditInputBehavior& OutBehavior)
 {
 	Super::SetupBrushEditBehaviorSetup(OutBehavior);
@@ -251,29 +277,34 @@ void UMorphTargetVertexSculptTool::RegisterBrushes()
 	// Plane variants from the base do not appear in the dropdown. If upstream adds new brushes to
 	// UMeshVertexSculptTool::RegisterBrushes(), they need to be opted-in here explicitly.
 
-	RegisterBrushType((int32)EMeshVertexSculptBrushType::Smooth, LOCTEXT("SmoothBrush", "Smooth"),
-		MakeUnique<TBasicMeshSculptBrushOpFactory<FSmoothBrushOp>>(),
-		NewObject<USmoothBrushOpProps>(this));
-
 	RegisterBrushType((int32)EMeshVertexSculptBrushType::Move, LOCTEXT("Move", "Move"),
 		MakeUnique<TBasicMeshSculptBrushOpFactory<FMoveBrushOp>>(),
 		NewObject<UMoveBrushOpProps>(this));
+
+
+	RegisterBrushType((int32)EMeshVertexSculptBrushType::Smooth, LOCTEXT("SmoothBrush", "Smooth"),
+		MakeUnique<TBasicMeshSculptBrushOpFactory<MorphTargetVertexSculptTool::Private::FMorphTargetSmoothBrushOp>>(),
+		NewObject<USmoothBrushOpProps>(this));
+
 
 	RegisterBrushType((int32)EMeshVertexSculptBrushType::Offset, LOCTEXT("Offset", "SculptN"),
 		MakeUnique<TBasicMeshSculptBrushOpFactory<UE::Geometry::FSingleNormalSculptBrushOp>>(),
 		NewObject<UStandardSculptBrushOpProps>(this));
 
-	RegisterBrushType((int32)EMeshVertexSculptBrushType::Pinch, LOCTEXT("Pinch", "Pinch"),
-		MakeUnique<TBasicMeshSculptBrushOpFactory<FPinchBrushOp>>(),
-		NewObject<UPinchBrushOpProps>(this));
-
 	RegisterBrushType((int32)EMeshVertexSculptBrushType::Flatten, LOCTEXT("Flatten", "Flatten"),
-		MakeUnique<TBasicMeshSculptBrushOpFactory<FFlattenBrushOp>>(),
+		MakeUnique<TBasicMeshSculptBrushOpFactory<MorphTargetVertexSculptTool::Private::FMorphTargetFlattenBrushOp>>(),
 		NewObject<UFlattenBrushOpProps>(this));
+
+		// Had to hijack the EraseSculptLayer identifier from base mesh vertex sculpt tool for our erase morph target tool since it is the simplest way to get an icon for the tool.
+	RegisterBrushType(
+		(int32)EMeshVertexSculptBrushType::EraseSculptLayer,
+		LOCTEXT("EraseSculptLayerBrushTypeName", "EraseSculptLayer"),
+		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<FEraseMorphTargetBrushOp>(GetMeshWithoutCurrentMorphFunc);}),
+		NewObject<UEraseMorphTargetBrushOpProps>(this));
 
 	// Secondary brush (shift-modifier smoothing). Activated as ID 0; matches base behaviour.
 	RegisterSecondaryBrushType(0, LOCTEXT("Smooth", "Smooth"),
-		MakeUnique<TBasicMeshSculptBrushOpFactory<FSmoothBrushOp>>(),
+		MakeUnique<TBasicMeshSculptBrushOpFactory<MorphTargetVertexSculptTool::Private::FMorphTargetSmoothBrushOp>>(),
 		NewObject<USecondarySmoothBrushOpProps>(this));
 
 	GetMeshWithoutCurrentMorphFunc = [this]()
@@ -285,12 +316,7 @@ void UMorphTargetVertexSculptTool::RegisterBrushes()
 		return &PosedMeshWithoutEditingMorph;
 	};
 
-	// Had to hijack the EraseSculptLayer identifier from base mesh vertex sculpt tool for our erase morph target tool since it is the simplest way to get an icon for the tool.
-	RegisterBrushType(
-		(int32)EMeshVertexSculptBrushType::EraseSculptLayer,
-		LOCTEXT("EraseSculptLayerBrushTypeName", "EraseSculptLayer"),
-		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<FEraseMorphTargetBrushOp>(GetMeshWithoutCurrentMorphFunc);}),
-		NewObject<UEraseMorphTargetBrushOpProps>(this));
+
 
 	// Override a few brush-op-property defaults. These run before OnCompleteSetup() calls
 	// RestoreAllBrushTypeProperties; that restore is a no-op when no cache entry exists for a
