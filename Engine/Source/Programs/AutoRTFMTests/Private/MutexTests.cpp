@@ -1666,123 +1666,128 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 	}
 
 	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
+}
 
-	SECTION("Benchmarks")
+TEMPLATE_TEST_CASE("MutexTests.Benchmarks", "", 
+	UE::FTransactionallySafeMutex,
+	UE::FTransactionallySafeRecursiveMutex,
+	UE::FTransactionallySafeSharedMutex,
+	UE::FTransactionallySafeSharedRecursiveMutex)
+{
+	using MutexType = TestType;
+	constexpr int Iterations = 10000;
+
+	BENCHMARK("Loop(Transact(Ctor, Lock, Unlock, Dtor))")
 	{
-		constexpr int Iterations = 10000;
+		for (int Index = 0; Index < Iterations; ++Index)
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				MutexType Mutex;
+				Mutex.Lock();
+				Mutex.Unlock();
+			});
+		}
+	};
 
-		BENCHMARK("Commit: Loop(Transact(Ctor, Lock, Unlock, Dtor))")
+	BENCHMARK("Transact(Loop(Ctor, Lock, Unlock, Dtor))")
+	{
+		AutoRTFM::Testing::Commit([&]
 		{
 			for (int Index = 0; Index < Iterations; ++Index)
 			{
-				AutoRTFM::Testing::Commit([&]
-				{
-					MutexType Mutex;
-					Mutex.Lock();
-					Mutex.Unlock();
-				});
+				MutexType Mutex;
+				Mutex.Lock();
+				Mutex.Unlock();
 			}
-		};
+		});
+	};
 
-		BENCHMARK("Commit: Transact(Loop(Ctor, Lock, Unlock, Dtor))")
-		{
-			AutoRTFM::Testing::Commit([&]
-			{
-				for (int Index = 0; Index < Iterations; ++Index)
-				{
-					MutexType Mutex;
-					Mutex.Lock();
-					Mutex.Unlock();
-				}
-			});
-		};
-
-		BENCHMARK("Commit: Transact(Loop(Lock, Unlock))")
-		{
-			MutexType Mutex;
-			AutoRTFM::Testing::Commit([&]
-			{
-				for (int Index = 0; Index < Iterations; ++Index)
-				{
-					Mutex.Lock();
-					Mutex.Unlock();
-				}
-			});
-		};
-
-		BENCHMARK("Commit: Transact(Loop(Lock), Loop(Unlock))")
-		{
-			MutexType Mutex[Iterations];
-			AutoRTFM::Testing::Commit([&]
-			{
-				for (int Index = 0; Index < Iterations; ++Index)
-				{
-					Mutex[Index].Lock();
-				}
-				for (int Index = 0; Index < Iterations; ++Index)
-				{
-					Mutex[Index].Unlock();
-				}
-			});
-		};
-
-		BENCHMARK("Abort: Loop(Transact(Ctor, Lock, Unlock, Dtor))")
+	BENCHMARK("Transact(Loop(Lock, Unlock))")
+	{
+		MutexType Mutex;
+		AutoRTFM::Testing::Commit([&]
 		{
 			for (int Index = 0; Index < Iterations; ++Index)
 			{
-				AutoRTFM::Testing::Abort([&]
-				{
-					MutexType Mutex;
-					Mutex.Lock();
-					Mutex.Unlock();
-					AutoRTFM::AbortTransaction();
-				});
+				Mutex.Lock();
+				Mutex.Unlock();
 			}
-		};
+		});
+	};
 
-		BENCHMARK("Abort: Transact(Loop(Ctor, Lock, Unlock, Dtor))")
+	BENCHMARK("Transact(Loop(Lock), Loop(Unlock))")
+	{
+		MutexType Mutex[Iterations];
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (int Index = 0; Index < Iterations; ++Index)
+			{
+				Mutex[Index].Lock();
+			}
+			for (int Index = 0; Index < Iterations; ++Index)
+			{
+				Mutex[Index].Unlock();
+			}
+		});
+	};
+
+	BENCHMARK("Loop(Transact(Ctor, Lock, Unlock, Dtor, Abort))")
+	{
+		for (int Index = 0; Index < Iterations; ++Index)
 		{
 			AutoRTFM::Testing::Abort([&]
 			{
-				for (int Index = 0; Index < Iterations; ++Index)
-				{
-					MutexType Mutex;
-					Mutex.Lock();
-					Mutex.Unlock();
-				}
+				MutexType Mutex;
+				Mutex.Lock();
+				Mutex.Unlock();
 				AutoRTFM::AbortTransaction();
 			});
-		};
+		}
+	};
 
-		BENCHMARK("Abort: Transact(Loop(Lock, Unlock))")
+	BENCHMARK("Transact(Loop(Ctor, Lock, Unlock, Dtor), Abort)")
+	{
+		AutoRTFM::Testing::Abort([&]
 		{
-			MutexType Mutex;
-			AutoRTFM::Testing::Abort([&]
+			for (int Index = 0; Index < Iterations; ++Index)
 			{
-				for (int Index = 0; Index < Iterations; ++Index)
-				{
-					Mutex.Lock();
-					Mutex.Unlock();
-				}
-				AutoRTFM::AbortTransaction();
-			});
-		};
+				MutexType Mutex;
+				Mutex.Lock();
+				Mutex.Unlock();
+			}
+			AutoRTFM::AbortTransaction();
+		});
+	};
 
-		BENCHMARK("Abort: Transact(Loop(Lock), Loop(Unlock))")
+	BENCHMARK("Transact(Loop(Lock, Unlock), Abort)")
+	{
+		MutexType Mutex;
+		AutoRTFM::Testing::Abort([&]
 		{
-			MutexType Mutex[Iterations];
-			AutoRTFM::Testing::Abort([&]
+			for (int Index = 0; Index < Iterations; ++Index)
 			{
-				for (int Index = 0; Index < Iterations; ++Index)
-				{
-					Mutex[Index].Lock();
-				}
-				for (int Index = 0; Index < Iterations; ++Index)
-				{
-					Mutex[Index].Unlock();
-				}
-				AutoRTFM::AbortTransaction();
-			});
-		};
-	}
+				Mutex.Lock();
+				Mutex.Unlock();
+			}
+			AutoRTFM::AbortTransaction();
+		});
+	};
+
+	BENCHMARK("Transact(Loop(Lock), Loop(Unlock), Abort)")
+	{
+		MutexType Mutex[Iterations];
+		AutoRTFM::Testing::Abort([&]
+		{
+			for (int Index = 0; Index < Iterations; ++Index)
+			{
+				Mutex[Index].Lock();
+			}
+			for (int Index = 0; Index < Iterations; ++Index)
+			{
+				Mutex[Index].Unlock();
+			}
+			AutoRTFM::AbortTransaction();
+		});
+	};
 }
