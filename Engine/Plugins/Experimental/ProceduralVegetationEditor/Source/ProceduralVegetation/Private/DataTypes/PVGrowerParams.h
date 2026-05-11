@@ -427,10 +427,7 @@ struct FPVAgeSenescenceParams
 
 	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" ,  meta=(ToolTip = "Reset the age for resume growth, When reset is false the age of incoming skeleton is resumed."))
 	bool bResetOnResumeGrowth = true;
-
-	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision" ,  meta=(ToolTip = "Determine weather Age Senescence is applied the data generated from previous growth node, When reset is false only new branches are affected by Senescence."))
-	bool bEffectExistingInput = false;
-
+	
 	UPROPERTY(EditAnywhere , Category = "Gravity Senescence/Abscision")
 	EPVAbscissionMode Mode = EPVAbscissionMode::Degrade;
 

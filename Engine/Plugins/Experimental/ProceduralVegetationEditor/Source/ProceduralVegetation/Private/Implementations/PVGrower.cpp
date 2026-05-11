@@ -409,6 +409,7 @@ void FPVGrower::FillPointsFromCollection(const FManagedArrayCollection& Collecti
 
 		Point->SeedInfo.PScale = PointSeedPScaleAttribute[i];
 		Point->SeedInfo.PScaleRatio = PointSeedPScaleRatioAttribute[i];
+		Point->IgnoreGravityBreak = 1.0;
 
 		Skeleton->AddPoint(Point, Bud.BudNumber);
 	}
