@@ -43,7 +43,7 @@ class UMeshHeightSculptFlattenBrushOpProps : public UMeshHeightSculptBrushOpProp
 public:
 	/** Whether to flatten to the target plane/sphere (set by the gizmo). Otherwise, flatten based on the stroke start position. */
 	UPROPERTY(EditAnywhere, Category = HeightBrush, meta = (DisplayName = "To Target"))
-	bool bFlattenToTarget = true;
+	bool bFlattenToTarget = false;
 
 	/** Control whether effect of brush should be limited to one side of the plane/sphere.  */
 	UPROPERTY(EditAnywhere, Category = HeightBrush)
