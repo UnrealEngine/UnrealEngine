@@ -41,6 +41,8 @@ public:
 	
 	//~ Begin ISandboxInstance Interface
 	virtual FPersistResult PersistSandbox(const FPersistArgs& InArgs) override;
+	virtual FRevertResult RevertAll() override;
+	virtual FRevertResult RevertSpecified(const TConstArrayView<FString>& InFiles) override;
 	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	virtual FRevertResult RevertSandbox(const FRevertArgs& InArgs) override;
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
@@ -66,6 +68,9 @@ private:
 	 * it while in the sandbox. This way we can always guarantee to the API user that there is always valid metadata.
 	 */
 	const FFileSandboxCore_SandboxMetaData MetaData;
+	
+	/** External customization for hot-reloading and purging of assets. If nothing was specified, this defaults to FDefaultPackageReloadHandler. */
+	const TSharedRef<IPackageReloadHandler> PackageReloadHandler;
 
 	/** Hooks into the engine's I/O system to redirect saving & loading of files. */
 	TUniquePtr<FSandboxPlatformFile> PlatformFile;
@@ -76,7 +81,7 @@ private:
 	/** Delegate invoked when the result of GatherChangedFiles has changed. */
 	FSimpleMulticastDelegate OnSandboxedFilesChangedDelegate;
 	
-	/** Whether any sandboxed file changes have occured this frame. */
+	/** Whether any sandboxed file changes have occurred this frame. */
 	std::atomic<ESandboxRefreshFlags> RefreshFlags = ESandboxRefreshFlags::None;
 
 	/** Marks the file as deleted in the manifest. */

@@ -122,6 +122,9 @@ public:
 	UE::FileSandboxCore::FPersistResult PersistSandbox(
 		const UE::FileSandboxCore::FPersistArgs&) override { return {}; }
 
+	virtual FileSandboxCore::FRevertResult RevertAll() override { return {}; }
+	virtual FileSandboxCore::FRevertResult RevertSpecified(const TConstArrayView<FString>& InFiles) override { return {}; }
+
 	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UE::FileSandboxCore::FRevertResult RevertSandbox(
 		const UE::FileSandboxCore::FRevertArgs&) override { return {}; }

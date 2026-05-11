@@ -2,6 +2,7 @@
 
 #include "SandboxInstance.h"
 
+#include "Interface/DefaultPackageReloadHandler.h"
 #include "Interface/Feedback/AggregatePersistFeedback.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
@@ -11,6 +12,8 @@
 #include "Types/Manager/SandboxInitArgs.h"
 #include "Types/Sandbox/RevertResult.h"
 #include "Types/SandboxFileChange.h"
+#include "Types/Package/HotReloadPackageArgs.h"
+#include "Types/Package/PurgePackageArgs.h"
 #include "UObject/Package.h"
 #include "Utils/AssetUtils.h"
 #include "Utils/FileChange/FileChange.h"
@@ -118,11 +121,15 @@ FSandboxInstance::FSandboxInstance(
 	: RootDirectory(FPaths::ConvertRelativePathToFull(MoveTemp(InRootDirectory)))
 	, ManifestContent(MoveTemp(InManifestData))
 	, MetaData(MoveTemp(InMetaData))
+	, PackageReloadHandler(InitArgs.ReloadHandler ? InitArgs.ReloadHandler.ToSharedRef() : MakeShared<FDefaultPackageReloadHandler>())
 	, PlatformFile(MakeUnique<FSandboxPlatformFile>(RootDirectory))
 	, SourceControlSandbox(*this, MakeConfigFromInitArgs(InitArgs))
 {
 	PlatformFile->Initialize(&InitArgs.GetPlatformFile(), TEXT(""));
-	ReplayChanges(ManifestContent.DeletedFiles.GetFiles(), ManifestContent.ModifiedFiles.GetFiles(), ManifestContent.AddedFiles.GetFiles());
+	ReplayChanges(
+		*PackageReloadHandler, 
+		ManifestContent.DeletedFiles.GetFiles(), ManifestContent.ModifiedFiles.GetFiles(), ManifestContent.AddedFiles.GetFiles()
+		);
 	
 	PlatformFile->OnFileStateChanged().AddRaw(this, &FSandboxInstance::OnFileDeletionStateChanged);
 	
@@ -159,8 +166,8 @@ FSandboxInstance::~FSandboxInstance()
 		AppendExternalPersistentLevelForReload(PackagesPendingHotReload, PackagesPendingPurge);
 
 		// Hot reload after unregistering from most delegates to prevent events triggered by hot-reloading (such as asset deleted) to be recorded as transaction.
-		PurgePackages(PackagesPendingPurge);
-		HotReloadPackages(PackagesPendingHotReload);
+		PackageReloadHandler->PurgePackages(FPurgePackageArgs(ESandboxPackageReloadPhase::Shutdown, PackagesPendingPurge));
+		PackageReloadHandler->HotReloadPackages(FHotReloadPackageArgs(ESandboxPackageReloadPhase::Shutdown, PackagesPendingHotReload));
 	}
 }
 
@@ -204,6 +211,26 @@ FPersistResult FSandboxInstance::PersistSandbox(const FPersistArgs& InArgs)
 		bFullSuccess ? EPersistStatus::Success : EPersistStatus::Failure 
 	};
 }
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+FRevertResult FSandboxInstance::RevertAll()
+{
+	const FRevertResult Result = RevertSandbox(FRevertArgs());
+	PackageReloadHandler->PurgePackages(FPurgePackageArgs(ESandboxPackageReloadPhase::Sandboxed, Result.PackagesPendingPurge));
+	PackageReloadHandler->HotReloadPackages(FHotReloadPackageArgs(ESandboxPackageReloadPhase::Sandboxed, Result.PackagesPendingHotReload));
+	return Result;
+}
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+FRevertResult FSandboxInstance::RevertSpecified(const TConstArrayView<FString>& InFiles)
+{
+	const FRevertResult Result = RevertSandbox(FRevertArgs(InFiles));
+	PackageReloadHandler->PurgePackages(FPurgePackageArgs(ESandboxPackageReloadPhase::Sandboxed, Result.PackagesPendingPurge));
+	PackageReloadHandler->HotReloadPackages(FHotReloadPackageArgs(ESandboxPackageReloadPhase::Sandboxed, Result.PackagesPendingHotReload));
+	return Result;
+}
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 FRevertResult FSandboxInstance::RevertSandbox(const FRevertArgs& InArgs)

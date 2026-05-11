@@ -19,26 +19,6 @@ bool ISandboxInstance::PersistAll()
 	return Result.PersistStatus == EPersistStatus::Success;
 }
 
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-FRevertResult ISandboxInstance::RevertAll()
-{
-	const FRevertResult Result = RevertSandbox(FRevertArgs());
-	HotReloadPackages(Result.PackagesPendingHotReload);
-	PurgePackages(Result.PackagesPendingPurge);
-	return Result;
-}
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-FRevertResult ISandboxInstance::RevertSpecified(const TConstArrayView<FString>& InFiles)
-{
-	const FRevertResult Result = RevertSandbox(FRevertArgs(InFiles));
-	HotReloadPackages(Result.PackagesPendingHotReload);
-	PurgePackages(Result.PackagesPendingPurge);
-	return Result;
-}
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-
 FGatheredFileChanges ISandboxInstance::GatherChangedFiles(EFileChangeGatherFlags InFlags) const
 {
 	FGatheredFileChanges Result;

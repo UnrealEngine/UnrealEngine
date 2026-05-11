@@ -3,7 +3,10 @@
 #include "AssetUtils.h"
 
 #include "HAL/FileManager.h"
+#include "Interface/IPackageReloadHandler.h"
 #include "Modules/ModuleManager.h"
+#include "Types/Package/HotReloadPackageArgs.h"
+#include "Types/Package/PurgePackageArgs.h"
 #include "UObject/Linker.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
@@ -22,7 +25,11 @@
 
 namespace UE::FileSandboxCore
 {
-void ReplayChanges(TConstArrayView<FString> DeletedFiles, TConstArrayView<FString> ModifiedFiles, TConstArrayView<FString> AddedFiles)
+void ReplayChanges(
+	IPackageReloadHandler& InReloaderHandler, 
+	TConstArrayView<FString> DeletedFiles, TConstArrayView<FString> ModifiedFiles, TConstArrayView<FString> AddedFiles,
+	ESandboxPackageReloadPhase InPhase
+	)
 {
 	// Causes any open editors to refresh
 	TArray<FName> PackagesPendingHotReload;
@@ -73,8 +80,8 @@ void ReplayChanges(TConstArrayView<FString> DeletedFiles, TConstArrayView<FStrin
 	// up the sandbox's added/modified/deleted actor packages when the sandbox is loaded.
 	AppendExternalPersistentLevelForReload(PackagesPendingHotReload, PackagesPendingPurge);
 
-	HotReloadPackages(PackagesPendingHotReload);
-	PurgePackages(PackagesPendingPurge);
+	InReloaderHandler.HotReloadPackages(FHotReloadPackageArgs(InPhase, PackagesPendingHotReload));
+	InReloaderHandler.PurgePackages(FPurgePackageArgs(InPhase, PackagesPendingPurge));
 
 	// This is needed to make added files show up in the content browser
 #if UE_SANDBOX_WITH_DIRECTORY_WATCHER
