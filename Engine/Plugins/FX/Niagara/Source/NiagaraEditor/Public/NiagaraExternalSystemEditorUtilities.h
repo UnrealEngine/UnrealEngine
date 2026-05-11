@@ -609,23 +609,37 @@ struct FNiagaraExt_StackInputData_Unsupported : public FNiagaraExt_StackInputDat
  * Contains structural metadata (name, type, visibility, editability).
  * No resolved value payload — call GetStackInputData for values.
  * If bIsDynamic is true, call GetDynamicInputChain to get the full topology and values for the chain.
+ *
+ * bIsVisible and bIsEditable combine three gating axes: the runtime hidden flag (set by static-
+ * switch / conditional logic in the executing graph), VisibleCondition metadata, and EditCondition
+ * metadata. Hidden or VisibleCondition-failing inputs are neither visible nor editable;
+ * EditCondition-failing inputs are visible but not editable. SetStackInputData refuses writes
+ * when bIsEditable is false.
  */
 USTRUCT(BlueprintInternalUseOnly, meta=(EDAIncludeStructsInSchema))
 struct FNiagaraExt_StackInputTopology : public FNiagaraExt_Variable
 {
 	GENERATED_BODY()
 
-	/** True when this input is visible in the stack UI. Inputs can be hidden by a linked Visible Condition; see the Module Schema. */
+	/** True when visible in the stack UI. False if hidden by static-switch / conditional logic or by a VisibleCondition. */
 	UPROPERTY(EditAnywhere, Category="Input")
 	bool bIsVisible = true;
 
-	/** True when this input is editable by the user. Inputs can be made read-only by a linked Edit Condition; see the Module Schema. */
+	/** True when the user can edit the value. Requires bIsVisible AND a passing EditCondition. SetStackInputData refuses writes when false. */
 	UPROPERTY(EditAnywhere, Category="Input")
 	bool bIsEditable = true;
 
 	/** True when this input's value is provided by a dynamic input script. Call GetDynamicInputChain to retrieve the full chain topology and values. */
 	UPROPERTY(EditAnywhere, Category="Input")
 	bool bIsDynamic = false;
+
+	/**
+	 * True when this input is a static-switch parameter. Changing it recompiles the module and
+	 * reshapes the visible/editable sub-input set — previously-hidden sub-inputs may become
+	 * exposed, and vice versa.
+	 */
+	UPROPERTY(EditAnywhere, Category="Input")
+	bool bIsStaticSwitch = false;
 };
 
 /**
@@ -709,13 +723,21 @@ struct FNiagaraExt_DynamicInputChain
 	UPROPERTY()
 	FNiagaraTypeDefinition Type;
 
-	/** True when this input is visible in the stack UI. */
+	/** True when visible in the stack UI. False if hidden by static-switch / conditional logic or by a VisibleCondition. */
 	UPROPERTY(EditAnywhere, Category="Chain")
 	bool bIsVisible = true;
 
-	/** True when this input is editable by the user. */
+	/** True when the user can edit the value. Requires bIsVisible AND a passing EditCondition. SetStackInputData refuses writes when false. */
 	UPROPERTY(EditAnywhere, Category="Chain")
 	bool bIsEditable = true;
+
+	/**
+	 * True when this input is a static-switch parameter of the dynamic input script. Same semantics
+	 * as FNiagaraExt_StackInputTopology::bIsStaticSwitch — changing it recompiles the chain level
+	 * and reshapes which sibling inputs are visible/editable.
+	 */
+	UPROPERTY(EditAnywhere, Category="Chain")
+	bool bIsStaticSwitch = false;
 
 	/** Resolved value for this input. */
 	UPROPERTY(EditAnywhere, Category="Chain")

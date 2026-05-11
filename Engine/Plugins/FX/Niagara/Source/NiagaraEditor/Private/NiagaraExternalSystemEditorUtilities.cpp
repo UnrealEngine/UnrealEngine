@@ -351,28 +351,42 @@ bool NameFromScriptUsage(ENiagaraScriptUsage Usage, FName& OutScriptName)
 
 struct FForEachFunctionInputOptions
 {
-	// Recurse into the children of a UNiagaraStackFunctionInput after Func
-	// has been called on it. Default false — callers that want the chain
-	// walked should recurse explicitly from their own lambda.
+	// Recurse into the children of a UNiagaraStackFunctionInput after Func is called on it.
 	bool bRecurseIntoInputs = false;
 
+	// When bRecurseIntoInputs is true, controls whether to descend into the children of a
+	// Dynamic-mode input (the dynamic-input chain). Set false to flatten only static-switch /
+	// conditional sub-inputs and stop at chain boundaries (chains are walked via GetDynamicInputChain).
+	bool bRecurseIntoChainChildren = true;
+
 	// Descend through non-input container entries (categories, groups).
-	// Default true — preserves today's "walk through UI containers" behaviour.
 	bool bRecurseIntoCategories = true;
 };
 
+// Walk every UNiagaraStackFunctionInput child of Entry, calling Func per input. The toolset
+// uses unfiltered children — every input the stack knows about, regardless of which UI filters
+// would drop it (static-switch–gated, VisibleCondition / EditCondition false, inline-edit-
+// condition toggles, advanced display). Per-input visibility and editability are reported via
+// FNiagaraExt_StackInputTopology::bIsVisible / bIsEditable; mutation endpoints enforce
+// !bIsEditable as an error.
 void ForEachFunctionInput(UNiagaraStackEntry* Entry, TFunction<bool(UNiagaraStackFunctionInput*)> Func, const FForEachFunctionInputOptions& Options = {})
 {
-	for (UNiagaraStackEntry* ChildItem :
-		TNiagaraStackEntryEnumerable<UNiagaraStackEntry>(*Entry)
-		.Children().OfType<UNiagaraStackEntry>())
+	TArray<UNiagaraStackEntry*> Children;
+	Entry->GetUnfilteredChildren(Children);
+
+	for (UNiagaraStackEntry* ChildItem : Children)
 	{
 		if (UNiagaraStackFunctionInput* StackFunctionInput = Cast<UNiagaraStackFunctionInput>(ChildItem))
 		{
 			bool bContinue = Func(StackFunctionInput);
 			if (Options.bRecurseIntoInputs)
 			{
-				ForEachFunctionInput(ChildItem, Func, Options);
+				const bool bIsChainParent = (StackFunctionInput->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Dynamic);
+				const bool bDescend = Options.bRecurseIntoChainChildren || !bIsChainParent;
+				if (bDescend)
+				{
+					ForEachFunctionInput(ChildItem, Func, Options);
+				}
 			}
 			if (!bContinue)
 			{
@@ -398,7 +412,7 @@ namespace
 		TSharedPtr<FNiagaraSystemViewModel> VM = MakeShared<FNiagaraSystemViewModel>();
 		FNiagaraSystemViewModelOptions Options;
 		Options.bCanModifyEmittersFromTimeline = false;
-		// We don't want to compile for edit mode. This also bypasses an ensure in which we hit OnSystemCompiled with a partially destructed VM. 
+		// We don't want to compile for edit mode. This also bypasses an ensure in which we hit OnSystemCompiled with a partially destructed VM.
 		Options.bCompileForEdit                = false;
 		Options.bCanSimulate                   = false;
 		Options.bCanAutoCompile                = false;
@@ -406,6 +420,25 @@ namespace
 		Options.MessageLogGuid                 = System.GetAssetGuid();
 		VM->Initialize(System, Options);
 		return VM;
+	}
+
+	// Flat-search a stack entry's flattened input tree (recurses into static-switch /
+	// conditional sub-inputs, stops at dynamic-input chain boundaries). Returns the first
+	// match by name, or nullptr if none found.
+	UNiagaraStackFunctionInput* FindInputByName(UNiagaraStackEntry* SearchRoot, FName Name)
+	{
+		UNiagaraStackFunctionInput* Found = nullptr;
+		ForEachFunctionInput(SearchRoot, [&](UNiagaraStackFunctionInput* Input)
+			{
+				if (Input->GetInputParameterHandle().GetName() == Name)
+				{
+					Found = Input;
+					return false; // stop — match
+				}
+				return true;
+			},
+			FForEachFunctionInputOptions{ .bRecurseIntoInputs = true, .bRecurseIntoChainChildren = false });
+		return Found;
 	}
 }
 
@@ -711,85 +744,63 @@ UNiagaraStackModuleItem* FNiagaraExt_StackItemReference::GetModule(FNiagaraExter
 	return CachedModule.Get();
 }
 
-UNiagaraStackFunctionInput* FNiagaraExt_StackItemReference::GetInput(FNiagaraExternalEditContext& Context, bool bRequired)const
+UNiagaraStackFunctionInput* FNiagaraExt_StackItemReference::GetInput(FNiagaraExternalEditContext& Context, bool bRequired) const
 {
-	// Check if cached input is still valid
-	if(CachedInput.IsValid())
+	if (CachedInput.IsValid())
 	{
 		return CachedInput.Get();
 	}
 
-	if (InputNameStack.Num() > 0)
+	if (InputNameStack.IsEmpty())
 	{
-		UNiagaraStackModuleItem* Module = GetModule(Context, true);
-		if (Module)
+		if (bRequired)
 		{
-			int32 NameIdx = 0;
-			TStringBuilder<128> InputNamePath;
-			auto NextInputName = [&]() -> FName
-				{
-					if (InputNameStack.IsValidIndex(NameIdx))
-					{
-						FName Name = InputNameStack[NameIdx++];
-						InputNamePath << TEXT("/") << Name;
-						return Name;
-					}
-					return NAME_None;
-				};
-
-			FName InputName = NextInputName();
-			if (InputName != NAME_None)
-			{
-				TFunction<bool(UNiagaraStackFunctionInput*)> FindInputs;
-				FindInputs = [&](UNiagaraStackFunctionInput* Input)
-					{
-						if (Input->GetInputParameterHandle().GetName() == InputName)
-						{
-							InputName = NextInputName();
-							if (InputName != NAME_None)
-							{
-								//If there are names left on the stack and we're a dynamic input then look at the child inputs.
-								if (Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Dynamic)
-								{
-									ForEachFunctionInput(Input, FindInputs);
-								}
-								else
-								{
-									Context.Error(FText::Format(
-										NSLOCTEXT("NiagaraExternalEdit", "StackRef_Input_NotDynamic", "Input '{0}' is not a dynamic input, but more inputs are specified in the path. Stack reference: {1}"),
-										FText::FromName(Input->GetInputParameterHandle().GetName()),
-										FText::FromString(GetStackItemPath(*this))));
-								}
-							}
-							else
-							{
-								//End of input chain and we found our match.
-								CachedInput = Input;
-								return false; // stop sibling iteration — match found
-							}
-						}
-						return true; // keep iterating siblings
-					};
-
-				ForEachFunctionInput(Module, FindInputs);
-
-				if (!CachedInput.IsValid())
-				{
-					Context.Error(FText::Format(
-						NSLOCTEXT("NiagaraExternalEdit", "StackRef_Input_NotFound", "Input path '{0}' not found in stack reference: {1}"),
-						FText::FromString(InputNamePath.ToString()),
-						FText::FromString(GetStackItemPath(*this))));
-				}
-			}
+			Context.Error(FText::Format(
+				NSLOCTEXT("NiagaraExternalEdit", "StackRef_Input_NotSpecified",
+				          "Input name not specified in stack reference: {0}"),
+				FText::FromString(GetStackItemPath(*this))));
 		}
+		return nullptr;
 	}
-	else if(bRequired)
+
+	UNiagaraStackModuleItem* Module = GetModule(Context, /*bRequired=*/true);
+	if (Module == nullptr)
 	{
-		Context.Error(FText::Format(
-			NSLOCTEXT("NiagaraExternalEdit", "StackRef_Input_NotSpecified", "Input name not specified in stack reference: {0}"),
-			FText::FromString(GetStackItemPath(*this))));
+		return nullptr;
 	}
-	return CachedInput.Get();
+
+	// Walk the path: name 0 resolves against the module's flattened input tree; names 1..N
+	// drill the dynamic-input chain — each step requires the previous step to be Dynamic-mode.
+	UNiagaraStackEntry* SearchRoot = Module;
+	UNiagaraStackFunctionInput* Found = nullptr;
+	for (int32 i = 0; i < InputNameStack.Num(); ++i)
+	{
+		if (i > 0 && Found->GetValueMode() != UNiagaraStackFunctionInput::EValueMode::Dynamic)
+		{
+			Context.Error(FText::Format(
+				NSLOCTEXT("NiagaraExternalEdit", "StackRef_Input_NotDynamic",
+				          "Input '{0}' is not a dynamic input, but more inputs are specified in the path. Only Dynamic-mode inputs expose a chain. Stack reference: {1}"),
+				FText::FromName(Found->GetInputParameterHandle().GetName()),
+				FText::FromString(GetStackItemPath(*this))));
+			return nullptr;
+		}
+
+		Found = FindInputByName(SearchRoot, InputNameStack[i]);
+		if (Found == nullptr)
+		{
+			Context.Error(FText::Format(
+				NSLOCTEXT("NiagaraExternalEdit", "StackRef_Input_NotFound",
+				          "Input '{0}' not found in stack reference: {1}"),
+				FText::FromName(InputNameStack[i]),
+				FText::FromString(GetStackItemPath(*this))));
+			return nullptr;
+		}
+
+		SearchRoot = Found;
+	}
+
+	CachedInput = Found;
+	return Found;
 }
 
 UNiagaraRendererProperties* FNiagaraExt_StackItemReference::GetRenderer(FNiagaraExternalEditContext& Context, bool bRequired)const
@@ -1017,13 +1028,16 @@ void UNiagaraExternalEditUtilities::GetModuleSchema(const FNiagaraExt_StackItemR
 	{
 		OutSchema.Asset = Module->GetModuleNode().FunctionScript;
 
+		// Flatten static-switch / conditional sub-inputs into the schema; chain depth is
+		// accessed via GetDynamicInputSchema.
 		ForEachFunctionInput(Module, [&](UNiagaraStackFunctionInput* Input)
 			{
 				FNiagaraExt_StackItemReference InputRef = ModuleReference;
 				InputRef.SetInput(Input);
 				GetStackInputSchema(InputRef, OutSchema.Inputs.AddDefaulted_GetRef(), Context);
 				return true; // keep iterating siblings
-			});
+			},
+			FForEachFunctionInputOptions{ .bRecurseIntoInputs = true, .bRecurseIntoChainChildren = false });
 
 		//TODO: Need to add output nodes to the schema/topology so that the LLM Can better understand the flow of data between modules.
 // 		const UNiagaraNodeOutput* OutputNode = FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(Module->GetModuleNode());
@@ -1059,13 +1073,17 @@ void UNiagaraExternalEditUtilities::GetDynamicInputSchema(const FNiagaraExt_Stac
 
 		OutSchema.Asset = Input->GetDynamicInputNode()->FunctionScript;
 
+		// Flatten this chain level's static-switch / conditional sub-inputs into the schema.
+		// Stop at the next Dynamic-mode boundary; deeper chain levels are walked separately
+		// via GetDynamicInputChain.
 		ForEachFunctionInput(Input, [&](UNiagaraStackFunctionInput* Input)
 			{
 				FNiagaraExt_StackItemReference InputRef = DynamicInputReference;
 				InputRef.PushInput(Input);
 				GetStackInputSchema(InputRef, OutSchema.Inputs.AddDefaulted_GetRef(), Context);
 				return true; // keep iterating siblings
-			});
+			},
+			FForEachFunctionInputOptions{ .bRecurseIntoInputs = true, .bRecurseIntoChainChildren = false });
 	}
 }
 
@@ -1354,7 +1372,9 @@ void UNiagaraExternalEditUtilities::GetModuleTopology(const FNiagaraExt_StackIte
 		OutTopology.ModuleScript = Module->GetModuleNode().FunctionScript;
 		OutTopology.bIsSetParametersModule = (Cast<UNiagaraNodeAssignment>(&Module->GetModuleNode()) != nullptr);
 
-		// Always walk inputs unconditionally.
+		// Flatten static-switch / conditional sub-inputs into the same Inputs array as their
+		// parent (script-level inputs share one flat namespace per module). Stop at Dynamic-
+		// mode boundaries; those chains are accessed via GetDynamicInputChain.
 		ForEachFunctionInput(Module, [&](UNiagaraStackFunctionInput* Input)
 			{
 				FNiagaraExt_StackInputTopology& NewInputTopology = OutTopology.Inputs.AddDefaulted_GetRef();
@@ -1362,7 +1382,8 @@ void UNiagaraExternalEditUtilities::GetModuleTopology(const FNiagaraExt_StackIte
 				InputRef.SetInput(Input);
 				GetStackInputTopology(InputRef, NewInputTopology, Context);
 				return true; // keep iterating siblings
-			});
+			},
+			FForEachFunctionInputOptions{ .bRecurseIntoInputs = true, .bRecurseIntoChainChildren = false });
 	}
 }
 
@@ -1373,9 +1394,16 @@ void UNiagaraExternalEditUtilities::GetStackInputTopology(const FNiagaraExt_Stac
 		OutTopology.Name = Input->GetInputParameterHandle().GetName();
 		OutTopology.Type = Input->GetInputType();
 
-		OutTopology.bIsEditable = Input->GetHasEditCondition() ? Input->GetEditConditionEnabled() : true;
-		OutTopology.bIsVisible = Input->GetHasVisibleCondition() ? Input->GetVisibleConditionEnabled() : true;
-		OutTopology.bIsDynamic = (Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Dynamic);
+		// Compose visibility/editability from the three gating axes (static-switch / conditional
+		// hiding, VisibleCondition, EditCondition). Hidden or VisibleCondition-false inputs are
+		// neither visible nor editable; EditCondition-false inputs are visible but not editable.
+		const bool bHidden       = Input->GetIsHidden();
+		const bool bVisCondPass  = Input->GetHasVisibleCondition() ? Input->GetVisibleConditionEnabled() : true;
+		const bool bEditCondPass = Input->GetHasEditCondition()    ? Input->GetEditConditionEnabled()    : true;
+		OutTopology.bIsVisible      = !bHidden && bVisCondPass;
+		OutTopology.bIsEditable     =  OutTopology.bIsVisible && bEditCondPass;
+		OutTopology.bIsDynamic      = (Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Dynamic);
+		OutTopology.bIsStaticSwitch = Input->IsStaticParameter();
 		// No value payload — call GetStackInputData for values, or GetDynamicInputChain for the full chain.
 	}
 }
@@ -1427,6 +1455,7 @@ void UNiagaraExternalEditUtilities::GetModuleInputValues(const FNiagaraExt_Stack
 	{
 		OutValues.ModuleName = *Module->GetModuleNode().GetFunctionName();
 
+		// Mirror FNiagaraExt_ModuleTopology::Inputs one-to-one (same names, same walk order).
 		ForEachFunctionInput(Module, [&](UNiagaraStackFunctionInput* Input)
 			{
 				FNiagaraExt_StackItemReference InputRef(ModuleRef);
@@ -1436,7 +1465,8 @@ void UNiagaraExternalEditUtilities::GetModuleInputValues(const FNiagaraExt_Stack
 				Entry.Name = Input->GetInputParameterHandle().GetName();
 				Entry.Value.InitFromStackInput(InputRef, Context);
 				return true; // keep iterating siblings
-			});
+			},
+			FForEachFunctionInputOptions{ .bRecurseIntoInputs = true, .bRecurseIntoChainChildren = false });
 	}
 }
 
@@ -1447,24 +1477,35 @@ void UNiagaraExternalEditUtilities::WalkDynamicInputChain(UNiagaraStackFunctionI
 	FNiagaraExt_DynamicInputChain& OutChain = OutChainRef.GetMutable();
 	OutChain.Name = Input->GetInputParameterHandle().GetName();
 	OutChain.Type = Input->GetInputType();
-	OutChain.bIsEditable = Input->GetHasEditCondition() ? Input->GetEditConditionEnabled() : true;
-	OutChain.bIsVisible = Input->GetHasVisibleCondition() ? Input->GetVisibleConditionEnabled() : true;
+
+	// Compose visibility/editability the same way as GetStackInputTopology.
+	const bool bHidden       = Input->GetIsHidden();
+	const bool bVisCondPass  = Input->GetHasVisibleCondition() ? Input->GetVisibleConditionEnabled() : true;
+	const bool bEditCondPass = Input->GetHasEditCondition()    ? Input->GetEditConditionEnabled()    : true;
+	OutChain.bIsVisible      = !bHidden && bVisCondPass;
+	OutChain.bIsEditable     =  OutChain.bIsVisible && bEditCondPass;
+	OutChain.bIsStaticSwitch =  Input->IsStaticParameter();
+
 	OutChain.Value.InitFromStackInput(InputRef, Context);
 
+	// Only Dynamic-mode inputs expose a chain. Within this level, flatten static-switch /
+	// conditional sub-inputs (mirrors GetDynamicInputSchema's shape) and stop at the next
+	// Dynamic-mode boundary; deeper levels are walked by the recursive call below.
 	if (Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Dynamic)
-		{
-			ForEachFunctionInput(Input, [&](UNiagaraStackFunctionInput* DynamicInput)
+	{
+		ForEachFunctionInput(Input, [&](UNiagaraStackFunctionInput* DynamicInput)
+			{
+				if (DynamicInput)
 				{
-					if (DynamicInput)
-					{
-				FNiagaraExt_StackItemReference DynamicInputRef = InputRef;
-						DynamicInputRef.PushInput(DynamicInput);
-				FNiagaraExt_DynamicInputChainRef& Nested = OutChain.Inputs.AddDefaulted_GetRef();
-				WalkDynamicInputChain(DynamicInput, DynamicInputRef, Nested, Context);
-					}
-			return true; // keep iterating siblings
-				});
-		}
+					FNiagaraExt_StackItemReference DynamicInputRef = InputRef;
+					DynamicInputRef.PushInput(DynamicInput);
+					FNiagaraExt_DynamicInputChainRef& Nested = OutChain.Inputs.AddDefaulted_GetRef();
+					WalkDynamicInputChain(DynamicInput, DynamicInputRef, Nested, Context);
+				}
+				return true; // keep iterating siblings
+			},
+			FForEachFunctionInputOptions{ .bRecurseIntoInputs = true, .bRecurseIntoChainChildren = false });
+	}
 }
 
 void UNiagaraExternalEditUtilities::GetDynamicInputChain(const FNiagaraExt_StackItemReference& StackInputRef, FNiagaraExt_DynamicInputChainRef& OutChain, FNiagaraExternalEditContext& Context)
@@ -1478,7 +1519,7 @@ void UNiagaraExternalEditUtilities::GetDynamicInputChain(const FNiagaraExt_Stack
 	if (Input->GetValueMode() != UNiagaraStackFunctionInput::EValueMode::Dynamic)
 	{
 		Context.Error(NSLOCTEXT("NiagaraExternalEdit", "DynamicChain_NotDynamic",
-			"GetDynamicInputChain: the starting input's value mode is not Dynamic. Only Dynamic-mode inputs have a chain to walk."));
+			"GetDynamicInputChain: the starting input's value mode is not Dynamic. Only Dynamic-mode inputs have a chain to walk. Static-switch / conditional sub-inputs are flattened into their parent module's Inputs array — call GetModuleTopology and address sub-inputs by leaf name."));
 		return;
 	}
 
@@ -2386,6 +2427,44 @@ void UNiagaraExternalEditUtilities::SetRendererData(const FNiagaraExt_StackItemR
 
 void UNiagaraExternalEditUtilities::SetStackInputData(const FNiagaraExt_StackItemReference& StackInputRef, const FNiagaraExt_StackInputValue& InData, FNiagaraExternalEditContext& Context)
 {
+	// Refuse to mutate non-editable inputs. The three gating axes mirror GetStackInputTopology's
+	// read path — keep in sync. Each rejection points the caller at the gating input to flip first.
+	UNiagaraStackFunctionInput* Input = StackInputRef.GetInput(Context);
+	if (Input == nullptr)
+	{
+		// GetInput already logged the failure; don't fall through to InitStackInputFromValue
+		// because it would re-resolve and log the same error a second time.
+		return;
+	}
+
+	const bool bHidden       = Input->GetIsHidden();
+	const bool bVisCondPass  = Input->GetHasVisibleCondition() ? Input->GetVisibleConditionEnabled() : true;
+	const bool bEditCondPass = Input->GetHasEditCondition()    ? Input->GetEditConditionEnabled()    : true;
+	if (bHidden)
+	{
+		Context.Error(FText::Format(
+			NSLOCTEXT("NiagaraExternalEdit", "SetStackInputData_Hidden",
+			          "Refusing to set input '{0}': input is hidden by static-switch / conditional logic and is not currently part of the executing graph. Adjust the parent switch first."),
+			FText::FromName(Input->GetInputParameterHandle().GetName())));
+		return;
+	}
+	if (!bVisCondPass)
+	{
+		Context.Error(FText::Format(
+			NSLOCTEXT("NiagaraExternalEdit", "SetStackInputData_VisCondFalse",
+			          "Refusing to set input '{0}': its VisibleCondition currently evaluates false. The input is not visible in the editor — flip the gating input first."),
+			FText::FromName(Input->GetInputParameterHandle().GetName())));
+		return;
+	}
+	if (!bEditCondPass)
+	{
+		Context.Error(FText::Format(
+			NSLOCTEXT("NiagaraExternalEdit", "SetStackInputData_EditCondFalse",
+			          "Refusing to set input '{0}': its EditCondition currently evaluates false. The input is grayed out in the editor — flip the gating toggle first."),
+			FText::FromName(Input->GetInputParameterHandle().GetName())));
+		return;
+	}
+
 	InData.InitStackInputFromValue(StackInputRef, Context);
 }
 
