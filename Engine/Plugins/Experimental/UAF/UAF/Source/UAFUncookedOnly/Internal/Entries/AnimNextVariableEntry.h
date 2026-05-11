@@ -42,6 +42,7 @@ namespace UE::UAF::Tests
 {
 	class FEditor_Variables;
 	class FVariables_UOLBindings;
+	class FVariables_UOLBindingsFailureFallback;
 	class FEditor_AnimGraph_Variables;
 	class FDataInterfaceCompile;
 	class FVariableReferenceTest;
@@ -67,6 +68,7 @@ class UAnimNextVariableEntry : public UUAFRigVMAssetEntry, public IUAFRigVMVaria
 	friend class UE::UAF::Tests::FEditor_Variables;
 	friend class UE::UAF::Tests::FEditor_AnimGraph_Variables;
 	friend class UE::UAF::Tests::FVariables_UOLBindings;
+	friend class UE::UAF::Tests::FVariables_UOLBindingsFailureFallback;
 	friend class FAnimationAnimNextRuntimeTest_Variables;
 	friend class UE::UAF::Editor::FVariableCustomization;
 	friend class UE::UAF::Editor::FVariableBindingPropertyCustomization;

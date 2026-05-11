@@ -17,6 +17,7 @@ namespace UE::UAF::Tests
 {
 	class FEditor_Variables;
 	class FVariables_UOLBindings;
+	class FVariables_UOLBindingsFailureFallback;
 	class FEditor_Graphs;
 	class FEditor_AnimGraph_Variables;
 	class FEditor_AnimGraph_Graphs;
@@ -38,6 +39,7 @@ class UAnimNextEventGraphEntry : public UUAFRigVMAssetEntry, public IUAFRigVMGra
 	friend class UUAFSystemFactory;
 	friend class UE::UAF::Tests::FEditor_Variables;
 	friend class UE::UAF::Tests::FVariables_UOLBindings;
+	friend class UE::UAF::Tests::FVariables_UOLBindingsFailureFallback;
 	friend class UE::UAF::Tests::FEditor_AnimGraph_Variables;
 	friend class UE::UAF::Tests::FEditor_Graphs;
 	friend class UE::UAF::Tests::FEditor_AnimGraph_Graphs;

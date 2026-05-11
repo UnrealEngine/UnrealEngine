@@ -54,6 +54,7 @@ namespace UE::UAF::Tests
 {
 	class FVariables_Shared;
 	class FVariables_UOLBindings;
+	class FVariables_UOLBindingsFailureFallback;
 }
 
 // Represents an instance of a UAF system.
@@ -220,6 +221,7 @@ private:
 	friend FAnimNextGraphInstance;
 	friend UE::UAF::Tests::FVariables_Shared;
 	friend UE::UAF::Tests::FVariables_UOLBindings;
+	friend UE::UAF::Tests::FVariables_UOLBindingsFailureFallback;
 	friend UE::UAF::FCustomSystemDeleter;
 
 	// Object this entry is bound to

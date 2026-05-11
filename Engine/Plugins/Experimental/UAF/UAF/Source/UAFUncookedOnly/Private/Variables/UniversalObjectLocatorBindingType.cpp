@@ -22,6 +22,8 @@
 #include "Param/ParamCompatibility.h"
 #include "Param/ParamUtils.h"
 #include "RigVMCompiler/RigVMCompiler.h"
+#include "RigVMFunctions/RigVMDispatch_Core.h"
+#include "RigVMFunctions/RigVMFunction_ControlFlow.h"
 #include "RigVMModel/RigVMController.h"
 #include "Variables/AnimNextFieldPath.h"
 #include "Variables/AnimNextSoftFunctionPtr.h"
@@ -718,6 +720,74 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 			continue;
 		}
 
+		// Gate the VariableSet chain non-null Object with a branch node so variables keep their authored default on UOL failure.
+		//
+		// Per-locator graph emitted below:
+		//
+		//   Resolver.Object -> NotEquals(B=null).Result -> Branch.Condition
+		//   ExecTail ------------------------------------> Branch.Exec
+		//   Branch.True      -> VarSet_1 -> VarSet_2 -> ...   (UOL resolved -> writes vars)
+		//   Branch.False     -> (unwired)                     (UOL failed   -> defaults kept)
+		//   Branch.Completed -> next locator / OutExecTail    (always continues)
+		//
+		URigVMTemplateNode* CompareNode = InArgs.Controller->AddTemplateNode(FRigVMDispatch_CoreNotEquals().GetTemplateNotation(), FVector2D(150.0f, YOffset), TEXT(""), false);
+		if(CompareNode == nullptr)
+		{
+			InSettings.ReportError(TEXT("Could not spawn UOL Not-Equals comparison node"));
+			continue;
+		}
+		// Pin names match FRigVMDispatch_CoreEquals' AName/BName/ResultName literals (protected, hence inlined here).
+		URigVMPin* CompareAPin = CompareNode->FindPin(TEXT("A"));
+		URigVMPin* CompareBPin = CompareNode->FindPin(TEXT("B"));
+		URigVMPin* CompareResultPin = CompareNode->FindPin(TEXT("Result"));
+		if(CompareAPin == nullptr || CompareBPin == nullptr || CompareResultPin == nullptr)
+		{
+			InSettings.ReportError(TEXT("Could not find pins on UOL Not-Equals comparison node"));
+			continue;
+		}
+		const TRigVMTypeIndex ObjectTypeIndex = FRigVMRegistry::Get().GetTypeIndex<UObject>();
+		if(!InArgs.Controller->ResolveWildCardPin(CompareAPin->GetPinPath(), ObjectTypeIndex, false))
+		{
+			InSettings.ReportError(TEXT("Could not resolve UOL Not-Equals comparison node A pin to UObject"));
+			continue;
+		}
+		// CompareBPin's default null is the RHS of the "Object != null" check; resolving A unifies B to UObject.
+		if(!InArgs.Controller->AddLink(ResolvedObjectPin, CompareAPin, false))
+		{
+			InSettings.ReportError(TEXT("Could not link resolver Object pin to comparison node"));
+			continue;
+		}
+
+		// Add the branch node
+		URigVMNode* BranchNode = InArgs.Controller->AddUnitNode(FRigVMFunction_ControlFlowBranch::StaticStruct(), FRigVMStruct::ExecuteName, FVector2D(300.0f, YOffset), TEXT(""), false);
+		if(BranchNode == nullptr)
+		{
+			InSettings.ReportError(TEXT("Could not spawn UOL gate Branch node"));
+			continue;
+		}
+		URigVMPin* BranchExecPin = BranchNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_ControlFlowBranch, ExecuteContext));
+		URigVMPin* BranchConditionPin = BranchNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_ControlFlowBranch, Condition));
+		URigVMPin* BranchTruePin = BranchNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_ControlFlowBranch, True));
+		URigVMPin* BranchCompletedPin = BranchNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_ControlFlowBranch, Completed));
+		if(BranchExecPin == nullptr || BranchConditionPin == nullptr || BranchTruePin == nullptr || BranchCompletedPin == nullptr)
+		{
+			InSettings.ReportError(TEXT("Could not find pins on UOL gate Branch node"));
+			continue;
+		}
+		if(!InArgs.Controller->AddLink(ExecTail, BranchExecPin, false))
+		{
+			InSettings.ReportError(TEXT("Could not link UOL gate Branch exec input"));
+			continue;
+		}
+		if(!InArgs.Controller->AddLink(CompareResultPin, BranchConditionPin, false))
+		{
+			InSettings.ReportError(TEXT("Could not link UOL gate Branch condition input"));
+			continue;
+		}
+
+		// Inner loop chains VariableSets off Branch.True; Branch.Completed becomes the next outer ExecTail.
+		URigVMPin* GroupExecTail = BranchTruePin;
+
 		// Add unit nodes to call function or fetch property and set appropriate variables
 		float AccumulatedYOffset = 0.0f;
 		for(const FBindingGraphInput* Input : LocatorDataPair.Value.Inputs)
@@ -945,13 +1015,13 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 				InSettings.ReportError(TEXT("Could not find Variable Set Execute pin"));
 				continue;
 			}
-			bool bExecPinLinked = InArgs.Controller->AddLink(ExecTail, VariableExecPin, false);
+			bool bExecPinLinked = InArgs.Controller->AddLink(GroupExecTail, VariableExecPin, false);
 			if(!bExecPinLinked)
 			{
 				InSettings.ReportError(TEXT("Could not link Variable Set Execute pin"));
 				continue;
 			}
-			ExecTail = VariableExecPin;
+			GroupExecTail = VariableExecPin;
 			URigVMPin* VariableInputPin = VariableSetNode->GetValuePin();
 			if(VariableInputPin == nullptr)
 			{
@@ -967,6 +1037,10 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 
 			AccumulatedYOffset += 100.0f;
 		}
+
+		// All per-input VariableSets for this locator have been chained off Branch.True. Subsequent
+		// locators (and the OutExecTail) chain off Branch.Completed so the join always runs.
+		ExecTail = BranchCompletedPin;
 
 		YOffset += AccumulatedYOffset;
 	}

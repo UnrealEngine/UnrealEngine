@@ -212,9 +212,12 @@ namespace UE::UAF::Private
 				{
 					return ConstantValue;
 				}
-			
-				T Out = ConstantValue;
-				Instance->GetVariable(Binding->SourceVariable, Out);
+
+				T Out{};
+				if (Instance->GetVariable(Binding->SourceVariable, Out) != EPropertyBagResult::Success)
+				{
+					return ConstantValue;
+				}
 				return Out;
 			}
 		case EUAFBindingSourceType::SubProperty:
@@ -371,7 +374,10 @@ int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
 			// Zero-init before writing — the source may be smaller than int32 (e.g. uint8 enum)
 			// and we must not leave upper bytes as garbage from ConstantValue.
 			int32 Out = 0;
-			UE::UAF::Private::ResolveVariableToMem(ResolvedBinding.SourceVariable, ParamType, &Out, ReadSize, *Instance);
+			if (!UE::UAF::Private::ResolveVariableToMem(ResolvedBinding.SourceVariable, ParamType, &Out, ReadSize, *Instance))
+			{
+				return ConstantValue;
+			}
 			return Out;
 		}
 	case EUAFBindingSourceType::SubProperty:
@@ -535,10 +541,13 @@ UObject* FBindableObject::GetValue(FUAFAssetInstance* Instance) const
 				EPropertyBagPropertyType::Object,
 				EPropertyBagContainerType::None,
 				ResolvedClass);
-			TObjectPtr<UObject> Out = ConstantValue;
-			UE::UAF::Private::ResolveVariableToMem(
+			TObjectPtr<UObject> Out = nullptr;
+			if (!UE::UAF::Private::ResolveVariableToMem(
 				OptBinding->SourceVariable, ParamType,
-				&Out, sizeof(TObjectPtr<UObject>), *Instance);
+				&Out, sizeof(TObjectPtr<UObject>), *Instance))
+			{
+				return ConstantValue;
+			}
 			return Out;
 		}
 	case EUAFBindingSourceType::SubProperty:

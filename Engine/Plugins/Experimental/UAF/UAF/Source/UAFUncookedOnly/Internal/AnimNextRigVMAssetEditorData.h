@@ -86,6 +86,7 @@ namespace UE::UAF::Tests
 	class FEditor_AnimGraph_Variables;
 	class FVariables;
 	class FVariables_UOLBindings;
+	class FVariables_UOLBindingsFailureFallback;
 	class FDataInterfaceCompile;
 	struct FUAFSystemTests;
 }
@@ -241,6 +242,7 @@ protected:
 	friend class UE::UAF::Editor::SFindInAnimNextRigVMAsset;
 	friend class UE::UAF::Tests::FVariables;
 	friend class UE::UAF::Tests::FVariables_UOLBindings;
+	friend class UE::UAF::Tests::FVariables_UOLBindingsFailureFallback;
 	friend class UE::UAF::Editor::FVariableCustomization;
 	friend class UE::UAF::Editor::FAnimNextAssetItemDetails;
 	friend class UE::UAF::Editor::FAnimNextGraphItemDetails;

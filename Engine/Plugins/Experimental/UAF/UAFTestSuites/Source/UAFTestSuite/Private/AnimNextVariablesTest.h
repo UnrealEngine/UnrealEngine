@@ -182,6 +182,13 @@ public:
 		return GetMutableDefault<UAnimNextTestFuncLib>();
 	}
 
+	// Drives UOL-resolution-failure tests: matches GetObj's signature but always returns nullptr.
+	UFUNCTION(BlueprintCallable, Category=Test)
+	static UAnimNextTestFuncLib* GetObjNull(UUAFComponent* InObj)
+	{
+		return nullptr;
+	}
+
 	UFUNCTION(BlueprintCallable, Category=Test)
 	int32 GetValueB()
 	{
