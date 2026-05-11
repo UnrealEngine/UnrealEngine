@@ -50,6 +50,45 @@ static void FixCorruptEngineVersion(const FPackageFileVersion& ObjectVersion, FE
 	}
 }
 
+static void PackOffsetTableOffset(int32& LegacyFileVersion, uint32 OffsetTableOffset)
+{
+	if (OffsetTableOffset == 0)
+	{
+		return;
+	}
+
+	if (LegacyFileVersion >= 0 || LegacyFileVersion < -256)
+	{
+		return;
+	}
+
+	check(OffsetTableOffset < FPackageFileSummary::OffsetTableOffsetMax);
+	LegacyFileVersion = 0x8000'0000 | (OffsetTableOffset << 8) | (LegacyFileVersion & 0xff);
+}
+
+static uint32 UnpackOffsetTableOffset(int32& LegacyFileVersion)
+{
+	if (LegacyFileVersion == 0x0000'00f7)
+	{
+		// fix up a few packages that would have written a zero-offset
+		LegacyFileVersion |= 0xffff'ff00;
+	}
+
+	if (LegacyFileVersion >= 0)
+	{
+		return 0;
+	}
+
+	uint32 Offset = uint32(LegacyFileVersion) >> 8;
+	if (Offset == 0x00ff'ffff)
+	{
+		return 0;
+	}
+
+	LegacyFileVersion = 0xffff'ff00 | (LegacyFileVersion & 0xff);
+	return Offset & 0x007f'ffff;
+}
+
 void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 {
 	FArchive& BaseArchive = Slot.GetUnderlyingArchive();
@@ -113,16 +152,11 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 		*		   FileVersionTooNew is true.
 		*/
 		const int32 CurrentLegacyFileVersion = -9;
-		check(CurrentLegacyFileVersion > -128);
 		int32 LegacyFileVersion = CurrentLegacyFileVersion;
 
-		check(Sum.OffsetTableOffset <= FPackageFileSummary::OffsetTableOffsetMask);
-		LegacyFileVersion = (Sum.OffsetTableOffset << 8) | (LegacyFileVersion & 0xff);
-
+		PackOffsetTableOffset(LegacyFileVersion, Sum.OffsetTableOffset);
 		Record << SA_VALUE(TEXT("LegacyFileVersion"), LegacyFileVersion);
-
-		Sum.OffsetTableOffset = uint32(LegacyFileVersion) >> 8;
-		LegacyFileVersion |= (CurrentLegacyFileVersion & ~0xff);
+		Sum.OffsetTableOffset = UnpackOffsetTableOffset(LegacyFileVersion);
 
 		if (BaseArchive.IsLoading())
 		{
