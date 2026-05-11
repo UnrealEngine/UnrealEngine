@@ -53,6 +53,10 @@ public:
 	void SetHistogramFilter(double InMin, double InMax);
 	void GetHistogramFilter(double& OutMin, double& OutMax);
 
+	void SetParticleMetrics(const TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>>& InParticleEntries);
+	TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>> GetParticleEntries();
+	bool IsParticleDataValid();
+
 	void UpdateDataFromSettings();
 
 private:
@@ -73,6 +77,8 @@ private:
 
 	double HistogramMin = -1;
 	double HistogramMax = -1;
+
+	TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>> ParticleEntries;
 
 	TMulticastDelegate<FSelectedMetricChangedSignature> SelectedMetricChangedDelegate;
 	TMulticastDelegate<FSelectionBoxChangedSignature> SelectionBoxChangedDelegate;

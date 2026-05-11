@@ -50,7 +50,7 @@ public:
 
 	SCVDMetricsHeatmapView();
 
-	void Construct(const FArguments& InArgs, TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>> InParticleEntries, const TWeakPtr<FChaosVDScene> InCVDScene, TSharedPtr<FChaosVDMetricsViewerState> InViewerState);
+	void Construct(const FArguments& InArgs, const TWeakPtr<FChaosVDScene> InCVDScene, TSharedPtr<FChaosVDMetricsViewerState> InViewerState);
 
 	void RefreshHeatmapView(bool bInvalidateBounds = true);
 
@@ -103,7 +103,6 @@ private:
 	bool bIsPanning = false;
 	bool bIsFiltering = false;
 
-	TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>> ParticleEntries;
 	TSharedPtr<FChaosVDMetricsViewerState> ViewerState;
 	TWeakPtr<FChaosVDScene> CVDScene;
 

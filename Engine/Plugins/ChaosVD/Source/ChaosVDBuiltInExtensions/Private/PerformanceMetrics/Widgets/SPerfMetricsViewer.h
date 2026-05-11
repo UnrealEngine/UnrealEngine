@@ -24,7 +24,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TWeakPtr<FChaosVDScene>& InCVDScene, const TWeakPtr<SChaosVDMainTab>& InWeakMainTab);
-	void AnalyzeCurrentFrame();
+	static void AnalyzeCurrentFrame(TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>>& OutMetrics, TWeakPtr<FChaosVDScene> WeakCVDScenePtr, int32 SolverID);
 
 	struct FTargetSolverEntry
 	{
@@ -35,6 +35,8 @@ public:
 	void HandleRecordingFirstFrameLoaded(TWeakPtr<FChaosVDPlaybackController> InController);
 private:
 	
+	bool bProcessingTask = false;
+	bool bAbortPendingAnalysis = false;
 
 	TWeakPtr<FChaosVDScene> WeakCVDScene;
 	TWeakPtr<SChaosVDMainTab> WeakMainTab;
@@ -45,7 +47,6 @@ private:
 	static FName ToolBarName;
 	FTargetSolverEntry CurrentTargetSolver;
 
-	TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>> ParticleMetrics;
 	TSharedPtr<FChaosVDMetricsViewerState> ViewerState;
 
 	ChaosVDCollisionComplexityFilteringOptions SelectedComplexity = ChaosVDCollisionComplexityFilteringOptions::Simple;

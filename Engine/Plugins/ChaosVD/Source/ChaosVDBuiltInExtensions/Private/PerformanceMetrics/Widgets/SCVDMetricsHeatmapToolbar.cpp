@@ -168,7 +168,7 @@ public:
 				.MinFractionalDigits(0)
 				.MaxFractionalDigits(InArgs._MaxDecimals)
 				.ToolTipText(InArgs._ToolTip)
-				.AllowSpin(true)
+				.AllowSpin(false)
 				.MinValue(InArgs._MinValue)
 				.MaxValue(InArgs._MaxValue)
 				.MinSliderValue(InArgs._MinValue)
@@ -375,24 +375,27 @@ void SCVDMetricsHeatmapToolbar::PopulateMenuMetricSettings(FToolMenuSection& Sec
 {
 	using namespace Chaos::VD::PerformanceMetrics;
 
+	static constexpr double M2ToCm2 = 10000;
+	static constexpr double Cm2ToM2 = 1 / M2ToCm2;
+
 	{
 		TSharedRef<SWidget> ThresholdMinValueWidget =
 			SNew(Private::SNumericMenuPropertyEntry)
 			.Label(LOCTEXT("ThresholdMinValueLabel", "Min Threshold"))
-			.ToolTip(LOCTEXT("ThresholdMinValueToolTip", "Metric Min Threshold"))
+			.ToolTip(LOCTEXT("ThresholdMinValueToolTip", "Metric Min Threshold in Metric / M^2"))
 			.MinValue(0)
-			.MaxValue_Lambda([this](){return ViewerState ? ViewerState->GetHeatmapCellMaxThreshold() : 0;})
-			.Value_Lambda([this](){return ViewerState ? ViewerState->GetHeatmapCellMinThreshold() : 0;})
+			.MaxValue_Lambda([this](){return (ViewerState ? ViewerState->GetHeatmapCellMaxThreshold() : 0) * M2ToCm2;})
+			.Value_Lambda([this](){return (ViewerState ? ViewerState->GetHeatmapCellMinThreshold() : 0) * M2ToCm2;})
 			.OnValueChanged_Lambda([this](double NewValue) {
 				if (ViewerState)
 				{
-					ViewerState->SetHeatmapCellMinThreshold(NewValue, false);
+					ViewerState->SetHeatmapCellMinThreshold(NewValue * Cm2ToM2, false);
 				}
 			})
 			.OnValueCommitted_Lambda([this](double NewValue, ETextCommit::Type CommitType) {
 				if (ViewerState)
 				{
-					ViewerState->SetHeatmapCellMinThreshold(NewValue, true);
+					ViewerState->SetHeatmapCellMinThreshold(NewValue * Cm2ToM2, true);
 				}
 			})
 			.MaxDecimals(3)
@@ -414,20 +417,20 @@ void SCVDMetricsHeatmapToolbar::PopulateMenuMetricSettings(FToolMenuSection& Sec
 		TSharedRef<SWidget> ThresholdMaxValueWidget =
 			SNew(Private::SNumericMenuPropertyEntry)
 			.Label(LOCTEXT("ThresholdMaxValueLabel", "Max Threshold"))
-			.ToolTip(LOCTEXT("ThresholdMaxValueToolTip", "Metric Max Threshold"))
-			.MinValue_Lambda([this](){return ViewerState ? ViewerState->GetHeatmapCellMinThreshold() : 0;})
+			.ToolTip(LOCTEXT("ThresholdMaxValueToolTip", "Metric Max Threshold in Metric / M^2"))
+			.MinValue_Lambda([this](){return (ViewerState ? ViewerState->GetHeatmapCellMinThreshold() : 0) * M2ToCm2;})
 			.MaxValue(8000)
-			.Value_Lambda([this](){return ViewerState ? ViewerState->GetHeatmapCellMaxThreshold() : 0;})
+			.Value_Lambda([this](){return (ViewerState ? ViewerState->GetHeatmapCellMaxThreshold() : 0) * M2ToCm2;})
 			.OnValueChanged_Lambda([this](double NewValue) {
 				if (ViewerState)
 				{
-					ViewerState->SetHeatmapCellMaxThreshold(NewValue, false);
+					ViewerState->SetHeatmapCellMaxThreshold(NewValue * Cm2ToM2, false);
 				}
 			})
 			.OnValueCommitted_Lambda([this](double NewValue, ETextCommit::Type CommitType) {
 				if (ViewerState)
 				{
-					ViewerState->SetHeatmapCellMaxThreshold(NewValue, true);
+					ViewerState->SetHeatmapCellMaxThreshold(NewValue * Cm2ToM2, true);
 				}
 			})
 			.MaxDecimals(3)
@@ -614,6 +617,7 @@ void SCVDMetricsHeatmapToolbar::RegisterFocusMenu()
 		TrackFocusLocationEntry.Label = FText();
 		TrackFocusLocationEntry.Icon = FSlateIcon(StyleSetName, "LevelEditor.SnapCameraToObject");
 		TrackFocusLocationEntry.ToolBarData.BlockGroupName = "Focus";
+		TrackFocusLocationEntry.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
 
 		FToolMenuEntry& FocusBoundsEntry = FocusSection.AddMenuEntry(Commands.FocusBounds);
 		FocusBoundsEntry.Label = FText();

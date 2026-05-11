@@ -57,7 +57,7 @@ public:
 
 	SCVDMetricsHistogramPanelView();
 
-	void Construct(const FArguments& InArgs, TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>> InParticleMetrics, TSharedPtr<FChaosVDMetricsViewerState> InViewerState);
+	void Construct(const FArguments& InArgs, TSharedPtr<FChaosVDMetricsViewerState> InViewerState);
 
 	void UpdateHistogram();
 
@@ -65,7 +65,6 @@ public:
 
 private:
 	TSharedPtr<FChaosVDMetricsViewerState> ViewerState;
-	TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>> ParticleEntries;
 	TSharedPtr<SCVDMetricsHistogramData> HistogramData;
 	
 	TSharedPtr<FExponentialTypeInterface> ExponentialFormat;
