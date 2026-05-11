@@ -679,12 +679,6 @@ bool CSourceFileProject::WriteProjectFile(const CUTF8String& ProjectFilePath, co
     return Writer.WriteProjectFile(CSourceProjectWriter::GetProjectDesc(*this), ProjectFilePath);
 }
 
-bool CSourceFileProject::WriteVSCodeWorkspaceFile(const CUTF8String& WorkspaceFilePath, const CUTF8String& ProjectFilePath, const TSRef<CDiagnostics>& Diagnostics)
-{
-    CSourceProjectWriter Writer(_FileSystem, Diagnostics);
-    return Writer.WriteVSCodeWorkspaceFile(CSourceProjectWriter::GetWorkspaceDesc(*this, ProjectFilePath), WorkspaceFilePath);
-}
-
 TOptional<TSRef<CSourceFileSnippet>> CSourceFileProject::FindSnippetByFilePath(const CUTF8StringView& FilePath) const
 {
     for (const SPackage& Package : _Packages)
