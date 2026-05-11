@@ -174,7 +174,7 @@ public:
 	//IMovieSceneAnimMixerItemMenuProvider Interface
 	virtual const UClass* GetHandledMixerItemClass() const override;
 	virtual void PopulateAddMixerItemMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TSharedPtr<ISequencer> Sequencer, int32 RowIndex) override;
-	virtual int32 GetMixerItemMenuPriority() const override { return 50; } // Medium-high priority - appears after skeletal animation
+	virtual int32 GetMixerItemMenuPriority() const override { return 50; }
 	virtual void PopulateObjectBindingAnimationMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass, bool bIsInsideSubmenu) override;
 
 	//function to set keys on controls

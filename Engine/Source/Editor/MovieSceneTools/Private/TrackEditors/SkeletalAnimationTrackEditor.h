@@ -36,11 +36,11 @@ public:
 	// IMovieSceneAnimMixerItemMenuProvider interface
 	virtual const UClass* GetHandledMixerItemClass() const override;
 	virtual void PopulateAddMixerItemMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TSharedPtr<ISequencer> Sequencer, int32 RowIndex) override;
-	virtual int32 GetMixerItemMenuPriority() const override { return 0; } // Highest priority in mixer '+' menu
 	virtual void PopulateObjectBindingAnimationMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass, bool bIsInsideSubmenu) override;
 	// Appear last in the Animation submenu so the large embedded asset picker sits at the bottom,
 	// keeping the discrete menu entries (Animation Mixer, Control Rig, Stitch Animation, etc.) grouped at the top.
-	virtual int32 GetObjectBindingAnimationMenuPriority() const override { return 200; }
+	virtual int32 GetMixerItemMenuPriority() const override { return 250; }
+	virtual int32 GetObjectBindingAnimationMenuPriority() const override { return 250; }
 	virtual void BuildObjectBindingContextMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
 	virtual void BuildObjectBindingColumnWidgets(
 		TFunctionRef<TSharedRef<SHorizontalBox>()> GetEditBox,
