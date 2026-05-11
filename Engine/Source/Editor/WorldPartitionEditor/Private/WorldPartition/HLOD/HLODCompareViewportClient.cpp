@@ -41,6 +41,14 @@ void FHLODCompareViewportClient::SetViewMode(EViewModeIndex InViewModeIndex)
 void FHLODCompareViewportClient::SyncCameraFrom(const FHLODCompareViewportClient& Other)
 {
 	bIsSyncing = true;
+
+	// Match the orbit camera state first. Alt+LMB orbit toggles the source viewport into
+	// orbit mode, where stored ViewLocation/ViewRotation are in orbit space (composed via
+	// ComputeOrbitMatrix to produce the actual view). Without matching the mode, the
+	// sibling viewport interprets those orbit-space values as world space and the two
+	// views drift apart.
+	ToggleOrbitCamera(Other.bUsingOrbitCamera);
+
 	SetViewLocation(Other.GetViewLocation());
 	SetViewRotation(Other.GetViewRotation());
 	SetLookAtLocation(Other.GetLookAtLocation());
