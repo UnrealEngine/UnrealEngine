@@ -23,7 +23,7 @@ struct FUAFCanonicalPhaseMarker
 	FName MarkerName;
 
 	UPROPERTY(Category=Properties, EditAnywhere)
-	float Phase;
+	float Phase = 0;
 
 	bool operator==(const FName& InMarkerName) const
 	{
@@ -73,10 +73,10 @@ struct FUAFPhaseTrackPoint
 	GENERATED_BODY()
 
 	UPROPERTY(Category=Properties, VisibleAnywhere)
-	float Time;
+	float Time = 0;
 
 	UPROPERTY(Category=Properties, VisibleAnywhere)
-	float Phase;
+	float Phase = 0;
 	
 	// todo: this property will mark segments in the animation where there is no valid phase data
 	// UPROPERTY(Category=Properties, VisibleAnywhere)
