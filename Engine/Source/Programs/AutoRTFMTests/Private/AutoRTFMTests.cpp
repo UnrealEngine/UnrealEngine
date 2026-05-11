@@ -165,7 +165,7 @@ int RunTests(int ArgC, const char* ArgV[])
 AUTORTFM_DISABLE int main(int ArgC, const char* ArgV[])
 {
 #if AUTORTFM_ENABLE_TEST_UTILS
-	AutoRTFM::Testing::PrintCallstackOnCrash();
+    AutoRTFM::Testing::PrintCallstackOnCrash(/* 30 min timeout */ 60 * 30);
 
 	// Install the AutoRTFM memory tracking allocator to test heap allocation correctness.
 	constexpr bool bRecordAllocationStackTraces = false;

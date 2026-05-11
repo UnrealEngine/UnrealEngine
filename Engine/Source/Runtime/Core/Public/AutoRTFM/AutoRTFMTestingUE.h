@@ -18,13 +18,15 @@ AUTORTFM_DISABLE CORE_API void InterceptExternAPIs(TFunction<void(autortfm_exter
 
 // Installs a crash handler to print the callstack if the process crashes.
 // Can only be called once for the process.
-AUTORTFM_DISABLE CORE_API void PrintCallstackOnCrash();
+// If TimeoutSeconds is non-zero, then the process will terminate after
+// TimeoutSeconds and print the callstack, even if it hasn't crashed.
+AUTORTFM_DISABLE CORE_API void PrintCallstackOnCrash(uint32 TimeoutSeconds = 0);
 
 #else // ^^^ AUTORTFM_ENABLE_TEST_UTILS ^^^ | vvv !AUTORTFM_ENABLE_TEST_UTILS vvv
 
 inline void InterceptExternAPIs([[maybe_unused]] TFunction<void(autortfm_extern_api&)> Intercept) {}
 
-inline void PrintCallstackOnCrash() {}
+inline void PrintCallstackOnCrash([[maybe_unused]] uint32 TimeoutSeconds = 0) {}
 
 #endif // ^^^ !AUTORTFM_ENABLE_TEST_UTILS ^^^
 }
