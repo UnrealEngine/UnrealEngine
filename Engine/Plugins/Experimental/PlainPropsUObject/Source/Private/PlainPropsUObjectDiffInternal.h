@@ -28,9 +28,8 @@ enum class EDiffObjectNodeType : uint8
 				// - both are set but the UClass is different, i.e. A->GetClass() != B->GetClass()
 	Object,		// Two object pointers A and B are different if:
 				// - only one of them is null, i.e. (A==nullptr != B==nullptr)
-				// - only one of them is an internal reference, i.e. (A->IsIn(RootA) != B->IsIn(RootB))
-				// - both are internal references but the relative paths inside their roots are different
-				// - both are external references and they have member properties with different values.
+				// - their class paths are different
+				// - their paths are different
 	Property	// Two properties A and B have different values
 };
 
@@ -79,6 +78,8 @@ struct FDiffObjectContext
 	const UObject* const RootA = nullptr;
 	const UObject* const RootB = nullptr;
 	const FDiffObjectFilter& Filter;
+	int32 InstanceNumberA = NAME_NO_NUMBER;
+	int32 InstanceNumberB = NAME_NO_NUMBER;
 
 	// temporary data structures	
 	TSet<TPair<const UObject*, const UObject*>> Visited;

@@ -38,35 +38,41 @@ static bool HasAnyCastClassFlags(uint64 Flags)
 	return (Mask & Flags) != 0;
 }
 
-// Inspired by UObjectBaseUtility::GetPathName and UObjectBaseUtility::GetFullGroupName.
-// Adjusted to handle the Object->HasAnyFlags(RF_HasExternalPackage) scenario.
-void GetRelativePathName(const UObject* Object, FStringBuilderBase& Out)
+// Inspired by UObjectBaseUtility::GetPathName,
+// Generate the object path name while purging diff specific numbering scheme
+void GetSanitizedPathName(const UObject* Object, FStringBuilderBase& Out, const UObject* StopOuter = nullptr, int32 InstanceNumber = NAME_NO_NUMBER)
 {
 	const UObject* Outer = Object->GetOuter();
-	if (Outer)
+	if (Outer && Outer != StopOuter)
 	{
-		if (const UObject* NextOuter = Outer->GetOuter())
-		{
-			GetRelativePathName(Outer, Out);
+		GetSanitizedPathName(Outer, Out, StopOuter, InstanceNumber);
 
-			// SUBOBJECT_DELIMITER_CHAR is used to indicate that this object's outer is not a UPackage
-			if (Outer->GetClass() != UPackage::StaticClass() && NextOuter->GetClass() == UPackage::StaticClass())
-			{
-				Out << SUBOBJECT_DELIMITER_CHAR;
-			}
-			else
-			{
-				Out << TEXT('.');
-			}
+		// SUBOBJECT_DELIMITER_CHAR is used to indicate that this object's outer is not a UPackage
+		if (Outer->GetClass() != UPackage::StaticClass() && Outer->GetOuter()->GetClass() == UPackage::StaticClass())
+		{
+			Out << SUBOBJECT_DELIMITER_CHAR;
 		}
+		else
+		{
+			Out << TEXT('.');
+		}	
+	}
+	FName ObjectName = Object->GetFName();
+	// Base and PP Number used to instance the packages
+	if (ObjectName.GetNumber() == NAME_EXTERNAL_TO_INTERNAL(InstanceNumber))
+	{
+		Out << ObjectName.GetPlainNameString();
+	}
+	else
+	{
 		Object->GetFName().AppendString(Out);
 	}
 }
 
-FString GetRelativePathName(const UObject* Object)
+FString GetSanitizedPathName(const UObject* Object, const UObject* StopOuter = nullptr, int32 InstanceNumber = NAME_NO_NUMBER)
 {
 	TStringBuilder<256> Out;
-	GetRelativePathName(Object, Out);
+	GetSanitizedPathName(Object, Out, StopOuter, InstanceNumber);
 	return FString(FStringView(Out));
 }
 
@@ -190,7 +196,7 @@ bool DiffObjectReferences(const UObject* A, const UObject* B, FDiffObjectContext
 	if (!A || !B)
 	{
 		// place breakpoint here
-		AddDiff({ !A ? EDiffObjectNodeType::NotInA : EDiffObjectNodeType::NotInB, A, B, Class }, Ctx);
+		AddDiff({ EDiffObjectNodeType::Object, A, B, Class }, Ctx);
 		return true;
 	}
 
@@ -203,7 +209,7 @@ bool DiffObjectReferences(const UObject* A, const UObject* B, FDiffObjectContext
 
 	if (Class != B->GetClass())
 	{
-		// Treat dynamic (non-native) classes as equal if their properties are equal.
+		// Treat dynamic (non-native) classes as equal if their sanitized paths are equal.
 		if (Class->HasAnyClassFlags(CLASS_Native) ||
 			B->GetClass()->HasAnyClassFlags(CLASS_Native) ||
 			DiffObjectReferences(Class, B->GetClass(), Ctx))
@@ -213,28 +219,17 @@ bool DiffObjectReferences(const UObject* A, const UObject* B, FDiffObjectContext
 		}
 	}
 
-	bool bIsInA = A->IsIn(Ctx.RootA);
-	bool bIsInB = B->IsIn(Ctx.RootB);
-	if (bIsInA & bIsInB)
+	TStringBuilder<256> PathA;
+	TStringBuilder<256> PathB;
+	GetSanitizedPathName(A, PathA, nullptr, Ctx.InstanceNumberA);
+	GetSanitizedPathName(B, PathB, nullptr, Ctx.InstanceNumberB);
+	bool bDiff = FStringView(PathA) != FStringView(PathB);
+	if (bDiff)
 	{
-		TStringBuilder<256> PathA;
-		TStringBuilder<256> PathB;
-		GetRelativePathName(A, PathA);
-		GetRelativePathName(B, PathB);
-		bool bDiff = FStringView(PathA) != FStringView(PathB);
-		if (bDiff)
-		{
-			// place breakpoint here
-			AddDiff({ EDiffObjectNodeType::Object, A, B, Class }, Ctx);
-		}
-		return bDiff;
-	}
-	else if (bIsInA | bIsInB)
-	{
+		// place breakpoint here
 		AddDiff({ EDiffObjectNodeType::Object, A, B, Class }, Ctx);
-		return true;
 	}
-	return DiffStructs(A, B, Class, Ctx);
+	return bDiff;
 }
 
 bool DiffInstancedStructs(const FInstancedStruct* A, const FInstancedStruct* B, const FStructProperty* Property, FDiffObjectContext& Ctx)
@@ -311,7 +306,9 @@ bool DiffObjects(const UObject* A, const UObject* B, FDiffObjectContext& Ctx)
 		// Treat dynamic (non-native) classes as equal if their properties are equal.
 		if (Class->HasAnyClassFlags(CLASS_Native) ||
 			B->GetClass()->HasAnyClassFlags(CLASS_Native) ||
-			DiffObjectReferences(Class, B->GetClass(), Ctx))
+			DiffObjectReferences(Class, B->GetClass(), Ctx) ||
+			DiffStructs(Class, B->GetClass(), Class->GetClass(), Ctx)
+		)
 		{
 			AddDiff({ EDiffObjectNodeType::Class, A, B, Class }, Ctx);
 			return true;
@@ -715,7 +712,7 @@ bool DiffStructs(const void* A, const void* B, const UStruct* Struct, FDiffObjec
 	return false;
 }
 
-static bool EqualOverrideIds(const FOverriddenPropertyNodeID& A, const FOverriddenPropertyNodeID& B)
+static bool EqualOverrideIds(const FOverriddenPropertyNodeID& A, const FOverriddenPropertyNodeID& B, const FDiffObjectContext& Ctx)
 {
 	using namespace FOverriddenPropertyNodeIdDiff_Private;
 	const UObject* ObjectA = (A.*_Object).Get();
@@ -726,13 +723,13 @@ static bool EqualOverrideIds(const FOverriddenPropertyNodeID& A, const FOverridd
 		TStringBuilder<256> PathA;
 		if (ObjectA)
 		{
-			GetRelativePathName(ObjectA, PathA);
+			GetSanitizedPathName(ObjectA, PathA, nullptr, Ctx.InstanceNumberA);
 		}
 		
 		TStringBuilder<256> PathB;
 		if (ObjectB)
 		{
-			GetRelativePathName(ObjectB, PathB);
+			GetSanitizedPathName(ObjectB, PathB, nullptr, Ctx.InstanceNumberB);
 		}
 
 		return PathA.ToView() == PathB.ToView();
@@ -745,13 +742,15 @@ static bool EqualOverrideIds(const FOverriddenPropertyNodeID& A, const FOverridd
 
 struct FDiffNodeContext
 {
-	FDiffNodeContext(const UObject* A)
+	FDiffNodeContext(const UObject* A, const FDiffObjectContext& InObjCtx)
 	: ObjectA(A)
 	, CurrentStruct(A->GetClass())
+	, ObjCtx(InObjCtx)
 	{}
 
 	const UObject* ObjectA = nullptr;
 	UStruct* CurrentStruct = nullptr;
+	const FDiffObjectContext& ObjCtx;
 	FPropertyVisitorPath VisitorPath;
 };
 
@@ -762,7 +761,7 @@ FDiffNodeContext MakeNewContext(const FOverriddenPropertyNode& SubNodeA, const F
 		using namespace FOverriddenPropertyNodeIdDiff_Private;
 		SubA = (SubNodeA.GetNodeID().*_Object).Get();
 	}
-	FDiffNodeContext NewCtx(SubA ? SubA : Ctx.ObjectA);
+	FDiffNodeContext NewCtx(SubA ? SubA : Ctx.ObjectA, Ctx.ObjCtx);
 	NewCtx.VisitorPath = Ctx.VisitorPath;
 	FName PropertyName = GetOverridePropertyName(SubNodeA);
 	FProperty* Prop = Ctx.CurrentStruct->FindPropertyByName(PropertyName);
@@ -783,7 +782,7 @@ static bool DiffOverrideNodes(const FOverriddenPropertyNode& A, const FOverridde
 	EOverriddenPropertyOperation OpA = A.GetOperation();
 	EOverriddenPropertyOperation OpB = B.GetOperation();
 
-	if (EqualOverrideIds(A.GetNodeID(), B.GetNodeID()))
+	if (EqualOverrideIds(A.GetNodeID(), B.GetNodeID(), Ctx.ObjCtx))
 	{
 		const TArray<FOverriddenPropertyNode>& SubNodesA = A.GetSubPropertyNodes();
 		const TArray<FOverriddenPropertyNode>& SubNodesB = B.GetSubPropertyNodes();
@@ -801,7 +800,7 @@ static bool DiffOverrideNodes(const FOverriddenPropertyNode& A, const FOverridde
 					const FOverriddenPropertyNode* SubNodeB = nullptr;
 					for (const FOverriddenPropertyNode& Test : SubNodesB)
 					{
-						if (EqualOverrideIds(Test.GetNodeID(), SubNodeA.GetNodeID()))
+						if (EqualOverrideIds(SubNodeA.GetNodeID(), Test.GetNodeID(), Ctx.ObjCtx))
 						{
 							SubNodeB = &Test;
 							break;
@@ -875,11 +874,12 @@ static bool DiffOverrides(const FOverriddenPropertySet* A, const FOverriddenProp
 struct FPackageReferenceProcessor : public FSimpleReferenceProcessorBase
 {
 	const UObject* Root;
+	int32 InstanceNumber;
 	TMap<FString, const UObject*>& OutObjects;
 	TSet<const UObject*>& Visited;
 
-	FPackageReferenceProcessor(const UObject* InRoot, TMap<FString, const UObject*>& InOutObjects, TSet<const UObject*>& InVisited)
-		: Root(InRoot), OutObjects(InOutObjects), Visited(InVisited)
+	FPackageReferenceProcessor(const UObject* InRoot, int32 InInstanceNumber, TMap<FString, const UObject*>& InOutObjects, TSet<const UObject*>& InVisited)
+	: Root(InRoot), InstanceNumber(InInstanceNumber), OutObjects(InOutObjects), Visited(InVisited)
 	{}
 
 	FORCEINLINE void HandleTokenStreamObjectReference(FWorkerContext& Context, UObject* ReferencingObject, UObject*& Object, FMemberId, EOrigin, bool)
@@ -894,7 +894,7 @@ struct FPackageReferenceProcessor : public FSimpleReferenceProcessorBase
 		{
 			return;
 		}
-		OutObjects.Emplace(GetRelativePathName(Object), Object);
+		OutObjects.Emplace(GetSanitizedPathName(Object, Root, InstanceNumber), Object);
 		Context.ObjectsToSerialize.Add<Options>(Object);
 	}
 };
@@ -904,27 +904,26 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 	TMap<FString, const UObject*> ObjectsA;
 	TMap<FString, const UObject*> ObjectsB;
 
-	auto FillObjectMap = [](const UObject* Root, TMap<FString, const UObject*>& OutObjects)
+	auto FillObjectMap = [](const UObject* Root, int32 InstanceNumber, TMap<FString, const UObject*>& OutObjects)
 	{
 		OutObjects.Reserve(256);
-		ForEachObjectWithOuter(Root, [Root,&OutObjects](UObject* Obj)
+		ForEachObjectWithOuter(Root, [&OutObjects, Root, InstanceNumber](UObject* Obj)
 		{
-			// const UObject* StopOuter = Obj->HasAnyFlags(RF_HasExternalPackage) ? Obj->GetOutermostObject()->GetOuter() : Root;
-			OutObjects.Emplace(GetRelativePathName(Obj), Obj);
+			OutObjects.Emplace(GetSanitizedPathName(Obj, Root, InstanceNumber), Obj);
 			return true;
 		});
 	};
-	auto FillObjectMapFromRoots = [](const UObject* Root, TMap<FString, const UObject*>& OutObjects)
+	auto FillObjectMapFromRoots = [](const UObject* Root, int32 InstanceNumber, TMap<FString, const UObject*>& OutObjects)
 	{
 		OutObjects.Reserve(256);
 		TSet<const UObject*> Visited;
 		TArray<UObject*> InitialObjects;
-		ForEachObjectWithOuter(Root, [&InitialObjects, &OutObjects, &Visited](UObject* Obj)
+		ForEachObjectWithOuter(Root, [&InitialObjects, &OutObjects, &Visited, Root, InstanceNumber](UObject* Obj)
 		{
 			if (Obj->HasAnyFlags(RF_Standalone|RF_HasExternalPackage))
 			{
 				InitialObjects.Add(Obj);
-				OutObjects.Emplace(GetRelativePathName(Obj), Obj);
+				OutObjects.Emplace(GetSanitizedPathName(Obj, Root, InstanceNumber), Obj);
 				Visited.Add(Obj);
 			}
 		});
@@ -934,14 +933,14 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 			return;
 		}
 
-		FPackageReferenceProcessor Processor(Root, OutObjects, Visited);
+		FPackageReferenceProcessor Processor(Root, InstanceNumber, OutObjects, Visited);
 		FSimpleReferenceProcessorBase::FWorkerContext WorkerCtx;
 		WorkerCtx.SetInitialObjectsUnpadded(InitialObjects);
 		CollectReferences(Processor, WorkerCtx);
 	};
 
-	FillObjectMapFromRoots(Ctx.RootA, ObjectsA);
-	FillObjectMapFromRoots(Ctx.RootB, ObjectsB);
+	FillObjectMapFromRoots(Ctx.RootA, Ctx.InstanceNumberA, ObjectsA);
+	FillObjectMapFromRoots(Ctx.RootB, Ctx.InstanceNumberB, ObjectsB);
 
 	FOverridableManager& OverrideManager = FOverridableManager::Get();
 
@@ -957,7 +956,7 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 
 		Ctx.Visited.Reset();
 
-		FDiffNodeContext NodeCtx(A);
+		FDiffNodeContext NodeCtx(A, Ctx);
 		if (DiffOverrides(OverrideManager.GetOverriddenProperties(A), OverrideManager.GetOverriddenProperties(*B), NodeCtx))
 		{
 			Ctx.OverrideDiffs.Emplace(A, *B);
