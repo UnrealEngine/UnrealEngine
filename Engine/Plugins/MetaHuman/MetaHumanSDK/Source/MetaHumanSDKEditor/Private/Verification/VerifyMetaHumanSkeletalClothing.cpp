@@ -16,6 +16,7 @@
 #include "Materials/Material.h"
 #include "Misc/Paths.h"
 #include "Misc/RuntimeErrors.h"
+#include "TextureCompiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VerifyMetaHumanSkeletalClothing)
 
@@ -210,11 +211,29 @@ void UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(const UObj
 	AssetFilter.ClassPaths = {UTexture2D::StaticClass()->GetClassPathName()};
 	Assets.Reset();
 	AssetRegistry.GetAssets(AssetFilter, Assets);
+
+	// UTexture2D::GetSizeX/Y returns placeholder dimensions while async texture compilation
+	// is in flight; finish the batch before reading sizes.
+	TArray<UTexture2D*> CandidateTextures;
+	TArray<UTexture*> TexturesAwaitingCompile;
+	CandidateTextures.Reserve(Assets.Num());
+	TexturesAwaitingCompile.Reserve(Assets.Num());
 	for (const FAssetData& AssetData : Assets)
 	{
-		static const int32 MaxDim = 4096;
-		UTexture2D* Texture = Cast<UTexture2D>(AssetData.GetSoftObjectPath().TryLoad());
-		check(Texture);
+		if (UTexture2D* Texture = Cast<UTexture2D>(AssetData.GetSoftObjectPath().TryLoad()))
+		{
+			CandidateTextures.Add(Texture);
+			TexturesAwaitingCompile.Add(Texture);
+		}
+	}
+	if (!TexturesAwaitingCompile.IsEmpty())
+	{
+		FTextureCompilingManager::Get().FinishCompilation(TexturesAwaitingCompile);
+	}
+
+	for (const UTexture2D* Texture : CandidateTextures)
+	{
+		static constexpr int32 MaxDim = 4096;
 		Args.Add(TEXT("TextureName"), FText::FromName(Texture->GetFName()));
 
 		if (Texture->GetSizeX() > MaxDim || Texture->GetSizeY() > MaxDim)
