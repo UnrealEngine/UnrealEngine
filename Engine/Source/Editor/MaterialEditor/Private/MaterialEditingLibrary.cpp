@@ -1135,6 +1135,21 @@ TArray<int32> UMaterialEditingLibrary::GetMaterialExpressionInputTypes(UMaterial
 	return InputTypes;
 }
 
+TArray<FString> UMaterialEditingLibrary::GetMaterialExpressionOutputNames(UMaterialExpression* MaterialExpression)
+{
+	TArray<FString> OutputNames;
+
+	if (MaterialExpression)
+	{
+		for (const FExpressionOutput& Output : MaterialExpression->GetOutputs())
+		{
+			OutputNames.Add(GetExpressionOutputName(Output));
+		}
+	}
+
+	return OutputNames;
+}
+
 TArray<UMaterialExpression*> UMaterialEditingLibrary::GetInputsForMaterialExpression(UMaterial* Material, UMaterialExpression* MaterialExpression)
 {
 	TArray<UMaterialExpression*> MaterialExpressions;

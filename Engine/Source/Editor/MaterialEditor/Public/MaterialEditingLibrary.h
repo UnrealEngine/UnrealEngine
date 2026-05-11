@@ -302,6 +302,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API TArray<int32> GetMaterialExpressionInputTypes(UMaterialExpression* MaterialExpression);
 
+	/** Get the array of output pin names for a material expression */
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	static UE_API TArray<FString> GetMaterialExpressionOutputNames(UMaterialExpression* MaterialExpression);
+
 	/** Get the set of nodes acting as inputs to a node from an active material editor */
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API TArray<UMaterialExpression*> GetInputsForMaterialExpression(UMaterial* Material, UMaterialExpression* MaterialExpression);
