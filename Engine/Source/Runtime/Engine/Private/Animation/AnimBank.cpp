@@ -1729,13 +1729,19 @@ void FSkinnedMeshComponentDescriptorBase::InitFrom(const UInstancedSkinnedMeshCo
 	bCastFarShadow = Template->bCastFarShadow;
 	bCastInsetShadow = Template->bCastInsetShadow;
 	bCastCinematicShadow = Template->bCastCinematicShadow;
+	bCastHiddenShadow = Template->bCastHiddenShadow;
 	bCastShadowAsTwoSided = Template->bCastShadowAsTwoSided;
 	bVisibleInRayTracing = Template->bVisibleInRayTracing;
 	bVisibleInReflections = Template->bVisibleInReflections;
 	bAffectDynamicIndirectLighting = Template->bAffectDynamicIndirectLighting;
 	bAffectDistanceFieldLighting = Template->bAffectDistanceFieldLighting;
-	PrimitiveBoundsOverride = Template->GetPrimitiveBoundsOverride();
+	bVisible = Template->GetVisibleFlag();
 	bRenderStatic = Template->bRenderStatic;
+	bEvaluateWorldPositionOffset = Template->bEvaluateWorldPositionOffset;
+	WorldPositionOffsetDisableDistance = Template->WorldPositionOffsetDisableDistance;
+	NanitePixelProgrammableDistance = Template->NanitePixelProgrammableDistance;
+	DetailMode = Template->DetailMode;
+	PrimitiveBoundsOverride = Template->GetPrimitiveBoundsOverride();
 #if WITH_EDITOR
 	HLODBatchingPolicy = Template->HLODBatchingPolicy;
 	bIncludeInHLOD = Template->bEnableAutoLODGeneration;
@@ -1776,14 +1782,20 @@ void FSkinnedMeshComponentDescriptorBase::InitComponent(UInstancedSkinnedMeshCom
 	Component->bCastFarShadow = bCastFarShadow;
 	Component->bCastInsetShadow = bCastInsetShadow;
 	Component->bCastCinematicShadow = bCastCinematicShadow;
+	Component->bCastHiddenShadow = bCastHiddenShadow;
 	Component->bCastShadowAsTwoSided = bCastShadowAsTwoSided;
 	Component->bVisibleInRayTracing = bVisibleInRayTracing;
 	Component->bVisibleInReflections = bVisibleInReflections;
 	Component->bAffectDynamicIndirectLighting = bAffectDynamicIndirectLighting;
 	Component->bAffectDistanceFieldLighting = bAffectDistanceFieldLighting;
 	Component->SetPrimitiveBoundsOverride(PrimitiveBoundsOverride);
+	Component->SetVisibleFlag(bVisible);
 	Component->bRenderStatic = bRenderStatic;
+	Component->bEvaluateWorldPositionOffset = bEvaluateWorldPositionOffset;
 	Component->BodyInstance.CopyBodyInstancePropertiesFrom(&BodyInstance);
+	Component->WorldPositionOffsetDisableDistance = WorldPositionOffsetDisableDistance;
+	Component->NanitePixelProgrammableDistance = NanitePixelProgrammableDistance;
+	Component->DetailMode = DetailMode;
 #if WITH_EDITOR
 	Component->HLODBatchingPolicy = HLODBatchingPolicy;
 	Component->bEnableAutoLODGeneration = bIncludeInHLOD;
@@ -1815,6 +1827,8 @@ bool FSkinnedMeshComponentDescriptorBase::operator==(const FSkinnedMeshComponent
 		bIncludeInHLOD == Other.bIncludeInHLOD &&
 #endif 
 		bCastShadow == Other.bCastShadow &&
+		bAffectDynamicIndirectLighting == Other.bAffectDynamicIndirectLighting &&
+		bAffectDistanceFieldLighting == Other.bAffectDistanceFieldLighting &&
 		bCastDynamicShadow == Other.bCastDynamicShadow &&
 		bCastStaticShadow == Other.bCastStaticShadow &&
 		bCastVolumetricTranslucentShadow == Other.bCastVolumetricTranslucentShadow &&
@@ -1823,15 +1837,23 @@ bool FSkinnedMeshComponentDescriptorBase::operator==(const FSkinnedMeshComponent
 		bCastFarShadow == Other.bCastFarShadow &&
 		bCastInsetShadow == Other.bCastInsetShadow &&
 		bCastCinematicShadow == Other.bCastCinematicShadow &&
+		bCastHiddenShadow == Other.bCastHiddenShadow &&
 		bCastShadowAsTwoSided == Other.bCastShadowAsTwoSided &&
 		bIsInstanceDataGPUOnly == Other.bIsInstanceDataGPUOnly &&
 		PrimitiveBoundsOverride == Other.PrimitiveBoundsOverride &&
 		NumInstancesGPUOnly == Other.NumInstancesGPUOnly &&
 		NumCustomDataFloatsGPUOnly == Other.NumCustomDataFloatsGPUOnly &&
+		bVisible == Other.bVisible &&
 		bVisibleInRayTracing == Other.bVisibleInRayTracing &&
 		bVisibleInReflections == Other.bVisibleInReflections &&
-		bAffectDynamicIndirectLighting == Other.bAffectDynamicIndirectLighting &&
-		bAffectDistanceFieldLighting == Other.bAffectDistanceFieldLighting;
+		bEvaluateWorldPositionOffset == Other.bEvaluateWorldPositionOffset &&
+		WorldPositionOffsetDisableDistance == Other.WorldPositionOffsetDisableDistance &&
+		NanitePixelProgrammableDistance == Other.NanitePixelProgrammableDistance &&
+		DetailMode == Other.DetailMode &&
+		BodyInstance.GetCollisionEnabled() == Other.BodyInstance.GetCollisionEnabled() &&
+		BodyInstance.GetCollisionResponse() == Other.BodyInstance.GetCollisionResponse() &&
+		BodyInstance.DoesUseCollisionProfile() == Other.BodyInstance.DoesUseCollisionProfile() &&
+		(!BodyInstance.DoesUseCollisionProfile() || (BodyInstance.GetCollisionProfileName() == Other.BodyInstance.GetCollisionProfileName()));
 }
 
 FSkinnedMeshComponentDescriptor::FSkinnedMeshComponentDescriptor()
