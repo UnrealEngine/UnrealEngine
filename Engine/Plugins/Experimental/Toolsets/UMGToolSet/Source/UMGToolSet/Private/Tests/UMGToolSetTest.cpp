@@ -18,6 +18,7 @@
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/CheckBox.h"
+#include "Components/ExpandableArea.h"
 #include "Components/MouseHoverComponent.h"
 #include "Components/SizeBoxComponent.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
@@ -1537,6 +1538,725 @@ void FUMGToolSetTest_ReplaceWidget::Define()
 			TestTrue(TEXT("Replacement succeeded"), Result.bSuccess);
 			TestTrue(TEXT("Unmatched properties reported"), Result.UnmatchedProperties.Num() > 0);
 		});
+}
+
+// ============================================================================
+// ReplaceWidgetWithChild Tests
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidgetWithChild,
+	"AI.Toolsets.UMGToolSet.ReplaceWidgetWithChild", UMGToolSetTest::Flags)
+	UWidgetBlueprint* BP = nullptr;
+	int32 TestCounter = 0;
+END_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidgetWithChild)
+
+void FUMGToolSetTest_ReplaceWidgetWithChild::Define()
+{
+	BeforeEach([this]()
+	{
+		UMGToolSetTest::RegisterTestMountPoint();
+		FString BPName = FString::Printf(TEXT("WBP_RepChild_%d"), TestCounter++);
+		BP = UUMGToolSet::CreateWidgetBlueprint(
+			UMGToolSetTest::TestMountPoint, BPName,
+			UUserWidget::StaticClass());
+	});
+
+	AfterEach([this]()
+	{
+		BP = nullptr;
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
+	// ---- Happy paths ----
+
+	It("Panel inside another panel: child takes panel's place under outer panel", [this]()
+	{
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		FUMGWidgetInfo OuterInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("Outer"), nullptr);
+		FUMGWidgetInfo InnerInfo = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("Inner"), OuterInfo.Widget);
+		FUMGWidgetInfo ChildInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), InnerInfo.Widget);
+
+		UWidget* OriginalChild = ChildInfo.Widget.Get();
+		if (!TestNotNull(TEXT("Child created"), OriginalChild)) return;
+
+		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, InnerInfo.Widget);
+		TestTrue(TEXT("Replace succeeded"), bResult);
+
+		TestNull(TEXT("Inner panel removed from tree"), BP->WidgetTree->FindWidget(FName("Inner")));
+
+		UPanelWidget* Outer = Cast<UPanelWidget>(OuterInfo.Widget);
+		if (TestNotNull(TEXT("Outer still in tree"), Outer))
+		{
+			TestEqual(TEXT("Outer has one child"), Outer->GetChildrenCount(), 1);
+			if (Outer->GetChildrenCount() > 0)
+			{
+				TestTrue(TEXT("Original child is now Outer's direct child"), Outer->GetChildAt(0) == OriginalChild);
+			}
+		}
+	});
+
+	It("Panel as root: child becomes the new root", [this]()
+	{
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		FUMGWidgetInfo RootInfo = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		FUMGWidgetInfo ChildInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), RootInfo.Widget);
+
+		UWidget* OriginalChild = ChildInfo.Widget.Get();
+		if (!TestNotNull(TEXT("Child created"), OriginalChild)) return;
+
+		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, RootInfo.Widget);
+		TestTrue(TEXT("Replace succeeded"), bResult);
+
+		TestTrue(TEXT("Child is now the root"), BP->WidgetTree->RootWidget == OriginalChild);
+		TestNull(TEXT("Original root panel removed from tree"), BP->WidgetTree->FindWidget(FName("Root")));
+	});
+
+	It("Panel as named-slot content: child becomes the named-slot content", [this]()
+	{
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		FUMGWidgetInfo PanelInfo = UUMGToolSet::SetNamedSlotContent(
+			BP, nullptr, FName("Slot1"), UCanvasPanel::StaticClass(), FName("PanelInSlot"));
+		if (!TestNotNull(TEXT("Panel placed in slot"), PanelInfo.Widget.Get())) return;
+
+		FUMGWidgetInfo ChildInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), PanelInfo.Widget);
+		UWidget* OriginalChild = ChildInfo.Widget.Get();
+		if (!TestNotNull(TEXT("Child created"), OriginalChild)) return;
+
+		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, PanelInfo.Widget);
+		TestTrue(TEXT("Replace succeeded"), bResult);
+
+		TestNull(TEXT("Original panel removed from tree"), BP->WidgetTree->FindWidget(FName("PanelInSlot")));
+
+		TArray<FUMGNamedSlotEntry> Slots = UUMGToolSet::GetNamedSlots(BP);
+		bool bSlotPointsToChild = Slots.ContainsByPredicate([&](const FUMGNamedSlotEntry& Entry)
+		{
+			return Entry.SlotName == FName("Slot1") && Entry.ContentWidget == OriginalChild;
+		});
+		TestTrue(TEXT("Named slot now contains the child"), bSlotPointsToChild);
+	});
+
+	It("Compiles cleanly after replace-with-child", [this]()
+	{
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		FUMGWidgetInfo OuterInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("Outer"), nullptr);
+		FUMGWidgetInfo InnerInfo = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("Inner"), OuterInfo.Widget);
+		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), InnerInfo.Widget);
+
+		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, InnerInfo.Widget);
+		TestTrue(TEXT("Replace succeeded"), bResult);
+
+		TestTrue(TEXT("BP compiles after replace"), UUMGToolSet::CompileWidgetBlueprint(BP));
+	});
+
+	// ---- Validation / error paths ----
+
+	It("Null WidgetBlueprint rejected", [this]()
+	{
+		FUMGWidgetInfo PanelInfo = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), PanelInfo.Widget);
+		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(nullptr, PanelInfo.Widget);
+		TestFalse(TEXT("Null WidgetBlueprint rejected"), bResult);
+	});
+
+	It("Null WidgetToReplace rejected", [this]()
+	{
+		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, nullptr);
+		TestFalse(TEXT("Null WidgetToReplace rejected"), bResult);
+	});
+
+	It("Widget not in tree rejected", [this]()
+	{
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		UCanvasPanel* Detached = NewObject<UCanvasPanel>(BP->WidgetTree, UCanvasPanel::StaticClass(), TEXT("Detached"));
+		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, Detached);
+		TestFalse(TEXT("Detached widget rejected"), bResult);
+	});
+
+	It("Non-panel widget rejected", [this]()
+	{
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("NotAPanel"), nullptr);
+		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, TextInfo.Widget);
+		TestFalse(TEXT("Non-panel rejected"), bResult);
+	});
+
+	It("Panel with zero children rejected", [this]()
+	{
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		FUMGWidgetInfo PanelInfo = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("EmptyPanel"), nullptr);
+		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, PanelInfo.Widget);
+		TestFalse(TEXT("Empty panel rejected"), bResult);
+		TestNotNull(TEXT("Panel still in tree"), BP->WidgetTree->FindWidget(FName("EmptyPanel")));
+	});
+
+	It("Panel with two children rejected", [this]()
+	{
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		FUMGWidgetInfo PanelInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("TwoKids"), nullptr);
+		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("KidA"), PanelInfo.Widget);
+		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("KidB"), PanelInfo.Widget);
+
+		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, PanelInfo.Widget);
+		TestFalse(TEXT("Two-child panel rejected"), bResult);
+	});
+
+	It("Validation failure leaves tree unchanged", [this]()
+	{
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		FUMGWidgetInfo PanelInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("TwoKids"), nullptr);
+		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("KidA"), PanelInfo.Widget);
+		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("KidB"), PanelInfo.Widget);
+
+		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, PanelInfo.Widget);
+		TestFalse(TEXT("Rejected"), bResult);
+
+		TestNotNull(TEXT("Panel still in tree"), BP->WidgetTree->FindWidget(FName("TwoKids")));
+		TestNotNull(TEXT("KidA still in tree"), BP->WidgetTree->FindWidget(FName("KidA")));
+		TestNotNull(TEXT("KidB still in tree"), BP->WidgetTree->FindWidget(FName("KidB")));
+	});
+}
+
+// ============================================================================
+// ReplaceWidgetWithNamedSlot Tests
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidgetWithNamedSlot,
+	"AI.Toolsets.UMGToolSet.ReplaceWidgetWithNamedSlot", UMGToolSetTest::Flags)
+	UWidgetBlueprint* BP = nullptr;
+	int32 TestCounter = 0;
+END_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidgetWithNamedSlot)
+
+void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
+{
+	BeforeEach([this]()
+	{
+		UMGToolSetTest::RegisterTestMountPoint();
+		FString BPName = FString::Printf(TEXT("WBP_RepNamedSlot_%d"), TestCounter++);
+		BP = UUMGToolSet::CreateWidgetBlueprint(
+			UMGToolSetTest::TestMountPoint, BPName,
+			UUserWidget::StaticClass());
+	});
+
+	AfterEach([this]()
+	{
+		BP = nullptr;
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
+	// ---- Happy paths ----
+
+	It("ExpandableArea inside panel: header content takes panel slot position", [this]()
+	{
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		FUMGWidgetInfo OuterInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("Outer"), nullptr);
+		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), OuterInfo.Widget);
+		FUMGWidgetInfo HeaderInfo = UUMGToolSet::SetNamedSlotContent(BP, HostInfo.Widget, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"));
+
+		UWidget* HeaderContent = HeaderInfo.Widget.Get();
+		if (!TestNotNull(TEXT("Header content created"), HeaderContent)) return;
+
+		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
+		TestTrue(TEXT("Replace succeeded"), bResult);
+
+		TestNull(TEXT("Host removed from tree"), BP->WidgetTree->FindWidget(FName("Host")));
+
+		UPanelWidget* Outer = Cast<UPanelWidget>(OuterInfo.Widget);
+		if (TestNotNull(TEXT("Outer still in tree"), Outer))
+		{
+			TestEqual(TEXT("Outer has one child"), Outer->GetChildrenCount(), 1);
+			if (Outer->GetChildrenCount() > 0)
+			{
+				TestTrue(TEXT("Header content is Outer's direct child"), Outer->GetChildAt(0) == HeaderContent);
+			}
+		}
+	});
+
+	It("ExpandableArea as root: header content becomes the new root", [this]()
+	{
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
+		FUMGWidgetInfo HeaderInfo = UUMGToolSet::SetNamedSlotContent(BP, HostInfo.Widget, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"));
+
+		UWidget* HeaderContent = HeaderInfo.Widget.Get();
+		if (!TestNotNull(TEXT("Header content created"), HeaderContent)) return;
+
+		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
+		TestTrue(TEXT("Replace succeeded"), bResult);
+
+		TestTrue(TEXT("Header content is now the root"), BP->WidgetTree->RootWidget == HeaderContent);
+		TestNull(TEXT("Host removed from tree"), BP->WidgetTree->FindWidget(FName("Host")));
+	});
+
+	It("ExpandableArea as outer named-slot content: header content fills the outer slot", [this]()
+	{
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		FUMGWidgetInfo HostInfo = UUMGToolSet::SetNamedSlotContent(
+			BP, nullptr, FName("OuterSlot"), UExpandableArea::StaticClass(), FName("Host"));
+		if (!TestNotNull(TEXT("Host placed in outer slot"), HostInfo.Widget.Get())) return;
+
+		FUMGWidgetInfo HeaderInfo = UUMGToolSet::SetNamedSlotContent(BP, HostInfo.Widget, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"));
+		UWidget* HeaderContent = HeaderInfo.Widget.Get();
+		if (!TestNotNull(TEXT("Header content created"), HeaderContent)) return;
+
+		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
+		TestTrue(TEXT("Replace succeeded"), bResult);
+
+		TestNull(TEXT("Host removed from tree"), BP->WidgetTree->FindWidget(FName("Host")));
+
+		TArray<FUMGNamedSlotEntry> Slots = UUMGToolSet::GetNamedSlots(BP);
+		bool bSlotPointsToHeaderContent = Slots.ContainsByPredicate([&](const FUMGNamedSlotEntry& Entry)
+		{
+			return Entry.SlotName == FName("OuterSlot") && Entry.ContentWidget == HeaderContent;
+		});
+		TestTrue(TEXT("Outer slot now contains the header content"), bSlotPointsToHeaderContent);
+	});
+
+	It("Compiles cleanly after replace-with-named-slot", [this]()
+	{
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		FUMGWidgetInfo OuterInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("Outer"), nullptr);
+		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), OuterInfo.Widget);
+		UUMGToolSet::SetNamedSlotContent(BP, HostInfo.Widget, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"));
+
+		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
+		TestTrue(TEXT("Replace succeeded"), bResult);
+
+		TestTrue(TEXT("BP compiles after replace"), UUMGToolSet::CompileWidgetBlueprint(BP));
+	});
+
+	// ---- Validation / error paths ----
+
+	It("Null WidgetBlueprint rejected", [this]()
+	{
+		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
+		UUMGToolSet::SetNamedSlotContent(BP, HostInfo.Widget, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"));
+
+		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(nullptr, HostInfo.Widget, FName("Header"));
+		TestFalse(TEXT("Null WidgetBlueprint rejected"), bResult);
+	});
+
+	It("Null WidgetToReplace rejected", [this]()
+	{
+		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, nullptr, FName("Header"));
+		TestFalse(TEXT("Null WidgetToReplace rejected"), bResult);
+	});
+
+	It("None NamedSlot rejected", [this]()
+	{
+		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
+		UUMGToolSet::SetNamedSlotContent(BP, HostInfo.Widget, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"));
+
+		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, NAME_None);
+		TestFalse(TEXT("None NamedSlot rejected"), bResult);
+	});
+
+	It("Widget not in tree rejected", [this]()
+	{
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		UExpandableArea* Detached = NewObject<UExpandableArea>(BP->WidgetTree, UExpandableArea::StaticClass(), TEXT("Detached"));
+		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, Detached, FName("Header"));
+		TestFalse(TEXT("Detached widget rejected"), bResult);
+	});
+
+	It("Widget that does not implement INamedSlotInterface rejected", [this]()
+	{
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Plain"), nullptr);
+		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, TextInfo.Widget, FName("Header"));
+		TestFalse(TEXT("Non-named-slot host rejected"), bResult);
+	});
+
+	It("Empty named slot rejected", [this]()
+	{
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
+		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
+		TestFalse(TEXT("Empty slot rejected"), bResult);
+	});
+
+	It("Validation failure leaves tree unchanged", [this]()
+	{
+		if (!TestNotNull(TEXT("BP"), BP)) return;
+
+		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
+
+		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
+		TestFalse(TEXT("Rejected (empty slot)"), bResult);
+
+		TestNotNull(TEXT("Host still in tree"), BP->WidgetTree->FindWidget(FName("Host")));
+		TestTrue(TEXT("Host still root"), BP->WidgetTree->RootWidget == HostInfo.Widget);
+	});
+}
+
+// ============================================================================
+// WrapWidgets Tests
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FUMGToolSetTest_WrapWidgets,
+	"AI.Toolsets.UMGToolSet.WrapWidgets", UMGToolSetTest::Flags)
+	UWidgetBlueprint* BP = nullptr;
+	int32 TestCounter = 0;
+END_DEFINE_SPEC(FUMGToolSetTest_WrapWidgets)
+
+void FUMGToolSetTest_WrapWidgets::Define()
+{
+	BeforeEach([this]()
+	{
+		UMGToolSetTest::RegisterTestMountPoint();
+		FString BPName = FString::Printf(TEXT("WBP_Wrap_%d"), TestCounter++);
+		BP = UUMGToolSet::CreateWidgetBlueprint(
+			UMGToolSetTest::TestMountPoint, BPName,
+			UUserWidget::StaticClass());
+	});
+
+	AfterEach([this]()
+	{
+		BP = nullptr;
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
+	// ---- Happy Path ----
+
+	It("Single widget under a panel is wrapped and becomes child of the wrapper", [this]()
+	{
+		FUMGWidgetInfo VBoxInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
+		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Text"), VBoxInfo.Widget);
+
+		TArray<UWidget*> Widgets = { TextInfo.Widget.Get() };
+		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UHorizontalBox::StaticClass());
+
+		TestEqual(TEXT("One wrapper returned"), Result.Num(), 1);
+		if (Result.Num() != 1) return;
+
+		UPanelWidget* Wrapper = Cast<UPanelWidget>(Result[0].Widget.Get());
+		TestNotNull(TEXT("Wrapper is valid panel"), Wrapper);
+		TestTrue(TEXT("Wrapper is HorizontalBox"), Wrapper && Wrapper->IsA<UHorizontalBox>());
+
+		if (Wrapper)
+		{
+			TestEqual(TEXT("Wrapper has one child"), Wrapper->GetChildrenCount(), 1);
+			if (Wrapper->GetChildrenCount() > 0)
+			{
+				TestEqual(TEXT("TextBlock is child of wrapper"), Wrapper->GetChildAt(0), TextInfo.Widget.Get());
+			}
+		}
+
+		UPanelWidget* VBox = Cast<UPanelWidget>(VBoxInfo.Widget.Get());
+		if (VBox)
+		{
+			TestEqual(TEXT("VBox has one child (the wrapper)"), VBox->GetChildrenCount(), 1);
+			TestTrue(TEXT("VBox child is the wrapper"), VBox->GetChildAt(0) == Result[0].Widget.Get());
+		}
+	});
+
+	It("Root widget is wrapped and wrapper becomes the new root", [this]()
+	{
+		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Root"), nullptr);
+		TestEqual(TEXT("TextBlock is initial root"), BP->WidgetTree->RootWidget.Get(), TextInfo.Widget.Get());
+
+		TArray<UWidget*> Widgets = { TextInfo.Widget.Get() };
+		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UVerticalBox::StaticClass());
+
+		TestEqual(TEXT("One wrapper returned"), Result.Num(), 1);
+		if (Result.Num() != 1) return;
+
+		UWidget* Wrapper = Result[0].Widget.Get();
+		TestTrue(TEXT("Wrapper is VerticalBox"), Wrapper && Wrapper->IsA<UVerticalBox>());
+		TestEqual(TEXT("Wrapper is new root"), BP->WidgetTree->RootWidget.Get(), Wrapper);
+
+		UPanelWidget* WrapperPanel = Cast<UPanelWidget>(Wrapper);
+		if (WrapperPanel)
+		{
+			TestEqual(TEXT("Wrapper has one child"), WrapperPanel->GetChildrenCount(), 1);
+			if (WrapperPanel->GetChildrenCount() > 0)
+			{
+				TestEqual(TEXT("TextBlock is child of wrapper"), WrapperPanel->GetChildAt(0), TextInfo.Widget.Get());
+			}
+		}
+	});
+
+	It("Returned FUMGWidgetInfo has correct class and non-null widget", [this]()
+	{
+		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("W"), nullptr);
+
+		TArray<UWidget*> Widgets = { TextInfo.Widget.Get() };
+		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UOverlay::StaticClass());
+
+		TestEqual(TEXT("One result"), Result.Num(), 1);
+		if (Result.Num() != 1) return;
+
+		TestNotNull(TEXT("Result widget non-null"), Result[0].Widget.Get());
+		TestTrue(TEXT("Wrapper is Overlay"), Result[0].Widget && Result[0].Widget->IsA<UOverlay>());
+	});
+
+	It("Wrapper GUID is registered in the blueprint", [this]()
+	{
+		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("GuidText"), nullptr);
+
+		TArray<UWidget*> Widgets = { TextInfo.Widget.Get() };
+		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UVerticalBox::StaticClass());
+
+		TestEqual(TEXT("One wrapper"), Result.Num(), 1);
+		if (Result.Num() == 1 && Result[0].Widget)
+		{
+			TestTrue(TEXT("Wrapper GUID registered"),
+				BP->WidgetVariableNameToGuidMap.Contains(Result[0].Widget->GetFName()));
+		}
+	});
+
+	It("Wrapper takes the wrapped widget's original slot position in the parent", [this]()
+	{
+		FUMGWidgetInfo VBoxInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
+		FUMGWidgetInfo A = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("A"), VBoxInfo.Widget);
+		FUMGWidgetInfo B = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("B"), VBoxInfo.Widget);
+		FUMGWidgetInfo C = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("C"), VBoxInfo.Widget);
+
+		// Wrap B which is at index 1 — wrapper should land at index 1
+		TArray<UWidget*> Widgets = { B.Widget.Get() };
+		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UHorizontalBox::StaticClass());
+
+		TestEqual(TEXT("One wrapper"), Result.Num(), 1);
+		UPanelWidget* VBox = Cast<UPanelWidget>(VBoxInfo.Widget.Get());
+		if (VBox && Result.Num() == 1)
+		{
+			TestEqual(TEXT("VBox still has 3 children"), VBox->GetChildrenCount(), 3);
+			TestEqual(TEXT("Index 0 is A"), VBox->GetChildAt(0)->GetFName(), A.WidgetName);
+			TestTrue(TEXT("Index 1 is the wrapper"), VBox->GetChildAt(1) == Result[0].Widget.Get());
+			TestEqual(TEXT("Index 2 is C"), VBox->GetChildAt(2)->GetFName(), C.WidgetName);
+		}
+	});
+
+	It("Multiple siblings under the same parent are placed in one wrapper", [this]()
+	{
+		FUMGWidgetInfo VBoxInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
+		FUMGWidgetInfo A = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("A"), VBoxInfo.Widget);
+		FUMGWidgetInfo B = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("B"), VBoxInfo.Widget);
+		FUMGWidgetInfo C = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("C"), VBoxInfo.Widget);
+
+		// Wrap B and C — one wrapper for both
+		TArray<UWidget*> Widgets = { B.Widget.Get(), C.Widget.Get() };
+		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UOverlay::StaticClass());
+
+		TestEqual(TEXT("One wrapper for siblings"), Result.Num(), 1);
+		if (Result.Num() != 1) return;
+
+		UPanelWidget* Wrapper = Cast<UPanelWidget>(Result[0].Widget.Get());
+		TestNotNull(TEXT("Wrapper is panel"), Wrapper);
+		if (Wrapper)
+		{
+			TestEqual(TEXT("Wrapper holds both wrapped widgets"), Wrapper->GetChildrenCount(), 2);
+		}
+
+		// VBox should now contain A and the wrapper (2 children)
+		UPanelWidget* VBox = Cast<UPanelWidget>(VBoxInfo.Widget.Get());
+		if (VBox)
+		{
+			TestEqual(TEXT("VBox has 2 children after wrap"), VBox->GetChildrenCount(), 2);
+			// A must still be directly in VBox
+			bool bAInVBox = false;
+			for (int32 i = 0; i < VBox->GetChildrenCount(); ++i)
+			{
+				if (VBox->GetChildAt(i)->GetFName() == A.WidgetName) { bAInVBox = true; }
+			}
+			TestTrue(TEXT("A is still directly in VBox"), bAInVBox);
+		}
+	});
+
+	It("Child of a selected parent is filtered out and not double-wrapped", [this]()
+	{
+		FUMGWidgetInfo VBoxInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
+		FUMGWidgetInfo Parent = UUMGToolSet::AddWidget(BP, UHorizontalBox::StaticClass(), TEXT("Parent"), VBoxInfo.Widget);
+		FUMGWidgetInfo Child  = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), Parent.Widget);
+
+		// Selecting both parent and its child — child should be silently filtered
+		TArray<UWidget*> Widgets = { Parent.Widget.Get(), Child.Widget.Get() };
+		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UOverlay::StaticClass());
+
+		TestEqual(TEXT("Only one wrapper (child filtered)"), Result.Num(), 1);
+		if (Result.Num() != 1) return;
+
+		UPanelWidget* Wrapper = Cast<UPanelWidget>(Result[0].Widget.Get());
+		if (Wrapper)
+		{
+			// Wrapper holds the HBox (the selected parent); Child is still inside the HBox
+			TestEqual(TEXT("Wrapper holds original parent"), Wrapper->GetChildrenCount(), 1);
+			if (Wrapper->GetChildrenCount() > 0)
+			{
+				TestEqual(TEXT("Wrapper's child is HBox"), Wrapper->GetChildAt(0)->GetFName(), Parent.WidgetName);
+			}
+		}
+
+		UPanelWidget* HBox = Cast<UPanelWidget>(Parent.Widget.Get());
+		if (HBox)
+		{
+			TestEqual(TEXT("Child still inside original HBox"), HBox->GetChildrenCount(), 1);
+			if (HBox->GetChildrenCount() > 0)
+			{
+				TestEqual(TEXT("Child name unchanged"), HBox->GetChildAt(0)->GetFName(), Child.WidgetName);
+			}
+		}
+	});
+
+	It("Widgets from different parents produce one wrapper per parent", [this]()
+	{
+		FUMGWidgetInfo Root   = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("Root"), nullptr);
+		FUMGWidgetInfo Panel1 = UUMGToolSet::AddWidget(BP, UHorizontalBox::StaticClass(), TEXT("Panel1"), Root.Widget);
+		FUMGWidgetInfo Panel2 = UUMGToolSet::AddWidget(BP, UHorizontalBox::StaticClass(), TEXT("Panel2"), Root.Widget);
+		FUMGWidgetInfo Child1 = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child1"), Panel1.Widget);
+		FUMGWidgetInfo Child2 = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child2"), Panel2.Widget);
+
+		TArray<UWidget*> Widgets = { Child1.Widget.Get(), Child2.Widget.Get() };
+		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UOverlay::StaticClass());
+
+		TestEqual(TEXT("Two wrappers (one per parent)"), Result.Num(), 2);
+
+		UPanelWidget* P1 = Cast<UPanelWidget>(Panel1.Widget.Get());
+		UPanelWidget* P2 = Cast<UPanelWidget>(Panel2.Widget.Get());
+		if (P1 && P2)
+		{
+			TestEqual(TEXT("Panel1 has exactly one child"), P1->GetChildrenCount(), 1);
+			TestEqual(TEXT("Panel2 has exactly one child"), P2->GetChildrenCount(), 1);
+			TestTrue(TEXT("Panel1 child is Overlay"), P1->GetChildAt(0) && P1->GetChildAt(0)->IsA<UOverlay>());
+			TestTrue(TEXT("Panel2 child is Overlay"), P2->GetChildAt(0) && P2->GetChildAt(0)->IsA<UOverlay>());
+		}
+	});
+
+	It("Blueprint compiles cleanly after wrapping", [this]()
+	{
+		FUMGWidgetInfo VBoxInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
+		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Text"), VBoxInfo.Widget);
+
+		TArray<UWidget*> Widgets = { TextInfo.Widget.Get() };
+		UUMGToolSet::WrapWidgets(BP, Widgets, UHorizontalBox::StaticClass());
+
+		bool bCompiled = UUMGToolSet::CompileWidgetBlueprint(BP);
+		TestTrue(TEXT("Compiles after wrap"), bCompiled);
+	});
+
+	It("Named slot content is wrapped in place and slot binding transfers to wrapper", [this]()
+	{
+		FUMGWidgetInfo SlotInfo = UUMGToolSet::SetNamedSlotContent(
+			BP, nullptr, FName("TestSlot"), UTextBlock::StaticClass(), FName("SlotText"));
+		TestNotNull(TEXT("Slot content created"), SlotInfo.Widget.Get());
+
+		TArray<UWidget*> Widgets = { SlotInfo.Widget.Get() };
+		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UVerticalBox::StaticClass());
+
+		TestEqual(TEXT("One wrapper created for named slot"), Result.Num(), 1);
+		if (Result.Num() != 1) return;
+
+		UWidget* Wrapper = Result[0].Widget.Get();
+		TestTrue(TEXT("Wrapper is VerticalBox"), Wrapper && Wrapper->IsA<UVerticalBox>());
+
+		// The named slot must now point to the wrapper, not the original TextBlock
+		TArray<FUMGNamedSlotEntry> Slots = UUMGToolSet::GetNamedSlots(BP);
+		bool bSlotPointsToWrapper = Slots.ContainsByPredicate([&](const FUMGNamedSlotEntry& Entry)
+		{
+			return Entry.SlotName == FName("TestSlot") && Entry.ContentWidget == Wrapper;
+		});
+		TestTrue(TEXT("Named slot now contains the wrapper"), bSlotPointsToWrapper);
+
+		// Original TextBlock should be a child of the wrapper
+		UPanelWidget* WrapperPanel = Cast<UPanelWidget>(Wrapper);
+		if (WrapperPanel)
+		{
+			TestEqual(TEXT("Wrapper holds the original slot content"), WrapperPanel->GetChildrenCount(), 1);
+			if (WrapperPanel->GetChildrenCount() > 0)
+			{
+				TestEqual(TEXT("SlotText is child of wrapper"), WrapperPanel->GetChildAt(0)->GetFName(), SlotInfo.WidgetName);
+			}
+		}
+	});
+
+	// ---- Error / Null paths ----
+
+	It("Null WidgetBlueprint returns empty array", [this]()
+	{
+		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("X"), nullptr);
+		TArray<UWidget*> Widgets = { TextInfo.Widget.Get() };
+		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(nullptr, Widgets, UVerticalBox::StaticClass());
+		TestEqual(TEXT("Empty result on null BP"), Result.Num(), 0);
+	});
+
+	It("Null WrapperClass returns empty array", [this]()
+	{
+		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("X"), nullptr);
+		TArray<UWidget*> Widgets = { TextInfo.Widget.Get() };
+		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, nullptr);
+		TestEqual(TEXT("Empty result on null class"), Result.Num(), 0);
+	});
+
+	It("Empty widgets array returns empty array", [this]()
+	{
+		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, TArray<UWidget*>{}, UVerticalBox::StaticClass());
+		TestEqual(TEXT("Empty result on empty array"), Result.Num(), 0);
+	});
+
+	// ---- Edge Cases ----
+
+	It("Widget removed from tree is skipped without crash", [this]()
+	{
+		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("ToRemove"), nullptr);
+		UWidget* RemovedWidget = TextInfo.Widget.Get();
+
+		// Remove the widget from the tree — it has no parent, no named slot host, and is no longer root
+		UUMGToolSet::RemoveWidget(BP, RemovedWidget);
+
+		TArray<UWidget*> Widgets = { RemovedWidget };
+		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UVerticalBox::StaticClass());
+		TestEqual(TEXT("Detached widget skipped, no wrapper created"), Result.Num(), 0);
+	});
+
+	It("Single wrapped widget is visible in GetWidgets under the wrapper", [this]()
+	{
+		FUMGWidgetInfo VBoxInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
+		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Text"), VBoxInfo.Widget);
+
+		TArray<UWidget*> Widgets = { TextInfo.Widget.Get() };
+		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UHorizontalBox::StaticClass());
+		TestEqual(TEXT("One wrapper"), Result.Num(), 1);
+
+		FUMGWidgetTreeInfo TreeInfo = UUMGToolSet::GetWidgets(BP);
+		// Tree should have: VBox, HBox (wrapper), TextBlock — 3 widgets total
+		TestEqual(TEXT("Tree has 3 widgets after wrap"), TreeInfo.Widgets.Num(), 3);
+
+		// Verify parent pointers in tree reflect new hierarchy: VBox → HBox → TextBlock
+		const FUMGWidgetInfo* HBoxEntry = TreeInfo.Widgets.FindByPredicate([&](const FUMGWidgetInfo& W)
+		{
+			return Result.Num() > 0 && W.Widget == Result[0].Widget;
+		});
+		const FUMGWidgetInfo* TextEntry = TreeInfo.Widgets.FindByPredicate([&](const FUMGWidgetInfo& W)
+		{
+			return W.WidgetName == TextInfo.WidgetName;
+		});
+
+		TestNotNull(TEXT("HBox entry found in GetWidgets"), HBoxEntry);
+		TestNotNull(TEXT("TextBlock entry found in GetWidgets"), TextEntry);
+		if (HBoxEntry)
+		{
+			TestTrue(TEXT("HBox parent is VBox"), HBoxEntry->Parent == VBoxInfo.Widget);
+		}
+		if (TextEntry)
+		{
+			TestTrue(TEXT("TextBlock parent is HBox wrapper"), Result.Num() > 0 && TextEntry->Parent == Result[0].Widget);
+		}
+	});
 }
 
 // ============================================================================

@@ -665,116 +665,18 @@ void FWidgetBlueprintEditorUtils::BuildWrapWithMenu(FMenuBuilder& Menu, TSharedR
 				FText::GetEmpty(),
 				FSlateIcon(),
 				FUIAction(
-					FExecuteAction::CreateStatic(&FWidgetBlueprintEditorUtils::WrapWidgets, BlueprintEditor, BP, Widgets, WrapperClass),
+					FExecuteAction::CreateLambda([WeakBlueprintEditor = TWeakPtr<FWidgetBlueprintEditor>(BlueprintEditor), BP, Widgets, WrapperClass]()
+					{
+						if (TSharedPtr<FWidgetBlueprintEditor> PinnedEditor = WeakBlueprintEditor.Pin())
+						{
+							FWidgetBlueprintOperationUtils::WrapWidgets(PinnedEditor.Get(), BP, Widgets, WrapperClass);
+						}
+					}),
 					FCanExecuteAction()
 				));
 		}
 	}
 	Menu.EndSection();
-}
-
-void FWidgetBlueprintEditorUtils::WrapWidgets(TSharedRef<FWidgetBlueprintEditor> BlueprintEditor, UWidgetBlueprint* BP, TSet<FWidgetReference> Widgets, UClass* WidgetClass)
-{
-	const FScopedTransaction Transaction(LOCTEXT("WrapWidgets", "Wrap Widgets"));
-
-	TSharedPtr<FWidgetTemplateClass> Template = MakeShareable(new FWidgetTemplateClass(WidgetClass));
-	
-	// When selecting multiple widgets, we only want to create a new wrapping widget around the root-most set of widgets
-	// So find any that children of other selected widgets, and skip them (because their parents will be wrapped)
-	TSet<FWidgetReference> WidgetsToRemove;
-	for (FWidgetReference& Item : Widgets)
-	{
-		int32 OutIndex;
-		UPanelWidget* CurrentParent = BP->WidgetTree->FindWidgetParent(Item.GetTemplate(), OutIndex);
-		for (FWidgetReference& OtherItem : Widgets)
-		{
-			if (OtherItem.GetTemplate() == CurrentParent)
-			{
-				WidgetsToRemove.Add(Item);
-				break;
-			}
-		}
-	}
-	for (FWidgetReference& Item : WidgetsToRemove)
-	{
-		Widgets.Remove(Item);
-	}
-	WidgetsToRemove.Empty();
-
-	// Old Parent -> New Parent Map
-	TMap<UPanelWidget*, UPanelWidget*> OldParentToNewParent;
-
-	for (FWidgetReference& Item : Widgets)
-	{
-		int32 OutIndex;
-		UWidget* Widget = Item.GetTemplate();
-		UPanelWidget* CurrentParent = BP->WidgetTree->FindWidgetParent(Widget, OutIndex);
-		TScriptInterface<INamedSlotInterface> NamedSlotHost = FindNamedSlotHostForContent(Widget, BP->WidgetTree);
-
-		// If the widget doesn't currently have a slot or parent, and isn't the root, ignore it.
-		if (NamedSlotHost == nullptr && CurrentParent == nullptr && Widget != BP->WidgetTree->RootWidget)
-		{
-			continue;
-		}
-
-		Widget->Modify();
-		BP->WidgetTree->SetFlags(RF_Transactional);
-		BP->WidgetTree->Modify();
-
-		if (NamedSlotHost)
-		{
-			// If this is a named slot, we need to properly remove and reassign the slot content
-			if (UObject* NamedSlotObject = NamedSlotHost.GetObject())
-			{
-				NamedSlotObject->SetFlags(RF_Transactional);
-				NamedSlotObject->Modify();
-
-				UPanelWidget* NewSlotContents = CastChecked<UPanelWidget>(Template->Create(BP->WidgetTree));
-				NewSlotContents->SetDesignerFlags(BlueprintEditor->GetCurrentDesignerFlags());
-
-				BP->OnVariableAdded(NewSlotContents->GetFName());
-
-				FWidgetBlueprintEditorUtils::ReplaceNamedSlotHostContent(Widget, NamedSlotHost, NewSlotContents);
-
-				NewSlotContents->AddChild(Widget);
-
-			}
-		}
-		else if (CurrentParent)
-		{
-			UPanelWidget*& NewWrapperWidget = OldParentToNewParent.FindOrAdd(CurrentParent);
-			if (NewWrapperWidget == nullptr || !NewWrapperWidget->CanAddMoreChildren())
-			{
-				NewWrapperWidget = CastChecked<UPanelWidget>(Template->Create(BP->WidgetTree));
-				NewWrapperWidget->SetDesignerFlags(BlueprintEditor->GetCurrentDesignerFlags());
-
-				BP->OnVariableAdded(NewWrapperWidget->GetFName());
-
-				CurrentParent->SetFlags(RF_Transactional);
-				CurrentParent->Modify();
-				CurrentParent->ReplaceChildAt(OutIndex, NewWrapperWidget);
-			}
-
-			if (NewWrapperWidget != nullptr && NewWrapperWidget->CanAddMoreChildren())
-			{
-				NewWrapperWidget->Modify();
-				NewWrapperWidget->AddChild(Widget);
-			}
-		}
-		else
-		{
-			UPanelWidget* NewRootContents = CastChecked<UPanelWidget>(Template->Create(BP->WidgetTree));
-			NewRootContents->SetDesignerFlags(BlueprintEditor->GetCurrentDesignerFlags());
-
-			BP->OnVariableAdded(NewRootContents->GetFName());
-
-			BP->WidgetTree->RootWidget = NewRootContents;
-			NewRootContents->AddChild(Widget);
-		}
-
-	}
-
-	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
 }
 
 void FWidgetBlueprintEditorUtils::BuildReplaceWithMenu(FMenuBuilder& Menu, TSharedRef<FWidgetBlueprintEditor> BlueprintEditor, UWidgetBlueprint* BP, TSet<FWidgetReference> Widgets)
@@ -807,7 +709,7 @@ void FWidgetBlueprintEditorUtils::BuildReplaceWithMenu(FMenuBuilder& Menu, TShar
 					LOCTEXT("ReplaceWithChildTooltip", "Remove this widget and insert the children of this widget into the parent."),
 					FSlateIcon(),
 					FUIAction(
-						FExecuteAction::CreateStatic(&FWidgetBlueprintEditorUtils::ReplaceWidgetWithChildren, BlueprintEditor, BP, Widget),
+						FExecuteAction::CreateStatic(&FWidgetBlueprintOperationUtils::ReplaceWidgetWithChild, BP, Widget),
 						FCanExecuteAction()
 					));
 
@@ -827,7 +729,7 @@ void FWidgetBlueprintEditorUtils::BuildReplaceWithMenu(FMenuBuilder& Menu, TShar
 							FText::Format(LOCTEXT("ReplaceWithNamedSlotTooltip", "Remove this widget and insert '{0}' content into the parent."), SlotNameTxt),
 							FSlateIcon(),
 							FUIAction(
-								FExecuteAction::CreateStatic(&FWidgetBlueprintEditorUtils::ReplaceWidgetWithNamedSlot, BlueprintEditor, BP, Widget, SlotName),
+								FExecuteAction::CreateStatic(&FWidgetBlueprintOperationUtils::ReplaceWidgetWithNamedSlot, BP, Widget, SlotName),
 								FCanExecuteAction()
 							));
 					}
@@ -988,122 +890,6 @@ bool FWidgetBlueprintEditorUtils::CanBeReplacedWithTemplate(TSharedRef<FWidgetBl
 	}
 	
 	return true;
-}
-
-void FWidgetBlueprintEditorUtils::ReplaceWidgetWithChildren(TSharedRef<FWidgetBlueprintEditor> BlueprintEditor, UWidgetBlueprint* BP, FWidgetReference Widget)
-{
-	FScopedTransaction Transaction(LOCTEXT("ReplaceWidgets", "Replace Widgets"));
-	
-	TSet<FWidgetReference> WidgetsToDelete;
-	WidgetsToDelete.Add(Widget);
-
-	TArray<UWidget*> UsedVariables;
-	TArray<FText> WidgetNames;
-
-	const bool bIncludeChildrenVariables = false;
-	FindUsedVariablesForWidgets(ResolveWidgetTemplates(WidgetsToDelete), BP, UsedVariables, WidgetNames, bIncludeChildrenVariables);
-
-	if (UsedVariables.Num() != 0 && !ShouldContinueReplaceOperation(BP, WidgetNames))
-	{
-		Transaction.Cancel();
-		return;
-	}
-
-	if ( UPanelWidget* ExistingPanelTemplate = Cast<UPanelWidget>(Widget.GetTemplate()) )
-	{
-		UWidget* FirstChildTemplate = ExistingPanelTemplate->GetChildAt(0);
-
-		ExistingPanelTemplate->SetFlags(RF_Transactional);
-		ExistingPanelTemplate->Modify();
-
-		FirstChildTemplate->SetFlags(RF_Transactional);
-		FirstChildTemplate->Modify();
-
-		// Look if the Widget to replace is a NamedSlot.
-		if (TScriptInterface<INamedSlotInterface> NamedSlotHost = FindNamedSlotHostForContent(ExistingPanelTemplate, BP->WidgetTree))
-		{
-			ReplaceNamedSlotHostContent(ExistingPanelTemplate, NamedSlotHost, FirstChildTemplate);
-		}
-		else if (UPanelWidget* PanelParentTemplate = ExistingPanelTemplate->GetParent())
-		{
-			PanelParentTemplate->Modify();
-
-			FirstChildTemplate->RemoveFromParent();
-			PanelParentTemplate->ReplaceChild(ExistingPanelTemplate, FirstChildTemplate);
-		}
-		else if ( ExistingPanelTemplate == BP->WidgetTree->RootWidget )
-		{
-			FirstChildTemplate->RemoveFromParent();
-
-			BP->WidgetTree->Modify();
-			BP->WidgetTree->RootWidget = FirstChildTemplate;
-		}
-		else
-		{
-			Transaction.Cancel();
-			return;
-		}
-
-		// Delete the widget that has been replaced
-		DeleteWidgets(BP, ResolveWidgetTemplates(WidgetsToDelete), EDeleteWidgetWarningType::DeleteSilently);
-
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
-	}
-}
-
-void FWidgetBlueprintEditorUtils::ReplaceWidgetWithNamedSlot(TSharedRef<FWidgetBlueprintEditor> BlueprintEditor, UWidgetBlueprint* BP, FWidgetReference Widget, FName NamedSlot)
-{
-	UWidget* WidgetTemplate = Widget.GetTemplate();
-	if (INamedSlotInterface* ExistingNamedSlotContainerTemplate = Cast<INamedSlotInterface>(WidgetTemplate))
-	{
-		UWidget* NamedSlotContentTemplate = ExistingNamedSlotContainerTemplate->GetContentForSlot(NamedSlot);
-
-		FScopedTransaction Transaction(LOCTEXT("ReplaceWidgets", "Replace Widgets"));
-
-		WidgetTemplate->SetFlags(RF_Transactional);
-		WidgetTemplate->Modify();
-
-		NamedSlotContentTemplate->SetFlags(RF_Transactional);
-		NamedSlotContentTemplate->Modify();
-
-		// Look if the Widget to replace is a NamedSlot.
-		if (TScriptInterface<INamedSlotInterface> NamedSlotHost = FindNamedSlotHostForContent(WidgetTemplate, BP->WidgetTree))
-		{
-			ReplaceNamedSlotHostContent(WidgetTemplate, NamedSlotHost, NamedSlotContentTemplate);
-		}
-		else if (UPanelWidget* PanelParentTemplate = WidgetTemplate->GetParent())
-		{
-			PanelParentTemplate->Modify();
-
-			if (TScriptInterface<INamedSlotInterface> ContentNamedSlotHost = FindNamedSlotHostForContent(NamedSlotContentTemplate, BP->WidgetTree))
-			{
-				FWidgetBlueprintEditorUtils::RemoveNamedSlotHostContent(NamedSlotContentTemplate, ContentNamedSlotHost);
-			}
-
-			PanelParentTemplate->ReplaceChild(WidgetTemplate, NamedSlotContentTemplate);
-		}
-		else if (WidgetTemplate == BP->WidgetTree->RootWidget)
-		{
-			if (UPanelWidget* Parent = NamedSlotContentTemplate->GetParent())
-			{
-				Parent->Modify();
-				NamedSlotContentTemplate->RemoveFromParent();
-			}
-
-			BP->WidgetTree->Modify();
-			BP->WidgetTree->RootWidget = NamedSlotContentTemplate;
-		}
-		else
-		{
-			Transaction.Cancel();
-			return;
-		}
-
-		// Remove the widget replaced
-		DeleteWidgets(BP, {Widget.GetTemplate()}, EDeleteWidgetWarningType::WarnAndAskUser);
-
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
-	}
 }
 
 void FWidgetBlueprintEditorUtils::ReplaceWidgets(UWidgetBlueprint* BP, TSet<UWidget*> Widgets, UClass* WidgetClass, EReplaceWidgetNamingMethod NewWidgetNamingMethod)

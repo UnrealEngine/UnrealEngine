@@ -481,6 +481,27 @@ bool UUMGToolSet::BindToEventProperty(UWidgetBlueprint* WidgetBlueprint, const F
 	return bResult;
 }
 
+TArray<FUMGWidgetInfo> UUMGToolSet::WrapWidgets(UWidgetBlueprint* WidgetBlueprint, TArray<UWidget*> Widgets, TSubclassOf<UPanelWidget> WrapperClass)
+{
+	TArray<FUMGWidgetInfo> Result;
+
+	if (!WidgetBlueprint || !WrapperClass.Get() || Widgets.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("WrapWidgets: WidgetBlueprint, WrapperClass, and at least one Widget are required."));
+		return Result;
+	}
+
+	TArray<UWidget*> NewWrappers = FWidgetBlueprintOperationUtils::WrapWidgets(WidgetBlueprint, Widgets, WrapperClass.Get());
+
+	for (UWidget* Wrapper : NewWrappers)
+	{
+		UPanelWidget* ParentOfWrapper = Wrapper->Slot ? Cast<UPanelWidget>(Wrapper->Slot->Parent) : nullptr;
+		Result.Add(Private::MakeWidgetInfo(Wrapper, ParentOfWrapper, WidgetBlueprint));
+	}
+
+	return Result;
+}
+
 FUMGWidgetInfo UUMGToolSet::AddWidget(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UWidget> WidgetClass, const FString& WidgetDisplayName, UWidget* ParentWidget, int32 ChildIndex)
 {
 	FUMGWidgetInfo EmptyInfo;
@@ -924,6 +945,28 @@ FWidgetReplacementReport UUMGToolSet::ReplaceWidgetWithTemplate(UWidgetBlueprint
 
 	Report.bSuccess = true;
 	return Report;
+}
+
+bool UUMGToolSet::ReplaceWidgetWithNamedSlot(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, FName NamedSlot)
+{
+	FText OutErrorMessage;
+	if (!FWidgetBlueprintOperationUtils::ReplaceWidgetWithNamedSlot(WidgetBlueprint, WidgetToReplace, NamedSlot, OutErrorMessage))
+	{
+		UKismetSystemLibrary::RaiseScriptError(OutErrorMessage.ToString());
+		return false;
+	}
+	return true;
+}
+
+bool UUMGToolSet::ReplaceWidgetWithChild(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace)
+{
+	FText OutErrorMessage;
+	if (!FWidgetBlueprintOperationUtils::ReplaceWidgetWithChild(WidgetBlueprint, WidgetToReplace, OutErrorMessage))
+	{
+		UKismetSystemLibrary::RaiseScriptError(OutErrorMessage.ToString());
+		return false;
+	}
+	return true;
 }
 
 TArray<FSoftObjectPath> UUMGToolSet::ListWidgetBlueprints(const FString& FolderPath)

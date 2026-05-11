@@ -395,6 +395,20 @@ public:
 	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
 	static bool BindToEventProperty(UWidgetBlueprint* WidgetBlueprint, const FName EventName, FName PropertyName, UClass* PropertyClass);
 
+	/**
+	 * Wraps one or more widgets in a new panel widget of the specified class.
+	 * Only the root-most widgets in the selection are wrapped — children of other selected widgets
+	 * are skipped because their parent will be wrapped. Returns info for each newly created wrapper.
+	 *
+	 * Use ObjectTools.list_properties on each returned Widget and Slot to discover property names
+	 * before calling set_properties (padding, alignment, anchors, etc. vary per panel class).
+	 *
+	 * @param WidgetBlueprint The widget blueprint to modify.
+	 * @param Widgets         The widgets to wrap. Must all be in WidgetBlueprint's tree.
+	 * @param WrapperClass    The panel widget class to wrap with (must be a UPanelWidget subclass).
+	 */
+	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	static TArray<FUMGWidgetInfo> WrapWidgets(UWidgetBlueprint* WidgetBlueprint, TArray<UWidget*> Widgets, TSubclassOf<UPanelWidget> WrapperClass);
 
 	// ---- UI Components ----
 
@@ -448,6 +462,30 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
 	static FWidgetReplacementReport ReplaceWidgetWithTemplate(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, TSubclassOf<UWidget> TemplateClass);
+
+	/**
+	 * Replaces a host widget with the content of one of its named slots. The host must implement
+	 * INamedSlotInterface (e.g., a UUserWidget exposing named slots). The slot's content widget is
+	 * moved up to take the host's place in the tree.
+	 *
+	 * @param WidgetBlueprint    The widget blueprint containing the host widget.
+	 * @param WidgetToReplace    The host widget to replace.
+	 * @param NamedSlot          The slot whose content replaces WidgetToReplace.
+	 * @return true on success, false if validation failed.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	static bool ReplaceWidgetWithNamedSlot(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, FName NamedSlot);
+
+	/**
+	 * Replaces a panel widget with its first child, removing the panel from the tree.
+	 * The widget to replace must be a UPanelWidget with only one child.
+	 *
+	 * @param WidgetBlueprint    The widget blueprint containing the panel widget.
+	 * @param WidgetToReplace    The panel widget to replace with its first child.
+	 * @return true on success, false if validation failed.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	static bool ReplaceWidgetWithChild(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace);
 
 	// ---- Lifecycle ----
 
