@@ -63,7 +63,7 @@ namespace uba
 		virtual bool PrepareProcess(ProcessImpl& process, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir) override;
 		virtual Vector<tchar>& GetProcessEnvironmentVariables() override;
 		virtual bool ProcessThreadStart(ProcessImpl& process) override;
-		virtual bool CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, const StringView& fileName, const StringKey& fileNameKey, ProcessImpl& process, const ApplicationRules& rules) override;
+		virtual bool CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, StringView fileName, StringKey fileNameKey, ProcessImpl& process, const ApplicationRules& rules) override;
 		virtual bool DeleteFile(DeleteFileResponse& out, const DeleteFileMessage& msg) override;
 		virtual bool MoveFile(MoveFileResponse& out, const MoveFileMessage& msg) override;
 		virtual bool Chmod(ChmodResponse& out, const ChmodMessage& msg) override;
@@ -111,7 +111,8 @@ namespace uba
 		void SendPing(u64 memAvail, u64 memTotal);
 		void SendLogEntry(StringView text, LogEntryType type = LogEntryType_Info, bool ack = false);
 		bool SendRootsHandle(RootsHandle rootsHandle);
-		void SendLogFileToServer(ProcessImpl& pi);
+		void SendLogFilesToServer(ProcessImpl& pi);
+		void GetLogFiles(List<WrittenFile>& outLogFiles, ProcessImpl& pi);
 		void GetLogFileName(StringBufferBase& out, const tchar* logFile, const tchar* arguments, u32 processId);
 		u32 WriteLogLines(BinaryWriter& writer, ProcessImpl& process);
 		bool ParseDirectoryTable();

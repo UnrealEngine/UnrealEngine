@@ -146,6 +146,8 @@ namespace uba
 
 		struct OverflowedWrittenFilesMessage;
 
+		struct MoveSource { TString name; TString backedName; };
+
 		struct Shared
 		{
 			Futex writtenFilesLock;
@@ -154,7 +156,17 @@ namespace uba
 			DirectoryTableOverlay overlay;
 			TString m_tempPath;
 			u32 m_tempPathId = ~0u;
+		
+			Set<TString> createdDirectories;
+			Set<TString> removedDirectories;
+			Set<TString> deletedFiles;
+			Map<TString, MoveSource> movedFiles; // To, From (note it is backwards). From can have backedName so we can turn it to a write if source gets overwritten
+
+			#if !PLATFORM_WINDOWS
+			Map<TString, TString> symlinks;
+			#endif
 		};
+
 		OverflowedWrittenFilesMessage* m_firstOverflowMessage = nullptr;
 
 		u32 m_nativeProcessId = 0;

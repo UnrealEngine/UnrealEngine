@@ -990,7 +990,7 @@ namespace uba
 			for (auto i=m_fileMappingsThatCanBeFreed.begin(), e=m_fileMappingsThatCanBeFreed.end(); i!=e;)
 			{
 				auto inc = MakeGuard([&]() { ++i;  });
-				if (i->second < now)
+				if (i->second > now)
 					continue;
 
 				SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
@@ -1215,12 +1215,29 @@ namespace uba
 			};
 
 		bool parseRes;
+		// $ORIGIN for RUNPATH: realpath the binary so symlinks resolve to lib parent (ld.so semantics).
+		StringView originalDir(applicationDir, u32(applicationDirEnd - applicationDir));
+		StringBuffer<512> realDir;
+		#if PLATFORM_LINUX
+		{
+			char realBin[512];
+			if (realpath(temp3.data, realBin))
+			{
+				if (const tchar* lastSlash = TStrrchr(realBin, PathSeparator))
+				{
+					u32 dirLen = u32((lastSlash - realBin) + 1);
+					realDir.Append(realBin, dirLen);
+					originalDir = StringView(realDir.data, realDir.count);
+				}
+			}
+		}
+		#endif
 		#if !PLATFORM_LINUX
 		if (isLinuxBinary)
-			parseRes = linux::ParseBinary(temp3, ToView(applicationDir), info, handleImport, errorStr);
+			parseRes = linux::ParseBinary(temp3, originalDir, info, handleImport, errorStr);
 		else
 		#endif
-			parseRes = ParseBinary(temp3, ToView(applicationDir), info, handleImport, errorStr);
+			parseRes = ParseBinary(temp3, originalDir, info, handleImport, errorStr);
 
 		if (!parseRes)
 		{
@@ -1242,9 +1259,18 @@ namespace uba
 						StringView shebang((const char*)mem+2, u32(i-2));
 						if (shebang.StartsWith("/usr/bin/env"))
 							shebang = shebang.Skip(13).Trim();
+							
+						// Strip args after interpreter path.
+						u32 sp = 0;
+						while (sp < shebang.count && shebang.data[sp] != ' ' && shebang.data[sp] != '\t')
+							++sp;
+						shebang = StringView(shebang.data, sp);
+
 						out.modules.clear();
 						out.isShebang = true;
-						if (!m_searchPathCache.SearchPathForFile(m_logger, temp3.Clear(), shebang, StringView(applicationDir, u32(applicationDirEnd - applicationDir)), {}))
+						if (IsAbsolutePath(shebang))
+							temp3.Clear().Append(shebang);
+						else if (!m_searchPathCache.SearchPathForFile(m_logger, temp3.Clear(), shebang, StringView(applicationDir, u32(applicationDirEnd - applicationDir)), {}))
 							return m_logger.Error(TC("Failed to find binary for shebang %.*s"), shebang.count, shebang.data);
 						readFile.Close();
 						handledImports.clear();
@@ -1429,6 +1455,9 @@ namespace uba
 
 		m_fileMappingTableHandle = FileMapping_Create(m_logger, PAGE_READWRITE, FileMappingTableMaxSize, nullptr, TC("FileMappings"));
 		UBA_ASSERT(m_fileMappingTableHandle.IsValid());
+		if (!m_fileMappingTableHandle.IsValid())
+			return false;
+
 		m_fileMappingTableMem = FileMapping_Map(m_logger, m_fileMappingTableHandle, FILE_MAP_WRITE, 0, FileMappingTableMaxSize, m_allowDiscardVirtualMemory);
 		LockMemory(m_logger, m_fileMappingTableMem, FileMappingTableMaxSize, TC("FileMappings"));
 		UBA_ASSERT(m_fileMappingTableMem);
@@ -2178,12 +2207,13 @@ namespace uba
 		#if PLATFORM_LINUX
 		if (!reapZombies)
 			return;
-		while (true)
+		for (auto& handle : deadProcesses)
 		{
+			auto& process = *(ProcessImpl*)handle.m_process;
+			u32 pid = process.m_nativeProcessId;
+			if (pid == 0) continue;
 			int status = 0;
-			pid_t r = waitpid(-1, &status, WNOHANG);
-			if (r <= 0) break;  // 0 = no zombies right now, -1 = ECHILD (no children at all)
-			// optionally log r and status
+			waitpid(static_cast<pid_t>(pid), &status, WNOHANG);
 		}
 		#endif
 	}
@@ -2683,24 +2713,25 @@ namespace uba
 
 		if (m_runningRemote)
 		{
-			if (!fileName.StartsWith(process.m_shared.m_tempPath))
+			SCOPED_FUTEX(process.m_shared.writtenFilesLock, writtenLock);
+			auto wfIt = process.m_shared.writtenFiles.find(fileNameKey);
+			if (wfIt != process.m_shared.writtenFiles.end() && !wfIt->second.backedName.empty())
 			{
-				SCOPED_FUTEX(m_outputFilesLock, lock);
-				auto insres = m_outputFiles.try_emplace(fileName.data);
-				if (insres.second)
-				{
-					out.fileName.Append(m_sessionOutputDir).Append(KeyToString(fileNameKey));
-					insres.first->second = out.fileName.data;
-				}
-				else
-				{
-					out.fileName.Append(insres.first->second.c_str());
-				}
+				out.fileName.Append(wfIt->second.backedName);
 			}
 			else
 			{
-				// We need to create fake names because the file could be under a sub directory under temp and we don't create dirs
-				out.fileName.Append(process.m_shared.m_tempPath).Append(KeyToString(fileNameKey));
+				if (fileName.StartsWith(process.m_shared.m_tempPath))
+				{
+					// We need to create fake names because the file could be under a sub directory under temp and we don't create dirs
+					out.fileName.Append(process.m_shared.m_tempPath).Append(KeyToString(fileNameKey));
+				}
+				else
+				{
+					Guid g;
+					CreateGuid(g);
+					out.fileName.Append(m_sessionOutputDir).Append(GuidToString(g).data);
+				}
 			}
 		}
 		else
@@ -2720,11 +2751,7 @@ namespace uba
 		activeFile.nameKey = fileNameKey;
 		activeFile.owner = &msg.process;
 
-		// Wire-format invariant: out.fileName must be absolute (or one of
-		// the marker prefixes the detour understands). The detour stores
-		// this as info.name and later passes it to the kernel via
-		// prep.tempFileName -> open(); kernel cwd may not match UBA's
-		// tracked cwd after a Shared_chdir.
+		// Wire invariant: absolute or marker-prefixed (detour passes this to kernel open via tempFileName).
 		UBA_ASSERTF(out.fileName.count == 0
 			|| IsAbsolutePath(out.fileName.data)
 			|| out.fileName.data[0] == '#'
@@ -2737,7 +2764,7 @@ namespace uba
 		return true;
 	}
 
-	bool Session::CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, const StringView& fileName, const StringKey& fileNameKey, ProcessImpl& process, const ApplicationRules& rules)
+	bool Session::CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, StringView fileName, StringKey fileNameKey, ProcessImpl& process, const ApplicationRules& rules)
 	{
 		auto tableSizeGuard = MakeGuard([&]()
 			{
@@ -3054,15 +3081,26 @@ namespace uba
 		UBA_ASSERT(fileSize != InvalidValue);
 		if (!msg.newName.IsEmpty())
 		{
-			RegisterOverlayDelete(shared.overlay, activeFile.nameKey, activeFile.name);
-			RegisterOverlayCreateOrWrite(shared.overlay, msg.newNameKey, msg.newName, fileSize, lastWriteTime, attributes);
+			OverlayEditScope scope(shared.overlay);
+			RegisterOverlayDelete(scope, activeFile.nameKey, activeFile.name);
+			RegisterOverlayCreateOrWrite(scope, msg.newNameKey, msg.newName, fileSize, lastWriteTime, attributes);
+
+			// Atomic-replace (unlink A → open A.tmp → rename-while-open → close): clear any prior
+			// delete/move on newName so finalize doesn't leak a stale DeleteFile alongside upload.
+			shared.deletedFiles.erase(msg.newName.data);
+			shared.movedFiles.erase(msg.newName.data);
+
 			//TraceWrittenFile(msg.process.m_id, msg.newName, fileSize);
 		}
 		else if (msg.deleteOnClose)
-			RegisterOverlayDelete(shared.overlay, activeFile.nameKey, activeFile.name);
+		{
+			OverlayEditScope scope(shared.overlay);
+			RegisterOverlayDelete(scope, activeFile.nameKey, activeFile.name);
+		}
 		else
 		{
-			RegisterOverlayCreateOrWrite(shared.overlay, activeFile.nameKey, activeFile.name, fileSize, lastWriteTime, attributes);
+			OverlayEditScope scope(shared.overlay);
+			RegisterOverlayCreateOrWrite(scope, activeFile.nameKey, activeFile.name, fileSize, lastWriteTime, attributes);
 			//TraceWrittenFile(msg.process.m_id, activeFile.name, fileSize);
 		}
 
@@ -3072,6 +3110,8 @@ namespace uba
 
 	bool Session::DeleteFile(DeleteFileResponse& out, const DeleteFileMessage& msg)
 	{
+		UBA_ASSERT(!m_runningRemote); // Only implemented for local
+
 		out.result = true;
 		bool deleteRealFile = true;
 
@@ -3079,11 +3119,6 @@ namespace uba
 		{
 			SCOPED_FUTEX(m_activeFilesLock, lock);
 			m_activeFiles.erase(msg.closeId);
-		}
-
-		{
-			SCOPED_FUTEX(m_outputFilesLock, lock);
-			m_outputFiles.erase(msg.fileName.data);
 		}
 
 		auto& shared = msg.process.m_shared;
@@ -3109,7 +3144,16 @@ namespace uba
 			out.result = uba::DeleteFileW(msg.fileName.data);
 		out.errorCode = GetLastError();
 
-		RegisterOverlayDelete(shared.overlay, msg.fileNameKey, msg.fileName);
+		{
+			OverlayEditScope scope(shared.overlay);
+			RegisterOverlayDelete(scope, msg.fileNameKey, msg.fileName);
+
+			#if !PLATFORM_WINDOWS
+			shared.symlinks.erase(msg.fileName.data);
+			#endif
+			shared.movedFiles.erase(msg.fileName.data);
+			shared.deletedFiles.emplace(msg.fileName.data);
+		}
 
 		out.directoryTableSize = GetDirectoryTableSize(&msg.process.m_shared.overlay);
 		return true;
@@ -3158,16 +3202,29 @@ namespace uba
 
 	bool Session::MoveFile(MoveFileResponse& out, const MoveFileMessage& msg)
 	{
+		// Local-only: disk + per-process overlay; main dirtable stays clean.
+		UBA_ASSERT(!m_runningRemote);
+
 		auto& process = msg.process;
 		bool isMoved = false;
 		auto& shared = process.m_shared;
 
 		auto updateDirTable = [&]()
 			{
-				RegisterOverlayCreateOrWrite(shared.overlay, msg.toKey, msg.toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes);
-				//if (RegisterCreateFileForWrite(msg.toKey, msg.toName, &shared.overlay, msg.fileSize, msg.lastWriteTime, msg.fileAttributes, true, true))
-				//	TraceWrittenFile(process.m_id, msg.toName, 0);
-				RegisterOverlayDelete(shared.overlay, msg.fromKey, msg.fromName);
+				OverlayEditScope scope(shared.overlay);
+				RegisterOverlayDelete(scope, msg.fromKey, msg.fromName);
+				RegisterOverlayCreateOrWrite(scope, msg.toKey, msg.toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes, msg.symlinkContent);
+
+				// Track end-state only (ops were applied to disk above).
+				shared.movedFiles.erase(msg.fromName.data);
+				shared.movedFiles.try_emplace(msg.toName.data);
+				shared.deletedFiles.erase(msg.toName.data);
+				shared.deletedFiles.emplace(msg.fromName.data);
+
+				#if !PLATFORM_WINDOWS
+				UBA_ASSERT(shared.symlinks.find(msg.toName.data) == shared.symlinks.end());
+				shared.symlinks.erase(msg.fromName.data);
+				#endif
 			};
 
 
@@ -3233,13 +3290,15 @@ namespace uba
 		#if PLATFORM_WINDOWS
 		UBA_ASSERT(false); // This is not used
 		#else
+		
+		// TODO: This entire function should use overlays
 		out.errorCode = 0;
 		if (chmod(msg.fileName.data, (mode_t)msg.fileMode) == 0)
 		{
 			auto& shared = msg.process.m_shared;
-			// Should use overlay
-			// RegisterOverlayCreateOrWrite(shared.overlay, msg.fileNameKey, msg.fileName, f.memoryWritten, f.lastWriteTime, f.attributes);
-			RegisterCreateFileForWrite(msg.fileNameKey, msg.fileName, 0, 0, 0, true, true);
+			// Session-temp paths are per-process scratch; RegisterCreateFileForWrite asserts !IsInTemp.
+			if (!IsInTemp(msg.fileName))
+				RegisterCreateFileForWrite(msg.fileNameKey, msg.fileName, 0, 0, 0, true, true);
 			return true;
 		}
 		out.errorCode = errno;
@@ -3269,14 +3328,16 @@ namespace uba
 			out.success = true;
 		}
 
-		auto& overlay = msg.process.m_shared.overlay;
+		auto& shared = msg.process.m_shared;
+		auto& overlay = shared.overlay;
 
-		// Register the symlink FILE in the dirtable (not its target). Without this a later
-		// rename(symlink → final) → Rpc_GetEntryInformation can't find the source and rename fails.
-		if (!RegisterOverlayCreateOrWrite(overlay, msg.filePathKey, msg.symlinkFilePath, msg.fileSize, msg.lastWriteTime, msg.fileAttributes))
-			return false;
-
-		overlay.symlinks.try_emplace(msg.symlinkFilePath.ToString(), msg.symlinkContent.ToString());
+		// Register the symlink FILE (not its target); pass content so the entry stores S_IFLNK + target.
+		{
+			OverlayEditScope scope(overlay);
+			if (!RegisterOverlayCreateOrWrite(scope, msg.filePathKey, msg.symlinkFilePath, msg.fileSize, msg.lastWriteTime, msg.fileAttributes, msg.symlinkContent))
+				return false;
+			shared.symlinks.try_emplace(msg.symlinkFilePath.ToString(), msg.symlinkContent.ToString());
+		}
 
 		out.directoryTableSize = GetDirectoryTableSize(&overlay);
 
@@ -3286,17 +3347,18 @@ namespace uba
 
 	bool Session::CreateDirectory(CreateDirectoryResponse& out, const CreateDirectoryMessage& msg)
 	{
-		auto& overlay = msg.process.m_shared.overlay;
-		
-		RegisterOverlayCreateOrWrite(overlay, msg.nameKey, msg.name, 0, 0, DefaultDirAttributes());
+		auto& shared = msg.process.m_shared;
+		auto& overlay = shared.overlay;
 
-		TString dirPath = msg.name.ToString();
-		UBA_ASSERT(!dirPath.empty());
+		{
+			OverlayEditScope scope(overlay);
+			RegisterOverlayCreateOrWrite(scope, msg.nameKey, msg.name, 0, 0, DefaultDirAttributes());
 
-		SCOPED_WRITE_LOCK(overlay.lock, lock);
-		if (!overlay.removedDirectories.erase(dirPath))
-			overlay.createdDirectories.insert(dirPath);
-		lock.Leave();
+			TString dirPath = msg.name.ToString();
+			UBA_ASSERT(!dirPath.empty());
+			if (!shared.removedDirectories.erase(dirPath))
+				shared.createdDirectories.insert(dirPath);
+		}
 
 		auto g = MakeGuard([&]() { out.directoryTableSize = GetDirectoryTableSize(&overlay); });
 
@@ -3325,15 +3387,16 @@ namespace uba
 
 	bool Session::RemoveDirectory(RemoveDirectoryResponse& out, const RemoveDirectoryMessage& msg)
 	{
-		auto& overlay = msg.process.m_shared.overlay;
+		auto& shared = msg.process.m_shared;
+		auto& overlay = shared.overlay;
 
-		RegisterOverlayDelete(overlay, msg.nameKey, msg.name);
-
-		SCOPED_WRITE_LOCK(overlay.lock, lock);
-		TString dirPath = msg.name.ToString();
-		if (!overlay.createdDirectories.erase(dirPath))
-			overlay.removedDirectories.insert(dirPath);
-		lock.Leave();
+		{
+			OverlayEditScope scope(overlay);
+			RegisterOverlayDelete(scope, msg.nameKey, msg.name);
+			TString dirPath = msg.name.ToString();
+			if (!shared.createdDirectories.erase(dirPath))
+				shared.removedDirectories.insert(dirPath);
+		}
 
 		auto g = MakeGuard([&]() { out.directoryTableSize = GetDirectoryTableSize(&overlay); });
 
@@ -3950,8 +4013,11 @@ namespace uba
 			m_sharedMemory.UnmapView(symHandle, mem2);
 
 			lastWriteTime = GetSystemTimeAsFileTime();
-			if (!RegisterOverlayCreateOrWrite(process.m_shared.overlay, symFileKey, exportsFile, memoryBlock.writtenSize, lastWriteTime, DefaultAttributes()))
-				return false;
+			{
+				OverlayEditScope scope(process.m_shared.overlay);
+				if (!RegisterOverlayCreateOrWrite(scope, symFileKey, exportsFile, memoryBlock.writtenSize, lastWriteTime, DefaultAttributes()))
+					return false;
+			}
 			mg.Cancel();
 		}
 		else
@@ -3963,7 +4029,8 @@ namespace uba
 				return false;
 			if (!destFile.Close(&lastWriteTime))
 				return false;
-			if (!RegisterOverlayCreateOrWrite(process.m_shared.overlay, symFileKey, exportsFile, memoryBlock.writtenSize, lastWriteTime, DefaultAttributes()))
+			OverlayEditScope scope(process.m_shared.overlay);
+			if (!RegisterOverlayCreateOrWrite(scope, symFileKey, exportsFile, memoryBlock.writtenSize, lastWriteTime, DefaultAttributes()))
 				return false;
 		}
 
@@ -4148,6 +4215,9 @@ namespace uba
 					stopCrawling = true;
 					return false;
 				}
+
+				if (fileName.IsEmpty())
+					return false;
 
 				StringKey fileNameKey = ToStringKey(fileName);
 

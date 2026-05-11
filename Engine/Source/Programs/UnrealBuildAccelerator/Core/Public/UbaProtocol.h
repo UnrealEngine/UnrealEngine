@@ -41,6 +41,7 @@ namespace uba
 		UBA_PROCESS_MESSAGE(HostRun) \
 		UBA_PROCESS_MESSAGE(ResolveCallstack) \
 		UBA_PROCESS_MESSAGE(CheckRemapping) \
+		UBA_PROCESS_MESSAGE(CheckRemapping2) \
 		UBA_PROCESS_MESSAGE(RunSpecialProgram) \
 		UBA_PROCESS_MESSAGE(CreateSharedMemory) \
 		UBA_PROCESS_MESSAGE(CommitSharedMemory) \
@@ -59,7 +60,7 @@ namespace uba
 	inline constexpr u32 CommunicationMemSize = IsWindows ? 64*1024 : 64*1024*2; // Macos expands some commandlines to be crazy long
 
 	inline constexpr u32 FileMappingTableMaxSize = 16 * 1024 * 1024;
-	inline constexpr u32 DirTableMaxSize = 128 * 1024 * 1024;
+	inline constexpr u32 DirTableMaxSize = (IsLinux ? 256 : 128) * 1024 * 1024; // bumped 128->256 temporarily for linux, revisit why dirtable grows this large
 	inline constexpr u32 OverlayTableMaxSize = 16 * 1024 * 1024; // Seen ~600kb max size for ltcg/thinlto linking of our biggest binaries (one temp file per .o file)
 
 	inline constexpr u32 EmergencyShutdownExitCode = 9886;

@@ -175,7 +175,7 @@ namespace uba
 		virtual bool ProcessCancelled(ProcessImpl& process);
 		virtual bool GetInitResponse(InitResponse& out, const InitMessage& msg);
 		virtual bool CreateFile(CreateFileResponse& out, const CreateFileMessage& msg);
-		virtual bool CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, const StringView& fileName, const StringKey& fileNameKey, ProcessImpl& process, const ApplicationRules& rules);
+		virtual bool CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, StringView fileName, StringKey fileNameKey, ProcessImpl& process, const ApplicationRules& rules);
 		virtual bool CloseFile(CloseFileResponse& out, const CloseFileMessage& msg);
 		virtual bool DeleteFile(DeleteFileResponse& out, const DeleteFileMessage& msg);
 		virtual bool CopyFile(CopyFileResponse& out, const CopyFileMessage& msg);
@@ -328,10 +328,8 @@ namespace uba
 		UnorderedMap<u32, ProcessHandle> m_processes;
 		Vector<ProcessHandle> m_deadProcesses;
 		WorkManagerImpl& m_processMessageThreads;
-		UnorderedMap<TString, Timer> m_applicationStats;
 
-		Futex m_outputFilesLock;
-		UnorderedMap<TString, TString> m_outputFiles;
+		UnorderedMap<TString, Timer> m_applicationStats;
 
 		Futex m_activeFilesLock;
 		struct ActiveFile { TString name; StringKey nameKey; Process* owner; };
@@ -457,6 +455,7 @@ namespace uba
 		u32 closeId = 0;
 		u32 mappedFileTableSize = 0;
 		DirTableSize directoryTableSize;
+		DirTableOffset dirTableOffset;
 	};
 
 	struct CloseFileMessage
@@ -529,6 +528,10 @@ namespace uba
 		StringBuffer<> toName;
 
 		u32 flags = 0;
+
+		// Preserved across the rename when fromName is a symlink — RegisterOverlayCreateOrWrite
+		// needs the target string to keep S_IFLNK on the destination entry.
+		StringBuffer<MaxPath> symlinkContent;
 	};
 
 	struct MoveFileResponse
@@ -557,8 +560,8 @@ namespace uba
 		StringKey filePathKey;
 		StringBuffer<> symlinkFilePath;
 		StringKey contentPathKey;
-		StringBuffer<> symlinkContentPath;
-		StringBuffer<> symlinkContent;
+		StringBuffer<MaxPath> symlinkContentPath;
+		StringBuffer<MaxPath> symlinkContent;
 		u64 fileSize = 0;
 		u64 lastWriteTime = 0;
 		u32 fileAttributes = 0;

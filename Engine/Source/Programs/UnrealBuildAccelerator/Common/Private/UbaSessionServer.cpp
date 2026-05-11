@@ -454,6 +454,8 @@ namespace uba
 		u32 processId = CreateProcessId();
 		RemoteProcess* remoteProcess = new RemoteProcess(this, startInfo, processId, weight);
 
+		ProcessHandle h(remoteProcess); // Keep ref count up even if process is removed by callbacks etc.
+
 		auto rules = GetRules(remoteProcess->m_startInfo);
 
 		#if UBA_TEST_LINUX_HELPING_WINDOWS
@@ -485,8 +487,9 @@ namespace uba
 			free(knownInputsCopy); // analyzer doesn't seem to understand it is handed over
 			#endif
 
-			m_server.AddWork([remoteProcess, this, knownInputsCopy, knownInputsCount, rules](const WorkContext& context)
+			m_server.AddWork([this, h, knownInputsCopy, knownInputsCount, rules](const WorkContext& context)
 				{
+					auto remoteProcess = (RemoteProcess*)h.m_process;
 					auto keys = remoteProcess->m_knownInputs = new RemoteProcess::KnownInput[knownInputsCount];
 
 					struct Container
@@ -556,8 +559,6 @@ namespace uba
 
 				}, 1, TC("KnownInputs"));
 		}
-
-		ProcessHandle h(remoteProcess); // Keep ref count up even if process is removed by callbacks etc.
 
 		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, lock);
 		m_queuedRemoteProcesses.push_back(remoteProcess);
@@ -1124,13 +1125,13 @@ namespace uba
 		bool isClientLinux = reader.ReadBool();
 		bool isClientArm = reader.ReadBool();
 
-		StringBuffer<> fileName;
+		StringBuffer<MaxPath> fileName;
 		reader.ReadString(fileName);
 		StringKey fileNameKey = reader.ReadStringKey();
 		TString applicationDir = reader.ReadString();
 		TString workingDir = reader.ReadString();
 
-		StringBuffer<> lookupStr;
+		StringBuffer<MaxPath*4> lookupStr;
 		lookupStr.Append(fileName).Append(applicationDir).Append(workingDir).Append('#');
 		lookupStr.MakeLower();
 		StringKey lookupKey = ToStringKeyNoCheck(lookupStr.data, lookupStr.count);
@@ -1230,9 +1231,9 @@ namespace uba
 	bool SessionServer::HandleGetApplication(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		bool isClientLinux = reader.ReadBool();
-		StringBuffer<> applicationName;
+		StringBuffer<MaxPath> applicationName;
 		reader.ReadString(applicationName);
-		StringBuffer<> workingDir;
+		StringBuffer<MaxPath> workingDir;
 		reader.ReadString(workingDir);
 
 		#if UBA_TEST_LINUX_HELPING_WINDOWS
@@ -1341,7 +1342,7 @@ namespace uba
 	bool SessionServer::HandleGetFileFromServer(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 processId = reader.ReadU32(); (void)processId;
-		StringBuffer<> fileName;
+		StringBuffer<MaxPath> fileName;
 		reader.ReadString(fileName);
 		StringKey fileNameKey = reader.ReadStringKey();
 
@@ -1391,9 +1392,9 @@ namespace uba
 	bool SessionServer::HandleGetLongPathName(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		#if PLATFORM_WINDOWS
-		StringBuffer<> shortPath;
+		StringBuffer<MaxPath> shortPath;
 		reader.ReadString(shortPath);
-		StringBuffer<> longPath;
+		StringBuffer<MaxPath> longPath;
 		longPath.count = ::GetLongPathNameW(shortPath.data, longPath.data, longPath.capacity);
 		writer.WriteU32(GetLastError());
 		writer.WriteString(longPath);
@@ -1513,7 +1514,7 @@ namespace uba
 			if (startInfo.trackInputs)
 			{
 				u64 bytes = GetStringWriteSize(destination.data, destination.count);
-				SCOPED_WRITE_LOCK(m_receivedFilesLock, lock); // Abuse of existsing lock (could use its own lock but not worth it)
+				SCOPED_WRITE_LOCK(m_receivedFilesLock, lock); // Abuse of existing lock (could use its own lock but not worth it)
 				u64 prevSize = process->m_trackedOutputs.size();
 				process->m_trackedOutputs.resize(prevSize + bytes);
 				BinaryWriter w2(process->m_trackedOutputs.data(), prevSize, prevSize + bytes);
@@ -1604,7 +1605,7 @@ namespace uba
 	bool SessionServer::HandleDeleteFile(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 processId = reader.ReadU32();(void)processId;
-		StringBuffer<> fileName;
+		StringBuffer<MaxPath> fileName;
 		reader.ReadString(fileName);
 		bool res = uba::DeleteFileW(fileName.data);
 		if (res)
@@ -1622,10 +1623,10 @@ namespace uba
 	{
 		// TODO: This should be removed and replaced with overlay
 		StringKey fromNameKey = reader.ReadStringKey(); (void)fromNameKey;
-		StringBuffer<> fromName;
+		StringBuffer<MaxPath> fromName;
 		reader.ReadString(fromName);
 		StringKey toNameKey = reader.ReadStringKey();
-		StringBuffer<> toName;
+		StringBuffer<MaxPath> toName;
 		reader.ReadString(toName);
 		bool result = uba::CopyFileW(fromName.data, toName.data, false);
 		u32 errorCode = GetLastError();
@@ -1641,8 +1642,8 @@ namespace uba
 		return false;
 		#else
 		u32 processId = reader.ReadU32();(void)processId;
-		StringBuffer<> symlinkFile;
-		StringBuffer<> symlinkContent;
+		StringBuffer<MaxPath> symlinkFile;
+		StringBuffer<MaxPath> symlinkContent;
 		reader.ReadString(symlinkFile);
 		reader.ReadString(symlinkContent);
 		bool result = symlink(symlinkContent.data, symlinkFile.data) == 0;
@@ -1702,6 +1703,27 @@ namespace uba
 		writer.WriteBool(response.result);
 		writer.WriteU32(response.errorCode);
 		#endif
+		return true;
+	}
+
+	bool SessionServer::HandleMoveFile(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
+	{
+		u32 processId = reader.ReadU32();(void)processId;
+		StringBuffer<MaxPath> fromPath;
+		StringBuffer<MaxPath> toPath;
+		reader.ReadString(fromPath);
+		reader.ReadString(toPath);
+		bool res = uba::MoveFileExW(fromPath.data, toPath.data, 0);
+		if (res)
+		{
+			StringKey fromPathKey = CaseInsensitiveFs ? ToStringKeyLower(fromPath) : ToStringKey(fromPath);
+			StringKey toPathKey = CaseInsensitiveFs ? ToStringKeyLower(toPath) : ToStringKey(toPath);
+			RegisterDeleteFile(fromPathKey, fromPath);
+			RegisterCreateFileForWrite(toPathKey, toPath, 0, 0, 0, true, true);
+		}
+		else
+			m_logger.Error(TC("Failed to move file from %s to %s"), fromPath.data, toPath.data);
+		writer.WriteBool(res);
 		return true;
 	}
 
@@ -2293,6 +2315,26 @@ namespace uba
 		return true;
 	}
 
+	bool SessionServer::HandleFlushProcess(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
+	{
+		u32 processId = reader.ReadU32();
+		ProcessHandle h(GetProcess(processId));
+		if (!h.IsValid())
+		{
+			m_logger.Info(TC("Failed to find process for id %u when receiving GetNextProcess message"), processId);
+			return false;
+		}
+
+		Timer writeFilesTimer; // TODO: This should be added somewhere
+
+		auto& remoteProcess = *(RemoteProcess*)h.m_process;
+		auto receivedFiles = std::move(remoteProcess.m_receivedFiles);
+		if (!WriteReceivedFiles(receivedFiles, remoteProcess, writeFilesTimer, connectionInfo))
+			return false;
+
+		return true;
+	}
+
 	bool SessionServer::HandleCustom(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 processId = reader.ReadU32();
@@ -2633,7 +2675,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, const StringView& fileName, const StringKey& fileNameKey, ProcessImpl& process, const ApplicationRules& rules)
+	bool SessionServer::CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, StringView fileName, StringKey fileNameKey, ProcessImpl& process, const ApplicationRules& rules)
 	{
 		if (!m_shouldWriteToDisk)
 		{

@@ -412,7 +412,24 @@ namespace uba
 		if (m_useKnownLocalBinaries)
 		{
 			// Some applications we allow using local binaries
-			constexpr StringView knownBinaries[] = { TCV("git"), TCV("cp"), TCV("rm"), TCV("ln"), TCV("sh"), TCV("bash"), TCV("env"), TCV("cmp") };
+			// Common coreutils + tools that AOSP sandbox scripts (sbox.sh) shell out
+			// to. Anything in this list runs from /usr/bin or /bin on the helper
+			// instead of being staged from the host — needed when host glibc is
+			// newer than helper's (Ubuntu 24.04 host vs AL2025 EC2 helper:
+			// `version GLIBC_2.38 not found` when staged binary tries to run).
+			constexpr StringView knownBinaries[] = {
+				TCV("git"), TCV("cp"), TCV("rm"), TCV("ln"), TCV("sh"), TCV("bash"),
+				TCV("env"), TCV("cmp"), TCV("rsync"),
+				TCV("sed"), TCV("awk"), TCV("grep"), TCV("find"), TCV("sort"),
+				TCV("uniq"), TCV("head"), TCV("tail"), TCV("cut"), TCV("tr"),
+				TCV("cat"), TCV("mv"), TCV("mkdir"), TCV("rmdir"), TCV("touch"),
+				TCV("chmod"), TCV("chown"), TCV("readlink"), TCV("dirname"),
+				TCV("basename"), TCV("xargs"), TCV("date"), TCV("printf"),
+				TCV("echo"), TCV("test"), TCV("true"), TCV("false"), TCV("which"),
+				TCV("ls"), TCV("wc"), TCV("tee"), TCV("diff"), TCV("tar"),
+				TCV("gzip"), TCV("gunzip"), TCV("zip"), TCV("unzip"), TCV("md5sum"),
+				TCV("sha1sum"), TCV("sha256sum"), TCV("expr"),
+			};
 			const StringView knownFolders[] = { TCV("/usr/bin/"), TCV("/bin/") };
 			for (auto knownFolder : knownFolders)
 			{
@@ -517,7 +534,7 @@ namespace uba
 
 		while (moduleCount--)
 		{
-			StringBuffer<> moduleFile;
+			StringBuffer<MaxPath> moduleFile;
 			reader.ReadString(moduleFile);
 			u32 fileAttributes = reader.ReadU32();
 			bool isInSystemFolder = reader.ReadBool();
@@ -619,7 +636,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionClient::CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, const StringView& fileName, const StringKey& fileNameKey, ProcessImpl& process, const ApplicationRules& rules)
+	bool SessionClient::CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, StringView fileName, StringKey fileNameKey, ProcessImpl& process, const ApplicationRules& rules)
 	{
 		auto g = MakeGuard([&]()
 			{
@@ -628,12 +645,29 @@ namespace uba
 			});
 
 		{
-			SCOPED_FUTEX(process.m_shared.writtenFilesLock, lock);
-			auto findIt = process.m_shared.writtenFiles.find(fileNameKey);
-			if (findIt != process.m_shared.writtenFiles.end())
+			auto& shared = process.m_shared;
+			SCOPED_FUTEX(shared.writtenFilesLock, lock);
+			auto findIt = shared.writtenFiles.find(fileNameKey);
+			if (findIt != shared.writtenFiles.end())
 			{
 				UBA_ASSERT(findIt->second.memoryWritten != InvalidValue);
-				out.fileName.Append(findIt->second.backedName);
+				// backedName MUST be non-empty: callers (e.g. RunDependencyCrawler) feed it to IsMemoryHandle which asserts *name. Surface a producer bug loudly here, then fall through to the CAS path so the build doesn't tip over.
+				UBA_ASSERTF(!findIt->second.backedName.empty(), TC("writtenFiles entry for %s (key %s) has empty backedName — producer site forgot to set it"), fileName.data, KeyToString(fileNameKey).data);
+				if (!findIt->second.backedName.empty())
+				{
+					out.fileName.Append(findIt->second.backedName);
+					return true;
+				}
+			}
+			lock.Leave();
+			
+			// It could be that files have moved that are not written, then we just find the source and use the cas from there
+			OverlayEditScope scope(shared.overlay);
+			auto findIt2 = shared.movedFiles.find(fileName.data);
+			if (findIt2 != shared.movedFiles.end())
+			{
+				UBA_ASSERT(!findIt2->second.backedName.empty());
+				out.fileName.Append(findIt2->second.backedName);
 				return true;
 			}
 		}
@@ -802,21 +836,22 @@ namespace uba
 
 	bool SessionClient::SendFileSystemOperations(ProcessImpl& process)
 	{
-		auto& overlay = process.m_shared.overlay;
+		auto& shared = process.m_shared;
+		auto& overlay = shared.overlay;
 
-		StackBinaryWriter<1024> writer;
+		StackBinaryWriter<MaxPath * 2 + 64> writer; // file + symlink-content + headers
 		StackBinaryReader<64> reader;
 
 		SCOPED_READ_LOCK(overlay.lock, lock);
 
-		for (auto& removedDir : overlay.removedDirectories)
+		for (auto& removedDir : shared.removedDirectories)
 		{
 			if (!ShouldSend(process, removedDir))
 				continue;
 			//UBA_ASSERTF(false, TC("Removing directories from remote not implemented. (%s)"), removedDir.c_str());
 		}
 
-		for (auto& createdDir : overlay.createdDirectories)
+		for (auto& createdDir : shared.createdDirectories)
 		{
 			if (!ShouldSend(process, createdDir))
 				continue;
@@ -829,7 +864,7 @@ namespace uba
 				return m_logger.Warning(TC("Failed to create directory %s on server side"), createdDir.c_str());
 		}
 
-		for (auto& deletedFile : overlay.deletedFiles)
+		for (auto& deletedFile : shared.deletedFiles)
 		{
 			if (!ShouldSend(process, deletedFile))
 				continue;
@@ -842,7 +877,8 @@ namespace uba
 				return m_logger.Warning(TC("Failed to delete file %s on server side"), deletedFile.c_str());
 		}
 
-		for (auto& symlink : overlay.symlinks)
+		#if !PLATFORM_WINDOWS
+		for (auto& symlink : shared.symlinks)
 		{
 			NetworkMessage networkMsg(m_client, ServiceId, SessionMessageType_Symlink, writer.Reset());
 			writer.WriteU32(process.m_id);
@@ -853,7 +889,19 @@ namespace uba
 			if (!reader.ReadBool())
 				return m_logger.Warning(TC("Failed to create symlink %s->%s on server side"), symlink.first.c_str(), symlink.second.c_str());
 		}
+		#endif
 
+		for (auto& move : shared.movedFiles)
+		{
+			NetworkMessage networkMsg(m_client, ServiceId, SessionMessageType_MoveFile, writer.Reset());
+			writer.WriteU32(process.m_id);
+			writer.WriteString(move.second.name); // From
+			writer.WriteString(move.first); // To
+			if (!networkMsg.Send(reader.Reset(), Stats().copyFileMsg))
+				return false;
+			if (!reader.ReadBool())
+				return m_logger.Warning(TC("Failed to move %s->%s on server side"), move.first.c_str(), move.second.name.c_str());
+		}
 		return true;
 	}
 
@@ -934,29 +982,37 @@ namespace uba
 		// TODO: Deleting output files should also delete them on disk (for now they will leak until process shutdown)
 		RemoveWrittenFile(msg.process, msg.fileNameKey);
 
-		bool sendDelete = true;
 		if (msg.closeId != 0)
 		{
 			UBA_ASSERTF(false, TC("This has not been tested properly"));
 			SCOPED_FUTEX(m_activeFilesLock, lock);
-			sendDelete = m_activeFiles.erase(msg.closeId) == 0;
+			m_activeFiles.erase(msg.closeId);
 		}
+
+		auto& shared = msg.process.m_shared;
+		auto& overlay = shared.overlay;
 
 		{
-			SCOPED_FUTEX(m_outputFilesLock, lock);
-			sendDelete = m_outputFiles.erase(msg.fileName.data) == 0 && sendDelete;
+			OverlayEditScope scope(overlay);
+			RegisterOverlayDelete(scope, msg.fileNameKey, msg.fileName);
+
+			// Moves from this file needs to turn into a write or something like that
+			UBA_FOR_ASSERT(for (auto& move : shared.movedFiles) UBA_ASSERT(move.second.name != msg.fileName.data);)
+
+			#if !PLATFORM_WINDOWS
+			shared.symlinks.erase(msg.fileName.data);
+			#endif
+
+			// Remove moves to this file and make the from file a normal delete
+			auto findIt = shared.movedFiles.find(msg.fileName.data);
+			if (findIt != shared.movedFiles.end())
+			{
+				shared.deletedFiles.insert(findIt->second.name);
+				shared.movedFiles.erase(findIt);
+			}
+			else
+				shared.deletedFiles.insert(msg.fileName.data);
 		}
-
-		bool isTemp = msg.fileName.StartsWith(m_tempPath.data);
-		if (isTemp)
-			sendDelete = false;
-
-		auto& overlay = msg.process.m_shared.overlay;
-
-		RegisterOverlayDelete(overlay, msg.fileNameKey, msg.fileName);
-
-		if (sendDelete)
-			overlay.deletedFiles.insert(msg.fileName.ToString());
 
 		out.result = true;
 		out.errorCode = ERROR_SUCCESS;
@@ -973,11 +1029,13 @@ namespace uba
 		auto& overlay = shared.overlay;
 		auto& writtenFiles = shared.writtenFiles;
 
+		bool writtenFilesHit = false;
 		{
 			SCOPED_FUTEX(shared.writtenFilesLock, lock);
 			auto findIt = writtenFiles.find(msg.fromKey);
 			if (findIt != writtenFiles.end())
 			{
+				writtenFilesHit = true;
 				UBA_ASSERT(msg.toKey != StringKeyZero);
 				auto temp = std::move(findIt->second);
 				writtenFiles.erase(findIt);
@@ -995,22 +1053,12 @@ namespace uba
 			}
 		}
 
-		RegisterOverlayCreateOrWrite(overlay, msg.toKey, toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes);
-		RegisterOverlayDelete(overlay, msg.fromKey, fromName);
-		out.directoryTableSize = GetDirectoryTableSize(&overlay);
-
 		{
-			SCOPED_FUTEX(m_outputFilesLock, lock);
-			auto findIt = m_outputFiles.find(fromName.data);
-			if (findIt != m_outputFiles.end())
-			{
-				auto temp = std::move(findIt->second);
-				m_outputFiles.erase(findIt);
-				auto insres = m_outputFiles.try_emplace(toName.ToString());
-				insres.first->second = std::move(temp);
-			}
+			OverlayEditScope scope(overlay);
+			RegisterOverlayCreateOrWrite(scope, msg.toKey, toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes);
+			RegisterOverlayDelete(scope, msg.fromKey, fromName);
 		}
-
+		out.directoryTableSize = GetDirectoryTableSize(&overlay);
 		out.result = true;
 		out.errorCode = ERROR_SUCCESS;
 		return true;
@@ -1034,8 +1082,24 @@ namespace uba
 				f.attributes = DefaultAttributes(executable);
 				out.errorCode = 0;
 
-				RegisterOverlayCreateOrWrite(shared.overlay, msg.fileNameKey, msg.fileName, f.memoryWritten, f.lastWriteTime, f.attributes);
+				{
+					OverlayEditScope scope(shared.overlay);
+					RegisterOverlayCreateOrWrite(scope, msg.fileNameKey, msg.fileName, f.memoryWritten, f.lastWriteTime, f.attributes);
+				}
 				//out.directoryTableSize = GetDirectoryTableSize(&shared.overlay);
+
+				#if !PLATFORM_WINDOWS
+				// Apply the chmod to the staged file on disk so a subsequent execve of this writtenFile
+				// (PrepareProcess writtenFiles short-circuit feeds the kernel <sessionDir>/output/<key>)
+				// observes the requested mode bits. CAS-fetched files land at 0644 by default; without
+				// this, +x chmods update DIRTABLE only and the kernel rejects execve with EACCES.
+				if (!f.backedName.empty())
+				{
+					if (::chmod(f.backedName.c_str(), (mode_t)msg.fileMode) != 0)
+						m_logger.Warning(TC("chmod(%s, 0%o) on backed file %s failed: %s"), msg.fileName.data, msg.fileMode, f.backedName.c_str(), strerror(errno));
+				}
+				#endif
+
 				return true;
 			}
 		}
@@ -1407,7 +1471,7 @@ namespace uba
 
 		if (!reader.ReadBool())
 		{
-			StringBuffer<> str;
+			StringBuffer<MaxPath> str;
 			reader.ReadString(str);
 			m_logger.Error(str.data);
 
@@ -1659,18 +1723,14 @@ namespace uba
 		*lineCount = WriteLogLines(writer, process);
 
 		// This is normally set after callback so we need to calculate it here
-		auto& exitTime = process.m_processStats.exitTime;
-		auto oldExitTime = exitTime.load();
-		if (exitTime)
-			exitTime = GetTime() - exitTime;
+		if (process.m_exitTime)
+			m_processStats.exitTime = GetTime() - process.m_exitTime;
 
 		// Must be written last
 		process.m_processStats.Write(writer);
 		process.m_sessionStats.Write(writer);
 		process.m_storageStats.Write(writer);
 		process.m_kernelStats.Write(writer);
-
-		exitTime = oldExitTime;
 
 		if (!msg.Send(m_stats.procFinishedMsg) && m_loop)
 			return m_logger.Error(TC("Failed to send ProcessFinished message!"));
@@ -1874,7 +1934,19 @@ namespace uba
 		msg.Send();
 	}
 
-	void SessionClient::SendLogFileToServer(ProcessImpl& pi)
+	void SessionClient::SendLogFilesToServer(ProcessImpl& pi)
+	{
+		List<WrittenFile> logFiles;
+		GetLogFiles(logFiles, pi);
+		if (logFiles.empty())
+			return;
+		m_client.ParallelFor(u32(logFiles.size()), logFiles, [&](const WorkContext&, auto& it)
+			{
+				SendFile(*it, 0, false, true);
+			}, AsView(TC("LogFiles")));
+	}
+
+	void SessionClient::GetLogFiles(List<WrittenFile>& outLogFiles, ProcessImpl& pi)
 	{
 		auto logFile = pi.m_startInfo.logFile;
 		if (!logFile || !*logFile)
@@ -1889,9 +1961,9 @@ namespace uba
 		dest.Append(TCV("<log>")).Append(logFile);
 		f.name = dest.data;
 		f.key = ToStringKeyLower(dest);
-		SendFile(f, 0, false, true);
+		outLogFiles.push_back(std::move(f));
 		for (auto& child : pi.m_childProcesses)
-			SendLogFileToServer(*(ProcessImpl*)child.m_process);
+			GetLogFiles(outLogFiles, *(ProcessImpl*)child.m_process);
 	}
 
 	void SessionClient::GetLogFileName(StringBufferBase& out, const tchar* logFile, const tchar* arguments, u32 processId)
@@ -2191,7 +2263,7 @@ namespace uba
 
 						auto& startInfo = h.GetStartInfo();
 						if (session.m_shouldSendLogToServer)
-							session.SendLogFileToServer(*(ProcessImpl*)h.m_process);
+							session.SendLogFilesToServer(*(ProcessImpl*)h.m_process);
 
 						float weight = rec->weight;
 						auto decreaseWeight = MakeGuard([&]()
@@ -2286,8 +2358,9 @@ namespace uba
 					if (!startInfo.overlayFilesData.empty())
 					{
 						UBA_ASSERT(startInfo.overlayFilesStr.empty());
-						CreateOverlay(process->m_shared.overlay);
-						ResetOverlay(process->m_shared.overlay, startInfo.overlayFilesData.data(), startInfo.overlayFilesData.size());
+						auto& overlay = process->m_shared.overlay;
+						CreateOverlay(overlay);
+						ResetOverlay(overlay, startInfo.overlayFilesData.data(), startInfo.overlayFilesData.size());
 					}
 
 					if (!process->Start(startInfo, true, env, true, exitedRec))
@@ -2719,7 +2792,7 @@ namespace uba
 			return false;
 
 		if (m_shouldSendLogToServer)
-			SendLogFileToServer(pi);
+			SendLogFilesToServer(pi);
 
 		// Replace process stats i reader
 		ProcessStats processStats;
@@ -2904,13 +2977,7 @@ namespace uba
 		bool success = SendFileSystemOperations(process);
 		SCOPED_FUTEX(process.m_shared.writtenFilesLock, lock);
 		success = success && SendFiles(process);
-		{
-			SCOPED_FUTEX(m_outputFilesLock, lock2);
-			for (auto& kv : process.m_shared.writtenFiles)
-				m_outputFiles.erase(kv.second.name);
-		}
 		process.m_shared.writtenFiles.clear();
-
 		return success;
 	}
 

@@ -326,8 +326,9 @@ namespace uba
 		if (!m_parentProcess)
 		{
 			m_shared.m_tempPathId = m_session.PopTempDirectory(m_shared.m_tempPath);
-			m_session.RegisterNonRootedDir(m_shared.overlay, ToView(m_session.m_tempPath).RemoveSuffix(1)); // For some reason if this is not registered ShaderCompileWorker with ios target will fail
-			m_session.RegisterNonRootedDir(m_shared.overlay, ToView(m_shared.m_tempPath).RemoveSuffix(1));
+			OverlayEditScope scope(m_shared.overlay);
+			m_session.RegisterNonRootedDir(scope, ToView(m_session.m_tempPath).RemoveSuffix(1)); // For some reason if this is not registered ShaderCompileWorker with ios target will fail
+			m_session.RegisterNonRootedDir(scope, ToView(m_shared.m_tempPath).RemoveSuffix(1));
 		}
 
 		if (async)
@@ -1097,6 +1098,7 @@ namespace uba
 		if (!rootsEntry)
 			return CancelWithError();
 
+		UBA_ASSERTF(rootsEntry->memory.size() <= ~u16(0), TC("HandleInit: rootsEntry memory size %llu exceeds u16 wire cap; would truncate"), (u64)rootsEntry->memory.size());
 		writer.WriteU16(u16(rootsEntry->memory.size()));
 		writer.WriteBytes(rootsEntry->memory.data(), rootsEntry->memory.size());
 		return true;
@@ -1108,6 +1110,7 @@ namespace uba
 		reader.ReadString(msg.fileName);
 		msg.fileNameKey = reader.ReadStringKey();
 		msg.access = (FileAccess)reader.ReadByte();
+		UBA_ASSERT(msg.fileName.count);
 
 		CreateFileResponse response;
 		CallSession(MessageType_CreateFile, m_session.CreateFile(response, msg));
@@ -1124,7 +1127,15 @@ namespace uba
 		StringBuffer<> fileName;
 		reader.ReadString(fileName);
 		StringKey fileNameKey = reader.ReadStringKey();
-		m_session.AddOverlayFile(m_shared.overlay, fileName);
+		DirTableOffset offset;
+		{
+			OverlayEditScope scope(m_shared.overlay);
+			m_session.AddOverlayFile(offset, scope, fileName);
+
+			m_shared.movedFiles.erase(fileName.data);
+			m_shared.deletedFiles.erase(fileName.data); // TODO: Maybe we need to track if a delete existed in case there will be rename while file is open?
+		}
+		writer.WriteU32(offset.internal);
 		writer.WriteU64(ToU64(m_session.GetDirectoryTableSize(&m_shared.overlay)));
 		return true;
 	}
@@ -1222,10 +1233,14 @@ namespace uba
 		msg.fileSize = reader.ReadU64();
 		msg.lastWriteTime = reader.ReadU64();
 		msg.fileAttributes = reader.ReadU32();
-
 		msg.toKey = reader.ReadStringKey();
 		reader.ReadString(msg.toName);
 		msg.flags = reader.ReadU32();
+		if (IsSymlink(msg.fileAttributes))
+			reader.ReadString(msg.symlinkContent);
+
+		UBA_ASSERT(msg.fromName.count);
+		UBA_ASSERT(msg.toName.count);
 		MoveFileResponse response;
 		CallSession(MessageType_MoveFile, m_session.MoveFile(response, msg));
 		writer.WriteBool(response.result);
@@ -1872,9 +1887,20 @@ namespace uba
 		m_session.ClearTempDirectory(m_shared.m_tempPathId);
 
 		// Rewrite overlay.. and let reused process recreate dir table
-		m_session.ResetOverlay(m_shared.overlay, nextProcess.overlayFiles.data(), nextProcess.overlayFiles.size());
-		m_session.RegisterNonRootedDir(m_shared.overlay, ToView(m_session.m_tempPath).RemoveSuffix(1));
-		m_session.RegisterNonRootedDir(m_shared.overlay, ToView(m_shared.m_tempPath).RemoveSuffix(1));
+		{
+			OverlayEditScope scope(m_shared.overlay);
+			m_session.ResetOverlay(scope.overlay, nextProcess.overlayFiles.data(), nextProcess.overlayFiles.size());
+			m_session.RegisterNonRootedDir(scope, ToView(m_session.m_tempPath).RemoveSuffix(1));
+			m_session.RegisterNonRootedDir(scope, ToView(m_shared.m_tempPath).RemoveSuffix(1));
+			m_shared.createdDirectories.clear();
+			m_shared.removedDirectories.clear();
+			m_shared.deletedFiles.clear();
+			m_shared.movedFiles.clear();
+
+			#if !PLATFORM_WINDOWS
+			m_shared.symlinks.clear();
+			#endif
+		}
 		writer.WriteString(nextProcess.arguments);
 		writer.WriteString(nextProcess.workingDir);
 		writer.WriteString(nextProcess.description);
@@ -1918,6 +1944,19 @@ namespace uba
 	bool ProcessImpl::HandleCheckRemapping(BinaryReader& reader, BinaryWriter& writer)
 	{
 		m_session.CheckRemapping(*this, reader, writer);
+		return true;
+	}
+
+	bool ProcessImpl::HandleCheckRemapping2(BinaryReader& reader, BinaryWriter& writer)
+	{
+		StringKey fileNameKey = reader.ReadStringKey();
+
+		SCOPED_FUTEX(m_shared.writtenFilesLock, lock);
+		auto findIt = m_shared.writtenFiles.find(fileNameKey);
+		if (findIt != m_shared.writtenFiles.end())
+			writer.WriteString(findIt->second.backedName);
+		else
+			writer.WriteString(StringView());
 		return true;
 	}
 
@@ -1993,6 +2032,27 @@ namespace uba
 			if (rules.IsThrowAway(file, m_runningRemote))
 				continue;
 			m_session.RegisterCreateFileForWrite(StringKeyZero, file, kv.second.memoryWritten, kv.second.lastWriteTime, kv.second.attributes, true, true); // Files that were written directly to disk like Default.rc2.res.obj
+		}
+
+		if (!m_runningRemote && !m_parentProcess)
+		{
+			SCOPED_READ_LOCK(m_shared.overlay.lock, overlayLock);
+			for (auto& move : m_shared.movedFiles)
+			{
+				UBA_ASSERT(move.second.name.empty());
+				auto& toFile = move.first;
+				if (!ToView(toFile).StartsWith(m_shared.m_tempPath))
+					m_session.RegisterCreateFileForWrite(StringKeyZero, toFile, 0, 0, DefaultAttributes(), true, true);
+			}
+			for (auto& deletedFile : m_shared.deletedFiles)
+				if (!ToView(deletedFile).StartsWith(m_shared.m_tempPath))
+					m_session.RegisterDeleteFile(StringKeyZero, deletedFile);
+
+			#if !PLATFORM_WINDOWS
+			for (auto& symlink : m_shared.symlinks)
+				if (!ToView(symlink.first).StartsWith(m_shared.m_tempPath))
+					m_session.RegisterCreateFileForWrite(StringKeyZero, symlink.first, 0, 0, DefaultAttributes(), true, true);
+			#endif
 		}
 
 		// We want file count to match number of files.. and it is actually fine that count is 0

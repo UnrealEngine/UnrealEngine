@@ -1162,7 +1162,7 @@ namespace uba
 	bool StorageImpl::GetFileEntry(FileEntry*& out, const tchar* file)
 	{
 		out = nullptr;
-		StringBuffer<> forKey;
+		StringBuffer<MaxPath> forKey;
 		if (!FixPath(file, nullptr, 0, forKey))
 			return m_logger.Error(TC("GetCasEntry - FixPath failed for %s"), file);
 		if (CaseInsensitiveFs)
@@ -1833,7 +1833,7 @@ namespace uba
 
 	bool StorageImpl::StoreCasFile(CasKey& out, const tchar* fileName, const CasKey& casKeyOverride, bool deferCreation, CasEntry** outEntry)
 	{
-		StringBuffer<> forKey;
+		StringBuffer<MaxPath> forKey;
 		forKey.Append(fileName);
 		if (CaseInsensitiveFs)
 			forKey.MakeLower();
@@ -2037,7 +2037,7 @@ namespace uba
 
 	bool StorageImpl::StoreCasKey(CasKey& out, const tchar* fileName, const CasKey& casKeyOverride)
 	{
-		StringBuffer<> forKey;
+		StringBuffer<MaxPath> forKey;
 		forKey.Append(fileName);
 		if (CaseInsensitiveFs)
 			forKey.MakeLower();
@@ -2204,7 +2204,7 @@ namespace uba
 		UBA_ASSERT(sourceFindIt != m_deferredCasCreationLookupByName.end());
 		DeferredSource* source = &sourceFindIt->second;
 		deferredLock.Leave();
-		StringBuffer<> deferredCreation(source->fileName);
+		StringBuffer<MaxPath> deferredCreation(source->fileName);
 		//u64 deferredFileSize = findIt->second.fileSize;
 
 		if (casEntry.beingWritten)
@@ -2482,7 +2482,7 @@ namespace uba
 		BottleneckScope bs(m_maxParallelCopyOrLinkBottleneck, stats.copyOrLinkWait);
 		#endif
 
-		StringBuffer<> forKey;
+		StringBuffer<MaxPath> forKey;
 		forKey.Append(destination);
 		if (CaseInsensitiveFs)
 			forKey.MakeLower();
@@ -2758,7 +2758,7 @@ namespace uba
 		// We need to populate FileEntry and set the correct caskey even if it is not what we are writing to disk
 		// If we don't do this, then CacheClient will re-calculate the cas from the placeholder file and send wrong keys
 
-		StringBuffer<> forKey;
+		StringBuffer<MaxPath> forKey;
 		forKey.Append(destination);
 		if (CaseInsensitiveFs)
 			forKey.MakeLower();
@@ -2789,10 +2789,10 @@ namespace uba
 
 	bool StorageImpl::FakeCopy(const CasKey& casKey, const tchar* destination, u64 size, u64 lastWritten, u32 fileAttributes, bool deleteExisting)
 	{
-		if (deleteExisting) 
+		if (deleteExisting)
 			DeleteFileW(destination);
 
-		StringBuffer<> forKey;
+		StringBuffer<MaxPath> forKey;
 		forKey.Append(destination);
 		if (CaseInsensitiveFs)
 			forKey.MakeLower();

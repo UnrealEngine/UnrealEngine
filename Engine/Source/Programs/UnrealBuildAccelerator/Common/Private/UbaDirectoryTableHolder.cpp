@@ -79,6 +79,19 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	OverlayEditScope::OverlayEditScope(DirectoryTableOverlay& o)
+	:	overlay(o)
+	{
+		o.lock.Enter();
+	}
+
+	OverlayEditScope::~OverlayEditScope()
+	{
+		overlay.lock.Leave();
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	DirectoryTableHolder::DirectoryTableHolder(LogWriter& logWriter, const tchar* logPrefix, bool runningRemote)
 	:	m_logger(logWriter, logPrefix)
 	,	m_runningRemote(runningRemote)
@@ -207,10 +220,6 @@ namespace uba
 		overlay.size = 0;
 		overlay.lookup.clear();
 		overlay.roots.clear();
-		overlay.createdDirectories.clear();
-		overlay.removedDirectories.clear();
-		overlay.deletedFiles.clear();
-		overlay.symlinks.clear();
 		if (!dataSize)
 			return;
 		EnsureOverlayMemory(overlay, dataSize);
@@ -287,7 +296,7 @@ namespace uba
 		}
 	}
 
-	bool DirectoryTableHolder::RegisterOverlayCreateOrWrite(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, StringView symlinkContent)
+	bool DirectoryTableHolder::RegisterOverlayCreateOrWrite(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, StringView symlinkContent)
 	{
 		UBA_ASSERTF(attributes != 0, TC("Registering file %.*s with 0 attributes"), filePath.count, filePath.data);
 		FileInformation info;
@@ -296,10 +305,10 @@ namespace uba
 		info.volumeSerialNumber = 1;
 		info.size = fileSize;
 		info.lastWriteTime = lastWriteTime;
-		return WriteOverlayEntry(overlay, filePath, info, symlinkContent);
+		return WriteOverlayEntry(scope, filePath, info, symlinkContent);
 	}
 
-	bool DirectoryTableHolder::RegisterOverlayDelete(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath)
+	bool DirectoryTableHolder::RegisterOverlayDelete(OverlayEditScope& scope, StringKey filePathKey, StringView filePath)
 	{
 		StringKey dirKey;
 		const tchar* lastSlash;
@@ -307,19 +316,19 @@ namespace uba
 		if (!GetDirKey(dirKey, dirName, lastSlash, filePath))
 			return false;
 		FileInformation fileInfo;
-		return WriteOverlayEntry(overlay, dirKey, filePath, ToView(lastSlash+1), fileInfo, !m_runningRemote);
+		return WriteOverlayEntry(scope, dirKey, filePath, ToView(lastSlash+1), fileInfo, !m_runningRemote);
 	}
 
-	bool DirectoryTableHolder::RegisterNonRootedDir(DirectoryTableOverlay& overlay, StringView dirPath)
+	bool DirectoryTableHolder::RegisterNonRootedDir(OverlayEditScope& scope, StringView dirPath)
 	{
 		UBA_ASSERT(dirPath.Last() != PathSeparator);
-		if (!WriteOverlayDirInLookupNoLock(overlay, dirPath.GetPath())) // Create parent dir without any roots
+		if (!WriteOverlayDirInLookup(scope, dirPath.GetPath())) // Create parent dir without any roots
 			return false;
 		FileInformation fileInfo;
 		fileInfo.attributes = DefaultDirAttributes();
 		fileInfo.index = ++m_fileIndexCounter;
 		fileInfo.volumeSerialNumber = 1;
-		return WriteOverlayEntry(overlay, dirPath, fileInfo); // Add non rooted dir
+		return WriteOverlayEntry(scope, dirPath, fileInfo); // Add non rooted dir
 	}
 
 	bool DirectoryTableHolder::PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView filePath, const Function<bool(FileInformation&, StringKey)>& getFileInformation)
@@ -332,41 +341,37 @@ namespace uba
 		FileInformation fileInfo;
 		if (!getFileInformation(fileInfo, filePathKey))
 			return false;
-		return WriteOverlayEntry(overlay, dirKey, fixedFilePath, fileName, fileInfo, !m_runningRemote);
+		OverlayEditScope scope(overlay);
+		return WriteOverlayEntry(scope, dirKey, fixedFilePath, fileName, fileInfo, !m_runningRemote);
 	}
 
-	bool DirectoryTableHolder::AddOverlayFile(DirectoryTableOverlay& overlay, StringView filePath)
+	bool DirectoryTableHolder::AddOverlayFile(DirTableOffset& outOffset, OverlayEditScope& scope, StringView filePath)
 	{
 		FileInformation fi;
 		fi.size = InvalidValue; // TODO: This is very wrong.. but can be used to know if file is actually in open state
 		fi.attributes = DefaultAttributes();
 		fi.index = ++m_fileIndexCounter;
 		fi.volumeSerialNumber = 1;
-		return WriteOverlayEntry(overlay, filePath, fi);
+		return WriteOverlayEntry(scope, filePath, fi, {}, &outOffset);
 	}
 
-	bool DirectoryTableHolder::WriteOverlayEntry(DirectoryTableOverlay& overlay, StringView filePath, const FileInformation& fileInfo, StringView symlinkContent)
+	bool DirectoryTableHolder::WriteOverlayEntry(OverlayEditScope& scope, StringView filePath, const FileInformation& fileInfo, StringView symlinkContent, DirTableOffset* outOffset)
 	{
 		StringKey dirKey;
 		StringView fileName;
 		StringBuffer<> fixedFilePath;
 		StringKeyHasher hasher;
 		StringKey filePathKey = GetKeyAndFixedName2(fixedFilePath, hasher, filePath, &dirKey, &fileName);
-		if (!WriteOverlayEntry(overlay, dirKey, fixedFilePath, fileName, fileInfo, !m_runningRemote, symlinkContent))
+		if (!WriteOverlayEntry(scope, dirKey, fixedFilePath, fileName, fileInfo, !m_runningRemote, symlinkContent, outOffset))
 			return false;
 		if (IsDirectory(fileInfo.attributes))
-		{
-			SCOPED_WRITE_LOCK(overlay.lock, lock);
-			return WriteOverlayDirInLookupNoLock(overlay, filePath);
-		}
+			return WriteOverlayDirInLookup(scope, filePath);
 		return true;
 	}
 
-	bool DirectoryTableHolder::WriteOverlayEntry(DirectoryTableOverlay& overlay, StringKey dirKey, StringView filePath, StringView fileName, const FileInformation& fileInfo, bool populateMainTableParentDir, StringView symlinkContent)
+	bool DirectoryTableHolder::WriteOverlayEntry(OverlayEditScope& scope, StringKey dirKey, StringView filePath, StringView fileName, const FileInformation& fileInfo, bool populateMainTableParentDir, StringView symlinkContent, DirTableOffset* outOffset)
 	{
-		SCOPED_WRITE_LOCK(overlay.lock, lock);
-
-		auto dirOffsetIns = overlay.lookup.try_emplace(dirKey);
+		auto dirOffsetIns = scope.overlay.lookup.try_emplace(dirKey);
 		auto& dir = dirOffsetIns.first->second;
 
 		if (!dir.offset)
@@ -384,16 +389,19 @@ namespace uba
 				WriteDirectoryEntries(dirKey, dirPath);
 			}
 
-			WriteOverlayDirectoryEntriesRecursiveNoLock(overlay, dirKey, dirPath);
+			WriteOverlayDirectoryEntriesRecursive(scope, dirKey, dirPath);
 		}
 
 		auto& fileOffset = dir.files[CaseInsensitiveFs ? ToStringKeyLower(fileName) : ToStringKey(fileName)];
-		return WriteOverlayEntryNoLock(overlay, dirKey, dir, fileName, fileInfo, fileOffset, symlinkContent);
+		bool res = WriteOverlayEntry(scope, dirKey, dir, fileName, fileInfo, fileOffset, symlinkContent);
+		if (outOffset)
+			outOffset->internal = fileOffset;
+		return res;
 	}
 
-	bool DirectoryTableHolder::WriteOverlayEntryNoLock(DirectoryTableOverlay& overlay, StringKey dirKey, DirectoryTableOverlay::Dir& dir, StringView fileName, const FileInformation& fileInfo, u32& outFileOffset, StringView symlinkContent)
+	bool DirectoryTableHolder::WriteOverlayEntry(OverlayEditScope& scope, StringKey dirKey, DirectoryTableOverlay::Dir& dir, StringView fileName, const FileInformation& fileInfo, u32& outFileOffset, StringView symlinkContent)
 	{
-		u8 temp[256];
+		u8 temp[MaxPath * 2 + 256]; // filename + symlink content + entry headers
 		BinaryWriter writer(temp, 0, sizeof(temp));
 		writer.WriteStringKey(dirKey);
 		writer.Write7BitEncoded(dir.offset); // Previous entry for same directory
@@ -422,6 +430,7 @@ namespace uba
 		writer.WriteFileTime(fileInfo.lastWriteTime);
 		writer.WriteFileSize(fileInfo.size);
 		
+		auto& overlay = scope.overlay;
 		u64 written = writer.GetPosition();
 		if (!EnsureOverlayMemory(overlay, written + 8))
 			return false;
@@ -435,8 +444,9 @@ namespace uba
 		return true;
 	}
 
-	bool DirectoryTableHolder::WriteOverlayDirInLookupNoLock(DirectoryTableOverlay& overlay, StringView dirPath)
+	bool DirectoryTableHolder::WriteOverlayDirInLookup(OverlayEditScope& scope, StringView dirPath)
 	{
+		auto& overlay = scope.overlay;
 		UBA_ASSERT(dirPath.Last() != PathSeparator);
 		StringKey dirKey = CaseInsensitiveFs ? ToStringKeyLower(dirPath) : ToStringKey(dirPath);
 		auto insres = overlay.lookup.try_emplace(dirKey);
@@ -462,8 +472,9 @@ namespace uba
 		return true;
 	}
 
-	bool DirectoryTableHolder::WriteOverlayDirectoryEntriesRecursiveNoLock(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath)
+	bool DirectoryTableHolder::WriteOverlayDirectoryEntriesRecursive(OverlayEditScope& scope, StringKey filePathKey, StringView filePath)
 	{
+		auto& overlay = scope.overlay;
 		StringView dirPath = filePath.GetPath();
 		if (!dirPath.count)
 		{
@@ -477,7 +488,7 @@ namespace uba
 		BinaryWriter writer(temp, 0, sizeof(temp));
 
 		if (!dir.offset)
-			if (!WriteOverlayDirectoryEntriesRecursiveNoLock(overlay, dirKey, dirPath))
+			if (!WriteOverlayDirectoryEntriesRecursive(scope, dirKey, dirPath))
 				return false;
 
 		auto res = dir.files.try_emplace(filePathKey);
@@ -504,7 +515,7 @@ namespace uba
 		fi.attributes = DefaultDirAttributes();
 		fi.index = ++m_fileIndexCounter;
 		fi.volumeSerialNumber = 1;
-		return WriteOverlayEntryNoLock(overlay, dirKey, dir, filePath.GetFileName(), fi, res.first->second);
+		return WriteOverlayEntry(scope, dirKey, dir, filePath.GetFileName(), fi, res.first->second);
 	}
 
 	bool DirectoryTableHolder::RegisterCreateFileForWrite(StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, bool registerRealFile, bool invalidateStorage)
@@ -591,7 +602,11 @@ namespace uba
 		{
 			FileInformation info;
 			if (!GetFileInformation(info, m_logger, filePath))
+			{
+				if (insres.second)
+					dir.files.erase(insres.first);
 				return m_logger.Error(TC("Failed to get file information for %.*s while checking file added for write. This should not happen! (%s)"), filePath.count, filePath.data, LastErrorToText().data);
+			}
 
 			attributes = info.attributes;
 			volumeSerial = info.volumeSerialNumber;
@@ -629,11 +644,19 @@ namespace uba
 			u64 oldFileIndex = reader.ReadFileIndex();(void)oldFileIndex;
 
 			#if UBA_SUPPORT_SYMLINKS
-			UBA_ASSERT(!IsSymlink(oldAttr));
+			// Old entry was a symlink: skip the matching-lastWriteTime
+			// fast-path (its semantics differ from regular files) and fall
+			// through to re-register as a regular file. Was UBA_ASSERT,
+			// but AOSP/Horde edges hit this whenever a path the host-side
+			// dirtable previously cached as a symlink gets reported back
+			// as a regular file from an edge running on an AL2025 helper.
+			const bool oldWasSymlink = IsSymlink(oldAttr);
+			#else
+			constexpr bool oldWasSymlink = false;
 			#endif
 
 			u64 oldLastWriteTime = reader.ReadFileTime();
-			if (lastWriteTime == oldLastWriteTime)
+			if (!oldWasSymlink && lastWriteTime == oldLastWriteTime)
 			{
 #if !PLATFORM_WINDOWS
 				if (oldFileIndex == fileIndex)
@@ -658,7 +681,7 @@ namespace uba
 		FileEntryAdded(filePathKey, lastWriteTime, fileSize);
 
 		u32 volumeIndex = m_volumeCache.GetSerialIndex(volumeSerial);
-		u8 temp[1024];
+		u8 temp[MaxPath * 2 + 256]; // filename + symlink content + entry headers
 		u64 written;
 		u64 entryPos;
 		{
@@ -677,10 +700,11 @@ namespace uba
 			{
 				UBA_ASSERT(!isDirectory);
 				UBA_ASSERT(shouldWriteToDisk);
-				char link[512];
+				char link[MaxPath];
 				int res = readlink(filePath.CheckTerminated(), link, sizeof(link));
-				UBA_ASSERT(res != -1 && res != sizeof(link));
-				writer.WriteString(link);
+				UBA_ASSERTF(res != -1, TC("readlink %s failed (errno=%d)"), filePath.data, errno);
+				UBA_ASSERTF(res < (int)sizeof(link), TC("readlink %s target exceeds MaxPath (%zu)"), filePath.data, sizeof(link));
+				writer.WriteString(StringView(link, res));
 				fileSize = res;
 			}
 			#endif
@@ -969,9 +993,10 @@ namespace uba
 					{
 						fileNameForHash.Clear().Append(dirPath).EnsureEndsWithSlash().Append(e.name, e.nameLen);
 						UBA_ASSERTF(!IsDirectory(e.attributes), TC("%s can't be both symlink and directory"), fileNameForHash.data);
-						char link[512];
+						char link[MaxPath]; // /proc magic symlinks report lstat size=0; trust readlink result.
 						int res2 = readlink(fileNameForHash.data, link, sizeof(link));
-						UBA_ASSERT(e.size == res2);
+						UBA_ASSERTF(res2 != -1, TC("readlink %s failed (errno=%d)"), fileNameForHash.data, errno);
+						UBA_ASSERTF(res2 < (int)sizeof(link), TC("readlink %s target exceeds MaxPath (%zu)"), fileNameForHash.data, sizeof(link));
 						memoryWriter.WriteString(StringView(link, res2));
 					}
 					#endif

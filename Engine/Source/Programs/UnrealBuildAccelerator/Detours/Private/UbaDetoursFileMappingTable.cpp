@@ -113,6 +113,7 @@ namespace uba
 		writer.WriteString(fileName);
 		writer.WriteStringKey(fileNameKey);
 		BinaryReader reader = writer.Flush();
+		DirTableOffset offset = {reader.ReadU32() | OverlayTableFlag};
 		DirTableSize directoryTableSize = FromU64(reader.ReadU64());
 		pcs.Leave();
 		DEBUG_LOG_PIPE(L"RegisterFileForWrite", L"(%ls)", fileName.data);
