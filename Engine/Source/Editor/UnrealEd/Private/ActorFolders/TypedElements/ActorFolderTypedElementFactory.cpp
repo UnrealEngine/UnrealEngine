@@ -3,7 +3,6 @@
 #include "ActorFolders/TypedElements/ActorFolderTypedElementFactory.h"
 
 #include "ActorFolders/ActorFolderColumns.h"
-#include "ActorFolders/TypedElements/ActorFolderTypedElementInterfaces.h"
 #include "ActorFolders/TypedElements/ActorFolderTypedElementSupport.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementHandleColumn.h"
@@ -13,19 +12,6 @@
 
 void UTedsActorFolderTypedElementFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
-	using namespace UE::Editor::ActorFolders;
-	
-	UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
-	if (!ensure(Registry))
-	{
-		return;
-	}
-	
-	Registry->RegisterElementType<FActorFolderElementData, true>(NAME_ActorFolder);
-	Registry->RegisterElementInterface<ITypedElementSelectionInterface>(NAME_ActorFolder, NewObject<UActorFolderElementSelectionInterface>());
-	Registry->RegisterElementInterface<ITedsTypedElementBridgeInterface>(NAME_ActorFolder, NewObject<UActorFolderTypedElementBridgeInterface>());
-	Registry->RegisterElementInterface<ITypedElementWorldInterface>(NAME_ActorFolder, NewObject<UActorFolderElementWorldInterface>());
-	
 	FCoreDelegates::OnEnginePreExit.AddUObject(this, &UTedsActorFolderTypedElementFactory::OnEnginePreExit);
 }
 
