@@ -54,6 +54,16 @@ public:
 	static UE_API FString 		GetLocalVersion();
 
 	static UE_API FString		GetLastSupportedVersion();
+
+	/**
+	 * Optional caller-supplied build identifier sent in the Hello handshake
+	 * and surfaced to the peer as the "BuildInfo" field. Format is opaque to
+	 * the engine — callers may use any platform-specific build number
+	 * representation. Setting this once at app startup is sufficient.
+	 */
+	static UE_API void			SetClientBuildInfo(const FString& BuildInfo);
+
+	static UE_API FString		GetClientBuildInfo();
     
 public:
 	/** Server implementation */
@@ -75,6 +85,15 @@ public:
 
 	/** Returns host that is not controlled by the module */
 	virtual TSharedPtr<IRemoteSessionUnmanagedRole> CreateHost(TArray<FRemoteSessionChannelInfo> SupportedChannels, int32 Port) const = 0;
+
+	/**
+	 * Caller-supplied context tag included as the "Context" attribute on
+	 * connection-established analytics for the module-managed host. The tag
+	 * defaults to "default" and is reset to "default" on StopHost, so a
+	 * stale tag cannot leak into a later session. Set this immediately
+	 * before InitHost when a caller wants to distinguish its sessions.
+	 */
+	virtual void SetHostAnalyticsContext(const FString& Context) = 0;
 };
 
 #undef UE_API

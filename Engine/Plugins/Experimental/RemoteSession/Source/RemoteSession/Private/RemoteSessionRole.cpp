@@ -44,6 +44,47 @@ void LexFromString(ERemoteSessionChannelMode& Value, const TCHAR* String)
 	}
 }
 
+// Helpers for the /RS.V2Hello endpoint. OSC's Read is positional (the InName argument
+// is ignored), so we encode named key/value pairs as consecutive OSC string slots:
+// key, value, key, value, ... — the reader walks pairs and builds a map. Adding,
+// removing, or reordering pairs is safe across peer versions.
+namespace
+{
+	void WriteNamedPair(IBackChannelPacket& Packet, const TCHAR* Key, const FString& Value)
+	{
+		Packet.Write(TEXT("Key"), FString(Key));
+		Packet.Write(TEXT("Value"), Value);
+	}
+
+	TMap<FString, FString> ReadNamedPairs(IBackChannelPacket& Message)
+	{
+		TMap<FString, FString> Result;
+		Message.ResetReading();
+
+		// Bound the loop by the actual OSC argument count so we don't trigger the
+		// "no more tags to read" warning on what would otherwise be the loop's
+		// natural terminator. Same cast pattern as OnReceiveChannelList.
+		FBackChannelOSCMessage& OSCMessage = static_cast<FBackChannelOSCMessage&>(Message);
+		const int32 NumPairs = OSCMessage.GetArgumentCount() / 2;
+
+		for (int32 i = 0; i < NumPairs; ++i)
+		{
+			FString Key;
+			if (Message.Read(TEXT("Key"), Key) != 0)
+			{
+				break;
+			}
+			FString Value;
+			if (Message.Read(TEXT("Value"), Value) != 0)
+			{
+				break;
+			}
+			Result.Add(MoveTemp(Key), MoveTemp(Value));
+		}
+		return Result;
+	}
+}
+
 // Simple struct use to establish a cancellation token for async tasks.
 //
 struct FRemoteSessionRoleCancellationToken
@@ -75,6 +116,7 @@ void FRemoteSessionRole::CloseConnections()
 	CurrentState = ConnectionState::Disconnected;
 	PendingState = ConnectionState::Unknown;
 	RemoteVersion = TEXT("");
+	RemoteBuildInfo.Reset();
 	LastPingTime = 0;
 	SecondsForPeerResponse = 0;
 	LastReponseTime = 0;
@@ -291,6 +333,7 @@ void FRemoteSessionRole::RemoveRouteDelegates()
 	TBackChannelSharedPtr<IBackChannelConnection> InConnection = BackChannelConnection.Pin();
 
 	InConnection->RemoveRouteDelegate(kHelloEndPoint, RouteDelegates.Hello);
+	InConnection->RemoveRouteDelegate(kHelloV2EndPoint, RouteDelegates.HelloV2);
 	InConnection->RemoveRouteDelegate(kGoodbyeEndPoint, RouteDelegates.Goodbye);
 	InConnection->RemoveRouteDelegate(kPingEndPoint, RouteDelegates.Ping);
 	InConnection->RemoveRouteDelegate(kPongEndPoint, RouteDelegates.Pong);
@@ -312,6 +355,9 @@ void FRemoteSessionRole::BindEndpoints(TBackChannelSharedPtr<IBackChannelConnect
 
 	auto Delegate = FBackChannelRouteDelegate::FDelegate::CreateRaw(this, &FRemoteSessionRole::OnReceiveHello);
 	RouteDelegates.Hello = InConnection->AddRouteDelegate(kHelloEndPoint, Delegate);
+
+	Delegate = FBackChannelRouteDelegate::FDelegate::CreateRaw(this, &FRemoteSessionRole::OnReceiveHelloV2);
+	RouteDelegates.HelloV2 = InConnection->AddRouteDelegate(kHelloV2EndPoint, Delegate);
 
 	Delegate = FBackChannelRouteDelegate::FDelegate::CreateRaw(this, &FRemoteSessionRole::OnReceiveGoodbye);
 	RouteDelegates.Goodbye = InConnection->AddRouteDelegate(kGoodbyeEndPoint, Delegate);
@@ -420,6 +466,14 @@ void FRemoteSessionRole::SendHello()
 	{
 		TBackChannelSharedPtr<IBackChannelPacket> Packet = OSCConnection->CreatePacket();
 
+		// Send the v2 Hello FIRST. The state transition to Connected is driven by
+		// receipt of the v1.1 Hello, and analytics fire on the next game-thread tick
+		// after that. If v1.1 and v2 arrive in separate ReceiveAndDispatch passes
+		// (likely on real networks with TCP segmentation), sending v2 first ensures
+		// RemoteBuildInfo and any future v2 fields are populated before the analytics
+		// broadcast — without coupling the state machine to the v2 endpoint.
+		SendHelloV2();
+
 		Packet->SetPath(kHelloEndPoint);
 		Packet->Write(TEXT("Version"), IRemoteSessionModule::GetLocalVersion());
 
@@ -427,6 +481,20 @@ void FRemoteSessionRole::SendHello()
 
 		OSCConnection->SendPacket(Packet);
 	}
+}
+
+void FRemoteSessionRole::SendHelloV2()
+{
+	if (!OSCConnection.IsValid())
+	{
+		return;
+	}
+
+	TBackChannelSharedPtr<IBackChannelPacket> Packet = OSCConnection->CreatePacket();
+	Packet->SetPath(kHelloV2EndPoint);
+	WriteNamedPair(*Packet, TEXT("BuildInfo"), IRemoteSessionModule::GetClientBuildInfo());
+	// Future v2-only fields are added here as additional named pairs.
+	OSCConnection->SendPacket(Packet);
 }
 
 void FRemoteSessionRole::OnReceiveHello(IBackChannelPacket& Message)
@@ -470,6 +538,15 @@ void FRemoteSessionRole::OnReceiveHello(IBackChannelPacket& Message)
 	else
 	{
 		SetPendingState(ConnectionState::Connected);
+	}
+}
+
+void FRemoteSessionRole::OnReceiveHelloV2(IBackChannelPacket& Message)
+{
+	const TMap<FString, FString> Pairs = ReadNamedPairs(Message);
+	if (const FString* BuildInfo = Pairs.Find(TEXT("BuildInfo")))
+	{
+		RemoteBuildInfo = *BuildInfo;
 	}
 }
 

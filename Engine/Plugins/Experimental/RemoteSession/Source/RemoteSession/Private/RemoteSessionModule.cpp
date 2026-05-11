@@ -9,6 +9,10 @@
 #include "RemoteSessionClient.h"
 #include "Misc/App.h"
 
+#include "EngineAnalytics.h"
+#include "AnalyticsEventAttribute.h"
+#include "Interfaces/IAnalyticsProvider.h"
+
 #if WITH_NETWORK_SERVICE_DISCOVERY
 #include "INetworkServiceDiscovery.h"
 #endif
@@ -36,6 +40,21 @@ FString IRemoteSessionModule::GetLocalVersion()
 FString IRemoteSessionModule::GetLastSupportedVersion()
 {
 	return REMOTE_SESSION_LEGACY_VERSION_STRING;
+}
+
+namespace UE::RemoteSession::Private
+{
+	static FString GClientBuildInfo;
+}
+
+void IRemoteSessionModule::SetClientBuildInfo(const FString& BuildInfo)
+{
+	UE::RemoteSession::Private::GClientBuildInfo = BuildInfo;
+}
+
+FString IRemoteSessionModule::GetClientBuildInfo()
+{
+	return UE::RemoteSession::Private::GClientBuildInfo;
 }
 
 void FRemoteSessionModule::SetAutoStartWithPIE(bool bEnable)
@@ -231,7 +250,13 @@ void FRemoteSessionModule::InitHost(const int16 Port /*= 0*/)
 {
 	if (Host.IsValid())
 	{
-		Host = nullptr;
+		// Route through StopHost so the previous host's delegate, mDNS advertisement,
+		// and connection are torn down correctly. Preserve HostAnalyticsContext across
+		// this implicit teardown: a caller may have just set it expecting the tag to
+		// apply to the new host being initialised here.
+		const FString PreservedContext = HostAnalyticsContext;
+		StopHost(TEXT("InitHost replacing existing host"));
+		HostAnalyticsContext = PreservedContext;
 	}
 
 	TArray<FRemoteSessionChannelInfo> SupportedChannels;
@@ -261,6 +286,8 @@ void FRemoteSessionModule::InitHost(const int16 Port /*= 0*/)
 	if (TSharedPtr<FRemoteSessionHost> NewHost = CreateHostInternal(MoveTemp(SupportedChannels), SelectedPort))
 	{
 		Host = NewHost;
+		ConnectionChangeDelegateHandle = Host->RegisterConnectionChangeDelegate(
+			FOnRemoteSessionConnectionChange::FDelegate::CreateRaw(this, &FRemoteSessionModule::OnHostConnectionChanged));
 		UE_LOGF(LogRemoteSession, Log, "Started listening on port %d", SelectedPort);
 
 #if WITH_NETWORK_SERVICE_DISCOVERY
@@ -292,11 +319,44 @@ void FRemoteSessionModule::StopHost(const FString& InReason)
 	}
 #endif
 
+	if (Host.IsValid())
+	{
+		Host->RemoveAllDelegates(this);
+	}
+	ConnectionChangeDelegateHandle.Reset();
+	HostAnalyticsContext = DefaultHostAnalyticsContext;
+
 	if (IsHostConnected())
 	{
 		Host->Close(InReason);
 	}
-	Host = nullptr; 
+	Host = nullptr;
+}
+
+void FRemoteSessionModule::OnHostConnectionChanged(IRemoteSessionRole* Role, ERemoteSessionConnectionChange Change)
+{
+	if (Change != ERemoteSessionConnectionChange::Connected)
+	{
+		return;
+	}
+
+	if (!FEngineAnalytics::IsAvailable() || Role == nullptr)
+	{
+		return;
+	}
+
+	TArray<FAnalyticsEventAttribute> Attrs;
+	auto OrNone = [](const FString& Value) { return Value.IsEmpty() ? FString(TEXT("none")) : Value; };
+
+	Attrs.Emplace(TEXT("Role"), TEXT("Host"));
+	Attrs.Emplace(TEXT("LocalVersion"), IRemoteSessionModule::GetLocalVersion());
+	Attrs.Emplace(TEXT("RemoteVersion"), OrNone(Role->GetRemoteVersion()));
+	Attrs.Emplace(TEXT("UsingPixelStreaming"), Role->IsUsingPixelStreaming());
+	Attrs.Emplace(TEXT("RemotePixelStreamingVersion"), OrNone(Role->GetRemotePixelStreamingVersion()));
+	Attrs.Emplace(TEXT("RemoteBuildInfo"), OrNone(Role->GetRemoteBuildInfo()));
+	Attrs.Emplace(TEXT("Context"), HostAnalyticsContext);
+
+	FEngineAnalytics::GetProvider().RecordEvent(TEXT("Usage.RemoteSession.Connected"), Attrs);
 }
 
 bool FRemoteSessionModule::IsHostConnected() const

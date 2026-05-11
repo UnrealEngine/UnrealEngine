@@ -22,6 +22,18 @@ public:
 	/* Future versions will support querying the version type, at the moment we just have old & new */
 	virtual bool IsLegacyConnection() const = 0;
 
+	/* Returns the version string reported by the remote peer during the Hello handshake. Empty before Connected. */
+	virtual FString GetRemoteVersion() const = 0;
+
+	/* True when PixelStreaming was negotiated as the streaming transport for this session. */
+	virtual bool IsUsingPixelStreaming() const = 0;
+
+	/* PixelStreaming version advertised by the remote peer (e.g. "PS2"). Empty when the peer did not advertise PS. */
+	virtual FString GetRemotePixelStreamingVersion() const = 0;
+
+	/* Opaque build identifier advertised by the remote peer in the Hello handshake. Empty when the peer did not advertise one. */
+	virtual FString GetRemoteBuildInfo() const = 0;
+
 
 	/* Registers a delegate for notifications of connection changes*/
 	virtual FDelegateHandle RegisterConnectionChangeDelegate(FOnRemoteSessionConnectionChange::FDelegate InDelegate) = 0;
