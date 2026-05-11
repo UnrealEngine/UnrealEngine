@@ -7335,12 +7335,9 @@ namespace UE::Mutable::Private
 					{
 						TManagedPtr<FSkeletalMesh> Result = MakeManaged<FSkeletalMesh>();
 						Result->LODs.SetNum(NumLODs);
-						Result->FirstLODAvailable = FirstLODAvailable;
 							
 						if (bInitialGeneration)
 						{
-							Result->FirstLODResident = FirstLODResident;
-							
 							for (int32 MaterialIndex = 0; MaterialIndex < MaterialSlotMaterials.Num(); ++MaterialIndex)
 							{
 								const FOperation::ADDRESS MaterialAddress = MaterialSlotMaterials[MaterialIndex];
@@ -7368,7 +7365,7 @@ namespace UE::Mutable::Private
 								EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags; 
 								if (!bForceGeometryGeneration)
 								{
-									if (LODIndex < Result->FirstLODResident) // If resident
+									if (LODIndex < FirstLODResident) // If resident
 									{
 										EnumRemoveFlags(MeshContentFilter, EMeshContentFlags::GeometryData);
 									}
@@ -7440,26 +7437,7 @@ namespace UE::Mutable::Private
 							bool bValid = true;
 					
 							const FName& Name = Program.ConstantNames[Args.Name];
-								
-#if DO_CHECK			
-							for (int32 LocalLODIndex = 0; LocalLODIndex < FirstLODAvailable; ++LocalLODIndex)
-							{
-								if (!SkeletalMesh->LODs.IsValidIndex(LocalLODIndex))
-								{
-									check(false);
-									bValid = false;
-									break;
-								}
-								
-								if (SkeletalMesh->LODs[LocalLODIndex])
-								{
-									check(false);
-									bValid = false;
-									break;
-								}
-							}
-#endif
-								
+							
 							for (int32 LocalLODIndex = FirstLODAvailable; LocalLODIndex < Args.NumLODs; ++LocalLODIndex)
 							{
 								if (!SkeletalMesh->LODs.IsValidIndex(LocalLODIndex))
