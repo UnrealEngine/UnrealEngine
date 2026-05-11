@@ -356,7 +356,7 @@ namespace Jupiter.Implementation
 
 		public async Task PutFileAsync(KeyspaceId keyspaceId, FileInfo localPath, string remotePath, CancellationToken cancellationToken)
 		{
-			await using Stream s = localPath.OpenRead();
+			await using Stream s = localPath.Open(FileMode.Open, FileAccess.Read, FileShare.Read);
 			await GetBackend(keyspaceId).WriteAsync(remotePath, s, cancellationToken);
 		}
 
