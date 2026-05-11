@@ -14,6 +14,7 @@
 #include "UObject/Object.h"
 #include "Misc/Guid.h"
 #include "Misc/Optional.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/SharedPointer.h"
 #include "Engine/EngineTypes.h"
@@ -442,7 +443,7 @@ protected:
 
 	/** Guards CachedTexturesSamplingInfo publication so game-thread writers cannot tear against
 	 *  worker/render-thread readers that copy the shared pointer through GetCachedTexturesSamplingInfo. */
-	mutable FRWLock CachedTexturesSamplingInfoLock;
+	mutable FTransactionallySafeRWLock CachedTexturesSamplingInfoLock;
 
 #if !WITH_EDITOR
 	/**
