@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "PlainPropsTypes.h"
+#include "PlainPropsSchemaTypes.h"
 #include "Concepts/ContiguousRange.h"
 #include "Containers/Array.h"
 #include "Templates/UniquePtr.h"
