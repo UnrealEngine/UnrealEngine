@@ -86298,6 +86298,7 @@
     <File Name="Engine/Plugins/Animation/AnimatorKit/Content/Meshes/SK_EmptyMesh.uasset" Hash="dae2e3d6b70d1477bc5042c9007caf492e95f5e0" />
     <File Name="Engine/Plugins/Animation/AnimatorKit/Content/Meshes/SK_PhysCube.uasset" Hash="79af1c8f9013752737ca53d32e9345cf52d3fd8d" />
     <File Name="Engine/Plugins/Animation/AnimatorKit/Content/PhysicsRigs/CR_PhysCube.uasset" Hash="4db440b1820d20bacbdcd149db60dcad5c1d0c83" />
+    <File Name="Engine/Plugins/Animation/AnimatorKit/Content/PhysicsRigs/CR_PhysCube_2.uasset" Hash="978c13e78d2db5d0e3bf11e7d68ad29744774db3" />
     <File Name="Engine/Plugins/Animation/AnimatorKit/Content/PhysicsRigs/CR_PhysSphere.uasset" Hash="a4f673a76733273e78abb0ba6e0da3721a2da3ea" />
     <File Name="Engine/Plugins/Animation/AnimatorKit/Content/UtilityRigs/CRU_3Node.uasset" Hash="ef13db0dc38938ab50cabfb80359abc5a09d1cf2" />
     <File Name="Engine/Plugins/Animation/AnimatorKit/Content/UtilityRigs/CRU_AddLocator.uasset" Hash="9ce3320d2b62e2fcd804f21343f4445454c0a9e2" />
@@ -186010,6 +186011,7 @@
     <Blob Hash="978b5931c83e3512027f3a3aa4b0caca92b6acbc" Size="2404736" PackHash="617687bb6cefc79e3b96d25246e6682d79946efb" PackOffset="8" />
     <Blob Hash="978b7c51a756f6c2d48d7619b28650a4d36af853" Size="201" PackHash="f29419bac5e0658f29a8574c2f69cef8dc2822a3" PackOffset="965259" />
     <Blob Hash="978bb5aaad578950daba4bb7e6faa3c20ed234c1" Size="99736" PackHash="988d2bb87bf731af5cb9220220515a69ddd802ff" PackOffset="779246" />
+    <Blob Hash="978c13e78d2db5d0e3bf11e7d68ad29744774db3" Size="1185807" PackHash="c8b833518747d902e66c22c8de066d55817116dc" PackOffset="8" />
     <Blob Hash="978c9c33216fd282de8bc8e12af36eb3b2138b79" Size="4860" PackHash="23f8345e931944145e25d9464045e670fa2aa826" PackOffset="278353" />
     <Blob Hash="978d12b6093f011ac5456d7eec75053053b3163a" Size="149" PackHash="d9cd2c7bd54546441ef49a264802a8def71406ec" PackOffset="2093987" />
     <Blob Hash="978d309dd05b44824ff0fc65f1363145760f8e93" Size="43599" PackHash="38bcec90709fdb90444f9062224f6f86dbdff91b" PackOffset="8" />
@@ -231282,6 +231284,7 @@
     <Pack Hash="c8a077326240a1884ed7a82fa38955e9a251c802" Size="1004070" CompressedSize="949854" RemotePath="UnrealEngine-42566482" />
     <Pack Hash="c8af9fec46e6a7ca54af3c703c58007f843e4444" Size="2066090" CompressedSize="315657" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="c8b6e68da48510871312d35910eee53e36de612f" Size="2575" CompressedSize="1071" RemotePath="UnrealEngine-25328963" />
+    <Pack Hash="c8b833518747d902e66c22c8de066d55817116dc" Size="1185815" CompressedSize="176310" RemotePath="UnrealEngine-53732494" />
     <Pack Hash="c8b8d049287cf11ff6a743bf2680a28ed773f1ed" Size="21498128" CompressedSize="7769077" RemotePath="UnrealEngine-53565776" />
     <Pack Hash="c8bcba7bcef8f70af05dbd029f384c713d271cda" Size="9125734" CompressedSize="9101806" RemotePath="UnrealEngine-53196370" />
     <Pack Hash="c8c3b11169c1bc18dd56e3528ebf6941e892d42f" Size="3491547" CompressedSize="3257955" RemotePath="UnrealEngine-41788330" />
