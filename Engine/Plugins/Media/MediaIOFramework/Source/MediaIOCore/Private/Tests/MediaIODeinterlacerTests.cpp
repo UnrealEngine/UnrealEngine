@@ -39,6 +39,11 @@ namespace UE::MediaIOTests
 	constexpr uint32 TestHeight = 1080;
 	constexpr uint32 TestStride = TestWidth * 4;
 
+	// FVideoFrame holds FrameRate and Timecode by const-ref, so these must outlive any
+	// FVideoFrame instance returned from MakeFrameInfo.
+	static const FFrameRate TestFrameRate(30, 1);
+	static const TOptional<FTimecode> TestTimecode;
+
 	UE::MediaIOCore::FVideoFrame MakeFrameInfo(const TArray<uint8>& Buffer)
 	{
 		return UE::MediaIOCore::FVideoFrame
@@ -50,8 +55,8 @@ namespace UE::MediaIOTests
 			TestHeight,
 			EMediaTextureSampleFormat::CharBGRA,
 			FTimespan::FromSeconds(0),
-			FFrameRate(30, 1),
-			FTimecode(),
+			TestFrameRate,
+			TestTimecode,
 			nullptr
 		};
 	}
