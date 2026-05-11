@@ -129,6 +129,10 @@ namespace uba
 		{
 			if (!m_coordinator)
 				return;
+			// Tell the coordinator to stop accepting new SetTargetCoreCount work BEFORE we
+			// signal the update thread to exit. Otherwise its in-flight iteration can spawn
+			// fresh agents whose connect/handshake we'd then have to cancel on the way out.
+			m_coordinator->Stop();
 			if (m_loopCoordinator.IsCreated())
 			{
 				m_loopCoordinator.Set();

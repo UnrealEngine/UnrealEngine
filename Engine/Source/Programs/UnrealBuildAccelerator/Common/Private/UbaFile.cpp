@@ -319,7 +319,13 @@ namespace uba
 #else
 		ENSURE_TERMINATED(fileName);
 		struct stat attr;
+		// With symlink support, lstat preserves S_IFLNK so the dirtable can record symlinks
+		// distinctly from their targets. Without it, fall back to stat (target-resolving).
+	#if UBA_SUPPORT_SYMLINKS
+		int res = lstat(fileName.data, &attr);
+	#else
 		int res = stat(fileName.data, &attr);
+	#endif
 		if (res != 0)
 		{
 			if (errno != ENOENT)
@@ -1023,7 +1029,7 @@ namespace uba
 #if PLATFORM_WINDOWS
 		return FILE_ATTRIBUTE_DIRECTORY;
 #else
-		return S_IFDIR | S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH;
+		return S_IFDIR | S_IRUSR | S_IWUSR | S_IXUSR | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH;
 #endif
 	}
 

@@ -1500,6 +1500,12 @@ namespace uba
 				if (!networkServer.StartListen(networkBackend, port, listenIp.data))
 					return false;
 			}
+			#if PLATFORM_LINUX
+			else
+			{
+				networkServer.StartListen(networkBackend, port, listenIp.data); // Still want to listen to be able to connect UbaVisualizer
+			}
+			#endif
 
 			CoordinatorWrapper coordinator;
 			auto cg = MakeGuard([&]() { coordinator.Destroy(); });
@@ -1662,6 +1668,7 @@ namespace uba
 			pinfo.logFile = logFile.data;
 			pinfo.logLineUserData = &logger;
 			pinfo.rootsHandle = rootsHandle;
+			//pinfo.trackInputs = true;
 			if (enableStdOut)
 				pinfo.logLineFunc = [](void* userData, const tchar* line, u32 length, LogEntryType type) { ((Logger*)userData)->Log(type, line, length); };
 			logger.Info(TC("Running %s %s"), app.c_str(), arg.c_str());

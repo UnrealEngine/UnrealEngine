@@ -899,16 +899,6 @@ void PreInit(const DetoursPayload& payload)
 	g_rules = GetApplicationRules()[payload.rulesIndex].rules;
 	g_useMiMalloc = payload.useCustomAllocator;
 
-	if (g_useMiMalloc)
-	{
-		// If mimalloc exists in the binary, then we don't want to detour because it is likely an optimization that is made for that specific binary
-		if (!IsFunctionImportedFromAnyDll(GetModuleHandleW(nullptr), "malloc"))
-		{
-			g_useMiMalloc = false;
-			DEBUG_LOG(L"Disabling mimalloc detour: host exe imports no `malloc` (statically-linked allocator, e.g. rpmalloc)");
-		}
-	}
-
 	g_runningRemote = payload.runningRemote;
 	g_isChild = payload.isChild;
 	g_allowKeepFilesInMemory = payload.allowKeepFilesInMemory;
@@ -919,33 +909,35 @@ void PreInit(const DetoursPayload& payload)
 	g_isRunningWine = payload.isRunningWine;
 	g_uiLanguage = payload.uiLanguage;
 
-	if (g_isRunningWine) // There are crashes when running in Wine and really hard to debug
-	{
-		//g_useMiMalloc = false;
-		//g_checkRtlHeap = false;
-	}
-
 	#if UBA_DEBUG_VALIDATE
 	if (g_runningRemote)
 		g_validateFileAccess = false;
 	#endif
 
+	if (!payload.logFile.IsEmpty())
 	{
-		if (!payload.logFile.IsEmpty())
+		g_logName.Append(payload.logFile);
+		HANDLE debugFile = CreateFileW(payload.logFile.data, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+		#if UBA_DEBUG_LOG_ENABLED
+		g_debugFile = (FileHandle)(u64)debugFile;
+		#else
+		if (debugFile != INVALID_HANDLE_VALUE)
 		{
-			g_logName.Append(payload.logFile);
-			HANDLE debugFile = CreateFileW(payload.logFile.data, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-			#if UBA_DEBUG_LOG_ENABLED
-			g_debugFile = (FileHandle)(u64)debugFile;
-			#else
-			if (debugFile != INVALID_HANDLE_VALUE)
-			{
-				const char str[] = "Run in debug to get this file populated";
-				DWORD written = 0;
-				WriteFile(debugFile, str, sizeof(str), &written, NULL);
-				CloseHandle(debugFile);
-			}
-			#endif
+			const char str[] = "Run in debug to get this file populated";
+			DWORD written = 0;
+			WriteFile(debugFile, str, sizeof(str), &written, NULL);
+			CloseHandle(debugFile);
+		}
+		#endif
+	}
+
+	if (g_useMiMalloc)
+	{
+		// If mimalloc exists in the binary, then we don't want to detour because it is likely an optimization that is made for that specific binary
+		if (!IsFunctionImportedFromAnyDll(GetModuleHandleW(nullptr), "malloc"))
+		{
+			g_useMiMalloc = false;
+			DEBUG_LOG(L"Disabling mimalloc detour: host exe imports no `malloc` (statically-linked allocator, e.g. rpmalloc)");
 		}
 	}
 
@@ -982,6 +974,7 @@ void PreInit(const DetoursPayload& payload)
 
 	auto preloadDll = [](const tchar* dll)
 		{
+			DEBUG_LOG(L"Preloading %s", dll);
 			if (!LoadLibraryExW(dll, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32))
 				FatalError(1351, L"Failed to preload %s (%u)", dll, GetLastError());
 		};

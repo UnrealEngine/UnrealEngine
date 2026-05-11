@@ -18,6 +18,7 @@
 #if PLATFORM_LINUX
 #include <ucontext.h>
 #include <link.h>
+#include <sys/uio.h>
 #else
 #include <sys/sysctl.h>
 #include <mach-o/dyld.h>
@@ -333,9 +334,76 @@ namespace uba
 #else
 		constexpr u32 maxCallers = 64;
 		void* callers[maxCallers];
-		u32 count = backtrace(callers, maxCallers);
+		u32 count = 0;
+#if PLATFORM_LINUX
+		// Walk the frame-pointer chain manually using process_vm_readv to dereference each
+		// saved RBP / return-address slot. This replaces glibc's backtrace() (which calls
+		// libgcc's _Unwind_Backtrace) because the latter SEGVs when:
+		//   - a frame's CFI is missing/corrupt (JIT'd code, hand-written asm without .cfi_*)
+		//   - another thread is mid-dlopen and the dl_iterate_phdr lock state is in flux
+		//   - the unwinder is invoked from inside an assert handler that itself trips the
+		//     unwinder again, deadlocking on the assert mutex (the failure mode we just hit
+		//     on AL2025: thread #2 stuck in nested SIGSEGV → futex wait → entire NetClnt
+		//     pool blocked → all detoured children hang → build stalls).
+		// process_vm_readv returns -EFAULT for unmapped pages instead of segfaulting, so a
+		// bad RBP just terminates the walk cleanly. Async-signal-safe (raw syscall, no malloc,
+		// no locks) — we can call this from segfault_sigaction without re-entering libgcc.
+		// Frame pointers are emitted in our Debug/Development builds (we don't pass
+		// -fomit-frame-pointer), so SysV ABI x86_64 layout holds: [RBP] = saved RBP,
+		// [RBP+8] = return address.
+		{
+			u64 fp = 0;
+			if (contextPtr)
+			{
+				ucontext_t* uc = (ucontext_t*)contextPtr;
+				#if defined(_M_ARM64)
+				fp = (u64)uc->uc_mcontext.regs[29]; // X29 is FP on AArch64
+				if (count < maxCallers) callers[count++] = (void*)uc->uc_mcontext.pc;
+				#else
+				fp = (u64)uc->uc_mcontext.gregs[REG_RBP];
+				if (count < maxCallers) callers[count++] = (void*)uc->uc_mcontext.gregs[REG_RIP];
+				#endif
+			}
+			else
+			{
+				fp = (u64)__builtin_frame_address(0);
+			}
+
+			pid_t self = getpid();
+			u64 prevFp = 0;
+			while (count < maxCallers && fp && fp != prevFp && (fp & 7u) == 0)
+			{
+				// Bound the walk to a sane stack range. Saved RBP must be at a higher
+				// address than the current one (stack grows down, saved RBP points up the
+				// chain). Cap each step at 16 MiB to reject obviously-garbage values.
+				if (prevFp && (fp <= prevFp || fp - prevFp > (16ull << 20)))
+					break;
+
+				u64 frame[2] = { 0, 0 };
+				iovec local{ frame, sizeof(frame) };
+				iovec remote{ (void*)fp, sizeof(frame) };
+				ssize_t r = process_vm_readv(self, &local, 1, &remote, 1, 0);
+				if (r != (ssize_t)sizeof(frame))
+					break;
+
+				u64 ret = frame[1];
+				if (!ret)
+					break;
+				callers[count++] = (void*)ret;
+				prevFp = fp;
+				fp = frame[0];
+			}
+		}
+		// Skip frames are accounted for by the caller (segfault_sigaction passes contextPtr
+		// and bumps skipCallstack to elide its own frame). Our walker already injected the
+		// trapping PC from contextPtr at index 0, so the +2 bump that backtrace() needed is
+		// no longer correct.
+		(void)contextPtr;
+#else
+		count = backtrace(callers, maxCallers);
 		if (contextPtr) // Use this to know if we come from a signal
 			skipCallstack += 2;
+#endif
 #endif
 		if (count < skipCallstack)
 			skipCallstack = count;
@@ -646,6 +714,25 @@ namespace uba
 	};
 	static void segfault_sigaction(int signal, siginfo_t* info, void* ucontext_v)
 	{
+		// Recursion guard: the first-level path eventually calls UbaAssert, which acquires
+		// the assert mutex and then calls __backtrace → libgcc _Unwind_Backtrace. The unwinder
+		// can itself SEGV on a corrupt frame, re-entering this handler. The second UbaAssert
+		// then blocks forever on the assert mutex held by the same thread, hanging the entire
+		// agent (every NetClnt worker waiting on RPC blocks downstream). On nested entry, dump
+		// a minimal record using async-signal-safe primitives only and _exit so the parent gets
+		// a clean disconnect instead of a deadlock.
+		static thread_local int s_inHandler = 0;
+		if (s_inHandler)
+		{
+			char buf[256];
+			int n = snprintf(buf, sizeof(buf),
+				"[NESTED SIGNAL %d] tid=%d — recursive fault inside crash handler (likely __backtrace); aborting without callstack to avoid mutex deadlock\n",
+				signal, (int)syscall(SYS_gettid));
+			(void)!write(2, buf, n);
+			_exit(128 + signal);
+		}
+		s_inHandler = 1;
+
 		const char* desc = signal == SIGSEGV ? "ERROR: Segmentation fault" : "ERROR: Unhandled signal";
 
 		#if 0//PLATFORM_LINUX
@@ -701,7 +788,11 @@ namespace uba
 		fflush(stderr);
 		#endif
 
-		uba::UbaAssert(desc, "", 0, "", true, -1, &signal, 0);
+		// Pass the kernel-provided ucontext_t to UbaAssert. GetCallstack's RBP walker reads
+		// REG_RIP/REG_RBP out of it to seed the chain; the old backtrace() path treated this
+		// as just a "from signal" marker and worked with any non-null pointer (e.g. &signal),
+		// but the walker actually dereferences it.
+		uba::UbaAssert(desc, "", 0, "", true, -1, ucontext_v, 0);
 	}
 #endif
 

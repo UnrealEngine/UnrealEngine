@@ -9,5 +9,7 @@ public class UbaTestTarget : TargetRules
 	{
 		LaunchModuleName = "UbaTest";
 		UbaAgentTarget.CommonUbaSettings(this, Target);
+
+		GlobalDefinitions.Add("UBA_TEST_TARGET=1");
 	}
 }

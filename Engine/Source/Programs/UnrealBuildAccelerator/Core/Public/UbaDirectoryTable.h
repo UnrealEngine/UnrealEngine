@@ -650,8 +650,6 @@ namespace uba
 #if UBA_SUPPORT_SYMLINKS
 		UBA_ASSERT(IsAbsolutePath(path));
 
-		bool shouldDraw = ToView(path).Equals(TC("/lib/x86_64-linux-gnu"));
-
 		// Working buffer for the path being walked. When a symlink is hit
 		// we splice the target into this and restart from the top.
 		StringBuffer<MaxPath> work;
@@ -707,11 +705,7 @@ namespace uba
 			{
 				parent = &findIt->second;
 				PopulateDirectory(hasher, *parent);
-				if (shouldDraw)
-					WRITE_DEBUG("%s", "FOUND ROOT");
 			}
-			else if (shouldDraw)
-				WRITE_DEBUG("%s", "DID NOT FIND ROOT");
 		}
 
 		while (p < end)
@@ -728,9 +722,6 @@ namespace uba
 			hasher.Update(forHash.data, forHash.count);
 			StringKey fileNameKey = ToStringKey(hasher);
 
-			if (shouldDraw)
-				WRITE_DEBUG("FOOO: %.*s", forHash.count, forHash.data);
-
 			bool emitted = false;
 
 			if (parent)
@@ -739,8 +730,6 @@ namespace uba
 				auto fileIt = parent->files.find(fileNameKey);
 				if (fileIt != parent->files.end())
 				{
-					if (shouldDraw)
-						WRITE_DEBUG("%s", "FOUND");
 					UBA_ASSERT(IsValidEntry(fileIt->second));
 					BinaryReader reader(GetReader(fileIt->second.internal));
 					StringBuffer<> fileName;
@@ -749,8 +738,6 @@ namespace uba
 
 					if (IsSymlink(attributes))
 					{
-						if (shouldDraw)
-							WRITE_DEBUG("%s", "ISSYMLINK!");
 						reader.ReadVolumeSerial();
 						reader.ReadFileIndex();
 						StringBuffer<> linkTarget;
@@ -772,10 +759,16 @@ namespace uba
 						if (slash != end)
 							next.Append(slash); // slash starts with '/'
 
-						//StringBuffer<MaxPath> fixed;
-						//FixPath(fixed, next);
+						// Normalize `..` segments before restarting so chained prefix-symlinks
+						// like Soong/AOSP `gen/cmd/src/gen -> ../../src` then `gen/src/include
+						// -> ../../include` resolve in subsequent passes. Without this the
+						// walker can't promote `parent` past the `..` and skips later symlinks.
+						// `next` is absolute (starts at root via `out` or with leading '/'), so
+						// workingDir is unused.
+						StringBuffer<MaxPath> fixed;
+						FixPath(fixed, ToView(next), StringView());
 						work.Clear();
-						work.Append(next);
+						work.Append(fixed);
 
 						// Unwinds both SCOPED_READ_LOCKs (destructors run on
 						// scope exit), then restarts the walk from the new
@@ -785,19 +778,13 @@ namespace uba
 					out.Append(PathSeparator).Append(fileName);
 					emitted = true;
 				}
-				else if (shouldDraw)
-					WRITE_DEBUG("%s", "NOT FOUND");
 			}
 
 			if (!emitted)
 				out.Append(PathSeparator).Append(p, u64(slash - p));
 
 			if (slash == end)
-			{
-				if (shouldDraw)
-					WRITE_DEBUG("EXITED %s", out.data);
 				return true;
-			}
 
 			p = slash + 1;
 
@@ -807,15 +794,11 @@ namespace uba
 			auto findIt = m_lookup.find(fileNameKey);
 			if (findIt != m_lookup.end())
 			{
-				if (shouldDraw)
-					WRITE_DEBUG("%s", "FOUNDDIR");
 				parent = &findIt->second;
 				PopulateDirectory(hasher, *parent);
 			}
 			else
 			{
-				if (shouldDraw)
-					WRITE_DEBUG("DID NOT FIND DIR %s", forHash.data);
 				parent = nullptr;
 			}
 		}

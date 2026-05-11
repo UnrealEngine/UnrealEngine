@@ -136,13 +136,13 @@ bool GarbageCollectFileMappings(Logger& logger)
 	char filePath[512];
 	strcpy(filePath, GetLockDir());
 
-	// Create dir (per-user, 0700 — also survives a strict umask unchanged)
+	// Create dir (per-user, 0700 — also survives a strict umask unchanged).
+	// Failure is fatal: without a usable lock dir we'd hand out invalid handles
+	// and the next FileMapping_Create caller would deadlock on g_mappingUidCounterLock
+	// (locked by our caller and not unlocked on the false-return path).
 	if (mkdir(filePath, 0700) == -1)
 		if (errno != EEXIST)
-		{
-			logger.Error(TC("Failed to create %s for memory mapping (%s)"), filePath, strerror(errno));
-			return false;
-		}
+			FatalError(9886, TC("Failed to create %s for memory mapping (%s)"), filePath, strerror(errno));
 
 	// Clear out all orphaned shm_open
 	if (DIR* dir = opendir(filePath))
@@ -216,7 +216,10 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 	pthread_mutex_lock(&g_mappingUidCounterLock);
 	if (!g_mappingUidCounter)
 		if (!GarbageCollectFileMappings(logger))
+		{
+			pthread_mutex_unlock(&g_mappingUidCounterLock);
 			return {};
+		}
 	pthread_mutex_unlock(&g_mappingUidCounterLock);
 
 	// Let's find a free shm name
