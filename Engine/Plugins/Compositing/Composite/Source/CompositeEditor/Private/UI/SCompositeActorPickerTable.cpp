@@ -23,6 +23,7 @@
 #include "DragAndDrop/FolderDragDropOp.h"
 #include "Editor/EditorWidgets/Public/SDropTarget.h"
 #include "Filters/SFilterSearchBox.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
@@ -1238,6 +1239,7 @@ void SCompositeActorPickerTable::CreateCustomMaterialSubMenu(FMenuBuilder& InMen
 void SCompositeActorPickerTable::OnCustomMaterialSelected(const FAssetData& InAssetData)
 {
 	CustomMaterialAsset = InAssetData;
+	FSlateApplication::Get().DismissAllMenus();
 }
 
 void SCompositeActorPickerTable::OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)

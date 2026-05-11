@@ -27,6 +27,7 @@
 #include "Editor/UnrealEdEngine.h"
 #include "Engine/SkyLight.h"
 #include "EngineUtils.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Materials/MaterialInstance.h"
@@ -552,6 +553,7 @@ bool FCompositeLayerPlateCustomization::CanApplyCustomMaterial() const
 void FCompositeLayerPlateCustomization::OnCustomMaterialSelected(const FAssetData& AssetData)
 {
 	CustomMaterialAsset = AssetData;
+	FSlateApplication::Get().DismissAllMenus();
 }
 
 void FCompositeLayerPlateCustomization::OnExtendCompositeMeshContextMenu(FMenuBuilder& MenuBuilder, TArray<TSoftObjectPtr<AActor>>& SelectedActors)
