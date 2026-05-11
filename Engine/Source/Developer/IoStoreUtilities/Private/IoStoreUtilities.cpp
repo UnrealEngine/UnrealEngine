@@ -1637,6 +1637,23 @@ static void CreateDiskLayout(
 
 		check(SortedTargetFiles.Num() == ContainerTarget->TargetFiles.Num());
 
+		if (OrderingOptions.bPlaceShadersAtEnd)
+		{
+			TArray<FContainerTargetFile*> NonShaders;
+			TArray<FContainerTargetFile*> Shaders;
+			NonShaders.Reserve(SortedTargetFiles.Num());
+			Shaders.Reserve(SortedTargetFiles.Num());
+			for (FContainerTargetFile* TargetFile : SortedTargetFiles)
+			{
+				const bool bIsShader =
+					TargetFile->ChunkType == EContainerChunkType::ShaderCode ||
+					TargetFile->ChunkType == EContainerChunkType::ShaderCodeLibrary;
+				(bIsShader ? Shaders : NonShaders).Add(TargetFile);
+			}
+			SortedTargetFiles = MoveTemp(NonShaders);
+			SortedTargetFiles.Append(Shaders);
+		}
+
 		uint64 IdealOrder = 0;
 		for (FContainerTargetFile* TargetFile : SortedTargetFiles)
 		{
@@ -9413,6 +9430,7 @@ static bool ParseOrderFileArguments(FIoStoreArguments& Arguments)
 
 	Arguments.OrderingOptions.bClusterByOrderFilePriority = !FParse::Param(FCommandLine::Get(), TEXT("DoNotClusterByOrderPriority"));
 	Arguments.OrderingOptions.bAlphaSortClusterPackageLists = FParse::Param(FCommandLine::Get(), TEXT("AlphaSortClusterPackageLists"));
+	Arguments.OrderingOptions.bPlaceShadersAtEnd = FParse::Param(FCommandLine::Get(), TEXT("PlaceShadersAtEnd"));
 
 	FString FallbackOrderStr;
 	if (FParse::Value(FCommandLine::Get(), TEXT("-FallbackOrdering="), FallbackOrderStr))

@@ -70,6 +70,7 @@ uint32 GetTypeHash(const FIoStoreOrderingOptions& OrderingOptions)
 {
 	uint32 Hash = ::GetTypeHash(OrderingOptions.bClusterByOrderFilePriority);
 	Hash = HashCombine(Hash, ::GetTypeHash(OrderingOptions.bAlphaSortClusterPackageLists));
+	Hash = HashCombine(Hash, ::GetTypeHash(OrderingOptions.bPlaceShadersAtEnd));
 	Hash = HashCombine(Hash, ::GetTypeHash(OrderingOptions.FallbackOrderMode));
 	return Hash;
 }
