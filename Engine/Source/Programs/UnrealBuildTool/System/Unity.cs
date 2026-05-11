@@ -35,7 +35,7 @@ namespace UnrealBuildTool
 			// based on whether they've been generated or not yet, which can cause errors about modified build files if multiple targets
 			// generate unity sets for the same intermediates (e.g. DebugGame, Development).
 			// Until this is fixed properly, we'll always use the placeholder size to make this deterministic.
-			if (file.Location.ContainsName("Intermediate", Unreal.RootDirectory))
+			if (file.Location.ContainsName("Intermediate", 0))
 			{
 				return PlaceholderFileSize;
 			}
