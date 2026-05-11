@@ -199,7 +199,7 @@ float3 FilterTap(float Weight, float2 Coord, float2 MinCoord, float2 MaxCoord)
 	float2 UV = Coord / SrcAtlasResolution;
 
 	// MIP=0 as it is an SRV narrowed around SrcMIP
-	return Weight * SourceAtlasTexture.SampleLevel(SourceAtlasSampler, UV, 0);
+	return Weight * SourceAtlasTexture.SampleLevel(SourceAtlasSampler, UV, 0).xyz;
 }
 
 void MainPS(
