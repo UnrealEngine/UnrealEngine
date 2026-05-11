@@ -45,11 +45,11 @@ protected:
 	//~End UPCGSettings interface
 
 public:
-	/** If nothing is connected in the In pin, will use those static paths to load.*/
+	/** If nothing is connected in the In pin, it will use these static paths to load.*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings")
 	TArray<FSoftObjectPath> ObjectPathsToExtract;
 
-	/** If something is connected in the In pin, will look for this attribute values to load.*/
+	/** If something is connected in the In pin, it will look for this attribute value for the object to load.*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (PCG_Overridable, PCG_DiscardPropertySelection, PCG_DiscardExtraSelection))
 	FPCGAttributePropertyInputSelector InputSource;
 

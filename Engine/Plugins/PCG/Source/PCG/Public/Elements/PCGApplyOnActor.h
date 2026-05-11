@@ -36,7 +36,7 @@ protected:
 	//~End UPCGSettings interface
 
 public:
-	/** If something is connected in the In pin, will look for this attribute values to load, representing the object reference. */
+	/** If something is connected in the In pin, it will look for this attribute values to load, representing the object reference. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (PCG_Overridable, PCG_DiscardPropertySelection, PCG_DiscardExtraSelection))
 	FPCGAttributePropertyInputSelector ObjectReferenceAttribute;
 

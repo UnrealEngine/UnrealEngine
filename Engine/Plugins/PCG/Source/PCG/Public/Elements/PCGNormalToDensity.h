@@ -50,7 +50,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	FVector Normal = FVector::UpVector;
 
-	// This is biases the value towards or against the normal (positive or negative)
+	// This biases the value towards or against the normal (positive or negative)
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	double Offset = 0.0;
 
