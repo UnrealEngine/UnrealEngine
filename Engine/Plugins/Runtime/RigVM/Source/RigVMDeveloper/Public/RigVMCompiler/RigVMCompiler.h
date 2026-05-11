@@ -221,7 +221,8 @@ public:
 		const FRigVMFunctionCompilationData* InCompilationData,
 		int32 InFirstInstruction, int32 InLastInstruction,
 		const TArray<FRigVMOperand>& InInterfaceOperands,
-		const TMap<FRigVMOperand, FRigVMOperand>& InForwardedHandleToInterfaceOperand); 
+		const TMap<FRigVMOperand, FRigVMOperand>& InForwardedHandleToInterfaceOperand,
+		const URigVMFunctionReferenceNode* InFunctionReferenceNode = nullptr);
 	UE_API void SetupPropertyPathsForFoldedCopies(const FRigVMNodeExprAST* InExpr);
 
 	UE_API bool RemapInstructionAt(
@@ -376,7 +377,7 @@ public:
 
 	UE_API bool CompileFunction(const FRigVMCompileSettings& InSettings, const URigVMLibraryNode* InLibraryNode, URigVMController* InController, const TArray<FRigVMExternalVariable>& InExternalVariables, FRigVMFunctionCompilationData* OutFunctionCompilationData, FRigVMExtendedExecuteContext& OutVMContext);
 
-	UE_API bool CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* OutVM, FRigVMExtendedExecuteContext& OutVMContext, const FRigVMCallableInfo* InCallable, const FRigVMGraphFunctionHeader& InHeader, const FRigVMFunctionCompilationData* InFunctionCompilationData);
+	UE_API bool CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* OutVM, FRigVMExtendedExecuteContext& OutVMContext, const FRigVMCallableInfo* InCallable, const FRigVMGraphFunctionHeader& InHeader, const FRigVMFunctionCompilationData* InFunctionCompilationData, const URigVMFunctionReferenceNode* InFunctionReferenceNode = nullptr);
 
 	FRigVMCompiler_GetFunctionCompilationData GetFunctionCompilationData;
 
