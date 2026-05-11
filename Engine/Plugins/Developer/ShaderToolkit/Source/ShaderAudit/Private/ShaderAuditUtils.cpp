@@ -16,7 +16,6 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
-#include "ShaderAuditCore.h" // for LogShaderAudit
 #include "ShaderAuditModule.h"
 #include "RHIShaderFormatDefinitions.inl"
 #include "RHIShaderPlatform.h"
