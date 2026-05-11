@@ -148,7 +148,7 @@ namespace Jupiter
 			services.AddSingleton(serviceType: typeof(IBlobIndex), BlobIndexFactory);
 			services.AddSingleton<S3StorageBackendFactory>();
 			services.AddSingleton(serviceType: typeof(IAmazonS3), CreateS3);
-
+			
 			services.AddSingleton(serviceType: typeof(IBlockStore), BlockIndexFactory);
 			services.AddSingleton(serviceType: typeof(IBuildStore), BuildStoreFactory);
 
@@ -279,7 +279,9 @@ namespace Jupiter
 			{
 				return null!;
 			}
-			return ConnectionMultiplexer.Connect(settings.ConnectionString);
+
+			ISecretResolver resolver = provider.GetRequiredService<ISecretResolver>();
+			return ConnectionMultiplexer.Connect(resolver.Resolve(settings.ConnectionString));
 		}
 
 		private IBlockStore BlockIndexFactory(IServiceProvider provider)

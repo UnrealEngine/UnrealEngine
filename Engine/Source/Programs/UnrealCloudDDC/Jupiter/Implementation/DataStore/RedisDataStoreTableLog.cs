@@ -149,7 +149,7 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 				// we wait a while to make sure any write that needed to happen has happened
 				await Task.Delay(TimeSpan.FromMilliseconds(100));
 
-				_logger.LogInformation("Moving Segment {SegmentId} from Redis to Object Store for Keyspace {Type} {Keyspace} {Prefix}", oldSegmentId, Type, Keyspace, Prefix);
+				_logger.LogDebug("Attempting to move segment {SegmentId} from Redis to Object Store for Keyspace {Type} {Keyspace} {Prefix}", oldSegmentId, Type, Keyspace, Prefix);
 				DirectoryInfo baseDirectory = _filesystemTableLog.GetStateDirectory();
 				using FilesystemTableWriter tempTableLog = new FilesystemTableWriter(baseDirectory, oldSegmentId);
 
@@ -175,6 +175,7 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 
 				if (tableItemFound)
 				{
+					_logger.LogInformation("Moving segment {SegmentId} from Redis to Object Store for Keyspace {Type} {Keyspace} {Prefix}", oldSegmentId, Type, Keyspace, Prefix);
 					tempTableLog.Flush();
 
 					await _filesystemTableLog.UploadLogSegmentAsync(oldSegmentId, cancellationToken: CancellationToken.None);
