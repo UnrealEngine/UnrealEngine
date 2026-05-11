@@ -116,27 +116,29 @@ static bool GetObjectTree(TSet<TNotNull<UObject*>>& OutObjects, TNotNull<UObject
 	OutObjects.Add(Object);
 	return true;
 }
+
+static void PrepopulateInstancingGraphRecursive(FObjectInstancingGraph& InstancingGraph, const TSet<TNotNull<UObject*>>& ObjectTree,
+	TNotNull<UObject*> Object)
+{
+	ForEachObjectWithOuter(Object, [&InstancingGraph, &ObjectTree](UObject* SubObject)
+		{
+			if (ObjectTree.Contains(SubObject))
+			{
+				// If the subobject is not inherited, it might be removed by the reset, so we skip it.
+				TNotNull<UObject*> SubObjectArchetype = SubObject->GetArchetype();
+				if (!SubObjectArchetype->HasAnyFlags(RF_ClassDefaultObject))
+				{
+					InstancingGraph.PrepopulateWithInstance(SubObject, SubObjectArchetype);
+					PrepopulateInstancingGraphRecursive(InstancingGraph, ObjectTree, SubObject);
+				}
+			}
+		}, EGetObjectsFlags::None, RF_MirroredGarbage | RF_Transient);
+}
 	
 /** Helper function that fills the instancing graph from the root and object tree with relevant objects. */
 static void PrepopulateInstancingGraph(FObjectInstancingGraph& InstancingGraph, TNotNull<UObject*> Root, const TSet<TNotNull<UObject*>>& ObjectTree)
 {
-	auto Prepopulate = [&InstancingGraph, &ObjectTree](TNotNull<UObject*> Object, const auto& Prepopulate) -> void
-		{
-			ForEachObjectWithOuter(Object, [&InstancingGraph, &ObjectTree, &Prepopulate](UObject* SubObject)
-				{
-					if (ObjectTree.Contains(SubObject))
-					{
-						// If the subobject is not inherited, it might be removed by the reset, so we skip it.
-						TNotNull<UObject*> SubObjectArchetype = SubObject->GetArchetype();
-						if (!SubObjectArchetype->HasAnyFlags(RF_ClassDefaultObject))
-						{
-							InstancingGraph.PrepopulateWithInstance(SubObject, SubObjectArchetype);
-							Prepopulate(SubObject, Prepopulate);
-						}
-					}
-				}, EGetObjectsFlags::None, RF_MirroredGarbage | RF_Transient);
-		};
-	Prepopulate(Root, Prepopulate);
+	PrepopulateInstancingGraphRecursive(InstancingGraph, ObjectTree, Root);
 	InstancingGraph.SetDestinationRoot(Root);
 }	
 	
