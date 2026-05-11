@@ -182,6 +182,11 @@ FRigUnit_HierarchySetPhysicsBodyTargetBone_Execute()
 	{
 		return;
 	}
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("SetPhysicsBodyTargetBone can only be used during Setup"));
+		return;
+	}
 	if (FRigPhysicsBodyComponent* Component = GetBody(ExecuteContext.Hierarchy, PhysicsBodyComponentKey))
 	{
 		Component->BodySolverSettings.TargetBone = TargetBone;

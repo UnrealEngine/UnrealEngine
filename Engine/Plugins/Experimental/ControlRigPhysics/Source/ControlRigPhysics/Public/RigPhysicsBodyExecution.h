@@ -10,7 +10,7 @@
 
 /**
  * Adds a new physics body as a component on the owner element.
- * Note: This node only runs as part of the construction event.
+ * Note: This node only runs during the construction event (before physics instantiation, after which this data is frozen).
  */
 USTRUCT(meta = (DisplayName = "Spawn Physics Body", Keywords = "Add,Construction,Create,New,Body,Skeleton", Varying))
 struct FRigUnit_AddPhysicsBody : public FRigUnit_PhysicsBaseMutable
@@ -72,7 +72,7 @@ struct FRigUnit_GetPhysicsBodyExists : public FRigUnit_PhysicsBase
 };
 
 // Discards any existing collision data and replaces it with a shape based on the joint positions.
-// Note that this must be called before the physics solver is instantiated/stepped.
+// Note: This node only runs during the construction event (before physics instantiation, after which this data is frozen).
 USTRUCT(meta = (DisplayName = "Calculate Physics Collision", Varying))
 struct FRigUnit_HierarchyAutoCalculateCollision : public FRigUnit_PhysicsBaseMutable
 {
@@ -102,7 +102,8 @@ struct FRigUnit_HierarchyAutoCalculateCollision : public FRigUnit_PhysicsBaseMut
 	float MinSize = 0.0f;
 };
 
-// Sets the body solver settings etc for a physics component body
+// Sets the body solver settings etc for a physics component body.
+// Note: This node only runs during the construction event (before physics instantiation, after which this data is frozen).
 USTRUCT(meta = (DisplayName = "Set Physics Body Solver Settings", Varying))
 struct FRigUnit_HierarchySetBodySolverSettings : public FRigUnit_PhysicsBaseMutable
 {
@@ -127,7 +128,8 @@ struct FRigUnit_HierarchySetBodySolverSettings : public FRigUnit_PhysicsBaseMuta
 };
 
 
-// Sets the mass etc for a physics component body
+// Sets the mass etc for a physics component body.
+// Note: This node only runs during the construction event (before physics instantiation, after which this data is frozen).
 USTRUCT(meta = (DisplayName = "Set Physics Body Dynamics Properties", Varying))
 struct FRigUnit_HierarchySetDynamics : public FRigUnit_PhysicsBaseMutable
 {
@@ -151,7 +153,8 @@ struct FRigUnit_HierarchySetDynamics : public FRigUnit_PhysicsBaseMutable
 	FRigPhysicsDynamics Dynamics;
 };
 
-// Sets the collision for a physics component body
+// Sets the collision for a physics component body.
+// Note: This node only runs during the construction event (before physics instantiation, after which this data is frozen).
 USTRUCT(meta = (DisplayName = "Set Physics Body Collision Properties", Varying))
 struct FRigUnit_HierarchySetCollision : public FRigUnit_PhysicsBaseMutable
 {
@@ -176,7 +179,8 @@ struct FRigUnit_HierarchySetCollision : public FRigUnit_PhysicsBaseMutable
 };
 
 
-// Disables collision between two bodies
+// Disables collision between two bodies.
+// Note: This node only runs during the construction event (before physics instantiation, after which this data is frozen).
 USTRUCT(meta = (DisplayName = "Disable Collision Between", Varying))
 struct FRigUnit_HierarchyDisableCollisionBetween : public FRigUnit_PhysicsBaseMutable
 {
@@ -205,6 +209,10 @@ struct FRigUnit_HierarchyDisableCollisionBetween : public FRigUnit_PhysicsBaseMu
 /**
  * Sets what bone is used as a source transform for the physics body. This is used as a kinematic target, and when
  * initializing the simulation.
+ * Note: Although this can be changed after physics instantiation, doing so will produce a one-frame velocity
+ * spike because the source velocity is computed from the difference between the previous frame's source bone
+ * position and the new source bone position, which may produce undesirable simulation behaviour (including
+ * tripping the auto-reset thresholds).
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Source Bone", Varying))
 struct FRigUnit_HierarchySetPhysicsBodySourceBone : public FRigUnit_PhysicsBaseMutable
@@ -232,6 +240,7 @@ struct FRigUnit_HierarchySetPhysicsBodySourceBone : public FRigUnit_PhysicsBaseM
 
 /**
  * Sets what bone is targeted by the simulation - i.e. where the simulation output is written to.
+ * Note: This node only runs during the construction event (before physics instantiation, after which this data is frozen).
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Target Bone", Varying))
 struct FRigUnit_HierarchySetPhysicsBodyTargetBone : public FRigUnit_PhysicsBaseMutable
@@ -390,7 +399,8 @@ struct FRigUnit_HierarchySetPhysicsBodyCollisionType : public FRigUnit_PhysicsBa
 	TEnumAsByte<ECollisionEnabled::Type> CollisionType = ECollisionEnabled::QueryAndPhysics;
 };
 
-// Sets whether this body should be included in checks for resetting physics on the whole rig
+// Sets whether this body should be included in checks for resetting physics on the whole rig.
+// Note: The flag is read by the solver each step, so this can be modified after physics instantiation.
 USTRUCT(meta = (DisplayName = "Set Physics Body Include In Checks For Reset", Varying))
 struct FRigUnit_HierarchySetPhysicsBodyIncludeInChecksForReset : public FRigUnit_PhysicsBaseMutable
 {
@@ -414,7 +424,8 @@ struct FRigUnit_HierarchySetPhysicsBodyIncludeInChecksForReset : public FRigUnit
 	bool bInclude = true;
 };
 
-// Applies the material settings to all the collision shapes
+// Applies the material settings to all the collision shapes.
+// Note: This node only runs during the construction event (before physics instantiation, after which this data is frozen).
 USTRUCT(meta = (DisplayName = "Set Physics Body Material", Varying))
 struct FRigUnit_HierarchySetPhysicsBodyMaterial : public FRigUnit_PhysicsBaseMutable
 {
@@ -521,8 +532,10 @@ struct FRigUnit_HierarchySetPhysicsBodyUpdateKinematicFromSimulation : public FR
 };
 
 /**
- * Sets the linear and angular damping on the body. This will reduce the velocity, to make the 
+ * Sets the linear and angular damping on the body. This will reduce the velocity, to make the
  * body start tracking the simulation space.
+ * Note: Although damping is currently stored on Dynamics, the solver re-reads it each step, so this
+ * can be modified after physics instantiation.
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Damping", Varying))
 struct FRigUnit_HierarchySetPhysicsBodyDamping : public FRigUnit_PhysicsBaseMutable
