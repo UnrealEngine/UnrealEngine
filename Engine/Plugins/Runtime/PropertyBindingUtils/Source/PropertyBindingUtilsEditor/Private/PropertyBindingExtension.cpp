@@ -1264,29 +1264,47 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 	using namespace UE::PropertyBinding;
 
 	IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
-	TSharedPtr<FCachedBindingData> CachedBindingData = CreateCachedBindingData(InPropertyHandle);
-
-	const FPropertyBindingPath& TargetPath = CachedBindingData->GetTargetPath();
-	TScriptInterface<IPropertyBindingBindingCollectionOwner> BindingsOwner = CachedBindingData->GetOwner();
+	IPropertyBindingBindingCollectionOwner* BindingsOwner = nullptr;
 
 	// Array of structs we can bind to.
 	TArray<FBindingContextStruct> BindingContextStructs;
+	TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> AccessibleStructs;
 
+	// The struct and property where we're binding.
+	FPropertyBindingPath TargetPath;
+
+	TArray<UObject*> OuterObjects;
+	InPropertyHandle->GetOuterObjects(OuterObjects);
+	if (OuterObjects.Num() == 1)
 	{
-		TMap<FString, FText> SectionNames;
-		for (const TInstancedStruct<FPropertyBindingBindableStructDescriptor>& InstancedStruct : CachedBindingData->GetAccessibleStructs())
+		// Only allow to bind when one object is selected.
+		BindingsOwner = FindBindingsOwner(OuterObjects[0]);
+		if (BindingsOwner)
 		{
-			const FPropertyBindingBindableStructDescriptor& StructDesc = InstancedStruct.Get();
-			const UStruct* Struct = StructDesc.Struct;
+			const FGuid FallbackStructID = BindingsOwner->GetFallbackStructID();
+			// Figure out the structs we're editing, and property path relative to current property.
+			MakeStructPropertyPathFromPropertyHandle(InPropertyHandle, TargetPath, FallbackStructID);
 
-			FBindingContextStruct& ContextStruct = BindingContextStructs.AddDefaulted_GetRef();
-			ContextStruct.DisplayText = FText::FromString(StructDesc.Name.ToString());
-			ContextStruct.Struct = const_cast<UStruct*>(Struct);
-			ContextStruct.Category = StructDesc.Category;
+			BindingsOwner->GetBindableStructs(TargetPath.GetStructID(), AccessibleStructs);
+			BindingsOwner->AppendBindablePropertyFunctionStructs(AccessibleStructs);
 
-			UpdateContextStruct(InstancedStruct, ContextStruct, SectionNames);
+			TMap<FString, FText> SectionNames;
+			for (TInstancedStruct InstancedStruct  : AccessibleStructs)
+			{
+				const FPropertyBindingBindableStructDescriptor& StructDesc = InstancedStruct.Get();
+				const UStruct* Struct = StructDesc.Struct;
+
+				FBindingContextStruct& ContextStruct = BindingContextStructs.AddDefaulted_GetRef();
+				ContextStruct.DisplayText = FText::FromString(StructDesc.Name.ToString());
+				ContextStruct.Struct = const_cast<UStruct*>(Struct);
+				ContextStruct.Category = StructDesc.Category;
+
+				UpdateContextStruct(InstancedStruct, ContextStruct, SectionNames);
+			}
 		}
 	}
+
+	TSharedPtr<FCachedBindingData> CachedBindingData = CreateCachedBindingData(BindingsOwner, TargetPath, InPropertyHandle, AccessibleStructs);
 
 	FPropertyBindingWidgetArgs Args;
 	Args.Property = InPropertyHandle->GetProperty();
@@ -1374,7 +1392,7 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 			TEXT("BindingActions"),
 			EExtensionHook::After,
 			/*CommandList*/ nullptr,
-			FMenuExtensionDelegate::CreateLambda([CachedBindingData, InPropertyHandle, PromoteToParameterAndRefresh](FMenuBuilder& MenuBuilder)
+			FMenuExtensionDelegate::CreateLambda([CachedBindingData, AccessibleStructs = MoveTemp(AccessibleStructs), InPropertyHandle, PromoteToParameterAndRefresh](FMenuBuilder& MenuBuilder)
 			{
 				const FProperty* Property = InPropertyHandle->GetProperty();
 				check(Property);
@@ -1423,79 +1441,49 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 						}
 					};
 
-				if (CachedBindingData->GetAccessibleStructs().Num() > 1)
+				if (AccessibleStructs.Num() > 1)
 				{
 					MenuBuilder.AddSubMenu(
 						LOCTEXT("PromoteToParameter", "Promote to Parameter"),
 						LOCTEXT("PromoteToParameterTooltip", "Create a new parameter of the same type as the property, copy value over, and bind the property to the new parameter."),
-						FNewMenuDelegate::CreateLambda([CachedBindingDataRef, &InPropertyHandle, PropertyName, AddMenuEntry](FMenuBuilder& InMenuBuilder)
+						FNewMenuDelegate::CreateLambda([CachedBindingDataRef, &AccessibleStructs, &InPropertyHandle, PropertyName, AddMenuEntry](FMenuBuilder& InMenuBuilder)
 							{
 								FMenuSectionHelper SectionHelper(InMenuBuilder);
-								for (const TInstancedStruct<FPropertyBindingBindableStructDescriptor>& InstancedContextStruct : CachedBindingDataRef->GetAccessibleStructs())
+								for (const TInstancedStruct<FPropertyBindingBindableStructDescriptor>& InstancedContextStruct : AccessibleStructs)
 								{
 									AddMenuEntry(InMenuBuilder, InstancedContextStruct.Get(), CachedBindingDataRef, SectionHelper);
 								}
 							})
 					);
 				}
-				else if (CachedBindingData->GetAccessibleStructs().Num() == 1)
+				else if (AccessibleStructs.Num() == 1)
 				{
 					TArray<TSharedPtr<const FPropertyInfoOverride>> PropertyInfoOverrides;
-					if (CachedBindingDataRef->CanCreateParameter(CachedBindingData->GetAccessibleStructs()[0].Get(), /*out*/PropertyInfoOverrides))
+					if (CachedBindingDataRef->CanCreateParameter(AccessibleStructs[0].Get(), /*out*/PropertyInfoOverrides))
 					{
 						MenuBuilder.AddMenuEntry(
 							LOCTEXT("PromoteToParameter", "Promote to Parameter"),
 							LOCTEXT("PromoteToParameterTooltip", "Create a new parameter of the same type as the property, copy value over, and bind the property to the new parameter."),
 							FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
 							FUIAction(FExecuteAction::CreateLambda(
-								[PromoteToParameterAndRefresh, PropertyName, AccessibleStruct = CachedBindingData->GetAccessibleStructs()[0]]()
-								{
-									PromoteToParameterAndRefresh(PropertyName, TConstStructView<FPropertyBindingBindableStructDescriptor>(AccessibleStruct), TSharedPtr<const FPropertyInfoOverride>());
-								})));
+									[PromoteToParameterAndRefresh, PropertyName, AccessibleStruct = AccessibleStructs[0]]()
+									{
+										PromoteToParameterAndRefresh(PropertyName, TConstStructView<FPropertyBindingBindableStructDescriptor>(AccessibleStruct), TSharedPtr<const FPropertyInfoOverride>());
+									})));
 					}
 				}
 			})
 		);
 	}
 
-	CustomizeDetailWidgetRow(InWidgetRow, InDetailBuilder, BindingsOwner.GetInterface(), InPropertyHandle, TargetPath, CachedBindingData);
+	CustomizeDetailWidgetRow(InWidgetRow, InDetailBuilder, BindingsOwner, InPropertyHandle, TargetPath, CachedBindingData);
 
-	CustomizePropertyBindingWidgetArgs(Args, BindingsOwner.GetInterface(), TargetPath, CachedBindingData);
+	CustomizePropertyBindingWidgetArgs(Args, BindingsOwner, TargetPath, CachedBindingData);
 
 	InWidgetRow.ExtensionContent()
 	[
 		PropertyAccessEditor.MakePropertyBindingWidget(BindingContextStructs, Args)
 	];
-}
-
-TSharedPtr<UE::PropertyBinding::FCachedBindingData> FPropertyBindingExtension::CreateCachedBindingData(const TSharedPtr<IPropertyHandle>& InPropertyHandle) const
-{
-	IPropertyBindingBindingCollectionOwner* BindingsOwner = nullptr;
-
-	// Array of structs we can bind to.
-	TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> AccessibleStructs;
-
-	// The struct and property where we're binding.
-	FPropertyBindingPath TargetPath;
-
-	TArray<UObject*> OuterObjects;
-	InPropertyHandle->GetOuterObjects(OuterObjects);
-	if (OuterObjects.Num() == 1)
-	{
-		// Only allow to bind when one object is selected.
-		BindingsOwner = UE::PropertyBinding::FindBindingsOwner(OuterObjects[0]);
-		if (BindingsOwner)
-		{
-			const FGuid FallbackStructID = BindingsOwner->GetFallbackStructID();
-			// Figure out the structs we're editing, and property path relative to current property.
-			UE::PropertyBinding::MakeStructPropertyPathFromPropertyHandle(InPropertyHandle, TargetPath, FallbackStructID);
-
-			BindingsOwner->GetBindableStructs(TargetPath.GetStructID(), AccessibleStructs);
-			BindingsOwner->AppendBindablePropertyFunctionStructs(AccessibleStructs);
-		}
-	}
-
-	return CreateCachedBindingData(BindingsOwner, TargetPath, InPropertyHandle, AccessibleStructs);
 }
 
 TSharedPtr<UE::PropertyBinding::FCachedBindingData> FPropertyBindingExtension::CreateCachedBindingData(IPropertyBindingBindingCollectionOwner* InBindingsOwner, const FPropertyBindingPath& InTargetPath, const TSharedPtr<IPropertyHandle>& InPropertyHandle, const TConstArrayView<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> InAccessibleStructs) const
