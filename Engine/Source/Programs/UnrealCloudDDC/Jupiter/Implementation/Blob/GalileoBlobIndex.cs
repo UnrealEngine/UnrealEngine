@@ -73,17 +73,29 @@ public class GalileoBlobIndex : IBlobIndex
 
 	public async Task<bool> BlobExistsInRegionAsync(NamespaceId ns, BlobId blobIdentifier, string? region = null, CancellationToken cancellationToken = default)
 	{
-		Task datastoreExists = _settings.CurrentValue.WriteOnly ? Task.CompletedTask : _datastoreBlobIndex.BlobExistsInRegionAsync(ns, blobIdentifier, region, cancellationToken);
+		Task<bool> datastoreExists = Task.FromResult(false);
+		if (!_settings.CurrentValue.WriteOnly)
+		{
+			datastoreExists = _datastoreBlobIndex.BlobExistsInRegionAsync(ns, blobIdentifier, region, cancellationToken);
+		}
 
 		bool exists = await _scyllaBlobIndex.BlobExistsInRegionAsync(ns, blobIdentifier, region, cancellationToken);
 
-		try
+		if (!_settings.CurrentValue.WriteOnly)
 		{
-			await datastoreExists;
-		}
-		catch (Exception e)
-		{
-			_logger.LogError(e, "Unhandled exception from datastore blob index, this will be ignored.");
+			try
+			{
+				bool existedInDataStore = await datastoreExists;
+
+				if (exists != existedInDataStore)
+				{
+					_logger.LogWarning("Mismatching state for Blob {Blob} in {Namespace}. Scylla: {ScyllaState} DataStore: {DataStoreState}", blobIdentifier, ns, exists, existedInDataStore);
+				}
+			}
+			catch (Exception e)
+			{
+				_logger.LogError(e, "Unhandled exception from datastore blob index, this will be ignored.");
+			}
 		}
 
 		return exists;
