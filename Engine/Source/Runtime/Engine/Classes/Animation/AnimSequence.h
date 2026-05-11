@@ -756,6 +756,8 @@ protected:
 #if WITH_EDITOR
 	ENGINE_API FIoHash CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform) const;
 	FString CreateDerivedDataKeyString(const ITargetPlatform* TargetPlatform) const;
+	/** Archive-based key generation — writes key data directly to archive without allocating an intermediate FString. Opt-in via a.AnimSequence.UseBinaryDDCKey. */
+	bool CreateDerivedDataKey(const ITargetPlatform* TargetPlatform, FArchive& Output) const;
 
 	ENGINE_API FIoHash BeginCacheDerivedData(const ITargetPlatform* TargetPlatform);
 	ENGINE_API bool PollCacheDerivedData(const FIoHash& KeyHash) const;
