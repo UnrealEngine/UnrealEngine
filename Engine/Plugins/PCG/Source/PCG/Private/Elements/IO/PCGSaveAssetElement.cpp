@@ -4,6 +4,7 @@
 
 #include "PCGAssetExporterUtils.h"
 #include "PCGModule.h"
+#include "PCGParamData.h"
 
 #include "AssetRegistry/AssetData.h"
 
@@ -48,6 +49,13 @@ bool UPCGDataCollectionExporter::ShouldSave(const UPCGDataAsset* Asset)
 UPCGSaveDataAssetSettings::UPCGSaveDataAssetSettings()
 {
 	Pins = Super::InputPinProperties();
+}
+
+TArray<FPCGPinProperties> UPCGSaveDataAssetSettings::OutputPinProperties() const
+{
+	TArray<FPCGPinProperties> Properties;
+	Properties.Emplace(TEXT("AssetPath"), EPCGDataType::Param, false, false);
+	return Properties;
 }
 
 FPCGElementPtr UPCGSaveDataAssetSettings::CreateElement() const
@@ -95,7 +103,19 @@ bool FPCGSaveDataAssetElement::ExecuteInternal(FPCGContext* Context) const
 #if WITH_EDITOR
 	FScopedTransaction Transaction(NSLOCTEXT("PCGSaveDataAssetSettings", "ExportingAsset", "Exporting data asset from PCG"), Context->ExecutionSource.Get() && Context->ExecutionSource->GetExecutionState().UseTransactions());
 #endif
-	UPCGAssetExporterUtils::CreateAsset(Exporter, Settings->Params, Context);
+	UPackage* OutPackage = UPCGAssetExporterUtils::CreateAsset(Exporter, Settings->Params, Context);
+	UObject* OutObject = OutPackage ? OutPackage->FindAssetInPackage() : nullptr;
+
+	if (!OutPackage || !OutObject)
+	{
+		return true;
+	}
+
+	UPCGParamData* OutParamData = NewObject<UPCGParamData>();
+	OutParamData->Metadata->CreateAttribute<FSoftObjectPath>(TEXT("AssetPath"), FSoftObjectPath(OutObject), false, false);
+	OutParamData->Metadata->AddEntry();
+
+	Context->OutputData.TaggedData.Emplace_GetRef().Data = OutParamData;
 
 	return true;
 }

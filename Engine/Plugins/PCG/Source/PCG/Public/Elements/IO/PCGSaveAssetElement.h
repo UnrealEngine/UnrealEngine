@@ -57,7 +57,7 @@ public:
 #endif // WITH_EDITOR
 
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override { return Pins; }
-	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return TArray<FPCGPinProperties>(); }
+	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 
 protected:
 	PCG_API virtual FPCGElementPtr CreateElement() const override;
