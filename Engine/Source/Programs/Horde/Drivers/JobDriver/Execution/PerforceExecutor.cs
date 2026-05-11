@@ -353,7 +353,7 @@ namespace JobDriver.Execution
 				{
 					// Delete all the files in the root
 					logger.LogInformation("Deleting files at the root of {RootDir}", rootDir);
-					Parallel.ForEach(rootDir.ToDirectoryInfo().EnumerateFiles(), new() { MaxDegreeOfParallelism = maxFileConcurrency }, FileUtils.ForceDeleteFile);
+					Parallel.ForEach(rootDir.ToDirectoryInfo().EnumerateFiles(), new() { MaxDegreeOfParallelism = maxFileConcurrency }, f => FileUtils.ForceDeleteFile(f, usePosixFallback: true, logger));
 
 					// Build a set of directories to protect
 					HashSet<DirectoryReference> protectDirs = [DirectoryReference.Combine(rootDir, "Leases")];// Current lease may be writing a log here
@@ -375,8 +375,8 @@ namespace JobDriver.Execution
 						else
 						{
 							logger.LogInformation("Deleting directory {DeleteDir}", dir);
-							Parallel.ForEach(dir.ToDirectoryInfo().EnumerateFiles("*", SearchOption.AllDirectories), new() { MaxDegreeOfParallelism = maxFileConcurrency }, FileUtils.ForceDeleteFile);
-							FileUtils.ForceDeleteDirectory(dir);
+							Parallel.ForEach(dir.ToDirectoryInfo().EnumerateFiles("*", SearchOption.AllDirectories), new() { MaxDegreeOfParallelism = maxFileConcurrency }, f => FileUtils.ForceDeleteFile(f, usePosixFallback: true, logger));
+							FileUtils.ForceDeleteDirectory(dir, usePosixFallback: true, logger);
 						}
 					}
 					logger.LogInformation("");

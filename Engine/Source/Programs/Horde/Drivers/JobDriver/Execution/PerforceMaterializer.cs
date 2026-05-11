@@ -320,8 +320,8 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 
 			if (Directory.Exists(_workspaceDir.FullName))
 			{
-				Parallel.ForEach(DirectoryReference.EnumerateFiles(_workspaceDir, "*", SearchOption.AllDirectories), new() { MaxDegreeOfParallelism = _options.MaxFileConcurrency }, FileUtils.ForceDeleteFile);
-				FileUtils.ForceDeleteDirectory(_workspaceDir);
+				Parallel.ForEach(DirectoryReference.EnumerateFiles(_workspaceDir, "*", SearchOption.AllDirectories), new() { MaxDegreeOfParallelism = _options.MaxFileConcurrency }, f => FileUtils.ForceDeleteFile(f, usePosixFallback: true, _logger));
+				FileUtils.ForceDeleteDirectory(_workspaceDir, usePosixFallback: true, _logger);
 			}
 			Directory.CreateDirectory(_workspaceDir.FullName);
 			status.Progress = $"({deleteTimer.Elapsed.TotalSeconds:0.0}s)";
