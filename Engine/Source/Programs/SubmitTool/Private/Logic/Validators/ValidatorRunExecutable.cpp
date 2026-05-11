@@ -139,8 +139,16 @@ bool FValidatorRunExecutable::Activate()
 	FValidatorRunExecutableDefinition* ModifiableDefinition = const_cast<FValidatorRunExecutableDefinition*>(TypedDefinition);
 
 	ModifiableDefinition->ExecutablePath = FConfiguration::SubstituteAndNormalizeFilename(TypedDefinition->ExecutablePath);
-	ModifiableDefinition->BuiltRegexError = MakeShared<FRegexPattern>(ModifiableDefinition->RegexErrorParsing, ERegexPatternFlags::CaseInsensitive);
-	ModifiableDefinition->BuiltRegexWarning = MakeShared<FRegexPattern>(ModifiableDefinition->RegexWarningParsing, ERegexPatternFlags::CaseInsensitive);
+
+	if (!ModifiableDefinition->RegexErrorParsing.IsEmpty())
+	{
+		ModifiableDefinition->BuiltRegexError = MakeShared<FRegexPattern>(ModifiableDefinition->RegexErrorParsing, ERegexPatternFlags::CaseInsensitive);
+	}
+
+	if (!ModifiableDefinition->RegexWarningParsing.IsEmpty())
+	{
+		ModifiableDefinition->BuiltRegexWarning = MakeShared<FRegexPattern>(ModifiableDefinition->RegexWarningParsing, ERegexPatternFlags::CaseInsensitive);
+	}
 
 	for (FRegexLockdownTrigger& LockdownTrigger : ModifiableDefinition->LogLockdownTriggers)
 	{
@@ -213,6 +221,37 @@ void FValidatorRunExecutable::StopInternalValidations()
 			ProcessWrapper.Stop();
 		}
 	}
+}
+
+bool FValidatorRunExecutable::GetShowPopupWhenFailed() const
+{
+	if (!FValidatorBase::GetShowPopupWhenFailed())
+	{
+		return false;
+	}
+
+	const FValidatorRunExecutableDefinition* Def = GetTypedDefinition<FValidatorRunExecutableDefinition>();
+	if (Def->ShowPopupMessageOnlyForExitCodes.IsEmpty())
+	{
+		return true;
+	}
+
+	for (const FProcessWrapper& Process : Processes)
+	{
+		if (!Process.bIsComplete)
+		{
+			continue;
+		}
+
+		const FProcessTrackingData* Data = ProcessesData.Find(Process.GetProcessName());
+		const bool bProcessFailed = !Data || !Data->bSuccess.IsSet() || !Data->bSuccess.GetValue();
+
+		if (bProcessFailed && Def->ShowPopupMessageOnlyForExitCodes.Contains(Process.ExitCode))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool FValidatorRunExecutable::QueueProcess(const FString& InId, const FString& LocalPath, const FString& Args)
@@ -353,6 +392,7 @@ bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, const EProces
 		return true;
 	}
 
+	if(TypedDefinition->BuiltRegexError != nullptr)
 	{
 		FRegexMatcher Regex = FRegexMatcher(*TypedDefinition->BuiltRegexError, InLine);
 		if(Regex.FindNext())
@@ -361,14 +401,17 @@ bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, const EProces
 		}
 	}
 
-	FRegexMatcher Regex = FRegexMatcher(*TypedDefinition->BuiltRegexWarning, InLine);
-	if (Regex.FindNext())
+	if (TypedDefinition->BuiltRegexWarning != nullptr)
 	{
-		OutbIsWarning = true;
-
-		if(Definition->bTreatWarningsAsErrors && !InOutbIgnoringWarningsAsErrors)
+		FRegexMatcher Regex = FRegexMatcher(*TypedDefinition->BuiltRegexWarning, InLine);
+		if (Regex.FindNext())
 		{
-			return true;
+			OutbIsWarning = true;
+
+			if(Definition->bTreatWarningsAsErrors && !InOutbIgnoringWarningsAsErrors)
+			{
+				return true;
+			}
 		}
 	}
 

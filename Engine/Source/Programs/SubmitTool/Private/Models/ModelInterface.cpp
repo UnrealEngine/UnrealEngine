@@ -620,8 +620,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 			if (ValidatorPtr != nullptr)
 			{
 				// If it was an active validator that failed, and has a popup message set up, build the message
-				if (!ValidatorPtr->Definition->PopupMessageWhenFailed.IsEmpty() &&
-					!ValidatorPtr->Definition->bIsDisabled &&
+				if (ValidatorPtr->GetShowPopupWhenFailed() &&
 					!ValidatorPtr->GetHasPassed())
 				{
 					if (SubmitOverFailedValidatorsMessages.Len() != 0)

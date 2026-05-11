@@ -402,6 +402,15 @@ struct FValidatorRunExecutableDefinition : public FValidatorDefinition
 	TArray<int32> AllowedExitCodes = {0};
 
 	///
+	/// Only takes effect when validator is marked optional. Use in combination with
+	/// PopupMessageWhenFailed to restrict the popup to specific exit codes — the popup
+	/// is only shown when a failed process's exit code is in this list. Empty list
+	/// means no restriction (popup shown whenever the validator fails).
+	///
+	UPROPERTY()
+	TArray<int32> ShowPopupMessageOnlyForExitCodes;
+
+	///
 	///	Only evaluate validator success using exit code of a process, ignore any output parsing
 	/// 
 	UPROPERTY()

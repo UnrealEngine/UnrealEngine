@@ -38,6 +38,8 @@ public:
 	virtual bool Activate() override;
 
 	virtual void StopInternalValidations() override;
+
+	virtual bool GetShowPopupWhenFailed() const override;
 	 
 protected:
 	virtual bool QueueProcess(const FString& ProcessId, const FString& LocalPath, const FString& Args);
