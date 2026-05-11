@@ -67,7 +67,7 @@ namespace UE::Subsonic::Core
 		return ExecutorId;
 	}
 
-	bool FSubsonicExecutor::ExecuteEvent(FName EventName) const
+	bool FSubsonicExecutor::ExecuteEvent(FName EventName, const FSubsonicParameterStore& InParameters) const
 	{
 		if (CollectionAccessor.IsValid())
 		{
@@ -82,7 +82,10 @@ namespace UE::Subsonic::Core
 
 						ISubsonicEventRegistry& Registry = ISubsonicEventRegistry::GetChecked();
 						Registry.OnEventPreExecute(*this, EventHandle);
-						Event->Execute(*this, EventHandle);
+						// Pass the trigger-time argument (not the executor's `Parameters` member, which
+						// would otherwise win the unqualified-name lookup here). FSubsonicEvent::Execute
+						// performs the asset/executor/trigger-time overlay.
+						Event->Execute(*this, EventHandle, InParameters);
 						Registry.OnEventPostExecute(*this, EventHandle);
 						return true;
 					}
@@ -127,13 +130,12 @@ namespace UE::Subsonic::Core
 		}
 
 		CollectionAccessor.Reset();
-		Parameters.Reset();
 		ExecutorId = ExecutorPrivate::InvalidId;
 	}
 
-	void FSubsonicExecutor::SetParameters(FSubsonicParameterStore InParams)
+	void FSubsonicExecutor::SetParameters(FSubsonicParameterStore NewParameterStore)
 	{
-		Parameters = MoveTemp(InParams);
+		Parameters = MoveTemp(NewParameterStore);
 	}
 
 	const FSubsonicParameterStore& FSubsonicExecutor::GetParameters() const

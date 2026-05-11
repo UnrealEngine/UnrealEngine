@@ -60,11 +60,8 @@ namespace UE::Subsonic
 				|| PropName == Core::FSubsonicEvent::GetParametersPropertyName()
 				|| PropName == Core::FSubsonicEventActionBase::GetBindingsParameterName())
 			{
-				const bool bBindingsRemoved = CollectionDefinition.RemoveStaleBindings(GetHandle(), true /* bPromptRemoval */);
-				if (bBindingsRemoved)
-				{
-					CollectionDefinition.BindAllParameters();
-				}
+				CollectionDefinition.RemoveStaleBindings(GetHandle(), true /* bPromptRemoval */);
+				CollectionDefinition.BindAllParameters();
 				break;
 			}
 		}
@@ -108,6 +105,21 @@ namespace UE::Subsonic
 		}
 
 		CollectionDefinition.Register(GetHandle(), DeviceId);
+
+#if WITH_EDITOR
+		// Fan out PostLoad to every action so subclasses can perform per-action load-time fixup
+		// (e.g. rebuild transient parameter metadata derived from referenced sound assets).
+		for (TPair<FGameplayTag, Core::FSubsonicEvent>& EventPair : CollectionDefinition.GetMutableEvents())
+		{
+			for (Core::FSubsonicEventActionDefinition& ActionDef : EventPair.Value.GetMutableActionCollection())
+			{
+				if (Core::FSubsonicEventActionBase* ActionBase = ActionDef.GetMutableActionBase())
+				{
+					ActionBase->OnPostLoad();
+				}
+			}
+		}
+#endif // WITH_EDITOR
 	}
 
 	void USubsonicEventCollection::BeginDestroy()
@@ -169,10 +181,9 @@ namespace UE::Subsonic
 		return nullptr;
 	}
 
-	void USubsonicEventCollectionExecutor::ExecuteEvent(FGameplayTag EventTag, ESubsonicExecutionResult& OutResult)
+	bool USubsonicEventCollectionExecutor::ExecuteEvent(FGameplayTag EventTag, const FSubsonicParameterStore& Parameters)
 	{
-		const bool bExecuted = Executor.IsValid() && Executor->ExecuteEvent(EventTag.GetTagName());
-		OutResult = bExecuted ? ESubsonicExecutionResult::Succeeded : ESubsonicExecutionResult::Failed;
+		return Executor.IsValid() && Executor->ExecuteEvent(EventTag.GetTagName(), Parameters);
 	}
 
 	const USubsonicEventCollection& USubsonicEventCollectionExecutor::GetCollectionChecked() const

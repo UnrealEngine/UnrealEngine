@@ -8,6 +8,7 @@
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicBindingUtils.h"
 #include "SubsonicHandles.h"
+#include "SubsonicParameterStore.h"
 #include "UObject/NameTypes.h"
 
 #include "SubsonicEventCollection.generated.h"
@@ -61,6 +62,12 @@ namespace UE::Subsonic::Core
 		// Called by InitializeDefaultActionName with the computed base name.
 		// Base implementation sets the first FNameProperty named "Name" to BaseName via reflection.
 		UE_API virtual void InitializeDefaultName(const UScriptStruct* ActionStruct, FName BaseName);
+
+		// Per-action load-time fixup hook. Invoked from USubsonicEventCollection::PostLoad once
+		// the collection definition has been registered. Override on action subclasses to rebuild
+		// transient editor-only state derived from referenced assets (e.g. parameter interface
+		// metadata sourced from a USoundWave field). Base implementation is a no-op.
+		virtual void OnPostLoad() { }
 #endif // WITH_EDITOR
 
 	public:
@@ -80,7 +87,7 @@ namespace UE::Subsonic::Core
 #endif // WITH_EDITOR
 
 	protected:
-		virtual void Execute(const FSubsonicExecutor& InExecutor, const FActionHandle& InHandle) const { }
+		virtual void Execute(const FSubsonicExecutor& InExecutor, const FActionHandle& InHandle, const FSubsonicParameterStore& InParameters) const { }
 
 #if WITH_EDITORONLY_DATA
 		UPROPERTY()
@@ -126,9 +133,7 @@ namespace UE::Subsonic::Core
 
 		UE_API const TArray<FSubsonicEventActionDefinition>& GetActionCollection() const;
 
-#if WITH_EDITORONLY_DATA
-		UE_API const FInstancedPropertyBag& GetParameters() const;
-#endif // WITH_EDITORONLY_DATA
+		UE_API const FSubsonicParameterStore& GetParameters() const;
 
 #if WITH_EDITOR
 		UE_API bool GetAutoAudition() const;
@@ -147,14 +152,14 @@ namespace UE::Subsonic::Core
 		friend struct FSubsonicExecutor;
 
 #if WITH_EDITOR
-		UE_INTERNAL void BindParameter(const FInstancedPropertyBag& InSourceParameters, FName Name);
+		UE_INTERNAL void BindParameter(const FSubsonicParameterStore& InSourceParameters, FName Name);
 		UE_INTERNAL void UnbindParameter(FName Name);
 #endif // WITH_EDITOR
 
 	private:
 		// Called by executor, iterates through all actions on the given event definition.
 		// Asserts if the provided executor and handle have mismatched collection contexts.
-		UE_INTERNAL void Execute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle) const;
+		UE_INTERNAL void Execute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle, const FSubsonicParameterStore& InParameters) const;
 
 		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Event", meta = (AllowPrivateAccess))
 		bool bIsPublic = true;
@@ -163,10 +168,10 @@ namespace UE::Subsonic::Core
 		// If true, execute this event as soon as an audition executor is created.
 		UPROPERTY(EditAnywhere, Transient, Category = "Event", meta = (EditCondition = bIsPublic))
 		bool bAutoAudition = false;
+#endif // WITH_EDITORONLY_DATA
 
 		UPROPERTY(EditAnywhere, Category = "Event")
-		FInstancedPropertyBag Parameters;
-#endif // WITH_EDITORONLY_DATA
+		FSubsonicParameterStore Parameters;
 
 		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Actions", meta = (AllowPrivateAccess))
 		TArray<FSubsonicEventActionDefinition> ActionCollection;
@@ -254,16 +259,19 @@ namespace UE::Subsonic::Core
 #if WITH_EDITOR
 		UE_API static FName GetEventsPropertyName();
 		UE_API static FName GetParametersPropertyName();
+
+		// Mutable accessor for editor-side bulk operations that need to walk every action across
+		// every event (e.g. seeding default SourceParameter signatures on newly added Play actions).
+		// Gated to editor so cooked content can't reach through it.
+		UE_INTERNAL UE_API TMap<FGameplayTag, FSubsonicEvent>& GetMutableEvents();
 #endif // WITH_EDITOR
 
-#if WITH_EDITORONLY_DATA
-		UE_API const FInstancedPropertyBag& GetParameters() const;
-#endif // WITH_EDITORONLY_DATA
+		UE_API const FSubsonicParameterStore& GetParameters() const;
 
 		UE_API bool IsValid() const;
 
 		// Register's the given collection with the SubsonicEventRegistry.
-		UE_API UE_INTERNAL void Register(const Core::FCollectionHandle& InHandle, Audio::FDeviceId InDeviceId);
+		UE_INTERNAL UE_API void Register(const Core::FCollectionHandle& InHandle, Audio::FDeviceId InDeviceId);
 
 #if WITH_EDITOR
 		// Removes action at given handle and returns if successful.
@@ -283,7 +291,7 @@ namespace UE::Subsonic::Core
 #endif // WITH_EDITOR
 
 		// Unregisters collection, leaving it in clear, invalid state.
-		UE_API UE_INTERNAL void Unregister();
+		UE_INTERNAL UE_API void Unregister();
 
 	private:
 #if WITH_EDITOR
@@ -311,10 +319,8 @@ namespace UE::Subsonic::Core
 		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Events", meta = (AllowPrivateAccess))
 		TMap<FGameplayTag, FSubsonicEvent> Events;
 
-#if WITH_EDITORONLY_DATA
 		UPROPERTY(EditAnywhere, Category = "Parameters")
-		FInstancedPropertyBag Parameters;
-#endif // WITH_EDITORONLY_DATA
+		FSubsonicParameterStore Parameters;
 	};
 
 } // namespace UE::Subsonic::Core

@@ -46,6 +46,22 @@ namespace UE::Subsonic::Core
 		// assignment. Does not currently handle inner-type variance for container properties (TArray, etc.).
 		UE_INTERNAL UE_API bool ArePropertiesBindingCompatible(const FProperty* FromBag, const FProperty* ToAction);
 
+		// Result of resolving a bound action property name. Property is the FProperty whose type
+		// determines compatibility; ValueAddress is the destination memory for FProperty::CopyCompleteValue
+		// (already at the field's value offset). Both fields are null when no match was found.
+		struct FResolvedActionProperty
+		{
+			const FProperty* Property = nullptr;
+			void* ValueAddress = nullptr;
+		};
+
+		// Resolves a bound action property name to its FProperty + writable address on a specific action
+		// instance. Searches the action struct's direct UPROPERTYs first, then descends into nested USTRUCT
+		// fields (e.g. FGeneratorSourceParameterStore wrappers) to find any FInstancedPropertyBag whose
+		// runtime bag exposes a property of the given name. Returns the first match; bag entries are
+		// reported with the bag's runtime FProperty.
+		UE_INTERNAL UE_API FResolvedActionProperty ResolveActionProperty(void* ActionBase, const UScriptStruct* ActionStruct, FName PropertyName);
+
 		// For a stale parameter name, finds a likely rename candidate in the current bags: a parameter
 		// with a compatible type that is not already referenced by any existing binding on the affected
 		// actions. Returns NAME_None if no unique candidate is found.

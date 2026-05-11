@@ -38,17 +38,25 @@ namespace UE::Subsonic
 
 				switch (Cmd.Type)
 				{
-				case FRelayCommand::EType::SetParameters:
-					if (Cmd.Params)
+					case FRelayCommand::EType::SetParameters:
 					{
-						Cmd.Target->ApplyParameters(*Cmd.Params);
+						if (Cmd.Payload.IsValid())
+						{
+							Cmd.Target->ApplyParameters(*Cmd.Payload);
+						}
 					}
 					break;
-				case FRelayCommand::EType::Play:
-					Cmd.Target->Play();
+
+					case FRelayCommand::EType::Play:
+					{
+						Cmd.Target->Play();
+					}
 					break;
-				case FRelayCommand::EType::Stop:
-					Cmd.Target->Stop();
+
+					case FRelayCommand::EType::Stop:
+					{
+						Cmd.Target->Stop();
+					}
 					break;
 				}
 			}

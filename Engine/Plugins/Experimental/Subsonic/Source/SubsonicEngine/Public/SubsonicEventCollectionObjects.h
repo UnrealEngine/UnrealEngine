@@ -27,7 +27,7 @@ namespace UE::Subsonic
 		UE_API Core::FCollectionHandle GetHandle() const;
 
 #if WITH_EDITOR
-		UE_API UE_INTERNAL Core::FSubsonicEventCollectionDefinition& GetMutableDefinition();
+		UE_INTERNAL UE_API Core::FSubsonicEventCollectionDefinition& GetMutableDefinition();
 #endif // WITH_EDITOR
 
 		UE_API void SetDefinition(Core::FSubsonicEventCollectionDefinition&& Definition);
@@ -46,13 +46,6 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 	};
 
-	UENUM(BlueprintType, meta = (DisplayName = "Execution Result"))
-	enum class ESubsonicExecutionResult : uint8
-	{
-		Succeeded,
-		Failed
-	};
-
 	// Executor handle for a Subsonic Event Collection.
 	UCLASS(MinimalAPI, BlueprintType)
 	class USubsonicEventCollectionExecutor final : public UObject
@@ -65,11 +58,13 @@ namespace UE::Subsonic
 		// Creates a transient executor that is bound to the given collection.
 		UE_API static USubsonicEventCollectionExecutor* Create(UObject& Parent, FName Name, const USubsonicEventCollection& InCollection, Audio::FDeviceId DeviceId);
 
-		// Executes an event with the given gameplay tag if it exists.
-		// Sets OutResult to Succeeded if event was found and executed,
-		// Failed if not (enum provided as execution expansion support).
-		UFUNCTION(BlueprintCallable, Category = "Subsonic|Collection|Events", meta = (ExpandEnumAsExecs = "OutResult"))
-		UE_API void ExecuteEvent(FGameplayTag EventTag, ESubsonicExecutionResult& OutResult);
+		// Executes the event identified by EventTag, overlaying Parameters as the
+		// trigger-scope parameter store on top of any executor-scope parameters
+		// already set on the underlying FSubsonicExecutor. Returns true when the
+		// tag matched a registered event and execution was dispatched, false when
+		// the tag did not resolve or the underlying executor was invalid.
+		UFUNCTION(BlueprintCallable, Category = "Subsonic|Collection|Events", meta = (AutoCreateRefTerm = "Parameters"))
+		UE_API bool ExecuteEvent(FGameplayTag EventTag, const FSubsonicParameterStore& Parameters);
 
 		// Returns collection executor is bound to.
 		UE_API const USubsonicEventCollection* GetCollection() const;

@@ -61,7 +61,7 @@ namespace UE::Subsonic::Core
 
 		UE_API static TSharedRef<FSubsonicExecutor> Create(Audio::FDeviceId InDeviceId, FCollectionAccessorPtr&& CollectionPtr);
 
-		UE_API bool ExecuteEvent(FName EventName) const;
+		UE_API bool ExecuteEvent(FName EventName, const FSubsonicParameterStore& InParameters) const;
 
 		UE_API static uint32 GetInvalidId();
 
@@ -76,11 +76,9 @@ namespace UE::Subsonic::Core
 
 		UE_API void Unregister();
 
-		// Sets trigger-time parameters on this executor. Actions will merge these with their
-		// authored parameters when Execute() is called. Cleared on Unregister().
-		UE_API void SetParameters(FSubsonicParameterStore InParams);
+		UE_API void SetParameters(FSubsonicParameterStore NewParameterStore);
 
-		// Returns the current trigger-time parameter store.
+		// Returns the top-level executor parameter store.
 		UE_API const FSubsonicParameterStore& GetParameters() const;
 
 	private:
@@ -92,7 +90,6 @@ namespace UE::Subsonic::Core
 
 		uint32 ExecutorId = GetInvalidId();
 
-		// Trigger-time parameters stored here before ExecuteEvent is called.
 		FSubsonicParameterStore Parameters;
 	};
 

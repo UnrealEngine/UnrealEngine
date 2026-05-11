@@ -5,6 +5,7 @@
 #include "Sound/SoundWave.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicExecutor.h"
+#include "SubsonicGeneratorSourceParameterStore.h"
 #include "SubsonicParameterStore.h"
 
 #include "SubsonicAction_GeneratorSource.generated.h"
@@ -18,20 +19,18 @@ namespace UE::Subsonic
 
 		virtual ~FSubsonicEventAction_GeneratorSourcePlay() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const override;
 
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;
+
+		virtual void OnPostLoad() override;
 #endif // WITH_EDITOR
 
 	public:
 		// Addressable name of Generator source instance.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		FName Name;
-
-		// Sound to play.
-		UPROPERTY(EditAnywhere, Category = "Subsonic")
-		TObjectPtr<USoundWave> Sound;
 
 		// Scope of source accessor.  If set to executor, named source is
 		// accessible only by pool of sibling event actions for a given
@@ -40,9 +39,11 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 
-		// Authored parameters applied to the generator at play time (lowest priority layer).
-		UPROPERTY(EditAnywhere, Category = "Parameters")
-		FSubsonicParameterStore Parameters;
+		// Sound + opt-in parameter store. Defaults are seeded via the parameter
+		// selector menu (Default group is always available; Graph Inputs and
+		// interface groups appear when the Sound exposes them).
+		UPROPERTY(EditAnywhere, Category = "Subsonic")
+		FGeneratorSourceContext Context;
 	};
 
 	USTRUCT(MinimalAPI, DisplayName = "Stop Sound (GeneratorSource)")
@@ -52,7 +53,7 @@ namespace UE::Subsonic
 
 		virtual ~FSubsonicEventAction_GeneratorSourceStop() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const override;
 
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;

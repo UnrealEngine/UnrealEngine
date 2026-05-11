@@ -6,23 +6,20 @@
 #include "StandardEventSubscribers/SubsonicGeneratorSourceSubscriber.h"
 #include "SubsonicDeviceUtils.h"
 #include "SubsonicExecutor.h"
+#include "SubsonicGeneratorSourceParameterStore.h"
 #include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
 
 namespace UE::Subsonic
 {
-	void FSubsonicEventAction_GeneratorSourcePlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle) const
+	void FSubsonicEventAction_GeneratorSourcePlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const
 	{
 		using namespace UE::Subsonic::Core;
 
-		if (Sound == nullptr)
+		if (Context.Sound == nullptr)
 		{
 			return;
 		}
-
-		// Merge authored params (lowest priority) with trigger-time params from the executor.
-		FSubsonicParameterStore MergedParams = Parameters;
-		MergedParams.MergeFrom(InExecutor.GetParameters());
 
 		const FExecutorScopeKey ScopeKey(InExecutor);
 		if (USubsonicGeneratorSourceSubscriber* GeneratorSourceSubscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey))
@@ -30,11 +27,11 @@ namespace UE::Subsonic
 			switch (Scope)
 			{
 			case ESubsonicExecutionScope::Global:
-				GeneratorSourceSubscriber->PlaySound(Name, *Sound, MergedParams);
+				GeneratorSourceSubscriber->PlaySound(Name, *Context.Sound, Context.SourceParameters);
 				break;
 
 			case ESubsonicExecutionScope::Executor:
-				GeneratorSourceSubscriber->PlaySound(ScopeKey, Name, *Sound, MergedParams);
+				GeneratorSourceSubscriber->PlaySound(ScopeKey, Name, *Context.Sound, Context.SourceParameters);
 				break;
 
 			default:
@@ -53,9 +50,25 @@ namespace UE::Subsonic
 
 		return Super::GetDisplayInfo();
 	}
+
+	void FSubsonicEventAction_GeneratorSourcePlay::OnPostLoad()
+	{
+		// Have to initialize parameters to ensure subsequent call to rebuild is acting with up-to-date sound instance.
+		if (Context.Sound)
+		{
+			Context.Sound->InitResources();
+		}
+
+		// Recover the transient ParameterInfo / CachedInterfaceNames on SourceParameters
+		// before Rebuild - Rebuild walks ParameterInfo to decide which entries survive, so
+		// without this step Rebuild would no-op on freshly deserialized stores and surviving
+		// metadata would never be refreshed.
+		Context.RepopulateInterfaceParameterMetadata();
+		Context.RemoveStaleParameters();
+	}
 #endif // WITH_EDITOR
 
-	void FSubsonicEventAction_GeneratorSourceStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle) const
+	void FSubsonicEventAction_GeneratorSourceStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const
 	{
 		using namespace UE::Subsonic::Core;
 

@@ -7,6 +7,7 @@
 #include "Editor.h"
 #include "Misc/MessageDialog.h"
 #include "StructUtils/PropertyBag.h"
+#include "StructUtils/StructView.h"
 #include "SubsonicEventCollection.h"
 #include "UObject/UnrealType.h"
 
@@ -15,6 +16,77 @@
 
 namespace UE::Subsonic::Core::BindingUtils
 {
+	namespace BindingUtilsPrivate
+	{
+		FResolvedActionProperty TryResolveInBag(FInstancedPropertyBag* Bag, FName PropertyName)
+		{
+			if (!Bag)
+			{
+				return { };
+			}
+			const UPropertyBag* BagStruct = Bag->GetPropertyBagStruct();
+			if (!BagStruct)
+			{
+				return { };
+			}
+			const FPropertyBagPropertyDesc* Desc = BagStruct->FindPropertyDescByName(PropertyName);
+			if (!Desc || !Desc->CachedProperty)
+			{
+				return { };
+			}
+			FStructView View = Bag->GetMutableValue();
+			if (!View.IsValid())
+			{
+				return { };
+			}
+			return FResolvedActionProperty
+			{
+				.Property = Desc->CachedProperty,
+				.ValueAddress = Desc->CachedProperty->ContainerPtrToValuePtr<void>(View.GetMemory())
+			};
+		}
+
+		// FStructProperty-only recursion. UStruct schemas are inherently acyclic (a struct cannot
+		// contain itself by value), so the traversal terminates naturally at the leaves.
+		FResolvedActionProperty SearchBagsRecursive(const UScriptStruct* Struct, void* Container, FName PropertyName)
+		{
+			if (!Struct || !Container)
+			{
+				return { };
+			}
+
+			const UScriptStruct* InstancedBagStruct = TBaseStructure<FInstancedPropertyBag>::Get();
+
+			for (TFieldIterator<FProperty> It(Struct); It; ++It)
+			{
+				FStructProperty* StructProp = CastField<FStructProperty>(*It);
+				if (!StructProp)
+				{
+					continue;
+				}
+
+				void* InnerContainer = StructProp->ContainerPtrToValuePtr<void>(Container);
+
+				if (StructProp->Struct == InstancedBagStruct)
+				{
+					FResolvedActionProperty Resolved = TryResolveInBag(static_cast<FInstancedPropertyBag*>(InnerContainer), PropertyName);
+					if (Resolved.Property)
+					{
+						return Resolved;
+					}
+					continue;
+				}
+
+				FResolvedActionProperty Recurse = SearchBagsRecursive(StructProp->Struct, InnerContainer, PropertyName);
+				if (Recurse.Property)
+				{
+					return Recurse;
+				}
+			}
+			return { };
+		}
+	}
+
 	bool ArePropertiesBindingCompatible(const FProperty* FromBag, const FProperty* ToAction)
 	{
 		check(FromBag);
@@ -28,6 +100,28 @@ namespace UE::Subsonic::Core::BindingUtils
 		const FObjectPropertyBase* BagObj = CastField<FObjectPropertyBase>(FromBag);
 
 		return ActionObj && BagObj && BagObj->PropertyClass->IsChildOf(ActionObj->PropertyClass);
+	}
+
+	FResolvedActionProperty ResolveActionProperty(void* ActionBase, const UScriptStruct* ActionStruct, FName PropertyName)
+	{
+		if (!ActionBase || !ActionStruct || PropertyName.IsNone())
+		{
+			return { };
+		}
+
+		// 1) Direct UPROPERTY on the action struct.
+		if (FProperty* Direct = ActionStruct->FindPropertyByName(PropertyName))
+		{
+			return FResolvedActionProperty
+			{
+				.Property = Direct,
+				.ValueAddress = Direct->ContainerPtrToValuePtr<void>(ActionBase)
+			};
+		}
+
+		// 2) Property living inside an FInstancedPropertyBag reachable via wrapper structs
+		// (e.g. FGeneratorSourceParameterStore::Parameters, FSubsonicParameterStore::Parameters).
+		return BindingUtilsPrivate::SearchBagsRecursive(ActionStruct, ActionBase, PropertyName);
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -56,17 +150,10 @@ namespace UE::Subsonic::Core::BindingUtils
 				for (const TPair<FName, FSubsonicEventActionBoundProperties>& BindingPair : ActionBase->GetBindings())
 				{
 					const FName& ParamName = BindingPair.Key;
-					const FPropertyBagPropertyDesc* BagDesc = nullptr;
-					if (const UPropertyBag* EventBag = Event.GetParameters().GetPropertyBagStruct())
-					{
-						BagDesc = EventBag->FindPropertyDescByName(ParamName);
-					}
+					const FPropertyBagPropertyDesc* BagDesc = Event.GetParameters().FindPropertyDescByName(ParamName);
 					if (!BagDesc)
 					{
-						if (const UPropertyBag* CollBag = Definition.GetParameters().GetPropertyBagStruct())
-						{
-							BagDesc = CollBag->FindPropertyDescByName(ParamName);
-						}
+						BagDesc = Definition.GetParameters().FindPropertyDescByName(ParamName);
 					}
 
 					const bool bNoParamFound = !BagDesc || !BagDesc->CachedProperty;
@@ -74,8 +161,10 @@ namespace UE::Subsonic::Core::BindingUtils
 					{
 						if (!bNoParamFound)
 						{
-							const FProperty* ActionProp = ActionStructType->FindPropertyByName(BoundPropName);
-							if (ActionProp && BagDesc->CachedProperty && ArePropertiesBindingCompatible(BagDesc->CachedProperty, ActionProp))
+							// const_cast is safe here: ResolveActionProperty does not write through ActionBase.
+							// Only the returned ValueAddress would permit writes, and we discard it.
+							FResolvedActionProperty Resolved = ResolveActionProperty(const_cast<FSubsonicEventActionBase*>(ActionBase), ActionStructType, BoundPropName);
+							if (Resolved.Property && BagDesc->CachedProperty && ArePropertiesBindingCompatible(BagDesc->CachedProperty, Resolved.Property))
 							{
 								continue;
 							}
@@ -169,16 +258,16 @@ namespace UE::Subsonic::Core::BindingUtils
 			return BagCandidate;
 		};
 
-		// Check collection bag first (most common rename target), then each event bag independently.
+		// Check collection bags first (most common rename target), then each event bag independently.
 		// Scanning per-bag prevents unrelated parameters in other bags from creating false ambiguity.
-		if (const FName* Result = FindCandidateInBag(Definition.GetParameters().GetPropertyBagStruct()))
+		if (const FName* Result = FindCandidateInBag(Definition.GetParameters().GetConstParameters().GetPropertyBagStruct()))
 		{
 			return *Result;
 		}
 
 		for (const TPair<FGameplayTag, FSubsonicEvent>& EventPair : Definition.GetEvents())
 		{
-			if (const FName* Result = FindCandidateInBag(EventPair.Value.GetParameters().GetPropertyBagStruct()))
+			if (const FName* Result = FindCandidateInBag(EventPair.Value.GetParameters().GetConstParameters().GetPropertyBagStruct()))
 			{
 				return *Result;
 			}

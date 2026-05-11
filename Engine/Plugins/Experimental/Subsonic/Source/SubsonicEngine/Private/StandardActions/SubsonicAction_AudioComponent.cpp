@@ -93,7 +93,7 @@ namespace UE::Subsonic
 		}
 	} // namespace AudioComponentPrivate
 
-	void FSubsonicEventAction_AudioComponentModify::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle) const
+	void FSubsonicEventAction_AudioComponentModify::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const
 	{
 		const Core::FExecutorScopeKey ScopeKey(InExecutor);
 		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(ScopeKey, Access, Scope, Name))
@@ -158,7 +158,7 @@ namespace UE::Subsonic
 	}
 #endif // WITH_EDITOR
 
-	void FSubsonicEventAction_AudioComponentPlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle) const
+	void FSubsonicEventAction_AudioComponentPlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const
 	{
 		const Core::FExecutorScopeKey ScopeKey(InExecutor);
 		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(ScopeKey, Access, Scope, Name))
@@ -168,7 +168,7 @@ namespace UE::Subsonic
 		}
 	}
 
-	void FSubsonicEventAction_AudioComponentStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle) const
+	void FSubsonicEventAction_AudioComponentStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const
 	{
 		const Core::FExecutorScopeKey ScopeKey(InExecutor);
 		if (UAudioComponent* AudioComponent = AudioComponentPrivate::FindScopedComponent(ScopeKey, Scope, Name))
@@ -196,7 +196,7 @@ namespace UE::Subsonic
 		{
 			if (TSharedPtr<const Core::FSubsonicExecutor> ExecPtr = ExecWeakPtr.Pin())
 			{
-				ExecPtr->ExecuteEvent(EventName);
+				ExecPtr->ExecuteEvent(EventName, { });
 			}
 		});
 	}

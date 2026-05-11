@@ -167,37 +167,30 @@ namespace UE::Subsonic::Core
 	}
 #endif // WITH_EDITOR
 
-#if WITH_EDITORONLY_DATA
-	const FInstancedPropertyBag& FSubsonicEvent::GetParameters() const
+	const FSubsonicParameterStore& FSubsonicEvent::GetParameters() const
 	{
 		return Parameters;
 	}
-#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	void FSubsonicEvent::BindParameter(const FInstancedPropertyBag& InSourceParameters, FName ParamName)
+	void FSubsonicEvent::BindParameter(const FSubsonicParameterStore& InSourceParameters, FName ParamName)
 	{
 		const FInstancedPropertyBag* EffectiveBag = nullptr;
-		auto GetPropertyBagDesc = [&ParamName](const FInstancedPropertyBag& Bag)
-		{
-			const FPropertyBagPropertyDesc* Desc = nullptr;
-			if (const UPropertyBag* BagStruct = Bag.GetPropertyBagStruct())
-			{
-				Desc = BagStruct->FindPropertyDescByName(ParamName);
-			}
 
-			return Desc;
-		};
-
-		const FPropertyBagPropertyDesc* PropertyDesc = GetPropertyBagDesc(Parameters);
+		// Search event-level parameters first (both runtime and editor bags).
+		const FPropertyBagPropertyDesc* PropertyDesc = Parameters.FindPropertyDescByName(ParamName);
 		if (PropertyDesc)
 		{
-			EffectiveBag = &Parameters;
+			EffectiveBag = &Parameters.GetConstParameters();
 		}
 		else
 		{
-			PropertyDesc = GetPropertyBagDesc(InSourceParameters);
-			EffectiveBag = &InSourceParameters;
+			// Fall back to collection-level source parameters.
+			PropertyDesc = InSourceParameters.FindPropertyDescByName(ParamName);
+			if (PropertyDesc)
+			{
+				EffectiveBag = &InSourceParameters.GetConstParameters();
+			}
 		}
 
 		if (!PropertyDesc || !PropertyDesc->CachedProperty)
@@ -207,7 +200,16 @@ namespace UE::Subsonic::Core
 
 		check(EffectiveBag);
 		const FConstStructView BagView = EffectiveBag->GetValue();
+		const void* SrcPtr = PropertyDesc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory());
+		if (!ensure(SrcPtr))
+		{
+			return;
+		}
 
+		// Walk the explicit Bindings map for this parameter and resolve each bound action
+		// property name. ResolveActionProperty handles direct UPROPERTYs as well as properties
+		// living inside FInstancedPropertyBag fields on the action (e.g. SourceParameters.Volume),
+		// so values propagate into bag-based slots as well as legacy direct fields.
 		for (FSubsonicEventActionDefinition& ActionDefinition : ActionCollection)
 		{
 			const UScriptStruct* ActionStructType = ActionDefinition.Action.GetScriptStruct();
@@ -217,37 +219,29 @@ namespace UE::Subsonic::Core
 				continue;
 			}
 
-			// Propagate parameter value to all type-compatible action properties.
-			// This does not record entries in the Bindings map — only explicit bindings
-			// created via AddPropertyBinding (the editor UI) are tracked there.
-			// Skip properties that are explicitly bound to a different parameter so that
-			// auto-propagation of one parameter cannot overwrite an explicit binding's value.
-			for (TFieldIterator<FProperty> PropIt(ActionStructType); PropIt; ++PropIt)
+			const FSubsonicEventActionBoundProperties* BoundProps = ActionPtr->GetBindings().Find(ParamName);
+			if (!BoundProps)
 			{
-				FProperty* ActionProp = *PropIt;
-				if (ActionProp->HasMetaData("NoBinding"))
+				continue;
+			}
+
+			for (const FName& BoundPropName : BoundProps->Properties)
+			{
+				BindingUtils::FResolvedActionProperty Resolved = BindingUtils::ResolveActionProperty(ActionPtr, ActionStructType, BoundPropName);
+				if (!Resolved.Property || !Resolved.ValueAddress)
+				{
+					continue;
+				}
+				if (Resolved.Property->HasMetaData("NoBinding"))
+				{
+					continue;
+				}
+				if (!BindingUtils::ArePropertiesBindingCompatible(PropertyDesc->CachedProperty, Resolved.Property))
 				{
 					continue;
 				}
 
-				// Require compatible property types (including inner types for containers) to safely copy the value.
-				if (!BindingUtils::ArePropertiesBindingCompatible(PropertyDesc->CachedProperty, ActionProp))
-				{
-					continue;
-				}
-
-				// Only propagate to properties explicitly bound to this parameter.
-				const FName BoundParam = ActionPtr->GetBoundParameterForProperty(ActionProp->GetFName());
-				if (BoundParam != ParamName)
-				{
-					continue;
-				}
-
-				if (const void* SrcPtr = PropertyDesc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory()); ensure(SrcPtr))
-				{
-					void* DstPtr = ActionProp->ContainerPtrToValuePtr<void>(ActionPtr);
-					ActionProp->CopyCompleteValue(DstPtr, SrcPtr);
-				}
+				Resolved.Property->CopyCompleteValue(Resolved.ValueAddress, SrcPtr);
 			}
 		}
 	}
@@ -264,10 +258,17 @@ namespace UE::Subsonic::Core
 	}
 #endif // WITH_EDITOR
 
-	void FSubsonicEvent::Execute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle) const
+	void FSubsonicEvent::Execute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle, const FSubsonicParameterStore& InParameters) const
 	{
 		checkf(InExecutor.GetCollection() && InExecutor.GetCollection()->GetCollectionId() == InHandle.Collection.CollectionId,
 			TEXT("Invalid execution context: executor Collection must be valid and Id must match that of the given event handle"));
+
+		// Layer parameter scopes most-specific-wins: event-asset defaults < executor-scope
+		// overrides < trigger-time overrides. MergeFrom is an early-exit no-op on empty
+		// stores, so the common case where no overrides are supplied stays cheap.
+		FSubsonicParameterStore EffectiveParameters = Parameters;
+		EffectiveParameters.MergeFrom(InExecutor.GetParameters());
+		EffectiveParameters.MergeFrom(InParameters);
 
 		FActionHandle ActionHandle { .Event = InHandle };
 		for (int32 Index = 0; Index < ActionCollection.Num(); ++Index)
@@ -277,7 +278,7 @@ namespace UE::Subsonic::Core
 			TConstStructView<FSubsonicEventActionBase> Action = ActionCollection[Index].Action;
 			if (const FSubsonicEventActionBase* ActionPtr = Action.GetPtr())
 			{
-				ActionPtr->Execute(InExecutor, ActionHandle);
+				ActionPtr->Execute(InExecutor, ActionHandle, EffectiveParameters);
 			}
 			else
 			{
@@ -347,10 +348,8 @@ namespace UE::Subsonic::Core
 			Events = MoveTemp(InOther.Events);
 			InOther.Events.Reset();
 
-#if WITH_EDITORONLY_DATA
 			Parameters = MoveTemp(InOther.Parameters);
 			InOther.Parameters.Reset();
-#endif // WITH_EDITORONLY_DATA
 		}
 	}
 
@@ -369,10 +368,8 @@ namespace UE::Subsonic::Core
 			Events = MoveTemp(InOther.Events);
 			InOther.Events.Reset();
 
-#if WITH_EDITORONLY_DATA
 			Parameters = MoveTemp(InOther.Parameters);
 			InOther.Parameters.Reset();
-#endif // WITH_EDITORONLY_DATA
 		}
 
 		return *this;
@@ -413,30 +410,23 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicEventCollectionDefinition::BindAllParameters()
 	{
-		if (const UPropertyBag* BagStruct = Parameters.GetPropertyBagStruct())
+		// Bind collection-level parameters (both runtime and editor).
+		Parameters.ForEachParameter([this](const FPropertyBagPropertyDesc& Desc, ESubsonicParameterAccess /* Access */)
 		{
-			for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
-			{
-				BindParameter(Desc.Name);
-			}
-		}
+			BindParameter(Desc.Name);
+		});
 
-		// Bind event-level parameters that have no collection-level counterpart
+		// Bind event-level parameters that have no collection-level counterpart.
 		for (TPair<FGameplayTag, FSubsonicEvent>& Pair : Events)
 		{
-			const UPropertyBag* EventBagStruct = Pair.Value.Parameters.GetPropertyBagStruct();
-			if (!EventBagStruct)
-			{
-				continue;
-			}
-			for (const FPropertyBagPropertyDesc& Desc : EventBagStruct->GetPropertyDescs())
-			{
-				const UPropertyBag* CollectionBagStruct = Parameters.GetPropertyBagStruct();
-				if (!CollectionBagStruct || !CollectionBagStruct->FindPropertyDescByName(Desc.Name))
+			Pair.Value.GetParameters().ForEachParameter(
+				[this, &Pair](const FPropertyBagPropertyDesc& Desc, ESubsonicParameterAccess /* Access */)
 				{
-					Pair.Value.BindParameter(Parameters, Desc.Name);
-				}
-			}
+					if (!Parameters.FindPropertyDescByName(Desc.Name))
+					{
+						Pair.Value.BindParameter(Parameters, Desc.Name);
+					}
+				});
 		}
 	}
 
@@ -736,20 +726,19 @@ namespace UE::Subsonic::Core
 
 	FName FSubsonicEventCollectionDefinition::GetParametersPropertyName()
 	{
-#if WITH_EDITORONLY_DATA
 		return GET_MEMBER_NAME_CHECKED(FSubsonicEventCollectionDefinition, Parameters);
-#else
-		return { };
-#endif // !WITH_EDITORONLY_DATA
+	}
+
+	TMap<FGameplayTag, FSubsonicEvent>& FSubsonicEventCollectionDefinition::GetMutableEvents()
+	{
+		return Events;
 	}
 #endif // WITH_EDITOR
 
-#if WITH_EDITORONLY_DATA
-	const FInstancedPropertyBag& FSubsonicEventCollectionDefinition::GetParameters() const
+	const FSubsonicParameterStore& FSubsonicEventCollectionDefinition::GetParameters() const
 	{
 		return Parameters;
 	}
-#endif // WITH_EDITORONLY_DATA
 
 	bool FSubsonicEventCollectionDefinition::IsValid() const
 	{

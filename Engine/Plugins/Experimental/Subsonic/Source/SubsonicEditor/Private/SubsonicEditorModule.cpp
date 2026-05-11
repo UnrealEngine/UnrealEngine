@@ -3,6 +3,10 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SubsonicEventCollectionViews.h"
+#include "SubsonicGeneratorSourceContextCustomization.h"
+#include "SubsonicGeneratorSourceParameterStore.h"
+#include "SubsonicParameterStore.h"
+#include "SubsonicParameterStoreCustomization.h"
 #include "SubsonicSlateStyle.h"
 
 
@@ -50,18 +54,36 @@ namespace UE::Subsonic::Editor
 	public:
 		virtual void StartupModule() override
 		{
+			FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
 			// Register Custom Collection Class Views
-			{
-				FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-				CollectionViewEntries.Add(FCollectionViewEntry<USubsonicEventTreeDetailsView, FEventTreeSelectionDetailCustomization>::Register(PropertyModule));
-				CollectionViewEntries.Add(FCollectionViewEntry<USubsonicCollectionParametersView, FCollectionParametersDetailCustomization>::Register(PropertyModule));
-			}
+			CollectionViewEntries.Add(FCollectionViewEntry<USubsonicEventTreeDetailsView, FEventTreeSelectionDetailCustomization>::Register(PropertyModule));
+			CollectionViewEntries.Add(FCollectionViewEntry<USubsonicCollectionParametersView, FCollectionParametersDetailCustomization>::Register(PropertyModule));
+
+			// Register Property Type Customizations
+			PropertyModule.RegisterCustomPropertyTypeLayout(
+				FSubsonicParameterStore::StaticStruct()->GetFName(),
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(
+					&FSubsonicParameterStoreCustomization::MakeInstance));
+
+			PropertyModule.RegisterCustomPropertyTypeLayout(
+				FGeneratorSourceContext::StaticStruct()->GetFName(),
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(
+					&FGeneratorSourceContextCustomization::MakeInstance));
 
 			StyleSet = MakeShared<FSlateStyle>();
 		}
 
 		virtual void ShutdownModule() override
 		{
+			if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+			{
+				PropertyModule->UnregisterCustomPropertyTypeLayout(
+					FSubsonicParameterStore::StaticStruct()->GetFName());
+				PropertyModule->UnregisterCustomPropertyTypeLayout(
+					FGeneratorSourceContext::StaticStruct()->GetFName());
+			}
+
 			CollectionViewEntries.Reset();
 			StyleSet.Reset();
 		}

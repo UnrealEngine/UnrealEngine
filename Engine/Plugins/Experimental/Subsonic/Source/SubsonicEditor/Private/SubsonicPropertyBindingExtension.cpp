@@ -160,7 +160,7 @@ namespace UE::Subsonic::Editor
 		TArray<FSubsonicBindingContextStruct> BindingContextStructs;
 		const FSubsonicEventCollectionDefinition& CollectionDef = Collection->GetDefinition();
 
-		if (const UPropertyBag* CollectionBag = CollectionDef.GetParameters().GetPropertyBagStruct())
+		if (const UPropertyBag* CollectionBag = CollectionDef.GetParameters().GetConstParameters().GetPropertyBagStruct())
 		{
 			const FText Desc = LOCTEXT("BindingContext_CollectionDescription", "Collection");
 			BindingContextStructs.Add(FSubsonicBindingContextStruct(CollectionBag, NullIconBrush, Desc));
@@ -168,7 +168,7 @@ namespace UE::Subsonic::Editor
 
 		if (const FSubsonicEvent* Event = CollectionDef.FindEvent(DetailsView->Event))
 		{
-			if (const UPropertyBag* EventBag = Event->GetParameters().GetPropertyBagStruct())
+			if (const UPropertyBag* EventBag = Event->GetParameters().GetConstParameters().GetPropertyBagStruct())
 			{
 				const FText Desc = LOCTEXT("BindingContext_EventDescription", "Event");
 				FSubsonicBindingContextStruct Context(EventBag, NullIconBrush, Desc);
@@ -316,7 +316,7 @@ namespace UE::Subsonic::Editor
 			const FSubsonicEventCollectionDefinition& Def = Collection->GetDefinition();
 			if (const FSubsonicEvent* Event = Def.FindEvent(DetailsView->Event))
 			{
-				if (const UPropertyBag* EventBag = Event->GetParameters().GetPropertyBagStruct())
+				if (const UPropertyBag* EventBag = Event->GetParameters().GetConstParameters().GetPropertyBagStruct())
 				{
 					if (EventBag->FindPropertyByName(BoundParam))
 					{
@@ -325,7 +325,7 @@ namespace UE::Subsonic::Editor
 					}
 				}
 			}
-			if (const UPropertyBag* CollBag = Def.GetParameters().GetPropertyBagStruct())
+			if (const UPropertyBag* CollBag = Def.GetParameters().GetConstParameters().GetPropertyBagStruct())
 			{
 				if (CollBag->FindPropertyByName(BoundParam))
 				{
@@ -404,7 +404,7 @@ namespace UE::Subsonic::Editor
 		const FSubsonicEventCollectionDefinition& CollectionDef = Collection->GetDefinition();
 		constexpr FSlateBrush* NullIconBrush = nullptr;
 
-		if (const UPropertyBag* CollectionBag = CollectionDef.GetParameters().GetPropertyBagStruct())
+		if (const UPropertyBag* CollectionBag = CollectionDef.GetParameters().GetConstParameters().GetPropertyBagStruct())
 		{
 			const FText BindingContextDesc = LOCTEXT("BindingContext_CollectionDescription", "Collection");
 			BindingContextStructs.Add(FSubsonicBindingContextStruct(CollectionBag, NullIconBrush, BindingContextDesc));
@@ -412,7 +412,7 @@ namespace UE::Subsonic::Editor
 
 		if (const FSubsonicEvent* Event = CollectionDef.FindEvent(View->Event))
 		{
-			if (const UPropertyBag* EventBag = Event->GetParameters().GetPropertyBagStruct())
+			if (const UPropertyBag* EventBag = Event->GetParameters().GetConstParameters().GetPropertyBagStruct())
 			{
 				const FText BindingContextDesc = LOCTEXT("BindingContext_EventDescription", "Event");
 				BindingContextStructs.Add(FSubsonicBindingContextStruct(EventBag, NullIconBrush, BindingContextDesc));
@@ -471,10 +471,11 @@ namespace UE::Subsonic::Editor
 		{
 			ActionBase->AddPropertyBinding(SourceParamName, PropertyName);
 
-			const UPropertyBag* CollectionBag = CollectionDef.GetParameters().GetPropertyBagStruct();
+			const FInstancedPropertyBag& CollectionProperties = CollectionDef.GetParameters().GetConstParameters();
+			const UPropertyBag* CollectionBag = CollectionProperties.GetPropertyBagStruct();
 			const FInstancedPropertyBag* SourceBag = SourceStructIndex == CollectionContextIndex && CollectionBag != nullptr
-				? &CollectionDef.GetParameters()
-				: &Event->GetParameters();
+				? &CollectionProperties
+				: &Event->GetParameters().GetConstParameters();
 
 			if (!SourceBag)
 			{
@@ -502,16 +503,18 @@ namespace UE::Subsonic::Editor
 				return;
 			}
 
-			for (TFieldIterator<FProperty> PropIt(ActionStruct); PropIt; ++PropIt)
+			BindingUtils::FResolvedActionProperty Resolved = BindingUtils::ResolveActionProperty(ActionBase, ActionStruct, PropertyName);
+			if (!Resolved.Property || !Resolved.ValueAddress)
 			{
-				if (PropIt->GetFName() == PropertyName && BindingUtils::ArePropertiesBindingCompatible(BagDesc->CachedProperty , *PropIt))
-				{
-					const void* SrcPtr = BagDesc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory());
-					void* DstPtr = PropIt->ContainerPtrToValuePtr<void>(ActionBase);
-					PropIt->CopyCompleteValue(DstPtr, SrcPtr);
-					break;
-				}
+				return;
 			}
+			if (!BindingUtils::ArePropertiesBindingCompatible(BagDesc->CachedProperty, Resolved.Property))
+			{
+				return;
+			}
+
+			const void* SrcPtr = BagDesc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory());
+			Resolved.Property->CopyCompleteValue(Resolved.ValueAddress, SrcPtr);
 		});
 	}
 

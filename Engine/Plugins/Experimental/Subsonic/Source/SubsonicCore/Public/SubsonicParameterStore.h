@@ -9,10 +9,29 @@
 #define UE_API SUBSONICCORE_API
 
 
+#if WITH_EDITORONLY_DATA
+// Editor-only access tag for a parameter inside an FSubsonicParameterStore. Drives
+// the cook-time strip implemented by FSubsonicParameterStore::Serialize: parameters
+// flagged `Public` survive into cooked builds and are mutable by runtime callers
+// (Blueprint, Verse, native); parameters flagged `Private` (the default) are
+// pruned from the runtime bag during cook and only exist as edit-time binding
+// targets. The flag itself is editor-only metadata and is not present at runtime.
+UENUM()
+enum class ESubsonicParameterAccess : uint8
+{
+	Private,
+	Public
+};
+#endif // WITH_EDITORONLY_DATA
+
 namespace UE::Subsonic
 {
-	// A parameter store for Subsonic runtime parameters, backed by an FInstancedPropertyBag.
-	// Priority layers (lowest to highest): Authored < TriggerTime < Runtime.
+	// A parameter store backed by FInstancedPropertyBag. In the editor the store
+	// holds every authored parameter alongside an editor-only ESubsonicParameterAccess
+	// per name. At cook time, FSubsonicParameterStore::Serialize prunes any parameter
+	// whose access is not `Public` from the bag before writing, so cooked builds only
+	// see Public parameters and runtime mutability is implicit (a parameter present
+	// at runtime IS Public).
 	USTRUCT(BlueprintType)
 	struct FSubsonicParameterStore
 	{
@@ -23,13 +42,76 @@ namespace UE::Subsonic
 		UE_API void Reset();
 		UE_API bool IsEmpty() const;
 
-		// Overlay: properties in Other are added to this store and their values overwrite any
+		UE_API const FInstancedPropertyBag& GetConstParameters() const;
+
+#if WITH_EDITORONLY_DATA
+		UE_API FInstancedPropertyBag& GetParameters();
+
+		UE_API static FName GetParameterAccessPropertyName();
+		UE_API static FName GetParametersPropertyName();
+
+		// Returns the access level for the parameter with the given name. Accepts
+		// either the user-authored parameter name or FInstancedPropertyBag's
+		// sanitized form (so "My.Param" and "My_Param" resolve to the same entry).
+		// Parameters not explicitly tracked default to `Private`.
+		UE_API ESubsonicParameterAccess GetParameterAccess(FName Name) const;
+
+		// Sets the access level for the parameter with the given name. See
+		// GetParameterAccess for the name convention. No-ops when the bag does
+		// not contain a property matching the (sanitized) name.
+		UE_API void SetParameterAccess(FName Name, ESubsonicParameterAccess Access);
+
+		// Iterates every parameter in the runtime bag, pairing each FPropertyBagPropertyDesc
+		// with its ESubsonicParameterAccess looked up from the editor-only ParameterAccess
+		// map (parameters without an entry default to `Private`).
+		UE_API void ForEachParameter(TFunctionRef<void(const FPropertyBagPropertyDesc&, ESubsonicParameterAccess Access)> Func) const;
+#endif // WITH_EDITORONLY_DATA
+
+		// Overlay: properties in Other are added to this store and their values override any
 		// existing values with the same name.
 		UE_API void MergeFrom(const FSubsonicParameterStore& Other);
 
+		// Returns property desc from inner bag.
+		UE_API const FPropertyBagPropertyDesc* FindPropertyDescByName(FName Name) const;
+
+		// Sets a parameter by name from an arbitrary FProperty + value address.
+		// Adds the property to the bag if it is not already present, using the
+		// source property's type. Lets callers grow the bag as a sparse overlay
+		// without having to pre-seed every slot.
+		UE_API EPropertyBagResult SetValue(FName Name, const FProperty* SourceProperty, const void* SourceContainerAddress);
+
+		// Custom serializer. On cook saves, prunes any parameter from the runtime
+		// `Parameters` bag whose ESubsonicParameterAccess is not `Public`, so cooked
+		// builds only ship Public parameters. All other archives (in-editor save,
+		// load, transient, duplication) fall back to default tagged-property
+		// serialization.
+		UE_API bool Serialize(FArchive& Ar);
+
+	private:
+		// Parameters available for modification via Blueprint, Verse, or native code
+		// at runtime.  Also participates in edit-time binding propagation.
 		UPROPERTY(EditAnywhere, Category = "Parameters")
-		FInstancedPropertyBag Bag;
+		FInstancedPropertyBag Parameters;
+
+#if WITH_EDITORONLY_DATA
+		// Per-parameter access level keyed by FInstancedPropertyBag's sanitized
+		// property name (so an authored "My.Param" lands here as "My_Param", matching
+		// FPropertyBagPropertyDesc::Name). Parameters absent from this map default
+		// to `Private` (see GetParameterAccess). Private parameters are stripped
+		// from `Parameters` at cook time by Serialize.
+		UPROPERTY(EditAnywhere, Category = "Parameters")
+		TMap<FName, ESubsonicParameterAccess> ParameterAccess;
+#endif // WITH_EDITORONLY_DATA
 	};
 } // namespace UE::Subsonic
+
+template <>
+struct TStructOpsTypeTraits<UE::Subsonic::FSubsonicParameterStore> : public TStructOpsTypeTraitsBase2<UE::Subsonic::FSubsonicParameterStore>
+{
+	enum
+	{
+		WithSerializer = true,
+	};
+};
 
 #undef UE_API

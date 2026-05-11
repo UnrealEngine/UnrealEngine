@@ -42,7 +42,7 @@ namespace UE::Subsonic
 	public:
 		virtual ~FSubsonicEventAction_AudioComponentModify() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const override;
 
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;
@@ -77,7 +77,7 @@ namespace UE::Subsonic
 		virtual FText GetDisplayInfo() const override;
 #endif // WITH_EDITOR
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const override;
 
 	public:
 		// Addressable name of audio component instance.
@@ -106,7 +106,7 @@ namespace UE::Subsonic
 
 		virtual ~FSubsonicEventAction_AudioComponentStop() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const override;
 
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;

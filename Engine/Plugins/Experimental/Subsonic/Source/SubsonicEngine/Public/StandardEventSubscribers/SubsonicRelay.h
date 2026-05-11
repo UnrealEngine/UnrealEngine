@@ -4,24 +4,36 @@
 
 #include "Containers/Array.h"
 #include "HAL/CriticalSection.h"
-#include "SubsonicParameterStore.h"
+#include "SubsonicGeneratorSourceParameterStore.h"
 #include "Templates/SharedPointer.h"
 
-namespace Audio { class FMixerDevice; }
+
+// Forward Declarations
+namespace Audio
+{
+	class FMixerDevice;
+} // namespace Audio
 
 namespace UE::Subsonic
 {
 	class FSubsonicGenerator;
 
+	using FRelayPayload = TSharedPtr<FGeneratorSourceParameterStore>;
+
 	// Typed command for the per-device command queue on FSubsonicRelay. Commands are expected to be added on the game thread but can
 	//  be safely added from other threads. All commands in one game tick are pushed to the audio render thread in a single batch.
 	struct FRelayCommand
 	{
-		enum class EType : uint8 { SetParameters, Play, Stop };
+		enum class EType : uint8
+		{
+			SetParameters,
+			Play,
+			Stop
+		};
 
 		EType Type = EType::SetParameters;
-		TSharedPtr<FSubsonicParameterStore> Params;      // SetParameters only
-		TSharedPtr<FSubsonicGenerator> Target;            // all types
+		FRelayPayload Payload;
+		TSharedPtr<FSubsonicGenerator> Target;
 	};
 
 	// Per-device object responsible for communicating state changes to the audio render thread.

@@ -13,15 +13,9 @@ public class SubsonicCore : ModuleRules
 			{
 				"AudioMixerCore",
 				"Core",
+				"CoreUObject",
 				"GameplayTags",
 				"PropertyBindingUtils"
-			}
-		);
-
-		PrivateDependencyModuleNames.AddRange(
-			new string[]
-			{
-				"CoreUObject",
 			}
 		);
 
