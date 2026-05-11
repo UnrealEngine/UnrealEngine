@@ -10,6 +10,7 @@
 #include "StaticMeshResources.h"
 #include "StaticMeshSceneProxy.h"
 #include "NaniteVertexFactory.h"
+#include "Templates/SubclassOf.h"
 #include "VertexFactory.h"
 #include "PSOPrecacheFwd.h"
 #include "PSOPrecache.h"
@@ -17,6 +18,8 @@
 #include "Engine/MaterialOverlayHelper.h"
 #include "Engine/World.h"
 #include "SceneInterface.h"
+
+class UNavAreaBase;
 
 template<typename T>
 concept HasOverridesMaterialsMember = requires(T t)
@@ -396,12 +399,38 @@ void FStaticMeshComponentHelper::GetNavigationData(const T& Component, FNavigati
 			if (!Mesh->IsCompiling())
 #endif // WITH_EDITOR
 			{
-				if (UNavCollisionBase* NavCollision = Mesh->GetNavCollision())
+				UNavCollisionBase* NavCollision = Mesh->GetNavCollision();
+				const bool bIsObstacle = NavCollision && Component.ShouldExportAsObstacle(*NavCollision);
+				const bool bAssetHasSurfaceArea = NavCollision && NavCollision->HasSurfaceAreaClass();
+				const bool bComponentHasOverride = !bIsObstacle && Component.HasOverrideNavAreaClass();
+
+				if (bIsObstacle || bAssetHasSurfaceArea || bComponentHasOverride)
 				{
-					// Call GetNavigationModifier for obstacles or when surface area class is used.
-					if (Component.ShouldExportAsObstacle(*NavCollision) || NavCollision->HasSurfaceAreaClass())
+					const int32 NumAreasBefore = Data.Modifiers.GetAreas().Num();
+					if (NavCollision && (bIsObstacle || bAssetHasSurfaceArea))
 					{
 						NavCollision->GetNavigationModifier(Data.Modifiers, Component.GetComponentTransform());
+					}
+
+					if (bComponentHasOverride)
+					{
+						// Component override wins: stamp our class onto whatever area modifiers the asset emitted,
+						// or append a bare one if none were added.
+						const TSubclassOf<UNavAreaBase> OverrideClass = Component.GetOverrideNavAreaClass();
+						TArray<FAreaNavModifier>& Areas = Data.Modifiers.GetMutableAreas();
+						if (Areas.Num() > NumAreasBefore)
+						{
+							for (int32 Idx = NumAreasBefore; Idx < Areas.Num(); ++Idx)
+							{
+								Areas[Idx].SetAreaClass(OverrideClass);
+							}
+						}
+						else
+						{
+							FAreaNavModifier AreaModifier;
+							AreaModifier.SetAreaClass(OverrideClass);
+							Data.Modifiers.Add(AreaModifier);
+						}
 					}
 				}
 			}
