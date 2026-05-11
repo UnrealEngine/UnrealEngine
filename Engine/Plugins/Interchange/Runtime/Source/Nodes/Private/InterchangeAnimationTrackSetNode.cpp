@@ -34,6 +34,21 @@ namespace UE
 			static FAttributeKey AttributeKey(TEXT("__MorphTargetAnimationPayloadTypeKey__"));
 			return AttributeKey;
 		}
+
+		namespace Animation
+		{
+			FFrameRate ConvertSampleRateToFrameRate(double SampleRate)
+			{
+				double IntegralPart = FMath::FloorToDouble(SampleRate);
+				double FractionalPart = SampleRate - IntegralPart;
+				const int32 Tolerance = 1000000;
+				double Divisor = static_cast<double>(FMath::GreatestCommonDivisor(FMath::RoundToInt(FractionalPart * Tolerance), Tolerance));
+				int32 Denominator = static_cast<int32>(Tolerance / Divisor);
+				int32 Numerator = static_cast<int32>(IntegralPart * Denominator + FMath::RoundToDouble(FractionalPart * Tolerance) / Divisor);
+				check(Denominator != 0);
+				return FFrameRate(Numerator, Denominator);
+			}
+		}
 	}
 }
 

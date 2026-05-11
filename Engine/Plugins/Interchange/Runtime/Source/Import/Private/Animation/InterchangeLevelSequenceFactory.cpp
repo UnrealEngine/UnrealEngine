@@ -217,12 +217,12 @@ namespace UE::Interchange::Private
 				FrameRate = 30.f;
 			}
 
-			MovieScene->SetDisplayRate(UE::Interchange::Animation::ConvertSampleRatetoFrameRate(FrameRate));
+			MovieScene->SetDisplayRate(UE::Interchange::Animation::ConvertSampleRateToFrameRate(FrameRate));
 		}
 		// Set 30 FPS as the default frame rate
 		else
 		{
-			MovieScene->SetDisplayRate(UE::Interchange::Animation::ConvertSampleRatetoFrameRate(30.f));
+			MovieScene->SetDisplayRate(UE::Interchange::Animation::ConvertSampleRateToFrameRate(30.f));
 		}
 
 		TArray<FString> AnimationTrackUids;

@@ -12,6 +12,7 @@
 
 namespace UE::Interchange::Animation
 {
+	UE_DEPRECATED(5.8, "Use ConvertSampleRateToFrameRate in InterchangeAnimationTrackSetNode.h instead")
 	INTERCHANGEFACTORYNODES_API FFrameRate ConvertSampleRatetoFrameRate(double SampleRate);
 }
 

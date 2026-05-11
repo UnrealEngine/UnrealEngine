@@ -531,7 +531,7 @@ namespace UE::Interchange::Private
 			const double SequenceLength = FMath::Max<double>(BoneTrackData.MergedRangeEnd - BoneTrackData.MergedRangeStart, MINIMUM_ANIMATION_LENGTH);
 			int32 FrameCount = FMath::RoundToInt32(SequenceLength * SampleRate);
 			int32 BakeKeyCount = FrameCount + 1;
-			const FFrameRate ResampleFrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(SampleRate);
+			const FFrameRate ResampleFrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(SampleRate);
 			Controller.SetFrameRate(ResampleFrameRate, bShouldTransact);
 			Controller.SetNumberOfFrames(FrameCount, bShouldTransact);
 
@@ -1501,7 +1501,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::End
 		{
 			if (AnimSequenceFactoryNode->GetCustomImportBoneTracksSampleRate(SampleRate))
 			{
-				FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(SampleRate);
+				FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(SampleRate);
 			}
 		}
 		const bool bShouldTransact = bIsReImport;
@@ -1669,7 +1669,7 @@ bool UInterchangeAnimSequenceFactory::IsBoneTrackAnimationValid(const UInterchan
 	{
 		if (AnimSequenceFactoryNode->GetCustomImportBoneTracksSampleRate(SampleRate))
 		{
-			FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(SampleRate);
+			FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(SampleRate);
 		}
 
 		double RangeStart = 0.0;

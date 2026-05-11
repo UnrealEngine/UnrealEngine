@@ -152,13 +152,26 @@ void UInterchangeGenericAnimationPipeline::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 
 	//If we load an old pipeline, we must transfer the value of the bAddCurveMetadataToSkeleton hold by 
-	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainInterchangePipelineObjectVersion::GUID) < FFortniteMainInterchangePipelineObjectVersion::InterchangeAddCurveMetadataToSkeletonPropertyMove)
+	if (Ar.IsLoading())
 	{
-		if (ensure(CommonSkeletalMeshesAndAnimationsProperties.IsValid()))
+		if (Ar.CustomVer(FFortniteMainInterchangePipelineObjectVersion::GUID) < FFortniteMainInterchangePipelineObjectVersion::InterchangeAddCurveMetadataToSkeletonPropertyMove)
 		{
-			CommonSkeletalMeshesAndAnimationsProperties->bAddCurveMetadataToSkeleton = bAddCurveMetadataToSkeleton_DEPRECATED;
+			if (ensure(CommonSkeletalMeshesAndAnimationsProperties.IsValid()))
+			{
+				CommonSkeletalMeshesAndAnimationsProperties->bAddCurveMetadataToSkeleton = bAddCurveMetadataToSkeleton_DEPRECATED;
+			}
+		}
+
+		if (Ar.CustomVer(FFortniteMainInterchangePipelineObjectVersion::GUID) < FFortniteMainInterchangePipelineObjectVersion::InterchangeAddFrameAlignmentGenericAnimationPipelineConfig)
+		{
+			if (ensure(CommonSkeletalMeshesAndAnimationsProperties.IsValid()))
+			{
+				FrameAlignment = bSnapToClosestFrameBoundary_DEPRECATED ? EInterchangeFrameAlignment::SnapToClosest : EInterchangeFrameAlignment::None;
+			}
 		}
 	}
+
+	
 }
 
 FString UInterchangeGenericAnimationPipeline::GetPipelineCategory(UClass* AssetClass)
@@ -749,7 +762,7 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 			bTimeRangeIsValid &= TrackNode.GetCustomAnimationStopTime(StopTime);
 		}
 
-		FFrameRate FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(SampleRate);
+		FFrameRate FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(SampleRate);
 
 		const double SequenceLength = FMath::Max<double>(StopTime - StartTime, MINIMUM_ANIMATION_LENGTH);
 
@@ -757,7 +770,7 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 
 		if (!FMath::IsNearlyZero(SubFrame, KINDA_SMALL_NUMBER) && !FMath::IsNearlyEqual(SubFrame, 1.0f, KINDA_SMALL_NUMBER))
 		{
-			if (bSnapToClosestFrameBoundary)
+			if (FrameAlignment != EInterchangeFrameAlignment::None)
 			{
 				// Figure out whether start or stop has to be adjusted
 				const FFrameTime StartFrameTime = FrameRate.AsFrameTime(StartTime);
@@ -765,15 +778,33 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 				FFrameNumber StartFrameNumber = StartFrameTime.GetFrame().Value, StopFrameNumber = StopFrameTime.GetFrame().Value;
 				double NewStartTime = StartTime, NewStopTime = StopTime;
 
+				auto GenerateFrameAlignedFrameNumber = [FrameAlignment = this->FrameAlignment](const FFrameTime& FrameTime) -> FFrameNumber
+					{
+						switch (FrameAlignment)
+						{
+							case EInterchangeFrameAlignment::SnapToFloor:
+								return FrameTime.FloorToFrame();
+							case EInterchangeFrameAlignment::SnapToClosest:
+								return FrameTime.RoundToFrame();
+							case EInterchangeFrameAlignment::SnapToCeiling:
+								return FrameTime.CeilToFrame();
+							case EInterchangeFrameAlignment::None:
+							default:
+								break;
+						}
+						return FrameTime.FrameNumber;
+					};
+
 				if (!FMath::IsNearlyZero(StartFrameTime.GetSubFrame()))
 				{
-					StartFrameNumber = StartFrameTime.RoundToFrame();
+					
+					StartFrameNumber = GenerateFrameAlignedFrameNumber(StartFrameTime);
 					NewStartTime = FrameRate.AsSeconds(StartFrameNumber);
 				}
 
 				if (!FMath::IsNearlyZero(StopFrameTime.GetSubFrame()))
 				{
-					StopFrameNumber = StopFrameTime.RoundToFrame();
+					StopFrameNumber = GenerateFrameAlignedFrameNumber(StopFrameTime);
 					NewStopTime = FrameRate.AsSeconds(StopFrameNumber);
 				}
 			

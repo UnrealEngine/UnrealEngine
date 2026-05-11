@@ -341,7 +341,7 @@ namespace UE::DatasmithInterchange::AnimUtils
 
 			Curves.SetNum(9);
 
-			FAnimationCurvesHelper Helper(TransformAnimation, ConvertSampleRatetoFrameRate(FrameRate), Curves);
+			FAnimationCurvesHelper Helper(TransformAnimation, ConvertSampleRateToFrameRate(FrameRate), Curves);
 
 			Helper.FillCurves(EDatasmithTransformType::Translation);
 			Helper.FillCurves(EDatasmithTransformType::Rotation);
@@ -360,7 +360,7 @@ namespace UE::DatasmithInterchange::AnimUtils
 		if (AnimationElement.IsSubType(EDatasmithElementAnimationSubType::VisibilityAnimation))
 		{
 			const IDatasmithVisibilityAnimationElement& VisibilityAnimation = static_cast<const IDatasmithVisibilityAnimationElement&>(AnimationElement);
-			const FFrameRate FrameRate = ConvertSampleRatetoFrameRate(FloatFrameRate);
+			const FFrameRate FrameRate = ConvertSampleRateToFrameRate(FloatFrameRate);
 
 			FInterchangeStepCurve& Curve = StepCurves.AddDefaulted_GetRef();
 

@@ -74,6 +74,11 @@ namespace UE
 			static UE_API const FAttributeKey& MorphTargetAnimationPayLoadUidKey();
 			static UE_API const FAttributeKey& MorphTargetAnimationPayLoadTypeKey();
 		};
+
+		namespace Animation
+		{
+			UE_API FFrameRate ConvertSampleRateToFrameRate(double SampleRate);
+		}
 	}
 }
 

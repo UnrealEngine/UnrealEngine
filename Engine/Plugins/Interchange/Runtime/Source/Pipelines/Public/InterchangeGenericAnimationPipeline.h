@@ -31,6 +31,14 @@ enum class EInterchangeAnimationRange : uint8
 	MAX,
 };
 
+UENUM(BlueprintType)
+enum class EInterchangeFrameAlignment : uint8
+{
+	None            UMETA(DisplayName = "None"),
+	SnapToFloor     UMETA(DisplayName = "Snap To Floor"),
+	SnapToClosest   UMETA(DisplayName = "Snap To Closest Frame Boundary"),
+	SnapToCeiling   UMETA(DisplayName = "Snap To Ceiling")
+};
 
 UCLASS(MinimalAPI, BlueprintType, hidedropdown)
 class UInterchangeGenericAnimationPipeline : public UInterchangePipelineBase
@@ -80,9 +88,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animations", meta = (EditCondition = "bImportAnimations && bImportBoneTracks && !bUse30HzToBakeBoneAnimation", ToolTip = "Sample fbx animation data at the specified sample rate, 0 find automaticaly the best sample rate", ClampMin = 0, UIMin = 0, ClampMax = 48000, UIMax = 60))
 	int32 CustomBoneAnimationSampleRate = 0;
 
-	/** If enabled, snaps the animation to the closest frame boundary using the import sampling rate. */
+	/** Frame alignment settings*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animations", meta = (EditCondition = "bImportAnimations && bImportBoneTracks"))
-	bool bSnapToClosestFrameBoundary = false;
+	EInterchangeFrameAlignment FrameAlignment = EInterchangeFrameAlignment::None;
+
+	UPROPERTY()
+	bool bSnapToClosestFrameBoundary_DEPRECATED = false;
 
 	/** If enabled, import node attributes as either Animation Curves or Animation Attributes. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animations", meta = (SubCategory = "Curves", EditCondition = "bImportAnimations", DisplayName = "Import Attributes as Curves or Animation Attributes"))

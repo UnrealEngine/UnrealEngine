@@ -695,16 +695,34 @@ namespace UE::Interchange::Gltf::Private
 
 			struct FAnimationTimes
 			{
+				inline static const double DefaultFrameRate = 30.0;
+				inline static const TArray<FFrameRate> UsualFrameRates = { 
+					UE::Interchange::Animation::ConvertSampleRateToFrameRate(DefaultFrameRate), //30
+					
+					UE::Interchange::Animation::ConvertSampleRateToFrameRate(24.),
+					FFrameRate(24000, 1001),								//23.976
+					UE::Interchange::Animation::ConvertSampleRateToFrameRate(25),
+					FFrameRate(30000, 1001),								//29.97
+					UE::Interchange::Animation::ConvertSampleRateToFrameRate(48),
+					UE::Interchange::Animation::ConvertSampleRateToFrameRate(50),
+					UE::Interchange::Animation::ConvertSampleRateToFrameRate(60),
+					FFrameRate(60000, 1001),								//59.94
+					UE::Interchange::Animation::ConvertSampleRateToFrameRate(72),
+					UE::Interchange::Animation::ConvertSampleRateToFrameRate(90),
+					UE::Interchange::Animation::ConvertSampleRateToFrameRate(100),
+					UE::Interchange::Animation::ConvertSampleRateToFrameRate(120),
+					UE::Interchange::Animation::ConvertSampleRateToFrameRate(144),
+					UE::Interchange::Animation::ConvertSampleRateToFrameRate(165),
+					UE::Interchange::Animation::ConvertSampleRateToFrameRate(240),
+					UE::Interchange::Animation::ConvertSampleRateToFrameRate(480)
+				};
+
 				//@ StartTime = 0;
 				//from gltf documentation: https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#animations
 				//Implementation Note
 				//	For example, if the earliest sampler input for an animation is t = 10, a client implementation must begin playback of that animation channel at t = 0 with output clamped to the first available output value.
 				double StartTime = 0.0;
-
-				double FrameRate = 30.0;
-				double SingleFrameDuration = 1.0 / FrameRate;
-				double StopTime = SingleFrameDuration;
-				int32 FrameNumber = 0;
+				double StopTime = 0.0;
 			};
 
 
@@ -715,19 +733,7 @@ namespace UE::Interchange::Gltf::Private
 				{
 					TrackNode = RootJointIndexToTrackNodeMap[SkeletonNodeUid];
 
-					double SampleRate;
-					if (TrackNode->GetCustomAnimationSampleRate(SampleRate))
-					{
-						AnimationTimes.FrameRate = SampleRate;
-						AnimationTimes.SingleFrameDuration = 1.0 / SampleRate;
-					}
-
-					double StopTime;
-					if (TrackNode->GetCustomAnimationStopTime(StopTime))
-					{
-						AnimationTimes.StopTime = StopTime;
-						AnimationTimes.FrameNumber = FMath::RoundToInt32(StopTime / AnimationTimes.SingleFrameDuration);
-					}
+					TrackNode->GetCustomAnimationStopTime(AnimationTimes.StopTime);
 				}
 				else
 				{
@@ -772,28 +778,64 @@ namespace UE::Interchange::Gltf::Private
 				TArray<float> Seconds;
 				Sampler.Input.GetFloatArray(Seconds);
 
-				int32 CurrentFrameNumber = 0;
-
 				if (Seconds.Num() > 0)
 				{
-					//calculate FrameNumber and currentStopTime:
 					float CurrentStopTime = Seconds[Seconds.Num() - 1];
-
-					float CurrentFrameNumberCandidate = CurrentStopTime / AnimationTimes.SingleFrameDuration;
-					CurrentFrameNumber = int(CurrentFrameNumberCandidate);
-					if (int(CurrentFrameNumberCandidate) < CurrentFrameNumberCandidate)
+					if (AnimationTimes.StopTime < CurrentStopTime)
 					{
-						CurrentFrameNumber++;
+						AnimationTimes.StopTime = CurrentStopTime;
 					}
-					CurrentStopTime = CurrentFrameNumber * AnimationTimes.SingleFrameDuration;
-				}
-
-				if (AnimationTimes.FrameNumber < CurrentFrameNumber)
-				{
-					AnimationTimes.FrameNumber = CurrentFrameNumber;
-					AnimationTimes.StopTime = AnimationTimes.FrameNumber * AnimationTimes.SingleFrameDuration;
 				}
 			};
+
+			void ValidateAnimationStopAndFrameRate(const FString& AnimationName, double& AnimationStopTime, double& FrameRate)
+			{
+				auto AtLeast1FrameLong = [&AnimationStopTime, &FrameRate]()
+					{
+						double FrameLength = 1. / FrameRate;
+						if (AnimationStopTime < FrameLength)
+						{
+							AnimationStopTime = FrameLength;
+						}
+					};
+
+				for (const FFrameRate& FrameRateCandidate : FAnimationTimes::UsualFrameRates)
+				{
+					const FFrameTime FrameTime = FrameRateCandidate.AsFrameTime(AnimationStopTime);
+					const FFrameTime RoundedFrameTime = FrameTime.RoundToFrame();
+					float DeltaTiming = FMath::Abs(RoundedFrameTime.AsDecimal() * FrameRateCandidate.AsInterval() - AnimationStopTime);
+					//0.001 represents 1ms.
+					if (FMath::IsNearlyZero(DeltaTiming, 1e-3) || FMath::IsNearlyEqual(DeltaTiming, FrameRateCandidate.AsInterval(), 1e-3))
+					{
+						FrameRate = FrameRateCandidate.AsDecimal();
+
+						const float SubFrame = FrameTime.GetSubFrame();
+						if (!FMath::IsNearlyZero(SubFrame, KINDA_SMALL_NUMBER) && !FMath::IsNearlyEqual(SubFrame, 1.0f, KINDA_SMALL_NUMBER))
+						{
+							//Update timing to align with FrameTimings for UE this might be needed due to:
+							//Exporters sometimes round the timings to certain decimals (for example to ms)
+							// For example 20 frames on 30 FPS becomes 0.66666666666666666666666666666667
+							//	Which then might be truncated to 0.666 or rounded to 0.667.
+							// To check for this scenario we actually do comparison on the SubFrame in seconds with 0.001 delta evaluation.
+							// To fix this we re-align the AnimationStopTime here:
+							AnimationStopTime = FrameRateCandidate.AsSeconds(FrameRateCandidate.AsFrameTime(AnimationStopTime).RoundToFrame());
+						}
+
+						AtLeast1FrameLong();
+
+						if (FrameRate != FAnimationTimes::DefaultFrameRate)
+						{
+							UE_LOG(LogInterchangeImport, Display, TEXT("Animation [%s] FrameRate identified as %.3f"), *AnimationName, FrameRate);
+						}
+						return;
+					}
+				}
+
+				
+				FrameRate = FAnimationTimes::DefaultFrameRate;
+				AtLeast1FrameLong();
+				UE_LOG(LogInterchangeImport, Display, TEXT("Animation [%s] FrameRate could not be identified. Using default %f."), *AnimationName, FrameRate);
+			}
 
 			void AcquireJointsWithBindPose(int32 CurrentIndex, TSet<int32>& Joints)
 			{
@@ -876,9 +918,13 @@ namespace UE::Interchange::Gltf::Private
 					}
 
 					//set animation length:
-					TrackNode->SetCustomAnimationSampleRate(AnimationTimes.FrameRate);
 					TrackNode->SetCustomAnimationStartTime(AnimationTimes.StartTime);
-					TrackNode->SetCustomAnimationStopTime(AnimationTimes.StopTime);
+
+					double FrameRate = FAnimationTimes::DefaultFrameRate;
+					double AnimationStopTime = AnimationTimes.StopTime;
+					ValidateAnimationStopAndFrameRate(TrackNode->GetDisplayLabel(), AnimationStopTime, FrameRate);
+					TrackNode->SetCustomAnimationSampleRate(FrameRate);
+					TrackNode->SetCustomAnimationStopTime(AnimationStopTime);
 				}
 			}
 
