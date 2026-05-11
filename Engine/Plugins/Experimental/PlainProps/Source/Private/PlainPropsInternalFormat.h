@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "PlainPropsTypes.h"
+#include "PlainPropsSchemaTypes.h"
 
 namespace PlainProps
 {

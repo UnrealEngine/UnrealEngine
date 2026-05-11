@@ -14,6 +14,7 @@
 #include "PlainPropsBuild.h"
 #include "PlainPropsBuildSchema.h"
 #include "PlainPropsLoad.h"
+#include "PlainPropsMount.h"
 #include "PlainPropsRead.h"
 #include "PlainPropsSave.h"
 #include "PlainPropsUpgrade.h"

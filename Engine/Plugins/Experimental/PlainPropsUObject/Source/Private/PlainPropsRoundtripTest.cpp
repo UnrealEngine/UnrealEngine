@@ -6,6 +6,7 @@
 #include "PlainPropsUObjectDiffInternal.h"
 #include "PlainPropsBuildSchema.h"
 #include "PlainPropsLoadMember.h"
+#include "PlainPropsMount.h"
 #include "PlainPropsUObjectRuntime.h"
 #include "PlainPropsParse.h"
 #include "PlainPropsPrint.h"

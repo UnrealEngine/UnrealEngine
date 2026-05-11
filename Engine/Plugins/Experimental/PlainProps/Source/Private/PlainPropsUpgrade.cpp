@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlainPropsUpgrade.h"
+#include "PlainPropsMount.h"
 #include "PlainPropsInternalUpgrade.h"
 #include "PlainPropsIndex.h"
 #include "PlainPropsInternalBind.h"

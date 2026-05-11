@@ -3,6 +3,7 @@
 #include "PlainPropsLoad.h"
 #include "PlainPropsLoadMember.h"
 #include "PlainPropsBind.h"
+#include "PlainPropsMount.h"
 #include "PlainPropsInternalBind.h"
 #include "PlainPropsInternalFormat.h"
 #include "PlainPropsInternalRead.h"

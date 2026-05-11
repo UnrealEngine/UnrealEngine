@@ -14,6 +14,7 @@
 #include "PlainPropsInternalTest.h"
 #include "PlainPropsDiff.h"
 #include "PlainPropsLoad.h"
+#include "PlainPropsMount.h"
 #include "PlainPropsRead.h"
 #include "PlainPropsSave.h"
 #include "PlainPropsVisualize.h"

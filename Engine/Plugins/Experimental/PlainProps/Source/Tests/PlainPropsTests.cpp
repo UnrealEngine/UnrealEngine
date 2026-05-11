@@ -12,6 +12,7 @@
 #include "PlainPropsBuildSchema.h"
 #include "PlainPropsDiff.h"
 #include "PlainPropsIndex.h"
+#include "PlainPropsMount.h"
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalFormat.h"

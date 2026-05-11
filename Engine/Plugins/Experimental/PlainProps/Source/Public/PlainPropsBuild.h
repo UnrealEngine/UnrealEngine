@@ -89,6 +89,7 @@ public:
 
 //////////////////////////////////////////////////////////////////////////
 
+// Todo: Should be renamed (to FMemberDeclaration?), see FAnyMemberSchema in VisitSchema.h.
 struct FMemberSchema
 {
 	FMemberType						Type;
