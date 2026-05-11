@@ -12,15 +12,11 @@
 
 #include "RigidBodyControlData.generated.h"
 
-/**
- * Note that this file defines structures that are only used by the RigidBodyWithControl node. The RBWC node will
- * also use structures defined in PhysicsControlData.h Some structures defined here may end up being shared with 
- * PhysicsControlComponent, so have a PhysicsControl prefix in anticipation of that.
- */
+// Note that this file defines structures that are only used by the RigidBodyWithControl node. The RBWC node will
+// also use structures defined in PhysicsControlData.h Some structures defined here may end up being shared with
+// PhysicsControlComponent, so have a PhysicsControl prefix in anticipation of that.
 
-/**
- * A single target for a control, which may be defined as an offset from the (implicit) animation target.
- */
+// A single target for a control, which may be defined as an offset from the (implicit) animation target.
 USTRUCT(BlueprintType)
 struct FRigidBodyControlTarget
 {
@@ -32,31 +28,27 @@ struct FRigidBodyControlTarget
 	{
 	}
 
-	/** The target position of the child body, relative to the parent body */
+	// The target position of the child body, relative to the parent body
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	FVector TargetPosition;
 
-	/** The target orientation of the child body, relative to the parent body */
+	// The target orientation of the child body, relative to the parent body
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	FRotator TargetOrientation;
 };
 
-/**
- * A set of targets for controls
- */
+// A set of targets for controls
 USTRUCT(BlueprintType)
 struct FRigidBodyControlTargets
 {
 	GENERATED_BODY();
 
-	/** Targets to apply to the named control */
+	// Targets to apply to the named control
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	TMap<FName, FRigidBodyControlTarget> Targets;
 };
 
-/**
- * A single kinematic target, which will be applied in the KinematicTargetSpace set in the relevant body modifier.
- */
+// A single kinematic target, which will be applied in the KinematicTargetSpace set in the relevant body modifier.
 USTRUCT(BlueprintType)
 struct FRigidBodyKinematicTarget
 {
@@ -68,46 +60,40 @@ struct FRigidBodyKinematicTarget
 	{
 	}
 
-	/** The target position of the body */
+	// The target position of the body
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	FVector TargetPosition;
 
-	/** The target orientation of the body */
+	// The target orientation of the body
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	FRotator TargetOrientation;
 };
 
-/**
- * A set of kinematic targets
- */
+// A set of kinematic targets
 USTRUCT(BlueprintType)
 struct FRigidBodyKinematicTargets
 {
 	GENERATED_BODY();
 
-	/** Targets to apply to the named body modifier */
+	// Targets to apply to the named body modifier
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	TMap<FName, FRigidBodyKinematicTarget> Targets;
 };
 
-/**
- * A set of forces and torques
- */
+// A set of forces and torques
 USTRUCT(BlueprintType)
 struct FRigidBodyForcesAndTorques
 {
 	GENERATED_BODY();
 
-	/** Forces (etc) to apply to the named body modifier */
+	// Forces (etc) to apply to the named body modifier
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	TMap<FName, FPhysicsControlForceAndTorqueData> ForcesAndTorques;
 };
 
-/**
- * This is the record for a control. It stores the "original" data, which will normally stay fixed.
- * In addition, it will also store some updates to these original data which will determine how the actual
- * controls get used.
- */
+// This is the record for a control. It stores the "original" data, which will normally stay fixed.
+// In addition, it will also store some updates to these original data which will determine how the actual
+// controls get used.
 struct FRigidBodyControlRecord
 {
 	FRigidBodyControlRecord(const FPhysicsControl& InControl, ImmediatePhysics::FJointHandle* InJointHandle);
@@ -117,7 +103,7 @@ struct FRigidBodyControlRecord
 	// Note that this is only correct when called during or after the update has been done
 	bool IsEnabled() const { return ControlData.bEnabled; }
 
-	/** Returns the control point, which may be custom or automatic (centre of mass) */
+	// Returns the control point, which may be custom or automatic (centre of mass)
 	FVector GetControlPoint(const ImmediatePhysics::FActorHandle* ChildActorHandle) const;
 
 	// The configuration data
@@ -153,11 +139,9 @@ struct FRigidBodyControlRecord
 	ImmediatePhysics::FJointHandle* JointHandle;
 };
 
-/**
- * This is the record for a modifier. It stores the "original" data, which will normally stay fixed.
- * In addition, it will also store some updates to these original data which will determine how the actual
- * body properties get set.
- */
+// This is the record for a modifier. It stores the "original" data, which will normally stay fixed.
+// In addition, it will also store some updates to these original data which will determine how the actual
+// body properties get set.
 struct FRigidBodyModifierRecord
 {
 	FRigidBodyModifierRecord(const FPhysicsBodyModifier& InModifier, ImmediatePhysics::FActorHandle* InActorHandle);

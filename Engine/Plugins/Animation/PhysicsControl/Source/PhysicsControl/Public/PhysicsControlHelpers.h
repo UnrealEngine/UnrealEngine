@@ -18,34 +18,26 @@ namespace UE
 namespace PhysicsControl
 {
 
-/** 
- * Converts strength/damping ratio/extra damping into spring stiffness/damping 
- */
+// Converts strength/damping ratio/extra damping into spring stiffness/damping
 PHYSICSCONTROL_API void ConvertStrengthToSpringParams(
 	FVector& OutSpring, FVector& OutDamping, 
 	const FVector& InStrength, const FVector& InDampingRatio, const FVector& InExtraDamping);
 
-/**
- * Converts the drive settings from the constraint profile into the control data strength/damping etc. 
- * Approximations will be made if (a) the linear drive has different values for the x/y/z axes, or (b)
- * the constraint profile is set to use twist/swing instead of slerp for the angular drive.
- */
+// Converts the drive settings from the constraint profile into the control data strength/damping etc.
+// Approximations will be made if (a) the linear drive has different values for the x/y/z axes, or (b)
+// the constraint profile is set to use twist/swing instead of slerp for the angular drive.
 PHYSICSCONTROL_API void ConvertConstraintProfileToControlData(
 	FPhysicsControlData& OutControlData, const FConstraintProfileProperties& InProfileProperties);
 
-/** 
- * Attempts to find a BodyInstance from the component. If it is a primitive or static mesh component the 
- * single body instance will be returned. If it is a skeletal mesh then if BoneName can be found, the 
- * body instance corresponding to that bone will be returned. Otherwise it will return nullptr if 
- * the bone can't be found.
- */
+// Attempts to find a BodyInstance from the component. If it is a primitive or static mesh component the
+// single body instance will be returned. If it is a skeletal mesh then if BoneName can be found, the
+// body instance corresponding to that bone will be returned. Otherwise it will return nullptr if
+// the bone can't be found.
 PHYSICSCONTROL_API FBodyInstance* GetBodyInstance(UPrimitiveComponent* Component, const FName BoneName);
 
-/**
- * Attempts to find the parent physical bone given a skeletal mesh and starting bone. This walks up
- * the hierarchy, ignoring non-physical bones, until either a physical bone is found, or it has reached
- * the root without finding a physical bone.
- */
+// Attempts to find the parent physical bone given a skeletal mesh and starting bone. This walks up
+// the hierarchy, ignoring non-physical bones, until either a physical bone is found, or it has reached
+// the root without finding a physical bone.
 PHYSICSCONTROL_API FName GetPhysicalParentBone(USkeletalMeshComponent* SkeletalComponent, FName BoneName);
 
 // Calculates the angular velocity that would go from PrevQ to CurrentQ in Dt. Returns zero if Dt is invalid.
@@ -61,9 +53,7 @@ FORCEINLINE FVector CalculateLinearVelocity(const FVector& PrevP, const FVector&
 	return (Dt > UE_SMALL_NUMBER) ? (CurrentP - PrevP) / Dt : FVector::ZeroVector;
 }
 
-/**
- * Converts strength/damping ratio/extra damping into spring stiffness/damping.
- */
+// Converts strength/damping ratio/extra damping into spring stiffness/damping.
 template<typename TOut>
 void ConvertStrengthToSpringParams(
 	TOut& OutSpring, TOut& OutDamping,
@@ -77,10 +67,8 @@ void ConvertStrengthToSpringParams(
 }
 
 
-/**
- * Converts spring/damping values into strength/damping ratio/extra damping. This tries to get
- * as much damping into the damping ratio term as possible, without letting it go above 1.
- */
+// Converts spring/damping values into strength/damping ratio/extra damping. This tries to get
+// as much damping into the damping ratio term as possible, without letting it go above 1.
 template<typename TOut>
 void ConvertSpringToStrengthParams(
 	TOut& OutStrength, TOut& OutDampingRatio, TOut& OutExtraDamping,

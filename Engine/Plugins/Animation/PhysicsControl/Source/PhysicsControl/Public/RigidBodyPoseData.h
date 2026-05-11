@@ -52,9 +52,7 @@ public:
 
 	void SetSize(const int32 NumBones) { BoneTMs.SetNum(NumBones); }
 
-	/**
-	 * The cached skeletal data, updated at the start of each tick
-	 */
+	// The cached skeletal data, updated at the start of each tick
 	TArray<UE::PhysicsControl::FPosQuat> BoneTMs;
 
 	// Track when we were currently/last updated so the user can detect missing updates if calculating
