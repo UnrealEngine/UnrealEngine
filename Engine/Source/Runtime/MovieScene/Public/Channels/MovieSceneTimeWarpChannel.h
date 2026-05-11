@@ -24,9 +24,6 @@ struct FMovieSceneTimeWarpChannel : public FMovieSceneDoubleChannel
 {
 	GENERATED_BODY()
 
-	UPROPERTY(transient)
-	TObjectPtr<UMovieScene> Owner;
-
 	UE::MovieScene::ETimeWarpChannelDomain Domain;
 };
 

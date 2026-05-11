@@ -9,6 +9,7 @@
 #include "SequencerSettings.h"
 #include "TimeSliderArgs.h"
 #include "Variants/MovieSceneTimeWarpGetter.h"
+#include "MovieSceneSequence.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 
 #include "Sections/MovieSceneTimeWarpSection.h"
@@ -418,8 +419,9 @@ void FTimeWarpTrackEditor::HandleAddTimeWarpTrack(TSubclassOf<UMovieSceneTimeWar
 
 	check(TimeWarp);
 
-	UMovieSceneTimeWarpGetter* NewGetter = NewObject<UMovieSceneTimeWarpGetter>(NewSection, ClassType.Get(), NAME_None, RF_Transactional);
-	NewGetter->InitializeDefaults();
+	UObject* GetterOuter = FocusedMovieScene->GetTypedOuter<UMovieSceneSequence>();
+	UMovieSceneTimeWarpGetter* NewGetter = NewObject<UMovieSceneTimeWarpGetter>(GetterOuter ? GetterOuter : NewSection, ClassType.Get(), NAME_None, RF_Transactional);
+	NewGetter->InitializeDefaults(NewSection);
 	TimeWarp->Set(NewGetter);
 
 	NewTrack->AddSection(*NewSection);

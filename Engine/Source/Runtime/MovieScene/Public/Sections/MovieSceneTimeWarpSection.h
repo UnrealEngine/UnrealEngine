@@ -21,6 +21,8 @@ public:
 
 	MOVIESCENE_API UMovieSceneTimeWarpSection(const FObjectInitializer& ObjectInitializer);
 
+	MOVIESCENE_API virtual void PostLoad() override;
+
 	MOVIESCENE_API FMovieSceneNestedSequenceTransform GenerateTransform() const;
 
 	/** Time-warp variant specifying the time-warp implementation (constant play rate by default) */
