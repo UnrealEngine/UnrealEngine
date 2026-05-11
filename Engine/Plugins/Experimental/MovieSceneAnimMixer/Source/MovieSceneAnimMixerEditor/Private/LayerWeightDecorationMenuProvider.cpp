@@ -43,11 +43,15 @@ void FLayerWeightDecorationMenuProvider::OnAddLayerWeight(UMovieSceneDecorationC
 
 	FScopedTransaction Transaction(LOCTEXT("AddLayerWeight", "Add Layer Weight"));
 
+	DecorationContainer->Modify();
+
 	UMovieSceneLayerWeightDecoration* Decoration = DecorationContainer->GetOrCreateDecoration<UMovieSceneLayerWeightDecoration>();
 	if (!Decoration)
 	{
 		return;
 	}
+
+	Decoration->Modify();
 
 	UMovieSceneSection* NewSection = Decoration->CreateNewSection();
 	if (!NewSection)
