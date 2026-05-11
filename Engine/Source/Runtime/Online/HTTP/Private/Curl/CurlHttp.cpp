@@ -35,7 +35,7 @@ TAutoConsoleVariable<bool> CVarHttpAlwaysSetContentLengthEnabled(
 	ECVF_SaveForNextBoot
 );
 
-extern TAutoConsoleVariable<bool> CVarHttpCurlReuseConnectionEnabled;
+extern TAutoConsoleVariable<bool> CVarHttpReuseConnectionEnabled;
 
 TAutoConsoleVariable<bool> CVarHttpCurlResetRequestCompletedOnRetryEnabled(
 	TEXT("http.CurlResetRequestCompletedOnRetryEnabled"),
@@ -209,7 +209,7 @@ bool FCurlHttpRequest::InitEasyHandle()
 		curl_easy_setopt(EasyHandle, CURLOPT_NOPROXY, TCHAR_TO_ANSI(*HttpNoProxy));
 	}
 
-	if (!CVarHttpCurlReuseConnectionEnabled.GetValueOnAnyThread())
+	if (!CVarHttpReuseConnectionEnabled.GetValueOnAnyThread())
 	{
 		curl_easy_setopt(EasyHandle, CURLOPT_FORBID_REUSE, 1L);
 	}
