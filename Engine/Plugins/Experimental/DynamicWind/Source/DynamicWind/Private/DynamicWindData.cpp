@@ -71,7 +71,12 @@ uint32 UDynamicWindData::GetSkinningDataOffset(int32 InstanceIndex, const FTrans
 
 FTransformProviderRenderProxy* UDynamicWindData::CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy) const
 {
-	const USkinnedAsset* SkinnedAsset = SceneExtensionProxy ? SceneExtensionProxy->GetSkinnedAsset() : nullptr;
+	if (SceneExtensionProxy == nullptr)
+	{
+		return nullptr;
+	}
+
+	const USkinnedAsset* SkinnedAsset = SceneExtensionProxy->GetSkinnedAsset();
 	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(SkinnedAsset);
 	if (SkeletalMesh == nullptr)
 	{
