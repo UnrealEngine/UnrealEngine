@@ -804,12 +804,14 @@ void FStaticMeshOperations::ConvertFromRawMesh(const FRawMesh& SourceRawMesh, FM
 	TMap<int32, FPolygonGroupID> MaterialIndexToPolygonGroup;
 
 	//Create the PolygonGroups
+	int32 ActualPolygonSection = 0;
 	for (int32 MaterialIndex : SourceRawMesh.FaceMaterialIndices)
 	{
 		if (!MaterialIndexToPolygonGroup.Contains(MaterialIndex))
 		{
-			FPolygonGroupID PolygonGroupID(MaterialIndex);
+			FPolygonGroupID PolygonGroupID(ActualPolygonSection);
 			DestinationMeshDescription.CreatePolygonGroupWithID(PolygonGroupID);
+			ActualPolygonSection++;
 			if (MaterialMap.Contains(MaterialIndex))
 			{
 				PolygonGroupImportedMaterialSlotNames[PolygonGroupID] = MaterialMap[MaterialIndex];
