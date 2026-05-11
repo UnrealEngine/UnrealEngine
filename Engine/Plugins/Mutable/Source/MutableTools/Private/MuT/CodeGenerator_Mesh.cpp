@@ -1589,7 +1589,7 @@ namespace UE::Mutable::Private
 			bool bAlreadyPresent = false;
 			Map.FindOrAdd(Id, &bAlreadyPresent);
 
-			const bool bValid = !bAlreadyPresent && Id != 0;
+			const bool bValid = !bAlreadyPresent && Id != 0 && Id != UINT32_MAX;
 			if (bValid)
 			{
 				break;

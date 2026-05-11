@@ -6,6 +6,5 @@ namespace UE::Mutable::Private
 {
 	class FSkeletalMesh;
 
-	/** . */
-	void SkeletalMeshMerge(FSkeletalMesh& Base, const FSkeletalMesh& AddedMesh);
+	void SkeletalMeshMerge(FSkeletalMesh& Base, FSkeletalMesh& AddedMesh);
 }

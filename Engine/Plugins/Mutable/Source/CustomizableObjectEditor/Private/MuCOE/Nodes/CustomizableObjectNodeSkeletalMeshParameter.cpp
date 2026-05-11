@@ -53,7 +53,8 @@ void UCustomizableObjectNodeSkeletalMeshParameter::AllocateDefaultPins(UCustomiz
 					const FString MeshPinName = FString::Printf(TEXT("LOD %i - Section %i: %s"), LODIndex, SectionIndex, *MaterialName.ToString());
 					const FText MeshPinFriendlyName = FText::Format(LOCTEXT("SkeletalMeshParameterMeshPin", "LOD {0} - Section {1}: {2}"), LODIndex, SectionIndex, FText::FromString(*MaterialName.ToString()));
 					
-					CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Mesh, FName(*MeshPinName), MeshPinFriendlyName, PinData);
+					UEdGraphPin* Pin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Mesh, FName(*MeshPinName), MeshPinFriendlyName, PinData);
+					Pin->bHidden = true;
 				}
 			}			
 		}
@@ -114,6 +115,12 @@ void UCustomizableObjectNodeSkeletalMeshParameter::BackwardsCompatibleFixup(int3
 			}
 		}
 	}
+}
+
+
+bool UCustomizableObjectNodeSkeletalMeshParameter::HasPinViewer() const
+{
+	return true;
 }
 
 

@@ -64,6 +64,7 @@ public:
 	// UCustomizableObjectNode interface
 	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	virtual bool HasPinViewer() const override;
 	
 	// UCustomizableObjectNodeParameter interface
 	virtual FName GetCategory() const override;
