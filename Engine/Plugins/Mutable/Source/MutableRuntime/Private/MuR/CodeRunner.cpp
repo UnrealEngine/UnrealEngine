@@ -7793,12 +7793,9 @@ namespace UE::Mutable::Private
 		}
 
 		case EOpType::SK_CLIPMESHWITHMESH:
-		{
-			
-			MUTABLE_CPUPROFILER_SCOPE(SK_CLIPMESHWITHMESH);
-			
+		{	
 			FOperation::FSkeletalMeshClipMeshWithMeshArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshClipMeshWithMeshArgs>(Item.At);
-			
+		
 			switch (Item.Stage)
 			{
 				case 0:
@@ -7810,15 +7807,27 @@ namespace UE::Mutable::Private
 				}
 				case 1:
 				{
+					MUTABLE_CPUPROFILER_SCOPE(SK_CLIPMESHWITHMESH);
+
 					TManagedPtr<const FSkeletalMesh> Source = LoadSkeletalMesh(FScheduledOp(Args.Source, Item));
 					TManagedPtr<const FSkeletalMesh> Clip = LoadSkeletalMesh(FScheduledOp(Args.Clip, Item));
 
 					if (Source && Clip)
 					{
+
+						bool bInitialGeneration;
+						uint8 ItemLODIndex;
+						uint8 ItemFirstLODResident;
+						uint8 ItemFirstLODAvailable;
+						uint8 ItemNumLODs;
+						SkeletalMeshOptionsUnpack(Item.ExecutionOptions, bInitialGeneration, ItemLODIndex, ItemFirstLODResident, ItemFirstLODAvailable, ItemNumLODs);
+					
+						const int32 GeometryLODBegin = bInitialGeneration ? ItemFirstLODResident : ItemLODIndex;
+						const int32 GeometryLODEnd   = bInitialGeneration ? ItemNumLODs : ItemLODIndex + 1;
+
 						TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Source));
 
-						const int32 NumLODs = Result->LODs.Num();
-						for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+						for (int32 LODIndex = GeometryLODBegin; LODIndex < GeometryLODEnd; ++LODIndex)
 						{
 							if (!(Result->LODs[LODIndex] && Clip->LODs.IsValidIndex(LODIndex) && Clip->LODs[LODIndex]))
 							{
@@ -7827,24 +7836,43 @@ namespace UE::Mutable::Private
 
 							TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(Result->LODs[LODIndex]));
 
+							TArray<TNotNull<const FMesh*>, TInlineAllocator<16>> FilteredMeshes;
+
+							for (const TManagedPtr<const FMesh>& ClipMesh : Clip->LODs[LODIndex]->Meshes)
+							{
+								if (ClipMesh)
+								{
+									check(!ClipMesh->GetVertexBuffers().IsDescriptor());
+									FilteredMeshes.Add(ClipMesh.Get());
+								}
+							}
+
+							FVolumeMeshTreeAdapter ClipMeshAdapter = MakeClipVolumeMeshAdapter(FilteredMeshes);
+
+							constexpr bool bAutoBuild = false;
+							UE::Geometry::TMeshAABBTree3 ClipAABBTree(&ClipMeshAdapter, bAutoBuild);
+							{
+								MUTABLE_CPUPROFILER_SCOPE(SK_CLIPMESHWITHMESH::BuildClipTree);
+								
+								ClipAABBTree.Build();
+							}
+
+
 							const int32 NumMeshes = MutableLOD->Meshes.Num();
 							for (int32 MeshIndex = 0; MeshIndex < NumMeshes; ++MeshIndex)
 							{
-								if (!(MutableLOD->Meshes[MeshIndex] && 
-										Clip->LODs[LODIndex]->Meshes.IsValidIndex(MeshIndex) && 
-										Clip->LODs[LODIndex]->Meshes[MeshIndex]))
+								if (!MutableLOD->Meshes[MeshIndex]) 
 								{
 									continue;
-								}
+								}	
 
-								// TODO: Consider separate it into two operatios, clip mask generation and mask remove.
-								// Currently this is not practical to do as there is no way to store constant FSkeletalMesh.
+								check(!MutableLOD->Meshes[MeshIndex]->GetVertexBuffers().IsDescriptor());
+
 								TBitArray<> VerticesToCull;
-
-								MeshClipMeshClassifyVertices(
+								MeshClipMeshClassifyVerticesWithAABBTree(
 										VerticesToCull, 
-										MutableLOD->Meshes[MeshIndex].Get(), 
-										Clip->LODs[LODIndex]->Meshes[MeshIndex].Get());
+										TNotNull<const FMesh*>(MutableLOD->Meshes[MeshIndex].Get()), 
+										ClipAABBTree);
 
 								if (VerticesToCull.Find(true) != INDEX_NONE)
 								{

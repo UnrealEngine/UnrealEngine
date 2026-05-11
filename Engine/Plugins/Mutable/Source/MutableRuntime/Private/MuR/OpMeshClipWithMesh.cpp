@@ -2,6 +2,7 @@
 
 #include "MuR/OpMeshClipWithMesh.h"
 
+#include "MuR/MeshBufferSet.h"
 #include "MuR/MeshPrivate.h"
 #include "MuR/ImagePrivate.h"
 #include "MuR/Layout.h"
@@ -18,11 +19,11 @@
 #include "OpMeshRemove.h"
 #include "Math/UnrealMathUtility.h"
 #include "Spatial/PointHashGrid3.h"
-
+#include "Spatial/MeshAABBTree3.h"
+#include "MuR/ParallelExecutionUtils.h"
 
 namespace UE::Mutable::Private { namespace 
 {
-
     //---------------------------------------------------------------------------------------------
     //! Create a map from vertices into vertices, collapsing vertices that have the same position, 
 	//! This version uses UE Containers to return.	
@@ -483,13 +484,11 @@ namespace UE::Mutable::Private { namespace
 			}
 		}
 	}
-
 }} // namespace UE::Mutable::Private::anonymous
 
 
 namespace UE::Mutable::Private
 {
-
 	bool IsMeshClosed(const FMesh* Mesh)
 	{
 		if (!Mesh)
@@ -510,6 +509,189 @@ namespace UE::Mutable::Private
 		return IsMeshClosed(Mesh, CollapsedVertexMap);
 	}
 
+	FVolumeMeshTreeAdapter MakeClipVolumeMeshAdapter(TArrayView<TNotNull<const FMesh*>> ClipVolumeMeshes)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(MakeClipVolumeMeshAdapter);
+
+		FVolumeMeshTreeAdapter Result;
+
+		if (ClipVolumeMeshes.Num() == 0)
+		{
+			return Result;
+		}
+
+		// Special case where we only have one mesh, if it's compatible we just take a view to the Mesh data.
+		if (ClipVolumeMeshes.Num() == 1)
+		{
+			const UntypedMeshBufferIteratorConst ItIndices(ClipVolumeMeshes[0]->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
+			if (ItIndices.GetFormat() == EMeshBufferFormat::UInt32 || ItIndices.GetFormat() == EMeshBufferFormat::Int32)
+			{
+				const int32 ClipNumTriangles = ClipVolumeMeshes[0]->GetIndexCount() / 3;
+				Result.Triangles = TConstArrayView<UE::Geometry::FIndex3i>(reinterpret_cast<const UE::Geometry::FIndex3i*>(ItIndices.ptr()), ClipNumTriangles);
+
+				MeshBufferIteratorConst<EMeshBufferFormat::Float32, float, 3> ClipPositionIter(ClipVolumeMeshes[0]->GetVertexBuffers(), EMeshBufferSemantic::Position);
+				Result.Positions = TConstArrayView<FVector3f>(reinterpret_cast<const FVector3f*>(ClipPositionIter.ptr()), ClipVolumeMeshes[0]->GetVertexCount());
+
+				return Result;
+			}
+		}
+
+		// Otherwise we need to merge or convert the meshes.
+
+		int32 NumPositionsToAllocate = 0;
+		int32 NumIndicesToAllocate = 0;
+
+		for (TNotNull<const FMesh*> Mesh : ClipVolumeMeshes)
+		{
+			NumPositionsToAllocate += Mesh->GetVertexCount();		
+			NumIndicesToAllocate += Mesh->GetIndexCount();		
+		}
+
+		Result.OptionalPositionsStorage.SetNumUninitialized(NumPositionsToAllocate);
+		Result.OptionalTrianglesStorage.SetNumUninitialized(NumIndicesToAllocate / 3);
+
+		int32 PositionsOffset = 0;
+		int32 TrianglesOffset = 0;
+		for (TNotNull<const FMesh*> Mesh : ClipVolumeMeshes)
+		{
+			int32 NumPositions = Mesh->GetVertexCount();
+
+			MeshBufferIteratorConst<EMeshBufferFormat::Float32, float, 3> PositionIter(Mesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
+			TArrayView<const FVector3f> PositionsView = TArrayView<const FVector3f>(reinterpret_cast<const FVector3f*>(PositionIter.ptr()), NumPositions);
+		
+			FMemory::Memcpy(
+					Result.OptionalPositionsStorage.GetData() + PositionsOffset,
+					PositionsView.GetData(),
+					PositionsView.NumBytes());
+
+
+			bool bNeedsIndicesFixup = PositionsOffset > 0;
+
+			const int32 NumTriangles = Mesh->GetIndexCount() / 3;
+
+			const UntypedMeshBufferIteratorConst ItIndices(Mesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
+			if (ItIndices.GetFormat() == EMeshBufferFormat::UInt32 || ItIndices.GetFormat() == EMeshBufferFormat::Int32)
+			{
+				TConstArrayView<UE::Geometry::FIndex3i> TrianglesView(reinterpret_cast<const UE::Geometry::FIndex3i*>(ItIndices.ptr()), NumTriangles);
+
+				FMemory::Memcpy(
+					Result.OptionalTrianglesStorage.GetData() + TrianglesOffset,
+					TrianglesView.GetData(),
+					TrianglesView.NumBytes());
+			}
+			else
+			{
+				for (int32 TriangleIndex = 0; TriangleIndex < NumTriangles; ++TriangleIndex)
+				{
+					UE::Geometry::FIndex3i Triangle;
+					Triangle.A = int32((ItIndices + TriangleIndex * 3 + 0).GetAsUINT32()) + PositionsOffset;
+					Triangle.B = int32((ItIndices + TriangleIndex * 3 + 1).GetAsUINT32()) + PositionsOffset;
+					Triangle.C = int32((ItIndices + TriangleIndex * 3 + 2).GetAsUINT32()) + PositionsOffset;
+
+					Result.OptionalTrianglesStorage[TrianglesOffset + TriangleIndex] = Triangle;
+				}
+	
+				bNeedsIndicesFixup = false;
+			}
+
+			if (bNeedsIndicesFixup)
+			{
+				TArrayView<UE::Geometry::FIndex3i> TrianglesToFixUp = TArrayView<UE::Geometry::FIndex3i>(
+						Result.OptionalTrianglesStorage.GetData() + TrianglesOffset,
+						NumTriangles);
+
+				for (UE::Geometry::FIndex3i& Triangle : TrianglesToFixUp)
+				{
+					Triangle.A += PositionsOffset;
+					Triangle.B += PositionsOffset;
+					Triangle.C += PositionsOffset;
+				}
+			}
+
+			PositionsOffset += NumPositions;
+			TrianglesOffset += NumTriangles;
+		}
+
+		Result.Positions = TConstArrayView<FVector3f>(Result.OptionalPositionsStorage);
+		Result.Triangles = TConstArrayView<UE::Geometry::FIndex3i>(Result.OptionalTrianglesStorage);
+
+		return Result;
+	}
+
+	void MeshClipMeshClassifyVerticesWithAABBTree(TBitArray<>& VertexInsideClipVolume, TNotNull<const FMesh*> Mesh, UE::Geometry::TMeshAABBTree3<FVolumeMeshTreeAdapter>& ClipVolumeTree)
+	{	
+		MUTABLE_CPUPROFILER_SCOPE(ClassifyVerticesWithAABBTree);
+
+		// Careful updating BitArray in parallel, operations touch a whole word worth of bits. 
+		VertexInsideClipVolume.Init(false, Mesh->GetVertexCount());
+
+		constexpr int32 NumVerticesPerBatch = 1 << 6;
+		static_assert((NumVerticesPerBatch & 31) == 0, "NumVerticesPerBatch must be multiple of 32 so words in VertexInsideClipVolume are always accessed by the same batch.");
+
+		int32 NumBatches = FMath::DivideAndRoundUp(Mesh->GetVertexCount(), NumVerticesPerBatch);
+
+		MeshBufferIteratorConst<EMeshBufferFormat::Float32, float, 3> BasePositionIter(Mesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
+
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches, 
+		[
+			NumVerticesPerBatch,
+			PositionsView = TArrayView<const FVector3f>(reinterpret_cast<const FVector3f*>(BasePositionIter.ptr()), Mesh->GetVertexCount()),
+			&ClipVolumeTree,
+			&VertexInsideClipVolume
+		](int32 BatchId)
+		{
+			int32 BatchVertexBegin = BatchId * NumVerticesPerBatch;
+			int32 BatchVertexEnd   = FMath::Min(BatchVertexBegin + NumVerticesPerBatch, PositionsView.Num());
+
+			TArray<MeshIntersection::FHitIntersectionResult> RayHits;
+			RayHits.Reserve(32);
+
+			for (int32 VertexIndex = BatchVertexBegin; VertexIndex < BatchVertexEnd; ++VertexIndex)
+			{
+				FVector3d VertexPosition = FVector3d(PositionsView[VertexIndex]);
+
+				if (!ClipVolumeTree.GetBoundingBox().Contains(VertexPosition))
+				{
+					continue;
+				}
+
+				FVector3d Origin = FVector3d(VertexPosition);
+				FVector3d Direction = FVector3d::UnitZ();
+
+				UE::Geometry::FWatertightRay3d Ray(Origin, Direction);
+				
+				RayHits.Reset();
+				ClipVolumeTree.FindAllHitTriangles(Ray, RayHits);
+
+				const int32 NumRayHits = RayHits.Num();
+
+				if (NumRayHits <= 1)
+				{
+					// If at most one hit then we are done.
+					VertexInsideClipVolume[VertexIndex] = NumRayHits > 0;
+				}
+				else
+				{
+					// We need to filter very close hits to prevent edge and shared vertices hits to be counted multiple times.
+					uint32 ValidHits = 1;
+					int32 CompareHitIndex = 0;
+
+					// Hit entries are sorted by distance from the ray origin.
+					for (int32 HitIndex = 1; HitIndex < NumRayHits; ++HitIndex)
+					{
+						if (FMath::Abs(RayHits[CompareHitIndex].Distance - RayHits[HitIndex].Distance) > UE_DOUBLE_KINDA_SMALL_NUMBER)
+						{
+							++ValidHits;
+							CompareHitIndex = HitIndex;
+						}
+					};
+
+					// Even number of hits means we are outside the clip mesh volume.  
+					VertexInsideClipVolume[VertexIndex] = (ValidHits & 1) > 0;
+				}
+			}
+		});
+	}
 
     /** Core Geometry version */
     void MeshClipMeshClassifyVertices(TBitArray<>& VertexInClipMesh, const FMesh* Base, const FMesh* ClipMesh)
@@ -734,8 +916,9 @@ namespace UE::Mutable::Private
 			return;
         }
 
+
         TBitArray<> VertexInClipMesh;  // Stores whether each vertex in the original mesh in in the clip mesh volume
-        MeshClipMeshClassifyVertices( VertexInClipMesh, pBase, pClipMesh );
+        MeshClipMeshClassifyVertices(VertexInClipMesh, pBase, pClipMesh);
 
         // We only remove vertices if all their faces are clipped
         TArray<uint8> VertexWithFaceNotClipped;
