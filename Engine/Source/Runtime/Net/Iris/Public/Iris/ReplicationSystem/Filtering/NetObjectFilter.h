@@ -4,6 +4,7 @@
 
 #include "Net/Core/NetBitArray.h"
 #include "Iris/Core/NetChunkedArray.h"
+#include "Iris/ReplicationSystem/InternalNetRefIndexManager.h"
 #include "Iris/ReplicationSystem/ReplicationView.h"
 #include "UObject/ObjectMacros.h"
 #include "NetObjectFilter.generated.h"
@@ -15,13 +16,11 @@ class UReplicationSystem;
 namespace UE::Net
 {
 	typedef uint32 FNetObjectFilterHandle;
-	typedef uint32 FInternalNetRefIndex;
 
 	struct FReplicationInstanceProtocol;
 	struct FReplicationProtocol;
 
 	class FNetRefHandle;
-	class FInternalNetRefIndexManager;
 
 	namespace Private
 	{
@@ -279,17 +278,20 @@ protected:
 	/** Sets the traits specified by TraitsMask to Traits. */
 	inline void SetFilterTraits(ENetFilterTraits Traits, ENetFilterTraits TraitsMask);
 
-protected:
+	/** Returns the public facade over Iris-internal data. */
+	inline UE::Net::FInternalNetRefIndexManager GetNetRefIndexManager() const;
+
+	inline const UE::Net::FNetBitArrayView GetFilteredObjects() const;
+
+private:
+	ENetFilterTraits FilterTraits = ENetFilterTraits::None;
 
 	/** The indices of the objects that have this filter set. The indices of set bits correspond to the object indices. */
 	UE::Net::FNetBitArray FilteredObjects;
 
-	const UE::Net::Private::FNetRefHandleManager* NetRefHandleManager = nullptr;
+	TArrayView<FNetObjectFilteringInfo> FilteringInfos;
 
-private:
-	ENetFilterTraits FilterTraits = ENetFilterTraits::None;
-	
-	TArrayView<FNetObjectFilteringInfo> FilteringInfos; 
+	const UE::Net::Private::FNetRefHandleManager* NetRefHandleManager = nullptr;
 };
 
 inline bool UNetObjectFilter::IsObjectFiltered(UE::Net::FInternalNetRefIndex ObjectIndex) const
@@ -306,4 +308,15 @@ inline void UNetObjectFilter::SetFilterTraits(ENetFilterTraits Traits, ENetFilte
 {
 	const ENetFilterTraits NewFilterTraits = (FilterTraits & ~TraitsMask) | (Traits & TraitsMask);
 	FilterTraits = NewFilterTraits;
+}
+
+inline UE::Net::FInternalNetRefIndexManager UNetObjectFilter::GetNetRefIndexManager() const
+{
+	checkSlow(NetRefHandleManager != nullptr);
+	return UE::Net::FInternalNetRefIndexManager(*NetRefHandleManager);
+}
+
+const UE::Net::FNetBitArrayView UNetObjectFilter::GetFilteredObjects() const
+{
+	return UE::Net::MakeNetBitArrayView(FilteredObjects);
 }
