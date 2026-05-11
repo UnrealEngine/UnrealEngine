@@ -487,6 +487,12 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 	if (FProperty* Property = InPropertyChangedEvent.Property)
 	{
 		const FName PropertyName = *Property->GetName();
+		FName MemberPropertyName;
+
+		if (InPropertyChangedEvent.MemberProperty)
+		{
+			MemberPropertyName = *InPropertyChangedEvent.MemberProperty->GetName();
+		}
 
 		const bool bDataInputTypeChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, InputType);
 		const bool bFootageCaptureDataChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, FootageCaptureData);
@@ -495,6 +501,9 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 		bool bTimecodeAlignmentChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, TimecodeAlignment);
 		const bool bIdentityChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Identity);
 		const bool bVisualizeObjectChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, VisualizationObject);
+		const bool bShowSkeletonChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bShowSkeleton);
+		const bool bSkeletonOffsetChanged = MemberPropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, SkeletonOffset);
+		const bool bSkeletonColorChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, SkeletonColor);
 		const bool bStartFrameChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, StartFrameToProcess);
 		const bool bEndFrameChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, EndFrameToProcess);
 		const bool bRealtimeAudioChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bRealtimeAudio);
@@ -687,6 +696,10 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 			OnVisualizeMeshChangedDelegate.Broadcast(VisualizationMesh);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+		else if (bShowSkeletonChanged || bSkeletonOffsetChanged || bSkeletonColorChanged)
+		{
+			OnSkeletonParamsChangedDelegate.Broadcast();
 		}
 		else if (bStartFrameChanged || bEndFrameChanged)
 		{

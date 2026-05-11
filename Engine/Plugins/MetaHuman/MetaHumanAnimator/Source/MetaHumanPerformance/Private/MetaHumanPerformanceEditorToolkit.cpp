@@ -647,6 +647,7 @@ void FMetaHumanPerformanceEditorToolkit::PostInitAssetEditor()
 	Performance->OnSourceDataChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleSourceDataChanged);
 	Performance->OnIdentityChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleIdentityChanged);
 	Performance->OnVisualizeObjectChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleVisualizeObjectChanged);
+	Performance->OnSkeletonParamsChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleSkeletonParamsChanged);
 	Performance->OnControlRigAssetReferenceChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleControlRigAssetReferenceChanged);
 	Performance->OnHeadMovementModeChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleHeadMovementModeChanged);
 	Performance->OnHeadMovementReferenceFrameChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleHeadMovementReferenceFrameChanged);
@@ -1303,6 +1304,14 @@ void FMetaHumanPerformanceEditorToolkit::HandleVisualizeObjectChanged(UObject* I
 	const FFrameTime CurrentGlobalTime = TimelineSequencer->GetGlobalTime().ConvertTo(MovieScene->GetTickResolution());
 	TimelineSequencer->SetGlobalTime(CurrentGlobalTime + 1);
 	TimelineSequencer->SetGlobalTime(CurrentGlobalTime);
+}
+
+void FMetaHumanPerformanceEditorToolkit::HandleSkeletonParamsChanged()
+{
+	if (BodyDriverActor)
+	{
+		BodyDriverActor->SetVisualizationSkeletalMeshParams(Performance->bShowSkeleton, Performance->SkeletonOffset, Performance->SkeletonColor);
+	}
 }
 
 void FMetaHumanPerformanceEditorToolkit::HandleControlRigAssetReferenceChanged(const FControlRigAssetStrongReference& InControlRigAssetReference)
@@ -2683,6 +2692,8 @@ void FMetaHumanPerformanceEditorToolkit::HandleBodyTrackerModeChanged(EMetaHuman
 			PreviewActor->SetActorRelativeLocation(BodyDriverActor->GetCameraRelativeLocation());
 
 			PreviewScene->SetFloorOffset(-BodyDriverActor->GetCameraRelativeLocation().Z);
+
+			HandleSkeletonParamsChanged();
 		}
 	}
 

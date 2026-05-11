@@ -535,6 +535,33 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 																 *NeutralPoseCalibrationCurvesRow);
 	}
 
+	TSharedRef<IPropertyHandle> ShowSkeletonProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bShowSkeleton));
+	IDetailPropertyRow* ShowSkeletonRow = InDetailBuilder.EditDefaultProperty(ShowSkeletonProperty);
+	check(ShowSkeletonRow);
+
+	TSharedRef<IPropertyHandle> SkeletonOffsetProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, SkeletonOffset));
+	IDetailPropertyRow* SkeletonOffsetRow = InDetailBuilder.EditDefaultProperty(SkeletonOffsetProperty);
+	check(SkeletonOffsetRow);
+
+	TSharedRef<IPropertyHandle> SkeletonColorProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, SkeletonColor));
+	IDetailPropertyRow* SkeletonColorRow = InDetailBuilder.EditDefaultProperty(SkeletonColorProperty);
+	check(SkeletonColorRow);
+
+	ShowSkeletonRow->Visibility(TAttribute<EVisibility>::CreateLambda([Performance]
+		{
+			return Performance->InputType == EDataInputType::MonoFootage && Performance->bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) ? EVisibility::Visible : EVisibility::Collapsed;
+		}));
+
+	SkeletonOffsetRow->Visibility(TAttribute<EVisibility>::CreateLambda([Performance]
+		{
+			return Performance->InputType == EDataInputType::MonoFootage && Performance->bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) ? EVisibility::Visible : EVisibility::Collapsed;
+		}));
+
+	SkeletonColorRow->Visibility(TAttribute<EVisibility>::CreateLambda([Performance]
+		{
+			return Performance->InputType == EDataInputType::MonoFootage && Performance->bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) ? EVisibility::Visible : EVisibility::Collapsed;
+		}));
+
 	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 	{
 		IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());

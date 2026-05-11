@@ -94,6 +94,7 @@ private:
 	void HandleSourceDataChanged(class UFootageCaptureData* InFootageCaptureData, class USoundWave* InAudio, bool bInResetRanges);
 	void HandleIdentityChanged(class UMetaHumanIdentity* InIdentity);
 	void HandleVisualizeObjectChanged(class UObject* InVisualizeObject);
+	void HandleSkeletonParamsChanged();
 	void HandleControlRigAssetReferenceChanged(const FControlRigAssetStrongReference& InControlRigAssetReference);
 	void HandleHeadMovementModeChanged(EPerformanceHeadMovementMode InHeadMovementMode);
 	void HandleHeadMovementReferenceFrameChanged(bool bInAutoChooseHeadMovementReferenceFrame, uint32 InHeadMovementReferenceFrame);
