@@ -7,10 +7,8 @@
 
 #define UE_API CONTROLRIGPHYSICS_API
 
-/**
- * A component that can be added to a joint/element that defines how a physical body can be "attached" to it.
- * The body supports dynamic movement, collision, and a physics joint with this body's parent in the hierarchy.
- */
+// A component that can be added to a joint/element that defines how a physical body can be "attached" to it.
+// The body supports dynamic movement, collision, and a physics joint with this body's parent in the hierarchy.
 USTRUCT(BlueprintType)
 struct FRigPhysicsBodyComponent : public FRigBaseComponent
 {

@@ -133,9 +133,7 @@ struct FRigPhysicsVisualizationSettings1
 	bool bShowInactiveContacts = false;
 };
 
-/**
- * Specifies whether/how simulation bodies should collide with the world
- */
+// Specifies whether/how simulation bodies should collide with the world
 UENUM()
 enum class ERigPhysicsWorldCollisionType : uint8
 {
@@ -150,26 +148,21 @@ enum class ERigPhysicsWorldCollisionType : uint8
 	All,
 };
 
-/** Specifies what space the simulation should run in */
+// Specifies what space the simulation should run in
 UENUM()
 enum class ERigPhysicsSimulationSpace : uint8
 {
-	/** Simulate in world space. Moving the skeletal mesh will generate velocity changes */
+	// Simulate in world space. Moving the skeletal mesh will generate velocity changes
 	World,
-	/** 
-	 * Simulate in component space. Moving the entire skeletal mesh will have no affect on velocities 
-	 * unless this is explicitly enabled in the simulation space settings */
+	// Simulate in component space. Moving the entire skeletal mesh will have no affect on velocities
+	// unless this is explicitly enabled in the simulation space settings
 	Component,
-	/**
-	 * Simulate in the space of the specified bone. Moving the entire skeletal mesh and/or the Bone
-	 * will have no affect on velocities unless this is explicitly enabled in the simulation space settings.
-	 */
+	// Simulate in the space of the specified bone. Moving the entire skeletal mesh and/or the Bone
+	// will have no affect on velocities unless this is explicitly enabled in the simulation space settings.
 	SpaceBone,
 };
 
-/**
- * Properties common to all collision shape types
- */
+// Properties common to all collision shape types
 USTRUCT(BlueprintType)
 struct FRigPhysicsCollisionShape
 {
@@ -191,9 +184,7 @@ struct FRigPhysicsCollisionShape
 	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionShape& Data);
 };
 
-/**
- * Box collision
- */
+// Box collision
 USTRUCT(BlueprintType)
 struct FRigPhysicsCollisionBox : public FRigPhysicsCollisionShape
 {
@@ -213,9 +204,7 @@ struct FRigPhysicsCollisionBox : public FRigPhysicsCollisionShape
 	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionBox& Data);
 };
 
-/**
- * Sphere collision
- */
+// Sphere collision
 USTRUCT(BlueprintType)
 struct FRigPhysicsCollisionSphere : public FRigPhysicsCollisionShape
 {
@@ -235,9 +224,7 @@ struct FRigPhysicsCollisionSphere : public FRigPhysicsCollisionShape
 	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionSphere& Data);
 };
 
-/**
- * Capsule collision
- */
+// Capsule collision
 USTRUCT(BlueprintType)
 struct FRigPhysicsCollisionCapsule : public FRigPhysicsCollisionShape
 {
@@ -260,9 +247,7 @@ struct FRigPhysicsCollisionCapsule : public FRigPhysicsCollisionShape
 	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionCapsule& Data);
 };
 
-/**
- * Convex hull collision. VertexData holds the hull points in the element's local space
- */
+// Convex hull collision. VertexData holds the hull points in the element's local space
 USTRUCT(BlueprintType)
 struct FRigPhysicsCollisionConvex : public FRigPhysicsCollisionShape
 {
@@ -346,13 +331,11 @@ struct FRigPhysicsCollision
 	int32 NumShapes() const { return Boxes.Num() + Capsules.Num() + Spheres.Num() + Convexes.Num(); }
 };
 
-/**
- * Legacy bundled simulation-space settings. Retained as the input/output pin shape for the
- * deprecated FRigUnit_AddPhysicsSolver, FRigUnit_SetPhysicsSolverSimulationSpaceSettings, and
- * FRigUnit_GetPhysicsSolverSimulationSpaceSettings rig units only. New code should use
- * FRigPhysicsSimulationSpaceMotion + FRigPhysicsTeleportDetectionSettings on
- * FRigPhysicsSolverComponent instead.
- */
+// Legacy bundled simulation-space settings. Retained as the input/output pin shape for the
+// deprecated FRigUnit_AddPhysicsSolver, FRigUnit_SetPhysicsSolverSimulationSpaceSettings, and
+// FRigUnit_GetPhysicsSolverSimulationSpaceSettings rig units only. New code should use
+// FRigPhysicsSimulationSpaceMotion + FRigPhysicsTeleportDetectionSettings on
+// FRigPhysicsSolverComponent instead.
 USTRUCT(BlueprintType)
 struct FRigPhysicsSimulationSpaceSettings
 {
@@ -484,13 +467,11 @@ struct FRigPhysicsSimulationSpaceSettings
 	FVector ExternalTurbulenceVelocity = FVector::ZeroVector;
 };
 
-/**
- * Master gain plus per-term gains on the four pseudo-forces that Chaos Immediate Physics applies in
- * non-world simulation space. The master Amount continues to act through input-vector pre-scaling
- * (legacy Physics path); the per-term gains wire directly into the matching
- * Chaos::FSimulationSpaceSettings::*Alpha fields. Field names mirror FRigDynamicsInertialForceSettings
- * exactly. Effective gain on each pseudo-force term is Amount * <PerTerm>Amount.
- */
+// Master gain plus per-term gains on the four pseudo-forces that Chaos Immediate Physics applies in
+// non-world simulation space. The master Amount continues to act through input-vector pre-scaling
+// (legacy Physics path); the per-term gains wire directly into the matching
+// Chaos::FSimulationSpaceSettings::*Alpha fields. Field names mirror FRigDynamicsInertialForceSettings
+// exactly. Effective gain on each pseudo-force term is Amount * <PerTerm>Amount.
 USTRUCT(BlueprintType)
 struct FRigPhysicsInertialForceSettings
 {
@@ -524,12 +505,10 @@ struct FRigPhysicsInertialForceSettings
 	float CoriolisAmount = 1.0f;
 };
 
-/**
- * Drag-related settings applied to the whole simulation due to motion of the simulation space.
- * Wraps the Chaos FSimulationSpaceSettings ether-drag fields plus the world-space wind/turbulence
- * vectors. ExternalLinearDrag is a Chaos-only quantity in simulation-local space and has no
- * Dynamics analogue.
- */
+// Drag-related settings applied to the whole simulation due to motion of the simulation space.
+// Wraps the Chaos FSimulationSpaceSettings ether-drag fields plus the world-space wind/turbulence
+// vectors. ExternalLinearDrag is a Chaos-only quantity in simulation-local space and has no
+// Dynamics analogue.
 USTRUCT(BlueprintType)
 struct FRigPhysicsSimulationDragSettings
 {
@@ -578,11 +557,9 @@ struct FRigPhysicsSimulationDragSettings
 	FVector ExternalTurbulenceVelocity = FVector::ZeroVector;
 };
 
-/**
- * Conditioning of simulation-space velocity and acceleration before they reach the inertial-force
- * and drag systems. Wraps the per-axis clamps and the vertical motion scale, and contains nested
- * InertialForces and Drag substructs.
- */
+// Conditioning of simulation-space velocity and acceleration before they reach the inertial-force
+// and drag systems. Wraps the per-axis clamps and the vertical motion scale, and contains nested
+// InertialForces and Drag substructs.
 USTRUCT(BlueprintType)
 struct FRigPhysicsSimulationSpaceMotion
 {
@@ -642,11 +619,9 @@ struct FRigPhysicsSimulationSpaceMotion
 	FRigPhysicsSimulationDragSettings Drag;
 };
 
-/**
- * Per-channel teleport-detection thresholds applied to raw simulation-space deltas. When any
- * enabled threshold is crossed, the solver zeroes velocities/accelerations for the frame without
- * resetting the simulation pose.
- */
+// Per-channel teleport-detection thresholds applied to raw simulation-space deltas. When any
+// enabled threshold is crossed, the solver zeroes velocities/accelerations for the frame without
+// resetting the simulation pose.
 USTRUCT(BlueprintType)
 struct FRigPhysicsTeleportDetectionSettings
 {
@@ -686,9 +661,7 @@ struct FRigPhysicsTeleportDetectionSettings
 	float AngularAccelerationThreshold = 100000.0f;
 };
 
-/**
- * Configuration/settings for the physics solver
- */
+// Configuration/settings for the physics solver
 USTRUCT(BlueprintType)
 struct FRigPhysicsSolverSettings
 {
@@ -708,7 +681,7 @@ struct FRigPhysicsSolverSettings
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
 	ERigPhysicsSimulationSpace CollisionSpace = ERigPhysicsSimulationSpace::Component;
 
-	/** The bone to use for the collision or simulation space (only relevant if one is set to BoneSpace) */
+	// The bone to use for the collision or simulation space (only relevant if one is set to BoneSpace)
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
 	FRigElementKey SpaceBone;
 
@@ -723,15 +696,18 @@ struct FRigPhysicsSolverSettings
 	UPROPERTY(EditAnywhere, Category = SolverSettings)
 	ERigPhysicsWorldCollisionType WorldCollisionType = ERigPhysicsWorldCollisionType::None;
 
-	// Should world bodies with QueryAndPhysics collision type enabled be collided against. Only applies when WorldCollisionType is not none.
+	// Should world bodies with QueryAndPhysics collision type enabled be collided against.
+	// Only applies when WorldCollisionType is not none.
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (EditCondition = "WorldCollisionType != ERigPhysicsWorldCollisionType::None"))
 	bool bWorldCollisionIncludePhysics = true;
 	
-	// Should world bodies with Query collision types enabled be collided against. Only applies when WorldCollisionType is not none.
+	// Should world bodies with Query collision types enabled be collided against.
+	// Only applies when WorldCollisionType is not none.
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (EditCondition = "WorldCollisionType != ERigPhysicsWorldCollisionType::None"))
 	bool bWorldCollisionIncludeQuery = false;
 	
-	// Should world bodies with Probe collision types enabled be collided against. Only applies when WorldCollisionType is not none.
+	// Should world bodies with Probe collision types enabled be collided against.
+	// Only applies when WorldCollisionType is not none.
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (EditCondition = "WorldCollisionType != ERigPhysicsWorldCollisionType::None"))
 	bool bWorldCollisionIncludeProbe = false;
 
@@ -743,27 +719,21 @@ struct FRigPhysicsSolverSettings
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 1))
 	float WorldCollisionBoundsExpansion = 1.1f;
 
-	/**
-	 * The number of position iterations to run. The position solve is responsible for de-penetration.
-	 * Increasing this will improve simulation stability, but increase the cost.
-	*/
+	// The number of position iterations to run. The position solve is responsible for de-penetration.
+	// Increasing this will improve simulation stability, but increase the cost.
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 0))
 	int32 PositionIterations = 8;
 
-	/**
-	 * The number of velocity iterations to run. The velocity solve is responsible for restitution (bounce) and friction.
-	 * This should usually be a low value (even 1), but could be 0 if you don't care about friction and restitution.
-	*/
+	// The number of velocity iterations to run. The velocity solve is responsible for restitution (bounce) and friction.
+	// This should usually be a low value (even 1), but could be 0 if you don't care about friction and restitution.
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 0))
 	int32 VelocityIterations = 4;
 
-	/**
-	 * The number of projection iterations to run. The projection phase is a final pass over the constraints, applying
-	 * a semi-physical correction to any joint errors remaining after the position and velocity solves. It can be
-	 * very helpful to stabilize joint chains, but can cause issues with collision response. The projection magnitude
-	 * can be controlled per-constraint in the constraint settings (assuming ProjectionIteration is not zero).
-	 * This should be left as 1 in almost all cases.
-	*/
+	// The number of projection iterations to run. The projection phase is a final pass over the constraints, applying
+	// a semi-physical correction to any joint errors remaining after the position and velocity solves. It can be
+	// very helpful to stabilize joint chains, but can cause issues with collision response. The projection magnitude
+	// can be controlled per-constraint in the constraint settings (assuming ProjectionIteration is not zero).
+	// This should be left as 1 in almost all cases.
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 0))
 	int32 ProjectionIterations = 1;
 
@@ -793,13 +763,11 @@ struct FRigPhysicsSolverSettings
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 0))
 	float MaxDepenetrationVelocity = 0.0f;
 
-	/**
-	 * The recommended fixed timestep for the solver. Set to 0 to run with variable timestep, and 
-	 * set MaxDeltaTime to the desired sub-step time if you want to take sub-steps.
-	 * 
-	 * NOTE: If this value is non-zero and less than the current frame time, the simulation will step multiple times
-	 * which increases the cost.
-	 */
+	// The recommended fixed timestep for the solver. Set to 0 to run with variable timestep, and
+	// set MaxDeltaTime to the desired sub-step time if you want to take sub-steps.
+	//
+	// NOTE: If this value is non-zero and less than the current frame time, the simulation will step multiple times
+	// which increases the cost.
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 0))
 	float FixedTimeStep = 0.02f;
 
@@ -807,38 +775,28 @@ struct FRigPhysicsSolverSettings
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 1))
 	int32 MaxTimeSteps = 10;
 
-	/**
-	 * If a variable timestep is in use, this is the maximum delta time that can be used. If this is smaller than the
-	 * requested total delta time then multiple steps will be used. 
-	 */
+	// If a variable timestep is in use, this is the maximum delta time that can be used. If this is smaller than the
+	// requested total delta time then multiple steps will be used.
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 0))
 	float MaxDeltaTime = 1.0f;
 
-	/**
-	 * Whether to use the linear or non-linear solver for RBAN Joints. The linear solver is significantly cheaper than
-	 * the non-linear solver when you are running multiple iterations, but is more likely to suffer from jitter.
-	 * In general you should try to use the linear solver and increase the PositionIterations to improve stability if
-	 * possible, only using the non-linear solver as a last resort.
-	 */
+	// Whether to use the linear or non-linear solver for RBAN Joints. The linear solver is significantly cheaper than
+	// the non-linear solver when you are running multiple iterations, but is more likely to suffer from jitter.
+	// In general you should try to use the linear solver and increase the PositionIterations to improve stability if
+	// possible, only using the non-linear solver as a last resort.
 	UPROPERTY(EditAnywhere, Category = SolverSettings)
 	bool bUseLinearJointSolver = true;
 
-	/**
-	 * When solving joints, whether to solve the positions last (as opposed to the orientations)
-	 */
+	// When solving joints, whether to solve the positions last (as opposed to the orientations)
 	UPROPERTY(EditAnywhere, Category = SolverSettings)
 	bool bSolveJointPositionsLast = true;
 
-	/**
-	 * It enables the use of multi-point contact manifolds, which are created only once at the start of each tick.
-	 * When disabled, a single-point contact is generated in each solver iteration which is more expensive.
-	 */
+	// It enables the use of multi-point contact manifolds, which are created only once at the start of each tick.
+	// When disabled, a single-point contact is generated in each solver iteration which is more expensive.
 	UPROPERTY(EditAnywhere, Category = CollisionSettings)
 	bool bUseManifolds = true;
 
-	/**
-	 * Allows the solver to use the EnableCCD setting on the bodies
-	 */
+	// Allows the solver to use the EnableCCD setting on the bodies
 	UPROPERTY(EditAnywhere, Category = CollisionSettings)
 	bool bAllowCCD = false;
 
@@ -881,9 +839,7 @@ struct FRigPhysicsSolverSettings
 	float EvaluationIntervalThresholdForReset = 0.0f;
 };
 
-/**
- * Properties of a body affecting its dynamics (movement without regard to collision).
- */
+// Properties of a body affecting its dynamics (movement without regard to collision).
 USTRUCT(BlueprintType)
 struct FRigPhysicsDynamics
 {
@@ -976,20 +932,18 @@ struct FRigPhysicsTwistLimit
 	FTwistConstraint TwistConstraint;
 };
 
-/**
- * This represents an "articulation" - a general purpose "character joint" consisting of
- *   * A linear limit (a linear constraint), which is normally used to pin two bones together
- *   * An angular limit (an angular constraint), which is normally used to allow a limited range of rotational movement.
- * 
- * The joint is defined by a parent frame, which is attached to the parent body, and a child frame which is 
- * attached to the child body. If the limits are all zero, then these two bodies will be held in a fixed pose. 
- * Normally the angular limit will be relaxed to allow rotational movement around the joint position.
- * 
- * Most bodies in a character will have one Physics Joint which connects them to their parent in the hierarchy. 
- * However
- *   * The root of the hierarchy will not have an enabled Physics Joint
- *   * There may be times when a body has additional Physics Joints.
- */
+// This represents an "articulation" - a general purpose "character joint" consisting of
+//   * A linear limit (a linear constraint), which is normally used to pin two bones together
+//   * An angular limit (an angular constraint), which is normally used to allow a limited range of rotational movement.
+//
+// The joint is defined by a parent frame, which is attached to the parent body, and a child frame which is
+// attached to the child body. If the limits are all zero, then these two bodies will be held in a fixed pose.
+// Normally the angular limit will be relaxed to allow rotational movement around the joint position.
+//
+// Most bodies in a character will have one Physics Joint which connects them to their parent in the hierarchy.
+// However
+//   * The root of the hierarchy will not have an enabled Physics Joint
+//   * There may be times when a body has additional Physics Joints.
 USTRUCT(BlueprintType)
 struct FRigPhysicsJointData
 {
@@ -1047,9 +1001,7 @@ struct FRigPhysicsJointData
 	float ParentInverseMassScale = 1.0f;
 };
 
-/**
- * Basic settings of the body in relation to the solver that are not covered elsewhere
- */
+// Basic settings of the body in relation to the solver that are not covered elsewhere
 USTRUCT(BlueprintType)
 struct FRigPhysicsBodySolverSettings
 {

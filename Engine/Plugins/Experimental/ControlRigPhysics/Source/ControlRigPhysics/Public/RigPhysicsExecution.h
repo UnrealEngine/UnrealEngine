@@ -12,18 +12,14 @@
 
 #define UE_API CONTROLRIGPHYSICS_API
 
-/**
- * Base struct for all other mutable physics nodes
- */
+// Base struct for all other mutable physics nodes
 USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", Keywords = "Physics", DocumentationPolicy = "Strict"))
 struct FRigUnit_PhysicsBaseMutable: public FRigUnitMutable
 {
 	GENERATED_BODY()
 };
 
-/**
- * Base struct for all other non-mutable physics nodes
- */
+// Base struct for all other non-mutable physics nodes
 USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", Keywords = "Physics", DocumentationPolicy = "Strict"))
 struct FRigUnit_PhysicsBase : public FRigUnit
 {
@@ -31,7 +27,8 @@ struct FRigUnit_PhysicsBase : public FRigUnit
 };
 
 // Adds a set of physics components including the body, joint and controls.
-// Note: This node only runs during the construction event (before physics instantiation, after which this data is frozen).
+// Note: This node only runs during the construction event (before physics instantiation,
+// after which this data is frozen).
 USTRUCT(meta = (DisplayName = "Spawn Physics Components", Keywords = "Add,Construction,Create,New,Body,Joint,Control", Varying))
 struct FRigUnit_AddPhysicsComponents : public FRigUnit_PhysicsBaseMutable
 {
@@ -114,7 +111,8 @@ struct FRigUnit_AddPhysicsComponents : public FRigUnit_PhysicsBaseMutable
 
 // Imports/creates bones from the physics asset and creates collision for them.
 // The bones will lose their hierarchy and be placed under the specified parent - ready to be moved around.
-// Note: This node only runs during the construction event (before physics instantiation, after which this data is frozen).
+// Note: This node only runs during the construction event (before physics instantiation,
+// after which this data is frozen).
 USTRUCT(meta = (DisplayName = "Import Collision From Physics Asset", Keywords = "Construction,Create,New", Varying))
 struct FRigUnit_HierarchyImportCollisionFromPhysicsAsset : public FRigUnit_PhysicsBaseMutable
 {
@@ -168,7 +166,8 @@ struct FRigUnit_HierarchyImportCollisionFromPhysicsAsset : public FRigUnit_Physi
 
 // Creates multiple physics components based on the supplied physics asset.
 // Note that the resulting simulation bodies may not precisely match the physics asset.
-// Note: This node only runs during the construction event (before physics instantiation, after which this data is frozen).
+// Note: This node only runs during the construction event (before physics instantiation,
+// after which this data is frozen).
 USTRUCT(meta = (DisplayName = "Instantiate From Physics Asset", Keywords = "Construction,Create,New", Varying))
 struct FRigUnit_HierarchyInstantiateFromPhysicsAsset : public FRigUnit_PhysicsBaseMutable
 {

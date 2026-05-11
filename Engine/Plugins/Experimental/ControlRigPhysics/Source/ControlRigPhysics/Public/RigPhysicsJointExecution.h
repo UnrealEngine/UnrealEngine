@@ -9,10 +9,9 @@
 
 #define UE_API CONTROLRIGPHYSICS_API
 
-/**
- * Adds a new Physics Joint as a component on the owner element.
- * Note: This node only runs during the construction event (before physics instantiation, after which this data is frozen).
- */
+// Adds a new Physics Joint as a component on the owner element.
+// Note: This node only runs during the construction event (before physics instantiation,
+// after which this data is frozen).
 USTRUCT(meta = (DisplayName = "Spawn Physics Joint", Keywords = "Add,Construction,Create,New,Joint,Articulation,Constraint,Skeleton", Varying))
 struct FRigUnit_AddPhysicsJoint : public FRigUnit_PhysicsBaseMutable
 {

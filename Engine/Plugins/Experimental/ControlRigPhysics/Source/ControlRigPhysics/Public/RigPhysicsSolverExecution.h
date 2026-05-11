@@ -8,16 +8,15 @@
 
 #define UE_API CONTROLRIGPHYSICS_API
 
-/**
- * Adds a new physics solver as a component on the owner element.
- * Note: This node only runs during the construction event (before physics instantiation, after which this data is frozen).
- *
- * Deprecated in favour of FRigUnit_SpawnPhysicsSolver, which exposes the new SpaceMotion +
- * TeleportDetection input pins separately. Existing graphs continue to work - the deprecated
- * Execute body routes the legacy SimulationSpaceSettings into the new component members via
- * ConvertLegacyPhysicsSimulationSpaceSettings; right-clicking the deprecated node offers a
- * one-click upgrade to the new node via GetUpgradeInfo.
- */
+// Adds a new physics solver as a component on the owner element.
+// Note: This node only runs during the construction event (before physics instantiation,
+// after which this data is frozen).
+//
+// Deprecated in favour of FRigUnit_SpawnPhysicsSolver, which exposes the new SpaceMotion +
+// TeleportDetection input pins separately. Existing graphs continue to work - the deprecated
+// Execute body routes the legacy SimulationSpaceSettings into the new component members via
+// ConvertLegacyPhysicsSimulationSpaceSettings; right-clicking the deprecated node offers a
+// one-click upgrade to the new node via GetUpgradeInfo.
 USTRUCT(meta=(DisplayName="Spawn Physics Solver", Keywords="Add,Construction,Create,New,Simulation", Varying, Deprecated="5.8"))
 struct FRigUnit_AddPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 {
@@ -64,10 +63,9 @@ struct FRigUnit_AddPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
-/**
- * Adds a new physics solver as a component on the owner element.
- * Note: This node only runs during the construction event (before physics instantiation, after which this data is frozen).
- */
+// Adds a new physics solver as a component on the owner element.
+// Note: This node only runs during the construction event (before physics instantiation,
+// after which this data is frozen).
 USTRUCT(meta=(DisplayName="Spawn Physics Solver", Keywords="Add,Construction,Create,New,Simulation", Varying))
 struct FRigUnit_SpawnPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 {
@@ -128,12 +126,10 @@ struct FRigUnit_GetPhysicsSolverExists : public FRigUnit_PhysicsBase
 	bool bExists = false;
 };
 
-/**
-* Instantiates all the objects in the physics world. Some properties can't be modified after this happens.
-* Note that it will happen automatically during the first simulation step if it hasn't been explicitly
-* requested. Explicit instantiation allows the timing to be controlled, as allocations etc may cause some
-* delays.
-*/
+// Instantiates all the objects in the physics world. Some properties can't be modified after this happens.
+// Note that it will happen automatically during the first simulation step if it hasn't been explicitly
+// requested. Explicit instantiation allows the timing to be controlled, as allocations etc may cause some
+// delays.
 USTRUCT(meta = (DisplayName = "Instantiate physics"))
 struct FRigUnit_InstantiatePhysics : public FRigUnit_PhysicsBaseMutable
 {
@@ -153,9 +149,7 @@ struct FRigUnit_InstantiatePhysics : public FRigUnit_PhysicsBaseMutable
 	FRigComponentKey PhysicsSolverComponentKey;
 };
 
-/**
- * Steps the specified physics solver
- */
+// Steps the specified physics solver
 USTRUCT(meta = (DisplayName = "Step Physics Solver", Keywords = "Simulate", Deprecated="5.8"))
 struct FRigUnit_StepPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 {
@@ -200,9 +194,7 @@ struct FRigUnit_StepPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
-/**
-* Steps the specified physics solver
-*/
+// Steps the specified physics solver
 USTRUCT(meta = (DisplayName = "Step Physics Solver", Keywords = "Simulate"))
 struct FRigUnit_StepPhysicsSolver1 : public FRigUnit_PhysicsBaseMutable
 {
@@ -449,9 +441,7 @@ struct FRigUnit_SetPhysicsSolverExternalVelocity : public FRigUnit_PhysicsBaseMu
 	FVector ExternalTurbulenceVelocity = FVector::ZeroVector;
 };
 
-/**
- * Forces tracking of the input animation (on all physics bodies) for the next N frames
- */
+// Forces tracking of the input animation (on all physics bodies) for the next N frames
 USTRUCT(meta = (DisplayName = "Set Solver Track Input Pose", Keywords = "Reset,Simulate"))
 struct FRigUnit_TrackInputPose : public FRigUnit_PhysicsBaseMutable
 {
@@ -521,10 +511,8 @@ struct FRigUnit_GetPhysicsSolverSpaceData : public FRigUnit_PhysicsBase
 	FVector Gravity = FVector::ZeroVector;
 };
 
-/**
- * Enables/disables support for CCD in the solver.
- * Note: Solver settings are pushed to the simulation each step, so this can be modified after physics instantiation.
- */
+// Enables/disables support for CCD in the solver.
+// Note: Solver settings are pushed to the simulation each step, so this can be modified after physics instantiation.
 USTRUCT(meta = (DisplayName = "Set Physics Solver Allow CCD", Varying))
 struct FRigUnit_HierarchySetPhysicsSolverAllowCCD : public FRigUnit_PhysicsBaseMutable
 {
