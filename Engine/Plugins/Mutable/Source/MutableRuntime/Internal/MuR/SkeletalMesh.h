@@ -45,7 +45,9 @@ namespace UE::Mutable::Private
 			New->LODHysteresis = LODHysteresis;
 			New->bSupportUniformlyDistributedSampling = bSupportUniformlyDistributedSampling;
 			New->bAllowCPUAccess = bAllowCPUAccess;
-
+			
+			New->Name = Name;
+			
 			return New;
 		}
 
@@ -58,8 +60,8 @@ namespace UE::Mutable::Private
 		TArray<uint32> MaterialSlotIds;
 		TArray<uint32> MaterialSlotExternalIds;
 		
-		uint8 FirstLODAvailable = MAX_uint8;
-		uint8 FirstLODResident = MAX_uint8;
+		uint8 FirstLODAvailable = MAX_uint8; // TODO SKMPIN SKO Only
+		uint8 FirstLODResident = MAX_uint8; // TODO SKMPIN SKO Only
 		
 		FPerPlatformInt MinLODs;
 		FPerQualityLevelInt MinQualityLevelLODs;
@@ -68,6 +70,8 @@ namespace UE::Mutable::Private
 		TArray<float> LODHysteresis;
 		TArray<bool> bSupportUniformlyDistributedSampling;
 		TArray<bool> bAllowCPUAccess;
+		
+		FName Name; // TODO SKMPIN SKO Only
 	};
 }
 
