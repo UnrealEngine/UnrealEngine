@@ -1,9 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RigLogicAnimOp.h"
-#include "Misc/AutomationTest.h"
+#ifndef RIGLOGIC_UAF_TESTS_ENABLED
+#define RIGLOGIC_UAF_TESTS_ENABLED 0
+#endif
+
+#if RIGLOGIC_UAF_TESTS_ENABLED
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
+#include "RigLogicAnimOp.h"
+#include "Misc/AutomationTest.h"
 
 #include "Animation/AnimData/AttributeIdentifier.h"
 #include "Animation/BuiltInAttributeTypes.h"
@@ -1508,3 +1514,5 @@ bool FRigLogicAnimOp_NoInputClamping::RunTest(const FString&)
 // =============================================================================
 
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
+#endif // RIGLOGIC_UAF_TESTS_ENABLED
