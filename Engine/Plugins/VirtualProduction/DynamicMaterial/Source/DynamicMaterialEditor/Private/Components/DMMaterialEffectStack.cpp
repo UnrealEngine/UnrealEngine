@@ -155,8 +155,6 @@ bool UDMMaterialEffectStack::AddEffect(UDMMaterialEffect* InEffect)
 
 	Effects.Add(InEffect);
 
-	InEffect->Rename(nullptr, this, UE::DynamicMaterial::RenameFlags);
-
 	if (IsComponentAdded())
 	{
 		InEffect->SetComponentState(EDMComponentLifetimeState::Added);
@@ -184,7 +182,6 @@ UDMMaterialEffect* UDMMaterialEffectStack::SetEffect(int32 InIndex, UDMMaterialE
 		}
 
 		OldEffect->SetEnabled(false);
-		OldEffect->Rename(nullptr, GetTransientPackage(), UE::DynamicMaterial::RenameFlags);
 		OldEffect->SetComponentState(EDMComponentLifetimeState::Removed);
 	}
 
@@ -194,7 +191,6 @@ UDMMaterialEffect* UDMMaterialEffectStack::SetEffect(int32 InIndex, UDMMaterialE
 	}
 
 	InEffect->SetEnabled(true);
-	InEffect->Rename(nullptr, this, UE::DynamicMaterial::RenameFlags);
 	InEffect->SetComponentState(EDMComponentLifetimeState::Added);
 
 	Effects[InIndex] = InEffect;
@@ -274,7 +270,6 @@ UDMMaterialEffect* UDMMaterialEffectStack::RemoveEffect(int32 InIndex)
 	}
 
 	Effect->SetEnabled(false);
-	Effect->Rename(nullptr, GetTransientPackage(), UE::DynamicMaterial::RenameFlags);
 	Effect->SetComponentState(EDMComponentLifetimeState::Removed);
 
 	Effects.RemoveAt(InIndex);
