@@ -595,6 +595,27 @@ FPCGMetadataAttributeDesc FPCGMetadataAttributeDesc::ConvertToSingleValue() cons
 	return Result;
 }
 
+void FPCGMetadataAttributeDesc::ConvertObjectsToSoftPath()
+{
+	// Force objects/soft objects to be paths, as attributes do not support objects.
+	auto FixDesc = [](EPCGMetadataTypes& InType, TObjectPtr<const UObject>& InTypeObject)
+	{
+		if (InType == EPCGMetadataTypes::Object || InType == EPCGMetadataTypes::SoftObject)
+		{
+			InType = EPCGMetadataTypes::SoftObjectPath;
+			InTypeObject = nullptr;
+		}
+		else if (InType == EPCGMetadataTypes::Class || InType == EPCGMetadataTypes::SoftClass)
+		{
+			InType = EPCGMetadataTypes::SoftClassPath;
+			InTypeObject = nullptr;
+		}
+	};
+	
+	FixDesc(ValueType, ValueTypeObject);
+	FixDesc(KeyType, KeyTypeObject);
+}
+
 FPCGMetadataAttributeDesc FPCGMetadataAttributeDesc::CreateFromProperty(const FProperty* InProperty)
 {
 	if (!InProperty)
@@ -730,10 +751,13 @@ FPCGMetadataAttributeDesc FPCGMetadataAttributeDesc::CreateFromProperty(const FP
 	};
 
 	FPCGMetadataAttributeDesc Result{};
+	
+	const UStruct* PropertyOuter = InProperty->GetOwnerStruct();
+	const FName PropertyName = PropertyOuter ? *PropertyOuter->GetAuthoredNameForField(InProperty) : InProperty->GetFName();
+	Result.Name = PropertyName;
 
 	if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InProperty))
 	{
-		Result.Name = ArrayProperty->GetFName();
 		Result.ContainerTypes.Add(EPCGMetadataAttributeContainerTypes::Array);
 		if (!SetupProperty(ArrayProperty->Inner, Result.ValueType, Result.ValueTypeObject))
 		{
@@ -742,7 +766,6 @@ FPCGMetadataAttributeDesc FPCGMetadataAttributeDesc::CreateFromProperty(const FP
 	}
 	else if (const FSetProperty* SetProperty = CastField<FSetProperty>(InProperty))
 	{
-		Result.Name = SetProperty->GetFName();
 		Result.ContainerTypes.Add(EPCGMetadataAttributeContainerTypes::Set);
 		if (!SetupProperty(SetProperty->ElementProp, Result.ValueType, Result.ValueTypeObject))
 		{
@@ -751,7 +774,6 @@ FPCGMetadataAttributeDesc FPCGMetadataAttributeDesc::CreateFromProperty(const FP
 	}
 	else if (const FMapProperty* MapProperty = CastField<FMapProperty>(InProperty))
 	{
-		Result.Name = MapProperty->GetFName();
 		Result.ContainerTypes.Add(EPCGMetadataAttributeContainerTypes::Map);
 		if (!SetupProperty(MapProperty->ValueProp, Result.ValueType, Result.ValueTypeObject) || !SetupProperty(MapProperty->KeyProp, Result.KeyType, Result.KeyTypeObject))
 		{
@@ -760,7 +782,6 @@ FPCGMetadataAttributeDesc FPCGMetadataAttributeDesc::CreateFromProperty(const FP
 	}
 	else if (InProperty)
 	{
-		Result.Name = InProperty->GetFName();
 		if (!SetupProperty(InProperty, Result.ValueType, Result.ValueTypeObject))
 		{
 			return {};

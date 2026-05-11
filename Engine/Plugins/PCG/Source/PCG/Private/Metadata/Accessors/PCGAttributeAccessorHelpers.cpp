@@ -545,32 +545,17 @@ TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessorWit
 	}
 	else
 	{
-		MatchingDesc.ValueType = static_cast<EPCGMetadataTypes>(InParams.InTypeMatching);
+		MatchingDesc = InParams.InExpectedDesc;
 	}
 
-	// The underlying type of the accessor is expected to be valid (otherwise it is ill-formed), so this is mainly to catch if InExpectedType is valid.
+	// The underlying type of the accessor is expected to be valid (otherwise it is ill-formed), so this is mainly to catch if InExpectedDesc is valid.
 	if (!MatchingDesc.IsValid())
 	{
 		return Result;
 	}
 	
 	// Force objects/soft objects to be paths, as attributes do not support objects.
-	auto FixDesc = [](EPCGMetadataTypes& InType, TObjectPtr<const UObject>& InTypeObject)
-	{
-		if (InType == EPCGMetadataTypes::Object || InType == EPCGMetadataTypes::SoftObject)
-		{
-			InType = EPCGMetadataTypes::SoftObjectPath;
-			InTypeObject = nullptr;
-		}
-		else if (InType == EPCGMetadataTypes::Class || InType == EPCGMetadataTypes::SoftClass)
-		{
-			InType = EPCGMetadataTypes::SoftClassPath;
-			InTypeObject = nullptr;
-		}
-	};
-	
-	FixDesc(MatchingDesc.ValueType, MatchingDesc.ValueTypeObject);
-	FixDesc(MatchingDesc.KeyType, MatchingDesc.KeyTypeObject);
+	MatchingDesc.ConvertObjectsToSoftPath();
 
 	if (bValid && !!(InParams.InTypeMatching & EPCGAttributeAccessorFlags::StrictType))
 	{
@@ -591,9 +576,12 @@ TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessorWit
 	{
 		Result.Reset();
 
-		// We didn't find the attribute in the data, or we can't Broadcast/Construct, so create a new one
+		// We didn't find the attribute in the data, or we can't Broadcast/Construct, so create a new one.
+		// Honour the selector's domain — falling back to the default domain would silently ignore a
+		// user-specified domain (e.g. @Data) and create the attribute in the wrong place.
 		UPCGMetadata* Metadata = InParams.InData->MutableMetadata();
-		FPCGMetadataDomain* MetadataDomain = Metadata ? Metadata->GetDefaultMetadataDomain() : nullptr;
+		const FPCGMetadataDomainID DomainID = InParams.InData->GetMetadataDomainIDFromSelector(*InParams.InSelector);
+		FPCGMetadataDomain* MetadataDomain = Metadata ? Metadata->GetMetadataDomain(DomainID) : nullptr;
 		if (!MetadataDomain)
 		{
 			return Result;
