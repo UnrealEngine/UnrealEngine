@@ -686,13 +686,11 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget, E
 		if (bGuideByHistory)
 		{
 			GraphBuilder.QueueBufferExtraction(VisibleLightHash, &MegaLightsViewState.VisibleLightHashHistory);
-			GraphBuilder.QueueBufferExtraction(VisibleLightMaskHash, &MegaLightsViewState.VisibleLightMaskHashHistory);
 			GraphBuilder.QueueBufferExtraction(HiddenLightHash, &MegaLightsViewState.HiddenLightHashHistory);
 		}
 		else
 		{
 			MegaLightsViewState.VisibleLightHashHistory = nullptr;
-			MegaLightsViewState.VisibleLightMaskHashHistory = nullptr;
 			MegaLightsViewState.HiddenLightHashHistory = nullptr;
 		}
 

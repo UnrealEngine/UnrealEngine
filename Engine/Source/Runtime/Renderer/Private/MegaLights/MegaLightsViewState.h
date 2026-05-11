@@ -21,7 +21,6 @@ public:
 		TRefCountPtr<IPooledRenderTarget> LightingMomentsHistory;
 		TRefCountPtr<IPooledRenderTarget> NumFramesAccumulatedHistory;
 		TRefCountPtr<FRDGPooledBuffer> VisibleLightHashHistory;
-		TRefCountPtr<FRDGPooledBuffer> VisibleLightMaskHashHistory;
 		TRefCountPtr<FRDGPooledBuffer> HiddenLightHashHistory;
 		TRefCountPtr<FRDGPooledBuffer> VolumeVisibleLightHashHistory;
 		TRefCountPtr<FRDGPooledBuffer> VolumeHiddenLightHashHistory;

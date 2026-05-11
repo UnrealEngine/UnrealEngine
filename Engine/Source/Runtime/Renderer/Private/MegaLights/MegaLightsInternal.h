@@ -488,7 +488,6 @@ private:
 	bool bUnifiedVolume;
 	bool bVolumeEnabled;
 	bool bGuideByHistory = true;
-	bool bGuideAreaLightsByHistory = true;
 	bool bVolumeGuideByHistory;
 	bool bTranslucencyVolumeGuideByHistory;
 	bool bDebug = false;
@@ -527,7 +526,6 @@ private:
 	FIntPoint DownsampledViewSizeInTiles;
 
 	uint32 VisibleLightHashBufferSize = 0;
-	uint32 VisibleLightMaskHashBufferSize = 0;
 	uint32 HiddenLightHashBufferSize = 0;
 	FIntPoint VisibleLightHashSizeInTiles;
 	FIntPoint VisibleLightHashViewMinInTiles;
@@ -588,7 +586,6 @@ private:
 	FRDGTextureRef SceneNormalAndShadingHistory = nullptr;
 	FRDGTextureRef NumFramesAccumulatedHistory = nullptr;
 	FRDGBufferRef VisibleLightHashHistory = nullptr;
-	FRDGBufferRef VisibleLightMaskHashHistory = nullptr;
 	FRDGBufferRef HiddenLightHashHistory = nullptr;
 
 	FIntVector HistoryVolumeVisibleLightHashViewSizeInTiles = FIntVector::ZeroValue;
@@ -619,7 +616,6 @@ private:
 	FRDGTextureRef ShadingConfidence = nullptr;
 	FRDGTextureRef VolumeResolvedLighting = nullptr;
 	FRDGBufferRef VisibleLightHash = nullptr;
-	FRDGBufferRef VisibleLightMaskHash = nullptr;
 	FRDGBufferRef HiddenLightHash = nullptr;
 	FRDGBufferRef VolumeVisibleLightHash = nullptr;
 	FRDGBufferRef VolumeHiddenLightHash = nullptr;

@@ -7,7 +7,6 @@
 #include "MegaLightsVisibility.ush"
 
 RWStructuredBuffer<uint> RWVisibleLightHash;
-RWStructuredBuffer<uint> RWVisibleLightMaskHash;
 RWStructuredBuffer<uint> RWHiddenLightHash;
 
 #ifdef VisibleLightHashCS
@@ -22,7 +21,6 @@ uint2 SampleViewMin;
 uint2 SampleViewSize;
 
 groupshared uint SharedVisibleLightHash[VISIBLE_LIGHT_HASH_SIZE];
-groupshared uint SharedVisibleLightMaskHash[VISIBLE_LIGHT_MASK_HASH_SIZE];
 groupshared uint SharedHiddenLightHash[HIDDEN_LIGHT_HASH_SIZE];
 
 /**
@@ -49,11 +47,6 @@ void VisibleLightHashCS(
 		SharedVisibleLightHash[LinearThreadIndex] = 0;
 	}
 
-	if (LinearThreadIndex < VISIBLE_LIGHT_MASK_HASH_SIZE)
-	{
-		SharedVisibleLightMaskHash[LinearThreadIndex] = 0;
-	}
-
 	if (LinearThreadIndex < HIDDEN_LIGHT_HASH_SIZE)
 	{
 		SharedHiddenLightHash[LinearThreadIndex] = 0;
@@ -65,12 +58,6 @@ void VisibleLightHashCS(
 	for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
 	{
 		VisibleLightHash[IndexInHash] = 0;
-	}
-
-	uint VisibleLightMaskHash[VISIBLE_LIGHT_MASK_HASH_SIZE];
-	for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_MASK_HASH_SIZE; ++IndexInHash)
-	{
-		VisibleLightMaskHash[IndexInHash] = 0;
 	}
 
 	uint HiddenLightHash[HIDDEN_LIGHT_HASH_SIZE];
@@ -102,10 +89,7 @@ void VisibleLightHashCS(
 
 					if (LightSample.bVisible)
 					{
-						FLightSampleRay LightSampleRay = UnpackLightSampleRay(LightSampleRays[SampleCoord]);
-
 						MarkVisibleLight(VisibleLightHash, LightHash);
-						MarkVisibleLightMaskHash(VisibleLightMaskHash, LightSampleRay, LightHash);
 					}
 					else
 					{
@@ -121,11 +105,6 @@ void VisibleLightHashCS(
 		VisibleLightHash[IndexInHash] = WaveActiveBitOr(VisibleLightHash[IndexInHash]);
 	}
 
-	for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_MASK_HASH_SIZE; ++IndexInHash)
-	{
-		VisibleLightMaskHash[IndexInHash] = WaveActiveBitOr(VisibleLightMaskHash[IndexInHash]);
-	}
-
 	for (uint IndexInHash = 0; IndexInHash < HIDDEN_LIGHT_HASH_SIZE; ++IndexInHash)
 	{
 		HiddenLightHash[IndexInHash] = WaveActiveBitOr(HiddenLightHash[IndexInHash]);
@@ -135,11 +114,6 @@ void VisibleLightHashCS(
 	if (LaneIndex < VISIBLE_LIGHT_HASH_SIZE)
 	{
 		InterlockedOr(SharedVisibleLightHash[LaneIndex], VisibleLightHash[LaneIndex]);
-	}
-
-	if (LaneIndex < VISIBLE_LIGHT_MASK_HASH_SIZE)
-	{
-		InterlockedOr(SharedVisibleLightMaskHash[LaneIndex], VisibleLightMaskHash[LaneIndex]);
 	}
 
 	if (LaneIndex < HIDDEN_LIGHT_HASH_SIZE)
@@ -154,11 +128,6 @@ void VisibleLightHashCS(
 	if (LinearThreadIndex < VISIBLE_LIGHT_HASH_SIZE)
 	{
 		RWVisibleLightHash[LinearTileCoord * VISIBLE_LIGHT_HASH_SIZE + LinearThreadIndex] = SharedVisibleLightHash[LinearThreadIndex];
-	}
-
-	if (LinearThreadIndex < VISIBLE_LIGHT_MASK_HASH_SIZE)
-	{
-		RWVisibleLightMaskHash[LinearTileCoord * VISIBLE_LIGHT_MASK_HASH_SIZE + LinearThreadIndex] = SharedVisibleLightMaskHash[LinearThreadIndex];
 	}
 
 	if (LinearThreadIndex < HIDDEN_LIGHT_HASH_SIZE)

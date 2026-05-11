@@ -32,13 +32,6 @@ static TAutoConsoleVariable<float> CVarMegaLightsGuideByHistoryLightHiddenWeight
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarMegaLightsGuideByHistoryAreaLightHiddenWeight(
-	TEXT("r.MegaLights.GuideByHistory.AreaLightHiddenWeight"),
-	0.25f,
-	TEXT("PDF weight scale for hidden parts of an area light. 1 will disable area light guiding. Lower values will improve static quality, but will cause more artifacts in motion when area light guiding is wrong."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<bool> CVarMegaLightsMergeRays(
 	TEXT("r.MegaLights.MergeRays"),
 	true,
@@ -80,7 +73,6 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, DownsampledTileAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, DownsampledTileData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightHashHistory)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightMaskHashHistory)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, HiddenLightHashHistory)
 		SHADER_PARAMETER(float, TransmissionSampleWeight)
 		SHADER_PARAMETER(uint32, bGuideByHistory)
@@ -88,7 +80,6 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, bSupportSoftShadows)
 		SHADER_PARAMETER(float, LightHiddenPDFWeight)
 		SHADER_PARAMETER(float, LightHiddenPDFWeightForHistoryMiss)
-		SHADER_PARAMETER(float, AreaLightHiddenPDFWeight)
 		SHADER_PARAMETER(float, DirectionalLightSampleRatio)
 		SHADER_PARAMETER(float, DirectionalMinSampleClampingWeight)
 		SHADER_PARAMETER(float, HairNonShadowedLightMaxTraceDistance)
@@ -413,7 +404,6 @@ void FMegaLightsViewContext::GenerateSamples(
 			PassParameters->DownsampledTileAllocator = GraphBuilder.CreateSRV(DownsampledTileAllocator);
 			PassParameters->DownsampledTileData = GraphBuilder.CreateSRV(DownsampledTileData);
 			PassParameters->VisibleLightHashHistory = GraphBuilder.CreateSRV(VisibleLightHashHistory ? VisibleLightHashHistory : DummyUintStructuredBuffer);
-			PassParameters->VisibleLightMaskHashHistory = GraphBuilder.CreateSRV(VisibleLightMaskHashHistory ? VisibleLightMaskHashHistory : DummyUintStructuredBuffer);
 			PassParameters->HiddenLightHashHistory = GraphBuilder.CreateSRV(HiddenLightHashHistory ? HiddenLightHashHistory : DummyUintStructuredBuffer);
 			PassParameters->TransmissionSampleWeight = MegaLights::GetTransmissionSampleWeight();
 			PassParameters->bGuideByHistory = VisibleLightHashHistory != nullptr && SceneDepthHistory != nullptr;
@@ -421,7 +411,6 @@ void FMegaLightsViewContext::GenerateSamples(
 			PassParameters->bSupportSoftShadows = MegaLights::UseSoftShadows(InputType) ? 1u : 0u;
 			PassParameters->LightHiddenPDFWeight = CVarMegaLightsGuideByHistoryLightHiddenWeight.GetValueOnRenderThread();
 			PassParameters->LightHiddenPDFWeightForHistoryMiss = CVarMegaLightsGuideByHistoryLightHiddenWeightForHistoryMiss.GetValueOnRenderThread();
-			PassParameters->AreaLightHiddenPDFWeight = bGuideAreaLightsByHistory ? CVarMegaLightsGuideByHistoryAreaLightHiddenWeight.GetValueOnRenderThread() : 1.0f;
 			PassParameters->DirectionalLightSampleRatio = MegaLights::GetDirectionalLightSampleRatio();
 			PassParameters->DirectionalMinSampleClampingWeight = CVarMegaLightsDirectionalMinSampleClampingWeight.GetValueOnRenderThread();
 			PassParameters->HairNonShadowedLightMaxTraceDistance = MegaLights::GetHairNonShadowedLightMaxTraceDistance();

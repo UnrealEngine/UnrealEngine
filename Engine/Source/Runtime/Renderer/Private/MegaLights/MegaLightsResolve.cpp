@@ -257,7 +257,6 @@ class FVisibleLightHashCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWVisibleLightHash)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWVisibleLightMaskHash)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWHiddenLightHash)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSamples)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSampleRays)
@@ -592,10 +591,8 @@ class FFilterVisibleLightHashCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWVisibleLightHash)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWVisibleLightMaskHash)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWHiddenLightHash)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightHashBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightMaskHashBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, HiddenLightHashBuffer)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -1036,10 +1033,8 @@ void FMegaLightsViewContext::Resolve(
 	}
 
 	VisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VisibleLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("VisibleLightHash"));
-	VisibleLightMaskHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VisibleLightMaskHashBufferSize), MEGALIGHTS_RESOURCE_NAME("VisibleLightMaskHash"));
 	HiddenLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), HiddenLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("HiddenLightHash"));
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VisibleLightHash), 0, ComputePassFlags);
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VisibleLightMaskHash), 0, ComputePassFlags);
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HiddenLightHash), 0, ComputePassFlags);
 
 	if (bResolveVolumeLighting)
@@ -1173,7 +1168,6 @@ void FMegaLightsViewContext::Resolve(
 	{
 		FVisibleLightHashCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVisibleLightHashCS::FParameters>();
 		PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(VisibleLightHash);
-		PassParameters->RWVisibleLightMaskHash = GraphBuilder.CreateUAV(VisibleLightMaskHash);
 		PassParameters->RWHiddenLightHash = GraphBuilder.CreateUAV(HiddenLightHash);
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->LightSamples = LightSamples;
@@ -1206,16 +1200,13 @@ void FMegaLightsViewContext::Resolve(
 	if (bGuideByHistory && CVarMegaLightsGuideByHistoryFilter.GetValueOnRenderThread())
 	{
 		FRDGBufferRef FilteredVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VisibleLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("FilteredVisibleLightHash"));
-		FRDGBufferRef FilteredVisibleLightMaskHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VisibleLightMaskHashBufferSize), MEGALIGHTS_RESOURCE_NAME("FilteredVisibleLightMaskHash"));
 		FRDGBufferRef FilteredHiddenLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), HiddenLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("FilteredHiddenLightHash"));
 
 		FFilterVisibleLightHashCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FFilterVisibleLightHashCS::FParameters>();
 		PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(FilteredVisibleLightHash);
-		PassParameters->RWVisibleLightMaskHash = GraphBuilder.CreateUAV(FilteredVisibleLightMaskHash);
 		PassParameters->RWHiddenLightHash = GraphBuilder.CreateUAV(FilteredHiddenLightHash);
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->VisibleLightHashBuffer = GraphBuilder.CreateSRV(VisibleLightHash);
-		PassParameters->VisibleLightMaskHashBuffer = GraphBuilder.CreateSRV(VisibleLightMaskHash);
 		PassParameters->HiddenLightHashBuffer = GraphBuilder.CreateSRV(HiddenLightHash);
 
 		FFilterVisibleLightHashCS::FPermutationDomain PermutationVector;
@@ -1233,7 +1224,6 @@ void FMegaLightsViewContext::Resolve(
 			GroupCount);
 
 		VisibleLightHash = FilteredVisibleLightHash;
-		VisibleLightMaskHash = FilteredVisibleLightMaskHash;
 		HiddenLightHash = FilteredHiddenLightHash;
 	}
 
