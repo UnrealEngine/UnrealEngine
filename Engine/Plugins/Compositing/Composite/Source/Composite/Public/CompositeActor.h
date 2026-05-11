@@ -117,6 +117,10 @@ public:
 	UFUNCTION(BlueprintSetter, CallInEditor)
 	UE_API void SetCameraActor(const TSoftObjectPtr<AActor>& InActor);
 
+	/** Clear the camera actor and any stored spawnable binding. Use this rather than SetCameraActor(nullptr) to fully clear; SetCameraActor(nullptr) preserves the binding so Tick can re-resolve through sequencer despawns. */
+	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Composite")
+	UE_API void ClearCameraActor();
+
 	/** Get the composite layers. */
 	UFUNCTION(BlueprintGetter)
 	UE_API TArray<UCompositeLayerBase*> GetCompositeLayers();

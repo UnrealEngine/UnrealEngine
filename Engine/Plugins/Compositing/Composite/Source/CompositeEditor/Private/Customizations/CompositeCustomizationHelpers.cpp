@@ -6,10 +6,14 @@
 #include "Camera/CameraComponent.h"
 #include "CompositeActor.h"
 #include "DetailLayoutBuilder.h"
+#include "IDetailPropertyRow.h"
+#include "ISequencer.h"
+#include "LevelEditorSequencerIntegration.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorUtils.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
+#include "SequencerSettings.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -17,6 +21,63 @@
 
 namespace CompositeCustomizationHelpers
 {
+
+// Suppresses Sequencer auto-key for the duration of its scope by flipping every open Sequencer's
+// AllowEditsMode to AllowLevelEditsOnly. Without this, changing CameraActor while a sequence is open
+// triggers FActorReferencePropertyTrackEditor's spawnable forced-manual-key path, which creates an
+// actor-reference track + cascading default tracks for the new bound camera regardless of the user's
+// AutoChangeMode setting.
+struct FScopedSequencerAutoKeySuppression
+{
+	FScopedSequencerAutoKeySuppression()
+	{
+		for (const TWeakPtr<ISequencer>& Weak : FLevelEditorSequencerIntegration::Get().GetSequencers())
+		{
+			if (TSharedPtr<ISequencer> Pinned = Weak.Pin())
+			{
+				CachedModes.Emplace(Weak, Pinned->GetAllowEditsMode());
+				Pinned->SetAllowEditsMode(EAllowEditsMode::AllowLevelEditsOnly);
+			}
+		}
+	}
+
+	~FScopedSequencerAutoKeySuppression()
+	{
+		for (TPair<TWeakPtr<ISequencer>, EAllowEditsMode>& Entry : CachedModes)
+		{
+			if (TSharedPtr<ISequencer> Pinned = Entry.Key.Pin())
+			{
+				Pinned->SetAllowEditsMode(Entry.Value);
+			}
+		}
+	}
+
+	FScopedSequencerAutoKeySuppression(const FScopedSequencerAutoKeySuppression&) = delete;
+	FScopedSequencerAutoKeySuppression& operator=(const FScopedSequencerAutoKeySuppression&) = delete;
+
+private:
+	TArray<TPair<TWeakPtr<ISequencer>, EAllowEditsMode>> CachedModes;
+};
+
+// Clears any stale spawnable binding on the composite actors behind the handle. Needed when
+// SetValue(FAssetData()) is a no-op (CameraActor already null) and PostEditChangeChainProperty
+// therefore doesn't run.
+static void ClearPendingSpawnableBinding(TSharedPtr<IPropertyHandle> CameraActorHandle)
+{
+	TArray<UObject*> OuterObjects;
+	CameraActorHandle->GetOuterObjects(OuterObjects);
+	for (UObject* Outer : OuterObjects)
+	{
+		if (ACompositeActor* CompositeActor = Cast<ACompositeActor>(Outer))
+		{
+			if (CompositeActor->HasSpawnableBinding())
+			{
+				CompositeActor->Modify();
+				CompositeActor->DetectAndStoreSpawnableBinding(nullptr);
+			}
+		}
+	}
+}
 
 bool ShouldFilterAssetByAllowedClasses(const FAssetData& AssetData, const TSharedRef<IPropertyHandle>& PropertyHandle)
 {
@@ -93,7 +154,48 @@ void CustomizeCameraActorProperty(IDetailLayoutBuilder& DetailLayout, TSharedPtr
 
 	TSharedPtr<SComboButton> PickerCombo;
 
-	DetailLayout.EditDefaultProperty(CameraActorHandle)->CustomWidget()
+	IDetailPropertyRow* PropertyRow = DetailLayout.EditDefaultProperty(CameraActorHandle);
+
+	// Reset-to-default needs custom visibility so the button shows when CameraActor matches default but the binding doesn't.
+	PropertyRow->OverrideResetToDefault(FResetToDefaultOverride::Create(
+		FIsResetToDefaultVisible::CreateLambda([CameraActorHandle](TSharedPtr<IPropertyHandle>) -> bool
+		{
+			if (!CameraActorHandle.IsValid() || !CameraActorHandle->IsValidHandle())
+			{
+				return false;
+			}
+
+			TArray<UObject*> OuterObjects;
+			CameraActorHandle->GetOuterObjects(OuterObjects);
+			for (UObject* Outer : OuterObjects)
+			{
+				if (ACompositeActor* CompositeActor = Cast<ACompositeActor>(Outer))
+				{
+					if (!CompositeActor->GetCameraActor().IsNull() || CompositeActor->HasSpawnableBinding())
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		}),
+		FResetToDefaultHandler::CreateLambda([CameraActorHandle](TSharedPtr<IPropertyHandle>)
+		{
+			if (!CameraActorHandle.IsValid() || !CameraActorHandle->IsValidHandle())
+			{
+				return;
+			}
+
+			FScopedTransaction Transaction(LOCTEXT("ResetCompositeCamera", "Reset Composite Camera"));
+			{
+				FScopedSequencerAutoKeySuppression SequencerSuppress;
+				CameraActorHandle->SetValue(FAssetData());
+			}
+			ClearPendingSpawnableBinding(CameraActorHandle);
+		})
+	));
+
+	PropertyRow->CustomWidget()
 		.NameContent()
 		[
 			CameraActorHandle->CreatePropertyNameWidget()
@@ -141,22 +243,20 @@ void CustomizeCameraActorProperty(IDetailLayoutBuilder& DetailLayout, TSharedPtr
 				CameraFilter,
 				FOnActorSelected::CreateLambda([CameraActorHandle](AActor* InActor)
 				{
-					if (CameraActorHandle.IsValid() && CameraActorHandle->IsValidHandle())
+					if (!CameraActorHandle.IsValid() || !CameraActorHandle->IsValidHandle())
 					{
+						return;
+					}
+
+					// Wrap in an outer transaction so the whole pick is one undoable unit.
+					FScopedTransaction Transaction(LOCTEXT("SetCompositeCamera", "Set Composite Camera"));
+					{
+						FScopedSequencerAutoKeySuppression SequencerSuppress;
 						CameraActorHandle->SetValue(FAssetData(InActor));
-
-						FScopedTransaction Transaction(LOCTEXT("SetSpawnableBinding", "Set Spawnable Camera Binding"));
-
-						TArray<UObject*> OuterObjects;
-						CameraActorHandle->GetOuterObjects(OuterObjects);
-						for (UObject* Outer : OuterObjects)
-						{
-							if (ACompositeActor* CompositeActor = Cast<ACompositeActor>(Outer))
-							{
-								CompositeActor->Modify();
-								CompositeActor->DetectAndStoreSpawnableBinding(InActor);
-							}
-						}
+					}
+					if (!InActor)
+					{
+						ClearPendingSpawnableBinding(CameraActorHandle);
 					}
 				}),
 				FSimpleDelegate::CreateLambda([WeakPickerCombo]()
