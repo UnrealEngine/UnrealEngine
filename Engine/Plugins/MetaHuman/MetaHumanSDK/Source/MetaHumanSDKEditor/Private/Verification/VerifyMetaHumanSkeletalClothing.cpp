@@ -187,14 +187,14 @@ void UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(const UObj
 	for (const FAssetData& AssetData : Assets)
 	{
 		UObject* Asset = AssetData.GetSoftObjectPath().TryLoad();
+		FString AssetName = AssetData.AssetName.ToString();
+		if (AssetName.EndsWith(TEXT("CombinedSkelMesh")) || AssetName.Contains(TEXT("bodyShape")))
+		{
+			// This is a mesh used by outfit assets for resizing etc. Skip it.
+			continue;
+		}
 		if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Asset))
 		{
-			if (AssetData.AssetName.ToString().EndsWith("CombinedSkelMesh"))
-			{
-				// This is a source mesh used by outfit assets for resizing. Skip it.
-				continue;
-			}
-
 			UE::MetaHuman::Private::VerifySkeletalMeshClothing(SkelMesh, Report);
 		}
 		else
