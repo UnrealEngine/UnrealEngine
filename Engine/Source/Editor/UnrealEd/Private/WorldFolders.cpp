@@ -74,7 +74,21 @@ void UWorldFolders::Initialize(UWorld* InWorld)
 	
 	if (UE::Editor::WorldFolders::CvarRegisterFoldersinTEDS->GetBool())
 	{
-		DataStorage = UE::Editor::DataStorage::GetMutableDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
+		using namespace UE::Editor::DataStorage;
+
+		auto OnDataStorage = [this]
+		{
+			DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		};
+
+		if (AreEditorDataStorageFeaturesEnabled())
+		{
+			OnDataStorage();
+		}
+		else
+		{
+			OnDataStorageInitialized = OnEditorDataStorageFeaturesEnabled().AddLambda(OnDataStorage);
+		}
 	}
 
 	bQueuedRebuild = false;
@@ -213,6 +227,8 @@ void UWorldFolders::OnRemoved()
 	if (UE::Editor::WorldFolders::CvarRegisterFoldersinTEDS->GetBool())
 	{
 		using namespace UE::Editor::DataStorage;
+
+		OnEditorDataStorageFeaturesEnabled().Remove(OnDataStorageInitialized);
 		
 		ForEachFolder([this](const FFolder& InFolder)
 		{
