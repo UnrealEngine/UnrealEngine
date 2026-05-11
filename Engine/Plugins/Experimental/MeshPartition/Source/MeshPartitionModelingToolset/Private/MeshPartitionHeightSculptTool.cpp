@@ -64,6 +64,9 @@ void UHeightSculptTool::Setup()
 	
 	SculptProperties->bLockBoundaries = true;
 
+	// Default to a smaller stamp opacity, so default Existing Material is more visible through the brush
+	SculptProperties->StampOpacity = .5f;
+
 	// Update default material mode to ExistingMaterial
 	ViewProperties->MaterialMode = EMeshEditingMaterialModes::ExistingMaterial;
 	ViewProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
