@@ -70,7 +70,8 @@ namespace uba
 		CHECK_TRUE(counter == 3);
 
 		// Remove file by writing entry with attributes=0
-		CHECK_TRUE(holder.WriteOverlayEntry(overlay, barFile, {}));
+		OverlayEditScope scope(overlay);
+		CHECK_TRUE(holder.WriteOverlayEntry(scope, barFile, {}));
 		dir.ParseDirectoryTable(holder.GetDirectoryTableSize(&overlay));
 		DirTableOffset entryOffset;
 		CHECK_TRUE(dir.EntryExists(barFile, false, &entryOffset) == DirectoryTable::Exists_Yes);
