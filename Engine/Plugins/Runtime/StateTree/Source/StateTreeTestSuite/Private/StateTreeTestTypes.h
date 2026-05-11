@@ -1682,3 +1682,48 @@ struct FTestTask_OutputBindingsTask : public FStateTreeTaskBase
 	UPROPERTY()
 	uint8 bShouldFailTick : 1 = false;
 };
+
+// Test structures for nested Input property validation (UE-348380)
+USTRUCT()
+struct FTestNestedInputProperty
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Input)
+	int32 RequiredInput = 0;
+};
+
+USTRUCT()
+struct FTestTask_NestedInputValidationInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	FTestNestedInputProperty NestedProperty;
+};
+
+USTRUCT()
+struct FTestTask_NestedInputValidation : public FStateTreeTaskBase
+{
+	GENERATED_BODY()
+
+	FTestTask_NestedInputValidation() = default;
+	FTestTask_NestedInputValidation(const FName InName) { Name = InName; }
+
+	using FInstanceDataType = FTestTask_NestedInputValidationInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
+	{
+		return EStateTreeRunStatus::Running;
+	}
+
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override
+	{
+		return EStateTreeRunStatus::Running;
+	}
+};

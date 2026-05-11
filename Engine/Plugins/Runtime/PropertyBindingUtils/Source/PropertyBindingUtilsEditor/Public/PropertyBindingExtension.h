@@ -256,6 +256,7 @@ public:
 	//~ End IDetailPropertyExtensionHandler
 
 protected:
+	PROPERTYBINDINGUTILSEDITOR_API TSharedPtr<UE::PropertyBinding::FCachedBindingData> CreateCachedBindingData(const TSharedPtr<IPropertyHandle>& InPropertyHandle) const;
 	PROPERTYBINDINGUTILSEDITOR_API virtual TSharedPtr<UE::PropertyBinding::FCachedBindingData> CreateCachedBindingData(IPropertyBindingBindingCollectionOwner* InBindingsOwner, const FPropertyBindingPath& InTargetPath, const TSharedPtr<IPropertyHandle>& InPropertyHandle, TConstArrayView<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> InAccessibleStructs) const;
 	PROPERTYBINDINGUTILSEDITOR_API virtual bool CanBindToProperty(const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const;
 	PROPERTYBINDINGUTILSEDITOR_API virtual uint64 GetDisallowedPropertyFlags() const;
