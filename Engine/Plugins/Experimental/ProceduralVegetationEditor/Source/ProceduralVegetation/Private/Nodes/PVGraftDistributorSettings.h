@@ -5,26 +5,27 @@
 #include "DataTypes/PVDistributionParams.h"
 #include "Nodes/PVBaseSettings.h"
 
-#include "PVGrafterSettings.generated.h"
+#include "PVGraftDistributorSettings.generated.h"
 
-namespace PVGrafterInputPins
+namespace PVGraftDistributorInputPins
 {
 	static const FName Skeleton("Skeleton");
 	static const FName Graft("Graft");
 }
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVGrafterSettings : public UPVBaseSettings
+class UPVGraftDistributorSettings : public UPVBaseSettings
 {
 	GENERATED_BODY()
 
-	friend class FPVGrafterElement;
+	friend class FPVGraftDistributorElement;
 
 public:
 #if WITH_EDITOR
-	virtual FName GetDefaultNodeName() const override { return FName(TEXT("Grafter")); }
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GraftDistributor")); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
+	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(FColor::FromHex(TEXT("EFB09EFF"))); }
 	virtual FText GetCategoryOverride() const override { return NSLOCTEXT("PVNodeCategories", "CategoryGrowthLabel", "Growth"); }
 	
 
@@ -70,7 +71,7 @@ private:
 	bool bRecomputeLight = true;
 };
 
-class FPVGrafterElement : public FPVBaseElement
+class FPVGraftDistributorElement : public FPVBaseElement
 {
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;

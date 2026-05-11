@@ -4,22 +4,22 @@
 
 #include "Tools/PVBaseInteractiveTool.h"
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
-#include "Nodes/PVTexture2DImporterSettings.h"
+#include "Nodes/PVExtractFromImageSettings.h"
 #include "Params/PVImportTexture2DParams.h"
-#include "PVTexture2DImporterTool.generated.h"
+#include "PVExtractFromImageTool.generated.h"
 
 class UTransformProxy;
 class IToolsContextRenderAPI;
 
 UCLASS()
-class UPVTexture2DImporterTool : public UPVBaseInteractiveTool, public IClickDragBehaviorTarget
+class UPVExtractFromImageTool : public UPVBaseInteractiveTool, public IClickDragBehaviorTarget
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_SUPPORTED_NODES(UPVTexture2DImporterSettings)
+	PCG_DECLARE_SUPPORTED_NODES(UPVExtractFromImageSettings)
 
 public:
-	UPVTexture2DImporterTool();
+	UPVExtractFromImageTool();
 
 	// Begin UInteractiveTool interface
 	virtual void Setup() override;

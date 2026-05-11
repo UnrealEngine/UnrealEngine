@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVTexture2DImporterTool.h"
+#include "PVExtractFromImageTool.h"
 
-#include "Nodes/PVTexture2DImporterSettings.h"
+#include "Nodes/PVExtractFromImageSettings.h"
 #include "Implementations/PVImporter_Texture2D.h"
 #include "Helpers/PVImportHelpers.h"
 
@@ -18,7 +18,7 @@
 
 #define LOCTEXT_NAMESPACE "PVTexture2DImportTool"
 
-namespace PVTexture2DImporterTool
+namespace PVExtractFromImageTool
 {
 	class HPVRootPointProxy : public HHitProxy
 	{
@@ -44,12 +44,12 @@ namespace PVTexture2DImporterTool
 	IMPLEMENT_HIT_PROXY(HPVRootPointProxy, HHitProxy)
 }
 
-UPVTexture2DImporterTool::UPVTexture2DImporterTool()
+UPVExtractFromImageTool::UPVExtractFromImageTool()
 {
 	SetFlags(RF_Transactional);
 }
 
-void UPVTexture2DImporterTool::Setup()
+void UPVExtractFromImageTool::Setup()
 {
 	Super::Setup();
 
@@ -58,11 +58,11 @@ void UPVTexture2DImporterTool::Setup()
 	AddInputBehavior(DragBehavior);
 }
 
-void UPVTexture2DImporterTool::Render(IToolsContextRenderAPI* RenderAPI)
+void UPVExtractFromImageTool::Render(IToolsContextRenderAPI* RenderAPI)
 {
-	using namespace PVTexture2DImporterTool;
+	using namespace PVExtractFromImageTool;
 
-	const TObjectPtr<UPVTexture2DImporterSettings> Texture2DImporterSettings = GetNodeSettings<UPVTexture2DImporterSettings>();
+	const TObjectPtr<UPVExtractFromImageSettings> Texture2DImporterSettings = GetNodeSettings<UPVExtractFromImageSettings>();
 	FPrimitiveDrawInterface* PDI = RenderAPI->GetPrimitiveDrawInterface();
 
 	const FPVImportTexture2DParams& ImportTexture2DParams = Texture2DImporterSettings->Params;
@@ -90,7 +90,7 @@ void UPVTexture2DImporterTool::Render(IToolsContextRenderAPI* RenderAPI)
 	}
 }
 
-void UPVTexture2DImporterTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
+void UPVExtractFromImageTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
 {
 	const FSceneView* SceneView = RenderAPI->GetSceneView();
 	if (!Canvas || !SceneView)
@@ -98,7 +98,7 @@ void UPVTexture2DImporterTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* 
 		return;
 	}
 
-	const TObjectPtr<UPVTexture2DImporterSettings> Texture2DImporterSettings = GetNodeSettings<UPVTexture2DImporterSettings>();
+	const TObjectPtr<UPVExtractFromImageSettings> Texture2DImporterSettings = GetNodeSettings<UPVExtractFromImageSettings>();
 	const FPVImportTexture2DParams& ImportTexture2DParams = Texture2DImporterSettings->Params;
 	const float DPIScale = Canvas->GetDPIScale();
 
@@ -125,9 +125,9 @@ void UPVTexture2DImporterTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* 
 	}
 }
 
-FInputRayHit UPVTexture2DImporterTool::CanBeginClickDragSequence(const FInputDeviceRay& PressPos)
+FInputRayHit UPVExtractFromImageTool::CanBeginClickDragSequence(const FInputDeviceRay& PressPos)
 {
-	using namespace PVTexture2DImporterTool;
+	using namespace PVExtractFromImageTool;
 
 	if (FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport())
 	{
@@ -140,9 +140,9 @@ FInputRayHit UPVTexture2DImporterTool::CanBeginClickDragSequence(const FInputDev
 	return FInputRayHit();
 }
 
-void UPVTexture2DImporterTool::OnClickPress(const FInputDeviceRay& PressPos)
+void UPVExtractFromImageTool::OnClickPress(const FInputDeviceRay& PressPos)
 {
-	using namespace PVTexture2DImporterTool;
+	using namespace PVExtractFromImageTool;
 
 	FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
 	if (!Viewport)
@@ -157,15 +157,15 @@ void UPVTexture2DImporterTool::OnClickPress(const FInputDeviceRay& PressPos)
 		DraggedPlantIndex = RootPointProxy->PlantIndex;
 		bDraggingRotation = RootPointProxy->bIsRotation;
 		GetToolManager()->BeginUndoTransaction(bDraggingRotation ? LOCTEXT("RotatePlant", "Rotate Plant") : LOCTEXT("MoveRootPoint", "Move Root Point"));
-		GetNodeSettings<UPVTexture2DImporterSettings>()->Modify();
+		GetNodeSettings<UPVExtractFromImageSettings>()->Modify();
 	}
 }
 
-void UPVTexture2DImporterTool::OnClickDrag(const FInputDeviceRay& DragPos)
+void UPVExtractFromImageTool::OnClickDrag(const FInputDeviceRay& DragPos)
 {
-	using namespace PVTexture2DImporterTool;
+	using namespace PVExtractFromImageTool;
 
-	const TObjectPtr<UPVTexture2DImporterSettings> Settings = GetNodeSettings<UPVTexture2DImporterSettings>();
+	const TObjectPtr<UPVExtractFromImageSettings> Settings = GetNodeSettings<UPVExtractFromImageSettings>();
 
 	if (DraggedPlantIndex == INDEX_NONE || !Settings->Params.PlantSettings.IsValidIndex(DraggedPlantIndex))
 	{
@@ -206,17 +206,17 @@ void UPVTexture2DImporterTool::OnClickDrag(const FInputDeviceRay& DragPos)
 	}
 }
 
-void UPVTexture2DImporterTool::OnClickRelease(const FInputDeviceRay& ReleasePos)
+void UPVExtractFromImageTool::OnClickRelease(const FInputDeviceRay& ReleasePos)
 {
 	EndClickDragBehavior();
 }
 
-void UPVTexture2DImporterTool::OnTerminateDragSequence()
+void UPVExtractFromImageTool::OnTerminateDragSequence()
 {
 	EndClickDragBehavior();
 }
 
-void UPVTexture2DImporterTool::EndClickDragBehavior()
+void UPVExtractFromImageTool::EndClickDragBehavior()
 {
 	if (DraggedPlantIndex != INDEX_NONE)
 	{

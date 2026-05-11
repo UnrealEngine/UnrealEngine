@@ -8,9 +8,9 @@
 
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 
-#include "Nodes/PVSkeletonEditSettings.h"
+#include "Nodes/PVManualEditSettings.h"
 
-#include "PVSkeletonEditTool.generated.h"
+#include "PVManualEditTool.generated.h"
 
 class UTransformProxy;
 class UCombinedTransformGizmo;
@@ -91,16 +91,16 @@ struct FSkeletonPointsSelection
 };
 
 UCLASS()
-class UPVSkeletonEditTool
+class UPVManualEditTool
 	: public UPVBaseInteractiveTool,
 	  public IClickBehaviorTarget
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_SUPPORTED_NODES(UPVSkeletonEditSettings)
+	PCG_DECLARE_SUPPORTED_NODES(UPVManualEditSettings)
 
 public:
-	UPVSkeletonEditTool();
+	UPVManualEditTool();
 
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType ShutdownType) override;

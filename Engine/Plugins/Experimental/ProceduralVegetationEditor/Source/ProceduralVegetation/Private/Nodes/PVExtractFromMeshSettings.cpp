@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVStaticMeshImporterSettings.h"
+#include "PVExtractFromMeshSettings.h"
 #include "PVImportCommon.h"
 #include "Implementations/PVImporter_StaticMesh.h"
 #include "PCGContext.h"
@@ -11,42 +11,42 @@
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPointFacade.h"
 
-#define LOCTEXT_NAMESPACE "PVStaticMeshImporterSettings"
+#define LOCTEXT_NAMESPACE "PVExtractFromMeshSettings"
 
 #if WITH_EDITOR
-FText UPVStaticMeshImporterSettings::GetDefaultNodeTitle() const
+FText UPVExtractFromMeshSettings::GetDefaultNodeTitle() const
 { 
-	return LOCTEXT("NodeTitle", "Static Mesh Importer"); 
+	return LOCTEXT("NodeTitle", "Extract from Mesh"); 
 }
 
-FText UPVStaticMeshImporterSettings::GetNodeTooltipText() const
+FText UPVExtractFromMeshSettings::GetNodeTooltipText() const
 {	
 	return FText::GetEmpty();
 }
 #endif
 
-TArray<FPCGPinProperties> UPVStaticMeshImporterSettings::InputPinProperties() const
+TArray<FPCGPinProperties> UPVExtractFromMeshSettings::InputPinProperties() const
 {
 	return TArray<FPCGPinProperties>();
 }
 
-FPCGDataTypeIdentifier UPVStaticMeshImporterSettings::GetOutputPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVExtractFromMeshSettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
-FPCGElementPtr UPVStaticMeshImporterSettings::CreateElement() const
+FPCGElementPtr UPVExtractFromMeshSettings::CreateElement() const
 {
-	return MakeShared<FPVStaticMeshImporterElement>();
+	return MakeShared<FPVExtractFromMeshElement>();
 }
 
-bool FPVStaticMeshImporterElement::ExecuteInternal(FPCGContext* InContext) const
+bool FPVExtractFromMeshElement::ExecuteInternal(FPCGContext* InContext) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVStaticMeshImporterElement::ExecuteInternal);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVExtractFromMeshElement::ExecuteInternal);
 
 	check(InContext);
 
-	const UPVStaticMeshImporterSettings* Settings = InContext->GetInputSettings<UPVStaticMeshImporterSettings>();
+	const UPVExtractFromMeshSettings* Settings = InContext->GetInputSettings<UPVExtractFromMeshSettings>();
 	check(Settings);
 
 	if (!Settings->Params.StaticMeshAsset)

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVTexture2DImporterSettings.h"
+#include "PVExtractFromImageSettings.h"
 #include "PVImportCommon.h"
 #include "ProceduralVegetationModule.h"
 #include "DataTypes/PVGrowthData.h"
@@ -17,9 +17,9 @@
 #include "UObject/ConstructorHelpers.h"
 #include "GeometryCollection/GeometryCollectionUtility.h"
 
-#define LOCTEXT_NAMESPACE "PVTexture2DImporterSettings"
+#define LOCTEXT_NAMESPACE "PVExtractFromImageSettings"
 
-namespace PVTexture2DImporterSettings
+namespace PVExtractFromImageSettings
 {
 	const static FName CombinedOutputPinName = TEXT("CombinedOutput");
 
@@ -333,7 +333,7 @@ namespace PVTexture2DImporterSettings
 #endif
 }
 
-UPVTexture2DImporterSettings::UPVTexture2DImporterSettings()
+UPVExtractFromImageSettings::UPVExtractFromImageSettings()
 {
 #if WITH_EDITORONLY_DATA
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> TextureVisualizationMaterialRef(TEXT("/Script/Engine.Material'/ProceduralVegetationEditor/DefaultAssets/Visualization/Materials/M_TextureVisualization.M_TextureVisualization'"));
@@ -342,56 +342,56 @@ UPVTexture2DImporterSettings::UPVTexture2DImporterSettings()
 }
 
 #if WITH_EDITOR
-FText UPVTexture2DImporterSettings::GetDefaultNodeTitle() const
+FText UPVExtractFromImageSettings::GetDefaultNodeTitle() const
 { 
-	return LOCTEXT("NodeTitle", "Texture 2D Importer"); 
+	return LOCTEXT("NodeTitle", "Extract from Image"); 
 }
 
-FText UPVTexture2DImporterSettings::GetNodeTooltipText() const
+FText UPVExtractFromImageSettings::GetNodeTooltipText() const
 {	
 	return FText::GetEmpty();
 }
 #endif
 
-TArray<FPCGPinProperties> UPVTexture2DImporterSettings::InputPinProperties() const
+TArray<FPCGPinProperties> UPVExtractFromImageSettings::InputPinProperties() const
 {
 	return TArray<FPCGPinProperties>();
 }
 
-TArray<FPCGPinProperties> UPVTexture2DImporterSettings::OutputPinProperties() const
+TArray<FPCGPinProperties> UPVExtractFromImageSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
 	
-	FPCGPinProperties& CombinedOutputPin = Properties.Emplace_GetRef(PVTexture2DImporterSettings::CombinedOutputPinName, GetOutputPinTypeIdentifier());
+	FPCGPinProperties& CombinedOutputPin = Properties.Emplace_GetRef(PVExtractFromImageSettings::CombinedOutputPinName, GetOutputPinTypeIdentifier());
 		CombinedOutputPin.bAllowMultipleData = false;
 
 	for (int32 i = 0; i < Params.PlantSettings.Num(); i++)
 	{
-		FPCGPinProperties& Pin = Properties.Emplace_GetRef(PVTexture2DImporterSettings::GetPlantPinName(i), GetOutputPinTypeIdentifier());
+		FPCGPinProperties& Pin = Properties.Emplace_GetRef(PVExtractFromImageSettings::GetPlantPinName(i), GetOutputPinTypeIdentifier());
 		Pin.bAllowMultipleData = false;
 	}
 	return Properties;
 }
 
-FPCGDataTypeIdentifier UPVTexture2DImporterSettings::GetOutputPinTypeIdentifier() const
+FPCGDataTypeIdentifier UPVExtractFromImageSettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
-FPCGElementPtr UPVTexture2DImporterSettings::CreateElement() const
+FPCGElementPtr UPVExtractFromImageSettings::CreateElement() const
 {
-	return MakeShared<FPVTexture2DImporterElement>();
+	return MakeShared<FPVExtractFromImageElement>();
 }
 
-bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
+bool FPVExtractFromImageElement::ExecuteInternal(FPCGContext* InContext) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVTexture2DImporterElement::ExecuteInternal);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVExtractFromImageElement::ExecuteInternal);
 
 	check(InContext);
 
 	using namespace PV::Texture2DImport;
 
-	const UPVTexture2DImporterSettings* Settings = InContext->GetInputSettings<UPVTexture2DImporterSettings>();
+	const UPVExtractFromImageSettings* Settings = InContext->GetInputSettings<UPVExtractFromImageSettings>();
 	check(Settings);
 
 	const FPVImportTexture2DParams& Params = Settings->Params;
@@ -413,7 +413,7 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 	ON_SCOPE_EXIT
 	{
 #if WITH_EDITOR
-		UMaterialInstanceDynamic* TextureVisualizationMaterialInstance = PVTexture2DImporterSettings::CreateTextureVisualizationMaterialInstance(
+		UMaterialInstanceDynamic* TextureVisualizationMaterialInstance = PVExtractFromImageSettings::CreateTextureVisualizationMaterialInstance(
 			Settings->TextureVisualizationMaterial, 
 			Params.Texture2DAsset,
 			Params.bInvertImage,
@@ -421,8 +421,8 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 			Params.ColorChannel
 		);
 		FManagedArrayCollection VisualizationCollection;
-		const TArray<FPVVisualizationSettings> VisualizationSettings = PVTexture2DImporterSettings::GetVisualizationSettings();
-		PVTexture2DImporterSettings::FillVisualizationCollection(
+		const TArray<FPVVisualizationSettings> VisualizationSettings = PVExtractFromImageSettings::GetVisualizationSettings();
+		PVExtractFromImageSettings::FillVisualizationCollection(
 			VisualizationCollection,
 			CombinedPlantCollection,
 			PerimeterCurves,
@@ -457,7 +457,7 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 
 			FPCGTaggedData& CollectionOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
 			CollectionOutput.Data = OutVariantData;
-			CollectionOutput.Pin = PVTexture2DImporterSettings::CombinedOutputPinName;
+			CollectionOutput.Pin = PVExtractFromImageSettings::CombinedOutputPinName;
 		}
 
 		// Add per-plant pin output
@@ -473,7 +473,7 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 
 			FPCGTaggedData& CollectionOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
 			CollectionOutput.Data = OutVariantData;
-			CollectionOutput.Pin = PVTexture2DImporterSettings::GetPlantPinName(i);
+			CollectionOutput.Pin = PVExtractFromImageSettings::GetPlantPinName(i);
 		}
 	};
 

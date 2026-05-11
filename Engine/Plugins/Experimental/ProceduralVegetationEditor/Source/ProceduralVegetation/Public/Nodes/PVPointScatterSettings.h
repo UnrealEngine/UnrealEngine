@@ -19,7 +19,7 @@ public:
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("PointScatter")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("UPVPointScatterSettings", "NodeTitle", "Point Scatter"); }
 	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("UPVPointScatterSettings", "NodeTooltip", "Scatter Points using a PCG Graph"); }
-	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(FColor::Black); }
+	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(FColor::FromHex(TEXT("EFB09EFF"))); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
 	virtual bool GetPinExtraIcon(const UPCGPin* InPin, FName& OutExtraIcon, FText& OutTooltip) const override { return false; }
 	// TODO: rendering stuff

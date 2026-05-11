@@ -2,12 +2,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Nodes/PVBaseSettings.h"
+#include "PVDistributionBaseSettings.h"
 #include "DataTypes/PVDistributionParams.h"
 #include "PVDistributionHormoneBasedSettings.generated.h"
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVDistributionHormoneBasedSettings : public UPVBaseSettings
+class UPVDistributionHormoneBasedSettings : public UPVDistributionBaseSettings
 {
 	GENERATED_BODY()
 
@@ -15,9 +15,6 @@ public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("DistributionHormoneBasedSettings")); }
 	virtual FText GetDefaultNodeTitle() const override;
-	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Blue; }
-	virtual FText GetCategoryOverride() const override { return NSLOCTEXT("PVNodeCategories", "CategoryDistributionSettingsLabel", "Distribution Settings"); }
-	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::None }; }
 #endif
 
 protected:

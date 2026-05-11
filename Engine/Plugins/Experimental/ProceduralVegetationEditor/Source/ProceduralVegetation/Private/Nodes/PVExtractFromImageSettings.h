@@ -3,41 +3,54 @@
 
 #include "CoreMinimal.h"
 #include "Nodes/PVBaseSettings.h"
-#include "Params/PVImportStaticMeshParams.h"
+#include "Params/PVImportTexture2DParams.h"
 
-#include "PVStaticMeshImporterSettings.generated.h"
+#include "PVExtractFromImageSettings.generated.h"
+
+class UMaterialInterface;
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVStaticMeshImporterSettings : public UPVBaseSettings
+class UPVExtractFromImageSettings : public UPVBaseSettings
 {
 	GENERATED_BODY()
 
 public:
 	
+	UPVExtractFromImageSettings();
+	
 #if WITH_EDITOR
-	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationStaticMeshImporter")); }
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationExtractFromImage")); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::InputOutput; }
+	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(FColor::FromHex(TEXT("EFB441FF"))); }
 	virtual FText GetCategoryOverride() const override { return NSLOCTEXT("PVNodeCategories", "CategoryInputOutputLabel", "Input Output"); }
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::PointData, EPVRenderType::Mesh }; }
 	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const override { return TArray{ EPVRenderType::PointData, EPVRenderType::Mesh }; }
+	virtual bool IsCollectionRenderingEnabled() const override { return false; }
+	virtual ELevelViewportType GetPreferredViewportType() const { return ELevelViewportType::LVT_OrthoNegativeYZ; }
 #endif
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
+	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category="Settings", meta = (ShowOnlyInnerProperties))
-	FPVImportStaticMeshParams Params;
+	UPROPERTY(EditAnywhere, Category="Importer Settings", meta = (ShowOnlyInnerProperties))
+	FPVImportTexture2DParams Params;
 
+	UPROPERTY(EditAnywhere, Transient, Category = DebugSettings, meta = (EditCondition = "bDebug", EditConditionHides))
+	FPVImportTexture2DDebugParams DebugParams;
+
+#if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "bDebug", EditConditionHides))
-	FPVImportStaticMeshDebugParams DebugParams;
+	TObjectPtr<UMaterialInterface> TextureVisualizationMaterial;
+#endif // WITH_EDITOR_ONLY_DATA
 };
 
-class FPVStaticMeshImporterElement : public FPVBaseElement
+class FPVExtractFromImageElement : public FPVBaseElement
 {
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
