@@ -151,10 +151,6 @@ namespace PV::ImportHelper
 		TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies
 	);
 
-	void ConnectDisconnectedBranches(FPVBranchHierarchyDescription& InOutBranchHierarchy);
-
-	void FuseCollinearBranches(FPVBranchHierarchyDescription& InOutBranchHierarchy);
-
 	void ComputeLengthFromRoot(
 		const UE::Geometry::FDynamicMesh3& DynamicMesh,
 		const FBooleanVertexAttribute& RootPointsAttribute,

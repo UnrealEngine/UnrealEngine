@@ -115,107 +115,7 @@ static void ComputeNormals(FDynamicMesh3& DynamicMesh)
 	}
 }
 
-static void ComputeVerticesCenterAndRadius_Internal_V1(
-	FDynamicMesh3& DynamicMesh, 
-	const TArray<int32>& TriangleIds,
-	FFloatVertexAttribute& VertexScaleAttribute
-)
-{	
-	// This function tries to find the center point of the branch/trunk for each vertex, it then moves the vertex to said center point and stores the
-	// branch radius in the VertexScale attribute
-	//
-	// The algorithm will perform a sphere overlap with a radius of 50cm, at 50cm behind the vertex normal. If it overlaps a vertex it will try to move the
-	// center point to lay between the current vertex, and the found vertex. It then performs another overlap, and repeats the process until it no longer overlaps any vertices.
-	// Once an opposing vertex has been found, an extra check is performed to make sure the normal of the closest triangle is facing away from the center point.
-	
-	const PV::DynamicMeshHelper::FFindMeshElemsResult ComponentVertexIndices = PV::DynamicMeshHelper::GetUniqueVertexIndices(DynamicMesh, TriangleIds);
-
-	FDynamicMeshAABBTree3 DynamicMeshAABBTree(&DynamicMesh, false);
-	DynamicMeshAABBTree.Build(TriangleIds);
-
-	const static auto ComputeRadius = [](const FVector& Point, const FVector& Normal, const FVector& QueryPosition)->double
-	{
-		// Compute radius of the ball that touches points p and q and whose center falls on the normal n from p
-		const FVector Delta = Point - QueryPosition;
-		const double Dist = Delta.Size();
-		const double CosTheta = Dist > 0 ? Normal.Dot(Delta) / Dist : 0;
-		return CosTheta > 0 ? Dist / (2 * CosTheta) : 0;
-	};
-
-	double NearestDistSqr = 0.f;
-
-	TArray<FVector> NewVertexPositions;
-	NewVertexPositions.SetNum(ComponentVertexIndices.Num());
-
-	TArray<float> Scales;
-	Scales.SetNum(ComponentVertexIndices.Num());
-
-	for (int32 i = 0; i < ComponentVertexIndices.Num(); ++i)
-	{
-		const int32 VertexIndex = ComponentVertexIndices[i];
-		const FVector& VertexPosition = DynamicMesh.GetVertex(VertexIndex);
-		const FVector VertexNormal = FVector(DynamicMesh.GetVertexNormal(VertexIndex));
-
-		NewVertexPositions[i] = VertexPosition;
-		Scales[i] = 0.5;
-
-		float Radius = 50; // 50cm
-		int32 OldPoint = INDEX_NONE;
-		FVector SphereCenter = VertexPosition - (FVector(VertexNormal) * Radius);
-			
-		int32 NearPoint = DynamicMeshAABBTree.FindNearestVertex(SphereCenter, NearestDistSqr, Radius);
-		while (NearPoint != INDEX_NONE)
-		{
-			// Get the position of the nearest point of the previous near point.
-			const FVector point_position = DynamicMesh.GetVertex(NearPoint);
-
-			// Computes the radius of a sphere that would fit spherically between these two positions
-			const float NewRadius = ComputeRadius(VertexPosition, VertexNormal, point_position);
-
-			Radius = FMath::Min(Radius, FMath::Max(NewRadius, 0));
-			// Sets the center of the lookup shere to be at the positions of the orignal position, minus the offset of the new found radius
-			SphereCenter = VertexPosition - VertexNormal * Radius;
-
-			// Stores the current near point as the old point for comparison
-			OldPoint = NearPoint;
-			NearPoint = DynamicMeshAABBTree.FindNearestVertex(SphereCenter, NearestDistSqr, Radius);
-
-			if (NearPoint == VertexIndex || OldPoint == NearPoint)
-			{ 
-				break; 
-			}
-		}
-
-		const int32 NearTriID = DynamicMeshAABBTree.FindNearestTriangle(SphereCenter, NearestDistSqr);
-		if (NearTriID == INDEX_NONE)
-		{
-			continue;
-		}
-
-		const FDistPoint3Triangle3d Query = FDynamicMeshQueries3::TriangleDistance(DynamicMesh, NearTriID, SphereCenter);
-		const FVector& ClosestTrianglePoint = Query.ClosestTrianglePoint;
-		const FVector ClosestTrianglePointNormal = DynamicMesh.GetTriBaryNormal(NearTriID, Query.TriangleBaryCoords[0], Query.TriangleBaryCoords[1], Query.TriangleBaryCoords[2]);
-
-		const FVector CenterDir = (SphereCenter - ClosestTrianglePoint).GetSafeNormal();
-		const double CenterDot = ClosestTrianglePointNormal.Dot(CenterDir);
-		if (CenterDot > 0) 
-		{
-			continue; 
-		}
-
-		Scales[i] = FMath::Max(Radius, 0.01);
-		NewVertexPositions[i] = SphereCenter;
-	}
-
-	for (int32 i = 0; i < ComponentVertexIndices.Num(); ++i)
-	{
-		const int32 VertexIndex = ComponentVertexIndices[i];
-		DynamicMesh.SetVertex(VertexIndex, NewVertexPositions[i]);
-		VertexScaleAttribute.SetValue(VertexIndex, Scales[i]);
-	}
-}
-
-static void ComputeVerticesCenterAndRadius_Internal_V2(
+static void ComputeVerticesCenterAndRadius_Internal(
 	FDynamicMesh3& DynamicMesh, 
 	const TArray<int32>& TriangleIds,
 	FFloatVertexAttribute& VertexScaleAttribute
@@ -375,32 +275,6 @@ static void ComputeVerticesCenterAndRadius_Internal_V2(
 			DynamicMesh.SetVertex(VertexIndex, NewVertexPositions[i]);
 			VertexScaleAttribute.SetValue(VertexIndex, Scales[i]);
 		}
-	}
-}
-
-static TAutoConsoleVariable<int32> ComputeVerticesCenterVersion(
-	TEXT("PVE.Import.ComputeVerticesCenter"),
-	2,
-	TEXT("PVE.Import.ComputeVerticesCenter {VERSION}"),
-	ECVF_Default
-);
-
-static void ComputeVerticesCenterAndRadius_Internal(
-	FDynamicMesh3& DynamicMesh, 
-	const TArray<int32>& TriangleIds,
-	FFloatVertexAttribute& VertexScaleAttribute
-)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeVerticesCenterAndRadius_Internal);
-
-	const int32 UseVersion = ComputeVerticesCenterVersion.GetValueOnAnyThread();
-	if (UseVersion == 1)
-	{
-		ComputeVerticesCenterAndRadius_Internal_V1(DynamicMesh, TriangleIds, VertexScaleAttribute);
-	}
-	else
-	{
-		ComputeVerticesCenterAndRadius_Internal_V2(DynamicMesh, TriangleIds, VertexScaleAttribute);
 	}
 }
 
@@ -648,327 +522,6 @@ static void FindEndPoints(
 
 		const bool bIsEndPoint = MaxDiff <= 1.0;
 		EndPointAttribute.SetValue(VertexIndex, bIsEndPoint);
-	}
-}
-
-static void ConnectBranchesToParent(
-	FDynamicMesh3& DynamicMesh,
-	const FBooleanVertexAttribute& RootPointAttribute,
-	FFloatVertexAttribute& VertexScaleAttribute,
-	FBooleanVertexAttribute& EndPointAttribute,
-	FBooleanVertexAttribute& FillerVertexAttribute
-)
-{
-	// Connects the ends of branch mesh components onto their parent (trunk or larger branch) components,
-	// so the combined DynamicMesh forms a single connected tree rather than a set of disjoint meshes.
-	//
-	// Node graph representation
-	//   Each connected component in the DynamicMesh is treated as one node in a graph.
-	//   - RootPoints  : vertices tagged on the trunk/root component; used as BFS seeds.
-	//   - EndPoints   : vertices at the open end of each branch component. Each EndPoint 
-	//                   generates one outgoing directed edge candidate toward
-	//                   whichever neighbouring component it is physically touching.
-	//   - Connections : candidate directed edges (SourceNode→TargetNode). Each connection records the
-	//                   closest non-filler edge on the target component and the alpha along that edge,
-	//                   so the edge can later be split precisely at the attachment point.
-	//
-	// Execution steps
-	//   1. Build candidate connections  – for every EndPoint, sphere-query nearby triangles, discard
-	//      same-component hits, and for each neighbouring node find the closest non-filler edge. Discard
-	//      candidates where the radii of the two vertices do not overlap (i.e. no physical adjacency).
-	//   2. BFS spanning-tree selection  – BFS from every RootPoint node; at each visited node, pick the
-	//      closest-distance incoming connection from each unvisited neighbour and mark it accepted.
-	//      This guarantees a cycle-free tree and a single attachment point per branch component.
-	//   3. Split target edges           – accepted connections are grouped by target edge and sorted by
-	//      alpha. Each edge is split with a tail-advancing pattern so earlier splits do not invalidate
-	//      later vertex IDs. Points within 1 cm of an existing endpoint snap to it to avoid degenerate
-	//      zero-length splits.
-	//   4. Weld EndPoints               – for each accepted connection, call MergeVertices to weld the
-	//      EndPoint vertex to the target vertex, keeping the target vertex's position. Both vertices are
-	//      unmarked as endpoints before the merge so they are no longer treated as open ends.
-
-	FMeshConnectedComponents ConnectedComponents(&DynamicMesh);
-	ConnectedComponents.FindConnectedVertices();
-
-	if (ConnectedComponents.Components.Num() == 1)
-	{
-		return;
-	}
-
-	const TArray<int32> EndPointVertexIndices = EndPointAttribute.FindAllNonZero();
-	const int32 NumEndPoints = EndPointVertexIndices.Num();
-
-	TArray<int32> VertexIndexToNodeIndex;
-	{
-		VertexIndexToNodeIndex.SetNum(DynamicMesh.MaxVertexID());
-		for (int32 i = 0; i < ConnectedComponents.Components.Num(); ++i)
-		{
-			for (int32 VertexID : ConnectedComponents.Components[i].Indices)
-			{
-				VertexIndexToNodeIndex[VertexID] = i;
-			}
-		}
-	}
-
-	using FConnectionArray = TArray<int32, TInlineAllocator<4>>;
-	struct FNode
-	{
-		FConnectionArray OutgoingConnections;
-		TMap<int32, FConnectionArray> IncomingConnections; // Maps OtherNodeIndex->ConnectionIndices
-	};
-
-	struct FConnection
-	{
-		int32 SourceNode;
-		int32 TargetNode;
-		int32 SourceEndPointIndex;
-		
-		FIndex2i TargetEdge;
-		FVector TargetPoint = FVector::ZeroVector;
-		float TargetPointEdgeAlpha = 0;
-		float Dist = 0;
-		float TargetPointScale = 0;
-	};
-
-	TArray<FNode> Nodes;
-	Nodes.SetNum(ConnectedComponents.Components.Num());
-
-	// Step 1: Build candidate connections.
-	TArray<FConnection> Connections;
-	{
-		const FDynamicMeshAABBTree3 DynamicMeshAABBTree(&DynamicMesh);
-		for (int32 EndPointIndex = 0; EndPointIndex < NumEndPoints; ++EndPointIndex)
-		{
-			const int32 EndPointVertexIndex = EndPointVertexIndices[EndPointIndex];
-			const FVector VertexPosition = DynamicMesh.GetVertex(EndPointVertexIndex);
-			const int32 EndPointNodeIndex = VertexIndexToNodeIndex[EndPointVertexIndex];
-			const float SearchRadius = 100.f; // TODO: Base this on the trunk radius?
-
-			// Potential optimization: FindTrianglesInRadius could return a large number of triangles, could use FDynamicMeshAABBTree3::FindNearestTriangle
-			const PV::DynamicMeshHelper::FFindMeshElemsResult CloseTriangles = PV::DynamicMeshHelper::FindTrianglesInRadius(DynamicMeshAABBTree, VertexPosition, SearchRadius);
-
-			TMap<int32, TArray<FIndex3i>> NodeToTriangles;
-			NodeToTriangles.Reserve(Nodes.Num());
-			for (const int32 TriangleID : CloseTriangles)
-			{
-				const FIndex3i Triangle = DynamicMesh.GetTriangle(TriangleID);
-				const int32 OtherNodeIndex = VertexIndexToNodeIndex[Triangle.A];
-				const bool bIsSameComponent = OtherNodeIndex == EndPointNodeIndex;
-				if (bIsSameComponent) // Ignore triangles on the same component as the EndPoint
-				{
-					continue;
-				}
-
-				NodeToTriangles.FindOrAdd(OtherNodeIndex).Add(Triangle);
-			}
-
-			for (const auto& [NodeIndex, Triangles] : NodeToTriangles)
-			{
-				FIndex2i ClosestEdge = FIndex2i(INDEX_NONE, INDEX_NONE);
-				FVector ClosestEdgePoint = FVector::ZeroVector;
-				float ClosestEdgeDistSqr = MAX_flt;
-				float ClosestPointScale = 0;
-				float ClosestPointEdgeAlpha = 0;
-				for (const FIndex3i& Triangle : Triangles)
-				{
-					for (int32 j = 0; j < 3; ++j)
-					{
-						FIndex2i Edge = FIndex2i(Triangle[j], Triangle[(j + 1) % 3]);
-						Edge.Sort();
-						if (FillerVertexAttribute.GetValue(Edge.A) || FillerVertexAttribute.GetValue(Edge.B))
-						{
-							continue;
-						}
-
-						const FVector VertexA = DynamicMesh.GetVertex(Edge.A);
-						const FVector VertexB = DynamicMesh.GetVertex(Edge.B);
-						const FVector ClosestPoint = FMath::ClosestPointOnSegment(VertexPosition, VertexA, VertexB);
-						const float DistSqr = (VertexPosition - ClosestPoint).SizeSquared();
-						if (DistSqr < ClosestEdgeDistSqr)
-						{
-							const float DistAlongOriginalEdge = (VertexA - ClosestPoint).Size();
-							const float OriginalEdgeSize = (VertexB - VertexA).Size();
-							const float EdgeAlpha = OriginalEdgeSize > 0 ? DistAlongOriginalEdge / OriginalEdgeSize : 0.f;
-							
-							const float VertexScaleA = VertexScaleAttribute.GetValue(Edge.A);
-							const float VertexScaleB = VertexScaleAttribute.GetValue(Edge.B);
-							const float ThisPointScale = VertexScaleAttribute.GetValue(EndPointVertexIndex);
-							const float TargetPointScale = FMath::Lerp(VertexScaleA, VertexScaleB, EdgeAlpha);
-							
-							const float Dist = DistSqr > 0 ? FMath::Sqrt(DistSqr) : 0;
-							if (Dist > (TargetPointScale + ThisPointScale) * 1.5f) // Do not connect if radii do not overlap
-							{
-								continue; 
-							}
-
-							ClosestEdge = Edge;
-							ClosestEdgePoint = ClosestPoint;
-							ClosestEdgeDistSqr = DistSqr;
-							ClosestPointScale = TargetPointScale;
-							ClosestPointEdgeAlpha = EdgeAlpha;
-						}
-					}
-				}
-
-				if (ClosestEdge.A == INDEX_NONE || ClosestEdge.B == INDEX_NONE)
-				{
-					continue;
-				}
-
-				FConnection& Connection = Connections.AddDefaulted_GetRef();
-				Connection.SourceNode = EndPointNodeIndex;
-				Connection.TargetNode = NodeIndex;
-				Connection.SourceEndPointIndex = EndPointIndex;
-				Connection.TargetPoint = ClosestEdgePoint;
-				Connection.Dist = ClosestEdgeDistSqr > 0 ? FMath::Sqrt(ClosestEdgeDistSqr) : 0;
-				Connection.TargetEdge = ClosestEdge;
-				Connection.TargetPointEdgeAlpha = ClosestPointEdgeAlpha;
-				Connection.TargetPointScale = ClosestPointScale;
-
-				Nodes[Connection.SourceNode].OutgoingConnections.Add(Connections.Num() - 1);
-				Nodes[Connection.TargetNode].IncomingConnections.FindOrAdd(Connection.SourceNode).Add(Connections.Num() - 1);
-			}
-		}
-	}
-
-	// Step 2: BFS from the root(s) to select one connection per node (spanning tree, no cycles)
-	TArray<bool> ConnectionFilter;
-	{
-		ConnectionFilter.SetNumZeroed(Connections.Num());
-
-		TArray<bool> ConectedNodes;
-		ConectedNodes.SetNumZeroed(Nodes.Num());
-
-		TQueue<int32> NodeQueue;
-
-		const TArray<int32> RootPointVertexIndices = RootPointAttribute.FindAllNonZero();
-		for (int32 RootPointVertexIndex : RootPointVertexIndices)
-		{
-			const int32 RootNodeIndex = VertexIndexToNodeIndex[RootPointVertexIndex];
-			NodeQueue.Enqueue(RootNodeIndex);
-			ConectedNodes[RootNodeIndex] = true;
-		}
-
-		int32 NodeIndex = INDEX_NONE;
-		while (NodeQueue.Dequeue(NodeIndex))
-		{
-			const FNode& Node = Nodes[NodeIndex];
-			for (const auto& [OtherNodeIndex, ConnectionIndices] : Node.IncomingConnections)
-			{
-				if (ConectedNodes[OtherNodeIndex])
-				{
-					continue;
-				}
-
-				int32 BestConnectionIndex = INDEX_NONE;
-				float BestConnectionScore = -1.f;
-				for (int32 ConnectionIndex : ConnectionIndices)
-				{
-					const FConnection& Connection = Connections[ConnectionIndex];
-					const float Score = (1.f / FMath::Max(Connection.Dist, 1.f));
-					if (Score > BestConnectionScore)
-					{
-						BestConnectionIndex = ConnectionIndex;
-						BestConnectionScore = Score;
-					}
-				}
-
-				ConnectionFilter[BestConnectionIndex] = true;
-				ConectedNodes[OtherNodeIndex] = true;
-				NodeQueue.Enqueue(OtherNodeIndex);
-			}
-		}
-	}
-
-	// Step 3: Split target edges and populate EndPointToVertexConnection for Step 4.
-	TArray<int32> EndPointToVertexConnection;
-	{
-		EndPointToVertexConnection.SetNum(EndPointVertexIndices.Num());
-		for (int32 EndPointIndex = 0; EndPointIndex < EndPointVertexIndices.Num(); ++EndPointIndex)
-		{
-			EndPointToVertexConnection[EndPointIndex] = INDEX_NONE;
-		}
-
-		// Group accepted connections by target edge so multi-split can be handled per edge.
-		TMap<FIndex2i, TArray<int32>> EdgeToAcceptedConnectionIndices;
-		for (int32 ConnectionIndex = 0; ConnectionIndex < Connections.Num(); ++ConnectionIndex)
-		{
-			if (ConnectionFilter[ConnectionIndex])
-			{
-				EdgeToAcceptedConnectionIndices.FindOrAdd(Connections[ConnectionIndex].TargetEdge).Add(ConnectionIndex);
-			}
-		}
-
-		for (auto& [Edge, ConnectionIndices] : EdgeToAcceptedConnectionIndices)
-		{
-			ConnectionIndices.Sort([&](int32 A, int32 B)
-			{
-				return Connections[A].TargetPointEdgeAlpha < Connections[B].TargetPointEdgeAlpha;
-			});
-
-			int32 TailA = Edge.A;
-			const int32 TailB = Edge.B;
-			for (const int32 ConnectionIndex : ConnectionIndices)
-			{
-				const FConnection& Connection = Connections[ConnectionIndex];
-
-				// If the target point is within 1cm of an existing tail endpoint, reuse that vertex to avoid a degenerate split.
-				const bool bSnapToTailA = DynamicMesh.GetVertex(TailA).Equals(Connection.TargetPoint, 1.f);
-				const bool bSnapToTailB = DynamicMesh.GetVertex(TailB).Equals(Connection.TargetPoint, 1.f);
-				if (bSnapToTailA)
-				{
-					EndPointToVertexConnection[Connection.SourceEndPointIndex] = TailA;
-					continue;
-				}
-				if (bSnapToTailB)
-				{
-					EndPointToVertexConnection[Connection.SourceEndPointIndex] = TailB;
-					continue;
-				}
-
-				FDynamicMesh3::FEdgeSplitInfo EdgeSplitInfo;
-				const UE::Geometry::EMeshResult SplitEdgeResult = DynamicMesh.SplitEdge(TailA, TailB, EdgeSplitInfo);
-				if (!ensure(SplitEdgeResult == UE::Geometry::EMeshResult::Ok))
-				{
-					continue;
-				}
-
-				DynamicMesh.SetVertex(EdgeSplitInfo.NewVertex, Connection.TargetPoint);
-				VertexScaleAttribute.SetValue(EdgeSplitInfo.NewVertex, Connection.TargetPointScale);
-				FillerVertexAttribute.SetValue(EdgeSplitInfo.NewVertex, false);
-
-				EndPointToVertexConnection[Connection.SourceEndPointIndex] = EdgeSplitInfo.NewVertex;
-				TailA = EdgeSplitInfo.NewVertex;
-			}
-		}
-	}
-
-	// Step 4: Connect each endpoint to its attachment vertex
-	for (int32 i = 0; i < EndPointVertexIndices.Num(); ++i)
-	{
-		const int32 EndPointVertexIndex = EndPointVertexIndices[i];
-		const int32 VertexToMergeWith = EndPointToVertexConnection[i];
-
-		if (VertexToMergeWith == INDEX_NONE)
-		{
-			continue;
-		}
-
-		EndPointAttribute.SetValue(EndPointVertexIndex, false);
-		EndPointAttribute.SetValue(VertexToMergeWith, false);
-
-		FDynamicMesh3::FMergeVerticesOptions MergeOptions;
-		MergeOptions.bAllowNonBoundaryBowtieCreation = true; // VertexToMergeWith is interior (created by SplitEdge)
-
-		FDynamicMesh3::FMergeVerticesInfo MergeInfo;
-		const UE::Geometry::EMeshResult MergeResult = DynamicMesh.MergeVertices(
-			VertexToMergeWith,   // KeepVid: the attachment point on the branch skeleton
-			EndPointVertexIndex, // DiscardVid: the endpoint being welded in
-			0.0,                 // InterpolationT: 0 = keep KeepVid's position exactly
-			MergeOptions,
-			MergeInfo
-		);
-		ensure(MergeResult == UE::Geometry::EMeshResult::Ok);
 	}
 }
 
@@ -1499,76 +1052,37 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 	}
 
 	TArray<FMeshBranchHierarchy> DynamicMeshBranchHierarchies;
+	ConnectAndTraceBranches(
+		DynamicMesh,
+		RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		FillerVertexAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		LengthFromRootAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		NextBranchPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
+	);
+	if (InDebugParams.DebugState == EPVImportStaticMeshDebugState::ConnectBranchesToParent)
+	{
+		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
+		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
+		RootPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		VertexScaleAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		FillerVertexAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		LengthFromRootAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		NextBranchPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+	}
 
-	static TAutoConsoleVariable<int32> ConnectBranchesToParentVersion(
-		TEXT("PVE.Import.ConnectBranchesToParent"),
-		2,
-		TEXT("PVE.Import.ConnectBranchesToParent {VERSION}"),
-		ECVF_Default
+	ExtractBranchHierarchies(
+		DynamicMesh, 
+		RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		NextBranchPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		LengthFromRootAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		DynamicMeshBranchHierarchies
 	);
 
-	const bool bUseNewConnectBranchesToParent = ConnectBranchesToParentVersion.GetValueOnAnyThread() == 2;
-	if (bUseNewConnectBranchesToParent)
-	{
-		ConnectAndTraceBranches(
-			DynamicMesh,
-			RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			FillerVertexAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			LengthFromRootAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			NextBranchPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
-		);
-		if (InDebugParams.DebugState == EPVImportStaticMeshDebugState::ConnectBranchesToParent)
-		{
-			FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
-			AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
-			RootPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
-			VertexScaleAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
-			EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
-			FillerVertexAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
-			LengthFromRootAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
-			NextBranchPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
-		}
-
-		ExtractBranchHierarchies(
-			DynamicMesh, 
-			RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			NextBranchPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			LengthFromRootAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			DynamicMeshBranchHierarchies
-		);
-	}
-	else
-	{
-		ConnectBranchesToParent(
-			DynamicMesh,
-			RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			FillerVertexAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
-		);
-		if (InDebugParams.DebugState == EPVImportStaticMeshDebugState::ConnectBranchesToParent)
-		{
-			FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
-			AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
-			EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
-		}
-
-		auto& FillerVertexAttribute = FillerVertexAttributeDefinition.GetOrAttachAttribute(DynamicMesh);
-		ComputeDynamicMeshBranchHierarchies(
-			DynamicMesh,
-			RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			LengthFromRootAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			NextBranchPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			[&](int32 VertexID) { return !FillerVertexAttribute.GetValue(VertexID); },
-			DynamicMeshBranchHierarchies
-		);
-	}
 
 	TArray<FPVBranchHierarchyDescription> BranchHierarchyDescriptions;
 	ConvertDynamicMeshBranchHierarchiesToBranchDescription(
