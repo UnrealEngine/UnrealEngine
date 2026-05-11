@@ -44,6 +44,7 @@
 #include "Logging/StructuredLog.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "MetaHumanCharacterEditorLog.h"
+#include "Misc/MessageDialog.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorMeshImportTool"
 
@@ -167,6 +168,25 @@ UInteractiveTool* UMetaHumanCharacterEditorMeshImportToolBuilder::BuildTool(cons
 {
 	UToolTarget* Target = InSceneState.TargetManager->BuildFirstSelectedTargetable(InSceneState, GetTargetRequirements());
 	check(Target);
+
+	// Check if the body state of the character matches the posed state of the target mesh. If not, it means the user has done some mesh edits outside of From Custom Mesh, and we should show a warning.
+	if (UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target))
+	{
+		if (!UMetaHumanCharacterEditorSubsystem::Get()->IsBodyStateMatchingTargetPosedState(MetaHumanCharacter, MetaHumanCharacter->LastTargetMeshKey))
+		{
+			EAppReturnType::Type Result =
+				FMessageDialog::Open
+				(
+					EAppMsgType::OkCancel,
+					FText::FromString(TEXT("Warning! We detect that you have done mesh edits outside of From Custom Mesh. If you proceed further, you will loose those mesh edits. Please make sure to save your preset or it will be lost. Proceed?"))
+				);
+
+			if (Result == EAppReturnType::Cancel)
+			{
+				return nullptr;
+			}
+		}
+	}
 
 	UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = NewObject<UMetaHumanCharacterEditorMeshImportTool>(InSceneState.ToolManager);
 	MeshImportTool->SetTarget(Target);
@@ -905,11 +925,6 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 		MeshImportProperties->CombinedMesh = LastKey.CombinedMesh;
 	}
 
-	if (!IsBodyStateMatchingTargetPosedState(LastKey))
-	{
-		UE_LOGF(LogMetaHumanCharacterEditor, Warning, "MetaHuman body state does not match the target posed state for the restored target mesh key.");
-	}
-
 	OnTargetMeshChange();
 
 	MeshImportProperties->UpdateKeyPointVisibility();
@@ -1381,54 +1396,6 @@ bool UMetaHumanCharacterEditorMeshImportTool::HasFaceCurves() const
 	return ContourMechanic && ContourMechanic->HasTrackingResults();
 }
 
-bool UMetaHumanCharacterEditorMeshImportTool::IsBodyStateMatchingTargetPosedState(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey) const
-{
-	if (InTargetMeshKey.BodyMesh.IsNull() && InTargetMeshKey.HeadMesh.IsNull() && InTargetMeshKey.CombinedMesh.IsNull())
-	{
-		return true;
-	}
-
-	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
-
-	// Load and deserialize the target posed body state for the given key
-	FSharedBuffer PosedBodyStateBuffer = MetaHumanCharacter->GetBodyTargetPoseStateData(InTargetMeshKey);
-	if (PosedBodyStateBuffer.IsNull())
-	{
-		return true;
-	}
-
-	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> TargetBodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
-	if (!TargetBodyState->Deserialize(PosedBodyStateBuffer))
-	{
-		return false;
-	}
-
-	// Compare GUI controls between the target posed state and the current body state
-	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> CurrentBodyState = Subsystem->GetBodyState(MetaHumanCharacter);
-
-	const TArray<float> TargetGuiControls = TargetBodyState->GetBodyModelCoefficients();
-	const TArray<float> CurrentGuiControls = CurrentBodyState->GetBodyModelCoefficients();
-
-	if (TargetGuiControls != CurrentGuiControls)
-	{
-		return false;
-	}
-
-	// Compare the face model coefficients stored at the time the target pose was serialized
-	// against the current face state's model coefficients
-	const TArray<float> StoredFaceCoefficients = MetaHumanCharacter->GetTargetFaceModelCoefficients(InTargetMeshKey);
-	if (StoredFaceCoefficients.IsEmpty())
-	{
-		return false;
-	}
-
-	TSharedRef<const FMetaHumanCharacterIdentity::FState> CurrentFaceState = Subsystem->GetFaceState(MetaHumanCharacter);
-	TArray<float> CurrentFaceModelCoefficients;
-	CurrentFaceState->GetFaceModelCoefficients(CurrentFaceModelCoefficients);
-
-	return StoredFaceCoefficients == CurrentFaceModelCoefficients;
-}
-
 void UMetaHumanCharacterEditorMeshImportTool::UpdateSelectedPointFromMechanic()
 {
 	FVector SelectedPos;
@@ -1540,11 +1507,6 @@ void UMetaHumanCharacterEditorMeshImportTool::OnTick(float InDeltaTime)
 {
 	if (bTargetMeshChangePending)
 	{
-		if (!IsBodyStateMatchingTargetPosedState(MeshImportProperties->GetTargetMeshKey()))
-		{
-			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "MetaHuman body state does not match the target posed state for the restored target mesh key.");
-		}
-		
 		bTargetMeshChangePending = false;
 		OnTargetMeshChange();
 	}

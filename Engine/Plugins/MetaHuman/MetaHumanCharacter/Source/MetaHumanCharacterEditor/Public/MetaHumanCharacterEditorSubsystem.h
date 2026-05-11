@@ -1709,7 +1709,6 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
 	EImportErrorCode GetJointsForBodyConformingFromDNA(const FString& InBodyDnaFilePath, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations);
-
 	
 	/* Conforms the body mesh to target parameters */
 	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
@@ -1771,6 +1770,9 @@ public:
 	
 	/* Returns if Async Conform process is pending */
 	bool IsAsyncConformPending(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter) const;
+
+	/* Returns if the body state is currently matching the target posed state for the given target mesh key */
+	bool IsBodyStateMatchingTargetPosedState(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey) const;
 	
 	/** 
 	 * Returns a reference to a delegate that fires on each conform async iteration

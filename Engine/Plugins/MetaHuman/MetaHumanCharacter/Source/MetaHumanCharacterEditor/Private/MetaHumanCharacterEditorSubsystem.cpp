@@ -7668,6 +7668,54 @@ bool UMetaHumanCharacterEditorSubsystem::IsAsyncConformPending(TNotNull<const UM
 	return false;
 }
 
+bool UMetaHumanCharacterEditorSubsystem::IsBodyStateMatchingTargetPosedState(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey) const
+{
+	if (InTargetMeshKey.BodyMesh.IsNull() && InTargetMeshKey.HeadMesh.IsNull() && InTargetMeshKey.CombinedMesh.IsNull())
+	{
+		return true;
+	}
+
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	// Load and deserialize the target posed body state for the given key
+	FSharedBuffer PosedBodyStateBuffer = InMetaHumanCharacter->GetBodyTargetPoseStateData(InTargetMeshKey);
+	if (PosedBodyStateBuffer.IsNull())
+	{
+		return true;
+	}
+
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> TargetBodyState = Subsystem->CopyBodyState(InMetaHumanCharacter);
+	if (!TargetBodyState->Deserialize(PosedBodyStateBuffer))
+	{
+		return false;
+	}
+
+	// Compare GUI controls between the target posed state and the current body state
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> CurrentBodyState = Subsystem->GetBodyState(InMetaHumanCharacter);
+
+	const TArray<float> TargetGuiControls = TargetBodyState->GetBodyModelCoefficients();
+	const TArray<float> CurrentGuiControls = CurrentBodyState->GetBodyModelCoefficients();
+
+	if (TargetGuiControls != CurrentGuiControls)
+	{
+		return false;
+	}
+
+	// Compare the face model coefficients stored at the time the target pose was serialized
+	// against the current face state's model coefficients
+	const TArray<float> StoredFaceCoefficients = InMetaHumanCharacter->GetTargetFaceModelCoefficients(InTargetMeshKey);
+	if (StoredFaceCoefficients.IsEmpty())
+	{
+		return false;
+	}
+
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> CurrentFaceState = Subsystem->GetFaceState(InMetaHumanCharacter);
+	TArray<float> CurrentFaceModelCoefficients;
+	CurrentFaceState->GetFaceModelCoefficients(CurrentFaceModelCoefficients);
+
+	return StoredFaceCoefficients == CurrentFaceModelCoefficients;
+}
+
 FOnAsyncMeshConformIteration& UMetaHumanCharacterEditorSubsystem::OnAsyncMeshConformIteration(TNotNull<const UMetaHumanCharacter*> InCharacter)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
