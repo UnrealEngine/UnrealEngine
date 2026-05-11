@@ -2264,7 +2264,7 @@ namespace UE::Mutable::Private
 
 		if (bInitialGeneration)
 		{
-			LODBegin = 0;
+			LODBegin = FirstLODAvailable;
 			LODEnd = NumLODs;
 			GeometryLODBegin = FirstLODResident;
 			GeometryLODEnd   = NumLODs;
