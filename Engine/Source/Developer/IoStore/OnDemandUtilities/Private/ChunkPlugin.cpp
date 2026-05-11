@@ -519,6 +519,8 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 		{
 			Input.EncryptionKeys.Add(KeyPair.Key, KeyPair.Value.Key);
 		}
+
+		UE_LOGF(LogIoStoreOnDemand, Display, "Found %d encryption keys", KeyChain.GetEncryptionKeys().Num());
 	}
 
 	if (FileMgr.DirectoryExists(*ContainerFolder) == false)
