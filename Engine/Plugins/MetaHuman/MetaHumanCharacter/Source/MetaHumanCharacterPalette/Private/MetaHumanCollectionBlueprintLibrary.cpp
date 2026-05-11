@@ -217,18 +217,25 @@ bool UMetaHumanCharacterInstanceParameterBlueprintLibrary::GetColorInstanceParam
 {
 	using namespace UE::MetaHuman::Private;
 
-	FLinearColor* ColorPtr = nullptr;
-	if (!GetInstanceParam(InInstanceParam, ColorPtr, UE_PROJECTION_MEMBER(FInstancedPropertyBag, template GetValueStruct<FLinearColor>)))
-	{	
-		return false;
-	}
-
-	// This should never happen, so make it a hard error in case the pointer is ever nullptr
-	check(ColorPtr);
-	
-	OutColor = *ColorPtr;
-
-	return true;
+	// Read the value while the property bag is still alive in this function's scope. Don't
+	// thread through GetInstanceParam, because FInstancedPropertyBag::GetValueStruct<T>(Name)
+	// returns a T* into the bag's storage, which would dangle once the bag goes out of scope.
+	return GetInstanceParam(
+		InInstanceParam,
+		OutColor,
+		[](const FInstancedPropertyBag& Bag, const FName Name) -> TValueOrError<FLinearColor, EPropertyBagResult>
+		{
+			const TValueOrError<FLinearColor*, EPropertyBagResult> Result = Bag.GetValueStruct<FLinearColor>(Name);
+			if (Result.HasError())
+			{
+				return MakeError(Result.GetError());
+			}
+			if (FLinearColor* ColorPtr = Result.GetValue())
+			{
+				return MakeValue(*ColorPtr);
+			}
+			return MakeError(EPropertyBagResult::TypeMismatch);
+		});
 }
 
 bool UMetaHumanCharacterInstanceParameterBlueprintLibrary::SetColorInstanceParameter(const FMetaHumanCharacterInstanceParameter& InInstanceParam, const FLinearColor& InColor)
