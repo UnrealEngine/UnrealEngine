@@ -868,34 +868,12 @@ void SCineAssemblySchemaWindow::AddAssociatedAsset(const UClass* AssetClass, TSo
 		return;
 	}
 
-	// Query the factory for the default asset name
-	FString DefaultName;
-
-	const IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	for (UFactory* Factory : AssetTools.GetNewAssetFactories())
-	{
-		if (Factory->GetSupportedClass() == AssetClass)
-		{
-			DefaultName = Factory->GetDefaultNewAssetName();
-			break;
-		}
-	}
-
-	if (DefaultName.IsEmpty())
-	{
-		DefaultName = FString::Printf(TEXT("New%s"), *AssetClass->GetName());
-	}
-
-	// Add a new associated asset to the template sequence
 	FAssemblyAssociatedAssetDesc NewAssetDesc;
 	NewAssetDesc.AssetClass = AssetClass;
-	NewAssetDesc.AssetName.Template = DefaultName;
 	NewAssetDesc.AssetID = FGuid::NewGuid();
 	NewAssetDesc.TemplateAsset = InTemplateAsset;
-
-	const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(AssetClass);
-	const FText DisplayName = AssetDefinition ? AssetDefinition->GetAssetDisplayName() : AssetClass->GetDisplayNameText();
-	NewAssetDesc.Label = SchemaToConfigure->MakeUniqueAssetLabel(DisplayName.ToString());
+	NewAssetDesc.AssetName.Template = UCineAssemblyEditorFunctionLibrary::GetDefaultAssetNameForClass(AssetClass);
+	NewAssetDesc.Label = UCineAssemblyEditorFunctionLibrary::MakeDefaultAssociatedAssetLabel(SchemaToConfigure, AssetClass);
 
 	SchemaToConfigure->TemplateSequence->Modify();
 	SchemaToConfigure->TemplateSequence->AssociatedAssets.Add(NewAssetDesc);
