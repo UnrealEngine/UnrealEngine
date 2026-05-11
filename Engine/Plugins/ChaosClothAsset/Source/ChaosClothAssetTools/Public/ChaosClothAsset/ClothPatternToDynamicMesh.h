@@ -21,7 +21,8 @@ namespace UE::Chaos::ClothAsset
 * When VertexDataType = EClothPatternVertexType::Sim3D, this generates a welded mesh (with native welded indexing) when PatternIndex = INDEX_NONE,
 *	and an unwelded (with native 2D unwelded indexing) when PatternIndex is a valid SimPattern Index.
 * Use MaterialOffset to specify an offset into the material group ID, and run a Fix up on any triangles without valid material IDs.
-* When MaterialOffset is INDEX_NONE, no offset is applied and nbo fix up is run. 
+* When MaterialOffset is INDEX_NONE, no offset is applied and no fix up is run.
+* Use bConvertWeightMaps to turn the cloth collection weight maps into a Dynamic Mesh attribute.
 */
 class FClothPatternToDynamicMesh
 {
@@ -34,7 +35,8 @@ public:
 		UE::Geometry::FDynamicMesh3& MeshOut,
 		bool bDisableAttributes = false,
 		int32 MaterialOffset = INDEX_NONE,
-		bool bFlip2DSimFaces = false);
+		bool bFlip2DSimFaces = false,
+		bool bConvertWeightMaps = true);
 
 	UE_API void Convert(
 		const UChaosClothAsset* ClothAssetMeshIn,
@@ -42,8 +44,9 @@ public:
 		int32 PatternIndex,
 		EClothPatternVertexType VertexDataType,
 		UE::Geometry::FDynamicMesh3& MeshOut,
-		int32 MaterialOffset = INDEX_NONE, 
-		bool bFlip2DSimFaces = false);
+		int32 MaterialOffset = INDEX_NONE,
+		bool bFlip2DSimFaces = false,
+		bool bConvertWeightMaps = true);
 };
 
 }	// namespace UE::Chaos::ClothAsset
