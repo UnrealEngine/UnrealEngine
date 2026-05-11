@@ -11,6 +11,11 @@
 // TraceInsights
 #include "Insights/ObjectProfiler/ViewModels/AssetInfoNode.h"
 
+#if WITH_EDITOR
+class FAssetThumbnail;
+class FAssetThumbnailPool;
+#endif
+
 namespace UE::Insights
 {
 	class FBaseTreeNode;
@@ -44,7 +49,8 @@ public:
 	void Construct(const FArguments& InArgs);
 
 	void Reset() {}
-	void OnClose() {}
+
+	void OnClose();
 
 	void SetParentWindow(TSharedPtr<SObjectProfilerWindow> InParentWindow)
 	{
@@ -104,6 +110,11 @@ private:
 
 	TSharedPtr<SListView<TSharedPtr<FAssetInfoNode>>> ListView;
 	TSharedPtr<SScrollBar> ExternalScrollbar;
+
+#if WITH_EDITOR
+	TSharedPtr<FAssetThumbnail> AssetThumbnail;
+	TSharedPtr<FAssetThumbnailPool> AssetThumbnailPool;
+#endif
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
