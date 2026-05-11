@@ -57,6 +57,7 @@ public:
 	virtual bool Next() override;
 	virtual bool Close() override;
 	virtual void Deinitialize() override;
+	virtual TSharedPtr<FMediaTextureSampleQueue> GetTextureSampleQueue() const override;
 	//~ End IMediaStreamPlayer
 
 #if WITH_EDITOR

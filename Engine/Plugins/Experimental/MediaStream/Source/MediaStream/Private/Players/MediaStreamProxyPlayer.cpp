@@ -62,6 +62,19 @@ void UMediaStreamProxyPlayer::Deinitialize()
 	ProxyStream = nullptr;
 }
 
+TSharedPtr<FMediaTextureSampleQueue> UMediaStreamProxyPlayer::GetTextureSampleQueue() const
+{
+	if (UMediaStream* MediaStream = GetSourceStream())
+	{
+		if (const TScriptInterface<IMediaStreamPlayer> MediaStreamPlayer = MediaStream->GetPlayer())
+		{
+			return MediaStreamPlayer->GetTextureSampleQueue();
+		}
+	}
+
+	return nullptr;
+}
+
 #if WITH_EDITOR
 void UMediaStreamProxyPlayer::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
 {

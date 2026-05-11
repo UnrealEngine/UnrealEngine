@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MediaSampleQueue.h"
 #include "UObject/Interface.h"
 
 #include "MediaStreamEnums.h"
@@ -235,4 +236,9 @@ public:
 	 * Called by the Media Stream when it is done with this Media Stream Player.
 	 */
 	virtual void Deinitialize() = 0;
+
+	/**
+	 * @return Texture sample queue used by this player as video sink and shared with the media texture.
+	 */
+	virtual TSharedPtr<FMediaTextureSampleQueue> GetTextureSampleQueue() const = 0;
 };

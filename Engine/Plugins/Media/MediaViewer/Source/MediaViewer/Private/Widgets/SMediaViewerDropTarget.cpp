@@ -10,14 +10,17 @@
 #include "ContentBrowserModule.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "Editor.h"
+#include "Engine/Texture2D.h"
 #include "FileMediaSource.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "IContentBrowserSingleton.h"
 #include "IMediaEventSink.h"
 #include "IMediaStreamPlayer.h"
-#include "ImageViewers/MediaSourceImageViewer.h"
 #include "IMediaViewerModule.h"
+#include "ImageUtils.h"
+#include "ImageViewers/MediaSourceImageViewer.h"
+#include "ImageViewers/Texture2DImageViewer.h"
 #include "ImgMediaSource.h"
 #include "Input/DragAndDrop.h"
 #include "Library/MediaViewerLibrary.h"
@@ -30,18 +33,119 @@
 #include "SDropTarget.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
+#include "TimerManager.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/MediaViewerLibraryItemDragDropOperation.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SFrameRatePicker.h"
+#include "Widgets/SMediaViewerDropTargetInternal.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SMediaViewerDropTarget"
+
+namespace UE::MediaViewer::Private
+{
+
+FFrameRate FindClosestCommonFrameRate(float InRate)
+{
+	FFrameRate BestMatch(24, 1);	// ImgMediaSource Default
+
+	if (InRate <= 0.0f)
+	{
+		return BestMatch;
+	}
+
+	float BestDiff = FMath::Abs(BestMatch.AsDecimal() - static_cast<double>(InRate));
+
+	for (const FCommonFrameRateInfo& Info : FCommonFrameRates::GetAll())
+	{
+		const float Diff = FMath::Abs(Info.FrameRate.AsDecimal() - static_cast<double>(InRate));
+
+		if (Diff < BestDiff)
+		{
+			BestDiff = Diff;
+			BestMatch = Info.FrameRate;
+		}
+	}
+
+	return BestMatch;
+}
+
+bool GetFrameNumberAndStem(const FString& InFilename, const FString& InExtension, int32& OutFrameNumber, FString& OutStem)
+{
+	// Start scanning from the right, skipping the extension (and its dot).
+	int32 Index = InFilename.Len() - 1 - InExtension.Len();
+
+	// Skip the dot before the extension.
+	if (Index >= 0 && InFilename[Index] == TEXT('.'))
+	{
+		--Index;
+	}
+
+	// Find the first digit from the right.
+	for (; Index >= 0; --Index)
+	{
+		if (FChar::IsDigit(InFilename[Index]))
+		{
+			break;
+		}
+	}
+
+	if (Index < 0)
+	{
+		return false;
+	}
+
+	const int32 LastDigitIndex = Index;
+
+	// Find the start of the digit sequence.
+	for (; Index >= 0; --Index)
+	{
+		if (!FChar::IsDigit(InFilename[Index]))
+		{
+			break;
+		}
+	}
+
+	++Index;
+
+	const FString NumberString = InFilename.Mid(Index, LastDigitIndex - Index + 1);
+
+	// Skip leading zeros when counting significant digits; zero-padded sequence
+	// filenames (e.g. "frame_00000042.png") are common and shouldn't be rejected.
+	// Stop one before the end so a string of all zeros still has one digit to parse.
+	int32 FirstNonZeroIndex = 0;
+	while (FirstNonZeroIndex < NumberString.Len() - 1 && NumberString[FirstNonZeroIndex] == TEXT('0'))
+	{
+		++FirstNonZeroIndex;
+	}
+	const int32 SignificantDigits = NumberString.Len() - FirstNonZeroIndex;
+
+	// Hard-cap significant digits to avoid Atoi64 overflow UB. int32 fits ~10 digits
+	// (MAX_int32 = 2147483647), which is far more than any real frame sequence.
+	if (SignificantDigits > 10)
+	{
+		return false;
+	}
+
+	const int64 ParsedNumber = FCString::Atoi64(*NumberString);
+	if (ParsedNumber < 0 || ParsedNumber > MAX_int32)
+	{
+		return false;
+	}
+
+	OutStem = InFilename.Left(Index);
+	OutFrameNumber = static_cast<int32>(ParsedNumber);
+
+	return true;
+}
+
+} // namespace UE::MediaViewer::Private
 
 namespace
 {
@@ -166,90 +270,14 @@ private:
 };
 
 /**
- * Converts a float frame rate to the nearest FFrameRate from the common frame rate presets.
- * Falls back to FFrameRate(30, 1) if no match is found.
- */
-FFrameRate FindClosestCommonFrameRate(float InRate)
-{
-	FFrameRate BestMatch(30, 1);
-
-	if (InRate <= 0.0f)
-	{
-		return BestMatch;
-	}
-
-	float BestDiff = FMath::Abs(BestMatch.AsDecimal() - static_cast<double>(InRate));
-
-	for (const FCommonFrameRateInfo& Info : FCommonFrameRates::GetAll())
-	{
-		const float Diff = FMath::Abs(Info.FrameRate.AsDecimal() - static_cast<double>(InRate));
-
-		if (Diff < BestDiff)
-		{
-			BestDiff = Diff;
-			BestMatch = Info.FrameRate;
-		}
-	}
-
-	return BestMatch;
-}
-
-/**
- * Extracts a trailing frame number from a filename, ignoring the file extension.
- * For example, "render.0042.exr" yields 42, "frame_001.png" yields 1.
- * Based on the same logic as FImgMediaLoader::GetNumberAtEndOfString().
- */
-bool GetFrameNumberFromFilename(const FString& InFilename, const FString& InExtension, int32& OutFrameNumber)
-{
-	// Start scanning from the right, skipping the extension (and its dot).
-	int32 Index = InFilename.Len() - 1 - InExtension.Len();
-
-	// Skip the dot before the extension.
-	if (Index >= 0 && InFilename[Index] == TEXT('.'))
-	{
-		--Index;
-	}
-
-	// Find the first digit from the right.
-	for (; Index >= 0; --Index)
-	{
-		if (FChar::IsDigit(InFilename[Index]))
-		{
-			break;
-		}
-	}
-
-	if (Index < 0)
-	{
-		return false;
-	}
-
-	const int32 LastDigitIndex = Index;
-
-	// Find the start of the digit sequence.
-	for (; Index >= 0; --Index)
-	{
-		if (!FChar::IsDigit(InFilename[Index]))
-		{
-			break;
-		}
-	}
-
-	++Index;
-
-	const FString NumberString = InFilename.Mid(Index, LastDigitIndex - Index + 1);
-	OutFrameNumber = FCString::Atoi(*NumberString);
-
-	return true;
-}
-
-/**
  * Returns true if the file has an extension registered as an image media source.
  * Uses SpawnMediaSourceForString to check whether the extension produces a UImgMediaSource,
  * with results cached per extension to avoid repeated object creation.
  */
 bool HasSupportedImageExtension(const FString& InFilePath)
 {
+	// Game-thread only: TSet is not thread-safe and Slate drop callbacks always
+	// run on the game thread.
 	static TSet<FString> SupportedExtensions;
 	static TSet<FString> UnsupportedExtensions;
 
@@ -279,6 +307,167 @@ bool HasSupportedImageExtension(const FString& InFilePath)
 	}
 
 	return bIsImageSource;
+}
+
+/**
+ * Owns the OnMediaEvent subscription created when an image sequence is dropped.
+ *
+ * Lifecycle:
+ *  - Created via Attach() and held alive solely by the lambda capture on the player.
+ *  - 1st MediaOpened: defer to next tick to show the frame-rate dialog,
+ *    so we don't pump a nested Slate input loop inside the broadcast.
+ *  - Cancel:        seek nothing, schedule removal.
+ *  - Same rate:     seek now, schedule removal.
+ *  - Rate changed:  re-open the source; the 2nd MediaOpened seeks and schedules removal.
+ *
+ * The handle removal is always deferred to next tick to avoid mutating the
+ * delegate's invocation list while it is being broadcast. bDone is also set
+ * synchronously so any in-flight broadcasts after the latch become no-ops.
+ */
+class FSequenceOpenHandler : public TSharedFromThis<FSequenceOpenHandler>
+{
+public:
+	using FShowDialogFn = TFunction<bool(FFrameRate& /*OutRate*/, const FFrameRate& /*InDefault*/)>;
+
+	static void Attach(UMediaPlayer* InPlayer, UImgMediaSource* InSource, int32 InSeekFrame, FShowDialogFn InShowDialog);
+
+private:
+	FSequenceOpenHandler(UMediaPlayer* InPlayer, UImgMediaSource* InSource, int32 InSeekFrame, FShowDialogFn InShowDialog)
+		: WeakPlayer(InPlayer)
+		, WeakSource(InSource)
+		, SeekFrame(InSeekFrame)
+		, ShowDialogFn(MoveTemp(InShowDialog))
+	{}
+
+	void HandleMediaEvent(EMediaEvent InEvent);
+	void ShowDialogAndSeek();
+	void SeekToDroppedFrame(UMediaPlayer& InPlayer, double InFramesPerSecond) const;
+	void ScheduleHandleRemoval();
+
+	TWeakObjectPtr<UMediaPlayer> WeakPlayer;
+	TWeakObjectPtr<UImgMediaSource> WeakSource;
+	int32 SeekFrame = 0;
+	FShowDialogFn ShowDialogFn;
+	bool bDialogShown = false;
+	bool bDone = false;
+	FDelegateHandle EventHandle;
+};
+
+void FSequenceOpenHandler::Attach(UMediaPlayer* InPlayer, UImgMediaSource* InSource, int32 InSeekFrame, FShowDialogFn InShowDialog)
+{
+	if (!InPlayer)
+	{
+		return;
+	}
+
+	TSharedRef<FSequenceOpenHandler> Handler = MakeShareable(new FSequenceOpenHandler(InPlayer, InSource, InSeekFrame, MoveTemp(InShowDialog)));
+
+	Handler->EventHandle = InPlayer->OnMediaEvent().AddLambda(
+		[Handler](EMediaEvent InEvent)
+		{
+			Handler->HandleMediaEvent(InEvent);
+		});
+}
+
+void FSequenceOpenHandler::HandleMediaEvent(EMediaEvent InEvent)
+{
+	if (InEvent != EMediaEvent::MediaOpened || bDone)
+	{
+		return;
+	}
+
+	if (!bDialogShown)
+	{
+		bDialogShown = true;
+
+		if (GEditor)
+		{
+			// Defer to next tick: showing a modal dialog from inside the OnMediaEvent
+			// broadcast pumps a nested Slate input loop and can re-enter this handler.
+			TSharedRef<FSequenceOpenHandler> Self = AsShared();
+			GEditor->GetTimerManager()->SetTimerForNextTick([Self]() { Self->ShowDialogAndSeek(); });
+			return;
+		}
+	}
+
+	// Second open after a frame-rate change. Seek to the dropped frame.
+	if (UMediaPlayer* Player = WeakPlayer.Get())
+	{
+		const float PlayerRate = Player->GetVideoTrackFrameRate(INDEX_NONE, INDEX_NONE);
+		SeekToDroppedFrame(*Player, static_cast<double>(PlayerRate));
+	}
+
+	ScheduleHandleRemoval();
+}
+
+void FSequenceOpenHandler::ShowDialogAndSeek()
+{
+	UMediaPlayer* Player = WeakPlayer.Get();
+	if (!Player)
+	{
+		return;
+	}
+
+	const float PlayerRate = Player->GetVideoTrackFrameRate(INDEX_NONE, INDEX_NONE);
+	const FFrameRate DefaultFrameRate = UE::MediaViewer::Private::FindClosestCommonFrameRate(PlayerRate);
+
+	FFrameRate SelectedFrameRate;
+
+	if (!ShowDialogFn(SelectedFrameRate, DefaultFrameRate))
+	{
+		// User canceled - leave the viewer showing the first frame.
+		ScheduleHandleRemoval();
+		return;
+	}
+
+	// If the user changed the rate, re-open with the override applied.
+	// The second MediaOpened broadcast will route back through HandleMediaEvent.
+	if (!FMath::IsNearlyEqual(SelectedFrameRate.AsDecimal(), DefaultFrameRate.AsDecimal(), 0.01))
+	{
+		if (UImgMediaSource* Source = WeakSource.Get())
+		{
+			Source->FrameRateOverride = SelectedFrameRate;
+			Player->Close();
+			Player->OpenSource(Source); //todo: OpenSourceWithOptions
+			return;
+		}
+	}
+
+	// Same rate as detected - seek to the dropped frame.
+	SeekToDroppedFrame(*Player, SelectedFrameRate.AsDecimal());
+	ScheduleHandleRemoval();
+}
+
+void FSequenceOpenHandler::SeekToDroppedFrame(UMediaPlayer& InPlayer, double InFramesPerSecond) const
+{
+	if (SeekFrame <= 0 || InFramesPerSecond <= 0.0)
+	{
+		return;
+	}
+
+	// Mid-frame seek lands unambiguously inside the target frame's
+	// [N/fps, (N+1)/fps) interval, avoiding tick-rounding off-by-ones.
+	const double SeekSeconds = (static_cast<double>(SeekFrame) + 0.5) / InFramesPerSecond;
+	InPlayer.Seek(FTimespan::FromSeconds(SeekSeconds));
+}
+
+void FSequenceOpenHandler::ScheduleHandleRemoval()
+{
+	bDone = true;
+	
+	if (!GEditor)
+	{
+		return;
+	}
+
+	TSharedRef<FSequenceOpenHandler> Self = AsShared();
+	GEditor->GetTimerManager()->SetTimerForNextTick([Self]()
+	{
+		if (UMediaPlayer* Player = Self->WeakPlayer.Get())
+		{
+			Player->OnMediaEvent().Remove(Self->EventHandle);
+		}
+	});
 }
 
 } // anonymous namespace
@@ -408,7 +597,7 @@ FReply SMediaViewerDropTarget::OnDropped(const FGeometry& InGeometry, const FDra
 
 	if (TSharedPtr<FExternalDragOperation> FileOp = InDragDropEvent.GetOperationAs<FExternalDragOperation>())
 	{
-		HandleDroppeFileOp(*FileOp);
+		HandleDroppedFileOp(*FileOp);
 		return FReply::Handled();
 	}
 
@@ -487,7 +676,7 @@ void SMediaViewerDropTarget::HandleDroppedAssets(const TArrayView<FAssetData> In
 	}
 }
 
-void SMediaViewerDropTarget::HandleDroppeFileOp(const FExternalDragOperation& InFileDragDropOp)
+void SMediaViewerDropTarget::HandleDroppedFileOp(const FExternalDragOperation& InFileDragDropOp)
 {
 	if (CreateAndSetImageSequence(InFileDragDropOp))
 	{
@@ -554,7 +743,6 @@ bool SMediaViewerDropTarget::CreateAndSetImageSequence(const FExternalDragOperat
 		return false;
 	}
 
-	int32 DroppedFrameNumber = 0;
 	bool bSingleFrameDrop = false;
 
 	// Drag and drop a directory - open as image sequence
@@ -605,11 +793,42 @@ bool SMediaViewerDropTarget::CreateAndSetImageSequence(const FExternalDragOperat
 
 	if (bSingleFrameDrop)
 	{
-		// Determine if the file is part of a numbered image sequence or a standalone image.
-		const bool bIsSequenceFrame = IsImageSequenceFile(Files[0], DroppedFrameNumber);
+		int32 DroppedFrameNumber = 0;
+		int32 FirstFrameNumber = 0;
+		const bool bIsSequenceFrame = DetectImageSequence(Files[0], DroppedFrameNumber, FirstFrameNumber);
 
-		const FString Extension = FPaths::GetExtension(Files[0]).ToLower();
-		const int32 FirstFrameNumber = bIsSequenceFrame ? GetFirstFrameNumber(ImageSequencePath, Extension) : 0;
+		// Standalone image (not part of a sequence): load directly as a transient texture.
+		// FImgMediaPlayer cannot open a single specific file in a populated folder, so going
+		// through it here would scan unrelated siblings (UE-373622).
+		if (!bIsSequenceFrame)
+		{
+			UTexture2D* Texture = FImageUtils::ImportFileAsTexture2D(Files[0]);
+
+			if (!Texture)
+			{
+				return false;
+			}
+
+			// Show the source filename (with extension) in the viewer. Passing an explicit
+			// display name avoids renaming the UObject — UObject names cannot contain dots,
+			// so the extension would otherwise be lost.
+			const FText DisplayName = FText::FromString(FPaths::GetCleanFilename(Files[0]));
+			TSharedRef<FTexture2DImageViewer> ImageViewer = MakeShared<FTexture2DImageViewer>(Texture, DisplayName);
+
+			// Swap images and then replace first image.
+			if (bForceComparisonView && Position == EMediaImageViewerPosition::First)
+			{
+				Delegates->SwapAB.Execute();
+				Delegates->SetABView.Execute();
+				Delegates->SetABOrientation.Execute(Orient_Horizontal);
+			}
+
+			Delegates->SetImageViewer.Execute(Position, ImageViewer);
+
+			return true;
+		}
+
+		// Sequence frame: open the directory as an ImgMediaSource and seek to the dropped frame.
 		const int32 SeekFrame = DroppedFrameNumber - FirstFrameNumber;
 
 		// Use the registered spawn delegate to create the appropriate source type.
@@ -637,82 +856,13 @@ bool SMediaViewerDropTarget::CreateAndSetImageSequence(const FExternalDragOperat
 				Config.bPlayOnOpen = false;
 				StreamPlayer->SetPlayerConfig(Config);
 
-				// For sequence frames, show the frame rate dialog and seek after media opens.
-				if (bIsSequenceFrame)
+				if (UMediaPlayer* Player = StreamPlayer->GetPlayer())
 				{
-					if (UMediaPlayer* Player = StreamPlayer->GetPlayer())
-					{
-						TWeakObjectPtr<UMediaPlayer> WeakPlayer = Player;
-						TWeakObjectPtr<UImgMediaSource> WeakSource = ImgSource;
-
-						// Track whether the dialog has been shown so we don't repeat it on re-open.
-						TSharedRef<bool> bDialogShown = MakeShared<bool>(false);
-
-						Player->OnMediaEvent().AddLambda([WeakPlayer, WeakSource, SeekFrame, bDialogShown](EMediaEvent Event)
+					FSequenceOpenHandler::Attach(Player, ImgSource, SeekFrame,
+						[](FFrameRate& OutRate, const FFrameRate& InDefault)
 						{
-							if (Event != EMediaEvent::MediaOpened)
-							{
-								return;
-							}
-
-							UMediaPlayer* StrongPlayer = WeakPlayer.Get();
-
-							if (!StrongPlayer)
-							{
-								return;
-							}
-
-							if (!*bDialogShown)
-							{
-								*bDialogShown = true;
-
-								// Query the frame rate that the reader detected from the file.
-								const float DetectedRate = StrongPlayer->GetVideoTrackFrameRate(INDEX_NONE, INDEX_NONE);
-								const FFrameRate DefaultFrameRate = FindClosestCommonFrameRate(DetectedRate);
-
-								FFrameRate SelectedFrameRate;
-
-								if (!ShowFrameRatePickerDialog(SelectedFrameRate, DefaultFrameRate))
-								{
-									// User cancelled - leave the viewer showing the first frame.
-									return;
-								}
-
-								// If the user changed the rate, re-open with the override applied.
-								if (!FMath::IsNearlyEqual(SelectedFrameRate.AsDecimal(), DefaultFrameRate.AsDecimal(), 0.01))
-								{
-									if (UImgMediaSource* Source = WeakSource.Get())
-									{
-										Source->FrameRateOverride = SelectedFrameRate;
-										StrongPlayer->Close();
-										StrongPlayer->OpenSource(Source);
-
-										// The second MediaOpened will handle seeking below.
-										return;
-									}
-								}
-
-								// Same rate as detected - seek to the dropped frame.
-								if (SeekFrame > 0)
-								{
-									const double SeekSeconds = static_cast<double>(SeekFrame) / SelectedFrameRate.AsDecimal();
-									StrongPlayer->Seek(FTimespan::FromSeconds(SeekSeconds));
-								}
-							}
-							else
-							{
-								// Second open after a frame rate change - seek to the dropped frame.
-								if (SeekFrame > 0)
-								{
-									if (UImgMediaSource* Source = WeakSource.Get())
-									{
-										const double SeekSeconds = static_cast<double>(SeekFrame) / Source->FrameRateOverride.AsDecimal();
-										StrongPlayer->Seek(FTimespan::FromSeconds(SeekSeconds));
-									}
-								}
-							}
+							return ShowFrameRatePickerDialog(OutRate, InDefault);
 						});
-					}
 				}
 			}
 		}
@@ -807,7 +957,7 @@ bool SMediaViewerDropTarget::CreateAndSetImageSequence(const FExternalDragOperat
 	return true;
 }
 
-bool SMediaViewerDropTarget::IsImageSequenceFile(const FString& InFilePath, int32& OutFrameNumber)
+bool DetectImageSequence(const FString& InFilePath, int32& OutDroppedFrameNumber, int32& OutFirstFrameNumber)
 {
 	if (!HasSupportedImageExtension(InFilePath))
 	{
@@ -815,39 +965,54 @@ bool SMediaViewerDropTarget::IsImageSequenceFile(const FString& InFilePath, int3
 	}
 
 	const FString Extension = FPaths::GetExtension(InFilePath).ToLower();
-	const FString Filename = FPaths::GetCleanFilename(InFilePath);
+	const FString DroppedFilename = FPaths::GetCleanFilename(InFilePath);
+	const FString DirectoryPath = FPaths::GetPath(InFilePath);
 
-	return GetFrameNumberFromFilename(Filename, Extension, OutFrameNumber);
-}
+	int32 DroppedFrameNumber = 0;
+	FString DroppedStem;
+	if (!GetFrameNumberAndStem(DroppedFilename, Extension, DroppedFrameNumber, DroppedStem))
+	{
+		return false;
+	}
 
-int32 SMediaViewerDropTarget::GetFirstFrameNumber(const FString& InDirectoryPath, const FString& InExtension)
-{
 	TArray<FString> FoundFiles;
-	IFileManager::Get().FindFiles(FoundFiles, *FPaths::Combine(InDirectoryPath, TEXT("*")), true, false);
+	IFileManager::Get().FindFiles(FoundFiles, *DirectoryPath, *Extension);
 
-	int32 MinFrameNumber = 0;
-	bool bFoundAny = false;
+	int32 MatchCount = 0;
+	int32 FirstFrameNumber = DroppedFrameNumber;
 
 	for (const FString& File : FoundFiles)
 	{
-		if (FPaths::GetExtension(File).ToLower() != InExtension)
+		// Strict: every same-extension file must have a trailing frame number and share the
+		// dropped file's stem. The image media player would otherwise pull these stray files
+		// into the sequence and produce broken playback (UE-373622). Bail out and let the
+		// caller load the dropped file as a single image instead.
+		int32 SiblingFrameNumber = 0;
+		FString SiblingStem;
+
+		if (!GetFrameNumberAndStem(File, Extension, SiblingFrameNumber, SiblingStem))
 		{
-			continue;
+			return false;
 		}
 
-		int32 FrameNumber = 0;
-
-		if (GetFrameNumberFromFilename(File, InExtension, FrameNumber))
+		if (!SiblingStem.Equals(DroppedStem, ESearchCase::IgnoreCase))
 		{
-			if (!bFoundAny || FrameNumber < MinFrameNumber)
-			{
-				MinFrameNumber = FrameNumber;
-				bFoundAny = true;
-			}
+			return false;
 		}
+
+		++MatchCount;
+		FirstFrameNumber = FMath::Min(FirstFrameNumber, SiblingFrameNumber);
 	}
 
-	return MinFrameNumber;
+	// The dropped file plus at least one sibling.
+	if (MatchCount < 2)
+	{
+		return false;
+	}
+
+	OutDroppedFrameNumber = DroppedFrameNumber;
+	OutFirstFrameNumber = FirstFrameNumber;
+	return true;
 }
 
 bool SMediaViewerDropTarget::ShowFrameRatePickerDialog(FFrameRate& OutFrameRate, const FFrameRate& InDefaultFrameRate)

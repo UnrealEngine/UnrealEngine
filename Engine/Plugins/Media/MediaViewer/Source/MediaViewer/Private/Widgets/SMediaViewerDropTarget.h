@@ -56,8 +56,8 @@ protected:
 
 	FReply OnDropped(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent);
 
-	/** 
-	 * Takes the dragged library item(s) and displays them in the viewer. 
+	/**
+	 * Takes the dragged library item(s) and displays them in the viewer.
 	 * If one is dragged, it will replace the current image viewer.
 	 * If 2 or more are dragged, the first 2 will be put in comparison mode, replacing whatever is being shown.
 	 */
@@ -69,14 +69,15 @@ protected:
 	 * If 2 or more are dragged, the first 2 will be put in comparison mode, replacing whatever is being shown.
 	 */
 	void HandleDroppedAssets(const TArrayView<FAssetData> InDroppedAssets);
-	
+
 	/**
-	 * Takes the dragged files and either attempts to open them as a media source (video/images/etc.)
-	 * Does not support solo images, only a directory or group of images for an image media source.
+	 * Takes the dragged files and attempts to open them.
+	 * Single standalone images are loaded as a transient texture; numbered sequence frames and
+	 * directories use the image media player; other recognized media types use UMediaPlayer.
 	 * If one is dragged, it will replace the current image viewer.
 	 * If 2 or more are dragged, the first 2 will be put in comparison mode, replacing whatever is being shown.
 	 */
-	void HandleDroppeFileOp(const FExternalDragOperation& InFileDragDropOp);
+	void HandleDroppedFileOp(const FExternalDragOperation& InFileDragDropOp);
 
 	/**
 	 * Looks at the dragged files and determines if it can be turned into an image media source.
@@ -86,27 +87,6 @@ protected:
 	bool CreateAndSetImageSequence(const FExternalDragOperation& InFileDragDropOp);
 
 	/**
-	 * Checks if the given file is a supported image sequence frame.
-	 * Looks for a known image extension and a trailing frame number in the filename.
-	 * 
-	 * @param InFilePath The full path to the file.
-	 * @param OutFrameNumber If successful, the extracted frame number.
-	 * 
-	 * @return True if the file looks like an image sequence frame.
-	 */
-	static bool IsImageSequenceFile(const FString& InFilePath, int32& OutFrameNumber);
-
-	/**
-	 * Scans a directory for image files with the given extension and returns the smallest frame number found.
-	 * 
-	 * @param InDirectoryPath The directory to scan.
-	 * @param InExtension The file extension to filter by (exclude '.').
-	 * 
-	 * @return The minimum frame number, or 0 if none found.
-	 */
-	static int32 GetFirstFrameNumber(const FString& InDirectoryPath, const FString& InExtension);
-
-	/**
 	 * Shows a modal dialog to let the user pick a frame rate for an image sequence.
 	 * 
 	 * @param OutFrameRate Receives the selected frame rate.
@@ -114,7 +94,7 @@ protected:
 	 * 
 	 * @return True if the user confirmed.
 	 */
-	static bool ShowFrameRatePickerDialog(FFrameRate& OutFrameRate, const FFrameRate& InDefaultFrameRate = FFrameRate(30, 1));
+	static bool ShowFrameRatePickerDialog(FFrameRate& OutFrameRate, const FFrameRate& InDefaultFrameRate = FFrameRate(24, 1));
 };
 
 } // UE::MediaViewer::Private

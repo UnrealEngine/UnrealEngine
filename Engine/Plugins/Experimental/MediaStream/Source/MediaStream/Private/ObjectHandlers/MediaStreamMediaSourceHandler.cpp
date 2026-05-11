@@ -4,6 +4,7 @@
 
 #include "IMediaStreamPlayer.h"
 #include "MediaPlayer.h"
+#include "MediaPlayerFacade.h"
 #include "MediaSource.h"
 #include "MediaStream.h"
 #include "MediaStreamModule.h"
@@ -44,8 +45,24 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(const FMediaS
 		return nullptr;
 	}
 
+	const TSharedPtr<FMediaTextureSampleQueue> TextureSampleQueue = MediaStreamPlayer->GetTextureSampleQueue();
+
+	// Players don't initialize correctly if they don't have a video sink when they open the media source.
+	const auto PrimePlayerForOpen = [&TextureSampleQueue](const UMediaPlayer& InPlayer)
+	{
+		if (TextureSampleQueue)
+		{
+			InPlayer.GetPlayerFacade()->AddVideoSampleSink(TextureSampleQueue.ToSharedRef());
+		}
+	};
+
 	if (InParams.CurrentPlayer)
 	{
+		if (InParams.bCanOpenSource)
+		{
+			PrimePlayerForOpen(*InParams.CurrentPlayer);
+		}
+
 		const bool bIsValidPlayer = InParams.bCanOpenSource
 			? InParams.CurrentPlayer->OpenSourceWithOptions(MediaSource, UE::MediaStream::Utils::MakePlayerOptions(InParams.MediaStream))
 			: InParams.CurrentPlayer->CanPlaySource(MediaSource);
@@ -66,6 +83,8 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(const FMediaS
 
 	if (!IsRunningCommandlet())
 	{
+		PrimePlayerForOpen(*MediaPlayer);
+
 		if (!MediaPlayer->OpenSourceWithOptions(MediaSource, UE::MediaStream::Utils::MakePlayerOptions(InParams.MediaStream)))
 		{
 			UE_LOGF(LogMediaStream, Error, "Unable to create player for Media Source in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer");
