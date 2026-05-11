@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FileMediaSource.h"
-#include "Misc/Paths.h"
+#include "MediaAssetsPrivate.h"
+#include "MediaSourcePathValidation.h"
 #include "HAL/FileManager.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FileMediaSource)
 
@@ -70,6 +73,15 @@ void UFileMediaSource::ResolveFullPath() const
 	{
 		return;
 	}
+
+	ON_SCOPE_EXIT
+	{
+		if (!UE::MediaAssets::IsSourcePathAllowed(ResolvedFullPath))
+		{
+			UE_LOGF(LogMediaAssets, Warning, "Rejecting non-local file path: %ls", *ResolvedFullPath);
+			ResolvedFullPath.Empty();
+		}
+	};
 
 	ResolvedFullPath = FilePath;// prevent reentry on the fail case
 
@@ -153,7 +165,10 @@ bool UFileMediaSource::Validate() const
 {
 	ResolveFullPath();
 
-	check( (ResolvedFullPath.IsEmpty() == false) || FilePath.IsEmpty() );
+	// ResolvedFullPath is empty when FilePath is empty or when resolution rejected a UNC.
+	check( !ResolvedFullPath.IsEmpty()
+		|| FilePath.IsEmpty()
+		|| !UE::MediaAssets::AreNetworkPathsAllowed() );
 
 	return FPaths::FileExists(ResolvedFullPath);
 }
