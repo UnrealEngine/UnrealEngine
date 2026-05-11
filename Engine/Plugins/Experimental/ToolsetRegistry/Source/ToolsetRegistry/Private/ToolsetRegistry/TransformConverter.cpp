@@ -56,7 +56,7 @@ namespace UE::ToolsetRegistry
 
 	bool FToolsetTransformConverter::JsonDataToProperty(
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
-		void* OutValue)
+		void* OutValue, UObject* Outer)
 	{
 		TSharedPtr<FJsonObject> JsonObject = JsonValue->AsObject();
 		if (!JsonObject.IsValid())

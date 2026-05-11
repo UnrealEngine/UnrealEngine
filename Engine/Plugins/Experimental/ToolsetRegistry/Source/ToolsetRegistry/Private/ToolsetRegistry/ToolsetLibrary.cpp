@@ -120,7 +120,7 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		PropertyAccessUtil::EmitPreChangeNotify(ChangeNotify.Get(), false);
 		void* SettingsPropPtr = Property->ContainerPtrToValuePtr<void>(Object);
 		const bool bWriteSucceeded = UE::ToolsetRegistry::Internal::ToolsetJson::JsonDataToProperty(
-			PropertyData->TryGetField(Key), Property, SettingsPropPtr);
+			PropertyData->TryGetField(Key), Property, SettingsPropPtr, Object);
 		PropertyAccessUtil::EmitPostChangeNotify(ChangeNotify.Get(), false);
 		if (!bWriteSucceeded)
 		{

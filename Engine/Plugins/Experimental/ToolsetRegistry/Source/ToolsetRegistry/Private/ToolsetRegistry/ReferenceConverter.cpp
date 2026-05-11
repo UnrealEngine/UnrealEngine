@@ -14,6 +14,7 @@
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/PropertyAccessors.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/ToolsetJson.h"
 
 namespace
 {
@@ -219,7 +220,7 @@ namespace UE::ToolsetRegistry
 
 	bool FToolsetReferenceConverter::JsonDataToProperty(
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
-		void* OutValue)
+		void* OutValue, UObject* Outer)
 	{
 		FString RefPath;
 		if (JsonValue->Type == EJson::Object)
@@ -344,8 +345,18 @@ namespace UE::ToolsetRegistry
 			{
 				if (ObjectProperty->HasAnyPropertyFlags(CPF_PersistentInstance))
 				{
-					// refPath is a class path — create a new owned instance
+					// refPath may be a class path (new instance) or a subobject path
+					// (round-tripped from get_properties). Try class first, then object.
 					UClass* SubClass = FSoftClassPath(RefPath).TryLoadClass<UObject>();
+					UObject* ResolvedObj = nullptr;
+					if (!SubClass)
+					{
+						ResolvedObj = FSoftObjectPath(RefPath).ResolveObject();
+						if (ResolvedObj)
+						{
+							SubClass = ResolvedObj->GetClass();
+						}
+					}
 					if (!SubClass || !SubClass->IsChildOf(ObjectProperty->PropertyClass))
 					{
 						UKismetSystemLibrary::RaiseScriptError(FString::Printf(
@@ -353,13 +364,36 @@ namespace UE::ToolsetRegistry
 							*RefPath, *ObjectProperty->PropertyClass->GetName(), *GetPropertyDisplayName(Property)));
 						return true;
 					}
-					// Back-calculate the outer: OutValue = (uint8*)Outer + Property->Offset
-					UObject* Outer = reinterpret_cast<UObject*>(
-						reinterpret_cast<uint8*>(OutValue) - Property->GetOffset_ForInternal());
+					// Back-calculating from GetOffset_ForInternal() is UB for struct member properties
+					// (the offset is relative to the struct, not a UObject), so we never do it.
+					UObject* ImportOuter = Outer;
+					if (ResolvedObj)
+					{
+						// Subobject path: verify the resolved object is within the outer's hierarchy.
+						// Use IsIn() rather than a strict GetOuter() == ImportOuter check so that
+						// transitively-owned subobjects (e.g. sub-sub-objects) are also accepted.
+						if (!ImportOuter || !ResolvedObj->IsIn(ImportOuter))
+						{
+							UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+								TEXT("%s is not a subobject of the property owner for instanced property '%s'"),
+								*RefPath, *GetPropertyDisplayName(Property)));
+							return true;
+						}
+						ObjectProperty->SetObjectPropertyValue(OutValue, ResolvedObj);
+						return true;
+					}
+					// Class path -- create a new instance with the correct outer.
+					if (!ImportOuter)
+					{
+						UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+							TEXT("no outer provided for instanced property '%s' — cannot create new object"),
+							*GetPropertyDisplayName(Property)));
+						return true;
+					}
 					UObject* Existing = ObjectProperty->GetObjectPropertyValue(OutValue);
 					if (!Existing || Existing->GetClass() != SubClass)
 					{
-						Existing = NewObject<UObject>(Outer, SubClass);
+						Existing = NewObject<UObject>(ImportOuter, SubClass);
 						ObjectProperty->SetObjectPropertyValue(OutValue, Existing);
 					}
 					return true;

@@ -90,7 +90,7 @@ bool CustomJsonSchema(
 
 // This method customizes the default JSON data import logic to match the custom schema and
 // data export logic in this file.
-bool CustomImport(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
+bool CustomImport(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value, UObject* Outer)
 {
 	ensureAlways(JsonValue.IsValid());
 	RequiredModules::EnsureLoaded();
@@ -101,7 +101,7 @@ bool CustomImport(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, 
 		auto Converter = ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.GetConverterForProperty(Property);
 		if (Converter)
 		{
-			return Converter->JsonDataToProperty(JsonValue, Property, Value);
+			return Converter->JsonDataToProperty(JsonValue, Property, Value, Outer);
 		}
 	}
 	return false;
@@ -152,11 +152,20 @@ TSharedPtr<FJsonValue> PropertyToJsonData(
 }
 
 bool JsonDataToProperty(
-	const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, TNotNull<void*> OutValue)
+	const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, TNotNull<void*> OutValue,
+	UObject* Outer)
 {
 	RequiredModules::EnsureLoaded();
 	FJsonObjectConverter::CustomImportCallback CustomImportCallback;
-	CustomImportCallback.BindStatic(CustomImport);
+	// TODO: this will always pass our Outer as the Outer for the CustomImport, even when technically 
+    // this should switch to an instanced subobject when recursing inside objects.
+    // This would require updating the actual FJsonObjectConverter::CustomImportCallback to have the 
+    // current Outer as a parameter, which it could populate as it recurses.
+	CustomImportCallback.BindLambda(
+		[Outer](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
+		{
+			return CustomImport(JsonValue, Property, Value, Outer);
+		});
 	return FJsonObjectConverter::JsonValueToUProperty(
 		JsonValue, Property, OutValue, 0, 0, false, nullptr, &CustomImportCallback);
 }
@@ -196,7 +205,11 @@ bool JsonDataToStruct(
 {
 	RequiredModules::EnsureLoaded();
 	FJsonObjectConverter::CustomImportCallback CustomImportCallback;
-	CustomImportCallback.BindStatic(CustomImport);
+	CustomImportCallback.BindLambda(
+		[](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
+		{
+			return CustomImport(JsonValue, Property, Value, nullptr);
+		});
 	return FJsonObjectConverter::JsonObjectToUStruct(
 		JsonObject, StructDefinition, OutStruct, 0, 0, false, nullptr, &CustomImportCallback);
 }
