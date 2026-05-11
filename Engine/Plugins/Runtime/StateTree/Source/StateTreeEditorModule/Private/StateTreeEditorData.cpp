@@ -15,6 +15,8 @@
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeTaskBase.h"
 #include "Algo/LevenshteinDistance.h"
+#include "Blueprint/StateTreeEvaluatorBlueprintBase.h"
+#include "Blueprint/StateTreeTaskBlueprintBase.h"
 #include "Customizations/StateTreeBindingExtension.h"
 #include "Customizations/StateTreeEditorNodeUtils.h"
 #include "Modules/ModuleManager.h"
@@ -102,14 +104,6 @@ UStateTreeEditorData::UStateTreeEditorData()
 		return nullptr;
 	}
 	return Cast<UStateTreeEditorData>(StateTree->EditorData);
-}
-
-void UStateTreeEditorData::OnNodeAdded(FStateTreeEditorNode& EditorNode)
-{
-	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
-	{
-		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
-	}
 }
 
 void UStateTreeEditorData::PostInitProperties()
@@ -478,6 +472,150 @@ void UStateTreeEditorData::GetAccessibleStructsInExecutionPath(const TConstArray
 			}
 		}
 	}
+}
+
+UStateTreeState* UStateTreeEditorData::K2_AddSubTree(FName Name, EStateTreeStateType StateType)
+{
+	return &AddSubTree(Name, StateType);
+}
+
+bool UStateTreeEditorData::K2_MoveSubTree(UStateTreeState* SubTree, int32 Index)
+{
+	if (SubTree == nullptr)
+	{
+		return false;
+	}
+
+	const int32 CurrentIndex = SubTrees.IndexOfByKey(SubTree);
+	if (CurrentIndex == INDEX_NONE || !SubTrees.IsValidIndex(Index) || CurrentIndex == Index)
+	{
+		return false;
+	}
+
+	SubTrees.RemoveAt(CurrentIndex);
+	SubTrees.Insert(SubTree, FMath::Clamp(Index, 0, SubTrees.Num()));
+	return true;
+}
+
+bool UStateTreeEditorData::K2_RemoveSubTree(UStateTreeState* StateTree)
+{
+	if (StateTree == nullptr)
+	{
+		return false;
+	}
+
+	const int32 Index = SubTrees.IndexOfByKey(StateTree);
+	if (Index != INDEX_NONE)
+	{
+		SubTrees.RemoveAt(Index);
+		return true;
+	}
+
+	return false;
+}
+
+FGuid UStateTreeEditorData::K2_AddBlueprintGlobalTask(TSubclassOf<UStateTreeTaskBlueprintBase> GlobalTask)
+{
+	if (GlobalTask == nullptr)
+	{
+		return FGuid();
+	}
+
+	FStateTreeEditorNode& EditorNode = GlobalTasks.AddDefaulted_GetRef();
+	FStateTreeBlueprintTaskWrapper TaskWrapper;
+	TaskWrapper.TaskClass = GlobalTask;
+	EditorNode.InitializeAs<FStateTreeBlueprintTaskWrapper>(this, MoveTemp(TaskWrapper));
+	return EditorNode.GetNodeID();
+}
+
+FGuid UStateTreeEditorData::K2_AddGlobalTask(UScriptStruct* GlobalTask)
+{
+	if (GlobalTask == nullptr || !GlobalTask->IsChildOf(FStateTreeTaskBase::StaticStruct()))
+	{
+		return FGuid();
+	}
+
+	FStateTreeEditorNode& EditorNode = GlobalTasks.AddDefaulted_GetRef();
+	EditorNode.InitializeAs(this, GlobalTask);
+	return EditorNode.GetNodeID();
+}
+
+FGuid UStateTreeEditorData::K2_AddBlueprintEvaluator(TSubclassOf<UStateTreeEvaluatorBlueprintBase> Evaluator)
+{
+	if (Evaluator == nullptr)
+	{
+		return FGuid();
+	}
+
+	FStateTreeEditorNode& EditorNode = Evaluators.AddDefaulted_GetRef();
+	FStateTreeBlueprintEvaluatorWrapper EvaluatorWrapper;
+	EvaluatorWrapper.EvaluatorClass = Evaluator;
+	EditorNode.InitializeAs<FStateTreeBlueprintEvaluatorWrapper>(this, MoveTemp(EvaluatorWrapper));
+	return EditorNode.ID;
+}
+
+FGuid UStateTreeEditorData::K2_AddEvaluator(UScriptStruct* Evaluator)
+{
+	if (Evaluator == nullptr || !Evaluator->IsChildOf(FStateTreeEvaluatorBase::StaticStruct()))
+	{
+		return FGuid();
+	}
+
+	FStateTreeEditorNode& EditorNode = Evaluators.AddDefaulted_GetRef();
+	EditorNode.InitializeAs(this, Evaluator);
+	return EditorNode.ID;
+}
+
+bool UStateTreeEditorData::K2_MoveEvaluator(FGuid Evaluator, int32 Index)
+{
+	const int32 CurrentIndex = Evaluators.IndexOfByPredicate([Evaluator](const FStateTreeEditorNode& Node) { return Node.ID == Evaluator; });
+	if (CurrentIndex == INDEX_NONE || !Evaluators.IsValidIndex(Index) || CurrentIndex == Index)
+	{
+		return false;
+	}
+
+	FStateTreeEditorNode Node = MoveTemp(Evaluators[CurrentIndex]);
+	Evaluators.RemoveAt(CurrentIndex);
+	Evaluators.Insert(MoveTemp(Node), FMath::Clamp(Index, 0, Evaluators.Num()));
+	return true;
+}
+
+bool UStateTreeEditorData::K2_RemoveEvaluator(FGuid Evaluator)
+{
+	const int32 Index = Evaluators.IndexOfByPredicate([Evaluator](const FStateTreeEditorNode& Node) { return Node.ID == Evaluator; });
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	Evaluators.RemoveAt(Index);
+	return true;
+}
+
+bool UStateTreeEditorData::K2_MoveGlobalTask(FGuid GlobalTask, int32 Index)
+{
+	const int32 CurrentIndex = GlobalTasks.IndexOfByPredicate([GlobalTask](const FStateTreeEditorNode& Node) { return Node.ID == GlobalTask; });
+	if (CurrentIndex == INDEX_NONE || !GlobalTasks.IsValidIndex(Index) || CurrentIndex == Index)
+	{
+		return false;
+	}
+
+	FStateTreeEditorNode Node = MoveTemp(GlobalTasks[CurrentIndex]);
+	GlobalTasks.RemoveAt(CurrentIndex);
+	GlobalTasks.Insert(MoveTemp(Node), FMath::Clamp(Index, 0, GlobalTasks.Num()));
+	return true;
+}
+
+bool UStateTreeEditorData::K2_RemoveGlobalTask(FGuid GlobalTask)
+{
+	const int32 Index = GlobalTasks.IndexOfByPredicate([GlobalTask](const FStateTreeEditorNode& Node) { return Node.ID == GlobalTask; });
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	GlobalTasks.RemoveAt(Index);
+	return true;
 }
 
 UStateTreeEditorDataExtension* UStateTreeEditorData::K2_GetExtension(TSubclassOf<UStateTreeEditorDataExtension> InExtensionType)
@@ -1828,6 +1966,98 @@ EStateTreeVisitor UStateTreeEditorData::VisitAllNodes(TFunctionRef<EStateTreeVis
 	}
 
 	return EStateTreeVisitor::Continue;
+}
+
+FStateTreeEditorNode* UStateTreeEditorData::FindNode(FGuid ID)
+{
+	auto FindNodeArray = [&ID](TArrayView<FStateTreeEditorNode> List) -> FStateTreeEditorNode*
+		{
+			for (FStateTreeEditorNode& Node : List)
+			{
+				if (Node.ID == ID)
+				{
+					return &Node;
+				}
+			}
+			return nullptr;
+		};
+
+	FStateTreeEditorNode* Result = nullptr;
+
+	// Globals
+	Result = FindNodeArray(Evaluators);
+	if (Result != nullptr)
+	{
+		return Result;
+	}
+
+	Result = FindNodeArray(GlobalTasks);
+	if (Result != nullptr)
+	{
+		return Result;
+	}
+
+	// States
+	VisitHierarchy(
+		[&ID, &FindNodeArray, &Result]
+		(UStateTreeState& State, UStateTreeState* ParentState)->EStateTreeVisitor
+		{
+			Result = FindNodeArray(State.EnterConditions);
+			if (Result != nullptr)
+			{
+				return EStateTreeVisitor::Break;
+			}
+
+			Result = FindNodeArray(State.Considerations);
+			if (Result != nullptr)
+			{
+				return EStateTreeVisitor::Break;
+			}
+
+			Result = FindNodeArray(State.Tasks);
+			if (Result != nullptr)
+			{
+				return EStateTreeVisitor::Break;
+			}
+
+			if (State.SingleTask.ID == ID)
+			{
+				Result = &State.SingleTask;
+				return EStateTreeVisitor::Break;
+			}
+
+			for (FStateTreeTransition& Transition : State.Transitions)
+			{
+				Result = FindNodeArray(Transition.Conditions);
+				if (Result != nullptr)
+				{
+					return EStateTreeVisitor::Break;
+				}
+			}
+			return EStateTreeVisitor::Continue;
+		});
+
+	if (Result != nullptr)
+	{
+		return Result;
+	}
+
+	EditorBindings.VisitMutableBindings(
+		[&ID, &Result]
+		(FPropertyBindingBinding & Binding)->FPropertyBindingBindingCollection::EVisitResult
+		{
+			FStructView FunctionNodeView = Binding.GetMutablePropertyFunctionNode();
+			if (FStateTreeEditorNode* FunctionNode = FunctionNodeView.GetPtr<FStateTreeEditorNode>())
+			{
+				if (FunctionNode->ID == ID)
+				{
+					Result = FunctionNode;
+					return FPropertyBindingBindingCollection::EVisitResult::Break;
+				}
+			}
+			return FPropertyBindingBindingCollection::EVisitResult::Continue;
+		});
+	return Result;
 }
 
 #if WITH_STATETREE_TRACE_DEBUGGER

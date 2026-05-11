@@ -29,12 +29,27 @@ public:
 
 	/** Create a state tree view widget for the viewmodel. */
 	static UE_API TSharedRef<SWidget> GetStateTreeView(TSharedRef<FStateTreeViewModel> InViewModel, const TSharedRef<FUICommandList>& TreeViewCommandList);
-	
+
+	/** @return The editor data for a StateTree asset. */
+	static UE_API TNotNull<UStateTreeEditorData*> GetEditorData(TNotNull<UStateTree*> StateTree);
+
+	/** @return The editor data for a StateTree asset. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", Meta = (DisplayName = "Get Editor Data", ScriptName = "GetEditorData"))
+	UE_API UStateTreeEditorData* K2_GetEditorData(UStateTree* StateTree) const;
+
+	/** @return all states (including the child states of the sub trees). */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Get States", ScriptName = "GetStates"))
+	UE_API TArray<UStateTreeState*> K2_GetStates(UStateTree* StateTree) const;
+
 	/**
 	 * Compile the state tree asset.
 	 * It will compile the public and internal steps.
 	 */
 	static UE_API bool CompileStateTree(TNotNull<UStateTree*> InStateTree, FStateTreeCompilerLog& InOutLog);
+
+	/** Compile the state tree asset. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", Meta = (DisplayName = "Compile", ScriptName = "Compile"))
+	UE_API bool K2_CompileStateTree(UStateTree* InStateTree);
 
 	/** Whether the state tree asset is dirty and requires a compilation. */
 	static UE_API bool NeedsRecompile(TNotNull<const UStateTree*> InStateTree);
@@ -51,7 +66,25 @@ public:
 	 * It will require the state tree to be compiled before it can be used.
 	 */
 	static UE_API void MarkAsModified(TNotNull<UStateTree*> InStateTree);
-	
+
+	/**
+	 * Mark the state tree asset as dirty.
+	 * It will require the state tree to be compiled before it can be used.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", Meta = (DisplayName = "Mark As Modified", ScriptName = "MarkAsModified"))
+	UE_API void K2_MarkAsModified(UStateTree* InStateTree);
+
+	/**
+	 * Requests a full refresh of the StateTree editor UI.
+	 * Call this after making changes to the StateTree via the K2_ API.
+	 * No-op if no editor is open for the given StateTree.
+	 */
+	UE_API void RequestUIRefresh(TNotNull<UStateTree*> InStateTree);
+
+	/** Requests a full refresh of the StateTree editor UI. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", Meta = (DisplayName = "Request UI Refresh", ScriptName = "RequestUIRefresh"))
+	UE_API void K2_RequestUIRefresh(UStateTree* InStateTree);
+
 	/**
 	 * Validates and applies the schema restrictions on the StateTree.
 	 * Also serves as the "safety net" of fixing up editor data following an editor operation.
@@ -61,7 +94,52 @@ public:
 
 	/** Calculates editor data hash of the asset. */
 	static UE_API uint32 CalculateStateTreeHash(TNotNull<const UStateTree*> InStateTree);
-	
+
+public:
+	//~ Tasks, conditions, evaluators, property functions, and consideration utilities are nodes.
+	//~ In the editor, they use the FStateTreeEditorNode to save the data. There is 3 type of data:
+	//~   Template: The actual type of the node (task, condition...).
+	//~             Its data is shared with all instances and can't be modified.
+	//~   Instance: The data that changed for each state tree instance.
+	//~             The Template dictates its type. It can be data-bound to another property.
+	//~   Execution runtime: The data that exists once for each instance of the state tree.
+	//~             The Template dictates its type.
+	//~ The Instance and Execution runtime can be a UObject or a Struct (FInstancedStruct). The Template dictates it.
+	//~ When it's an UObject, you can modify its value directly.
+	//~ When it's a FInstancedStruct, you need to set it after a modification.
+
+	/** Gets the node template (struct) for the given node ID. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Get Node Template Data", ScriptName = "GetNodeTemplateData"))
+	UE_API FInstancedStruct K2_GetNodeTemplateData(UStateTree* StateTree, FGuid ID) const;
+
+	/** Gets the instance data for the given node ID. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Get Node Instance Data", ScriptName = "GetNodeInstanceData"))
+	UE_API FInstancedStruct K2_GetNodeInstanceData(UStateTree* StateTree, FGuid ID) const;
+
+	/** Gets the instance object for the given node ID. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Get Node Instance Object", ScriptName = "GetNodeInstanceObject"))
+	UE_API UObject* K2_GetNodeInstanceObject(UStateTree* StateTree, FGuid ID) const;
+
+	/** Gets the execution runtime data for the given node ID. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Get Node Execution Runtime Data", ScriptName = "GetNodeExecutionRuntimeData"))
+	UE_API FInstancedStruct K2_GetNodeExecutionRuntimeData(UStateTree* StateTree, FGuid ID) const;
+
+	/** Gets the execution runtime object for the given node ID. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Get Node Execution Runtime Object", ScriptName = "GetNodeExecutionRuntimeObject"))
+	UE_API UObject* K2_GetNodeExecutionRuntimeObject(UStateTree* StateTree, FGuid ID) const;
+
+	/** Sets the template data for the given node ID. The types must match. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Set Node Template Data", ScriptName = "SetNodeTemplateData"))
+	UE_API bool K2_SetNodeTemplateData(UStateTree* StateTree, FGuid ID, UPARAM(Ref) const FInstancedStruct& NodeData);
+
+	/** Sets the instance data for the given node ID. The types must match. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Set Node Instance Data", ScriptName = "SetNodeInstanceData"))
+	UE_API bool K2_SetNodeInstanceData(UStateTree* StateTree, FGuid ID, UPARAM(Ref) const FInstancedStruct& InstanceData);
+
+	/** Sets the execution runtime data for the given node ID. The types must match. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Set Node Execution Runtime Data", ScriptName = "SetNodeExecutionRuntimeData"))
+	UE_API bool K2_SetNodeExecutionRuntimeData(UStateTree* StateTree, FGuid ID, UPARAM(Ref) const FInstancedStruct& ExecutionRuntimeData);
+
 private:
 	void HandlePostGarbageCollect();
 	void HandlePostCompile(const UStateTree& InStateTree);

@@ -97,7 +97,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		FStateTreeEditorNode& CondNode = Conditions.AddDefaulted_GetRef();
 		CondNode.InitializeAs<T>(InState, Forward<TArgs>(InArgs)...);
-		OnNodeAdded(InState, CondNode);
 		return static_cast<TStateTreeEditorNode<T>&>(CondNode);
 	}
 
@@ -131,9 +130,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	UE_API void PostSerialize(const FArchive& Ar);
-
-private:
-	UE_API void OnNodeAdded(TNotNull<UStateTreeState*> InState, FStateTreeEditorNode& EditorNode);
 
 public:
 	/** When to try trigger the transition. */
@@ -277,9 +273,30 @@ public:
 	//~ StateTree Builder API
 	/** @return state link to this state. */
 	UE_API FStateTreeStateLink GetLinkToState() const;
-	
+
 	/** Adds child state with specified name. */
 	UE_API UStateTreeState& AddChildState(const FName ChildName, const EStateTreeStateType StateType = EStateTreeStateType::State);
+
+	/**
+	 * Adds child state with specified name.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Child State", ScriptName = "AddChildState"))
+	UE_API UStateTreeState* K2_AddChildState(FName ChildName, EStateTreeStateType StateType);
+
+	/**
+	 * Moves an existing child state to a specific location in the children list.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Child State", ScriptName = "MoveChildState"))
+	UE_API bool K2_MoveChildState(UStateTreeState* ChildState, int32 Index);
+
+	/**
+	 * Removes a child state.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Remove Child State", ScriptName = "RemoveChildState"))
+	UE_API bool K2_RemoveChildState(UStateTreeState* ChildState);
 
 	/**
 	 * Adds enter condition of specified type.
@@ -290,9 +307,36 @@ public:
 	{
 		FStateTreeEditorNode& CondNode = EnterConditions.AddDefaulted_GetRef();
 		CondNode.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
-		OnNodeAdded(CondNode);
 		return static_cast<TStateTreeEditorNode<T>&>(CondNode);
 	}
+
+	/**
+	 * Adds an enter condition of specified type.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Enter Condition", ScriptName = "AddEnterCondition", MetaStruct = "/Script/StateTreeModule.StateTreeConditionBase"))
+	UE_API FGuid K2_AddEnterCondition(UScriptStruct* EnterCondition);
+
+	/**
+	 * Adds a Blueprint enter condition of specified type.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Blueprint Enter Condition", ScriptName = "AddBlueprintEnterCondition"))
+	UE_API FGuid K2_AddBlueprintEnterCondition(TSubclassOf<UStateTreeConditionBlueprintBase> EnterCondition);
+
+	/**
+	 * Moves an existing enter condition to a specific location in the enter condition list.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Enter Condition", ScriptName = "MoveEnterCondition"))
+	UE_API bool K2_MoveEnterCondition(FGuid EnterCondition, int32 Index);
+
+	/**
+	 * Removes an existing enter condition.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Remove Enter Condition", ScriptName = "RemoveEnterCondition"))
+	UE_API bool K2_RemoveEnterCondition(FGuid EnterCondition);
 
 	/**
 	 * Adds enter utility consideration of specified type.
@@ -303,10 +347,37 @@ public:
 	{
 		FStateTreeEditorNode& ConsiderationNode = Considerations.AddDefaulted_GetRef();
 		ConsiderationNode.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
-		OnNodeAdded(ConsiderationNode);
 		return static_cast<TStateTreeEditorNode<T>&>(ConsiderationNode);
 	}
-	
+
+	/**
+	 * Adds a consideration of specified type.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Consideration", ScriptName = "AddConsideration", MetaStruct = "/Script/StateTreeModule.StateTreeConsiderationBase"))
+	UE_API FGuid K2_AddConsideration(UScriptStruct* Consideration);
+
+	/**
+	 * Adds a Blueprint consideration of specified type.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Blueprint Consideration", ScriptName = "AddBlueprintConsideration"))
+	UE_API FGuid K2_AddBlueprintConsideration(TSubclassOf<UStateTreeConsiderationBlueprintBase> Consideration);
+
+	/**
+	 * Moves an existing consideration to a specific location in the consideration list.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Consideration", ScriptName = "MoveConsideration"))
+	UE_API bool K2_MoveConsideration(FGuid Consideration, int32 Index);
+
+	/**
+	 * Removes an existing consideration.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Remove Consideration", ScriptName = "RemoveConsideration"))
+	UE_API bool K2_RemoveConsideration(FGuid Consideration);
+
 	/**
 	 * Adds Task of specified type.
 	 * @return reference to the new Task.
@@ -316,12 +387,36 @@ public:
 	{
 		FStateTreeEditorNode& TaskItem = Tasks.AddDefaulted_GetRef();
 		TaskItem.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
-		OnNodeAdded(TaskItem);
 		return static_cast<TStateTreeEditorNode<T>&>(TaskItem);
 	}
 
-private:
-	UE_API void OnNodeAdded(FStateTreeEditorNode& EditorNode);
+	/**
+	 * Adds a task of specified type.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Task", ScriptName = "AddTask", MetaStruct = "/Script/StateTreeModule.StateTreeTaskBase"))
+	UE_API FGuid K2_AddTask(UScriptStruct* Task);
+
+	/**
+	 * Adds a Blueprint task of specified type.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Blueprint Task", ScriptName = "AddBlueprintTask"))
+	UE_API FGuid K2_AddBlueprintTask(TSubclassOf<UStateTreeTaskBlueprintBase> Task);
+
+	/**
+	 * Moves an existing task to a specific location in the task list.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Task", ScriptName = "MoveTask"))
+	UE_API bool K2_MoveTask(FGuid Task, int32 Index);
+
+	/**
+	 * Removes an existing task.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Remove Task", ScriptName = "RemoveTask"))
+	UE_API bool K2_RemoveTask(FGuid Task);
 
 public:
 	/** Sets linked state and updates parameters to match the linked state. */

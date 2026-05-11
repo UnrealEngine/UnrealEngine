@@ -198,6 +198,15 @@ public:
 	UE_API EStateTreeVisitor VisitStateBindings(TNotNull<const UStateTreeState*> State, TFunctionRef<EStateTreeVisitor(TNotNull<const UStateTreeState*> State, const FStateTreePropertyPathBinding& Binding, const FStateTreeBindableStructDesc& BindingTargetNodeDesc, const FStateTreeDataView BindingTargetNodeValue)> InFunc) const;
 
 	/**
+	 * Find a node inside the global level (evaluators, global tasks)
+	 * and in all states (enter conditions, transition conditions, considerations, tasks, and the single task)
+	 * and in all bindings (property functions).
+	 * @param ID the FStateTreeEditorNode::ID of the node.
+	 * @return the pointer of the node, null if it could not be found.
+	 */
+	UE_API FStateTreeEditorNode* FindNode(FGuid ID);
+
+	/**
 	 * Returns array of nodes along the execution path, up to the TargetStruct.
 	 * @param Path The states to visit during the check
 	 * @param TargetStructID The ID of the node where to stop.
@@ -266,7 +275,7 @@ public:
 	// StateTree Builder API
 
 	/**
-	 * Adds new Subtree with specified name.
+	 * Adds new sub tree with specified name.
 	 * @return Pointer to the new Subtree.
 	 */
 	UStateTreeState& AddSubTree(const FName Name, EStateTreeStateType StateType = EStateTreeStateType::State)
@@ -280,40 +289,116 @@ public:
 	}
 
 	/**
+	 * Adds new sub tree with specified name.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Sub Tree", ScriptName = "AddSubTree"))
+	UE_API UStateTreeState* K2_AddSubTree(FName Name, EStateTreeStateType StateType);
+
+	/**
+	 * Moves an existing sub tree to a specific location in the sub tree list.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Sub Tree", ScriptName = "MoveSubTree"))
+	UE_API bool K2_MoveSubTree(UStateTreeState* SubTree, int32 Index);
+
+	/**
+	 * Removes a sub tree.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Remove Sub Tree", ScriptName = "RemoveSubTree"))
+	UE_API bool K2_RemoveSubTree(UStateTreeState* StateTree);
+
+	/**
 	 * Adds new Subtree named "Root".
 	 * @return Pointer to the new Subtree.
 	 */
 	UStateTreeState& AddRootState()
 	{
-		return AddSubTree(FName(TEXT("Root")));
+		return AddSubTree(FName("Root"), EStateTreeStateType::State);
 	}
 
 	/**
-	 * Adds Evaluator of specified type.
-	 * @return reference to the new Evaluator. 
+	 * Adds an evaluator of specified type.
+	 * @return reference to the new evaluator.
 	 */
 	template<typename T, typename... TArgs>
 	TStateTreeEditorNode<T>& AddEvaluator(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& EditorNode = Evaluators.AddDefaulted_GetRef();
 		EditorNode.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
-		OnNodeAdded(EditorNode);
 		return static_cast<TStateTreeEditorNode<T>&>(EditorNode);
 	}
 
 	/**
+	 * Adds an evaluator of specified type.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Evaluator", ScriptName = "AddEvaluator", MetaStruct = "/Script/StateTreeModule.StateTreeEvaluatorBase"))
+	UE_API FGuid K2_AddEvaluator(UScriptStruct* Evaluator);
+
+	/**
+	 * Adds a Blueprint evaluator of specified type.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Blueprint Evaluator", ScriptName = "AddBlueprintEvaluator"))
+	UE_API FGuid K2_AddBlueprintEvaluator(TSubclassOf<UStateTreeEvaluatorBlueprintBase> Evaluator);
+
+	/**
+	 * Moves an existing evaluator to a specific location in the evaluator list.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Evaluator", ScriptName = "MoveEvaluator"))
+	UE_API bool K2_MoveEvaluator(FGuid Evaluator, int32 Index);
+
+	/**
+	 * Removes an existing evaluator.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Remove Evaluator", ScriptName = "RemoveEvaluator"))
+	UE_API bool K2_RemoveEvaluator(FGuid Evaluator);
+
+	/**
 	 * Adds Global Task of specified type.
-	 * @return reference to the new task. 
+	 * @return reference to the new task.
 	 */
 	template<typename T, typename... TArgs>
 	TStateTreeEditorNode<T>& AddGlobalTask(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& EditorNode = GlobalTasks.AddDefaulted_GetRef();
 		EditorNode.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
-		OnNodeAdded(EditorNode);
 		return static_cast<TStateTreeEditorNode<T>&>(EditorNode);
 	}
 
+	/**
+	 * Adds a global task of specified type.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Global Task", ScriptName = "AddGlobalTask", MetaStruct = "/Script/StateTreeModule.StateTreeTaskBase"))
+	UE_API FGuid K2_AddGlobalTask(UScriptStruct* GlobalTask);
+
+	/**
+	 * Adds a Blueprint global task of specified type.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Blueprint Global Task", ScriptName = "AddBlueprintGlobalTask"))
+	UE_API FGuid K2_AddBlueprintGlobalTask(TSubclassOf<UStateTreeTaskBlueprintBase> GlobalTask);
+
+	/**
+	 * Moves an existing global task to a specific location in the global task list.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Global Task", ScriptName = "MoveGlobalTask"))
+	UE_API bool K2_MoveGlobalTask(FGuid GlobalTask, int32 Index);
+
+	/**
+	 * Removes an existing global task.
+	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Remove Global Task", ScriptName = "RemoveGlobalTask"))
+	UE_API bool K2_RemoveGlobalTask(FGuid GlobalTask);
+
+public:
 	/**
 	 * Adds property binding between two structs.
 	 */
@@ -381,7 +466,6 @@ private:
 	UE_API void FixObjectNodes();
 	UE_API void DuplicateIDs();
 	UE_API void CallPostLoadOnNodes();
-	UE_API void OnNodeAdded(FStateTreeEditorNode& EditorNode);
 
 #if WITH_EDITORONLY_DATA
 	FDelegateHandle OnParametersChangedHandle;

@@ -46,6 +46,19 @@ bool UStateTreeEditingSubsystem::CompileStateTree(TNotNull<UStateTree*> InStateT
 	return UE::StateTree::Compiler::FCompilerManager::CompileSynchronously(InStateTree, InOutLog);
 }
 
+bool UStateTreeEditingSubsystem::K2_CompileStateTree(UStateTree* InStateTree)
+{
+	if (InStateTree == nullptr)
+	{
+		return false;
+	}
+
+	FStateTreeCompilerLog CompilerLog;
+	const bool bSuccess = CompileStateTree(InStateTree, CompilerLog);
+	// TODO: Check if CompilerLog needs to be added to the engine log if compilation fails
+	return bSuccess;
+}
+
 bool UStateTreeEditingSubsystem::NeedsRecompile(TNotNull<const UStateTree*> InStateTree)
 {
 	bool bIsDirty = InStateTree->IsEditorDataDirty();
@@ -67,6 +80,34 @@ void UStateTreeEditingSubsystem::MarkAsModified(TNotNull<UStateTree*> InStateTre
 {
 	constexpr bool bPubliclyModified = false;
 	InStateTree->MarkAsModified(bPubliclyModified);
+}
+
+void UStateTreeEditingSubsystem::K2_MarkAsModified(UStateTree* InStateTree)
+{
+	if (InStateTree == nullptr)
+	{
+		return;
+	}
+
+	MarkAsModified(InStateTree);
+}
+
+void UStateTreeEditingSubsystem::RequestUIRefresh(TNotNull<UStateTree*> InStateTree)
+{
+	if (TSharedPtr<FStateTreeViewModel> ViewModel = FindViewModel(InStateTree))
+	{
+		ViewModel->NotifyAssetChangedExternally();
+	}
+}
+
+void UStateTreeEditingSubsystem::K2_RequestUIRefresh(UStateTree* InStateTree)
+{
+	if (InStateTree == nullptr)
+	{
+		return;
+	}
+
+	RequestUIRefresh(InStateTree);
 }
 
 TSharedPtr<FStateTreeViewModel> UStateTreeEditingSubsystem::FindViewModel(TNotNull<const UStateTree*> InStateTree) const
@@ -116,6 +157,45 @@ TSharedRef<FStateTreeViewModel> UStateTreeEditingSubsystem::FindOrAddViewModel(T
 TSharedRef<SWidget> UStateTreeEditingSubsystem::GetStateTreeView(TSharedRef<FStateTreeViewModel> InViewModel, const TSharedRef<FUICommandList>& TreeViewCommandList)
 {
 	return SNew(SStateTreeView, InViewModel, TreeViewCommandList);
+}
+
+TNotNull<UStateTreeEditorData*> UStateTreeEditingSubsystem::GetEditorData(TNotNull<UStateTree*> StateTree)
+{
+	if (StateTree->EditorData == nullptr)
+	{
+		ValidateStateTree(StateTree);
+	}
+
+	return CastChecked<UStateTreeEditorData>(StateTree->EditorData);
+}
+
+UStateTreeEditorData* UStateTreeEditingSubsystem::K2_GetEditorData(UStateTree* StateTree) const
+{
+	if (StateTree == nullptr)
+	{
+		return nullptr;
+	}
+
+	return GetEditorData(StateTree);
+}
+
+TArray<UStateTreeState*> UStateTreeEditingSubsystem::K2_GetStates(UStateTree* StateTree) const
+{
+	TArray<UStateTreeState*> AllStates;
+
+	UStateTreeEditorData* EditorData = K2_GetEditorData(StateTree);
+	if (EditorData == nullptr)
+	{
+		return AllStates;
+	}
+
+	EditorData->VisitHierarchy([&AllStates](UStateTreeState& State, UStateTreeState* /*ParentState*/)
+		{
+			AllStates.Add(&State);
+			return EStateTreeVisitor::Continue;
+		});
+
+	return AllStates;
 }
 
 void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InStateTree)
@@ -203,37 +283,51 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 			SchemaClass = StateTree->GetSchema()->GetClass();
 		}
 
-		if (SchemaClass.Get() == nullptr)
-		{
-			UE_LOGF(LogStateTreeEditor, Error, "The state tree '%ls' does not have a schema.", *StateTree->GetPathName());
-			return;
-		}
-
-		TNonNullSubclassOf<UStateTreeEditorData> EditorDataClass = FStateTreeEditorModule::GetModule().GetEditorDataClass(SchemaClass.Get());
+		UClass* EditorDataClass = SchemaClass.Get() != nullptr 
+			? FStateTreeEditorModule::GetModule().GetEditorDataClass(SchemaClass.Get()).Get()
+			: UStateTreeEditorData::StaticClass();
 		if (EditorData == nullptr)
 		{
-			EditorData = NewObject<UStateTreeEditorData>(StateTree, EditorDataClass.Get(), FName(), RF_Transactional);
+			EditorData = NewObject<UStateTreeEditorData>(StateTree, EditorDataClass, FName(), RF_Transactional);
 			EditorData->AddRootState();
-			EditorData->Schema = NewObject<UStateTreeSchema>(EditorData, SchemaClass.Get());
+			if (SchemaClass.Get() != nullptr)
+			{
+				EditorData->Schema = NewObject<UStateTreeSchema>(EditorData, SchemaClass.Get());
+			}
+			else
+			{
+				UE_LOGF(LogStateTreeEditor, Error, "The state tree '%ls' does not have a schema.", *StateTree->GetPathName());
+			}
+
 			EditorData->EditorBindings.SetBindingsOwner(EditorData);
 
 			constexpr bool bPubliclyModified = true;
 			ModifyStateTree(bPubliclyModified);
 			StateTree->EditorData = EditorData;
 		}
-		else if (!EditorData->IsA(EditorDataClass.Get()))
+		else if (!EditorData->IsA(EditorDataClass))
 		{
 			// The current EditorData is not of the correct type. The data needs to be patched by the schema desired editor data subclass.
 			UStateTreeEditorData* PreviousEditorData = EditorData;
-			EditorData = CastChecked<UStateTreeEditorData>(StaticDuplicateObject(EditorData, StateTree, FName(), RF_Transactional, EditorDataClass.Get()));
+			EditorData = CastChecked<UStateTreeEditorData>(StaticDuplicateObject(EditorData, StateTree, FName(), RF_Transactional, EditorDataClass));
 			if (EditorData->SubTrees.Num() == 0)
 			{
 				EditorData->AddRootState();
 			}
-			if (EditorData->Schema == nullptr || !EditorData->Schema->IsA(SchemaClass.Get()))
+
+			if (SchemaClass.Get() != nullptr)
 			{
-				EditorData->Schema = NewObject<UStateTreeSchema>(EditorData, SchemaClass.Get());
+				if (EditorData->Schema == nullptr || !EditorData->Schema->IsA(SchemaClass.Get()))
+				{
+					EditorData->Schema = NewObject<UStateTreeSchema>(EditorData, SchemaClass.Get());
+				}
 			}
+			else
+			{
+				UE_LOGF(LogStateTreeEditor, Error, "The state tree '%ls' does not have a schema.", *StateTree->GetPathName());
+			}
+
+
 			EditorData->EditorBindings.SetBindingsOwner(EditorData);
 
 			constexpr bool bPubliclyModified = true;
@@ -418,4 +512,104 @@ void UStateTreeEditingSubsystem::HandlePostCompile(const UStateTree& InStateTree
 	{
 		ViewModel->NotifyAssetChangedExternally();
 	}
+}
+
+namespace UE::StateTree::Editor::Private
+{
+	FStateTreeEditorNode* GetNode(UStateTree* StateTree, FGuid ID)
+	{
+		if (!ID.IsValid())
+		{
+			return nullptr;
+		}
+
+		if (StateTree == nullptr)
+		{
+			return nullptr;
+		}
+
+		UStateTreeEditorData* EditorData = UStateTreeEditingSubsystem::GetEditorData(StateTree);
+		return EditorData->FindNode(ID);
+	}
+}
+
+FInstancedStruct UStateTreeEditingSubsystem::K2_GetNodeTemplateData(UStateTree* StateTree, FGuid ID) const
+{
+	const FStateTreeEditorNode* NodePtr = UE::StateTree::Editor::Private::GetNode(StateTree, ID);
+	return NodePtr ? NodePtr->Node : FInstancedStruct();
+}
+
+FInstancedStruct UStateTreeEditingSubsystem::K2_GetNodeInstanceData(UStateTree* StateTree, FGuid ID) const
+{
+	const FStateTreeEditorNode* NodePtr = UE::StateTree::Editor::Private::GetNode(StateTree, ID);
+	return NodePtr ? NodePtr->Instance : FInstancedStruct();
+}
+
+UObject* UStateTreeEditingSubsystem::K2_GetNodeInstanceObject(UStateTree* StateTree, FGuid ID) const
+{
+	const FStateTreeEditorNode* NodePtr = UE::StateTree::Editor::Private::GetNode(StateTree, ID);
+	return NodePtr ? NodePtr->InstanceObject : nullptr;
+}
+
+FInstancedStruct UStateTreeEditingSubsystem::K2_GetNodeExecutionRuntimeData(UStateTree* StateTree, FGuid ID) const
+{
+	const FStateTreeEditorNode* NodePtr = UE::StateTree::Editor::Private::GetNode(StateTree, ID);
+	return NodePtr ? NodePtr->ExecutionRuntimeData : FInstancedStruct();
+}
+
+UObject* UStateTreeEditingSubsystem::K2_GetNodeExecutionRuntimeObject(UStateTree* StateTree, FGuid ID) const
+{
+	const FStateTreeEditorNode* NodePtr = UE::StateTree::Editor::Private::GetNode(StateTree, ID);
+	return NodePtr ? NodePtr->ExecutionRuntimeDataObject : nullptr;
+}
+
+bool UStateTreeEditingSubsystem::K2_SetNodeTemplateData(UStateTree* StateTree, FGuid ID, const FInstancedStruct& NodeData)
+{
+	FStateTreeEditorNode* NodePtr = UE::StateTree::Editor::Private::GetNode(StateTree, ID);
+	if (NodePtr  == nullptr)
+	{
+		return false;
+	}
+
+	if (NodePtr->Node.GetScriptStruct() != NodeData.GetScriptStruct())
+	{
+		return false;
+	}
+
+	NodePtr->Node = NodeData;
+	return true;
+}
+
+bool UStateTreeEditingSubsystem::K2_SetNodeInstanceData(UStateTree* StateTree, FGuid ID, const FInstancedStruct& InstanceData)
+{
+	FStateTreeEditorNode* NodePtr = UE::StateTree::Editor::Private::GetNode(StateTree, ID);
+	if (NodePtr == nullptr)
+	{
+		return false;
+	}
+
+	if (NodePtr->Instance.GetScriptStruct() != InstanceData.GetScriptStruct())
+	{
+		return false;
+	}
+
+	NodePtr->Instance = InstanceData;
+	return true;
+}
+
+bool UStateTreeEditingSubsystem::K2_SetNodeExecutionRuntimeData(UStateTree* StateTree, FGuid ID, const FInstancedStruct& ExecutionRuntimeData)
+{
+	FStateTreeEditorNode* NodePtr = UE::StateTree::Editor::Private::GetNode(StateTree, ID);
+	if (NodePtr == nullptr)
+	{
+		return false;
+	}
+
+	if (NodePtr->ExecutionRuntimeData.GetScriptStruct() != ExecutionRuntimeData.GetScriptStruct())
+	{
+		return false;
+	}
+
+	NodePtr->ExecutionRuntimeData = ExecutionRuntimeData;
+	return true;
 }
