@@ -9,10 +9,12 @@
 #include "AssetProcessors/StaticMeshAssetProcessor.h"
 #include "AssetProcessors/BlueprintAssetProcessor.h"
 #include "AssetProcessors/TextureAssetProcessor.h"
+#include "AssetProcessors/MetaHumanWardrobeItemProcessor.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "Dom/JsonObject.h"
 #include "UObject/Class.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace UE::SemanticSearch::Private
 {
@@ -69,6 +71,13 @@ void RegisterDefaultAssetProcessors()
 	Manager.RegisterAssetProcessor<FSkeletalMeshProcessor>();
 	Manager.RegisterAssetProcessor<FTextureProcessor>();
 	Manager.RegisterAssetProcessor<FBlueprintProcessor>();
+
+	// Optional: MetaHuman wardrobe item support (only if MetaHumanCharacter plugin is available)
+	UClass* WardrobeItemClass = FindObject<UClass>(nullptr, TEXT("/Script/MetaHumanCharacterPalette.MetaHumanWardrobeItem"));
+	if (WardrobeItemClass)
+	{
+		Manager.RegisterAssetProcessor<FMetaHumanWardrobeItemProcessor>();
+	}
 }
 
 }

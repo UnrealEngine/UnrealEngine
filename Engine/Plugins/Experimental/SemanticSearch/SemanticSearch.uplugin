@@ -19,7 +19,7 @@
 		{
 			"Name": "SemanticSearch",
 			"Type": "Editor",
-			"LoadingPhase": "Default",
+			"LoadingPhase": "PostDefault",
 			"TargetAllowList": ["Editor"]
 		},
 		{
