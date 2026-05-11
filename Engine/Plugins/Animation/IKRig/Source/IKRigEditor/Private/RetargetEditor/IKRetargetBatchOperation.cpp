@@ -25,6 +25,8 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Retargeter/RetargetOps/SpeedPlantingOp.h"
 #include "CurveUtils.h"
+#include "Animation/AnimData/IAnimationDataModel.h"
+#include "Animation/AnimCurveTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetBatchOperation)
 
@@ -601,6 +603,11 @@ void UIKRetargetBatchOperation::ApplyCurveOps(const FIKRetargetBatchOperationCon
 		bool bLoadedData = FCurveUtils::LoadCurveValuesFromAnimSequence(SourceSequence, SourceSkeleton, InputCurveMetaData.Names, InputFrameTimes, InputCurveFrameValues, InputCurveMetaData.Flags, InputCurveMetaData.Colors);
 		if (bLoadedData)
 		{
+			// Save a copy of the original (pre-op) per-frame values so we can detect which
+			// curves were actually modified by a curve op. Unmodified curves will be copied
+			// directly from source to preserve tangents and exact key times.
+			const FIKRetargetCurvesOpBase::FFrameValues OriginalCurveFrameValues = InputCurveFrameValues;
+
 			FIKRetargetCurvesOpBase::FFrameValues OutputCurveFrameValues;
 			FIKRetargetCurvesOpBase::FCurveData OutputCurveMetaData;
 
@@ -624,7 +631,7 @@ void UIKRetargetBatchOperation::ApplyCurveOps(const FIKRetargetBatchOperationCon
 			// set the output values and metadata into the anim sequence
 			// note that outputs are contained in the Input data variables since they are moved there after each operation
 			const FFrameRate InputFrameRate = FCurveUtils::GetAnimSequenceRate(SourceSequence);
-			AddCurveValuesToAnimSequence(TargetSkeleton, InputCurveMetaData, InputCurveFrameValues, InputFrameRate, InputFrameTimes, bShouldTransact, TargetSeqController);
+			AddCurveValuesToAnimSequence(SourceSequence, SourceSkeleton, TargetSkeleton, InputCurveMetaData, InputCurveFrameValues, OriginalCurveFrameValues, InputFrameRate, InputFrameTimes, bShouldTransact, TargetSeqController);
 		}
 			
 		if(!bLoadedData)
@@ -637,40 +644,81 @@ void UIKRetargetBatchOperation::ApplyCurveOps(const FIKRetargetBatchOperationCon
 }
 
 
-void UIKRetargetBatchOperation::AddCurveValuesToAnimSequence(USkeleton* InTargetSkeleton, const FIKRetargetCurvesOpBase::FCurveData& InCurveMetaData, const FIKRetargetCurvesOpBase::FFrameValues& InCurveValuesPerFrame,
-	const FFrameRate& InFrameRate, const TArray<FFrameTime> & InFrameTimes, bool bInShouldTransact, IAnimationDataController& OutTargetSeqController) const
+void UIKRetargetBatchOperation::AddCurveValuesToAnimSequence(
+	const UAnimSequence* InSourceSequence,
+	USkeleton* InSourceSkeleton,
+	USkeleton* InTargetSkeleton,
+	const FIKRetargetCurvesOpBase::FCurveData& InCurveMetaData,
+	const FIKRetargetCurvesOpBase::FFrameValues& InCurveValuesPerFrame,
+	const FIKRetargetCurvesOpBase::FFrameValues& InOriginalCurveValuesPerFrame,
+	const FFrameRate& InFrameRate,
+	const TArray<FFrameTime>& InFrameTimes,
+	bool bInShouldTransact,
+	IAnimationDataController& OutTargetSeqController) const
 {
 	// remove existing float curves, as we will replace them all
 	OutTargetSeqController.RemoveAllCurvesOfType(ERawCurveTrackTypes::RCT_Float, bInShouldTransact);
 
-	// AnimSequence should start on frame 0
-	double TimeOffset = 0;
-	if (InFrameTimes.Num() != 0)
-	{
-		TimeOffset = InFrameRate.AsSeconds(InFrameTimes[0]);
-	}
+	const IAnimationDataModel* SourceDataModel = InSourceSequence->GetDataModel();
 
 	for (int32 CurveIndex = 0; CurveIndex < InCurveMetaData.Names.Num(); CurveIndex++)
 	{
-		FAnimationCurveIdentifier CurveId = UAnimationCurveIdentifierExtensions::GetCurveIdentifier(InTargetSkeleton, InCurveMetaData.Names[CurveIndex], ERawCurveTrackTypes::RCT_Float);
+		const FName& CurveName = InCurveMetaData.Names[CurveIndex];
+		FAnimationCurveIdentifier CurveId = UAnimationCurveIdentifierExtensions::GetCurveIdentifier(InTargetSkeleton, CurveName, ERawCurveTrackTypes::RCT_Float);
 
-		if (CurveId.IsValid())
+		if (!CurveId.IsValid())
 		{
-			OutTargetSeqController.AddCurve(CurveId, InCurveMetaData.Flags[CurveIndex], bInShouldTransact);
+			continue;
+		}
 
+		OutTargetSeqController.AddCurve(CurveId, InCurveMetaData.Flags[CurveIndex], bInShouldTransact);
+
+		// Detect whether this curve was modified by any curve op by comparing the final
+		// per-frame values against the original values loaded from source.
+		bool bCurveWasModified = InCurveValuesPerFrame.Num() != InOriginalCurveValuesPerFrame.Num();
+		if (!bCurveWasModified)
+		{
+			for (int32 FrameIndex = 0; FrameIndex < InCurveValuesPerFrame.Num() && !bCurveWasModified; FrameIndex++)
+			{
+				const TOptional<float> Original = InOriginalCurveValuesPerFrame[FrameIndex].IsValidIndex(CurveIndex) ? InOriginalCurveValuesPerFrame[FrameIndex][CurveIndex] : TOptional<float>();
+				const TOptional<float> Modified = InCurveValuesPerFrame[FrameIndex].IsValidIndex(CurveIndex) ? InCurveValuesPerFrame[FrameIndex][CurveIndex] : TOptional<float>();
+				if (Original.IsSet() != Modified.IsSet() || (Original.IsSet() && !FMath::IsNearlyEqual(Original.GetValue(), Modified.GetValue())))
+				{
+					bCurveWasModified = true;
+				}
+			}
+		}
+
+		if (!bCurveWasModified)
+		{
+			// Curve was not modified by any op — copy keys directly from source to preserve
+			// tangents and exact key times (including negative-frame keys).
+			const FAnimationCurveIdentifier SourceCurveId = UAnimationCurveIdentifierExtensions::FindCurveIdentifier(InSourceSkeleton, CurveName, ERawCurveTrackTypes::RCT_Float);
+			if (const FFloatCurve* SourceCurve = SourceDataModel->FindFloatCurve(SourceCurveId))
+			{
+				for (const FRichCurveKey& Key : SourceCurve->FloatCurve.Keys)
+				{
+					OutTargetSeqController.SetCurveKey(CurveId, Key, bInShouldTransact);
+				}
+			}
+		}
+		else
+		{
+			// Curve was modified by a curve op — write baked per-frame values.
+			// Tangent data is not preserved in this path as the op pipeline works on
+			// sampled values rather than spline keys.
 			for (int32 FrameIndex = 0; FrameIndex < InFrameTimes.Num(); FrameIndex++)
 			{
-				const double Time = InFrameRate.AsSeconds(InFrameTimes[FrameIndex]) - TimeOffset;
+				const double Time = InFrameRate.AsSeconds(InFrameTimes[FrameIndex]);
 				const TOptional<float> Value = InCurveValuesPerFrame[FrameIndex][CurveIndex];
-
 				if (Value.IsSet())
 				{
 					OutTargetSeqController.SetCurveKey(CurveId, FRichCurveKey(static_cast<float>(Time), Value.GetValue()), bInShouldTransact);
 				}
 			}
-			
-			OutTargetSeqController.SetCurveColor(CurveId, InCurveMetaData.Colors[CurveIndex], bInShouldTransact);
 		}
+
+		OutTargetSeqController.SetCurveColor(CurveId, InCurveMetaData.Colors[CurveIndex], bInShouldTransact);
 	}
 }
 
