@@ -54,6 +54,10 @@ struct FMCPServerConfig
 	UPROPERTY(EditAnywhere, Config, Category = "Connection")
 	EMCPTransport Transport = EMCPTransport::SSE;
 
+	/** When non-zero, the subsystem retries the connection at this interval (seconds) */
+	UPROPERTY(EditAnywhere, Config, Category = "Connection", meta = (ClampMin = "0", UIMin = "0"))
+	float RetryIntervalSeconds = 0.0f;
+
 	/** Authentication method to use when connecting to this server. */
 	UPROPERTY(EditAnywhere, Config, Category = "Authentication")
 	EMCPAuth Auth = EMCPAuth::BearerToken;
