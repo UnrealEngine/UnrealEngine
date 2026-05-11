@@ -23,7 +23,6 @@ namespace
 	{
 		return InSlotName == UE::MetaHuman::CharacterPipelineSlots::Hair
 			|| InSlotName == UE::MetaHuman::CharacterPipelineSlots::Eyebrows
-			|| InSlotName == UE::MetaHuman::CharacterPipelineSlots::Eyelashes
 			|| InSlotName == UE::MetaHuman::CharacterPipelineSlots::Beard
 			|| InSlotName == UE::MetaHuman::CharacterPipelineSlots::Mustache;
 	}
@@ -155,17 +154,6 @@ UMetaHumanCrowdPipeline::UMetaHumanCrowdPipeline()
 				Slot.SlotColor = FLinearColor(0.6f, 0.4f, 0.25f); // Brown-orange
 			}
 			
-			// Eyelashes
-			{
-				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Eyelashes);
-				Slot.AssemblyOutputStruct = FMetaHumanCrowdGroomAssemblyOutput::StaticStruct();
-				Slot.AssemblyOutputMapping = FMetaHumanAssemblyOutputMapping
-				{
-					.Method = EMetaHumanAssemblyOutputMappingMethod::CustomValue
-				};
-				Slot.SlotColor = FLinearColor(0.5f, 0.5f, 0.5f); // Grey
-			}
-
 			// Beard
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Beard);
@@ -493,11 +481,6 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 		}
 
 		if (UMetaHumanInstance::TryGetAnySlotSelection(Params.SlotSelections, UE::MetaHuman::CharacterPipelineSlots::Eyebrows, GroomItemKey))
-		{
-			AssembleGroomSlot(GroomItemKey);
-		}
-
-		if (UMetaHumanInstance::TryGetAnySlotSelection(Params.SlotSelections, UE::MetaHuman::CharacterPipelineSlots::Eyelashes, GroomItemKey))
 		{
 			AssembleGroomSlot(GroomItemKey);
 		}
