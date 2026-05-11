@@ -893,6 +893,9 @@ void ULevelStreamingPersistenceManager::BuildRuntimeSpawnedActorRecord(AActor* I
 
 	OutRecord.ClassPathName = InActor->GetClass()->GetPathName();
 
+	// Pre-serialization hook for the actor to allow it to prepare/update properties to save
+	PersistenceModule->PrePersistObject(InActor);
+
 	// When respawning the actor into a streaming level, the transform is treated as relative to that level's transform.
 	// Therefore, the spawn record should contain a relative transform.
 	const ULevelStreaming* OwningStreamingLevel = FLevelUtils::FindStreamingLevel(InActor->GetLevel());
@@ -951,6 +954,9 @@ void ULevelStreamingPersistenceManager::BuildRuntimeSpawnedActorRecord(AActor* I
 		{
 			return;
 		}
+
+		// Fire pre-persist hook for the subobject to allow it to prepare/update properties to save
+		PersistenceModule->PrePersistObject(Subobject);
 
 		FRuntimeSpawnedActorSubobjectRecord SubobjectRecord;
 		const FString SubobjectClassPathName = SubobjectClass->GetPathName();
