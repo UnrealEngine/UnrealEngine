@@ -304,9 +304,7 @@ namespace UE::Editor::Outliner::Helpers
 		for (const TSharedRef<FFilterBase<SceneOutliner::FilterBarType>>& CustomFilter : LegacyFilters.CustomFilters)
 		{
 			const FName FilterName = FName(*CustomFilter->GetName());
-			const TVariant<QueryHandle, TConstQueryFunction<bool>>* FilterFunction = FilterConversionMap.Find(FilterName);
-			if (ensureAlwaysMsgf(FilterFunction, TEXT("Legacy Outliner Filter '%s' does not have a TEDS Mapping. It will not be "
-													"present in the Add Filter Menu in the TEDS Outliner."), *FilterName.ToString()))
+			if (const TVariant<QueryHandle, TConstQueryFunction<bool>>* FilterFunction = FilterConversionMap.Find(FilterName))
 			{
 				if (FilterFunction->IsType<QueryHandle>())
 				{

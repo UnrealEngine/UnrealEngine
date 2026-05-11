@@ -55,6 +55,7 @@ public class MeshPartitionEditorUI : ModuleRules
 				"LevelEditor",
 				"SceneOutliner",
 				"WorkspaceMenuStructure",
+				"TedsEditorCompatibility",
 				"TedsTableViewer",
 				"TedsQueryStack",
 				"TedsActorCompatibility",
