@@ -2615,6 +2615,8 @@ void UMetaHumanPerformance::SetBodyTracking(bool bInBodyTracking)
 {
 	bBodyTracking = bInBodyTracking;
 
+	SetFaceTrackingModels();
+
 	EMetaHumanBodyTrackerMode Mode = bBodyTracking ? EMetaHumanBodyTrackerMode::Offline : EMetaHumanBodyTrackerMode::None;
 	OnBodyTrackerModeChangedDelegate.Broadcast(Mode);
 }
