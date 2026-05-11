@@ -12,6 +12,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "MaterialDomain.h"
+#include "Materials/Material.h"
 #include "Misc/Paths.h"
 #include "Misc/RuntimeErrors.h"
 
@@ -88,10 +90,12 @@ void VerifySkeletalMeshClothing(TNotNull<const USkeletalMesh*> InSkeletalMesh, T
 		InReport->AddWarning({ FText::Format(LOCTEXT("SkelMeshVertexCountHigh", "{SkelMeshName} has more than 100000 vertices"), Args), InSkeletalMesh });
 	}
 
-	// 2005 Has Materials
-	if (Algo::AllOf(InSkeletalMesh->GetMaterials(), [](const FSkeletalMaterial& Material)
+	// 2005 Has Materials. Cleared slots are force-filled with the engine default material
+	// rather than left null, so detect that as "missing" too.
+	const UMaterialInterface* DefaultMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+	if (Algo::AllOf(InSkeletalMesh->GetMaterials(), [DefaultMaterial](const FSkeletalMaterial& Material)
 		{
-			return Material.MaterialInterface == nullptr;
+			return Material.MaterialInterface == nullptr || Material.MaterialInterface == DefaultMaterial;
 		}))
 	{
 		InReport->AddWarning({ FText::Format(LOCTEXT("SkelMeshMissingMaterials", "{SkelMeshName} has not got any Materials assigned"), Args), InSkeletalMesh });
@@ -117,10 +121,11 @@ void VerifyStaticMeshClothing(TNotNull<const UStaticMesh*> InStaticMesh, TNotNul
 		InReport->AddWarning(FMetaHumanAssetReportItem{ FText::Format(LOCTEXT("StaticMeshVertexCountHigh", "{StaticMeshName} has more than 100000 vertices"), Args), InStaticMesh });
 	}
 
-	// 2005 Has Materials
-	if (Algo::AllOf(InStaticMesh->GetStaticMaterials(), [](const FStaticMaterial& Material)
+	// 2005 Has Materials. See VerifySkeletalMeshClothing for the default-material rationale.
+	const UMaterialInterface* DefaultMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+	if (Algo::AllOf(InStaticMesh->GetStaticMaterials(), [DefaultMaterial](const FStaticMaterial& Material)
 		{
-			return Material.MaterialInterface == nullptr;
+			return Material.MaterialInterface == nullptr || Material.MaterialInterface == DefaultMaterial;
 		}))
 	{
 		InReport->AddWarning(FMetaHumanAssetReportItem{ FText::Format(LOCTEXT("StaticMeshMissingMaterials", "{StaticMeshName} has not got any Materials assigned"), Args), InStaticMesh });
