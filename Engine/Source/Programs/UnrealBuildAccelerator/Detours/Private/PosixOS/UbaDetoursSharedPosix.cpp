@@ -256,7 +256,7 @@ namespace uba
 
 		StringKey fileNameKey = ToFilenameKey(fixedName);
 
-		DirectoryTable::EntryInformation entryInfo;
+		DirectoryTableEntryInformation entryInfo;
 		if (!Rpc_GetEntryInformation(entryInfo, fileNameKey, fixedName, false))
 		{
 			DEBUG_LOG_DETOURED(funcName, "(DIRTABLE) %s (%s) -> Error (ENOENT)", pathname, fixedName.data);

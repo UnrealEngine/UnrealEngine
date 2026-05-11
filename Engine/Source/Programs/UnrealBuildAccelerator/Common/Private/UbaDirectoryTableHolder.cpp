@@ -157,8 +157,8 @@ namespace uba
 		}
 		UBA_ASSERT(dir.populatedOffset == 1);
 
-		u32 tableOffset;
-		return WriteDirectoryEntriesInternal(dir, dirKey, fixedDirPath, true, tableOffset);
+		DirTableOffset tableOffset;
+		return WriteDirectoryEntriesInternal(tableOffset, dir, dirKey, fixedDirPath, true);
 	}
 
 	bool DirectoryTableHolder::RegisterNewFile(const tchar* filePath)
@@ -817,86 +817,150 @@ namespace uba
 		return true;
 	}
 
-	u32 DirectoryTableHolder::WriteDirectoryEntries(const StringKey& dirKey, StringView dirPath, u32* outTableOffset)
+	u32 DirectoryTableHolder::WriteDirectoryEntries(StringKey dirKey, StringView dirPath, DirTableOffset* outTableOffset)
 	{
 		UBA_ASSERT(!m_runningRemote);
 		auto& dirTable = m_directoryTable;
-		u32 temp;
+		DirTableOffset temp;
 		if (!outTableOffset)
 			outTableOffset = &temp;
-		WriteDirectoryEntriesRecursive(dirKey, dirPath, *outTableOffset);
+		WriteDirectoryEntriesRecursive(*outTableOffset, dirKey, dirPath, {});
 		SCOPED_READ_LOCK(dirTable.m_memoryLock, memoryLock);
 		return dirTable.m_memorySize;
 	}
 
-	void DirectoryTableHolder::WriteDirectoryEntriesRecursive(const StringKey& dirKey, StringView dirPath, u32& outTableOffset)
+	void DirectoryTableHolder::WriteDirectoryEntriesRecursive(DirTableOffset& outTableOffset, StringKey dirKey, StringView dirPath, StringKey tableOffsetIsFile)
 	{
 		auto& dirTable = m_directoryTable;
+
+#if PLATFORM_LINUX
+		// /proc is virtual + per-process. Soong/AOSP wraps every clang invocation with PWD=/proc/self/cwd
+		// for build reproducibility, which makes /proc/self/* paths leak into edge command lines.
+		// The detour-side bypass (CanDetour2) catches most cases, but any host-driven walk that lands
+		// on a /proc path is meaningless to track. Treat it as empty.
+		if (dirPath.count >= 5 && memcmp(dirPath.data, "/proc", 5) == 0 && (dirPath.count == 5 || dirPath.data[5] == '/'))
+		{
+			UBA_ASSERT(false); // We should definitely not end up here... this code should be removed!!!
+
+			SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
+			auto res = dirTable.m_lookup.try_emplace(dirKey, dirTable.m_memoryBlock);
+			DirectoryTable::Directory& dir = res.first->second;
+			lookupLock.Leave();
+			SCOPED_WRITE_LOCK(dir.lock, dirLock);
+			dir.populatedOffset = 2; // mark invalid → consumers treat as empty
+			outTableOffset = {};
+			return;
+		}
+#endif
+
 		SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
 		auto res = dirTable.m_lookup.try_emplace(dirKey, dirTable.m_memoryBlock);
 		DirectoryTable::Directory& dir = res.first->second;
 		lookupLock.Leave();
 
+		// Compute parent path / key (might not exist for root). No locks held — this only
+		// reads the input dirPath.
+		u64 dirlen = dirPath.count;
+		StringView parentDirPath;
+		StringKey parentKey = StringKeyZero;
+		bool hasParent = false;
+		if (dirlen)
+		{
+			StringView parentDirPath2 = dirPath.GetPath();
+
+
+			const tchar* rit = (tchar*)dirPath.data + dirlen - 2;
+			while (rit > dirPath.data)
+			{
+				if (*rit != PathSeparator) { --rit; continue; }
+				break;
+			}
+			if (rit > dirPath.data)
+			{
+				parentDirPath = StringView(dirPath.data, u32(rit - dirPath.data));
+				StringBuffer<> parentDirForHash;
+				parentDirForHash.Append(parentDirPath);
+				if (CaseInsensitiveFs)
+					parentDirForHash.MakeLower();
+				parentKey = ToStringKey(parentDirForHash);
+				hasParent = true;
+			}
+#if !PLATFORM_WINDOWS
+			// Direct child of the POSIX root: parent is the root, represented as the empty
+			// dirPath in this codebase (children of root are keyed as hash("/" + "/name"),
+			// so root's own hash is the empty hasher). Without this branch the symlink-prefix
+			// safety net below is unreachable for /sbin, /lib, /var, … so the realpath check
+			// in WriteDirectoryEntriesInternal asserts whenever any of those is a usrmerge
+			// symlink (e.g. /sbin -> usr/sbin on modern Debian/Ubuntu).
+			else if (rit == dirPath.data && *dirPath.data == PathSeparator)
+			{
+				parentDirPath = StringView(dirPath.data, 0);
+				parentKey = ToStringKey(parentDirPath);
+				hasParent = true;
+			}
+#endif
+
+			UBA_ASSERTF(parentDirPath2.Equals(parentDirPath), TC("Paths should be the same (%.*s vs %.*s)"), parentDirPath2.count, parentDirPath2.data, parentDirPath.count, parentDirPath.data);
+		}
+
+		DirTableOffset parentOffset;
+		if (hasParent)
+			WriteDirectoryEntriesRecursive(parentOffset, parentKey, parentDirPath, dirKey);
+
+		auto UpdateOffsetToFile = [&]()
+			{
+				if (tableOffsetIsFile == StringKeyZero || dirKey == m_directoryForcedEmpty)
+					return;
+				outTableOffset = {};
+				auto findIt = dir.files.find(tableOffsetIsFile);
+				if (findIt == dir.files.end())
+					return;
+				outTableOffset = findIt->second;
+				UBA_ASSERT(IsValidEntry(outTableOffset));
+
+				#if UBA_SUPPORT_SYMLINKS
+				BinaryReader reader(dirTable.GetReader(outTableOffset.internal));
+				reader.SkipString();
+				u32 attr = reader.ReadFileAttributes();
+				if (IsSymlink(attr))
+					outTableOffset = {};
+				#endif
+			};
+
 		SCOPED_WRITE_LOCK(dir.lock, dirLock);
 
 		if (dir.populatedOffset == 1)
 		{
-			outTableOffset = dir.latestOffset;
+			outTableOffset = {dir.latestOffset};
+			UpdateOffsetToFile();
 			return;
 		}
 
-		if (!WriteDirectoryEntriesInternal(dir, dirKey, dirPath, false, outTableOffset))
+		if (hasParent && !IsValidEntry(parentOffset))
 		{
-			outTableOffset = InvalidTableOffset;
+			outTableOffset = {};
 			dir.populatedOffset = 2;
+			return;
+		}
+
+		if (WriteDirectoryEntriesInternal(outTableOffset, dir, dirKey, dirPath, false))
+		{
+			dir.populatedOffset = 1;
+			UpdateOffsetToFile();
 		}
 		else
 		{
-			dir.populatedOffset = 1;
+			outTableOffset = {};
+			dir.populatedOffset = 2;
 		}
-
-		u64 dirlen = dirPath.count;
-
-		if (!dirlen) // This is for non-windows.. '/' is actually empty to get hashes correct
-			return;
-
-		// scan backwards first
-		const tchar* rit = (tchar*)dirPath.data + dirlen - 2;
-		while (rit > dirPath.data)
-		{
-			if (*rit != PathSeparator)
-			{
-				--rit;
-				continue;
-			}
-			break;
-		}
-
-		if (rit <= dirPath.data) // No path separator found within dirPath
-		{
-			dirPath.count = 0;
-			return;
-		}
-
-		StringView parentDirPath(dirPath.data, u32(rit - dirPath.data));
-
-		StringBuffer<> parentDirForHash;
-		parentDirForHash.Append(parentDirPath);
-		if (CaseInsensitiveFs)
-			parentDirForHash.MakeLower();
-		StringKey parentKey = ToStringKey(parentDirForHash);
-
-		// Traverse through ancestors and populate them, this is an optimization
-		u32 parentOffset;
-		WriteDirectoryEntriesRecursive(parentKey, parentDirPath, parentOffset);
 
 		dirLock.Leave();
 
-		if (parentKey == m_directoryForcedEmpty) // We need to manually add this dir to the forced empty dir
+		if (hasParent && parentKey == m_directoryForcedEmpty)
 			RegisterCreateFileForWrite(parentKey, dirPath, 0, 0, DefaultDirAttributes(), true, false);
 	}
 
-	bool DirectoryTableHolder::WriteDirectoryEntriesInternal(DirectoryTable::Directory& dir, const StringKey& dirKey, StringView dirPath, bool isRefresh, u32& outTableOffset)
+	bool DirectoryTableHolder::WriteDirectoryEntriesInternal(DirTableOffset& outTableOffset, DirectoryTable::Directory& dir, const StringKey& dirKey, StringView dirPath, bool isRefresh)
 	{
 		UBA_ASSERT(dir.populatedOffset != 3);
 
@@ -1101,7 +1165,7 @@ namespace uba
 				kv.second.internal = (offset & ~NewFileFlag) + filesOffset;
 		}
 
-		outTableOffset = tableOffset;
+		outTableOffset = {tableOffset};
 		dir.latestOffset = tableOffset;
 		return true;
 	}

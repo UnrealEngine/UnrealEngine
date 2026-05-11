@@ -147,7 +147,7 @@ namespace uba
 		StringKey fileNameKey;
 		u32 desiredAccess = 0;
 		bool isWrite = false;
-		DirectoryTable::EntryInformation entryInfo{};
+		DirectoryTableEntryInformation entryInfo{};
 		bool fileExists = false;
 		int err = 0;
 		const char* tempFileName = nullptr;

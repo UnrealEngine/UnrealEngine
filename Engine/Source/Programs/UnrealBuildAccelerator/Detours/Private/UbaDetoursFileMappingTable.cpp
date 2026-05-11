@@ -118,6 +118,11 @@ namespace uba
 		pcs.Leave();
 		DEBUG_LOG_PIPE(L"RegisterFileForWrite", L"(%ls)", fileName.data);
 		g_directoryTable.ParseDirectoryTable(directoryTableSize);
+
+		SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, lock);
+		auto it = g_mappedFileTable.m_lookup.find(fileNameKey);
+		UBA_ASSERT(it != g_mappedFileTable.m_lookup.end());
+		it->second.lastSeenTableOffset = offset;
 	}
 
 	void Rpc_CheckRemapping(const StringView& fileName, const StringKey& fileNameKey)
@@ -129,6 +134,15 @@ namespace uba
 		u32 mappedFileTableSize = reader.ReadU32();
 		pcs.Leave();
 		g_mappedFileTable.ParseNoLock(mappedFileTableSize);
+	}
+
+	void Rpc_CheckRemapping2(StringBufferBase& out, StringKey fileNameKey)
+	{
+		RPC_MESSAGE(CheckRemapping2, createFile)
+		writer.WriteStringKey(fileNameKey);
+		BinaryReader reader = writer.Flush();
+		reader.ReadString(out);
+		pcs.Leave();
 	}
 
 	// UBA_STUB_BUILD note: Rpc_UpdateDirectory, Rpc_GetEntryOffset,
@@ -194,6 +208,33 @@ namespace uba
 
 		DirHash hash(StringView(entryNameForKey.data, dirNameLen));
 
+#if UBA_SUPPORT_SYMLINKS
+		// Symlinked parent: return false so caller falls through to GetRealPath. Host's
+		// WriteDirectoryEntries asserts on realpath != path. Lookup is purely local (no RPC).
+		if (!(dirNameLen == 1 && entryNameForKey[0] == PathSeparator) && dirNameLen != 0)
+		{
+			StringView parentView(entryNameForKey.data, dirNameLen);
+			// GetPath returns empty for "/sbin"-style parents; that maps to root's files map.
+			StringKey grandparentKey = ToStringKey(parentView.GetPath());
+			SCOPED_READ_LOCK(g_directoryTable.m_lookupLock, gpLookLock);
+			auto gpIt = g_directoryTable.m_lookup.find(grandparentKey);
+			if (gpIt != g_directoryTable.m_lookup.end())
+			{
+				DirectoryTable::Directory& gpDir = gpIt->second;
+				gpLookLock.Leave();
+				SCOPED_READ_LOCK(gpDir.lock, gpDirLock);
+				auto pIt = gpDir.files.find(hash.key);
+				if (pIt != gpDir.files.end() && IsValidEntry(pIt->second))
+				{
+					BinaryReader reader = g_directoryTable.GetReader(pIt->second.internal);
+					reader.SkipString();
+					if (IsSymlink(reader.ReadFileAttributes()))
+						return false;
+				}
+			}
+		}
+#endif
+
 		if (!Rpc_UpdateDirectory(hash.key, entryName.data, dirNameLen))
 			return false;
 
@@ -218,48 +259,61 @@ namespace uba
 		return true;
 	}
 
-	bool Rpc_GetEntryInformation(DirectoryTable::EntryInformation& out, StringKey entryNameKey, StringView entryName, bool checkIfDir, bool followSymlink)
+	bool Rpc_GetEntryInformation(DirectoryTableEntryInformation& out, StringKey entryNameKey, StringView entryName, bool checkIfDir, bool followSymlink, StringBufferBase* outResolvedPath, StringKey* outResolvedKey)
 	{
 #if !UBA_SUPPORT_SYMLINKS
 		DirTableOffset dirTableOffset;
-		if (!Rpc_GetEntryOffset(dirTableOffset, entryNameKey, entryName, checkIfDir)) // shortcut, this in some ways wrong for symlinks, but usually correct, so let's ask first
+		if (!Rpc_GetEntryOffset(dirTableOffset, entryNameKey, entryName, checkIfDir))
 			return false;
+		out.dirTableOffset = dirTableOffset;
+
 		g_directoryTable.GetEntryInformation(out, dirTableOffset);
+		if (outResolvedPath) outResolvedPath->Clear().Append(entryName);
+		if (outResolvedKey) *outResolvedKey = entryNameKey;
 		return out.attributes != 0;
 #else
 
-		StringBuffer<> path;
-		StringView originalEntryName = entryName;
+		StringBuffer<MaxPath> path;
+		StringBuffer<MaxPath> originalEntryName(entryName);
 		bool checkRealPath = true;
+		u32 hops = 40; // POSIX ELOOP guard (SYMLOOP_MAX)
 
 		while (true)
 		{
-			DirTableOffset dirTableOffset;
-			if (!Rpc_GetEntryOffset(dirTableOffset, entryNameKey, entryName, checkIfDir)) // shortcut, this in some ways wrong for symlinks, but usually correct, so let's ask first
+			if (!Rpc_GetEntryOffset(out.dirTableOffset, entryNameKey, entryName, checkIfDir))
 			{
 				if (!checkRealPath)
 					return false;
-				if (!g_directoryTable.GetRealPath(path.Clear(), originalEntryName.CheckTerminated()))
+				StringBuffer<MaxPath> raw;
+				if (!g_directoryTable.GetRealPath(raw, originalEntryName.data))
 					return false;
+				path.Clear();
+				FixPath(path, raw); // GetRealPath leaves `..` unresolved; normalize for the key
+
 				entryName = path;
 				entryNameKey = ToStringKey(entryName);
 				checkRealPath = false;
 				continue;
 			}
-			u32 r = g_directoryTable.GetEntryInformation(out, dirTableOffset);
+			g_directoryTable.GetEntryInformation(out, out.dirTableOffset);
 			if (!IsSymlink(out.attributes) || !followSymlink)
+			{
+				if (outResolvedPath) outResolvedPath->Clear().Append(entryName);
+				if (outResolvedKey) *outResolvedKey = entryNameKey;
 				return out.attributes != 0;
+			}
+			if (hops-- == 0)
+				return false; // ELOOP
 
-			StringBuffer<> workDir(entryName.GetPath(true));
+			StringBuffer<MaxPath> workDir(entryName.GetPath(true));
 			if (!workDir.count)
 				workDir.Append(PathSeparator);
 
-			StringBuffer<> symlinkContent;
-			bool res = g_directoryTable.GetEntrySymlink(symlinkContent, dirTableOffset);
-			UBA_ASSERT(res);
-			res = FixPath(path.Clear(), symlinkContent, workDir);
-			UBA_ASSERT(res);
-			//UBA_ASSERTF(false, "%s AND %s -> %s", symlinkContent.data, tempPath.data, path.data);
+			StringBuffer<MaxPath> symlinkContent;
+			bool gotContent = g_directoryTable.GetEntrySymlink(symlinkContent, out.dirTableOffset);
+			UBA_ASSERT(gotContent);
+			bool fixed = FixPath(path.Clear(), symlinkContent, workDir);
+			UBA_ASSERT(fixed);
 
 			entryName = path;
 			entryNameKey = ToStringKey(entryName);

@@ -3435,18 +3435,18 @@ namespace uba
 
 	bool Session::GetListDirectoryInfo(ListDirectoryResponse& out, const StringView& dirName, const StringKey& dirKey, DirectoryTableOverlay* overlay)
 	{
-		u32 tableOffset;
+		DirTableOffset tableOffset;
 		u32 tableSize = WriteDirectoryEntries(dirKey, dirName, &tableOffset);
-		out.tableOffset = tableOffset;
+		out.tableOffset = tableOffset.internal;
 		u32 overlaySize = 0;
 		if (overlay)
 		{
 			SCOPED_READ_LOCK(overlay->lock, lock);
-			if (tableOffset == InvalidTableOffset)
+			if (!IsValidEntry(tableOffset))
 			{
 				auto findIt = overlay->lookup.find(dirKey);
 				if (findIt != overlay->lookup.end())
-					tableOffset = findIt->second.offset | OverlayTableFlag;
+					tableOffset = {findIt->second.offset | OverlayTableFlag};
 			}
 			overlaySize = overlay->size;
 		}

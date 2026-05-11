@@ -78,9 +78,9 @@ namespace uba
 		bool RegisterCreateFileForWrite(StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, bool registerRealFile, bool invalidateStorage);
 		bool RegisterDeleteFile(StringKey filePathKey, StringView filePath);
 
-		u32 WriteDirectoryEntries(const StringKey& dirKey, StringView dirPath, u32* outTableOffset = nullptr);
-		void WriteDirectoryEntriesRecursive(const StringKey& dirKey, StringView dirPath, u32& outTableOffset);
-		bool WriteDirectoryEntriesInternal(DirectoryTable::Directory& dir, const StringKey& dirKey, StringView dirPath, bool isRefresh, u32& outTableOffset);
+		u32 WriteDirectoryEntries(StringKey dirKey, StringView dirPath, DirTableOffset* outTableOffset = nullptr);
+		void WriteDirectoryEntriesRecursive(DirTableOffset& outTableOffset, StringKey dirKey, StringView dirPath, StringKey tableOffsetIsFile);
+		bool WriteDirectoryEntriesInternal(DirTableOffset& outTableOffset, DirectoryTable::Directory& dir, const StringKey& dirKey, StringView dirPath, bool isRefresh);
 		void EnsureDirectoryTableMemory(u64 neededSize);
 
 		virtual bool IsInTemp(StringView path);

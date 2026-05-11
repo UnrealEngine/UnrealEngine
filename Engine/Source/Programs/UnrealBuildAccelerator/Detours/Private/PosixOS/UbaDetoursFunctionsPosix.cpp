@@ -2025,7 +2025,7 @@ UBA_EXPORT DIR* UBA_WRAPPER(opendir)(const char* name)
 	DirTableOffset entryOffset;
 	if (g_directoryTable.GetLatestOffset(entryOffset, dir))
 	{
-		DirectoryTable::EntryInformation entryInfo;
+		DirectoryTableEntryInformation entryInfo;
 		g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
 		exists = entryInfo.attributes != 0;
 	}
@@ -2087,7 +2087,7 @@ dirent* Shared_readdir(const char* func, DIR* dirp)
 		}
 		DirTableOffset fileTableOffset = dirInfo.fileTableOffsets[dirInfo.it];
 
-		DirectoryTable::EntryInformation info;
+		DirectoryTableEntryInformation info;
 		g_directoryTable.GetEntryInformation(info, fileTableOffset, dirInfo.ent.d_name, 256);
 		if (info.attributes == 0) // File was deleted
 			continue;
@@ -2228,7 +2228,7 @@ long Shared_getdents64(const char* funcName, int fd, void* buf, unsigned int cou
 		int next = dirInfo->it + 1;
 		DirTableOffset off = dirInfo->fileTableOffsets[next];
 
-		DirectoryTable::EntryInformation info;
+		DirectoryTableEntryInformation info;
 		g_directoryTable.GetEntryInformation(info, off, nameBuf, sizeof(nameBuf));
 		if (info.attributes == 0) // deleted
 		{
@@ -2416,7 +2416,7 @@ UBA_EXPORT ssize_t UBA_WRAPPER(listxattr)(const char *path, char *_Nullable list
 
 	StringKey fileKey = ToFilenameKey(fixedPath);
 
-	DirectoryTable::EntryInformation entryInfo;
+	DirectoryTableEntryInformation entryInfo;
 	if (!Rpc_GetEntryInformation(entryInfo, fileKey, fixedPath, false))
 	{
 		DEBUG_LOG_TRUE("listxattr", "%s -> -1 (ENOENT)", path);
@@ -2569,7 +2569,7 @@ UBA_EXPORT int UBA_WRAPPER(chmod)(const char* pathname, mode_t mode)
 
 	StringKey key = ToFilenameKey(fixedName);
 
-	DirectoryTable::EntryInformation entryInfo;
+	DirectoryTableEntryInformation entryInfo;
 	if (!Rpc_GetEntryInformation(entryInfo, key, fixedName, false))
 	{
 		errno = ENOENT;
@@ -2706,7 +2706,7 @@ UBA_EXPORT int UBA_WRAPPER(symlink)(const char* symlinkContent, const char* syml
 
 	// Register the SYMLINK ITSELF in the dirtable, not its target. POSIX: symlink mode bits ignored;
 	// mode=S_IFLNK|0777, size=target string length, mtime=now.
-	DirectoryTable::EntryInformation info;
+	DirectoryTableEntryInformation info;
 	info.attributes = S_IFLNK | 0777;
 	info.size = u64(strlen(symlinkContent));
 	info.lastWrite = 0; // host's symlink() doesn't let us set mtime; refresh later if needed
@@ -2792,7 +2792,7 @@ int Shared_link(const char* func, const char* oldpath, const char* newpath)
 
 	StringKey fromKey = ToFilenameKey(fromPath);
 
-	DirectoryTable::EntryInformation fromEntryInfo;
+	DirectoryTableEntryInformation fromEntryInfo;
 	if (!Rpc_GetEntryInformation(fromEntryInfo, fromKey, fromPath, false))
 	{
 		DEBUG_LOG_DETOURED(func, "(DIRTABLE) %s to %s -> -1 (ENOENT)", oldpath, newpath);
@@ -2803,7 +2803,7 @@ int Shared_link(const char* func, const char* oldpath, const char* newpath)
 
 	StringKey toKey = ToFilenameKey(toPath);
 
-	DirectoryTable::EntryInformation toEntryInfo;
+	DirectoryTableEntryInformation toEntryInfo;
 	if (Rpc_GetEntryInformation(toEntryInfo, toKey, toPath, false))
 	{
 		DEBUG_LOG_DETOURED(func, "(DIRTABLE) %s to %s -> -1 (EEXIST)", oldpath, newpath);

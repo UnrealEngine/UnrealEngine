@@ -669,7 +669,7 @@ namespace uba
 		// This is an optimization where we populate directory table and use that to figure out if file exists or not..
 		// .. in msvc's case it doesn't matter much because these tables are already up to date when msvc use CreateFile.
 		// .. clang otoh is using CreateFile with tooons of different paths trying to open files.. in remote worker case this becomes super expensive
-		DirectoryTable::EntryInformation info;
+		DirectoryTableEntryInformation info;
 		if (!Rpc_GetEntryInformation(info, fileNameKey, fileName, checkIfDir, followSymlink))
 		{
 			outAttr.exists = false;

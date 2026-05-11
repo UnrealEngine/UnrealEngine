@@ -91,11 +91,20 @@ namespace uba
 		#endif
 
 		prep.fileNameKey = ToFilenameKey(prep.fileName);
-		DirTableOffset dirTableOffset;
-		bool foundEntry = Rpc_GetEntryOffset(dirTableOffset, prep.fileNameKey, prep.fileName, false);
-		if (foundEntry)
-			g_directoryTable.GetEntryInformation(prep.entryInfo, dirTableOffset);
-		prep.fileExists = foundEntry && prep.entryInfo.attributes != 0;
+		// open() always follows symlinks — use Rpc_GetEntryInformation and rewrite prep.fileName/Key
+		// to the resolved target so downstream RPCs don't reference a path the agent doesn't have.
+	#if UBA_SUPPORT_SYMLINKS
+		StringBuffer<> resolvedName;
+		StringKey resolvedKey;
+		prep.fileExists = Rpc_GetEntryInformation(prep.entryInfo, prep.fileNameKey, prep.fileName, false, true, &resolvedName, &resolvedKey);
+		if (prep.fileExists && resolvedName.count && !resolvedName.Equals(prep.fileName))
+		{
+			prep.fileName.Clear().Append(resolvedName);
+			prep.fileNameKey = resolvedKey;
+		}
+	#else
+		prep.fileExists = Rpc_GetEntryInformation(prep.entryInfo, prep.fileNameKey, prep.fileName, false);
+	#endif
 
 		if (!(flags & O_CREAT))
 		{
@@ -121,8 +130,35 @@ namespace uba
 			}
 			else
 			{
-				// Check that the parent directory exists.
+				// Resolve symlinks on the parent so we look up by real-path key, and splice
+				// the resolved parent back into prep.fileName so create RPC sees the real path.
 				StringView dirName(prep.fileName.data, u32(lastSeparator - prep.fileName.data));
+			#if UBA_SUPPORT_SYMLINKS
+				StringBuffer<> resolvedDir;
+				DirectoryTableEntryInformation parentInfo;
+				if (Rpc_GetEntryInformation(parentInfo, ToFilenameKey(dirName), dirName, true, true, &resolvedDir))
+				{
+					if (resolvedDir.count)
+						dirName = resolvedDir;
+					if (!resolvedDir.Equals(StringView(prep.fileName.data, u32(lastSeparator - prep.fileName.data))))
+					{
+						StringBuffer<> rebuilt(resolvedDir);
+						rebuilt.Append(lastSeparator);
+						prep.fileName.Clear().Append(rebuilt);
+						prep.fileNameKey = ToFilenameKey(prep.fileName);
+						lastSeparator = prep.fileName.Last(PathSeparator);
+					}
+				}
+				else
+				{
+					// Parent unresolvable (dangling symlink / missing dir): surface ENOENT directly
+					// so we don't send a path-through-symlink to Rpc_UpdateDirectory below.
+					prep.err = ENOENT;
+					DEBUG_LOG_DETOURED(funcName, "(DIRTABLE) %s -> -1 (ENOENT, parent unresolvable)", prep.fileName.data);
+					prep.action = SharedOpenAction::Error;
+					return;
+				}
+			#endif
 				DirHash hash(dirName);
 
 				SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookupLock);
@@ -553,14 +589,28 @@ namespace uba
 		// Session::DeleteFile / Session::RemoveDirectory unconditionally
 		// calling RegisterOverlayDelete even when uba::DeleteFileW /
 		// uba::RemoveDirectoryW failed).
-		DirectoryTable::EntryInformation dirEntryInfo;
-		if (!Rpc_GetEntryInformation(dirEntryInfo, fixedPathKey, fixedPath, false))
+		DirectoryTableEntryInformation dirEntryInfo;
+		// followSymlink=false: rmdir doesn't follow leaf symlinks; symlink-to-dir → ENOTDIR.
+		if (!Rpc_GetEntryInformation(dirEntryInfo, fixedPathKey, fixedPath, false, /*followSymlink=*/false))
 		{
 			error = ENOENT;
 			DEBUG_LOG_DETOURED(funcName, "(DIRTABLE) %s -> -1 (ENOENT)", fixedPath.data);
 			return -1;
 		}
-		UBA_ASSERT(IsDirectory(dirEntryInfo.attributes));
+	#if UBA_SUPPORT_SYMLINKS
+		if (IsSymlink(dirEntryInfo.attributes))
+		{
+			error = ENOTDIR;
+			DEBUG_LOG_DETOURED(funcName, "(DIRTABLE) %s -> -1 (ENOTDIR, symlink)", fixedPath.data);
+			return -1;
+		}
+	#endif
+		if (!IsDirectory(dirEntryInfo.attributes))
+		{
+			error = ENOTDIR;
+			DEBUG_LOG_DETOURED(funcName, "(DIRTABLE) %s -> -1 (ENOTDIR)", fixedPath.data);
+			return -1;
+		}
 
 		// Empty-dir pre-check: only send the RemoveDirectory RPC when we're
 		// confident the operation will succeed. Mirror Detoured_RemoveDirectoryW
@@ -640,7 +690,7 @@ namespace uba
 		DevirtualizePath(dirPath);
 		StringKey dirPathKey = ToFilenameKey(dirPath);
 
-		DirectoryTable::EntryInformation dirEntryInfo;
+		DirectoryTableEntryInformation dirEntryInfo;
 		if (Rpc_GetEntryInformation(dirEntryInfo, dirPathKey, dirPath, false))
 		{
 			error = EEXIST;
@@ -663,7 +713,7 @@ namespace uba
 		}
 
 		StringView parentDirPath(dirPath.data, u32(lastSeparator - dirPath.data));
-		DirectoryTable::EntryInformation parentDirEntryInfo;
+		DirectoryTableEntryInformation parentDirEntryInfo;
 		if (!Rpc_GetEntryInformation(parentDirEntryInfo, ToFilenameKey(parentDirPath), parentDirPath, checkDir))
 		{
 			error = ENOENT;
@@ -718,7 +768,7 @@ namespace uba
 		// the file-key entry into the dirtable). Don't fail with ENOENT —
 		// fall through with default attributes and let the host's MoveFile
 		// (or the kernel rename below) settle it.
-		DirectoryTable::EntryInformation info;
+		DirectoryTableEntryInformation info;
 		if (!Rpc_GetEntryInformation(info, oldKey, fixedOldPath, false))
 		{
 			DEBUG_LOG_DETOURED(func, "(DIRTABLE miss) from %s to %s — falling through with default attrs", fixedOldPath.data, fixedNewPath.data);
