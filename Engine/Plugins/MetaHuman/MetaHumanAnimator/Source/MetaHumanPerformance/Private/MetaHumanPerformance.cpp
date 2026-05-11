@@ -449,7 +449,7 @@ bool UMetaHumanPerformance::ShouldFilterVisualizationObject(const FAssetData& In
 		return false;
 	}
 
-	if (InAssetData.AssetClassPath == UBlueprint::StaticClass()->GetClassPathName())
+	if (bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) && InAssetData.AssetClassPath == UBlueprint::StaticClass()->GetClassPathName())
 	{
 		FString NativeParent;
 		if (InAssetData.GetTagValue(FBlueprintTags::NativeParentClassPath, NativeParent))
@@ -3158,8 +3158,8 @@ int32 UMetaHumanPerformance::GetTotalPipelineStage() const
 		}
 
 		// Body tracker module reports its final stage (0-based) after the
-		// first pipeline run. Until then, assume the worst-case 3 stages.
-		return BodyTrackerFinalPipelineStage > 0 ? BodyTrackerFinalPipelineStage + 1 : 3;
+		// first pipeline run. Until then, assume the worst-case 5 stages.
+		return BodyTrackerFinalPipelineStage > 0 ? BodyTrackerFinalPipelineStage + 1 : 5;
 	}
 
 	// DepthFootage: 1, 2, or 3 stages depending on SolveType / bSkipFiltering.

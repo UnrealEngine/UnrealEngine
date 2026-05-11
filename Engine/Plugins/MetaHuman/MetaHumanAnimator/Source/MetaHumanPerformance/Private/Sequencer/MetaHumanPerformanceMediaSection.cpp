@@ -165,10 +165,10 @@ int32 PaintCurrentProcessingStage(FSequencerSectionPainter& InPainter, int32 InL
 {
 	int32 LayerId = InLayerId + 100; // Ensuring it is always on top
 
-	int32 PipelineStage = InPerformance->GetPipelineStage() + 1;
-	int32 TotalPipelineStage = InPerformance->GetTotalPipelineStage();
+	int32 PipelineStage = (InPerformance->GetPipelineStage() + 1) + (InPerformance->GetPipelineFrameRange() * InPerformance->GetTotalPipelineStage());
+	int32 TotalPipelineStage = InPerformance->GetTotalPipelineStage() * InPerformance->GetPipelineFrameRanges();
 
-	const FString CustomText = FString::Printf(TEXT("Processing (%d of %d)"), PipelineStage, TotalPipelineStage);
+	const FString CustomText = FString::Printf(TEXT("Processing stage %d of %d"), PipelineStage, TotalPipelineStage);
 
 	// Most of the code is taken from how MediaFramework draws text on the Media Track (FMediaThumbnailSection::DrawMediaInfo)
 	const FSlateFontInfo FontInfo = FAppStyle::GetFontStyle("SmallFont");
