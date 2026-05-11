@@ -41,4 +41,7 @@ public:
 
 	UPROPERTY(EditAnywhere, config, Category = Viewport)
 	bool bUseMeshSkeletonPreview = false;
+	
+	UPROPERTY(EditAnywhere, config, Category = Viewport)
+	FLinearColor SkeletonDefaultColor = FLinearColor::White;
 };

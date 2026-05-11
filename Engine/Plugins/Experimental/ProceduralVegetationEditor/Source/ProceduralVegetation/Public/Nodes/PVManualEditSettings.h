@@ -74,15 +74,15 @@ struct FPVManualEditParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Tool")
-	EManualEditMode SkeletonEditMode = EManualEditMode::TRS;
+	UPROPERTY(EditAnywhere, Transient, Category = "Tool")
+	EManualEditMode ManualEditMode = EManualEditMode::TRS;
 
 	UPROPERTY(EditAnywhere, Category = "Selection",
-		meta=(ShowOnlyInnerProperties, EditCondition="SkeletonEditMode == EManualEditMode::TRS", EditConditionHides))
+		meta=(ShowOnlyInnerProperties, EditCondition="ManualEditMode == EManualEditMode::TRS", EditConditionHides))
 	FPVSkeletonSelectionParams SkeletonSelectionParams;
 
 	UPROPERTY(EditAnywhere, Category = "Selection",
-		meta=(ShowOnlyInnerProperties, EditCondition="SkeletonEditMode == EManualEditMode::BranchRemoval", EditConditionHides))
+		meta=(ShowOnlyInnerProperties, EditCondition="ManualEditMode == EManualEditMode::BranchRemoval", EditConditionHides))
 	FPVBranchRemovalParams BranchRemovalParams;
 
 	UPROPERTY()
@@ -104,7 +104,7 @@ public:
 	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(FColor::FromHex(TEXT("FCFD58FF"))); }
 	virtual FText GetCategoryOverride() const override { return NSLOCTEXT("PVNodeCategories", "CategoryPostGrowthModifiersLabel", "Post Growth Modifiers"); }
 
-	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::PointData }; }
+	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::BoundingBoxOnly }; }
 #endif
 
 protected:
@@ -114,8 +114,16 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Object Interaction", meta = (ShowOnlyInnerProperties))
-	FPVManualEditParams SkeletonEditSettings;
+#if WITH_EDITOR
+	UFUNCTION(CallInEditor, Category = "Edits", DisplayName="Clear Transformations", meta=(ToolTip="Clear all transformations on the skeleton"))
+	void ClearTranformations();
+
+	UFUNCTION(CallInEditor, Category = "Edits", DisplayName="Clear Removals", meta=(ToolTip="Clear all branch removals from the skeleton"))
+	void ClearRemovals();
+#endif // WITH_EDITOR
+
+	UPROPERTY(EditAnywhere, Category = "Manual Edit", meta = (ShowOnlyInnerProperties))
+	FPVManualEditParams ManualEditSettings;
 };
 
 class FPVManualEditElement : public FPVBaseElement

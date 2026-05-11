@@ -7,11 +7,14 @@
 #include "PCGGraphExecutionInspection.h"
 
 #include "AssetEditorMode/Tools/PCGAssetEditorInteractiveTool.h"
+
 #include "Contexts/PVToolContext.h"
+
 #include "DataTypes/PVData.h"
-#include "Nodes/PVBaseSettings.h"
 
 #include "Engine/World.h"
+
+#include "Nodes/PVBaseSettings.h"
 
 #include "Tools/EdModeInteractiveToolsContext.h"
 
@@ -24,11 +27,6 @@ void UPVBaseInteractiveTool::Setup()
 
 	// Retrieve NodeSettings from PCG's generic context object
 	NodeSettings = Cast<UPVBaseSettings>(NodeToolContext->NodeSettings);
-	
-	if (NodeSettings)
-	{
-		NodeSettings->OnSettingsChangedDelegate.AddUObject(this, &UPVBaseInteractiveTool::OnLinkedNodeSettingsChanged);
-	}
 
 	if (ensureMsgf(TargetWorld, TEXT("Target World should be valid when setting up a PV tool")))
 	{
@@ -41,17 +39,12 @@ void UPVBaseInteractiveTool::Setup()
 		Root->RegisterComponent();
 		PreviewActor->SetRootComponent(Root);
 	}
-	
+
 	CacheInspectedCollection();
 }
 
 void UPVBaseInteractiveTool::Shutdown(EToolShutdownType ShutdownType)
 {
-	if (NodeSettings)
-	{
-		NodeSettings->OnSettingsChangedDelegate.RemoveAll(this);
-	}
-
 	if (PreviewActor)
 	{
 		if (USceneComponent* const RootComponent = PreviewActor->GetRootComponent())
@@ -63,6 +56,11 @@ void UPVBaseInteractiveTool::Shutdown(EToolShutdownType ShutdownType)
 	}
 
 	Super::Shutdown(ShutdownType);
+}
+
+void UPVBaseInteractiveTool::RequestShutdown(const EToolShutdownType ShutdownType)
+{
+	GetToolManager()->PostActiveToolShutdownRequest(this, ShutdownType);
 }
 
 TObjectPtr<UWorld> UPVBaseInteractiveTool::GetTargetWorld()
@@ -81,14 +79,6 @@ const FManagedArrayCollection& UPVBaseInteractiveTool::GetCollection()
 	return *Collection.Get();
 }
 
-void UPVBaseInteractiveTool::OnLinkedNodeSettingsChanged(UPCGSettings* InPCGSettings, EPCGChangeType InChangeType)
-{
-	if (InPCGSettings == NodeSettings && InChangeType == EPCGChangeType::Settings)
-	{
-		OnNodeSettingsUpdated();
-	}
-}
-
 void UPVBaseInteractiveTool::CacheInspectedCollection()
 {
 	// Retrieve vegetation collection from PVE-specific context object
@@ -97,7 +87,7 @@ void UPVBaseInteractiveTool::CacheInspectedCollection()
 	{
 		return;
 	}
-	
+
 	const FPCGGraphExecutionInspection& Inspection = ExecutionSource->GetExecutionState().GetInspection();
 	if (const TSharedPtr<FPCGInspectionData> InspectionData = Inspection.GetInspectionDataPtr(PVToolContext->InspectionStack))
 	{

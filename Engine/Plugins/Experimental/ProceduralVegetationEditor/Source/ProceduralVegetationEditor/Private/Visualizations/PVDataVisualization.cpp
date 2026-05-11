@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
  
 #include "PVDataVisualization.h"
- 
+
 #include "AdvancedPreviewScene.h"
 #include "EditorViewportClient.h"
 #include "GeometryCollectionToDynamicMesh.h"
@@ -14,50 +14,49 @@
 #include "Algo/Unique.h"
 
 #include "Components/DynamicMeshComponent.h"
-#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/LineBatchComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
- 
+
+#include "DataAssets/ProceduralVegetationPlantProfileDataAsset.h"
+
 #include "DataTypes/PVData.h"
-#include "DataTypes/PVTextureSetupData.h"
 #include "DataTypes/PVGrafterPaletteData.h"
 #include "DataTypes/PVPlantProfileData.h"
-
+#include "DataTypes/PVTextureSetupData.h"
 
 #include "DebugVisualization/PVDebugVisualizer.h"
- 
+
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
- 
+
+#include "Facades/PVBranchFacade.h"
 #include "Facades/PVFoliageFacade.h"
 #include "Facades/PVPointFacade.h"
-#include "Facades/PVBranchFacade.h"
-#include "Facades/PVProfileFacade.h"
 
 #include "GeometryCollection/GeometryCollectionObject.h"
- 
+
 #include "Helpers/PVUtilities.h"
- 
+
+#include "Implementations/PVFoliage.h"
+
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 #include "Nodes/PVBaseSettings.h"
-#include "Nodes/PVObjectInteractionSettings.h"
+#include "Nodes/PVPlantProfileLoaderSettings.h"
 
-#include "ProceduralVegetation/Private/Utils/PVAttributes.h"
-#include "ProceduralVegetation/Private/Nodes/PVPlantProfileLoaderSettings.h"
-#include "ProceduralVegetation/Private/DataAssets/ProceduralVegetationPlantProfileDataAsset.h"
-#include "ProceduralVegetation/Private/Implementations/PVFoliage.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 
 #include "UObject/Package.h"
 
-#include "Rendering/SkeletalMeshRenderData.h"
- 
+#include "Utils/PVAttributes.h"
+
 #include "Visualizations/PVSkeletonVisualizerComponent.h"
- 
+
 #define LOCTEXT_NAMESPACE "PCGManagedArrayCollectionDataVisualization"
  
 class UPVBoneComponent;
@@ -83,6 +82,8 @@ void FPVDataVisualization::RegisterVisualizations()
 	RenderMap.Add(EPVRenderType::Textures, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::TexturesRenderer));
 	RenderMap.Add(EPVRenderType::GrafterGrid, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::GrafterPaletteGridRenderer));
 	RenderMap.Add(EPVRenderType::PlantProfile, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::PlantProfileRenderer));
+	
+	RenderMap.Add(EPVRenderType::BoundingBoxOnly, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::SetupBoundingBoxOnly));
 }
  
 void FPVDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data,
@@ -244,10 +245,10 @@ void FPVDataVisualization::SkeletonRenderer(const UPVData* Data, const FManagedA
 	{
 		InOutParams.ManagedResources.Add(VisualizerComponent);
 		InOutParams.Scene->AddComponent(VisualizerComponent, FTransform::Identity);
-		InOutParams.ManagedResources.Add(VisualizerComponent->PointSphereISM);
-		InOutParams.Scene->AddComponent(VisualizerComponent->PointSphereISM, FTransform::Identity);
-		InOutParams.ManagedResources.Add(VisualizerComponent->EdgeCylinderMeshComp);
-		InOutParams.Scene->AddComponent(VisualizerComponent->EdgeCylinderMeshComp, FTransform::Identity);
+		InOutParams.ManagedResources.Add(VisualizerComponent->GetDynamicMeshComponent());
+		InOutParams.Scene->AddComponent(VisualizerComponent->GetDynamicMeshComponent(), FTransform::Identity);
+		InOutParams.ManagedResources.Add(VisualizerComponent->GetPointMeshInstancerComponent());
+		InOutParams.Scene->AddComponent(VisualizerComponent->GetPointMeshInstancerComponent(), FTransform::Identity);
 	}
 	
 	VisualizerComponent->SetCollection(&InCollection);
@@ -710,7 +711,7 @@ void FPVDataVisualization::SeedRenderer(const UPVData* Data, const FManagedArray
 		
 		Bounds += static_cast<FVector>(Position);
 		
-		const int32 InstanceIndex = ConeInstancer->AddInstance(
+		ConeInstancer->AddInstance(
 			FTransform(
 				FullRotation,
 				static_cast<FVector>(Position),
@@ -1147,5 +1148,25 @@ void FPVDataVisualization::PlantProfileRenderer(const UPVData* Data, const FMana
 	}
 
 	AddComponentToScene(LineBatch, FTransform::Identity);
+}
+
+void FPVDataVisualization::SetupBoundingBoxOnly(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+	FBoxSphereBounds& OutBounds, const UPCGSettingsInterface* Settings)
+{
+	PV::Facades::FPointFacade PointFacade(InCollection);
+	if (!PointFacade.IsValid())
+	{
+		return;
+	}
+
+	const TManagedArray<FVector3f>& Positions = PointFacade.GetPositions();
+
+	FBox Bounds(EForceInit::ForceInit);
+	for (const FVector3f& Position : Positions)
+	{
+		Bounds += FVector(Position);
+	}
+	
+	OutBounds = OutBounds + Bounds;
 }
 #undef LOCTEXT_NAMESPACE
