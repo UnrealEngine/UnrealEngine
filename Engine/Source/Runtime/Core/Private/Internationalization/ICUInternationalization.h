@@ -9,6 +9,7 @@
 #include "Internationalization/CulturePointer.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/PimplPtr.h"
+#include "ICUUtilities.h"
 
 class FCultureFilter;
 class FInternationalization;
@@ -110,7 +111,11 @@ private:
 
 	TArray<FString> CachedPrioritizedDisplayCultureNames;
 
+#if WITH_ICU_V78
+	static UBool OpenDataFile(const void* InContext, void** OutFileContext, void** OutContents, const char* InPath, int32_t* OutLength);
+#else
 	static UBool OpenDataFile(const void* InContext, void** OutFileContext, void** OutContents, const char* InPath);
+#endif
 	static void CloseDataFile(const void* InContext, void* const InFileContext, void* const InContents);
 
 	// Tidy class for storing the count of references for an ICU data file and the file's data itself.
@@ -124,12 +129,26 @@ private:
 		FICUCachedFileData& operator=(const FICUCachedFileData&) = delete;
 
 		uint32 ReferenceCount;
+		// Stored as int32 because ICU's UDataMemory::length (udatamem.h) is int32_t — the value written
+		// here is ultimately assigned to pData->length in uprv_mapFileFromCallback, so widening to int64
+		// would not eliminate the narrowing; it would just move it into ICU's own internals. int32 also
+		// avoids the 4-byte alignment padding that int64 would introduce after ReferenceCount, increasing
+		// every cache entry by 8 bytes. No ICU data file approaches 2GB — the largest full locale set
+		// is order of tens of MB.
+		int32 FileSize;
 		void* Buffer;
 	};
 
 	// Map for associating ICU data file paths with cached file data, to prevent multiple copies of immutable ICU data files from residing in memory.
 	TMap<FString, FICUCachedFileData> PathToCachedFileDataMap;
 	FCriticalSection PathToCachedFileDataMapCS;
+
+	/**
+	 * Running tally of memory across all cached ICU data files, in bytes.
+	 * MUST only be read or written while holding PathToCachedFileDataMapCS.
+	 * All access sites in OpenDataFile and CloseDataFile already hold that lock.
+	 */
+	int64 TotalCachedFileDataBytes = 0;
 };
 
 #endif
