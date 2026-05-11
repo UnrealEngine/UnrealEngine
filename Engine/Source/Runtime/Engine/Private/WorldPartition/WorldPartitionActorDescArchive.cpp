@@ -117,7 +117,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				if (!bNativeClass)
 				{
-					FSoftObjectPath RedirectedClassPath(InOutClassPath.ToString());
+					FSoftObjectPath RedirectedClassPath(InOutClassPath);
 					UAssetRegistryHelpers::FixupRedirectedAssetPath(RedirectedClassPath);
 					InOutClassPath = RedirectedClassPath.GetAssetPath();
 				}
