@@ -439,27 +439,42 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeChaosClothAssetFactory::
 		// Reference: FChaosClothAssetUSDImportNode_v3::ImportRenderStaticMesh
 		UE::Chaos::ClothAsset::FRenderMeshImport RenderMeshImport{CombinedMeshDescription, DefaultBuildSettings};
 
+		// Get existing material paths from the reimport object for fallback during reimport
+		TArray<FSoftObjectPath> ExistingMaterialPaths;
+		if (const UChaosClothAsset* ExistingClothAsset = Cast<UChaosClothAsset>(Arguments.ReimportObject))
+		{
+			const TArray<TSharedRef<const FManagedArrayCollection>>& ExistingCollections = ExistingClothAsset->GetClothCollections();
+			if (ExistingCollections.Num() > 0)
+			{
+				FCollectionClothConstFacade ExistingFacade(ExistingCollections[0]);
+				if (ExistingFacade.IsValid())
+				{
+					TConstArrayView<FSoftObjectPath> ExistingPaths = ExistingFacade.GetRenderMaterialSoftObjectPathName();
+					ExistingMaterialPaths = TArray<FSoftObjectPath>(ExistingPaths);
+				}
+			}
+		}
+
 		// Collect the material paths from our resolved material dependencies
 		TArray<FSoftObjectPath> MaterialPaths;
 		MaterialPaths.Reserve(CombinedMaterialDependencies.Num());
-		for (const TPair<FString, FString>& MaterialDependency : CombinedMaterialDependencies)
+		for (int32 MaterialIndex = 0; MaterialIndex < CombinedMaterialDependencies.Num(); ++MaterialIndex)
 		{
-			const FString& SlotName = MaterialDependency.Key;
-			const FString& MaterialFactoryNodeUid = MaterialDependency.Value;
+			const FString& SlotName = CombinedMaterialDependencies[MaterialIndex].Key;
+			const FString& MaterialFactoryNodeUid = CombinedMaterialDependencies[MaterialIndex].Value;
 
 			UInterchangeFactoryBaseNode* MaterialFactoryNode = Arguments.NodeContainer->GetFactoryNode(MaterialFactoryNodeUid);
-			if (!MaterialFactoryNode)
-			{
-				continue;
-			}
 
 			FSoftObjectPath ReferencedObject;
-			if (!MaterialFactoryNode->GetCustomReferenceObject(ReferencedObject))
+			if (MaterialFactoryNode && MaterialFactoryNode->GetCustomReferenceObject(ReferencedObject))
 			{
-				continue;
+				MaterialPaths.Add(ReferencedObject);
 			}
-
-			MaterialPaths.Add(ReferencedObject);
+			else if (ExistingMaterialPaths.IsValidIndex(MaterialIndex))
+			{
+				// Reimport fallback: reuse the material from the existing asset
+				MaterialPaths.Add(ExistingMaterialPaths[MaterialIndex]);
+			}
 		}
 
 		RenderMeshImport.AddRenderSections(CombinedCollectionRef, MaterialPaths, OriginalIndicesName, OriginalIndicesName);

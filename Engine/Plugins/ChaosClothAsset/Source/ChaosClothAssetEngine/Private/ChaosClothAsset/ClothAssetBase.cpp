@@ -4,6 +4,7 @@
 #if WITH_EDITORONLY_DATA
 #include "Animation/AnimationAsset.h"
 #endif
+#include "EditorFramework/AssetImportData.h"
 #include "ChaosClothAsset/ClothAssetSKMClothingAsset.h"
 #include "ChaosClothAsset/ClothAssetPrivate.h"
 #include "ChaosClothAsset/ClothComponent.h"
@@ -393,6 +394,14 @@ void UChaosClothAssetBase::GetAssetRegistryTags(FAssetRegistryTagsContext Contex
 {
 	// Dataflow specific tags
 	UE::Dataflow::InstanceUtils::GetAssetRegistryTags(this, Context);
+
+#if WITH_EDITORONLY_DATA
+	if (AssetImportData)
+	{
+		// Create the standard asset registry tag with our asset import data info (source filename, timestamp, etc.)
+		Context.AddTag(FAssetRegistryTag(SourceFileTagName(), AssetImportData->GetSourceData().ToJson(), FAssetRegistryTag::TT_Hidden));
+	}
+#endif
 
 	Super::GetAssetRegistryTags(Context);
 }

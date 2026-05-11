@@ -61,6 +61,11 @@ FLinearColor UAssetDefinition_ClothAsset::GetAssetColor() const
 	return UE::Chaos::ClothAsset::FColorScheme::Asset;
 }
 
+bool UAssetDefinition_ClothAsset::CanImport() const
+{
+	return true;
+}
+
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_ClothAsset::GetAssetCategories() const
 {
 	static const TArray<FAssetCategoryPath> Categories = 
