@@ -3,6 +3,8 @@
 #include "PlainPropsUObjectMetaBindingsInternal.h"
 #include "PlainPropsInternalPrivateMemberPtr.h"
 #include "PlainPropsUObjectBindingsInternal.h"
+#include "PlainPropsVisitSchema.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/DefinePrivateMemberPtr.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/Class.h"
@@ -919,10 +921,11 @@ struct FStructBindingMeta final : ICustomBinding
 	TArray<FBindId> BindIds;
 };
 
-class FPropertyBinderMeta
+// Allocates a struct meta binding from an UStruct instance
+class FStructFieldBinder
 {
 public:
-	FPropertyBinderMeta(FBindId Id)
+	explicit FStructFieldBinder(FBindId Id)
 	: Owner(Id)
 	{
 	}
@@ -1003,6 +1006,63 @@ private:
 	TArray<FMemberSpec, TInlineAllocator<64>>		Specs;
 };
 
+// Allocates a struct meta binding from a load batch and a schema id
+class FSchemaFieldBinder
+{
+public:
+	explicit FSchemaFieldBinder(FBindId InOwner)
+	: Owner(InOwner)
+	{
+	}
+
+	void DeclareAndBind(FStructSchemaHandle Struct, TConstArrayView<FStructId> RuntimeIds)
+	{
+		UE_LOGFMT(LogPlainPropsUObject, Log, " Binding meta schema {MetaId} from disk", GUE.Debug.Print(Owner));
+		FSchemaVisitor Visitor(Struct);
+
+		// Get the declared super
+		FOptionalStructSchemaHandle SuperHandle = Visitor.GetDeclSuper();
+		check(SuperHandle);
+		FDualStructId Super(RuntimeIds[SuperHandle.Id.Get().Idx]);
+
+		// Skip the used/reused super member
+		check(Visitor.HasSuper());
+		(void)Visitor.GrabMember();
+		check(Visitor.HasMore());
+
+		// Grab all struct members
+		while (Visitor.HasMore())
+		{
+			FMemberId Name = Visitor.PeekName().Get();
+			checkf(Visitor.PeekKind() == EMemberKind::Struct, TEXT("%s"), *GUE.Debug.Print(Owner));
+			FOptionalStructSchemaHandle MemberStruct = Visitor.GrabStruct();
+			checkf(MemberStruct, TEXT("Dynamic struct member in %s"), *GUE.Debug.Print(Owner));
+
+			FDualStructId Id(RuntimeIds[MemberStruct.Id.Get().Idx]);
+			Members.Emplace(Id);
+			Specs.Emplace(Id);
+			Names.Emplace(Name);
+		}
+
+		FStructDeclarationPtr Declaration = Declare(Super);
+		// Todo: Ownership / memory leak
+		ICustomBinding* Leak = new FStructBindingMeta(Super, Names, Members);
+		GUE.Customs.BindStruct(Owner, *Leak, FStructDeclarationPtr(Declaration), {});
+	}
+
+private:
+	FStructDeclarationPtr Declare(FDeclId Super) const
+	{
+		return PlainProps::Declare({LowerCast(Owner), Super, 0, EMemberPresence::AllowSparse, Names, {Specs}});
+	}
+
+	const FBindId									Owner;
+
+	TArray<FMemberId, TInlineAllocator<64>>			Names;
+	TArray<FBindId, TInlineAllocator<64>>			Members;
+	TArray<FMemberSpec, TInlineAllocator<64>>		Specs;
+};
+
 void BindStructMeta(FBindId Id, const UStruct* Struct)
 {
 	if (GUE.Customs.FindStruct(Id))
@@ -1011,9 +1071,19 @@ void BindStructMeta(FBindId Id, const UStruct* Struct)
 	}
 	if (!IsNativeOrTransientStruct(Struct))
 	{
-		FPropertyBinderMeta Binder(Id);
+		FStructFieldBinder Binder(Id);
 		Binder.DeclareAndBind(Struct);
 	}
+}
+
+void BindStructMeta(FBindId Id, FStructSchemaHandle Struct, TConstArrayView<FStructId> RuntimeIds)
+{
+	if (GUE.Customs.FindStruct(Id))
+	{
+		return;
+	}
+	FSchemaFieldBinder Binder(Id);
+	Binder.DeclareAndBind(Struct, RuntimeIds);
 }
 
 } // namespace PlainProps::UE

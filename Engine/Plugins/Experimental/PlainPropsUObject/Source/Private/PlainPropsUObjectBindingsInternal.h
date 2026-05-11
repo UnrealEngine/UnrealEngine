@@ -2,8 +2,7 @@
 
 #pragma once
 
-#include "PlainPropsTypes.h"
-#include "PlainPropsBind.h"
+#include "PlainPropsSchemaTypes.h"
 #include "Logging/LogMacros.h"
 #include "UObject/ObjectMacros.h"
 
@@ -40,6 +39,7 @@ const UStruct*	SkipEmptyBases(const UStruct* Struct);
 // Helpers for native UField and FProperty meta bindings
 FType			IndexStructMeta(const UStruct* Struct);
 void 			BindStructMeta(FBindId Id, const UStruct* Struct);
+void			BindStructMeta(FBindId Id, FStructSchemaHandle Struct, TConstArrayView<FStructId> RuntimeIds);
 
 } // namespace PlainProps::UE
 

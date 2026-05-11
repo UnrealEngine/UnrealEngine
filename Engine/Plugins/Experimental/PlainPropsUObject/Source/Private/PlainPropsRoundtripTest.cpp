@@ -422,6 +422,7 @@ public:
 		FBuiltStruct* Built = SaveStruct(Struct, Id, DeltaCtx);
 		ObjectMap.Add(SavedObjects.Num());
 		SavedObjects.Emplace(Id, Built, Struct);
+		MetaSchemas.Add(Id);
 	}
 
 	void SaveObjectWithOverrides(FBindId Id, const UObject* Object, 
@@ -499,6 +500,19 @@ public:
 		WriteNumAndArray(Out, TArrayView<const uint8, int64>(Tmp));
 		Tmp.Reset();
 
+		// Write ids for meta schemas (StableNames format only)
+		if (!OutRuntimeIds)
+		{
+			TArray<uint32> MetaSchemaIds;
+			for (FBindId MetaId : MetaSchemas)
+			{
+				FOptionalStructSchemaId WriteId = Writer.GetWriteId(MetaId);
+				check(WriteId);
+				MetaSchemaIds.Add(WriteId.Get().Idx);
+			}
+			WriteNumAndArray(Out, MetaSchemaIds);
+		}
+
 		// Write objects
 		WriteInt(Out, Magics[2]);
 		for (const FSavedObject& Object : SavedObjects)
@@ -530,6 +544,7 @@ private:
 
 	TArray<FSavedObject>		SavedObjects;
 	TArray<uint32>				ObjectMap;
+	TArray<FBindId>				MetaSchemas;
 	mutable FScratchAllocator	Scratch;
 	FSaveContext				FlatCtx;
 	FSaveContext				DeltaCtx;
@@ -637,14 +652,27 @@ public:
 		It.SkipAlignmentPadding<uint32>();
 		uint32 SchemasSize = It.Grab<uint32>();
 		const FSchemaBatch* SavedSchemas = ValidateSchemas(It.GrabSlice(SchemasSize));
-		verify(It.Grab<uint32>() == Magics[2]);
-		
+
 		// Bind saved ids to runtime ids, make new schemas with new ids and mount them
 		FIdTranslator RuntimeIds(GUE.Names, MakeConstArrayView(Names), *SavedSchemas);
 		TranslatedSchemas = CreateTranslatedSchemas(*SavedSchemas, RuntimeIds.Translation);
 		FSchemaBatchId Batch = MountReadSchemas(TranslatedSchemas);
+		LoadStructIds = RuntimeIds.Translation.GetStructIds(NumStructSchemas(Batch));
+
+		// Declare and bind meta schemas before creating load plans
+		{
+			TConstArrayView<uint32> MetaSchemaIds = GrabNumAndArray<uint32>(It);
+			for (uint32 SchemaIdx : MetaSchemaIds)
+			{
+				FStructSchemaId SchemaId = { SchemaIdx };
+				FBindId BindId(LoadStructIds[SchemaIdx]);
+				BindStructMeta(BindId, {SchemaId, Batch}, LoadStructIds);
+				++NumMetaBound;
+			}
+		}
 
 		// Read objects
+		verify(It.Grab<uint32>() == Magics[2]);
  		while (uint64 NumBytes = It.GrabVarIntU())
 		{	
 			FByteReader ObjIt(It.GrabSlice(NumBytes));
@@ -659,7 +687,6 @@ public:
 		check(!Objects.IsEmpty());
 
 		// Finally create load plans
-		LoadStructIds = RuntimeIds.Translation.GetStructIds(NumStructSchemas(Batch));
 		Plans = CreateLoadPlans(Batch, Customs, GUE.Schemas, LoadStructIds, ESchemaFormat::StableNames);
 	}
 
@@ -681,6 +708,7 @@ public:
 	{
 		Plans.Reset();
 		UnmountReadSchemas(Objects[0].Schema.Batch);
+		DestroyTranslatedSchemas(TranslatedSchemas);
 	}
 
 	bool HasObject(int32 ObjectIndex)
@@ -695,7 +723,7 @@ public:
 		if (!HasLoadPlan(In.Schema.Id, *Plans))
 		{
 			UpdateLoadPlans(*Plans, Customs, GUE.Schemas, LoadStructIds);
-			++NumUpdates;
+			++NumPlansUpdated;
 		}
 		LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
 		++NumLoaded;
@@ -714,12 +742,14 @@ public:
 	static void PrintDebugInfo()
 	{
 		UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded exports:     {NumLoaded}", NumLoaded);
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Updated load plans: {NumUpdates}", NumUpdates);
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Bound meta schemas: {NumMetaBound}", NumMetaBound);
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Updated load plans: {NumPlansUpdated}", NumPlansUpdated);
 	}
 
 private:
 	static inline int32			NumLoaded = 0;
-	static inline int32			NumUpdates = 0;
+	static inline int32			NumMetaBound = 0;
+	static inline int32			NumPlansUpdated = 0;
 
 	const FCustomBindings&		Customs;
 	const FSchemaBatch*			TranslatedSchemas = nullptr;
@@ -1093,6 +1123,14 @@ public:
 		const uint32 SchemasSize = It.Grab<uint32>();
 		FMemoryView SavedSchemasView = It.GrabSlice(SchemasSize);
 		const FSchemaBatch* SavedSchemas = ValidateSchemas(SavedSchemasView);
+
+		// Skip meta entries (StableNames format only)
+		if (Format == ESchemaFormat::StableNames)
+		{
+			uint32 NumMetaEntries = It.Grab<uint32>();
+			(void)It.GrabBytes(NumMetaEntries * sizeof(uint32));
+		}
+
 		verify(It.Grab<uint32>() == Magics[2]);
 		FSchemaBatchId Batch = MountReadSchemas(SavedSchemas);
 		
@@ -1796,6 +1834,18 @@ struct FPlainPropsLinkerSandbox
 					UE_LOGFMT(LogPlainPropsUObject, Log, " Binding compiled blueprint class {BindId}", GUE.Debug.Print(Id));
 				}
 				UE::BindStruct(Id, Class);
+
+#if PP_OVERRIDE_OBJECT_LOADING
+				FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Class));
+				bool bRebindMeta = !!GUE.Customs.FindStruct(MetaId);
+				if (bRebindMeta)
+				{
+					GUE.Customs.DropStruct(MetaId);
+				}
+				UE::BindStructMeta(MetaId, Class);
+				UE_LOGFMT(LogPlainPropsUObject, Log, " {Action} meta schema {MetaId} from compiled blueprint class",
+					bRebindMeta ? "Re-binding" : "Binding", GUE.Debug.Print(MetaId));
+#endif
 			}
 			PendingClasses.Reset();
 		}
@@ -1828,6 +1878,14 @@ struct FPlainPropsLinkerSandbox
 		const FObjectExport& Export = LinkerLoad->ExportMap[ExportIndex];
 		const FObjectExport* ExportPtr = &Export;
 		check(Export.Object == Object);
+
+#if PP_OVERRIDE_OBJECT_LOADING
+		if (UStruct* Struct = Cast<UStruct>(Object))
+		{
+			FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
+			check(GUE.Customs.FindStruct(MetaId));
+		}
+#endif
 
 		// Bind dynamic classes at the time we load their CDO.
 		// This is first time the struct binding is needed,
@@ -2399,6 +2457,12 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 					UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping loaded dynamic class {BindId}", GUE.Debug.Print(Id));
 					GUE.Schemas.DropStruct(Id);
 					GUE.Metadatas.DropMetadata(Id);
+
+#if PP_OVERRIDE_OBJECT_LOADING
+					FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Class));
+					UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping meta schema {MetaId}", GUE.Debug.Print(MetaId));
+					GUE.Customs.DropStruct(MetaId);
+#endif
 				}
 			}
 			return true;
