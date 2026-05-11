@@ -357,7 +357,7 @@ FIoStatus DownloadPartitionChunkHashes(
 			continue;
 		}
 
-		UE_LOGF(LogIoStoreOnDemand, Display, "Fetching TOC %d/%d '%ls/%ls/%ls', Size=%llu, LastModified=%ls",
+		UE_LOGF(LogIoStoreOnDemand, Verbose, "Fetching TOC %d/%d '%ls/%ls/%ls', Size=%llu, LastModified=%ls",
 			Idx + 1, TocDownloadCount, *Client.GetConfig().ServiceUrl, *Bucket,
 			*TocInfo.Key, TocInfo.Size, *TocInfo.LastModifiedText);
 

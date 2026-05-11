@@ -31,8 +31,8 @@ struct FUploadSettings
 {
 	static constexpr int32 MaxConcurrentUploads	= 16;
 	static constexpr int32 MinTocListCount		= 1000;
-	static constexpr int32 MaxTocListCount		= 100000;
-	static constexpr int32 MaxTocDownloadCount	= 10000;
+	static constexpr int32 MaxTocListCount		= 10000;
+	static constexpr int32 MaxTocDownloadCount	= 1000;
 	static constexpr int32 DefaultPartitionSize = 2 << 20;
 	static constexpr int32 MaxPartitionSize		= 32 << 20;
 };
