@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/CONodeMutableSkeletalMeshMorph.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshMorph.h"
 
 #include "CustomizableObjectNodeStaticString.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -9,37 +9,37 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-FText UCONodeMutableSkeletalMeshMorph::GetNodeTitle(ENodeTitleType::Type TitleType) const
+FText UCONodeSkeletalMeshMorph::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	return LOCTEXT("CONodeMutableSkeletalMeshMorph_NodeTitle", "Skeletal Mesh Morph");
 }
 
 
-FLinearColor UCONodeMutableSkeletalMeshMorph::GetNodeTitleColor() const
+FLinearColor UCONodeSkeletalMeshMorph::GetNodeTitleColor() const
 {
 	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
 }
 
 
-FText UCONodeMutableSkeletalMeshMorph::GetTooltipText() const
+FText UCONodeSkeletalMeshMorph::GetTooltipText() const
 {
 	return LOCTEXT("CONodeMutableSkeletalMeshMorph_Tooltip", "Changes the weight of a skeletal mesh morph target.");
 }
 
 
-bool UCONodeMutableSkeletalMeshMorph::CanRenamePin(const UEdGraphPin& Pin) const
+bool UCONodeSkeletalMeshMorph::CanRenamePin(const UEdGraphPin& Pin) const
 {
 	return  FEdGraphPinReference(&Pin) == MorphTargetNamePinReference;
 }
 
 
-FText UCONodeMutableSkeletalMeshMorph::GetPinEditableName(const UEdGraphPin& Pin) const
+FText UCONodeSkeletalMeshMorph::GetPinEditableName(const UEdGraphPin& Pin) const
 {
 	return CanRenamePin(Pin) == true ? FText::FromString(MorphTargetName) : FText();
 }
 
 
-void UCONodeMutableSkeletalMeshMorph::SetPinEditableName(const UEdGraphPin& Pin, const FText& Value)
+void UCONodeSkeletalMeshMorph::SetPinEditableName(const UEdGraphPin& Pin, const FText& Value)
 {
 	if (CanRenamePin(Pin))
 	{
@@ -48,7 +48,7 @@ void UCONodeMutableSkeletalMeshMorph::SetPinEditableName(const UEdGraphPin& Pin,
 }
 
 
-FName UCONodeMutableSkeletalMeshMorph::GetMorphTargetName(FMutableGraphGenerationContext& GenerationContext) const
+FName UCONodeSkeletalMeshMorph::GetMorphTargetName(FMutableGraphGenerationContext& GenerationContext) const
 {
 	const UEdGraphPin* InputMorphNamePin = MorphTargetNamePinReference.Get();
 	check(InputMorphNamePin);
@@ -81,7 +81,7 @@ FName UCONodeMutableSkeletalMeshMorph::GetMorphTargetName(FMutableGraphGeneratio
 }
 
 
-void UCONodeMutableSkeletalMeshMorph::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+void UCONodeSkeletalMeshMorph::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	MeshPinReference = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
 	

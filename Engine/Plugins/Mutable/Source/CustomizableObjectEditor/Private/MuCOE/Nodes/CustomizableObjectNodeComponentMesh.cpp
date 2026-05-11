@@ -4,8 +4,8 @@
 
 #include "CONodeComponentSkeletalMesh.h"
 #include "CONodeMaterialConstant.h"
-#include "CONodeMutableSkeletalMeshMake.h"
-#include "CONodeSkeletalMeshMake.h"
+#include "CONodeSkeletalMeshMake_V2.h"
+#include "CONodeSkeletalMeshObjectMake.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectSchemaActions.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -104,9 +104,9 @@ void UCustomizableObjectNodeComponentMesh::BackwardsCompatibleFixup(int32 Custom
 		
 		// Intermediate node between the Mutable Skm Make node and the component node (this)
 		// Will always exist as now it is the node that holds the data that the component node was holding until now
-		UCONodeSkeletalMeshMake* MakeMeshNode = nullptr;
+		UCONodeSkeletalMeshObjectMake* MakeMeshNode = nullptr;
 		{
-			MakeMeshNode = Cast<UCONodeSkeletalMeshMake>(FCustomizableObjectSchemaAction_NewNode::CreateNode(Graph, nullptr, DefaultSpawnPosition, Cast<UEdGraphNode>(NewObject<UCONodeSkeletalMeshMake>())));
+			MakeMeshNode = Cast<UCONodeSkeletalMeshObjectMake>(FCustomizableObjectSchemaAction_NewNode::CreateNode(Graph, nullptr, DefaultSpawnPosition, Cast<UEdGraphNode>(NewObject<UCONodeSkeletalMeshObjectMake>())));
 			MakeMeshNode->LODSettings = LODSettings_DEPRECATED;
 			MakeMeshNode->NumLODs = NumLODs_DEPRECATED;
 			MakeMeshNode->PassthroughSkeletalMeshPin.Get()->MakeLinkTo(SkeletalMeshPin.Get(), false);
@@ -135,7 +135,7 @@ void UCustomizableObjectNodeComponentMesh::BackwardsCompatibleFixup(int32 Custom
 		{
 			// Set node to the left of this node
 			// const FVector2D MakeMutableMeshNodePos = FVector2D(DefaultSpawnPosition.X - 400, GetNodePosY());
-			UCONodeMutableSkeletalMeshMake* MakeMutableMeshNode = Cast<UCONodeMutableSkeletalMeshMake>(FCustomizableObjectSchemaAction_NewNode::CreateNode(Graph, nullptr, DefaultSpawnPosition, Cast<UEdGraphNode>(NewObject<UCONodeMutableSkeletalMeshMake>())));
+			UCONodeSkeletalMeshMake_V2* MakeMutableMeshNode = Cast<UCONodeSkeletalMeshMake_V2>(FCustomizableObjectSchemaAction_NewNode::CreateNode(Graph, nullptr, DefaultSpawnPosition, Cast<UEdGraphNode>(NewObject<UCONodeSkeletalMeshMake_V2>())));
 			
 			// Connect both nodes
 			MakeMutableMeshNode->SkeletalMeshPin.Get()->MakeLinkTo(MakeMeshNode->SkeletalMeshPin.Get(), false);

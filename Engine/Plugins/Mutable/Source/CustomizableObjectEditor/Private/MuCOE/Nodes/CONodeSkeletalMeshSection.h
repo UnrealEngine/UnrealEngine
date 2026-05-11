@@ -71,7 +71,7 @@ UENUM()
 enum class ENodePinMode
 {
 	Mutable UMETA(ToolTip = "All Material Texture FParameters go through Mutable."),
-	Passthrough UMETA(ToolTip = "All Material Texture FParameters are not modified by Mutable.")
+	Passthrough UMETA(DisplayName = "Object", ToolTip = "All Material Texture FParameters are not modified by Mutable.")
 };
 
 
@@ -81,7 +81,7 @@ enum class EPinMode
 {
 	Default UMETA(DisplayName = "Node Defined", ToolTip = "Use node's \"Default Texture Parameter Mode\"."),
 	Mutable UMETA(ToolTip = "The Material Texture FParameters goes through Mutable."),
-	Passthrough UMETA(ToolTip = "The Material Texture FParameters is not modified by Mutable.")
+	Passthrough UMETA(DisplayName = "Object", ToolTip = "The Material Texture FParameters is not modified by Mutable.")
 };
 
 

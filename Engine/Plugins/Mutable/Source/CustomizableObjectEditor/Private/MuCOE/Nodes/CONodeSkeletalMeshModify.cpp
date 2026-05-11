@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/CONodeMutableSkeletalMeshModify.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshModify.h"
 
 #include "DetailsViewArgs.h"
 #include "Modules/ModuleManager.h"
@@ -16,25 +16,25 @@ const FName SkeletalMeshModifySlotPinName = "Slot";
 const FText SkeletalMeshModifySlotPinText = LOCTEXT("Slot", "Slot");
 
 
-FText UCONodeMutableSkeletalMeshModify::GetNodeTitle(ENodeTitleType::Type TitleType) const
+FText UCONodeSkeletalMeshModify::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	return LOCTEXT("MutableSkeletalMeshModify_NodeTitle","Skeletal Mesh Modify");
 }
 
 
-FLinearColor UCONodeMutableSkeletalMeshModify::GetNodeTitleColor() const
+FLinearColor UCONodeSkeletalMeshModify::GetNodeTitleColor() const
 {
 	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
 }
 
 
-FText UCONodeMutableSkeletalMeshModify::GetTooltipText() const
+FText UCONodeSkeletalMeshModify::GetTooltipText() const
 {
 	return LOCTEXT("MutableSkeletalMeshModify_NodeTooltip","Override the material being used in a given slot of the provided skeletal mesh.");
 }
 
 
-TSharedPtr<IDetailsView> UCONodeMutableSkeletalMeshModify::CustomizePinDetails(const UEdGraphPin& Pin) const
+TSharedPtr<IDetailsView> UCONodeSkeletalMeshModify::CustomizePinDetails(const UEdGraphPin& Pin) const
 {
 	if (UCONodeMutableSkeletalMeshModifySlotPinData* PinData = Cast<UCONodeMutableSkeletalMeshModifySlotPinData>(GetPinData(Pin)))
 	{
@@ -54,18 +54,18 @@ TSharedPtr<IDetailsView> UCONodeMutableSkeletalMeshModify::CustomizePinDetails(c
 }
 
 
-bool UCONodeMutableSkeletalMeshModify::HasPinViewer() const
+bool UCONodeSkeletalMeshModify::HasPinViewer() const
 {
 	return true;
 }
 
 
-EAddPinNodeButtonLocation UCONodeMutableSkeletalMeshModify::GetAddPinButtonNodeSide() const
+EAddPinNodeButtonLocation UCONodeSkeletalMeshModify::GetAddPinButtonNodeSide() const
 {
 	return EAddPinNodeButtonLocation::INPUT;
 }
 
-void UCONodeMutableSkeletalMeshModify::AddPinFromUI()
+void UCONodeSkeletalMeshModify::AddPinFromUI()
 {
 	Super::AddPinFromUI();
 
@@ -81,31 +81,31 @@ void UCONodeMutableSkeletalMeshModify::AddPinFromUI()
 }
 
 
-bool UCONodeMutableSkeletalMeshModify::CanPinBeRemoved(const UEdGraphPin& Pin) const
+bool UCONodeSkeletalMeshModify::CanPinBeRemoved(const UEdGraphPin& Pin) const
 {
 	return IsSlotPin(Pin) && !Pin.bOrphanedPin && !Pin.LinkedTo.Num();
 }
 
 
-bool UCONodeMutableSkeletalMeshModify::CanPinBeHidden(const UEdGraphPin& Pin) const
+bool UCONodeSkeletalMeshModify::CanPinBeHidden(const UEdGraphPin& Pin) const
 {
 	return Super::CanPinBeHidden(Pin) && IsSlotPin(Pin);
 }
 
 
-bool UCONodeMutableSkeletalMeshModify::CanRenamePin(const UEdGraphPin& Pin) const
+bool UCONodeSkeletalMeshModify::CanRenamePin(const UEdGraphPin& Pin) const
 {
 	return IsSlotPin(Pin);
 }
 
 
-EEditablePinNameBoxVisibilityPolicy UCONodeMutableSkeletalMeshModify::GetEditablePinNameVisibilityPolicy(const UEdGraphPin& Pin) const
+EEditablePinNameBoxVisibilityPolicy UCONodeSkeletalMeshModify::GetEditablePinNameVisibilityPolicy(const UEdGraphPin& Pin) const
 {
 	return EEditablePinNameBoxVisibilityPolicy::ALWAYS_VISIBLE;
 }
 
 
-void UCONodeMutableSkeletalMeshModify::SetPinEditableName(const UEdGraphPin& Pin, const FText& Value)
+void UCONodeSkeletalMeshModify::SetPinEditableName(const UEdGraphPin& Pin, const FText& Value)
 {
 	UCustomizableObjectNodePinData* PinData = GetPinData(Pin);
 	if (UCONodeMutableSkeletalMeshModifySlotPinData* CastedPinData = Cast<UCONodeMutableSkeletalMeshModifySlotPinData>(PinData))
@@ -122,7 +122,7 @@ void UCONodeMutableSkeletalMeshModify::SetPinEditableName(const UEdGraphPin& Pin
 	}
 }
 
-FText UCONodeMutableSkeletalMeshModify::GetPinEditableName(const UEdGraphPin& Pin) const
+FText UCONodeSkeletalMeshModify::GetPinEditableName(const UEdGraphPin& Pin) const
 {
 	const UCustomizableObjectNodePinData* PinData = GetPinData(Pin);
 	if (const UCONodeMutableSkeletalMeshModifySlotPinData* CastedPinData = Cast<UCONodeMutableSkeletalMeshModifySlotPinData>(PinData))
@@ -134,7 +134,7 @@ FText UCONodeMutableSkeletalMeshModify::GetPinEditableName(const UEdGraphPin& Pi
 }
 
 
-void UCONodeMutableSkeletalMeshModify::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+void UCONodeSkeletalMeshModify::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	// Static inputs
 	MutableSkeletalMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
@@ -160,19 +160,19 @@ void UCONodeMutableSkeletalMeshModify::AllocateDefaultPins(UCustomizableObjectNo
 }
 
 
-UCustomizableObjectNodeRemapPins* UCONodeMutableSkeletalMeshModify::CreateRemapPinsDefault() const
+UCustomizableObjectNodeRemapPins* UCONodeSkeletalMeshModify::CreateRemapPinsDefault() const
 {
 	return CreateRemapPinsByPosition();
 }
 
 
-bool UCONodeMutableSkeletalMeshModify::IsSlotPin(const UEdGraphPin& Pin) const
+bool UCONodeSkeletalMeshModify::IsSlotPin(const UEdGraphPin& Pin) const
 {
 	return Pin.PinName == SkeletalMeshModifySlotPinName;
 }
 
 
-FName UCONodeMutableSkeletalMeshModify::GetTargetSlotName(const UEdGraphPin& Pin) const
+FName UCONodeSkeletalMeshModify::GetTargetSlotName(const UEdGraphPin& Pin) const
 {
 	check(IsSlotPin(Pin));
 	

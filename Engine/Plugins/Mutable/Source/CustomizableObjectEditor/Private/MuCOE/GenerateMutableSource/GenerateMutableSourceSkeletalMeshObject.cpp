@@ -21,7 +21,7 @@
 
 namespace UE::Mutable::Private
 {
-	Ptr<NodeSkeletalMeshObjectConvert> GenerateMutableSourceSkeletalMeshObjectConvert(const UCONodeSkeletalMeshMake& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& Options)
+	Ptr<NodeSkeletalMeshObjectConvert> GenerateMutableSourceSkeletalMeshObjectConvert(const UCONodeSkeletalMeshObjectMake& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& Options)
 	{
 		if (!Options.ReferenceSkeletalMesh)
 		{
@@ -275,7 +275,7 @@ namespace UE::Mutable::Private
 			return Generated->Node;
 		}
 
-		if (UCONodeSkeletalMeshMake* CONodeSkeletalMeshMake = Cast<UCONodeSkeletalMeshMake>(Node))
+		if (UCONodeSkeletalMeshObjectMake* CONodeSkeletalMeshMake = Cast<UCONodeSkeletalMeshObjectMake>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshObjectConvert(*CONodeSkeletalMeshMake, GenerationContext, Options);
 		}

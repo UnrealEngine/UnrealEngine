@@ -5,13 +5,13 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
-#include "CONodeMutableSkeletalMeshMorph.generated.h"
+#include "CONodeSkeletalMeshMorph.generated.h"
 
 class UCustomizableObjectNodeRemapPins;
 
 
 UCLASS()
-class UCONodeMutableSkeletalMeshMorph : public UCustomizableObjectNode
+class UCONodeSkeletalMeshMorph : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()

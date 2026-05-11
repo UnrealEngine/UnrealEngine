@@ -32,7 +32,7 @@ struct FSkelMeshSection;
 UENUM()
 enum class ETableTextureType : uint8
 {
-	PASSTHROUGH_TEXTURE = 0 UMETA(DisplayName = "Passthrough"),
+	PASSTHROUGH_TEXTURE = 0 UMETA(DisplayName = "Object"),
 	MUTABLE_TEXTURE = 1 UMETA(DisplayName = "Mutable")
 };
 

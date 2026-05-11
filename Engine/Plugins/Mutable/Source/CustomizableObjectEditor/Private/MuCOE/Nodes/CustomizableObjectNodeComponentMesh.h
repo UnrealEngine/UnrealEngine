@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "CONodeSkeletalMeshMake.h"
+#include "CONodeSkeletalMeshObjectMake.h"
 #include "CustomizableObjectNodeComponent.h"
 #include "MuR/System.h"
 

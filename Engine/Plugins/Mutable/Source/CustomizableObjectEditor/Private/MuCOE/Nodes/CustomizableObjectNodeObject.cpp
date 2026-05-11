@@ -19,7 +19,7 @@
 #include "Logging/MessageLog.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectEditor_Deprecated.h"
-#include "MuCOE/Nodes/CONodeModifierMutableSkeletalMeshMerge.h"
+#include "MuCOE/Nodes/CONodeModifierSkeletalMeshMerge.h"
 #include "Settings/EditorStyleSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeObject)

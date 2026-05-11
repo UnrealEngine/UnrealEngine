@@ -5,12 +5,12 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshInterface.h"
 #include "MuCOE/Nodes/SCustomizableObjectNode.h"
 
-#include "CONodeMutableSkeletalMeshMake.generated.h"
+#include "CONodeSkeletalMeshMake_V2.generated.h"
 
 
 
 UCLASS()
-class UCONodeMutableSkeletalMeshMake : public UCustomizableObjectNode
+class UCONodeSkeletalMeshMake_V2 : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()

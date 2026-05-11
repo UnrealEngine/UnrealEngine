@@ -20,15 +20,7 @@ public:
 
 	void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
 
-	TSharedRef<SWidget>	GetDefaultValueWidget() override;
-
 private:
-	/** Return pin state text. */
-	FText GetDefaultValueText() const;
-
-	/** Return true if the pin state is visible. */
-	EVisibility GetDefaultValueVisibility() const;
-
 	/** Return pin tool tip. */
 	FText GetPinTooltipText() const;
 };

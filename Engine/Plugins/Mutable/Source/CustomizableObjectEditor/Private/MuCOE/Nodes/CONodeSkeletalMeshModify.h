@@ -4,7 +4,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
-#include "CONodeMutableSkeletalMeshModify.generated.h"
+#include "CONodeSkeletalMeshModify.generated.h"
 
 
 /** Base class for all skeletal mesh slot pins. */
@@ -21,7 +21,7 @@ public:
 
 
 UCLASS()
-class UCONodeMutableSkeletalMeshModify : public UCustomizableObjectNode
+class UCONodeSkeletalMeshModify : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()

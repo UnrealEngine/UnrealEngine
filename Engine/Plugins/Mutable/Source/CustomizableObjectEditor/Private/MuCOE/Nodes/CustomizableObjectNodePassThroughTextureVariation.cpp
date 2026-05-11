@@ -32,9 +32,4 @@ void UCustomizableObjectNodePassThroughTextureVariation::BackwardsCompatibleFixu
 }
 
 
-FText UCustomizableObjectNodePassThroughTextureVariation::GetNodeTitle(ENodeTitleType::Type TitleType) const
-{
-	return LOCTEXT("PassThrough_Texture_Variation", "PassThrough Texture Variation");
-}
-
 #undef LOCTEXT_NAMESPACE

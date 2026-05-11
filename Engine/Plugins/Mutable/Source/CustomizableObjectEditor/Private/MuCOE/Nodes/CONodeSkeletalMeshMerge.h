@@ -4,11 +4,11 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
-#include "CONodeMutableSkeletalMeshMerge.generated.h"
+#include "CONodeSkeletalMeshMerge.generated.h"
 
 
 UCLASS()
-class UCONodeMutableSkeletalMeshMerge : public UCustomizableObjectNode
+class UCONodeSkeletalMeshMerge : public UCustomizableObjectNode
 {
 public:
 	
