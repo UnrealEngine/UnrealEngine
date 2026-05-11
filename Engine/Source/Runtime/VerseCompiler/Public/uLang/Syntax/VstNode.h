@@ -1033,7 +1033,6 @@ namespace Vst
     struct Comment : public CAtom
     {
         enum class EType : uint8_t { block, line, ind, frag };
-        enum class ECommentTag : uint8_t { Normal, PerSnippetOnly };
 
         static const Vst::NodeType StaticType = NodeType::Comment;
 

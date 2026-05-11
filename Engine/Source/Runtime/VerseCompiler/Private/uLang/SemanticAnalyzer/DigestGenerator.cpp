@@ -32,7 +32,7 @@ namespace uLang
 class CDigestGeneratorImpl
 {
     static constexpr int32_t NumNewLinesForSpacing = 2;
-    static constexpr char LocalHostString[] = "/localhost";
+
 public:
 
     CDigestGeneratorImpl(
@@ -69,9 +69,6 @@ public:
 
         // Prepend a list of required using declarations
         PrependUsings(*DigestSnippet);
-
-        // Prepend a comment that indicates the module import path for this particular snippet.
-        PrependModuleImportPath(*DigestSnippet);
 
         // Finally, generate the code
         OutDigestCode = Verse::PrettyPrintVst(DigestSnippet);
@@ -191,7 +188,8 @@ private:
 
         const CUTF8String ModuleImportPath = Module.GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator).AsCString();
         const CUTF8StringView View(ModuleImportPath.ToStringView());
-        if (!View.StartsWith(LocalHostString))
+        const CUTF8StringView LocalHost = "/localhost";
+        if (!View.StartsWith(LocalHost))
         {
             // Create a convenience full path comment for the module
             Verse::Vst::TNodeRef<Verse::Vst::Comment> ImportPathComment = Verse::Vst::TNodeRef<Verse::Vst::Comment>::New(
@@ -222,29 +220,6 @@ private:
                     Verse::Vst::Clause::EForm::NoSemicolonOrNewline)});
             UsingMacro->SetNewLineAfter(true);
             Node.AppendChildAt(UsingMacro, 0);
-        }
-    }
-
-    void PrependModuleImportPath(Verse::Vst::Node& SnippetNode) const
-    {
-        Verse::Vst::Snippet* Snippet = SnippetNode.AsNullable<Verse::Vst::Snippet>();
-        if (ULANG_ENSUREF(Snippet, "Attempted to add a module import path to a non-snippet!"))
-        {
-            const CUTF8String ModuleImportPath = _Package._RootModule->GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator).AsCString();
-            const CUTF8StringView View(ModuleImportPath.ToStringView());
-            if (!View.StartsWith(LocalHostString))
-            {
-                Verse::Vst::TNodeRef<Verse::Vst::Comment> ImportPathComment =
-                    Verse::Vst::TNodeRef<Verse::Vst::Comment>::New(
-                        Verse::Vst::Comment::EType::line,
-                        CUTF8String("# Verse path: %s", ModuleImportPath.AsCString()),
-                        NullWhence());
-                ImportPathComment->SetNewLineAfter(true);
-                // NOTE: (yiliang.siew) We don't want the amalgamated digests to have these extra per-snippet comments
-                // since they'll mean nothing when the digests are actually combined.
-                ImportPathComment->SetTag(Verse::Vst::Comment::ECommentTag::PerSnippetOnly);
-                SnippetNode.AppendPrefixComment(ImportPathComment);
-            }
         }
     }
 
