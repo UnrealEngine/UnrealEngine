@@ -142,6 +142,15 @@ private:
 	/** Recursively expands every folder in the tree view */
 	void ExpandTreeRecursive(const TSharedPtr<FCineAssemblyFolderItem>& FolderItem) const;
 
+	/** Creates the inline template asset picker widget for an Associated Asset row. Returns SNullWidget if AssetItem is null or its AssetClass can't be resolved. */
+	TSharedRef<SWidget> MakeTemplateAssetPicker(TSharedPtr<FAssociatedAssetItem> AssetItem);
+
+	/** Returns the current TemplateAsset path string for the row's descriptor (or empty if the descriptor is missing). */
+	FString GetTemplateAssetObjectPath(TSharedPtr<FAssociatedAssetItem> AssetItem) const;
+
+	/** Updates the row's descriptor TemplateAsset to the picker's new selection. */
+	void OnTemplateAssetChanged(const FAssetData& AssetData, TSharedPtr<FAssociatedAssetItem> AssetItem);
+
 	/** Creates the metadata link widget for associated asset and SubAssembly section items (returns SNullWidget read-only trees) */
 	TSharedRef<SWidget> MakeMetadataLinkButton(TSharedPtr<ICineAssemblyTreeItem> TreeItem);
 

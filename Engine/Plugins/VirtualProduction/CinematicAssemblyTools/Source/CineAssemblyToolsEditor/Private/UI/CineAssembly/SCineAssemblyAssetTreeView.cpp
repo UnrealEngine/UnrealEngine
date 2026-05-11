@@ -17,6 +17,7 @@
 #include "Styling/SlateIconFinder.h"
 #include "UI/SAssemblyMetadataLink.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -752,6 +753,13 @@ TSharedRef<ITableRow> SCineAssemblyAssetTreeView::OnGenerateTreeRow(TSharedPtr<I
 	FNamingTokenFilterArgs FilterArgs;
 	FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
 
+	// The template-asset picker is only meaningful for Associated Asset rows; other row types get an empty slot.
+	TSharedRef<SWidget> TemplateAssetPicker = SNullWidget::NullWidget;
+	if (TSharedPtr<FAssociatedAssetItem> AssetItem = TreeItem->AsAssociatedAsset())
+	{
+		TemplateAssetPicker = MakeTemplateAssetPicker(AssetItem);
+	}
+
 	return SNew(STableRow<TSharedPtr<ICineAssemblyTreeItem>>, OwnerTable)
 		.ShowSelection(true)
 		.Padding(FMargin(8.0f, 0.0f, 8.0f, 0.0f))
@@ -825,10 +833,67 @@ TSharedRef<ITableRow> SCineAssemblyAssetTreeView::OnGenerateTreeRow(TSharedPtr<I
 						.VAlign(VAlign_Center)
 						.Padding(4.0f, 0.0f, 0.0f, 0.0f)
 						[
+							TemplateAssetPicker
+						]
+
+					+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+						[
 							MakeMetadataLinkButton(TreeItem)
 						]
 				]
 		];
+}
+
+TSharedRef<SWidget> SCineAssemblyAssetTreeView::MakeTemplateAssetPicker(TSharedPtr<FAssociatedAssetItem> AssetItem)
+{
+	const FAssemblyAssociatedAssetDesc* AssetDesc = AssetItem ? AssetItem->FindAssetDesc() : nullptr;
+	UClass* AssetClass = AssetDesc ? AssetDesc->AssetClass.LoadSynchronous() : nullptr;
+	if (!AssetClass)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	return SNew(SBox)
+		.WidthOverride(220.0f)
+		[
+			SNew(SObjectPropertyEntryBox)
+				.AllowedClass(AssetClass)
+				.AllowClear(true)
+				.DisplayThumbnail(false)
+				.IsEnabled(!bIsReadOnly)
+				.ToolTipText(LOCTEXT("TemplateAssetTooltip", "Template asset used when a CineAssembly is created from this schema. None creates a blank asset. Existing assemblies are not affected."))
+				.ObjectPath(this, &SCineAssemblyAssetTreeView::GetTemplateAssetObjectPath, AssetItem)
+				.OnObjectChanged(this, &SCineAssemblyAssetTreeView::OnTemplateAssetChanged, AssetItem)
+		];
+}
+
+FString SCineAssemblyAssetTreeView::GetTemplateAssetObjectPath(TSharedPtr<FAssociatedAssetItem> AssetItem) const
+{
+	const FAssemblyAssociatedAssetDesc* AssetDesc = AssetItem ? AssetItem->FindAssetDesc() : nullptr;
+	if (AssetDesc)
+	{
+		return AssetDesc->TemplateAsset.ToString();
+	}
+	return FString();
+}
+
+void SCineAssemblyAssetTreeView::OnTemplateAssetChanged(const FAssetData& AssetData, TSharedPtr<FAssociatedAssetItem> AssetItem)
+{
+	if (!AssetItem)
+	{
+		return;
+	}
+
+	UCineAssembly* Assembly = AssetItem->GetAssembly();
+	FAssemblyAssociatedAssetDesc* AssetDesc = AssetItem->FindAssetDesc();
+	if (Assembly && AssetDesc)
+	{
+		Assembly->Modify();
+		AssetDesc->TemplateAsset = AssetData.GetSoftObjectPath();
+	}
 }
 
 TSharedRef<SWidget> SCineAssemblyAssetTreeView::MakeMetadataLinkButton(TSharedPtr<ICineAssemblyTreeItem> TreeItem)

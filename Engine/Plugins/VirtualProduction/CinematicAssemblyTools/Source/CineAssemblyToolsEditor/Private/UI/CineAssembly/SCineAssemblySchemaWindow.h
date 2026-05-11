@@ -104,8 +104,17 @@ private:
 	/** Adds a menu entry to the Add Asset menu for the input asset class */
 	void AddAssetMenuRow(FMenuBuilder& MenuBuilder, const UClass* AssetClass, FExecuteAction OnClickAction = FExecuteAction());
 
-	/** Adds a new associated asset definition to the template sequence */
-	void AddAssociatedAsset(const UClass* AssetClass);
+	/** Builds the icon-and-label row widget used by Add Asset entries (and shared with the Level sub-menu's top-level entry) */
+	TSharedRef<SWidget> MakeAssetMenuRowWidget(const UClass* AssetClass);
+
+	/** Populates the Add Asset > Level sub-menu: quick-pick template entries (Basic, Open World) above a UWorld asset picker */
+	void PopulateAddLevelSubMenu(FMenuBuilder& MenuBuilder);
+
+	/** Builds the embedded UWorld asset picker shown inside the Add Asset > Level sub-menu */
+	TSharedRef<SWidget> BuildLevelTemplateAssetPicker();
+
+	/** Adds a new associated asset definition to the template sequence, with an optional template asset */
+	void AddAssociatedAsset(const UClass* AssetClass, TSoftObjectPtr<UObject> InTemplateAsset = nullptr);
 
 	/** Adds a new folder item to the content tree view */
 	FReply OnAddFolderClicked();

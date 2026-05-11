@@ -24,6 +24,7 @@
 #include "LevelSequenceEditorSubsystem.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneFolder.h"
@@ -49,6 +50,7 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/SAssetMenuIcon.h"
@@ -734,9 +736,90 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::OnGetAddAssetMenuContent()
 		})
 	);
 
-	AddAssetMenuRow(MenuBuilder, UWorld::StaticClass());
+	MenuBuilder.AddSubMenu(MakeAssetMenuRowWidget(UWorld::StaticClass()), FNewMenuDelegate::CreateSP(this, &SCineAssemblySchemaWindow::PopulateAddLevelSubMenu));
 
 	return MenuBuilder.MakeWidget();
+}
+
+void SCineAssemblySchemaWindow::PopulateAddLevelSubMenu(FMenuBuilder& MenuBuilder)
+{
+	// Quick-pick entries point at the engine's stock template assets at known fixed paths.
+	// The existence check guards against an unlikely future engine relocation; we don't try to honor
+	// project-configured template overrides here (use the asset picker below for any other template).
+	auto AddQuickPickEntry = [this, &MenuBuilder](const TCHAR* PackagePath, const TCHAR* AssetName, const FText& EntryLabel)
+	{
+		if (!FPackageName::DoesPackageExist(PackagePath))
+		{
+			return;
+		}
+
+		const FSoftObjectPath SoftPath(FString::Printf(TEXT("%s.%s"), PackagePath, AssetName));
+		const TSoftObjectPtr<UObject> TemplatePath(SoftPath);
+
+		MenuBuilder.AddMenuEntry(
+			EntryLabel,
+			FText::Format(LOCTEXT("AddQuickPickTemplateTooltip", "Add a new Level by duplicating the {0} template"), EntryLabel),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([this, TemplatePath]()
+			{
+				AddAssociatedAsset(UWorld::StaticClass(), TemplatePath);
+			})),
+			NAME_None,
+			EUserInterfaceActionType::Button
+		);
+	};
+
+	MenuBuilder.BeginSection(TEXT("AddLevelSection"), LOCTEXT("AddLevelSectionHeader", "Add New Level"));
+	{
+		AddQuickPickEntry(TEXT("/Engine/Maps/Templates/Template_Default"), TEXT("Template_Default"), LOCTEXT("NewBasicLevel", "New Basic Level"));
+		AddQuickPickEntry(TEXT("/Engine/Maps/Templates/OpenWorld"), TEXT("OpenWorld"), LOCTEXT("NewOpenWorldLevel", "New Open World Level"));
+	}
+	MenuBuilder.EndSection();
+
+	MenuBuilder.BeginSection(TEXT("SelectFromTemplateSection"), LOCTEXT("SelectFromTemplateSectionHeader", "Select From Template"));
+	{
+		MenuBuilder.AddWidget(BuildLevelTemplateAssetPicker(), FText::GetEmpty());
+	}
+	MenuBuilder.EndSection();
+}
+
+TSharedRef<SWidget> SCineAssemblySchemaWindow::BuildLevelTemplateAssetPicker()
+{
+	FAssetPickerConfig AssetPickerConfig;
+	AssetPickerConfig.bAllowNullSelection = false;
+	AssetPickerConfig.bAddFilterUI = true;
+	AssetPickerConfig.bShowTypeInColumnView = false;
+	AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
+	AssetPickerConfig.Filter.bRecursiveClasses = true;
+	AssetPickerConfig.Filter.ClassPaths = { UWorld::StaticClass()->GetClassPathName() };
+	AssetPickerConfig.SaveSettingsName = TEXT("CineAssemblySchemaLevelTemplatePicker");
+
+	AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda([this](const FAssetData& AssetData)
+	{
+		AddAssociatedAsset(UWorld::StaticClass(), AssetData.GetAsset());
+		FSlateApplication::Get().DismissAllMenus();
+	});
+
+	AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateLambda([this](const TArray<FAssetData>& AssetDataArray)
+	{
+		if (!AssetDataArray.IsEmpty())
+		{
+			AddAssociatedAsset(UWorld::StaticClass(), AssetDataArray[0].GetAsset());
+		}
+		FSlateApplication::Get().DismissAllMenus();
+	});
+
+	constexpr float WidthOverride = 500.0f;
+	constexpr float HeightOverride = 400.0f;
+
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+
+	return SNew(SBox)
+		.WidthOverride(WidthOverride)
+		.HeightOverride(HeightOverride)
+		[
+			ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
+		];
 }
 
 void SCineAssemblySchemaWindow::AddAssetMenuRow(FMenuBuilder& MenuBuilder, const UClass* AssetClass, FExecuteAction OnClickAction)
@@ -751,7 +834,15 @@ void SCineAssemblySchemaWindow::AddAssetMenuRow(FMenuBuilder& MenuBuilder, const
 	const FText DisplayName = AssetDefinition ? AssetDefinition->GetAssetDisplayName() : AssetClass->GetDisplayNameText();
 	const FText Tooltip = FText::Format(LOCTEXT("AddAssetToSchemaTooltip", "Add a new {0} to the schema"), DisplayName);
 
-	TSharedPtr<SWidget> Widget = SNew(SHorizontalBox)
+	MenuBuilder.AddMenuEntry(FUIAction(OnClickAction), MakeAssetMenuRowWidget(AssetClass), NAME_None, Tooltip);
+}
+
+TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeAssetMenuRowWidget(const UClass* AssetClass)
+{
+	const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(AssetClass);
+	const FText DisplayName = AssetDefinition ? AssetDefinition->GetAssetDisplayName() : AssetClass->GetDisplayNameText();
+
+	return SNew(SHorizontalBox)
 
 		+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -768,11 +859,9 @@ void SCineAssemblySchemaWindow::AddAssetMenuRow(FMenuBuilder& MenuBuilder, const
 			[
 				SNew(STextBlock).Text(DisplayName)
 			];
-
-	MenuBuilder.AddMenuEntry(FUIAction(OnClickAction), Widget.ToSharedRef(), NAME_None, Tooltip);
 }
 
-void SCineAssemblySchemaWindow::AddAssociatedAsset(const UClass* AssetClass)
+void SCineAssemblySchemaWindow::AddAssociatedAsset(const UClass* AssetClass, TSoftObjectPtr<UObject> InTemplateAsset)
 {
 	if (!SchemaToConfigure->TemplateSequence)
 	{
@@ -802,6 +891,7 @@ void SCineAssemblySchemaWindow::AddAssociatedAsset(const UClass* AssetClass)
 	NewAssetDesc.AssetClass = AssetClass;
 	NewAssetDesc.AssetName.Template = DefaultName;
 	NewAssetDesc.AssetID = FGuid::NewGuid();
+	NewAssetDesc.TemplateAsset = InTemplateAsset;
 
 	const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(AssetClass);
 	const FText DisplayName = AssetDefinition ? AssetDefinition->GetAssetDisplayName() : AssetClass->GetDisplayNameText();
