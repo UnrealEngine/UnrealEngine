@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <algorithm>
+#include <cctype>
 
 namespace TITAN_API_NAMESPACE
 {

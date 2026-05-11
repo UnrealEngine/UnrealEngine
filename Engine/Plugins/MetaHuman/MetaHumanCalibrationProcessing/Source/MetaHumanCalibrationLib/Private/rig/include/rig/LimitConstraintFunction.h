@@ -31,21 +31,25 @@ public:
         JacobianConstPtr<T> Jacobian;
         if (guiControls.HasJacobian()) {
             // calculate residuals + jacobians in a single loop for efficiency
-            std::vector<Eigen::Triplet<float>> triplets;
+            std::vector<Eigen::Triplet<T>> triplets;
             triplets.reserve(guiControls.Size());
 
             for (int i = 0; i < guiControls.Size(); i++) {
                 const T lower = guiControls.Value()[i] - limits(0, i);
                 const T upper = guiControls.Value()[i] - limits(1, i);
                 if (lower < T(0)) {
+                    // Violating lower bound
                     triplets.push_back(Eigen::Triplet<T>(i, i, sqrtw));
                     residual[i] = lower * sqrtw;
                 }
                 else if (upper > T(0)) {
+                    // Violating upper bound
                     triplets.push_back(Eigen::Triplet<T>(i, i, sqrtw));
                     residual[i] = upper * sqrtw;
                 }
                 else {
+                    // Within bounds - but we still need Jacobian structure for sparse matrix
+                    // The derivative is 0 when strictly inside bounds
                     residual[i] = T(0.0);
                 }
             }
@@ -60,12 +64,12 @@ public:
             // calculate residuals only
             for (int i = 0; i < guiControls.Size(); i++) {
                 const T lower = guiControls.Value()[i] - limits(0, i);
-                const T upper = limits(1, i) - guiControls.Value()[i];
-                if (lower > T(0)) {
-                    residual[i] = lower;
+                const T upper = guiControls.Value()[i] - limits(1, i);
+                if (lower < T(0)) {
+                    residual[i] = lower * sqrtw;
                 }
                 else if (upper > T(0)) {
-                    residual[i] = upper;
+                    residual[i] = upper * sqrtw;
                 }
                 else {
                     residual[i] = T(0.0);
