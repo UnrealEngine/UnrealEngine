@@ -113,6 +113,7 @@ public:
 		, _MinDesiredWidth(0.0f)
 		, _Justification(ETextJustify::Left)
 		, _KeyboardType(Keyboard_Default)
+		, _VirtualKeyboardDismissAction(EVirtualKeyboardDismissAction::TextChangeOnDismiss)
 		, _PreventThrottling(true)
 		, _RevertTextOnEscape(true)
 	{}
@@ -196,6 +197,8 @@ public:
 		SLATE_ATTRIBUTE(ETextJustify::Type, Justification)
 		/** What keyboard to display. */
 		SLATE_ATTRIBUTE(EKeyboardType, KeyboardType)
+		/** What keyboard to display. */
+		SLATE_ATTRIBUTE(EVirtualKeyboardDismissAction, VirtualKeyboardDismissAction)
 		/** Provide custom type conversion functionality to this spin box */
 		SLATE_ATTRIBUTE(TSharedPtr< INumericTypeInterface<NumericType> >, TypeInterface)
 		/** If refresh requests for the viewport should happen for all value changes **/
