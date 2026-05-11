@@ -4,7 +4,118 @@
 
 #include "Engine/AssetUserData.h"
 
+#if WITH_EDITOR
+#include "IO/IoHash.h"
+#include "Templates/PimplPtr.h"
+#endif
+
 #include "DynamicWindSkeletalData.generated.h"
+
+class USkeletalMesh;
+
+USTRUCT()
+struct FDynamicWindMeshBoneData
+{
+	GENERATED_BODY()
+
+	/** Mass of the bone's vertex cluster (kg). Density * cluster volume. */
+	UPROPERTY()
+	float Mass = 0.0f;
+
+	/** Inertia about the cluster's center of mass (kg*m^2). Parallel-axis is applied at runtime to shift to the parent joint. */
+	UPROPERTY()
+	float InertiaAboutCenterOfMass = 0.0f;
+
+	/** Surface area of the bone's vertex cluster (m^2). Used as DragArea in the wind drag formula. */
+	UPROPERTY()
+	float DragArea = 0.0f;
+	/** Bone length to its parent in component space (meters). */
+	UPROPERTY()
+	float LengthInMeters = 0.0f;
+
+	/** Mass-weighted centroid of the cluster, relative to the bone's bind pose position (cm). */
+	UPROPERTY()
+	FVector3f CenterOfMassOffset = FVector3f::ZeroVector;
+
+	/** Area-weighted centroid of the cluster, relative to the bone's bind pose position (cm). Used for force lever arm. */
+	UPROPERTY()
+	FVector3f CenterOfPressureOffset = FVector3f::ZeroVector;
+
+	/** Aggregated subtree fields. Computed by the analyzer's compounding pass; include
+	 *  this bone plus all descendants. The runtime uses these for trunk bones, where
+	 *  the bone's response to forces depends on the entire crown above it. Branches
+	 *  typically use the per-bone (self) fields above instead. */
+	UPROPERTY()
+	float SubtreeMass = 0.0f;
+
+	UPROPERTY()
+	float SubtreeDragArea = 0.0f;
+
+	/** Inertia of the subtree about its own (combined) center of mass (kg*m^2).
+	 *  Runtime applies parallel-axis to shift to the parent joint at registration. */
+	UPROPERTY()
+	float SubtreeInertiaAboutCOM = 0.0f;
+
+	/** Mass-weighted centroid of the subtree, relative to the bone's bind pose position (cm).
+	 *  Force calculations that need the subtree's COM in component space add this to BindPosePosition. */
+	UPROPERTY()
+	FVector3f SubtreeCenterOfMassOffset = FVector3f::ZeroVector;
+
+	/** Drag-area-weighted centroid of the subtree, relative to the bone's bind pose position
+	 *  (cm). Force lever arm for trunk bones is taken from this point so that wind acts on
+	 *  the actual crown center, not the trunk bone's bind position. */
+	UPROPERTY()
+	FVector3f SubtreeCenterOfPressureOffset = FVector3f::ZeroVector;
+
+	/** Incremental subtree fields. Equal to (this bone's subtree) minus (the next-trunk-child's
+	 *  subtree), if a trunk continuation exists. For trunk bones this distributes load along
+	 *  the trunk chain without multiplying force at every joint: bone N's incremental drag/mass
+	 *  is the load introduced at this trunk segment, not duplicated through the whole subtree.
+	 *  For trunk bones with no trunk child (the trunk tip) this equals the full subtree.
+	 *  For non-trunk bones, equals the local self values. */
+	UPROPERTY()
+	float IncrementalMass = 0.0f;
+
+	UPROPERTY()
+	float IncrementalDragArea = 0.0f;
+
+	UPROPERTY()
+	float IncrementalInertiaAboutJoint = 0.0f;
+
+	UPROPERTY()
+	FVector3f IncrementalCenterOfMassOffset = FVector3f::ZeroVector;
+
+	UPROPERTY()
+	FVector3f IncrementalCenterOfPressureOffset = FVector3f::ZeroVector;
+
+	/** Effective oscillatory shedding coefficient for vortex-shedding-induced lateral
+	 *  forcing. Coupled with DragArea (re-tuning one shifts effective amplitude of the other).
+	 *  Not a strict aerodynamic constant — physically inspired tuning value. */
+	UPROPERTY()
+	float SheddingCoefficient = 0.3f;
+};
+
+FORCEINLINE FArchive& operator<<(FArchive& Ar, FDynamicWindMeshBoneData& B)
+{
+	Ar << B.Mass;
+	Ar << B.InertiaAboutCenterOfMass;
+	Ar << B.DragArea;
+	Ar << B.LengthInMeters;
+	Ar << B.CenterOfMassOffset;
+	Ar << B.CenterOfPressureOffset;
+	Ar << B.SubtreeMass;
+	Ar << B.SubtreeDragArea;
+	Ar << B.SubtreeInertiaAboutCOM;
+	Ar << B.SubtreeCenterOfMassOffset;
+	Ar << B.SubtreeCenterOfPressureOffset;
+	Ar << B.IncrementalMass;
+	Ar << B.IncrementalDragArea;
+	Ar << B.IncrementalInertiaAboutJoint;
+	Ar << B.IncrementalCenterOfMassOffset;
+	Ar << B.IncrementalCenterOfPressureOffset;
+	Ar << B.SheddingCoefficient;
+	return Ar;
+}
 
 USTRUCT()
 struct FDynamicWindSimulationGroupData
@@ -14,20 +125,106 @@ struct FDynamicWindSimulationGroupData
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data")
 	bool bUseDualInfluence = false;
 	
-	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(EditCondition = "!bUseDualInfluence", EditConditionHides, ClampMin=0.0f, ClampMax=1.0f))
+	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(EditCondition = "!bUseDualInfluence", ClampMin=0.0f, ClampMax=1.0f))
 	float Influence = 0.0f;
 	
-	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(EditCondition = "bUseDualInfluence", EditConditionHides, ClampMin=0.0f, ClampMax=1.0f))
+	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(EditCondition = "bUseDualInfluence", ClampMin=0.0f, ClampMax=1.0f))
 	float MinInfluence = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(EditCondition = "bUseDualInfluence", EditConditionHides, ClampMin=0.0f, ClampMax=1.0f))
+	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(EditCondition = "bUseDualInfluence", ClampMin=0.0f, ClampMax=1.0f))
 	float MaxInfluence = 0.0f;
 	
-	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(EditCondition = "bUseDualInfluence", EditConditionHides, ClampMin=0.0f, ClampMax=1.0f))
+	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(EditCondition = "bUseDualInfluence", ClampMin=0.0f, ClampMax=1.0f))
 	float ShiftTop = 0.0f;
 	
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(DisplayName = "Is Trunk?"))
 	bool bIsTrunkGroup = false;
+
+	// === Physics authoring ===
+	// Each property tapers Base → Tip along the chain ratio, shaped by TipFalloffPower.
+	// Set Base = Tip for uniform behavior. Trunk and branch groups share the same field set;
+	// CVar defaults differ based on bIsTrunkGroup.
+
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
+	bool bOverrideBaseFrequency = false;
+
+	/** Sway/flutter natural frequency at the chain anchor (Hz). */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideBaseFrequency", ClampMin="0.05", ClampMax="20.0"))
+	float BaseFrequency = 2.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
+	bool bOverrideTipFrequency = false;
+
+	/** Sway/flutter natural frequency at the chain tip (Hz). Tip oscillates faster than anchor for whippy ends. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideTipFrequency", ClampMin="0.05", ClampMax="20.0"))
+	float TipFrequency = 2.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
+	bool bOverrideTipFalloffPower = false;
+
+	/** Power curve on every Base → Tip lerp (Frequency, SettlingTime, MaxBend). >1 keeps base values longer
+	 *  along the chain (rooted base, whippy tip); <1 transitions to tip values early. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideTipFalloffPower", ClampMin="0.1", ClampMax="5.0"))
+	float TipFalloffPower = 1.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
+	bool bOverrideBaseSettlingTime = false;
+
+	/** Seconds for the chain anchor to decay to ~5% after impulse. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideBaseSettlingTime", ClampMin="0.1", ClampMax="15.0"))
+	float BaseSettlingTime = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
+	bool bOverrideTipSettlingTime = false;
+
+	/** Seconds for the chain tip to decay to ~5% after impulse. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideTipSettlingTime", ClampMin="0.1", ClampMax="15.0"))
+	float TipSettlingTime = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
+	bool bOverrideBaseMaxBend = false;
+
+	/** Max bend angle at the chain anchor (radians). */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideBaseMaxBend", ClampMin="0.0", ClampMax="1.5"))
+	float BaseMaxBend = 0.20f;
+
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
+	bool bOverrideTipMaxBend = false;
+
+	/** Max bend angle at the chain tip (radians). Tips can bend further than the anchor. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideTipMaxBend", ClampMin="0.0", ClampMax="1.5"))
+	float TipMaxBend = 0.40f;
+
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
+	bool bOverrideLengthFrequencyVariation = false;
+
+	/** How much frequency varies with bone length within the chain. 0 = no variation; >0 makes shorter bones flutter faster. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideLengthFrequencyVariation", ClampMin="0.0", ClampMax="1.0"))
+	float LengthFrequencyVariation = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
+	bool bOverrideSheddingFrequencyScale = false;
+
+	/** Multiplier on Strouhal-derived vortex shedding frequency. 1.0 matches a real cylinder;
+	 *  values <1 slow the lateral flutter without changing wind-speed scaling. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideSheddingFrequencyScale", ClampMin="0.0", ClampMax="0.5", UIMin="0.0", UIMax="0.2", Delta="0.005"))
+	float SheddingFrequencyScale = 0.075f;
+};
+
+/**
+ * Resolved physics parameters for one bone, computed by UDynamicWindSkeletalData::ResolveBonePhysicsParameters().
+ * Encapsulates the values the integrator needs after CVar-default + asset-override resolution and any height-based
+ * (trunk taper) interpolation. All values are in observable / engineering units; conversion to spring stiffness
+ * and damping coefficients happens in the provider once baked inertia is available.
+ */
+struct FDynamicWindBonePhysicsParameters
+{
+	float Frequency = 2.0f;
+	float SettlingTime = 1.0f;
+	float MaxBend = 0.4f;
+	float LengthFrequencyVariation = 0.0f;
+	float InertiaScale = 1.0f;
+	float SheddingFrequencyScale = 0.075f;
 };
 
 USTRUCT()
@@ -83,7 +280,7 @@ public:
 	/** Uniformly attenuates the influence of wind on trunk simulation groups. */
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data")
 	float GustAttenuation = 0.0f;
-	
+
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data")
 	TArray<FDynamicWindSimulationGroupData> SimulationGroups;
 	
@@ -96,20 +293,72 @@ public:
 	UPROPERTY()
 	TMap<int32, FDynamicWindExtraBoneData> ExtraBonesData;
 
+	UPROPERTY()
+	TArray<FDynamicWindMeshBoneData> MeshBoneData;
+
 public:
 	int32 GetBoneSimulationGroupIndex(int32 BoneIndex) const;
 	float GetBoneInfluence(int32 BoneIndex) const;
 	bool IsTrunkBone(int32 BoneIndex) const;
 	float GetBoneChainLength(int32 BoneIndex) const;
+
+	/** Normalized 0..1 position of the bone within its simulation-group chain. 0 at the chain anchor,
+	 *  1 at the chain tip. Returns 0 for bones with no associated chain data. */
+	float GetBoneChainRatio(int32 BoneIndex) const;
 	void RecalculateSkeletalDataHash();
 	uint64 GetSkeletalDataHash() const { return SkeletalDataHash; }
+
+	/**
+	 * Resolve the integrator-facing physics parameters for one bone.
+	 *
+	 * @param BoneIndex skeleton bone index
+	 * @param TaperRatio normalized 0..1 position along the bone's chain (0 at the chain anchor,
+	 *   1 at the chain tip). Caller chooses the source: trunk bones use Z height / SkeletonHeight;
+	 *   branches use DistanceAlongChain / ChainTotalLength. Passing 0 collapses everything to Base.
+	 */
+	FDynamicWindBonePhysicsParameters ResolveBonePhysicsParameters(int32 BoneIndex, float TaperRatio) const;
 	
 public:
 	virtual void PostLoad() override;
+	virtual void BeginDestroy() override;
+
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
+	virtual void ClearAllCachedCookedPlatformData() override;
+
+	void RegenerateMeshBoneDataIfNeeded();
+	FIoHash CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform) const;
+	FIoHash BeginCacheDerivedData(const ITargetPlatform* TargetPlatform);
+	bool PollCacheDerivedData(const FIoHash& KeyHash) const;
+	bool PollCacheDerivedData() const;
+	void EndCacheDerivedData(const FIoHash& KeyHash);
+	void FinishCacheDerivedData();
+
+	bool IsCompiling() const { return !CacheTasksByKeyHash.IsEmpty(); }
+	bool IsAsyncTaskComplete() const;
+	bool TryCancelAsyncTasks();
+	bool WaitForAsyncTasks(float TimeLimitSeconds);
 #endif
 
-private:	
+private:
 	uint64 SkeletalDataHash = 0ull;
+
+#if WITH_EDITOR
+	/** Key hash for the running-platform-cached MeshBoneData. */
+	FIoHash MeshBoneDataKeyHash;
+
+	/** Per-target-platform cached MeshBoneData, used during cook. */
+	TMap<FIoHash, TUniquePtr<TArray<FDynamicWindMeshBoneData>>> MeshBoneDataByPlatformKeyHash;
+
+	/** In-flight cache tasks, keyed by their requested hash. */
+	TMap<FIoHash, TPimplPtr<class FDynamicWindMeshBoneDataAsyncCacheTask>> CacheTasksByKeyHash;
+
+	/** Delegate handle for deferred regeneration after the outer mesh finishes its build. */
+	FDelegateHandle OnPostMeshCachedHandle;
+
+	friend class FDynamicWindMeshBoneDataAsyncCacheTask;
+	friend class FDynamicWindMeshBoneDataCompilingManager;
+#endif
 };

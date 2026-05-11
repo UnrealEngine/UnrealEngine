@@ -1,0 +1,86 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#if WITH_EDITOR
+
+#include "IAssetCompilingManager.h"
+#include "UObject/WeakObjectPtr.h"
+#include "DerivedDataCache.h"
+#include "DerivedDataRequestOwner.h"
+#include "DerivedDataValue.h"
+#include "DynamicWindSkeletalData.h"
+
+class FAsyncCompilationNotification;
+class UDynamicWindSkeletalData;
+class FQueuedThreadPool;
+enum class EQueuedWorkPriority : uint8;
+
+class FDynamicWindMeshBoneDataCompilingManager : public IAssetCompilingManager
+{
+public:
+	static FDynamicWindMeshBoneDataCompilingManager& Get();
+
+	int32 GetNumRemainingAssets() const override;
+
+	void AddSkeletalData(UDynamicWindSkeletalData* SkeletalData);
+
+	void FinishCompilation(TArrayView<UDynamicWindSkeletalData* const> SkeletalDatas);
+
+	void FinishAllCompilation() override;
+
+	EQueuedWorkPriority GetBasePriority(UDynamicWindSkeletalData* InSkeletalData) const;
+	FQueuedThreadPool* GetThreadPool() const;
+
+	void Shutdown() override;
+
+private:
+	friend class FAssetCompilingManager;
+
+	FDynamicWindMeshBoneDataCompilingManager();
+
+	FName GetAssetTypeName() const override;
+	FTextFormat GetAssetNameFormat() const override;
+	TArrayView<FName> GetDependentTypeNames() const override;
+	void ProcessAsyncTasks(bool bLimitExecutionTime = false) override;
+
+	void PostCompilation(UDynamicWindSkeletalData* SkeletalData);
+	void PostCompilation(TArrayView<UDynamicWindSkeletalData* const> SkeletalDatas);
+
+	void ProcessSkeletalDatas(bool bLimitExecutionTime, int32 MinBatchSize = 1);
+	void UpdateCompilationNotification();
+
+	void OnPostReachabilityAnalysis();
+	FDelegateHandle PostReachabilityAnalysisHandle;
+
+	TSet<TWeakObjectPtr<UDynamicWindSkeletalData>> RegisteredSkeletalDatas;
+	TUniquePtr<FAsyncCompilationNotification> Notification;
+};
+
+class FDynamicWindMeshBoneDataAsyncCacheTask
+{
+public:
+	FDynamicWindMeshBoneDataAsyncCacheTask(
+		const FIoHash& InKeyHash,
+		TArray<FDynamicWindMeshBoneData>* InTargetData,
+		UDynamicWindSkeletalData& InSkeletalData,
+		const class ITargetPlatform* InTargetPlatform);
+
+	~FDynamicWindMeshBoneDataAsyncCacheTask();
+
+	void Wait();
+	bool WaitWithTimeout(float TimeLimitSeconds);
+	bool Poll();
+	void Cancel();
+
+private:
+	friend class FDynamicWindMeshBoneDataAsyncBuildWorker;
+
+	void BeginCache(const FIoHash& InKeyHash);
+	void EndCache(UE::DerivedData::FCacheGetValueResponse&& Response);
+	bool BuildData(const UE::FSharedString& Name, const UE::DerivedData::FCacheKey& Key);
+
+	struct FImpl;
+	TUniquePtr<FImpl> Impl;
+};
+
+#endif // WITH_EDITOR

@@ -1,0 +1,618 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "DynamicWindMeshBoneDataCompiler.h"
+
+#if WITH_EDITOR
+
+#include "Algo/NoneOf.h"
+#include "Async/AsyncWork.h"
+#include "AssetCompilingManager.h"
+#include "AsyncCompilationHelpers.h"
+#include "DerivedDataCache.h"
+#include "DerivedDataRequestOwner.h"
+#include "DynamicWindMeshAnalyzer.h"
+#include "DynamicWindSkeletalData.h"
+#include "Engine/SkeletalMesh.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Misc/QueuedThreadPool.h"
+#include "Misc/QueuedThreadPoolWrapper.h"
+#include "ObjectCacheContext.h"
+#include "ProfilingDebugging/CountersTrace.h"
+#include "Serialization/BufferArchive.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "UObject/Package.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogDynamicWindMeshBoneDataCompiler, Log, All);
+
+#define LOCTEXT_NAMESPACE "DynamicWindMeshBoneDataCompiler"
+
+static TAutoConsoleVariable<int32> CVarMemoryForDynamicWindMeshBoneDataCompile(
+	TEXT("Memory.MemoryForDynamicWindMeshBoneDataCompile"),
+	64,
+	TEXT("Memory in MiB set aside for a DynamicWind MeshBoneData compile job"),
+	ECVF_Default);
+
+static AsyncCompilationHelpers::FAsyncCompilationStandardCVars CVarAsyncDynamicWindMeshBoneDataStandard(
+	TEXT("DynamicWindMeshBoneData"),
+	TEXT("dynamic wind mesh bone data"),
+	FConsoleCommandDelegate::CreateLambda(
+		[]()
+		{
+			FDynamicWindMeshBoneDataCompilingManager::Get().FinishAllCompilation();
+		}
+));
+
+namespace DynamicWindMeshBoneDataCompilingManagerImpl
+{
+	static void EnsureInitializedCVars()
+	{
+		static bool bIsInitialized = false;
+		if (!bIsInitialized)
+		{
+			bIsInitialized = true;
+			AsyncCompilationHelpers::EnsureInitializedCVars(
+				TEXT("DynamicWindMeshBoneData"),
+				CVarAsyncDynamicWindMeshBoneDataStandard.AsyncCompilation,
+				CVarAsyncDynamicWindMeshBoneDataStandard.AsyncCompilationMaxConcurrency);
+		}
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// FDynamicWindMeshBoneDataCompilingManager
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+FDynamicWindMeshBoneDataCompilingManager::FDynamicWindMeshBoneDataCompilingManager()
+	: Notification(MakeUnique<FAsyncCompilationNotification>(GetAssetNameFormat()))
+{
+	DynamicWindMeshBoneDataCompilingManagerImpl::EnsureInitializedCVars();
+	PostReachabilityAnalysisHandle = FCoreUObjectDelegates::PostReachabilityAnalysis.AddRaw(
+		this, &FDynamicWindMeshBoneDataCompilingManager::OnPostReachabilityAnalysis);
+}
+
+FDynamicWindMeshBoneDataCompilingManager& FDynamicWindMeshBoneDataCompilingManager::Get()
+{
+	static FDynamicWindMeshBoneDataCompilingManager Singleton;
+	return Singleton;
+}
+
+int32 FDynamicWindMeshBoneDataCompilingManager::GetNumRemainingAssets() const
+{
+	return RegisteredSkeletalDatas.Num();
+}
+
+void FDynamicWindMeshBoneDataCompilingManager::OnPostReachabilityAnalysis()
+{
+	if (GetNumRemainingAssets())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FDynamicWindMeshBoneDataCompilingManager::CancelUnreachable);
+
+		TArray<UDynamicWindSkeletalData*> Pending;
+		Pending.Reserve(GetNumRemainingAssets());
+
+		for (auto It = RegisteredSkeletalDatas.CreateIterator(); It; ++It)
+		{
+			UDynamicWindSkeletalData* SkeletalData = It->GetEvenIfUnreachable();
+			if (SkeletalData && SkeletalData->IsUnreachable())
+			{
+				if (SkeletalData->TryCancelAsyncTasks())
+				{
+					It.RemoveCurrent();
+				}
+				else
+				{
+					Pending.Add(SkeletalData);
+				}
+			}
+		}
+
+		FinishCompilation(Pending);
+	}
+}
+
+FName FDynamicWindMeshBoneDataCompilingManager::GetAssetTypeName() const
+{
+	return TEXT("UE-DynamicWindMeshBoneData");
+}
+
+FTextFormat FDynamicWindMeshBoneDataCompilingManager::GetAssetNameFormat() const
+{
+	return LOCTEXT("AssetNameFormat", "{0}|plural(one=Dynamic Wind Mesh Bone Data,other=Dynamic Wind Mesh Bone Datas)");
+}
+
+TArrayView<FName> FDynamicWindMeshBoneDataCompilingManager::GetDependentTypeNames() const
+{
+	return TArrayView<FName>();
+}
+
+EQueuedWorkPriority FDynamicWindMeshBoneDataCompilingManager::GetBasePriority(UDynamicWindSkeletalData* InSkeletalData) const
+{
+	return EQueuedWorkPriority::Low;
+}
+
+FQueuedThreadPool* FDynamicWindMeshBoneDataCompilingManager::GetThreadPool() const
+{
+	static FQueuedThreadPoolDynamicWrapper* GMeshBoneDataThreadPool = nullptr;
+	if (GMeshBoneDataThreadPool == nullptr && FAssetCompilingManager::Get().GetThreadPool() != nullptr)
+	{
+		GMeshBoneDataThreadPool = new FQueuedThreadPoolDynamicWrapper(
+			FAssetCompilingManager::Get().GetThreadPool(), -1,
+			[](EQueuedWorkPriority) { return EQueuedWorkPriority::Low; });
+
+		AsyncCompilationHelpers::BindThreadPoolToCVar(
+			GMeshBoneDataThreadPool,
+			CVarAsyncDynamicWindMeshBoneDataStandard.AsyncCompilation,
+			CVarAsyncDynamicWindMeshBoneDataStandard.AsyncCompilationResume,
+			CVarAsyncDynamicWindMeshBoneDataStandard.AsyncCompilationMaxConcurrency);
+	}
+	return GMeshBoneDataThreadPool;
+}
+
+void FDynamicWindMeshBoneDataCompilingManager::Shutdown()
+{
+	if (GetNumRemainingAssets())
+	{
+		check(IsInGameThread());
+		TRACE_CPUPROFILER_EVENT_SCOPE(FDynamicWindMeshBoneDataCompilingManager::Shutdown);
+
+		TArray<UDynamicWindSkeletalData*> Pending;
+		Pending.Reserve(GetNumRemainingAssets());
+
+		for (TWeakObjectPtr<UDynamicWindSkeletalData>& Weak : RegisteredSkeletalDatas)
+		{
+			if (Weak.IsValid())
+			{
+				UDynamicWindSkeletalData* SkeletalData = Weak.Get();
+				if (!SkeletalData->TryCancelAsyncTasks())
+				{
+					Pending.Add(SkeletalData);
+				}
+			}
+		}
+
+		FinishCompilation(Pending);
+	}
+
+	FCoreUObjectDelegates::PostReachabilityAnalysis.Remove(PostReachabilityAnalysisHandle);
+}
+
+TRACE_DECLARE_INT_COUNTER(QueuedDynamicWindMeshBoneDataCompilation, TEXT("AsyncCompilation/QueuedDynamicWindMeshBoneData"));
+void FDynamicWindMeshBoneDataCompilingManager::UpdateCompilationNotification()
+{
+	TRACE_COUNTER_SET(QueuedDynamicWindMeshBoneDataCompilation, GetNumRemainingAssets());
+	Notification->Update(GetNumRemainingAssets());
+}
+
+void FDynamicWindMeshBoneDataCompilingManager::AddSkeletalData(UDynamicWindSkeletalData* SkeletalData)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FDynamicWindMeshBoneDataCompilingManager::AddSkeletalData);
+	check(IsInGameThread());
+
+	RegisteredSkeletalDatas.Emplace(SkeletalData);
+
+	TRACE_COUNTER_SET(QueuedDynamicWindMeshBoneDataCompilation, GetNumRemainingAssets());
+}
+
+void FDynamicWindMeshBoneDataCompilingManager::FinishCompilation(TArrayView<UDynamicWindSkeletalData* const> SkeletalDatas)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FDynamicWindMeshBoneDataCompilingManager::FinishCompilation);
+
+	// If nothing in the request is still compiling, the tasks completed asynchronously
+	// (e.g., via EndCacheDerivedData from a polling path). Their entries are still in
+	// RegisteredSkeletalDatas, so drain them before bailing out otherwise they leak.
+	if (Algo::NoneOf(SkeletalDatas, [](const UDynamicWindSkeletalData* SkeletalData) { return SkeletalData != nullptr && SkeletalData->IsCompiling(); }))
+	{
+		for (UDynamicWindSkeletalData* SkeletalData : SkeletalDatas)
+		{
+			if (SkeletalData != nullptr)
+			{
+				RegisteredSkeletalDatas.Remove(SkeletalData);
+			}
+		}
+		return;
+	}
+
+	check(IsInGameThread());
+
+	TArray<UDynamicWindSkeletalData*> Pending;
+	Pending.Reserve(SkeletalDatas.Num());
+
+	for (UDynamicWindSkeletalData* SkeletalData : SkeletalDatas)
+	{
+		if (RegisteredSkeletalDatas.Contains(SkeletalData))
+		{
+			Pending.Emplace(SkeletalData);
+		}
+	}
+
+	if (Pending.Num())
+	{
+		class FCompilable : public AsyncCompilationHelpers::ICompilable
+		{
+		public:
+			explicit FCompilable(UDynamicWindSkeletalData* InSkeletalData) : SkeletalData(InSkeletalData) {}
+			void Reschedule(FQueuedThreadPool*, EQueuedWorkPriority) {}
+			bool WaitCompletionWithTimeout(float TimeLimitSeconds) override
+			{
+				return SkeletalData->WaitForAsyncTasks(TimeLimitSeconds);
+			}
+			FName GetName() override { return SkeletalData->GetOutermost()->GetFName(); }
+			UDynamicWindSkeletalData* SkeletalData;
+		};
+
+		TArray<FCompilable> Compilable(Pending);
+		FObjectCacheContextScope ObjectCacheScope;
+
+		AsyncCompilationHelpers::FinishCompilation(
+			[&Compilable](int32 Index) -> AsyncCompilationHelpers::ICompilable& { return Compilable[Index]; },
+			Compilable.Num(),
+			LOCTEXT("DynamicWindMeshBoneDatas", "Dynamic Wind Mesh Bone Datas"),
+			LogDynamicWindMeshBoneDataCompiler,
+			[this](AsyncCompilationHelpers::ICompilable* Object)
+			{
+				UDynamicWindSkeletalData* SkeletalData = static_cast<FCompilable*>(Object)->SkeletalData;
+				PostCompilation(SkeletalData);
+				RegisteredSkeletalDatas.Remove(SkeletalData);
+			}
+		);
+
+		PostCompilation(Pending);
+	}
+}
+
+void FDynamicWindMeshBoneDataCompilingManager::FinishAllCompilation()
+{
+	check(IsInGameThread());
+	TRACE_CPUPROFILER_EVENT_SCOPE(FDynamicWindMeshBoneDataCompilingManager::FinishAllCompilation);
+
+	if (GetNumRemainingAssets())
+	{
+		TArray<UDynamicWindSkeletalData*> Pending;
+		Pending.Reserve(GetNumRemainingAssets());
+
+		for (TWeakObjectPtr<UDynamicWindSkeletalData>& Weak : RegisteredSkeletalDatas)
+		{
+			if (Weak.IsValid())
+			{
+				Pending.Add(Weak.Get());
+			}
+		}
+
+		FinishCompilation(Pending);
+	}
+}
+
+void FDynamicWindMeshBoneDataCompilingManager::PostCompilation(TArrayView<UDynamicWindSkeletalData* const> SkeletalDatas)
+{
+	if (SkeletalDatas.Num())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(OnAssetPostCompileEvent);
+
+		TArray<FAssetCompileData> AssetsData;
+		AssetsData.Reserve(SkeletalDatas.Num());
+
+		for (UDynamicWindSkeletalData* SkeletalData : SkeletalDatas)
+		{
+			if (!SkeletalData->IsUnreachable())
+			{
+				AssetsData.Emplace(SkeletalData);
+			}
+		}
+
+		if (AssetsData.Num())
+		{
+			FAssetCompilingManager::Get().OnAssetPostCompileEvent().Broadcast(AssetsData);
+		}
+	}
+}
+
+void FDynamicWindMeshBoneDataCompilingManager::PostCompilation(UDynamicWindSkeletalData* SkeletalData)
+{
+	if (!IsEngineExitRequested())
+	{
+		check(IsInGameThread());
+		TRACE_CPUPROFILER_EVENT_SCOPE(PostCompilation);
+
+		SkeletalData->FinishCacheDerivedData();
+
+		if (SkeletalData->IsUnreachable())
+		{
+			return;
+		}
+
+		if (!GExitPurge && !IsGarbageCollecting())
+		{
+			FPropertyChangedEvent EmptyEvent(nullptr);
+			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(SkeletalData, EmptyEvent);
+		}
+	}
+}
+
+void FDynamicWindMeshBoneDataCompilingManager::ProcessSkeletalDatas(bool bLimitExecutionTime, int32 MinBatchSize)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FDynamicWindMeshBoneDataCompilingManager::ProcessSkeletalDatas);
+
+	const int32 NumRemaining = GetNumRemainingAssets();
+	const int32 MaxUpdatesPerFrame = bLimitExecutionTime ? FMath::Max(64, NumRemaining / 10) : INT32_MAX;
+
+	FObjectCacheContextScope ObjectCacheScope;
+	if (NumRemaining && NumRemaining >= MinBatchSize)
+	{
+		TSet<UDynamicWindSkeletalData*> ToProcess;
+		for (TWeakObjectPtr<UDynamicWindSkeletalData>& Weak : RegisteredSkeletalDatas)
+		{
+			if (Weak.IsValid())
+			{
+				ToProcess.Add(Weak.Get());
+			}
+		}
+
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(ProcessFinishedSkeletalDatas);
+
+			TSet<TWeakObjectPtr<UDynamicWindSkeletalData>> ToPostpone;
+			TArray<UDynamicWindSkeletalData*> Processed;
+
+			for (UDynamicWindSkeletalData* SkeletalData : ToProcess)
+			{
+				const bool bHasUpdateLeft = Processed.Num() <= MaxUpdatesPerFrame;
+				if (bHasUpdateLeft && SkeletalData->IsAsyncTaskComplete())
+				{
+					PostCompilation(SkeletalData);
+					Processed.Add(SkeletalData);
+				}
+				else
+				{
+					ToPostpone.Emplace(SkeletalData);
+				}
+			}
+
+			RegisteredSkeletalDatas = MoveTemp(ToPostpone);
+			PostCompilation(Processed);
+		}
+	}
+}
+
+void FDynamicWindMeshBoneDataCompilingManager::ProcessAsyncTasks(bool bLimitExecutionTime)
+{
+	FObjectCacheContextScope ObjectCacheScope;
+	ProcessSkeletalDatas(bLimitExecutionTime);
+	UpdateCompilationNotification();
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// FDynamicWindMeshBoneDataAsyncCacheTask
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FDynamicWindMeshBoneDataAsyncBuildWorker : public FNonAbandonableTask
+{
+public:
+	FDynamicWindMeshBoneDataAsyncBuildWorker(FDynamicWindMeshBoneDataAsyncCacheTask* InOwner, const FIoHash& InIoHash)
+		: Owner(InOwner), IoHash(InIoHash) {}
+
+	FORCEINLINE TStatId GetStatId() const
+	{
+		RETURN_QUICK_DECLARE_CYCLE_STAT(FDynamicWindMeshBoneDataAsyncBuildWorker, STATGROUP_ThreadPoolAsyncTasks);
+	}
+
+	void DoWork();
+
+private:
+	FDynamicWindMeshBoneDataAsyncCacheTask* Owner;
+	FIoHash IoHash;
+};
+
+struct FDynamicWindMeshBoneDataAsyncBuildTask : public FAsyncTask<FDynamicWindMeshBoneDataAsyncBuildWorker>
+{
+	FDynamicWindMeshBoneDataAsyncBuildTask(FDynamicWindMeshBoneDataAsyncCacheTask* InOwner, const FIoHash& InIoHash)
+		: FAsyncTask<FDynamicWindMeshBoneDataAsyncBuildWorker>(InOwner, InIoHash) {}
+};
+
+struct FDynamicWindMeshBoneDataAsyncCacheTask::FImpl
+{
+	FImpl(const FIoHash& InKeyHash, TArray<FDynamicWindMeshBoneData>* InTargetData,
+	      UDynamicWindSkeletalData& InSkeletalData, const ITargetPlatform* InTargetPlatform)
+		: TargetData(InTargetData)
+		, WeakSkeletalData(&InSkeletalData)
+		, TargetPlatform(InTargetPlatform)
+		, Owner(UE::DerivedData::EPriority::High)
+		, KeyHash(InKeyHash)
+	{
+	}
+
+	TUniquePtr<FDynamicWindMeshBoneDataAsyncBuildTask> BuildTask;
+	TArray<FDynamicWindMeshBoneData>* TargetData = nullptr;
+	TWeakObjectPtr<UDynamicWindSkeletalData> WeakSkeletalData;
+	const ITargetPlatform* TargetPlatform = nullptr;
+	UE::DerivedData::FRequestOwner Owner;
+	TRefCountPtr<IExecutionResource> ExecutionResource;
+	FIoHash KeyHash;
+};
+
+FDynamicWindMeshBoneDataAsyncCacheTask::FDynamicWindMeshBoneDataAsyncCacheTask(
+	const FIoHash& InKeyHash,
+	TArray<FDynamicWindMeshBoneData>* InTargetData,
+	UDynamicWindSkeletalData& InSkeletalData,
+	const ITargetPlatform* InTargetPlatform)
+	: Impl(MakeUnique<FImpl>(InKeyHash, InTargetData, InSkeletalData, InTargetPlatform))
+{
+	BeginCache(InKeyHash);
+}
+
+FDynamicWindMeshBoneDataAsyncCacheTask::~FDynamicWindMeshBoneDataAsyncCacheTask()
+{
+	if (Impl.IsValid())
+	{
+		Wait();
+	}
+}
+
+void FDynamicWindMeshBoneDataAsyncCacheTask::Wait()
+{
+	if (Impl->BuildTask)
+	{
+		Impl->BuildTask->EnsureCompletion();
+	}
+	Impl->Owner.Wait();
+}
+
+bool FDynamicWindMeshBoneDataAsyncCacheTask::WaitWithTimeout(float TimeLimitSeconds)
+{
+	if (Impl->BuildTask && !Impl->BuildTask->WaitCompletionWithTimeout(TimeLimitSeconds))
+	{
+		return false;
+	}
+	return Impl->Owner.Poll();
+}
+
+bool FDynamicWindMeshBoneDataAsyncCacheTask::Poll()
+{
+	if (Impl->BuildTask && !Impl->BuildTask->IsDone())
+	{
+		return false;
+	}
+	return Impl->Owner.Poll();
+}
+
+void FDynamicWindMeshBoneDataAsyncCacheTask::Cancel()
+{
+	if (Impl->BuildTask)
+	{
+		Impl->BuildTask->Cancel();
+	}
+	Impl->Owner.Cancel();
+}
+
+void FDynamicWindMeshBoneDataAsyncBuildWorker::DoWork()
+{
+	using namespace UE::DerivedData;
+	if (UDynamicWindSkeletalData* SkeletalData = Owner->Impl->WeakSkeletalData.Get())
+	{
+		// Hold execution resources until the entire chain (cache lookup + optional build + serialize) completes.
+		Owner->Impl->ExecutionResource = FExecutionResourceContext::Get();
+
+		static const FCacheBucket Bucket("DynamicWindMeshBoneData");
+		GetCache().GetValue(
+			{ {{SkeletalData->GetPathName()}, {Bucket, IoHash}} },
+			Owner->Impl->Owner,
+			[Task = Owner](FCacheGetValueResponse&& Response)
+			{
+				Task->EndCache(MoveTemp(Response));
+			}
+		);
+	}
+}
+
+void FDynamicWindMeshBoneDataAsyncCacheTask::BeginCache(const FIoHash& InKeyHash)
+{
+	using namespace UE::DerivedData;
+
+	if (UDynamicWindSkeletalData* SkeletalData = Impl->WeakSkeletalData.Get())
+	{
+		FQueuedThreadPool* ThreadPool = FDynamicWindMeshBoneDataCompilingManager::Get().GetThreadPool();
+		EQueuedWorkPriority BasePriority = FDynamicWindMeshBoneDataCompilingManager::Get().GetBasePriority(SkeletalData);
+
+		const int64 RequiredMemory = 1024 * 1024 * CVarMemoryForDynamicWindMeshBoneDataCompile.GetValueOnAnyThread();
+
+		check(Impl->BuildTask == nullptr);
+		Impl->BuildTask = MakeUnique<FDynamicWindMeshBoneDataAsyncBuildTask>(this, InKeyHash);
+		Impl->BuildTask->StartBackgroundTask(
+			ThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait,
+			RequiredMemory, TEXT("DynamicWindMeshBoneData"));
+	}
+}
+
+void FDynamicWindMeshBoneDataAsyncCacheTask::EndCache(UE::DerivedData::FCacheGetValueResponse&& Response)
+{
+	using namespace UE::DerivedData;
+
+	if (Response.Status == EStatus::Ok)
+	{
+		Impl->Owner.LaunchTask(TEXT("DynamicWindMeshBoneDataSerialize"),
+			[this, Value = MoveTemp(Response.Value)]
+			{
+				ON_SCOPE_EXIT { Impl->ExecutionResource = nullptr; };
+
+				if (Impl->WeakSkeletalData.Get() && Impl->TargetData)
+				{
+					FSharedBuffer RecordData = Value.GetData().Decompress();
+					FMemoryReaderView Ar(RecordData, /*bIsPersistent=*/ true);
+					Ar << *Impl->TargetData;
+				}
+			});
+	}
+	else if (Response.Status == EStatus::Error)
+	{
+		Impl->Owner.LaunchTask(TEXT("DynamicWindMeshBoneDataBuild"),
+			[this, Name = Response.Name, Key = Response.Key]
+			{
+				ON_SCOPE_EXIT { Impl->ExecutionResource = nullptr; };
+
+				if (!BuildData(Name, Key))
+				{
+					return;
+				}
+
+				if (Impl->WeakSkeletalData.Get() && Impl->TargetData)
+				{
+					TArray64<uint8> RecordData;
+					FMemoryWriter64 Ar(RecordData, /*bIsPersistent=*/ true);
+					Ar << *Impl->TargetData;
+
+					GetCache().PutValue(
+						{ {Name, Key, FValue::Compress(MakeSharedBufferFromArray(MoveTemp(RecordData)))} },
+						Impl->Owner);
+				}
+			});
+	}
+	else
+	{
+		Impl->ExecutionResource = nullptr;
+	}
+}
+
+bool FDynamicWindMeshBoneDataAsyncCacheTask::BuildData(const UE::FSharedString& Name, const UE::DerivedData::FCacheKey& Key)
+{
+	if (!Impl->TargetData)
+	{
+		return false;
+	}
+
+	*Impl->TargetData = {};
+
+	UDynamicWindSkeletalData* SkeletalData = Impl->WeakSkeletalData.Get();
+	if (!SkeletalData)
+	{
+		return false;
+	}
+
+	const USkeletalMesh* OuterMesh = Cast<USkeletalMesh>(SkeletalData->GetOuter());
+	if (!OuterMesh)
+	{
+		return false;
+	}
+
+	if (Impl->Owner.IsCanceled())
+	{
+		return false;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FDynamicWindMeshBoneDataAsyncCacheTask::BuildData);
+
+	UE::DynamicWind::FMeshAnalyzerSettings Settings;
+	FString Error;
+	if (!UE::DynamicWind::AnalyzeSkeletalMesh(OuterMesh, Settings, *Impl->TargetData, &Error))
+	{
+		UE_LOG(LogDynamicWindMeshBoneDataCompiler, Warning,
+		       TEXT("Failed to analyze %s: %s"), *OuterMesh->GetName(), *Error);
+		Impl->TargetData->Reset();
+		return false;
+	}
+
+	return true;
+}
+
+#undef LOCTEXT_NAMESPACE
+
+#endif // WITH_EDITOR

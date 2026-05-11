@@ -5,6 +5,11 @@
 #include "Misc/Paths.h"
 #include "ShaderCore.h"
 
+#if WITH_EDITOR
+#include "AssetCompilingManager.h"
+#include "DynamicWindMeshBoneDataCompiler.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "DynamicWind"
 
 class FDynamicWindModule : public IModuleInterface
@@ -28,10 +33,16 @@ public:
 private:
 	void OnPostEngineInit()
 	{
+#if WITH_EDITOR
+		FAssetCompilingManager::Get().RegisterManager(&FDynamicWindMeshBoneDataCompilingManager::Get());
+#endif
 	}
 
 	void OnEnginePreExit()
 	{
+#if WITH_EDITOR
+		FAssetCompilingManager::Get().UnregisterManager(&FDynamicWindMeshBoneDataCompilingManager::Get());
+#endif
 	}
 };
 

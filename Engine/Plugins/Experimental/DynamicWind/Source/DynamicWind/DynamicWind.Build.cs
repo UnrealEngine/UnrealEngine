@@ -41,7 +41,8 @@ namespace UnrealBuildTool.Rules
 					"RHI",
 					"RHI",
 					"SlateCore",
-					"Foliage"
+					"Foliage",
+					"Json"
 				}
 			);
 
@@ -51,6 +52,7 @@ namespace UnrealBuildTool.Rules
 					new string[]
 					{
 						"DerivedDataCache",
+						"TargetPlatform",
 						"ImageCore",
 						"MeshBuilder",
 						"MeshBuilderCommon",
@@ -60,6 +62,7 @@ namespace UnrealBuildTool.Rules
 						"NaniteUtilities",
 						"RawMesh",
 						"StaticMeshDescription",
+						"SkeletalMeshDescription",
 					}
 				);
 
