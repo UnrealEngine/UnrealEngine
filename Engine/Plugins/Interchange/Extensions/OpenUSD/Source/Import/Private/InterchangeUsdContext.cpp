@@ -9,11 +9,9 @@
 #include "SchemaHandlers/SchemaHandlerUtils.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "USDConversionUtils.h"
-#include "USDErrorUtils.h"
 #include "UsdWrappers/UsdStage.h"
 
 #include "InterchangeAnimationTrackSetNode.h"
-#include "Logging/TokenizedMessage.h"
 
 #if USE_USD_SDK
 #include "USDIncludesStart.h"
@@ -51,9 +49,6 @@ FString UInterchangeUsdContext::MakeSceneNodeUid(const UE::FUsdPrim& Prim, const
 void UInterchangeUsdContext::Reset()
 {
 #if USE_USD_SDK
-	// Reset this first as we may still need some of our references to emit all the errors
-	ScopedUsdMessageLog.Reset();
-
 	// We should manually close all our stages right away, as the UInterchangeUsdContext object itself
 	// may live for a while longer until the next GC, but we may run into weirdness if we leave
 	// our stages open until then
@@ -101,7 +96,6 @@ void UInterchangeUsdContext::Initialize(UInterchangeUSDTranslator* InTranslator,
 	NodeContainer = InNodeContainer;
 
 	SetupMeshConversionOptions();
-	SetupScopedMessageLog();
 #endif	  // USE_USD_SDK
 }
 
@@ -303,65 +297,6 @@ void UInterchangeUsdContext::SetupMeshConversionOptions()
 		// so we accept any material binding regardless of whether it provides a surface shader for the render context.
 		CachedMeshConversionOptions.bForceCheckUnrealMaterialAttribute = true;
 		CachedMeshConversionOptions.bRequireMaterialsHaveProvidedRenderContext = false;
-	}
-#endif	  // USE_USD_SDK
-}
-
-void UInterchangeUsdContext::SetupScopedMessageLog()
-{
-#if USE_USD_SDK
-	ScopedUsdMessageLog = MakeUnique<FScopedUsdMessageLog>(
-		[this](const TArray<TSharedRef<FTokenizedMessage>>& Messages)
-		{
-			DisplayUsdLogMessages(Messages);
-		}
-	);
-#endif	  // USE_USD_SDK
-}
-
-void UInterchangeUsdContext::DisplayUsdLogMessages(const TArray<TSharedRef<FTokenizedMessage>>& Messages) const
-{
-#if USE_USD_SDK
-	UInterchangeResultsContainer* ResultsContainer = GetResultsContainer();
-	if (!ResultsContainer)
-	{
-		return;
-	}
-
-	FString SourceAssetName;
-	if (UE::FUsdStage UsdStage = GetUsdStage())
-	{
-		SourceAssetName = UsdStage.GetRootLayer().GetIdentifier();
-	}
-
-	for (const TSharedRef<FTokenizedMessage>& Message : Messages)
-	{
-		switch (Message->GetSeverity())
-		{
-			case EMessageSeverity::Error:
-			{
-				UInterchangeResultError_Generic* Result = ResultsContainer->Add<UInterchangeResultError_Generic>();
-				Result->Text = Message->ToText();
-				Result->SourceAssetName = SourceAssetName;
-				break;
-			}
-			case EMessageSeverity::Warning:
-			case EMessageSeverity::PerformanceWarning:
-			{
-				UInterchangeResultWarning_Generic* Result = ResultsContainer->Add<UInterchangeResultWarning_Generic>();
-				Result->Text = Message->ToText();
-				Result->SourceAssetName = SourceAssetName;
-				break;
-			}
-			case EMessageSeverity::Info:
-			default:
-			{
-				UInterchangeResultDisplay_Generic* Result = ResultsContainer->Add<UInterchangeResultDisplay_Generic>();
-				Result->Text = Message->ToText();
-				Result->SourceAssetName = SourceAssetName;
-				break;
-			}
-		}
 	}
 #endif	  // USE_USD_SDK
 }
