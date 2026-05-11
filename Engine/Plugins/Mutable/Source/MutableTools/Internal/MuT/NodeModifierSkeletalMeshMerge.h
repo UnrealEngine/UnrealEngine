@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "NodeModifier_TempName.h"
+#include "NodeModifier.h"
 
 #include "MuR/Ptr.h"
 #include "MuT/NodeSkeletalMeshNew.h"
