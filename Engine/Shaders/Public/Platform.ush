@@ -1483,7 +1483,8 @@ uint WaveGetActiveLaneIndexLast()
 		Value = ActiveMask.x;
 		Offset = 0;
 	}
-	return firstbithigh(Value) + Offset;
+	// v_ffbh_u32 converts SGPR to VGPR on AMD, so force back to SGPR with WaveReadLaneFirst.
+	return WaveReadLaneFirst(firstbithigh(Value)) + Offset;
 }
 
 #define WaveReadLaneLast(x) WaveReadLaneAt( x, WaveGetActiveLaneIndexLast() )
