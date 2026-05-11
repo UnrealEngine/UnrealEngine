@@ -969,7 +969,7 @@ void FCommonAnalogCursor::OnDefaultVirtualPointerClassLoaded()
 
 void FCommonAnalogCursor::UpdateVirtualPointerVisualState()
 {
-	UUserWidget* Widget = VirtualPointerWidget;
+	UUserWidget* Widget = VirtualPointerWidget ? VirtualPointerWidget : DefaultVirtualPointerWidget;
 	if (!Widget || !Widget->Implements<UVirtualPointerVisualStateInterface>())
 	{
 		return;
