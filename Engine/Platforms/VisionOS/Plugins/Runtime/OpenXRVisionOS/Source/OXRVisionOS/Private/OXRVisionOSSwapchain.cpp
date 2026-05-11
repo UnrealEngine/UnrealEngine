@@ -193,7 +193,7 @@ const FOXRVisionOSSwapchain::FSwapchainImage& FOXRVisionOSSwapchain::GetLastWait
 	const FSwapchainImage& WaitedImage = Images[NextImageToWait];
 	//check(WaitedImage.ImageState == EImageState::WaitComplete);
 
-	UE_LOGF(LogOXRVisionOS, VeryVerbose, "FOXRVisionOSSwapchain::GetLastWaitedImage() NextImageToWait=%i Metal texture = 0x%x", NextImageToWait, WaitedImage.Image.GetReference()->GetNativeResource());
+	UE_LOGF(LogOXRVisionOS, VeryVerbose, "FOXRVisionOSSwapchain::GetLastWaitedImage() NextImageToWait=%i Metal texture = 0x%" UINT64_FMT, NextImageToWait, (uint64)WaitedImage.Image.GetReference()->GetNativeResource());
 	
 	return WaitedImage;
 }
@@ -208,7 +208,7 @@ const FOXRVisionOSSwapchain::FSwapchainImage& FOXRVisionOSSwapchain::GetLastRele
 	const FSwapchainImage& ReleasedImage = Images[NextImageToRelease];
 	check(ReleasedImage.ImageState == EImageState::Released);
 
-	UE_LOGF(LogOXRVisionOS, VeryVerbose, "FOXRVisionOSSwapchain::GetLastReleasedImage() NextImageToRelease=%i Metal texture = 0x%x", NextImageToRelease, ReleasedImage.Image.GetReference()->GetNativeResource());
+	UE_LOGF(LogOXRVisionOS, VeryVerbose, "FOXRVisionOSSwapchain::GetLastReleasedImage() NextImageToRelease=%i Metal texture = 0x%" UINT64_FMT, NextImageToRelease, (uint64)ReleasedImage.Image.GetReference()->GetNativeResource());
 	
 	return ReleasedImage;
 }

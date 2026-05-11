@@ -905,7 +905,7 @@ XrResult FOXRVisionOSSession::XrWaitFrame(
 	
 	frameState->predictedDisplayTime = EarlyPredictionTime;
 	
-	UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%x FOXRVisionOSSession::XrWaitFrame estimated XrTime predictedDisplayTime=%lld", VOSThreadString(), PipelinedFrameStateGame.FrameCounter, PipelinedFrameStateGame.SwiftFrame, frameState->predictedDisplayTime);
+	UE_LOGF(LogOXRVisionOS, VeryVerbose, "%ls FC_%i SLF_0x%" UINT64_FMT " FOXRVisionOSSession::XrWaitFrame estimated XrTime predictedDisplayTime=%lld", VOSThreadString(), PipelinedFrameStateGame.FrameCounter, (uint64)PipelinedFrameStateGame.SwiftFrame, frameState->predictedDisplayTime);
 
     LocateViewInfoIndexAdvance();
 
