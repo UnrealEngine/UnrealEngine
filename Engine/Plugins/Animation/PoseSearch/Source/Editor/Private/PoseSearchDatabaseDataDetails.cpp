@@ -6,6 +6,7 @@
 #include "PoseSearch/PoseSearchDefines.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
 #include "PoseSearch/PoseSearchSchema.h"
+#include "PoseSearch/PoseSearchSettings.h"
 #include "PoseSearchDatabaseViewModel.h"
 #include "Widgets/Layout/SScrollBox.h"
 
@@ -517,8 +518,9 @@ void SDatabaseDataDetails::SetExpandedItems(TArray<FChannelItemPtr>& ChannelItem
 	}
 };
 
-void SDatabaseDataDetails::Reconstruct(int32 MaxPreviewActors)
+void SDatabaseDataDetails::Reconstruct()
 {
+	const int32 MaxPreviewActors = UPoseSearchSettings::Get().MaxDatabaseEditorPreviewActors;
 	const TSharedPtr<FDatabaseViewModel> ViewModel = EditorViewModel.Pin();
 	
 	if (!ViewModel)

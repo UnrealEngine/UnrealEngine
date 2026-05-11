@@ -14,9 +14,14 @@ class UPoseSearchSettings : public UDeveloperSettings
 	UPoseSearchSettings();
 
 public:
-	static const UPoseSearchSettings& Get();
+	static POSESEARCH_API const UPoseSearchSettings& Get();
 
 	/** Initial size for the interaction availabilities buffer */
 	UPROPERTY(EditAnywhere, config, Category = "Interaction", meta = (ClampMin = "0"))
 	int32 AvailabilitiesBufferSize = 8;
+
+	/** Maximum number of skeletal-mesh preview actors spawned in the Pose Search Database editor viewport.
+	 *  Lower this when previewing animations on complex meshes to keep the editor responsive. */
+	UPROPERTY(EditAnywhere, config, Category = "Editor", meta = (ClampMin = "1"))
+	int32 MaxDatabaseEditorPreviewActors = 50;
 };
