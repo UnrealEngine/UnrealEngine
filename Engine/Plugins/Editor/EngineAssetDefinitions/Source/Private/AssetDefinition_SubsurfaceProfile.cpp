@@ -354,7 +354,7 @@ public:
 			FSubsurfaceProfileEditorAppName,
 			StandaloneDefaultLayout,
 			/*bCreateDefaultStandaloneMenu=*/ true, 
-			/*bCreateDefaultToolbar=*/ false,
+			/*bCreateDefaultToolbar=*/ true,
 			SubsurfaceProfile
 		);
 	}
