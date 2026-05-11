@@ -304,7 +304,7 @@ namespace GLTF
 		{
 			if (!BufferView.IsValid())
 			{
-				//Copy can be called for when BufferView is not set, but Sparse is used. (which makes the Accessor still valid.)
+				//Copy can be called for when BufferView is not set, but Sparse is used.
 				return;
 			}
 
@@ -342,9 +342,9 @@ namespace GLTF
 		template<typename ItemType, uint32 ItemElementCount>
 		void CopyWithoutConversion(const FAccessor& Accessor, ItemType* Buffer)
 		{
-			if (!Accessor.BufferView.IsValid())
+			if (!Accessor.IsValid() || !Accessor.BufferView.IsValid())
 			{
-				//Copy can be called for when BufferView is not set, but Sparse is used. (which makes the Accessor still valid.)
+				//Copy can be called for when BufferView is not set, but Sparse is used.
 				return;
 			}
 			CopyWithoutConversion<ItemType, ItemElementCount>(Accessor.ByteStride, Accessor.ComponentType, Accessor.bNormalized, Accessor.Count, Accessor.BufferView, Accessor.ByteOffset, Buffer);
@@ -1009,7 +1009,41 @@ namespace GLTF
 
 	bool FAccessor::IsValid() const
 	{
-		return BufferView.IsValid() || Sparse.bHasSparse;
+		if (Sparse.bHasSparse)
+		{
+			if (Sparse.Count > Count)
+			{
+				//Sparse count must not be greater than the number of the base accessor.
+				return false;
+			}
+
+			if (Sparse.Count > 0)
+			{
+				const uint32 IndicesElementSize = ComponentSize[(int)Sparse.Indices.ComponentType];
+				if (!Sparse.Indices.BufferView.HasCapacityFor(Sparse.Count, Sparse.Indices.ByteOffset, IndicesElementSize, IndicesElementSize))
+				{
+					return false;
+				}
+
+				if (!Sparse.Values.BufferView.HasCapacityFor(Sparse.Count, Sparse.Values.ByteOffset, ElementSize, ElementSize))
+				{
+					return false;
+				}
+			}
+
+			// Validate base buffer view if present
+			if (BufferView.IsValid())
+			{
+				if (!BufferView.HasCapacityFor(Count, ByteOffset, ElementSize, ByteStride))
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+		
+		return BufferView.HasCapacityFor(Count, ByteOffset, ElementSize, ByteStride);
 	}
 
 	FMD5Hash FAccessor::GetHash() const
@@ -1286,56 +1320,72 @@ namespace GLTF
 	void FAccessor::GetUnsignedIntArray(TArray<uint32>& Buffer) const
 	{
 		if (IsValid())
+		{
 			Buffer.SetNumZeroed(Count, EAllowShrinking::No);
-		GetUnsignedIntArray(Buffer.GetData());
+			GetUnsignedIntArray(Buffer.GetData());
+		}
 	}
 
 	void FAccessor::GetFloatArray(TArray<float>& Buffer) const
 	{
 		if (IsValid())
+		{
 			Buffer.SetNumZeroed(Count, EAllowShrinking::No);
-		GetFloatArray(Buffer.GetData());
+			GetFloatArray(Buffer.GetData());
+		}
 	}
 
 	void FAccessor::GetVec2Array(TArray<FVector2f>& Buffer) const
 	{
 		if (IsValid())
+		{
 			Buffer.SetNumZeroed(Count, EAllowShrinking::No);
-		GetVec2Array(Buffer.GetData());
+			GetVec2Array(Buffer.GetData());
+		}
 	}
 
 	void FAccessor::GetVec3Array(TArray<FVector3f>& Buffer) const
 	{
 		if (IsValid())
+		{
 			Buffer.SetNumZeroed(Count, EAllowShrinking::No);
-		GetVec3Array(Buffer.GetData());
+			GetVec3Array(Buffer.GetData());
+		}
 	}
 
 	void FAccessor::GetCoordArray(TArray<FVector3f>& Buffer) const
 	{
 		if (IsValid())
+		{
 			Buffer.SetNumZeroed(Count, EAllowShrinking::No);
-		GetCoordArray(Buffer.GetData());
+			GetCoordArray(Buffer.GetData());
+		}
 	}
 
 	void FAccessor::GetVec4Array(TArray<FVector4f>& Buffer) const
 	{
 		if (IsValid())
+		{
 			Buffer.SetNumZeroed(Count, EAllowShrinking::No);
-		GetVec4Array(Buffer.GetData());
+			GetVec4Array(Buffer.GetData());
+		}
 	}
 
 	void FAccessor::GetQuatArray(TArray<FVector4f>& Buffer) const
 	{
 		if (IsValid())
+		{
 			Buffer.SetNumZeroed(Count, EAllowShrinking::No);
-		GetQuatArray(Buffer.GetData());
+			GetQuatArray(Buffer.GetData());
+		}
 	}
 
 	void FAccessor::GetMat4Array(TArray<FMatrix44f>& Buffer) const
 	{
 		if (IsValid())
+		{
 			Buffer.SetNumZeroed(Count, EAllowShrinking::No);
-		GetMat4Array(Buffer.GetData());
+			GetMat4Array(Buffer.GetData());
+		}
 	}
 }  // namespace GLTF

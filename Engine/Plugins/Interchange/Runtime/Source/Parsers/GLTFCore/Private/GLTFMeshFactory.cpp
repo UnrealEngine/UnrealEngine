@@ -23,7 +23,7 @@ namespace GLTF
 	private:
 
 		bool ImportPrimitive(const GLTF::FPrimitive&                        Primitive,  //
-			FName										   MeshName,
+			const FString&								   MeshName,
 			int32                                          PrimitiveIndex,
 			int32                                          NumUVs,
 			bool                                           bMeshHasTagents,
@@ -88,6 +88,11 @@ namespace GLTF
 
 		void UpdateTexCoordsFromMorphTargets(TArray<FVector2f>& AttrbiuteValues, const FPrimitive& Primitive, const TArray<float>& MorphTargetWeights, int32 Index);
 
+		template <typename T>
+		void ReIndex(const TArray<T>& Source, const TArray<uint32>& Indices, TArray<T>& Dst, const FString& AttributeName, const FString& MeshName);
+		
+		void GenerateFlatNormals(const TArray<FVector3f>& Positions, const TArray<uint32>& Indices, TArray<FVector3f>& Normals, const FString& MeshName);
+
 		enum
 		{
 			NormalBufferIndex = 0,
@@ -120,24 +125,43 @@ namespace GLTF
 		friend class FMeshFactory;
 	};
 
-	namespace
-	{
+	
 		template <typename T>
-		void ReIndex(const TArray<T>& Source, const TArray<uint32>& Indices, TArray<T>& Dst)
+		void FMeshFactoryImpl::ReIndex(const TArray<T>& Source, const TArray<uint32>& Indices, TArray<T>& Dst, const FString& AttributeName, const FString& MeshName)
 		{
 			if (!ensure(&Source != &Dst))
 			{
 				return;
 			}
 
+			uint32 NumOfSource = Source.Num();
+			if (NumOfSource == 0)
+			{
+				return;
+			}
+
 			Dst.Reserve(Indices.Num());
+
+			bool bHasOOBIndex = false;
 			for (uint32 Index : Indices)
 			{
+				if (Index >= NumOfSource)
+				{
+					bHasOOBIndex = true;
+					Index = NumOfSource - 1;
+				}
+
 				Dst.Add(Source[Index]);
+			}
+
+			if (bHasOOBIndex)
+			{
+				FString WarningMsg = TEXT("Out of Bounds indices found in ") + AttributeName + TEXT(" for: '") + MeshName + TEXT("'. Clamping given indices.");
+				Messages.Emplace(EMessageSeverity::Warning, FText::FromString(WarningMsg));
 			}
 		}
 
-		void GenerateFlatNormals(const TArray<FVector3f>& Positions, const TArray<uint32>& Indices, TArray<FVector3f>& Normals)
+		void FMeshFactoryImpl::GenerateFlatNormals(const TArray<FVector3f>& Positions, const TArray<uint32>& Indices, TArray<FVector3f>& Normals, const FString& MeshName)
 		{
 			Normals.Empty();
 
@@ -146,13 +170,38 @@ namespace GLTF
 			{
 				N -= N % 3;
 			}
-			Normals.AddUninitialized(N);
+			Normals.AddDefaulted(N);
+
+			uint32 NumOfPositions = Positions.Num();
+
+			if (NumOfPositions == 0)
+			{
+				return;
+			}
+
+			bool bHasOOBIndex = false;
+			auto ValidateIndex = [&NumOfPositions, &bHasOOBIndex](uint32& Index)
+				{
+					if (Index >= NumOfPositions)
+					{
+						bHasOOBIndex = true;
+						Index = NumOfPositions - 1;
+					}
+				};
 
 			for (uint32 i = 0; i < N; i += 3)
 			{
-				const FVector3f& A = Positions[Indices[i]];
-				const FVector3f& B = Positions[Indices[i + 1]];
-				const FVector3f& C = Positions[Indices[i + 2]];
+				uint32 AIndex = Indices[i];
+				uint32 BIndex = Indices[i + 1];
+				uint32 CIndex = Indices[i + 2];
+
+				ValidateIndex(AIndex);
+				ValidateIndex(BIndex);
+				ValidateIndex(CIndex);
+
+				const FVector3f& A = Positions[AIndex];
+				const FVector3f& B = Positions[BIndex];
+				const FVector3f& C = Positions[CIndex];
 
 				// We have a left-handed coordinate system, but a counter-clockwise winding order
 				// Hence normal calculation has to take the triangle vectors cross product in reverse.
@@ -162,8 +211,16 @@ namespace GLTF
 				Normals[i + 1] = Normal;
 				Normals[i + 2] = Normal;
 			}
+
+			if (bHasOOBIndex)
+			{
+				FString WarningMsg = TEXT("Out of Bounds indices found while generating Flat Normals for: '") + MeshName + TEXT("'. Clamping given indices.");
+				Messages.Emplace(EMessageSeverity::Warning, FText::FromString(WarningMsg));
+			}
 		}
 
+	namespace
+	{
 		int32 GetNumUVs(const GLTF::FMesh& Mesh)
 		{
 			int32 NumUVs = 0;
@@ -313,7 +370,6 @@ namespace GLTF
 
 	void FMeshFactoryImpl::FillMeshDescription(const FMesh &Mesh, const FTransform& MeshGlobalTransform, FMeshDescription* MeshDescription, const TArray<float>& MorphTargetWeights)
 	{
-		const FName MeshName(Mesh.Name);
 		const int32 NumUVs = FMath::Max(1, GetNumUVs(Mesh));
 
 		FStaticMeshAttributes StaticMeshAttributes(*MeshDescription);
@@ -405,7 +461,7 @@ namespace GLTF
 			}
 
 			const bool        bHasDegenerateTriangles =
-				ImportPrimitive(Primitive, MeshName, Index, NumUVs, Mesh.HasTangents(), Mesh.HasColors(),  //
+				ImportPrimitive(Primitive, Mesh.Name, Index, NumUVs, Mesh.HasTangents(), Mesh.HasColors(),  //
 					VertexInstanceNormals, VertexInstanceTangents, VertexInstanceBinormalSigns, VertexInstanceUVs,
 					VertexInstanceColors,  //
 					EdgeHardnesses, PolygonObjectNames, MeshGlobalTransform, MeshDescription,
@@ -433,7 +489,7 @@ namespace GLTF
 	}
 
 	bool FMeshFactoryImpl::ImportPrimitive(const GLTF::FPrimitive&                        Primitive,  //
-		FName										MeshName,
+		const FString&                                 MeshName,
 		int32                                          PrimitiveIndex,
 		int32                                          NumUVs,
 		bool                                           bMeshHasTangents,
@@ -449,6 +505,7 @@ namespace GLTF
 		FMeshDescription* MeshDescription,
 		const TArray<float>& MorphTargetWeights)
 	{
+		FName MeshFName(MeshName);
 		const FPolygonGroupID CurrentPolygonGroupID = MaterialIndexToPolygonGroupID[Primitive.MaterialIndex];
 		const uint32          TriCount = Primitive.TriangleCount();
 
@@ -501,11 +558,20 @@ namespace GLTF
 				}
 			}
 
-			ReIndex(Normals, Indices, ReindexBuffer);
+			ReIndex(Normals, Indices, ReindexBuffer, TEXT("Normals"), MeshName);
 			Swap(Normals, ReindexBuffer);
 		}
-		else
+		
+		if (Normals.IsEmpty())
 		{
+			if (Primitive.HasNormals())
+			{
+				Messages.Emplace(EMessageSeverity::Warning,
+					FText::Format(LOCTEXT("InvalidNormalsAccessor",
+						"[{0}] Normal accessor declared but produced no data (invalid or empty); falling back to flat normals. Tangents discarded."),
+						FText::FromString(MeshName)));
+			}
+
 			TArray<FVector3f>& Positions = GetVectorBuffer(PositionBufferIndex);
 			Primitive.GetPositions(Positions);
 
@@ -520,7 +586,7 @@ namespace GLTF
 				}
 			}
 
-			GenerateFlatNormals(Positions, Indices, Normals);
+			GenerateFlatNormals(Positions, Indices, Normals, MeshName);
 			bIgnoreTangents = true;
 		}
 
@@ -543,10 +609,11 @@ namespace GLTF
 				}
 			}
 
-			ReIndex(Tangents, Indices, ReindexBuffer);
+			ReIndex(Tangents, Indices, ReindexBuffer, TEXT("Tangents"), MeshName);
 			Swap(Tangents, ReindexBuffer);
 		}
-		else if (bMeshHasTangents)
+		
+		if (bMeshHasTangents && Tangents.IsEmpty())
 		{
 			// If other primitives in this mesh have tangents, generate filler ones for this primitive, to avoid gaps.
 			Tangents.Init(FVector4f(1.0f, 0.0f, 0.0f, 1.0f), Primitive.VertexCount());
@@ -560,10 +627,11 @@ namespace GLTF
 
 			UpdateVector4dFromMorphTargets(Colors, Primitive, MorphTargetWeights, Vector4dMorphTargetAttributes::COLORS);
 
-			ReIndex(Colors, Indices, ReindexBuffer);
+			ReIndex(Colors, Indices, ReindexBuffer, TEXT("Colors"), MeshName);
 			Swap(Colors, ReindexBuffer);
 		}
-		else if (bMeshHasColors)
+		
+		if (bMeshHasColors && Colors.IsEmpty())
 		{
 			// If other primitives in this mesh have colors, generate filler ones for this primitive, to avoid gaps.
 			Colors.Init(FVector4f(1.0f), Primitive.VertexCount());
@@ -573,6 +641,8 @@ namespace GLTF
 		TArray<FVector2f>* UVs[MAX_MESH_TEXTURE_COORDS_MD];
 		for (int32 UVIndex = 0; UVIndex < NumUVs; ++UVIndex)
 		{
+			FString UVNameSpace = TEXT("UVs[") + FString::FromInt(UVIndex) + TEXT("]");
+
 			UVs[UVIndex] = &GetVector2dBuffer(AvailableBufferIndex++);
 			if (Primitive.HasTexCoords(UVIndex))
 			{
@@ -581,10 +651,11 @@ namespace GLTF
 
 				UpdateTexCoordsFromMorphTargets(*UVs[UVIndex], Primitive, MorphTargetWeights, UVIndex);
 
-				ReIndex(*UVs[UVIndex], Indices, ReindexBuffer);
+				ReIndex(*UVs[UVIndex], Indices, ReindexBuffer, UVNameSpace, MeshName);
 				Swap(*UVs[UVIndex], ReindexBuffer);
 			}
-			else
+			
+			if ((*UVs[UVIndex]).IsEmpty())
 			{
 				// Unreal StaticMesh must have UV channel 0.
 				// glTF doesn't require this since not all materials need texture coordinates.
@@ -729,7 +800,7 @@ namespace GLTF
 					EdgeHardnesses[NewEdgeID] = false;
 				}
 
-				PolygonObjectNames.Set(NewPolygonID, MeshName);
+				PolygonObjectNames.Set(NewPolygonID, MeshFName);
 			}
 		}
 		
