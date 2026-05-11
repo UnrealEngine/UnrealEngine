@@ -39,20 +39,20 @@ public:
 		SLATE_EVENT(FOnFetchMaterialHierarchy, OnFetchMaterialHierarchy)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
-	virtual ~SShaderAuditWidget() override;
+	SHADERAUDITCORE_API void Construct(const FArguments& InArgs);
+	SHADERAUDITCORE_API virtual ~SShaderAuditWidget() override;
 
 	/** Spawn a session inspect tab (deduplicates by full SHK path). */
-	void SpawnSessionTab(TSharedPtr<FShaderAuditSession> Session);
+	SHADERAUDITCORE_API void SpawnSessionTab(TSharedPtr<FShaderAuditSession> Session);
 
 	/** Spawn a diff tab comparing two sessions. */
-	void SpawnDiffTab(TSharedPtr<FShaderAuditSession> SessionA, TSharedPtr<FShaderAuditSession> SessionB);
+	SHADERAUDITCORE_API void SpawnDiffTab(TSharedPtr<FShaderAuditSession> SessionA, TSharedPtr<FShaderAuditSession> SessionB);
 
 	/** Show a popup to pick two sessions and diff them. */
-	void ShowDiffPicker();
+	SHADERAUDITCORE_API void ShowDiffPicker();
 
 	/** Show (or focus) the embedded SHK browser tab. */
-	void ShowBrowserTab();
+	SHADERAUDITCORE_API void ShowBrowserTab();
 
 private:
 	TSharedPtr<FOnSessionsChanged> SessionsChangedEvent;

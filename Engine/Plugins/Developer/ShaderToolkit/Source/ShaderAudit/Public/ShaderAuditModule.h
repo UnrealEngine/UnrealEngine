@@ -6,8 +6,6 @@
 #include "Framework/Docking/TabManager.h"
 #include "Modules/ModuleInterface.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogShaderAudit, Log, All);
-
 class SDockTab;
 class SShaderAuditWidget;
 

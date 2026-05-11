@@ -10,6 +10,7 @@ public class ShaderAudit : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
+				"ShaderAuditCore",
 			}
 		);
 
@@ -17,6 +18,7 @@ public class ShaderAudit : ModuleRules
 			new string[] {
 				"ApplicationCore",
 				"AssetRegistry",
+				"ContentBrowser",
 				"Core",
 				"CoreUObject",
 				"DesktopPlatform",

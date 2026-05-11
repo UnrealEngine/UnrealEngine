@@ -10,7 +10,7 @@
 #include "Misc/App.h"
 #include "NasSHKScanner.h"
 #include "ShaderAuditSession.h"
-#include "ShaderAuditUtils.h"
+#include "ShaderAuditTypes.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"

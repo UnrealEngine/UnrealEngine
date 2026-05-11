@@ -2,7 +2,7 @@
 
 #include "Widgets/SShaderAuditOverviewCard.h"
 #include "ShaderAuditSession.h"
-#include "ShaderAuditUtils.h"
+#include "ShaderAuditTypes.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SWrapBox.h"
