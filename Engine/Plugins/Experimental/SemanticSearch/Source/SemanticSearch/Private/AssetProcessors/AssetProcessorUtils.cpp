@@ -9,6 +9,7 @@
 #include "AssetProcessors/StaticMeshAssetProcessor.h"
 #include "AssetProcessors/BlueprintAssetProcessor.h"
 #include "AssetProcessors/TextureAssetProcessor.h"
+#include "AssetProcessors/DataAssetProcessor.h"
 #include "AssetProcessors/MetaHumanWardrobeItemProcessor.h"
 
 #include "AssetRegistry/AssetData.h"
@@ -71,6 +72,7 @@ void RegisterDefaultAssetProcessors()
 	Manager.RegisterAssetProcessor<FSkeletalMeshProcessor>();
 	Manager.RegisterAssetProcessor<FTextureProcessor>();
 	Manager.RegisterAssetProcessor<FBlueprintProcessor>();
+	Manager.RegisterAssetProcessor<FDataAssetProcessor>();
 
 	// Optional: MetaHuman wardrobe item support (only if MetaHumanCharacter plugin is available)
 	UClass* WardrobeItemClass = FindObject<UClass>(nullptr, TEXT("/Script/MetaHumanCharacterPalette.MetaHumanWardrobeItem"));

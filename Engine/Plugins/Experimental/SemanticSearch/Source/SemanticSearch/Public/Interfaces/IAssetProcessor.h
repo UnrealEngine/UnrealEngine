@@ -41,8 +41,17 @@ public:
 
 	virtual UClass& GetSupportedClass() const = 0;
 	virtual bool SupportDerivedClasses() const = 0;
+	
+	/** Returns structured metadata for the asset. Called from GenerateCaptionRequest. */
+	virtual TSharedPtr<FJsonObject> GetMetadata(const TSharedRef<const FAssetData>& InAsset) const = 0;
 
-	virtual bool GenerateAssetHash(const FAssetData& Asset, FMemoryHasherBlake3& InHasher) const = 0;
+	/** Bump this to invalidate previously cached derived data. */
+	virtual int32 GetRevision() const { return 1; }
+	
+	/** Per-processor GUID. Bump this to invalidate all cached derived data for this processor. */                                                                                                                                                                                                            
+	virtual FGuid GetProcessorGuid() const = 0;
+
+	virtual bool GenerateAssetHash(const FAssetData& Asset, FMemoryHasherBlake3& InHasher) const;
 	virtual void GenerateCaptionRequest(const TSharedRef<const FAssetData>& InAsset, bool bCanDisruptUser, DerivedData::FRequestOwner& RequestOwner, FOnRequestComplete OnRequestComplete) const = 0;
 
 	virtual ~IAssetProcessor() = default;

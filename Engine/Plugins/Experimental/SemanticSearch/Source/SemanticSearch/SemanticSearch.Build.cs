@@ -27,7 +27,10 @@ public class SemanticSearch : ModuleRules
 				"Slate",
 				"UnrealEd",
 				"DeveloperSettings",
-				"FAISS"
+				"FAISS",
+				"Json",        
+				"JsonUtilities",
+
 			});
 
 		PublicDependencyModuleNames.AddRange(

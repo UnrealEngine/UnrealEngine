@@ -12,45 +12,12 @@
 namespace UE::SemanticSearch
 {
 
-bool FThumbnailBaseAssetProcessor::GenerateAssetHash(const FAssetData& Asset, FMemoryHasherBlake3& InHasher) const
+FGuid FThumbnailBaseAssetProcessor::GetProcessorGuid() const
 {
-	if (Asset.HasAnyPackageFlags(PKG_Cooked))
-	{
-		return false;
-	}
+	return FGuid(0x47702F04, 0x21B445B6, 0x96DE9103, 0xC16D689E);
 	
-	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
-	if (!AssetRegistry)
-	{
-		return false;
-	}
-
-	FAssetPackageData AssetPackageData;
-	if (AssetRegistry->TryGetAssetPackageData(Asset.PackageName, AssetPackageData) != AssetRegistry::EExists::Exists)
-	{
-		return false;
-	}
-
-	constexpr FGuid DerivedDataGuid = FGuid(0x47702F04, 0x21B445B6, 0x96DE9103, 0xC16D689E);
-
-	// Safe we know the hasher won't modify it
-	InHasher << const_cast<FGuid&>(DerivedDataGuid);
-
-	FName PackageName(Asset.PackageName);
-	InHasher << PackageName;
-
-	FName AssetName(Asset.AssetName);
-	InHasher << AssetName;
-
-	FIoHash PackageHash = AssetPackageData.GetPackageSavedHash();
-	InHasher << PackageHash;
-
-	int32 Revision = GetRevision();
-	InHasher << Revision;
-
-	return true;
 }
-
+	
 void FThumbnailBaseAssetProcessor::GenerateCaptionRequest(const TSharedRef<const FAssetData>& InAsset, bool bCanDisruptUser, DerivedData::FRequestOwner& RequestOwner, FOnRequestComplete OnRequestComplete) const
 {
 
