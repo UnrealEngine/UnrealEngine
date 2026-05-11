@@ -873,10 +873,11 @@ bool FIOSPlatformFile::DeleteDirectory(const TCHAR* Directory)
 	FString IOSPrivateWriteDirectory = ConvertToPlatformPath(NormalizeFilename(Directory), true, false);
 	FString IOSPublicWriteDirectory = ConvertToPlatformPath(NormalizeFilename(Directory), true, true);
 	
-	// Try to delete the directory in both the private and public write paths
-	bool bDeletedPrivate = rmdir(TCHAR_TO_UTF8(*IOSPrivateWriteDirectory));
-	bool bDeletedPublic = rmdir(TCHAR_TO_UTF8(*IOSPublicWriteDirectory));
-	
+	// Try to delete the directory in both the private and public write paths.
+	// rmdir returns 0 on success, -1 on failure.
+	bool bDeletedPrivate = rmdir(TCHAR_TO_UTF8(*IOSPrivateWriteDirectory)) == 0;
+	bool bDeletedPublic = rmdir(TCHAR_TO_UTF8(*IOSPublicWriteDirectory)) == 0;
+
 	return bDeletedPrivate || bDeletedPublic;
 }
 
