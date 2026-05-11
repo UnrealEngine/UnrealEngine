@@ -333,12 +333,17 @@ void SSpatialPlotView::Tick(const FGeometry& AllottedGeometry, const double InCu
 
 	Tooltip.Update();
 
-	TArray<ISpatialPlotViewExtender*> Extenders = GetExtenders();
-	for (ISpatialPlotViewExtender* Extender : Extenders)
+	TArray<ISpatialPlotViewExtender*> VisibleExtenders;
+	for (ISpatialPlotViewExtender* Extender : GetExtenders())
 	{
+		if (HiddenExtenders.Contains(Extender->GetLayerName()))
+		{
+			continue;
+		}
 		Extender->Tick(TickParams);
+		VisibleExtenders.Add(Extender);
 	}
-	CacheExtenderDrawStates(Extenders);
+	CacheExtenderDrawStates(VisibleExtenders);
 
 	if (bShouldAutoFrame)
 	{
@@ -395,11 +400,6 @@ void SSpatialPlotView::CacheExtenderDrawStates(const TArray<ISpatialPlotViewExte
 
 		for (ISpatialPlotViewExtender* Extender : InExtenders)
 		{
-			if (HiddenExtenders.Contains(Extender->GetLayerName()))
-			{
-				continue;
-			}
-
 			FExtenderDrawState& NewExtenderDrawState = NewExtenderDrawStates.AddDefaulted_GetRef();
 			NewExtenderDrawState.Extender = Extender;
 			NewExtenderDrawState.CachedChangeSerial = Extender->GetChangeSerial();

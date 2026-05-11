@@ -121,7 +121,6 @@ private:
 	/** When true, the view will auto-frame to content on the next Tick with non-empty data. */
 	bool bShouldAutoFrame = true;
 
-	/** Extenders in this set are hidden from rendering (but still ticked). */
 	TSet<FName> HiddenExtenders;
 
 	/** Background image (minimap) state. */
