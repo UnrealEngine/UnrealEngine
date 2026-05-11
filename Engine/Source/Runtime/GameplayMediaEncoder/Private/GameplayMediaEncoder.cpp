@@ -650,6 +650,11 @@ void FGameplayMediaEncoder::ProcessVideoFrame(const FTextureRHIRef& FrameBuffer)
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	AVEncoder::FVideoEncoder::FEncodeOptions EncodeOptions;
+	if (NumCapturedFrames == 0)
+	{
+		// Force the first frame to be a key frame, to ensure that we start with a decodable frame
+		EncodeOptions.bForceKeyFrame = true;
+	}
 	VideoEncoder->Encode(InputFrame, EncodeOptions);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
