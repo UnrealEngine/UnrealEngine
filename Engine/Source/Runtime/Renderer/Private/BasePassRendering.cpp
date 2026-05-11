@@ -1408,7 +1408,7 @@ static void RenderEditorPrimitivesForDPG(
 			});
 
 			// Draw the view's batched simple elements(lines, sprites, etc).
-			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View.GetFeatureLevel(), View, false, 1.0f, EBlendModeFilter::All, View.GetStereoPassInstanceFactor());
+			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false, 1.0f, EBlendModeFilter::All, View.GetStereoPassInstanceFactor());
 		}
 	});
 }

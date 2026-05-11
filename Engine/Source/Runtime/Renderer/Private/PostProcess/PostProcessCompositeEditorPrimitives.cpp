@@ -75,18 +75,12 @@ static void RenderEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo&
 
 	View.EditorSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_World);
 
-	const auto FeatureLevel = View.GetFeatureLevel();
-	const auto ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
-
 	// Draw the view's batched simple elements(lines, sprites, etc).
-	View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, FeatureLevel, View, false, 1.0f);
+	View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false, 1.0f);
 }
 
 static void RenderForegroundTranslucentEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager)
 {
-	const auto FeatureLevel = View.GetFeatureLevel();
-	const auto ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
-
 	// Force all translucent editor primitives to standard translucent rendering
 	const ETranslucencyPass::Type TranslucencyPass = ETranslucencyPass::TPT_TranslucencyStandard;
 
@@ -117,14 +111,11 @@ static void RenderForegroundTranslucentEditorPrimitives(FRHICommandList& RHICmdL
 			}
 		});
 	
-	View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, FeatureLevel, View, false, 1.0f, EBlendModeFilter::Translucent);
+	View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false, 1.0f, EBlendModeFilter::Translucent);
 }
 
 static void RenderForegroundEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager)
 {
-	const auto FeatureLevel = View.GetFeatureLevel();
-	const auto ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
-
 	// Draw a first time the foreground primitive without depth test to over right depth from non-foreground editor primitives.
 	{
 		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_Always>::GetRHI());
@@ -151,7 +142,7 @@ static void RenderForegroundEditorPrimitives(FRHICommandList& RHICmdList, const 
 			}
 		});
 
-		View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, FeatureLevel, View, false);
+		View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false);
 	}
 
 	// Draw a second time the foreground primitive with depth test to have proper depth test between foreground primitives.
@@ -182,7 +173,7 @@ static void RenderForegroundEditorPrimitives(FRHICommandList& RHICmdList, const 
 			}
 		});
 
-		View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, FeatureLevel, View, false);
+		View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false);
 	}
 }
 

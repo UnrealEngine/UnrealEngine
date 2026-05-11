@@ -521,7 +521,7 @@ static void DoRenderHitProxies(
 
 
 			// Draw the view's batched simple elements(lines, sprites, etc).
-			View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, FeatureLevel, View, true);
+			View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, View, true);
 
 			// Some elements should never be occluded (e.g. gizmos).
 			// So we render those twice, first to overwrite potentially nearer objects,
@@ -547,7 +547,7 @@ static void DoRenderHitProxies(
 				}
 			});
 
-			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, FeatureLevel, View, true);
+			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, true);
 
 			DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI());
 
@@ -570,7 +570,7 @@ static void DoRenderHitProxies(
 				}
 			});
 
-			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, FeatureLevel, View, true);
+			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, true);
 		});
 	}
 

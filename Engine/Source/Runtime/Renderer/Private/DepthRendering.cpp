@@ -480,7 +480,7 @@ static void RenderPrePassEditorPrimitives(
 			});
 
 			// Draw the view's batched simple elements(lines, sprites, etc).
-			View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, View.FeatureLevel, View, false, 1.0f, EBlendModeFilter::All, View.GetStereoPassInstanceFactor());
+			View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false, 1.0f, EBlendModeFilter::All, View.GetStereoPassInstanceFactor());
 
 			DrawDynamicMeshPass(View, RHICmdList, [&](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 			{
@@ -506,7 +506,7 @@ static void RenderPrePassEditorPrimitives(
 			});
 
 			// Draw the view's batched simple elements(lines, sprites, etc).
-			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View.FeatureLevel, View, false, 1.0f, EBlendModeFilter::All, View.GetStereoPassInstanceFactor());
+			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false, 1.0f, EBlendModeFilter::All, View.GetStereoPassInstanceFactor());
 		}
 	});
 }

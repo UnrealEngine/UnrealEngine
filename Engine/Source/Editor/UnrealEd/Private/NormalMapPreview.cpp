@@ -67,15 +67,14 @@ IMPLEMENT_SHADER_TYPE(,FSimpleElementNormalMapPS,TEXT("/Engine/Private/SimpleEle
 void FNormalMapBatchedElementParameters::BindShaders(
 	FRHICommandList& RHICmdList,
 	FGraphicsPipelineStateInitializer& GraphicsPSOInit,
-	ERHIFeatureLevel::Type InFeatureLevel,
+	EShaderPlatform InShaderPlatform,
 	const FMatrix& InTransform,
 	const float InGamma,
 	const FMatrix& ColorWeights,
 	const FTexture* Texture)
 {
-	// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
-	TShaderMapRef<FSimpleElementNormalMapPS> PixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
+	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(InShaderPlatform));
+	TShaderMapRef<FSimpleElementNormalMapPS> PixelShader(GetGlobalShaderMap(InShaderPlatform));
 
 	// bad : this does not pass Gamma
 

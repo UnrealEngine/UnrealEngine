@@ -644,6 +644,9 @@ private:
 	/** Feature level that we are currently rendering with */
 	ERHIFeatureLevel::Type FeatureLevel;
 
+	/** Shader platform cached at construction from GShaderPlatformForFeatureLevel[FeatureLevel].*/
+	EShaderPlatform ShaderPlatform;
+
 	/** true, if Canvas should be rendered in stereo */
 	bool bStereoRendering;
 

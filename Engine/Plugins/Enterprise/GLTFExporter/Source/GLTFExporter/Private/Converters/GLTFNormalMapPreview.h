@@ -18,7 +18,7 @@ class FGLTFNormalMapPreview : public FBatchedElementParameters
 	virtual void BindShaders(
 		FRHICommandList& RHICmdList,
 		FGraphicsPipelineStateInitializer& GraphicsPSOInit,
-		ERHIFeatureLevel::Type InFeatureLevel,
+		EShaderPlatform InShaderPlatform,
 		const FMatrix& InTransform,
 		const float InGamma,
 		const FMatrix& ColorWeights,

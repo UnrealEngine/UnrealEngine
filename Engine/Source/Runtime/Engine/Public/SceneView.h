@@ -265,7 +265,14 @@ struct FSceneViewInitOptions : public FSceneViewProjectionData
 	 * By convention, X is the left edge, Y is the right edge, Z is the top edge, and W is the bottom edge. Stacks with uniform CropFraction.
 	 */
 	FVector4f AsymmetricCropFraction = FVector4f::One();
-	
+
+	/**
+	 * Optional explicit ShaderPlatform. When set to a value other than SP_NumPlatforms,
+	 * FSceneView uses it directly. Otherwise FSceneView falls back to
+	 * ViewFamily->GetShaderPlatform() (or GMaxRHIShaderPlatform when ViewFamily is null).
+	 */
+	EShaderPlatform ShaderPlatform;
+
 #if WITH_EDITOR
 	/** default to 0'th view index, which is a bitfield of 1 */
 	uint64 EditorViewBitflag;
@@ -304,6 +311,7 @@ struct FSceneViewInitOptions : public FSceneViewProjectionData
 		, bIsReflectionCapture(false)
 		, bIsPlanarReflection(false)
 		, OverridePrimaryResolutionFraction(-1.0)
+		, ShaderPlatform(SP_NumPlatforms)
 #if WITH_EDITOR
 		, EditorViewBitflag(1)
 		, bDisableGameScreenPercentage(false)
@@ -1922,7 +1930,10 @@ public:
 	/** Lookup table for the dynamic CoC offset */
 	FTextureRHIRef DynamicCocOffsetLUT;
 
-	/** Feature level for this scene */
+	/** Shader platform this view is rendered with. */
+	const EShaderPlatform ShaderPlatform;
+
+	/** Feature level for this scene - derived from ShaderPlatform via FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel. */
 	const ERHIFeatureLevel::Type FeatureLevel;
 
 	/** When using mobile multi view fallback path we need to instance draw calls ourselves to cover both eyes instead of letting the drivers do it for us. */

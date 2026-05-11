@@ -873,6 +873,33 @@ namespace ShadowFreezeCamera
 }
 #endif
 
+static EShaderPlatform ResolveSceneViewShaderPlatform(const FSceneViewInitOptions& InitOptions)
+{
+	checkf(InitOptions.ShaderPlatform == SP_NumPlatforms
+		|| !InitOptions.ViewFamily
+		|| InitOptions.ShaderPlatform == InitOptions.ViewFamily->GetShaderPlatform(),
+		TEXT("FSceneView: InitOptions.ShaderPlatform (%d) is not equal with ViewFamily->GetShaderPlatform() (%d)"),
+		(int32)InitOptions.ShaderPlatform,
+		(int32)(InitOptions.ViewFamily ? InitOptions.ViewFamily->GetShaderPlatform() : SP_NumPlatforms));
+
+	EShaderPlatform Resolved;
+	if (InitOptions.ShaderPlatform != SP_NumPlatforms)
+	{
+		Resolved = InitOptions.ShaderPlatform;
+	}
+	else if (InitOptions.ViewFamily)
+	{
+		Resolved = InitOptions.ViewFamily->GetShaderPlatform();
+	}
+	else
+	{
+		Resolved = GMaxRHIShaderPlatform;
+	}
+
+	checkf(Resolved != SP_NumPlatforms, TEXT("FSceneView: Invalid ShaderPlatform"));
+	return Resolved;
+}
+
 FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 	: Family(InitOptions.ViewFamily)
 	, State(InitOptions.SceneViewStateInterface)
@@ -946,15 +973,14 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 #endif
 	, AntiAliasingMethod(AAM_None)
 	, PrimaryScreenPercentageMethod(EPrimaryScreenPercentageMethod::SpatialUpscale)
-	, FeatureLevel(InitOptions.ViewFamily ? InitOptions.ViewFamily->GetFeatureLevel() : GMaxRHIFeatureLevel)
+	, ShaderPlatform(ResolveSceneViewShaderPlatform(InitOptions))
+	, FeatureLevel(FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform))
 {
 	SceneViewInitOptions = FSceneViewInitOptions(InitOptions);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	ShadowFreezeCamera::Init(ViewMatrices);
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-
-	auto ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
 
 	// Query instanced stereo and multi-view state
 	{
@@ -2565,7 +2591,7 @@ void FSceneView::ConfigureVisualizeCalibrationSettings()
 
 EShaderPlatform FSceneView::GetShaderPlatform() const
 {
-	return GShaderPlatformForFeatureLevel[GetFeatureLevel()];
+	return ShaderPlatform;
 }
 
 bool FSceneView::IsInstancedStereoPass() const

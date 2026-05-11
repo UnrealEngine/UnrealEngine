@@ -85,20 +85,18 @@ IMPLEMENT_GLOBAL_SHADER(FSimpleElementTexture2DPreviewPS, "/Engine/Private/Simpl
 void FBatchedElementTexture2DPreviewParameters::BindShaders(
 	FRHICommandList& RHICmdList,
 	FGraphicsPipelineStateInitializer& GraphicsPSOInit,
-	ERHIFeatureLevel::Type InFeatureLevel,
+	EShaderPlatform InShaderPlatform,
 	const FMatrix& InTransform,
 	const float InGamma,
 	const FMatrix& ColorWeights,
 	const FTexture* Texture)
 {
-	// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
+	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(InShaderPlatform));
 
 	FSimpleElementTexture2DPreviewPS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FSimpleElementTexture2DPreviewPS::FVirtualTextureDim>(bIsVirtualTexture);
 	PermutationVector.Set<FSimpleElementTexture2DPreviewPS::FTexture2DArrayDim>(bIsTextureArray);
-	// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	TShaderMapRef<FSimpleElementTexture2DPreviewPS> PixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]), PermutationVector);
+	TShaderMapRef<FSimpleElementTexture2DPreviewPS> PixelShader(GetGlobalShaderMap(InShaderPlatform), PermutationVector);
 
 	FSimpleElementTexture2DPreviewPS::FParameters Parameters{};
 	{

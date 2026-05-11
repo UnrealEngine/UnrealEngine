@@ -324,6 +324,7 @@ FCanvas::FCanvas(FRenderTarget* InRenderTarget, FHitProxyConsumer* InHitProxyCon
 ,	AllowedModes(0xFFFFFFFF)
 ,	bRenderTargetDirty(false)
 ,	FeatureLevel(InFeatureLevel)
+,	ShaderPlatform(GShaderPlatformForFeatureLevel[InFeatureLevel])
 ,	bUseInternalTexture(false)
 ,	bWriteDestinationAlpha(false)
 ,	DrawMode(InDrawMode)
@@ -347,6 +348,7 @@ FCanvas::FCanvas(FRenderTarget* InRenderTarget,FHitProxyConsumer* InHitProxyCons
 ,	bRenderTargetDirty(false)
 ,	Time(InTime)
 ,	FeatureLevel(InFeatureLevel)
+,	ShaderPlatform(GShaderPlatformForFeatureLevel[InFeatureLevel])
 ,	bUseInternalTexture(false)
 ,	bWriteDestinationAlpha(false)
 ,	DrawMode(CDM_DeferDrawing)
@@ -469,15 +471,14 @@ bool FCanvasBatchedElementRenderItem::Render_RenderThread(FCanvasRenderContext& 
 			const FRenderTarget* CanvasRenderTarget = Canvas->GetRenderTarget();
 			float Gamma = 1.0f / CanvasRenderTarget->GetDisplayGamma();
 
-			// draw batched items
+			const FSceneView ProxyView = FBatchedElements::CreateProxySceneView(LocalData->Transform.GetMatrix(), FIntRect(0, 0, CanvasRenderTarget->GetSizeXY().X, CanvasRenderTarget->GetSizeXY().Y), Canvas->GetShaderPlatform());
+
 			LocalData->BatchedElements.Draw(
 				RHICmdList,
 				DrawRenderState,
-				Canvas->GetFeatureLevel(),
-				FBatchedElements::CreateProxySceneView(LocalData->Transform.GetMatrix(), FIntRect(0, 0, CanvasRenderTarget->GetSizeXY().X, CanvasRenderTarget->GetSizeXY().Y)),
+				ProxyView,
 				Canvas->IsHitTesting(),
-				Gamma
-			);
+				Gamma);
 		});
 	}
 
@@ -513,7 +514,6 @@ bool FCanvasBatchedElementRenderItem::Render_GameThread(const FCanvas* Canvas, F
 			uint32 ViewportSizeY;
 			float DisplayGamma;
 			bool bAllowDeleteOnRender;
-			ERHIFeatureLevel::Type FeatureLevel;
 			EShaderPlatform ShaderPlatform;
 		};
 		// all the parameters needed for rendering
@@ -525,14 +525,14 @@ bool FCanvasBatchedElementRenderItem::Render_GameThread(const FCanvas* Canvas, F
 			(uint32)CanvasRenderTarget->GetSizeXY().Y,
 			Gamma,
 			bAllowDeleteOnRender,
-			Canvas->GetFeatureLevel(),
 			Canvas->GetShaderPlatform()
 		};
+
 		RenderScope.AddPass(
 			TEXT("CanvasBatchedElements"),
 			[DrawParameters](FRHICommandList& RHICmdList)
 		{
-			FSceneView SceneView = FBatchedElements::CreateProxySceneView(DrawParameters.RenderData->Transform.GetMatrix(), FIntRect(0, 0, DrawParameters.ViewportSizeX, DrawParameters.ViewportSizeY));
+			const FSceneView ProxyView = FBatchedElements::CreateProxySceneView(DrawParameters.RenderData->Transform.GetMatrix(), FIntRect(0, 0, DrawParameters.ViewportSizeX, DrawParameters.ViewportSizeY), DrawParameters.ShaderPlatform);
 
 			FMeshPassProcessorRenderState DrawRenderState;
 
@@ -544,8 +544,7 @@ bool FCanvasBatchedElementRenderItem::Render_GameThread(const FCanvas* Canvas, F
 			DrawParameters.RenderData->BatchedElements.Draw(
 				RHICmdList,
 				DrawRenderState,
-				DrawParameters.FeatureLevel,
-				SceneView,
+				ProxyView,
 				DrawParameters.bHitTesting,
 				DrawParameters.DisplayGamma);
 
@@ -2114,7 +2113,7 @@ void FCanvas::DrawItem(FCanvasItem& Item, float X, float Y)
 
 EShaderPlatform FCanvas::GetShaderPlatform() const
 {
-	return GShaderPlatformForFeatureLevel[FeatureLevel];
+	return ShaderPlatform;
 }
 
 void FCanvas::SetSliceIndex(int16 InSliceIndex)

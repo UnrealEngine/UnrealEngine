@@ -65,15 +65,14 @@ IMPLEMENT_SHADER_TYPE(,FGLTFSimpleElementNormalMapPS,TEXT("/Engine/Private/Simpl
 void FGLTFNormalMapPreview::BindShaders(
 	FRHICommandList& RHICmdList,
 	FGraphicsPipelineStateInitializer& GraphicsPSOInit,
-	ERHIFeatureLevel::Type InFeatureLevel,
+	EShaderPlatform InShaderPlatform,
 	const FMatrix& InTransform,
 	const float InGamma,
 	const FMatrix& ColorWeights,
 	const FTexture* Texture)
 {
-	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
-	TShaderMapRef<FGLTFSimpleElementNormalMapPS> PixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
+	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(InShaderPlatform));
+	TShaderMapRef<FGLTFSimpleElementNormalMapPS> PixelShader(GetGlobalShaderMap(InShaderPlatform));
 
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GSimpleElementVertexDeclaration.VertexDeclarationRHI;
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();

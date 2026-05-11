@@ -3281,8 +3281,7 @@ void FTranslucentLightingMaterialPSOCollector::CollectPSOInitializers(
 		return;
 	}
 
-	// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Material.GetShaderPlatform());
 	TShaderMapRef<FWriteToSliceVS> VertexShader(GlobalShaderMap);
 	TOptionalShaderMapRef<FWriteToSliceGS> GeometryShader(GlobalShaderMap);
 	const FMaterialShaderMap* MaterialShaderMap = Material.GetGameThreadShaderMap();

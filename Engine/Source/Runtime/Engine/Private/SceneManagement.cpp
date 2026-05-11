@@ -311,7 +311,6 @@ void FSimpleElementCollector::DrawBatchedElements(FRHICommandList& RHICmdList, c
 	Elements.Draw(
 		RHICmdList,
 		DrawRenderState,
-		InView.GetFeatureLevel(),
 		InView,
 		InView.Family->EngineShowFlags.HitProxies,
 		1.0f,
