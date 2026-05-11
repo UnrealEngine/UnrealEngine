@@ -3407,11 +3407,10 @@ void UNetDriver::ProcessRemoteFunctionForChannelPrivate(
 				constexpr bool bDoMerge = true;
 				FPacketIdRange PacketIdRange = Ch->SendBunch(&Bunch, bDoMerge);
 
-				if (UNLIKELY(PacketIdRange.First == INDEX_NONE && PacketIdRange.Last == INDEX_NONE))
+				if (UNLIKELY(PacketIdRange.First == INDEX_NONE && PacketIdRange.Last == INDEX_NONE) && !Ch->bCanQueueSendBunch)
 				{
 					UE_LOGF(LogNetTraffic, Error, "      ERROR: Failed to send RPC: %ls::%ls [%.1f bytes]", *GetFullNameSafe(TargetObj), *GetNameSafe(Function), Bunch.GetNumBits() / 8.f);
 				}
-
 			}
 		}
 	}
