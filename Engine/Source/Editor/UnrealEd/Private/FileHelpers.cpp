@@ -1418,8 +1418,6 @@ static bool OpenSaveAsDialog(UClass* SavedClass, const FString& InDefaultPath, c
  */
 static bool SaveAsImplementation( UWorld* InWorld, const FString& DefaultFilename, const bool bAllowStreamingLevelRename, FString* OutSavedFilename )
 {
-	UEditorLoadingSavingSettings* LoadingSavingSettings = GetMutableDefault<UEditorLoadingSavingSettings>();
-
 	// If a PIE world exists, warn the user that the PIE session will be terminated.
 	// Abort if the user refuses to terminate the PIE session.
 	if ( GEditor->ShouldAbortBecauseOfPIEWorld() )
@@ -1448,8 +1446,7 @@ static bool SaveAsImplementation( UWorld* InWorld, const FString& DefaultFilenam
 	}
 
 	// Disable autosaving while the "Save As..." dialog is up.
-	const bool bOldAutoSaveState = LoadingSavingSettings->bAutoSaveEnable;
-	LoadingSavingSettings->bAutoSaveEnable = false;
+	FPackageAutoSaverScopeGuard AutoSaveScopeGuard;
 
 	bool bStatus = false;
 
@@ -1634,9 +1631,6 @@ static bool SaveAsImplementation( UWorld* InWorld, const FString& DefaultFilenam
 		}
 
 	}
-
-	// Restore autosaving to its previous state.
-	LoadingSavingSettings->bAutoSaveEnable = bOldAutoSaveState;
 
 	// Update SCC state
 	ISourceControlModule::Get().QueueStatusUpdate(InWorld->GetOutermost());

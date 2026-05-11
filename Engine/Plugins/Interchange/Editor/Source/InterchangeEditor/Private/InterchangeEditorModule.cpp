@@ -5,6 +5,7 @@
 #include "AssetToolsModule.h"
 #include "Engine/Engine.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/UnrealEdEngine.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Framework/Commands/InputBindingManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -15,13 +16,14 @@
 #include "InterchangeManager.h"
 #include "InterchangeResetContextMenuExtender.h"
 #include "InterchangePipelineSettingsCacheHandler.h"
+#include "IPackageAutoSaver.h"
 #include "LevelEditorSubsystem.h"
 #include "MessageLogModule.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
-#include "Settings/EditorLoadingSavingSettings.h"
+#include "UnrealEdGlobals.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -38,7 +40,6 @@ static FAutoConsoleVariableRef CCvarInterchangeSyncToBrowser(
 
 namespace UE::Interchange::InterchangeEditorModule
 {
-	static bool bOldAutoSaveState = false;
 	bool HasErrorsOrWarnings(TStrongObjectPtr<UInterchangeResultsContainer> InResultsContainer)
 	{
 		for (UInterchangeResult* Result : InResultsContainer->GetResults())
@@ -94,18 +95,20 @@ namespace UE::Interchange::InterchangeEditorModule
 
 	void ImportStarted()
 	{
-		//Store AutoSave setting and Set autosave to false:
-		UEditorLoadingSavingSettings* LoadingSavingSettings = GetMutableDefault<UEditorLoadingSavingSettings>();
-		// Disable autosaving while the Interchange is in progress.
-		bOldAutoSaveState = LoadingSavingSettings->bAutoSaveEnable;
-		LoadingSavingSettings->bAutoSaveEnable = false;
+		// Disable autosaving while the Interchange is in progress.	
+		if (GUnrealEd)
+		{
+			GUnrealEd->GetPackageAutoSaver().SuspendAutoSave();
+		}
 	}
 
 	void ImportFinished()
 	{
 		//Reinstate AutoSave
-		UEditorLoadingSavingSettings* LoadingSavingSettings = GetMutableDefault<UEditorLoadingSavingSettings>();
-		LoadingSavingSettings->bAutoSaveEnable = bOldAutoSaveState;
+		if (GUnrealEd)
+		{
+			GUnrealEd->GetPackageAutoSaver().ResumeAutoSave();
+		}
 	}
 
 
