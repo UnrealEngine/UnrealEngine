@@ -14,6 +14,6 @@ void UControlRigSelectionFilterExtension::EnumerateViewModelsConsideredAsSelecte
 	UE::ControlRig::EnumerateParentControlChildren(InSequencer
 		, [&InCallback](const UE::Sequencer::FViewModelPtr& ViewModel)
 		{
-			return InCallback(ViewModel) == EBreakBehavior::Break;
+			return InCallback(ViewModel) == EBreakBehavior::Continue;
 		});
 }
