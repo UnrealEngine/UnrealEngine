@@ -26,14 +26,23 @@ void VerifyWardrobeItem(const UObject* OutfitAsset, UMetaHumanAssetReport* Repor
 	IAssetRegistry::GetChecked().GetAssetsByPath(FName(RootFolder), TopLevelItems);
 
 	bool bWardrobeItemFound = false;
+	const bool bMetaHumanCharacterEditorLoaded = FModuleManager::Get().IsModuleLoaded(TEXT("MetaHumanCharacterEditor"));
 
 	for (const FAssetData& Item : TopLevelItems)
 	{
 		if (FPaths::GetBaseFilename(Item.PackageName.ToString()).StartsWith(TEXT("WI_")))
 		{
 			bWardrobeItemFound = true;
-			FMetaHumanCharacterVerification::Get().VerifyOutfitWardrobeItem(Item.GetAsset(), OutfitAsset, Report);
+			if (bMetaHumanCharacterEditorLoaded)
+			{
+				FMetaHumanCharacterVerification::Get().VerifyOutfitWardrobeItem(Item.GetAsset(), OutfitAsset, Report);
+			}
 		}
+	}
+
+	if (bWardrobeItemFound && !bMetaHumanCharacterEditorLoaded)
+	{
+		Report->AddError({LOCTEXT("WardrobeItemPluginsNotLoaded", "Wardrobe Items can not be verified without the MetaHuman Creator plugin enabled. Open the Plugin Editor and enable the \"MetaHuman Creator\" plugin to allow verification of this asset.")});
 	}
 
 	// 2008 Check for MetaHuman Wardrobe Item per asset
