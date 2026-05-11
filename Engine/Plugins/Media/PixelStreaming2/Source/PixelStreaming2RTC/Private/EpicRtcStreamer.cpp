@@ -72,9 +72,13 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::OnProtocolUpdated()
 	{
-		Participants->Apply([this](FString DataPlayerId, TSharedPtr<FPlayerContext> PlayerContext) {
-			SendProtocol(DataPlayerId);
-		});
+		TSet<FString> ParticipantIds;
+		Participants->GetKeys(ParticipantIds);
+
+		for (const FString& ParticipantId : ParticipantIds)
+		{
+			SendProtocol(ParticipantId);
+		}
 	}
 
 	void FEpicRtcStreamer::OnFreezeFrameReady(const TArray64<uint8>& JpegData)
@@ -389,24 +393,52 @@ namespace UE::PixelStreaming2
 			FreezeFrame->StopFreeze();
 		}
 
-		Participants->Apply([this](FString ParticipantId, TSharedPtr<FPlayerContext> Participant) {
-			if (!Participant->DataTrack || IsSFU(ParticipantId))
+		TSet<FString> ParticipantIds;
+		Participants->GetKeys(ParticipantIds);
+
+		for (const FString& ParticipantId : ParticipantIds)
+		{
+			if (IsSFU(ParticipantId))
 			{
-				return;
+				continue;
 			}
 
-			Participant->DataTrack->SendMessage(EPixelStreaming2FromStreamerMessage::UnfreezeFrame);
-		});
+			TSharedPtr<FEpicRtcDataTrack> DataTrack;
+			if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(ParticipantId); Participant.IsValid())
+			{
+				DataTrack = Participant->DataTrack;
+			}
+
+			if (DataTrack)
+			{
+				DataTrack->SendMessage(EPixelStreaming2FromStreamerMessage::UnfreezeFrame);
+			}
+		}
 	}
 
 	void FEpicRtcStreamer::SendAllPlayersMessage(FString MessageType, const FString& Descriptor)
 	{
-		Participants->Apply([&MessageType, &Descriptor](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
-			if (Participant->DataTrack && !IsSFU(PlayerId))
+		TSet<FString> ParticipantIds;
+		Participants->GetKeys(ParticipantIds);
+
+		for (const FString& ParticipantId : ParticipantIds)
+		{
+			if (IsSFU(ParticipantId))
 			{
-				Participant->DataTrack->SendMessage(MessageType, Descriptor);
+				continue;
 			}
-		});
+
+			TSharedPtr<FEpicRtcDataTrack> DataTrack;
+			if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(ParticipantId); Participant.IsValid())
+			{
+				DataTrack = Participant->DataTrack;
+			}
+
+			if (DataTrack)
+			{
+				DataTrack->SendMessage(MessageType, Descriptor);
+			}
+		}
 	}
 
 	void FEpicRtcStreamer::SendPlayerMessage(FString PlayerId, FString MessageType, const FString& Descriptor)
@@ -430,25 +462,45 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::SendFileData(const TArray64<uint8>& ByteData, FString& MimeType, FString& FileExtension)
 	{
-		// TODO this should be dispatched as an async task, but because we lock when we visit the data
-		// channels it might be a bad idea. At some point it would be good to take a snapshot of the
-		// keys in the map when we start, then one by one get the channel and send the data
-
-		Participants->Apply([&ByteData, &MimeType, &FileExtension](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
-			if (!Participant->DataTrack || IsSFU(PlayerId))
+		TWeakPtr<FEpicRtcStreamer> WeakThis = AsShared();
+		TFunction<void()> Func = [WeakThis, ByteData, MimeType, FileExtension]()
+		{
+			if (TSharedPtr<FEpicRtcStreamer> SharedThis = WeakThis.Pin())
 			{
-				return;
+				SharedThis->SendFileDataInternal(ByteData, MimeType, FileExtension);
+			}
+		};
+		AsyncTask(ENamedThreads::AnyHiPriThreadNormalTask, MoveTemp(Func));
+	}
+
+	void FEpicRtcStreamer::SendFileDataInternal(const TArray64<uint8>& ByteData, const FString& MimeType, const FString& FileExtension)
+	{
+		TSet<FString> ParticipantIds;
+		Participants->GetKeys(ParticipantIds);
+
+		for (const FString& ParticipantId : ParticipantIds)
+		{
+			if (IsSFU(ParticipantId))
+			{
+				continue;
 			}
 
-			// Send the mime type first
-			Participant->DataTrack->SendMessage(EPixelStreaming2FromStreamerMessage::FileMimeType, MimeType);
+			TSharedPtr<FEpicRtcDataTrack> DataTrack;
+			if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(ParticipantId); Participant.IsValid())
+			{
+				DataTrack = Participant->DataTrack;
+			}
 
-			// Send the extension next
-			Participant->DataTrack->SendMessage(EPixelStreaming2FromStreamerMessage::FileExtension, FileExtension);
-
-			// Send the contents of the file. Note to callers: consider running this on its own thread, it can take a while if the file is big.
-			Participant->DataTrack->SendArbitraryData(EPixelStreaming2FromStreamerMessage::FileContents, ByteData);
-		});
+			if (DataTrack)
+			{
+				// Send the mime type first
+				DataTrack->SendMessage(EPixelStreaming2FromStreamerMessage::FileMimeType, MimeType);
+				// Send the extension next
+				DataTrack->SendMessage(EPixelStreaming2FromStreamerMessage::FileExtension, FileExtension);
+				// Send the contents of the file. Note to callers: consider running this on its own thread, it can take a while if the file is big.
+				DataTrack->SendArbitraryData(EPixelStreaming2FromStreamerMessage::FileContents, ByteData);
+			}
+		}
 	}
 
 	void FEpicRtcStreamer::KickPlayer(FString PlayerId)
@@ -580,14 +632,23 @@ namespace UE::PixelStreaming2
 		InputHandler->OnSendMessage.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnSendMessage);
 
 		// We need to update the protocol for each existing participant's data track
-		TSharedPtr<IPixelStreaming2InputHandler> SharedInputHandler = InputHandler;
-		Participants->Apply([SharedInputHandler](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
-			TSharedPtr<IPixelStreaming2DataProtocol> Protocol = SharedInputHandler->GetFromStreamerProtocol();
-			if (Participant->DataTrack && Protocol)
+		TSet<FString> ParticipantIds;
+		Participants->GetKeys(ParticipantIds);
+
+		TSharedPtr<IPixelStreaming2DataProtocol> Protocol = InputHandler->GetFromStreamerProtocol();
+		for (const FString& ParticipantId : ParticipantIds)
+		{
+			TSharedPtr<FEpicRtcDataTrack> DataTrack;
+			if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(ParticipantId); Participant.IsValid())
 			{
-				Participant->DataTrack->SetDataProtocol(Protocol);
+				DataTrack = Participant->DataTrack;
 			}
-		});
+
+			if (DataTrack)
+			{
+				DataTrack->SetDataProtocol(Protocol);
+			}
+		}
 	}
 
 	TWeakPtr<IPixelStreaming2AudioSink> FEpicRtcStreamer::GetPeerAudioSink(FString PlayerId)
@@ -604,17 +665,22 @@ namespace UE::PixelStreaming2
 	TWeakPtr<IPixelStreaming2AudioSink> FEpicRtcStreamer::GetUnlistenedAudioSink()
 	{
 		TWeakPtr<IPixelStreaming2AudioSink> Result = nullptr;
-		Participants->ApplyUntil([&Result](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
-			if (Participant->AudioSink)
+
+		TSet<FString> ParticipantIds;
+		Participants->GetKeys(ParticipantIds);
+
+		for (const FString& ParticipantId : ParticipantIds)
+		{
+			if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(ParticipantId); Participant.IsValid())
 			{
-				if (!Participant->AudioSink->HasAudioConsumers())
+				if (Participant->AudioSink && !Participant->AudioSink->HasAudioConsumers())
 				{
 					Result = Participant->AudioSink;
-					return true;
+					break;
 				}
 			}
-			return false;
-		});
+		}
+
 		return Result;
 	}
 
@@ -632,17 +698,22 @@ namespace UE::PixelStreaming2
 	TWeakPtr<IPixelStreaming2VideoSink> FEpicRtcStreamer::GetUnwatchedVideoSink()
 	{
 		TWeakPtr<IPixelStreaming2VideoSink> Result = nullptr;
-		Participants->ApplyUntil([&Result](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
-			if (Participant->VideoSink)
+
+		TSet<FString> ParticipantIds;
+		Participants->GetKeys(ParticipantIds);
+
+		for (const FString& ParticipantId : ParticipantIds)
+		{
+			if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(ParticipantId); Participant.IsValid())
 			{
-				if (!Participant->VideoSink->HasVideoConsumers())
+				if (Participant->VideoSink && !Participant->VideoSink->HasVideoConsumers())
 				{
 					Result = Participant->VideoSink;
-					return true;
+					break;
 				}
 			}
-			return false;
-		});
+		}
+
 		return Result;
 	}
 
@@ -708,7 +779,16 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::ForEachPlayer(const TFunction<void(FString, TSharedPtr<FPlayerContext>)>& Func)
 	{
-		Participants->Apply(Func);
+		TSet<FString> ParticipantIds;
+		Participants->GetKeys(ParticipantIds);
+
+		for (const FString& ParticipantId : ParticipantIds)
+		{
+			if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(ParticipantId); Participant.IsValid())
+			{
+				Func(ParticipantId, Participant);
+			}
+		}
 	}
 
 	void FEpicRtcStreamer::ConsumeStats(FString PlayerId, FName StatName, float StatValue)
@@ -879,19 +959,32 @@ namespace UE::PixelStreaming2
 		{
 			InputControllingId = INVALID_PLAYER_ID;
 			// just get the first channel we have and give it input control.
-			Participants->ApplyUntil([this](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
-				if (!Participant->DataTrack)
+
+			TSet<FString> ParticipantIds;
+			Participants->GetKeys(ParticipantIds);
+
+			for (const FString& ParticipantId : ParticipantIds)
+			{
+				if (IsSFU(ParticipantId))
 				{
-					return false;
+					continue;
 				}
-				if (IsSFU(PlayerId))
+
+				TSharedPtr<FEpicRtcDataTrack> DataTrack;
+				if (TSharedPtr<FPlayerContext> CandidateParticipant = Participants->FindRef(ParticipantId); CandidateParticipant.IsValid())
 				{
-					return false;
+					DataTrack = CandidateParticipant->DataTrack;
 				}
-				InputControllingId = PlayerId;
-				Participant->DataTrack->SendMessage(EPixelStreaming2FromStreamerMessage::InputControlOwnership, 1 /* ControlsInput */);
-				return true;
-			});
+
+				if (!DataTrack)
+				{
+					continue;
+				}
+
+				InputControllingId = ParticipantId;
+				DataTrack->SendMessage(EPixelStreaming2FromStreamerMessage::InputControlOwnership, 1 /* ControlsInput */);
+				break;
+			}
 		}
 
 		DoOnGameThread([StreamerId = this->StreamerId, PlayerId]() {

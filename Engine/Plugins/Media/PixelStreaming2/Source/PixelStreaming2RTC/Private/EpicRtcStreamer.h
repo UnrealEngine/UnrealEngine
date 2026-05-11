@@ -132,6 +132,7 @@ namespace UE::PixelStreaming2
 		void		   OnUIInteraction(FMemoryReader Ar);
 		void		   OnSendMessage(FString MessageName, FMemoryReader Ar);
 		EpicRtcBitrate GetBitrates(bool bIncludeStartBitrate) const;
+		void		   SendFileDataInternal(const TArray64<uint8>& ByteData, const FString& MimeType, const FString& FileExtension);
 
 		template <typename T>
 		bool FindPlayerFromTrack(T Track, FString& OutPlayerId)
