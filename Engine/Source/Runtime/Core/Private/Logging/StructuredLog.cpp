@@ -56,9 +56,6 @@ void AppendQuotedJsonString(TStringBuilderBase<CharType>& Builder, FUtf8StringVi
 namespace UE::Logging::Private
 {
 
-// Temporarily provided to toggle back to the previous behavior from code.
-CORE_API bool GConvertBasicLogToLogRecord = true;
-
 // Experimental feature to prepend log context to the log message during formatting.
 CORE_API bool GPrependLogContextToLogMessage = false;
 
@@ -1177,15 +1174,6 @@ FORCENOINLINE static void LogToTrace(const void* LogPoint, const FLogRecord& Rec
 	Record.FormatMessageTo(Message);
 	FLogTrace::OutputLogMessage(LogPoint, *Message);
 }
-
-// Tracing the log happens in its own function because that allows stack space for the message to
-// be returned before calling into the output devices.
-FORCENOINLINE static void BasicLogToTrace(const void* LogPoint, const TCHAR* Format, va_list Args)
-{
-	TStringBuilder<1024> Message;
-	Message.AppendV(Format, Args);
-	FLogTrace::OutputLogMessage(LogPoint, *Message);
-}
 #endif // LOGTRACE_ENABLED
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1485,51 +1473,7 @@ FORCENOINLINE static FCbObject SerializeBasicLogMessage(TStaticBasicLogRecordPar
 	return Writer.Save().AsObject();
 }
 
-AUTORTFM_OPEN
-static void BasicLogV(TStaticBasicLogRecordParam<TCHAR> Log, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, va_list Args)
-{
-#if !NO_LOGGING
-#if LOGTRACE_ENABLED
-	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(LogChannel))
-	{
-		EnsureLogMessageSpec(Category, Log, Verbosity);
-	}
-#endif
-
-	if (GConvertBasicLogToLogRecord)
-	{
-		FCbObject Fields = SerializeBasicLogMessage(Log, Args);
-
-		FLogRecord Record;
-		Record.SetFormat(GStaticBasicLogFormat);
-		Record.SetTemplate(GetStaticBasicLogTemplate());
-		Record.SetFields(MoveTemp(Fields));
-		Record.SetFile(Log.File);
-		Record.SetLine(Log.Line);
-		Record.SetCategory(Category.GetCategoryName());
-		Record.SetVerbosity(Verbosity);
-		Record.SetTime(FLogTime::Now());
-
-		DispatchStaticLogRecord(Log, Record);
-	}
-	else
-	{
-	#if LOGTRACE_ENABLED
-		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(LogChannel))
-		{
-			va_list Args2;
-			va_copy(Args2, Args);
-			BasicLogToTrace(&Log, Log.Format, Args2);
-			va_end(Args2);
-		}
-	#endif
-		FMsg::LogV(Log.File, Log.Line, Category.GetCategoryName(), Verbosity, Log.Format, Args);
-	}
-#endif
-}
-
 template <UE::CCharType FormatCharType>
-	requires TIsCharEncodingCompatibleWith_V<FormatCharType, UTF8CHAR>
 AUTORTFM_OPEN
 static void BasicLogV(TStaticBasicLogRecordParam<FormatCharType> Log, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, va_list Args)
 {
