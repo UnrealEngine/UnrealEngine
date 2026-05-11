@@ -254,7 +254,7 @@ BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecur
 
 	StringKey dirPathKey = ToStringKeyLower(dirPath);
 
-	DirectoryTable::EntryInformation dirEntryInfo;
+	DirectoryTableEntryInformation dirEntryInfo;
 	if (Rpc_GetEntryInformation(dirEntryInfo, dirPathKey, dirPath, checkDir))
 		return runError(ERROR_ALREADY_EXISTS, TC("ERROR_ALREADY_EXISTS"));
 
@@ -263,7 +263,7 @@ BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecur
 		return runError(ERROR_PATH_NOT_FOUND, TC("ERROR_PATH_NOT_FOUND???"));
 
 	StringView parentDirPath(dirPath.data, u32(lastSeparator - dirPath.data));
-	DirectoryTable::EntryInformation parentDirEntryInfo;
+	DirectoryTableEntryInformation parentDirEntryInfo;
 	if (!Rpc_GetEntryInformation(parentDirEntryInfo, ToStringKeyLower(parentDirPath), parentDirPath, false))
 		return runError(ERROR_PATH_NOT_FOUND, TC("ERROR_PATH_NOT_FOUND"));
 
@@ -300,7 +300,7 @@ BOOL Detoured_RemoveDirectoryW(LPCWSTR lpPathName)
 
 	StringKey dirPathKey = ToStringKeyLower(dirPath);
 
-	DirectoryTable::EntryInformation dirEntryInfo;
+	DirectoryTableEntryInformation dirEntryInfo;
 	if (!Rpc_GetEntryInformation(dirEntryInfo, dirPathKey, dirPath, true))
 	{
 		SetLastError(ERROR_FILE_NOT_FOUND);
@@ -827,7 +827,7 @@ BOOL Detoured_SetFileAttributesW(LPCWSTR lpFileName, DWORD dwFileAttributes)
 	if (g_runningRemote && !fixedFile.StartsWith(g_systemTemp))
 	{
 		StringKey fileNameKey = ToStringKeyLower(fixedFile);
-		DirectoryTable::EntryInformation info;
+		DirectoryTableEntryInformation info;
 		if (Rpc_GetEntryInformation(info, fileNameKey, fixedFile, true))
 		{
 			UBA_ASSERTF(info.attributes == dwFileAttributes, TC("Not implemented - Remote process wants to SetFileAttributes on file %s"), fixedFile.data);
@@ -1172,7 +1172,7 @@ BOOL Shared_CopyFileExW(const tchar* func, bool isHardlink, LPCWSTR lpExistingFi
 	DevirtualizePath(fromPath);
 	StringKey fromKey = ToStringKeyLower(fromPath);
 
-	DirectoryTable::EntryInformation fromEntryInfo;
+	DirectoryTableEntryInformation fromEntryInfo;
 	if (!Rpc_GetEntryInformation(fromEntryInfo, fromKey, fromPath, false))
 	{
 		DEBUG_LOG_DETOURED(func, L"%s to %s flags: %u -> Error (ERROR_FILE_NOT_FOUND)", lpExistingFileName, lpNewFileName, dwCopyFlags);
@@ -1186,7 +1186,7 @@ BOOL Shared_CopyFileExW(const tchar* func, bool isHardlink, LPCWSTR lpExistingFi
 	DevirtualizePath(toPath);
 	StringKey toKey = ToStringKeyLower(toPath);
 
-	DirectoryTable::EntryInformation toEntryInfo;
+	DirectoryTableEntryInformation toEntryInfo;
 	Rpc_GetEntryInformation(toEntryInfo, toKey, toPath, false);
 	if (toEntryInfo.attributes && (dwCopyFlags & COPY_FILE_FAIL_IF_EXISTS))
 	{
@@ -1311,7 +1311,7 @@ BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 
 	StringKey fileNameKey = ToStringKeyLower(fixedName);
 
-	DirectoryTable::EntryInformation info;
+	DirectoryTableEntryInformation info;
 	if (!Rpc_GetEntryInformation(info, fileNameKey, fixedName, false))
 	{
 		DEBUG_LOG_DETOURED(L"DeleteFileW", L"(%ls) -> Error (ERROR_FILE_NOT_FOUND)", lpFileName);
@@ -1353,7 +1353,7 @@ bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNe
 	DevirtualizePath(source);
 	StringKey sourceKey = ToStringKeyLower(source);
 
-	DirectoryTable::EntryInformation sourceEntryInfo;
+	DirectoryTableEntryInformation sourceEntryInfo;
 	if (!Rpc_GetEntryInformation(sourceEntryInfo, sourceKey, source, false))
 	{
 		DEBUG_LOG_DETOURED(func, L"%s to %s -> Error (ERROR_FILE_NOT_FOUND)", lpExistingFileName, lpNewFileName);
@@ -1368,7 +1368,7 @@ bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNe
 	DevirtualizePath(dest);
 	StringKey destKey = ToStringKeyLower(dest);
 
-	DirectoryTable::EntryInformation destEntryInfo;
+	DirectoryTableEntryInformation destEntryInfo;
 	if (Rpc_GetEntryInformation(destEntryInfo, destKey, dest, false))
 	{
 		if (!(dwFlags & MOVEFILE_REPLACE_EXISTING))
@@ -1378,7 +1378,7 @@ bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNe
 			return false;
 		}
 	}
-	UBA_ASSERT(!IsDirectory(destEntryInfo.attributes));
+	UBA_ASSERTF(!IsDirectory(destEntryInfo.attributes), TC("Moving directories not implemented (moving %s to %s"), lpExistingFileName, lpNewFileName);
 
 	#if 0 // This path needs to be revisited... [hka] I can't figure out how to hit this... but KeepInMemory should not be used outside of NtCreateFile anymore
 	if (KeepInMemory(source, false))
@@ -3333,8 +3333,9 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	u32 lastError = ERROR_SUCCESS;
 	u32 retryCount = 0;
 
-	DisallowDetourIncrement();
+	//u64 createProcessStart = GetTime();
 
+	DisallowDetourIncrement();
 	while (true)
 	{
 		res = true;
@@ -3355,6 +3356,8 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		continue;
 	}
 	DisallowDetourDecrement();
+
+	//DEBUG_LOG(L"CREATE PROCESS TOOK: %llums", TimeToMs(GetTime() - createProcessStart));
 
 	#if UBA_DEBUG
 	USHORT processMachine = 0;
