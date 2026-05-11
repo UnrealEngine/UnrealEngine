@@ -6,6 +6,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/Texture.h"
 #include "Implementations/PVTextureSetup.h"
+#include "Misc/Paths.h"
 
 class UTexture2D;
 
@@ -319,6 +320,57 @@ bool FPVTextureSetupElement::ExecuteInternal(FPCGContext* InContext) const
 					TEXT("Material '%s' has no texture parameters defined for the following channels: %s."),
 					*Settings->TextureSetupParams.Material->GetName(),
 					*FString::Join(MissingChannels, TEXT(", ")))), InContext);
+			}
+		}
+
+		// Validate texture file paths for all channels.
+		// Paths containing commas break file-system lookups and fail silently; report them
+		// explicitly. Also report any non-empty path whose texture still failed to load.
+		for (int32 GenIdx = 0; GenIdx < Settings->TextureSetupParams.Generations.Num(); ++GenIdx)
+		{
+			const FPVTextureGenerationParams& Gen = Settings->TextureSetupParams.Generations[GenIdx];
+			for (int32 ChIdx = 0; ChIdx < Gen.Channels.Num(); ++ChIdx)
+			{
+				const FPVTextureChannelParams& Channel = Gen.Channels[ChIdx];
+				const FString& FilePath = Channel.TextureFilePath.FilePath;
+				if (FilePath.IsEmpty())
+				{
+					continue;
+				}
+				// First check for characters that are never valid anywhere in a file path.
+				// '/', '' and ':' are excluded because they have legitimate uses as path
+				// separators and the drive-letter specifier respectively.
+				TCHAR FoundInvalidChar = 0;
+				for (const TCHAR Ch : FPaths::GetInvalidFileSystemChars())
+				{
+					if (Ch == TEXT('/') || Ch == TEXT('\\') || Ch == TEXT(':'))
+					{
+						continue;
+					}
+					if (FilePath.Contains(FString(1, &Ch)))
+					{
+						FoundInvalidChar = Ch;
+						break;
+					}
+				}
+				if (FoundInvalidChar != 0)
+				{
+					PCGLog::LogErrorOnGraph(FText::FromString(FString::Printf(
+						TEXT("Generation %d, Channel '%s': texture file path contains an invalid character ('%c'). Remove it from the file name or folder path. Path: '%s'"),
+						GenIdx, *Channel.GetChannelName(), FoundInvalidChar, *FilePath)), InContext);
+				}
+				else if (!FPaths::ValidatePath(FilePath))
+				{
+					PCGLog::LogErrorOnGraph(FText::FromString(FString::Printf(
+						TEXT("Generation %d, Channel '%s': texture file path is not a valid path. Path: '%s'"),
+						GenIdx, *Channel.GetChannelName(), *FilePath)), InContext);
+				}
+				else if (!Channel.Texture)
+				{
+					PCGLog::LogErrorOnGraph(FText::FromString(FString::Printf(
+						TEXT("Generation %d, Channel '%s': texture file not found or could not be loaded. Path: '%s'"),
+						GenIdx, *Channel.GetChannelName(), *FilePath)), InContext);
+				}
 			}
 		}
 	}
