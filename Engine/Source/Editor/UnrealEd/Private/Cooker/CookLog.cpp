@@ -368,26 +368,7 @@ void FLogHandler::UnMarshalAndLog(const FReplicatedLogData& LogData,
 		FLogRecord LogRecord;
 		if (UnMarshal((*StructuredLogObject)["S"], LogRecord, MessagePassesFilter, TryTransformMessage))
 		{
-			FOutputDevice* LogOverride = nullptr;
-			switch (LogRecord.GetVerbosity())
-			{
-			case ELogVerbosity::Error:
-			case ELogVerbosity::Warning:
-			case ELogVerbosity::Display:
-			case ELogVerbosity::SetColor:
-				LogOverride = GWarn;
-				break;
-			default:
-				break;
-			}
-			if (LogOverride)
-			{
-				LogOverride->SerializeRecord(LogRecord);
-			}
-			else
-			{
-				GLog->SerializeRecord(LogRecord);
-			}
+			DispatchDynamicLogRecord(LogRecord);
 		}
 	}
 	else
@@ -436,7 +417,7 @@ bool FLogHandler::UnMarshal(FCbFieldView Field, FLogRecord& OutLogRecord,
 			SerializedString = MoveTemp(TransformedString);
 		}
 		FUtf8String& FormatString = Utf8StringTable.Emplace_GetRef(SerializedString);
-		OutLogRecord.SetUtf8Format(*FormatString);
+		OutLogRecord.SetFormat(*FormatString);
 	}
 	else
 	{
@@ -501,12 +482,12 @@ bool FLogHandler::UnMarshal(FCbFieldView Field, FLogRecord& OutLogRecord,
 
 	if (bHasTextKey)
 	{
-		FLogTemplate* LogTemplate = TemplateTable.Emplace_GetRef(OutLogRecord.GetTextNamespace(), OutLogRecord.GetTextKey(), OutLogRecord.GetUtf8Format()).Get();
+		FLogTemplate* LogTemplate = TemplateTable.Emplace_GetRef(OutLogRecord.GetTextNamespace(), OutLogRecord.GetTextKey(), OutLogRecord.GetFormat()).Get();
 		OutLogRecord.SetTemplate(LogTemplate);
 	}
 	else
 	{
-		FLogTemplate* LogTemplate = TemplateTable.Emplace_GetRef(OutLogRecord.GetUtf8Format()).Get();
+		FLogTemplate* LogTemplate = TemplateTable.Emplace_GetRef(OutLogRecord.GetFormat()).Get();
 		OutLogRecord.SetTemplate(LogTemplate);
 	}
 

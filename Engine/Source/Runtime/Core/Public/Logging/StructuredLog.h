@@ -198,7 +198,9 @@ public:
 	void SetFormat(const UTF8CHAR* InFormat) { Format = InFormat; }
 
 	/** The format string that serves as the message for the log record. Example: UTF8TEXT("FieldName is {FieldName}") */
+	UE_DEPRECATED(5.9, "Use GetFormat().")
 	const UTF8CHAR* GetUtf8Format() const { return Format; }
+	UE_DEPRECATED(5.9, "Use SetFormat().")
 	void SetUtf8Format(const UTF8CHAR* InFormat) { Format = InFormat; }
 
 	/** The optional template for the format string. */

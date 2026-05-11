@@ -6054,23 +6054,14 @@ void UE::Core::Private::RecordAssetLog(
 	Writer.EndObject();
 
 	FLogRecord Record;
-	Record.SetUtf8Format(UTF8TEXT("[AssetLog] {Asset}: {Message}"));
+	Record.SetFormat(UTF8TEXT("[AssetLog] {Asset}: {Message}"));
 	Record.SetFields(Writer.Save().AsObject());
 	Record.SetFile(File);
 	Record.SetLine(Line);
 	Record.SetCategory(CategoryName);
 	Record.SetVerbosity(Verbosity);
 	Record.SetTime(FLogTime::Now());
-
-	switch (Verbosity)
-	{
-	case ELogVerbosity::Error:
-	case ELogVerbosity::Warning:
-	case ELogVerbosity::Display:
-		return GWarn->SerializeRecord(Record);
-	default:
-		return GLog->SerializeRecord(Record);
-	}
+	DispatchDynamicLogRecord(Record);
 }
 
 /**
