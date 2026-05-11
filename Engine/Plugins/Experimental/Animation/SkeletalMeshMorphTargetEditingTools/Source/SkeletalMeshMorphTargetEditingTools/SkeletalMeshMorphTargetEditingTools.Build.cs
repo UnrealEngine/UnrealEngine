@@ -49,6 +49,7 @@ public class SkeletalMeshMorphTargetEditingTools : ModuleRules
 				"MeshModelingToolsEditorOnly", 
 				"InteractiveToolsFramework",
 				"SkeletalMeshUtilitiesCommon",
+				"DynamicMesh",
 				"GeometryCore",
 				"SkeletalMeshModifiers",
 				"MeshDescription",
