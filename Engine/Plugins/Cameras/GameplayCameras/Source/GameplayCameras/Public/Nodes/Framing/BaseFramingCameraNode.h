@@ -116,15 +116,15 @@ private:
 
 public:
 
-	UBaseFramingCameraNode(const FObjectInitializer& ObjectInit);
+	GAMEPLAYCAMERAS_API UBaseFramingCameraNode(const FObjectInitializer& ObjectInit);
 
 public:
 
 	// UObject interface.
-	virtual void PostLoad() override;
+	GAMEPLAYCAMERAS_API virtual void PostLoad() override;
 
 	// ICustomCameraNodeParameterProvider interface.
-	virtual void GetCustomCameraNodeParameters(FCameraNodeParameterInfos& OutParameterInfos) override;
+	GAMEPLAYCAMERAS_API virtual void GetCustomCameraNodeParameters(FCameraNodeParameterInfos& OutParameterInfos) override;
 };
 
 namespace UE::Cameras
@@ -160,14 +160,14 @@ class FBaseFramingCameraNodeEvaluator : public FCameraNodeEvaluator
 protected:
 
 	// FCameraNodeEvaluator interface.
-	virtual void OnInitialize(const FCameraNodeEvaluatorInitializeParams& Params, FCameraNodeEvaluationResult& OutResult) override;
+	GAMEPLAYCAMERAS_API virtual void OnInitialize(const FCameraNodeEvaluatorInitializeParams& Params, FCameraNodeEvaluationResult& OutResult) override;
 
 #if WITH_EDITOR
-	virtual void OnDrawEditorPreview(const FCameraEditorPreviewDrawParams& Params, FCameraDebugRenderer& Renderer) override;
+	GAMEPLAYCAMERAS_API virtual void OnDrawEditorPreview(const FCameraEditorPreviewDrawParams& Params, FCameraDebugRenderer& Renderer) override;
 #endif  // WITH_EDITOR
 
 #if UE_GAMEPLAY_CAMERAS_DEBUG
-	virtual void OnBuildDebugBlocks(const FCameraDebugBlockBuildParams& Params, FCameraDebugBlockBuilder& Builder) override;
+	GAMEPLAYCAMERAS_API virtual void OnBuildDebugBlocks(const FCameraDebugBlockBuildParams& Params, FCameraDebugBlockBuilder& Builder) override;
 #endif  // UE_GAMEPLAY_CAMERAS_DEBUG
 
 protected:
@@ -182,6 +182,16 @@ protected:
 	/** Wraps-up the update with optional operations. */
 	void EndFramingUpdate(const FCameraNodeEvaluationParams& Params, FCameraNodeEvaluationResult& OutResult);
 
+protected:
+
+	/**
+	 * Resolve the current target(s) into computed transform/bounds for framing.
+	 * Subclasses can override to provide alternate target sources (e.g. scene graph entities).
+	 * Default implementation reads the `TargetLocation` variable if set, then the `TargetInfos` array,
+	 * and finally falls back to the player controller's pawn.
+	 */
+	GAMEPLAYCAMERAS_API virtual bool AcquireTargetInfo(TSharedPtr<const FCameraEvaluationContext> EvaluationContext, const FCameraNodeEvaluationResult& InResult, TArray<FCameraActorComputedTargetInfo>& OutInfos);
+
 private:
 
 #if UE_GAMEPLAY_CAMERAS_DEBUG
@@ -193,7 +203,6 @@ private:
 	void ComputeCurrentState(const FCameraNodeEvaluationParams& Params, const FCameraNodeEvaluationResult& OutResult, const FTransform3d& LastFraming);
 	void ComputeDesiredState(const FCameraNodeEvaluationParams& Params, const FCameraNodeEvaluationResult& OutResult);
 
-	bool AcquireTargetInfo(TSharedPtr<const FCameraEvaluationContext> EvaluationContext, const FCameraNodeEvaluationResult& InResult, TArray<FCameraActorComputedTargetInfo>& OutInfos);
 	bool ComputeFinalTargetInfo(const FCameraPose& CameraPose, const FMatrix& ViewProjectionMatrix, FVector3d& OutWorldTarget, FVector2d& OutScreenTarget, FFramingZone& OutScreenBounds);
 	float ComputeScreenTargetSpeed(float DeltaTime, const FMatrix& ViewProjectionMatrix, const FVector3d& OldWorldTarget, const FVector3d& NewWorldTarget);
 	FVector2d ComputeAnticipatedScreenTarget(float DeltaTime, const FVector2d& InPreviousAnticipatedScreenTarget, const FVector2d& InScreenTarget);

@@ -18,35 +18,6 @@
 namespace UE::Cameras
 {
 
-class FPanningFramingCameraNodeEvaluator : public FBaseFramingCameraNodeEvaluator
-{
-	UE_DECLARE_CAMERA_NODE_EVALUATOR_EX(GAMEPLAYCAMERAS_API, FPanningFramingCameraNodeEvaluator, FBaseFramingCameraNodeEvaluator)
-
-protected:
-
-	virtual void OnInitialize(const FCameraNodeEvaluatorInitializeParams& Params, FCameraNodeEvaluationResult& OutResult) override;
-	virtual void OnRun(const FCameraNodeEvaluationParams& Params, FCameraNodeEvaluationResult& OutResult) override;
-
-#if UE_GAMEPLAY_CAMERAS_DEBUG
-	virtual void OnBuildDebugBlocks(const FCameraDebugBlockBuildParams& Params, FCameraDebugBlockBuilder& Builder) override;
-#endif  // UE_GAMEPLAY_CAMERAS_DEBUG
-
-private:
-
-	FTransform3d BuildPanningShotTransform(const FCameraPose& CameraPose) const;
-
-private:
-
-	TCameraParameterReader<bool> CanPanLaterallyReader;
-	TCameraParameterReader<bool> CanPanVerticallyReader;
-
-	FRotator3d PanningRotation;
-
-#if UE_GAMEPLAY_CAMERAS_DEBUG
-	FRotator3d DebugPanningCorrection;
-#endif  // UE_GAMEPLAY_CAMERAS_DEBUG
-};
-
 UE_DEFINE_CAMERA_NODE_EVALUATOR(FPanningFramingCameraNodeEvaluator)
 
 UE_DECLARE_CAMERA_DEBUG_BLOCK_START(GAMEPLAYCAMERAS_API, FPanningFramingCameraDebugBlock)

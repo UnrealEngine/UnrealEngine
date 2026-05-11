@@ -37,8 +37,8 @@ struct FCriticalDamper
 {
 public:
 
-	FCriticalDamper();
-	FCriticalDamper(float InW0);
+	GAMEPLAYCAMERAS_API FCriticalDamper();
+	GAMEPLAYCAMERAS_API FCriticalDamper(float InW0);
 
 	/**
 	 * Resets the initial conditions (aka the previous frame's state) of the

@@ -16,37 +16,6 @@
 namespace UE::Cameras
 {
 
-class FDollyFramingCameraNodeEvaluator : public FBaseFramingCameraNodeEvaluator
-{
-	UE_DECLARE_CAMERA_NODE_EVALUATOR_EX(GAMEPLAYCAMERAS_API, FDollyFramingCameraNodeEvaluator, FBaseFramingCameraNodeEvaluator)
-
-protected:
-
-	virtual void OnInitialize(const FCameraNodeEvaluatorInitializeParams& Params, FCameraNodeEvaluationResult& OutResult) override;
-	virtual void OnRun(const FCameraNodeEvaluationParams& Params, FCameraNodeEvaluationResult& OutResult) override;
-
-#if UE_GAMEPLAY_CAMERAS_DEBUG
-	virtual void OnBuildDebugBlocks(const FCameraDebugBlockBuildParams& Params, FCameraDebugBlockBuilder& Builder) override;
-#endif  // UE_GAMEPLAY_CAMERAS_DEBUG
-
-private:
-
-	FTransform3d BuildDollyShotTransform(const FCameraPose& CameraPose) const;
-	FVector3d ComputeFramingTranslation(const FCameraPose& CameraPose, TSharedPtr<const FCameraEvaluationContext> EvaluationContext);
-
-private:
-
-	TCameraParameterReader<bool> CanMoveLaterallyReader;
-	TCameraParameterReader<bool> CanMoveVerticallyReader;
-
-	FVector2d DollyPosition;
-
-#if UE_GAMEPLAY_CAMERAS_DEBUG
-	FVector3d DebugNextDesiredTarget;
-	FVector2d DebugDollyCorrection;
-#endif  // UE_GAMEPLAY_CAMERAS_DEBUG
-};
-
 UE_DEFINE_CAMERA_NODE_EVALUATOR(FDollyFramingCameraNodeEvaluator)
 
 UE_DECLARE_CAMERA_DEBUG_BLOCK_START(GAMEPLAYCAMERAS_API, FDollyFramingCameraDebugBlock)
