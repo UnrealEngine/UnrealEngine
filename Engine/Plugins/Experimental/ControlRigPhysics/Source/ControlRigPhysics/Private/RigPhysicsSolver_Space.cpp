@@ -162,31 +162,35 @@ FRigPhysicsSolver::FSimulationSpaceData FRigPhysicsSolver::UpdateSimulationSpace
 	// - not necessarily be the most accurate calculations! For example, we could use one-sided
 	// finite difference approximations, but this wouldn't necessarily be correct.
 
+	// The two velocities are central differences whose midpoints are Dt/2 and Dt + PrevDt/2 before
+	// "now", so they are (Dt + PrevDt)/2 apart - not Dt.
+	const float AccelerationDt = 0.5f * (SimulationSpaceState.Dt + SimulationSpaceState.PrevDt);
+
 	// World-space component linear velocity and acceleration
 	SimulationSpaceData.LinearVelocity = UE::PhysicsControl::CalculateLinearVelocity(
 		SimulationSpaceState.PrevSimulationSpaceTM.GetTranslation(),
 		SimulationSpaceState.SimulationSpaceTM.GetTranslation(), SimulationSpaceState.Dt);
-	const FVector PrevSpaceLinearVel = 
-		SimulationSpaceState.PrevDt < SMALL_NUMBER 
-		? SimulationSpaceData.LinearVelocity 
+	const FVector PrevSpaceLinearVel =
+		SimulationSpaceState.PrevDt < SMALL_NUMBER
+		? SimulationSpaceData.LinearVelocity
 		: UE::PhysicsControl::CalculateLinearVelocity(
 			SimulationSpaceState.PrevPrevSimulationSpaceTM.GetTranslation(),
 			SimulationSpaceState.PrevSimulationSpaceTM.GetTranslation(), SimulationSpaceState.PrevDt);
 	SimulationSpaceData.LinearAcceleration =
-		(SimulationSpaceData.LinearVelocity - PrevSpaceLinearVel) / SimulationSpaceState.Dt;
+		(SimulationSpaceData.LinearVelocity - PrevSpaceLinearVel) / AccelerationDt;
 
 	// World-space component angular velocity and acceleration
 	SimulationSpaceData.AngularVelocity = UE::PhysicsControl::CalculateAngularVelocity(
 		SimulationSpaceState.PrevSimulationSpaceTM.GetRotation(),
 		SimulationSpaceState.SimulationSpaceTM.GetRotation(), SimulationSpaceState.Dt);
-	const FVector PrevSpaceAngularVel = 
-		SimulationSpaceState.PrevDt < SMALL_NUMBER 
+	const FVector PrevSpaceAngularVel =
+		SimulationSpaceState.PrevDt < SMALL_NUMBER
 		? SimulationSpaceData.AngularVelocity
 		: UE::PhysicsControl::CalculateAngularVelocity(
 			SimulationSpaceState.PrevPrevSimulationSpaceTM.GetRotation(),
 			SimulationSpaceState.PrevSimulationSpaceTM.GetRotation(), SimulationSpaceState.PrevDt);
 	SimulationSpaceData.AngularAcceleration =
-		(SimulationSpaceData.AngularVelocity - PrevSpaceAngularVel) / SimulationSpaceState.Dt;
+		(SimulationSpaceData.AngularVelocity - PrevSpaceAngularVel) / AccelerationDt;
 
 	// Apply Z scale (applies to both linear velocity AND acceleration)
 	SimulationSpaceData.LinearVelocity.Z *= SpaceMotion.VerticalMotionScale;
