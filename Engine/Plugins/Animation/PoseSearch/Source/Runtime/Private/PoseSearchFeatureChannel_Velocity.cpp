@@ -163,17 +163,26 @@ void UPoseSearchFeatureChannel_Velocity::DebugDraw(const UE::PoseSearch::FDebugD
 #endif // WITH_EDITORONLY_DATA
 
 		const float LinearVelocityScale = bNormalize ? 15.f : 0.08f;
+		const float ArrowScale = 0.2f * LinearVelocityScale;
 
 		float PermutationSampleTimeOffset = 0.f;
 		float PermutationOriginTimeOffset = 0.f;
 		UPoseSearchFeatureChannel::GetPermutationTimeOffsets(PermutationTimeType, DrawParams.ExtractPermutationTime(PoseVector), PermutationSampleTimeOffset, PermutationOriginTimeOffset);
 		const EPermutationTimeType SamplePermutationTimeType = PermutationTimeType == EPermutationTimeType::UsePermutationTime ? EPermutationTimeType::UseSampleToPermutationTime : EPermutationTimeType::UseSampleTime;
+		const EPermutationTimeType OriginPermutationTimeType = SamplePermutationTimeType;
 
 		const FVector FeaturesVector = FFeatureVectorHelper::DecodeVector(PoseVector, ChannelDataOffset, ComponentStripping);
-		const FVector LinearVelocity = DrawParams.ExtractRotation(PoseVector, SampleTimeOffset, RootSchemaBoneIdx, SampleRole, SamplePermutationTimeType, SamplingAttributeId, PermutationSampleTimeOffset).RotateVector(FeaturesVector);
+		// velocity is encoded in OriginRole's root-bone space at OriginTime; rotate it back to world using that frame
+		const FQuat OriginRotation = DrawParams.ExtractRotation(PoseVector, OriginTimeOffset, RootSchemaBoneIdx, OriginRole, OriginPermutationTimeType, SamplingAttributeId, PermutationOriginTimeOffset);
+		const FVector LinearVelocity = OriginRotation.RotateVector(FeaturesVector);
 		const FVector BonePos = DrawParams.ExtractPosition(PoseVector, SampleTimeOffset, SchemaBoneIdx, SampleRole, SamplePermutationTimeType, SamplingAttributeId, PermutationSampleTimeOffset);
+		const FVector EndPos = BonePos + LinearVelocity * LinearVelocityScale;
 
-		DrawParams.DrawLine(BonePos, BonePos + LinearVelocity * LinearVelocityScale, Color);
+		DrawParams.DrawLine(BonePos, EndPos, Color);
+
+		const FVector SideVector = LinearVelocity.Cross(OriginRotation.RotateVector(FVector::UpVector));
+		DrawParams.DrawLine(EndPos, EndPos - (LinearVelocity - SideVector) * ArrowScale, Color);
+		DrawParams.DrawLine(EndPos, EndPos - (LinearVelocity + SideVector) * ArrowScale, Color);
 	}
 }
 #endif // ENABLE_DRAW_DEBUG
