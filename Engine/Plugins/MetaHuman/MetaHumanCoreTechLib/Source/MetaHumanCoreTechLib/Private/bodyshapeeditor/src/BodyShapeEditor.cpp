@@ -4448,6 +4448,12 @@ void BodyShapeEditor::ResetFaceState(State& State)
     EvaluateState(State);
 }
 
+void BodyShapeEditor::ClearJointDeltas(State& State)
+{
+    State.m->JointDeltas.setZero();
+    EvaluateState(State);
+}
+
 void BodyShapeEditor::Init(std::shared_ptr<BodyLogic<float>> bodyLogic,
     std::shared_ptr<BodyGeometry<float>> combinedBodyArchetypeGeometry,
     std::shared_ptr<RigLogic<float>> CombinedBodyRigLogic,

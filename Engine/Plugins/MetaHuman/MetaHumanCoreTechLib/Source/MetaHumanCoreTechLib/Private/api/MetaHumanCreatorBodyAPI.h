@@ -178,6 +178,7 @@ public:
 
     TITAN_API bool SetVertexDeltaScale(State& state, float VertexDeltaScale) const;
     TITAN_API bool ClearVertexDeltas(State& State) const;
+    TITAN_API bool ClearJointDeltas(State& State) const;
 
 	struct AdaptNeckSeamParams
     {

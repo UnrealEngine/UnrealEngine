@@ -1083,6 +1083,7 @@ void FMetaHumanCharacterBodyIdentity::FState::ResetBodyOnly()
 	check(Impl->MHCBodyState);
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyState->Clone();
 	Impl->MHCBodyAPI->ResetGuiControls(*NewBodyShapeState);
+	Impl->MHCBodyAPI->ClearJointDeltas(*NewBodyShapeState);
 
 	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::AdaptNeckSeamParams NeckSeamParams;
 	NeckSeamParams.seamLockSide = TITAN_NAMESPACE::SeamLockSide::Face;
