@@ -42,7 +42,6 @@
 #endif // WITH_EDITOR
 #include "LightMap.h"
 #include "ShadowMap.h"
-#include "AI/Navigation/NavAreaBase.h"
 #include "AI/Navigation/NavCollisionBase.h"
 #include "Engine/StaticMeshSocket.h"
 #include "AI/NavigationSystemBase.h"
@@ -218,7 +217,6 @@ UStaticMeshComponent::UStaticMeshComponent(const FObjectInitializer& ObjectIniti
 	bHasCustomNavigableGeometry = EHasCustomNavigableGeometry::Yes;
 	bOverrideNavigationExport = false;
 	bForceNavigationObstacle = true;
-	bOverrideNavAreaClass = false;
 	bSupportMeshPainting = true;
 	bEnableVertexColorMeshPainting = true;
 	bEnableTextureColorMeshPainting = true;
@@ -2010,14 +2008,6 @@ void UStaticMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 			ReleaseMaterialCacheTextures();
 			UpdateMaterialCacheTextures();
 		}
-
-		// Refresh navigation when the per-component nav-area override changes.
-		const FName ChangedName = PropertyThatChanged->GetFName();
-		if (ChangedName == GET_MEMBER_NAME_CHECKED(UStaticMeshComponent, bOverrideNavAreaClass) ||
-			ChangedName == GET_MEMBER_NAME_CHECKED(UStaticMeshComponent, NavAreaClass))
-		{
-			FNavigationSystem::UpdateComponentData(*this);
-		}
 	}
 
 	FBodyInstanceEditorHelpers::EnsureConsistentMobilitySimulationSettingsOnPostEditChange(this, PropertyChangedEvent);
@@ -3305,16 +3295,6 @@ void UStaticMeshComponent::GetNavigationData(FNavigationRelevantData& Data) cons
 bool UStaticMeshComponent::ShouldExportAsObstacle(const UNavCollisionBase& InNavCollision) const
 {
 	return bOverrideNavigationExport ? bForceNavigationObstacle : InNavCollision.IsDynamicObstacle();
-}
-
-bool UStaticMeshComponent::HasOverrideNavAreaClass() const
-{
-	return bOverrideNavAreaClass && NavAreaClass != nullptr;
-}
-
-TSubclassOf<UNavAreaBase> UStaticMeshComponent::GetOverrideNavAreaClass() const
-{
-	return HasOverrideNavAreaClass() ? NavAreaClass : nullptr;
 }
 
 bool UStaticMeshComponent::IsShown(const FEngineShowFlags& ShowFlags) const

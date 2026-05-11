@@ -13,7 +13,6 @@
 #include "Components/MeshComponent.h"
 #include "Components/ActorStaticMeshComponentInterface.h"
 #include "PackedNormal.h"
-#include "Templates/SubclassOf.h"
 #include "Templates/UniquePtr.h"
 #include "Runtime/Launch/Resources/Version.h"
 #include "UObject/RenderingObjectVersion.h"
@@ -34,7 +33,6 @@ class UStaticMesh;
 class UStaticMeshSocket;
 class UStaticMeshComponent;
 class UMaterialCacheVirtualTexture;
-class UNavAreaBase;
 class UNavCollisionBase;
 class UWorld;
 struct FConvexVolume;
@@ -247,16 +245,6 @@ public:
 	/** Allows overriding navigation export behavior per component: full collisions or dynamic obstacle */
 	UPROPERTY(transient)
 	uint8 bForceNavigationObstacle : 1;
-
-	/** If true, NavAreaClass on this component overrides any surface area class from the StaticMesh's NavCollision. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Navigation, AdvancedDisplay, meta = (InlineEditConditionToggle))
-	uint8 bOverrideNavAreaClass : 1;
-
-	/** Per-component NavArea applied to walkable triangles during navmesh rasterization.
-	 *  Active when bOverrideNavAreaClass is true and the component is not exporting as a dynamic obstacle.
-	 *  Mirrors UNavCollision::AreaClass + bUseSurfaceArea, but evaluated per component. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Navigation, AdvancedDisplay, meta = (EditCondition = "bOverrideNavAreaClass"))
-	TSubclassOf<UNavAreaBase> NavAreaClass;
 
 	/** Deprecated. Use bEnableVertexColorMeshPainting instead. */
 	UPROPERTY()
@@ -902,12 +890,6 @@ protected:
 	ENGINE_API virtual FPrimitiveSceneProxy* CreateStaticMeshSceneProxy(Nanite::FMaterialAudit& NaniteMaterials, bool bCreateNanite);
 
 	ENGINE_API bool ShouldExportAsObstacle(const UNavCollisionBase& InNavCollision) const;
-
-	/** True when this component contributes its own NavAreaClass for surface-area rasterization. */
-	ENGINE_API bool HasOverrideNavAreaClass() const;
-
-	/** Returns the per-component NavArea override (or null if not set). */
-	ENGINE_API TSubclassOf<UNavAreaBase> GetOverrideNavAreaClass() const;
 
 public:
 
