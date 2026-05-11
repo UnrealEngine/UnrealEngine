@@ -1258,6 +1258,14 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		FMetaHumanCrowdCollectionBodyBuildOutput& BodyBuildOutput = BodyCollectionBuildOutputs.FindOrAdd(BodyPair.Key);
 		BodyBuildOutput.ActorBodyMesh = CrowdEditorUtilities::ConstructMeshFromBundle(
 			BodyPair.Value, ActorBodyParams, Params.OuterForGeneratedAssets);
+
+		if (BodyBuildOutput.ActorBodyMesh && SourceDNAMesh)
+		{
+			if (UPhysicsAsset* SourcePhysicsAsset = SourceDNAMesh->GetPhysicsAsset())
+			{
+				BodyBuildOutput.ActorBodyMesh->SetPhysicsAsset(SourcePhysicsAsset);
+			}
+		}
 	}
 
 
