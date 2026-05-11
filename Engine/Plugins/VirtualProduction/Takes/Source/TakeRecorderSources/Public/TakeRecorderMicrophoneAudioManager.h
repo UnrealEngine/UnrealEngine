@@ -18,6 +18,8 @@ struct FTakeRecorderAudioSourceSettings;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnNotifySourcesOfDeviceChange, int);
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAudioInputDevicePropertyChanged, const FAudioInputDeviceProperty&, InAudioInputDevice);
+
 /** This class exposes the audio input device list via the project settings details. It does this in 
 *   conjunction with FAudioInputDevicePropertyCustomization. It also manages the IAudioCaptureEditor 
 *   object which handles the low level audio device recording.
@@ -37,14 +39,29 @@ public:
 	// End UObject Interface
 
 	/** Enumerates the audio devices present on the current machine */
+	UFUNCTION(BlueprintCallable, Category = "Take Recorder|Microphone Audio")
 	UE_API virtual void EnumerateAudioDevices(bool InForceRefresh = false) override;
 
 	/** Returns input channel count for currently selected audio device */
+	UFUNCTION(BlueprintPure, Category = "Take Recorder|Microphone Audio")
 	UE_API virtual int32 GetDeviceChannelCount() override;
 
 	/** The audio device to use for this microphone source */
-	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Source", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, BlueprintGetter = GetAudioInputDevice, BlueprintSetter = SetAudioInputDevice,
+	          Category = "Take Recorder|Microphone Audio", meta = (ShowOnlyInnerProperties))
 	FAudioInputDeviceProperty AudioInputDevice;
+
+	/** Returns the currently configured audio input device settings (device id, buffer size, default-device flag, cached device list). */
+	UFUNCTION(BlueprintPure, Category = "Take Recorder|Microphone Audio")
+	UE_API FAudioInputDeviceProperty GetAudioInputDevice() const;
+
+	/**
+	 * Sets the audio input device settings and notifies dependents — broadcasts OnNotifySourcesOfDeviceChange (so
+	 * every microphone source re-evaluates its channel) and OnAudioInputDeviceChanged (so UI customizations refresh).
+	 * Saves config when invoked on the CDO (the canonical instance returned by GetMutableDefault<>).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Take Recorder|Microphone Audio")
+	UE_API void SetAudioInputDevice(const FAudioInputDeviceProperty& InAudioInputDevice);
 
 	/** 
 	*  Calls StartRecording on the AudioRecorder object. This is called multiple times (once for each
@@ -69,6 +86,10 @@ public:
 
 	/** Accessor for the OnNotifySourcesOfDeviceChange delegate list */
 	FOnNotifySourcesOfDeviceChange& GetOnNotifySourcesOfDeviceChange() { return OnNotifySourcesOfDeviceChange; }
+
+	/** Fires after AudioInputDevice is modified — via editor edit or SetAudioInputDevice. */
+	UPROPERTY(BlueprintAssignable, Category = "Take Recorder|Microphone Audio")
+	FOnAudioInputDevicePropertyChanged OnAudioInputDevicePropertyChanged;
 
 private:
 

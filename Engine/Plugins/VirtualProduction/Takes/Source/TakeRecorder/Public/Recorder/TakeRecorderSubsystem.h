@@ -315,6 +315,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
 	UE_API virtual void SetPresetTargetRecordClass(const TSubclassOf<ULevelSequence> InClass) override;
 	// ~End ITakeRecorderSubsystem interface
+
+	/**
+	 * Retrieve Additional Settings Objects - eg. The Audio Input Device to access Microphone Recorder settings.
+	 */
+	UFUNCTION(BlueprintCallable, Category = TakeRecorder, meta = (DeterminesOutputType="SettingsType"))
+	UE_API UObject* GetAdditionalSettings(TSubclassOf<UObject> SettingsType);
 	
 	/**
 	 * Retrieve a multi-cast delegate that is triggered when a recording pre-initializes
