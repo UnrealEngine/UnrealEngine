@@ -362,7 +362,11 @@ protected:
 	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
-// for saveing/restoring the brush settings separately for each brush mode (Add, Replace, etc...)
+// for saving/restoring the brush settings separately for each brush mode (Add, Replace, etc...)
+// Note: Radius and FalloffMode are stored per-mode for serialization compatibility, but at
+// runtime they behave as shared values — every writer propagates to all four per-mode configs
+// (see USkinWeightsPaintToolProperties::SetSharedRadius / SetSharedFalloffMode) and
+// RestoreProperties forces all four entries into sync on load.
 USTRUCT()
 struct FSkinWeightBrushConfig
 {
@@ -464,6 +468,12 @@ public:
 	FSkinWeightBrushConfig BrushConfigMultiply;
 	UPROPERTY(Config)
 	FSkinWeightBrushConfig BrushConfigRelax;
+
+	// Radius and FalloffMode behave as shared brush state across all brush modes (matching the
+	// sculpt tool's pattern). Storage is still per-mode for config serialization compatibility;
+	// these setters propagate the value to every BrushConfig entry so the modes stay in lockstep.
+	UE_API void SetSharedRadius(float InRadius);
+	UE_API void SetSharedFalloffMode(EWeightBrushFalloffMode InFalloffMode);
 
 	UPROPERTY(EditAnywhere, Category = SkinWeightLayer, meta = (DisplayName = "Active Profile", GetOptions = GetTargetSkinWeightProfilesFunc))
 	FName SkinWeightProfileOption = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
