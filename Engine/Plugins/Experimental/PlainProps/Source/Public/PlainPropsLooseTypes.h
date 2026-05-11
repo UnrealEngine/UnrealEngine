@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "PlainPropsTypes.h"
+#include "PlainPropsSchemaTypes.h"
 #include "Memory/MemoryFwd.h"
 #include "Misc/Optional.h"
 
