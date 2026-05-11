@@ -3,6 +3,7 @@
 #include "UbaProcess.h"
 #include "UbaApplicationRules.h"
 #include "UbaDefinitions.h"
+#include "UbaEnvironment.h"
 #include "UbaFileAccessor.h"
 #include "UbaProtocol.h"
 #include "UbaProcessStats.h"
@@ -27,9 +28,13 @@
 #if PLATFORM_LINUX
 #include <sys/prctl.h>
 #include <sys/resource.h>
+#include <fcntl.h>
+#include <unistd.h>
 #elif PLATFORM_MAC
 #include <sys/types.h>
 #include <sys/sysctl.h>
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 extern char **environ;
@@ -2594,27 +2599,27 @@ namespace uba
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_init (%s)"), strerror(errno));
 			auto attrGuard = MakeGuard([&]() { posix_spawnattr_destroy(&attr); });
 
-			// We set process group because we want to make sure that all processes get killed when ctrl-c is pressed
-			// We also reset the signal mask because UBA threads block SIGINT, and posix_spawn inherits the calling
-			// thread's signal mask - meaning spawned children would never receive SIGINT from ctrl-c
+			// Reset signal mask because UBA threads block SIGINT, and posix_spawn inherits the calling
+			// thread's signal mask - meaning spawned children would never receive SIGINT from ctrl-c.
 			sigset_t emptymask;
 			sigemptyset(&emptymask);
 			res = posix_spawnattr_setsigmask(&attr, &emptymask);
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_setsigmask (%s)"), strerror(errno));
-			short spawnFlags = POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK;
+			short spawnFlags = POSIX_SPAWN_SETSIGMASK;
 
 			#if PLATFORM_MAC
 			// POSIX_SPAWN_CLOEXEC_DEFAULT closes all fds in the child that aren't explicitly
-			// set up via fileActions. This prevents a race on Mac where another thread can fork
-			// between pipe() and fcntl(FD_CLOEXEC), causing the child to inherit stray pipe fds
-			// and the parent to hang forever in poll() waiting for an EOF that never comes.
+			// set up via fileActions. Prevents a Mac race where another thread can fork between
+			// pipe() and fcntl(FD_CLOEXEC), causing the child to inherit stray pipe fds and the
+			// parent to hang forever in poll() waiting for an EOF that never comes.
 			spawnFlags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
 			#endif
 
 			res = posix_spawnattr_setflags(&attr, spawnFlags);
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_setflags (%s)"), strerror(errno));
-			res = posix_spawnattr_setpgroup(&attr, getpgrp());
-			UBA_ASSERTF(res == 0, TC("posix_spawnattr_setpgroup (%s)"), strerror(errno));
+			// Wrappers inherit host's pgid. Host-exit cleanup (SetupOrphanReaper's cgroup.kill or
+			// kill(-host_pgid) fallback) reaches every descendant; per-edge cleanup is the
+			// pdeathsig cascade in libUbaDetours.so plus the kill(leader) below in ~ProcessImpl.
 
 			posix_spawn_file_actions_t fileActions;
 			res = posix_spawn_file_actions_init(&fileActions);
@@ -2817,6 +2822,26 @@ namespace uba
 
 			m_nativeProcessHandle = (ProcHandle)1;
 			m_nativeProcessId = u32(processID);
+		#if PLATFORM_LINUX
+			// Place the wrapper in the session cgroup so cgroup.kill on host-exit reaches
+			// the wrapper AND every descendant atomically (kernel-enforced inheritance).
+			if (const char* cgroup = GetOrphanReaperCgroup(); cgroup && *cgroup)
+			{
+				char path[600];
+				int n = snprintf(path, sizeof(path), "%s/cgroup.procs", cgroup);
+				if (n > 0 && n < (int)sizeof(path))
+				{
+					int fd = ::open(path, O_WRONLY | O_CLOEXEC);
+					if (fd >= 0)
+					{
+						char buf[16];
+						int m = snprintf(buf, sizeof(buf), "%d\n", (int)processID);
+						if (m > 0) (void)::write(fd, buf, size_t(m));
+						::close(fd);
+					}
+				}
+			}
+		#endif
 
 			pipeGuard1.Execute();
 
@@ -2938,31 +2963,29 @@ namespace uba
 
 		if (cancel)
 		{
-			// Grandchildren are not our direct OS child; waitpid would return ECHILD.
-			// Their teardown is driven by their own parent process via the detour cancel event.
-			// On Linux: PR_SET_CHILD_SUBREAPER + PR_SET_PDEATHSIG cascade kills detoured grandchildren on parent death.
-			// On Mac: the detour's kqueue NOTE_EXIT watch on getppid() (UbaDetoursMainPosix.cpp) plays the same role —
-			// once the root dies here, each grandchild's kqueue thread fires and self-exits.
-			if (m_nativeProcessId && m_parentProcess == nullptr)
+			// Cancel the wrapper leader directly. Descendants die via the libUbaDetours.so pdeathsig
+			// cascade (Linux PR_SET_PDEATHSIG) / kqueue-on-getppid (macOS); anything that escapes is
+			// cleaned up by SetupOrphanReaper's cgroup.kill / kill(-host_pgid) at host exit.
+			if (m_parentProcess == nullptr && m_nativeProcessId)
 			{
-				kill((pid_t)m_nativeProcessId, SIGTERM);
-
+				pid_t leaderPid = (pid_t)m_nativeProcessId;
+				kill(leaderPid, SIGTERM);
 				int status = 0;
 				bool reaped = false;
-				for (int i = 0; i < 50 && !reaped; ++i) // poll ~500ms for graceful exit
+				for (int i = 0; i < 10 && !reaped; ++i) // ~100ms grace
 				{
-					pid_t r = waitpid((pid_t)m_nativeProcessId, &status, WNOHANG);
-					if (r == (pid_t)m_nativeProcessId)
+					pid_t r = waitpid(leaderPid, &status, WNOHANG);
+					if (r == leaderPid)
 						reaped = true;
 					else if (r == -1)
-						break; // ECHILD or error: nothing for us to reap
+						break;
 					else
 						Sleep(10);
 				}
 				if (!reaped)
 				{
-					kill((pid_t)m_nativeProcessId, SIGKILL);
-					if (waitpid((pid_t)m_nativeProcessId, &status, 0) == (pid_t)m_nativeProcessId)
+					kill(leaderPid, SIGKILL);
+					if (waitpid(leaderPid, &status, 0) == leaderPid)
 						reaped = true;
 				}
 				if (reaped)

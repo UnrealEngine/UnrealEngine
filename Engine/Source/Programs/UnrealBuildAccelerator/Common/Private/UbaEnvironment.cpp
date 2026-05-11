@@ -11,7 +11,10 @@
 #include <winternl.h>
 #elif PLATFORM_LINUX
 #include <sys/prctl.h>
+#include <sys/stat.h>
 #include <poll.h>
+#include <fcntl.h>
+#include <unistd.h>
 #ifndef __NR_pidfd_open
 #define __NR_pidfd_open 434
 #endif
@@ -22,6 +25,9 @@
 #include <mach/mach_host.h>
 #include <mach/mach.h>
 #include <sys/sysctl.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 #if PLATFORM_WINDOWS
@@ -33,6 +39,8 @@ typedef struct _PROCESSOR_POWER_INFORMATION {
     ULONG  MaxIdleState;
     ULONG  CurrentIdleState;
 } PROCESSOR_POWER_INFORMATION, *PPROCESSOR_POWER_INFORMATION;
+#else
+extern char** environ;
 #endif
 
 namespace uba
@@ -606,17 +614,68 @@ namespace uba
 	}
 
 	#if PLATFORM_LINUX
-	// Guarantee every UbaNinja descendant dies when UbaNinja exits (any cause,
-	// including SIGKILL/OOM). UbaNinja becomes pgrp leader; sidecar watchdog
-	// detaches from the pgrp, blocks on pidfd_open(parent), then pgrp-kills on
-	// parent exit. Beats PR_SET_PDEATHSIG alone: PDEATHSIG is reset on fork
-	// (window between fork and detour ctor) and only fires on REAL parent death.
+	// Session cgroup v2 path (empty when delegation isn't available). Wrappers join via
+	// cgroup.procs; cgroup.kill on host-exit reaches every descendant atomically.
+	static char g_orphanReaperCgroup[512];
+
+	const char* GetOrphanReaperCgroup() { return g_orphanReaperCgroup; }
+
+	// Build /sys/fs/cgroup<rel>/uba-<pid>/ from /proc/self/cgroup's v2 line `0::<rel>` and mkdir.
+	// Failure (EACCES/EROFS/no cgroupv2) → empty path → watchdog falls back to kill(-pgid).
+	static void TryCreateSessionCgroup()
+	{
+		int fd = ::open("/proc/self/cgroup", O_RDONLY | O_CLOEXEC);
+		if (fd < 0)
+			return;
+		char buf[1024];
+		ssize_t n = ::read(fd, buf, sizeof(buf) - 1);
+		::close(fd);
+		if (n <= 0)
+			return;
+		buf[n] = 0;
+		const char* line = buf;
+		while (line && *line)
+		{
+			if (line[0] == '0' && line[1] == ':' && line[2] == ':')
+			{
+				const char* path = line + 3;
+				const char* eol = path;
+				while (*eol && *eol != '\n') ++eol;
+				const char base[] = "/sys/fs/cgroup";
+				constexpr u32 baseLen = sizeof(base) - 1;
+				u32 rel = u32(eol - path);
+				if (baseLen + rel + 32 < sizeof(g_orphanReaperCgroup))
+				{
+					char tmp[sizeof(g_orphanReaperCgroup)];
+					int len = snprintf(tmp, sizeof(tmp), "%s%.*s/uba-%d", base, (int)rel, path, (int)::getpid());
+					if (len > 0 && ::mkdir(tmp, 0755) == 0)
+						memcpy(g_orphanReaperCgroup, tmp, size_t(len) + 1);
+				}
+				break;
+			}
+			while (*line && *line != '\n') ++line;
+			if (*line == '\n') ++line;
+		}
+	}
+
+	// Watchdog body. Args: $1=host_pid  $2=cgroup_path (empty if unavailable)  $3=host_pgid.
+	// Polls kill -0 every 0.2s; on host exit, cgroup.kill (atomic, kernel-enforced) or kill(-pgid).
+	static const char kWatchdogScript[] =
+		"while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; "
+		"if [ -n \"$2\" ] && [ -d \"$2\" ]; then "
+		"  printf 1 > \"$2/cgroup.kill\" 2>/dev/null; "
+		"  i=0; while [ $i -lt 20 ]; do rmdir \"$2\" 2>/dev/null && break; sleep 0.1; i=$((i+1)); done; "
+		"elif [ -n \"$3\" ]; then "
+		"  kill -TERM -- -\"$3\" 2>/dev/null; sleep 0.2; kill -KILL -- -\"$3\" 2>/dev/null; "
+		"fi";
+
+	// Guarantee every wrapper dies when the host exits — any cause, including SIGKILL/OOM/segfault.
+	// Cgroup v2 path is preferred (kernel-enforced, atomic); kill(-pgid) is fallback.
 	void SetupOrphanReaper()
 	{
-		// Best-effort; if EPERM we still run, just with a wider pgrp blast radius.
-		if (setpgid(0, 0) != 0 && errno != EPERM)
-		{
-		}
+		if (setpgid(0, 0) != 0 && errno != EPERM) {}
+
+		TryCreateSessionCgroup();
 
 		pid_t parentPid = getpid();
 		pid_t parentPgid = getpgrp();
@@ -626,39 +685,16 @@ namespace uba
 			return;
 		if (watcher == 0)
 		{
-			setpgid(0, 0);
+			setpgid(0, 0); // leave host's pgid so kill(-pgid) below can't hit us
 			prctl(PR_SET_NAME, (unsigned long)"uba-orphankill", 0, 0, 0);
 
-			int pidfd = (int)syscall(__NR_pidfd_open, parentPid, 0u);
-			if (pidfd >= 0)
-			{
-				struct pollfd pf;
-				pf.fd = pidfd;
-				pf.events = POLLIN;
-				pf.revents = 0;
-				while (poll(&pf, 1, -1) < 0 && errno == EINTR) {}
-				close(pidfd);
-			}
-			else
-			{
-				// Kernels < 5.3: poll getppid(); reparent to init = parent died.
-				while (getppid() == parentPid)
-				{
-					struct timespec ts;
-					ts.tv_sec = 0;
-					ts.tv_nsec = 200 * 1000 * 1000;
-					nanosleep(&ts, nullptr);
-				}
-			}
-
-			// SIGTERM, brief grace, then SIGKILL the original pgrp.
-			kill(-parentPgid, SIGTERM);
-			struct timespec ts;
-			ts.tv_sec = 0;
-			ts.tv_nsec = 200 * 1000 * 1000;
-			nanosleep(&ts, nullptr);
-			kill(-parentPgid, SIGKILL);
-			_exit(0);
+			char hostStr[16], pgidStr[16];
+			snprintf(hostStr, sizeof(hostStr), "%d", (int)parentPid);
+			snprintf(pgidStr, sizeof(pgidStr), "%d", (int)parentPgid);
+			const char* cgroupArg = g_orphanReaperCgroup[0] ? g_orphanReaperCgroup : "";
+			char* argv[] = { (char*)"uba-orphankill", (char*)"-c", (char*)kWatchdogScript, (char*)"uba-orphankill", hostStr, (char*)cgroupArg, pgidStr, nullptr };
+			execve("/bin/sh", argv, ::environ);
+			_exit(127);
 		}
 	}
 	#endif

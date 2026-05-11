@@ -35,6 +35,10 @@ namespace uba
 
 	#if PLATFORM_LINUX
 	void SetupOrphanReaper();
+	// Cgroup v2 path created by SetupOrphanReaper on Linux when delegation works,
+	// else empty. Callers add spawned wrapper pids to <path>/cgroup.procs so the
+	// orphan-reaper's cgroup.kill on host-exit reaches every descendant atomically.
+	const char* GetOrphanReaperCgroup();
 	#endif
 
 	#if PLATFORM_WINDOWS
