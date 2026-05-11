@@ -85,26 +85,6 @@ enum class ETransactionResult
 
 	// The transaction aborted because of an explicit call to CascadingAbortTransaction.
 	AbortedByCascadingAbort = autortfm_transaction_aborted_by_cascading_abort,
-
-	// A transaction was rejected because a new transaction nest was attempted
-	// after a cascading abort or cascading retry.
-	RejectedTransactDuringUnwind = autortfm_transaction_rejected_during_unwind,
-
-	// A transaction was rejected because a new transaction nest was attempted
-	// (via OnCommit) while the current transaction was being committed.
-	RejectedTransactDuringCommit = autortfm_transaction_rejected_during_commit,
-
-	// A transaction was rejected because a new transaction nest was attempted
-	// (via OnAbort) while the current transaction was being aborted.
-	RejectedTransactDuringAbort = autortfm_transaction_rejected_during_abort,
-
-	// A transaction was rejected because a new transaction nest was attempted
-	// (via OnRetry) while the current transaction was being retried.
-	RejectedTransactDuringRetry = autortfm_transaction_rejected_during_retry,
-
-	// A transaction was rejected because a new transaction nest was attempted
-	// (via OnComplete) while the current transaction was being retried.
-	RejectedTransactDuringCompletion = autortfm_transaction_rejected_during_complete,
 };
 
 // Returns true if the given ETransactionResult represents a transaction that
@@ -120,11 +100,6 @@ inline bool HasAborted(ETransactionResult State)
 		case ETransactionResult::AbortedByRequest:
 		case ETransactionResult::AbortedByLanguage:
 		case ETransactionResult::AbortedByCascadingAbort:
-		case ETransactionResult::RejectedTransactDuringUnwind:
-		case ETransactionResult::RejectedTransactDuringCommit:
-		case ETransactionResult::RejectedTransactDuringAbort:
-		case ETransactionResult::RejectedTransactDuringRetry:
-		case ETransactionResult::RejectedTransactDuringCompletion:
 			break;
 	}
 	return true;

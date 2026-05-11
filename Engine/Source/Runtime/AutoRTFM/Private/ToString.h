@@ -61,16 +61,6 @@ inline const char* ToString(ETransactionResult Result)
 			return "AbortedByRequest";
 		case ETransactionResult::AbortedByLanguage:
 			return "AbortedByLanguage";
-		case ETransactionResult::RejectedTransactDuringUnwind:
-			return "RejectedTransactDuringUnwind";
-		case ETransactionResult::RejectedTransactDuringCommit:
-			return "RejectedTransactDuringCommit";
-		case ETransactionResult::RejectedTransactDuringAbort:
-			return "RejectedTransactDuringAbort";
-		case ETransactionResult::RejectedTransactDuringRetry:
-			return "RejectedTransactDuringRetry";
-		case ETransactionResult::RejectedTransactDuringCompletion:
-			return "RejectedTransactDuringCompletion";
 		case ETransactionResult::AbortedByCascadingAbort:
 			return "AbortedByCascadingAbort";
 	}

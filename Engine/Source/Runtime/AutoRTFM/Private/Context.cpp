@@ -338,19 +338,17 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 	switch (Status)
 	{
 		[[unlikely]] case EContextStatus::Unwinding:
-			return ETransactionResult::RejectedTransactDuringUnwind;
+			AUTORTFM_FATAL("Cannot start a transaction while unwinding from an aborted transaction");
 		[[unlikely]] case EContextStatus::Committing:
-			return ETransactionResult::RejectedTransactDuringCommit;
+			AUTORTFM_FATAL("Cannot start a transaction while committing another transaction");
 		[[unlikely]] case EContextStatus::Aborting:
-			return ETransactionResult::RejectedTransactDuringAbort;
+			AUTORTFM_FATAL("Cannot start a transaction while aborting another transaction");
 		[[unlikely]] case EContextStatus::Retrying:
-			return ETransactionResult::RejectedTransactDuringRetry;
+			AUTORTFM_FATAL("Cannot start a transaction while retrying another transaction");
 		[[unlikely]] case EContextStatus::Completing:
-			return ETransactionResult::RejectedTransactDuringCompletion;
+			AUTORTFM_FATAL("Cannot start a transaction while completing another transaction");
 
-		case EContextStatus::Idle:
-		case EContextStatus::OnTrack:
-		case EContextStatus::InStaticLocalInitializer:
+		default:
 			break;
 	}
 

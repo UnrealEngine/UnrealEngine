@@ -49,11 +49,6 @@ extern "C"
 		autortfm_transaction_committed,
 		autortfm_transaction_aborted_by_request,
 		autortfm_transaction_aborted_by_language,
-		autortfm_transaction_rejected_during_unwind,
-		autortfm_transaction_rejected_during_commit,
-		autortfm_transaction_rejected_during_abort,
-		autortfm_transaction_rejected_during_retry,
-		autortfm_transaction_rejected_during_complete,
 		autortfm_transaction_aborted_by_cascading_abort,
 		autortfm_transaction_aborted_by_cascading_retry,
 	} autortfm_transaction_status;
