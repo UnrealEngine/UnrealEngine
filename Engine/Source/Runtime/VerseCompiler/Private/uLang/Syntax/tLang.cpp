@@ -507,7 +507,15 @@ namespace Verse
 
         void visit(const Vst::Snippet& node)
         {
+            for (const Vst::TNodeRef<Vst::Node>& CommentNode : node.GetPrefixComments())
+            {
+                Vst::Node::VisitWith(CommentNode, *this);
+            }
             VisitExpressionList(node.GetChildren(), node.GetForm() == Vst::Clause::EForm::NoSemicolonOrNewline ? ", " : "");
+            for (const Vst::TNodeRef<Vst::Node>& CommentNode : node.GetPostfixComments())
+            {
+                Vst::Node::VisitWith(CommentNode, *this);
+            }
         }
 
         void visit(const Vst::PrefixOpLogicalNot& node)
