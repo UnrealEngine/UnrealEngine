@@ -70,14 +70,29 @@ static Vector<ControlInitializer> createInitialControlValues(const dna::Reader* 
     const auto controlCount = rawControlCount + psdControlCount + mlControlCount + rbfControlCount;
     Vector<ControlInitializer> initialValues{memRes};
     initialValues.reserve(controlCount - rawControlCount);
-    for (std::uint16_t solverIndex = {}; solverIndex < reader->getRBFSolverCount(); ++solverIndex) {
-        const auto solverRawControlIndices = reader->getRBFSolverRawControlIndices(solverIndex);
-        for (const auto rawControlIndex : solverRawControlIndices) {
+
+    const auto addQuaternionRawControls = [&](ConstArrayView<std::uint16_t> rawControlIndices) {
+        for (const auto rawControlIndex : rawControlIndices) {
             const auto rawControlName = reader->getRawControlName(rawControlIndex);
             if (endsWith(rawControlName, wSuffix) || endsWith(rawControlName, qwSuffix)) {
                 initialValues.push_back({rawControlIndex, 1.0f});
             }
         }
+    };
+
+    for (std::uint16_t solverIndex = {}; solverIndex < reader->getRBFSolverCount(); ++solverIndex) {
+        const auto solverRawControlIndices = reader->getRBFSolverRawControlIndices(solverIndex);
+        addQuaternionRawControls(solverRawControlIndices);
+    }
+
+    for (std::uint16_t twistIndex = {}; twistIndex < reader->getTwistCount(); ++twistIndex) {
+        const auto twistInputIndices = reader->getTwistInputControlIndices(twistIndex);
+        addQuaternionRawControls(twistInputIndices);
+    }
+
+    for (std::uint16_t swingIndex = {}; swingIndex < reader->getSwingCount(); ++swingIndex) {
+        const auto swingInputIndices = reader->getSwingInputControlIndices(swingIndex);
+        addQuaternionRawControls(swingInputIndices);
     }
 
     const auto mlCtrlOffset = rawControlCount + psdControlCount;

@@ -101,7 +101,7 @@ inline CPUFeatures getCPUFeatures() {
         #if defined(__APPLE__)
 static bool getsysctlflag(const char* name) {
     unsigned int enabled = {};
-    std::size_t enabledSize = sizeof(enabled);
+    size_t enabledSize = sizeof(enabled);
     return sysctlbyname(name, &enabled, &enabledSize, nullptr, 0) == 0 && enabled;
 }
 
