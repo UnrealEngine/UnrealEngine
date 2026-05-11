@@ -13,6 +13,7 @@
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Engine/World.h"
+#include "LevelInstance/LevelInstanceInterface.h"
 #include "Selection.h"
 
 namespace UE::Editor::DataStorage::ActorFolders
@@ -24,6 +25,111 @@ namespace UE::Editor::DataStorage::ActorFolders
 		// Kept private on purpose because actor folders and non-actor folders are mapped under different domains and keys and we want the user to go through
 		// LookupMappedRow instead of needing to know which one a folder is
 		static const FName MappingDomain("ActorFolders");
+		
+		// Internal helper to get the parent for an actor, since the FolderToIgnore argument is only used internally and not something we want to expose
+		// on the public function
+		bool GetEditorParentForActor_Internal(const AActor* InActor, FName& OutParentMappingDomain, FMapKey& OutParentMappingKey, const FFolder& FolderToIgnore)
+		{
+			// For the editor hierarchy, the order to check is Parent Actor -> Folder -> Level Instance -> Owning Level -> Owning World
+			if (const AActor* ParentActor = InActor->GetSceneOutlinerParent())
+			{
+				// Currently the editor hierarchy for actors mirrors 
+				if (ParentActor->IsListedInSceneOutliner())
+				{
+					OutParentMappingDomain = ICompatibilityProvider::ObjectMappingDomain;
+					OutParentMappingKey = FMapKey(ParentActor);
+					return true;
+				}
+			}
+		
+			FFolder Folder = InActor->GetFolder();
+			
+			// If this folder is meant to be ignored, get the next parent folder instead
+			if (!Folder.IsNone() && Folder == FolderToIgnore)
+			{
+				Folder = Folder.GetParent();
+			}
+			
+			if (!Folder.IsNone())
+			{
+				OutParentMappingDomain = GetFolderMappingDomain(Folder);
+				OutParentMappingKey = GetFolderIndex(Folder);
+				return true;
+			}
+		
+			// Check level instance through the folder's root object
+			if (ILevelInstanceInterface* OwningLevelInstance = Cast<ILevelInstanceInterface>(Folder.GetRootObjectPtr()))
+			{
+				AActor* OwningActor = CastChecked<AActor>(OwningLevelInstance);
+				OutParentMappingDomain = ICompatibilityProvider::ObjectMappingDomain;
+				OutParentMappingKey = FMapKey(OwningActor);
+				return true;
+			}
+
+			if (const ULevel* ParentLevel = InActor->GetLevel())
+			{
+				OutParentMappingDomain = ICompatibilityProvider::ObjectMappingDomain;
+				OutParentMappingKey = FMapKey(ParentLevel);
+				return true;
+			}
+
+			if (const UWorld* ParentWorld = InActor->GetWorld())
+			{
+				OutParentMappingDomain = ICompatibilityProvider::ObjectMappingDomain;
+				OutParentMappingKey = FMapKey(ParentWorld);
+				return true;
+			}
+		
+			return false;
+		}
+		
+		void FixupChildActorsOnFolderDelete(ICoreProvider* Storage, const FFolder& Folder)
+		{
+			RowHandle FolderRow = LookupMappedRow(Storage, Folder);
+			FHierarchyHandle FolderHierarchy = Storage->FindHierarchyByName("EditorObjectHierarchy");
+			FRowHandleArray ChildActors;
+			
+			// Grab all actors in this folder
+			Storage->IterateChildren(FolderHierarchy, FolderRow, [&ChildActors](const ICoreProvider& Context, RowHandle ChildRow)
+				{
+					if (Context.HasColumns<FTypedElementActorTag>(ChildRow))
+					{
+						ChildActors.Add(ChildRow);
+					}
+					return true;
+				});
+
+			for (RowHandle ChildRow : ChildActors.GetRows())
+			{
+				if (const FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(ChildRow))
+				{
+					if (AActor* Actor = Cast<AActor>(ObjectColumn->Object))
+					{
+						FName ParentMappingDomain;
+						FMapKey ParentIdKey;
+							
+						// We want to update the hierarchy of this actor as it would be AFTER this folder is deleted, so we set 
+						// FolderToIgnore == Folder
+						if (GetEditorParentForActor_Internal(Actor, ParentMappingDomain, ParentIdKey, Folder))
+						{
+							RowHandle NewParentRow = Storage->LookupMappedRow(ParentMappingDomain, ParentIdKey);
+								
+							if (Storage->IsRowAvailable(NewParentRow))
+							{
+								Storage->SetParentRow(FolderHierarchy, ChildRow, NewParentRow);
+							}
+						}
+						
+						// This is a workaround for lack of proper undo/redo support. We'll set an unresolved parent for the actor with the mapping
+						// index of the folder we are deleting. This makes it so when if the folder comes back because of undo/redo the actor 
+						// is moved back to it.
+						// If an undo/redo never happens the actor will simply continue to exist under the next viable parent we just set before this
+						// until another sync event calls SetParent() or SetUnresolvedParent() to overwrite this
+						Storage->SetUnresolvedParent(FolderHierarchy, ChildRow, GetFolderIndex(Folder), GetFolderMappingDomain(Folder));
+					}
+				}
+			}
+		}
 		
 		RowHandle RegisterFolder_Internal(ICoreProvider* Storage, const FFolder& Folder)
 		{
@@ -62,8 +168,13 @@ namespace UE::Editor::DataStorage::ActorFolders
 			
 			if (Folder.GetActorFolder())
 			{
+				// Child actors are not dirtied when an actor folder is deleted, so we need to manually fix up their hierarchy in TEDS and
+				// handle the actor folder coming back because of undo/redo
+				FixupChildActorsOnFolderDelete(Storage, Folder);
+				
 				ICompatibilityProvider* StorageCompat = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 				StorageCompat->RemoveCompatibleObjectExplicit(Folder.GetActorFolder());
+				
 			}
 			else
 			{
@@ -358,5 +469,10 @@ namespace UE::Editor::DataStorage::ActorFolders
 				.SetChildElementInclusionMethod(ETypedElementChildInclusionMethod::Recursive);
 			SelectionSet->SelectElement(Handle, SelectionOptions);
 		}
+	}
+	
+	bool GetEditorParentForActor(const AActor* InActor, FName& OutParentMappingDomain, FMapKey& OutParentMappingKey)
+	{
+		return Private::GetEditorParentForActor_Internal(InActor, OutParentMappingDomain, OutParentMappingKey, FFolder());
 	}
 }
