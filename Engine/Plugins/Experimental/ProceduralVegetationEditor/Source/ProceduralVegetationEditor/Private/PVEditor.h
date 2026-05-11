@@ -59,9 +59,10 @@ protected:
 	virtual bool CanToggleInspected() const override;
 
 	virtual TSharedRef<SPCGEditorViewport> CreateViewportWidget(int32 Index) override;
+	
+	virtual void SetupModeTools(FAssetEditorModeManager* InModeTools) override;
 
 	virtual void OnNodeToolStarted(UPCGEditorGraphNodeBase* InteractiveNode) override;
-	virtual void OnNodeToolEnded(UPCGEditorGraphNodeBase* InteractiveNode) override;
 	// ~End FPCGEditor interface
 
 	static TSharedRef<SCollectionSpreadSheetWidget> CreateCollectionSpreadSheetWidget();

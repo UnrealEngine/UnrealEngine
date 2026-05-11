@@ -353,6 +353,9 @@ protected:
 
 	/** Create a new viewport widget for the given index. Can be subclassed to have customization around the viewport. */
 	PCGEDITOR_API virtual TSharedRef<SPCGEditorViewport> CreateViewportWidget(int32 Index = 0);
+	
+	/** Set up AssetEditorModeManager with required Tool Contexts. */
+	PCGEDITOR_API virtual void SetupModeTools(FAssetEditorModeManager* InModeTools);
 
 	/** Returns viewport at specified index if it exists, nullptr otherwise */
 	PCGEDITOR_API TSharedPtr<SPCGEditorViewport> GetViewportWidget(int32 Index) const;
