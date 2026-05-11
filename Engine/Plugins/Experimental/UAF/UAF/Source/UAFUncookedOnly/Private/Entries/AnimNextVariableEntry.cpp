@@ -281,6 +281,16 @@ void UAnimNextVariableEntry::PostLoad()
 	Super::PostLoad();
 }
 
+void UAnimNextVariableEntry::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	if (!bDuplicateForPIE)
+	{
+		Guid = FGuid::NewGuid();
+	}
+}
+
 #if WITH_EDITOR
 
 void UAnimNextVariableEntry::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
