@@ -3620,10 +3620,10 @@ UObject* StaticAllocateObject
 #endif
 
 			// It's not safe to access the object from other threads while it's being destroyed and reconstucted so simulate GC behavior and lock
-			if (IsInGameThread() && GCGuard)
+			if (IsInGameThread())
 			{
 				// Take the GC lock if the object is still being async loaded to avoid any race condition, otherwise we don't care about the lock
-				if (Obj->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
+				if (GCGuard && Obj->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
 				{
 					GCGuard->Lock();
 				}
