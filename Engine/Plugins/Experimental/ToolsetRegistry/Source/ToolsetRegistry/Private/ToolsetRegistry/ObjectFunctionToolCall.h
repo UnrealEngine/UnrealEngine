@@ -8,6 +8,7 @@
 #include "Misc/TVariant.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Class.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
@@ -69,10 +70,10 @@ namespace UE::ToolsetRegistry
 			TOptional<FFunctionInputParamsJson>(),
 			TSharedPtr<FToolCallExceptionHandler> ExceptionHandler = nullptr) const;
 
-		/** Accessors */
+		/** Returns the wrapped UFunction, or nullptr if it has been destroyed. */
 		const UFunction* GetFunction() const
 		{
-			return Function;
+			return Function.Get();
 		}
 
 	private:
@@ -81,8 +82,12 @@ namespace UE::ToolsetRegistry
 
 		FJsonValueOrError MakeResult(FJsonValueOrError&& ValueOrError) const;
 
-		TNotNull<UObject*> InstanceObject;
-		TNotNull<UFunction*> Function;
+		TWeakObjectPtr<UObject> InstanceObject;
+		TWeakObjectPtr<UFunction> Function;
+
+		// Cached so error messages still work after the UFunction has been destroyed.
+		FString FunctionName;
+
 		TSharedPtr<FJsonObject> FunctionSchemaJsonObject;
 	};
 }

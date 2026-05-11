@@ -58,13 +58,19 @@ namespace UE::ToolsetRegistry
 		Schema->SetStringField(FString(TEXT("description")), GetToolsetDescription());
 
 		TArray<TSharedPtr<FJsonValue>> ToolsArray;
-		for (TMap<FString, TSharedPtr<FObjectFunctionToolCall>>::TConstIterator 
+		for (TMap<FString, TSharedPtr<FObjectFunctionToolCall>>::TConstIterator
 			ToolsIter = Tools.CreateConstIterator(); ToolsIter; ++ToolsIter)
 		{
 			if (const FObjectFunctionToolCall* const ToolCall = ToolsIter.Value().Get())
 			{
 				const UFunction* const Function = ToolCall->GetFunction();
-				check(Function);
+				if (!Function)
+				{
+					UE_LOG(LogToolsetRegistry, Verbose,
+						TEXT("Skipping schema for '%s' in toolset '%s': UFunction no longer valid."),
+						*ToolsIter.Key(), *ToolsetName);
+					continue;
+				}
 
 				const TSharedPtr<FJsonObject> ToolEntry =
 					UE::ToolsetRegistry::Internal::ToolsetJson::StructToJsonSchema(Function);

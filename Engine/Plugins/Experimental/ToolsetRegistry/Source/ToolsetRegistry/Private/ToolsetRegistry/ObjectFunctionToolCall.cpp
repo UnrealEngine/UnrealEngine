@@ -260,9 +260,10 @@ namespace UE::ToolsetRegistry
 	FObjectFunctionToolCall::FObjectFunctionToolCall(
 		TNotNull<UObject*> InInstanceObject, TNotNull<UFunction*> InFunction) :
 		InstanceObject(InInstanceObject),
-		Function(InFunction)
+		Function(InFunction),
+		FunctionName(InFunction->GetName())
 	{
-		FunctionSchemaJsonObject = ToolsetJson::StructToJsonSchema(Function);
+		FunctionSchemaJsonObject = ToolsetJson::StructToJsonSchema(InFunction);
 		check(FunctionSchemaJsonObject);
 	}
 
@@ -285,6 +286,14 @@ namespace UE::ToolsetRegistry
 		const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson,
 		TSharedPtr<FToolCallExceptionHandler> ExceptionHandler) const
 	{
+		UFunction* LiveFunction = Function.Get();
+		UObject* LiveInstance = InstanceObject.Get();
+		if (!LiveFunction || !LiveInstance)
+		{
+			return FJsonValueOrErrorFuture::MakeError(FString::Printf(
+				TEXT("Function \"%s\" is no longer available."), *FunctionName));
+		}
+
 		// Get function input params JSON as a JSON object.
 		TSharedPtr<FJsonObject> FunctionInputParamsJsonObject;
 		FJsonValueOrError JsonValueOrError =
@@ -298,16 +307,16 @@ namespace UE::ToolsetRegistry
 		// Allocate the frame memory.
 		uint8* FrameMemory;
 		{
-			// Invoke must use properties size, because it's allocating locals, 
+			// Invoke must use properties size, because it's allocating locals,
 			// i.e. for script functions.
-			const int32 FrameSize = Function->PropertiesSize;
+			const int32 FrameSize = LiveFunction->PropertiesSize;
 			FrameMemory = static_cast<uint8*>(FMemory_Alloca_Aligned(FrameSize,
-				Function->GetMinAlignment()));
+				LiveFunction->GetMinAlignment()));
 			FMemory::Memzero(FrameMemory, FrameSize);
 		}
 
 		// We need to manually allocate each property in the frame memory.
-		for (TFieldIterator<FProperty> It(Function); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+		for (TFieldIterator<FProperty> It(LiveFunction); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
 		{
 			if (const FProperty* ParameterProp = *It;
 				!ParameterProp->HasAnyPropertyFlags(CPF_ZeroConstructor))
@@ -319,9 +328,9 @@ namespace UE::ToolsetRegistry
 		// When we exit, we need to manually destroy each property in the frame memory.
 		ON_SCOPE_EXIT
 		{
-			// Invoke will destroy locals, but caller owns parameters. This should also 
+			// Invoke will destroy locals, but caller owns parameters. This should also
 			// destroy the result parameter.
-			for (TFieldIterator<FProperty> It(Function);
+			for (TFieldIterator<FProperty> It(LiveFunction);
 				It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
 			{
 				It->DestroyValue_InContainer(FrameMemory);
@@ -334,15 +343,15 @@ namespace UE::ToolsetRegistry
 		// StackFrame must be set up before calling JsonDataToStruct so that errors raised via
 		// RaiseScriptError during input validation can be reliably detected for C++ tool calls (Python tool
 		// calls get a stack frame set up by the scripting runtime).
-		FFrame StackFrame(InstanceObject, Function, FrameMemory, nullptr,
-			Function->ChildProperties);
+		FFrame StackFrame(LiveInstance, LiveFunction, FrameMemory, nullptr,
+			LiveFunction->ChildProperties);
 
 		// Copy the function input params memory into the function's frame memory.
 		if (FrameMemory &&
 			!ToolsetJson::JsonDataToStruct(
-				FunctionInputParamsJsonObject.ToSharedRef(), Function, FrameMemory))
+				FunctionInputParamsJsonObject.ToSharedRef(), LiveFunction, FrameMemory))
 		{
-			// Caller error. Ill-formed incoming function input params JSON. 
+			// Caller error. Ill-formed incoming function input params JSON.
 			return FJsonValueOrErrorFuture::MakeError(FString::Printf(TEXT(
 				"Function \"%s\", "
 				"could not convert incoming function input params Json to a UStruct. "
@@ -350,7 +359,7 @@ namespace UE::ToolsetRegistry
 				"types.\n"
 				"Function input params Json -\n"
 				"%s"),
-				*Function->GetName(),
+				*FunctionName,
 				*JsonToString(FunctionInputParamsJsonObject.ToSharedRef())));
 		}
 
@@ -363,21 +372,21 @@ namespace UE::ToolsetRegistry
 					FString::Printf(TEXT("Parameter error: %s."), *ErrorMessage));
 		}
 
-		// In case this is a Blueprint function that has a world context object parameter, 
+		// In case this is a Blueprint function that has a world context object parameter,
 		// give that parameter (in the frame memory) the World.
-		MaybeSetWorldContextPropertyInFrameMemory(Function, FrameMemory);
+		MaybeSetWorldContextPropertyInFrameMemory(LiveFunction, FrameMemory);
 
-		// If the function has out parameters, fill the stack frame's out parameter info with the 
+		// If the function has out parameters, fill the stack frame's out parameter info with the
 		// info for those params.
-		if (Function->HasAnyFunctionFlags(FUNC_HasOutParms))
+		if (LiveFunction->HasAnyFunctionFlags(FUNC_HasOutParms))
 		{
 			FOutParmRec** LastOut = &StackFrame.OutParms;
-			for (FProperty* Property = (FProperty*)(Function->ChildProperties);
+			for (FProperty* Property = (FProperty*)(LiveFunction->ChildProperties);
 				Property && (Property->PropertyFlags & (CPF_Parm)) == CPF_Parm;
 				Property = (FProperty*)Property->Next)
 			{
 				// This is used for optional parameters - the destination address for out parameter
-				// values is  the address of the calling function so we'll need to know which 
+				// values is  the address of the calling function so we'll need to know which
 				// address to use if we need to evaluate the default param value expression located
 				// in the new function's bytecode.
 				if (Property->HasAnyPropertyFlags(CPF_OutParm))
@@ -409,12 +418,12 @@ namespace UE::ToolsetRegistry
 			}
 		}
 
-		const bool bHasReturnParam = (Function->ReturnValueOffset != MAX_uint16);
+		const bool bHasReturnParam = (LiveFunction->ReturnValueOffset != MAX_uint16);
 		uint8* ReturnValueAddress = (bHasReturnParam ?
-			(FrameMemory + Function->ReturnValueOffset) : nullptr);
-		Function->Invoke(InstanceObject, StackFrame, ReturnValueAddress);
+			(FrameMemory + LiveFunction->ReturnValueOffset) : nullptr);
+		LiveFunction->Invoke(LiveInstance, StackFrame, ReturnValueAddress);
 
-		FProperty* ReturnProperty = Function->GetReturnProperty();
+		FProperty* ReturnProperty = LiveFunction->GetReturnProperty();
 
 		auto MaybeToolCallAsyncResult =
 			ReturnProperty
@@ -429,7 +438,7 @@ namespace UE::ToolsetRegistry
 				return FJsonValueOrErrorFuture::MakeError(
 					FString::Printf(
 						TEXT("%s failed to return a UToolCallAsyncResult instance."),
-						*Function->GetName()));
+						*FunctionName));
 			}
 			TStrongObjectPtr<UToolCallAsyncResultFutureHandler>
 				ToolCallAsyncResultFutureHandler =
@@ -461,7 +470,7 @@ namespace UE::ToolsetRegistry
 			return MakeError(
 				FString::Printf(
 					TEXT("Function \"%s\": could not convert return value to JSON."),
-					*Function->GetName()));
+					*FunctionName));
 		}
 
 		// According to the output schema: all returned values are required to be wrapped in a
@@ -486,12 +495,12 @@ namespace UE::ToolsetRegistry
 			FunctionSchemaJsonObject->TryGetObjectField(
 				TEXT("inputSchema"), FunctionSchemaInputSchemaJsonObjectPtr))
 		{
-			// TODO - We should ultimately be fully validating the function input params JSON 
-			// against the function schema's input schema JSON instead of this. This isn't 
+			// TODO - We should ultimately be fully validating the function input params JSON
+			// against the function schema's input schema JSON instead of this. This isn't
 			// validating type compatibility, only checking existence of params.
 			if (FString ErrorString;
 				!AreAllRequiredFunctionInputParamsProvided(
-					Function->GetName(),
+					FunctionName,
 					FunctionInputParamsJsonObject,
 					FunctionSchemaInputSchemaJsonObjectPtr->ToSharedRef(),
 					&ErrorString))
@@ -501,7 +510,7 @@ namespace UE::ToolsetRegistry
 
 			if (FString ErrorString;
 				!ProvideDefaultsForMissingFunctionInputParams(
-					Function->GetName(),
+					FunctionName,
 					FunctionInputParamsJsonObject,
 					FunctionSchemaInputSchemaJsonObjectPtr->ToSharedRef(),
 					&ErrorString))
