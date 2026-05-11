@@ -193,15 +193,13 @@ public:
 	const FLogTime& GetTime() const { return Time; }
 	void SetTime(const FLogTime& InTime) { Time = InTime; }
 
-	/** The format string that serves as the message for the log record. Example: TEXT("FieldName is {FieldName}") */
-	UE_DEPRECATED(5.8, "Use GetUtf8Format.")
-	const TCHAR* GetFormat() const { return Format; }
-	UE_DEPRECATED(5.8, "Use SetUtf8Format.")
-	void SetFormat(const TCHAR* InFormat) { Format = InFormat; }
+	/** The format string that serves as the message for the log record. Example: UTF8TEXT("FieldName is {FieldName}") */
+	const UTF8CHAR* GetFormat() const { return Format; }
+	void SetFormat(const UTF8CHAR* InFormat) { Format = InFormat; }
 
 	/** The format string that serves as the message for the log record. Example: UTF8TEXT("FieldName is {FieldName}") */
-	const UTF8CHAR* GetUtf8Format() const { return Utf8Format; }
-	void SetUtf8Format(const UTF8CHAR* InFormat) { Utf8Format = InFormat; }
+	const UTF8CHAR* GetUtf8Format() const { return Format; }
+	void SetUtf8Format(const UTF8CHAR* InFormat) { Format = InFormat; }
 
 	/** The optional template for the format string. */
 	const FLogTemplate* GetTemplate() const { return Template; }
@@ -247,8 +245,7 @@ public:
 	UE_API void ConvertToCommonLog(FUtf8StringBuilderBase& OutFormat, FCbWriter& OutFields) const;
 
 private:
-	const TCHAR* Format = nullptr;
-	const UTF8CHAR* Utf8Format = nullptr;
+	const UTF8CHAR* Format = nullptr;
 	const ANSICHAR* File = nullptr;
 	int32 Line = 0;
 	FName Category;

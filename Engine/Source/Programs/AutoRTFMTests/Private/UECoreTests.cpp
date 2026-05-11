@@ -22,6 +22,7 @@
 #include "Logging/StructuredLog.h"
 #include "Logging/StructuredLogFormat.h"
 #include "Memory/VirtualStackAllocator.h"
+#include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/ArchiveObjectCrc32.h"
 #include "Serialization/CustomVersion.h"
@@ -2123,14 +2124,18 @@ TEST_CASE("UECore.FInlineLogTemplate")
 	{
 		AutoRTFM::Testing::Commit([&]
 		{
-			UE::FInlineLogTemplate LogTempl(FText::FromString("Cat"));
+			FText FormatText = FText::FromString("Cat");
+			TUtf8StringBuilder<16> Format(InPlace, FormatText.ToString());
+			UE::FInlineLogTemplate LogTempl(FormatText, *Format);
 		});
 	}
 	SECTION("Abort")
 	{
 		AutoRTFM::Testing::Abort([&]
 		{
-			UE::FInlineLogTemplate LogTempl(FText::FromString("Dog"));
+			FText FormatText = FText::FromString("Dog");
+			TUtf8StringBuilder<16> Format(InPlace, FormatText.ToString());
+			UE::FInlineLogTemplate LogTempl(FormatText, *Format);
 			AutoRTFM::AbortTransaction();
 		});
 	}

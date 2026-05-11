@@ -292,16 +292,7 @@ void FLogHandler::SerializeRecord(const UE::FLogRecord& Record)
 {
 	FReplicatedLogData SerializedData;
 	Marshal(SerializedData, Record);
-	if (const UTF8CHAR* Utf8Format = Record.GetUtf8Format())
-	{
-		ReportActiveLog<UTF8CHAR>(MoveTemp(SerializedData), Utf8Format, Record.GetVerbosity());
-	}
-	else
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		ReportActiveLog<TCHAR>(MoveTemp(SerializedData), Record.GetFormat(), Record.GetVerbosity());
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-	}
+	ReportActiveLog<UTF8CHAR>(MoveTemp(SerializedData), Record.GetFormat(), Record.GetVerbosity());
 }
 
 void FLogHandler::Flush()
@@ -339,16 +330,7 @@ void FLogHandler::Marshal(FReplicatedLogData& OutData, const FLogRecord& LogReco
 	Writer << LogRecord.GetCategory();
 	Writer << static_cast<uint8>(LogRecord.GetVerbosity());
 	Writer << LogRecord.GetTime().GetUtcTime();
-	if (const UTF8CHAR* Utf8Format = LogRecord.GetUtf8Format())
-	{
-		Writer << Utf8Format;
-	}
-	else
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		Writer << LogRecord.GetFormat();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-	}
+	Writer << LogRecord.GetFormat();
 	Writer << LogRecord.GetFields();
 	Writer << LogRecord.GetFile();
 	Writer << LogRecord.GetLine();
