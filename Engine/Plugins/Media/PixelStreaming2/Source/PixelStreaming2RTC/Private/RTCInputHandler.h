@@ -64,7 +64,7 @@ namespace UE::PixelStreaming2
 		/**
 		 * UI Interaction handling
 		 */
-		void HandleUIInteraction(FMemoryReader Ar);
+		void HandleOnUIInteraction(FMemoryReader Ar);
 		/**
 		 * Textbox Entry handling
 		 */

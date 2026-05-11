@@ -295,36 +295,6 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FEpicRtcStreamer::OnUIInteraction(FMemoryReader Ar)
-	{
-		if (Ar.TotalSize() < 2)
-		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FEpicRtcStreamer[\"{0}\"]::OnUIInteraction: Malformed message. Expected to contain at least 2 bytes representing the descriptor length in characters", StreamerId);
-			return;
-		}
-
-		uint16 StringLength = 0;
-		Ar << StringLength;
-
-		if (Ar.TotalSize() < static_cast<int64>(2 + StringLength * sizeof(TCHAR)))
-		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FEpicRtcStreamer[\"{0}\"]::OnUIInteraction: Malformed message. Descriptor length of {1} characters exceeds remaining message size", StreamerId, StringLength);
-			return;
-		}
-
-		FString Descriptor;
-		Descriptor.GetCharArray().SetNumUninitialized(StringLength + 1 /* +1 for null terminator */);
-		// Read archive into the string's char array
-		Ar.Serialize(Descriptor.GetCharArray().GetData(), StringLength * sizeof(TCHAR));
-		// Null terminate
-		Descriptor.GetCharArray()[StringLength] = TEXT('\0');
-
-		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer[\"{0}\"]::OnUIInteraction({1})", StreamerId, Descriptor);
-		InputComponents.Apply([Descriptor](uintptr_t Key, UPixelStreaming2Input* Value) { 
-			Value->OnInputEvent.Broadcast(Descriptor); 
-		});
-	}
-
 	void FEpicRtcStreamer::OnSendMessage(FString MessageName, FMemoryReader Ar)
 	{
 		FString Descriptor;
@@ -616,15 +586,6 @@ namespace UE::PixelStreaming2
 				int MaxBitrate = FCString::Atoi(*MaxBitrateString);
 				UPixelStreaming2PluginSettings::CVarWebRTCMaxBitrate->SetWithCurrentPriority(MaxBitrate);
 			}
-		});
-
-		InputHandler->RegisterMessageHandler(EPixelStreaming2ToStreamerMessage::UIInteraction, [WeakStreamer](FString PlayerId, FMemoryReader Ar) {
-			TSharedPtr<FEpicRtcStreamer> Streamer = WeakStreamer.Pin();
-			if (!Streamer)
-			{
-				return;
-			}
-			Streamer->OnUIInteraction(Ar);
 		});
 
 		// Handle special cases when the InputHandler itself wants to send a message out to all the peers.
