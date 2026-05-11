@@ -12,8 +12,12 @@ string(CONCAT UE_FLAGS_C
 	)
 
 string(CONCAT UE_FLAGS_CXX
-	" -std=c++14"
 	)
+
+# All libraries built with this toolchain compile against C++20.
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 string(CONCAT UE_FLAGS_DEBUG
 	" -O0"
