@@ -874,7 +874,7 @@ USkeletalMesh* UCustomizableObject::GetComponentMeshReferenceSkeletalMesh(const 
 		UE::Mutable::Private::FComponentId ComponentId = ModelResources->ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
 		if (ModelResources->ReferenceSkeletalMeshesData.IsValidIndex(ComponentId))
 		{
-			// Can be nullptr if RefSkeletalMeshes are not loaded yet.
+			// Can be nullptr if RefSkeletalMeshes are not loaded yet or if the component has not reference skeletal mesh.
 			return ModelResources->ReferenceSkeletalMeshesData[ComponentId].SkeletalMesh;
 		}
 	}

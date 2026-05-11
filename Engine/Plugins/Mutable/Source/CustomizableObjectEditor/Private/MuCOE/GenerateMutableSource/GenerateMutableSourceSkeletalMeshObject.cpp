@@ -23,6 +23,19 @@ namespace UE::Mutable::Private
 {
 	Ptr<NodeSkeletalMeshObjectConvert> GenerateMutableSourceSkeletalMeshObjectConvert(const UCONodeSkeletalMeshMake& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& Options)
 	{
+		if (!Options.ReferenceSkeletalMesh)
+		{
+			GenerationContext.Log(LOCTEXT("NoReferenceMeshObjectTab", "Missing reference Skeletal Mesh. Check the component node connected to this node."), &Node, EMessageSeverity::Error);
+			return nullptr;
+		}
+	
+		if (!Options.ReferenceSkeletalMesh->GetSkeleton())
+		{
+			const FText Msg = FText::Format(LOCTEXT("NoReferenceSkeleton", "Missing skeleton in the reference mesh [{0}]. Check the component node connected to this node."), FText::FromString(GenerationContext.CustomizableObjectWithCycle->GetPathName()));
+			GenerationContext.Log(Msg, &Node, EMessageSeverity::Error);
+			return nullptr;
+		}
+	
 		Ptr<NodeSkeletalMeshObjectConvert> Result = new NodeSkeletalMeshObjectConvert;
 
 		const uint8 NumLODs = Node.NumLODs;
@@ -99,7 +112,7 @@ namespace UE::Mutable::Private
 		{
 			FLODInfo& LODInfo = Result->LODInfos[LODIndex];
 			
-			const FSkeletalMeshLODInfo* ReferenceLODInfo = Options.ReferenceSkeletalMesh ? Options.ReferenceSkeletalMesh->GetLODInfo(LODIndex) : nullptr;
+			const FSkeletalMeshLODInfo* ReferenceLODInfo = Options.ReferenceSkeletalMesh->GetLODInfo(LODIndex);
 			if (ReferenceLODInfo)
 			{
 				// Copy LOD info data from the reference skeletal mesh

@@ -42,6 +42,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "Tasks/Task.h"
 
+class UCONodeComponentSkeletalMesh;
 class UCustomizableObjectNodeGroupProjectorParameter;
 class UCONodeSkeletalMeshSectionBase;
 class UCONodeSwitch;
@@ -459,7 +460,7 @@ struct FSkeletalMeshComponentInfo
 	// Each component must have a reference SkeletalMesh with a valid Skeleton
 	TStrongObjectPtr<USkeletalMesh> RefSkeletalMesh;
 	
-	UCustomizableObjectNodeComponentMesh* Node = nullptr;
+	UCONodeComponentSkeletalMesh* Node = nullptr;
 };
 
 
@@ -539,7 +540,7 @@ struct FMutableCompilationContext
 		
 	/** Compilation options, including target platform. */
 	FCompilationOptions Options;
-	
+
 	/** Global morph selection overrides. */
 	TArray<FRealTimeMorphSelectionOverride> RealTimeMorphTargetsOverrides;
 
@@ -584,7 +585,7 @@ public:
 	void Log(const FText& Message, const UObject* Context = nullptr, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const bool bAddBaseObjectInfo = true, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll) const;
 
 	/** Component access (for Mesh components only). */
-	FSkeletalMeshComponentInfo* GetComponentInfo(const UCustomizableObjectNodeComponentMesh* NodeComponentMesh);
+	FSkeletalMeshComponentInfo* GetComponentInfo(const UCONodeComponentSkeletalMesh* NodeComponentMesh);
 
 	FSkeletalMeshComponentInfo* GetComponentInfo(UE::Mutable::Private::FComponentId ComponentName);
 
@@ -819,7 +820,7 @@ struct FMutableGraphGenerationContext
 	* Use only if GetNodeIdUnique is used in another part of the code.
 	*/
 	const FGuid GetNodeIdUnchecked(const UCustomizableObjectNode* Node);
-	
+
 	UObject* LoadObject(const FSoftObjectPtr& SoftObject);
 	
 	template<typename T>

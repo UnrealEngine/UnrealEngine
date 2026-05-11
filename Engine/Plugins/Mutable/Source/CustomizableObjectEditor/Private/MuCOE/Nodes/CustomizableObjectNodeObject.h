@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "CONodeComponentSkeletalMesh.h"
 #include "CustomizableObjectNodeComponentMesh.h"
-#include "CustomizableObjectNodeComponentMeshBase.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "MuR/System.h"
 

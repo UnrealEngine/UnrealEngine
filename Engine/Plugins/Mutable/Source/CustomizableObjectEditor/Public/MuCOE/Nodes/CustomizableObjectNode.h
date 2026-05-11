@@ -260,9 +260,6 @@ public:
 	 * @param RemapPinsMode pointer to a remap pins action. Remap pins action which will be used once the node has been reconstructed. Can be null.
 	 */
 	UE_API virtual void ReconstructNode(UCustomizableObjectNodeRemapPins* RemapPinsMode);
-
-	/** Return the LOD which this node belongs to. Return -1 if it is not connected (directly or indirectly) to a LOD pin. */
-	UE_API int32 GetLOD() const;
 	
 	/** Set a pin to be hidden or not. */
 	UE_API void SetPinHidden(UEdGraphPin& InPin, bool bHidden);

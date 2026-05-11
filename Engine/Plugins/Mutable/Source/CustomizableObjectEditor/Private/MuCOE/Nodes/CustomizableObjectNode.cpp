@@ -623,44 +623,6 @@ void UCustomizableObjectNode::PostLoad()
 }
 
 
-int32 UCustomizableObjectNode::GetLOD() const
-{
-	// Search recursively all parent nodes until a UCustomizableObjectNodeObject is found.
-	// Once found, obtain the matching LOD.
-	TQueue<const UCustomizableObjectNode*> PotentialCustomizableNodeObjects;
-	PotentialCustomizableNodeObjects.Enqueue(this);
-
-	const UCustomizableObjectNode* CurrentElement;
-	while (PotentialCustomizableNodeObjects.Dequeue(CurrentElement))
-	{
-		for (const UEdGraphPin* Pin : CurrentElement->GetAllNonOrphanPins())
-		{
-			if (Pin->Direction == EGPD_Output)
-			{
-				for (UEdGraphPin* LinkedPin : FollowOutputPinArray(*Pin))
-				{
-					if (ICustomizableObjectNodeComponentMeshInterface* ComponentMesh = Cast<ICustomizableObjectNodeComponentMeshInterface>(LinkedPin->GetOwningNode()))
-					{
-						return ComponentMesh->GetLODPins().IndexOfByPredicate([&](const FEdGraphPinReference& LODPin)
-						{
-							return LinkedPin == LODPin.Get();
-						});
-					}
-					else
-					{
-						const UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(LinkedPin->GetOwningNode());
-						check(Node); // All nodes inherit from UCustomizableObjectNode
-						PotentialCustomizableNodeObjects.Enqueue(Node);
-					}
-				}
-			}
-		}
-	}
-
-	return -1; // UCustomizableObjectNodeObject not found.
-}
-
-
 void UCustomizableObjectNode::SetPinHidden(UEdGraphPin& InPin, bool bHidden)
 {
 	const FText TransactionName = bHidden ? (LOCTEXT("HidePinTransaction", "Hide Pin")) : LOCTEXT("ShowPinTransaction", "Show Pin");

@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+#include "MuCOE/Nodes/CustomizableObjectNode.h"
 
-#include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshBase.h"
 
 #include "CONodeModifierMutableSkeletalMeshMerge.generated.h"
 

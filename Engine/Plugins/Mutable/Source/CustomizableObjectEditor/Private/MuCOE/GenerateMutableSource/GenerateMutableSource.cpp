@@ -98,7 +98,7 @@ void CheckNode(const UEdGraphPin& Pin, const FMutableGraphGenerationContext& Gen
 	{
 		if (Typed->IsSingleOutputNode())
 		{
-			int numOutLinks = 0;
+			int32 numOutLinks = 0;
 			for (UEdGraphPin* NodePin : Typed->GetAllNonOrphanPins())
 			{
 				if (NodePin->Direction == EGPD_Output)
@@ -192,7 +192,7 @@ FMutableCompilationContext::FMutableCompilationContext(const UCustomizableObject
 }
 
 
-FSkeletalMeshComponentInfo* FMutableCompilationContext::GetComponentInfo(const UCustomizableObjectNodeComponentMesh* NodeComponentMesh)
+FSkeletalMeshComponentInfo* FMutableCompilationContext::GetComponentInfo(const UCONodeComponentSkeletalMesh* NodeComponentMesh)
 {
 	return ComponentInfos.FindByPredicate([&](const FSkeletalMeshComponentInfo& ComponentInfo)
 	{
@@ -494,7 +494,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 
 	else if (const UCustomizableObjectNodeTextureInterpolate* TypedNodeInterp = Cast<UCustomizableObjectNodeTextureInterpolate>(Node))
 	{
-		for (int LayerIndex = 0; !Result && LayerIndex < TypedNodeInterp->GetNumTargets(); ++LayerIndex)
+		for (int32 LayerIndex = 0; !Result && LayerIndex < TypedNodeInterp->GetNumTargets(); ++LayerIndex)
 		{
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeInterp->Targets(LayerIndex)))
 			{
@@ -510,7 +510,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 			Result = FindReferenceImage(ConnectedPin, GenerationContext);
 		}
 
-		for (int LayerIndex = 0; !Result && LayerIndex < TypedNodeLayer->GetNumLayers(); ++LayerIndex)
+		for (int32 LayerIndex = 0; !Result && LayerIndex < TypedNodeLayer->GetNumLayers(); ++LayerIndex)
 		{
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeLayer->GetLayerPin(LayerIndex)))
 			{
@@ -524,7 +524,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 
 	else if (const UCONodeSwitch* TypedNodeSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Texture))
 	{
-		for (int SelectorIndex = 0; !Result && SelectorIndex < TypedNodeSwitch->SwitchPins.Num(); ++SelectorIndex)
+		for (int32 SelectorIndex = 0; !Result && SelectorIndex < TypedNodeSwitch->SwitchPins.Num(); ++SelectorIndex)
 		{
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeSwitch->SwitchPins[SelectorIndex].Get()))
 			{
@@ -551,7 +551,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 			Result = FindReferenceImage(ConnectedPin, GenerationContext);
 		}
 
-		for (int SelectorIndex = 0; !Result && SelectorIndex < TypedNodeVariation->GetNumVariations(); ++SelectorIndex)
+		for (int32 SelectorIndex = 0; !Result && SelectorIndex < TypedNodeVariation->GetNumVariations(); ++SelectorIndex)
 		{
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeVariation->VariationPin(SelectorIndex)))
 			{
@@ -608,7 +608,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 		}
 		else
 		{
-			int TexIndex = -1;// TypedNodeProj->OutputPins.Find((UEdGraphPin*)Pin);
+			int32 TexIndex = -1;// TypedNodeProj->OutputPins.Find((UEdGraphPin*)Pin);
 			for (int32 i = 0; i < TypedNodeProj->GetNumOutputs(); ++i)
 			{
 				if (TypedNodeProj->OutputPins(i) == Pin)
@@ -916,7 +916,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 		ObjectNode->SetUid(FinalGuid.ToString());
 		
 		// States
-		int NumStates = TypedNodeObj->States.Num();
+		int32 NumStates = TypedNodeObj->States.Num();
 		ObjectNode->SetStateCount(NumStates);
 
 		// In a partial compilation we will filter the states of the root object
@@ -938,7 +938,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 			{
 				ObjectNode->AddStateParam(StateIndex, State.RuntimeParameters[ParamIndex]);
 			}
-			
+
 			ObjectNode->SetStateProperties(StateIndex, State.TextureCompressionStrategy, State.bBuildOnlyFirstLOD, 0);
 
 			// UI Data
@@ -1382,7 +1382,10 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 		const FSkeletalMeshComponentInfo& ComponentInfo = GenerationContext.CompilationContext->ComponentInfos[ComponentIndex];
 		
 		USkeletalMesh* RefSkeletalMesh = ComponentInfo.RefSkeletalMesh.Get();
-		check(RefSkeletalMesh);
+		if (!RefSkeletalMesh)
+		{
+			continue;
+		}
 
 		FMutableRefSkeletalMeshData& Data = GenerationContext.ReferenceSkeletalMeshesData[ComponentIndex];
 

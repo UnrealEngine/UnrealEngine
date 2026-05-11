@@ -2,27 +2,17 @@
 
 #pragma once
 
-#include "CONodeMutableSkeletalMeshMake.h"
 #include "CONodeSkeletalMeshMake.h"
 #include "CustomizableObjectNodeComponent.h"
-#include "CustomizableObjectNodeComponentMeshBase.h"
 #include "MuR/System.h"
 
 #include "CustomizableObjectNodeComponentMesh.generated.h"
 
 class UMaterialInterface;
 
-UENUM()
-enum class ECustomizableObjectSelectionOverride : uint8
-{
-	NoOverride = 0 UMETA(DisplayName = "No Override"),
-	Disable    = 1 UMETA(DisplayName = "Disable"    ),
-	Enable     = 2 UMETA(DisplayName = "Enable"     )
-};
-
 
 UCLASS()
-class UCustomizableObjectNodeComponentMesh : public UCustomizableObjectNodeComponent, public ICustomizableObjectNodeComponentMeshInterface
+class UCustomizableObjectNodeComponentMesh : public UCustomizableObjectNodeComponent
 {
 	GENERATED_BODY()
 
@@ -32,23 +22,6 @@ public:
 	
 	// UObject interface
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-
-	// UEdGraphNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-
-	//UCustomizableObjectNode interface
-	virtual bool IsSingleOutputNode() const override;
-	
-	// Own interface
-	FEdGraphPinReference GetOverlayMaterialAssetPin() const;
-
-	// ComponentMesh Interface
-	virtual int32 GetNumLODs() override;
-	virtual const TArray<FEdGraphPinReference>& GetLODPins() const override;
-	virtual UEdGraphPin* GetOutputPin() const override;
-	virtual void SetOutputPin(const UEdGraphPin* Pin) override;
-	virtual const UCustomizableObjectNode* GetOwningNode() const override;
 	
 	/** All the Skeletal Meshes generated for this component will use the Reference Skeletal Mesh properties
 	 * for everything Mutable doesn't create or modify. This includes data like LOD distances, Physics
