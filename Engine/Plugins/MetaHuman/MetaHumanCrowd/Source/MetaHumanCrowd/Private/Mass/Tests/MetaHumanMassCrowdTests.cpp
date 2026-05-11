@@ -175,7 +175,7 @@ bool FInstanceRepresentationDefault::RunTest(const FString& Parameters)
 {
 	FMetaHumanMassInstanceRepresentation Rep;
 
-	TestFalse(TEXT("SourceInstance should be invalid by default"), Rep.SourceInstance.IsValid());
+	TestNull(TEXT("SourceInstance should be null by default"), Rep.SourceInstance.Get());
 	TestFalse(TEXT("DescHandle should be invalid by default"), Rep.DescHandle.IsValid());
 
 	return true;

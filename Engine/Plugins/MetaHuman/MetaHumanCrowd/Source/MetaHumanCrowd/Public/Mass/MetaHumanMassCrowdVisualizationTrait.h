@@ -9,6 +9,7 @@
 #define UE_API METAHUMANCROWD_API
 
 class UMetaHumanInstance;
+class UMetaHumanCrowdAppearanceProvider;
 
 UCLASS(MinimalAPI, BlueprintType, EditInlineNew, CollapseCategories, meta=(DisplayName="MetaHuman Crowd Visualization"))
 class UMetaHumanMassCrowdVisualizationTrait : public UMassVisualizationTrait
@@ -21,6 +22,19 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
 	TArray<TObjectPtr<UMaterialInterface>> HeadMaterialOverrides;
+
+	/**
+	 * Optional procedural appearance provider class.
+	 * 
+	 * This allows you to generate MetaHuman Instances procedurally at runtime.
+	 * 
+	 * If this is set, AcquireAppearance will be called on it before spawning each entity.
+	 * 
+	 * If CharacterInstances contains any Instances, they will be pre-registered so 
+	 * AcquireAppearance can return handles to them without needing to register them first.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
+	TSubclassOf<UMetaHumanCrowdAppearanceProvider> AppearanceProviderClass;
 
 	/** Number of steady-state (phase-offset) tracks per animation sequence.
 	 *  More tracks = more phase variety in looping crowds, but more GPU memory.

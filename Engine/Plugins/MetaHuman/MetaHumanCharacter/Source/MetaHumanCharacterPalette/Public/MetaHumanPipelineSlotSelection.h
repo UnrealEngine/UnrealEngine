@@ -8,7 +8,7 @@
 #include "MetaHumanPipelineSlotSelection.generated.h"
 
 /** An item selected for a slot */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (HasNativeMake="/Script/MetaHumanCharacterPalette.MetaHumanPipelineSlotSelectionBlueprintLibrary.MakeSlotSelection"))
 struct FMetaHumanPipelineSlotSelection
 {
 	GENERATED_BODY()

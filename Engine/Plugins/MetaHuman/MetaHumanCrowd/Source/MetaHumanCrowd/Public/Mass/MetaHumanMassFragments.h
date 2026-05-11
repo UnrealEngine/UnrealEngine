@@ -2,19 +2,33 @@
 
 #pragma once
 #include "Mass/EntityElementTypes.h"
+#include "Math/NumericLimits.h"
+#include "Templates/SubclassOf.h"
 
 #include "MetaHumanMassFragments.generated.h"
+
+class UMetaHumanCrowdAppearanceProvider;
 
 USTRUCT()
 struct FMetaHumanAppearanceSharedFragment : public FMassSharedFragment
 {
 	GENERATED_BODY()
 
+	/**
+	 * Pre-baked array of appearance indices, populated from
+	 * UMetaHumanMassCrowdVisualizationTrait::CharacterInstances.
+	 * 
+	 * Empty when the trait is using an AppearanceProviderClass instead.
+	 */
 	UPROPERTY(Transient)
 	TArray<uint32> AssignedAppearanceIndices;
 
 	UPROPERTY(Transient)
 	uint32 CurrentIndex = 0;
+
+	/** Optional procedural appearance provider */
+	UPROPERTY(Transient)
+	TSubclassOf<UMetaHumanCrowdAppearanceProvider> ProviderClass;
 };
 
 USTRUCT()
@@ -22,8 +36,11 @@ struct FMetaHumanMassIdentityFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
+	/** Sentinel value for AppearanceIndex meaning "no appearance assigned". */
+	static constexpr uint32 InvalidAppearanceIndex = TNumericLimits<uint32>::Max();
+
 	UPROPERTY(Transient)
-	uint32 AppearanceIndex = INDEX_NONE;
+	uint32 AppearanceIndex = InvalidAppearanceIndex;
 };
 
 /**
