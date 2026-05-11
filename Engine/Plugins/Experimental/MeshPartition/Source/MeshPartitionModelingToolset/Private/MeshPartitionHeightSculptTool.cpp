@@ -70,8 +70,11 @@ void UHeightSculptTool::Setup()
 	
 	// Update default brush size type to World.
 	BrushProperties->BrushSize.SizeType = EBrushToolSizeType::World;
+	BrushProperties->BrushSize.WorldRadius = 500.f;
 	BrushProperties->StrokeType = EMeshSculptStrokeType::Airbrush;
 	BrushProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
+	// make sure brush picks up the current brush WorldRadius
+	CalculateBrushRadius();
 }
 
 void UHeightSculptTool::Shutdown(EToolShutdownType ShutdownType)
