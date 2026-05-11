@@ -207,6 +207,11 @@ void FDMMaterialValueMediaStreamPropertyRowGenerator::AddCacheCategory(FDMCompon
 {
 	const FName CategoryName = "Media Cache";
 
+	FDMPropertyHandle& UseLocalCacheHandle = InParams.PropertyRows->Add_GetRef(
+		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("bUseLocalCache")))
+	);
+	UseLocalCacheHandle.CategoryOverrideName = CategoryName;
+
 	FDMPropertyHandle& CacheAheadHandle = InParams.PropertyRows->Add_GetRef(
 		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("CacheAhead")))
 	);
