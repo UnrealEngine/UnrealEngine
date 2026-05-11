@@ -27,7 +27,7 @@
 
 #include "Math/Color.h"
 
-// Danny TODO expose these in the visualization settings
+// TODO expose these in the visualization settings
 namespace RigPhysicsSolverDraw
 {
 	FLinearColor DynamicCollisionColor = FColor::Yellow;
@@ -489,7 +489,7 @@ void FRigPhysicsSolver::Draw(
 	UE::TScopeLock<FTransactionallySafeCriticalSection> Lock(*SimulationMutex.Get());
 
 #if CHAOS_DEBUG_DRAW
-	// Danny TODO enable/disable chaos debug draw with a cvar or flag
+	// TODO enable/disable chaos debug draw with a cvar or flag
 	if (DebugWorld && DebugWorld->GetPhysicsScene() && DebugWorld->GetPhysicsScene()->GetDebugDrawScene())
 	{
 		Simulation->SetDebugDrawScene(FString("ControlRig"), DebugWorld->GetPhysicsScene()->GetDebugDrawScene());

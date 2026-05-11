@@ -1142,7 +1142,7 @@ void FRigPhysicsSolver::UpdateBodyPrePhysics(
 	}
 	else
 	{
-		// Danny TODO move damping into BodyData - any PhysicsControl system should be able to use it
+		// TODO move damping into BodyData - any PhysicsControl system should be able to use it
 		Record.ActorHandle->SetLinearDamping(PhysicsBodyComponent.Dynamics.LinearDamping);
 		Record.ActorHandle->SetAngularDamping(PhysicsBodyComponent.Dynamics.AngularDamping);
 	}
@@ -1276,7 +1276,7 @@ void FRigPhysicsSolver::UpdateJointPrePhysics(
 		{
 			// Multiplier on the velocity calculated from the current and previous target
 			//
-			// Danny TODO surely this should always be taken from DriveData? Do we/can we
+			// TODO surely this should always be taken from DriveData? Do we/can we
 			// distinguish between manual and animation velocities?
 			float TargetVelocityMultiplier = 1.0f;
 
@@ -1311,7 +1311,7 @@ void FRigPhysicsSolver::UpdateJointPrePhysics(
 					return;
 				}
 
-				// Danny TODO now all transforms are being cached in the record, get them from there
+				// TODO now all transforms are being cached in the record, get them from there
 				// rather than the hierarchy
 
 				// Note that the drive operates between a parent and child part, so we
@@ -1638,7 +1638,7 @@ void FRigPhysicsSolver::UpdateControlPrePhysics(
 
 	// Update the target point on the child
 
-	// Danny TODO Note that if child is kinematic then getting the control point will be a problem
+	// TODO Note that if child is kinematic then getting the control point will be a problem
 	// as Chaos doesn't like to return the CoM for kinematics. Consider changing Chaos so that the
 	// CoM can still be queried. This workaround (of skipping the call) will result in bad behaviour
 	// if the child is kinematic and the parent is dynamic. 
@@ -1693,7 +1693,7 @@ void FRigPhysicsSolver::UpdateControlPrePhysics(
 		Constraint->SetAngularDriveVelocityTarget(Chaos::FVec3(0));
 	}
 
-	// Danny TODO we don't actually have a shortcut for if the target is clean
+	// TODO we don't actually have a shortcut for if the target is clean
 	ControlComponent.DirtyFlags &= ~ERigPhysicsControlComponentDirtyFlags::Target;
 
 	ControlRecord.PreviousTargetTM = TargetTM;
@@ -1744,12 +1744,12 @@ void FRigPhysicsSolver::UpdatePostPhysics(
 			// debugging (and this should be rare!)
 			Record.FinalComponentSpaceTM = ConvertSimSpaceTransformToComponentSpace(SolverSettings, SimSpaceTM);
 
-			// Danny TODO rework this - currently in does the interpolation here, and stores it in
+			// TODO rework this - currently in does the interpolation here, and stores it in
 			// the component, but I think the component should store the actual physics transform,
 			// and interpolation should only happen when we write back into the bone transform.
 			if (Alpha < 0.999f)
 			{
-				// Danny TODO Note that this uses Alpha to blend in component space.
+				// TODO Note that this uses Alpha to blend in component space.
 				// This can cause joint separation. We probably want an option to blend
 				// in local (joint) space, perhaps splitting the alpha into orientation
 				// and position.
@@ -1956,7 +1956,7 @@ void FRigPhysicsSolver::StepSimulation(
 	// This gets reset to 100 after every simulation step!
 	Simulation->SetMaxNumRollingAverageStepTimes(SolverSettings.MaxNumRollingAverageStepTimes);
 
-	// Other settings - would normally be static (so Danny TODO move this)
+	// Other settings - would normally be static (so TODO move this)
 	ChaosJointSolverSettings.bSolvePositionLast = SolverSettings.bSolveJointPositionsLast;
 	ChaosJointSolverSettings.bSortEnabled = true;
 

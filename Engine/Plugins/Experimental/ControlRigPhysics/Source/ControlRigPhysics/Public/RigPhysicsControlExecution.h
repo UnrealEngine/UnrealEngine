@@ -62,7 +62,7 @@ struct FRigUnit_AddPhysicsControl : public FRigUnit_PhysicsBaseMutable
 	UPROPERTY(meta = (Input))
 	FPhysicsControlTarget ControlTarget;
 
-	// Danny TODO Which set to include the control in (optional). Note that it automatically gets added to the set "All"
+	// TODO Which set to include the control in (optional). Note that it automatically gets added to the set "All"
 	//UPROPERTY(meta = (Input))
 	//FName Set;
 };
