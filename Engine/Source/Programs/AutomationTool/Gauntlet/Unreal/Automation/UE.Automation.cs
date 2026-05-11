@@ -410,7 +410,7 @@ namespace UE
 
 			// Tests in the editor only require a single role
 			UnrealTestRole EditorRole = Config.RequireRole(Config.CookedEditor ? UnrealTargetRole.CookedEditor : UnrealTargetRole.Editor);
-			EditorRole.CommandLineParams.AddRawCommandline("-NoWatchdog -stdout -FORCELOGFLUSH -CrashForUAT");
+			EditorRole.CommandLineParams.AddRawCommandline("-NoWatchdog -stdout -CrashForUAT");
 
 			return Config;
 		}
@@ -442,7 +442,7 @@ namespace UE
 
 			// Target tests require an editor which hosts the process
 			UnrealTestRole EditorRole = Config.RequireRole(UnrealTargetRole.Editor);
-			EditorRole.CommandLineParams.AddRawCommandline("-NoWatchdog -stdout -FORCELOGFLUSH -CrashForUAT");
+			EditorRole.CommandLineParams.AddRawCommandline("-NoWatchdog -stdout -CrashForUAT");
 
 			if (Config.Attended == false)
 			{
