@@ -42,6 +42,16 @@
 
 class STimeDisplayCombo : public SCompoundWidget
 {
+	typedef TSharedPtr<FString> FComboItemType;
+
+	const TPair<FComboItemType, FText> DisplayFormatLocTextMap[4]
+	{
+		{ MakeShared<FString>(TEXT("Frames")), LOCTEXT("TimelineSequencerDisplayFormat_Frames", "Frames") },  // Do not change order unless you also change OnSelectionChanged
+		{ MakeShared<FString>(TEXT("Seconds")), LOCTEXT("TimelineSequencerDisplayFormat_Seconds", "Seconds") },
+		{ MakeShared<FString>(TEXT("Timecode (NDF)")), LOCTEXT("TimelineSequencerDisplayFormat_Timecode_NDF", "Timecode (NDF)") },
+		{ MakeShared<FString>(TEXT("Timecode (DF)")), LOCTEXT("TimelineSequencerDisplayFormat_Timecode_DF", "Timecode (DF)") }
+	};
+
 public:
 	SLATE_BEGIN_ARGS(STimeDisplayCombo) :
 		_TimelineSequencer()
@@ -50,8 +60,6 @@ public:
 	SLATE_ATTRIBUTE(TWeakPtr<ISequencer>, TimelineSequencer)
 	SLATE_END_ARGS()
 
-	typedef TSharedPtr<FString> FComboItemType;
-
 	void Construct(const FArguments& InArgs)
 	{
 		if (InArgs._TimelineSequencer.IsSet())
@@ -59,16 +67,17 @@ public:
 			TimelineSequencer = InArgs._TimelineSequencer.Get();
 		}
 
-		Options.Add(MakeShareable(new FString("Frames"))); // Do not change order unless you also change OnSelectionChanged
-		Options.Add(MakeShareable(new FString("Seconds")));
-		Options.Add(MakeShareable(new FString("Timecode (NDF)")));
-		Options.Add(MakeShareable(new FString("Timecode (DF)")));
+		Options.Reserve(UE_ARRAY_COUNT(DisplayFormatLocTextMap));
+		for (const TPair<FComboItemType, FText>& SequencerDisplayOption : DisplayFormatLocTextMap)
+		{
+			Options.Add(SequencerDisplayOption.Key);
+		}
 
 		const FSlateFontInfo Font(FCoreStyle::GetDefaultFont(), 10, "Regular");
 
-		for (TSharedPtr<FString> Option : Options)
+		for (const FComboItemType& Option : Options)
 		{
-			const float Width = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(*Option.Get(), Font, 1.0).X + 10;
+			const float Width = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(*Option, Font, 1.0).X + 10;
 			if (Width > MinWidth)
 			{
 				MinWidth = Width;
@@ -94,7 +103,8 @@ public:
 
 	TSharedRef<SWidget> MakeWidgetForOption(FComboItemType InOption)
 	{
-		return SNew(STextBlock).Text(FText::FromString(*InOption));
+		const TPair<FComboItemType, FText>* OptionLocTextMapping = Algo::FindBy(DisplayFormatLocTextMap, InOption, [](const auto& Item) -> const FComboItemType& { return Item.Key; });
+		return SNew(STextBlock).Text(OptionLocTextMapping ? OptionLocTextMapping->Value : FText::FromString(*InOption));
 	}
 
 	void OnSelectionChanged(FComboItemType InNewValue, ESelectInfo::Type)
@@ -128,7 +138,8 @@ public:
 	{
 		if (CurrentItem.IsValid())
 		{
-			return FText::FromString(*CurrentItem);
+			const TPair<FComboItemType, FText>* CurrentItemLocTextMapping = Algo::FindBy(DisplayFormatLocTextMap, CurrentItem, [](const auto& Item) -> const FComboItemType& { return Item.Key; });
+			return CurrentItemLocTextMapping ? CurrentItemLocTextMapping->Value : FText::FromString(*CurrentItem);
 		}
 
 		return LOCTEXT("InvalidComboEntryText", "<<Invalid option>>");
