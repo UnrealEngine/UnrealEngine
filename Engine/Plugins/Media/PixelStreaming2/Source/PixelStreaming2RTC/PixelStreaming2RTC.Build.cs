@@ -82,6 +82,7 @@ namespace UnrealBuildTool.Rules
                 "CoreUObject",
                 "Engine",
                 "EngineSettings",
+                "ImageCore",
                 "InputCore",
                 "Json",
                 "Renderer",
