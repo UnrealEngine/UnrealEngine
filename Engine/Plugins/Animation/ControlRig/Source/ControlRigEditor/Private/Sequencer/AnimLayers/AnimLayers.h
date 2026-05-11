@@ -297,6 +297,12 @@ public:
 	//function to make sure we have Guids stored on the anim layers now so we can correctly keep track of spawned actors.
 	void UpdateSceneObjectorGuidsForItems(ISequencer* InSequencer);
 
+	/** Sets sequencer selection for this layer's currently selected controls */
+	void ApplyControlSelectionToSequencer(bool bSelect = true) const;
+	
+	/** Returns true if the layer has sections that match the current editor selection */
+	bool HasSectionsInCurrentEditorSelection() const;
+
 private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Data")
@@ -354,7 +360,8 @@ public:
 	//will always blend to base for now
 	bool AdjustmentBlendLayers(ISequencer* InSequencer, int32 LayerIndex);
 
-	bool IsTrackOnSelectedLayer(const UMovieSceneTrack* InTrack)const; 
+	bool IsTrackOnSelectedLayer(const UMovieSceneTrack* InTrack)const;
+	
 	TArray<UMovieSceneSection*> GetSelectedLayerSections() const;
 
 	//Get
@@ -392,8 +399,6 @@ public:
 
 	static void SetUpSectionDefaults(ISequencer* SequencerPtr, UAnimLayer* Layer, UMovieSceneTrack* InTrack, UMovieSceneSection* InSection, FMovieSceneFloatChannel* FloatChannel);
 	static void SetUpControlRigSection(UMovieSceneControlRigParameterSection* InSection, TArray<FName>& ControlNames);
-
-	friend class UAnimLayer;
 };
 
 /** A scope in which selection can occur in anim layers. Raises OnSelectionChanged when destructed. */

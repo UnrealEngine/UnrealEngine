@@ -68,6 +68,27 @@ namespace UE::ControlRigEditor::SelectionUtils
 		}
 		return TOptional<FString>();
 	}
+
+	/** Returns the control rig sections selected in sequencer */
+	void GetSelectedControlRigSections(UMovieSceneSection* InSection, const FName& ControlName, TArray<UMovieSceneSection*>& OutSections)
+	{
+		UMovieSceneTrack* OwnerTrack = InSection ? InSection->GetTypedOuter<UMovieSceneTrack>() : nullptr;
+		if (OwnerTrack)
+		{
+			TArray<UMovieSceneSection*> TrackSections = OwnerTrack->GetAllSections();
+			for (UMovieSceneSection* Section : TrackSections)
+			{
+				if (UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section))
+				{
+					if ((Section->IsActive() || Section == InSection) &&
+						CRSection->GetControlNameMask(ControlName))
+					{
+						OutSections.Add(Section);
+					}
+				}
+			}
+		}
+	}
 }
 
 FAnimDetailsSelectionPropertyData::FAnimDetailsSelectionPropertyData(const FName& InPropertyName)
@@ -303,7 +324,7 @@ void UAnimDetailsSelection::OnProxiesChanged()
 
 			if (AnimLayers)
 			{
-				AnimLayers->GetOnSelectionChanged().AddUObject(this, &UAnimDetailsSelection::RequestPropagateSelectionToCurveEditor);
+				AnimLayers->GetOnSelectionChanged().AddUObject(this, &UAnimDetailsSelection::OnAnimLayersSelected);
 			}
 		}
 	}
@@ -312,7 +333,6 @@ void UAnimDetailsSelection::OnProxiesChanged()
 		WeakAnimLayers->GetOnSelectionChanged().RemoveAll(this);
 	}
 
-	const TMap<FName, FAnimDetailsSelectionPropertyData> OldPropertyIDToPropertyDataMap = PropertyIDToPropertyDataMap;
 	PropertyIDToPropertyDataMap.Reset();
 
 	for (const TObjectPtr<UAnimDetailsProxyBase>& Proxy : ProxyManager->GetExternalSelection())
@@ -333,27 +353,38 @@ void UAnimDetailsSelection::OnProxiesChanged()
 		}
 	}
 
-	// Restore selection
-	for (const TTuple<FName, FAnimDetailsSelectionPropertyData>& OldProperyNameToIndexPair : OldPropertyIDToPropertyDataMap)
-	{
-		if (FAnimDetailsSelectionPropertyData* NewPropertyDataPtr = PropertyIDToPropertyDataMap.Find(OldProperyNameToIndexPair.Key))
-		{
-			NewPropertyDataPtr->SetSelected(OldProperyNameToIndexPair.Value.IsSelected());
-		}
-	}
 }
 
 void UAnimDetailsSelection::OnAnimLayersSelected()
 {
+	if (OnAnimLayersSelectedTimerHandle.IsValid())
+	{
+		return;
+	}
+
+	RestorePropertyIDToPropertyDataMap = PropertyIDToPropertyDataMap;
+
 	bIsAnimLayersChangingSelection = true;
 
 	const TWeakObjectPtr<UAnimDetailsSelection> WeakThis = this;
-	GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([WeakThis, this]()
+	OnAnimLayersSelectedTimerHandle = GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([WeakThis, this]()
 		{
 			if (WeakThis.IsValid())
 			{
 				bIsAnimLayersChangingSelection = false;
+
+				// Restore selection from RestorePropertyIDToPropertyDataMap 
+				for (const TTuple<FName, FAnimDetailsSelectionPropertyData>& RestoreProperyNameToIndexPair : RestorePropertyIDToPropertyDataMap)
+				{
+					if (FAnimDetailsSelectionPropertyData* NewPropertyDataPtr = PropertyIDToPropertyDataMap.Find(RestoreProperyNameToIndexPair.Key))
+					{
+						NewPropertyDataPtr->SetSelected(RestoreProperyNameToIndexPair.Value.IsSelected());
+					}
+				}
+
 				PropagateSelectionToCurveEditor();
+
+				OnAnimLayersSelectedTimerHandle.Invalidate();
 			}
 		}));
 }
@@ -522,51 +553,60 @@ void UAnimDetailsSelection::PropagateSelectionToCurveEditor()
 						continue;
 					}
 
-					TArray<UMovieSceneSection*> SectionsToKey;
+					UMovieSceneSection* BaseSection = [ControlRigParameterTrack, ControlElement]()
+						{
+							UMovieSceneSection* Section = ControlRigParameterTrack->GetSectionToKey(ControlElement->GetFName());
+							if (Section)
+							{
+								return Section;
+							}
 
-					// Calling GetAnimLayers without testing HasAnimLayers will create Anim Layers in current version, avoid this
-					UAnimLayers* AnimLayers = UAnimLayers::HasAnimLayers(Sequencer.Get()) ? 
-						UAnimLayers::GetAnimLayers(Sequencer.Get()) : 
-						nullptr;
-					if (AnimLayers)
+							const TArray<UMovieSceneSection*> AllSections = ControlRigParameterTrack->GetAllSections();
+							return AllSections.IsEmpty() ? nullptr : AllSections[0];
+						}();
+
+					TArray<UMovieSceneSection*> ExistingSections;
+					SelectionUtils::GetSelectedControlRigSections(BaseSection, ControlElement->GetFName(), ExistingSections);
+
+					// GetSectionToKey already captures per-control routing set by ActivateLayerForKeying.
+					// Delegate section ownership to the model rather than re-deriving it here.
+					UMovieSceneSection* SectionToKey = nullptr;
+					if (ExistingSections.Contains(BaseSection))
 					{
-						SectionsToKey = AnimLayers->GetSelectedLayerSections();
+						SectionToKey = BaseSection;
+					}
+					else if (!ExistingSections.IsEmpty())
+					{
+						SectionToKey = ExistingSections[0];
 					}
 
-					// If nothing is selected in anim layers, select in the base layer
-					if (SectionsToKey.IsEmpty())
+					if (!SectionToKey)
 					{
-						UMovieSceneSection* BaseSection = ControlRigParameterTrack->GetSectionToKey(ControlElement->GetFName()) ?
-							ControlRigParameterTrack->GetSectionToKey(ControlElement->GetFName()) :
-							ControlRigParameterTrack->GetAllSections()[0];
-
-						SectionsToKey.Add(BaseSection);
+						continue;
 					}
 
-					for (UMovieSceneSection* SectionToKey : SectionsToKey)
+					// If there's no section to key we also don't select it
+					const TViewModelPtr<FChannelGroupOutlinerModel>& ChannelModel = OutlinerExtensionData.ChannelModel;
+					if (!ChannelModel.IsValid() ||
+						!ChannelModel->GetChannel(SectionToKey))
 					{
-						// If there's no section to key we also don't select it
-						const TViewModelPtr<FChannelGroupOutlinerModel>& ChannelModel = OutlinerExtensionData.ChannelModel;
-						if (!ChannelModel.IsValid() || !ChannelModel->GetChannel(SectionToKey))
-						{
-							continue;
-						}
+						continue;
+					}
 
-						const bool bPropertyVisible = PropertyData.IsVisible();
-						const bool bPropertySelected = PropertyData.IsSelected();
+					const bool bPropertyVisible = PropertyData.IsVisible();
+					const bool bPropertySelected = PropertyData.IsSelected();
 
-						if (bAnimDetailsHasSelection)
-						{
-							const bool bSelected = bAnimDetailsHasSelection ? bPropertyVisible && bPropertySelected : true;
+					if (bAnimDetailsHasSelection)
+					{
+						const bool bSelected = bAnimDetailsHasSelection ? bPropertyVisible && bPropertySelected : true;
 
-							CurveEditorTreeView->SetItemSelection(CurveEditorTreeItem, bSelected);
-						}
-						else if (const TSharedPtr<FCategoryGroupModel>& CategoryGroupModel = CastViewModel<FCategoryGroupModel>(ChannelModel->GetParent()))
-						{
-							// If there is no selection in anim details, select the parent category instead
-							const FCurveEditorTreeItemID ParentCurveEditorTreeItem = CategoryGroupModel->GetCurveEditorItemID();
-							CurveEditorTreeView->SetItemSelection(ParentCurveEditorTreeItem, true);
-						}
+						CurveEditorTreeView->SetItemSelection(CurveEditorTreeItem, bSelected);
+					}
+					else if (const TSharedPtr<FCategoryGroupModel>& CategoryGroupModel = CastViewModel<FCategoryGroupModel>(ChannelModel->GetParent()))
+					{
+						// If there is no selection in anim details, select the parent category instead
+						const FCurveEditorTreeItemID ParentCurveEditorTreeItem = CategoryGroupModel->GetCurveEditorItemID();
+						CurveEditorTreeView->SetItemSelection(ParentCurveEditorTreeItem, true);
 					}
 				}
 				else if (OutlinerExtensionData.TrackModel->GetTrack() == Proxy->GetSequencerItem().GetMovieSceneTrack())

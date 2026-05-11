@@ -142,6 +142,9 @@ private:
 	UPROPERTY()
 	TMap<FName, FAnimDetailsSelectionPropertyData> PropertyIDToPropertyDataMap;
 
+	/** When updating, restores property data from this map and resets it */
+	TMap<FName, FAnimDetailsSelectionPropertyData> RestorePropertyIDToPropertyDataMap;
+
 	/** The anchor for selection when shift-multiselecting or name none if there is no anchor */
 	FName AnchorPropertyID;
 
@@ -156,4 +159,7 @@ private:
 
 	/** Timer handle to propagate the selection to the curve editor */
 	FTimerHandle PropagateSelectionToCurveEditorTimerHandle;
+
+	/** Timer handle to used when anim layers were selected */
+	FTimerHandle OnAnimLayersSelectedTimerHandle;
 };
