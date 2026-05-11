@@ -2049,9 +2049,8 @@ void FPVGrower::PostGrowth(const FPVGrowerParams& InGrowerParams, UPVGrowerData*
 			Ethylene *= 0.5;
 			Point->Bud.HormoneLevels.Ethylene += FMath::Clamp(Ethylene,0,1);
 		}
-
-		//Point->bNewBud = false;
-		//Point->bLateralAppend = false;
+		
+		Point->Bud.HormoneLevels.Ethylene = FMath::Clamp(Point->Bud.HormoneLevels.Ethylene, 0,1);
 	}
 
 	for (UPVGrowerPrimitive* prim : NewPrimitives)

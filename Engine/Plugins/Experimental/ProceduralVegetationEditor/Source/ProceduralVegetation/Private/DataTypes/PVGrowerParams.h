@@ -88,7 +88,7 @@ struct FPVFoliageParams
 	UPROPERTY(EditAnywhere, Category = "Basic Settings" , meta=(UIMin=0, UIMax=10))
 	int Density = 3;
 
-	UPROPERTY(EditAnywhere, Category = "Hormone Control")
+	UPROPERTY(EditAnywhere, Category = "Hormone Control", meta=(UIMin=0.0f, UIMax=1.0f))
 	float EthyleneBuildup = 0.15f;
 
 	UPROPERTY(EditAnywhere, Category = "Hormone Control" , meta=(UIMin=0.0f, UIMax=1.0f))
@@ -278,7 +278,7 @@ struct FPVPhototropismParams
 	UPROPERTY(EditAnywhere , Category = "Phototropic Settings", meta=(UIMin=0.0f, UIMax=1.0f))
 	float AxillaryBias = 0.75f;
 
-	UPROPERTY(EditAnywhere , Category = "Photosynthetic Impact")
+	UPROPERTY(EditAnywhere , Category = "Photosynthetic Impact", meta=(UIMin=0.0f, UIMax=1.0f))
 	float LightRequirement = 0.0f;
 };
 
