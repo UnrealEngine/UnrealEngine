@@ -243,7 +243,8 @@ public:
 	/** Sets this input's local value. */
 	NIAGARAEDITOR_API void SetLocalValue(TSharedRef<FStructOnScope> InLocalValue);
 	
-	/** Sets this input's data interface value by creating a new default Data Interface and allowing it to be modified by the caller. */
+	/** Sets this input's data interface value via a caller-supplied function. The function receives
+	 *  the placeholder DI; the graph-side override is synced via the manager's OnChanged handler. */
 	NIAGARAEDITOR_API void SetDataInterfaceValueExternal(TSubclassOf<UNiagaraDataInterface> InDataInterfaceType, TFunction<void(UNiagaraDataInterface*)> ExternalSetFunction);
 
 	/** Sets this input's data interface value by creating a new default Data Interface. */
