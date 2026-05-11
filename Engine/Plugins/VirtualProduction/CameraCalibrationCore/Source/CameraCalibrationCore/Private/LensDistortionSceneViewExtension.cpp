@@ -60,6 +60,17 @@ bool FLensDistortionSceneViewExtension::HasDistortionState_AnyThread() const
 	return DistortionStateMap.Num() > 0;
 }
 
+TOptional<EDistortionRenderingMode> FLensDistortionSceneViewExtension::GetRenderingMode_AnyThread(uint32 InViewActorID) const
+{
+	FScopeLock ScopeLock(&DistortionStateMapCriticalSection);
+	if (const FCameraDistortionProxy* Proxy = DistortionStateMap.Find(InViewActorID))
+	{
+		return Proxy->RenderingMode;
+	}
+
+	return {};
+}
+
 void FLensDistortionSceneViewExtension::ClearDistortionState_AnyThread(ACameraActor* CameraActor)
 {
 	FScopeLock ScopeLock(&DistortionStateMapCriticalSection);
