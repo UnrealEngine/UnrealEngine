@@ -412,9 +412,15 @@ private:
 	/** Delegate handle for listening to undo/redo on the spline component */
 	FDelegateHandle OnSplineTransactedHandle;
 
-	/** Register/unregister the OnObjectTransacted listener for the spline component */
-	void RegisterSplineTransactedDelegate();
-	void UnregisterSplineTransactedDelegate();
+	/** Delegate handle for listening to property changes on the spline component */
+	FDelegateHandle OnSplineChangedHandle;
+
+	/** The spline our delegates are currently bound to. Used to unbind from the right instance after SplinePtr changes. */
+	TWeakObjectPtr<USplineComponent> RegisteredSpline;
+
+	/** Register/unregister the listeners that watch for spline component changes */
+	void RegisterSplineDelegates();
+	void UnregisterSplineDelegates();
 
 	friend class MegaMeshSplineModifierLocals::FBackgroundOp; // for FSharedData
 };
