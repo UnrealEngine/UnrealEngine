@@ -15,6 +15,7 @@
 #include "Materials/MaterialInterface.h"
 #include "MaterialValidationModule.h"
 #include "Modules/ModuleManager.h"
+#include "ShaderAuditCore.h" // for LogShaderAudit
 #include "ShaderAuditEditorSubsystem.h"
 #include "ShaderAuditSession.h"
 #include "ShaderAuditUtils.h"
@@ -26,8 +27,6 @@
 #include "WorkspaceMenuStructureModule.h"
 
 #define LOCTEXT_NAMESPACE "ShaderAudit"
-
-DEFINE_LOG_CATEGORY(LogShaderAudit);
 
 // ---------------------------------------------------------------------------
 // Editor-side implementations of widget hooks.

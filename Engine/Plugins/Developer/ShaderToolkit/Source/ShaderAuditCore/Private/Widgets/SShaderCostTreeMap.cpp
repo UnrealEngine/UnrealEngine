@@ -2,10 +2,10 @@
 
 #include "Widgets/SShaderCostTreeMap.h"
 #include "ShaderAuditSession.h"
-#include "ShaderAuditModule.h"
+#include "ShaderAuditCore.h"
 #include "ShaderAuditViews.h"
 #include "ShaderBytecodeDatabase.h"
-#include "ShaderAuditUtils.h"
+#include "ShaderAuditTypes.h"
 #include "ITreeMap.h"
 #include "STreeMap.h"
 

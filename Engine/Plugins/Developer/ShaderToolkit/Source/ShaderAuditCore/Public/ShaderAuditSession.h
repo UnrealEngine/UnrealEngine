@@ -7,7 +7,7 @@
 #include "Misc/SecureHash.h"
 #include "ShaderCodeLibrary.h"
 
-#include "ShaderAuditModule.h"
+#include "ShaderAuditCore.h"
 class FShaderBytecodeDatabase;
 
 // ============================================================================
@@ -86,7 +86,7 @@ bool ParseFilterOp(FStringView OpStr, EShaderFilterOp& OutOp);
  * Build a TBitArray from a list of filter nodes (AND'd together) plus a refcount cap.
  * Entries passing all filters have their bit set to true.
  */
-SHADERAUDIT_API void BuildVisibleShaders(
+SHADERAUDITCORE_API void BuildVisibleShaders(
 	const FShaderAuditSession& Session,
 	const TArray<FShaderFilterNode>& Filters,
 	int32 MaxRefCount,
@@ -119,13 +119,13 @@ struct FShaderAuditSession
 	// --- Static session registry (game-thread only) ---
 
 	/** The global session list. Both editor subsystem and standalone viewer use this. */
-	SHADERAUDIT_API static TArray<TSharedPtr<FShaderAuditSession>>& GetSessions();
+	SHADERAUDITCORE_API static TArray<TSharedPtr<FShaderAuditSession>>& GetSessions();
 
 	/** Find a session by its unique ID. Returns null if not found. */
-	SHADERAUDIT_API static TSharedPtr<FShaderAuditSession> FindSession(int32 Id);
+	SHADERAUDITCORE_API static TSharedPtr<FShaderAuditSession> FindSession(int32 Id);
 
 	/** Remove a session by ID. Returns true if found and removed. */
-	SHADERAUDIT_API static bool CloseSession(int32 Id);
+	SHADERAUDITCORE_API static bool CloseSession(int32 Id);
 
 private:
 	static int32 AllocateSessionId();
@@ -146,26 +146,26 @@ public:
 	// --- Bytecode database public API (hides FShaderBytecodeDatabase from extensions) ---
 
 	/** Returns true if a bytecode database is loaded for this session. */
-	SHADERAUDIT_API bool HasBytecodeDatabase() const;
+	SHADERAUDITCORE_API bool HasBytecodeDatabase() const;
 
 	/** Number of .ushaderbytecode archive files loaded. */
-	SHADERAUDIT_API int32 GetBytecodeArchiveCount() const;
+	SHADERAUDITCORE_API int32 GetBytecodeArchiveCount() const;
 
 	/** Directory containing the first loaded bytecode archive, or empty. */
-	SHADERAUDIT_API FString GetBytecodeArchiveDirectory() const;
+	SHADERAUDITCORE_API FString GetBytecodeArchiveDirectory() const;
 
 	/**
 	 * Look up per-shader bytecode metadata by OutputHash.
 	 * Returns false if no bytecode database is loaded or the hash is unknown.
 	 */
-	SHADERAUDIT_API bool GetShaderBytecodeInfo(const FShaderHash& Hash, uint8& OutFrequency, uint32& OutCompressedSize, uint32& OutUncompressedSize) const;
+	SHADERAUDITCORE_API bool GetShaderBytecodeInfo(const FShaderHash& Hash, uint8& OutFrequency, uint32& OutCompressedSize, uint32& OutUncompressedSize) const;
 
 	/**
 	 * Read all compressed shader blobs from disk in archive-sequential order.
 	 * Returns the number of blobs read. OutBlobs maps OutputHash -> compressed bytes.
 	 * Optional OutArchivesDone atomic is incremented as each archive file completes (for progress).
 	 */
-	SHADERAUDIT_API int32 ReadAllCompressedShaderBlobs(TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone = nullptr) const;
+	SHADERAUDITCORE_API int32 ReadAllCompressedShaderBlobs(TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone = nullptr) const;
 
 	// --- Extension data (keyed by module name, see IShaderAuditExtension) ---
 
@@ -258,12 +258,12 @@ public:
 	}
 
 	/** Build the indexes from StableShaderKeyAndValueArray. Called once after loading. */
-	SHADERAUDIT_API void BuildIndex();
+	SHADERAUDITCORE_API void BuildIndex();
 
 	/** Has a material parent map been populated (from any source)? */
 	bool HasMaterialHierarchy() const { return NumMaterialParents > 0; }
 
-	SHADERAUDIT_API void SetupMaterialParents(const TMap<FString, FString>& ParentMap);
+	SHADERAUDITCORE_API void SetupMaterialParents(const TMap<FString, FString>& ParentMap);
 
 	/**
 	 * Detect sub-object materials produced by FCompactFullName::AppendString flattening.
@@ -274,10 +274,10 @@ public:
 	 * @param OutOuterLeafName  The outer asset's leaf name (e.g. "MI_Wrap_Denim")
 	 * @param OutSubObjectLeaf  The sub-object leaf name after the last '.' (e.g. "CharacterOpaque")
 	 */
-	SHADERAUDIT_API static bool DetectSubObject(const FString& Path, FString& OutOuterPackage, FString& OutOuterLeafName, FString& OutSubObjectLeaf);
+	SHADERAUDITCORE_API static bool DetectSubObject(const FString& Path, FString& OutOuterPackage, FString& OutOuterLeafName, FString& OutSubObjectLeaf);
 
 	/** Build a hierarchy path string for a material by walking its parent chain. */
-	SHADERAUDIT_API FString BuildHierarchyPath(int32 MaterialIndex) const;
+	SHADERAUDITCORE_API FString BuildHierarchyPath(int32 MaterialIndex) const;
 
 	/**
 	 * Load from a pre-gathered inventory -- the primary loading entry point.
@@ -285,7 +285,7 @@ public:
 	 * shader archive import (from Inventory.BytecodeFiles), index building.
 	 * No directory scanning is performed -- all file paths come from the inventory.
 	 */
-	SHADERAUDIT_API static TArray<TSharedPtr<FShaderAuditSession>> LoadFromInventory(const struct FSessionFileInventory& Inventory);
+	SHADERAUDITCORE_API static TArray<TSharedPtr<FShaderAuditSession>> LoadFromInventory(const struct FSessionFileInventory& Inventory);
 };
 
 // ============================================================================
@@ -415,4 +415,4 @@ bool ShowCacheSessionDialog(
  * Can be used to clear a specific CL dir or the entire cache root.
  * @return true if any files were deleted.
  */
-SHADERAUDIT_API bool ClearCachedSessionDir(const FString& DirToDelete);
+SHADERAUDITCORE_API bool ClearCachedSessionDir(const FString& DirToDelete);
