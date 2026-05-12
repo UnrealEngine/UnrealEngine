@@ -1397,35 +1397,8 @@ private:
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
 	FManagedArrayCollection Collection;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw");
-	FLinearColor Color = FLinearColor::Yellow;
-
-	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ClampMin = "0.1", ClampMax = "10.0"));
-	float LineWidthMultiplier = 2.f;
-
-	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering");
-	FLinearColor CenterColor = FLinearColor::Blue;
-
-	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering");
-	float CenterSize = 12.f;
-
-	/** Randomize color per connection */
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
-	bool bRandomizeColor = false;
-
-	/** Random seed */
-	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ClampMin = "0", EditCondition = "bRandomizeColor==true", EditConditionHides))
-	int32 ColorRandomSeed = 0;
-
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override
-	{
-		return true;
-	}
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
+
 public:
 	FProximityDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid)
