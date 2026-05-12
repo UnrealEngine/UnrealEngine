@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelStreamingPersistentObjectPropertyBag.h"
+#include "LevelStreamingPersistenceLog.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "PropertyPathHelpers.h"
 
@@ -75,7 +76,16 @@ const FProperty* FLevelStreamingPersistentObjectPropertyBag::CopyPropertyValueFr
 
 	const void* BagValue = BagProperty->ContainerPtrToValuePtr<void>(PropertyBag.GetValue().GetMemory());
 	EPropertyAccessResultFlags Result = PropertyAccessUtil::GetPropertyValue_Object(InObjectProperty, InObject, BagProperty, const_cast<void*>(BagValue), INDEX_NONE);
-	return (Result == EPropertyAccessResultFlags::Success) ? BagProperty : nullptr;
+	if (Result == EPropertyAccessResultFlags::Success)
+	{
+		return BagProperty;
+	}
+	else
+	{
+		// Requires EditAnywhere, BlueprintReadWrite or some other explicit access specifier to adhere to PropertyAccessUtil rules
+		UE_LOGF(LogLevelStreamingPersistence, Warning, "Failed to copy public property '%ls' from object '%ls'. Is the property Instance Editable?", *InObjectProperty->GetName(), *InObject->GetName());
+		return nullptr;
+	}
 }
 
 const FProperty* FLevelStreamingPersistentObjectPropertyBag::CopyPropertyValueFromPropertyBag(const FLevelStreamingPersistentObjectPropertyBag& InSourcePropertyBag, const FProperty* InSourceProperty)

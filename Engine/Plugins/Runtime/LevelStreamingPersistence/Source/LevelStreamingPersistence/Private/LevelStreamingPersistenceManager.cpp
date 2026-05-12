@@ -3,6 +3,7 @@
 #include "LevelStreamingPersistenceManager.h"
 #include "LevelStreamingPersistenceModule.h"
 #include "LevelStreamingPersistenceSettings.h"
+#include "LevelStreamingPersistenceLog.h"
 #include "Serialization/ArchiveUObject.h"
 #include "Serialization/CustomVersion.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
@@ -17,7 +18,9 @@
 #include "Misc/UObjectToken.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
+#include "Engine/LevelStreaming.h"
 #include "Engine/Engine.h"
+#include "LevelUtils.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/WorldSettings.h"
 #include "UObject/Package.h"
@@ -29,8 +32,30 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LevelStreamingPersistenceManager)
 
-DEFINE_LOG_CATEGORY_STATIC(LogLevelStreamingPersistenceManager, All, All);
+struct FLevelStreamingPersistenceCustomVersion
+{
+	enum Type
+	{
+		BeforeCustomVersionWasAdded = 0,
 
+		// Added RemovedMapActors, RuntimeSpawnedActors to FLevelStreamingPersistentPropertyValues.
+		// Added RuntimeSpawnedActorClassPaths to ULevelStreamingPersistenceManager payload.
+		RuntimeActorPersistence,
+
+		// -----<new versions can be added above this line>-----
+		VersionPlusOne,
+		LatestVersion = VersionPlusOne - 1
+	};
+
+	const static FGuid GUID;
+};
+
+const FGuid FLevelStreamingPersistenceCustomVersion::GUID(0xB4E2D1C0, 0x5A3F8B7E, 0x92461035, 0xD7F8E9A0);
+FCustomVersionRegistration GRegisterLevelStreamingPersistenceCustomVersion(
+	FLevelStreamingPersistenceCustomVersion::GUID,
+	FLevelStreamingPersistenceCustomVersion::LatestVersion,
+	TEXT("LevelStreamingPersistence")
+);
 
 #define LOCTEXT_NAMESPACE "LevelStreamingPersistence"
 
@@ -159,15 +184,11 @@ bool ULevelStreamingPersistenceManager::ShouldCreateSubsystem(UObject* Outer) co
 		return false;
 	}
 
+	// Created for any non-client game world. Map-actor destruction, runtime respawn, and
+	// optional persistent-level state all work without WorldPartition streaming, so we no
+	// longer gate on it.
 	UWorld* World = Cast<UWorld>(Outer);
 	if (!World || !World->IsGameWorld() || (World->GetNetMode() == NM_Client))
-	{
-		return false;
-	}
-
-	UWorldPartition* WorldPartition = World->GetWorldPartition();
-	// @todo_ow: Make UWorldPartition::IsStreamingEnabled not dependant of WorldPartition's World member
-	if (WorldPartition && (!WorldPartition->bEnableStreaming || !World->GetWorldSettings()->SupportsWorldPartitionStreaming()))
 	{
 		return false;
 	}
@@ -181,6 +202,20 @@ void ULevelStreamingPersistenceManager::Initialize(FSubsystemCollectionBase& Col
 
 	FLevelStreamingDelegates::OnLevelBeginMakingInvisible.AddUObject(this, &ULevelStreamingPersistenceManager::OnLevelBeginMakingInvisible);
 	FLevelStreamingDelegates::OnLevelBeginMakingVisible.AddUObject(this, &ULevelStreamingPersistenceManager::OnLevelBeginMakingVisible);
+	FWorldDelegates::LevelAddedToWorld.AddUObject(this, &ULevelStreamingPersistenceManager::OnLevelAddedToWorld);
+
+	// Listen to persistent world initialization to restore properties on it
+	const ULevelStreamingPersistenceSettings* Settings = GetDefault<ULevelStreamingPersistenceSettings>();
+	if (Settings->ShouldIncludePersistentLevel())
+	{
+		GetWorld()->OnActorsInitialized.AddUObject(this, &ULevelStreamingPersistenceManager::OnWorldActorsInitialized);
+	}
+
+	// Listen to actor destruction to persist paths to map actors that have been destroyed
+	if (Settings->ShouldPersistAnyActorDestruction())
+	{
+		ActorDestroyedHandle = GetWorld()->AddOnActorDestroyedHandler(FOnActorDestroyed::FDelegate::CreateUObject(this, &ULevelStreamingPersistenceManager::OnActorDestroyed));
+	}
 
 	PersistentPropertiesInfo = NewObject<ULevelStreamingPersistentPropertiesInfo>(this);
 	PersistentPropertiesInfo->Initialize();
@@ -190,6 +225,16 @@ void ULevelStreamingPersistenceManager::Deinitialize()
 {
 	FLevelStreamingDelegates::OnLevelBeginMakingInvisible.RemoveAll(this);
 	FLevelStreamingDelegates::OnLevelBeginMakingVisible.RemoveAll(this);
+	FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
+
+	if (UWorld* World = GetWorld())
+	{
+		World->OnActorsInitialized.RemoveAll(this);
+		if (ActorDestroyedHandle.IsValid())
+		{
+			World->RemoveOnActorDestroyedHandler(ActorDestroyedHandle);
+		}
+	}
 }
 
 bool ULevelStreamingPersistenceManager::TrySetPropertyValueFromString(const FString& InObjectPathName, const FName InPropertyName, const FString& InPropertyValue)
@@ -220,6 +265,9 @@ void ULevelStreamingPersistenceManager::OnLevelBeginMakingInvisible(UWorld* Worl
 {
 	if (IsValid(InLoadedLevel) && (World == GetWorld()) && IsEnabled())
 	{
+		// Cancel any deferred level restore tasks for this level.
+		LevelsPendingFinishRestore.Remove(InLoadedLevel->GetPathName());
+
 		SaveLevelPersistentPropertyValues(InLoadedLevel);
 	}
 }
@@ -232,8 +280,40 @@ bool ULevelStreamingPersistenceManager::SaveLevelPersistentPropertyValues(const 
 	const FString LevelPathName = InLevel->GetPathName();
 	FLevelStreamingPersistentPropertyValues& LevelProperties = LevelsPropertyValues.FindOrAdd(LevelPathName);
 
+	// Fire level-wide pre-persist hook.
+	PersistenceModule->PrePersistLevel.ExecuteIfBound(InLevel);
+
+	// Fire per-object pre-persist hook once for each valid persistent object before any serialization begins.
+	// This allows game code to prepare persistent data for serialization, like representing gameplay state
+	// (inventory, buffs, AI state) as serializable properties.
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SaveLevelPersistentPropertyValues: PrePersistObjects);
+		TSet<const UObject*> UniqueObjects;
+		for (const auto& [ObjectPath, ObjectPrivatePropertyValues] : LevelProperties.ObjectsPrivatePropertyValues)
+		{
+			const UObject* Object = FindObject<UObject>(nullptr, *ObjectPath);
+			if (IsValid(Object))
+			{
+				UniqueObjects.Add(Object);
+			}
+		}
+		for (const auto& [ObjectPath, ObjectPublicPropertyValues] : LevelProperties.ObjectsPublicPropertyValues)
+		{
+			const UObject* Object = FindObject<UObject>(nullptr, *ObjectPath);
+			if (IsValid(Object))
+			{
+				UniqueObjects.Add(Object);
+			}
+		}
+		for (const UObject* Object : UniqueObjects)
+		{
+			PersistenceModule->PrePersistObject(Object);
+		}
+	}
+
 	auto SavePrivateProperties = [this, &LevelProperties]()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SaveLevelPersistentPropertyValues: SavePrivateProperties);
 		int32 SavedCount = 0;
 		for (auto& [ObjectPath, ObjectPrivatePropertyValues] : LevelProperties.ObjectsPrivatePropertyValues)
 		{
@@ -255,6 +335,7 @@ bool ULevelStreamingPersistenceManager::SaveLevelPersistentPropertyValues(const 
 
 	auto SavePublicProperties = [this, &LevelProperties]()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SaveLevelPersistentPropertyValues: SavePublicProperties);
 		int32 SavedCount = 0;
 		for (auto& [ObjectPath, ObjectPublicPropertyValues] : LevelProperties.ObjectsPublicPropertyValues)
 		{
@@ -280,7 +361,57 @@ bool ULevelStreamingPersistenceManager::SaveLevelPersistentPropertyValues(const 
 		return SavedCount;
 	};
 
-	const int32 SavedCount = SavePrivateProperties() + SavePublicProperties();
+	auto SaveRuntimeSpawnedActors = [this, &InLevel, &LevelProperties]()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SaveLevelPersistentPropertyValues: SaveRuntimeSpawnedActors);
+		// Forget any cached respawn records
+		LevelProperties.RuntimeSpawnedActors.Reset();
+
+		// Abort early if no runtime respawnable classes are configured
+		const ULevelStreamingPersistenceSettings* Settings = GetDefault<ULevelStreamingPersistenceSettings>();
+		if (!Settings->ShouldRuntimeRespawnAnyActor())
+		{
+			return 0;
+		}
+
+		// Iterate actors in the level to detect runtime respawnable actors
+		int32 SavedCount = 0;
+		for (AActor* Actor : InLevel->Actors)
+		{
+			// Skip invalid actors
+			if (!IsValid(Actor))
+			{
+				continue;
+			}
+
+			// Map actors aren't treated as respawnable: they will simply be reloaded with the level.
+			// The only exception is if the actor is "ejected": the actor lives but game code has explicitly marked it for removal on reload.
+			// Then, the actor is considered for runtime respawning. This allows a map placed actor to cross world partition boundaries.
+			if (Actor->IsNetStartupActor() && !LevelProperties.RemovedMapActors.Contains(Actor->GetPathName()))
+			{
+				continue;
+			}
+
+			// Skip actor classes that aren't marked as runtime respawnable
+			if (!Settings->ShouldPersistRuntimeActorClass(Actor->GetClass()))
+			{
+				continue;
+			}
+
+			if (!PersistenceModule->ShouldPersistRuntimeActor(Actor))
+			{
+				continue;
+			}
+
+			// Create a respawn record for this actor
+			FRuntimeSpawnedActorRecord& Record = LevelProperties.RuntimeSpawnedActors.AddDefaulted_GetRef();
+			BuildRuntimeSpawnedActorRecord(Actor, Record);
+			++SavedCount;
+		}
+		return SavedCount;
+	};
+
+	const int32 SavedCount = SavePrivateProperties() + SavePublicProperties() + SaveRuntimeSpawnedActors();
 	return SavedCount > 0;
 }
 
@@ -290,9 +421,16 @@ void ULevelStreamingPersistenceManager::UpdateVisibleLevelsPersistentPropertyVal
 	{
 		// Iterate all of the world's levels
 		UWorld* World = GetWorld();
+		const bool bIncludePersistentLevel = GetDefault<ULevelStreamingPersistenceSettings>()->ShouldIncludePersistentLevel();
 		for (ULevel* Level : World->GetLevels())
 		{
-			// Only refresh visible levels. If the level is not visible, it's state should be up-to-date already. 
+			// Saving anything for the persistent level is opt-in
+			if (Level->IsPersistentLevel() && !bIncludePersistentLevel)
+			{
+				continue;
+			}
+
+			// Only refresh visible levels. If the level is not visible, it's state should be up-to-date already.
 			// It would have been updated when the level was made invisible.
 			if (Level->bIsVisible)
 			{
@@ -308,7 +446,144 @@ void ULevelStreamingPersistenceManager::UpdateVisibleLevelsPersistentPropertyVal
 	}
 	else
 	{
-		UE_LOGF(LogLevelStreamingPersistenceManager, Warning, "Call to UpdateVisibleLevelsPersistentPropertyValues ignored because persistence is disabled by cvar");
+		UE_LOGF(LogLevelStreamingPersistence, Warning, "Call to UpdateVisibleLevelsPersistentPropertyValues ignored because persistence is disabled by cvar");
+	}
+}
+
+void ULevelStreamingPersistenceManager::RestoreVisibleLevelsPersistentPropertyValues()
+{
+	// We've just deserialized persistent info. InitializeFrom can be called by game code and the timing isn't strict.
+	// If this is called early during world construction (ideal) like another world subsystem initialize, then World->OnActorsInitialized
+	// will apply the data later on the persistent level and OnLevelBeginMakingVisible will apply it to streamed in levels, including
+	// initial visible ones. In case game code called InitializeFrom after those have already happened, apply level saved data to those
+	// visible levels now, immediately. Properties will be restored, but actors may have BegunPlay already.
+	if (IsEnabled())
+	{
+		for (const TPair<FString, FLevelStreamingPersistentPropertyValues>& LevelPair : LevelsPropertyValues)
+		{
+			if (ULevel* Level = FindObject<ULevel>(nullptr, *LevelPair.Key))
+			{
+				if (IsValid(Level) && Level->bIsVisible)
+				{
+					RestoreLevelPersistentPropertyValues(Level);
+				}
+			}
+		}
+	}
+}
+
+void ULevelStreamingPersistenceManager::OnWorldActorsInitialized(const FActorsInitializedParams& Params)
+{
+	if (!IsEnabled())
+	{
+		return;
+	}
+
+	// This callback should only be registered if game opted into including the persistent level
+	ensure(GetDefault<ULevelStreamingPersistenceSettings>()->ShouldIncludePersistentLevel());
+
+	// Restore persistent properties for actors in the persistent level. Index them with their current 
+	// initial values, if they didn't have records yet.
+	UWorld* World = GetWorld();
+	if (IsValid(World) && IsValid(World->PersistentLevel))
+	{
+		RestoreLevelPersistentPropertyValues(World->PersistentLevel);
+	}
+}
+
+void ULevelStreamingPersistenceManager::OnActorDestroyed(AActor* DestroyedActor)
+{
+	// Only map placed actors are tracked for removal on reload
+	if (DestroyedActor && DestroyedActor->IsNetStartupActor() && IsEnabled())
+	{
+		// Don't track actor destruction if the level was not in play
+		ULevel* FromLevel = DestroyedActor->GetLevel();
+		if (!FromLevel || !FromLevel->bIsVisible)
+		{
+			return;
+		}
+
+		// Streaming levels eligible for persistence have FLevelStreamingPersistentPropertyValues indexed already.
+		// Only track destruction if the level already has an entry in LevelsPropertyValues.
+		const FString ActorPathName = DestroyedActor->GetPathName();
+		const FString LevelPathName = FromLevel->GetPathName();
+		FLevelStreamingPersistentPropertyValues* LevelProperties = LevelsPropertyValues.Find(LevelPathName);
+		if (LevelProperties && !LevelProperties->RemovedMapActors.Contains(ActorPathName))
+		{
+			// Only track configured actor classes for destruction
+			const ULevelStreamingPersistenceSettings* Settings = GetDefault<ULevelStreamingPersistenceSettings>();
+			if (Settings && Settings->ShouldPersistActorDestruction(DestroyedActor))
+			{
+				LevelProperties->RemovedMapActors.Add(ActorPathName);
+				UE_LOGF(LogLevelStreamingPersistence, Verbose, "Marking destroyed actor for removal on reload: %ls", *DestroyedActor->GetName());
+			}
+		}
+	}
+}
+
+int32 ULevelStreamingPersistenceManager::ReapplyRemovedActors(FLevelStreamingPersistentPropertyValues* LevelProperties, ULevel* Level, const bool bMarkAsGarbage)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULevelStreamingPersistenceManager::ReapplyRemovedActors);
+
+	int32 Count = 0;
+	const ULevelStreamingPersistenceSettings* Settings = GetDefault<ULevelStreamingPersistenceSettings>();
+
+	// Re-destroy the actors that were marked to be removed from a previous session.
+	// Iterate on a copy of the set, in case one actor's destruction triggers more
+	// destructions or marking for removal (i.e. eject). We want those additional
+	// destructions to be remembered as well, but don't need to process them now.
+	TSet<FSoftObjectPath> RemovedMapActorsCopy(LevelProperties->RemovedMapActors);
+	for (const FSoftObjectPath& ActorPath : RemovedMapActorsCopy)
+	{
+		AActor* Actor = Cast<AActor>(ActorPath.ResolveObject());
+		if (IsValid(Actor) && Settings->ShouldPersistActorDestruction(Actor))
+		{
+			if (bMarkAsGarbage)
+			{
+				UE_LOGF(LogLevelStreamingPersistence, Verbose, "Marking actor as garbage from previous session: %ls", *Actor->GetName());
+				Actor->MarkAsGarbage();
+			}
+			else
+			{
+				UE_LOGF(LogLevelStreamingPersistence, Verbose, "Re-destroying actor from previous session: %ls", *Actor->GetName());
+				Actor->Destroy();
+			}
+			++Count;
+		}
+	}
+	return Count;
+}
+
+void ULevelStreamingPersistenceManager::OnLevelAddedToWorld(ULevel* Level, UWorld* World)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULevelStreamingPersistenceManager::OnLevelAddedToWorld);
+
+	if (!IsValid(Level) || World != GetWorld() || !IsEnabled())
+	{
+		return;
+	}
+
+	const FString LevelPathName = Level->GetPathName();
+	FLevelStreamingPersistentPropertyValues* LevelProperties = LevelsPropertyValues.Find(LevelPathName);
+	if (LevelProperties && LevelsPendingFinishRestore.Remove(LevelPathName))
+	{
+		// Now that the level is visible, perform pending restoration
+		ReapplyRemovedActors(LevelProperties, Level, /*bMarkAsGarbage=*/false);
+
+		// Only respawn if the level was GCed and reloaded. If the same ULevel is still in memory,
+		// the runtime actors are still alive and don't need to be respawned.
+		if (LevelProperties->LastKnownLevel != Level)
+		{
+			RestoreRuntimeSpawnedActors(LevelProperties, Level);
+		}
+
+		// Finished restoring. Fire level-wide post-restore hook.
+		PersistenceModule->PostRestoreLevel.ExecuteIfBound(Level);
+
+		// Store a weak reference to the level we just finished restoring on. Respawn tasks aren't 
+		// applied to this level again when it becomes invisible and visible. It only happens again 
+		// if the level gets GCed and reloaded.
+		LevelProperties->LastKnownLevel = Level;
 	}
 }
 
@@ -320,7 +595,7 @@ void ULevelStreamingPersistenceManager::OnLevelBeginMakingVisible(UWorld* World,
 	}
 }
 
-bool ULevelStreamingPersistenceManager::RestoreLevelPersistentPropertyValues(const ULevel* InLevel) const
+bool ULevelStreamingPersistenceManager::RestoreLevelPersistentPropertyValues(ULevel* InLevel)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ULevelStreamingPersistenceManager::RestoreLevelPersistentPropertyValues);
 
@@ -372,7 +647,8 @@ bool ULevelStreamingPersistenceManager::RestoreLevelPersistentPropertyValues(con
 			{
 				PersistentPropertiesInfo->ForEachProperty(ULevelStreamingPersistentPropertiesInfo::PropertyType_Public, ObjectClass, [this, Object, &SerializedObjectProperties](FProperty* ObjectProperty)
 				{
-					if (PersistenceModule->ShouldPersistProperty(Object, ObjectProperty))
+					if (PersistenceModule->ShouldPersistProperty(Object, ObjectProperty)
+						&& PersistentPropertiesInfo->SatisfiesFilters(ULevelStreamingPersistentPropertiesInfo::PropertyType_Public, ObjectProperty, Object))
 					{
 						SerializedObjectProperties.Add(ObjectProperty);
 					}
@@ -417,7 +693,9 @@ bool ULevelStreamingPersistenceManager::RestoreLevelPersistentPropertyValues(con
 	FLevelStreamingPersistentPropertyValues* LevelProperties = LevelsPropertyValues.Find(LevelPathName);
 	const bool bIsNewLevelEntry = (LevelProperties == nullptr);
 
-	// The first time, create a snapshot of persistent properties
+	// If the level didn't have persistent data cached yet, create an initial snapshot for it now.
+	// Or, if the cache was marked outdated (i.e. a cache was loaded from older serialized data),
+	// refresh the cache.
 	if (bIsNewLevelEntry || !LevelProperties->bIsMakingVisibleCacheValid)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ULevelStreamingPersistenceManager::CreateLevelPropertiesEntries);
@@ -456,14 +734,17 @@ bool ULevelStreamingPersistenceManager::RestoreLevelPersistentPropertyValues(con
 			}
 		}
 
-		// Make level entry's as valid
+		// Mark level entry as valid
 		LevelProperties->bIsMakingVisibleCacheValid = true;
 	}
 
-	// Restore persistent properties
 	int32 RestoredCount = 0;
-	if (LevelProperties)
+	int32 DestroyedCount = 0;
+	int32 SpawnedCount = 0;
+	if (!bIsNewLevelEntry)
 	{
+		// Restore persistent properties on map placed objects. Track overwritten properties to pass as a list into post-restore hooks.
+		TMap<UObject*, TArray<const FProperty*>> RestoredPropertiesMap;
 		for (const auto& [ObjectPath, ObjectPrivatePropertyValues] : LevelProperties->ObjectsPrivatePropertyValues)
 		{
 			// Find the object by path and only restore properties if it's valid.
@@ -473,7 +754,8 @@ bool ULevelStreamingPersistenceManager::RestoreLevelPersistentPropertyValues(con
 			UObject* Object = FindObject<UObject>(nullptr, *ObjectPath);
 			if (IsValid(Object))
 			{
-				RestoredCount += RestorePrivateProperties(Object, ObjectPrivatePropertyValues);
+				TArray<const FProperty*>& RestoredProperties = RestoredPropertiesMap.FindOrAdd(Object);
+				RestoredCount += RestorePrivateProperties(Object, ObjectPrivatePropertyValues, RestoredProperties);
 			}
 		}
 		for (const auto& [ObjectPath, ObjectPublicPropertyValues] : LevelProperties->ObjectsPublicPropertyValues)
@@ -481,53 +763,375 @@ bool ULevelStreamingPersistenceManager::RestoreLevelPersistentPropertyValues(con
 			UObject* Object = FindObject<UObject>(nullptr, *ObjectPath);
 			if (IsValid(Object))
 			{
-				RestoredCount += RestorePublicProperties(Object, ObjectPublicPropertyValues);
+				TArray<const FProperty*>& RestoredProperties = RestoredPropertiesMap.FindOrAdd(Object);
+				RestoredCount += RestorePublicProperties(Object, ObjectPublicPropertyValues, RestoredProperties);
 			}
 		}
+
+		// Fire post-restore object hooks, once per object with all its restored properties.
+		for (const auto& [Object, RestoredProperties] : RestoredPropertiesMap)
+		{
+			PersistenceModule->PostRestoreObject(Object, RestoredProperties);
+		}
+
+		// Some tasks like actor destruction and runtime respawning are deferred until the level is made visible.
+		// Handle a special case where the level is already visible when the game code decided to deserialize
+		// persistence data.
+		if (!InLevel->bIsVisible)
+		{
+			// Restored state to a level that isn't visible yet. If plugin is configured as such, removed actors can be marked as garbage instead.
+			// In that case, instead of beginning and then ending play, they never enter play. This is for offline sessions only, since actors need
+			// to enter play and be destroyed on the server for proper net cleanup.
+			const ULevelStreamingPersistenceSettings* Settings = GetDefault<ULevelStreamingPersistenceSettings>();
+			if (!LevelProperties->RemovedMapActors.IsEmpty() && Settings->CanRemoveActorsBeforeBeginPlay() && GetWorld()->IsNetMode(NM_Standalone))
+			{
+				ReapplyRemovedActors(LevelProperties, InLevel, /*bMarkAsGarbage=*/true);
+			}
+		}
+		else
+		{
+			// Special case: We restored properties on a level that was already visible and in play.
+			// In that case, we're doing spawning and destruction immediately. This case is hit if
+			// the game code decided to deserialize persistence data late.
+			DestroyedCount += ReapplyRemovedActors(LevelProperties, InLevel, /*bMarkAsGarbage=*/false);
+
+			// Always respawn here. This branch only runs for already-visible levels (persistent level on actors-initialized,
+			// or late InitializeFrom via RestoreVisibleLevels). We won't reach this code path for a reused streaming level: 
+			// streaming reuse always goes through OnLevelBeginMakingVisible while the level isn't visible yet. So here we 
+			// want to apply the respawn records, whether they were loaded early or late.
+			SpawnedCount += RestoreRuntimeSpawnedActors(LevelProperties, InLevel);
+		}
 	}
-	
-	return ((RestoredCount + CreatedCount) > 0);
+
+	// Finish up restoration now, or defer some work to OnLevelAddedToWorld by enqueueing the level in LevelsPendingFinishRestore
+	if (!InLevel->bIsVisible)
+	{
+		// If the level isn't visible, defer remove, respawn and callback to OnLevelAddedToWorld.
+		// If the level is new, this just defers the callback.
+		LevelsPendingFinishRestore.Add(InLevel->GetPathName());
+	}
+	else
+	{
+		// If the level is visible, fire the callback now. Remove and respawn, if applicable, have been
+		// performed above. Regardless of if there was persistent data, fire the callback now. This is
+		// primarily for easier usability so that game code can treat PostRestoreLevel as 'initial
+		// values have been finalized' regardless of whether anything was loaded.
+		PersistenceModule->PostRestoreLevel.ExecuteIfBound(InLevel);
+
+		// Store a weak reference to the level we just finished restoring on. Respawn tasks aren't applied 
+		// to this level again when it becomes invisible and visible. It only happens again if the level 
+		// gets GCed and reloaded.
+		LevelProperties->LastKnownLevel = InLevel;
+	}
+
+	return ((RestoredCount + CreatedCount + DestroyedCount + SpawnedCount) > 0);
 }
 
-int32 ULevelStreamingPersistenceManager::RestorePrivateProperties(UObject* Object, const FLevelStreamingPersistentObjectPrivateProperties& PersistentObjectProperties) const
+int32 ULevelStreamingPersistenceManager::RestorePrivateProperties(UObject* Object, const FLevelStreamingPersistentObjectPrivateProperties& PersistentObjectProperties, TArray<const FProperty*>& OutRestored) const
 {
 	int32 RestoredCount = 0;
 	check(IsValid(Object));
 
-	// Restore private properties
+	// Restore private properties, skipping any that no longer satisfy their configured class filters.
 	if (!PersistentObjectProperties.PayloadData.IsEmpty())
 	{
-		FPersistentPropertiesReader ReaderAr(bUseTaggedPropertySerialization, PersistentObjectProperties.PayloadData);
-		FPersistentPropertiesArchive Ar(ReaderAr, PersistentObjectProperties.PersistentProperties);
-		Object->SerializeScriptProperties(Ar);
-		PersistentObjectProperties.ForEachPersistentProperty([this, Object](const FProperty* ObjectProperty)
+		TArray<const FProperty*> FilteredProperties;
+		PersistentObjectProperties.ForEachPersistentProperty([this, Object, &FilteredProperties](const FProperty* ObjectProperty)
 		{
-			PersistenceModule->PostRestorePersistedProperty(Object, ObjectProperty);
+			if (PersistentPropertiesInfo->SatisfiesFilters(ULevelStreamingPersistentPropertiesInfo::PropertyType_Private, ObjectProperty, Object))
+			{
+				FilteredProperties.Add(ObjectProperty);
+			}
 		});
-		++RestoredCount;
+
+		if (!FilteredProperties.IsEmpty())
+		{
+			FPersistentPropertiesReader ReaderAr(bUseTaggedPropertySerialization, PersistentObjectProperties.PayloadData);
+			FPersistentPropertiesArchive Ar(ReaderAr, FilteredProperties);
+			Object->SerializeScriptProperties(Ar);
+			for (const FProperty* ObjectProperty : FilteredProperties)
+			{
+				PersistenceModule->PostRestorePersistedProperty(Object, ObjectProperty);
+			}
+			OutRestored.Append(FilteredProperties);
+			++RestoredCount;
+		}
 	}
 	return RestoredCount;
 };
 
-int32 ULevelStreamingPersistenceManager::RestorePublicProperties(UObject* Object, const FLevelStreamingPersistentObjectPublicProperties& ObjectsPublicPropertyValues) const
+int32 ULevelStreamingPersistenceManager::RestorePublicProperties(UObject* Object, const FLevelStreamingPersistentObjectPublicProperties& ObjectsPublicPropertyValues, TArray<const FProperty*>& OutRestored) const
 {
-	int RestoredCount = 0;
+	int32 RestoredCount = 0;
 	check(IsValid(Object));
 	const UClass* ObjectClass = Object->GetClass();
 	// Restore public properties
 	if (ObjectsPublicPropertyValues.PropertyBag.IsValid())
 	{
-		ObjectsPublicPropertyValues.ForEachPersistentProperty([this, Object, ObjectClass, &ObjectsPublicPropertyValues, &RestoredCount](const FProperty* BagProperty)
+		ObjectsPublicPropertyValues.ForEachPersistentProperty([this, Object, ObjectClass, &ObjectsPublicPropertyValues, &RestoredCount, &OutRestored](const FProperty* BagProperty)
 		{
 			FProperty* ObjectProperty = ObjectClass->FindPropertyByName(BagProperty->GetFName());
+			if (!ObjectProperty || !PersistentPropertiesInfo->SatisfiesFilters(ULevelStreamingPersistentPropertiesInfo::PropertyType_Public, ObjectProperty, Object))
+			{
+				return;
+			}
 			if (CopyPropertyBagValueToObject(&ObjectsPublicPropertyValues.PropertyBag, Object, ObjectProperty))
 			{
+				OutRestored.Add(ObjectProperty);
 				++RestoredCount;
 			}
 		});
 	}
 	return RestoredCount;
 };
+
+void ULevelStreamingPersistenceManager::BuildRuntimeSpawnedActorRecord(AActor* InActor, FRuntimeSpawnedActorRecord& OutRecord) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULevelStreamingPersistenceManager::BuildRuntimeSpawnedActorRecord);
+
+	OutRecord.ClassPathName = InActor->GetClass()->GetPathName();
+
+	// When respawning the actor into a streaming level, the transform is treated as relative to that level's transform.
+	// Therefore, the spawn record should contain a relative transform.
+	const ULevelStreaming* OwningStreamingLevel = FLevelUtils::FindStreamingLevel(InActor->GetLevel());
+	const FTransform LevelTransform = OwningStreamingLevel ? OwningStreamingLevel->LevelTransform : FTransform::Identity;
+	OutRecord.Transform = InActor->GetActorTransform().GetRelativeTransform(LevelTransform);
+
+	// Private properties: diff against CDO as the baseline
+	OutRecord.PrivateProperties.SourceClassPathName = OutRecord.ClassPathName;
+	{
+		FLevelStreamingPersistentObjectPropertyBag CDOSnapshot;
+		if (BuildSnapshot(InActor->GetClass()->GetDefaultObject(), CDOSnapshot))
+		{
+			if (DiffWithSnapshot(InActor, CDOSnapshot, OutRecord.PrivateProperties.PersistentProperties))
+			{
+				FPersistentPropertiesWriter WriterAr(bUseTaggedPropertySerialization, OutRecord.PrivateProperties.PayloadData);
+				FPersistentPropertiesArchive Ar(WriterAr, OutRecord.PrivateProperties.PersistentProperties);
+				InActor->SerializeScriptProperties(Ar);
+			}
+		}
+	}
+
+	// Public properties: copy current values into a property bag
+	{
+		const UClass* ActorClass = InActor->GetClass();
+		if (PersistentPropertiesInfo->HasProperties(ULevelStreamingPersistentPropertiesInfo::PropertyType_Public, ActorClass))
+		{
+			OutRecord.PublicProperties.SourceClassPathName = OutRecord.ClassPathName;
+			OutRecord.PublicProperties.PropertyBag.Initialize([this, ActorClass]()
+			{
+				return PersistentPropertiesInfo->GetPropertyBagFromClass(ULevelStreamingPersistentPropertiesInfo::PropertyType_Public, ActorClass);
+			});
+			PersistentPropertiesInfo->ForEachProperty(ULevelStreamingPersistentPropertiesInfo::PropertyType_Public, ActorClass,
+				[this, InActor, &OutRecord](FProperty* ObjectProperty)
+				{
+					if (PersistenceModule->ShouldPersistProperty(InActor, ObjectProperty)
+						&& PersistentPropertiesInfo->SatisfiesFilters(ULevelStreamingPersistentPropertiesInfo::PropertyType_Public, ObjectProperty, InActor))
+					{
+						if (const FProperty* BagProp = OutRecord.PublicProperties.PropertyBag.CopyPropertyValueFromObject(InActor, ObjectProperty))
+						{
+							OutRecord.PublicProperties.PersistentProperties.Add(BagProp);
+						}
+					}
+				});
+		}
+	}
+
+	// Default subobjects: iterate objects directly outered to InActor that have configured persistent properties
+	ForEachObjectWithOuter(InActor, [this, InActor, &OutRecord](UObject* Subobject)
+	{
+		// Check whether subobject class has potential properties to persist. This is dictated by configured properties,
+		// but before applying custom game code conditions (custom ShouldPersistProperty) and outer class filters.
+		const UClass* SubobjectClass = Subobject->GetClass();
+		const bool bHasPrivate = PersistentPropertiesInfo->HasProperties(ULevelStreamingPersistentPropertiesInfo::PropertyType_Private, SubobjectClass);
+		const bool bHasPublic = PersistentPropertiesInfo->HasProperties(ULevelStreamingPersistentPropertiesInfo::PropertyType_Public, SubobjectClass);
+		if (!bHasPrivate && !bHasPublic)
+		{
+			return;
+		}
+
+		FRuntimeSpawnedActorSubobjectRecord SubobjectRecord;
+		SubobjectRecord.RelativePathName = Subobject->GetPathName(InActor);
+		SubobjectRecord.PrivateProperties.SourceClassPathName = SubobjectClass->GetPathName();
+		SubobjectRecord.PublicProperties.SourceClassPathName = SubobjectClass->GetPathName();
+
+		// Private properties: diff against the subobject's archetype (the CDO's default subobject)
+		if (bHasPrivate)
+		{
+			if (UObject* Archetype = Subobject->GetArchetype())
+			{
+				FLevelStreamingPersistentObjectPropertyBag ArchetypeSnapshot;
+				if (BuildSnapshot(Archetype, ArchetypeSnapshot))
+				{
+					if (DiffWithSnapshot(Subobject, ArchetypeSnapshot, SubobjectRecord.PrivateProperties.PersistentProperties))
+					{
+						FPersistentPropertiesWriter WriterAr(bUseTaggedPropertySerialization, SubobjectRecord.PrivateProperties.PayloadData);
+						FPersistentPropertiesArchive Ar(WriterAr, SubobjectRecord.PrivateProperties.PersistentProperties);
+						Subobject->SerializeScriptProperties(Ar);
+					}
+				}
+			}
+		}
+
+		// Public properties: copy current values into a property bag
+		if (bHasPublic)
+		{
+			SubobjectRecord.PublicProperties.PropertyBag.Initialize([this, SubobjectClass]()
+			{
+				return PersistentPropertiesInfo->GetPropertyBagFromClass(ULevelStreamingPersistentPropertiesInfo::PropertyType_Public, SubobjectClass);
+			});
+			PersistentPropertiesInfo->ForEachProperty(ULevelStreamingPersistentPropertiesInfo::PropertyType_Public, SubobjectClass,
+				[this, Subobject, &SubobjectRecord](FProperty* ObjectProperty)
+				{
+					if (PersistenceModule->ShouldPersistProperty(Subobject, ObjectProperty)
+						&& PersistentPropertiesInfo->SatisfiesFilters(ULevelStreamingPersistentPropertiesInfo::PropertyType_Public, ObjectProperty, Subobject))
+					{
+						if (const FProperty* BagProp = SubobjectRecord.PublicProperties.PropertyBag.CopyPropertyValueFromObject(Subobject, ObjectProperty))
+						{
+							SubobjectRecord.PublicProperties.PersistentProperties.Add(BagProp);
+						}
+					}
+				});
+		}
+
+		// Add the record only if something was actually persisted
+		if (!SubobjectRecord.PrivateProperties.PersistentProperties.IsEmpty() || !SubobjectRecord.PublicProperties.PersistentProperties.IsEmpty())
+		{
+			OutRecord.Subobjects.Add(MoveTemp(SubobjectRecord));
+		}
+	}, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage);
+}
+
+AActor* ULevelStreamingPersistenceManager::SpawnActorFromRecord(const FRuntimeSpawnedActorRecord& InRecord, ULevel* InLevel) const
+{
+	// Resolve the class from the spawn record
+	FSoftClassPath ClassPath(InRecord.ClassPathName);
+	UClass* Class = ClassPath.ResolveClass();
+	if (!Class)
+	{
+		UE_LOGF(LogLevelStreamingPersistence, Warning, "SpawnActorFromRecord: Class '%ls' failed: the class wasn't resolvable.", *InRecord.ClassPathName);
+		return nullptr;
+	}
+
+	// Convert the level-relative record transform to world space. At save-time we store the actor transform relative 
+	// to its streaming level, to support streaming levels with dynamic level transforms.
+	const ULevelStreaming* StreamingLevel = FLevelUtils::FindStreamingLevel(InLevel);
+	const FTransform LevelTransform = StreamingLevel ? StreamingLevel->LevelTransform : FTransform::Identity;
+	const FTransform WorldTransform = InRecord.Transform * LevelTransform;
+
+	// Spawn the actor deferred, in the streaming level it was recorded in. We spawn deferred so that
+	// some values, particularly direct properties and native default subobject values, can be restored
+	// before OnConstruction and BeginPlay.
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.OverrideLevel = InLevel;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	SpawnParams.bDeferConstruction = true;
+	AActor* NewActor = GetWorld()->SpawnActor(Class, &WorldTransform, SpawnParams);
+	if (!IsValid(NewActor))
+	{
+		return nullptr;
+	}
+
+	// Restore properties on the actor itself
+	TArray<const FProperty*> RestoredProperties;
+	RestorePrivateProperties(NewActor, InRecord.PrivateProperties, RestoredProperties);
+	RestorePublicProperties(NewActor, InRecord.PublicProperties, RestoredProperties);
+
+	// Restore subobject records in two passes. Native default subobjects (created in the actor
+	// constructor) are available before FinishSpawning; SCS components (added by Blueprint's
+	// construction script) are only created during FinishSpawning, so they require a second pass.
+	auto RestoreSubobjectRecord = [this, NewActor](const FRuntimeSpawnedActorSubobjectRecord& SubobjectRecord) -> bool
+	{
+		UObject* Subobject = FindObject<UObject>(NewActor, *SubobjectRecord.RelativePathName);
+		if (!IsValid(Subobject))
+		{
+			return false;
+		}
+
+		TArray<const FProperty*> SubobjectRestoredProps;
+		RestorePrivateProperties(Subobject, SubobjectRecord.PrivateProperties, SubobjectRestoredProps);
+		RestorePublicProperties(Subobject, SubobjectRecord.PublicProperties, SubobjectRestoredProps);
+		if (!SubobjectRestoredProps.IsEmpty())
+		{
+			PersistenceModule->PostRestoreObject(Subobject, SubobjectRestoredProps);
+		}
+		return true;
+	};
+
+	// First pass: native default subobjects. SCS components are not resolvable before FinishSpawning().
+	TArray<int32> DeferredSubobjectIndices;
+	for (int32 i = 0; i < InRecord.Subobjects.Num(); ++i)
+	{
+		if (!RestoreSubobjectRecord(InRecord.Subobjects[i]))
+		{
+			DeferredSubobjectIndices.Add(i);
+		}
+	}
+
+	// Finish spawning the actor. Internally this constructs SCS components, initializes them and then triggers actor BeginPlay.
+	NewActor->FinishSpawning(WorldTransform);
+
+	// Second pass: SCS components, which are only available now.
+	for (const int32 i : DeferredSubobjectIndices)
+	{
+		const FRuntimeSpawnedActorSubobjectRecord& SubobjectRecord = InRecord.Subobjects[i];
+		if (!RestoreSubobjectRecord(SubobjectRecord))
+		{
+			UE_LOGF(LogLevelStreamingPersistence, Verbose, "SpawnActorFromRecord: Could not find subobject '%ls' on respawned actor '%ls'", *SubobjectRecord.RelativePathName, *NewActor->GetName());
+		}
+	}
+
+	// Fire the actor-level post-restore hook after all properties and subobjects have been restored. This is after its BeginPlay.
+	PersistenceModule->PostRestoreObject(NewActor, RestoredProperties);
+	return NewActor;
+}
+
+void ULevelStreamingPersistenceManager::PreloadRuntimeSpawnedActorClasses()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULevelStreamingPersistenceManager::PreloadRuntimeSpawnedActorClasses);
+
+	for (FSoftClassPath RuntimeRespawnableClass : RuntimeSpawnedActorClassPaths)
+	{
+		if (RuntimeRespawnableClass.IsValid())
+		{
+			if (UClass* ActorClass = RuntimeRespawnableClass.TryLoadClass<AActor>())
+			{
+				PreloadedRuntimeSpawnedActorClasses.Add(ActorClass);
+				UE_LOGF(LogLevelStreamingPersistence, Verbose, "Preloaded runtime respawnable actor class '%ls' that was present in serialized data", *RuntimeRespawnableClass.ToString());
+			}
+			else
+			{
+				UE_LOGF(LogLevelStreamingPersistence, Warning, "Failed to preload runtime respawnable actor class '%ls' that was present in serialized data", *RuntimeRespawnableClass.ToString());
+			}
+		}
+	}
+}
+
+int32 ULevelStreamingPersistenceManager::RestoreRuntimeSpawnedActors(FLevelStreamingPersistentPropertyValues* LevelProperties, ULevel* Level)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULevelStreamingPersistenceManager::RestoreRuntimeSpawnedActors);
+
+	int32 Count = 0;
+	const ULevelStreamingPersistenceSettings* Settings = GetDefault<ULevelStreamingPersistenceSettings>();
+	for (const FRuntimeSpawnedActorRecord& Record : LevelProperties->RuntimeSpawnedActors)
+	{
+		TSubclassOf<AActor> Class = FSoftClassPath(Record.ClassPathName).ResolveClass();
+		if (!Class)
+		{
+			UE_LOGF(LogLevelStreamingPersistence, Warning, "RestoreRuntimeSpawnedActors: failed to resolve class '%ls' from spawn record; actor will not be respawned.", *Record.ClassPathName);
+			continue;
+		}
+		if (!Settings->ShouldPersistRuntimeActorClass(Class))
+		{
+			continue;
+		}
+		if (SpawnActorFromRecord(Record, Level))
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
 
 FLevelStreamingPersistentObjectPropertyBag* ULevelStreamingPersistenceManager::GetPropertyBag(const FString& InObjectPathName)
 {
@@ -628,7 +1232,8 @@ bool ULevelStreamingPersistenceManager::DiffWithSnapshot(const UObject* InObject
 		// Find changed properties
 		PersistentPropertiesInfo->ForEachProperty(ULevelStreamingPersistentPropertiesInfo::PropertyType_Private, ObjectClass, [this, InObject, &InSnapshot, &OutChangedProperties](FProperty* ObjectProperty)
 		{
-			if (PersistenceModule->ShouldPersistProperty(InObject, ObjectProperty))
+			if (PersistenceModule->ShouldPersistProperty(InObject, ObjectProperty)
+				&& PersistentPropertiesInfo->SatisfiesFilters(ULevelStreamingPersistentPropertiesInfo::PropertyType_Private, ObjectProperty, InObject))
 			{
 				bool bIsIdentical = true;
 				if (InSnapshot.ComparePropertyValueWithObject(InObject, ObjectProperty, bIsIdentical) && !bIsIdentical)
@@ -681,14 +1286,33 @@ bool ULevelStreamingPersistenceManager::InitializeFrom(const TArray<uint8>& InPa
 	PayloadAr.SetCustomVersions(CustomVersions);
 
 	// Serialize payload
-	return SerializeManager(PayloadAr);
+	PreloadedRuntimeSpawnedActorClasses.Reset();
+	if (SerializeManager(PayloadAr))
+	{
+		// Preload all runtime spawnable actor classes present in the persistent data to avoid sync loads when respawning.
+		// Note: This is currently implemented as a sync load, preferring a one-time hitch on data deserialize over hitches 
+		// on potentially multiple points when level streaming. Game code can avoid all hitches here by manually having runtime
+		// spawnable actor classes (all runtime respawnable subclasses that may have been recorded during previous session) 
+		// already preloaded. I.e: If AMyPickup is runtime respawnable, already have known subclasses BP_PickupA, BP_PickupB 
+		// preloaded. Otherwise, they are sync loaded here if previous session recorded them.
+		PreloadRuntimeSpawnedActorClasses();
+
+		// If actors are already initialized, apply the loaded persistent data to visible levels right away
+		if (GetWorld() && GetWorld()->bActorsInitialized)
+		{
+			RestoreVisibleLevelsPersistentPropertyValues();
+		}
+		return true;
+	}
+
+	return false;
 }
 
 bool ULevelStreamingPersistenceManager::SerializeManager(FArchive& InArchive)
 {
 	if (!InArchive.IsPersistent())
 	{
-		UE_LOGF(LogLevelStreamingPersistenceManager, Warning, "Archive must be persistent to serialize LevelStreamingPersistenceManager");
+		UE_LOGF(LogLevelStreamingPersistence, Warning, "Archive must be persistent to serialize LevelStreamingPersistenceManager");
 		return false;
 	}
 
@@ -699,6 +1323,7 @@ bool ULevelStreamingPersistenceManager::SerializeManager(FArchive& InArchive)
 	Ar.SetFilterEditorOnly(true);
 	Ar.SetIsTextFormat(false);
 	Ar.SetWantBinaryPropertySerialization(!bUseTaggedPropertySerialization);
+	Ar.UsingCustomVersion(FLevelStreamingPersistenceCustomVersion::GUID);
 	Ar.ArShouldSkipBulkData = true;
 
 	bool bLocalUseTaggedPropertySerialization = bUseTaggedPropertySerialization;
@@ -706,17 +1331,26 @@ bool ULevelStreamingPersistenceManager::SerializeManager(FArchive& InArchive)
 
 	if (bLocalUseTaggedPropertySerialization != bUseTaggedPropertySerialization)
 	{
-		UE_LOGF(LogLevelStreamingPersistenceManager, Error, "Tagged property serialization mismatch : Can't serialize LevelStreamingPersistenceManager");
+		UE_LOGF(LogLevelStreamingPersistence, Error, "Tagged property serialization mismatch : Can't serialize LevelStreamingPersistenceManager");
 		return false;
 	}
 
 	if (Ar.IsLoading())
 	{
+		// Deserialize into temporary struct to allow for cleanup. Only keep what is still relevant.
 		TMap<FString, FLevelStreamingPersistentPropertyValues> LocalLevelsPropertyValues;
 		Ar << LocalLevelsPropertyValues;
 
 		for (auto& [LocalLevelPathName, LocalLevelPropertyValues] : LocalLevelsPropertyValues)
 		{
+			// Try to resolve level right away
+			ULevel* Level = FindObject<ULevel>(nullptr, *LocalLevelPathName);
+			if (IsValid(Level) && Level == GetWorld()->PersistentLevel && !GetDefault<ULevelStreamingPersistenceSettings>()->ShouldIncludePersistentLevel())
+			{
+				// Skip the persistent level entry if the latest settings disable persistence for it.
+				continue;
+			}
+
 			FLevelStreamingPersistentPropertyValues& LevelProperties = LevelsPropertyValues.FindOrAdd(LocalLevelPathName);
 			for (auto& [ObjectPath, LocalPrivatePropertyValues] : LocalLevelPropertyValues.ObjectsPrivatePropertyValues)
 			{
@@ -734,31 +1368,187 @@ bool ULevelStreamingPersistenceManager::SerializeManager(FArchive& InArchive)
 				if (LocalPublicPropertyValues.Sanitize(*this))
 				{
 					check(LocalPublicPropertyValues.PropertiesToPersist.IsEmpty());
-					// Override existing entry with the loaded/sanitized version 
+					// Override existing entry with the loaded/sanitized version
 					LevelProperties.ObjectsPublicPropertyValues.Add(ObjectPath, MoveTemp(LocalPublicPropertyValues));
 					LevelProperties.bIsMakingVisibleCacheValid = false;
 				}
 			}
 
-			// If level is loaded, run restore logic right away
-			if (ULevel* Level = FindObject<ULevel>(nullptr, *LocalLevelPathName))
+			// Reset existing respawn records so repeated InitializeFrom calls don't accumulate duplicates.
+			LevelProperties.RuntimeSpawnedActors.Reset();
+			for (FRuntimeSpawnedActorRecord& Record : LocalLevelPropertyValues.RuntimeSpawnedActors)
 			{
-				RestoreLevelPersistentPropertyValues(Level);
+				// Sanitize properties: cleanup persistent data that is no longer tracked by the current persistence settings.
+				// Continue respawning the actor regardless of whether any of the property records are empty, or end up empty
+				// after sanitize, because respawning actors is supported regardless of property data.
+				Record.PrivateProperties.Sanitize(*this);
+				Record.PublicProperties.Sanitize(*this);
+				for (FRuntimeSpawnedActorSubobjectRecord& SubobjectRecord : Record.Subobjects)
+				{
+					SubobjectRecord.PrivateProperties.Sanitize(*this);
+					SubobjectRecord.PublicProperties.Sanitize(*this);
+				}
+
+				// Store the sanitized actor spawn record on this manager
+				LevelProperties.RuntimeSpawnedActors.Add(MoveTemp(Record));
+				LevelProperties.bIsMakingVisibleCacheValid = false;
 			}
+
+			for (FSoftObjectPath& ActorPath : LocalLevelPropertyValues.RemovedMapActors)
+			{
+				LevelProperties.RemovedMapActors.Add(MoveTemp(ActorPath));
+			}
+		}
+
+		// Deserialize dynamic class depencies: recorded runtime respawnable actor classes across all streaming levels.
+		// These will be preloaded if settings are configured to.
+		if (Ar.CustomVer(FLevelStreamingPersistenceCustomVersion::GUID) >= FLevelStreamingPersistenceCustomVersion::RuntimeActorPersistence)
+		{
+			Ar << RuntimeSpawnedActorClassPaths;
 		}
 	}
 	else if (Ar.IsSaving())
 	{
+		// Gather the set of recorded runtime respawned actor classes across all streaming levels
+		RuntimeSpawnedActorClassPaths.Reset();
+		for (const auto& [LevelPathName, LevelPropertyValues] : LevelsPropertyValues)
+		{
+			for (const FRuntimeSpawnedActorRecord& Record : LevelPropertyValues.RuntimeSpawnedActors)
+			{
+				RuntimeSpawnedActorClassPaths.Add(FSoftClassPath(Record.ClassPathName));
+			}
+		}
+
+		// Serialize data per streaming level
 		Ar << LevelsPropertyValues;
+
+		// Serialize the dynamic class dependencies
+		if (Ar.CustomVer(FLevelStreamingPersistenceCustomVersion::GUID) >= FLevelStreamingPersistenceCustomVersion::RuntimeActorPersistence)
+		{
+			Ar << RuntimeSpawnedActorClassPaths;
+		}
 	}
 
 	return true;
 }
 
+bool ULevelStreamingPersistenceManager::EjectPlacedActor(AActor* InActor)
+{
+	if (!IsEnabled())
+	{
+		UE_LOGF(LogLevelStreamingPersistence, Warning, "EjectPlacedActor: Persistence is disabled.");
+		return false;
+	}
+
+	if (!IsValid(InActor) || !InActor->IsNetStartupActor())
+	{
+		UE_LOGF(LogLevelStreamingPersistence, Warning, "EjectPlacedActor: Actor is invalid or not map-placed.");
+		return false;
+	}
+
+	ULevel* Level = InActor->GetLevel();
+	if (!Level)
+	{
+		return false;
+	}
+
+	// Only eject from levels already tracked by the manager (i.e. that have entered play).
+	const FString LevelPathName = Level->GetPathName();
+	FLevelStreamingPersistentPropertyValues* LevelProperties = LevelsPropertyValues.Find(LevelPathName);
+	if (!LevelProperties)
+	{
+		UE_LOGF(LogLevelStreamingPersistence, Warning, "EjectPlacedActor: Level %ls is not tracked by the persistence manager.", *Level->GetName());
+		return false;
+	}
+
+	// Only eject if destruction persistence is enabled for this actor class.
+	if (!GetDefault<ULevelStreamingPersistenceSettings>()->ShouldPersistActorDestruction(InActor))
+	{
+		UE_LOGF(LogLevelStreamingPersistence, Warning, "EjectPlacedActor: Actor %ls is not configured for destruction persistence. This is required for ejection.", *InActor->GetName());
+		return false;
+	}
+
+	LevelProperties->RemovedMapActors.Add(FSoftObjectPath(InActor->GetPathName()));
+	UE_LOGF(LogLevelStreamingPersistence, Verbose, "Ejecting map actor %ls: will be removed on reload and picked up by runtime persistence if its class is configured.", *InActor->GetName());
+	return true;
+}
+
+AActor* ULevelStreamingPersistenceManager::RecreateActorInLevel(AActor* InActor, ULevel* NewOwningLevel)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULevelStreamingPersistenceManager::RecreateActorInLevel);
+
+	if (!IsValid(InActor))
+	{
+		UE_LOGF(LogLevelStreamingPersistence, Warning, "RecreateActorInLevel: Actor is null or invalid.");
+		return nullptr;
+	}
+	if (!IsValid(NewOwningLevel))
+	{
+		UE_LOGF(LogLevelStreamingPersistence, Warning, "RecreateActorInLevel: NewOwningLevel is null or invalid.");
+		return nullptr;
+	}
+	if (InActor->GetLevel() == NewOwningLevel)
+	{
+		UE_LOGF(LogLevelStreamingPersistence, Warning, "RecreateActorInLevel: %ls is already in the target level.", *InActor->GetName());
+
+		// Skipping wasteful respawn, but returning original actor to prioritize stability at call-site.
+		return InActor;
+	}
+
+	const FString NewLevelPathName = NewOwningLevel->GetPathName();
+	if (!LevelsPropertyValues.Contains(NewLevelPathName))
+	{
+		UE_LOGF(LogLevelStreamingPersistence, Warning, "RecreateActorInLevel: Target level %ls is not indexed for persistence. The recreated actor's state will not be saved on level unload.", *NewOwningLevel->GetName());
+	}
+
+	const ULevelStreamingPersistenceSettings* Settings = GetDefault<ULevelStreamingPersistenceSettings>();
+	if (InActor->IsNetStartupActor() && !Settings->ShouldPersistActorDestruction(InActor))
+	{
+		UE_LOGF(LogLevelStreamingPersistence, Warning, "RecreateActorInLevel: Actor %ls is map-placed but its destruction is not configured to be persistent. This would result in duplicates on streaming level reload. Aborting.", *InActor->GetName());
+		return nullptr;
+	}
+
+	if (!Settings->ShouldPersistRuntimeActorClass(InActor->GetClass()))
+	{
+		UE_LOGF(LogLevelStreamingPersistence, Warning, "RecreateActorInLevel: Actor %ls is not configured as runtime respawnable. Aborting.", *InActor->GetName());
+		return nullptr;
+	}
+
+	if (!PersistenceModule->ShouldPersistRuntimeActor(InActor))
+	{
+		UE_LOGF(LogLevelStreamingPersistence, Warning, "RecreateActorInLevel: Actor %ls was rejected by ShouldPersistRuntimeActor game logic. Aborting.", *InActor->GetName());
+		return nullptr;
+	}
+
+	// Build a record of its class, transform and persistent properties
+	FRuntimeSpawnedActorRecord Record;
+	BuildRuntimeSpawnedActorRecord(InActor, Record);
+
+	// Convert the actor's relative transform from old level to new level and fixup the spawn record
+	auto GetLevelTransform = [](const ULevel* InLevel) -> FTransform
+	{
+		const ULevelStreaming* StreamingLevel = FLevelUtils::FindStreamingLevel(InLevel);
+		return StreamingLevel ? StreamingLevel->LevelTransform : FTransform::Identity;
+	};
+	const FTransform WorldTransform = Record.Transform * GetLevelTransform(InActor->GetLevel());
+	Record.Transform = WorldTransform.GetRelativeTransform(GetLevelTransform(NewOwningLevel));
+
+	// Destroy the current actor
+	InActor->Destroy();
+
+	// Recreate it in-place. Up to user to avoid popping or have an acceptable swap.
+	return SpawnActorFromRecord(Record, NewOwningLevel);
+}
+
+AActor* ULevelStreamingPersistenceManager::RecreateActorInPersistentLevel(AActor* InActor)
+{
+	return RecreateActorInLevel(InActor, GetWorld()->PersistentLevel);
+}
+
 #if !UE_BUILD_SHIPPING
 void ULevelStreamingPersistenceManager::DumpContent() const
 {
-	UE_LOGF(LogLevelStreamingPersistenceManager, Log, "World Persistence Content for %ls", *GetWorld()->GetName());
+	UE_LOGF(LogLevelStreamingPersistence, Log, "World Persistence Content for %ls", *GetWorld()->GetName());
 
 	TMap<const UClass*, UObject*> TemporaryObjects;
 	auto GetTemporaryObjectForClass = [&TemporaryObjects](const UClass* InClass)
@@ -775,7 +1565,7 @@ void ULevelStreamingPersistenceManager::DumpContent() const
 	{
 		if (LevelPropertyValues.ObjectsPrivatePropertyValues.Num())
 		{
-			UE_LOGF(LogLevelStreamingPersistenceManager, Log, "[+] Level Private Properties of %ls", *LevelPathName);
+			UE_LOGF(LogLevelStreamingPersistence, Log, "[+] Level Private Properties of %ls", *LevelPathName);
 			for (const auto& [ObjectPathName, ObjectPropertyValues] : LevelPropertyValues.ObjectsPrivatePropertyValues)
 			{
 				if (!ObjectPropertyValues.PayloadData.IsEmpty())
@@ -788,16 +1578,17 @@ void ULevelStreamingPersistenceManager::DumpContent() const
 							FString ObjectShortPathName;
 							const bool bUseShortName = SplitObjectPath(ObjectPathName, ObjectLevelPathName, ObjectShortPathName);
 
-							UE_LOGF(LogLevelStreamingPersistenceManager, Log, "  [+] Object Private Properties of %ls", bUseShortName ? *ObjectShortPathName : *ObjectPathName);
+							UE_LOGF(LogLevelStreamingPersistence, Log, "  [+] Object Private Properties of %ls", bUseShortName ? *ObjectShortPathName : *ObjectPathName);
 
-							if (RestorePrivateProperties(TempObject, ObjectPropertyValues))
+							TArray<const FProperty*> Dummy;
+							if (RestorePrivateProperties(TempObject, ObjectPropertyValues, Dummy))
 							{
 								for (const FProperty* Property : ObjectPropertyValues.PersistentProperties)
 								{
 									FString PropertyValue;
 									if (PropertyPathHelpers::GetPropertyValueAsString(TempObject, Property->GetName(), PropertyValue))
 									{
-										UE_LOGF(LogLevelStreamingPersistenceManager, Log, "   - Property[%ls] = %ls", *Property->GetName(), *PropertyValue);
+										UE_LOGF(LogLevelStreamingPersistence, Log, "   - Property[%ls] = %ls", *Property->GetName(), *PropertyValue);
 									}
 								}
 							}
@@ -809,7 +1600,7 @@ void ULevelStreamingPersistenceManager::DumpContent() const
 
 		if (LevelPropertyValues.ObjectsPublicPropertyValues.Num())
 		{
-			UE_LOGF(LogLevelStreamingPersistenceManager, Log, "[+] Level Public Properties of %ls", *LevelPathName);
+			UE_LOGF(LogLevelStreamingPersistence, Log, "[+] Level Public Properties of %ls", *LevelPathName);
 			for (auto& [ObjectPathName, ObjectPublicPropertyValues] : LevelPropertyValues.ObjectsPublicPropertyValues)
 			{
 				if (ObjectPublicPropertyValues.PropertyBag.IsValid())
@@ -818,10 +1609,10 @@ void ULevelStreamingPersistenceManager::DumpContent() const
 					FString ObjectShortPathName;
 					const bool bUseShortName = SplitObjectPath(ObjectPathName, ObjectLevelPathName, ObjectShortPathName);
 
-					UE_LOGF(LogLevelStreamingPersistenceManager, Log, "  [+] Object Public Properties of %ls", bUseShortName ? *ObjectShortPathName : *ObjectPathName);
+					UE_LOGF(LogLevelStreamingPersistence, Log, "  [+] Object Public Properties of %ls", bUseShortName ? *ObjectShortPathName : *ObjectPathName);
 					ObjectPublicPropertyValues.PropertyBag.DumpContent([](const FProperty* Property, const FString& PropertyValue)
 					{
-						UE_LOGF(LogLevelStreamingPersistenceManager, Log, "   - Property[%ls] = %ls", *Property->GetName(), *PropertyValue);
+						UE_LOGF(LogLevelStreamingPersistence, Log, "   - Property[%ls] = %ls", *Property->GetName(), *PropertyValue);
 					}, &ObjectPublicPropertyValues.PersistentProperties);
 				}
 			}
@@ -865,7 +1656,7 @@ void FLevelStreamingPersistentObjectPrivateProperties::Serialize(FArchive& Ar)
 	Ar << PersistentPropertiesCount;
 
 	const UClass* Class = GetSourceClass();
-	UE_CLOGF(!Class, LogLevelStreamingPersistenceManager, Verbose, "FLevelStreamingPersistentObjectPrivateProperties : Could not find class %ls", *SourceClassPathName);
+	UE_CLOGF(!Class, LogLevelStreamingPersistence, Verbose, "FLevelStreamingPersistentObjectPrivateProperties : Could not find class %ls", *SourceClassPathName);
 
 	if (Ar.IsLoading())
 	{
@@ -881,7 +1672,7 @@ void FLevelStreamingPersistentObjectPrivateProperties::Serialize(FArchive& Ar)
 			}
 			else
 			{
-				UE_CLOGF(Class, LogLevelStreamingPersistenceManager, Verbose, "FLevelStreamingPersistentObjectPrivateProperties : Could not find private property %ls", *PropertyName);
+				UE_CLOGF(Class, LogLevelStreamingPersistence, Verbose, "FLevelStreamingPersistentObjectPrivateProperties : Could not find private property %ls", *PropertyName);
 			}
 		}
 	}
@@ -911,7 +1702,7 @@ bool FLevelStreamingPersistentObjectPrivateProperties::Sanitize(const ULevelStre
 			}
 			else if (!InManager.bUseTaggedPropertySerialization)
 			{
-				UE_LOGF(LogLevelStreamingPersistenceManager, Verbose, "FLevelStreamingPersistentObjectPrivateProperties : ULevelStreamingPersistenceManager doesn't use tagged property serialization and found an invalid persistent property %ls. All private properties for this object will be ignored.", *PersistentProperty->GetName());
+				UE_LOGF(LogLevelStreamingPersistence, Verbose, "FLevelStreamingPersistentObjectPrivateProperties : ULevelStreamingPersistenceManager doesn't use tagged property serialization and found an invalid persistent property %ls. All private properties for this object will be ignored.", *PersistentProperty->GetName());
 				PersistentProperties.Reset();
 				return false;
 			}
@@ -968,7 +1759,7 @@ void FLevelStreamingPersistentObjectPublicProperties::Serialize(FArchive& Ar)
 			}
 			else
 			{
-				UE_LOGF(LogLevelStreamingPersistenceManager, Verbose, "FLevelStreamingPersistentObjectPublicProperties : Could not find public property %ls in property bag.", *PropertyName);
+				UE_LOGF(LogLevelStreamingPersistence, Verbose, "FLevelStreamingPersistentObjectPublicProperties : Could not find public property %ls in property bag.", *PropertyName);
 			}
 		}
 	}
@@ -1020,6 +1811,42 @@ bool FLevelStreamingPersistentObjectPublicProperties::Sanitize(const ULevelStrea
 }
 
 /*
+ * FRuntimeSpawnedActorSubobjectRecord implementation
+ */
+
+void FRuntimeSpawnedActorSubobjectRecord::Serialize(FArchive& Ar)
+{
+	Ar << RelativePathName;
+	Ar << PrivateProperties;
+	Ar << PublicProperties;
+}
+
+FArchive& operator<<(FArchive& Ar, FRuntimeSpawnedActorSubobjectRecord& Record)
+{
+	Record.Serialize(Ar);
+	return Ar;
+}
+
+/*
+ * FRuntimeSpawnedActorRecord implementation
+ */
+
+void FRuntimeSpawnedActorRecord::Serialize(FArchive& Ar)
+{
+	Ar << ClassPathName;
+	Ar << Transform;
+	Ar << PrivateProperties;
+	Ar << PublicProperties;
+	Ar << Subobjects;
+}
+
+FArchive& operator<<(FArchive& Ar, FRuntimeSpawnedActorRecord& Record)
+{
+	Record.Serialize(Ar);
+	return Ar;
+}
+
+/*
  * FLevelStreamingPersistentPropertyValues implementation
  */
 
@@ -1033,11 +1860,63 @@ void FLevelStreamingPersistentPropertyValues::Serialize(FArchive& Ar)
 {
 	Ar << ObjectsPrivatePropertyValues;
 	Ar << ObjectsPublicPropertyValues;
+	if (Ar.CustomVer(FLevelStreamingPersistenceCustomVersion::GUID) >= FLevelStreamingPersistenceCustomVersion::RuntimeActorPersistence)
+	{
+		Ar << RemovedMapActors;
+		Ar << RuntimeSpawnedActors;
+	}
 }
 
 /*
  * ULevelStreamingPersistentPropertiesInfo implementation
  */
+
+bool ULevelStreamingPersistentPropertiesInfo::FPropertyFilters::PassesFilters(const UObject* Object) const
+{
+	auto MatchesAnyInHierarchy = [](const UClass* Class, const TArray<FSoftClassPath>& FilterPaths)
+	{
+		for (; Class; Class = Class->GetSuperClass())
+		{
+			const FSoftClassPath ClassPath(Class);
+			for (const FSoftClassPath& FilterPath : FilterPaths)
+			{
+				if (ClassPath == FilterPath)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+
+	if (!ObjectClassFilter.IsEmpty() && !MatchesAnyInHierarchy(Object->GetClass(), ObjectClassFilter))
+	{
+		return false;
+	}
+
+	if (!OuterClassFilter.IsEmpty())
+	{
+		const UObject* Outer = Object->GetOuter();
+		const UClass* OuterClass = Outer ? Outer->GetClass() : nullptr;
+		if (!OuterClass || !MatchesAnyInHierarchy(OuterClass, OuterClassFilter))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool ULevelStreamingPersistentPropertiesInfo::SatisfiesFilters(EPropertyType InAccessSpecifier, const FProperty* InProperty, const UObject* InObject) const
+{
+	if (ensure(InAccessSpecifier < PropertyType_Count))
+	{
+		if (const FPropertyFilters* Filters = PropertyFiltersMap[InAccessSpecifier].Find(InProperty))
+		{
+			return Filters->PassesFilters(InObject);
+		}
+	}
+	return true;
+}
 
 void ULevelStreamingPersistentPropertiesInfo::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
@@ -1054,18 +1933,26 @@ void ULevelStreamingPersistentPropertiesInfo::AddReferencedObjects(UObject* InTh
 
 void ULevelStreamingPersistentPropertiesInfo::Initialize()
 {
-	auto FillClassesProperties = [this](const FString& InPropertyPath, bool bIsPublic) -> bool
+	auto FillClassesProperties = [this](const FLevelStreamingPersistentProperty& InPersistentProperty) -> bool
 	{
+		const bool bIsPublic = InPersistentProperty.bIsPublic;
 		auto& OutClassesProperties = ClassesProperties[bIsPublic ? PropertyType_Public : PropertyType_Private];
-		FSoftObjectPath(InPropertyPath).TryLoad();
-		if (FProperty* Property = TFieldPath<FProperty>(*InPropertyPath).Get())
+		FSoftObjectPath(InPersistentProperty.Path).TryLoad();
+		if (FProperty* Property = TFieldPath<FProperty>(*InPersistentProperty.Path).Get())
 		{
 			if (const UClass* Class = Property->GetOwnerClass())
 			{
 				OutClassesProperties.FindOrAdd(Class).Add(Property);
 
+				if (!InPersistentProperty.ObjectClassFilter.IsEmpty() || !InPersistentProperty.OuterClassFilter.IsEmpty())
+				{
+					FPropertyFilters& Filters = PropertyFiltersMap[bIsPublic ? PropertyType_Public : PropertyType_Private].FindOrAdd(Property);
+					Filters.ObjectClassFilter.Append(InPersistentProperty.ObjectClassFilter);
+					Filters.OuterClassFilter.Append(InPersistentProperty.OuterClassFilter);
+				}
+
 #if WITH_EDITOR
-				// Blueprint variables must be marked as instance edit able to support persistence, otherwise in PIE the persisted value 
+				// Blueprint variables must be marked as instance editable to support persistence, otherwise in PIE the persisted value
 				// will be reset to default during RerunConstructionScripts. Only affects PIE which reruns construction scripts at runtime.
 				if (Property->HasAnyPropertyFlags(EPropertyFlags::CPF_DisableEditOnInstance) && Cast<UBlueprintGeneratedClass>(Class) != nullptr)
 				{
@@ -1078,8 +1965,8 @@ void ULevelStreamingPersistentPropertiesInfo::Initialize()
 				return true;
 			}
 		}
-		
-		UE_LOGF(LogLevelStreamingPersistenceManager, Log, "Could not resolve property path %ls.", *InPropertyPath);
+
+		UE_LOGF(LogLevelStreamingPersistence, Log, "Could not resolve property path %ls.", *InPersistentProperty.Path);
 		return false;
 	};
 
@@ -1112,10 +1999,9 @@ void ULevelStreamingPersistentPropertiesInfo::Initialize()
 	};
 
 	bool bAllPropertiesResolved = true;
-	const TArray<FLevelStreamingPersistentProperty>& AllPersistedProperties = GetDefault<ULevelStreamingPersistenceSettings>()->GetPersistedProperties();
-	for (const FLevelStreamingPersistentProperty& PersistentProperty : AllPersistedProperties)
+	for (const FLevelStreamingPersistentProperty& PersistentProperty : GetDefault<ULevelStreamingPersistenceSettings>()->Properties)
 	{
-		bAllPropertiesResolved &= FillClassesProperties(PersistentProperty.Path, PersistentProperty.bIsPublic);
+		bAllPropertiesResolved &= FillClassesProperties(PersistentProperty);
 	}
 
 #if WITH_EDITOR
@@ -1226,7 +2112,7 @@ namespace LSPMConsoleCommandHelper
 				if (InLevelStreamingPersistenceManager->GetPropertyValue(InObjectPath, InPropertyName, Result))
 				{
 					FString ResultToString = GetValueToString(Result);
-					UE_LOGF(LogLevelStreamingPersistenceManager, Log, "SetPropertyValue succeded : Property[%ls] = %ls for object %ls", *InPropertyName.ToString(), *ResultToString, *InObjectPath);
+					UE_LOGF(LogLevelStreamingPersistence, Log, "SetPropertyValue succeded : Property[%ls] = %ls for object %ls", *InPropertyName.ToString(), *ResultToString, *InObjectPath);
 					return true;
 				}
 			}
@@ -1241,7 +2127,7 @@ namespace LSPMConsoleCommandHelper
 		if (InLevelStreamingPersistenceManager->GetPropertyValue(InObjectPath, InPropertyName, Result))
 		{
 			OutPropertyValue = GetValueToString(Result);
-			UE_LOGF(LogLevelStreamingPersistenceManager, Log, "GetPropertyValue succeded : Property[%ls] = %ls for object %ls", *InPropertyName.ToString(), *OutPropertyValue, *InObjectPath);
+			UE_LOGF(LogLevelStreamingPersistence, Log, "GetPropertyValue succeded : Property[%ls] = %ls for object %ls", *InPropertyName.ToString(), *OutPropertyValue, *InObjectPath);
 			return true;
 		}
 		return false;
@@ -1351,7 +2237,7 @@ FAutoConsoleCommand ULevelStreamingPersistenceManager::SetPropertyValueCommand(
 				FString Result;
 				if (Manager->GetPropertyValueAsString(ObjectPath, PropertyName, Result))
 				{
-					UE_LOGF(LogLevelStreamingPersistenceManager, Log, "GetPropertyValueAsString succeded : Property[%ls] = %ls for object %ls", *PropertyName.ToString(), *Result, *ObjectPath);
+					UE_LOGF(LogLevelStreamingPersistence, Log, "GetPropertyValueAsString succeded : Property[%ls] = %ls for object %ls", *PropertyName.ToString(), *Result, *ObjectPath);
 					return false;
 				}
 			}			
@@ -1397,7 +2283,7 @@ FAutoConsoleCommand ULevelStreamingPersistenceManager::GetPropertyValueCommand(
 				FString Result;
 				if (Manager->GetPropertyValueAsString(ObjectPath, PropertyName, Result))
 				{
-					UE_LOGF(LogLevelStreamingPersistenceManager, Log, "GetPropertyValueAsString succeded : Property[%ls] = %ls for object %ls", *PropertyName.ToString(), *Result, *ObjectPath);
+					UE_LOGF(LogLevelStreamingPersistence, Log, "GetPropertyValueAsString succeded : Property[%ls] = %ls for object %ls", *PropertyName.ToString(), *Result, *ObjectPath);
 					return false;
 				}
 			}
@@ -1420,7 +2306,7 @@ FAutoConsoleCommand ULevelStreamingPersistenceManager::SaveToFileCommand(
 				TArray<uint8> Payload;
 				if (Manager->SerializeTo(Payload))
 				{
-					UE_LOGF(LogLevelStreamingPersistenceManager, Log, "SaveToFile %ls succeeded", *Filename);
+					UE_LOGF(LogLevelStreamingPersistence, Log, "SaveToFile %ls succeeded", *Filename);
 					*FileWriter << Payload;
 					return false;
 				}
@@ -1445,7 +2331,7 @@ FAutoConsoleCommand ULevelStreamingPersistenceManager::LoadFromFileCommand(
 				*FileReader << Payload;
 				if (Manager->InitializeFrom(Payload))
 				{
-					UE_LOGF(LogLevelStreamingPersistenceManager, Log, "LoadFromFile %ls succeeded", *Filename);
+					UE_LOGF(LogLevelStreamingPersistence, Log, "LoadFromFile %ls succeeded", *Filename);
 					return false;
 				}
 			}
