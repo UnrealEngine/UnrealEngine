@@ -84,14 +84,14 @@ public:
 
 	inline uint32 GetBackBufferImageCount()
 	{
-		return (uint32)BackBufferImages.Num();
+		return (uint32)BackBufferData.Num();
 	}
 
 	inline VkImage GetBackBufferImage(uint32 Index)
 	{
-		if (BackBufferImages.Num() > 0)
+		if (BackBufferData.Num() > 0)
 		{
-			return BackBufferImages[Index]->Image;
+			return BackBufferData[Index].Texture->Image;
 		}
 		else
 		{
@@ -115,9 +115,14 @@ public:
 protected:
 	FVulkanDevice& Device;
 
-	TArray<TRefCountPtr<FVulkanTexture>, TInlineAllocator<NumRequestedSwapchainImages*2>> BackBufferImages;
-	TArray<TRefCountPtr<FVulkanSemaphore>, TInlineAllocator<NumRequestedSwapchainImages*2>> RenderingDoneSemaphores;
-	TIndirectArray<FVulkanView, TInlineAllocator<NumRequestedSwapchainImages*2>> TextureViews;
+	struct FBackbufferImageData
+	{
+		TRefCountPtr<FVulkanTexture> Texture;
+		TRefCountPtr<FVulkanSemaphore> RenderingDoneSemaphores;
+		TUniquePtr<FVulkanView> TextureView;
+		bool bFirstUse = true;
+	};
+	TArray<FBackbufferImageData, TInlineAllocator<NumRequestedSwapchainImages*2>> BackBufferData;
 	TRefCountPtr<FVulkanBackBuffer> RHIBackBuffer;
 
 	// 'Dummy' back buffer
@@ -148,8 +153,8 @@ protected:
 	void OnSystemResolutionChanged(uint32 ResX, uint32 ResY);
 
 	void CreateSwapchain(FVulkanCommandListContext& Context, struct FVulkanSwapChainRecreateInfo* RecreateInfo, FVulkanPlatformWindowContext& WindowContext);
-	bool TryAcquireImageIndex();
-	void InitImages(FVulkanContextCommon& Context, TConstArrayView<VkImage> Images);
+	bool TryAcquireImageIndex(FVulkanCommandListContext& Context);
+	void InitImages(TConstArrayView<VkImage> Images);
 
 	void RecreateSwapchainFromRT(FRHICommandListImmediate& RHICmdList, EPixelFormat PreferredPixelFormat, FVulkanPlatformWindowContext& WindowContext);
 	void RecreateSwapchainFromRT(FRHICommandListImmediate& RHICmdList, FVulkanPlatformWindowContext& WindowContext)

@@ -63,21 +63,19 @@ void FVulkanBackBuffer::AcquireBackBufferImage(FVulkanCommandListContext& Contex
 	
 	if (Image == VK_NULL_HANDLE)
 	{
-		if (Viewport->TryAcquireImageIndex())
+		if (Viewport->TryAcquireImageIndex(Context))
 		{
-			int32 AcquiredImageIndex = Viewport->AcquiredImageIndex;
-			check(AcquiredImageIndex >= 0 && AcquiredImageIndex < Viewport->TextureViews.Num());
+			const int32 AcquiredImageIndex = Viewport->AcquiredImageIndex;
+			check(AcquiredImageIndex >= 0 && AcquiredImageIndex < Viewport->BackBufferData.Num());
 
-			FVulkanView& ImageView = Viewport->TextureViews[AcquiredImageIndex];
+			FVulkanView* ImageView = Viewport->BackBufferData[AcquiredImageIndex].TextureView.Get();
 
-			Image = ImageView.GetTextureView().Image;
-			DefaultView = &ImageView;
-			PartialView = &ImageView;
+			Image = ImageView->GetTextureView().Image;
+			DefaultView = ImageView;
+			PartialView = ImageView;
 
 			// Wait for semaphore signal before writing to backbuffer image
 			Context.AddWaitSemaphore(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, Viewport->AcquiredSemaphore);
-
-			// :todo-jn: transition from unknown the first time
 		}
 		else
 		{
@@ -152,18 +150,17 @@ FVulkanViewport::~FVulkanViewport()
 	
 	if (SupportsStandardSwapchain())
 	{
-		TextureViews.Empty();
-		RenderingDoneSemaphores.Empty();
-
-		for (int32 Index = 0; Index < BackBufferImages.Num(); ++Index)
+		for (int32 Index = 0; Index < BackBufferData.Num(); ++Index)
 		{
+			FBackbufferImageData& Data = BackBufferData[Index];
+
 			// FIXME: race condition on TransitionAndLayoutManager, could this be called from RT while RHIT is active?
-			if (BackBufferImages[Index].IsValid())
+			if (Data.Texture.IsValid())
 			{
-				Device.NotifyDeletedImage(BackBufferImages[Index]->Image, true);
+				Device.NotifyDeletedImage(Data.Texture->Image, true);
 			}
 		}
-		BackBufferImages.Empty();
+		BackBufferData.Empty();
 
 		if (SwapChain)
 		{
@@ -198,7 +195,7 @@ bool FVulkanViewport::DoCheckedSwapChainJob(FVulkanCommandListContext& Context)
 			return (int32)FVulkanSwapChain::EStatus::Healthy;
 		}
 
-		return (int32)Viewport->SwapChain->Present(PresentQueue, Viewport->RenderingDoneSemaphores[Viewport->AcquiredImageIndex]);
+		return (int32)Viewport->SwapChain->Present(PresentQueue, Viewport->BackBufferData[Viewport->AcquiredImageIndex].RenderingDoneSemaphores);
 	};
 
 
@@ -240,7 +237,7 @@ bool FVulkanViewport::DoCheckedSwapChainJob(FVulkanCommandListContext& Context)
 	return Status >= 0;
 }
 
-bool FVulkanViewport::TryAcquireImageIndex()
+bool FVulkanViewport::TryAcquireImageIndex(FVulkanCommandListContext& Context)
 {
 	if (SwapChain && FVulkanPlatform::IsWindowValid(WindowHandle))
 	{
@@ -248,6 +245,24 @@ bool FVulkanViewport::TryAcquireImageIndex()
 		if (Result >= 0)
 		{
 			AcquiredImageIndex = Result;
+
+			if (BackBufferData[AcquiredImageIndex].bFirstUse)
+			{
+				FBackbufferImageData& Data = BackBufferData[AcquiredImageIndex];
+				Data.bFirstUse = false;
+
+				VkClearColorValue ClearColor;
+				FMemory::Memzero(ClearColor);
+
+				const VkImage BackbufferImage = Data.Texture->Image;
+				const VkImageSubresourceRange Range = FVulkanPipelineBarrier::MakeSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT);
+
+				FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
+				VulkanSetImageLayout(&CommandBuffer, BackbufferImage, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, Range);
+				VulkanRHI::vkCmdClearColorImage(CommandBuffer.GetHandle(), BackbufferImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &ClearColor, 1, &Range);
+				VulkanSetImageLayout(&CommandBuffer, BackbufferImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, Range);
+			}
+
 			return true;
 		}
 	}
@@ -407,13 +422,8 @@ void FVulkanViewport::RecreateSwapchainFromRT(FRHICommandListImmediate& RHICmdLi
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 }
 
-void FVulkanViewport::InitImages(FVulkanContextCommon& Context, TConstArrayView<VkImage> Images)
+void FVulkanViewport::InitImages(TConstArrayView<VkImage> Images)
 {
-	FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
-
-	VkClearColorValue ClearColor;
-	FMemory::Memzero(ClearColor);
-
 	const FVulkanTextureViewDesc ViewDesc =
 	{
 		.ViewType = VK_IMAGE_VIEW_TYPE_2D,
@@ -426,34 +436,31 @@ void FVulkanViewport::InitImages(FVulkanContextCommon& Context, TConstArrayView<
 		.NumArraySlices = 1
 	};
 
-	const VkImageSubresourceRange Range = FVulkanPipelineBarrier::MakeSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT);
+	BackBufferData.SetNum(Images.Num());
+
 	for (int32 Index = 0; Index < Images.Num(); ++Index)
 	{
-		uint32 ImageSizeX = SizeX;
-		uint32 ImageSizeY = SizeY;
-		VkSurfaceTransformFlagBitsKHR CachedSurfaceTransform = SwapChain->GetCachedSurfaceTransform();
-		if (CachedSurfaceTransform == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR || CachedSurfaceTransform == VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR)
+		FBackbufferImageData& Data = BackBufferData[Index];
+
+		Data.bFirstUse = true;
+		if (!Data.RenderingDoneSemaphores.IsValid())
 		{
-			Swap(ImageSizeX, ImageSizeY);
+			Data.RenderingDoneSemaphores = new FVulkanSemaphore(Device);
 		}
-		BackBufferImages[Index] = (FVulkanTexture*)FVulkanDynamicRHI::Get().RHICreateTexture2DFromResource(PixelFormat, ImageSizeX, ImageSizeY, 1, 1, Images[Index], ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::Presentable).GetReference();
 
-		FVulkanView* NewView = new FVulkanView(Device, ERHIDescriptorType::TextureSRV);
-		NewView->CreateTextureView(Images[Index], ViewDesc);
+		const VkSurfaceTransformFlagBitsKHR CachedSurfaceTransform = SwapChain->GetCachedSurfaceTransform();
+		const bool bSwapImageDimensions = (CachedSurfaceTransform == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR || CachedSurfaceTransform == VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR);
+		const uint32 ImageSizeX = bSwapImageDimensions ? SizeY : SizeX;
+		const uint32 ImageSizeY = bSwapImageDimensions ? SizeX : SizeY;
+		Data.Texture = (FVulkanTexture*)FVulkanDynamicRHI::Get().RHICreateTexture2DFromResource(PixelFormat, ImageSizeX, ImageSizeY, 1, 1, Images[Index], ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::Presentable).GetReference();
 
-		TextureViews.Add(NewView);
-
-		// Clear the swapchain to avoid a validation warning, and transition to PresentSrc
-		{
-			VulkanSetImageLayout(&CommandBuffer, Images[Index], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, Range);
-			VulkanRHI::vkCmdClearColorImage(CommandBuffer.GetHandle(), Images[Index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &ClearColor, 1, &Range);
-			VulkanSetImageLayout(&CommandBuffer, Images[Index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, Range);
-		}
+		Data.TextureView = MakeUnique<FVulkanView>(Device, ERHIDescriptorType::TextureSRV);
+		Data.TextureView->CreateTextureView(Images[Index], ViewDesc);
 
 #if VULKAN_ENABLE_DRAW_MARKERS
 		if (Device.GetSetDebugName())
 		{
-			VulkanRHI::SetDebugName(Device.GetSetDebugName(), Device.GetHandle(), BackBufferImages[Index]->Image, "VulkanBackBuffer");
+			VulkanRHI::SetDebugName(Device.GetSetDebugName(), Device.GetHandle(), Data.Texture->Image, "VulkanBackBuffer");
 		}
 #endif
 	}
@@ -487,19 +494,9 @@ void FVulkanViewport::CreateSwapchain(FVulkanCommandListContext& Context, FVulka
 			{
 				ensureMsgf(Images.Num() >= NumRequestedSwapchainImages,
 					TEXT("SwapChain Images: Requested Count = %i images , actual count: %i , previous count: %i"), 
-					NumRequestedSwapchainImages, Images.Num(), RenderingDoneSemaphores.Num());
+					NumRequestedSwapchainImages, Images.Num(), BackBufferData.Num());
 
-				BackBufferImages.SetNum(Images.Num());
-				RenderingDoneSemaphores.SetNum(Images.Num());
-				for (int32 Index = 0; Index < RenderingDoneSemaphores.Num(); ++Index)
-				{
-					if (!RenderingDoneSemaphores[Index].IsValid())
-					{
-						RenderingDoneSemaphores[Index] = new FVulkanSemaphore(Device);
-					}
-				}
-
-				InitImages(Context, Images);
+				InitImages(Images);
 			}
 		}
 
@@ -571,14 +568,15 @@ void FVulkanViewport::DestroySwapchain(FVulkanSwapChainRecreateInfo* RecreateInf
 		
 	if (SupportsStandardSwapchain() && SwapChain)
 	{
-		TextureViews.Empty();
-		for (int32 Index = 0; Index < BackBufferImages.Num(); ++Index)
+		for (int32 Index = 0; Index < BackBufferData.Num(); ++Index)
 		{
-			if (BackBufferImages[Index].IsValid())
+			FBackbufferImageData& Data = BackBufferData[Index];
+			if (Data.Texture.IsValid())
 			{
-				Device.NotifyDeletedImage(BackBufferImages[Index]->Image, true);
-				BackBufferImages[Index] = nullptr;
+				Device.NotifyDeletedImage(Data.Texture->Image, true);
+				Data.Texture = nullptr;
 			}
+			Data.TextureView = nullptr;
 		}
 		
 		Device.GetDeferredDeletionQueue().ReleaseResources(true);
@@ -588,6 +586,8 @@ void FVulkanViewport::DestroySwapchain(FVulkanSwapChainRecreateInfo* RecreateInf
 		SwapChain = nullptr;
 
 		Device.GetDeferredDeletionQueue().ReleaseResources(true);
+
+		BackBufferData.Empty();
 	}
 
 	AcquiredImageIndex = -1;
@@ -741,7 +741,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPres
 		{
 			SCOPE_CYCLE_COUNTER(STAT_VulkanAcquireBackBuffer);
 			// swapchain can go out of date, do not crash at this point
-			if (LIKELY(TryAcquireImageIndex()))
+			if (LIKELY(TryAcquireImageIndex(Context)))
 			{
 				// Wait for semaphore signal before writing to backbuffer image
 				Context.AddWaitSemaphore(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT|VK_PIPELINE_STAGE_TRANSFER_BIT, AcquiredSemaphore);
@@ -749,7 +749,8 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPres
 				uint32 WindowSizeX = FMath::Min(SizeX, SwapChain->InternalWidth);
 				uint32 WindowSizeY = FMath::Min(SizeY, SwapChain->InternalHeight);
 
-				CopyImageToBackBuffer(Context, *RenderingBackBuffer.GetReference(), *BackBufferImages[AcquiredImageIndex].GetReference(), SizeX, SizeY, WindowSizeX, WindowSizeY, SwapChain->GetCachedSurfaceTransform());
+				FBackbufferImageData& Data = BackBufferData[AcquiredImageIndex];
+				CopyImageToBackBuffer(Context, *RenderingBackBuffer.GetReference(), *Data.Texture.GetReference(), SizeX, SizeY, WindowSizeX, WindowSizeY, SwapChain->GetCachedSurfaceTransform());
 			}
 			else
 			{
@@ -760,10 +761,11 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPres
 		{
 			if (AcquiredImageIndex != -1)
 			{
+				FBackbufferImageData& Data = BackBufferData[AcquiredImageIndex];
 				FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
 				check(CommandBuffer.IsOutsideRenderPass());
-				check(RHIBackBuffer != nullptr && RHIBackBuffer->Image == BackBufferImages[AcquiredImageIndex]->Image);
-				VulkanSetImageLayout(&CommandBuffer, BackBufferImages[AcquiredImageIndex]->Image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, FVulkanPipelineBarrier::MakeSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT));
+				check(RHIBackBuffer != nullptr && RHIBackBuffer->Image == Data.Texture->Image);
+				VulkanSetImageLayout(&CommandBuffer, Data.Texture->Image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, FVulkanPipelineBarrier::MakeSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT));
 			}
 			else
 			{
@@ -776,7 +778,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPres
 		{
 			if (AcquiredImageIndex >= 0)
 			{
-				Context.AddSignalSemaphore(RenderingDoneSemaphores[AcquiredImageIndex]);
+				Context.AddSignalSemaphore(BackBufferData[AcquiredImageIndex].RenderingDoneSemaphores);
 			}
 		}
 		else
