@@ -2699,6 +2699,9 @@ void UStruct::InstanceSubobjectTemplates(TNotNull<void*> Data, const void* Defau
 {
 	const FObjectInitializer* ObjInitializer = FUObjectThreadContext::Get().TopInitializer();
 
+	// We might have to consider overrides.
+	EOverriddenPropertyOperation OverrideOperation = DefaultData ? FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation() : EOverriddenPropertyOperation::None;
+	
 	// Dynamic instancing allows the instance graph to infer when to instance subobjects instead of requiring the
 	// explicit 'CPF_InstancedReference' flag. This also means the code below intentionally visits all properties
 	// in the reflink chain as a result, unless they are otherwise explicitly excluded through the instance graph.
@@ -2718,7 +2721,15 @@ void UStruct::InstanceSubobjectTemplates(TNotNull<void*> Data, const void* Defau
 
 		if (bPropertySupportsInstancing && !bPropertyInExclusionList)
 		{
-			Property->InstanceSubobjects(Property->ContainerPtrToValuePtr<uint8>(Data), Property->ContainerPtrToValuePtrForDefaults<uint8>(DefaultStruct, DefaultData), Owner, InstanceGraph);
+			void* Value = Property->ContainerPtrToValuePtr<uint8>(Data);
+			const void* DefaultValue = nullptr;
+			if (DefaultData && OverrideOperation != EOverriddenPropertyOperation::Replace)
+			{
+				DefaultValue = Property->ContainerPtrToValuePtrForDefaults<uint8>(DefaultStruct, DefaultData);
+			}
+			
+			FOverridablePropertyPathScope PropertyPathScope(Property);
+			Property->InstanceSubobjects(Value, DefaultValue, Owner, InstanceGraph);
 		}
 	}
 }
@@ -3558,7 +3569,7 @@ void UScriptStruct::ExportText(FString& ValueStr, TNotNull<const void*> Value, c
 			for (int32 Index = 0; Index < It->ArrayDim; Index++)
 			{
 				const bool bStaticArray = It->ArrayDim > 1;
-				FOverridableTextPortPropertyPathScope ScopePath(*It, bStaticArray ? Index : INDEX_NONE, bStaticArray ? EPropertyVisitorInfoType::StaticArrayIndex : EPropertyVisitorInfoType::None);
+				FOverridablePropertyPathScope ScopePath(*It, bStaticArray ? Index : INDEX_NONE, bStaticArray ? EPropertyVisitorInfoType::StaticArrayIndex : EPropertyVisitorInfoType::None);
 
 				if (It->ExportText_InContainer(Index, InnerValue, Value, Defaults, OwnerObject, PPF_Delimited | PortFlags, ExportRootScope))
 				{

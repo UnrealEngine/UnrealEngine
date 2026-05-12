@@ -778,7 +778,7 @@ void ExportProperties_Overrides
 				FArchiveSerializedPropertyChain Chain;
 				if (OverriddenProperties)
 				{
-					FOverridableTextPortPropertyPathScope ScopePath(Property);
+					FOverridablePropertyPathScope ScopePath(Property);
 					FPropertyVisitorPath* Path = FOverridableSerializationLogic::GetOverriddenPortTextPropertyPath();
 					checkf(Path, TEXT("Expecting a path"));
 					Chain = Path->ToSerializedPropertyChain();
@@ -797,7 +797,7 @@ void ExportProperties_Overrides
 					// If the array sizes are different, we will need to export each index so on import we maintain the size
 					for (int32 DynamicArrayIndex = 0; DynamicArrayIndex < ArrayHelper.Num(); DynamicArrayIndex++)
 					{
-						FOverridableTextPortPropertyPathScope ScopePath(Property, DynamicArrayIndex, EPropertyVisitorInfoType::ContainerIndex);
+						FOverridablePropertyPathScope ScopePath(Property, DynamicArrayIndex, EPropertyVisitorInfoType::ContainerIndex);
 
 						FString	Value;
 
@@ -917,7 +917,7 @@ void ExportProperties_Overrides
 						{
 							for (int32 i : ExportIndices)
 						{
-							FOverridableTextPortPropertyPathScope ScopePath(Property, i, EPropertyVisitorInfoType::ContainerIndex);
+							FOverridablePropertyPathScope ScopePath(Property, i, EPropertyVisitorInfoType::ContainerIndex);
 
 							FString Value;
 							InnerProp->ExportTextItem_Direct(Value, ArrayHelper.GetRawPtr(i), nullptr, Parent, ExportFlags, ExportRootScope);
@@ -949,7 +949,7 @@ void ExportProperties_Overrides
 				FArchiveSerializedPropertyChain Chain;
 				if (OverriddenProperties)
 				{
-					FOverridableTextPortPropertyPathScope ScopePath(Property);
+					FOverridablePropertyPathScope ScopePath(Property);
 					Operation = FOverridableSerializationLogic::GetOverriddenPropertyOperationForPortText(Map, DiffMap, PortFlags);
 					FPropertyVisitorPath* Path = FOverridableSerializationLogic::GetOverriddenPortTextPropertyPath();
 					checkf(Path, TEXT("Expecting a path"));
@@ -1023,7 +1023,7 @@ void ExportProperties_Overrides
 						{
 							for (int32 i : ExportIndices)
 						{
-								FOverridableTextPortPropertyPathScope ScopePath(Property, i, EPropertyVisitorInfoType::ContainerIndex);
+								FOverridablePropertyPathScope ScopePath(Property, i, EPropertyVisitorInfoType::ContainerIndex);
 
 							FString Key;
 								MapHelper.KeyProp->ExportTextItem_Direct(Key, MapHelper.GetKeyPtr(i), /*DefaultValue*/nullptr, Parent, ExportFlags, ExportRootScope);
@@ -1055,7 +1055,7 @@ void ExportProperties_Overrides
 			// Recursively call this method for struct in the overridable serialization case
 			if (StructProperty != nullptr && Struct == DiffStruct && OverriddenProperties)
 						{
-				FOverridableTextPortPropertyPathScope ScopePath(StructProperty);
+				FOverridablePropertyPathScope ScopePath(StructProperty);
 
 				ExportProperties_Overrides(
 					Context, 
@@ -1076,7 +1076,7 @@ void ExportProperties_Overrides
 			// Generic property export code
 			FString	Value;
 			const bool bStaticArray = Property->ArrayDim > 1;
-			FOverridableTextPortPropertyPathScope ScopePath(Property, bStaticArray ? PropertyArrayIndex : INDEX_NONE, bStaticArray ? EPropertyVisitorInfoType::StaticArrayIndex : EPropertyVisitorInfoType::None);
+			FOverridablePropertyPathScope ScopePath(Property, bStaticArray ? PropertyArrayIndex : INDEX_NONE, bStaticArray ? EPropertyVisitorInfoType::StaticArrayIndex : EPropertyVisitorInfoType::None);
 
 			uint8* DiffData = (DiffStruct && Property->IsInContainer(DiffStruct->GetPropertiesSize())) ? Diff : NULL;
 			if (Property->ExportText_InContainer(PropertyArrayIndex, Value, ValuePtr, DiffData, Parent, ExportFlags, ExportRootScope))

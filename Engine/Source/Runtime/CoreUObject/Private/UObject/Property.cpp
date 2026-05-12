@@ -1667,7 +1667,7 @@ const TCHAR* FProperty::ImportSingleProperty( const TCHAR* Str, void* DestData, 
 			return Str;
 		}
 
-		FOverridableTextPortPropertyPathScope Scope(Property);
+		FOverridablePropertyPathScope Scope(Property);
 
 		// Parse an array operation, if present.
 		enum EArrayOp

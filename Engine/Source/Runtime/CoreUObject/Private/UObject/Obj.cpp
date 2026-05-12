@@ -4143,6 +4143,8 @@ void UObject::InstanceSubobjectTemplates( FObjectInstancingGraph* InstanceGraph 
 	UClass *ObjClass = GetClass();
 	if (ObjClass->HasAnyClassFlags(CLASS_HasInstancedReference) )
 	{
+		FEnableOverridablePropertyScope OverrideScope(true, FOverridableManager::Get().GetOverriddenProperties(this));
+		
 		UObject *Archetype = GetArchetype();
 		if (InstanceGraph)
 		{
