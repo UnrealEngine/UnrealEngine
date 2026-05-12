@@ -21,7 +21,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Crowd")
 	bool bUseMergedAnimation = false;
 
-	/** Source animation to bake through the face mesh post-process ABP (RigLogic). */
+	/** Optional source animation to bake through the face mesh post-process ABP (RigLogic). */
 	UPROPERTY(EditAnywhere, Category = "Crowd", meta = (EditCondition = "!bUseMergedAnimation", EditConditionHides))
 	TObjectPtr<UAnimSequence> FaceAnimSequence;
 
@@ -29,7 +29,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Crowd", meta = (EditCondition = "!bUseMergedAnimation", EditConditionHides))
 	TObjectPtr<UAnimSequence> BodyAnimSequence;
 
-	/** Merged animation, containing both face animation curves and body animation */
+	/** Merged animation, expected to contain body animation and face animation curves (optional). */
 	UPROPERTY(EditAnywhere, Category = "Crowd", meta = (EditCondition = "bUseMergedAnimation", EditConditionHides))
 	TObjectPtr<UAnimSequence> MergedAnimSequence;
 
@@ -54,7 +54,7 @@ public:
 		}
 		else
 		{
-			return FaceAnimSequence && BodyAnimSequence;
+			return BodyAnimSequence != nullptr;
 		}
 	}
 };

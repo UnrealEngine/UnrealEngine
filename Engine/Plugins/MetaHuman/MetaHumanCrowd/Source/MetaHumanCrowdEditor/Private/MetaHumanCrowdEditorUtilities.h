@@ -13,6 +13,7 @@ class UObject;
 class USkeletalMesh;
 class USkeleton;
 struct FMetaHumanCrowdMeshGeometryBundle;
+struct FReferenceSkeleton;
 
 namespace UE::MetaHuman::CrowdEditorUtilities
 {
@@ -135,6 +136,15 @@ namespace UE::MetaHuman::CrowdEditorUtilities
 
 		/** Source mesh to copy DNA from (only used when bPreserveDNA is true). */
 		USkeletalMesh* SourceDNAMesh = nullptr;
+
+		/**
+		 * Optional reference skeleton to align the constructed mesh's body chain against. The chain ending at
+		 * AlignmentBoneName has its local ref-pose transforms overwritten from this skeleton.
+		 */
+		const FReferenceSkeleton* AlignmentRefSkeleton = nullptr;
+
+		/** Optional leaf bone of the chain to align. Walks parents from this bone up to the root. */
+		FName AlignmentBoneName = NAME_None;
 	};
 
 	/**

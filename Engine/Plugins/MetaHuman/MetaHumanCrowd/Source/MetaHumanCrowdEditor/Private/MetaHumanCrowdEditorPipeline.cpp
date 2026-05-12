@@ -875,6 +875,16 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			InstancedFaceParams.SectionsToRemove = { FMetaHumanCharacterSkinMaterials::TeethSlotName };
 		}
 
+		// Align the instanced face mesh's body chain to the compatible body's ref pose.
+		if (const FMetaHumanPaletteItemKey* CompatibleBodyKey = CompatibleBodyMap.Find(FacePair.Key))
+		{
+			if (const FMetaHumanCrowdMeshGeometryBundle* BodyBundle = BodyGeometryBundles.Find(*CompatibleBodyKey))
+			{
+				InstancedFaceParams.AlignmentRefSkeleton = &BodyBundle->RefSkeleton;
+				InstancedFaceParams.AlignmentBoneName = HeadAlignmentBoneName;
+			}
+		}
+
 		FMetaHumanCrowdCollectionHeadBuildOutput& HeadBuildOutput = HeadCollectionBuildOutputs.FindOrAdd(FacePair.Key);
 		HeadBuildOutput.InstancedFaceMesh = CrowdEditorUtilities::ConstructMeshFromBundle(
 			FacePair.Value, InstancedFaceParams, Params.OuterForGeneratedAssets);
@@ -1083,6 +1093,16 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 						HeadAssetName, GroomAssetName);
 				}
 
+				// Align the instanced groom mesh's body chain to the head's compatible body's ref pose
+				if (const FMetaHumanPaletteItemKey* CompatibleBodyKey = CompatibleBodyMap.Find(ItemKey))
+				{
+					if (const FMetaHumanCrowdMeshGeometryBundle* BodyBundle = BodyGeometryBundles.Find(*CompatibleBodyKey))
+					{
+						InstancedParams.AlignmentRefSkeleton = &BodyBundle->RefSkeleton;
+						InstancedParams.AlignmentBoneName = HeadAlignmentBoneName;
+					}
+				}
+
 				USkeletalMesh* Mesh = CrowdEditorUtilities::ConstructMeshFromBundle(
 					InstancedBundle, InstancedParams, Params.OuterForGeneratedAssets);
 				if (Mesh)
@@ -1289,7 +1309,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 					MergedAnimSequence->SetSkeleton(TargetSkeleton);
 				}
 			}
-			else
+			else if (AnimEntry.FaceAnimSequence && AnimEntry.BodyAnimSequence)
 			{
 				// We need to copy face animation curves to the body animation
 				MergedAnimSequence = UE::MetaHuman::CrowdEditorUtilities::CopyAnimationCurves(
@@ -1298,6 +1318,16 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 					TargetSkeleton,
 					MergedAnimationAssetName,
 					Params.OuterForGeneratedAssets);
+			}
+			else if (AnimEntry.BodyAnimSequence)
+			{
+				// No face animation, using body animation
+				MergedAnimSequence = DuplicateObject<UAnimSequence>(AnimEntry.BodyAnimSequence, Params.OuterForGeneratedAssets, FName(MergedAnimationAssetName));
+
+				if (MergedAnimSequence)
+				{
+					MergedAnimSequence->SetSkeleton(TargetSkeleton);
+				}
 			}
 
 			if (!MergedAnimSequence)
@@ -1351,6 +1381,15 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			BakeMeshParams.TargetSkeleton = TargetSkeleton;
 			BakeMeshParams.bPreserveDNA = (SourceDNAMesh != nullptr);
 			BakeMeshParams.SourceDNAMesh = SourceDNAMesh;
+
+			if (const FMetaHumanPaletteItemKey* CompatibleBodyKey = CompatibleBodyMap.Find(HeadItemKey))
+			{
+				if (const FMetaHumanCrowdMeshGeometryBundle* BodyBundle = BodyGeometryBundles.Find(*CompatibleBodyKey))
+				{
+					BakeMeshParams.AlignmentRefSkeleton = &BodyBundle->RefSkeleton;
+					BakeMeshParams.AlignmentBoneName = HeadAlignmentBoneName;
+				}
+			}
 
 			USkeletalMesh* TransientBakeMesh = CrowdEditorUtilities::ConstructMeshFromBundle(
 				*FaceBundle, BakeMeshParams, GetTransientPackage());
