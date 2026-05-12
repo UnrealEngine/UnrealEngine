@@ -32,27 +32,27 @@ UDataflowFloatSamplerRenderSettings::UDataflowFloatSamplerRenderSettings(const F
 
 namespace UE::Dataflow::Private
 {
-	static TArray<FVector> GetPointsOnSlice(const FVector& InCenter, const FVector& InExtent, const EDataflowSlicePlane& InPlane, float InDelta, const float InOffset)
+	static TArray<FVector> GetPointsOnSlice(const FVector& InCenter, const FVector& InExtent, const EDataflowSlicePlane& InPlane, float InPointSeparation, const float InOffset)
 	{
 		TArray<FVector> OutPoints;
 
 		FVector NewExtent;
 
-		if (InDelta < SMALL_NUMBER)
+		if (InPointSeparation < SMALL_NUMBER)
 		{
-			InDelta = 0.01f;
+			InPointSeparation = 2.f;
 		}
 
-		NewExtent.X = (FMath::TruncToFloat(InExtent.X / InDelta) + 1.f) * InDelta;
-		NewExtent.Y = (FMath::TruncToFloat(InExtent.Y / InDelta) + 1.f) * InDelta;
-		NewExtent.Z = (FMath::TruncToFloat(InExtent.Z / InDelta) + 1.f) * InDelta;
+		NewExtent.X = (FMath::CeilToDouble(InExtent.X / InPointSeparation) + 1.f) * InPointSeparation;
+		NewExtent.Y = (FMath::CeilToDouble(InExtent.Y / InPointSeparation) + 1.f) * InPointSeparation;
+		NewExtent.Z = (FMath::CeilToDouble(InExtent.Z / InPointSeparation) + 1.f) * InPointSeparation;
 
 		FVector Min = InCenter - 0.5 * NewExtent;
 		FVector Max = InCenter + 0.5 * NewExtent;
 
-		const int32 NumX = FMath::Min(1000, int32(NewExtent.X / InDelta));
-		const int32 NumY = FMath::Min(1000, int32(NewExtent.Y / InDelta));
-		const int32 NumZ = FMath::Min(1000, int32(NewExtent.Z / InDelta));
+		const int32 NumX = FMath::Min(1000, int32(NewExtent.X / InPointSeparation)) + 1;
+		const int32 NumY = FMath::Min(1000, int32(NewExtent.Y / InPointSeparation)) + 1;
+		const int32 NumZ = FMath::Min(1000, int32(NewExtent.Z / InPointSeparation)) + 1;
 
 		float X, Y, Z;
 		if (InPlane == EDataflowSlicePlane::XYPlane)
@@ -61,8 +61,8 @@ namespace UE::Dataflow::Private
 			{
 				for (int32 IdxY = 0; IdxY < NumY; ++IdxY)
 				{
-					X = Min.X + float(IdxX) * InDelta;
-					Y = Min.Y + float(IdxY) * InDelta;
+					X = Min.X + float(IdxX) * InPointSeparation;
+					Y = Min.Y + float(IdxY) * InPointSeparation;
 					Z = InCenter.Z + InOffset * 0.5 * InExtent.Z;
 
 					OutPoints.Add(FVector(X, Y, Z));
@@ -76,8 +76,8 @@ namespace UE::Dataflow::Private
 				for (int32 IdxZ = 0; IdxZ < NumZ; ++IdxZ)
 				{
 					X = InCenter.X + InOffset * 0.5 * InExtent.X;
-					Y = Min.Y + float(IdxY) * InDelta;
-					Z = Min.Z + float(IdxZ) * InDelta;
+					Y = Min.Y + float(IdxY) * InPointSeparation;
+					Z = Min.Z + float(IdxZ) * InPointSeparation;
 
 					OutPoints.Add(FVector(X, Y, Z));
 				}
@@ -89,9 +89,9 @@ namespace UE::Dataflow::Private
 			{
 				for (int32 IdxX = 0; IdxX < NumX; ++IdxX)
 				{
-					X = Min.X + float(IdxX) * InDelta;
+					X = Min.X + float(IdxX) * InPointSeparation;
 					Y = InCenter.Y + InOffset * 0.5 * InExtent.Y;
-					Z = Min.Z + float(IdxZ) * InDelta;
+					Z = Min.Z + float(IdxZ) * InPointSeparation;
 
 					OutPoints.Add(FVector(X, Y, Z));
 				}
@@ -133,7 +133,7 @@ namespace UE::Dataflow::Private
 					RenderBounds.Max = Settings->Center + Settings->Extent;
 				}
 
-				TArray<FVector> Points = GetPointsOnSlice(RenderBounds.GetCenter(), 2.f * RenderBounds.GetExtent(), Settings->Plane, Settings->Delta, Settings->Offset);
+				TArray<FVector> Points = GetPointsOnSlice(RenderBounds.GetCenter(), 2.f * RenderBounds.GetExtent(), Settings->Plane, Settings->PointSeparation, Settings->Offset);
 
 				const int32 NumPoints = Points.Num();
 

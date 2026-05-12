@@ -43,7 +43,7 @@ public:
 
 	/** Distance between the displayed points on the plane */
 	UPROPERTY(EditAnywhere, Category = "Slice Settings", meta = (UIMin = 0.01f, ClampMin = 0.01f))
-	float Delta = 5.f;
+	float PointSeparation = 2.f;
 
 	/** Relative offset of the plane inside the render bounds. The offset is beetween -1 and 1 */
 	UPROPERTY(EditAnywhere, Category = "Slice Settings", meta = (ClampMin = "-1", ClampMax = "1"))

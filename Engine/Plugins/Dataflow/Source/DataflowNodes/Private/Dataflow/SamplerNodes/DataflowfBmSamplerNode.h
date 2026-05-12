@@ -40,6 +40,9 @@ public:
 	// Gain
 	UPROPERTY(EditAnywhere, Category = "fBm", meta = (DataflowInput, UIMin = 0, ClampMin = 0))
 	float Gain = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = RenderBounds, meta = (DataflowInput))
+	FBox RenderBounds = FBox(FVector(-50.0), FVector(50.0));
 };
 
 /**
@@ -97,6 +100,9 @@ public:
 	// Gain
 	UPROPERTY(EditAnywhere, Category = "fBm", meta = (DataflowInput, UIMin = 0, ClampMin = 0))
 	float Gain = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = RenderBounds, meta = (DataflowInput))
+	FBox RenderBounds = FBox(FVector(-50.0), FVector(50.0));
 };
 
 /**

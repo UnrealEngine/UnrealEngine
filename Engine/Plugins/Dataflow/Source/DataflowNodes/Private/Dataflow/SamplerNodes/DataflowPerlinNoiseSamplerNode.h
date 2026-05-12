@@ -27,6 +27,9 @@ public:
 	// 
 	UPROPERTY(EditAnywhere, Category = "Perlin Noise", meta = (DataflowInput, UIMin = 0, ClampMin = 0))
 	FVector Offset = FVector(0.f);
+
+	UPROPERTY(EditAnywhere, Category = RenderBounds, meta = (DataflowInput))
+	FBox RenderBounds = FBox(FVector(-50.0), FVector(50.0));
 };
 
 /**
@@ -71,6 +74,9 @@ public:
 	// 
 	UPROPERTY(EditAnywhere, Category = "Perlin Noise", meta = (DataflowInput, UIMin = 0, ClampMin = 0))
 	FVector Offset = FVector(0.f);
+
+	UPROPERTY(EditAnywhere, Category = RenderBounds, meta = (DataflowInput))
+	FBox RenderBounds = FBox(FVector(-50.0), FVector(50.0));
 };
 
 /**

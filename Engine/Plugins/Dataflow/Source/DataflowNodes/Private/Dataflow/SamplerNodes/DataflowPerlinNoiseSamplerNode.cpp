@@ -6,7 +6,7 @@
 
 FBox FDataflowPerlinNoiseFloatSampler::GetRenderBounds() const
 {
-	return FBox(FVector(-50.0), FVector(50.0));
+	return RenderBounds;
 }
 
 void FDataflowPerlinNoiseFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
@@ -26,6 +26,9 @@ FDataflowPerlinNoiseFloatSamplerNode::FDataflowPerlinNoiseFloatSamplerNode(const
 	RegisterInputConnection(&PerlinNoiseSampler.Amplitude, GET_MEMBER_NAME_CHECKED(FDataflowPerlinNoiseFloatSampler, Amplitude));
 	RegisterInputConnection(&PerlinNoiseSampler.Frequency, GET_MEMBER_NAME_CHECKED(FDataflowPerlinNoiseFloatSampler, Frequency));
 	RegisterInputConnection(&PerlinNoiseSampler.Offset, GET_MEMBER_NAME_CHECKED(FDataflowPerlinNoiseFloatSampler, Offset));
+	RegisterInputConnection(&PerlinNoiseSampler.RenderBounds, GET_MEMBER_NAME_CHECKED(FDataflowPerlinNoiseFloatSampler, RenderBounds))
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
 	RegisterOutputConnection(&Sampler);
 }
 
@@ -37,6 +40,7 @@ void FDataflowPerlinNoiseFloatSamplerNode::Evaluate(UE::Dataflow::FContext& Cont
 		Impl->Amplitude = GetValue(Context, &PerlinNoiseSampler.Amplitude);
 		Impl->Frequency = GetValue(Context, &PerlinNoiseSampler.Frequency);
 		Impl->Offset = GetValue(Context, &PerlinNoiseSampler.Offset);
+		Impl->RenderBounds = GetValue(Context, &PerlinNoiseSampler.RenderBounds);
 
 		FDataflowFloatSampler OutSampler(Impl.ToSharedPtr());
 		SetValue(Context, OutSampler, &Sampler);
@@ -45,7 +49,7 @@ void FDataflowPerlinNoiseFloatSamplerNode::Evaluate(UE::Dataflow::FContext& Cont
 
 FBox FDataflowPerlinNoiseVectorSampler::GetRenderBounds() const
 {
-	return FBox(FVector(-50.0), FVector(50.0));
+	return RenderBounds;
 }
 
 void FDataflowPerlinNoiseVectorSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<FVector3f> OutValues) const
@@ -64,6 +68,10 @@ FDataflowPerlinNoiseVectorSamplerNode::FDataflowPerlinNoiseVectorSamplerNode(con
 	RegisterInputConnection(&PerlinNoiseSampler.Amplitude, GET_MEMBER_NAME_CHECKED(FDataflowPerlinNoiseVectorSampler, Amplitude));
 	RegisterInputConnection(&PerlinNoiseSampler.Frequency, GET_MEMBER_NAME_CHECKED(FDataflowPerlinNoiseVectorSampler, Frequency));
 	RegisterInputConnection(&PerlinNoiseSampler.Offset, GET_MEMBER_NAME_CHECKED(FDataflowPerlinNoiseVectorSampler, Offset));
+	RegisterInputConnection(&PerlinNoiseSampler.RenderBounds, GET_MEMBER_NAME_CHECKED(FDataflowPerlinNoiseVectorSampler, RenderBounds))
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+
 	RegisterOutputConnection(&Sampler);
 }
 
@@ -75,6 +83,7 @@ void FDataflowPerlinNoiseVectorSamplerNode::Evaluate(UE::Dataflow::FContext& Con
 		Impl->Amplitude = GetValue(Context, &PerlinNoiseSampler.Amplitude);
 		Impl->Frequency = GetValue(Context, &PerlinNoiseSampler.Frequency);
 		Impl->Offset = GetValue(Context, &PerlinNoiseSampler.Offset);
+		Impl->RenderBounds = GetValue(Context, &PerlinNoiseSampler.RenderBounds);
 
 		FDataflowVectorSampler OutSampler(Impl.ToSharedPtr());
 		SetValue(Context, OutSampler, &Sampler);

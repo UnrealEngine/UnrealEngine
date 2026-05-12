@@ -28,6 +28,9 @@ public:
 	// Random Max
 	UPROPERTY(EditAnywhere, Category = "Random", meta = (DataflowInput))
 	float Max = 1.f;
+
+	UPROPERTY(EditAnywhere, Category = RenderBounds, meta = (DataflowInput))
+	FBox RenderBounds = FBox(FVector(-50.0), FVector(50.0));
 };
 
 /**
@@ -73,7 +76,10 @@ public:
 	// Random Max
 	UPROPERTY(EditAnywhere, Category = "Random", meta = (DataflowInput))
 	float Max = 1.f;
-}; 
+
+	UPROPERTY(EditAnywhere, Category = RenderBounds, meta = (DataflowInput))
+	FBox RenderBounds = FBox(FVector(-50.0), FVector(50.0));
+};
 
 /**
  * Output a random vector sampler

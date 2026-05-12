@@ -6,7 +6,7 @@
 
 FBox FDataflowRandomFloatSampler::GetRenderBounds() const
 {
-	return FBox(FVector(-50.0), FVector(50.0));
+	return RenderBounds;
 }
 
 void FDataflowRandomFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
@@ -25,6 +25,10 @@ FDataflowRandomFloatSamplerNode::FDataflowRandomFloatSamplerNode(const UE::Dataf
 	RegisterInputConnection(&RandomSampler.Seed, GET_MEMBER_NAME_CHECKED(FDataflowRandomFloatSampler, Seed));
 	RegisterInputConnection(&RandomSampler.Min, GET_MEMBER_NAME_CHECKED(FDataflowRandomFloatSampler, Min));
 	RegisterInputConnection(&RandomSampler.Max, GET_MEMBER_NAME_CHECKED(FDataflowRandomFloatSampler, Max));
+	RegisterInputConnection(&RandomSampler.RenderBounds, GET_MEMBER_NAME_CHECKED(FDataflowRandomFloatSampler, RenderBounds))
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+
 	RegisterOutputConnection(&Sampler);
 }
 
@@ -36,6 +40,7 @@ void FDataflowRandomFloatSamplerNode::Evaluate(UE::Dataflow::FContext& Context, 
 		Impl->Seed = GetValue(Context, &RandomSampler.Seed);
 		Impl->Min = GetValue(Context, &RandomSampler.Min);
 		Impl->Max = GetValue(Context, &RandomSampler.Max);
+		Impl->RenderBounds = GetValue(Context, &RandomSampler.RenderBounds);
 
 		FDataflowFloatSampler OutSampler(Impl.ToSharedPtr());
 		SetValue(Context, OutSampler, &Sampler);
@@ -44,7 +49,7 @@ void FDataflowRandomFloatSamplerNode::Evaluate(UE::Dataflow::FContext& Context, 
 
 FBox FDataflowRandomVectorSampler::GetRenderBounds() const
 {
-	return FBox(FVector(-50.0), FVector(50.0));
+	return RenderBounds;
 }
 
 void FDataflowRandomVectorSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<FVector3f> OutValues) const
@@ -63,6 +68,10 @@ FDataflowRandomVectorSamplerNode::FDataflowRandomVectorSamplerNode(const UE::Dat
 	RegisterInputConnection(&RandomSampler.Seed, GET_MEMBER_NAME_CHECKED(FDataflowRandomVectorSampler, Seed));
 	RegisterInputConnection(&RandomSampler.Min, GET_MEMBER_NAME_CHECKED(FDataflowRandomVectorSampler, Min));
 	RegisterInputConnection(&RandomSampler.Max, GET_MEMBER_NAME_CHECKED(FDataflowRandomVectorSampler, Max));
+	RegisterInputConnection(&RandomSampler.RenderBounds, GET_MEMBER_NAME_CHECKED(FDataflowRandomVectorSampler, RenderBounds))
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+
 	RegisterOutputConnection(&Sampler);
 }
 
@@ -74,6 +83,7 @@ void FDataflowRandomVectorSamplerNode::Evaluate(UE::Dataflow::FContext& Context,
 		Impl->Seed = GetValue(Context, &RandomSampler.Seed);
 		Impl->Min = GetValue(Context, &RandomSampler.Min);
 		Impl->Max = GetValue(Context, &RandomSampler.Max);
+		Impl->RenderBounds = GetValue(Context, &RandomSampler.RenderBounds);
 
 		FDataflowVectorSampler OutSampler(Impl.ToSharedPtr());
 		SetValue(Context, OutSampler, &Sampler);
