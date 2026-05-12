@@ -4921,6 +4921,11 @@ void UEditorTRSGizmo::OnClickPress(const FInputDeviceRay& PressPos)
 		// Force indirect (i.e. screen space) manipulations
 		bIndirectManipulation = true;
 	}
+	
+	if (ActiveTarget)
+	{
+		CurrentTransform = GetActiveTransform();
+	}
 
 	if (OnClickPressFunctions[static_cast<int>(LastHitPart)])
 	{
