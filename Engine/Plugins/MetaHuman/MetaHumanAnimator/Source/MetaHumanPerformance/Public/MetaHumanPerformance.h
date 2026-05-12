@@ -320,6 +320,14 @@ public:
 			  meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	bool bBodyTracking = false;
 
+	/* Flag indicating if body height should be automatically inferred */
+	UPROPERTY(EditAnywhere, DisplayName = "Auto Body Height", Category = "Processing Parameters")
+	bool bAutoBodyHeight = true;
+
+	/* Manual Body height. Values outside the range [145, 190] might lead to reduced tracking quality */
+	UPROPERTY(EditAnywhere, DisplayName = "Body Height", Category = "Processing Parameters", meta = (Units = "Centimeters", ClampMin=1, ClampMax=1000, NoSpinbox=true))
+	float BodyHeight = 180.0f;
+
 	/* Flag indicating if the process should run per-vertex solve (which is slow to process but gives slightly better animation results) */
 	UPROPERTY(EditAnywhere, DisplayName = "Run Per Vertex Solve", Category = "Processing Parameters", 
 			  meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))

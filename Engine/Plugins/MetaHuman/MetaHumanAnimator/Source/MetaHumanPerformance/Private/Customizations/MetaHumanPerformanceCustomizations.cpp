@@ -472,40 +472,47 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 		AdvancedGroup.AddPropertyRow(
 			InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, MonocularAnimationPipelineModels)));
 
-		IDetailPropertyRow& BodyTrackingCustomRow = ProcessingCategory.AddProperty(BodyTrackingProperty);
-		BodyTrackingCustomRow.CustomWidget()
-			.NameContent()
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
+		if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+		{
+			IDetailGroup& BodyTrackingGroup = ProcessingCategory.AddGroup(TEXT("BodyTracking"), LOCTEXT("BodyTracking", "Body Tracking"), false, true);
+			BodyTrackingGroup.HeaderRow()
+				.NameContent()
 				[
-					SNew(SCheckBox)
-					.IsChecked_Lambda([BodyTrackingProperty]
-					{
-						bool bValue = false;
-						BodyTrackingProperty->GetValue(bValue);
-						return bValue ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-					})
-					.OnCheckStateChanged_Lambda([BodyTrackingProperty](ECheckBoxState NewState)
-					{
-						BodyTrackingProperty->SetValue(NewState == ECheckBoxState::Checked);
-					})
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(4, 0, 0, 0)
-				[
-					SNew(STextBlock)
-					.Font(IDetailLayoutBuilder::GetDetailFontBold())
-					.Text(LOCTEXT("BodyTracking", "Body Tracking"))
-				]
-			];
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SCheckBox)
+						.IsChecked_Lambda([BodyTrackingProperty]
+						{
+							bool bValue = false;
+							BodyTrackingProperty->GetValue(bValue);
+							return bValue ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						})
+						.OnCheckStateChanged_Lambda([BodyTrackingProperty, &BodyTrackingGroup](ECheckBoxState NewState)
+						{
+							BodyTrackingGroup.ToggleExpansion(NewState == ECheckBoxState::Checked);
+							BodyTrackingProperty->SetValue(NewState == ECheckBoxState::Checked);
+						})
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(4, 0, 0, 0)
+					[
+						SNew(STextBlock)
+						.Font(IDetailLayoutBuilder::GetDetailFontBold())
+						.Text(LOCTEXT("BodyTracking", "Body Tracking"))
+					]
+				];
+			TSharedRef<IPropertyHandle> AutoBodyHeightProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bAutoBodyHeight));
+			TSharedRef<IPropertyHandle> BodyHeightProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyHeight));
 
-		BodyTrackingCustomRow.EditCondition(TAttribute<bool>::CreateLambda([Performance] { return IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()); }), {});
-		BodyTrackingCustomRow.EditConditionHides(true);
+			IDetailPropertyRow& AutoBodyHeightRow = BodyTrackingGroup.AddPropertyRow(AutoBodyHeightProperty);
+			IDetailPropertyRow& BodyHeightRow = BodyTrackingGroup.AddPropertyRow(BodyHeightProperty);
+			BodyHeightRow.EditCondition(TAttribute<bool>::CreateLambda([Performance] { return !Performance->bAutoBodyHeight; }), {});
+		}
 	}
 	else
 	{
