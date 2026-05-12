@@ -56,6 +56,7 @@ extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToDisableFailedLog;
 extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToInspect;
 extern TAutoConsoleVariable<bool> CVarHttpLogJsonContentOnly;
 extern TAutoConsoleVariable<bool> CVarHttpCancelSupportDuringBackOffEnabled;
+extern TAutoConsoleVariable<int32> CVarHttpDurationInQueueToWarnInSeconds;
 
 #if UE_HTTP_SUPPORT_OPTION_REUSE_CONNECTION
 extern TAutoConsoleVariable<bool> CVarHttpReuseConnectionEnabled;
@@ -554,13 +555,16 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process https request", HTT
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process multiple https requests", HTTP_TAG)
 {
-	// Disable possible warnings "GET https ://www.epicgames.com/ waited in queue for 10.10s before starting" when max concurrent connections setting is low
-	DisableWarningsInThisTest();
+	// Suppress only "waited in queue" warnings by setting the threshold to an impossibly high value
+	// This allows other LogHttp warnings to still be visible
+	int32 OldQueueWarnThreshold = CVarHttpDurationInQueueToWarnInSeconds.GetValueOnAnyThread();
+	CVarHttpDurationInQueueToWarnInSeconds->Set(MAX_int32);
+	ON_SCOPE_EXIT { CVarHttpDurationInQueueToWarnInSeconds->Set(OldQueueWarnThreshold); };
 
 	TArray<FString> Urls{
 		TEXT("https://www.unrealengine.com/"),
 		TEXT("https://www.epicgames.com/"),
-		TEXT("https://www.fortnite.com/"),
+		//TEXT("https://www.fortnite.com/"), // TODO: There is error "47 (Number of redirects hit maximum amount)" on xCurl, enable this once it's resolved
 		TEXT("https://www.fallguys.com/"),
 		TEXT("https://www.rocketleague.com/"),
 		TEXT("https://www.fab.com/"),
