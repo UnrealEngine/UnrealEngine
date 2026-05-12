@@ -17,6 +17,12 @@ class UNetConnection;
 
 extern const int32 MAX_BUNCH_SIZE;
 
+enum class EOutBunchReliableBufferOverflowCheck
+{
+	Yes,
+	No,
+};
+
 //
 // A bunch of data to send.
 //
@@ -75,7 +81,7 @@ public:
 	// Functions.
 	ENGINE_API FOutBunch();
 	ENGINE_API explicit FOutBunch(int64 InMaxBits);
-	ENGINE_API FOutBunch( class UChannel* InChannel, bool bClose );
+	ENGINE_API FOutBunch( UChannel* InChannel, bool bClose, EOutBunchReliableBufferOverflowCheck ReliableBufferOverlowCheck = EOutBunchReliableBufferOverflowCheck::Yes );
 	ENGINE_API FOutBunch( UPackageMap * PackageMap, int64 InMaxBits = 1024 );
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS

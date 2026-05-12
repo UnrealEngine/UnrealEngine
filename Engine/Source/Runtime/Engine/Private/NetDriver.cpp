@@ -3229,10 +3229,10 @@ void UNetDriver::ProcessRemoteFunctionForChannelPrivate(
 	FScopedRepContext RepContext(Connection, Ch->GetActor());
 	
 	// Form the RPC preamble.
-	FOutBunch Bunch(Ch, 0);
+	FOutBunch Bunch(Ch, 0, Ch->bCanQueueSendBunch ? EOutBunchReliableBufferOverflowCheck::No : EOutBunchReliableBufferOverflowCheck::Yes);
 
 	// Reliability.
-	//warning: RPC's might overflow, preventing reliable functions from getting thorough.
+	//warning: RPC's might overflow, preventing reliable functions from getting through.
 	if (Function->FunctionFlags & FUNC_NetReliable)
 	{
 		Bunch.bReliable = 1;
