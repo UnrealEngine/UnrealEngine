@@ -421,7 +421,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 			PreviousAcceptedPosition = Pos;
 
 			int32 NumBuds = IndexedRandomIntInclusive(
-				BranchIndex + 256,
+				BranchIndex + RandomSeed + 256,
 				MinBudsLeaf,
 				MaxBudsLeaf);
 
