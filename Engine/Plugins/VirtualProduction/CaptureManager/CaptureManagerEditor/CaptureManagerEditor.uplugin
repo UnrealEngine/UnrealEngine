@@ -45,11 +45,6 @@
 			"Name": "CaptureManagerIngestBlueprint",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "CaptureManagerDeviceBlueprint",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
