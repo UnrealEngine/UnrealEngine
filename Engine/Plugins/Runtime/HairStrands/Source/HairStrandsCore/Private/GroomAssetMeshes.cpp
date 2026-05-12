@@ -32,7 +32,7 @@ FString FHairGroupsMeshesSourceDescription::GetMeshKey() const
 		FStaticMeshSourceModel& SourceModel = ImportedMesh->GetSourceModel(0);
 		if (SourceModel.GetMeshDescriptionBulkData())
 		{
-			return SourceModel.GetMeshDescriptionBulkData()->GetUnversionedIdString();
+			return SourceModel.GetMeshDescriptionBulkData()->GetIdString();
 		}
 	}
 #endif

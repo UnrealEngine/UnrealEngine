@@ -109,8 +109,6 @@ public:
 		return Ar;
 	}
 
-	MESHDESCRIPTION_API static TConstArrayView<TPair<FGuid, int32>> GetSerializationFormatVersions();
-
 	// Serialize the mesh description
 	MESHDESCRIPTION_API void Serialize(FArchive& Ar);
 
@@ -1316,8 +1314,6 @@ private:
 	mutable FMeshElementIndexer PolygonToTriangles;
 	mutable FMeshElementIndexer PolygonGroupToTriangles;
 	mutable FMeshElementIndexer PolygonGroupToPolygons;
-	
-	friend struct FMeshDescriptionBulkData; 
 };
 
 #if WITH_EDITORONLY_DATA
@@ -1328,7 +1324,11 @@ private:
 struct FMeshDescriptionBulkData
 {
 public:
-	FMeshDescriptionBulkData() = default;
+	FMeshDescriptionBulkData()
+		: bBulkDataUpdated(false)
+		, bGuidIsHash(false)
+	{
+	}
 
 	/** Serialization */
 	MESHDESCRIPTION_API void Serialize(FArchive& Ar, UObject* Owner);
@@ -1345,54 +1345,21 @@ public:
 	/** Returns true if there is no bulk data available */
 	bool IsEmpty() const { return !BulkData.HasPayloadData(); }
 
-	/** Return unique ID string for this bulk data that does not include versioning info. 
-	 *  Use this for constructing IDs that do not rely on the serialization format of 
-	 *  FMeshDescription but is only dependent on its contents, such as storing intermediate
-	 *  representations build from the FMeshDescription data in the DDC.
-	 */
-	FString GetUnversionedIdString() const
-	{
-		return GetIdStringFromVersionList(GetFrozenVersions());
-	}
+	/** Return unique ID string for this bulk data */
+	MESHDESCRIPTION_API FString GetIdString() const;
 
-	/** Return unique ID string for this bulk data that also includes current versioning info for
-	 *  FMeshDescription serialization. 
-	 *  Use this for constructing IDs that are required for serializing the FMeshDescription
-	 *  bulk data to disk, such as storing FMeshDescription archives in a shared DDC storage.
-	 */
-	FString GetVersionedIdString() const
-	{
-		return GetIdStringFromVersionList(FMeshDescription::GetSerializationFormatVersions());
-	}
-
-	UE_DEPRECATED(5.8, "Use GetVersionedIdString or GetUnversionedIdString instead, depending on requirements")
-	FString GetIdString() const
-	{
-		return GetUnversionedIdString();
-	}
-	
-	/** Return an ID string that represents the serialization version for FMeshDescription based on the
-	 *  live custom versions. This differs from GetVersionedIdString() in that it does not include
-	 *  the content hash.
-	 */
-	static MESHDESCRIPTION_API FString GetSerializationVersionIdString();
-	
 	/** Uses a hash as the GUID, useful to prevent recomputing content already in cache. */
 	MESHDESCRIPTION_API void UseHashAsGuid();
 
 	/** Gets the size of the serialized bulk data */
 	int64 GetBulkDataSize() { return BulkData.GetPayloadSize(); }
 
-	/** Returns the CustomVersions GUIDs that are used when serializing an FMeshDescription. */
+	/** Returns all of the CustomVersions that can be used when serializing an FMeshDescription. */
 	static MESHDESCRIPTION_API TConstArrayView<FGuid> GetMeshDescriptionCustomVersions();
-	
-private:
-	void UpdateMeshDescriptionFormat();
-	
-	MESHDESCRIPTION_API FString GetIdStringFromVersionList(TConstArrayView<TPair<FGuid, int32>> InVersionList) const;
 
-	static MESHDESCRIPTION_API TConstArrayView<TPair<FGuid, int32>> GetFrozenVersions();
-	
+private:
+	MESHDESCRIPTION_API void UpdateMeshDescriptionFormat();
+
 #if WITH_EDITOR
 	/** Protects simultaneous access to BulkData */
 	FRWLock       BulkDataLock;
@@ -1409,14 +1376,14 @@ private:
 	/** Take a copy of the bulk data versioning so it can be propagated to the bulk data reader when deserializing MeshDescription */
 	FCustomVersionContainer CustomVersions;
 	FPackageFileVersion UEVersion;
-	int32 LicenseeUEVersion = INDEX_NONE;
+	int32 LicenseeUEVersion;
 
 
 	/** Whether the bulk data has been written via SaveMeshDescription */
-	bool bBulkDataUpdated = false;
+	bool bBulkDataUpdated;
 
 	/** Uses hash instead of guid to identify content to improve DDC cache hit. */
-	bool bGuidIsHash = false;
+	bool bGuidIsHash;
 };
 #endif // WITH_EDITORONLY_DATA
 
