@@ -232,6 +232,7 @@ void SCompositeEditorPanel::Construct(const FArguments& InArgs)
 		[
 			SAssignNew(LayerTree, SCompositePanelLayerTree)
 			.OnSelectionChanged(this, &SCompositeEditorPanel::OnLayerSelectionChanged)
+			.OnLayerStateChanged(this, &SCompositeEditorPanel::OnLayerStateChanged)
 		]
 
 		+SSplitter::Slot()
@@ -375,11 +376,19 @@ void SCompositeEditorPanel::OnLayerSelectionChanged(const TArray<UObject*>& Sele
 	{
 		// Clear all stored customizations before changing the details view's objects, as it will recreate any customizations it needs
 		InstancedCustomizations.Empty();
-		
+
 		DetailsView->SetObjects(SelectedLayers);
 	}
 
 	GetOnSelectionChanged().Broadcast();
+}
+
+void SCompositeEditorPanel::OnLayerStateChanged()
+{
+	if (DetailsView.IsValid())
+	{
+		DetailsView->ForceRefresh();
+	}
 }
 
 float SCompositeEditorPanel::GetLayerTreeMinHeight() const
