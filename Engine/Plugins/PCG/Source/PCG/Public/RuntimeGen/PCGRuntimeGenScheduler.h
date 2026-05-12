@@ -15,9 +15,6 @@
 class APCGPartitionActor;
 class APCGWorldActor;
 class FPCGTrackingManager;
-#if WITH_EDITOR || !UE_BUILD_SHIPPING
-class FAutoConsoleVariableSink;
-#endif
 class FPCGGenSourceManager;
 class IPCGGenSourceBase;
 class ULevel;
@@ -258,12 +255,6 @@ private:
 	void OnGraphParametersChanged(UPCGGraphInterface* InGraph, EPCGGraphParameterEvent InChangeType, FName InChangedPropertyName);
 #endif
 
-#if WITH_EDITOR || !UE_BUILD_SHIPPING
-	/** Called once per frame whenever any console variable changes value. Checks registered sources for matching CVars. */
-	void OnCVarSinkFired();
-#endif // WITH_EDITOR || !UE_BUILD_SHIPPING
-
-private:
 	/** Tracks the generated execution sources managed by the RuntimeGenScheduler. For local execution sources, this generation key will hold the original execution source.
 	* For non-partitioned execution sources, the generation key should have unbounded grid size and (0, 0, 0) grid coordinates.
 	*/
@@ -294,14 +285,6 @@ private:
 
 	bool bPoolingWasEnabledLastFrame = true;
 	uint32 BasePoolSizeLastFrame = 0;
-
-#if WITH_EDITOR || !UE_BUILD_SHIPPING
-	/** Fires OnCVarSinkFired once per frame when any CVar changes, grouping all changes in that frame. */
-	TUniquePtr<FAutoConsoleVariableSink> CVarRefreshSink;
-
-	/** Last observed string value per CVar name watched by any registered source. Used to detect value changes. */
-	TMap<FString, FString> WatchedCVarLastValues;
-#endif // WITH_EDITOR || !UE_BUILD_SHIPPING
 
 #if WITH_EDITOR
 	bool bTreatEditorViewportAsGenSourcePreviousFrame = false;
