@@ -1,14 +1,18 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataTableJSON.h"
 #include "Engine/DataTable.h"
 #include "HAL/IConsoleManager.h"
 #include "Serialization/JsonSerializer.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UObject/CoreRedirects.h"
 #include "UObject/EnumProperty.h"
 
 
 namespace UE::DataTableJSON
 {
+	constexpr const TCHAR* InstancedStructTypeFieldName = TEXT("_structType");
+
 	const TCHAR* JSONTypeToString(const EJson InType)
 	{
 		switch(InType)
@@ -204,6 +208,22 @@ bool TDataTableExporterJSON<CharType>::WriteStructUsingFieldIterator(
 	, const void* InStructData
 	, const FString* FieldToSkip)
 {
+	// FInstancedStruct: emit a runtime type marker and recurse into the inner struct. 
+	if (InStruct == TBaseStructure<FInstancedStruct>::Get())
+	{
+		const FInstancedStruct* Instanced = static_cast<const FInstancedStruct*>(InStructData);
+		if (const UScriptStruct* RuntimeStruct = Instanced->GetScriptStruct())
+		{
+			if (const uint8* RuntimeMemory = Instanced->GetMemory())
+			{
+				JsonWriter->WriteValue(UE::DataTableJSON::InstancedStructTypeFieldName, RuntimeStruct->GetPathName());
+				return WriteStructUsingFieldIterator(RuntimeStruct, RuntimeMemory, FieldToSkip);
+			}
+		}
+
+		return true;
+	}
+
 	for (TFieldIterator<const FProperty> It(InStruct); It; ++It)
 	{
 		const FProperty* BaseProp = *It;
@@ -555,6 +575,25 @@ bool TDataTableExporterJSON<CharType>::WriteStructUsingVisitor(TNotNull<const US
 				return EPropertyVisitorControlFlow::StepOver;
 			}
 
+			// FInstancedStruct: emit a "_structType" marker at the current level and recurse into the struct
+			if (const FStructProperty* StructProp = CastField<const FStructProperty>(Property))
+			{
+				if (StructProp->Struct == TBaseStructure<FInstancedStruct>::Get()
+					&& EnumHasAnyFlags(DTExportFlags, EDataTableExportFlags::UseJsonObjectsForStructs))
+				{
+					const FInstancedStruct* Instanced = static_cast<const FInstancedStruct*>(InContext.Data.PropertyData);
+					if (const UScriptStruct* RuntimeStruct = Instanced->GetScriptStruct())
+					{
+						JsonWriter->WriteValue(InstancedStructTypeFieldName, RuntimeStruct->GetPathName());
+						if (Instanced->GetMemory())
+						{
+							WriteStructUsingVisitor(RuntimeStruct, Instanced->GetMemory(), /*FieldToSkip=*/nullptr);
+						}
+					}
+					return EPropertyVisitorControlFlow::StepOver;
+				}
+			}
+
 			// Use override identifier if one is set on the stack
 			if (IdentifierOverrides.Num() && IdentifierOverrides.Top().IsSet())
 			{
@@ -802,6 +841,41 @@ bool FDataTableImporterJSON::ReadRow(const TSharedRef<FJsonObject>& InParsedTabl
 
 bool FDataTableImporterJSON::ReadStruct(const TSharedRef<FJsonObject>& InParsedObject, UScriptStruct* InStruct, const FName InRowName, void* InStructData)
 {
+	// FInstancedStruct: resolve the struct type from the "_structType" marker
+	// emitted by the exporter, then recurse into the inner struct.
+	if (InStruct == TBaseStructure<FInstancedStruct>::Get())
+	{
+		FInstancedStruct* Instanced = static_cast<FInstancedStruct*>(InStructData);
+		FString StructPathName;
+		if (!InParsedObject->TryGetStringField(UE::DataTableJSON::InstancedStructTypeFieldName, StructPathName)
+			|| StructPathName.IsEmpty())
+		{
+			// No marker - treat as empty InstancedStruct
+			Instanced->Reset();
+			return true;
+		}
+
+		// Honor core redirects
+		FCoreRedirectObjectName OldName(StructPathName);
+		FCoreRedirectObjectName NewName = FCoreRedirects::GetRedirectedName(
+			ECoreRedirectFlags::Type_Struct, OldName, ECoreRedirectMatchFlags::AllowPartialMatch);
+		if (OldName != NewName)
+		{
+			StructPathName = NewName.ToString();
+		}
+
+		UScriptStruct* StructTypePtr = LoadObject<UScriptStruct>(nullptr, *StructPathName);
+		if (!StructTypePtr)
+		{
+			ImportProblems.Add(FString::Printf(TEXT("Row '%s' InstancedStruct type '%s' could not be resolved."),
+				*InRowName.ToString(), *StructPathName));
+			Instanced->Reset();
+			return false;
+		}
+		Instanced->InitializeAs(StructTypePtr);
+		return ReadStruct(InParsedObject, StructTypePtr, InRowName, Instanced->GetMutableMemory());
+	}
+
 	// Now read in each property
 	TArray<FString> TempPropertyImportNames;
 	for (TFieldIterator<FProperty> It(InStruct); It; ++It)
