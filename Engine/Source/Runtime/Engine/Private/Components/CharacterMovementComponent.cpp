@@ -3907,7 +3907,7 @@ void UCharacterMovementComponent::CalcVelocity(float DeltaTime, float Friction, 
 	const bool bVelocityOverMax = IsExceedingMaxSpeed(MaxSpeed);
 	
 	// Only apply braking if there is no acceleration, or we are over our max speed and need to slow down to it.
-	if ((bZeroAcceleration && bZeroRequestedAcceleration) || (bVelocityOverMax && RequestedSpeed < MaxSpeed))
+	if ((bZeroAcceleration && bZeroRequestedAcceleration) || bVelocityOverMax)
 	{
 		const FVector OldVelocity = Velocity;
 
