@@ -13,6 +13,8 @@ struct FRichCurve;
 class ITimeSliderController;
 enum class ERawCurveTrackTypes : uint8;
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnAnimationEditorObjectsSelected, const TArray<UObject*>& /*InObjects*/);
+
 class IAnimationEditor : public FPersonaAssetEditorToolkit, public IHasPersonaToolkit
 {
 public:
@@ -58,4 +60,7 @@ public:
 
 	/** Stop editing the specified curves */
 	virtual void StopEditingCurves(const TArray<FCurveEditInfo>& InCurveInfo) = 0;
+
+	/** Multicast delegate fired on selecting objects */
+	virtual FOnAnimationEditorObjectsSelected& OnAnimationEditorObjectsSelected() = 0;
 };

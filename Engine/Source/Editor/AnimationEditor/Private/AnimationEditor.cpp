@@ -412,6 +412,8 @@ void FAnimationEditor::HandleObjectsSelected(const TArray<UObject*>& InObjects)
 	if (DetailsView.IsValid())
 	{
 		DetailsView->SetObjects(InObjects);
+
+		OnAnimationEditorObjectsSelectedDelegate.Broadcast(InObjects);
 	}
 }
 
@@ -424,6 +426,8 @@ void FAnimationEditor::HandleSelectionChanged(const TArrayView<TSharedPtr<ISkele
 		TArray<UObject*> Objects;
 		Algo::TransformIf(InSelectedItems, Objects, [](const TSharedPtr<ISkeletonTreeItem>& InItem) { return InItem->GetObject() != nullptr; }, [](const TSharedPtr<ISkeletonTreeItem>& InItem) { return InItem->GetObject(); });
 		DetailsView->SetObjects(Objects);
+
+		OnAnimationEditorObjectsSelectedDelegate.Broadcast(Objects);
 	}
 }
 
@@ -448,6 +452,8 @@ void FAnimationEditor::HandleObjectSelected(UObject* InObject)
 	if (DetailsView.IsValid())
 	{
 		DetailsView->SetObject(InObject);
+		
+		OnAnimationEditorObjectsSelectedDelegate.Broadcast({InObject});
 	}
 }
 

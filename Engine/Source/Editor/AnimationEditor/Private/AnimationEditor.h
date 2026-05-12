@@ -73,6 +73,7 @@ public:
 	virtual IAnimationSequenceBrowser* GetAssetBrowser() const override;
 	virtual void EditCurves(UAnimSequenceBase* InAnimSequence, const TArray<FCurveEditInfo>& InCurveInfo, const TSharedPtr<ITimeSliderController>& InExternalTimeSliderController) override;
 	virtual void StopEditingCurves(const TArray<FCurveEditInfo>& InCurveInfo) override;
+	virtual FOnAnimationEditorObjectsSelected& OnAnimationEditorObjectsSelected() override { return OnAnimationEditorObjectsSelectedDelegate; }
 
 	/** IHasPersonaToolkit interface */
 	virtual TSharedRef<class IPersonaToolkit> GetPersonaToolkit() const override { return PersonaToolkit.ToSharedRef(); }
@@ -187,6 +188,9 @@ public:
 
 	/** Multicast delegate fired on sections changing */
 	FSimpleMulticastDelegate OnSectionsChanged;
+
+	/** Multicast delegate fired on selecting objects */
+	FOnAnimationEditorObjectsSelected OnAnimationEditorObjectsSelectedDelegate;
 
 private:
 	/** The animation asset we are editing */
