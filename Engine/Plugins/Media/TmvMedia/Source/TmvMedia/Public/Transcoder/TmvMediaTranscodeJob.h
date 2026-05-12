@@ -115,8 +115,11 @@ struct FTmvMediaTranscodeJobSettings
 
 	/**
 	 * Specify an existing media source as the input.
+	 *
+	 * @remark Restricted to UFileMediaSource and UImgMediaSource: these are the only source types the
+	 * transcoder pipeline can consume.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (EditCondition = "InputSource ==  ETmvMediaTranscodeInputSource::MediaSource", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (EditCondition = "InputSource ==  ETmvMediaTranscodeInputSource::MediaSource", EditConditionHides, AllowedClasses = "/Script/MediaAssets.FileMediaSource,/Script/ImgMedia.ImgMediaSource"))
 	TSoftObjectPtr<UMediaSource> InputMediaSource;
 
 	UPROPERTY(EditAnywhere, Category = "Input Sequence", AdvancedDisplay, meta = (InlineEditConditionToggle))
