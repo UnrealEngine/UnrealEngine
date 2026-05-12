@@ -383,6 +383,8 @@ enum class EBackgroundNSURLCDNInfoResponse : uint32 // Beware these constants de
 - (void)GetActiveDownloadIDs:(TSet<uint64>&)OutActiveIDs;
 - (void)RecreateDownload:(NSUInteger)DownloadId ShouldResetRetryCount:(bool)ResetRetryCount;
 - (void)RecreateDownloads;
+- (void)SwitchToForegroundSession;
+- (BOOL)IsForegroundSession;
 #if !UE_BUILD_SHIPPING
 - (NSString*)GetDownloadDebugText:(NSUInteger)DownloadId;
 #endif
@@ -450,6 +452,9 @@ NSProgressUserInfoKey const NSProgressDownloadLastUpdateTime = @"com.epicgames.n
 NSProgressUserInfoKey const NSProgressDownloadCompletedBytes = @"com.epicgames.nsprogress.completedbytes";
 NSProgressUserInfoKey const NSProgressDownloadResultStatusCode = @"com.epicgames.nsprogress.resultstatuscode";
 NSProgressUserInfoKey const NSProgressDownloadResultTempFilePath = @"com.epicgames.nsprogress.tempfilepath";
+#if !UE_BUILD_SHIPPING
+NSProgressUserInfoKey const NSProgressDownloadStartTime = @"com.epicgames.nsprogress.starttime";
+#endif
 
 static constexpr NSInteger HTTPStatusCodeSuccessCreated = 201;
 static constexpr NSInteger HTTPStatusCodeErrorBadRequest = 400;
@@ -899,6 +904,12 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	URLRequest.allowsCellularAccess = self.AllowCellular;
 	URLRequest.allowsConstrainedNetworkAccess = self.AllowConstrained;
 	URLRequest.allowsExpensiveNetworkAccess = self.AllowCellular;
+#if !UE_BUILD_SHIPPING
+	if ([URL.host hasSuffix:@".akamaized.net"])
+	{
+		[URLRequest setValue:@"akamai-x-cache-on, akamai-x-cache-remote-on, akamai-x-check-cacheable" forHTTPHeaderField:@"Pragma"];
+	}
+#endif
 
 	NSURLSessionDownloadTask* Task = [_Session downloadTaskWithRequest:URLRequest];
 	[Task setPriority:Priority];
@@ -1208,6 +1219,13 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 {
 	if (Task != nil)
 	{
+#if !UE_BUILD_SHIPPING // only needed for GetDownloadDebugText
+		if ([Task.progress.userInfo objectForKey:NSProgressDownloadStartTime] == nil)
+		{
+			[Task.progress setUserInfoObject:[NSNumber numberWithDouble:[[NSDate date] timeIntervalSince1970]] forKey:NSProgressDownloadStartTime];
+		}
+#endif
+
 		[Task.progress setUserInfoObject:[NSNumber numberWithDouble:[[NSDate date] timeIntervalSince1970]] forKey:NSProgressDownloadLastUpdateTime];
 		[Task.progress setUserInfoObject:[NSNumber numberWithLongLong:DownloadedBytes] forKey:NSProgressDownloadCompletedBytes];
 	}
@@ -1375,32 +1393,110 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	UE_DNLD_LOG(@"RecreateDownloads finished");
 }
 
+- (void)SwitchToForegroundSession
+{
+	UE_DNLD_LOG([self IsForegroundSession]
+		? @"SwitchToForegroundSession: already in foreground"
+		: @"SwitchToForegroundSession: switching from background");
+
+	bool bDiscretionary = true;
+	double TimeoutIntervalForRequest = 120.0;
+	double TimeoutIntervalForResource = 60.0 * 60.0;
+
+#ifndef UE_DNLD_SANDBOX
+	GConfig->GetBool(TEXT("BackgroundHttp.iOSSettings"), TEXT("bDiscretionary"), bDiscretionary, GEngineIni);
+	GConfig->GetDouble(TEXT("BackgroundHttp.iOSSettings"), TEXT("BackgroundReceiveTimeout"), TimeoutIntervalForRequest, GEngineIni);
+	GConfig->GetDouble(TEXT("BackgroundHttp.iOSSettings"), TEXT("BackgroundHttpResourceTimeout"), TimeoutIntervalForResource, GEngineIni);
+#endif
+
+	UE_DNLD_LOG(@"bDiscretionary=%u", bDiscretionary ? 1 : 0);
+	UE_DNLD_LOG(@"TimeoutIntervalForRequest=%f", TimeoutIntervalForRequest);
+	UE_DNLD_LOG(@"TimeoutIntervalForResource=%f", TimeoutIntervalForResource);
+
+	NSURLSessionConfiguration* Configuration = [NSURLSessionConfiguration defaultSessionConfiguration];
+	Configuration.discretionary = bDiscretionary;
+	Configuration.allowsCellularAccess = YES;
+	Configuration.allowsExpensiveNetworkAccess = YES;
+	Configuration.allowsConstrainedNetworkAccess = YES;
+	Configuration.networkServiceType = NSURLNetworkServiceTypeDefault; // always default in foreground
+	// TODO enable if entitlement is provided
+	// Configuration.multipathServiceType = NSURLSessionMultipathServiceTypeAggregate;
+	Configuration.HTTPMaximumConnectionsPerHost = _MaximumConnectionsPerHost; // TODO maybe x2 the number?
+	Configuration.timeoutIntervalForRequest = TimeoutIntervalForRequest;
+	Configuration.timeoutIntervalForResource = TimeoutIntervalForResource;
+
+	NSURLSession* OldSession = _Session;
+	_Session = [[NSURLSession sessionWithConfiguration:Configuration delegate:self delegateQueue:nil] retain];
+	UE_DNLD_LOG(@"SwitchToForegroundSession: new foreground session created");
+
+	[self RecreateDownloads];
+
+	[OldSession invalidateAndCancel];
+	[OldSession release];
+}
+
+- (BOOL)IsForegroundSession
+{
+	// Default sessions have a nil identifier; background-identifier sessions are non-nil.
+	return _Session.configuration.identifier == nil;
+}
+
 #if !UE_BUILD_SHIPPING
 - (NSString*)GetDownloadDebugText:(NSUInteger)DownloadId
 {
 	NSURLSessionDownloadTask* Task = [self FindDownloadTaskFor:DownloadId];
-	if (Task != nil)
-	{
-		NSString* Description = [NSString stringWithFormat:@"iOSBG %llu %@", (uint64)DownloadId, Task.currentRequest.URL.absoluteString];
-
-		NSNumber* ResultStatusCode = [Task.progress.userInfo objectForKey:NSProgressDownloadResultStatusCode];
-		if (ResultStatusCode != nil)
-		{
-			return [NSString stringWithFormat:@"%@ finished with status %i", Description, (int32)ResultStatusCode.integerValue];
-		}
-
-		NSNumber* CompletedBytes = [Task.progress.userInfo objectForKey:NSProgressDownloadCompletedBytes];
-		if (CompletedBytes != nil)
-		{
-			return [NSString stringWithFormat:@"%@ downloaded %.2f MBytes", Description, (double)CompletedBytes.unsignedLongLongValue / (1024.0 * 1024.0)];
-		}
-
-		return [NSString stringWithFormat:@"%@ pending", Description];
-	}
-	else
+	if (Task == nil)
 	{
 		return [NSString stringWithFormat:@"%llu is not tracked", (uint64)DownloadId];
 	}
+
+	NSString* Description = [NSString stringWithFormat:@"%llu:%@", (uint64)DownloadId, Task.currentRequest.URL.absoluteString];
+
+	NSString* DetailMode = [self IsForegroundSession] ? @"FG" : @"BG";
+
+	NSNumber* ResultStatusCode = [Task.progress.userInfo objectForKey:NSProgressDownloadResultStatusCode];
+	NSString* DetailResult = ResultStatusCode != nil ?
+		[NSString stringWithFormat:@" Done:%i", (int32)ResultStatusCode.integerValue]
+		: @"";
+
+	NSString* DetailCache = @" NoResp";
+	if ([Task.response isKindOfClass:[NSHTTPURLResponse class]])
+	{
+		NSHTTPURLResponse* Response = (NSHTTPURLResponse*)Task.response;
+
+		NSString* Cache  = [Response valueForHTTPHeaderField:@"X-Epic-Cache"]
+						?: [Response valueForHTTPHeaderField:@"X-Cache"]
+						?: [Response valueForHTTPHeaderField:@"CF-Cache-Status"];
+		NSString* Age    = [Response valueForHTTPHeaderField:@"Age"];
+		NSString* Via    = [Response valueForHTTPHeaderField:@"Via"];
+		NSString* Server = [Response valueForHTTPHeaderField:@"Server"];
+
+		DetailCache = 
+			  Cache != nil  ? [NSString stringWithFormat:@" Cache:%@", Cache]
+			: Age != nil    ? [NSString stringWithFormat:@" Age:%@s", Age]
+			: Via != nil    ? [NSString stringWithFormat:@" Via:%@", Via]
+			: Server != nil ? [NSString stringWithFormat:@" Srv:%@", Server]
+			: @" NoCacheHdr";
+	}
+
+	NSNumber* CompletedBytes = [Task.progress.userInfo objectForKey:NSProgressDownloadCompletedBytes];
+	NSString* DetailBytes = CompletedBytes != nil ?
+		[NSString stringWithFormat:@" %.2fMB", (double)CompletedBytes.unsignedLongLongValue / (1024.0 * 1024.0)]
+		: @"";
+
+	NSNumber* StartTime = [Task.progress.userInfo objectForKey:NSProgressDownloadStartTime];
+	NSString* DetailSpeed = @"";
+	if (StartTime != nil && CompletedBytes != nil)
+	{
+		double Elapsed = [[NSDate date] timeIntervalSince1970] - StartTime.doubleValue;
+		if (Elapsed > 0.0)
+		{
+			double MBps = (double)CompletedBytes.unsignedLongLongValue / Elapsed / (1024.0 * 1024.0);
+			DetailSpeed = [NSString stringWithFormat:@" %.2fMB/s", MBps];
+		}
+	}
+	
+	return [NSString stringWithFormat:@"%@\n%@%@%@%@%@", Description, DetailMode, DetailResult, DetailBytes, DetailSpeed, DetailCache];
 }
 #endif
 
@@ -2164,3 +2260,13 @@ void FBackgroundURLSessionHandler::ClearPreExistingRequestsAtStartup(bool bEnabl
 {
 	bCancelExistingDownloads = bEnable;	
 }
+
+#if !UE_BUILD_SHIPPING
+void BackgroundURLSessionHandler_SwitchToForegroundSession() // not public API at this point
+{
+	@autoreleasepool
+	{
+		[[FBackgroundNSURLSession Shared] SwitchToForegroundSession];
+	}
+}
+#endif
