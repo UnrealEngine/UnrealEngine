@@ -12,7 +12,7 @@
 #include "NasSHKScanner.h"
 #include "PipelineCacheUtilities.h"
 #include "ShaderAuditProgress.h"
-#include "ShaderAuditTypes.h"
+#include "ShaderAuditUtils.h"
 #include "ShaderBytecodeDatabase.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"

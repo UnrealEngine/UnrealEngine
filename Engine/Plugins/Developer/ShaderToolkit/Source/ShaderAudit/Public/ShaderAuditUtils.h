@@ -117,4 +117,36 @@ SHADERAUDIT_API FMaterialInsightsResult ExtractMaterialInsights(
 	const TArray<FString>& Paths,
 	const FString& Platform = FString());
 
+/** Format a byte count as human-readable (B / KB / MB / GB). */
+inline FString FormatBytes(uint64 Bytes)
+{
+	if (Bytes < 1024)
+	{
+		return FString::Printf(TEXT("%llu B"), Bytes);
+	}
+	if (Bytes < 1024 * 1024)
+	{
+		return FString::Printf(TEXT("%.1f KB"), Bytes / 1024.0);
+	}
+	if (Bytes < 1024ull * 1024 * 1024)
+	{
+		return FString::Printf(TEXT("%.1f MB"), Bytes / (1024.0 * 1024.0));
+	}
+	return FString::Printf(TEXT("%.2f GB"), Bytes / (1024.0 * 1024.0 * 1024.0));
+}
+
+/**
+ * Format a cost value for display. When a BytecodeDatabase is attached, costs
+ * are size-weighted (bytes) and should be shown as KB/MB. Otherwise they are
+ * simple refcount-weighted counts shown as plain numbers.
+ */
+inline FString FormatCost(float Cost, bool bSizeWeighted)
+{
+	if (bSizeWeighted)
+	{
+		return FormatBytes(static_cast<uint64>(Cost));
+	}
+	return FString::Printf(TEXT("%.0f"), Cost);
+}
+
 } // namespace UE::ShaderAudit::Utils

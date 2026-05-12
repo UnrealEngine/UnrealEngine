@@ -2,7 +2,7 @@
 
 #include "Widgets/SSHKEntryListWidget.h"
 
-#include "ShaderAuditCore.h"
+#include "ShaderAuditModule.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
