@@ -32,6 +32,7 @@ class UMovieSceneControlRigParameterSection;
 class UFKControlRig;
 class FEditorModeTools;
 class FControlRigEditMode;
+struct FRigControlElement;
 struct FRigControlModifiedContext;
 struct FMovieSceneControlRigSpaceChannel;
 struct FMovieSceneChannel;
@@ -86,6 +87,24 @@ private:
 	TSharedPtr<IStructureDetailsView> DetailsView;
 	FCollapseControlsCB CollapseCB;
 };
+
+/** Per-control data for batched key operations. Caller fills both fields. */
+struct FControlRigKeyAddParams
+{
+	FName               RigControlName;
+	FRigControlElement* ControlElement = nullptr;
+};
+
+/** All data needed to key a single section: the controls to key and one shared key array
+ *  whose indices are set by GetControlRigKeys and consumed by AddKeysToSection. */
+struct FControlRigSectionKeyData
+{
+	TArray<FControlRigKeyAddParams> Params;
+	TSharedPtr<FGeneratedTrackKeys> GeneratedKeys; // one instance for all Params in this section
+};
+
+/** Maps each section to its key data (params + one shared GeneratedKeys). */
+using FControlRigSectionParamMap = TMap<UMovieSceneControlRigParameterSection*, FControlRigSectionKeyData>;
 
 /**
  * Tools for animation tracks
@@ -358,6 +377,19 @@ public:
 	FKeyPropertyResult AddKeysToControlRigHandle(UObject* InObject, UControlRig* InControlRig,
 		FGuid ObjectHandle, FFrameNumber KeyTime, FFrameNumber EvaluateTime, FGeneratedTrackKeys& GeneratedKeys,
 		ESequencerKeyMode KeyMode, TSubclassOf<UMovieSceneTrack> TrackClass, FName ControlRigName, FName RigControlName);
+
+	/** Batched overload: groups controls by section, resolves handle/track once, keys all in one transaction. */
+	void AddControlKeys(UObject* InObject, UControlRig* InControlRig, FName ControlRigName,
+		TArray<FControlRigKeyAddParams>& InOutParams,
+		EControlRigContextChannelToKey ChannelsToKey, ESequencerKeyMode KeyMode,
+		float InLocalTime, const bool bInConstraintSpace = false);
+
+	/** Batched overload: populates GeneratedKeys for every param in a single pass over the control hierarchy. */
+	void GetControlRigKeys(UControlRig* InControlRig,
+		FControlRigSectionParamMap& InOutSectionParamMap,
+		EControlRigContextChannelToKey ChannelsToKey, ESequencerKeyMode KeyMode,
+		const bool bInConstraintSpace = false);
+
 	/**
 	 * Modify the passed in Generated Keys by the current tracks values and weight at the passed in time.
 
@@ -392,6 +424,18 @@ public:
 	static bool BakeTimeWarp(TSharedPtr<ISequencer>& InSequencer, UMovieSceneControlRigParameterSection* InSection);
 
 private:
+	/** Iterates sections once each: extends bounds, one interrogation, one AddKeysToSection per section. */
+	FKeyPropertyResult AddKeysToControlRigBatch(UObject* InObject, UControlRig* InControlRig,
+		FGuid ObjectHandle, UMovieSceneControlRigParameterTrack* Track,
+		FFrameNumber KeyTime, FFrameNumber EvaluateTime,
+		FControlRigSectionParamMap& InOutSectionParamMap,
+		ESequencerKeyMode KeyMode, FName ControlRigName);
+
+	/** Batched weight-blend: one track interrogation per section; writes into SectionKeyData.GeneratedKeys. */
+	bool ModifyOurGeneratedKeysByCurrentAndWeight(UObject* Object, UControlRig* InControlRig,
+		UMovieSceneTrack* Track, UMovieSceneSection* SectionToKey, FFrameNumber EvaluateTime,
+		FControlRigSectionKeyData& InOutSectionKeyData, float Weight) const;
+
 	FDelegateHandle SelectionChangedHandle;
 	FDelegateHandle SequencerChangedHandle;
 	FDelegateHandle OnActivateSequenceChangedHandle;
