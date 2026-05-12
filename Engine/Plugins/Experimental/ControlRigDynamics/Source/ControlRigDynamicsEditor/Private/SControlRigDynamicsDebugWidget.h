@@ -39,4 +39,6 @@ private:
 	TSharedPtr<ControlRigDynamicsEditor::FCVarOverrideToggleBinding>         ShowAngleLimitsBinding;
 	TSharedPtr<ControlRigDynamicsEditor::FCVarOverrideToggleBinding>         ShowConeLimitsBinding;
 	TSharedPtr<ControlRigDynamicsEditor::FCVarEnumDropdownBinding>           ParticleValueDisplayBinding;
+	TSharedPtr<ControlRigDynamicsEditor::FCVarSimpleToggleBinding>           EnableDrawInterfaceInGameBinding;
+	TSharedPtr<ControlRigDynamicsEditor::FCVarSimpleToggleBinding>           AnimNodeControlRigDebugBinding;
 };

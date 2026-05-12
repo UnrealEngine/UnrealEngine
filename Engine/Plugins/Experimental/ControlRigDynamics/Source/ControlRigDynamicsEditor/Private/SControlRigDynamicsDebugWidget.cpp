@@ -71,7 +71,7 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 {
 	using namespace ControlRigDynamicsDebugWidgetPrivate;
 
-	// --- Create bindings --------------------------------------------------------------------------------------
+	// --- Tooltips ---------------------------------------------------------------------------------------------
 
 	const FText EnableStepSolverTooltip = LOCTEXT("EnableStepSolverTooltip",
 		"When off, every solver step is skipped. Useful for pausing dynamics while debugging.");
@@ -100,6 +100,15 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 	const FText ParticleValueDisplayTooltip = LOCTEXT("ParticleValueDisplayTooltip",
 		"Overrides which particle property the numeric overlay prints (None/Radius/Mass/Drag/...).");
 
+	const FText EnableDrawInterfaceInGameTooltip = LOCTEXT("EnableDrawInterfaceInGameTooltip",
+		"Enables/disables general Control Rig debug drawing during PIE and in-game. "
+		"Required to be on for any of the Visualization toggles above to take effect at runtime.");
+	const FText AnimNodeControlRigDebugTooltip = LOCTEXT("AnimNodeControlRigDebugTooltip",
+		"Enables/disables debug drawing for AnimNode_ControlRigBase. Required for the Visualization toggles above to take effect "
+		"when the rig is driven by an AnimGraph node. Only registered in builds with ENABLE_ANIM_DEBUG.");
+
+	// --- Create bindings --------------------------------------------------------------------------------------
+
 	EnableStepSolverBinding = MakeShared<FCVarSimpleToggleBinding>(
 		TEXT("ControlRig.Dynamics.EnableStepSolver"), EnableStepSolverTooltip);
 	MaxTimeStepBinding = MakeShared<FCVarOverrideNumericBinding<float>>(
@@ -127,6 +136,11 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 	ParticleValueDisplayBinding = MakeShared<FCVarEnumDropdownBinding>(
 		TEXT("ControlRig.Dynamics.ParticleValueDisplayOverride"), ParticleValueDisplayTooltip,
 		StaticEnum<ERigDynamicsParticleValueDisplay>(), TEXT("Mass"));
+
+	EnableDrawInterfaceInGameBinding = MakeShared<FCVarSimpleToggleBinding>(
+		TEXT("ControlRig.EnableDrawInterfaceInGame"), EnableDrawInterfaceInGameTooltip);
+	AnimNodeControlRigDebugBinding = MakeShared<FCVarSimpleToggleBinding>(
+		TEXT("a.AnimNode.ControlRig.Debug"), AnimNodeControlRigDebugTooltip);
 
 	// --- Build grid -------------------------------------------------------------------------------------------
 
@@ -249,6 +263,22 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 		LOCTEXT("ParticleValueDisplayLabel", "Particle Value Display"), ParticleValueDisplayTooltip,
 		ParticleValueDisplayBinding->BuildValueCell());
 
+	// --- In-Game --------------------------------------------------------------------------------------------
+	// Engine-wide gates that suppress all Control Rig debug drawing in PIE / shipped game. These are independent
+	// of the rig's Visualization flags above; both have to be on for any of the rows above to take effect at runtime.
+
+	AddSectionHeader(LOCTEXT("InGameSection", "In-Game"));
+
+	AddBindingRow(
+		EnableDrawInterfaceInGameBinding->BuildOverrideCell(),
+		LOCTEXT("EnableDrawInterfaceInGameLabel", "ControlRig.EnableDrawInterfaceInGame"), EnableDrawInterfaceInGameTooltip,
+		EnableDrawInterfaceInGameBinding->BuildValueCell());
+
+	AddBindingRow(
+		AnimNodeControlRigDebugBinding->BuildOverrideCell(),
+		LOCTEXT("AnimNodeControlRigDebugLabel", "a.AnimNode.ControlRig.Debug"), AnimNodeControlRigDebugTooltip,
+		AnimNodeControlRigDebugBinding->BuildValueCell());
+
 	// --- Assemble top-level layout ---------------------------------------------------------------------------
 
 	ChildSlot
@@ -310,6 +340,8 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 	ShowAngleLimitsBinding->Initialize(WeakSelf);
 	ShowConeLimitsBinding->Initialize(WeakSelf);
 	ParticleValueDisplayBinding->Initialize(WeakSelf);
+	EnableDrawInterfaceInGameBinding->Initialize(WeakSelf);
+	AnimNodeControlRigDebugBinding->Initialize(WeakSelf);
 }
 
 //======================================================================================================================
@@ -342,6 +374,16 @@ FReply SControlRigDynamicsDebugWidget::OnClearOverridesClicked()
 			TEXT("ControlRig.Dynamics.ParticleValueDisplayOverride")))
 	{
 		ParticleValueDisplay->Set(TEXT(""), ECVF_SetByConsole);
+	}
+
+	if (IConsoleVariable* EnableDrawInGame = ConsoleManager.FindConsoleVariable(TEXT("ControlRig.EnableDrawInterfaceInGame")))
+	{
+		EnableDrawInGame->Set(TEXT("0"), ECVF_SetByConsole);
+	}
+
+	if (IConsoleVariable* AnimNodeDebug = ConsoleManager.FindConsoleVariable(TEXT("a.AnimNode.ControlRig.Debug")))
+	{
+		AnimNodeDebug->Set(TEXT("0"), ECVF_SetByConsole);
 	}
 
 	return FReply::Handled();
