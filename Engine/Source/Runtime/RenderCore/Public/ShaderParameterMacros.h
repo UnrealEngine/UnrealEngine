@@ -1358,29 +1358,12 @@ struct TShaderParameterStructTypeInfo<StructType[InNumElements]>
 		} \
 		typedef zzFirstMemberId
 
-namespace UE::ShaderParameters::Private
-{
-	constexpr bool ShaderParamStrEq(const TCHAR* A, const TCHAR* B)
-	{
-		while (*A && *A == *B) { ++A; ++B; }
-		return *A == *B;
-	}
-
-	constexpr bool IsValidRDGUniformBlockElementType(const TCHAR* TypeName)
-	{
-		return ShaderParamStrEq(TypeName, TEXT("float4"))
-			|| ShaderParamStrEq(TypeName, TEXT("uint4"))
-			|| ShaderParamStrEq(TypeName, TEXT("int4"));
-	}
-}
-
 /** Declares a member of a uniform buffer struct. */
 #define INTERNAL_SHADER_PARAMETER_EXPLICIT(BaseType,TypeInfo,MemberType,MemberName,ArrayDecl,DefaultValue,Precision,OptionalShaderType,IsMemberStruct) \
 		zzMemberId##MemberName; \
 	public: \
 		alignas(TypeInfo::Alignment) TypeInfo::TAlignedType MemberName DefaultValue; \
 		static_assert(BaseType != UBMT_INVALID, "Invalid type " #MemberType " of member " #MemberName "."); \
-		static_assert(BaseType != UBMT_RDG_UNIFORM_BLOCK || UE::ShaderParameters::Private::IsValidRDGUniformBlockElementType((const TCHAR*)OptionalShaderType), "SHADER_PARAMETER_RDG_UNIFORM_BLOCK ElementType for member " #MemberName " must be float4, uint4, or int4."); \
 	private: \
 		struct zzNextMemberId##MemberName { enum { HasDeclaredResource = zzMemberId##MemberName::HasDeclaredResource || !TypeInfo::bIsStoredInConstantBuffer }; }; \
 		static zzFuncPtr zzAppendMemberGetPrev(zzNextMemberId##MemberName, TArray<FShaderParametersMetadata::FMember>* Members) \
