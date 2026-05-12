@@ -242,6 +242,7 @@ uint32 FSimpleStreamableAssetManager::GetAllocatedSize()
 void FSimpleStreamableAssetManager::GetAssetReferenceBounds(const UStreamableRenderAsset* Asset, TArray<FBox>& AssetBoxes)
 {
 	check(Instance != nullptr);
+	FScopedLock SimpleScopedLock(GetCriticalSection(), IsEnabled());
 	Instance->GetAssetReferenceBounds_Impl(Asset, AssetBoxes);
 }
 

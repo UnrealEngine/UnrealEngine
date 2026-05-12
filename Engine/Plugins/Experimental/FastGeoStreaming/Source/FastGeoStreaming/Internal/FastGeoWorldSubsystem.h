@@ -194,7 +194,10 @@ private:
 	int32 TimeEpoch = 0;
 	float UsedAsyncRenderStateTasksTimeBudgetMS = 0;
 	int32 UsedNumComponentsToProcessBudget = 0;
-	bool bWaitingForCompletion = false;
+	// Stamped on GT when entering a blocking wait window (level add/remove with bWaitForCompletion,
+	// global reregister, full drain). Read from worker threads via IsWaitingForCompletion() to make
+	// PSO-skip decisions during proxy creation.
+	std::atomic<bool> bWaitingForCompletion{ false };
 	bool bIsReregistering = false;
 	bool bHasWarnedAboutSSAM = false;
 

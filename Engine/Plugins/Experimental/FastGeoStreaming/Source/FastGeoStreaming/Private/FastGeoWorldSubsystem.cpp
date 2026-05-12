@@ -73,6 +73,29 @@ namespace FastGeo
 		TEXT("Requires data transformed with 'bGenerateSurrogateComponents' enabled."),
 		ECVF_ReadOnly);
 
+	// RAII guard that stamps a std::atomic<bool> on construction and restores its prior value on destruction.
+	// Mirrors TGuardValue<bool>'s save-and-restore semantics for code paths where the underlying flag
+	// is read concurrently from worker threads and therefore cannot be a plain bool.
+	struct FAtomicBoolGuard
+	{
+		FAtomicBoolGuard(std::atomic<bool>& InTarget, bool InNewValue)
+			: Target(InTarget)
+			, OldValue(InTarget.exchange(InNewValue, std::memory_order_release))
+		{}
+
+		~FAtomicBoolGuard()
+		{
+			Target.store(OldValue, std::memory_order_release);
+		}
+
+		FAtomicBoolGuard(const FAtomicBoolGuard&) = delete;
+		FAtomicBoolGuard& operator=(const FAtomicBoolGuard&) = delete;
+
+	private:
+		std::atomic<bool>& Target;
+		bool OldValue;
+	};
+
 #if !UE_BUILD_SHIPPING
 	static bool GShowFastGeo = true;
 	FAutoConsoleCommand GShowFastGeoCommand(
@@ -391,7 +414,7 @@ void UFastGeoWorldSubsystem::OnGlobalComponentReregisterContextCreated()
 
 	WaitForAllPendingWorkCompletion();
 
-	TGuardValue<bool> GuardWaitingForCompletion(bWaitingForCompletion, true);
+	FastGeo::FAtomicBoolGuard GuardWaitingForCompletion(bWaitingForCompletion, true);
 	TGuardValue<bool> GuardIsReregistering(bIsReregistering, true);
 	UWorld* World = GetWorld();
 	for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
@@ -411,7 +434,7 @@ void UFastGeoWorldSubsystem::OnGlobalComponentReregisterContextDestroyed()
 {
 	WaitForAllPendingWorkCompletion();
 
-	TGuardValue<bool> GuardWaitingForCompletion(bWaitingForCompletion, true);
+	FastGeo::FAtomicBoolGuard GuardWaitingForCompletion(bWaitingForCompletion, true);
 	TGuardValue<bool> GuardIsReregistering(bIsReregistering, true);
 	for (const TWeakObjectPtr<UFastGeoContainer>& WeakFastGeo : ReregisteringFastGeoContainers)
 	{
@@ -496,7 +519,7 @@ void UFastGeoWorldSubsystem::OnLevelComponentsCleared(UWorld* World, ULevel* Lev
 
 void UFastGeoWorldSubsystem::OnAddLevelToWorldExtension(ULevel* InLevel, const bool bInWaitForCompletion, bool& bOutHasCompleted)
 {
-	TGuardValue<bool> GuardValue(bWaitingForCompletion, bInWaitForCompletion);
+	FastGeo::FAtomicBoolGuard GuardValue(bWaitingForCompletion, bInWaitForCompletion);
 
 	if (UFastGeoContainer* FastGeo = InLevel->GetAssetUserData<UFastGeoContainer>())
 	{
@@ -516,7 +539,7 @@ void UFastGeoWorldSubsystem::OnAddLevelToWorldExtension(ULevel* InLevel, const b
 
 void UFastGeoWorldSubsystem::OnRemoveLevelFromWorldExtension(ULevel* InLevel, const bool bInWaitForCompletion, bool& bOutHasCompleted)
 {
-	TGuardValue<bool> GuardValue(bWaitingForCompletion, bInWaitForCompletion);
+	FastGeo::FAtomicBoolGuard GuardValue(bWaitingForCompletion, bInWaitForCompletion);
 
 	if (UFastGeoContainer* FastGeo = InLevel->GetAssetUserData<UFastGeoContainer>())
 	{
@@ -548,7 +571,7 @@ void UFastGeoWorldSubsystem::OnUpdateLevelStreaming()
 void UFastGeoWorldSubsystem::WaitForAllPendingWorkCompletion()
 {
 	check(IsInGameThread());
-	TGuardValue<bool> GuardWaitingForCompletion(bWaitingForCompletion, true);
+	FastGeo::FAtomicBoolGuard GuardWaitingForCompletion(bWaitingForCompletion, true);
 
 	static constexpr bool bWaitForCompletion = true;
 
@@ -778,10 +801,17 @@ void UFastGeoWorldSubsystem::OnLevelRemovedFromWorld(ULevel* Level, UWorld* Worl
 
 bool UFastGeoWorldSubsystem::IsWaitingForCompletion() const
 {
-	return bWaitingForCompletion ||
-			GetWorld()->GetIsInBlockTillLevelStreamingCompleted() ||
-			GetWorld()->GetShouldForceUnloadStreamingLevels() ||
-			GetWorld()->IsBeingCleanedUp();
+	// FastGeo's own GT-side wait windows stamp bWaitingForCompletion via FAtomicBoolGuard;
+	// acquire-load is safe from any thread including generic workers.
+	if (bWaitingForCompletion.load(std::memory_order_acquire))
+	{
+		return true;
+	}
+
+	const UWorld* World = GetWorld();
+	return World->GetIsInBlockTillLevelStreamingCompleted() ||
+			World->GetShouldForceUnloadStreamingLevels() ||
+			World->IsBeingCleanedUp();
 }
 
 bool UFastGeoWorldSubsystem::IsTickableInEditor() const

@@ -356,12 +356,18 @@ protected:
 	bool bIsProcessingPSORecreate = false;
 #endif
 
-private:
+public:
 
+	// Worker-safe accessors that route through the GT-populated FFastGeoAsyncContext when initialized.
+	// Component code on async render-state workers must use these instead of GetWorld()->GetSubsystem...,
+	// World->Scene, GetWorld()->GetPhysicsScene(), or GetWorld()->GetTimeSeconds() to avoid touching
+	// GT-mutable engine state from a generic worker thread.
 	UFastGeoWorldSubsystem* GetWorldSubsystem() const;
 	FSceneInterface* GetScene() const;
 	FPhysScene* GetPhysicsScene() const;
 	float GetWorldTimeSeconds() const;
+
+private:
 
 	void OnCreated(bool bCollectReferences = true);
 	void InitializePrerequisites();
