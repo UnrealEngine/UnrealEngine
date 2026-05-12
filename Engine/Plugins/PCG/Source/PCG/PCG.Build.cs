@@ -45,7 +45,8 @@ namespace UnrealBuildTool.Rules
 						"UnrealEd",
 						"Settings",
 						"SourceControl",
-						"InteractiveToolsFramework"
+						"InteractiveToolsFramework",
+						"DataHierarchyEditor"
 					});
 			}
 

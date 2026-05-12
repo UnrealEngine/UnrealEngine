@@ -8,12 +8,16 @@
 #include "Data/PCGUserParametersData.h"
 #include "Graph/PCGStackContext.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
+#include "Helpers/PCGPropertyHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 
 #include "Algo/Find.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Helpers/PCGPropertyHelpers.h"
+
+#if WITH_EDITOR
+#include "DataHierarchyViewModelBase.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSubgraph)
 
@@ -276,14 +280,48 @@ TArray<FPCGSettingsOverridableParam> UPCGBaseSubgraphSettings::GatherOverridable
 	{
 		if (const FInstancedPropertyBag* UserParameterStruct = PCGGraph->GetUserParametersStruct())
 		{
-			if (const UScriptStruct* ScriptStruct = UserParameterStruct->GetPropertyBagStruct())
+			if (const UPropertyBag* ScriptStruct = UserParameterStruct->GetPropertyBagStruct())
 			{
 				PCGSettingsHelpers::FPCGGetAllOverridableParamsConfig Config;
 				Config.bExcludeSuperProperties = true;
 				Config.ShouldKeepPropertyFunc = [](const FProperty* InProperty, int32) { return InProperty && !InProperty->HasAnyPropertyFlags(CPF_DisableEditOnInstance); };
 				Config.bExtractArrays = true;
 				Config.MaxContainersNum = 1; // Do not support more than 1 container deep.
-				OverridableParams.Append(PCGSettingsHelpers::GetAllOverridableParams(ScriptStruct, Config));
+
+				TArray<FPCGSettingsOverridableParam> ParamsFromGraph = PCGSettingsHelpers::GetAllOverridableParams(ScriptStruct, Config);
+
+				// Gather order of properties from the hierarchy root, if any.
+				if (UHierarchyRoot* HierarchyRoot = Cast<UHierarchyRoot>(PCGGraph->GetUserParameterHierarchyRoot()); HierarchyRoot && !ParamsFromGraph.IsEmpty())
+				{
+					TArray<FHierarchyElementIdentity> PropsIds;
+					PropsIds.Reserve(ParamsFromGraph.Num());
+
+					for(const FPCGSettingsOverridableParam& Param : ParamsFromGraph)
+					{
+						const FPropertyBagPropertyDesc* PropDesc = ScriptStruct->FindPropertyDescByProperty(Param.Properties.Last());
+						PropsIds.Add(PropDesc ? FHierarchyElementIdentity({ PropDesc->ID }, {}) : FHierarchyElementIdentity());
+					}
+
+					// Push overridable params in order of the hierarchy
+					TArray<UHierarchyItem*> AllItems;
+					HierarchyRoot->GetChildrenOfType<UHierarchyItem>(AllItems, /*bRecursive=*/true);
+
+					for (UHierarchyItem* Item : AllItems)
+					{
+						check(Item);
+						FHierarchyElementIdentity ItemIdentity = Item->GetPersistentIdentity();
+						const int32 PropIndex = PropsIds.IndexOfByKey(ItemIdentity);
+						if (PropIndex != INDEX_NONE)
+						{
+							OverridableParams.Add(MoveTemp(ParamsFromGraph[PropIndex]));
+							ParamsFromGraph.RemoveAtSwap(PropIndex);
+							PropsIds.RemoveAtSwap(PropIndex);
+						}
+					}
+				}
+
+				// Any remaining properties that weren't found from the hierarchy, push them in the current order
+				OverridableParams.Append(ParamsFromGraph);
 			}
 		}
 	}
