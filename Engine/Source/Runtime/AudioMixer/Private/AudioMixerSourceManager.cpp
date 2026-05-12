@@ -1796,12 +1796,13 @@ namespace Audio
 				ensure(AudioBusPtr->GetNumChannels() == InNumChannels);
 				AudioBusPtr->SetAutomatic(bInIsAutomatic);
 			}
-			else
-			{
+
 #if UE_AUDIO_PROFILERTRACE_ENABLED
+			if (AudioBusPtr->BusName.IsEmpty())
+			{
 				AudioBusPtr->BusName = InAudioBusName;
-#endif
 			}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		}, AUDIO_MIXER_THREAD_COMMAND_STRING("StartAudioBus()"));
 	}
 
