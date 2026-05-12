@@ -20,6 +20,8 @@ namespace UE::Audio::Insights
 
 		TSharedRef<SDockTab> MakeDockTabWidget(const FSpawnTabArgs& Args);
 
+		AUDIOINSIGHTS_API static TSharedRef<SWidget> CreateDocumentationButtonWidget();
+
 		virtual void RegisterViewFactory(TSharedRef<IDashboardViewFactory> InFactory) override;
 		virtual void UnregisterViewFactory(FName InDashboardName) override;
 		virtual ::Audio::FDeviceId GetDeviceId() const override;

@@ -38,6 +38,8 @@ namespace UE::Audio::Insights
 		static const FText SaveBookmarkText = LOCTEXT("AudioDashboard_BookmarkButton_Text", "Save Bookmark");
 		static const FText SaveBookmarkTooltipText = LOCTEXT("AudioDashboard_BookmarkButton_TooltipText", "Creates an 'Audio Insights' bookmark at the current cache timestamp.");
 		static const FText BookmarkLabelText = LOCTEXT("AudioDashboard_BookmarkLabelTitle_Text", "Audio Insights Bookmark");
+
+		static const FText DocumentationTooltipText = LOCTEXT("AudioDashboard_Documentation_TooltipText", "Opens Audio Insights documentation.");
 	}
 
 	::Audio::FDeviceId FDashboardFactory::GetDeviceId() const
@@ -235,6 +237,15 @@ namespace UE::Audio::Insights
 				[
 					MakeBookmarkButtonWidget()
 				]
+
+				// Documentation
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.Padding(12.0f, 0.0f, 0.0f, 0.0f)
+				.HAlign(HAlign_Right)
+				[
+					CreateDocumentationButtonWidget()
+				]
 			]
 			// Bottom row: Cache controls
 			+ SVerticalBox::Slot()
@@ -347,6 +358,36 @@ namespace UE::Audio::Insights
 				.HAlign(HAlign_Right)
 				[
 					ToolbarWidgets->MakeCacheSettingsButtonWidget()
+				]
+			];
+	}
+
+	TSharedRef<SWidget> FDashboardFactory::CreateDocumentationButtonWidget()
+	{
+		using namespace DashboardFactoryPrivate;
+
+		return SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+			.ToolTipText(DocumentationTooltipText)
+			.OnClicked_Lambda([]()
+			{
+				// Note: Intentionally using this URL to resolve to the latest Audio Insights documentation
+				// Found that using the Documentation module not only is not available in standalone, but was also resolving to the incorrect engine version
+				FPlatformProcess::LaunchURL(TEXT("https://dev.epicgames.com/documentation/unreal-engine/API/Plugins/AudioInsights"), nullptr, nullptr);
+				return FReply::Handled();
+			})
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(5.0, 0.0f)
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Documentation"))
+					.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
 				]
 			];
 	}

@@ -6,6 +6,7 @@
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
 #include "AudioInsightsDashboardAssetCommands.h"
+#include "AudioInsightsDashboardFactory.h"
 #include "AudioInsightsEditorModule.h"
 #include "AudioInsightsEditorSettings.h"
 #include "AudioInsightsStyle.h"
@@ -928,6 +929,15 @@ namespace UE::Audio::Insights
 					.HAlign(HAlign_Right)
 					[
 						CreateEditorPreferencesButtonWidget()
+					]
+
+					// Documentation
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(1.0f, 0.0f, 0.0f, 0.0f)
+					.HAlign(HAlign_Right)
+					[
+						FDashboardFactory::CreateDocumentationButtonWidget()
 					]
 				]
 				// Bottom row: Cache controls
