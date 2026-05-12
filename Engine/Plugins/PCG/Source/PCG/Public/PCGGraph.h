@@ -687,7 +687,8 @@ protected:
 	
 	UPROPERTY(meta=(PCGNoHash))
 	TObjectPtr<UObject> UserParameterHierarchyRoot;
-	
+
+	UE_API void OnUserParameterHierarchyModified();
 	virtual UObject* GetUserParameterHierarchyRoot() const override { return UserParameterHierarchyRoot; }
 #endif // WITH_EDITORONLY_DATA
 

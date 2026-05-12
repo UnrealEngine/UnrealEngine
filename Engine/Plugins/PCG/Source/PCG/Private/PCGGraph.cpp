@@ -898,11 +898,15 @@ void UPCGGraph::SetupEditorData()
 {
 	if (HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad) == false)
 	{
-		if (UserParameterHierarchyRoot == nullptr)
+		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 		{
-			if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+			if (UserParameterHierarchyRoot == nullptr)
 			{
 				UserParameterHierarchyRoot = PCGEditorModule->CreatePropertyBagHierarchyRootObject(this);
+			}
+			if (UserParameterHierarchyRoot)
+			{
+				PCGEditorModule->ConnectPropertyBagHierarchyRootObjectModifyDelegate(this);
 			}
 		}
 	}
@@ -1052,6 +1056,14 @@ void UPCGGraph::BeginDestroy()
 	if (FPCGModule::IsPCGModuleLoaded())
 	{
 		FPCGModule::GetPCGModuleChecked().NotifyGraphChanged(this, EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
+	}
+
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+	{
+		if (UserParameterHierarchyRoot)
+		{
+			PCGEditorModule->GraphIsBeingDestroyed(this);
+		}
 	}
 
 #endif
@@ -2281,6 +2293,11 @@ void UPCGGraph::OnNodeChanged(UPCGNode* InNode, EPCGChangeType ChangeType)
 	}
 }
 
+void UPCGGraph::OnUserParameterHierarchyModified()
+{
+	OnGraphParametersChanged(EPCGGraphParameterEvent::CategoryChanged, GET_MEMBER_NAME_CHECKED(UPCGGraph, UserParameters));
+}
+
 void UPCGGraph::PreEditChange(FProperty* InProperty)
 {
 	Super::PreEditChange(InProperty);
@@ -2377,30 +2394,12 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 						ChangedPropertyName = PostDesc.Name;
 						break;
 					}
-					// Category changed for the property
-					else if (PreDesc.CachedProperty && PostDesc.CachedProperty)
+					// Then, check if the metadata has changed.
+					if (PreDesc.MetaData != PostDesc.MetaData)
 					{
-						using namespace PCGPropertyHelpers::Constants;
-						const bool bPreCategoriesEnabled = PreDesc.CachedProperty->HasMetaData(EnableCategoriesMetadataName);
-						const bool bPostCategoriesEnabled = PostDesc.CachedProperty->HasMetaData(EnableCategoriesMetadataName);
-						// Check first if categories or enabled and then compare if they have the same category.
-						if (bPreCategoriesEnabled != bPostCategoriesEnabled
-							|| (bPreCategoriesEnabled
-								&& bPostCategoriesEnabled
-								&& !PreDesc.CachedProperty->GetMetaData(CategoryMetadataName).Equals(PostDesc.CachedProperty->GetMetaData(CategoryMetadataName))))
-						{
-							ChangeType = EPCGGraphParameterEvent::CategoryChanged;
-							ChangedPropertyName = PostDesc.Name;
-							break;
-						}
-						
-						// Then, check if the metadata has changed.
-						if (PreDesc.MetaData != PostDesc.MetaData)
-						{
-							ChangeType = EPCGGraphParameterEvent::MetadataModified;
-							ChangedPropertyName = PostDesc.Name;
-							break;
-						}
+						ChangeType = EPCGGraphParameterEvent::MetadataModified;
+						ChangedPropertyName = PostDesc.Name;
+						break;
 					}
 				}
 			}

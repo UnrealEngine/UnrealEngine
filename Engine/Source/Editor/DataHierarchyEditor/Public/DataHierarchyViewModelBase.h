@@ -1081,6 +1081,9 @@ struct FHierarchyRootViewModel : FHierarchyElementViewModel
 	/** Delegates for when a section is added or removed */
 	FOnSingleSectionChanged& OnSectionAdded() { return OnSectionAddedDelegate; }
 	FOnSingleSectionChanged& OnSectionDeleted() { return OnSectionDeletedDelegate; }
+
+	virtual void PreEditHierarchyStructure() {}
+	virtual void PostEditHierarchyStructure() {}
 protected:
 	virtual FResultWithUserFeedback IsEditableByUser() override { return true; }
 	UE_API virtual FResultWithUserFeedback CanContainInternal(TSubclassOf<UHierarchyElement> InHierarchyElementType) override;

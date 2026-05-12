@@ -39,6 +39,8 @@ public:
 	virtual EPCGEditorPermissionMode GetPermissionMode() const = 0;
 	virtual void TransferPropertyBagMetadataIntoHierarchy(UPCGGraph* Graph) const = 0;
 	virtual UObject* CreatePropertyBagHierarchyRootObject(UPCGGraph* Graph) const = 0;
+	virtual void ConnectPropertyBagHierarchyRootObjectModifyDelegate(UPCGGraph* Graph) const = 0;
+	virtual void GraphIsBeingDestroyed(UPCGGraph* Graph) const = 0;
 
 	DECLARE_EVENT_OneParam(IPCGEditorModule, FPermissionModeChanged, EPCGEditorPermissionMode);
 	virtual FPermissionModeChanged& OnPermissionModeChanged() = 0;

@@ -489,6 +489,27 @@ UObject* FPCGEditorModule::CreatePropertyBagHierarchyRootObject(UPCGGraph* Graph
 	return NewObject<UPropertyBagHierarchyRoot>(Graph, TEXT("UserParametersHierarchyRoot"));
 }
 
+void FPCGEditorModule::ConnectPropertyBagHierarchyRootObjectModifyDelegate(UPCGGraph* Graph) const
+{
+	check(Graph);
+	if (UPropertyBagHierarchyRoot* PropertyBagHierarchyRootObject = Cast<UPropertyBagHierarchyRoot>(Graph->UserParameterHierarchyRoot))
+	{
+		if (!PropertyBagHierarchyRootObject->OnHierarchyModified.IsBoundToObject(Graph))
+		{
+			PropertyBagHierarchyRootObject->OnHierarchyModified.AddUObject(Graph, &UPCGGraph::OnUserParameterHierarchyModified);
+		}
+	}
+}
+
+void FPCGEditorModule::GraphIsBeingDestroyed(UPCGGraph* Graph) const
+{
+	check(Graph);
+	if (UPropertyBagHierarchyRoot* PropertyBagHierarchyRootObject = Cast<UPropertyBagHierarchyRoot>(Graph->UserParameterHierarchyRoot))
+	{
+		PropertyBagHierarchyRootObject->OnHierarchyModified.RemoveAll(Graph);
+	}
+}
+
 void FPCGEditorModule::RegisterDetailsCustomizations()
 {
 	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");

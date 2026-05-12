@@ -1431,6 +1431,7 @@ void FHierarchyElementViewModel::OnDroppedOn(TSharedPtr<FHierarchyElementViewMod
 	
 	FScopedTransaction Transaction(LOCTEXT("Transaction_MovedItem", "Moved an item in the hierarchy"));
 	HierarchyViewModel->GetHierarchyRoot()->Modify();
+	HierarchyViewModel->GetHierarchyRootViewModel()->PreEditHierarchyStructure();
 
 	// We calculate the target view model (this if OntoItem, Parent if Above/Below the current item)
 	// and the insert index (INDEX_NONE means adding at the end)
@@ -1478,6 +1479,7 @@ void FHierarchyElementViewModel::OnDroppedOn(TSharedPtr<FHierarchyElementViewMod
 	
 	if(NewItemViewModel.IsValid())
 	{
+		HierarchyViewModel->GetHierarchyRootViewModel()->PostEditHierarchyStructure();
 		NewItemViewModel->PostAddFixup();
 
 		TargetViewModel->PostOnDroppedOn(NewItemViewModel);

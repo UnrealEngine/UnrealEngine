@@ -565,6 +565,12 @@ TSharedPtr<FHierarchyElementViewModel> UPropertyBagHierarchyViewModel::CreateCus
 	{
 		return MakeShared<FPropertyBagHierarchyPropertyViewModel>(Property, Parent.ToSharedRef(), this);
 	}
+	if(UHierarchyRoot* Root = Cast<UHierarchyRoot>(Element))
+	{
+		// If the root is the hierarchy root, we know it's for the hierarchy. If not, it's the transient source root
+		bool bIsForHierarchy = GetHierarchyRoot() == Element;
+		return MakeShared<FPropertyBagHierarchyScriptRootViewModel>(Root, this, bIsForHierarchy);
+	}
 	
 	return nullptr;
 }
@@ -710,6 +716,15 @@ TSharedPtr<IDetailTreeNode> UPropertyBagHierarchyViewModel::FindNode(const TArra
 	}
 
 	return nullptr;
+}
+
+void FPropertyBagHierarchyScriptRootViewModel::PostEditHierarchyStructure()
+{
+	FHierarchyRootViewModel::PostEditHierarchyStructure();
+	if (UPropertyBagHierarchyRoot* PropBagRootViewModel = Cast<UPropertyBagHierarchyRoot>(Element))
+	{
+		PropBagRootViewModel->OnHierarchyModified.Broadcast();
+	}
 }
 
 FPropertyBagHierarchyViewModelPropertyEditorPolicy::FPropertyBagHierarchyViewModelPropertyEditorPolicy()
