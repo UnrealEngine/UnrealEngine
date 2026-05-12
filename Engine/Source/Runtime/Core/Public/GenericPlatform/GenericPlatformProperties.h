@@ -83,6 +83,14 @@ struct FGenericPlatformProperties
 	}
 
 	/**
+	 *	Gets whether this was a merged modules build or not
+	 */
+	static constexpr UE_FORCEINLINE_HINT bool IsMergedModulesBuild()
+	{
+		return UE_MERGED_MODULES;
+	}
+
+	/**
 	 *	Gets whether this was a program or not
 	 */
 	static constexpr UE_FORCEINLINE_HINT bool IsProgram()

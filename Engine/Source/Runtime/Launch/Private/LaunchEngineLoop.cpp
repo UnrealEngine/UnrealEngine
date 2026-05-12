@@ -623,7 +623,7 @@ bool ParseGameProjectFromCommandLine(const TCHAR* InCmdLine, FString& OutProject
 			OutGameName = FPaths::GetBaseFilename(OutProjectFilePath);
 			return true;
 		}
-		else if (FPaths::IsRelative(ProjectFilePath) && FPlatformProperties::IsMonolithicBuild() == false)
+		else if (FPaths::IsRelative(ProjectFilePath) && FPlatformProperties::IsMonolithicBuild() == false && FPlatformProperties::IsMergedModulesBuild() == false)
 		{
 			// Full game name is assumed to be the first token
 			OutGameName = MoveTemp(ProjectFilePath);
