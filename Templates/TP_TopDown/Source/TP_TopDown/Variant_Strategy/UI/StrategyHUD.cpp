@@ -53,7 +53,10 @@ void AStrategyHUD::DrawHUD()
 		TArray<AStrategyUnit*> SelectedUnits = PC->GetSelectedUnits();
 
 		// update the selection count on the UI widget
-		UIWidget->SetSelectedUnitsCount(SelectedUnits.Num());
+		if (UIWidget)
+		{
+			UIWidget->SetSelectedUnitsCount(SelectedUnits.Num());
+		}
 
 		// process each selected unit
 		for (AStrategyUnit* CurrentUnit : SelectedUnits)

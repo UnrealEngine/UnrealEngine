@@ -131,7 +131,6 @@ void AStrategyPlayerController::OnPossess(APawn* InPawn)
 
 	// cast the HUD pointer
 	StrategyHUD = Cast<AStrategyHUD>(GetHUD());
-	check(StrategyHUD);
 
 	// if we have a touch controls widget, sync the camera zoom
 	if (MobileControlsWidget)

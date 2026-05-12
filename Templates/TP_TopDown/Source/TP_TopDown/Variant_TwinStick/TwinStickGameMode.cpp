@@ -30,7 +30,10 @@ void ATwinStickGameMode::ItemUsed(int32 Value)
 	}
 
 	// update the UI
-	UIWidget->UpdateItems(Value);
+	if (UIWidget)
+	{
+		UIWidget->UpdateItems(Value);
+	}
 }
 
 void ATwinStickGameMode::ScoreUpdate(int32 Value)
@@ -39,7 +42,10 @@ void ATwinStickGameMode::ScoreUpdate(int32 Value)
 	Score += Value * Combo;
 
 	// update the UI
-	UIWidget->UpdateScore(Score);
+	if (UIWidget)
+	{
+		UIWidget->UpdateScore(Score);
+	}
 
 	// update the combo multiplier
 	ComboUpdate();
@@ -53,7 +59,11 @@ void ATwinStickGameMode::CreateUI()
 
 	// create the UI widget and add it to the viewport
 	UIWidget = CreateWidget<UTwinStickUI>(UGameplayStatics::GetPlayerController(GetWorld(), 0), UIWidgetClass);
-	UIWidget->AddToViewport(0);
+
+	if (UIWidget)
+	{
+		UIWidget->AddToViewport(0);
+	}
 }
 
 void ATwinStickGameMode::ComboUpdate()
@@ -77,7 +87,10 @@ void ATwinStickGameMode::ComboUpdate()
 		++Combo;
 
 		// update the UI
-		UIWidget->UpdateCombo(Combo);
+		if (UIWidget)
+		{
+			UIWidget->UpdateCombo(Combo);
+		}
 
 	}
 
@@ -103,7 +116,10 @@ void ATwinStickGameMode::ResetCombo()
 		--Combo;
 
 		// update the UI
-		UIWidget->UpdateCombo(Combo);
+		if (UIWidget)
+		{
+			UIWidget->UpdateCombo(Combo);
+		}
 
 		// reset the cooldown timer
 		ResetComboCooldown();
