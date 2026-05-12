@@ -98,7 +98,7 @@ bool UNetObjectGridFilter::AddObject(UE::Net::FInternalNetRefIndex ObjectNetInde
 	if (!AddCellInfoForObject(ObjectLocationInfo, Params.InstanceProtocol))
 	{
 		// Too big an object. We expect it to be costly to move it across cells.
-		UE_LOGF(LogIris, Warning, "ReplicatedObject %ls cull distance %f is above the max %f. Object will become always relevant instead", *NetRefHandleManager->PrintObjectFromIndex(ObjectNetIndex), PerObjectInfo.GetCullDistance(), MaxNetCullDistance);
+		UE_LOGF(LogIris, Warning, "ReplicatedObject %ls cull distance %f is above the max %f. Object will become always relevant instead", *Params.NetRefIndexManager.PrintObjectFromIndex(ObjectNetIndex), PerObjectInfo.GetCullDistance(), MaxNetCullDistance);
 		RemoveObject(ObjectNetIndex, ObjectLocationInfo);
 		return false;
 	}
@@ -494,7 +494,7 @@ void UNetObjectGridFilter::CalculateCellBox(const UNetObjectGridFilter::FPerObje
 	const double CullDistance = FMath::Min(FMath::Max(PerObjectInfo.GetCullDistance(), MaxNetCullDistance), PerObjectInfo.GetCullDistance());
 	const FVector Position = PerObjectInfo.Position;
 
-	ensureMsgf(!Position.ContainsNaN(), TEXT("Calculating grid cell box based off a position with a NaN for object: %s"), ToCStr(NetRefHandleManager->PrintObjectFromIndex(PerObjectInfo.ObjectIndex)));
+	ensureMsgf(!Position.ContainsNaN(), TEXT("Calculating grid cell box based off a position with a NaN for object: %s"), ToCStr(GetNetRefIndexManager().PrintObjectFromIndex(PerObjectInfo.ObjectIndex)));
 
 	FVector MinPosition = Position - CullDistance;
 	FVector MaxPosition = Position + CullDistance;
@@ -597,7 +597,7 @@ void UNetObjectGridWorldLocFilter::PreFilter(FNetObjectPreFilteringParams& Param
 
 	// Update cell info for all objects that have moved.
 	UE::Net::FNetBitArrayView ObjectsWithDirtyWorldLocations = WorldLocations->GetObjectsWithDirtyInfo();
-	UE::Net::FNetBitArrayView::ForAllSetBits(MakeNetBitArrayView(FilteredObjects), ObjectsWithDirtyWorldLocations, UE::Net::FNetBitArrayBase::AndOp, UpdateCells);
+	UE::Net::FNetBitArrayView::ForAllSetBits(GetFilteredObjects(), ObjectsWithDirtyWorldLocations, UE::Net::FNetBitArrayBase::AndOp, UpdateCells);
 }
 
 void UNetObjectGridWorldLocFilter::UpdateObjectInfo(UNetObjectGridFilter::FPerObjectInfo& PerObjectInfo, const UNetObjectGridFilter::FObjectLocationInfo& ObjectLocationInfo, const UE::Net::FReplicationInstanceProtocol* InstanceProtocol)

@@ -2,7 +2,13 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "HAL/Platform.h"
+
+namespace UE::Net
+{
+	class FNetBitArrayView;
+}
 
 namespace UE::Net::Private
 {
@@ -36,7 +42,19 @@ public:
 
 	FInternalNetRefIndexManager() = delete;
 	FInternalNetRefIndexManager(const UE::Net::Private::FNetRefHandleManager& InNetRefHandleManager);
-	
+
+	/**
+	 * Returns the creation-dependency parents of the replicate object.
+	 * Empty view if the object has none.
+	 */
+	IRISCORE_API TConstArrayView<FInternalNetRefIndex> GetCreationDependencies(FInternalNetRefIndex ObjectIndex) const;
+
+	/** Returns the list of replicated objects that have creation dependencies. */
+	IRISCORE_API const FNetBitArrayView GetObjectsWithCreationDependencies() const;
+
+	/** Returns the readable debug info identifying the replicated object. Useful for log, ensure, etc. */
+	IRISCORE_API FString PrintObjectFromIndex(FInternalNetRefIndex ObjectIndex) const;
+
 private:
 
 	const UE::Net::Private::FNetRefHandleManager& NetRefHandleManager;

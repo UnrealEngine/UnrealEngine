@@ -146,6 +146,7 @@ protected:
 		FCellBox CellBox;
 		UE::Net::FInternalNetRefIndex ObjectIndex = UE::Net::InvalidInternalNetRefIndex;
 		uint16 FrameCountBeforeCulling = 0U;
+		//unused 16bits of padding
 
 		float GetCullDistance() const
 		{

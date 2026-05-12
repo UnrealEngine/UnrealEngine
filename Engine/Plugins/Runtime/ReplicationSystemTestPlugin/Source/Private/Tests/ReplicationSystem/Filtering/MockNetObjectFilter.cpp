@@ -126,8 +126,10 @@ void UMockNetObjectFilter::Filter(FNetObjectFilteringParams& Params)
 {
 	++CallStatus.CallCounts.Filter;
 
+	UE::Net::FNetBitArrayView AddedObjectsView = MakeNetBitArrayView(AddedObjectIndices);
+
 	bool bIsProperCall = true;
-	UE::Net::FNetBitArray::ForAllExclusiveBits(FilteredObjects, AddedObjectIndices, [](...) {}, [&bIsProperCall](...) {bIsProperCall = false; });
+	UE::Net::FNetBitArrayView::ForAllExclusiveBits(GetFilteredObjects(), AddedObjectsView, [](...) {}, [&bIsProperCall](...) {bIsProperCall = false; });
 	CallStatus.SuccessfulCallCounts.Filter += bIsProperCall;
 
 	if (CallSetup.Filter.bFilterOutByDefault)
@@ -136,7 +138,7 @@ void UMockNetObjectFilter::Filter(FNetObjectFilteringParams& Params)
 	}
 	else
 	{
-		Params.OutAllowedObjects.Copy(MakeNetBitArrayView(AddedObjectIndices));
+		Params.OutAllowedObjects.Copy(AddedObjectsView);
 	}
 }
 
@@ -176,7 +178,7 @@ void UMockNetObjectFilterWithCondition::Filter(FNetObjectFilteringParams& Params
 
 	bool bIsProperCall = true;
 
-	FilteredObjects.ForAllSetBits([&](UE::Net::FInternalNetRefIndex ObjectIndex)
+	GetFilteredObjects().ForAllSetBits([&](UE::Net::FInternalNetRefIndex ObjectIndex)
 	{
 		UTestFilteringObject* FilterObject = CastChecked<UTestFilteringObject>(ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager().GetReplicatedObjectInstance(ObjectIndex));
 		
