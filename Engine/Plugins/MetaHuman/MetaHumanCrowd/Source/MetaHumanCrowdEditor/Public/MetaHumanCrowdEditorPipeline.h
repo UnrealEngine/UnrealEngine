@@ -43,27 +43,29 @@ class UMetaHumanCrowdEditorPipeline : public UMetaHumanCollectionEditorPipeline
 public:
 	UMetaHumanCrowdEditorPipeline();
 
-	void BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const override;
+	virtual void BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const override;
 
-	bool CanBuild() const override;
+	virtual bool CanBuild() const override;
 
-	bool TryUnpackInstanceAssets(
+	virtual bool TryUnpackInstanceAssets(
 		TNotNull<UMetaHumanInstance*> Instance,
 		FInstancedStruct& AssemblyOutput,
 		TArray<FMetaHumanGeneratedAssetMetadata>& AssemblyAssetMetadata,
 		const FString& TargetFolder) const override;
 
-	TSubclassOf<AActor> GetEditorActorClass() const override;
+	virtual TSubclassOf<AActor> GetEditorActorClass() const override;
 
-	TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
+	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 
-	EMetaHumanWardrobeItemCompatibility TestWardrobeItemCompatibilityWithSlot(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem) const override;
+	virtual EMetaHumanWardrobeItemCompatibility TestWardrobeItemCompatibilityWithSlot(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem) const override;
 
-	bool TryCreateItemForImport(
+	virtual bool TryCreateItemForImport(
 		TNotNull<UMetaHumanCollection*> Collection,
 		FName SlotName,
 		TNotNull<const UMetaHumanWardrobeItem*> SourceWardrobeItem,
 		FMetaHumanCharacterPaletteItem& OutItem) override;
+
+	virtual bool ValidateCollection(TNotNull<UMetaHumanCollection*> Collection) override;
 
 	/** Face LOD indices for actor meshes. Also used for actor groom binding meshes. */
 	UPROPERTY(EditAnywhere, Category = "Actor Meshes")
@@ -108,6 +110,13 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Category = "Crowd")
 	TObjectPtr<USkeleton> TargetSkeleton;
+
+	/**
+	 * The skeleton that TargetSkeleton will be copied from during ValidateCollection, if the user
+	 * chooses to create a new skeleton.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Crowd")
+	TSoftObjectPtr<USkeleton> TargetSkeletonTemplate;
 
 	/**
 	 * Animation configuration asset defining which animations to bake and merge for this crowd collection.

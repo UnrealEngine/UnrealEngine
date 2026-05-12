@@ -18,6 +18,8 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetThumbnail.h"
 #include "DragAndDrop/AssetDragDropOp.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/Commands/UICommandList.h"
@@ -256,6 +258,31 @@ void SCollectionItemTileView::Construct(const FArguments& Args)
 					.OnContextMenuOpening(this, &SCollectionItemTileView::OnTileViewContextMenuOpening)
 				]
 			]
+
+			// Empty-state hint shown when the filtered tile view has no items.
+			// Bound to be visible only when no tiles are showing AND no drop-zone overlay is active.
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
+			[
+				SNew(SBox)
+				.Visibility(this, &SCollectionItemTileView::GetEmptyStateVisibility)
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Fill)
+				.Padding(FMargin(16.0f))
+				[
+					SNew(SDropZoneDashedBorder)
+					.BorderColor(FLinearColor(0.4f, 0.4f, 0.4f, 0.15f))
+					[
+						SNew(STextBlock)
+						.Text(TAttribute<FText>::CreateSP(this, &SCollectionItemTileView::GetEmptyStateAcceptedTypesText))
+						.Justification(ETextJustify::Center)
+						.AutoWrapText(true)
+						.ColorAndOpacity(FSlateColor(FLinearColor(0.7f, 0.7f, 0.7f, 1.0f)))
+					]
+				]
+			]
+
 		]
 	];
 
@@ -263,6 +290,8 @@ void SCollectionItemTileView::Construct(const FArguments& Args)
 
 	// Apply initial filter (show all)
 	RebuildFilteredItems();
+
+	RebuildEmptyStateAcceptedTypeNames();
 
 	InvalidateSelectableState();
 }
@@ -338,6 +367,7 @@ void SCollectionItemTileView::Refresh()
 	BuildSlotFilterButtons();
 	PopulateAllItems();
 	RebuildFilteredItems();
+	RebuildEmptyStateAcceptedTypeNames();
 	InvalidateSelectableState();
 }
 
@@ -621,6 +651,7 @@ void SCollectionItemTileView::OnSlotFilterChanged(ECheckBoxState NewState, FName
 	}
 
 	RebuildFilteredItems();
+	RebuildEmptyStateAcceptedTypeNames();
 }
 
 ECheckBoxState SCollectionItemTileView::IsSlotFilterChecked(FName SlotName) const
@@ -688,6 +719,17 @@ TSharedRef<ITableRow> SCollectionItemTileView::OnGenerateTile(
 			return EVisibility::Collapsed;
 		});
 
+	TAttribute<FText> DisplayNameAttribute = TAttribute<FText>::CreateLambda(
+		[WeakTileData]()
+		{
+			TSharedPtr<const FCollectionItemTileData> PinnedData = WeakTileData.Pin();
+			if (PinnedData.IsValid() && PinnedData->Item.IsValid())
+			{
+				return PinnedData->Item->GetOrGenerateDisplayName();
+			}
+			return FText::GetEmpty();
+		});
+
 	// Build the thumbnail content
 	TSharedRef<SWidget> ThumbnailContent = InItem->Thumbnail.IsValid()
 		? InItem->Thumbnail->MakeThumbnailWidget()
@@ -697,7 +739,7 @@ TSharedRef<ITableRow> SCollectionItemTileView::OnGenerateTile(
 			.VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
-				.Text(InItem->Item->GetOrGenerateDisplayName())
+				.Text(DisplayNameAttribute)
 			]
 		);
 
@@ -776,7 +818,7 @@ TSharedRef<ITableRow> SCollectionItemTileView::OnGenerateTile(
 						.AutoHeight()
 						[
 							SNew(STextBlock)
-							.Text(InItem->Item->GetOrGenerateDisplayName())
+							.Text(DisplayNameAttribute)
 							.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 						]
 
@@ -950,14 +992,19 @@ FLinearColor SCollectionItemTileView::GetTintColorForTile(TSharedPtr<const FColl
 
 void SCollectionItemTileView::WriteItemToCollection(
 	const FMetaHumanPaletteItemKey& OriginalItemKey,
-	const TSharedRef<FMetaHumanCharacterPaletteItem>& ModifiedItem)
+	const TSharedRef<FMetaHumanCharacterPaletteItem>& ModifiedItem,
+	bool bAffectsBuild)
 {
 	if (!bIsCollectionEditable)
 	{
 		return;
 	}
 
-	if (!MetaHumanCollection->TryReplaceItem(OriginalItemKey, ModifiedItem.Get()))
+	const bool bUpdated = bAffectsBuild
+		? MetaHumanCollection->TryReplaceItem(OriginalItemKey, ModifiedItem.Get())
+		: MetaHumanCollection->TryUpdateItemNonBuildProperties(OriginalItemKey, ModifiedItem.Get());
+
+	if (!bUpdated)
 	{
 		UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Error,
 			"Failed to update item {Key} in Collection {Collection}",
@@ -965,7 +1012,11 @@ void SCollectionItemTileView::WriteItemToCollection(
 		return;
 	}
 
-	OnCollectionModifiedDelegate.ExecuteIfBound();
+	// Only notify the listener about changes that affect the Collection build
+	if (bAffectsBuild)
+	{
+		OnCollectionModifiedDelegate.ExecuteIfBound();
+	}
 }
 
 void SCollectionItemTileView::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
@@ -1033,6 +1084,7 @@ FReply SCollectionItemTileView::OnDrop(const FGeometry& MyGeometry, const FDragD
 
 	bool bWereAnyAssetsModified = false;
 	int32 NumItemsAdded = 0;
+	int32 NumItemsImported = 0;
 	FAssetData SampleAsset;
 	UMetaHumanWardrobeItem* SampleWardrobeItem = nullptr;
 	for (const FAssetData& Asset : AssetDragDrop->GetAssets())
@@ -1042,11 +1094,28 @@ FReply SCollectionItemTileView::OnDrop(const FGeometry& MyGeometry, const FDragD
 		if (Asset.IsInstanceOf<UMetaHumanWardrobeItem>())
 		{
 			UMetaHumanWardrobeItem* LoadedWardrobeItem = Cast<UMetaHumanWardrobeItem>(Asset.GetAsset());
-			if (!LoadedWardrobeItem
-				|| !MetaHumanCollection->TryAddItemFromWardrobeItem(TargetSlotName, LoadedWardrobeItem, NewItemKey))
+			if (!LoadedWardrobeItem)
 			{
 				continue;
 			}
+
+			// Check compatibility up front so we can tell whether this drop will go through the
+			// "import" path.
+			const UMetaHumanCollectionEditorPipeline* EditorPipeline = MetaHumanCollection->GetEditorPipeline();
+			const EMetaHumanWardrobeItemCompatibility Compatibility = EditorPipeline
+				? EditorPipeline->TestWardrobeItemCompatibilityWithSlot(TargetSlotName, LoadedWardrobeItem)
+				: EMetaHumanWardrobeItemCompatibility::None;
+
+			if (!MetaHumanCollection->TryAddItemFromWardrobeItem(TargetSlotName, LoadedWardrobeItem, NewItemKey))
+			{
+				continue;
+			}
+
+			if (Compatibility == EMetaHumanWardrobeItemCompatibility::Import)
+			{
+				++NumItemsImported;
+			}
+
 			LoadedExternalWardrobeItem = LoadedWardrobeItem;
 		}
 		else if (!MetaHumanCollection->TryAddItemFromPrincipalAsset(TargetSlotName, Asset.ToSoftObjectPath(), NewItemKey))
@@ -1113,6 +1182,40 @@ FReply SCollectionItemTileView::OnDrop(const FGeometry& MyGeometry, const FDragD
 			NumItemsAdded,
 			SampleAsset,
 			SampleWardrobeItem);
+	}
+
+	if (NumItemsImported > 0)
+	{
+		// Surface a toast so the user knows that some Wardrobe Items were cloned into the
+		// Collection, rather than referenced as external assets like usual.
+		//
+		// Otherwise, they may be confused about why the external WI they dragged in is displayed 
+		// as "Internal Wardrobe Item".
+		const FText Message = NumItemsImported == 1
+			? LOCTEXT(
+				"WardrobeItemImportedNotification",
+				"Wardrobe Item configured for a different pipeline was successfully imported")
+			: FText::Format(
+				LOCTEXT(
+					"WardrobeItemsImportedNotification",
+					"{0} Wardrobe Items configured for a different pipeline were successfully imported"),
+				FText::AsNumber(NumItemsImported));
+
+		FNotificationInfo Info{ Message };
+		Info.FadeInDuration = 0.1f;
+		Info.FadeOutDuration = 3.0f;
+		Info.ExpireDuration = 5.0f;
+		Info.bFireAndForget = true;
+		Info.bUseThrobber = false;
+		Info.bUseSuccessFailIcons = true;
+		Info.bUseLargeFont = true;
+
+		TSharedPtr<SNotificationItem> NotificationItem = FSlateNotificationManager::Get().AddNotification(Info);
+		if (NotificationItem)
+		{
+			NotificationItem->SetCompletionState(SNotificationItem::CS_Success);
+			NotificationItem->ExpireAndFadeout();
+		}
 	}
 
 	return FReply::Handled();
@@ -1183,6 +1286,191 @@ TArray<FName> SCollectionItemTileView::GetCompatibleSlotsForDrag(const FDragDrop
 
 	return CompatibleSlots;
 }
+
+TArray<FName> SCollectionItemTileView::GetEmptyStateScopeSlotNames() const
+{
+	TArray<FName> ScopeSlots;
+
+	if (!MetaHumanCollection.IsValid())
+	{
+		return ScopeSlots;
+	}
+
+	const UMetaHumanCollectionPipeline* Pipeline = MetaHumanCollection->GetPipeline();
+	if (!Pipeline)
+	{
+		return ScopeSlots;
+	}
+
+	TNotNull<const UMetaHumanCharacterPipelineSpecification*> Spec = Pipeline->GetSpecification();
+
+	for (const TPair<FName, FMetaHumanCharacterPipelineSlot>& SlotPair : Spec->Slots)
+	{
+		if (!SlotPair.Value.bVisibleToUser)
+		{
+			continue;
+		}
+
+		// If the user has narrowed the view with slot filters, only consider those slots.
+		if (!ActiveSlotFilters.IsEmpty() && !ActiveSlotFilters.Contains(SlotPair.Key))
+		{
+			continue;
+		}
+
+		ScopeSlots.Add(SlotPair.Key);
+	}
+
+	return ScopeSlots;
+}
+
+EVisibility SCollectionItemTileView::GetEmptyStateVisibility() const
+{
+	// Hide while a drop-zone overlay is showing -- the drop zone takes over the empty area.
+	if (DragCompatibleSlots.Num() > 0)
+	{
+		return EVisibility::Collapsed;
+	}
+
+	if (FilteredItems->Num() > 0)
+	{
+		return EVisibility::Collapsed;
+	}
+
+	// HitTestInvisible so it doesn't swallow drag events targeting the underlying tile view.
+	return EVisibility::HitTestInvisible;
+}
+
+void SCollectionItemTileView::RebuildEmptyStateAcceptedTypeNames()
+{
+	EmptyStateAcceptedTypeNames.Reset();
+
+	if (!bIsCollectionEditable || !MetaHumanCollection.IsValid())
+	{
+		return;
+	}
+
+	const UMetaHumanCollectionEditorPipeline* EditorPipeline = MetaHumanCollection->GetEditorPipeline();
+	if (!EditorPipeline)
+	{
+		return;
+	}
+
+	const TArray<FName> ScopeSlots = GetEmptyStateScopeSlotNames();
+	if (ScopeSlots.IsEmpty())
+	{
+		return;
+	}
+
+	TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> EditorSpec = EditorPipeline->GetSpecification();
+
+	// Collect the union of accepted asset classes across the in-scope slots.
+	TArray<const UClass*> AcceptedClasses;
+	for (const FName& SlotName : ScopeSlots)
+	{
+		const FMetaHumanCharacterPipelineSlotEditorData* SlotEditorEntry = EditorSpec->SlotEditorData.Find(SlotName);
+		if (!SlotEditorEntry)
+		{
+			continue;
+		}
+
+		for (const TSoftClassPtr<UObject>& SoftClass : SlotEditorEntry->SupportedPrincipalAssetTypes)
+		{
+			const UClass* SupportedClass = SoftClass.LoadSynchronous();
+			if (SupportedClass)
+			{
+				AcceptedClasses.AddUnique(SupportedClass);
+			}
+		}
+	}
+
+	// Format display names, sorted alphabetically for stable ordering.
+	EmptyStateAcceptedTypeNames.Reserve(AcceptedClasses.Num());
+	for (const UClass* Class : AcceptedClasses)
+	{
+		EmptyStateAcceptedTypeNames.Add(Class->GetDisplayNameText().ToString());
+	}
+	EmptyStateAcceptedTypeNames.Sort();
+}
+
+FText SCollectionItemTileView::GetEmptyStateAcceptedTypesText() const
+{
+	// If the user has typed a search and nothing matched, that's a different empty state from
+	// "this slot has no items". Say so explicitly rather than inviting them to drop assets.
+	if (!SearchText.IsEmpty())
+	{
+		return FText::Format(
+			LOCTEXT("EmptyStateNoSearchMatch", "No items match \"{0}\"."),
+			FText::FromString(SearchText));
+	}
+
+	// View-only collections -- no drag-drop is allowed, so just say there's nothing to show.
+	if (!bIsCollectionEditable)
+	{
+		return LOCTEXT("EmptyStateNoItemsViewOnly", "No items to display.");
+	}
+
+	// No pipeline assigned yet -- without one we can't know what slots or asset types are valid.
+	// Tell the user how to fix it.
+	if (MetaHumanCollection.IsValid() && !MetaHumanCollection->GetPipeline())
+	{
+		return LOCTEXT(
+			"EmptyStateNoPipeline",
+			"When a Pipeline is assigned in the Details panel, assets can be added to the Collection by dragging and dropping them here.");
+	}
+
+	const TArray<FName> ScopeSlots = GetEmptyStateScopeSlotNames();
+	if (ScopeSlots.IsEmpty())
+	{
+		return LOCTEXT("EmptyStateNoItems", "No items to display.");
+	}
+
+	const FString JoinedTypes = EmptyStateAcceptedTypeNames.IsEmpty()
+		? FString()
+		: FString::Join(EmptyStateAcceptedTypeNames, TEXT(", "));
+
+	// Build the message:
+	//  - all slots in scope: generic "any compatible asset"
+	//  - single slot in scope: name the slot
+	if (ActiveSlotFilters.IsEmpty())
+	{
+		if (JoinedTypes.IsEmpty())
+		{
+			return LOCTEXT("EmptyStateDragHintAllNoTypes", "Drag and drop assets here to add them to this Collection.");
+		}
+
+		return FText::Format(
+			LOCTEXT("EmptyStateDragHintAll", "Drag and drop assets here to add them to this Collection.\n\nAccepted asset types: {0}"),
+			FText::FromString(JoinedTypes));
+	}
+
+	if (ScopeSlots.Num() == 1)
+	{
+		const FText SlotText = FText::FromName(ScopeSlots[0]);
+
+		if (JoinedTypes.IsEmpty())
+		{
+			return FText::Format(
+				LOCTEXT("EmptyStateDragHintSlotNoTypes", "Drag and drop assets here to add them to the '{0}' slot."),
+				SlotText);
+		}
+
+		return FText::Format(
+			LOCTEXT("EmptyStateDragHintSlot", "Drag and drop assets here to add them to the '{0}' slot.\n\nAccepted asset types: {1}"),
+			SlotText,
+			FText::FromString(JoinedTypes));
+	}
+
+	// Multiple filtered slots active.
+	if (JoinedTypes.IsEmpty())
+	{
+		return LOCTEXT("EmptyStateDragHintMultiNoTypes", "Drag and drop assets here to add them to one of the selected slots.");
+	}
+
+	return FText::Format(
+		LOCTEXT("EmptyStateDragHintMulti", "Drag and drop assets here to add them to one of the selected slots.\n\nAccepted asset types: {0}"),
+		FText::FromString(JoinedTypes));
+}
+
 
 void SCollectionItemTileView::ShowDropZoneOverlay(const TArray<FName>& CompatibleSlots)
 {

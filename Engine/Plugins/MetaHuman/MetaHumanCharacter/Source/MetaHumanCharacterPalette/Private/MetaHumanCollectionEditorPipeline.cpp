@@ -294,6 +294,11 @@ bool UMetaHumanCollectionEditorPipeline::TryCreateItemForImport(
 	return false;
 }
 
+bool UMetaHumanCollectionEditorPipeline::ValidateCollection(TNotNull<UMetaHumanCollection*> Collection)
+{
+	return true;
+}
+
 bool UMetaHumanCollectionEditorPipeline::BeginCharacterEditorAssemble(TNotNull<UMetaHumanCollection*> InCollection, const FString& InCharacterName)
 {
 	return true;

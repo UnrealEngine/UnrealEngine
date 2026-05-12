@@ -83,6 +83,17 @@ public:
 	virtual void BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const
 		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::BuildCollection,);
 
+	/**
+	 * Returns true if the Collection is in a valid state to be built.
+	 * 
+	 * Implementations may modify this pipeline instance or the Collection to automatically fix
+	 * configuration errors. They may also show interactive UI when FApp::IsUnattended() returns 
+	 * false.
+	 *
+	 * If this function returns false, the build will be aborted.
+	 */
+	UE_API virtual bool ValidateCollection(TNotNull<UMetaHumanCollection*> Collection);
+
 	UE_DEPRECATED(5.8, "Quality is now a property of the Collection. TargetPlatform is no longer used at build time. Use the new BuildCollection overload.")
 	UE_API void BuildCollection(
 		TNotNull<const UMetaHumanCollection*> Collection,

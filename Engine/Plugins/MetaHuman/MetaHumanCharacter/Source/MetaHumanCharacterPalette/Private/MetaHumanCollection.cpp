@@ -60,6 +60,17 @@ void UMetaHumanCollection::Build(
 		return;
 	}
 
+	// Give the pipeline a chance to validate and fix up the Collection before building.
+	{
+		UMetaHumanCollectionEditorPipeline* MutableEditorPipeline = Pipeline->GetMutableEditorPipeline();
+		if (!MutableEditorPipeline
+			|| !MutableEditorPipeline->ValidateCollection(this))
+		{
+			OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+			return;
+		}
+	}
+
 	TArray<FMetaHumanPaletteItemPath> LocalItemsToExclude;
 	LocalItemsToExclude.Reserve(ItemsToExclude.Num());
 
@@ -409,6 +420,7 @@ bool UMetaHumanCollection::TryImportWardrobeItem(FName SlotName, TNotNull<const 
 	}
 
 	NewItem.Variation = GenerateUniqueVariationName(NewItem.GetItemKey());
+	NewItem.DisplayName = NewItem.GetOrGenerateDisplayName();
 
 	if (!TryAddItem(NewItem))
 	{
