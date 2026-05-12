@@ -13,10 +13,12 @@
 #include "Permutations.h"
 #include "SAudioMeterWidget.h"
 #include "SDragReorderableTileView.h"
+#include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -796,9 +798,7 @@ namespace AudioWidgetsCore
 
 		static FSlateColorBrush BackgroundBrush(FStyleColors::Recessed);
 
-		constexpr bool bForceSmallIcons = true;
 		const TSharedRef<FUICommandList> CommandList = MakeShared<FUICommandList>();
-		FSlimHorizontalToolBarBuilder ToolBarBuilder(CommandList, FMultiBoxCustomization::None, nullptr, bForceSmallIcons);
 
 		const auto MakeOptionsMenu = [
 			CommandList,
@@ -1016,12 +1016,27 @@ namespace AudioWidgetsCore
 				return MenuBuilder.MakeWidget();
 			};
 
-		ToolBarBuilder.AddComboButton(
-			FUIAction(),
-			FOnGetContent::CreateLambda(MakeOptionsMenu),
-			LOCTEXT("OptionsButtonDisplayName", "Options"),
-			FText(),
-			FSlateIcon(FAudioWidgetsCoreStyle::StyleName, "AudioWidgetsCoreStyle.Settings"));
+		TSharedRef<SWidget> SettingsButton = SNew(SComboButton)
+			.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
+			.OnGetMenuContent_Lambda(MakeOptionsMenu)
+			.HasDownArrow(false)
+			.MenuPlacement(EMenuPlacement::MenuPlacement_ComboBoxRight)
+			.ToolTipText(LOCTEXT("OptionsButtonDisplayName", "Options"))
+			.ButtonContent()
+			[
+				// Cog icon
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(5.0f, 0.0f)
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FAudioWidgetsCoreStyle::Get().GetBrush("AudioWidgetsCoreStyle.Settings"))
+					.DesiredSizeOverride(FVector2D(20.0f, 20.0f))
+				]
+			];
 
 		// Ensure collection views have been synchronized at least once before displaying UI:
 		ValuesCollectionView->RefreshVisibleItems();
@@ -1083,61 +1098,60 @@ namespace AudioWidgetsCore
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					[
-						SNew(SOverlay)
+						SNew(SBox)
+						.Padding(0.0f, 10.0f)
+						[
+							// Integrated loudness timer
+							SNew(SOverlay)
 							+ SOverlay::Slot()
+							.HAlign(EHorizontalAlignment::HAlign_Center)
+							.VAlign(EVerticalAlignment::VAlign_Center)
 							[
-								SNew(SColorBlock)
-									.Color(FStyleColors::Panel.GetSpecifiedColor())
+								// Timer
+								SNew(SHorizontalBox)
+								.Visibility_Lambda(GetTimerPanelVisibility)
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								[
+									SNew(SBorder)
+									.Padding(8.0f, 4.0f)
+									[
+										SNew(STextBlock)
+										.Font(FStyleDefaults::GetFontInfo(10))
+										.Text_Lambda([AnalysisTime = TimerPanelParams.AnalysisTime]() { return FText::AsTimespan(AnalysisTime.Get()); })
+										.ToolTipText(LOCTEXT("IntegratedLoudnessTimerToolTip", "Elapsed analysis time for integrated (long-term) loudness.\nIntegrated loudness averages over the entire measurement window.\nReset to start a new measurement."))
+									]
+								]
+								// Reset button
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								[
+									SNew(SButton)
+									.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+									.IsEnabled(TimerPanelParams.bIsResetButtonEnabled)
+									.OnClicked(TimerPanelParams.OnResetButtonClicked)
+									[
+										SNew(SImage)
+										.Image(FAudioWidgetsCoreStyle::Get().GetBrush("AudioWidgetsCoreStyle.Reset"))
+										.ColorAndOpacity(FSlateColor::UseForeground())
+										.ToolTipText(LOCTEXT("ResetButtonToolTip", "Reset loudness analyzers"))
+									]
+								]
 							]
+							// Settings button
 							+ SOverlay::Slot()
 							.HAlign(EHorizontalAlignment::HAlign_Right)
+							.VAlign(EVerticalAlignment::VAlign_Center)
 							[
-								ToolBarBuilder.MakeWidget()
+								SettingsButton
 							]
-					]
-					+ SVerticalBox::Slot()
-					.HAlign(EHorizontalAlignment::HAlign_Center)
-					.AutoHeight()
-					[
-						SNew(SBox)
-							.Padding(0.0f, 10.0f)
-							.Visibility_Lambda(GetTimerPanelVisibility)
-							[
-								SNew(SHorizontalBox)
-									+ SHorizontalBox::Slot()
-									.AutoWidth()
-									[
-										SNew(SBorder)
-											.Padding(8.0f, 4.0f)
-											[
-												SNew(STextBlock)
-													.Font(FStyleDefaults::GetFontInfo(10))
-													.Text_Lambda([AnalysisTime = TimerPanelParams.AnalysisTime]() { return FText::AsTimespan(AnalysisTime.Get()); })
-													.ToolTipText(LOCTEXT("IntegratedLoudnessTimerToolTip", "Elapsed analysis time for integrated (long-term) loudness.\nIntegrated loudness averages over the entire measurement window.\nReset to start a new measurement."))
-											]
-									]
-									+ SHorizontalBox::Slot()
-									.AutoWidth()
-									[
-										SNew(SButton)
-											.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
-											.IsEnabled(TimerPanelParams.bIsResetButtonEnabled)
-											.OnClicked(TimerPanelParams.OnResetButtonClicked)
-											[
-												SNew(SImage)
-													.Image(FAudioWidgetsCoreStyle::Get().GetBrush("AudioWidgetsCoreStyle.Reset"))
-													.ColorAndOpacity(FSlateColor::UseForeground())
-													.ToolTipText(LOCTEXT("ResetButtonToolTip", "Reset loudness analyzers"))
-											]
-									]
-							]
+						]
 					]
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					.Padding(8.0f, 2.0f)
 					[
 						SNew(SSeparator)
-							.Visibility_Lambda(GetTimerPanelVisibility)
 							.SeparatorImage(FAppStyle::Get().GetBrush("WhiteBrush"))
 							.Orientation(Orient_Horizontal)
 							.Thickness(1.0f)
@@ -1214,7 +1228,6 @@ namespace AudioWidgetsCore
 					.Padding(8.0f, 2.0f)
 					[
 						SNew(SSeparator)
-							.Visibility_Lambda(GetTimerPanelVisibility)
 							.SeparatorImage(FAppStyle::Get().GetBrush("WhiteBrush"))
 							.Orientation(Orient_Horizontal)
 							.Thickness(1.0f)
