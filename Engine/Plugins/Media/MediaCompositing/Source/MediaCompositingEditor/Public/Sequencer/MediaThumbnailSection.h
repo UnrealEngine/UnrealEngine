@@ -144,8 +144,14 @@ private:
 	/** Cached start time valid only during resize */
 	FFrameNumber InitialStartTimeDuringResize;
 
-	/** Cached player info string to be displayed in the next paint. */
-	FString PlayerInfo;
+	/** Cached player info prefix (everything before the FPS clause) to be displayed in the next paint. */
+	FString PlayerInfoPrefix;
+
+	/** Cached FPS clause for the player info row. Includes the inline " (Sequence: X fps)" suffix when the rates differ. */
+	FString PlayerFrameRateText;
+
+	/** True when the effective media rate differs from the sequence's display rate (drives yellowing of PlayerFrameRateText). */
+	bool bFrameRateMismatch = false;
 
 	/** Show the seek performance warning. */
 	bool bDrawSeekPerformanceWarning = false;
