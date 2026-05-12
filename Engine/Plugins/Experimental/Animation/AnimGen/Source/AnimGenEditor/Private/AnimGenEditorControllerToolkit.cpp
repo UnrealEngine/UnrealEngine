@@ -1091,6 +1091,13 @@ namespace UE::AnimGen::Editor
 					NormalizedPoseMeans.Empty();
 				}
 
+				TLearningArray<2, float> BlockNormalizePoseStds;
+				BlockNormalizePoseStds.SetNumUninitialized({ 4, PoseEncodingSize });
+				Learning::Array::Copy(BlockNormalizePoseStds[0], TLearningArrayView<1, float>(Controller->NormalizedPoseStds));
+				Learning::Array::Copy(BlockNormalizePoseStds[1], TLearningArrayView<1, float>(Controller->NormalizedPoseStds));
+				Learning::Array::Copy(BlockNormalizePoseStds[2], TLearningArrayView<1, float>(Controller->NormalizedPoseStds));
+				Learning::Array::Copy(BlockNormalizePoseStds[3], TLearningArrayView<1, float>(Controller->NormalizedPoseStds));
+
 				// Evaluate Controls
 
 				// Like with the pose vectors we allocate one large array for the control vectors on each frame of the database.
@@ -1279,17 +1286,17 @@ namespace UE::AnimGen::Editor
 						LOD0FileData, LOD0InputSize, LOD0OutputSize,
 						LOD0Builder.MakeSequence({
 							LOD0Builder.MakeResidualMLPWithLayerNorm(
-								// [ Prev, Noise, DeltaTime, Control ]
-								PoseEncodingSize * 2 + 1 + Controller->EncodedControlVectorSize,
-								PoseEncodingSize,
+								// [ Prev, Noise, Control ]
+								PoseEncodingSize * 5 + Controller->EncodedControlVectorSize,
+								PoseEncodingSize * 4,
 								Controller->TrainingSettings->LOD0HiddenUnitNum,
 								Controller->TrainingSettings->LOD0LayerNum,
 								BuilderActivationFunction,
 								false,
 								LODLinearLayerSettings),
-							LOD0Builder.MakeDenormalize(PoseEncodingSize,
-								LOD0Builder.MakeValuesZero(PoseEncodingSize),
-								Controller->NormalizedPoseStds)
+							LOD0Builder.MakeDenormalize(PoseEncodingSize * 4,
+								LOD0Builder.MakeValuesZero(PoseEncodingSize * 4),
+								BlockNormalizePoseStds.Flatten())
 							}));
 
 					Controller->LOD0Network = NewObject<ULearningNeuralNetworkData>(Controller);
@@ -1310,17 +1317,17 @@ namespace UE::AnimGen::Editor
 						LOD1FileData, LOD1InputSize, LOD1OutputSize,
 						LOD1Builder.MakeSequence({
 							LOD1Builder.MakeResidualMLPWithLayerNorm(
-								// [ Prev, Noise, DeltaTime, Control ]
-								PoseEncodingSize * 2 + 1 + Controller->EncodedControlVectorSize,
-								PoseEncodingSize,
+								// [ Prev, Noise, Control ]
+								PoseEncodingSize * 5 + Controller->EncodedControlVectorSize,
+								PoseEncodingSize * 4,
 								Controller->TrainingSettings->LOD1HiddenUnitNum,
 								Controller->TrainingSettings->LOD1LayerNum,
 								BuilderActivationFunction,
 								false,
 								LODLinearLayerSettings),
-							LOD1Builder.MakeDenormalize(PoseEncodingSize,
-								LOD1Builder.MakeValuesZero(PoseEncodingSize),
-								Controller->NormalizedPoseStds)
+							LOD1Builder.MakeDenormalize(PoseEncodingSize * 4,
+								LOD1Builder.MakeValuesZero(PoseEncodingSize * 4),
+								BlockNormalizePoseStds.Flatten())
 							}));
 
 					Controller->LOD1Network = NewObject<ULearningNeuralNetworkData>(Controller);
@@ -1341,17 +1348,17 @@ namespace UE::AnimGen::Editor
 						LOD2FileData, LOD2InputSize, LOD2OutputSize,
 						LOD2Builder.MakeSequence({
 							LOD2Builder.MakeResidualMLPWithLayerNorm(
-								// [ Prev, Noise, DeltaTime, Control ]
-								PoseEncodingSize * 2 + 1 + Controller->EncodedControlVectorSize,
-								PoseEncodingSize,
+								// [ Prev, Noise, Control ]
+								PoseEncodingSize * 5 + Controller->EncodedControlVectorSize,
+								PoseEncodingSize * 4,
 								Controller->TrainingSettings->LOD2HiddenUnitNum,
 								Controller->TrainingSettings->LOD2LayerNum,
 								BuilderActivationFunction,
 								false,
 								LODLinearLayerSettings),
-							LOD2Builder.MakeDenormalize(PoseEncodingSize,
-								LOD2Builder.MakeValuesZero(PoseEncodingSize),
-								Controller->NormalizedPoseStds)
+							LOD2Builder.MakeDenormalize(PoseEncodingSize * 4,
+								LOD2Builder.MakeValuesZero(PoseEncodingSize * 4),
+								BlockNormalizePoseStds.Flatten())
 							}));
 
 					Controller->LOD2Network = NewObject<ULearningNeuralNetworkData>(Controller);
@@ -1433,6 +1440,7 @@ namespace UE::AnimGen::Editor
 				ConfigObject->SetNumberField(TEXT("MaxPoseNoiseScale"), Controller->TrainingSettings->MaxPoseNoiseScale);
 				ConfigObject->SetNumberField(TEXT("MinPoseNoiseScale"), Controller->TrainingSettings->MinPoseNoiseScale);
 				ConfigObject->SetNumberField(TEXT("ControlNoiseScale"), Controller->TrainingSettings->ControlNoiseScale);
+				ConfigObject->SetNumberField(TEXT("RandomPoseSampleRate"), Controller->TrainingSettings->RandomPoseSampleRate);
 
 				TArray<TSharedPtr<FJsonValue>> JSONRangeSequenceNames;
 				JSONRangeSequenceNames.Reserve(TotalRangeNum);
@@ -1449,19 +1457,6 @@ namespace UE::AnimGen::Editor
 					}
 				}
 				ConfigObject->SetArrayField(TEXT("RangeSequenceNames"), JSONRangeSequenceNames);
-
-				TArray<TSharedPtr<FJsonValue>> JSONEncodedPoseMeans;
-				TArray<TSharedPtr<FJsonValue>> JSONEncodedPoseStds;
-				JSONEncodedPoseMeans.Reserve(PoseEncodingSize);
-				JSONEncodedPoseStds.Reserve(PoseEncodingSize);
-				for (int32 EncIdx = 0; EncIdx < PoseEncodingSize; EncIdx++)
-				{
-					JSONEncodedPoseMeans.Emplace(MakeShared<FJsonValueNumber>(Controller->EncodedPoseMeans[EncIdx]));
-					JSONEncodedPoseStds.Emplace(MakeShared<FJsonValueNumber>(Controller->EncodedPoseStds[EncIdx]));
-				}
-				ConfigObject->SetArrayField(TEXT("EncodedPoseMeans"), JSONEncodedPoseMeans);
-				ConfigObject->SetArrayField(TEXT("EncodedPoseStds"), JSONEncodedPoseStds);
-				ConfigObject->SetNumberField(TEXT("EncodedPoseNormalizationScale"), Controller->EncodedPoseNormalizationScale);
 
 				TArray<TSharedPtr<FJsonValue>> JSONNormalizedPoseStds;
 				JSONNormalizedPoseStds.Reserve(PoseEncodingSize);
