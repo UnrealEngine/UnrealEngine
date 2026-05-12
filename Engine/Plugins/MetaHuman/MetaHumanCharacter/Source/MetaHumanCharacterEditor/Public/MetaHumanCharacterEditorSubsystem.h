@@ -1757,8 +1757,8 @@ public:
 	/** After conforming body state in pose, finalizes body and face states by evaluating solved body state in MetaHuman A Pose, and updating face state from it.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
-	void CommitPosedStateAsAPose(UMetaHumanCharacter* InMetaHumanCharacter);
-	
+	void CommitPosedStateAsAPose(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey);
+
 	/** Synchronously aligns tthe body and head meshes to target meshes 
 	 * Python/Blueprint-friendly wrapper that calls AlignToTargetMeshesAsync in blocking mode.
 	 */

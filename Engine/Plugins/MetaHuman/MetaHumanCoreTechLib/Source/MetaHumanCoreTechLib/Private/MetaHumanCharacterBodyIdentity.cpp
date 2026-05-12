@@ -1074,6 +1074,14 @@ void FMetaHumanCharacterBodyIdentity::FState::ResetFaceModel()
 	Impl->MHCBodyState = NewBodyShapeState;
 }
 
+void FMetaHumanCharacterBodyIdentity::FState::ResetBodyOnly()
+{
+	check(Impl->MHCBodyState);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyState->Clone();
+	Impl->MHCBodyAPI->ResetGuiControls(*NewBodyShapeState);
+	Impl->MHCBodyState = NewBodyShapeState;
+}
+
 EMetaHumanBodyType FMetaHumanCharacterBodyIdentity::FState::GetMetaHumanBodyType() const
 {
 	return Impl->MetaHumanBodyType;

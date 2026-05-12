@@ -271,12 +271,12 @@ public:
 	/**
 	 * Stores the face model coefficients corresponding to when the target pose state was serialized
 	 */
-	void SetFaceModelCoefficientsAtTargetPose(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const TArray<float>& InCoefficients);
+	void SetTargetFaceModelCoefficients(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const TArray<float>& InCoefficients);
 
 	/**
 	 * Retrieves the face model coefficients corresponding to when the target pose state was serialized
 	 */
-	[[nodiscard]] TArray<float> GetFaceModelCoefficientsAtTargetPose(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey) const;
+	[[nodiscard]] TArray<float> GetTargetFaceModelCoefficients(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey) const;
 
 	/**
 	 * Retrieves the Body State data from the internal bulk data

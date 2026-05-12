@@ -200,6 +200,9 @@ public:
 	
 	/** Reset the face model in body state */
 	UE_API void ResetFaceModel();
+	
+	/** Reset the body model only in body state, leaving the face unchanged */
+	UE_API void ResetBodyOnly();
 
 	/** Get MetaHuman body type */
 	UE_API EMetaHumanBodyType GetMetaHumanBodyType() const;
