@@ -44,16 +44,16 @@ class TentacleApi extends TentacleFlutterApi {
   /// The native library bound using FFI.
   tffi.TentacleLibrary? _ffiLibrary;
 
-  /// A pointer to C memory we reuse to store the timecode when it's requested.
-  Pointer<tffi.TentacleTimecode>? _timecodePtr;
+  /// A pointer to C memory we reuse to store a Tentacle device when needed.
+  Pointer<tffi.TentacleDevice>? _nativeDevicePtr;
 
   /// Get the number of seconds used by Tentacle to calculate timecodes.
   double get timestamp {
     final Duration time = switch (defaultTargetPlatform) {
-      // On iOS, Tentacle uses mach_absolute_time, which is the uptime (not counting time while device is asleep)
+    // On iOS, Tentacle uses mach_absolute_time, which is the uptime (not counting time while device is asleep)
       TargetPlatform.iOS => SystemClock.uptime(),
 
-      // On Android, Tentacle uses the system's real time since boot
+    // On Android, Tentacle uses the system's real time since boot
       TargetPlatform.android => SystemClock.elapsedRealtime(),
       _ => SystemClock.elapsedRealtime(),
     };
@@ -66,17 +66,12 @@ class TentacleApi extends TentacleFlutterApi {
       return 0;
     }
 
-    if (_timecodePtr == null) {
-      _timecodePtr = malloc.allocate<tffi.TentacleTimecode>(sizeOf<tffi.TentacleTimecode>());
-    }
+    // Allocate a device struct, and copy the requested device into it
+    final nativeDevicePtr = _nativeDevicePtr ??= malloc<tffi.TentacleDevice>();
+    nativeDevicePtr.ref = _ffiLibrary!.TentacleDeviceCacheGetDevice(device.nativeIndex);
 
-    final tffi.TentacleDevice nativeDevice = _ffiLibrary!.TentacleDeviceCacheGetDevice(device.nativeIndex);
-    _timecodePtr!.ref = nativeDevice.timecode;
-
-    final double timecodeSeconds = _ffiLibrary!.TentacleTimecodeSecondsAtTimestamp(
-      _timecodePtr!,
-      device.info.frameRate,
-      nativeDevice.advertisement.dropFrame,
+    final double timecodeSeconds = _ffiLibrary!.TentacleDeviceSecondsAtTimestamp(
+      nativeDevicePtr,
       timestamp,
     );
 
@@ -85,8 +80,8 @@ class TentacleApi extends TentacleFlutterApi {
 
   /// Free any resources and close the native library.
   void dispose() {
-    if (_timecodePtr != null) {
-      malloc.free(_timecodePtr!);
+    if (_nativeDevicePtr != null) {
+      malloc.free(_nativeDevicePtr!);
     }
 
     _dynamicLibrary?.close();

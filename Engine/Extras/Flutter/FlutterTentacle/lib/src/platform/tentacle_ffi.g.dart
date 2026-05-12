@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 //
 // This is an auto-generated file. Do not edit.
-// See FlutterLiveLinkVCAM/README for information on how to regenerate this.
+// See README in project root for information on how to regenerate this.
 //
 // AUTO GENERATED FILE, DO NOT EDIT.
 //
@@ -26,37 +26,6 @@ class TentacleLibrary {
       : _lookup = lookup;
 
   /// @brief
-  /// Total number of seconds described by this timecode at specific timestamp.
-  ///
-  /// @param timecode Get total number of seconds for this timecode.
-  /// @param frameRate Frame rate used to calculate number of seconds.
-  /// @param dropFrame True if timecode is using drop frames.
-  /// @param atTimestamp Total number of seconds of timecode at this timestamp.
-  /// @return Total number of seconds.
-  double TentacleTimecodeSecondsAtTimestamp(
-    ffi.Pointer<TentacleTimecode> timecode,
-    double frameRate,
-    bool dropFrame,
-    double atTimestamp,
-  ) {
-    return _TentacleTimecodeSecondsAtTimestamp(
-      timecode,
-      frameRate,
-      dropFrame,
-      atTimestamp,
-    );
-  }
-
-  late final _TentacleTimecodeSecondsAtTimestampPtr = _lookup<
-      ffi.NativeFunction<
-          ffi.Double Function(ffi.Pointer<TentacleTimecode>, ffi.Double,
-              ffi.Bool, ffi.Double)>>('TentacleTimecodeSecondsAtTimestamp');
-  late final _TentacleTimecodeSecondsAtTimestamp =
-      _TentacleTimecodeSecondsAtTimestampPtr.asFunction<
-          double Function(
-              ffi.Pointer<TentacleTimecode>, double, bool, double)>();
-
-  /// @brief
   /// Frame rate, depending on value of NTSC flag. Also see
   /// `TentacleAdvertisement.frameRateInt` for frame rate ignoring the NTSC flag.
   ///
@@ -79,10 +48,34 @@ class TentacleLibrary {
           double Function(ffi.Pointer<TentacleAdvertisement>)>();
 
   /// @brief
+  /// Calculates time of day in seconds of the device's timecode at the given timestamp.
+  ///
+  /// @param device Device to get time at timestamp for
+  /// @param atTimestamp Requested point in time
+  /// @return Seconds since midnight at given point in time
+  double TentacleDeviceSecondsAtTimestamp(
+    ffi.Pointer<TentacleDevice> device,
+    double atTimestamp,
+  ) {
+    return _TentacleDeviceSecondsAtTimestamp(
+      device,
+      atTimestamp,
+    );
+  }
+
+  late final _TentacleDeviceSecondsAtTimestampPtr = _lookup<
+      ffi.NativeFunction<
+          ffi.Double Function(ffi.Pointer<TentacleDevice>,
+              ffi.Double)>>('TentacleDeviceSecondsAtTimestamp');
+  late final _TentacleDeviceSecondsAtTimestamp =
+      _TentacleDeviceSecondsAtTimestampPtr.asFunction<
+          double Function(ffi.Pointer<TentacleDevice>, double)>();
+
+  /// @brief
   /// Get cached device at specific index.
   ///
   /// @param deviceIndex Index of device to get.
-  /// @return Device struct at passed index.
+  /// @return TentacleDevice struct at passed index.
   TentacleDevice TentacleDeviceCacheGetDevice(
     int deviceIndex,
   ) {
@@ -99,51 +92,17 @@ class TentacleLibrary {
 }
 
 /// @brief
-/// Timecode data received from a Bluetooth advertisement packet.
-///
-/// Also see `TentacleTimecode.c`
-@ffi.Packed(1)
-final class TentacleTimecode extends ffi.Struct {
-  /// Hour of timecode.
-  @ffi.Uint8()
-  external int hour;
-
-  /// Minute of timecode.
-  @ffi.Uint8()
-  external int minute;
-
-  /// Second of timecode.
-  @ffi.Uint8()
-  external int second;
-
-  /// Frame of timecode.
-  @ffi.Uint8()
-  external int frame;
-
-  /// Microseconds.
-  @ffi.Uint32()
-  external int microsecond;
-
-  /// @brief Timestamp of when this timecode has been received, in seconds.
-  ///
-  /// On Apple Darwin, [machAbsoluteTime](https://github.com/apple/darwin-xnu/blob/0a798f6738bc1db01281fc08ae024145e84df927/osfmk/arm/rtclock.c#L162) is used.
-  ///
-  /// On Android, [ScanResult.getTimestampNanos()](https://developer.android.com/reference/android/bluetooth/le/ScanResult.html#getTimestampNanos()) is used.
-  ///
-  /// Caution: Timestamps are based on the boot time of the device and invalidated on device reboot.
-  @ffi.Double()
-  external double receivedTimestamp;
-}
-
-/// @brief
 /// Contains data of a received Bluetooth advertisement packet.
 ///
 /// Also see `TentacleAdvertisement.c`
 @ffi.Packed(1)
 final class TentacleAdvertisement extends ffi.Struct {
   /// Source of advertisement
-  @ffi.Int32()
-  external int source;
+  @ffi.UnsignedInt()
+  external int sourceAsInt;
+
+  TentacleAdvertisementSource get source =>
+      TentacleAdvertisementSource.fromValue(sourceAsInt);
 
   /// Length of identifier string, has to be less than `TENTACLE_ADVERTISEMENT_IDENTIFIER_LENGTH_MAX`.
   @ffi.Size()
@@ -187,16 +146,25 @@ final class TentacleAdvertisement extends ffi.Struct {
   external bool charging;
 
   /// Hardware device type.
-  @ffi.Int32()
-  external int productId;
+  @ffi.UnsignedInt()
+  external int productIdAsInt;
+
+  TentacleProductId get productId =>
+      TentacleProductId.fromValue(productIdAsInt);
 
   /// State the device is in, Sync E.
-  @ffi.Int32()
-  external int deviceStateSyncE;
+  @ffi.UnsignedInt()
+  external int deviceStateSyncEAsInt;
+
+  TentacleDeviceStateSyncE get deviceStateSyncE =>
+      TentacleDeviceStateSyncE.fromValue(deviceStateSyncEAsInt);
 
   /// Audio volume when generating audio timecode, timecode output level.
-  @ffi.Int32()
-  external int audioLevel;
+  @ffi.UnsignedInt()
+  external int audioLevelAsInt;
+
+  TentacleAudioLevel get audioLevel =>
+      TentacleAudioLevel.fromValue(audioLevelAsInt);
 
   /// @brief
   /// For internal use only, can be ignored by third party apps.
@@ -206,8 +174,11 @@ final class TentacleAdvertisement extends ffi.Struct {
   external bool legacySyncEHardware;
 
   /// State the device is in, Track E.
-  @ffi.Int32()
-  external int deviceStateTrackE;
+  @ffi.UnsignedInt()
+  external int deviceStateTrackEAsInt;
+
+  TentacleDeviceStateTrackE get deviceStateTrackE =>
+      TentacleDeviceStateTrackE.fromValue(deviceStateTrackEAsInt);
 
   /// Remaining recording time on SD card
   @ffi.Uint8()
@@ -246,12 +217,18 @@ final class TentacleAdvertisement extends ffi.Struct {
   external int audioRecordingTime;
 
   /// Mode the timebar is in, controls what is shown on the OLED display.
-  @ffi.Int32()
-  external int timebarMode;
+  @ffi.UnsignedInt()
+  external int timebarModeAsInt;
+
+  TentacleTimebarMode get timebarMode =>
+      TentacleTimebarMode.fromValue(timebarModeAsInt);
 
   /// Service data packet type, only used by protocol version 2
-  @ffi.Int32()
-  external int packetType;
+  @ffi.UnsignedInt()
+  external int packetTypeAsInt;
+
+  TentaclePacketType get packetType =>
+      TentaclePacketType.fromValue(packetTypeAsInt);
 
   /// True if device is connectable via Bluetooth.
   @ffi.Bool()
@@ -275,8 +252,11 @@ final class TentacleAdvertisement extends ffi.Struct {
   external bool greenMode;
 
   /// Wireless sync status.
-  @ffi.Int32()
-  external int wirelessSyncStatus;
+  @ffi.UnsignedInt()
+  external int wirelessSyncStatusAsInt;
+
+  TentacleWirelessSyncStatus get wirelessSyncStatus =>
+      TentacleWirelessSyncStatus.fromValue(wirelessSyncStatusAsInt);
 
   /// @brief
   /// Wireless sync update flag
@@ -317,65 +297,105 @@ final class TentacleAdvertisement extends ffi.Struct {
 
 /// @brief
 /// Advertisement source
-abstract class TentacleAdvertisementSource {
+enum TentacleAdvertisementSource {
   /// Advertisements received via Bluetooth
-  static const int TentacleAdvertisementSourceBluetooth = 0;
+  TentacleAdvertisementSourceBluetooth(0),
 
   /// Advertisements received via MIDI
-  static const int TentacleAdvertisementSourceMIDI = 1;
+  TentacleAdvertisementSourceMIDI(1);
+
+  final int value;
+  const TentacleAdvertisementSource(this.value);
+
+  static TentacleAdvertisementSource fromValue(int value) => switch (value) {
+        0 => TentacleAdvertisementSourceBluetooth,
+        1 => TentacleAdvertisementSourceMIDI,
+        _ => throw ArgumentError(
+            "Unknown value for TentacleAdvertisementSource: $value"),
+      };
 }
 
 /// @brief
 /// Hardware device type.
-abstract class TentacleProductId {
+enum TentacleProductId {
   /// Generic
-  static const int TentacleProductIdGeneric = 0;
+  TentacleProductIdGeneric(0),
 
   /// Sync E
-  static const int TentacleProductIdSyncE = 1;
+  TentacleProductIdSyncE(1),
 
   /// Track E
-  static const int TentacleProductIdTrackE = 2;
+  TentacleProductIdTrackE(2),
 
   /// Timebar
-  static const int TentacleProductIdTimebar = 3;
+  TentacleProductIdTimebar(3);
+
+  final int value;
+  const TentacleProductId(this.value);
+
+  static TentacleProductId fromValue(int value) => switch (value) {
+        0 => TentacleProductIdGeneric,
+        1 => TentacleProductIdSyncE,
+        2 => TentacleProductIdTrackE,
+        3 => TentacleProductIdTimebar,
+        _ => throw ArgumentError("Unknown value for TentacleProductId: $value"),
+      };
 }
 
 /// @brief
 /// State the Sync E device is in.
-abstract class TentacleDeviceStateSyncE {
+enum TentacleDeviceStateSyncE {
   /// Device is powered off.
-  static const int TentacleDeviceStateSyncEPowerOff = 0;
+  TentacleDeviceStateSyncEPowerOff(0),
 
   /// Device is booting.
-  static const int TentacleDeviceStateSyncEStartup = 1;
+  TentacleDeviceStateSyncEStartup(1),
 
   /// Device is connected to USB.
-  static const int TentacleDeviceStateSyncEStandby = 2;
+  TentacleDeviceStateSyncEStandby(2),
 
   /// No cable is plugged into the device, no audio timecode is generated.
-  static const int TentacleDeviceStateSyncEUnplugged = 3;
+  TentacleDeviceStateSyncEUnplugged(3),
 
   /// Cable is plugged in and device is generating timecode.
-  static const int TentacleDeviceStateSyncEGeneratingTimecode = 4;
+  TentacleDeviceStateSyncEGeneratingTimecode(4),
 
   /// Device is reading timecode.
-  static const int TentacleDeviceStateSyncEReadingTimecode = 5;
+  TentacleDeviceStateSyncEReadingTimecode(5),
 
   /// Device is stopped.
-  static const int TentacleDeviceStateSyncEStopped = 6;
+  TentacleDeviceStateSyncEStopped(6),
 
   /// Device is detecting frame rate.
-  static const int TentacleDeviceStateSyncEFpsDetect = 8;
+  TentacleDeviceStateSyncEFpsDetect(8),
 
   /// Device is syncing.
-  static const int TentacleDeviceStateSyncEWirelessSync = 9;
+  TentacleDeviceStateSyncEWirelessSync(9),
 
   /// Device is in sleep mode.
-  static const int TentacleDeviceStateSyncESleep = 14;
+  TentacleDeviceStateSyncESleep(14),
 
   /// Device is in link mode.
-  static const int TentacleDeviceStateSyncELinkMode = 15;
+  TentacleDeviceStateSyncELinkMode(15);
+
+  final int value;
+  const TentacleDeviceStateSyncE(this.value);
+
+  static TentacleDeviceStateSyncE fromValue(int value) => switch (value) {
+        0 => TentacleDeviceStateSyncEPowerOff,
+        1 => TentacleDeviceStateSyncEStartup,
+        2 => TentacleDeviceStateSyncEStandby,
+        3 => TentacleDeviceStateSyncEUnplugged,
+        4 => TentacleDeviceStateSyncEGeneratingTimecode,
+        5 => TentacleDeviceStateSyncEReadingTimecode,
+        6 => TentacleDeviceStateSyncEStopped,
+        8 => TentacleDeviceStateSyncEFpsDetect,
+        9 => TentacleDeviceStateSyncEWirelessSync,
+        14 => TentacleDeviceStateSyncESleep,
+        15 => TentacleDeviceStateSyncELinkMode,
+        _ => throw ArgumentError(
+            "Unknown value for TentacleDeviceStateSyncE: $value"),
+      };
 }
 
 /// @brief
@@ -385,165 +405,290 @@ abstract class TentacleDeviceStateSyncE {
 /// encoded as an audio signal using a certain volume. This volume can be
 /// low (Mic), high (Line), something in between (Custom) or be automatically
 /// detected (AutoMic).
-abstract class TentacleAudioLevel {
+enum TentacleAudioLevel {
   /// Audio timecode is produced at a low volume
-  static const int TentacleAudioLevelMic = 0;
+  TentacleAudioLevelMic(0),
 
   /// Audio timecode is produced at a high volume
-  static const int TentacleAudioLevelLine = 1;
+  TentacleAudioLevelLine(1),
 
   /// Audio timecode is produced at a medium volume
-  static const int TentacleAudioLevelCustom = 2;
+  TentacleAudioLevelCustom(2),
 
   /// Audio timecode is automatically set to a low volume
-  static const int TentacleAudioLevelAutoMic = 3;
+  TentacleAudioLevelAutoMic(3);
+
+  final int value;
+  const TentacleAudioLevel(this.value);
+
+  static TentacleAudioLevel fromValue(int value) => switch (value) {
+        0 => TentacleAudioLevelMic,
+        1 => TentacleAudioLevelLine,
+        2 => TentacleAudioLevelCustom,
+        3 => TentacleAudioLevelAutoMic,
+        _ =>
+          throw ArgumentError("Unknown value for TentacleAudioLevel: $value"),
+      };
 }
 
 /// @brief
 /// State the Track E device is in.
-abstract class TentacleDeviceStateTrackE {
+enum TentacleDeviceStateTrackE {
   /// Device is powered off.
-  static const int TentacleDeviceStateTrackEPowerOff = 0;
+  TentacleDeviceStateTrackEPowerOff(0),
 
   /// Device is starting.
-  static const int TentacleDeviceStateTrackEStartup = 1;
+  TentacleDeviceStateTrackEStartup(1),
 
   /// Device is in connected to USB.
-  static const int TentacleDeviceStateTrackEStandby = 2;
+  TentacleDeviceStateTrackEStandby(2),
 
   /// Device is ready.
-  static const int TentacleDeviceStateTrackEReady = 3;
+  TentacleDeviceStateTrackEReady(3),
 
   /// Device is recording.
-  static const int TentacleDeviceStateTrackERecording = 4;
+  TentacleDeviceStateTrackERecording(4),
 
   /// Device is playing audio.
-  static const int TentacleDeviceStateTrackEPlayback = 5;
+  TentacleDeviceStateTrackEPlayback(5),
 
   /// Device is reading timecode.
-  static const int TentacleDeviceStateTrackEReadTc = 6;
+  TentacleDeviceStateTrackEReadTc(6),
 
   /// Device is syncing.
-  static const int TentacleDeviceStateTrackEWirelessSync = 7;
+  TentacleDeviceStateTrackEWirelessSync(7),
 
   /// Device is checking SD card.
-  static const int TentacleDeviceStateTrackESdCardCheck = 8;
+  TentacleDeviceStateTrackESdCardCheck(8),
 
   /// Device is formatting SD card.
-  static const int TentacleDeviceStateTrackESdCardFormatting = 9;
+  TentacleDeviceStateTrackESdCardFormatting(9),
 
   /// Device is testing SD card speed.
-  static const int TentacleDeviceStateTrackESdCardSpeedTest = 10;
+  TentacleDeviceStateTrackESdCardSpeedTest(10),
 
   /// Device is card reader mode.
-  static const int TentacleDeviceStateTrackESdCardReaderMode = 11;
+  TentacleDeviceStateTrackESdCardReaderMode(11),
 
   /// SD Card of device is full.
-  static const int TentacleDeviceStateTrackESdCardFull = 12;
+  TentacleDeviceStateTrackESdCardFull(12),
 
   /// Device is coping files via BLE.
-  static const int TentacleDeviceStateTrackEBleFileTransfer = 13;
+  TentacleDeviceStateTrackEBleFileTransfer(13),
 
   /// Device is in USB audio interface mode.
-  static const int TentacleDeviceStateTrackEUsbAudioInterface = 14;
+  TentacleDeviceStateTrackEUsbAudioInterface(14),
 
   /// Device is in link mode.
-  static const int TentacleDeviceStateTrackELinkMode = 15;
+  TentacleDeviceStateTrackELinkMode(15),
 
   /// Device is in sleep mode.
-  static const int TentacleDeviceStateTrackESleep = 16;
+  TentacleDeviceStateTrackESleep(16),
 
   /// SD card is missing.
-  static const int TentacleDeviceStateTrackENoSd = 128;
+  TentacleDeviceStateTrackENoSd(128),
 
   /// SD card is in wrong format.
-  static const int TentacleDeviceStateTrackESdWrongFormat = 129;
+  TentacleDeviceStateTrackESdWrongFormat(129),
 
   /// SD card reading or writing failed.
-  static const int TentacleDeviceStateTrackESdReadWriteError = 130;
+  TentacleDeviceStateTrackESdReadWriteError(130),
 
   /// SD card is incompatible.
-  static const int TentacleDeviceStateTrackESdIncompatibleError = 131;
+  TentacleDeviceStateTrackESdIncompatibleError(131),
 
   /// SD card index error.
-  static const int TentacleDeviceStateTrackESdIndexError = 132;
+  TentacleDeviceStateTrackESdIndexError(132),
 
   /// SD card unknown error.
-  static const int TentacleDeviceStateTrackESdUnknownError = 133;
+  TentacleDeviceStateTrackESdUnknownError(133),
 
   /// SD card not ready.
-  static const int TentacleDeviceStateTrackESdCardNotReadyError = 134;
+  TentacleDeviceStateTrackESdCardNotReadyError(134),
 
   /// Codec communication error.
-  static const int TentacleDeviceStateTrackECodecCommunicationError = 144;
+  TentacleDeviceStateTrackECodecCommunicationError(144),
 
   /// Recording error.
-  static const int TentacleDeviceStateTrackERecordingError = 145;
+  TentacleDeviceStateTrackERecordingError(145);
+
+  final int value;
+  const TentacleDeviceStateTrackE(this.value);
+
+  static TentacleDeviceStateTrackE fromValue(int value) => switch (value) {
+        0 => TentacleDeviceStateTrackEPowerOff,
+        1 => TentacleDeviceStateTrackEStartup,
+        2 => TentacleDeviceStateTrackEStandby,
+        3 => TentacleDeviceStateTrackEReady,
+        4 => TentacleDeviceStateTrackERecording,
+        5 => TentacleDeviceStateTrackEPlayback,
+        6 => TentacleDeviceStateTrackEReadTc,
+        7 => TentacleDeviceStateTrackEWirelessSync,
+        8 => TentacleDeviceStateTrackESdCardCheck,
+        9 => TentacleDeviceStateTrackESdCardFormatting,
+        10 => TentacleDeviceStateTrackESdCardSpeedTest,
+        11 => TentacleDeviceStateTrackESdCardReaderMode,
+        12 => TentacleDeviceStateTrackESdCardFull,
+        13 => TentacleDeviceStateTrackEBleFileTransfer,
+        14 => TentacleDeviceStateTrackEUsbAudioInterface,
+        15 => TentacleDeviceStateTrackELinkMode,
+        16 => TentacleDeviceStateTrackESleep,
+        128 => TentacleDeviceStateTrackENoSd,
+        129 => TentacleDeviceStateTrackESdWrongFormat,
+        130 => TentacleDeviceStateTrackESdReadWriteError,
+        131 => TentacleDeviceStateTrackESdIncompatibleError,
+        132 => TentacleDeviceStateTrackESdIndexError,
+        133 => TentacleDeviceStateTrackESdUnknownError,
+        134 => TentacleDeviceStateTrackESdCardNotReadyError,
+        144 => TentacleDeviceStateTrackECodecCommunicationError,
+        145 => TentacleDeviceStateTrackERecordingError,
+        _ => throw ArgumentError(
+            "Unknown value for TentacleDeviceStateTrackE: $value"),
+      };
 }
 
 /// @brief
 /// Mode the timebar is in, controls what is shown on the OLED display.
-abstract class TentacleTimebarMode {
+enum TentacleTimebarMode {
   /// Current timecode is displayed
-  static const int TentacleTimebarModeTimecode = 0;
+  TentacleTimebarModeTimecode(0),
 
   /// Countdown timer is displayed
-  static const int TentacleTimebarModeTimer = 1;
+  TentacleTimebarModeTimer(1),
 
   /// Elapsed time of stopwatch is displayed
-  static const int TentacleTimebarModeStopwatch = 2;
+  TentacleTimebarModeStopwatch(2),
 
   /// Custom message/text is displayed
-  static const int TentacleTimebarModeMessage = 3;
+  TentacleTimebarModeMessage(3),
 
   /// Timecode and additional information is displayed when slate is closed
-  static const int TentacleTimebarModeSlate = 4;
+  TentacleTimebarModeSlate(4),
 
   /// Mode while slate is calibrating, triggered by user
-  static const int TentacleTimebarModeSlateCalibration = 251;
+  TentacleTimebarModeSlateCalibration(251),
 
   /// Internal mode, can not be configured by the user
-  static const int TentacleTimebarModeRaw = 252;
+  TentacleTimebarModeRaw(252),
 
   /// Internal mode, can not be configured by the user
-  static const int TentacleTimebarModeBrightness = 253;
+  TentacleTimebarModeBrightness(253),
 
   /// Internal mode, can not be configured by the user
-  static const int TentacleTimebarModeMenu = 254;
+  TentacleTimebarModeMenu(254);
+
+  final int value;
+  const TentacleTimebarMode(this.value);
+
+  static TentacleTimebarMode fromValue(int value) => switch (value) {
+        0 => TentacleTimebarModeTimecode,
+        1 => TentacleTimebarModeTimer,
+        2 => TentacleTimebarModeStopwatch,
+        3 => TentacleTimebarModeMessage,
+        4 => TentacleTimebarModeSlate,
+        251 => TentacleTimebarModeSlateCalibration,
+        252 => TentacleTimebarModeRaw,
+        253 => TentacleTimebarModeBrightness,
+        254 => TentacleTimebarModeMenu,
+        _ =>
+          throw ArgumentError("Unknown value for TentacleTimebarMode: $value"),
+      };
 }
 
 /// @brief
 /// Advertisement version 2 packet type.
-abstract class TentaclePacketType {
+enum TentaclePacketType {
   /// Packet contains status information only
-  static const int TentaclePacketTypeStatusOnly = 0;
+  TentaclePacketTypeStatusOnly(0),
 
   /// Simple timestamp format, hh:mm:ss:ff (length 9 bytes)
-  static const int TentaclePacketTypeSimpleTimestamp = 1;
+  TentaclePacketTypeSimpleTimestamp(1),
 
   /// Simple timestamp including microseconds since last frame (length 11 bytes)
-  static const int TentaclePacketTypeMicroseconds = 2;
+  TentaclePacketTypeMicroseconds(2),
 
   /// Microseconds since midnight (length 10 bytes)
-  static const int TentaclePacketTypeMicrosecondsSinceMidnight = 3;
+  TentaclePacketTypeMicrosecondsSinceMidnight(3),
 
   /// SMPTE-12M user bits
-  static const int TentaclePacketTypeUserBits = 4;
+  TentaclePacketTypeUserBits(4);
+
+  final int value;
+  const TentaclePacketType(this.value);
+
+  static TentaclePacketType fromValue(int value) => switch (value) {
+        0 => TentaclePacketTypeStatusOnly,
+        1 => TentaclePacketTypeSimpleTimestamp,
+        2 => TentaclePacketTypeMicroseconds,
+        3 => TentaclePacketTypeMicrosecondsSinceMidnight,
+        4 => TentaclePacketTypeUserBits,
+        _ =>
+          throw ArgumentError("Unknown value for TentaclePacketType: $value"),
+      };
 }
 
 /// Wireless sync status.
-abstract class TentacleWirelessSyncStatus {
+enum TentacleWirelessSyncStatus {
   /// Wireless sync has not been started
-  static const int TentacleWirelessSyncStatusNotStarted = 0;
+  TentacleWirelessSyncStatusNotStarted(0),
 
   /// Wireless sync is in progress
-  static const int TentacleWirelessSyncStatusStarted = 1;
+  TentacleWirelessSyncStatusStarted(1),
 
   /// Wireless sync failed for this device
-  static const int TentacleWirelessSyncStatusFailed = 2;
+  TentacleWirelessSyncStatusFailed(2),
 
   /// Wireless sync has been successful for this device
-  static const int TentacleWirelessSyncStatusSuccess = 3;
+  TentacleWirelessSyncStatusSuccess(3);
+
+  final int value;
+  const TentacleWirelessSyncStatus(this.value);
+
+  static TentacleWirelessSyncStatus fromValue(int value) => switch (value) {
+        0 => TentacleWirelessSyncStatusNotStarted,
+        1 => TentacleWirelessSyncStatusStarted,
+        2 => TentacleWirelessSyncStatusFailed,
+        3 => TentacleWirelessSyncStatusSuccess,
+        _ => throw ArgumentError(
+            "Unknown value for TentacleWirelessSyncStatus: $value"),
+      };
+}
+
+/// @brief
+/// Timecode data received from a Bluetooth advertisement packet.
+///
+/// Also see `TentacleTimecode.c`
+@ffi.Packed(1)
+final class TentacleTimecode extends ffi.Struct {
+  /// Hour of timecode.
+  @ffi.Uint8()
+  external int hour;
+
+  /// Minute of timecode.
+  @ffi.Uint8()
+  external int minute;
+
+  /// Second of timecode.
+  @ffi.Uint8()
+  external int second;
+
+  /// Frame of timecode.
+  @ffi.Uint8()
+  external int frame;
+
+  /// Microseconds.
+  @ffi.Uint32()
+  external int microsecond;
+
+  /// @brief Timestamp of when this timecode has been received, in seconds.
+  ///
+  /// On Apple Darwin, [machAbsoluteTime](https://github.com/apple/darwin-xnu/blob/0a798f6738bc1db01281fc08ae024145e84df927/osfmk/arm/rtclock.c#L162) is used.
+  ///
+  /// On Android, [ScanResult.getTimestampNanos()](https://developer.android.com/reference/android/bluetooth/le/ScanResult.html#getTimestampNanos()) is used.
+  ///
+  /// Caution: Timestamps are based on the boot time of the device and invalidated on device reboot.
+  @ffi.Double()
+  external double receivedTimestamp;
 }
 
 /// @brief
@@ -563,8 +708,11 @@ final class TentacleAdvertisementUserBits extends ffi.Struct {
   external int binaryGroup;
 
   /// Tentacle user bits format, see enum `TentacleUserBitsFormat`
-  @ffi.Int32()
-  external int format;
+  @ffi.UnsignedInt()
+  external int formatAsInt;
+
+  TentacleUserBitsFormat get format =>
+      TentacleUserBitsFormat.fromValue(formatAsInt);
 }
 
 /// @brief
@@ -574,30 +722,46 @@ final class TentacleAdvertisementUserBits extends ffi.Struct {
 /// This is a bit field, for example 0x90 corresponds to
 /// `TentacleUserBitsFormatFixed` and `TentacleUserBitsFormatFromSource`
 /// being set.
-abstract class TentacleUserBitsFormat {
+enum TentacleUserBitsFormat {
   /// Fixed preset value was set
-  static const int TentacleUserBitsFormatFixed = 16;
+  TentacleUserBitsFormatFixed(16),
 
   /// RTC format DDMMYY
-  static const int TentacleUserBitsFormatDDMMYY = 33;
+  TentacleUserBitsFormatDDMMYY(33),
 
   /// RTC format MMDDYY
-  static const int TentacleUserBitsFormatMMDDYY = 34;
+  TentacleUserBitsFormatMMDDYY(34),
 
   /// RTC format DDMMYYYY
-  static const int TentacleUserBitsFormatDDMMYYYY = 35;
+  TentacleUserBitsFormatDDMMYYYY(35),
 
   /// RTC format MMDDYYYY
-  static const int TentacleUserBitsFormatMMDDYYYY = 36;
+  TentacleUserBitsFormatMMDDYYYY(36),
 
   /// RTC format YYMMDD
-  static const int TentacleUserBitsFormatYYMMDD = 37;
+  TentacleUserBitsFormatYYMMDD(37),
 
   /// RTC format  YYYYMMDD
-  static const int TentacleUserBitsFormatYYYYMMDD = 38;
+  TentacleUserBitsFormatYYYYMMDD(38),
 
   /// User bits originate ("taken over") from external timecode source
-  static const int TentacleUserBitsFormatFromSource = 128;
+  TentacleUserBitsFormatFromSource(128);
+
+  final int value;
+  const TentacleUserBitsFormat(this.value);
+
+  static TentacleUserBitsFormat fromValue(int value) => switch (value) {
+        16 => TentacleUserBitsFormatFixed,
+        33 => TentacleUserBitsFormatDDMMYY,
+        34 => TentacleUserBitsFormatMMDDYY,
+        35 => TentacleUserBitsFormatDDMMYYYY,
+        36 => TentacleUserBitsFormatMMDDYYYY,
+        37 => TentacleUserBitsFormatYYMMDD,
+        38 => TentacleUserBitsFormatYYYYMMDD,
+        128 => TentacleUserBitsFormatFromSource,
+        _ => throw ArgumentError(
+            "Unknown value for TentacleUserBitsFormat: $value"),
+      };
 }
 
 /// @brief
