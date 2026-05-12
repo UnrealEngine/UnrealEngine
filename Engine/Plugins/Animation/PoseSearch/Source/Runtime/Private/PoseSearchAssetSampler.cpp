@@ -271,6 +271,11 @@ void FAnimationAssetSampler::Init(const UAnimationAsset* InAnimationAsset, const
 		if (!AnimationAssetPtr->GetPackage()->HasAnyPackageFlags(PKG_Cooked))
 		{
 			PlatformHash = AnimSequence->GetDerivedDataKeyHash(TargetPlatform);
+			
+			if (bEnforceCompressedDataSampling)
+			{
+				ensureAlwaysMsgf(AnimSequence->HasCompressedDataForPlatform(TargetPlatform), TEXT("AnimationAssetSampler initialized to forcefully sample compressed animation data, but none is currently available for the target-platform"));
+			}
 		}
 	}
 #endif
