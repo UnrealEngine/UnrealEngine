@@ -12,10 +12,8 @@
 
 #include "Nodes/PVGrowerSettings.h"
 
-#include "Input/Reply.h"
 #include "Misc/Attribute.h"
 #include "Styling/AppStyle.h"
-#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/SLeafWidget.h"
 #include "Widgets/Views/STableViewBase.h"
@@ -563,52 +561,6 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 				.Visibility(PresetVis);
 		}
 
-		TArray<TWeakObjectPtr<UObject>> SelectedObjects;
-		DetailBuilder.GetObjectsBeingCustomized(SelectedObjects);
-
-		SettingsCategory.AddCustomRow(LOCTEXT("SaveToPreset", "Save to Preset"))
-		.Visibility(PresetVis)
-		.WholeRowContent()
-		[
-			SNew(SButton)
-			.Text(LOCTEXT("SaveToPreset", "Save to Preset"))
-			.OnClicked_Lambda([SelectedObjects]()
-			{
-				for (const TWeakObjectPtr<UObject>& WeakObj : SelectedObjects)
-				{
-					if (UObject* Obj = WeakObj.Get())
-					{
-						if (UFunction* Func = Obj->FindFunction(FName("SaveToPreset")))
-						{
-							Obj->ProcessEvent(Func, nullptr);
-						}
-					}
-				}
-				return FReply::Handled();
-			})
-		];
-
-		SettingsCategory.AddCustomRow(LOCTEXT("ApplyToSelectedPreset", "Apply to Selected Preset"))
-		.Visibility(PresetVis)
-		.WholeRowContent()
-		[
-			SNew(SButton)
-			.Text(LOCTEXT("ApplyToSelectedPreset", "Apply to Selected Preset"))
-			.OnClicked_Lambda([SelectedObjects]()
-			{
-				for (const TWeakObjectPtr<UObject>& WeakObj : SelectedObjects)
-				{
-					if (UObject* Obj = WeakObj.Get())
-					{
-						if (UFunction* Func = Obj->FindFunction(FName("ApplyToSelectedPreset")))
-						{
-							Obj->ProcessEvent(Func, nullptr);
-						}
-					}
-				}
-				return FReply::Handled();
-			})
-		];
 	}
 
 }

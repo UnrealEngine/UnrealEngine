@@ -33,6 +33,7 @@ public:
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
+	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGDataTypeIdentifier GetInputPinTypeIdentifier() const override;
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
 	virtual FPCGElementPtr CreateElement() const override;
@@ -47,12 +48,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = Preset)
 	TObjectPtr<UProceduralVegetationGrowerPreset> Preset;
 
-	UFUNCTION(CallInEditor, Category = Preset, meta = (DisplayName = "Save to preset"))
-	void SaveToPreset() const;
-
-	UFUNCTION(CallInEditor, Category = Preset, meta = (DisplayName = "Apply to selected preset"))
-	void ApplyToSelectedPreset() const;
-	
 	UPROPERTY()
 	bool bUseSplitPoints = false;
 

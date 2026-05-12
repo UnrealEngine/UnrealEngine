@@ -2,7 +2,6 @@
 
 #include "PVGrowerSettings.h"
 
-#include "PCGAssetExporterUtils.h"
 #include "ProceduralVegetationModule.h"
 #include "PVCommon.h"
 #include "GrowerSettings/PVGrowerPhyllotaxySettings.h"
@@ -11,6 +10,7 @@
 #include "Data/PCGBasePointData.h"
 #include "DataAssets/ProceduralVegetationGrowerPreset.h"
 #include "DataTypes/PVGrowerSettingsData.h"
+#include "DataTypes/PVGrowerParamsData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Implementations/PVSeedGenerator.h"
 #include "Implementations/PVLightDetection.h"
@@ -306,6 +306,18 @@ TArray<FPCGPinProperties> UPVGrowerSettings::InputPinProperties() const
 	return Properties;
 }
 
+TArray<FPCGPinProperties> UPVGrowerSettings::OutputPinProperties() const
+{
+	TArray<FPCGPinProperties> Properties = Super::OutputPinProperties();
+
+	FPCGPinProperties& ParamsPin = Properties.Emplace_GetRef(PV::Pins::GrowerParamsOutputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerParams::AsId() });
+	ParamsPin.SetAdvancedPin();
+	ParamsPin.SetAllowMultipleConnections(true);
+	ParamsPin.bAllowMultipleData = false;
+
+	return Properties;
+}
+
 FPCGDataTypeIdentifier UPVGrowerSettings::GetInputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
@@ -320,31 +332,6 @@ FPCGDataTypeIdentifier UPVGrowerSettings::GetOutputPinTypeIdentifier() const
 FPCGElementPtr UPVGrowerSettings::CreateElement() const
 {
 	return MakeShared<FPVGrowerElement>();
-}
-
-void UPVGrowerSettings::SaveToPreset() const
-{
-	FPCGAssetExporterParameters ExportParams;
-	ExportParams.bOpenSaveDialog = true;
-	
-	UPCGAssetExporterUtils::CreateAsset<UProceduralVegetationGrowerPreset>(ExportParams, [this](const FString&, UObject* Asset)
-	{
-		if (UProceduralVegetationGrowerPreset* GrowerPreset = Cast<UProceduralVegetationGrowerPreset>(Asset))
-		{
-			GrowerPreset->GrowthParams = GrowerParams;	
-		}
-
-		return true;
-		
-	}, nullptr);
-}
-
-void UPVGrowerSettings::ApplyToSelectedPreset() const
-{
-	if (Preset)
-	{
-		Preset->GrowthParams = GrowerParams;
-	}
 }
 
 bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
@@ -481,6 +468,12 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 		}
 
+		UPVGrowerParamsData* OutParamsData = FPCGContext::NewObject_AnyThread<UPVGrowerParamsData>(InContext);
+		OutParamsData->Params = GrowerParams;
+		FPCGTaggedData& GrowthParamsOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
+		GrowthParamsOutput.Data = OutParamsData;
+		GrowthParamsOutput.Pin = PV::Pins::GrowerParamsOutputLabel;
+		
 		const TArray<FPCGTaggedData>& Inputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 		if (Inputs.IsValidIndex(0))
 		{
@@ -501,7 +494,9 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 				UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 				OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
 		
-				InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
+				FPCGTaggedData& GrowthOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
+				GrowthOutput.Data = OutManagedArrayCollectionData;
+				GrowthOutput.Pin = PCGPinConstants::DefaultOutputLabel;
 			}
 			else
 			{
@@ -511,14 +506,16 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 		else
 		{
 			FManagedArrayCollection OutCollection;
-		
+
 			FPVSeedPoint SeedPoint;
 			FPVGrower::Grow(SeedPoint, GrowerParams, OutCollection, Settings->bUseSplitPoints);
-			
+
 			UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
-		
-			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
+
+			FPCGTaggedData& GrowthOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
+			GrowthOutput.Data = OutManagedArrayCollectionData;
+			GrowthOutput.Pin = PCGPinConstants::DefaultOutputLabel;
 		}
 	}
 	else
