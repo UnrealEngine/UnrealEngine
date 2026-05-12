@@ -388,10 +388,6 @@ void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstanc
 	CompileParams.CallbackNative = InCustomizableObjectCompilationDelegate;
 	CompileParams.CompileOnlySelectedInstance = bPerformPartialCompilation ? &InTargetInstance : nullptr;
 	CompileParams.TextureCompression =  ECustomizableObjectTextureCompression::HighQuality;
-
-	// Decide if the recompilation should be forced or not based on the Texture quality settings used in the last compilation
-	CompileParams.bSkipIfCompiled = false;
-	CompileParams.bSkipIfNotOutOfDate = false;
 	
 	const UCustomizableObjectPrivate* CustomizableObjectPrivate = CustomizableObject->GetPrivate();
 	if (ensure(CustomizableObjectPrivate))
@@ -399,10 +395,7 @@ void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstanc
 		if (const UModelResources* ModelResources = CustomizableObjectPrivate->GetModelResources())
 		{
 			// Force the recompilation if the last compilation was not using high quality texture compression settings
-			const bool bShouldRecompileTheCO = !ModelResources->bCompiledWithHDTextureCompression;
-			
-			CompileParams.bSkipIfCompiled = !bShouldRecompileTheCO;
-			CompileParams.bSkipIfNotOutOfDate = !bShouldRecompileTheCO;
+			CompileParams.bSkipIfNotOutOfDate = ModelResources->bCompiledWithHDTextureCompression;
 		}
 	}
 

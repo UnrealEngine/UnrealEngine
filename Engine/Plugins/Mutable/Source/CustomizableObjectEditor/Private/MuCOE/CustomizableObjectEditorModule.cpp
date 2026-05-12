@@ -106,6 +106,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Nodes/CONodeMutableSkeletalMeshMake.h"
 #include "Nodes/CONodeMutableSkeletalMeshModify.h"
+#include "Engine/CompositeDataTable.h"
 
 class AActor;
 class FString;
@@ -1107,6 +1108,18 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 								const FSoftObjectPtr& Path = SoftObjectProperty->GetPropertyValue(CellData);
 								AddObjectSoft(Path.ToSoftObjectPath());
 							}
+						}
+					}
+				}
+
+				if (UCompositeDataTable* CompositeDataTable = Cast<UCompositeDataTable>(DataTable))
+				{
+					const TArray<UDataTable*>& ParentTables = CompositeDataTable->GetParentTables();
+					for (UDataTable* ParentTable : ParentTables)
+					{
+						if (ParentTable)
+						{
+							AddObject(ParentTable);
 						}
 					}
 				}
