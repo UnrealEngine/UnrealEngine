@@ -702,7 +702,7 @@ namespace BuildPatchServices
 					return false;
 				}
 				// We routed through a temp buffer, copy out as necessary.
-				FMemory::Memcpy(InDestinationBuffer.GetData(), TempDestinationBuffer.GetData(), InDestinationBuffer.GetSize());
+				FMemory::Memcpy(InDestinationBuffer.GetData(), HashCheckBuffer.GetData(), InDestinationBuffer.GetSize());
 			}
 
 			return bHashMatches;
