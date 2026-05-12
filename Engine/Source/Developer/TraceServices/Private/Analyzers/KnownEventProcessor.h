@@ -144,7 +144,7 @@ public:
 
 	void OnAnalysisBegin(const UE::Trace::IAnalyzer::FOnAnalysisContext& Context);
 	void OnAnalysisEnd();
-	void OnNewEvent(uint32 EventId, const ANSICHAR* LoggerName, const ANSICHAR* EventName);
+	void OnNewEvent(const UE::Trace::IAnalyzer::FEventTypeInfo& TypeInfo);
 	void OnEvent(uint32 EventId, const UE::Trace::IAnalyzer::FOnEventContext& Context);
 
 private:
@@ -172,6 +172,7 @@ private:
 
 	TArray<FKnownEvent> KnownEvents; // [EKnownEvent::Count]
 	TArray<EKnownEvent> KnownEventMap; // index == EventId --> EKnownEvent; [MaxKnownEventId + 1]
+	TSet<uint32> CycleEvents; // events with a uint64 "Cycle" field.
 
 	TMap<uint32, FThreadInfo> ThreadMap; // ThreadId --> FThreadInfo
 

@@ -173,12 +173,19 @@ void FKnownEventProcessor::OnAnalysisEnd()
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FKnownEventProcessor::OnNewEvent(uint32 EventId, const ANSICHAR* LoggerName, const ANSICHAR* EventName)
+void FKnownEventProcessor::OnNewEvent(const UE::Trace::IAnalyzer::FEventTypeInfo& TypeInfo)
 {
+	const uint32 EventId = TypeInfo.GetId();
 	if (!ensure(EventId <= MaxKnownEventId))
 	{
 		return;
 	}
+
+	const ANSICHAR* LoggerName = TypeInfo.GetLoggerName();
+	check(LoggerName != nullptr);
+
+	const ANSICHAR* EventName = TypeInfo.GetName();
+	check(EventName != nullptr);
 
 	#define BEGIN_KNOWN_LOGGER(_Name) \
 		if (FCStringAnsi::Strcmp(LoggerName, _Name) == 0) \
@@ -317,6 +324,21 @@ void FKnownEventProcessor::OnNewEvent(uint32 EventId, const ANSICHAR* LoggerName
 	#undef BEGIN_KNOWN_LOGGER
 	#undef KNOWN_EVENT
 	#undef END_KNOWN_LOGGER
+
+	const uint32 FieldCount = TypeInfo.GetFieldCount();
+	for (uint32 FieldIndex = 0; FieldIndex < FieldCount; ++FieldIndex)
+	{
+		const UE::Trace::IAnalyzer::FEventFieldInfo& FieldInfo = *(TypeInfo.GetFieldInfo(FieldIndex));
+		if (!FieldInfo.IsArray() &&
+			FieldInfo.GetType() == UE::Trace::IAnalyzer::FEventFieldInfo::EType::Integer &&
+			!FieldInfo.IsSigned() &&
+			FieldInfo.GetTypeSize() == 8 &&
+			FCStringAnsi::Strcmp(FieldInfo.GetName(), "Cycle") == 0)
+		{
+			CycleEvents.Add(EventId);
+			break;
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -332,7 +354,15 @@ void FKnownEventProcessor::OnEvent(uint32 EventId, const UE::Trace::IAnalyzer::F
 		if (Event.Callback)
 		{
 			Event.Callback(Context);
+			return;
 		}
+	}
+
+	// Events with a uint64 "Cycle" field...
+	if (CycleEvents.Contains(EventId))
+	{
+		const uint64 Cycle = Context.EventData.GetValue<uint64>("Cycle");
+		OnUpdateThreadTime(Context.ThreadInfo.GetId(), Context, Cycle);
 	}
 }
 
