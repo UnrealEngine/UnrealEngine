@@ -148,6 +148,14 @@ enum class EDerivativeAxis : unsigned char
 	X, Y,
 };
 
+// Returns a stable per-type opaque token unique to T, suitable for type-identity checks without RTTI.
+template <typename T>
+uintptr_t GetTypeToken()
+{
+	static const uint8 Token = 0;
+	return reinterpret_cast<uintptr_t>(&Token);
+}
+
 } // namespace MIR
 
 #endif // #if WITH_EDITOR

@@ -274,6 +274,14 @@ struct FValue
 	// Tries to cast this value to specified type T and returns the casted pointer, if possible (nullptr otherwise).
 	template <typename T>
 	const T* As() const { return IsA(T::TypeKind) ? static_cast<const T*>(this) : nullptr; }
+
+	// If this value is an FExtern whose definition type is TDefinition, returns a pointer to that definition. Returns nullptr otherwise.
+	template <typename TDefinition>
+	TDefinition* AsExternDefinition();
+
+	// If this value is an FExtern whose definition type is TDefinition, returns a pointer to that definition. Returns nullptr otherwise.
+	template <typename TDefinition>
+	const TDefinition* AsExternDefinition() const;
 };
 
 // Tries to cast a value to a derived type.
@@ -290,6 +298,20 @@ template <typename T>
 const T* As(const FValue* Value)
 {
 	return Value && Value->IsA(T::TypeKind) ? static_cast<const T*>(Value) : nullptr;
+}
+
+// If Value is non-null and is an FExtern whose definition type is TDefinition, returns a pointer to that definition. Returns nullptr otherwise.
+template <typename TDefinition>
+TDefinition* AsExternDefinition(FValue* Value)
+{
+	return Value ? Value->AsExternDefinition<TDefinition>() : nullptr;
+}
+
+// If Value is non-null and is an FExtern whose definition type is TDefinition, returns a pointer to that definition. Returns nullptr otherwise.
+template <typename TDefinition>
+const TDefinition* AsExternDefinition(const FValue* Value)
+{
+	return Value ? Value->AsExternDefinition<TDefinition>() : nullptr;
 }
 
 // Casts a value to an instruction.
@@ -692,6 +714,12 @@ struct FExternImpl
 	// The byte size of the whole Extern value.
 	uint32 ByteSize;
 
+	// Stable per-definition-type token for safe downcasting (see AsExternDefinition).
+	uintptr_t DefinitionTypeTag;
+
+	// Returns a const pointer to the TDefinition subobject, performing the layout-correct downcast.
+	const void* (*GetDefinition)(const FExtern* Extern);
+
 	// Pointers to the trampoline functions to the user definition methods.
 	// Note: it implements the CExternDefinition plus all optional functions
 	TConstArrayView<FValue*> (*GetArguments)(const FExtern* Extern);
@@ -732,6 +760,21 @@ struct FExtern : TInstruction<VK_Extern, 0>
 	// See `MIR::CExternDefinition`
 	void EmitDebugInfo(FString& Out) const { Impl->EmitDebugInfo(this, Out); }
 };
+
+template <typename TDefinition>
+TDefinition* FValue::AsExternDefinition()
+{
+	return const_cast<TDefinition*>(MIR::AsExternDefinition<TDefinition>(static_cast<const FValue*>(this)));
+}
+
+template <typename TDefinition>
+const TDefinition* FValue::AsExternDefinition() const
+{
+	const FExtern* Extern = As<FExtern>();
+	return Extern && Extern->Impl->DefinitionTypeTag == GetTypeToken<TDefinition>()
+		? static_cast<const TDefinition*>(Extern->Impl->GetDefinition(Extern))
+		: nullptr;
+}
 
 // Operator enumeration.
 //

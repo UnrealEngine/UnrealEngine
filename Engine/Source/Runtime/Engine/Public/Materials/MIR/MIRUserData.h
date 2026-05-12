@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Materials/MIR/MIRUtils.h"
+#include "Materials/MIR/MIRCommon.h"
 #include "Containers/Map.h"
 #include "Misc/MemStack.h"
 #include "Misc/Optional.h"
@@ -79,11 +79,7 @@ struct FUserData
 	
 	// Stable per-type integer used as half of the lookup key.
 	template <typename T>
-	static uintptr_t GetTypeId()
-	{
-		static const uint8 Id = 0;
-		return reinterpret_cast<uintptr_t>(&Id);
-	}
+	static uintptr_t GetTypeId() { return MIR::GetTypeToken<T>(); }
 
 	// Backing allocator from which all owned values and bookkeeping nodes are taken.
 	FMemStackBase& Allocator;

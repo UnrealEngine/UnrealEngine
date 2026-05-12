@@ -1129,6 +1129,13 @@ struct TConcreteExternInterface
 	{
 		.ByteSize = (uint32)sizeof(TMyConcreteExtern),
 
+		.DefinitionTypeTag = GetTypeToken<TDefinition>(),
+
+		.GetDefinition = +[] (const FExtern* Extern) -> const void*
+		{
+			return static_cast<const TDefinition*>(static_cast<const TMyConcreteExtern*>(Extern));
+		},
+
 		.GetArguments = +[] (const FExtern* Extern) -> TConstArrayView<FValue*>
 		{
 			if constexpr (TNumArguments > 0)
