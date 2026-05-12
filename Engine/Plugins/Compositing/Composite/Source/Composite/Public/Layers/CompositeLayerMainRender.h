@@ -33,12 +33,10 @@ public:
 	 *
 	 * Additional Ultimatte requirements:
 	 * - "Encoding Override" should be set to "Linear" on the (alpha) key media source to avoid color decoding.
-	 * - On the Plate layer feeding the composite meshes, the masking pass receiving the (alpha) key will have:
-	 *      - Premultiplied In Display Space: true
-	 *      - Invert: true
+	 * - On the Plate layer feeding the composite meshes, use an Ultimatte Masking pass to mask the fill texture with the alpha key texture.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
-	bool bBlendInDisplaySpace = false;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay, meta = (DisplayName = "Ultimatte Blend"))
+	bool bUltimatteBlend = false;
 };
 
 #undef UE_API

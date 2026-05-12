@@ -146,7 +146,7 @@ float4 BiasedDiv(float4 A, float4 B, float Eps)
     return max(0.0, (A + Eps) / (B + Eps));
 }
 
-// Encode RGB to sRGB for display-space blending; un-premultiplies first so the operand at blend is encode(straight)*alpha rather than encode(straight*alpha) - sRGB encoding is non-linear so the two diverge for fractional alpha. Inputs are expected linear-premult (engine convention; masking-pass output for Ultimatte content is converted upstream via bPremultipliedInDisplaySpace).
+// Encode RGB to sRGB for display-space blending; un-premultiplies first so the operand at blend is encode(straight)*alpha rather than encode(straight*alpha) - sRGB encoding is non-linear so the two diverge for fractional alpha. Inputs are expected linear-premult (engine convention; masking-pass output for Ultimatte content is converted upstream via the Ultimatte Blend option on the masking pass).
 float3 EncodeForDisplayBlend(float4 Color)
 {
     return LinearToSrgb(Unpremult(Color)) * Color.a;
