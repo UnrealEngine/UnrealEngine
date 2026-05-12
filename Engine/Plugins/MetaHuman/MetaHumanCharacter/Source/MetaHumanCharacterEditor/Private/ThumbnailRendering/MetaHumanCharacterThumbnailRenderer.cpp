@@ -17,6 +17,10 @@
 #include "SkeletalRenderPublic.h"
 #include "Engine/Level.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "AssetCompilingManager.h"
+#include "ShaderCompiler.h"
+#include "RenderingThread.h"
+#include "Engine/SkeletalMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCharacterThumbnailRenderer)
 
@@ -163,10 +167,44 @@ void FMetaHumanCharacterThumbnailScene::CreatePreview(UMetaHumanCharacter* InCha
 	USkeletalMeshComponent* BodyComp = const_cast<USkeletalMeshComponent*>(static_cast<const USkeletalMeshComponent*>(PreviewActor->GetBodyComponent()));
 	BodyComp->SetMaterial(0, BodyPreviewMaterialInstance);
 
+	// Wait for any async-built skel mesh render data. Save Preset duplicates the character which
+	// triggers a fresh build of FaceMesh/BodyMesh; thumbnail draw can otherwise race the build
+	// and the scene proxy renders the world grid fallback.
+	{
+		TArray<UObject*> ObjectsToFinish;
+		if (USkeletalMesh* FaceMesh = FaceComp->GetSkeletalMeshAsset())
+		{
+			ObjectsToFinish.Add(FaceMesh);
+		}
+		if (USkeletalMesh* BodyMesh = BodyComp->GetSkeletalMeshAsset())
+		{
+			ObjectsToFinish.Add(BodyMesh);
+		}
+		FAssetCompilingManager::Get().FinishCompilationForObjects(ObjectsToFinish);
+	}
+
+	// Wait for parent material shaders. Fresh MIDs from GetHead/BodyPreviewMaterialInstance
+	// may have parents whose shaders are still compiling, which renders as world grid.
+	if (GShaderCompilingManager)
+	{
+		GShaderCompilingManager->FinishAllCompilation();
+	}
+
+	// Mirror UpdateActorsSkinPreviewMaterial behavior: mark dirty + bounds update so the
+	// proxy is recreated with the new override materials.
+	FaceComp->MarkRenderStateDirty();
+	FaceComp->UpdateBounds();
+	BodyComp->MarkRenderStateDirty();
+	BodyComp->UpdateBounds();
+
 	// Force render thread to pick up material changes at once - if we don't do this
 	// on the first run (when the scene is initiated) we'll end up with world grid
 	// materials on the skeletal meshes.
 	GetWorld()->SendAllEndOfFrameUpdates();
+
+	// Block until enqueued render commands flush so the thumbnail readback sees the
+	// updated proxies, not the previous-frame state.
+	FlushRenderingCommands();
 }
 
 void FMetaHumanCharacterThumbnailScene::DestroyPreview()
