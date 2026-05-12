@@ -7,6 +7,7 @@
 #include "Dataflow/DataflowCore.h"
 #include "Dataflow/DataflowCoreNodes.h"
 #include "Dataflow/DataflowObject.h"
+#include "Dataflow/DataflowAnyTypeRegistry.h"
 #include "GeometryCollection/Facades/CollectionRenderingFacade.h"
 #include "Logging/LogMacros.h"
 #include "Textures/SlateIcon.h"
@@ -419,6 +420,76 @@ bool UDataflowEdNode::SupportsEditablePinType(const UEdGraphPin& Pin)
 				|| (Pintype == TDataflowPolicyTypeName<FString>::GetName())
 				;
 		}
+	}
+	return false;
+}
+
+TSharedPtr<UE::Dataflow::FGraph> UDataflowEdNode::GetDataflowGraphFromPin(const UEdGraphPin& Pin)
+{
+	if (UDataflowEdNode* EdNode = Cast<UDataflowEdNode>(Pin.GetOwningNode()))
+	{
+		return EdNode->DataflowGraph;
+	}
+	return {};
+}
+
+TSharedPtr<const FDataflowNode> UDataflowEdNode::GetDataflowNodeFromPin(const UEdGraphPin& Pin)
+{
+	if (UDataflowEdNode* EdNode = Cast<UDataflowEdNode>(Pin.GetOwningNode()))
+	{
+		return EdNode->GetDataflowNode();
+	}
+	return {};
+}
+
+const FDataflowInput* UDataflowEdNode::GetDataflowInputFromPin(const UEdGraphPin& Pin)
+{
+	if (TSharedPtr<const FDataflowNode> DataflowNode = GetDataflowNodeFromPin(Pin))
+	{
+		if (Pin.Direction == EEdGraphPinDirection::EGPD_Input)
+		{
+			return DataflowNode->FindInput(Pin.PinName);
+		}
+	}
+	return nullptr;
+}
+
+const FDataflowOutput* UDataflowEdNode::GetDataflowOutputFromPin(const UEdGraphPin& Pin)
+{
+	if (TSharedPtr<const FDataflowNode> DataflowNode = GetDataflowNodeFromPin(Pin))
+	{
+		if (Pin.Direction == EEdGraphPinDirection::EGPD_Output)
+		{
+			return DataflowNode->FindOutput(Pin.PinName);
+		}
+	}
+	return nullptr;
+}
+
+bool UDataflowEdNode::CanConnectPins(const UEdGraphPin& OutputPin, const UEdGraphPin& InputPin)
+{
+	ensure(OutputPin.Direction == EEdGraphPinDirection::EGPD_Output && InputPin.Direction == EEdGraphPinDirection::EGPD_Input);
+
+	const TSharedPtr<UE::Dataflow::FGraph> Graph = GetDataflowGraphFromPin(OutputPin);
+	const FDataflowOutput* Output = GetDataflowOutputFromPin(OutputPin);
+	const FDataflowInput* Input = GetDataflowInputFromPin(InputPin);
+	if (Graph && Output && Input)
+	{
+		return Graph->CanConnect(*Output, *Input);
+	}
+	return false;
+}
+
+bool UDataflowEdNode::CanConvertPins(const UEdGraphPin& OutputPin, const UEdGraphPin& InputPin)
+{
+	ensure(OutputPin.Direction == EEdGraphPinDirection::EGPD_Output && InputPin.Direction == EEdGraphPinDirection::EGPD_Input);
+
+	const FDataflowOutput* Output = GetDataflowOutputFromPin(OutputPin);
+	const FDataflowInput* Input = GetDataflowInputFromPin(InputPin);
+	if (Output && Input)
+	{
+		const FName AutoConvertNodeName = UE::Dataflow::FAnyTypesRegistry::GetAutoConvertNodeTypeStatic(Output->GetType(), Input->GetType());
+		return AutoConvertNodeName != NAME_None;
 	}
 	return false;
 }
@@ -932,9 +1003,9 @@ void UDataflowEdNode::AutowireNewNode(UEdGraphPin* FromPin)
 		{
 			for (UEdGraphPin* InputPin : this->GetAllPins())
 			{
-				if (InputPin->Direction == EEdGraphPinDirection::EGPD_Input)
+				if (InputPin && InputPin->Direction == EEdGraphPinDirection::EGPD_Input)
 				{
-					if (this->PinIsCompatibleWithType(*InputPin, FromPin->PinType))
+					if (UDataflowEdNode::CanConnectPins(*FromPin, *InputPin))
 					{
 						if (EdGraph->GetSchema()->TryCreateConnection(FromPin, InputPin))
 						{
@@ -950,9 +1021,9 @@ void UDataflowEdNode::AutowireNewNode(UEdGraphPin* FromPin)
 		{
 			for (UEdGraphPin* OutputPin : this->GetAllPins())
 			{
-				if (OutputPin->Direction == EEdGraphPinDirection::EGPD_Output)
+				if (OutputPin && OutputPin->Direction == EEdGraphPinDirection::EGPD_Output)
 				{
-					if (this->PinIsCompatibleWithType(*OutputPin, FromPin->PinType))
+					if (UDataflowEdNode::CanConnectPins(*OutputPin, *FromPin))
 					{
 						if (EdGraph->GetSchema()->TryCreateConnection(FromPin, OutputPin))
 						{
