@@ -173,7 +173,9 @@ void UPCGWorldVolumetricData::Initialize(IPCGGraphExecutionSource* InExecutionSo
 }
 
 IPCGGraphExecutionSource* UPCGWorldVolumetricData::GetOriginatingSource() const
-{ 
+{
+	// Need to guard the resolve object against GC
+	FGCScopeGuard Guard{};
 	return Cast<IPCGGraphExecutionSource>(OriginatingObject.ResolveObject()); 
 }
 
@@ -357,6 +359,8 @@ void UPCGWorldRayHitData::Initialize(IPCGGraphExecutionSource* InExecutionSource
 
 IPCGGraphExecutionSource* UPCGWorldRayHitData::GetOriginatingSource() const
 {
+	// Need to guard the resolve object against GC
+	FGCScopeGuard Guard{};
 	return Cast<IPCGGraphExecutionSource>(OriginatingObject.ResolveObject());
 }
 
