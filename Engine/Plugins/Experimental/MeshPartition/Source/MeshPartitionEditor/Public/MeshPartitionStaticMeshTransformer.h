@@ -6,6 +6,7 @@
 
 #include "Engine/StaticMesh.h"
 #include "MeshPartitionDefinition.h"
+#include "MeshPartitionMeshSkirt.h"
 #include "MeshPartitionTransformer.h"
 #include "Engine/CollisionProfile.h"
 
@@ -53,6 +54,12 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "Static Mesh")
 	bool bCanEverAffectNavigation = false;
+
+	UPROPERTY(EditAnywhere, Category = "Static Mesh|Skirt")
+	bool bApplyMeshSkirt = false;
+
+	UPROPERTY(EditAnywhere, Category = "Static Mesh|Skirt", meta = (EditCondition = "bApplyMeshSkirt"))
+	FMeshSkirtSettings MeshSkirtSettings;
 
 	UPROPERTY(EditAnywhere, Category = "Nanite")
 	bool bUseNanite = true;

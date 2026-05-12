@@ -10,6 +10,8 @@
 #include "MeshPartitionEditorUtils.h"
 #include "MeshPartitionCompiledSection.h"
 #include "MeshPartitionMeshBuilder.h"
+#include "MeshPartitionMeshData.h"
+#include "MeshPartitionMeshSkirt.h"
 #include "MeshPartitionPreviewSection.h"
 #include "MeshPartitionStaticMeshDescriptor.h"
 
@@ -80,6 +82,16 @@ void FStaticMeshTransformer::GatherDependencies(MeshPartition::IDependencyInterf
 	InDependencies += LODStreaming;
 	InDependencies += NumStreamedLODs;
 	InDependencies += bCanEverAffectNavigation;
+	InDependencies += bApplyMeshSkirt;
+	if (bApplyMeshSkirt)
+	{
+		InDependencies += MeshSkirtSettings.Width;
+		InDependencies += MeshSkirtSettings.PushDown;
+		InDependencies += MeshSkirtSettings.PushMethod;
+		InDependencies += MeshSkirtSettings.PushDirection;
+		InDependencies += MeshSkirtSettings.VertexSnapTolerance;
+		InDependencies += MeshSkirtSettings.BoundaryMinPerimeter;
+	}
 	InDependencies += bUseNanite;
 	InDependencies += NaniteFallbackMode;
 	InDependencies += NaniteFallbackTarget;
@@ -159,14 +171,37 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 		UE_LOGF(LogMegaMeshEditor, Error, "Cannot get StaticMesh.");
 		return;
 	}
-	
+
+	const FMeshData* MeshDataToConvert = TransformerUnit.MeshData.Get();
+
+	// if a destructive mutation to the transformer mesh data must be performed,
+	// we must create a local stack-copy of the mesh for that operation.
+	FMeshData ModifiedMeshData;
+	const bool bMustModifyTransformerMesh = TransformerUnit.bShouldRecomputeNormals || bApplyMeshSkirt;
+	if (bMustModifyTransformerMesh)
+	{
+		ModifiedMeshData.Copy(*TransformerUnit.MeshData);
+		
+		if (TransformerUnit.bShouldRecomputeNormals)
+		{
+			ModifiedMeshData.RecomputeNormals();
+		}
+
+		if (bApplyMeshSkirt)
+		{
+			MeshPartition::AddMeshSkirt(ModifiedMeshData, MeshSkirtSettings);
+		}
+		
+		MeshDataToConvert = &ModifiedMeshData;
+	}
+
 	if (LODs.Num() == 0)
 	{
 		StaticMesh->SetNumSourceModels(1);
 		StaticMesh->CreateMeshDescription(0);
 		FStaticMeshSourceModel& SourceModel = StaticMesh->GetSourceModel(0);
-		 	
-		MeshPartition::EditorUtils::BuildSourceModel(SourceModel, *TransformerUnit.MeshData, TransformerUnit.bShouldRecomputeNormals, TransformerUnit.bShouldRecomputeTangents);
+
+		MeshPartition::EditorUtils::BuildSourceModel(SourceModel, *MeshDataToConvert, /*bRecomputeNormals =*/ false, TransformerUnit.bShouldRecomputeTangents);
 		return;
 	}
 
@@ -200,9 +235,9 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 	FStaticMeshSourceModel& FullResMeshDescriptionSourceModel = StaticMesh->GetSourceModel(MeshDescriptionLODIndex);
 	FullResMeshDescription = FullResMeshDescriptionSourceModel.GetCachedMeshDescription();
 
-	if ((FullResMeshDescription != nullptr) && (TransformerUnit.MeshData != nullptr))
+	if ((FullResMeshDescription != nullptr))
 	{
-		TransformerUnit.MeshData->ConvertToMeshDescription(*FullResMeshDescription);
+		MeshDataToConvert->ConvertToMeshDescription(*FullResMeshDescription);
 	}
 
 	check(FullResMeshDescription != nullptr);
@@ -214,7 +249,7 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 		FStaticMeshSourceModel& LODSourceModel = StaticMesh->GetSourceModel(LODIndex);
 
 		FMeshBuildSettings& BuildSettings = LODSourceModel.BuildSettings;
-		BuildSettings.bRecomputeNormals = true;
+		BuildSettings.bRecomputeNormals = false;
 		BuildSettings.bRecomputeTangents = true;
 		BuildSettings.bGenerateLightmapUVs = false;
 		BuildSettings.DistanceFieldResolutionScale = 0.0f;
