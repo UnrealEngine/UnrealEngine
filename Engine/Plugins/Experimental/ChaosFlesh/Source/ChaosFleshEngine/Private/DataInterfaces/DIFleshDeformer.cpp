@@ -427,7 +427,7 @@ FDIFleshDeformerProviderProxy::GatherDispatchData(FDispatchData const& InDispatc
 		// Per vertex half precision floating point mask (amount).
 		//SHADER_PARAMETER(uint32, NumMaskBuffer)
 		//SHADER_PARAMETER_SRV(Buffer<FFloat16>, MaskBuffer)
-		Parameters.NumMaskBuffer = Bindings->GetOffsetsBuffer().GetNumValues();
+		Parameters.NumMaskBuffer = Bindings->GetMaskBuffer().GetNumValues();
 		Parameters.MaskBuffer = Bindings->GetMaskBuffer().ShaderResourceViewRHI;
 	}
 }
