@@ -3,6 +3,7 @@
 using System.Data;
 using System.Data.Common;
 using Dapper;
+using EpicGames.Analytics;
 using EpicGames.Analytics.Generated;
 using HordeServer.Agents;
 using HordeServer.Agents.Leases;
@@ -51,7 +52,7 @@ namespace HordeServer.Analytics
 		{
 			WhereClauseResult whereClause = filter.BuildWhereClause(
 				HordeServer_Jobs_JobSummaryTelemetryGen.StreamId,
-				HordeServer_Jobs_JobSummaryTelemetryGen.CreateTimeUtc,
+				dateColumn: null,
 				HordeServer_Jobs_JobSummaryTelemetryGen.SchemaVersion,
 				Dialect);
 
@@ -115,7 +116,7 @@ namespace HordeServer.Analytics
 		{
 			WhereClauseResult whereClause = filter.BuildWhereClause(
 				HordeServer_VersionControl_Perforce_CommitTelemetryGen.StreamId,
-				HordeServer_VersionControl_Perforce_CommitTelemetryGen.SubmittedAt,
+				dateColumn: null,
 				HordeServer_VersionControl_Perforce_CommitTelemetryGen.SchemaVersion,
 				Dialect);
 
@@ -172,10 +173,10 @@ namespace HordeServer.Analytics
 		/// <returns>The list of issue telemetry records.</returns>
 		public async Task<List<IssueTelemetry>> GetIssuesAsync(StructuredAnalyticsFilter filter, CancellationToken cancellationToken)
 		{
-			// Issues don't have a stream_id column directly - use a date-only filter
+			// Issues don't have a stream_id column directly - filter against the wire-format-guaranteed telemetry_timestamp.
 			WhereClauseBuilder builder = new WhereClauseBuilder(Dialect);
-			builder.AndIfNotNull(filter.MinDate, HordeServer_Issues_IssueTelemetryGen.CreatedAt, ">=", DbType.DateTime);
-			builder.AndIfNotNull(filter.MaxDate, HordeServer_Issues_IssueTelemetryGen.CreatedAt, "<=", DbType.DateTime);
+			builder.AndIfNotNull(filter.MinDate, AbstractTelemetryRecord.TelemetryTimestampColumnName, ">=", DbType.DateTime);
+			builder.AndIfNotNull(filter.MaxDate, AbstractTelemetryRecord.TelemetryTimestampColumnName, "<=", DbType.DateTime);
 			builder.AndIfNotNull(filter.MinSchemaVersion, HordeServer_Issues_IssueTelemetryGen.SchemaVersion, ">=", DbType.Int32);
 			WhereClauseResult whereClause = builder.Build();
 
@@ -409,7 +410,7 @@ namespace HordeServer.Analytics
 		{
 			WhereClauseResult whereClause = filter.BuildWhereClause(
 				HordeServer_Jobs_JobStepRefTelemetryGen.StreamId,
-				HordeServer_Jobs_JobStepRefTelemetryGen.StartTime,
+				dateColumn: null,
 				HordeServer_Jobs_JobStepRefTelemetryGen.SchemaVersion,
 				Dialect);
 
@@ -486,8 +487,8 @@ namespace HordeServer.Analytics
 				}
 				builder.EndGroup();
 			}
-			builder.AndIfNotNull(filter.MinDate, HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.StartTimeUtc, ">=", DbType.DateTime);
-			builder.AndIfNotNull(filter.MaxDate, HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.FinishTimeUtc, "<=", DbType.DateTime);
+			builder.AndIfNotNull(filter.MinDate, AbstractTelemetryRecord.TelemetryTimestampColumnName, ">=", DbType.DateTime);
+			builder.AndIfNotNull(filter.MaxDate, AbstractTelemetryRecord.TelemetryTimestampColumnName, "<=", DbType.DateTime);
 			builder.AndIfNotNull(filter.MinSchemaVersion, HordeServer_Agents_Leases_LeaseCompleteTelemetryGen.SchemaVersion, ">=", DbType.Int32);
 			WhereClauseResult whereClause = builder.Build();
 

@@ -62,6 +62,11 @@ namespace HordeServer.Analytics
 		/// </summary>
 		protected ISqlDialect Dialect => _dataSource.Dialect;
 
+		/// <summary>
+		/// Canonical column name carrying the per-record telemetry timestamp (stamped at construction by <see cref="EpicGames.Analytics.AbstractTelemetryRecord"/>'s ctor and serialized by every sink). Use this for time-range filters and ORDER-BY in consumer queries instead of a string literal.
+		/// </summary>
+		protected const string TelemetryTimestampColumn = EpicGames.Analytics.AbstractTelemetryRecord.TelemetryTimestampColumnName;
+
 		#endregion -- Members --
 
 		#region -- IDisposable Api --

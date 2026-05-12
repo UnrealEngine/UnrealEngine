@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Analytics;
 using HordeServer.Analytics.Schemas;
 
 namespace HordeServer.ClickHouseTelemetry
@@ -46,18 +47,23 @@ namespace HordeServer.ClickHouseTelemetry
 		}
 
 		/// <summary>
-		/// Appends the standard metadata column definitions to a StringBuilder.
-		/// These columns are added to all telemetry tables.
+		/// Appends the standard metadata column definitions to a StringBuilder. These columns are added to every telemetry table the sink manages. The <see cref="AbstractTelemetryRecord.TelemetryTimestampColumnName"/> column is conditionally emitted only when the supplied schema doesn't already declare it (which it does for every <see cref="AbstractTelemetryRecord"/>-derived type via codegen).
 		/// </summary>
-		/// <param name="sb">The StringBuilder to append to</param>
-		public static void AppendMetadataColumnsDdl(System.Text.StringBuilder sb)
+		/// <param name="sb">The StringBuilder to append to.</param>
+		/// <param name="alreadyDeclaredColumns">Column names already present in the schema being CREATE TABLE'd. Used to dedup metadata columns the schema has already provided. Pass null for tables with no schema-side declarations (e.g. the unstructured staging table).</param>
+		public static void AppendMetadataColumnsDdl(System.Text.StringBuilder sb, IReadOnlySet<string>? alreadyDeclaredColumns = null)
 		{
 			sb.AppendLine("    _telemetry_store_id String,");
 			sb.AppendLine("    _app_id Nullable(String),");
 			sb.AppendLine("    _app_version Nullable(String),");
 			sb.AppendLine("    _app_environment Nullable(String),");
 			sb.AppendLine("    _session_id Nullable(String),");
-			sb.AppendLine("    _insert_time DateTime64(3),");
+
+			// telemetry_timestamp is the canonical wire-format column carried on AbstractTelemetryRecord. Codegen-derived schemas already declare it; the unstructured / no-schema case doesn't, in which case the sink enforces it here.
+			if (alreadyDeclaredColumns == null || !alreadyDeclaredColumns.Contains(AbstractTelemetryRecord.TelemetryTimestampColumnName))
+			{
+				sb.AppendLine($"    {AbstractTelemetryRecord.TelemetryTimestampColumnName} DateTime64(3),");
+			}
 		}
 
 		/// <summary>
@@ -67,8 +73,8 @@ namespace HordeServer.ClickHouseTelemetry
 		public static void AppendTableOptionsDdl(System.Text.StringBuilder sb)
 		{
 			sb.AppendLine(") ENGINE = MergeTree()");
-			sb.AppendLine("ORDER BY (_insert_time, _telemetry_store_id)");
-			sb.AppendLine("PARTITION BY toYYYYMM(_insert_time)");
+			sb.AppendLine($"ORDER BY ({AbstractTelemetryRecord.TelemetryTimestampColumnName}, _telemetry_store_id)");
+			sb.AppendLine($"PARTITION BY toYYYYMM({AbstractTelemetryRecord.TelemetryTimestampColumnName})");
 		}
 
 		/// <summary>
@@ -79,8 +85,11 @@ namespace HordeServer.ClickHouseTelemetry
 			System.Text.StringBuilder sb = new System.Text.StringBuilder();
 			sb.AppendLine($"CREATE TABLE IF NOT EXISTS {quotedTableName} (");
 
+			// Pre-compute the schema's column names so the metadata DDL can dedup against any column the schema already declares (notably telemetry_timestamp on AbstractTelemetryRecord-derived types).
+			HashSet<string> declaredColumnNames = new HashSet<string>(schema.Columns.Select(c => c.ColumnName), StringComparer.OrdinalIgnoreCase);
+
 			// Metadata columns first
-			AppendMetadataColumnsDdl(sb);
+			AppendMetadataColumnsDdl(sb, declaredColumnNames);
 
 			// Schema columns
 			List<SchemaColumn> columns = schema.Columns.ToList();
