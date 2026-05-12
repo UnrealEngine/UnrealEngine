@@ -406,8 +406,7 @@ namespace UE::Editor::Outliner::Helpers
 				return ActorFolders::LookupMappedRow(&DataStorage, Folder);
 			}
 
-			// SSceneOutlinerTreeView generates an empty FFolderTreeItem when the user drops on empty tree geometry.
-			// Make the TargetRow the World RowHandle.
+			// If it's an empty folder, treat it as the world row.
 			if (const FTypedElementWorldColumn* WorldColumn = DataStorage.GetColumn<FTypedElementWorldColumn>(OutlinerRow))
 			{
 				if (UWorld* World = WorldColumn->World.Get())
