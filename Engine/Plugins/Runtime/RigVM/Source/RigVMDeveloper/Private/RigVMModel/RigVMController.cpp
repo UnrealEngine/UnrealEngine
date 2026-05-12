@@ -12784,7 +12784,7 @@ bool URigVMController::PromotePinToVariable(URigVMPin* InPin, bool bCreateLocalV
 		return false;
 	}
 
-	if (InPin->GetDirection() != ERigVMPinDirection::Input && InPin->GetDirection() != ERigVMPinDirection::IO)
+	if (InPin->GetDirection() != ERigVMPinDirection::Input && InPin->GetDirection() != ERigVMPinDirection::Output && InPin->GetDirection() != ERigVMPinDirection::IO)
 	{
 		return false;
 	}
@@ -12842,7 +12842,7 @@ bool URigVMController::PromotePinToVariable(URigVMPin* InPin, bool bCreateLocalV
 			VariableForPin.GetName(),
 			VariableForPin.GetExtendedCPPType().ToString(),
 			const_cast<UObject*>(VariableForPin.GetCPPTypeObject()),
-			true,
+			InPin->GetDirection() != ERigVMPinDirection::Output,
 			FString(),
 			InNodePosition,
 			FString(),
@@ -12850,9 +12850,18 @@ bool URigVMController::PromotePinToVariable(URigVMPin* InPin, bool bCreateLocalV
 		{
 			if (URigVMPin* ValuePin = VariableNode->FindPin(URigVMVariableNode::ValueName))
 			{
+				if (InPin->GetDirection() == ERigVMPinDirection::Output)
+				{
+					return AddLink(InPin->GetPinPath(), ValuePin->GetPinPath() + SegmentPath, bSetupUndoRedo);
+				}
 				return AddLink(ValuePin->GetPinPath() + SegmentPath, InPin->GetPinPath(), bSetupUndoRedo);
 			}
 		}
+	}
+	else if (InPin->GetDirection() == ERigVMPinDirection::Output)
+	{
+		// cannot bind output pin to variable, so just return true
+		return true;
 	}
 	else
 	{
