@@ -32,6 +32,20 @@ namespace UE::MetaHuman::MaterialUtils
 		TArrayView<float> OutCustomData);
 
 	/**
+	 * Seeds OutCustomData with default parameter values read from each slot's
+	 * InstancedComponentMaterial.
+	 *
+	 * @param InMaterialParameters                   Parameter definitions from the source pipeline.
+	 * @param InInstancedComponentOverrideMaterials  Per-slot instanced material configuration, keyed
+	 *                                               by material slot name.
+	 * @param OutCustomData                          Custom data float array to write into.
+	 */
+	void SetInstanceParameterDefaultsOnCustomData(
+		const TArray<FMetaHumanMaterialParameter>& InMaterialParameters,
+		const TMap<FName, FMetaHumanCrowdOutfitInstancedMaterial>& InInstancedComponentOverrideMaterials,
+		TArrayView<float> OutCustomData);
+
+	/**
 	 * Returns a copy of InParameters containing only entries whose SlotTarget is supported by the
 	 * crowd pipelines.
 	 * 

@@ -8,6 +8,8 @@
 
 #include "Algo/Find.h"
 #include "Logging/StructuredLog.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialParameters.h"
 #include "StructUtils/PropertyBag.h"
 
 namespace UE::MetaHuman::MaterialUtils
@@ -170,6 +172,148 @@ namespace UE::MetaHuman::MaterialUtils
 					case EMetaHumanRuntimeMaterialParameterType::RuntimeVirtualTexture:
 
 					case EMetaHumanRuntimeMaterialParameterType::SparseVolumeTexture:
+						break;
+				}
+			}
+		}
+	}
+
+	void SetInstanceParameterDefaultsOnCustomData(
+		const TArray<FMetaHumanMaterialParameter>& InMaterialParameters,
+		const TMap<FName, FMetaHumanCrowdOutfitInstancedMaterial>& InInstancedComponentOverrideMaterials,
+		TArrayView<float> OutCustomData)
+	{
+		// Walk every (slot, parameter) pair and write the slot's InstancedComponentMaterial
+		// default value into OutCustomData at the slot's authored CustomDataOffset.
+		//
+		// This ensures that any custom floats that aren't written by overridden Instance Parameters
+		// will have default values from the material instead of being zeroed.
+
+		for (const TPair<FName, FMetaHumanCrowdOutfitInstancedMaterial>& SlotPair : InInstancedComponentOverrideMaterials)
+		{
+			const UMaterialInterface* InstancedMaterial = SlotPair.Value.InstancedComponentMaterial;
+			if (!InstancedMaterial)
+			{
+				continue;
+			}
+
+			for (const FMetaHumanMaterialParameter& Parameter : InMaterialParameters)
+			{
+				// Only seed parameters that actually target this slot. AllSlots and SlotNames
+				// matching this slot count; SlotIndices is unsupported in the crowd path and
+				// should already be filtered out by FilterToCrowdSupportedParameters.
+				bool bAppliesToSlot = false;
+				switch (Parameter.SlotTarget)
+				{
+					case EMetaHumanRuntimeMaterialParameterSlotTarget::AllSlots:
+						bAppliesToSlot = true;
+						break;
+					case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames:
+						bAppliesToSlot = Parameter.SlotNames.Contains(SlotPair.Key);
+						break;
+					case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices:
+					default:
+						break;
+				}
+				if (!bAppliesToSlot)
+				{
+					continue;
+				}
+
+				const FMetaHumanCrowdOutfitCustomDataFormat* CustomDataFormat =
+					SlotPair.Value.InstanceParameterNameToCustomDataFormat.Find(Parameter.InstanceParameterName);
+				if (!CustomDataFormat)
+				{
+					// Parameter has no custom-data binding on this slot -- nothing to seed.
+					continue;
+				}
+
+				switch (Parameter.ParameterType)
+				{
+					case EMetaHumanRuntimeMaterialParameterType::Toggle:
+					{
+						FMaterialParameterMetadata MaterialValue;
+						if (!InstancedMaterial->GetParameterValue(EMaterialParameterType::Scalar, Parameter.MaterialParameter, MaterialValue))
+						{
+							break;
+						}
+						if (!OutCustomData.IsValidIndex(CustomDataFormat->CustomDataOffset))
+						{
+							break;
+						}
+						OutCustomData[CustomDataFormat->CustomDataOffset] = MaterialValue.Value.AsScalar() > 0.0f ? 1.0f : 0.0f;
+					}
+					break;
+
+					case EMetaHumanRuntimeMaterialParameterType::Scalar:
+					{
+						FMaterialParameterMetadata MaterialValue;
+						if (!InstancedMaterial->GetParameterValue(EMaterialParameterType::Scalar, Parameter.MaterialParameter, MaterialValue))
+						{
+							break;
+						}
+						if (!OutCustomData.IsValidIndex(CustomDataFormat->CustomDataOffset))
+						{
+							break;
+						}
+						OutCustomData[CustomDataFormat->CustomDataOffset] = MaterialValue.Value.AsScalar();
+					}
+					break;
+
+					case EMetaHumanRuntimeMaterialParameterType::Vector:
+					{
+						FMaterialParameterMetadata MaterialValue;
+						if (!InstancedMaterial->GetParameterValue(EMaterialParameterType::Vector, Parameter.MaterialParameter, MaterialValue))
+						{
+							break;
+						}
+						const FLinearColor Value = MaterialValue.Value.AsLinearColor();
+
+						int32 ComponentCustomDataOffset = CustomDataFormat->CustomDataOffset;
+						for (int32 ComponentIndex = 0; ComponentIndex < 4; ComponentIndex++)
+						{
+							bool bIsComponentUsed = false;
+							switch (ComponentIndex)
+							{
+								case 0:
+									bIsComponentUsed = CustomDataFormat->bUseChannelR;
+									break;
+								case 1:
+									bIsComponentUsed = CustomDataFormat->bUseChannelG;
+									break;
+								case 2:
+									bIsComponentUsed = CustomDataFormat->bUseChannelB;
+									break;
+								case 3:
+									bIsComponentUsed = CustomDataFormat->bUseChannelA;
+									break;
+								default:
+									checkNoEntry();
+							}
+
+							if (!bIsComponentUsed)
+							{
+								continue;
+							}
+
+							if (!OutCustomData.IsValidIndex(ComponentCustomDataOffset))
+							{
+								continue;
+							}
+
+							OutCustomData[ComponentCustomDataOffset] = Value.Component(ComponentIndex);
+							ComponentCustomDataOffset++;
+						}
+					}
+					break;
+
+					case EMetaHumanRuntimeMaterialParameterType::DoubleVector:
+					case EMetaHumanRuntimeMaterialParameterType::Texture:
+					case EMetaHumanRuntimeMaterialParameterType::TextureCollection:
+					case EMetaHumanRuntimeMaterialParameterType::Font:
+					case EMetaHumanRuntimeMaterialParameterType::RuntimeVirtualTexture:
+					case EMetaHumanRuntimeMaterialParameterType::SparseVolumeTexture:
+						// Not representable as custom-data floats.
 						break;
 				}
 			}
