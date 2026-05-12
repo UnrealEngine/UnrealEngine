@@ -244,9 +244,7 @@ void FZenStoreWriter::SetCooker(UE::PackageWriter::Private::ICookerInterface* Co
 bool FZenStoreWriter::CanUse()
 {
 	Zen::FZenServiceInstance& DefaultInstance = Zen::GetDefaultServiceInstance();
-	// If the service is running locally we can always use it.
-	// If the service is not running locally, we can only use it if it is ready
-	return DefaultInstance.IsServiceRunningLocally() || DefaultInstance.IsServiceReady();
+	return DefaultInstance.IsServiceReady();
 }
 
 void FZenStoreWriter::WritePackageData(const FPackageInfo& Info, FLargeMemoryWriter& ExportsArchive, const TArray<FFileRegion>& FileRegions)
