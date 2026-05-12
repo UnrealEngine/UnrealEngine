@@ -448,6 +448,7 @@ public:
 		FText ContentPrepDescription;
 		FText ContentPrepTaskName;
 		const FSlateBrush* ContentPrepIcon = nullptr;
+		FText RoyaltySubText;
 		if (Mode == EPrepareContentMode::Package)
 		{
 			ContentPrepDescription = LOCTEXT("PackagingProjectTaskName", "Packaging project");
@@ -546,6 +547,11 @@ public:
 			if (PackagingSettings->ForDistribution)
 			{
 				BuildConfig = EProjectPackagingBuildConfigurations::PPBC_Shipping;
+
+				constexpr const TCHAR* ReleaseUrl = TEXT("https://www.unrealengine.com/release");
+				RoyaltySubText = FText::Format(
+					LOCTEXT("RoyaltyTrackingSubText", "Please ensure a <a id=\"a\" href=\"{0}\">Notification of Release</> is submitted for tracking any future royalties."),
+					FText::FromString(ReleaseUrl));
 			}
 
 			const UProjectPackagingSettings::FConfigurationInfo& ConfigurationInfo = UProjectPackagingSettings::ConfigurationInfo[(int)BuildConfig];
@@ -629,7 +635,8 @@ public:
 		}
 		CommandLine.Appendf(TEXT("Turnkey %s BuildCookRun %s"), *TurnkeyParams, *BuildCookRunParams);
 
-		FTurnkeyEditorSupport::RunUAT(CommandLine, PlatformInfo->DisplayName, ContentPrepDescription, ContentPrepTaskName, ContentPrepIcon, &AnalyticsParamArray);
+		TFunction<void(FString, double)> ResultCallback;
+		FTurnkeyEditorSupport::RunUAT(CommandLine, PlatformInfo->DisplayName, ContentPrepDescription, ContentPrepTaskName, ContentPrepIcon, &AnalyticsParamArray, ResultCallback, RoyaltySubText);
 	}
 
 	static FName GetPlatformForCustomBuild(ECustomBuildType Type, FString CustomBuildName)

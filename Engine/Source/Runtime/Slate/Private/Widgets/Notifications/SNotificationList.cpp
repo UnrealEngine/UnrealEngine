@@ -12,6 +12,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SHyperlink.h"
@@ -329,7 +330,7 @@ protected:
 	/** The text displayed in this element */
 	TSharedPtr<STextBlock> MyTextBlock;
 
-	TSharedPtr<STextBlock> MySubTextBlock;
+	TSharedPtr<SRichTextBlock> MySubTextBlock;
 
 	/** The completion state of this message */	
 	ECompletionState CompletionState;
@@ -497,10 +498,20 @@ public:
 		.Padding(FMargin(0.0f, 10.0f, 0.0f, 2.0f))
 		.AutoHeight()
 		[
-			SAssignNew(MySubTextBlock, STextBlock)
+			SAssignNew(MySubTextBlock, SRichTextBlock)
 			.Text(SubText)
+			.TextStyle(FAppStyle::Get(), "NotificationList.WidgetText")
 			.Visibility_Lambda([this]() { return SubText.Get().IsEmpty() ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible; })
 			.WrapTextAt(InArgs._WidthOverride.IsSet() ? InArgs._WidthOverride.Get() - 50.0f : 0.0f)
+			+ SRichTextBlock::HyperlinkDecorator(TEXT("a"),
+				FSlateHyperlinkRun::FOnClick::CreateLambda([](const FSlateHyperlinkRun::FMetadata& Metadata)
+				{
+					const FString* Url = Metadata.Find(TEXT("href"));
+					if (Url && !Url->IsEmpty())
+					{
+						FPlatformProcess::LaunchURL(**Url, nullptr, nullptr);
+					}
+				}))
 		];
 
 		{

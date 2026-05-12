@@ -41,8 +41,9 @@ public:
 	typedef TFunction<void(FString, double)> UatTaskResultCallack;
 
 	/** Creates and starts up a UAT Task
-	  * @param	ResultLocation	The folder where the result of the task will be stored  
+	  * @param	ResultLocation	The folder where the result of the task will be stored
+	  * @param	ExtraSubText	Optional subtext displayed below the notification title while the task is in progress and on success
 	  */
-	virtual void CreateUatTask(const FString& CommandLine, const FText& PlatformDisplayName, const FText& TaskName, const FText &TaskShortName, const FSlateBrush* TaskIcon, const TArray<struct FAnalyticsEventAttribute>* OptionalAnalyticsParamArray = nullptr, UatTaskResultCallack ResultCallback = UatTaskResultCallack(), const FString& ResultLocation = FString()) = 0;
+	virtual void CreateUatTask(const FString& CommandLine, const FText& PlatformDisplayName, const FText& TaskName, const FText &TaskShortName, const FSlateBrush* TaskIcon, const TArray<struct FAnalyticsEventAttribute>* OptionalAnalyticsParamArray = nullptr, UatTaskResultCallack ResultCallback = UatTaskResultCallack(), const FString& ResultLocation = FString(), const FText& ExtraSubText = FText::GetEmpty()) = 0;
 };
 
