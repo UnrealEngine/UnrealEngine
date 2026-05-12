@@ -23,7 +23,7 @@ public:
 	void SetAnimNotifyPanel(const TSharedRef<FAnimTimelineTrack_NotifiesPanel>& InNotifiesPanel) { NotifiesPanel = InNotifiesPanel; }
 
 	/** Controls timing visibility for notify tracks */
-	EVisibility OnGetTimingNodeVisibility(ETimingElementType::Type InType) const;
+	EVisibility OnGetTimingNodeVisibility(ENotifyTimingElementType::Type InType) const;
 
 private:
 	/** Populate the track menu */
