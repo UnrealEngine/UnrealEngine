@@ -218,8 +218,8 @@ struct FTedsOutlinerParams
 	
 	// Additional queries that the TEDS Outliner will use to add or remove certain rows when the query is run.
 	// NOTE: The callback function for these queries will be overriden by the Outliner.
-	FQueryDescription AddObserverQuery;
-	FQueryDescription RemoveObserverQuery;
+	TOptional<FQueryDescription> AddObserverQuery;
+	TOptional<FQueryDescription> RemoveObserverQuery;
 };
 
 
