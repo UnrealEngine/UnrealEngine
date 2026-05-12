@@ -16,6 +16,11 @@
 	"Installed": false,
 	"Modules": [
 		{
+			"Name": "ShaderAuditCore",
+			"Type": "EditorAndProgram",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "ShaderAudit",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
