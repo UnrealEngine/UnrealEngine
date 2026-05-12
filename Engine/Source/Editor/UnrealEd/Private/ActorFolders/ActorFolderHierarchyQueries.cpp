@@ -70,7 +70,7 @@ void UTedsActorFolderHierarchyFactory::RegisterFolderHierarchyQueries(UE::Editor
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Add parent column to folder"),
-			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
 			.SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context, RowHandle Row, const FFolderCompatibilityColumn& FolderColumn)
 			{
@@ -101,7 +101,7 @@ void UTedsActorFolderHierarchyFactory::RegisterFolderHierarchyQueries(UE::Editor
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Sync folder's parent from world to storage"),
-			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
 			.SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context, RowHandle TargetRow, const FFolderCompatibilityColumn& FolderColumn, const FTypedElementWorldColumn& WorldColumn)
 			{
