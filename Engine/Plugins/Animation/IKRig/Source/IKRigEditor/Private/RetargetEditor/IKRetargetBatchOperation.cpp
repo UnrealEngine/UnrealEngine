@@ -391,7 +391,25 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 	{
 		SpeedCurveNames.Append(SpeedPlantingOp->GetRequiredSpeedCurves());
 	}
-	
+
+	// build a map of all curve names that are bound to override set properties
+	// this mirrors FAnimNode_RetargetPoseFromMesh::CopyBoundCurveValues() for the offline batch path
+	TMap<FName, float> BoundCurveValues;
+	for (const TTuple<FName, FRetargetOverrideSet>& OverrideSet : Context.IKRetargetAsset->GetOverrideSets())
+	{
+		for (const FRetargetOpOverrides& OpOverrides : OverrideSet.Value.OpOverrides)
+		{
+			for (const FRetargetOpPropertyOverride& PropertyOverride : OpOverrides.PropertyOverrides)
+			{
+				const FName BoundCurveName = PropertyOverride.GetBoundCurveName();
+				if (!BoundCurveName.IsNone())
+				{
+					BoundCurveValues.Emplace(BoundCurveName, 0.0f);
+				}
+			}
+		}
+	}
+
 	// while retargeting, record a map of (sequence name, curve name) for any curve missing in a sequence
 	TMap<FString, TSet<FName>> MissingSpeedCurves;
 	
@@ -506,11 +524,20 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 			// Let ops sample data directly from anim sequence
 			OutProcessor.UpdateOpsFromAnimSequence(SourceSequence, TimeAtCurrentFrame);
 
+			// sample curve-bound override values from the source sequence at the current frame time
+			for (TTuple<FName, float>& BoundCurve : BoundCurveValues)
+			{
+				BoundCurve.Value = SourceSequence->HasCurveData(BoundCurve.Key, bForceUseRawData)
+					? SourceSequence->EvaluateCurveData(BoundCurve.Key, FAnimExtractContext(static_cast<double>(TimeAtCurrentFrame)))
+					: 0.0f;
+			}
+
 			// run the retargeter
 			FRetargetRunParameters Params;
 			Params.SourceGlobalPose = &SourceComponentPose;
 			Params.Profile = &SettingsProfile;
 			Params.OverrideSetsToApply = Context.OverrideSetNames;
+			Params.BoundCurveValues = BoundCurveValues.IsEmpty() ? nullptr : &BoundCurveValues;
 			Params.DeltaTime = DeltaTime;
 			const TArray<FTransform>& TargetComponentPose = OutProcessor.RunRetargeter(Params);
 
