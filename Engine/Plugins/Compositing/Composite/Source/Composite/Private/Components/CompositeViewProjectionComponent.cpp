@@ -179,6 +179,9 @@ const TSoftObjectPtr<AActor>& UCompositeViewProjectionComponent::GetCameraActor(
 
 void UCompositeViewProjectionComponent::SetCameraActor(const TSoftObjectPtr<AActor>& InActor)
 {
+#if WITH_EDITOR
+	Modify();
+#endif
 	CameraActor = InActor;
 
 	ForceUpdate();

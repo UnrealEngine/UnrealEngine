@@ -590,7 +590,14 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CameraActor))
 	{
-		SetCameraActor(CameraActor);
+		// SetCameraActor's early-out would trivially short-circuit here (the property editor has
+		// already overwritten the member), so handle the side effects directly.
+		if (IsValid(ViewProjectionComponent))
+		{
+			ViewProjectionComponent->SetCameraActor(CameraActor);
+		}
+
+		DetectAndStoreSpawnableBinding(CameraActor.Get());
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, VPRole))
 	{
@@ -731,6 +738,12 @@ const TSoftObjectPtr<AActor>& ACompositeActor::GetCameraActor()
 
 void ACompositeActor::SetCameraActor(const TSoftObjectPtr<AActor>& InActor)
 {
+	// Skip redundant work when sequencer evaluation calls this many times per frame.
+	if (CameraActor.ToSoftObjectPath() == InActor.ToSoftObjectPath())
+	{
+		return;
+	}
+
 	CameraActor = InActor;
 
 	if (IsValid(ViewProjectionComponent))
@@ -738,19 +751,30 @@ void ACompositeActor::SetCameraActor(const TSoftObjectPtr<AActor>& InActor)
 		ViewProjectionComponent->SetCameraActor(InActor);
 	}
 
-	// Detect spawnable binding or clear it if the camera was changed/removed.
 	if (AActor* Actor = CameraActor.Get())
 	{
 		DetectAndStoreSpawnableBinding(Actor);
 	}
-	else
+	// On a null InActor we preserve the binding so Tick can re-resolve through sequencer despawns
+	// and transient null-pushes from track-section boundaries in Multi-User. User-driven clears
+	// (reset-to-default, picker -> None) flow through PostEditChangeChainProperty / the
+	// customization helper, which clear the binding explicitly. BP/C++ callers that intend a full
+	// clear should use ClearCameraActor() instead.
+}
+
+void ACompositeActor::ClearCameraActor()
+{
+#if WITH_EDITOR
+	Modify();
+#endif
+	CameraActor.Reset();
+
+	if (IsValid(ViewProjectionComponent))
 	{
-		// Either the camera was cleared (IsNull) or it has a valid soft path but the
-		// actor isn't loaded yet. In both cases, invalidate any prior spawnable binding
-		// so that Tick() doesn't re-resolve a stale spawnable over the new selection.
-		CameraBindingId.Invalidate();
-		CameraLevelSequence.Reset();
+		ViewProjectionComponent->SetCameraActor(nullptr);
 	}
+
+	DetectAndStoreSpawnableBinding(nullptr);
 }
 
 TArray<UCompositeLayerBase*> ACompositeActor::GetCompositeLayers()
