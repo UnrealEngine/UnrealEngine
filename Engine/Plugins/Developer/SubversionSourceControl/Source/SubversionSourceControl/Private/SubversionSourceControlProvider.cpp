@@ -251,6 +251,11 @@ bool FSubversionSourceControlProvider::UsesSnapshots() const
 	return false;
 }
 
+bool FSubversionSourceControlProvider::UsesSoftRevertOnDelete() const
+{
+	return false;
+}
+
 bool FSubversionSourceControlProvider::AllowsDiffAgainstDepot() const
 {
 	return true;

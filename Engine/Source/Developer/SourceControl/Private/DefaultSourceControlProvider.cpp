@@ -123,6 +123,11 @@ bool FDefaultSourceControlProvider::UsesSnapshots() const
 	return false;
 }
 
+bool FDefaultSourceControlProvider::UsesSoftRevertOnDelete() const
+{
+	return false;
+}
+
 bool FDefaultSourceControlProvider::AllowsDiffAgainstDepot() const
 {
 	return true;

@@ -134,6 +134,10 @@ public:
 	{
 		WRAP_RET(false, UsesSnapshots)
 	}
+	virtual bool UsesSoftRevertOnDelete() const override
+	{
+		WRAP_RET(false, UsesSoftRevertOnDelete)
+	}
 	virtual bool AllowsDiffAgainstDepot() const override
 	{
 		WRAP_RET(false, AllowsDiffAgainstDepot)

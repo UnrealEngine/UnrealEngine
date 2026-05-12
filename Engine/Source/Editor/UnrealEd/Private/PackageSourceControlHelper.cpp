@@ -158,7 +158,10 @@ bool FPackageSourceControlHelper::Delete(const TArray<FString>& PackageNames, bo
 	// First, revert files from SCC
 	if (FilesToRevert.Num() > 0)
 	{
-		if (GetSourceControlProvider().Execute(ISourceControlOperation::Create<FRevert>(), FilesToRevert) != ECommandResult::Succeeded)
+		TSharedRef<FRevert, ESPMode::ThreadSafe> RevertOperation = ISourceControlOperation::Create<FRevert>();
+		RevertOperation->SetSoftRevert(GetSourceControlProvider().UsesSoftRevertOnDelete());
+
+		if (GetSourceControlProvider().Execute(RevertOperation, FilesToRevert) != ECommandResult::Succeeded)
 		{
 			bSuccess = false;
 			FPackageSourceControlHelperLog::Error(bErrorsAsWarnings, TEXT("Error reverting packages from revision control"));
@@ -172,7 +175,9 @@ bool FPackageSourceControlHelper::Delete(const TArray<FString>& PackageNames, bo
 	// Then delete files from SCC
 	if (FilesToDeleteFromSCC.Num() > 0)
 	{
-		if (GetSourceControlProvider().Execute(ISourceControlOperation::Create<FDelete>(), FilesToDeleteFromSCC) != ECommandResult::Succeeded)
+		TSharedRef<FDelete, ESPMode::ThreadSafe> DeleteOperation = ISourceControlOperation::Create<FDelete>();
+
+		if (GetSourceControlProvider().Execute(DeleteOperation, FilesToDeleteFromSCC) != ECommandResult::Succeeded)
 		{
 			bSuccess = false;
 			FPackageSourceControlHelperLog::Error(bErrorsAsWarnings, TEXT("Error deleting packages from revision control"));

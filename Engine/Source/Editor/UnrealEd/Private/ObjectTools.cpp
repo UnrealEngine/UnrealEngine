@@ -2712,12 +2712,20 @@ namespace ObjectTools
 		{
 			if (SCCFilesToRevert.Num() > 0)
 			{
-				SourceControlProvider.Execute(ISourceControlOperation::Create<FRevert>(), SCCFilesToRevert);
+				TSharedRef<FRevert, ESPMode::ThreadSafe> RevertOperation = ISourceControlOperation::Create<FRevert>();
+				RevertOperation->SetSoftRevert(SourceControlProvider.UsesSoftRevertOnDelete());
+
+				if (SourceControlProvider.Execute(RevertOperation, SCCFilesToRevert) == ECommandResult::Failed)
+				{
+					UE_LOG(LogObjectTools, Warning, TEXT("SCC failed to revert the selected files before deletion."));
+				}
 			}
 
 			if (SCCFilesToDelete.Num() > 0)
 			{
-				if (SourceControlProvider.Execute(ISourceControlOperation::Create<FDelete>(), SCCFilesToDelete) == ECommandResult::Failed)
+				TSharedRef<FDelete, ESPMode::ThreadSafe> DeleteOperation = ISourceControlOperation::Create<FDelete>();
+
+				if (SourceControlProvider.Execute(DeleteOperation, SCCFilesToDelete) == ECommandResult::Failed)
 				{
 					UE_LOGF(LogObjectTools, Warning, "SCC failed to open the selected files for deletion.");
 				}

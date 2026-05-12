@@ -448,6 +448,11 @@ public:
 	virtual bool UsesSnapshots() const = 0;
 
 	/**
+	 * Whether the provider uses soft revert before delete
+	 */
+	virtual bool UsesSoftRevertOnDelete() const = 0;
+
+	/**
 	 * Whether the provider allow a diff between a changed file and the depot
 	 */
 	virtual bool AllowsDiffAgainstDepot() const = 0;

@@ -510,6 +510,11 @@ bool FPlasticSourceControlProvider::UsesSnapshots() const
 	return false;
 }
 
+bool FPlasticSourceControlProvider::UsesSoftRevertOnDelete() const
+{
+	return false;
+}
+
 bool FPlasticSourceControlProvider::AllowsDiffAgainstDepot() const
 {
 	return true;
