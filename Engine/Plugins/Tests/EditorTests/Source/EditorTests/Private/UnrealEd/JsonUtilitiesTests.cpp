@@ -655,6 +655,125 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
+				"Should generate valid JSON schema from a fixed-size array property.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestFixedArray");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestBasics(*this, Schema, "array", "TestFixedArrayDesc");
+					const TSharedPtr<FJsonObject>* Items = nullptr;
+					TestTrue("Items", Schema->TryGetObjectField(TEXT("items"), Items));
+					if (Items)
+					{
+						TestFloat(*this, *Items, "");
+					}
+					int32 MinItems = 0;
+					TestTrue("MinItems", Schema->TryGetNumberField(TEXT("minItems"), MinItems));
+					TestEqual("MinItems", 3, MinItems);
+					int32 MaxItems = 0;
+					TestTrue("MaxItems", Schema->TryGetNumberField(TEXT("maxItems"), MaxItems));
+					TestEqual("MaxItems", 3, MaxItems);
+				});
+
+			It(
+				"Should generate valid JSON schema from an EditFixedSize array property with instance memory.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestEditFixedArray");
+					FJsonUtilitiesFakeStruct Instance;
+					Instance.TestEditFixedArray.Add(1.0f);
+					Instance.TestEditFixedArray.Add(2.0f);
+					Instance.TestEditFixedArray.Add(3.0f);
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
+						Prop, FJsonSchemaPropertyFilter(), nullptr, &Instance.TestEditFixedArray);
+					TestBasics(*this, Schema, "array", "TestEditFixedArrayDesc");
+					const TSharedPtr<FJsonObject>* Items = nullptr;
+					TestTrue("Items", Schema->TryGetObjectField(TEXT("items"), Items));
+					if (Items)
+					{
+						TestFloat(*this, *Items, "");
+					}
+					int32 MinItems = 0;
+					TestTrue("MinItems", Schema->TryGetNumberField(TEXT("minItems"), MinItems));
+					TestEqual("MinItems", 3, MinItems);
+					int32 MaxItems = 0;
+					TestTrue("MaxItems", Schema->TryGetNumberField(TEXT("maxItems"), MaxItems));
+					TestEqual("MaxItems", 3, MaxItems);
+				});
+
+			It(
+				"Should not emit min/maxItems for an EditFixedSize array property with an empty instance.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestEditFixedArray");
+					FJsonUtilitiesFakeStruct Instance;  // TestEditFixedArray is empty
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
+						Prop, FJsonSchemaPropertyFilter(), nullptr, &Instance.TestEditFixedArray);
+					TestBasics(*this, Schema, "array", "TestEditFixedArrayDesc");
+					int32 Unused = 0;
+					TestFalse("No MinItems", Schema->TryGetNumberField(TEXT("minItems"), Unused));
+					TestFalse("No MaxItems", Schema->TryGetNumberField(TEXT("maxItems"), Unused));
+				});
+
+			It(
+				"Should generate valid JSON schema from an EditFixedSize Set property with instance memory.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestEditFixedSet");
+					FJsonUtilitiesFakeStruct Instance;
+					Instance.TestEditFixedSet.Add(1.0f);
+					Instance.TestEditFixedSet.Add(2.0f);
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
+						Prop, FJsonSchemaPropertyFilter(), nullptr, &Instance.TestEditFixedSet);
+					TestBasics(*this, Schema, "array", "TestEditFixedSetDesc");
+					bool UniqueItems = false;
+					TestTrue("UniqueItems", Schema->TryGetBoolField(TEXT("uniqueItems"), UniqueItems));
+					TestTrue("UniqueItems", UniqueItems);
+					const TSharedPtr<FJsonObject>* Items = nullptr;
+					TestTrue("Items", Schema->TryGetObjectField(TEXT("items"), Items));
+					if (Items)
+					{
+						TestFloat(*this, *Items, "");
+					}
+					int32 MinItems = 0;
+					TestTrue("MinItems", Schema->TryGetNumberField(TEXT("minItems"), MinItems));
+					TestEqual("MinItems", 2, MinItems);
+					int32 MaxItems = 0;
+					TestTrue("MaxItems", Schema->TryGetNumberField(TEXT("maxItems"), MaxItems));
+					TestEqual("MaxItems", 2, MaxItems);
+				});
+
+			It(
+				"Should generate valid JSON schema from an EditFixedSize Map property with instance memory.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestEditFixedMap");
+					FJsonUtilitiesFakeStruct Instance;
+					Instance.TestEditFixedMap.Add(TEXT("KeyA"), 1.0f);
+					Instance.TestEditFixedMap.Add(TEXT("KeyB"), 2.0f);
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
+						Prop, FJsonSchemaPropertyFilter(), nullptr, &Instance.TestEditFixedMap);
+					TestBasics(*this, Schema, "object", "TestEditFixedMapDesc");
+					const TSharedPtr<FJsonObject>* AdditionalProperties = nullptr;
+					TestTrue("AdditionalProperties", Schema->TryGetObjectField(TEXT("additionalProperties"), AdditionalProperties));
+					if (AdditionalProperties)
+					{
+						TestFloat(*this, *AdditionalProperties, "");
+					}
+					int32 MinProperties = 0;
+					TestTrue("MinProperties", Schema->TryGetNumberField(TEXT("minProperties"), MinProperties));
+					TestEqual("MinProperties", 2, MinProperties);
+					int32 MaxProperties = 0;
+					TestTrue("MaxProperties", Schema->TryGetNumberField(TEXT("maxProperties"), MaxProperties));
+					TestEqual("MaxProperties", 2, MaxProperties);
+				});
+
+			It(
 				"Should generate valid JSON schema from a Set property.",
 				[this]() -> void
 				{

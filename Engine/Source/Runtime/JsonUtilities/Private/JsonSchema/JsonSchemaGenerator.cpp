@@ -97,73 +97,89 @@ public:
 		return RootStackElement.OutputSchema;
 	}
 	
-	bool VisitFProperty(const FValidConstFProperty Property, const TSharedRef<FJsonObject>& OutputSchema,
-		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
-		const EVisitorStackElementFlags Flags, const void* InstanceMemory)
+	// Dispatches a property to the appropriate type-specific schema builder, including the custom
+	// callback. Returns true if the property was handled, false if the type is unsupported.
+	// Does not check ArrayDim - callers are responsible for that.
+	bool DispatchPropertyType(const FProperty& Property, const FJsonSchemaPropertyFilter& PropertyFilter,
+		const TSharedRef<FJsonObject>& OutputSchema, const void* InstanceMemory)
 	{
-		EditorMetadata.CurrentPropertyMemberPath = MemberPath;
-		
 		bool ValidProperty = false;
 		if (PropertyFilter.CustomCb && PropertyFilter.CustomCb->IsBound())
 		{
-			ValidProperty = PropertyFilter.CustomCb->Execute(Property, "", OutputSchema);
+			ValidProperty = PropertyFilter.CustomCb->Execute(&Property, "", OutputSchema);
 		}
 
 		if (ValidProperty)
 		{
 			// Do nothing because the CustomCb handled it.
 		}
-		else if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+		else if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(&Property))
 		{
 			ValidProperty = BuildJsonForOptionalProperty(*OptionalProperty, PropertyFilter, OutputSchema, InstanceMemory);
 		}
-		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(&Property))
 		{
 			ValidProperty = BuildJsonForStructProperty(*StructProperty, PropertyFilter, OutputSchema, InstanceMemory);
 		}
-		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
+		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(&Property))
 		{
 			// This will catch UObject* and UClass*.
 			ValidProperty = BuildJsonForObjectProperty(*ObjectProperty, OutputSchema);
 		}
-		else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
+		else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(&Property))
 		{
 			// This will catch SoftObjectPtr and SoftClassPtr.
 			ValidProperty = BuildJsonForObjectProperty(*SoftObjectProperty, OutputSchema);
 		}
-		else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+		else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(&Property))
 		{
-			ValidProperty = BuildJsonForArrayProperty(*ArrayProperty, PropertyFilter, OutputSchema);
+			ValidProperty = BuildJsonForArrayProperty(*ArrayProperty, PropertyFilter, OutputSchema, InstanceMemory);
 		}
-		else if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
+		else if (const FSetProperty* SetProperty = CastField<FSetProperty>(&Property))
 		{
-			ValidProperty = BuildJsonForSetProperty(*SetProperty, PropertyFilter, OutputSchema);
+			ValidProperty = BuildJsonForSetProperty(*SetProperty, PropertyFilter, OutputSchema, InstanceMemory);
 		}
-		else if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+		else if (const FMapProperty* MapProperty = CastField<FMapProperty>(&Property))
 		{
-			ValidProperty = BuildJsonForMapProperty(*MapProperty, PropertyFilter, OutputSchema);
+			ValidProperty = BuildJsonForMapProperty(*MapProperty, PropertyFilter, OutputSchema, InstanceMemory);
 		}
-		else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+		else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(&Property))
 		{
-			ValidProperty = BuildJsonForEnumDefinition(EnumProperty->GetEnum(), OutputSchema);							
+			ValidProperty = BuildJsonForEnumDefinition(EnumProperty->GetEnum(), OutputSchema);
 		}
-		else if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property))
+		else if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(&Property))
 		{
 			ValidProperty = BuildJsonForNumericProperty(*NumericProperty, OutputSchema);
 		}
-		else if (CastField<FBoolProperty>(Property))
+		else if (CastField<FBoolProperty>(&Property))
 		{
 			ValidProperty = BuildJsonForBoolProperty(OutputSchema);
 		}
-		else if (CastField<FStrProperty>(Property) || 
-			CastField<FTextProperty>(Property) || 
-			CastField<FNameProperty>(Property) ||
-			CastField<FUtf8StrProperty>(Property))
+		else if (CastField<FStrProperty>(&Property) ||
+			CastField<FTextProperty>(&Property) ||
+			CastField<FNameProperty>(&Property) ||
+			CastField<FUtf8StrProperty>(&Property))
 		{
 			ValidProperty = BuildJsonForStringProperty(OutputSchema);
 		}
 
-		if (!ValidProperty)		
+		return ValidProperty;
+	}
+
+	bool VisitFProperty(const FValidConstFProperty Property, const TSharedRef<FJsonObject>& OutputSchema,
+		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
+		const EVisitorStackElementFlags Flags, const void* InstanceMemory)
+	{
+		EditorMetadata.CurrentPropertyMemberPath = MemberPath;
+
+		// Fixed-size static arrays (e.g. UPROPERTY() int32 Values[3]) are not FArrayProperty — they
+		// are a base property type with ArrayDim > 1. Handle them before DispatchPropertyType so the
+		// custom callback still runs for the inner item type inside BuildJsonForStaticArrayProperty.
+		const bool ValidProperty = Property->ArrayDim > 1
+			? BuildJsonForStaticArrayProperty(*Property, PropertyFilter, OutputSchema, Flags, InstanceMemory)
+			: DispatchPropertyType(*Property, PropertyFilter, OutputSchema, InstanceMemory);
+
+		if (!ValidProperty)
 		{
 			// This means we've hit an unsupported property, which is either an error or a warning depending on
 			// whether all properties are required or not. Generally all properties are only required for UFunctions.
@@ -499,7 +515,8 @@ private:
 	}
 
 	bool BuildJsonForArrayProperty(const FArrayProperty& ArrayProperty,
-		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutputSchema)
+		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutputSchema,
+		const void* InstanceMemory)
 	{
 		const TSharedRef<FJsonObject> ItemsJson = MakeShared<FJsonObject>();
 		VisitorStack.Emplace(
@@ -515,11 +532,51 @@ private:
 
 		OutputSchema->SetStringField(TEXT("type"), TEXT("array"));
 		OutputSchema->SetObjectField(TEXT("items"), ItemsJson);
+
+		if (InstanceMemory && ArrayProperty.HasAnyPropertyFlags(CPF_EditFixedSize))
+		{
+			const int32 FixedSize = FScriptArrayHelper(&ArrayProperty, InstanceMemory).Num();
+			if (FixedSize > 0)
+			{
+				OutputSchema->SetNumberField(TEXT("minItems"), FixedSize);
+				OutputSchema->SetNumberField(TEXT("maxItems"), FixedSize);
+			}
+		}
+
+		return true;
+	}
+
+	bool BuildJsonForStaticArrayProperty(const FProperty& Property,
+		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutputSchema,
+		const EVisitorStackElementFlags Flags, const void* InstanceMemory)
+	{
+		const TSharedRef<FJsonObject> ItemsJson = MakeShared<FJsonObject>();
+		if (!DispatchPropertyType(Property, PropertyFilter, ItemsJson, InstanceMemory))
+		{
+			const FString Message = FString::Printf(
+				TEXT("Property \"%s\" element type %s unhandled during Json schema generation for fixed-size array."),
+				*Property.GetName(), *Property.GetCPPType());
+			if (!EnumHasAnyFlags(Flags, EVisitorStackElementFlags::RequireAllProperties))
+			{
+				UE_LOG(LogJson, Warning, TEXT("%s"), *Message);
+			}
+			else
+			{
+				UE_LOG(LogJson, Error, TEXT("%s"), *Message);
+				return false;
+			}
+		}
+
+		OutputSchema->SetStringField(TEXT("type"), TEXT("array"));
+		OutputSchema->SetObjectField(TEXT("items"), ItemsJson);
+		OutputSchema->SetNumberField(TEXT("minItems"), Property.ArrayDim);
+		OutputSchema->SetNumberField(TEXT("maxItems"), Property.ArrayDim);
 		return true;
 	}
 
 	bool BuildJsonForSetProperty(const FSetProperty& SetProperty,
-		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutputSchema)
+		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutputSchema,
+		const void* InstanceMemory)
 	{
 		const TSharedRef<FJsonObject> ItemsJson = MakeShared<FJsonObject>();
 		VisitorStack.Emplace(
@@ -535,19 +592,31 @@ private:
 		OutputSchema->SetStringField(TEXT("type"), TEXT("array"));
 		OutputSchema->SetBoolField(TEXT("uniqueItems"), true);
 		OutputSchema->SetObjectField(TEXT("items"), ItemsJson);
+
+		if (InstanceMemory && SetProperty.HasAnyPropertyFlags(CPF_EditFixedSize))
+		{
+			const int32 FixedSize = FScriptSetHelper(&SetProperty, InstanceMemory).Num();
+			if (FixedSize > 0)
+			{
+				OutputSchema->SetNumberField(TEXT("minItems"), FixedSize);
+				OutputSchema->SetNumberField(TEXT("maxItems"), FixedSize);
+			}
+		}
+
 		return true;
 	}
 
-	bool BuildJsonForMapProperty(const FMapProperty& MapProperty, 
-		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutputSchema)
+	bool BuildJsonForMapProperty(const FMapProperty& MapProperty,
+		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutputSchema,
+		const void* InstanceMemory)
 	{
 		if (MapProperty.KeyProp->IsA<FStrProperty>() || MapProperty.KeyProp->IsA<FNameProperty>())
 		{
 			const TSharedRef<FJsonObject> MapValuesJson = MakeShared<FJsonObject>();
 			VisitorStack.Emplace(
-				FVisitorTarget(TInPlaceType<FValidConstFProperty>(), MapProperty.ValueProp), 
+				FVisitorTarget(TInPlaceType<FValidConstFProperty>(), MapProperty.ValueProp),
 				EVisitorStackElementFlags::SkipDescription,
-				EditorMetadata.CurrentPropertyMemberPath, 
+				EditorMetadata.CurrentPropertyMemberPath,
 				PropertyFilter,
 				MapValuesJson,
 				// No instance memory: same reasoning as BuildJsonForArrayProperty - TMap has no
@@ -556,6 +625,17 @@ private:
 
 			OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
 			OutputSchema->SetObjectField(TEXT("additionalProperties"), MapValuesJson);
+
+			if (InstanceMemory && MapProperty.HasAnyPropertyFlags(CPF_EditFixedSize))
+			{
+				const int32 FixedSize = FScriptMapHelper(&MapProperty, InstanceMemory).Num();
+				if (FixedSize > 0)
+				{
+					OutputSchema->SetNumberField(TEXT("minProperties"), FixedSize);
+					OutputSchema->SetNumberField(TEXT("maxProperties"), FixedSize);
+				}
+			}
+
 			return true;
 		}
 		return false;
