@@ -8,6 +8,7 @@
 
 #include "Facades/PVAttributesNames.h"
 #include "Facades/PVBranchFacade.h"
+#include "Facades/PVBudVectorsFacade.h"
 #include "Facades/PVMetaInfoFacade.h"
 #include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
@@ -25,7 +26,8 @@ namespace PVGrafter
 {
 	FNormalizedPointCaches BuildNormalizedPointCaches(
 		FManagedArrayCollection& OutCollection,
-		const FPVDistributionConditionParams& DistributionConditions
+		const FPVDistributionConditionParams& DistributionConditions,
+		TArray<float> PScalesOverride = {}
 	)
 	{
 		FNormalizedPointCaches NormalizedPointCaches;
@@ -33,6 +35,7 @@ namespace PVGrafter
 		Inputs.bComputePScales = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale);
 		Inputs.bComputeLight = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Light);
 		Inputs.bComputeHealth = DistributionConditions.IsActiveCondition(EPVDistributionCondition::Health);
+		Inputs.PScalesOverride = MoveTemp(PScalesOverride);
 
 		BuildNormalizedPointCaches(
 			OutCollection,
@@ -985,7 +988,19 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 	BranchFacadeOut.RecomputeBranchChildren();
 	BranchFacadeOut.RecomputeBranchParents();
 
-	const FNormalizedPointCaches NormalizedPointCaches = PVGrafter::BuildNormalizedPointCaches(OutCollection, DistributionConditions);
+	TArray<float> PScalesOverride;
+	if (DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale))
+	{
+		auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(OutCollection);
+		auto BudHormoneLevels    = PV::FBudHormoneLevelsAttribute::GetAttribute(OutCollection);
+		PScalesOverride = PV::HormoneDistributionHelper::RemapPScalesToEthyleneThreshold(
+			PointScaleAttribute,
+			BudHormoneLevels,
+			DistributionSettings.EthyleneThreshold);
+	}
+
+	const FNormalizedPointCaches NormalizedPointCaches = PVGrafter::BuildNormalizedPointCaches(
+		OutCollection, DistributionConditions, MoveTemp(PScalesOverride));
 
 	TArray<PV::DistributionHelper::FAttachmentPoint> AttachmentPoints;
 	ComputeHormoneBasedAttachmentPoints(
@@ -1025,7 +1040,22 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 	FRandomStream RandomStream;
 	RandomStream.Initialize(RandomSeed);
 
-	const FNormalizedPointCaches NormalizedPointCaches = PVGrafter::BuildNormalizedPointCaches(OutCollection, DistributionConditions);
+	TArray<float> PScalesOverride;
+	if (DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale))
+	{
+		auto BranchPointsAttribute        = PV::FBranchPointsAttribute::GetAttribute(OutCollection);
+		auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutCollection);
+		auto PointScaleAttribute          = PV::FPointScaleAttribute::GetAttribute(OutCollection);
+		PScalesOverride = PV::ParametricDistributionHelper::RemapPScalesToGradientRange(
+			BranchPointsAttribute,
+			PointLengthFromRootAttribute,
+			PointScaleAttribute,
+			SpacingSettings.RelativeStart,
+			SpacingSettings.RelativeEnd);
+	}
+
+	const FNormalizedPointCaches NormalizedPointCaches = PVGrafter::BuildNormalizedPointCaches(
+		OutCollection, DistributionConditions, MoveTemp(PScalesOverride));
 
 	TArray<PV::DistributionHelper::FAttachmentPoint> AttachmentPoints;
 	ComputeAttachmentPoints(
