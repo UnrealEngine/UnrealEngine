@@ -39,3 +39,11 @@ void UPVGrafterPaletteData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	}
 }
 
+// UPVData::CopyInternal allocates UPVData and copies only Collection — override to produce the correct type and preserve GrowthDataElements.
+UPCGSpatialData* UPVGrafterPaletteData::CopyInternal(FPCGContext* Context) const
+{
+	UPVGrafterPaletteData* NewData = FPCGContext::NewObject_AnyThread<UPVGrafterPaletteData>(Context);
+	TArray<TObjectPtr<UPVGrowthData>> Elements = GrowthDataElements;
+	NewData->Initialize(MoveTemp(Elements));
+	return NewData;
+}

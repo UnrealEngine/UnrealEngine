@@ -27,7 +27,8 @@ enum class EPVVisualizationMode : uint8
 	PointDataFoliageAttachment		UMETA(DisplayName = "Point data + Foliage attachments"),
 	FoliageMesh						UMETA(DisplayName = "Foliage + Mesh"),
 	FoliageAttachmentMesh			UMETA(DisplayName = "Foliage attachments + Mesh"),
-	BonesMesh						UMETA(DisplayName = "Bones + Mesh")
+	BonesMesh						UMETA(DisplayName = "Bones + Mesh"),
+	GraftsGrid						UMETA(DisplayName = "Grafts grid")
 };
 
 struct FLegendData

@@ -704,6 +704,9 @@ TArray<EPVRenderType> VisualizationModeToRenderModes(EPVVisualizationMode InMode
 	case EPVVisualizationMode::PointDataFoliageAttachment:
 		return {EPVRenderType::PointData, EPVRenderType::FoliageAttachments};
 
+	case EPVVisualizationMode::GraftsGrid:
+		return { EPVRenderType::GrafterGrid};
+
 	default:
 		return TArray<EPVRenderType>{};
 	}

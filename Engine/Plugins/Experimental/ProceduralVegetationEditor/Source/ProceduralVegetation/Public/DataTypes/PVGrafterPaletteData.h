@@ -20,7 +20,7 @@ struct FPVDataTypeInfoGrafterPalette : public FPCGDataTypeInfo
 };
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVGrafterPaletteData : public UPCGData
+class UPVGrafterPaletteData : public UPVData
 {
 	GENERATED_BODY()
 
@@ -30,6 +30,8 @@ public:
 	//~ End UPCGData interface
 
 	void Initialize(TArray<TObjectPtr<UPVGrowthData>>&& InGrowthDataElements);
+	// Prevent callers from using the base initializer, which would leave GrowthDataElements unpopulated.
+	void Initialize(FManagedArrayCollection&&) = delete;
 	
 	// ~Begin UPCGData interface
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
@@ -42,6 +44,10 @@ protected:
 	// ~Begin UPCGData interface
 	virtual bool SupportsFullDataCrc() const override { return true; }
 	// ~End UPCGData interface
+
+	// ~Begin UPCGSpatialData interface
+	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
+	// ~End UPCGSpatialData interface
 	
 	UPROPERTY()
 	TArray<TObjectPtr<UPVGrowthData>> GrowthDataElements;

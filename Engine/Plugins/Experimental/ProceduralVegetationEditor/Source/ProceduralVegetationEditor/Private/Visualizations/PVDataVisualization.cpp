@@ -22,6 +22,7 @@
  
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVTextureSetupData.h"
+#include "DataTypes/PVGrafterPaletteData.h"
 
 #include "DebugVisualization/PVDebugVisualizer.h"
  
@@ -30,6 +31,7 @@
  
 #include "Facades/PVFoliageFacade.h"
 #include "Facades/PVPointFacade.h"
+#include "Facades/PVBranchFacade.h"
 
 #include "GeometryCollection/GeometryCollectionObject.h"
  
@@ -71,6 +73,7 @@ void FPVDataVisualization::RegisterVisualizations()
 	RenderMap.Add(EPVRenderType::Leaf, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::GrowerLeavesRenderer));
 	
 	RenderMap.Add(EPVRenderType::Textures, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::TexturesRenderer));
+	RenderMap.Add(EPVRenderType::GrafterGrid, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::GrafterPaletteGridRenderer));
 }
  
 void FPVDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data,
@@ -652,7 +655,7 @@ void FPVDataVisualization::TexturesRenderer(const UPVData* Data, const FManagedA
 	OutBounds = OutBounds + Bounds;
 }
 
-void FPVDataVisualization::GrowerLeavesRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams, FBoxSphereBounds& OutBounds) const
+void FPVDataVisualization::GrowerLeavesRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams, FBoxSphereBounds& OutBounds) 
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::GrowerLeavesRenderer);
 
@@ -699,4 +702,181 @@ void FPVDataVisualization::GrowerLeavesRenderer(const UPVData* Data, const FMana
 	OutBounds = OutBounds + FBoxSphereBounds(Bounds);
 }
 
+void FPVDataVisualization::GrafterPaletteGridRenderer(const UPVData* InData, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams, FBoxSphereBounds& OutBounds) 
+{
+	const UPVGrafterPaletteData* Data = Cast<UPVGrafterPaletteData>(InData);
+	if (!Data || Data->GetGrowthDataElements().IsEmpty())
+	{
+		return;
+	}
+
+	const auto AddComponentToScene = [&](USceneComponent* ComponentRef, const FTransform& Transform, const bool bUpdateBounds = true)
+		{
+			InOutParams.ManagedResources.Add(ComponentRef);
+			InOutParams.Scene->AddComponent(ComponentRef, Transform);
+			if (bUpdateBounds)
+			{
+				ComponentRef->UpdateBounds();
+				OutBounds = OutBounds + ComponentRef->CalcBounds(Transform);
+			}
+		};
+
+	UStaticMesh* TextBackgroundMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane"));
+	UMaterial* BackgroundMat = LoadObject<UMaterial>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/TextBackgroundMat.TextBackgroundMat"));
+	UMaterialInterface* TextMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/ScaleTextMaterial.ScaleTextMaterial"));
+	
+	const TArray<TObjectPtr<UPVGrowthData>>& Elements = Data->GetGrowthDataElements();
+	FBox MaxSkeletonBounds(ForceInit);
+	float MaxSkeletonHeight = 0.0f;
+
+	//First Pass - Calculate bounds and horizontal and vertical padding
+	for (int32 Index = 0; Index < Elements.Num(); ++Index)
+	{
+		const UPVGrowthData* GrowthData = Elements[Index].Get();
+		if (!GrowthData)
+		{
+			continue;
+		}
+
+		PV::Facades::FPointFacade PointFacade(GrowthData->GetCollection());
+		if (!PointFacade.IsValid())
+		{
+			continue;
+		}
+
+		const TManagedArray<FVector3f>& Positions = PointFacade.GetPositions();
+
+		FBox SkeletonBox(ForceInit);
+		for (const FVector3f& Pos : Positions)
+		{
+			SkeletonBox += FVector(Pos);
+		}
+
+		// Cell width is keyed to the widest XY footprint, ignoring height. Height is tracked
+		// separately because the skeleton with the largest footprint may not be the tallest,
+		// and vertical/horizontal padding are derived independently.
+		if (FMath::Max(SkeletonBox.GetSize().X, SkeletonBox.GetSize().Y) > FMath::Max(MaxSkeletonBounds.GetSize().X, MaxSkeletonBounds.GetSize().Y))
+		{
+			MaxSkeletonBounds = SkeletonBox;
+		}
+		MaxSkeletonHeight = FMath::Max(MaxSkeletonHeight, SkeletonBox.GetSize().Z);
+	}
+	if (!MaxSkeletonBounds.IsValid)
+	{
+		return;
+	}
+	const float SkeletonsHorizontalPadding = FMath::Max(MaxSkeletonBounds.GetSize().X, MaxSkeletonBounds.GetSize().Y) + 10.0f;
+	const float SkeletonsVerticalPadding = MaxSkeletonHeight + 20.0f;
+
+	FVector GridPos = FVector(SkeletonsHorizontalPadding * Elements.Num() / -2.0f, 0.0f, 0.0f);
+	// One component is shared across all skeletons. UPVLineBatchComponent stores positions in
+	// absolute world space — the component transform does not move rendered lines. Grid layout
+	// is applied by offsetting positions at AddLine call time, not by moving the component.
+	UPVLineBatchComponent* LineBatch = NewObject<UPVLineBatchComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+
+	//Second Pass - Render plant skeleton data
+	for (int32 Index = 0; Index < Elements.Num(); ++Index)
+	{
+		const UPVGrowthData* GrowthData = Elements[Index].Get();
+		if (!GrowthData)
+		{
+			GridPos.X += SkeletonsHorizontalPadding;
+			continue;
+		}
+
+		PV::Facades::FPointFacade PointFacade(GrowthData->GetCollection());
+		PV::Facades::FBranchFacade BranchFacade(GrowthData->GetCollection());
+		if (!BranchFacade.IsValid() || !PointFacade.IsValid())
+		{
+			GridPos.X += SkeletonsHorizontalPadding;
+			continue;
+		}
+
+		const TManagedArray<FVector3f>& Positions = PointFacade.GetPositions();
+
+		if (Positions.Num()<1)
+		{
+			GridPos.X += SkeletonsHorizontalPadding;
+			continue;
+		}
+
+		FVector3f Centroid = FVector3f::ZeroVector;
+		float MinZ = TNumericLimits<float>::Max();
+		for (const FVector3f& Pos : Positions)
+		{
+			Centroid += Pos;
+			MinZ = FMath::Min(MinZ, Pos.Z);
+		}
+		if (Positions.Num() > 0)
+		{
+			Centroid /= static_cast<float>(Positions.Num());
+		}
+
+		// Pivot on the bottom-center rather than the centroid so the skeleton sits on the floor.
+		// Using centroid Z would place half the skeleton below Z=0.
+		const FVector Pivot(Centroid.X, Centroid.Y, MinZ);
+		const FVector Offset = GridPos - Pivot;
+
+		for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
+		{
+			const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
+			if (BranchPoints.Num() < 2)
+			{
+				continue;
+			}
+			FVector PreviousPosition = FVector(Positions[BranchPoints[0]]) + Offset;
+
+			for (int32 BranchPointIndex = 1; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
+			{
+				const int32 PointIndex = BranchPoints[BranchPointIndex];
+				const FVector CurrentPosition = FVector(Positions[PointIndex]) + Offset;
+				LineBatch->AddLine(PreviousPosition, CurrentPosition, FLinearColor::White, SDPG_World, EPointDrawSettings::End);
+				PreviousPosition = CurrentPosition;
+			}
+		}
+
+		UTextRenderComponent* TextRenderComponent = NewObject<UTextRenderComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+		TextRenderComponent->SetMaterial(0, TextMat);
+		TextRenderComponent->SetText(FText::FromString(FString::Printf(TEXT("Graft %d"), Index + 1)));
+		TextRenderComponent->SetTextRenderColor(FColor::Black);
+		TextRenderComponent->SetWorldSize(10);
+		TextRenderComponent->SetVerticalAlignment(EVRTA_TextTop);
+		TextRenderComponent->SetGenerateOverlapEvents(false);
+
+		FBoxSphereBounds TextBounds = TextRenderComponent->CalcLocalBounds();
+		const FVector TextPos = GridPos + TextBounds.BoxExtent.Y * FVector::BackwardVector + SkeletonsVerticalPadding * FVector::UpVector;
+		AddComponentToScene(TextRenderComponent, FTransform(FRotator(0, 90, 0), TextPos), false);
+
+		TextBounds = TextBounds.TransformBy(TextRenderComponent->GetComponentTransform());
+
+		if (TextBackgroundMesh && BackgroundMat)
+		{
+			UStaticMeshComponent* TextBackgroundMeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+			TextBackgroundMeshComponent->SetStaticMesh(TextBackgroundMesh);
+			TextBackgroundMeshComponent->SetMaterial(0, BackgroundMat);
+			AddComponentToScene(
+				TextBackgroundMeshComponent,
+				FTransform(
+					FRotator(0, 0, 90),
+					TextBounds.Origin + FVector::LeftVector * 0.01f,
+					FVector(TextBounds.BoxExtent.X / 40.0, TextBounds.BoxExtent.Z / 40.0, 1)
+				),
+				false
+			);
+		}
+		
+		GridPos.X += SkeletonsHorizontalPadding;
+	}
+
+	// Called once after all lines are added. AddLine triggers MarkRenderStateDirty internally
+	// per call, but any renderer adding many lines should call it once here to avoid a
+	// render-state rebuild for every individual line addition.
+	LineBatch->MarkRenderStateDirty();
+	InOutParams.ManagedResources.Add(LineBatch);
+	InOutParams.Scene->AddComponent(LineBatch, FTransform::Identity);
+	// CalcLocalBounds, not CalcBounds(Transform), because line positions are absolute world-space.
+	// Applying the component transform would produce incorrect bounds.
+	OutBounds = OutBounds + LineBatch->CalcLocalBounds();
+
+}
 #undef LOCTEXT_NAMESPACE
