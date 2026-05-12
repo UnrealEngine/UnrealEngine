@@ -87,7 +87,7 @@ namespace UE::Editor::DataStorage::Picker
 		
 		TSharedPtr<SHierarchyViewer> ReferenceView = SNew(SHierarchyViewer, HierarchyData)
 			.AllNodeProvider(FinalNode)
-			.Columns({ FTypedElementLabelColumn::StaticStruct(), FTypedElementClassTypeInfoColumn::StaticStruct() })
+			.Columns(InArgs._Columns)
 			.CellWidgetPurpose(PurposeId)
 			.OnSelectionChanged(InArgs._OnSelectionChanged);
 
