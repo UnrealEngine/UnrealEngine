@@ -44,9 +44,9 @@ namespace UE::Input
 		bCorrectTouchBoolActionKeys,
 		TEXT("If true, boolean input actions mapped to touch keys will apply a bug fix to correctly evaluate IsActuated. This will be removed in a future release."));
 
-	static bool bIgnoreHeldKeysOnFlush = true;
-	static FAutoConsoleVariableRef CVarIgnoreHeldKeysOnFlush(TEXT("EnhancedInput.IgnoreHeldKeysOnFlush"),
-		bIgnoreHeldKeysOnFlush,
+	static bool bIgnoreHeldDigitalActionKeysOnFlush = true;
+	static FAutoConsoleVariableRef CVarIgnoreHeldKeysOnFlush(TEXT("EnhancedInput.IgnoreHeldDigitalActionKeysOnFlush"),
+		bIgnoreHeldDigitalActionKeysOnFlush,
 		TEXT("If true, keys that are physically held when FlushPressedKeys is called will be ignored until released and re-pressed. ")
 		TEXT("This prevents triggers like Pressed from re-firing after a flush when auto-reconcile restores the key state. This will be removed in a future release."));
 
@@ -533,16 +533,25 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 		//UE_CLOGF(RawKeyValue.SizeSquared(), LogEnhancedInput, Warning, "Key %ls - state %ls", *Mapping.Key.GetDisplayName().ToString(), *RawKeyValue.ToString());
 
 		// UPlayerInput::InputTouch stores the screen position in RawValue for all touch events,
-		// including Ended. For Boolean actions, IsActuated() checks RawValue magnitude against the
-		// actuation threshold — screen coordinates always exceed it, so the action appears permanently
-		// actuated and Release/Hold/Tap triggers never work. Use bDown instead for Boolean touch actions.
+		// including Ended. IsActuated() checks RawValue magnitude against the actuation threshold —
+		// screen coordinates always exceed it, so the action appears permanently actuated and
+		// Release/Hold/Tap triggers stay stuck.
+		// - Boolean actions: derive value from bDown so magnitude reflects press state (0 or 1).
+		// - Axis1D/2D/3D actions: zero the value once the touch is no longer held; while held the
+		//   screen position is the intended value.
 		if (UE::Input::bCorrectTouchBoolActionKeys &&
 			KeyState &&
-			Mapping.Action->ValueType == EInputActionValueType::Boolean &&
 			Mapping.Key.IsTouch())
 		{
-			RawKeyValue.X = KeyState->bDown;
-			RawKeyValue.Y = 0.0f;
+			if (Mapping.Action->ValueType == EInputActionValueType::Boolean)
+			{
+				RawKeyValue.X = KeyState->bDown;
+				RawKeyValue.Y = 0.0f;
+			}
+			else if (!KeyState->bDown)
+			{
+				RawKeyValue = FVector::ZeroVector;
+			}
 		}
 
 		// Should this key be ignored because it was down during a context switch or flush?
@@ -997,11 +1006,16 @@ void UEnhancedPlayerInput::FlushPressedKeys()
 	// the key is physically released and re-pressed. Without this, the flush resets bDown=false
 	// and when auto-reconcile (bAutoReconcilePressedEventsOnFirstRepeat) later restores the key
 	// via IE_Repeat, triggers like Pressed see a fresh actuation edge and re-fire.
-	if (UE::Input::bIgnoreHeldKeysOnFlush)
+	if (UE::Input::bIgnoreHeldDigitalActionKeysOnFlush)
 	{
 		for (FEnhancedActionKeyMapping& Mapping : EnhancedActionMappings)
 		{
-			if (Mapping.Action)
+			// We only want to do this for digital keys which are mapped to boolean input actions
+			// because analog keys will not have a IE_Pressed/IE_Released, it will just report the next
+			// analog event value, and we dont want to ignore that. If we did ignore it, then it would make players
+			// "reset" their analog values back to zero, which is not desirable
+			if (Mapping.Action && 
+				Mapping.Key.IsDigital())
 			{
 				const FKeyState* KeyState = GetKeyState(Mapping.Key);
 				if (KeyState && (KeyState->bDown || KeyState->RawValue.SizeSquared() > 0))

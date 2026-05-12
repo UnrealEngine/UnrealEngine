@@ -582,6 +582,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	KeyState.SampleCountAccumulator++;
 	KeyState.RawValueAccumulator = KeyState.Value = KeyState.RawValue = FVector(TouchLocation.X, TouchLocation.Y, 0);
 
+	// We have now processed this touch's state, so we can clear its "just flushed" flag and treat it normally.
+	// Without this, EnhancedInput mappings flagged bShouldBeIgnored during a flush stay stuck because their
+	// lifecycle clear depends on bWasJustFlushed reaching false (mirrors the InputKey/InputAxis paths).
+	KeyState.bWasJustFlushed = false;
+
 	// for now, if we have a player, assume it sucks up all touch input
 	// @todo: Here we could look for game touch zones, etc, and only return true if some non-Slate in-game zone used the touch
 	return true;
