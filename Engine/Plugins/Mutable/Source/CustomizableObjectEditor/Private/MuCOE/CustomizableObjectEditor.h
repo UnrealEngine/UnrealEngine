@@ -160,6 +160,7 @@ public:
 	virtual bool ShowLightingSettings() override;
 	virtual bool ShowProfileManagementOptions() override;
 	virtual const UObject* GetObjectBeingEdited() override;
+	virtual FEditorModeTools* GetEditorModeTools() override;
 
 	/** Returns the CO being edited in this editor */
 	UCustomizableObject* GetCustomizableObject();

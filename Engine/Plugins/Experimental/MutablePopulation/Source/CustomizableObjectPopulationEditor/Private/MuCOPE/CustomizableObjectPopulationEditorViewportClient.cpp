@@ -13,7 +13,7 @@ class HHitProxy;
 #define LOCTEXT_NAMESPACE "CustomizableObjectPopulationEditorViewportClient"
 
 FCustomizableObjectPopulationEditorViewportClient::FCustomizableObjectPopulationEditorViewportClient(const TSharedRef<FAdvancedPreviewScene>& InPreviewScene)
-	: FEditorViewportClient(&GLevelEditorModeTools(), &InPreviewScene.Get())
+	: FEditorViewportClient(nullptr, &InPreviewScene.Get())
 {
 	// Remove the initial gizmo
 	Widget->SetDefaultVisibility(false);
