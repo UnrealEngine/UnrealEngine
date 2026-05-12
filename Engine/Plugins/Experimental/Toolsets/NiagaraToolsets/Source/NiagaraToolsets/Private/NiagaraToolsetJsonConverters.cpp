@@ -67,7 +67,7 @@ TSharedPtr<FJsonValue> FToolsetNiagaraTypeDefinitionConverter::PropertyToJsonDat
 	return MakeShared<FJsonValueNull>();
 }
 
-bool FToolsetNiagaraTypeDefinitionConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue)
+bool FToolsetNiagaraTypeDefinitionConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, UObject* Outer)
 {
 	TSharedPtr<FJsonObject> JsonObject = JsonValue.IsValid() ? JsonValue->AsObject() : nullptr;
 	if(!JsonObject)
@@ -458,7 +458,7 @@ TSharedPtr<FJsonValue> FToolsetNiagaraInstancedValueConverter::PropertyToJsonDat
 	return MakeShared<FJsonValueNull>();
 }
 
-bool FToolsetNiagaraInstancedValueConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue)
+bool FToolsetNiagaraInstancedValueConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, UObject* Outer)
 {
 
 	TSharedPtr<FJsonObject> JsonObject = JsonValue.IsValid() ? JsonValue->AsObject() : nullptr;

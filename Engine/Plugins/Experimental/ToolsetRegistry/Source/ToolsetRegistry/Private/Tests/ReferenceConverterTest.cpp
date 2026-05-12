@@ -562,7 +562,7 @@ void FToolsetReferenceConverterSpec::Define()
 
 		TSharedPtr<FJsonObject> JsonRef = MakeShared<FJsonObject>();
 		JsonRef->SetStringField(TEXT("refPath"), UReferenceConverterTestObject::StaticClass()->GetPathName());
-		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr));
+		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get()));
 
 		UObject* Created = CastField<FObjectProperty>(Property)->GetObjectPropertyValue(PropPtr);
 		if (!TestNotNull("Instance created", Created)) return;
@@ -579,9 +579,9 @@ void FToolsetReferenceConverterSpec::Define()
 		TSharedPtr<FJsonObject> JsonRef = MakeShared<FJsonObject>();
 		JsonRef->SetStringField(TEXT("refPath"), UReferenceConverterTestObject::StaticClass()->GetPathName());
 
-		TestTrue("First import", JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr));
+		TestTrue("First import", JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get()));
 		UObject* First = CastField<FObjectProperty>(Property)->GetObjectPropertyValue(PropPtr);
-		TestTrue("Second import", JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr));
+		TestTrue("Second import", JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get()));
 		UObject* Second = CastField<FObjectProperty>(Property)->GetObjectPropertyValue(PropPtr);
 		TestEqual("Same instance reused", First, Second);
 	});
@@ -594,7 +594,7 @@ void FToolsetReferenceConverterSpec::Define()
 
 		TSharedPtr<FJsonObject> JsonRef = MakeShared<FJsonObject>();
 		JsonRef->SetStringField(TEXT("refPath"), TEXT("/Invalid/Path/DoesNotExist"));
-		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr));
+		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get()));
 		TestNull("No instance created", CastField<FObjectProperty>(Property)->GetObjectPropertyValue(PropPtr));
 	});
 
@@ -607,8 +607,77 @@ void FToolsetReferenceConverterSpec::Define()
 		// UObject is not a subclass of UReferenceConverterTestObject
 		TSharedPtr<FJsonObject> JsonRef = MakeShared<FJsonObject>();
 		JsonRef->SetStringField(TEXT("refPath"), UObject::StaticClass()->GetPathName());
-		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr));
+		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get()));
 		TestNull("No instance created", CastField<FObjectProperty>(Property)->GetObjectPropertyValue(PropPtr));
+	});
+
+	It("Rejects foreign object for instanced property", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		// Foreign has a different outer (transient package), so it is not a subobject of Outer.
+		TObjectPtr<UReferenceConverterTestObject> Foreign = NewObject<UReferenceConverterTestObject>();
+
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		TSharedPtr<FJsonObject> JsonRef = MakeShared<FJsonObject>();
+		JsonRef->SetStringField(TEXT("refPath"), Foreign->GetPathName());
+		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get()));
+		TestNull("Foreign object not assigned", CastField<FObjectProperty>(Property)->GetObjectPropertyValue(PropPtr));
+	});
+
+	It("Round-trips instanced sub-object via subobject path", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestObject> Sub = NewObject<UReferenceConverterTestObject>(Outer.Get());
+		Outer->TestInstancedObject = Sub;
+
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, PropPtr);
+
+		Outer->TestInstancedObject = nullptr;
+		TestTrue("Import", JsonDataToProperty(OutJson, Property, PropPtr, Outer.Get()));
+
+		TestEqual("Same object", Outer->TestInstancedObject.Get(), Sub.Get());
+	});
+
+	It("Round-trips instanced array element via subobject path", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestObject> Sub = NewObject<UReferenceConverterTestObject>(Outer.Get());
+		Outer->TestInstancedArray.Add(Sub);
+
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedArray"));
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, PropPtr);
+
+		Outer->TestInstancedArray.Empty();
+		TestTrue("Import", JsonDataToProperty(OutJson, Property, PropPtr, Outer.Get()));
+
+		if (!TestEqual("Array size", Outer->TestInstancedArray.Num(), 1)) return;
+		TestEqual("Same object", Outer->TestInstancedArray[0].Get(), Sub.Get());
+	});
+
+	It("Creates instanced array element from class path with correct outer", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedArray"));
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		TSharedPtr<FJsonObject> ElemJson = MakeShared<FJsonObject>();
+		ElemJson->SetStringField(TEXT("refPath"), UReferenceConverterTestObject::StaticClass()->GetPathName());
+		TArray<TSharedPtr<FJsonValue>> ArrayValues;
+		ArrayValues.Add(MakeShared<FJsonValueObject>(ElemJson));
+		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueArray>(ArrayValues), Property, PropPtr, Outer.Get()));
+
+		if (!TestEqual("Array size", Outer->TestInstancedArray.Num(), 1)) return;
+		UReferenceConverterTestObject* Created = Outer->TestInstancedArray[0].Get();
+		if (!TestNotNull("Element created", Created)) return;
+		TestTrue("Correct class", Created->IsA(UReferenceConverterTestObject::StaticClass()));
+		TestEqual("Correct outer", Created->GetOuter(), static_cast<UObject*>(Outer.Get()));
 	});
 
 	It("Can read null default for object reference", [this]()

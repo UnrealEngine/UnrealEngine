@@ -110,7 +110,7 @@ namespace UE::PCGToolset
 	}
 
 	bool FPCGAttributePropertySelectorConverter::JsonDataToProperty(
-		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue)
+		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, UObject* Outer)
 	{
 		FString Str;
 		if (!JsonValue.IsValid() || !JsonValue->TryGetString(Str))

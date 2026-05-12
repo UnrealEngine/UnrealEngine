@@ -37,8 +37,9 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 	 * @return True if the data was converted successfully.
 	 */
 	bool JsonDataToProperty(
-		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, TNotNull<void*> OutValue);
-	
+		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, TNotNull<void*> OutValue,
+		UObject* Outer = nullptr);
+
 	/*
 	 * Converts a UStruct to JSON schema.
 	 * @param StructDefinition The UStruct type to convert.

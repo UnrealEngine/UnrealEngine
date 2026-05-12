@@ -16,6 +16,9 @@ public:
 	UPROPERTY(Instanced)
 	TObjectPtr<UReferenceConverterTestObject> TestInstancedObject;
 
+	UPROPERTY(Instanced)
+	TArray<TObjectPtr<UReferenceConverterTestObject>> TestInstancedArray;
+
 	UFUNCTION(BlueprintCallable, Category="ReferenceConverterTest")
 	void TestOptionalObject(UObject* TestObject = nullptr) {}
 

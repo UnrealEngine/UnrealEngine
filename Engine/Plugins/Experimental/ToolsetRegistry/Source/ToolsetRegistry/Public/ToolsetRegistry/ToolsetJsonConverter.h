@@ -51,16 +51,18 @@ namespace UE::ToolsetRegistry
 		 */
 		virtual TSharedPtr<FJsonValue> PropertyToJsonData(
 			TNotNull<FProperty*> Property, const void* Value) = 0;
+
 		/*
 		 * Set an FProperty on an instance from JSON data.
 		 * @param JsonValue The JSON data to convert.
 		 * @param Property The FProperty to apply the data to.
 		 * @param OutValue The object or struct to modify.
+		 * @param Outer The UObject that owns the property being set.
 		 * @return True if the data was converted successfully.
 		 */
 		virtual bool JsonDataToProperty(
 			const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
-			void* OutValue) = 0;
+			void* OutValue, UObject* Outer) = 0;
 
 	protected:
 		/// Converts a property to JSON schema via the full ToolsetJson pipeline.

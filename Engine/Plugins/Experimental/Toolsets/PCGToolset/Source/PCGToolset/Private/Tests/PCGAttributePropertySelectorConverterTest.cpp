@@ -72,7 +72,7 @@ void FPCGAttributePropertySelectorConverterSpec::Define()
 
 				FPCGAttributeSelectorTestHolder Sink;
 				const bool bParsed = Converter.JsonDataToProperty(
-					Json, SelectorProp, SelectorProp->ContainerPtrToValuePtr<void>(&Sink));
+					Json, SelectorProp, SelectorProp->ContainerPtrToValuePtr<void>(&Sink), nullptr);
 				TestTrue(*FString::Printf(TEXT("JsonDataToProperty parsed '%s'"), *Input), bParsed);
 				TestEqual(*FString::Printf(TEXT("Round-tripped '%s'"), *Input),
 					Sink.Selector.ToString(), SourceCanonical);
@@ -141,7 +141,7 @@ void FPCGAttributePropertySelectorConverterSpec::Define()
 			{
 				FPCGAttributeSelectorTestHolder Sink;
 				const bool bParsed = Converter.JsonDataToProperty(
-					Case.Value, SelectorProp, SelectorProp->ContainerPtrToValuePtr<void>(&Sink));
+					Case.Value, SelectorProp, SelectorProp->ContainerPtrToValuePtr<void>(&Sink), nullptr);
 				TestFalse(*FString::Printf(TEXT("Rejects %s value"), Case.Label), bParsed);
 			}
 		});

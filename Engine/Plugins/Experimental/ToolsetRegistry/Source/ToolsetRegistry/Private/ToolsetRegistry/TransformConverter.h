@@ -49,7 +49,7 @@ namespace UE::ToolsetRegistry
 
 		virtual bool JsonDataToProperty(
 			const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
-			void* OutValue) override;
+			void* OutValue, UObject* Outer) override;
 
 	private:
 		// Equivalent to Python's to_ue: applies set fields on top of Base, leaves unset fields

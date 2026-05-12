@@ -86,7 +86,7 @@ namespace
 
 		virtual bool JsonDataToProperty(
 			const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
-			void* OutValue) override
+			void* OutValue, UObject* Outer) override
 		{
 			TSharedPtr<FJsonObject> JsonObject = JsonValue->AsObject();
 			if (!JsonObject.IsValid()) return false;
@@ -185,7 +185,7 @@ void FToolsetJsonConverterSpec::Define()
 
 		FDelegatingConverterTestStruct TestOut;
 		TestOut.HiddenField = TEXT("untouched");
-		TestTrue(TEXT("Converted"), Converter.JsonDataToProperty(Json, StructProp, &TestOut));
+		TestTrue(TEXT("Converted"), Converter.JsonDataToProperty(Json, StructProp, &TestOut, nullptr));
 
 		TestEqual(TEXT("Color"), TestIn.Color, TestOut.Color);
 		TestEqual(TEXT("HiddenField unchanged"), TestOut.HiddenField, FString(TEXT("untouched")));
