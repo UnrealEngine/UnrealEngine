@@ -57,9 +57,9 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBoxToMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshInfoDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshToCollectionDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionToMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionToMeshDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FStaticMeshToMeshDataflowNode_v2);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetMeshBoundingBoxDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetMeshBoundingBoxDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshAppendDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMeshAppendDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeDataflowMeshDataflowNode);
@@ -72,9 +72,12 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FApplyMeshProcessorToGeometryCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSelectionToMeshesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAppendMeshesToCollectionDataflowNode);
-
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetMeshBoundingSphereDataflowNode);
+		
 		// Deeprecated
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FStaticMeshToMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetMeshBoundingBoxDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionToMeshDataflowNode);
 
 		UE_DATAFLOW_REGISTER_AUTOCONVERT(TObjectPtr<UStaticMesh>, TObjectPtr<UDynamicMesh>, FStaticMeshToMeshDataflowNode);
 		UE_DATAFLOW_REGISTER_AUTOCONVERT(FManagedArrayCollection, TObjectPtr<UDynamicMesh>, FCollectionToMeshDataflowNode);
@@ -250,6 +253,7 @@ void FMeshToCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 	}
 }
 
+// -----------------------------------------------------------------------------------------------------------------------------------
 
 void FCollectionToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -303,6 +307,80 @@ void FCollectionToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 		}
 
 		SetValue(Context, NewMesh, &Mesh);
+	}
+}
+
+// -----------------------------------------------------------------------------------------------------------------------------------
+
+FCollectionToMeshDataflowNode_v2::FCollectionToMeshDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&Materials);
+	RegisterInputConnection(&TransformSelection);
+	RegisterOutputConnection(&Mesh);
+}
+
+void FCollectionToMeshDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Mesh))
+	{
+		TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+		FDataflowTransformSelection InTransformSelection = GetValue(Context, &TransformSelection);
+
+		//
+		// If not connected select everything by default
+		//
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+
+		if (!TransformSelection.IsValidForCollection(InCollection))
+		{
+
+			InTransformSelection.InitializeFromCollection(InCollection, true);
+		}
+
+		if (InTransformSelection.AnySelected())
+		{
+			TArray<int32> TransformSelectionArray = InTransformSelection.AsArray();
+
+			GeometryCollection::Facades::FCollectionTransformSelectionFacade SelectionFacade(InCollection);
+			Chaos::Facades::FCollectionHierarchyFacade HierarchyFacade(InCollection);
+			TArray<int32> LeafSelectionArray = TransformSelectionArray;
+			SelectionFacade.ConvertSelectionToRigidNodes(LeafSelectionArray);
+
+			UE::Geometry::FGeometryCollectionToDynamicMeshes CollectionToMeshes;
+			UE::Geometry::FGeometryCollectionToDynamicMeshes::FToMeshOptions ToMeshOptions;
+			ToMeshOptions.bWeldVertices = bWeldVertices;
+			ToMeshOptions.bSaveIsolatedVertices = bPreserveIsolatedVertices;
+			if (CollectionToMeshes.InitFromTransformSelection(InCollection, LeafSelectionArray, ToMeshOptions)
+				&& !CollectionToMeshes.Meshes.IsEmpty())
+			{
+				NewMesh->EditMesh([this, &CollectionToMeshes](UE::Geometry::FDynamicMesh3& CombinedMesh)
+					{
+						CombinedMesh = MoveTemp(*CollectionToMeshes.Meshes[0].Mesh);
+						for (int32 MeshIdx = 1; MeshIdx < CollectionToMeshes.Meshes.Num(); ++MeshIdx)
+						{
+							CombinedMesh.AppendWithOffsets(*CollectionToMeshes.Meshes[MeshIdx].Mesh);
+						}
+						if (bCenterPivot)
+						{
+							MeshTransforms::Translate(CombinedMesh, -CombinedMesh.GetBounds().Center());
+						}
+					}
+				);
+			}
+		}
+
+		UE::Geometry::FDynamicMesh3& DynMesh = NewMesh->GetMeshRef();
+
+		TObjectPtr<UDataflowMesh> NewDataflowMesh = NewObject<UDataflowMesh>();
+		NewDataflowMesh->SetDynamicMesh(DynMesh);
+
+		const TArray<TObjectPtr<UMaterialInterface>>& InMaterials = GetValue(Context, &Materials);
+
+		NewDataflowMesh->SetMaterials(InMaterials);
+
+		SetValue(Context, NewDataflowMesh, &Mesh);
 	}
 }
 
@@ -473,7 +551,42 @@ void FGetMeshBoundingBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, 
 	}
 }
 
-///////////////////////////////////////////////////////////////////////////////////////
+// -----------------------------------------------------------------------------------------------------------------------------------
+
+FGetMeshBoundingBoxDataflowNode_v2::FGetMeshBoundingBoxDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Mesh);
+
+	RegisterOutputConnection(&BoundingBox);
+	RegisterOutputConnection(&Center);
+	RegisterOutputConnection(&Dimensions);
+}
+
+void FGetMeshBoundingBoxDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&BoundingBox) || Out->IsA(&Center) || Out->IsA(&Dimensions))
+	{
+		FBox OutBoundingBox(ForceInit);
+
+		if (const TObjectPtr<const UDataflowMesh> InMesh = GetValue(Context, &Mesh))
+		{
+			const FDynamicMesh3& DynMesh = InMesh->GetDynamicMeshRef();
+
+			const UE::Geometry::FAxisAlignedBox3d LocalBounds = DynMesh.GetBounds();
+			
+			OutBoundingBox.Min = LocalBounds.Min;
+			OutBoundingBox.Max = LocalBounds.Max;
+		}
+
+		SetValue(Context, OutBoundingBox, &BoundingBox);
+		SetValue(Context, OutBoundingBox.GetCenter(), &Center);
+		SetValue(Context, OutBoundingBox.GetSize(), &Dimensions);
+	}
+}
+
+// -----------------------------------------------------------------------------------------------------------------------------------
+
 void FMeshAppendDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<TObjectPtr<UDynamicMesh>>(&Mesh))
@@ -1414,3 +1527,50 @@ void FCollectionSelectionToMeshesDataflowNode::Evaluate(UE::Dataflow::FContext& 
 }
 
 // -----------------------------------------------------------------------------------------------------------
+
+FGetMeshBoundingSphereDataflowNode::FGetMeshBoundingSphereDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Mesh);
+
+	RegisterOutputConnection(&BoundingSphere);
+	RegisterOutputConnection(&Center);
+	RegisterOutputConnection(&Radius);
+}
+
+void FGetMeshBoundingSphereDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&BoundingSphere) || Out->IsA(&Center) || Out->IsA(&Radius))
+	{
+		FVector OutSphereCenter = FVector::ZeroVector;
+		float OutSphereRadius = 0.f;
+
+		if (const TObjectPtr<const UDataflowMesh> InMesh = GetValue(Context, &Mesh))
+		{
+			const FDynamicMesh3& DynMesh = InMesh->GetDynamicMeshRef();
+
+			TArray<FVector> Vertices;
+			Vertices.Reserve(DynMesh.VertexCount());
+
+			for (FVector Vertex : DynMesh.VerticesItr())
+			{
+				Vertices.Add(Vertex);
+			}
+
+			FSphere OutBoundingSphere(&Vertices[0], Vertices.Num());
+
+			SetValue(Context, OutBoundingSphere, &BoundingSphere);
+			SetValue(Context, OutBoundingSphere.Center, &Center);
+			SetValue(Context, float(OutBoundingSphere.W), &Radius);
+
+			return;
+		}
+
+		SetValue(Context, FSphere(), &BoundingSphere);
+		SetValue(Context, OutSphereCenter, &Center);
+		SetValue(Context, OutSphereRadius, &Radius);
+	}
+}
+
+// -----------------------------------------------------------------------------------------------------------
+
