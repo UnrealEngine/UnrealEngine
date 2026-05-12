@@ -140,7 +140,7 @@ struct FToolableTimelineInstanceSettings
 
 	/** Color used for the scrub handle text */
 	UPROPERTY(Config, EditAnywhere, Category = "Colors")
-	FLinearColor ScrubTextColor = FLinearColor(.0f, .0f, .0f, 1.f);
+	FLinearColor ScrubTextColor = FLinearColor(1.f, 1.f, 1.f, 1.f);
 
 	/** Color used for the scrub text bubble background */
 	UPROPERTY(Config, EditAnywhere, Category = "Colors")
