@@ -263,10 +263,13 @@ export class Backend {
         });
     }
 
-    getAgentLeases(agentId: string, minTime: Date, maxTime: Date): Promise<GetAgentLeaseResponse[]> {
+    getAgentLeases(agentId: string, minTime: Date, maxTime: Date, count?: number): Promise<GetAgentLeaseResponse[]> {
         const params: string[] = [];
         params.push("startTime=" + minTime.toISOString());
         params.push("finishTime=" + maxTime.toISOString());
+        if (count !== undefined) {
+            params.push("count=" + count);
+        }
         const paramString = params.join("&");
         return new Promise<GetAgentLeaseResponse[]>((resolve, reject) => {
             this._fetch.get(`/api/v1/agents/${agentId}/leases?${paramString}`).then((response) => {
