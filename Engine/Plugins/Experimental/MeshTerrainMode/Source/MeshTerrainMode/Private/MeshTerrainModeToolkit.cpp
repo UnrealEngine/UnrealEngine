@@ -1876,6 +1876,21 @@ void FMeshTerrainModeToolkit::UpdateSelectionColors(UObject* Obj, FPropertyChang
 
 void FMeshTerrainModeToolkit::UpdateOverlayWidgets(UObject* Obj, FPropertyChangedEvent& ChangeEvent) const
 {
+	auto UpdateSubmodePanels = [this]()
+		{
+			UMeshTerrainModeCustomizationSettings* UISettings = GetMutableDefault<UMeshTerrainModeCustomizationSettings>();
+			FVector2f SavedWidth = UISettings->SubmodeToolPanelSize;
+			if (SubmodePaletteOverlay.IsValid())
+			{
+				SubmodePaletteOverlay->SetWidthOverride(SavedWidth.X > 0.f ? SavedWidth.X : TOptional<float>());
+			}
+			if (SubmodeToolPanelOverlay.IsValid())
+			{
+				SubmodeToolPanelOverlay->SetWidthOverride(SavedWidth.X > 0.f ? SavedWidth.X : TOptional<float>());
+			}
+		};
+	
+	UpdateSubmodePanels();
 	UpdateDetailsOverlayWidget();
 	UpdateQuickSettingsOverlayWidget();
 }
