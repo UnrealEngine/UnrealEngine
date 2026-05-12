@@ -20,7 +20,7 @@
 #include "Settings/CaptureManagerEditorSettings.h"
 #include "Settings/CaptureManagerEditorTemplateTokens.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogCaptureManagerIngest, Log, All);
+DEFINE_LOG_CATEGORY_STATIC(LogIngestCaptureDataProcess, Log, All);
 
 #define LOCTEXT_NAMESPACE "IngestCaptureDataProcess"
 
@@ -64,7 +64,7 @@ TValueOrError<FIngestProcessResult, FText> FIngestCaptureDataProcess::StartInges
 	{
 		FText Message = FText::Format(LOCTEXT("StartIngestProcess_TakeFileMissing", "Ingest capture data file is not found: {0}"),
 			FText::FromString(*InTakeStoragePath));
-		UE_LOGF(LogCaptureManagerIngest, Error, "%ls", *Message.ToString());
+		UE_LOGF(LogIngestCaptureDataProcess, Error, "%ls", *Message.ToString());
 		return MakeError(MoveTemp(Message));
 	}
 
@@ -77,7 +77,7 @@ TValueOrError<FIngestProcessResult, FText> FIngestCaptureDataProcess::StartInges
 			IngestCaptureDataParseResult.GetError(),
 			FText::FromString(*InTakeStoragePath));
 
-		UE_LOGF(LogCaptureManagerIngest, Error, "%ls", *Message.ToString());
+		UE_LOGF(LogIngestCaptureDataProcess, Error, "%ls", *Message.ToString());
 		return MakeError(MoveTemp(Message));
 	}
 
