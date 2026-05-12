@@ -179,7 +179,11 @@ void SStandaloneAssetEditorToolkitHost::RestoreFromLayout( const TSharedRef<FTab
 {
 	BindEditorCloseRequestToHostTab();
 
-	const TSharedRef<SDockTab> HostTab = HostTabPtr.Pin().ToSharedRef();
+	TSharedPtr<SDockTab> HostTab = HostTabPtr.Pin();
+	if (!HostTab.IsValid())
+	{
+		return;
+	}
 	HostTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSP(this, &SStandaloneAssetEditorToolkitHost::OnTabClosed));
 	HostTab->SetOnTabRelocated(FSimpleDelegate::CreateSP(this, &SStandaloneAssetEditorToolkitHost::OnTabRelocated));
 
@@ -188,7 +192,7 @@ void SStandaloneAssetEditorToolkitHost::RestoreFromLayout( const TSharedRef<FTab
 
 	this->ChildSlot[SNullWidget::NullWidget];
 
-	TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().FindWidgetWindow( HostTab );
+	TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().FindWidgetWindow( HostTab.ToSharedRef() );
 	TSharedPtr<SWidget> RestoredUI = MyTabManager->RestoreFrom( NewLayout, ParentWindow );
 
 	checkf(RestoredUI.IsValid(), TEXT("The layout must have a primary dock area"));
@@ -223,7 +227,7 @@ void SStandaloneAssetEditorToolkitHost::RestoreFromLayout( const TSharedRef<FTab
 
 	if (UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr)
 	{
-		StatusBarWidget = StatusBarSubsystem->MakeStatusBarWidget(StatusBarName, HostTab, StatusBarCreationOptions);
+		StatusBarWidget = StatusBarSubsystem->MakeStatusBarWidget(StatusBarName, HostTab.ToSharedRef(), StatusBarCreationOptions);
 	}
 
 	this->ChildSlot
