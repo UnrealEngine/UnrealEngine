@@ -24,6 +24,8 @@
 #include "Engine/TextureRenderTarget2DArray.h"
 #include "EngineUtils.h"
 #include "Editor.h"
+#include "Misc/App.h"
+#include "RHI.h"
 #include "GenerateMips.h"
 #include "UObject/GarbageCollection.h"
 
@@ -603,6 +605,12 @@ UTexture* FChannelTextureRenderer::AllocateSectionTextureResource(int32 InSizeX,
 void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTexture, FChannelTextureRenderer::FSection InSection) 
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::RenderSectionChannels);
+
+	// Headless paths (e.g. -nullrhi gauntlet runs, commandlets) can't do this channel rendering, so we early out here
+	if (GUsingNullRHI || !FApp::CanEverRender())
+	{
+		return;
+	}
 
 	ENQUEUE_RENDER_COMMAND(MegaMeshRenderRenderProceduralPainting)([DestSectionTexture = InOutSectionTexture, Section = MoveTemp(InSection)](FRHICommandListImmediate& RHICmdList)
 		{
