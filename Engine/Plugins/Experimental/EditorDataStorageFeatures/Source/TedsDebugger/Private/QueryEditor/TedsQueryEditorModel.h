@@ -109,6 +109,13 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		void SetRelationType(RelationTypeHandle InRelationType);
 		bool HasRelationType() const;
 		RelationTypeHandle GetRelationType() const;
+
+		// Relation-type hierarchy view treatment of Subject
+		// TRUE:  parent role
+		// FALSE: child role (the TEDS convention). 
+		// Only meaningful when HasRelationType() is true.
+		void SetReverseRelationDirection(bool bInReverse);
+		bool GetReverseRelationDirection() const;
 	
 	private:
 		
@@ -136,9 +143,10 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		QueryHandle QueryHandle;
 
 		// The current hierarchy being viewed (only applicable for hierarchy based widgets).
-		// CurrentHierarchy and CurrentRelationType are mutually exclusive — only one is active at a time.
+		// CurrentHierarchy and CurrentRelationType are mutually exclusive, only one is active at a time.
 		FName CurrentHierarchy;
 		TOptional<RelationTypeHandle> CurrentRelationType;
+		bool bReverseRelationDirection = false;
 		FTedsQueryEditorModel_ModelChanged TableViewerRefreshRequiredDelegate;
 
 		bool bShowHiddenRows = false;

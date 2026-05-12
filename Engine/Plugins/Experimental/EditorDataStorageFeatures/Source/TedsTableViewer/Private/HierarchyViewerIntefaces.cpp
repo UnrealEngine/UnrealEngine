@@ -135,18 +135,62 @@ namespace UE::Editor::DataStorage
 	}
 
 	FRelationTypeHierarchyViewerData::FRelationTypeHierarchyViewerData(RelationTypeHandle InRelationType)
+		: FRelationTypeHierarchyViewerData(InRelationType, /*bInReverseDirection=*/false)
+	{
+	}
+
+	FRelationTypeHierarchyViewerData::FRelationTypeHierarchyViewerData(RelationTypeHandle InRelationType, bool bInReverseDirection)
 		: RelationType(InRelationType)
+		, bReverseDirection(bInReverseDirection)
 	{
 	}
 
 	RowHandle FRelationTypeHierarchyViewerData::GetParent(const ICoreProvider& Storage, RowHandle InRow) const
 	{
+		if (bReverseDirection)
+		{
+			return Storage.GetRelationSubject(RelationType, InRow);
+		}
 		return Storage.GetRelationObject(RelationType, InRow);
 	}
 
 	void FRelationTypeHierarchyViewerData::WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow,
 		ICoreProvider::FHierarchyIterationCallback VisitFn, ICoreProvider::ETraversalOrder TraversalOrder) const
 	{
+		if (bReverseDirection)
+		{
+			// Reversed: natural children of a row are its relation Objects (the row is their Subject).
+			// TraverseDescendants follows Subject-of-Object - so walk manually via ForEachRelationObject. 
+			// Guard against cycles with a Visited set.
+			TSet<RowHandle> Visited;
+			auto Recurse = [&Storage, &VisitFn, &Visited, TraversalOrder, this](
+				auto& RecurseRef, RowHandle Current, RowHandle Parent) -> void
+			{
+				if (Visited.Contains(Current))
+				{
+					return;
+				}
+				Visited.Add(Current);
+
+				const bool bPreOrder = TraversalOrder == ICoreProvider::ETraversalOrder::PreOrder;
+				if (bPreOrder)
+				{
+					VisitFn(Storage, Parent, Current);
+				}
+				Storage.ForEachRelationObject(RelationType, Current,
+					[&RecurseRef, Current](RowHandle Child)
+					{
+						RecurseRef(RecurseRef, Child, Current);
+					});
+				if (!bPreOrder)
+				{
+					VisitFn(Storage, Parent, Current);
+				}
+			};
+			Recurse(Recurse, InRow, InvalidRowHandle);
+			return;
+		}
+
 		// TraverseDescendants callback: (Current, Parent, Depth)
 		// FHierarchyIterationCallback:  (Context, Owner, Target) where Owner=Parent, Target=Current
 		Storage.TraverseDescendants(RelationType, InRow,

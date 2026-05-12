@@ -426,6 +426,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	{
 		CurrentHierarchy = InHierarchy;
 		CurrentRelationType.Reset();
+		bReverseRelationDirection = false;
 		TableViewerRefreshRequiredDelegate.Broadcast();
 	}
 
@@ -444,6 +445,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	{
 		CurrentRelationType = InRelationType;
 		CurrentHierarchy = NAME_None;
+		bReverseRelationDirection = false;
 		TableViewerRefreshRequiredDelegate.Broadcast();
 	}
 
@@ -455,6 +457,21 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	RelationTypeHandle FTedsQueryEditorModel::GetRelationType() const
 	{
 		return CurrentRelationType.Get(InvalidRelationTypeHandle);
+	}
+
+	void FTedsQueryEditorModel::SetReverseRelationDirection(bool bInReverse)
+	{
+		if (bReverseRelationDirection == bInReverse)
+		{
+			return;
+		}
+		bReverseRelationDirection = bInReverse;
+		TableViewerRefreshRequiredDelegate.Broadcast();
+	}
+
+	bool FTedsQueryEditorModel::GetReverseRelationDirection() const
+	{
+		return bReverseRelationDirection;
 	}
 
 	FName FTedsQueryEditorModel::GetHierarchyName() const

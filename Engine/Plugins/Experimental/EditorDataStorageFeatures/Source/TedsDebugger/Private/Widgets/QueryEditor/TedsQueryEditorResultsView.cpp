@@ -255,7 +255,8 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 
 			if (Model->HasRelationType())
 			{
-				HierarchyData = MakeShared<FRelationTypeHierarchyViewerData>(Model->GetRelationType());
+				HierarchyData = MakeShared<FRelationTypeHierarchyViewerData>(
+					Model->GetRelationType(), Model->GetReverseRelationDirection());
 			}
 			else
 			{
