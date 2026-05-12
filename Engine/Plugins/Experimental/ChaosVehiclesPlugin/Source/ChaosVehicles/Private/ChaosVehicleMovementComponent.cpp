@@ -415,7 +415,7 @@ void UChaosVehicleSimulation::ApplyTorqueControl(float DeltaTime, const FChaosVe
 			float TargetRoll = 0.f;
 			if (TargetRotationControl.bRollVsSpeedEnabled)
 			{
-				if (PVehicle->Wheels[0].InContact()) // HACK need IsAllowedToSteer virtual method
+				if ((PVehicle->Wheels.Num() > 0) && PVehicle->Wheels[0].InContact())
 				{
 					TargetRoll = ControlInputsPT.SteeringInput * TargetRotationControl.RollControlScaling * (Speed * Speed) * DeltaTime * 60.0f;
 				}
