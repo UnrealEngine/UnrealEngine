@@ -346,6 +346,9 @@ private:
 
 	/** Cached sequence information about the attach parent. */
 	TSharedPtr<class UE::TakesCore::FActorSequenceInformation> AttachParentSequenceInformation;
+
+	/** An array of UMovieSceneSections that may need removal one finalize. Weak pointers as they may expire earlier. */
+	TArray<TWeakObjectPtr<UMovieSceneSection>> SectionsToRemoveOnFinalize;
 };
 
 #undef UE_API

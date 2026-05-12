@@ -135,7 +135,7 @@ bool FActorSequenceInformation::IsPossessableBinding(ULevelSequence* InLevelSequ
 	UMovieScene* MovieScene = InLevelSequence->GetMovieScene();
 
 	/**
-	 * If this actor has existing Sequencer track data in the recording sequence but is not yet
+	 * If this actor has an existing binding in the recording sequence but is not yet
 	 * flagged as a Sequencer-managed actor, flag it now. This covers actors that were keyframed
 	 * via the Sequencer panel in the source sequence (possessables without the SequencerActor tag).
 	 * Flagging here ensures CleanExistingDataFromSequence is skipped and section recorders are
@@ -147,7 +147,7 @@ bool FActorSequenceInformation::IsPossessableBinding(ULevelSequence* InLevelSequ
 	 * Take Recorder recording would incorrectly flag the source.
 	 */
 	const FMovieSceneBinding* ExistingBinding = MovieScene->FindBinding(InBindingGuid);
-	if (!ExistingBinding || ExistingBinding->GetTracks().IsEmpty())
+	if (!ExistingBinding)
 	{
 		return false;
 	}

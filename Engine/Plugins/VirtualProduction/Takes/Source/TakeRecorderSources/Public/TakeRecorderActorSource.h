@@ -178,7 +178,6 @@ public:
 	UE_API virtual const IMovieSceneTrackRecorderHost* AsTrackRecorderHost() const override;
 	UE_API virtual bool IsActorSourceForActor(const AActor* Actor) const override;
 	UE_API virtual bool OverwriteExistingTrackData() const override;
-	UE_API virtual bool SupportsSubsceneForTarget(ULevelSequence* InLevelSequence) const override;
 	UE_API virtual void PreRemove() override;
 	// ~UTakeRecorderSource Interface
 
@@ -365,6 +364,7 @@ private:
 
 	ETakeRecorderAttachRecordBehaviour ResolveAttachRecordBehaviour() const;
 	ETakeRecorderSpawnableOverwriteBehavior ResolveSpawnableOverwriteBehaviour() const;
+	ETakeRecorderActorRecordType ResolveRecordType() const;
 
 	bool CheckIfBindingCanBeReused(const UE::TakesCore::FActorSequenceInformation& SequenceInfo) const;
 

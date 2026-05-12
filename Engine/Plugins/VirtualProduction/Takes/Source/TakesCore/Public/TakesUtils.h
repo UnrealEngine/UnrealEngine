@@ -17,6 +17,7 @@
 #include "ISequencer.h"
 #endif // WITH_EDITOR
 
+class UMovieSceneTrack;
 class UTakeRecorderSource;
 class UWorld;
 class ULevelSequence;
@@ -232,4 +233,9 @@ namespace TakesUtils
 	
 	/** Checks if a source is considered possessable. */
 	TAKESCORE_API bool IsSourcePossessable(const UTakeRecorderSource* InSource);
+
+	/**
+	 * Returns true if the track has any keys across all of its sections and channels.
+	 */
+	TAKESCORE_API bool DoesTrackHaveAnyKeys(UMovieSceneTrack& Track);
 } // namespace TakesUtils

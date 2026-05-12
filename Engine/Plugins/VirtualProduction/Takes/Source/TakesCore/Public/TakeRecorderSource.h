@@ -155,8 +155,6 @@ public:
 	 */
 	virtual bool SupportsSubscenes() const { return true; }
 
-	virtual bool SupportsSubsceneForTarget(ULevelSequence* InLevelSequence) const { return true; }
-
 	/**
 	* When recorded to a Subscenes track, what should the subscene track name of the Section be?
 	*/
