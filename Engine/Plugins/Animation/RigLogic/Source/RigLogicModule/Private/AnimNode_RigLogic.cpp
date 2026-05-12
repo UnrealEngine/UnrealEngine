@@ -214,6 +214,8 @@ void FAnimNode_RigLogic::CacheBones_AnyThread(const FAnimationCacheBonesContext&
 		return;
 	}
 
+	bool bResetCaches = false;
+
 	if (LocalRigRuntimeContext != SharedRigRuntimeContext)
 	{
 		LocalRigRuntimeContext = SharedRigRuntimeContext;
@@ -222,14 +224,20 @@ void FAnimNode_RigLogic::CacheBones_AnyThread(const FAnimationCacheBonesContext&
 			delete RigInstance;
 		}
 		RigInstance = new FRigInstance(LocalRigRuntimeContext->RigLogic.Get());
+		bResetCaches = true;
 	}
 
 	RigInstance->SetLOD(Context.AnimInstanceProxy->GetLODLevel());
 
-	const uint16 LODCount = LocalRigRuntimeContext->RigLogic->GetLODCount();
 	if (LocalDNAIndexMapping != SharedDNAIndexMapping)
 	{
 		LocalDNAIndexMapping = SharedDNAIndexMapping;
+		bResetCaches = true;
+	}
+
+	const uint16 LODCount = LocalRigRuntimeContext->RigLogic->GetLODCount();
+	if (bResetCaches)
+	{
 		LocalJointMappingsPerLOD.Empty();
 		LocalJointMappingsPerLOD.SetNum(LODCount);
 		PoseCurvesToRigLogicControlsMap.Reset(LODCount);
@@ -472,9 +480,9 @@ void FAnimNode_RigLogic::UpdateMLMaskCurves(const FPoseContext& InputContext)
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FAnimNode_RigLogic::UpdateMLMaskCurves");
 #endif  // CPUPROFILERTRACE_ENABLED
 
-	if (LocalDNAIndexMapping->MLMaskCurves.Num() != 0)
+	TArrayView<float> MaskBuffer = RigInstance->GetMLMaskValues();
+	if ((LocalDNAIndexMapping->MLMaskCurves.Num() != 0) && (LocalDNAIndexMapping->MLMaskCurves.Num() == MaskBuffer.Num()))
 	{
-		TArrayView<float> MaskBuffer = RigInstance->GetMLMaskValues();
 		UE::Anim::FNamedValueArrayUtils::Union(InputContext.Curve, LocalDNAIndexMapping->MLMaskCurves,
 			[this, MaskBuffer](const UE::Anim::FCurveElement& InCurveElement, const UE::Anim::FCurveElementIndexed& InControlAttributeCurveElement, UE::Anim::ENamedValueUnionFlags InFlags)
 			{
@@ -498,8 +506,9 @@ void FAnimNode_RigLogic::UpdateMLMaskCurvesCached(const FPoseContext& InputConte
 
 	const uint16 CurrentLOD = RigInstance->GetLOD();
 	const auto& MLMaskCurves = LocalDNAIndexMapping->MLMaskCurves;
+	TArrayView<float> MaskBuffer = RigInstance->GetMLMaskValues();
 	auto& MLMaskCurveIndices = PoseCurvesToRigLogicControlsMap[CurrentLOD].MLMaskCurveIndices;
-	if ((MLMaskCurves.Num() != 0) && (MLMaskCurveIndices.Num() != InputContext.Curve.Num()))
+	if ((MLMaskCurves.Num() != 0) && (MLMaskCurves.Num() == MaskBuffer.Num()) && (MLMaskCurveIndices.Num() != InputContext.Curve.Num()))
 	{
 		CachePoseCurvesToRigLogicControlsMap(InputContext, MLMaskCurves, MLMaskCurveIndices);
 	}
@@ -507,7 +516,6 @@ void FAnimNode_RigLogic::UpdateMLMaskCurvesCached(const FPoseContext& InputConte
 	if (MLMaskCurveIndices.Num() != 0)
 	{
 		int32 CurveIndex = 0;
-		TArrayView<float> MaskBuffer = RigInstance->GetMLMaskValues();
 		InputContext.Curve.ForEachElement([&](const UE::Anim::FCurveElement& InCurveElement)
 			{
 				const int32 MaskIndex = MLMaskCurveIndices[CurveIndex];

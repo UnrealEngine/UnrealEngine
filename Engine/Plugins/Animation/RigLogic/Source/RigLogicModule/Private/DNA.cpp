@@ -57,10 +57,10 @@ namespace DNA_Helpers
 
 		DNAWriter->setFrom(DNAReader, dna::DataLayer::Definition);
 
-		for (uint16  MI = DNAReader->getMeshCount(); MI > 0u; --MI)
+		for (uint16 MI = DNAReader->getMeshCount(); MI > 0u; --MI)
 		{
 			const auto MeshIndex = static_cast<uint16>(MI - 1u);
-			for (uint16  RI = DNAReader->getMeshRegionCount(MeshIndex); RI > 0u; --RI)
+			for (uint16 RI = DNAReader->getMeshRegionCount(MeshIndex); RI > 0u; --RI)
 			{
 				const auto RegionIndex = static_cast<uint16>(RI - 1u);
 				DNAWriter->setMeshRegionName(MeshIndex, RegionIndex, DNAReader->getMeshRegionName(MeshIndex, RegionIndex));
