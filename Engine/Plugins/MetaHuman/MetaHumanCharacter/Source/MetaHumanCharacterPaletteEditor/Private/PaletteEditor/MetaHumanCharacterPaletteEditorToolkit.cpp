@@ -17,6 +17,8 @@
 #include "Editor/EditorEngine.h"
 #include "EditorViewportTabContent.h"
 #include "Framework/Docking/LayoutExtender.h"
+#include "IDetailsView.h"
+#include "PropertyEditorModule.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Selection.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
@@ -259,6 +261,11 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnPartsViewDoubleClick(TSharedPtr<
 	bInstanceHasUnappliedEdits = true;
 	PreviewInstance->SetSingleSlotSelection(SlotName, NewItemKey);
 
+	if (PartsViewWidget.IsValid())
+	{
+		PartsViewWidget->InvalidateSelectableState();
+	}
+
 	if (!ShouldBuildAllItemsOnEdit())
 	{
 		// Selected item has changed, so need to rebuild
@@ -380,6 +387,18 @@ AssetEditorViewportFactoryFunction FMetaHumanCharacterPaletteEditorToolkit::GetV
 TSharedPtr<FEditorViewportClient> FMetaHumanCharacterPaletteEditorToolkit::CreateEditorViewportClient() const
 {
 	return MakeShared<FMetaHumanCharacterPaletteViewportClient>(EditorModeManager.Get(), PreviewScene.Get());
+}
+
+TSharedRef<IDetailsView> FMetaHumanCharacterPaletteEditorToolkit::CreateDetailsView()
+{
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+	FDetailsViewArgs DetailsViewArgs;
+	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+	DetailsViewArgs.bHideSelectionTip = true;
+	// Use Automatic visibility for EditDefaultsOnly properties so that they are hidden when editing 
+	// a Collection's pipeline properties.
+	DetailsViewArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Automatic;
+	return PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 }
 
 void FMetaHumanCharacterPaletteEditorToolkit::RegisterToolbar()
@@ -557,6 +576,11 @@ void FMetaHumanCharacterPaletteEditorToolkit::ApplyEditsToAsset()
 						Toolkit->bCollectionHasUnappliedEdits = false;
 						Toolkit->bInstanceHasUnappliedEdits = false;
 						Toolkit->UpdatePreview();
+
+						if (Toolkit->PartsViewWidget.IsValid())
+						{
+							Toolkit->PartsViewWidget->InvalidateSelectableState();
+						}
 					}
 					else
 					{
@@ -640,6 +664,21 @@ void FMetaHumanCharacterPaletteEditorToolkit::SaveAssetAs_Execute()
 	}
 }
 
+FString FMetaHumanCharacterPaletteEditorToolkit::GetEditingAssetName() const
+{
+	const UMetaHumanCharacterPaletteAssetEditor* Editor = GetCharacterEditor();
+	if (!Editor)
+	{
+		return FString();
+	}
+
+	const UObject* EditingAsset = Editor->IsCollectionEditable()
+		? static_cast<const UObject*>(Editor->GetMetaHumanCollection())
+		: static_cast<const UObject*>(Editor->GetMetaHumanInstance());
+
+	return EditingAsset ? EditingAsset->GetName() : FString();
+}
+
 bool FMetaHumanCharacterPaletteEditorToolkit::PromptToApplyEditsBeforeSave()
 {
 	if (!IsApplyButtonEnabled())
@@ -648,7 +687,7 @@ bool FMetaHumanCharacterPaletteEditorToolkit::PromptToApplyEditsBeforeSave()
 	}
 
 	TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
-		.Title(LOCTEXT("ApplyChangesOnSaveTitle", "Apply Changes?"))
+		.Title(FText::Format(LOCTEXT("ApplyChangesOnSaveTitleFmt", "Apply Changes? -- {0}"), FText::FromString(GetEditingAssetName())))
 		.Content()
 		[
 			SNew(STextBlock)
@@ -697,7 +736,7 @@ bool FMetaHumanCharacterPaletteEditorToolkit::OnRequestClose(EAssetEditorCloseRe
 	if (IsApplyButtonEnabled())
 	{
 		TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
-			.Title(LOCTEXT("ApplyChangesOnCloseTitle", "Apply Changes?"))
+			.Title(FText::Format(LOCTEXT("ApplyChangesOnCloseTitleFmt", "Apply Changes? -- {0}"), FText::FromString(GetEditingAssetName())))
 			.Content()
 			[
 				SNew(STextBlock)
@@ -877,6 +916,12 @@ void FMetaHumanCharacterPaletteEditorToolkit::UpdatePreview()
 						Toolkit->PreviewInstance->Assemble(
 							FMetaHumanCharacterAssembledNative::CreateSP(Toolkit, &FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled));
 					}
+
+					if (Toolkit->PartsViewWidget.IsValid())
+					{
+						Toolkit->PartsViewWidget->InvalidateSelectableState();
+						Toolkit->PartsViewWidget->OnPreviewBuildComplete(true);
+					}
 				}
 				else
 				{
@@ -884,6 +929,11 @@ void FMetaHumanCharacterPaletteEditorToolkit::UpdatePreview()
 					{
 						Toolkit->PreviewActor->Destroy();
 						Toolkit->PreviewActor = nullptr;
+					}
+
+					if (Toolkit->PartsViewWidget.IsValid())
+					{
+						Toolkit->PartsViewWidget->OnPreviewBuildComplete(false);
 					}
 
 					UE::MetaHuman::Private::ShowFailureNotification(LOCTEXT(

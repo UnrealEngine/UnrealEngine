@@ -60,6 +60,7 @@ protected:
 	virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override;
 	virtual AssetEditorViewportFactoryFunction GetViewportDelegate() override;
 	virtual TSharedPtr<FEditorViewportClient> CreateEditorViewportClient() const override;
+	virtual TSharedRef<IDetailsView> CreateDetailsView() override;
 	virtual void RegisterToolbar() override;
 	virtual void PostInitAssetEditor() override;
 	virtual void SetEditingObject(UObject* InObject) override;
@@ -91,6 +92,9 @@ private:
 	//
 	// Returns true if the save should continue.
 	bool PromptToApplyEditsBeforeSave();
+
+	// Returns the short name of the asset being edited
+	FString GetEditingAssetName() const;
 
 	void ToggleAutoApplyInstanceEdits();
 	bool ShouldAutoApplyInstanceEdits() const;
