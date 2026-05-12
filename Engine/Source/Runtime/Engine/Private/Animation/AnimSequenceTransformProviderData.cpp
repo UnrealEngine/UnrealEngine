@@ -749,6 +749,28 @@ void UAnimSequenceTransformProviderData::PostLoad()
 {
 	Super::PostLoad();
 
+#if WITH_EDITORONLY_DATA
+	// Sync from shared assets to inline data. Ensure the source assets have completed
+	// their own PostLoad before reading from them.
+	if (SequenceList)
+	{
+		SequenceList->ConditionalPostLoad();
+		Sequences = SequenceList->GetSequences();
+	}
+
+	if (LayerStack)
+	{
+		LayerStack->ConditionalPostLoad();
+		Layers = LayerStack->GetLayers();
+	}
+
+	if (BlendSpaceList)
+	{
+		BlendSpaceList->ConditionalPostLoad();
+		BlendSpaces = BlendSpaceList->GetBlendSpaces();
+	}
+#endif
+
 #if WITH_EDITOR
 	if (FApp::CanEverRender() && CachedData.SequenceBounds.IsEmpty())
 	{
