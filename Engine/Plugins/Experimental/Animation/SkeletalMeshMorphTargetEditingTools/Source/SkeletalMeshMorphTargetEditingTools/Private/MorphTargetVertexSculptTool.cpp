@@ -527,12 +527,24 @@ void UMorphTargetVertexSculptTool::MirrorEditingMorphTarget()
 	bFullRefreshSculptMesh = true;
 }
 
+namespace MorphTargetVertexSculptTool::Private
+{
+	namespace Commands
+	{
+		constexpr const TCHAR* MirrorMorphTarget = TEXT("MirrorMorphTarget");
+	}
+
+	constexpr const TCHAR* const HotkeyHintCommands[] = { Commands::MirrorMorphTarget };
+}
+
 void UMorphTargetVertexSculptTool::RegisterActions(FInteractiveToolActionSet& ActionSet)
 {
+	using namespace MorphTargetVertexSculptTool::Private;
+
 	Super::RegisterActions(ActionSet);
 
 	ActionSet.RegisterAction(this, static_cast<int32>(EStandardToolActions::BaseClientDefinedActionID) + 600,
-		TEXT("MirrorMorphTarget"),
+		Commands::MirrorMorphTarget,
 		LOCTEXT("MirrorMorphTargetAction", "Mirror Editing Morph Target"),
 		LOCTEXT("MirrorMorphTargetActionTooltip",
 			"Mirror the morph target currently selected for editing across the base mesh symmetry plane"),
@@ -557,6 +569,18 @@ void UMorphTargetVertexSculptTool::HandleSkeletalMeshModified(const TArray<FName
 bool UMorphTargetVertexSculptTool::IsInputIsolationValidOnOutput() const
 {
 	return true;
+}
+
+void UMorphTargetVertexSculptTool::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
+{
+	for (const TCHAR* CommandName : MorphTargetVertexSculptTool::Private::HotkeyHintCommands)
+	{
+		IHotkeyHintProviderTool::TryAppendCommandHint(OutHints, ActionCommandsContextName, CommandName);
+	}
+
+	// B+drag is owned by BrushEditBehavior (ULocalTwoAxisPropertyEditInputBehavior), not a FUICommandInfo.
+	OutHints.Add({ LOCTEXT("HintBrushSize", "Brush Size"), LOCTEXT("HintBrushSizeChord", "B + drag left/right") });
+	OutHints.Add({ LOCTEXT("HintBrushStrength", "Brush Strength"), LOCTEXT("HintBrushStrengthChord", "B + drag up/down") });
 }
 
 void UMorphTargetVertexSculptTool::PoseSculptMesh(const TArray<FTransform>& ComponentSpaceTransforms, const TMap<FName, float>& MorphTargetWeights)

@@ -29,8 +29,13 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SSKMQuickAccessMenu.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/InputChord.h"
+#include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "CanvasItem.h"
+#include "CanvasTypes.h"
+#include "Styling/StyleColors.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/ConsoleManager.h"
 #include "ScopedTransaction.h"
@@ -87,6 +92,7 @@
 #include "SkeletalMesh/RefSkeletonPoser.h"
 
 
+#include "SkeletalMesh/IHotkeyHintProviderTool.h"
 #include "SkeletalMesh/ISkeletalMeshGeometryIsolationAwareTool.h"
 #include "SkeletalMesh/SkeletalMeshEditingInterface.h"
 #include "SkeletalMesh/SkeletonEditingTool.h"
@@ -106,6 +112,7 @@
 #include "SkeletalMeshModelingToolsViewportToolbarExtension.h"
 
 #define LOCTEXT_NAMESPACE "SkeletalMeshModelingToolsEditorMode"
+
 
 #if ENABLE_STYLUS_SUPPORT
 // FStylusStateTracker registers itself as a listener for stylus events and implements
@@ -1263,6 +1270,20 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 	CommandList->MapAction(FSkeletalMeshModelingToolsCommands::Get().ShowQuickAccessMenu,
 		FExecuteAction::CreateUObject(this, &USkeletalMeshModelingToolsEditorMode::ShowQuickAccessMenu));
 
+	CommandList->MapAction(FSkeletalMeshModelingToolsCommands::Get().ToggleHotkeyHints,
+		FExecuteAction::CreateLambda([WeakThis]()
+		{
+			if (WeakThis.IsValid())
+			{
+				WeakThis->bShowHotkeyHints = !WeakThis->bShowHotkeyHints;
+			}
+		}),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([WeakThis]()
+		{
+			return WeakThis.IsValid() && WeakThis->bShowHotkeyHints;
+		}));
+
 	// set up selection type toggles
 	auto RegisterSelectionMode = [WeakThis](UGeometrySelectionManager::EMeshTopologyMode TopoMode, UE::Geometry::EGeometryElementType ElementMode, TSharedPtr<FUICommandInfo> UICommand)
 	{
@@ -1809,7 +1830,111 @@ void USkeletalMeshModelingToolsEditorMode::DrawHUD(FEditorViewportClient* Viewpo
 		// Draw bone name
 		GetCurrentEditingCache()->DrawHUD(ViewportClient, Viewport, View, Canvas);
 	}
-	
+
+	DrawActiveToolHotkeyHints(Viewport, Canvas);
+}
+
+void USkeletalMeshModelingToolsEditorMode::DrawActiveToolHotkeyHints(FViewport* Viewport, FCanvas* Canvas) const
+{
+	if (Canvas == nullptr || Viewport == nullptr)
+	{
+		return;
+	}
+
+	UInteractiveToolManager* ToolManager = GetToolManager();
+	UInteractiveTool* ActiveTool = ToolManager ? ToolManager->GetActiveTool(EToolSide::Left) : nullptr;
+	const IHotkeyHintProviderTool* Provider = Cast<IHotkeyHintProviderTool>(ActiveTool);
+	if (Provider == nullptr)
+	{
+		return;
+	}
+
+	using FHotkeyHint = IHotkeyHintProviderTool::FHotkeyHint;
+	TArray<FHotkeyHint> Hints;
+	Provider->GetHotkeyHints(Hints);
+	if (Hints.IsEmpty())
+	{
+		return;
+	}
+
+	const float DPIInvScale = Canvas->GetDPIScale() > 0.f ? (1.f / Canvas->GetDPIScale()) : 1.f;
+	constexpr int32 RightMargin = 20;
+	constexpr int32 TopInset    = 20;
+	constexpr int32 RowPadding  = 4;
+
+	const int32 ViewportWidth = static_cast<int32>(Viewport->GetSizeXY().X * DPIInvScale);
+
+	// Two text items per row so chord can be tinted (matches MetaHuman's SetShortcuts panel).
+	// Drawing transparent first to populate DrawnSize, then drawing again at the resolved position.
+	FText TitleText = LOCTEXT("HotkeysTitle", "Hotkeys");
+	if (const TSharedPtr<FUICommandInfo> ToggleCmd = FSkeletalMeshModelingToolsCommands::Get().ToggleHotkeyHints)
+	{
+		const TSharedRef<const FInputChord> ToggleChord = ToggleCmd->GetActiveChord(EMultipleKeyBindingIndex::Primary);
+		if (ToggleChord->IsValidChord())
+		{
+			TitleText = FText::Format(LOCTEXT("HotkeysTitleWithChord", "Hotkeys [ {0} ]"),
+				ToggleChord->GetInputText());
+		}
+	}
+	FCanvasTextItem TitleItem(FVector2D::ZeroVector, TitleText,
+		GEngine->GetLargeFont(), FLinearColor::Transparent);
+	Canvas->DrawItem(TitleItem);
+	float MaxRowWidth = TitleItem.DrawnSize.X * DPIInvScale;
+
+	TArray<FCanvasTextItem> LabelItems;
+	TArray<FCanvasTextItem> ValueItems;
+	TArray<float> LabelWidths;
+	if (bShowHotkeyHints)
+	{
+		LabelItems.Reserve(Hints.Num());
+		ValueItems.Reserve(Hints.Num());
+		LabelWidths.Reserve(Hints.Num());
+		for (const FHotkeyHint& Hint : Hints)
+		{
+			const FText LabelText = FText::Format(LOCTEXT("HotkeyHintLabelFormat", "{0}: "), Hint.Label);
+			FCanvasTextItem& LabelItem = LabelItems.Emplace_GetRef(FVector2D::ZeroVector, LabelText,
+				GEngine->GetSmallFont(), FLinearColor::Transparent);
+			FCanvasTextItem& ValueItem = ValueItems.Emplace_GetRef(FVector2D::ZeroVector, Hint.HotkeyText,
+				GEngine->GetSmallFont(), FLinearColor::Transparent);
+
+			Canvas->DrawItem(LabelItem);
+			Canvas->DrawItem(ValueItem);
+			const float LabelWidth = LabelItem.DrawnSize.X * DPIInvScale;
+			const float ValueWidth = ValueItem.DrawnSize.X * DPIInvScale;
+			LabelWidths.Add(LabelWidth);
+			MaxRowWidth = FMath::Max(MaxRowWidth, LabelWidth + ValueWidth);
+		}
+	}
+
+	const int32 LeftEdgeX = static_cast<int32>(ViewportWidth - RightMargin - MaxRowWidth);
+	int32 Y = TopInset;
+
+	TitleItem.Position = FVector2D(LeftEdgeX, Y);
+	TitleItem.SetColor(FLinearColor::White);
+	Canvas->DrawItem(TitleItem);
+	Y += TitleItem.DrawnSize.Y * DPIInvScale + RowPadding * 2;
+
+	if (!bShowHotkeyHints)
+	{
+		return;
+	}
+
+	const FLinearColor ChordColor = FStyleColors::AccentBlue.GetSpecifiedColor();
+	for (int32 Index = 0; Index < LabelItems.Num(); ++Index)
+	{
+		FCanvasTextItem& LabelItem = LabelItems[Index];
+		FCanvasTextItem& ValueItem = ValueItems[Index];
+
+		LabelItem.Position = FVector2D(LeftEdgeX, Y);
+		LabelItem.SetColor(FLinearColor::White);
+		Canvas->DrawItem(LabelItem);
+
+		ValueItem.Position = FVector2D(LeftEdgeX + LabelWidths[Index], Y);
+		ValueItem.SetColor(ChordColor);
+		Canvas->DrawItem(ValueItem);
+
+		Y += LabelItem.DrawnSize.Y * DPIInvScale + RowPadding;
+	}
 }
 
 bool USkeletalMeshModelingToolsEditorMode::AllowWidgetMove()

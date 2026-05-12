@@ -276,6 +276,12 @@ bool USkeletalMeshVertexAttributePaintTool::IsInputIsolationValidOnOutput() cons
 	return true;
 }
 
+void USkeletalMeshVertexAttributePaintTool::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
+{
+	OutHints.Add({ LOCTEXT("HintBrushSize", "Brush Size"), LOCTEXT("HintBrushSizeChord", "B + drag left/right") });
+	OutHints.Add({ LOCTEXT("HintAttribValue", "Attribute Value"), LOCTEXT("HintAttribValueChord", "B + drag up/down") });
+}
+
 const TArray<FTransform>& USkeletalMeshVertexAttributePaintTool::GetComponentSpaceBoneTransforms()
 {
 	// Brush mirroring only suppresses pose while painting in brush mode; in mesh-selection mode

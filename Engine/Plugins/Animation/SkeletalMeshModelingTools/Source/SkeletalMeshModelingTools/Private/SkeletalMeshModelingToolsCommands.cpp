@@ -46,6 +46,8 @@ void FSkeletalMeshModelingToolsCommands::RegisterCommands()
 
 	UI_COMMAND(ShowQuickAccessMenu, "Quick Access Menu", "Open a context menu at the cursor with selection-mode toggles and the most recently used tool", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::Q));
 
+	UI_COMMAND(ToggleHotkeyHints, "Toggle Hotkey Hints", "Show/hide the active tool's hotkey hints overlay in the viewport", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::Slash));
+
 	UI_COMMAND(ToggleShowAllLocalRotationAxes, "Show All Local Rotation Axes", "When enabled shows all local rotation axes, otherwise for the selected bone only", EUserInterfaceActionType::ToggleButton, FInputChord());	
 }
 
@@ -70,12 +72,12 @@ void FSkeletalMeshModelingToolsActionCommands::GetToolDefaultObjectList(TArray<U
 namespace UE::SkeletalMeshModelingTools
 {
 
-#define DEFINE_TOOL_ACTION_COMMANDS(CommandsClassName, ContextNameString, SettingsDialogString, ToolClassName ) \
+#define DEFINE_TOOL_ACTION_COMMANDS(CommandsClassName, ContextNameString, ContextLocKey, SettingsDialogString, ToolClassName) \
 class CommandsClassName : public TInteractiveToolCommands<CommandsClassName> \
 { \
 public: \
 	CommandsClassName() \
-		: TInteractiveToolCommands<CommandsClassName>(ContextNameString, NSLOCTEXT("Contexts", ContextNameString, SettingsDialogString), NAME_None, FAppStyle::GetAppStyleSetName()) {} \
+		: TInteractiveToolCommands<CommandsClassName>(ContextNameString, NSLOCTEXT("Contexts", ContextLocKey, SettingsDialogString), NAME_None, FAppStyle::GetAppStyleSetName()) {} \
 	virtual void GetToolDefaultObjectList(TArray<UInteractiveTool*>& ToolCDOs) override \
 	{ \
 		ToolCDOs.Add(GetMutableDefault<ToolClassName>()); \
@@ -83,11 +85,14 @@ public: \
 };
 
 DEFINE_TOOL_ACTION_COMMANDS(FSkeletonEditingToolActionCommands,
-	"SkeletalMeshModelingToolsSkeletonEditing", "Skeletal Mesh Modeling Tools - Skeleton Editing Tool", USkeletonEditingTool);
+	USkeletonEditingTool::ActionCommandsContextName, "SkeletalMeshModelingToolsSkeletonEditing",
+	"Skeletal Mesh Modeling Tools - Skeleton Editing Tool", USkeletonEditingTool);
 DEFINE_TOOL_ACTION_COMMANDS(FSkinWeightsPaintToolActionCommands,
-	"SkeletalMeshModelingToolsSkinWeightsPaintTool", "Skeletal Mesh Modeling Tools - Skin Weights Paint Tool", USkinWeightsPaintTool);
+	USkinWeightsPaintTool::ActionCommandsContextName, "SkeletalMeshModelingToolsSkinWeightsPaintTool",
+	"Skeletal Mesh Modeling Tools - Skin Weights Paint Tool", USkinWeightsPaintTool);
 DEFINE_TOOL_ACTION_COMMANDS(FMeshGroupPaintToolActionCommands,
-	"SkeletalMeshModelingToolsMeshGroupPaintTool", "Skeletal Mesh Modeling Tools - Group Paint Tool", UMeshGroupPaintTool);
+	TEXT("SkeletalMeshModelingToolsMeshGroupPaintTool"), "SkeletalMeshModelingToolsMeshGroupPaintTool",
+	"Skeletal Mesh Modeling Tools - Group Paint Tool", UMeshGroupPaintTool);
 
 }
 
