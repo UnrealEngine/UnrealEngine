@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorModeActorPicker.h"
+
+#include "ActorPickerViewportInteraction.h"
+#include "EditorModeManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SToolTip.h"
 #include "EngineUtils.h"
 #include "LevelEditorViewport.h"
 #include "EditorModes.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "Widgets/SWindow.h"
 
 #define LOCTEXT_NAMESPACE "PropertyPicker"
@@ -25,6 +29,8 @@ void FEdModeActorPicker::Enter()
 		SNew(SToolTip)
 		.Text(this, &FEdModeActorPicker::GetCursorDecoratorText)
 		);
+		
+	GetModeManager()->GetInteractiveToolsContext()->OnBuildViewportInteractions().AddSP(this, &FEdModeActorPicker::OnBuildViewportInteractions);
 }
 
 void FEdModeActorPicker::Tick(FEditorViewportClient* ViewportClient, float DeltaTime)
@@ -55,28 +61,16 @@ bool FEdModeActorPicker::MouseLeave(FEditorViewportClient* ViewportClient, FView
 
 bool FEdModeActorPicker::MouseMove(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 x, int32 y)
 {
+	if (ViewportInteraction.IsValid())
+	{
+		return false;
+	}
+
 	if (ViewportClient == GCurrentLevelEditingViewportClient)
 	{
-		PickState = EPickState::OverViewport;
-		HoveredActor.Reset();
-
 		int32 HitX = Viewport->GetMouseX();
 		int32 HitY = Viewport->GetMouseY();
-		HHitProxy* HitProxy = Viewport->GetHitProxy(HitX, HitY);
-		if (HitProxy != NULL && HitProxy->IsA(HActor::StaticGetType()))
-		{
-			HActor* ActorHit = static_cast<HActor*>(HitProxy);
-			if(ActorHit->Actor != NULL)
-			{
-				AActor* Actor = ActorHit->Actor;
-				if (Actor->IsSelectionChild())
-				{
-					Actor = Actor->GetRootSelectionParent();
-				}
-				HoveredActor = Actor;
-				PickState =  IsActorValid(Actor) ? EPickState::OverActor : EPickState::OverIncompatibleActor;
-			}
-		}
+		UpdateHoveredActor(Viewport->GetHitProxy(HitX, HitY));
 	}
 	else
 	{
@@ -104,27 +98,12 @@ bool FEdModeActorPicker::InputKey(FEditorViewportClient* ViewportClient, FViewpo
 {
 	if (ViewportClient == GCurrentLevelEditingViewportClient)
 	{
-		if (Key == EKeys::LeftMouseButton && Event == IE_Pressed)
+		if (Key == EKeys::LeftMouseButton && Event == IE_Pressed && !ViewportInteraction.IsValid())
 		{
 			// See if we clicked on an actor
 			int32 HitX = Viewport->GetMouseX();
 			int32 HitY = Viewport->GetMouseY();
-			HHitProxy*	HitProxy = Viewport->GetHitProxy(HitX, HitY);
-			if (HitProxy != NULL && HitProxy->IsA(HActor::StaticGetType()))
-			{
-				HActor* ActorHit = static_cast<HActor*>(HitProxy);
-				AActor* Actor = ActorHit->Actor;
-				if (Actor->IsSelectionChild())
-				{
-					Actor = Actor->GetRootSelectionParent();
-				}
-				if(IsActorValid(Actor))
-				{
-					OnActorSelected.ExecuteIfBound(Actor);
-					UpdateWidgetVisibility(WidgetVisibilityState::Restore);
-					RequestDeletion();
-				}
-			}
+			OnTrySelectActor(Viewport->GetHitProxy(HitX, HitY));
 			return true;
 		}
 		else if(Key == EKeys::Escape && Event == IE_Pressed)
@@ -185,6 +164,9 @@ void FEdModeActorPicker::Exit()
 
 	UpdateWidgetVisibility(WidgetVisibilityState::Restore);
 	
+	ViewportInteraction.Reset();
+	GetModeManager()->GetInteractiveToolsContext()->OnBuildViewportInteractions().RemoveAll(this);
+	
 	FEdMode::Exit();
 }
 
@@ -226,6 +208,40 @@ FText FEdModeActorPicker::GetCursorDecoratorText() const
 	}
 }
 
+void FEdModeActorPicker::UpdateHoveredActor(const HHitProxy* HitProxy)
+{
+	if (HitProxy && HitProxy->IsA(HActor::StaticGetType()))
+	{
+		const HActor* ActorHit = static_cast<const HActor*>(HitProxy);
+		if (ActorHit->Actor)
+		{
+			AActor* Actor = ActorHit->Actor;
+			if (Actor->IsSelectionChild())
+			{
+				Actor = Actor->GetRootSelectionParent();
+			}
+			HoveredActor = Actor;
+			PickState = IsActorValid(Actor) ? EPickState::OverActor : EPickState::OverIncompatibleActor;
+			
+			return;
+		}
+	}
+	
+	HoveredActor.Reset();
+	PickState = EPickState::OverViewport;
+}
+
+void FEdModeActorPicker::OnTrySelectActor(const HHitProxy* HitProxy)
+{
+	UpdateHoveredActor(HitProxy);
+	if (HoveredActor.IsValid() && PickState == EPickState::OverActor)
+	{
+		OnActorSelected.ExecuteIfBound(HoveredActor.Get());
+		UpdateWidgetVisibility(WidgetVisibilityState::Restore);
+		RequestDeletion();
+	}
+}
+
 bool FEdModeActorPicker::IsActorValid(const AActor *const Actor) const
 {
 	bool bIsValid = false;
@@ -260,6 +276,16 @@ bool FEdModeActorPicker::IsActorValid(const AActor *const Actor) const
 	}
 
 	return bIsValid;
+}
+
+void FEdModeActorPicker::OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source)
+{
+	UE_LOGF(LogTemp, Log, "Building Actor Picker interactions")
+	if (UActorPickerViewportInteraction* Interaction = Cast<UActorPickerViewportInteraction>(Source->AddInteraction(UActorPickerViewportInteraction::StaticClass())))
+	{
+		ViewportInteraction = Interaction;
+		Interaction->SetMode(SharedThis(this));
+	}
 }
 
 void FEdModeActorPicker::UpdateWidgetVisibility(const WidgetVisibilityState InState, FEditorViewportClient* InViewportClient)
