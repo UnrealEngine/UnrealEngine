@@ -25,11 +25,20 @@ static FAutoConsoleVariableRef CVarDumpPolymorphicTypeRegistry(
 
 const FName NetError_PolymorphicStructNetSerializer_InvalidStructType("Invalid struct type");
 
+FName FPolymorphicNetSerializerScriptStructCache::MakeStructName(const UScriptStruct* ScriptStruct)
+{
+	if (ScriptStruct == nullptr)
+	{
+		return NAME_None;
+	}
+	return FName(*ScriptStruct->GetPathName());
+}
+
 void FPolymorphicNetSerializerScriptStructCache::InitForType(const UScriptStruct* InScriptStruct)
 {
 	IRIS_PROFILER_SCOPE(FPolymorphicNetSerializerScriptStructCache_InitForType);
 
-	TArray<FTypeInfo> UpdatedRegisteredTypes;
+	TMap<FName, FTypeInfo> UpdatedRegisteredTypes;
 	UpdatedRegisteredTypes.Reserve(RegisteredTypes.Num());
 
 	CommonTraits = EReplicationStateTraits::None;
@@ -50,13 +59,14 @@ void FPolymorphicNetSerializerScriptStructCache::InitForType(const UScriptStruct
 		if (Struct->IsChildOf(InScriptStruct))
 		{
 			FTypeInfo Entry;
+			const FName StructName = MakeStructName(Struct);
+			Entry.StructName = StructName;
 			Entry.ScriptStruct = Struct;
 
 			// See if we already had a descriptor for the struct
-			const uint32 ExistingTypeIndex = GetTypeIndex(Entry.ScriptStruct);
-			if (ExistingTypeIndex != InvalidTypeIndex)
+			if (const FTypeInfo* ExistingInfo = RegisteredTypes.Find(StructName))
 			{
-				Entry.Descriptor = GetTypeInfo(ExistingTypeIndex)->Descriptor;
+				Entry.Descriptor = ExistingInfo->Descriptor;
 			}
 			else
 			{
@@ -65,12 +75,23 @@ void FPolymorphicNetSerializerScriptStructCache::InitForType(const UScriptStruct
 				Entry.Descriptor = FReplicationStateDescriptorBuilder::CreateDescriptorForStruct(Struct, Params);
 				bFoundNewScriptStructs = true;
 			}
-			
+
 			if (Entry.Descriptor.IsValid())
 			{
-				UpdatedRegisteredTypes.Add(Entry);
-
 				CommonTraits |= (Entry.Descriptor->Traits & EReplicationStateTraits::HasObjectReference);
+
+				if (FTypeInfo* Existing = UpdatedRegisteredTypes.Find(StructName))
+				{
+					UE_LOGF(LogIris, Error, "FPolymorphicNetSerializerScriptStructCache::InitForType Duplicate StructName %ls for base %ls (existing %ls, new %ls)",
+						ToCStr(Entry.StructName.ToString()),
+						ToCStr(InScriptStruct->GetName()),
+						ToCStr(Existing->ScriptStruct->GetPathName()),
+						ToCStr(Struct->GetPathName()));
+				}
+				else
+				{
+					UpdatedRegisteredTypes.Add(StructName, MoveTemp(Entry));
+				}
 			}
 			else
 			{
@@ -79,29 +100,21 @@ void FPolymorphicNetSerializerScriptStructCache::InitForType(const UScriptStruct
 		}
 	}
 
-	UpdatedRegisteredTypes.Sort([](const FTypeInfo& A, const FTypeInfo& B) { return A.ScriptStruct->GetName().ToLower() > B.ScriptStruct->GetName().ToLower(); });
-
-	if ((uint32)UpdatedRegisteredTypes.Num() > MaxRegisteredTypeCount)
-	{
-		UE_LOGF(LogIris, Error, "FPolymorphicNetSerializerScriptStructCache::InitForType Too many types (%u of %u) of base %ls", UpdatedRegisteredTypes.Num(), MaxRegisteredTypeCount,  ToCStr(InScriptStruct->GetName()));
-		check((uint32)RegisteredTypes.Num() <= MaxRegisteredTypeCount);
-	}
-
 	// Log if we updated the types
 	const bool bWasUpdated = (UpdatedRegisteredTypes.Num() != RegisteredTypes.Num()) || bFoundNewScriptStructs;
-	UE_CLOGF(bWasUpdated, LogIris, Log,"FPolymorphicNetSerializerScriptStructCache::InitForType Updated CachedTypedIds for base %ls, NumCachedTypeIDs: %d", ToCStr(InScriptStruct->GetName()), UpdatedRegisteredTypes.Num());
+	UE_CLOGF(bWasUpdated, LogIris, Log, "FPolymorphicNetSerializerScriptStructCache::InitForType Updated CachedTypeNames for base %ls, NumCachedTypes: %d", ToCStr(InScriptStruct->GetName()), UpdatedRegisteredTypes.Num());
 
 	RegisteredTypes = MoveTemp(UpdatedRegisteredTypes);
 
 	if (bWasUpdated && bDumpPolymorphicTypeRegistry)
 	{
 		UE_LOGF(LogIris, Log, "PolymorphicTypeCache for base %ls: %d types registered", ToCStr(InScriptStruct->GetName()), RegisteredTypes.Num());
-		for (int32 Idx = 0; Idx < RegisteredTypes.Num(); ++Idx)
+		for (const TPair<FName, FTypeInfo>& Pair : RegisteredTypes)
 		{
-			const FTypeInfo& Info = RegisteredTypes[Idx];
-			UE_LOGF(LogIris, Log, "  [%ls] TypeIndex %u -> %ls (HasObjRef=%ls)",
+			const FTypeInfo& Info = Pair.Value;
+			UE_LOGF(LogIris, Log, "  [%ls] StructName %ls -> %ls (HasObjRef=%ls)",
 				ToCStr(InScriptStruct->GetName()),
-				static_cast<uint32>(Idx + 1),
+				ToCStr(Info.StructName.ToString()),
 				ToCStr(Info.ScriptStruct->GetName()),
 				EnumHasAnyFlags(Info.Descriptor->Traits, EReplicationStateTraits::HasObjectReference) ? TEXT("Yes") : TEXT("No"));
 		}
