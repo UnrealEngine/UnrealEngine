@@ -10,6 +10,13 @@
 
 #if WITH_EDITOR
 
+struct FPCGMetadataBooleanOpTestState
+{
+	UPCGMetadataBooleanSettings* Settings = nullptr;
+	UPCGParamData* ParamData1 = nullptr;
+	UPCGParamData* ParamData2 = nullptr;
+};
+
 class FPCGMetadataBooleanOpTest : public FPCGTestBaseClass
 {
 public:
@@ -23,56 +30,57 @@ public:
 	using FPCGTestBaseClass::FPCGTestBaseClass;
 
 protected:
-	void Init()
+	static FPCGMetadataBooleanOpTestState Init()
 	{
-		ParamData1 = PCGTestsCommon::CreateEmptyParamData();
-		ParamData2 = PCGTestsCommon::CreateEmptyParamData();
+		FPCGMetadataBooleanOpTestState State;
+
+		State.ParamData1 = PCGTestsCommon::CreateEmptyParamData();
+		State.ParamData2 = PCGTestsCommon::CreateEmptyParamData();
 
 		constexpr bool bAllowInterpolation = false;
 		constexpr bool bOverrideParent = false;
 
-		ParamData1->Metadata->CreateAttribute<bool>(TrueAttribute, /*DefaultValue=*/ true, bAllowInterpolation, bOverrideParent);
-		ParamData1->Metadata->CreateAttribute<bool>(FalseAttribute, /*DefaultValue=*/ false, bAllowInterpolation, bOverrideParent);
-		ParamData1->Metadata->CreateAttribute<int64>(Int0Attribute, /*DefaultValue=*/ 0, bAllowInterpolation, bOverrideParent);
-		ParamData1->Metadata->CreateAttribute<int64>(Int1Attribute, /*DefaultValue=*/ 1, bAllowInterpolation, bOverrideParent);
-		ParamData1->Metadata->CreateAttribute<FVector>(InvalidAttribute, /*DefaultValue=*/ FVector::ZeroVector, bAllowInterpolation, bOverrideParent);
-		ParamData1->Metadata->AddEntry();
+		State.ParamData1->Metadata->CreateAttribute<bool>(TEXT("True"), /*DefaultValue=*/ true, bAllowInterpolation, bOverrideParent);
+		State.ParamData1->Metadata->CreateAttribute<bool>(TEXT("False"), /*DefaultValue=*/ false, bAllowInterpolation, bOverrideParent);
+		State.ParamData1->Metadata->CreateAttribute<int64>(TEXT("Int0"), /*DefaultValue=*/ 0, bAllowInterpolation, bOverrideParent);
+		State.ParamData1->Metadata->CreateAttribute<int64>(TEXT("Int1"), /*DefaultValue=*/ 1, bAllowInterpolation, bOverrideParent);
+		State.ParamData1->Metadata->CreateAttribute<FVector>(TEXT("Invalid"), /*DefaultValue=*/ FVector::ZeroVector, bAllowInterpolation, bOverrideParent);
+		State.ParamData1->Metadata->AddEntry();
 
-		ParamData2->Metadata->CreateAttribute<bool>(TrueAttribute, /*DefaultValue=*/ true, bAllowInterpolation, bOverrideParent);
-		ParamData2->Metadata->CreateAttribute<bool>(FalseAttribute, /*DefaultValue=*/ false, bAllowInterpolation, bOverrideParent);
-		ParamData2->Metadata->CreateAttribute<int64>(Int0Attribute, /*DefaultValue=*/ 0, bAllowInterpolation, bOverrideParent);
-		ParamData2->Metadata->CreateAttribute<int64>(Int1Attribute, /*DefaultValue=*/ 1, bAllowInterpolation, bOverrideParent);
-		ParamData2->Metadata->CreateAttribute<FVector>(InvalidAttribute, /*DefaultValue=*/ FVector::ZeroVector, bAllowInterpolation, bOverrideParent);
-		ParamData2->Metadata->AddEntry();
+		State.ParamData2->Metadata->CreateAttribute<bool>(TEXT("True"), /*DefaultValue=*/ true, bAllowInterpolation, bOverrideParent);
+		State.ParamData2->Metadata->CreateAttribute<bool>(TEXT("False"), /*DefaultValue=*/ false, bAllowInterpolation, bOverrideParent);
+		State.ParamData2->Metadata->CreateAttribute<int64>(TEXT("Int0"), /*DefaultValue=*/ 0, bAllowInterpolation, bOverrideParent);
+		State.ParamData2->Metadata->CreateAttribute<int64>(TEXT("Int1"), /*DefaultValue=*/ 1, bAllowInterpolation, bOverrideParent);
+		State.ParamData2->Metadata->CreateAttribute<FVector>(TEXT("Invalid"), /*DefaultValue=*/ FVector::ZeroVector, bAllowInterpolation, bOverrideParent);
+		State.ParamData2->Metadata->AddEntry();
 
-		Settings = NewObject<UPCGMetadataBooleanSettings>();
+		State.Settings = NewObject<UPCGMetadataBooleanSettings>();
+
+		return State;
 	}
-	
+
 	bool RunInternal(const EPCGMetadataBooleanOperation Op, const FName Attr1, const FName Attr2, const bool bExpectedResult, bool bIsValid = true)
 	{
-		if (!ParamData1)
-		{
-			Init();
-		}
+		FPCGMetadataBooleanOpTestState State = Init();
 
 		PCGTestsCommon::FTestData TestData;
-		TestData.Reset(Settings);
+		TestData.Reset(State.Settings);
 		
 		FPCGElementPtr MetadataBooleanElement = TestData.Settings->GetElement();
 
 		FPCGTaggedData& ParamTaggedData1 = TestData.InputData.TaggedData.Emplace_GetRef();
-		ParamTaggedData1.Data = ParamData1;
+		ParamTaggedData1.Data = State.ParamData1;
 		ParamTaggedData1.Pin = Op == EPCGMetadataBooleanOperation::Not ? PCGPinConstants::DefaultInputLabel : PCGMetadataSettingsBaseConstants::DoubleInputFirstLabel;
 
 		FPCGTaggedData& ParamTaggedData2 = TestData.InputData.TaggedData.Emplace_GetRef();
-		ParamTaggedData2.Data = ParamData2;
+		ParamTaggedData2.Data = State.ParamData2;
 		ParamTaggedData2.Pin = PCGMetadataSettingsBaseConstants::DoubleInputSecondLabel;
 
-		Settings->Operation = Op;
-		Settings->InputSource1.SetAttributeName(Attr1);
-		Settings->InputSource2.SetAttributeName(Attr2);
-		Settings->OutputTarget.SetAttributeName(OutputAttributeName);
-		Settings->ForceOutputConnections[0] = true;
+		State.Settings->Operation = Op;
+		State.Settings->InputSource1.SetAttributeName(Attr1);
+		State.Settings->InputSource2.SetAttributeName(Attr2);
+		State.Settings->OutputTarget.SetAttributeName(OutputAttributeName);
+		State.Settings->ForceOutputConnections[0] = true;
 
 		TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
 
@@ -94,7 +102,7 @@ protected:
 		const UPCGMetadata* OutMetadata = OutputData->ConstMetadata();
 		UTEST_NOT_NULL("Output metadata exists", OutMetadata)
 
-		const FPCGMetadataAttribute<bool>* OutAttribute = OutMetadata->GetConstTypedAttribute<bool>(Settings->OutputTarget.GetName());
+		const FPCGMetadataAttribute<bool>* OutAttribute = OutMetadata->GetConstTypedAttribute<bool>(State.Settings->OutputTarget.GetName());
 		UTEST_NOT_NULL("Output attribute exists", OutAttribute);
 		UTEST_EQUAL("Output attribute has an entry", OutAttribute->GetNumberOfEntries(), 1);
 
@@ -120,10 +128,6 @@ protected:
 			return true;
 		}
 	}
-	
-	UPCGMetadataBooleanSettings* Settings = nullptr;
-	UPCGParamData* ParamData1 = nullptr;
-	UPCGParamData* ParamData2 = nullptr;
 };
 
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGMetadataBooleanNotTest, FPCGMetadataBooleanOpTest, "Plugins.PCG.Metadata.BooleanOp.Not", PCGTestsCommon::TestFlags)

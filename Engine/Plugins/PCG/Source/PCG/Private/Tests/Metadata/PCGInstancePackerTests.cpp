@@ -13,6 +13,12 @@
 #include "Engine/Engine.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
 
+struct FPCGInstancePackerTestState
+{
+	FPCGPackedCustomData ExpectedCustomData;
+	FPCGPackedCustomData ActualCustomData;
+};
+
 class FPCGInstancePackerTestClass : public FPCGTestBaseClass
 {
 public:
@@ -31,8 +37,8 @@ protected:
 	static constexpr FLazyName RotatorAttributeName = "Rotator";
 	static constexpr FLazyName QuatAttributeName = "Quat";
 	static constexpr FLazyName StringAttributeName = "String";
-	
-	UPCGPointArrayData* CreatePointData()
+
+	static UPCGPointArrayData* CreatePointData()
 	{
 		UPCGPointArrayData* PointData = NewObject<UPCGPointArrayData>();
 		UPCGMetadata* Metadata = PointData->MutableMetadata();
@@ -104,24 +110,21 @@ protected:
 
 		return PointData;
 	}
-	
-	bool Validate()
+
+	bool Validate(const FPCGInstancePackerTestState& State)
 	{
-		UTEST_EQUAL("Custom Data has the right number of expected floats", ActualCustomData.NumCustomDataFloats, ExpectedCustomData.NumCustomDataFloats);
-		
-		if (!ExpectedCustomData.Mask.IsEmpty())
+		UTEST_EQUAL("Custom Data has the right number of expected floats", State.ActualCustomData.NumCustomDataFloats, State.ExpectedCustomData.NumCustomDataFloats);
+
+		if (!State.ExpectedCustomData.Mask.IsEmpty())
 		{
-			UTEST_EQUAL("Custom Data has the expected mask", ActualCustomData.Mask, ExpectedCustomData.Mask);
+			UTEST_EQUAL("Custom Data has the expected mask", State.ActualCustomData.Mask, State.ExpectedCustomData.Mask);
 		}
 
-		UTEST_EQUAL("Custom Data has the right number of values", ActualCustomData.CustomData.Num(), ExpectedCustomData.CustomData.Num());
-		UTEST_TRUE("Custom data has expected values", Algo::Compare(ActualCustomData.CustomData, ExpectedCustomData.CustomData, [](const float LHS, const float RHS) { return FMath::IsNearlyEqual(LHS, RHS); }))
-		
+		UTEST_EQUAL("Custom Data has the right number of values", State.ActualCustomData.CustomData.Num(), State.ExpectedCustomData.CustomData.Num());
+		UTEST_TRUE("Custom data has expected values", Algo::Compare(State.ActualCustomData.CustomData, State.ExpectedCustomData.CustomData, [](const float LHS, const float RHS) { return FMath::IsNearlyEqual(LHS, RHS); }))
+
 		return true;
 	}
-
-	FPCGPackedCustomData ExpectedCustomData;
-	FPCGPackedCustomData ActualCustomData;
 };
 
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGInstancePackerTest_AllPoints, FPCGInstancePackerTestClass, "Plugins.PCG.InstancePacker.AllPoints", PCGTestsCommon::TestFlags)
@@ -133,25 +136,26 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGInstancePackerTest_TooManyValuesToBe
 
 bool FPCGInstancePackerTest_AllPoints::RunTest(const FString& Parameters)
 {
+	FPCGInstancePackerTestState State;
 	const UPCGPointArrayData* PointData = CreatePointData();
 
 	// All of the attributes (21 floats) + $Density and $Position (4 floats)  -> 25 floats
 	constexpr int32 NumCustomDataFloats = 25;
-	
-	ExpectedCustomData.NumCustomDataFloats = NumCustomDataFloats;
+
+	State.ExpectedCustomData.NumCustomDataFloats = NumCustomDataFloats;
 
 	// Values should be 25 zeroes, then 25 ones, then 25 twos, etc...
-	ExpectedCustomData.CustomData.SetNumZeroed(NumCustomDataFloats * NumPoints);
+	State.ExpectedCustomData.CustomData.SetNumZeroed(NumCustomDataFloats * NumPoints);
 	for (int32 i = NumCustomDataFloats; i < NumCustomDataFloats * NumPoints; ++i)
 	{
 		if (i % NumCustomDataFloats == 0)
 		{
 			// bool
-			ExpectedCustomData.CustomData[i] = 1.0f;
+			State.ExpectedCustomData.CustomData[i] = 1.0f;
 		}
 		else
 		{
-			ExpectedCustomData.CustomData[i] = i / NumCustomDataFloats;
+			State.ExpectedCustomData.CustomData[i] = i / NumCustomDataFloats;
 		}
 	}
 
@@ -176,7 +180,7 @@ bool FPCGInstancePackerTest_AllPoints::RunTest(const FString& Parameters)
 		.CommonParams =
 		{
 			.NumInstances = NumPoints,
-			.OutPackedCustomData = &ActualCustomData,
+			.OutPackedCustomData = &State.ActualCustomData,
 		},
 		.InData = PointData,
 		.Selectors = MakeConstArrayView(Selectors)
@@ -184,18 +188,19 @@ bool FPCGInstancePackerTest_AllPoints::RunTest(const FString& Parameters)
 
 	PCGInstanceDataPackerBase::PackCustomData(Params);
 
-	return Validate();
+	return Validate(State);
 }
 
 /** String attribute is not supported for packing. We set the expected number of float to 1, so we have NumPoints zeroes in the custom data. */
 bool FPCGInstancePackerTest_InvalidType::RunTest(const FString& Parameters)
 {
+	FPCGInstancePackerTestState State;
 	const UPCGPointArrayData* PointData = CreatePointData();
 
-	ExpectedCustomData.NumCustomDataFloats = 1;
-	ExpectedCustomData.CustomData.SetNumZeroed(NumPoints);
-	
-	ActualCustomData.NumCustomDataFloats = 1;
+	State.ExpectedCustomData.NumCustomDataFloats = 1;
+	State.ExpectedCustomData.CustomData.SetNumZeroed(NumPoints);
+
+	State.ActualCustomData.NumCustomDataFloats = 1;
 
 	TArray<FPCGAttributePropertyInputSelector> Selectors =
 	{
@@ -207,7 +212,7 @@ bool FPCGInstancePackerTest_InvalidType::RunTest(const FString& Parameters)
 		.CommonParams =
 		{
 			.NumInstances = NumPoints,
-			.OutPackedCustomData = &ActualCustomData,
+			.OutPackedCustomData = &State.ActualCustomData,
 		},
 		.InData = PointData,
 		.Selectors = MakeConstArrayView(Selectors)
@@ -215,42 +220,43 @@ bool FPCGInstancePackerTest_InvalidType::RunTest(const FString& Parameters)
 
 	PCGInstanceDataPackerBase::PackCustomData(Params);
 
-	return Validate();
+	return Validate(State);
 }
 
 bool FPCGInstancePackerTest_PointsOffset::RunTest(const FString& Parameters)
 {
+	FPCGInstancePackerTestState State;
 	const UPCGPointArrayData* PointData = CreatePointData();
 
 	constexpr int32 NumCustomDataFloats = 5;
-	
-	ExpectedCustomData.NumCustomDataFloats = NumCustomDataFloats;
-	ActualCustomData.NumCustomDataFloats = NumCustomDataFloats;
 
-	ExpectedCustomData.Mask.Init(true, NumCustomDataFloats);
-	ExpectedCustomData.Mask[2] = false;
-	ExpectedCustomData.Mask[4] = false;
+	State.ExpectedCustomData.NumCustomDataFloats = NumCustomDataFloats;
+	State.ActualCustomData.NumCustomDataFloats = NumCustomDataFloats;
+
+	State.ExpectedCustomData.Mask.Init(true, NumCustomDataFloats);
+	State.ExpectedCustomData.Mask[2] = false;
+	State.ExpectedCustomData.Mask[4] = false;
 
 	// Values [i, i, 50, i, -47] for each point, where i is point index.
 	// Values are initialize for both buffers, to check if the values not on the offset are kept.
-	ExpectedCustomData.CustomData.Reserve(NumCustomDataFloats * NumPoints);
-	ActualCustomData.CustomData.Reserve(NumCustomDataFloats * NumPoints);
+	State.ExpectedCustomData.CustomData.Reserve(NumCustomDataFloats * NumPoints);
+	State.ActualCustomData.CustomData.Reserve(NumCustomDataFloats * NumPoints);
 	for (int32 i = 0; i < NumCustomDataFloats * NumPoints; ++i)
 	{
 		if (i % 5 == 2)
 		{
-			ExpectedCustomData.CustomData.Add(50.f);
-			ActualCustomData.CustomData.Add(50.f);
+			State.ExpectedCustomData.CustomData.Add(50.f);
+			State.ActualCustomData.CustomData.Add(50.f);
 		}
 		else if (i % 5 == 4)
 		{
-			ExpectedCustomData.CustomData.Add(-47.f);
-			ActualCustomData.CustomData.Add(-47.f);
+			State.ExpectedCustomData.CustomData.Add(-47.f);
+			State.ActualCustomData.CustomData.Add(-47.f);
 		}
 		else
 		{
-			ExpectedCustomData.CustomData.Add(i / 5);
-			ActualCustomData.CustomData.Add(0.f);
+			State.ExpectedCustomData.CustomData.Add(i / 5);
+			State.ActualCustomData.CustomData.Add(0.f);
 		}
 	}
 
@@ -268,7 +274,7 @@ bool FPCGInstancePackerTest_PointsOffset::RunTest(const FString& Parameters)
 		.CommonParams =
 		{
 			.NumInstances = NumPoints,
-			.OutPackedCustomData = &ActualCustomData,
+			.OutPackedCustomData = &State.ActualCustomData,
 			.OptionalOffsets = MakeConstArrayView(Offsets)
 		},
 		.InData = PointData,
@@ -277,20 +283,21 @@ bool FPCGInstancePackerTest_PointsOffset::RunTest(const FString& Parameters)
 
 	PCGInstanceDataPackerBase::PackCustomData(Params);
 
-	return Validate();
+	return Validate(State);
 }
 
 bool FPCGInstancePackerTest_InvalidOffset_NotEnoughFloats::RunTest(const FString& Parameters)
 {
+	FPCGInstancePackerTestState State;
 	const UPCGPointArrayData* PointData = CreatePointData();
 
 	constexpr int32 NumCustomDataFloats = 1;
-	
-	ExpectedCustomData.NumCustomDataFloats = NumCustomDataFloats;
-	ActualCustomData.NumCustomDataFloats = NumCustomDataFloats;
 
-	ExpectedCustomData.CustomData.SetNumZeroed(NumCustomDataFloats * NumPoints);
-	
+	State.ExpectedCustomData.NumCustomDataFloats = NumCustomDataFloats;
+	State.ActualCustomData.NumCustomDataFloats = NumCustomDataFloats;
+
+	State.ExpectedCustomData.CustomData.SetNumZeroed(NumCustomDataFloats * NumPoints);
+
 	TArray<FPCGAttributePropertyInputSelector> Selectors =
 	{
 		FPCGAttributePropertyInputSelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(Int32AttributeName)
@@ -304,7 +311,7 @@ bool FPCGInstancePackerTest_InvalidOffset_NotEnoughFloats::RunTest(const FString
 		.CommonParams =
 		{
 			.NumInstances = NumPoints,
-			.OutPackedCustomData = &ActualCustomData,
+			.OutPackedCustomData = &State.ActualCustomData,
 			.OptionalOffsets = MakeConstArrayView(Offsets)
 		},
 		.InData = PointData,
@@ -315,20 +322,21 @@ bool FPCGInstancePackerTest_InvalidOffset_NotEnoughFloats::RunTest(const FString
 	
 	PCGInstanceDataPackerBase::PackCustomData(Params);
 
-	return Validate();
+	return Validate(State);
 }
 
 bool FPCGInstancePackerTest_InvalidOffset_Overlapping::RunTest(const FString& Parameters)
 {
+	FPCGInstancePackerTestState State;
 	const UPCGPointArrayData* PointData = CreatePointData();
 
 	constexpr int32 NumCustomDataFloats = 4;
-	
-	ExpectedCustomData.NumCustomDataFloats = NumCustomDataFloats;
-	ActualCustomData.NumCustomDataFloats = NumCustomDataFloats;
 
-	ExpectedCustomData.CustomData.SetNumZeroed(NumCustomDataFloats * NumPoints);
-	
+	State.ExpectedCustomData.NumCustomDataFloats = NumCustomDataFloats;
+	State.ActualCustomData.NumCustomDataFloats = NumCustomDataFloats;
+
+	State.ExpectedCustomData.CustomData.SetNumZeroed(NumCustomDataFloats * NumPoints);
+
 	TArray<FPCGAttributePropertyInputSelector> Selectors =
 	{
 		FPCGAttributePropertyInputSelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(Vec3AttributeName),
@@ -343,7 +351,7 @@ bool FPCGInstancePackerTest_InvalidOffset_Overlapping::RunTest(const FString& Pa
 		.CommonParams =
 		{
 			.NumInstances = NumPoints,
-			.OutPackedCustomData = &ActualCustomData,
+			.OutPackedCustomData = &State.ActualCustomData,
 			.OptionalOffsets = MakeConstArrayView(Offsets)
 		},
 		.InData = PointData,
@@ -354,20 +362,21 @@ bool FPCGInstancePackerTest_InvalidOffset_Overlapping::RunTest(const FString& Pa
 	
 	PCGInstanceDataPackerBase::PackCustomData(Params);
 
-	return Validate();
+	return Validate(State);
 }
 
 bool FPCGInstancePackerTest_TooManyValuesToBeExtracted::RunTest(const FString& Parameters)
 {
+	FPCGInstancePackerTestState State;
 	const UPCGPointArrayData* PointData = CreatePointData();
 
 	constexpr int32 NumCustomDataFloats = 1;
-	
-	ExpectedCustomData.NumCustomDataFloats = NumCustomDataFloats;
-	ActualCustomData.NumCustomDataFloats = NumCustomDataFloats;
 
-	ExpectedCustomData.CustomData.SetNumZeroed(NumCustomDataFloats * NumPoints);
-	
+	State.ExpectedCustomData.NumCustomDataFloats = NumCustomDataFloats;
+	State.ActualCustomData.NumCustomDataFloats = NumCustomDataFloats;
+
+	State.ExpectedCustomData.CustomData.SetNumZeroed(NumCustomDataFloats * NumPoints);
+
 	TArray<FPCGAttributePropertyInputSelector> Selectors =
 	{
 		FPCGAttributePropertyInputSelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(Vec3AttributeName),
@@ -379,7 +388,7 @@ bool FPCGInstancePackerTest_TooManyValuesToBeExtracted::RunTest(const FString& P
 		.CommonParams =
 		{
 			.NumInstances = NumPoints,
-			.OutPackedCustomData = &ActualCustomData,
+			.OutPackedCustomData = &State.ActualCustomData,
 		},
 		.InData = PointData,
 		.Selectors = MakeConstArrayView(Selectors)
@@ -389,7 +398,7 @@ bool FPCGInstancePackerTest_TooManyValuesToBeExtracted::RunTest(const FString& P
 	
 	PCGInstanceDataPackerBase::PackCustomData(Params);
 
-	return Validate();
+	return Validate(State);
 }
 
 #endif // WITH_EDITOR

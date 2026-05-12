@@ -54,6 +54,11 @@ bool FPCGComponentInNewPCGVolumes::RunTest(const FString& Parameters)
 
 	PCGComponent->ClearPCGLink(APCGVolume::StaticClass());
 
+	// Deselect before destroying - UseActorFactory auto-selects the spawned actor, and DestroyActor
+	// does not clear editor selection. After GC, the stale selected actor gains RF_BeginDestroyed,
+	// causing a selection warning on the next test run.
+	GEditor->SelectNone(/*bNoteSelectionChange=*/false, /*bDeselectBSPSurfs=*/true);
+
 	// Cleanup the VolumeActor.
 	const bool bSuccessful = World->DestroyActor(VolumeActor);
 	TestTrue(TEXT("References to PCGVolume component could not be cleaned"), bSuccessful);
