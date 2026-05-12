@@ -1165,6 +1165,10 @@ void SReferenceViewer::OnAddressBarTextCommitted(const FText& NewText, ETextComm
 
 			OnReferenceViewerSelectionChanged().Broadcast(CurrentlyVisualizedAssets, GraphObj->GetCurrentGraphRootIdentifiers());
 		}
+
+		// Whether or not the path actually changed, the user has finished editing —
+		// fall back to displaying the current graph root rather than stale typed text.
+		TemporaryPathBeingEdited = FText();
 	}
 }
 
@@ -2486,6 +2490,10 @@ void SReferenceViewer::ReCenterGraphOnNodes(const TSet<UObject*>& Nodes)
 			GraphEditorPtr->ClearSelectionSet();
 			GraphEditorPtr->SetNodeSelection(NewRootNode, true);
 		}
+
+		// The graph root has changed; drop any in-progress address bar edit so the
+		// displayed path reflects the new root instead of stale typed text.
+		TemporaryPathBeingEdited = FText();
 
 		// Set the initial history data
 		HistoryManager.AddHistoryData();
