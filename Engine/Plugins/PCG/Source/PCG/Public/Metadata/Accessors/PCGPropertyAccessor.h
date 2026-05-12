@@ -610,9 +610,23 @@ public:
 
 	PCG_API FPCGPropertyGenericAccessor(const FProperty* InProperty, TArray<const FProperty*>&& ExtraProperties = {});
 
+protected:
 	PCG_API virtual bool GetRangeVirtual(PCG::Private::FOutValues OutValues, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys) const override;
 	PCG_API virtual bool SetRangeVirtual(PCG::Private::FInValues InValues, int32 Count, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) override;
 
 private:
+	/** Functions that validate and copy objects. */
+	bool SetRange_Objects_Values(const PCG::Private::FInValuesByValue& InValues, TArrayView<void*> ContainerKeys) const;
+	bool SetRange_Objects_Arrays(FScriptArrayHelper& Helper, const PCG::Private::FInValuesAsArray& InValues, int32 Index) const;
+	bool SetRange_Objects_Sets(FScriptSetHelper& Helper, const PCG::Private::FInValuesAsSet& InValues, int32 Index) const;
+	bool SetRange_Objects_Maps(FScriptMapHelper& Helper, const PCG::Private::FInValuesAsMap& InValues, int32 Index) const;
+
+	bool ValidateValue(const TObjectPtr<UObject>& InValue, const bool bUseKeyProperty) const;
+
 	const FProperty* Property = nullptr;
+	const FObjectProperty* ObjectProperty = nullptr;
+	const FClassProperty* ClassProperty = nullptr;
+	const FObjectProperty* KeyObjectProperty = nullptr;
+	const FClassProperty* KeyClassProperty = nullptr;
+	bool bNeedSlowPath = false;
 };

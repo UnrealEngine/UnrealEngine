@@ -9,13 +9,15 @@
 
 namespace PCGPropertyAccessor
 {
+	static constexpr const TCHAR* NullStr = TEXT("null");
+
 	void LogErrorForInvalidObjectWrite(const UClass* PropertyClass, const UClass* ObjectClass, const FSoftObjectPath& Value)
 	{
 #if !NO_LOGGING
 		PCGLog::LogErrorOnGraph(FText::Format(
 			LOCTEXT("ObjectSetRangeError", "[FPCGPropertyObjectPtrAccessor::SetRange] Tried to write into an Object property of class \"{0}\" with an object of class \"{1}\" ({2}). This is invalid."),
-			FText::FromString(PropertyClass->GetName()),
-			FText::FromString(ObjectClass->GetName()),
+			FText::FromString(PropertyClass ? PropertyClass->GetName() : NullStr),
+			FText::FromString(ObjectClass ? ObjectClass->GetName() : NullStr),
 			FText::FromString(Value.ToString())));
 #endif // !NO_LOGGING
 	}
@@ -25,8 +27,8 @@ namespace PCGPropertyAccessor
 #if !NO_LOGGING
 		PCGLog::LogErrorOnGraph(FText::Format(
 			LOCTEXT("ClassSetRangeError", "[FPCGPropertyObjectPtrAccessor::SetRange] Tried to write into an Class property of metaclass \"{0}\" with a class of metaclass \"{1}\" ({2}). This is invalid."),
-			FText::FromString(MetaClass->GetName()),
-			FText::FromString(ObjectMetaClass->GetName()),
+			FText::FromString(MetaClass ? MetaClass->GetName() : NullStr),
+			FText::FromString(ObjectMetaClass ? ObjectMetaClass->GetName() : NullStr),
 			FText::FromString(Value.ToString())));
 #endif // !NO_LOGGING
 	}
@@ -113,6 +115,29 @@ FPCGPropertyGenericAccessor::FPCGPropertyGenericAccessor(const FProperty* InProp
 	check(Property);
 	UnderlyingDesc = FPCGMetadataAttributeDesc::CreateFromProperty(InProperty);
 	UnderlyingType = static_cast<int16>(UnderlyingDesc.ValueType);
+
+	if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+	{
+		ObjectProperty = CastField<FObjectProperty>(ArrayProperty->Inner);
+	}
+	else if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
+	{
+		ObjectProperty = CastField<FObjectProperty>(SetProperty->ElementProp);
+	}
+	else if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+	{
+		KeyObjectProperty = CastField<FObjectProperty>(MapProperty->KeyProp);
+		ObjectProperty = CastField<FObjectProperty>(MapProperty->ValueProp);
+	}
+	else
+	{
+		ObjectProperty = CastField<FObjectProperty>(Property);
+	}
+
+	ClassProperty = CastField<FClassProperty>(ObjectProperty);
+	KeyClassProperty = CastField<FClassProperty>(KeyObjectProperty);
+
+	bNeedSlowPath = ObjectProperty || KeyObjectProperty;
 }
 
 bool FPCGPropertyGenericAccessor::GetRangeVirtual(PCG::Private::FOutValues OutValues, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys) const
@@ -242,6 +267,14 @@ bool FPCGPropertyGenericAccessor::SetRangeVirtual(PCG::Private::FInValues InValu
 				return false;
 			}
 			
+			check(InValues.Count == Count);
+			
+			// Forced to go the slow path for objects
+			if (bNeedSlowPath)
+			{
+				return SetRange_Objects_Values(InValues, ContainerKeys);
+			}
+
 			const uint8* RawInValues = static_cast<const uint8*>(InValues.InValues);
 			const int32 StructSize = Property->GetElementSize();
 			
@@ -269,6 +302,7 @@ bool FPCGPropertyGenericAccessor::SetRangeVirtual(PCG::Private::FInValues InValu
 				return false;
 			}
 			
+			bool bSuccess = true;
 			const FArrayProperty* ArrayProperty = CastFieldChecked<const FArrayProperty>(Property);
 			for (int32 i = 0; i < Count; ++i)
 			{
@@ -282,11 +316,19 @@ bool FPCGPropertyGenericAccessor::SetRangeVirtual(PCG::Private::FInValues InValu
 				{
 					Helper.EmptyAndAddValues(Num);
 				}
-
-				PCG::Private::CopyArray(ArrayProperty, Helper.GetRawPtr(), InValues.InValues[i].template Get<0>(), Num);
+				
+				// Forced to go the slow path for objects
+				if (bNeedSlowPath)
+				{
+					bSuccess &= SetRange_Objects_Arrays(Helper, InValues, i);
+				}
+				else
+				{
+					PCG::Private::CopyArray(ArrayProperty, Helper.GetRawPtr(), InValues.InValues[i].template Get<0>(), Num);
+				}
 			}
 			
-			return true;
+			return bSuccess;
 		}
 		else if constexpr (std::is_same_v<T, PCG::Private::FInValuesAsSet>)
 		{
@@ -294,7 +336,8 @@ bool FPCGPropertyGenericAccessor::SetRangeVirtual(PCG::Private::FInValues InValu
 			{
 				return false;
 			}
-			
+
+			bool bSuccess = true;
 			const FSetProperty* SetProperty = CastFieldChecked<const FSetProperty>(Property);
 			for (int32 i = 0; i < Count; ++i)
 			{
@@ -302,13 +345,21 @@ bool FPCGPropertyGenericAccessor::SetRangeVirtual(PCG::Private::FInValues InValu
 				const int32 Num = InValues.InValues[i].Num();
 				Helper.EmptyElements(Num);
 
-				for (int j = 0; j < Num; ++j)
+				// Forced to go the slow path for objects
+				if (bNeedSlowPath)
 				{
-					Helper.AddElement(InValues.InValues[i][j]);
+					bSuccess &= SetRange_Objects_Sets(Helper, InValues, i);
+				}
+				else
+				{
+					for (int j = 0; j < Num; ++j)
+					{
+						Helper.AddElement(InValues.InValues[i][j]);
+					}
 				}
 			}
 			
-			return true;
+			return bSuccess;
 		}
 		else if constexpr (std::is_same_v<T, PCG::Private::FInValuesAsMap>)
 		{
@@ -317,6 +368,7 @@ bool FPCGPropertyGenericAccessor::SetRangeVirtual(PCG::Private::FInValues InValu
 				return false;
 			}
 			
+			bool bSuccess = true;
 			const FMapProperty* MapProperty = CastFieldChecked<const FMapProperty>(Property);
 			for (int32 i = 0; i < Count; ++i)
 			{
@@ -324,13 +376,21 @@ bool FPCGPropertyGenericAccessor::SetRangeVirtual(PCG::Private::FInValues InValu
 				const int32 Num = InValues.InValues[i].Num();
 				Helper.EmptyValues(Num);
 
-				for (int j = 0; j < Num; ++j)
+				// Forced to go the slow path for objects
+				if (bNeedSlowPath)
 				{
-					Helper.AddPair(InValues.InValues[i][j].Key, InValues.InValues[i][j].Value);
+					bSuccess &= SetRange_Objects_Maps(Helper, InValues, i);
+				}
+				else
+				{
+					for (int j = 0; j < Num; ++j)
+					{
+						Helper.AddPair(InValues.InValues[i][j].Key, InValues.InValues[i][j].Value);
+					}
 				}
 			}
 						
-			return true;
+			return bSuccess;
 		}
 		else if constexpr (std::is_same_v<T, PCG::Private::FInValuesSubset>)
 		{
@@ -343,6 +403,138 @@ bool FPCGPropertyGenericAccessor::SetRangeVirtual(PCG::Private::FInValues InValu
 			return false;
 		}
 	}, InValues);
+}
+
+bool FPCGPropertyGenericAccessor::SetRange_Objects_Values(const PCG::Private::FInValuesByValue& InValues, TArrayView<void*> ContainerKeys) const
+{
+	check(ObjectProperty);
+
+	bool bSuccess = true;
+
+	TConstArrayView<TObjectPtr<UObject>> ObjectValues = MakeConstArrayView(static_cast<const TObjectPtr<UObject>*>(InValues.InValues), InValues.Count);
+	for (int32 i = 0; i < InValues.Count; ++i)
+	{
+		if (!ValidateValue(ObjectValues[i], /*bUseKeyProperty=*/false))
+		{
+			// It is fine to use the Object property as a class property is also an object property.
+			ObjectProperty->SetValue_InContainer(ContainerKeys[i], TObjectPtr<UObject>{});
+			bSuccess = false;
+		}
+		else
+		{
+			ObjectProperty->SetValue_InContainer(ContainerKeys[i], ObjectValues[i]);
+		}
+	}
+
+	return bSuccess;
+}
+
+bool FPCGPropertyGenericAccessor::SetRange_Objects_Arrays(FScriptArrayHelper& Helper, const PCG::Private::FInValuesAsArray& InValues, int32 Index) const
+{
+	check(ObjectProperty);
+
+	bool bSuccess = true;
+
+	auto [DataPtr, ArrayNum] = InValues.InValues[Index];
+	TConstArrayView<TObjectPtr<UObject>> ObjectValues = MakeConstArrayView(static_cast<const TObjectPtr<UObject>*>(DataPtr), ArrayNum);
+	for (int32 i = 0; i < ArrayNum; ++i)
+	{
+		if (!ValidateValue(ObjectValues[i], /*bUseKeyProperty=*/false))
+		{
+			ObjectProperty->SetValue_InContainer(Helper.GetElementPtr(i), TObjectPtr<UObject>{});
+			bSuccess = false;
+		}
+		else
+		{
+			ObjectProperty->SetValue_InContainer(Helper.GetElementPtr(i), ObjectValues[i]);
+		}
+	}
+
+	return bSuccess;
+}
+
+bool FPCGPropertyGenericAccessor::SetRange_Objects_Sets(FScriptSetHelper& Helper, const PCG::Private::FInValuesAsSet& InValues, int32 Index) const
+{
+	TObjectPtr<UObject> EmptyObject{};
+
+	check(ObjectProperty);
+
+	bool bSuccess = true;
+
+	TArrayView<const void*> Values = InValues.InValues[Index];
+	for (int32 i = 0; i < Values.Num(); ++i)
+	{
+		const TObjectPtr<UObject>* ObjectValue = static_cast<const TObjectPtr<UObject>*>(Values[i]);
+		if (!ValidateValue(*ObjectValue, /*bUseKeyProperty=*/false))
+		{
+			// Null object would have already been added if success is false
+			if (bSuccess)
+			{
+				Helper.AddElement(&EmptyObject);
+			}
+
+			bSuccess = false;
+		}
+		else
+		{
+			Helper.AddElement(ObjectValue);
+		}
+	}
+
+	return bSuccess;
+}
+
+bool FPCGPropertyGenericAccessor::SetRange_Objects_Maps(FScriptMapHelper& Helper, const PCG::Private::FInValuesAsMap& InValues, int32 Index) const
+{
+	TObjectPtr<UObject> EmptyObject{};
+
+	check(ObjectProperty || KeyObjectProperty);
+
+	bool bSuccess = true;
+
+	TArrayView<TPair<const void*, const void*>> Values = InValues.InValues[Index];
+	for (int32 i = 0; i < Values.Num(); ++i)
+	{
+		auto [Key, Value] = Values[i];
+
+		if ((ObjectProperty || ClassProperty) && !ValidateValue(*static_cast<const TObjectPtr<UObject>*>(Value), /*bUseKeyProperty=*/false))
+		{
+			Value = &EmptyObject;
+			bSuccess = false;
+		}
+
+		if ((KeyObjectProperty || KeyClassProperty) && !ValidateValue(*static_cast<const TObjectPtr<UObject>*>(Key), /*bUseKeyProperty=*/true))
+		{
+			Key = &EmptyObject;
+			bSuccess = false;
+		}
+
+		Helper.AddPair(Key, Value);
+	}
+
+	return bSuccess;
+}
+
+bool FPCGPropertyGenericAccessor::ValidateValue(const TObjectPtr<UObject>& InValue, const bool bUseKeyProperty) const
+{
+	const FObjectProperty* WorkingObjectProperty = bUseKeyProperty ? KeyObjectProperty : ObjectProperty;
+	const FClassProperty* WorkingClassProperty = bUseKeyProperty ? KeyClassProperty : ClassProperty;
+
+	if (InValue && WorkingClassProperty)
+	{
+		if (const UClass* Class = Cast<const UClass>(InValue.Get()); !Class || !Class->IsChildOf(WorkingClassProperty->MetaClass))
+		{
+			PCGPropertyAccessor::LogErrorForInvalidClassWrite(WorkingClassProperty->MetaClass, Class, InValue.GetPath());
+			return false;
+		}
+	}
+	else if (InValue && !InValue->GetClass()->IsChildOf(WorkingObjectProperty->PropertyClass))
+	{
+		PCGPropertyAccessor::LogErrorForInvalidObjectWrite(WorkingObjectProperty->PropertyClass, InValue->GetClass(), InValue.GetPath());
+		return false;
+	}
+
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE
