@@ -179,6 +179,7 @@ TArray<FName> FAssetHotfixRegistry::GetAllPendingPaths() const
 bool FAssetHotfixRegistry::TryApplyHotfixes(
 	UObject* Asset,
 	UOnlineHotfixManager* HotfixManager,
+	bool& bOutEncounteredErrors,
 	TSet<class UDataTable*>* ChangedDataTables,
 	TSet<class UCurveTable*>* ChangedCurveTables) const
 {
@@ -233,6 +234,7 @@ bool FAssetHotfixRegistry::TryApplyHotfixes(
 			UE_LOGF(LogHotfixManager, Error, "%ls: Unhandled hotfix operation", *AssetPath);
 			break;
 		}
+		
 		const bool bHadErrors = (ProblemStrings.Num() != ProblemsBefore);
 		bAnyModified |= !bHadErrors;
 	}
@@ -241,6 +243,8 @@ bool FAssetHotfixRegistry::TryApplyHotfixes(
 	{
 		UE_LOGF(LogHotfixManager, Error, "%ls: %ls", *GetPathNameSafe(Asset), *ProblemString);
 	}
+
+	bOutEncounteredErrors = !ProblemStrings.IsEmpty();
 
 	return bAnyModified;
 }
