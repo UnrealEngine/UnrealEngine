@@ -564,6 +564,11 @@ void FInstallBundleSourcePlatformDLC::OnDLCNotification(FName DLCName, IPlatform
 	{
 		for ( FDLCContentRequestRef Request : ContentRequests)
 		{
+			if (!Request->bInProgress)
+			{
+				continue;
+			}
+
 			if (GetDLCNameForBundle(Request->BundleName) != DLCName)
 			{
 				continue;
@@ -622,8 +627,6 @@ void FInstallBundleSourcePlatformDLC::OnDLCNotification(FName DLCName, IPlatform
 					Request->bInProgress = false;
 				}
 			}
-
-			break;
 		}
 	}
 
@@ -632,6 +635,11 @@ void FInstallBundleSourcePlatformDLC::OnDLCNotification(FName DLCName, IPlatform
 	{
 		for (FDLCContentReleaseRequestRef Request : ContentReleaseRequests)
 		{
+			if (!Request->bInProgress)
+			{
+				continue;
+			}
+
 			if (GetDLCNameForBundle(Request->BundleName) != DLCName)
 			{
 				continue;
@@ -681,8 +689,6 @@ void FInstallBundleSourcePlatformDLC::OnDLCNotification(FName DLCName, IPlatform
 				Request->CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));
 				Request->bInProgress = false;
 			}
-
-			break;
 		}
 	}
 }
