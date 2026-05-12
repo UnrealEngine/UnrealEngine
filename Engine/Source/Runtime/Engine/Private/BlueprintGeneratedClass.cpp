@@ -719,7 +719,7 @@ UObject* UBlueprintGeneratedClass::GetArchetypeForCDO() const
 
 void UBlueprintGeneratedClass::SerializeDefaultObject(UObject* Object, FStructuredArchive::FSlot Slot)
 {
-	FScopeLock SerializeAndPostLoadLock(&SerializeAndPostLoadCritical);
+	UE::TScopeLock SerializeAndPostLoadLock(SerializeAndPostLoadCritical);
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 
 #if WITH_EDITOR
@@ -901,7 +901,7 @@ void UBlueprintGeneratedClass::SerializeDefaultObject(UObject* Object, FStructur
 
 void UBlueprintGeneratedClass::PostLoadDefaultObject(UObject* Object)
 {
-	FScopeLock SerializeAndPostLoadLock(&SerializeAndPostLoadCritical);
+	UE::TScopeLock SerializeAndPostLoadLock(SerializeAndPostLoadCritical);
 
 	Super::PostLoadDefaultObject(Object);
 
@@ -1249,13 +1249,7 @@ void UBlueprintGeneratedClass::PostLoadInstance(UObject* InObj)
 
 void UBlueprintGeneratedClass::InitPropertiesFromCustomList(uint8* DataPtr, const uint8* DefaultDataPtr)
 {
-	// autortfm: we've introduced a conditional lock here because while running under autortfm, we
-	// only want to take this lock if necessary (if FAsyncLoadingThreadSettings says we're multithreaded)
-	// if not running under autortfm, IsClosed is false and we will always lock without querying whether
-	// we are running multithreaded.
-	UE::TConditionalScopeLock SerializeAndPostLoadLock(
-		SerializeAndPostLoadCritical, 
-		(!AutoRTFM::IsClosed()) || FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled);
+	UE::TScopeLock SerializeAndPostLoadLock(SerializeAndPostLoadCritical);
 
 	if (GBlueprintNativePropertyInitFastPathDisabled
 		|| !ensureMsgf(bCustomPropertyListForPostConstructionInitialized, TEXT("Custom Property List Not Initialized for %s"), *GetPathNameSafe(this))) // Something went wrong, probably a race condition
