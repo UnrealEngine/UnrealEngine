@@ -52,6 +52,16 @@
 // Expands to nothing when used as a function - used as a placeholder
 #define UE_EMPTY_FUNCTION(...)
 
+// Expands to a comma to allow passing a comma as a parameter to a macro
+#define UE_COMMA ,
+
+// Expands to a left parenthesis.
+#define UE_LPAREN (
+// Expands to a right parenthesis 
+#define UE_RPAREN )
+// Expands the arguments within parentheses. 
+#define UE_ADD_PARENS(...) (__VA_ARGS__)
+
 // Removes a single layer of parentheses from a macro argument if they are present - used to allow
 // brackets to be optionally added when the argument contains commas, e.g.:
 //
@@ -62,6 +72,62 @@
 #define UE_REMOVE_OPTIONAL_PARENS(...) UE_JOIN_FIRST(UE_PRIVATE_PREPROCESSOR_REMOVE_OPTIONAL_PARENS,UE_PRIVATE_PREPROCESSOR_REMOVE_OPTIONAL_PARENS __VA_ARGS__)
 #define UE_PRIVATE_PREPROCESSOR_REMOVE_OPTIONAL_PARENS(...) UE_PRIVATE_PREPROCESSOR_REMOVE_OPTIONAL_PARENS __VA_ARGS__
 #define UE_PRIVATE_PREPROCESSOR_REMOVE_OPTIONAL_PARENSUE_PRIVATE_PREPROCESSOR_REMOVE_OPTIONAL_PARENS
+
+// Removes a single layer of parentheses from a macro argument unconditionally
+// Note that this macro accepts any number of arguments but will only remove parentheses from the first
+// e.g. UE_REMOVE_PARENS((1,2), (3,4)) will expand to 1,2,(3,4)
+#define UE_REMOVE_PARENS(...) UE_PRIVATE_REMOVE_PARENS __VA_ARGS__
+#define UE_PRIVATE_REMOVE_PARENS(...) __VA_ARGS__
+
+// Expand the given macro with each following parenthesized argument or set of arguments, with an optional separator.
+// Supports up to 10 arguments at time of writing. 
+// The primary use case is to write macros that can expand their variadic arguments to produce a variable number of 
+// expressions or statements.
+//
+// e.g. 
+// #define DECLARE_INT_VARIABLE(Name) int Name;
+// #define DECLARE_TYPE(TypeName, ...) struct TypeName { UE_FOR_EACH(DECLARE_INT_VARIABLE, ## __VA_ARGS__) };
+// DECLARE_TYPE(Foo, (One), (Two), (Three))
+// expands to
+// struct Foo { int One; int Two; int Three; };
+// 
+// To expand macro arguments as a comma-separated list, use UE_COMMA as the separator
+// e.g.
+//  SomeFunction(UE_FOR_EACH_WITH_SEPARATOR(PASSTHROUGH, UE_COMMA, ## __VA_ARGS__))
+// may expand to to
+//  SomeFunction(One, Two, Three)
+#define UE_FOR_EACH(Macro, ...) UE_FOR_EACH_WITH_SEPARATOR(Macro, UE_EMPTY, ## __VA_ARGS__)
+#define UE_FOR_EACH_WITH_SEPARATOR(Macro, Separator, ...) UE_APPEND_VA_ARG_COUNT(UE_PRIVATE_FOR_EACH_, ## __VA_ARGS__)(Macro, UE_ADD_PARENS(Separator), ## __VA_ARGS__)
+
+#define UE_PRIVATE_FOR_EACH_0(Macro, Separator)
+#define UE_PRIVATE_FOR_EACH_1(Macro, Separator, A1) Macro A1
+#define UE_PRIVATE_FOR_EACH_2(Macro, Separator, A1, A2) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2
+#define UE_PRIVATE_FOR_EACH_3(Macro, Separator, A1, A2, A3) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A3
+#define UE_PRIVATE_FOR_EACH_4(Macro, Separator, A1, A2, A3, A4) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A3 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A4
+#define UE_PRIVATE_FOR_EACH_5(Macro, Separator, A1, A2, A3, A4, A5) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A3 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A4 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A5
+#define UE_PRIVATE_FOR_EACH_6(Macro, Separator, A1, A2, A3, A4, A5, A6) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A3 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A4 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A5 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A6
+#define UE_PRIVATE_FOR_EACH_7(Macro, Separator, A1, A2, A3, A4, A5, A6, A7) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A3 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A4 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A5 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A6 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A7
+#define UE_PRIVATE_FOR_EACH_8(Macro, Separator, A1, A2, A3, A4, A5, A6, A7, A8) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A3 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A4 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A5 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A6 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A7 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A8
+#define UE_PRIVATE_FOR_EACH_9(Macro, Separator, A1, A2, A3, A4, A5, A6, A7, A8, A9) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A3 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A4 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A5 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A6 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A7 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A8 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A9
+#define UE_PRIVATE_FOR_EACH_10(Macro, Separator, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10) Macro A1 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A2 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A3 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A4 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A5 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A6 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A7 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A8 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A9 UE_REMOVE_OPTIONAL_PARENS(Separator) Macro A10
+
+// Performs macro expansion on the given arguments which will allow the preprocessor to then apply further macro
+// expansion to the result.
+// Used in cases where expansion needs to be performed for the preprocessor to recognize the first parameter as a
+// function macro rather than an object macro, or cases where expansion must be performed to produce the correct
+// number of arguments for a macro
+// 
+// e.g.
+// #define ADD(a, b) a + b
+//
+// #define ARGS (1, 2)
+//
+// const TCHAR Str1[] = UE_STRINGIZE(ADD ARGS); // "ADD (1, 2)"
+// const TCHAR Str2[] = UE_STRINGIZE(UE_EXPAND(ADD ARGS)); // "1 + 2"
+// 
+// UE_ADD_PARENS can also be used
+// UE_EXPAND(MYMACRO UE_ADD_PARENS(UE_REMOVE_OPTIONAL_PARENS(FIRST), UE_REMOVE_OPTIONAL_PARENS(SECOND)))
+#define UE_EXPAND(...) __VA_ARGS__
 
 // setup standardized way of including platform headers from the "uber-platform" headers like PlatformFile.h
 #ifdef OVERRIDE_PLATFORM_HEADER_NAME
