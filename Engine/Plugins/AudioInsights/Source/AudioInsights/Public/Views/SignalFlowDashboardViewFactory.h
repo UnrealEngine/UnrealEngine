@@ -118,6 +118,7 @@ namespace UE::Audio::Insights
 
 		virtual void RefreshFilteredEntriesListView() override;
 		void OnRequestGraphRefresh();
+		void SendSelectedNodeDestroyedNotification();
 		void CreateFilteredNodeGraph(const FSignalFlowTraceProvider& Provider, TSharedPtr<FSignalFlowDashboardEntry> FilterFromEntry, const bool bAddAllNodes);
 		
 		void AddAllNodesToGraph();
@@ -224,6 +225,7 @@ namespace UE::Audio::Insights
 		bool bPauseGraphOnSelect = false;
 		bool bDisplayAmpPeakInDb = true;
 		bool bAnimateWires = true;
+		bool bSentSelectedNodeDestroyedNotification = false;
 
 #if WITH_EDITOR
 		FAssetEditorContextMenuHelper AssetContextMenuHelper;

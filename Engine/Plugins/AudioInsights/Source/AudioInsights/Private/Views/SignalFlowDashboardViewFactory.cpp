@@ -7,6 +7,7 @@
 #include "AudioInsightsTimingViewExtender.h"
 #include "Cache/AudioInsightsCacheManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "IAudioInsightsModule.h"
 #include "Internationalization/Text.h"
 #include "Providers/SignalFlowTraceProvider.h"
@@ -19,6 +20,7 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #if MUTE_SOLO_ENABLED
 #include "Audio/AudioDebug.h"
@@ -184,6 +186,8 @@ namespace UE::Audio::Insights
 	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
 		using namespace FSignalFlowDashboardViewFactoryPrivate;
+
+		bSentSelectedNodeDestroyedNotification = false;
 
 		if (!DashboardWidget.IsValid())
 		{
@@ -1615,12 +1619,32 @@ namespace UE::Audio::Insights
 			{
 				// Reset the selection - this will refresh the graph again
 				SetNewSelection(nullptr);
+
+				SendSelectedNodeDestroyedNotification();
 			}
 		}
 		else
 		{
 			AddAllNodesToGraph();
 		}
+	}
+
+	void FSignalFlowDashboardViewFactory::SendSelectedNodeDestroyedNotification()
+	{
+		if (bSentSelectedNodeDestroyedNotification)
+		{
+			return;
+		}
+
+		FNotificationInfo Info(LOCTEXT("AudioDashboard_SignalFlow_SelectedObjectDestroyedText", "Signal flow: The selected node was destroyed!"));
+		Info.SubText = LOCTEXT("AudioDashboard_SignalFlow_SelectedObjectDestroyedSubText", "The graph has returned to an unfiltered state because the selected node has been removed from the graph.");
+		Info.bFireAndForget = true;
+		Info.FadeOutDuration = 1.0f;
+		Info.ExpireDuration = 10.0f;
+
+		FSlateNotificationManager::Get().AddNotification(Info);
+
+		bSentSelectedNodeDestroyedNotification = true;
 	}
 
 	void FSignalFlowDashboardViewFactory::CreateFilteredNodeGraph(const FSignalFlowTraceProvider& Provider, TSharedPtr<FSignalFlowDashboardEntry> FilterFromEntry, const bool bAddAllNodes)
