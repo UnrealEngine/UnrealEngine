@@ -63,6 +63,20 @@ namespace DLBW
 		TEXT("A true/false value used to denote whether we are in the rollout phase for applying the distributor's calculated allocations to subscribed systems."),
 		ECVF_Default);
 
+	static int32 GAutomationOverrideRolloutPercentage = -1;
+	static FAutoConsoleVariableRef CVarDLBWOverrideRolloutPercentage(
+		TEXT("net.DLBW.Auto.RolloutChance"),
+		GAutomationOverrideRolloutPercentage,
+		TEXT("A value from 0-100 that will override net.DLBW.RolloutChance and the Config.ini RolloutPercentage, set to -1 to disable."),
+		ECVF_Default);
+
+	static bool GAutomationOverrideEnforceDistributionAllocation = false;
+	static FAutoConsoleVariableRef CVarDLBWOverrideEnforcement(
+		TEXT("net.DLBW.Auto.Enforcement"),
+		GAutomationOverrideEnforceDistributionAllocation,
+		TEXT("A true/false value the will override net.DLBW.Enforcement and the Config.ini EnforceDistributionAllocation."),
+		ECVF_Default);
+
 	static bool GEnableLogPrinting = false;
 	static FAutoConsoleVariableRef CVarDLBWEnableLogPrinting(
 		TEXT("net.DLBW.PrintLog"),
@@ -116,14 +130,22 @@ FDownlinkBandwidthManager& FDownlinkBandwidthManager::Get()
 
 bool FDownlinkBandwidthManager::HasLocalUserPassedRolloutCheck()
 {
+	int32 PassPercentage = (DLBW::GAutomationOverrideRolloutPercentage != -1) ? DLBW::GAutomationOverrideRolloutPercentage : DLBW::GRolloutPercentage;
+
 	FDownlinkBandwidthManager& DLBWManager = FDownlinkBandwidthManager::Get();
-	return static_cast<float>(DLBW::GRolloutPercentage) >= DLBWManager.RolloutPercentage;
+	return static_cast<float>(PassPercentage) >= DLBWManager.RolloutPercentage;
 }
 
 bool FDownlinkBandwidthManager::HasValueEnforcementPassed()
 {
 	FDownlinkBandwidthManager& DLBWManager = FDownlinkBandwidthManager::Get();
-	return DLBW::GEnforceDistributionAllocation && HasLocalUserPassedRolloutCheck();
+	return (DLBW::GAutomationOverrideEnforceDistributionAllocation || DLBW::GEnforceDistributionAllocation) && HasLocalUserPassedRolloutCheck();
+}
+
+void BroadcastCVarSubscription()
+{
+	FDownlinkBandwidthManager& DLBWManager = FDownlinkBandwidthManager::Get();
+	DLBWManager.CVarSubscriptionDelegate.Broadcast();
 }
 
 /// Member Functions
@@ -135,6 +157,11 @@ FDownlinkBandwidthManager::FDownlinkBandwidthManager()
 FDownlinkBandwidthManager::~FDownlinkBandwidthManager()
 {
 	TrackedServices.Empty();
+}
+
+FDelegateHandle FDownlinkBandwidthManager::BindToCVarSubscription(TFunction<void()> CallBack)
+{
+	return CVarSubscriptionDelegate.AddLambda(CallBack);
 }
 
 void FDownlinkBandwidthManager::Initialize()
@@ -172,6 +199,12 @@ void FDownlinkBandwidthManager::Initialize()
 			bTelemetryMeasurementCompleted = true;
 			bTelemetryMeasurementSuccess = (MeasurementInBps > 0);
 		});
+
+	DLBW::CVarDLBWOverrideRolloutPercentage->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda(
+		[](IConsoleVariable* ConsoleVariable)
+		{
+			BroadcastCVarSubscription();
+		}));
 
 	DLBW::CVarDLBWDefaultBandwidthToAllocate->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda(
 		[this](IConsoleVariable* ConsoleVariable) 
@@ -256,6 +289,14 @@ void FDownlinkBandwidthManager::UnregisterMonitoredService(UE::BandwidthManager:
 	{
 		ServiceID = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
 		GeneratePriorityBucketMap();
+	}
+}
+
+void FDownlinkBandwidthManager::UnbindToCVarSubscription(FDelegateHandle& Handle)
+{ 
+	if (Handle.IsValid())
+	{
+		CVarSubscriptionDelegate.Remove(Handle);
 	}
 }
 
