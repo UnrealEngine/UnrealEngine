@@ -1422,7 +1422,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::RefineVerticesToTarget(const FRefi
 	solveConfig.refinement["vertexReg"].Set(RS.VertexRegularization);
 	solveConfig.refinement["icpTol"].Set(RS.DistanceTolerance);
 
-	std::string refinementMaskName = "full_body_refinment";
+	std::string refinementMaskName = InRefinementTargetParams.ConformTargetMesh.TargetPartsType == ETargetPartsType::BodyOnly ? "body_only" : "full_refinement";
 	if (!Impl->MHCBodyAPI->RefineVertices(*NewBodyState, solveConfig, SolveTarget, refinementMaskName))
 	{
 		return false;
