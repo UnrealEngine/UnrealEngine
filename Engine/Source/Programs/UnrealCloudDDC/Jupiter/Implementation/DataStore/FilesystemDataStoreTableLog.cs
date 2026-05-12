@@ -274,7 +274,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 			foreach (FileInfo localFile in stateDirectory.EnumerateFiles())
 			{
 				// skip uploading the log file we are currently writing to
-				if (localFile.FullName == GetFilePath(SegmentId).FullName)
+				if (string.Equals(Path.GetFileNameWithoutExtension(localFile.FullName), SegmentId.ToString(), StringComparison.OrdinalIgnoreCase))
 				{
 					continue;
 				}
@@ -475,7 +475,7 @@ internal class FilesystemTableWriter : IDisposable
 		{
 			Directory.CreateDirectory(currentLogFile.Directory.FullName);
 		}
-		_currentLogWriter = currentLogFile.Open(FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
+		_currentLogWriter = currentLogFile.Open(FileMode.CreateNew, FileAccess.Write, FileShare.Read);
 		CbObjectStreamHeader header = new CbObjectStreamHeader();
 		header.WriteToStream(_currentLogWriter);
 		return _currentLogWriter;
