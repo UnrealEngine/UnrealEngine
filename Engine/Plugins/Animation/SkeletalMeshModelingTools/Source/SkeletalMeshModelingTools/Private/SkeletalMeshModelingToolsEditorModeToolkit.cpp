@@ -162,11 +162,16 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::OnToolStarted(UInteractiveTool
 	Tool->OnPropertySetsModified.AddSP(this, &FSkeletalMeshModelingToolsEditorModeToolkit::UpdateActiveToolProperties, Tool);
 
 	ModeHeaderArea->SetVisibility(EVisibility::Collapsed);
-	ActiveToolName = Tool->GetToolInfo().ToolDisplayName;
 
-	FString ActiveToolIdentifier = GetScriptableEditorMode()->GetToolManager()->GetActiveToolName(EToolSide::Left);
-	ActiveToolIdentifier.InsertAt(0, ".");
-	FName ActiveToolIconName = ISlateStyle::Join(FModelingToolsManagerCommands::Get().GetContextName(), TCHAR_TO_ANSI(*ActiveToolIdentifier));
+	// Prefer the launching command's label so the overlay title matches the palette button the user clicked,
+	// rather than the tool's self-declared ToolDisplayName which can drift from the menu label.
+	const FString ActiveToolIdentifier = GetScriptableEditorMode()->GetToolManager()->GetActiveToolName(EToolSide::Left);
+	const TSharedPtr<FUICommandInfo> ActiveToolCommand = EditorMode.IsValid() ? EditorMode->FindCommandForTool(ActiveToolIdentifier) : nullptr;
+	ActiveToolName = ActiveToolCommand.IsValid() ? ActiveToolCommand->GetLabel() : Tool->GetToolInfo().ToolDisplayName;
+
+	FString ActiveToolIdentifierString = ActiveToolIdentifier;
+	ActiveToolIdentifierString.InsertAt(0, ".");
+	FName ActiveToolIconName = ISlateStyle::Join(FModelingToolsManagerCommands::Get().GetContextName(), TCHAR_TO_ANSI(*ActiveToolIdentifierString));
 	ActiveToolIcon = FModelingToolsEditorModeStyle::Get()->GetOptionalBrush(ActiveToolIconName);
 	
 	GetToolkitHost()->AddViewportOverlayWidget(ViewportOverlayWidget.ToSharedRef());
@@ -303,13 +308,11 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::RegisterPalettes()
 	ToolkitBuilderArgs.SelectedCategoryTitleVisibility = EVisibility::Collapsed;
 	ToolkitBuilder = MakeShared<FToolkitBuilder>(ToolkitBuilderArgs);
 
-	const TArray<TSharedPtr<FUICommandInfo>> SkeletonCommands({
-		Commands.BeginSkeletonEditingTool
-	});
-	ToolkitBuilder->AddPalette(
-		MakeShareable( new FToolPalette( Commands.LoadSkeletonTools.ToSharedRef(), SkeletonCommands ) ) );
+	// Palette display order: Skin, Extensions, Deform, Model, Mesh, Bake, Misc.
 
+	// Edit Skeleton lives at the top of the Skin palette rather than in its own group.
 	const TArray<TSharedPtr<FUICommandInfo>> SkinCommands({
+		Commands.BeginSkeletonEditingTool,
 		Commands.BeginSkinWeightsBindingTool,
 		Commands.BeginSkinWeightsPaintTool,
 		Commands.BeginAttributeEditorTool,
@@ -320,6 +323,8 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::RegisterPalettes()
 	});
 	ToolkitBuilder->AddPalette(
 		MakeShareable( new FToolPalette( Commands.LoadSkinTools.ToSharedRef(), SkinCommands ) ) );
+
+	RegisterExtensionsPalettes();
 
 	const TArray<TSharedPtr<FUICommandInfo>> DeformCommands({
 		Commands.BeginSculptMeshTool,
@@ -359,17 +364,14 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::RegisterPalettes()
 	ToolkitBuilder->AddPalette(
 		MakeShareable( new FToolPalette( Commands.LoadBakingTools.ToSharedRef(), BakeCommands ) ) );
 
-	ToolkitBuilder->SetActivePaletteOnLoad(Commands.LoadSkinTools.Get());
-	ToolkitBuilder->UpdateWidget();
-
-	RegisterExtensionsPalettes();
-
-	// Misc palette is registered last so it sits after all built-in groups and any extension palettes.
 	const TArray<TSharedPtr<FUICommandInfo>> MiscCommands({
 		FSkeletalMeshModelingToolsCommands::Get().BeginSkeletalMeshRunMeshProcessorBlueprintTool
 	});
 	ToolkitBuilder->AddPalette(
 		MakeShareable( new FToolPalette( FSkeletalMeshModelingToolsCommands::Get().LoadMiscTools.ToSharedRef(), MiscCommands ) ) );
+
+	ToolkitBuilder->SetActivePaletteOnLoad(Commands.LoadSkinTools.Get());
+	ToolkitBuilder->UpdateWidget();
 	
 	// if selected palette changes, make sure we are showing the palette command buttons, which may be hidden by active Tool
 	ActivePaletteChangedHandle = ToolkitBuilder->OnActivePaletteChanged.AddLambda([this]()

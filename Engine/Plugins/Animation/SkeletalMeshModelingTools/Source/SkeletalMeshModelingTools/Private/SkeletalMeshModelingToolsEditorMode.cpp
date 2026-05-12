@@ -1630,6 +1630,15 @@ void USkeletalMeshModelingToolsEditorMode::RegisterTool(TSharedPtr<FUICommandInf
 	Super::RegisterTool(UICommand, MoveTemp(ToolIdentifier), Builder, ToolScope);
 }
 
+TSharedPtr<FUICommandInfo> USkeletalMeshModelingToolsEditorMode::FindCommandForTool(const FString& ToolIdentifier) const
+{
+	if (const TSharedPtr<FUICommandInfo>* Found = ToolIdentifierToCommand.Find(ToolIdentifier))
+	{
+		return *Found;
+	}
+	return nullptr;
+}
+
 void USkeletalMeshModelingToolsEditorMode::OnToolPostBuild( UInteractiveToolManager* InToolManager, EToolSide InSide, UInteractiveTool* InBuiltTool,
 	UInteractiveToolBuilder* InToolBuilder, const FToolBuilderState& ToolState)
 {

@@ -109,6 +109,9 @@ public:
 	virtual bool ShouldToolStartBeAllowed(const FString& ToolIdentifier) const override;
 	virtual void RegisterTool(TSharedPtr<FUICommandInfo> UICommand, FString ToolIdentifier, UInteractiveToolBuilder* Builder, EToolsContextScope ToolScope = EToolsContextScope::Default) override;
 
+	/** Returns the FUICommandInfo that registered the given tool identifier (palette button command), or nullptr if not registered through RegisterTool. */
+	TSharedPtr<FUICommandInfo> FindCommandForTool(const FString& ToolIdentifier) const;
+
 	virtual bool MouseEnter(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 X, int32 Y) override;
 	// virtual bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	// virtual bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
