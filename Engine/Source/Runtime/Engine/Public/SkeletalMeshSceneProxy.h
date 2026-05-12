@@ -140,6 +140,9 @@ public:
 
 	ENGINE_API virtual void OnTransformChanged(FRHICommandListBase& RHICmdList) override;
 
+	ENGINE_API virtual bool GetInstanceWorldPositionOffsetDisableDistance(float& OutWPODisableDistance) const override;
+	ENGINE_API virtual void SetWorldPositionOffsetDisableDistance_GameThread(int32 NewValue) override;
+
 	virtual uint8 GetCurrentFirstLODIdx_RenderThread() const override
 	{
 		return GetCurrentFirstLODIdx_Internal();
@@ -171,6 +174,7 @@ protected:
 
 	UMaterialInterface* OverlayMaterial;
 	float OverlayMaterialMaxDrawDistance;
+	float WPODisableDistance = 0.f;
 	TArray<TObjectPtr<UMaterialInterface>> MaterialSlotsOverlayMaterial;
 
 public:

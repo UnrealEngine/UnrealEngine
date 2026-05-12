@@ -282,11 +282,14 @@ struct FVertexFactoryIntermediates
 	float4 SimulatedPosition;
 	// in world space (non translated)
 	float4 PreviousSimulatedPosition;
-	
+
 	FClothVertex ClothVertexInfluences[NUM_INFLUENCES_PER_VERTEX];
 #endif
 	/** Cached primitive and instance data */
 	FSceneDataIntermediates SceneData;
+
+	/** Whether World Position Offset should be evaluated for this draw (gated by WPO disable distance). */
+	bool bEvaluateWorldPositionOffset;
 };
 
 FPrimitiveSceneData GetPrimitiveData(FVertexFactoryIntermediates Intermediates)
@@ -345,6 +348,7 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 #endif
 	Result.PerInstanceRandom = Intermediates.SceneData.InstanceData.RandomID;
 	Result.PrevFrameLocalToWorld = Intermediates.PrevLocalToWorld;
+	Result.bEvaluateWorldPositionOffset = Intermediates.bEvaluateWorldPositionOffset;
 
 #if NUM_MATERIAL_TEXCOORDS_VERTEX
 
@@ -773,6 +777,26 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	Intermediates.WorldToLocal			= GetInstanceData(Intermediates).WorldToLocal;
 	Intermediates.PrevLocalToWorld		= GetInstanceData(Intermediates).PrevLocalToWorld;
 	Intermediates.UnpackedPosition		= UnpackedPosition(Input);
+
+	// Evaluate WPO unless the primitive opted out or if the camera is past the WPO disable distance.
+	Intermediates.bEvaluateWorldPositionOffset = true;
+#if USE_INSTANCE_CULLING
+	Intermediates.bEvaluateWorldPositionOffset = (Intermediates.SceneData.CullingFlags & INSTANCE_CULLING_FLAG_EVALUATE_WPO) != 0;
+#elif USES_WORLD_POSITION_OFFSET && !ALWAYS_EVALUATE_WORLD_POSITION_OFFSET && (FEATURE_LEVEL > FEATURE_LEVEL_ES3_1)
+	{
+		FPrimitiveSceneData PrimitiveData = GetPrimitiveData(Intermediates);
+		const bool bPrimEvalWPO = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_EVALUATE_WORLD_POSITION_OFFSET) != 0;
+		const bool bWPODisableDistance = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_WPO_DISABLE_DISTANCE) != 0;
+
+		// View distance computed from primitive bounds center
+		const float InstanceViewDistSq = length2(DFFastToTranslatedWorld(PrimitiveData.ObjectWorldPosition, ResolvedView.PreViewTranslation));
+
+		if (!bPrimEvalWPO || (bWPODisableDistance && InstanceViewDistSq >= PrimitiveData.InstanceWPODisableDistanceSquared))
+		{
+			Intermediates.bEvaluateWorldPositionOffset = false;
+		}
+	}
+#endif
 
 #if GPUSKIN_APEX_CLOTH
 	if (GPUSkinAPEXClothVF.bEnabled)

@@ -59,6 +59,11 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	bool ShouldCPUSkin() const { return bCPUSkinning; }
 	ENGINE_API bool ShouldNaniteSkin() const;
 	ENGINE_API bool HasValidNaniteData() const;
+
+	bool IsDisallowNanite() const { return bDisallowNanite; }
+	bool IsForceDisableNanite() const { return bForceDisableNanite; }
+	int32 GetWorldPositionOffsetDisableDistance() const { return WorldPositionOffsetDisableDistance; }
+	bool EvaluateWorldPositionOffset() const { return bEvaluateWorldPositionOffset; }
 	ENGINE_API bool IsSkinCacheAllowed(int32 LodIdx) const;
 	ENGINE_API UMeshDeformerInstance* GetMeshDeformerInstance() const;
 
@@ -91,6 +96,7 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	float NanitePixelProgrammableDistance = 0.0f;
 	float CapsuleIndirectShadowMinVisibility = 0.0f;
 	float OverlayMaterialMaxDrawDistance = 0.0f;
+	int32 WorldPositionOffsetDisableDistance = 0;
 
 	uint8 bForceWireframe : 1 = false;
 	uint8 bCanHighlightSelectedSections : 1 = false;
@@ -105,6 +111,9 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 #endif
 	uint32 bSortTriangles :1 = false;
 	uint8 bAllowAlwaysVisible : 1 = false;
+	uint8 bEvaluateWorldPositionOffset : 1 = true;
+	uint8 bDisallowNanite : 1 = false;
+	uint8 bForceDisableNanite : 1 = false;
 
 	/* SkeletalMesh Archetype Data End */
 

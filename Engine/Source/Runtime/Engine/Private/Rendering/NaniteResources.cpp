@@ -2543,6 +2543,9 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 	// This should always be valid.
 	checkSlow(Resources && Resources->PageStreamingStates.Num() > 0);
 
+	bEvaluateWorldPositionOffset = InMeshDesc.EvaluateWorldPositionOffset();
+	InstanceWPODisableDistance = static_cast<uint32>(FMath::Max(0, InMeshDesc.WorldPositionOffsetDisableDistance));
+
 	// Skinning is supported by this proxy
 	bSkinnedMesh = true;
 
@@ -3267,6 +3270,34 @@ FResourceMeshInfo FSkinnedSceneProxy::GetResourceMeshInfo() const
 FResourcePrimitiveInfo FSkinnedSceneProxy::GetResourcePrimitiveInfo() const
 {
 	return FResourcePrimitiveInfo(*Resources);
+}
+
+bool FSkinnedSceneProxy::GetInstanceWorldPositionOffsetDisableDistance(float& OutWPODisableDistance) const
+{
+	OutWPODisableDistance = static_cast<float>(InstanceWPODisableDistance);
+	return InstanceWPODisableDistance != 0;
+}
+
+void FSkinnedSceneProxy::SetWorldPositionOffsetDisableDistance_GameThread(int32 NewValue)
+{
+	const uint32 ClampedNewValue = static_cast<uint32>(FMath::Max(0, NewValue));
+	ENQUEUE_RENDER_COMMAND(CmdSetSkinnedNaniteWPODisableDistance)(
+		[this, ClampedNewValue](FRHICommandList&)
+		{
+			const bool bUpdatePrimitiveData = InstanceWPODisableDistance != ClampedNewValue;
+			const bool bUpdateDrawCmds = bUpdatePrimitiveData && (InstanceWPODisableDistance == 0 || ClampedNewValue == 0);
+
+			if (bUpdatePrimitiveData)
+			{
+				InstanceWPODisableDistance = ClampedNewValue;
+				GetScene().RequestUniformBufferUpdate(*GetPrimitiveSceneInfo());
+				GetScene().RequestGPUSceneUpdate(*GetPrimitiveSceneInfo(), EPrimitiveDirtyState::ChangedOther);
+				if (bUpdateDrawCmds)
+				{
+					GetRendererModule().RequestStaticMeshUpdate(GetPrimitiveSceneInfo());
+				}
+			}
+		});
 }
 
 FDesiredLODLevel FSkinnedSceneProxy::GetDesiredLODLevel_RenderThread(const FSceneView* View) const

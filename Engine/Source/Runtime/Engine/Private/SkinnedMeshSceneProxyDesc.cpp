@@ -54,6 +54,10 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 	}
 	StreamingDistanceMultiplier = InComponent->StreamingDistanceMultiplier;
 	NanitePixelProgrammableDistance = InComponent->NanitePixelProgrammableDistance;
+	WorldPositionOffsetDisableDistance = InComponent->WorldPositionOffsetDisableDistance;
+	bEvaluateWorldPositionOffset = InComponent->EvaluateWorldPositionOffset();
+	bDisallowNanite = InComponent->IsDisallowNanite();
+	bForceDisableNanite = InComponent->IsForceDisableNanite();
 	CapsuleIndirectShadowMinVisibility = InComponent->CapsuleIndirectShadowMinVisibility;
 	OverlayMaterialMaxDrawDistance = InComponent->GetOverlayMaterialMaxDrawDistance();
 	PredictedLODLevel = InComponent->GetPredictedLODLevel();

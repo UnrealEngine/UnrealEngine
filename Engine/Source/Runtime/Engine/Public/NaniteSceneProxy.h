@@ -780,6 +780,9 @@ public:
 	ENGINE_API virtual FResourceMeshInfo GetResourceMeshInfo() const override;
 	ENGINE_API virtual FResourcePrimitiveInfo GetResourcePrimitiveInfo() const override;
 
+	ENGINE_API virtual bool GetInstanceWorldPositionOffsetDisableDistance(float& OutWPODisableDistance) const override;
+	ENGINE_API virtual void SetWorldPositionOffsetDisableDistance_GameThread(int32 NewValue) override;
+
 	FSkinningSceneExtensionProxy* GetSkinningSceneExtensionProxy() const override final
 	{
 		if (IsVisibleInNanite())
@@ -842,6 +845,8 @@ protected:
 
 	uint32 NaniteResourceID = INDEX_NONE;
 	uint32 NaniteHierarchyOffset = INDEX_NONE;
+
+	uint32 InstanceWPODisableDistance = 0;
 
 	uint16 NumLODs = 1;
 
