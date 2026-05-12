@@ -1543,7 +1543,7 @@ void FPCGMetadataAttributeBase::SetValue(PCGMetadataEntryKey ItemKey, const FPCG
 {
 	using namespace PCG::Private;
 
-	if (!InAttribute)
+	if (!InAttribute || !InAttribute->GetAttributeDesc().IsSameType(CachedDesc))
 	{
 		return;
 	}
@@ -1566,7 +1566,19 @@ void FPCGMetadataAttributeBase::SetValue(PCGMetadataEntryKey ItemKey, const FPCG
 
 	if (UnderlyingProperty->bCompressData)
 	{
-		const bool bValueKeyFound = FindValues(MakeArrayView(&ValueKeyToAdd, 1), FInValues{TInPlaceType<FInValuesByValue>{}, SrcPtr, 1}, 1);
+		bool bValueKeyFound = false;
+		if (CachedDesc.IsArray())
+		{
+			// This is a FScriptArray, we need to access the data ptr and the number of elements
+			const void* DataPtr = static_cast<const FScriptArray*>(SrcPtr)->GetData();
+			const int32 NumElements = static_cast<const FScriptArray*>(SrcPtr)->Num();
+			TTuple<const void*, int32> DataTuple(DataPtr, NumElements);
+			bValueKeyFound = FindValues(MakeArrayView(&ValueKeyToAdd, 1), FInValues{TInPlaceType<FInValuesAsArray>{}, MakeArrayView(&DataTuple, 1)}, 1);
+		}
+		else
+		{
+			bValueKeyFound = FindValues(MakeArrayView(&ValueKeyToAdd, 1), FInValues{TInPlaceType<FInValuesByValue>{}, SrcPtr, 1}, 1);
+		}
 		check(!bValueKeyFound || ValueKeyToAdd != PCGNotFoundValueKey);
 	}
 

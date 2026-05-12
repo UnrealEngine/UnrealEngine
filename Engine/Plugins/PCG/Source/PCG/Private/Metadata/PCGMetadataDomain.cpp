@@ -1582,32 +1582,22 @@ void FPCGMetadataDomain::SetAttributes(const TArrayView<const PCGMetadataEntryKe
 					}
 					else
 					{
-						// Create accessor for the other attribute
+						// Create accessors
 						TUniquePtr<const IPCGAttributeAccessor> OtherAttributeAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(OtherAttribute, InMetadata);
+						TUniquePtr<IPCGAttributeAccessor> ThisAttributeAccessor = PCGAttributeAccessorHelpers::CreateAccessor(Attribute, this);
 
-						TArrayView<PCGMetadataEntryKey> InKeysView(InKeys);
+						TConstArrayView<PCGMetadataEntryKey> InKeysView(InKeys);
 						FPCGAttributeAccessorKeysEntries OtherAttributeKeys(InKeysView);
+						
+						TArrayView<PCGMetadataEntryKey> OutKeysView(OutKeys);
+						FPCGAttributeAccessorKeysEntries ThisAttributeKeys(OutKeysView);
 
-						if (!OtherAttributeAccessor)
+						if (!OtherAttributeAccessor || !ThisAttributeAccessor)
 						{
 							return;
 						}
-
-						// @todo_pcg: To be modified to work with all types.
-						auto GetAndSetValues = [Attribute, &OutKeys, &OtherAttributeAccessor, &OtherAttributeKeys](auto Dummy) -> bool
-						{
-							using Type = decltype(Dummy);
-
-							auto SetValues = [Attribute, &OutKeys](const TArrayView<Type>& View, const int32 Start, const int32 Range)
-								{
-									TArrayView<PCGMetadataEntryKey> Keys(OutKeys.GetData() + Start, Range);
-									static_cast<FPCGMetadataAttribute<Type>*>(Attribute)->SetValues(Keys, View);
-								};
-
-							return PCGMetadataElementCommon::ApplyOnAccessorRange<Type>(OtherAttributeKeys, *OtherAttributeAccessor, SetValues, EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible);
-						};
 						
-						PCGMetadataAttribute::CallbackWithRightType(Attribute->GetTypeId(), GetAndSetValues);
+						OtherAttributeAccessor->CopyTo(OtherAttributeKeys, *ThisAttributeAccessor, ThisAttributeKeys, /*Index=*/0, /*Count=*/InKeysView.Num(), EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
 					}
 				}
 			});
