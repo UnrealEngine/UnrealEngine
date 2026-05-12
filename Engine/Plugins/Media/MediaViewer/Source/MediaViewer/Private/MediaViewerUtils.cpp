@@ -8,18 +8,24 @@
 #include "EditorClassUtils.h"
 #include "Engine/Canvas.h"
 #include "IStructureDetailsView.h"
+#include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/IntPoint.h"
+#include "MediaViewer.h"
 #include "Misc/TVariant.h"
 #include "Modules/ModuleManager.h"
 #include "PixelFormat.h"
 #include "PropertyEditorModule.h"
+#include "RHIShaderPlatform.h"
+#include "ShaderCompiler.h"
 #include "Slate/WidgetRenderer.h"
 #include "SlateMaterialBrush.h"
 #include "TextureResource.h"
 #include "ThumbnailRendering/ThumbnailRenderer.h"
 #include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "Widgets/Images/SImage.h"
 
@@ -28,11 +34,78 @@
 namespace UE::MediaViewer::Private
 {
 
-UMaterialInterface* FMediaViewerUtils::GetTextureRenderMaterial()
+namespace PreloadedMaterials
 {
-	constexpr const TCHAR* MaterialPath = TEXT("/Script/Engine.Material'/MediaViewer/TextureRenderer.TextureRenderer'");
+	TStrongObjectPtr<UMaterial> MipRenderMaterial;
 
-	return LoadObject<UMaterial>(GetTransientPackage(), MaterialPath);
+	/**
+	 * Utility function to conditionally load the top level asset at the given path and start compiling it
+	 * for the given platform.
+	 * @param InMaterialPath Path to a top level material asset.
+	 * @param InOutMaterial Storage for the loaded material, function will no-op if material is already loaded. 
+	 */
+	void ConditionalPreloadAndCompileMaterial(const TCHAR* InMaterialPath, TStrongObjectPtr<UMaterial>& InOutMaterial)
+	{
+		// Make sure we have the correct path to avoid stale materials.
+		if (InOutMaterial.IsValid() && FSoftObjectPath(InOutMaterial.Get()) != FSoftObjectPath(InMaterialPath))
+		{
+			UE_LOGF(LogMediaViewer, Error, "Preloaded material path mismatch: expected \"%ls\", got \"%ls\". Discarding for reload.",
+				InMaterialPath, *InOutMaterial->GetPathName());
+			InOutMaterial.Reset();
+		}
+
+		if (!InOutMaterial.IsValid())
+		{
+			InOutMaterial.Reset(LoadObject<UMaterial>(nullptr, InMaterialPath));
+
+			if (!InOutMaterial.IsValid())
+			{
+				UE_LOGF(LogMediaViewer, Error, "Failed to preload material \"%ls\"", InMaterialPath);
+				return;
+			}
+
+			FMediaViewerUtils::ConditionallyCompileMaterial(InOutMaterial.Get());
+		}
+	}
+}
+
+void FMediaViewerUtils::PreloadMaterialAssets()
+{
+	PreloadedMaterials::ConditionalPreloadAndCompileMaterial(MipRenderMaterialPath, PreloadedMaterials::MipRenderMaterial);
+	// Place media viewer default materials that need preloading here and corresponding reset in ReleasePreloadedMaterialAssets().
+}
+
+void FMediaViewerUtils::ReleasePreloadedMaterialAssets()
+{
+	PreloadedMaterials::MipRenderMaterial.Reset();
+}
+
+void FMediaViewerUtils::ConditionallyCompileMaterial(TNotNull<UMaterialInterface*> InMaterial)
+{
+	// Non-blocking shader-compile kick for the current rendering platform.
+	if (UMaterial* BaseMaterial = InMaterial->GetMaterial())
+	{
+		if (FMaterialResource* Resource = BaseMaterial->GetMaterialResource(GMaxRHIShaderPlatform))
+		{
+			if (!Resource->IsGameThreadShaderMapComplete())
+			{
+				Resource->SubmitCompileJobs_GameThread(EShaderCompileJobPriority::Normal);
+			}
+		}
+	}
+}
+
+bool FMediaViewerUtils::IsMaterialShaderMapComplete(TNotNull<UMaterialInterface*> InMaterial)
+{
+	if (const UMaterial* BaseMaterial = InMaterial->GetMaterial())
+	{
+		if (const FMaterialResource* Resource = BaseMaterial->GetMaterialResource(GMaxRHIShaderPlatform))
+		{
+			return Resource->IsGameThreadShaderMapComplete();
+		}
+	}
+
+	return false;
 }
 
 TOptional<TVariant<FColor, FLinearColor>> FMediaViewerUtils::GetPixelColor(TArrayView64<uint8> InPixelData,
@@ -174,20 +247,35 @@ UTextureRenderTarget2D* FMediaViewerUtils::RenderMaterial(TNotNull<UMaterialInte
 {
 	UTextureRenderTarget2D* RenderTarget = CreateRenderTarget(FIntPoint(256, 256), InMaterial->IsUIMaterial());
 
-	RenderMaterial(InMaterial, TNotNull<UTextureRenderTarget2D*>(RenderTarget));
+	if (!RenderMaterial(InMaterial, TNotNull<UTextureRenderTarget2D*>(RenderTarget)))
+	{
+		UE_LOGF(LogMediaViewer, Error, "Failed to render material %ls.", *InMaterial->GetName());
+	}
 
 	return RenderTarget;
 }
 
-void FMediaViewerUtils::RenderMaterial(TNotNull<UMaterialInterface*> InMaterial, TNotNull<UTextureRenderTarget2D*> InRenderTarget)
+bool FMediaViewerUtils::RenderMaterial(
+	const TNotNull<UMaterialInterface*> InMaterial,
+	const TNotNull<UTextureRenderTarget2D*> InRenderTarget,
+	const EShaderCompileFlags InFlags)
 {
 	if (!InMaterial->IsUIMaterial())
 	{
-		return;
+		return false;
+	}
+	
+	if (EnumHasAnyFlags(InFlags, EShaderCompileFlags::EnsureIsComplete))
+	{
+		InMaterial->EnsureIsComplete();
+	}
+	else if (!IsMaterialShaderMapComplete(InMaterial))
+	{
+		return false;
 	}
 
 	// Taken from UMaterialInstanceThumbnailRenderer - but with the background checkerboard texture removed.
-	const bool bUseGammaCorrection = true;
+	constexpr bool bUseGammaCorrection = true;
 	FWidgetRenderer WidgetRenderer(bUseGammaCorrection);
 
 	const FVector2D DrawSize = FVector2D(InRenderTarget->GetSurfaceWidth(), InRenderTarget->GetSurfaceHeight());
@@ -200,6 +288,8 @@ void FMediaViewerUtils::RenderMaterial(TNotNull<UMaterialInterface*> InMaterial,
 
 	constexpr float DeltaTime = 0.f;
 	WidgetRenderer.DrawWidget(InRenderTarget, Image, DrawSize, DeltaTime);
+
+	return true;
 }
 
 TSharedRef<IStructureDetailsView> FMediaViewerUtils::CreateStructDetailsView(TSharedRef<FStructOnScope> InStructOnScope,

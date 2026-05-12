@@ -22,7 +22,6 @@ namespace UE::MediaViewer
 {
 
 const FSlateColorBrush FMediaImageViewer::BackgroundColorBrush(FLinearColor::White);
-constexpr const TCHAR* MipRenderMaterial = TEXT("/Script/Engine.Material'/MediaViewer/M_TextureMip.M_TextureMip'");
 
 FText FMediaImageViewer::GetObjectDisplayName(const UObject* InObject)
 {
@@ -153,7 +152,7 @@ bool FMediaImageViewer::UpdateMipBrush()
 
 	if (!MipAdjustedMaterial.IsValid())
 	{
-		UMaterial* MipAdjustedMaterialBase = LoadObject<UMaterial>(GetTransientPackage(), MipRenderMaterial);
+		UMaterial* MipAdjustedMaterialBase = LoadObject<UMaterial>(nullptr, Private::FMediaViewerUtils::MipRenderMaterialPath);
 		MipAdjustedMaterial.Reset(UMaterialInstanceDynamic::Create(MipAdjustedMaterialBase, GetTransientPackage()));
 
 		if (!MipAdjustedMaterial.IsValid())
@@ -213,7 +212,13 @@ bool FMediaImageViewer::UpdateMipBrush()
 
 	if (bInvalidatedMipTexture)
 	{
-		Private::FMediaViewerUtils::RenderMaterial(MipAdjustedMaterial.Get(), MipAdjustedRenderTarget.Get());
+		// Fail the render rather than blocking on shader compile, the render will retry on next paint.
+		constexpr Private::EShaderCompileFlags ShaderCompileFlags = Private::EShaderCompileFlags::None;
+		if (!Private::FMediaViewerUtils::RenderMaterial(MipAdjustedMaterial.Get(), MipAdjustedRenderTarget.Get(), ShaderCompileFlags))
+		{
+			return false;
+		}
+
 		bInvalidatedMipTexture = false;
 	}
 
