@@ -2009,8 +2009,8 @@ void FMobileSceneRenderer::RenderStereoMotionVectors(FRDGBuilder& GraphBuilder, 
 				{
 					// Always use full resolution velocity buffer
 					FIntPoint VelocityBufferSize(SceneTextures.StereoMotionVectors->GetRHI()->GetSizeXYZ().X, SceneTextures.StereoMotionVectors->GetRHI()->GetSizeXYZ().Y);
-					RHICmdList.SetStereoViewport(0, 0, 0, 0, 0.0f, VelocityBufferSize.X, VelocityBufferSize.X, VelocityBufferSize.Y, VelocityBufferSize.Y, 1.0f);
-
+					RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, VelocityBufferSize.X, VelocityBufferSize.Y, 1.0f);
+					
 					Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 				}
 			});
