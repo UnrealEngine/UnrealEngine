@@ -17,17 +17,6 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
-bool UMetaHumanCharacterEditorWardrobeToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
-{
-	const int32 NumTargets = InSceneState.TargetManager->CountSelectedAndTargetableWithPredicate(InSceneState, GetTargetRequirements(), [](UActorComponent& Component)
-	{
-		return Component.GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();
-	});
-
-	// Restrict the tool to a single target
-	return NumTargets == 1;
-}
-
 UInteractiveTool* UMetaHumanCharacterEditorWardrobeToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
 {
 	UToolTarget* Target = InSceneState.TargetManager->BuildFirstSelectedTargetable(InSceneState, GetTargetRequirements());
@@ -48,18 +37,6 @@ UInteractiveTool* UMetaHumanCharacterEditorWardrobeToolBuilder::BuildTool(const 
 	}
 
 	return nullptr;
-}
-
-const FToolTargetTypeRequirements& UMetaHumanCharacterEditorWardrobeToolBuilder::GetTargetRequirements() const
-{
-	static FToolTargetTypeRequirements TypeRequirements(
-		TArray<const UClass*>
-		{
-			UPrimitiveComponentBackedTarget::StaticClass()
-		}
-	);
-
-	return TypeRequirements;
 }
 
 void UMetaHumanCharacterEditorWardrobeTool::Setup()

@@ -24,13 +24,6 @@ public:
 
 	//~Begin UInteractiveToolWithToolTargetsBuilder interface
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
-	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
-	//~End UInteractiveToolWithToolTargetsBuilder interface
-
-protected:
-
-	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
@@ -68,6 +61,21 @@ public:
 	*/
 	void CopyTo(FMetaHumanCharacterFaceEvaluationSettings& OutFaceEvaluationSettings);
 	void CopyFrom(const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings);
+
+	/**
+	 * Returns true when rig-restricted skin properties are editable (the character is not rigged
+	 * or rig-pending). Rig-restricted properties are the ones that regenerate the synthesized
+	 * skin texture in ways that affect the rig: face/body texture indices (including the
+	 * texture-attribute filter controls that drive the face texture index) and the Texture
+	 * Position Offset.
+	 */
+	bool CanEditRigRestrictedProperties() const;
+
+	/**
+	 * Returns true if InProperty is one of the rig-restricted skin properties. See
+	 * CanEditRigRestrictedProperties for the list of restricted properties.
+	 */
+	static bool IsRigRestrictedProperty(const FProperty* InProperty);
 
 public:
 
@@ -149,6 +157,12 @@ private:
 
 	void SetEnableSkinFilter(bool bInEnableSkinFilter);
 
+	/**
+	 * Posts a warning to the mode toolkit when the character is rigged (face/body texture selection
+	 * is locked) and clears it otherwise.
+	 */
+	void UpdateRiggedWarning();
+
 
 private:
 
@@ -170,4 +184,7 @@ private:
 
 	/** The face state of the actor when the tool was activated */
 	TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceState;
+
+	/** Delegate handle for the character's rigging state changed event. */
+	FDelegateHandle RiggingStateChangedHandle;
 };

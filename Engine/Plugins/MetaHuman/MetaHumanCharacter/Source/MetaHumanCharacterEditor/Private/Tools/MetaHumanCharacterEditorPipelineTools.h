@@ -6,6 +6,7 @@
 #include "InteractiveTool.h"
 #include "InteractiveToolBuilder.h"
 #include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterEditorSubTools.h"
 #include "MetaHumanCharacterPipeline.h"
 #include "MetaHumanTypes.h"
 #include "Misc/Optional.h"
@@ -23,24 +24,18 @@ enum class EMetaHumanCharacterPipelineEditingTool : uint8
 };
 
 UCLASS()
-class UMetaHumanCharacterEditorPipelineToolBuilder : public UInteractiveToolWithToolTargetsBuilder
+class UMetaHumanCharacterEditorPipelineToolBuilder : public UMetaHumanCharacterEditorToolWithToolTargetsBuilder
 {
 	GENERATED_BODY()
 
 public:
 
 	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 
 	UPROPERTY()
 	EMetaHumanCharacterPipelineEditingTool ToolType = EMetaHumanCharacterPipelineEditingTool::Pipeline;
-
-protected:
-	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
-	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
 /**

@@ -147,6 +147,23 @@ private:
 	}
 };
 
+bool UMetaHumanCharacterEditorHeadModelToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
+{
+	if (!Super::CanBuildTool(InSceneState))
+	{
+		return false;
+	}
+
+	// The Materials sub-tool only edits head materials, which is safe to do on a rigged character.
+	// All other sub-tools require the character to not be rigged.
+	if (ToolType == EMetaHumanCharacterHeadModelTool::Materials)
+	{
+		return true;
+	}
+
+	return !IsCharacterRigged(InSceneState);
+}
+
 UInteractiveTool* UMetaHumanCharacterEditorHeadModelToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
 {
 	UToolTarget* Target = InSceneState.TargetManager->BuildFirstSelectedTargetable(InSceneState, GetTargetRequirements());
@@ -177,18 +194,6 @@ UInteractiveTool* UMetaHumanCharacterEditorHeadModelToolBuilder::BuildTool(const
 	}
 
 	return nullptr;
-}
-
-const FToolTargetTypeRequirements& UMetaHumanCharacterEditorHeadModelToolBuilder::GetTargetRequirements() const
-{
-	static FToolTargetTypeRequirements TypeRequirements(
-		TArray<const UClass*>
-		{
-			UPrimitiveComponentBackedTarget::StaticClass(),
-		}
-	);
-
-	return TypeRequirements;
 }
 
 void UMetaHumanCharacterHeadModelEyelashesProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

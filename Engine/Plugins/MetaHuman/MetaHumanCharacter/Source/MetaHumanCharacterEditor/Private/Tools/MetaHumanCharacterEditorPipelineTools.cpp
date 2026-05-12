@@ -98,17 +98,6 @@ protected:
 
 };
 
-bool UMetaHumanCharacterEditorPipelineToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
-{
-	const int32 NumTargets = InSceneState.TargetManager->CountSelectedAndTargetableWithPredicate(InSceneState, GetTargetRequirements(), [](UActorComponent& Component)
-	{
-		return Component.GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();
-	});
-
-	// Restrict the tool to a single target
-	return NumTargets == 1;
-}
-
 UInteractiveTool* UMetaHumanCharacterEditorPipelineToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
 {
 	UToolTarget* Target = InSceneState.TargetManager->BuildFirstSelectedTargetable(InSceneState, GetTargetRequirements());
@@ -131,24 +120,11 @@ UInteractiveTool* UMetaHumanCharacterEditorPipelineToolBuilder::BuildTool(const 
 	return nullptr;
 }
 
-const FToolTargetTypeRequirements& UMetaHumanCharacterEditorPipelineToolBuilder::GetTargetRequirements() const
-{
-	static FToolTargetTypeRequirements TypeRequirements(
-		TArray<const UClass*>
-		{
-			UPrimitiveComponentBackedTarget::StaticClass()
-		}
-	);
-
-	return TypeRequirements;
-}
-
 void UMetaHumanCharacterEditorPipelineToolProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
-	//const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPipelineToolProperties, PipelineType)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPipelineToolProperties, PipelineQuality))
 	{

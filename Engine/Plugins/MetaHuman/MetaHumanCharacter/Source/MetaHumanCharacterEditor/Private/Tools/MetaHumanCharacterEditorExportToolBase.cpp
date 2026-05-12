@@ -12,16 +12,6 @@
 
 // Builder
 
-bool UMetaHumanCharacterEditorExportToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
-{
-	const int32 NumTargets = InSceneState.TargetManager->CountSelectedAndTargetableWithPredicate(InSceneState, GetTargetRequirements(), [](UActorComponent& Component)
-	{
-		return Component.GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();
-	});
-
-	return NumTargets == 1;
-}
-
 UInteractiveTool* UMetaHumanCharacterEditorExportToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
 {
 	UToolTarget* Target = InSceneState.TargetManager->BuildFirstSelectedTargetable(InSceneState, GetTargetRequirements());
@@ -31,18 +21,6 @@ UInteractiveTool* UMetaHumanCharacterEditorExportToolBuilder::BuildTool(const FT
 	UMetaHumanCharacterEditorExportToolBase* NewTool = NewObject<UMetaHumanCharacterEditorExportToolBase>(InSceneState.ToolManager, ToolClass);
 	NewTool->SetTarget(Target);
 	return NewTool;
-}
-
-const FToolTargetTypeRequirements& UMetaHumanCharacterEditorExportToolBuilder::GetTargetRequirements() const
-{
-	static FToolTargetTypeRequirements TypeRequirements(
-		TArray<const UClass*>
-		{
-			UPrimitiveComponentBackedTarget::StaticClass()
-		}
-	);
-
-	return TypeRequirements;
 }
 
 // Base Tool

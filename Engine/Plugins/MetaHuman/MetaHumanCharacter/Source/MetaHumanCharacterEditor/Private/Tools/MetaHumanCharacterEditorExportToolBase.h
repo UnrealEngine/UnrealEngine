@@ -3,6 +3,7 @@
 #pragma once
 
 #include "InteractiveToolBuilder.h"
+#include "MetaHumanCharacterEditorSubTools.h"
 #include "SingleSelectionTool.h"
 
 #include "MetaHumanCharacterEditorExportToolBase.generated.h"
@@ -11,25 +12,18 @@
  * Shared builder for all Export tools. Set ToolClass to the specific export tool subclass to create.
  */
 UCLASS()
-class UMetaHumanCharacterEditorExportToolBuilder : public UInteractiveToolWithToolTargetsBuilder
+class UMetaHumanCharacterEditorExportToolBuilder : public UMetaHumanCharacterEditorToolWithToolTargetsBuilder
 {
 	GENERATED_BODY()
 
 public:
 
 	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 
 	UPROPERTY()
 	TSubclassOf<class UMetaHumanCharacterEditorExportToolBase> ToolClass;
-
-protected:
-
-	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
-	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
 /**

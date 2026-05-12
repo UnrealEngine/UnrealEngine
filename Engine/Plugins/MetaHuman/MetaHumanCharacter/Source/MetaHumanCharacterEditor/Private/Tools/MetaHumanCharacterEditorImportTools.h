@@ -18,7 +18,7 @@ enum class EMetaHumanImportToolMode : uint8
 ENUM_RANGE_BY_COUNT(EMetaHumanImportToolMode, EMetaHumanImportToolMode::Count);
 
 UCLASS()
-class UMetaHumanCharacterEditorImportFromDNAToolBuilder : public UInteractiveToolWithToolTargetsBuilder
+class UMetaHumanCharacterEditorImportFromDNAToolBuilder : public UMetaHumanCharacterEditorToolWithToolTargetsBuilder
 {
 	GENERATED_BODY()
 
@@ -27,17 +27,11 @@ public:
 	//~Begin UInteractiveToolWithToolTargetsBuilder interface
 	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
-	//~End UInteractiveToolWithToolTargetsBuilder interface
-
-protected:
-
-	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
 UCLASS()
-class UMetaHumanCharacterEditorImportFromIdentityToolBuilder : public UInteractiveToolWithToolTargetsBuilder
+class UMetaHumanCharacterEditorImportFromIdentityToolBuilder : public UMetaHumanCharacterEditorToolWithToolTargetsBuilder
 {
 	GENERATED_BODY()
 
@@ -46,17 +40,11 @@ public:
 	//~Begin UInteractiveToolWithToolTargetsBuilder interface
 	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
-	//~End UInteractiveToolWithToolTargetsBuilder interface
-
-protected:
-
-	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
 UCLASS()
-class UMetaHumanCharacterEditorImportFromTemplateToolBuilder : public UInteractiveToolWithToolTargetsBuilder
+class UMetaHumanCharacterEditorImportFromTemplateToolBuilder : public UMetaHumanCharacterEditorToolWithToolTargetsBuilder
 {
 	GENERATED_BODY()
 
@@ -65,12 +53,6 @@ public:
 	//~Begin UInteractiveToolWithToolTargetsBuilder interface
 	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
-	//~End UInteractiveToolWithToolTargetsBuilder interface
-
-protected:
-
-	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 

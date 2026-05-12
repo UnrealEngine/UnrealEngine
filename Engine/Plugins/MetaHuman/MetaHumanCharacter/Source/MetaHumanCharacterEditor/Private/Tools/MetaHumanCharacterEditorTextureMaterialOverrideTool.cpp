@@ -90,44 +90,6 @@ UInteractiveTool* UMetaHumanCharacterEditorTextureMaterialOverrideToolBuilder::B
 	return Tool;
 }
 
-bool UMetaHumanCharacterEditorTextureMaterialOverrideToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
-{
-	// Skip the base class rigging check — this tool should work regardless of rig state.
-	// Only require a single valid target that implements the MHC actor interface.
-	const int32 NumTargets = InSceneState.TargetManager->CountSelectedAndTargetableWithPredicate(InSceneState, GetTargetRequirements(), [](UActorComponent& Component)
-		{
-			return Component.GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();
-		});
-
-	bool bCanBuildTool = (NumTargets == 1);
-
-	const UActorComponent* Component = ToolBuilderUtil::FindFirstComponent(InSceneState, [&](UActorComponent* Component)
-	{
-		return IsValid(Component) && Component->GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();
-	});
-
-	if (Component)
-	{
-		const IMetaHumanCharacterEditorActorInterface* CharacterActorInterface = Cast<IMetaHumanCharacterEditorActorInterface>(Component->GetOwner());
-		const bool bIsRequestingHighResTextures = UMetaHumanCharacterEditorSubsystem::Get()->IsRequestingHighResolutionTextures(CharacterActorInterface->GetCharacter());
-		bCanBuildTool = bCanBuildTool && !bIsRequestingHighResTextures;
-	}
-
-	return bCanBuildTool;
-}
-
-const FToolTargetTypeRequirements& UMetaHumanCharacterEditorTextureMaterialOverrideToolBuilder::GetTargetRequirements() const
-{
-	static FToolTargetTypeRequirements TypeRequirements(
-		TArray<const UClass*>
-		{
-			UPrimitiveComponentBackedTarget::StaticClass(),
-		}
-	);
-
-	return TypeRequirements;
-}
-
 void UMetaHumanCharacterEditorTextureMaterialOverrideToolProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
