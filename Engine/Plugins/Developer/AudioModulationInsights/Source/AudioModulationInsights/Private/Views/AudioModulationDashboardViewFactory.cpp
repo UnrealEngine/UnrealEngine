@@ -62,6 +62,30 @@ namespace AudioModulationInsights
 		UpdateContributorWatchWindow();
 		FilterByModulatorName();
 		FilterByModulatorType();
+
+		if (IsModulatorSelected())
+		{
+			const bool bSelectedEntryVisible = DataViewEntries.ContainsByPredicate([this](const TSharedPtr<UE::Audio::Insights::IDashboardDataViewEntry>& Entry)
+			{
+				const FAudioModulationDashboardEntry& AudioModulationEntry = FAudioModulationDashboardEntry::CastEntry(*Entry);
+				return (AudioModulationEntry.ModulatorId == SelectedModulatorId);
+			});
+
+			if (!bSelectedEntryVisible)
+			{
+				ResetSelectedModulatorId();
+
+				if (FilteredEntriesListView.IsValid())
+				{
+					FilteredEntriesListView->ClearHighlightedItems();
+				}
+
+				if (ContributorsDashboard)
+				{
+					ContributorsDashboard->ResetEntries();
+				}
+			}
+		}
 	}
 	
 	void FAudioModulationDashboardViewFactory::UpdateContributorWatchWindow()
