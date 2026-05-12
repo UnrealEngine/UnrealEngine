@@ -34,6 +34,7 @@
 #include "Spatial/PointHashGrid3.h"
 
 #include "DynamicMeshEditor.h"
+#include "HAL/PlatformMemory.h"
 #include "UObject/PropertyIterator.h"
 #include "UObject/UnrealType.h"
 
@@ -1089,8 +1090,9 @@ void UCreateRectangleMeshTool::BuildDisplayMessage(FText& OutMessage) const
 		return;
 	}
 
-	constexpr int64 Threshold = 4096LL * 4096 * 2; // Warn above 4k resolution.
-	constexpr int64 ThresholdSaveAndUnload = Threshold * 4 * 4; // Warn above 16k resolution when using "Save and Unload".
+	const uint32 PhysicalGBRam = FPlatformMemory::GetPhysicalGBRam();
+	const int64 Threshold = (PhysicalGBRam > 64) ? (4096LL * 4096 * 2) : (2048LL * 2048 * 2);
+	const int64 ThresholdSaveAndUnload = Threshold * 4 * 4;
 
 	const bool bSaveAndUnloadEnabled = CreateRectangleProperties->bSaveAndUnload;
 	const FInt32Point QuadResolution = CreateRectangleProperties->ComputeMeshResolutionInQuads();
