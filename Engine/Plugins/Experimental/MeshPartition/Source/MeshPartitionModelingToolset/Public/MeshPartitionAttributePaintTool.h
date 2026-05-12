@@ -20,7 +20,8 @@ class UAttributePaintToolAddChannelProperties : public UInteractiveToolPropertyS
 public:
 	void Initialize(MeshPartition::UAttributePaintTool* ParentTool);
 
-	UPROPERTY(EditAnywhere, Category = "Mega Mesh Channels", Meta = (GetOptions = "GetChannelOptions", ModelingQuickSettings, DisplayName = "Channel"))
+	/** The target channel to paint. */
+	UPROPERTY(EditAnywhere, Category = "Mesh Partition Channels", Meta = (GetOptions = "GetChannelOptions", ModelingQuickSettings, DisplayName = "Channel"))
 	MeshPartition::FChannelName WeightChannelName;
 
 private:
