@@ -170,6 +170,13 @@ public:
 	/** Return the subfolder used for localization assets based on the project's Internationalization settings. */
 	FString GetInternationalizationPresetPath();
 
+	/**
+	 * Find the cooked path for the given source-domain path from the CookSandbox, and if found, return the
+	 * cookedpath and the (Client,LocalRoot) pair the cookedpath is under.
+	 */
+	bool TryGetCookedPathOfSourceDomainPath(const FString& SourceDomainPath, FString& OutCookedPath,
+		FString& OutClientRoot, FString& OutLocalRoot);
+
 	/** Return bSSLCertificatesWillStage from network settings for the cook's targetplatform, false by default. */
 	bool IsSSLCertificatesWillStage();
 
@@ -299,10 +306,17 @@ int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
 
 		FString ClientRoot;
 		FString LocalRoot;
+		FString CookedDir;
+		FString CookedClientRoot;
+		FString CookedLocalRoot;
 		Generator.GetPluginClientAndLocalRoots(Plugin, ClientRoot, LocalRoot);
 
 		Generator.AddSingleFile(ClientRoot, LocalRoot, UPluginFile);
 		Generator.AddFilesFromDirectory(ClientRoot, LocalRoot, LocalizationDir, true, &LocalizationFilter);
+		if (Generator.TryGetCookedPathOfSourceDomainPath(LocalizationDir, CookedDir, CookedClientRoot, CookedLocalRoot))
+		{
+			Generator.AddFilesFromDirectory(CookedClientRoot, CookedLocalRoot, CookedDir, true, &LocalizationFilter);
+		}
 		Generator.AddFilesFromDirectory(ClientRoot, LocalRoot, ConfigDir, true, &ConfigFilter);
 
 		// Next add any valid plugin extension directories of this plugin.
@@ -314,6 +328,10 @@ int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
 
 			Generator.AddFilesFromDirectory(ClientRoot, LocalRoot, ExtensionBaseDir, false, &PluginFilter);
 			Generator.AddFilesFromDirectory(ClientRoot, LocalRoot, ExtensionLocalizationDir, true, &LocalizationFilter);
+			if (Generator.TryGetCookedPathOfSourceDomainPath(ExtensionLocalizationDir, CookedDir, CookedClientRoot, CookedLocalRoot))
+			{
+				Generator.AddFilesFromDirectory(CookedClientRoot, CookedLocalRoot, CookedDir, true, &LocalizationFilter);
+			}
 			Generator.AddFilesFromDirectory(ClientRoot, LocalRoot, ExtensionConfigDir, true, &ConfigFilter);
 		}
 	}
@@ -852,6 +870,47 @@ void FManifestGenerator::GetPluginClientAndLocalRoots(TSharedRef<IPlugin>& Plugi
 		checkNoEntry();
 		break;
 	}
+}
+
+bool FManifestGenerator::TryGetCookedPathOfSourceDomainPath(const FString& SourceDomainPath, FString& OutCookedPath, 
+	FString& OutClientRoot, FString& OutLocalRoot)
+{
+#if !WITH_EDITOR
+	return false;
+#else
+	UE::Cook::ICookSandbox* CookSandbox = Manifest.CookSandbox;
+	if (!CookSandbox)
+	{
+		return false;
+	}
+	const ITargetPlatform& TargetPlatform = Manifest.TargetPlatform;
+	
+	FString FullPath = FPaths::ConvertRelativePathToFull(SourceDomainPath);
+	FString CookedPath = CookSandbox->ConvertToFullPlatformSandboxPath(FullPath, true /* bForWrite */, TargetPlatform.PlatformName());
+	if (FullPath.Equals(CookedPath, ESearchCase::IgnoreCase))
+	{
+		return false;
+	}
+
+	FString CookedEngineRoot = GetCookedEngineDir();
+	if (FPathViews::IsParentPathOf(CookedEngineRoot, CookedPath))
+	{
+		OutCookedPath = MoveTemp(CookedPath);
+		OutClientRoot = TEXT("/{engine}");
+		OutLocalRoot = MoveTemp(CookedEngineRoot);
+		return true;
+	}
+	FString CookedProjectRoot = GetCookedProjectDir();
+	if (FPathViews::IsParentPathOf(CookedProjectRoot, CookedPath))
+	{
+		OutCookedPath = MoveTemp(CookedPath);
+		OutClientRoot = TEXT("/{project}");
+		OutLocalRoot = MoveTemp(CookedProjectRoot);
+		return true;
+	}
+
+	return false;
+#endif
 }
 
 TArray<FString> FManifestGenerator::GetApplicablePluginExtensionBaseDirs(TSharedRef<IPlugin>& Plugin)
