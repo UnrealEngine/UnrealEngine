@@ -418,15 +418,26 @@ const UExternalDataLayerInstance* UDataLayerEditorSubsystem::GetActorSpawningExt
 	const UWorld* OwningWorld = InActor->GetWorld();
 	const UObject* OverrideSpawningLevelMountPointObject = ULevel::GetOverrideSpawningLevelMountPointObject();
 	const UExternalDataLayerManager* ExternalDataLayerManager = UExternalDataLayerManager::GetExternalDataLayerManager(OwningWorld);
+
+	// When the object shares a mount point with the owning world, the actor's
+	// default placement (the map package) is already in the right plugin and we shouldn't
+	// auto-promote it into an EDL.
+	const UPackage* WorldPackage = OwningWorld ? OwningWorld->GetPackage() : nullptr;
+	auto IsInDifferentPluginThanWorld = [WorldPackage](const UObject* Object) -> bool
+	{
+		const UPackage* ObjectPackage = Object ? Object->GetPackage() : nullptr;
+		return ObjectPackage && WorldPackage
+			&& FPackageName::GetPackageMountPoint(ObjectPackage->GetName()) != FPackageName::GetPackageMountPoint(WorldPackage->GetName());
+	};
 	
 	// Try to get the external data layer for from the override spawning object
 	const UExternalDataLayerAsset* ResolvedExternalDataLayerAsset = FExternalDataLayerHelper::GetExternalDataLayerAssetFromObject(OverrideSpawningLevelMountPointObject);
-	if (!ResolvedExternalDataLayerAsset)
+	if (!ResolvedExternalDataLayerAsset && IsInDifferentPluginThanWorld(OverrideSpawningLevelMountPointObject))
 	{
 		// If none found, try matching an external data layer with the override spawning object
 		ResolvedExternalDataLayerAsset = ExternalDataLayerManager ? ExternalDataLayerManager->GetMatchingExternalDataLayerAssetForObjectPath(OverrideSpawningLevelMountPointObject) : nullptr;
 	}
-	if (!ResolvedExternalDataLayerAsset)
+	if (!ResolvedExternalDataLayerAsset && IsInDifferentPluginThanWorld(InActor->GetClass()))
 	{
 		// If none found, try matching an external data layer with the actor class
 		ResolvedExternalDataLayerAsset = ExternalDataLayerManager ? ExternalDataLayerManager->GetMatchingExternalDataLayerAssetForObjectPath(InActor->GetClass()) : nullptr;
@@ -478,11 +489,16 @@ void UDataLayerEditorSubsystem::OnEditorActorReplaced(AActor* InOldActor, AActor
 		const UWorld* OwningWorld = InNewActor->GetWorld();
 		if (const UExternalDataLayerManager* ExternalDataLayerManager = UExternalDataLayerManager::GetExternalDataLayerManager(OwningWorld); ActorPackage && ExternalDataLayerManager)
 		{
-			const UExternalDataLayerAsset* PackageDataLayerAsset = ExternalDataLayerManager->GetMatchingExternalDataLayerAssetForObjectPath(ActorPackage->GetPathName());
-			if (PackageDataLayerAsset != InNewActor->GetExternalDataLayerAsset())
+			// Only move actors which are actually stored in an EDL. Otherwise, if the owning world
+			// shared a mount point with an EDL, the actor would erroneously be moved into that EDL.
+			if (FExternalDataLayerHelper::IsExternalDataLayerPath(ActorPackage->GetPathName(), nullptr))
 			{
-				const UExternalDataLayerInstance* ExternalDataLayerInstance = ExternalDataLayerManager->GetExternalDataLayerInstance(PackageDataLayerAsset);
-				MoveActorToExternalDataLayer(InNewActor, ExternalDataLayerInstance);
+				const UExternalDataLayerAsset* PackageDataLayerAsset = ExternalDataLayerManager->GetMatchingExternalDataLayerAssetForObjectPath(ActorPackage->GetPathName());
+				if (PackageDataLayerAsset != InNewActor->GetExternalDataLayerAsset())
+				{
+					const UExternalDataLayerInstance* ExternalDataLayerInstance = ExternalDataLayerManager->GetExternalDataLayerInstance(PackageDataLayerAsset);
+					MoveActorToExternalDataLayer(InNewActor, ExternalDataLayerInstance);
+				}
 			}
 		}
 	}
