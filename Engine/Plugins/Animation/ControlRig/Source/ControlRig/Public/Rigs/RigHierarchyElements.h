@@ -869,10 +869,12 @@ protected:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = RigElement, meta = (AllowPrivateAccess = "true"))
 	FRigElementKey Key;
 
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = RigElement, meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = RigElement,
+		meta = (AllowPrivateAccess = "true", DeprecatedProperty, DeprecationMessage = "Index cannot be used directly. Storage indices are invalidated on hierarchy reconstruction. Use the Get Index node (URigHierarchy::GetIndex) with the element's Key instead."))
 	int32 Index = INDEX_NONE;
 
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = RigElement, meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = RigElement,
+		meta = (AllowPrivateAccess = "true", DeprecatedProperty, DeprecationMessage = "SubIndex cannot be used directly. Storage indices are invalidated on hierarchy reconstruction. Use the Get Local Index node (URigHierarchy::GetLocalIndex) with the element's Key instead."))
 	int32 SubIndex = INDEX_NONE;
 
 	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true"))
@@ -881,7 +883,7 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true"))
 	int32 SpawnIndex = INDEX_NONE;
 
-	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true", DeprecatedProperty, DeprecationMessage = "bSelected cannot be accessed directly. Use URigHierarchy::IsSelected instead."))
 	bool bSelected = false;
 
 	// used for constructing / destructing the memory. typically == 1
@@ -1731,7 +1733,8 @@ struct FRigControlElement final : public FRigMultiParentElement
 
 	static UE_API const EElementIndex ElementTypeIndex;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control)
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control,
+		meta = (DeprecatedProperty, DeprecationMessage = "Settings cannot be accessed directly. Use the Get Control Settings node (URigHierarchy::GetControlSettings) instead."))
 	FRigControlSettings Settings;
 
 	// Current and Initial, both in Local and Global, for Pose, Offset and Shape
