@@ -542,7 +542,7 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 FText SObjectTableTreeView::Snapshot_GetSelectedText() const
 {
-	return SelectedSnapshot ? SelectedSnapshot->GetName() : LOCTEXT("NoSnapshot_ToolTip", "N/A");
+	return SelectedSnapshot ? SelectedSnapshot->GetName() : LOCTEXT("NoSnapshot", "N/A");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
