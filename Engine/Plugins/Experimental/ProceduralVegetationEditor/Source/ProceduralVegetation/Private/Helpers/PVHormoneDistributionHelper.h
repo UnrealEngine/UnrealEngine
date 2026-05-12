@@ -47,6 +47,7 @@ namespace PV::HormoneDistributionHelper
 			const EPhyllotaxyFormation PhyllotaxyFormation;
 			const int32 MinimumNodeBuds;
 			const int32 MaximumNodeBuds;
+			const bool bSingleBudTip;
 			const float PhyllotaxyAdditionalAngle;
 			const bool ResetPhyllotaxy;
 			const float PhyllotaxyOffset;

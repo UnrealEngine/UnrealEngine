@@ -408,7 +408,8 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 					
 					NewAxillaryDirection = ApicalCorrection.RotateVector(NewAxillaryDirection).GetSafeNormal();
 
-					NumBuds = bIsTipInstance ? 1 : RandomStream.RandRange(MinBudsLeaf, MaxBudsLeaf);
+					NumBuds = bIsTipInstance && PhyllotaxySettings.bSingleBudTip ? 1 : RandomStream.RandRange(MinBudsLeaf, MaxBudsLeaf);
+					
 					float RotationPerBud = 360.0f / static_cast<float>(NumBuds);
 
 					for (int32 i = 0; i < NumBuds; ++i)

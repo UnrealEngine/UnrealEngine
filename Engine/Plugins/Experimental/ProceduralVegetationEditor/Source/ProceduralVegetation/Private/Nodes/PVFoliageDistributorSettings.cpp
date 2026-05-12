@@ -216,6 +216,7 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 					.PhyllotaxyFormation = HormoneBasedSettings.PhyllotaxySettings.PhyllotaxyFormation,
 					.MinimumNodeBuds = HormoneBasedSettings.PhyllotaxySettings.MinimumNodeBuds,
 					.MaximumNodeBuds = HormoneBasedSettings.PhyllotaxySettings.MaximumNodeBuds,
+					.bSingleBudTip = HormoneBasedSettings.PhyllotaxySettings.bSingleBudTip,
 					.PhyllotaxyAdditionalAngle = HormoneBasedSettings.PhyllotaxySettings.PhyllotaxyAdditionalAngle,
 					.ResetPhyllotaxy = HormoneBasedSettings.PhyllotaxySettings.ResetPhyllotaxy,
 					.PhyllotaxyOffset = HormoneBasedSettings.PhyllotaxySettings.PhyllotaxyOffset
@@ -259,6 +260,7 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 					.PhyllotaxyFormation = ParametricSettings.PhyllotaxySettings.PhyllotaxyFormation,
 					.MinimumNodeBuds = ParametricSettings.PhyllotaxySettings.MinimumNodeBuds,
 					.MaximumNodeBuds = ParametricSettings.PhyllotaxySettings.MaximumNodeBuds,
+					.bSingleBudTip = ParametricSettings.PhyllotaxySettings.bSingleBudTip,
 					.PhyllotaxyAdditionalAngle = ParametricSettings.PhyllotaxySettings.PhyllotaxyAdditionalAngle,
 					.ResetPhyllotaxy = ParametricSettings.PhyllotaxySettings.ResetPhyllotaxy,
 					.PhyllotaxyOffset = ParametricSettings.PhyllotaxySettings.PhyllotaxyOffset
@@ -282,7 +284,8 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 					.BaseScale = ParametricSettings.ScaleSettings.BaseScale,
 					.RandomizeScaleMinimum = ParametricSettings.ScaleSettings.RandomizeScaleMinimum,
 					.RandomizeScaleMaximum = ParametricSettings.ScaleSettings.RandomizeScaleMaximum,
-					.ScaleRamp = &ParametricSettings.ScaleSettings.ScaleRamp
+					.ScaleRamp = &ParametricSettings.ScaleSettings.ScaleRamp,
+					.BranchScaleImpact = ParametricSettings.ScaleSettings.BranchScaleImpact
 				};
 				
 				FPVFoliage::DistributeFoliageWithParametricSettings(
