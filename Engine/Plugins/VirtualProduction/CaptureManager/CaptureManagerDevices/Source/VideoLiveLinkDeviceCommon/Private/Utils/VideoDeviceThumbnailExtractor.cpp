@@ -5,7 +5,6 @@
 #include "MediaSample.h"
 #include "Engine/Texture2D.h"
 #include "CaptureManagerMediaRWModule.h"
-#include "VideoLiveLinkDeviceLog.h"
 #include "Serialization/JsonSerializer.h"
 
 #include "Settings/CaptureManagerSettings.h"
@@ -13,7 +12,7 @@
 
 #include "Utils/MediaPixelFormatConversions.h"
 
-DEFINE_LOG_CATEGORY(LogVideoLiveLinkDevice);
+DEFINE_LOG_CATEGORY_STATIC(LogVideoDeviceThumbnailExtractor, Log, All);
 
 namespace UE::CaptureManager
 {
@@ -65,13 +64,13 @@ TOptional<FTakeThumbnailData::FRawImage> FVideoDeviceThumbnailExtractor::Extract
 			else
 			{
 				FText ErrorText = TextureSampleResult.StealError();
-				UE_LOGF(LogVideoLiveLinkDevice, Warning, "Couldn't obtain the thumbnail from the video %ls : %ls", *InCurrentFile, *ErrorText.ToString());
+				UE_LOGF(LogVideoDeviceThumbnailExtractor, Warning, "Couldn't obtain the thumbnail from the video %ls : %ls", *InCurrentFile, *ErrorText.ToString());
 			}
 		}
 		else
 		{
 			FText ErrorText = VideoReaderResult.StealError();
-			UE_LOGF(LogVideoLiveLinkDevice, Warning, "Couldn't open video file %ls : %ls", *InCurrentFile, *ErrorText.ToString());
+			UE_LOGF(LogVideoDeviceThumbnailExtractor, Warning, "Couldn't open video file %ls : %ls", *InCurrentFile, *ErrorText.ToString());
 		}
 	}
 	
@@ -165,7 +164,7 @@ TArray<FColor> FVideoDeviceThumbnailExtractor::ConvertThumbnailFromSample(const 
 			break;
 		default:
 		{
-			UE_LOGF(LogVideoLiveLinkDevice, Warning, "Unsupported image format");
+			UE_LOGF(LogVideoDeviceThumbnailExtractor, Warning, "Unsupported image format");
 		}
 	}
 
@@ -191,7 +190,7 @@ TArray<FColor> FVideoDeviceThumbnailExtractor::ObtainThumbnailFromThirdPartyEnco
 	constexpr int32 NumChannels = 3;
 	if (ThumbnailNumBytes % NumChannels != 0)
 	{
-		UE_LOGF(LogVideoLiveLinkDevice, Warning, "Thumbnail raw data is malformed and the byte count is not a multiple of %d. Num bytes is %d", NumChannels, ThumbnailNumBytes);
+		UE_LOGF(LogVideoDeviceThumbnailExtractor, Warning, "Thumbnail raw data is malformed and the byte count is not a multiple of %d. Num bytes is %d", NumChannels, ThumbnailNumBytes);
 		return TArray<FColor>();
 	}
 

@@ -9,11 +9,9 @@
 #include "Utils/TakeDiscoveryExpressionParser.h"
 #include "Utils/VideoDeviceThumbnailExtractor.h"
 
-#include "VideoLiveLinkDeviceLog.h"
+DEFINE_LOG_CATEGORY_STATIC(LogMonoVideoIngestDevice, Log, All);
 
 #define LOCTEXT_NAMESPACE "MonoVideoDevice"
-
-DEFINE_LOG_CATEGORY(LogVideoLiveLinkDevice);
 
 namespace UE::MonoVideoLiveLinkDevice::Private
 {
@@ -97,7 +95,7 @@ void UMonoVideoIngestDevice::RunConvertAndUploadTake(const UIngestCapability_Pro
 
 			if (!This.IsValid())
 			{
-				UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to ingest take, the device has been destroyed");
+				UE_LOGF(LogMonoVideoIngestDevice, Warning, "Failed to ingest take, the device has been destroyed");
 				return;
 			}
 
@@ -244,7 +242,7 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 		FTakeDiscoveryExpressionParser TokenParser(FileNameFormat, FileName, UE::MonoVideoLiveLinkDevice::Private::Delimiters);
 		if (!TokenParser.Parse())
 		{
-			UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to match the specified format (%ls) with the video file (%ls)", *(FileNameFormat), *InCurrentTakeFile);
+			UE_LOGF(LogMonoVideoIngestDevice, Warning, "Failed to match the specified format (%ls) with the video file (%ls)", *(FileNameFormat), *InCurrentTakeFile);
 			return {};
 		}
 
@@ -282,7 +280,7 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 
 	if (Result.HasError())
 	{
-		UE_LOGF(LogVideoLiveLinkDevice, Error, "Failed to extract metadata for video file \"%ls\"", *FPaths::GetCleanFilename(InCurrentTakeFile));
+		UE_LOGF(LogMonoVideoIngestDevice, Error, "Failed to extract metadata for video file \"%ls\"", *FPaths::GetCleanFilename(InCurrentTakeFile));
 		return {};
 	}
 
@@ -296,12 +294,12 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 
 		if (!TakeMetadata.Video[0].TimecodeStart.IsSet())
 		{
-			UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to determine the timecode for the video file \"%ls\".", *FPaths::GetCleanFilename(InCurrentTakeFile));
+			UE_LOGF(LogMonoVideoIngestDevice, Warning, "Failed to determine the timecode for the video file \"%ls\".", *FPaths::GetCleanFilename(InCurrentTakeFile));
 		}
 
 		if (FMath::IsNearlyZero(TakeMetadata.Video[0].FrameRate))
 		{
-			UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to determine frame rate for video file: \"%ls\"", *FPaths::GetCleanFilename(InCurrentTakeFile));
+			UE_LOGF(LogMonoVideoIngestDevice, Warning, "Failed to determine frame rate for video file: \"%ls\"", *FPaths::GetCleanFilename(InCurrentTakeFile));
 		}
 	}
 
