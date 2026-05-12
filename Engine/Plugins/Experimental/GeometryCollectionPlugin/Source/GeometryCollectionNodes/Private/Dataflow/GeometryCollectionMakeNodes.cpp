@@ -119,6 +119,16 @@ void FMakePointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 
 /*--------------------------------------------------------------------------------------------------------*/
 
+FMakeBoxDataflowNode::FMakeBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Min);
+	RegisterInputConnection(&Max);
+	RegisterInputConnection(&Center);
+	RegisterInputConnection(&Size);
+	RegisterOutputConnection(&Box);
+}
+
 void FMakeBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<FBox>(&Box))
