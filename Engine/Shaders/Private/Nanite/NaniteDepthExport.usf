@@ -79,7 +79,8 @@ void DepthExport(uint2 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupIndex)
 
 	const uint PlatformConfig	= DepthExportConfig.x;
 	const uint PixelsWide		= DepthExportConfig.y;
-	const UlongType VisPixel	= VisBuffer64[PixelPos.xy];
+	const bool bInViewport = all(PixelPos.xy < ViewRect.zw);
+	const UlongType VisPixel = bInViewport ? VisBuffer64[PixelPos.xy] : (UlongType)0;
 
 	// Calculate the HTile tile index and scalarize.
 	const uint TileIndex = ToScalarMemory(ComputeTileOffset(PixelPos.xy, PixelsWide, PlatformConfig));
