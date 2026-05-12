@@ -86,6 +86,7 @@
 #include "SkeletalMesh/SkeletonEditingTool.h"
 #include "SkeletalMesh/SkinWeightsBindingTool.h"
 #include "SkeletalMesh/SkinWeightsPaintTool.h"
+#include "SkeletalMesh/SkeletalMeshVertexAttributePaintTool.h"
 #include "ToolTargets/SkeletalMeshToolTarget.h"
 #include "ToolTargets/SKMBackedDynaMeshComponentToolTarget.h"
 
@@ -379,7 +380,7 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 	}
 	if (bUseExperimentalAttributePaintTool)
 	{
-		RegisterTool(ToolManagerCommands.BeginMeshAttributePaintTool, TEXT("BeginMeshAttributePaintTool"), NewObject<UMeshAttributePaintToolV2Builder>());
+		RegisterTool(ToolManagerCommands.BeginMeshAttributePaintTool, TEXT("BeginMeshAttributePaintTool"), NewObject<USkeletalMeshVertexAttributePaintToolBuilder>());
 	}
 	else
 	{
