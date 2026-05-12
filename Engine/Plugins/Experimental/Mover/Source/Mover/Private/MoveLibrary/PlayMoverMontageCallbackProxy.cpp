@@ -92,7 +92,7 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 				// one will be not blend out. If more control is needed, PlayMontage will have to expose more options.
 				AnimRootMotionMove->MontageState.bEnableAutoBlendOut = MontageToPlay->CompositeSections.IsEmpty() || MontageToPlay->CompositeSections.Last().NextSectionName == NAME_None;
 #if !UE_BUILD_SHIPPING
-				AnimRootMotionMove->MontageState.Debug_MontageName = MontageToPlay ? MontageToPlay->GetFName() : NAME_None;
+				AnimRootMotionMove->MontageState.Debug_MontageName = MontageToPlay->GetFName();
 #endif
 				
 				float RemainingUnscaledMontageSeconds(0.f);
