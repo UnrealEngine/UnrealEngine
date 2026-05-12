@@ -401,6 +401,7 @@ void FMetasoundAssetBase::UpdateAndRegisterForSerialization(const Metasound::Fro
 		return;
 	}
 
+	FDocumentIDGenerator::FScopeDeterminism DeterminismScope(true);
 	UpdateAndRegisterReferencesForSerialization(InCookOptions);
 
 	UObject* Owner = GetOwningAsset();
