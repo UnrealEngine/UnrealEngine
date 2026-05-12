@@ -22,13 +22,17 @@ public class ASDTool : ModuleRules
 			"RenderCore",
 			"RHI",
 			"RHICore",
-			"D3D12RHI",
 			"PakFile",
 			"PakFileUtilities",
 			"SQLiteCore"
 		});
 
 		bEnableExceptions = true;
+
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
+		{
+			PrivateDependencyModuleNames.Add("D3D12RHI");
+		}
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
