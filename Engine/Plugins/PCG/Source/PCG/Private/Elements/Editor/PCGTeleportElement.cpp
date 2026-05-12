@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Elements/PCGTeleportElement.h"
+#include "Elements/Editor/PCGTeleportElement.h"
 
 #include "PCGContext.h"
 #include "PCGPin.h"
