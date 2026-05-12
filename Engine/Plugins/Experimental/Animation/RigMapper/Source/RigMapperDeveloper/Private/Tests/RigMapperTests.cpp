@@ -768,14 +768,6 @@ bool RigMapperLinkedDefinitionsTest::RunTest(const FString& InParameters)
 		return false;
 	}
 
-	const TArray<TPair<FString, FString>>& PairedOutputs = RigMapperDefinitions1.Last()->Outputs.Array();
-	const TArray<FRigMapperFeature::FBakedInput> BakedInputs = LinkedDefinitions1->GetBakedInputs(PairedOutputs);
-	if (BakedInputs.Num() != PairedOutputs.Num())
-	{
-		UE_LOGF(LogRigMapperTest, Error, "The number of baked inputs do not match the expected number of outputs")
-			return false;
-	}
-
 	// no explicit test for GetBakedInputRec here
 
 	UE_LOGF(LogRigMapperTest, Log, "Starting RigMapperLinkedDefinitionsTest2: No error or warning expected");

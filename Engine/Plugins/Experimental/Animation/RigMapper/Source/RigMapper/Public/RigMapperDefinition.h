@@ -537,15 +537,13 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
 	UE_API bool AreLinkedDefinitionsValid() const;
-
-	UE_API TArray<FRigMapperFeature::FBakedInput> GetBakedInputs(const TArray<TPair<FString, FString>>& PairedOutputs);
 	
 	UE_API bool GetBakedInputRec(const FString& InputName, const int32 DefinitionIndex, FRigMapperFeature::FBakedInput& OutBakedInput, bool& bOutMissingIsNotNullOutput);
 	
 private:
 	bool AddBakedInputFeature(const TSharedPtr<FRigMapperFeature>& Feature) const;
 	
-	void AddBakedInputs(const TArray<FRigMapperFeature::FBakedInput>& BakedInputs, const TArray<TPair<FString, FString>>& PairedOutputs) const;
+	void AddBakedInputs(const TArray<FRigMapperFeature::FBakedInput>& BakedInputs, const TArray<int32>& BakedOutputIndices, const TArray<TPair<FString, FString>>& PairedOutputs) const;
 	// todo: helper functions to bake to new / existing asset
 	// todo: helper function to import/export from/to json files
 
