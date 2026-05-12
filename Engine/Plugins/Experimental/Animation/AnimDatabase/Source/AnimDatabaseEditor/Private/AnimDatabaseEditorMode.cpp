@@ -264,6 +264,70 @@ namespace UE::AnimDatabase::Editor
 			}
 		}
 
+		// Re-build frames / frame ranges / frame attributes
+
+		if (bQueryUpdated)
+		{
+			const int32 FramesNum = Database->Query->AdditionalFrames.Num();
+			FramesObjects.SetNum(FramesNum);
+			FramesNames.SetNum(FramesNum);
+
+			const int32 FrameRangesNum = Database->Query->AdditionalFrameRanges.Num();
+			FrameRangesObjects.SetNum(FrameRangesNum);
+			FrameRangeNames.SetNum(FrameRangesNum);
+
+			const int32 FrameAttributesNum = Database->Query->AdditionalFrameAttributes.Num();
+			FrameAttributeObjects.SetNum(FrameAttributesNum);
+			FrameAttributeTypes.SetNum(FrameAttributesNum);
+			FrameAttributeNames.SetNum(FrameAttributesNum);
+
+			if (FramesNum > 0 || FrameRangesNum > 0 || FrameAttributesNum > 0)
+			{
+				FScopedSlowTask SlowTask(0.0f, LOCTEXT("RebuildingFrameAttributes", "Rebuilding Additional Frames / Frame Ranges / Frame Attributes in Database"));
+				SlowTask.MakeDialog();
+
+				for (int32 FramesIdx = 0; FramesIdx < FramesNum; FramesIdx++)
+				{
+					FramesObjects[FramesIdx] = UAnimDatabaseFramesLibrary::MakeFramesFromFunction(
+						Database, Database->Query->QueryRanges, Database->Query->AdditionalFrames[FramesIdx].Frames);
+
+					if (!FramesObjects[FramesIdx].IsValid())
+					{
+						FramesObjects[FramesIdx] = UAnimDatabaseFramesLibrary::MakeEmptyFrames();
+					}
+
+					FramesNames[FramesIdx] = Database->Query->AdditionalFrames[FramesIdx].Name;
+				}
+
+				for (int32 FrameRangesIdx = 0; FrameRangesIdx < FrameRangesNum; FrameRangesIdx++)
+				{
+					FrameRangesObjects[FrameRangesIdx] = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(
+						Database, Database->Query->QueryRanges, Database->Query->AdditionalFrameRanges[FrameRangesIdx].FrameRanges);
+
+					if (!FrameRangesObjects[FrameRangesIdx].IsValid())
+					{
+						FrameRangesObjects[FrameRangesIdx] = UAnimDatabaseFrameRangesLibrary::MakeEmptyFrameRanges();
+					}
+
+					FrameRangeNames[FrameRangesIdx] = Database->Query->AdditionalFrameRanges[FrameRangesIdx].Name;
+				}
+
+				for (int32 FrameAttributeIdx = 0; FrameAttributeIdx < FrameAttributesNum; FrameAttributeIdx++)
+				{
+					FrameAttributeObjects[FrameAttributeIdx] = UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(
+						Database, Database->Query->QueryRanges, Database->Query->AdditionalFrameAttributes[FrameAttributeIdx].FrameAttribute);
+
+					if (!FrameAttributeObjects[FrameAttributeIdx].IsValid())
+					{
+						FrameAttributeObjects[FrameAttributeIdx] = UAnimDatabaseFrameAttributeLibrary::MakeEmptyFrameAttribute();
+					}
+
+					FrameAttributeTypes[FrameAttributeIdx] = FrameAttributeObjects[FrameAttributeIdx].Type;
+					FrameAttributeNames[FrameAttributeIdx] = Database->Query->AdditionalFrameAttributes[FrameAttributeIdx].Name;
+				}
+			}
+		}
+
 		// If selection has changed or additional frames/frame ranges has changed update tracks
 
 		if (bSelectedRangesUpdated)
@@ -333,17 +397,16 @@ namespace UE::AnimDatabase::Editor
 					}
 				}
 
-				const int32 AdditionalFramesNum = Database->Query->AdditionalTimelineFrames.Num();
+				const int32 AdditionalFramesNum = FramesObjects.Num();
 				for (int32 AdditionalIdx = 0; AdditionalIdx < AdditionalFramesNum; AdditionalIdx++)
 				{
-					const FAnimDatabaseFrames AdditionalFrames = Database->Query->AdditionalTimelineFramesObjects[AdditionalIdx];
-					if (AdditionalFrames.IsValid())
+					if (FramesObjects[AdditionalIdx].IsValid())
 					{
-						const FAnimDatabaseFrames SequenceAdditionalFrames = UAnimDatabaseFrameRangesLibrary::FramesFrameRangesIntersection(AdditionalFrames, SequenceRanges);
+						const FAnimDatabaseFrames SequenceAdditionalFrames = UAnimDatabaseFrameRangesLibrary::FramesFrameRangesIntersection(FramesObjects[AdditionalIdx], SequenceRanges);
 
 						if (SequenceAdditionalFrames.IsValid() && !SequenceAdditionalFrames.FrameSet->IsEmpty())
 						{
-							TrackFrames.Add(Database->Query->AdditionalTimelineFrames[AdditionalIdx]->GetFName());
+							TrackFrames.Add(FramesNames[AdditionalIdx]);
 							TrackFramesStruct.Add(SequenceAdditionalFrames);
 						}
 					}
@@ -370,17 +433,16 @@ namespace UE::AnimDatabase::Editor
 					}
 				}
 
-				const int32 AdditionalFrameRangesNum = Database->Query->AdditionalTimelineFrameRangesObjects.Num();
+				const int32 AdditionalFrameRangesNum = FrameRangesObjects.Num();
 				for (int32 AdditionalIdx = 0; AdditionalIdx < AdditionalFrameRangesNum; AdditionalIdx++)
 				{
-					const FAnimDatabaseFrameRanges AdditionalFrameRanges = Database->Query->AdditionalTimelineFrameRangesObjects[AdditionalIdx];
-					if (AdditionalFrameRanges.IsValid())
+					if (FrameRangesObjects[AdditionalIdx].IsValid())
 					{
-						const FAnimDatabaseFrameRanges SequenceAdditionalFrameRanges = UAnimDatabaseFrameRangesLibrary::FrameRangesIntersection(AdditionalFrameRanges, SequenceRanges);
+						const FAnimDatabaseFrameRanges SequenceAdditionalFrameRanges = UAnimDatabaseFrameRangesLibrary::FrameRangesIntersection(FrameRangesObjects[AdditionalIdx], SequenceRanges);
 
 						if (SequenceAdditionalFrameRanges.IsValid() && !SequenceAdditionalFrameRanges.FrameRangeSet->IsEmpty())
 						{
-							TrackFrameRanges.Add(Database->Query->AdditionalTimelineFrameRanges[AdditionalIdx]->GetFName());
+							TrackFrameRanges.Add(FrameRangeNames[AdditionalIdx]);
 							TrackFrameRangesStruct.Add(SequenceAdditionalFrameRanges);
 						}
 					}
@@ -407,17 +469,16 @@ namespace UE::AnimDatabase::Editor
 					}
 				}
 
-				const int32 AdditionalFrameAttributeNum = Database->Query->AdditionalTimelineFrameAttributeObjects.Num();
+				const int32 AdditionalFrameAttributeNum = FrameAttributeObjects.Num();
 				for (int32 AdditionalIdx = 0; AdditionalIdx < AdditionalFrameAttributeNum; AdditionalIdx++)
 				{
-					const FAnimDatabaseFrameAttribute AdditionalFrameAttribute = Database->Query->AdditionalTimelineFrameAttributeObjects[AdditionalIdx];
-					if (AdditionalFrameAttribute.IsValid())
+					if (FrameAttributeObjects[AdditionalIdx].IsValid())
 					{
-						const FAnimDatabaseFrameAttribute SequenceAdditionalFrameAttribute = UAnimDatabaseFrameAttributeLibrary::FrameAttributeIntersection(AdditionalFrameAttribute, SequenceRanges);
+						const FAnimDatabaseFrameAttribute SequenceAdditionalFrameAttribute = UAnimDatabaseFrameAttributeLibrary::FrameAttributeIntersection(FrameAttributeObjects[AdditionalIdx], SequenceRanges);
 
 						if (SequenceAdditionalFrameAttribute.IsValid() && !SequenceAdditionalFrameAttribute.FrameAttribute->IsEmpty())
 						{
-							TrackFrameAttributes.Add(Database->Query->AdditionalTimelineFrameAttributes[AdditionalIdx]->GetFName());
+							TrackFrameAttributes.Add(FrameAttributeNames[AdditionalIdx]);
 							TrackFrameAttributesStruct.Add(SequenceAdditionalFrameAttribute);
 						}
 					}
@@ -491,7 +552,7 @@ namespace UE::AnimDatabase::Editor
 
 		Database->GetBoneParents(BoneParents);
 		const int32 BoneNum = Database->GetBoneNum();
-		PoseState.CurrPoseData->Resize(CharacterNum, BoneNum);
+		PoseState.CurrPoseData->Resize(CharacterNum, BoneNum, FrameAttributeTypes, FrameAttributeNames);
 		PoseState.PoseGlobalBoneData->Resize(CharacterNum, BoneNum);
 
 		Database->WaitForCompressionOnAnimSequences(CharacterSequenceIndices);
@@ -501,7 +562,8 @@ namespace UE::AnimDatabase::Editor
 			Database->SamplePoseData(
 				PoseState.CurrPoseData->View(),
 				CharacterSequenceIndices,
-				CharacterRangeTimes);
+				CharacterRangeTimes,
+				FrameAttributeObjects);
 
 			for (int32 CharacterIdx = 0; CharacterIdx < CharacterNum; CharacterIdx++)
 			{
@@ -518,7 +580,8 @@ namespace UE::AnimDatabase::Editor
 			Database->SamplePoseData(
 				PoseState.CurrPoseData->View(),
 				CharacterSequenceIndices,
-				CharacterRangeTimes);
+				CharacterRangeTimes,
+				FrameAttributeObjects);
 		}
 
 		AccumulatedRootLocations = PoseState.CurrPoseData->RootData.RootLocations;

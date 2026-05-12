@@ -116,9 +116,9 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 		const int32 RequiredBoneNum = ActiveController->AutoEncoder->AutoEncodedRequiredBoneIndices.Num();
 
-		PrevPoseData.Resize(1, RequiredBoneNum, ActiveController->AutoEncoder->GetAttributeTypes());
-		CurrPoseData.Resize(1, RequiredBoneNum, ActiveController->AutoEncoder->GetAttributeTypes());
-		OutputPoseData.Resize(1, RequiredBoneNum, ActiveController->AutoEncoder->GetAttributeTypes());
+		PrevPoseData.Resize(1, RequiredBoneNum, ActiveController->AutoEncoder->GetAttributeTypes(), ActiveController->AutoEncoder->GetAttributeNames());
+		CurrPoseData.Resize(1, RequiredBoneNum, ActiveController->AutoEncoder->GetAttributeTypes(), ActiveController->AutoEncoder->GetAttributeNames());
+		OutputPoseData.Resize(1, RequiredBoneNum, ActiveController->AutoEncoder->GetAttributeTypes(), ActiveController->AutoEncoder->GetAttributeNames());
 
 		ActiveController->AutoEncoder->SetDefaultPoseData(PrevPoseData.View(), ActiveController->AutoEncoder->AutoEncodedRequiredBoneIndices);
 		ActiveController->AutoEncoder->SetDefaultPoseData(CurrPoseData.View(), ActiveController->AutoEncoder->AutoEncodedRequiredBoneIndices);

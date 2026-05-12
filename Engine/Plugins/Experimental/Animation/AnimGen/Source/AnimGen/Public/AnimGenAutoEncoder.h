@@ -55,6 +55,7 @@ public:
 		const FAnimDatabasePoseState& InReconstructedPoseState,
 		const UAnimDatabase* InDatabase,
 		const FAnimDatabaseFrameRanges& InFrameRanges,
+		const FTransform& RangeViewportTransform,
 		const UAnimGenAutoEncoder* InAutoEncoder,
 		const int32 CharacterIdx,
 		const int32 SequenceIdx,
@@ -399,12 +400,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Data")
 	TArray<FAnimDatabaseFrameAttributeEntry> FrameAttributes;
 
-	/** Cached names for FrameAttributes */
-	TArray<FName> FrameAttributeNames;
-
-	/** Cached frame objects for FrameAttributes */
-	TArray<FAnimDatabaseFrameAttribute> FrameAttributeObjects;
-
 public:
 
 	/** The encoding size used by the auto-encoder to compress the pose  */
@@ -473,9 +468,14 @@ public:
 
 public:
 
+
+	/** Custom database debug draw object that can be used to add additional debug draw behavior */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Debug Draw")
+	TObjectPtr<UAnimDatabaseDebugDraw> DatabaseDebugDrawer;
+
 	/** Custom debug draw object that can be used to add additional debug draw behavior */
 	UPROPERTY(EditAnywhere, Instanced, Category = "Debug Draw")
-	TObjectPtr<UAnimGenAutoEncoderDebugDraw> DebugDrawer;
+	TObjectPtr<UAnimGenAutoEncoderDebugDraw> AutoEncoderDebugDrawer;
 
 #endif
 
@@ -809,6 +809,7 @@ public:
 		const FAnimDatabasePoseState& InReconstructedPoseState,
 		const UAnimDatabase* InDatabase,
 		const FAnimDatabaseFrameRanges& InFrameRanges,
+		const FTransform& RangeViewportTransform,
 		const UAnimGenAutoEncoder* InAutoEncoder,
 		const int32 CharacterIdx,
 		const int32 SequenceIdx,
@@ -853,6 +854,7 @@ public:
 		const FAnimDatabasePoseState& InReconstructedPoseState,
 		const UAnimDatabase* InDatabase,
 		const FAnimDatabaseFrameRanges& InFrameRanges,
+		const FTransform& RangeViewportTransform,
 		const UAnimGenAutoEncoder* InAutoEncoder,
 		const int32 CharacterIdx,
 		const int32 SequenceIdx,

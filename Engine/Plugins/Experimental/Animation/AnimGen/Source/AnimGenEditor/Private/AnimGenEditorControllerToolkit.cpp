@@ -957,7 +957,7 @@ namespace UE::AnimGen::Editor
 				// object for each sequence based on what we previous computed in SequenceStarts and SequenceLengths
 
 				UE::AnimDatabase::FPoseData PoseData;
-				PoseData.Resize(DatabaseTotalFrameNum, RequiredBoneNum, TrainingAutoEncoder->GetAttributeTypes());
+				PoseData.Resize(DatabaseTotalFrameNum, RequiredBoneNum, TrainingAutoEncoder->GetAttributeTypes(), TrainingAutoEncoder->GetAttributeNames());
 
 				// In parallel we are going to sample each animation sequence in the database and write it into slices of the PoseData object.
 

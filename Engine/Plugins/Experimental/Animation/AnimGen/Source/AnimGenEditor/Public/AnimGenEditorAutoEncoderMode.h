@@ -63,10 +63,9 @@ namespace UE::AnimGen::Editor
 		int32 CurrentContentHash = 0;
 
 		bool bAutoEncoderValid = false;
-		TArray<FAnimDatabaseFrameAttributeEntry> FrameAttributeEntries;
-		TArray<FAnimDatabaseFrameAttribute> FrameAttributes;
+		TArray<FAnimDatabaseFrameAttribute> FrameAttributeObjects;
 		TArray<EAnimDatabaseAttributeType> FrameAttributeTypes;
-		int32 FrameAttributesDatabaseContentHash = 0;
+		TArray<FName> FrameAttributeNames;
 
 		TSharedPtr<UE::Learning::FNeuralNetworkInference> EncoderInference;
 		TSharedPtr<UE::Learning::FNeuralNetworkInference> DecoderInference;

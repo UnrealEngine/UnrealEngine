@@ -856,7 +856,7 @@ namespace UE::AnimGen::Editor
 				TrainingDatabase->WaitForCompressionOnAnimSequencesFromArrayView(RangeSequenceIndices);
 
 				AnimDatabase::FPoseData PoseData;
-				PoseData.Resize(TotalFrameNum, BoneNum, AutoEncoder->GetAttributeTypes());
+				PoseData.Resize(TotalFrameNum, BoneNum, AutoEncoder->GetAttributeTypes(), AutoEncoder->GetAttributeNames());
 
 				{
 					FScopedSlowTask SlowTask(0.0f, LOCTEXT("SamplingAnimationData", "Sampling Animation Data"));

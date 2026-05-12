@@ -2276,7 +2276,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalFrameAttributesFromArrayVi
 	const int32 RequiredBoneNum = RequiredIndices.Num();
 
 	UE::AnimDatabase::FPoseData PoseData;
-	PoseData.Resize(TotalFrameNum, RequiredBoneNum);
+	PoseData.Resize(TotalFrameNum, RequiredBoneNum, {}, {});
 
 	Database->WaitForCompressionOnAnimSequencesFromArrayView(FrameRanges.FrameRangeSet->GetEntrySequences());
 
@@ -2537,7 +2537,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalTransformFrameAttributesFr
 	// Extract Pose Data
 
 	UE::AnimDatabase::FPoseData PoseData;
-	PoseData.Resize(TotalFrameNum, BoneIndexNum);
+	PoseData.Resize(TotalFrameNum, BoneIndexNum, {}, {});
 
 	Database->WaitForCompressionOnAnimSequencesFromArrayView(FrameRanges.FrameRangeSet->GetEntrySequences());
 
@@ -2956,7 +2956,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalFrameAttributesFromArrayV
 	const int32 RequiredBoneNum = RequiredIndices.Num();
 
 	UE::AnimDatabase::FPoseData PoseData;
-	PoseData.Resize(TotalFrameNum, RequiredBoneNum);
+	PoseData.Resize(TotalFrameNum, RequiredBoneNum, {}, {});
 
 	Database->WaitForCompressionOnAnimSequencesFromArrayView(FrameRanges.FrameRangeSet->GetEntrySequences());
 
@@ -3199,7 +3199,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalFrameAttributesFromArrayV
 	const int32 RequiredBoneNum = RequiredIndices.Num();
 
 	UE::AnimDatabase::FPoseData PoseData;
-	PoseData.Resize(TotalFrameNum, RequiredBoneNum);
+	PoseData.Resize(TotalFrameNum, RequiredBoneNum, {}, {});
 
 	Database->WaitForCompressionOnAnimSequencesFromArrayView(FrameRanges.FrameRangeSet->GetEntrySequences());
 
@@ -4044,7 +4044,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLo
 
 	UE::AnimDatabase::FPoseData PoseData;
 	UE::AnimDatabase::FPoseGlobalBoneData PoseGlobalBoneData;
-	PoseData.Resize(FrameRanges.FrameRangeSet->GetTotalFrameNum(), BoneNum);
+	PoseData.Resize(FrameRanges.FrameRangeSet->GetTotalFrameNum(), BoneNum, {}, {});
 	PoseGlobalBoneData.Resize(FrameRanges.FrameRangeSet->GetTotalFrameNum(), BoneNum);
 
 	Database->WaitForCompressionOnAnimSequencesFromArrayView(FrameRanges.FrameRangeSet->GetEntrySequences());
@@ -4153,7 +4153,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalDi
 
 	UE::AnimDatabase::FPoseData PoseData;
 	UE::AnimDatabase::FPoseGlobalBoneData PoseGlobalBoneData;
-	PoseData.Resize(FrameRanges.FrameRangeSet->GetTotalFrameNum(), BoneNum);
+	PoseData.Resize(FrameRanges.FrameRangeSet->GetTotalFrameNum(), BoneNum, {}, {});
 	PoseGlobalBoneData.Resize(FrameRanges.FrameRangeSet->GetTotalFrameNum(), BoneNum);
 
 	Database->WaitForCompressionOnAnimSequencesFromArrayView(FrameRanges.FrameRangeSet->GetEntrySequences());

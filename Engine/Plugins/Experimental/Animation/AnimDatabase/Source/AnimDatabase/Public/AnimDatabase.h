@@ -372,25 +372,16 @@ public:
 #if WITH_EDITORONLY_DATA
 
 	/** Additional Frames to display in the timeline */
-	UPROPERTY(EditAnywhere, Instanced, Category = "Timeline")
-	TArray<TObjectPtr<UAnimDatabaseFramesFunction>> AdditionalTimelineFrames;
+	UPROPERTY(EditAnywhere, Category = "Timeline")
+	TArray<FAnimDatabaseFramesEntry> AdditionalFrames;
 
-	/** Addition Frame Ranges to display in the timeline */
-	UPROPERTY(EditAnywhere, Instanced, Category = "Timeline")
-	TArray<TObjectPtr<UAnimDatabaseFrameRangesFunction>> AdditionalTimelineFrameRanges;
+	/** Additional Frame Ranges to display in the timeline */
+	UPROPERTY(EditAnywhere, Category = "Timeline")
+	TArray<FAnimDatabaseFrameRangesEntry> AdditionalFrameRanges;
 
-	/** Addition Frame Attributes to display in the timeline */
-	UPROPERTY(EditAnywhere, Instanced, Category = "Timeline")
-	TArray<TObjectPtr<UAnimDatabaseFrameAttributeFunction>> AdditionalTimelineFrameAttributes;
-
-	/** Cached frames objects for AdditionalTimelineFrames */
-	TArray<FAnimDatabaseFrames> AdditionalTimelineFramesObjects;
-
-	/** Cached frame ranges objects for AdditionalTimelineFrameRanges */
-	TArray<FAnimDatabaseFrameRanges> AdditionalTimelineFrameRangesObjects;
-
-	/** Cached frame attribute objects for AdditionalTimelineFrameAttributes */
-	TArray<FAnimDatabaseFrameAttribute> AdditionalTimelineFrameAttributeObjects;
+	/** Additional Frame Attributes to display in the timeline */
+	UPROPERTY(EditAnywhere, Category = "Timeline")
+	TArray<FAnimDatabaseFrameAttributeEntry> AdditionalFrameAttributes;
 
 public:
 
@@ -2482,6 +2473,47 @@ public:
 		const int32 RangeStart, 
 		const int32 RangeLength,
 		const FLinearColor& IdentifierColor);
+
+#endif
+};
+
+/** Debug Draw class for drawing attributes */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Attributes"))
+class UAnimDatabaseDebugDraw_Attributes : public UAnimDatabaseDebugDraw
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Spacing for text lines vertically */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float VerticalSpacing = 16.0f;
+
+	/** Pixel offset to display the properties */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float PropertyHorizontalOffset = 250.0f;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	virtual void DrawDebug_Implementation(
+		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
+		const FAnimDatabasePoseState& InPoseState,
+		const UAnimDatabase* InDatabase,
+		const FAnimDatabaseFrameRanges& InFrameRanges,
+		const FTransform& RangeViewportTransform,
+		const int32 CharacterIdx,
+		const int32 SequenceIdx,
+		const float SequenceTime,
+		const int32 RangeStart,
+		const int32 RangeLength,
+		const FLinearColor& IdentifierColor) override;
 
 #endif
 };
