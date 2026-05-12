@@ -664,15 +664,15 @@ public:
 		float SnapMovement = 0.0f;
 		// Clamp the selection into the track
 		float SelectionBeginLocalPositionX = static_cast<float>(TrackGeom.AbsoluteToLocal(SelectionBeginPosition).X);
-		const float ClampedEnd = FMath::Clamp(SelectionBeginLocalPositionX + static_cast<float>(NodeGroupSize.X), LocalTrackMin, LocalTrackMax);
+		const float ClampedEnd = FMath::Clamp(SelectionBeginLocalPositionX + NodeGroupWidth, LocalTrackMin, LocalTrackMax);
 		const float ClampedBegin = FMath::Clamp(SelectionBeginLocalPositionX, LocalTrackMin, LocalTrackMax);
 		if(ClampedBegin > SelectionBeginLocalPositionX)
 		{
 			SelectionBeginLocalPositionX = ClampedBegin;
 		}
-		else if(ClampedEnd < SelectionBeginLocalPositionX + static_cast<float>(NodeGroupSize.X))
+		else if(ClampedEnd < SelectionBeginLocalPositionX + NodeGroupWidth)
 		{
-			SelectionBeginLocalPositionX = ClampedEnd - static_cast<float>(NodeGroupSize.X);
+			SelectionBeginLocalPositionX = ClampedEnd - NodeGroupWidth;
 		}
 
 		SelectionBeginPosition.X = TrackGeom.LocalToAbsolute(FVector2D(SelectionBeginLocalPositionX, 0.0f)).X;
@@ -860,7 +860,7 @@ public:
 	TArray<float>						NodeTimeOffsets;		// Time offsets from the beginning of the selection to the nodes.
 	TArray<float>						NodeXOffsets;			// Offsets in X from the widget position to the scrub handle for each node.
 	FVector2D							NodeGroupPosition;		// Position of the beginning of the selection
-	FVector2D							NodeGroupSize;			// Size of the entire selection
+	float								NodeGroupWidth;			// Horizontal size of the selection in track-local pixels
 	TSharedPtr<SWidget>					Decorator;				// The widget to display when dragging
 	float								SelectionTimeLength;	// Length of time that the selection covers
 	int32								TrackSpan;				// Number of tracks that the selection spans
@@ -875,7 +875,7 @@ public:
 		class UAnimSequenceBase*					InSequence, 
 		const FVector2D&							CursorPosition, 
 		const FVector2D&							SelectionScreenPosition, 
-		const FVector2D&							SelectionSize, 
+		float										SelectionWidth, 
 		float&										CurrentDragXPosition, 
 		FPanTrackRequest&							RequestTrackPanDelegate, 
 		FOnSnapPosition&							OnSnapPosition,
@@ -890,7 +890,7 @@ public:
 		Operation->OnNodesBeingDragged = OnNodesBeingDragged;
 
 		Operation->NodeGroupPosition = SelectionScreenPosition;
-		Operation->NodeGroupSize = SelectionSize;
+		Operation->NodeGroupWidth = SelectionWidth;
 		Operation->DragOffset = SelectionScreenPosition - CursorPosition;
 		Operation->OnSnapPosition = OnSnapPosition;
 		Operation->Decorator = Decorator;
@@ -932,8 +932,9 @@ public:
 			FTrackClampInfo Info;
 			Info.NotifyTrack = NotifyTracks[i];
 			const FGeometry& CachedGeometry = Info.NotifyTrack->GetCachedGeometry();
+			// Use absolute size to keep TrackSnapTestPos in absolute space alongside TrackPos.
 			Info.TrackPos = static_cast<int32>(CachedGeometry.AbsolutePosition.Y);
-			Info.TrackSnapTestPos = Info.TrackPos + static_cast<int32>(CachedGeometry.Size.Y / 2);
+			Info.TrackSnapTestPos = Info.TrackPos + static_cast<int32>(CachedGeometry.GetAbsoluteSize().Y / 2);
 			Operation->ClampInfos.Add(Info);
 		}
 
@@ -2417,7 +2418,8 @@ void SAnimNotifyTrack::HandleNodeDrop(TSharedPtr<SAnimNotifyNode> Node, float Of
 		UBlendSpace::UpdateBlendSpacesUsingAnimSequence(Sequence);
 	}
 
-	const float LocalX = static_cast<float>(GetCachedGeometry().AbsoluteToLocal(Node->GetScreenPosition() + Offset).X);
+	// Apply the local-space Offset after converting the absolute screen position to local.
+	const float LocalX = static_cast<float>(GetCachedGeometry().AbsoluteToLocal(Node->GetScreenPosition()).X + Offset);
 	const float SnapTime = Node->GetLastSnappedTime();
 	const float Time = SnapTime != -1.0f ? SnapTime : GetCachedScaleInfo().LocalXToInput(LocalX);
 	Node->NodeObjectInterface->HandleDrop(Sequence, Time, TrackIndex);
@@ -3119,18 +3121,27 @@ FReply SAnimNotifyPanel::OnNotifyNodeDragStarted(TArray<TSharedPtr<SAnimNotifyNo
 		Track->DisconnectSelectedNodesForDrag(Nodes);
 	}
 
-	FBox2D OverlayBounds(Nodes[0]->GetScreenPosition(), Nodes[0]->GetScreenPosition() + FVector2D(Nodes[0]->GetDurationSize(), 0.0f));
-	for(int32 Idx = 1 ; Idx < Nodes.Num() ; ++Idx)
+	const FGeometry& PanelGeometry = GetCachedGeometry();
+
+	// Absolute screen-space top-left of the selection — used downstream for cursor-relative drag tracking.
+	FVector2D OverlayOrigin = Nodes[0]->GetScreenPosition();
+
+	// Track-local horizontal width of the selection — used downstream for track-local clamping math.
+	const float FirstNodeLocalX = PanelGeometry.AbsoluteToLocal(OverlayOrigin).X;
+	float LocalMinX = FirstNodeLocalX;
+	float LocalMaxX = FirstNodeLocalX + Nodes[0]->GetDurationSize();
+
+	for (int32 Idx = 1; Idx < Nodes.Num(); ++Idx)
 	{
-		TSharedPtr<SAnimNotifyNode> Node = Nodes[Idx];
-		FVector2D NodePosition = Node->GetScreenPosition();
-		float NodeDuration = Node->GetDurationSize();
+		const TSharedPtr<SAnimNotifyNode>& Node = Nodes[Idx];
+		const FVector2D NodeAbsPos = Node->GetScreenPosition();
+		const float NodeLocalX = PanelGeometry.AbsoluteToLocal(NodeAbsPos).X;
+		const float NodeDuration = Node->GetDurationSize();
 
-		OverlayBounds += FBox2D(NodePosition, NodePosition + FVector2D(NodeDuration, 0.0f));
+		OverlayOrigin = FVector2D::Min(OverlayOrigin, NodeAbsPos);
+		LocalMinX = FMath::Min(LocalMinX, NodeLocalX);
+		LocalMaxX = FMath::Max(LocalMaxX, NodeLocalX + NodeDuration);
 	}
-
-	const FVector2D OverlayOrigin = OverlayBounds.Min;
-	const FVector2D OverlayExtents = OverlayBounds.GetSize();
 
 	const FSlateRenderTransform InvTrackTransform = GetCachedGeometry().GetAccumulatedRenderTransform().Inverse();
 	
@@ -3147,7 +3158,7 @@ FReply SAnimNotifyPanel::OnNotifyNodeDragStarted(TArray<TSharedPtr<SAnimNotifyNo
 
 	FPanTrackRequest PanRequestDelegate = FPanTrackRequest::CreateSP(this, &SAnimNotifyPanel::PanInputViewRange);
 	FOnUpdatePanel UpdateDelegate = FOnUpdatePanel::CreateSP(this, &SAnimNotifyPanel::RequestUpdate);
-	return FReply::Handled().BeginDragDrop(FNotifyDragDropOp::New(Nodes, NodeDragDecorator, NotifyAnimTracks, Sequence, ScreenCursorPos, OverlayOrigin, OverlayExtents, CurrentDragXPosition, PanRequestDelegate, OnSnapPosition, UpdateDelegate, OnNotifyNodesBeingDragged));
+	return FReply::Handled().BeginDragDrop(FNotifyDragDropOp::New(Nodes, NodeDragDecorator, NotifyAnimTracks, Sequence, ScreenCursorPos, OverlayOrigin, LocalMaxX - LocalMinX, CurrentDragXPosition, PanRequestDelegate, OnSnapPosition, UpdateDelegate, OnNotifyNodesBeingDragged));
 }
 
 float SAnimNotifyPanel::GetSequenceLength() const

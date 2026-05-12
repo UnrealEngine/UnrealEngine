@@ -17,7 +17,7 @@ const FAnimModel::FSnapType FAnimModel::FSnapType::Frames("Frames", LOCTEXT("Fra
 	FFrameRate FrameRate = InModel.GetFrameRate();
 	if(FrameRate.IsValid())
 	{
-		return (double)FrameRate.AsFrameNumber(InTime).Value;
+		return FrameRate.AsSeconds(FrameRate.AsFrameTime(InTime).RoundToFrame());
 	}
 	
 	return InTime;
