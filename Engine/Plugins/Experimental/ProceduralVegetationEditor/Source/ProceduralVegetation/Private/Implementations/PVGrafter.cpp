@@ -165,6 +165,18 @@ namespace PVGrafter
 			}
 		};
 
+		using FBranchSegmentKey = TPair<int32, int32>;
+		const auto MakeBranchSegmentKey = [](int32 A, int32 B) ->FBranchSegmentKey { return FBranchSegmentKey(FMath::Min(A, B), FMath::Max(A, B)); };
+
+		struct FInterpolatedPointValue
+		{
+			float PointAlpha;
+			int32 AttachmentPointIndex;
+		};
+
+		TMap<FBranchSegmentKey, TArray<FInterpolatedPointValue>> InterpolatedPoints;
+		InterpolatedPoints.Reserve(AttachmentPoints.Num());
+
 		for (const auto& AttachmentPoint : AttachmentPoints)
 		{
 			const int32 MaxBudNumber = *Algo::MaxElement(BudNumberAttribute);
@@ -191,22 +203,36 @@ namespace PVGrafter
 			}
 			else
 			{
-				AttachmentPointIndex = PV::Utilities::AddInterpolatedPointToCollection(
-					OutCollection,
-					AttachmentPoint.BranchIndex,
-					AttachmentPoint.PointIndexA,
-					AttachmentPoint.PointIndexB,
-					AttachmentPoint.PointAlpha,
-					CurrentBudNumber);
+				const auto BranchSegmentKey = MakeBranchSegmentKey(AttachmentPoint.PointIndexA, AttachmentPoint.PointIndexB);
+				TArray<FInterpolatedPointValue>& InterpolatedPointValues = InterpolatedPoints.FindOrAdd(BranchSegmentKey);
 
-				CurrentBudNumber++;
-
-				auto& Points = BranchPointsAttribute[AttachmentPoint.BranchIndex];
-				Points.Add(AttachmentPointIndex);
-				Points.Sort([PointLengthFromRootAttribute](const int32& A, const int32& B)
+				const FInterpolatedPointValue* ExistingValue = InterpolatedPointValues.FindByPredicate(
+					[&](const auto& X) { return FMath::IsNearlyEqual(X.PointAlpha, AttachmentPoint.PointAlpha); });
+				if (ExistingValue)
 				{
-					return PointLengthFromRootAttribute[A] < PointLengthFromRootAttribute[B];
-				});
+					AttachmentPointIndex = ExistingValue->AttachmentPointIndex;
+				}
+				else
+				{
+					AttachmentPointIndex = PV::Utilities::AddInterpolatedPointToCollection(
+						OutCollection,
+						AttachmentPoint.BranchIndex,
+						AttachmentPoint.PointIndexA,
+						AttachmentPoint.PointIndexB,
+						AttachmentPoint.PointAlpha,
+						CurrentBudNumber);
+
+					CurrentBudNumber++;
+
+					InterpolatedPointValues.Add({ AttachmentPoint.PointAlpha, AttachmentPointIndex });
+
+					auto& Points = BranchPointsAttribute[AttachmentPoint.BranchIndex];
+					Points.Add(AttachmentPointIndex);
+					Points.Sort([PointLengthFromRootAttribute](const int32& A, const int32& B)
+					{
+						return PointLengthFromRootAttribute[A] < PointLengthFromRootAttribute[B];
+					});
+				}
 			}
 
 			FPVGrafter::FPVGraftAttributes Attributes
