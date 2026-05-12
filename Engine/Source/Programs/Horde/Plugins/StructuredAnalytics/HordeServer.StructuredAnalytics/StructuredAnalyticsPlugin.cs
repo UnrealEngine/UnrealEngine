@@ -41,6 +41,7 @@ namespace HordeServer
 			// Schema management services
 			serviceCollection.AddSingleton<ITelemetrySchemaCollection, TelemetrySchemaCollection>();
 			serviceCollection.AddSingleton<TelemetrySchemaService>();
+			serviceCollection.AddSingleton<SchemaInferenceService>();
 
 			// Cluster-aware warm cache of schemas. Singleton + IHostedService so consumers
 			// (e.g. ClickHouseTelemetrySink) inject ITelemetrySchemaCache and the host owns

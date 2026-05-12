@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using HordeServer.Analytics;
+using HordeServer.Analytics.Schemas;
 using HordeServer.ClickHouseTelemetry;
 using HordeServer.Plugins;
 using HordeServer.Telemetry;
@@ -44,6 +45,11 @@ namespace HordeServer
 			serviceCollection.AddSingleton<ClickHouseTelemetrySink>();
 			serviceCollection.AddSingleton<ITelemetrySink>(sp => sp.GetRequiredService<ClickHouseTelemetrySink>());
 			serviceCollection.AddSingleton<IHostedService>(sp => sp.GetRequiredService<ClickHouseTelemetrySink>());
+
+			// Schema migrator: translates portable MigrationPlans into ClickHouse ALTER
+			// TABLE DDL. The schema controller in StructuredAnalytics injects this via
+			// ISchemaMigrator and applies it before committing each new schema version.
+			serviceCollection.AddSingleton<ISchemaMigrator, ClickHouseSchemaMigrator>();
 		}
 	}
 

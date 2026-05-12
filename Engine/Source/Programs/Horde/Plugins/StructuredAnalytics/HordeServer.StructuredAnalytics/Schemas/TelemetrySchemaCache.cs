@@ -24,7 +24,11 @@ namespace HordeServer.Analytics.Schemas
 		readonly ITicker _refreshTicker;
 		readonly ILogger _logger;
 
-		volatile Dictionary<string, ITelemetrySchema> _schemas = new(StringComparer.Ordinal);
+		// Case-insensitive lookups: producers and schema authors may not agree on
+		// casing for an event name (e.g. "State.Agent.Telemetry" vs "state.agent.telemetry").
+		// The cache resolves via OrdinalIgnoreCase so the sink's hot path never misses
+		// a registered schema due to a case mismatch.
+		volatile Dictionary<string, ITelemetrySchema> _schemas = new(StringComparer.OrdinalIgnoreCase);
 		long _lastSeenVersion = -1;
 		bool _disposed;
 
@@ -136,7 +140,7 @@ namespace HordeServer.Analytics.Schemas
 		{
 			List<ITelemetrySchema> schemas = await _schemaCollection.GetAllLatestSchemasAsync(includeNested: true, cancellationToken);
 
-			Dictionary<string, ITelemetrySchema> next = new(schemas.Count, StringComparer.Ordinal);
+			Dictionary<string, ITelemetrySchema> next = new(schemas.Count, StringComparer.OrdinalIgnoreCase);
 			foreach (ITelemetrySchema schema in schemas)
 			{
 				next[schema.EventName] = schema;

@@ -81,15 +81,27 @@ namespace HordeServer.Analytics.Schemas
 
 		#region Schema Operations
 
+		/// <summary>
+		/// Canonical form of every event name that crosses this collection's API surface.
+		/// Both writes (AddSchemaAsync, UpsertPendingUpdateAsync) and reads (Get*, Delete*)
+		/// normalize before touching MongoDB so casing differences between admin authoring,
+		/// REST API producers, and reflection-detected schemas can never produce silent
+		/// duplicates or missed lookups.
+		/// </summary>
+#pragma warning disable CA1308 // Normalize strings to uppercase
+		static string Normalize(string eventName) => eventName.ToLowerInvariant();
+#pragma warning restore CA1308 // Normalize strings to uppercase
+
 		/// <inheritdoc/>
 		public async Task<ITelemetrySchema> AddSchemaAsync(string eventName, string tableName, string? schemaName, int version, List<SchemaColumn> columns, string? clrTypeName, bool isNestedSchema, UserId? approvedByUserId = null, CancellationToken cancellationToken = default)
 		{
-			TelemetrySchemaDocument document = new TelemetrySchemaDocument(eventName, tableName, schemaName, version, columns, clrTypeName, isNestedSchema, approvedByUserId);
+			string normalizedEventName = Normalize(eventName);
+			TelemetrySchemaDocument document = new TelemetrySchemaDocument(normalizedEventName, tableName, schemaName, version, columns, clrTypeName, isNestedSchema, approvedByUserId);
 
 			await _schemas.InsertOneAsync(document, options: null, cancellationToken);
 
 			_logger.LogInformation("Created schema {EventName} version {Version} with {ColumnCount} columns",
-				eventName, version, columns.Count);
+				normalizedEventName, version, columns.Count);
 
 			await BumpRedisSchemaVersionAsync();
 
@@ -99,12 +111,13 @@ namespace HordeServer.Analytics.Schemas
 		/// <inheritdoc/>
 		public async Task<ITelemetrySchema?> GetLatestSchemaAsync(string eventName, CancellationToken cancellationToken = default)
 		{
+			string normalizedEventName = Normalize(eventName);
 			// Uses the (EventName ASC, Version DESC) index efficiently:
 			// - Filter on EventName matches prefix
 			// - Results already sorted by Version DESC from the index
 			// - Limit 1 means we just take the first result (highest version)
 			return await _schemas
-				.Find(x => x.EventName == eventName)
+				.Find(x => x.EventName == normalizedEventName)
 				.SortByDescending(x => x.Version)
 				.Limit(1)
 				.FirstOrDefaultAsync(cancellationToken);
@@ -113,13 +126,15 @@ namespace HordeServer.Analytics.Schemas
 		/// <inheritdoc/>
 		public async Task<ITelemetrySchema?> GetSchemaAsync(string eventName, int version, CancellationToken cancellationToken = default)
 		{
-			return await _schemas.Find(x => x.EventName == eventName && x.Version == version).FirstOrDefaultAsync(cancellationToken);
+			string normalizedEventName = Normalize(eventName);
+			return await _schemas.Find(x => x.EventName == normalizedEventName && x.Version == version).FirstOrDefaultAsync(cancellationToken);
 		}
 
 		/// <inheritdoc/>
 		public async Task<List<ITelemetrySchema>> GetSchemaVersionsAsync(string eventName, CancellationToken cancellationToken = default)
 		{
-			List<TelemetrySchemaDocument> documents = await _schemas.Find(x => x.EventName == eventName).SortByDescending(x => x.Version).ToListAsync(cancellationToken);
+			string normalizedEventName = Normalize(eventName);
+			List<TelemetrySchemaDocument> documents = await _schemas.Find(x => x.EventName == normalizedEventName).SortByDescending(x => x.Version).ToListAsync(cancellationToken);
 
 			return documents.Cast<ITelemetrySchema>().ToList();
 		}
@@ -140,11 +155,12 @@ namespace HordeServer.Analytics.Schemas
 		/// <inheritdoc/>
 		public async Task<bool> DeleteSchemaAsync(string eventName, int version, CancellationToken cancellationToken = default)
 		{
-			DeleteResult result = await _schemas.DeleteOneAsync(x => x.EventName == eventName && x.Version == version, cancellationToken);
+			string normalizedEventName = Normalize(eventName);
+			DeleteResult result = await _schemas.DeleteOneAsync(x => x.EventName == normalizedEventName && x.Version == version, cancellationToken);
 
 			if (result.DeletedCount > 0)
 			{
-				_logger.LogInformation("Deleted schema {EventName} version {Version}", eventName, version);
+				_logger.LogInformation("Deleted schema {EventName} version {Version}", normalizedEventName, version);
 				await BumpRedisSchemaVersionAsync();
 			}
 
@@ -178,9 +194,10 @@ namespace HordeServer.Analytics.Schemas
 		/// <inheritdoc/>
 		public async Task<int> GetHighestVersionAsync(string eventName, CancellationToken cancellationToken = default)
 		{
+			string normalizedEventName = Normalize(eventName);
 			// Uses the (EventName ASC, Version DESC) index - single document lookup
 			TelemetrySchemaDocument? latest = await _schemas
-				.Find(x => x.EventName == eventName)
+				.Find(x => x.EventName == normalizedEventName)
 				.SortByDescending(x => x.Version)
 				.Limit(1)
 				.Project(Builders<TelemetrySchemaDocument>.Projection.Include(x => x.Version))
@@ -208,8 +225,9 @@ namespace HordeServer.Analytics.Schemas
 			bool isNestedSchema,
 			CancellationToken cancellationToken = default)
 		{
+			string normalizedEventName = Normalize(eventName);
 			PendingSchemaUpdateDocument document = new PendingSchemaUpdateDocument(
-				eventName,
+				normalizedEventName,
 				proposedVersion,
 				proposedTableName,
 				proposedSchemaName,
@@ -224,13 +242,13 @@ namespace HordeServer.Analytics.Schemas
 			ReplaceOptions options = new ReplaceOptions { IsUpsert = true };
 
 			await _pendingUpdates.ReplaceOneAsync(
-				x => x.EventName == eventName,
+				x => x.EventName == normalizedEventName,
 				document,
 				options,
 				cancellationToken);
 
 			_logger.LogInformation("Upserted pending update for {EventName}: {ChangeDescription}",
-				eventName, changeDescription);
+				normalizedEventName, changeDescription);
 
 			return document;
 		}
@@ -238,9 +256,10 @@ namespace HordeServer.Analytics.Schemas
 		/// <inheritdoc/>
 		public async Task<IPendingSchemaUpdate?> GetPendingUpdateAsync(string eventName, CancellationToken cancellationToken = default)
 		{
+			string normalizedEventName = Normalize(eventName);
 			// Uses unique EventName index for direct lookup
 			return await _pendingUpdates
-				.Find(x => x.EventName == eventName)
+				.Find(x => x.EventName == normalizedEventName)
 				.FirstOrDefaultAsync(cancellationToken);
 		}
 
@@ -262,13 +281,14 @@ namespace HordeServer.Analytics.Schemas
 		/// <inheritdoc/>
 		public async Task<bool> DeletePendingUpdateAsync(string eventName, CancellationToken cancellationToken = default)
 		{
+			string normalizedEventName = Normalize(eventName);
 			DeleteResult result = await _pendingUpdates.DeleteOneAsync(
-				x => x.EventName == eventName,
+				x => x.EventName == normalizedEventName,
 				cancellationToken);
 
 			if (result.DeletedCount > 0)
 			{
-				_logger.LogInformation("Deleted pending update for {EventName}", eventName);
+				_logger.LogInformation("Deleted pending update for {EventName}", normalizedEventName);
 			}
 
 			return result.DeletedCount > 0;
