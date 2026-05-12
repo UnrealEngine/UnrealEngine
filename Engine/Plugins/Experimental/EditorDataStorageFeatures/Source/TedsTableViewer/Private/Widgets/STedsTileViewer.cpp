@@ -49,8 +49,7 @@ namespace UE::Editor::DataStorage
 			.ColumnMetaData = DummyColumnMetaData,
 			.CellWidgetPurpose = DummyPurpose,
 			.HeaderWidgetPurpose = DummyPurpose,
-			.IsItemVisibleDelegate = FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTileViewer::IsItemVisible),
-			.bShowHiddenRows = InArgs._ShowHiddenRows
+			.IsItemVisibleDelegate = FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTileViewer::IsItemVisible)
 		});
 
 		IUiProvider* StorageUi = Model->GetDataStorageUiProvider();
