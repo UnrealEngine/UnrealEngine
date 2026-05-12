@@ -5517,7 +5517,9 @@ namespace UE::Net::Private
 				{
 					auto BadStruct = [&BaseProp](const FStructProperty* StructProp)
 						{
-							UE_LOGF(LogClass, Warning, "Property %ls contained nested NetDeltaSerialize struct '%ls', " "when this is not supported. Only use NetDeltaSerialize structs at class level. " "Struct will replicate using non-delta serialization.",
+							UE_LOGF(LogClass, Warning, "Property %ls contained nested NetDeltaSerialize struct '%ls', "
+								"when this is not supported. Only use NetDeltaSerialize structs at class level. "
+								"Struct will replicate using non-delta serialization.",
 								ToCStr(BaseProp->GetPathName()), ToCStr(StructProp->GetPathName()));
 						};
 

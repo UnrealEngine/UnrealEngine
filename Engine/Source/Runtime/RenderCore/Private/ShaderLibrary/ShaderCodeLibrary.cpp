@@ -1668,7 +1668,9 @@ public:
 				}
 				else
 				{
-					UE_LOGF(LogShaderLibrary, Error, "ShaderMapLibrary transfer received from a remote machine includes data for Platform %d, but the ShaderMapLibrary has not been initialized for that platform in the local process. " "The information will be ignored.", (int32)Platform);
+					UE_LOGF(LogShaderLibrary, Error,
+						"ShaderMapLibrary transfer received from a remote machine includes data for Platform %d, but the ShaderMapLibrary has not been initialized for that platform in the local process. "
+						"The information will be ignored.", (int32)Platform);
 					bOk = false;
 				}
 			}

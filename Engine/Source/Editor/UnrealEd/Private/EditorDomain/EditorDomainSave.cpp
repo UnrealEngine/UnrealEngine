@@ -239,14 +239,16 @@ bool FEditorDomainSaveServer::TryInitialize()
 	ProcessLock = CreateProcessLock();
 	if (!ProcessLock)
 	{
-		UE_LOGF(LogEditorDomainSave, Error, "Could not create InterprocessSynchObject %ls, " "EditorDomain saving is not enabled.", *GetLockName());
+		UE_LOGF(LogEditorDomainSave, Error, "Could not create InterprocessSynchObject %ls, "
+			"EditorDomain saving is not enabled.", *GetLockName());
 		return false;
 	}
 
 	FProcessSemaphoreScopeLock ProcessScopeLock(ProcessLock, Constants::ProcessLockTimeoutSecondsWhenBlocking);
 	if (!ProcessScopeLock.IsLocked())
 	{
-		UE_LOGF(LogEditorDomainSave, Error, "Could not lock InterprocessSynchObject %ls for %lf seconds, " "aborting creation of EditorDomainSaveServer.",
+		UE_LOGF(LogEditorDomainSave, Error, "Could not lock InterprocessSynchObject %ls for %lf seconds, "
+			"aborting creation of EditorDomainSaveServer.",
 			*GetLockName(), Constants::ProcessLockTimeoutSecondsWhenBlocking);
 		return false;
 	}
@@ -357,7 +359,8 @@ bool FEditorDomainSaveServer::TryRefreshAuthority(bool* bOutOwnsSettingsFile, TS
 
 	if (ServerProcessId != FPlatformProcess::GetCurrentProcessId())
 	{
-		UE_LOGF(LogEditorDomainSave, Error, "EditorDomainSave:Server Another process %d is registered as " "the singleton EditorDomainSaveServer in settings file %ls, this process %d is %ls.",
+		UE_LOGF(LogEditorDomainSave, Error, "EditorDomainSave:Server Another process %d is registered as "
+			"the singleton EditorDomainSaveServer in settings file %ls, this process %d is %ls.",
 			ServerProcessId, *GetServerSettingsFilename(), FPlatformProcess::GetCurrentProcessId(), ErrorActionDesc);
 		return false;
 	}
@@ -604,7 +607,8 @@ void FEditorDomainSaveServer::ProcessMessage(FClientConnection& ClientConnection
 		Reader << NumPackages;
 		if (Reader.IsError() || NumPackages < 0 || NumPackages > MessageBuffer.Num() / MinSizePerPackage)
 		{
-			UE_LOGF(LogEditorDomainSave, Warning, "EditorDomainServer received corrupt save message with invalid " "NumPackages %d from client, closing the connection", NumPackages);
+			UE_LOGF(LogEditorDomainSave, Warning, "EditorDomainServer received corrupt save message with invalid "
+				"NumPackages %d from client, closing the connection", NumPackages);
 			bOutStillAlive = false;
 		}
 		else
@@ -615,7 +619,8 @@ void FEditorDomainSaveServer::ProcessMessage(FClientConnection& ClientConnection
 				Reader << PackageName;
 				if (Reader.IsError())
 				{
-					UE_LOGF(LogEditorDomainSave, Warning, "EditorDomainServer received corrupt save message with " "invalid PackageName instance %d from client, closing the connection", n);
+					UE_LOGF(LogEditorDomainSave, Warning, "EditorDomainServer received corrupt save message with "
+						"invalid PackageName instance %d from client, closing the connection", n);
 					bOutStillAlive = false;
 					break;
 				}

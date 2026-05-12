@@ -453,14 +453,18 @@ bool FEditorShaderCodeArchive::AppendFromArchive(
 
 		if (SourceShaderEntry.Offset == INDEX_NONE)
 		{
-			UE_LOGF(LogShaderLibrary, Error, "ShaderMapLibrary transfer received from a remote machine has incomplete record for Shader %ls. " "The remote machine thought this machine already had the shader and did not send the ShaderCode for the Shader, but the shader is not found. " "The ShaderMaps using the shader will be corrupt.",
+			UE_LOGF(LogShaderLibrary, Error, "ShaderMapLibrary transfer received from a remote machine has incomplete record for Shader %ls. "
+				"The remote machine thought this machine already had the shader and did not send the ShaderCode for the Shader, but the shader is not found. "
+				"The ShaderMaps using the shader will be corrupt.",
 				*SourceShaderHash.ToString());
 			bOk = false;
 			TargetShaderEntry.Size = 0;
 		}
 		else if (SourceShaderEntry.Offset + SourceShaderEntry.Size > static_cast<uint64>(SourceFlatShaderCode.Num()))
 		{
-			UE_LOGF(LogShaderLibrary, Error, "ShaderMapLibrary transfer received from a remote machine has corrupt record for Shader %ls. " "The (Offset, Size) specified by the ShaderEntry does not fit in the TransferCode (an array of bytes that should contain the shader code for all transferred shaders. " "The ShaderMaps using the shader will be corrupt.",
+			UE_LOGF(LogShaderLibrary, Error, "ShaderMapLibrary transfer received from a remote machine has corrupt record for Shader %ls. "
+				"The (Offset, Size) specified by the ShaderEntry does not fit in the TransferCode (an array of bytes that should contain the shader code for all transferred shaders. "
+				"The ShaderMaps using the shader will be corrupt.",
 				*SourceShaderHash.ToString());
 			bOk = false;
 			TargetShaderEntry.Size = 0;

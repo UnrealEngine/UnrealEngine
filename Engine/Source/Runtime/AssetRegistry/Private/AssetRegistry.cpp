@@ -7015,7 +7015,10 @@ FAssetData* FAssetRegistryImpl::ResolveAssetIdCollision(FAssetData& A, FAssetDat
 	FString PackageNameB = B.PackageName.ToString();
 	FString FileNameA;
 	FString FileNameB;
-	UE_LOGF(LogAssetRegistry, Warning, "Invalid duplicate copies of ExternalActor %ls. Resolve by deleting the package that is invalid. Chosing alphabetically for this process." "\n\tDiscarding: %ls" "\n\tKeeping:    %ls",
+	UE_LOGF(LogAssetRegistry, Warning,
+		"Invalid duplicate copies of ExternalActor %ls. Resolve by deleting the package that is invalid. Chosing alphabetically for this process."
+		"\n\tDiscarding: %ls"
+		"\n\tKeeping:    %ls",
 		*Keep->GetObjectPathString(),
 		*Discard->PackageName.ToString(),
 		*Keep->PackageName.ToString());

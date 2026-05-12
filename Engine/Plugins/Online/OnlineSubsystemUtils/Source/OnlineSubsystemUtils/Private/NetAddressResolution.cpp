@@ -310,7 +310,8 @@ bool FNetConnectionAddressResolution::InitLocalConnection(ISocketSubsystem* Sock
 			}
 			else
 			{
-				UE_LOGF(LogNet, Warning, "IpConnection::InitConnection: Address protocols do not match and cannot be synthesized to a " "similar address, this will likely lead to issues!");
+				UE_LOGF(LogNet, Warning, "IpConnection::InitConnection: Address protocols do not match and cannot be synthesized to a "
+					"similar address, this will likely lead to issues!");
 			}
 		}
 		if (RemoteAddr->IsPortValid(InURL.Port))

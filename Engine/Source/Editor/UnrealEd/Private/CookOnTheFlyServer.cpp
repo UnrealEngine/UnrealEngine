@@ -2876,7 +2876,9 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 			}
 			else
 			{
-				UE_LOGF(LogCook, Warning, "Packages were added to the runtime discovery queue after starting BuildDependencies phase. Ignoring them." " The first added package: %ls",
+				UE_LOGF(LogCook, Warning,
+					"Packages were added to the runtime discovery queue after starting BuildDependencies phase. Ignoring them."
+					" The first added package: %ls",
 					*DiscoveryQueue.First().PackageData->GetPackageName().ToString());
 				DiscoveryQueue.Empty();
 			}
@@ -2885,7 +2887,9 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 		{
 			if (GetCookPhase() == ECookPhase::Cook)
 			{
-				UE_LOGF(LogCook, Error, "Packages were added to the build dependency discovery queue before starting BuildDependencies phase. Ignoring them." " The first added package: %ls",
+				UE_LOGF(LogCook, Error,
+					"Packages were added to the build dependency discovery queue before starting BuildDependencies phase. Ignoring them."
+					" The first added package: %ls",
 					*BuildDependencyDiscoveryQueue.First()->GetPackageName().ToString());
 				BuildDependencyDiscoveryQueue.Empty();
 			}
@@ -4116,7 +4120,11 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::BeginCachePostMove(UE::Cook::FGenerat
 				}
 			}
 		});
-		UE_LOGF(LogCook, Warning, "CookPackageSplitter created or moved objects during %ls that are not yet ready to save. This will cause an error if garbage collection runs before the package is saved.\n" "Change the splitter's %ls to construct new objects and declare existing objects that will be moved from other packages.\n" "SplitterObject: %ls%ls\n" "NumPendingObjects: %d, FirstPendingObject: %ls",
+		UE_LOGF(LogCook, Warning,
+			"CookPackageSplitter created or moved objects during %ls that are not yet ready to save. This will cause an error if garbage collection runs before the package is saved.\n"
+			"Change the splitter's %ls to construct new objects and declare existing objects that will be moved from other packages.\n"
+			"SplitterObject: %ls%ls\n"
+			"NumPendingObjects: %d, FirstPendingObject: %ls",
 			Info.IsGenerator() ? TEXT("PreSaveGeneratorPackage") : TEXT("PreSaveGeneratedPackage"),
 			Info.IsGenerator() ? TEXT("PopulateGeneratorPackage") : TEXT("PopulateGeneratedPackage"),
 			*SplitDataObject->GetFullName(),
@@ -10535,7 +10543,11 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 	if (bIncrementalOrLegacyIterative && bLegacyBuildDependenciesDueToNoZenStore
 		&& EnumHasAnyFlags(CookFlags, ECookInitializationFlags::Unversioned))
 	{
-		UE_LOGF(LogCook, Warning, "CookIncremental and UnversionedCookedContent were requested, but LegacyIterative is required due to ZenStore not being used. " "LegacyIterative incremental cooks do not robustly support unversioned cooked content due to failure to track dependencies on c++ serialization changes. " "The cooker will cook with these settings, but may fail to recook packages that require it those packages will cause runtime crashes when loaded. " "For robust incremental cooks, set bUseZenStore=true and bUseIoStore=true in ProjectPackagingSettings, or turn off UnversionedCookedContent."
+		UE_LOGF(LogCook, Warning,
+			"CookIncremental and UnversionedCookedContent were requested, but LegacyIterative is required due to ZenStore not being used. "
+			"LegacyIterative incremental cooks do not robustly support unversioned cooked content due to failure to track dependencies on c++ serialization changes. "
+			"The cooker will cook with these settings, but may fail to recook packages that require it those packages will cause runtime crashes when loaded. "
+			"For robust incremental cooks, set bUseZenStore=true and bUseIoStore=true in ProjectPackagingSettings, or turn off UnversionedCookedContent."
 		);
 	}
 
@@ -12103,7 +12115,9 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 		bool bReadSucceeded = ReadDevelopmentAssetRegistry(OverridePackageList, *DevelopmentAssetRegistryPlatformOverride);
 		if (!bReadSucceeded || OverridePackageList.Num() == 0)
 		{
-			UE_LOGF(LogCook, Fatal, "%ls based-on AssetRegistry file %ls for DevelopmentAssetRegistryPlatformOverride %ls. " "When cooking DLC, if DevelopmentAssetRegistryPlatformOverride is specified %ls is expected to exist under Release/<override> and contain some valid data. Terminating the cook.",
+			UE_LOGF(LogCook, Fatal,
+				"%ls based-on AssetRegistry file %ls for DevelopmentAssetRegistryPlatformOverride %ls. "
+				"When cooking DLC, if DevelopmentAssetRegistryPlatformOverride is specified %ls is expected to exist under Release/<override> and contain some valid data. Terminating the cook.",
 				!bReadSucceeded ? TEXT("Could not find") : TEXT("Empty"),
 				*(GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, DevelopmentAssetRegistryPlatformOverride) / TEXT("Metadata") / GetAssetRegistryFilename()),
 				*DevelopmentAssetRegistryPlatformOverride, *GetAssetRegistryFilename());
@@ -12122,7 +12136,9 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 			bool bReadSucceeded = ReadDevelopmentAssetRegistry(PackageList, PlatformNameString);
 			if (!bReadSucceeded && !CookByTheBookOptions->bAllowUncookedAssetReferences)
 			{
-				UE_LOGF(LogCook, Fatal, "Could not find based-on AssetRegistry file %ls for platform %ls. " "When cooking DLC, %ls is expected to exist Release/<platform> for each platform being cooked. (Or use DevelopmentAssetRegistryPlatformOverride=<PlatformName> to specify an override platform that all platforms should use to find the %ls file). Terminating the cook.",
+				UE_LOGF(LogCook, Fatal,
+					"Could not find based-on AssetRegistry file %ls for platform %ls. "
+					"When cooking DLC, %ls is expected to exist Release/<platform> for each platform being cooked. (Or use DevelopmentAssetRegistryPlatformOverride=<PlatformName> to specify an override platform that all platforms should use to find the %ls file). Terminating the cook.",
 					*(GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, PlatformNameString) / TEXT("Metadata") / GetAssetRegistryFilename()),
 					*PlatformNameString, *GetAssetRegistryFilename(), *GetAssetRegistryFilename());
 			}

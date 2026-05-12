@@ -585,7 +585,9 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 		{
 			bWarnedExceededMaxMemoryWithinGCCooldown = true;
 			// If we are in a cooldown period, return false.
-			UE_LOGF(LogCook, Display, "Garbage collection triggers ignored: Out of memory condition has been detected, but is only %.0fs after the last GC. " "It will be prevented until %.0f seconds have passed and we may run out of memory.\n" "Garbage collection triggered by conditions: %ls",
+			UE_LOGF(LogCook, Display, "Garbage collection triggers ignored: Out of memory condition has been detected, but is only %.0fs after the last GC. "
+				"It will be prevented until %.0f seconds have passed and we may run out of memory.\n"
+				"Garbage collection triggered by conditions: %ls",
 				static_cast<float>(CurrentTime - LastFullGCTime), GCCooldown, TriggerMessages.ToString());
 		}
 		return false;
@@ -1223,7 +1225,9 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 	{
 		check(DisplayLevel == EDisplayLevel::Full || DisplayLevel == EDisplayLevel::FullWithDiagnostics);
 		UE_LOGF(LogCook, Display, "%ls", *HeaderMessage);
-		UE_LOGF(LogCook, Display, "\tMemoryAnalysis: General:\n" "\t\tType: %ls\n" "\tDuration: %.3fs",
+		UE_LOGF(LogCook, Display, "\tMemoryAnalysis: General:\n"
+			"\t\tType: %ls\n"
+			"\tDuration: %.3fs",
 			(bWasSoftGC ? TEXT("Soft") : (bWasPartialGC ? TEXT("Partial") : TEXT("Full"))),
 			GCDurationSeconds);
 		UE_LOG(LogCook, Display, TEXT("\tMemoryAnalysis: NumObjects:\n")

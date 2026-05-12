@@ -371,7 +371,8 @@ void FNetPing::Init()
 				}
 				else
 				{
-					UE_LOGF(LogNet, Error, "FNetPing: Invalid 'net.NetPingTypes' entry: PingType: %ls (Valid: %i), " "PingAverageType: %ls (Valid: %i)", ToCStr(CurPingType), (int32)(PingTypeVal != INDEX_NONE),
+					UE_LOGF(LogNet, Error, "FNetPing: Invalid 'net.NetPingTypes' entry: PingType: %ls (Valid: %i), "
+							"PingAverageType: %ls (Valid: %i)", ToCStr(CurPingType), (int32)(PingTypeVal != INDEX_NONE),
 							ToCStr(CurPingAvg), (int32)(PingAvgVal != INDEX_NONE))
 				}
 			}
@@ -542,7 +543,8 @@ void FNetPing::UpdatePingTimeout(EPingType PingType)
 			{
 				FailureAddress = GetICMPAddr();
 
-				UE_LOGF(LogNet, Warning, "FNetPing: ICMP ping failed with 100%% timeout after '%i' tries. Disabling. " "Ping address: %ls", CurStorageBase.PingTimeouts, ToCStr(FailureAddress));
+				UE_LOGF(LogNet, Warning, "FNetPing: ICMP ping failed with 100%% timeout after '%i' tries. Disabling. "
+					"Ping address: %ls", CurStorageBase.PingTimeouts, ToCStr(FailureAddress));
 
 #if STATS
 				// -2 for failed pings
@@ -555,7 +557,8 @@ void FNetPing::UpdatePingTimeout(EPingType PingType)
 			{
 				FailureAddress = GetUDPQoSAddr();
 
-				UE_LOGF(LogNet, Warning, "FNetPing: UDPQoS ping failed with 100%% timeout after '%i' tries. Disabling. " "Ping address: %ls", CurStorageBase.PingTimeouts, ToCStr(FailureAddress));
+				UE_LOGF(LogNet, Warning, "FNetPing: UDPQoS ping failed with 100%% timeout after '%i' tries. Disabling. "
+					"Ping address: %ls", CurStorageBase.PingTimeouts, ToCStr(FailureAddress));
 
 #if STATS
 				// -2 for failed pings
