@@ -1842,24 +1842,37 @@ namespace UE::MassDebugger
 			return false;
 		}
 		const FString StructPath = JsonObject->GetStringField(TEXT("StructType"));
-		if (!StructPath.IsEmpty())
+		if (StructPath.IsEmpty())
 		{
-			UScriptStruct* Found = FindObject<UScriptStruct>(nullptr, *StructPath);
-			StructType = Found;
+			return false;
 		}
-		else
+		UScriptStruct* const Found = FindObject<UScriptStruct>(nullptr, *StructPath);
+		if (Found == nullptr)
 		{
-			StructType = nullptr;
+			UE_LOGF(LogMass, Warning, "Mass Debugger: cannot resolve struct type '%ls' - entry skipped.", *StructPath);
+			return false;
 		}
 
 		const FString AccessStr = JsonObject->GetStringField(TEXT("AccessMode"));
 		UEnum* AccessEnum = StaticEnum<EMassFragmentAccess>();
-		int64 AccessVal = AccessEnum->GetValueByNameString(AccessStr);
-		AccessMode = (EMassFragmentAccess)AccessVal;
+		const int64 AccessVal = AccessEnum->GetValueByNameString(AccessStr);
+		if (AccessVal == INDEX_NONE)
+		{
+			UE_LOGF(LogMass, Warning, "Mass Debugger: cannot resolve AccessMode '%ls' for type '%ls' - entry skipped.", *AccessStr, *StructPath);
+			return false;
+		}
 
 		const FString PresenceStr = JsonObject->GetStringField(TEXT("Presence"));
 		UEnum* PresenceEnum = StaticEnum<EMassFragmentPresence>();
-		int64 PresenceVal = PresenceEnum->GetValueByNameString(PresenceStr);
+		const int64 PresenceVal = PresenceEnum->GetValueByNameString(PresenceStr);
+		if (PresenceVal == INDEX_NONE)
+		{
+			UE_LOGF(LogMass, Warning, "Mass Debugger: cannot resolve Presence '%ls' for type '%ls' - entry skipped.", *PresenceStr, *StructPath);
+			return false;
+		}
+
+		StructType = Found;
+		AccessMode = (EMassFragmentAccess)AccessVal;
 		Presence = (EMassFragmentPresence)PresenceVal;
 
 		return true;
@@ -1885,17 +1898,31 @@ namespace UE::MassDebugger
 
 		TArray<TSharedPtr<FJsonValue>> JsonFragments;
 		JsonFragments.Reserve(FragmentRequirements.Num());
-		for (auto& Entry : FragmentRequirements)
+		for (const TSharedPtr<FFragmentEntry>& Entry : FragmentRequirements)
 		{
-			JsonFragments.Add(MakeShared<FJsonValueObject>(Entry->SerializeToJson()));
+			if (!Entry.IsValid())
+			{
+				continue;
+			}
+			if (TSharedPtr<FJsonObject> EntryJson = Entry->SerializeToJson())
+			{
+				JsonFragments.Add(MakeShared<FJsonValueObject>(MoveTemp(EntryJson)));
+			}
 		}
 		JsonObject->SetArrayField(TEXT("FragmentRequirements"), MoveTemp(JsonFragments));
 
 		TArray<TSharedPtr<FJsonValue>> JsonTags;
 		JsonTags.Reserve(TagRequirements.Num());
-		for (auto& Entry : TagRequirements)
+		for (const TSharedPtr<FFragmentEntry>& Entry : TagRequirements)
 		{
-			JsonTags.Add(MakeShared<FJsonValueObject>(Entry->SerializeToJson()));
+			if (!Entry.IsValid())
+			{
+				continue;
+			}
+			if (TSharedPtr<FJsonObject> EntryJson = Entry->SerializeToJson())
+			{
+				JsonTags.Add(MakeShared<FJsonValueObject>(MoveTemp(EntryJson)));
+			}
 		}
 		JsonObject->SetArrayField(TEXT("TagRequirements"), MoveTemp(JsonTags));
 
@@ -1925,7 +1952,8 @@ namespace UE::MassDebugger
 					TSharedPtr<FFragmentEntry> Entry = MakeShared<FFragmentEntry>();
 					if (!Entry->DeserializeFromJson(Obj))
 					{
-						return false;
+						// Skip individual unresolvable entries so the rest of the query still loads.
+						continue;
 					}
 					Entry->bShowAccessMode = true;
 					FragmentRequirements.Add(MoveTemp(Entry));
@@ -1944,7 +1972,7 @@ namespace UE::MassDebugger
 					TSharedPtr<FFragmentEntry> Entry = MakeShared<FFragmentEntry>();
 					if (!Entry->DeserializeFromJson(Obj))
 					{
-						return false;
+						continue;
 					}
 					Entry->bShowAccessMode = false;
 					TagRequirements.Add(MoveTemp(Entry));
