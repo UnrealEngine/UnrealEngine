@@ -387,7 +387,7 @@ bool ULevelStreamingPersistenceManager::SaveLevelPersistentPropertyValues(const 
 			// Map actors aren't treated as respawnable: they will simply be reloaded with the level.
 			// The only exception is if the actor is "ejected": the actor lives but game code has explicitly marked it for removal on reload.
 			// Then, the actor is considered for runtime respawning. This allows a map placed actor to cross world partition boundaries.
-			if (Actor->IsNetStartupActor() && !LevelProperties.RemovedMapActors.Contains(Actor->GetPathName()))
+			if (Actor->IsNetStartupActor() && !LevelProperties.RemovedMapActors.Contains(Actor->GetFName()))
 			{
 				continue;
 			}
@@ -505,16 +505,16 @@ void ULevelStreamingPersistenceManager::OnActorDestroyed(AActor* DestroyedActor)
 
 		// Streaming levels eligible for persistence have FLevelStreamingPersistentPropertyValues indexed already.
 		// Only track destruction if the level already has an entry in LevelsPropertyValues.
-		const FString ActorPathName = DestroyedActor->GetPathName();
+		const FName ActorName = DestroyedActor->GetFName();
 		const FString LevelPathName = FromLevel->GetPathName();
 		FLevelStreamingPersistentPropertyValues* LevelProperties = LevelsPropertyValues.Find(LevelPathName);
-		if (LevelProperties && !LevelProperties->RemovedMapActors.Contains(ActorPathName))
+		if (LevelProperties && !LevelProperties->RemovedMapActors.Contains(ActorName))
 		{
 			// Only track configured actor classes for destruction
 			const ULevelStreamingPersistenceSettings* Settings = GetDefault<ULevelStreamingPersistenceSettings>();
 			if (Settings && Settings->ShouldPersistActorDestruction(DestroyedActor))
 			{
-				LevelProperties->RemovedMapActors.Add(ActorPathName);
+				LevelProperties->RemovedMapActors.Add(ActorName);
 				UE_LOGF(LogLevelStreamingPersistence, Verbose, "Marking destroyed actor for removal on reload: %ls", *DestroyedActor->GetName());
 			}
 		}
@@ -532,10 +532,10 @@ int32 ULevelStreamingPersistenceManager::ReapplyRemovedActors(FLevelStreamingPer
 	// Iterate on a copy of the set, in case one actor's destruction triggers more
 	// destructions or marking for removal (i.e. eject). We want those additional
 	// destructions to be remembered as well, but don't need to process them now.
-	TSet<FSoftObjectPath> RemovedMapActorsCopy(LevelProperties->RemovedMapActors);
-	for (const FSoftObjectPath& ActorPath : RemovedMapActorsCopy)
+	TSet<FName> RemovedMapActorsCopy(LevelProperties->RemovedMapActors);
+	for (const FName& ActorName : RemovedMapActorsCopy)
 	{
-		AActor* Actor = Cast<AActor>(ActorPath.ResolveObject());
+		AActor* Actor = Cast<AActor>(StaticFindObjectFast(AActor::StaticClass(), Level, ActorName));
 		if (IsValid(Actor) && Settings->ShouldPersistActorDestruction(Actor))
 		{
 			if (bMarkAsGarbage)
@@ -1397,9 +1397,9 @@ bool ULevelStreamingPersistenceManager::SerializeManager(FArchive& InArchive)
 				LevelProperties.bIsMakingVisibleCacheValid = false;
 			}
 
-			for (FSoftObjectPath& ActorPath : LocalLevelPropertyValues.RemovedMapActors)
+			for (FName& ActorName : LocalLevelPropertyValues.RemovedMapActors)
 			{
-				LevelProperties.RemovedMapActors.Add(MoveTemp(ActorPath));
+				LevelProperties.RemovedMapActors.Add(MoveTemp(ActorName));
 			}
 		}
 
@@ -1471,7 +1471,7 @@ bool ULevelStreamingPersistenceManager::EjectPlacedActor(AActor* InActor)
 		return false;
 	}
 
-	LevelProperties->RemovedMapActors.Add(FSoftObjectPath(InActor->GetPathName()));
+	LevelProperties->RemovedMapActors.Add(InActor->GetFName());
 	UE_LOGF(LogLevelStreamingPersistence, Verbose, "Ejecting map actor %ls: will be removed on reload and picked up by runtime persistence if its class is configured.", *InActor->GetName());
 	return true;
 }

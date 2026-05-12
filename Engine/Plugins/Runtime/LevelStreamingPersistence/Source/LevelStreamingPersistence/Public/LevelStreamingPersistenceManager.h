@@ -92,6 +92,7 @@ struct FRuntimeSpawnedActorRecord
 	friend FArchive& operator<<(FArchive& Ar, FRuntimeSpawnedActorRecord& Record);
 };
 
+// Persistence values for a specific level
 struct FLevelStreamingPersistentPropertyValues
 {
 	bool bIsMakingVisibleCacheValid = false;
@@ -101,8 +102,11 @@ struct FLevelStreamingPersistentPropertyValues
 	TMap<FString, FLevelStreamingPersistentObjectPrivateProperties> ObjectsPrivatePropertyValues;
 	TMap<FString, FLevelStreamingPersistentObjectPublicProperties> ObjectsPublicPropertyValues;
 
-	// Stable object paths to map placed actors that were removed during gameplay. On load, matching actors are destroyed before BeginPlay. Affected by LevelStreamingPersistenceSettings.
-	TSet<FSoftObjectPath> RemovedMapActors;
+	// FNames of map-placed actors removed from this level during gameplay. On load, matching actors are destroyed before BeginPlay. 
+	// Which actor classes are tracked when destroyed is configured via LevelStreamingPersistenceSettings. Note that RemovedMapActors
+	// is built up from multiple events: map actors that were destroyed, and map actors marked for removal via features like 
+	// EjectPlacedActor, RecreateActorInPersistentLevel.
+	TSet<FName> RemovedMapActors;
 	// Records of non-placed actors that were present when the level was saved, and that are configured to be respawnable in LevelStreamingPersistenceSettings.
 	TArray<FRuntimeSpawnedActorRecord> RuntimeSpawnedActors;
 
