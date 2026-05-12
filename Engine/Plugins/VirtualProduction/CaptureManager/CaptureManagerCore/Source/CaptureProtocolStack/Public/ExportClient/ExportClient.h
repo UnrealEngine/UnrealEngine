@@ -32,6 +32,7 @@ class FExportClient final
 public:
 
 	using FTaskId = uint32;
+	static constexpr int32 AbortedError = -20;
 
 	using FTakeFileArray = TArray<FTakeFile>;
 
@@ -65,7 +66,7 @@ private:
 	FExportWorker ExportWorker;
 	TUniquePtr<FRunnableThread> Thread;
 
-	std::atomic<FTaskId> CurrentTaskId;
+	std::atomic<FTaskId> CurrentTaskId{0};
 
 	uint32 TransactionIdCounter = 0;
 
