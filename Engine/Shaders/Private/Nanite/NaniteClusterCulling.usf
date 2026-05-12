@@ -273,10 +273,11 @@ float2 GetProjectedEdgeScales(FNaniteView NaniteView, FInstanceSceneData Instanc
 		Ty = ZNear * rsqrt( Tx * Tx + ZNear * ZNear );
 	}
 
+	bool bVisibleAngleSpansZero = Radius * Radius - XSq >= Square( max( H, 0 ) ); // From: Z + sqrt(R^2 - X^2) >= ZNear
 	float MinZ = max( Z - Radius, ZNear );
 	float MaxZ = max( Z + Radius, ZNear );
 	float MinCosAngle = Ty;
-	float MaxCosAngle = By;
+	float MaxCosAngle = bVisibleAngleSpansZero ? 1.0f : By;
 
 	if(Z + Radius > ZNear)
 		return float2( MinZ * MinCosAngle, MaxZ * MaxCosAngle );

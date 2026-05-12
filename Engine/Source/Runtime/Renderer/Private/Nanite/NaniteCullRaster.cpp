@@ -300,7 +300,7 @@ static TAutoConsoleVariable<int32> CVarNaniteCullingDrawDistance(
 
 static TAutoConsoleVariable<int32> CVarNaniteCullingMinLOD(
 	TEXT("r.Nanite.Culling.MinLOD"),
-	0,
+	1,
 	TEXT("Set to 0 to test disabling Nanite culling based on cluster group MinLOD."),
 	ECVF_RenderThreadSafe
 );
