@@ -245,7 +245,7 @@ void FMeshToSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, U
 	}
 
 	TObjectPtr<USkeletalMesh> OutSkeletalMesh = nullptr;
-	if (IsConnected(&SkeletonAssetPath))
+	if (!InAssetPath.IsEmpty())
 	{
 		// We try to re-use existing skeletal mesh assets when possible
 		constexpr bool bMustReplaceExistingSkeletalMesh = false;
@@ -255,11 +255,19 @@ void FMeshToSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, U
 	{
 		// use the one passed as parameter
 		OutSkeletalMesh = Asset ? Cast<USkeletalMesh>(Asset) : nullptr;
+		if (OutSkeletalMesh)
+		{
+			bUsingExistingSkeletalMesh = true;
+		}
 	}
 	if (!OutSkeletalMesh)
 	{
 		// check the outer ( case where Asset is a Dataflow Attachement )
 		OutSkeletalMesh = Asset ? Cast<USkeletalMesh>(Asset->GetOuter()) : nullptr;
+		if (OutSkeletalMesh)
+		{
+			bUsingExistingSkeletalMesh = true;
+		}
 	}
 	if (!OutSkeletalMesh)
 	{
@@ -282,9 +290,10 @@ void FMeshToSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, U
 		return false;
 	};
 	bool bUsingExistingSkeleton = false;
-	if (IsConnected(&SkeletonAssetPath))
+
+	const FString& InSkelAssetPath = GetValue(Context, &SkeletonAssetPath);
+	if (!InSkelAssetPath.IsEmpty())
 	{
-		const FString& InSkelAssetPath = GetValue(Context, &SkeletonAssetPath);
 		OutSkeleton = MeshToSkeletalMeshAssetLocals::MakeAssetFromPath<USkeleton>(LogErr, InSkelAssetPath, bUsingExistingSkeleton, true, CanOverwriteSkeletonAsset);
 	}
 	else if (!OutSkeleton)
