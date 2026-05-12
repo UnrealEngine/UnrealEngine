@@ -86,6 +86,13 @@ FAutoConsoleVariableRef CVarEnableGranularScrubbingWhileStationary(
 namespace UE::MovieScene
 {
 
+static bool IsSeekingStatus(EMovieScenePlayerStatus::Type Status)
+{
+    return Status == EMovieScenePlayerStatus::Scrubbing
+        || Status == EMovieScenePlayerStatus::Stepping
+        || Status == EMovieScenePlayerStatus::Jumping;
+};
+
 enum class EPreAnimatedAudioStateType
 {
 	/** Pre-animated state manages the lifespan of the audio component */
@@ -390,6 +397,22 @@ private:
 			}
 		}
 
+		// On IsSeekingStatus transition, invalidate every tracked component's lifespan cache
+		// so the guard below re-fires BeginTrackingEntity with the current effective bWantsRestoreState.
+		// This is what makes the scrubbing override below non-sticky: when the user releases scrub on a
+		// KeepState section, the next eval's BeginTrackingEntity flips the entry's flag back so KeepState audio
+		// survives natural teardown.
+		const EMovieScenePlayerStatus::Type CurrentStatus = Context.GetStatus();
+
+		const bool bScrubStateTransitioned = IsSeekingStatus(EvaluationData->LastSeenStatus) != IsSeekingStatus(CurrentStatus);
+
+		EvaluationData->LastSeenStatus = CurrentStatus;
+
+		if (bScrubStateTransitioned)
+		{
+			AudioSystem->InvalidateLifespanTracking();
+		}
+
 		if (EvaluationData->AudioComponentLifespanControlSection != CurrentLifespanControlSection)
 		{
 			if (LifespanType == EPreAnimatedAudioStateType::AudioComponentLifespanBeyondCurrentCameraCut)
@@ -398,7 +421,13 @@ private:
 			}
 			EvaluationData->AudioComponentLifespanControlSection = CurrentLifespanControlSection;
 
-			AudioSystem->PreAnimatedStorage->BeginTrackingEntity(EntityID, bWantsRestoreState, RootInstanceHandle, AudioComponent);
+			// Force RestoreState while IsSeekingStatus so the section dropping out of the eval field
+			// (e.g. user scrubs past the section's end) destroys the audio component via the
+			// RestoreState entity-teardown path. The transition-driven invalidation above keeps 
+			// this override from being sticky once scrubbing ends.
+			const bool bEffectiveWantsRestoreState = bWantsRestoreState || IsSeekingStatus(CurrentStatus);
+
+			AudioSystem->PreAnimatedStorage->BeginTrackingEntity(EntityID, bEffectiveWantsRestoreState, RootInstanceHandle, AudioComponent);
 			AudioSystem->PreAnimatedStorage->CachePreAnimatedValue(
 				FCachePreAnimatedValueParams(), AudioComponent,
 				[LifespanType](FObjectKey InKey) { return LifespanType; });
@@ -988,7 +1017,7 @@ private:
 			}
 		}
 
-		if (Context.GetStatus() == EMovieScenePlayerStatus::Stepping || Context.GetStatus() == EMovieScenePlayerStatus::Jumping)
+		if (IsSeekingStatus(Context.GetStatus()))
 		{
 			float ScrubDuration = AudioTrackConstants::ScrubDuration;
 			if (FAudioDevice* AudioDevice = AudioComponent.GetAudioDevice())
@@ -1077,6 +1106,7 @@ UMovieSceneAudioSystem::UMovieSceneAudioSystem(const FObjectInitializer& ObjInit
 void UMovieSceneAudioSystem::OnLink()
 {
 	using namespace UE::MovieScene;
+	check(Linker);
 
 	PreAnimatedStorage = Linker->PreAnimatedState.GetOrCreateStorage<FPreAnimatedAudioStorage>();
 }
@@ -1101,11 +1131,14 @@ void UMovieSceneAudioSystem::OnUnlink()
 						Section ? *Section->GetPathName() : TEXT("<null>"),
 						Actor ? *Actor->GetPathName() : TEXT("<null>"));
 
-				ensure(!bIsCurrentlyLooping);
-
-				// If we are unlinking a playing audio component, set it up to destroy on completion so it can continue to play 
-				// after the movie scene is complete
-				if (AudioComponent->IsPlaying())
+				// Looping components never reach natural completion, so OnAudioFinishedNative will not fire and the destroy-on-completion path below will 
+				// leak the component. Stop them explicitly here. Non-looping components are left alone and allowed to finish naturally.
+				if (bIsCurrentlyLooping)
+				{
+					AudioComponent->Stop();
+					AudioComponent->DestroyComponent();
+				}
+				else if (AudioComponent->IsPlaying()) // If unlinking a playing audio component, set it up to destroy on completion so it can continue to play after the movie scene is complete
 				{
 					AudioComponent->OnAudioFinishedNative.AddLambda([](UAudioComponent* FinishingComponent)
 						{
@@ -1132,6 +1165,7 @@ void UMovieSceneAudioSystem::OnUnlink()
 
 void UMovieSceneAudioSystem::ResetSharedData()
 {
+	bLifespanTrackingInvalidatedThisFrame = false;
 	AudioInputsBySectionKey.Reset();
 	for (TPair<FObjectKey, FAudioComponentBySectionKey>& AudioComponentsForActor : AudioComponentsByActorKey)
 	{
@@ -1501,6 +1535,23 @@ void UMovieSceneAudioSystem::StopSound(FInstanceHandle InstanceHandle, FObjectKe
 			}
 
 			Data->bAudioComponentHasBeenPlayed = false;
+		}
+	}
+}
+
+void UMovieSceneAudioSystem::InvalidateLifespanTracking()
+{
+	if (bLifespanTrackingInvalidatedThisFrame)
+	{
+		return;
+	}
+	bLifespanTrackingInvalidatedThisFrame = true;
+
+	for (TPair<FObjectKey, FAudioComponentBySectionKey>& AudioComponentsForActor : AudioComponentsByActorKey)
+	{
+		for (TPair<FInstanceObjectKey, FAudioComponentEvaluationData>& AudioComponentForSection : AudioComponentsForActor.Value)
+		{
+			AudioComponentForSection.Value.AudioComponentLifespanControlSection = nullptr;
 		}
 	}
 }
