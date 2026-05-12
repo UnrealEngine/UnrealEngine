@@ -61,9 +61,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	static UE_API bool GetDisplayOutputPathFromJob(UMoviePipelineExecutorJob* InJob, FString& OutOutputPath);
 
-	/** Resolves as much of the output directory for this job into a usable directory path as possible. Cannot resolve anything that relies on shot name, frame numbers, etc. */
+	/**
+	 * Resolves as much of the output directory for this job into a usable directory path as possible. Cannot
+	 * resolve anything that relies on shot name, frame numbers, etc. Returns an empty string upon failure.
+	 * @see TryResolveOutputDirectoryFromJob() for the same function which also provides the failure reason
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	static UE_API FString ResolveOutputDirectoryFromJob(UMoviePipelineExecutorJob* InJob);
+
+	/**
+	 * The same as ResolveOutputDirectoryFromJob: returns the resolved output directory, but reports an error string via
+	 * OutError if resolution failed (e.g. graph traversal could not be completed). Returns an empty string on failure.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
+	static UE_API FString TryResolveOutputDirectoryFromJob(UMoviePipelineExecutorJob* InJob, FText& OutError);
 
 	/**
 	 * Generates a UMovieGraphConfig from the job's Basic config.

@@ -523,7 +523,8 @@ public:
 	{
 		if (UMoviePipelineExecutorJob* Job = WeakJob.Get())
 		{
-			const FString ResolvedOutputDir = UMoviePipelineEditorBlueprintLibrary::ResolveOutputDirectoryFromJob(Job);
+			FText ResolveError;
+			const FString ResolvedOutputDir = UMoviePipelineEditorBlueprintLibrary::TryResolveOutputDirectoryFromJob(Job, ResolveError);
 
 			if (!ResolvedOutputDir.IsEmpty())
 			{
@@ -532,6 +533,14 @@ public:
 				IFileManager::Get().MakeDirectory(*ResolvedOutputDir, true);
 
 				FPlatformProcess::ExploreFolder(*ResolvedOutputDir);
+			}
+			else if (!ResolveError.IsEmpty())
+			{
+				FNotificationInfo Info(LOCTEXT("BrowseToOutputFolder_FailedNotification", "Unable to Open Output Folder"));
+				Info.SubText = ResolveError;
+				Info.Image = FAppStyle::GetBrush(TEXT("Icons.Warning"));
+				Info.ExpireDuration = 5.0f;
+				FSlateNotificationManager::Get().AddNotification(Info);
 			}
 		}
 	}
