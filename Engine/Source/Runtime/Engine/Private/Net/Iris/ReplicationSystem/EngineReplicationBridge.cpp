@@ -96,6 +96,13 @@ static FAutoConsoleVariableRef CVarDefaultReplicateActorComponentSubobjectsAfter
 		TEXT("If set to true, ChildSubObjects of ActorComponents will replicate after component. Default is false.")
 );
 
+static int32 MaxNetRefHandleErrorDiagnosticMessages = 5;
+static FAutoConsoleVariableRef CVarMaxNetRefHandleErrorDiagnosticMessages(
+	TEXT("net.Iris.MaxNetRefHandleErrorDiagnosticMessages"),
+	MaxNetRefHandleErrorDiagnosticMessages,
+	TEXT("Maximum number of NMT_IrisNetRefHandleErrorWithDiagnosticMessage control messages a client may send to the server. Once exceeded the bridge falls back to NMT_IrisNetRefHandleError (no diagnostic string).")
+);
+
 bool IsActorValidForIrisReplication(const AActor* Actor)
 {
 	return IsValid(Actor) && !Actor->IsActorBeingDestroyed() && !Actor->IsUnreachable();
@@ -290,6 +297,8 @@ void UEngineReplicationBridge::Deinitialize()
 	Super::Deinitialize();
 	ObjectReferencePackageMap = nullptr;
 	bProtocolMismatchMessageSent = false;
+	SentDiagnosticProtocolIds.Empty();
+	NumSentDiagnosticMessages = 0;
 }
 
 void UEngineReplicationBridge::OnPreSeamlessTravelGarbageCollect()
@@ -1182,7 +1191,7 @@ void UEngineReplicationBridge::OnProtocolMismatchReported(FNetRefHandle RefHandl
 	}
 }
 
-void UEngineReplicationBridge::SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, TConstArrayView<const FNetRefHandle> ExtraNetRefHandle, const FString& DiagnosticMessage)
+void UEngineReplicationBridge::SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, TConstArrayView<const FNetRefHandle> ExtraNetRefHandle, const UE::Net::FNetErrorContext& ErrorContext)
 {
 	if (NetDriver)
 	{
@@ -1197,13 +1206,21 @@ void UEngineReplicationBridge::SendErrorWithNetRefHandle(UE::Net::ENetRefHandleE
 				ArrayIds.Emplace(ExtraHandle.GetId());
 			}
 
-			if (DiagnosticMessage.IsEmpty())
+			const FString& DiagnosticMessage = ErrorContext.GetErrorDiagnostic();
+			const UE::Net::FReplicationProtocolIdentifier ProtocolId = ErrorContext.GetErrorProtocolId();
+
+			const bool bAlreadySentForProtocol = SentDiagnosticProtocolIds.Contains(ProtocolId);
+			const bool bGlobalCapReached = NumSentDiagnosticMessages >= UE::Net::Private::MaxNetRefHandleErrorDiagnosticMessages;
+
+			if (DiagnosticMessage.IsEmpty() || bAlreadySentForProtocol || bGlobalCapReached)
 			{
 				FNetControlMessage<NMT_IrisNetRefHandleError>::Send(ClientConnection, ErrorType, HandleId, ArrayIds);
 			}
 			else
 			{
 				FNetControlMessage<NMT_IrisNetRefHandleErrorWithDiagnosticMessage>::Send(ClientConnection, ErrorType, HandleId, ArrayIds, const_cast<FString&>(DiagnosticMessage));
+				SentDiagnosticProtocolIds.Add(ProtocolId);
+				++NumSentDiagnosticMessages;
 			}
 		}
 		else

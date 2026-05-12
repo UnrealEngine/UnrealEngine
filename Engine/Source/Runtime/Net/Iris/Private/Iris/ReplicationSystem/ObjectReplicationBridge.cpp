@@ -1597,7 +1597,10 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 		return FReplicationBridgeCreateNetRefHandleResult();
 	}
 
-	const FReplicationProtocolIdentifier ReceivedProtocolId = Header->GetProtocolId();	
+	const FReplicationProtocolIdentifier ReceivedProtocolId = Header->GetProtocolId();
+
+	// Tag the error context with the protocol id in case of errors
+	Context.SerializationContext.SetErrorProtocolId(ReceivedProtocolId);
 
 	if (UE_LOG_ACTIVE(LogIris, Verbose))
 	{
@@ -3412,7 +3415,12 @@ void UObjectReplicationBridge::OnErrorCannotReplicateObject(FNetRefHandle RefHan
 		// TODO: Tell RepWriter the creation failed
 	}
 
-	ensureMsgf(false, TEXT("Client could not instantiate %s, replication disabled due to %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), ClientDiagnosticMessage.IsEmpty() ? TEXT("unknown") : *ClientDiagnosticMessage);
+	if (!ClientDiagnosticMessage.IsEmpty())
+	{
+		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Client could not instantiate %s. Reason: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), *ClientDiagnosticMessage);
+	}
+
+	ensureMsgf(false, TEXT("Client could not instantiate %s, replication disabled. %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), ClientDiagnosticMessage.IsEmpty() ? TEXT("Reason unknown.") : TEXT("Look at the log for the client diagnostic message."));
 }
 
 void UObjectReplicationBridge::OnErrorBlockedByAsyncLoading(FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& MustBeMappedRefs)

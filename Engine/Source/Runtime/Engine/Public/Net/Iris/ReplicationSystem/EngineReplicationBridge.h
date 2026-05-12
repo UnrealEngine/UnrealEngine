@@ -128,7 +128,7 @@ public:
 	UIrisObjectReferencePackageMap* GetObjectReferencePackageMap() const { return ObjectReferencePackageMap; }
 
 	/** Tell the remote connection that we detected a reading error with a specific replicated object */
-	ENGINE_API virtual void SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, TConstArrayView<const FNetRefHandle> ExtraNetRefHandle = {}, const FString& DiagnosticMessage = FString()) override;
+	ENGINE_API virtual void SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, TConstArrayView<const FNetRefHandle> ExtraNetRefHandle = {}, const UE::Net::FNetErrorContext& ErrorContext = UE::Net::FNetErrorContext()) override;
 
 	/** Add the rootobject to the level's filter group so it will only be relevant if the connection has that level streamed in. */
 	UE_DEPRECATED(5.8, "Call AddRootObjectToContainerGroup instead.")
@@ -184,6 +184,12 @@ private:
 
 	/** Only send one NMT_IrisProtocolMismatchWithCDOState message per client to avoid spamming the server. */
 	bool bProtocolMismatchMessageSent = false;
+
+	/** Tracks which replication protocol ids have already had an NMT_IrisNetRefHandleErrorWithDiagnosticMessage sent for them, so we send at most one diagnostic message per protocol id. */
+	TSet<UE::Net::FReplicationProtocolIdentifier> SentDiagnosticProtocolIds;
+
+	/** Number of NMT_IrisNetRefHandleErrorWithDiagnosticMessage messages sent. Capped by net.Iris.MaxNetRefHandleErrorDiagnosticMessages. */
+	int32 NumSentDiagnosticMessages = 0;
 
 	void OnMaxTickRateChanged(UNetDriver* InNetDriver, int32 NewMaxTickRate, int32 OldMaxTickRate);
 

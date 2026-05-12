@@ -1112,8 +1112,8 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 		{
 			if (Context.GetError() == GNetError_BrokenNetHandle)
 			{
-				ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::ReplicationDisabled, IncompleteHandle, Parameters.ConnectionId, {}, Context.GetErrorDiagnostic());
- 
+				ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::ReplicationDisabled, IncompleteHandle, Parameters.ConnectionId, {}, Context.GetErrorContext());
+
 				// Log error and try to recover, if get more incoming data for an object in the broken state we will skip it.
 				UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Failed to read object batch handle: %ls skipping batch data", ToCStr(IncompleteHandle.ToString()));
 					
@@ -2661,7 +2661,7 @@ void FReplicationReader::ProcessQueuedBatches()
 
 				if (Context.GetError() == GNetError_BrokenNetHandle)
 				{
-					ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::ReplicationDisabled, OwnerHandle, Parameters.ConnectionId, {}, Context.GetErrorDiagnostic());
+					ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::ReplicationDisabled, OwnerHandle, Parameters.ConnectionId, {}, Context.GetErrorContext());
 
 					Context.ResetErrorContext();
 				}
