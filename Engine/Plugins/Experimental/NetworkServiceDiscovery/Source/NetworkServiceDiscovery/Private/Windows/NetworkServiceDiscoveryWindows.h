@@ -57,15 +57,21 @@ public:
 		void* OriginalInstance = nullptr;  // DNS_SERVICE_INSTANCE* we constructed (for pending cancel)
 		void* ActualInstance = nullptr;    // DNS_SERVICE_INSTANCE* from callback (for active deregister)
 		void* CancelHandle = nullptr;     // DNS_SERVICE_CANCEL*
-		FString ServiceName;
-		uint64 Generation = 0;            // Distinguishes stale callbacks from current registration
+		uint64 Generation = 0;            // Unique per-entry id - one service name can have multiple entries (one per
+		                                  // adapter address), so InterfaceIndex alone does not identify a single
+		                                  // registration. Also used to drop stale callbacks (zeroed on cancel).
+		uint32 InterfaceIndex = 0;        // ULONG IfIndex bound at register time - must be mirrored on deregister so Windows can match
 	};
 
-	/** Active registrations keyed by service name */
-	TMap<FString, FRegistration> Registrations;
+	/** Active registrations keyed by service name. One service name produces N entries
+	 *  (one per LAN-publishable network interface), each bound to its own adapter, so
+	 *  multi-NIC hosts can be reached from any segment they're attached to. */
+	TMap<FString, TArray<FRegistration>> Registrations;
 
 private:
-	/** Monotonic counter — incremented per RegisterService call to detect stale callbacks */
+	/** Monotonic counter - incremented per FRegistration created (every per-adapter entry
+	 *  gets its own unique Generation) so callbacks can identify the exact entry they
+	 *  belong to, and stale callbacks for cancelled/replaced registrations are dropped. */
 	uint64 RegistrationGeneration = 0;
 
 	/** Browse state */

@@ -94,7 +94,16 @@ public:
 	virtual FOnServiceFound& OnServiceFound() = 0;
 	virtual FOnServiceLost& OnServiceLost() = 0;
 	virtual FOnServiceResolved& OnServiceResolved() = 0;
+
+	/** Fires once for each successful registration. On platforms that publish the
+	 *  service per network interface (e.g. Windows multi-NIC hosts) this may fire
+	 *  multiple times for a single RegisterService call - once per interface, with
+	 *  FNetworkServiceInfo::InterfaceName / InterfaceIndex identifying which interface
+	 *  the broadcast is for so consumers can disambiguate. FNetworkServiceInfo::Address
+	 *  is NOT populated on register broadcasts (an interface may carry multiple
+	 *  addresses; the address is an implementation detail of the publication). */
 	virtual FOnServiceRegistered& OnServiceRegistered() = 0;
+
 	virtual FOnDiscoveryError& OnDiscoveryError() = 0;
 };
 
