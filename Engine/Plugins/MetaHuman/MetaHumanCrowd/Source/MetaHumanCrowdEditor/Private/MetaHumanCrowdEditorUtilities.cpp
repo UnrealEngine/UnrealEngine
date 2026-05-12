@@ -1298,6 +1298,53 @@ USkeletalMesh* ConstructMeshFromBundle(
 			}
 		}
 	}
+
+	// Step 5b-engine-namematch: Predict whether the engine's
+	// FLODUtilities::AdjustImportDataFaceMaterialIndex name match will succeed for built LOD 0
+	// during the render data build.
+	//
+	// It's intended to generate a mapping between imported material slot names and material slots
+	// that may have been modified in engine after import. However, there are cases where it can
+	// bail out and not do the remapping. We need to know at this point whether it will succeed or
+	// fail, otherwise it could either double-remap the material indices or not remap at all, and
+	// both of these outcomes would lead to mesh sections silently pointing to the wrong material 
+	// slot.
+	//
+	// Even if we waited for the render data to be built, we wouldn't be able to tell by looking at
+	// the render data whether it succeeded or not, so we have to replicate its logic here to find 
+	// out what it's going to do.
+	//
+	// Due to the nature of the data, it would be complicated to ensure that it always succeeds,
+	// and in fact that would still require duplicating the engine's logic, so that's not a 
+	// complete solution either. Instead, we have automated tests in this module to ensure that the
+	// engine behaves as this code expects, so that if the behavior ever changes we'll be notified 
+	// by test failures.
+	bool bEngineWillNameMatchBuiltLOD0 = false;
+	if (SelectedLODs.Num() > 0 && CompactedMaterials.Num() > 1)
+	{
+		TSet<FName> CompactedImportedNames;
+		CompactedImportedNames.Reserve(CompactedMaterials.Num());
+		for (const FSkeletalMaterial& M : CompactedMaterials)
+		{
+			CompactedImportedNames.Add(M.ImportedMaterialSlotName);
+		}
+
+		bEngineWillNameMatchBuiltLOD0 = true;
+		const FMeshDescription& BuiltLOD0MD = SelectedLODs[0];
+		FStaticMeshConstAttributes Attrs(BuiltLOD0MD);
+		TPolygonGroupAttributesConstRef<FName> SlotNames = Attrs.GetPolygonGroupMaterialSlotNames();
+		// Engine iterates *every* PG (including empty ones), so we have to as well.
+		for (const FPolygonGroupID PGID : BuiltLOD0MD.PolygonGroups().GetElementIDs())
+		{
+			const FName SlotName = SlotNames.Get(PGID);
+			if (!CompactedImportedNames.Contains(SlotName))
+			{
+				bEngineWillNameMatchBuiltLOD0 = false;
+				break;
+			}
+		}
+	}
+
 	// Step 5c: Disable shadow casting on specified sections.
 	// We track which polygon group indices need shadow disabled; after the mesh is built,
 	// we apply this to UserSectionsData on the LODModel so it persists across rebuilds.
@@ -1363,7 +1410,6 @@ USkeletalMesh* ConstructMeshFromBundle(
 			SafeEnableNanite(Mesh);
 		}
 
-
 		// Step 9: Instancing
 		if (Params.bOptimizeForInstancing)
 		{
@@ -1410,16 +1456,25 @@ USkeletalMesh* ConstructMeshFromBundle(
 		}
 	}
 
-	// Step 11: Populate LODMaterialMap using the per-LOD remap captured before MoveTemp.
-	// The engine sets Section.MaterialIndex = PG ID for LOD 1+, which doesn't match
-	// CompactedMaterials indices when LODs have different PG sets. PerLODMaterialRemap
-	// maps each section's PG-derived MaterialIndex to the correct CompactedMaterials index.
+	// Step 11: Populate LODMaterialMap
+	//
+	// For LODs 1+ (and sometimes LOD 0; see comments below), the engine leaves 
+	// Section.MaterialIndex == PG ID and PerLODMaterialRemap[LOD][PG_ID] gives the correct
+	// CompactedMaterials index.
 	{
 		FSkeletalMeshModel* ImportedModel = Mesh->GetImportedModel();
 		if (ImportedModel)
 		{
 			for (int32 LODIndex = 0; LODIndex < ImportedModel->LODModels.Num(); ++LODIndex)
 			{
+				const bool bSkipBuiltLOD0Remap = (LODIndex == 0) && bEngineWillNameMatchBuiltLOD0;
+				if (bSkipBuiltLOD0Remap)
+				{
+					// In this case, each mesh section's material index will point to the correct
+					// material slot, so no LODMaterialMap is necessary.
+					continue;
+				}
+
 				FSkeletalMeshLODInfo* LODInfo = Mesh->GetLODInfo(LODIndex);
 				const FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[LODIndex];
 				if (LODInfo && LODInfo->LODMaterialMap.IsEmpty())
