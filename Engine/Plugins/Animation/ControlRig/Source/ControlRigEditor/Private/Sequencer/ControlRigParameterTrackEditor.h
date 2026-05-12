@@ -16,7 +16,6 @@
 #include "AcquiredResources.h"
 #include "ContentBrowserDelegates.h"
 #include "ControlRigAssetReference.h"
-#include "Rigs/RigHierarchyDefines.h"
 #include "MovieSceneToolHelpers.h"
 #include "MovieSceneToolsModule.h"
 #include "Engine/EngineTypes.h"
@@ -242,7 +241,6 @@ private:
 	void HandleControlSelected(UControlRig* Subject, FRigControlElement* ControlElement, bool bSelected);
 	void HandleControlUndoBracket(UControlRig* Subject, bool bOpenUndoBracket);
 	void HandleOnPostConstructed(UControlRig* Subject, const FName& InEventName);
-	void HandleHierarchyModified_AnyThread(ERigHierarchyNotification InNotifType, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 	void HandleOnControlRigBound(UControlRig* InControlRig);
 	void HandleOnObjectBoundToControlRig(UObject* InObject);
 
