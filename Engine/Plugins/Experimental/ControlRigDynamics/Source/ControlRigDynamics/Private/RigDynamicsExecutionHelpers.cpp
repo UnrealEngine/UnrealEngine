@@ -159,7 +159,7 @@ FRigUnit_SpawnDynamicsChains_Execute()
 		ExcludeElementKeys.Append(Children);
 	}
 
-	// In the end, the solver will sort constraints and particles. 
+	// The solver will sort constraints and particles, so we don't need to worry about chains that overlap.
 	for (const FRigElementKey& ElementKey : RootBones)
 	{
 		ParticleElementKeys.Add(ElementKey);
@@ -175,6 +175,16 @@ FRigUnit_SpawnDynamicsChains_Execute()
 		}
 	}
 
+	// Apply the masks
+	if (!ElementIncludeMask.IsEmpty())
+	{
+		ParticleElementKeys.RemoveAll(
+			[&ElementIncludeMask](const FRigElementKey& Key) { return ElementIncludeMask.Find(Key) == INDEX_NONE; });
+	}
+	ParticleElementKeys.RemoveAll(
+		[&ElementExcludeMask](const FRigElementKey& Key) { return ElementExcludeMask.Find(Key) != INDEX_NONE; });
+
+	// Add extras _after_ any exclusions above
 	for (const FRigElementKey& ElementKey : ExtraBones)
 	{
 		ParticleElementKeys.AddUnique(ElementKey);
@@ -307,6 +317,129 @@ FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset_Execute()
 			continue;
 		}
 		if (!BoneMask.IsEmpty() && BoneMask.Find(BoneName) == INDEX_NONE)
+		{
+			continue;
+		}
+
+		FRigComponentKey DynamicsColliderComponentKey = Controller->AddComponent(
+			FRigDynamicsColliderComponent::StaticStruct(), ColliderComponentName, OwnerElementKey);
+
+		if (DynamicsColliderComponentKey.IsValid())
+		{
+			if (FRigDynamicsColliderComponent* Component =
+				GetCollider(*ExecuteContext.Hierarchy, DynamicsColliderComponentKey))
+			{
+				DynamicsColliderComponentKeys.Add(DynamicsColliderComponentKey);
+
+				FRigDynamicsShapeCollection& ColliderCollection = Component->Shapes;
+
+				const FKAggregateGeom& AggGeom = SkeletalBodySetup->AggGeom;
+				for (const FKBoxElem& BoxElem : AggGeom.BoxElems)
+				{
+					FTransform TM(BoxElem.Rotation, BoxElem.Center);
+					FRigDynamicsShapeBox Box(
+						FName(BoxElem.GetName()), TM, FVector(BoxElem.X, BoxElem.Y, BoxElem.Z));
+					ColliderCollection.Boxes.Add(Box);
+				}
+				for (const FKSphereElem& SphereElem : AggGeom.SphereElems)
+				{
+					FTransform TM(SphereElem.Center);
+					FRigDynamicsShapeCapsule Capsule(
+						FName(SphereElem.GetName()), TM, SphereElem.Radius, 0.0f);
+					ColliderCollection.Capsules.Add(Capsule);
+				}
+				for (const FKSphylElem& SphylElem : AggGeom.SphylElems)
+				{
+					FTransform TM(SphylElem.Rotation, SphylElem.Center);
+					FRigDynamicsShapeCapsule Capsule(
+						FName(SphylElem.GetName()), TM, SphylElem.Radius, SphylElem.Length);
+					ColliderCollection.Capsules.Add(Capsule);
+				}
+
+				if (Solver)
+				{
+					Solver->Colliders.Add(DynamicsColliderComponentKey);
+				}
+			}
+		}
+
+	}
+}
+
+//======================================================================================================================
+FRigVMStructUpgradeInfo FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset::GetUpgradeInfo() const
+{
+	FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset1 NewNode;
+	NewNode.DynamicsSolverComponentKey = DynamicsSolverComponentKey;
+	NewNode.ColliderComponentName = ColliderComponentName;
+	NewNode.PhysicsAsset = PhysicsAsset;
+
+	NewNode.ElementIncludeMask.Reserve(BoneMask.Num());
+	for (const FName& BoneName : BoneMask)
+	{
+		NewNode.ElementIncludeMask.Add(FRigElementKey(BoneName, ERigElementType::Bone));
+	}
+
+	return FRigVMStructUpgradeInfo(*this, NewNode);
+}
+
+//======================================================================================================================
+FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset1_Execute()
+{
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("ImportDynamicsCollidersFromPhysicsAsset can only be used during Setup"));
+		return;
+	}
+
+	if (!ExecuteContext.Hierarchy)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("ImportDynamicsCollidersFromPhysicsAsset: No Hierarchy"));
+		return;
+	}
+	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
+
+	if (!PhysicsAsset)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("ImportDynamicsCollidersFromPhysicsAsset needs a valid physics asset"));
+		return;
+	}
+
+	URigHierarchyController* Controller = Hierarchy.GetController();
+	if (!Controller)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("ImportDynamicsCollidersFromPhysicsAsset: No Controller"));
+		return;
+	}
+
+	FRigDynamicsSolverComponent* Solver = GetSolver(*ExecuteContext.Hierarchy, DynamicsSolverComponentKey);
+
+	FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());
+
+	for (TObjectPtr<USkeletalBodySetup> SkeletalBodySetup : PhysicsAsset->SkeletalBodySetups)
+	{
+		if (!SkeletalBodySetup)
+		{
+			continue;
+		}
+
+		// Check we can use this based on the owning element
+		FName BoneName = SkeletalBodySetup->BoneName;
+		const FRigElementKey OwnerElementKey(BoneName, ERigElementType::Bone);
+		if (!ExecuteContext.Hierarchy->Find(OwnerElementKey))
+		{
+			continue;
+		}
+		if (!ElementIncludeMask.IsEmpty() && ElementIncludeMask.Find(OwnerElementKey) == INDEX_NONE)
+		{
+			continue;
+		}
+		if (ElementExcludeMask.Find(OwnerElementKey) != INDEX_NONE)
+		{
+			continue;
+		}
+		if (bExcludeElementsWithParticles && Solver && Solver->Particles.ContainsByPredicate(
+			[&OwnerElementKey](const FRigComponentKey& Key) { return Key.ElementKey == OwnerElementKey; }))
 		{
 			continue;
 		}

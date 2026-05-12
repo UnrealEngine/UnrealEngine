@@ -167,8 +167,18 @@ struct FRigUnit_SpawnDynamicsChains : public FRigUnit_DynamicsBaseMutable
 	UPROPERTY(meta = (Input))
 	TArray<FRigElementKey> ChainTerminatorBones;
 
-	// Additional bones to be included. Duplicates (bones already covered by RootBones or another
-	// ExtraBones entry) are ignored.
+	// If this is empty, then particles will be created for every bone discovered by the chain search.
+	// Otherwise, only bones that are also in this list will receive particles.
+	UPROPERTY(meta = (Input))
+	TArray<FRigElementKey> ElementIncludeMask;
+
+	// If this is empty, then no discovered bones will be excluded. Otherwise, bones in this list
+	// will not receive particles even when reached by the chain search.
+	UPROPERTY(meta = (Input))
+	TArray<FRigElementKey> ElementExcludeMask;
+
+	// Additional bones to be included (processed after other exclusions). Duplicates (bones already
+	// covered by RootBones or another ExtraBones entry) are ignored.
 	UPROPERTY(meta = (Input))
 	TArray<FRigElementKey> ExtraBones;
 
@@ -209,8 +219,46 @@ struct FRigUnit_SpawnDynamicsChains : public FRigUnit_DynamicsBaseMutable
 
 //======================================================================================================================
 // Imports collision from a physics asset and assigns it as colliders in the dynamics system
-USTRUCT(meta = (DisplayName = "Import Dynamics Colliders From Physics Asset", Keywords = "Construction,Create,New", Varying))
+USTRUCT(meta = (DisplayName = "Import Dynamics Colliders From Physics Asset", Keywords = "Construction,Create,New", Varying, Deprecated = "5.8"))
 struct FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	RIGVM_METHOD()
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+
+	// Solver to add the colliders to
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The name to give each collider component created by this node. The same base name is used
+	// for every imported body, so the hierarchy will append unique suffixes whenever a clash
+	// occurs. DynamicsColliderComponentKeys is the authoritative list of actual names.
+	UPROPERTY(meta = (Input))
+	FName ColliderComponentName = FRigDynamicsColliderComponent::GetDefaultName();
+
+	// The physics asset to import colliders from
+	UPROPERTY(meta = (Input))
+	TObjectPtr<UPhysicsAsset> PhysicsAsset;
+
+	// If this is empty, then all bones with bodies in the physics asset will be created. Otherwise
+	// only bodies that relate to the specified bones will be created.
+	UPROPERTY(meta = (Input))
+	TArray<FName> BoneMask;
+
+	// The dynamics collider component keys that were created
+	UPROPERTY(meta = (Output, DisplayName = "Collider Component Keys"))
+	TArray<FRigComponentKey> DynamicsColliderComponentKeys;
+};
+
+//======================================================================================================================
+// Imports collision from a physics asset and assigns it as colliders in the dynamics system
+USTRUCT(meta = (DisplayName = "Import Dynamics Colliders From Physics Asset", Keywords = "Construction,Create,New", Varying))
+struct FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset1 : public FRigUnit_DynamicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -232,10 +280,20 @@ struct FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset : public FRigUn
 	UPROPERTY(meta = (Input))
 	TObjectPtr<UPhysicsAsset> PhysicsAsset;
 
-	// If this is empty, then all bones with bodies in the physics asset will be created. Otherwise
-	// only bodies that relate to the specified bones will be created.
+	// If this is empty, then all bones with bodies in the physics asset will be created. Otherwise,
+	// only bodies that relate to the specified elements will be created.
 	UPROPERTY(meta = (Input))
-	TArray<FName> BoneMask;
+	TArray<FRigElementKey> ElementIncludeMask;
+
+	// If this is empty, then no bodies will be excluded. Otherwise, bodies that relate to the
+	// specified elements will not be created.
+	UPROPERTY(meta = (Input))
+	TArray<FRigElementKey> ElementExcludeMask;
+
+	// If true, then elements that have particles associated with our solver will be excluded from
+	// having colliders made.
+	UPROPERTY(meta = (Input))
+	bool bExcludeElementsWithParticles = true;
 
 	// The dynamics collider component keys that were created
 	UPROPERTY(meta = (Output, DisplayName = "Collider Component Keys"))
