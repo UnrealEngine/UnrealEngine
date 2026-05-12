@@ -4,6 +4,7 @@
 
 
 #include "LayeredMove.h"
+#include "LayeredMoveBase.h"
 #include "BasicLayeredMoves.generated.h"
 
 #define UE_API MOVER_API
@@ -72,6 +73,69 @@ struct TStructOpsTypeTraits< FLayeredMove_LinearVelocity > : public TStructOpsTy
 		//WithNetSerializer = true,
 		WithCopy = true
 	};
+};
+
+
+USTRUCT(Blueprintable)
+struct FLinearVelocityMoveActivationParams : public FLayeredMoveActivationParams
+{
+	GENERATED_BODY()
+
+	// Units per second, world-space or relative to the actor depending on SettingsFlags.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	FVector Velocity = FVector::ZeroVector;
+
+	// @see ELayeredMove_ConstantVelocitySettingsFlags
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta=(Bitmask, BitmaskEnum="/Script/Mover.ELayeredMove_ConstantVelocitySettingsFlags"))
+	uint8 SettingsFlags = 0;
+};
+
+USTRUCT(Blueprintable)
+struct FLinearVelocityMoveData : public FLayeredMoveInstancedData
+{
+	GENERATED_BODY()
+
+	virtual FLayeredMoveInstancedData* Clone() const override { return new FLinearVelocityMoveData(*this); }
+	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
+
+	// Units per second, world-space or relative to the actor depending on SettingsFlags.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	FVector Velocity = FVector::ZeroVector;
+
+	// @see ELayeredMove_ConstantVelocitySettingsFlags
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta=(Bitmask, BitmaskEnum="/Script/Mover.ELayeredMove_ConstantVelocitySettingsFlags"))
+	uint8 SettingsFlags = 0;
+
+	virtual void ActivateFromContext(const FLayeredMoveActivationParams* ActivationParams) override;
+	virtual void NetSerialize(FArchive& Ar) override;
+};
+
+template<>
+struct TStructOpsTypeTraits<FLinearVelocityMoveData> : public TStructOpsTypeTraitsBase2<FLinearVelocityMoveData>
+{
+	enum
+	{
+		WithCopy = true
+	};
+};
+
+/**
+ * Linear Velocity (instanced): Induces a straight-line velocity on an actor over time.
+ * Async-compatible. Curve-based magnitude modulation is not supported; use FLayeredMove_LinearVelocity for that.
+ */
+UCLASS()
+class ULinearVelocityMoveLogic : public ULayeredMoveLogic
+{
+	GENERATED_BODY()
+
+public:
+	UE_API ULinearVelocityMoveLogic();
+
+	virtual bool SupportsAsync() const override { return true; }
+
+protected:
+	UE_API virtual bool GenerateMove_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove_Async_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, FProposedMove& OutProposedMove) override;
 };
 
 

@@ -33,6 +33,18 @@ void UChaosMovementMode::SetSimulation(UChaosMoverSimulation* InSimulation)
 	}
 }
 
+void UChaosMovementMode::CollectSimulationInterfaces(FChaosMoverSimulationInterfaceCache& OutCache)
+{
+	if (IChaosPreSimulationTickInterface* PreSim = Cast<IChaosPreSimulationTickInterface>(this))
+	{
+		OutCache.PreSimInterfaces.AddUnique(PreSim);
+	}
+	if (IChaosPostSimulationTickInterface* PostSim = Cast<IChaosPostSimulationTickInterface>(this))
+	{
+		OutCache.PostSimInterfaces.AddUnique(PostSim);
+	}
+}
+
 #if WITH_EDITOR
 EDataValidationResult UChaosMovementMode::IsDataValid(class FDataValidationContext& Context) const
 {

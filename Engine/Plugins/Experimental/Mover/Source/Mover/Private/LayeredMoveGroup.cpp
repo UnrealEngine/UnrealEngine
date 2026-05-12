@@ -3,6 +3,7 @@
 #include "LayeredMoveGroup.h"
 #include "LayeredMoveBase.h"
 #include "MoverLog.h"
+#include "MoverTypes.h"
 #include "MoveLibrary/MovementMixer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LayeredMoveGroup)
@@ -275,7 +276,7 @@ void FLayeredMoveInstanceGroup::CancelMovesByTag(FGameplayTag Tag, bool bRequire
 }
 
 
-void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard)
+void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bIsAsync)
 {
 	bool bResidualVelocityOverridden = false;
 	bool bClampVelocityOverridden = false;
@@ -291,12 +292,19 @@ void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, 
 
 			// Process completion of any active moves that being canceled
 			// Only removing active ones because queued ones were cancelled at the time the request was added
-			ActiveMoves.RemoveAll([&TimeStep, &SimBlackboard, &bResidualVelocityOverridden, &bClampVelocityOverridden, TagToMatch, bRequireExactMatch, this] (const TSharedPtr<FLayeredMoveInstance>& Move)
+			ActiveMoves.RemoveAll([&TimeStep, &SimBlackboard, &bResidualVelocityOverridden, &bClampVelocityOverridden, TagToMatch, bRequireExactMatch, bIsAsync, this] (const TSharedPtr<FLayeredMoveInstance>& Move)
 				{
 					if (Move.IsValid() && Move->HasGameplayTag(TagToMatch, bRequireExactMatch))
 					{
 						ProcessFinishedMove(*Move, bResidualVelocityOverridden, bClampVelocityOverridden);
-						Move->EndMove(TimeStep, SimBlackboard);
+						if (bIsAsync)
+						{
+							Move->EndMove_Async(SimBlackboard, TimeStep.ToStartTime());
+						}
+						else
+						{
+							Move->EndMove(TimeStep, SimBlackboard);
+						}
 						return true;
 					}
 					return false;
@@ -307,19 +315,26 @@ void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, 
 	}
 
 	{
-	
+
 		// Process completion of any active moves that are finished
-		ActiveMoves.RemoveAll([&TimeStep, &SimBlackboard, &bResidualVelocityOverridden, &bClampVelocityOverridden, this]
+		ActiveMoves.RemoveAll([&TimeStep, &SimBlackboard, &bResidualVelocityOverridden, &bClampVelocityOverridden, bIsAsync, this]
 			(const TSharedPtr<FLayeredMoveInstance>& Move)
 			{
 				if (Move.IsValid() && Move->IsFinished(TimeStep, SimBlackboard))
 				{
 					ProcessFinishedMove(*Move, bResidualVelocityOverridden, bClampVelocityOverridden);
-					Move->EndMove(TimeStep, SimBlackboard);
+					if (bIsAsync)
+					{
+						Move->EndMove_Async(SimBlackboard, TimeStep.ToStartTime());
+					}
+					else
+					{
+						Move->EndMove(TimeStep, SimBlackboard);
+					}
 					return true;
 				}
 				return false;
-			});	
+			});
 	}
 
 	// Begin any queued moves
@@ -330,7 +345,14 @@ void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, 
 			if (QueuedMove->HasLogic())
 			{
 				ActiveMoves.Add(QueuedMove);
-				QueuedMove->StartMove(TimeStep, SimBlackboard);
+				if (bIsAsync)
+				{
+					QueuedMove->StartMove_Async(SimBlackboard, TimeStep.ToStartTime());
+				}
+				else
+				{
+					QueuedMove->StartMove(TimeStep, SimBlackboard);
+				}
 			}
 			else
 			{
@@ -339,8 +361,18 @@ void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, 
 			}
 		}
 	}
-	
+
 	QueuedMoves.Empty();
+}
+
+TArray<TSharedPtr<FLayeredMoveInstance>> FLayeredMoveInstanceGroup::GenerateActiveMoves_Async(
+	const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard)
+{
+	FlushMoveArrays(TimeStep, SimBlackboard, /* bIsAsync = */ true);
+	return ActiveMoves.FilterByPredicate([](const TSharedPtr<FLayeredMoveInstance>& Move)
+	{
+		return Move.IsValid() && Move->HasLogic() && Move->GetLogic()->SupportsAsync();
+	});
 }
 
 void FLayeredMoveInstanceGroup::ProcessFinishedMove(const FLayeredMoveInstance& Move, bool& bResidualVelocityOverridden, bool& bClampVelocityOverridden)

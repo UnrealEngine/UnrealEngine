@@ -56,6 +56,12 @@ namespace UE::ChaosMover
 		ClearAllGlobalTransitions();
 	}
 
+	void FMoverStateMachine::SetRegisteredMoves(const TArray<TObjectPtr<ULayeredMoveLogic>>& Moves)
+	{
+		Chaos::EnsureIsInGameThreadContext();
+		CachedRegisteredMoves = Moves;
+	}
+
 	void FMoverStateMachine::RegisterMovementMode(FName ModeName, TWeakObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode)
 	{
 		// JAH TODO: add validation and warnings for overwriting modes
@@ -389,6 +395,61 @@ namespace UE::ChaosMover
 		}
 	}
 
+	void FMoverStateMachine::ReceiveLayeredMoveInstances(const FMoverTimeStep& TimeStep, const FChaosNetLayeredMoveInstancesQueue* Queue)
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(MoverStateMachine_ReceiveLayeredMoveInstances);
+
+		LayeredMoveInstancesIDHistory.CullOldFrames(TimeStep.ServerFrame, CVars::LayeredMoveIDHistorySize);
+
+		for (const FChaosNetLayeredMoveInstance& NetMove : Queue->Moves)
+		{
+			if (!ensure(NetMove.Move.IsValid()))
+			{
+				continue;
+			}
+
+			if (!LayeredMoveInstancesIDHistory.WasIDAlreadySeen(NetMove.UniqueID))
+			{
+				FChaosScheduledLayeredMoveInstance Scheduled;
+				Scheduled.bShouldRollBack = NetMove.bShouldRollBack;
+				Scheduled.SchedulingInfo  = FMoverSchedulingInfo(
+					FMoverTime(NetMove.IssuanceServerFrame, /* TimeMs = */ 0.0),
+					FMoverTime(NetMove.ExecutionServerFrame, /* TimeMs = */ 0.0),
+					/* bIsFixedDt = */ true);
+				Scheduled.Move = NetMove.Move;
+
+				QueueLayeredMoveInstance(Scheduled);
+				LayeredMoveInstancesIDHistory.AddID(TimeStep.ServerFrame, NetMove.UniqueID);
+
+#if !UE_BUILD_SHIPPING
+				if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
+				{
+					UE_LOGF(LogChaosMover, Verbose, "(%ls, %ls, Current Frame = %d) FMoverStateMachine::ReceiveLayeredMoveInstances: Received Move Instance (ID=%d), issued at frame %d scheduled for frame %d",
+						NETMODE_TO_STR(SimInputs),
+						SimInputs->bIsGeneratingInputsLocally ? TEXT("Input Source") : TEXT("Input Consumer"),
+						TimeStep.ServerFrame,
+						NetMove.UniqueID,
+						NetMove.IssuanceServerFrame,
+						NetMove.ExecutionServerFrame);
+				}
+#endif // !UE_BUILD_SHIPPING
+			}
+			else
+			{
+#if !UE_BUILD_SHIPPING
+				if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
+				{
+					UE_LOGF(LogChaosMover, Verbose, "(%ls, %ls, Current Frame = %d) FMoverStateMachine::ReceiveLayeredMoveInstances: Skipping Move Instance (ID=%d), ID already seen!",
+						NETMODE_TO_STR(SimInputs),
+						SimInputs->bIsGeneratingInputsLocally ? TEXT("Input Source") : TEXT("Input Consumer"),
+						TimeStep.ServerFrame,
+						NetMove.UniqueID);
+				}
+#endif // !UE_BUILD_SHIPPING
+			}
+		}
+	}
+
 	void FMoverStateMachine::CollectGameplayTags(const FMoverSyncState& SyncState, FGameplayTagContainer& OutTags) const
 	{
 		if (const TWeakObjectPtr<UBaseMovementMode>* ModeWeakPtr = Modes.Find(SyncState.MovementMode))
@@ -497,6 +558,15 @@ namespace UE::ChaosMover
 		{
 			ReceiveLayeredMoves(TimeStep, LocalLayeredMovesQueue);
 		}
+		// Same for FLayeredMoveInstance moves (newer ULayeredMoveLogic-based system)
+		if (const FChaosNetLayeredMoveInstancesQueue* InstanceMovesQueue = StartState.InputCmd.InputCollection.FindDataByType<FChaosNetLayeredMoveInstancesQueue>())
+		{
+			ReceiveLayeredMoveInstances(TimeStep, InstanceMovesQueue);
+		}
+		if (const FChaosNetLayeredMoveInstancesQueue* LocalInstanceMovesQueue = Simulation->GetLocalSimInput().FindDataByType<FChaosNetLayeredMoveInstancesQueue>())
+		{
+			ReceiveLayeredMoveInstances(TimeStep, LocalInstanceMovesQueue);
+		}
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 		CaptureUnprocessedSimCommandsForCVD();
@@ -538,6 +608,14 @@ namespace UE::ChaosMover
 			// Transfer any queued moves into the starting state. They'll be started during the move generation.
 			FlushQueuedMovesToGroup(TimeStep, WorkingSubstepStartData.SyncState.LayeredMoves);
 			OutputState.SyncState.LayeredMoves = WorkingSubstepStartData.SyncState.LayeredMoves;
+
+			// Flush any GT-queued FLayeredMoveInstance moves whose execution frame has arrived.
+			FlushQueuedMoveInstancesToGroup(TimeStep, WorkingSubstepStartData.SyncState.LayeredMoveInstances);
+
+			// Mirror instance moves into the output state, then re-link any logic pointers that
+			// were lost during network deserialization.
+			OutputState.SyncState.LayeredMoveInstances = WorkingSubstepStartData.SyncState.LayeredMoveInstances;
+			OutputState.SyncState.LayeredMoveInstances.PopulateMissingActiveMoveLogic(CachedRegisteredMoves);
 
 			FlushQueuedModifiersToGroup(WorkingSubstepStartData.SyncState.MovementModifiers);
 			OutputState.SyncState.MovementModifiers = WorkingSubstepStartData.SyncState.MovementModifiers;
@@ -858,10 +936,12 @@ namespace UE::ChaosMover
 		}
 
 		RollBackQueuedLayeredMoves(NewTimeStep.ServerFrame);
+		RollBackQueuedLayeredMoveInstances(NewTimeStep.ServerFrame);
 		QueuedMovementModifiers.Empty();
 		RollBackQueuedInstantMovementEffects(NewTimeStep.ServerFrame);
 		InstantMovementEffectsIDHistory.Rollback(NewTimeStep.ServerFrame);
 		LayeredMovesIDHistory.Rollback(NewTimeStep.ServerFrame);
+		LayeredMoveInstancesIDHistory.Rollback(NewTimeStep.ServerFrame);
 
 		FMovementModifierParams_Async ModifierParams(Simulation.Get(), &NewSyncState, &NewTimeStep);
 
@@ -981,6 +1061,32 @@ namespace UE::ChaosMover
 		}
 	}
 
+	void FMoverStateMachine::RollBackQueuedLayeredMoveInstances(int32 NewServerFrame)
+	{
+		for (int32 MoveIndex = 0; MoveIndex < QueuedLayeredMoveInstances.Num(); )
+		{
+			const FChaosScheduledLayeredMoveInstance& QueuedMove = QueuedLayeredMoveInstances[MoveIndex];
+			if (QueuedMove.SchedulingInfo.ShouldRollBackAtFrame(NewServerFrame) && QueuedMove.bShouldRollBack)
+			{
+#if !UE_BUILD_SHIPPING
+				if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
+				{
+					UE_LOGF(LogChaosMover, Verbose, "(%ls) Rolling back Layered Move Instance scheduled [%ls] at frame %d",
+						NETMODE_TO_STR(SimInputs),
+						*QueuedMove.SchedulingInfo.ToString(),
+						NewServerFrame);
+				}
+#endif // !UE_BUILD_SHIPPING
+
+				QueuedLayeredMoveInstances.RemoveAt(MoveIndex);
+			}
+			else
+			{
+				MoveIndex++;
+			}
+		}
+	}
+
 	FMoverSimContext FMoverStateMachine::GetSimContext() const
 	{
 		FMoverSimContext SimContext;
@@ -1034,6 +1140,17 @@ namespace UE::ChaosMover
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 		TraceLayeredMove(ScheduledMove);
+#endif
+	}
+
+	void FMoverStateMachine::QueueLayeredMoveInstance(const FChaosScheduledLayeredMoveInstance& ScheduledMove)
+	{
+		Chaos::EnsureIsInPhysicsThreadContext();
+
+		QueuedLayeredMoveInstances.Add(ScheduledMove);
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		TraceLayeredMoveInstance(ScheduledMove);
 #endif
 	}
 
@@ -1153,6 +1270,29 @@ namespace UE::ChaosMover
 				// First enqueue, then remove, to make sure any shared pointer ref doesn't go to 0 and accidentally delete underlying objects. Don't ask me how I know.
 				Group.QueueLayeredMove(QueuedMove.Move);
 				QueuedLayeredMoves.RemoveAt(MoveIndex);
+			}
+			else
+			{
+				MoveIndex++;
+			}
+		}
+	}
+
+	void FMoverStateMachine::FlushQueuedMoveInstancesToGroup(const FMoverTimeStep& TimeStep, FLayeredMoveInstanceGroup& Group)
+	{
+		for (int32 MoveIndex = 0; MoveIndex < QueuedLayeredMoveInstances.Num(); )
+		{
+			const FChaosScheduledLayeredMoveInstance& QueuedMove = QueuedLayeredMoveInstances[MoveIndex];
+			if (QueuedMove.SchedulingInfo.ShouldExecuteAtFrame(TimeStep.ServerFrame))
+			{
+				// Re-link logic pointer if it was lost during network deserialization.
+				if (QueuedMove.Move.IsValid() && !QueuedMove.Move->HasLogic())
+				{
+					QueuedMove.Move->PopulateMissingActiveMoveLogic(CachedRegisteredMoves);
+				}
+				// Enqueue before removing to keep the shared pointer ref count above zero.
+				Group.QueueLayeredMove(QueuedMove.Move);
+				QueuedLayeredMoveInstances.RemoveAt(MoveIndex);
 			}
 			else
 			{
@@ -1348,6 +1488,18 @@ namespace UE::ChaosMover
 			{
 				FChaosNetLayeredMovesQueue& DebugLayeredMovesQueue = SimStrongObjPtr->GetDebugSimData().FindOrAddMutableDataByType<FChaosNetLayeredMovesQueue>();
 				DebugLayeredMovesQueue.Add(InScheduledMove.ScheduledLayeredMove, InScheduledMove.bShouldRollBack, 0xFF);
+			}
+		}
+	}
+
+	void FMoverStateMachine::TraceLayeredMoveInstance(const FChaosScheduledLayeredMoveInstance& InScheduledMove)
+	{
+		if (bCaptureSimCommandsForCVD && FChaosVisualDebuggerTrace::IsTracing())
+		{
+			if (TStrongObjectPtr<UChaosMoverSimulation> SimStrongObjPtr = Simulation.Pin())
+			{
+				FChaosNetLayeredMoveInstancesQueue& DebugLayeredMoveInstancesQueue = SimStrongObjPtr->GetDebugSimData().FindOrAddMutableDataByType<FChaosNetLayeredMoveInstancesQueue>();
+				DebugLayeredMoveInstancesQueue.Add(InScheduledMove, InScheduledMove.bShouldRollBack, 0xFF);
 			}
 		}
 	}

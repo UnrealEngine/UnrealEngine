@@ -20,12 +20,16 @@ namespace Chaos
 {
 	class FPBDJointSettings;
 	class FCharacterGroundConstraintSettings;
+	class FCharacterGroundConstraintHandle;
+	class FPBDJointConstraintHandle;
 }
 
 struct FConstraintProfileProperties;
 class FAsyncNetworkPhysicsComponent;
 class UChaosMoverSimulation;
 class UBaseMovementMode;
+class UMoverBlackboard;
+class UMoverSimulation;
 
 namespace UE::ChaosMover
 {
@@ -164,31 +168,6 @@ struct TStructOpsTypeTraits<FChaosMoverTrajectoryPredictionInputs> : public TStr
 	{
 		WithCopy = true
 	};
-};
-
-// Default chaos mover character simulation state, contains state basic for character simulation
-USTRUCT(BlueprintType)
-struct FChaosMoverCharacterSimState : public FMoverDataStructBase
-{
-	GENERATED_BODY()
-
-	/** return newly allocated copy of this FMoverDataStructBase. MUST be overridden by derived types. */
-	virtual FMoverDataStructBase* Clone() const override
-	{
-		return new FChaosMoverCharacterSimState(*this);
-	}
-
-	/** Gets the type info of this FMoverDataStructBase. MUST be overridden by derived types. */
-	virtual UScriptStruct* GetScriptStruct() const override
-	{
-		return StaticStruct();
-	}
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category=ChaosMover)
-	FVector TargetDeltaPosition = FVector::ZeroVector;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category=ChaosMover)
-	float TargetDeltaFacing = 0.0f;
 };
 
 // Mover ground state, holds movement properties relative to the ground
@@ -476,6 +455,101 @@ public:
 	virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const = 0;
 };
 
+/**
+ * Context passed by mutable reference to all IChaosPreSimulationTickInterface
+ * implementations during OnPreSimulationTick. Filled once per tick by the
+ * simulation; implementations perform mode-specific pre-simulation setup
+ * (floor sweeps, input processing, etc.) via the Simulation pointer.
+ */
+struct FChaosMoverPreSimContext
+{
+	FMoverTimeStep                              TimeStep;
+	const UE::ChaosMover::FSimulationInputData& InputData;
+	UMoverSimulation*                           Simulation = nullptr;
+};
+
+UINTERFACE(MinimalAPI)
+class UChaosPreSimulationTickInterface : public UInterface
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Interface for pre-simulation tick implementations. Attach this to any
+ * UChaosMovementMode or UChaosMoveExecutorBase to opt into the generic
+ * OnPreSimulationTick dispatch -- no simulation changes needed.
+ *
+ * CollectSimulationInterfaces on UChaosMovementMode / UChaosCompositeMovementMode
+ * discovers implementors via Cast<> and registers them in
+ * FChaosMoverSimulationInterfaceCache::PreSimInterfaces.
+ *
+ * The simulation calls PreSimulationTick_Async for every collected interface
+ * after updating the sync state from the physics particle each tick.
+ */
+class IChaosPreSimulationTickInterface
+{
+	GENERATED_BODY()
+public:
+	virtual void PreSimulationTick_Async(FChaosMoverPreSimContext& Context) = 0;
+};
+
+/**
+ * Context passed by mutable reference to all IChaosPostSimulationTickInterface
+ * implementations during OnPostSimulationTick. Filled once per tick by the
+ * simulation; implementations read physics state and write results back to
+ * OutputData via the Simulation pointer.
+ *
+ * The fallback velocity application is skipped whenever any interface was
+ * dispatched. Set bApplyFallbackVelocity = true if the implementation does not
+ * apply particle velocity itself and still wants the fallback to fire.
+ */
+struct FChaosMoverPostSimContext
+{
+	FMoverTimeStep                         TimeStep;
+	UE::ChaosMover::FSimulationOutputData& OutputData;
+	UMoverSimulation*                      Simulation = nullptr;
+	// Set to true to request the simulation's fallback velocity application even when
+	// an IChaosPostSimulationTickInterface implementation was dispatched. Leave false
+	// (the default) if the implementation handles particle velocity itself.
+	bool                                   bApplyFallbackVelocity = false;
+};
+
+UINTERFACE(MinimalAPI)
+class UChaosPostSimulationTickInterface : public UInterface
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Interface for post-simulation tick implementations. Attach this to any
+ * UChaosMovementMode or UChaosMoveExecutorBase to opt into the generic
+ * OnPostSimulationTick dispatch -- no simulation changes needed.
+ *
+ * CollectSimulationInterfaces on UChaosMovementMode / UChaosCompositeMovementMode
+ * discovers implementors via Cast<> and registers them in
+ * FChaosMoverSimulationInterfaceCache::PostSimInterfaces.
+ *
+ * The simulation calls PostSimulationTick_Async for every collected interface,
+ * then applies a fallback SetV unless at least one interface was dispatched
+ * (or an implementation sets Context.bApplyFallbackVelocity = true).
+ */
+class IChaosPostSimulationTickInterface
+{
+	GENERATED_BODY()
+public:
+	virtual void PostSimulationTick_Async(FChaosMoverPostSimContext& Context) = 0;
+};
+
+/**
+ * Holds pre- and post-simulation interface pointers for the active movement mode,
+ * populated by UChaosMovementMode::CollectSimulationInterfaces each tick.
+ */
+struct FChaosMoverSimulationInterfaceCache
+{
+	TArray<IChaosPreSimulationTickInterface*,  TInlineAllocator<2>> PreSimInterfaces;
+	TArray<IChaosPostSimulationTickInterface*, TInlineAllocator<2>> PostSimInterfaces;
+};
+
 UENUM(BlueprintType)
 enum class EChaosMoverVelocityEffectMode : uint8
 {
@@ -679,6 +753,71 @@ struct FChaosNetLayeredMovesQueue : public FMoverDataStructBase
 	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
 	virtual UScriptStruct* GetScriptStruct() const override;
 	virtual void ToString(FAnsiStringBuilderBase& Out) const override;
+	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+	virtual void Merge(const FMoverDataStructBase& From) override;
+	virtual void Decay(float DecayAmount) override;
+};
+
+// SM-internal queue entry for a GT-issued FLayeredMoveInstance move.
+// Not a USTRUCT -- carries TSharedPtr which cannot be a UPROPERTY.
+struct FChaosScheduledLayeredMoveInstance
+{
+	// Whether this move should roll back on resimulation.
+	// Game-thread-issued moves set this to false since the GT is not resimulated.
+	bool bShouldRollBack = true;
+
+	FMoverSchedulingInfo SchedulingInfo;
+
+	TSharedPtr<FLayeredMoveInstance> Move;
+};
+
+// Per-move entry in the networked FLayeredMoveInstance queue.
+USTRUCT()
+struct FChaosNetLayeredMoveInstance
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	int32 IssuanceServerFrame = INDEX_NONE;
+
+	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
+	int32 ExecutionServerFrame = INDEX_NONE;
+
+	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
+	uint8 UniqueID = 0xFF;
+
+	// Not net-serialized: networked moves always roll back; only GT-issued moves skip rollback.
+	UPROPERTY(VisibleAnywhere, Category = "Mover")
+	bool bShouldRollBack = true;
+
+	// Logic class serialized to allow re-linking on load (non-UPROPERTY Move holds the actual data).
+	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
+	TSubclassOf<ULayeredMoveLogic> MoveLogicClass;
+
+	// Populated during NetSerialize; not a UPROPERTY.
+	TSharedPtr<FLayeredMoveInstance> Move;
+};
+
+// Networked queue of FLayeredMoveInstance moves, mirroring FChaosNetLayeredMovesQueue for the
+// newer ULayeredMoveLogic / FLayeredMoveInstance layered move system.
+USTRUCT()
+struct FChaosNetLayeredMoveInstancesQueue : public FMoverDataStructBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
+	TArray<FChaosNetLayeredMoveInstance> Moves;
+
+	CHAOSMOVER_API void Add(const FChaosScheduledLayeredMoveInstance& Scheduled, bool bShouldRollBack, uint8 UniqueID);
+
+	// Used for debugging (sending to CVD): converts the SM-internal scheduled queue.
+	CHAOSMOVER_API FChaosNetLayeredMoveInstancesQueue& operator=(const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledMoves);
+
+	virtual FMoverDataStructBase* Clone() const override;
+	CHAOSMOVER_API virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
+	virtual UScriptStruct* GetScriptStruct() const override;
+	CHAOSMOVER_API virtual void ToString(FAnsiStringBuilderBase& Out) const override;
 	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
 	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
 	virtual void Merge(const FMoverDataStructBase& From) override;

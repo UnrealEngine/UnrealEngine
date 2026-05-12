@@ -229,7 +229,16 @@ public:
 	{
 		return LogicObj.IsFinished(Args...);
 	}
-	
+
+	template <typename... ArgsT>
+	void OnStart_Async(ArgsT&&... Args) { LogicObj.OnStart_Async(Args...); }
+
+	template <typename... ArgsT>
+	bool GenerateMove_Async(ArgsT&&... Args) { return LogicObj.GenerateMove_Async(Args...); }
+
+	template <typename... ArgsT>
+	void OnEnd_Async(ArgsT&&... Args) { LogicObj.OnEnd_Async(Args...); }
+
 	~FScopedMoveLogicExecContext()
 	{
 		LogicObj.CurrentInstancedData.Reset();
@@ -287,6 +296,42 @@ bool FLayeredMoveInstance::IsFinished(const FMoverTimeStep& TimeStep, const UMov
 		return LogicExecContext.IsFinished(TimeStep, SimBlackboard);
 	}
 	return true;
+}
+
+void FLayeredMoveInstance::StartMove_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime) const
+{
+	if (ensure(MoveLogic))
+	{
+		FScopedMoveLogicExecContext LogicExecContext(*MoveLogic, InstanceMoveData.ToSharedRef());
+		LogicExecContext.OnStart_Async(SimBlackboard, SimTime);
+		InstanceMoveData->StartSimTimeMs = SimTime.TimeMs;
+	}
+}
+
+bool FLayeredMoveInstance::GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) const
+{
+	if (ensure(MoveLogic))
+	{
+		FScopedMoveLogicExecContext LogicExecContext(*MoveLogic, InstanceMoveData.ToSharedRef());
+		if (LogicExecContext.GenerateMove_Async(TimeStep, SimBlackboard, StartState, OutProposedMove))
+		{
+			if (InstanceMoveData->GetStartSimTimeMs() < TimeStep.BaseSimTimeMs)
+			{
+				OutProposedMove.PreferredMode = NAME_None;
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+void FLayeredMoveInstance::EndMove_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime) const
+{
+	if (ensure(MoveLogic))
+	{
+		FScopedMoveLogicExecContext LogicExecContext(*MoveLogic, InstanceMoveData.ToSharedRef());
+		LogicExecContext.OnEnd_Async(SimBlackboard, SimTime);
+	}
 }
 
 const FLayeredMoveFinishVelocitySettings& FLayeredMoveInstance::GetFinishVelocitySettings() const

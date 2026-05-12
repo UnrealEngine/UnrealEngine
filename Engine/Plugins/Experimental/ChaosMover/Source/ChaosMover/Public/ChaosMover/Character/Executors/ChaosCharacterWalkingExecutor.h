@@ -16,8 +16,9 @@ class USharedChaosCharacterMovementSettings;
  * walking physics to the Chaos character ground constraint simulation.
  *
  * This executor also implements IChaosCharacterMovementModeInterface and
- * IChaosCharacterConstraintMovementModeInterface, making it compatible with
- * UChaosCharacterCompositeMovementMode which delegates those interfaces to its executor.
+ * IChaosCharacterConstraintMovementModeInterface. When used inside a
+ * UChaosCompositeMovementMode, CollectSimulationInterfaces automatically exposes
+ * those interfaces to the simulation.
  *
  * The physics application logic (ExecuteMove_Async) is equivalent to
  * UChaosWalkingMode::SimulationTick_Implementation. Move generation is intentionally
@@ -33,6 +34,8 @@ class UChaosCharacterWalkingExecutor
 	: public UChaosMoveExecutorBase
 	, public IChaosCharacterMovementModeInterface
 	, public IChaosCharacterConstraintMovementModeInterface
+	, public IChaosPreSimulationTickInterface
+	, public IChaosPostSimulationTickInterface
 {
 	GENERATED_BODY()
 
@@ -96,6 +99,12 @@ public:
 	UE_API virtual void OnModeRegistered(const FName ModeName) override;
 	UE_API virtual void OnModeUnregistered() override;
 	UE_API virtual void ExecuteMove_Async(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+
+	// IChaosPreSimulationTickInterface
+	UE_API virtual void PreSimulationTick_Async(FChaosMoverPreSimContext& Context) override;
+
+	// IChaosPostSimulationTickInterface
+	UE_API virtual void PostSimulationTick_Async(FChaosMoverPostSimContext& Context) override;
 
 	// IChaosCharacterMovementModeInterface — implemented directly on this executor
 	virtual float GetTargetHeight() const override { return TargetHeight; }

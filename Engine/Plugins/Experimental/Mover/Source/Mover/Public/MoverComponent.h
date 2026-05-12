@@ -249,7 +249,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	TObjectPtr<UMovementMixer> MovementMixer;
 
-	const TArray<TObjectPtr<ULayeredMoveLogic>>* GetRegisteredMoves() const;
+	MOVER_API const TArray<TObjectPtr<ULayeredMoveLogic>>* GetRegisteredMoves() const;
 	
 	/** Registers layered move logic */
 	template <typename MoveT UE_REQUIRES(std::is_base_of_v<ULayeredMoveLogic, MoveT>)>

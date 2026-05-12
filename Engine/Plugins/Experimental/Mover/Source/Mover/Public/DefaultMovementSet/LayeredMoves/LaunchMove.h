@@ -62,9 +62,12 @@ public:
 	/** Optional movement mode name to force the actor into before applying the impulse velocity. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	FName ForceMovementMode;
-	
+
+	virtual bool SupportsAsync() const override { return true; }
+
 protected:
 	UE_API virtual bool GenerateMove_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove_Async_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, FProposedMove& OutProposedMove) override;
 };
 
 /** Launch Move: provides an impulse velocity to the actor after (optionally) forcing them into a particular movement mode */
@@ -84,8 +87,11 @@ struct FLayeredMove_Launch : public FLayeredMoveBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	FName ForceMovementMode = NAME_None;
 
-	// Generate a movement 
+	virtual bool SupportsAsync() const override { return true; }
+
+	// Generate a movement
 	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 

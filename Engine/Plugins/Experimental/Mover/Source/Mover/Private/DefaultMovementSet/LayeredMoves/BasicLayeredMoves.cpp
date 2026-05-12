@@ -103,6 +103,71 @@ void FLayeredMove_LinearVelocity::AddReferencedObjects(class FReferenceCollector
 }
 
 
+// -------------------------------------------------------------------
+// FLinearVelocityMoveData
+// -------------------------------------------------------------------
+
+void FLinearVelocityMoveData::ActivateFromContext(const FLayeredMoveActivationParams* ActivationParams)
+{
+	if (ActivationParams)
+	{
+		const FLinearVelocityMoveActivationParams* Params = static_cast<const FLinearVelocityMoveActivationParams*>(ActivationParams);
+		DurationMs = Params->DurationMs;
+		Velocity = Params->Velocity;
+		SettingsFlags = Params->SettingsFlags;
+	}
+}
+
+void FLinearVelocityMoveData::NetSerialize(FArchive& Ar)
+{
+	Super::NetSerialize(Ar);
+
+	SerializePackedVector<10, 16>(Velocity, Ar);
+	Ar << SettingsFlags;
+}
+
+// -------------------------------------------------------------------
+// ULinearVelocityMoveLogic
+// -------------------------------------------------------------------
+
+ULinearVelocityMoveLogic::ULinearVelocityMoveLogic()
+{
+	MixMode = EMoveMixMode::AdditiveVelocity;
+	InstancedDataStructType = FLinearVelocityMoveData::StaticStruct();
+}
+
+bool ULinearVelocityMoveLogic::GenerateMove_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, FProposedMove& OutProposedMove)
+{
+	return GenerateMove_Async_Implementation(TimeStep, SimBlackboard, StartState, OutProposedMove);
+}
+
+bool ULinearVelocityMoveLogic::GenerateMove_Async_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, FProposedMove& OutProposedMove)
+{
+	const FMoverDefaultSyncState* SyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	check(SyncState);
+
+	FLinearVelocityMoveData& MoveData = AccessExecutionMoveData<FLinearVelocityMoveData>();
+
+	// On the first tick, convert a start-relative velocity into world space and clear the flag.
+	if (MoveData.SettingsFlags & (uint8)ELayeredMove_ConstantVelocitySettingsFlags::VelocityStartRelative &&
+		MoveData.StartSimTimeMs == TimeStep.BaseSimTimeMs)
+	{
+		MoveData.SettingsFlags &= ~(uint8)ELayeredMove_ConstantVelocitySettingsFlags::VelocityStartRelative;
+		MoveData.Velocity = SyncState->GetOrientation_WorldSpace().RotateVector(MoveData.Velocity);
+	}
+
+	FVector VelocityThisFrame = MoveData.Velocity;
+
+	if (MoveData.SettingsFlags & (uint8)ELayeredMove_ConstantVelocitySettingsFlags::VelocityAlwaysRelative)
+	{
+		VelocityThisFrame = SyncState->GetOrientation_WorldSpace().RotateVector(MoveData.Velocity);
+	}
+
+	OutProposedMove.MixMode = MixMode;
+	OutProposedMove.LinearVelocity = VelocityThisFrame;
+
+	return true;
+}
 
 
 // -------------------------------------------------------------------

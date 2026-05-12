@@ -3,6 +3,7 @@
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 
 #include "Chaos/PhysicsObjectInternalInterface.h"
+#include "LayeredMoveBase.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverConsoleVariables.h"
@@ -429,7 +430,7 @@ bool FChaosNetLayeredMovesQueue::NetSerialize(FArchive& Ar, UPackageMap* Map, bo
 {
 	bOutSuccess = true;
 
-	uint8 NumMovesToSerialize;
+	uint8 NumMovesToSerialize = 0;
 	if (Ar.IsSaving())
 	{
 		ensureMsgf(Moves.Num() <= 255, TEXT("More than 255 moves to serialize, some moves will be dropped"));
@@ -602,6 +603,171 @@ void FChaosNetLayeredMovesQueue::Merge(const FMoverDataStructBase& From)
 void FChaosNetLayeredMovesQueue::Decay(float DecayAmount)
 {
 
+}
+
+void FChaosNetLayeredMoveInstancesQueue::Add(const FChaosScheduledLayeredMoveInstance& Scheduled, bool bShouldRollBack, uint8 UniqueID)
+{
+	if (!ensure(Scheduled.Move.IsValid() && Scheduled.Move->HasLogic()))
+	{
+		return;
+	}
+
+	FChaosNetLayeredMoveInstance& Added = Moves.AddDefaulted_GetRef();
+	Added.ExecutionServerFrame = Scheduled.SchedulingInfo.ServerExecutionTime.FrameCount;
+	Added.IssuanceServerFrame  = Scheduled.SchedulingInfo.ServerIssuanceTime.FrameCount;
+	Added.UniqueID             = UniqueID;
+	Added.bShouldRollBack      = bShouldRollBack;
+	Added.MoveLogicClass       = const_cast<UClass*>(Scheduled.Move->GetLogicClass());
+	Added.Move                 = Scheduled.Move;
+}
+
+FChaosNetLayeredMoveInstancesQueue& FChaosNetLayeredMoveInstancesQueue::operator=(const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledMoves)
+{
+	Moves.Empty(/* Slack = */ ScheduledMoves.Num());
+	for (const FChaosScheduledLayeredMoveInstance& ScheduledMove : ScheduledMoves)
+	{
+		Add(ScheduledMove, ScheduledMove.bShouldRollBack, 0xFF/* debugging -- unique ID does not apply */);
+	}
+	return *this;
+}
+
+FMoverDataStructBase* FChaosNetLayeredMoveInstancesQueue::Clone() const
+{
+	return new FChaosNetLayeredMoveInstancesQueue(*this);
+}
+
+bool FChaosNetLayeredMoveInstancesQueue::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+{
+	bOutSuccess = true;
+
+	uint8 NumMovesToSerialize = 0;
+	if (Ar.IsSaving())
+	{
+		ensureMsgf(Moves.Num() <= 255, TEXT("More than 255 instance moves to serialize, some will be dropped"));
+		NumMovesToSerialize = FMath::Min(Moves.Num(), 255);
+	}
+	Ar << NumMovesToSerialize;
+
+	if (Ar.IsLoading())
+	{
+		Moves.SetNumZeroed(NumMovesToSerialize);
+	}
+
+	for (int32 MoveIndex = 0; MoveIndex < NumMovesToSerialize && !Ar.IsError(); ++MoveIndex)
+	{
+		FChaosNetLayeredMoveInstance& NetMove = Moves[MoveIndex];
+
+		Ar << NetMove.ExecutionServerFrame;
+		Ar << NetMove.IssuanceServerFrame;
+		Ar << NetMove.UniqueID;
+
+		if (Ar.IsLoading())
+		{
+			NetMove.Move = MakeShared<FLayeredMoveInstance>(MakeShared<FLayeredMoveInstancedData>(), nullptr);
+			NetMove.Move->NetSerialize(Ar);
+			NetMove.bShouldRollBack = true; // Networked moves always roll back
+			NetMove.MoveLogicClass  = const_cast<UClass*>(NetMove.Move->GetSerializedMoveLogicClass());
+		}
+		else
+		{
+			if (ensure(NetMove.Move.IsValid()))
+			{
+				NetMove.Move->NetSerialize(Ar);
+			}
+			else
+			{
+				UE_LOGF(LogMover, Error, "FChaosNetLayeredMoveInstancesQueue::NetSerialize: Move is invalid");
+				Ar.SetError();
+				bOutSuccess = false;
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+UScriptStruct* FChaosNetLayeredMoveInstancesQueue::GetScriptStruct() const
+{
+	return StaticStruct();
+}
+
+void FChaosNetLayeredMoveInstancesQueue::ToString(FAnsiStringBuilderBase& Out) const
+{
+	Out.Appendf("Layered Move Instances Queue -------------------------------------------------\n");
+	for (int32 MoveIndex = 0; MoveIndex < Moves.Num(); ++MoveIndex)
+	{
+		const FChaosNetLayeredMoveInstance& NetMove = Moves[MoveIndex];
+		const UClass* LogicClass = NetMove.MoveLogicClass.Get();
+		Out.Appendf("Move Index %d: ServerFrame %d, LogicClass %s",
+			MoveIndex,
+			NetMove.ExecutionServerFrame,
+			LogicClass ? TCHAR_TO_ANSI(*LogicClass->GetName()) : "null");
+		Out.AppendChar('\n');
+	}
+	Out.Appendf("--------------------------------------------------------------------------------\n");
+}
+
+bool FChaosNetLayeredMoveInstancesQueue::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
+{
+	const FChaosNetLayeredMoveInstancesQueue& TypedAuthority = static_cast<const FChaosNetLayeredMoveInstancesQueue&>(AuthorityState);
+	if (Moves.Num() != TypedAuthority.Moves.Num())
+	{
+		return true;
+	}
+
+	for (int32 MoveIndex = 0; MoveIndex < Moves.Num(); ++MoveIndex)
+	{
+		const FChaosNetLayeredMoveInstance& NetMove          = Moves[MoveIndex];
+		const FChaosNetLayeredMoveInstance& AuthorityNetMove = TypedAuthority.Moves[MoveIndex];
+
+		if (NetMove.ExecutionServerFrame != AuthorityNetMove.ExecutionServerFrame)
+		{
+			return true;
+		}
+
+		if (NetMove.Move.IsValid() != AuthorityNetMove.Move.IsValid())
+		{
+			return true;
+		}
+
+		if (NetMove.Move.IsValid())
+		{
+			if (NetMove.Move->GetDataStructType() != AuthorityNetMove.Move->GetDataStructType())
+			{
+				return true;
+			}
+
+			FArchiveCrc32 Crc1;
+			const_cast<FLayeredMoveInstance*>(NetMove.Move.Get())->NetSerialize(Crc1);
+			FArchiveCrc32 Crc2;
+			const_cast<FLayeredMoveInstance*>(AuthorityNetMove.Move.Get())->NetSerialize(Crc2);
+			if (Crc1.GetCrc() != Crc2.GetCrc())
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+void FChaosNetLayeredMoveInstancesQueue::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
+{
+	const FChaosNetLayeredMoveInstancesQueue& TypedFrom = static_cast<const FChaosNetLayeredMoveInstancesQueue&>(From);
+	const FChaosNetLayeredMoveInstancesQueue& TypedTo   = static_cast<const FChaosNetLayeredMoveInstancesQueue&>(To);
+
+	Moves = (Pct < 0.5f) ? TypedFrom.Moves : TypedTo.Moves;
+}
+
+void FChaosNetLayeredMoveInstancesQueue::Merge(const FMoverDataStructBase& From)
+{
+	const FChaosNetLayeredMoveInstancesQueue& TypedFrom = static_cast<const FChaosNetLayeredMoveInstancesQueue&>(From);
+	Moves.Append(TypedFrom.Moves);
+}
+
+void FChaosNetLayeredMoveInstancesQueue::Decay(float DecayAmount)
+{
 }
 
 bool FAsyncLocalOnlyInstantMovementEffect::ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState)

@@ -21,8 +21,9 @@
  * When MoveSource::IsFinished() returns true, the mode automatically transitions to
  * NextModeName (if set). The Transitions array can be used for additional conditions.
  *
- * Derive from UChaosCharacterCompositeMovementMode instead if the executor
- * needs to participate in the Chaos character ground constraint system.
+ * If the executor implements IChaosCharacterMovementModeInterface and/or
+ * IChaosCharacterConstraintMovementModeInterface, CollectSimulationInterfaces
+ * automatically exposes those to the simulation -- no subclassing required.
  */
 UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
 class UChaosCompositeMovementMode : public UChaosMovementMode
@@ -52,6 +53,8 @@ public:
 
 	UE_API virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+
+	UE_API virtual void CollectSimulationInterfaces(FChaosMoverSimulationInterfaceCache& OutCache) override;
 
 private:
 	// Set when MoveSource->OnEnd_Async has been called, cleared on Activate.

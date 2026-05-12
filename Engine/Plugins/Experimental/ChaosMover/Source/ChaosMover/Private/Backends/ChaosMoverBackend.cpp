@@ -289,15 +289,15 @@ void UChaosMoverBackendComponent::InitSimulation()
 {
 	UMoverComponent& MoverComp = GetMoverComponent();
 
-	Chaos::FCharacterGroundConstraintHandle* CharacterConstraintHandle = nullptr;
+	Chaos::FCharacterGroundConstraintHandle* CharacterGroundConstraintHandle = nullptr;
 	if (CharacterGroundConstraint)
 	{
 		if (Chaos::FCharacterGroundConstraintProxy* Proxy = CharacterGroundConstraint->GetProxy<Chaos::FCharacterGroundConstraintProxy>())
 		{
-			CharacterConstraintHandle = Proxy->GetPhysicsThreadAPI();
+			CharacterGroundConstraintHandle = Proxy->GetPhysicsThreadAPI();
 		}
 	}
-	if (!CharacterConstraintHandle)
+	if (!CharacterGroundConstraintHandle)
 	{
 		return;
 	}
@@ -333,7 +333,7 @@ void UChaosMoverBackendComponent::InitSimulation()
 	Params.ImmediateModeTransition = TWeakObjectPtr<UImmediateMovementModeTransition>(ImmediateModeTransition.Get());
 	Params.NullMovementMode = TWeakObjectPtr<UNullMovementMode>(NullMovementMode.Get());
 	Params.StartingMovementMode = MoverComp.StartingMovementMode;
-	Params.CharacterConstraintHandle = CharacterConstraintHandle;
+	Params.CharacterGroundConstraintHandle = CharacterGroundConstraintHandle;
 	Params.ActuationConstraintHandle = JointConstraintHandle;
 	Params.ActuationConstraintEndPointParticleHandle = JointEndPointParticle;
 	Params.TransformOnInit = TransformOnInit;
@@ -604,11 +604,22 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 		}
 	}
 
+	// Keep the cached RegisteredMoves snapshot current so the simulation thread can re-link
+	// FLayeredMoveInstance logic pointers after network deserialization.
+	if (const TArray<TObjectPtr<ULayeredMoveLogic>>* RegisteredMoves = MoverComp.GetRegisteredMoves())
+	{
+		Simulation->SetRegisteredMoves(*RegisteredMoves);
+	}
+
+	// Evict past-due entries from the local sim input so stale moves are not re-marshalled to the Sim on every tick
+	CullPastDueLocalSimInputMoves();
+
 	// TODO: Generalize this to sim commands so we can support this mechanism for IMEs, layered moves, modifiers, in one single queue. Also each command could be networked or not (the local ones don't get marshalled via input)
 	// and scheduled or not
 	// This needs to happen after local sim inputs because some of the logic reads from local sim inputs
 	InjectInstantMovementEffectsIntoSim(InputData);
 	InjectLayeredMovesIntoSim(InputData);
+	InjectLayeredMoveInstancesIntoSim(InputData);
 
 	// TODO @Harsha consider moving ProduceLocalInput() to the base mover component class
 	if (const UChaosCharacterMoverComponent* ChaosCharacterMoverComp = Cast<UChaosCharacterMoverComponent>(&MoverComp))
@@ -762,6 +773,76 @@ void UChaosMoverBackendComponent::InjectLayeredMovesIntoLocalSimInput()
 	}
 }
 
+void UChaosMoverBackendComponent::CullPastDueLocalSimInputMoves()
+{
+	const int32 CurrentServerFrame = GetCurrentSimFrame();
+	FMoverDataCollection& LocalSimInput = Simulation->GetLocalSimInput_Mutable();
+
+	if (FChaosNetLayeredMovesQueue* Queue = LocalSimInput.FindMutableDataByType<FChaosNetLayeredMovesQueue>())
+	{
+		Queue->Moves.RemoveAll([CurrentServerFrame](const FChaosNetLayeredMove& Move)
+		{
+			return Move.ExecutionServerFrame < CurrentServerFrame;
+		});
+	}
+
+	if (FChaosNetLayeredMoveInstancesQueue* Queue = LocalSimInput.FindMutableDataByType<FChaosNetLayeredMoveInstancesQueue>())
+	{
+		Queue->Moves.RemoveAll([CurrentServerFrame](const FChaosNetLayeredMoveInstance& Move)
+		{
+			return Move.ExecutionServerFrame < CurrentServerFrame;
+		});
+	}
+}
+
+void UChaosMoverBackendComponent::QueueLayeredMoveInstance(TSharedPtr<FLayeredMoveInstance> Move, bool bShouldRollBack)
+{
+	ensure(IsInGameThread());
+	const FMoverTime IssuanceTime = FMoverTime(GetCurrentSimFrame(), /* TimeMs = */ 0.0);
+	const FMoverTime ExecutionTime = GetScheduledNetworkTime(IssuanceTime);
+	FChaosScheduledLayeredMoveInstance Scheduled;
+	Scheduled.bShouldRollBack = bShouldRollBack;
+	Scheduled.SchedulingInfo  = FMoverSchedulingInfo(IssuanceTime, ExecutionTime, /* bIsFixedDt = */ true);
+	Scheduled.Move            = Move;
+	LayeredMoveInstancesToInject.Add(MoveTemp(Scheduled));
+}
+
+void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData)
+{
+	if (LayeredMoveInstancesToInject.IsEmpty())
+	{
+		return;
+	}
+	const bool bIsGeneratingInputsLocally = !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
+	if (bIsGeneratingInputsLocally)
+	{
+		InjectLayeredMoveInstancesIntoInput(OutInputData);
+	}
+	else
+	{
+		InjectLayeredMoveInstancesIntoLocalSimInput();
+	}
+	LayeredMoveInstancesToInject.Empty();
+}
+
+void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData)
+{
+	FChaosNetLayeredMoveInstancesQueue& NetQueue = OutInputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FChaosNetLayeredMoveInstancesQueue>();
+	ConvertToSerializable(LayeredMoveInstancesToInject, NetQueue);
+}
+
+void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoLocalSimInput()
+{
+	FMoverDataCollection& LocalSimInput = Simulation->GetLocalSimInput_Mutable();
+	FChaosMoverSimulationDefaultInputs& SimInputs = LocalSimInput.FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
+	ENetMode NetMode = SimInputs.OwningActor ? SimInputs.OwningActor->GetNetMode() : NM_MAX;
+	if (NetMode == NM_DedicatedServer || (NetMode == NM_ListenServer && !SimInputs.bIsRemotelyControlled))
+	{
+		FChaosNetLayeredMoveInstancesQueue& NetQueue = LocalSimInput.FindOrAddMutableDataByType<FChaosNetLayeredMoveInstancesQueue>();
+		ConvertToSerializable(LayeredMoveInstancesToInject, NetQueue);
+	}
+}
+
 uint8 UChaosMoverBackendComponent::GetNextUniqueSimCommandID()
 {
 	uint8 UniqueID = NextUniqueSimCommandID++;
@@ -790,6 +871,21 @@ void UChaosMoverBackendComponent::ConvertToSerializable(const TArray<FScheduledL
 #endif // !UE_BUILD_SHIPPING
 	}
 	// The moves queue is cleared in ProduceInputData
+}
+
+void UChaosMoverBackendComponent::ConvertToSerializable(const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledMoveInstances, FChaosNetLayeredMoveInstancesQueue& OutNetQueue)
+{
+	OutNetQueue.Moves.Empty();
+	for (const FChaosScheduledLayeredMoveInstance& ScheduledMove : ScheduledMoveInstances)
+	{
+		uint8 UniqueID = GetNextUniqueSimCommandID();
+		OutNetQueue.Add(ScheduledMove, ScheduledMove.bShouldRollBack, UniqueID);
+#if !UE_BUILD_SHIPPING
+		ENetMode NetMode = GetWorld() ? GetWorld()->GetNetMode() : NM_MAX;
+		UE_LOGF(LogChaosMover, Verbose, "(%ls) UChaosMoverBackendComponent: Transferring Move Instance scheduled [%ls] (Assigning Net ID %d) from the backend to the async simulation.",
+			*ToString(NetMode), *ScheduledMove.SchedulingInfo.ToString(), UniqueID);
+#endif // !UE_BUILD_SHIPPING
+	}
 }
 
 void UChaosMoverBackendComponent::ConsumeOutputData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData)

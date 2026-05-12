@@ -2,6 +2,7 @@
 
 #include "ChaosMover/Character/Modes/ChaosCharacterMovementMode.h"
 
+#include "Character/ChaosCharacterSimUtils.h"
 #include "Chaos/Character/CharacterGroundConstraintSettings.h"
 #include "Chaos/ContactModification.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
@@ -91,6 +92,20 @@ void UChaosCharacterMovementMode::ClearQueryRadiusOverride()
 	}
 	
 	QueryRadius = GetDefault<UChaosCharacterMovementMode>(GetClass())->QueryRadius;
+}
+
+void UChaosCharacterMovementMode::PreSimulationTick_Async(FChaosMoverPreSimContext& Context)
+{
+	UE::ChaosMover::ProcessCharacterInputs(Context);
+	UE::ChaosMover::UpdateCurrentFloor(Context, *this);
+}
+
+void UChaosCharacterMovementMode::PostSimulationTick_Async(FChaosMoverPostSimContext& Context)
+{
+	check(Simulation);
+	UE::ChaosMover::ReconcileParticleVelocity(Context, this);
+	UE::ChaosMover::ApplyGroundAndWaterResults(Context, this);
+	UE::ChaosMover::ConfigureCharacterGroundConstraint(Context, this, this);
 }
 
 void UChaosCharacterMovementMode::UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const
