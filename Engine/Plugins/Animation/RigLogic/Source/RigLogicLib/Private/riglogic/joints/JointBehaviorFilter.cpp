@@ -172,8 +172,12 @@ std::uint16_t JointBehaviorFilter::getRowCountForLOD(std::uint16_t jointGroupInd
     const auto lods = reader->getJointGroupLODs(jointGroupIndex);
     assert(lods.size() == reader->getLODCount());
 
-    const auto outputIndices = reader->getJointGroupOutputIndices(jointGroupIndex);
     std::uint16_t rowCount = {};
+    if (lod >= lods.size()) {
+        return rowCount;
+    }
+
+    const auto outputIndices = reader->getJointGroupOutputIndices(jointGroupIndex);
     for (std::size_t row = {}; row < lods[lod]; ++row) {
         if (isAttributeEnabled(outputIndices[row])) {
             ++rowCount;

@@ -45,7 +45,7 @@ AnimatedMaps::Pointer AnimatedMapsFactory::create(const Configuration& config,
                                                   const dna::Reader* reader,
                                                   Controls* controls,
                                                   MemoryResource* memRes) {
-    if (!config.loadAnimatedMaps || (reader->getAnimatedMapLODs().size() == 0u)) {
+    if (!config.loadAnimatedMaps || (reader->getLODCount() == 0u) || (reader->getAnimatedMapLODs().size() == 0u)) {
         meta->pushBackEvaluator(EvaluatorType::Null);
         return UniqueInstance<AnimatedMapsNull, AnimatedMaps>::with(memRes).create();
     }

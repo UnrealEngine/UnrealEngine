@@ -251,7 +251,7 @@ void UDNA::InitializeRigRuntimeContext()
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
 	// Assumes DNAUpdateLock is locked by caller
-	if (DNAReader.IsValid() && (DNAReader->GetJointCount() != 0))
+	if (DNAReader.IsValid())
 	{
 		TSharedPtr<FRigLogic> RigLogic = MakeShared<FRigLogic>(DNAReader.Get(), RigLogicConfiguration);
 		TSharedPtr<FSharedRigRuntimeContext> NewContext = MakeShared<FSharedRigRuntimeContext>(DNAReader, RigLogic);
@@ -454,7 +454,18 @@ void UDNA::Serialize(FArchive& Ar)
 				if (IsValid)
 				{
 					FArchiveMemoryStream DNAStream(&Ar);
-					DNAReader = LoadDNAFromStream(&DNAStream, DNAConfig);
+					// IMPORTANT: do NOT pass UDNA::DNAConfig here. The bytes in the stream are
+					// MinRuntimeDNA, written from CookedDNA -- which was already LOD-filtered by
+					// the cook-target's MaxLOD/MinLOD. UDNA::DNAConfig still carries those same
+					// values (PreSave flattened them into Default), so applying them again would
+					// re-clamp against an already-clamped stream and produce a zero-LOD reader,
+					// breaking FDNAIndexMapping which relies on DNAReader->GetLODCount() to size
+					// MorphTargetCurvesPerLOD / MaskMultiplierCurvesPerLOD.
+					// A default FDNAConfig has MaxLOD=0 / MinLOD=-1 (load all LODs in the stream)
+					// and Preserve coordinate-transform policy, which is what we want here since
+					// the stream bytes are already in the cook-target's coordinate space.
+					const FDNAConfig PassThroughConfig;
+					DNAReader = LoadDNAFromStream(&DNAStream, PassThroughConfig);
 					TSharedPtr<FRigLogic> RigLogic = MakeShared<FRigLogic>(&Ar, RigLogicConfiguration);
 					TSharedPtr<FSharedRigRuntimeContext> NewContext = MakeShared<FSharedRigRuntimeContext>(DNAReader, RigLogic);
 					{
@@ -658,6 +669,17 @@ void UDNA::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 		DNAReader = LoadDNAFromStream(MemoryStream.get(), DNAConfig);
 		InvalidateRigRuntimeContext();
 		InitializeRigRuntimeContext();
+
+		// Editing DNAConfig changes which LODs (and which Definition-layer entries)
+		// the reader exposes. Cached FDNAIndexMapping entries were built against the
+		// previous reader and would silently return stale data on lookup, since the
+		// container is keyed by (SkeletalMesh, Skeleton) and only invalidates on
+		// Skeleton GUID change. Drop the cache so consumers rebuild against the new
+		// reader on next GetDNAIndexMapping call.
+		{
+			UE::TWriteScopeLock MappingScopeLock(DNAIndexMappingUpdateLock);
+			DNAIndexMappingContainer.Empty();
+		}
 	}
 }
 #endif

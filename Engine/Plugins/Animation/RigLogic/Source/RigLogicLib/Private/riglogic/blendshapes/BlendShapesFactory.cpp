@@ -54,7 +54,7 @@ BlendShapes::Pointer BlendShapesFactory::create(const Configuration& config,
                                                 const dna::Reader* reader,
                                                 Controls* controls,
                                                 MemoryResource* memRes) {
-    if (!config.loadBlendShapes || (reader->getBlendShapeChannelLODs().size() == 0u)) {
+    if (!config.loadBlendShapes || (reader->getLODCount() == 0u) || (reader->getBlendShapeChannelLODs().size() == 0u)) {
         meta->pushBackEvaluator(EvaluatorType::Null);
         return UniqueInstance<BlendShapesNull, BlendShapes>::with(memRes).create();
     }

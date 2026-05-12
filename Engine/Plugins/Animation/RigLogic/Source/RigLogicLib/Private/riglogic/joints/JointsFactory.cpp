@@ -146,7 +146,7 @@ Joints::Pointer JointsFactory::create(const Configuration& config,
                                       const dna::Reader* reader,
                                       Controls* controls,
                                       MemoryResource* memRes) {
-    if (!config.loadJoints || (reader->getJointCount() == 0u)) {
+    if (!config.loadJoints || (reader->getLODCount() == 0u) || (reader->getJointCount() == 0u)) {
         auto evaluator = UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
         return UniqueInstance<Joints>::with(memRes).create(std::move(evaluator), meta, memRes);
     }
@@ -174,7 +174,7 @@ Joints::Pointer JointsFactory::create(const Configuration& config,
 }
 
 Joints::Pointer JointsFactory::create(const Configuration& config, RigMetadata* meta, MemoryResource* memRes) {
-    if (!config.loadJoints || (meta->jointAttributeCount == 0u)) {
+    if (!config.loadJoints || (meta->lodCount == 0u) || (meta->jointAttributeCount == 0u)) {
         auto evaluator = UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
         return UniqueInstance<Joints>::with(memRes).create(std::move(evaluator), meta, memRes);
     }

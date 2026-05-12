@@ -49,7 +49,7 @@ PSDNet::Pointer PSDNetFactory::create(const Configuration& config,
                                       Controls* controls,
                                       MemoryResource* memRes) {
     RL_UNUSED(config);
-    if (meta->psdControlCount == 0u) {
+    if ((meta->psdControlCount == 0u) || (meta->lodCount == 0u)) {
         meta->pushBackEvaluator(EvaluatorType::Null);
         return UniqueInstance<PSDNetNull, PSDNet>::with(memRes).create();
     }
