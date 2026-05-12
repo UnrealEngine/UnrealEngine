@@ -1669,7 +1669,7 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 {
 	FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
 	UE::BandwidthManager::FManagedServiceConfigurableData BandwidthConfig;
-	BandwidthConfig.ComparisonValue = MakeShared<int32>(GIasHttpRateLimitKiBPerSecond);
+
 	BandwidthConfig.IdleGameplayPriority = UE::BandwidthManager::EBandwidthPriority::HighPriority;
 	BandwidthConfig.InGameplayPriority = UE::BandwidthManager::EBandwidthPriority::LowPriority;
 
