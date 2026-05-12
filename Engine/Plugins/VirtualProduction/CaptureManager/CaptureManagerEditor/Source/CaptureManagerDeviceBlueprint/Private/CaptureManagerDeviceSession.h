@@ -27,7 +27,7 @@ enum class ECaptureManagerDeviceError : uint8
 	ProtocolError      UMETA(DisplayName = "Protocol Error"),
 };
 
-/** Metadata for a single take on a connected CPS device. */
+/** Metadata for a single take on a connected device. */
 USTRUCT(BlueprintType)
 struct FCaptureManagerDeviceTakeInfo
 {
@@ -54,7 +54,7 @@ struct FCaptureManagerDeviceTakeInfo
 	int64 TotalSizeBytes = 0;
 };
 
-/** Represents a connection to a CPS device. Obtained from UCaptureManagerDeviceBlueprintLibrary and passed to all device operations. */
+/** Represents a connection to a device. Obtained from UCaptureManagerDeviceBlueprintLibrary and passed to all device operations. */
 UCLASS(BlueprintType)
 class UCaptureManagerDeviceSession : public UObject
 {

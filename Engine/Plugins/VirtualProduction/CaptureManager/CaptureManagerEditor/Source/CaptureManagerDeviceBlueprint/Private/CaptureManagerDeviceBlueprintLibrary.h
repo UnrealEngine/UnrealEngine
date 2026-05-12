@@ -24,23 +24,23 @@ class UCaptureManagerDeviceBlueprintLibrary : public UBlueprintFunctionLibrary
 public:
 
 	/**
-	 * Connect to a CPS device (e.g. LiveLink Face on iPhone/iPad) by IP address.
+	 * Connect to a device (e.g. LiveLink Face on iPhone/iPad) by IP address.
 	 * Returns a session handle via OnSuccess, used by all subsequent device operations.
 	 *
-	 * Note: The CPS protocol uses a second port for file transfers, reported by the
-	 * device during connection. If downloads fail while the connection succeeds, check
-	 * that this port is also accessible through any firewalls.
+	 * Note: The device uses a second port for file transfers, reported during
+	 * connection. If downloads fail while the connection succeeds, check that
+	 * this port is also accessible through any firewalls.
 	 *
 	 * @param DeviceName      Optional display name for the device. Stored on the session for use in logging and error messages. Defaults to "IP:Port" if empty.
 	 * @param IpAddress       IP address of the device.
-	 * @param Port            CPS control port. Default is 14785.
+	 * @param Port            Default is 14785.
 	 * @param TimeoutSeconds  Maximum time to wait for connection.
 	 * @param OnSuccess       Called on the game thread when connected.
 	 * @param OnFailure       Called on the game thread if the connection fails or times out.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Device",
 		meta = (DisplayName = "Connect to Device",
-			Keywords = "iphone ipad livelink cps",
+			Keywords = "iphone ipad livelink",
 			Port = "14785", TimeoutSeconds = "30"))
 	static void ConnectToDevice(
 		FString DeviceName,
@@ -60,7 +60,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Device",
 		meta = (DisplayName = "Get Device Takes",
-			Keywords = "iphone ipad livelink cps fetch"))
+			Keywords = "iphone ipad livelink fetch"))
 	static void GetDeviceTakes(
 		UCaptureManagerDeviceSession* Session,
 		FCaptureManagerDeviceGetTakesResult OnSuccess,
@@ -79,7 +79,7 @@ public:
 	 * @param OnProgress             Called on the game thread with download progress (0.0 to 1.0).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Device",
-		meta = (DisplayName = "Download Device Take", Keywords = "iphone ipad livelink cps"))
+		meta = (DisplayName = "Download Device Take", Keywords = "iphone ipad livelink"))
 	static void DownloadDeviceTake(
 		UCaptureManagerDeviceSession* Session,
 		FString TakeName,
@@ -130,12 +130,12 @@ public:
 	static void DisconnectDeviceSync(UCaptureManagerDeviceSession* Session);
 
 	/**
-	 * Connect to a CPS device and block until connected or timed out.
+	 * Connect to a device and block until connected or timed out.
 	 * Intended for Python scripts and other contexts where blocking is acceptable.
 	 *
 	 * @param DeviceName      Optional display name for the device. Defaults to "IP:Port" if empty.
 	 * @param IpAddress       IP address of the device.
-	 * @param Port            CPS control port. Default is 14785.
+	 * @param Port            Default is 14785.
 	 * @param TimeoutSeconds  Maximum time to wait for connection.
 	 * @param ErrorCode       Error code on failure.
 	 * @param ErrorMessage    Error description on failure.
@@ -144,7 +144,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Device|Blocking",
 		meta = (DisplayName = "Connect to Device",
 			ReturnDisplayName = "Session",
-			Keywords = "iphone ipad livelink cps",
+			Keywords = "iphone ipad livelink",
 			Port = "14785",
 			TimeoutSeconds = "30"))
 	static UCaptureManagerDeviceSession* ConnectToDeviceSync(
@@ -167,7 +167,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Device|Blocking",
 		meta = (DisplayName = "Get Device Takes",
 			ReturnDisplayName = "Takes",
-			Keywords = "iphone ipad livelink cps fetch"))
+			Keywords = "iphone ipad livelink fetch"))
 	static TArray<FCaptureManagerDeviceTakeInfo> GetDeviceTakesSync(
 		UCaptureManagerDeviceSession* Session,
 		ECaptureManagerDeviceError& ErrorCode,
@@ -188,7 +188,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Device|Blocking",
 		meta = (DisplayName = "Download Device Take",
 			ReturnDisplayName = "TakeDirectoryPath",
-			Keywords = "iphone ipad livelink cps"))
+			Keywords = "iphone ipad livelink"))
 	static FString DownloadDeviceTakeSync(
 		UCaptureManagerDeviceSession* Session,
 		const FString& TakeName,
