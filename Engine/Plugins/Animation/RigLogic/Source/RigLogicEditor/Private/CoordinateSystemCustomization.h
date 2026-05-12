@@ -33,6 +33,13 @@ private:
 	/** Is the staged coordinate system valid? (3 distinct spatial dimensions, no indeterminate axes) */
 	bool IsValid() const;
 
+	/**
+	 * Whether the value widget should accept edits. Mirrors the host
+	 * UPROPERTY's edit-const state (e.g. a VisibleAnywhere member is
+	 * read-only) so the combo boxes and Apply button don't bypass it.
+	 */
+	bool IsValueEditable() const;
+
 	FReply OnApplyClicked();
 
 	/** Reset-to-default override hooks */
