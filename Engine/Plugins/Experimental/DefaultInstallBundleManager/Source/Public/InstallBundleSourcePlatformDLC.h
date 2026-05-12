@@ -99,6 +99,9 @@ protected:
 
 	DEFAULTINSTALLBUNDLEMANAGER_API FName GetDLCNameForBundle(FName BundleName) const;
 
+
+	// Override to return the platform user to pass to SetStoreUser before each download.
+	virtual FPlatformUserId GetDLCStoreUserId() const { return PLATFORMUSERID_NONE; }
 private:
 	FTSTicker::FDelegateHandle TickHandle;
 	FDelegateHandle DLCNotificationDelegateHandle;

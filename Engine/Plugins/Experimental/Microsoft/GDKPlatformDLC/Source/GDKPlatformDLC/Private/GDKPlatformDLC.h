@@ -44,6 +44,8 @@ public:
 	virtual TArray<FName> GetMountedDLCNames() const override;
 	virtual FString GetStoreId( FName DLCName ) const override;
 
+	virtual void SetStoreUser( FPlatformUserId PlatformUserId ) override;
+	virtual FPlatformUserId GetStoreUser() const override;
 
 	// support for debug rendering
 #if !UE_BUILD_SHIPPING
