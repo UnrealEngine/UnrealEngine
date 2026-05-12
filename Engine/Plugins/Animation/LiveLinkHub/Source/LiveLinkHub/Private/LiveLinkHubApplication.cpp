@@ -429,7 +429,7 @@ TArray<FName> FLiveLinkHubApplication::GetApplicationModes() const
 UToolMenu* FLiveLinkHubApplication::GenerateCommonActionsToolbar(FToolMenuContext& MenuContext)
 {
 	UToolMenus* ToolMenus = UToolMenus::Get();
-	FName ToolBarName = "AssetEditorToolbar.CommonActions";
+	FName ToolBarName = "AssetEditorToolbar.LiveLinkHub.CommonActions";
 
 	UToolMenu* FoundMenu = ToolMenus->FindMenu(ToolBarName);
 
