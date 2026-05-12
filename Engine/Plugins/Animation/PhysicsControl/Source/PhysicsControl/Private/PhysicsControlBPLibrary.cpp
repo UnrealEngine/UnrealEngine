@@ -4,6 +4,18 @@
 
 #include "RigidBodyControlData.h"
 #include "AnimNode_RigidBodyWithControl.h"
+#include "PhysicsControlHelpers.h"
+#include "PhysicsControlLog.h"
+
+#include "Components/PrimitiveComponent.h"
+#include "Physics/PhysicsInterfaceCore.h"
+#include "PhysicsEngine/BodyInstance.h"
+
+#include "Chaos/ChaosEngineInterface.h"
+#include "Chaos/Collision/CollisionConstraintFlags.h"
+#include "Chaos/Collision/SpatialAccelerationBroadPhase.h"
+#include "PBDRigidsSolver.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 
 //======================================================================================================================
 
@@ -219,5 +231,122 @@ TArray<FName> UPhysicsControlBPLibrary::GetBodyModifierNamesInSet(
 	const FName                           SetName)
 {
 	return GetNamesInSet<FPhysicsBodyModifier>(RigidBodyWithControl, SetName);
+}
+
+//======================================================================================================================
+// True when the actor handle wraps a rigid (dynamic or kinematic) Chaos particle. Static
+// particles are not supported by FIgnoreCollisionManager and pair-ignore is a silent no-op for
+// them.
+static bool IsRigidParticle(const FPhysicsActorHandle Handle)
+{
+	return Handle->GetParticle_LowLevel() != nullptr
+		&& Handle->GetParticle_LowLevel()->CastToRigidParticle() != nullptr;
+}
+//======================================================================================================================
+// Resolves both (component, bone) pairs to FPhysicsActorHandles, validating that each is
+// non-null, dynamic-or-kinematic, and that both live in the same solver. Logs a warning and
+// returns false on any failure.
+static bool ResolveCollisionPair(
+	UPrimitiveComponent* FirstComponent,  const FName FirstBoneName,
+	UPrimitiveComponent* SecondComponent, const FName SecondBoneName,
+	FPhysicsActorHandle& OutFirstHandle,  FPhysicsActorHandle& OutSecondHandle)
+{
+	FBodyInstance* const FirstBody  = UE::PhysicsControl::GetBodyInstance(FirstComponent,  FirstBoneName);
+	FBodyInstance* const SecondBody = UE::PhysicsControl::GetBodyInstance(SecondComponent, SecondBoneName);
+	if (!FirstBody || !SecondBody)
+	{
+		UE_LOGF(LogPhysicsControl, Warning,
+			"CollisionBetweenBodies: could not resolve a body instance for one or both of (%ls / %ls)",
+			*FirstBoneName.ToString(), *SecondBoneName.ToString());
+		return false;
+	}
+
+	OutFirstHandle  = FirstBody->GetPhysicsActor();
+	OutSecondHandle = SecondBody->GetPhysicsActor();
+	if (!OutFirstHandle || !OutSecondHandle)
+	{
+		UE_LOGF(LogPhysicsControl, Warning,
+			"CollisionBetweenBodies: body instance(s) not initialised in the physics scene (%ls / %ls)",
+			*FirstBoneName.ToString(), *SecondBoneName.ToString());
+		return false;
+	}
+
+	Chaos::FPhysicsSolver* const SolverA = OutFirstHandle->GetSolver<Chaos::FPhysicsSolver>();
+	Chaos::FPhysicsSolver* const SolverB = OutSecondHandle->GetSolver<Chaos::FPhysicsSolver>();
+	if (!SolverA || SolverA != SolverB)
+	{
+		UE_LOGF(LogPhysicsControl, Warning,
+			"CollisionBetweenBodies: bodies live in invalid/different physics solvers (%ls / %ls)",
+			*FirstBoneName.ToString(), *SecondBoneName.ToString());
+		return false;
+	}
+
+	// FIgnoreCollisionManager silently drops non-rigid (static) particles. Surface as a warning
+	// rather than a silent no-op so callers can tell why it didn't take effect.
+	if (!IsRigidParticle(OutFirstHandle) || !IsRigidParticle(OutSecondHandle))
+	{
+		UE_LOGF(LogPhysicsControl, Warning,
+			"CollisionBetweenBodies: one or both bodies are static; pair-ignore not supported (%ls / %ls)",
+			*FirstBoneName.ToString(), *SecondBoneName.ToString());
+		return false;
+	}
+
+	return true;
+}
+
+//======================================================================================================================
+bool UPhysicsControlBPLibrary::DisableCollisionBetweenBodies(
+	UPrimitiveComponent* FirstComponent,  const FName FirstBoneName,
+	UPrimitiveComponent* SecondComponent, const FName SecondBoneName)
+{
+	FPhysicsActorHandle HandleA, HandleB;
+	if (!ResolveCollisionPair(FirstComponent, FirstBoneName, SecondComponent, SecondBoneName, HandleA, HandleB))
+	{
+		return false;
+	}
+
+	// The wrapper symmetrically applies the ignore (per FIgnoreCollisionManager docs), so a single
+	// A -> [B] entry is enough. The lock acquired for HandleA's scene covers HandleB too because
+	// ResolveCollisionPair has already verified both handles share the same solver.
+	TMap<FPhysicsActorHandle, TArray<FPhysicsActorHandle>> Map;
+	Map.Add(HandleA, { HandleB });
+	FPhysicsCommand::ExecuteWrite(HandleA, [&Map](const FPhysicsActorHandle&)
+	{
+		FChaosEngineInterface::AddDisabledCollisionsFor_AssumesLocked(Map);
+	});
+	return true;
+}
+
+//======================================================================================================================
+bool UPhysicsControlBPLibrary::EnableCollisionBetweenBodies(
+	UPrimitiveComponent* FirstComponent,  const FName FirstBoneName,
+	UPrimitiveComponent* SecondComponent, const FName SecondBoneName)
+{
+	FPhysicsActorHandle HandleA, HandleB;
+	if (!ResolveCollisionPair(FirstComponent, FirstBoneName, SecondComponent, SecondBoneName, HandleA, HandleB))
+	{
+		return false;
+	}
+
+	// There is no precise game-thread remove API for FIgnoreCollisionManager - the engine wrapper
+	// RemoveDisabledCollisionsFor_AssumesLocked is coarse (clears ALL ignores for an actor). For
+	// per-pair precision we enqueue a physics-thread command that calls the manager directly.
+	Chaos::FPhysicsSolver* const Solver = HandleA->GetSolver<Chaos::FPhysicsSolver>();
+	// ResolveCollisionPair will have confirmed we have a valid solver here
+	Solver->EnqueueCommandImmediate([HandleA, HandleB]()
+	{
+		Chaos::FGeometryParticleHandle* const HA = HandleA->GetHandle_LowLevel();
+		Chaos::FGeometryParticleHandle* const HB = HandleB->GetHandle_LowLevel();
+		if (!HA || !HB)
+		{
+			return;
+		}
+		if (Chaos::FPhysicsSolver* const PhysicsThreadSolver = HandleA->GetSolver<Chaos::FPhysicsSolver>())
+		{
+			PhysicsThreadSolver->GetEvolution()->GetBroadPhase().GetIgnoreCollisionManager().
+				RemoveIgnoreCollisions(HA, HB);
+		}
+	});
+	return true;
 }
 
