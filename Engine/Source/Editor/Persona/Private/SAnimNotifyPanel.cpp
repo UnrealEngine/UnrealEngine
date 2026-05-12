@@ -1359,7 +1359,7 @@ public:
 		float CurrentMinSnapDest = MaxSnapDist;
 		float SnapPosition = ScaleInfo.LocalXToInput(WidgetSpaceNotifyPosition);
 		FName SnapTypeUnused;
-		bOutSnapped = OnSnapPosition.IsBound() && !FSlateApplication::Get().GetModifierKeys().IsControlDown() && ScaleInfo.PixelsPerInput > 0.0f && OnSnapPosition.Execute(SnapPosition, MaxSnapDist / ScaleInfo.PixelsPerInput, TArrayView<const FName>(), SnapTypeUnused);
+		bOutSnapped = OnSnapPosition.IsBound() && !FSlateApplication::Get().GetModifierKeys().IsControlDown() && OnSnapPosition.Execute(SnapPosition, MaxSnapDist / ScaleInfo.PixelsPerInput, TArrayView<const FName>(), SnapTypeUnused);
 		SnapPosition = ScaleInfo.InputToLocalX(SnapPosition);
 
 		float WidgetSpaceStartPosition = ScaleInfo.InputToLocalX(0.0f);
@@ -1479,7 +1479,7 @@ public:
 		}
 
 		Operation->Construct();
-		Operation->CursorDecoratorWindow->GetNativeWindow()->SetDPIScaleFactor(1.0f);
+
 		for(int32 i = 0; i < NotifyTracks.Num(); ++i)
 		{
 			FTrackClampInfo Info;
@@ -2076,7 +2076,7 @@ float SAnimNotifyNode::GetScrubHandleSnapPosition( float NotifyInputX, ENotifySt
 
 	const float MaxSnapDist = 5.0f;
 
-	if(OnSnapPosition.IsBound() && !FSlateApplication::Get().GetModifierKeys().IsControlDown() && ScaleInfo.PixelsPerInput > 0.0f)
+	if(OnSnapPosition.IsBound() && !FSlateApplication::Get().GetModifierKeys().IsControlDown())
 	{
 		FName SnapType = NAME_None;
 		if(OnSnapPosition.Execute(NotifyInputX, MaxSnapDist / ScaleInfo.PixelsPerInput, TArrayView<const FName>(), SnapType))
@@ -4358,29 +4358,28 @@ FReply SAnimNotifyPanel::OnNotifyNodeDragStarted(TArray<TSharedPtr<SAnimNotifyNo
 	{
 		Track->DisconnectSelectedNodesForDrag(Nodes);
 	}
-	float DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(ScreenCursorPos.X,ScreenCursorPos.Y);
-	FBox2D OverlayBounds(Nodes[0]->GetScreenPosition(), Nodes[0]->GetScreenPosition() + FVector2D(Nodes[0]->GetDurationSize() * DPIScale, 0.0f));
+
+	FBox2D OverlayBounds(Nodes[0]->GetScreenPosition(), Nodes[0]->GetScreenPosition() + FVector2D(Nodes[0]->GetDurationSize(), 0.0f));
 	for(int32 Idx = 1 ; Idx < Nodes.Num() ; ++Idx)
 	{
 		TSharedPtr<SAnimNotifyNode> Node = Nodes[Idx];
 		FVector2D NodePosition = Node->GetScreenPosition();
-		float NodeDuration = Node->GetDurationSize() * DPIScale;
+		float NodeDuration = Node->GetDurationSize();
 
 		OverlayBounds += FBox2D(NodePosition, NodePosition + FVector2D(NodeDuration, 0.0f));
 	}
 
 	const FVector2D OverlayOrigin = OverlayBounds.Min;
-	const FVector2D OverlayExtents = OverlayBounds.GetSize() / DPIScale;
-	
-	FSlateRenderTransform InvTrackTransform = GetCachedGeometry().GetAccumulatedRenderTransform().Inverse();
+	const FVector2D OverlayExtents = OverlayBounds.GetSize();
+
+	const FSlateRenderTransform InvTrackTransform = GetCachedGeometry().GetAccumulatedRenderTransform().Inverse();
 	
 	for(const TSharedPtr<SAnimNotifyNode>& Node : Nodes)
 	{
 		const FVector2D OffsetFromFirst(InvTrackTransform.TransformVector(Node->GetScreenPosition() - OverlayOrigin));
-		Node->SetRenderTransform(FSlateRenderTransform( DPIScale,FVector2D(0.0,0.0)));
-		const float Width = Node->GetPaintSpaceGeometry().Size.GetMax();
+		
 		NodeDragDecoratorOverlay->AddSlot()
-			.Padding(FMargin(static_cast<float>(OffsetFromFirst.X * DPIScale), static_cast<float>(OffsetFromFirst.Y * DPIScale), Width*0.5, (DPIScale - 1.0) * NotifyHeight))
+			.Padding(FMargin(static_cast<float>(OffsetFromFirst.X), static_cast<float>(OffsetFromFirst.Y), 0.0f, 0.0f))
 			[
 				Node->AsShared()
 			];
