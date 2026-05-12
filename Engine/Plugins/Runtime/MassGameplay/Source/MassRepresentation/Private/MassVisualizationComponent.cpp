@@ -1413,6 +1413,7 @@ void UMassVisualizationComponent::BuildLODSignificanceForInstancedSkinnedMeshInf
 					checkf(MeshRefKeys.IsValidIndex(MeshIndex) && MeshRefKeys[MeshIndex]
 						, TEXT("We don't expect receiving null ISMCs at this point"));
 					Range.SkinnedMeshComponentRefs.Add(MeshRefKeys[MeshIndex]);
+					Range.SourceDescMeshIndices.Add(MeshIndex);
 				}
 			}
 		}
@@ -1486,6 +1487,32 @@ void FMassLODInstancedSkinnedMeshSignificanceRange::AddBatchedCustomDataFloats(c
 		if (FMassInstancedSkinnedMeshComponentSharedData* SharedData = InstancedSkinnedMeshSharedDataPtr->GetAndMarkDirty(SkinnedMeshComponentRefs[MeshIndex]))
 		{
 			SharedData->MeshInstanceCustomFloats.Append(CustomFloats);
+		}
+	}
+}
+
+void FMassLODInstancedSkinnedMeshSignificanceRange::AddBatchedCustomDataFloats(TConstArrayView<TArray<float>> PerMeshFloats, const TArray<FInstancedSkinnedMeshComponentSharedDataKey>& ExcludeMeshRefs)
+{
+	check(InstancedSkinnedMeshSharedDataPtr);
+	check(SourceDescMeshIndices.Num() == SkinnedMeshComponentRefs.Num());
+
+	for (int32 RangeMeshIndex = 0; RangeMeshIndex < SkinnedMeshComponentRefs.Num(); ++RangeMeshIndex)
+	{
+		const FInstancedSkinnedMeshComponentSharedDataKey& MeshKey = SkinnedMeshComponentRefs[RangeMeshIndex];
+		if (ExcludeMeshRefs.Contains(MeshKey))
+		{
+			continue;
+		}
+
+		const int32 SourceIdx = SourceDescMeshIndices[RangeMeshIndex];
+		if (!PerMeshFloats.IsValidIndex(SourceIdx) || PerMeshFloats[SourceIdx].IsEmpty())
+		{
+			continue;
+		}
+
+		if (FMassInstancedSkinnedMeshComponentSharedData* SharedData = InstancedSkinnedMeshSharedDataPtr->GetAndMarkDirty(MeshKey))
+		{
+			SharedData->MeshInstanceCustomFloats.Append(PerMeshFloats[SourceIdx]);
 		}
 	}
 }

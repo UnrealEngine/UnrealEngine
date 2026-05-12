@@ -588,7 +588,21 @@ public:
 		}
 	}
 
+	/**
+	 * Adds uniform custom data, CustomFloats is applied to all meshes in the SignificanceRange.
+	 *
+	 * Only safe to call from a Mass Processor.
+	 * Requires: UMassRepresentationSubsystem (ReadWrite)
+	 */
 	UE_API void AddBatchedCustomDataFloats(const TArray<float>& CustomFloats, const TArray<FInstancedSkinnedMeshComponentSharedDataKey>& ExcludeMeshRefs);
+
+	/**
+	 * Adds per-mesh custom data, PerMeshFloats is indexed in source Desc.Meshes order.
+	 *
+	 * Only safe to call from a Mass Processor.
+	 * Requires: UMassRepresentationSubsystem (ReadWrite)
+	 */
+	UE_API void AddBatchedCustomDataFloats(TConstArrayView<TArray<float>> PerMeshFloats, const TArray<FInstancedSkinnedMeshComponentSharedDataKey>& ExcludeMeshRefs);
 
 	/** Single-instance version of AddBatchedCustomData when called to add entities (as opposed to modify existing ones).*/
 	UE_API void AddInstance(const FMassEntityHandle EntityHandle, const FTransform& Transform);
@@ -603,6 +617,9 @@ public:
 
 	/** The component handling these instances */
 	TArray<FInstancedSkinnedMeshComponentSharedDataKey> SkinnedMeshComponentRefs;
+
+	/** Source Desc.Meshes index per SkinnedMeshComponentRefs entry. */
+	TArray<int32> SourceDescMeshIndices;
 
 	FMassInstancedSkinnedMeshComponentSharedDataMap* InstancedSkinnedMeshSharedDataPtr = nullptr;
 };
@@ -708,6 +725,12 @@ public:
 		}
 	}
 
+	/**
+	 * Adds uniform custom data, CustomFloats is applied to all meshes of the given LODSignificance.
+	 *
+	 * Only safe to call from a Mass Processor.
+	 * Requires: UMassRepresentationSubsystem (ReadWrite)
+	 */
 	inline void AddBatchedCustomDataFloats(const TArray<float>& CustomFloats, const float LODSignificance, const float PrevLODSignificance = -1.0f)
 	{
 		if (FMassLODInstancedSkinnedMeshSignificanceRange* Range = GetLODSignificanceRange(LODSignificance))
@@ -720,6 +743,29 @@ public:
 					&& PrevRange != Range)
 				{
 					PrevRange->AddBatchedCustomDataFloats(CustomFloats, Range->SkinnedMeshComponentRefs);
+				}
+			}
+		}
+	}
+
+	/**
+	 * Adds per-mesh custom data, PerMeshFloats is indexed in source Desc.Meshes order.
+	 *
+	 * Only safe to call from a Mass Processor.
+	 * Requires: UMassRepresentationSubsystem (ReadWrite)
+	 */
+	inline void AddBatchedCustomDataFloats(TConstArrayView<TArray<float>> PerMeshFloats, const float LODSignificance, const float PrevLODSignificance = -1.0f)
+	{
+		if (FMassLODInstancedSkinnedMeshSignificanceRange* Range = GetLODSignificanceRange(LODSignificance))
+		{
+			Range->AddBatchedCustomDataFloats(PerMeshFloats, {});
+			if (PrevLODSignificance >= 0.0f)
+			{
+				FMassLODInstancedSkinnedMeshSignificanceRange* PrevRange = GetLODSignificanceRange(PrevLODSignificance);
+				if (ensureMsgf(PrevRange, TEXT("Couldn't find a valid LODSignificanceRange for PrevLODSignificance %f"), PrevLODSignificance)
+					&& PrevRange != Range)
+				{
+					PrevRange->AddBatchedCustomDataFloats(PerMeshFloats, Range->SkinnedMeshComponentRefs);
 				}
 			}
 		}
