@@ -44,19 +44,13 @@ protected:
 		{
 			return;
 		}
-		
-		// Add TmvMedia group.
+
 		const IWorkspaceMenuStructure& MenuStructure = WorkspaceMenu::GetMenuStructure();
-		TSharedRef<FWorkspaceItem> MediaBrowserGroup = MenuStructure.GetLevelEditorCategory()->AddGroup(
-			"TmvMedia",
-			LOCTEXT("WorkspaceMenu_TmvMediaCategory", "TmvMedia"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "SequenceRecorder.TabIcon"),
-			true);
-	
-		// Add process images tab.
+
+		// Register the Tmv Transcoder tab directly under the level editor root.
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TmvMediaTranscoderTabName,
 			FOnSpawnTab::CreateStatic(&FTmvMediaEditorModule::SpawnTmvTranscoderTab))
-			.SetGroup(MediaBrowserGroup)
+			.SetGroup(MenuStructure.GetLevelEditorCategory())
 			.SetDisplayName(LOCTEXT("TmvMediaTranscoderTabTitle", "Tmv Transcoder"))
 			.SetTooltipText(LOCTEXT("TmvMediaTranscoderTooltipText", "Open the Tmv Transcoder tab."))
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"));
