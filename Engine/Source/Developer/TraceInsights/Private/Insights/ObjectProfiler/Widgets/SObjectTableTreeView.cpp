@@ -382,6 +382,7 @@ void SObjectTableTreeView::UpdateSelectionStatsText()
 
 	if (TSharedPtr<SObjectDetailsView> ObjectDetailsView = WeakObjectDetailsView.Pin())
 	{
+		ObjectDetailsView->SetTableTreeView(SharedThis(this));
 		ObjectDetailsView->SetSelectedNodes(SelectedNodes);
 	}
 }

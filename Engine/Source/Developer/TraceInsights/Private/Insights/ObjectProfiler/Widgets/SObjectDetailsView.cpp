@@ -32,7 +32,7 @@
 #include "Insights/ObjectProfiler/IAssetInfoProvider.h"
 #include "Insights/ObjectProfiler/ViewModels/AssetInfoNode.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
-#include "Insights/ObjectProfiler/Widgets/SObjectProfilerWindow.h"
+#include "Insights/ObjectProfiler/Widgets/SObjectTableTreeView.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::ObjectProfiler::SObjectDetailsView"
 
@@ -401,34 +401,99 @@ TSharedRef<ITableRow> SObjectDetailsView::OnGenerateRow(TSharedPtr<FAssetInfoNod
 
 FText SObjectDetailsView::GetSelectedObjectDetailedToolTip() const
 {
+	TSharedPtr<SObjectTableTreeView> ObjectTableTreeView = WeakObjectTableTreeView.Pin();
+	const bool bHasTotalEstimatedMemory = (ObjectTableTreeView && ObjectTableTreeView->HasTotalEstimatedMemory());
+
+	const FText SystemMemoryText = bHasTotalEstimatedMemory ?
+		LOCTEXT("TotalEstimatedSystemMemory", "Total Estimated System Memory") :
+		LOCTEXT("EstimatedSystemMemory", "Estimated System Memory");
+
+	const FText VideoMemoryText = bHasTotalEstimatedMemory ?
+		LOCTEXT("TotalEstimatedVideoMemory", "Total Estimated Video Memory") :
+		LOCTEXT("EstimatedVideoMemory", "Estimated Video Memory");
+
+	FNumberFormattingOptions FormattingOptionsMem;
+	FormattingOptionsMem.MaximumFractionalDigits = 2;
+
 	if (SelectedObjectNode.IsValid())
 	{
 		TUtf8StringBuilder<1024> Str;
+
 		const FString DisplayName = SelectedObjectNode->GetDisplayName().ToString();
 		Str.Append(*DisplayName);
-		Str.Append("\nId: ");
-		Str.Appendf("%u", SelectedObjectNode->GetObjectId());
+
+		Str.Appendf("\nId: %u", SelectedObjectNode->GetObjectId());
+
 		if (TSharedPtr<FObjectNode> ClassNode = SelectedObjectNode->GetClass())
 		{
 			Str.Append("\nClass: ");
 			Str.Append(ClassNode->GetObjectName());
 		}
+
 		if (TSharedPtr<FObjectNode> OuterNode = SelectedObjectNode->GetOuter())
 		{
 			Str.Append("\nOuter: ");
-			const FString OuterDisplayName = OuterNode->GetDisplayName().ToString();
-			Str.Append(*OuterDisplayName);
+			Str.Append(OuterNode->GetDisplayName().ToString());
 		}
-		if (SelectedObjectNode->GetSystemMemorySize() > 0)
+
+		const uint64 SystemMemorySize = bHasTotalEstimatedMemory ?
+			SelectedObjectNode->GetTotalSystemMemorySize() :
+			SelectedObjectNode->GetSystemMemorySize();
+		const uint64 VideoMemorySize = bHasTotalEstimatedMemory ?
+			SelectedObjectNode->GetTotalVideoMemorySize() :
+			SelectedObjectNode->GetVideoMemorySize();
+
+		if (SystemMemorySize > 0)
 		{
-			Str.Appendf("\nEstimated System Memory: %.2f MiB", double(SelectedObjectNode->GetSystemMemorySize()) / (1024.0 * 1024.0));
+			Str.Append("\n");
+			Str.Append(SystemMemoryText.ToString());
+			Str.Append(": ");
+			Str.Append(FText::AsMemory(SystemMemorySize, &FormattingOptionsMem).ToString());
 		}
-		if (SelectedObjectNode->GetVideoMemorySize() > 0)
+		if (VideoMemorySize > 0)
 		{
-			Str.Appendf("\nEstimated Video Memory: %.2f MiB", double(SelectedObjectNode->GetVideoMemorySize()) / (1024.0 * 1024.0));
+			Str.Append("\n");
+			Str.Append(VideoMemoryText.ToString());
+			Str.Append(": ");
+			Str.Append(FText::AsMemory(VideoMemorySize, &FormattingOptionsMem).ToString());
 		}
+
 		return FText::FromString(Str.ToString());
 	}
+
+	if (SelectedObjectNodes.Num() > 0)
+	{
+		uint64 SystemMemorySize = 0;
+		uint64 VideoMemorySize = 0;
+
+		if (bHasTotalEstimatedMemory)
+		{
+			for (const TSharedPtr<FObjectNode>& Node : SelectedObjectNodes)
+			{
+				SystemMemorySize += Node->GetTotalSystemMemorySize();
+				VideoMemorySize += Node->GetTotalVideoMemorySize();
+			}
+		}
+		else
+		{
+			for (const TSharedPtr<FObjectNode>& Node : SelectedObjectNodes)
+			{
+				SystemMemorySize += Node->GetSystemMemorySize();
+				VideoMemorySize += Node->GetVideoMemorySize();
+			}
+		}
+
+		TUtf8StringBuilder<1024> Str;
+		Str.Append(SystemMemoryText.ToString());
+		Str.Append(": ");
+		Str.Append(FText::AsMemory(SystemMemorySize, &FormattingOptionsMem).ToString());
+		Str.Append("\n");
+		Str.Append(VideoMemoryText.ToString());
+		Str.Append(": ");
+		Str.Append(FText::AsMemory(VideoMemorySize, &FormattingOptionsMem).ToString());
+		return FText::FromString(Str.ToString());
+	}
+
 	return FText::GetEmpty();
 }
 
@@ -490,12 +555,28 @@ FText SObjectDetailsView::GetSubTitleText() const
 {
 	if (SelectedObjectNodes.Num() > 0)
 	{
-		uint64 TotalEstimatedMemorySize = 0;
-		for (const TSharedPtr<FObjectNode>& Node : SelectedObjectNodes)
+		FNumberFormattingOptions FormattingOptionsMem;
+		FormattingOptionsMem.MaximumFractionalDigits = 2;
+
+		TSharedPtr<SObjectTableTreeView> ObjectTableTreeView = WeakObjectTableTreeView.Pin();
+		if (ObjectTableTreeView && ObjectTableTreeView->HasTotalEstimatedMemory())
 		{
-			TotalEstimatedMemorySize += Node->GetEstimatedMemorySize();
+			uint64 TotalEstimatedMemorySize = 0;
+			for (const TSharedPtr<FObjectNode>& Node : SelectedObjectNodes)
+			{
+				TotalEstimatedMemorySize += Node->GetTotalEstimatedMemorySize();
+			}
+			return FText::Format(LOCTEXT("TotalSizeFmt", "Total Estimated Size: {0}"), FText::AsMemory(TotalEstimatedMemorySize, &FormattingOptionsMem));
 		}
-		return FText::Format(LOCTEXT("SizeFmt", "Estimated Size: {0}"), FText::AsMemory(TotalEstimatedMemorySize));
+		else
+		{
+			uint64 EstimatedMemorySize = 0;
+			for (const TSharedPtr<FObjectNode>& Node : SelectedObjectNodes)
+			{
+				EstimatedMemorySize += Node->GetEstimatedMemorySize();
+			}
+			return FText::Format(LOCTEXT("SizeFmt", "Estimated Size: {0}"), FText::AsMemory(EstimatedMemorySize, &FormattingOptionsMem));
+		}
 	}
 	return FText::GetEmpty();
 }

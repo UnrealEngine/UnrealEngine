@@ -25,8 +25,7 @@ namespace UE::Insights::ObjectProfiler
 {
 
 class IAssetInfoProvider;
-class SObjectProfilerWindow;
-class SMemoryView;
+class SObjectTableTreeView;
 class FObjectNode;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -52,19 +51,14 @@ public:
 
 	void OnClose();
 
-	void SetParentWindow(TSharedPtr<SObjectProfilerWindow> InParentWindow)
-	{
-		ParentWindow = InParentWindow.ToWeakPtr();
-	}
-
-	void SetParentMemoryView(TSharedPtr<SMemoryView> InParentMemoryView)
-	{
-		ParentMemoryView = InParentMemoryView.ToWeakPtr();
-	}
-
 	void SetAssetInfoProvider(TSharedPtr<IAssetInfoProvider> InAssetInfoProvider)
 	{
 		WeakAssetInfoProvider = InAssetInfoProvider.ToWeakPtr();
+	}
+
+	void SetTableTreeView(TSharedPtr<SObjectTableTreeView> InTableTreeView)
+	{
+		WeakObjectTableTreeView = InTableTreeView.ToWeakPtr();
 	}
 
 	void SetSelectedNodes(const TArray<TSharedPtr<FTableTreeNode>>& InSelectedNodes);
@@ -93,8 +87,7 @@ private:
 private:
 	TWeakPtr<IAssetInfoProvider> WeakAssetInfoProvider;
 
-	TWeakPtr<SObjectProfilerWindow> ParentWindow;
-	TWeakPtr<SMemoryView> ParentMemoryView;
+	TWeakPtr<SObjectTableTreeView> WeakObjectTableTreeView;
 
 	TArray<TSharedPtr<FTableTreeNode>> SelectedNodes;
 	TArray<TSharedPtr<FObjectNode>> SelectedObjectNodes;
