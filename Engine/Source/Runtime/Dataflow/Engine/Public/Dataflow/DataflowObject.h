@@ -35,6 +35,7 @@ namespace UE::Dataflow
 	enum class ESubGraphChangedReason: uint8
 	{
 		Created,
+		Pasted,			// Like Created, but emitted from the paste-from-clipboard path. Listeners should refresh views but should NOT auto-open the subgraph in a tab (the user pasted into a different graph).
 		Renamed,
 		Deleting,
 		Deleted,
