@@ -4,13 +4,9 @@
 
 #include "LiveLinkDevice.h"
 #include "Misc/DateTime.h"
+#include "CaptureManagerTakeId.h"
 
 #include "IngestCapability_TakeInformation.generated.h"
-
-namespace UE::CaptureManager
-{
-using FTakeId = int32;
-}
 
 UCLASS(BlueprintType)
 class LIVELINKCAPABILITIES_API UIngestCapability_TakeInformation 

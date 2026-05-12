@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Protocol/CPSDevice.h"
+#include "CPSDevice.h"
 
 #include "Control/Messages/Constants.h"
 
@@ -361,7 +361,7 @@ void FCPSDevice::FetchFiles(TUniquePtr<FBaseStream> InStream, TArray<FString> In
 		TakeFileArrayMap.Add(TakeObject.Name, MoveTemp(FileArray));
 	}
 
-	// Unlock earlier as there is no need to lock the ExporFiles function
+	// Unlock earlier as there is no need to lock the ExportFiles function
 	Lock.Unlock();
 
 	check(ExportClient);

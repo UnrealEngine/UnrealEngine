@@ -14,6 +14,7 @@ public class CPSLiveLinkDevice : ModuleRules
 		{
 			"CaptureUtils",
 			"CaptureProtocolStack",
+			"CaptureManagerCPSClient",
 			"Core"
 		});
 

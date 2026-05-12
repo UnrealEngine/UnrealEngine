@@ -12,7 +12,7 @@
 
 #include "Async/TaskProgress.h"
 
-#include "Protocol/CPSDevice.h"
+#include "CPSDevice.h"
 #include "Customizations/ToggleConnectActionCustomization.h"
 #include "Customizations/DeviceIpAddressCustomization.h"
 

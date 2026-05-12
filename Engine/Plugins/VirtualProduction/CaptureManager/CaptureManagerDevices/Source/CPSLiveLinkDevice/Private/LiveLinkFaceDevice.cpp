@@ -9,8 +9,8 @@
 
 #include "LiveLinkHub/ILiveLinkRecordingSession.h"
 
-#include "Protocol/CPSDataStream.h"
-#include "Protocol/CPSFileStream.h"
+#include "CPSDataStream.h"
+#include "CPSFileStream.h"
 
 #include "LiveLinkFaceMetadata.h"
 #include "LiveLinkFaceMetadataExtractor.h"

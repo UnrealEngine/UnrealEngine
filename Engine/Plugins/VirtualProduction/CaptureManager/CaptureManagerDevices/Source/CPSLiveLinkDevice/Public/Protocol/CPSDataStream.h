@@ -2,33 +2,7 @@
 
 #pragma once
 
-#include "ExportClient/ExportClient.h"
+#include "Misc/CoreMiscDefines.h"
+UE_DEPRECATED_HEADER(5.8, "This header has moved to CaptureManagerCPSClient. Include \"CPSDataStream.h\" from the CaptureManagerCPSClient module instead.")
 
-#include "Containers/Map.h"
-
-namespace UE::CaptureManager {
-
-class CPSLIVELINKDEVICE_API FCPSDataStream : public UE::CaptureManager::FBaseStream
-{
-public:
-	using FData = TArray<uint8>;
-	using FResults = TMap<FString, TMap<FString, UE::CaptureManager::TProtocolResult<FData>>>;
-
-	DECLARE_DELEGATE_OneParam(FFileExportFinished, FResults InExportResults);
-
-	FCPSDataStream(FFileExportFinished InFileExportFinished);
-
-	TProtocolResult<void> StartFile(const FString& InTakeName, const FString& InFileName) override;
-	TProtocolResult<void> ProcessData(const FString& InTakeName, const FString& InFileName, const TConstArrayView<uint8>& InData) override;
-	TProtocolResult<void> FinishFile(const FString& InTakeName, const FString& InFileName, const TStaticArray<uint8, 16>& InHash) override;
-
-	void Finalize(UE::CaptureManager::TProtocolResult<void> InResult) override;
-
-private:
-	FData Data;
-	FFileExportFinished FileExportFinished;
-
-	FResults ExportResults;
-};
-
-}
+#include "CPSDataStream.h"
