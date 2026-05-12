@@ -479,6 +479,8 @@ namespace UE::Chooser
 
 	bool ResolveCompiledPropertyChain(FChooserEvaluationContext& Context, const FChooserPropertyBinding& Binding, FResolvedPropertyChainResult& Result)
 	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_Chooser_ResolveCompiledPropertyChain);
+
 		const UStruct* InputType = nullptr;
 		uint8* Container = nullptr;
 		
@@ -564,6 +566,8 @@ namespace UE::Chooser
 	
 	bool ResolvePropertyChain(uint8* Container, const UStruct*& StructType, const FChooserPropertyBinding& PropertyBinding, FResolvedPropertyChainResult& Result)
 	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_Chooser_ResolvePropertyChain);
+
 		if (PropertyBinding.PropertyBindingChain.Num() == 0)
 		{
 			if (PropertyBinding.IsBoundToRoot)
