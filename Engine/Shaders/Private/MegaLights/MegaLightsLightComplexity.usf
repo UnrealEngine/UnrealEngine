@@ -1402,7 +1402,7 @@ void MegaLightsDisplayLightsCS(
 				}
 			}
 
-			float WeightRatio = LightFrozenData.LightTargetPDF / GlobalFrozenData.LightTargetPDFSum;
+			float WeightRatio = LightFrozenData.LightTargetPDF / max(GlobalFrozenData.LightTargetPDFSum, 1e-8f);
 
 			Context.Pos.x = Context.StartPos.x;
 			BeforeLightNameSpacing = PrintLightInfoExceptName(Context, GroupThreadId.x, WeightRatio, LightFrozenData.LightVisibility, LightFrozenData.LightType, LightFontColor);
