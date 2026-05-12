@@ -4,7 +4,7 @@
 
 #include "ProfilingDebugging/WorldStreamingTrace.h"
 
-// EXPERIMENTAL: The trace channels (WorldStreamingPriorityChannel, WorldStreamingDependenciesChannel) and macros (UE_TRACE_WP_STREAMING_*) declared in this header are subject to change without deprecation.
+// EXPERIMENTAL: The macros (UE_TRACE_WP_STREAMING_*) declared in this header are subject to change without deprecation.
 // Code, build scripts, or capture commands depending on these names may need updates between engine versions.
 
 #if UE_TRACE_WORLD_STREAMING_ENABLED
@@ -14,14 +14,6 @@ class UWorld;
 class UWorldPartitionRuntimeCell;
 struct FWorldPartitionStreamingSource;
 enum class ELevelStreamingState : uint8;
-
-#if UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
-UE_TRACE_MINIMAL_CHANNEL_EXTERN(WorldStreamingPriorityChannel, ENGINE_API)
-#endif
-
-#if UE_TRACE_WORLD_STREAMING_DEPENDENCIES_ENABLED
-UE_TRACE_MINIMAL_CHANNEL_EXTERN(WorldStreamingDependenciesChannel, ENGINE_API)
-#endif
 
 struct UE_EXPERIMENTAL(5.8, "World streaming trace API is experimental and subject to change.") FWorldPartitionStreamingTrace
 {
