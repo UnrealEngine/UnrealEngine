@@ -553,7 +553,7 @@ protected:
 			return {};
 		}
 
-		using T = typename ArrayContainer::ElementType;
+		using T = std::remove_const_t<typename ArrayContainer::ElementType>;
 		if (!IsOfType<TArray<T>>())
 		{
 			// @todo_pcg Better logging
@@ -613,7 +613,7 @@ protected:
 			return {};
 		}
 
-		if (!IsOfType<TSet<T>>())
+		if (!IsOfType<TSet<std::remove_const_t<T>>>())
 		{
 			// @todo_pcg Better logging
 			UE_LOGF(LogPCG, Error, "Type mismatch on AddValues");
@@ -643,7 +643,7 @@ protected:
 			return {};
 		}
 
-		if (!IsOfType<TMap<KeyType, ValueType>>())
+		if (!IsOfType<TMap<std::remove_const_t<KeyType>, std::remove_const_t<ValueType>>>())
 		{
 			// @todo_pcg Better logging
 			UE_LOGF(LogPCG, Error, "Type mismatch on AddValues");
