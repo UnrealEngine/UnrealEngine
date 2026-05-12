@@ -982,15 +982,15 @@ namespace uba
 		// TODO: Deleting output files should also delete them on disk (for now they will leak until process shutdown)
 		RemoveWrittenFile(msg.process, msg.fileNameKey);
 
+		auto& shared = msg.process.m_shared;
+		auto& overlay = shared.overlay;
+
 		if (msg.closeId != 0)
 		{
 			UBA_ASSERTF(false, TC("This has not been tested properly"));
-			SCOPED_FUTEX(m_activeFilesLock, lock);
-			m_activeFiles.erase(msg.closeId);
+			SCOPED_FUTEX(shared.activeFilesLock, lock);
+			shared.activeFiles.erase(msg.closeId);
 		}
-
-		auto& shared = msg.process.m_shared;
-		auto& overlay = shared.overlay;
 
 		{
 			OverlayEditScope scope(overlay);
@@ -1176,7 +1176,7 @@ namespace uba
 		if (!msg.Send(reader, Stats().listDirMsg))
 			return false;
 
-		u32 tableOffset = reader.ReadU32();
+		DirTableOffset tableOffset { reader.ReadU32() };
 
 		u32 oldTableSize = GetDirectoryTableSize(nullptr).main;
 		if (!UpdateDirectoryTableFromServer(reader))

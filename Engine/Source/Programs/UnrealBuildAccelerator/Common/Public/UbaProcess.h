@@ -150,6 +150,9 @@ namespace uba
 
 		struct Shared
 		{
+			Futex activeFilesLock;
+			UnorderedMap<u32, ActiveFile> activeFiles;
+
 			Futex writtenFilesLock;
 			UnorderedMap<StringKey, WrittenFile> writtenFiles;
 			UnorderedSet<SharedMemoryHandle> sharedMemoryHandles; // Track created memory handles. entries can be transferred to WrittenFiles

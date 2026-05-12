@@ -62,6 +62,8 @@ namespace uba
 	struct NextProcessInfo;
 	using RootsHandle = u64;
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	class Session : public DirectoryTableHolder
 	{
 	public:
@@ -331,10 +333,6 @@ namespace uba
 
 		UnorderedMap<TString, Timer> m_applicationStats;
 
-		Futex m_activeFilesLock;
-		struct ActiveFile { TString name; StringKey nameKey; Process* owner; };
-		UnorderedMap<u32, ActiveFile> m_activeFiles;
-
 		Futex m_virtualSourceFilesLock;
 		struct VirtualSourceFile { FileMappingHandle mappingHandle; SharedMemoryHandle memoryHandle; u64 size; };
 		UnorderedMap<StringKey, VirtualSourceFile> m_virtualSourceFiles;
@@ -342,7 +340,7 @@ namespace uba
 		Futex m_rootsLookupLock;
 		UnorderedMap<RootsHandle, RootsEntry> m_rootsLookup;
 
-		u32 m_wantsOnCloseIdCounter = 1;
+		Atomic<u32> m_wantsOnCloseIdCounter = 1;
 
 		SessionStats m_stats;
 		Trace& m_trace;
@@ -408,6 +406,8 @@ namespace uba
 		friend struct WrittenFile;
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	void GenerateNameForProcess(StringBufferBase& out, const tchar* arguments, u32 counterSuffix);
 	bool GetZone(StringBufferBase& outZone);
 
@@ -420,6 +420,8 @@ namespace uba
 		FileAccess_Write = 2,
 		FileAccess_ReadWrite = 3
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	struct InitMessage
 	{
@@ -634,9 +636,20 @@ namespace uba
 
 	struct ListDirectoryResponse
 	{
-		u32 tableOffset = 0;
+		DirTableOffset tableOffset;
 		DirTableSize directoryTableSize;
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	struct ActiveFile
+	{
+		TString name;
+		StringKey nameKey;
+		Process* owner;
+	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	struct WrittenFile
 	{
@@ -658,6 +671,8 @@ namespace uba
 		Session::FileMappingEntry* entryToReduceRefCount = nullptr;
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	struct NextProcessInfo
 	{
 		TString arguments;
@@ -667,6 +682,8 @@ namespace uba
 		TString breadcrumbs;
 		Vector<u8> overlayFiles;
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }
 
 template<> struct std::hash<uba::ProcessHandle> { size_t operator()(const uba::ProcessHandle& g) const { return g.GetHash(); } };

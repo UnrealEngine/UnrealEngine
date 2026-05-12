@@ -1742,7 +1742,7 @@ namespace uba
 		StringKey dirKey = reader.ReadStringKey();
 		ListDirectoryResponse out;
 		GetListDirectoryInfo(out, dirName, dirKey, nullptr);
-		writer.WriteU32(out.tableOffset);
+		writer.WriteU32(out.tableOffset.internal);
 		WriteDirectoryTable(session, reader, writer);
 		return true;
 	}

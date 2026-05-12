@@ -1318,7 +1318,7 @@ namespace uba
 		ListDirectoryResponse response;
 		CallSession(MessageType_ListDirectory, m_session.GetListDirectoryInfo(response, msg.directoryName, msg.directoryNameKey, &m_shared.overlay));
 		writer.WriteU64(ToU64(response.directoryTableSize));
-		writer.WriteU32(response.tableOffset);
+		writer.WriteU32(response.tableOffset.internal);
 		return true;
 	}
 
