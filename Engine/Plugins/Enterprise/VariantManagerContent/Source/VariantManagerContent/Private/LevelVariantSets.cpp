@@ -252,7 +252,7 @@ FString ULevelVariantSets::GetUniqueVariantSetName(const FString& InPrefix)
 
 UObject* ULevelVariantSets::GetDirectorInstance(UObject* WorldContext)
 {
-	if (WorldContext == nullptr || !IsValidChecked(WorldContext) || WorldContext->IsUnreachable())
+	if (WorldContext == nullptr || !IsValidChecked(WorldContext) || WorldContext->IsUnreachable() || !WorldContext->GetWorld())
 	{
 		return nullptr;
 	}
