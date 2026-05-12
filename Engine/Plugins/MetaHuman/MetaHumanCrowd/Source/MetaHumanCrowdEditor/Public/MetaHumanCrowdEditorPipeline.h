@@ -64,6 +64,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Crowd")
 	bool bApplyHiddenFaceMaps = true;
 
+	UPROPERTY(EditAnywhere, Category = "Crowd")
+	bool bEnableNaniteOnInstancedMeshes = true;
+
 	/** The dataflow asset used to resize outfits to fit different body proportions */
 	UPROPERTY(EditAnywhere, Category = "Crowd")
 	TObjectPtr<UDataflow> OutfitResizeDataflowAsset;
