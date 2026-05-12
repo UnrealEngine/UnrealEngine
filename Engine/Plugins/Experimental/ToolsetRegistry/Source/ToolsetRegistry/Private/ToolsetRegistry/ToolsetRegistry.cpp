@@ -19,7 +19,11 @@
 
 namespace UE::ToolsetRegistry
 {
-	FToolsetRegistry::FToolsetRegistry()
+	FToolsetRegistry::FToolsetRegistry(
+		const TArray<FString>& InBlockedNames,
+		const TArray<FString>& InAllowedNames)
+		: BlockedNames(InBlockedNames),
+		  AllowedNames(InAllowedNames)
 	{
 		TSharedPtr<FToolsetColorConverter> ColorConverter = MakeShared<FToolsetColorConverter>();
 		RegisterConverter(ColorConverter);
@@ -54,6 +58,63 @@ namespace UE::ToolsetRegistry
 		return MakeValue(Descriptor);
 	}
 
+	void FToolsetRegistry::ApplyFiltersToAllToolsets()
+	{
+		for (const auto& [ToolsetName, Toolset] : ToolsetHandlers)
+		{
+			Toolset->SetNameFilters(BlockedNames, AllowedNames);
+		}
+		OnToolsetRegistryChanged.Broadcast();
+	}
+
+	void FToolsetRegistry::AddBlockedName(const FString& Name)
+	{
+		if (Name.IsEmpty() || BlockedNames.Contains(Name))
+		{
+			return;
+		}
+		BlockedNames.Add(Name);
+		ApplyFiltersToAllToolsets();
+	}
+
+	void FToolsetRegistry::RemoveBlockedName(const FString& Name)
+	{
+		if (BlockedNames.Remove(Name) == 0)
+		{
+			return;
+		}
+		ApplyFiltersToAllToolsets();
+	}
+
+	const TArray<FString>& FToolsetRegistry::GetBlockedNames() const
+	{
+		return BlockedNames;
+	}
+
+	void FToolsetRegistry::AddAllowedName(const FString& Name)
+	{
+		if (Name.IsEmpty() || AllowedNames.Contains(Name))
+		{
+			return;
+		}
+		AllowedNames.Add(Name);
+		ApplyFiltersToAllToolsets();
+	}
+
+	void FToolsetRegistry::RemoveAllowedName(const FString& Name)
+	{
+		if (AllowedNames.Remove(Name) == 0)
+		{
+			return;
+		}
+		ApplyFiltersToAllToolsets();
+	}
+
+	const TArray<FString>& FToolsetRegistry::GetAllowedNames() const
+	{
+		return AllowedNames;
+	}
+
 	bool FToolsetRegistry::RegisterToolset(TSharedPtr<FToolset> ToolsetHandler)
 	{
 		if (!ToolsetHandler.IsValid())
@@ -69,6 +130,9 @@ namespace UE::ToolsetRegistry
 			return false;
 		}
 		ToolsetHandlers.Add(ToolsetHandler->GetToolsetName(), ToolsetHandler);
+
+		ToolsetHandler->SetNameFilters(BlockedNames, AllowedNames);
+
 		OnToolsetRegistryChanged.Broadcast();
 		return true;
 	}
@@ -94,28 +158,25 @@ namespace UE::ToolsetRegistry
 	TSharedPtr<FToolset> FToolsetRegistry::Find(
 		const FString& ToolsetName, bool LogErrors, FString* ErrorMessage)
 	{
-		TSharedPtr<FToolset> ToolsetHandler;
 		TSharedPtr<FToolset>* FoundToolsetHandler = ToolsetHandlers.Find(ToolsetName);
-		if (FoundToolsetHandler != nullptr)
+		if (FoundToolsetHandler != nullptr && (*FoundToolsetHandler)->IsEnabled())
 		{
-			ToolsetHandler = *FoundToolsetHandler;
+			return *FoundToolsetHandler;
 		}
-		else
+
+		if (LogErrors || ErrorMessage)
 		{
-			if (LogErrors || ErrorMessage)
+			FString Message = FString::Printf(TEXT("Toolset '%s' not found"), *ToolsetName);
+			if (LogErrors)
 			{
-				FString Message = FString::Printf(TEXT("Toolset '%s' not found"), *ToolsetName);
-				if (LogErrors)
-				{
-					UE_LOGF(LogToolsetRegistry, Error, "%ls", *Message);
-				}
-				if (ErrorMessage != nullptr)
-				{
-					*ErrorMessage = Message;
-				}
+				UE_LOGF(LogToolsetRegistry, Error, "%ls", *Message);
+			}
+			if (ErrorMessage != nullptr)
+			{
+				*ErrorMessage = Message;
 			}
 		}
-		return ToolsetHandler;
+		return nullptr;
 	}
 
 	TFuture<TValueOrError<FString, FString>> FToolsetRegistry::ExecuteTool(
@@ -137,17 +198,18 @@ namespace UE::ToolsetRegistry
 	TFuture<TValueOrError<FString, FString>> FToolsetRegistry::ExecuteTool(
 		const FToolDescriptor& ToolDescriptor, const FString& JsonInput)
 	{
-		FString ErrorMessage;
-		TSharedPtr<FToolset> ToolsetHandler =
-			Find(ToolDescriptor.ToolsetName, true, &ErrorMessage);
-		if (!ToolsetHandler)
+		TSharedPtr<FToolset>* FoundToolsetHandler = ToolsetHandlers.Find(ToolDescriptor.ToolsetName);
+		if (!FoundToolsetHandler)
 		{
+			FString Message = FString::Printf(
+				TEXT("Toolset '%s' not found"), *ToolDescriptor.ToolsetName);
+			UE_LOGF(LogToolsetRegistry, Error, "%ls", *Message);
 			return MakeFulfilledPromise<TValueOrError<FString, FString>>(
-				MakeError(ErrorMessage)).GetFuture();
+				MakeError(Message)).GetFuture();
 		}
 
 		// Execute the tool.
-		return ToolsetHandler->ExecuteTool(ToolDescriptor.ToolName, JsonInput);
+		return (*FoundToolsetHandler)->ExecuteTool(ToolDescriptor.ToolName, JsonInput);
 	}
 
 	void FToolsetRegistry::ForEachToolset(
@@ -155,7 +217,7 @@ namespace UE::ToolsetRegistry
 	{
 		for (const TPair<FString, TSharedPtr<FToolset>>& Pair : ToolsetHandlers)
 		{
-			if (Pair.Value.IsValid())
+			if (Pair.Value.IsValid() && Pair.Value->IsEnabled())
 			{
 				Callback(Pair.Key, *Pair.Value);
 			}
@@ -168,9 +230,12 @@ namespace UE::ToolsetRegistry
 		bool bFirst = true;
 		for (const auto& [Name, Toolset]: ToolsetHandlers)
 		{
+			FString Schema = Toolset->GetJsonSchema();
+			if (Schema.IsEmpty()) continue;
+
 			if (!bFirst) Result += TEXT(",");
 			bFirst = false;
-			Result += Toolset->GetToolsetJsonSchema();
+			Result += Schema;
 		}
 		Result += TEXT("]");
 		return Result;

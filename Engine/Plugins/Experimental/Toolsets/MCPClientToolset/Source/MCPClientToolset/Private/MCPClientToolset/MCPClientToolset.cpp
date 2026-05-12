@@ -202,12 +202,12 @@ FString FMCPClientToolset::GetToolsetDescription() const
 	return Config.Description;
 }
 
-FString FMCPClientToolset::GetToolsetJsonSchema() const
+FString FMCPClientToolset::GetJsonSchemaInternal() const
 {
 	return CachedSchemaJson;
 }
 
-TFuture<TValueOrError<FString, FString>> FMCPClientToolset::ExecuteTool(
+TFuture<TValueOrError<FString, FString>> FMCPClientToolset::ExecuteToolInternal(
 	const FString& ToolName, const FString& JsonInput)
 {
 	// Parse optional JSON input

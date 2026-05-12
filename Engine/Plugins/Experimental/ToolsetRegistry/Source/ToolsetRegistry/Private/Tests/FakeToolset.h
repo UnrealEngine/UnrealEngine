@@ -26,11 +26,6 @@ public:
 	UE_API FFakeToolset(const FString& Name);
 	UE_API virtual ~FFakeToolset();
 
-	UE_API TFuture<TValueOrError<FString, FString>> ExecuteTool(
-		const FString& ToolName, const FString& JsonInput) override;
-
-	UE_API FString GetToolsetJsonSchema() const override;
-
 	UE_API FString GetToolsetName() const override;
 
 	UE_API FString GetToolsetVersion() const override;
@@ -40,6 +35,12 @@ public:
 		const FString& ToolName,
 		TPromise<TValueOrError<FString, FString>>&& Promise =
 			TPromise<TValueOrError<FString, FString>>());
+
+protected:
+	UE_API virtual TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
+		const FString& ToolName, const FString& JsonInput) override;
+
+	UE_API virtual FString GetJsonSchemaInternal() const override;
 
 private:
 	FString Name;

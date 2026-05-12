@@ -201,7 +201,7 @@ void FToolsetRegistryToolAdapterManager::RegisterTools()
 		ToolsetRegistry->ForEachToolset(
 			[this](const FString&, const UE::ToolsetRegistry::FToolset& Toolset)
 		{
-			RegisterToolsFromSchema(Toolset.GetToolsetJsonSchema());
+			RegisterToolsFromSchema(Toolset.GetJsonSchema());
 		});
 
 		UE_LOGF(LogModelContextProtocol, Log,
@@ -273,7 +273,7 @@ bool FToolsetRegistryToolAdapterManager::RegisterToolset(
 		return false;
 	}
 
-	const FString SchemaJson = Toolset->GetToolsetJsonSchema();
+	const FString SchemaJson = Toolset->GetJsonSchema();
 	int32 ToolCount = RegisterToolsFromSchema(SchemaJson);
 	if (ToolCount == 0)
 	{
@@ -386,5 +386,5 @@ TValueOrError<FString, FString> FToolsetRegistryToolAdapterManager::GetToolsetSc
 			*ToolsetName, *FString::Join(Names, TEXT(", "))));
 	}
 
-	return MakeValue(Toolset->GetToolsetJsonSchema());
+	return MakeValue(Toolset->GetJsonSchema());
 }

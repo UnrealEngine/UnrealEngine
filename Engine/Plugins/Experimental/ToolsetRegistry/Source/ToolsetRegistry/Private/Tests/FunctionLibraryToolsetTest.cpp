@@ -365,7 +365,7 @@ bool FFunctionLibraryToolsetTestGetSchema::RunTest(const FString& UnusedParamete
 
 	FString ExpectedSchemaJson =
 		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
-	FString OutputSchemaJson = Toolset->GetToolsetJsonSchema();
+	FString OutputSchemaJson = Toolset->GetJsonSchema();
 	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
 	return true;
 }
@@ -387,7 +387,7 @@ bool FFunctionLibraryToolsetTestGetSchemaWithDefaultParams::RunTest(
 
 	FString ExpectedSchemaJson =
 		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
-	FString OutputSchemaJson = Toolset->GetToolsetJsonSchema();
+	FString OutputSchemaJson = Toolset->GetJsonSchema();
 	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
 	return true;
 }
@@ -408,7 +408,7 @@ bool FFunctionLibraryToolsetTestGetSchemaWithArrayParams::RunTest(const FString&
 
 	FString ExpectedSchemaJson =
 		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
-	FString OutputSchemaJson = Toolset->GetToolsetJsonSchema();
+	FString OutputSchemaJson = Toolset->GetJsonSchema();
 	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
 	return true;
 }
@@ -429,7 +429,7 @@ bool FFunctionLibraryToolsetTestGetSchemaWithMapParams::RunTest(const FString& U
 
 	FString ExpectedSchemaJson =
 		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
-	FString OutputSchemaJson = Toolset->GetToolsetJsonSchema();
+	FString OutputSchemaJson = Toolset->GetJsonSchema();
 	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
 	return true;
 }
@@ -450,7 +450,7 @@ bool FFunctionLibraryToolsetTestGetSchemaWithSetParams::RunTest(const FString& U
 
 	FString ExpectedSchemaJson =
 		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
-	FString OutputSchemaJson = Toolset->GetToolsetJsonSchema();
+	FString OutputSchemaJson = Toolset->GetJsonSchema();
 	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
 	return true;
 }

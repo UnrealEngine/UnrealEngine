@@ -157,7 +157,7 @@ FString UToolsetRegistry::GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> I
 
 	TUniquePtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
 		MakeUnique<UE::ToolsetRegistry::FFunctionLibraryToolset>(InToolsetClass);
-	return Toolset ? Toolset->GetToolsetJsonSchema() : FString();
+	return Toolset ? Toolset->GetJsonSchema() : FString();
 }
 
 FString UToolsetRegistry::GetAllToolsetJsonSchemas()

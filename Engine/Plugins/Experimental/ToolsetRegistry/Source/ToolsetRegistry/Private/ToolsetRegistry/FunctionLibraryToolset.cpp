@@ -25,7 +25,7 @@ namespace UE::ToolsetRegistry
 			? FFunctionLibraryToolset::GetToolsetClassName(LibraryClass) : FString();
 	}
 
-	FString FFunctionLibraryToolset::GetToolsetJsonSchema() const
+	FString FFunctionLibraryToolset::GetJsonSchemaInternal() const
 	{
 		TSharedPtr<FJsonObject> Schema = GenerateSchema();
 		return UE::ToolsetRegistry::Internal::JsonToString(Schema.ToSharedRef());
@@ -125,7 +125,7 @@ namespace UE::ToolsetRegistry
 		}
 	}
 
-	TFuture<TValueOrError<FString, FString>> FFunctionLibraryToolset::ExecuteTool(
+	TFuture<TValueOrError<FString, FString>> FFunctionLibraryToolset::ExecuteToolInternal(
 		const FString& ToolName, const FString& JsonInput)
 	{
 		using namespace UE::ToolsetRegistry::Internal;

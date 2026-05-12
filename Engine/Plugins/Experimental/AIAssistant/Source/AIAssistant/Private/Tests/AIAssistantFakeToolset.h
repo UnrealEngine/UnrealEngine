@@ -25,10 +25,10 @@ public:
 	FFakeToolset(const FString& Name);
 	virtual ~FFakeToolset();
 
-	TFuture<TValueOrError<FString, FString>> ExecuteTool(
+	TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
 		const FString& ToolName, const FString& JsonInput) override;
 
-	FString GetToolsetJsonSchema() const override;
+	FString GetJsonSchemaInternal() const override;
 
 	FString GetToolsetName() const override;
 

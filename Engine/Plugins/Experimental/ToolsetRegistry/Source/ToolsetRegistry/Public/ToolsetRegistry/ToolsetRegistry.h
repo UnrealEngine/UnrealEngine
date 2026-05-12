@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
@@ -30,8 +31,36 @@ namespace UE::ToolsetRegistry
 	// tools from toolsets.
 	class FToolsetRegistry {
 	public:
-		UE_API FToolsetRegistry();
+		UE_API FToolsetRegistry(
+			const TArray<FString>& InBlockedNames = {},
+			const TArray<FString>& InAllowedNames = {});
 		UE_API ~FToolsetRegistry();
+
+		// Add a pattern to the block-list. Any toolset or tool whose name matches the pattern
+		// will be treated as non-existent. Patterns enclosed in forward slashes
+		// (e.g., /^Fake.*/) are treated as regular expressions. All other patterns are matched
+		// as case-insensitive substrings.
+		// Block always takes precedence over the allow-list.
+		UE_API void AddBlockedName(const FString& Name);
+
+		// Remove a pattern from the block-list. No-op if the pattern is not present.
+		UE_API void RemoveBlockedName(const FString& Name);
+
+		// Returns the current block-list patterns.
+		UE_API const TArray<FString>& GetBlockedNames() const;
+
+		// Add a pattern to the allow-list. Any toolset or tool whose name does not match these
+		// patterns will be treated as non-existent. Patterns enclosed in forward slashes
+		// (e.g., /^Fake.*/) are treated as regular expressions. All other patterns are matched
+		// as case-insensitive substrings.
+		// Block always takes precedence over the allow-list.
+		UE_API void AddAllowedName(const FString& Name);
+
+		// Remove a pattern from the allow-list. No-op if the pattern is not present.
+		UE_API void RemoveAllowedName(const FString& Name);
+
+		// Returns the current allow-list patterns.
+		UE_API const TArray<FString>& GetAllowedNames() const;
 
 		// Register a toolset handler. Returns true if registration was successful.
 		UE_API bool RegisterToolset(TSharedPtr<FToolset> ToolsetHandler);
@@ -41,7 +70,7 @@ namespace UE::ToolsetRegistry
 
 		// Find a registered toolset handler by name, and optionally log errors.
 		UE_API TSharedPtr<FToolset> Find(
-			const FString& ToolsetName, bool LogErrors = false, FString* ErrorMessasge = nullptr);
+			const FString& ToolsetName, bool LogErrors = false, FString* ErrorMessage = nullptr);
 
 		// Execute a tool from a registered toolset handler.
 		// 
@@ -85,6 +114,16 @@ namespace UE::ToolsetRegistry
 			TNotNull<const FProperty*> Property);
 
 	private:
+		// Calls SetNameFilters on every registered toolset, then broadcasts
+		// OnToolsetRegistryChanged. Called after any change to BlockedNames or AllowedNames.
+		void ApplyFiltersToAllToolsets();
+
+		// Block-list pattern strings.
+		TArray<FString> BlockedNames;
+
+		// Allow-list pattern strings.
+		TArray<FString> AllowedNames;
+
 		// The set of registered toolset handlers.
 		TMap<FString, TSharedPtr<FToolset>> ToolsetHandlers;
 
