@@ -277,7 +277,7 @@ void FMovieGraphAccumulationDOFPass::CalculateProjectionMatrix(
 	{
 		FMatrix ProjectionMatrix;
 
-		if (ApertureSampler->ComputeProjectionMatrix(CurrentApertureSampleIndex, CurrentFocusDistanceOverride, ProjectionMatrix))
+		if (ApertureSampler->ComputeProjectionMatrix(CurrentApertureSampleIndex, CurrentFocusDistanceOverride, InOutCameraInfo.ViewInfo, ProjectionMatrix))
 		{
 			InOutProjectionData.ProjectionMatrix = ProjectionMatrix;
 

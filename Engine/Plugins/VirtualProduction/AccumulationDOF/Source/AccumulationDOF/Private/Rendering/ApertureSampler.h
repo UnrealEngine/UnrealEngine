@@ -19,6 +19,7 @@ class UTextureRenderTarget2D;
 class UWorld;
 class FTextureRenderTargetResource;
 class FSceneViewStateInterface;
+struct FMinimalViewInfo;
 
 namespace AccumulationDOF
 {
@@ -562,6 +563,7 @@ public:
 	 *
 	 * @param SampleIndex           - Index of the aperture sample
 	 * @param FocusDistanceOverride - Override focus distance (-1 to not override)
+	 * @param InCameraView          - Camera view info; the near clip plane is read from here.
 	 * @param OutMatrix             - Output projection matrix
 	 *
 	 * @return true if computation succeeded
@@ -569,6 +571,7 @@ public:
 	bool ComputeProjectionMatrix(
 		int32 SampleIndex,
 		float FocusDistanceOverride,
+		const FMinimalViewInfo& InCameraView,
 		FMatrix& OutMatrix
 	) const;
 
