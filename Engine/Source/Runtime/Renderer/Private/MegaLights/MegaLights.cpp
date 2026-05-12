@@ -393,7 +393,7 @@ static TAutoConsoleVariable<bool> CVarMegaLightsFrontLayerTranslucencyAllowed(
 // Note: Driven by URendererSettings
 static TAutoConsoleVariable<bool> CVarMegaLightsFrontLayerTranslucencyEnabledForProject(
 	TEXT("r.MegaLights.FrontLayerTranslucency.EnableForProject"),
-	false,
+	true,
 	TEXT("Whether to use a dedicated MegaLights pass on the frontmost layer of Translucent Surfaces.  Other layers will use the lower quality Translucency Lighting Volume.\n")
 	TEXT("This setting can be overriden by post process volumes."),
 	ECVF_RenderThreadSafe
