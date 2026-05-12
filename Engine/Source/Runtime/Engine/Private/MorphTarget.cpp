@@ -575,6 +575,20 @@ TUniquePtr<FFinishBuildMorphTargetData> UMorphTarget::CreateFinishBuildMorphTarg
 
 void FFinishBuildMorphTargetData::ApplyEditorData(USkeletalMesh * SkeletalMesh, bool bIsSerializeSaving) const
 {
+	//Return if we do not need to apply data
+	if (!bApplyMorphTargetsData)
+	{
+		return;
+	}
+
+	if (SkeletalMesh->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+	{
+		//No need to apply the morph targets if the asset is being deleted.
+		//Also acquiring the GCScopeGuard when we are in the destruction process will create a deadlock, if there is code
+		//in the BeginDestroy function of the skeletalmesh that touch any property that is lock by the async build.
+		return;
+	}
+
 	//List of potential issue with this function
 	// -This function change the array USkeletalMesh::MorphTargets, if a find reference call happen in same time for this asset(on the game thread)
 	//  The find reference can crash because it is accessing this array to find UObject reference.
@@ -584,23 +598,11 @@ void FFinishBuildMorphTargetData::ApplyEditorData(USkeletalMesh * SkeletalMesh, 
 	//
 	// TODO: remove the UMorphTarget object and replace the data in the import data of the skeletal mesh.
 	// During async loading, GC is always inactive so concerns above do not apply. Also, objects aren't yet visible to the game thread so everything should be safe.
-	if (!IsInGameThread() && !IsInAsyncLoadingThread())
+	if (!IsInGameThread() && !IsInAsyncLoadingThread() && !IsRunningCookCommandlet())
 	{
-		UE_ASSET_LOG(LogSkeletalMesh, Display, SkeletalMesh, TEXT("Calling function FFinishBuildMorphTargetData::ApplyEditorData outside of the game thread is not safe and can deadlock or crash."));
-	}
-	//Return if we do not need to apply data
-	if (!bApplyMorphTargetsData)
-	{
-		return;
+		UE_LOG(LogSkeletalMesh, Log, TEXT("Calling function FFinishBuildMorphTargetData::ApplyEditorData outside of the game thread is not safe and can deadlock or crash."));
 	}
 	
-	if (SkeletalMesh->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
-	{
-		//No need to apply the morph targets if the asset is being deleted.
-		//Also acquiring the GCScopeGuard when we are in the destruction process will create a deadlock, if there is code
-		//in the BeginDestroy function of the skeletalmesh that touch any property that is lock by the async build.
-		return;
-	}
 	//GC should not be active during the build since we force finish the skinned asset compilation during the pre garbage delegate
 	check(!IsGarbageCollectingAndLockingUObjectHashTables());
 
