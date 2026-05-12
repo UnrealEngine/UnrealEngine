@@ -156,6 +156,14 @@ FDataflowSimulationScene::~FDataflowSimulationScene()
 {
 	ResetSimulationScene();
 
+	// Make sure we clear the simulation scene from the scene description 
+	// This may cause a crash accesing a dangling pointer when the preview blueprint is force deleted 
+	// (see JIRA UE-351651)
+	if (IsValid(SceneDescription))
+	{
+		SceneDescription->SetSimulationScene(nullptr);
+	}
+
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnObjectPropertyChangedHandle);
