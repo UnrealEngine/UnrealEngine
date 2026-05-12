@@ -50,9 +50,6 @@ public:
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 	
 	UPROPERTY(EditAnywhere, Category = "Outfit")
-	TObjectPtr<UDataflow> OutfitResizeDataflowAsset;
-
-	UPROPERTY(EditAnywhere, Category = "Outfit")
 	TArray<TSoftObjectPtr<UMetaHumanCharacter>> CompatibleBodies;
 	
 private:
