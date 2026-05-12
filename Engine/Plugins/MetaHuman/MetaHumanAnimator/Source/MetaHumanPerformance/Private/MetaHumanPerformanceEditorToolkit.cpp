@@ -461,7 +461,14 @@ void FMetaHumanPerformanceEditorToolkit::HandleUndoOrRedoTransaction(const FTran
 			if (Performance->InputType == EDataInputType::Audio)
 			{
 				TObjectPtr<class USoundWave> AudioForProcessing = Performance->GetAudioForProcessing();
-				ProcessingFrameRange = UFootageCaptureData::GetAudioFrameRange(TickRate, Performance->TimecodeAlignment, AudioForProcessing, Performance->GetAudioMediaTimecode(), Performance->GetAudioMediaTimecodeRate());
+				if (AudioForProcessing)
+				{
+					ProcessingFrameRange = UFootageCaptureData::GetAudioFrameRange(TickRate, Performance->TimecodeAlignment, AudioForProcessing, Performance->GetAudioMediaTimecode(), Performance->GetAudioMediaTimecodeRate());
+				}
+				else
+				{
+					UE_LOGF(LogMetaHumanPerformance, Warning, "InputType is Audio but no audio asset is assigned - unable to calculate processing frame range");
+				}
 			}
 			else if (Performance->FootageCaptureData)
 			{
@@ -1067,18 +1074,25 @@ void FMetaHumanPerformanceEditorToolkit::HandleSourceDataChanged(UFootageCapture
 		ImageViewerBrush.SetResourceObject(nullptr);
 	}
 
-	// Set the audio track
+	// Set the audio track (guard against InAudio not being in the map, e.g. when image media is missing and GetFrameRanges was skipped)
 	if (InAudio)
 	{
-		const TRange<FFrameNumber>& AudioFrameRange = MediaFrameRanges[InAudio];
-		SetMediaTrack(UMetaHumanPerformanceMovieSceneAudioTrack::StaticClass(), InAudio, Performance->GetAudioMediaTimecode(), AudioFrameRange.GetLowerBoundValue());
-
-		for (UMovieSceneSection* AudioSection : AudioMediaTrack->GetAllSections())
+		if (MediaFrameRanges.Contains(InAudio))
 		{
-			if (UMetaHumanPerformanceMovieSceneAudioSection* PerformanceAudioSection = Cast<UMetaHumanPerformanceMovieSceneAudioSection>(AudioSection))
+			const TRange<FFrameNumber>& AudioFrameRange = MediaFrameRanges[InAudio];
+			SetMediaTrack(UMetaHumanPerformanceMovieSceneAudioTrack::StaticClass(), InAudio, Performance->GetAudioMediaTimecode(), AudioFrameRange.GetLowerBoundValue());
+
+			for (UMovieSceneSection* AudioSection : AudioMediaTrack->GetAllSections())
 			{
-				PerformanceAudioSection->PerformanceShot = Performance;
+				if (UMetaHumanPerformanceMovieSceneAudioSection* PerformanceAudioSection = Cast<UMetaHumanPerformanceMovieSceneAudioSection>(AudioSection))
+				{
+					PerformanceAudioSection->PerformanceShot = Performance;
+				}
 			}
+		}
+		else
+		{
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Audio track available but no frame range found - skipping audio track setup. This can occur when image media is missing.");
 		}
 	}
 
