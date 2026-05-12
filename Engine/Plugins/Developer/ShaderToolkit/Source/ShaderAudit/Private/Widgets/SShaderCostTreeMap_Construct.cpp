@@ -24,6 +24,36 @@
 
 #define LOCTEXT_NAMESPACE "ShaderCostTreeMap"
 
+namespace UE::ShaderAudit::TreeMapCVars
+{
+	// Cells whose predicted screen width is below this drop their labels entirely.
+	// 0 disables the cull (all cells get labels regardless of size).
+	static float MinLabelWidthPx = 40.f;
+	static FAutoConsoleVariableRef CVarMinLabelWidthPx(
+		TEXT("ShaderAudit.TreeMap.MinLabelWidthPx"),
+		MinLabelWidthPx,
+		TEXT("Minimum predicted cell width (in pixels) below which TreeMap cell labels are hidden. 0 disables. Default: 80."),
+		ECVF_Default);
+
+	// Approximate average character width for the body font. Used to truncate labels
+	// to what will visually fit so the font shaper doesn't waste work on clipped chars.
+	static float ApproxCharWidthPx = 6.5f;
+	static FAutoConsoleVariableRef CVarApproxCharWidthPx(
+		TEXT("ShaderAudit.TreeMap.ApproxCharWidthPx"),
+		ApproxCharWidthPx,
+		TEXT("Approximate average character width (in pixels) used to pre-truncate TreeMap labels. Lower values keep more characters. Default: 6.5."),
+		ECVF_Default);
+
+	// Padding reserved around text inside a cell.
+	static float CellTextPaddingPx = 4.f;
+	static FAutoConsoleVariableRef CVarCellTextPaddingPx(
+		TEXT("ShaderAudit.TreeMap.CellTextPaddingPx"),
+		CellTextPaddingPx,
+		TEXT("Pixels reserved around TreeMap cell text when computing truncation. Default: 4."),
+		ECVF_Default);
+}
+
+
 // ============================================================================
 // STreeMap subclass for mouse-wheel navigation
 // ============================================================================
@@ -114,7 +144,6 @@ public:
 
 		return STreeMap::OnMouseButtonUp(MyGeometry, MouseEvent);
 	}
-
 	// STreeMap mutates MouseOverVisual on mouse-move/leave but never calls Invalidate(),
 	// so an enclosing SInvalidationPanel keeps showing stale hover state. Force a paint
 	// invalidation so the cached frame is rebuilt when the hover target changes.
@@ -131,7 +160,100 @@ public:
 		Invalidate(EInvalidateWidgetReason::Paint);
 	}
 
+	// Predict each cell's screen size from its cost ratio and clear Name/Name2/CenterText
+	// on cells too small to show readable text. STreeMap::OnPaint already gates text emission
+	// on !Name.IsEmpty(), so this saves ~6 FSlateDrawElements per skipped cell (3 strings *
+	// shadow+foreground passes) without touching engine code.
+	//
+	// Names are restored automatically: BuildTreeMapView() rebuilds the FTreeMapNodeData tree
+	// from FShaderFolderNode on every filter/navigation/mode change, then Tick re-trims with
+	// the new geometry. Self-correcting on zoom-in (a small cell becomes the new root and gets
+	// its label back).
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
+	{
+		STreeMap::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+		const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
+		const FTreeMapNodeDataPtr Root = GetTreeRoot();
+		if (!Root.IsValid() || LocalSize.X <= 0.f || LocalSize.Y <= 0.f)
+		{
+			return;
+		}
+
+		// Trim every tick. Walking the tree is O(N) with simple arithmetic per node
+		// (a few microseconds for the cell counts we deal with), and a stale cache costs
+		// far more than re-walking: trimming is destructive (Name fields are mutated in
+		// place), but BuildTreeMapView regenerates names on every filter/navigation/mode
+		// change, so this stays in sync.
+		const float TotalArea = LocalSize.X * LocalSize.Y;
+		TrimSmallCellLabels(*Root, TotalArea, Root->Size);
+	}
+
 private:
+	// Predict each cell's screen size from its cost ratio (cell area = (node.Size / parent.Size) * parent area).
+	// Cells are treated as roughly square (sqrt of area) since the squarified treemap algorithm targets
+	// aspect ratios near 1. Sliver cells may be misclassified; the only visible artifact is a label
+	// appearing/disappearing one frame "early" - acceptable trade-off for the perf win.
+	//
+	// Tuning knobs are CVars defined at the top of this file:
+	//   ShaderAudit.TreeMap.MinLabelWidthPx     - cells narrower than this drop labels entirely (0 = disable)
+	//   ShaderAudit.TreeMap.ApproxCharWidthPx   - char width estimate for label truncation
+	//   ShaderAudit.TreeMap.CellTextPaddingPx   - padding reserved around cell text
+
+	static void TruncateToFit(FString& InOut, float CellWidthPx)
+	{
+		if (InOut.IsEmpty())
+		{
+			return;
+		}
+		const float CharWidth = FMath::Max(0.5f, UE::ShaderAudit::TreeMapCVars::ApproxCharWidthPx);
+		const float UsableWidth = FMath::Max(0.f, CellWidthPx - UE::ShaderAudit::TreeMapCVars::CellTextPaddingPx);
+		const int32 MaxChars = FMath::FloorToInt(UsableWidth / CharWidth);
+		if (MaxChars <= 0)
+		{
+			InOut.Empty();
+		}
+		else if (InOut.Len() > MaxChars)
+		{
+			InOut.LeftInline(MaxChars, EAllowShrinking::No);
+		}
+	}
+
+
+	static void TrimSmallCellLabels(FTreeMapNodeData& Node, float ParentArea, float ParentSize)
+	{
+		float CellArea = ParentArea;
+		if (ParentSize > 0.f && Node.Size > 0.f)
+		{
+			CellArea = (Node.Size / ParentSize) * ParentArea;
+			const float ApproxWidth = FMath::Sqrt(CellArea);
+			const float MinLabelWidthPx = UE::ShaderAudit::TreeMapCVars::MinLabelWidthPx;
+			if (MinLabelWidthPx > 0.f && ApproxWidth < MinLabelWidthPx)
+			{
+				Node.Name.Empty();
+				Node.Name2.Empty();
+				Node.CenterText.Empty();
+			}
+			else
+			{
+				// Cell is wide enough to keep a label, but pre-truncate to what will visibly fit.
+				// Saves font shaper work for long labels that STreeMap would clip away 
+				// to ~4 visible characters anyway.
+				TruncateToFit(Node.Name, ApproxWidth);
+				TruncateToFit(Node.Name2, ApproxWidth);
+				TruncateToFit(Node.CenterText, ApproxWidth);
+			}
+		}
+
+		for (const TSharedPtr<FTreeMapNodeData>& Child : Node.Children)
+		{
+			if (Child.IsValid())
+			{
+				TrimSmallCellLabels(*Child, CellArea, Node.Size);
+			}
+		}
+	}
+
 	FOnWheelNavigate OnWheelNavigate;
 };
 

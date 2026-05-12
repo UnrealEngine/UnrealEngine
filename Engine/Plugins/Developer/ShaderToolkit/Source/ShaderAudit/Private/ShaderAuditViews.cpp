@@ -343,10 +343,10 @@ TSharedRef<FTreeMapNodeData> BuildTreeMapView(
 			TMNode->Name = FolderNode->Name;
 			TMNode->LogicalName = FolderNode->FullPath;
 			TMNode->Parent = ParentTM;
+			TMNode->Size = FolderNode->Cost;
 
 			if (MaxDepth > 0 && CurrentDepth >= MaxDepth)
 			{
-				TMNode->Size = FolderNode->Cost;
 				TMNode->CenterText = FormatCostForTreeMap(FolderNode->Cost, bSizeWeighted);
 				//TMNode->Color = FLinearColor(0.35f, 0.45f, 0.55f, 1.0f);
 				return TMNode;
@@ -357,7 +357,6 @@ TSharedRef<FTreeMapNodeData> BuildTreeMapView(
 				if (FolderNode->Children.Num() == 0)
 				{
 					// Leaf asset -- no children to recurse into
-					TMNode->Size = FolderNode->Cost;
 					TMNode->CenterText = FormatCostForTreeMap(FolderNode->Cost, bSizeWeighted);
 					TMNode->Name2 = FolderNode->ClassName;
 
@@ -396,7 +395,6 @@ TSharedRef<FTreeMapNodeData> BuildTreeMapView(
 					if (TMNode->Children.Num() == 0)
 					{
 						// All children were pruned -- show as leaf
-						TMNode->Size = FolderNode->Cost;
 						TMNode->CenterText = FormatCostForTreeMap(FolderNode->Cost, bSizeWeighted);
 					}
 				}
@@ -428,6 +426,7 @@ TSharedRef<FTreeMapNodeData> BuildTreeMapView(
 	RootTM->Name = Root->Name;
 	RootTM->LogicalName = Root->FullPath;
 	RootTM->Color = FLinearColor(0.2f, 0.3f, 0.5f, 1.0f);
+	RootTM->Size = Root->Cost;
 	RootTM->CenterText = FormatCostForTreeMap(Root->Cost, bSizeWeighted);
 
 	for (const auto& Child : Root->Children)
