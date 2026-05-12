@@ -11,7 +11,7 @@ namespace Chaos
 	{
 		extern int32 Chaos_SolverPartitionManager_Partitioning;
 		extern int32 Chaos_SolverPartitionManager_ParallelSolve;
-		extern int32 Chaos_SolverPartitionManager_BatchSize;
+		extern int32 Chaos_SolverPartitionManager_MinBatchSize;
 	}
 
 	namespace Private
@@ -237,10 +237,10 @@ namespace Chaos
 			}
 			else // Parallel task graph call with prerequisites
 			{
-				const int32 MinBodiesPerTask = CVars::Chaos_SolverPartitionManager_BatchSize;
+				const int32 MinBodiesPerTask = CVars::Chaos_SolverPartitionManager_MinBatchSize;
 				const int32 NumWorkerThreads = (FApp::ShouldUseThreadingForPerformance() && !bSingleWorkerPhysics) ? FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers) : 1;
 				const int32 BodiesByTask = FMath::Max(FMath::DivideAndRoundUp(SolverBodyContainer.Num(), NumWorkerThreads), MinBodiesPerTask);
-				const int32 NumBodyBatches = FMath::DivideAndRoundUp(SolverBodyContainer.Num(), BodiesByTask);
+				const int32 NumBodyBatches = FMath::Max(FMath::DivideAndRoundUp(SolverBodyContainer.Num(), BodiesByTask), 1);
 
 				TArray<UE::Tasks::FTask> CurrentTasks;
 				CurrentTasks.Reserve(NumBodyBatches);
