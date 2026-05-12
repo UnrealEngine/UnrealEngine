@@ -136,7 +136,7 @@ public:
 				.Padding(10.0f, 7.0f)
 				[
 					SNew(SButton)
-					.Text( NSLOCTEXT("FeedbackContextProgress", "Cancel", "Cancel") )
+					.Text(this, &SSlowTaskWidget::GetCancelButtonText)
 					.HAlign(EHorizontalAlignment::HAlign_Center)
 					.OnClicked(this, &SSlowTaskWidget::OnCancel)
 					.IsEnabled(this, &SSlowTaskWidget::GetCancelEnabledState)
@@ -389,6 +389,13 @@ private:
 		}
 
 		return true;
+	}
+
+	FText GetCancelButtonText() const
+	{
+		return GetCancelEnabledState()
+			? NSLOCTEXT("FeedbackContextProgress", "Cancel", "Cancel")
+			: NSLOCTEXT("FeedbackContextProgress", "Canceling", "Canceling...");
 	}
 
 private:
