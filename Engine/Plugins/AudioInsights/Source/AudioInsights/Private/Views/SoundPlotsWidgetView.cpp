@@ -131,10 +131,6 @@ namespace UE::Audio::Insights
 
 		// Remove old points and set curve data for each widget
 		const double PlotDrawMinLimitTimestamp = CurrentTimestamp - BeginTimestamp - (FAudioInsightsTimingViewExtender::MaxPlottingHistorySeconds + FAudioInsightsTimingViewExtender::PlottingMarginSeconds /* extra grace time to avoid curve cuts being displayed */);
-#if !WITH_EDITOR
-		const double PlotDrawMaxLimitTimestamp = CurrentTimestamp + FAudioInsightsTimingViewExtender::PlottingMarginSeconds /* extra grace time to avoid curve cuts being displayed */;
-#endif // !WITH_EDITOR
-
 
 		const TSharedPtr<FPointDataPerCurveMap>* const FoundPointDataPerCurveElement = PlotWidgetCurveIdToPointDataMapPerColumn.Find(SelectedPlotColumnName);
 
@@ -152,19 +148,6 @@ namespace UE::Audio::Insights
 				{
 					CurvePoints.RemoveAt(0, FoundMinIndex, EAllowShrinking::No);
 				}
-
-#if !WITH_EDITOR
-				// In standalone, also remove any points that are beyond the current timestamp
-				const int32 FoundMaxIndex = CurvePoints.IndexOfByPredicate([&PlotDrawMaxLimitTimestamp](const FDataPoint& InDataPoint)
-				{
-					return InDataPoint.Key >= PlotDrawMaxLimitTimestamp;
-				});
-
-				if (FoundMaxIndex > 0)
-				{
-					CurvePoints.RemoveAt(FoundMaxIndex, CurvePoints.Num() - FoundMaxIndex - 1, EAllowShrinking::No);
-				}
-#endif // !WITH_EDITOR
 			}
 
 			UpdatePlot();
