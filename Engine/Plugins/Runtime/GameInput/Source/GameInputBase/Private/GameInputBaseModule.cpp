@@ -13,6 +13,12 @@
 #include "Modules/ModuleManager.h"
 #include "Tasks/Task.h"
 
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+#include "GameInputHapticEndpointFactory.h"
+#include "GameInputDeveloperSettings.h"
+#include "IAudioEndpoint.h"
+#endif	// #if UE_GAME_INPUT_SUPPORTS_HAPTICS
+
 #define LOCTEXT_NAMESPACE "GameInputBaseModule" 
 
 namespace UE::GameInput
@@ -153,6 +159,10 @@ void FGameInputBaseModule::StartupModule()
 	OnGameInputCreation.Broadcast(UE::GameInput::GGameInputInterface);
 	
 #endif	// !PLATFORM_WINDOWS
+
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	InitializeHapticAudioFactory();
+#endif
 	
 	InitializeGameInputKeys();
 	
@@ -163,6 +173,10 @@ void FGameInputBaseModule::StartupModule()
 
 void FGameInputBaseModule::ShutdownModule()
 {
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	ShutdownHapticAudioFactory();
+#endif
+
 #if GAME_INPUT_SUPPORT
 
 #if PLATFORM_WINDOWS
@@ -252,6 +266,28 @@ void FGameInputBaseModule::InitializeGameInputKeys()
 
 #endif	// GAME_INPUT_SUPPORT
 }
+
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+void FGameInputBaseModule::InitializeHapticAudioFactory()
+{
+	// Create the haptic endpoint factory early — before the audio device initializes
+	// and calls InitializeSoundSubmixes. If we create it later (e.g. in IGameInputDeviceInterface
+	// ctor, which runs on first input tick), the endpoint submix will already have been
+	// initialized with a dummy factory and our CreateNewEndpointInstance will never be called.
+	if (GetDefault<UGameInputDeveloperSettings>()->IsHapticSupportEnabled()
+		&& FGenericPlatformMisc::IsPreferredInputDevice(TEXT("GameInput")))
+	{
+		UE_LOG(LogGameInput, Log, TEXT("GameInputBase: creating haptic endpoint factory (Vibration Output)"));
+		
+		HapticAudioFactory = MakeUnique<FGameInputHapticEndpointFactory>();
+	}
+}
+
+void FGameInputBaseModule::ShutdownHapticAudioFactory()
+{
+	HapticAudioFactory.Reset();
+}
+#endif
 
 IMPLEMENT_MODULE(FGameInputBaseModule, GameInputBase)
 

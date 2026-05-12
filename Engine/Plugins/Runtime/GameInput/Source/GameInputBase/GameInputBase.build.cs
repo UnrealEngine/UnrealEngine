@@ -48,6 +48,9 @@ namespace UnrealBuildTool.Rules
 					"InputDevice",				
 					"CoreUObject",
 					"DeveloperSettings",
+					// AudioExtensions is always a public dep because UGameInputHapticEndpointSettings (UCLASS)
+					// must not be inside preprocessor blocks per UHT requirements.
+					"AudioExtensions",
 				}
 			);
 			
@@ -55,13 +58,30 @@ namespace UnrealBuildTool.Rules
 			// without any Game Input support. It is up to the platform-specific submodules to define 
 			PublicDefinitions.Add("GAME_INPUT_SUPPORT=" + (HasGameInputSupport ? "1" : "0"));			
 
-			PublicDefinitions.Add("UE_GAME_INPUT_SUPPORTS_DLI=" + (bSupportsDynamicLatencyInput ? "1" : "0"));
-			PublicDefinitions.Add("UE_GAME_INPUT_SUPPORTS_HAPTICS=" + (bSupportsHapticDevices ? "1" : "0"));
+			PublicDefinitions.Add("UE_GAME_INPUT_SUPPORTS_DLI=" + (HasGameInputSupport && bSupportsDynamicLatencyInput ? "1" : "0"));
+			PublicDefinitions.Add("UE_GAME_INPUT_SUPPORTS_HAPTICS=" + (HasGameInputSupport && bSupportsHapticDevices ? "1" : "0"));
 			
 			// Give platforms extensions a chance to add any required dependencies that may be necessary to compile game input
 			if (HasGameInputSupport)
 			{
 				PublicDependencyModuleNames.AddRange(RequiredModuleDepNames);
+			}
+
+			// WASAPI and audio mixer dependencies for haptic audio support
+			if (bSupportsHapticDevices && HasGameInputSupport)
+			{
+				PrivateDependencyModuleNames.AddRange(new string[] { "AudioMixerCore", "AudioMixer" });
+
+				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+				{
+					// FScopedCoInitialize lives here; also provides a shared MM device enumeration surface.
+					PrivateDependencyModuleNames.Add("WindowsMMDeviceEnumeration");
+
+					// WASAPI / MMDevice API linkage. combaseapi (CoCreateInstance, CoTaskMemFree) and
+					// audioclient come from the Windows SDK implicit libs, but mmdevapi.lib exposes
+					// MMDeviceEnumerator's CLSID and IMMDevice vtable — link it explicitly.
+					PublicSystemLibraries.AddRange(new string[] { "mmdevapi.lib", "Avrt.lib" });
+				}
 			}
 		}
 	}

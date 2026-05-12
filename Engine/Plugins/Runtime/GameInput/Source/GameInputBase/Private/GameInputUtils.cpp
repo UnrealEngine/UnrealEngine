@@ -2,8 +2,13 @@
 
 #include "GameInputUtils.h"
 
+#include "GameInputBaseModule.h"
 #include "GameInputDeveloperSettings.h"
 #include "Misc/Paths.h"
+
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+#include "GameInputHapticEndpointFactory.h"
+#endif
 
 #if GAME_INPUT_SUPPORT
 
@@ -378,6 +383,18 @@ namespace UE::GameInput
 		return Info;
 	}
 
+	APP_LOCAL_DEVICE_ID GetDeviceAppLocalDeviceId(IGameInputDevice* Device)
+	{
+		const GameInputDeviceInfo* DeviceInfo = GetDeviceInfo(Device);
+
+		if (!DeviceInfo)
+		{
+			return APP_LOCAL_DEVICE_ID{};
+		}
+
+		return DeviceInfo->deviceId;
+	}
+
 	FName GetDeviceScopeClassName()
 	{
 		static const FName ScopeClassName(TEXT("GameInput"));
@@ -431,7 +448,14 @@ namespace UE::GameInput
 		// If for some reason we are given a null device, default to just "Xbox One"
 		return ID_XboxOne;
 	}
-	
+
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	FGameInputHapticEndpointFactory* GetHapticEndpointFactory()
+	{
+		return FGameInputBaseModule::Get().GetHapticFactory();
+	}
+#endif
+
 }
 
 #endif	// #if GAME_INPUT_SUPPORT
