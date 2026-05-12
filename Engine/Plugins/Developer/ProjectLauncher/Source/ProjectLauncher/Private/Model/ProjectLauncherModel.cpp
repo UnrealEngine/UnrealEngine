@@ -608,11 +608,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FProjectSettings ProjectSettings = GetProjectSettings(Profile->GetProjectPath());
 		if (ProjectSettings.bUseZenStore && ProjectSettings.bAllowRemoteNetworkService)
 		{
-			SetProfileContentScheme(EContentScheme::ZenStreaming, BuildCookRun );
+			SetProfileContentScheme(EContentScheme::ZenStreaming, ProjectSettings, BuildCookRun );
 		}
 		else
 		{
-			SetProfileContentScheme(EContentScheme::PakFiles, BuildCookRun );
+			SetProfileContentScheme(EContentScheme::PakFiles, ProjectSettings, BuildCookRun );
 		}
 		BuildCookRun->SetBuildConfiguration(EBuildConfiguration::Development);
 		BuildCookRun->SetLaunchMode(ELauncherProfileLaunchModes::DefaultRole);
@@ -874,10 +874,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 
-	void FModel::SetProfileContentScheme(EContentScheme ContentScheme, const ILauncherProfileBuildCookRunRef& BuildCookRun, bool bWantToCook, ELauncherProfileDeploymentModes::Type DefaultDeploymentMode)
+	void FModel::SetProfileContentScheme(EContentScheme ContentScheme, const FProjectSettings& ProjectSettings,
+		const ILauncherProfileBuildCookRunRef& BuildCookRun, bool bWantToCook,
+		ELauncherProfileDeploymentModes::Type DefaultDeploymentMode)
 	{
 		bool bPakFiles = (ContentScheme == EContentScheme::PakFiles || ContentScheme == EContentScheme::DevelopmentPackage || ContentScheme == EContentScheme::SubmissionPackage);
-		bool bUseZen = (ContentScheme != EContentScheme::LooseFiles && ContentScheme != EContentScheme::CookOnTheFly);
+		bool bUseZen = (ContentScheme == EContentScheme::ZenStreaming || ContentScheme == EContentScheme::ZenPakStreaming) ||
+			(ContentScheme != EContentScheme::LooseFiles && ProjectSettings.bUseZenStore);
 		bool bUseZenStreaming = (ContentScheme == EContentScheme::ZenStreaming);
 		bool bCOTF = (ContentScheme == EContentScheme::CookOnTheFly);
 		bool bPackage = (ContentScheme == EContentScheme::DevelopmentPackage || ContentScheme == EContentScheme::SubmissionPackage);
@@ -885,7 +888,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bool bSubmissionPackage = (ContentScheme == EContentScheme::SubmissionPackage);
 		bool bPreStagedBuild = (ContentScheme == EContentScheme::PreStagedBuild);
 
-		// FIXME: may need to turn off Zen/Pak in UAT somehow if it's set in project defaults?
+		// FIXME: If !bUseZen but ProjectSettings.bUseZenStore, we should pass -skipzenstore into the cooker. There is
+		// not currently an argument in UAT to pass that in, though. In the meantime we just don't support that selection,
+		// and grey out the ability to select EContentScheme::LooseFiles if !bUseZenStore.
 
 		BuildCookRun->SetUseZenStreaming(bUseZenStreaming);
 		BuildCookRun->SetUsePreStagedBuild(bPreStagedBuild);

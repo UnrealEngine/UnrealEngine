@@ -237,7 +237,9 @@ namespace ProjectLauncher
 		UE_API EContentScheme DetermineProfileContentScheme(const ILauncherProfileBuildCookRunRef& BuildCookRun) const;
 
 		/* Apply a content scheme to a profile, setting cook/deploy/packaging options etc */
-		UE_API void SetProfileContentScheme(EContentScheme ContentScheme, const ILauncherProfileBuildCookRunRef& BuildCookRun, bool bWantToCook = true, ELauncherProfileDeploymentModes::Type DefaultDeploymentMode = ELauncherProfileDeploymentModes::CopyToDevice);
+		UE_API void SetProfileContentScheme(EContentScheme ContentScheme, const FProjectSettings& ProjectSettings, 
+			const ILauncherProfileBuildCookRunRef& BuildCookRun, bool bWantToCook = true,
+			ELauncherProfileDeploymentModes::Type DefaultDeploymentMode = ELauncherProfileDeploymentModes::CopyToDevice);
 
 		/* Record a new log message from launching */
 		UE_API TSharedPtr<FLaunchLogMessage> AddLogMessage(const FString& InMessage, ELogVerbosity::Type InVerbosity = ELogVerbosity::Log);
