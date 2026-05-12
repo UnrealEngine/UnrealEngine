@@ -161,6 +161,12 @@ struct FRigControlRecord
 };
 
 //======================================================================================================================
+// True if any per-element draw would actually emit geometry, given the rig's bShow* flags AND the
+// per-element ControlRig.Physics.Show*Override CVars
+//======================================================================================================================
+bool RigPhysicsShouldVisualize(const FRigPhysicsVisualizationSettings1& VisualizationSettings);
+
+//======================================================================================================================
 // This represents the low level simulation, plus all the objects and controls we make to go in it
 //======================================================================================================================
 USTRUCT()
@@ -194,10 +200,10 @@ public:
 
 	// Draws shapes etc AND (potentially) enables the low-level Chaos debug draw
 	void Draw(
-		FRigVMDrawInterface*                    DI,
-		const FRigPhysicsSolverSettings&        SolverSettings,
-		const FRigPhysicsVisualizationSettings& VisualizationSettings,
-		const UWorld*                           DebugWorld) const;
+		FRigVMDrawInterface*                     DI,
+		const FRigPhysicsSolverSettings&         SolverSettings,
+		const FRigPhysicsVisualizationSettings1& VisualizationSettings,
+		const UWorld*                            DebugWorld) const;
 
 	// Represents the properties of the simulation space - calculated near the beginning of the update.
 	// Note that all these are specified in the simulation space itself

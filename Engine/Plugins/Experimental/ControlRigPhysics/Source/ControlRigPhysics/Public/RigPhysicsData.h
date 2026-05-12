@@ -26,14 +26,18 @@ UE_API FArchive& operator <<(FArchive& Ar, FConstraintDrive& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FLinearDriveConstraint& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FAngularDriveConstraint& Data);
 
+// Legacy visualization toggles for the rig's physics simulation. Enabling any bShow* flag activates
+// the low-level Chaos debug draw - which has significant runtime cost - so disable everything
+// before profiling.
 USTRUCT(BlueprintType)
 struct FRigPhysicsVisualizationSettings
 {
 	GENERATED_BODY()
 
-	// Enable visualization (includes enabling low-level chaos debug draw). There is a significant
-	// runtime cost to enabling visualization, so make sure you disable it when it's not needed, and
-	// when you are profiling. Note that this can be overridden using CVar ControlRig.Physics.VisualizationOverride
+	// Legacy master enable (has been replaced by FRigPhysicsVisualizationSettings1). Preserved so
+	// that nodes in existing assets keep their pin connections. Runtime gating is now done via CVar
+	// ControlRig.Physics.AllowVisualization combined with the per-element bShow* flags on 
+	// FRigPhysicsVisualizationSettings1.
 	UPROPERTY(EditAnywhere, Category = Visualization)
 	bool bEnableVisualization = false;
 
@@ -66,12 +70,65 @@ struct FRigPhysicsVisualizationSettings
 	bool bShowWorldOverlapBox = false;
 
 	// If visualization is enabled, show active contacts. Note that this can be overridden using
-	// CVar ControlRig.Physics.DrawActiveContactsOverride
+	// CVar ControlRig.Physics.ShowActiveContactsOverride
 	UPROPERTY(EditAnywhere, Category = Visualization)
 	bool bShowActiveContacts = true;
 
 	// If visualization is enabled, show inactive contacts. Note that this can be overridden using
-	// CVar ControlRig.Physics.DrawInactiveContactsOverride
+	// CVar ControlRig.Physics.ShowInactiveContactsOverride
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	bool bShowInactiveContacts = false;
+};
+
+// Visualization toggles for the rig's physics simulation. Enabling any bShow* flag activates the
+// low-level Chaos debug draw - which has significant runtime cost - so disable everything before
+// profiling. Visualization can also be globally suppressed at runtime via the CVar
+// ControlRig.Physics.AllowVisualization (set to 0).
+USTRUCT(BlueprintType)
+struct FRigPhysicsVisualizationSettings1
+{
+	GENERATED_BODY()
+
+	FRigPhysicsVisualizationSettings1() = default;
+
+	// Does an "upgrade" from the old structure
+	FRigPhysicsVisualizationSettings1(const FRigPhysicsVisualizationSettings& Other);
+
+	UPROPERTY(EditAnywhere, Category = Visualization, meta = (ClampMin = "0.0"))
+	float LineThickness = 1.0f;
+
+	// Multiplier on the size things like limit shapes
+	UPROPERTY(EditAnywhere, Category = Visualization, meta = (ClampMin = "0.0"))
+	int32 ShapeSize = 1;
+
+	UPROPERTY(EditAnywhere, Category = Visualization, meta = (ClampMin = "0.0"))
+	int32 ShapeDetail = 16;
+
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	bool bShowBodies = false;
+
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	bool bShowCentreOfMass = false;
+
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	bool bShowJoints = false;
+
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	bool bShowControls = false;
+
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	bool bShowWorldObjects = false;
+
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	bool bShowWorldOverlapBox = false;
+
+	// If visualization is enabled, show active contacts. Note that this can be overridden using
+	// CVar ControlRig.Physics.ShowActiveContactsOverride
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	bool bShowActiveContacts = false;
+
+	// If visualization is enabled, show inactive contacts. Note that this can be overridden using
+	// CVar ControlRig.Physics.ShowInactiveContactsOverride
 	UPROPERTY(EditAnywhere, Category = Visualization)
 	bool bShowInactiveContacts = false;
 };
