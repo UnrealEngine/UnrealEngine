@@ -214,7 +214,7 @@ void PrintDefaultNetObjectState(UReplicationSystem* ReplicationSystem, uint32 Co
 	FReplicationInstanceOperations::OutputInternalDefaultStateMemberHashesToString(ReplicationSystem, StringBuilder, RegisteredFragments);
 }
 
-void RemoteProtocolMismatchDetected(TMap<FObjectKey, bool>& ArchetypesAlreadyPrinted, UReplicationSystem* ReplicationSystem, uint32 ConnectionId, const FReplicationFragments& RegisteredFragments, const UObject* ArchetypeOrCDOKey, const UObject* InstancePtr)
+void RemoteProtocolMismatchDetected(TMap<FObjectKey, bool>& ArchetypesAlreadyPrinted, UReplicationSystem* ReplicationSystem, uint32 ConnectionId, const FReplicationFragments& RegisteredFragments, const UObject* ArchetypeOrCDOKey, const UObject* InstancePtr, FDebugCDOState* OutCDOState)
 {
 	if (UE_LOG_ACTIVE(LogIris, Error))
 	{
@@ -223,9 +223,17 @@ void RemoteProtocolMismatchDetected(TMap<FObjectKey, bool>& ArchetypesAlreadyPri
 		{
 			ArchetypesAlreadyPrinted.Add(FObjectKey(ArchetypeOrCDOKey), true);
 
-			TStringBuilder<4096> StringBuilder;
-			PrintDefaultNetObjectState(ReplicationSystem, ConnectionId, RegisteredFragments, StringBuilder);
-			UE_LOGF(LogIris, Error, "Printing replication state of CDO %ls used for %ls:\n%ls", *GetNameSafe(ArchetypeOrCDOKey), *GetNameSafe(InstancePtr), StringBuilder.ToString());
+			if (OutCDOState)
+			{
+				// Caller will diff the structured state
+				FReplicationInstanceOperations::BuildInternalDefaultState(ReplicationSystem, RegisteredFragments, *OutCDOState);
+			}
+			else
+			{
+				TStringBuilder<4096> StringBuilder;
+				PrintDefaultNetObjectState(ReplicationSystem, ConnectionId, RegisteredFragments, StringBuilder);
+				UE_LOGF(LogIris, Error, "Printing replication state of CDO %ls used for %ls:\n%ls", *GetNameSafe(ArchetypeOrCDOKey), *GetNameSafe(InstancePtr), StringBuilder.ToString());
+			}
 		}
 	}
 }

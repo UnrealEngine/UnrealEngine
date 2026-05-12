@@ -19,6 +19,61 @@ namespace UE::Net
 	struct FDequantizeAndApplyParameters;
 }
 
+namespace UE::Net::Private
+{
+	/** Structured representation of a single member within a fragment. */
+	struct FDebugCDOMemberState
+	{
+		FString Name;
+		FString SerializerName;
+		uint64 Hash = 0;
+		TArray<FDebugCDOMemberState> SubMembers;
+
+		friend FArchive& operator<<(FArchive& Ar, FDebugCDOMemberState& S)
+		{
+			return Ar << S.Name << S.SerializerName << S.Hash << S.SubMembers;
+		}
+	};
+
+	/** Structured representation of a single replicated function within a fragment. */
+	struct FDebugCDOFunctionState
+	{
+		FString Name;
+		uint64 DescriptorId = 0;
+
+		friend FArchive& operator<<(FArchive& Ar, FDebugCDOFunctionState& S)
+		{
+			return Ar << S.Name << S.DescriptorId;
+		}
+	};
+
+	/** Structured representation of a single fragment from the CDO state. */
+	struct FDebugCDOFragmentState
+	{
+		FString Name;
+		uint64 DescriptorId = 0;
+		uint64 DefaultStateHash = 0;
+		TArray<FDebugCDOMemberState> Members;
+		TArray<FDebugCDOFunctionState> Functions;
+
+		friend FArchive& operator<<(FArchive& Ar, FDebugCDOFragmentState& S)
+		{
+			return Ar << S.Name << S.DescriptorId << S.DefaultStateHash << S.Members << S.Functions;
+		}
+	};
+
+	/** Structured representation of a full CDO state for protocol mismatch diagnostics. */
+	struct FDebugCDOState
+	{
+		TArray<FDebugCDOFragmentState> Fragments;
+
+		friend FArchive& operator<<(FArchive& Ar, FDebugCDOState& S)
+		{
+			return Ar << S.Fragments;
+		}
+	};
+}
+
 namespace UE::Net
 {
 
@@ -124,6 +179,17 @@ struct FReplicationInstanceOperations
 	/** Serialize and output per member default state hashes to string. */
 	static IRISCORE_API void OutputInternalDefaultStateMemberHashesToString(UReplicationSystem* ReplicationSystem, FStringBuilderBase& StringBuilder, const FReplicationFragments& Fragments);
 
+	/** Build structured per-member default state hashes for all fragments. */
+	static IRISCORE_API void BuildInternalDefaultState(UReplicationSystem* ReplicationSystem, const FReplicationFragments& Fragments, Private::FDebugCDOState& OutState);
+
+	/** Serialize a structured CDO state to a byte array. */
+	static IRISCORE_API TArray<uint8> SerializeInternalDefaultState(Private::FDebugCDOState& State);
+
+	/** Deserialize a structured CDO state from a byte array. Returns false on error. */
+	static IRISCORE_API bool DeserializeInternalDefaultState(const TArray<uint8>& Bytes, Private::FDebugCDOState& OutState);
+
+	/** Diff two structured CDO states and log differences. */
+	static IRISCORE_API void DiffAndLogInternalDefaultState(const Private::FDebugCDOState& ClientState, const Private::FDebugCDOState& ServerState);
 };
 
 struct FReplicationProtocolOperations

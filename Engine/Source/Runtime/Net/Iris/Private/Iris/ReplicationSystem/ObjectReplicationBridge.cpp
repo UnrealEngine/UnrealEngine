@@ -55,7 +55,7 @@
 
 namespace UE::Net::Private::ObjectBridgeDebugging
 {
-	extern void RemoteProtocolMismatchDetected(TMap<FObjectKey, bool>& ArchetypesAlreadyPrinted, UReplicationSystem* , uint32, const FReplicationFragments&, const UObject*, const UObject*);
+	extern void RemoteProtocolMismatchDetected(TMap<FObjectKey, bool>& ArchetypesAlreadyPrinted, UReplicationSystem* , uint32, const FReplicationFragments&, const UObject*, const UObject*, FDebugCDOState* OutCDOState = nullptr);
 }
 
 #ifndef UE_IRIS_VALIDATE_PROTOCOLS
@@ -106,6 +106,20 @@ static FAutoConsoleVariableRef CVarIgnoreProtocolMismatchClasses(
 	TEXT("net.Iris.Protocols.IgnoreMismatchForClasses"),
 	IgnoreProtocolMismatchForClasses,
 	TEXT("Array of class names that when wildcard matched will disable the protocol validation between the server and client. Should be only used temporarely to unblock replication while trying to fix the source of the protocol mismatch.")
+);
+
+static bool bSendCDOStateOnProtocolMismatch = true;
+static FAutoConsoleVariableRef CVarSendCDOStateOnProtocolMismatch(
+	TEXT("net.Iris.SendCDOStateOnProtocolMismatch"),
+	bSendCDOStateOnProtocolMismatch,
+	TEXT("When true, clients send their structured CDO state to the server on protocol mismatch so the server can log a diff.")
+);
+
+static int32 MaxCDOStateBytesOnProtocolMismatch = 64 * 1024;
+static FAutoConsoleVariableRef CVarMaxCDOStateBytesOnProtocolMismatch(
+	TEXT("net.Iris.MaxCDOStateBytesOnProtocolMismatch"),
+	MaxCDOStateBytesOnProtocolMismatch,
+	TEXT("Max byte size of the client-sent CDO state payload on protocol mismatch. Payloads above this fall back to logging locally + sending the plain mismatch message.")
 );
 
 static bool bRemoveDestructionInfoIfRestartingReplication = true;
@@ -2003,14 +2017,50 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 	{
 		UE_LOG_BRIDGEID(LogIris, Error, TEXT("Protocol mismatch prevents binding %s to instanced object %s (Template: %s)."), *WantedNetHandle.ToString(), *GetNameSafe(InstancePtr), *GetPathNameSafe(TemplateKey));
 
+		TArray<uint8> CDOStateBytes;
+		bool bLogCDOState = !bSendCDOStateOnProtocolMismatch;
+
 		if (UE_LOG_ACTIVE(LogIris, Error))
 		{
-			UE::Net::Private::ObjectBridgeDebugging::RemoteProtocolMismatchDetected(ArchetypesAlreadyPrinted, ReplicationSystem, Context.ConnectionId, RegisteredFragments, TemplateKey, InstancePtr);
+			if (bSendCDOStateOnProtocolMismatch)
+			{
+				UE::Net::Private::FDebugCDOState CDOState;
+				UE::Net::Private::ObjectBridgeDebugging::RemoteProtocolMismatchDetected(ArchetypesAlreadyPrinted, ReplicationSystem, Context.ConnectionId, RegisteredFragments, TemplateKey, InstancePtr, &CDOState);
+
+				if (CDOState.Fragments.Num() > 0)
+				{
+					CDOStateBytes = FReplicationInstanceOperations::SerializeInternalDefaultState(CDOState);
+					if (CDOStateBytes.Num() > MaxCDOStateBytesOnProtocolMismatch)
+					{
+						UE_LOGF(LogIris, Warning, "Client CDO state for %ls is %d bytes, exceeds %d byte limit. Logging state locally and sending plain protocol mismatch instead.",
+							*GetPathNameSafe(TemplateKey), CDOStateBytes.Num(), MaxCDOStateBytesOnProtocolMismatch);
+						CDOStateBytes.Reset();
+						bLogCDOState = true;
+					}
+				}
+			}
+
+			if (bLogCDOState)
+			{
+				if (!bSendCDOStateOnProtocolMismatch)
+				{
+					// Call without OutCDOState. Will log CDO if archetype hasn't printed yet.
+					UE::Net::Private::ObjectBridgeDebugging::RemoteProtocolMismatchDetected(ArchetypesAlreadyPrinted, ReplicationSystem, Context.ConnectionId, RegisteredFragments, TemplateKey, InstancePtr);
+				}
+				else
+				{
+					// We already called RemoteProtocolMismatchDetected. If we're in this branch, the archetype hadn't been printed yet, so we should print it here.
+					TStringBuilder<4096> StringBuilder;
+					FReplicationInstanceOperations::OutputInternalDefaultStateMemberHashesToString(ReplicationSystem, StringBuilder, RegisteredFragments);
+					UE_LOGF(LogIris, Error, "Printing replication state of CDO %ls used for %ls:\n%ls",
+						*GetNameSafe(TemplateKey), *GetNameSafe(InstancePtr), StringBuilder.ToString());
+				}
+			}
 		}
 
 		FIrisDelegates::GetCriticalErrorDetectedDelegate().Broadcast(ReplicationSystem);
 
-		OnProtocolMismatchDetected(WantedNetHandle);
+		OnProtocolMismatchDetected(WantedNetHandle, CDOStateBytes);
 		return FReplicationBridgeCreateNetRefHandleResult();
 	}
 	
@@ -3485,7 +3535,7 @@ void UObjectReplicationBridge::SetPollFrequency(FNetRefHandle RefHandle, float P
 	}
 }
 
-void UObjectReplicationBridge::OnProtocolMismatchReported(FNetRefHandle RefHandle, uint32 ConnectionId)
+void UObjectReplicationBridge::OnProtocolMismatchReported(FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<uint8>& ClientCDOStateBytes)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -3493,9 +3543,9 @@ void UObjectReplicationBridge::OnProtocolMismatchReported(FNetRefHandle RefHandl
 	// Ensure at the end so the log contains all the relevant information
 	ON_SCOPE_EXIT
 	{
-		ensureMsgf(false, TEXT("Protocol mismatch detected from %s. Compare the CDO state in the server and client logs to find the source of the issue."), *PrintConnectionInfo(ConnectionId));
+		ensureMsgf(false, TEXT("Protocol mismatch detected from %s. Check the server log for CDO state differences."), *PrintConnectionInfo(ConnectionId));
 	};
-	
+
 
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
 	if (ObjectInternalIndex == InvalidInternalNetRefIndex)
@@ -3527,7 +3577,7 @@ void UObjectReplicationBridge::OnProtocolMismatchReported(FNetRefHandle RefHandl
 		}
 
 		check(Protocol->ReplicationStateCount == InstanceProtocol->FragmentCount);
-	
+
 		// Build the list of fragments of this object
 		FReplicationFragments Fragments;
 		for (uint16 FragmentIndex=0; FragmentIndex < InstanceProtocol->FragmentCount; ++FragmentIndex)
@@ -3539,7 +3589,29 @@ void UObjectReplicationBridge::OnProtocolMismatchReported(FNetRefHandle RefHandl
 			Fragments.Emplace(MoveTemp(FragmentInfo));
 		}
 
-		UE::Net::Private::ObjectBridgeDebugging::RemoteProtocolMismatchDetected(ArchetypesAlreadyPrinted, ReplicationSystem, ConnectionId, Fragments, ObjArchetype, ObjInstance);
+		// Only build the structured ServerCDOState when the client sent its CDO state, so we can diff them.
+		// Otherwise fall back to the legacy text dump inside RemoteProtocolMismatchDetected.
+		const bool bWantDiff = ClientCDOStateBytes.Num() > 0;
+		UE::Net::Private::FDebugCDOState ServerCDOState;
+		UE::Net::Private::ObjectBridgeDebugging::RemoteProtocolMismatchDetected(ArchetypesAlreadyPrinted, ReplicationSystem, ConnectionId, Fragments, ObjArchetype, ObjInstance, bWantDiff ? &ServerCDOState : nullptr);
+
+		if (bWantDiff)
+		{
+			UE::Net::Private::FDebugCDOState ClientCDOState;
+			if (FReplicationInstanceOperations::DeserializeInternalDefaultState(ClientCDOStateBytes, ClientCDOState))
+			{
+				FReplicationInstanceOperations::DiffAndLogInternalDefaultState(ClientCDOState, ServerCDOState);
+			}
+			else
+			{
+				// Emit the text dump directly here as a fallback when deserialization fails.
+				UE_LOGF(LogIris, Error, "Client CDO state bytes were malformed, falling back to server-side text dump.");
+				TStringBuilder<4096> StringBuilder;
+				FReplicationInstanceOperations::OutputInternalDefaultStateMemberHashesToString(ReplicationSystem, StringBuilder, Fragments);
+				UE_LOGF(LogIris, Error, "Printing replication state of CDO %ls used for %ls:\n%ls",
+					*GetNameSafe(ObjArchetype), *GetNameSafe(ObjInstance), StringBuilder.ToString());
+			}
+		}
 	}
 
 	//TODO: Set object as broken in RepWriter

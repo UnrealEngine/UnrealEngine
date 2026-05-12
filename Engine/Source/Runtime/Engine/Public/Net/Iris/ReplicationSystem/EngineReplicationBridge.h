@@ -171,8 +171,8 @@ protected:
 	virtual void GetInitialDependencies(FNetRefHandle Handle, FNetDependencyInfoArray& OutDependencies) const override;
 	virtual bool RemapPathForPIE(uint32 ConnectionId, FString& Path, bool bReading) const override;
 	virtual bool ObjectContainerHasFinishedLoading(UObject* Object) const override;
-	virtual void OnProtocolMismatchDetected(FNetRefHandle ObjectHandle) override;
-	virtual void OnProtocolMismatchReported(FNetRefHandle RefHandle, uint32 ConnectionId) override;
+	virtual void OnProtocolMismatchDetected(FNetRefHandle ObjectHandle, const TArray<uint8>& CDOStateBytes) override;
+	virtual void OnProtocolMismatchReported(FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<uint8>& ClientCDOStateBytes) override;
 	virtual bool CanCreateDestructionInfo() const override;
 
 	/** Returns true if the class is derived from Actor and its CDO has set bReplicates. */
@@ -181,7 +181,10 @@ protected:
 	[[nodiscard]] virtual FString PrintConnectionInfo(uint32 ConnectionId) const override;
 
 private:
-	
+
+	/** Only send one NMT_IrisProtocolMismatchWithCDOState message per client to avoid spamming the server. */
+	bool bProtocolMismatchMessageSent = false;
+
 	void OnMaxTickRateChanged(UNetDriver* InNetDriver, int32 NewMaxTickRate, int32 OldMaxTickRate);
 
 	/** Return true if actors that have a local role other than ROLE_Authority can be replicated to clients (default: false). */
