@@ -183,6 +183,53 @@ FMetaHumanPerformanceEditorToolkit::~FMetaHumanPerformanceEditorToolkit()
 	}
 }
 
+void FMetaHumanPerformanceEditorToolkit::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged)
+{
+	if (FProperty* Property = InPropertyChangedEvent.Property)
+	{
+		// Most events dont need to call base class NotifyPostChange since that resets the
+		// viewpoint camera. Only operations like footage change require this. The list of checks
+		// below is probably not exhaustive!
+
+		const FName PropertyName = *Property->GetName();
+		FName MemberPropertyName;
+
+		if (InPropertyChangedEvent.MemberProperty)
+		{
+			MemberPropertyName = *InPropertyChangedEvent.MemberProperty->GetName();
+		}
+
+		bool bSkipUpdate = false;
+
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, VisualizationObject);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bShowSkeleton);
+		bSkipUpdate |= MemberPropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, SkeletonOffset);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, SkeletonColor);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, StartFrameToProcess);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, EndFrameToProcess);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bRealtimeAudio);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, ControlRigAssetReference);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, DefaultSolver);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bAutoChooseHeadMovementReferenceFrame);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, HeadMovementReferenceFrame);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bNeutralPoseCalibrationEnabled);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, NeutralPoseCalibrationFrame);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, NeutralPoseCalibrationAlpha);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, NeutralPoseCalibrationCurves);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, UserExcludedFrames);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bBodyTracking);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, MinDistance);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, MaxDistance);
+
+		if (bSkipUpdate)
+		{
+			return;
+		}
+	}
+
+	FMetaHumanToolkitBase::NotifyPostChange(InPropertyChangedEvent, InPropertyThatChanged);
+}
+
 FName FMetaHumanPerformanceEditorToolkit::GetToolkitFName() const
 {
 	return TEXT("MetaHumanPerformanceEditor");
