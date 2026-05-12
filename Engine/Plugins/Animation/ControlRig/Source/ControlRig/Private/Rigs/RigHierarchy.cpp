@@ -3954,7 +3954,13 @@ bool URigHierarchy::SetParentWeightArray(FRigBaseElement* InChild,  const TArray
 
 			if(FRigControlElement* ControlElement = Cast<FRigControlElement>(MultiParentElement))
 			{
+				// Resolve offset/shape local before invalidating the global: CopyPose can leave
+				// a control with Local dirty + Global clean (deferred local-from-global resolve);
+				// marking Global dirty without cleaning Local first would put both flags dirty
+				// and trip MarkDirty's ensure.
+				GetControlOffsetTransform(ControlElement, LocalType);
 				ControlElement->GetOffsetDirtyState().MarkDirty(GlobalType);
+				GetControlShapeTransform(ControlElement, LocalType);
 				ControlElement->GetShapeDirtyState().MarkDirty(GlobalType);
 			}
 
@@ -4183,7 +4189,7 @@ bool URigHierarchy::SwitchToParent(FRigBaseElement* InChild, FRigBaseElement* In
 {
 	FRigHierarchyEnableControllerBracket EnableController(this, true);
 
-	// Exit early if switching to the same parent 
+	// Exit early if switching to the same parent
 	if (InChild)
 	{
 		const FRigElementKey ChildKey = InChild->GetKey();
