@@ -90,6 +90,7 @@ bool GetVelocityPassShaders(
 	TShaderRef<FVelocityVS>& VertexShader,
 	TShaderRef<FVelocityPS>& PixelShader);
 
+bool SupportsTemporalResponsiveness(EShaderPlatform ShaderPlatform);
 bool SupportsPixelShaderMotionVectorWorldOffset(EShaderPlatform ShaderPlatform);
 
 /** 

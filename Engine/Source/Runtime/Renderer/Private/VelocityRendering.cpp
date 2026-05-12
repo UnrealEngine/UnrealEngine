@@ -167,6 +167,11 @@ public:
 			(Parameters.MaterialParameters.bUsesMotionVectorWorldOffset && SupportsPixelShaderMotionVectorWorldOffset(Parameters.Platform)) || 
 			(Parameters.MaterialParameters.bUsesTemporalResponsiveness && SupportsTemporalResponsiveness(Parameters.Platform));
 
+		// Compile for SLW materials when SLW velocity is enabled and velocity outputs to the prepass.
+		static const auto SLWVelocityOutputPass = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Water.SingleLayer.VelocityOutputPass"));
+		const bool bSLWPrepassVelocity = SLWVelocityOutputPass && SLWVelocityOutputPass->GetValueOnAnyThread() >= /*Depth Prepass*/1
+			&& Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater);
+
 		bool bHasPlatformSupport = false;
 		if constexpr (PassMode == EVelocityPassMode::Velocity_Standard)
 		{
@@ -194,7 +199,7 @@ public:
 		const bool bIsSeparateVelocityPassRequiredByMaterial = Parameters.MaterialParameters.bIsTranslucencyWritingVelocity;
 
 		const bool bIsNaniteFactory = Parameters.VertexFactoryType->SupportsNaniteRendering();
-		return bHasPlatformSupport && !bIsNaniteFactory && (bIsDefault || bIsSeparateVelocityPassRequired || bIsSeparateVelocityPassRequiredByMaterial);
+		return bHasPlatformSupport && !bIsNaniteFactory && (bIsDefault || bIsSeparateVelocityPassRequired || bIsSeparateVelocityPassRequiredByMaterial || bSLWPrepassVelocity);
 	}
 
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
