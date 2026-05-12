@@ -1496,18 +1496,23 @@ void UGeometrySelectionManager::EndTransformation()
 {
 	if ( ! ensure(IsInActiveTransformation()) ) return;
 
+	// Take ownership of ActiveTransformations locally before iterating. If EndTransform synchronously pumps
+	// messages (e.g. a slow-task dialog shown during PostEditChange triggers focus loss, which routes through
+	// UInputRouter::ForceTerminateAll back into OnEndGizmoTransform), any reentrant call to EndTransformation
+	// will see IsInActiveTransformation() return false and bail at the ensure above.
+	TArray<IGeometrySelectionTransformer*> LocalTransformations = MoveTemp(ActiveTransformations);
+
 	GetTransactionsAPI()->BeginUndoTransaction(LOCTEXT("EndTransformation", "Transform Selection"));
 
 	for (int32 k = 0; k < ActiveTargetReferences.Num(); ++k)
 	{
-		if (ActiveTransformations[k] != nullptr)
+		if (LocalTransformations[k] != nullptr)
 		{
-			ActiveTransformations[k]->EndTransform(GetTransactionsAPI());
+			LocalTransformations[k]->EndTransform(GetTransactionsAPI());
 
-			ActiveTargetReferences[k]->Selector->ShutdownTransformation(ActiveTransformations[k]);
+			ActiveTargetReferences[k]->Selector->ShutdownTransformation(LocalTransformations[k]);
 		}
 	}
-	ActiveTransformations.Reset();
 
 	GetTransactionsAPI()->EndUndoTransaction();
 
