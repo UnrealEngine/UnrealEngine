@@ -573,6 +573,16 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsSolverSettings& Data)
 		Ar << Data.WorldCollisionBoundsExpansion;
 	}
 
+	// Before WorldCollisionFilterFlags, the three include-flags didn't exist on disk. The
+	// constructor defaults of true (RigPhysicsData.h) reproduce the legacy "always include all
+	// categories" behaviour, so no explicit fallback branch is needed.
+	if (Ar.CustomVer(FRigPhysicsObjectVersion::GUID) >= FRigPhysicsObjectVersion::WorldCollisionFilterFlags)
+	{
+		Ar << Data.bWorldCollisionIncludePhysics;
+		Ar << Data.bWorldCollisionIncludeQuery;
+		Ar << Data.bWorldCollisionIncludeProbe;
+	}
+
 	if (Ar.CustomVer(FRigPhysicsObjectVersion::GUID) >= FRigPhysicsObjectVersion::ResetGatesSplit)
 	{
 		Ar << Data.bResetFromPosition;
