@@ -6,9 +6,17 @@
 
 class SWidget;
 class UCineAssembly;
+class UMovieSceneSubAssemblySection;
+struct FGuid;
 
 struct FCineAssemblyMetadataWidgets
 {
-	/** Builds a panel with rows to edit each metadata field in the input assembly, based on its schema's metadata descriptors */
-	static TSharedRef<SWidget> MakeEditMenu(UCineAssembly* SubAssembly);
+	/** Edit panel for a UCineAssembly to edit its label and metadata */
+	static TSharedRef<SWidget> MakeEditMenuForAssembly(UCineAssembly* InAssembly);
+
+	/** Edit panel for a SubAssembly Section to edit its label and metadata overrides */
+	static TSharedRef<SWidget> MakeEditMenuForSection(UMovieSceneSubAssemblySection* InSubAssemblySection);
+
+	/** Edit panel for an Associated Asset descriptor identified by AssetID on the owning assembly */
+	static TSharedRef<SWidget> MakeEditMenuForAssociatedAsset(UCineAssembly* InAssembly, const FGuid& AssetID);
 };

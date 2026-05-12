@@ -849,6 +849,12 @@ TSharedRef<ITableRow> SCineAssemblyAssetTreeView::OnGenerateTreeRow(TSharedPtr<I
 
 TSharedRef<SWidget> SCineAssemblyAssetTreeView::MakeTemplateAssetPicker(TSharedPtr<FAssociatedAssetItem> AssetItem)
 {
+	// The picker is a Schema-editing affordance; in the read-only Assembly config view it has no purpose, so hide it entirely.
+	if (bIsReadOnly)
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	const FAssemblyAssociatedAssetDesc* AssetDesc = AssetItem ? AssetItem->FindAssetDesc() : nullptr;
 	UClass* AssetClass = AssetDesc ? AssetDesc->AssetClass.LoadSynchronous() : nullptr;
 	if (!AssetClass)
@@ -863,7 +869,6 @@ TSharedRef<SWidget> SCineAssemblyAssetTreeView::MakeTemplateAssetPicker(TSharedP
 				.AllowedClass(AssetClass)
 				.AllowClear(true)
 				.DisplayThumbnail(false)
-				.IsEnabled(!bIsReadOnly)
 				.ToolTipText(LOCTEXT("TemplateAssetTooltip", "Template asset used when a CineAssembly is created from this schema. None creates a blank asset. Existing assemblies are not affected."))
 				.ObjectPath(this, &SCineAssemblyAssetTreeView::GetTemplateAssetObjectPath, AssetItem)
 				.OnObjectChanged(this, &SCineAssemblyAssetTreeView::OnTemplateAssetChanged, AssetItem)
@@ -1167,16 +1172,6 @@ TSharedPtr<SWidget> SCineAssemblyAssetTreeView::MakeContentTreeContextMenu()
 
 	TSharedPtr<ICineAssemblyTreeItem>& SelectedTreeItem = SelectedItems[0];
 
-	if (TSharedPtr<FSubAssemblyItem> SubAssemblyItem = SelectedTreeItem->AsSubAssembly())
-	{
-		UCineAssembly* SubAssembly = SubAssemblyItem->GetAssembly();
-		const UCineAssemblySchema* Schema = SubAssembly ? SubAssembly->GetSchema() : nullptr;
-		if (Schema && !Schema->AssemblyMetadata.IsEmpty())
-		{
-			return FCineAssemblyMetadataWidgets::MakeEditMenu(SubAssembly);
-		}
-	}
-
 	constexpr bool bCloseAfterMenuSelection = true;
 	FMenuBuilder MenuBuilder(bCloseAfterMenuSelection, nullptr);
 
@@ -1214,6 +1209,34 @@ TSharedPtr<SWidget> SCineAssemblyAssetTreeView::MakeContentTreeContextMenu()
 				EUserInterfaceActionType::Button
 			);
 		}
+	}
+
+	// SubMenu for editing item labels and metadata
+	TSharedRef<SWidget> EditPanel = SNullWidget::NullWidget;
+	if (TSharedPtr<FSubAssemblyItem> SubAssemblyItem = SelectedTreeItem->AsSubAssembly())
+	{
+		EditPanel = FCineAssemblyMetadataWidgets::MakeEditMenuForAssembly(SubAssemblyItem->GetAssembly());
+	}
+	else if (TSharedPtr<FSubAssemblySectionItem> SectionItem = SelectedTreeItem->AsSubAssemblySection())
+	{
+		if (UMovieSceneSubAssemblySection* Section = SectionItem->SubAssemblySection.Get())
+		{
+			EditPanel = FCineAssemblyMetadataWidgets::MakeEditMenuForSection(Section);
+		}
+	}
+	else if (TSharedPtr<FAssociatedAssetItem> AssetItem = SelectedTreeItem->AsAssociatedAsset())
+	{
+		EditPanel = FCineAssemblyMetadataWidgets::MakeEditMenuForAssociatedAsset(AssetItem->GetAssembly(), AssetItem->AssetID);
+	}
+
+	if (EditPanel != SNullWidget::NullWidget)
+	{
+		MenuBuilder.AddSubMenu(
+			LOCTEXT("EditMenuLabel", "Edit"),
+			LOCTEXT("EditMenuTooltip", "Edit this row's Label and per-instance Metadata."),
+			FNewMenuDelegate::CreateLambda([EditPanel](FMenuBuilder& SubMenuBuilder) { SubMenuBuilder.AddWidget(EditPanel, FText::GetEmpty(), true); }),
+			false,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"));
 	}
 
 	return MenuBuilder.MakeWidget();

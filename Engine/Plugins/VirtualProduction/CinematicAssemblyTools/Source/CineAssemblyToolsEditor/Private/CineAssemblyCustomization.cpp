@@ -49,6 +49,39 @@ namespace UE::CineAssemblyTools::Private
 		}
 		return true;
 	}
+
+	/** Pushes a context-menu popup containing a single Edit SubMenu wrapping the given panel widget at the mouse position. */
+	void PushEditContextMenu(const FPointerEvent& MouseEvent, TSharedRef<SWidget> EditPanel)
+	{
+		if (EditPanel == SNullWidget::NullWidget)
+		{
+			return;
+		}
+
+		const FWidgetPath* EventPath = MouseEvent.GetEventPath();
+		if (!EventPath)
+		{
+			return;
+		}
+
+		constexpr bool bCloseAfterMenuSelection = true;
+		FMenuBuilder MenuBuilder(bCloseAfterMenuSelection, nullptr);
+
+		MenuBuilder.AddSubMenu(
+			LOCTEXT("EditMenuLabel", "Edit"),
+			LOCTEXT("EditMenuTooltip", "Edit this row's Label and per-instance Metadata."),
+			FNewMenuDelegate::CreateLambda([EditPanel](FMenuBuilder& SubMenuBuilder) { SubMenuBuilder.AddWidget(EditPanel, FText::GetEmpty(), true); }),
+			false,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"));
+
+		FSlateApplication::Get().PushMenu(
+			EventPath->GetLastWidget(),
+			*EventPath,
+			MenuBuilder.MakeWidget(),
+			MouseEvent.GetScreenSpacePosition(),
+			FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
+		);
+	}
 }
 
 TSharedRef<IDetailCustomization> FCineAssemblyCustomization::MakeInstance()
@@ -754,36 +787,43 @@ void FCineAssemblyCustomization::AddAssociatedAssetRow(IDetailCategoryBuilder& C
 		.WholeRowContent()
 		.HAlign(HAlign_Fill)
 		[
-			AssociatedAssetRow
+			// Wrap row content in an SBorder to handle right-click to summon the Edit Label menu
+			SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("NoBorder"))
+				.Padding(0.0f)
+				.OnMouseButtonUp(this, &FCineAssemblyCustomization::OnAssociatedAssetRowClicked, OwnerAssembly, AssetID)
+				[
+					AssociatedAssetRow
+				]
 		];
 }
 
 FReply FCineAssemblyCustomization::OnSubAssemblyRowClicked(const FGeometry&, const FPointerEvent& MouseEvent, UCineAssembly* SubAssembly)
 {
+	using namespace UE::CineAssemblyTools::Private;
+
 	if (MouseEvent.GetEffectingButton() != EKeys::RightMouseButton || !SubAssembly)
 	{
 		return FReply::Unhandled();
 	}
 
-	const UCineAssemblySchema* Schema = SubAssembly->GetSchema();
-	if (!Schema || Schema->AssemblyMetadata.IsEmpty())
+	TSharedRef<SWidget> EditPanel = FCineAssemblyMetadataWidgets::MakeEditMenuForAssembly(SubAssembly);
+	PushEditContextMenu(MouseEvent, EditPanel);
+
+	return FReply::Handled();
+}
+
+FReply FCineAssemblyCustomization::OnAssociatedAssetRowClicked(const FGeometry&, const FPointerEvent& MouseEvent, UCineAssembly* OwnerAssembly, FGuid AssetID)
+{
+	using namespace UE::CineAssemblyTools::Private;
+
+	if (MouseEvent.GetEffectingButton() != EKeys::RightMouseButton || !OwnerAssembly)
 	{
 		return FReply::Unhandled();
 	}
 
-	const FWidgetPath* EventPath = MouseEvent.GetEventPath();
-	if (!EventPath)
-	{
-		return FReply::Unhandled();
-	}
-
-	FSlateApplication::Get().PushMenu(
-		EventPath->GetLastWidget(),
-		*EventPath,
-		FCineAssemblyMetadataWidgets::MakeEditMenu(SubAssembly),
-		MouseEvent.GetScreenSpacePosition(),
-		FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
-	);
+	TSharedRef<SWidget> EditPanel = FCineAssemblyMetadataWidgets::MakeEditMenuForAssociatedAsset(OwnerAssembly, AssetID);
+	PushEditContextMenu(MouseEvent, EditPanel);
 
 	return FReply::Handled();
 }
