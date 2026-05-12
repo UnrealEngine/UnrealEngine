@@ -187,7 +187,11 @@ namespace UE::SwitchboardListener::Private
 
 			if (Fp != nullptr)
 			{
-				if (!ensure(fclose(Fp)) == 0)
+#if !PLATFORM_WINDOWS
+				// fclose closes the underlying fd when Fp was created via fdopen
+				Fd = -1;
+#endif
+				if (!ensure(fclose(Fp) == 0))
 				{
 					const int FcloseErrno = errno;
 					UE_LOGFMT(LogSwitchboard, Error, "fclose failed (errno: {FcloseErrno})", FcloseErrno);
