@@ -6,6 +6,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 class UInteractiveTool;
+class UScriptStruct;
 
 namespace UE::MeshTerrain
 {
@@ -66,12 +67,27 @@ namespace UE::MeshTerrain
 				BoolCustomizations.Add(BoolPropName, IconOverride);
 			}
 
-		private: 
+			// register a customization function to a struct type, applied to any tool that exposes a tagged property of that struct type
+			void RegisterQuickPropertyStructTypeCustomization(UScriptStruct* StructType, FGetQuickPropertyCustomization CustomizationDelegate)
+			{
+				if (CustomizationDelegate.IsBound())
+				{
+					StructTypeCustomizations.Add(StructType, CustomizationDelegate);
+				}
+			}
+
+			// return a map containing all registered struct-type customizations
+			TMap<UScriptStruct*, FGetQuickPropertyCustomization> GetStructTypeCustomizations() { return StructTypeCustomizations; }
+
+		private:
 			// maps tool class to its customization function
 			TMap<UClass*, FGetQuickPropertyCustomization> Customizations;
 
 			// maps boolean property names to their intended slate brush overrides
 			TMap<FName, TAttribute<const FSlateBrush*>> BoolCustomizations;
+
+			// maps struct types to their customization functions, applied regardless of tool class
+			TMap<UScriptStruct*, FGetQuickPropertyCustomization> StructTypeCustomizations;
 	};
 	
 	/* Widget Collection */
@@ -84,7 +100,8 @@ namespace UE::MeshTerrain
 		TMap<int, TArray<FPropertyWidget>>& PriorityToWidgets,
 		const TFunction<void(FProperty* Prop, UObject* PropListOwner, TArray<FPropertyWidget>& Widgets)>& HandlePropsFunc,
 		TMap<UClass*, FGetQuickPropertyCustomization> Customizations,
-		const EQuickPropertyDisplay CustomizationDisplayType = EQuickPropertyDisplay::WidgetAndLabel);
+		const EQuickPropertyDisplay CustomizationDisplayType = EQuickPropertyDisplay::WidgetAndLabel,
+		TMap<UScriptStruct*, FGetQuickPropertyCustomization> StructTypeCustomizations = {});
 
 	/* Standard Widget Creation */
 	
@@ -133,4 +150,12 @@ namespace UE::MeshTerrain
 	// appends a toggle Widget for the bShowGizmo property to the provided Array
 	bool CreateShowGizmoToggleWidget(FProperty* Prop, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
 		UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetOnly);
+
+	// appends a Widget representing a MeshPartition::FChannelName property to the provided Array.
+	// Renders a searchable combo box constrained to GetOptions values, with a toggle to switch to
+	// free-text entry, matching the look of FToggleableConstraintNameCustomization.
+	bool CreateChannelNameWidget(FProperty* ChannelNameProperty, UObject* PropListOwner,
+		TArray<FPropertyWidget>& WidgetsToAdd, UInteractiveTool* Tool,
+		const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel);
+
 }

@@ -154,6 +154,7 @@
 #include "Widgets/MeshTerrainModeUtil.h"
 
 // MegaMesh
+#include "MeshPartitionChannel.h"
 #include "MeshPartitionModifierToolTarget.h"
 #include "ModelingToolTargetUtil.h"
 #include "MeshPartitionMultiSectionToolTarget.h"
@@ -879,11 +880,13 @@ void UMeshTerrainMode::Enter()
 	QuickSettingsCustomizations->RegisterQuickPropertyCustomization(UMeshVertexSculptTool::StaticClass(), FGetQuickPropertyCustomization::CreateUObject(this, &UMeshTerrainMode::CreateVSculptToolWidgets));
 	QuickSettingsCustomizations->RegisterQuickPropertyCustomization(UE::MeshPartition::UHeightSculptTool::StaticClass(), FGetQuickPropertyCustomization::CreateUObject(this, &UMeshTerrainMode::CreateVSculptToolWidgets));
 	QuickSettingsCustomizations->RegisterQuickPropertyCustomization(UE::MeshPartition::UAttributePaintTool::StaticClass(), FGetQuickPropertyCustomization::CreateUObject(this, &UMeshTerrainMode::CreatePaintWeightsToolWidgets));
+	QuickSettingsCustomizations->RegisterQuickPropertyStructTypeCustomization(UE::MeshPartition::FChannelName::StaticStruct(), FGetQuickPropertyCustomization::CreateStatic(&UE::MeshTerrain::CreateChannelNameWidget));
 
 	// Register Quick Edit customizations
 	TSharedPtr<UE::MeshTerrain::FModelingQuickPropertyCustomizations> QuickEditCustomizations = static_cast<FMeshTerrainModeToolkit*>(Toolkit.Get())->GetQuickEditCustomizations();
 	QuickEditCustomizations->RegisterQuickPropertyCustomization(UMeshVertexSculptTool::StaticClass(), FGetQuickPropertyCustomization::CreateUObject(this, &UMeshTerrainMode::CreateVSculptToolWidgets));
 	QuickEditCustomizations->RegisterQuickPropertyCustomization(UE::MeshPartition::UHeightSculptTool::StaticClass(), FGetQuickPropertyCustomization::CreateUObject(this, &UMeshTerrainMode::CreateVSculptToolWidgets));
+	QuickEditCustomizations->RegisterQuickPropertyStructTypeCustomization(UE::MeshPartition::FChannelName::StaticStruct(), FGetQuickPropertyCustomization::CreateStatic(&UE::MeshTerrain::CreateChannelNameWidget));
 
 	UPatternToolBuilder* PatternToolBuilder = NewObject<UPatternToolBuilder>();
 	PatternToolBuilder->bEnableCreateISMCs = true;

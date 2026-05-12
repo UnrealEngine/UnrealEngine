@@ -60,7 +60,8 @@ public class MeshTerrainMode : ModuleRules
 				"StylusInput",
 				"ModelingToolsEditorMode",
 				"MeshPartitionModelingToolset",
-				"MeshPartitionEditor"
+				"MeshPartitionEditor",
+				"MeshPartition"
 				// ... add private dependencies that you statically link with here ...	
 			}
 		);

@@ -2129,7 +2129,8 @@ bool FMeshTerrainModeToolkit::HandleClick(FClickContext& InOutContext)
 					FProperty* Property = *PropertyIterator;
 
 					CollectTaggedWidgetsRecursive(Property, PropertySet, TEXT("ModelingQuickEdit"), CurTool, PriorityToWidgets,
-						DefaultHandleQuickEditProps, QuickEditCustomizations->GetCustomizations(), EQuickPropertyDisplay::WidgetOnly);
+						DefaultHandleQuickEditProps, QuickEditCustomizations->GetCustomizations(), EQuickPropertyDisplay::WidgetOnly,
+						QuickEditCustomizations->GetStructTypeCustomizations());
 				}
 			}
 

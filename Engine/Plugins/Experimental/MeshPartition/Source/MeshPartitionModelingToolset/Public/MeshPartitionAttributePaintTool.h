@@ -20,11 +20,8 @@ class UAttributePaintToolAddChannelProperties : public UInteractiveToolPropertyS
 public:
 	void Initialize(MeshPartition::UAttributePaintTool* ParentTool);
 
-	UPROPERTY(EditAnywhere, Category = "Mega Mesh Channels", Meta = (GetOptions = "GetChannelOptions"))
+	UPROPERTY(EditAnywhere, Category = "Mega Mesh Channels", Meta = (GetOptions = "GetChannelOptions", ModelingQuickSettings, DisplayName = "Channel"))
 	MeshPartition::FChannelName WeightChannelName;
-
-	UFUNCTION(CallInEditor, Category = "Mega Mesh Channels")
-	void AddChannel();
 
 private:
 	UFUNCTION()
@@ -39,6 +36,7 @@ class UAttributePaintTool : public UMeshAttributePaintTool
 	GENERATED_BODY()
 public:
 	virtual void Setup() override;
+	virtual void OnTick(float DeltaTime) override;
 
 	// UDynamicMeshBrushTool
 	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
@@ -55,6 +53,7 @@ private:
 	void AddChannel(FName NewChannel);
 	TArray<FName> GetChannelOptions();
 
+	TValueWatcher<FName> WeightChannelNameWatcher;
 	bool bFilteredAttributeSourceInitialized = false;
 
 	friend class UAttributePaintToolAddChannelProperties;
