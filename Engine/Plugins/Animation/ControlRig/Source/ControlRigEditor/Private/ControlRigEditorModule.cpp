@@ -1200,7 +1200,7 @@ TSharedRef< SWidget > FControlRigEditorModule::GenerateAnimationMenu(TWeakPtr<IA
 			MenuBuilder.AddMenuEntry(LOCTEXT("UnlinkLevelSequence", "Unlink Level Sequence"),
 				FText(), FSlateIcon(), UnLinkIt, NAME_None, EUserInterfaceActionType::Button);
 
-			MenuBuilder.AddMenuEntry(LOCTEXT("ModifyLevelSequenceLinkSettings", "Modify Existing Link Settings"),
+			MenuBuilder.AddMenuEntry(LOCTEXT("ModifyExistingLinkSettings", "Modify Existing Link Settings"),
 				FText(), FSlateIcon(), ModifyLinkSettingsAction, NAME_None, EUserInterfaceActionType::Button);
 
 		}
