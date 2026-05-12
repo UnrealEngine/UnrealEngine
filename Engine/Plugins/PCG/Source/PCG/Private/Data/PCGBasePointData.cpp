@@ -844,17 +844,28 @@ void UPCGBasePointData::RebuildOctree() const
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGBasePointData::RebuildOctree)
 	
-	const FBox PointBounds = GetBounds();
+	FBox PointBounds = GetBounds();
+	const bool bHasInvalidBounds = PointBounds.ContainsNaN();
+
+	if (bHasInvalidBounds)
+	{
+		UE_LOGF(LogPCG, Error, "Invalid bounds in the point data makes it impossible to create a valid Octree.");
+		PointBounds = FBox(EForceInit::ForceInit);
+	}
+
 	PCGPointOctree::FPointOctree NewOctree(PointBounds.GetCenter(), PointBounds.GetExtent().Length());
 
-	const TConstPCGValueRange<FTransform> TransformRange = GetConstTransformValueRange();
-	const TConstPCGValueRange<float> SteepnessRange = GetConstSteepnessValueRange();
-	const TConstPCGValueRange<FVector> BoundsMinRange = GetConstBoundsMinValueRange();
-	const TConstPCGValueRange<FVector> BoundsMaxRange = GetConstBoundsMaxValueRange();
-
-	for (int32 PointIndex = 0; PointIndex < GetNumPoints(); ++PointIndex)
+	if (!bHasInvalidBounds)
 	{
-		NewOctree.AddElement(PCGPointOctree::FPointRef(PointIndex, PCGPointHelpers::GetDensityBounds(TransformRange[PointIndex], SteepnessRange[PointIndex], BoundsMinRange[PointIndex], BoundsMaxRange[PointIndex])));
+		const TConstPCGValueRange<FTransform> TransformRange = GetConstTransformValueRange();
+		const TConstPCGValueRange<float> SteepnessRange = GetConstSteepnessValueRange();
+		const TConstPCGValueRange<FVector> BoundsMinRange = GetConstBoundsMinValueRange();
+		const TConstPCGValueRange<FVector> BoundsMaxRange = GetConstBoundsMaxValueRange();
+
+		for (int32 PointIndex = 0; PointIndex < GetNumPoints(); ++PointIndex)
+		{
+			NewOctree.AddElement(PCGPointOctree::FPointRef(PointIndex, PCGPointHelpers::GetDensityBounds(TransformRange[PointIndex], SteepnessRange[PointIndex], BoundsMinRange[PointIndex], BoundsMaxRange[PointIndex])));
+		}
 	}
 
 	PCGPointOctree = MakeUnique<PCGPointOctree::FPointOctree>(MoveTemp(NewOctree));
