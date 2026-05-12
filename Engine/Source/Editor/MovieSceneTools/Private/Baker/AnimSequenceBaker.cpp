@@ -136,16 +136,16 @@ void FAnimSequenceBakeRecorder::InitRecorder(const UE::AIE::FBakeTimeRange& InRa
 			RecordingSettings.Length = 0;
 			RecordingSettings.bRemoveRootAnimation = false;
 			RecordingSettings.bCheckDeltaTimeAtBeginning = false;
+			RecordingSettings.bRecordInWorldSpace = false;
+			RecordingSettings.bTransactRecording = false;
 			RecordingSettings.bSetRetargetSourceAsset = LinkItem.bSetRetargetSourceAsset;
 			RecordingSettings.bRecordTransforms = LinkItem.bExportTransforms;
 			RecordingSettings.bRecordMorphTargets = LinkItem.bExportMorphTargets;
 			RecordingSettings.bRecordAttributeCurves = LinkItem.bExportAttributeCurves;
 			RecordingSettings.bRecordMaterialCurves = LinkItem.bExportMaterialCurves;
 			RecordingSettings.bSkipCurvesWithZeroValue = LinkItem.bSkipCurvesWithZeroValue;
-			RecordingSettings.bRecordInWorldSpace = LinkItem.bRecordInWorldSpace;
 			RecordingSettings.IncludeAnimationNames = LinkItem.IncludeAnimationNames;
 			RecordingSettings.ExcludeAnimationNames = LinkItem.ExcludeAnimationNames;
-			RecordingSettings.bTransactRecording = false;
 			USkeletalMeshComponent* SkelMeshComp = WeakComponent.Get();
 			UAnimSequence* AnimSequence = WeakAnimSequence.Get();
 			AnimationRecorder.Init(SkelMeshComp, AnimSequence, nullptr, RecordingSettings);

@@ -2379,7 +2379,7 @@ void FCommonAnimationTrackEditor::ConfigureAutoBake(TArray<FGuid> Bindings)
 	{
 		return;
 	}
-	FScopedTransaction MatchSection(LOCTEXT("ConfigureAutoBake_Transaction", "Set Up LinkedAutoBakes"));
+	FScopedTransaction MatchSection(LOCTEXT("StartAutoBake_Transaction", "Set Up LinkedAutoBakes"));
 	for (FGuid& Binding : Bindings)
 	{
 		GetLinkedAnimTrack(Binding, true);
@@ -2765,8 +2765,8 @@ void FCommonAnimationTrackEditor::ConstructObjectBindingTrackMenu(FMenuBuilder& 
 	{
 		MenuBuilder.AddSeparator();
 		MenuBuilder.AddMenuEntry(
-			LOCTEXT("ConfigureAutoBake", "Configure AutoBake"),
-			LOCTEXT("ConfigureAutoBakeTooltip", "Setup linked and automatic baked Anim Sequences"),
+			LOCTEXT("StartAutoBake", "Add AutoBake"),
+			LOCTEXT("StartAutoBakeTooltip", "Setup linked and automatic baked Anim Sequences"),
 			FSlateIcon(),
 			FUIAction(
 				FExecuteAction::CreateRaw(this, &FCommonAnimationTrackEditor::ConfigureAutoBake, InObjectBindings),
