@@ -381,6 +381,7 @@ namespace AutomationTool
 			this.LogWindow = InParams.LogWindow;
 			this.Stage = InParams.Stage;
 			this.SkipStage = InParams.SkipStage;
+			this.RunChunkAssigner = InParams.RunChunkAssigner;
 			this.PreStaged = InParams.PreStaged;
             this.StageDirectoryParam = InParams.StageDirectoryParam;
 			this.Manifests = InParams.Manifests;
@@ -606,6 +607,7 @@ namespace AutomationTool
 			bool? SkipPak = null,
             bool? PrePak = null,
             bool? SkipStage = null,
+			bool? RunChunkAssigner = null,
 			bool? Stage = null,
 			bool? PreStaged = null,
 			bool? Manifests = null,
@@ -906,6 +908,7 @@ namespace AutomationTool
 			{
 				this.Stage = true;
 			}
+			this.RunChunkAssigner = GetParamValueIfNotSpecified(Command, RunChunkAssigner, this.RunChunkAssigner, "RunChunkAssigner");
 			this.PreStaged = GetParamValueIfNotSpecified(Command, PreStaged, this.PreStaged, "prestaged");
 			if (this.PreStaged)
 			{
@@ -1625,6 +1628,12 @@ namespace AutomationTool
 		/// </summary>
 		[Help("skipstage", "uses a stage directory, but assumes everything is already there, implies -stage")]
 		public bool SkipStage { private set; get; }
+
+		/// <summary>
+		/// Staging: run OplogChunkAssigner before staging to generate pak chunk manifests from the Zen oplog.
+		/// </summary>
+		[Help("RunChunkAssigner", "Run OplogChunkAssigner before staging to generate pak chunk manifests from the Zen oplog")]
+		public bool RunChunkAssigner { private set; get; }
 
 		/// <summary>
 		/// Shared: true if the staged build contains a build that may not have been created locally, command line: -prestaged (experimental)

@@ -21,6 +21,7 @@ using System.Net.Http;
 using EpicGames.Serialization;
 using EpicGames.ProjectStore;
 using Microsoft.Extensions.Logging;
+using AutomationScripts.Oplog;
 
 using static AutomationTool.CommandUtils;
 using System.Text.Json.Serialization;
@@ -1059,7 +1060,7 @@ namespace AutomationScripts
 			return ZenCookedFiles;
 		}
 
-		private static void LoadPackageStoreData(ProjectParams Params, DeploymentContext SC)
+		private static void LoadPackageStoreData(ProjectParams Params, DeploymentContext SC, bool bLoadCookedFiles = false)
 		{
 			if (!ShouldCreateIoStoreContainerFiles(Params, SC))
 			{
@@ -1087,7 +1088,10 @@ namespace AutomationScripts
 					Logger.LogInformation("Reading oplog from Zen...");
 					ZenServerStoreData ZenServer = ParsedProjectStore.ZenServer;
 					SC.PackageStoreData.ZenServerStore = ZenServer;
-					SC.PackageStoreData.ZenCookedFiles = ReadZenCookedFilesFromZenServer(Params, SC, true, "ProjectStore", ProjectStoreFile.FullName);
+					if (bLoadCookedFiles)
+					{
+						SC.PackageStoreData.ZenCookedFiles = ReadZenCookedFilesFromZenServer(Params, SC, true, "ProjectStore", ProjectStoreFile.FullName);
+					}
 					return;
 				}
 			}
@@ -1379,7 +1383,7 @@ namespace AutomationScripts
 
 			// When cooking to Zen get the list of cooked package files
 			HashSet<string> TemporaryNonUFSFiles = new HashSet<string>();
-			LoadPackageStoreData(Params, SC);
+			LoadPackageStoreData(Params, SC, true);
 			bool bReadZenCookedFiles = (SC.PackageStoreData != null && SC.PackageStoreData.ZenCookedFiles != null);
 			if (bReadZenCookedFiles)
 			{
@@ -5108,7 +5112,6 @@ namespace AutomationScripts
 			FileReference GlobalContainerOutputLocation = FileReference.Combine(SC.RuntimeRootDir, GlobalContainerOutputRelativeLocation.Name);
 
 			string CommandletParams = String.Empty;
-
 			if (Params.HasDLCName)
 			{
 				CommandletParams += String.Format("-CreateDLCContainer={0}", MakePathSafeToUseWithCommandLine(Params.DLCFile.FullName));
@@ -6716,6 +6719,20 @@ namespace AutomationScripts
 			}
 		}
 
+		/// <summary>
+		/// Runs OplogChunkAssigner (if requested) and any additional commandlets before staging manifests are created.
+		/// Both read from cook output rather than staging output, so they can safely run before CreateStagingManifest.
+		/// </summary>
+		private static void RunPreStagingCommandlets(ProjectParams Params, DeploymentContext DeployContext)
+		{
+			if (Params.RunChunkAssigner)
+			{
+				LoadPackageStoreData(Params, DeployContext);
+				Logger.LogInformation("Running OplogChunkAssigner for {CookPlatform}...", DeployContext.CookPlatform);
+				OplogChunkAssigner.RunFromStagingContext(Params, DeployContext);
+			}
+		}
+
 		public static void CopyBuildToStagingDirectory(ProjectParams Params)
 		{
 			if ((ShouldCreatePak(Params) || (Params.Stage && !Params.SkipStage)) && !Params.PreStaged)
@@ -6737,6 +6754,7 @@ namespace AutomationScripts
 						// write out the commandline file now so it can go into the manifest
 						WriteStageCommandline(Params, SC);
 						PrepareZenWorkspaceEnv(Params, SC);
+						RunPreStagingCommandlets(Params, SC);
 						CreateStagingManifest(Params, SC);
 						CleanStagingDirectory(Params, SC);
 					}
@@ -6789,6 +6807,7 @@ namespace AutomationScripts
 					var DeployContextList = CreateDeploymentContext(Params, true, true);
 					foreach (var SC in DeployContextList)
 					{
+						RunPreStagingCommandlets(Params, SC);
 						CreateStagingManifest(Params, SC);
 						CleanStagingDirectory(Params, SC);
 					}
