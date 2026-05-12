@@ -16,4 +16,7 @@ public:
 private:
 	void RegisterPinColors();
 	void UnregisterPinColors();
+
+	void RegisterDataVisualizations();
+	void UnregisterDataVisualizations();
 };
