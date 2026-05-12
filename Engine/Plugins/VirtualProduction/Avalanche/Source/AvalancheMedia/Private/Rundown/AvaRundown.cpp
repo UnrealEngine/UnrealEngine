@@ -7,6 +7,7 @@
 #include "IAvaMediaModule.h"
 #include "MaterialCache/AvaMaterialCacheHelper.h"
 #include "MaterialCache/AvaMaterialCacheSettings.h"
+#include "MediaOutput.h"
 #include "Playable/AvaPlayable.h"
 #include "Playback/AvaPlaybackGraph.h"
 #include "Playback/AvaPlaybackManager.h"
@@ -22,6 +23,7 @@
 #if WITH_EDITOR
 #include "Cooker/CookEvents.h"
 #include "Editor.h"
+#include "EngineAnalytics.h"
 #endif
 
 DEFINE_LOG_CATEGORY(LogAvaRundown);
@@ -1243,13 +1245,15 @@ TArray<UAvaRundown::FLoadedInstanceInfo> UAvaRundown::LoadPage(int32 InPageId,  
 	return LoadedInstances;
 }
 
-TArray<int32> UAvaRundown::PlayPages(const TArray<int32>& InPageIds, EAvaRundownPagePlayType InPlayType)
+TArray<int32> UAvaRundown::PlayPages(const TArray<int32>& InPageIds, EAvaRundownPagePlayType InPlayType, EAvaRundownPagePlaySource InSource)
 {
-	return PlayPages(InPageIds, InPlayType, UE::AvaRundown::IsPreviewPlayType(InPlayType) ? GetDefaultPreviewChannelName() : NAME_None);
+	return PlayPages(InPageIds, InPlayType, UE::AvaRundown::IsPreviewPlayType(InPlayType) ? GetDefaultPreviewChannelName() : NAME_None, InSource);
 }
 
-TArray<int32> UAvaRundown::PlayPages(const TArray<int32>& InPageIds, EAvaRundownPagePlayType InPlayType, const FName& InPreviewChannelName)
+TArray<int32> UAvaRundown::PlayPages(const TArray<int32>& InPageIds, EAvaRundownPagePlayType InPlayType, const FName& InPreviewChannelName, EAvaRundownPagePlaySource InSource)
 {
+	const bool bIsPreview = UE::AvaRundown::IsPreviewPlayType(InPlayType);
+
 	TArray<int32> PlayedPageIds;
 	PlayedPageIds.Reserve(InPageIds.Num());
 
@@ -1260,8 +1264,6 @@ TArray<int32> UAvaRundown::PlayPages(const TArray<int32>& InPageIds, EAvaRundown
 		const FAvaRundownPage& SelectedPage = GetPage(PageId);
 		if (SelectedPage.IsValidPage() && SelectedPage.IsEnabled())
 		{
-			const bool bIsPreview = UE::AvaRundown::IsPreviewPlayType(InPlayType);
-
 			FString FailureReason;
 			if (!IsChannelTypeCompatibleForRequest(SelectedPage, bIsPreview, InPreviewChannelName, &FailureReason) || !CanPlayPage(PageId, bIsPreview))
 			{
@@ -1276,7 +1278,19 @@ TArray<int32> UAvaRundown::PlayPages(const TArray<int32>& InPageIds, EAvaRundown
 			}
 		}
 	}
+
+	OnPlayPages(PlayedPageIds, InPlayType, InPreviewChannelName, InSource);
 	return PlayedPageIds;
+}
+
+bool UAvaRundown::PlayPage(int32 InPageId, EAvaRundownPagePlayType InPlayType, EAvaRundownPagePlaySource InSource)
+{
+	return !PlayPages({InPageId}, InPlayType, InSource).IsEmpty();
+}
+
+bool UAvaRundown::PlayPage(int32 InPageId, EAvaRundownPagePlayType InPlayType, const FName& InPreviewChannelName, EAvaRundownPagePlaySource InSource)
+{
+	return !PlayPages({InPageId}, InPlayType, InPreviewChannelName, InSource).IsEmpty();
 }
 
 bool UAvaRundown::RestorePlaySubPage(int32 InPageId, int32 InSubPageIndex, const FGuid& InExistingInstanceId, bool bInIsPreview, const FName& InPreviewChannelName)
@@ -2272,6 +2286,91 @@ bool UAvaRundown::IsChannelTypeCompatibleForRequest(const FAvaRundownPage& InSel
 		}
 	}
 	return true;
+}
+
+void UAvaRundown::OnPlayPages(const TArray<int32>& InPlayedPageIds, EAvaRundownPagePlayType InPlayType, FName InPreviewChannelName, EAvaRundownPagePlaySource InSource)
+{
+	if (InPlayedPageIds.IsEmpty())
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	if (FEngineAnalytics::IsAvailable())
+	{
+		const bool bIsPreview = UE::AvaRundown::IsPreviewPlayType(InPlayType);
+
+		const FAvaBroadcastProfile& Profile = UAvaBroadcast::Get().GetCurrentProfile();
+
+		int32 ChannelCount = 0;
+		FString ChannelStatuses;
+		FString MediaOutputs;
+
+		// Called before appending to the string
+		auto OnPreAppendString = [](FString& OutString, const TCHAR* InDelimiter)
+			{
+				if (!OutString.IsEmpty())
+				{
+					OutString += InDelimiter;
+				}
+			};
+
+		auto GatherChannelMediaOutputs = [&OnPreAppendString](TConstArrayView<UMediaOutput*> InMediaOutputs)
+			{
+				FString ChannelMediaOutputs;
+				for (UMediaOutput* MediaOutput : InMediaOutputs)
+				{
+					if (MediaOutput)
+					{
+						OnPreAppendString(ChannelMediaOutputs, TEXT("|"));
+						ChannelMediaOutputs += MediaOutput->GetClass()->GetName();
+					}
+				}
+				return ChannelMediaOutputs;
+			};
+
+		if (bIsPreview)
+		{
+			const FAvaBroadcastOutputChannel& PreviewChannel = Profile.GetChannel(InPreviewChannelName);
+			ChannelStatuses += StaticEnum<EAvaBroadcastChannelState>()->GetNameStringByValue(static_cast<int64>(PreviewChannel.GetState()));
+			MediaOutputs += GatherChannelMediaOutputs(PreviewChannel.GetMediaOutputs());
+			ChannelCount = 1;
+		}
+		else
+		{
+			TArray<const FAvaBroadcastOutputChannel*, TInlineAllocator<1>> Channels;
+			for (int32 PageId : InPlayedPageIds)
+			{
+				const FAvaRundownPage& SelectedPage = GetPage(PageId);
+				Channels.AddUnique(&Profile.GetChannel(SelectedPage.GetChannelName()));
+			}
+			ChannelCount = Channels.Num();
+
+			// Gather channel statuses, and the media outputs per channel.
+			// Media outputs groups are per channel and separated with ",". A media output group contain media outputs separated by "|".
+			// E.g. "MediaOutput1,MediaOutput2|MediaOutput3"
+			// Would be a setup for where there's 2 channels: 1st channel has 1 media output, 2nd channel has 2 media outputs.
+			for (const FAvaBroadcastOutputChannel* Channel : Channels)
+			{
+				OnPreAppendString(ChannelStatuses, TEXT(","));
+				ChannelStatuses += StaticEnum<EAvaBroadcastChannelState>()->GetNameStringByValue(static_cast<int64>(Channel->GetState()));
+
+				OnPreAppendString(MediaOutputs, TEXT(","));
+				MediaOutputs += GatherChannelMediaOutputs(Channel->GetMediaOutputs());
+			}
+		}
+
+		TArray<FAnalyticsEventAttribute> Attributes;
+		Attributes.Reserve(6);
+		Attributes.Emplace(TEXT("PlayType"), StaticEnum<EAvaRundownPagePlayType>()->GetNameStringByValue(static_cast<int64>(InPlayType)));
+		Attributes.Emplace(TEXT("Source"), StaticEnum<EAvaRundownPagePlaySource>()->GetNameStringByValue(static_cast<int64>(InSource)));
+		Attributes.Emplace(TEXT("PageCount"), FString::FromInt(InPlayedPageIds.Num()));
+		Attributes.Emplace(TEXT("ChannelCount"), FString::FromInt(ChannelCount));
+		Attributes.Emplace(TEXT("ChannelStatuses"), ChannelStatuses);
+		Attributes.Emplace(TEXT("MediaOutputs"), MediaOutputs);
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.MotionDesign.Rundown.Play"), Attributes);
+	}
+#endif
 }
 
 void UAvaRundown::AddPagePlayer(UAvaRundownPagePlayer* InPagePlayer)

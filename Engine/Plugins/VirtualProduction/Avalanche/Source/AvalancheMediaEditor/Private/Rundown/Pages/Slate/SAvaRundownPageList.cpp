@@ -839,7 +839,7 @@ void SAvaRundownPageList::PreviewPlaySelectedPage(bool bInToMark) const
 	if (UAvaRundown* Rundown = GetRundown())
 	{
 		const TArray<int32> PageIds = GetPagesToPreviewIn();
-		Rundown->PlayPages(PageIds, bInToMark ? EAvaRundownPagePlayType::PreviewFromFrame : EAvaRundownPagePlayType::PreviewFromStart);
+		Rundown->PlayPages(PageIds, bInToMark ? EAvaRundownPagePlayType::PreviewFromFrame : EAvaRundownPagePlayType::PreviewFromStart, EAvaRundownPagePlaySource::Editor);
 	}
 }
 
@@ -890,7 +890,7 @@ void SAvaRundownPageList::PreviewPlayNextPage()
 		const int32 PageIdToPreviewNext = GetPageIdToPreviewNext();
 		if (IsPageIdValid(PageIdToPreviewNext))
 		{
-			Rundown->PlayPage(PageIdToPreviewNext, EAvaRundownPagePlayType::PreviewFromStart);
+			Rundown->PlayPage(PageIdToPreviewNext, EAvaRundownPagePlayType::PreviewFromStart, EAvaRundownPagePlaySource::Editor);
 			DeselectPages();
 			SelectPages({PageIdToPreviewNext});
 		}
@@ -908,7 +908,7 @@ void SAvaRundownPageList::TakeToProgram() const
 	if (UAvaRundown* Rundown = GetRundown(); IsValid(Rundown))
 	{
 		const TArray<int32> PageIds = GetPagesToTakeToProgram();
-		Rundown->PlayPages(PageIds, EAvaRundownPagePlayType::PlayFromStart);
+		Rundown->PlayPages(PageIds, EAvaRundownPagePlayType::PlayFromStart, EAvaRundownPagePlaySource::Editor);
 	}
 }
 

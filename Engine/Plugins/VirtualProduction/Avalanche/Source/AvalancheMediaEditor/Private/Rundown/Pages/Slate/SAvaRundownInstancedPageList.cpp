@@ -1122,7 +1122,7 @@ void SAvaRundownInstancedPageList::PlaySelectedPage() const
 	if (UAvaRundown* Rundown = GetRundown())
 	{
 		const TArray<int32> PageIds = GetPagesToTakeIn();
-		Rundown->PlayPages(PageIds, EAvaRundownPagePlayType::PlayFromStart);
+		Rundown->PlayPages(PageIds, EAvaRundownPagePlayType::PlayFromStart, EAvaRundownPagePlaySource::Editor);
 	}
 }
 
@@ -1216,7 +1216,7 @@ TArray<int32> SAvaRundownInstancedPageList::PlayNextPage() const
 		const int32 PageIdToTakeNext = GetPageIdToTakeNext();
 		if (IsPageIdValid(PageIdToTakeNext))
 		{
-			Rundown->PlayPage(PageIdToTakeNext, EAvaRundownPagePlayType::PlayFromStart);
+			Rundown->PlayPage(PageIdToTakeNext, EAvaRundownPagePlayType::PlayFromStart, EAvaRundownPagePlaySource::Editor);
 			NextPageIds.Add(PageIdToTakeNext);
 		}
 	}

@@ -17,7 +17,7 @@ bool UAvaRundownComponent::PlayPage(int32 InPageId)
 {
 	if (Rundown && !Rundown->IsPagePlaying(InPageId))
 	{
-		return Rundown->PlayPage(InPageId, EAvaRundownPagePlayType::PlayFromStart);
+		return Rundown->PlayPage(InPageId, EAvaRundownPagePlayType::PlayFromStart, EAvaRundownPagePlaySource::Component);
 	}
 	return false;
 }
