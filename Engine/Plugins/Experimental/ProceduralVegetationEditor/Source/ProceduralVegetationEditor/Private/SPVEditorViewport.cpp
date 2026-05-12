@@ -752,41 +752,91 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 									FText ModeName = EnumPtr->GetDisplayNameTextByIndex(i);
 									const EPVVisualizationMode Mode = static_cast<EPVVisualizationMode>(EnumPtr->GetValueByIndex(i));
 
-									RenderModeSelectionSection.AddMenuEntry(
-										NAME_None,
-										ModeName,
-										FText(),
-										FSlateIcon(),
-										FUIAction(
-											FExecuteAction::CreateSPLambda(this, [this, Mode]
+									const FUIAction Action = FUIAction(
+										FExecuteAction::CreateSPLambda(this, [this, Mode]
+											{
+												OnVisualizationModeChanged(Mode);
+											}
+										),
+										FCanExecuteAction::CreateSPLambda(this, [this, Mode]
+											{
+												if (Mode != EPVVisualizationMode::Default)
 												{
-													OnVisualizationModeChanged(Mode);
-												}
-											),
-											FCanExecuteAction::CreateSPLambda(this, [this, Mode]
-												{
-													if (Mode != EPVVisualizationMode::Default)
+													TArray<EPVRenderType> RenderTypes = VisualizationModeToRenderModes(Mode);
+													for (EPVRenderType RenderType : RenderTypes)
 													{
-														TArray<EPVRenderType> RenderTypes = VisualizationModeToRenderModes(Mode);
-														for (EPVRenderType RenderType : RenderTypes)
+														if (!SupportedRenderTypes.Contains(RenderType))
 														{
-															if (!SupportedRenderTypes.Contains(RenderType))
-															{
-																return false;
-															}
+															return false;
 														}
 													}
-
-													return true;
-												}),
-											FIsActionChecked::CreateSPLambda(this, [this, Mode]
-												{
-													return CurrentVisualizationMode == Mode;
 												}
-											)
-										),
-										EUserInterfaceActionType::RadioButton
+
+												return true;
+											}),
+										FIsActionChecked::CreateSPLambda(this, [this, Mode]
+											{
+												return CurrentVisualizationMode == Mode;
+											}
+										)
 									);
+
+									if (Mode == EPVVisualizationMode::PointData)
+									{
+										RenderModeSelectionSection.AddSubMenu(
+											NAME_None,
+											ModeName,
+											FText::GetEmpty(),
+											FNewToolMenuChoice(FNewToolMenuDelegate::CreateSPLambda(this,
+												[this](UToolMenu* PointDataSubMenu)
+													{
+														FToolMenuSection& PointDataSettingsSection = PointDataSubMenu->FindOrAddSection(
+															"PointDataSettingsSection",
+															LOCTEXT("PointDataSettingsSectionLabel", "Point Data Settings")
+														);
+														PointDataSettingsSection.AddMenuEntry(
+															"UseMeshSkeletonPreview",
+															LOCTEXT("UseMeshSkeletonPreviewLabel", "Mesh Preview"),
+															LOCTEXT("UseMeshSkeletonPreviewTooltip",
+																"Show skeleton as mesh geometry (spheres + cylinders) instead of lines"),
+															FSlateIcon(),
+															FUIAction(
+																FExecuteAction::CreateLambda([this]
+																	{
+																		UPVEditorSettings* Settings = GetMutableDefault<UPVEditorSettings>();
+																		Settings->bUseMeshSkeletonPreview = !Settings->bUseMeshSkeletonPreview;
+																		Settings->SaveConfig();
+																		if (SkeletonVisualizerComponent)
+																		{
+																			SkeletonVisualizerComponent->SetUseMeshPreview(
+																				Settings->bUseMeshSkeletonPreview);
+																		}
+																	}),
+																FCanExecuteAction(),
+																FIsActionChecked::CreateLambda([this]
+																	{
+																		return GetDefault<UPVEditorSettings>()->bUseMeshSkeletonPreview;
+																	})
+															),
+															EUserInterfaceActionType::ToggleButton
+														);
+													}
+											)),
+											Action,
+											EUserInterfaceActionType::RadioButton
+										);
+									}
+									else
+									{
+										RenderModeSelectionSection.AddMenuEntry(
+											NAME_None,
+											ModeName,
+											FText::GetEmpty(),
+											FSlateIcon(),
+											Action,
+											EUserInterfaceActionType::RadioButton
+										);
+									}
 								}
 							}
 
@@ -945,6 +995,10 @@ void SPVEditorViewport::AddInstancedFoliageComponent(TObjectPtr<UMeshComponent> 
 void SPVEditorViewport::SetSkeletonVisualizerComponent(TObjectPtr<UPVSkeletonVisualizerComponent> InSkeletonVisualizerComponent)
 {
 	SkeletonVisualizerComponent = InSkeletonVisualizerComponent;
+	if (SkeletonVisualizerComponent)
+	{
+		SkeletonVisualizerComponent->SetUseMeshPreview(GetDefault<UPVEditorSettings>()->bUseMeshSkeletonPreview);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

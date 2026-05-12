@@ -231,6 +231,16 @@ void FPVDataVisualization::SkeletonRenderer(const UPVData* Data, const FManagedA
  
 	const TObjectPtr<UPVSkeletonVisualizerComponent> VisualizerComponent = NewObject<UPVSkeletonVisualizerComponent>(
 		GetTransientPackage(), NAME_None, RF_Transient);
+
+	{
+		InOutParams.ManagedResources.Add(VisualizerComponent);
+		InOutParams.Scene->AddComponent(VisualizerComponent, FTransform::Identity);
+		InOutParams.ManagedResources.Add(VisualizerComponent->PointSphereISM);
+		InOutParams.Scene->AddComponent(VisualizerComponent->PointSphereISM, FTransform::Identity);
+		InOutParams.ManagedResources.Add(VisualizerComponent->EdgeCylinderMeshComp);
+		InOutParams.Scene->AddComponent(VisualizerComponent->EdgeCylinderMeshComp, FTransform::Identity);
+	}
+	
 	VisualizerComponent->SetCollection(&InCollection);
 	VisualizerComponent->UpdateBounds();
 
@@ -238,9 +248,6 @@ void FPVDataVisualization::SkeletonRenderer(const UPVData* Data, const FManagedA
 		InOutParams.EditorViewportClient->GetEditorViewportWidget());
 	
 	ViewportWidget->SetSkeletonVisualizerComponent(VisualizerComponent);
- 
-	InOutParams.ManagedResources.Add(VisualizerComponent);
-	InOutParams.Scene->AddComponent(VisualizerComponent, FTransform::Identity);
  
 	OutBounds = OutBounds + VisualizerComponent->CalcLocalBounds();
 }
