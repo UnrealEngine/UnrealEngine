@@ -4,6 +4,7 @@
 
 #include "Components/InputComponent.h"
 #include "CommonInputSubsystem.h"
+#include "EnhancedInputSubsystems.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/SlateApplication.h"
@@ -122,6 +123,21 @@ void SGlobalInputInfoSection::Construct(const FArguments& InArgs)
 					APlayerController* PC = WeakPC.Get();
 					if (!PC) { return LOCTEXT("ConfigNA", "—"); }
 					return FText::FromString(PC->GetCurrentInputModeDebugString());
+				}))
+		]
+		
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			MakeConfigRow(LOCTEXT("EnhancedInputModeLabel", "Enhanced Input Mode:"),
+				TAttribute<FText>::CreateLambda([this]() -> FText
+				{
+					APlayerController* PC = WeakPC.Get();
+					if (!PC) { return LOCTEXT("UnknownEIInputMode", "—"); }
+					ULocalPlayer* LP = PC->GetLocalPlayer();
+					if (!LP) { return LOCTEXT("UnknownEIInputModeNoLP", "—"); }
+					UEnhancedInputLocalPlayerSubsystem* EIS = LP->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
+					if (!EIS) { return LOCTEXT("UnknownEIS", "—"); }
+					return FText::FromString(EIS->GetInputMode().ToString());
 				}))
 		]
 
