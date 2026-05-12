@@ -11,6 +11,10 @@
 #include "Serialization/Archive.h"
 #include "blake3.h"
 
+#if USING_MEMORY_SANITISER
+#include <sanitizer/msan_interface.h>
+#endif
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 static_assert(sizeof(FBlake3) == sizeof(blake3_hasher), "Adjust the allocation in FBlake3 to match blake3_hasher");
@@ -68,10 +72,19 @@ FBlake3Hash FBlake3::Finalize() const
 	FBlake3Hash::ByteArray& Output = Hash.GetBytes();
 	static_assert(sizeof(decltype(Output)) == BLAKE3_OUT_LEN, "Mismatch in BLAKE3 hash size.");
 	const blake3_hasher& Hasher = reinterpret_cast<const blake3_hasher&>(HasherBytes);
+
 	UE_AUTORTFM_OPEN
 	{
 		blake3_hasher_finalize(&Hasher, Output, BLAKE3_OUT_LEN);
 	};
+
+#if USING_MEMORY_SANITISER
+	// We have to manually unpoison the return from blake3 because it is externally precompiled
+	// code (EG. without memory sanitization enabled). We know that it writes to all bytes of
+	// our output so we just have to explain to msan here that that is the case.
+	__msan_unpoison(Output, sizeof(FBlake3Hash::ByteArray));
+#endif
+
 	return Hash;
 }
 
