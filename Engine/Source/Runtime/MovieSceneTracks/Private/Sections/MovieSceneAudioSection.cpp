@@ -108,9 +108,13 @@ namespace UE::MovieScene
 // Built-in float channels used by audio tracks
 enum class EBuiltinFloatChannel : uint8 { VolumeChannel, PitchChannel, Count };
 
+// User float inputs claim the float-channel slots left over after the built-in volume and pitch slots.
+constexpr int32 NumUniqueFloatChannelsPerEntity = FMovieSceneAudioInputData::NumFloatChannels - static_cast<int32>(EBuiltinFloatChannel::Count);
+static_assert(NumUniqueFloatChannelsPerEntity > 0, "FMovieSceneAudioInputData::NumFloatChannels must leave room for at least one user float input after the built-in volume and pitch channels.");
+
 /* 
- * Entity IDs are an encoded type and index, with the upper bit being the type (scalar iputs vs audio trigger),
- * and the lower 31 bits as the entity index
+ * Entity IDs are an encoded type and index, with the upper byte being the type (scalar inputs vs audio trigger),
+ * and the lower 24 bits as the entity index
  */
 enum class EAudioSectionEntityType : uint8 { MainEntity, InputsEntity, TriggerEntity };
 
@@ -938,10 +942,10 @@ bool UMovieSceneAudioSection::PopulateEvaluationFieldImpl(const TRange<FFrameNum
 		}
 	}
 
-	// See how many additional entities we need to store the audio input data.
-	// We can pack 9 float channels per entity, but we can only have one string/bool/int/audio-trigger
-	// channel per entity.
-	int32 NumInputDataEntities = Inputs_Float.Num() % 9;
+	// Each InputsEntity packs up to NumUniqueFloatChannelsPerEntity user float inputs (slots reserved for
+	// SoundVolume and PitchMultiplier do not count) plus at most one string/bool/int channel per entity,
+	// so the entity count must cover the largest of those four input maps.
+	int32 NumInputDataEntities = FMath::DivideAndRoundUp(Inputs_Float.Num(), NumUniqueFloatChannelsPerEntity);
 	NumInputDataEntities = FMath::Max(NumInputDataEntities, Inputs_String.Num());
 	NumInputDataEntities = FMath::Max(NumInputDataEntities, Inputs_Bool.Num());
 	NumInputDataEntities = FMath::Max(NumInputDataEntities, Inputs_Int.Num());
@@ -1016,16 +1020,8 @@ void UMovieSceneAudioSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* En
 		TArray<FName> InputNames;
 		FMovieSceneAudioInputData InputData;
 
-		// There are up to 9 float channels per entity, and we know that all entities are fully packed
-		// until the last one. So add as many as we can for the given entity we're building.
-
-		// In addition, there are two float channels allocated for SoundVolume and PitchMultiplier for each section, and we need to not
-		// overwrite those channels with float inputs, therefore each entity can only have 9 - 2 = 7 unique float channels per entity and
-		// they must be written in the slots 2 - 8 (ex. FloatInputs[9] = {"", "", "In0", "In1", "In2", "In3", "In4", "In5", "In6"}
-
-		constexpr int32 NumFloatChannelsPerEntity = 9;
-		constexpr int32 NumUniqueFloatChannelsPerEntity = NumFloatChannelsPerEntity - static_cast<int32>(EBuiltinFloatChannel::Count);
-
+		// Slot 0 and slot 1 are reserved for SoundVolume and PitchMultiplier on the MainEntity, so user float
+		// inputs are written into slots [Count..NumFloatChannels) and packed across InputsEntity records.
 		int32 FloatInputStartIndex = EntityIndex * NumUniqueFloatChannelsPerEntity;
 		if (FloatInputStartIndex < Inputs_Float.Num())
 		{
@@ -1067,7 +1063,7 @@ void UMovieSceneAudioSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* En
 			.Add(TrackComponents->Audio, FMovieSceneAudioComponentData{ this })
 			.Add(TrackComponents->AudioInputs, InputData)
 		);
-		for (int32 Index = static_cast<int32>(EBuiltinFloatChannel::Count); Index < NumFloatChannelsPerEntity; ++Index)
+		for (int32 Index = static_cast<int32>(EBuiltinFloatChannel::Count); Index < FMovieSceneAudioInputData::NumFloatChannels; ++Index)
 		{
 			FName InputName = InputData.FloatInputs[Index];
 			if (!InputName.IsNone())
