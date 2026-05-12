@@ -17,15 +17,10 @@ public class SlateBaseRenderer : ModuleRules
 
 		if (Target.bCompileAgainstEngine)
 		{
-//TODOYO			PrivateDefinitions.Add("UE_SLATE_NULL_RENDERER_WITH_ENGINE=1");
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"Engine"
 				});
-		}
-		else
-		{
-//TODOYO			PrivateDefinitions.Add("UE_SLATE_NULL_RENDERER_WITH_ENGINE=0");
 		}
 	}
 }
