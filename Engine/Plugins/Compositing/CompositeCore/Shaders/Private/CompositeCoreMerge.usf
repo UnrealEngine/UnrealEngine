@@ -146,6 +146,18 @@ float4 BiasedDiv(float4 A, float4 B, float Eps)
     return max(0.0, (A + Eps) / (B + Eps));
 }
 
+// Encode RGB to sRGB for display-space blending; un-premultiplies first so the operand at blend is encode(straight)*alpha rather than encode(straight*alpha) - sRGB encoding is non-linear so the two diverge for fractional alpha. Inputs are expected linear-premult (engine convention; masking-pass output for Ultimatte content is converted upstream via bPremultipliedInDisplaySpace).
+float3 EncodeForDisplayBlend(float4 Color)
+{
+    return LinearToSrgb(Unpremult(Color)) * Color.a;
+}
+
+// Inverse of EncodeForDisplayBlend: decode the post-blend display-space result back to linear-premult.
+float3 DecodeFromDisplayBlend(float4 Color)
+{
+    return sRGBToLinear(Unpremult(Color)) * Color.a;
+}
+
 void MainPS(
     float4 SvPosition : SV_POSITION,
     out float4 OutColor : SV_Target0
@@ -173,12 +185,12 @@ void MainPS(
     Color0.rgb *= Tex0_Exposure;
     Color1.rgb *= Tex1_Exposure;
     
-    // Optionally encode both inputs to sRGB for display-space blending (e.g. Ultimatte Key & Fill)
+    // Optionally encode both inputs to sRGB for display-space blending (e.g. Ultimatte Key & Fill).
     BRANCH
     if(bBlendInDisplaySpace)
     {
-        Color0.rgb = LinearToSrgb(Color0.rgb);
-        Color1.rgb = LinearToSrgb(Color1.rgb);
+        Color0.rgb = EncodeForDisplayBlend(Color0);
+        Color1.rgb = EncodeForDisplayBlend(Color1);
     }
 
     BRANCH
@@ -283,11 +295,11 @@ void MainPS(
         OutColor = Color0;
     }
 
-    // Decode back from sRGB to linear after display-space blending
+    // Decode back from sRGB to linear after display-space blending.
     BRANCH
     if(bBlendInDisplaySpace)
     {
-        OutColor.rgb = sRGBToLinear(OutColor.rgb);
+        OutColor.rgb = DecodeFromDisplayBlend(OutColor);
     }
 
     // Re-encode color

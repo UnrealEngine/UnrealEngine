@@ -31,6 +31,6 @@ FCompositeCorePassProxy* UCompositeLayerMainRender::GetProxy(const UE::Composite
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
 	InContext.bNeedsSceneTextures = true;
-	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("MainRender"));
+	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("MainRender"), ELensDistortionHandling::Enabled, bBlendInDisplaySpace);
 }
 

@@ -138,6 +138,16 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite")
 	bool bInputIsPremultiplied;
 
+	/**
+	 * Set true when the input's premultiplication was applied in sRGB display space rather than linear
+	 * (e.g. an Ultimatte fill, where the upstream processor multiplies the camera fill by the matte in
+	 * display before delivering it).
+	 * 
+	 * Has no effect when bInputIsPremultiplied is false.
+	 */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite", meta = (EditCondition = "bInputIsPremultiplied"))
+	bool bPremultipliedInDisplaySpace;
+
 	/** Invert mask alpha. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite")
 	bool bInvert;
@@ -183,6 +193,8 @@ namespace UE
 				uint32 MaskSourceChannel = 0;
 				/** When true, RGB is divided by alpha before masking and multiplied back after, preserving straight-alpha color values. */
 				bool   bInputIsPremultiplied = true;
+				/** When true (and bInputIsPremultiplied is true), the unpremultiply step is performed in display space rather than linear so display-premult content (e.g. an Ultimatte fill) round-trips to a clean linear-premult output. */
+				bool   bPremultipliedInDisplaySpace = false;
 				/** When true, the mask value is inverted (1 − mask) before it is applied. */
 				bool   bInvert    = false;
 			};

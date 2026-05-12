@@ -34,6 +34,7 @@ class FCompositePassMaskingShader : public FGlobalShader
 		SHADER_PARAMETER_STRUCT(FInputPassTextureParameters, Mask)
 		SHADER_PARAMETER(uint32, MaskSourceChannel)
 		SHADER_PARAMETER(uint32, bInputIsPremultiplied)
+		SHADER_PARAMETER(uint32, bPremultipliedInDisplaySpace)
 		SHADER_PARAMETER(uint32, bInvert)
 		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
 		SHADER_PARAMETER(FScreenTransform, SvPositionToMaskTextureUV)
@@ -79,6 +80,7 @@ namespace UE::Composite::Private
 		Parameters->Mask = GetPassTextureParameters(Inputs[1]);
 		Parameters->MaskSourceChannel = MaskSourceChannel;
 		Parameters->bInputIsPremultiplied = static_cast<uint32>(bInputIsPremultiplied);
+		Parameters->bPremultipliedInDisplaySpace = static_cast<uint32>(bPremultipliedInDisplaySpace);
 		Parameters->bInvert = static_cast<uint32>(bInvert);
 		Parameters->SvPositionToInputTextureUV = (
 			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
@@ -110,6 +112,7 @@ UCompositePassMasking::UCompositePassMasking(const FObjectInitializer& ObjectIni
 	, RenderTargetResolution{ FCompositeRenderTargetPool::DefaultSize }
 	, bVisibleInSceneCaptureOnly{ true }
 	, bInputIsPremultiplied{ true }
+	, bPremultipliedInDisplaySpace{ false }
 	, bInvert{ false }
 {
 }
@@ -428,6 +431,7 @@ FCompositeCorePassProxy* UCompositePassMasking::GetProxy(const UE::CompositeCore
 	constexpr uint32 AlphaChannelIndex = static_cast<uint32>(ECompositeColorChannel::Alpha);
 	Proxy->MaskSourceChannel = (MaskingMode == ECompositeMaskingMode::Geometry) ? AlphaChannelIndex : static_cast<uint32>(MaskSource);
 	Proxy->bInputIsPremultiplied = bInputIsPremultiplied;
+	Proxy->bPremultipliedInDisplaySpace = bPremultipliedInDisplaySpace;
 	Proxy->bInvert = bInvert;
 
 	return Proxy;

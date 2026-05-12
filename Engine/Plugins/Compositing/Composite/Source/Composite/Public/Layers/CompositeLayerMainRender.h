@@ -26,6 +26,19 @@ public:
 
 	/** Getter function to override, returning pass layer proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
+
+	/**
+	 * When enabled, blending with the layer beneath is performed in sRGB display color space rather than linear.
+	 * Required to match the 2D-plate Ultimatte path when composite meshes use a translucent grayscale holdout.
+	 *
+	 * Additional Ultimatte requirements:
+	 * - "Encoding Override" should be set to "Linear" on the (alpha) key media source to avoid color decoding.
+	 * - On the Plate layer feeding the composite meshes, the masking pass receiving the (alpha) key will have:
+	 *      - Premultiplied In Display Space: true
+	 *      - Invert: true
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	bool bBlendInDisplaySpace = false;
 };
 
 #undef UE_API
