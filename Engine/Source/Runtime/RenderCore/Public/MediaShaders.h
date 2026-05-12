@@ -31,6 +31,23 @@ namespace MediaShaders
 		MAX
 	};
 
+	/**
+	 * Controls chroma interpolation in 4:2:2 YUV conversion shaders.
+	 *
+	 * 4:2:2 formats share one chroma pair per two luma samples, so naive decoding produces
+	 * hard chroma steps at 2-pixel boundaries. `Enabled` requests a 50/50 blend toward the
+	 * next chroma pair at odd pixels (co-sited left / BT.601/709). `Disabled` preserves the
+	 * nearest-chroma behavior preferred by broadcast QC workflows that rely on pixel-exact
+	 * chroma values for waveform monitors or test patterns.
+	 *
+	 * Can be globally force-disabled via the `r.Media.ChromaInterpolation` CVar.
+	 */
+	enum class EChromaInterpolation : uint8
+	{
+		Disabled = 0,
+		Enabled = 1,
+	};
+
 	/** Color transform from YUV to Rec601 without range scaling. */
 	RENDERCORE_API extern const FMatrix YuvToRgbRec601Unscaled;
 
@@ -523,7 +540,7 @@ public:
 		: FGlobalShader(Initializer)
 	{ }
 
-	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YUVTexture, const FIntPoint& OutputDimensions, const FMatrix44f& ColorTransform, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, bool bIsCbY0CrY1, MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None);
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YUVTexture, const FIntPoint& OutputDimensions, const FMatrix44f& ColorTransform, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, bool bIsCbY0CrY1, MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None, MediaShaders::EChromaInterpolation ChromaInterpolation = MediaShaders::EChromaInterpolation::Enabled);
 };
 
 

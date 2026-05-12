@@ -7,6 +7,26 @@
 #include "PipelineStateCache.h"
 #include "ColorManagement/ColorManagementDefines.h"
 #include "ColorManagement/ColorSpace.h"
+#include "HAL/IConsoleManager.h"
+
+namespace
+{
+	TAutoConsoleVariable<bool> CVarMediaChromaInterpolation(
+		TEXT("r.Media.ChromaInterpolation"),
+		true,
+		TEXT("Global kill-switch for chroma interpolation in 4:2:2 YUV media conversion shaders.\n")
+		TEXT(" false: force off (nearest chroma)\n")
+		TEXT(" true: allow callers to request interpolation (default)"),
+		ECVF_RenderThreadSafe);
+
+	// Callers opt in via SetParameters; the CVar can force-disable globally.
+	uint32 ResolveChromaInterpolation(MediaShaders::EChromaInterpolation ChromaInterpolation)
+	{
+		const bool bEnabled = (ChromaInterpolation == MediaShaders::EChromaInterpolation::Enabled)
+			&& CVarMediaChromaInterpolation.GetValueOnRenderThread();
+		return bEnabled ? 1u : 0u;
+	}
+}
 
 FMediaVertexDeclaration::FMediaVertexDeclaration() = default;
 FMediaVertexDeclaration::~FMediaVertexDeclaration() = default;
@@ -726,6 +746,7 @@ SHADER_PARAMETER(FMatrix44f, CSTransform)
 SHADER_PARAMETER(uint32, EOTF)
 SHADER_PARAMETER(uint32, ToneMapMethod)
 SHADER_PARAMETER(uint32, IsCbY0CrY1)
+SHADER_PARAMETER(uint32, InterpolateChroma)
 SHADER_PARAMETER(float, OutputDimX)
 SHADER_PARAMETER(float, OutputDimY)
 SHADER_PARAMETER_TEXTURE(Texture2D<float4>, YUVTexture)
@@ -735,7 +756,7 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FYUVv210ConvertUB, "YUVv210ConvertUB");
 IMPLEMENT_SHADER_TYPE(, FYUVv210ConvertPS, TEXT("/Engine/Private/MediaShaders.usf"), TEXT("YUVv210ConvertPS"), SF_Pixel);
 
 
-void FYUVv210ConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YUVTexture, const FIntPoint& OutputDimensions, const FMatrix44f& ColorTransform, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, bool bIsCbY0CrY1, MediaShaders::EToneMapMethod ToneMapMethod)
+void FYUVv210ConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YUVTexture, const FIntPoint& OutputDimensions, const FMatrix44f& ColorTransform, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, bool bIsCbY0CrY1, MediaShaders::EToneMapMethod ToneMapMethod, MediaShaders::EChromaInterpolation ChromaInterpolation)
 {
 	FYUVv210ConvertUB UB;
 	{
@@ -744,6 +765,7 @@ void FYUVv210ConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParame
 		UB.EOTF = static_cast<uint32>(Encoding);
 		UB.ToneMapMethod = static_cast<uint32>(ToneMapMethod);
 		UB.IsCbY0CrY1 = bIsCbY0CrY1;
+		UB.InterpolateChroma = ResolveChromaInterpolation(ChromaInterpolation);
 		UB.OutputDimX = (float)OutputDimensions.X;
 		UB.OutputDimY = (float)OutputDimensions.Y;
 		UB.YUVTexture = YUVTexture;

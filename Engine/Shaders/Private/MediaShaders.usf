@@ -327,10 +327,10 @@ void YUVv210ConvertPS(
 	float2 InUV : TEXCOORD0,
 	out float4 OutColor : SV_Target0)
 {
-	uint PosX = InUV.x * YUVv210ConvertUB.OutputDimX;
+	uint PosX = uint(InPosition.x);
 
 	uint PixelIndex = Mod(PosX, 6);
-	uint3 PosUV = uint3(4 * (PosX / 6), InUV.y * YUVv210ConvertUB.OutputDimY, 0u);
+	uint3 PosUV = uint3(4 * (PosX / 6), uint(InPosition.y), 0u);
 
 	float3 In0 = YUVv210ConvertUB.YUVTexture.Load(PosUV, int2(0,0)).rgb;	// Cb0, Y0, Cr0
 	float3 In1 = YUVv210ConvertUB.YUVTexture.Load(PosUV, int2(1,0)).rgb;	// Y1, Cb1, Y2
@@ -361,6 +361,49 @@ void YUVv210ConvertPS(
 	else
 	{
 		YUV = float3(In3.z, In2.z, In3.y);
+	}
+
+	/**
+	 * Interpolate chroma for odd pixels within each chroma pair (co-sited left positioning).
+	 * Without this, Cb/Cr values show hard steps at every 2-pixel boundary.
+	 *
+	 * TODO: Same fix could be applied to the other 4:2:2 shaders (UYVYConvertPS, YUVv216ConvertPS, YUY2ConvertPS, YVYUConvertPS).
+	 * Their existing hardware bilinear read of the half-width packed texture is off-phase (0.75/0.25 weights rather than 0.5/0.5).
+	 */
+	const bool bIsOddPixel = (PixelIndex & 1u) != 0u;
+	BRANCH
+	if (YUVv210ConvertUB.InterpolateChroma != 0u && bIsOddPixel)
+	{
+		// Branch on which odd pixel (1, 3, or 5) to determine which chroma pair to blend toward.
+		float2 NextChroma;
+		if (PixelIndex < 2u)
+		{
+			// Pixel 1: blend chroma pair 0 toward pair 1
+			NextChroma = float2(In1.y, In2.x); // Cb1, Cr1
+		}
+		else if (PixelIndex < 4u)
+		{
+			// Pixel 3: blend chroma pair 1 toward pair 2
+			NextChroma = float2(In2.z, In3.y); // Cb2, Cr2
+		}
+		else
+		{
+			// Pixel 5: blend chroma pair 2 toward next group's pair 0 (requires reading ahead).
+			BRANCH
+			if (PosX + 1u < YUVv210ConvertUB.OutputDimX)
+			{
+				// Within bounds: read next group's chroma.
+				float3 In0Next = YUVv210ConvertUB.YUVTexture.Load(PosUV, int2(4, 0)).rgb;
+				NextChroma = float2(In0Next.x, In0Next.z);	// Cb0', Cr0'
+			}
+			else
+			{
+				// At right boundary: keep current chroma, no blend.
+				NextChroma = YUV.yz;
+			}
+		}
+		
+		YUV.yz = lerp(YUV.yz, NextChroma, 0.5);
 	}
 
 	OutColor = float4(ApplyColorProcessing(YUV, YUVv210ConvertUB.ColorTransform, YUVv210ConvertUB.CSTransform, YUVv210ConvertUB.EOTF, YUVv210ConvertUB.ToneMapMethod), 1.0f);
