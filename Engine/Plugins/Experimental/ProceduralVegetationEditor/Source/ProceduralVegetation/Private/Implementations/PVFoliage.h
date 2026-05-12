@@ -22,8 +22,10 @@ struct FPVFoliage
 		const FHormoneSettings::FAxilSettings& AxilSettings,
 		const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
 		const FPVDistributionVectorParams& VectorSettings,
+		const FPVDistributionConditionParams& DistributionConditions,
 		const int32 RandomSeed,
-		const FPVDistributionConditionParams& DistributionConditions);
+		float ChainMaskDistance
+	);
 
 	static void DistributeFoliageWithParametricSettings(
 		FManagedArrayCollection& OutCollection,
@@ -33,6 +35,8 @@ struct FPVFoliage
 		const FParametricSettings::FAngleSettings& AngleSettings,
 		const FParametricSettings::FScaleSettings& ScaleSettings,
 		const FPVDistributionVectorParams& VectorSettings,
+		const FPVDistributionConditionParams& DistributionConditions,
 		const int32 RandomSeed,
-		const FPVDistributionConditionParams& DistributionConditions);
+		float ChainMaskDistance
+	);
 };

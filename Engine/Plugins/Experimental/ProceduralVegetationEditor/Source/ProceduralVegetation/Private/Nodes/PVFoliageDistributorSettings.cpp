@@ -187,8 +187,10 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 					AxilSettings,
 					PhyllotaxySettings,
 					VectorSettings,
-					Settings->RandomSeed, 
-					ConditionSettings);
+					ConditionSettings,
+					Settings->RandomSeed,
+					Settings->ChainMaskDistance
+				);
 				
 				PVE_PARAM_DEBUG_END()
 			}
@@ -247,8 +249,10 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 					AngleSettings,
 					ScaleSettings,
 					VectorSettings,
+					ConditionSettings,
 					Settings->RandomSeed,
-					ConditionSettings);
+					Settings->ChainMaskDistance
+				);
 			}
  
 			OutManagedArrayCollectionData->Initialize(MoveTemp(Collection));
