@@ -35,7 +35,7 @@ struct FAnimationAssetSampler
 	// Gets the final root transformation at the end of the asset's playback time
 	POSESEARCH_API FTransform GetTotalRootTransform() const;
 
-	// Extracts pose for this asset for a given context
+	UE_DEPRECATED(5.8, "This ExtractPose signatures will be made private. Use other signatures")
 	POSESEARCH_API void ExtractPose(const FAnimExtractContext& ExtractionCtx, FAnimationPoseData& OutAnimPoseData) const;
 
 	// Extracts pose for this asset at a given Time
@@ -60,6 +60,7 @@ struct FAnimationAssetSampler
 	POSESEARCH_API void Process();
 
 	POSESEARCH_API static float GetPlayLength(const UAnimationAsset* AnimAsset, const FVector& BlendParameters = FVector::ZeroVector);
+	POSESEARCH_API static float WrapOrClampTime(float Time, float PlayLength, bool bLoopable);
 
 	void SetRootTransformOrigin(const FTransform& InRootTransformOrigin) { RootTransformOrigin = InRootTransformOrigin; }
 	const FTransform& GetRootTransformOrigin() const { return RootTransformOrigin; }
