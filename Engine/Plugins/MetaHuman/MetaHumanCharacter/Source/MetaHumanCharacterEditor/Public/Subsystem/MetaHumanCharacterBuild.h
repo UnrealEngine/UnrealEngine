@@ -236,9 +236,14 @@ struct FMetaHumanCharacterEditorBuild
 		TFunction<bool(const UObject*)> InIsAssetSupported);
 
 	/**
-	 * Helper that deletes and MIDs & MICs that are children of the input MI
+	 * Helper that deletes and MIDs & MICs that are children of the input MI.
+	 *
+	 * @param InParentMI         Parent material whose loaded child MIDs/MICs should be marked garbage.
+	 * @param InProtectedAssets  Optional set of objects to skip even if they would otherwise match
+	 *                           IsChildOf(InParentMI). Used by DuplicateDepedenciesToNewRoot to keep
+	 *                           the canonical targets it just produced or reused alive across the sweep.
 	 */
-	UE_API static void DeleteMaterialInstanceChildren(TNotNull<UMaterialInterface*> InParentMI);
+	UE_API static void DeleteMaterialInstanceChildren(TNotNull<UMaterialInterface*> InParentMI, const TSet<UObject*>* InProtectedAssets = nullptr);
 
 	/**
 	 * Finds all the outer objects that are dependencies of the input root objects by walking recursively over all referenced objects
