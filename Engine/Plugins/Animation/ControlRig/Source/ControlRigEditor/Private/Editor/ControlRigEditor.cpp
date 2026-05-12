@@ -276,15 +276,19 @@ void FControlRigBaseEditor::CreateEmptyGraphContentImpl(URigVMController* InCont
 				}
 			}
 		}
+		
 	}
 	
-	URigVMNode* Node = InController->AddUnitNode(FRigUnit_BeginExecution::StaticStruct(), FRigUnit::GetMethodName(), FVector2D::ZeroVector, FString(), false);
-	if (Node)
+	if (!InController->GetAllEventNames().Contains(FRigUnit_BeginExecution::EventName))
 	{
-		TArray<FName> NodeNames;
-		NodeNames.Add(Node->GetFName());
-		InController->SetNodeSelection(NodeNames, false);
+		URigVMNode* Node = InController->AddUnitNode(FRigUnit_BeginExecution::StaticStruct(), FRigUnit::GetMethodName(), FVector2D::ZeroVector, FString(), false);
+		if (Node)
+		{
+			TArray<FName> NodeNames;
+			NodeNames.Add(Node->GetFName());
+			InController->SetNodeSelection(NodeNames, false);
 		
+		}
 	}
 }
 
