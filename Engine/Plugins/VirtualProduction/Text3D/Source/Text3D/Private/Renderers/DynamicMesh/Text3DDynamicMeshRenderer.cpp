@@ -81,13 +81,14 @@ void UText3DDynamicMeshRenderer::OnCreate()
 	{
 		FDetachmentTransformRules DetachRule = FDetachmentTransformRules::KeepRelativeTransform;
 		DetachRule.bCallModify = false;
+		DynamicMeshComponent->DetachFromComponent(DetachRule);
+		DynamicMeshComponent->AttachToComponent(TextComponent, AttachRule);
+
 		// Ensure component is registered
 		if (!DynamicMeshComponent->IsRegistered())
 		{
 			DynamicMeshComponent->RegisterComponent();
 		}
-		DynamicMeshComponent->DetachFromComponent(DetachRule);
-		DynamicMeshComponent->AttachToComponent(TextComponent, AttachRule);
 	}
 }
 
