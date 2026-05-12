@@ -1033,15 +1033,29 @@ namespace UE::Audio::Insights
 					+ SHorizontalBox::Slot()
 					.VAlign(VAlign_Center)
 					.AutoWidth()
-					.Padding(4.0f, 0.0f, 60.0f, 0.0f)
+					.Padding(0.0f, 0.0f, 0.0f, 0.0f)
 					[
 						ToolbarWidgets->MakeCacheEndTimestampWidget()
+					]
+					// Separator
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(8.0f, 0.0f, 8.0f, 0.0f)
+					[
+						SNew(SBox)
+						.HeightOverride(22.0f)
+						[
+							SNew(SSeparator)
+							.Orientation(Orient_Vertical)
+							.Thickness(3.0f)
+						]
 					]
 					// Cache size and duration
 					+ SHorizontalBox::Slot()
 					.VAlign(VAlign_Center)
 					.AutoWidth()
-					.Padding(8.0f, 0.0f, 8.0f, 0.0f)
+					.Padding(0.0f, 0.0f, 8.0f, 0.0f)
 					[
 						ToolbarWidgets->MakeCacheSizeAndDurationWidget()
 					]
