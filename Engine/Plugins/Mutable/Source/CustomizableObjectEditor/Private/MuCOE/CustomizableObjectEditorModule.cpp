@@ -76,7 +76,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeAnimationPose.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeCurve.h"
 #include "MuCOE/Widgets/CustomizableObjectVariationCustomization.h"
-#include "MuCOE/Widgets/CustomizableObjectLODReductionSettings.h"
 #include "MuCOE/Widgets/CustomizableObjectNodeTableCompilationFilterEditor.h"
 #include "PropertyEditorModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -286,7 +285,6 @@ void FCustomizableObjectEditorModule::StartupModule()
 
 	// We need to cache those two FNames as if we want to get them on "ShutdownModule" we get "None" FNames and an ASAN error in Linux.
 	MeshReshapeBoneReferenceUStructName = FMeshReshapeBoneReference::StaticStruct()->GetFName();
-	BoneToRemoveUStructName = FBoneToRemove::StaticStruct()->GetFName();
 
 	// Custom properties
 	PropertyModule.RegisterCustomPropertyTypeLayout("CustomizableObjectIdentifier", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCustomizableObjectIdentifierCustomization::MakeInstance));
@@ -338,7 +336,6 @@ void FCustomizableObjectEditorModule::ShutdownModule()
 		// Unregister Custom properties
 		PropertyModule.UnregisterCustomPropertyTypeLayout("CustomizableObjectIdentifier");
 		PropertyModule.UnregisterCustomPropertyTypeLayout(MeshReshapeBoneReferenceUStructName);
-		PropertyModule.UnregisterCustomPropertyTypeLayout(BoneToRemoveUStructName);
 		PropertyModule.UnregisterCustomPropertyTypeLayout(NAME_StrProperty);
 
 		PropertyModule.NotifyCustomizationModuleChanged();

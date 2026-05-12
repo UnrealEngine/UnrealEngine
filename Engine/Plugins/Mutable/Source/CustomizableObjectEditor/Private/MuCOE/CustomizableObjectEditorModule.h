@@ -129,7 +129,6 @@ private:
 	void RegisterSettings();
 
 	FName MeshReshapeBoneReferenceUStructName;
-	FName BoneToRemoveUStructName;
 
 	/** Cook requests. */
 	TMap<TWeakObjectPtr<UCustomizableObject>, TArray<TSharedRef<FCompilationRequest>>> CookCompileRequests;

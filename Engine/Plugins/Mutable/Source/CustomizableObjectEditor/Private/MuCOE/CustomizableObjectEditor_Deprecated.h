@@ -9,8 +9,6 @@
 #include "CustomizableObjectEditor_Deprecated.generated.h"
 
 class UTexture2D;
-struct FLODReductionSettings;
-
 
 // Place to hide all deprecated data structures. They are still needed for deserialization backwards compatibility.
 
@@ -187,9 +185,6 @@ struct FComponentSettings
 	
 	UPROPERTY()
 	FString ComponentName;
-
-	UPROPERTY()
-	TArray<FLODReductionSettings> LODReductionSettings;
 };
 
 

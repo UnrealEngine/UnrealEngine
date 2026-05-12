@@ -28,6 +28,7 @@
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
+#include "MuT/NodeSkeletalMeshObjectSwitch.h"
 
 namespace UE::Mutable::Private
 {
@@ -208,6 +209,10 @@ namespace UE::Mutable::Private
 		else if (Root->GetType() == NodeSkeletalMeshConvert::GetStaticType())
 		{
 			// Do nothing.
+		}
+		else if (Root->GetType() == NodeSkeletalMeshObjectSwitch::GetStaticType())
+		{
+			Generate_SkeletalMesObjectSwitch(static_cast<const NodeSkeletalMeshObjectSwitch*>(Root));
 		}
 		else
 		{
@@ -884,6 +889,48 @@ namespace UE::Mutable::Private
 	void FirstPassGenerator::Generate_SkeletalMesObjectConvert(const NodeSkeletalMeshObjectConvert* Node)
 	{
 		Generate_Generic(Node->SkeletalMesh.get());
+	}
+
+
+	void FirstPassGenerator::Generate_SkeletalMesObjectSwitch(const NodeSkeletalMeshObjectSwitch* InNode)
+	{
+		if (InNode->Options.Num() == 0)
+		{
+			// No options in the switch!
+			return;
+		}
+
+		// Prepare the enumeration parameter
+		CodeGenerator::FGenericGenerationOptions Options;
+		CodeGenerator::FScalarGenerationResult ScalarResult;
+		if (InNode->Parameter)
+		{
+			Generator->GenerateScalar(ScalarResult, Options, InNode->Parameter);
+		}
+		else
+		{
+			// This argument is required
+			ScalarResult.op = Generator->GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, InNode->GetMessageContext());
+		}
+
+		// Parse the options
+		for (int32 OptionIndex = 0; OptionIndex < InNode->Options.Num(); ++OptionIndex)
+		{
+			// Create a comparison operation as the boolean parameter for the child
+			Ptr<ASTOpBoolEqualIntConst> ParamOp = new ASTOpBoolEqualIntConst();
+			ParamOp->Value = ScalarResult.op;
+			ParamOp->Constant = OptionIndex;
+
+			// Combine the new condition with previous conditions coming from parent objects
+			ConditionContext.Push(ParamOp);
+
+			if (InNode->Options[OptionIndex])
+			{
+				Generate_Generic(InNode->Options[OptionIndex].get());
+			}
+
+			ConditionContext.Pop();
+		}
 	}
 
 

@@ -150,6 +150,7 @@ namespace UE::Mutable::Private
 			SkeletalMeshObject,
 			SkeletalMeshObjectConvert,
 			SkeletalMeshObjectParameter,
+			SkeletalMeshObjectSwitch,
 			
 			Component,
 			ComponentNew,

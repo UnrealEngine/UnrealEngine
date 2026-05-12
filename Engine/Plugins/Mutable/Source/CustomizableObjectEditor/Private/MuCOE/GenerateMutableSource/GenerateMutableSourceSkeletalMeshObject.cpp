@@ -5,12 +5,16 @@
 #include "GenerateMutableSource.h"
 #include "GenerateMutableSourceSkeletalMesh.h"
 #include "GenerateMutableSourceSurface.h"
+#include "GenerateMutableSourceFloat.h"
+#include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
+#include "MuCOE/Nodes/CONodeSwitch.h"
 #include "MuT/LODInfo.h"
 #include "MuR/MutableTrace.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
 #include "MuT/NodeSkeletalMeshObjectParameter.h"
+#include "MuT/NodeSkeletalMeshObjectSwitch.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -170,6 +174,71 @@ namespace UE::Mutable::Private
 		return Result;
 	}
 
+
+	Ptr<NodeSkeletalMeshObjectSwitch> GenerateMutableSourceSkeletalMeshObjectSwitch(UCONodeSwitch& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& Options)
+	{
+		Ptr<NodeSkeletalMeshObjectSwitch> Result = new NodeSkeletalMeshObjectSwitch();
+
+		// Check Switch Parameter arity preconditions.
+		const UEdGraphPin* SwitchParameter = Node.SwitchParameterPinReference.Get();
+		check(SwitchParameter);
+		if (const UEdGraphPin* EnumPin = FollowInputPin(*SwitchParameter))
+		{
+			const Ptr<NodeScalar> SwitchParam = GenerateMutableSourceFloat(EnumPin, GenerationContext);
+
+			// Switch Param not generated
+			if (!SwitchParam)
+			{
+				// Warn about a failure.
+				const FText Message = LOCTEXT("FailedToGenerateSwitchParam", "Could not generate switch enum parameter. Please refresh the switch node and connect an enum.");
+				GenerationContext.Log(Message, &Node);
+
+				return Result;
+			}
+
+			if (SwitchParam->GetType() != UE::Mutable::Private::NodeScalarEnumParameter::GetStaticType())
+			{
+				const FText Message = LOCTEXT("WrongSwitchParamType", "Switch parameter of incorrect type.");
+				GenerationContext.Log(Message, &Node);
+
+				return Result;
+			}
+
+			{
+				const UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
+				if (!DoOptionsMatchEnum(Node, *EnumParameter))
+				{
+					const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different options. Please refresh the switch node to make sure the outcomes are labeled properly.");
+					GenerationContext.Log(Message, &Node);
+					Node.SetRefreshNodeWarning();
+				}
+			}
+
+			const int32 NumSwitchOptions = Node.SwitchPins.Num();
+
+			Result->Parameter = SwitchParam;
+			Result->Options.SetNum(NumSwitchOptions);
+
+			for (int32 SelectorIndex = 0; SelectorIndex < NumSwitchOptions; ++SelectorIndex)
+			{
+				const UEdGraphPin* SwitchPin = Node.SwitchPins[SelectorIndex].Get();
+				check(SwitchPin);
+				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SwitchPin))
+				{
+					const Ptr<NodeSkeletalMeshObject> ChildNode = GenerateMutableSourceSkeletalMeshObject(ConnectedPin, GenerationContext, Options);
+					Result->Options[SelectorIndex] = ChildNode;
+				}
+			}
+
+			return Result;
+		}
+		else
+		{
+			GenerationContext.Log(LOCTEXT("NoEnumParamInSwitch", "Switch nodes must have an enum switch parameter. Please connect an enum and refresh the switch node."), &Node);
+			return Result;
+		}
+	}
+
 	
 	Ptr<NodeSkeletalMeshObject> GenerateMutableSourceSkeletalMeshObject(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshObjectOptions& Options)
 	{
@@ -201,7 +270,10 @@ namespace UE::Mutable::Private
 		{
 			Result = GenerateMutableSourceSkeletalMeshObjectParameter(*CONodeSkeletalMeshParameter, GenerationContext);
 		}
-		
+		else if (UCONodeSwitch* SkeletalMeshSwitchNode = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough))
+		{
+			Result = GenerateMutableSourceSkeletalMeshObjectSwitch(*SkeletalMeshSwitchNode, GenerationContext, Options);
+		}
 		else
 		{
 			GenerationContext.Log(LOCTEXT("UnimplementedNode", "Node type not implemented yet."), Node);
