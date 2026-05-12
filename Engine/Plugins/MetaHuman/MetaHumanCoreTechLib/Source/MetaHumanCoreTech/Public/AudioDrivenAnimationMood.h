@@ -22,7 +22,7 @@ public:
 	SLATE_BEGIN_ARGS(SAudioDrivenAnimationMood) {}
 	SLATE_END_ARGS()
 
-	UE_API void Construct(const FArguments& InArgs, bool bInOffline, TSharedRef<IPropertyHandle> InMoodPropertyHandle);
+	UE_API void Construct(const FArguments& InArgs, bool bInOffline, TSharedRef<IPropertyHandle> InMoodPropertyHandle); // bInOffline is no longer used, but kept for backcompatability
 };
 #endif
 

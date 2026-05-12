@@ -9,7 +9,7 @@
 
 #define UE_API METAHUMANPIPELINECORE_API
 
-class FSpeechAnimationSolverV3;
+class FSpeechAnimationSolverV4;
 
 namespace UE::MetaHuman::Pipeline
 {
@@ -48,11 +48,11 @@ public:
 
 private:
 
-	TSharedPtr<FSpeechAnimationSolverV3> Solver = nullptr;
+	TSharedPtr<FSpeechAnimationSolverV4> Solver = nullptr;
 
 	FString NNEBackend;
 
-	EAudioDrivenAnimationMood Mood = EAudioDrivenAnimationMood::Neutral;
+	EAudioDrivenAnimationMood Mood = EAudioDrivenAnimationMood::AutoDetect;
 	float MoodIntensity = 1.0;
 	FCriticalSection MoodMutex;
 
