@@ -271,7 +271,12 @@ void UAnimationMixerTrackEditMode::Render(const FSceneView* View, FViewport* Vie
 
 					if (PDI)
 					{
-						FLinearColor BoneColor = Colors[GetTypeHash(Section) % UE_ARRAY_COUNT(Colors)];
+						FLinearColor SectionColor = FLinearColor(Section->GetColorTint());
+
+						const float Alpha = SectionColor.A;
+						SectionColor.A = 1.f;
+
+						FLinearColor BoneColor = Colors[GetTypeHash(Section) % UE_ARRAY_COUNT(Colors)] * (1.f - Alpha) + SectionColor * Alpha;
 
 						FCachedSectionPose& CachedPose = GetOrEvaluateSectionPose(
 							Section, MixerTrack, SkelMeshComp, EvalFrame);
