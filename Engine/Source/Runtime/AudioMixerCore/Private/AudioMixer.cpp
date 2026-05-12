@@ -67,6 +67,10 @@ namespace Audio::Trace::EventLog::ID
 	const FString PlayFailedOutOfRange = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayFailedOutOfRange", "Play Failed : Out of range").ToString();
 	const FString PlayFailedDebugFiltered = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayFailedDebugFiltered", "Play Failed : Debug filtered").ToString();
 	const FString PlayFailedConcurrency = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PlayFailedConcurrency", "Play Failed : Concurrency").ToString();
+
+	// PIE Session
+	const FString PIEStarted = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PIEStarted", "PIE Started").ToString();
+	const FString PIEStopped = NSLOCTEXT("AudioInsightsEventLog", "EventLogTraceMessage_PIEStopped", "PIE Stopped").ToString();
 }
 
 // Command to enable logging to display accurate audio render times

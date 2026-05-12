@@ -48,6 +48,7 @@ namespace UE::Audio::Insights
 		const FString CategoryStopRequests = LOCTEXT("EventLogCategory_StopRequests", "Stop Requests").ToString();
 		const FString CategoryPlayErrors = LOCTEXT("EventLogCategory_PlayErrors", "Play Errors").ToString();
 		const FString CategoryMessages = LOCTEXT("EventLogCategory_Messages", "Messages").ToString();
+		const FString CategoryPIESession = LOCTEXT("EventLogCategory_PIESession", "PIE Session").ToString();
 		const FString CategoryCustom = LOCTEXT("EventLogCategory_Custom", "Custom").ToString();
 
 		const FName CacheStatusColumnID = "CacheStatus";
@@ -127,6 +128,14 @@ namespace UE::Audio::Insights
 				CategoryMessages,
 				{
 					ID::FlushAudioDeviceRequested
+				}
+			},
+
+			{
+				CategoryPIESession,
+				{
+					ID::PIEStarted,
+					ID::PIEStopped
 				}
 			},
 
