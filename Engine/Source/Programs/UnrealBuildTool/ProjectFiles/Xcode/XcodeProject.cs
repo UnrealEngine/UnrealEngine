@@ -2161,6 +2161,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			// if the user had a ini setting, but also set it in the template plist, the plist one should win (this is only used if we are updating a template plist)
 			XcodeUtils.FindPlistId(PlistMetadata, "LSApplicationCategoryType", ref AppCategory);
 
+			// Seed a default for UE_<PLATFORM>_BUILD_VERSION so CURRENT_PROJECT_VERSION and CFBundleVersion are never empty.
+			// xcconfig is last-wins, so when UBT-link has run and produced a Versions.xcconfig the include below overrides this default. 
+			Xcconfig!.AppendLine($"UE_{Platform.ToString().ToUpperInvariant()}_BUILD_VERSION = {ReadOnlyBuildVersion.Current.Changelist}.0");
+
 			// include another xcconfig for versions that UBT writes out
 
 			// Blueprint-only projects have Versions.xcconfig in the engine dir, not the project dir because it technically builds UnrealGame.
@@ -2671,6 +2675,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			XcodeUtils.FindPlistId(PlistMetadata, "CFBundleIdentifier", ref BundleIdentifier);
 			// if the user had a ini setting, but also set it in the template plist, the plist one should win (this is only used if we are updating a template plist)
 			XcodeUtils.FindPlistId(PlistMetadata, "LSApplicationCategoryType", ref AppCategory);
+
+			// Seed a default for UE_<PLATFORM>_BUILD_VERSION so CURRENT_PROJECT_VERSION and CFBundleVersion are never empty.
+			// See the matching comment in the Xcconfig variant above.
+			Xcconfig!.AppendLine($"UE_{Platform.ToString().ToUpperInvariant()}_BUILD_VERSION = {ReadOnlyBuildVersion.Current.Changelist}.0");
 
 			// include another xcconfig for versions that UBT writes out
 	
