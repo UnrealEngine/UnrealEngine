@@ -19,14 +19,18 @@ struct FJsonSerializerPolicy_JsonObject
 
 	struct FGlobalState
 	{
+#if !UE_JSONOBJECT_LEGACY_STRING_KEYS
 		TSharedPtr<UE::JSON::Private::FJsonStringSet> StringSet = MakeShared<UE::JSON::Private::FJsonStringSet>();
+#endif
 	};
 
 	struct FStackState
 	{
 		FStackState() = default;
 		explicit FStackState(const FGlobalState& GlobalState)
-			: StringSet(GlobalState.StringSet) 
+#if !UE_JSONOBJECT_LEGACY_STRING_KEYS
+			: StringSet(GlobalState.StringSet)
+#endif
 		{
 		}
 
@@ -34,7 +38,9 @@ struct FJsonSerializerPolicy_JsonObject
 		FString Identifier;
 		TArray<TSharedPtr<FJsonValue>> Array;
 		TSharedPtr<FJsonObject> Object;
+#if !UE_JSONOBJECT_LEGACY_STRING_KEYS
 		TSharedPtr<UE::JSON::Private::FJsonStringSet> StringSet;
+#endif
 	};
 
 	struct FElement
@@ -259,7 +265,7 @@ struct FJsonSerializerPolicy_JsonObject
 					Writer.WriteObjectStart(Element->Identifier);
 				}
 
-				TArray<UE::FSharedString> Keys; 
+				TArray<FJsonObject::FStringType> Keys;
 				FArrayOfValues Values;
 				FMapOfValues ElementObject = Element->Value->AsObject();
 				ElementObject->Values.GenerateKeyArray(Keys);

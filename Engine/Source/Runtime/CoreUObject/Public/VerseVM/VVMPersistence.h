@@ -4,6 +4,7 @@
 #include "Containers/SharedString.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
+#include "Dom/JsonObject.h"
 #include "Templates/Function.h"
 #include "VerseVM/VVMValue.h"
 
@@ -14,7 +15,7 @@ class FJsonObject;
 
 namespace Verse
 {
-COREUOBJECT_API TOptional<TMap<UE::FSharedString, TSharedPtr<FJsonValue>>> MapFromPersistentJson(const FJsonObject& JsonObject);
+COREUOBJECT_API TOptional<TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>> MapFromPersistentJson(const FJsonObject& JsonObject);
 
 template <typename TShortName>
 FString ShortNameToFieldName(TShortName&& ShortName)

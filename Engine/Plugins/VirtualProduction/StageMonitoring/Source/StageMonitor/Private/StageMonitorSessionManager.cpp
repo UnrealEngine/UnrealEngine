@@ -173,7 +173,7 @@ void FStageMonitorSessionManager::LoadSessionTask_AnyThread(const FString& FileN
 						TMap<FGuid, FGuid> Mapping;
 						Mapping.Reserve(MapSize);
 
-						for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Entry : MappingObject->Values)
+						for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Entry : MappingObject->Values)
 						{
 							if (Entry.Value.IsValid() && !Entry.Value->IsNull())
 							{
@@ -368,7 +368,7 @@ void FStageMonitorSessionManager::SaveSessionTask_AnyThread(const FString& FileN
 			}
 
 			//Write out entries array
-			RootData->SetArrayField("Entries", EntriesArray);
+			RootData->SetArrayField(TEXT("Entries"), EntriesArray);
 
 			if (!FJsonSerializer::Serialize(RootData.ToSharedRef(), JsonWriter))
 			{

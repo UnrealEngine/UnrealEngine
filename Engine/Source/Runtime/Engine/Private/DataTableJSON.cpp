@@ -805,9 +805,9 @@ bool FDataTableImporterJSON::ReadRow(const TSharedRef<FJsonObject>& InParsedTabl
 	if (!DataTable->bIgnoreExtraFields)
 	{
 		TArray<FString> TempPropertyImportNames;
-		for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& ParsedPropertyKeyValuePair : InParsedTableRowObject->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& ParsedPropertyKeyValuePair : InParsedTableRowObject->Values)
 		{
-			if (ParsedPropertyKeyValuePair.Key.ToView() == RowKey)
+			if (FStringView(ParsedPropertyKeyValuePair.Key) == RowKey)
 			{
 				// Skip the row name, as that doesn't match a property
 				continue;

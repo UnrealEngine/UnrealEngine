@@ -512,7 +512,7 @@ bool FBuildPatchAppManifest::DeserializeFromJSON( const FString& JSONInput )
 	TSet<FGuid> AllDataGuids;
 
 	// Get the values map
-	TMap<UE::FSharedString, TSharedPtr<FJsonValue>>& JsonValueMap = JSONManifestObject->Values;
+	const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonValueMap = JSONManifestObject->Values;
 
 	// Feature Level did not always exist
 	int32 FeatureLevelInt = 0;

@@ -52,7 +52,7 @@ bool FOnlineAsyncTaskGDKUpdateSessionMember::UpdateSession(FGDKMultiplayerSessio
 				{
 					for ( auto it = JObj->Values.CreateConstIterator(); it; ++it )
 					{
-						const UE::FSharedString&		JSettingName = it.Key();
+						const FJsonObject::FStringType&	JSettingName = it.Key();
 						const TSharedPtr<FJsonValue>&	JSettingValue = it.Value();
 
 						XblMultiplayerSessionCurrentUserSetCustomPropertyJson(Session, TCHAR_TO_UTF8(*JSettingName), TCHAR_TO_UTF8(*JSettingValue->AsString()));

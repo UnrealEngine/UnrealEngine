@@ -261,14 +261,14 @@ void FMasterLockitMessageThread::ParsePacket(FArrayReader& InPacketData)
 			FJsonSerializer::Deserialize(JsonReader, JsonObject);
 
 			// Acquire references to metadata categories that are present in all DeviceTypes 
-			if (!JsonObject->Values.Contains(FStringView(FMasterLockitProtocol::CommonCategoryString)) || 
-				!JsonObject->Values.Contains(FStringView(FMasterLockitProtocol::VendorDataCategoryString)))
+			if (!JsonObject->HasField(FMasterLockitProtocol::CommonCategoryString) ||
+				!JsonObject->HasField(FMasterLockitProtocol::VendorDataCategoryString))
 			{
 				break;
 			}
 
-			const TSharedPtr<FJsonObject>& commonData = JsonObject->Values[FStringView(FMasterLockitProtocol::CommonCategoryString)]->AsObject();
-			const TSharedPtr<FJsonObject>& vendorData = JsonObject->Values[FStringView(FMasterLockitProtocol::VendorDataCategoryString)]->AsObject();
+			const TSharedPtr<FJsonObject>& commonData = JsonObject->GetFieldUntyped(FMasterLockitProtocol::CommonCategoryString)->AsObject();
+			const TSharedPtr<FJsonObject>& vendorData = JsonObject->GetFieldUntyped(FMasterLockitProtocol::VendorDataCategoryString)->AsObject();
 
 			switch (DeviceType)
 			{

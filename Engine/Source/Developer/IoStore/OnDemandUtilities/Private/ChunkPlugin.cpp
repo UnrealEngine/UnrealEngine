@@ -125,7 +125,7 @@ struct FChunkPluginSettings
 					return -1;
 				}
 
-				for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : PackageSetsObject->Values)
+				for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : PackageSetsObject->Values)
 				{
 					TArray<FString> Packages;
 					if (!PackageSetsObject->TryGetStringArrayField(Pair.Key, Packages))

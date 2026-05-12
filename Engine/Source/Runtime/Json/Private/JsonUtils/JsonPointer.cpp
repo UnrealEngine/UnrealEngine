@@ -30,12 +30,12 @@ namespace UE::Json
 	{
 	}
 
-	static const TSharedPtr<FJsonValue>* FindPartInJsonValue(const TSharedPtr<FJsonValue>& Value, const FString& PathPart)
+	static TSharedPtr<FJsonValue> FindPartInJsonValue(const TSharedPtr<FJsonValue>& Value, const FString& PathPart)
 	{
-		const TSharedPtr<FJsonValue>* NextValue = &Value;
+		TSharedPtr<FJsonValue> NextValue = Value;
 
 		TArray<TSharedPtr<FJsonValue>>* ArrayPtr = nullptr;
-		if ((*NextValue)->TryGetArray(ArrayPtr))
+		if (NextValue->TryGetArray(ArrayPtr))
 		{
 			if(!PathPart.IsNumeric())
 			{
@@ -52,19 +52,19 @@ namespace UE::Json
 				return nullptr;
 			}
 
-			NextValue = &(*ArrayPtr)[PartAsIndex];
+			NextValue = (*ArrayPtr)[PartAsIndex];
 		}
 		else
 		{
 			const TSharedPtr<FJsonObject>* ObjectPtr;
-			if((*NextValue)->TryGetObject(ObjectPtr))
+			if(NextValue->TryGetObject(ObjectPtr))
 			{
-				NextValue = (*ObjectPtr)->Values.Find(TStringView<TCHAR>(PathPart));
-				if (NextValue == nullptr)
+				NextValue = (*ObjectPtr)->GetFieldUntyped(PathPart);
+				if (!NextValue.IsValid())
 				{
 					// part of path didn't exist
 					UE_LOGF(LogJson, Warning, "FJsonPointer::TryGet: Field \"%ls\" not found.", *PathPart);
-					return nullptr;
+					return {};
 				}
 			}
 		}
@@ -84,18 +84,18 @@ namespace UE::Json
 			return false;
 		}
 
-		const TSharedPtr<FJsonValue>* CurrentValue = &RootValue;
+		TSharedPtr<FJsonValue> CurrentValue = RootValue;
 
 		for (int32 Idx = 0; Idx < Length(); ++Idx)
 		{
-			CurrentValue = FindPartInJsonValue(*CurrentValue, PathParts[Idx]);
-			if (CurrentValue == nullptr)
+			CurrentValue = FindPartInJsonValue(CurrentValue, PathParts[Idx]);
+			if (!CurrentValue.IsValid())
 			{
 				return false;
 			}
 		}
 
-		OutValue = *CurrentValue;
+		OutValue = CurrentValue;
 		return true;
 	}
 

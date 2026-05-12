@@ -138,7 +138,7 @@ namespace
 		if (FJsonSerializer::Deserialize(Reader, JsonObject) && JsonObject.IsValid())
 		{
 			DebugOut(*FString::Printf(TEXT("  Custom Properties Size=[%d] Fields:"), JsonObject->Values.Num()));
-			for (const TMap<UE::FSharedString, TSharedPtr<FJsonValue>>::ElementType& Pair : JsonObject->Values)
+			for (const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>::ElementType& Pair : JsonObject->Values)
 			{
 				FString OutString;
 				if (Pair.Value->TryGetString(OutString))
@@ -1589,9 +1589,9 @@ void FOnlineSessionMpsdGDK::ReadSettingsFromJson(FString& Json, FOnlineSession& 
 
 	if (FJsonSerializer::Deserialize(Reader, JObj) && JObj.IsValid())
 	{
-		for (const TMap<UE::FSharedString, TSharedPtr<FJsonValue>>::ElementType& Pair : JObj->Values)
+		for (const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>::ElementType& Pair : JObj->Values)
 		{
-			const UE::FSharedString&		JSettingName(Pair.Key);
+			const FJsonObject::FStringType&	JSettingName(Pair.Key);
 			const TSharedPtr<FJsonValue>&	JSettingValue = Pair.Value;
 
 			FOnlineSessionSetting NewSetting;
@@ -1721,9 +1721,9 @@ void FOnlineSessionMpsdGDK::UpdateMatchMembers(FOnlineSessionSettings& UpdatedSe
 					}
 				}
 
-				for (const TMap<UE::FSharedString, TSharedPtr<FJsonValue>>::ElementType& Pair : JsonObject->Values)
+				for (const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>::ElementType& Pair : JsonObject->Values)
 				{
-					const UE::FSharedString&		JSettingName(Pair.Key);
+					const FJsonObject::FStringType&	JSettingName(Pair.Key);
 					const TSharedPtr<FJsonValue>&	JSettingValue = Pair.Value;
 
 					FOnlineSessionSetting NewSetting;

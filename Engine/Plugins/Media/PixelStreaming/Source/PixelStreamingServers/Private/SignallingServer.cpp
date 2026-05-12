@@ -222,11 +222,11 @@ namespace UE::PixelStreamingServers
 
 		// Send "playerConnected" message to streamer which kicks off making a new RTC connection
 		TSharedRef<FJsonObject> OnPlayerConnectedJSON = MakeShared<FJsonObject>();
-		OnPlayerConnectedJSON->SetStringField("type", "playerConnected");
-		OnPlayerConnectedJSON->SetStringField("playerId", FString::FromInt(PlayerConnectionId));
-		OnPlayerConnectedJSON->SetBoolField("dataChannel", true);
-		OnPlayerConnectedJSON->SetBoolField("sfu", false);
-		OnPlayerConnectedJSON->SetBoolField("sendOffer", bUESendsOffer);
+		OnPlayerConnectedJSON->SetStringField(TEXT("type"), "playerConnected");
+		OnPlayerConnectedJSON->SetStringField(TEXT("playerId"), FString::FromInt(PlayerConnectionId));
+		OnPlayerConnectedJSON->SetBoolField(TEXT("dataChannel"), true);
+		OnPlayerConnectedJSON->SetBoolField(TEXT("sfu"), false);
+		OnPlayerConnectedJSON->SetBoolField(TEXT("sendOffer"), bUESendsOffer);
 		SendStreamerMessage(StreamerConnectionId, OnPlayerConnectedJSON);
 
 		PlayerSubscriptions.Add(PlayerConnectionId, StreamerConnectionId);
@@ -241,8 +241,8 @@ namespace UE::PixelStreamingServers
 
 			// Send "playerDisconnected" message to streamer
 			TSharedRef<FJsonObject> OnPlayerDisconnectedJSON = MakeShared<FJsonObject>();
-			OnPlayerDisconnectedJSON->SetStringField("type", "playerDisconnected");
-			OnPlayerDisconnectedJSON->SetStringField("playerId", FString::FromInt(PlayerConnectionId));
+			OnPlayerDisconnectedJSON->SetStringField(TEXT("type"), "playerDisconnected");
+			OnPlayerDisconnectedJSON->SetStringField(TEXT("playerId"), FString::FromInt(PlayerConnectionId));
 			SendStreamerMessage(StreamerConnectionId, OnPlayerDisconnectedJSON);
 
 			PlayerSubscriptions.Remove(PlayerConnectionId);
@@ -273,7 +273,7 @@ namespace UE::PixelStreamingServers
 
 		// request the streamer id
 		TSharedRef<FJsonObject> idJSON = MakeShared<FJsonObject>();
-		idJSON->SetStringField("type", "identify");
+		idJSON->SetStringField(TEXT("type"), "identify");
 		SendStreamerMessage(ConnectionId, idJSON);
 	}
 
@@ -390,8 +390,8 @@ namespace UE::PixelStreamingServers
 	{
 		const double			UnixTime = FDateTime::UtcNow().ToUnixTimestamp();
 		TSharedRef<FJsonObject> PongJSON = MakeShared<FJsonObject>();
-		PongJSON->SetStringField("type", "pong");
-		PongJSON->SetNumberField("time", UnixTime);
+		PongJSON->SetStringField(TEXT("type"), "pong");
+		PongJSON->SetNumberField(TEXT("time"), UnixTime);
 		SendStreamerMessage(ConnectionId, PongJSON);
 	}
 
@@ -450,8 +450,8 @@ namespace UE::PixelStreamingServers
 	{
 		const double			UnixTime = FDateTime::UtcNow().ToUnixTimestamp();
 		TSharedRef<FJsonObject> PongJSON = MakeShared<FJsonObject>();
-		PongJSON->SetStringField("type", "pong");
-		PongJSON->SetNumberField("time", UnixTime);
+		PongJSON->SetStringField(TEXT("type"), "pong");
+		PongJSON->SetNumberField(TEXT("time"), UnixTime);
 		SendPlayerMessage(ConnectionId, PongJSON);
 	}
 

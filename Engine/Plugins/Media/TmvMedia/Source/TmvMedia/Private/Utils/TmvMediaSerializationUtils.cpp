@@ -93,7 +93,7 @@ namespace UE::TmvMedia::SerializationUtils
 						UE_LOGF(LogTmvMedia, Warning, "Json Parsing FInstancedStruct Property: Json Object should have only 1 field (has %d)", (*InstancedStructObject)->Values.Num());
 					}
 						
-					for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Value : (*InstancedStructObject)->Values)
+					for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Value : (*InstancedStructObject)->Values)
 					{
 						if (!Value.Value.IsValid())
 						{

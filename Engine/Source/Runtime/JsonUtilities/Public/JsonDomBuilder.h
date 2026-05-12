@@ -102,9 +102,9 @@ public:
 
 		FObject& Set(const FString& Key, TSharedPtr<FJsonValue> Value) { Object->SetField(Key, Value ? Value : MakeShared<FJsonValueNull>()); return *this; }
 
-		void CopyIf(const FJsonObject& Src, TFunctionRef<bool (const UE::FSharedString&, const FJsonValue&)> Pred)
+		void CopyIf(const FJsonObject& Src, TFunctionRef<bool (const FJsonObject::FStringType&, const FJsonValue&)> Pred)
 		{
-			for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& KV: Src.Values)
+			for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& KV: Src.Values)
 			{
 				if (ensure(KV.Value) && Pred(KV.Key, *KV.Value))
 				{

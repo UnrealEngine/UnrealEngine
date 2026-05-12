@@ -212,7 +212,7 @@ TSharedPtr<FJsonObject> FEditorUsageAnalyticsSummary::GetSummaryDataAsJsonObject
 			}
 
 		
-			WindowEntry->SetArrayField("Tabs", ListOfTabs);
+			WindowEntry->SetArrayField(TEXT("Tabs"), ListOfTabs);
 
 			ListOfWindows.Add(TSharedPtr<FJsonValue>(new FJsonValueObject(WindowEntry)));
 		}

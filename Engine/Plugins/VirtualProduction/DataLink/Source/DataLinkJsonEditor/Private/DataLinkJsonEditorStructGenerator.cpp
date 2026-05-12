@@ -16,11 +16,11 @@
 
 #define LOCTEXT_NAMESPACE "DataLinkJsonEditorUtils"
 
-UE::DataLinkJsonEditor::FStructKey::FStructKey(FStructGenerator& InStructGenerator, const TMap<UE::FSharedString, TSharedPtr<FJsonValue>>& InJsonEntries)
+UE::DataLinkJsonEditor::FStructKey::FStructKey(FStructGenerator& InStructGenerator, const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& InJsonEntries)
 {
 	Hash = 0;
 	JsonTypeMap.Reserve(InJsonEntries.Num());
-	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& JsonEntry : InJsonEntries)
+	for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonEntry : InJsonEntries)
 	{
 		FEdGraphPinType Type;
 		FString Key(JsonEntry.Key);
@@ -200,7 +200,7 @@ UUserDefinedStruct* UE::DataLinkJsonEditor::FStructGenerator::GetOrCreateStruct(
 		return nullptr;
 	}
 
-	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& JsonEntry : InJsonObject->Values)
+	for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonEntry : InJsonObject->Values)
 	{
 		AddVariable(Struct, FString(JsonEntry.Key), JsonEntry.Value);
 	}

@@ -62,10 +62,10 @@ void FInteractiveToolPresetDefinition::LoadStoredPropertyData(TArray<UObject*>& 
 				{
 					FString FieldName;
 					Prop->GetName(FieldName);
-					TSharedPtr<FJsonValue>* JsonField = PropertyJsonObject->Values.Find(UE::FSharedString(FieldName));
-					if (JsonField)
+					const TSharedPtr<FJsonValue> JsonField = PropertyJsonObject->GetFieldUntyped(FieldName);
+					if (JsonField.IsValid())
 					{
-						if (FJsonObjectConverter::JsonValueToUProperty(*JsonField, Prop, Prop->ContainerPtrToValuePtr<void>(PropertySet)))
+						if (FJsonObjectConverter::JsonValueToUProperty(JsonField, Prop, Prop->ContainerPtrToValuePtr<void>(PropertySet)))
 						{
 							FPropertyChangedEvent ChangeEvent(Prop, EPropertyChangeType::ValueSet);
 							PropertySet->PostEditChangeProperty(ChangeEvent);

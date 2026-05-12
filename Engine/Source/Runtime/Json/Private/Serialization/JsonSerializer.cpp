@@ -62,7 +62,11 @@ void FJsonSerializerPolicy_JsonObject::ResetValue(FValue& OutValue)
 void FJsonSerializerPolicy_JsonObject::ReadObjectStart(FStackState& State)
 {
 	State.Type = EJson::Object;
+#if !UE_JSONOBJECT_LEGACY_STRING_KEYS
 	State.Object = MakeShared<FJsonObject>(State.StringSet);	// Share string pool with rest of current JSON structure, reduces memory consumption by avoiding string duplication.
+#else
+	State.Object = MakeShared<FJsonObject>();
+#endif
 }
 
 void FJsonSerializerPolicy_JsonObject::ReadObjectEnd(FStackState& State, FValue& OutValue)

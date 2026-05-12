@@ -151,7 +151,7 @@ FIoStatus LoadTagSets(
 			FString::Printf(TEXT("Invalid JSON object in tag set file '%s'"), *FilePath));
 	}
 
-	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Kv : PackageSetsObject->Values)
+	for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Kv : PackageSetsObject->Values)
 	{
 		TArray<FString> PackageNames;
 		if (!PackageSetsObject->TryGetStringArrayField(Kv.Key, PackageNames))

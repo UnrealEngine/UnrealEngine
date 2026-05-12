@@ -152,7 +152,7 @@ static bool LoadShaderAssetInfo(const FString& Filename, FCookedPackageStore* Pa
 		return false;
 	}
 
-	TSharedPtr<FJsonValue> AssetInfoArrayValue = JsonObject->Values.FindRef(UE::FSharedString(TEXT("ShaderCodeToAssets")));
+	TSharedPtr<FJsonValue> AssetInfoArrayValue = JsonObject->GetFieldUntyped(FStringView(TEXT("ShaderCodeToAssets")));
 	if (!AssetInfoArrayValue.IsValid())
 	{
 		return false;
@@ -164,7 +164,7 @@ static bool LoadShaderAssetInfo(const FString& Filename, FCookedPackageStore* Pa
 		TSharedPtr<FJsonObject> Pair = AssetInfoArray[IdxPair]->AsObject();
 		if (Pair.IsValid())
 		{
-			TSharedPtr<FJsonValue> ShaderMapHashJson = Pair->Values.FindRef(UE::FSharedString(TEXT("ShaderMapHash")));
+			TSharedPtr<FJsonValue> ShaderMapHashJson = Pair->GetFieldUntyped(FStringView(TEXT("ShaderMapHash")));
 			if (!ShaderMapHashJson.IsValid())
 			{
 				continue;
@@ -172,7 +172,7 @@ static bool LoadShaderAssetInfo(const FString& Filename, FCookedPackageStore* Pa
 			FShaderHash ShaderMapHash;
 			ShaderMapHash.FromString(ShaderMapHashJson->AsString());
 
-			TSharedPtr<FJsonValue> AssetPathsArrayValue = Pair->Values.FindRef(UE::FSharedString(TEXT("Assets")));
+			TSharedPtr<FJsonValue> AssetPathsArrayValue = Pair->GetFieldUntyped(FStringView(TEXT("Assets")));
 			if (!AssetPathsArrayValue.IsValid())
 			{
 				continue;

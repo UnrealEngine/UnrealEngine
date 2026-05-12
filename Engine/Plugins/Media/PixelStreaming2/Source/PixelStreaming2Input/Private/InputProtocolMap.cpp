@@ -118,11 +118,11 @@ namespace UE::PixelStreaming2Input
 	{
 		TSharedPtr<FJsonObject> ProtocolJson = MakeShareable(new FJsonObject());
 
-		ProtocolJson->SetField("Direction", MakeShared<FJsonValueNumber>(static_cast<uint8>(Direction)));
+		ProtocolJson->SetField(TEXT("Direction"), MakeShared<FJsonValueNumber>(static_cast<uint8>(Direction)));
 		Apply([ProtocolJson](FString Key, TSharedPtr<IPixelStreaming2InputMessage> Value) {
 			TSharedPtr<FJsonObject> MessageJson = MakeShareable(new FJsonObject());
 
-			MessageJson->SetField("id", MakeShared<FJsonValueNumber>(Value->GetID()));
+			MessageJson->SetField(TEXT("id"), MakeShared<FJsonValueNumber>(Value->GetID()));
 
 			TArray<EPixelStreaming2MessageTypes> Structure = Value->GetStructure();
 			TArray<TSharedPtr<FJsonValue>>			   StructureJson;
@@ -156,7 +156,7 @@ namespace UE::PixelStreaming2Input
 				TSharedRef<FJsonValueString> JsonValue = MakeShareable(new FJsonValueString(*Text));
 				StructureJson.Add(JsonValue);
 			}
-			MessageJson->SetArrayField("structure", StructureJson);
+			MessageJson->SetArrayField(TEXT("structure"), StructureJson);
 
 			ProtocolJson->SetField(*Key, MakeShared<FJsonValueObject>(MessageJson));
 		});

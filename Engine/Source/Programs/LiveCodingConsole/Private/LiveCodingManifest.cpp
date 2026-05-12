@@ -43,7 +43,7 @@ bool FLiveCodingManifest::Parse(FJsonObject& Object, FString& OutFailReason)
 	const TSharedPtr<FJsonObject>* EnvironmentObject;
 	if (Object.TryGetObjectField(TEXT("LinkerEnvironment"), EnvironmentObject))
 	{
-		for(const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : EnvironmentObject->Get()->Values)
+		for(const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : EnvironmentObject->Get()->Values)
 		{
 			const FJsonValue* Value = Pair.Value.Get();
 			if (Value->Type == EJson::String)

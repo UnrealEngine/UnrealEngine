@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Containers/UnrealString.h"
+#include "Dom/JsonObject.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Templates/SharedPointerFwd.h"
 
@@ -19,7 +19,7 @@ class FStructGenerator;
 /** Identifies a map of Name to Json Value to identify a struct that can be re-used */
 struct FStructKey
 {
-	explicit FStructKey(FStructGenerator& InStructGenerator, const TMap<UE::FSharedString, TSharedPtr<FJsonValue>>& InJsonEntries);
+	explicit FStructKey(FStructGenerator& InStructGenerator, const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& InJsonEntries);
 
 	bool operator==(const FStructKey& InOther) const
 	{
