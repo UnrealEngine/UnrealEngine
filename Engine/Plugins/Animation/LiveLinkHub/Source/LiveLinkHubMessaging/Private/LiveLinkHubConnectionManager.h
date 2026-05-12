@@ -92,8 +92,13 @@ namespace LiveLinkHubConnectionManager
 
 		const bool bSameHost = MachineName == FPlatformProcess::ComputerName();
 
-		bool bAutoConnectMatchResult = !bSameInstance &&
-			(AutoConnectMode == ELiveLinkHubAutoConnectMode::All || (AutoConnectMode == ELiveLinkHubAutoConnectMode::LocalOnly && bSameHost));
+		// An explicit connect request (the user picked this client in the LLH "Add Client" menu) bypasses the auto-connect filter.
+		const bool bExplicitConnect = Annotations.Contains(FLiveLinkHubMessageAnnotation::ExplicitConnectAnnotation);
+
+		const bool bAutoConnectMatchResult = !bSameInstance &&
+			(bExplicitConnect
+				|| AutoConnectMode == ELiveLinkHubAutoConnectMode::All
+				|| (AutoConnectMode == ELiveLinkHubAutoConnectMode::LocalOnly && bSameHost));
 		if (!bAutoConnectMatchResult)
 		{
 			const FText AutoConnectModeName = UEnum::GetDisplayValueAsText(AutoConnectMode);

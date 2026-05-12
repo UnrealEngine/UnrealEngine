@@ -43,6 +43,12 @@ struct FLiveLinkHubMessageAnnotation
 
 	/** Instance ID annotation used to identify the running LLH instance. */
 	static UE_API FName IdAnnotation;
+
+	/**
+	 * Marks a discovery message as a user-driven explicit connect request (e.g. clicking an entry in the LLH "Add Client" menu).
+	 * Receivers honoring this annotation must bypass the AutoConnect filter so the connection proceeds even when AutoConnect is Disabled.
+	 */
+	static UE_API FName ExplicitConnectAnnotation;
 };
 
 namespace UE::LiveLinkHub::Private
