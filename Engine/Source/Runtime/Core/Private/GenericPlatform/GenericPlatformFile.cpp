@@ -550,6 +550,27 @@ FOpenMappedResult IPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappe
 	return MakeError(TEXT("OpenMappedEx2 is not implemented on this platform"));
 }
 
+IFileHandle* IPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, bool bAllowRead)
+{
+	EOpenWriteFlags Flags = EOpenWriteFlags::None;
+	if (bAppend)
+	{
+		Flags |= EOpenWriteFlags::Append;
+	}
+	if (bAllowRead)
+	{
+		Flags |= EOpenWriteFlags::AllowRead;
+	}
+
+	FFileOpenResult Result = OpenWrite(Filename, Flags);
+	if (Result.HasValue())
+	{
+		return Result.GetValue().Release();
+	}
+
+	return nullptr;
+}
+
 FFileOpenResult IPlatformFile::OpenWrite(const TCHAR* Filename, EOpenWriteFlags Flags)
 {
 	const bool bAppend = EnumHasAnyFlags(Flags, EOpenWriteFlags::Append);

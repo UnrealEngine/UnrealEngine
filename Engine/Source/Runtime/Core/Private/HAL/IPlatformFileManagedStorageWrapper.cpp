@@ -361,3 +361,4 @@ FPersistentStorageManager::FCategoryInfo::FCategoryInfo(TArray<FPersistentStorag
 	, DefaultCategory(InDefaultCategory)
 {
 }
+

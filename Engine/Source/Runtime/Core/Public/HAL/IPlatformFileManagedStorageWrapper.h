@@ -5,7 +5,10 @@
 #include "Algo/Find.h"
 #include "Algo/IndexOf.h"
 #include "Async/Async.h"
+#include "Async/MappedFileHandle.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/SameAs.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
@@ -98,6 +101,26 @@ private:
 		}
 	}
 
+public:
+	FCriticalSection* GetRegistryLock() const
+	{
+		return &FileLockMapCS;
+	}
+
+	void ForEachFile(const UE::FDeferLock& SkipLock, TFunctionRef<void(const FString&)> Function) const
+	{
+		for (const TPair<FString, FLockData>& Pair : FileLockMap)
+		{
+			Function(Pair.Key);
+		}
+	}
+
+	void ForEachFile(TFunctionRef<void(const FString&)> Function) const
+	{
+		FScopeLock Lock(&FileLockMapCS);
+		ForEachFile(UE::DeferLock, Function);
+	}
+
 private:
 
 	struct FLockData
@@ -107,13 +130,13 @@ private:
 	};
 
 	TMap<FString, FLockData> FileLockMap;
-	FCriticalSection FileLockMapCS;
+	mutable FCriticalSection FileLockMapCS;
 };
 
 class FManagedStorageScopeFileLock
 {
 public:
-	FManagedStorageScopeFileLock(FPersistentManagedFile InManagedFile)
+	explicit FManagedStorageScopeFileLock(FPersistentManagedFile InManagedFile)
 		: ManagedFile(MoveTemp(InManagedFile))
 	{
 		Lock();
@@ -246,6 +269,15 @@ public:
 		return false;
 	}
 
+	void ForEachFile(TFunctionRef<void(const FString&)> Function) const
+	{
+		FReadScopeLock ScopeLock(FileSizesLock);
+		for (const TPair<FString, int64>& Pair : FileSizes)
+		{
+			Function(Pair.Key);
+		}
+	}
+
 	const TArray<FString>& GetDirectories() const { return Directories; }
 
 	struct CategoryStat
@@ -278,6 +310,7 @@ public:
 	}
 
 	FManagedStorageFileLockRegistry& GetLockRegistry() { return FileLockRegistry; }
+	const FManagedStorageFileLockRegistry& GetLockRegistry() const { return FileLockRegistry; }
 
 private:
 	EPersistentStorageManagerFileSizeFlags TryUpdateQuota(const int64 OldFileSize, const int64 NewFileSize, EPersistentStorageManagerFileSizeFlags Flags)
@@ -621,24 +654,6 @@ public:
 
 	TArrayView<const FString> GetRootDirectories() const { return RootDirectories.GetRootDirectories(); }
 
-private:
-	friend class FManagedStorageScopeFileLock; // For access to Categories
-
-	bool bInitialized;
-
-	// Top level of all managed storage
-	// Wrapper to prevent changing or resizing after init
-	struct FRootDirInfo
-	{
-	private:
-		TArray<FString> RootDirectories;
-
-	public:
-		void Init(TArrayView<const FPersistentStorageCategory> Categories);
-		TArrayView<const FString> GetRootDirectories() const { return MakeArrayView(RootDirectories); }
-	};
-	FRootDirInfo RootDirectories;
-
 	// Wrapper for Category Array to prevent resizing after init
 	struct FCategoryInfo
 	{
@@ -657,6 +672,27 @@ private:
 
 		int32 GetDefaultCategoryIndex() const { return DefaultCategory; }
 	};
+
+	const FCategoryInfo& GetCategories() const { return Categories; }
+
+private:
+	friend class FManagedStorageScopeFileLock; // For access to Categories
+
+	bool bInitialized;
+
+	// Top level of all managed storage
+	// Wrapper to prevent changing or resizing after init
+	struct FRootDirInfo
+	{
+	private:
+		TArray<FString> RootDirectories;
+
+	public:
+		void Init(TArrayView<const FPersistentStorageCategory> Categories);
+		TArrayView<const FString> GetRootDirectories() const { return MakeArrayView(RootDirectories); }
+	};
+	FRootDirInfo RootDirectories;
+
 	FCategoryInfo Categories;
 
 	static FCategoryInfo InitCategories();
@@ -835,6 +871,58 @@ private:
 	FPersistentManagedFile	File;
 };
 
+namespace ManagedStoragePlatformFile
+{
+	template<typename FuncType>
+	struct FDeduceBaseClassHelper;
+
+	template<typename ClassType, typename RetType, typename... ParamTypes>
+	struct FDeduceBaseClassHelper<RetType(ClassType::*)(ParamTypes...)>
+	{
+		using Type = ClassType;
+	};
+
+	// Deduces the class the member is defined in. Behavior can be inconsistent if the type brought into the class with a using statement.
+	// ex. 
+	//		using IPhysicalPlatformFile::OpenWrite;
+	// Clang still works as expected, but this a compile error on MSVC. Still this is *good enough* for what is needed here.
+	// I think this is probably a bug in MSVC because decltype(&BaseClass::Func) works as expected, even with a using statement.
+	template<typename RetType, typename... ParamTypes, typename ClassType>
+	constexpr auto MakeDeduceBaseClassHelper(RetType(ClassType::*)(ParamTypes...))
+	{
+		return FDeduceBaseClassHelper<RetType(ClassType::*)(ParamTypes...)>{};
+	}
+
+	template<typename T>
+	constexpr bool IsOpenWriteBoolOverriden()
+	{
+		auto Deduce = MakeDeduceBaseClassHelper<IFileHandle*, const TCHAR*, bool, bool>(&T::OpenWrite);
+		constexpr bool bIsOverriden = !std::is_same<typename decltype(Deduce)::Type, IPlatformFile>::value;
+		return bIsOverriden;
+	}
+
+	template<typename T>
+	constexpr bool IsOpenWriteFlagsOverriden()
+	{
+		auto Deduce = MakeDeduceBaseClassHelper<FFileOpenResult, const TCHAR*, IPlatformFile::EOpenWriteFlags>(&T::OpenWrite);
+		constexpr bool bIsOverriden = !std::is_same<typename decltype(Deduce)::Type, IPlatformFile>::value;
+		return bIsOverriden;
+	}
+
+	// OpenWrite has two overloads - if a derived class only overloads one of them it will 'shadow' the other base overload.
+	// The concepts test that the overload is both visible and overriden.
+	template<typename T>
+	concept CHasOpenWriteBoolOverride = requires(T& Obj, const TCHAR* F, bool bAppend, bool bAllowRead)
+	{
+		{ Obj.T::OpenWrite(F, bAppend, bAllowRead) } -> UE::CSameAs<IFileHandle*>;
+	} && IsOpenWriteBoolOverriden<T>();
+	template<typename T>
+	concept CHasOpenWriteFlagsOverride = requires(T& Obj, const TCHAR* F, IPlatformFile::EOpenWriteFlags Flags)
+	{
+		{ Obj.T::OpenWrite(F, Flags) } -> UE::CSameAs<FFileOpenResult>;
+	} && IsOpenWriteFlagsOverriden<T>();
+}
+
 // NOTE: This is templated rather than a polymorphic wrapper because a lot code expects the physical layer not to be a wrapper.
 // It also has the benefit of not needing updating every time a new function is added to IPlatformFile.
 template<class BaseClass>
@@ -851,23 +939,7 @@ public:
 
 	TManagedStoragePlatformFile() : BaseClass()
 	{
-		// NOTE: using LowLevelFatalError here because UE_LOG is not yet available at static init time
-
-		// Book keeping is handled by the base implementation calling DeleteFile()
-		bool bUsingGenericDeleteDirectoryRecursively = (&BaseClass::DeleteDirectoryRecursively == &IPlatformFile::DeleteDirectoryRecursively);
-		check(bUsingGenericDeleteDirectoryRecursively);
-		if (!bUsingGenericDeleteDirectoryRecursively)
-		{
-			LowLevelFatalError(TEXT("TManagedStoragePlatformFile cannot track all deletes!"));
-		}
-
-		// Book keeping is handled by DeleteFile() and CopyFile() which will be called by the base implementation
-		bool bUsingGenericCopyDirectoryTree = (&BaseClass::CopyDirectoryTree == &IPlatformFile::CopyDirectoryTree);
-		check(bUsingGenericCopyDirectoryTree);
-		if (!bUsingGenericCopyDirectoryTree)
-		{
-			LowLevelFatalError(TEXT("TManagedStoragePlatformFile cannot track all deletes and copies!"));
-		}
+		static_assert(UE::CDerivedFrom<BaseClass, IPlatformFile>);
 	}
 
 	virtual bool DeleteFile(const TCHAR* Filename) override
@@ -894,38 +966,51 @@ public:
 
 	virtual bool DeleteFiles(const TArrayView<const TCHAR*>& Filenames) override
 	{
-		if (!IsReady())
+		constexpr bool bIsOverriden = !std::is_same<
+			decltype(&BaseClass::DeleteFiles),
+			decltype(&IPlatformFile::DeleteFiles)>::value;
+
+		if constexpr (!bIsOverriden)
 		{
 			return BaseClass::DeleteFiles(Filenames);
 		}
-
-		FPersistentStorageManager& Manager = FPersistentStorageManager::Get();
-
-		TArray<TPair<FPersistentManagedFile, FManagedStorageScopeFileLock>> FileLocks;
-		FileLocks.Reserve(Filenames.Num());
-		for (const TCHAR* Filename : Filenames)
+		else
 		{
-			FPersistentManagedFile ManagedFile = Manager.TryManageFile(Filename);
-			FileLocks.Emplace(ManagedFile, MoveTemp(ManagedFile));
-		}
-
-		bool bSuccess = BaseClass::DeleteFiles(Filenames);
-
-		const int32 Count = Filenames.Num();
-		for (int32 i = 0; i < Count; i++)
-		{
-			if (!BaseClass::FileExists(Filenames[i]))
+			if (!IsReady())
 			{
-				UE_LOGF(LogPlatformFileManagedStorage, Display, "Removing deleted file %ls.", *(FileLocks[i].Key.FullFilename));
-				Manager.RemoveFileFromManager(FileLocks[i].Key);
+				return BaseClass::DeleteFiles(Filenames);
 			}
-			else
-			{
-				UE_LOGF(LogPlatformFileManagedStorage, Warning, "Not removing deleted file %ls. It still exists on disk.", *(FileLocks[i].Key.FullFilename));
-			}
-		}
 
-		return bSuccess;
+			// This should work even if the physical implementation calls ends up calling TManagedStoragePlatformFile::DeleteFile
+
+			FPersistentStorageManager& Manager = FPersistentStorageManager::Get();
+
+			TArray<TPair<FPersistentManagedFile, FManagedStorageScopeFileLock>> FileLocks;
+			FileLocks.Reserve(Filenames.Num());
+			for (const TCHAR* Filename : Filenames)
+			{
+				FPersistentManagedFile ManagedFile = Manager.TryManageFile(Filename);
+				FileLocks.Emplace(ManagedFile, MoveTemp(ManagedFile));
+			}
+
+			bool bSuccess = BaseClass::DeleteFiles(Filenames);
+
+			const int32 Count = Filenames.Num();
+			for (int32 i = 0; i < Count; i++)
+			{
+				if (!BaseClass::FileExists(Filenames[i]))
+				{
+					UE_LOGF(LogPlatformFileManagedStorage, Display, "Removing deleted file %ls.", *(FileLocks[i].Key.FullFilename));
+					Manager.RemoveFileFromManager(FileLocks[i].Key);
+				}
+				else
+				{
+					UE_LOGF(LogPlatformFileManagedStorage, Warning, "Not removing deleted file %ls. It still exists on disk.", *(FileLocks[i].Key.FullFilename));
+				}
+			}
+
+			return bSuccess;
+		}
 	}
 
 	virtual bool MoveFile(const TCHAR* To, const TCHAR* From) override
@@ -998,47 +1083,229 @@ public:
 
 	virtual IFileHandle* OpenWrite(const TCHAR* Filename, bool bAppend = false, bool bAllowRead = false) override
 	{
-		if (!IsReady())
+		constexpr bool bOverriden = ManagedStoragePlatformFile::CHasOpenWriteBoolOverride<BaseClass>;
+		if constexpr (!bOverriden)
 		{
-			// Always wrap handle if not ready.  FManagedStorageFileWriteHandle will start managing the file
-			// internally when we become ready.
+			// Need to use IPlatformFile here. If the BaseClass doesn't override this overload, it will not be visible through the BaseClass because it will be 
+			// shadowed by the other version that it does override.
+			return IPlatformFile::OpenWrite(Filename, bAppend, bAllowRead);
+		}
+		else
+		{
+			static_assert(!ManagedStoragePlatformFile::CHasOpenWriteFlagsOverride<BaseClass>, "Physical Platform files overrides both overloads of OpenWrite!");
+
+			if (!IsReady())
+			{
+				// Always wrap handle if not ready.  FManagedStorageFileWriteHandle will start managing the file
+				// internally when we become ready.
+				IFileHandle* InnerHandle = BaseClass::OpenWrite(Filename, bAppend, bAllowRead);
+				if (!InnerHandle)
+				{
+					return nullptr;
+				}
+
+				FPersistentManagedFile ManagedFile;
+				ManagedFile.FullFilename = FPaths::ConvertRelativePathToFull(Filename);
+				return new FManagedStorageFileWriteHandle(InnerHandle, MoveTemp(ManagedFile));
+			}
+
+			FPersistentStorageManager& Manager = FPersistentStorageManager::Get();
+
+			FPersistentManagedFile ManagedFile = Manager.TryManageFile(Filename);
+
+			if (Manager.IsCategoryForFileFull(ManagedFile))
+			{
+				UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to open file %ls for write.  The category of the file has reach quota limit in peristent storage.", Filename);
+				return nullptr;
+			}
+
+			FManagedStorageScopeFileLock ScopeFileLock(ManagedFile);
+
 			IFileHandle* InnerHandle = BaseClass::OpenWrite(Filename, bAppend, bAllowRead);
 			if (!InnerHandle)
 			{
 				return nullptr;
 			}
 
-			FPersistentManagedFile ManagedFile;
-			ManagedFile.FullFilename = FPaths::ConvertRelativePathToFull(Filename);
-			return new FManagedStorageFileWriteHandle(InnerHandle, MoveTemp(ManagedFile));
+			Manager.AddOrUpdateFile(ManagedFile, InnerHandle->Size());
+			if (ManagedFile)
+			{
+				return new FManagedStorageFileWriteHandle(InnerHandle, MoveTemp(ManagedFile));
+			}
+			else
+			{
+				return InnerHandle;
+			}
 		}
+	}
 
-		FPersistentStorageManager& Manager = FPersistentStorageManager::Get();
-
-		FPersistentManagedFile ManagedFile = Manager.TryManageFile(Filename);
-
-		if (Manager.IsCategoryForFileFull(ManagedFile))
+	virtual FFileOpenResult OpenWrite(const TCHAR* Filename, IPlatformFile::EOpenWriteFlags Flags) override
+	{
+		constexpr bool bOverriden = ManagedStoragePlatformFile::CHasOpenWriteFlagsOverride<BaseClass>;
+		if constexpr (!bOverriden)
 		{
-			UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to open file %ls for write.  The category of the file has reach quota limit in peristent storage.", Filename);
-			return nullptr;
-		}
-
-		FManagedStorageScopeFileLock ScopeFileLock(ManagedFile);
-
-		IFileHandle* InnerHandle = BaseClass::OpenWrite(Filename, bAppend, bAllowRead);
-		if (!InnerHandle)
-		{
-			return nullptr;
-		}
-
-		Manager.AddOrUpdateFile(ManagedFile, InnerHandle->Size());
-		if (ManagedFile)
-		{
-			return new FManagedStorageFileWriteHandle(InnerHandle, MoveTemp(ManagedFile));
+			// Need to use IPlatformFile here. If the BaseClass doesn't override this overload, it will not be visible through the BaseClass because it will be 
+			// shadowed by the other version that it does override.
+			return IPlatformFile::OpenWrite(Filename, Flags);
 		}
 		else
 		{
-			return InnerHandle;
+			static_assert(!ManagedStoragePlatformFile::CHasOpenWriteBoolOverride<BaseClass>, "Physical Platform files overrides both overloads of OpenWrite!");
+
+			if (!IsReady())
+			{
+				// Always wrap handle if not ready.  FManagedStorageFileWriteHandle will start managing the file
+				// internally when we become ready.
+				FFileOpenResult Result = BaseClass::OpenWrite(Filename, Flags);
+				if (Result.HasError())
+				{
+					return Result;
+				}
+
+				FPersistentManagedFile ManagedFile;
+				ManagedFile.FullFilename = FPaths::ConvertRelativePathToFull(Filename);
+				IFileHandle* ManagedHandle = new FManagedStorageFileWriteHandle(Result.GetValue().Release(), MoveTemp(ManagedFile));
+				Result = MakeValue(ManagedHandle);
+				return Result;
+			}
+
+			FPersistentStorageManager& Manager = FPersistentStorageManager::Get();
+
+			FPersistentManagedFile ManagedFile = Manager.TryManageFile(Filename);
+
+			if (Manager.IsCategoryForFileFull(ManagedFile))
+			{
+				UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to open file %ls for write. The category of the file has reach quota limit in peristent storage.", Filename);
+				return MakeError(FString::Printf(TEXT("Failed to open file %s for write. The category of the file has reach quota limit in peristent storage."), Filename));
+			}
+
+			FManagedStorageScopeFileLock ScopeFileLock(ManagedFile);
+
+			FFileOpenResult Result = BaseClass::OpenWrite(Filename, Flags);
+			if (Result.HasError())
+			{
+				return Result;
+			}
+
+			Manager.AddOrUpdateFile(ManagedFile, Result.GetValue()->Size());
+			if (ManagedFile)
+			{
+				IFileHandle* ManagedHandle = new FManagedStorageFileWriteHandle(Result.GetValue().Release(), MoveTemp(ManagedFile));
+				Result = MakeValue(ManagedHandle);
+				return Result;
+			}
+			else
+			{
+				return Result;
+			}
+		}
+	}
+
+	virtual FOpenMappedResult OpenMappedEx2(const TCHAR* Filename, IPlatformFile::EOpenMappedFlags OpenOptions = IPlatformFile::EOpenMappedFlags::None, int64 MaximumSize = 0) override
+	{
+		if (EnumHasAnyFlags(OpenOptions, IPlatformFile::EOpenMappedFlags::AllowWrite))
+		{
+			UE_LOGF(LogPlatformFileManagedStorage, Error, "TManagedStoragePlatformFile does not support writing files via OpenMappedEx2!");
+			ensure(false);
+		}
+
+		return BaseClass::OpenMappedEx2(Filename, OpenOptions, MaximumSize);
+	}
+
+	virtual bool DeleteDirectoryRecursively(const TCHAR* Directory) override
+	{
+		constexpr bool bIsOverriden = !std::is_same<
+			decltype(&BaseClass::DeleteDirectoryRecursively), 
+			decltype(&IPlatformFile::DeleteDirectoryRecursively)>::value;
+
+		if constexpr (!bIsOverriden)
+		{
+			return BaseClass::DeleteDirectoryRecursively(Directory);
+		}
+		else
+		{
+			FPersistentStorageManager& Manager = FPersistentStorageManager::Get();
+
+			// Access Categories directly. We will take the registry lock for all affected categories.
+			// We need to consider other threads adding the directory while we are trying to remove it.
+			const FPersistentStorageManager::FCategoryInfo& CategoryInfo = Manager.GetCategories();
+
+			FString FullDirectory = FPaths::ConvertRelativePathToFull(Directory);
+
+			TArray<FScopeLock> LockRegistryLocks;
+			TArray<FPersistentManagedFile> Files;
+
+			for (int32 CategoryIndex = 0; CategoryIndex < CategoryInfo.GetCategories().Num(); ++CategoryIndex)
+			{
+				const FPersistentStorageCategory& Category = CategoryInfo.GetCategories()[CategoryIndex];
+
+				bool bSearchCategory = Category.IsInCategory(FullDirectory);
+				if (!bSearchCategory)
+				{
+					// Also need to check if the directory being removed contains category dirs
+					for (const FString& CatDir : Category.GetDirectories())
+					{
+						if (ManagedStorageInternal::IsUnderDirectory(CatDir, FullDirectory))
+						{
+							bSearchCategory = true;
+							break;
+						}
+					}
+				}
+
+				if (!bSearchCategory)
+				{
+					continue;
+				}
+
+				// This doesn't "lock" a catgory. It keeps new file locks from being added or removed for files in 
+				// the category while we transact.
+				LockRegistryLocks.Emplace(Category.GetLockRegistry().GetRegistryLock());
+				
+				auto AddFilesInDirectory = [&FullDirectory, &Files, CategoryIndex](const FString& FilePath)
+				{
+					if (ManagedStorageInternal::IsUnderDirectory(FilePath, FullDirectory))
+					{
+						FPersistentManagedFile& ManagedFile = Files.Emplace_GetRef();
+						ManagedFile.FullFilename = FilePath;
+						ManagedFile.Category = CategoryIndex;
+					}
+				};
+
+				Category.ForEachFile(AddFilesInDirectory);
+
+				// Also add check for any in-flight files that may have taken out a lock but may not be added to the category yet.
+				// We need to lock those files so we don't race with adding them.
+				Category.GetLockRegistry().ForEachFile(UE::DeferLock, AddFilesInDirectory);
+			}
+
+			// FCriticalSection is reentrant so we can do while holding the category registry lock
+			TArray<FManagedStorageScopeFileLock> FilesLocks;
+			FilesLocks.Reserve(Files.Num());
+			for (const FPersistentManagedFile& File : Files)
+			{
+				FilesLocks.Emplace(File);
+			}
+
+			const bool bSuccess = BaseClass::DeleteDirectoryRecursively(Directory);
+			
+			// Ok for other operations on affected categories at this point. We still have locks on all possibly removed files.
+			LockRegistryLocks.Reset();
+
+			for (FPersistentManagedFile& File : Files)
+			{
+				if (!BaseClass::FileExists(*File.FullFilename))
+				{
+					UE_LOGF(LogPlatformFileManagedStorage, Display, "Removing deleted file %ls.", *File.FullFilename);
+					Manager.RemoveFileFromManager(File);
+				}
+				else
+				{
+					UE_LOGF(LogPlatformFileManagedStorage, Warning, "Not removing deleted file %ls. It still exists on disk.", *File.FullFilename);
+				}
+			}
+
+			return bSuccess;
 		}
 	}
 
@@ -1066,7 +1333,7 @@ public:
 		EPersistentStorageManagerFileSizeFlags Result = Manager.AddOrUpdateFile(ManagedTo, SizeFrom, EPersistentStorageManagerFileSizeFlags::OnlyUpdateIfLess | EPersistentStorageManagerFileSizeFlags::RespectQuota);
 		if (EnumHasAnyFlags(Result, EPersistentStorageManagerFileSizeFlags::RespectQuota))
 		{
-			UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to copy file to %ls.  The category of the destination has reach quota limit in peristent storage.", To);
+			UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to copy file to %ls. The category of the destination has reach quota limit in peristent storage.", To);
 			return false;
 		}
 
@@ -1096,5 +1363,11 @@ public:
 		}
 
 		return bSuccess;
+	}
+
+	virtual bool CopyDirectoryTree(const TCHAR* DestinationDirectory, const TCHAR* Source, bool bOverwriteAllExisting) override
+	{
+		static_assert(std::is_same<decltype(&BaseClass::CopyDirectoryTree), decltype(&IPlatformFile::CopyDirectoryTree)>::value, "TManagedStoragePlatformFile does not support overriding CopyDirectoryTree!");
+		return BaseClass::CopyDirectoryTree(DestinationDirectory, Source, bOverwriteAllExisting);
 	}
 };
