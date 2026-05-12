@@ -392,10 +392,11 @@ void FMetaHumanPerformanceEditorToolkit::UpdateVisualizationObject(UObject* InVi
 			USkeletalMeshComponent* Driver = NewObject<USkeletalMeshComponent>(BlueprintActor, *GetPossessableNameEffectiveBody());
 			BlueprintActor->AddInstanceComponent(Driver);
 			Driver->AttachToComponent(BlueprintActor->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
-			Driver->SetRelativeLocation(FVector(-50, 0, 0));
 			Driver->RegisterComponent();
 
 			Driver->SetSkeletalMesh(BodyDriverActor->BodyDriverSkeletalMesh);
+
+			BodyDriverActor->SetBodyDriverSkeletalMeshComponent(Driver);
 
 			UIKRetargeter* Retargeter = LoadObject<UIKRetargeter>(BlueprintActor, TEXT("/MetaHumanCharacter/Animation/Retargeting/RTG_MH_IKRig.RTG_MH_IKRig"));
 
@@ -2468,13 +2469,13 @@ void FMetaHumanPerformanceEditorToolkit::HandleBodyTrackerModeChanged(EMetaHuman
 
 			PreviewActor->AddInstanceComponent(BodyDriverActorComponent);
 			BodyDriverActorComponent->AttachToComponent(PreviewActor->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
-			BodyDriverActorComponent->SetRelativeLocation(FVector(0, 100, 0));
-			BodyDriverActorComponent->SetRelativeRotation(FRotator(0, 90, 0));
+			BodyDriverActorComponent->SetRelativeLocation(BodyDriverActor->GetDebugRelativeLocation());
+			BodyDriverActorComponent->SetRelativeRotation(BodyDriverActor->GetDebugRelativeRotation());
 			BodyDriverActorComponent->RegisterComponent();
 
 			BodyDriverActor = Cast<AMetaHumanBodyDriverActorInterface>(BodyDriverActorComponent->GetChildActor());
 
-			PreviewActor->SetActorRelativeLocation(FVector(300.0, 0.0, -80.0));
+			PreviewActor->SetActorRelativeLocation(BodyDriverActor->GetCameraRelativeLocation());
 		}
 	}
 

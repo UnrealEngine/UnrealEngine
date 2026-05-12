@@ -31,6 +31,12 @@ public:
 
 	virtual void Update(const FFrameAnimationData& InAnimationData) { }
 
+	virtual void SetBodyDriverSkeletalMeshComponent(TWeakObjectPtr<USkeletalMeshComponent> InSkeletalMeshComponent) { }
+
+	virtual FVector GetDebugRelativeLocation() const { return FVector::ZeroVector; }
+	virtual FRotator GetDebugRelativeRotation() const { return FRotator::ZeroRotator; }
+	virtual FVector GetCameraRelativeLocation() const { return FVector::ZeroVector; }
+
 	UPROPERTY()
 	TObjectPtr<class USkeletalMesh> SMPLXSkeletalMeshSkinned;
 
