@@ -405,6 +405,8 @@ TSharedRef<SPCGEditorViewport> FPVEditor::CreateViewportWidget(int32 Index)
 		ModeManager->SetPreviewScene(ViewportWidget->GetAdvancedPreviewScene());
 		ModeManager->SetSupportsViewportITF(true);
 		ModeManager->ActivateMode(UPCGAssetEditorMode::EM_PCGAssetEditorModeId);
+		
+		SetupModeTools(ModeManager);
 
 		if (UPCGAssetEditorMode* const PCGAssetEditorMode = GetAssetEditorMode(Index))
 		{
@@ -418,6 +420,17 @@ TSharedRef<SPCGEditorViewport> FPVEditor::CreateViewportWidget(int32 Index)
 	}
 
 	return ViewportWidget.ToSharedRef();
+}
+
+void FPVEditor::SetupModeTools(FAssetEditorModeManager* InModeTools)
+{
+	FPCGEditor::SetupModeTools(InModeTools);
+	if (const UModeManagerInteractiveToolsContext* InteractiveToolsContext = InModeTools->GetInteractiveToolsContext())
+	{
+		const TObjectPtr<UContextObjectStore> ContextObjectStore = InteractiveToolsContext->ContextObjectStore;
+		UPVToolContextObject* PVNodeToolContext = NewObject<UPVToolContextObject>(ContextObjectStore);
+		ContextObjectStore->AddContextObject(PVNodeToolContext);
+	}
 }
 
 TSharedRef<SCollectionSpreadSheetWidget> FPVEditor::CreateCollectionSpreadSheetWidget()
@@ -489,27 +502,19 @@ void FPVEditor::OnNodeToolStarted(UPCGEditorGraphNodeBase* InteractiveNode)
 	{
 		if (const UEditorInteractiveToolsContext* ToolsContext = Mode->GetInteractiveToolsContext())
 		{
-			UPVToolContextObject* PVToolContext = NewObject<UPVToolContextObject>(ToolsContext->ContextObjectStore);
-			PVToolContext->InspectionStack = GetStackFromPin(GetInPinFromNode(PCGNode));
-			ToolsContext->ContextObjectStore->AddContextObject(PVToolContext);
+			if (UPVToolContextObject* PVToolContext = ToolsContext->ContextObjectStore->FindContext<UPVToolContextObject>())
+			{
+				PVToolContext->InspectionStack = GetStackFromPin(GetInPinFromNode(PCGNode));
+				ToolsContext->ContextObjectStore->AddContextObject(PVToolContext);
+			}
+			else
+			{
+				return;
+			}
 		}
 	}
 	
 	FPCGEditor::OnNodeToolStarted(InteractiveNode);
-}
-
-void FPVEditor::OnNodeToolEnded(UPCGEditorGraphNodeBase* InteractiveNode)
-{
-	// Only the first viewport is open in PVE Context. So fetch the index=0 Asset Editor Mode
-	if (const UPCGAssetEditorMode* Mode = GetAssetEditorMode(0))
-	{
-		if (UEditorInteractiveToolsContext* ToolsContext = Mode->GetInteractiveToolsContext())
-		{
-			ToolsContext->ContextObjectStore->RemoveContextObjectsOfType(UPVToolContextObject::StaticClass());
-		}
-	}
-	
-	FPCGEditor::OnNodeToolEnded(InteractiveNode);
 }
 
 void FPVEditor::ChangeNodeInspection(UPCGEditorGraphNodeBase* InNode)

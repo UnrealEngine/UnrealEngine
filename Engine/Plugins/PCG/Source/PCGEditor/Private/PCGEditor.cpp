@@ -4094,6 +4094,8 @@ TSharedRef<SPCGEditorViewport> FPCGEditor::CreateViewportWidget(int32 Index)
 	ModeManager->SetPreviewScene(Viewport->GetAdvancedPreviewScene());
 	ModeManager->ActivateMode(UPCGAssetEditorMode::EM_PCGAssetEditorModeId);
 	
+	SetupModeTools(ModeManager);
+	
 	const TSharedPtr<FPCGEditor> ThisPtr = SharedThis<FPCGEditor>(this);
 	if (UPCGAssetEditorMode* const PCGAssetEditorMode = GetAssetEditorMode(Index))
 	{
@@ -4101,6 +4103,17 @@ TSharedRef<SPCGEditorViewport> FPCGEditor::CreateViewportWidget(int32 Index)
 	}
 
 	return Viewport;
+}
+
+void FPCGEditor::SetupModeTools(FAssetEditorModeManager* InModeTools)
+{
+	check(InModeTools);
+	if (const UModeManagerInteractiveToolsContext* InteractiveToolsContext = InModeTools->GetInteractiveToolsContext())
+	{
+		UContextObjectStore* ContextObjectStore = InteractiveToolsContext->ContextObjectStore;
+		UPCGNodeToolContext* PCGNodeToolContext = NewObject<UPCGNodeToolContext>(ContextObjectStore);
+		ContextObjectStore->AddContextObject(PCGNodeToolContext);
+	}
 }
 
 FAssetEditorModeManager* FPCGEditor::GetViewportModeManager(int32 Index) const
@@ -4279,22 +4292,22 @@ void FPCGEditor::OnNodeToolStarted(UPCGEditorGraphNodeBase* InteractiveNode)
 		return;
 	}
 
-	NodeSettings->SetNodeToolActive(true);
-	
 	if (const TSubclassOf<UPCGAssetEditorInteractiveTool>* ToolClass = FPCGAssetEditorToolRegistry::Get().FindToolForSettings(NodeSettings->GetClass()))
 	{
 		if (UEditorInteractiveToolsContext* ToolsContext = PCGAssetEditorMode->GetInteractiveToolsContext())
 		{
 			if (const auto SourceBeingInspected = GetPCGSourceBeingInspected())
 			{
-				UPCGNodeToolContext* ToolContext = NewObject<UPCGNodeToolContext>(ToolsContext->ContextObjectStore);
+				if (UPCGNodeToolContext* ToolContext = ToolsContext->ContextObjectStore->FindContext<UPCGNodeToolContext>())
+				{
+					ToolContext->NodeSettings = NodeSettings;
+					ToolContext->ExecutionSourceObject = Cast<UObject>(SourceBeingInspected);
+					ToolContext->GraphInstance = SourceBeingInspected->GetExecutionState().GetGraphInstance();
 
-				ToolContext->NodeSettings = NodeSettings;
-				ToolContext->ExecutionSourceObject = Cast<UObject>(SourceBeingInspected);
-				ToolContext->GraphInstance = SourceBeingInspected->GetExecutionState().GetGraphInstance();
-				ToolsContext->ContextObjectStore->AddContextObject(ToolContext);
-
-				ToolsContext->StartTool((*ToolClass)->GetName());
+					ToolsContext->StartTool((*ToolClass)->GetName());
+					
+					NodeSettings->SetNodeToolActive(true);
+				}
 			}
 		}
 	}
@@ -4320,7 +4333,6 @@ void FPCGEditor::OnNodeToolEnded(UPCGEditorGraphNodeBase* InteractiveNode)
 				{
 					ToolsContext->EndTool(EToolShutdownType::Accept);
 				}
-				ToolsContext->ContextObjectStore->RemoveContextObjectsOfType(UPCGNodeToolContext::StaticClass());
 			}
 		}
 		ActiveToolViewportIndex = INDEX_NONE;
