@@ -97,6 +97,13 @@ namespace UE::IoStore
 			TEXT("When enabled, releasing content handles is scheduled asynchronously on the installer pipe instead of running inline on the calling thread.")
 			);
 
+		static bool bPinDownloadedChunksImmediately = true;
+		static FAutoConsoleVariableRef CVar_PinDownloadedChunksImmediately(
+			TEXT("iostore.PinDownloadedChunksImmediately"),
+			bPinDownloadedChunksImmediately,
+			TEXT("When enabled, chunks are pinned as soon as they are downloaded instead of waiting until the request is complete.")
+			);
+
 		static TAutoConsoleVariable<bool> CVar_MMapShadersEnabled(
 			TEXT("iostore.MMapShadersEnabled"),
 			false,
@@ -1633,6 +1640,19 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
 			else
 			{
 				Request.Result = ChunkDownloadResult;
+			}
+		}
+		else if (CVars::bPinDownloadedChunksImmediately)
+		{
+			// TODO: refactor chunk pinning so we don't need to this here
+			FOnDemandContentHandle& ContentHandle = InstallRequest.Args.ContentHandle;
+			FOnDemandChunkInfoList& ChunkInfoList = InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex];
+
+			{
+				TUniqueLock Lock(IoStore.ContainerMutex);
+				const FSharedOnDemandContainer& C = ChunkInfoList.SharedContainer;
+				FOnDemandChunkEntryReferences& References = C->FindOrAddChunkEntryReferences(*ContentHandle.Handle);
+				References.Indices[HttpRequest.EntryIndex] = true;
 			}
 		}
 	}
