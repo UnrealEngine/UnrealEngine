@@ -262,6 +262,7 @@ private:
 	void OnCharacterStateChanged(bool bRebuildKeyPoints, bool bRebuildDynamicMeshes = true);
 	void OnCharacterVerticesChanged(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices, bool bRebuildKeyPoints, bool bRebuildDynamicMeshes = true);
 	void DisplayError(const FText& InErrorMessage) const;
+	void SetTargetPoseData(TSharedRef<FMetaHumanCharacterBodyIdentity::FState> InBodyState, TSharedRef<FMetaHumanCharacterIdentity::FState> InFaceState);
 
 	TSharedPtr<class FMeshImportToolInputProcessor> InputProcessor;
 private:
