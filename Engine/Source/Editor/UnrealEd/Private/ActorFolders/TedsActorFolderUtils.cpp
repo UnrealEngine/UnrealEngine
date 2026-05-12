@@ -4,10 +4,14 @@
 
 #include "ActorFolder.h"
 #include "ActorFolders/ActorFolderColumns.h"
+#include "ActorFolders/TypedElements/ActorFolderTypedElementSupport.h"
 #include "DataStorage/Features.h"
+#include "Editor.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Engine/World.h"
+#include "Selection.h"
 
 namespace UE::Editor::DataStorage::ActorFolders
 {
@@ -262,6 +266,82 @@ namespace UE::Editor::DataStorage::ActorFolders
 					Actor->SetFolderPath_Recursively(Column->DuplicatedFolder.GetPath());
 				}
 			}
+		}
+	}
+
+	bool DeselectFolderIfSelected(ICoreProvider* Storage, const FFolder& InFolder)
+	{
+		if (!GEditor || !Storage)
+		{
+			return false;
+		}
+
+		USelection* SelectedActors = GEditor->GetSelectedActors();
+		if (!SelectedActors)
+		{
+			return false;
+		}
+
+		UTypedElementSelectionSet* SelectionSet = SelectedActors->GetElementSelectionSet();
+		if (!SelectionSet)
+		{
+			return false;
+		}
+
+		const RowHandle Row = LookupMappedRow(Storage, InFolder);
+		if (!Storage->IsRowAvailable(Row))
+		{
+			return false;
+		}
+
+		const FTypedElementHandle Handle = UE::Editor::ActorFolders::AcquireTypedElementHandle(Row, /*bAllowCreate*/false);
+		if (!Handle || !SelectionSet->IsElementSelected(Handle, FTypedElementIsSelectedOptions()))
+		{
+			return false;
+		}
+
+		const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
+			.SetAllowHidden(true)
+			.SetAllowGroups(false)
+			.SetWarnIfLocked(false)
+			.SetChildElementInclusionMethod(ETypedElementChildInclusionMethod::Recursive);
+		SelectionSet->DeselectElement(Handle, SelectionOptions);
+		return true;
+	}
+
+	void SelectFolder(ICoreProvider* Storage, const FFolder& InFolder)
+	{
+		if (!GEditor || !Storage)
+		{
+			return;
+		}
+
+		USelection* SelectedActors = GEditor->GetSelectedActors();
+		if (!SelectedActors)
+		{
+			return;
+		}
+
+		UTypedElementSelectionSet* SelectionSet = SelectedActors->GetElementSelectionSet();
+		if (!SelectionSet)
+		{
+			return;
+		}
+
+		const RowHandle Row = LookupMappedRow(Storage, InFolder);
+		if (!Storage->IsRowAvailable(Row))
+		{
+			return;
+		}
+
+		if (FTypedElementHandle Handle = UE::Editor::ActorFolders::AcquireTypedElementHandle(Row, /*bAllowCreate*/true))
+		{
+			const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
+				.SetAllowHidden(true)
+				.SetAllowGroups(false)
+				.SetWarnIfLocked(false)
+				.SetChildElementInclusionMethod(ETypedElementChildInclusionMethod::Recursive);
+			SelectionSet->SelectElement(Handle, SelectionOptions);
 		}
 	}
 }

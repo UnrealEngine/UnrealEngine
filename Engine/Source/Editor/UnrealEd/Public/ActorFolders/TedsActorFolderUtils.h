@@ -63,6 +63,14 @@ namespace UE::Editor::DataStorage::ActorFolders
 	// When an actor is pasted/duplicated, fixup the parent folder if it was part of the operation too
 	UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
 	UE_API void FixupActorPostDuplicate(AActor* Actor);
+
+	// If InFolder is currently selected in the level editor's actor selection set, deselect it and return true.
+	UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
+	UE_API bool DeselectFolderIfSelected(ICoreProvider* Storage, const FFolder& InFolder);
+
+	// Select InFolder in the level editor's actor selection set (if the TEDS row is available).
+	UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
+	UE_API void SelectFolder(ICoreProvider* Storage, const FFolder& InFolder);
 }
 
 #undef UE_API
