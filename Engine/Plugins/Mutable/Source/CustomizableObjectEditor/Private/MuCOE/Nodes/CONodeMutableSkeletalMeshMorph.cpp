@@ -11,7 +11,7 @@
 
 FText UCONodeMutableSkeletalMeshMorph::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("CONodeMutableSkeletalMeshMorph_NodeTitle", "Mutable Skeletal Mesh Morph");
+	return LOCTEXT("CONodeMutableSkeletalMeshMorph_NodeTitle", "Skeletal Mesh Morph");
 }
 
 

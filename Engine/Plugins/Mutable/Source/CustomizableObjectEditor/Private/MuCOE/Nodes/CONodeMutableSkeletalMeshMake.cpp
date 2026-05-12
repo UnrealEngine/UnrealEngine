@@ -88,7 +88,7 @@ bool UCONodeMutableSkeletalMeshMake::CustomRemovePin(UEdGraphPin& Pin)
 
 FText UCONodeMutableSkeletalMeshMake::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("CONodeMutableSkeletalMeshMake_NodeTitle", "Mutable Skeletal Mesh Make");
+	return LOCTEXT("CONodeMutableSkeletalMeshMake_NodeTitle", "Skeletal Mesh Make");
 }
 
 

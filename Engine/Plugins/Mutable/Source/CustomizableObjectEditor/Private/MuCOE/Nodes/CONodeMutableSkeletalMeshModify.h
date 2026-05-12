@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "IDetailCustomization.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "CONodeMutableSkeletalMeshModify.generated.h"
@@ -21,15 +20,13 @@ public:
 };
 
 
-
 UCLASS()
 class UCONodeMutableSkeletalMeshModify : public UCustomizableObjectNode
 {
 public:
-
 	GENERATED_BODY()
 
-	// Begin EdGraphNode interface
+	// UEdGraphNode interface
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetTooltipText() const override;
@@ -41,7 +38,12 @@ public:
 	virtual void AddPinFromUI() override;
 	virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
 	virtual bool CanPinBeHidden(const UEdGraphPin& Pin) const override;
-	
+
+protected:
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
+
+public:
 	// Own Interface : Editable area of the pin name management
 	virtual bool CanRenamePin(const UEdGraphPin& Pin) const override;
 	virtual EEditablePinNameBoxVisibilityPolicy GetEditablePinNameVisibilityPolicy(const UEdGraphPin& Pin) const override;
@@ -50,15 +52,7 @@ public:
 	
 	bool IsSlotPin(const UEdGraphPin& Pin) const;
 	FName GetTargetSlotName(const UEdGraphPin& Pin) const;
-	
-protected:
-	
-	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
 
-public:
-
+	UPROPERTY()
 	FEdGraphPinReference MutableSkeletalMeshPin;
-	
 };

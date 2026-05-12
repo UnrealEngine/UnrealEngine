@@ -1252,7 +1252,7 @@ namespace UE::Mutable::Private
 		{
 			RelevantParams = &Program.ParameterLists[ParamListIndex];
 		}
-		check(RelevantParams);
+    	
 		if (!RelevantParams)
 		{
 			return;

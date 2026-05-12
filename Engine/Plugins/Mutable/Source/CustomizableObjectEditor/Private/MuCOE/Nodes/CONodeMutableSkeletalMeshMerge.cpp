@@ -11,7 +11,7 @@ class UCustomizableObjectNodeRemapPins;
 
 FText UCONodeMutableSkeletalMeshMerge::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("CONodeSkeletalMeshMerge_NodeTitle", "Mutable Skeletal Mesh Merge");
+	return LOCTEXT("CONodeSkeletalMeshMerge_NodeTitle", "Skeletal Mesh Merge");
 }
 
 
