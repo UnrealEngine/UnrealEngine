@@ -122,7 +122,7 @@ public:
 				.AutoWidth()
 				.Padding(0.f, 0.f, 4.f, 0.f)
 				[
-					UE::MediaProfile::Menus::CreateMediaProfileToolBarButton(LOCTEXT("MediaProfileToolBarButtonTooltip", "Open or select a media profile"))
+					UE::MediaFrameworkUtilities::Menus::CreateMediaProfileToolBarButton(LOCTEXT("MediaProfileToolBarButtonTooltip", "Open or select a media profile"))
 				]
 				
 				+SHorizontalBox::Slot()

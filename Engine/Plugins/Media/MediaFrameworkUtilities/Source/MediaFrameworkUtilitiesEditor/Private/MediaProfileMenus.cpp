@@ -1,27 +1,29 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MediaProfileEditor/Public/MediaProfileMenus.h"
+#include "MediaFrameworkUtilitiesEditor/Public/MediaProfileMenus.h"
 
 #include "AssetToolsModule.h"
 #include "Editor.h"
-#include "IMediaProfileEditorModule.h"
 #include "SMediaProfileSourceTexturePicker.h"
+#include "AssetEditor/MediaProfileEditorUserSettings.h"
 #include "Factories/MediaProfileFactoryNew.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Misc/FeedbackContext.h"
 #include "Profile/IMediaProfileManager.h"
 #include "Profile/MediaProfile.h"
+#include "Profile/MediaProfilePlaybackManager.h"
 #include "Profile/MediaProfileSettings.h"
+#include "Styling/SlateIconFinder.h"
 #include "Styling/ToolBarStyle.h"
 #include "Subsystems/AssetEditorSubsystem.h"
-#include "UI/MediaProfileEditorStyle.h"
+#include "UI/MediaFrameworkUtilitiesEditorStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
 
-#define LOCTEXT_NAMESPACE "MediaProfileMenus"
+#define LOCTEXT_NAMESPACE "MediaFrameworkUtilitiesMenus"
 
-namespace UE::MediaProfile::Private
+namespace UE::MediaFrameworkUtilities::Private
 {
 	class SMediaProfileToolBarButton : public SCompoundWidget
 	{
@@ -56,7 +58,7 @@ namespace UE::MediaProfile::Private
 						.OnClicked(this, &SMediaProfileToolBarButton::OnButtonClicked)
 						[
 							SNew(SImage)
-							.Image(FMediaProfileEditorStyle::Get().GetBrush(TEXT("ClassIcon.MediaProfile")))
+							.Image(FMediaFrameworkUtilitiesEditorStyle::Get().GetBrush(TEXT("ClassIcon.MediaProfile")))
 							.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
 						]
 					]
@@ -175,9 +177,122 @@ namespace UE::MediaProfile::Private
 			false
 		);
 	}
+	
+	bool IsMediaCapturing(int32 InMediaOutputIndex)
+	{
+		UMediaProfile* CurrentMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
+		if (!CurrentMediaProfile)
+		{
+			return false;
+		}
+		
+		return CurrentMediaProfile->GetPlaybackManager()->IsOutputCapturingFromIndex(InMediaOutputIndex);
+	}
+	
+	void ToggleMediaCapture(int32 InMediaOutputIndex)
+	{
+		UMediaProfileEditorCaptureSettings* CaptureSettings = GetMutableDefault<UMediaProfileEditorCaptureSettings>();
+		UMediaProfile* CurrentMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
+		if (!CaptureSettings || !CurrentMediaProfile)
+		{
+			return;
+		}
+
+		UMediaOutput* MediaOutput = CurrentMediaProfile->GetMediaOutput(InMediaOutputIndex);
+		if (!MediaOutput)
+		{
+			return;
+		}
+
+		UMediaProfilePlaybackManager* PlaybackManager = CurrentMediaProfile->GetPlaybackManager();
+		if (!PlaybackManager)
+		{
+			return;
+		}
+
+		using namespace UE::MediaFrameworkWorldSettings::Helpers;
+
+		if (!PlaybackManager->IsOutputCapturing(MediaOutput))
+		{
+			if (FMediaFrameworkCaptureCurrentViewportOutputInfo* CurrentViewportOutputInfo =
+				FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(CaptureSettings, MediaOutput))
+			{
+				PlaybackManager->OpenActiveViewportOutput(MediaOutput, CurrentViewportOutputInfo->CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
+			}
+
+			if (FMediaFrameworkCaptureCameraViewportCameraOutputInfo* ViewportCapture =
+				FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(CaptureSettings, MediaOutput))
+			{
+				// Make sure there is a managed viewport before starting the capture
+				TSharedPtr<FViewportClient> ViewportClient = PlaybackManager->GetOrCreateManagedViewport(MediaOutput, ViewportCapture->ViewMode);
+				if (ViewportClient.IsValid())
+				{
+					PlaybackManager->OpenManagedViewportOutput(MediaOutput, ViewportCapture->CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
+				}
+			}
+
+			if (FMediaFrameworkCaptureRenderTargetCameraOutputInfo* RenderTargetCapture =
+				FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(CaptureSettings, MediaOutput))
+			{
+				PlaybackManager->OpenRenderTargetOutput(MediaOutput, RenderTargetCapture->RenderTarget, RenderTargetCapture->CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
+			}
+
+			if (FMediaFrameworkCaptureMediaTextureOutputInfo* MediaTextureCapture =
+				FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(CaptureSettings, MediaOutput))
+			{
+				// For media texture capture, if the media texture is from a media profile source, make sure the source is open before starting capture
+				int32 MediaSourceIndex = INDEX_NONE;
+				if (PlaybackManager->IsValidSourceMediaTexture(MediaTextureCapture->MediaTexture, MediaSourceIndex))
+				{
+					PlaybackManager->OpenSourceFromIndex(MediaSourceIndex, CurrentMediaProfile);
+				}
+				
+				PlaybackManager->OpenMediaTextureOutput(MediaOutput, MediaTextureCapture->MediaTexture, MediaTextureCapture->CaptureOptions, MediaTextureCapture->Transform, CaptureSettings->bAutoRestartCaptureOnChange);
+			}
+		}
+		else
+		{
+			PlaybackManager->CloseOutputFromIndex(InMediaOutputIndex);
+		}
+	}
+	
+	void AddMediaCaptureEntries(FMenuBuilder& MenuBuilder)
+	{
+		UMediaProfileEditorCaptureSettings* CaptureSettings = GetMutableDefault<UMediaProfileEditorCaptureSettings>();
+		UMediaProfile* CurrentMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
+		if (!CaptureSettings || !CurrentMediaProfile)
+		{
+			return;
+		}
+
+		MenuBuilder.BeginSection("Capture", LOCTEXT("CaptureSection", "Capture"));
+		{
+			const int32 NumOutputs = CurrentMediaProfile->NumMediaOutputs();
+			for (int32 Index = 0; Index < NumOutputs; ++Index)
+			{
+				if (UMediaOutput* MediaOutput = CurrentMediaProfile->GetMediaOutput(Index))
+				{
+					if (UE::MediaFrameworkWorldSettings::Helpers::HasAnyOutputInfoForMediaOutput(CaptureSettings, MediaOutput))
+					{
+						MenuBuilder.AddMenuEntry(
+							FText::FromString(CurrentMediaProfile->GetLabelForMediaOutput(Index)),
+							FText::GetEmpty(),
+							FSlateIconFinder::FindIconForClass(MediaOutput->GetClass()),
+							FUIAction(
+								FExecuteAction::CreateStatic(&ToggleMediaCapture, Index),
+								FCanExecuteAction(),
+								FIsActionChecked::CreateStatic(&IsMediaCapturing, Index)),
+							NAME_None,
+							EUserInterfaceActionType::ToggleButton);
+					}
+				}
+			}
+		}
+		MenuBuilder.EndSection();
+	}
 }
 
-void UE::MediaProfile::Menus::OpenExistingOrCreateNewMediaProfile()
+void UE::MediaFrameworkUtilities::Menus::OpenExistingOrCreateNewMediaProfile()
 {
 	if (UMediaProfile* MediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile())
 	{
@@ -189,17 +304,17 @@ void UE::MediaProfile::Menus::OpenExistingOrCreateNewMediaProfile()
 	}
 }
 
-TSharedRef<SWidget> UE::MediaProfile::Menus::GenerateMediaProfileDropdownMenu()
+TSharedRef<SWidget> UE::MediaFrameworkUtilities::Menus::GenerateMediaProfileDropdownMenu()
 {
 	const bool bShouldCloseWindowAfterMenuSelection = true;
-	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr, IMediaProfileEditorModule::Get().GetMediaProfileMenuExtender());
+	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr);
 
-	MenuBuilder.BeginSection("NewMediaProfile", LOCTEXT("NewMediaProfileSection", "New"));
+	MenuBuilder.BeginSection("Profile", LOCTEXT("NewMediaProfileSection", "New"));
 	{
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("CreateMenuLabel", "Create Media Profile"),
 			LOCTEXT("CreateMenuTooltip", "Create a new Media Profile asset."),
-			FSlateIcon(FMediaProfileEditorStyle::Get().GetStyleSetName(), TEXT("ClassIcon.MediaProfile")),
+			FSlateIcon(FMediaFrameworkUtilitiesEditorStyle::GetStyleSetName(), TEXT("ClassIcon.MediaProfile")),
 			FUIAction(
 				FExecuteAction::CreateStatic(&Private::CreateNewMediaProfile)
 			)
@@ -207,10 +322,11 @@ TSharedRef<SWidget> UE::MediaProfile::Menus::GenerateMediaProfileDropdownMenu()
 	}
 	MenuBuilder.EndSection();
 
-	MenuBuilder.BeginSection("MediaProfile", LOCTEXT("MediaProfileSection", "Media Profile"));
+	MenuBuilder.BeginSection("Profile", LOCTEXT("MediaProfileSection", "Media Profile"));
 	{
 		UMediaProfile* Profile = IMediaProfileManager::Get().GetCurrentMediaProfile();
-	
+		const bool bIsProfileValid = Profile != nullptr;
+
 		MenuBuilder.AddSubMenu(
 			TAttribute<FText>::CreateLambda([]
 			{
@@ -237,10 +353,12 @@ TSharedRef<SWidget> UE::MediaProfile::Menus::GenerateMediaProfileDropdownMenu()
 	}
 	MenuBuilder.EndSection();
 
+	Private::AddMediaCaptureEntries(MenuBuilder);
+
 	return MenuBuilder.MakeWidget();
 }
 
-TSharedRef<SWidget> UE::MediaProfile::Menus::CreateMediaProfileToolBarButton(const FText& InToolTipText)
+TSharedRef<SWidget> UE::MediaFrameworkUtilities::Menus::CreateMediaProfileToolBarButton(const FText& InToolTipText)
 {
 	return SNew(Private::SMediaProfileToolBarButton)
 		.ToolTipText(InToolTipText);
