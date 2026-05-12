@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HAL/Platform.h"
 
 #ifdef USE_TECHSOFT_SDK
 
@@ -11,10 +12,9 @@
 
 THIRD_PARTY_INCLUDES_START
 #pragma push_macro("TEXT")
-#pragma warning(push)
-#pragma warning(disable:4191) // unsafe sprintf
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS // unsafe sprintf
 #include "A3DSDKIncludes.h"
-#pragma warning(pop)
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 #pragma pop_macro("TEXT")
 THIRD_PARTY_INCLUDES_END
 

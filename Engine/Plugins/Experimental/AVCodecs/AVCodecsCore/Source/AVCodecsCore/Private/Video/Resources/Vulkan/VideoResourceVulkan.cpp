@@ -3,6 +3,7 @@
 #if AVCODECS_USE_VULKAN
 
 #include "Video/Resources/Vulkan/VideoResourceVulkan.h"
+#include "HAL/Platform.h"
 
 #include "vulkan/vulkan_core.h"
 
@@ -32,12 +33,11 @@ FVideoResourceVulkan::FVideoResourceVulkan(TSharedRef<FAVDevice> const& Device, 
 	MemoryGetHandleInfoKHR.memory = Raw;
 	MemoryGetHandleInfoKHR.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
 
-#pragma warning(push)
-#pragma warning(disable : 4191)
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	PFN_vkGetMemoryWin32HandleKHR const GetMemoryWin32HandleKHR = (PFN_vkGetMemoryWin32HandleKHR)GetContext()->vkGetDeviceProcAddr("vkGetMemoryWin32HandleKHR");
 	//TODO (aidan) we need a verify vulkan result equivalent to VERIFYVULKANRESULT_EXTERNAL (used in Unreal) to make this call safer
 	VkResult const Result = GetMemoryWin32HandleKHR(GetContext()->Device, &MemoryGetHandleInfoKHR, &DeviceMemorySharedHandle);
-#pragma warning(pop)
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 #else
 	VkMemoryGetFdInfoKHR MemoryGetFdInfoKHR = {};	

@@ -4,6 +4,7 @@
 #include "VulkanCommandWrappers.h"
 #include "VulkanDevice.h"
 #include "HAL/FileManager.h"
+#include "HAL/Platform.h"
 #include "Misc/CommandLine.h"
 #include "VulkanCommandBuffer.h"
 
@@ -146,8 +147,7 @@ void FVulkanGenericPlatform::DestroySwapchainKHR(VkDevice Device, VkSwapchainKHR
 	VulkanRHI::vkDestroySwapchainKHR(Device, Swapchain, Allocator);
 }
 
-#pragma warning(push)
-#pragma warning(disable : 4191) // warning C4191: 'type cast': unsafe conversion
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 bool FVulkanGenericPlatform::LoadVulkanInstanceFunctions(VkInstance InInstance)
 {
 	if (VulkanDynamicAPI::vkGetInstanceProcAddr != nullptr)
@@ -171,7 +171,7 @@ bool FVulkanGenericPlatform::LoadVulkanInstanceFunctions(VkInstance InInstance)
 	}
 	return false;
 }
-#pragma warning(pop) // restore 4191
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 
 void FVulkanGenericPlatform::ClearVulkanInstanceFunctions()

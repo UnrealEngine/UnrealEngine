@@ -34,6 +34,7 @@
 #include "Misc/EngineVersion.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "Windows/WindowsPlatformCrashContext.h"
+#include "HAL/Platform.h"
 #include "HAL/PlatformOutputDevices.h"
 #include "AutoRTFM.h"
 #if WITH_APPLICATION_CORE
@@ -278,11 +279,10 @@ int32 GetOSVersionsHelper( TCHAR* OutOSVersionLabel, int32 OSVersionLabelLength,
 
 		if(OsVersionInfo.dwMajorVersion >= 6)
 		{
-#pragma warning( push )
-#pragma warning( disable: 4191 )	// unsafe conversion from 'type of expression' to 'type required'
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 			typedef BOOL( WINAPI *LPFN_GETPRODUCTINFO )(DWORD, DWORD, DWORD, DWORD, PDWORD);
 			LPFN_GETPRODUCTINFO fnGetProductInfo = (LPFN_GETPRODUCTINFO)GetProcAddress( GetModuleHandle( TEXT( "kernel32.dll" ) ), "GetProductInfo" );
-#pragma warning( pop )
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 			if( fnGetProductInfo != NULL )
 			{
 				DWORD Type;
@@ -4348,10 +4348,11 @@ FString FWindowsPlatformMisc::GetHostArchitecture()
 
 	// try to find new Windows 10+ API
 #pragma warning( push )
-#pragma warning( disable: 4191 )	// unsafe conversion from 'type of expression' to 'type required'
 #pragma warning( disable: 6387 )	// 'GetModuleHandleW("kernel32")' could be '0'
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	typedef BOOL( WINAPI *LPFN_IsWow64Process2)(HANDLE, USHORT*, USHORT*);
 	LPFN_IsWow64Process2 fnIsWow64Process2 = (LPFN_IsWow64Process2)GetProcAddress( GetModuleHandle(TEXT("kernel32")), "IsWow64Process2" );
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 #pragma warning( pop )
 
 	USHORT ProcessMachine, NativeMachine;

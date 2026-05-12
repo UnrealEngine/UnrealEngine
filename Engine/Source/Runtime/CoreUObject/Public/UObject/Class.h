@@ -19,6 +19,7 @@
 #include "Containers/StringFwd.h"
 #include "Algo/MaxElement.h"
 #include "HAL/CriticalSection.h"
+#include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
 #include "HAL/UnrealMemory.h"
 #include "Internationalization/Text.h"
@@ -1674,14 +1675,9 @@ namespace UE::CoreUObject::Private
 			// Ensure a single flag is passed
 			static_assert(EnumNumSetFlags(FuncFlag) == 1);
 
-#ifdef _MSC_VER
-	#pragma warning(push)
-	#pragma warning(disable : 4191) // unsafe conversion from 'function pointer type A' to 'function pointer type B'
-#endif
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 			return (typename THandlingFunctionType<FuncFlag>::Type*)this->GetHandlingFuncImpl(FuncFlag);
-#ifdef _MSC_VER
-	#pragma warning(pop)
-#endif
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 		}
 
 	private:

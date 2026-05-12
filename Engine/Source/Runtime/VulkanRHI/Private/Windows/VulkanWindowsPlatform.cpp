@@ -5,6 +5,7 @@
 #include "../VulkanDevice.h"
 #include "../VulkanRayTracing.h"
 #include "../VulkanExtensions.h"
+#include "HAL/Platform.h"
 #include "Misc/CommandLine.h"
 
 // Disable warning about forward declared enumeration without a type, since the D3D specific enums are not used in this translation unit
@@ -27,8 +28,7 @@ ENUM_VK_ENTRYPOINTS_ALL(DEFINE_VK_ENTRYPOINTS)
 
 #define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOGF(LogRHI, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 
-#pragma warning(push)
-#pragma warning(disable : 4191) // warning C4191: 'type cast': unsafe conversion
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 bool FVulkanWindowsPlatform::LoadVulkanLibrary()
 {
 	if (bAttemptedLoad)
@@ -144,7 +144,7 @@ bool FVulkanWindowsPlatform::LoadVulkanInstanceFunctions(VkInstance inInstance)
 
 	return true;
 }
-#pragma warning(pop) // restore 4191
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 void FVulkanWindowsPlatform::FreeVulkanLibrary()
 {

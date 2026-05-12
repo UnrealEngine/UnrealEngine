@@ -2,9 +2,11 @@
 
 #include "OpenGL/SlateOpenGLExtensions.h"
 
+#include "HAL/Platform.h"
+
 #if !PLATFORM_USES_GLES
 
-#pragma warning(disable:4191)
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 #if PLATFORM_WINDOWS
 // Buffers
@@ -129,5 +131,7 @@ void LoadOpenGLExtensions()
 #endif
 	// If extensions are needed for your platform add support for them here 
 }
+
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 #endif // !PLATFORM_USES_GLES

@@ -12,11 +12,12 @@
 	#pragma warning(disable: 4278)
 	#pragma warning(disable: 4471)
 	#pragma warning(disable: 4146)
-	#pragma warning(disable: 4191)
 	#pragma warning(disable: 6244)
+	PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	
 	#include "dte80a.tlh"
 
+	PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	#pragma warning(pop)
 	THIRD_PARTY_INCLUDES_END
 #endif

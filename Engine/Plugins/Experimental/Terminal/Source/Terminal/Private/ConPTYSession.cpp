@@ -6,6 +6,7 @@
 
 #include "Async/Async.h"
 #include "Interfaces/IPluginManager.h"
+#include "HAL/Platform.h"
 #include "Misc/Paths.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -75,15 +76,14 @@ FConPTYAPI InitConPTYAPI()
 
 	if (SourceModule)
 	{
-#pragma warning(push)
-#pragma warning(disable: 4191) // Unsafe conversion from FARPROC to specific function pointer type.
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS // Unsafe conversion from FARPROC to specific function pointer type.
 		API.CreatePseudoConsole = reinterpret_cast<FConPTYAPI::CreatePseudoConsoleFunc>(
 			GetProcAddress(SourceModule, "CreatePseudoConsole"));
 		API.ResizePseudoConsole = reinterpret_cast<FConPTYAPI::ResizePseudoConsoleFunc>(
 			GetProcAddress(SourceModule, "ResizePseudoConsole"));
 		API.ClosePseudoConsole = reinterpret_cast<FConPTYAPI::ClosePseudoConsoleFunc>(
 			GetProcAddress(SourceModule, "ClosePseudoConsole"));
-#pragma warning(pop)
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	}
 	return API;
 }

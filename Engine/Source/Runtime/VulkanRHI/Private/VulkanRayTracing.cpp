@@ -69,10 +69,6 @@ DECLARE_CYCLE_STAT(TEXT("RTPSO Compile Shader"), STAT_RTPSO_CompileShader, STATG
 DECLARE_CYCLE_STAT(TEXT("RTPSO Create Pipeline"), STAT_RTPSO_CreatePipeline, STATGROUP_VulkanRayTracing);
 
 
-#if PLATFORM_WINDOWS
-#pragma warning(push)
-#pragma warning(disable : 4191) // warning C4191: 'type cast': unsafe conversion
-#endif // PLATFORM_WINDOWS
 bool FVulkanRayTracingPlatform::CheckVulkanInstanceFunctions(VkInstance inInstance)
 {
 	bool bFoundAllEntryPoints = true;
@@ -82,9 +78,6 @@ bool FVulkanRayTracingPlatform::CheckVulkanInstanceFunctions(VkInstance inInstan
 #endif
 	return bFoundAllEntryPoints;
 }
-#if PLATFORM_WINDOWS
-#pragma warning(pop) // restore 4191
-#endif
 
 enum class EBLASBuildDataUsage
 {	

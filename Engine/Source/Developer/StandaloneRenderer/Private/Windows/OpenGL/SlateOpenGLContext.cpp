@@ -2,6 +2,7 @@
 
 #include "StandaloneRendererPrivate.h"
 
+#include "HAL/Platform.h"
 #include "OpenGL/SlateOpenGLExtensions.h"
 #include "OpenGL/SlateOpenGLRenderer.h"
 
@@ -109,10 +110,9 @@ void FSlateOpenGLContext::Initialize( void* InWindow, const FSlateOpenGLContext*
 	Result = wglMakeCurrent( WindowDC, Context );
 	check( Result );
 
-#pragma warning(push)
-#pragma warning(disable:4191)
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	wglCreateContextAttribsARB = ( PFNWGLCREATECONTEXTATTRIBSARBPROC )wglGetProcAddress( "wglCreateContextAttribsARB" );
-#pragma warning(pop)
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	check( wglCreateContextAttribsARB );
 
 	int32 ContextAttribs[] =
