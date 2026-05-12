@@ -2,6 +2,7 @@
  
 #include "PVFoliageDistributorSettings.h"
 #include "PVCommon.h"
+#include "PCGNode.h"
 #include "DataTypes/PVDistributionSettingsData.h"
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVMeshData.h"
@@ -20,16 +21,59 @@ FText UPVFoliageDistributorSettings::GetDefaultNodeTitle() const
 	return LOCTEXT("NodeTitle", "Foliage Distributor"); 
 }
  
-FText UPVFoliageDistributorSettings::GetNodeTooltipText() const 
-{ 
-	return LOCTEXT("NodeTooltip", 
+FText UPVFoliageDistributorSettings::GetNodeTooltipText() const
+{
+	return LOCTEXT("NodeTooltip",
 		"Allows the user to customize the distribution of the foliage. \n"
 		"Ethylene plays a key role in plant aging and leaf abscission (falling).\n"
 		"EthyleneThreshold: Defines how sensitive the procedural system is to \"ethylene levels.\"\n"
 		"\tHigher Threshold = more buds/branches retained, making the plant denser and bushier.\n"
 		"\tLower Threshold = fewer buds/branches retained, resulting in a sparser, pruned structure."
 		"\n\nPress Ctrl + L to lock/unlock node output"
-	); 
+	);
+}
+
+bool UPVFoliageDistributorSettings::CanEditChange(const FProperty* InProperty) const
+{
+	if (!InProperty || !Super::CanEditChange(InProperty))
+	{
+		return false;
+	}
+
+	const UPCGNode* Node = Cast<UPCGNode>(GetOuter());
+	if (!Node)
+	{
+		return true;
+	}
+
+	const FName PropertyName = InProperty->GetFName();
+	const UStruct* OwnerStruct = InProperty->GetOwnerStruct();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVFoliageDistributorSettings, ParametricSettings))
+	{
+		return !Node->IsInputPinConnected(PV::Pins::DistributionParametricSettingsInputLabel);
+	}
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVFoliageDistributorSettings, HormoneBasedSettings))
+	{
+		return !Node->IsInputPinConnected(PV::Pins::DistributionHormoneBasedSettingsInputLabel);
+	}
+
+	// VectorSettings uses ShowOnlyInnerProperties, so CanEditChange is called for each inner field.
+	// Check both the struct property itself and any property owned by the struct.
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVFoliageDistributorSettings, VectorSettings) ||
+		OwnerStruct == FPVDistributionVectorParams::StaticStruct())
+	{
+		return !Node->IsInputPinConnected(PV::Pins::DistributionVectorSettingsInputLabel);
+	}
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPVFoliageDistributorSettings, ConditionSettings) ||
+		OwnerStruct == FPVDistributionConditionParams::StaticStruct())
+	{
+		return !Node->IsInputPinConnected(PV::Pins::DistributionConditionSettingsInputLabel);
+	}
+
+	return true;
 }
 #endif
  
