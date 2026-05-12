@@ -397,7 +397,7 @@ void UAssetRegistryHelpers::FixupRedirectedAssetPath(FSoftObjectPath& InOutSoftO
 
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 	FoundRedirection = AssetRegistry.GetRedirectedObjectPath(InOutSoftObjectPath.GetWithoutSubPath());
-	InOutSoftObjectPath = FSoftObjectPath(FoundRedirection.GetAssetPath(), InOutSoftObjectPath.GetSubPathString());
+	InOutSoftObjectPath = FSoftObjectPath(FoundRedirection.GetAssetPath(), InOutSoftObjectPath.GetSubPathUtf8String());
 }
 
 void UAssetRegistryHelpers::FixupRedirectedAssetPath(FName& InOutAssetPath)
