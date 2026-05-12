@@ -569,7 +569,10 @@ namespace Audio
 
 			FAudioThread::RunCommandOnAudioThread([this, AudioBusId]()
 			{
-				StartAudioBusEnvelopeFollowerFromCVar(AudioBusId);
+				AudioMixerThreadCommand([this, AudioBusId]()
+				{
+					StartAudioBusEnvelopeFollowerFromCVar(AudioBusId);
+				}, AUDIO_MIXER_THREAD_COMMAND_STRING("OnStartAudioBusEnvelopeFollowerCVarChanged"));
 			});
 		}
 	}
@@ -585,14 +588,17 @@ namespace Audio
 
 			FAudioThread::RunCommandOnAudioThread([this, AudioBusId]()
 			{
-				StopAudioBusEnvelopeFollowerFromCVar(AudioBusId);
+				AudioMixerThreadCommand([this, AudioBusId]()
+				{
+					StopAudioBusEnvelopeFollowerFromCVar(AudioBusId);
+				}, AUDIO_MIXER_THREAD_COMMAND_STRING("OnStopAudioBusEnvelopeFollowerCVarChanged"));
 			});
 		}
 	}
 
 	void FMixerSourceManager::StartAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId)
 	{
-		ensure(IsInAudioThread());
+		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
 
 		constexpr float AttackTime  = 10.0f;
 		constexpr float ReleaseTime = 500.0f;
@@ -621,7 +627,7 @@ namespace Audio
 
 	void FMixerSourceManager::StopAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId)
 	{
-		ensure(IsInAudioThread());
+		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
 
 		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
 

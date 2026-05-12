@@ -12,7 +12,6 @@
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 #include "DSP/EnvelopeFollower.h"
-#include "HAL/ThreadSafeCounter.h"
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 namespace Audio
@@ -182,7 +181,7 @@ namespace Audio
 		Audio::FEnvelopeFollower EnvelopeFollower;
 		float EnvelopeValues[AUDIO_MIXER_MAX_OUTPUT_CHANNELS];
 		int32 EnvelopeNumChannels = 0;
-		FThreadSafeCounter EnvelopeFollowerRequestsRefCount = 0;
+		int32 EnvelopeFollowerRequestsRefCount = 0;
 		bool bIsEnvelopeFollowing = false;
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
