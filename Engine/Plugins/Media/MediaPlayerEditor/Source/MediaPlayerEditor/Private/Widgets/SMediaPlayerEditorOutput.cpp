@@ -2,18 +2,16 @@
 
 #include "SMediaPlayerEditorOutput.h"
 
-#include "AudioDevice.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "IMediaEventSink.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialExpressionTextureSample.h"
 #include "MediaPlayer.h"
 #include "MediaSoundComponent.h"
 #include "MediaTexture.h"
-#include "Styling/SlateBrush.h"
+#include "MediaTextureTracker.h"
+#include "Providers/ViewportTileVisibilityProvider.h"
 #include "Widgets/Images/SImage.h"
-
 
 /* SMediaPlayerEditorOutput structors
  *****************************************************************************/
@@ -28,6 +26,17 @@ SMediaPlayerEditorOutput::SMediaPlayerEditorOutput()
 
 SMediaPlayerEditorOutput::~SMediaPlayerEditorOutput()
 {
+	if (TextureTrackerObject.IsValid())
+	{
+		if (MediaTexture != nullptr)
+		{
+			FMediaTextureTracker::Get().UnregisterTexture(TextureTrackerObject, MediaTexture);
+		}
+		TextureTrackerObject->TileVisibilityProvider.Reset();
+		TextureTrackerObject.Reset();
+	}
+	TileVisibilityProvider.Reset();
+
 	if (MediaPlayer.IsValid())
 	{
 		MediaPlayer->OnMediaEvent().RemoveAll(this);
@@ -115,6 +124,18 @@ void SMediaPlayerEditorOutput::Construct(const FArguments& InArgs, UMediaPlayer&
 		MediaImage.ToSharedRef()
 	];
 
+	// Hand the on-screen viewport size to tiled-media readers via FMediaTextureTracker so they
+	// can pick the right mip and avoid pulling tiles the user never sees.
+	if (MediaTexture != nullptr)
+	{
+		TileVisibilityProvider = MakeShared<UE::MediaPlayerEditor::FViewportTileVisibilityProvider, ESPMode::ThreadSafe>();
+
+		TextureTrackerObject = MakeShared<FMediaTextureTrackerObject, ESPMode::ThreadSafe>();
+		TextureTrackerObject->TileVisibilityProvider = TileVisibilityProvider;
+
+		FMediaTextureTracker::Get().RegisterTexture(TextureTrackerObject, MediaTexture);
+	}
+
 	MediaPlayer->OnMediaEvent().AddRaw(this, &SMediaPlayerEditorOutput::HandleMediaPlayerMediaEvent);
 }
 
@@ -145,6 +166,25 @@ void SMediaPlayerEditorOutput::Tick(const FGeometry& AllottedGeometry, const dou
 	if (SoundComponent != nullptr)
 	{
 		SoundComponent->UpdatePlayer();
+	}
+
+	if (TileVisibilityProvider.IsValid())
+	{
+		// Prefer the child SMediaImage's actual rendered geometry once it's been laid out -
+		// it reflects aspect-ratio adjustments the parent slot doesn't. Falls back to our
+		// own allotted geometry on the first tick before the child has a cached geometry.
+		FVector2D AbsSize = AllottedGeometry.GetAbsoluteSize();
+		if (MediaImage.IsValid())
+		{
+			const FVector2D ChildSize = MediaImage->GetTickSpaceGeometry().GetAbsoluteSize();
+			if (ChildSize.X > 0.0 && ChildSize.Y > 0.0)
+			{
+				AbsSize = ChildSize;
+			}
+		}
+		TileVisibilityProvider->SetDisplaySizePx(FIntPoint(
+			FMath::CeilToInt32(AbsSize.X),
+			FMath::CeilToInt32(AbsSize.Y)));
 	}
 }
 

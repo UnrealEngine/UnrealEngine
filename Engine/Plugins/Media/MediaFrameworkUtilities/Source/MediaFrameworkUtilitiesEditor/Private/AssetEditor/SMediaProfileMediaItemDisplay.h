@@ -25,8 +25,15 @@
 
 #include "SMediaProfileMediaItemDisplay.generated.h"
 
+class SMaskedMediaImage;
 class UMediaTexture;
 class UMediaProfile;
+struct FMediaTextureTrackerObject;
+
+namespace UE::MediaPlayerEditor
+{
+	class FViewportTileVisibilityProvider;
+}
 
 /**
  * Used as the context object for the viewport toolbar displayed at the top of each display, stores a reference to the viewport widget
@@ -1295,9 +1302,15 @@ public:
 
 	void Construct(const FArguments& InArgs, const TSharedPtr<SMediaProfileViewport>& InOwningViewport);
 
+	virtual ~SMediaProfileMediaSourceDisplay() override;
+
+	//~ Begin SWidget
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	//~ End SWidget
+
 protected:
 	virtual void ConfigureMediaImage() override;
-	
+
 	virtual UMediaSource* GetMediaItem() const override;
 	virtual FText GetMediaItemLabel() const override;
 	virtual FText GetBaseMediaTypeLabel() const override;
@@ -1307,9 +1320,27 @@ private:
 	UMediaTexture* GetMediaTexture() const;
 	FVector2D GetSourceImageSize() const;
 	FOptionalSize GetSourceAspectRatio() const;
-	
+
 	FText GetTimeDurationText() const;
 	FText GetFramerateText() const;
+
+	/** Register a tile-visibility provider for InMediaTexture. Must be called before opening the media source. */
+	void SetupTileVisibilityProvider(UMediaTexture* InMediaTexture);
+
+	/** Symmetric counterpart to SetupTileVisibilityProvider. Idempotent; safe to call when nothing is registered. */
+	void TeardownTileVisibilityProvider();
+
+	/** The actual masked-image leaf widget; Tick reads its tick-space geometry to push the rendered size to the provider. */
+	TSharedPtr<SMaskedMediaImage> MediaImage;
+
+	/** Tile-visibility provider; Tick pushes the rendered viewport size into it each frame. */
+	TSharedPtr<UE::MediaPlayerEditor::FViewportTileVisibilityProvider, ESPMode::ThreadSafe> TileVisibilityProvider;
+
+	/** FMediaTextureTracker bookkeeping for the provider. Registered against the playback manager's MediaTexture. */
+	TSharedPtr<FMediaTextureTrackerObject, ESPMode::ThreadSafe> TextureTrackerObject;
+
+	/** The MediaTexture we registered with on the tracker - kept so the dtor can unregister against the same one. */
+	TWeakObjectPtr<UMediaTexture> RegisteredMediaTexture;
 };
 
 /** Implementation of SMediaProfileMediaItemDisplayBase for media outputs, which displays the result from a media capture from the selected media output */
