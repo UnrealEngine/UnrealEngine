@@ -186,6 +186,21 @@ void FChaosVDMetricsViewerState::GetHistogramFilter(double& OutMin, double& OutM
 	OutMax = HistogramMax;
 }
 
+void FChaosVDMetricsViewerState::SetParticleMetrics(const TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>>& InParticleEntries)
+{
+	ParticleEntries = InParticleEntries;
+}
+
+TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>> FChaosVDMetricsViewerState::GetParticleEntries()
+{
+	return ParticleEntries;
+}
+
+bool FChaosVDMetricsViewerState::IsParticleDataValid()
+{
+	return ParticleEntries && !ParticleEntries->IsEmpty();
+}
+
 void FChaosVDMetricsViewerState::UpdateDataFromSettings()
 {
 	if (UChaosVDMetricsViewSettings* MetricsSettings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDMetricsViewSettings>())

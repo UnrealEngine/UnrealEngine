@@ -45,7 +45,7 @@ public:
 	SLATE_BEGIN_ARGS(SChaosVDMetricsView) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>> InParticleEntries, const TWeakPtr<FChaosVDScene> InCVDScene, TSharedPtr<FChaosVDMetricsViewerState> InViewerState);
+	void Construct(const FArguments& InArgs, const TWeakPtr<FChaosVDScene> InCVDScene, TSharedPtr<FChaosVDMetricsViewerState> InViewerState);
 
 	void Reset();
 
@@ -54,8 +54,6 @@ private:
 	TSharedPtr<SListView<TSharedPtr<FParticleMetricEntry>>> ComplexityListView;
 
 	TSharedPtr<SSearchBox> SearchBox;
-
-	TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>> ParticleEntries;
 
 	TSharedPtr<STextBlock> MetricHeaderText;
 

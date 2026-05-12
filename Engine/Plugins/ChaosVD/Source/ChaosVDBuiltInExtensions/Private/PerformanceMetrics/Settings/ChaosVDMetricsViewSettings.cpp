@@ -88,21 +88,33 @@ const UChaosVDMetricsViewSettings* UChaosVDMetricsViewSettings::GetDefaultSettin
 
 void UChaosVDMetricsViewSettings::SetDefaults()
 {
+	static constexpr double SampleArea = (25 * (100* 100));
+
+	static constexpr double SimplePrimitivesBaseline = 45.5;
+	static constexpr double SimplePrimitivesHigh = 1455.5;
+	static constexpr double ComplexPrimitivesBaseline = 2450;
+	static constexpr double ComplexPrimitivesMax = 40000;
+
 	FChaosVDMetricsSettings& DensityDefaultSettings = MetricSettings.FindOrAdd(ChaosVDParticleMetricsType::PrimitiveDensity);
-	DensityDefaultSettings.SimpleMinThreshold = 0.001;
-	DensityDefaultSettings.SimpleMaxThreshold = 0.04;
-	DensityDefaultSettings.ComplexMinThreshold = 0.002;
-	DensityDefaultSettings.ComplexMaxThreshold = 0.5;
-	DensityDefaultSettings.AllMinThreshold = 0.003;
-	DensityDefaultSettings.AllMaxThreshold = 3;
+	DensityDefaultSettings.SimpleMinThreshold = SimplePrimitivesBaseline / SampleArea;
+	DensityDefaultSettings.SimpleMaxThreshold = SimplePrimitivesHigh / SampleArea;
+	DensityDefaultSettings.ComplexMinThreshold = ComplexPrimitivesBaseline / SampleArea;
+	DensityDefaultSettings.ComplexMaxThreshold = ComplexPrimitivesMax / SampleArea;
+	DensityDefaultSettings.AllMinThreshold = DensityDefaultSettings.SimpleMinThreshold + DensityDefaultSettings.ComplexMinThreshold;
+	DensityDefaultSettings.AllMaxThreshold = DensityDefaultSettings.SimpleMaxThreshold + DensityDefaultSettings.ComplexMaxThreshold;
+
+	static constexpr double SimpleMemoryBaseline = 56.2587;
+	static constexpr double SimpleMemoryMax = 20000;
+	static constexpr double ComplexMemoryBaseline = 25000; 
+	static constexpr double ComplexMemoryMax = 200000;
 
 	FChaosVDMetricsSettings& MemoryDefaultSettings = MetricSettings.FindOrAdd(ChaosVDParticleMetricsType::MemoryUsage);
-	MemoryDefaultSettings.SimpleMinThreshold = 0.001 * 3 * 4;
-	MemoryDefaultSettings.SimpleMaxThreshold = 0.33 * 3 * 4;
-	MemoryDefaultSettings.ComplexMinThreshold = 0.002 * 3 * 3 * 4;
-	MemoryDefaultSettings.ComplexMaxThreshold = 0.5 * 3 * 3 * 4;
-	MemoryDefaultSettings.AllMinThreshold = 0.007 * 3 * 4;
-	MemoryDefaultSettings.AllMaxThreshold = 1.8 * 3 * 4;
+	MemoryDefaultSettings.SimpleMinThreshold = SimpleMemoryBaseline / SampleArea;
+	MemoryDefaultSettings.SimpleMaxThreshold = SimpleMemoryMax / SampleArea;
+	MemoryDefaultSettings.ComplexMinThreshold = ComplexMemoryBaseline / SampleArea;
+	MemoryDefaultSettings.ComplexMaxThreshold = ComplexMemoryMax / SampleArea;
+	MemoryDefaultSettings.AllMinThreshold = MemoryDefaultSettings.SimpleMinThreshold + MemoryDefaultSettings.ComplexMinThreshold;
+	MemoryDefaultSettings.AllMaxThreshold = MemoryDefaultSettings.SimpleMaxThreshold + MemoryDefaultSettings.ComplexMaxThreshold;
 
 	HeatmapCellSize = 2000;
 }

@@ -26,6 +26,7 @@ void SParticleMetricRowWidget::Construct(const FArguments& InArgs, const TShared
 TSharedRef<SWidget> SParticleMetricRowWidget::GenerateWidgetForColumn(const FName& ColumnName)
 {
 	FText ItemText = FText::GetEmpty();
+	FText TooltipText = FText::GetEmpty();
 
 	FNumberFormattingOptions MetricFormatOptions;
 	MetricFormatOptions.SetMinimumFractionalDigits(2);
@@ -36,28 +37,46 @@ TSharedRef<SWidget> SParticleMetricRowWidget::GenerateWidgetForColumn(const FNam
 	if (ColumnName == SChaosVDMetricsView::ColumnNames.Name)
 	{
 		ItemText = FText::FromName(Item->ParticleName);
+		TooltipText = ItemText;
 	}
 	else if (ColumnName == SChaosVDMetricsView::ColumnNames.Metric)
 	{
-		ItemText = FText::AsNumber(Item->GetMetric(SelectedComplexity, SelectedMetric), &MetricFormatOptions);
+		const double Metric = Item->GetMetric(SelectedComplexity, SelectedMetric);
+		ItemText = FText::AsNumber(Metric, &MetricFormatOptions);
+		
+		if (SelectedMetric == ChaosVDParticleMetricsType::PrimitiveDensity)
+		{
+			const double Volume = Item->GetVolumeSafe();
+
+			TooltipText = FText::Format(LOCTEXT("PrimitiveDensityTooltip", "{0}/{1}"),
+				FText::AsNumber(Metric * Volume, &MetricFormatOptions),
+				FText::AsNumber(Volume, &MetricFormatOptions)
+			); 
+		}
+		else
+		{
+			TooltipText = ItemText;
+		}
+
 		Alignment = ETextJustify::Right;
 	}
 	else if (ColumnName == SChaosVDMetricsView::ColumnNames.Percentage)
 	{
-		double TotalMetric = SumMetric->GetMetric(SelectedComplexity, SelectedMetric);
+		const double TotalMetric = SumMetric->GetMetric(SelectedComplexity, SelectedMetric);
 		ItemText = FText::AsNumber(TotalMetric == 0.0 ? 0 : Item->GetMetric(SelectedComplexity, SelectedMetric) / TotalMetric * 100, &MetricFormatOptions);
+		TooltipText = ItemText;
 		Alignment = ETextJustify::Right;
 	}
 
 	return SNew(STextBlock)
 		.Text(ItemText)
+		.ToolTipText(TooltipText)
 		.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
 		.Justification(Alignment);
 }
 
-void SChaosVDMetricsView::Construct(const FArguments& InArgs, TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>> InParticleEntries, const TWeakPtr<FChaosVDScene> InCVDScene, TSharedPtr<FChaosVDMetricsViewerState> InViewerState)
+void SChaosVDMetricsView::Construct(const FArguments& InArgs, const TWeakPtr<FChaosVDScene> InCVDScene, TSharedPtr<FChaosVDMetricsViewerState> InViewerState)
 {
-	ParticleEntries = InParticleEntries;
 	SumStatistics = MakeShared<FParticleMetricEntry>();
 	ViewerState = InViewerState;
 
@@ -81,7 +100,7 @@ void SChaosVDMetricsView::Construct(const FArguments& InArgs, TSharedPtr<TArray<
 				})
 				.IsEnabled_Lambda([this]()
 				{
-					return ParticleEntries && ParticleEntries->Num() > 0;
+					return ViewerState && ViewerState->IsParticleDataValid();
 				})
 				.ToolTipText(LOCTEXT("FilterSearchHint", "Type here to search by object name."))
 			]
@@ -181,12 +200,13 @@ void SChaosVDMetricsView::ApplyFiltering()
 {
 	FilteredParticleEntries.Reset();
 
-	if (!ParticleEntries)
+	if (!ViewerState || !ViewerState->IsParticleDataValid())
 	{
+		ComplexityListView->RebuildList();
 		return;
 	}
 
-	TArray<TSharedPtr<FParticleMetricEntry>> ParticleMetrics = *ParticleEntries;
+	TArray<TSharedPtr<FParticleMetricEntry>> ParticleMetrics = *(ViewerState->GetParticleEntries());
 
 	*SumStatistics = FParticleMetricEntry();
 
@@ -225,9 +245,11 @@ void SChaosVDMetricsView::ApplyFiltering()
 	{
 		case ChaosVDParticleMetricsType::MemoryUsage:
 			MetricHeaderText->SetText(LOCTEXT("MemoryUsageSelectorLabel", "Memory Usage"));
+			MetricHeaderText->SetToolTipText(LOCTEXT("MemoryUsageToolTipLabel", "Memory Usage in Bytes"));
 			break;
 		case ChaosVDParticleMetricsType::PrimitiveDensity:
 			MetricHeaderText->SetText(LOCTEXT("PrimitiveDensitySelectorLabel", "Primitive Density"));
+			MetricHeaderText->SetToolTipText(LOCTEXT("PrimitiveDensityToolTipLabel", "Density as #Primitives / M^3"));
 			break;
 	}
 

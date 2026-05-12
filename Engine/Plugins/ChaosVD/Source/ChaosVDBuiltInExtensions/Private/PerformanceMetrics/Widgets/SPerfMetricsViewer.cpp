@@ -23,6 +23,7 @@
 #include "Engine/Texture2D.h"
 #include "ImageUtils.h"
 #include "TextureResource.h"
+#include "Async/Async.h"
 
 #include "Brushes/SlateImageBrush.h"
 #include "Widgets/Images/SImage.h"
@@ -45,8 +46,8 @@ void SPerfMetricsViewer::Construct(const FArguments& InArgs, const TWeakPtr<FCha
 	WeakCVDScene = InCVDScene;
 	WeakMainTab = InWeakMainTab;
 
-	ParticleMetrics = MakeShared<TArray<TSharedPtr<FParticleMetricEntry>>>();
 	ViewerState = MakeShared<FChaosVDMetricsViewerState>();
+	ViewerState->SetParticleMetrics(MakeShared<TArray<TSharedPtr<FParticleMetricEntry>>>());
 
 	if (TSharedPtr<SChaosVDMainTab> MainTab = InWeakMainTab.Pin())
 	{
@@ -79,7 +80,7 @@ void SPerfMetricsViewer::Construct(const FArguments& InArgs, const TWeakPtr<FCha
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot()
-				.Padding(FMargin(6.0, 4.0, 6.0, 4.0))
+				.Padding(FMargin(6.0, 6.0, 6.0, 4.0))
 				.AutoHeight()
 				[
 					SNew(SHorizontalBox)
@@ -223,7 +224,7 @@ void SPerfMetricsViewer::Construct(const FArguments& InArgs, const TWeakPtr<FCha
 				.Padding(FMargin(6.0, 4.0, 6.0, 4.0))
 				.FillHeight(1)
 				[
-					SAssignNew(Metrics, SChaosVDMetricsView, ParticleMetrics, InCVDScene, ViewerState)
+					SAssignNew(Metrics, SChaosVDMetricsView, InCVDScene, ViewerState)
 				]
 			]
 			+SSplitter::Slot()
@@ -238,7 +239,7 @@ void SPerfMetricsViewer::Construct(const FArguments& InArgs, const TWeakPtr<FCha
 					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Fill)
 					[
-						SAssignNew(Heatmap, SCVDMetricsHeatmapView, ParticleMetrics, InCVDScene, ViewerState)
+						SAssignNew(Heatmap, SCVDMetricsHeatmapView, InCVDScene, ViewerState)
 					]
 				]
 				+ SSplitter::Slot()
@@ -249,7 +250,7 @@ void SPerfMetricsViewer::Construct(const FArguments& InArgs, const TWeakPtr<FCha
 					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Fill)
 					[
-						SAssignNew(Histogram, SCVDMetricsHistogramPanelView, ParticleMetrics, ViewerState)
+						SAssignNew(Histogram, SCVDMetricsHistogramPanelView, ViewerState)
 					]
 				]
 			]
@@ -262,42 +263,43 @@ void SPerfMetricsViewer::SetTargetSolverID(FTargetSolverEntry NewTarget)
 	CurrentTargetSolver = NewTarget;
 }
 
-void SPerfMetricsViewer::AnalyzeCurrentFrame()
+void SPerfMetricsViewer::AnalyzeCurrentFrame(TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>>& OutMetrics, TWeakPtr<FChaosVDScene> WeakCVDScenePtr, int32 SolverID)
 {
-	TSharedPtr<FChaosVDScene> CVDScene = WeakCVDScene.Pin();
-	if (!CVDScene)
+	TSharedPtr<FChaosVDScene> CVDScene = WeakCVDScenePtr.Pin();
+	if (!CVDScene || !OutMetrics)
 	{
 		return;
 	}
 
-	ParticleMetrics->Reset();
-
-	AChaosVDSolverInfoActor* SolverInfo = CVDScene->GetSolverInfoActor(CurrentTargetSolver.ID);
+	AChaosVDSolverInfoActor* SolverInfo = CVDScene->GetSolverInfoActor(SolverID);
 	if (UChaosVDParticleDataComponent* ParticleDataComponent = SolverInfo ? SolverInfo->GetParticleDataComponent() : nullptr)
 	{
-		ParticleDataComponent->VisitAllParticleInstances([this, CVDScene](const TSharedRef<FChaosVDSceneParticle>& InParticleInstance)
+		ParticleDataComponent->VisitAllParticleInstances([OutMetrics, CVDScene](const TSharedRef<FChaosVDSceneParticle>& InParticleInstance)
 		{
 			if (InParticleInstance->IsActive())
 			{
 				FParticleMetricEntry Entry;
 				ChaosVDMetrics::CalculateMetrics(InParticleInstance, CVDScene->AsWeak(), Entry);
-				ParticleMetrics->Add(MakeShared<FParticleMetricEntry>(Entry));
+				OutMetrics->Add(MakeShared<FParticleMetricEntry>(Entry));
 			}
 			return true;
 		});
 	}
-
-	Metrics->ApplyFiltering();
-	Heatmap->RefreshHeatmapView();
-	Histogram->UpdateHistogram();
 
 	return;
 }
 
 void SPerfMetricsViewer::HandleRecordingFirstFrameLoaded(TWeakPtr<FChaosVDPlaybackController> InController)
 {
+	bAbortPendingAnalysis = true;
+
 	SetTargetSolverID(FTargetSolverEntry());
-	ParticleMetrics->Reset();
+	
+	if (ViewerState)
+	{
+		ViewerState->SetParticleMetrics(MakeShared<TArray<TSharedPtr<FParticleMetricEntry>>>());
+	}
+
 	Metrics->ApplyFiltering();
 	Heatmap->RefreshHeatmapView();
 	Histogram->UpdateHistogram();
@@ -359,10 +361,56 @@ void SPerfMetricsViewer::RegisterMainToolbarMenu()
 	Section.AddEntry(FToolMenuEntry::InitComboButton("TargetSolverDataSelector", FUIAction(), FOnGetContent::CreateSP(this, &SPerfMetricsViewer::GenerateSolverSelectorMenu), SolverSelectorButtonLabel, LOCTEXT("SolverSelectorButtonToolTip", "Select from which solver we should generate the complexity view.")));
 	FCanExecuteAction CanAnalyze = FCanExecuteAction::CreateSPLambda(this, [this]()
 	{
-		return CurrentTargetSolver.ID != INDEX_NONE;
+		return CurrentTargetSolver.ID != INDEX_NONE && !bProcessingTask;
 	});
-	const FUIAction AnalyzeFrameAction = FUIAction(FExecuteAction::CreateSP(this, &SPerfMetricsViewer::AnalyzeCurrentFrame),CanAnalyze, EUIActionRepeatMode::RepeatDisabled);
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton("AnalyzeFrameButton", AnalyzeFrameAction, LOCTEXT("AnalyzeFrameButtonLabel", "Analyze Current Frame"), LOCTEXT("AnalyzeFrameButtonToolTip", "analyzes the current loaded frame and generates a complexity report")));
+
+	const FUIAction AnalyzeFrameAction = FUIAction(
+	FExecuteAction::CreateSPLambda(this, [this](){
+		if (bProcessingTask)
+		{
+			return;
+		}
+
+		bProcessingTask = true;
+		bAbortPendingAnalysis = false;
+
+		TWeakPtr<SPerfMetricsViewer> WeakMetricsViewerPtr = SharedThis(this);
+		TWeakPtr<FChaosVDScene> WeakCVDScenePtr = WeakCVDScene;
+
+		int32 SolverID = CurrentTargetSolver.ID;
+
+		Async(EAsyncExecution::ThreadPool, [SolverID, WeakMetricsViewerPtr, WeakCVDScenePtr]()
+		{
+			TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>> MetricsPtr = MakeShared<TArray<TSharedPtr<FParticleMetricEntry>>>();
+			SPerfMetricsViewer::AnalyzeCurrentFrame(MetricsPtr, WeakCVDScenePtr, SolverID);
+
+			AsyncTask(ENamedThreads::GameThread, [WeakMetricsViewerPtr, MetricsPtr]()
+			{
+				if (TSharedPtr<SPerfMetricsViewer> MetricsViewer = WeakMetricsViewerPtr.Pin())
+				{
+					// If a new recording is being loaded while the old analysis finishes, discard the results.
+					if (!MetricsViewer->bAbortPendingAnalysis)
+					{
+						MetricsViewer->ViewerState->SetParticleMetrics(MetricsPtr);
+						MetricsViewer->Metrics->ApplyFiltering();
+						MetricsViewer->Heatmap->RefreshHeatmapView();
+						MetricsViewer->Histogram->UpdateHistogram();
+					}
+					MetricsViewer->bAbortPendingAnalysis = false;
+					MetricsViewer->bProcessingTask = false;
+				}
+			});
+		});
+
+		
+	}), CanAnalyze, EUIActionRepeatMode::RepeatDisabled);
+
+	Section.AddEntry(FToolMenuEntry::InitToolBarButton("AnalyzeFrameButton", AnalyzeFrameAction, 
+		TAttribute<FText>::CreateLambda([this]()
+		{
+			return bProcessingTask ? LOCTEXT("AnalyzeFrameButtonProcessingLabel", "Processing... ") : LOCTEXT("AnalyzeFrameButtonLabel", "Analyze Current Frame");
+		}),
+		LOCTEXT("AnalyzeFrameButtonToolTip", "Analyzes the current loaded frame and generates a complexity report")));
 }
 
 FText SPerfMetricsViewer::GetSolverSelectorButtonLabel() const

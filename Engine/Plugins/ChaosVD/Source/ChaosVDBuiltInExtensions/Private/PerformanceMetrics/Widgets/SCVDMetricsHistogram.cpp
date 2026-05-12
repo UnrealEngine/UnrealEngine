@@ -72,11 +72,10 @@ SCVDMetricsHistogramPanelView::SCVDMetricsHistogramPanelView()
 {
 }
 
-void SCVDMetricsHistogramPanelView::Construct(const FArguments& InArgs, TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>> InParticleMetrics, TSharedPtr<FChaosVDMetricsViewerState> InViewerState)
+void SCVDMetricsHistogramPanelView::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDMetricsViewerState> InViewerState)
 {
 	ViewerState = InViewerState;
 
-	ParticleEntries = InParticleMetrics;
 	HistogramData = MakeShared<SCVDMetricsHistogramData>();
 
 	ViewerState->OnSelectedMetricChanged().AddSPLambda(this, [this](const ChaosVDParticleMetricsType& Metrics, const ChaosVDCollisionComplexityFilteringOptions& Complexity)
@@ -265,19 +264,25 @@ void SCVDMetricsHistogramPanelView::UpdateHistogram()
 		}
 	}
 
-	TArray<TSharedPtr<FParticleMetricEntry>> ParticleMetrics = *ParticleEntries;
-
 	HistogramData->MinStat = 10000000000;
 	HistogramData->MaxStat = 0;
 	HistogramData->AvgStat = 0;
 	HistogramData->MedianStat = 0;
-	HistogramData->NumValues = ParticleMetrics.Num();
-
+	HistogramData->NumValues = 0;
 	HistogramData->MaxBinCount = 0;
 	HistogramData->MinBinCount = 1000000000;
 
 	HistogramData->Bins.Reset();
+
+	if (!ViewerState || !ViewerState->IsParticleDataValid())
+	{
+		return;
+	}
+
+	TArray<TSharedPtr<FParticleMetricEntry>> ParticleMetrics = *(ViewerState->GetParticleEntries());
+
 	HistogramData->Bins.Reserve(HistogramData->NumBins);
+	HistogramData->NumValues = ParticleMetrics.Num();
 
 	for (uint32 Index = 0; Index < HistogramData->NumBins; Index++)
 	{

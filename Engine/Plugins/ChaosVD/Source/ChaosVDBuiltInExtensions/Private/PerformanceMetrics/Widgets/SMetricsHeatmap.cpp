@@ -32,7 +32,7 @@ constexpr float GridBoxThickness = 1.0f;
 constexpr float FilterThickness = 2.0f;
 
 /* 2D Axes Constants */
-constexpr float AxesYOffset = 40.0f;
+constexpr float AxesYOffset = 50.0f;
 constexpr float AxesXOffset = 40.0f;
 constexpr float AxisSize = 25.0f;
 constexpr float AxesOutlineThickness = 1.0f;
@@ -154,12 +154,11 @@ SCVDMetricsHeatmapView::SCVDMetricsHeatmapView() : CommandList(MakeShareable(new
 }
 
 void SCVDMetricsHeatmapView::Construct(
-	const FArguments& InArgs, TSharedPtr<TArray<TSharedPtr<FParticleMetricEntry>>> InParticleEntries, const TWeakPtr<FChaosVDScene> InCVDScene, TSharedPtr<FChaosVDMetricsViewerState> InViewerState)
+	const FArguments& InArgs, const TWeakPtr<FChaosVDScene> InCVDScene, TSharedPtr<FChaosVDMetricsViewerState> InViewerState)
 {
 	SetClipping(EWidgetClipping::ClipToBounds);
 	BindCommands();
 
-	ParticleEntries = InParticleEntries;
 	CVDScene = InCVDScene;
 	ViewerState = InViewerState;
 	QuadTree = MakeUnique<TQuadTree<int32, 16>>(FBox2d(ForceInitToZero));
@@ -195,7 +194,7 @@ void SCVDMetricsHeatmapView::RefreshHeatmapView(bool bInvalidateBounds)
 	CellData.Reset();
 	CalculatedCells.Reset();
 
-	if (!ParticleEntries)
+	if (!ViewerState || !ViewerState->IsParticleDataValid())
 	{
 		if (QuadTree)
 		{
@@ -204,7 +203,7 @@ void SCVDMetricsHeatmapView::RefreshHeatmapView(bool bInvalidateBounds)
 		return;
 	}
 
-	TArray<TSharedPtr<FParticleMetricEntry>> ParticleMetrics = *ParticleEntries;
+	TArray<TSharedPtr<FParticleMetricEntry>> ParticleMetrics = *ViewerState->GetParticleEntries();
 
 	if (bInvalidateBounds || !QuadTree)
 	{
@@ -221,7 +220,7 @@ void SCVDMetricsHeatmapView::RefreshHeatmapView(bool bInvalidateBounds)
 		QuadTree->Empty();
 	}
 
-	for (int32 Index = 0; Index < ParticleEntries->Num(); Index++)
+	for (int32 Index = 0; Index < ParticleMetrics.Num(); Index++)
 	{
 		const TSharedPtr<FParticleMetricEntry>& Entry = ParticleMetrics[Index];
 		QuadTree->Insert(Index, FBox2d(FVector2D(Entry->ParticleBounds.Min.X, Entry->ParticleBounds.Min.Y), FVector2D(Entry->ParticleBounds.Max.X, Entry->ParticleBounds.Max.Y)));
@@ -230,25 +229,29 @@ void SCVDMetricsHeatmapView::RefreshHeatmapView(bool bInvalidateBounds)
 
 void SCVDMetricsHeatmapView::FocusEditorView() const
 {
-	if (FChaosVDPlaybackViewportClient* ViewportClient = ViewerState->GetPlaybackViewportClient())
+	if(ViewerState)
 	{
-		FViewportCameraTransform& ViewTransform = ViewportClient->GetViewTransform();
-		State.FocusCenter = -FVector2D(ViewTransform.GetLocation().X, ViewTransform.GetLocation().Y);
+		if (FChaosVDPlaybackViewportClient* ViewportClient = ViewerState->GetPlaybackViewportClient())
+		{
+			FViewportCameraTransform& ViewTransform = ViewportClient->GetViewTransform();
+			State.FocusCenter = -FVector2D(ViewTransform.GetLocation().X, ViewTransform.GetLocation().Y);
 
-		UpdateTransform();
+			UpdateTransform();
+		}
 	}
 }
 
 void SCVDMetricsHeatmapView::FocusSampleBounds()
 {
-	if (ParticleEntries->Num() > 0)
+	bIsTrackingCamera = false;
+	if (ViewerState && ViewerState->IsParticleDataValid())
 	{
 		const FVector2d Extent(ViewerState->GetHeatmapCellSize() * 0.5f);
 		FBox SelectionBox(ForceInitToZero);
 
 		FVector Avg = FVector::ZeroVector;
 
-		TArray<TSharedPtr<FParticleMetricEntry>> ParticleMetrics = *ParticleEntries;
+		TArray<TSharedPtr<FParticleMetricEntry>> ParticleMetrics = *(ViewerState->GetParticleEntries());
 		for (const TSharedPtr<FParticleMetricEntry>& Particle : ParticleMetrics)
 		{
 			Avg += Particle->ParticleBounds.GetCenter();
@@ -263,14 +266,17 @@ void SCVDMetricsHeatmapView::FocusSampleBounds()
 
 void SCVDMetricsHeatmapView::Teleport()
 {
-	if (FChaosVDPlaybackViewportClient* ViewportClient = ViewerState->GetPlaybackViewportClient())
+	if(ViewerState)
 	{
-		FViewportCameraTransform& ViewTransform = ViewportClient->GetViewTransform();
+		if (FChaosVDPlaybackViewportClient* ViewportClient = ViewerState->GetPlaybackViewportClient())
+		{
+			FViewportCameraTransform& ViewTransform = ViewportClient->GetViewTransform();
 
-		FVector WorldLocation = FVector(CursorWorldPosition, 400);
+			FVector WorldLocation = FVector(CursorWorldPosition, 400);
 
-		ViewTransform.SetLocation(WorldLocation);
-		ViewportClient->Invalidate();
+			ViewTransform.SetLocation(WorldLocation);
+			ViewportClient->Invalidate();
+		}
 	}
 }
 
@@ -282,21 +288,32 @@ void SCVDMetricsHeatmapView::BindCommands()
 	FocusBoundsAction.ExecuteAction = FExecuteAction::CreateSP(this, &SCVDMetricsHeatmapView::FocusSampleBounds);
 	FocusBoundsAction.CanExecuteAction = FCanExecuteAction::CreateSPLambda(this, [this]
 	{ 
-		return ParticleEntries && ParticleEntries->Num() > 0;
+		return ViewerState && ViewerState->IsParticleDataValid();
 	});
 	CommandList->MapAction(Commands.FocusBounds, FocusBoundsAction);
 
 	FUIAction TrackEditorViewAction;
-	TrackEditorViewAction.ExecuteAction = FExecuteAction::CreateSP(this, &SCVDMetricsHeatmapView::FocusEditorView);
-	TrackEditorViewAction.CanExecuteAction = FCanExecuteAction::CreateSPLambda(this, [this]
+	TrackEditorViewAction.ExecuteAction = FExecuteAction::CreateSPLambda(this, [this]()
+	{
+		bIsTrackingCamera = !bIsTrackingCamera;
+	});
+	TrackEditorViewAction.CanExecuteAction = FCanExecuteAction::CreateSPLambda(this, [this]()
 	{ 
-		return ParticleEntries && ParticleEntries->Num() > 0;
+		return ViewerState && ViewerState->IsParticleDataValid();
+	});
+	TrackEditorViewAction.GetActionCheckState = FGetActionCheckState::CreateSPLambda(this, [this]()
+	{
+		return bIsTrackingCamera ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 	});
 	CommandList->MapAction(Commands.TrackEditorView, TrackEditorViewAction);
 }
 
 void SCVDMetricsHeatmapView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
+	if (bIsTrackingCamera)
+	{
+		FocusEditorView();
+	}
 }
 
 FReply SCVDMetricsHeatmapView::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -311,6 +328,12 @@ FReply SCVDMetricsHeatmapView::OnMouseButtonDown(const FGeometry& MyGeometry, co
 		if (bIsLeftMouseButtonEffecting)
 		{
 			SelectionStart = SelectionEnd = CursorWorldPosition;
+		}
+
+		//If the user decides to start panning, unlock the camera tracking.
+		if (bIsRightMouseButtonEffecting)
+		{
+			bIsTrackingCamera = false;
 		}
 
 		return FReply::Handled().CaptureMouse(SharedThis(this));
@@ -576,8 +599,7 @@ int32 SCVDMetricsHeatmapView::PaintSpatialCell(
 	double Top = ViewerState->GetHeatmapCellMaxThreshold() * CellSizeW * CellSizeW;
 	double Bottom = ViewerState->GetHeatmapCellMinThreshold() * CellSizeW * CellSizeW;
 
-	float Factor = FMath::Min(FMath::Max(Cell.CalculatedMetric - Bottom, 0.0) / (Top - Bottom), 1.0f);
-
+	float Factor = (Top - Bottom) < KINDA_SMALL_NUMBER ? 0 : FMath::Max(Cell.CalculatedMetric - Bottom, 0.0) / (Top - Bottom);
 	const FVector2d GridTopLeftW(Cell.XCoord, Cell.YCoord);
 	const FVector2f GridTopLeftS(State.WorldToScreen.TransformPoint(GridTopLeftW));
 
@@ -710,7 +732,7 @@ int32 SCVDMetricsHeatmapView::PaintSpatialData(
 {
 	using namespace Chaos::VD::PerformanceMetrics;
 
-	if (!ParticleEntries || ParticleEntries->IsEmpty())
+	if (!ViewerState || !ViewerState->IsParticleDataValid())
 	{
 		return LayerId + 1;
 	}
@@ -718,7 +740,7 @@ int32 SCVDMetricsHeatmapView::PaintSpatialData(
 	const FLinearColor PointColor = USlateThemeManager::Get().GetColor(EStyleColor::AccentOrange);
 	const FSlateBrush* WhiteBrush = FAppStyle::GetBrush(TEXT("WhiteTexture"));
 
-	TArray<TSharedPtr<FParticleMetricEntry>> ParticleMetrics = *ParticleEntries;
+	TArray<TSharedPtr<FParticleMetricEntry>> ParticleMetrics = *ViewerState->GetParticleEntries();
 
 	const FBox2f ViewRectS(FVector2f(ForceInitToZero), AllottedGeometry.GetLocalSize());
 	const FBox2d ViewRectW = Private::TransformBox2D(FBox2D(ViewRectS), State.ScreenToWorld);
