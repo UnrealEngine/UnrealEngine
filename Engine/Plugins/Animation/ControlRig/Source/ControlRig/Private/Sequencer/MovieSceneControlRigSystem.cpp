@@ -1868,7 +1868,7 @@ void UMovieSceneControlRigParameterEvaluatorSystem::RegisterHierarchyModifiedFor
 
 	TSharedRef<FRigRefreshState> State = MakeShared<FRigRefreshState>();
 
-	Hierarchy->OnModified().AddUObject(
+	State->DelegateHandle = Hierarchy->OnModified().AddUObject(
 		this,
 		&UMovieSceneControlRigParameterEvaluatorSystem::HandleRigHierarchyModified_AnyThread,
 		TWeakObjectPtr<UControlRig>(Rig),
@@ -1885,7 +1885,7 @@ void UMovieSceneControlRigParameterEvaluatorSystem::UnregisterAllHierarchyModifi
 		{
 			if (URigHierarchy* Hierarchy = Rig->GetHierarchy())
 			{
-				Hierarchy->OnModified().RemoveAll(this);
+				Hierarchy->OnModified().Remove(Pair.Value->DelegateHandle);
 			}
 		}
 	}
@@ -1996,6 +1996,8 @@ void UMovieSceneControlRigParameterEvaluatorSystem::ProcessPendingHierarchyRefre
 				}
 			}
 		}
+
+		Pair.Value->bNeedsBoneInitialRefresh = true;
 	}
 }
 
@@ -2379,12 +2381,17 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 	}
 	else if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(FControlRigObjectBinding::GetBindableObject(BoundObject)))
 	{
-		if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+		TSharedRef<FRigRefreshState>* RefreshState = OnModifiedSubscribedRigs.Find(ControlRig);
+		if (RefreshState && (*RefreshState)->bNeedsBoneInitialRefresh)
 		{
-			// Suspend notifications across the construction-triggering refresh so we don't react to events we caused ourselves.
-			TGuardValue<bool> SuspendGuard(Hierarchy->GetSuspendNotificationsFlag(), true);
-			ControlRig->SetBoneInitialTransformsFromSkeletalMeshComponent(SkeletalMeshComponent, true);
-			ControlRig->Evaluate_AnyThread();
+			(*RefreshState)->bNeedsBoneInitialRefresh = false;
+			if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+			{
+				// Suspend notifications: Evaluate_AnyThread runs the construction event which would re-enter our handler.
+				TGuardValue<bool> SuspendGuard(Hierarchy->GetSuspendNotificationsFlag(), true);
+				ControlRig->SetBoneInitialTransformsFromSkeletalMeshComponent(SkeletalMeshComponent, true);
+				ControlRig->Evaluate_AnyThread();
+			}
 		}
 	};
 
