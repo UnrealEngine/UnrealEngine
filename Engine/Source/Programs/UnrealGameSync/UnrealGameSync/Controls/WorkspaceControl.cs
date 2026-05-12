@@ -3440,13 +3440,14 @@ namespace UnrealGameSync
 
 		private BadgeInfo CreateBadge(int changeNumber, string badgeName, string badgeGroup, BadgeData? badgeData, int maxBadgeChars = -1)
 		{
+			ApplicationTheme theme = ProgramApplicationContext.GetTheme();
 			string badgeLabel = badgeName;
 			Color badgeColor = Color.FromArgb(0, Color.White);
 
 			if (badgeData != null)
 			{
 				badgeLabel = badgeData.BadgeLabel;
-				badgeColor = GetBuildBadgeColor(badgeData.Result);
+				badgeColor = GetBuildBadgeColor(badgeData.Result, theme);
 			}
 
 			Color hoverBadgeColor = Color.FromArgb(badgeColor.A, Math.Min(badgeColor.R + 32, 255), Math.Min(badgeColor.G + 32, 255), Math.Min(badgeColor.B + 32, 255));
@@ -3538,27 +3539,28 @@ namespace UnrealGameSync
 			return columnNameToBadges;
 		}
 
-		private static Color GetBuildBadgeColor(BadgeResult result)
+		private static Color GetBuildBadgeColor(BadgeResult result, ApplicationTheme theme)
 		{
 			if (result == BadgeResult.Starting)
 			{
-				return Color.FromArgb(128, 192, 255);
-			}
-			else if (result == BadgeResult.Warning)
-			{
-				return Color.FromArgb(255, 192, 0);
+				return theme.BuildStartingBadgeColor;
 			}
 			else if (result == BadgeResult.Failure)
 			{
-				return Color.FromArgb(192, 64, 0);
+				return theme.BuildFailureBadgeColor;
+			}
+			else if (result == BadgeResult.Warning)
+			{
+				return theme.BuildWarningBadgeColor;
 			}
 			else if (result == BadgeResult.Skipped)
 			{
-				return Color.FromArgb(192, 192, 192);
+				return theme.BuildSkippedBadgeColor;
 			}
 			else
 			{
-				return Color.FromArgb(128, 192, 64);
+				// Success is the implicit default, matching pre-change behavior.
+				return theme.BuildSuccessBadgeColor;
 			}
 		}
 
@@ -4024,6 +4026,8 @@ namespace UnrealGameSync
 				return;
 			}
 
+			ApplicationTheme theme = ProgramApplicationContext.GetTheme();
+
 			int newContentWidth = Math.Max(TextRenderer.MeasureText(String.Format("Opened {0}  |  Browse...  |  Connect...", SelectedFileName), StatusPanel.Font).Width, 400);
 			StatusPanel.SetContentWidth(newContentWidth);
 
@@ -4112,7 +4116,7 @@ namespace UnrealGameSync
 					programsLine.AddText("  |  ");
 					if (_userHasOpenIssues)
 					{
-						programsLine.AddBadge("Build Health", GetBuildBadgeColor(BadgeResult.Failure), (p, r) => ShowBuildHealthMenu(r));
+						programsLine.AddBadge("Build Health", GetBuildBadgeColor(BadgeResult.Failure, theme), (p, r) => ShowBuildHealthMenu(r));
 					}
 					else
 					{
@@ -4293,7 +4297,7 @@ namespace UnrealGameSync
 					programsLine.AddText("  |  ");
 					if (_userHasOpenIssues)
 					{
-						programsLine.AddBadge("Build Health", GetBuildBadgeColor(BadgeResult.Failure), (p, r) => ShowBuildHealthMenu(r));
+						programsLine.AddBadge("Build Health", GetBuildBadgeColor(BadgeResult.Failure, theme), (p, r) => ShowBuildHealthMenu(r));
 					}
 					else
 					{
@@ -4306,11 +4310,11 @@ namespace UnrealGameSync
 					programsLine.AddText("  |  ");
 					if (serviceBadge.Url == null)
 					{
-						programsLine.AddBadge(serviceBadge.Name, GetBuildBadgeColor(serviceBadge.Result), null);
+						programsLine.AddBadge(serviceBadge.Name, GetBuildBadgeColor(serviceBadge.Result, theme), null);
 					}
 					else
 					{
-						programsLine.AddBadge(serviceBadge.Name, GetBuildBadgeColor(serviceBadge.Result), (p, r) => { SafeProcessStart(serviceBadge.Url); });
+						programsLine.AddBadge(serviceBadge.Name, GetBuildBadgeColor(serviceBadge.Result, theme), (p, r) => { SafeProcessStart(serviceBadge.Url); });
 					}
 				}
 				programsLine.AddText("  |  ");
@@ -4319,8 +4323,6 @@ namespace UnrealGameSync
 
 				if (_workspace.State.StreamSwitched)
 				{
-					ApplicationTheme theme = ProgramApplicationContext.GetTheme();
-
 					lines.Add(new StatusLine() { LineHeight = 0.5f });
 
 					StatusLine streamSwitchLine = new StatusLine();
