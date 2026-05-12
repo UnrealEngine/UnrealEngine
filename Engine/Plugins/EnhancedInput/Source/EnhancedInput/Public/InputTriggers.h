@@ -391,7 +391,10 @@ class UInputTriggerRepeatedTap : public UInputTriggerTimedBase
 protected:
 	virtual ETriggerState UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime) override;
 	virtual FString GetDebugState() const override;
-	
+
+public:
+	UE_API UInputTriggerRepeatedTap();
+
 	/**
 	 * The max amount of time which can pass in between single taps that can pass and still be considered
 	 * a repeat tap. For example:
@@ -401,20 +404,11 @@ protected:
 	 * -- ... Some time passes
 	 * --
 	 * -> Another single key tap (the second tap)
-	 * 
+	 *
 	 * -- if (time passed <= RepeatDelay) then trigger repeat tap
 	 */
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category="Trigger Settings", meta = (ClampMin = "0"))
 	double RepeatDelay = 0.5;
-
-	/**
-	 * This is the time at which we need to be <= on the next detection of a
-	 * tap in order to be considered a double tap.
-	 *
-	 * This is set to (FPlatform::Seconds() + RepeatDelay) whenever we detect a tap
-	 */
-	UPROPERTY()
-	double RepeatTime = 0.0;
 
 	/**
 	 * The number of taps in a row it takes for this to be considered triggered.
@@ -428,11 +422,30 @@ protected:
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Trigger Settings", meta = (ClampMin = "0"))
 	float TapReleaseTimeThreshold = 0.2f;
 
+protected:
+	/**
+	 * This is the time at which we need to be <= on the next detection of a
+	 * tap in order to be considered a double tap.
+	 *
+	 * This is set to (FPlatform::Seconds() + RepeatDelay) whenever we detect a tap
+	 */
+	UPROPERTY()
+	double RepeatTime = 0.0;
+
 	/**
 	 * Tracks the number of individual taps that have occured since the last time we met
 	 */
 	UPROPERTY()
 	int32 NumberOfTapsSinceLastTrigger = 0;
+
+	/**
+	 * True once we've detected a single tap and are still within the repeat window, waiting for
+	 * the next tap. Keeps the trigger state Ongoing on idle frames between taps (the first tap
+	 * doesn't increment NumberOfTapsSinceLastTrigger, so we need a separate flag to represent
+	 * "a repeat sequence is in progress"). Cleared when the sequence triggers or is cancelled.
+	 */
+	UPROPERTY()
+	bool bAwaitingRepeatTap = false;
 };
 
 /** UInputTriggerPulse

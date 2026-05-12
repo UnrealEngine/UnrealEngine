@@ -245,8 +245,17 @@ ETriggerState UInputTriggerTap::UpdateState_Implementation(const UEnhancedPlayer
 	return State;
 }
 
+UInputTriggerRepeatedTap::UInputTriggerRepeatedTap()
+{
+	// The time window between taps is the whole point of this trigger. Without always-tick,
+	// UEnhancedPlayerInput::ProcessActionMappingEvent skips evaluation on frames where the key
+	// has no event, and the action state collapses from Ongoing to None between taps — firing
+	// a spurious Canceled and resetting NumberOfTapsSinceLastTrigger. See UE-226494.
+	bShouldAlwaysTick = true;
+}
+
 ETriggerState UInputTriggerRepeatedTap::UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime)
-{	
+{
 	const float LastHeldDuration = HeldDuration;
 
 	// Updates the held duration.
@@ -263,16 +272,17 @@ ETriggerState UInputTriggerRepeatedTap::UpdateState_Implementation(const UEnhanc
 	// Is the amount of time which has passed within the acceptable time frame to be considered a "repeat" tap? 
 	const bool bIsWithinValidRepeatTimeRange = CurrentTime <= RepeatTime;
 
-	// If we have any previous taps that we are keeping track of, then consider our state to be ongoing 
-	// This will stop our state from swapping back to "None" upon the release of the previous tap, and then immediately going
-	// back to "ongoing" 
-	// Note: It is a known issue that this is currently not supported by Enhanced Input because, even if this trigger returns "Ongoing",
-	// if the bound FKey has a value of zero, it will still be treated as the "None" later on during processing. 
-	State = (NumberOfTapsSinceLastTrigger > 0 || (bHasSingleTap && IsActuated(LastValue))) ? ETriggerState::Ongoing : State;
+	// Preserve Ongoing between taps so a pending repeat doesn't bounce through None
+	// (which would emit a spurious Canceled). Requires bShouldAlwaysTick set in the
+	// constructor so the pipeline keeps evaluating us on frames where the key is idle.
+	// bAwaitingRepeatTap covers the window after the first tap — NumberOfTapsSinceLastTrigger
+	// is only incremented from the second tap onward, so the counter alone can't carry
+	// Ongoing across the gap before the first increment.
+	State = (NumberOfTapsSinceLastTrigger > 0 || bAwaitingRepeatTap || (bHasSingleTap && IsActuated(LastValue))) ? ETriggerState::Ongoing : State;
 
-	// If too much time has passed to be within a valid repeat range, and we have had previous taps,
+	// If too much time has passed to be within a valid repeat range, and a repeat sequence is pending,
 	// then we need to cancel this trigger.
-	if (!bIsWithinValidRepeatTimeRange && NumberOfTapsSinceLastTrigger > 0)
+	if (!bIsWithinValidRepeatTimeRange && (NumberOfTapsSinceLastTrigger > 0 || bAwaitingRepeatTap))
 	{
 		State = ETriggerState::None;
 	}
@@ -298,16 +308,19 @@ ETriggerState UInputTriggerRepeatedTap::UpdateState_Implementation(const UEnhanc
 		}
 	}
 
-	// Keep track of the next time range which is acceptable for another repeat
+	// Keep track of the next time range which is acceptable for another repeat, and mark that a
+	// repeat sequence is now in progress so idle frames between taps stay Ongoing.
 	if (bHasSingleTap)
 	{
 		RepeatTime = CurrentTime + RepeatDelay;
+		bAwaitingRepeatTap = true;
 	}
 
 	// If the trigger has been cancelled somehow, reset the number of taps we have
 	if (State == ETriggerState::None || State == ETriggerState::Triggered)
 	{
 		NumberOfTapsSinceLastTrigger = 0;
+		bAwaitingRepeatTap = false;
 	}
 	
 	UE_LOGF(LogEnhancedInput, Verbose, "Repeated Tap InputState:  %d / %d taps :: %ls", NumberOfTapsSinceLastTrigger, NumberOfTapsWhichTriggerRepeat, *UE::Input::LexToString(State));
