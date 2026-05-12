@@ -75,6 +75,13 @@ namespace UE::Editor::InteractiveToolsFramework
 		/** Friended class to access UEditorTRSGizmo internals, used internally. */
 		struct FTransformGizmoAccessorPrivate;
 	}
+	
+	template<typename DeltaType>
+	struct TNudgeDelta
+	{
+		DeltaType Delta;
+		EAxisList::Type Axis = EAxisList::None;
+	};
 }
 
 /**
@@ -721,9 +728,10 @@ private:
 #pragma endregion Scale
 
 	void NudgeSelection(const FKey& InCurrentNudgeKey);
-	FVector GetNudgeTranslationDelta() const;
-	FQuat GetNudgeRotationDelta() const;
-	FVector GetNudgeScaleDelta() const;
+
+	UE::Editor::InteractiveToolsFramework::TNudgeDelta<FVector> GetTranslationNudge() const;
+	UE::Editor::InteractiveToolsFramework::TNudgeDelta<FQuat> GetRotationNudge() const;
+	UE::Editor::InteractiveToolsFramework::TNudgeDelta<FVector> GetScaleNudge() const;
 	ENudgeDirection GetNudgeDirection(const FKey& InCurrentNudgeKey) const;
 
 protected:
