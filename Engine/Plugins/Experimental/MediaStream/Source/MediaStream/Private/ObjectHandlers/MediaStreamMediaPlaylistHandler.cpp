@@ -6,6 +6,7 @@
 #include "MediaPlaylist.h"
 #include "MediaStream.h"
 #include "MediaStreamModule.h"
+#include "MediaStreamUtils.h"
 
 UClass* FMediaStreamMediaPlaylistHandler::GetClass()
 {
@@ -38,6 +39,13 @@ UMediaPlayer* FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer(const FMedi
 	{
 		UMediaSource* FirstPlaylistEntry = MediaPlaylist->Get(0);
 
+		if (InParams.bCanOpenSource)
+		{
+			// For OpenPlaylist, there is no variant of the function where we can give the player options, 
+			// so we bind the texture to the player instead.
+			UE::MediaStream::Utils::BindMediaTextureToPlayer(InParams.MediaStream, InParams.CurrentPlayer);
+		}
+
 		const bool bIsValidPlayer = InParams.bCanOpenSource
 			? InParams.CurrentPlayer->OpenPlaylist(MediaPlaylist)
 			: (!FirstPlaylistEntry || InParams.CurrentPlayer->CanPlaySource(FirstPlaylistEntry));
@@ -55,6 +63,10 @@ UMediaPlayer* FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer(const FMedi
 	}
 
 	UMediaPlayer* MediaPlayer = NewObject<UMediaPlayer>(InParams.MediaStream);
+
+	// For OpenPlaylist, there is no variant of the function where we can give the player options, 
+	// so we bind the texture to the player instead.
+	UE::MediaStream::Utils::BindMediaTextureToPlayer(InParams.MediaStream, MediaPlayer);
 
 	if (!MediaPlayer->OpenPlaylist(MediaPlaylist))
 	{

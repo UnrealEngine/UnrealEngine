@@ -7,6 +7,7 @@
 #include "MediaSource.h"
 #include "MediaStream.h"
 #include "MediaStreamModule.h"
+#include "MediaStreamUtils.h"
 
 UClass* FMediaStreamMediaSourceHandler::GetClass()
 {
@@ -46,7 +47,7 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(const FMediaS
 	if (InParams.CurrentPlayer)
 	{
 		const bool bIsValidPlayer = InParams.bCanOpenSource
-			? InParams.CurrentPlayer->OpenSource(MediaSource)
+			? InParams.CurrentPlayer->OpenSourceWithOptions(MediaSource, UE::MediaStream::Utils::MakePlayerOptions(InParams.MediaStream))
 			: InParams.CurrentPlayer->CanPlaySource(MediaSource);
 
 		if (bIsValidPlayer)
@@ -62,11 +63,10 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(const FMediaS
 	}
 
 	UMediaPlayer* MediaPlayer = NewObject<UMediaPlayer>(InParams.MediaStream, NAME_None, RF_Transactional);
-	const FMediaPlayerOptions Options = MediaStreamPlayer->GetPlayerConfig().CreateOptions(MediaStreamPlayer->GetRequestedSeekTime());
 
 	if (!IsRunningCommandlet())
 	{
-		if (!MediaPlayer->OpenSourceWithOptions(MediaSource, Options))
+		if (!MediaPlayer->OpenSourceWithOptions(MediaSource, UE::MediaStream::Utils::MakePlayerOptions(InParams.MediaStream)))
 		{
 			UE_LOGF(LogMediaStream, Error, "Unable to create player for Media Source in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer");
 			return nullptr;

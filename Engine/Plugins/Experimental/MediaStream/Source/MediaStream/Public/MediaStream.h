@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/Delegate.h"
 #include "MediaPlayerProxyInterface.h"
 #include "UObject/Object.h"
 
@@ -81,6 +82,14 @@ public:
 	MEDIASTREAM_API FOnPlayerChanged& GetOnPlayerChanged();
 
 	/**
+	 * Fires after the player has been created (so GetPlayer()->GetMediaTexture() is valid) but
+	 * before its IMediaStreamPlayer::OnSourceChanged runs. Skipped when the new source is invalid.
+	 * Handlers must not re-enter SetSource synchronously.
+	 */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreSourceChange, UMediaStream* /*InMediaStream*/);
+	MEDIASTREAM_API FOnPreSourceChange& GetOnPreSourceChange();
+
+	/**
 	 * Stops the media stream and unloads any resources.
 	 */
 	MEDIASTREAM_API void Close();
@@ -125,6 +134,12 @@ protected:
 
 	UPROPERTY(BlueprintAssignable)
 	FOnPlayerChanged OnPlayerChanged;
+
+	/** Fired by ApplySource between player creation and IMediaStreamPlayer::OnSourceChanged. See GetOnPreSourceChange. */
+	FOnPreSourceChange OnPreSourceChange;
+
+	/** True while ApplySource is in progress; blocks recursive SetSource calls from delegate handlers. */
+	bool bIsApplyingSource = false;
 
 	FMediaStreamSource Source_PreUndo;
 
