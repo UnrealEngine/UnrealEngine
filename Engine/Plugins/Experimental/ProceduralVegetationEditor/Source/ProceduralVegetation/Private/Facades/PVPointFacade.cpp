@@ -71,7 +71,6 @@ namespace PV::Facades
 			&& BudDirections.IsValid()
 			&& BudHormoneLevels.IsValid()
 			&& BudNumber.IsValid()
-			&& NjordPixelIndex.IsValid()
 			&& BudLightDetected.IsValid()
 			&& BudDevelopment.IsValid();
 	}
@@ -341,24 +340,6 @@ namespace PV::Facades
 		}
 	}
 
-	float FPointFacade::GetNjordPixelIndex(int32 Index) const
-	{
-		if (NjordPixelIndex.IsValid() && NjordPixelIndex.IsValidIndex(Index))
-		{
-			return NjordPixelIndex[Index];
-		}
-
-		return float(INDEX_NONE);
-	}
-
-	void FPointFacade::SetNjordPixelIndex(int32 Index, float InNjordPixelIndex)
-	{
-		if (NjordPixelIndex.IsValid() && NjordPixelIndex.IsValidIndex(Index))
-		{
-			NjordPixelIndex.ModifyAt(Index, InNjordPixelIndex);
-		}
-	}
-
 	float FPointFacade::GetTextureCoordV(int32 Index) const
 	{
 		if (TextureCoordV.IsValid() && TextureCoordV.IsValidIndex(Index))
@@ -456,11 +437,6 @@ namespace PV::Facades
 		return LengthFromSeed.Modify();
 	}
 
-	TManagedArray<float>& FPointFacade::ModifyNjordPixelIDs()
-	{
-		return NjordPixelIndex.Modify();
-	}
-
 	const TManagedArray<FVector3f>& FPointFacade::GetPositions() const
 	{
 		return Positions.Get();
@@ -482,32 +458,44 @@ namespace PV::Facades
 		{
 			Positions.ModifyAt(ToIndex, Positions[FromIndex]);
 			LengthFromRoot.ModifyAt(ToIndex, LengthFromRoot[FromIndex]);
+			
 			if (PointScaleGradient.IsValid())
 			{
 				PointScaleGradient.ModifyAt(ToIndex, PointScaleGradient[FromIndex]);
 			}
+			
 			if (HullGradient.IsValid())
 			{
 				HullGradient.ModifyAt(ToIndex, HullGradient[FromIndex]);
 			}
+			
 			if (MainTrunkGradient.IsValid())
 			{
 				MainTrunkGradient.ModifyAt(ToIndex, MainTrunkGradient[FromIndex]);
 			}
+			
 			if (GroundGradient.IsValid())
 			{
 				GroundGradient.ModifyAt(ToIndex, GroundGradient[FromIndex]);
 			}
+			
 			PointScale.ModifyAt(ToIndex, PointScale[FromIndex]);
 			BudDirections.ModifyAt(ToIndex, BudDirections[FromIndex]);
 			BudHormoneLevels.ModifyAt(ToIndex, BudHormoneLevels[FromIndex]);
+			
 			if (PlantGradients.IsValid())
 			{
 				PlantGradients.ModifyAt(ToIndex, PlantGradients[FromIndex]);
 			}
+			
 			LengthFromSeed.ModifyAt(ToIndex, LengthFromSeed[FromIndex]);
 			BudNumber.ModifyAt(ToIndex, BudNumber[FromIndex]);
-			NjordPixelIndex.ModifyAt(ToIndex, NjordPixelIndex[FromIndex]);
+			
+			if (NjordPixelIndex.IsValid())
+			{
+				NjordPixelIndex.ModifyAt(ToIndex, NjordPixelIndex[FromIndex]);
+			}
+			
 			BudLightDetected.ModifyAt(ToIndex, BudLightDetected[FromIndex]);
 			BudDevelopment.ModifyAt(ToIndex, BudDevelopment[FromIndex]);
 			
@@ -607,12 +595,7 @@ namespace PV::Facades
 	{
 		FILL_COLLECTION_ATTRIBUTE(BudDevelopment, InputArray);
 	}
-
-	void FPointFacade::FillNjordPixelID(const TArray<float>& InputArray)
-	{
-		FILL_COLLECTION_ATTRIBUTE(NjordPixelIndex, InputArray);
-	}
-
+	
 	void FPointFacade::FillBudStatus(const TArray<TArray<int>>& InputArray)
 	{
 		FILL_COLLECTION_ATTRIBUTE(BudStatus, InputArray);
@@ -676,11 +659,6 @@ namespace PV::Facades
 	void FPointFacade::GetBudDevelopment(int32 Index, TArray<int>& OutValue) const
 	{
 		GetValueFromAccessor<TArray<int>>(BudDevelopment, OutValue, Index, TArray<int>());
-	}
-
-	void FPointFacade::GetNjordPixelID(int32 Index, float& OutValue) const
-	{
-		GetValueFromAccessor<float>(NjordPixelIndex, OutValue, Index , -1);
 	}
 
 	void FPointFacade::GetBudStatus(int32 Index, TArray<int>& OutValue) const

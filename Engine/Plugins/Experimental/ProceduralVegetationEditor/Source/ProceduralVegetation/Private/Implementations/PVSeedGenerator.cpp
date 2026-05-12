@@ -203,7 +203,6 @@ void FPVConvertToSeedPointImplementation::FillCollection(FManagedArrayCollection
 	PointFacade.FillBudNumbers(BudNumbers);
 	PointFacade.FillBudLightDetected(BudLightDetected);
 	PointFacade.FillBudDevelopment(BudDevelopment);
-	PointFacade.FillNjordPixelID(NjordPixelIndices);
 	PointFacade.FillSeedPScale(SeedPScales);
 	PointFacade.FillSeedPScaleRatio(SeedPScaleRatios);
 

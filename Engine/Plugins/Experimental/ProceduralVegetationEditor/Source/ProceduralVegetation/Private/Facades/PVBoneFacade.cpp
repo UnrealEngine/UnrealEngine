@@ -257,6 +257,7 @@ namespace PV::Facades
 		const auto PointScaleAttribute = FPointScaleAttribute::GetAttribute(VertexPointIds.GetConstCollection());
 		const auto BranchPointsAttribute = FBranchPointsAttribute::GetAttribute(VertexPointIds.GetConstCollection());
 		const auto BranchParentNumberAttribute = FBranchParentNumberAttribute::GetAttribute(VertexPointIds.GetConstCollection());
+		const auto NjordPixelIndexAttribute = PV::FPointNjordPixelIndexAttribute::FindAttribute(VertexPointIds.GetConstCollection());
 
 		if (!(Utilities::IsValidGrowthData(VertexPointIds.GetConstCollection()) && PlantFacade.IsValid()))
 		{
@@ -346,7 +347,7 @@ namespace PV::Facades
 						NextPosition = FVector(Positions[BranchPoints[Idx + 1]]);
 					}
 				
-					float NjordPixelID = PointFacade.GetNjordPixelIndex(PointIdx);
+					float NjordPixelID = NjordPixelIndexAttribute.IsValidIndex(PointIdx) ? NjordPixelIndexAttribute[PointIdx] : -1;
 
 					bool IsConnectingPoint = false;
 					for (auto ChildBranch : BranchFacade.GetChildren(BranchIndex))
@@ -414,10 +415,17 @@ namespace PV::Facades
 
 	FBoneNode* FBoneFacade::FindClosestBone(const FManagedArrayCollection& Collection, TArray<FBoneNode>& Bones, const int32 PointID)
 	{
-		FPointFacade PointFacade(Collection);
 		FBranchFacade BranchFacade(Collection);
 
-		const float NjordValue = PointFacade.GetNjordPixelIndex(PointID);
+		const auto NjordPixelIndexAttribute = PV::FPointNjordPixelIndexAttribute::FindAttribute(Collection);
+		
+		if (!NjordPixelIndexAttribute.IsValid())
+		{
+			UE_LOGF(LogProceduralVegetation, Warning, "BoneFacade::FindClosestBone called with invalid NjordPixelIndexAttribute.");
+			return nullptr;
+		}
+
+		const float NjordValue = NjordPixelIndexAttribute.IsValidIndex(PointID) ? NjordPixelIndexAttribute[PointID] : -1;
 		
 		FBoneNode* BoneNode = Bones.FindByPredicate([&NjordValue](const FBoneNode& Node)
 		{
@@ -462,7 +470,13 @@ namespace PV::Facades
 			return Bones;
 		}
 
-		const FPointFacade PointFacade = FPointFacade(BoneName.GetConstCollection());
+		const auto NjordPixelIndexAttribute = PV::FPointNjordPixelIndexAttribute::FindAttribute(BoneName.GetConstCollection());
+		
+		if (!NjordPixelIndexAttribute.IsValid())
+		{
+			UE_LOGF(LogProceduralVegetation, Warning, "BoneFacade::GetBoneDataFromCollection() called with invalid NjordPixelIndexAttribute.");
+			return Bones;
+		}
 
 		for (int32 i = 0; i < BoneName.Num(); i++)
 		{
@@ -471,7 +485,7 @@ namespace PV::Facades
 			BoneNode.ParentBoneIndex = BoneParentIndex[i];
 			BoneNode.PointIndex = BonePointIndex[i];
 			BoneNode.BranchIndex = BoneBranchIndex[i];
-			BoneNode.NjordPixelID = PointFacade.GetNjordPixelIndex(BoneNode.PointIndex);
+			BoneNode.NjordPixelID = NjordPixelIndexAttribute.IsValidIndex(BoneNode.PointIndex) ? NjordPixelIndexAttribute[BoneNode.PointIndex] : -1;
 			BoneNode.BoneTransform = BonePose[i];
 			BoneNode.AbsolutePosition = FVector(BoneAbsolutePosition[i]);
 			BoneNode.BoneIndex = BoneId[i];

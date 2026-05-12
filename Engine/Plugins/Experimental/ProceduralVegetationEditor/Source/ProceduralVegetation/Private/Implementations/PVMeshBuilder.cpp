@@ -65,8 +65,16 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 		return;
 	}
 
-	RemoveNonBudPoints(BranchFacade, PointFacade);
+	if (!PV::FPointNjordPixelIndexAttribute::HasAttribute(OutGeometryCollection))
+	{
+		PV::FPointNjordPixelIndexAttribute::AddAttribute(OutGeometryCollection);
+	}
 	
+	PV::AttributesHelper::ComputeNjordPixelIndex(OutGeometryCollection);
+
+	const PV::FPointNjordPixelIndexAttributeConstView NjordPixelIndexAttribute = PV::FPointNjordPixelIndexAttribute::FindAttribute(OutGeometryCollection);
+	RemoveNonBudPoints(BranchFacade, PointFacade, NjordPixelIndexAttribute);
+
 	BranchFacade.RecomputeBranchChildren();
 
 	ApplyDaVinciRule(OutGeometryCollection, MeshBuilderParams);
@@ -78,7 +86,6 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 	ApplyNoiseToSkeleton(OutGeometryCollection, MeshBuilderParams);
 
 	PV::AttributesHelper::ComputeLengthFromRoot(OutGeometryCollection);
-	PV::AttributesHelper::ComputeNjordPixelIndex(OutGeometryCollection);
 	PV::AttributesHelper::ComputePointPlantGradient(OutGeometryCollection);
 	PV::AttributesHelper::ComputePointGroundGradient(OutGeometryCollection);
 	PV::AttributesHelper::ComputePointScaleGradient(OutGeometryCollection);
@@ -317,7 +324,8 @@ void FPVMeshBuilder::AddPointsToSkeleton(FManagedArrayCollection& OutCollection,
 					CurrentPointIndex,
 					NextPointIndex,
 					Alpha,
-					CurrentPointBudNumber);
+					CurrentPointBudNumber,
+					true);
 				
 				BranchPointsUpdated.Add(NewPointIndex);
 			}
@@ -675,10 +683,10 @@ void FPVMeshBuilder::ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection
 	}
 }
 
-void FPVMeshBuilder::RemoveNonBudPoints(PV::Facades::FBranchFacade& BranchFacade, PV::Facades::FPointFacade& PointFacade)
+void FPVMeshBuilder::RemoveNonBudPoints(PV::Facades::FBranchFacade& BranchFacade, PV::Facades::FPointFacade& PointFacade, PV::FPointNjordPixelIndexAttributeConstView NjordPixelIndexAttribute)
 {
-	// Note that we only remove points and do not care about removing branches or 
-	// Foliage instances since we assume that each branch will contain at least 
+	// Note that we only remove points and do not care about removing branches or
+	// Foliage instances since we assume that each branch will contain at least
 	// two bud points
 	const int32 NumOfPoints = PointFacade.GetElementCount();
 	const int32 NumOfBranches = BranchFacade.GetElementCount();
@@ -693,13 +701,13 @@ void FPVMeshBuilder::RemoveNonBudPoints(PV::Facades::FBranchFacade& BranchFacade
 	
 	for (int32 PointIndex = 0; PointIndex < NumOfPoints; PointIndex++)
 	{
-		const float NjordPixelIndex = PointFacade.GetNjordPixelIndex(PointIndex);
+		const float NjordPixelIndex = NjordPixelIndexAttribute[PointIndex];
 		if (NjordPixelIndex != FMath::FloorToFloat(NjordPixelIndex))
 		{
 			PointsToRemove[PointIndex] = true;
 		}
 	}
-	
+
 	TMap<int32, int32> PointsOldIDsToNewIDs = PV::Facades::IShrinkable::RemoveEntries(PointFacade, PointsToRemove);
 	
 	for (int32 BranchIndex = 0; BranchIndex < NumOfBranches; ++BranchIndex)
@@ -746,7 +754,7 @@ void FPVMeshBuilder::GenerateDynamicMesh(FManagedArrayCollection& Collection, co
 }
 
 TSet<int32> FPVMeshBuilder::CollectHardPoints(const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPointFacade& PointFacade,
-                                              const PV::Facades::FPlantFacade& PlantFacade)
+                                              const PV::Facades::FPlantFacade& PlantFacade, PV::FPointNjordPixelIndexAttributeConstView NjordPixelIndexAttribute)
 {
 	TSet<int32> HardPoints;
 	TSet<int32> BranchSourceBudNumbers;
@@ -799,7 +807,7 @@ TSet<int32> FPVMeshBuilder::CollectHardPoints(const PV::Facades::FBranchFacade& 
 		{
 			const int32 PointIndex = BranchPoints[i];
 			const int32 PointBudNumber = PointFacade.GetBudNumber(PointIndex);
-			const float NjordPixelIndex = PointFacade.GetNjordPixelIndex(PointIndex);
+			const float NjordPixelIndex = NjordPixelIndexAttribute[PointIndex];
 
 			bool bIsSeedPoint = PlantFacade.IsTrunkIndex(BranchIndex) && PointIndex == FirstPointIndex;
 			bool bIsBranchJoint = ((NjordPixelIndex == FMath::FloorToFloat(NjordPixelIndex))
@@ -1712,13 +1720,16 @@ void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection
 	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::FindAttribute(Collection);
 	PV::FBranchPlantNumberAttributeConstView BranchPlantNumberAttribute = PV::FBranchPlantNumberAttribute::FindAttribute(Collection);
 	PV::FBudDevelopmentAttributeConstView BudDevelopmentAttribute = PV::FBudDevelopmentAttribute::FindAttribute(Collection);
+	PV::FPointNjordPixelIndexAttributeConstView NjordPixelIndexAttribute = PV::FPointNjordPixelIndexAttribute::FindAttribute(Collection);
+
 	if (!PV::ValidateAttributeCollection(
 		PointPositionAttribute,
 		PointScaleAttribute,
 		BranchPointsAttribute,
 		BranchParentNumberAttribute,
 		BranchPlantNumberAttribute,
-		BudDevelopmentAttribute
+		BudDevelopmentAttribute,
+		NjordPixelIndexAttribute
 	))
 	{
 		return;
@@ -1736,7 +1747,7 @@ void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection
 
 	const float MaxPointScale = *Algo::MaxElement(PointScaleAttribute);
 
-	const TSet<int32> HardPoints = CollectHardPoints(BranchFacade, PointFacade, PlantFacade);
+	const TSet<int32> HardPoints = CollectHardPoints(BranchFacade, PointFacade, PlantFacade, NjordPixelIndexAttribute);
 
 	TArray<float> MeshDivisionsGradientsForPoints;
 	TArray<float> DeltaModifiersForPoints;

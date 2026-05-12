@@ -178,7 +178,6 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 	PointFacade.FillBudNumbers(BudNumbers);
 	PointFacade.FillBudLightDetected(BudLightDetected);
 	PointFacade.FillBudDevelopment(BudDevelopment);
-	PointFacade.FillNjordPixelID(NjordPixelIndices);
 	PointFacade.FillSeedPScale(SeedPScales);
 	PointFacade.FillSeedPScaleRatio(SeedPScaleRatios);
 
