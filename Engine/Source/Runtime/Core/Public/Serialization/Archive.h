@@ -1958,7 +1958,7 @@ public:
 	 * a UE_INTERNAL_UNIVERSAL_PLACEHOLDERS environment and implemented only by
 	 * FLinkerLoad, but it could be generally useful.
 	 */
-	CORE_API [[nodiscard]] FArchiveBoundsScope SetBounds(int64_t Size);
+	[[nodiscard]] CORE_API FArchiveBoundsScope SetBounds(int64_t Size);
 #endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 	/**
