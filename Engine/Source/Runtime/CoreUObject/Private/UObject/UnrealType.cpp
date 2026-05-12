@@ -322,3 +322,176 @@ FString FPropertyValueIterator::GetPropertyPathDebugString() const
 
 	return PropertyPath.ToString();
 }
+
+//////////////////////////////////////////////////////////////////////////
+// FPropertyChangeEventContainerKey
+
+FPropertyChangeEventContainerKey::FPropertyChangeEventContainerKey(const FProperty* Property)
+{
+	auto AsContainerProperty = [](const FProperty* Property)->const FProperty*
+	{
+		return Property && (Property->IsA<FArrayProperty>() || Property->IsA<FSetProperty>() || Property->IsA<FMapProperty>() || Property->IsA<FOptionalProperty>()) ? Property : nullptr;
+	};
+
+	check(Property);
+	const FProperty* ContainerProperty = AsContainerProperty(Property);
+	if (!ContainerProperty)
+	{
+		ContainerProperty = AsContainerProperty(Property->GetOwnerProperty());
+	}
+	if (ContainerProperty)
+	{
+		UE::FPropertyTypeNameBuilder Builder;
+		ContainerProperty->SaveTypeName(Builder);
+		TStringBuilder<256> TypeName;
+		TypeName << Builder.Build();
+
+		Key = FString::Format(TEXT("{0}|{1}"), { ContainerProperty->GetName(), TypeName.ToString() });
+	}
+}
+
+FPropertyChangeEventContainerKey::FPropertyChangeEventContainerKey(const FString& ContainerName, const UE::FPropertyTypeName& ContainerType)
+{
+	TStringBuilder<256> TypeName;
+	TypeName << ContainerType;
+
+	Key = FString::Format(TEXT("{0}|{1}"), { ContainerName, TypeName.ToString() });
+}
+
+FStringView FPropertyChangeEventContainerKey::GetContainerName() const
+{
+	int32 DelimiterIndex = INDEX_NONE;
+	if (Key.FindChar('|', DelimiterIndex))
+	{
+		return FStringView(*Key, DelimiterIndex);
+	}
+	return Key;
+}
+
+FStringView FPropertyChangeEventContainerKey::GetContainerType() const
+{
+	int32 DelimiterIndex = INDEX_NONE;
+	if (Key.FindChar('|', DelimiterIndex))
+	{
+		return FStringView(*Key + DelimiterIndex + 1);
+	}
+	return FStringView();
+}
+
+
+//////////////////////////////////////////////////////////////////////////
+// FPropertyChangedEvent
+
+FPropertyChangedEvent::FPropertyChangedEvent(FProperty* InProperty, EPropertyChangeType::Type InChangeType, TArrayView<const UObject* const> InTopLevelObjects)
+	: Property(InProperty)
+	, MemberProperty(InProperty)
+	, ChangeType(InChangeType)
+	, ObjectIteratorIndex(INDEX_NONE)
+	, ArrayIndicesPerObject()
+	, bLegacyStringIndices(false)
+	, bFilterChangedInstances(false)
+	, TopLevelObjects(InTopLevelObjects)
+{
+}
+
+void FPropertyChangedEvent::SetActiveMemberProperty(FProperty* InActiveMemberProperty)
+{
+	MemberProperty = InActiveMemberProperty;
+}
+
+void FPropertyChangedEvent::SetArrayIndexPerObject(TArrayView<const TMap<FPropertyChangeEventContainerKey, int32>> InArrayIndices)
+{
+	ArrayIndicesPerObject = InArrayIndices;
+	bLegacyStringIndices = false;
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+bool FPropertyChangedEvent::GetArrayIndicesPerObject(int32 InObjectIteratorIndex, TMap<FString, int32>& OutArrayIndicesPerObject) const
+{
+	checkf(bLegacyStringIndices, TEXT("SetArrayIndexPerObject was called with the new FPropertyChangeEventContainerKey overload. Use matching getters/setters."));
+	if (LegacyStringArrayIndices.IsValidIndex(InObjectIteratorIndex))
+	{
+		OutArrayIndicesPerObject = LegacyStringArrayIndices[InObjectIteratorIndex];
+		return true;
+	}
+	return false;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool FPropertyChangedEvent::GetArrayIndicesPerObject(int32 InObjectIteratorIndex, TMap<FPropertyChangeEventContainerKey, int32>& OutArrayIndicesPerObject) const
+{
+	checkf(!bLegacyStringIndices, TEXT("SetArrayIndexPerObject was called with the deprecated FString overload. Use matching getters/setters."));
+	if (ArrayIndicesPerObject.IsValidIndex(InObjectIteratorIndex))
+	{
+		OutArrayIndicesPerObject = ArrayIndicesPerObject[InObjectIteratorIndex];
+		return true;
+	}
+	return false;
+}
+
+int32 FPropertyChangedEvent::GetArrayIndex(const FPropertyChangeEventContainerKey& Key) const
+{
+	//default to unknown index
+	int32 Retval = -1;
+	if (!bLegacyStringIndices)
+	{
+		if (ArrayIndicesPerObject.IsValidIndex(ObjectIteratorIndex))
+		{
+			if (const int32* FoundByFullKey = ArrayIndicesPerObject[ObjectIteratorIndex].Find(Key))
+			{
+				Retval = *FoundByFullKey;
+			}
+			else if (const int32* FoundByContainerName = ArrayIndicesPerObject[ObjectIteratorIndex].Find(Key.GetContainerName()))
+			{
+				// the map keys may not have container types. try to find the key by only the name
+				Retval = *FoundByContainerName;
+			}
+			else if (Key.GetContainerType().IsEmpty())
+			{
+				UE_LOG(LogType, Warning, TEXT("FPropertyChangedEvent::GetArrayIndex was called using a key without a container type. This is both slow and bug prone. Pass an FProperty* instead."))
+				// the map keys may have container types but the provided key doens't have a type. linear search for one matching the name
+				for (const TPair<FPropertyChangeEventContainerKey, int32>& Element : ArrayIndicesPerObject[ObjectIteratorIndex])
+				{
+					if (Element.Key.GetContainerName() == Key.GetContainerName())
+					{
+						return Element.Value;
+					}
+				}
+			}
+		}
+	}
+	else if (LegacyStringArrayIndices.IsValidIndex(ObjectIteratorIndex))
+	{
+		// Deprecated setter path: keys are plain property names with no type info
+		if (const int32* Found = LegacyStringArrayIndices[ObjectIteratorIndex].Find(FString(Key.GetContainerName())))
+		{
+			Retval = *Found;
+		}
+	}
+	return Retval;
+}
+
+bool FPropertyChangedEvent::HasArchetypeInstanceChanged(UObject* InInstance) const
+{
+	return !bFilterChangedInstances || InstancesChanged.Contains(InInstance);
+}
+
+int32 FPropertyChangedEvent::GetNumObjectsBeingEdited() const
+{
+	return TopLevelObjects.Num();
+}
+
+const UObject* FPropertyChangedEvent::GetObjectBeingEdited(int32 Index) const
+{
+	return TopLevelObjects[Index];
+}
+
+FName FPropertyChangedEvent::GetPropertyName() const
+{
+	return (Property != nullptr) ? Property->GetFName() : NAME_None;
+}
+
+FName FPropertyChangedEvent::GetMemberPropertyName() const
+{
+	return (MemberProperty != nullptr) ? MemberProperty->GetFName() : NAME_None;
+}
