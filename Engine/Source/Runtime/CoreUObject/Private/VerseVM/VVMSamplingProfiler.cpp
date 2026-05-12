@@ -214,8 +214,8 @@ void FSamplingProfiler::Sample(FRunningContext Context, FOp* PC, VFrame* Frame, 
 {
 	TArray<TWriteBarrier<VUniqueString>> Callstack;
 	Context.NativeFrame()->WalkCallstackFrames(
-		Frame, Task,
-		[&Callstack](const VFrame* Frame) {
+		PC, Frame, Task,
+		[&Callstack](const FOp*, const VFrame* Frame) {
 			if (Frame->Procedure && Frame->Procedure->Name && !Frame->Procedure->Name->AsStringView().IsEmpty())
 			{
 				Callstack.Add(Frame->Procedure->Name);
