@@ -1700,9 +1700,8 @@ void FTimerManager::MaybeRegisterTransactionalCallbacks()
 		{
 			const FTimerHandle& Handle = It.Key;
 			const int32 Index = Handle.GetIndex();
-			checkf(Timers[Index].Handle == Handle, TEXT("Timers[Index].Handle = %s, Handle = %s"),
-				*Timers[Index].Handle.ToString(), *Handle.ToString());
-			if (Timers[Index].Status == ETimerStatus::ReservedForTransaction)
+			FTimerData* const Timer = FindTimer(Handle);
+			if (Timer && Timer->Status == ETimerStatus::ReservedForTransaction)
 			{
 				RemoveTimer(Handle);
 			}

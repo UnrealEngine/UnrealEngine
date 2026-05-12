@@ -1111,6 +1111,74 @@ bool FAutoRTFMTimerManagerTest::RunTest(const FString & Parameters)
 		return true;
 	});
 
+	Section(TEXT("Transact(ClearTimer(invalid-handle))"), [&] (FTimerManager& TimerManager)
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			FTimerHandle InvalidHandle;
+			TimerManager.ClearTimer(InvalidHandle);
+		});
+
+		return true;
+	});
+
+	Section(TEXT("Transact(ClearTimer(invalid-handle), Abort)"), [&] (FTimerManager& TimerManager)
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			FTimerHandle InvalidHandle;
+			TimerManager.ClearTimer(InvalidHandle);
+			AutoRTFM::AbortTransaction();
+		});
+
+		return true;
+	});
+
+	Section(TEXT("Transact(PauseTimer(invalid-handle))"), [&] (FTimerManager& TimerManager)
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			FTimerHandle InvalidHandle;
+			TimerManager.PauseTimer(InvalidHandle);
+		});
+
+		return true;
+	});
+
+	Section(TEXT("Transact(PauseTimer(invalid-handle), Abort)"), [&] (FTimerManager& TimerManager)
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			FTimerHandle InvalidHandle;
+			TimerManager.PauseTimer(InvalidHandle);
+			AutoRTFM::AbortTransaction();
+		});
+
+		return true;
+	});
+
+	Section(TEXT("Transact(UnpauseTimer(invalid-handle))"), [&] (FTimerManager& TimerManager)
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			FTimerHandle InvalidHandle;
+			TimerManager.UnPauseTimer(InvalidHandle);
+		});
+
+		return true;
+	});
+	Section(TEXT("Transact(UnpauseTimer(invalid-handle), Abort)"), [&] (FTimerManager& TimerManager)
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			FTimerHandle InvalidHandle;
+			TimerManager.UnPauseTimer(InvalidHandle);
+			AutoRTFM::AbortTransaction();
+		});
+
+		return true;
+	});
+
 	return true;
 }
 
