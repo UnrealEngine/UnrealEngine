@@ -3,8 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+
 #include "AssetEditorMode/Tools/PCGAssetEditorInteractiveTool.h"
-#include "PCGSettings.h"
 
 #include "GeometryCollection/ManagedArrayCollection.h"
 
@@ -21,8 +21,8 @@ class UPVBaseInteractiveTool : public UPCGAssetEditorInteractiveTool
 public:
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-
-	virtual void OnNodeSettingsUpdated() {}
+	
+	virtual void RequestShutdown(EToolShutdownType ShutdownType);
 
 	TObjectPtr<UWorld> GetTargetWorld();
 
@@ -36,8 +36,6 @@ public:
 	TObjectPtr<const T> GetNodeSettings() const { return CastChecked<const T>(NodeSettings); }
 
 private:
-	void OnLinkedNodeSettingsChanged(UPCGSettings* InPCGSettings, EPCGChangeType InChangeType);
-	
 	void CacheInspectedCollection();
 
 protected:

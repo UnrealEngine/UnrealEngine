@@ -29,6 +29,7 @@ enum class EPVRenderType : uint16
 	Leaf 				= 1 << 8,
 	GrafterGrid			= 1 << 9,
 	PlantProfile		= 1 << 10,
+	BoundingBoxOnly		= 1 << 11,
 
 	// Add new renter type above
 	Count

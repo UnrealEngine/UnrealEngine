@@ -51,6 +51,11 @@ void UPVColliderTransformTool::Setup()
 
 void UPVColliderTransformTool::Shutdown(EToolShutdownType ShutdownType)
 {
+	if (GEditor->IsTransactionActive())
+	{
+		GEditor->EndTransaction();
+	}
+	
 	ClearColliderPreviews();
 
 	if (CombinedGizmo)
@@ -65,15 +70,18 @@ void UPVColliderTransformTool::Shutdown(EToolShutdownType ShutdownType)
 	Super::Shutdown(ShutdownType);
 }
 
-void UPVColliderTransformTool::OnNodeSettingsUpdated()
+void UPVColliderTransformTool::OnNodeSettingsChanged(UPCGSettings* InNodeSettings, EPCGChangeType InChangeType)
 {
-	ClearColliderPreviews();
-	SetupColliderPreviews();
-	
-	if (SelectedComponentIndex != INDEX_NONE)
+	if (InChangeType == EPCGChangeType::Settings)
 	{
-		CombinedGizmo->SetVisibility(true);
-		CombinedGizmo->SetNewGizmoTransform(MeshComponents[SelectedComponentIndex]->GetComponentTransform());
+		ClearColliderPreviews();
+		SetupColliderPreviews();
+
+		if (SelectedComponentIndex != INDEX_NONE && CombinedGizmo)
+		{
+			CombinedGizmo->SetVisibility(true);
+			CombinedGizmo->ReinitializeGizmoTransform(MeshComponents[SelectedComponentIndex]->GetComponentTransform());
+		}
 	}
 }
 
@@ -150,7 +158,11 @@ void UPVColliderTransformTool::ClearColliderPreviews()
 
 void UPVColliderTransformTool::OnGizmoTransformBegin(UTransformProxy* Proxy)
 {
-	GetToolManager()->BeginUndoTransaction(NSLOCTEXT("PVColliderTransformTool", "MoveComponent", "Move Component"));
+	GEditor->BeginTransaction(NSLOCTEXT("PVColliderTransformTool", "MoveComponent", "Move Component"));
+	if (NodeSettings)
+	{
+		NodeSettings->Modify();
+	}
 }
 
 void UPVColliderTransformTool::OnGizmoTransformChanged(UTransformProxy* Proxy, FTransform NewTransform)
@@ -164,12 +176,11 @@ void UPVColliderTransformTool::OnGizmoTransformChanged(UTransformProxy* Proxy, F
 
 void UPVColliderTransformTool::OnGizmoTransformEnd(UTransformProxy* Proxy)
 {
+	GEditor->EndTransaction();
 	if (NodeSettings)
 	{
 		NodeSettings->PostEditChange();
 	}
-
-	GetToolManager()->EndUndoTransaction();
 }
 
 #undef LOCTEXT_NAMESPACE

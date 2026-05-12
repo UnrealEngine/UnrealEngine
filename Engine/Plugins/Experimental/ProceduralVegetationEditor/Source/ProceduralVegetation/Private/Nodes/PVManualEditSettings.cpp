@@ -37,6 +37,20 @@ FPCGDataTypeIdentifier UPVManualEditSettings::GetOutputPinTypeIdentifier() const
 	return FPCGDataTypeIdentifier{FPVDataTypeInfoGrowth::AsId()};
 }
 
+#if WITH_EDITOR
+void UPVManualEditSettings::ClearTranformations()
+{
+	ManualEditSettings.RelativeOffsets.Init(FVector3f::ZeroVector, ManualEditSettings.RelativeOffsets.Num());
+	OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::ExternalModification);
+}
+
+void UPVManualEditSettings::ClearRemovals()
+{
+	ManualEditSettings.RemovedPoints.Init(false, ManualEditSettings.RemovedPoints.Num());
+	OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::ExternalModification);
+}
+#endif // WITH_EDITOR
+
 FPCGElementPtr UPVManualEditSettings::CreateElement() const
 {
 	return MakeShared<FPVManualEditElement>();
@@ -90,7 +104,7 @@ bool FPVManualEditElement::ExecuteInternal(FPCGContext* InContext) const
 					return INDEX_NONE;
 				};
 
-			const TArray<FVector3f>& Offsets = InputSettings->SkeletonEditSettings.RelativeOffsets;
+			const TArray<FVector3f>& Offsets = InputSettings->ManualEditSettings.RelativeOffsets;
 
 			const int32* MaxBudNumber = Algo::MaxElement(PointFacade.GetBudNumbersAttribute());
 			if (MaxBudNumber && Offsets.Num() >= *MaxBudNumber + 1)
@@ -131,7 +145,7 @@ bool FPVManualEditElement::ExecuteInternal(FPCGContext* InContext) const
 				}
 			}
 
-			TArray<bool> RemovedPoints = InputSettings->SkeletonEditSettings.RemovedPoints;
+			TArray<bool> RemovedPoints = InputSettings->ManualEditSettings.RemovedPoints;
 
 			TArray<bool> PointsToRemove;
 			TArray<bool> BranchesToRemove;

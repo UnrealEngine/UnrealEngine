@@ -4,6 +4,7 @@
 
 #include "PrimitiveDrawInterface.h"
 #include "ProceduralVegetationEditorModule.h"
+#include "PVEditorCommon.h"
 #include "PVEditorSettings.h"
 
 #include "Components/DynamicMeshComponent.h"
@@ -24,7 +25,6 @@
 #include "UObject/ConstructorHelpers.h"
 
 UPVSkeletonVisualizerComponent::UPVSkeletonVisualizerComponent()
-	: SkeletonCollection(nullptr)
 {
 	bAutoActivate = true;
 	bTickInEditor = true;
@@ -32,97 +32,49 @@ UPVSkeletonVisualizerComponent::UPVSkeletonVisualizerComponent()
 	bUseEditorCompositing = true;
 	SetGenerateOverlapEvents(false);
 	SetIgnoreStreamingManagerUpdate(true);
-	
+
 	bUseMeshPreview = GetDefault<UPVEditorSettings>()->bUseMeshSkeletonPreview;
 
 	BBox = FBox(ForceInit);
 	Bounds = FBoxSphereBounds(FVector::ZeroVector, FVector::OneVector, 1);
 
-	PointSphereISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("PointSpheresISM"));
-	PointSphereISM->SetupAttachment(this);
-	PointSphereISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PointMeshInstancer = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("PointSpheresISM"));
+	PointMeshInstancer->SetupAttachment(this);
+	PointMeshInstancer->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PointMeshInstancer->SetNumCustomDataFloats(3);
+	PointMeshInstancer->bHasPerInstanceHitProxies = true;
+	
 	// Sphere asset mesh-space radius = 50; instances are scaled by pscale/50 so world-space radius == pscale
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMeshFinder(TEXT("/Engine/BasicShapes/Sphere"));
 	if (SphereMeshFinder.Succeeded())
 	{
-		PointSphereISM->SetStaticMesh(SphereMeshFinder.Object);
+		PointMeshInstancer->SetStaticMesh(SphereMeshFinder.Object);
 	}
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SphereMat(TEXT("/ProceduralVegetationEditor/Materials/FoliageAttachmentPointMaterial.FoliageAttachmentPointMaterial"));
-	if (SphereMat.Succeeded())
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> PointMaterial(
+			TEXT("/ProceduralVegetationEditor/Materials/PointMaterial.PointMaterial")
+		);
+	if (PointMaterial.Succeeded())
 	{
-		PointSphereISM->SetMaterial(0, SphereMat.Object);
+		PointMeshInstancer->SetMaterial(0, PointMaterial.Object);
 	}
+	
+	PreviewMeshComponent = CreateDefaultSubobject<UDynamicMeshComponent>(TEXT("PreviewMesh"));
+	PreviewMeshComponent->SetupAttachment(this);
+	PreviewMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PreviewMeshComponent->SetEnableFlatShading(true);
+	PreviewMeshComponent->SetNumMaterials(1);
 
-	EdgeCylinderMeshComp = CreateDefaultSubobject<UDynamicMeshComponent>(TEXT("EdgeCylinders"));
-	EdgeCylinderMeshComp->SetupAttachment(this);
-	EdgeCylinderMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> CylMat(TEXT("/ProceduralVegetationEditor/Materials/PreviewTrunkMaterial.PreviewTrunkMaterial"));
-	if (CylMat.Succeeded())
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> EdgeMaterial(
+		TEXT("/ProceduralVegetationEditor/Materials/PreviewTrunkMaterial.PreviewTrunkMaterial"));
+	if (EdgeMaterial.Succeeded())
 	{
-		EdgeCylinderMeshComp->SetOverrideRenderMaterial(CylMat.Object);
+		PreviewMeshComponent->SetMaterial(0, EdgeMaterial.Object);
 	}
 }
 
 const FManagedArrayCollection* UPVSkeletonVisualizerComponent::GetCollection() const
 {
 	return SkeletonCollection;
-}
-
-static void AppendTaperedCylinder(
-	UE::Geometry::FDynamicMesh3& Mesh,
-	const FVector& PosA, const FVector& PosB,
-	float RadiusA, float RadiusB,
-	const FVector3f& ColorA, const FVector3f& ColorB,
-	int32 NumSides = 6)
-{
-	const FVector Dir = PosB - PosA;
-	if (Dir.IsNearlyZero())
-	{
-		return;
-	}
-
-	FVector AxisX, AxisY;
-	Dir.GetSafeNormal().FindBestAxisVectors(AxisX, AxisY);
-
-	UE::Geometry::FDynamicMeshColorOverlay* ColorOverlay = Mesh.HasAttributes() ? Mesh.Attributes()->PrimaryColors() : nullptr;
-
-	TArray<int32> BotVerts, TopVerts;
-	TArray<int32> BotColorEls, TopColorEls;
-	BotVerts.Reserve(NumSides);
-	TopVerts.Reserve(NumSides);
-	BotColorEls.Reserve(NumSides);
-	TopColorEls.Reserve(NumSides);
-
-	for (int32 i = 0; i < NumSides; ++i)
-	{
-		const float Angle = 2.0f * UE_PI * float(i) / float(NumSides);
-		const FVector Radial = FMath::Cos(Angle) * AxisX + FMath::Sin(Angle) * AxisY;
-
-		BotVerts.Add(Mesh.AppendVertex(FVector3d(PosA + RadiusA * Radial)));
-		TopVerts.Add(Mesh.AppendVertex(FVector3d(PosB + RadiusB * Radial)));
-
-		if (ColorOverlay)
-		{
-			BotColorEls.Add(ColorOverlay->AppendElement(FVector4f(ColorA.X, ColorA.Y, ColorA.Z, 1.0f)));
-			TopColorEls.Add(ColorOverlay->AppendElement(FVector4f(ColorB.X, ColorB.Y, ColorB.Z, 1.0f)));
-		}
-	}
-
-	for (int32 i = 0; i < NumSides; ++i)
-	{
-		const int32 Next = (i + 1) % NumSides;
-
-		// Outward-facing winding: CCW when viewed from outside the cylinder
-		const int32 Tri1 = Mesh.AppendTriangle(BotVerts[i], BotVerts[Next], TopVerts[i]);
-		const int32 Tri2 = Mesh.AppendTriangle(BotVerts[Next], TopVerts[Next], TopVerts[i]);
-
-		if (ColorOverlay && Tri1 >= 0 && Tri2 >= 0)
-		{
-			ColorOverlay->SetTriangle(Tri1, UE::Geometry::FIndex3i(BotColorEls[i], BotColorEls[Next], TopColorEls[i]));
-			ColorOverlay->SetTriangle(Tri2, UE::Geometry::FIndex3i(BotColorEls[Next], TopColorEls[Next], TopColorEls[i]));
-		}
-	}
 }
 
 void UPVSkeletonVisualizerComponent::SetCollection(const FManagedArrayCollection* const InSkeletonCollection)
@@ -132,74 +84,122 @@ void UPVSkeletonVisualizerComponent::SetCollection(const FManagedArrayCollection
 		return;
 	}
 
-	const PV::Facades::FBranchFacade BranchFacade(*InSkeletonCollection);
-	const PV::Facades::FPointFacade PointFacade(*InSkeletonCollection);
+	SkeletonCollection = InSkeletonCollection;
+	RebuildSkeleton();
+}
+
+void UPVSkeletonVisualizerComponent::RebuildSkeleton()
+{
+	if (!SkeletonCollection)
+	{
+		return;
+	}
+	
+	const PV::Facades::FBranchFacade BranchFacade(*SkeletonCollection);
+	const PV::Facades::FPointFacade PointFacade(*SkeletonCollection);
 	if (!BranchFacade.IsValid() || !PointFacade.IsValid())
 	{
 		UE_LOGF(LogProceduralVegetationEditor, Error, "Failed to setup data viewport, Collection data is not valid for Procedural Vegetation.");
 		return;
 	}
 
-	SkeletonCollection = InSkeletonCollection;
-
 	TArray<FLinearColor> PointColors = GetVisualizationColors();
+	const FLinearColor DefaultColor = GetDefault<UPVEditorSettings>()->SkeletonDefaultColor;
 
 	const TManagedArray<FVector3f>& PointsPositions = PointFacade.GetPositions();
 
 	Flush();
-	InitBounds();
+	
+	PointMeshInstancer->ClearInstances();
+	InstanceToPointData.Reset(PointsPositions.Num());
+
+	const bool bHasVisualizationMode = CurrentVisualizationMode != ESkeletonVisualizationModes::None;
 
 	if (bUseMeshPreview)
 	{
 		const TManagedArray<float>& PointScales = PointFacade.GetPointScales();
 
-		PointSphereISM->SetVisibility(true);
-		EdgeCylinderMeshComp->SetVisibility(true);
-		PointSphereISM->ClearInstances();
+		PointMeshInstancer->SetVisibility(true);
+		PreviewMeshComponent->SetVisibility(true);
 
-		// Points as instanced spheres — sphere mesh has mesh-space radius 50, so scale by pscale/50
-		PointSphereISM->SetNumCustomDataFloats(3);
-		for (int32 PointIndex = 0; PointIndex < PointFacade.GetElementCount(); ++PointIndex)
-		{
-			const FVector Pos(PointsPositions[PointIndex]);
-			BBox += Pos;
-			const float Scale = (PointScales[PointIndex] / 50.0f) * 1.1f;
-			const int32 InstanceId = PointSphereISM->AddInstance(FTransform(FRotator::ZeroRotator, Pos, FVector(Scale)), /*bWorldSpace=*/false);
+		UE::Geometry::FDynamicMesh3 PreviewMesh;
 
-			PointSphereISM->SetCustomDataValue(InstanceId, 0, PointColors[PointIndex].R, false);
-			PointSphereISM->SetCustomDataValue(InstanceId, 1, PointColors[PointIndex].G, false);
-			PointSphereISM->SetCustomDataValue(InstanceId, 2, PointColors[PointIndex].B, false);
-		}
-		PointSphereISM->MarkRenderStateDirty();
+		PreviewMesh.EnableAttributes();
+		PreviewMesh.Attributes()->EnableMaterialID();
+		PreviewMesh.Attributes()->EnablePrimaryColors();
+		
+		EdgeMeshGenerator = MakeUnique<PV::Visualizations::FPVEdgeMeshGenerator>(&PreviewMesh);
+		
+		auto& BranchIndexAttribute = PV::EditorCommon::BranchIndexAttribute.GetOrAttachAttribute(PreviewMesh);
+		auto& BranchPointIndexAttribute = PV::EditorCommon::BranchPointIndexAttribute.GetOrAttachAttribute(PreviewMesh);
 
-		// Edges as tapered cylinders with vertex colors via primary color overlay
-		UE::Geometry::FDynamicMesh3 EdgeMesh;
-		EdgeMesh.EnableAttributes();
-		EdgeMesh.Attributes()->EnablePrimaryColors();
-
+		PV::Visualizations::FPVAppendMeshResult AppendMeshResult;
 		for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
 		{
 			const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-			for (int32 BranchPointIndex = 1; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
-			{
-				const int32 IndexA = BranchPoints[BranchPointIndex - 1];
-				const int32 IndexB = BranchPoints[BranchPointIndex];
+			bool bIsTrunk = BranchFacade.IsTrunk(BranchIndex);
 
-				AppendTaperedCylinder(
-					EdgeMesh,
-					FVector(PointsPositions[IndexA]), FVector(PointsPositions[IndexB]),
-					PointScales[IndexA], PointScales[IndexB],
-					FVector3f(PointColors[IndexA]), FVector3f(PointColors[IndexB])
-				);
+			FTransform PreviousTransform;
+			FLinearColor PreviousColor = FLinearColor::White;
+			for (int32 BranchPointIndex = 0; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
+			{
+				const int32 IndexA = BranchPoints[BranchPointIndex];
+				const int32 PointBudNumber = PointFacade.GetBudNumber(IndexA);
+				FVector PositionA = FVector(PointsPositions[IndexA]);
+				if (OnDrawPoint.IsBound())
+				{
+					if (!OnDrawPoint.Execute(PointBudNumber, PositionA))
+					{
+						break;
+					}
+				}
+
+				BBox += PositionA;
+				const FVector PointScaleA = FVector(FMath::Max(PointScales[IndexA], PV::EditorCommon::PointMinScale));
+				const FLinearColor ColorA = bHasVisualizationMode ? PointColors[IndexA] : DefaultColor;
+				FTransform TransformA(FQuat::Identity, PositionA, PointScaleA);
+
+				if (bIsTrunk || BranchPointIndex != 0)
+				[[likely]]
+				{
+					const int32 InstanceIndex = PointMeshInstancer->AddInstance(TransformA.GetScaled(PV::EditorCommon::PointScaleBias / 50.0f));
+					PointMeshInstancer->SetCustomDataValue(InstanceIndex, 0, ColorA.R, false);
+					PointMeshInstancer->SetCustomDataValue(InstanceIndex, 1, ColorA.G, false);
+					PointMeshInstancer->SetCustomDataValue(InstanceIndex, 2, ColorA.B, false);
+					InstanceToPointData.Insert({BranchIndex, BranchPointIndex}, InstanceIndex);
+				}
+
+				if (BranchPointIndex - 1 >= 0)
+				[[likely]]
+				{
+					const FVector Dir = PositionA - PreviousTransform.GetLocation();
+					FQuat Rotation = FRotationMatrix::MakeFromZ(Dir).ToQuat();
+					TransformA.SetRotation(Rotation);
+					PreviousTransform.SetRotation(Rotation);
+
+					AppendMeshResult = EdgeMeshGenerator->AddToMesh(PreviousTransform, TransformA, PreviousColor, ColorA);
+					for (const int32 VertexID : AppendMeshResult.VertexIDs)
+					{
+						BranchIndexAttribute.SetValue(VertexID, BranchIndex);
+						BranchPointIndexAttribute.SetValue(VertexID, BranchPointIndex - 1);
+					}
+				}
+
+				PreviousTransform = TransformA;
+				PreviousColor = ColorA;
 			}
 		}
-
-		EdgeCylinderMeshComp->SetMesh(MoveTemp(EdgeMesh));
+		
+		PointMeshInstancer->MarkRenderStateDirty();
+		PreviewMeshComponent->SetMesh(MoveTemp(PreviewMesh));
+		if (bBuildOctree)
+		{
+			EdgeMeshOctree.SetMesh(PreviewMeshComponent->GetMesh());
+		}
 	}
 	else
 	{
-		PointSphereISM->SetVisibility(false);
-		EdgeCylinderMeshComp->SetVisibility(false);
+		PreviewMeshComponent->SetVisibility(false);
 
 		// Draw lines via UPVLineBatchComponent
 		for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
@@ -211,12 +211,39 @@ void UPVSkeletonVisualizerComponent::SetCollection(const FManagedArrayCollection
 			{
 				const int32 PointIndex = BranchPoints[BranchPointIndex];
 				const FVector CurrentPosition = FVector(PointsPositions[PointIndex]);
-				AddLine(PreviousPosition, CurrentPosition, PointColors[PointIndex], ESceneDepthPriorityGroup::SDPG_World, EPointDrawSettings::End);
+				const FLinearColor PointColor = bHasVisualizationMode ? PointColors[PointIndex] : DefaultColor;
+				AddLine(PreviousPosition, CurrentPosition, PointColor, ESceneDepthPriorityGroup::SDPG_World, EPointDrawSettings::End);
 				PreviousPosition = CurrentPosition;
 				BBox += CurrentPosition;
 			}
 		}
 	}
+}
+
+TObjectPtr<UDynamicMeshComponent> UPVSkeletonVisualizerComponent::GetDynamicMeshComponent() const
+{
+	return PreviewMeshComponent;
+}
+
+const UE::Geometry::FDynamicMeshAABBTree3& UPVSkeletonVisualizerComponent::GetDynamicMeshOctree() const
+{
+	return EdgeMeshOctree;
+}
+
+TObjectPtr<UInstancedStaticMeshComponent> UPVSkeletonVisualizerComponent::GetPointMeshInstancerComponent() const
+{
+	return PointMeshInstancer;
+}
+
+bool UPVSkeletonVisualizerComponent::GetPointDataFromInstanceIndex(const int32 InstanceIndex, int32& BranchIndex, int32& BranchPointIndex)
+{
+	if (InstanceToPointData.IsValidIndex(InstanceIndex))
+	{
+		BranchIndex = InstanceToPointData[InstanceIndex].Get<0>();
+		BranchPointIndex = InstanceToPointData[InstanceIndex].Get<1>();
+		return true;
+	}
+	return false;
 }
 
 ESkeletonVisualizationModes UPVSkeletonVisualizerComponent::GetVisualizationMode() const
@@ -226,19 +253,49 @@ ESkeletonVisualizationModes UPVSkeletonVisualizerComponent::GetVisualizationMode
 
 void UPVSkeletonVisualizerComponent::SetVisualizationMode(ESkeletonVisualizationModes InMode)
 {
-	CurrentVisualizationMode = InMode;
-	SetCollection(GetCollection());
+	if (CurrentVisualizationMode != InMode)
+	{
+		CurrentVisualizationMode = InMode;
+		RebuildSkeleton();
+	}
 }
+
 
 void UPVSkeletonVisualizerComponent::SetUseMeshPreview(bool bInUseMeshPreview)
 {
-	bUseMeshPreview = bInUseMeshPreview;
-	SetCollection(GetCollection());
+	if (bUseMeshPreview != bInUseMeshPreview)
+	{
+		bUseMeshPreview = bInUseMeshPreview;
+		RebuildSkeleton();
+	}
 }
 
 bool UPVSkeletonVisualizerComponent::IsUsingMeshPreview() const
 {
 	return bUseMeshPreview;
+}
+
+bool UPVSkeletonVisualizerComponent::HasOctree() const
+{
+	return bBuildOctree && EdgeMeshOctree.GetMesh();
+}
+
+void UPVSkeletonVisualizerComponent::SetBuildOctree(const bool bInBuildOctree)
+{
+	if (bBuildOctree == bInBuildOctree)
+	{
+		return;
+	}
+	if (bInBuildOctree && PreviewMeshComponent && PreviewMeshComponent->GetMesh())
+	{
+		EdgeMeshOctree.SetMesh(PreviewMeshComponent->GetMesh(), true);
+		bBuildOctree = true;
+	}
+	else
+	{
+		EdgeMeshOctree.SetMesh(nullptr, false);
+		bBuildOctree = false;
+	}
 }
 
 TArray<FLinearColor> UPVSkeletonVisualizerComponent::GetVisualizationColors() const

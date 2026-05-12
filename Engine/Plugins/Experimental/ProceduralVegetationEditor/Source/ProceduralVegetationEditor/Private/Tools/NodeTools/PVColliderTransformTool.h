@@ -30,12 +30,12 @@ public:
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType ShutdownType) override;
 	
-	virtual void OnNodeSettingsUpdated() override;
-
 	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
 	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 protected:
+	virtual void OnNodeSettingsChanged(UPCGSettings* InNodeSettings, EPCGChangeType InChangeType) override;
+	
 	void SetupColliderPreviews();
 	void ClearColliderPreviews();
 

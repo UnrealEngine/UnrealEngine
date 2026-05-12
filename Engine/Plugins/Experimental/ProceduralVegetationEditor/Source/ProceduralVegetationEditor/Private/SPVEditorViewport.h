@@ -28,7 +28,8 @@ enum class EPVVisualizationMode : uint8
 	FoliageMesh						UMETA(DisplayName = "Foliage + Mesh"),
 	FoliageAttachmentMesh			UMETA(DisplayName = "Foliage attachments + Mesh"),
 	BonesMesh						UMETA(DisplayName = "Bones + Mesh"),
-	GraftsGrid						UMETA(DisplayName = "Grafts grid")
+	GraftsGrid						UMETA(DisplayName = "Grafts grid"),
+	BoundingBoxOnly					UMETA(Hidden, DisplayName = "Bounding Box Only")
 };
 
 struct FLegendData
@@ -79,6 +80,7 @@ public:
 	void Construct(const FArguments& InArgs);
 	FToolMenuEntry CreateSettingsToolbarMenu();
 	FToolMenuEntry CreateVisualizationModeToolbarMenu();
+	void CreatePointDataSettingsMenu(UToolMenu* InPointDataSubMenu);
 
 	void OnNodeInspectionChanged(IPVRenderSettings* InSettings);
 	void ClearNodeInspection();

@@ -5,6 +5,7 @@
 #include "AdvancedPreviewScene.h"
 #include "AdvancedPreviewSceneMenus.h"
 #include "AssetEditorViewportLayout.h"
+#include "EditorViewportCommands.h"
 #include "PCGEditorSettings.h"
 #include "PVEditorCommands.h"
 #include "PVEditorSettings.h"
@@ -35,6 +36,8 @@
 #include "Visualizations/PVScaleVisualizationComponent.h"
 
 #include "Widgets/SPVGradientBox.h"
+#include "ISinglePropertyView.h"
+#include "PropertyEditorModule.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Views/SListView.h"
@@ -134,7 +137,8 @@ TSharedPtr<SWidget> SPVEditorViewport::BuildViewportToolbar()
 	{
 		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(ToolbarName, /*Parent=*/NAME_None, EMultiBoxType::SlimHorizontalToolBar);
 		Menu->StyleName = "ViewportToolbar";
-		Menu->AddSection("Left");
+		FToolMenuSection& LeftSection = Menu->AddSection("Left");
+		LeftSection.AddEntry(UE::UnrealEd::CreateSnappingSubmenu());
 
 		FToolMenuSection& RightSection = Menu->AddSection("Right");
 		RightSection.Alignment = EToolMenuSectionAlign::Last;
@@ -714,7 +718,10 @@ TArray<EPVRenderType> VisualizationModeToRenderModes(EPVVisualizationMode InMode
 		return {EPVRenderType::PointData, EPVRenderType::FoliageAttachments};
 
 	case EPVVisualizationMode::GraftsGrid:
-		return { EPVRenderType::GrafterGrid};
+		return {EPVRenderType::GrafterGrid};
+
+	case EPVVisualizationMode::BoundingBoxOnly:
+		return {EPVRenderType::BoundingBoxOnly};
 
 	default:
 		return TArray<EPVRenderType>{};
@@ -752,14 +759,16 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 								LOCTEXT("FoliageVisualizationModeSelectionSectionLabel", "Visualization modes")
 							);
 
-							UEnum* EnumPtr = StaticEnum<EPVVisualizationMode>();
-
-							if (EnumPtr)
+							if (const UEnum* EnumPtr = StaticEnum<EPVVisualizationMode>())
 							{
 								for (int32 i = 0; i < EnumPtr->NumEnums() - 1; i++) // last entry is _MAX or hidden
 								{
 									FText ModeName = EnumPtr->GetDisplayNameTextByIndex(i);
 									const EPVVisualizationMode Mode = static_cast<EPVVisualizationMode>(EnumPtr->GetValueByIndex(i));
+									if (Mode == EPVVisualizationMode::BoundingBoxOnly)
+									{
+										continue;
+									}
 
 									const FUIAction Action = FUIAction(
 										FExecuteAction::CreateSPLambda(this, [this, Mode]
@@ -796,41 +805,7 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 											NAME_None,
 											ModeName,
 											FText::GetEmpty(),
-											FNewToolMenuChoice(FNewToolMenuDelegate::CreateSPLambda(this,
-												[this](UToolMenu* PointDataSubMenu)
-													{
-														FToolMenuSection& PointDataSettingsSection = PointDataSubMenu->FindOrAddSection(
-															"PointDataSettingsSection",
-															LOCTEXT("PointDataSettingsSectionLabel", "Point Data Settings")
-														);
-														PointDataSettingsSection.AddMenuEntry(
-															"UseMeshSkeletonPreview",
-															LOCTEXT("UseMeshSkeletonPreviewLabel", "Mesh Preview"),
-															LOCTEXT("UseMeshSkeletonPreviewTooltip",
-																"Show skeleton as mesh geometry (spheres + cylinders) instead of lines"),
-															FSlateIcon(),
-															FUIAction(
-																FExecuteAction::CreateLambda([this]
-																	{
-																		UPVEditorSettings* Settings = GetMutableDefault<UPVEditorSettings>();
-																		Settings->bUseMeshSkeletonPreview = !Settings->bUseMeshSkeletonPreview;
-																		Settings->SaveConfig();
-																		if (SkeletonVisualizerComponent)
-																		{
-																			SkeletonVisualizerComponent->SetUseMeshPreview(
-																				Settings->bUseMeshSkeletonPreview);
-																		}
-																	}),
-																FCanExecuteAction(),
-																FIsActionChecked::CreateLambda([this]
-																	{
-																		return GetDefault<UPVEditorSettings>()->bUseMeshSkeletonPreview;
-																	})
-															),
-															EUserInterfaceActionType::ToggleButton
-														);
-													}
-											)),
+											FNewToolMenuDelegate::CreateSP(this, &SPVEditorViewport::CreatePointDataSettingsMenu),
 											Action,
 											EUserInterfaceActionType::RadioButton
 										);
@@ -856,8 +831,7 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 								FNewToolMenuDelegate::CreateSPLambda(this,
 									[this](UToolMenu* SubMenu)
 										{
-											UEnum* EnumPtr = StaticEnum<ESkeletonVisualizationModes>();
-											if (EnumPtr)
+											if (const UEnum* EnumPtr = StaticEnum<ESkeletonVisualizationModes>())
 											{
 												for (int32 i = 0; i < EnumPtr->NumEnums() - 1; i++)
 												{
@@ -914,6 +888,66 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 			}
 		)
 	);
+}
+
+void SPVEditorViewport::CreatePointDataSettingsMenu(UToolMenu* InPointDataSubMenu)
+{
+	FToolMenuSection& PointDataSettingsSection = InPointDataSubMenu->FindOrAddSection(
+		"PointDataSettingsSection",
+		LOCTEXT("PointDataSettingsSectionLabel", "Point Data Settings")
+	);
+	PointDataSettingsSection.AddMenuEntry(
+		"UseMeshSkeletonPreview",
+		LOCTEXT("UseMeshSkeletonPreviewLabel", "Mesh Preview"),
+		LOCTEXT("UseMeshSkeletonPreviewTooltip", "Show skeleton as mesh geometry (spheres + cylinders) instead of lines"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateSPLambda(this, [this]
+				{
+					UPVEditorSettings* Settings = GetMutableDefault<UPVEditorSettings>();
+					Settings->bUseMeshSkeletonPreview = !Settings->bUseMeshSkeletonPreview;
+					Settings->SaveConfig();
+					if (SkeletonVisualizerComponent)
+					{
+						SkeletonVisualizerComponent->SetUseMeshPreview(Settings->bUseMeshSkeletonPreview);
+					}
+				}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSPLambda(this, [this]
+				{
+					return GetDefault<UPVEditorSettings>()->bUseMeshSkeletonPreview;
+				})
+		),
+		EUserInterfaceActionType::ToggleButton
+	);
+	FSinglePropertyParams Params;
+	Params.NamePlacement = EPropertyNamePlacement::Hidden;
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	const TSharedPtr<ISinglePropertyView> ColorView = PropertyEditorModule.CreateSingleProperty(
+		GetMutableDefault<UPVEditorSettings>(),
+		GET_MEMBER_NAME_CHECKED(UPVEditorSettings, SkeletonDefaultColor),
+		Params
+	);
+	if (ColorView.IsValid())
+	{
+		ColorView->SetOnPropertyValueChanged(FSimpleDelegate::CreateSPLambda(
+			this,
+			[this]()
+				{
+					UPVEditorSettings* Settings = GetMutableDefault<UPVEditorSettings>();
+					Settings->SaveConfig();
+					if (SkeletonVisualizerComponent)
+					{
+						SkeletonVisualizerComponent->RebuildSkeleton();
+					}
+				}
+		));
+		PointDataSettingsSection.AddEntry(FToolMenuEntry::InitWidget(
+			"SkeletonDefaultColor",
+			ColorView.IsValid() ? ColorView.ToSharedRef() : SNullWidget::NullWidget,
+			LOCTEXT("SkeletonDefaultColorLabel", "Skeleton Default Color")
+		));
+	}
 }
 
 void SPVEditorViewport::OnVisualizationModeChanged(EPVVisualizationMode InMode)
