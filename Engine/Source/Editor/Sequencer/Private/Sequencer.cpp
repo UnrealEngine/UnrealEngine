@@ -9031,21 +9031,26 @@ FSequencer::EPasteResult FSequencer::PasteSections(const FString& TextToImport, 
 	TArray<int32> TrackRowIndices;
 	for (TSharedRef<FViewModel> Node : SelectedNodes)
 	{
-		if (ITrackExtension* TrackNode = Node->CastThis<ITrackExtension>())
-		{
-			UMovieSceneTrack* TrackForNode = TrackNode->GetTrack();
-			if (TrackForNode)
-			{
-				Tracks.Add(TrackForNode);
-			}
-		}
-		else if (ITrackRowExtension* TrackRowNode = Node->CastThis<ITrackRowExtension>())
+		// A node that implements both ITrackExtension and ITrackRowExtension (for example,
+		// the Animation Mixer layer model, which behaves as both a track owner and a track row)
+		// must be treated as a row so the paste lands on the selected row rather than on
+		// whatever row the source sections originally came from.
+		ITrackRowExtension* TrackRowNode = Node->CastThis<ITrackRowExtension>();
+		if (TrackRowNode)
 		{
 			UMovieSceneTrack* TrackForNode = TrackRowNode->GetParentTrack();
 			if (TrackForNode)
 			{
 				Tracks.Add(TrackForNode);
 				TrackRowIndices.Add(TrackRowNode->GetRowIndex());
+			}
+		}
+		else if (ITrackExtension* TrackNode = Node->CastThis<ITrackExtension>())
+		{
+			UMovieSceneTrack* TrackForNode = TrackNode->GetTrack();
+			if (TrackForNode)
+			{
+				Tracks.Add(TrackForNode);
 			}
 		}
 	}
