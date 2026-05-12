@@ -77,6 +77,10 @@ namespace UE::ControlRigEditor
 					Settings->HoveredColor.A = FMath::Clamp(Value, 0.f, 1.f);
 					FPropertyChangedEvent Event(HoveredProperty, ChangeType);
 					Settings->OnSettingChanged().Broadcast(Settings, Event);
+					if (ChangeType == EPropertyChangeType::ValueSet)
+					{
+						Settings->SaveConfig();
+					}
 				}
 			};
 			
