@@ -18,6 +18,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/StaticMesh.h"
 #include "Misc/CoreMisc.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 
 
 namespace UE::MetaHuman
@@ -374,6 +375,45 @@ static void ProcessSkeletalMeshes(
 				GroomBuildOutput.Bindings.Add(CharacterBinding);
 
 				CharacterBinding->SetTargetSkeletalMesh(Mesh);
+
+				// Reset MatchingSection to 0 for preview builds if the target mesh doesn't have the requested material section at all LODs.
+				// This is only applicable to Eyelashes which are bound to section 8 (eyes) while all other grooms are bound to secition 0 (face).
+				// This avoids spurious LogHairStrands warnings during the binding build.
+				// The builder already falls back to section 0, so the visual result is not changed at all.
+				if (const int32 MatchingSection = CharacterBinding->GetMatchingSection();
+					MatchingSection > 0 && Mesh->GetLODNum() > 0)
+				{
+					const FSkeletalMeshRenderData* RenderData = Mesh->GetResourceForRendering();
+					if (RenderData)
+					{
+						bool bSectionMissingInSomeLOD = false;
+						for (int32 LODIndex = 0; LODIndex < RenderData->LODRenderData.Num(); ++LODIndex)
+						{
+							const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
+							bool bFound = false;
+							for (const FSkelMeshRenderSection& Section : LODData.RenderSections)
+							{
+								if (Section.MaterialIndex == static_cast<uint16>(MatchingSection))
+								{
+									bFound = true;
+									break;
+								}
+							}
+							if (!bFound)
+							{
+								bSectionMissingInSomeLOD = true;
+								break;
+							}
+						}
+
+						if (bSectionMissingInSomeLOD)
+						{
+							// Set the default section to avoid warning.
+							// This only affects the transient duplicated binding used for preview. The original shipped binding asset is untouched.
+							CharacterBinding->SetMatchingSection(0);
+						}
+					}
+				}
 
 				// Kick off the async binding build for preview builds
 				// 
