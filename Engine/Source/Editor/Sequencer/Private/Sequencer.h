@@ -94,26 +94,28 @@ namespace UE
 {
 	namespace MovieScene
 	{
-
 		struct FInitialValueCache;
-
 	} // namespace MovieScene
 
 	namespace Sequencer
 	{
-	class SSequencerWrapperWidget;
-
-	struct FViewModelTypeID;
 		class FSequenceModel;
 		class FSequencerEditorViewModel;
 		class FSequencerEditorViewModelImpl;
-		class FViewModel;
 		class FSequencerSelection;
+		class FViewModel;
+		class SSequencerWrapperWidget;
+		struct FViewModelTypeID;
+
+		namespace ToolableTimeline
+		{
+			class FToolableTimeline;
+		} // namespace ToolableTimeline
 
 		namespace SimpleView
 		{
 			class FSimpleViewTimeline;
-		}
+		} // namespace SimpleView
 
 	} // namespace Sequencer
 } // namespace UE
@@ -131,6 +133,8 @@ class FSequencer final
 	, private UE::MovieScene::FCameraCutViewTargetCacheCapability
 {
 	using FViewModel = UE::Sequencer::FViewModel;
+
+	friend class UE::Sequencer::ToolableTimeline::FToolableTimeline;
 
 public:
 	SEQUENCER_API static const FName SelectionDrawerId;
@@ -544,8 +548,8 @@ public:
 
 	bool CanAddTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel = EMovieSceneTransformChannel::All) const;
 	bool CanDeleteTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel = EMovieSceneTransformChannel::All) const;
-	void OnAddTransformKeysForSelectedObjects(const EMovieSceneTransformChannel Channel);
-	void OnDeleteTransformKeysForSelectedObjects(const EMovieSceneTransformChannel Channel);
+	void OnAddTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel);
+	void OnDeleteTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel);
 
 	void OnTogglePilotCamera();
 	bool IsPilotCamera() const;
@@ -1152,6 +1156,9 @@ public:
 	void AddFolder();
 
 private:
+
+	bool CanAddTransformKeysForSelectedObjectsInternal(const EMovieSceneTransformChannel InChannel = EMovieSceneTransformChannel::All) const;
+	void AddTransformKeysForSelectedObjectsInternal(const EMovieSceneTransformChannel InChannel);
 
 	/** Updates viewport clients' actor locks if they relate to sequencer cameras */
 	void UpdateLevelViewportClientsActorLocks();

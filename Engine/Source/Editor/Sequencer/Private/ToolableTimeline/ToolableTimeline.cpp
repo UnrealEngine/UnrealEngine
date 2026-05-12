@@ -14,6 +14,7 @@
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "ScopedTransaction.h"
+#include "Selection.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"
 #include "SequencerSelectedKey.h"
@@ -94,6 +95,12 @@ TSet<TWeakViewModelPtr<FChannelModel>> GetChannelModelsToKey(const FToolableTime
 	}
 
 	return OutChannelModels;
+}
+
+bool HasSelectedActorsForAddKey()
+{
+	USelection* const ActorSelection = GEditor ? GEditor->GetSelectedActors() : nullptr;
+	return ActorSelection && ActorSelection->Num() > 0;
 }
 
 bool IsValidFilteredInNode(const TViewModelPtr<IOutlinerExtension>& InNode)
@@ -929,8 +936,27 @@ bool FToolableTimeline::HasToolRangeKeys() const
 
 void FToolableTimeline::SetKey()
 {
-	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
-	if (!Sequencer.IsValid())
+	static const FText TransactionText = LOCTEXT("SetKey_Transaction", "Set Key");
+
+	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
+	{
+		return;
+	}
+
+	const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel();
+	const TSharedPtr<FSequencerSelection> Selection = ViewModel ? ViewModel->GetSelection() : nullptr;
+	if (Selection.IsValid() && Selection->Outliner.Num() > 0)
+	{
+		const FScopedTransaction Transaction(TransactionText);
+
+		const FFrameNumber KeyTime = Sequencer->GetLocalTime().Time.FrameNumber;
+		FAddKeyOperation::FromNodes(Selection->Outliner.GetSelected()).Commit(KeyTime, *Sequencer);
+
+		return;
+	}
+
+	if (HasSelectedActorsForAddKey())
 	{
 		return;
 	}
@@ -941,7 +967,7 @@ void FToolableTimeline::SetKey()
 		return;
 	}
 
-	const FScopedTransaction Transaction(LOCTEXT("SetKey_Transaction", "Set Key"));
+	const FScopedTransaction Transaction(TransactionText);
 
 	const FFrameNumber KeyTime = Sequencer->GetLocalTime().Time.FrameNumber;
 	FAddKeyOperation::FromChannelModels(ChannelModels).Commit(KeyTime, *Sequencer);
@@ -955,14 +981,32 @@ bool FToolableTimeline::CanSetKey() const
 		return false;
 	}
 
+	const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel();
+	const TSharedPtr<FSequencerSelection> Selection = ViewModel ? ViewModel->GetSelection() : nullptr;
+	if (Selection.IsValid() && Selection->Outliner.Num() > 0)
+	{
+		return true;
+	}
+
+	if (HasSelectedActorsForAddKey())
+	{
+		return false;
+	}
+
 	return KeyHelperUtils::HasKeyableChannelModels(GetChannelModelsToKey(*this));
 }
 
 void FToolableTimeline::SetTransformKey(const EMovieSceneTransformChannel InChannel)
 {
 	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
-	if (!Sequencer.IsValid())
+	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
 	{
+		return;
+	}
+
+	if (HasSelectedActorsForAddKey())
+	{
+		Sequencer->AddTransformKeysForSelectedObjectsInternal(InChannel);
 		return;
 	}
 
@@ -1007,6 +1051,11 @@ bool FToolableTimeline::CanSetTransformKey(const EMovieSceneTransformChannel InC
 	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
 	{
 		return false;
+	}
+
+	if (HasSelectedActorsForAddKey())
+	{
+		return Sequencer->CanAddTransformKeysForSelectedObjectsInternal(InChannel);
 	}
 
 	const TSet<TWeakViewModelPtr<FChannelModel>> KeyableChannelModels = GetChannelModelsToKey(*this);
