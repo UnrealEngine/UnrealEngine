@@ -404,6 +404,13 @@ void FMacApplication::PumpMessages(const float TimeDelta)
 	FPlatformApplicationMisc::PumpMessages(true);
 }
 
+void FMacApplication::DismissAllMenusOnGameThread()
+{
+	GameThreadCall(^{
+		MessageHandler->DismissAllMenus();
+	}, /*bWait=*/false, @[ NSDefaultRunLoopMode, UnrealResizeEventMode ]);
+}
+
 void FMacApplication::ProcessDeferredEvents(const float TimeDelta)
 {
 	TArray<FDeferredMacEvent> EventsToProcess;

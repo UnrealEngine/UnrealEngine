@@ -169,6 +169,8 @@ public:
 
 	virtual void ProcessDeferredEvents(const float TimeDelta) override;
 
+	void DismissAllMenusOnGameThread();
+
 	virtual TSharedRef<FGenericWindow> MakeWindow() override;
 
 	virtual void InitializeWindow(const TSharedRef<FGenericWindow>& Window, const TSharedRef<FGenericWindowDefinition>& InDefinition, const TSharedPtr<FGenericWindow>& InParent, const bool bShowImmediately) override;

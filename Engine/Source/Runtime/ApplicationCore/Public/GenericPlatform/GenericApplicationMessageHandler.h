@@ -464,6 +464,11 @@ public:
 
 	}
 
+	virtual void DismissAllMenus()
+	{
+
+	}
+
 	virtual void HandleDPIScaleChanged( const TSharedRef< FGenericWindow >& Window )
 	{
 
