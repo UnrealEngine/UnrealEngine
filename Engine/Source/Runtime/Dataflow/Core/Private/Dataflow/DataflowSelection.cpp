@@ -235,7 +235,7 @@ bool FDataflowSelection::SetSelectedWithCheck(const TArray<int32>& Indices)
 
 bool FDataflowSelection::IsValidForCollection(const FManagedArrayCollection& InCollection) const
 {
-	return !GroupName.IsNone() && Num() == InCollection.NumElements(GroupName);
+	return !GroupName.IsNone() && (Num() != 0) && Num() == InCollection.NumElements(GroupName);
 }
 
 bool FDataflowSelection::InitFromArray(const FManagedArrayCollection& InCollection, const TArray<int32>& InSelectionArr)
