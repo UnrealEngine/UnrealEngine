@@ -434,7 +434,7 @@ void UUnrealEdEngine::OnEditorElementSelectionChanged(const UTypedElementSelecti
 void UUnrealEdEngine::PostActorSelectionChanged()
 {
 	// Whenever selection changes, recompute whether the selection contains a locked actor
-	bCheckForLockActors = true;
+	bCheckForMovementLockedItems = true;
 
 	// Whenever selection changes, recompute whether the selection contains a world info actor
 	bCheckForWorldSettingsActors = true;
