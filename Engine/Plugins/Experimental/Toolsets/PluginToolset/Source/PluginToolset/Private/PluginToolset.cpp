@@ -6,6 +6,9 @@
 #include "Features/EditorFeatures.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
+#include "ISourceControlModule.h"
+#include "ISourceControlOperation.h"
+#include "ISourceControlProvider.h"
 #include "Interfaces/IPluginManager.h"
 #include "Interfaces/IProjectManager.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -13,7 +16,9 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "PluginDescriptor.h"
+#include "PluginReferenceDescriptor.h"
 #include "PluginUtils.h"
+#include "SourceControlOperations.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PluginToolset)
 
@@ -23,6 +28,66 @@ namespace UE::PluginToolset::Private
 	void RaiseError(const FString& Message)
 	{
 		UKismetSystemLibrary::RaiseScriptError(	FString::Printf(TEXT("PluginToolset: %s"), *Message));
+	}
+
+	// Mirrors SPluginTile::GetAuthoringButtonsVisibility: returns false for engine plugins in
+	// installed engine builds, and for non-Mod plugins in any installed build.
+	bool CanEditPluginDescriptor(const IPlugin& Plugin)
+	{
+		if (FApp::IsEngineInstalled() && Plugin.GetLoadedFrom() == EPluginLoadedFrom::Engine)
+		{
+			RaiseError(FString::Printf(TEXT("Cannot edit descriptor of engine plugin '%s' in an installed engine build."), *Plugin.GetName()));
+			return false;
+		}
+		if (FApp::IsInstalled() && Plugin.GetType() != EPluginType::Mod)
+		{
+			RaiseError(FString::Printf(TEXT("Cannot edit descriptor of plugin '%s' in an installed build (only Mod plugins may be edited)."), *Plugin.GetName()));
+			return false;
+		}
+		return true;
+	}
+
+	// Checks out the file via SCC if available, then calls IPlugin::UpdateDescriptor.
+	// Skips the write entirely if the serialized descriptor text is unchanged.
+	// Returns true on success; calls RaiseError and returns false on failure.
+	bool UpdateDescriptorInternal(IPlugin& Plugin, const FPluginDescriptor& NewDescriptor)
+	{
+		if (!CanEditPluginDescriptor(Plugin))
+		{
+			return false;
+		}
+
+		FString OldText;
+		Plugin.GetDescriptor().Write(OldText);
+		FString NewText;
+		NewDescriptor.Write(NewText);
+
+		if (OldText.Compare(NewText, ESearchCase::CaseSensitive) == 0)
+		{
+			return true;
+		}
+
+		const FString DescriptorFileName = Plugin.GetDescriptorFileName();
+
+		ISourceControlModule& SCCModule = ISourceControlModule::Get();
+		if (SCCModule.IsEnabled())
+		{
+			ISourceControlProvider& Provider = SCCModule.GetProvider();
+			TSharedPtr<ISourceControlState, ESPMode::ThreadSafe> State =
+				Provider.GetState(DescriptorFileName, EStateCacheUsage::ForceUpdate);
+			if (State.IsValid() && State->CanCheckout())
+			{
+				Provider.Execute(ISourceControlOperation::Create<FCheckOut>(), DescriptorFileName);
+			}
+		}
+
+		FText FailReason;
+		if (!Plugin.UpdateDescriptor(NewDescriptor, FailReason))
+		{
+			RaiseError(FailReason.ToString());
+			return false;
+		}
+		return true;
 	}
 
 	FPluginTemplateDescriptionToolsetInfo ToToolsetTemplateDescription(FPluginTemplateDescription& PluginTemplate)
@@ -89,6 +154,50 @@ FPluginToolsetInfo UPluginToolset::GetPluginInfo(const FString& PluginName)
 	Info.DescriptorPath = Plugin->GetDescriptorFileName();
 	Info.MountedAssetPath = Plugin->GetMountedAssetPath();
 	return Info;
+}
+
+TArray<FPluginDependencyToolsetInfo> UPluginToolset::GetPluginDependencies(const FString& PluginName)
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+	if (!Plugin.IsValid())
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin could not be found: %s"), *PluginName));
+		return {};
+	}
+
+	TArray<FPluginDependencyToolsetInfo> Result;
+	for (const FPluginReferenceDescriptor& Ref : Plugin->GetDescriptor().Plugins)
+	{
+		FPluginDependencyToolsetInfo& Entry = Result.AddDefaulted_GetRef();
+		Entry.Name = Ref.Name;
+		Entry.bOptional = Ref.bOptional;
+		Entry.bEnabled = Ref.bEnabled;
+	}
+	return Result;
+}
+
+TArray<FString> UPluginToolset::GetPluginDependents(const FString& PluginName)
+{
+	if (!IPluginManager::Get().FindPlugin(PluginName).IsValid())
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin could not be found: %s"), *PluginName));
+		return {};
+	}
+
+	TArray<FString> Result;
+	for (const TSharedRef<IPlugin>& Candidate : IPluginManager::Get().GetDiscoveredPlugins())
+	{
+		for (const FPluginReferenceDescriptor& Ref : Candidate->GetDescriptor().Plugins)
+		{
+			if (Ref.Name == PluginName)
+			{
+				Result.Add(Candidate->GetName());
+				break;
+			}
+		}
+	}
+	Result.Sort();
+	return Result;
 }
 
 bool UPluginToolset::IsEnabled(const FString& PluginName)
@@ -314,22 +423,137 @@ bool UPluginToolset::IsPluginModificationAllowed()
 	return true;
 }
 
-bool UPluginToolset::SetPluginEnabled(const FString& PluginName, bool bEnabled)
+void UPluginToolset::SetPluginEnabled(const FString& PluginName, bool bEnabled)
 {
 	if (!IsPluginModificationAllowed())
 	{
-		return false;
+		return;
 	}
 	if (!IPluginManager::Get().FindPlugin(PluginName).IsValid())
 	{
 		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin could not be found: %s"), *PluginName));
-		return false;
+		return;
 	}
 	FText FailReason;
 	if (!IProjectManager::Get().SetPluginEnabled(PluginName, bEnabled, FailReason))
 	{
 		UE::PluginToolset::Private::RaiseError(FailReason.ToString());
-		return false;
 	}
-	return true;
+}
+
+// --- Plugin Descriptor Editing ---
+
+FPluginDescriptorToolsetInfo UPluginToolset::GetPluginDescriptor(const FString& PluginName)
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+	if (!Plugin.IsValid())
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin could not be found: %s"), *PluginName));
+		return FPluginDescriptorToolsetInfo();
+	}
+
+	const FPluginDescriptor& Desc = Plugin->GetDescriptor();
+
+	FPluginDescriptorToolsetInfo Info;
+	Info.FriendlyName = Desc.FriendlyName;
+	Info.Description = Desc.Description;
+	Info.Category = Desc.Category;
+	Info.VersionName = Desc.VersionName;
+	Info.Version = Desc.Version;
+	Info.CreatedBy = Desc.CreatedBy;
+	Info.CreatedByURL = Desc.CreatedByURL;
+	Info.DocsURL = Desc.DocsURL;
+	Info.MarketplaceURL = Desc.MarketplaceURL;
+	Info.SupportURL = Desc.SupportURL;
+	Info.bCanContainContent = Desc.bCanContainContent;
+	Info.bIsBetaVersion = Desc.bIsBetaVersion;
+	Info.bIsExperimentalVersion = Desc.bIsExperimentalVersion;
+	Info.bIsSealed = Desc.bIsSealed;
+	return Info;
+}
+
+void UPluginToolset::UpdatePluginDescriptor(const FString& PluginName, const FPluginDescriptorToolsetInfo& NewDescriptor)
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+	if (!Plugin.IsValid())
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin could not be found: %s"), *PluginName));
+		return;
+	}
+
+	FPluginDescriptor UpdatedDescriptor = Plugin->GetDescriptor();
+	UpdatedDescriptor.FriendlyName = NewDescriptor.FriendlyName;
+	UpdatedDescriptor.Description = NewDescriptor.Description;
+	UpdatedDescriptor.Category = NewDescriptor.Category;
+	UpdatedDescriptor.VersionName = NewDescriptor.VersionName;
+	UpdatedDescriptor.Version = NewDescriptor.Version;
+	UpdatedDescriptor.CreatedBy = NewDescriptor.CreatedBy;
+	UpdatedDescriptor.CreatedByURL = NewDescriptor.CreatedByURL;
+	UpdatedDescriptor.DocsURL = NewDescriptor.DocsURL;
+	UpdatedDescriptor.MarketplaceURL = NewDescriptor.MarketplaceURL;
+	UpdatedDescriptor.SupportURL = NewDescriptor.SupportURL;
+	UpdatedDescriptor.bCanContainContent = NewDescriptor.bCanContainContent;
+	UpdatedDescriptor.bIsBetaVersion = NewDescriptor.bIsBetaVersion;
+	UpdatedDescriptor.bIsExperimentalVersion = NewDescriptor.bIsExperimentalVersion;
+	UpdatedDescriptor.bIsSealed = NewDescriptor.bIsSealed;
+
+	UE::PluginToolset::Private::UpdateDescriptorInternal(*Plugin, UpdatedDescriptor);
+}
+
+void UPluginToolset::AddPluginDependency(const FString& PluginName, const FString& DependencyName, bool bOptional, bool bEnabled)
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+	if (!Plugin.IsValid())
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin could not be found: %s"), *PluginName));
+		return;
+	}
+
+	FPluginDescriptor UpdatedDescriptor = Plugin->GetDescriptor();
+
+	for (const FPluginReferenceDescriptor& Existing : UpdatedDescriptor.Plugins)
+	{
+		if (Existing.Name == DependencyName)
+		{
+			if (Existing.bOptional == bOptional && Existing.bEnabled == bEnabled)
+			{
+				return;
+			}
+			UE::PluginToolset::Private::RaiseError(FString::Printf(
+				TEXT("Dependency '%s' already exists with different settings in plugin '%s'."),
+				*DependencyName, *PluginName));
+			return;
+		}
+	}
+
+	FPluginReferenceDescriptor& NewDep = UpdatedDescriptor.Plugins.AddDefaulted_GetRef();
+	NewDep.Name = DependencyName;
+	NewDep.bOptional = bOptional;
+	NewDep.bEnabled = bEnabled;
+
+	UE::PluginToolset::Private::UpdateDescriptorInternal(*Plugin, UpdatedDescriptor);
+}
+
+void UPluginToolset::RemovePluginDependency(const FString& PluginName, const FString& DependencyName)
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+	if (!Plugin.IsValid())
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(TEXT("Plugin could not be found: %s"), *PluginName));
+		return;
+	}
+
+	FPluginDescriptor UpdatedDescriptor = Plugin->GetDescriptor();
+
+	const int32 RemovedCount = UpdatedDescriptor.Plugins.RemoveAll(
+		[&DependencyName](const FPluginReferenceDescriptor& Ref) { return Ref.Name == DependencyName; });
+
+	if (RemovedCount == 0)
+	{
+		UE::PluginToolset::Private::RaiseError(FString::Printf(
+			TEXT("Dependency '%s' not found in plugin '%s'."), *DependencyName, *PluginName));
+		return;
+	}
+
+	UE::PluginToolset::Private::UpdateDescriptorInternal(*Plugin, UpdatedDescriptor);
 }

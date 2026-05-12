@@ -9,6 +9,8 @@
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/App.h"
+#include "PluginReferenceDescriptor.h"
 #include "SourceControlHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "PluginUtils.h"
@@ -588,6 +590,350 @@ void FPluginToolsetSpec::Define()
 		});
 	});
 
+	Describe(TEXT("GetPluginDependencies"), [this]()
+	{
+		It(TEXT("Returns dependency entries for a discovered plugin"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				// PluginToolset declares ToolsetRegistry and PluginUtils as dependencies
+				const TArray<FPluginDependencyToolsetInfo> Deps =
+					UPluginToolset::GetPluginDependencies(TEXT("PluginToolset"));
+				const bool bHasToolsetRegistry = Deps.ContainsByPredicate(
+					[](const FPluginDependencyToolsetInfo& D) { return D.Name == TEXT("ToolsetRegistry"); });
+				TestTrue(TEXT("Contains ToolsetRegistry dependency"), bHasToolsetRegistry);
+			});
+			ExpectNoException();
+		});
+
+		It(TEXT("Raises error for nonexistent plugin"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				UPluginToolset::GetPluginDependencies(TEXT("NonexistentXYZ12345"));
+			});
+			ExpectExceptionContains(TEXT("PluginToolset"));
+		});
+	});
+
+	Describe(TEXT("GetPluginDependents"), [this]()
+	{
+		It(TEXT("Returns plugins that depend on a given plugin"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				// PluginToolset declares ToolsetRegistry as a dependency
+				const TArray<FString> Dependents =
+					UPluginToolset::GetPluginDependents(TEXT("ToolsetRegistry"));
+				TestTrue(TEXT("Contains PluginToolset"), Dependents.Contains(TEXT("PluginToolset")));
+			});
+			ExpectNoException();
+		});
+
+		It(TEXT("Returns a sorted array"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				const TArray<FString> Dependents =
+					UPluginToolset::GetPluginDependents(TEXT("ToolsetRegistry"));
+				for (int32 i = 1; i < Dependents.Num(); ++i)
+				{
+					TestTrue(TEXT("Sorted"), Dependents[i - 1] <= Dependents[i]);
+				}
+			});
+			ExpectNoException();
+		});
+
+		It(TEXT("Raises error for nonexistent plugin"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				UPluginToolset::GetPluginDependents(TEXT("NonexistentXYZ12345"));
+			});
+			ExpectExceptionContains(TEXT("PluginToolset"));
+		});
+	});
+
+	Describe(TEXT("GetPluginDescriptor"), [this]()
+	{
+		It(TEXT("Returns descriptor for a discovered plugin"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				const FPluginDescriptorToolsetInfo Info = UPluginToolset::GetPluginDescriptor(TEXT("PluginToolset"));
+				TestFalse(TEXT("Has FriendlyName"), Info.FriendlyName.IsEmpty());
+			});
+			ExpectNoException();
+		});
+
+		It(TEXT("Descriptor fields match IPlugin::GetDescriptor()"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ToolsetRegistry"));
+				if (!TestTrue(TEXT("Plugin found"), Plugin.IsValid()))
+				{
+					return;
+				}
+				const FPluginDescriptor& Desc = Plugin->GetDescriptor();
+				const FPluginDescriptorToolsetInfo Info = UPluginToolset::GetPluginDescriptor(TEXT("ToolsetRegistry"));
+				TestEqual(TEXT("Description matches"), Info.Description, Desc.Description);
+				TestEqual(TEXT("Version matches"), Info.Version, Desc.Version);
+				TestEqual(TEXT("VersionName matches"), Info.VersionName, Desc.VersionName);
+				TestEqual(TEXT("FriendlyName matches"), Info.FriendlyName, Desc.FriendlyName);
+			});
+			ExpectNoException();
+		});
+
+		It(TEXT("Raises error for nonexistent plugin"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				UPluginToolset::GetPluginDescriptor(TEXT("NonexistentXYZ12345"));
+			});
+			ExpectExceptionContains(TEXT("PluginToolset"));
+		});
+	});
+
+	Describe(TEXT("UpdatePluginDescriptor"), [this]()
+	{
+		It(TEXT("Raises error for nonexistent plugin"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				UPluginToolset::UpdatePluginDescriptor(TEXT("NonexistentXYZ12345"), FPluginDescriptorToolsetInfo{});
+			});
+			ExpectExceptionContains(TEXT("PluginToolset"));
+		});
+
+		It(TEXT("Round-trips a descriptor field change"), [this]()
+		{
+			const TSharedPtr<IPlugin> PluginToolsetPlugin = IPluginManager::Get().FindPlugin(TEXT("PluginToolset"));
+			if (PluginToolsetPlugin.IsValid())
+			{
+				if (FApp::IsEngineInstalled() && PluginToolsetPlugin->GetLoadedFrom() == EPluginLoadedFrom::Engine)
+				{
+					AddInfo(TEXT("PluginToolset is an engine plugin in an installed engine build. Skipping test."));
+					ExceptionHandler.Reset();
+					return;
+				}
+				if (FApp::IsInstalled() && PluginToolsetPlugin->GetType() != EPluginType::Mod)
+				{
+					AddInfo(TEXT("Cannot edit non-mod plugins in an installed build. Skipping test."));
+					ExceptionHandler.Reset();
+					return;
+				}
+			}
+
+			FPluginDescriptorToolsetInfo Original;
+			ExceptionHandler->CaptureErrorsIn([this, &Original]()
+			{
+				Original = UPluginToolset::GetPluginDescriptor(TEXT("PluginToolset"));
+			});
+			ExpectNoException();
+
+			FPluginDescriptorToolsetInfo Modified = Original;
+			Modified.Description = TEXT("PluginToolsetTestDescriptionXYZ12345");
+
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([this, &Modified]()
+			{
+				UPluginToolset::UpdatePluginDescriptor(TEXT("PluginToolset"), Modified);
+			});
+			ExpectNoException();
+
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				const FPluginDescriptorToolsetInfo Updated = UPluginToolset::GetPluginDescriptor(TEXT("PluginToolset"));
+				TestEqual(TEXT("Description updated"), Updated.Description, FString(TEXT("PluginToolsetTestDescriptionXYZ12345")));
+			});
+			ExpectNoException();
+
+			// Restore
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([this, &Original]()
+			{
+				UPluginToolset::UpdatePluginDescriptor(TEXT("PluginToolset"), Original);
+			});
+			ExpectNoException();
+
+			if (USourceControlHelpers::IsAvailable())
+			{
+				const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("PluginToolset"));
+				if (Plugin.IsValid())
+				{
+					USourceControlHelpers::RevertFiles({ Plugin->GetDescriptorFileName() });
+				}
+			}
+		});
+
+		It(TEXT("No-op when descriptor is unchanged"), [this]()
+		{
+			const TSharedPtr<IPlugin> PluginToolsetPlugin = IPluginManager::Get().FindPlugin(TEXT("PluginToolset"));
+			if (PluginToolsetPlugin.IsValid())
+			{
+				if (FApp::IsEngineInstalled() && PluginToolsetPlugin->GetLoadedFrom() == EPluginLoadedFrom::Engine)
+				{
+					AddInfo(TEXT("PluginToolset is an engine plugin in an installed engine build. Skipping test."));
+					ExceptionHandler.Reset();
+					return;
+				}
+				if (FApp::IsInstalled() && PluginToolsetPlugin->GetType() != EPluginType::Mod)
+				{
+					AddInfo(TEXT("Cannot edit non-mod plugins in an installed build. Skipping test."));
+					ExceptionHandler.Reset();
+					return;
+				}
+			}
+
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("PluginToolset"));
+			if (!TestTrue(TEXT("Plugin found"), Plugin.IsValid()))
+			{
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			const FString DescriptorFileName = Plugin->GetDescriptorFileName();
+			const FDateTime MtimeBefore = IFileManager::Get().GetTimeStamp(*DescriptorFileName);
+
+			FPluginDescriptorToolsetInfo Original;
+			ExceptionHandler->CaptureErrorsIn([this, &Original]()
+			{
+				Original = UPluginToolset::GetPluginDescriptor(TEXT("PluginToolset"));
+			});
+			ExpectNoException();
+
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([this, &Original]()
+			{
+				UPluginToolset::UpdatePluginDescriptor(TEXT("PluginToolset"), Original);
+			});
+			ExpectNoException();
+
+			const FDateTime MtimeAfter = IFileManager::Get().GetTimeStamp(*DescriptorFileName);
+			TestEqual(TEXT("File not modified"), MtimeBefore, MtimeAfter);
+		});
+	});
+
+	Describe(TEXT("AddPluginDependency"), [this]()
+	{
+		It(TEXT("Raises error for nonexistent plugin"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				UPluginToolset::AddPluginDependency(TEXT("NonexistentXYZ12345"), TEXT("ToolsetRegistry"), false, true);
+			});
+			ExpectExceptionContains(TEXT("PluginToolset"));
+		});
+
+	});
+
+	Describe(TEXT("RemovePluginDependency"), [this]()
+	{
+		It(TEXT("Raises error for nonexistent plugin"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				UPluginToolset::RemovePluginDependency(TEXT("NonexistentXYZ12345"), TEXT("SomeDep"));
+			});
+			ExpectExceptionContains(TEXT("PluginToolset"));
+		});
+
+		It(TEXT("Raises error when dependency not found"), [this]()
+		{
+			const TSharedPtr<IPlugin> PluginToolsetPlugin = IPluginManager::Get().FindPlugin(TEXT("PluginToolset"));
+			if (PluginToolsetPlugin.IsValid())
+			{
+				if (FApp::IsEngineInstalled() && PluginToolsetPlugin->GetLoadedFrom() == EPluginLoadedFrom::Engine)
+				{
+					AddInfo(TEXT("PluginToolset is an engine plugin in an installed engine build. Skipping test."));
+					ExceptionHandler.Reset();
+					return;
+				}
+				if (FApp::IsInstalled() && PluginToolsetPlugin->GetType() != EPluginType::Mod)
+				{
+					AddInfo(TEXT("Cannot edit non-mod plugins in an installed build. Skipping test."));
+					ExceptionHandler.Reset();
+					return;
+				}
+			}
+
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				UPluginToolset::RemovePluginDependency(TEXT("PluginToolset"), TEXT("NonexistentDepXYZ12345"));
+			});
+			ExpectExceptionContains(TEXT("PluginToolset"));
+		});
+
+		It(TEXT("Add/remove dependency round-trip"), [this]()
+		{
+			const TSharedPtr<IPlugin> PluginToolsetPlugin = IPluginManager::Get().FindPlugin(TEXT("PluginToolset"));
+			if (PluginToolsetPlugin.IsValid())
+			{
+				if (FApp::IsEngineInstalled() && PluginToolsetPlugin->GetLoadedFrom() == EPluginLoadedFrom::Engine)
+				{
+					AddInfo(TEXT("PluginToolset is an engine plugin in an installed engine build. Skipping test."));
+					ExceptionHandler.Reset();
+					return;
+				}
+				if (FApp::IsInstalled() && PluginToolsetPlugin->GetType() != EPluginType::Mod)
+				{
+					AddInfo(TEXT("Cannot edit non-mod plugins in an installed build. Skipping test."));
+					ExceptionHandler.Reset();
+					return;
+				}
+			}
+
+			// Add a dependency that is not already present
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				UPluginToolset::AddPluginDependency(TEXT("PluginToolset"), TEXT("DataflowCore"), true, false);
+			});
+			ExpectNoException();
+
+			// Verify the dependency appears in the in-memory descriptor
+			{
+				const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("PluginToolset"));
+				if (TestTrue(TEXT("Plugin found"), Plugin.IsValid()))
+				{
+					const bool bFound = Plugin->GetDescriptor().Plugins.ContainsByPredicate(
+						[](const FPluginReferenceDescriptor& Ref) { return Ref.Name == TEXT("DataflowCore"); });
+					TestTrue(TEXT("Dependency present"), bFound);
+				}
+			}
+
+			// Remove it
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				UPluginToolset::RemovePluginDependency(TEXT("PluginToolset"), TEXT("DataflowCore"));
+			});
+			ExpectNoException();
+
+			// Verify it is gone
+			{
+				const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("PluginToolset"));
+				if (TestTrue(TEXT("Plugin found"), Plugin.IsValid()))
+				{
+					const bool bFound = Plugin->GetDescriptor().Plugins.ContainsByPredicate(
+						[](const FPluginReferenceDescriptor& Ref) { return Ref.Name == TEXT("DataflowCore"); });
+					TestFalse(TEXT("Dependency removed"), bFound);
+				}
+			}
+
+			// Revert SCC changes to avoid leaving a checkout open
+			if (USourceControlHelpers::IsAvailable())
+			{
+				const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("PluginToolset"));
+				if (Plugin.IsValid())
+				{
+					USourceControlHelpers::RevertFiles({ Plugin->GetDescriptorFileName() });
+				}
+			}
+		});
+	});
+
 	Describe(TEXT("SetPluginEnabled"), [this]()
 	{
 		It(TEXT("Raises error for nonexistent plugin"), [this]()
@@ -611,14 +957,14 @@ void FPluginToolsetSpec::Define()
 
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
-				TestTrue(TEXT("Disabled"), UPluginToolset::SetPluginEnabled(TEXT("ToolsetRegistry"), false));
+				UPluginToolset::SetPluginEnabled(TEXT("ToolsetRegistry"), false);
 			});
 			ExpectNoException();
 
 			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
-				TestTrue(TEXT("Re-enabled"), UPluginToolset::SetPluginEnabled(TEXT("ToolsetRegistry"), true));
+				UPluginToolset::SetPluginEnabled(TEXT("ToolsetRegistry"), true);
 			});
 			ExpectNoException();
 		});
