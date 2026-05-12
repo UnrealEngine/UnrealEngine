@@ -2,6 +2,7 @@
 
 #include "Assets/ImgMediaTileVisibilityResolver.h"
 #include "Assets/MediaTileVisibility.h"
+#include "Assets/Providers/ImgMediaProviderUtils.h"
 #include "Assets/Providers/ImgMediaSphereVisibilityProvider.h"
 #include "Async/Async.h"
 #include "Async/Future.h"
@@ -601,6 +602,120 @@ bool FImgMediaTileVisibilityResolverSetSequenceInfoInvalidatesTest::RunTest(cons
 	TestTrue(TEXT("rebuilt snapshot is valid"), SnapAfter.IsValid());
 	TestNotEqual(TEXT("SetSequenceInfo invalidates the cached snapshot"),
 		SnapAfter.Get(), SnapBefore.Get());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FImgMediaQuadtreeMaxMipLevelTest,
+	"System.Plugins.ImgMedia.TileVisibility.QuadtreeMaxMipLevel",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FImgMediaQuadtreeMaxMipLevelTest::RunTest(const FString&)
+{
+	using UE::ImgMediaProviders::ComputeQuadtreeMaxMipLevel;
+
+	// Regression for UE-378546: NumMipLevels=14 with 64x32 tiles must clamp to the
+	// tile-pyramid root (5), not the texture-mip count (13). At mip 6+ PartialTileNum
+	// drops below 1 and tile centers walk off the plate by 64x plate width.
+	TestEqual(TEXT("16384x8192 / 256, 14 mips: caps at FloorLog2(min(64,32))=5"),
+		ComputeQuadtreeMaxMipLevel(14, FIntPoint(64, 32), /*bIsTiled=*/true), 5);
+
+	// Power-of-two square tile grid: cap matches the natural mip count.
+	TestEqual(TEXT("16x16 tiles, 5 mips: cap = 4"),
+		ComputeQuadtreeMaxMipLevel(5, FIntPoint(16, 16), true), 4);
+
+	// NumMipLevels is the binding cap when smaller than the tile pyramid.
+	TestEqual(TEXT("16x16 tiles, 3 mips: NumMipLevels-1 wins"),
+		ComputeQuadtreeMaxMipLevel(3, FIntPoint(16, 16), true), 2);
+
+	// Asymmetric grid: log2(min) — Y axis bottoms out first.
+	TestEqual(TEXT("8x2 tiles: cap = log2(2) = 1"),
+		ComputeQuadtreeMaxMipLevel(10, FIntPoint(8, 2), true), 1);
+
+	// Single tile per axis: no quadtree.
+	TestEqual(TEXT("1x1 tiles: cap = 0"),
+		ComputeQuadtreeMaxMipLevel(5, FIntPoint(1, 1), true), 0);
+
+	// Non-tiled sequences keep current behavior (NumMipLevels-1, no tile cap).
+	TestEqual(TEXT("non-tiled, 5 mips: cap = 4"),
+		ComputeQuadtreeMaxMipLevel(5, FIntPoint(1, 1), /*bIsTiled=*/false), 4);
+	TestEqual(TEXT("non-tiled, 1 mip: cap = 0"),
+		ComputeQuadtreeMaxMipLevel(1, FIntPoint(1, 1), false), 0);
+
+	// Defensive edges: zero/negative inputs must not crash or return negatives.
+	TestEqual(TEXT("0 mips floors at 0"),
+		ComputeQuadtreeMaxMipLevel(0, FIntPoint(4, 4), true), 0);
+	TestEqual(TEXT("zero tile counts treated as 1 to avoid FloorLog2(0)"),
+		ComputeQuadtreeMaxMipLevel(5, FIntPoint(0, 0), true), 0);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FImgMediaEmitVisibilityAboveQuadtreeCapTest,
+	"System.Plugins.ImgMedia.TileVisibility.EmitVisibilityAboveQuadtreeCap",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FImgMediaEmitVisibilityAboveQuadtreeCapTest::RunTest(const FString&)
+{
+	using UE::ImgMediaProviders::EmitVisibilityAboveQuadtreeCap;
+
+	const FIntPoint Dim(16384, 8192);
+	const FIntPoint TileSize(256, 256);
+	constexpr int32 MaxLevel = 5;
+
+	// Far-camera: calc mip = 13, MipLevelRange = [13, 13]. Emits a single-tile entry at mip 13.
+	{
+		FMediaTileVisibilityRequest Req;
+		EmitVisibilityAboveQuadtreeCap(Dim, TileSize, MaxLevel, FIntVector2(13, 13), Req);
+		TestEqual(TEXT("far view emits one mip entry"), Req.VisibleTiles.Num(), 1);
+		TestTrue(TEXT("mip 13 emitted"), Req.VisibleTiles.Contains(13));
+		TestEqual(TEXT("mip 13 single-tile dimensions"),
+			Req.VisibleTiles[13].GetDimensions(), FIntPoint(1, 1));
+		TestTrue(TEXT("mip 13 (0,0) marked visible"),
+			Req.VisibleTiles[13].IsVisible(0, 0));
+	}
+
+	// Mid-range range straddling the cap: emit only mips above the cap (6..7), the in-range mips
+	// (0..5) are the quadtree's responsibility and must not be touched here.
+	{
+		FMediaTileVisibilityRequest Req;
+		EmitVisibilityAboveQuadtreeCap(Dim, TileSize, MaxLevel, FIntVector2(2, 7), Req);
+		TestEqual(TEXT("range [2,7] emits mips 6 and 7"), Req.VisibleTiles.Num(), 2);
+		TestTrue(TEXT("mip 6 emitted"), Req.VisibleTiles.Contains(6));
+		TestTrue(TEXT("mip 7 emitted"), Req.VisibleTiles.Contains(7));
+		TestFalse(TEXT("mip 5 not emitted (quadtree's domain)"),
+			Req.VisibleTiles.Contains(5));
+	}
+
+	// Range entirely at or below cap: emit nothing.
+	{
+		FMediaTileVisibilityRequest Req;
+		EmitVisibilityAboveQuadtreeCap(Dim, TileSize, MaxLevel, FIntVector2(0, 5), Req);
+		TestEqual(TEXT("range [0,5] emits nothing"), Req.VisibleTiles.Num(), 0);
+	}
+
+	// Idempotence under repeated calls (multiple root tiles emit the same high mips).
+	{
+		FMediaTileVisibilityRequest Req;
+		EmitVisibilityAboveQuadtreeCap(Dim, TileSize, MaxLevel, FIntVector2(13, 13), Req);
+		EmitVisibilityAboveQuadtreeCap(Dim, TileSize, MaxLevel, FIntVector2(13, 13), Req);
+		TestEqual(TEXT("repeated emit stays at one mip entry"), Req.VisibleTiles.Num(), 1);
+		TestTrue(TEXT("mip 13 still (0,0) visible"),
+			Req.VisibleTiles[13].IsVisible(0, 0));
+	}
+
+	// Asymmetric grid: 16x1 tiles, cap at log2(1)=0, MipLevelRange [3,3]. At mip 3 the X axis
+	// still has ceil(16/8/1)=2 tiles. The all-visible selection must reflect that, not (1,1).
+	{
+		FMediaTileVisibilityRequest Req;
+		EmitVisibilityAboveQuadtreeCap(FIntPoint(4096, 256), FIntPoint(256, 256),
+			/*MaxLevel=*/0, FIntVector2(3, 3), Req);
+		TestTrue(TEXT("asymmetric mip 3 emitted"), Req.VisibleTiles.Contains(3));
+		TestEqual(TEXT("asymmetric dims reflect remaining X-axis tiles"),
+			Req.VisibleTiles[3].GetDimensions(), FIntPoint(2, 1));
+		TestTrue(TEXT("asymmetric mip 3 tile (0,0) visible"),
+			Req.VisibleTiles[3].IsVisible(0, 0));
+		TestTrue(TEXT("asymmetric mip 3 tile (1,0) visible"),
+			Req.VisibleTiles[3].IsVisible(1, 0));
+	}
 
 	return true;
 }

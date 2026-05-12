@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Assets/MediaTileVisibility.h"
 #include "HAL/IConsoleManager.h"
 #include "ImgMediaSceneViewExtension.h"
 #include "Math/UnrealMathUtility.h"
@@ -63,6 +64,76 @@ inline bool GetDebugDrawEnabled()
 	return CVar ? CVar->GetBool() : false;
 }
 #endif
+
+/**
+ * Cap for quadtree-style tile traversals: the highest mip level at which the per-axis
+ * tile count is still >= 1. NumMipLevels counts texture downsamples; the quadtree halves
+ * tile counts per axis. Once 2^Mip exceeds min(NumTiles), GetPartialTileNum() drops below
+ * 1 and per-tile placement walks off the plate. Non-tiled sequences are not capped (their
+ * GetPartialTileNum is fixed at (1,1) so tile placement never degenerates).
+ *
+ * @param InNumMipLevels  Number of mip levels in the asset (>= 1 for normal sequences;
+ *                        0 is tolerated and yields a cap of 0).
+ * @param InTileNum       Mip-0 tile count per axis (FMediaTextureTilingDescription::TileNum).
+ *                        Zero/negative components are treated as 1 to avoid FloorLog2(0).
+ * @param bInIsTiled      Pass FMediaSequenceInfo::IsTiled(). When false the cap is just
+ *                        NumMipLevels - 1 since there's no tile pyramid to degenerate.
+ *
+ * @return The highest mip level the quadtree may safely traverse, in [0, NumMipLevels-1].
+ */
+FORCEINLINE int32 ComputeQuadtreeMaxMipLevel(int32 InNumMipLevels, const FIntPoint& InTileNum, bool bInIsTiled)
+{
+	const int32 NumMipsMax = FMath::Max(0, InNumMipLevels - 1);
+	if (!bInIsTiled)
+	{
+		return NumMipsMax;
+	}
+	const int32 MinTiles = FMath::Max(1, FMath::Min(InTileNum.X, InTileNum.Y));
+	const int32 TileMaxLevel = FMath::FloorLog2(static_cast<uint32>(MinTiles));
+	return FMath::Min(NumMipsMax, TileMaxLevel);
+}
+
+/**
+ * Emit "all-tiles-visible" entries for every mip in [InMipLevelRange[0], InMipLevelRange[1]]
+ * that lives above the quadtree cap (InMaxLevel). The quadtree only walks down to InMaxLevel;
+ * mips above it have no quadtree node to mark them visible, so a far-camera view would leave
+ * those mips out of the request entirely and the renderer would render black where it expects
+ * a coarse mip. Idempotent under repeated calls: each call overwrites the entry with a freshly
+ * computed all-visible selection, equivalent to bit-OR since dimensions are pinned by
+ * InMipZeroResolution / InTileSize.
+ *
+ * @param InMipZeroResolution  Pixel dimensions of the sequence at mip 0
+ *                             (FMediaSequenceInfo::Dim). Used to compute per-mip tile counts
+ *                             via FMediaTileSelection::CreateForTargetMipLevel.
+ * @param InTileSize           Tile dimensions in pixels
+ *                             (FMediaTextureTilingDescription::TileSize).
+ * @param InMaxLevel           Quadtree cap (typically from ComputeQuadtreeMaxMipLevel).
+ *                             Mips at or below this level are the quadtree's responsibility
+ *                             and are left untouched.
+ * @param InMipLevelRange      Calculated mip-level range [floor, ceil] for the tile being
+ *                             processed. Must satisfy [0] <= [1]. When [1] <= InMaxLevel
+ *                             the call is a no-op.
+ * @param OutRequest           [in,out] Visibility request to extend in-place. Any existing
+ *                             entry at the same mip is replaced by the all-visible selection.
+ */
+FORCEINLINE void EmitVisibilityAboveQuadtreeCap(
+	const FIntPoint& InMipZeroResolution,
+	const FIntPoint& InTileSize,
+	int32 InMaxLevel,
+	const FIntVector2& InMipLevelRange,
+	FMediaTileVisibilityRequest& OutRequest)
+{
+	if (InMipLevelRange[1] <= InMaxLevel)
+	{
+		return;
+	}
+	const int32 HighMipMin = FMath::Max(InMaxLevel + 1, InMipLevelRange[0]);
+	for (int32 HighMip = HighMipMin; HighMip <= InMipLevelRange[1]; ++HighMip)
+	{
+		OutRequest.VisibleTiles.Emplace(HighMip, FMediaTileSelection::CreateForTargetMipLevel(
+			InMipZeroResolution, InTileSize, HighMip, /*bInDefaultVisibility=*/true));
+	}
+}
 
 /** Inverts the show-only / hidden semantics of FImgMediaViewInfo into a single hidden test. */
 inline bool IsPrimitiveComponentHidden(FPrimitiveComponentId ComponentId, const FImgMediaViewInfo& ViewInfo)
