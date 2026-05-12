@@ -12,14 +12,24 @@
 
 void UIKRigStructViewer::TriggerReinitializationIfNeeded(const FPropertyChangedEvent& InEvent)
 {
-	// never reinitialize while interacting with a slider
-	if (InEvent.ChangeType == EPropertyChangeType::Interactive || !InEvent.Property)
+	if (!InEvent.Property)
+	{
+		return;
+	}
+
+	const bool bIsInteractive = InEvent.ChangeType == EPropertyChangeType::Interactive;
+	const bool bNeedsReinit = InEvent.Property->HasMetaData(IKRigReinitOnEditMetaLabel);
+
+	// Allow reinitialization during interactive slider drag only for properties explicitly
+	// marked ReinitializeOnEdit — this enables live viewport updates (e.g. foot dimension
+	// debug drawing) while still avoiding unnecessary reinits for non-marked properties.
+	if (bIsInteractive && !bNeedsReinit)
 	{
 		return;
 	}
 
 	// always reinitialize if property is marked for it
-	if (InEvent.Property->HasMetaData(IKRigReinitOnEditMetaLabel))
+	if (bNeedsReinit)
 	{
 		OnNeedsReinitialized().Broadcast(StructToView.UniqueName, InEvent);
 		return;
@@ -55,6 +65,12 @@ void UIKRigStructViewer::SetupPropertyEditingCallbacks(const TSharedPtr<IPropert
 	InProperty->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateLambda([this](const FPropertyChangedEvent& InEvent)
 	{
 		GEditor->EndTransaction();
+		// Push wrapper values to the underlying struct before triggering reinitialization,
+		// so the retargeter reads the latest values when it reinitializes.
+		if (UIKRigStructWrapperBase* Wrapper = Cast<UIKRigStructWrapperBase>(this))
+		{
+			Wrapper->UpdateWrappedStructWithLatestValues();
+		}
 		TriggerReinitializationIfNeeded(InEvent);
 	}));
 
@@ -67,6 +83,12 @@ void UIKRigStructViewer::SetupPropertyEditingCallbacks(const TSharedPtr<IPropert
 	InProperty->SetOnChildPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateLambda([this](const FPropertyChangedEvent& InEvent)
 	{
 		GEditor->EndTransaction();
+		// Push wrapper values to the underlying struct before triggering reinitialization,
+		// so the retargeter reads the latest values when it reinitializes.
+		if (UIKRigStructWrapperBase* Wrapper = Cast<UIKRigStructWrapperBase>(this))
+		{
+			Wrapper->UpdateWrappedStructWithLatestValues();
+		}
 		TriggerReinitializationIfNeeded(InEvent);
 	}));
 }
@@ -255,6 +277,13 @@ void UIKRigStructWrapperBase::UpdateWrapperStructWithLatestValues()
 void UIKRigStructWrapperBase::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	UpdateWrappedStructWithLatestValues();
+
+	// Paste operations (and other struct-level changes) come through PostEditChangeProperty rather than the
+	// IPropertyHandle callbacks set up in SetupPropertyEditingCallbacks. This means that pasting property
+	// values (e.g. right-click -> Paste on the Foot Settings section) correctly updates the underlying struct
+	// data but does NOT trigger the reinitialization broadcast needed to refresh the viewport.
+	// Calling TriggerReinitializationIfNeeded here ensures the viewport updates after a paste.
+	TriggerReinitializationIfNeeded(PropertyChangedEvent);
 }
 
 TSharedRef<IDetailCustomization> FIKRigStructWrapperCustomization::MakeInstance()
