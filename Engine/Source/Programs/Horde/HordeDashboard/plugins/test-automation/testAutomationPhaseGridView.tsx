@@ -59,6 +59,7 @@ const PhaseStatusWidget: React.FC<{ group: PhaseStatusGroup, context: MetaSelect
                     const iconColor = status ? getPhaseSessionStatusColor(status) : undefined;
                     const errorDays = errorsCaught?.get(m.meta.id) ?? 0;
                     const title = `${status ? status.outcome : 'N/A'}${!!m.name ? ` - ${m.name}` : ''}`;
+                    const iconSizeFactor = Math.min(errorDays/context.daysQueried, 1);
                     return <Stack key={`meta-${m.meta.id}`}
                                 className={`${getMetaCellClassName(m.meta.id)} ${getPhaseCellClassName(group.phase.key)}`}
                                 style={{ height: '100%', paddingLeft: 4, paddingRight: 4, width: metaWidth, position: 'relative' }}
@@ -66,7 +67,7 @@ const PhaseStatusWidget: React.FC<{ group: PhaseStatusGroup, context: MetaSelect
                                 title={title}
                                 onClick={() => onClick(group.phase.key, m)}
                                 >                                    
-                                    { !!status && <FontIcon style={{ fontSize: 12 * (errorDays/context.daysQueried + 1), color: iconColor }} iconName="Square" /> }
+                                    { !!status && <FontIcon style={{ fontSize: 12 * (iconSizeFactor + 1), color: iconColor }} iconName="Square" /> }
                                     { !!status && !!status.errorFingerprint && errorDays > 0 &&
                                         <Text style={{ fontSize: 8, color: 'white', position: 'absolute', cursor: 'pointer', userSelect: "none" }}>{errorDays >= context.daysQueried ? `${context.daysQueried}+` : errorDays}</Text>
                                     }

@@ -482,7 +482,8 @@ export class MetaSelectorContext {
         const testStatus = MetaSelectorContext.getTestStatus(this._handler, this.test);
         group.metadata.forEach((status, metaItem) => {
             if (status?.errorFingerprint) {
-                let startDate = status.session?.start ?? new Date();
+                let startDate = (!!status.session?.commitId ? this._handler.commitIdDates.get(status.session?.commitId) : undefined)
+                    ?? (status.session?.start ?? new Date());
                 const metaStatus = testStatus?.getPhaseSessions(group.phase.key, metaItem.meta);
                 let consecutivePasses = 0;
                 metaStatus?.some(s => {
@@ -490,8 +491,9 @@ export class MetaSelectorContext {
                         consecutivePasses++;
                         return consecutivePasses > consecutivePassesThreshold;
                     }
-                    if (s.start && s.start < startDate) {
-                        startDate = s.start;
+                    const sStartDate = this._handler.commitIdDates.get(s.commitId) ?? s.start;
+                    if (sStartDate && sStartDate < startDate) {
+                        startDate = sStartDate;
                     }
                     consecutivePasses = 0;
                     return false;
