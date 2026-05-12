@@ -347,8 +347,11 @@ struct FRigPhysicsCollision
 };
 
 /**
- * These settings are used when the simulation is not done in world space. They allow the 
- * movement of the simulation space (e.g. the component) to be added to the local simulation in a controlled way.
+ * Legacy bundled simulation-space settings. Retained as the input/output pin shape for the
+ * deprecated FRigUnit_AddPhysicsSolver, FRigUnit_SetPhysicsSolverSimulationSpaceSettings, and
+ * FRigUnit_GetPhysicsSolverSimulationSpaceSettings rig units only. New code should use
+ * FRigPhysicsSimulationSpaceMotion + FRigPhysicsTeleportDetectionSettings on
+ * FRigPhysicsSolverComponent instead.
  */
 USTRUCT(BlueprintType)
 struct FRigPhysicsSimulationSpaceSettings
@@ -479,6 +482,208 @@ struct FRigPhysicsSimulationSpaceSettings
 	// the same as velocity, so this is the approximate magnitude of the turbulence.
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FVector ExternalTurbulenceVelocity = FVector::ZeroVector;
+};
+
+/**
+ * Master gain plus per-term gains on the four pseudo-forces that Chaos Immediate Physics applies in
+ * non-world simulation space. The master Amount continues to act through input-vector pre-scaling
+ * (legacy Physics path); the per-term gains wire directly into the matching
+ * Chaos::FSimulationSpaceSettings::*Alpha fields. Field names mirror FRigDynamicsInertialForceSettings
+ * exactly. Effective gain on each pseudo-force term is Amount * <PerTerm>Amount.
+ */
+USTRUCT(BlueprintType)
+struct FRigPhysicsInertialForceSettings
+{
+	GENERATED_BODY()
+
+	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsInertialForceSettings& Data);
+
+	// Master multiplier on the effects of simulation space movement on the simulation. Acts as a
+	// uniform scalar applied alongside the per-term gains below.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float Amount = 1.0f;
+
+	// Gain on the linear Euler pseudo-force (response to the actor's linear acceleration; -a_frame
+	// term). Wires to Chaos::FSimulationSpaceSettings::LinearAccelerationAlpha.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float LinearEulerAmount = 1.0f;
+
+	// Gain on the angular Euler pseudo-force (alpha_frame x r term). Wires to
+	// Chaos::FSimulationSpaceSettings::EulerAlpha.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float AngularEulerAmount = 1.0f;
+
+	// Gain on the centrifugal pseudo-force (-omega x (omega x r) term). Wires to
+	// Chaos::FSimulationSpaceSettings::CentrifugalAlpha.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CentrifugalAmount = 1.0f;
+
+	// Gain on the Coriolis pseudo-force (-2 omega x v_p term). Wires to
+	// Chaos::FSimulationSpaceSettings::CoriolisAlpha.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CoriolisAmount = 1.0f;
+};
+
+/**
+ * Drag-related settings applied to the whole simulation due to motion of the simulation space.
+ * Wraps the Chaos FSimulationSpaceSettings ether-drag fields plus the world-space wind/turbulence
+ * vectors. ExternalLinearDrag is a Chaos-only quantity in simulation-local space and has no
+ * Dynamics analogue.
+ */
+USTRUCT(BlueprintType)
+struct FRigPhysicsSimulationDragSettings
+{
+	GENERATED_BODY()
+
+	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsSimulationDragSettings& Data);
+
+	// How much of the simulation frame's linear velocity to pass onto the bodies (linear ether
+	// drag). This relies on there being drag authored on the bodies. If set to zero, the only drag
+	// will be from the body's local movement (in the simulation space).
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float LinearDragMultiplier = 1.0f;
+
+	// How much of the simulation frame's angular velocity to pass onto the bodies (angular ether
+	// drag). This relies on there being drag authored on the bodies. If set to zero, the only drag
+	// will be from the body's local movement (in the simulation space).
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float AngularDragMultiplier = 1.0f;
+
+	// Additional linear drag from movement of the simulation space, applied to every body in
+	// addition to linear drag specified on them in the physics asset. When combined with
+	// ExternalLinearVelocity, this can be used to add a temporary wind-blown effect without having
+	// to tune linear drag on all the bodies in the physics asset. The result is that each body has
+	// a force equal to -ExternalLinearDrag * ExternalLinearVelocity applied to it, in addition to
+	// all other forces. The vector is in simulation local space.
+	UPROPERTY(EditAnywhere, Category = Settings)
+	FVector ExternalLinearDrag = FVector::ZeroVector;
+
+	// Additional velocity that is added to the component velocity so the simulation acts as if the
+	// actor is moving at speed, even when stationary. The vector is in world space. This could be
+	// used for wind effects etc. Typical values are similar to the velocity of the object or
+	// effect, and usually around or less than 1000 for characters/wind.
+	UPROPERTY(EditAnywhere, Category = Settings)
+	FVector ExternalLinearVelocity = FVector::ZeroVector;
+
+	// Additional angular velocity that is added to the component angular velocity. This can be used
+	// to make the simulation act as if the actor is rotating even when it is not. E.g., to apply
+	// physics to a character on a podium as the camera rotates around it, to emulate the podium
+	// itself rotating. Vector is in world space. Units are deg/s.
+	UPROPERTY(EditAnywhere, Category = Settings)
+	FVector ExternalAngularVelocity = FVector::ZeroVector;
+
+	// This will treat the external velocity like a wind field and add turbulence to it. Units are
+	// the same as velocity, so this is the approximate magnitude of the turbulence.
+	UPROPERTY(EditAnywhere, Category = Settings)
+	FVector ExternalTurbulenceVelocity = FVector::ZeroVector;
+};
+
+/**
+ * Conditioning of simulation-space velocity and acceleration before they reach the inertial-force
+ * and drag systems. Wraps the per-axis clamps and the vertical motion scale, and contains nested
+ * InertialForces and Drag substructs.
+ */
+USTRUCT(BlueprintType)
+struct FRigPhysicsSimulationSpaceMotion
+{
+	GENERATED_BODY()
+
+	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsSimulationSpaceMotion& Data);
+
+	// Multiplier on the vertical (Z) components of linear velocity AND acceleration of the
+	// simulation space that is passed to the simulation. Usually from 0.0 to 1.0 to reduce the
+	// effects of jumping and crouching on the simulation, but it can be higher than 1.0 if you
+	// need to exaggerate this motion for some reason.
+	UPROPERTY(EditAnywhere, Category = Settings)
+	float VerticalMotionScale = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bClampLinearVelocity = false;
+
+	// A clamp on the effective world-space velocity that is passed to the simulation. The default
+	// value effectively means "unlimited". It is not usually required to change this but you would
+	// reduce this to limit the effects of drag on the bodies in the simulation.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampLinearVelocity"))
+	float MaxLinearVelocity = 10000.0f;
+
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bClampAngularVelocity = false;
+
+	// A clamp on the effective world-space angular velocity that is passed to the simulation. Units
+	// are radian/s, so a value of about 6.0 is one rotation per second. The default value
+	// effectively means "unlimited".
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampAngularVelocity"))
+	float MaxAngularVelocity = 10000.0f;
+
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bClampLinearAcceleration = false;
+
+	// A clamp on the effective world-space acceleration that is passed to the simulation. The
+	// default value effectively means "unlimited". This property is used to stop the bodies of the
+	// simulation flying out when suddenly changing linear speed.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampLinearAcceleration"))
+	float MaxLinearAcceleration = 10000.0f;
+
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bClampAngularAcceleration = false;
+
+	// A clamp on the effective world-space angular acceleration that is passed to the simulation.
+	// Units are radian/s/s. The default value effectively means "unlimited".
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampAngularAcceleration"))
+	float MaxAngularAcceleration = 10000.0f;
+
+	// Master and per-term gains on the simulation-space pseudo-forces (Linear-Euler, Angular-Euler,
+	// Centrifugal, Coriolis).
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ShowOnlyInnerProperties))
+	FRigPhysicsInertialForceSettings InertialForces;
+
+	// Drag and external-velocity settings (wind, turbulence, sim-local Chaos ether drag).
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ShowOnlyInnerProperties))
+	FRigPhysicsSimulationDragSettings Drag;
+};
+
+/**
+ * Per-channel teleport-detection thresholds applied to raw simulation-space deltas. When any
+ * enabled threshold is crossed, the solver zeroes velocities/accelerations for the frame without
+ * resetting the simulation pose.
+ */
+USTRUCT(BlueprintType)
+struct FRigPhysicsTeleportDetectionSettings
+{
+	GENERATED_BODY()
+
+	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsTeleportDetectionSettings& Data);
+
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bFromPositionChange = true;
+
+	// If the linear position change (cm) is above this threshold, the movement is treated as a
+	// teleport.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bFromPositionChange"))
+	float PositionChangeThreshold = 100.0f;
+
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bFromOrientationChange = true;
+
+	// If the angular change (degrees) is above this threshold, the movement is treated as a
+	// teleport.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bFromOrientationChange"))
+	float OrientationChangeThreshold = 30.0f;
+
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bFromLinearAcceleration = true;
+
+	// If the linear acceleration is above this threshold, the movement is treated as a teleport.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bFromLinearAcceleration"))
+	float LinearAccelerationThreshold = 100000.0f;
+
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bFromAngularAcceleration = true;
+
+	// If the angular acceleration (deg/s/s) is above this threshold, the movement is treated as a
+	// teleport.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bFromAngularAcceleration"))
+	float AngularAccelerationThreshold = 100000.0f;
 };
 
 /**
@@ -637,24 +842,32 @@ struct FRigPhysicsSolverSettings
 	UPROPERTY(EditAnywhere, Category = CollisionSettings)
 	bool bAllowCCD = false;
 
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bResetFromPosition = false;
+
 	// If any object in the simulation exceeds this distance from the simulation origin, we will
 	// reset the pose and velocity of the entire simulation. This is to detect problems/explosions.
-	// Disabled when the value is zero.
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
-	float PositionThresholdForReset = 0;
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bResetFromPosition"))
+	float PositionThresholdForReset = 10000.0f;
+
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bResetFromKinematicSpeed = true;
 
 	// If any kinematic object in the simulation exceeds this speed, we will reset the velocities
-	// of all objects in the simulation.This is to detect problems - for example if the
-	// target animation has teleports etc. Disabled when the value is zero.
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
+	// of all objects in the simulation. This is to detect problems - for example if the
+	// target animation has teleports etc.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bResetFromKinematicSpeed"))
 	float KinematicSpeedThresholdForReset = 5000.0f;
 
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bResetFromKinematicAcceleration = false;
+
 	// If any kinematic object in the simulation exceeds this acceleration, we will reset the
-	// velocities of all objects in the simulation.This is to detect problems - for example if the
-	// target animation has teleports etc. Disabled when the value is zero. A value of around 100000
-	// will typically be a good place to start.
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
-	float KinematicAccelerationThresholdForReset = 0.0f;
+	// velocities of all objects in the simulation. This is to detect problems - for example if the
+	// target animation has teleports etc. A value of around 100000 will typically be a good place
+	// to start.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bResetFromKinematicAcceleration"))
+	float KinematicAccelerationThresholdForReset = 100000.0f;
 };
 
 /**

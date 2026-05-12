@@ -3,6 +3,7 @@
 #include "RigPhysicsSolverExecution.h"
 
 #include "RigPhysicsSolver.h"
+#include "RigPhysicsLegacyConversion.h"
 #include "ControlRigPhysicsModule.h"
 
 #include "Rigs/RigHierarchyController.h"
@@ -54,7 +55,78 @@ FRigUnit_AddPhysicsSolver_Execute()
 				ExecuteContext.Hierarchy->FindComponent(PhysicsSolverComponentKey)))
 			{
 				Component->SolverSettings = SolverSettings;
-				Component->SimulationSpaceSettings = SimulationSpaceSettings;
+				ConvertLegacyPhysicsSimulationSpaceSettings(
+					SimulationSpaceSettings, Component->SpaceMotion, Component->TeleportDetection);
+			}
+		}
+	}
+}
+
+//======================================================================================================================
+FRigVMStructUpgradeInfo FRigUnit_AddPhysicsSolver::GetUpgradeInfo() const
+{
+	FRigUnit_SpawnPhysicsSolver NewNode;
+	NewNode.Owner = Owner;
+	NewNode.SolverSettings = SolverSettings;
+	ConvertLegacyPhysicsSimulationSpaceSettings(
+		SimulationSpaceSettings, NewNode.SpaceMotion, NewNode.TeleportDetection);
+
+	FRigVMStructUpgradeInfo Info(*this, NewNode);
+
+	// Sub-pin connections from the old monolithic SimulationSpaceSettings pin need to follow into
+	// the new SpaceMotion / TeleportDetection / nested Drag / nested InertialForces sub-pins.
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.SpaceMovementAmount"),                    TEXT("SpaceMotion.InertialForces.Amount"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.VelocityScaleZ"),                         TEXT("SpaceMotion.VerticalMotionScale"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampLinearVelocity"),                   TEXT("SpaceMotion.bClampLinearVelocity"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxLinearVelocity"),                      TEXT("SpaceMotion.MaxLinearVelocity"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampAngularVelocity"),                  TEXT("SpaceMotion.bClampAngularVelocity"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxAngularVelocity"),                     TEXT("SpaceMotion.MaxAngularVelocity"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampLinearAcceleration"),               TEXT("SpaceMotion.bClampLinearAcceleration"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxLinearAcceleration"),                  TEXT("SpaceMotion.MaxLinearAcceleration"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampAngularAcceleration"),              TEXT("SpaceMotion.bClampAngularAcceleration"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxAngularAcceleration"),                 TEXT("SpaceMotion.MaxAngularAcceleration"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.LinearDragMultiplier"),                   TEXT("SpaceMotion.Drag.LinearDragMultiplier"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.AngularDragMultiplier"),                  TEXT("SpaceMotion.Drag.AngularDragMultiplier"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.ExternalLinearDrag"),                     TEXT("SpaceMotion.Drag.ExternalLinearDrag"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.ExternalLinearVelocity"),                 TEXT("SpaceMotion.Drag.ExternalLinearVelocity"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.ExternalAngularVelocity"),                TEXT("SpaceMotion.Drag.ExternalAngularVelocity"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.ExternalTurbulenceVelocity"),             TEXT("SpaceMotion.Drag.ExternalTurbulenceVelocity"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.LinearAccelerationThresholdForTeleport"),  TEXT("TeleportDetection.LinearAccelerationThreshold"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.AngularAccelerationThresholdForTeleport"), TEXT("TeleportDetection.AngularAccelerationThreshold"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.PositionChangeThresholdForTeleport"),      TEXT("TeleportDetection.PositionChangeThreshold"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.OrientationChangeThresholdForTeleport"),   TEXT("TeleportDetection.OrientationChangeThreshold"));
+
+	return Info;
+}
+
+//======================================================================================================================
+FRigUnit_SpawnPhysicsSolver_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("SpawnPhysicsSolver can only be used during Setup"));
+		return;
+	}
+
+	if (URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController())
+	{
+		FRigHierarchyControllerInstructionBracket InstructionBracket(
+			Controller, ExecuteContext.GetInstructionIndex());
+		PhysicsSolverComponentKey = Controller->AddComponent(
+			FRigPhysicsSolverComponent::StaticStruct(), TEXT("PhysicsSolver"), Owner);
+		if (PhysicsSolverComponentKey.IsValid())
+		{
+			if (FRigPhysicsSolverComponent* Component = Cast<FRigPhysicsSolverComponent>(
+				ExecuteContext.Hierarchy->FindComponent(PhysicsSolverComponentKey)))
+			{
+				Component->SolverSettings = SolverSettings;
+				Component->SpaceMotion = SpaceMotion;
+				Component->TeleportDetection = TeleportDetection;
 			}
 		}
 	}
@@ -239,7 +311,8 @@ FRigUnit_SetPhysicsSolverSimulationSpaceSettings_Execute()
 	if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
 		Hierarchy.FindComponent(PhysicsSolverComponentKey)))
 	{
-		SolverComponent->SimulationSpaceSettings = SimulationSpaceSettings;
+		ConvertLegacyPhysicsSimulationSpaceSettings(
+			SimulationSpaceSettings, SolverComponent->SpaceMotion, SolverComponent->TeleportDetection);
 	}
 }
 
@@ -255,7 +328,84 @@ FRigUnit_GetPhysicsSolverSimulationSpaceSettings_Execute()
 	if (const FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
 		Hierarchy.FindComponent(PhysicsSolverComponentKey)))
 	{
-		SimulationSpaceSettings = SolverComponent->SimulationSpaceSettings;
+		SimulationSpaceSettings = BuildLegacyPhysicsSimulationSpaceSettingsView(
+			SolverComponent->SpaceMotion, SolverComponent->TeleportDetection);
+	}
+}
+
+//======================================================================================================================
+FRigVMStructUpgradeInfo FRigUnit_SetPhysicsSolverSimulationSpaceSettings::GetUpgradeInfo() const
+{
+	return FRigVMStructUpgradeInfo();
+}
+
+//======================================================================================================================
+FRigVMStructUpgradeInfo FRigUnit_GetPhysicsSolverSimulationSpaceSettings::GetUpgradeInfo() const
+{
+	return FRigVMStructUpgradeInfo();
+}
+
+//======================================================================================================================
+FRigUnit_SetPhysicsSolverSpaceMotion_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
+	if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
+		Hierarchy.FindComponent(PhysicsSolverComponentKey)))
+	{
+		SolverComponent->SpaceMotion = SpaceMotion;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_GetPhysicsSolverSpaceMotion_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
+	if (const FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
+		Hierarchy.FindComponent(PhysicsSolverComponentKey)))
+	{
+		SpaceMotion = SolverComponent->SpaceMotion;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_SetPhysicsSolverTeleportDetection_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
+	if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
+		Hierarchy.FindComponent(PhysicsSolverComponentKey)))
+	{
+		SolverComponent->TeleportDetection = TeleportDetection;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_GetPhysicsSolverTeleportDetection_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
+	if (const FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
+		Hierarchy.FindComponent(PhysicsSolverComponentKey)))
+	{
+		TeleportDetection = SolverComponent->TeleportDetection;
 	}
 }
 
@@ -271,9 +421,9 @@ FRigUnit_SetPhysicsSolverExternalVelocity_Execute()
 	if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
 		Hierarchy.FindComponent(PhysicsSolverComponentKey)))
 	{
-		SolverComponent->SimulationSpaceSettings.ExternalLinearVelocity = ExternalLinearVelocity;
-		SolverComponent->SimulationSpaceSettings.ExternalAngularVelocity = ExternalAngularVelocity;
-		SolverComponent->SimulationSpaceSettings.ExternalTurbulenceVelocity = ExternalTurbulenceVelocity;
+		SolverComponent->SpaceMotion.Drag.ExternalLinearVelocity = ExternalLinearVelocity;
+		SolverComponent->SpaceMotion.Drag.ExternalAngularVelocity = ExternalAngularVelocity;
+		SolverComponent->SpaceMotion.Drag.ExternalTurbulenceVelocity = ExternalTurbulenceVelocity;
 	}
 }
 

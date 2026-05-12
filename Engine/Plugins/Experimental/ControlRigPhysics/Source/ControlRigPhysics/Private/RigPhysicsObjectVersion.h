@@ -1,0 +1,30 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Misc/Guid.h"
+
+#define UE_API CONTROLRIGPHYSICS_API
+
+//======================================================================================================================
+struct FRigPhysicsObjectVersion
+{
+	enum Type
+	{
+		FirstVersion,
+		SimulationSpaceRegrouping,    // FRigPhysicsSimulationSpaceSettings split into 4 structs
+		ResetGatesSplit,              // bResetFromX gates added to FRigPhysicsSolverSettings
+
+		// -----<new versions can be added above this line>-----
+		VersionPlusOne,
+		LatestVersion = VersionPlusOne - 1
+	};
+
+	// The GUID for this custom version number
+	UE_API const static FGuid GUID;
+
+private:
+	FRigPhysicsObjectVersion() {}
+};
+
+#undef UE_API

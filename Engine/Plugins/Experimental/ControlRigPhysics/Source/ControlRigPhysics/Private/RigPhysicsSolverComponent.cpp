@@ -2,6 +2,8 @@
 
 #include "RigPhysicsSolverComponent.h"
 #include "PhysicsControlObjectVersion.h"
+#include "RigPhysicsObjectVersion.h"
+#include "RigPhysicsLegacyConversion.h"
 #include "RigPhysicsSolver.h"
 
 #include "Rigs/RigHierarchy.h"
@@ -12,21 +14,37 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsSolverComponent)
 
 //======================================================================================================================
+static void SerializeSolverComponent(FArchive& Ar, FRigPhysicsSolverComponent& Self)
+{
+	Ar << Self.SolverSettings;
+	if (Ar.CustomVer(FRigPhysicsObjectVersion::GUID) >= FRigPhysicsObjectVersion::SimulationSpaceRegrouping)
+	{
+		Ar << Self.SpaceMotion;
+		Ar << Self.TeleportDetection;
+	}
+	else if (Ar.IsLoading())
+	{
+		// Pre-SimulationSpaceRegrouping: a single flat FRigPhysicsSimulationSpaceSettings record
+		// followed. Translate it into the new layout (preserving values).
+		TranslateLegacyPhysicsSimulationSpaceSettings(Ar, Self.SpaceMotion, Self.TeleportDetection);
+	}
+}
+
+//======================================================================================================================
 void FRigPhysicsSolverComponent::Save(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FPhysicsControlObjectVersion::GUID);
+	Ar.UsingCustomVersion(FRigPhysicsObjectVersion::GUID);
 
 	FRigBaseComponent::Save(Ar);
-	Ar << SolverSettings;
-	Ar << SimulationSpaceSettings;
+	SerializeSolverComponent(Ar, *this);
 }
 
 //======================================================================================================================
 void FRigPhysicsSolverComponent::Load(FArchive& Ar)
 {
 	FRigBaseComponent::Load(Ar);
-	Ar << SolverSettings;
-	Ar << SimulationSpaceSettings;
+	SerializeSolverComponent(Ar, *this);
 }
 
 //======================================================================================================================
