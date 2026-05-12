@@ -646,7 +646,8 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateObjectInternal(
 	const FAssetData& InAssetData,
 	UObject* InObject,
 	FDataValidationContext& InContext,
-	TMap<FTopLevelAssetPath, FValidatorStatistics>* ValidatorStatistics) const
+	TMap<FTopLevelAssetPath, FValidatorStatistics>* ValidatorStatistics,
+	FSlowTask* InCancellationSlowTask) const
 {
 	EDataValidationResult Result = EDataValidationResult::NotValidated;
 	UE_LOG_CONTEXT("AssetBeingValidated", InAssetData.GetSoftObjectPath());
@@ -662,8 +663,20 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateObjectInternal(
 			return Result;
 		}
 		
-		ForEachEnabledValidator([InObject, &InAssetData, &InContext, &Result, ValidatorStatistics](UEditorValidatorBase* Validator)
+		ForEachEnabledValidator([InObject, &InAssetData, &InContext, &Result, ValidatorStatistics, InCancellationSlowTask](UEditorValidatorBase* Validator)
 		{
+			// Pump Slate between validators so the cancel button on a parent slow-task dialog stays
+			// interactive during long-running validation (e.g. an Engine MaterialFunction with
+			// thousands of dependents).
+			if (InCancellationSlowTask != nullptr)
+			{
+				FPlatformMisc::PumpMessagesForSlowTask();
+				if (InCancellationSlowTask->ShouldCancel())
+				{
+					return false;
+				}
+			}
+
 			UE_LOGF(LogContentValidation, Verbose, "Validating '%ls' with '%ls'...", *InObject->GetPathName(), *Validator->GetClass()->GetName());
 			GInitRunaway(); // Reset runaway counter, as ValidateLoadedAsset may be implemented in a BP and could overflow the runaway count due to being called in a loop
 
@@ -747,7 +760,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 	FScopedSlowTask SlowTask(AssetDataList.Num(), LOCTEXT("DataValidation.ValidateAssetsTask", "Validating Assets"));
 	if (!InSettings.bSilent)
 	{
-		SlowTask.MakeDialog();
+		SlowTask.MakeDialog(/*bShowCancelButton=*/true);
 	}
 	
 	UE_LOGF(LogContentValidation, Log, "Enabled validators:");
@@ -756,6 +769,15 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 		UE_LOGF(LogContentValidation, Log, "\t%ls", *Validator->GetClass()->GetClassPathName().ToString());
 		return true;
 	});
+
+	// If the validator-load slow task above was cancelled, bail before doing any validation work.
+	// Running with a partial validator set could produce false-positive "valid" results.
+	if (bLastValidatorLoadCancelled)
+	{
+		OutResults.bWasCancelled = true;
+		DataValidationLog.Info(LOCTEXT("DataValidation.CancelledDuringValidatorLoad", "Validation cancelled by user during validator load."));
+		return EDataValidationResult::NotValidated;
+	}
 	
 	// Broadcast the Editor event before we start validating. This lets other systems (such as Sequencer) restore the state
 	// of the level to what is actually saved on disk before performing validation.
@@ -870,9 +892,16 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 	{
 		const FAssetData& Data = *Asset.Data;
 
-		if (!InSettings.bSilent)
+		// Slow tasks stack, so EnterProgressFrame and ShouldCancel are meaningful even when bSilent
+		// suppresses our own dialog - we may be reporting progress into an outer slow task that does
+		// have a cancel button.
+		SlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("DataValidation.ValidatingFilename", "Validating {0}"), FText::FromString(IAssetTools::Get().GetUserFacingFullName(Data))));
+
+		if (SlowTask.ShouldCancel())
 		{
-			SlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("DataValidation.ValidatingFilename", "Validating {0}"), FText::FromString(IAssetTools::Get().GetUserFacingFullName(Data))));
+			OutResults.bWasCancelled = true;
+			DataValidationLog.Info(LOCTEXT("DataValidation.CancelledByUser", "Validation cancelled by user."));
+			break;
 		}
 
 		DataValidationLog.Info()
@@ -885,16 +914,6 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 		if (const TArray<FAssetData>* ValidationExternalObjectsPtr = AssetsToExternalObjects.Find(Data))
 		{
 			ValidationExternalObjects = *ValidationExternalObjectsPtr;
-		}
-
-		// This asset is about to be validated, so remove it from the latent save validation list
-		if (SavedPackagesToValidate.Num() > 0)
-		{
-			SavedPackagesToValidate.Remove(Data.PackageName);
-			for (const FAssetData& ExternalObject : ValidationExternalObjects)
-			{
-				SavedPackagesToValidate.Remove(ExternalObject.PackageName);
-			}
 		}
 
 		bool bWasLoadedForValidation = !Asset.bWasAlreadyLoaded;
@@ -952,8 +971,8 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 			UE::DataValidation::FScopedLoadExternalObjects ExternalObjectsLoader(LoadedAsset, ValidationContext, bLoadExternalObjects);
 
 			UE::DataValidation::FScopedLogMessageGatherer LogGatherer(InSettings.bCaptureLogsDuringValidation);
-			AssetResult = ValidateObjectInternal(Data, LoadedAsset, ValidationContext, &OutResults.ValidatorStatistics);
-			
+			AssetResult = ValidateObjectInternal(Data, LoadedAsset, ValidationContext, &OutResults.ValidatorStatistics, &SlowTask);
+
 			// Associate any UE_LOG errors with this asset in the message log
 			TArray<FString> Warnings;
 			TArray<FString> Errors;
@@ -996,7 +1015,19 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 		}
 
 		++OutResults.NumChecked;
-		
+
+		// This asset has now been validated (or skipped past validation), so remove it from the latent save
+		// validation list. Moved here from before the load step so cancel mid-loop doesn't silently revoke
+		// a future save's revalidation entitlement for an asset that was never actually validated.
+		if (SavedPackagesToValidate.Num() > 0)
+		{
+			SavedPackagesToValidate.Remove(Data.PackageName);
+			for (const FAssetData& ExternalObject : ValidationExternalObjects)
+			{
+				SavedPackagesToValidate.Remove(ExternalObject.PackageName);
+			}
+		}
+
 		// Don't add more messages to ValidationContext after this point because we will no longer add them to the message log 
 		UE::DataValidation::AddAssetValidationMessages(Data, DataValidationLog, ValidationContext);
 
@@ -1591,6 +1622,9 @@ void UEditorValidatorSubsystem::UpdateValidators() const
 
 void UEditorValidatorSubsystem::UpdateValidators()
 {
+	// Reset the cancel flag so a cancel from the previous run cannot leak into this one and abort it spuriously.
+	bLastValidatorLoadCancelled = false;
+
 	UE_CLOGF(!bHasRegisteredNativeValidators, LogContentValidation, Warning, "UpdateValidators request made before RegisterNativeValidators. Native validators may be missing!");
 	UE_CLOGF(!bHasRegisteredBlueprintValidators, LogContentValidation, Warning, "UpdateValidators request made before RegisterBlueprintValidators. Blueprint validators may be missing!");
 
@@ -1644,9 +1678,16 @@ void UEditorValidatorSubsystem::UpdateValidators()
 	if (ValidatorClassesPendingLoad.Num() > 0)
 	{
 		FScopedSlowTask SlowTask(ValidatorClassesPendingLoad.Num(), LOCTEXT("DataValidation.LoadingValidatorsTask", "Loading validators..."));
-		SlowTask.MakeDialog();
+		SlowTask.MakeDialog(/*bShowCancelButton=*/true);
 		for (const FTopLevelAssetPath& ValidatorClassPendingLoad : ValidatorClassesPendingLoad)
 		{
+			if (SlowTask.ShouldCancel())
+			{
+				// User cancelled validator loading. Don't run with a partial validator set; validation entry
+				// points read bLastValidatorLoadCancelled and bail with FValidateAssetsResults::bWasCancelled.
+				bLastValidatorLoadCancelled = true;
+				break;
+			}
 			SlowTask.EnterProgressFrame(1.0f);
 			if (TObjectPtr<UEditorValidatorBase>* ValidatorInstance = Validators.Find(ValidatorClassPendingLoad);
 				ensure(ValidatorInstance))

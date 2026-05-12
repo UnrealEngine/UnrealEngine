@@ -24,6 +24,7 @@ class ISourceControlChangelist;
 struct FSourceControlValidationDelegateResult;
 typedef TSharedPtr<class ISourceControlChangelist, ESPMode::ThreadSafe> FSourceControlChangelistPtr;
 typedef TSharedRef<class ISourceControlState, ESPMode::ThreadSafe> FSourceControlStateRef;
+struct FSlowTask;
 
 enum class EModuleChangeReason;
 
@@ -130,6 +131,9 @@ struct FValidateAssetsResults
 	/** True if FValidateAssetSettings::MaxAssetsToValidation was reached */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	bool bAssetLimitReached = false;
+
+	/** True if the user cancelled validation via the progress dialog. Partial results are still populated up to the cancel point. */
+	bool bWasCancelled = false;
 
 	/** Per-validator statistics on assets validated and assets added for validation */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
@@ -511,11 +515,19 @@ protected:
 	
 	UE_API void LogAssetValidationSummary(FMessageLog& DataValidationLog, const FValidateAssetsSettings& InSettings, EDataValidationResult Result, const FValidateAssetsResults& Results) const;
 
+	/**
+	 * Run all enabled validators on a single object.
+	 * @param InCancellationSlowTask Optional caller-owned slow task whose cancel button should
+	 *        gate the per-validator loop. Pass non-null only when the caller has surfaced a
+	 *        cancel UI to the user; leaving this null disables the cancel poll entirely (the
+	 *        shared FFeedbackContext can carry cancel state from unrelated tasks).
+	 */
 	UE_API EDataValidationResult ValidateObjectInternal(
 		const FAssetData& InAssetData,
 		UObject* InObject,
 		FDataValidationContext& InContext,
-		TMap<FTopLevelAssetPath, FValidatorStatistics>* ValidatorStatistics = nullptr) const;
+		TMap<FTopLevelAssetPath, FValidatorStatistics>* ValidatorStatistics = nullptr,
+		FSlowTask* InCancellationSlowTask = nullptr) const;
 protected:
 	/**
 	 * Directories to ignore for data validation. Useful for test assets
@@ -550,6 +562,15 @@ protected:
 	 * Set of Blueprint validator classes (from Validators) that have been discovered since the set of validators was last updated, and need to be loaded by the next call to UpdateValidators.
 	 */
 	TSet<FTopLevelAssetPath> ValidatorClassesPendingLoad;
+
+	/**
+	 * True if the most recent UpdateValidators() was cancelled via the "Loading validators..." progress dialog.
+	 * Validation entry points read this after calling UpdateValidators (via ForEachEnabledValidator) and bail with
+	 * FValidateAssetsResults::bWasCancelled = true rather than run with a partial validator set.
+	 * Reset to false at the top of UpdateValidators().
+	 * @note mutable because UpdateValidators() has both const and non-const overloads.
+	 */
+	mutable bool bLastValidatorLoadCancelled = false;
 
 	/**
 	 * Set of native modules that have been loaded since the set of validators was last updated, and should be queried for new validator classes by the next call to UpdateValidators.

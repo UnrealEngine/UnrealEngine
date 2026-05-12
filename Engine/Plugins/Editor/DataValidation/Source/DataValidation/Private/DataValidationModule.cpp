@@ -18,6 +18,9 @@
 #include "HAL/IConsoleManager.h"
 #include "LoadExternalObjectsForValidation.h"
 #include "Logging/MessageLog.h"
+#include "Misc/ScopedSlowTask.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "UObject/ICookInfo.h"
 
@@ -66,8 +69,9 @@ private:
 #endif
 	EDataValidationResult OnValidateSourcePackageDuringCook(UPackage* Package, FDataValidationContext& ValidationContext);
 
-	// Adds Asset and any assets it depends on to the set DependentAssets
-	void FindAssetDependencies(const FAssetRegistryModule& AssetRegistryModule, const FAssetData& Asset, TSet<FAssetData>& DependentAssets);
+	// Adds Asset and any assets it depends on to the set DependentAssets. Optional CancellationSlowTask
+	// is polled before each asset load so a long recursion can be cancelled by the caller's dialog.
+	void FindAssetDependencies(const FAssetRegistryModule& AssetRegistryModule, const FAssetData& Asset, TSet<FAssetData>& DependentAssets, FSlowTask* CancellationSlowTask = nullptr);
 
 	void RegisterMenus();
 	static FText Menu_ValidateDataGetTitle();
@@ -310,8 +314,13 @@ void FDataValidationModule::Menu_ValidateData()
 	}
 }
 
-void FDataValidationModule::FindAssetDependencies(const FAssetRegistryModule& AssetRegistryModule, const FAssetData& Asset, TSet<FAssetData>& DependentAssets)
+void FDataValidationModule::FindAssetDependencies(const FAssetRegistryModule& AssetRegistryModule, const FAssetData& Asset, TSet<FAssetData>& DependentAssets, FSlowTask* CancellationSlowTask)
 {
+	if (CancellationSlowTask && CancellationSlowTask->ShouldCancel())
+	{
+		return;
+	}
+
 	if (Asset.IsValid())
 	{
 		UObject* Obj = Asset.GetAsset();
@@ -336,7 +345,7 @@ void FDataValidationModule::FindAssetDependencies(const FAssetRegistryModule& As
 					// recurse on each dependency
 					FAssetData DependentAsset = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(DependencyObjectString));
 
-					FindAssetDependencies(AssetRegistryModule, DependentAsset, DependentAssets);
+					FindAssetDependencies(AssetRegistryModule, DependentAsset, DependentAssets, CancellationSlowTask);
 				}
 			}
 		}
@@ -348,12 +357,24 @@ void FDataValidationModule::ValidateAssets(const TArray<FAssetData>& SelectedAss
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
 	TSet<FAssetData> DependentAssets;
+	bool bDepWalkCancelled = false;
 
 	if (bValidateDependencies)
 	{
+		// For pathological cases (an Engine MaterialFunction with thousands of dependents) this phase
+		// can take 30+ seconds; the recursion's per-iteration GetAsset() is what blocks. The recursive
+		// helper polls DepWalkTask.ShouldCancel() before each load.
+		FScopedSlowTask DepWalkTask(SelectedAssets.Num(), LOCTEXT("DataValidation.GatheringDependencies", "Gathering asset dependencies..."));
+		DepWalkTask.MakeDialog(/*bShowCancelButton=*/true);
 		for (const FAssetData& Asset : SelectedAssets)
 		{
-			FindAssetDependencies(AssetRegistryModule, Asset, DependentAssets);
+			DepWalkTask.EnterProgressFrame(1.0f);
+			if (DepWalkTask.ShouldCancel())
+			{
+				bDepWalkCancelled = true;
+				break;
+			}
+			FindAssetDependencies(AssetRegistryModule, Asset, DependentAssets, &DepWalkTask);
 		}
 	}
 
@@ -372,7 +393,30 @@ void FDataValidationModule::ValidateAssets(const TArray<FAssetData>& SelectedAss
 		}
 
 		FValidateAssetsResults Results;
-		EditorValidationSubsystem->ValidateAssetsWithSettings(bValidateDependencies ? DependentAssets.Array() : SelectedAssets, Settings, Results);
+		if (bDepWalkCancelled)
+		{
+			// Skip validation entirely if the dep walk was cancelled - the dependent set is partial
+			// and the user clearly wanted out.
+			Results.bWasCancelled = true;
+			Results.NumRequested = SelectedAssets.Num();
+		}
+		else
+		{
+			EditorValidationSubsystem->ValidateAssetsWithSettings(bValidateDependencies ? DependentAssets.Array() : SelectedAssets, Settings, Results);
+		}
+
+		// Toast on cancel completion to signpost the Message Log for users who don't have it docked.
+		// Fired here (after ValidateAssetsWithSettings returns) rather than inside the subsystem so it's
+		// raised after the modal SlowTask has been destroyed - otherwise it may render under the modal.
+		if (Results.bWasCancelled)
+		{
+			FNotificationInfo Info(FText::Format(
+				LOCTEXT("DataValidation.CancelToast", "Validation cancelled. {0} of {1} assets checked. Open Message Log for details."),
+				FText::AsNumber(Results.NumChecked),
+				FText::AsNumber(Results.NumRequested)));
+			Info.ExpireDuration = 6.0f;
+			FSlateNotificationManager::Get().AddNotification(Info);
+		}
 	}
 }
 

@@ -61,6 +61,7 @@ namespace UE::Telemetry::DataValidation
 		int NumWarnings = 0;
 		int NumUnableToValidate = 0;
 		bool bAssetLimitReached = false;
+		bool bWasCancelled = false;
 		TMap<FTopLevelAssetPath, FValidatorStatistics> ValidatorStatistics;
 	};
 };
