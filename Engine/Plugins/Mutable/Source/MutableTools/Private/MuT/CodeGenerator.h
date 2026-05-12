@@ -947,8 +947,10 @@ namespace UE::Mutable::Private
     	void GenerateSkeletalMeshObject_Parameter(FSkeletalMeshObjectGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectParameter*);
 
 
+// TODO SKM
+//		void GenerateSkeletalMesh_ClipMeshWithMesh(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshClipMeshWithMesh*);
+
     	//-----------------------------------------------------------------------------------------
-    	
     	struct FExternalGenerationOptions 
     	{
     		// TODO Propagated options could be a TVariant

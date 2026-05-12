@@ -7520,6 +7520,90 @@ namespace UE::Mutable::Private
 			break;
 
 		}
+
+		case EOpType::SK_CLIPMESHWITHMESH:
+		{
+			
+			MUTABLE_CPUPROFILER_SCOPE(SK_CLIPMESHWITHMESH);
+			
+			FOperation::FSkeletalMeshClipMeshWithMeshArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshClipMeshWithMeshArgs>(Item.At);
+			
+			switch (Item.Stage)
+			{
+				case 0:
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+							FScheduledOp(Args.Source, Item),
+							FScheduledOp(Args.Clip, Item));
+					break;
+				}
+				case 1:
+				{
+					TManagedPtr<const FSkeletalMesh> Source = LoadSkeletalMesh(FScheduledOp(Args.Source, Item));
+					TManagedPtr<const FSkeletalMesh> Clip = LoadSkeletalMesh(FScheduledOp(Args.Clip, Item));
+
+					if (Source && Clip)
+					{
+						TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Source));
+
+						const int32 NumLODs = Result->LODs.Num();
+						for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+						{
+							if (!(Result->LODs[LODIndex] && Clip->LODs.IsValidIndex(LODIndex) && Clip->LODs[LODIndex]))
+							{
+								continue;
+							}
+
+							TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(Result->LODs[LODIndex]));
+
+							const int32 NumMeshes = MutableLOD->Meshes.Num();
+							for (int32 MeshIndex = 0; MeshIndex < NumMeshes; ++MeshIndex)
+							{
+								if (!(MutableLOD->Meshes[MeshIndex] && 
+										Clip->LODs[LODIndex]->Meshes.IsValidIndex(MeshIndex) && 
+										Clip->LODs[LODIndex]->Meshes[MeshIndex]))
+								{
+									continue;
+								}
+
+								// TODO: Consider separate it into two operatios, clip mask generation and mask remove.
+								// Currently this is not practical to do as there is no way to store constant FSkeletalMesh.
+								TBitArray<> VerticesToCull;
+
+								MeshClipMeshClassifyVertices(
+										VerticesToCull, 
+										MutableLOD->Meshes[MeshIndex].Get(), 
+										Clip->LODs[LODIndex]->Meshes[MeshIndex].Get());
+
+								if (VerticesToCull.Find(true) != INDEX_NONE)
+								{
+									TManagedPtr<FMesh> MutableMesh = CloneOrTakeOver(MoveTemp(MutableLOD->Meshes[MeshIndex]));
+
+									const bool bRemoveIfAllVerticesCulled = Args.FaceCullStrategy == EFaceCullStrategy::AllVerticesCulled;
+									MeshRemoveVerticesWithCullSet(MutableMesh.Get(), VerticesToCull, bRemoveIfAllVerticesCulled);
+
+									MutableLOD->Meshes[MeshIndex] = MutableMesh;
+								}
+							}
+
+							Result->LODs[LODIndex] = MutableLOD;
+						}
+
+						StoreSkeletalMesh(Item, Result);
+					}
+					else
+					{
+						StoreSkeletalMesh(Item, Source);
+					}
+
+					break;
+				}
+				
+				default: 
+					check(false);
+			};
+			break;
+		}
 			
 		default:
 		{

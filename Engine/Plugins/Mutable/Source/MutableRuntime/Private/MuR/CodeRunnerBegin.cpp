@@ -708,6 +708,7 @@ namespace UE::Mutable::Private
 					break;
 				}
 				
+				
 			case EOpType::SK_MORPH:
 				{
 					check(!Item.bEvaluate);
@@ -719,6 +720,7 @@ namespace UE::Mutable::Private
         		
 						FOperation::FSkeletalMeshMorphArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshMorphArgs>(Item.At);
 						PushOp(FScheduledOpInline(Args.Base, Item));
+
 						break;
 					}
 					default:
@@ -740,6 +742,7 @@ namespace UE::Mutable::Private
 						FOperation::FSkeletalMeshMaterialModifyArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshMaterialModifyArgs>(Item.At);
 						PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
 						PushOp(FScheduledOpInline(Args.NewMaterial, Item));
+
 						break;
 					}
 					default:
@@ -759,6 +762,28 @@ namespace UE::Mutable::Private
 
 				break;
 			}
+
+			case EOpType::SK_CLIPMESHWITHMESH:
+				{
+					check(!Item.bEvaluate);
+					switch (Item.Stage)
+					{
+					case 0:
+					{
+						MUTABLE_CPUPROFILER_SCOPE(SK_CLIPMESHWITHMESH);
+        		
+						FOperation::FSkeletalMeshClipMeshWithMeshArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshClipMeshWithMeshArgs>(Item.At);
+						PushOp(FScheduledOpInline(Args.Source, Item));
+						PushOp(FScheduledOpInline(Args.Clip, Item));
+
+						break;
+					}
+					default:
+						unimplemented();
+					}
+
+					break;
+				}
 
 			case EOpType::IN_ADDSKELETALMESH:
 				{
