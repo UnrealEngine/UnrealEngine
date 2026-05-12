@@ -2175,6 +2175,23 @@ void UAssetManager::GetPrimaryAssetTypeInfoList(TArray<FPrimaryAssetTypeInfo>& A
 	}
 }
 
+void UAssetManager::GetPrimaryAssetsInPath(FPrimaryAssetType PrimaryAssetType, FStringView Path, TArray<FPrimaryAssetId>& PrimaryAssetIdList) const
+{
+	const TSharedRef<FPrimaryAssetTypeData>* FoundType = AssetTypeMap.Find(PrimaryAssetType);
+	if (FoundType)
+	{
+		const FPrimaryAssetTypeData& TypeData = FoundType->Get();
+		for (const TPair<FName, FPrimaryAssetData>& Pair : TypeData.GetAssets())
+		{
+			FNameBuilder PackageName(Pair.Value.GetAssetPtr().GetLongPackageFName());
+			if (PackageName.ToView().StartsWith(Path))
+			{
+				PrimaryAssetIdList.Add(FPrimaryAssetId(PrimaryAssetType, Pair.Key));
+			}
+		}
+	}
+}
+
 TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 	const TArray<FPrimaryAssetId>& AssetsToChange,
 	const TArray<FName>& AddBundles,

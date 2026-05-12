@@ -286,6 +286,9 @@ public:
 	/** Gets list of all primary asset types infos */
 	ENGINE_API virtual void GetPrimaryAssetTypeInfoList(TArray<FPrimaryAssetTypeInfo>& AssetTypeInfoList) const;
 
+	/** Gets list of all FPrimaryAssetId for a primary asset type beginning with a specific path */
+	ENGINE_API virtual void GetPrimaryAssetsInPath(FPrimaryAssetType PrimaryAssetType, FStringView Path, TArray<FPrimaryAssetId>& PrimaryAssetIdList) const;
+
 	// ASYNC LOADING PRIMARY ASSETS
 
 	/** 
