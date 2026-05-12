@@ -44,6 +44,7 @@ constexpr TCHAR TypeString[] = TEXT("type");
 constexpr TCHAR AnyOfString[] = TEXT("any_of");
 constexpr TCHAR KeyString[] = TEXT("key");
 constexpr TCHAR ValueString[] = TEXT("value");
+constexpr TCHAR NullableString[] = TEXT("nullable");
 
 constexpr TCHAR SchemaString[] = TEXT("$schema");
 constexpr TCHAR SchemaLink[] = TEXT("https://ai.google.dev/api/caching#Schema");
