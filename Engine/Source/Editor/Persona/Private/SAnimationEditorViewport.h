@@ -396,6 +396,9 @@ private:
 	/** Local axes mode checking function for the specificed type*/
 	bool IsBoneDrawModeSet(int32 BoneDrawMode) const;
 
+	/** Toggles showing all bones when not all bones are shown, none otherwise */
+	void ToggleShowAllBones();
+
 	/** Function to set Local axes mode of the specificed type */
 	void OnSetLocalAxesMode( int32 LocalAxesMode );
 

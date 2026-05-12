@@ -102,6 +102,9 @@ public:
 	/** Show only selected bones and their parents and children */
 	TSharedPtr< FUICommandInfo > ShowBoneDrawSelectedAndParentsAndChildren;
 
+	/** Toggles showing all bones */
+	TSharedPtr< FUICommandInfo > ToggleShowBoneDrawAll;
+
 	/** Show all bones */
 	TSharedPtr< FUICommandInfo > ShowBoneDrawAll;
 
