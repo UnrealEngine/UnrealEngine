@@ -13,13 +13,8 @@ class UControlRigSelectionFilterExtension : public USequencerTrackFilterSelected
 {
 	GENERATED_BODY()
 public:
-	
-	virtual void EnumerateViewModelsConsideredAsSelected(
-		const ISequencer& InSequencer,
-		TFunctionRef<EBreakBehavior(const UE::Sequencer::FViewModelPtr&)> InCallback
-		) override;
 
-	virtual void EnumerateAdditionalViewModelsForSelectionCache(
+	virtual void EnumerateViewModelsConsideredAsSelected(
 		const ISequencer& InSequencer,
 		TFunctionRef<EBreakBehavior(const UE::Sequencer::FViewModelPtr&)> InCallback
 		) override;

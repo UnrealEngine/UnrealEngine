@@ -5,6 +5,8 @@
 #include "MVVM/ViewModelPtr.h"
 #include "ToolableTimelineChannelCache.generated.h"
 
+class ISequencer;
+
 UENUM()
 enum class ETimelineKeyDisplay : uint8
 {
@@ -35,6 +37,9 @@ public:
 
 private:
 	void ApplyExtendedFilters(const FToolableTimeline& InTimeline);
+
+	void GatherChannelsFromAdditionalSelectedViewModels(const ISequencer& InSequencer
+		, TSet<TWeakViewModelPtr<FChannelModel>>& OutWeakChannelModels);
 
 	/** Cached channel models being processed by the timeline */
 	TSet<TWeakViewModelPtr<FChannelModel>> WeakChannelModels;

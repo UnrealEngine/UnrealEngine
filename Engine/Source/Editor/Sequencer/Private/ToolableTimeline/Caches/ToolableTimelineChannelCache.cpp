@@ -1,35 +1,17 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ToolableTimelineChannelCache.h"
-#include "Filters/SequencerTrackFilterSelectedExtension.h"
 #include "ISequencerTrackEditor.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "Sequencer.h"
+#include "SimpleView/SequencerSimpleViewExtender.h"
 #include "ToolableTimeline/ToolableTimeline.h"
-#include "UObject/UObjectIterator.h"
 
 namespace UE::Sequencer::ToolableTimeline
 {
 
-TArray<TWeakObjectPtr<USequencerTrackFilterSelectedExtension>> GetSelectedExtensions()
-{
-	TArray<TWeakObjectPtr<USequencerTrackFilterSelectedExtension>> Extensions;
-	for (TObjectIterator<USequencerTrackFilterSelectedExtension> ExtensionIt(RF_NoFlags); ExtensionIt; ++ExtensionIt)
-	{
-		USequencerTrackFilterSelectedExtension* PotentialExtension = *ExtensionIt;
-		if (PotentialExtension
-			&& PotentialExtension->HasAnyFlags(RF_ClassDefaultObject)
-			&& !PotentialExtension->GetClass()->HasAnyClassFlags(CLASS_Deprecated | CLASS_Abstract))
-		{
-			Extensions.Emplace(PotentialExtension);
-		}
-	}
-
-	return Extensions;
-}
-
-void GatherChannelsFromViewModel(const TViewModelPtr<FViewModel>& InViewModel
+static void GatherChannelsFromViewModel(const TViewModelPtr<FViewModel>& InViewModel
 	, TSet<TWeakViewModelPtr<FChannelModel>>& OutWeakChannelModels)
 {
 	if (!InViewModel.IsValid())
@@ -66,7 +48,7 @@ void GatherChannelsFromViewModel(const TViewModelPtr<FViewModel>& InViewModel
 	}
 }
 
-void GatherChannelsFromPinnedOutlinerItem(const TViewModelPtr<FViewModel>& InViewModel
+static void GatherChannelsFromPinnedOutlinerItem(const TViewModelPtr<FViewModel>& InViewModel
 	, TSet<TWeakViewModelPtr<FChannelModel>>& OutWeakChannelModels)
 {
 	if (!InViewModel.IsValid())
@@ -89,7 +71,7 @@ void GatherChannelsFromPinnedOutlinerItem(const TViewModelPtr<FViewModel>& InVie
 	}
 }
 
-TSet<TWeakViewModelPtr<FChannelModel>> GetAllChannels(const ISequencer& InSequencer)
+static TSet<TWeakViewModelPtr<FChannelModel>> GetAllChannels(const ISequencer& InSequencer)
 {
 	TSet<TWeakViewModelPtr<FChannelModel>> OutWeakChannelModels;
 
@@ -110,7 +92,7 @@ TSet<TWeakViewModelPtr<FChannelModel>> GetAllChannels(const ISequencer& InSequen
 	return OutWeakChannelModels;
 }
 
-TSet<TWeakViewModelPtr<FChannelModel>> GetChannelsFromSelectedOutlinerItems(const ISequencer& InSequencer)
+static TSet<TWeakViewModelPtr<FChannelModel>> GetChannelsFromSelectedOutlinerItems(const ISequencer& InSequencer)
 {
 	TSet<TWeakViewModelPtr<FChannelModel>> OutWeakChannelModels;
 
@@ -131,24 +113,10 @@ TSet<TWeakViewModelPtr<FChannelModel>> GetChannelsFromSelectedOutlinerItems(cons
 		GatherChannelsFromViewModel(SelectedOutlinerItem, OutWeakChannelModels);
 	}
 
-	for (const TWeakObjectPtr<USequencerTrackFilterSelectedExtension>& Extension : GetSelectedExtensions())
-	{
-		if (!Extension.IsValid())
-		{
-			continue;
-		}
-
-		Extension->EnumerateAdditionalViewModelsForSelectionCache(InSequencer, [&OutWeakChannelModels](const FViewModelPtr& ViewModel)
-		{
-			GatherChannelsFromViewModel(ViewModel, OutWeakChannelModels);
-			return USequencerTrackFilterSelectedExtension::EBreakBehavior::Continue;
-		});
-	}
-
 	return OutWeakChannelModels;
 }
 
-TSet<TWeakViewModelPtr<FChannelModel>> GetChannelsFromPinnedOutlinerItems(const ISequencer& InSequencer)
+static TSet<TWeakViewModelPtr<FChannelModel>> GetChannelsFromPinnedOutlinerItems(const ISequencer& InSequencer)
 {
 	TSet<TWeakViewModelPtr<FChannelModel>> OutWeakChannelModels;
 
@@ -184,11 +152,13 @@ FToolableTimelineChannelCache::FToolableTimelineChannelCache(const FToolableTime
 	default:
 	case ETimelineKeyDisplay::SelectedAndPinned:
 		WeakChannelModels.Append(GetChannelsFromSelectedOutlinerItems(SequencerRef));
+		GatherChannelsFromAdditionalSelectedViewModels(SequencerRef, WeakChannelModels);
 		WeakChannelModels.Append(GetChannelsFromPinnedOutlinerItems(SequencerRef));
 		break;
 
 	case ETimelineKeyDisplay::Selected:
 		WeakChannelModels.Append(GetChannelsFromSelectedOutlinerItems(SequencerRef));
+		GatherChannelsFromAdditionalSelectedViewModels(SequencerRef, WeakChannelModels);
 		break;
 
 	case ETimelineKeyDisplay::All:
@@ -230,6 +200,20 @@ void FToolableTimelineChannelCache::ApplyExtendedFilters(const FToolableTimeline
 		{
 			It.RemoveCurrent();
 		}
+	}
+}
+
+void FToolableTimelineChannelCache::GatherChannelsFromAdditionalSelectedViewModels(const ISequencer& InSequencer
+	, TSet<TWeakViewModelPtr<FChannelModel>>& OutWeakChannelModels)
+{
+	for (const TPair<FDelegateHandle, FOnEnumerateAdditionalSimpleViewSelectedModels::FDelegate>& AdditionalModels
+		: SimpleView::FSequencerSimpleViewExtender::GetRegisteredAdditionalSelectedModels())
+	{
+		AdditionalModels.Value.ExecuteIfBound(InSequencer, [&OutWeakChannelModels](const FViewModelPtr& InViewModel)
+			{
+				GatherChannelsFromViewModel(InViewModel, OutWeakChannelModels);
+				return true;
+			});
 	}
 }
 

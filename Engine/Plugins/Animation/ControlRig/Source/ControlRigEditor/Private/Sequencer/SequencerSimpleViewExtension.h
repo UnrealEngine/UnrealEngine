@@ -29,6 +29,9 @@ private:
 
 	static void AddSequencerSimpleViewChannelFilters();
 	static void RemoveSequencerSimpleViewChannelFilters();
+
+	static void AddAdditionalSelectedViewModels();
+	static void RemoveAdditionalSelectedViewModels();
 };
 
 } // namespace UE::ControlRig::SimpleView
