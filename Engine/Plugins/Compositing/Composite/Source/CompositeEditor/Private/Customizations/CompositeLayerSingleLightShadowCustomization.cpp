@@ -2,16 +2,13 @@
 
 #include "CompositeLayerSingleLightShadowCustomization.h"
 
-#include "CompositeLayerEditorUtils.h"
 #include "CompositeRenderTargetResolutionCustomization.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailGroup.h"
-#include "IPropertyUtilities.h"
 #include "Layers/CompositeLayerSingleLightShadow.h"
 #include "UI/SCompositeActorPickerTable.h"
-#include "UI/SCompositePassTreePanel.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "FCompositeLayerSingleLightShadowCustomization"
@@ -21,44 +18,29 @@ TSharedRef<IDetailCustomization> FCompositeLayerSingleLightShadowCustomization::
 	return MakeShared<FCompositeLayerSingleLightShadowCustomization>();
 }
 
-void FCompositeLayerSingleLightShadowCustomization::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
+void FCompositeLayerSingleLightShadowCustomization::CustomizeLayerDetails(IDetailLayoutBuilder& InDetailLayout)
 {
-	CachedDetailBuilder = DetailBuilder;
-	IDetailCustomization::CustomizeDetails(DetailBuilder);
-}
-
-void FCompositeLayerSingleLightShadowCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
-{
-	DetailLayout.RegisterInstancedCustomPropertyTypeLayout(NAME_IntPoint, FOnGetPropertyTypeCustomizationInstance::CreateLambda([]
+	InDetailLayout.RegisterInstancedCustomPropertyTypeLayout(NAME_IntPoint, FOnGetPropertyTypeCustomizationInstance::CreateLambda([]
 		{
 			return MakeShared<FResolutionTypeCustomization>();
 		}),
 		MakeShared<FResolutionPropertyIdentifier>());
 
-	static TArray<FName> HiddenProperties =
+	static const FName HiddenProperties[] =
 	{
 		GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ShadowCastingActors)
 	};
 
 	for (const FName& PropertyName : HiddenProperties)
 	{
-		DetailLayout.HideProperty(PropertyName);
+		InDetailLayout.HideProperty(PropertyName);
 	}
 
-	TArray<TWeakObjectPtr<UCompositeLayerSingleLightShadow>> Objects = DetailLayout.GetObjectsOfTypeBeingCustomized<UCompositeLayerSingleLightShadow>();
+	TArray<TWeakObjectPtr<UCompositeLayerSingleLightShadow>> Objects = InDetailLayout.GetObjectsOfTypeBeingCustomized<UCompositeLayerSingleLightShadow>();
 
-	IDetailCategoryBuilder& LayerCategory = DetailLayout.EditCategory("Composite", UCompositeLayerSingleLightShadow::StaticClass()->GetDisplayNameText());
+	IDetailCategoryBuilder& LayerCategory = InDetailLayout.EditCategory("Composite", UCompositeLayerSingleLightShadow::StaticClass()->GetDisplayNameText());
 
-	// Add all default simple properties ahead of the custom group
-	TArray<TSharedRef<IPropertyHandle>> LayerProperties;
-	LayerCategory.GetDefaultProperties(LayerProperties, /* bSimpleProperties */ true, /* bAdvancedProperties */ false);
-	for (const TSharedRef<IPropertyHandle>& Property : LayerProperties)
-	{
-		if (!HiddenProperties.Contains(Property->GetProperty()->GetNameCPP()))
-		{
-			LayerCategory.AddProperty(Property);
-		}
-	}
+	AddDefaultLayerProperties(LayerCategory, HiddenProperties);
 
 	if (Objects.Num() == 1 && Objects[0].IsValid())
 	{
@@ -72,15 +54,10 @@ void FCompositeLayerSingleLightShadowCustomization::CustomizeDetails(IDetailLayo
 		.WholeRowContent()
 		[
 			SNew(SCompositeActorPickerTable, ActorListRef)
-			.OnLayoutSizeChanged(this, &FCompositeLayerSingleLightShadowCustomization::OnLayoutSizeChanged)
+			.OnLayoutSizeChanged(FSimpleDelegate::CreateSP(this, &FCompositeLayerCustomization::RequestLayoutRefresh))
 		];
 
-		UE::Composite::Editor::AddPassesGroup(
-			DetailLayout,
-			LayerCategory,
-			SingleLightShadow,
-			PassPanel,
-			FSimpleDelegate::CreateSP(this, &FCompositeLayerSingleLightShadowCustomization::OnLayoutSizeChanged));
+		AddPassesGroup(InDetailLayout, LayerCategory, SingleLightShadow);
 	}
 	else
 	{
@@ -99,34 +76,7 @@ void FCompositeLayerSingleLightShadowCustomization::CustomizeDetails(IDetailLayo
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
 
-		UE::Composite::Editor::AddPassesGroup(DetailLayout, LayerCategory, /* InLayer */ nullptr, PassPanel, FSimpleDelegate());
-	}
-}
-
-bool FCompositeLayerSingleLightShadowCustomization::IsCustomizingObject(UObject* InObject) const
-{
-	if (TSharedPtr<IDetailLayoutBuilder> Builder = CachedDetailBuilder.Pin())
-	{
-		TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
-		Builder->GetObjectsBeingCustomized(ObjectsBeingCustomized);
-
-		return ObjectsBeingCustomized.Contains(InObject);
-	}
-
-	return false;
-}
-
-TSharedPtr<SCompositePassTreePanel> FCompositeLayerSingleLightShadowCustomization::GetPassPanelWidget() const
-{
-	return PassPanel.Pin();
-}
-
-void FCompositeLayerSingleLightShadowCustomization::OnLayoutSizeChanged()
-{
-	TSharedPtr<IDetailLayoutBuilder> PinnedDetailBuilder = CachedDetailBuilder.Pin();
-	if (PinnedDetailBuilder.IsValid())
-	{
-		PinnedDetailBuilder->GetPropertyUtilities()->RequestRefresh();
+		AddPassesGroup(InDetailLayout, LayerCategory, /* InLayer */ nullptr);
 	}
 }
 

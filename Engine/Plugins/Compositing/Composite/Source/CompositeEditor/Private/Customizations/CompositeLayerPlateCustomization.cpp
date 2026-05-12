@@ -3,7 +3,6 @@
 #include "CompositeLayerPlateCustomization.h"
 
 #include "CompositeActor.h"
-#include "CompositeLayerEditorUtils.h"
 #include "CompositeCoreSettings.h"
 #include "CompositeCustomizationHelpers.h"
 #include "CompositeDepthMeshActor.h"
@@ -18,7 +17,6 @@
 #include "IContentBrowserSingleton.h"
 #include "Engine/Texture2D.h"
 #include "IDetailGroup.h"
-#include "IPropertyUtilities.h"
 #include "LevelEditorSubsystem.h"
 #include "MediaTexture.h"
 #include "Misc/MessageDialog.h"
@@ -45,8 +43,6 @@
 
 namespace CompositeLayerPlateCustomization
 {
-	DECLARE_DELEGATE_TwoParams(FOnCustomizePropertyRow, const TSharedPtr<IPropertyHandle>&, IDetailPropertyRow&);
-	
 	static FName CompositeMeshListColumn_Components = "Components";
 	static FName CompositeMeshListColumn_Material = "Material";
 }
@@ -56,17 +52,11 @@ TSharedRef<IDetailCustomization> FCompositeLayerPlateCustomization::MakeInstance
 	return MakeShared<FCompositeLayerPlateCustomization>();
 }
 
-void FCompositeLayerPlateCustomization::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
+void FCompositeLayerPlateCustomization::CustomizeLayerDetails(IDetailLayoutBuilder& InDetailLayout)
 {
-	CachedDetailBuilder = DetailBuilder;
-	IDetailCustomization::CustomizeDetails(DetailBuilder);
-}
+	TArray<TWeakObjectPtr<UCompositeLayerPlate>> Objects = InDetailLayout.GetObjectsOfTypeBeingCustomized<UCompositeLayerPlate>();
 
-void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
-{
-	TArray<TWeakObjectPtr<UCompositeLayerPlate>> Objects = DetailLayout.GetObjectsOfTypeBeingCustomized<UCompositeLayerPlate>();
-
-	static TArray<FName> HiddenProperties =
+	static const FName HiddenProperties[] =
 	{
 		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, CompositeMeshes),
 		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, MediaPasses)
@@ -74,36 +64,22 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 
 	for (const FName& PropertyName : HiddenProperties)
 	{
-		DetailLayout.HideProperty(PropertyName);
+		InDetailLayout.HideProperty(PropertyName);
 	}
 
-	UE::Composite::Editor::HideLayerPassesProperty(DetailLayout);
-	
-	IDetailCategoryBuilder& PlateCategory = DetailLayout.EditCategory("Composite", UCompositeLayerPlate::StaticClass()->GetDisplayNameText());
+	HideLayerPasses(InDetailLayout);
 
-	TMap<FName, CompositeLayerPlateCustomization::FOnCustomizePropertyRow> PropertyCustomizations =
+	IDetailCategoryBuilder& PlateCategory = InDetailLayout.EditCategory("Composite", UCompositeLayerPlate::StaticClass()->GetDisplayNameText());
+
+	static const FName TextureName = GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, Texture);
+	auto CustomizeRow = [this](const TSharedRef<IPropertyHandle>& InProperty, IDetailPropertyRow& InRow)
 	{
+		if (InProperty->GetProperty()->GetFName() == TextureName)
 		{
-			GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, Texture),
-			CompositeLayerPlateCustomization::FOnCustomizePropertyRow::CreateSP(this, &FCompositeLayerPlateCustomization::CustomizeTexturePropertyRow)
+			CustomizeTexturePropertyRow(InProperty, InRow);
 		}
 	};
-	
-	// Add all default simple properties ahead of the custom group
-	TArray<TSharedRef<IPropertyHandle>> PlateProperties;
-	PlateCategory.GetDefaultProperties(PlateProperties, /* bSimpleProperties */ true, /* bAdvancedProperties */ false);
-	for (const TSharedRef<IPropertyHandle>& Property : PlateProperties)
-	{
-		if (!HiddenProperties.Contains(Property->GetProperty()->GetNameCPP()))
-		{
-			const FName PropertyName = Property->GetProperty()->GetFName();
-			IDetailPropertyRow& PropertyRow = PlateCategory.AddProperty(Property);
-			if (PropertyCustomizations.Contains(PropertyName))
-			{
-				PropertyCustomizations[PropertyName].ExecuteIfBound(Property, PropertyRow);
-			}
-		}
-	}
+	AddDefaultLayerProperties(PlateCategory, HiddenProperties, CustomizeRow);
 	
 	if (Objects.Num() == 1 && Objects[0].IsValid())
 	{
@@ -161,7 +137,7 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 			.OnGenerateColumnWidget(this, &FCompositeLayerPlateCustomization::GetCompositeMeshColumnWidget)
 			.OnExtendAddMenu(this, &FCompositeLayerPlateCustomization::OnExtendCompositeMeshAddMenu)
 			.OnExtendContextMenu(this, &FCompositeLayerPlateCustomization::OnExtendCompositeMeshContextMenu)
-			.OnLayoutSizeChanged(this, &FCompositeLayerPlateCustomization::OnLayoutSizeChanged)
+			.OnLayoutSizeChanged(FSimpleDelegate::CreateSP(this, &FCompositeLayerCustomization::RequestLayoutRefresh))
 			.ShowApplyMaterialSection(true)
 			.OnApplyMaterialToActor(this, &FCompositeLayerPlateCustomization::ApplyMaterialToActor)
 		];
@@ -172,7 +148,7 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 		.WholeRowContent()
 		[
 			SAssignNew(PassPanel, SCompositePassTreePanel, MakeShared<FCompositePlatePassListOwner>(Plate))
-			.OnLayoutSizeChanged(this, &FCompositeLayerPlateCustomization::OnLayoutSizeChanged)
+			.OnLayoutSizeChanged(FSimpleDelegate::CreateSP(this, &FCompositeLayerCustomization::RequestLayoutRefresh))
 		];
 	}  
 	else
@@ -192,24 +168,6 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
 	}
-}
-
-bool FCompositeLayerPlateCustomization::IsCustomizingObject(UObject* InObject) const
-{
-	if (TSharedPtr<IDetailLayoutBuilder> Builder = CachedDetailBuilder.Pin())
-	{
-		TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
-		Builder->GetObjectsBeingCustomized(ObjectsBeingCustomized);
-
-		return ObjectsBeingCustomized.Contains(InObject);
-	}
-
-	return false;
-}
-
-TSharedPtr<SCompositePassTreePanel> FCompositeLayerPlateCustomization::GetPassPanelWidget() const
-{
-	return PassPanel.Pin();
 }
 
 TSharedPtr<SCompositeActorPickerTable> FCompositeLayerPlateCustomization::GetCompositeMeshPickerWidget() const
@@ -1125,13 +1083,5 @@ bool FCompositeLayerPlateCustomization::CanPlaceCompositeSkySphereActor() const
 	return Cast<UTexture>(TextureObj) != nullptr;
 }
 
-void FCompositeLayerPlateCustomization::OnLayoutSizeChanged()
-{
-	TSharedPtr<IDetailLayoutBuilder> PinnedDetailBuilder = CachedDetailBuilder.Pin();
-	if (PinnedDetailBuilder.IsValid())
-	{
-		PinnedDetailBuilder->GetPropertyUtilities()->RequestRefresh();
-	}
-}
 
 #undef LOCTEXT_NAMESPACE

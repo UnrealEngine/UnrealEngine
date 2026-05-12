@@ -29,7 +29,6 @@
 #include "ColorGradingDrawer/ColorGradingSelectionHandler_Composite.h"
 #include "Customizations/CompositeActorCustomization.h"
 #include "Customizations/CompositeViewProjectionComponentCustomization.h"
-#include "Customizations/CompositeLayerBaseCustomization.h"
 #include "Customizations/CompositeLayerPlateCustomization.h"
 #include "Customizations/CompositeLayerSimplePassesCustomization.h"
 #include "Customizations/CompositeLayerSceneCaptureCustomization.h"
@@ -40,7 +39,6 @@
 #include "Customizations/CompositePassColorKeyerCustomization.h"
 #include "Customizations/CompositePassMaskingCustomization.h"
 #include "Customizations/CompositeSkySphereActorCustomization.h"
-#include "Layers/CompositeLayerBase.h"
 #include "Layers/CompositeLayerMainRender.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Layers/CompositeLayerProcessing.h"
@@ -234,11 +232,6 @@ void FCompositeEditorModule::RegisterCustomizations()
 {
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyModule.RegisterCustomClassLayout(
-		UCompositeLayerBase::StaticClass()->GetFName(),
-		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerBaseCustomization::MakeInstance)
-	);
-
-	PropertyModule.RegisterCustomClassLayout(
 		UCompositeLayerPlate::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerPlateCustomization::MakeInstance)
 	);
@@ -311,7 +304,6 @@ void FCompositeEditorModule::UnregisterCustomizations()
 		if (FPropertyEditorModule* PropertyModule = FModuleManager::Get().GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 		{
 			PropertyModule->UnregisterCustomClassLayout(ACompositeActor::StaticClass()->GetFName());
-			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerBase::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerPlate::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerShadowReflection::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerSceneCapture::StaticClass()->GetFName());
