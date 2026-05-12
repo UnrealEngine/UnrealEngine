@@ -387,6 +387,7 @@ bool FPCGAddComponentElement::ExecuteInternal(FPCGContext* InContext) const
 
 		// Now create and add the components
 		AddComponents(Context,
+			OriginalData,
 			Settings,
 			TransformAccessor.Get(),
 			TransformKeys.Get(),
@@ -408,6 +409,7 @@ bool FPCGAddComponentElement::ExecuteInternal(FPCGContext* InContext) const
 }
 
 void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
+	const UPCGData* OriginalData,
 	const UPCGAddComponentSettings* Settings,
 	const IPCGAttributeAccessor* TransformAccessor,
 	const IPCGAttributeAccessorKeys* TransformKeys,
@@ -531,6 +533,17 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 				if (bCopyTemplateComponent)
 				{
 					UEngine::CopyPropertiesForUnrelatedObjects(Settings->TemplateComponent, Component);
+				}
+
+				if (!Settings->PropertyOverrideDescriptions.IsEmpty() && OriginalData)
+				{
+					FPCGObjectOverrides DescriptorOverride(ComponentTemplate);
+					DescriptorOverride.Initialize(Settings->PropertyOverrideDescriptions, ComponentTemplate, OriginalData, Context);
+					const int32 Index = StartIndex + j;
+					if (DescriptorOverride.IsValid() && !DescriptorOverride.Apply(Index))
+					{
+						PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("FailOverride", "Failed to override descriptor for input {0}"), Index));
+					}
 				}
 
 				Component->RegisterComponent();
