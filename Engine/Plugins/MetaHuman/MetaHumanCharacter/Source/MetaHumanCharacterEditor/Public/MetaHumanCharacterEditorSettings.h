@@ -241,4 +241,7 @@ public:
 
 	/** The delegate executed when the CustomLightPresets has changed */
 	FSimpleMulticastDelegate OnCustomLightPresetsChanged;
+
+	/** The delegate executed when bUseVirtualTextures has changed */
+	FSimpleMulticastDelegate OnUseVirtualTexturesChanged;
 };

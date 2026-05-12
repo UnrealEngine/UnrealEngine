@@ -155,4 +155,7 @@ protected:
 
 	/** Keep track of previously set assembly settings */
 	FMetaHumanCharacterAssemblySettings PreviousAssemblySettings;
+
+	/** Handle to the OnUseVirtualTexturesChanged delegate so it can be removed on Shutdown */
+	FDelegateHandle UseVirtualTexturesChangedHandle;
 };

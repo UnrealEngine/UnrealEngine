@@ -224,6 +224,10 @@ void UMetaHumanCharacterEditorSettings::PostEditChangeProperty(struct FPropertyC
 		CustomLightPresets = MoveTemp(UpdatedCustomLightPresets);
 		OnCustomLightPresetsChanged.Broadcast();
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bUseVirtualTextures))
+	{
+		OnUseVirtualTexturesChanged.Broadcast();
+	}
 }
 
 void UMetaHumanCharacterEditorSettings::PostTransacted(const FTransactionObjectEvent& InTransactionEvent)
