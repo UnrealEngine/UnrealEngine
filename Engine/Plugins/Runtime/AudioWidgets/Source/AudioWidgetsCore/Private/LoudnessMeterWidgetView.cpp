@@ -1113,6 +1113,7 @@ namespace AudioWidgetsCore
 												SNew(STextBlock)
 													.Font(FStyleDefaults::GetFontInfo(10))
 													.Text_Lambda([AnalysisTime = TimerPanelParams.AnalysisTime]() { return FText::AsTimespan(AnalysisTime.Get()); })
+													.ToolTipText(LOCTEXT("IntegratedLoudnessTimerToolTip", "Elapsed analysis time for integrated (long-term) loudness.\nIntegrated loudness averages over the entire measurement window.\nReset to start a new measurement."))
 											]
 									]
 									+ SHorizontalBox::Slot()
@@ -1126,7 +1127,7 @@ namespace AudioWidgetsCore
 												SNew(SImage)
 													.Image(FAudioWidgetsCoreStyle::Get().GetBrush("AudioWidgetsCoreStyle.Reset"))
 													.ColorAndOpacity(FSlateColor::UseForeground())
-													.ToolTipText(LOCTEXT("ResetButtonToolTip", "Reset Long Term loudness analysis"))
+													.ToolTipText(LOCTEXT("ResetButtonToolTip", "Reset loudness analyzers"))
 											]
 									]
 							]
