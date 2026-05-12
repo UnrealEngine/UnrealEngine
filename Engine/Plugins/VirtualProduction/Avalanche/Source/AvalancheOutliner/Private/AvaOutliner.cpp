@@ -464,6 +464,17 @@ void FAvaOutliner::Refresh()
 
 	// Save so that the Tree is updated to the latest Outliner State
 	SaveState->SaveSceneTree(*this, /*bInResetTree*/true);
+
+	if (UAvaOutlinerSubsystem* const OutlinerSubsystem = GetOutlinerSubsystem())
+	{
+		const TArray<FActorHierarchyChange> ActorHierarchyChanges = MoveTemp(QueuedActorHierarchyChanges);
+		QueuedActorHierarchyChanges.Empty();
+
+		for (const FActorHierarchyChange& Change : ActorHierarchyChanges)
+		{
+			OutlinerSubsystem->BroadcastActorHierarchyChanged(Change.ActorWeak.Get(), Change.ParentWeak.Get(), Change.ChangeType);
+		}
+	}
 }
 
 TSharedRef<FAvaOutlinerItem> FAvaOutliner::GetTreeRoot() const
@@ -1332,6 +1343,14 @@ void FAvaOutliner::SetOutlinerModified()
 	{
 		bOutlinerDirty = true;
 	}
+}
+
+void FAvaOutliner::QueueActorHierarchyChange(AActor* InActor, const AActor* InParentActor, EAvaOutlinerHierarchyChangeType InChangeType)
+{
+	FActorHierarchyChange& Change = QueuedActorHierarchyChanges.AddDefaulted_GetRef();
+	Change.ActorWeak = InActor;
+	Change.ParentWeak = InParentActor;
+	Change.ChangeType = InChangeType;
 }
 
 void FAvaOutliner::BindWorldDelegates(UWorld* InWorld)

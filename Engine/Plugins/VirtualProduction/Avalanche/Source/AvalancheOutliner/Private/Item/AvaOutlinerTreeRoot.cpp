@@ -92,7 +92,7 @@ TArray<FAvaOutlinerItemPtr> FAvaOutlinerTreeRoot::AddChildren(const FAvaOutliner
 				{
 					if (AActor* const Actor = ActorItem->GetActor())
 					{
-						OutlinerSubsystem->BroadcastActorHierarchyChanged(Actor, /*ParentActor*/nullptr, *HierarchyChangeType);
+						OutlinerPrivate.QueueActorHierarchyChange(Actor, /*ParentActor*/nullptr, *HierarchyChangeType);
 					}
 				}
 			}
