@@ -7,6 +7,16 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeStaticMeshFactoryNode)
 
+// Verify that our Interchange-level Nanite enums match the engine enums value-for-value
+static_assert((int32)EInterchangeNaniteShapePreservation::None == (int32)ENaniteShapePreservation::None);
+static_assert((int32)EInterchangeNaniteShapePreservation::PreserveArea == (int32)ENaniteShapePreservation::PreserveArea);
+static_assert((int32)EInterchangeNaniteShapePreservation::Voxelize == (int32)ENaniteShapePreservation::Voxelize);
+static_assert((int32)EInterchangeNaniteGenerateFallback::PlatformDefault == (int32)ENaniteGenerateFallback::PlatformDefault);
+static_assert((int32)EInterchangeNaniteGenerateFallback::Enabled == (int32)ENaniteGenerateFallback::Enabled);
+static_assert((int32)EInterchangeNaniteFallbackTarget::Auto == (int32)ENaniteFallbackTarget::Auto);
+static_assert((int32)EInterchangeNaniteFallbackTarget::PercentTriangles == (int32)ENaniteFallbackTarget::PercentTriangles);
+static_assert((int32)EInterchangeNaniteFallbackTarget::RelativeError == (int32)ENaniteFallbackTarget::RelativeError);
+
 #if WITH_EDITOR
 
 //We set the build value to all LODs
@@ -40,12 +50,64 @@ if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset))								\
 }																					\
 return false;
 
+#define IMPLEMENT_NANITE_VALUE_TO_ASSET(AttributeName, AttributeType, PropertyName)	\
+bool bResult = false;																\
+AttributeType ValueData;															\
+if (GetAttribute<AttributeType>(Macro_Custom##AttributeName##Key.Key, ValueData))	\
+{																					\
+	if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset))							\
+	{																				\
+		StaticMesh->GetNaniteSettings().PropertyName = ValueData;					\
+		bResult = true;																\
+	}																				\
+}																					\
+return bResult;
+
+#define IMPLEMENT_NANITE_ASSET_TO_VALUE(AttributeName, AttributeType, PropertyName)	\
+if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset))								\
+{																					\
+	return SetAttribute<AttributeType>(Macro_Custom##AttributeName##Key.Key, StaticMesh->GetNaniteSettings().PropertyName);	\
+}																					\
+return false;
+
+#define IMPLEMENT_NANITE_ENUM_VALUE_TO_ASSET(AttributeName, InterchangeEnumType, EngineEnumType, PropertyName)	\
+bool bResult = false;																\
+int32 ValueData;																	\
+if (GetAttribute<int32>(Macro_Custom##AttributeName##Key.Key, ValueData))			\
+{																					\
+	if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset))							\
+	{																				\
+		StaticMesh->GetNaniteSettings().PropertyName = static_cast<EngineEnumType>(ValueData);	\
+		bResult = true;																\
+	}																				\
+}																					\
+return bResult;
+
+#define IMPLEMENT_NANITE_ENUM_ASSET_TO_VALUE(AttributeName, InterchangeEnumType, EngineEnumType, PropertyName)	\
+if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset))								\
+{																					\
+	return SetAttribute<int32>(Macro_Custom##AttributeName##Key.Key, static_cast<int32>(StaticMesh->GetNaniteSettings().PropertyName));	\
+}																					\
+return false;
+
 #else //WITH_EDITOR
 
 #define IMPLEMENT_STATICMESH_BUILD_VALUE_TO_ASSET(AttributeName, AttributeType, PropertyName)	\
 return false;
 
 #define IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(AttributeName, AttributeType, PropertyName)	\
+return false;
+
+#define IMPLEMENT_NANITE_VALUE_TO_ASSET(AttributeName, AttributeType, PropertyName)	\
+return false;
+
+#define IMPLEMENT_NANITE_ASSET_TO_VALUE(AttributeName, AttributeType, PropertyName)	\
+return false;
+
+#define IMPLEMENT_NANITE_ENUM_VALUE_TO_ASSET(AttributeName, InterchangeEnumType, EngineEnumType, PropertyName)	\
+return false;
+
+#define IMPLEMENT_NANITE_ENUM_ASSET_TO_VALUE(AttributeName, InterchangeEnumType, EngineEnumType, PropertyName)	\
 return false;
 
 #endif // else WITH_EDITOR
@@ -125,6 +187,30 @@ void UInterchangeStaticMeshFactoryNode::CopyWithObject(const UInterchangeFactory
 		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, DistanceFieldResolutionScale, float, Class)
 		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, DistanceFieldReplacementMesh, FSoftObjectPath, Class)
 		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, MaxLumenMeshCards, int32, Class)
+
+		// Nanite build settings
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteExplicitTangents, bool, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteLerpUVs, bool, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteSeparable, bool, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteVoxelNDF, bool, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteVoxelOpacity, bool, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteShapePreservation, int32, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NanitePositionPrecision, int32, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteNormalPrecision, int32, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteTangentPrecision, int32, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteBoneWeightPrecision, int32, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteTargetMinimumResidencyInKB, int32, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteKeepPercentTriangles, float, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteTrimRelativeError, float, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteGenerateFallback, int32, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteFallbackTarget, int32, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteFallbackPercentTriangles, float, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteFallbackRelativeError, float, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteMaxEdgeLengthFactor, float, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteNumRays, int32, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteVoxelLevel, int32, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteRayBackUp, float, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, NaniteDisplacementUVChannel, int32, Class)
 	}
 }
 
@@ -486,3 +572,147 @@ bool UInterchangeStaticMeshFactoryNode::GetCustomSubstituteUID(FString& Attribut
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(SubstituteUID, FString)
 }
+
+// Nanite Build Settings - bool properties
+#define IMPLEMENT_NANITE_BOOL_ACCESSORS(AttributeName, NaniteProperty) \
+bool UInterchangeStaticMeshFactoryNode::GetCustom##AttributeName(bool& AttributeValue) const \
+{ \
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(AttributeName, bool) \
+} \
+bool UInterchangeStaticMeshFactoryNode::SetCustom##AttributeName(const bool& AttributeValue, bool bAddApplyDelegate) \
+{ \
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_WITH_CUSTOM_DELEGATE(UInterchangeStaticMeshFactoryNode, AttributeName, bool); \
+} \
+bool UInterchangeStaticMeshFactoryNode::ApplyCustom##AttributeName##ToAsset(UObject* Asset) const \
+{ \
+	IMPLEMENT_NANITE_VALUE_TO_ASSET(AttributeName, bool, NaniteProperty); \
+} \
+bool UInterchangeStaticMeshFactoryNode::FillCustom##AttributeName##FromAsset(UObject* Asset) \
+{ \
+	IMPLEMENT_NANITE_ASSET_TO_VALUE(AttributeName, bool, NaniteProperty); \
+}
+
+IMPLEMENT_NANITE_BOOL_ACCESSORS(NaniteExplicitTangents, bExplicitTangents)
+IMPLEMENT_NANITE_BOOL_ACCESSORS(NaniteLerpUVs, bLerpUVs)
+IMPLEMENT_NANITE_BOOL_ACCESSORS(NaniteSeparable, bSeparable)
+IMPLEMENT_NANITE_BOOL_ACCESSORS(NaniteVoxelNDF, bVoxelNDF)
+IMPLEMENT_NANITE_BOOL_ACCESSORS(NaniteVoxelOpacity, bVoxelOpacity)
+
+#undef IMPLEMENT_NANITE_BOOL_ACCESSORS
+
+// Nanite Build Settings - int32 properties
+#define IMPLEMENT_NANITE_INT32_ACCESSORS(AttributeName, NaniteProperty) \
+bool UInterchangeStaticMeshFactoryNode::GetCustom##AttributeName(int32& AttributeValue) const \
+{ \
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(AttributeName, int32) \
+} \
+bool UInterchangeStaticMeshFactoryNode::SetCustom##AttributeName(const int32& AttributeValue, bool bAddApplyDelegate) \
+{ \
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_WITH_CUSTOM_DELEGATE(UInterchangeStaticMeshFactoryNode, AttributeName, int32); \
+} \
+bool UInterchangeStaticMeshFactoryNode::ApplyCustom##AttributeName##ToAsset(UObject* Asset) const \
+{ \
+	IMPLEMENT_NANITE_VALUE_TO_ASSET(AttributeName, int32, NaniteProperty); \
+} \
+bool UInterchangeStaticMeshFactoryNode::FillCustom##AttributeName##FromAsset(UObject* Asset) \
+{ \
+	IMPLEMENT_NANITE_ASSET_TO_VALUE(AttributeName, int32, NaniteProperty); \
+}
+
+IMPLEMENT_NANITE_INT32_ACCESSORS(NanitePositionPrecision, PositionPrecision)
+IMPLEMENT_NANITE_INT32_ACCESSORS(NaniteNormalPrecision, NormalPrecision)
+IMPLEMENT_NANITE_INT32_ACCESSORS(NaniteTangentPrecision, TangentPrecision)
+IMPLEMENT_NANITE_INT32_ACCESSORS(NaniteBoneWeightPrecision, BoneWeightPrecision)
+IMPLEMENT_NANITE_INT32_ACCESSORS(NaniteNumRays, NumRays)
+IMPLEMENT_NANITE_INT32_ACCESSORS(NaniteVoxelLevel, VoxelLevel)
+IMPLEMENT_NANITE_INT32_ACCESSORS(NaniteDisplacementUVChannel, DisplacementUVChannel)
+
+#undef IMPLEMENT_NANITE_INT32_ACCESSORS
+
+// Nanite Build Settings - TargetMinimumResidencyInKB (stored as int32, applied as uint32)
+bool UInterchangeStaticMeshFactoryNode::GetCustomNaniteTargetMinimumResidencyInKB(int32& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(NaniteTargetMinimumResidencyInKB, int32)
+}
+bool UInterchangeStaticMeshFactoryNode::SetCustomNaniteTargetMinimumResidencyInKB(const int32& AttributeValue, bool bAddApplyDelegate)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_WITH_CUSTOM_DELEGATE(UInterchangeStaticMeshFactoryNode, NaniteTargetMinimumResidencyInKB, int32);
+}
+bool UInterchangeStaticMeshFactoryNode::ApplyCustomNaniteTargetMinimumResidencyInKBToAsset(UObject* Asset) const
+{
+#if WITH_EDITOR
+	int32 ValueData;
+	if (GetAttribute<int32>(Macro_CustomNaniteTargetMinimumResidencyInKBKey.Key, ValueData))
+	{
+		if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset))
+		{
+			StaticMesh->GetNaniteSettings().TargetMinimumResidencyInKB = static_cast<uint32>(ValueData);
+			return true;
+		}
+	}
+#endif
+	return false;
+}
+bool UInterchangeStaticMeshFactoryNode::FillCustomNaniteTargetMinimumResidencyInKBFromAsset(UObject* Asset)
+{
+#if WITH_EDITOR
+	if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset))
+	{
+		return SetAttribute<int32>(Macro_CustomNaniteTargetMinimumResidencyInKBKey.Key, static_cast<int32>(StaticMesh->GetNaniteSettings().TargetMinimumResidencyInKB));
+	}
+#endif
+	return false;
+}
+
+// Nanite Build Settings - float properties
+#define IMPLEMENT_NANITE_FLOAT_ACCESSORS(AttributeName, NaniteProperty) \
+bool UInterchangeStaticMeshFactoryNode::GetCustom##AttributeName(float& AttributeValue) const \
+{ \
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(AttributeName, float) \
+} \
+bool UInterchangeStaticMeshFactoryNode::SetCustom##AttributeName(const float& AttributeValue, bool bAddApplyDelegate) \
+{ \
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_WITH_CUSTOM_DELEGATE(UInterchangeStaticMeshFactoryNode, AttributeName, float); \
+} \
+bool UInterchangeStaticMeshFactoryNode::ApplyCustom##AttributeName##ToAsset(UObject* Asset) const \
+{ \
+	IMPLEMENT_NANITE_VALUE_TO_ASSET(AttributeName, float, NaniteProperty); \
+} \
+bool UInterchangeStaticMeshFactoryNode::FillCustom##AttributeName##FromAsset(UObject* Asset) \
+{ \
+	IMPLEMENT_NANITE_ASSET_TO_VALUE(AttributeName, float, NaniteProperty); \
+}
+
+IMPLEMENT_NANITE_FLOAT_ACCESSORS(NaniteKeepPercentTriangles, KeepPercentTriangles)
+IMPLEMENT_NANITE_FLOAT_ACCESSORS(NaniteTrimRelativeError, TrimRelativeError)
+IMPLEMENT_NANITE_FLOAT_ACCESSORS(NaniteFallbackPercentTriangles, FallbackPercentTriangles)
+IMPLEMENT_NANITE_FLOAT_ACCESSORS(NaniteFallbackRelativeError, FallbackRelativeError)
+IMPLEMENT_NANITE_FLOAT_ACCESSORS(NaniteMaxEdgeLengthFactor, MaxEdgeLengthFactor)
+IMPLEMENT_NANITE_FLOAT_ACCESSORS(NaniteRayBackUp, RayBackUp)
+
+#undef IMPLEMENT_NANITE_FLOAT_ACCESSORS
+
+// Nanite Build Settings - enum properties (stored as int32, cast to/from engine enums)
+#define IMPLEMENT_NANITE_ENUM_ACCESSORS(AttributeName, InterchangeEnumType, EngineEnumType, NaniteProperty) \
+bool UInterchangeStaticMeshFactoryNode::GetCustom##AttributeName(int32& AttributeValue) const \
+{ \
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(AttributeName, int32) \
+} \
+bool UInterchangeStaticMeshFactoryNode::SetCustom##AttributeName(const int32& AttributeValue, bool bAddApplyDelegate) \
+{ \
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_WITH_CUSTOM_DELEGATE(UInterchangeStaticMeshFactoryNode, AttributeName, int32); \
+} \
+bool UInterchangeStaticMeshFactoryNode::ApplyCustom##AttributeName##ToAsset(UObject* Asset) const \
+{ \
+	IMPLEMENT_NANITE_ENUM_VALUE_TO_ASSET(AttributeName, InterchangeEnumType, EngineEnumType, NaniteProperty); \
+} \
+bool UInterchangeStaticMeshFactoryNode::FillCustom##AttributeName##FromAsset(UObject* Asset) \
+{ \
+	IMPLEMENT_NANITE_ENUM_ASSET_TO_VALUE(AttributeName, InterchangeEnumType, EngineEnumType, NaniteProperty); \
+}
+
+IMPLEMENT_NANITE_ENUM_ACCESSORS(NaniteShapePreservation, EInterchangeNaniteShapePreservation, ENaniteShapePreservation, ShapePreservation)
+IMPLEMENT_NANITE_ENUM_ACCESSORS(NaniteGenerateFallback, EInterchangeNaniteGenerateFallback, ENaniteGenerateFallback, GenerateFallback)
+IMPLEMENT_NANITE_ENUM_ACCESSORS(NaniteFallbackTarget, EInterchangeNaniteFallbackTarget, ENaniteFallbackTarget, FallbackTarget)
+
+#undef IMPLEMENT_NANITE_ENUM_ACCESSORS

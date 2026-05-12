@@ -322,6 +322,10 @@ namespace UE::GeomGprimSchemaHandler::Private
 
 			SetSlotMaterialDependencies(MeshNode, PrototypeAssignments, AccumulatedInfo, UsdContext);
 		}
+
+		// Translate per-prim build settings API schemas as user attributes on the mesh node
+		TranslateAPISchemaAttributes(MeshPrim, UnrealIdentifiers::StaticMeshBuildSettingsAPI, MeshNode);
+		TranslateAPISchemaAttributes(MeshPrim, UnrealIdentifiers::NaniteBuildSettingsAPI, MeshNode);
 	}
 
 	bool GetSkeletalMeshPayloadData(
