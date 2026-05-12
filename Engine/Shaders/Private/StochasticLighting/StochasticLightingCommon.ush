@@ -216,3 +216,24 @@ half3 LumenYCoCgToRGB(half3 YCoCg)
 	half3 RGB = half3(R, G, B);
 	return RGB;
 }
+
+// [Moving Frostbite to Physically Based Rendering 3.0]
+// Approximates factor in Lerp(N, R, factor) = dominant direction of a GGX lobe
+float GetSpecularDominantDirFactor(float Roughness)
+{
+	float S = saturate(1.0f - Roughness);
+	return S * (sqrt(S) + Roughness);
+}
+
+// [Moving Frostbite to Physically Based Rendering 3.0]
+float GetSpecularLobeHalfAngle(float Roughness)
+{
+	float FractionOfPreservedEnergy = 0.75;
+	float LobeHalfAngle = AtanFast((Pow2(Roughness) * FractionOfPreservedEnergy) / (1.0 - FractionOfPreservedEnergy));
+	return LobeHalfAngle;
+}
+
+float DegreesToRadians(float InDeg)
+{
+	return InDeg / 180.0 * PI;
+}

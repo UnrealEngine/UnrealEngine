@@ -107,7 +107,8 @@ void LumenReflectionDenoiserSpatialCS(
 		if (KernelRadiusInPixels > 1.0f && bFilterSpecular)
 		{
 			float LobeHalfAngle = GetSpecularLobeHalfAngle(Material.TopLayerRoughness) + 0.01;
-			LobeHalfAngle = lerp(LobeHalfAngle, 1.0, DisocclusionFactor);
+			LobeHalfAngle *= lerp(1.0, 4.0, DisocclusionFactor);
+			LobeHalfAngle = clamp(LobeHalfAngle, 0.01, DegreesToRadians(90.0));
 
 			for (uint NeighborIndex = 0; NeighborIndex < NumSamples; ++NeighborIndex)
 			{
