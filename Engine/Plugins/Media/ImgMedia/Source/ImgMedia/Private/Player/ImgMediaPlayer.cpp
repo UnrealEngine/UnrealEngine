@@ -381,6 +381,8 @@ void FImgMediaPlayer::TickInput(FTimespan DeltaTime, FTimespan /*Timecode*/)
 		return;
 	}
 
+	Loader->TickFrame();
+
 	// finalize loader initialization
 	if ((CurrentState == EMediaState::Preparing) && Loader->IsInitialized())
 	{

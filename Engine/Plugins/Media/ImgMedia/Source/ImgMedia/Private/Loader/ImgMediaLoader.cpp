@@ -12,7 +12,6 @@
 #include "ImgMediaLoaderUtils.h"
 #include "ImgMediaLoaderWork.h"
 #include "ImgMediaPrivate.h"
-#include "Misc/CoreDelegates.h"
 #include "Misc/FrameRate.h"
 #include "Misc/Paths.h"
 #include "Misc/QueuedThreadPool.h"
@@ -210,23 +209,6 @@ FImgMediaLoader::FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::T
 	QueuedSampleFetch.LastTimeStamp.SetTimeAndIndexValue(FTimespan::Zero(), 0);
 	QueuedSampleFetch.LastDuration = FTimespan::Zero();
 
-	// Resolver invalidates its merged snapshot once per frame; loader workers consuming
-	// the snapshot during decode reuse the cached value within a frame.
-	{
-		TWeakPtr<FImgMediaTileVisibilityResolver, ESPMode::ThreadSafe> WeakResolver(TileVisibilityResolver);
-		TileVisibilityResolverEndFrameHandle = FCoreDelegates::OnEndFrame.AddLambda([WeakResolver]()
-		{
-			if (TSharedPtr<FImgMediaTileVisibilityResolver, ESPMode::ThreadSafe> Pinned = WeakResolver.Pin())
-			{
-				if (CVarImgMediaMipMapDebugEnable.GetValueOnGameThread())
-				{
-					Pinned->AddVisibilitySnapshotDebugOverlay();
-				}
-				Pinned->InvalidateSnapshot();
-			}
-		});
-	}
-
 	UE_LOGF(LogImgMedia, Verbose, "Loader %p: Created", this);
 }
 
@@ -234,16 +216,6 @@ FImgMediaLoader::FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::T
 FImgMediaLoader::~FImgMediaLoader()
 {
 	UE_LOGF(LogImgMedia, Verbose, "Loader %p: Destroyed", this);
-
-	// Unbind explicitly so the lambda cannot fire during member teardown. The lambda's
-	// TWeakPtr<FImgMediaTileVisibilityResolver> capture is the hard guarantee against UAF
-	// (Pin returns null once the resolver's TSharedPtr drops with the rest of the loader),
-	// but the explicit Remove keeps the contract obvious and survives future field reorders.
-	if (TileVisibilityResolverEndFrameHandle.IsValid())
-	{
-		FCoreDelegates::OnEndFrame.Remove(TileVisibilityResolverEndFrameHandle);
-		TileVisibilityResolverEndFrameHandle.Reset();
-	}
 
 	// clean up work item pool
 	for (auto Work : WorkPool)
@@ -260,6 +232,22 @@ FImgMediaLoader::~FImgMediaLoader()
 		Frames.Empty();
 		PendingFrameNumbers.Empty();
 	}
+}
+
+void FImgMediaLoader::TickFrame()
+{
+	if (!TileVisibilityResolver.IsValid())
+	{
+		return;
+	}
+
+	// Debug overlay reads the snapshot used by the previous frame's workers.
+	// Invalidate after so the next frame's first GetSnapshot() rebuilds.
+	if (CVarImgMediaMipMapDebugEnable.GetValueOnGameThread())
+	{
+		TileVisibilityResolver->AddVisibilitySnapshotDebugOverlay();
+	}
+	TileVisibilityResolver->InvalidateSnapshot();
 }
 
 

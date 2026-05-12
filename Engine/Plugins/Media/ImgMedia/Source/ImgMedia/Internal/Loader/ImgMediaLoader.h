@@ -98,6 +98,14 @@ public:
 	/** Virtual destructor. */
 	virtual ~FImgMediaLoader();
 
+	/**
+	 * Per-frame tick driven from FImgMediaPlayer::TickInput. Invalidates the
+	 * tile-visibility snapshot so the next frame's first worker rebuilds it,
+	 * and (when enabled) draws the debug overlay for the previous frame's
+	 * snapshot. Called on the game thread, bounded by the player's lifetime.
+	 */
+	void TickFrame();
+
 public:
 	/** Max number of mip map levels supported. */
 	static constexpr int32 MAX_MIPMAP_LEVELS = 32;
@@ -670,9 +678,6 @@ private:
 
 	/** Tile-visibility resolver. Always created; dormant until consumers register providers. */
 	TSharedPtr<FImgMediaTileVisibilityResolver, ESPMode::ThreadSafe> TileVisibilityResolver;
-
-	/** OnEndFrame delegate handle that invalidates the resolver snapshot each frame. */
-	FDelegateHandle TileVisibilityResolverEndFrameHandle;
 
 	/** Container for media source color settings. */
 	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> SourceColorSettings;
