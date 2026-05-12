@@ -1144,6 +1144,10 @@ int32 FActivatableTreeNode::GetLastPaintLayer() const
 {
 	if (TSharedPtr<SWidget> CachedSlate = RepresentedWidget.IsValid() ? RepresentedWidget->GetCachedWidget() : nullptr)
 	{
+		if (!CachedSlate->GetVisibility().IsVisible())
+		{
+			return INDEX_NONE;
+		}
 		return CachedSlate->GetPersistentState().LayerId;
 	}
 	return INDEX_NONE;
