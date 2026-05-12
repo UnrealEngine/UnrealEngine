@@ -187,10 +187,6 @@ public:
 	UPROPERTY(BlueprintReadWrite, Instanced, Category = "Composite", meta = (AllowedClasses = "/Script/Composite.CompositePassDistortion", DisallowedClasses = "/Script/Composite.CompositeLayerBase"))
 	TArray<TObjectPtr<UCompositePassBase>> ScenePasses;
 
-	/** Passes applied during final compositing in post-processing. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "Composite", meta = (DisallowedClasses = "/Script/Composite.CompositeLayerBase, /Script/Composite.CompositePassDistortion"))
-	TArray<TObjectPtr<UCompositePassBase>> LayerPasses;
-
 private:
 	/** The plate sampling & rendering mode: direct texture sampling or separate composite mesh render. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetPlateMode, BlueprintSetter = SetPlateMode, Interp, Category = "Composite", AdvancedDisplay, meta = (AllowPrivateAccess = true, DisplayName = "Mode"))

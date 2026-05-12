@@ -2,6 +2,7 @@
 
 #include "CompositeLayerShadowReflectionCustomization.h"
 
+#include "CompositeLayerEditorUtils.h"
 #include "CompositeRenderTargetResolutionCustomization.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
@@ -9,7 +10,6 @@
 #include "IDetailGroup.h"
 #include "IPropertyUtilities.h"
 #include "Layers/CompositeLayerShadowReflection.h"
-#include "UI/CompositeLayerPassListOwner.h"
 #include "UI/SCompositeActorPickerTable.h"
 #include "UI/SCompositePassTreePanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -37,8 +37,7 @@ void FCompositeLayerShadowReflectionCustomization::CustomizeDetails(IDetailLayou
 
 	static TArray<FName> HiddenProperties =
 	{
-		GET_MEMBER_NAME_CHECKED(UCompositeLayerShadowReflection, Actors),
-		GET_MEMBER_NAME_CHECKED(UCompositeLayerShadowReflection, LayerPasses)
+		GET_MEMBER_NAME_CHECKED(UCompositeLayerShadowReflection, Actors)
 	};
 
 	for (const FName& PropertyName : HiddenProperties)
@@ -76,14 +75,12 @@ void FCompositeLayerShadowReflectionCustomization::CustomizeDetails(IDetailLayou
 			.OnLayoutSizeChanged(this, &FCompositeLayerShadowReflectionCustomization::OnLayoutSizeChanged)
 		];
 
-		IDetailGroup& PassesGroup = LayerCategory.AddGroup("Passes", LOCTEXT("PassesGroupName", "Passes"), false, true);
-
-		PassesGroup.AddWidgetRow()
-		.WholeRowContent()
-		[
-			SAssignNew(PassPanel, SCompositePassTreePanel, MakeShared<TCompositeLayerPassListOwner<UCompositeLayerShadowReflection>>(ShadowReflection))
-			.OnLayoutSizeChanged(this, &FCompositeLayerShadowReflectionCustomization::OnLayoutSizeChanged)
-		];
+		UE::Composite::Editor::AddPassesGroup(
+			DetailLayout,
+			LayerCategory,
+			ShadowReflection,
+			PassPanel,
+			FSimpleDelegate::CreateSP(this, &FCompositeLayerShadowReflectionCustomization::OnLayoutSizeChanged));
 	}
 	else
 	{
@@ -102,20 +99,7 @@ void FCompositeLayerShadowReflectionCustomization::CustomizeDetails(IDetailLayou
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
 
-		// Can't display pass panel if multiple layers are selected, so simply put a "Multiple Values" entry in the property list
-		LayerCategory.AddCustomRow(LOCTEXT("PassesGroupName", "Passes"))
-		.NameContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("PassesGroupName", "Passes"))
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-		]
-		.ValueContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("MultipleValues", "Multiple Values"))
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-		];
+		UE::Composite::Editor::AddPassesGroup(DetailLayout, LayerCategory, /* InLayer */ nullptr, PassPanel, FSimpleDelegate());
 	}
 }
 

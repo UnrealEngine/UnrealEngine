@@ -3,6 +3,7 @@
 #include "CompositeLayerPlateCustomization.h"
 
 #include "CompositeActor.h"
+#include "CompositeLayerEditorUtils.h"
 #include "CompositeCoreSettings.h"
 #include "CompositeCustomizationHelpers.h"
 #include "CompositeDepthMeshActor.h"
@@ -68,14 +69,15 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 	static TArray<FName> HiddenProperties =
 	{
 		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, CompositeMeshes),
-		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, MediaPasses),
-		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, LayerPasses)
+		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, MediaPasses)
 	};
 
 	for (const FName& PropertyName : HiddenProperties)
 	{
 		DetailLayout.HideProperty(PropertyName);
 	}
+
+	UE::Composite::Editor::HideLayerPassesProperty(DetailLayout);
 	
 	IDetailCategoryBuilder& PlateCategory = DetailLayout.EditCategory("Composite", UCompositeLayerPlate::StaticClass()->GetDisplayNameText());
 

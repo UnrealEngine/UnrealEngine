@@ -31,10 +31,6 @@ public:
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
-
-	/** Sub-passes applied onto the previous layer. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "Composite", meta = (DisallowedClasses = "/Script/Composite.CompositeLayerBase, /Script/Composite.CompositePassDistortion"))
-	TArray<TObjectPtr<UCompositePassBase>> LayerPasses;
 };
 
 #undef UE_API

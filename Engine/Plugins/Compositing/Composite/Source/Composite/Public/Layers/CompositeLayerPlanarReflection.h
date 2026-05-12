@@ -78,10 +78,6 @@ public:
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetReflectionStrength(float InReflectionStrength);
 
-	/** Sub-passes applied during post-processing. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "Composite", meta = (DisallowedClasses = "/Script/Composite.CompositeLayerBase, /Script/Composite.CompositePassDistortion", DisplayAfter = "bCustomRenderPass"))
-	TArray<TObjectPtr<UCompositePassBase>> LayerPasses;
-
 private:
 
 	/** Convenience function to access the actor-managed planar reflection component. */

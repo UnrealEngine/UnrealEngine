@@ -129,10 +129,6 @@ private:
 	TArray<TSoftObjectPtr<AActor>> Actors;
 
 public:
-	/** Sub-passes applied to the shadow/reflection matte before it is multiplied onto the plate. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "Composite", meta = (DisallowedClasses = "/Script/Composite.CompositeLayerBase, /Script/Composite.CompositePassDistortion"))
-	TArray<TObjectPtr<UCompositePassBase>> LayerPasses;
-
 	/**
 	 * When true, the matte is computed from a single (grayscale) luminance ratio applied uniformly to all channels,
 	 * instead of independent per-channel ratios. This can help minimize noise from divisions by values near zero,

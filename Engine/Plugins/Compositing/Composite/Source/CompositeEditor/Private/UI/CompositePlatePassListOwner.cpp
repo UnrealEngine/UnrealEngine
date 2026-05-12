@@ -4,6 +4,7 @@
 
 #include "CompositeEditorStyle.h"
 #include "PropertyEditorUtils.h"
+#include "Layers/CompositeLayerBase.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "UObject/Package.h"
 
@@ -298,7 +299,8 @@ FProperty* FCompositePlatePassListOwner::GetPassListProperty(EPassType InPassTyp
 
 	case EPassType::Layer:
 	default:
-		return FindFProperty<FProperty>(UCompositeLayerPlate::StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, LayerPasses));
+		// LayerPasses now lives on the base class; FindFProperty doesn't walk the inheritance chain.
+		return FindFProperty<FProperty>(UCompositeLayerBase::StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositeLayerBase, LayerPasses));
 	}
 }
 
