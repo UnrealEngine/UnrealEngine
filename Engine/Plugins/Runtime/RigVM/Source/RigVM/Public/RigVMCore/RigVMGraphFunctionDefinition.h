@@ -21,6 +21,7 @@ class IRigVMGraphFunctionHost;
 struct FRigVMGraphFunctionData;
 
 extern RIGVM_API TAutoConsoleVariable<bool> CVarRigVMCompileFunctionsToCallables;
+extern RIGVM_API TAutoConsoleVariable<bool> CVarRigVMAllowCallableFallbackToInlining;
 
 USTRUCT()
 struct FRigVMFunctionCompilationPropertyDescription

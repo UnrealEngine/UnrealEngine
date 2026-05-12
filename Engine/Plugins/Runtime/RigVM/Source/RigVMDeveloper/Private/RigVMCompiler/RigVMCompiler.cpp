@@ -409,7 +409,8 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 	const FRigVMFunctionCompilationData* InCompilationData,
 	int32 InFirstInstruction, int32 InLastInstruction,
 	const TArray<FRigVMOperand>& InInterfaceOperands,
-	const TMap<FRigVMOperand, FRigVMOperand>& InForwardedHandleToInterfaceOperand)
+	const TMap<FRigVMOperand, FRigVMOperand>& InForwardedHandleToInterfaceOperand,
+	const URigVMFunctionReferenceNode* InFunctionReferenceNode)
 {
 	TMap<FRigVMOperand, FRigVMOperand>& OperandMap = OperandMapPerFunction.FindOrAdd(InHash, {});
 	OperandMap.Reset();
@@ -429,7 +430,7 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 		}
 	}
 
-	auto ProcessOperand = [this, InHash, InIsCallable, &InHeader, InCompilationData, &OperandMap, &InInterfaceOperands, &InForwardedHandleToInterfaceOperand, &ParentVMExternalNameToIndex]
+	auto ProcessOperand = [this, InHash, InIsCallable, &InHeader, InCompilationData, &OperandMap, &InInterfaceOperands, &InForwardedHandleToInterfaceOperand, &ParentVMExternalNameToIndex, InFunctionReferenceNode]
 	(const ERigVMOpCode& InOpCode, const FRigVMOperand& InOldOperand)
 	{
 		FRigVMOperand OldOperandNoOffset(InOldOperand.GetMemoryType(), InOldOperand.GetRegisterIndex());
@@ -600,8 +601,50 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 
 						if (const FName* MappedName = InCompilationData->ExternalRegisterIndexToVariable.Find(PropertyIndex))
 						{
-							const int32* FoundIdx = ParentVMExternalNameToIndex.Find(*MappedName);
-							if (FoundIdx)
+							// When the function is referenced from a different rig (via a
+							// URigVMFunctionReferenceNode), the inner variable name recorded by the
+							// function may be bound to a different outer variable on the caller.
+							// Translate via the function reference node's variable map before looking
+							// the name up in the parent VM.
+							FName LookupName = *MappedName;
+							bool bRemapPathUnsupported = false;
+							if (InFunctionReferenceNode)
+							{
+								const FString RemappedPath = InFunctionReferenceNode->GetOuterVariablePath(*MappedName);
+								if (!RemappedPath.IsEmpty())
+								{
+									if (RemappedPath.Contains(TEXT(".")))
+									{
+										// Property-path remappings ("Outer.SubField") are resolved by the
+										// inline path through PinPathToOperand, but the External fallback
+										// here is a name-only TMap lookup against the parent VM's external
+										// defs and cannot bind to a sub-field. Fall through to a
+										// placeholder rather than silently using the inner name (which
+										// could either fail-loudly with the wrong name in the diagnostic
+										// or bind to a same-named outer variable and corrupt state).
+										UE_LOGF(LogRigVMDeveloper, Error,
+											"Function references external variable '%ls' remapped to property-path '%ls' "
+											"on the caller. Property-path remaps for direct external-variable reads "
+											"are not supported in the External fallback; emit the remap as a regular "
+											"outer-variable name or expose the variable as an input-variable pin. "
+											"(Func='%ls')",
+											*MappedName->ToString(),
+											*RemappedPath,
+											*InHeader.LibraryPointer.GetLibraryNodePath());
+										bRemapPathUnsupported = true;
+									}
+									else
+									{
+										LookupName = *RemappedPath;
+									}
+								}
+							}
+							const int32* FoundIdx = bRemapPathUnsupported ? nullptr : ParentVMExternalNameToIndex.Find(LookupName);
+							if (bRemapPathUnsupported)
+							{
+								FillPlaceholderDescription();
+							}
+							else if (FoundIdx)
 							{
 								const FRigVMExternalVariableDef& ExternalVariableDef = VM->GetExternalVariableDefs()[*FoundIdx];
 
@@ -625,9 +668,10 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 								else
 								{
 									UE_LOGF(LogRigVMDeveloper, Error,
-										"External variable '%ls' type changed from '%ls' to '%ls'; function "
+										"External variable '%ls' (mapped to '%ls') type changed from '%ls' to '%ls'; function "
 										"compiled against the old type cannot be reused. (Func='%ls')",
 										*MappedName->ToString(),
+										*LookupName.ToString(),
 										*FunctionSideCPPType,
 										*ParentVMCPPType,
 										*InHeader.LibraryPointer.GetLibraryNodePath());
@@ -641,9 +685,10 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 								// would silently corrupt rig state. Synthesize a placeholder and let
 								// the user fix their data.
 								UE_LOGF(LogRigVMDeveloper, Error,
-									"Function references external variable '%ls' which is not present on "
+									"Function references external variable '%ls' (looked up as '%ls') which is not present on "
 									"the parent rig (rig has %d external variables). (Func='%ls')",
 									*MappedName->ToString(),
+									*LookupName.ToString(),
 									VM->GetExternalVariableDefs().Num(),
 									*InHeader.LibraryPointer.GetLibraryNodePath());
 								FillPlaceholderDescription();
@@ -788,17 +833,32 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 				const FRigVMOperand OldOperandJustOffset(InOldOperand.GetMemoryType(), INDEX_NONE, InOldOperand.GetRegisterOffset());
 				if (!OperandMap.Contains(OldOperandJustOffset))
 				{
-					// copy over the register offset
-					const TArray<FRigVMFunctionCompilationPropertyPath>& PathDescriptions = 
-						InCompilationData->GetPropertyPathDescriptions(InOldOperand.GetMemoryType());
+					// If the no-offset operand resolved to an Invalid placeholder above (External
+					// fallback gave up — variable removed/renamed/retyped with no usable remap),
+					// the diagnostic has already been logged and the bytecode for this operand is
+					// known broken. FindOrAddPropertyPath asserts on FRigVMPropertyPathDescription
+					// validity, which requires PropertyIndex != INDEX_NONE — emitting a path against
+					// the placeholder fires that assertion. Mirror the no-offset side: record a
+					// matching Invalid/INDEX_NONE entry so downstream OperandMap lookups stay
+					// consistent and skip the path-description add entirely.
+					if (NewOperandNoOffset.GetMemoryType() == ERigVMMemoryType::Invalid)
+					{
+						OperandMap.Add(OldOperandJustOffset, FRigVMOperand(ERigVMMemoryType::Invalid, INDEX_NONE, INDEX_NONE));
+					}
+					else
+					{
+						// copy over the register offset
+						const TArray<FRigVMFunctionCompilationPropertyPath>& PathDescriptions =
+							InCompilationData->GetPropertyPathDescriptions(InOldOperand.GetMemoryType());
 
-					check(PathDescriptions.IsValidIndex(InOldOperand.GetRegisterOffset()));
-					const FRigVMFunctionCompilationPropertyPath& PropertyPath = PathDescriptions[InOldOperand.GetRegisterOffset()];
-					const int32 NewRegisterOffset = FindOrAddPropertyPath(NewOperandNoOffset, PropertyPath.HeadCPPType, PropertyPath.SegmentPath);
-					const FRigVMOperand NewOperandJustOffset(NewOperandNoOffset.GetMemoryType(), INDEX_NONE, NewRegisterOffset);
-					OperandMap.Add(OldOperandJustOffset, NewOperandJustOffset);
+						check(PathDescriptions.IsValidIndex(InOldOperand.GetRegisterOffset()));
+						const FRigVMFunctionCompilationPropertyPath& PropertyPath = PathDescriptions[InOldOperand.GetRegisterOffset()];
+						const int32 NewRegisterOffset = FindOrAddPropertyPath(NewOperandNoOffset, PropertyPath.HeadCPPType, PropertyPath.SegmentPath);
+						const FRigVMOperand NewOperandJustOffset(NewOperandNoOffset.GetMemoryType(), INDEX_NONE, NewRegisterOffset);
+						OperandMap.Add(OldOperandJustOffset, NewOperandJustOffset);
+					}
 				}
-			}				
+			}
 		}
 	};
 
@@ -2076,7 +2136,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 			check(CallableInfo);
 
 			const FRigVMGraphFunctionHeader Header = FRigVMGraphFunctionHeader::FindGraphFunctionHeaderFromHash(CallableInfo->Name.ToString());
-			if (!CompileCallable(WorkData, OutVM, OutVMContext, CallableInfo, Header, Pair.Value.CompilationData))
+			if (!CompileCallable(WorkData, OutVM, OutVMContext, CallableInfo, Header, Pair.Value.CompilationData, Pair.Value.FunctionReferenceNode))
 			{
 				return false;
 			}
@@ -2117,6 +2177,21 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 				const FRigVMOperand* InterfaceOperand = FunctionCompilationData->InterfaceOperands.Find(FunctionArgument.Name);
 				if (!InterfaceOperand)
 				{
+					// When a function body reads a rig external variable via a Get-Variable
+					// node without the user explicitly exposing it, the controller auto-
+					// promotes that read into a library-node exposed pin with
+					// bIsInputVariable=true (URigVMController). The auto-promoted pin lands
+					// in Header.Arguments but the function compile does not produce an
+					// InterfaceOperand for it — the variable continues to be read through
+					// External operands inside the function body, not through the pin.
+					// Skip the argument here so the callable conversion can proceed; the
+					// External operands themselves are resolved in CompileCallable via
+					// AddPropertiesForFunction's External fallback (which translates the
+					// inner variable name through the reference node's variable map).
+					if (FunctionArgument.bIsInputVariable)
+					{
+						continue;
+					}
 					bAllArgumentsValid = false;
 					UE_LOGF(LogRigVMDeveloper, Warning, "Cannot convert function to callable '%ls', missing interface operand for argument '%ls'.", *Pair.Key, *FunctionArgument.Name.ToString());
 					break;
@@ -2143,7 +2218,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 					return false;
 				}
 
-				if (!CompileCallable(WorkData, OutVM, OutVMContext, &Callable, Header, Pair.Value.CompilationData))
+				if (!CompileCallable(WorkData, OutVM, OutVMContext, &Callable, Header, Pair.Value.CompilationData, Pair.Value.FunctionReferenceNode))
 				{
 					return false;
 				}
@@ -2604,7 +2679,7 @@ bool URigVMCompiler::CompileFunction(const FRigVMCompileSettings& InSettings, co
 }
 
 bool URigVMCompiler::CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* OutVM, FRigVMExtendedExecuteContext& OutVMContext,
-	const FRigVMCallableInfo* InCallable, const FRigVMGraphFunctionHeader& InHeader, const FRigVMFunctionCompilationData* InFunctionCompilationData)
+	const FRigVMCallableInfo* InCallable, const FRigVMGraphFunctionHeader& InHeader, const FRigVMFunctionCompilationData* InFunctionCompilationData, const URigVMFunctionReferenceNode* InFunctionReferenceNode)
 {
 	check(OutVM);
 	check(InCallable);
@@ -2639,7 +2714,7 @@ bool URigVMCompiler::CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* O
 	}
 
 	const uint32 HashForProperties = GetTypeHash(*InCallable);
-	(void)WorkData.AddPropertiesForFunction(true, HashForProperties, InHeader, InFunctionCompilationData, InCallable->FirstInstruction, InCallable->LastInstruction, ArgumentOperands, OldForwardedHandleToInterfaceOperand);
+	(void)WorkData.AddPropertiesForFunction(true, HashForProperties, InHeader, InFunctionCompilationData, InCallable->FirstInstruction, InCallable->LastInstruction, ArgumentOperands, OldForwardedHandleToInterfaceOperand, InFunctionReferenceNode);
 
 	FRigVMCallableInfo NewCallable;
 	NewCallable.Index = ByteCode.NumCallables();
@@ -4093,6 +4168,18 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 		{
 			return true;
 		}
+		// Callable lowering is requested but TraverseCallableFunction couldn't take over.
+		// By default we silently fall back to function-reference inlining; tests that need
+		// to verify the callable path is actually exercised disable that fallback by
+		// setting RigVM.Compiler.AllowCallableFallbackToInlining=0, which causes the
+		// compile to fail here instead of producing a misleading pass via the inline path.
+		if (!CVarRigVMAllowCallableFallbackToInlining->GetBool())
+		{
+			UE_LOGF(LogRigVMDeveloper, Error,
+				"Callable lowering could not be performed for function '%ls' and fallback to function-reference inlining is disabled (RigVM.Compiler.AllowCallableFallbackToInlining=0).",
+				*FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetLibraryNodePath());
+			return false;
+		}
 	}
 
 	const FRigVMFunctionCompilationData* FunctionCompilationData = CompiledFunctions.FindChecked(FunctionHash).CompilationData;
@@ -4139,7 +4226,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 		{
 			InterfaceOperands.Add(Pair.Value);
 		}
-		(void)WorkData.AddPropertiesForFunction(false, UniqueHashForReferenceNode, Header, FunctionCompilationData, FirstFunctionInstructionIndex, FunctionByteCode.NumInstructions - 1, InterfaceOperands, {});
+		(void)WorkData.AddPropertiesForFunction(false, UniqueHashForReferenceNode, Header, FunctionCompilationData, FirstFunctionInstructionIndex, FunctionByteCode.NumInstructions - 1, InterfaceOperands, {}, FunctionReferenceNode);
 		WorkData.SetupPropertyPathsForFoldedCopies(InExpr);
 	}
 	else
@@ -4491,8 +4578,13 @@ bool URigVMCompiler::TraverseCallableFunction(const FRigVMInlineFunctionExprAST*
 			check(!PinName.IsNone());
 
 			const int32 ArgumentIndex = Callable->GetArgumentIndex(PinName);
-			check(Callable->Arguments.IsValidIndex(ArgumentIndex));
-
+			if (!Callable->Arguments.IsValidIndex(ArgumentIndex))
+			{
+				// Mirror of the callable-conversion skip above: an auto-promoted input-
+				// variable argument has no slot in Callable->Arguments. The matching
+				// child pin on the reference node is still walked here, so skip it.
+				continue;
+			}
 			const FRigVMCallableArgument& Argument = Callable->Arguments[ArgumentIndex];
 			check(Argument.InterfaceOperand.IsValid());
 			check(Argument.ForwardedOperand.IsValid());
