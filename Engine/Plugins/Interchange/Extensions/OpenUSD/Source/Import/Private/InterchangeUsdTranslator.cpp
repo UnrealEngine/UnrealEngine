@@ -415,6 +415,26 @@ void UInterchangeUSDTranslator::TranslatePrimSubtree(const UE::FUsdPrim& Prim, c
 		return;
 	}
 
+	// Honor PrimsToImport: skip subtrees that are neither at/under any allowed path nor an
+	// ancestor of one (the ancestor case lets traversal walk down through e.g. /Root to reach
+	// /Root/MyTarget). An empty ParsedPrimsToImport means "no filter" (default {"/"}).
+	if (!UsdContext->ParsedPrimsToImport.IsEmpty())
+	{
+		bool bShouldVisit = false;
+		for (const UE::FSdfPath& AllowedPath : UsdContext->ParsedPrimsToImport)
+		{
+			if (PrimPath.HasPrefix(AllowedPath) || AllowedPath.HasPrefix(PrimPath))
+			{
+				bShouldVisit = true;
+				break;
+			}
+		}
+		if (!bShouldVisit)
+		{
+			return;
+		}
+	}
+
 	// Do this before generating other nodes as they may need the updated info
 	FTraversalInfo TraversalInfoCopy = TraversalInfo;
 	TraversalInfoCopy.UpdateWithCurrentPrim(Prim);
@@ -519,6 +539,28 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 	}
 	
 	UsdContext = Context;
+
+	// Parse PrimsToImport into FSdfPaths once so TranslatePrimSubtree (and any schema handlers
+	// driving traversal directly) can do cheap path-prefix comparisons. The default of {"/"} (or
+	// any entry that's the absolute root) means "no filter" -- leave ParsedPrimsToImport empty
+	// in that case to keep the fast path free.
+	Context->ParsedPrimsToImport.Reset();
+	for (const FString& PrimPathString : Settings->PrimsToImport)
+	{
+		if (PrimPathString.IsEmpty())
+		{
+			continue;
+		}
+
+		UE::FSdfPath Path{*PrimPathString};
+		if (Path.IsAbsoluteRootPath())
+		{
+			// Any "/" entry trivially admits the entire stage -- filter is a no-op.
+			Context->ParsedPrimsToImport.Reset();
+			break;
+		}
+		Context->ParsedPrimsToImport.Add(MoveTemp(Path));
+	}
 
 	// Setup stage
 	FString USDZFilePath;

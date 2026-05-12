@@ -141,6 +141,16 @@ public:
 	FString MetadataRegexFilter;
 
 	/**
+	 * List of prim paths to import. Defaults to just ["/"], which imports the entire stage.
+	 *
+	 * Example: [TEXT("/Root/MySubtree"), TEXT("/Classes/MyClassPrim")]
+	 *
+	 * Note that unlike the other settings this does not persist across imports, as it is specific to each individual stage.
+	 */
+	UPROPERTY(EditAnywhere, Transient, Category = "USD Translator", meta = (DisplayName = "Prims to Import"))
+	TArray<FString> PrimsToImport = TArray<FString>{TEXT("/")};
+
+	/**
 	 * Custom array of schema handlers to use for translation.
 	 * When this is empty, the default FSchemaHandlerRegistry::RegisteredHandlerEntries array will be used instead.
 	 *

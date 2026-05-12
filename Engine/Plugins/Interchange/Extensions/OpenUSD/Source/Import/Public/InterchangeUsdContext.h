@@ -147,6 +147,13 @@ public:
 	// already processed
 	TMap<UE::FSdfPath, UE::Interchange::USD::FHandlerAccumulatedInfo> HandledPrimInfo;
 
+	// Parsed view of UInterchangeUsdTranslatorSettings::PrimsToImport, populated at the top of
+	// UInterchangeUSDTranslator::Translate(). The translator's TranslatePrimSubtree consults
+	// this to skip out-of-scope subtrees, and schema handlers driving traversal directly may
+	// want to honor it as well. Empty means "no filter" (the fast path); the full-stage default
+	// of {"/"} also resolves to empty here.
+	TArray<UE::FSdfPath> ParsedPrimsToImport;
+
 private:
 	TObjectPtr<UInterchangeUSDTranslator> Translator;
 	TObjectPtr<UInterchangeBaseNodeContainer> NodeContainer;
