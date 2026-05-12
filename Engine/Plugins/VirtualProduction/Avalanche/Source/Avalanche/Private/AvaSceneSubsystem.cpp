@@ -86,6 +86,14 @@ bool UAvaSceneSubsystem::IsReadyToPlay(const UObject* InContextObject) const
 	return !TextBuildSystem || !TextBuildSystem->IsBuildInProgress();
 }
 
+void UAvaSceneSubsystem::FlushBuilds()
+{
+	if (IText3DBuildSystemInterface* const TextBuildSystem = UE::Text3D::Utilities::FindBuildSystem(this))
+	{
+		TextBuildSystem->FlushBuilds();
+	}
+}
+
 TArray<AActor*> UAvaSceneSubsystem::GatherSceneTreeActors(const UObject* InContextObject, const AActor* InParentActor, bool bInIncludeDescendants)
 {
 	UWorld* const World = GEngine ? GEngine->GetWorldFromContextObject(InContextObject, EGetWorldErrorMode::LogAndReturnNull) : nullptr;
