@@ -293,6 +293,9 @@ struct FPCGMetadataAttributeDesc
 	
 	PCG_API bool IsSameType(const FPCGMetadataAttributeDesc& Other) const;
 	
+	/** Return true if we can write this descriptor type into the other descriptor type. (i.e. if this is a AActor*, it is compatible to UObject*) */
+	PCG_API bool IsCompatible(const FPCGMetadataAttributeDesc& Other) const;
+	
 	PCG_API bool IsValid() const;
 
 	/** Same type and same name */
@@ -314,6 +317,9 @@ struct FPCGMetadataAttributeDesc
 
 	/** Returns true if the attribute is a map. */
 	PCG_API bool IsMap() const;
+	
+	/** Returns true if the attribute contains an object type. */
+	PCG_API bool ContainsObject() const;
 
 	/** Returns the string representing the type of this descriptor. */
 	PCG_API FString GetTypeString() const;

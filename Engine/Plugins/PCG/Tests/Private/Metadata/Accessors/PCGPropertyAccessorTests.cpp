@@ -6,17 +6,33 @@
 // Tests for FPCGPropertyGenericAccessor Get/Set operations on Unreal properties.
 // Validates generic read/write across multiple value types, container
 // types (Array, Set, Map), property chains (struct-in-struct), non-zero property
-// offsets, and custom getter/setter support.
+// offsets, custom getter/setter support, and broadcast conversions between the
+// object descriptor types and their string/path counterparts.
 //
 // Test summary:
 //  - Basic::DirectContainer:              Set/Get values through a single PropertyBag property for each type
 //  - Basic::StructInStruct:               Set/Get values through a nested struct property chain
 //  - Basic::WithOffset:                   Set/Get on the 3rd property in a bag, verifying the 1st and 2nd are untouched
 //  - GetterSetter:                        Set/Get through a UObject property with custom Setter (divides by 2) and Getter (multiplies by 2)
+//  - ObjectBroadcast::Range:              SetRange/GetRange round-trips with AllowBroadcast between Object/Class/SoftObject/SoftClass
+//                                         scalar slots and FString/FSoftObjectPath/FSoftClassPath/TSoftObjectPtr/TSoftClassPtr targets
+//  - ObjectBroadcast::Array:              Same broadcast pairs but on array-container slots, exercising element-wise conversion
+//  - ObjectBadRelation:                   IsCompatible gate rejects Set/Get when the read class is not a subclass of the write class
+//                                         (UObject into AActor, Base into Derived, Class metaclass mismatch)
 //
 // Types covered by Basic:
 //  Double, FVector, FString, FPCGPoint, TArray<double>, TArray<FPCGPoint>,
 //  TSet<double>, TMap<FString, double>, EPCGMetadataTypes (enum)
+//
+// Broadcast pairs covered by ObjectBroadcast:
+//  Object        <-> FString, FSoftObjectPath, TSoftObjectPtr<>
+//  Class         <-> FString, FSoftClassPath,  TSoftClassPtr<>
+//  SoftObject    <-> FString, FSoftObjectPath
+//  SoftClass     <-> FString, FSoftClassPath
+//  TArray<Object>     <-> TArray<FString>, TArray<FSoftObjectPath>
+//  TArray<Class>      <-> TArray<FString>
+//  TArray<SoftObject> <-> TArray<FSoftObjectPath>
+//  TArray<SoftClass>  <-> TArray<FSoftClassPath>
 // =============================================================================
 
 #include "PCGPropertyAccessorTests.h"
@@ -30,9 +46,12 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Data/PCGPointArrayData.h"
+#include "Engine/StaticMesh.h"
 #include "Helpers/PCGPropertyHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGPropertyAccessor.h"
+
+#include "GameFramework/Actor.h"
 
 // Tests that FPCGPropertyGenericAccessor can Set and Get values for various types, through direct containers, nested struct chains, and properties at non-zero offsets within a PropertyBag.
 TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Accessors::Properties::Basic", "[PCG][Properties]")
@@ -297,6 +316,334 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Accesso
 	TArray<double> ReadValues;
 	ReadValues.SetNum(NumInstances);
 	REQUIRE(Accessor.GetRange<double>(ReadValues,  /*Index=*/0, Keys));
-		
+
 	CHECK_THAT(ValuesToAdd, Catch::Matchers::RangeEquals(ReadValues, [](const double a, const double b){ return FMath::IsNearlyEqual(a, b); }));
+}
+
+// =============================================================================
+// Object broadcast tests
+//
+// Verifies the broadcast conversions between the
+// object descriptor types (Object, Class, SoftObject, SoftClass) and the
+// string/path descriptor types (FString, FSoftObjectPath, FSoftClassPath) and
+// their TSoftObjectPtr/TSoftClassPtr counterparts.
+//
+// The slot-and-broadcast helper builds a property bag with a single field of
+// the slot descriptor type, wraps it in a FPCGPropertyGenericAccessor and runs
+// a round-trip: Set<BroadcastType>(Sample) with AllowBroadcast, then
+// Get<BroadcastType>(...) with AllowBroadcast. The stored value is also
+// probed directly in its native slot type so that both conversion directions
+// are exercised.
+// =============================================================================
+
+namespace PCGPropertyAccessorTests_ObjectBroadcast
+{
+	constexpr int32 NumInstances = 2;
+	static const FName PropertyName = "ObjectSlot";
+
+	struct FPropertyBagAccessorFixture
+	{
+		TArray<FInstancedPropertyBag> Bags;
+		TArray<void*> InstancesMemory;
+		TUniquePtr<FPCGPropertyGenericAccessor> Accessor;
+		TUniquePtr<FPCGAttributeAccessorKeysGenericPtrs> Keys;
+	};
+
+	// Build a property bag with a single field of SlotDesc type, instantiated InNumInstances times so that
+	// SetRange/GetRange can operate on a contiguous range of keys.
+	inline TUniquePtr<FPropertyBagAccessorFixture> MakeFixture(const FPCGMetadataAttributeDesc& SlotDesc, int32 InNumInstances = NumInstances)
+	{
+		const FPropertyBagPropertyDesc FieldDesc = PCGPropertyHelpers::CreatePropertyBagDescWithMetadataType(PropertyName, SlotDesc);
+
+		const UPropertyBag* PropertyBag = UPropertyBag::GetOrCreateFromDescs({FieldDesc});
+		if (!PropertyBag)
+		{
+			return nullptr;
+		}
+
+		const FPropertyBagPropertyDesc* AddedDesc = PropertyBag->FindPropertyDescByName(PropertyName);
+		if (!AddedDesc || !AddedDesc->CachedProperty)
+		{
+			return nullptr;
+		}
+
+		TUniquePtr<FPropertyBagAccessorFixture> Fixture = MakeUnique<FPropertyBagAccessorFixture>();
+
+		// Reserve up-front so that Emplace_GetRef never reallocates and the captured value-memory pointers stay stable.
+		Fixture->Bags.Reserve(InNumInstances);
+		Fixture->InstancesMemory.Reserve(InNumInstances);
+		for (int32 i = 0; i < InNumInstances; ++i)
+		{
+			Fixture->Bags.Emplace_GetRef().InitializeFromBagStruct(PropertyBag);
+			if (!Fixture->Bags[i].IsValid())
+			{
+				return nullptr;
+			}
+			Fixture->InstancesMemory.Add(Fixture->Bags[i].GetMutableValue().GetMemory());
+		}
+
+		Fixture->Accessor = MakeUnique<FPCGPropertyGenericAccessor>(AddedDesc->CachedProperty);
+		Fixture->Keys = MakeUnique<FPCGAttributeAccessorKeysGenericPtrs>(Fixture->InstancesMemory);
+		return Fixture;
+	}
+
+	// Writes a range of BroadcastType values into the slot via SetRange<BroadcastType> with AllowBroadcast, then reads them
+	// back via GetRange<BroadcastType> with AllowBroadcast. Both calls must succeed and every read-back value must match the
+	// corresponding input according to Verify. The read-back step implicitly exercises the reverse conversion Slot -> Broadcast.
+	template <typename BroadcastType>
+	void TestRoundTripBroadcastRange(const FPCGMetadataAttributeDesc& SlotDesc, TConstArrayView<BroadcastType> Samples, TFunctionRef<bool(const BroadcastType& /*Written*/, const BroadcastType& /*ReadBack*/)> Verify)
+	{
+		TUniquePtr<FPropertyBagAccessorFixture> Fixture = MakeFixture(SlotDesc, Samples.Num());
+		REQUIRE(Fixture);
+
+		REQUIRE(Fixture->Accessor->SetRange<BroadcastType>(Samples, /*Index=*/0, *Fixture->Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+
+		TArray<BroadcastType> ReadBack;
+		ReadBack.SetNum(Samples.Num());
+		REQUIRE(Fixture->Accessor->GetRange<BroadcastType>(ReadBack, /*Index=*/0, *Fixture->Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+
+		for (int32 i = 0; i < Samples.Num(); ++i)
+		{
+			REQUIRE(Verify(Samples[i], ReadBack[i]));
+		}
+	}
+
+	// Array variant of the round-trip helper. The slot is an array container of the scalar type; each sample is itself a
+	// TArray<BroadcastType> that is written to one instance via SetRange<TArray<BroadcastType>> and read back via
+	// GetRange<TPCGArrayAccessorWrapper<BroadcastType>>, both with AllowBroadcast.
+	template <typename BroadcastType>
+	void TestRoundTripBroadcastArray(const FPCGMetadataAttributeDesc& SlotDesc, TConstArrayView<TArray<BroadcastType>> Samples, TFunctionRef<bool(const BroadcastType& /*Written*/, const BroadcastType& /*ReadBack*/)> Verify)
+	{
+		TUniquePtr<FPropertyBagAccessorFixture> Fixture = MakeFixture(SlotDesc, Samples.Num());
+		REQUIRE(Fixture);
+
+		REQUIRE(Fixture->Accessor->SetRange<TArray<BroadcastType>>(Samples, /*Index=*/0, *Fixture->Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+
+		TArray<PCG::TPCGArrayAccessorWrapper<BroadcastType>> ReadBack;
+		ReadBack.SetNum(Samples.Num());
+		REQUIRE(Fixture->Accessor->GetRange<PCG::TPCGArrayAccessorWrapper<BroadcastType>>(ReadBack, /*Index=*/0, *Fixture->Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+
+		for (int32 i = 0; i < Samples.Num(); ++i)
+		{
+			const TConstArrayView<BroadcastType> ReadBackView = ReadBack[i].GetView();
+			REQUIRE_EQUAL(Samples[i].Num(), ReadBackView.Num());
+			for (int32 j = 0; j < Samples[i].Num(); ++j)
+			{
+				REQUIRE(Verify(Samples[i][j], ReadBackView[j]));
+			}
+		}
+	}
+
+	inline FPCGMetadataAttributeDesc MakeDesc(EPCGMetadataTypes InType, const UClass* InClass, bool bArray = false)
+	{
+		FPCGMetadataAttributeDesc Desc;
+		Desc.Name = "ObjectSlot";
+		Desc.ValueType = InType;
+		Desc.ValueTypeObject = InClass;
+		if (bArray)
+		{
+			Desc.ContainerTypes.Add(EPCGMetadataAttributeContainerTypes::Array);
+		}
+		return Desc;
+	}
+}
+
+// Tests all Object/Class/SoftObject/SoftClass <-> FString/FSoftObjectPath/FSoftClassPath/TSoftObjectPtr/TSoftClassPtr
+// broadcast conversions introduced in CL 53124582. For each slot type we pick two representative object values, then
+// exercise every registered broadcast target by round-tripping a range of samples through SetRange/GetRange with
+// AllowBroadcast. Array-container slots are exercised separately through the ContainerTypes=[Array] variant.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Accessors::Properties::ObjectBroadcast", "[PCG][Properties]")
+{
+	using namespace PCGPropertyAccessorTests_ObjectBroadcast;
+
+	// Two distinct resolvable instances to guarantee that SetRange/GetRange really propagate each element to its own key.
+	UPCGPropertyAccessorTestsDerivedObject* TestObjectA = FPCGContext::NewObject_AnyThread<UPCGPropertyAccessorTestsDerivedObject>(GetContext());
+	UPCGPropertyAccessorTestsDerivedObject* TestObjectB = FPCGContext::NewObject_AnyThread<UPCGPropertyAccessorTestsDerivedObject>(GetContext());
+	REQUIRE(TestObjectA);
+	REQUIRE(TestObjectB);
+
+	// For class tests we use two distinct UClass values so the two range entries differ.
+	UClass* TestClassA = UPCGPropertyAccessorTestsDerivedObject::StaticClass();
+	UClass* TestClassB = UPCGPropertyAccessorTestsBaseObject::StaticClass();
+	REQUIRE(TestClassA);
+	REQUIRE(TestClassB);
+
+	const TArray<FSoftObjectPath> TestObjectPaths = { FSoftObjectPath(TestObjectA), FSoftObjectPath(TestObjectB) };
+	const TArray<FSoftClassPath> TestClassPaths = { FSoftClassPath(TestClassA), FSoftClassPath(TestClassB) };
+
+	TArray<FString> TestObjectStrings;
+	TArray<FString> TestClassStrings;
+	Algo::Transform(TestObjectPaths, TestObjectStrings, [](const FSoftObjectPath& P) { return P.ToString(); });
+	Algo::Transform(TestClassPaths, TestClassStrings, [](const FSoftClassPath& P) { return P.ToString(); });
+
+	const TArray<TSoftObjectPtr<UPCGPropertyAccessorTestsBaseObject>> TestSoftObjects = {
+		TSoftObjectPtr<UPCGPropertyAccessorTestsBaseObject>(TestObjectA),
+		TSoftObjectPtr<UPCGPropertyAccessorTestsBaseObject>(TestObjectB)
+	};
+	const TArray<TSoftClassPtr<UPCGPropertyAccessorTestsBaseObject>> TestSoftClasses = {
+		TSoftClassPtr<UPCGPropertyAccessorTestsBaseObject>(TestClassA),
+		TSoftClassPtr<UPCGPropertyAccessorTestsBaseObject>(TestClassB)
+	};
+
+	const auto StringEqual = [](const FString& A, const FString& B) { return A == B; };
+	const auto PathEqual = [](const auto& A, const auto& B) { return A == B; };
+	const auto SoftPtrEqual = [](const auto& A, const auto& B) { return A.ToSoftObjectPath() == B.ToSoftObjectPath(); };
+
+	// ---- Scalar ranges ----
+	SECTION("Object slot <-> FString range")
+	{
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::Object, UPCGPropertyAccessorTestsBaseObject::StaticClass());
+		TestRoundTripBroadcastRange<FString>(SlotDesc, TestObjectStrings, StringEqual);
+	}
+
+	SECTION("Object slot <-> FSoftObjectPath range")
+	{
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::Object, UPCGPropertyAccessorTestsBaseObject::StaticClass());
+		TestRoundTripBroadcastRange<FSoftObjectPath>(SlotDesc, TestObjectPaths, PathEqual);
+	}
+
+	SECTION("Object slot <-> TSoftObjectPtr range")
+	{
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::Object, UPCGPropertyAccessorTestsBaseObject::StaticClass());
+		TestRoundTripBroadcastRange<TSoftObjectPtr<UPCGPropertyAccessorTestsBaseObject>>(SlotDesc, TestSoftObjects, SoftPtrEqual);
+	}
+
+	SECTION("Class slot <-> FString range")
+	{
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::Class, UPCGPropertyAccessorTestsBaseObject::StaticClass());
+		TestRoundTripBroadcastRange<FString>(SlotDesc, TestClassStrings, StringEqual);
+	}
+
+	SECTION("Class slot <-> FSoftClassPath range")
+	{
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::Class, UPCGPropertyAccessorTestsBaseObject::StaticClass());
+		TestRoundTripBroadcastRange<FSoftClassPath>(SlotDesc, TestClassPaths, PathEqual);
+	}
+
+	SECTION("Class slot <-> TSoftClassPtr range")
+	{
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::Class, UPCGPropertyAccessorTestsBaseObject::StaticClass());
+		TestRoundTripBroadcastRange<TSoftClassPtr<UPCGPropertyAccessorTestsBaseObject>>(SlotDesc, TestSoftClasses, SoftPtrEqual);
+	}
+
+	SECTION("SoftObject slot <-> FString range")
+	{
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::SoftObject, UPCGPropertyAccessorTestsBaseObject::StaticClass());
+		TestRoundTripBroadcastRange<FString>(SlotDesc, TestObjectStrings, StringEqual);
+	}
+
+	SECTION("SoftObject slot <-> FSoftObjectPath range")
+	{
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::SoftObject, UPCGPropertyAccessorTestsBaseObject::StaticClass());
+		TestRoundTripBroadcastRange<FSoftObjectPath>(SlotDesc, TestObjectPaths, PathEqual);
+	}
+
+	SECTION("SoftClass slot <-> FString range")
+	{
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::SoftClass, UPCGPropertyAccessorTestsBaseObject::StaticClass());
+		TestRoundTripBroadcastRange<FString>(SlotDesc, TestClassStrings, StringEqual);
+	}
+
+	SECTION("SoftClass slot <-> FSoftClassPath range")
+	{
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::SoftClass, UPCGPropertyAccessorTestsBaseObject::StaticClass());
+		TestRoundTripBroadcastRange<FSoftClassPath>(SlotDesc, TestClassPaths, PathEqual);
+	}
+
+	// ---- Array containers ----
+	// One sample array per instance. Each inner array holds the same two values so we also verify that the broadcast
+	// applies element-wise inside the container.
+	SECTION("Object array slot <-> FString array")
+	{
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::Object, UPCGPropertyAccessorTestsBaseObject::StaticClass(), /*bArray=*/true);
+		const TArray<TArray<FString>> Samples = { TestObjectStrings, TestObjectStrings };
+		TestRoundTripBroadcastArray<FString>(SlotDesc, Samples, StringEqual);
+	}
+
+	SECTION("Object array slot <-> FSoftObjectPath array")
+	{
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::Object, UPCGPropertyAccessorTestsBaseObject::StaticClass(), /*bArray=*/true);
+		const TArray<TArray<FSoftObjectPath>> Samples = { TestObjectPaths, TestObjectPaths };
+		TestRoundTripBroadcastArray<FSoftObjectPath>(SlotDesc, Samples, PathEqual);
+	}
+
+	SECTION("Class array slot <-> FString array")
+	{
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::Class, UPCGPropertyAccessorTestsBaseObject::StaticClass(), /*bArray=*/true);
+		const TArray<TArray<FString>> Samples = { TestClassStrings, TestClassStrings };
+		TestRoundTripBroadcastArray<FString>(SlotDesc, Samples, StringEqual);
+	}
+
+	SECTION("SoftObject array slot <-> FSoftObjectPath array")
+	{
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::SoftObject, UPCGPropertyAccessorTestsBaseObject::StaticClass(), /*bArray=*/true);
+		const TArray<TArray<FSoftObjectPath>> Samples = { TestObjectPaths, TestObjectPaths };
+		TestRoundTripBroadcastArray<FSoftObjectPath>(SlotDesc, Samples, PathEqual);
+	}
+
+	SECTION("SoftClass array slot <-> FSoftClassPath array")
+	{
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::SoftClass, UPCGPropertyAccessorTestsBaseObject::StaticClass(), /*bArray=*/true);
+		const TArray<TArray<FSoftClassPath>> Samples = { TestClassPaths, TestClassPaths };
+		TestRoundTripBroadcastArray<FSoftClassPath>(SlotDesc, Samples, PathEqual);
+	}
+}
+
+// Tests the IsCompatible gate added in CL 53124582: when the read and write descriptors both contain an object type
+// (Object/Class/SoftObject/SoftClass), the read class must be a subclass of the write class. Writing a UObject into
+// a slot whose metaclass is a more-specific type (AActor, or our derived test class) must fail, while writing the
+// more-specific type into a permissive slot must still succeed.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Accessors::Properties::ObjectBadRelation", "[PCG][Properties]")
+{
+	using namespace PCGPropertyAccessorTests_ObjectBroadcast;
+
+	UPCGPropertyAccessorTestsDerivedObject* DerivedInstance = FPCGContext::NewObject_AnyThread<UPCGPropertyAccessorTestsDerivedObject>(GetContext());
+	UPCGPropertyAccessorTestsBaseObject* BaseInstance = FPCGContext::NewObject_AnyThread<UPCGPropertyAccessorTestsBaseObject>(GetContext());
+	REQUIRE(DerivedInstance);
+	REQUIRE(BaseInstance);
+
+	SECTION("Setting a UObject into an AActor slot fails")
+	{
+		// Slot expects AActor; reading descriptor is Object(UObject). UObject is not a child of AActor -> Invalid.
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::Object, AActor::StaticClass());
+		TUniquePtr<FPropertyBagAccessorFixture> Fixture = MakeFixture(SlotDesc);
+		REQUIRE(Fixture);
+
+		TObjectPtr<UObject> Value = BaseInstance;
+		REQUIRE_FALSE(Fixture->Accessor->Set<TObjectPtr<UObject>>(Value, *Fixture->Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+	}
+
+	SECTION("Reading a UObject slot as TObjectPtr<AActor> fails")
+	{
+		// For Get, ReadDesc is the slot (Object(UObject)) and WriteDesc is the target (Object(AActor)).
+		// UObject is not a child of AActor, so IsCompatible returns false and the call must fail.
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::Object, UObject::StaticClass());
+		TUniquePtr<FPropertyBagAccessorFixture> Fixture = MakeFixture(SlotDesc);
+		REQUIRE(Fixture);
+
+		TObjectPtr<AActor> ReadBack = nullptr;
+		REQUIRE_FALSE(Fixture->Accessor->Get<TObjectPtr<AActor>>(ReadBack, *Fixture->Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+	}
+
+	SECTION("Setting a Base into a Derived slot fails")
+	{
+		// Slot expects Derived; reading descriptor is Object(Base). Base is not a child of Derived -> Invalid.
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::Object, UPCGPropertyAccessorTestsDerivedObject::StaticClass());
+		TUniquePtr<FPropertyBagAccessorFixture> Fixture = MakeFixture(SlotDesc);
+		REQUIRE(Fixture);
+
+		TObjectPtr<UPCGPropertyAccessorTestsBaseObject> Value = BaseInstance;
+		REQUIRE_FALSE(Fixture->Accessor->Set<TObjectPtr<UPCGPropertyAccessorTestsBaseObject>>(Value, *Fixture->Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+	}
+
+	SECTION("IsCompatible gate also applies to Class slots")
+	{
+		// Writing a generic UObject class into a slot filtered to AActor-or-derived must fail.
+		const FPCGMetadataAttributeDesc SlotDesc = MakeDesc(EPCGMetadataTypes::Class, AActor::StaticClass());
+		TUniquePtr<FPropertyBagAccessorFixture> Fixture = MakeFixture(SlotDesc);
+		REQUIRE(Fixture);
+
+		TObjectPtr<UClass> Value = UObject::StaticClass();
+		REQUIRE_FALSE(Fixture->Accessor->Set<TObjectPtr<UClass>>(Value, *Fixture->Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+	}
 }

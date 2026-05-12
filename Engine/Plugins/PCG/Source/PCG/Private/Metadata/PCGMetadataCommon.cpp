@@ -8,6 +8,20 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMetadataCommon)
 
+namespace PCGMetadataAttributeDesc
+{
+	bool IsObjectType(const EPCGMetadataTypes InType)
+	{
+		return InType == EPCGMetadataTypes::SoftObject || InType == EPCGMetadataTypes::Object 
+			|| InType == EPCGMetadataTypes::SoftClass || InType == EPCGMetadataTypes::Class;
+	}
+	
+	bool ShouldTypeRequireTypeObject(const EPCGMetadataTypes InType)
+	{
+		return InType == EPCGMetadataTypes::Struct || InType == EPCGMetadataTypes::Enum || IsObjectType(InType);
+	}
+}
+
 namespace PCGMetadataDomainID
 {
 	const FPCGMetadataDomainID Default{EPCGMetadataDomainFlag::Default, -1, TEXT("Default")};
@@ -25,6 +39,31 @@ bool FPCGMetadataAttributeDesc::IsSameType(const FPCGMetadataAttributeDesc& Othe
 		KeyTypeObject == Other.KeyTypeObject;
 }
 
+bool FPCGMetadataAttributeDesc::IsCompatible(const FPCGMetadataAttributeDesc& Other) const
+{
+	if (ContainerTypes != Other.ContainerTypes)
+	{
+		return false;
+	}
+
+	auto ClassCompatible = [](EPCGMetadataTypes InType, const TObjectPtr<const UObject>& InTypeObject, EPCGMetadataTypes OtherType, const TObjectPtr<const UObject>& OtherTypeObject)
+	{
+		if (PCGMetadataAttributeDesc::IsObjectType(InType) && PCGMetadataAttributeDesc::IsObjectType(OtherType))
+		{
+			const UClass* InTypeClass = Cast<const UClass>(InTypeObject);
+			const UClass* OtherTypeClass = Cast<const UClass>(OtherTypeObject);
+			return InTypeClass && OtherTypeClass && InTypeClass->IsChildOf(OtherTypeClass);
+		}
+		else
+		{
+			return InType == OtherType && InTypeObject == OtherTypeObject;
+		}
+	};
+	
+	return ClassCompatible(ValueType, ValueTypeObject, Other.ValueType, Other.ValueTypeObject) 
+		&& (!IsMap() || ClassCompatible(KeyType, KeyTypeObject, Other.KeyType, Other.KeyTypeObject));
+}
+
 bool FPCGMetadataAttributeDesc::IsValid() const
 {
 	auto ValidType = [](EPCGMetadataTypes InType, const TObjectPtr<const UObject>& InTypeObject)
@@ -33,15 +72,8 @@ bool FPCGMetadataAttributeDesc::IsValid() const
 		{
 			return false;
 		}
-		
-		if ((InType == EPCGMetadataTypes::Struct || InType == EPCGMetadataTypes::SoftObject || InType == EPCGMetadataTypes::Enum ||
-			InType == EPCGMetadataTypes::Object || InType == EPCGMetadataTypes::SoftClass || InType == EPCGMetadataTypes::Class) &&
-			InTypeObject == nullptr)
-		{
-			return false;
-		}
 			
-		return true;
+		return !PCGMetadataAttributeDesc::ShouldTypeRequireTypeObject(InType) || InTypeObject != nullptr;
 	};
 	
 	if (ContainerTypes.Num() >= 2)
@@ -138,6 +170,11 @@ bool FPCGMetadataAttributeDesc::IsMap() const
 	return !ContainerTypes.IsEmpty() && ContainerTypes[0] == EPCGMetadataAttributeContainerTypes::Map;
 }
 
+bool FPCGMetadataAttributeDesc::ContainsObject() const
+{
+	return PCGMetadataAttributeDesc::IsObjectType(ValueType) || (IsMap() && PCGMetadataAttributeDesc::IsObjectType(KeyType));
+}
+
 FString FPCGMetadataAttributeDesc::GetTypeString() const
 {
 	const UEnum* TypeEnum = StaticEnum<EPCGMetadataTypes>();
@@ -149,9 +186,7 @@ FString FPCGMetadataAttributeDesc::GetTypeString() const
 	{
 		Builder += TypeEnum->GetNameStringByValue(static_cast<int64>(InType));
 
-		if (InType == EPCGMetadataTypes::Struct || InType == EPCGMetadataTypes::Enum
-			|| InType == EPCGMetadataTypes::Object || InType == EPCGMetadataTypes::SoftObject 
-			|| InType == EPCGMetadataTypes::Class || InType == EPCGMetadataTypes::SoftClass)
+		if (PCGMetadataAttributeDesc::ShouldTypeRequireTypeObject(InType))
 		{
 			Builder += TEXT("<");
 			Builder += InTypeObject ? InTypeObject->GetName() : TEXT("UNKNOWN");
@@ -312,7 +347,7 @@ FPCGMetadataAttributeDesc FPCGMetadataAttributeDesc::CreateFromProperty(const FP
 		return bValid;
 	};
 
-	FPCGMetadataAttributeDesc Result;
+	FPCGMetadataAttributeDesc Result{};
 
 	if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InProperty))
 	{

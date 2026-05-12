@@ -56,20 +56,6 @@ namespace PCG::Private
 	
 	inline EPCGAttributeAccessorOperation GetOpType(const FPCGMetadataAttributeDesc& ReadDesc, const FPCGMetadataAttributeDesc& WriteDesc, EPCGAttributeAccessorFlags Flags)
 	{
-		// Priority list if SameType -> Broadcast -> Constructible
-		if (ReadDesc.IsSameType(WriteDesc))
-		{
-			return EPCGAttributeAccessorOperation::SameType;
-		}
-		else if (!!(Flags & EPCGAttributeAccessorFlags::AllowBroadcast) && PCG::Private::IsBroadcastable(ReadDesc, WriteDesc))
-		{
-			return EPCGAttributeAccessorOperation::Broadcast;
-		}
-		else if (!!(Flags & EPCGAttributeAccessorFlags::AllowConstructible) && PCG::Private::IsConstructible(WriteDesc, ReadDesc))
-		{
-			return EPCGAttributeAccessorOperation::Construct;
-		}
-		
 		if (IsEquivalentDesc<FString>(WriteDesc))
 		{
 			// Special case - always allow broadcasting from soft object path to string, so that legacy code that grabbed soft path attributes
@@ -80,7 +66,33 @@ namespace PCG::Private
 			}
 		}
 
-		return EPCGAttributeAccessorOperation::Invalid;
+		// Priority list if SameType -> Broadcast -> Constructible
+		EPCGAttributeAccessorOperation Result = EPCGAttributeAccessorOperation::Invalid;
+			
+		if (ReadDesc.IsSameType(WriteDesc))
+		{
+			Result = EPCGAttributeAccessorOperation::SameType;
+		}
+		else if (!!(Flags & EPCGAttributeAccessorFlags::AllowBroadcast) && PCG::Private::IsBroadcastable(ReadDesc, WriteDesc))
+		{
+			Result = EPCGAttributeAccessorOperation::Broadcast;
+		}
+		else if (!!(Flags & EPCGAttributeAccessorFlags::AllowConstructible) && PCG::Private::IsConstructible(WriteDesc, ReadDesc))
+		{
+			Result = EPCGAttributeAccessorOperation::Construct;
+		}
+		else
+		{
+			return EPCGAttributeAccessorOperation::Invalid;
+		}
+			
+		// When we are writing between objects, make sure it is always valid
+		if (ReadDesc.ContainsObject() && WriteDesc.ContainsObject())
+		{
+			return ReadDesc.IsCompatible(WriteDesc) ? Result : EPCGAttributeAccessorOperation::Invalid;
+		}
+
+		return Result;
 	}
 }
 

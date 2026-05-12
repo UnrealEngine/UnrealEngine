@@ -28,3 +28,17 @@ public:
 	UPROPERTY(BlueprintInternalUseOnly, BlueprintReadWrite, EditAnywhere, Category="Test", Setter=SetValue, Getter=GetValue)
 	double Value = 0.0;
 };
+
+/** Base UObject class used by the Object-broadcast tests to exercise same-type and compatible subclass relations. */
+UCLASS(BlueprintInternalUseOnly)
+class UPCGPropertyAccessorTestsBaseObject : public UObject
+{
+	GENERATED_BODY()
+};
+
+/** Derived from UPCGPropertyAccessorTestsBaseObject: writing a Derived into a Base slot is compatible; the reverse is not. */
+UCLASS(BlueprintInternalUseOnly)
+class UPCGPropertyAccessorTestsDerivedObject : public UPCGPropertyAccessorTestsBaseObject
+{
+	GENERATED_BODY()
+};
