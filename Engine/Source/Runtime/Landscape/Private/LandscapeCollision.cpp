@@ -10,7 +10,6 @@
 #include "Stats/Stats.h"
 #include "Serialization/BufferArchive.h"
 #include "Misc/FeedbackContext.h"
-#include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/ObjectSaveContext.h"
@@ -28,7 +27,6 @@
 #include "LandscapeGrassMapsBuilder.h"
 #include "LandscapeRender.h"
 #include "LandscapeProxy.h"
-#include "LandscapeSettings.h"
 #include "LandscapeInfo.h"
 #include "Interfaces/Interface_CollisionDataProvider.h"
 #include "AI/NavigationSystemBase.h"
@@ -60,7 +58,6 @@
 #include "Physics/PhysicsInterfaceUtils.h"
 #include "PrimitiveSceneProxy.h"
 #include "DynamicMeshBuilder.h"
-#include "VisualLogger/VisualLogger.h"
 
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/Vector.h"
@@ -114,12 +111,6 @@ static FAutoConsoleVariable CVarAllowPhysicsStripping(
 	TEXT("landscape.AllowPhysicsStripping"),
 	true,
 	TEXT("Enables the conditional stripping of physics data during cook.  Disabling this means the bStripPhysicsWhenCooked* will be ignored."));
-
-static FAutoConsoleVariable CVarVisualLogShowFoliageSnapping(
-		TEXT("landscape.VisualLog.ShowFoliageSnapping"),
-		false,
-		TEXT("When visual log is active, allows to leave a visual log of the areas where foliage snapping occurs."));
-
 
 #if ENABLE_COOK_STATS
 namespace LandscapeCollisionCookStats
@@ -1713,59 +1704,15 @@ void ULandscapeHeightfieldCollisionComponent::DeferredDestroyCollision(const TRe
 }
 
 #if WITH_EDITORONLY_DATA
-void ULandscapeHeightfieldCollisionComponent::MarkAreaForSnapFoliageInstances(const FBox& InBox)
-{
-	UE_CVLOG_BOX(CVarVisualLogShowFoliageSnapping->GetBool(), GetOwner(), LogLandscape, Log, InBox, FColor::Blue, TEXT("MarkAreaForSnapFoliageInstances"));
-
-	for (FBox& ExistingBox : DeferredSnapFoliageInstanceBoxes)
-	{
-		// If the new box is fully included in the other box, then it's not needed at all
-		if (InBox.IsInsideOrOn(ExistingBox))
-		{
-			return;
-		}
-		// And if the existing box is fully included within the new one, then we can replace the existing one with the new one
-		if (ExistingBox.IsInsideOrOn(InBox))
-		{
-			ExistingBox = InBox;
-			return;
-		}
-	}
-	DeferredSnapFoliageInstanceBoxes.Add(InBox);
-}
-
-ENUM_CLASS_FLAGS(ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags);
-
-// Deprecated
 void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances()
 {
-	SnapFoliageInstances(ESnapFoliageInstancesFlags::ForceAll);
-}
-
-void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(ESnapFoliageInstancesFlags InFlags)
-{
-	check(EnumHasAnyOneFlag(InFlags, ESnapFoliageInstancesFlags::MarkedAreasOnly | ESnapFoliageInstancesFlags::ForceAll));
-	if (EnumHasAnyFlags(InFlags, ESnapFoliageInstancesFlags::MarkedAreasOnly))
-	{
-		for (const FBox& Box : DeferredSnapFoliageInstanceBoxes)
-		{
-			SnapFoliageInstances(Box);
-		}
-		DeferredSnapFoliageInstanceBoxes.Empty();
-	}
-	else if (EnumHasAnyFlags(InFlags, ESnapFoliageInstancesFlags::ForceAll))
-	{
-		SnapFoliageInstances(FBox(FVector(-WORLD_MAX), FVector(WORLD_MAX)));
-		DeferredSnapFoliageInstanceBoxes.Empty();
-	}
+	SnapFoliageInstances(FBox(FVector(-WORLD_MAX), FVector(WORLD_MAX)));
 }
 
 void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& InInstanceBox)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances);
 
-	bool bAtLeastOneInstanceWithinBox = false;
-	
 	UWorld* ComponentWorld = GetWorld();
 	for (TActorIterator<AInstancedFoliageActor> It(ComponentWorld); It; ++It)
 	{
@@ -1776,7 +1723,7 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 			continue;
 		}
 			
-		IFA->ForEachFoliageInfo([this, IFA, BaseId, &InInstanceBox, &bAtLeastOneInstanceWithinBox](UFoliageType* Settings, FFoliageInfo& MeshInfo)
+		IFA->ForEachFoliageInfo([this, IFA, BaseId, &InInstanceBox](UFoliageType* Settings, FFoliageInfo& MeshInfo)
 		{
 			const auto* InstanceSet = MeshInfo.ComponentHash.Find(BaseId);
 			if (InstanceSet)
@@ -1800,8 +1747,6 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 
 					if (InInstanceBox.IsInside(InstanceLocation))
 					{
-						bAtLeastOneInstanceWithinBox = true;
-
 						const double HitDistance = FVector::DotProduct((Bounds.Origin - InstanceLocation), ZUnitAxis);
 						const FVector TestLocation = InstanceLocation + ZUnitAxis * HitDistance;
 						const FVector Start = TestLocation + TraceVector;
@@ -1814,7 +1759,6 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 						World->LineTraceMultiByObjectType(Results, Start, End, FCollisionObjectQueryParams(ECollisionChannel::ECC_Visibility), FCollisionQueryParams(SCENE_QUERY_STAT(FoliageSnapToLandscape), true));
 
 						bool bFoundHit = false;
-						FVector HitLocation;
 						for (const FHitResult& Hit : Results)
 						{
 							if (Hit.Component == this)
@@ -1828,8 +1772,6 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 
 									// Remove instance location from the hash. Do not need to update ComponentHash as we re-add below.
 									MeshInfo.InstanceHash->RemoveInstance(Instance.Location, InstanceIndex);
-
-									HitLocation = Hit.Location;
 
 									// Update the instance editor data
 									Instance.Location = Hit.Location;
@@ -1857,12 +1799,7 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 							}
 						}
 
-						UE_CVLOG_SEGMENT(CVarVisualLogShowFoliageSnapping->GetBool(), GetOwner(), LogLandscape, Log, Start, End, bFoundHit ? FColor::Red : FColor::Green, TEXT("SnapFoliageInstancesRay"));
-						if (bFoundHit)
-						{
-							UE_CVLOG_LOCATION(CVarVisualLogShowFoliageSnapping->GetBool(), GetOwner(), LogLandscape, Log, HitLocation, 5.0f, FColor::Red, TEXT("SnapFoliageInstancesRayHitLocation"));
-						}
-						else
+						if (!bFoundHit)
 						{
 							// Couldn't find new spot - remove instance
 							InstancesToRemove.Add(InstanceIndex);
@@ -1887,8 +1824,6 @@ void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& I
 			return true; // continue iterating
 		});
 	}
-
-	UE_CVLOG_BOX(CVarVisualLogShowFoliageSnapping->GetBool(), GetOwner(), LogLandscape, Log, InInstanceBox, bAtLeastOneInstanceWithinBox ? FColor::Red : FColor::Green, TEXT("SnapFoliageInstances"));
 }
 #endif // WITH_EDITORONLY_DATA
 
