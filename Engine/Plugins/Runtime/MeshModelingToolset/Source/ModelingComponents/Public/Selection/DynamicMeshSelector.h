@@ -112,8 +112,10 @@ public:
 		FGeometrySelectionUpdateResult& ResultOut 
 	) override;
 
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
 	UE_API virtual void UpdateSoftSelection(FGeometrySelection& Selection, const FUpdateSoftSelectionConfig& InSoftSelectionConfig) override;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	UE_API virtual bool ConvertSelection(const FGeometrySelection& FromSelectionIn, FGeometrySelection& ToSelectionOut, const UE::Geometry::EEnumerateSelectionConversionParams ConversionParams) override;
 
@@ -210,10 +212,12 @@ protected:
 	//
 	TArray<double> CachedVolumeDistanceToSelection;
 
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
 	UE_API virtual void UpdateSoftSelection_Surface(FGeometrySelection& Selection, const FUpdateSoftSelectionConfig& InSoftSelectionConfig);
 	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
 	UE_API virtual void UpdateSoftSelection_Volume(FGeometrySelection& Selection, const FUpdateSoftSelectionConfig& InSoftSelectionConfig);
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	
 	// support for sleep/restore

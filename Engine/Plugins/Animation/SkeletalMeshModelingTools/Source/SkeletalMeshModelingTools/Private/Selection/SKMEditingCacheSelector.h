@@ -91,10 +91,12 @@ public:
 		FGeometrySelection& ToSelectionOut,
 		const UE::Geometry::EEnumerateSelectionConversionParams ConversionParams) override;
 
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
 	UE_API virtual void UpdateSoftSelection(
 		FGeometrySelection& Selection,
 		const FUpdateSoftSelectionConfig& InSoftSelectionConfig) override;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	// --- Rendering overrides (remap editing IDs to preview IDs for visualization) ---
 

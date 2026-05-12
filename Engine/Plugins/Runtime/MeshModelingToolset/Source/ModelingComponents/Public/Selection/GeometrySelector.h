@@ -446,8 +446,10 @@ public:
 	/**
 	 * Generate the soft selection based on the input selection.
 	 */
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
 	virtual void UpdateSoftSelection(FGeometrySelection& InSelection, const FUpdateSoftSelectionConfig& InSoftSelectionConfig) = 0;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	/**
 	 * Converts selection from one type to another type
