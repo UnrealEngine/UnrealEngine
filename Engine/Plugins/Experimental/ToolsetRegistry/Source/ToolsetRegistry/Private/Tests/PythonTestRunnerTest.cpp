@@ -367,12 +367,12 @@ void FPythonTestRunnerTest::Define()
 				{
 					TSharedPtr<FPythonAutomationTest> AutomationTest =
 						CreatePythonAutomationTest(PythonTestFailId);
+					ExpectPythonErrors();
 					TValueOrError<FString, FString> MaybeTestId =
 						FPythonAutomationTestAccessor::StartTestExecution(
 							*AutomationTest, PythonTestFailId);
 					if (!TestTrue(TEXT("Has test ID"), MaybeTestId.HasValue())) return;
 
-					ExpectPythonErrors();
 					AddCommand(
 						new FUntilCommand(
 							[this, AutomationTest, TestId = MaybeTestId.StealValue()]()
