@@ -702,7 +702,10 @@ namespace Chaos
 				for (int32 ReleaseIdx : ReleaseIndices)
 				{
 					const int32 ClusterIdx = Parent[ReleaseIdx];
-					bIsRootBroken = (ClusterIdx == RootIndex);
+					if (ClusterIdx == RootIndex)
+					{
+						bIsRootBroken = true;
+					}
 					if (ClusterIdx > INDEX_NONE)
 					{
 						RestTransforms[ClusterIdx] = FTransform::Identity;
