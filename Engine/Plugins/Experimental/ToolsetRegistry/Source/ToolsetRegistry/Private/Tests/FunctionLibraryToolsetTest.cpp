@@ -753,7 +753,7 @@ bool FFunctionLibraryToolsetTestExecuteCppToolWithBadParam::RunTest(
 			}
 			TestTrue(
 				TEXT("Tool call with invalid object param error"),
-				Result.GetError().Contains(TEXT("is not valid")));
+				Result.GetError().Contains(TEXT("is not a valid")));
 		});
 	return true;
 }
