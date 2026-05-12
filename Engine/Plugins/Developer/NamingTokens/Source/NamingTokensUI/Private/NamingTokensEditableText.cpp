@@ -89,6 +89,34 @@ bool UNamingTokensEditableText::GetCanDisplayResolvedText() const
 	return bCanDisplayResolvedText;
 }
 
+void UNamingTokensEditableText::SetShowUnknownTokenWarning(bool bValue)
+{
+	bShowUnknownTokenWarning = bValue;
+	if (MyNamingTokensEditableText.IsValid())
+	{
+		MyNamingTokensEditableText->SetShowUnknownTokenWarning(bValue);
+	}
+}
+
+bool UNamingTokensEditableText::GetShowUnknownTokenWarning() const
+{
+	return bShowUnknownTokenWarning;
+}
+
+void UNamingTokensEditableText::SetShowUnsetTokenWarning(bool bValue)
+{
+	bShowUnsetTokenWarning = bValue;
+	if (MyNamingTokensEditableText.IsValid())
+	{
+		MyNamingTokensEditableText->SetShowUnsetTokenWarning(bValue);
+	}
+}
+
+bool UNamingTokensEditableText::GetShowUnsetTokenWarning() const
+{
+	return bShowUnsetTokenWarning;
+}
+
 #if WITH_EDITOR
 void UNamingTokensEditableText::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -136,6 +164,8 @@ TSharedRef<SWidget> UNamingTokensEditableText::RebuildWidget()
 		.DisplayTokenIcon_UObject(this, &UNamingTokensEditableText::GetDisplayTokenIcon)
 		.DisplayErrorMessage_UObject(this, &UNamingTokensEditableText::GetDisplayErrorMessage)
 		.DisplayBorderImage_UObject(this, &UNamingTokensEditableText::GetDisplayBorderImage)
+		.ShowUnknownTokenWarning(bShowUnknownTokenWarning)
+		.ShowUnsetTokenWarning(bShowUnsetTokenWarning)
 		.OnPreEvaluateNamingTokens_UObject(this, &UNamingTokensEditableText::OnPreEvaluateNamingTokensCallback);
 
 	// Make sure our primary editable text (managed by parent) points to the editable text we create from the naming tokens slate text box.
@@ -163,6 +193,8 @@ void UNamingTokensEditableText::SynchronizeProperties()
 	MyNamingTokensEditableText->SetEnableSuggestionDropdown(bEnableSuggestionDropdown);
 	MyNamingTokensEditableText->SetFullyQualifyFilteredNamespaces(bFullyQualifyFilteredNamespaces);
 	MyNamingTokensEditableText->SetNamespaceSuggestionPriority(NamespaceSuggestionPriority);
+	MyNamingTokensEditableText->SetShowUnknownTokenWarning(bShowUnknownTokenWarning);
+	MyNamingTokensEditableText->SetShowUnsetTokenWarning(bShowUnsetTokenWarning);
 	
 	MyMultiLineEditableText->SetText(MyNamingTokensEditableText->GetBoundText());
 	MyMultiLineEditableText->SetHintText(HintTextBinding);

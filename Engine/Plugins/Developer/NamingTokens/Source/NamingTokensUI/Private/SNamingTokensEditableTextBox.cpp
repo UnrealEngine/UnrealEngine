@@ -73,7 +73,8 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 	bEnableSuggestionDropdown = InArgs._EnableSuggestionDropdown;
 	bFullyQualifyGlobalTokenSuggestions = InArgs._FullyQualifyGlobalTokenSuggestions;
 	bFullyQualifyFilteredNamespaces = InArgs._FullyQualifyFilteredNamespaces;
-	bShowUnresolvedTokenWarning = InArgs._ShowUnresolvedTokenWarning;
+	bShowUnknownTokenWarning = InArgs._ShowUnknownTokenWarning;
+	bShowUnsetTokenWarning = InArgs._ShowUnsetTokenWarning;
 	SetNamespaceSuggestionPriority(InArgs._NamespaceSuggestionPriority);
 	
 	SetFilterArgs(InArgs._FilterArgs);
@@ -197,7 +198,7 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 				.ColorAndOpacity(FStyleColors::Warning)
 				.Visibility_Lambda([this]()
 				{
-					return (bShowUnresolvedTokenWarning && (!UnknownTokenKeys.IsEmpty() || !UnsetTokenKeys.IsEmpty())) ? EVisibility::Visible : EVisibility::Collapsed;
+					return (!UnknownTokenKeys.IsEmpty() || !UnsetTokenKeys.IsEmpty()) ? EVisibility::Visible : EVisibility::Collapsed;
 				})
 				.ToolTipText(this, &SNamingTokensEditableTextBox::GetUnresolvedTokenWarningTooltip)
 			]
@@ -312,6 +313,33 @@ void SNamingTokensEditableTextBox::SetContexts(const TArray<UObject*>& InContext
 	NamingTokenContexts = InContexts;
 }
 
+void SNamingTokensEditableTextBox::SetShowUnknownTokenWarning(bool bNewValue)
+{
+	if (bShowUnknownTokenWarning != bNewValue)
+	{
+		bShowUnknownTokenWarning = bNewValue;
+		// If the toggle was just disabled, clear stale entries so the warning icon hides immediately.
+		if (!bShowUnknownTokenWarning)
+		{
+			UnknownTokenKeys.Reset();
+		}
+		EvaluateNamingTokens();
+	}
+}
+
+void SNamingTokensEditableTextBox::SetShowUnsetTokenWarning(bool bNewValue)
+{
+	if (bShowUnsetTokenWarning != bNewValue)
+	{
+		bShowUnsetTokenWarning = bNewValue;
+		if (!bShowUnsetTokenWarning)
+		{
+			UnsetTokenKeys.Reset();
+		}
+		EvaluateNamingTokens();
+	}
+}
+
 void SNamingTokensEditableTextBox::EvaluateNamingTokens()
 {
 	if (ShouldEvaluateTokens.Get() && !ResolvedText.IsBound())
@@ -324,8 +352,9 @@ void SNamingTokensEditableTextBox::EvaluateNamingTokens()
 
 		ResolvedText.Set(EvaluationData.EvaluatedText);
 
-		// Refresh the list of unknown and unset token keys
-		if (bShowUnresolvedTokenWarning)
+		// Refresh the list of unknown and unset token keys. Each array is only populated when its corresponding warning
+		// is enabled so the icon-visibility lambda and tooltip naturally honor each toggle without an extra gate.
+		if (bShowUnknownTokenWarning || bShowUnsetTokenWarning)
 		{
 			UnknownTokenKeys.Reset();
 			UnsetTokenKeys.Reset();
@@ -334,11 +363,17 @@ void SNamingTokensEditableTextBox::EvaluateNamingTokens()
 			{
 				if (!TokenValue.bWasEvaluated)
 				{
-					UnknownTokenKeys.AddUnique(TokenValue.TokenKey);
+					if (bShowUnknownTokenWarning)
+					{
+						UnknownTokenKeys.AddUnique(TokenValue.TokenKey);
+					}
 				}
 				else if (TokenValue.TokenValue.IsEmpty())
 				{
-					UnsetTokenKeys.AddUnique(TokenValue.TokenKey);
+					if (bShowUnsetTokenWarning)
+					{
+						UnsetTokenKeys.AddUnique(TokenValue.TokenKey);
+					}
 				}
 			}
 		}
@@ -642,6 +677,18 @@ void SNamingTokensEditableTextBox::OnEditableTextChanged(const FText& InTokenize
 
 void SNamingTokensEditableTextBox::OnEditableTextCommitted(const FText& InTokenizedText, ETextCommit::Type InCommitType)
 {
+	// When the user right-clicks an unfocused textbox to open the editable-text context menu, the underlying
+	// SMultiLineEditableText runs LoadText() from HandleMouseButtonDown before keyboard focus has actually transferred.
+	// Our GetText() therefore still returns the resolved (evaluated) text and that gets latched as the editable buffer.
+	// The eventual focus-loss commit then fires with the resolved text, which, if accepted, would overwrite the
+	// tokenized template with its own evaluation result and break the periodic re-evaluation. 
+	// 
+	// This detects that case (InTokenizedText exactly equals the current ResolvedText) and ignores it.
+	if (CanDisplayResolvedText.Get(true) && ResolvedText.IsSet() && !TokenizedText.Get().EqualTo(ResolvedText.Get()) && InTokenizedText.EqualTo(ResolvedText.Get()))
+	{
+		return;
+	}
+
 	if (DropdownAnchor.IsValid())
 	{
 		const EFocusCause DropdownFocusType = DropdownAnchor->HasAnyUserFocus().Get(EFocusCause::Cleared);
