@@ -150,7 +150,13 @@ protected:
 	 * Utility that returns the given actor in the current world. If currently in PIE, converts editor actors to PIE actors, and vice-versa. If no
 	 * conversion is needed, returns the provided actor as-is.
 	 */
+	UE_DEPRECATED(5.8, "Use GetActorForCurrentWorld(AActor*, const UWorld*) when an evaluation/render world is available.")
 	static MOVIERENDERPIPELINECORE_API AActor* GetActorForCurrentWorld(AActor* InActorToConvert);
+
+	/**
+	 * Utility that returns the given actor in the specified target world. This avoids relying on editor globals, which may be unavailable in remote renders.
+	 */
+	static MOVIERENDERPIPELINECORE_API AActor* GetActorForCurrentWorld(AActor* InActorToConvert, const UWorld* InTargetWorld);
 
 private:
 	/** The operation type that the query is using. */

@@ -688,13 +688,24 @@ static AActor* FindCounterpartActorInWorld(const AActor* InSourceActor, const UW
 		return nullptr;
 	}
 
+	const ULevel* SourceLevel = InSourceActor->GetLevel();
+	if (!SourceLevel || !SourceLevel->GetOutermost())
+	{
+		return nullptr;
+	}
+
 	// RemovePIEPrefix is a no-op if the name has no PIE prefix, so this works for both directions.
-	const FString SourceLevelPackageName = UWorld::RemovePIEPrefix(InSourceActor->GetLevel()->GetOutermost()->GetName());
+	const FString SourceLevelPackageName = UWorld::RemovePIEPrefix(SourceLevel->GetOutermost()->GetName());
 
 	for (FConstLevelIterator LevelIt(InTargetWorld->GetLevelIterator()); LevelIt; ++LevelIt)
 	{
 		if (ULevel* TargetLevel = *LevelIt)
 		{
+			if (!TargetLevel->GetOutermost())
+			{
+				continue;
+			}
+
 			const FString TargetLevelPackageName = UWorld::RemovePIEPrefix(TargetLevel->GetOutermost()->GetName());
 			if (TargetLevelPackageName == SourceLevelPackageName)
 			{
@@ -708,17 +719,21 @@ static AActor* FindCounterpartActorInWorld(const AActor* InSourceActor, const UW
 
 AActor* UMovieGraphConditionGroupQueryBase::GetActorForCurrentWorld(AActor* InActorToConvert)
 {
-#if WITH_EDITOR
-	const bool bIsPIE = GEditor->IsPlaySessionInProgress();
-#else
-	const bool bIsPIE = false;
-#endif
-	
 	if (!InActorToConvert)
 	{
 		return nullptr;
 	}
-		
+
+#if WITH_EDITOR
+	// Legacy API: subclasses may still call this without an evaluation world.
+	// Guard editor globals because remote MRQ runs editor code without always having an interactive GEditor context.
+	if (!GEditor)
+	{
+		return InActorToConvert;
+	}
+
+	const bool bIsPIE = GEditor->IsPlaySessionInProgress();
+
 	const UWorld* ActorWorld = InActorToConvert->GetWorld();
 	const bool bIsEditorActor = ActorWorld && ActorWorld->IsEditorWorld();
 
@@ -728,11 +743,7 @@ AActor* UMovieGraphConditionGroupQueryBase::GetActorForCurrentWorld(AActor* InAc
 		// Only do PIE -> editor actor conversion when the actor is NOT from the editor
 		if (!bIsEditorActor)
 		{
-#if WITH_EDITOR
-			return FindCounterpartActorInWorld(InActorToConvert, GEditor->EditorWorld);
-#else
-			return InActorToConvert;
-#endif
+			return GetActorForCurrentWorld(InActorToConvert, GEditor->EditorWorld);
 		}
 
 		// Just use InActorToConvert as-is if it's not from PIE
@@ -745,16 +756,31 @@ AActor* UMovieGraphConditionGroupQueryBase::GetActorForCurrentWorld(AActor* InAc
 		// Only do editor -> PIE actor conversion when the actor is from an editor world
 		if (bIsEditorActor)
 		{
-#if WITH_EDITOR
-			return FindCounterpartActorInWorld(InActorToConvert, GEditor->PlayWorld);
-#else
-			return FindCounterpartActorInWorld(InActorToConvert, GEngine->GetCurrentPlayWorld());
-#endif
+			return GetActorForCurrentWorld(InActorToConvert, GEditor->PlayWorld);
 		}
 
 		// Just use InActorToConvert as-is if it's not from an editor actor
 		return InActorToConvert;
 	}
+#else
+	return InActorToConvert;
+#endif
+}
+
+AActor* UMovieGraphConditionGroupQueryBase::GetActorForCurrentWorld(AActor* InActorToConvert, const UWorld* InTargetWorld)
+{
+	if (!InActorToConvert || !InTargetWorld)
+	{
+		return nullptr;
+	}
+
+	if (InActorToConvert->GetWorld() == InTargetWorld)
+	{
+		return InActorToConvert;
+	}
+
+	// Prefer the explicit evaluation/render world over global PIE/editor state. Remote MRQ may not have usable editor globals.
+	return FindCounterpartActorInWorld(InActorToConvert, InTargetWorld);
 }
 
 bool FMovieGraphActorQueryEntry::operator==(const FMovieGraphActorQueryEntry& InOther) const
@@ -775,7 +801,7 @@ void UMovieGraphConditionGroupQuery_Actor::EvaluateActorsAndComponents(const TAr
 	// Note: This query does not need to search through InActorsToQuery because it has direct references to actors/components
 	for (const FMovieGraphActorQueryEntry& Entry : ActorsAndComponentsToMatch)
 	{
-		if (AActor* ConvertedActor = GetActorForCurrentWorld(Entry.ActorToMatch.Get()))
+		if (AActor* ConvertedActor = GetActorForCurrentWorld(Entry.ActorToMatch.Get(), InWorld))
 		{
 			if (!Entry.ComponentsToMatch.IsEmpty())
 			{
@@ -2734,7 +2760,7 @@ void UMovieGraphConditionGroupQuery_Sublevel::Evaluate(const TArray<AActor*>& In
 		for (const TObjectPtr<AActor>& LevelActor : CurrentLevel->Actors)
 		{
 			// The actors accessed directly from the level may need to be converted into the current world (most likely editor -> PIE)
-			if (AActor* ConvertedActor = GetActorForCurrentWorld(LevelActor.Get()))
+			if (AActor* ConvertedActor = GetActorForCurrentWorld(LevelActor.Get(), InWorld))
 			{
 				OutMatchingActors.Add(ConvertedActor);
 			}
