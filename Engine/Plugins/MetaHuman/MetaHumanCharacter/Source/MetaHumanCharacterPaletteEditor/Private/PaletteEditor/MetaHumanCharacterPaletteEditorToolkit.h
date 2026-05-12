@@ -30,6 +30,10 @@ public:
 	UPROPERTY()
 	FMetaHumanPaletteItemPath ItemPath;
 
+	/** Friendly name for the item, used as the category header by the details customization. */
+	UPROPERTY()
+	FText DisplayName;
+
 	UPROPERTY(EditAnywhere, Category = "Overrides", meta = (FixedLayout, ShowOnlyInnerProperties))
 	FInstancedPropertyBag InstanceParameters;
 };

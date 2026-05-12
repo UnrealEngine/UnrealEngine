@@ -42,11 +42,15 @@ FText FMetaHumanCharacterPaletteItem::GetOrGenerateDisplayName() const
 		return NSLOCTEXT("MetaHumanCharacterPalette", "NullPaletteItemDisplayName", "(Empty Item)");
 	}
 
-	// No user-defined display name, so generate one from asset name and variation, if any.
+	FString BaseName = WardrobeItem->PrincipalAsset.GetAssetName();
+	if (BaseName.IsEmpty())
+	{
+		BaseName = WardrobeItem->GetName();
+	}
 
 	if (Variation == NAME_None)
 	{
-		return FText::FromString(WardrobeItem->GetName());
+		return FText::FromString(BaseName);
 	}
 
 	FString VariationString;
@@ -71,7 +75,7 @@ FText FMetaHumanCharacterPaletteItem::GetOrGenerateDisplayName() const
 		VariationString = FString::Format(TEXT("{0} {1}"), { Variation.GetPlainNameString(), Variation.GetNumber() });
 	}
 
-	return FText::FromString(FString::Format(TEXT("{0} ({1})"), { WardrobeItem->GetName(), VariationString }));
+	return FText::FromString(FString::Format(TEXT("{0} ({1})"), { BaseName, VariationString }));
 }
 
 #if WITH_EDITORONLY_DATA

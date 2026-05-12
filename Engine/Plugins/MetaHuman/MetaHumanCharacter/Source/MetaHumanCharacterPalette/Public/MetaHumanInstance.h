@@ -496,7 +496,7 @@ private:
 	 * 
 	 * The order of items in this array has no significance. Consider it an unordered set.
 	 */
-	UPROPERTY(VisibleAnywhere, Category = Instance)
+	UPROPERTY()
 	TArray<FMetaHumanPipelineSlotSelectionData> SlotSelections;
 
 	UPROPERTY()

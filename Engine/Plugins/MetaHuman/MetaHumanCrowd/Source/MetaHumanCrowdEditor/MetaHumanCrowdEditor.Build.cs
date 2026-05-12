@@ -39,5 +39,15 @@ public class MetaHumanCrowdEditor : ModuleRules
 			"DerivedDataCache",
 			"DNACalibModule",
 		});
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"AssetTools",
+			"ContentBrowser",
+			"Slate",
+			"SlateCore",
+			"ToolWidgets",
+			"UnrealEd",
+		});
 	}
 }

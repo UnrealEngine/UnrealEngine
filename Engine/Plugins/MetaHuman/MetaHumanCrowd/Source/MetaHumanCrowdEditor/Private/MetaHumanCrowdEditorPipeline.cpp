@@ -3,6 +3,7 @@
 #include "MetaHumanCrowdEditorPipeline.h"
 #include "MetaHumanCrowdBodyMerge.h"
 #include "MetaHumanCrowdMaterialEditorUtils.h"
+#include "MetaHumanCrowdSkeletonPickerDialog.h"
 #include "MetaHumanCrowdTypes.h"
 #include "MetaHumanPipelineBuiltDataCollection.h"
 
@@ -39,6 +40,7 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Logging/LogMacros.h"
+#include "Misc/App.h"
 #include "Misc/NotNull.h"
 #include "Animation/Skeleton.h"
 #include "Animation/AnimSequence.h"
@@ -1803,6 +1805,53 @@ bool UMetaHumanCrowdEditorPipeline::TryCreateItemForImport(
 
 bool UMetaHumanCrowdEditorPipeline::CanBuild() const
 {
+	return true;
+}
+
+bool UMetaHumanCrowdEditorPipeline::ValidateCollection(TNotNull<UMetaHumanCollection*> Collection)
+{
+	if (!Super::ValidateCollection(Collection))
+	{
+		return false;
+	}
+
+	if (!TargetSkeleton)
+	{
+		if (FApp::IsUnattended())
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Crowd pipeline {Pipeline} has no Target Skeleton set", GetPathName());
+			return false;
+		}
+
+		USkeleton* Template = TargetSkeletonTemplate.LoadSynchronous();
+		if (!Template)
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Error,
+				"Crowd pipeline {Pipeline} has no Target Skeleton set, and the Target Skeleton Template {Template} could not be loaded.",
+				GetPathName(), TargetSkeletonTemplate.ToString());
+			return false;
+		}
+
+		const FString CollectionFolder = FPaths::GetPath(Collection->GetPathName());
+
+		USkeleton* ChosenSkeleton = nullptr;
+		if (!UE::MetaHuman::CrowdEditor::PromptForTargetSkeleton(Template, CollectionFolder, ChosenSkeleton)
+			|| !ChosenSkeleton)
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning,
+				"Crowd pipeline {Pipeline} build aborted: user did not choose a Target Skeleton.",
+				GetPathName());
+			return false;
+		}
+
+		TargetSkeleton = ChosenSkeleton;
+		MarkPackageDirty();
+
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Log,
+			"Crowd pipeline {Pipeline} Target Skeleton set to {Skeleton} from user prompt.",
+			GetPathName(), ChosenSkeleton->GetPathName());
+	}
+
 	return true;
 }
 

@@ -4,6 +4,7 @@
 
 #include "MetaHumanPaletteItemPath.h"
 
+#include "Misc/NotNull.h"
 #include "StructUtils/InstancedStruct.h"
 
 #include "MetaHumanCharacterPaletteItem.generated.h"
@@ -45,11 +46,11 @@ public:
 	 * 
 	 * Note that this could be its own asset or a subobject of a MetaHuman Collection.
 	 */
-	UPROPERTY(VisibleAnywhere, Category = "Character")
+	UPROPERTY(VisibleAnywhere, Category = "Character", meta = (NoResetToDefault))
 	TObjectPtr<class UMetaHumanWardrobeItem> WardrobeItem;
 
 	/** A name used to disambiguate items that have the same WardrobeItem */
-	UPROPERTY(VisibleAnywhere, Category = "Character")
+	UPROPERTY(EditAnywhere, Category = "Character")
 	FName Variation;
 
 	/** The slot that this item targets */

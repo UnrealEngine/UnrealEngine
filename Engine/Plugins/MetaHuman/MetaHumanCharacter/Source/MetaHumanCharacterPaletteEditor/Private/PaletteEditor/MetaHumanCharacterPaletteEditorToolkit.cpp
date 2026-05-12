@@ -151,10 +151,10 @@ void FMetaHumanCharacterPaletteEditorToolkit::RegisterTabSpawners(const TSharedR
 	FBaseAssetToolkit::RegisterTabSpawners(InTabManager);
 
 	InTabManager->RegisterTabSpawner(PartsViewTabID, FOnSpawnTab::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::SpawnTab_PartsView))
-		.SetDisplayName(LOCTEXT("PartsViewTab", "Character Parts"));
+		.SetDisplayName(LOCTEXT("PartsViewTab", "Items"));
 
 	InTabManager->RegisterTabSpawner(ItemInstanceParametersTabID, FOnSpawnTab::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::SpawnTab_ItemInstanceParameters))
-		.SetDisplayName(LOCTEXT("ItemInstanceParametersTab", "Item Instance Parameters"));
+		.SetDisplayName(LOCTEXT("ItemInstanceParametersTab", "Instance Params"));
 
 	if (GetCharacterEditor()->IsCollectionEditable())
 	{
@@ -180,8 +180,8 @@ TSharedRef<SDockTab> FMetaHumanCharacterPaletteEditorToolkit::SpawnTab_PartsView
 	check(PreviewInstance.IsValid());
 
 	return SNew(SDockTab)
-		.Label(LOCTEXT("PartsViewTab", "Character Parts"))
-		.ToolTipText(LOCTEXT("PartsViewTabTooltip", "Shows the parts currently imported into this Character"))
+		.Label(LOCTEXT("PartsViewTab", "Items"))
+		.ToolTipText(LOCTEXT("PartsViewTabTooltip", "Shows the items currently in this Collection"))
 		[
 			SAssignNew(PartsViewWidget, SCollectionItemTileView)
 			.MetaHumanInstance(PreviewInstance.Get())
@@ -203,7 +203,7 @@ TSharedRef<SDockTab> FMetaHumanCharacterPaletteEditorToolkit::SpawnTab_ItemDetai
 
 	return SNew(SDockTab)
 		.Label(LOCTEXT("ItemDetailsTab", "Item Details"))
-		.ToolTipText(LOCTEXT("ItemDetailsTabTooltip", "The details of the currently selected item in the Character Parts view"))
+		.ToolTipText(LOCTEXT("ItemDetailsTabTooltip", "The details of the currently selected item in the Items view"))
 		[
 			ItemDetailsView.ToSharedRef()
 		];
@@ -218,8 +218,8 @@ TSharedRef<SDockTab> FMetaHumanCharacterPaletteEditorToolkit::SpawnTab_ItemInsta
 	}
 
 	return SNew(SDockTab)
-		.Label(LOCTEXT("ItemInstanceParametersTab", "Item Instance Parameters"))
-		.ToolTipText(LOCTEXT("ItemInstanceParametersTabTooltip", "The Instance Parameters for the currently selected item in the Character Parts view"))
+		.Label(LOCTEXT("ItemInstanceParametersTab", "Instance Params"))
+		.ToolTipText(LOCTEXT("ItemInstanceParametersTabTooltip", "The Instance Parameters for the currently selected item in the Items view"))
 		[
 			ItemInstanceParametersDetailsView.ToSharedRef()
 		];
@@ -291,16 +291,84 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingItemProperties(c
 
 	check(PreviewCollection.IsValid());
 
-	if (ItemWrapper->Item.GetItemKey() != CurrentlySelectedItemKey
-		&& PreviewCollection->ContainsItem(ItemWrapper->Item.GetItemKey()))
+	const FMetaHumanPaletteItemKey NewItemKey = ItemWrapper->Item.GetItemKey();
+	const bool bKeyChanged = NewItemKey != CurrentlySelectedItemKey;
+	const bool bKeyConflicts = bKeyChanged && PreviewCollection->ContainsItem(NewItemKey);
+
+	if (bKeyConflicts)
 	{
-		// The user has modified the properties of the item such that its key conflicts with 
-		// another item.
+		// The user has modified the item such that its key collides with another item in the
+		// collection. How we recover depends on which property they touched:
 		//
-		// For now we adjust the item's Variation to make it unique. In future, we may pop up a 
-		// dialog to explain the problem.
+		//   * Variation: the user explicitly chose a value, so respect their intent. Reject the
+		//     edit and explain why.
+		//   * WardrobeItem.PrincipalAsset (or any other Wardrobe-Item-internal property): the
+		//     conflict is incidental, so silently permute Variation to keep the key unique.
+		//   * Ambiguous (no MemberProperty supplied, e.g. some undo paths): default to rejection
+		//     rather than silently overwriting whatever the user just did.
+		const FName MemberPropertyName = Event.MemberProperty ? Event.MemberProperty->GetFName() : NAME_None;
+		const FName VariationPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterPaletteItem, Variation);
+		const FName WardrobeItemPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterPaletteItem, WardrobeItem);
+
+		const bool bShouldAutoPermute = (MemberPropertyName == WardrobeItemPropertyName);
+
+		if (!bShouldAutoPermute)
+		{
+			const bool bIsVariationEdit = (MemberPropertyName == VariationPropertyName);
+			const FName AttemptedVariation = ItemWrapper->Item.Variation;
+
+			// Revert the wrapper to the pre-edit state so the details panel reflects reality.
+			ItemWrapper->Item = *CurrentlySelectedItem;
+
+			if (ItemDetailsView.IsValid())
+			{
+				const bool bForceRefresh = true;
+				ItemDetailsView->SetObject(ItemWrapper.Get(), bForceRefresh);
+			}
+
+			const FText DialogTitle = bIsVariationEdit
+				? LOCTEXT("VariationConflictTitle", "Variation Already In Use")
+				: LOCTEXT("ItemKeyConflictTitle", "Item Key Already In Use");
+
+			const FText DialogMessage = bIsVariationEdit
+				? FText::Format(
+					LOCTEXT(
+						"VariationConflictMessage",
+						"Another item in this Collection already uses the Variation \"{0}\" for this Wardrobe Item.\n\nEach (Wardrobe Item, Variation) pair must be unique. Pick a different Variation."),
+					FText::FromName(AttemptedVariation))
+				: LOCTEXT(
+					"ItemKeyConflictMessage",
+					"This change would make the item's key collide with another item in this Collection.\n\nThe edit was reverted. Try a different value.");
+
+			TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+				.Title(DialogTitle)
+				.Content()
+				[
+					SNew(STextBlock)
+					.Text(DialogMessage)
+					.AutoWrapText(true)
+				]
+				.Buttons({
+					SCustomDialog::FButton(LOCTEXT("ItemKeyConflictOK", "OK"))
+						.SetPrimary(true)
+						.SetButtonRole(SCustomDialog::EButtonRole::Confirm)
+						.SetFocus()
+				});
+
+			Dialog->ShowModal();
+			return;
+		}
+
+		// Auto-permute for non-Variation edits.
 		ItemWrapper->Item.Variation = PreviewCollection->GenerateUniqueVariationName(ItemWrapper->Item.GetItemKey());
 		check(!PreviewCollection->ContainsItem(ItemWrapper->Item.GetItemKey()));
+
+		if (ItemDetailsView.IsValid())
+		{
+			// Refresh so the user sees the new Variation we picked for them.
+			const bool bForceRefresh = true;
+			ItemDetailsView->SetObject(ItemWrapper.Get(), bForceRefresh);
+		}
 	}
 
 	// Save off the key so that we can update CurrentlySelectedItemKey before calling 
@@ -314,8 +382,20 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingItemProperties(c
 	*CurrentlySelectedItem = ItemWrapper->Item;
 	CurrentlySelectedItemKey = ItemWrapper->Item.GetItemKey();
 
+	// Cosmetic-only edits shouldn't invalidate the collection build.
+	const FName ChangedMemberPropertyName = Event.MemberProperty ? Event.MemberProperty->GetFName() : NAME_None;
+	const FName DisplayNamePropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterPaletteItem, DisplayName);
+	const bool bAffectsBuild = (ChangedMemberPropertyName != DisplayNamePropertyName);
+
 	// Commit the change back to the MetaHuman Collection asset as well
-	PartsViewWidget->WriteItemToCollection(OldItemKey, CurrentlySelectedItem.ToSharedRef());
+	PartsViewWidget->WriteItemToCollection(OldItemKey, CurrentlySelectedItem.ToSharedRef(), bAffectsBuild);
+
+	if (!bAffectsBuild)
+	{
+		// Still mark the asset as having unapplied edits so the user is prompted to save, but
+		// don't trigger a preview rebuild.
+		bCollectionHasUnappliedEdits = true;
+	}
 }
 
 void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingInstanceParameters(const FPropertyChangedEvent& Event)
@@ -369,9 +449,22 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnCollectionModified()
 void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingCollectionProperties(const FPropertyChangedEvent& Event)
 {
 	bCollectionHasUnappliedEdits = true;
-	bPreviewCollectionNeedsBuild = true;
 
-	UpdatePreview();
+	// UnpackPathMode and UnpackFolderPath only affect where the cooked assets land on disk, so
+	// editing them shouldn't invalidate the build.
+	const FName ChangedMemberPropertyName = Event.MemberProperty ? Event.MemberProperty->GetFName() : NAME_None;
+	const FName UnpackPathModePropertyName = GET_MEMBER_NAME_CHECKED(UMetaHumanCollection, UnpackPathMode);
+	const FName UnpackFolderPathPropertyName = GET_MEMBER_NAME_CHECKED(UMetaHumanCollection, UnpackFolderPath);
+
+	const bool bAffectsBuild =
+		ChangedMemberPropertyName != UnpackPathModePropertyName
+		&& ChangedMemberPropertyName != UnpackFolderPathPropertyName;
+
+	if (bAffectsBuild)
+	{
+		bPreviewCollectionNeedsBuild = true;
+		UpdatePreview();
+	}
 }
 
 AssetEditorViewportFactoryFunction FMetaHumanCharacterPaletteEditorToolkit::GetViewportDelegate()
@@ -433,7 +526,7 @@ void FMetaHumanCharacterPaletteEditorToolkit::RegisterToolbar()
 	ToolkitCommands->MapAction(
 		FMetaHumanCharacterPaletteEditorCommands::Get().BuildAllItemsOnEdit,
 		FExecuteAction::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::ToggleBuildAllItemsOnEdit),
-		FCanExecuteAction(),
+		FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::IsAutoBuildForPreviewEnabled),
 		FIsActionChecked::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::ShouldBuildAllItemsOnEdit),
 		FIsActionButtonVisible::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::IsCollectionEditable));
 
@@ -512,9 +605,9 @@ void FMetaHumanCharacterPaletteEditorToolkit::PostInitAssetEditor()
 
 	// TODO: hard-coded values to set the camera in a sensible initial location.
 	// This should really be handled by a focus viewport to selection
-	ViewportClient->SetViewLocation(FVector{ 0, 80, 143 });
+	ViewportClient->SetViewLocation(FVector{ 0, 155, 115 });
 	ViewportClient->SetViewRotation(FRotator{ 0, -90, 0 });
-	ViewportClient->SetLookAtLocation(FVector{ 0, 0, 143 });
+	ViewportClient->SetLookAtLocation(FVector{ 0, 0, 115 });
 	ViewportClient->ViewFOV = 18.001738f; // Same FoV used in MHC
 
 	// Enable the orbit camera by default
@@ -578,6 +671,24 @@ void FMetaHumanCharacterPaletteEditorToolkit::ApplyEditsToAsset()
 					{
 						Toolkit->bCollectionHasUnappliedEdits = false;
 						Toolkit->bInstanceHasUnappliedEdits = false;
+
+						// The asset may have been mutated by ValidateCollection during the build. 
+						//
+						// Sync any fix-ups back to the preview Collection.
+						if (Toolkit->PreviewCollection.IsValid())
+						{
+							UMetaHumanCollection* AssetCollection = Toolkit->GetCharacterEditor()->GetMetaHumanCollection();
+							if (AssetCollection)
+							{
+								Toolkit->PreviewCollection->CopyContentsFrom(AssetCollection);
+
+								if (Toolkit->DetailsView.IsValid())
+								{
+									Toolkit->DetailsView->ForceRefresh();
+								}
+							}
+						}
+
 						Toolkit->UpdatePreview();
 
 						if (Toolkit->PartsViewWidget.IsValid())
@@ -998,6 +1109,14 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled(EMet
 
 				ItemParameters.ItemPath = ItemPath;
 				ItemParameters.InstanceParameters = MoveTemp(ItemInstanceParameters);
+
+				// Resolve a friendly display name for the details panel category header.
+				const UMetaHumanCharacterPalette* ContainingPalette = nullptr;
+				FMetaHumanCharacterPaletteItem ResolvedItem;
+				if (Collection->TryResolveItem(ItemPath, ContainingPalette, ResolvedItem))
+				{
+					ItemParameters.DisplayName = ResolvedItem.GetOrGenerateDisplayName();
+				}
 			}
 		}
 		

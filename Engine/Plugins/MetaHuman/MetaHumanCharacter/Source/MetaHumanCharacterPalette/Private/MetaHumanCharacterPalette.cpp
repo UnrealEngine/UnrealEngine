@@ -125,6 +125,12 @@ bool UMetaHumanCharacterPalette::TryAddItemFromWardrobeItem(FName SlotName, UMet
 		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Trying to add wardrobe item '{WardrobeItem}' that is not external for slot '{SlotName}'. Palettes can't directly reference Wardrobe Items that belong to other palettes", WardrobeItem->GetName(),  SlotName.ToString());
 		return false;
 	}
+	
+	if (WardrobeItem->PrincipalAsset.IsNull())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "TryAddItemFromWardrobeItem called with wardrobe item that has no principal asset for slot '{SlotName}'", SlotName.ToString());
+		return false;
+	}
 
 	if (!GetPaletteEditorPipeline())
 	{
@@ -190,6 +196,28 @@ bool UMetaHumanCharacterPalette::TryReplaceItem(const FMetaHumanPaletteItemKey& 
 
 	Items[ExistingIndex] = NewItem;
 	OnItemsModified();
+
+	return true;
+}
+
+bool UMetaHumanCharacterPalette::TryUpdateItemNonBuildProperties(const FMetaHumanPaletteItemKey& Key, const FMetaHumanCharacterPaletteItem& Source)
+{
+	const int32 ExistingIndex = Items.IndexOfByPredicate([&Key](const FMetaHumanCharacterPaletteItem& ExistingItem)
+		{
+			return ExistingItem.GetItemKey() == Key;
+		});
+
+	if (ExistingIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	// Only copy fields that don't contribute to the palette build
+#if WITH_EDITORONLY_DATA
+	Items[ExistingIndex].DisplayName = Source.DisplayName;
+#endif
+
+	MarkPackageDirty();
 
 	return true;
 }
@@ -421,6 +449,8 @@ void UMetaHumanCharacterPalette::OnItemsModified()
 
 void UMetaHumanCharacterPalette::AddItemFromKnownCompatibleWardrobeItem(FName SlotName, TNotNull<UMetaHumanWardrobeItem*> WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey)
 {
+	check(WardrobeItem->PrincipalAsset.IsValid());
+
 	OutNewItemKey.Reset();
 
 	TSharedRef<FMetaHumanCharacterPaletteItem> NewItem = MakeShared<FMetaHumanCharacterPaletteItem>();
@@ -429,7 +459,9 @@ void UMetaHumanCharacterPalette::AddItemFromKnownCompatibleWardrobeItem(FName Sl
 
 	// Ensure new item key is unique
 	NewItem->Variation = GenerateUniqueVariationName(NewItem->GetItemKey());
-	
+
+	NewItem->DisplayName = NewItem->GetOrGenerateDisplayName();
+
 	// The add operation should succeed because the key should be unique
 	verify(TryAddItem(NewItem.Get()));
 

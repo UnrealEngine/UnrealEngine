@@ -52,8 +52,15 @@ public:
 
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 
-	/** Write the edited item back to the Collection asset */
-	void WriteItemToCollection(const FMetaHumanPaletteItemKey& OriginalItemKey, const TSharedRef<FMetaHumanCharacterPaletteItem>& ModifiedItem);
+	/**
+	 * Write the edited item back to the Collection asset.
+	 *
+	 * @param bAffectsBuild  True if the Collection build should be invalidated by this change.
+	 */
+	void WriteItemToCollection(
+		const FMetaHumanPaletteItemKey& OriginalItemKey,
+		const TSharedRef<FMetaHumanCharacterPaletteItem>& ModifiedItem,
+		bool bAffectsBuild = true);
 
 	/** Refresh the slot filter buttons and items after the pipeline specification has changed */
 	void Refresh();
@@ -112,6 +119,16 @@ private:
 	void ShowDropZoneOverlay(const TArray<FName>& CompatibleSlots);
 	void HideDropZoneOverlay();
 
+	/** Empty-state overlay. Shown when there are no items to display in the tile view. */
+	EVisibility GetEmptyStateVisibility() const;
+	FText GetEmptyStateAcceptedTypesText() const;
+
+	/** Returns the visible slot names currently in scope for the empty-state hint text. */
+	TArray<FName> GetEmptyStateScopeSlotNames() const;
+
+	/** Recompute and cache the accepted asset type names for the empty-state hint text, based on current slot filters. */
+	void RebuildEmptyStateAcceptedTypeNames();
+
 	TStrongObjectPtr<UMetaHumanInstance> MetaHumanInstance;
 	TStrongObjectPtr<UMetaHumanCollection> MetaHumanCollection;
 	FOnSelectionChanged OnSelectionChangedDelegate;
@@ -141,6 +158,13 @@ private:
 
 	/** Currently active slot filters. Empty means show all. */
 	TSet<FName> ActiveSlotFilters;
+
+
+	/**
+	 * Cached display names of asset classes accepted by the slots currently in scope for the
+	 * empty-state hint text.
+	 */
+	TArray<FString> EmptyStateAcceptedTypeNames;
 
 	/** Current search text */
 	FString SearchText;

@@ -110,6 +110,13 @@ public:
 	 */
 	[[nodiscard]] virtual bool TryRemoveItem(const FMetaHumanPaletteItemKey& ExistingKey);
 
+	/**
+	 * Update fields on the item that don't contribute to the palette build.
+	 *
+	 * Doesn't invalidate the build.
+	 */
+	[[nodiscard]] bool TryUpdateItemNonBuildProperties(const FMetaHumanPaletteItemKey& Key, const FMetaHumanCharacterPaletteItem& Source);
+
 	/** 
 	 * Replace an existing item with a new item.
 	 * 

@@ -252,18 +252,18 @@ public:
 
 	/** If true, this Collection's preview counterpart will be built automatically whenever an edit is made to it in the Collection editor */
 	UPROPERTY()
-	bool bAutoBuildForPreview = true;
+	bool bAutoBuildForPreview = false;
 
 	/** If false, only the currently selected items will be built for preview in the Collection editor. If true, all items will be built. */
 	UPROPERTY()
 	bool bBuildAllItemsForPreview = false;
 
 	/** The mode for determining which folder to unpack the Collection's assets to */
-	UPROPERTY(EditAnywhere, Category = "Targets", DisplayName = "Root Relative", meta = (Tooltip = "The mode for determining whether the Root path is relative to the character asset path"))
+	UPROPERTY(EditAnywhere, Category = "Targets")
 	EMetaHumanCharacterUnpackPathMode UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Relative;
 
 	/** The folder path that assets will be unpacked to. Interpreted according to UnpackPathMode. */
-	UPROPERTY(EditAnywhere, Category = "Targets", DisplayName = "Root Path", meta = (EditCondition = "UnpackPathMode != EMetaHumanCharacterUnpackPathMode::SubfolderNamedForPalette", EditConditionHides, Tooltip = "Project directory to place the generated assets"))
+	UPROPERTY(EditAnywhere, Category = "Targets", meta = (EditCondition = "UnpackPathMode != EMetaHumanCharacterUnpackPathMode::SubfolderNamedForPalette", EditConditionHides))
 	FString UnpackFolderPath = TEXT("Unpacked");
 
 	/** Returns the folder path where the assets will be unpacked, depending on the UnpackPathMode */
