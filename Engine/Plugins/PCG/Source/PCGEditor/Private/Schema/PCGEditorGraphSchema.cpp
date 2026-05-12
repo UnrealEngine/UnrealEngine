@@ -515,17 +515,12 @@ void UPCGEditorGraphSchema::GetNativeElementActions(FGraphActionMenuBuilder& Act
 					continue;
 				}
 
-				//@todo_pcg: we might want to treat different preconfigured settings as having different compatibility states
-				if(!PCGActionsHelpers::IsCompatibleSettings(PCGSettings, PCGPin, CompatibilityMask))
-				{
-					continue;
-				}
-
 				TArray<FPCGPreConfiguredSettingsInfo> AllPreconfiguredInfo = PCGSettings->GetPreconfiguredInfo();
 
 				const FText Keywords = FText::FromString(SettingsClass->GetMetaData(TEXT("Keywords")));
 
-				if (AllPreconfiguredInfo.IsEmpty() || !PCGSettings->OnlyExposePreconfiguredSettings())
+				if (PCGActionsHelpers::IsCompatibleSettings(PCGSettings, PCGPin, CompatibilityMask) && 
+					(AllPreconfiguredInfo.IsEmpty() || !PCGSettings->OnlyExposePreconfiguredSettings()))
 				{
 					TSharedPtr<FPCGEditorGraphSchemaAction_NewNativeElement> NewAction(new FPCGEditorGraphSchemaAction_NewNativeElement(Category, MenuDesc, Description, 0, Keywords));
 					NewAction->SettingsClass = SettingsClass;
@@ -540,6 +535,11 @@ void UPCGEditorGraphSchema::GetNativeElementActions(FGraphActionMenuBuilder& Act
 					}
 				}
 
+				if (AllPreconfiguredInfo.IsEmpty())
+				{
+					continue;
+				}
+
 				// Also add preconfigured settings
 				const FText NewCategory = PCGSettings->GroupPreconfiguredSettings() ? FText::Format(LOCTEXT("PreconfiguredSettingsCategory", "{0}|{1}"), Category, MenuDesc) : Category;
 
@@ -548,13 +548,24 @@ void UPCGEditorGraphSchema::GetNativeElementActions(FGraphActionMenuBuilder& Act
 					continue;
 				}
 
+				// Create example setting so we can apply preconfigured info on it, and do proper validation
+				UPCGSettings* TemporarySettings = NewObject<UPCGSettings>(GetTransientPackage(), SettingsClass, NAME_None);
+
 				for (FPCGPreConfiguredSettingsInfo PreconfiguredInfo : AllPreconfiguredInfo)
 				{
+					TemporarySettings->ApplyPreconfiguredSettings(PreconfiguredInfo);
+					if (!PCGActionsHelpers::IsCompatibleSettings(TemporarySettings, PCGPin, CompatibilityMask))
+					{
+						continue;
+					}
+
 					TSharedPtr<FPCGEditorGraphSchemaAction_NewNativeElement> NewPreconfiguredAction(new FPCGEditorGraphSchemaAction_NewNativeElement(NewCategory, PreconfiguredInfo.Label, PreconfiguredInfo.Tooltip.IsEmpty() ? Description : PreconfiguredInfo.Tooltip,0, PreconfiguredInfo.SearchHints));
 					NewPreconfiguredAction->SettingsClass = SettingsClass;
 					NewPreconfiguredAction->PreconfiguredInfo = std::move(PreconfiguredInfo);
 					ActionMenuBuilder.AddAction(NewPreconfiguredAction);
 				}
+
+				TemporarySettings->MarkAsGarbage();
 			}
 		}
 	}

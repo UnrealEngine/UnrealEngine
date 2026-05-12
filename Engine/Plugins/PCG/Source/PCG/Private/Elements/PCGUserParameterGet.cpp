@@ -294,7 +294,7 @@ void UPCGUserParameterGetSettings::ApplyPreconfiguredSettings(const FPCGPreConfi
 		}
 	}
 
-	const UPCGNode* Node = CastChecked<UPCGNode>(GetOuter());
+	const UPCGNode* Node = Cast<UPCGNode>(GetOuter());
 	if (UPCGGraph* Graph = Node ? Node->GetGraph() : nullptr)
 	{
 		if (!PCGGraphParameter::Helpers::GenerateUniqueName(Graph, PropertyName))
