@@ -115,7 +115,7 @@ void FCineAssemblySchemaCustomization::CustomizeDetails(IDetailLayoutBuilder& De
 	TSharedRef<IPropertyHandle> DefaultLevelHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, DefaultLevel));
 	IDetailPropertyRow& DefaultLevelRow = AssemblyDefaultsCategory.AddProperty(DefaultLevelHandle);
 
-	const FString LevelKey = GET_MEMBER_NAME_CHECKED(UCineAssembly, Level).ToString();
+	const FString& LevelKey = UCineAssemblySchema::DefaultLevelMetadataKey;
 
 	DefaultLevelRow.CustomWidget()
 		.NameContent()

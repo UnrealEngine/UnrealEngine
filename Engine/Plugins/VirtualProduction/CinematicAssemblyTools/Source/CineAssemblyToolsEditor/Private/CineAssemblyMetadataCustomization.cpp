@@ -340,6 +340,7 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 			]
 			.ValueContent()
+			.HAlign(HAlign_Fill)
 			[
 				DefaultValueWidget.ToSharedRef()
 			];

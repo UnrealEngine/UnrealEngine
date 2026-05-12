@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "CineAssemblyNamingTokens.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FMenuBuilder;
@@ -9,6 +11,7 @@ class UCineAssembly;
 class UCineAssemblySchema;
 struct FAssemblyAssociatedAssetDesc;
 struct FAssemblyMetadataDesc;
+struct FSlateBrush;
 
 /**
  * A composite widget that handles the linking between a CineAssembly's associated assets and metadata fields.
@@ -51,6 +54,12 @@ private:
 	/** Builds the dropdown menu content showing the link options */
 	TSharedRef<SWidget> BuildMenuContent();
 
+	/** Builds the asset mode dropdown menu options with metadata fields this asset can link to */
+	void BuildAssetModeMenu(FMenuBuilder& MenuBuilder);
+
+	/** Builds the metadata mode dropdown menu options with associated assets and SubAssemblies this field can link to */
+	void BuildMetadataModeMenu(FMenuBuilder& MenuBuilder);
+
 	/** Adds a menu entry to the dropdown menu content for the input Asset */
 	void AddMenuEntryForAsset(FMenuBuilder& MenuBuilder, FGuid AssetID, const FText& DisplayName);
 
@@ -66,14 +75,33 @@ private:
 	 */
 	bool HasAnyLink() const;
 
+	/**
+	 * Clears every metadata link relevant to this widget's mode in a single transaction.
+	 * AssetMode: removes every MetadataLinks entry that points at the tracked AssociatedAssetID.
+	 * MetadataMode: removes the MetadataLinks entry for the tracked MetadataKey.
+	 */
+	void UnlinkAll();
+
 	/** Determines the visibility of the link button */
 	EVisibility GetLinkButtonVisibility() const;
 
 	/** Returns the link button icon color based on link status */
 	FSlateColor GetLinkButtonColor() const;
 
-	/** Returns the template name of the linked target */
-	FText GetLinkedAssetName() const;
+	/**
+	 * Returns the linked target's (unresolved) template text. Token evaluation is handled by the SNamingTokensEditableTextBox
+	 * when EvaluateTokens is true, using NamingTokensContext as its evaluation context.
+	 */
+	FText GetLinkedAssetTemplateText() const;
+
+	/** Updates NamingTokensContext->Assembly to match the current link target so token evaluation resolves correctly. */
+	void UpdateNamingTokensContext();
+
+	/** Returns the class icon for the linked target, or nullptr if the target can't be resolved. */
+	const FSlateBrush* GetLinkedAssetIcon() const;
+
+	/** Collapses the linked asset icon slot when no icon can be resolved. */
+	EVisibility GetLinkedAssetIconVisibility() const;
 
 	/** Returns the schema that defines the assembly's metadata fields */
 	const UCineAssemblySchema* GetSchema() const;
@@ -108,4 +136,7 @@ private:
 
 	/** Whether to evaluate naming tokens when displaying the linked asset name */
 	bool bEvaluateTokens = false;
+
+	/** Context for naming token evaluation */
+	TStrongObjectPtr<UCineAssemblyNamingTokensContext> NamingTokensContext;
 };
