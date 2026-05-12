@@ -359,6 +359,7 @@ bool FMetaHumanCharacterIdentity::FState::FitToFaceDna(TSharedRef<class IDNARead
 	TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FitToTargetResult Result;
 
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	NewMHCState->SetFaceScale(1.0f);
 	if (NewMHCState->FitToTarget(InFaceDna->Unwrap(), FitToTargetOptions, &Result))
 	{
 		std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewSettings = NewMHCState->GetSettings()->Clone();
@@ -379,7 +380,6 @@ bool FMetaHumanCharacterIdentity::FState::FitToFaceDna(TSharedRef<class IDNARead
 bool FMetaHumanCharacterIdentity::FState::FitToTarget(const TMap<int32, TArray<FVector3f>>& InPartsVertices, const FFitToTargetOptions& InFitToTargetOptions)
 {
 	check(Impl->MHCState);
-
 	std::map<int, Eigen::Ref<const Eigen::Matrix<float, 3, -1>>> Vertices;
 	TArray< TArray<FVector3f> > AllVertices;
 
@@ -414,6 +414,7 @@ bool FMetaHumanCharacterIdentity::FState::FitToTarget(const TMap<int32, TArray<F
 	TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FitToTargetResult Result;
 
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	NewMHCState->SetFaceScale(1.0f);
 	if (NewMHCState->FitToTarget(Vertices, FitToTargetOptions, &Result, /* useStabModel*/ false)) // TODO turning off stabilization model for now as it does not seem to be working correctly
 	{
 		std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewSettings = NewMHCState->GetSettings()->Clone();
@@ -441,6 +442,7 @@ bool FMetaHumanCharacterIdentity::FState::FitFromBodyVertices(const TArray<FVect
 	FitToTargetOptions.alignmentOptions = static_cast<TITAN_API_NAMESPACE::AlignmentOptions>(static_cast<int32>(InFitToTargetOptions.AlignmentOptions));
 		
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	NewMHCState->SetFaceScale(1.0f);
 	if (NewMHCState->FitToTarget(VerticesEigen, FitToTargetOptions))
 	{
 		std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewSettings = NewMHCState->GetSettings()->Clone();

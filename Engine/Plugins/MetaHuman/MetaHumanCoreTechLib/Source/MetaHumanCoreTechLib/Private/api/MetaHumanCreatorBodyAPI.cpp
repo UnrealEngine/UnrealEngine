@@ -969,6 +969,7 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
 
 
         newState->ClearLockedControls();
+    	newState->SetUniformScale(1.0f);
         if (options.isAPose)
         {
             const auto& controlNames = m->ptr.GetGuiControlNames();
