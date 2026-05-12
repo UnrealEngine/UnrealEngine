@@ -270,8 +270,21 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 		return;
 	}
 
+	if (!Queue || !Queue->GetJobs().IsValidIndex(CurrentPipelineIndex))
+	{
+		const FText FailureReason = FText::Format(LOCTEXT("OutOfBoundsStartupFailure", "The job index is out of bounds while starting PIE render, did you modify the Queue while rendering was happening? Index: {0}, Length: {1}."),
+			FText::AsNumber(CurrentPipelineIndex), FText::AsNumber(Queue ? Queue->GetJobs().Num() : 0));
+		UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *FailureReason.ToString());
+		OnPipelineErrored(nullptr, true, FailureReason);
+
+		// Route through OnPIEEnded so fixed timestep/log gathering/editor state are restored.
+		FEditorDelegates::EndPIE.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEEnded);
+		GEditor->RequestEndPlayMap();
+		return;
+	}
+
 	// Ensure the pipeline class we're using is compatible with the job's configuration type
-	const UMoviePipelineExecutorJob* CurrentJob = Queue->GetJobs()[CurrentPipelineIndex];
+	UMoviePipelineExecutorJob* CurrentJob = Queue->GetJobs()[CurrentPipelineIndex];
 	const bool bNeedsGraphPipeline = CurrentJob->IsUsingGraphConfiguration() || CurrentJob->IsUsingBasicConfiguration();
 	if (bNeedsGraphPipeline && !PipelineClass->IsChildOf(UMovieGraphPipeline::StaticClass()))
 	{
@@ -308,10 +321,10 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 	
 	if (ExecutorSettings->InitialDelayFrameCount == 0)
 	{
-		OnIndividualJobStartedImpl(Queue->GetJobs()[CurrentPipelineIndex]);
+		OnIndividualJobStartedImpl(CurrentJob);
 		if (PipelineAsLegacy)
 		{
-			PipelineAsLegacy->Initialize(Queue->GetJobs()[CurrentPipelineIndex]);
+			PipelineAsLegacy->Initialize(CurrentJob);
 			if (CustomInitializationTime.IsSet())
 			{
 				PipelineAsLegacy->SetInitializationTime(CustomInitializationTime.GetValue());
@@ -319,7 +332,7 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 		}
 		else if (UMovieGraphPipeline* PipelineAsGraph = Cast<UMovieGraphPipeline>(ActiveMoviePipeline))
 		{
-			PipelineAsGraph->Initialize(Queue->GetJobs()[CurrentPipelineIndex], FMovieGraphInitConfig());
+			PipelineAsGraph->Initialize(CurrentJob, FMovieGraphInitConfig());
 			if (CustomInitializationTime.IsSet())
 			{
 				PipelineAsGraph->SetInitializationTime(CustomInitializationTime.GetValue());
@@ -338,16 +351,31 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 
 void UMoviePipelinePIEExecutor::OnTick()
 {
+	// Defensive: a misbehaving delegate listener (BP/Python) could in principle have cleared the
+	// queue's jobs out from under us, so abort safely rather than crash on bad indexing.
+	if (!Queue || !Queue->GetJobs().IsValidIndex(CurrentPipelineIndex))
+	{
+		const FText FailureReason = FText::Format(LOCTEXT("OutOfBoundsTickFailure", "The job index is out of bounds while ticking PIE render, did you modify the Queue while rendering was happening? Index: {0}, Length: {1}."),
+			FText::AsNumber(CurrentPipelineIndex), FText::AsNumber(Queue ? Queue->GetJobs().Num() : 0));
+		UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *FailureReason.ToString());
+		FCoreDelegates::OnBeginFrame.RemoveAll(this);
+		OnPipelineErrored(nullptr, true, FailureReason);
+		GEditor->RequestEndPlayMap();
+		return;
+	}
+
+	UMoviePipelineExecutorJob* CurrentJob = Queue->GetJobs()[CurrentPipelineIndex];
+
 	if (RemainingInitializationFrames >= 0)
 	{
 		if (RemainingInitializationFrames == 0)
 		{
-			OnIndividualJobStartedImpl(Queue->GetJobs()[CurrentPipelineIndex]);
+			OnIndividualJobStartedImpl(CurrentJob);
 			
 			UMoviePipeline* PipelineAsLegacy = Cast<UMoviePipeline>(ActiveMoviePipeline);
 			if (PipelineAsLegacy)
 			{
-				PipelineAsLegacy->Initialize(Queue->GetJobs()[CurrentPipelineIndex]);
+				PipelineAsLegacy->Initialize(CurrentJob);
 				if (CustomInitializationTime.IsSet())
 				{
 					PipelineAsLegacy->SetInitializationTime(CustomInitializationTime.GetValue());
@@ -355,7 +383,7 @@ void UMoviePipelinePIEExecutor::OnTick()
 			}
 			else if (UMovieGraphPipeline* PipelineAsGraph = Cast<UMovieGraphPipeline>(ActiveMoviePipeline))
 			{
-				PipelineAsGraph->Initialize(Queue->GetJobs()[CurrentPipelineIndex], FMovieGraphInitConfig());
+				PipelineAsGraph->Initialize(CurrentJob, FMovieGraphInitConfig());
 				if (CustomInitializationTime.IsSet())
 				{
 					PipelineAsGraph->SetInitializationTime(CustomInitializationTime.GetValue());
@@ -368,7 +396,7 @@ void UMoviePipelinePIEExecutor::OnTick()
 	
 	if (RemainingInitializationFrames <= 0)
 	{
-		Queue->GetJobs()[CurrentPipelineIndex]->SetStatusProgress(GetCompletionPercentageFromActivePipeline());
+		CurrentJob->SetStatusProgress(GetCompletionPercentageFromActivePipeline());
 	}
 	
 	FText WindowTitle = GetWindowTitle();
@@ -392,8 +420,12 @@ void UMoviePipelinePIEExecutor::OnPIEMoviePipelineFinished(FMoviePipelineOutputD
 	// Unsubscribe to the EndPIE event so we don't think the user canceled it.
 	FCoreDelegates::OnBeginFrame.RemoveAll(this);
 
-	// Reset progress for UI (regardless of success)
-	Queue->GetJobs()[CurrentPipelineIndex]->SetStatusProgress(0.0f);
+	// Reset progress for UI (regardless of success). Guard against the queue having been mutated
+	// by listeners notified above (e.g., via OnPipelineErrored) before indexing back into it.
+	if (Queue && Queue->GetJobs().IsValidIndex(CurrentPipelineIndex))
+	{
+		Queue->GetJobs()[CurrentPipelineIndex]->SetStatusProgress(0.0f);
+	}
 
 	if (ActiveMoviePipeline)
 	{
