@@ -3141,7 +3141,7 @@ bool USkeletalMesh::CommitMeshDescription(
 		const FMeshDescriptionBulkData& BulkData = SourceModel.MeshDescriptionBulkData->GetBulkData();
 		FSkeletalMeshLODModel& LODModel = GetImportedModel()->LODModels[InLODIndex];
 		
-		LODModel.RawSkeletalMeshBulkDataID = BulkData.GetIdString();
+		LODModel.RawSkeletalMeshBulkDataID = BulkData.GetUnversionedIdString();
 		LODModel.bIsBuildDataAvailable = !BulkData.IsEmpty();
 		LODModel.bIsRawSkeletalMeshBulkDataEmpty = BulkData.IsEmpty();
 	}
