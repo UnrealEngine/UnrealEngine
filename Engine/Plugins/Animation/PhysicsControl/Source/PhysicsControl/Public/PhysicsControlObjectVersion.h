@@ -43,6 +43,7 @@ struct FPhysicsControlObjectVersion
 		EnableCCD,
 		ControlRigAllowCCD,
 		ControlRigConvexCollision,
+		ControlDataDriveForceMode,    // bUseAccelerationDriveMode added to FPhysicsControlData / FPhysicsControlSparseData
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,

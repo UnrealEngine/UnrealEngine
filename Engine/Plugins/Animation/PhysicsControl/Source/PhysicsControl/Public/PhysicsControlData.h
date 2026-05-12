@@ -361,6 +361,7 @@ struct FPhysicsControlSparseData
 		, bUseSkeletalAnimation(true)
 		, bDisableCollision(false)
 		, bOnlyControlChildObject(false)
+		, bUseAccelerationDriveMode(true)
 		// the flags
 		, bEnableLinearStrength(true)
 		, bEnableLinearDampingRatio(true)
@@ -378,6 +379,7 @@ struct FPhysicsControlSparseData
 		, bEnablebUseSkeletalAnimation(true)
 		, bEnablebDisableCollision(true)
 		, bEnablebOnlyControlChildObject(true)
+		, bEnablebUseAccelerationDriveMode(true)
 	{
 	}
 
@@ -458,6 +460,13 @@ struct FPhysicsControlSparseData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0", editcondition = "bEnablebOnlyControlChildObject"))
 	uint8 bOnlyControlChildObject : 1;
 
+	/**
+	 * When true (the default), strength values are interpreted as accelerations (mass-independent).
+	 * When false they are interpreted as forces (heavier bodies respond more slowly).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (editcondition = "bEnablebUseAccelerationDriveMode"))
+	uint8 bUseAccelerationDriveMode : 1;
+
 	//==================================================================================================================
 	// Flags for sparse access
 	//==================================================================================================================
@@ -509,6 +518,9 @@ struct FPhysicsControlSparseData
 
 	UPROPERTY(EditAnywhere, Category = PhysicsControl, meta = (InlineEditConditionToggle))
 	uint8 bEnablebOnlyControlChildObject : 1;
+
+	UPROPERTY(EditAnywhere, Category = PhysicsControl, meta = (InlineEditConditionToggle))
+	uint8 bEnablebUseAccelerationDriveMode : 1;
 };
 
 // Contains data associated with how physical bodies should be controlled/directed towards their targets.
@@ -535,6 +547,7 @@ struct FPhysicsControlData
 		, bUseSkeletalAnimation(true)
 		, bDisableCollision(false)
 		, bOnlyControlChildObject(false)
+		, bUseAccelerationDriveMode(true)
 	{
 	}
 
@@ -619,6 +632,13 @@ struct FPhysicsControlData
 	// If true then the control will only affect the child object, not the parent
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	bool bOnlyControlChildObject;
+
+	 // When true (the default), the strength values are interpreted as accelerations - so the same setting
+	 // produces a comparable response regardless of body mass. When false, the strength values are
+	 // interpreted as forces - so heavier bodies respond more slowly to the same setting. Switching this
+	 // value changes the effective strength dramatically, so retune after toggling.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
+	bool bUseAccelerationDriveMode;
 
 	// Returns the control point, which may be custom or automatic (centre of mass)
 	UE_API FVector GetControlPoint(const ImmediatePhysics::FActorHandle* ChildActorHandle) const;

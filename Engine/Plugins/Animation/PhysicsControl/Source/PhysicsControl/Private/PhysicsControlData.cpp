@@ -97,6 +97,7 @@ FPhysicsControlData Interpolate(
 	SELECT_PARAM(bUseSkeletalAnimation);
 	SELECT_PARAM(bDisableCollision);
 	SELECT_PARAM(bOnlyControlChildObject);
+	SELECT_PARAM(bUseAccelerationDriveMode);
 	return Output;
 }
 
@@ -119,6 +120,7 @@ FPhysicsControlSparseData Interpolate(
 	SELECT_PARAM(bUseSkeletalAnimation);
 	SELECT_PARAM(bDisableCollision);
 	SELECT_PARAM(bOnlyControlChildObject);
+	SELECT_PARAM(bUseAccelerationDriveMode);
 
 	SET_ENABLED_PARAM(LinearStrength);
 	SET_ENABLED_PARAM(LinearDampingRatio);
@@ -134,6 +136,7 @@ FPhysicsControlSparseData Interpolate(
 	SET_ENABLED_PARAM(bUseSkeletalAnimation);
 	SET_ENABLED_PARAM(bDisableCollision);
 	SET_ENABLED_PARAM(bOnlyControlChildObject);
+	SET_ENABLED_PARAM(bUseAccelerationDriveMode);
 
 	return Output;
 }
@@ -195,6 +198,7 @@ void FPhysicsControlData::UpdateFromSparseData(const FPhysicsControlSparseData& 
 	SET_SPARSE_DATA(bUseSkeletalAnimation);
 	SET_SPARSE_DATA(bDisableCollision);
 	SET_SPARSE_DATA(bOnlyControlChildObject);
+	SET_SPARSE_DATA(bUseAccelerationDriveMode);
 }
 
 //======================================================================================================================
@@ -246,6 +250,10 @@ FArchive& operator<<(FArchive& Ar, FPhysicsControlData& Data)
 	Ar << Data.bUseSkeletalAnimation;
 	Ar << Data.bDisableCollision;
 	Ar << Data.bOnlyControlChildObject;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlDataDriveForceMode)
+	{
+		Ar << Data.bUseAccelerationDriveMode;
+	}
 	return Ar;
 }
 
