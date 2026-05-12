@@ -37,6 +37,7 @@ public:
 	TArray<FPCGAttributePropertyInputSelector> AttributeSelectors = { FPCGAttributePropertyInputSelector() };
 
 	// TODO: Should be deprecated once array override is supported
+	/** Comma-separated list of attributes to remove duplicates from, such that only the first entry of each partition will be kept. */
 	UPROPERTY(meta = (PCG_Overridable))
 	FString AttributeNamesToRemoveDuplicates;
 };

@@ -41,6 +41,7 @@ public:
 	TArray<FPCGAttributePropertyInputSelector> PartitionAttributeSelectors = {FPCGAttributePropertyInputSelector()};
 
 	// TODO: Should be deprecated once array override is supported
+	/** Comma-separated list of attributes to partition against. */
 	UPROPERTY(meta = (PCG_Overridable))
 	FString PartitionAttributeNames;
 

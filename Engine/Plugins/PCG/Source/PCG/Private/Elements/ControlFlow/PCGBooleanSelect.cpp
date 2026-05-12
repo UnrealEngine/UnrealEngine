@@ -70,7 +70,7 @@ TArray<FPCGPinProperties> UPCGBooleanSelectSettings::OutputPinProperties() const
 		EPCGDataType::Any,
 		/*bInAllowMultipleConnections=*/true,
 		/*bAllowMultipleData=*/true,
-		LOCTEXT("OutputPinTooltip", "All input will gathered into a single data collection"));
+		LOCTEXT("OutputPinTooltip", "All inputs will be gathered into a single data collection"));
 
 	return PinProperties;
 }
