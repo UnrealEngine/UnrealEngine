@@ -40,6 +40,30 @@ FRichCurveEditorModelNamed::FRichCurveEditorModelNamed(const FName& InName, ERaw
 	if (Type == ERawCurveTrackTypes::RCT_Transform)
 	{
 		UAnimationCurveIdentifierExtensions::GetTransformChildCurveIdentifier(CurveId, (ETransformCurveChannel)(CurveIndex / 3), (EVectorCurveChannel)(CurveIndex % 3));
+
+		const UEnum* TransformChannelEnum = StaticEnum<ETransformCurveChannel>();
+		const UEnum* VectorChannelEnum = StaticEnum<EVectorCurveChannel>();
+		check(TransformChannelEnum && VectorChannelEnum);
+
+		const FString ChannelString = TransformChannelEnum->GetAuthoredNameStringByValue((int64)CurveId.Channel);
+		const FString AxisString = VectorChannelEnum->GetAuthoredNameStringByValue((int64)CurveId.Axis);
+		const FString ChannelAxisName = ChannelString + TEXT(".") + AxisString;
+		const FString LongName = FString::Printf(TEXT("%s.%s"), *CurveName.ToString(), *ChannelAxisName);
+
+		SetShortDisplayName(FText::FromString(AxisString));
+		SetLongDisplayName(FText::FromString(LongName));
+		SetIntentionName(ChannelAxisName);
+		SetLongIntentionName(LongName);
+		SetChannelName(FName(*ChannelAxisName));
+	}
+	else
+	{
+		const FText DisplayText = FText::FromName(CurveName);
+		SetShortDisplayName(DisplayText);
+		SetLongDisplayName(DisplayText);
+		SetIntentionName(CurveName.ToString());
+		SetLongIntentionName(CurveName.ToString());
+		SetChannelName(CurveName);
 	}
 
 	UpdateCachedCurve();
