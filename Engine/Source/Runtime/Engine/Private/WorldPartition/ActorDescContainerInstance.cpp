@@ -16,8 +16,6 @@
 
 #if WITH_EDITOR
 UActorDescContainerInstance::FActorDescContainerInstanceInitializeDelegate UActorDescContainerInstance::OnActorDescContainerInstanceInitialized;
-UActorDescContainerInstance::FActorDescInstanceAddedToContainerEvent UActorDescContainerInstance::OnActorDescInstanceAddedToContainer;
-UActorDescContainerInstance::FActorDescInstanceRemovedFromContainerEvent UActorDescContainerInstance::OnActorDescInstanceRemovedFromContainer;
 
 FName UActorDescContainerInstance::GetContainerPackageNameFromWorld(UWorld* InWorld)
 {
@@ -453,9 +451,7 @@ FWorldPartitionActorDescInstance* UActorDescContainerInstance::AddActorDescInsta
 	check(NewActorDescInstance->IsValid());
 
 	AddActorDescriptor(NewActorDescInstance);
-	
-	OnActorDescInstanceAddedToContainer.Broadcast(this, NewActorDescInstance);
-	
+				
 	return NewActorDescInstance;
 }
 
@@ -478,9 +474,7 @@ void UActorDescContainerInstance::RemoveActorDescInstance(TUniquePtr<FWorldParti
 	check(InActorDescInstance && InActorDescInstance->IsValid());
 	
 	FWorldPartitionActorDescInstance* ActorDescInstance = InActorDescInstance->Get();
-	
-	OnActorDescInstanceRemovedFromContainer.Broadcast(this, ActorDescInstance);
-	
+
 	if (bCreateChildContainerHierarchy && ActorDescInstance->IsChildContainerInstance())
 	{
 		ActorDescInstance->UnregisterChildContainerInstance();

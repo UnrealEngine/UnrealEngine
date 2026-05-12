@@ -3,7 +3,6 @@
 #include "Widgets/SceneOutlinerWidget.h"
 
 #include "EditorActorFolders.h"
-#include "ActorDesc/TedsActorDescColumns.h"
 #include "ActorFolders/ActorFolderColumns.h"
 #include "Columns/SceneOutlinerColumns.h"
 #include "Columns/TedsOutlinerColumns.h"
@@ -217,12 +216,12 @@ UE::Editor::DataStorage::FQueryDescription FTedsSceneOutlinerWidgetConstructor::
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	
-	// Show all rows with a label and world that are either a UObject, folder or unloaded actor
+	// Show all rows with a label and world that are either a UObject or a folder
 	return
 		Select()
 		.Where()
 			.All<FTypedElementLabelColumn, FTypedElementWorldColumn>()
-			.Any<FTypedElementUObjectColumn, FFolderCompatibilityColumn, FActorDescTag>()
+			.Any<FTypedElementUObjectColumn, FFolderCompatibilityColumn>()
 			.None<FHideRowFromUITag>()
 		.Compile();
 }
@@ -746,11 +745,6 @@ void FTedsSceneOutlinerWidgetConstructor::GetExpansionStateBridge(UE::Editor::Ou
 							return Actor->bDefaultOutlinerExpansionState;
 						}
 					}
-				}
-				// Unloaded actors are collapsed by default
-				else if (Storage->HasColumns<FActorDescTag>(Row))
-				{
-					return false;
 				}
 			}
 			

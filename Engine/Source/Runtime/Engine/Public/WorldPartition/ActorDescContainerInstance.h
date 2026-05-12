@@ -107,14 +107,6 @@ public:
 
 	DECLARE_EVENT_OneParam(UActorDescContainerInstance, FActorReplacedEvent, FWorldPartitionActorDescInstance*);
 	FActorReplacedEvent OnActorReplacedEvent;
-	
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FActorDescInstanceAddedToContainerEvent, UActorDescContainerInstance*, FWorldPartitionActorDescInstance*);
-	UE_EXPERIMENTAL(5.8, "This new static delegate is experimental and the API is subject to change.")
-	static ENGINE_API FActorDescInstanceAddedToContainerEvent OnActorDescInstanceAddedToContainer;
-	
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FActorDescInstanceRemovedFromContainerEvent, UActorDescContainerInstance*, FWorldPartitionActorDescInstance*);
-	UE_EXPERIMENTAL(5.8, "This new static delegate is experimental and the API is subject to change.")
-	static ENGINE_API FActorDescInstanceRemovedFromContainerEvent OnActorDescInstanceRemovedFromContainer;
 
 	ENGINE_API virtual void Initialize(const FInitializeParams& InParams);
 	bool IsInitialized() const { return bIsInitialized; }
