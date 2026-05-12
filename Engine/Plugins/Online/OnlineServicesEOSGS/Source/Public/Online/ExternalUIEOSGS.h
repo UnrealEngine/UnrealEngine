@@ -55,6 +55,7 @@ protected:
 
 	EOS_HUI UIInterfaceHandle = nullptr;
 	FEOSEventRegistrationPtr OnDisplaySettingsUpdated;
+	bool bLastReportedExclusiveInput = false;
 };
 
 namespace Meta {

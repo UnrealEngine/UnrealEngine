@@ -458,6 +458,7 @@ private:
 	FCallbackBase* PresenceNotificationCallback = nullptr;
 	EOS_NotificationId DisplaySettingsUpdatedId = EOS_INVALID_NOTIFICATIONID;
 	FCallbackBase* DisplaySettingsUpdatedCallback = nullptr;
+	bool bLastReportedExclusiveInput = false;
 
 	/** Information related to ongoing operations and state for local users */
 	TLocalUserArray<FLocalUserEOS> LocalUsers;
