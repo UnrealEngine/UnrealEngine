@@ -22,51 +22,34 @@
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
+#include "MuT/NodeSkeletalMeshNew.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
 namespace UE::Mutable::Private
 {
-	
-
-	Ptr<NodeSkeletalMeshNew> GenerateMutableSourceSkeletalMeshNew(const UCONodeMutableSkeletalMeshMake& Node, FMutableGraphGenerationContext& GenerationContext)
+	Ptr<NodeSkeletalMeshNew> GenerateMutableSourceSkeletalMeshNew(const UCONodeMutableSkeletalMeshMake& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		Ptr<NodeSkeletalMeshNew> SkeletalMeshNode = new NodeSkeletalMeshNew();
-		
+
 		const TArray<FEdGraphPinReference>& LODPins = Node.LODPins;
 		
-		int32 FirstLOD = INDEX_NONE;
-
-		const int32 NumLODPins = LODPins.Num();
-		const int32 NumLODsInRoot = GenerationContext.NumLODs[GenerationContext.CurrentSkeletalMeshComponent];
-		for (int32 CurrentLOD = 0; CurrentLOD < NumLODsInRoot; ++CurrentLOD)
+		const uint8 NumLODs = FMath::Min(Options.NumLODs, LODPins.Num());
+		
+		SkeletalMeshNode->LODs.SetNum(NumLODs);
+		
+		for (int32 CurrentLOD = Options.FirstLODAvailable; CurrentLOD < NumLODs; ++CurrentLOD)
 		{
 			GenerationContext.CurrentLOD = CurrentLOD;
 
-			if (!SkeletalMeshNode->LODs.IsValidIndex(CurrentLOD))
-			{
-				SkeletalMeshNode->LODs.Add(new NodeLOD());
-			}
-
-			Ptr<NodeLOD> LODNode = SkeletalMeshNode->LODs[CurrentLOD];
-
+			Ptr<NodeLOD> LODNode = new NodeLOD();
 			LODNode->SetMessageContext(&Node);
+
+			SkeletalMeshNode->LODs[CurrentLOD] = LODNode;
 			
-			FirstLOD = CurrentLOD < NumLODPins && FirstLOD == INDEX_NONE ? CurrentLOD : FirstLOD;
-
-			if (FirstLOD < 0)
-			{
-				continue;
-			}
-
-			if (GenerationContext.CurrentLOD < GenerationContext.FirstLODAvailable[GenerationContext.CurrentSkeletalMeshComponent])
-			{
-				continue;
-			} 
-		
 			// Generate all relevant LODs for this object up until the current LODIndex.
-			for (int32 LODIndex = FirstLOD; LODIndex <= CurrentLOD; ++LODIndex)
+			for (int32 LODIndex = 0; LODIndex <= CurrentLOD; ++LODIndex)
 			{
 				if (!LODPins.IsValidIndex(LODIndex))
 				{
@@ -78,19 +61,8 @@ namespace UE::Mutable::Private
 				
 				GenerationContext.FromLOD = LODIndex;
 
-				TArray<UEdGraphPin*> ConnectedLODPins = FollowInputPinArray(*LODPin);
-
-				// Process non modifier nodes.
-				for (UEdGraphPin* const ChildNodePin : ConnectedLODPins)
+				for (UEdGraphPin* const ChildNodePin : FollowInputPinArray(*LODPin))
 				{
-					// Modifiers are shared for all components and are processed per LOD and not component.
-					if (Cast<UCustomizableObjectNodeModifierBase>(ChildNodePin->GetOwningNode()))
-					{
-						FString Msg = FString::Printf(TEXT("The object has legacy modifier connections that cannot be generated. Their connections should be updated."));
-						GenerationContext.Log(FText::FromString(Msg), &Node, EMessageSeverity::Warning);
-						continue;
-					}
-					
 					Ptr<NodeSurface> SurfaceNode = GenerateMutableSourceSurface(ChildNodePin, GenerationContext);
 					LODNode->Surfaces.Add(SurfaceNode);
 				}
@@ -105,25 +77,7 @@ namespace UE::Mutable::Private
 	}
 
 	
-	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMeshNew(const UCONodeSkeletalMeshMake& Node, FMutableGraphGenerationContext& GenerationContext)
-	{
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Node.SkeletalMeshPin.Get()))
-		{
-			return GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext);
-		}
-		
-		NodeSkeletalMeshNew* Result = new NodeSkeletalMeshNew();
-		Result->LODs.SetNum(Node.NumLODs);
-		for (int32 LODIndex = GenerationContext.FirstLODAvailable[GenerationContext.CurrentSkeletalMeshComponent]; LODIndex < Node.NumLODs; ++LODIndex)
-		{
-			Result->LODs[LODIndex] = new NodeLOD();
-		}
-		
-		return Result;
-	}
-
-	
-	Ptr<NodeSkeletalMeshMerge> GenerateMutableSourceSkeletalMeshMerge(const UCONodeMutableSkeletalMeshMerge& Node, FMutableGraphGenerationContext& GenerationContext)
+	Ptr<NodeSkeletalMeshMerge> GenerateMutableSourceSkeletalMeshMerge(const UCONodeMutableSkeletalMeshMerge& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		Ptr<NodeSkeletalMeshMerge> Result = new NodeSkeletalMeshMerge();
 		
@@ -131,7 +85,7 @@ namespace UE::Mutable::Private
 		check(BaseMeshPin);
 		if (const UEdGraphPin* ConnectedBaseMeshPin = FollowInputPin(*BaseMeshPin))
 		{
-			Result->BaseSkeletalMesh = GenerateMutableSourceSkeletalMesh(ConnectedBaseMeshPin, GenerationContext);
+			Result->BaseSkeletalMesh = GenerateMutableSourceSkeletalMesh(ConnectedBaseMeshPin, GenerationContext, Options);
 		}
 		else
 		{
@@ -143,7 +97,7 @@ namespace UE::Mutable::Private
 		check(ToAddMeshPin);
 		if (const UEdGraphPin* ConnectedToAddMeshPin = FollowInputPin(*ToAddMeshPin))
 		{
-			Result->ToAddSkeletalMesh = GenerateMutableSourceSkeletalMesh(ConnectedToAddMeshPin, GenerationContext);
+			Result->ToAddSkeletalMesh = GenerateMutableSourceSkeletalMesh(ConnectedToAddMeshPin, GenerationContext, Options);
 		}
 		else
 		{
@@ -155,7 +109,7 @@ namespace UE::Mutable::Private
 	}
 
 	
-	Ptr<NodeSkeletalMeshModify> GenerateMutableSourceSkeletalMeshModify(const UCONodeMutableSkeletalMeshModify& Node, FMutableGraphGenerationContext& GenerationContext)
+	Ptr<NodeSkeletalMeshModify> GenerateMutableSourceSkeletalMeshModify(const UCONodeMutableSkeletalMeshModify& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		Ptr<NodeSkeletalMeshModify> Result = new NodeSkeletalMeshModify();
 				
@@ -163,7 +117,7 @@ namespace UE::Mutable::Private
 		check(BaseSkeletalMeshPin);
 		if (const UEdGraphPin* ConnectedBaseSkeletalMeshPin = FollowInputPin(*BaseSkeletalMeshPin))
 		{
-			Result->SkeletalMesh = GenerateMutableSourceSkeletalMesh(ConnectedBaseSkeletalMeshPin, GenerationContext);
+			Result->SkeletalMesh = GenerateMutableSourceSkeletalMesh(ConnectedBaseSkeletalMeshPin, GenerationContext, Options);
 		}
 		else
 		{
@@ -205,7 +159,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	Ptr<NodeSkeletalMeshMorph> GenerateMutableSkeletalMeshMorph(const UCONodeMutableSkeletalMeshMorph& Node, FMutableGraphGenerationContext& GenerationContext)
+	Ptr<NodeSkeletalMeshMorph> GenerateMutableSkeletalMeshMorph(const UCONodeMutableSkeletalMeshMorph& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		Ptr<NodeSkeletalMeshMorph> Result = new NodeSkeletalMeshMorph();
 
@@ -214,7 +168,7 @@ namespace UE::Mutable::Private
 		check(InputSkeletalMeshPin);
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*InputSkeletalMeshPin))
 		{
-			Result->Base = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext);
+			Result->Base = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);
 		}
 		else
 		{
@@ -243,7 +197,7 @@ namespace UE::Mutable::Private
 	}
 
 	
-	Ptr<NodeSkeletalMeshSwitch> GenerateMutableSkeletalMeshSwitch(UCONodeSwitch& Node, FMutableGraphGenerationContext& GenerationContext)
+	Ptr<NodeSkeletalMeshSwitch> GenerateMutableSkeletalMeshSwitch(UCONodeSwitch& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		Ptr<NodeSkeletalMeshSwitch> Result = new NodeSkeletalMeshSwitch();
 
@@ -293,7 +247,7 @@ namespace UE::Mutable::Private
 				check(SwitchPin);
 				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SwitchPin))
 				{
-					const Ptr<NodeSkeletalMesh> ChildNode = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext);
+					const Ptr<NodeSkeletalMesh> ChildNode = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);
 					Result->Options[SelectorIndex] = ChildNode;
 				}
 			}
@@ -308,7 +262,7 @@ namespace UE::Mutable::Private
 	}
 
 	
-	Ptr<NodeSkeletalMeshVariation> GenerateMutableSkeletalMeshVariation(const UCONodeSkeletalMeshVariation& Node, FMutableGraphGenerationContext& GenerationContext)
+	Ptr<NodeSkeletalMeshVariation> GenerateMutableSkeletalMeshVariation(const UCONodeSkeletalMeshVariation& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		Ptr<NodeSkeletalMeshVariation> Result = new UE::Mutable::Private::NodeSkeletalMeshVariation();
 
@@ -316,7 +270,7 @@ namespace UE::Mutable::Private
 		check(DefaultPin);
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*DefaultPin))
 		{
-			if (Ptr<NodeSkeletalMesh> ChildNode = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext))
+			if (Ptr<NodeSkeletalMesh> ChildNode = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options))
 			{
 				Result->DefaultSkeletalMesh = ChildNode;
 			}
@@ -343,7 +297,7 @@ namespace UE::Mutable::Private
 
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*VariationPin))
 			{
-				const Ptr<NodeSkeletalMesh> ChildNode = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext);
+				const Ptr<NodeSkeletalMesh> ChildNode = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);
 				Result->Variations[VariationIndex].SkeletalMesh = ChildNode;
 			}
 		}
@@ -352,7 +306,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMesh(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
+	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMesh(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceSkeletalMesh);
 
@@ -365,6 +319,7 @@ namespace UE::Mutable::Private
 		
 		FGeneratedSourceSkeletalMeshKey Key;
 		Key.Pin = Pin;
+		Key.Options = Options;
 
 		Ptr<NodeSkeletalMesh> Result;
 		
@@ -373,33 +328,33 @@ namespace UE::Mutable::Private
 			return Generated->Node;
 		}
 
-		if (const UCONodeSkeletalMeshMake* CONodeSkeletalMeshMake = Cast<UCONodeSkeletalMeshMake>(Node))
+		if (const UCONodeMutableSkeletalMeshMake* CONodeMutableSkeletalMeshMake = Cast<UCONodeMutableSkeletalMeshMake>(Node))
 		{
-			Result = GenerateMutableSourceSkeletalMeshNew(*CONodeSkeletalMeshMake, GenerationContext);
+			Result = GenerateMutableSourceSkeletalMeshNew(*CONodeMutableSkeletalMeshMake, GenerationContext, Options);
 		}
 		else if (const UCONodeMutableSkeletalMeshMake* MutableSkeletalMeshNew = Cast<UCONodeMutableSkeletalMeshMake>(Node))
 		{
-			Result = GenerateMutableSourceSkeletalMeshNew(*MutableSkeletalMeshNew, GenerationContext);
+			Result = GenerateMutableSourceSkeletalMeshNew(*MutableSkeletalMeshNew, GenerationContext, Options);
 		}
 		else if (const UCONodeMutableSkeletalMeshMerge* SkeletalMeshMergeNode = Cast<UCONodeMutableSkeletalMeshMerge>(Node))
 		{
-			Result = GenerateMutableSourceSkeletalMeshMerge(*SkeletalMeshMergeNode, GenerationContext);
+			Result = GenerateMutableSourceSkeletalMeshMerge(*SkeletalMeshMergeNode, GenerationContext, Options);
 		}
 		else if (const UCONodeMutableSkeletalMeshModify* SkeletalMeshModifyNode = Cast<UCONodeMutableSkeletalMeshModify>(Node))
 		{
-			Result = GenerateMutableSourceSkeletalMeshModify(*SkeletalMeshModifyNode, GenerationContext);
+			Result = GenerateMutableSourceSkeletalMeshModify(*SkeletalMeshModifyNode, GenerationContext, Options);
 		}
 		else if (const UCONodeMutableSkeletalMeshMorph* SkeletalMeshMorphNode = Cast<UCONodeMutableSkeletalMeshMorph>(Node))
 		{
-			Result = GenerateMutableSkeletalMeshMorph(*SkeletalMeshMorphNode, GenerationContext);
+			Result = GenerateMutableSkeletalMeshMorph(*SkeletalMeshMorphNode, GenerationContext, Options);
 		}
 		else if (UCONodeSwitch* SkeletalMeshSwitchNode = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh))
 		{
-			Result = GenerateMutableSkeletalMeshSwitch(*SkeletalMeshSwitchNode, GenerationContext);
+			Result = GenerateMutableSkeletalMeshSwitch(*SkeletalMeshSwitchNode, GenerationContext, Options);
 		}
 		else if (UCONodeSkeletalMeshVariation* SkeletalMeshVariationNode = Cast<UCONodeSkeletalMeshVariation>(Node))
 		{
-			Result = GenerateMutableSkeletalMeshVariation(*SkeletalMeshVariationNode, GenerationContext);
+			Result = GenerateMutableSkeletalMeshVariation(*SkeletalMeshVariationNode, GenerationContext, Options);
 		}
 		else
 		{

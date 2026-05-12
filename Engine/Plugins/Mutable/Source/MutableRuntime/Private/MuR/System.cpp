@@ -349,7 +349,6 @@ namespace UE::Mutable::Private
 				EExecutionStrategy::MinimizeMemory,
 				RootAddress,
 				MipsToSkip,
-				false,
 				FScheduledOp::EType::Full);
 				
 			constexpr bool bForceInlineExecution = false;
@@ -410,7 +409,7 @@ namespace UE::Mutable::Private
 		{
 			// GetImageDesc may call normal execution paths where meshes are computed.
 					
-			uint8 ExecutionOptions = 0;
+			uint16 ExecutionOptions = 0;
 			TSharedRef<CodeRunner> Runner = CodeRunner::Create(
 					LiveInstance,
 					Settings,
@@ -418,7 +417,6 @@ namespace UE::Mutable::Private
 					EExecutionStrategy::MinimizeMemory,
 					RootAddress,
 					ExecutionOptions,
-					false,
 					FScheduledOp::EType::ImageDesc);
 			
 			constexpr bool bForceInlineExecution = true;
@@ -471,7 +469,7 @@ namespace UE::Mutable::Private
 		};
 		TSharedRef<FContext> Context = MakeShared<FContext>();
 		
-		uint8 ExecutionOptions = 0;
+		uint16 ExecutionOptions = 0;
 		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetImageDesc"),
 		[Context, System = this, LiveInstance, RootAddress, ExecutionOptions]()
 		{
@@ -483,7 +481,6 @@ namespace UE::Mutable::Private
 				EExecutionStrategy::MinimizeMemory,
 				RootAddress,
 				ExecutionOptions,
-				false,
 				FScheduledOp::EType::ImageDesc);
 
 			constexpr bool bForceInlineExecution = false;
@@ -507,7 +504,7 @@ namespace UE::Mutable::Private
 	}	
 	
 	
-	UE::Tasks::TTask<FGetSkeletalMeshResult> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshId& SkeletalMeshId, const uint8 ExecutionOptions)
+	UE::Tasks::TTask<FGetSkeletalMeshResult> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshId& SkeletalMeshId, const uint16 ExecutionOptions)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetSkeletalMesh);
@@ -561,7 +558,6 @@ namespace UE::Mutable::Private
 					EExecutionStrategy::MinimizeMemory, 
 					RootAddress, 
 					ExecutionOptions, 
-					false, 
 					FScheduledOp::EType::Full);
 
 			constexpr bool bForceInlineExecution = false;
@@ -655,7 +651,6 @@ namespace UE::Mutable::Private
 					EExecutionStrategy::MinimizeMemory, 
 					RootAddress, 
 					0,
-					true, 
 					FScheduledOp::EType::Full);
 
 			constexpr bool bForceInlineExecution = false;
@@ -823,7 +818,7 @@ namespace UE::Mutable::Private
 	bool FSystem::RunCodeInline(
 		const TSharedRef<FLiveInstance>& InLiveInstance,
 		FOperation::ADDRESS InCodeRoot,
-		uint8 ExecutionOptions)
+		uint16 ExecutionOptions)
 	{
 		TSharedRef<CodeRunner> Runner = CodeRunner::Create(
 			InLiveInstance,
@@ -832,7 +827,6 @@ namespace UE::Mutable::Private
 			EExecutionStrategy::MinimizeMemory,
 			InCodeRoot,
 			ExecutionOptions,
-			false,
 			FScheduledOp::EType::Full);
     	
 		constexpr bool bForceInlineExecution = true;
@@ -933,7 +927,7 @@ namespace UE::Mutable::Private
 		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InRootAddress);
 		if (GetOpDataType(OpType) == EDataType::Mesh)
 		{
-			const uint8 ExecutionOptions = static_cast<uint8>(MeshContentFilter);
+			const uint16 ExecutionOptions = static_cast<uint16>(MeshContentFilter);
 			if (RunCodeInline(InLiveInstance, InRootAddress, ExecutionOptions))
 			{
 				Result = InLiveInstance->Cache->LoadMesh(FCacheAddress(InRootAddress, 0, ExecutionOptions));

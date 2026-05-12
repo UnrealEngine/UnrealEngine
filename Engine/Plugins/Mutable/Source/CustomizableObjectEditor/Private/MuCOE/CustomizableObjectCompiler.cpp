@@ -998,25 +998,9 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 										ImageProp.AddressX, ImageProp.AddressY });
 		}
 
-		const TArray<FSkeletalMeshComponentInfo>& ComponentInfos = GenerationContext.CompilationContext->ComponentInfos;
-		for (const FSkeletalMeshComponentInfo& ComponentInfo : ComponentInfos)
-		{
-			if (!Cast<UCustomizableObjectNodeComponentMesh>(ComponentInfo.Node))
-			{
-				continue;
-			}
-
-			const FMutableLODSettings& ComponentLODSettings = ComponentInfo.LODSettings;
-
-			// Copy the LODSettings data found in the Component into the ModelResources
-			ModelResources->MinLODs.Add(ComponentInfo.ComponentId, ComponentLODSettings.MinLOD);
-			ModelResources->MinQualityLevelLODs.Add(ComponentInfo.ComponentId, ComponentLODSettings.MinQualityLevelLOD);
-		}
-		
 		ModelResources->ParameterUIDataMap = MoveTemp(GenerationContext.ParameterUIDataMap);
 		ModelResources->StateUIDataMap = MoveTemp(GenerationContext.StateUIDataMap);
 		ModelResources->IntParameterOptionDataTable = MoveTemp(GenerationContext.IntParameterOptionDataTable);
-
 
 		ModelResources->GroupNodeMap = GenerationContext.GroupNodeMap;
 
@@ -1040,10 +1024,6 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		{
 			ModelResources->ReleaseVersion = VersionBridge->GetCurrentVersionAsString();
 		}
-
-		ModelResources->NumLODs = GenerationContext.NumLODs;
-		ModelResources->NumStreamingLODs = GenerationContext.NumMaxLODsToStream;
-		ModelResources->FirstLODs = GenerationContext.FirstLODAvailable;
 		
 		ModelResources->ParticipatingObjects = MoveTemp(ParticipatingObjects);
 		
