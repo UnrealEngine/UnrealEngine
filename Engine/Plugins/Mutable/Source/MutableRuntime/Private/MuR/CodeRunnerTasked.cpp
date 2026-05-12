@@ -315,11 +315,11 @@ namespace UE::Mutable::Private
 				else
 				{
 					// Run immediately
-					if (Item.Type == static_cast<uint16>(FScheduledOp::EType::Full))
+					if (Item.Type == FScheduledOp::EType::Full)
 					{
 						RunCode(Item);
 					}
-					else if (Item.Type == static_cast<uint16>(FScheduledOp::EType::ImageDesc))
+					else if (Item.Type == FScheduledOp::EType::ImageDesc)
 					{
 						RunCodeImageDesc(Item);
 					}
@@ -2207,7 +2207,7 @@ namespace UE::Mutable::Private
 	//---------------------------------------------------------------------------------------------
 	TSharedPtr<CodeRunner::FIssuedTask> CodeRunner::IssueOp(FScheduledOp Item)
 	{
-		if (Item.Type != static_cast<uint16>(FScheduledOp::EType::Full))
+		if (Item.Type != FScheduledOp::EType::Full)
 		{
 			return nullptr;
 		}

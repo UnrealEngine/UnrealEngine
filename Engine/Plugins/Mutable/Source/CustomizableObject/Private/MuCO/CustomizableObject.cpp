@@ -3095,11 +3095,6 @@ void UCustomizableObjectPrivate::LogMemory()
 		}
 
 		int32 ConstantNames = Program.ConstantNames.GetAllocatedSize();
-		int32 ConstantUInt32Lists = Program.ConstantUInt32Lists.GetAllocatedSize();
-		int32 ConstantInt32Lists = Program.ConstantInt32Lists.GetAllocatedSize();
-		int32 ConstantUInt64Lists = Program.ConstantUInt64Lists.GetAllocatedSize();
-		int32 ConstantFloatLists = Program.ConstantFloatLists.GetAllocatedSize();
-		int32 ConstantBoolLists = Program.ConstantBoolLists.GetAllocatedSize();
 
 		int32 SkeletonsTotal = Program.ConstantSkeletons.GetAllocatedSize();
 		for (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton>& Entry : Program.ConstantSkeletons)
@@ -3131,13 +3126,7 @@ void UCustomizableObjectPrivate::LogMemory()
 
 		int32 ModelTotal = ByteCode + Roms 
 			+ ImageTotal + MeshesTotal 
-			+ StringsTotal 
-			+ ConstantNames
-			+ ConstantUInt32Lists
-			+ ConstantInt32Lists
-			+ ConstantUInt64Lists
-			+ ConstantFloatLists
-			+ ConstantBoolLists
+			+ StringsTotal + ConstantNames
 			+ SkeletonsTotal + PhysicsTotal
 			+ SocketsTotal
 			+ ParametersTotal;
@@ -3168,6 +3157,8 @@ void UCustomizableObjectPrivate::LogMemory()
 				Arch << ModelResources->ParameterUIDataMap;
 				Arch << ModelResources->StateUIDataMap;
 				Arch << ModelResources->ComponentNamesPerObjectComponent;
+				Arch << ModelResources->MinLODs;
+				Arch << ModelResources->MinQualityLevelLODs;
 			}
 			ModeleResData += Arch.TotalSize();
 		}
@@ -3180,11 +3171,6 @@ void UCustomizableObjectPrivate::LogMemory()
 		UE_LOGF(LogMutable, Log, "    Roms             : %8d", Roms);
 		UE_LOGF(LogMutable, Log, "    Strings          : %8d", StringsTotal);
 		UE_LOGF(LogMutable, Log, "    Names			   : %8d", ConstantNames);
-		UE_LOGF(LogMutable, Log, "    UInt32		   : %8d", ConstantUInt32Lists);
-		UE_LOGF(LogMutable, Log, "    Int32			   : %8d", ConstantInt32Lists);
-		UE_LOGF(LogMutable, Log, "    UInt64		   : %8d", ConstantUInt64Lists);
-		UE_LOGF(LogMutable, Log, "    Float			   : %8d", ConstantFloatLists);
-		UE_LOGF(LogMutable, Log, "    Bool			   : %8d", ConstantBoolLists);
 		UE_LOGF(LogMutable, Log, "    Images           : %8d", ImageTotal);
 		UE_LOGF(LogMutable, Log, "      Buffer         : %8d", ConstantImages);
 		UE_LOGF(LogMutable, Log, "      LODIndices     : %8d", ConstantImageLODIndices);
@@ -3314,6 +3300,35 @@ FArchive& operator<<(FArchive& Ar, FMutableRefSocket& Data)
 }
 
 
+FArchive& operator<<(FArchive& Ar, FMutableRefLODRenderData& Data)
+{
+	Ar << Data.bIsLODOptional;
+	Ar << Data.bStreamedDataInlined;
+
+	return Ar;
+}
+
+
+FArchive& operator<<(FArchive& Ar, FMutableRefLODInfo& Data)
+{
+	Ar << Data.ScreenSize;
+	Ar << Data.LODHysteresis;
+	Ar << Data.bSupportUniformlyDistributedSampling;
+	Ar << Data.bAllowCPUAccess;
+
+	return Ar;
+}
+
+
+FArchive& operator<<(FArchive& Ar, FMutableRefLODData& Data)
+{
+	Ar << Data.LODInfo;
+	Ar << Data.RenderData;
+
+	return Ar;
+}
+
+
 FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshSettings& Data)
 {
 	Ar << Data.bEnablePerPolyCollision;
@@ -3325,6 +3340,7 @@ FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshSettings& Data)
 
 FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshData& Data)
 {
+	Ar << Data.LODData;
 	Ar << Data.Sockets;
 	Ar << Data.Bounds;
 	Ar << Data.Settings;

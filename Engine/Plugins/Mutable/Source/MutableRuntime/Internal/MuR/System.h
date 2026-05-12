@@ -339,7 +339,7 @@ namespace UE::Mutable::Private
 		//! the image will still contain a minimum number of mips specified at model compile time.
 		UE_API UE::Tasks::TTask<FGetImageResult> GetImage(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip = 0);
 
-		UE_API UE::Tasks::TTask<FGetSkeletalMeshResult> GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshId& SkeletalMeshId, uint16 ExecutionOptions);
+		UE_API UE::Tasks::TTask<FGetSkeletalMeshResult> GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshId& SkeletalMeshId, uint8 ExecutionOptions);
 
 		//! Only valid between BeginUpdate and EndUpdate
 		//! Calculate the description of an image, without generating it.
@@ -406,7 +406,7 @@ namespace UE::Mutable::Private
 		bool RunCodeInline(
 			const TSharedRef<FLiveInstance>& InLiveInstance,
 			FOperation::ADDRESS,
-			uint16 ExecutionOptions = 0);
+			uint8 ExecutionOptions = 0);
 
 		//! Update some mutable core unreal stats.
 		void UpdateStats();

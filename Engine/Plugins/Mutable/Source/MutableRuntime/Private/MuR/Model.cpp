@@ -118,10 +118,7 @@ namespace UE::Mutable::Private
 		Arch << ConstantMeshes;
 		Arch << ConstantStrings;
 		Arch << ConstantUInt32Lists;
-		Arch << ConstantInt32Lists;
 		Arch << ConstantUInt64Lists;
-		Arch << ConstantFloatLists;
-		Arch << ConstantBoolLists;
 		Arch << ConstantLayouts;
 		Arch << ConstantProjectors;
 		Arch << ConstantMatrices;
@@ -152,10 +149,7 @@ namespace UE::Mutable::Private
 		Arch >> ConstantMeshes;
 		Arch >> ConstantStrings;
 		Arch >> ConstantUInt32Lists;
-		Arch >> ConstantInt32Lists;
 		Arch >> ConstantUInt64Lists;
-		Arch >> ConstantFloatLists;
-		Arch >> ConstantBoolLists;
 		Arch >> ConstantLayouts;
 		Arch >> ConstantProjectors;
 		Arch >> ConstantMatrices;
@@ -391,16 +385,10 @@ namespace UE::Mutable::Private
 	    return (FOperation::ADDRESS)ConstantUInt32Lists.AddUnique(UInt32List);
     }
 
-	
-	FOperation::ADDRESS FProgram::AddConstant(const TArray<int32>& Int32List)
-	{
-		return (FOperation::ADDRESS)ConstantInt32Lists.AddUnique(Int32List);
-	}
 
-	
-    FOperation::CONSTANT_LIST_UINT64 FProgram::AddConstant(const TArray<uint64>& UInt64List)
+    FOperation::ADDRESS FProgram::AddConstant(const TArray<uint64>& UInt64List)
     {
-	    return (FOperation::CONSTANT_LIST_UINT64)ConstantUInt64Lists.AddUnique(UInt64List);
+	    return (FOperation::ADDRESS)ConstantUInt64Lists.AddUnique(UInt64List);
     }
 
 
@@ -491,16 +479,6 @@ namespace UE::Mutable::Private
 	    FOperation::ADDRESS Index = static_cast<FOperation::ADDRESS>(ConstantMaterials.Num());
 	    ConstantMaterials.Add(Material);
 	    return Index;
-    }
-
-    FOperation::ADDRESS FProgram::AddConstant(const TArray<float>& FloatList)
-    {
-		return (FOperation::ADDRESS)ConstantFloatLists.AddUnique(FloatList);
-    }
-
-    FOperation::ADDRESS FProgram::AddConstant(const TArray<bool>& BoolList)
-    {
-		return (FOperation::ADDRESS)ConstantBoolLists.AddUnique(BoolList);
     }
 #endif // WITH_EDITOR
 	

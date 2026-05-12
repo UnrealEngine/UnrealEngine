@@ -36,7 +36,7 @@ namespace UE::Mutable::Private
 			New->MaterialSlotExternalIds = MaterialSlotExternalIds;
 			
 			New->FirstLODAvailable = FirstLODAvailable;
-			New->FirstLODResident = FirstLODResident;
+			New->NumStreamedLODs = NumStreamedLODs;
 			
 			return New;
 		}
@@ -51,15 +51,7 @@ namespace UE::Mutable::Private
 		TArray<uint32> MaterialSlotExternalIds;
 		
 		uint8 FirstLODAvailable = MAX_uint8;
-		uint8 FirstLODResident = MAX_uint8;
-		
-		FPerPlatformInt MinLODs;
-		FPerQualityLevelInt MinQualityLevelLODs;
-		
-		TArray<float> ScreenSize;
-		TArray<float> LODHysteresis;
-		TArray<bool> bSupportUniformlyDistributedSampling;
-		TArray<bool> bAllowCPUAccess;
+		uint8 NumStreamedLODs = MAX_uint8;
 	};
 }
 

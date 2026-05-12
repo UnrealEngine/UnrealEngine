@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ASTOpSkeletalMeshObjectConvert.h"
 #include "CodeGenerator.h"
 
 #include "ASTOpSkeletalMeshNew.h"
@@ -56,37 +55,9 @@ namespace UE::Mutable::Private
     }
 
 
-    void CodeGenerator::GenerateSkeletalMeshObject_Convert(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshObjectConvert* Node)
+    void CodeGenerator::GenerateSkeletalMeshObject_Convert(FSkeletalMeshObjectGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectConvert*)
     {
-    	Ptr<ASTOpSkeletalMeshObjectConvert> Op = new ASTOpSkeletalMeshObjectConvert();
-    	
-    	FSkeletalMeshGenerationResult SkeletalMeshResult;
-    	
-    	FSkeletalMeshGenerationOptions SkeletalMeshOptions(Options);
-    	SkeletalMeshOptions.FirstLODAvailable = Node->FirstLODAvailable;
-    	SkeletalMeshOptions.NumLODs = Node->NumLODs;
-    	
-    	for (const FirstPassGenerator::FSkeletalMeshData& SkeletalMesh : FirstPass.SkeletalMeshes)
-    	{
-    		if (SkeletalMesh.ParentComponent == Options.Component && SkeletalMesh.bIsEntryPoint)
-    		{
-    			GenerateSkeletalMesh(SkeletalMeshResult, SkeletalMeshOptions, SkeletalMesh.SkeletalMeshNode);
-    		}
-    	}
-	
-    	Op->SkeletalMesh = SkeletalMeshResult.SkeletalMeshOp;
-    	
-    	Op->Name = Node->Name;
-    	Op->NumLODs = Node->NumLODs;
-    	Op->FirstLODAvailable = Node->FirstLODAvailable;
-    	Op->FirstLODResident = Node->FirstLODResident;
-    	
-    	Op->MinLODs = Node->MinLODs;
-    	Op->MinQualityLevelLODs = Node->MinQualityLevelLODs;
-    	
-    	Op->LODInfos = Node->LODInfos;
-    	
-    	Result.SkeletalMeshOp = Op;
+    	// TODO SKMPIN
     }
 
 

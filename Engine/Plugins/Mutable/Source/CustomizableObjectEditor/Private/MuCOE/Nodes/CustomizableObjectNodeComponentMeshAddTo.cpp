@@ -77,32 +77,6 @@ void UCustomizableObjectNodeComponentMeshAddTo::BackwardsCompatibleFixup(int32 C
 			ParentComponentNamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Component Name"), LOCTEXT("ComponentName", "Component Name"));
 		}
 	}
-	
-	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::NodeComponentMeshAddToNumLODs)
-	{
-		constexpr int32 NewNumLODs = 8;
-		
-		for (int32 LODIndex = NumLODs; LODIndex < NewNumLODs; ++LODIndex)
-		{
-			FString LODName = FString::Printf(TEXT("LOD %d"), LODIndex);
-
-			UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_MeshSection, FName(*LODName), FText::FromString(LODName));
-			Pin->PinType.ContainerType = EPinContainerType::Array;
-
-			LODPins.Add(Pin);
-		}
-		
-		NumLODs = NewNumLODs;
-
-		UEdGraphPin* NamePin = ParentComponentNamePin.Get();
-
-		const int32 Index = Pins.IndexOfByPredicate([&](const UEdGraphPin* Pin) { return Pin == NamePin; });
-		if (Index != INDEX_NONE)
-		{
-			Pins.RemoveAt(Index);
-			Pins.Add(NamePin);
-		}
-	}
 }
 
 

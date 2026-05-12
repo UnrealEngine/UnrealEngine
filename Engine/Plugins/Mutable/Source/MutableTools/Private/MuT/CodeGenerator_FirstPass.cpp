@@ -26,7 +26,6 @@
 #include "MuT/NodeSurfaceSwitch.h"
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
-#include "MuT/NodeSkeletalMeshObjectConvert.h"
 
 namespace UE::Mutable::Private
 {
@@ -199,10 +198,6 @@ namespace UE::Mutable::Private
 		else if (Root->GetType() == NodeSkeletalMeshVariation::GetStaticType())
 		{
 			Generate_SkeletalMeshVariation(static_cast<const NodeSkeletalMeshVariation*>(Root));
-		}
-		else if (Root->GetType() == NodeSkeletalMeshObjectConvert::GetStaticType())
-		{
-			Generate_SkeletalMesObjectConvert(static_cast<const NodeSkeletalMeshObjectConvert*>(Root));
 		}
 		else
 		{
@@ -457,7 +452,7 @@ namespace UE::Mutable::Private
 
 		bIsSkeletalMeshEntryPoint = true;
 
-		Generate_Generic(InNode->SkeletalMeshObject.get());
+		Generate_Generic(InNode->SkeletalMesh.get());
 
 		bIsSkeletalMeshEntryPoint = false;
 
@@ -875,13 +870,6 @@ namespace UE::Mutable::Private
 		}
 	}
 
-
-	void FirstPassGenerator::Generate_SkeletalMesObjectConvert(const NodeSkeletalMeshObjectConvert* Node)
-	{
-		Generate_Generic(Node->SkeletalMesh.get());
-	}
-
-
 	void FirstPassGenerator::FConditionContext::Push(Ptr<ASTOp> InNewCondition, bool bStartLocalPath)
 	{
 		auto CombineConditions = [](Ptr<ASTOp> ConditionA, Ptr<ASTOp> ConditionB) -> Ptr<ASTOp>
@@ -932,5 +920,6 @@ namespace UE::Mutable::Private
 		{
 			OutLocalPathCondition = LocalPathConditions.Last();
 		}
+
 	}
 }
