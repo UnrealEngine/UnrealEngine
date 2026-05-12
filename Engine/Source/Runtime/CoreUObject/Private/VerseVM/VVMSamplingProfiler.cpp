@@ -9,6 +9,7 @@
 #include "HAL/PlatformProcess.h"
 #include "Misc/Fork.h"
 #include "VerseVM/Inline/VVMContextImplInline.h"
+#include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMLog.h"
 
 #include "Trace/Detail/Channel.h"
@@ -16,6 +17,7 @@
 
 namespace Verse
 {
+COREUOBJECT_API extern FOpErr StopInterpreterSentry;
 
 class AUTORTFM_DISABLE FVerseChannel : public UE::Trace::FChannel
 {
@@ -212,6 +214,12 @@ void FSamplingProfiler::ForceSampleCurrentContext()
 
 void FSamplingProfiler::Sample(FRunningContext Context, FOp* PC, VFrame* Frame, VTask* Task)
 {
+	if (PC == &StopInterpreterSentry)
+	{
+		// State.Frame is GlobalEmptyFrame here (top-level task wrap-up); produces an empty callstack.
+		return;
+	}
+
 	TArray<TWriteBarrier<VUniqueString>> Callstack;
 	Context.NativeFrame()->WalkCallstackFrames(
 		PC, Frame, Task,
