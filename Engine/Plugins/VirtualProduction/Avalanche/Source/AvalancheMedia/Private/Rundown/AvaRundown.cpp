@@ -2480,6 +2480,11 @@ bool UAvaRundown::PlayPageWithTransition(FAvaRundownPageTransitionBuilder& InBui
 		? AvaMediaSettings.bEnableComboTemplateSpecialLogic
 		: AvaMediaSettings.bEnableSingleTemplateSpecialLogic;
 
+	// Only allow reuse of instances if not doing a preview frame (or overridden in settings)
+	// See UAvaPlayableLocalTransition::Start. It kicks out all the pages at the given layer when doing PreviewFrameTransition.
+	// If the instance is re-used, it will kick that out as well.
+	const bool bAllowReuse = InPlayType != EAvaRundownPagePlayType::PreviewFromFrame || AvaMediaSettings.bAllowReuseInPreviewFrame;
+
 	TSet<FGuid> InstancesBypassingTransition;
 	TSet<FGuid> ReusedInstances;
 	
@@ -2504,7 +2509,7 @@ bool UAvaRundown::PlayPageWithTransition(FAvaRundownPageTransitionBuilder& InBui
 					InstancesBypassingTransition.Add(InstancePlayer->GetPlaybackInstanceId());
 					bUsingExistingInstancePlayer = true;
 				}
-				else if (SubTemplate.GetTransitionMode(this) == EAvaTransitionInstancingMode::Reuse)
+				else if (bAllowReuse && SubTemplate.GetTransitionMode(this) == EAvaTransitionInstancingMode::Reuse)
 				{
 					ReusedInstances.Add(InstancePlayer->GetPlaybackInstanceId());
 					bUsingExistingInstancePlayer = true;
