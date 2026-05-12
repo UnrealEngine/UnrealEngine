@@ -121,8 +121,13 @@ FString FWebBrowserSingleton::ApplicationCacheDir() const
 	}
 	return FString(Result);
 #else
-	// Other platforms use the application data directory
-	return FPaths::ProjectSavedDir();
+	// Only store the web cache under ProjectSavedDir() if it points outside the .uproject dir (e.g. installed games or custom options set)
+	if (FPaths::ShouldSaveToUserDir())
+	{
+		return FPaths::ProjectSavedDir();
+	}
+
+	return FPaths::Combine(FPlatformProcess::UserSettingsDir(), FApp::GetEpicProductIdentifier(), FApp::HasProjectName() ? FApp::GetProjectName() : TEXT("Editor"));
 #endif
 }
 
@@ -1108,6 +1113,26 @@ void FWebBrowserSingleton::ClearOldCacheFolders(const FString &CachePathRoot, co
 			return true;
 		}
 	);
+
+	// When FPaths::ProjectSavedDir() points to the .uproject folder, check for and clean up any leftover webcache folders in there.
+	// (webcache folders are now always stored under FPlatformProcess::UserSettingsDir())
+	if (!FPaths::ShouldSaveToUserDir() && FPaths::ProjectSavedDir() != CachePathRoot)
+	{
+		IPlatformFile::GetPlatformPhysical().IterateDirectory(*FPaths::ProjectSavedDir(),
+			[&CachePrefix, &CacheFoldersToDelete](const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+			{
+				if (bIsDirectory)
+				{
+					FString DirName(FilenameOrDirectory);
+					if (FPaths::GetPathLeaf(DirName).StartsWith(CachePrefix))
+					{
+						CacheFoldersToDelete.Add(DirName);
+					}
+				}
+				return true;
+			}
+		);
+	}
 
 	for (const FString& CacheFolder: CacheFoldersToDelete)
 	{
