@@ -133,8 +133,9 @@ static bool IsLegacyDNAAssetMigratable(const dna::Reader* DNAReader)
 {
 	const dna::CoordinateSystem FNCSv1(dna::Direction::right, dna::Direction::back, dna::Direction::up);
 	const dna::CoordinateSystem FNCSv2(dna::Direction::left, dna::Direction::back, dna::Direction::up);
+	const dna::CoordinateSystem FNCSv3(dna::Direction::right, dna::Direction::up, dna::Direction::front);
 	const dna::CoordinateSystem CS = DNAReader->getCoordinateSystem();
-	return (CS == FNCSv1 || CS == FNCSv2);
+	return (CS == FNCSv1 || CS == FNCSv2 || CS == FNCSv3);
 }
 
 // Support DNAs that were incorrectly converted into UE space, using DNACalib2::RotateCommand. Instead of change of basis,
