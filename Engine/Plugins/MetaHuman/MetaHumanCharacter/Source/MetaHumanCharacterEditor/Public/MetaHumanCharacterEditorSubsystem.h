@@ -545,19 +545,27 @@ public:
 	*/
 	void ResetTextureSynthesis();
 
-	/** 
+	/**
 	 * Returns the Collection used to build the Character's preview.
-	 * 
+	 *
 	 * If the Character is not being actively edited (i.e. TryAddObjectToEdit hasn't been called)
 	 * this will return nullptr, otherwise it will always return a valid Collection.
+	 *
+	 * @param InCharacter	The character whose preview Collection is requested.
+	 * @return				The preview Collection, or nullptr if InCharacter is null
+	 *						or has not been added for editing.
 	 */
-	UMetaHumanCollection* GetPreviewCollection(TNotNull<const UMetaHumanCharacter*> InCharacter);
-	
-	/** 
-	 * Any code that modifies the preview collection for a Character must call this function 
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Pipeline")
+	UMetaHumanCollection* GetPreviewCollection(const UMetaHumanCharacter* InCharacter);
+
+	/**
+	 * Any code that modifies the preview collection for a Character must call this function
 	 * afterwards, in order to propagate the edits back to the Character asset.
+	 *
+	 * @param InCharacter	The character whose preview Collection was edited.
 	 */
-	void OnEditPreviewCollection(TNotNull<UMetaHumanCharacter*> InCharacter);
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Pipeline")
+	void OnEditPreviewCollection(UMetaHumanCharacter* InCharacter);
 
 	/** Runs the editor pipeline (Preview quality) for the given character. Use whenever changes are made that should be reflected in the preview */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Pipeline", meta = (ScriptName="AssembleForPreview"))
