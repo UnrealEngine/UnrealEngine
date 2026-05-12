@@ -17,6 +17,11 @@ FString UAudioInsightsSettings::GetAudioInsightsConfigFilename()
 }
 
 #if WITH_EDITOR
+FText UAudioInsightsSettings::GetSectionText() const
+{
+	return NSLOCTEXT("UAudioInsightsSettings", "SectionText", "Audio Insights");
+}
+
 void UAudioInsightsSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);

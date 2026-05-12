@@ -44,7 +44,7 @@ FName UAudioInsightsEditorSettings::GetCategoryName() const
 
 FText UAudioInsightsEditorSettings::GetSectionText() const
 {
-	return LOCTEXT("AudioInsightsEditorSettings_SectionText", "Audio Insights");
+	return LOCTEXT("AudioInsightsEditorSettings_SectionText", "Audio Insights (Editor)");
 }
 
 FText UAudioInsightsEditorSettings::GetSectionDescription() const
