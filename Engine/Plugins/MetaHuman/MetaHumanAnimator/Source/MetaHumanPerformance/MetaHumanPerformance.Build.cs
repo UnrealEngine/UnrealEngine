@@ -89,6 +89,7 @@ public class MetaHumanPerformance : ModuleRules
 			"MetaHumanSpeech2Face",
 			"SpeechAnimationSolver",
 			"MetaHumanBodyTrackerInterface",
+			"EditorScriptingUtilities"
 		});
 	}
 }

@@ -314,6 +314,8 @@ private:
 	/** Function used to record the animation sequence once the new Animation Sequence asset is created */
 	static UE_API bool RecordAnimationSequence(const TArray<UObject*>& InNewAssets, class UMetaHumanPerformance* InPerformance, UMetaHumanPerformanceExportAnimationSettings* InExportSettings);
 
+	static UE_API void PromptBodyCompatibilitySkeleton(USkeleton* InBodySkeleton);
+
 	struct FBakeControlRigTrackParams
 	{
 		class UMetaHumanPerformance* Performance = nullptr;

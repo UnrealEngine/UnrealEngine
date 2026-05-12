@@ -87,6 +87,10 @@
 #include "FileHelpers.h"
 #include "MetaHumanBodyAnimRetargeter.h"
 
+#include "ISkeletonEditorModule.h"
+#include "IEditableSkeleton.h"
+#include "EditorAssetLibrary.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanPerformanceExportUtils)
 
 #define LOCTEXT_NAMESPACE "MetaHumanPerformanceExportUtils"
@@ -305,6 +309,25 @@ static void OnEnableRawBodyExport(IConsoleVariable* InConsoleVariable)
 	{
 		EnumType->SetMetaData(TEXT("Hidden"), TEXT(""), TargetIndex);
 	}
+}
+
+static USkeleton* FindMetaHumanBaseSkeleton()
+{
+	const FSoftObjectPath MetaHumanBaseSkeletonPath(TEXT("/Game/MetaHumans/Common/Female/Medium/NormalWeight/Body/metahuman_base_skel.metahuman_base_skel"));
+
+	FAssetRegistryModule& AssetRegistryModule =
+		FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+
+	const IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+	FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(MetaHumanBaseSkeletonPath);
+
+	if (!AssetData.IsValid())
+	{
+		return nullptr;
+	}
+
+	return Cast<USkeleton>(AssetData.GetAsset());
 }
 
 static TAutoConsoleVariable<bool> CVarEnableRawBodyExport(
@@ -865,6 +888,11 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 			
 			// For a scripted import the head reference frame could have never been calculated 
 			InPerformance->CalculateReferenceFramePose();
+
+			if (InExportSettings->bExportBody)
+			{
+				PromptBodyCompatibilitySkeleton(TargetSkeleton);
+			}
 
 			RecordAnimationSequence({ NewAnimSequence }, InPerformance, InExportSettings);
 		}
@@ -2712,6 +2740,69 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 	}
 
 	return false;
+}
+
+void UMetaHumanPerformanceExportUtils::PromptBodyCompatibilitySkeleton(USkeleton* InBodySkeleton)
+{
+	USkeleton* MetaHumanBaseSkeleton = FindMetaHumanBaseSkeleton();
+	if (!MetaHumanBaseSkeleton)
+	{
+		return;
+	}
+
+	if (MetaHumanBaseSkeleton == InBodySkeleton)
+	{
+		return;
+	}
+
+	const FSoftObjectPath ExportedPath = FSoftObjectPath(InBodySkeleton);
+
+	const bool bAlreadyCompatible = MetaHumanBaseSkeleton->GetCompatibleSkeletons().ContainsByPredicate(
+		[&ExportedPath](const TSoftObjectPtr<USkeleton>& Entry)
+		{
+			return Entry.ToSoftObjectPath() == ExportedPath;
+		});
+
+	if (bAlreadyCompatible)
+	{
+		return;
+	}
+
+	const FText DialogText =
+		FText::Format(LOCTEXT("AddMetaHumanCompatibilityMessage",
+							  "A MetaHuman base skeleton was detected in this project in '{0}'.\n\n"
+							  "Would you like to register the exported skeleton as compatible with it, "
+							  "so the resulting animation can be played on MetaHuman characters?"), FText::FromString(FSoftObjectPath(MetaHumanBaseSkeleton).ToString()));
+
+	FSuppressableWarningDialog::FSetupInfo Info(
+		DialogText,
+		LOCTEXT("AddMetaHumanCompatibilityTitle", "Add MetaHuman Skeleton Compatibility?"),
+		TEXT("SuppressAddMetaHumanCompatibility"));
+
+	Info.ConfirmText = LOCTEXT("AddCompat_Yes", "Yes, add compatibility");
+	Info.CancelText = LOCTEXT("AddCompat_No", "No");
+	Info.CheckBoxText = LOCTEXT("AddCompat_Suppress", "Don't ask again");
+	Info.DialogMode = FSuppressableWarningDialog::EMode::PersistUserResponse;
+	Info.WrapMessageAt = 0.0f; // Avoid text wrapping
+
+	FSuppressableWarningDialog Dialog { Info };
+	const FSuppressableWarningDialog::EResult Result = Dialog.ShowModal();
+
+	const bool bAddCompatibility =
+		(Result == FSuppressableWarningDialog::Confirm);
+
+	if (bAddCompatibility)
+	{
+		ISkeletonEditorModule& SkeletonEditorModule =
+			FModuleManager::LoadModuleChecked<ISkeletonEditorModule>("SkeletonEditor");
+
+		TSharedRef<IEditableSkeleton> EditableSkeleton =
+			SkeletonEditorModule.CreateEditableSkeleton(MetaHumanBaseSkeleton);
+
+		EditableSkeleton->AddCompatibleSkeleton(InBodySkeleton);
+
+		UEditorAssetLibrary::SaveLoadedAsset(MetaHumanBaseSkeleton);
+	}
 }
 
 bool UMetaHumanPerformanceExportUtils::CanExportFaceAnimation(const class UMetaHumanPerformance* InPerformance)
