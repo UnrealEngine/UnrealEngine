@@ -1920,13 +1920,13 @@ void FServiceThread::Drop()
 ////////////////////////////////////////////////////////////////////////////////
 void FServiceThread::UpdateMagicValue(FCache* Cache, uint32 MagicValue)
 {
-	FWork Work;
+	FWork Work[1] = {};
 
-	Work.Cache = Cache;
-	Work.What = FWork::Work_UpdateMagicValue;
-	Work.Key = MagicValue;
+	Work[0].Cache = Cache;
+	Work[0].What = FWork::Work_UpdateMagicValue;
+	Work[0].Key = MagicValue;
 
-	SubmitWork(&Work, 1);
+	SubmitWork(Work, 1);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
