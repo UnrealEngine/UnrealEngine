@@ -4861,37 +4861,22 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::CreateCombinedFaceAndBodyMesh
 	check(CharacterDataMap.Contains(InCharacter));
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
-	// InAssetPathAndName is a package path (e.g. /Game/Test), not an object path (e.g. /Game/Test.Test).
-	// Sanitize and ensure the name is unique to avoid overwriting existing assets.
-	const FString PackagePath = FPackageName::GetLongPackagePath(InAssetPathAndName);
-	const FString BaseAssetName = FPackageName::GetShortName(InAssetPathAndName);
-
-	IAssetTools& AssetTools = IAssetTools::Get();
-	FString PackageName = PackagePath / BaseAssetName;
-	FString AssetName = BaseAssetName;
+	FString AssetPathAndName = InAssetPathAndName;
 
 	if (!bOverwriteExisting)
 	{
-		AssetTools.CreateUniqueAssetName(PackagePath / BaseAssetName, TEXT(""), PackageName, AssetName);
+		FString AssetName;
+		IAssetTools::Get().CreateUniqueAssetName(InAssetPathAndName, TEXT(""), AssetPathAndName, AssetName);
 	}
 
-	UPackage* OuterPackage = CreatePackage(*PackageName);
-
-	TArray<TNotNull<USkeletalMesh*>> SourceMeshes = { CharacterData->BodyMesh, CharacterData->FaceMesh };
-
-	const UE::MetaHuman::Build::FMergeSkeletalMeshesParams MergeParams
-	{
-		.SourceMeshes = SourceMeshes,
-		.Outer = OuterPackage,
-		.Name = FName(*AssetName),
-		.Flags = RF_Public | RF_Standalone
-	};
-
-	USkeletalMesh* CombinedSkelMesh = UE::MetaHuman::Build::MergeSkeletalMeshes(MergeParams);
+	USkeletalMesh* CombinedSkelMesh = FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateAsset(
+		CharacterData->FaceMesh,
+		CharacterData->BodyMesh,
+		AssetPathAndName
+	);
 
 	if (CombinedSkelMesh)
 	{
-		OuterPackage->MarkPackageDirty();
 		FAssetRegistryModule::AssetCreated(CombinedSkelMesh);
 		// Body data that we want to record as asset user data
 		UChaosOutfitAssetBodyUserData* BodyUserData = CombinedSkelMesh->GetAssetUserData<UChaosOutfitAssetBodyUserData>();
