@@ -122,7 +122,7 @@ struct AUTORTFM_DISABLE FNativeFrame
 	// frame's CallerPC walking down the chain, the parent task's YieldPC across
 	// a task-spawn pivot, or the native frame's CallerPC across a native boundary.
 	template <typename VFrameCallback, typename NativeFrameCallback>
-	void WalkCallstackFrames(const FOp* InPC, VFrame* InFrame, VTask* InTask, VFrameCallback FrameCallback, NativeFrameCallback NativeCallback) const;
+	AUTORTFM_INFER void WalkCallstackFrames(const FOp* InPC, VFrame* InFrame, VTask* InTask, VFrameCallback FrameCallback, NativeFrameCallback NativeCallback) const;
 
 	template <typename FrameCallback>
 	void WalkTaskFrames(VTask* InTask, FrameCallback Callback) const
