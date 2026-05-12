@@ -1101,7 +1101,7 @@ UToolCallAsyncResultVoid* UEditorAppToolset::StopPIE()
 	}
 	if (!GEditor->PlayWorld)
 	{
-		Result->SetError(TEXT("No play session is currently running."));
+		Result->SetError(TEXT("A play session is not currently running."));
 		return Result;
 	}
 
