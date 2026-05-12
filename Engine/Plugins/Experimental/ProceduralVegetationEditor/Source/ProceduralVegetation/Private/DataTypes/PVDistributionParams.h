@@ -301,15 +301,13 @@ enum class EPVDistributionSettingsMode : uint8
 };
 
 USTRUCT()
-struct FPVDistributionHormoneBasedParams
+struct FPVHormoneDistributionSettings
 {
 	GENERATED_BODY()
 
-	FPVDistributionHormoneBasedParams()
+	FPVHormoneDistributionSettings()
 	{
 		InstanceSpacingRamp.InitializeLinearCurve();
-		ScaleRamp.InitializeLinearCurve();
-		AxilAngleRamp.InitializeLinearCurve();
 	}
 
 	UPROPERTY(EditAnywhere, Category="Distribution Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip="Threshold controlling foliage release based on an ethylene-like signal.\n\nHigher Threshold → more buds/branches retained, making the plant denser and bushier.\nLower Threshold → fewer buds/branches retained, resulting in a sparser, pruned structure."))
@@ -326,6 +324,17 @@ struct FPVDistributionHormoneBasedParams
 
 	UPROPERTY(EditAnywhere, Category="Distribution Settings", meta=(PCG_Overridable, ClampMin=-1, ClampMax=1000, Tooltip="Caps the number of instances per branch\n\nlimit on how many foliage instances can be placed per branch to avoid overcrowding."))
 	int32 MaxPerBranch = -1;
+};
+
+USTRUCT()
+struct FPVHormoneScaleSettings
+{
+	GENERATED_BODY()
+
+	FPVHormoneScaleSettings()
+	{
+		ScaleRamp.InitializeLinearCurve();
+	}
 
 	UPROPERTY(EditAnywhere, Category="Scale Settings", meta=(PCG_Overridable, ClampMin=0.0f, UIMin=0.0f, UIMax=5.0f, Tooltip="Default size multiplier for placed foliage\n\nSets the base uniform scale applied to each instance before randomness and ramps are considered. Increase to enlarge all instances proportionally; decrease for smaller foliage. Final size still respects Min/Max limits."))
 	float BaseScale = 1.0f;
@@ -347,21 +356,38 @@ struct FPVDistributionHormoneBasedParams
 
 	UPROPERTY(EditAnywhere, Category="Scale Settings", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f, Tooltip="Curve that varies scale across the height of the plant\n\nUse to taper foliage toward tips or emphasize size in targeted regions."))
 	FPVFloatRamp ScaleRamp;
+};
 
-	UPROPERTY(EditAnywhere, Category="Vector Settings", meta=(PCG_Overridable, Tooltip="Use a custom axil angle instead of the default.\n\nEnables a user-defined orientation. When on, the system uses AxilAngle and the AxilAngleRamp settings (and Effect) to set the tilt of foliage relative to its parent branch direction, overriding any automatic/species defaults."))
+USTRUCT()
+struct FPVHormoneAngleSettings
+{
+	GENERATED_BODY()
+
+	FPVHormoneAngleSettings()
+	{
+		AxilAngleRamp.InitializeLinearCurve();
+	}
+
+	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable, Tooltip="Use a custom axil angle instead of the default.\n\nEnables a user-defined orientation. When on, the system uses AxilAngle and the AxilAngleRamp settings (and Effect) to set the tilt of foliage relative to its parent branch direction, overriding any automatic/species defaults."))
 	bool OverrideAxilAngle = true;
 
-	UPROPERTY(EditAnywhere, Category="Vector Settings", meta=(PCG_Overridable, EditCondition="OverrideAxilAngle", ClampMin=0.0f, ClampMax=90.0f, UIMin=0.0f, UIMax=90.0f, Tooltip="Base tilt from the parent axis\n\nSets the base axil angle in degrees—the tilt of the instance relative to the parent branch's direction. Acts as the lower bound when used with a ramp; higher values tilt foliage further away from the branch axis."))
+	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable, EditCondition="OverrideAxilAngle", ClampMin=0.0f, ClampMax=90.0f, UIMin=0.0f, UIMax=90.0f, Tooltip="Base tilt from the parent axis\n\nSets the base axil angle in degrees—the tilt of the instance relative to the parent branch's direction. Acts as the lower bound when used with a ramp; higher values tilt foliage further away from the branch axis."))
 	float AxilAngle = 45.0f;
 
-	UPROPERTY(EditAnywhere, Category="Vector Settings", meta=(EditCondition="OverrideAxilAngle", XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f, Tooltip="Ramp that varies the axil angle across the height of the plant\n\nIts output is remapped to an angle range defined by AxilAngle and AxilAngleRampUpperValue, modulated by AxilAngleRampEffect."))
+	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(EditCondition="OverrideAxilAngle", XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f, Tooltip="Ramp that varies the axil angle across the height of the plant\n\nIts output is remapped to an angle range defined by AxilAngle and AxilAngleRampUpperValue, modulated by AxilAngleRampEffect."))
 	FPVFloatRamp AxilAngleRamp;
 
-	UPROPERTY(EditAnywhere, Category="Vector Settings", meta=(PCG_Overridable, EditCondition="OverrideAxilAngle", ClampMin=0.0f, ClampMax=90.0f, UIMin=0.0f, UIMax=90.0f, Tooltip="Max angle used when the ramp\n\nProvides detailed control over this parameter to balance visual quality and performance. Valid values: 0.0–90.0."))
+	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable, EditCondition="OverrideAxilAngle", ClampMin=0.0f, ClampMax=90.0f, UIMin=0.0f, UIMax=90.0f, Tooltip="Max angle used when the ramp\n\nProvides detailed control over this parameter to balance visual quality and performance. Valid values: 0.0–90.0."))
 	float AxilAngleRampUpperValue = 45.0f;
 
-	UPROPERTY(EditAnywhere, Category="Vector Settings", meta=(PCG_Overridable, EditCondition="OverrideAxilAngle", ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip="Adjusts this parameter for finer control.\n\nDefines the upper axil angle reached when AxilAngleRamp evaluates to 1. Together with AxilAngle, it forms the min–max range for ramp-driven orientation."))
+	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable, EditCondition="OverrideAxilAngle", ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip="Adjusts this parameter for finer control.\n\nDefines the upper axil angle reached when AxilAngleRamp evaluates to 1. Together with AxilAngle, it forms the min–max range for ramp-driven orientation."))
 	float AxilAngleRampEffect = 0.0f;
+};
+
+USTRUCT()
+struct FPVHormonePhyllotaxySettings
+{
+	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings", meta=(PCG_Overridable, Tooltip="Reset phyllotaxy per branch.\n\nBranch orientation is used to align the initial phyllotaxy. This setting will reset it per branch so that its no longer tied to parent orientation."))
 	bool ResetPhyllotaxy = false;
@@ -385,6 +411,24 @@ struct FPVDistributionHormoneBasedParams
 	float PhyllotaxyOffset = 0.0f;
 };
 
+USTRUCT()
+struct FPVDistributionHormoneBasedParams
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Distribution Settings", meta=(ShowOnlyInnerProperties))
+	FPVHormoneDistributionSettings DistributionSettings;
+
+	UPROPERTY(EditAnywhere, Category="Scale Settings", meta=(ShowOnlyInnerProperties))
+	FPVHormoneScaleSettings ScaleSettings;
+
+	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(ShowOnlyInnerProperties))
+	FPVHormoneAngleSettings AngleSettings;
+
+	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings", meta=(ShowOnlyInnerProperties))
+	FPVHormonePhyllotaxySettings PhyllotaxySettings;
+};
+
 
 UENUM()
 enum class EPVDistributionBasis : uint8
@@ -394,15 +438,13 @@ enum class EPVDistributionBasis : uint8
 };
 
 USTRUCT()
-struct FPVDistributionParametricParams
+struct FPVParametricSpacingSettings
 {
 	GENERATED_BODY()
 
-	FPVDistributionParametricParams()
+	FPVParametricSpacingSettings()
 	{
 		SpacingRamp.InitializeLinearCurve();
-		AxilAngleRamp.InitializeLinearCurve();
-		ScaleRamp.InitializeLinearCurve(FVector2f(0.f, 1.f), FVector2f(1.f, 0.1f));
 	}
 
 	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(PCG_Overridable, ClampMin=0, ClampMax=100))
@@ -434,6 +476,12 @@ struct FPVDistributionParametricParams
 	UPROPERTY(EditAnywhere, Category="Spacing Settings",
 		meta=(PCG_Overridable, XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
 	FPVFloatRamp SpacingRamp;
+};
+
+USTRUCT()
+struct FPVParametricPhyllotaxySettings
+{
+	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings",
 		meta=(PCG_Overridable, Tooltip=
@@ -472,6 +520,17 @@ struct FPVDistributionParametricParams
 		meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=360.0f, UIMin=0.0f, UIMax=360.0f, Tooltip=
 			"Initial offset value for the phyllotaxy (rotation around parent).\n\nValues are in degrees."))
 	float PhyllotaxyOffset = 0.0f;
+};
+
+USTRUCT()
+struct FPVParametricAngleSettings
+{
+	GENERATED_BODY()
+
+	FPVParametricAngleSettings()
+	{
+		AxilAngleRamp.InitializeLinearCurve();
+	}
 
 	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=360.0f))
 	float Rotation = 0.0f;
@@ -491,20 +550,49 @@ struct FPVDistributionParametricParams
 	UPROPERTY(EditAnywhere, Category="Angle Settings",
 		meta=(PCG_Overridable, XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
 	FPVFloatRamp AxilAngleRamp;
+};
 
-	UPROPERTY(EditAnywhere, Category="Parametric Scale Settings", meta=(PCG_Overridable))
+USTRUCT()
+struct FPVParametricScaleSettings
+{
+	GENERATED_BODY()
+
+	FPVParametricScaleSettings()
+	{
+		ScaleRamp.InitializeLinearCurve(FVector2f(0.f, 1.f), FVector2f(1.f, 0.1f));
+	}
+
+	UPROPERTY(EditAnywhere, Category="Scale Settings", meta=(PCG_Overridable))
 	EPVDistributionBasis ScaleRampBasis = EPVDistributionBasis::Plant;
 
-	UPROPERTY(EditAnywhere, Category="Parametric Scale Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=10.0f))
+	UPROPERTY(EditAnywhere, Category="Scale Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=10.0f))
 	float BaseScale = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category="Parametric Scale Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f))
-	float RandomizeScaleAngleMinimum = 1.0f;
+	UPROPERTY(EditAnywhere, Category="Scale Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f))
+	float RandomizeScaleMinimum = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category="Parametric Scale Settings", meta=(PCG_Overridable, ClampMin=1.0f, ClampMax=2.0f))
-	float RandomizeScaleAngleMaximum = 1.0f;
+	UPROPERTY(EditAnywhere, Category="Scale Settings", meta=(PCG_Overridable, ClampMin=1.0f, ClampMax=2.0f))
+	float RandomizeScaleMaximum = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category="Parametric Scale Settings",
+	UPROPERTY(EditAnywhere, Category="Scale Settings",
 		meta=(PCG_Overridable, XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
 	FPVFloatRamp ScaleRamp;
+};
+
+USTRUCT()
+struct FPVDistributionParametricParams
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Spacing Settings", meta=(ShowOnlyInnerProperties))
+	FPVParametricSpacingSettings SpacingSettings;
+
+	UPROPERTY(EditAnywhere, Category="Phyllotaxy Settings", meta=(ShowOnlyInnerProperties))
+	FPVParametricPhyllotaxySettings PhyllotaxySettings;
+
+	UPROPERTY(EditAnywhere, Category="Angle Settings", meta=(ShowOnlyInnerProperties))
+	FPVParametricAngleSettings AngleSettings;
+
+	UPROPERTY(EditAnywhere, Category="Scale Settings", meta=(ShowOnlyInnerProperties))
+	FPVParametricScaleSettings ScaleSettings;
 };
