@@ -55,7 +55,7 @@ FBuildPackageDependencyMapBuilder::FBuildPackageDependencyMapBuilder(TSoftObject
 	}
 }
 
-TConstArrayView<FActorInfo> FBuildPackageDependencyMapBuilder::ScanChainForExternalActors()
+FActorScanResult FBuildPackageDependencyMapBuilder::ScanChainForExternalActors()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ScanChainForExternalActors);
 	// External actors. Skip the first element in the stack as it is assumed to be the root package.
@@ -81,7 +81,8 @@ TConstArrayView<FActorInfo> FBuildPackageDependencyMapBuilder::ScanChainForExter
 						ActorGuid = ActorDesc->GetGuid();
 					}
 #endif // WITH_EDITOR
-					ElemInfo.Info.AddUnique(FActorInfo(MoveTemp(ActorPath), MoveTemp(ActorGuid)));
+					const int32 ActorIdx = InternActorInfo(FActorInfo(MoveTemp(ActorPath), MoveTemp(ActorGuid)));
+					ElemInfo.Info.AddUnique(ActorIdx);
 				}
 			}
 			ElemInfo.ScanState |= EScanState::AssetRegistry;
@@ -93,13 +94,13 @@ TConstArrayView<FActorInfo> FBuildPackageDependencyMapBuilder::ScanChainForExter
 				ElemInfo.Info.Num(),
 				ChainIndex,
 				Ident);
-			return ElemInfo.Info;
+			return { .SourceChainIndex = ChainIndex, .ActorRefs = ElemInfo.Info };
 		}
 	}
 	return {};
 }
 
-TConstArrayView<FActorInfo> FBuildPackageDependencyMapBuilder::ScanChainForInternalActors()
+FActorScanResult FBuildPackageDependencyMapBuilder::ScanChainForInternalActors()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ScanChainForInternalActors);
 	// Internal actors. Skip the first element in the stack as it is assumed to be the root package.
@@ -151,7 +152,8 @@ TConstArrayView<FActorInfo> FBuildPackageDependencyMapBuilder::ScanChainForInter
 #if WITH_EDITOR
 							ActorGuid = Actor->GetActorGuid();
 #endif // WITH_EDITOR
-							ElemInfo.Info.AddUnique(FActorInfo(MoveTemp(ActorPath), MoveTemp(ActorGuid)));
+							const int32 ActorIdx = InternActorInfo(FActorInfo(MoveTemp(ActorPath), MoveTemp(ActorGuid)));
+							ElemInfo.Info.AddUnique(ActorIdx);
 							break;
 						}
 					}
@@ -166,23 +168,34 @@ TConstArrayView<FActorInfo> FBuildPackageDependencyMapBuilder::ScanChainForInter
 				ElemInfo.Info.Num(),
 				ChainIndex,
 				Ident);
-			return ElemInfo.Info;
+			return { .SourceChainIndex = ChainIndex, .ActorRefs = ElemInfo.Info };
 		}
 	}
 	return {};
 }
 
-TConstArrayView<FActorInfo> FBuildPackageDependencyMapBuilder::ScanChainForActors()
+FActorScanResult FBuildPackageDependencyMapBuilder::ScanChainForActors()
 {
-	TConstArrayView<FActorInfo> ActorRefs = ScanChainForExternalActors();
-	if (ActorRefs.IsEmpty() && GPerformInternalActorSearchDuringDFS)
+	FActorScanResult Result = ScanChainForExternalActors();
+	if (Result.ActorRefs.IsEmpty() && GPerformInternalActorSearchDuringDFS)
 	{
 		UE_LOGFMT(LogObjectToActorResolver, Verbose,
 			"No external actors found, starting internal reference chain search (chain depth: {ChainDepth})",
 			Stack.Num() - 1);
-		ActorRefs = ScanChainForInternalActors();
+		Result = ScanChainForInternalActors();
 	}
-	return ActorRefs;
+	return Result;
+}
+
+int32 FBuildPackageDependencyMapBuilder::InternActorInfo(FActorInfo Info)
+{
+	if (const int32* Existing = ActorInfoToIndex.Find(Info))
+	{
+		return *Existing;
+	}
+	const int32 Idx = ActorInfoPool.Add(Info);
+	ActorInfoToIndex.Add(MoveTemp(Info), Idx);
+	return Idx;
 }
 
 /**
@@ -347,7 +360,7 @@ void FBuildPackageDependencyMapBuilder::PerformBatchedReferenceChainSearch(TSet<
 		// Try to extract an actor from this chain
 		if (TOptional<FActorInfo> ActorInfo = TryExtractActorFromChain(*RefChain, RootWorld))
 		{
-			TargetPackageActorInfos[TargetIndex].Add(MoveTemp(*ActorInfo));
+			TargetPackageActorInfos[TargetIndex].Add(InternActorInfo(MoveTemp(*ActorInfo)));
 
 			// Remove this target from the set since we found at least one actor
 			TargetIndicesNeedingSearch.Remove(TargetIndex);
@@ -367,18 +380,23 @@ void FBuildPackageDependencyMapBuilder::PerformBatchedReferenceChainSearch(TSet<
 		InitialTargetsNeedingSearch);
 }
 
-int32 FBuildPackageDependencyMapBuilder::FindOrCreateBitmaskIndex(const TBitArray<>& Bitmask)
+int32 FBuildPackageDependencyMapBuilder::FindOrCreateHitMaskIndex(const FTargetHitMask& HitMask)
 {
-	const uint32 BitmaskHash = GetTypeHash(Bitmask);
-	TArray<int32>& Bucket = TargetHitMaskHashBuckets.FindOrAdd(BitmaskHash);
+	uint32 HitMaskHash = GetTypeHash(HitMask.Num());
+	for (int32 Bit : HitMask)
+	{
+		HitMaskHash = HashCombine(HitMaskHash, GetTypeHash(Bit));
+	}
+
+	TArray<int32>& Bucket = TargetHitMaskHashBuckets.FindOrAdd(HitMaskHash);
 	for (int32 HitMaskIndex : Bucket)
 	{
-		if (TargetHitMasksCache[HitMaskIndex] == Bitmask)
+		if (TargetHitMasksCache[HitMaskIndex] == HitMask)
 		{
 			return HitMaskIndex;
 		}
 	}
-	return Bucket.Add_GetRef(TargetHitMasksCache.Add(Bitmask));
+	return Bucket.Add_GetRef(TargetHitMasksCache.Add(HitMask));
 }
 
 TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
@@ -409,7 +427,7 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 			.StartIndex = StartDepsIndex,
 			.CurrIndex = StartDepsIndex,
 			.EndIndex = EndDepsIndex,
-			.TargetHitMask = TBitArray<>(false, NumTargetPackages),
+			.TargetHitMask = {},
 			});
 		CurrentPath.Add(RootAssetIdentifier);
 		SlowTask.TotalAmountOfWork += static_cast<float>(EndDepsIndex - StartDepsIndex);
@@ -432,25 +450,37 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 		{
 			// Always record a hit, regardless of whether we find an actor in the chain or not.
 			Frame.bHit = true;
-			Frame.TargetHitMask[*TargetPackageIndex] = true;
+			Frame.TargetHitMask.Add(*TargetPackageIndex);
 
-			TConstArrayView<FActorInfo> ActorRefs = ScanChainForActors();
-			if (!ActorRefs.IsEmpty())
+			const FActorScanResult Scan = ScanChainForActors();
+			if (!Scan.ActorRefs.IsEmpty())
 			{
-				TargetPackageActorInfos[*TargetPackageIndex].Append(ActorRefs);
+				FDependencyChainActorInfo& Source = Stack[Scan.SourceChainIndex].ActorInfo;
+
+				// Mark this target as contributed for this source frame; if it was already there, skip the work.
+				bool bAlreadyContributed = false;
+				Source.ContributedTargets.Add(*TargetPackageIndex, &bAlreadyContributed);
+				if (!bAlreadyContributed)
+				{
+					TSet<int32>& TargetSet = TargetPackageActorInfos[*TargetPackageIndex];
+					for (int32 ActorIdx : Scan.ActorRefs)
+					{
+						TargetSet.Add(ActorIdx);
+					}
+				}
 			}
 		}
 
 		// If there are no more children/dependencies to process:
 		if (Frame.CurrIndex >= Frame.EndIndex || SlowTask.ShouldCancel())
 		{
-			VisitedNodes.Add(Frame.AssetId, Frame.bHit ? FindOrCreateBitmaskIndex(Frame.TargetHitMask) : INDEX_NONE);
+			VisitedNodes.Add(Frame.AssetId, Frame.bHit ? FindOrCreateHitMaskIndex(Frame.TargetHitMask) : INDEX_NONE);
 			if (Frame.bHit && Stack.Num() > 1)
 			{
-				// Propagate bitmask and hit flag to parent
+				// Propagate hit-mask and hit flag to parent
 				FPackageDependencyStackFrame& ParentFrame = Stack.Last(1);
 				ParentFrame.bHit = true;
-				ParentFrame.TargetHitMask.CombineWithBitwiseOR(Frame.TargetHitMask, EBitwiseOperatorFlags::MaxSize);
+				ParentFrame.TargetHitMask.Append(Frame.TargetHitMask);
 			}
 			Dependencies.SetNum(Frame.StartIndex, EAllowShrinking::No);
 			CurrentPath.Remove(Frame.AssetId);
@@ -475,18 +505,33 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 			// If there were hits recorded for this node, propagate them to our actor chain.
 			if (TargetHitMasksCache.IsValidIndex(*HitMaskIndex))
 			{
+				const FTargetHitMask& CachedHitMask = TargetHitMasksCache[*HitMaskIndex];
+
 				// Record these hits as our own too.
 				Frame.bHit = true;
-				Frame.TargetHitMask.CombineWithBitwiseOR(TargetHitMasksCache[*HitMaskIndex], EBitwiseOperatorFlags::MaxSize);
+				Frame.TargetHitMask.Append(CachedHitMask);
 
-				// For each target package hit by the cached result, we need to add the actor(s) in our current chain
-				// to the per-target actor infos.
-				TConstArrayView<FActorInfo> ActorRefs = ScanChainForActors();
-				if (!ActorRefs.IsEmpty())
+				// For each target package hit by the cached result, add the source frame's actor(s)
+				// to the per-target actor infos. Add+test on ContributedTargets in one step:
+				// if the target was already contributed by this source frame, skip the per-actor
+				// loop. This avoids both a separate Contains check and a bulk Append at the end.
+				const FActorScanResult Scan = ScanChainForActors();
+				if (!Scan.ActorRefs.IsEmpty())
 				{
-					for (TConstSetBitIterator BitIt(TargetHitMasksCache[*HitMaskIndex]); BitIt; ++BitIt)
+					FDependencyChainActorInfo& Source = Stack[Scan.SourceChainIndex].ActorInfo;
+					for (int32 TargetIndex : CachedHitMask)
 					{
-						TargetPackageActorInfos[BitIt.GetIndex()].Append(ActorRefs);
+						bool bAlreadyContributed = false;
+						Source.ContributedTargets.Add(TargetIndex, &bAlreadyContributed);
+						if (bAlreadyContributed)
+						{
+							continue;
+						}
+						TSet<int32>& TargetSet = TargetPackageActorInfos[TargetIndex];
+						for (int32 ActorIdx : Scan.ActorRefs)
+						{
+							TargetSet.Add(ActorIdx);
+						}
 					}
 				}
 			}
@@ -505,7 +550,7 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 			.StartIndex = StartDepsIndex,
 			.CurrIndex = StartDepsIndex,
 			.EndIndex = EndDepsIndex,
-			.TargetHitMask = TBitArray<>(false, NumTargetPackages),
+			.TargetHitMask = {},
 			});
 		CurrentPath.Add(Node);
 		SlowTask.TotalAmountOfWork += static_cast<float>(EndDepsIndex - StartDepsIndex);
@@ -542,8 +587,8 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 	int32 NumTargetsWithoutActors = 0;
 	for (const TPair<FName, int32>& Pair : TargetPackageIndices)
 	{
-		TSet<FActorInfo>& ActorInfos = TargetPackageActorInfos[Pair.Value];
-		if (!ActorInfos.IsEmpty())
+		const TSet<int32>& ActorIndices = TargetPackageActorInfos[Pair.Value];
+		if (!ActorIndices.IsEmpty())
 		{
 			++NumTargetsWithActors;
 		}
@@ -551,7 +596,15 @@ TMap<FName, TSet<FActorInfo>> FBuildPackageDependencyMapBuilder::Execute()
 		{
 			++NumTargetsWithoutActors;
 		}
-		PackageToActorInfos.Add(Pair.Key, MoveTemp(ActorInfos));
+
+		// Materialize FActorInfos from interned indices for the public boundary.
+		TSet<FActorInfo> OutActors;
+		OutActors.Reserve(ActorIndices.Num());
+		for (int32 ActorIdx : ActorIndices)
+		{
+			OutActors.Emplace(ActorInfoPool[ActorIdx]);
+		}
+		PackageToActorInfos.Add(Pair.Key, MoveTemp(OutActors));
 	}
 
 	UE_LOGFMT(LogObjectToActorResolver, Verbose,
