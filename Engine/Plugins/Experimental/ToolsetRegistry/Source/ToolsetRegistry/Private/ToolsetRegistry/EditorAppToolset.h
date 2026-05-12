@@ -67,14 +67,14 @@ struct FPIESessionOptions
 };
 
 /**
- * One labeled actor in an annotated viewport capture.
+ * One labeled actor in a viewport capture's annotation overlay.
  *
  * Name is the canonical object name (unique within the level and stable across captures);
  * Label is the human-readable text drawn on the image (actor label + position).
  * Use Name when referring back to a specific actor, Label for display.
  */
 USTRUCT(BlueprintType)
-struct FAnnotatedViewportLabel
+struct FViewportLabel
 {
 	GENERATED_BODY()
 
@@ -105,7 +105,7 @@ struct FAnnotatedViewportLabel
 
 /** Grid parameters echoed back from an annotated viewport capture for round-tripping / reporting. */
 USTRUCT(BlueprintType)
-struct FAnnotatedViewportGrid
+struct FViewportGrid
 {
 	GENERATED_BODY()
 
@@ -123,16 +123,49 @@ struct FAnnotatedViewportGrid
 };
 
 /**
- * A screenshot of the level viewport with a projected world-space grid and
- * per-actor labels overlaid, plus structured metadata describing the camera
- * and the labeled actors.
+ * Annotation overlay configuration for CaptureViewport.
  */
-USTRUCT(BlueprintType)
-struct FAnnotatedViewportCapture
+USTRUCT()
+struct FViewportAnnotationConfig
 {
 	GENERATED_BODY()
 
-	/** The annotated screenshot (PNG encoded as base64). Empty on failure. Pixel dimensions are available via FToolsetImage. */
+	/** World-space distance between grid lines (cm). Pass 0 to disable the grid overlay while still drawing actor labels. */
+	UPROPERTY()
+	float GridSpacing = 500.f;
+
+	/** How far the grid extends from the origin in each axis (cm). */
+	UPROPERTY()
+	float GridExtent = 5000.f;
+
+	/** Height of the ground-plane grid in world space. */
+	UPROPERTY()
+	float GridHeight = 0.f;
+
+	/** Maximum distance (cm) for labeling actors and grid coordinates. Pass 0 to disable actor labels while still drawing the grid. */
+	UPROPERTY()
+	float MaxLabelDistance = 5000.f;
+
+	/** If non-null, only actors of this class (or a subclass) are labeled. */
+	UPROPERTY()
+	TSubclassOf<AActor> ClassFilter = nullptr;
+
+	/** Maximum number of actor labels to draw. Nearest-to-camera wins. Don't draw too many or the image becomes incoherent. */
+	UPROPERTY()
+	int32 MaxLabels = 12;
+};
+
+/**
+ * Describes the results of a viewport capture. Includes a screenshot of the level viewport plus structured metadata describing the
+ * camera. When annotations are enabled, the associated metadata will be populated and the image will include a projected world-space
+ * grid and per-actor labels.
+ */
+USTRUCT(BlueprintType)
+struct FViewportCapture
+{
+	GENERATED_BODY()
+
+	/** The captured screenshot (PNG encoded as base64). Empty on failure. Pixel dimensions are available via FToolsetImage. */
 	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
 	FToolsetImage Image;
 
@@ -150,11 +183,11 @@ struct FAnnotatedViewportCapture
 
 	/** Grid parameters used for the annotation. SpacingCm is zero when the grid was disabled. */
 	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
-	FAnnotatedViewportGrid Grid;
+	FViewportGrid Grid;
 
-	/** One entry per labeled actor in the image. Capped for legibility — see CaptureAnnotatedViewport docs. */
+	/** One entry per labeled actor in the image. */
 	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
-	TArray<FAnnotatedViewportLabel> LabeledActors;
+	TArray<FViewportLabel> LabeledActors;
 };
 
 /// Tools for querying and modifying Unreal Editor state: console variables, asset imaging,
@@ -174,18 +207,13 @@ public:
 	static FString SearchCVars(const FString& Name);
 
 	/*
-	 * Generates an image of an asset. For the current level, a viewport screenshot is taken.
-	 * For all other assets (e.g. static meshes, skeletal meshes, skeletons, animations,
-	 * montages, materials, textures), a thumbnail is rendered.
+	 * Renders a thumbnail for the specified asset (e.g. static meshes, skeletal meshes,
+	 * skeletons, animations, montages, materials, textures).
 	 * @param AssetPath The path to the asset, e.g. '/Game/Meshes/SM_Cube'.
-	 *   Pass empty string or the current level path to capture a viewport screenshot instead.
-	 * @param bShowUI If true, hides editor UI overlays such as transform gizmos and selection
-	 *   outlines when capturing the image.
 	 * @return An image of the asset.
 	 */
 	UFUNCTION(meta = (AICallable))
-	static UToolCallAsyncResultImage* CaptureAssetImage(
-		const FString& AssetPath, bool bShowUI = false);
+	static UToolCallAsyncResultImage* CaptureAssetImage(const FString& AssetPath);
 
 	/*
 	 * Captures an image of the entire editor application as the user sees it.
@@ -195,31 +223,30 @@ public:
 	static FToolsetImage CaptureEditorImage();
 
 	/*
-	 * Captures the level viewport and overlays a projected 3D world-space grid plus
+	 * Captures the level viewport with optional annotations.
+	 * 
+	 * Annotations rendering overlays a projected 3D world-space grid plus
 	 * name + position labels on visible actors. The grid is drawn at a configurable
 	 * ground-plane Z and projected through the camera, with coordinate numbers at
 	 * intersections (shown in meters). Each labeled actor gets a crosshair at its
-	 * projected screen position with a leader-line callout placed to avoid overlap.
-	 *
-	 * Gives a vision-capable agent spatial awareness: it can reference grid
+	 * projected screen position with a leader-line callout placed to avoid overlap. This
+	 * gives a vision-capable agent spatial awareness: it can reference grid
 	 * coordinates to direct placement and identify scene contents by label.
 	 *
-	 * @param GridSpacing World-space distance between grid lines (cm). Default 500 (5 m). Pass 0 to disable the grid overlay entirely.
-	 * @param GridExtent How far the grid extends from the origin in each axis (cm). Default 5000 (50 m).
-	 * @param GridHeight Height of the ground-plane grid in world space. Default 0.
-	 * @param MaxLabelDistance Maximum distance (cm) for labeling actors and grid coordinates. Default 5000 (50 m). Pass 0 to disable actor labels entirely.
-	 * @param ClassFilter If non-null, only actors of this class (or a subclass) are labeled. Default null — label everything.
-	 * @param MaxLabels Maximum number of actor labels to draw. Nearest-to-camera wins. Don't draw too many or the image becomes incoherent.
-	 * @return The annotated image plus structured metadata about the camera, grid, and labeled actors.
+	 * @param CaptureTransform Optional pose to capture from. If unset, uses the viewport's
+	 *   current camera.
+	 * @param Annotations Optional annotation overlay configuration. Only use this when
+	 *   you need the information in order to perform spatial actions.
+	 * @param bShowUI If false (default), editor UI overlays such as transform gizmos and
+	 *   selection outlines are hidden in the captured image. Set true to capture exactly
+	 *   what's on screen, gizmos and all.
+	 * @return The captured image and associated metadata.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "EditorAppToolset")
-	static FAnnotatedViewportCapture CaptureAnnotatedViewport(
-		float GridSpacing = 500.f,
-		float GridExtent = 5000.f,
-		float GridHeight = 0.f,
-		float MaxLabelDistance = 5000.f,
-		TSubclassOf<AActor> ClassFilter = nullptr,
-		int32 MaxLabels = 12);
+	static FViewportCapture CaptureViewport(
+		TOptional<FTransform> CaptureTransform,
+		TOptional<FViewportAnnotationConfig> Annotations,
+		bool bShowUI = false);
 
 	/*
 	 * Gets the currently selected actors in the level editor.
