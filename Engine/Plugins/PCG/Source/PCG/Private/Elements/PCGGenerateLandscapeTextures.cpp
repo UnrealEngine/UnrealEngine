@@ -514,7 +514,8 @@ TArray<FPCGPinProperties> UPCGGenerateLandscapeTexturesSettings::OutputPinProper
 
 	if (bGenerateHeightMap)
 	{
-		PinProperties.Emplace(PCGGenerateLandscapeTextures::OutputHeightPinLabel, EPCGDataType::Texture, /*bAllowMultipleConnections=*/true, /*bInAllowMultipleData=*/false);
+		FPCGPinProperties& Pin = PinProperties.Emplace_GetRef(PCGGenerateLandscapeTextures::OutputHeightPinLabel, EPCGDataType::Texture);
+		Pin.bAllowMultipleData = false; // Must be set after pin properties constructed
 	}
 
 	if (bOutputTextureArray)
@@ -523,6 +524,7 @@ TArray<FPCGPinProperties> UPCGGenerateLandscapeTexturesSettings::OutputPinProper
 	}
 	else
 	{
+		// todo_pcg: Could make single data if grass map mode is "include" and only a single entry is specified.
 		PinProperties.Emplace(PCGGenerateLandscapeTextures::OutputGrassMapsPinLabel, EPCGDataType::Texture, /*bAllowMultipleConnections=*/true, /*bInAllowMultipleData=*/true);
 	}
 

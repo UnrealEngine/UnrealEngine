@@ -374,11 +374,21 @@ FPCGTextureDataProviderProxy::FPCGTextureDataProviderProxy(TWeakObjectPtr<UPCGTe
 
 bool FPCGTextureDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
+	FString* ReasonPtr = nullptr;
+#if !NO_LOGGING
+	FString Reason;
+	ReasonPtr = &Reason;
+#endif
+
 	for (const FPCGTextureBindingInfo& BindingInfo : BindingInfos)
 	{
-		if (!BindingInfo.IsValid())
+		if (!BindingInfo.IsValid(ReasonPtr))
 		{
 			UE_LOGF(LogPCG, Warning, "FPCGTextureDataProviderProxy invalid due to invalid texture binding.");
+			if (ReasonPtr)
+			{
+				UE_LOGF(LogPCG, Warning, "FPCGTextureDataProviderProxy: %ls.", **ReasonPtr);
+			}
 			return false;
 		}
 	}

@@ -62,7 +62,8 @@ TArray<FPCGPinProperties> UPCGSceneCaptureSettings::InputPinProperties() const
 TArray<FPCGPinProperties> UPCGSceneCaptureSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
-	Properties.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::RenderTarget, /*bInAllowMultipleConnections=*/true, /*bAllowMultipleData=*/false);
+	FPCGPinProperties& Pin = Properties.Emplace_GetRef(PCGPinConstants::DefaultOutputLabel, EPCGDataType::RenderTarget);
+	Pin.bAllowMultipleData = false; // Must be set after pin properties constructed
 
 	return Properties;
 }

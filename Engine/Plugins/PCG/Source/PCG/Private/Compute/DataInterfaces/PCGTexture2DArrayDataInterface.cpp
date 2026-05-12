@@ -228,7 +228,11 @@ void UPCGTexture2DArrayDataProvider::InitializeFromDataCollection(UPCGDataBindin
 	check(!GetDownstreamInputPinLabelAliases().IsEmpty());
 	const TArray<FPCGTaggedData> InputTaggedData = InBinding->GetInputDataCollection().GetInputsByPin(GetDownstreamInputPinLabelAliases()[0]);
 
-	if (!InputTaggedData.IsEmpty())
+	if (InputTaggedData.IsEmpty())
+	{
+		UE_LOGF(LogPCG, Warning, "UPCGTexture2DArrayDataProvider::InitializeFromDataCollection: No texture data found on pin '%ls' - upstream node may not have produced output.", *GetDownstreamInputPinLabelAliases()[0].ToString());
+	}
+	else
 	{
 		const FPCGTaggedData& TaggedData = InputTaggedData[0];
 		const UPCGTexture2DArrayData* TextureData = Cast<UPCGTexture2DArrayData>(TaggedData.Data);
@@ -266,9 +270,20 @@ void UPCGTexture2DArrayDataProvider::InitializeFromDataDescription(UPCGDataBindi
 
 bool FPCGTexture2DArrayDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	if (!Data.BindingInfo.IsValid())
+	FString* ReasonPtr = nullptr;
+#if !NO_LOGGING
+	FString Reason;
+	ReasonPtr = &Reason;
+#endif
+
+	if (!Data.BindingInfo.IsValid(ReasonPtr))
 	{
-		UE_LOGF(LogPCG, Warning, "FPCGTexture2DArrayDataProviderProxy invalid due to invalid texture binding.");
+		UE_LOGF(LogPCG, Warning, "FPCGTexture2DArrayDataProviderProxy: Invalid due to invalid texture binding.");
+		if (ReasonPtr)
+		{
+			UE_LOGF(LogPCG, Warning, "FPCGTexture2DArrayDataProviderProxy: %ls.", **ReasonPtr);
+		}
+
 		return false;
 	}
 
