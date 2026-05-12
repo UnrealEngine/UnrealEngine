@@ -127,6 +127,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnIdentityChanged, class UMetaHumanIdentity* InIdentity);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnVisualizeMeshChanged, class USkeletalMesh* InVisualizeMesh);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnVisualizeObjectChanged, class UObject* InVisualizeObject);
+	DECLARE_MULTICAST_DELEGATE(FOnSkeletonParamsChanged);
 	DECLARE_MULTICAST_DELEGATE_FourParams(FOnDepthChanged, float InDepthDataNear, float InDepthDataFar, float InDepthMeshNear, float InDepthMeshFar);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnFrameRangeChanged, int32 InStartFrame, int32 InEndFrame);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRealtimeAudioChanged, bool bInRealtimeAudio);
@@ -148,6 +149,7 @@ public:
 	UE_DEPRECATED(5.8, "This function is deprecated. Please use OnVisualizeObjectChanged instead.")
 	FOnVisualizeMeshChanged& OnVisualizeMeshChanged() { return OnVisualizeMeshChangedDelegate; }
 	FOnVisualizeObjectChanged& OnVisualizeObjectChanged() { return OnVisualizeObjectChangedDelegate; }
+	FOnSkeletonParamsChanged& OnSkeletonParamsChanged() { return OnSkeletonParamsChangedDelegate; }
 	FOnFrameRangeChanged& OnFrameRangeChanged() { return OnFrameRangeChangedDelegate; }
 	FOnRealtimeAudioChanged& OnRealtimeAudioChanged() { return OnRealtimeAudioChangedDelegate; }
 	FOnFrameProcessed& OnFrameProcessed() { return OnFrameProcessedDelegate; }
@@ -227,6 +229,15 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Visualization", meta = (GetAssetFilter = "ShouldFilterVisualizationObject"))
 	TObjectPtr<class UObject> VisualizationObject;
+
+	UPROPERTY(EditAnywhere, Category = "Visualization")
+	bool bShowSkeleton = true;
+
+	UPROPERTY(EditAnywhere, Category = "Visualization", meta = (EditCondition = "bShowSkeleton"))
+	FVector SkeletonOffset = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, Category = "Visualization", meta = (EditCondition = "bShowSkeleton"))
+	FColor SkeletonColor = FColor::Purple;
 
 	/** Head movement type */
 	UPROPERTY(EditAnywhere, Category = "Visualization")
@@ -579,6 +590,7 @@ private:
 	FOnIdentityChanged OnIdentityChangedDelegate;
 	FOnVisualizeMeshChanged OnVisualizeMeshChangedDelegate;
 	FOnVisualizeObjectChanged OnVisualizeObjectChangedDelegate;
+	FOnSkeletonParamsChanged OnSkeletonParamsChangedDelegate;
 	FOnFrameRangeChanged OnFrameRangeChangedDelegate;
 	FOnRealtimeAudioChanged OnRealtimeAudioChangedDelegate;
 	FOnFrameProcessed OnFrameProcessedDelegate;

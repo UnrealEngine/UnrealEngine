@@ -42,6 +42,8 @@ public:
 	virtual FRotator GetDebugRelativeRotation() const { return FRotator::ZeroRotator; }
 	virtual FVector GetCameraRelativeLocation() const { return FVector::ZeroVector; }
 
+	virtual void SetVisualizationSkeletalMeshParams(bool bInVisible, const FVector& InOffset, const FColor& InColor) { }
+
 	UPROPERTY()
 	TObjectPtr<class USkeletalMesh> SMPLXSkeletalMeshSkinned;
 
