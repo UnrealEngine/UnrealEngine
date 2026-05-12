@@ -1656,14 +1656,14 @@ bool FControlRigEditMode::GetCursor(EMouseCursor::Type& OutCursor) const
 	);
 	if (!HitProxy)
 	{
-		OutCursor = EMouseCursor::SlashedCircle;
+		OutCursor = EMouseCursor::Default;
 		return true;
 	}
 
 	const bool bSelectable = IsViewportHitProxySelectable(HitProxy);
 	if (!bSelectable)
 	{
-		OutCursor = EMouseCursor::SlashedCircle;
+		OutCursor = EMouseCursor::Default;
 		return true;
 	}
 

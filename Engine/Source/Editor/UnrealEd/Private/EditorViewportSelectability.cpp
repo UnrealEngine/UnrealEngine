@@ -483,7 +483,7 @@ void FEditorViewportSelectability::UpdateHoverFromHitProxy(HHitProxy* const InHi
 	}
 	else if (bSelectionLimited)
 	{
-		MouseCursor = EMouseCursor::SlashedCircle;
+		MouseCursor = EMouseCursor::Default;
 	}
 	else
 	{
