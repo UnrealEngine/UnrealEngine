@@ -137,12 +137,13 @@ void MainPixelShader(
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Input.FactoryInterpolants, SvPosition);
 	FPixelMaterialInputs PixelMaterialInputs;
 
-#if !TRANSLUCENCY_VELOCITY_FROM_DEPTH
-	float4 ScreenPosition = Input.PackedVelocityA;
-#else
+	// ScreenPosition used for material calculation cannot use Input.PackedVelocityA. Using Input.PackedVelocityA 
+	// will create +- 1 ULP of depth difference when compared to the logic in the basepass if PDO is use. It fails depth stencil equal test.
 	float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
-#endif
 
+#if !TRANSLUCENCY_VELOCITY_FROM_DEPTH
+	float4 ScreenPositionForVelocity = Input.PackedVelocityA;
+#endif
 
 #if USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS && !IS_NANITE_PASS
 	float3 TranslatedWorldPosition = SvPositionToResolvedTranslatedWorld(SvPosition);
@@ -152,7 +153,20 @@ void MainPixelShader(
 #endif
 
 #if OUTPUT_PIXEL_DEPTH_OFFSET
-	ApplyPixelDepthOffsetToMaterialParameters(MaterialParameters, PixelMaterialInputs, OutDepth);
+	float PixelDepthOffset = ApplyPixelDepthOffsetToMaterialParameters(MaterialParameters, PixelMaterialInputs, OutDepth);
+
+	#if !TRANSLUCENCY_VELOCITY_FROM_DEPTH
+	if (IsOrthoProjection(ResolvedView))
+	{
+		Input.PackedVelocityC.z += PixelDepthOffset;
+		ScreenPositionForVelocity.z += PixelDepthOffset;
+	}
+	else
+	{
+		Input.PackedVelocityC.w += PixelDepthOffset;
+		ScreenPositionForVelocity.w += PixelDepthOffset;
+	}
+	#endif
 
 	#if APPLE_DEPTH_BIAS_HACK
 	OutDepth -= APPLE_DEPTH_BIAS_VALUE;
@@ -245,14 +259,25 @@ void MainPixelShader(
 		float3 OffsetTranslatedWorldPosition = GetMaterialMotionVectorWorldOffset(MaterialParameters) + GetTranslatedWorldPosition(MaterialParameters);
 		float4 ClipPosition = mul(float4(OffsetTranslatedWorldPosition, 1.0f), ResolvedView.TranslatedWorldToClip);
 
+		#if OUTPUT_PIXEL_DEPTH_OFFSET
+		if (IsOrthoProjection(ResolvedView))
+		{
+			ClipPosition.z += PixelDepthOffset;
+		}
+		else
+		{
+			ClipPosition.w += PixelDepthOffset;
+		}
+		#endif
+
 		{
 			// Write the offset at the same time so that we can recover the actual velocity to previous frame.
-			OutMotionVectorWorldOffset = EncodeVelocityToTexture(Calculate3DVelocityOffset(ScreenPosition, ClipPosition), bHasPixelAnimationFlag, TemporalResponsiveness);
+			OutMotionVectorWorldOffset = EncodeVelocityToTexture(Calculate3DVelocityOffset(ScreenPositionForVelocity, ClipPosition), bHasPixelAnimationFlag, TemporalResponsiveness);
 
-			Velocity = Calculate3DVelocity(ScreenPosition, Input.PackedVelocityC);
+			Velocity = Calculate3DVelocity(ScreenPositionForVelocity, Input.PackedVelocityC);
 		}
 	#else	
-		Velocity = Calculate3DVelocity(ScreenPosition, Input.PackedVelocityC);
+		Velocity = Calculate3DVelocity(ScreenPositionForVelocity, Input.PackedVelocityC);
 	#endif // !VELOCITY_CLIPPED_DEPTH_PASS
 
 #if STEREO_MOTION_VECTORS
