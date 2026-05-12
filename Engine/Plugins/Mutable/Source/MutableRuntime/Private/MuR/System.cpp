@@ -1261,7 +1261,7 @@ namespace UE::Mutable::Private
 		// Generate the relevant parameters blob
 		FBitWriterResourceKey Blob(2048*8, true);
 
-		const TArray<FParameterDesc>& ParamDescs = Params.Model->GetProgram().Parameters;
+		const TArray<FParameterDesc>& ParamDescs = Program.Parameters;
 
 		// First make a mask with a bit for each relevant parameter. It will be on for parameters included in the blob.
 		// A parameter will be excluded from the blob if it has the default value, and no multivalues.
