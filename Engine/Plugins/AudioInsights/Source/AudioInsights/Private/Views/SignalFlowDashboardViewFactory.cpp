@@ -1030,7 +1030,7 @@ namespace UE::Audio::Insights
 		[
 			SAssignNew(GraphVerticalScrollBox, SSignalFlowScrollBox)
 			.Orientation(EOrientation::Orient_Vertical)
-			.ScrollBarAlwaysVisible(true)
+			.ScrollBarVisibility(EVisibility::Collapsed)
 
 			+ SScrollBox::Slot()
 			.FillSize(1.0f)
@@ -1039,7 +1039,7 @@ namespace UE::Audio::Insights
 			[
 				SAssignNew(GraphHorizontalScrollBox, SSignalFlowScrollBox)
 				.Orientation(EOrientation::Orient_Horizontal)
-				.ScrollBarAlwaysVisible(true)
+				.ScrollBarVisibility(EVisibility::Collapsed)
 
 				+ SScrollBox::Slot()
 				.FillSize(1.0f)

@@ -214,49 +214,36 @@ namespace UE::Audio::Insights
 		const TSharedPtr<SSignalFlowScrollBox> HorizontalScrollBoxPinned = HorizontalScrollBox.Get().Pin();
 		const TSharedPtr<SSignalFlowScrollBox> VerticalScrollBoxPinned = VerticalScrollBox.Get().Pin();
 
-		if (MouseEvent.IsControlDown())
+		bAnimateZoom = false;
+
+		const float OldZoomScaleFactor = ZoomScaleFactor;
+		ZoomScaleFactor = FMath::Clamp(ZoomScaleFactor + (MouseEvent.GetWheelDelta() * ZoomStepFactor), MinZoomScale, MaxZoomScale);
+
+		if (HorizontalScrollBoxPinned.IsValid() && VerticalScrollBoxPinned.IsValid())
 		{
-			bAnimateZoom = false;
+			const FVector2D MousePosInGraph = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 
-			const float OldZoomScaleFactor = ZoomScaleFactor;
-			ZoomScaleFactor = FMath::Clamp(ZoomScaleFactor + (MouseEvent.GetWheelDelta() * ZoomStepFactor), MinZoomScale, MaxZoomScale);
+			const FVector2D ViewportOffsetFraction(HorizontalScrollBoxPinned->GetViewOffsetFraction(), VerticalScrollBoxPinned->GetViewOffsetFraction());
+			const FVector2D ViewportPosInGraph = MyGeometry.GetLocalSize() * ViewportOffsetFraction;
+			const FVector2D MousePosInViewport = MousePosInGraph - ViewportPosInGraph;
 
-			if (HorizontalScrollBoxPinned.IsValid() && VerticalScrollBoxPinned.IsValid())
+			const float ZoomScaleRatio = ZoomScaleFactor / OldZoomScaleFactor;
+			const FVector2D CurrentScrollOffset(HorizontalScrollBoxPinned->GetScrollOffset(), VerticalScrollBoxPinned->GetScrollOffset());
+			const FVector2D NewScrollOffset = ((MousePosInViewport + CurrentScrollOffset) * ZoomScaleRatio) - MousePosInViewport;
+
+			HorizontalScrollBoxPinned->SetScrollOffset(FMath::Clamp(NewScrollOffset.X, 0.0f, HorizontalScrollBoxPinned->GetScrollOffsetOfEnd() * ZoomScaleRatio));
+			VerticalScrollBoxPinned->SetScrollOffset(FMath::Clamp(NewScrollOffset.Y, 0.0f, VerticalScrollBoxPinned->GetScrollOffsetOfEnd() * ZoomScaleRatio));
+
+			// Update padding after scroll correction so the desired size stays valid
+			// for the next layout pass at the new zoom level. Compensate scroll offset
+			// for the node position shift caused by the padding change.
+			if (!FMath::IsNearlyEqual(ZoomScaleFactor, OldZoomScaleFactor))
 			{
-				const FVector2D MousePosInGraph = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-
-				const FVector2D ViewportOffsetFraction(HorizontalScrollBoxPinned->GetViewOffsetFraction(), VerticalScrollBoxPinned->GetViewOffsetFraction());
-				const FVector2D ViewportPosInGraph = MyGeometry.GetLocalSize() * ViewportOffsetFraction;
-				const FVector2D MousePosInViewport = MousePosInGraph - ViewportPosInGraph;
-
-				const float ZoomScaleRatio = ZoomScaleFactor / OldZoomScaleFactor;
-				const FVector2D CurrentScrollOffset(HorizontalScrollBoxPinned->GetScrollOffset(), VerticalScrollBoxPinned->GetScrollOffset());
-				const FVector2D NewScrollOffset = ((MousePosInViewport + CurrentScrollOffset) * ZoomScaleRatio) - MousePosInViewport;
-
-				HorizontalScrollBoxPinned->SetScrollOffset(FMath::Clamp(NewScrollOffset.X, 0.0f, HorizontalScrollBoxPinned->GetScrollOffsetOfEnd() * ZoomScaleRatio));
-				VerticalScrollBoxPinned->SetScrollOffset(FMath::Clamp(NewScrollOffset.Y, 0.0f, VerticalScrollBoxPinned->GetScrollOffsetOfEnd() * ZoomScaleRatio));
-
-				// Update padding after scroll correction so the desired size stays valid
-				// for the next layout pass at the new zoom level. Compensate scroll offset
-				// for the node position shift caused by the padding change.
-				if (!FMath::IsNearlyEqual(ZoomScaleFactor, OldZoomScaleFactor))
-				{
-					ApplyContentPaddingAndCompensateScroll(HorizontalScrollBoxPinned, VerticalScrollBoxPinned);
-				}
+				ApplyContentPaddingAndCompensateScroll(HorizontalScrollBoxPinned, VerticalScrollBoxPinned);
 			}
-
-			return FReply::Handled();
-		}
-		else if (HorizontalScrollBoxPinned.IsValid() && MouseEvent.IsShiftDown())
-		{
-			return HorizontalScrollBoxPinned->OnMouseWheel(HorizontalScrollBoxPinned->GetPaintSpaceGeometry(), MouseEvent);
-		}
-		else if (VerticalScrollBoxPinned.IsValid())
-		{
-			return VerticalScrollBoxPinned->OnMouseWheel(VerticalScrollBoxPinned->GetPaintSpaceGeometry(), MouseEvent);
 		}
 
-		return FReply::Unhandled();
+		return FReply::Handled();
 	}
 
 	FReply SSignalFlowGraph::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
