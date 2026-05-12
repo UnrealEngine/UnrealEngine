@@ -366,7 +366,7 @@ FString FICUCultureImplementation::GetVariant() const
 
 bool FICUCultureImplementation::IsRightToLeft() const
 {
-#if WITH_ICU_V64
+#if WITH_ICU_V64 || WITH_ICU_V78
 	return ICULocale.isRightToLeft() != 0;
 #else
 	return false;
@@ -654,7 +654,7 @@ TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> FICUCultureImplementation
 
 TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> FICUCultureImplementation::GetDateTimeFormatter(const FString& CustomPattern, const FString& TimeZone)
 {
-#if WITH_ICU_V64
+#if WITH_ICU_V64 || WITH_ICU_V78
 	// createInstanceForSkeleton was added in ICU 55, so we need to make sure we're using a newer version of ICU (prior to ICU 64 we used ICU 53)
 	{
 		auto DateTimePatternToICUSkeleton = [](const TCHAR* Format) -> FString
@@ -723,7 +723,7 @@ TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> FICUCultureImplementation
 			return Formatter.ToSharedRef();
 		}
 	}
-#endif	// WITH_ICU_V64
+#endif	// WITH_ICU_V64 || WITH_ICU_V78
 
 	return GetDateTimeFormatter(EDateTimeStyle::Default, EDateTimeStyle::Default, TimeZone);
 }
@@ -776,7 +776,7 @@ FDecimalNumberFormattingRules ExtractNumberFormattingRulesFromICUDecimalFormatte
 	NewUEDecimalNumberFormattingRules.SecondaryGroupingSize			= (InICUDecimalFormat.getSecondaryGroupingSize() < 1) 
 																		? NewUEDecimalNumberFormattingRules.PrimaryGroupingSize 
 																		: static_cast<uint8>(InICUDecimalFormat.getSecondaryGroupingSize());
-#if WITH_ICU_V64
+#if WITH_ICU_V64 || WITH_ICU_V78
 	NewUEDecimalNumberFormattingRules.MinimumGroupingDigits			= static_cast<uint8>(FMath::Max(InICUDecimalFormat.getMinimumGroupingDigits(), 1));
 #endif
 
