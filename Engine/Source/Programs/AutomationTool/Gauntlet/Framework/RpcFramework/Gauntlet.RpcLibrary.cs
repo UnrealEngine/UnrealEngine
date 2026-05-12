@@ -11,6 +11,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using static Gauntlet.RpcLibrary;
 
@@ -447,6 +448,61 @@ namespace Gauntlet
 			{
 				throw new TestException(InTarget.LogError("CheckFEngineLoopInitComplete RPC failed due to an unhandled exception. Message: {0}, Stacktrace: {1}", Ex.Message, Ex.StackTrace));
 			}
+		}
+
+		public struct ScriptedBehaviorStatusResponse
+		{
+			public bool IsRunning { get; set; }
+			public string BehaviorName { get; set; }
+		}
+
+		private static JsonSerializerOptions DefaultSerializationOptions = new() { PropertyNameCaseInsensitive = true };
+
+		/// <summary>
+		/// Gets the status of scripted behavior currently running on the pawn
+		/// </summary>
+		/// <param name="InTarget">RPC Target to check</param>
+		/// <returns>ScriptedBehaviorStatusResponse with IsRunning status and BehaviorName</returns>
+		public static ScriptedBehaviorStatusResponse GetScriptedBehaviorStatus(RpcTarget InTarget)
+		{
+			const string RPCName = "ScriptedBehaviorStatus";
+			using HttpResponseMessage RpcResponse = RpcExecutor.CallRpc(InTarget, RPCName, 5000);
+
+			if (RpcResponse == null || !RpcResponse.IsSuccessStatusCode)
+			{
+				Log.Error(KnownLogEvents.Gauntlet_TestEvent, "RPC call {RPCName} failed", RPCName);
+				return new ScriptedBehaviorStatusResponse { IsRunning = false, BehaviorName = string.Empty };
+			}
+
+			string ResponseContent = RpcResponse.Content.ReadAsStringAsync().Result;
+			try
+			{
+				return System.Text.Json.JsonSerializer.Deserialize<ScriptedBehaviorStatusResponse>(ResponseContent, DefaultSerializationOptions);
+			}
+			catch(System.Text.Json.JsonException)
+			{
+				Log.Error(KnownLogEvents.Gauntlet_TestEvent, "RPC call {RPCName} failed, malformed JSON input", RPCName);
+			}
+			return new ScriptedBehaviorStatusResponse();
+		}
+
+		/// <summary>
+		/// Checks if the player cosmetic loadout has been set (cosmetic loadout change is done)
+		/// </summary>
+		/// <param name="InTarget">RPC Target to check</param>
+		/// <returns>True if cosmetic loadout is set, false otherwise</returns>
+		public static bool IsPlayerCosmeticSet(RpcTarget InTarget)
+		{
+			const string RPCName = "IsPlayerCosmeticSet";
+			using HttpResponseMessage RpcResponse = RpcExecutor.CallRpc(InTarget, RPCName, 5000);
+			SimpleResponse Response = GetSimpleResponse(RpcResponse);
+			if (Response is null || !Response.Succeeded)
+			{
+				Log.Error(KnownLogEvents.Gauntlet_TestEvent, "RPC call {RPCName} failed", RPCName);
+				return false;
+			}
+
+			return bool.TryParse(Response.Value, out bool bIsCosmeticSet) && bIsCosmeticSet;
 		}
 
 		/// <summary>
