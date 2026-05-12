@@ -294,8 +294,8 @@ static void OnEnableRawBodyExport(IConsoleVariable* InConsoleVariable)
 {
 	const bool bEnableRawBodyExport = InConsoleVariable->GetBool();
 
-	UEnum* EnumType = StaticEnum<EPerformanceExportBodyAnimationType>();
-	const int32 TargetIndex = EnumType->GetIndexByValue(static_cast<int64>(EPerformanceExportBodyAnimationType::Raw));
+	UEnum* EnumType = StaticEnum<EPerformanceExportSkeleton>();
+	const int32 TargetIndex = EnumType->GetIndexByValue(static_cast<int64>(EPerformanceExportSkeleton::Raw));
 
 	if (bEnableRawBodyExport)
 	{
@@ -402,7 +402,7 @@ public:
 			}
 
 			if (ExportAnimationSettings->bExportBody && 
-				ExportAnimationSettings->ExportBodyAnimationType != EPerformanceExportBodyAnimationType::TargetCompatible)
+				ExportAnimationSettings->ExportSkeleton != EPerformanceExportSkeleton::ExistingSkeleton)
 			{
 				return true;
 			}
@@ -765,12 +765,12 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 		if (InExportSettings->bExportBody)
 		{
 			USkeletalMesh* SkeletalMesh = nullptr;
-			if (InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::ActorCompatible)
+			if (InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::CreatedSkeleton)
 			{
 				if (!InExportSettings->SourceSkeletalMesh)
 				{
 					UE_LOGF(LogMetaHumanPerformance, Error,
-							"Cannot export ActorCompatible body animation: SourceSkeletalMesh is null. "
+							"Cannot export body animation to the Created Skeleton: SourceSkeletalMesh is null. "
 							"Populate InExportSettings->SourceSkeletalMesh before calling ExportAnimationSequence "
 							"(the editor toolkit does this automatically from the body tracker actor).");
 					return nullptr;
@@ -778,7 +778,7 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 
 				SkeletalMesh = InExportSettings->SourceSkeletalMesh;
 			}
-			else if (InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::Raw)
+			else if (InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::Raw)
 			{
 				if (!InExportSettings->SMPLSourceSkeletalMesh)
 				{
@@ -2499,7 +2499,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 		{
 			TMap<FString, TArray<FTransform>> BoneTransform;
 			if (InExportSettings->SourceSkeletalMesh && 
-				InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::TargetCompatible)
+				InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton)
 			{
 				// Retarget body animation from source body proportions to target
 				UIKRetargeter* BodyRetargeter = nullptr;
@@ -2544,7 +2544,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 				}
 			}
 			else if (InExportSettings->SourceSkeletalMesh && 
-					 InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::ActorCompatible)
+					 InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::CreatedSkeleton)
 			{
 				// Direct bone track write (no retargeting) - original path
 				for (int32 FrameIndex = ExportFrameRange.GetLowerBoundValue().Value; FrameIndex < ExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex)
@@ -2563,7 +2563,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 				}
 			}
 			else if (InExportSettings->SMPLSourceSkeletalMesh &&
-					 InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::Raw)
+					 InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::Raw)
 			{
 				for (int32 FrameIndex = ExportFrameRange.GetLowerBoundValue().Value; FrameIndex < ExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex)
 				{
@@ -2610,7 +2610,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 			}
 		}
 
-		if (InExportSettings->bRemoveRedundantKeys)
+		if (InExportSettings->bRemoveRedundantCurveKeys)
 		{
 			if (const IAnimationDataModel* DataModel = AnimSequence->GetDataModel())
 			{
@@ -2632,7 +2632,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 		AnimationController.CloseBracket(bShouldTransact);
 
 		if (InExportSettings->bExportBody &&
-			InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::TargetCompatible)
+			InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton)
 		{
 			USkeletalMesh* TargetBodyMesh = Cast<USkeletalMesh>(InExportSettings->TargetSkeletonOrSkeletalMesh);
 			AnimSequence->RetargetSource = NAME_None;

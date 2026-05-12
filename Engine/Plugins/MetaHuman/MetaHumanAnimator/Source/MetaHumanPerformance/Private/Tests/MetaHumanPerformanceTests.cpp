@@ -173,7 +173,7 @@ bool FMetaHumanPerformanceExportAnimationSequenceTest::RunTest(const FString& In
 	ExportAnimSettings->bShowExportDialog = false;
 	ExportAnimSettings->TargetSkeletonOrSkeletalMesh = FaceArchetypeSkeleton;
 	ExportAnimSettings->ExportRange = EPerformanceExportRange::ProcessingRange;
-	ExportAnimSettings->bRemoveRedundantKeys = false;
+	ExportAnimSettings->bRemoveRedundantCurveKeys = false;
 
 	// Export the animation sequence so we can compare the data in the Anim Sequence with the reference data
 	UAnimSequence* ExportedAnimSequence = UMetaHumanPerformanceExportUtils::ExportAnimationSequence(Performance, ExportAnimSettings);
@@ -220,7 +220,7 @@ bool FMetaHumanPerformanceExportAnimationSequenceTest::RunTest(const FString& In
 	
 
 	// Export with key reduction and check result matches
-	ExportAnimSettings->bRemoveRedundantKeys = true;
+	ExportAnimSettings->bRemoveRedundantCurveKeys = true;
 	ExportAnimSettings->PackagePath = FPackageName::GetLongPackagePath(Performance->GetPathName());
 	ExportAnimSettings->AssetName = TEXT("KeyReductionTest");
 	UAnimSequence* ExportedWithKeyReductionAnimSequence = UMetaHumanPerformanceExportUtils::ExportAnimationSequence(Performance, ExportAnimSettings);

@@ -140,7 +140,7 @@ void UMetaHumanBatchOperation::RunProcess(FMetaHumanBatchOperationContext& InCon
 	ExportMetaHuman = InContext.TargetMetaHuman.LoadSynchronous();
 	if (EnumHasAnyFlags(InContext.BatchStepsFlags, EBatchOperationStepsFlags::ExportAnimSequence) && !ExportSkeleton && !ExportSkeletalMesh)
 	{
-		UE_LOGF(LogMetaHumanBatch, Warning, "Batch speech to animation aborted. Unable to load skeleton or skeltal mesh needed to export anim sequence");
+		UE_LOGF(LogMetaHumanBatch, Warning, "Batch speech to animation aborted. Unable to load skeleton or skeletal mesh needed to export anim sequence");
 		NotifyResults(InContext, Progress, true);
 		return;
 	}
@@ -381,7 +381,7 @@ void UMetaHumanBatchOperation::ExportAnimationSequence(const FMetaHumanBatchOper
 		ExportSettings->bEnableHeadMovement = InContext.bEnableHeadMovement;
 		ExportSettings->TargetSkeletonOrSkeletalMesh = ExportSkeletalMesh ? Cast<UObject>(ExportSkeletalMesh) : Cast<UObject>(ExportSkeleton);
 		ExportSettings->CurveInterpolation = InContext.CurveInterpolation;
-		ExportSettings->bRemoveRedundantKeys = InContext.bRemoveRedundantKeys;
+		ExportSettings->bRemoveRedundantCurveKeys = InContext.bRemoveRedundantKeys;
 		ExportSettings->PackagePath = InContext.ExportedAssetNameRule.FolderPath;
 		ExportSettings->AssetName = ExportAssetName;
 
