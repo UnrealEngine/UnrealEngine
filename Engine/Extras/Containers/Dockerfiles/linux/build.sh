@@ -72,8 +72,17 @@ commonArgs=(
 	--build-arg "BUILDGRAPH_ARGS=${CONTAINER_BUILDGRAPH_ARGS}"
 	--secret 'id=username,src=username.txt'
 	--secret 'id=password,src=password.txt'
+	--secret 'id=IsBuildMachine,env=IsBuildMachine'
 	--secret 'id=UE_HORDE_URL,env=UE_HORDE_URL'
 	--secret 'id=UE_HORDE_TOKEN,env=UE_HORDE_TOKEN'
+	--secret 'id=UE_CloudDataCacheAccessToken,env=UE_CloudDataCacheAccessToken'
+	--secret 'id=UE_CloudDataCacheHost,env=UE_CloudDataCacheHost'
+	--secret 'id=UE_CloudDataCacheHttpVersion,env=UE_CloudDataCacheHttpVersion'
+	--secret 'id=UE_CloudDataCacheWriteOnly,env=UE_CloudDataCacheWriteOnly'
+	--secret 'id=UE_CloudPublishDescriptorHost,env=UE_CloudPublishDescriptorHost'
+	--secret 'id=UE_CloudPublishDescriptorHttpVersion,env=UE_CloudPublishDescriptorHttpVersion'
+	--secret 'id=UE_CloudPublishHost,env=UE_CloudPublishHost'
+	--secret 'id=UE_CloudPublishHttpVersion,env=UE_CloudPublishHttpVersion'
 	--platform linux/amd64
 	--progress=plain
 )
