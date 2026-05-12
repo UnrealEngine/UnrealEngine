@@ -577,7 +577,9 @@ bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBindin
 		return false;
 	}
 
-	if (!GetPinDescription())
+	TSharedPtr<const FPCGDataCollectionDesc> PinDesc = GetPinDescription();
+
+	if (!PinDesc)
 	{
 		UE_LOGF(LogPCG, Warning, "UPCGDataCollectionDataProvider: missing kernel pin data description. Kernel='%ls', output pin label='%ls'",
 			GetProducerKernel() ? *GetProducerKernel()->GetName() : TEXT("MISSING"),
@@ -588,8 +590,10 @@ bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBindin
 
 	if (!bBufferSizeValidated)
 	{
-		SizeBytes = PCGDataCollectionPackingHelpers::ComputePackedSizeBytes(GetPinDescription());
-		bIsBufferSizeValid = !PCGComputeHelpers::IsBufferSizeTooLarge(SizeBytes);
+		HeaderSizeBytes = PCGDataCollectionPackingHelpers::ComputePackedHeaderSizeBytes(PinDesc);
+		DataSizeBytes = PCGDataCollectionPackingHelpers::ComputePackedDataSizeBytes(PinDesc);
+
+		bIsBufferSizeValid = !PCGComputeHelpers::IsBufferSizeTooLarge(DataSizeBytes);
 
 		if (!bIsBufferSizeValid)
 		{
@@ -605,7 +609,7 @@ bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBindin
 		{
 			// Requires virtual input pin labels to pick the data items from the compute graph element's input data collection.
 			check(!GetDownstreamInputPinLabelAliases().IsEmpty());
-			DataAdaptor = MakeShared<FPCGDataUploadAdaptor>(InBinding, GetPinDescription(), GetDownstreamInputPinLabelAliases()[0]);
+			DataAdaptor = MakeShared<FPCGDataUploadAdaptor>(InBinding, PinDesc, GetDownstreamInputPinLabelAliases()[0]);
 		}
 
 		const bool bPreparationDone = !DataAdaptor || DataAdaptor->PrepareData_GameThread(GetProducerKernel(), GetProducerSettings());
@@ -653,7 +657,8 @@ FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy(
 	{
 		.DataProvider = this,
 		.PinDesc = GetPinDescription(),
-		.SizeBytes = SizeBytes,
+		.HeaderSizeBytes = HeaderSizeBytes,
+		.DataSizeBytes = DataSizeBytes,
 		.bIsBufferSizeValid = bIsBufferSizeValid,
 		.ExportMode = GetExportMode(),
 		.bZeroInitialize = bRequiresZeroInitialization,
@@ -672,7 +677,8 @@ void UPCGDataCollectionDataProvider::Reset()
 {
 	Super::Reset();
 
-	SizeBytes = 0;
+	HeaderSizeBytes = 0;
+	DataSizeBytes = 0;
 	bIsBufferSizeValid = false;
 	ElementCountMultiplier = 0;
 	bRequiresZeroInitialization = false;
@@ -681,7 +687,8 @@ void UPCGDataCollectionDataProvider::Reset()
 }
 
 FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(const FSetupParams& InParams)
-	: SizeBytes(InParams.SizeBytes)
+	: HeaderSizeBytes(InParams.HeaderSizeBytes)
+	, DataSizeBytes(InParams.DataSizeBytes)
 	, bIsBufferSizeValid(InParams.bIsBufferSizeValid)
 	, ExportMode(InParams.ExportMode)
 	, bZeroInitialize(InParams.bZeroInitialize)
@@ -770,10 +777,10 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 
 		BufferToGraphStringKeySRV = GetBufferToGraphStringKeySRV(GraphBuilder, NumRemappedStringKeys);
 
-		const uint32 HeaderSizeBytes = PCGDataCollectionPackingHelpers::ComputePackedHeaderSizeBytes(PinDesc);
-		const uint64 ElementDataSizeBytes = PCGDataCollectionPackingHelpers::ComputePackedDataSizeBytes(PinDesc);
 		// Element data buffer must be at least 4 bytes for a valid ByteAddressBuffer.
-		const uint64 ElementDataBufferSizeBytes = FMath::Max<uint64>(ElementDataSizeBytes, 4);
+		const uint64 DataBufferSizeBytes = FMath::Max<uint64>(DataSizeBytes, 4);
+
+		check(HeaderSizeBytes > 0 && DataBufferSizeBytes > 0);
 
 		// Header buffer (read-only SRV).
 		{
@@ -793,7 +800,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 
 		// Element data buffer (read-write UAV).
 		{
-			FRDGBufferDesc DataDesc = FRDGBufferDesc::CreateByteAddressDesc(ElementDataBufferSizeBytes);
+			FRDGBufferDesc DataDesc = FRDGBufferDesc::CreateByteAddressDesc(DataBufferSizeBytes);
 			if (ExportMode != EPCGExportMode::NoExport)
 			{
 				DataDesc.Usage |= BUF_SourceCopy;
@@ -812,7 +819,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 			else if (PCGSystemSwitches::CVarFuzzGPUMemory.GetValueOnAnyThread())
 			{
 				TArray<uint32> FuzzData;
-				FuzzData.SetNumUninitialized(ElementDataBufferSizeBytes / sizeof(uint32));
+				FuzzData.SetNumUninitialized(DataBufferSizeBytes / sizeof(uint32));
 
 				FRandomStream Rand(GFrameCounter);
 				for (uint32& Value : FuzzData)
@@ -833,7 +840,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 			const TRefCountPtr<FRDGPooledBuffer> ExportedDataBuffer = GraphBuilder.ConvertToExternalBuffer(Buffer);
 			GraphBuilder.SetBufferAccessFinal(Buffer, ERHIAccess::CopySrc);
 
-			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ExportedHeaderBuffer, HeaderSizeBytes, ExportedDataBuffer, DataProviderWeakPtr = DataProviderWeakPtr, PinDesc = PinDesc, OutputPinLabel = OutputPinLabel, ElementDataSizeBytes, ExportMode = ExportMode, OutputPinLabelAlias = OutputPinLabelAlias, GenerationCount = OriginatingGenerationCount]()
+			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ExportedHeaderBuffer, HeaderSizeBytes = HeaderSizeBytes, ExportedDataBuffer, DataProviderWeakPtr = DataProviderWeakPtr, PinDesc = PinDesc, OutputPinLabel = OutputPinLabel, DataSizeBytes = DataSizeBytes, ExportMode = ExportMode, OutputPinLabelAlias = OutputPinLabelAlias, GenerationCount = OriginatingGenerationCount]()
 			{
 				LLM_SCOPE_BYTAG(PCG);
 
@@ -860,7 +867,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 
 				if (Binding && Subsystem)
 				{
-					TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionOnGPU = MakeShared<FPCGProxyForGPUDataCollection>(ExportedHeaderBuffer, HeaderSizeBytes, ExportedDataBuffer, ElementDataSizeBytes, PinDesc, Binding->GetStringTable());
+					TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionOnGPU = MakeShared<FPCGProxyForGPUDataCollection>(ExportedHeaderBuffer, HeaderSizeBytes, ExportedDataBuffer, DataSizeBytes, PinDesc, Binding->GetStringTable());
 
 					for (int DataIndex = 0; DataIndex < PinDesc->GetDataDescriptions().Num(); ++DataIndex)
 					{

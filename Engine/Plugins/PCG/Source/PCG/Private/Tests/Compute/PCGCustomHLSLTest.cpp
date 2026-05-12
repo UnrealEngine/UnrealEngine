@@ -11,6 +11,7 @@
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Data/PCGBasePointData.h"
 #include "Elements/PCGCreatePoints.h"
+#include "Elements/PCGFilterByIndex.h"
 #include "Elements/PCGGather.h"
 #include "Helpers/PCGHelpers.h"
 
@@ -768,6 +769,65 @@ bool FPCGCustomHLSLNestedAttributeArgTest::RunTest(const FString& Parameters)
         }
         return bTestPassed;
     });
+}
+
+/**
+ * GPU test: AttributeSetProcessor receives a data collection with zero data items.
+ *
+ *   CreateAttributeSet (1 item) -> FilterDataByIndex (drops index 0 via OutsideFilter pin) ->
+ *   CustomHLSL AttributeSetProcessor (empty body) -> Gather
+ *
+ * Regression for CL 53569560: when an attribute set processor's input/output has zero data items,
+ * the data interface previously hit `check(SizeBytes > 0)` because ComputePackedSizeBytes() returned 0
+ * for an empty data collection (the AnyOf guard in PCGDataCollectionPacking.cpp skipped the header).
+ * The fix splits the size into HeaderSizeBytes/DataSizeBytes and clamps the data buffer allocation
+ * to a 4-byte minimum.
+ *
+ * Expected: graph completes with no crash, gather output has zero tagged data items.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+    FPCGCustomHLSLAttributeSetProcessorEmptyOutputTest,
+    FPCGTestBaseClass,
+    "Plugins.PCG.Compute.CustomHLSL.AttributeSetProcessorEmptyOutput",
+    PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGCustomHLSLAttributeSetProcessorEmptyOutputTest::RunTest(const FString& Parameters)
+{
+    FPCGGPUGraphTestRunner Runner;
+
+    // CreateAttributeSet: produces 1 data item with one attribute.
+    UPCGNode* CreateAttrNode = PCGTestsCommon::AddCreateAttributeSetNode(Runner.Graph, FName(TEXT("Value")), 42);
+
+    // FilterDataByIndex: select index 0 -> InsideFilter receives the only data item, OutsideFilter
+    // receives an empty data collection (zero data items). Wiring downstream nodes from OutsideFilter
+    // gives the GPU pipeline a zero-data-item input - the bug repro condition.
+    UPCGFilterByIndexSettings* FilterSettings = nullptr;
+    UPCGNode* FilterNode = Runner.Graph->AddNodeOfType<UPCGFilterByIndexSettings>(FilterSettings);
+    FilterSettings->SelectedIndices = TEXT("0");
+    FilterSettings->bInvertFilter = false;
+
+    // Empty AttributeSetProcessor: receives the zero-data-item collection, runs on GPU, produces
+    // zero-data-item output. Allocates the GPU data collection buffers - this is where the previous
+    // assert fired.
+    UPCGCustomHLSLSettings* ASPSettings = nullptr;
+    UPCGNode* ASPNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(ASPSettings);
+    ASPSettings->SetKernelType(EPCGKernelType::AttributeSetProcessor);
+
+    // Gather output collected by the test runner - readback should yield no tagged data items.
+    UPCGGatherSettings* GatherSettings = nullptr;
+    UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+
+    Runner.Graph->AddEdge(CreateAttrNode, PCGPinConstants::DefaultOutputLabel,    FilterNode, PCGPinConstants::DefaultInputLabel);
+    Runner.Graph->AddEdge(FilterNode,     PCGPinConstants::DefaultOutFilterLabel, ASPNode,    PCGPinConstants::DefaultInputLabel);
+    Runner.Graph->AddEdge(ASPNode,        PCGPinConstants::DefaultOutputLabel,    GatherNode, PCGPinConstants::DefaultInputLabel);
+
+    TArray<FPCGDataCollection> OutNodeData;
+    if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
+    {
+        return false;
+    }
+
+    return TestEqual(TEXT("Gather produced zero data items"), OutNodeData[0].TaggedData.Num(), 0);
 }
 
 #endif // WITH_EDITOR
