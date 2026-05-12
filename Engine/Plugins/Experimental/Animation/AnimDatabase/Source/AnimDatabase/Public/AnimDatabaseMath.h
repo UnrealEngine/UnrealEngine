@@ -46,6 +46,11 @@ namespace UE::AnimDatabase::Math
 	// Lerp/Inplace
 
 	UE_API void LerpToTargetInplace(
+		const TLearningArrayView<1, float> InOut,
+		const TLearningArrayView<1, const float> Target,
+		const float Alpha);
+
+	UE_API void LerpToTargetInplace(
 		const TLearningArrayView<2, float> InOut,
 		const TLearningArrayView<2, const float> Target,
 		const float Alpha);

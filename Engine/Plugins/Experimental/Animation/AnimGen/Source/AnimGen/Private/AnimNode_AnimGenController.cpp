@@ -132,12 +132,12 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 		PoseVector.SetNumUninitialized({ 1, PoseVectorSize });
 		UnnormalizedEncodedPoseVector.SetNumUninitialized({ 1, EncodedPoseVectorSize });
 		EncodedPoseVector.SetNumUninitialized({ 1, EncodedPoseVectorSize });
-		NextEncodedPoseVector.SetNumUninitialized({ 1, EncodedPoseVectorSize });
-		DenoiserInputVector.SetNumUninitialized({ 1, EncodedPoseVectorSize * 2 + 1 + EncodedControlVectorSize });
+		EncodedPoseVectorBlock.SetNumUninitialized({ 4, EncodedPoseVectorSize });
+		DenoiserInputVector.SetNumUninitialized({ 1, 5 * EncodedPoseVectorSize + EncodedControlVectorSize });
 		UE::Learning::Array::Zero(PoseVector);
 		UE::Learning::Array::Zero(UnnormalizedEncodedPoseVector);
 		UE::Learning::Array::Zero(EncodedPoseVector);
-		UE::Learning::Array::Zero(NextEncodedPoseVector);
+		UE::Learning::Array::Zero(EncodedPoseVectorBlock);
 		UE::Learning::Array::Zero(DenoiserInputVector);
 
 		// Pose Needs Reset
@@ -375,7 +375,6 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 		ActiveController->NormalizeEncodedPoseVectors(EncodedPoseVector, UnnormalizedEncodedPoseVector);
 		ActiveController->ClampNormalizedPoseVectorsInplace(EncodedPoseVector);
-		UE::Learning::Array::Copy(NextEncodedPoseVector, EncodedPoseVector);
 	}
 
 	// Evaluate Control Encoder
@@ -392,56 +391,75 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 	// Evaluate Denoiser
 
-	const float ControllerDeltaTime = 1.0 / FMath::Max(ActiveController->FrameRate.AsDecimal(), UE_SMALL_NUMBER);
-	const float SubsampleRate = FMath::Clamp(FMath::Max(DeltaTime, ControllerDeltaTime) * ActiveController->FrameRate.AsDecimal(), 1, 8);
-
-	UE::Learning::Array::Copy(NextEncodedPoseVector, EncodedPoseVector);
-
-	if (DenoiserInputVector.Num<1>() == LOD0Inference->GetInputSize() &&
-		DenoiserInputVector.Num<1>() == LOD1Inference->GetInputSize() &&
-		DenoiserInputVector.Num<1>() == LOD2Inference->GetInputSize() &&
-		EncodedPoseVectorSize == LOD0Inference->GetOutputSize() &&
-		EncodedPoseVectorSize == LOD1Inference->GetOutputSize() &&
-		EncodedPoseVectorSize == LOD2Inference->GetOutputSize())
+	if (DenoiserInputVector.Num() == LOD0Inference->GetInputSize() &&
+		DenoiserInputVector.Num() == LOD1Inference->GetInputSize() &&
+		DenoiserInputVector.Num() == LOD2Inference->GetInputSize() &&
+		EncodedPoseVectorBlock.Num() == LOD0Inference->GetOutputSize() &&
+		EncodedPoseVectorBlock.Num() == LOD1Inference->GetOutputSize() &&
+		EncodedPoseVectorBlock.Num() == LOD2Inference->GetOutputSize())
 	{
-		UE::Learning::Random::SampleClippedGaussianArray(NextEncodedPoseVector[0], RandomState, 0.0f, 1.0f, 3.0f);
-		ActiveController->ScaleSamplingNoiseInplace(NextEncodedPoseVector);
+		UE::Learning::Random::SampleClippedGaussianArray(EncodedPoseVectorBlock.Flatten(), RandomState, 0.0f, 1.0f, 3.0f);
+		ActiveController->ScaleSamplingNoiseInplace(EncodedPoseVectorBlock);
 
-		UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(0, EncodedPoseVectorSize), EncodedPoseVector[0]);
-		UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(EncodedPoseVectorSize, EncodedPoseVectorSize), NextEncodedPoseVector[0]);
-		UE::Learning::Array::Set(DenoiserInputVector[0].Slice(EncodedPoseVectorSize * 2, 1), (SubsampleRate - 1.0f) / 7.0f);
-		UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(EncodedPoseVectorSize * 2 + 1, EncodedControlVectorSize), EncodedControlVector[0]);
+		UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(0 * EncodedPoseVectorSize, EncodedPoseVectorSize), EncodedPoseVector[0]);
+		UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(1 * EncodedPoseVectorSize, EncodedPoseVectorSize), EncodedPoseVectorBlock[0]);
+		UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(2 * EncodedPoseVectorSize, EncodedPoseVectorSize), EncodedPoseVectorBlock[1]);
+		UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(3 * EncodedPoseVectorSize, EncodedPoseVectorSize), EncodedPoseVectorBlock[2]);
+		UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(4 * EncodedPoseVectorSize, EncodedPoseVectorSize), EncodedPoseVectorBlock[3]);
+		UE::Learning::Array::Copy(DenoiserInputVector[0].Slice(5 * EncodedPoseVectorSize, EncodedControlVectorSize), EncodedControlVector[0]);
 
 		switch (LODLevel)
 		{
 		default:
-		case 0: LOD0Inference->Evaluate(NextEncodedPoseVector, DenoiserInputVector); break;
-		case 1: LOD1Inference->Evaluate(NextEncodedPoseVector, DenoiserInputVector); break;
-		case 2: LOD2Inference->Evaluate(NextEncodedPoseVector, DenoiserInputVector); break;
+		case 0: LOD0Inference->Evaluate(TLearningArrayView<2, float>(EncodedPoseVectorBlock.GetData(), { 1, 4 * EncodedPoseVectorSize }), DenoiserInputVector); break;
+		case 1: LOD1Inference->Evaluate(TLearningArrayView<2, float>(EncodedPoseVectorBlock.GetData(), { 1, 4 * EncodedPoseVectorSize }), DenoiserInputVector); break;
+		case 2: LOD2Inference->Evaluate(TLearningArrayView<2, float>(EncodedPoseVectorBlock.GetData(), { 1, 4 * EncodedPoseVectorSize }), DenoiserInputVector); break;
 		}
 
-		ActiveController->ClampNormalizedPoseVectorsInplace(NextEncodedPoseVector);
-	}
-	else
-	{
-		UE::Learning::Array::Zero(NextEncodedPoseVector);
-	}
+		// Interpolate / Extrapolate using Delta Time
 
-	// Interpolate / Extrapolate using Delta Time Ratio
+		const float PoseIndex = DeltaTime * FMath::Max(ActiveController->FrameRate.AsDecimal(), UE_SMALL_NUMBER);
 
-	if (DeltaTime < ControllerDeltaTime)
-	{
-		UE::AnimDatabase::Math::LerpToTargetInplace(
-			EncodedPoseVector,
-			NextEncodedPoseVector,
-			DeltaTime * ActiveController->FrameRate.AsDecimal());
-	}
-	else
-	{
-		UE::Learning::Array::Copy(EncodedPoseVector, NextEncodedPoseVector);
-	}
+		if (PoseIndex <= 1.0f)
+		{
+			UE::AnimDatabase::Math::LerpToTargetInplace(
+				EncodedPoseVector[0],
+				EncodedPoseVectorBlock[0],
+				FMath::Clamp(PoseIndex, 0.0f, 1.0f));
+		}
+		else if (PoseIndex > 1.0f && PoseIndex <= 2.0f)
+		{
+			UE::AnimDatabase::Math::ArrayInterpolateLinear(
+				EncodedPoseVector[0],
+				EncodedPoseVectorBlock[0],
+				EncodedPoseVectorBlock[1],
+				FMath::Clamp(PoseIndex - 1.0f, 0.0f, 1.0f));
+		}
+		else if (PoseIndex > 2.0f && PoseIndex <= 4.0f)
+		{
+			UE::AnimDatabase::Math::ArrayInterpolateLinear(
+				EncodedPoseVector[0],
+				EncodedPoseVectorBlock[1],
+				EncodedPoseVectorBlock[2],
+				FMath::Clamp((PoseIndex - 2.0f) / 2.0f, 0.0f, 1.0f));
+		}
+		else if (PoseIndex > 4.0f && PoseIndex <= 8.0f)
+		{
+			UE::AnimDatabase::Math::ArrayInterpolateLinear(
+				EncodedPoseVector[0],
+				EncodedPoseVectorBlock[2],
+				EncodedPoseVectorBlock[3],
+				FMath::Clamp((PoseIndex - 4.0f) / 4.0f, 0.0f, 1.0f));
+		}
+		else
+		{
+			UE::Learning::Array::Copy(EncodedPoseVector[0], EncodedPoseVectorBlock[3]);
+		}
 
-	ActiveController->ClampNormalizedPoseVectorsInplace(EncodedPoseVector);
+		// Clamp in-place
+
+		ActiveController->ClampNormalizedPoseVectorsInplace(EncodedPoseVector);
+	}
 
 	// Evaluate Decoder
 

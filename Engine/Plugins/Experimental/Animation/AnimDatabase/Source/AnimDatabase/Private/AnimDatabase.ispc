@@ -1173,6 +1173,19 @@ export void AnimDatabaseLerpToTargetInplace(
 	}
 }
 
+export void AnimDatabaseArrayInterpolateLinear(
+	uniform float OutValues[],
+	uniform const float P0[],
+	uniform const float P1[],
+	uniform const float Alpha,
+	uniform const int Num)
+{
+	foreach(Idx = 0 ... Num)
+	{
+		OutValues[Idx] = Lerp(P0[Idx], P1[Idx], Alpha);
+	}
+}
+
 export void AnimDatabasePoseDampInplaceUsingVelocityIntegrationMix(
 	uniform float InOutBoneLocations[],
 	uniform float InOutBoneRotations[],
