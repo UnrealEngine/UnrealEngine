@@ -79996,6 +79996,8 @@
     <File Name="Engine/Content/Slate/Starship/Docking/pin.svg" Hash="18257ce9d2b714b6bf942a3be5064282689956ee" />
     <File Name="Engine/Content/Slate/Starship/Docking/show-tab-well.svg" Hash="10bd550aa53c9f76feafdc77d6275aea852a6d9e" />
     <File Name="Engine/Content/Slate/Starship/Insights/AllTracks_20.svg" Hash="21a8a5c9e80b7e1742bf1b68adcc698925a69005" />
+    <File Name="Engine/Content/Slate/Starship/Insights/Annotation.svg" Hash="645acd81607ebc3fc484aaf8eb109442fbe0ba45" />
+    <File Name="Engine/Content/Slate/Starship/Insights/Annotation_20.svg" Hash="90f760e19697ea7df8748dd64f332cace29ef291" />
     <File Name="Engine/Content/Slate/Starship/Insights/AutoScrollDown_20.svg" Hash="12cc19942233952051a3b15bb706295c74035c8f" />
     <File Name="Engine/Content/Slate/Starship/Insights/AutoScrollRight_20.svg" Hash="2558188e7b747963a24c7471631bd1dab271a93d" />
     <File Name="Engine/Content/Slate/Starship/Insights/BudgetSettings.svg" Hash="cccbc3be60ddfba5c346c2e491671a709eaf20f6" />
@@ -168480,6 +168482,7 @@
     <Blob Hash="6459f0868cdb5dcc5aa395796038e4f6b6621e4e" Size="8256" PackHash="c2b456ce1be4583c8b85906bf2347663e2536151" PackOffset="767596" />
     <Blob Hash="645a45d531378e8e1ee3be4b3892c9a918ba9f81" Size="1392" PackHash="f7289db17de270a798d6f73dc8a8998764e56263" PackOffset="1638479" />
     <Blob Hash="645a8071fbc4660000406f347691945c39a490ad" Size="1532" PackHash="0ccd492cfbb896cad3c6f4a248652badfd7a1c7c" PackOffset="1820672" />
+    <Blob Hash="645acd81607ebc3fc484aaf8eb109442fbe0ba45" Size="154" PackHash="39b0867ce4676386083a90ee5639dffaf91f89d1" PackOffset="8" />
     <Blob Hash="645c1a80cacfd3b8396966e6258df6881c774001" Size="117378" PackHash="9cd674dc324d4622ee9773e63496443f1f69bc33" PackOffset="1638986" />
     <Blob Hash="645c3481c212389eaa31f4ed7f7eafdeddf2cf6a" Size="1286" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="252135" />
     <Blob Hash="645c48f5ee46f5f56ef33c45a2047fe8ca09f6dd" Size="15624" PackHash="23668dcedbe04efda51ebd6844f571ea55ed0118" PackOffset="1289584" />
@@ -183798,6 +183801,7 @@
     <Blob Hash="90f38c912bc82ee900fb83c1c70dfd54384b9300" Size="41272" PackHash="9efae61f2639833e54edae2e5bfac9358f8ad556" PackOffset="2006600" />
     <Blob Hash="90f497d6b0a4702cbee51d137266f12e9b1c2cf0" Size="18696" PackHash="78cd8ab516c5a0eccbaceca241ee540a92d3489c" PackOffset="1992400" />
     <Blob Hash="90f5b53f1d289d85e7a089e29d1cd9af95756665" Size="985326" PackHash="f5fd17841c9b4de0d2426496567161abd7e7c51b" PackOffset="260914" />
+    <Blob Hash="90f760e19697ea7df8748dd64f332cace29ef291" Size="176" PackHash="39b0867ce4676386083a90ee5639dffaf91f89d1" PackOffset="162" />
     <Blob Hash="90f809c8d3e5b62d0695705422bc81df847e7ea2" Size="44848" PackHash="a3d6aeec1604665bde2ade50ba3742e655b0390c" PackOffset="896120" />
     <Blob Hash="90f92d8c3d2f09b3c4e51bbb681ecb0d22e7ff6e" Size="199504" PackHash="2ca86ea9b9181a6c49fe0923987c1819562a073d" PackOffset="1704448" />
     <Blob Hash="90f986c71980e886e4fc3528b0fb8baaad4ea40d" Size="38505" PackHash="81521bec36843476685b16941cc219fe65a558d9" PackOffset="1501369" />
@@ -224750,6 +224754,7 @@
     <Pack Hash="399e090de4b5f0b1e712b17b42533407cd2eb9db" Size="26571432" CompressedSize="5534478" RemotePath="UnrealEngine-48769024" />
     <Pack Hash="39a7e42b22baa9c11954686f70ae45f1288455f9" Size="5898878" CompressedSize="719346" RemotePath="UnrealEngine-45438761" />
     <Pack Hash="39ac95172addda46b0812f287c1fc88352caa80b" Size="1701770" CompressedSize="1496927" RemotePath="UnrealEngine-25328963" />
+    <Pack Hash="39b0867ce4676386083a90ee5639dffaf91f89d1" Size="338" CompressedSize="214" RemotePath="UnrealEngine-53562947" />
     <Pack Hash="39b62dffb42efb9331f32e33a691862d0f563995" Size="1809444" CompressedSize="374292" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="39c7d29917cd0c0c10fffcc590375487c6beef17" Size="6471634" CompressedSize="2080393" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="39cc60f8312a4091161b7415a9041419ba46fd20" Size="40348144" CompressedSize="40305376" RemotePath="UnrealEngine-41788634" />

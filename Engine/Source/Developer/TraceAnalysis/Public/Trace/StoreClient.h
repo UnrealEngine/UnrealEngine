@@ -44,6 +44,7 @@ public:
 		UE_API uint64						GetSize() const;
 		UE_API uint64						GetTimestamp() const;
 		UE_API FUtf8StringView				GetUri() const;
+		UE_API FUtf8StringView				GetMetadataUri() const;
 	};
 
 	struct FTraceData

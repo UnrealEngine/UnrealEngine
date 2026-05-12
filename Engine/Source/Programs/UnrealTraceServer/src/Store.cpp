@@ -287,6 +287,15 @@ FStore::FTrace::FTrace(const FPath& InPath)
 #endif
 	Timestamp += FsToUnrealEpochBiasSeconds;
 	Timestamp *= 10'000'000;
+
+	// Check for .utrace.ini sidecar file
+	FPath SidecarPath = Path;
+	SidecarPath += ".ini"; // e.g., /path/MyTrace.utrace.ini
+	std::error_code SidecarEc;
+	if (std::filesystem::exists(SidecarPath, SidecarEc))
+	{
+		MetadataPath = SidecarPath;
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -319,6 +328,22 @@ uint64 FStore::FTrace::GetSize() const
 uint64 FStore::FTrace::GetTimestamp() const
 {
 	return Timestamp;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FStore::FTrace::HasMetadata() const
+{
+	return !MetadataPath.empty();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FString FStore::FTrace::GetMetadataUri() const
+{
+	if (MetadataPath.empty())
+	{
+		return FString();
+	}
+	return fs::ToFString(MetadataPath);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
