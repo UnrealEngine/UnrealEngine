@@ -229,16 +229,23 @@ void FMediaStreamCustomization::AddCacheCategory(IDetailLayoutBuilder& InDetailB
 		return;
 	}
 
+	TSharedPtr<IPropertyHandle> UseLocalCacheHandle = PlayerConfigHandle->GetChildHandle("bUseLocalCache");
 	TSharedPtr<IPropertyHandle> CacheAheadHandle = PlayerConfigHandle->GetChildHandle("CacheAhead");
 	TSharedPtr<IPropertyHandle> CacheBehindHandle = PlayerConfigHandle->GetChildHandle("CacheBehind");
 	TSharedPtr<IPropertyHandle> CacheBehindGameHandle = PlayerConfigHandle->GetChildHandle("CacheBehindGame");
 
-	if (!CacheAheadHandle.IsValid() && !CacheBehindHandle.IsValid() && !CacheBehindGameHandle.IsValid())
+	if (!UseLocalCacheHandle.IsValid() && !CacheAheadHandle.IsValid() && !CacheBehindHandle.IsValid() && !CacheBehindGameHandle.IsValid())
 	{
 		return;
 	}
 
 	IDetailCategoryBuilder& MediaCacheCategory = InDetailBuilder.EditCategory("Media Cache");
+
+	if (UseLocalCacheHandle.IsValid())
+	{
+		UseLocalCacheHandle->MarkHiddenByCustomization();
+		MediaCacheCategory.AddProperty(UseLocalCacheHandle);
+	}
 
 	if (CacheAheadHandle.IsValid())
 	{

@@ -4,6 +4,7 @@
 
 #include "MediaPlayer.h"
 #include "MediaPlayerFacade.h"
+#include "MediaPlayerOptions.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MediaStreamPlayerConfig)
 
@@ -25,7 +26,8 @@ bool FMediaStreamPlayerConfig::operator==(const FMediaStreamPlayerConfig& InOthe
 		&& bShuffle == InOther.bShuffle
 		&& CacheAhead == InOther.CacheAhead
 		&& CacheBehind == InOther.CacheBehind
-		&& CacheBehindGame == InOther.CacheBehindGame;
+		&& CacheBehindGame == InOther.CacheBehindGame
+		&& bUseLocalCache == InOther.bUseLocalCache;
 }
 
 FMediaPlayerOptions FMediaStreamPlayerConfig::CreateOptions(const FTimespan& InStartTime, const TMap<FName, FVariant>& InCustomOptions) const
@@ -37,7 +39,15 @@ FMediaPlayerOptions FMediaStreamPlayerConfig::CreateOptions(const FTimespan& InS
 	Options.SeekTimeType = EMediaPlayerOptionSeekTimeType::RelativeToStartTime;
 	Options.PlayOnOpen = bPlayOnOpen ? EMediaPlayerOptionBooleanOverride::Enabled : EMediaPlayerOptionBooleanOverride::Disabled;
 	Options.Loop = bLooping ? EMediaPlayerOptionBooleanOverride::Enabled : EMediaPlayerOptionBooleanOverride::Disabled;
-	Options.InternalCustomOptions = InCustomOptions;
+
+	// ImgMediaPlayer reads its smart-cache settings from InternalCustomOptions; reuse CacheAhead
+	// as the look-ahead window so a single config field drives both the generic UMediaPlayer
+	// cache and the ImgMedia per-player cache.
+	Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ImgMediaSmartCacheEnabled(), FVariant(bUseLocalCache));
+	Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ImgMediaSmartCacheTimeToLookAhead(), FVariant(static_cast<double>(CacheAhead)));
+
+	// Caller-provided extras win on key collision.
+	Options.InternalCustomOptions.Append(InCustomOptions);
 
 	return Options;
 }
