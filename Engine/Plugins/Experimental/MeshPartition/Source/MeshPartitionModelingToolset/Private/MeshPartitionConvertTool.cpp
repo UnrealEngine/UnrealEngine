@@ -126,6 +126,8 @@ void UConvertTool::Shutdown(EToolShutdownType InShutdownType)
 {
 	if (InShutdownType == EToolShutdownType::Accept)
 	{
+		GetToolManager()->BeginUndoTransaction(LOCTEXT("MeshPartitionConvertTransaction", "Convert to Mesh Partition"));
+
 		AActor* TargetActor = UE::ToolTarget::GetTargetActor(Target);
 		
 		FComponentMaterialSet MaterialSet = UE::ToolTarget::GetMaterialSet(Target);
@@ -150,7 +152,7 @@ void UConvertTool::Shutdown(EToolShutdownType InShutdownType)
 		else
 		{
 			MegaMesh = TargetWorld->SpawnActor<AMeshPartition>(AMeshPartition::StaticClass(), FTransform::Identity);
-			MegaMeshEditorComponent = NewObject<UMeshPartitionEditorComponent>(MegaMesh, UMeshPartitionEditorComponent::StaticClass(), TEXT("MegaMeshEditorComponent"));
+			MegaMeshEditorComponent = NewObject<UMeshPartitionEditorComponent>(MegaMesh, UMeshPartitionEditorComponent::StaticClass(), TEXT("MegaMeshEditorComponent"), RF_Transactional);
 			MegaMesh->SetMeshPartitionComponent(MegaMeshEditorComponent);
 
 			if (CreateProperties->NewMegaMeshDefinition != nullptr)
@@ -193,6 +195,8 @@ void UConvertTool::Shutdown(EToolShutdownType InShutdownType)
 		MegaMeshEditorComponent->OnBoundsChanged(TotalBounds, EChangeType::StateChange);
 
 		TargetWorld->DestroyActor(TargetActor);
+
+		GetToolManager()->EndUndoTransaction();
 	}
 	
 	SplitProperties->SaveProperties(this);

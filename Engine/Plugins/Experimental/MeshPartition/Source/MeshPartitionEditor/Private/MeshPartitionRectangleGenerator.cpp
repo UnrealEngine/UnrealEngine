@@ -526,7 +526,7 @@ bool FMegaMeshRectangleGenerator::Generate(FPackageSourceControlHelper* InSource
 	if (!ExistingMegaMesh)
 	{
 		MegaMesh = World->SpawnActor<AMeshPartition>(AMeshPartition::StaticClass(), FTransform::Identity);
-		MeshPartitionEditorComponent = NewObject<UMeshPartitionEditorComponent>(MegaMesh, UMeshPartitionEditorComponent::StaticClass(), TEXT("MegaMeshEditorComponent"));
+		MeshPartitionEditorComponent = NewObject<UMeshPartitionEditorComponent>(MegaMesh, UMeshPartitionEditorComponent::StaticClass(), TEXT("MegaMeshEditorComponent"), RF_Transactional);
 		MegaMesh->SetMeshPartitionComponent(MeshPartitionEditorComponent);
 		MeshPartitionEditorComponent->RegisterComponent();
 		

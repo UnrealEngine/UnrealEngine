@@ -233,7 +233,7 @@ bool FHeightmapImporter::Import(FPackageSourceControlHelper* InSourceControlHelp
 	// Spawn and save the MegaMesh actor
 	{
 		MegaMesh = Params.World->SpawnActor<AMeshPartition>(AMeshPartition::StaticClass(), FTransform::Identity);
-		MegaMeshEditorComponent = NewObject<UMeshPartitionEditorComponent>(MegaMesh, UMeshPartitionEditorComponent::StaticClass(), TEXT("MegaMeshEditorComponent"));
+		MegaMeshEditorComponent = NewObject<UMeshPartitionEditorComponent>(MegaMesh, UMeshPartitionEditorComponent::StaticClass(), TEXT("MegaMeshEditorComponent"), RF_Transactional);
 		MegaMesh->SetMeshPartitionComponent(MegaMeshEditorComponent);
 
 		if (Params.bSaveAndUnload)

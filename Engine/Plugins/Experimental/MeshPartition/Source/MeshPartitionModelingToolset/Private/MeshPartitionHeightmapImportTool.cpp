@@ -2,6 +2,7 @@
 
 #include "MeshPartitionHeightmapImportTool.h"
 
+#include "Editor.h"
 #include "InteractiveToolManager.h"
 #include "MeshPartitionHeightmapImporter.h"
 #include "PackageSourceControlHelper.h"
@@ -101,12 +102,30 @@ void UHeightmapImportTool::Shutdown(EToolShutdownType InShutdownType)
 
 	Properties->SaveProperties(this);
 
+	// Save-and-unload writes packages and unloads actors, which isn't reversible by undo.
+	// Skip the transaction wrap and reset the undo buffer afterwards instead, to not leave stranded assets on disk.
+	const bool bSaveAndUnload = Properties->bSaveAndUnload;
+
+	if (!bSaveAndUnload)
+	{
+		GetToolManager()->BeginUndoTransaction(LOCTEXT("MeshPartitionHeightmapImportTransaction", "Import Heightmap to Mesh Partition"));
+	}
+
 	MeshPartition::FHeightmapImporter Importer(GetParams());
 
 	FPackageSourceControlHelper SourceControlHelper;
 	if (!Importer.Import(&SourceControlHelper))
 	{
 		GetToolManager()->DisplayMessage(Importer.GetErrorText(), EToolMessageLevel::UserError);
+	}
+
+	if (!bSaveAndUnload)
+	{
+		GetToolManager()->EndUndoTransaction();
+	}
+	else if (GEditor)
+	{
+		GEditor->ResetTransaction(LOCTEXT("MeshPartitionHeightmapImportResetTransaction", "Import Heightmap to Mesh Partition (Save and Unload)"));
 	}
 }
 
