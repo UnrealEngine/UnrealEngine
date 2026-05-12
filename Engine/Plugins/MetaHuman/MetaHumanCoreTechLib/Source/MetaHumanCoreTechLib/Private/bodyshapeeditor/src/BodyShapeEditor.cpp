@@ -5123,6 +5123,7 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
         // so the safest thing is to re-solve the identity against the saved mesh in
         // the new control space. pose_driver_* stays locked so the solve only touches
         // shape + rigid.
+        bool bRefitted = false;
         const bool controlLayoutChanged = (savedGuiControlCount != m->poseLogic->NumGUIControls());
         if (state->m->ModelVersion != m->ModelVersion || controlLayoutChanged)
         {
@@ -5139,6 +5140,7 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
             }
             state->SetLockedControlIndices(poseIndices);           
             SolveForTemplateMesh(*state, vertices, options);
+            bRefitted = true;
             state->ClearLockedControls();
 
             SetNeutralMesh(*state, vertices);
@@ -5180,7 +5182,7 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
             state->m->faceState = m->facePatchBlendModel->CreateState();
         }
 
-        if (Version > 11)
+        if (Version > 11 && !bRefitted)
         {
             archive(state->m->ScaleFactor);
         }
@@ -5876,6 +5878,7 @@ void BodyShapeEditor::SetCustomGeometryToState(State& State, std::shared_ptr<con
             State.m->RigMeshes[lod].CalculateVertexNormals(false, VertexNormalComputationType::AreaWeighted, /*stableNormalize=*/true, m->threadPool.get());
         }
         State.m->JointBindMatrices = Geometry->GetBindMatrices();
+    	State.m->WorldMatrices = Geometry->GetBindMatrices();
     }
 }
 
