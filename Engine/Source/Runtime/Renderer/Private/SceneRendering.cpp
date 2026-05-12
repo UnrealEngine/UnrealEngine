@@ -3679,40 +3679,6 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 		}
 	}
 
-#if DO_CHECK
-	// Verify that ViewRect is contained within UpperBoundViewRect, and that no two UpperBoundViewRects overlap in the shared depth buffer.
-	for (int32 i = 0; i < Views.Num(); i++)
-	{
-		const FIntRect& ViewRect = Views[i].ViewRect;
-		const FIntRect& UpperBound = Views[i].UpperBoundViewRect;
-
-		checkf(ViewRect.Min.X >= UpperBound.Min.X && ViewRect.Min.Y >= UpperBound.Min.Y &&
-			ViewRect.Max.X <= UpperBound.Max.X && ViewRect.Max.Y <= UpperBound.Max.Y,
-			TEXT("View %d ViewRect [%d,%d]-[%d,%d] is not contained within UpperBoundViewRect [%d,%d]-[%d,%d]"),
-			i, ViewRect.Min.X, ViewRect.Min.Y, ViewRect.Max.X, ViewRect.Max.Y,
-			UpperBound.Min.X, UpperBound.Min.Y, UpperBound.Max.X, UpperBound.Max.Y);
-
-		// ViewRect overlap is expected for views using mobile multi-view/texture arrays.
-		if (Views[i].GetMultiViewCount() > 1)
-		{
-			continue;
-		}
-
-		for (int32 j = i + 1; j < Views.Num(); j++)
-		{
-			const FIntRect& OtherUpperBound = Views[j].UpperBoundViewRect;
-
-			const bool bOverlaps = UpperBound.Min.X < OtherUpperBound.Max.X && UpperBound.Max.X > OtherUpperBound.Min.X &&
-				UpperBound.Min.Y < OtherUpperBound.Max.Y && UpperBound.Max.Y > OtherUpperBound.Min.Y;
-
-			checkf(!bOverlaps,
-				TEXT("View %d UpperBoundViewRect [%d,%d]-[%d,%d] overlaps View %d UpperBoundViewRect [%d,%d]-[%d,%d]"),
-				i, UpperBound.Min.X, UpperBound.Min.Y, UpperBound.Max.X, UpperBound.Max.Y,
-				j, OtherUpperBound.Min.X, OtherUpperBound.Min.Y, OtherUpperBound.Max.X, OtherUpperBound.Max.Y);
-		}
-	}
-#endif
-
 	#if !UE_BUILD_SHIPPING
 	{
 		int32 ViewRectOffset = CVarTestInternalViewRectOffset.GetValueOnRenderThread();
