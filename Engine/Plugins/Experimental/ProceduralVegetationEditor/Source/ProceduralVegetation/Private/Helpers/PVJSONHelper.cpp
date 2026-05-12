@@ -660,6 +660,10 @@ namespace PV::JSON
 
 			ScaleArray[PointIndex] = Scale;
 		}
+
+		// We have had issues with incorrectly generated budNumbers and branchSourceBudNumbers in the imported json, 
+		// so always re-compute the bud numbers as it's a relatively cheap operation.
+		PV::AttributesHelper::ComputeBudNumbers(Collection);
 		
 		AddGrowthMissingData(Collection);
 		
