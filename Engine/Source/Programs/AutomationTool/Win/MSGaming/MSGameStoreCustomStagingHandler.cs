@@ -164,7 +164,7 @@ public class MSGameStoreCustomStagingHandler : CustomStagingHandler
 				DirectoryReference RootPackagePath = DirectoryReference.Combine(SC.ProjectRoot, "Saved", "Packages", SC.StageTargetPlatform.GetCookPlatform(false, Params.Client), PackageOutputPathFragment);
 				if (Params.HasCreateReleaseVersion)
 				{
-					RootPackagePath = DirectoryReference.FromString(Params.GetCreateReleaseVersionPath(SC, Params.Client));
+					RootPackagePath = DirectoryReference.Combine(DirectoryReference.FromString(Params.GetCreateReleaseVersionPath(SC, Params.Client)), PackageOutputPathFragment);
 				}
 				foreach (var Config in SC.StageTargetConfigurations)
 				{

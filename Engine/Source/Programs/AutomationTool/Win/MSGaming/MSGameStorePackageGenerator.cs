@@ -94,9 +94,9 @@ namespace AutomationUtils.GDK
 		}
 
 
-		protected override void PackageInternal(ProjectParams Params, DeploymentContext SC, DirectoryReference PackagePath, FileReference LayoutPath, DirectoryReference SourceFolder, ILogger Logger, string DLCPackage, UnrealTargetConfiguration? OnlyConfig = null)
+		protected override void PackageInternal(ProjectParams Params, DeploymentContext SC, DirectoryReference PackagePath, FileReference LayoutPath, DirectoryReference SourceFolder, ILogger Logger, string DLCPackage, UnrealTargetConfiguration? OnlyConfig = null, string PackageOutputPathFragment = "")
 		{
-			base.PackageInternal(Params, SC, PackagePath, LayoutPath, SourceFolder, Logger, DLCPackage, OnlyConfig);
+			base.PackageInternal(Params, SC, PackagePath, LayoutPath, SourceFolder, Logger, DLCPackage, OnlyConfig, PackageOutputPathFragment);
 			GenerateInstallBatchFile(PackagePath, Params, SC, (DLCPackage != null) );
 		}
 
