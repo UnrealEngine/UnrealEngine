@@ -428,6 +428,34 @@ const FObjectInfo* FObjectProvider::FindObject(uint32 SnapshotId, FStringView Na
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+uint32 FObjectProvider::GetCurrentSnapshotObjectCount() const
+{
+	ReadAccessCheck();
+
+	if (CurrentSnapshot)
+	{
+		return CurrentSnapshot->GetObjectArrayNum();
+	}
+
+	return 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+uint32 FObjectProvider::GetCurrentSnapshotTotalObjectCount() const
+{
+	ReadAccessCheck();
+
+	if (CurrentSnapshot)
+	{
+		return CurrentSnapshot->GetTracedObjectArrayNum();
+	}
+
+	return 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 uint32 FObjectProvider::GetNumSnapshots() const
 {
 	ReadAccessCheck();
@@ -458,6 +486,15 @@ const IObjectSnapshot* FObjectProvider::GetSnapshot(uint32 SnapshotId) const
 	ReadAccessCheck();
 
 	return (SnapshotId < uint32(Snapshots.Num())) ? Snapshots[SnapshotId] : nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FObjectProvider::IsCurrentSnapshotValid() const
+{
+	ReadAccessCheck();
+
+	return CurrentSnapshot != nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

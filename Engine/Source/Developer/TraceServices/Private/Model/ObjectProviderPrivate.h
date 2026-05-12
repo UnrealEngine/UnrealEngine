@@ -116,9 +116,12 @@ public:
 	virtual void EnumerateObjects(uint32 SnapshotId, TFunctionRef<bool(const FObjectInfo&)> Callback) const override;
 	virtual const FObjectInfo* GetObject(uint32 SnapshotId, uint32 ObjectId) const override;
 	virtual const FObjectInfo* FindObject(uint32 SnapshotId, FStringView Name) const override;
+	virtual uint32 GetCurrentSnapshotObjectCount() const override;
+	virtual uint32 GetCurrentSnapshotTotalObjectCount() const override;
 	virtual uint32 GetNumSnapshots() const override;
 	virtual void EnumerateSnapshots(TFunctionRef<bool(const IObjectSnapshot&)> Callback) const override;
 	virtual const IObjectSnapshot* GetSnapshot(uint32 SnapshotId) const override;
+	virtual bool IsCurrentSnapshotValid() const override;
 	virtual const IObjectSnapshot* GetLowerBoundSnapshot(double Time) const override;
 
 	//////////////////////////////////////////////////
