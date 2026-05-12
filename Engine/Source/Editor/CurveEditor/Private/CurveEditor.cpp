@@ -1015,20 +1015,25 @@ void FCurveEditor::SnapToSelectedKey()
 void FCurveEditor::SelectAllKeys()
 {
 	const UE::CurveEditor::FScopedSelectionChange Transaction(SharedThis(this), LOCTEXT("SelectAllKeys", "Select all keys"));
+
+	TMap<FCurveModelID, TArray<FKeyHandle>> SelectedKeysByCurve;
+
 	for (FCurveModelID ID : GetEditedCurves())
 	{
 		if (FCurveModel* Curve = FindCurve(ID))
 		{
-			const TArray<FKeyHandle> KeyHandles = Curve->GetAllKeys();
-			Selection.Add(ID, ECurvePointType::Key, KeyHandles);
+			SelectedKeysByCurve.Add(ID, Curve->GetAllKeys());
 		}
 	}
+
+	Selection.Replace(SelectedKeysByCurve, ECurvePointType::Key);
 }
 
 void FCurveEditor::SelectForward()
 {
 	const UE::CurveEditor::FScopedSelectionChange Transaction(SharedThis(this), LOCTEXT("SelectForward", "Select forward"));
-	Selection.Clear();
+
+	TMap<FCurveModelID, TArray<FKeyHandle>> SelectedKeysByCurve;
 
 	TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
 	if (!TimeSliderController.IsValid())
@@ -1046,15 +1051,18 @@ void FCurveEditor::SelectForward()
 		{
 			TArray<FKeyHandle> KeyHandles;
 			Curve->GetKeys(CurrentTime, TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
-			Selection.Add(ID, ECurvePointType::Key, KeyHandles);
+			SelectedKeysByCurve.Add(ID, MoveTemp(KeyHandles));
 		}
 	}
+
+	Selection.Replace(SelectedKeysByCurve, ECurvePointType::Key);
 }
 
 void FCurveEditor::SelectBackward()
 {
 	const UE::CurveEditor::FScopedSelectionChange Transaction(SharedThis(this), LOCTEXT("SelectBackward", "Select backward"));
-	Selection.Clear();
+
+	TMap<FCurveModelID, TArray<FKeyHandle>> SelectedKeysByCurve;
 
 	TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
 	if (!TimeSliderController.IsValid())
@@ -1072,9 +1080,11 @@ void FCurveEditor::SelectBackward()
 		{
 			TArray<FKeyHandle> KeyHandles;
 			Curve->GetKeys(TNumericLimits<double>::Min(), CurrentTime, TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
-			Selection.Add(ID, ECurvePointType::Key, KeyHandles);
+			SelectedKeysByCurve.Add(ID, MoveTemp(KeyHandles));
 		}
 	}
+
+	Selection.Replace(SelectedKeysByCurve, ECurvePointType::Key);
 }
 
 void FCurveEditor::SelectNone()
@@ -2135,11 +2145,7 @@ void FCurveEditor::SmartSnapSelection()
 		});
 
 	// Some keys might have been removed. Clean up the selection.
-	Selection.Clear();
-	for (const TTuple<FCurveModelID, FKeyHandleSet>& OutSet : OutKeysToSelect)
-	{
-		Selection.Add(OutSet.Key, ECurvePointType::Key, OutSet.Value.AsArray());
-	}
+	Selection.Replace(OutKeysToSelect);
 }
 
 bool FCurveEditor::CanSmartSnapSelection() const
