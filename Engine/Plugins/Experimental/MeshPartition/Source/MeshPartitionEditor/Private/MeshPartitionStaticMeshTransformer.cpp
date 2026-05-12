@@ -4,22 +4,184 @@
 
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "MeshPartitionDependencyInterface.h"
-#include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionEditorModule.h"
 #include "MeshPartitionEditorUtils.h"
 #include "MeshPartitionCompiledSection.h"
-#include "MeshPartitionMeshBuilder.h"
 #include "MeshPartitionMeshData.h"
 #include "MeshPartitionMeshSkirt.h"
 #include "MeshPartitionPreviewSection.h"
 #include "MeshPartitionStaticMeshDescriptor.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "DynamicMesh/MeshNormals.h"
+#include "DynamicMesh/MeshTangents.h"
+#include "DynamicMesh/Operations/MergeCoincidentMeshEdges.h"
+#include "MeshSimplification.h"
+#include "MeshSimplificationQuadrics.h"
+#include "MeshConstraintsUtil.h"
+#include "ProjectionTargets.h"
+#include "DynamicMeshToMeshDescription.h"
 
 namespace UE::MeshPartition
 {
 
 namespace MeshPartitionStaticMeshTransformerLocals
 {
+
+using FAttributeAwareSimplification = Geometry::TMeshSimplification<Geometry::FAttrBasedQuadricErrorV2d>;
+
+// struct to organize additional QEM simplifier configuration that is not currently exposed to the user
+struct FQEMSimplifyMeshOptions
+{
+	const bool bAllowSeamCollapse = true;
+	const bool bAllowSeamSmoothing = true;
+	const bool bAllowSeamSplits = true;
+	const bool bPreserveVertexPositions = false;
+	const bool bRetainQuadricMemory = false;
+	const bool bAutoCompact = true;
+	const bool bUseTriangleQuadric = false;
+};
+
+void SimplifyDynamicMesh(UE::Geometry::FDynamicMesh3& EditMesh, const bool bShouldRecomputeNormals, const bool bShouldRecomputeTangents, const FMeshPartitionTransformerSimplificationSettings& SimplifySettings)
+{
+	using namespace UE::Geometry;
+
+	if (SimplifySettings.EdgeLength <= 0.f && SimplifySettings.ErrorTolerance <= 0.f)
+	{
+		// no simplification requested
+		UE_LOGF(LogMegaMeshEditor, Warning, "Static mesh transformer: not applying mesh reduction. Either edge-length or error-tolerance must be positive." );
+		return;
+	}
+
+	FQEMSimplifyMeshOptions QEMOptions;
+
+	// undo splitting done by uv layout
+	FMergeCoincidentMeshEdges Welder(&EditMesh);
+	Welder.Apply();
+
+	// Refresh the per-corner normal overlay when the caller asked for fresh normals - this is what
+	// the FAttrBasedQuadricErrorV2d quadric reads, and what flows out to the MeshDescription.
+	// No-op when the mesh has no normal overlay.
+	if (bShouldRecomputeNormals)
+	{
+		FMeshNormals::QuickRecomputeOverlayNormals(EditMesh);
+	}
+
+	if (bShouldRecomputeTangents)
+	{
+		FMeshTangentsf::ComputeDefaultOverlayTangents(EditMesh);
+	}
+	
+	using SimplificationType = FAttributeAwareSimplification;
+
+	// Standard simplifier setup
+	FAttributeAwareSimplification Simplifier(&EditMesh);
+
+	// PlaneQuadric corresponds to what classic QEM does
+	Simplifier.QuadricOptions.QuadricVariant = 
+		QEMOptions.bUseTriangleQuadric ? 
+		Geometry::FAttrBasedQuadricErrorV2d::EQuadricVariant::TriangleQuadric :
+		Geometry::FAttrBasedQuadricErrorV2d::EQuadricVariant::PlaneQuadric;
+	
+	// this defaults to 0, this enables weight layers
+	Simplifier.QuadricOptions.WeightLayerWeight = 0.2;
+
+	// setting this to X will make the simplifier aware that the scale of the object is X times larger
+	// than that for which the attribute weights were chosen.
+	//
+	Simplifier.QuadricOptions.ScaleCorrection = SimplifySettings.ScaleCorrection;
+	
+	if (QEMOptions.bUseTriangleQuadric)
+	{
+		// on triangle quadrics, the sigma has a different meaning and scaling (vertex variance).
+		Simplifier.RegularizeWeight = SimplifySettings.MeshRegularization;
+	}
+	else
+	{
+		Simplifier.QuadricOptions.SigmaN = SimplifySettings.MeshRegularization;
+	}
+
+	// projection mesh only used to calculate distances for termination 
+	Simplifier.ProjectionMode = FAttributeAwareSimplification::ETargetProjectionMode::NoProjection;
+
+	const bool bUsingGeometricTolerance = SimplifySettings.ErrorTolerance > 0.f;
+
+	TUniquePtr<FDynamicMesh3> ProjectionMesh;
+	TUniquePtr<FDynamicMeshAABBTree3> Spatial;
+	FMeshProjectionTarget ProjectionTarget;
+	if (bUsingGeometricTolerance)
+	{
+		ProjectionMesh = MakeUnique<FDynamicMesh3>(EditMesh);
+		Spatial = MakeUnique<FDynamicMeshAABBTree3>(ProjectionMesh.Get(), true);
+		ProjectionTarget.Mesh = ProjectionMesh.Get();
+		ProjectionTarget.Spatial = Spatial.Get();
+		Simplifier.SetProjectionTarget(&ProjectionTarget);
+	}
+	
+	Simplifier.DEBUG_CHECK_LEVEL = 0;
+	Simplifier.bRetainQuadricMemory = QEMOptions.bRetainQuadricMemory;
+	Simplifier.bAllowSeamCollapse = QEMOptions.bAllowSeamCollapse;
+	
+	if (QEMOptions.bAllowSeamCollapse)
+	{
+		Simplifier.SetEdgeFlipTolerance(1.e-5);
+		if (EditMesh.HasAttributes())
+		{
+			EditMesh.Attributes()->SplitAllBowties();	// eliminate any bowties that might have formed on attribute seams.
+		}
+	}
+
+	EEdgeRefineFlags MeshBoundaryConstraints   = (EEdgeRefineFlags)((int)EEdgeRefineFlags::CollapseOnly | (int)EEdgeRefineFlags::NoTopologyMerge);
+	EEdgeRefineFlags GroupBorderConstraints    = EEdgeRefineFlags::NoConstraint;
+	EEdgeRefineFlags MaterialBorderConstraints = (EEdgeRefineFlags)((int)EEdgeRefineFlags::CollapseOnly | (int)EEdgeRefineFlags::NoTopologyMerge);
+
+	FMeshConstraints Constraints;
+	FMeshConstraintsUtil::ConstrainAllBoundariesAndSeams(Constraints, EditMesh,
+		MeshBoundaryConstraints, GroupBorderConstraints, MaterialBorderConstraints,
+		QEMOptions.bAllowSeamSplits, QEMOptions.bAllowSeamSmoothing, QEMOptions.bAllowSeamCollapse);
+
+	constexpr double MeshBoundaryCornerAngleThresholdDegrees = 45.;
+	FMeshConstraintsUtil::SetBoundaryConstraintsWithProjection(Constraints, FMeshConstraintsUtil::EBoundaryType::Mesh, EditMesh, MeshBoundaryCornerAngleThresholdDegrees);
+	Simplifier.SetExternalConstraints(MoveTemp(Constraints));
+
+	if (QEMOptions.bPreserveVertexPositions)
+	{
+		Simplifier.CollapseMode = SimplificationType::ESimplificationCollapseModes::MinimalExistingVertexError;
+	}
+
+	const float MinTrianglesFraction = FMath::Clamp(SimplifySettings.MinTrianglesFraction, 0.f, 1.f);
+	float MaxTrianglesFraction = FMath::Clamp(SimplifySettings.MaxTrianglesFraction, 0.f, 1.f);
+	if (MaxTrianglesFraction < MinTrianglesFraction)
+	{
+		UE_LOGF(LogMegaMeshEditor, Warning, "Simplification MaxTrianglesFraction (%.3f) is less than MinTrianglesFraction (%.3f); using MinTrianglesFraction as the upper bound.", MaxTrianglesFraction, MinTrianglesFraction);
+		MaxTrianglesFraction = MinTrianglesFraction;
+	}
+
+	if (bUsingGeometricTolerance)
+	{
+		Simplifier.GeometricErrorConstraint = SimplificationType::EGeometricErrorCriteria::PredictedPointToProjectionTarget;
+		Simplifier.GeometricErrorTolerance = SimplifySettings.ErrorTolerance;
+
+		// MaxTrianglesFraction enforces an upper bound on the result triangle count regardless of
+		// error tolerance: while the mesh is still above this count, collapses are allowed even
+		// when they would normally exceed the tolerance.
+		if (MaxTrianglesFraction < 1.f)
+		{
+			Simplifier.MaxResultTriangleCount = FMath::CeilToInt(EditMesh.TriangleCount() * MaxTrianglesFraction);
+		}
+	}
+
+	if (SimplifySettings.EdgeLength > 0)
+	{
+		Simplifier.SimplifyToEdgeLength(SimplifySettings.EdgeLength);
+	}
+	else
+	{
+		const int TargetTri = EditMesh.TriangleCount() * MinTrianglesFraction;
+		Simplifier.SimplifyToTriangleCount(TargetTri);
+	}
+}
 
 } // namespace MeshPartitionStaticMeshTransformerLocals
 
@@ -75,7 +237,7 @@ void FStaticMeshTransformer::GatherDependencies(MeshPartition::IDependencyInterf
 		
 		if (LOD.bReduceMesh)
 		{
-			InDependencies.AddUStructDependencyViaReflection(LOD.ReductionSettings);
+			InDependencies.AddUStructDependencyViaReflection(LOD.SimplifierSettings);
 		}
 	}
 
@@ -162,7 +324,6 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 
 	if (!ensure(TransformerUnit.MeshData != nullptr))
 	{
-		UE_LOGF(LogMegaMeshEditor, Error, "Cannot build static mesh for nullptr MeshData.");
 		return;
 	}
 			
@@ -201,87 +362,75 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 		StaticMesh->CreateMeshDescription(0);
 		FStaticMeshSourceModel& SourceModel = StaticMesh->GetSourceModel(0);
 
-		MeshPartition::EditorUtils::BuildSourceModel(SourceModel, *MeshDataToConvert, /*bRecomputeNormals =*/ false, TransformerUnit.bShouldRecomputeTangents);
+		// normals already computed before applying the skirt
+		MeshPartition::EditorUtils::BuildSourceModel(SourceModel, *MeshDataToConvert, false, TransformerUnit.bShouldRecomputeTangents);
 		return;
 	}
 
-	int32 LODCount = (LODs.Num() > 0) ? LODs.Num() : 1;
+	const int32 LODCount = LODs.Num();
 	check(LODCount > 0);
-	
+
 	StaticMesh->SetNumSourceModels(LODCount);
 
-	for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
-	{
-		StaticMesh->CreateMeshDescription(LODIndex);
-	}
-
-	// Any full resolution LOD _should_ be the first LOD index, but, just in case we can search for it.
-	int32 BaseLODIndex = -1;
-	for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
-	{
-		if (!LODs[LODIndex].bReduceMesh)
-		{
-			BaseLODIndex = LODIndex;
-		}
-	}
-	
-	// Pick which LOD will store our Mesh description (the other LODs will just refer to it)
-	// if there is a full resolution base LOD then we use that, otherwise just pick the first one
-	int32 MeshDescriptionLODIndex = BaseLODIndex < 0 ? 0 : BaseLODIndex;
-	check(MeshDescriptionLODIndex >= 0);
-
-	// build the full resolution mesh description, into MeshDescriptionLODIndex LOD
-	FMeshDescription* FullResMeshDescription = nullptr;
-	FStaticMeshSourceModel& FullResMeshDescriptionSourceModel = StaticMesh->GetSourceModel(MeshDescriptionLODIndex);
-	FullResMeshDescription = FullResMeshDescriptionSourceModel.GetCachedMeshDescription();
-
-	if ((FullResMeshDescription != nullptr))
-	{
-		MeshDataToConvert->ConvertToMeshDescription(*FullResMeshDescription);
-	}
-
-	check(FullResMeshDescription != nullptr);
-
-	// fill out all of the LOD source models with mesh descriptions and LOD reduction settings
+	// Fill out all of the LOD source models with mesh descriptions and disable engine-side reduction
+	// (each LOD already has a fully-baked MeshDescription, either copied from MeshData or simplified).
 	for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
 	{
 		const MeshPartition::FLODSettings& LODSettings = LODs[LODIndex];
 		FStaticMeshSourceModel& LODSourceModel = StaticMesh->GetSourceModel(LODIndex);
+		LODSourceModel.ReductionSettings = {};
+
+		// bReduceMesh requested + non-empty input is the condition that actually drives the simplifier.
+		// Tie BuildSettings to the same predicate so an empty-input reduce request doesn't desync
+		// the build flags from the geometry path taken below.
+		const bool bWillSimplify = LODSettings.bReduceMesh && MeshDataToConvert->TriangleCount() > 0;
 
 		FMeshBuildSettings& BuildSettings = LODSourceModel.BuildSettings;
-		BuildSettings.bRecomputeNormals = false;
-		BuildSettings.bRecomputeTangents = true;
+		// We provide pre-simplified geometry for reduced LODs, so trust the simplifier's
+		// normals/tangents instead of asking the build pipeline to recompute them.
+
+		BuildSettings.bRecomputeNormals  = false; // already applied before the skirt
+		BuildSettings.bRecomputeTangents = !bWillSimplify && TransformerUnit.bShouldRecomputeTangents;
 		BuildSettings.bGenerateLightmapUVs = false;
 		BuildSettings.DistanceFieldResolutionScale = 0.0f;
 		BuildSettings.MaxLumenMeshCards = 4;
 
-		if (LODIndex == MeshDescriptionLODIndex)
+		// Allocate a fresh empty MeshDescription on the source model - the static mesh has no
+		// pre-existing cache or bulk data on creation, so GetOrCacheMeshDescription() would return null.
+		FMeshDescription* LODMeshDescription = LODSourceModel.CreateMeshDescription();
+
+		if (!ensure(LODMeshDescription != nullptr))
 		{
-			// this LOD has already been populated in the initial ConvertToMeshDescription
-			FMeshDescription* LODMeshDescription = LODSourceModel.GetCachedMeshDescription();
-			check(LODMeshDescription == FullResMeshDescription);
+			continue;
 		}
 
-		// if we're reducing the mesh, set up the settings
-		if (LODSettings.bReduceMesh)
+		if (bWillSimplify)
 		{
-			LODSourceModel.ReductionSettings = LODSettings.ReductionSettings;
+			FDynamicMesh3 DynamicMesh;
+			MeshDataToConvert->ConvertToDynamicMesh(DynamicMesh);
+
+			// Normals were already recomputed before the skirt was added (see ModifiedMeshData above),
+			// so don't let the simplifier overwrite them post-weld.
+			MeshPartitionStaticMeshTransformerLocals::SimplifyDynamicMesh(DynamicMesh, /*bShouldRecomputeNormals*/ false, TransformerUnit.bShouldRecomputeTangents, LODSettings.SimplifierSettings);
+
+			FDynamicMeshToMeshDescription Converter;
+			Converter.Convert(&DynamicMesh, *LODMeshDescription, true);
 		}
-		
-		// set up the reference to the full rez mesh description
-		LODSourceModel.ReductionSettings.BaseLODModel = MeshDescriptionLODIndex;
+		else
+		{
+			MeshDataToConvert->ConvertToMeshDescription(*LODMeshDescription);
+		}
+
+		// Force the mesh description to precalculate indexing data structures in this async task
+		// so that when this function is eventually called on the GT it will not require any significant computation.
+		LODMeshDescription->BuildIndexers();
+
+		// Use the hash as the guid to ensure that given the same input mesh data, we always hit the cache for the static mesh/nanite build.
+		LODSourceModel.CommitMeshDescription(/* bUseHashAsGuid */ true);
 	}
 
-	// Apply the LOD streaming settings to the static mesh
 	StaticMesh->SetLODStreaming(LODStreaming);
 	StaticMesh->GetNumStreamedLODs() = NumStreamedLODs;
-
-	// Force the mesh description to precalculate indexing data structures in this async task
-	// so that when this function is eventually called on the GT it will not require any significant computation.
-	FullResMeshDescription->BuildIndexers();
-
-	// Use the hash as the guid to ensure that given the same input mesh data, we always hit the cache for the static mesh/nanite build.
-	FullResMeshDescriptionSourceModel.CommitMeshDescription(/* bUseHashAsGuid */ true);
 }
 
 void FStaticMeshTransformer::FinalizeStaticMeshes(MeshPartition::FTransformerContext& InTransformerContext, UE::Tasks::TTask<TArray<UStaticMesh*>>& InCreateStaticMeshesTask) const

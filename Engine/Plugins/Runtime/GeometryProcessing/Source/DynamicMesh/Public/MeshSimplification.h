@@ -140,6 +140,19 @@ public:
 	/** Tolerance to use in geometric error checking */
 	double GeometricErrorTolerance = 0.0;
 
+	/**
+	 * If > 0, this is an absolute upper bound on the result triangle count: while the mesh has more
+	 * triangles than this, the simplifier bypasses its stopping criteria (geometric error tolerance,
+	 * edge-too-long rejection in SimplifyToEdgeLength, and the SimplifyToMaxError loop break) and keeps
+	 * collapsing. Once the count drops to this value or below, the configured stopping criteria resume.
+	 * Default 0 = stopping criteria always apply (unchanged behavior).
+	 *
+	 * Useful in combination with SimplifyToTriangleCount + GeometricErrorTolerance: simplification will
+	 * always reach this ceiling, then continue toward the SimplifyToTriangleCount target only while
+	 * collapses stay within tolerance.
+	 */
+	int32 MaxResultTriangleCount = 0;
+
 	FQuadricOptions QuadricOptions;
 
 	// Custom scales to apply to *measured* errors and edge lengths. Note this is in effect the inverse of scaling the tolerances / target lengths.
@@ -159,8 +172,10 @@ public:
 
 
 	/**
-	 * Simplify mesh until we reach a specific triangle count.
-	 * Note that because triangles are removed in pairs, the resulting count may be TriangleCount-1
+	 * Simplify mesh until we reach a specific triangle count, unless geometric error criterion stops
+	 * the decimation earlier.
+	 * 
+	 * Note that because triangles are removed in pairs, the resulting count may be TriangleCount-1.
 	 * @param TriangleCount the target triangle count
 	 */
 	DYNAMICMESH_API virtual void SimplifyToTriangleCount(int TriangleCount);
@@ -215,6 +230,14 @@ protected:
 
 	// this just lets us write more concise code
 	bool EnableInlineProjection() const { return ProjectionMode == ETargetProjectionMode::Inline; }
+
+	// Returns true while the mesh is still above MaxResultTriangleCount and we should therefore
+	// override stopping criteria (geometric error, edge-too-long, max-error loop break) to keep
+	// collapsing. When MaxResultTriangleCount is 0 (default) this is always false.
+	bool ShouldIgnoreStoppingCriteria() const
+	{
+		return MaxResultTriangleCount > 0 && Mesh->TriangleCount() > MaxResultTriangleCount;
+	}
 
 	float MaxErrorAllowed = FLT_MAX;
 	double MinEdgeLength = FMathd::MaxReal;
