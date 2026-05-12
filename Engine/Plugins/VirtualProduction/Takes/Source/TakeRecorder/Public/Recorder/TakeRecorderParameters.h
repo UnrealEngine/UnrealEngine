@@ -5,6 +5,7 @@
 #include "UObject/Object.h"
 #include "Engine/EngineTypes.h"
 #include "MovieSceneFwd.h"
+#include "Recorder/TakeRecorderHitchProtectionParameters.h"
 #include "TakeRecorderSpawnableBehavior.h"
 #include "TrackRecorders/IMovieSceneTrackRecorderHost.h"
 #include "TakeRecorderParameters.generated.h"
@@ -187,6 +188,9 @@ struct FTakeRecorderParameters
 
 	UPROPERTY(BlueprintReadWrite, Category="Take Recorder")
 	FTakeRecorderProjectParameters Project;
+
+	UPROPERTY(BlueprintReadWrite, Category="Take Recorder")
+	FTakeRecorderHitchProtectionParameters HitchProtection;
 
 	UPROPERTY(BlueprintReadWrite, Category="Take Recorder")
 	ETakeRecorderMode TakeRecorderMode;

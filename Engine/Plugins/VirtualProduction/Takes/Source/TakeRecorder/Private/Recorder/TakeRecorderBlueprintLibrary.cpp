@@ -80,8 +80,9 @@ FTakeRecorderParameters UTakeRecorderBlueprintLibrary::GetDefaultParameters()
 {
 	FTakeRecorderParameters DefaultParams;
 
-	DefaultParams.User    = GetDefault<UTakeRecorderUserSettings>()->Settings;
-	DefaultParams.Project = GetDefault<UTakeRecorderProjectSettings>()->Settings;
+	DefaultParams.User            = GetDefault<UTakeRecorderUserSettings>()->Settings;
+	DefaultParams.Project         = GetDefault<UTakeRecorderProjectSettings>()->Settings;
+	DefaultParams.HitchProtection = GetDefault<UTakeRecorderProjectSettings>()->HitchProtectionSettings;
 
 	return DefaultParams;
 }
@@ -90,6 +91,7 @@ void UTakeRecorderBlueprintLibrary::SetDefaultParameters(const FTakeRecorderPara
 {
 	GetMutableDefault<UTakeRecorderUserSettings>()->Settings = InDefaultParameters.User;
 	GetMutableDefault<UTakeRecorderProjectSettings>()->Settings = InDefaultParameters.Project;
+	GetMutableDefault<UTakeRecorderProjectSettings>()->HitchProtectionSettings = InDefaultParameters.HitchProtection;
 }
 
 bool UTakeRecorderBlueprintLibrary::IsRecording()
