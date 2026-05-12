@@ -79,7 +79,7 @@ public:
 	TObjectPtr<UStaticMesh> StaticMesh;
 
 	/** Transform to apply to the mesh before converting it to a collection */
-	UPROPERTY(EditAnywhere, Category = "Asset", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Asset", meta = (DataflowInput, GizmoType = "Transform"));
 	FTransform MeshTransform = FTransform::Identity;
 
 	/** Set the internal faces from material index */
