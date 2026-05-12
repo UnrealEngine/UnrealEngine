@@ -39,7 +39,11 @@ public:
 	void GetRequestedStreams(TArray<TSharedPtrTS<IStreamSegment>>& OutRequestedStreams) override;
 	void GetEndedStreams(TArray<TSharedPtrTS<IStreamSegment>>& OutAlreadyEndedStreams) override;
 	FTimeValue GetFirstPTS() const override
-	{ return FirstPTS; }
+	{ 
+		FTimeValue First(FirstPTS);
+		First.SetSequenceIndex(TimestampSequenceIndex);
+		return First;
+	}
 	FTimeRange GetTimeRange() const override;
 
 	int32 GetQualityIndex() const override

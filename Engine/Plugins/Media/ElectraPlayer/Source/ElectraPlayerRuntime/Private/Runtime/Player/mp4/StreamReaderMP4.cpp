@@ -112,7 +112,9 @@ void FStreamSegmentRequestMP4::GetEndedStreams(TArray<TSharedPtrTS<IStreamSegmen
 
 FTimeValue FStreamSegmentRequestMP4::GetFirstPTS() const
 {
-	return EarliestPTS > FirstPTS ? EarliestPTS : FirstPTS;
+	FTimeValue First(EarliestPTS > FirstPTS ? EarliestPTS : FirstPTS);
+	First.SetSequenceIndex(TimestampSequenceIndex);
+	return First;
 }
 
 FTimeRange FStreamSegmentRequestMP4::GetTimeRange() const
