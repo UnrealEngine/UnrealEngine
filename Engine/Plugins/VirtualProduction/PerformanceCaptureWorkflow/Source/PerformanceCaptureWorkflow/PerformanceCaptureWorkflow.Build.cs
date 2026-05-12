@@ -36,6 +36,7 @@ public class PerformanceCaptureWorkflow : ModuleRules
 				"Projects",
 				"InputCore",
 				"EditorFramework",
+				"MainFrame",
 				"UnrealEd",
 				"ToolMenus",
 				"ModelViewViewModel",

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "EditorUtilityWidget.h"
+#include "PCapDatabase.h"
 #include "Engine/DataAsset.h"
 #include "PCapWorkflowCustomization.generated.h"
 
@@ -44,7 +45,7 @@ struct FMocapManagerPhase
  * Data asset class to let users build a series of phases in Mocap Manager
  */
 UCLASS(Blueprintable, BlueprintType)
-class PERFORMANCECAPTUREWORKFLOW_API UPCapWorkflowCustomization : public UPrimaryDataAsset
+class PERFORMANCECAPTUREWORKFLOW_API UPCapWorkflowCustomization : public UPCapDataAsset
 {
 	GENERATED_BODY()
 

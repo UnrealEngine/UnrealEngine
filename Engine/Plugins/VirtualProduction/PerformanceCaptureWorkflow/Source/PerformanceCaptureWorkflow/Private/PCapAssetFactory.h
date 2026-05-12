@@ -3,18 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PCapDatabase.h"
 #include "Factories/DataTableFactory.h"
 #include "UObject/ObjectMacros.h"
 #include "Templates/SubclassOf.h"
 #include "Factories/Factory.h"
 #include "PCapAssetFactory.generated.h"
-
-class UDataTable;
-class UPCapDataAsset;
-class UPCapCharacterDataAsset;
-class UPCapPropDataAsset;
-class UPCap_PropProxyDataAsset;
-
 
 /**
  * Custom PCapDataTable Factory 
@@ -59,5 +53,5 @@ public:
 	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 	virtual uint32 GetMenuCategories() const override;
 	// End of UFactory interface
-	
+
 };
