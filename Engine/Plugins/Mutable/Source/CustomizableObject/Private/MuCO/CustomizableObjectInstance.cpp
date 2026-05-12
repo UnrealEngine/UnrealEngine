@@ -4000,11 +4000,21 @@ void AdditionalAssetsAsyncLoaded(const TSharedRef<FUpdateContextPrivate> Context
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded);
 
-	check(IsInGameThread())
-
-	Event.Trigger();
+	check(IsInGameThread());
 	
-	UModelResources& ModelResources = *Context->Object->GetPrivate()->GetModelResources();
+	ON_SCOPE_EXIT
+	{
+		Event.Trigger();
+	};
+
+	UCustomizableObject* CustomizableObject = Context->Object.Get();
+	if (!IsValid(CustomizableObject))
+	{
+		Context->bIsUpdateAborted = true;
+		return;
+	}
+
+	UModelResources& ModelResources = *CustomizableObject->GetPrivate()->GetModelResources();
 
 	Context->PassthroughObjectLoader->Resolve(ModelResources.PassthroughObjects);
 
