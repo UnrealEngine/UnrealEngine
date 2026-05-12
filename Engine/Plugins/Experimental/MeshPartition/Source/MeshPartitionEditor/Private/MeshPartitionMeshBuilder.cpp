@@ -447,7 +447,7 @@ namespace UE::MeshPartition::BuildHelpers
 			Hasher.Update(Name.GetData(), Name.Len() * sizeof(TCHAR));
 		};
 
-		static FGuid VersionKey(TEXT("fc71e455-e6cf-46d7-aa1f-7f4c31fc4573"));
+		static FGuid VersionKey(TEXT("1bd4c1d9-f8c3-4b96-92ee-80763cb396f3"));
 		UpdateHashPODType(Hasher, VersionKey);
 
 		// Hash the current mesh data type version into the key to ensure swapping mesh types hits different DDC entries.
@@ -1115,6 +1115,7 @@ void FMeshBuilder::Cancel(const TSharedPtr<MeshPartition::FBuildTask>& InBuildTa
 	{
 		UE::TUniqueLock Lock(CacheMutex);
 		Cache.Remove(InBuildTask->Key);
+		InBuildTask->bIsCancelled = true;
 		InBuildTask->TaskGraph->Cancel();
 	}
 }
@@ -1265,7 +1266,7 @@ MeshPartition::FBuildTaskHandle FMeshBuilder::Build_Internal(const MeshPartition
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(SaveMegaMeshMeshBuildToDDC);
 
-					if (TSharedPtr<MeshPartition::FBuildTask> Result = WeakResult.Pin(); Result.IsValid() && !Result->bIsCancelled)
+					if (TSharedPtr<MeshPartition::FBuildTask> Result = WeakResult.Pin(); Result.IsValid())
 					{
 						if (!Result->bIsCancelled)
 						{
