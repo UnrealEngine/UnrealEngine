@@ -721,13 +721,20 @@ namespace uba
 		// agent (every NetClnt worker waiting on RPC blocks downstream). On nested entry, dump
 		// a minimal record using async-signal-safe primitives only and _exit so the parent gets
 		// a clean disconnect instead of a deadlock.
+
+		#if PLATFORM_LINUX
+		int tid = (int)syscall(SYS_gettid);
+		#else
+		int tid = gettid();
+		#endif
+
 		static thread_local int s_inHandler = 0;
 		if (s_inHandler)
 		{
 			char buf[256];
 			int n = snprintf(buf, sizeof(buf),
 				"[NESTED SIGNAL %d] tid=%d — recursive fault inside crash handler (likely __backtrace); aborting without callstack to avoid mutex deadlock\n",
-				signal, (int)syscall(SYS_gettid));
+				signal, tid);
 			(void)!write(2, buf, n);
 			_exit(128 + signal);
 		}
@@ -739,7 +746,6 @@ namespace uba
 		ucontext_t* uc = (ucontext_t*)ucontext_v;
 		void* rip = uc ? (void*)uc->uc_mcontext.gregs[REG_RIP] : nullptr;
 		void* fault_addr = info ? info->si_addr : nullptr;
-		int tid = (int)syscall(SYS_gettid);
 		int pid = (int)getpid();
 		int sicode = info ? info->si_code : 0;
 

@@ -280,12 +280,9 @@ namespace uba
 
 		u32 prevTableOffset = u32(reader.Read7BitEncoded());
 
-		// Inline cache. The 192 KB (48*1024) frame is fine on the host /
-		// LD_PRELOAD side where the C stack is multi-MB, but it overflows
-		// the static-stub's 256 KB alt-stack when combined with the bridge
-		// save area + Rpc machinery + BLAKE3 frames, scribbling into adjacent
-		// mmap regions and producing "stack split at bad time" panics on Go
-		// binaries. Stub uses a 4 KB inline buffer; the heap fallback below
+		// Inline cache. The 192 KB (48*1024) frame is fine on the host / LD_PRELOAD side where the C stack is multi-MB, but it overflows
+		// the static-stub's 256 KB alt-stack when combined with the bridge save area + Rpc machinery + BLAKE3 frames, scribbling into adjacent
+		// mmap regions and producing "stack split at bad time" panics on Go binaries. Stub uses a 4 KB inline buffer; the heap fallback below
 		// already handles long chains in either build.
 		#if UBA_STUB_BUILD
 		u32 buffer[1024];
@@ -367,16 +364,9 @@ namespace uba
 			StringKey filenameKey = ToStringKey(hasher, filename.data, filename.count);
 			
 			DirTableOffset& fileOffset = files[filenameKey];
-			// Overlay-vs-main-table conflict resolution: the overlay
-			// represents the live process-tree's view (output sizes
-			// written via Rpc_UpdateCloseHandle → RegisterOverlayCreateOrWrite).
-			// The main table is a disk-scan snapshot from
-			// WriteDirectoryEntriesInternal, which may have observed
-			// the file mid-write.
-			// If we already have an overlay-flagged entry and the new
-			// one is from the main table, the main-table size is
-			// stale — keep the overlay. Overlay entries always
-			// overwrite
+			// Overlay-vs-main-table conflict resolution: the overlay represents the live process-tree's view (output sizes written via Rpc_UpdateCloseHandle → RegisterOverlayCreateOrWrite).
+			// The main table is a disk-scan snapshot from WriteDirectoryEntriesInternal, which may have observed the file mid-write.
+			// If we already have an overlay-flagged entry and the new one is from the main table, the main-table size is stale — keep the overlay. Overlay entries always overwrite
 			if (!isOverlayFlag && fileOffset.internal != InvalidTableOffset && IsOverlayOffset(fileOffset.internal))
 				continue;
 			fileOffset.internal = offset | isOverlayFlag; // Always write, since same file might have been added with new info
