@@ -88,6 +88,8 @@ public:
 
 		bool bSkipPreview = false;
 		float Fps = 30.0f;
+		bool bAutoBodyHeight = true;
+		float BodyHeight = 180.0f;
 		class UMetaHumanPerformance* Performance = nullptr;
 
 		TSharedPtr<FBodyTrackerDataInterface> BodyTrackerData;
