@@ -120,7 +120,7 @@ void FRigMapperDefinitionEditorToolkit::OnClose()
 			Definition->InvalidateCache();
 
 			// Log to output log
-			Context.LogAll();
+			Definition->LogAll(Context);
 
 			// Open MessageLog for errors, if any
 			if (Context.HasErrors())
@@ -215,7 +215,7 @@ void FRigMapperDefinitionEditorToolkit::SaveAsset_Execute()
 				Definition->InvalidateCache();
 
 				// Log to output log
-				Context.LogAll();
+				Definition->LogAll(Context);
 				if (TSharedPtr<SRigMapperValidationBanner> Banner = GraphEditor->GetValidationBanner())
 				{
 					Banner->SetValidationResult(Context);

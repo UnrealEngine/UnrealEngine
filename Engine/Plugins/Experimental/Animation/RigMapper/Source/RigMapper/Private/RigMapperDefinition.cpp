@@ -11,7 +11,6 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonWriter.h"
 #include "Serialization/JsonSerializer.h"
-#include "Algo/Count.h"
 #include "RigMapperLog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperDefinition)
@@ -1160,6 +1159,11 @@ bool URigMapperDefinition::Validate(FRigMapperValidationContext* OutContext)
 	return WasDefinitionValidated();
 }
 
+void URigMapperDefinition::LogAll(const FRigMapperValidationContext& InContext) const
+{
+	InContext.LogAll();
+}
+
 #if WITH_EDITOR
 void URigMapperDefinition::InvalidateCache()
 {
@@ -1258,6 +1262,11 @@ bool URigMapperLinkedDefinitions::GetBakedInputRec(const FString& InputName, con
 		UE_LOGF(LogRigMapper, Warning, "Could not bake input %ls", *InputName)
 	}
 	return false;
+}
+
+void URigMapperLinkedDefinitions::LogAll(const FRigMapperValidationContext& InContext) const
+{
+	InContext.LogAll();
 }
 
 bool FRigMapperMultiplyFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput, FRigMapperValidationContext* OutContext) const
@@ -1743,16 +1752,6 @@ bool URigMapperLinkedDefinitions::AreLinkedDefinitionsValid(FRigMapperValidation
 	}
 	
 	return bOk;
-}
-
-inline int32 FRigMapperValidationContext::GetErrorCount() const
-{
-	return Algo::CountIf(Messages, [](const FRigMapperValidationMessage& M) { return M.Severity == ERigMapperValidationSeverity::Error; });
-}
-
-inline int32 FRigMapperValidationContext::GetWarningCount() const
-{
-	return Algo::CountIf(Messages, [](const FRigMapperValidationMessage& M) { return M.Severity == ERigMapperValidationSeverity::Warning; });
 }
 
 // Flush all messages to UE_LOG

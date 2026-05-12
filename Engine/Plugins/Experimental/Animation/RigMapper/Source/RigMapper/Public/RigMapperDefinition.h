@@ -88,9 +88,25 @@ struct FRigMapperValidationContext
 		Messages.Add({ ERigMapperValidationSeverity::Error, Message, DefinitionIndex });
 	}
 
-	UE_API int32 GetErrorCount() const;
+	int32 GetErrorCount() const
+	{
+		int32 Count = 0;
+		for (const FRigMapperValidationMessage& Msg : Messages)
+		{
+			if (Msg.Severity == ERigMapperValidationSeverity::Error) { ++Count; }
+		}
+		return Count;
+	}
 
-	UE_API int32 GetWarningCount() const;
+	int32 GetWarningCount() const
+	{
+		int32 Count = 0;
+		for (const FRigMapperValidationMessage& Msg : Messages)
+		{
+			if (Msg.Severity == ERigMapperValidationSeverity::Warning) { ++Count; }
+		}
+		return Count;
+	}
 
 	bool HasErrors() const { return GetErrorCount() > 0; }
 	bool HasWarnings() const { return GetWarningCount() > 0; }
@@ -491,6 +507,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
 	UE_API bool Validate();
 	UE_API bool Validate(FRigMapperValidationContext* OutContext);
+	UE_API void LogAll(const FRigMapperValidationContext& InContext) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Animation|Rig Mapper")
 	UE_API bool WasDefinitionValidated() const;
@@ -551,7 +568,8 @@ public:
 	UE_API bool AreLinkedDefinitionsValid(FRigMapperValidationContext* OutContext) const;
 
 	UE_API bool GetBakedInputRec(const FString& InputName, const int32 DefinitionIndex, FRigMapperFeature::FBakedInput& OutBakedInput, bool& bOutMissingIsNotNullOutput, FRigMapperValidationContext* OutContext);
-	
+	UE_API void LogAll(const FRigMapperValidationContext& InContext) const;
+
 private:
 	bool AddBakedInputFeature(const TSharedPtr<FRigMapperFeature>& Feature) const;
 	
