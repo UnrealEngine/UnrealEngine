@@ -239,6 +239,11 @@ Eigen::Vector2f VEUV::FVoxelGrid::SampleUV(const Eigen::VectorXf& SolvedUV, int3
 
 Eigen::Vector2f VEUV::FVoxelGrid::SampleUV(const Eigen::VectorXf& SolvedUV, const Eigen::Vector3f& Position) const
 {
+	return SampleUV(SolvedUV, GetVoxelIndexAtPosition(Position), Position);
+}
+
+int32 VEUV::FVoxelGrid::GetVoxelIndexAtPosition(const Eigen::Vector3f& Position) const
+{
 	Eigen::Vector3f Extent = LogicalMax - LogicalMin;
 	Eigen::Vector3f VoxelCountF(VoxelCount.X, VoxelCount.Y, VoxelCount.Z);
 	Eigen::Vector3f VoxelExtent = Extent.cwiseQuotient(VoxelCountF);
@@ -250,6 +255,5 @@ Eigen::Vector2f VEUV::FVoxelGrid::SampleUV(const Eigen::VectorXf& SolvedUV, cons
 		.cwiseMax(Eigen::Vector3i::Zero())
 		.cwiseMin(VoxelCountF.cast<int>() - Eigen::Vector3i::Ones());
 
-	int32 VoxelIndex = NormCoordinate.z() * VoxelCount.Y * VoxelCount.X + NormCoordinate.y() * VoxelCount.X + NormCoordinate.x();
-	return SampleUV(SolvedUV, VoxelIndex, Position);
+	return NormCoordinate.z() * VoxelCount.Y * VoxelCount.X + NormCoordinate.y() * VoxelCount.X + NormCoordinate.x();
 }

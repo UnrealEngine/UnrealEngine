@@ -136,7 +136,7 @@ static void AssignVertexUVs(
 	{
 		ParallelFor(SeamSplitMesh.Vertices.Num(), [&](int32 i)
 		{
-			// TODO: This is incorrect, maybe just have a chart association?
+			// VoxelIdx is the voxel that contains the vertex position, so the trilinear cage interpolates rather than extrapolates.
 			int32 VoxelIdx = SplitVertexVoxelIndices.IsValidIndex(i) ? SplitVertexVoxelIndices[i] : INDEX_NONE;
 			if (VoxelIdx == INDEX_NONE)
 			{
