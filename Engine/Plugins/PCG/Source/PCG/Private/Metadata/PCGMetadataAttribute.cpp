@@ -5,6 +5,185 @@
 #include "Metadata/PCGMetadataDomain.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
+#include "Serialization/ArchiveCountMem.h"
+#include "UObject/TextProperty.h"
+
+namespace PCG::Private
+{
+	struct FPartitionResultBucketIndices
+	{
+		FPartitionResultBucketIndices(int32 InCount) {}
+
+		void AddNewUniqueValue(int32 FoundValueKey)
+		{
+			check(!Result.IsValidIndex(FoundValueKey));
+			Result.Emplace();
+		}
+
+		void AddValue(int32 FoundValueKey, int32 i)
+		{
+			check(Result.IsValidIndex(FoundValueKey));
+			Result[FoundValueKey].Add(i);
+		}
+
+		void Finish(TArray<int32>& UniqueValuesIndices) {}
+
+		TArray<TArray<int32>> Result;
+	};
+
+	struct FPartitionResultBucketBitArray
+	{
+		FPartitionResultBucketBitArray(int32 InCount)
+		{
+			check(InCount > 0);
+			Count = InCount;
+		}
+		
+		void AddNewUniqueValue(int32 FoundValueKey)
+		{
+			check(!Result.IsValidIndex(FoundValueKey));
+			Result.Emplace_GetRef().Init(false, Count);
+		}
+
+		void AddValue(int32 FoundValueKey, int32 i)
+		{
+			check(Result.IsValidIndex(FoundValueKey));
+			Result[FoundValueKey][i] = true;
+		}
+
+		void Finish(TArray<int32>& UniqueValuesIndices) {}
+
+		TArray<TBitArray<>> Result;
+		int32 Count = -1;
+	};
+
+	struct FPartitionResultUniqueIndices
+	{
+		FPartitionResultUniqueIndices(int32 InCount)
+		{
+			Result.Get<1>().Reserve(InCount);
+		}
+		
+		void AddNewUniqueValue(int32 FoundValueKey) {}
+
+		void AddValue(int32 FoundValueKey, int32 i)
+		{
+			Result.Get<1>().Emplace(FoundValueKey);
+		}
+
+		void Finish(TArray<int32>& UniqueValuesIndices)
+		{
+			Result.Get<0>() = MoveTemp(UniqueValuesIndices);
+		}
+
+		TTuple<TArray<int32>, TArray<PCGMetadataValueKey>> Result;
+	};
+
+	// Do a partition and write into one of the three result structs: FPartitionResultBucketIndices, FPartitionResultBucketBitArray, FPartitionResultUniqueIndices
+	// Only support single values or arrays
+	template <typename FPartitionResult>
+	FPartitionResult MakePartition(TConstArrayView<TTuple<const void*, int32>> Values, const FProperty* InProperty)
+	{
+		static_assert(std::is_same_v<FPartitionResult, FPartitionResultBucketIndices> || std::is_same_v<FPartitionResult, FPartitionResultBucketBitArray> || std::is_same_v<FPartitionResult, FPartitionResultUniqueIndices>);
+		
+		const int32 Count = Values.Num();
+		check(Count > 0);
+
+		TArray<int32> UniqueValuesIndices;
+
+		FPartitionResult Result{Count};
+
+		auto Compare = [InProperty, Values](int32 LHS, int32 RHS) -> bool
+		{
+			auto [DataPtr1, NumElements1] = Values[LHS];
+			auto [DataPtr2, NumElements2] = Values[RHS];
+			return CompareArrays(InProperty, DataPtr1, NumElements1, DataPtr2, NumElements2);
+		};
+
+		// Hash-accelerated deduplication: O(n) average case.
+		// Algorithm:
+		//	- For each value in our incoming values
+		//		* Get the value pointer
+		//		* Compute the hash for this value
+		//		* Find the hash in our map of already computed hashes
+		//		* For each unique value with the same hash (collision), do the comparison
+		//		* If it is found, we have our value key
+		//		* If it is not found, we have a new unique value, so add it to our map.
+		//
+		// This reduces drastically the amount of comparisons to do at the cost of extra memory.
+		if (InProperty->HasAllPropertyFlags(CPF_HasGetValueTypeHash))
+		{
+			TMap<uint32, TArray<int32, TInlineAllocator<4>>> HashBuckets;
+
+			for (int32 i = 0; i < Count; ++i)
+			{
+				int32 FoundValueKey = INDEX_NONE;
+				auto [ValuePtr, ArrayNum] = Values[i];
+				TOptional<int32> Hash = ComputeHash(InProperty, ValuePtr, ArrayNum);
+
+				if (Hash.IsSet())
+				{
+					if (TArray<int32, TInlineAllocator<4>>* Bucket = HashBuckets.Find(*Hash))
+					{
+						// Check within collision bucket using Identical for correctness
+						for (const int32 UniqueIdx : *Bucket)
+						{
+							if (Compare(i, UniqueValuesIndices[UniqueIdx]))
+							{
+								FoundValueKey = UniqueIdx;
+								break;
+							}
+						}
+					}
+
+					if (FoundValueKey == INDEX_NONE)
+					{
+						FoundValueKey = UniqueValuesIndices.Add(i);
+						HashBuckets.FindOrAdd(*Hash).Add(FoundValueKey);
+						Result.AddNewUniqueValue(FoundValueKey);
+					}
+				}
+				else
+				{
+					// Failed hash (null pointer) - treat as unique (consistent with Compare returning false for nulls)
+					FoundValueKey = UniqueValuesIndices.Add(i);
+					Result.AddNewUniqueValue(FoundValueKey);
+				}
+
+				Result.AddValue(FoundValueKey, i);
+			}
+		}
+		else
+		{
+			// Fallback for types without hash support: O(n*m) where n = Count and m is the number of unique values (worst case: all unique values -> n^2)
+			for (int32 i = 0; i < Count; ++i)
+			{
+				int32 FoundValueKey = INDEX_NONE;
+				for (int32 j = 0; j < UniqueValuesIndices.Num(); ++j)
+				{
+					if (Compare(i, UniqueValuesIndices[j]))
+					{
+						FoundValueKey = j;
+						break;
+					}
+				}
+
+				if (FoundValueKey == INDEX_NONE)
+				{
+					FoundValueKey = UniqueValuesIndices.Add(i);
+					Result.AddNewUniqueValue(FoundValueKey);
+				}
+
+				Result.AddValue(FoundValueKey, i);
+			}
+		}
+
+		Result.Finish(UniqueValuesIndices);
+
+		return Result;
+	}
+}
+
 FPCGAttributeDefaultValue::~FPCGAttributeDefaultValue()
 {
 	Destroy();
@@ -272,6 +451,40 @@ void FPCGMetadataAttributeBase::AddReferencedObjects(FReferenceCollector& Collec
 	// We'll have to see the cost of this, and if we don't hold object references for too long.
 }
 
+void FPCGMetadataAttributeBase::SerializeValuesForEntryKeys(TConstArrayView<PCGMetadataEntryKey> EntryKeys, FArchive& InArchive) const
+{
+	if (!UnderlyingProperty.IsValid())
+	{
+		return;
+	}
+
+	TArray<PCGMetadataValueKey> ValueKeys;
+	GetValueKeys(EntryKeys, ValueKeys);
+	check(ValueKeys.Num() == EntryKeys.Num());
+	
+	SerializeValues(ValueKeys, InArchive);
+}
+
+void FPCGMetadataAttributeBase::SerializeValues(TConstArrayView<PCGMetadataValueKey> ValueKeys, FArchive& InArchive) const
+{
+	if (!UnderlyingProperty.IsValid())
+	{
+		return;
+	}
+
+	const FProperty* InnerProperty = UnderlyingProperty->GetProperty()->Inner;
+
+	PCG::TSharedScopeLock ReadLock(ValueLock);
+	
+	for (const PCGMetadataValueKey ValueKey : ValueKeys)
+	{
+		if (void* ValuePtr = const_cast<void*>(GetReadAddressForValueKey_Unsafe(ValueKey)))
+		{
+			InnerProperty->SerializeItem(FStructuredArchiveFromArchive(InArchive).GetSlot(), ValuePtr, /*Defaults*/nullptr);
+		}
+	}
+}
+
 TArray<PCGMetadataValueKey> FPCGMetadataAttributeBase::AddValues_Internal(const PCG::Private::FInValues& InValues, int32 Count, int32 ExistingIndex, bool bLockless, TOptional<TConstArrayView<int32>> OptionalIndices)
 {
 	using namespace PCG::Private;
@@ -527,7 +740,7 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeBase::AddCompressedValues(const
 {
 	using namespace PCG::Private;
 	
-	if (!UnderlyingProperty || !UnderlyingProperty->IsValid() || !ensure(InValues.IsType<FInValuesByValue>() || InValues.IsType<FInValuesAsArray>()))
+	if (!UnderlyingProperty || !UnderlyingProperty->IsValid() || Count <= 0 || !ensure(InValues.IsType<FInValuesByValue>() || InValues.IsType<FInValuesAsArray>()))
 	{
 		return {};
 	}
@@ -536,8 +749,6 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeBase::AddCompressedValues(const
 
 	// Since we're getting raw values here, we might have duplicates
 	// so we should aim to remove duplicates here so we preserve our 'compress data' idea, otherwise it will break other foundational blocks (e.g. partition)
-	TArray<int32> UniqueValuesIndices;
-	
 	const FProperty* InnerProperty = UnderlyingProperty->GetProperty()->Inner;
 
 	const bool bIsArray = InValues.IsType<FInValuesAsArray>();
@@ -545,105 +756,29 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeBase::AddCompressedValues(const
 
 	check(InnerProperty);
 	check(bIsArray == CachedDesc.IsArray())
-
-	const FInValuesByValue* InValuesByValue = InValues.TryGet<FInValuesByValue>();
-	const FInValuesAsArray* InValuesAsArray = InValues.TryGet<FInValuesAsArray>();
-
-	auto Compare = [this, InnerProperty, InValuesByValue, InValuesAsArray, bIsArray](int32 LHS, int32 RHS) -> bool
-	{
-		if (bIsArray)
-		{
-			auto [DataPtr1, NumElements1] = InValuesAsArray->InValues[LHS];
-			auto [DataPtr2, NumElements2] = InValuesAsArray->InValues[RHS];
-			return CompareArrays(InnerProperty, DataPtr1, NumElements1, DataPtr2, NumElements2);
-		}
-		else
-		{
-			const void* Value1 = UnderlyingProperty->GetPtrInArray(InValuesByValue->InValues, LHS);
-			const void* Value2 = UnderlyingProperty->GetPtrInArray(InValuesByValue->InValues, RHS);
-			return CompareArrays(InnerProperty, Value1, 1, Value2, 1);
-		}
-	};
-
-	// Initially, fill with mapping to unique values so we can remap them at the end if needed
-	TArray<PCGMetadataValueKey> FoundValueKeys;
-	FoundValueKeys.Reserve(Count);
 	
-	// Hash-accelerated deduplication: O(n) average case.
-	// Algorithm:
-	//	- For each value in our incoming values
-	//		* Get the value pointer
-	//		* Compute the hash for this value
-	//		* Find the hash in our map of already computed hashes
-	//		* For each unique value with the same hash (collision), do the comparison
-	//		* If it is found, we have our value key
-	//		* If it is not found, we have a new unique value, so add it to our map.
-	//
-	// This reduces drastically the amount of comparisons to do at the cost of extra memory.
-	if (InnerProperty->HasAllPropertyFlags(CPF_HasGetValueTypeHash))
+	TArray<TTuple<const void*, int32>> ValuesToCompare;
+	TConstArrayView<TTuple<const void*, int32>> ValuesToCompareView;
+	if (const FInValuesByValue* InValuesByValue = InValues.TryGet<FInValuesByValue>())
 	{
-		TMap<uint32, TArray<int32, TInlineAllocator<4>>> HashBuckets;
-
+		ValuesToCompare.Reserve(Count);
 		for (int32 i = 0; i < Count; ++i)
 		{
-			int32 FoundValueKey = INDEX_NONE;
-			const void* ValuePtr = bIsArray ? InValuesAsArray->InValues[i].Get<0>() : UnderlyingProperty->GetPtrInArray(InValuesByValue->InValues, i);
-			const int32 ArrayNum = bIsArray ? InValuesAsArray->InValues[i].Get<1>() : 1;
-			TOptional<int32> Hash = ComputeHash(InnerProperty, ValuePtr, ArrayNum);
-			
-			if (Hash.IsSet())
-			{
-				if (TArray<int32, TInlineAllocator<4>>* Bucket = HashBuckets.Find(*Hash))
-				{
-					// Check within collision bucket using Identical for correctness
-					for (const int32 UniqueIdx : *Bucket)
-					{
-						if (Compare(i, UniqueValuesIndices[UniqueIdx]))
-						{
-							FoundValueKey = UniqueIdx;
-							break;
-						}
-					}
-				}
-
-				if (FoundValueKey == INDEX_NONE)
-				{
-					FoundValueKey = UniqueValuesIndices.Add(i);
-					HashBuckets.FindOrAdd(*Hash).Add(FoundValueKey);
-				}
-			}
-			else
-			{
-				// Failed hash (null pointer) - treat as unique (consistent with Compare returning false for nulls)
-				FoundValueKey = UniqueValuesIndices.Add(i);
-			}
-
-			FoundValueKeys.Emplace(FoundValueKey);
+			ValuesToCompare.Emplace(UnderlyingProperty->GetPtrInArray(InValuesByValue->InValues, i), 1);
 		}
+
+		ValuesToCompareView = MakeConstArrayView(ValuesToCompare);
+	}
+	else if (const FInValuesAsArray* InValuesAsArray = InValues.TryGet<FInValuesAsArray>())
+	{
+		ValuesToCompareView = InValuesAsArray->InValues;
 	}
 	else
 	{
-		// Fallback for types without hash support: O(n*m) where n = Count and m is the number of unique values (worst case: all unique values -> n^2)
-		for (int32 i = 0; i < Count; ++i)
-		{
-			int32 FoundValueKey = INDEX_NONE;
-			for (int32 j = 0; j < UniqueValuesIndices.Num(); ++j)
-			{
-				if (Compare(i, UniqueValuesIndices[j]))
-				{
-					FoundValueKey = j;
-					break;
-				}
-			}
-
-			if (FoundValueKey == INDEX_NONE)
-			{
-				FoundValueKey = UniqueValuesIndices.Add(i);
-			}
-
-			FoundValueKeys.Emplace(FoundValueKey);
-		}
+		checkNoEntry();
 	}
+
+	auto [UniqueValuesIndices, FoundValueKeys] = MakePartition<FPartitionResultUniqueIndices>(ValuesToCompareView, InnerProperty).Result;
 
 	const int32 UniqueCount = UniqueValuesIndices.Num();
 	return AddCompressedValues(FInValues{TInPlaceType<FInValuesSubset>{}, &InValues, MoveTemp(UniqueValuesIndices)}, UniqueCount, FoundValueKeys);
@@ -772,15 +907,7 @@ void FPCGMetadataAttributeBase::FindValuesInternal(const PCG::Private::FInValues
 		}
 	}
 
-	if (ValueKeysSet != Count)
-	{
-		const FPCGMetadataAttributeBase* ThisParent = GetParent();
-		if (ThisParent)
-		{
-			ThisParent->FindValuesInternal(InValues, Count, ValueKeys, ValueKeysSet, /*bRoot=*/false);
-		}
-	}
-
+	// First look for existing values at this level
 	if (ValueKeysSet != Count)
 	{
 		PCG::TSharedScopeLock ReadLock(ValueLock, /*bShouldLock=*/bIsRoot);
@@ -801,6 +928,15 @@ void FPCGMetadataAttributeBase::FindValuesInternal(const PCG::Private::FInValues
 					break;
 				}
 			}
+		}
+	}
+
+	// Then, if there are unfound values remaining, check in the parent.
+	if (ValueKeysSet != Count)
+	{
+		if (const FPCGMetadataAttributeBase* ThisParent = GetParent())
+		{
+			ThisParent->FindValuesInternal(InValues, Count, ValueKeys, ValueKeysSet, /*bRoot=*/false);
 		}
 	}
 }
@@ -1775,6 +1911,104 @@ void FPCGMetadataAttributeBase::SetValuesFromValueKeys(const TArrayView<const PC
 		SetValueFromValueKey_Unsafe(*EntryKeys[i], ValueKeys[i], bResetValueOnDefaultValueKey, /*bAllowInvalidEntries=*/true);
 	}
 }
+
+template <typename BucketType>
+TArray<BucketType> FPCGMetadataAttributeBase::AttributePartition(TConstArrayView<PCGMetadataEntryKey> EntryKeys) const
+{
+	using namespace PCG::Private;
+
+	if (!UnderlyingProperty || !UnderlyingProperty->IsValid() || EntryKeys.IsEmpty())
+	{
+		return {};
+	}
+
+	TArray<PCGMetadataValueKey> ValueKeys;
+	GetValueKeys(EntryKeys, ValueKeys);
+	check(EntryKeys.Num() == ValueKeys.Num());
+
+	if (UnderlyingProperty->CompressData())
+	{
+		// If the data is already compressed there is nothing to do, just convert all the entry keys to their value keys
+		TMap<PCGMetadataValueKey, int32> MappingUniqueValueKeyToIndex;
+		TArray<BucketType> Result;
+		const int32 NumEntries = EntryKeys.Num();
+
+		for (int32 i = 0; i < NumEntries; ++i)
+		{
+			int32* Index = MappingUniqueValueKeyToIndex.Find(ValueKeys[i]);
+			if (!Index)
+			{
+				Index = &MappingUniqueValueKeyToIndex.Add(ValueKeys[i], MappingUniqueValueKeyToIndex.Num());
+				if constexpr (std::is_same_v<BucketType, TBitArray<>>)
+				{
+					Result.Emplace_GetRef().Init(false, NumEntries);
+				}
+				else
+				{
+					Result.Emplace();
+				}
+			}
+
+			if constexpr (std::is_same_v<BucketType, TBitArray<>>)
+			{
+				Result[*Index][i] = true;
+			}
+			else
+			{
+				Result[*Index].Add(i);
+			}
+		}
+
+		return Result;
+	}
+	else if (CachedDesc.IsSet() || CachedDesc.IsMap())
+	{
+		// @todo_pcg Support set and maps
+		return {};
+	}
+	else
+	{
+		const FProperty* InnerProperty = UnderlyingProperty->GetProperty()->Inner;
+
+		const bool bIsArray = CachedDesc.IsArray();
+		InnerProperty = bIsArray ? CastFieldChecked<FArrayProperty>(InnerProperty)->Inner : InnerProperty;
+		
+		check(InnerProperty);
+
+		{
+			PCG::TSharedScopeLock ReadLock(ValueLock);
+
+			TArray<TTuple<const void*, int32>> ValuesToCompare;
+			ValuesToCompare.Reserve(ValueKeys.Num());
+
+			for (int32 i = 0; i < ValueKeys.Num(); ++i)
+			{
+				const void* ValuePtr = GetReadAddressForValueKey_Unsafe(ValueKeys[i]);
+				if (bIsArray)
+				{
+					if (const FScriptArray* ArrayPtr = static_cast<const FScriptArray*>(ValuePtr))
+					{
+						ValuesToCompare.Emplace(ArrayPtr->GetData(), ArrayPtr->Num());
+					}
+					else
+					{
+						// If there was nothing at this value key, compare to an empty array.
+						ValuesToCompare.Emplace(nullptr, 0);
+					}
+				}
+				else
+				{
+					ValuesToCompare.Emplace(ValuePtr, 1);
+				}
+			}
+
+			return MakePartition<std::conditional_t<std::is_same_v<BucketType, TBitArray<>>, FPartitionResultBucketBitArray, FPartitionResultBucketIndices>>(ValuesToCompare, InnerProperty).Result;
+		}
+	}
+}
+
+template TArray<TArray<int32>> FPCGMetadataAttributeBase::AttributePartition<TArray<int32>>(TConstArrayView<PCGMetadataEntryKey> EntryKeys) const;
+template TArray<TBitArray<>> FPCGMetadataAttributeBase::AttributePartition<TBitArray<>>(TConstArrayView<PCGMetadataEntryKey> EntryKeys) const;
 
 PCGMetadataValueKey FPCGMetadataAttributeBase::GetValueKey(PCGMetadataEntryKey EntryKey) const
 {

@@ -59,94 +59,21 @@ namespace PCGMetadataPartitionCommon
 			return {};
 		}
 
-		// Get all value keys (-1 + 0 - N)
-		const int64 MetadataValueKeyCount = InAttribute->GetValueKeyOffsetForChild();
-
-		// For every value key, check if it should be merged with the default value
-		TMap<PCGMetadataValueKey, int32> ValueKeyMapping;
-		ValueKeyMapping.Reserve(MetadataValueKeyCount);
-
-		int32 NumUniqueValueKeys = 0;
-
-		const bool bUsesValueKeys = InAttribute->UsesValueKeys();
-
-		if (!bUsesValueKeys)
+		TArray<const PCGMetadataEntryKey*, TInlineAllocator<256>> TempEntriesPtr;
+		TempEntriesPtr.SetNum(NumberOfEntries);
+		if (!InKeys.GetKeys(0, TArrayView(TempEntriesPtr.GetData(), NumberOfEntries)))
 		{
-			TArray<PCGMetadataValueKey> UniqueValueKeys;
-
-			for (PCGMetadataValueKey ValueKey = 0; ValueKey < MetadataValueKeyCount; ++ValueKey)
-			{
-				if (InAttribute->IsEqualToDefaultValue(ValueKey))
-				{
-					ValueKeyMapping.Add(ValueKey, -1);
-					continue;
-				}
-
-				// TODO: Might want to upgrade to something better since it can be quadratic and grow quickly.
-				int32 UniqueValueKeyIndex = Algo::IndexOfByPredicate(UniqueValueKeys, [ValueKey, InAttribute](const PCGMetadataValueKey& Key)
-				{
-					return InAttribute->AreValuesEqual(ValueKey, Key);
-				});
-
-				if (UniqueValueKeyIndex == INDEX_NONE)
-				{
-					ValueKeyMapping.Add(ValueKey, UniqueValueKeys.Num());
-					UniqueValueKeys.Add(ValueKey);
-					NumUniqueValueKeys++;
-				}
-				else
-				{
-					ValueKeyMapping.Add(ValueKey, UniqueValueKeyIndex);
-				}
-			}
-		}
-		else
-		{
-			NumUniqueValueKeys = MetadataValueKeyCount;
+			return {};
 		}
 
-		TArray<PartitionType> PartitionedData;
-		PartitionedData.SetNum(1 + NumUniqueValueKeys);
-		if constexpr (IsBitArray<PartitionType>)
+		TArray<PCGMetadataEntryKey, TInlineAllocator<256>> TempEntries;
+		TempEntries.Reserve(NumberOfEntries);
+		Algo::Transform(TempEntriesPtr, TempEntries, [](const PCGMetadataEntryKey* EntryKey) { return *EntryKey; });
+
+		TArray<PartitionType> PartitionedData = InAttribute->AttributePartition<PartitionType>(TempEntries);
+		if (PartitionedData.IsEmpty())
 		{
-			for (PartitionType& Partition : PartitionedData)
-			{
-				Partition.Init(false, NumberOfEntries);
-			}
-		}
-
-		constexpr int32 ChunkSize = 256;
-		TArray<const PCGMetadataEntryKey*, TInlineAllocator<ChunkSize>> TempEntries;
-		TempEntries.SetNum(ChunkSize);
-
-		const int32 NumberOfIterations = (NumberOfEntries + ChunkSize - 1) / ChunkSize;
-
-		for (int32 i = 0; i < NumberOfIterations; ++i)
-		{
-			const int32 StartIndex = i * ChunkSize;
-			const int32 Range = FMath::Min(NumberOfEntries - StartIndex, ChunkSize);
-			TArrayView<const PCGMetadataEntryKey*> View(TempEntries.GetData(), Range);
-			InKeys.GetKeys(StartIndex, View);
-
-			for (int32 j = 0; j < Range; ++j)
-			{
-				PCGMetadataValueKey ValueKey = InAttribute->GetValueKey(*TempEntries[j]);
-				// Remap if not using value keys
-				if (!bUsesValueKeys && ValueKey != PCGDefaultValueKey)
-				{
-					ValueKey = ValueKeyMapping[ValueKey];
-				}
-
-				const int32 PartitionDataIndex = 1 + ValueKey;
-				if constexpr (IsBitArray<PartitionType>)
-				{
-					PartitionedData[PartitionDataIndex][StartIndex + j] = true;
-				}
-				else
-				{
-					PartitionedData[PartitionDataIndex].Add(StartIndex + j);
-				}
-			}
+			return {};
 		}
 
 		// Since we partition on the value array, it is not guaranteed that the values appears in the same order than the entries.
@@ -167,7 +94,7 @@ namespace PCGMetadataPartitionCommon
 					return false;
 				}
 
-				return  FirstBitSetLHS < FirstBitSetRHS;
+				return FirstBitSetLHS < FirstBitSetRHS;
 			});
 		}
 		else
@@ -281,6 +208,15 @@ namespace PCGMetadataPartitionCommon
 			}
 
 			bUseAttributePartition = Attribute->UsesValueKeys();
+			if (!bUseAttributePartition)
+			{
+				// Check if the underlying type is supported for the ValuePartition, if so use it, otherwise use the normal attribute partition
+				// that will do a pure equality check.
+				if (!Attribute->GetAttributeDesc().IsSingleValue() || !PCGMetadataAttribute::CallbackWithRightType(static_cast<uint16>(Attribute->GetAttributeDesc().ValueType), [](auto) -> bool { return true; }))
+				{
+					bUseAttributePartition = true;
+				}
+			}
 		}
 
 		if (bUseAttributePartition)

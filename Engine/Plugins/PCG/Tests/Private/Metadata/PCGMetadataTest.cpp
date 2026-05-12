@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Containers/StaticArray.h"
+#include "Serialization/ArchiveCrc32.h"
 #include "TestHarness.h"
 #include "Engine/Engine.h"
 
@@ -322,4 +323,173 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Delayed
 
 	REQUIRE_EQUAL(ParamMetadataDomain->GetItemCountForChild(), (int64)1);
 	REQUIRE_EQUAL(Attribute->GetValueFromItemKey(PCGFirstEntryKey), 6);
+}
+
+/**
+ * Adding entries with a non-legacy attribute type (TArray, TMap) must change the CRC.
+ * These types route through the new SerializeValuesForEntryKeys path; this test catches
+ * regressions where that path silently no-ops or skips entries.
+ */
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::AddToCRC", "[PCG][Metadata][CRC]")
+{
+	auto ComputeCrc = [](const UPCGMetadata* Metadata)
+	{
+		FArchiveCrc32 Ar;
+		Metadata->AddToCrc(Ar, /*bFullDataCrc=*/true);
+		return Ar.GetCrc();
+	};
+
+	SECTION("TArray<int32>")
+	{
+		UPCGParamData* ParamData = CreateData<UPCGParamData>();
+		UPCGMetadata* Metadata = ParamData->MutableMetadata();
+		FPCGMetadataDomain* Domain = Metadata->GetDefaultMetadataDomain();
+		FPCGMetadataAttributeBase* Attribute = Domain->CreateAttribute<TArray<int32>>(TEXT("ArrAttr"), TArray<int32>{}, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false);
+		REQUIRE_NOT_EQUAL(Attribute, nullptr);
+
+		const uint32 EmptyCrc = ComputeCrc(Metadata);
+
+		TArray<PCGMetadataEntryKey> EntryKeys = {Domain->AddEntry(), Domain->AddEntry()};
+		TArray<TArray<int32>> Values = {{1, 2, 3}, {4, 5}};
+		Attribute->SetValues<TArray<int32>>(MakeConstArrayView(EntryKeys), MakeConstArrayView(Values));
+
+		const int32 CRC = ComputeCrc(Metadata);
+		REQUIRE_NOT_EQUAL(CRC, EmptyCrc);
+		
+		// Adding a new value, changes the CRC
+		PCGMetadataEntryKey NewEntry = Domain->AddEntry();
+		Attribute->SetValue<TArray<int32>>(NewEntry, TArray<int32>{5, 6, 7});
+		
+		REQUIRE_NOT_EQUAL(ComputeCrc(Metadata), CRC);
+	}
+
+	SECTION("TMap<int32, int32>")
+	{
+		UPCGParamData* ParamData = CreateData<UPCGParamData>();
+		UPCGMetadata* Metadata = ParamData->MutableMetadata();
+		FPCGMetadataDomain* Domain = Metadata->GetDefaultMetadataDomain();
+		FPCGMetadataAttributeBase* Attribute = Domain->CreateAttribute<TMap<int32, int32>>(TEXT("MapAttr"), TMap<int32, int32>{}, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false);
+		REQUIRE_NOT_EQUAL(Attribute, nullptr);
+
+		const uint32 EmptyCrc = ComputeCrc(Metadata);
+
+		TArray<PCGMetadataEntryKey> EntryKeys = {Domain->AddEntry(), Domain->AddEntry()};
+		TArray<TMap<int32, int32>> Values;
+		Values.Emplace(TMap<int32, int32>{{1, 10}, {2, 20}});
+		Values.Emplace(TMap<int32, int32>{{3, 30}});
+		Attribute->SetValues<TMap<int32, int32>>(MakeConstArrayView(EntryKeys), MakeConstArrayView(Values));
+
+		const int32 CRC = ComputeCrc(Metadata);
+		REQUIRE_NOT_EQUAL(CRC, EmptyCrc);
+		
+		// Adding a new value, changes the CRC
+		PCGMetadataEntryKey NewEntry = Domain->AddEntry();
+		Attribute->SetValue<TMap<int32, int32>>(NewEntry, TMap<int32, int32>{{1, 2}, {3, 4}});
+		
+		REQUIRE_NOT_EQUAL(ComputeCrc(Metadata), CRC);
+	}
+}
+
+/**
+ * Pins the CRC produced by AddToCrc for every legacy attribute type (Float through FSoftClassPath).
+ * Legacy types must keep the pre-refactor byte layout so that asset and dependency-tracking CRCs
+ * remain stable across the partitioning refactor.
+ *
+ * The Expected* values are captured prior to the refactor.
+ */
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::AddToCRC::OldTypes", "[PCG][Metadata][CRC]")
+{
+	auto MakeAndCrc = [this]<typename T>(const T& Default, const TArray<T>& Values) -> uint32
+	{
+		UPCGParamData* ParamData = CreateData<UPCGParamData>();
+		UPCGMetadata* Metadata = ParamData->MutableMetadata();
+		FPCGMetadataAttribute<T>* Attribute = Metadata->CreateAttribute<T>(TEXT("Attr"), Default, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false);
+		REQUIRE_NOT_EQUAL(Attribute, nullptr);
+
+		for (const T& Value : Values)
+		{
+			PCGMetadataEntryKey EntryKey = PCGInvalidEntryKey;
+			Metadata->InitializeOnSet(EntryKey);
+			Attribute->SetValue(EntryKey, Value);
+		}
+
+		FArchiveCrc32 Ar;
+		Metadata->AddToCrc(Ar, /*bFullDataCrc=*/true);
+		return Ar.GetCrc();
+	};
+
+	SECTION("Float")           
+	{
+		CHECK_EQUAL(MakeAndCrc(0.0f, TArray<float>{1.0f, 2.0f, 3.0f}), 0x29f39e4a);
+	}
+	
+	SECTION("Double")          
+	{
+		CHECK_EQUAL(MakeAndCrc(0.0, TArray<double>{1.0, 2.0, 3.0}), 0x798b98b1);
+	}
+	
+	SECTION("Integer32")       
+	{
+		CHECK_EQUAL(MakeAndCrc(0, TArray<int32>{1, 2, 3}), 0x2b1d2a68);
+	}
+	
+	SECTION("Integer64")       
+	{
+		CHECK_EQUAL(MakeAndCrc(int64{0}, TArray<int64>{1, 2, 3}), 0x965fd12);
+	}
+	
+	SECTION("Vector2")         
+	{
+		CHECK_EQUAL(MakeAndCrc(FVector2D::ZeroVector, TArray<FVector2D>{{1.0, 2.0}, {3.0, 4.0}}), 0x1ff2046f);
+	}
+	
+	SECTION("Vector")          
+	{
+		CHECK_EQUAL(MakeAndCrc(FVector::ZeroVector, TArray<FVector>{{1.0, 2.0, 3.0}, {4.0, 5.0, 6.0}}), 0xce79d432);
+	}
+	
+	SECTION("Vector4")         
+	{
+		CHECK_EQUAL(MakeAndCrc(FVector4{0.0, 0.0, 0.0, 0.0}, TArray<FVector4>{FVector4{1.0, 2.0, 3.0, 4.0}, FVector4{5.0, 6.0, 7.0, 8.0}}), 0x7301a965);
+	}
+	
+	SECTION("Quaternion")      
+	{
+		CHECK_EQUAL(MakeAndCrc(FQuat::Identity, TArray<FQuat>{{0.0, 0.0, 0.0, 1.0}, {1.0, 0.0, 0.0, 0.0}}), 0x6bf34d48);
+	}
+	
+	SECTION("Transform")       
+	{
+		CHECK_EQUAL(MakeAndCrc(FTransform::Identity, TArray<FTransform>{FTransform{FQuat::Identity, FVector{1.0, 2.0, 3.0}}, FTransform{FQuat::Identity, FVector{4.0, 5.0, 6.0}}}), 0xb11f3858);
+	}
+	
+	SECTION("String")          
+	{
+		CHECK_EQUAL(MakeAndCrc(FString{}, TArray<FString>{TEXT("hello"), TEXT("world")}), 0xc7bf62cf);
+	}
+	
+	SECTION("Boolean")         
+	{
+		CHECK_EQUAL(MakeAndCrc(false, TArray<bool>{true, false, true}), 0xc331e59e);
+	}
+	
+	SECTION("Rotator")         
+	{
+		CHECK_EQUAL(MakeAndCrc(FRotator::ZeroRotator, TArray<FRotator>{{10.0, 20.0, 30.0}, {40.0, 50.0, 60.0}}), 0xbf7cd55f);
+	}
+	
+	SECTION("Name")            
+	{
+		CHECK_EQUAL(MakeAndCrc(FName(NAME_None), TArray<FName>{FName{TEXT("Alpha")}, FName{TEXT("Beta")}}), 0xb2f49d95);
+	}
+	
+	SECTION("SoftObjectPath")  
+	{
+		CHECK_EQUAL(MakeAndCrc(FSoftObjectPath{}, TArray<FSoftObjectPath>{FSoftObjectPath{TEXT("/Game/A.A")}, FSoftObjectPath{TEXT("/Game/B.B")}}), 0x101f522b);
+	}
+	
+	SECTION("SoftClassPath")   
+	{
+		CHECK_EQUAL(MakeAndCrc(FSoftClassPath{}, TArray<FSoftClassPath>{FSoftClassPath{TEXT("/Script/Engine.AActor")}, FSoftClassPath{TEXT("/Script/Engine.APawn")}}), 0x53e344b3);
+	}
 }
