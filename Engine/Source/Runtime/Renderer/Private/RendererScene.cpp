@@ -6689,13 +6689,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			}
 		});
 	}
-	
-	if (Parameters.ViewUpdateChangeSet)
+
+	if (auto SkinningUpdater = SceneExtensionsUpdaters.GetUpdaterPtr<FSkinningSceneExtension::FUpdater>())
 	{
-		if (auto SkinningUpdater = SceneExtensionsUpdaters.GetUpdaterPtr<FSkinningSceneExtension::FUpdater>())
-		{
-			SkinningUpdater->PreGPUSceneUpdate(GraphBuilder, Parameters.ViewUpdateChangeSet->CurrentTime);
-		}
+		SkinningUpdater->PreGPUSceneUpdate(GraphBuilder, Parameters.ViewUpdateChangeSet ? &Parameters.ViewUpdateChangeSet->CurrentTime : nullptr);
 	}
 
 	{
