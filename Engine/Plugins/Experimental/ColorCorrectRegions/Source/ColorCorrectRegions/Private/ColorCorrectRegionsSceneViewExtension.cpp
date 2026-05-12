@@ -19,9 +19,6 @@
 // Set this to 1 to clip pixels outside of bounding box.
 #define CLIP_PIXELS_OUTSIDE_AABB 1
 
-//Set this to 1 to see the clipping region.
-#define ColorCorrectRegions_SHADER_DISPLAY_BOUNDING_RECT 0
-
 DECLARE_GPU_STAT_NAMED(ColorCorrectRegion, TEXT("ColorCorrectRegion"));
 
 namespace
@@ -697,16 +694,10 @@ void FColorCorrectRegionsSceneViewExtension::PrePostProcessPass_RenderThread(FRD
 
 	const FSceneViewFamily& ViewFamily = *View.Family;
 
-	// We need to make sure to take Windows and Scene scale into account.
-	float ScreenPercentage = ViewFamily.SecondaryViewFraction;
-
-	if (ViewFamily.GetScreenPercentageInterface())
-	{
-		DynamicRenderScaling::TMap<float> UpperBounds = ViewFamily.GetScreenPercentageInterface()->GetResolutionFractionsUpperBound();
-		ScreenPercentage *= UpperBounds[GDynamicPrimaryResolutionFraction];
-	}
-
 	const FIntRect PrimaryViewRect = UE::FXRenderingUtils::GetRawViewRectUnsafe(View);
+
+	// Take viewport scaling into account
+	const float ScreenPercentage = (View.UnscaledViewRect.Width() > 0) ? static_cast<float>(PrimaryViewRect.Width()) / static_cast<float>(View.UnscaledViewRect.Width()) : ViewFamily.SecondaryViewFraction;
 
 	FScreenPassTexture SceneColor((*Inputs.SceneTextures)->SceneColorTexture, PrimaryViewRect);
 

@@ -359,15 +359,6 @@ void FPPMChainGraphSceneViewExtension::PrePostProcessPass_RenderThread(FRDGBuild
 		return;
 	}
 
-	// We need to make sure to take Windows and Scene scale into account.
-	float ScreenPercentage = ViewFamily.SecondaryViewFraction;
-
-	if (ViewFamily.GetScreenPercentageInterface())
-	{
-		DynamicRenderScaling::TMap<float> UpperBounds = ViewFamily.GetScreenPercentageInterface()->GetResolutionFractionsUpperBound();
-		ScreenPercentage *= UpperBounds[GDynamicPrimaryResolutionFraction];
-	}
-
 	const FIntRect PrimaryViewRect = UE::FXRenderingUtils::GetRawViewRectUnsafe(View);
 	FScreenPassTexture SceneColor((*Inputs.SceneTextures)->SceneColorTexture, PrimaryViewRect);
 	check(SceneColor.IsValid());
