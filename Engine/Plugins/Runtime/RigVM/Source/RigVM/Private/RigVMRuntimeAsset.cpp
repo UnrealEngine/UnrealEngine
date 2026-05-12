@@ -65,7 +65,7 @@ void URigVMRuntimeAsset::Initialize(UClass* InEditorOnlyDataClass)
 	check(EditorAsset.Get() == nullptr);
 
 	const FString EditorAssetName = FString::Printf(TEXT("%s_EditorOnly"), *GetName());
-	EditorAsset = NewObject<UObject>(this, InEditorOnlyDataClass, *EditorAssetName);
+	EditorAsset = NewObject<UObject>(this, InEditorOnlyDataClass, *EditorAssetName, RF_Public | RF_Transactional);
 #endif
 }
 
@@ -120,7 +120,15 @@ void URigVMRuntimeAsset::PostLoad()
 {
 	Super::PostLoad();
 #if WITH_EDITORONLY_DATA
-	EditorAsset->PostLoad();
+	if (EditorAsset)
+	{
+		constexpr EObjectFlags RequiredFlags = RF_Public | RF_Transactional;
+		if ((EditorAsset->GetFlags() & RequiredFlags) != RequiredFlags)
+		{
+			EditorAsset->SetFlags(RequiredFlags);
+		}
+		EditorAsset->PostLoad();
+	}
 #endif
 }
 
