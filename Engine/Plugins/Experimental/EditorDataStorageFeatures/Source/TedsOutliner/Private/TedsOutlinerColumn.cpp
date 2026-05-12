@@ -6,7 +6,9 @@
 #include "Modules/ModuleManager.h"
 #include "SceneOutlinerModule.h"
 #include "TedsOutlinerHelpers.h"
+#include "TedsOutlinerImpl.h"
 #include "TedsOutlinerItem.h"
+#include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Columns/SceneOutlinerColumns.h"
@@ -151,9 +153,16 @@ namespace UE::Editor::Outliner
 		if(Storage.IsRowAssigned(TargetRowHandle))
 		{
 			RowWidget = TableViewerColumnImpl->ConstructRowWidget(TargetRowHandle,
-				[&](ICoreProvider& DataStorage, const RowHandle& WidgetRow)
+				[this](ICoreProvider& DataStorage, const RowHandle& WidgetRow)
 				{
 					DataStorage.AddColumn(WidgetRow, FSceneOutlinerColumn{ .Outliner = OwningOutliner });
+
+					// Parent the cell widget row to the outliner's table viewer row so helpers walking the widget hierarchy can locate FTableViewerTag.
+					if (TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
+					{
+						const FHierarchyHandle WidgetHierarchy = DataStorage.FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
+						DataStorage.SetParentRow(WidgetHierarchy, WidgetRow, TedsOutlinerImplPin->GetOutlinerRowHandle());
+					}
 				});
 		}
 
