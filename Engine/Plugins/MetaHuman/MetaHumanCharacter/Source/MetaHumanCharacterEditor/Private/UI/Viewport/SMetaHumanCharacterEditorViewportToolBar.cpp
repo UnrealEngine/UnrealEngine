@@ -10,6 +10,8 @@
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "PropertyCustomizationHelpers.h"
+#include "SResetToDefaultPropertyEditor.h"
+#include "IDetailPropertyRow.h"
 #include "SWarningOrErrorBox.h"
 
 #include "MetaHumanCharacter.h"
@@ -433,6 +435,35 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 								.ShowBackgroundForAlpha(true)
 								.CornerRadius(FVector4(2.f, 2.f, 2.f, 2.f))
 							]
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.HAlign(HAlign_Center)
+							.VAlign(VAlign_Center)
+							.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+							[
+								SNew(SResetToDefaultPropertyEditor, nullptr)
+								.CustomResetToDefault(FResetToDefaultOverride::Create(
+									TAttribute<bool>::CreateLambda([WeakMetaHumanCharacterEditorViewport]
+									{
+										if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+										{
+											TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+											const FLinearColor DefaultBackgroundColor = GetDefault<UMetaHumanCharacter>()->ViewportSettings.BackgroundColor;
+											return !MetaHumanCharacter->ViewportSettings.BackgroundColor.Equals(DefaultBackgroundColor);
+										}
+										return false;
+									}),
+									FSimpleDelegate::CreateLambda([WeakMetaHumanCharacterEditorViewport]
+									{
+										if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+										{
+											TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+											const FLinearColor DefaultBackgroundColor = GetDefault<UMetaHumanCharacter>()->ViewportSettings.BackgroundColor;
+											UMetaHumanCharacterEditorSubsystem::Get()->UpdateBackgroundColor(MetaHumanCharacter, DefaultBackgroundColor);
+											MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+										}
+									})))
+							]
 						]
 					]
 					+ SVerticalBox::Slot()
@@ -477,58 +508,93 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 						.Padding(0.0f, 5.0f)
 						.AutoHeight()
 						[
-							SNew(SNumericEntryBox<float>)
-							.IsEnabled_Lambda([WeakMetaHumanCharacterEditorViewport]() -> bool
-							{
-								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.FillWidth(1.0f)
+							.VAlign(VAlign_Center)
+							[
+								SNew(SNumericEntryBox<float>)
+								.IsEnabled_Lambda([WeakMetaHumanCharacterEditorViewport]() -> bool
 								{
-									return MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->DoesEnvironmentHaveLightRig();
-								}
-								return true;
-							})
-							.AllowSpin(true)
-							.EditableTextBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"))
-							.SpinBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FSpinBoxStyle>("SpinBox"))
-							.MinValue(MinValue)
-							.MaxValue(MaxValue)
-							.MinSliderValue(MinValue)
-							.MaxSliderValue(MaxValue)
-							.MaxFractionalDigits(2)
-							.LinearDeltaSensitivity(1.0)
-							.PreventThrottling(true)
-							.Value_Lambda([WeakMetaHumanCharacterEditorViewport]() -> TOptional<float>
-							{
-								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-								{
-									if (UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+									if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 									{
-										return MetaHumanCharacter->ViewportSettings.LightRotation;
+										return MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->DoesEnvironmentHaveLightRig();
 									}
-								}
-								return TOptional<float>();
-							})
-							.OnValueChanged_Lambda([WeakMetaHumanCharacterEditorViewport](float NewValue)
-							{
-								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+									return true;
+								})
+								.AllowSpin(true)
+								.EditableTextBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"))
+								.SpinBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FSpinBoxStyle>("SpinBox"))
+								.MinValue(MinValue)
+								.MaxValue(MaxValue)
+								.MinSliderValue(MinValue)
+								.MaxSliderValue(MaxValue)
+								.MaxFractionalDigits(2)
+								.LinearDeltaSensitivity(1.0)
+								.PreventThrottling(true)
+								.Value_Lambda([WeakMetaHumanCharacterEditorViewport]() -> TOptional<float>
 								{
-									if (UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+									if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 									{
-										UMetaHumanCharacterEditorSubsystem::Get()->UpdateLightRotation(MetaHumanCharacter, NewValue);
-										MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+										if (UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+										{
+											return MetaHumanCharacter->ViewportSettings.LightRotation;
+										}
 									}
-								}
-							})
-							.OnValueCommitted_Lambda([WeakMetaHumanCharacterEditorViewport](float NewValue, ETextCommit::Type InType)
-							{
-								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+									return TOptional<float>();
+								})
+								.OnValueChanged_Lambda([WeakMetaHumanCharacterEditorViewport](float NewValue)
 								{
-									if (UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+									if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 									{
-										UMetaHumanCharacterEditorSubsystem::Get()->UpdateLightRotation(MetaHumanCharacter, NewValue);
-										MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+										if (UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+										{
+											UMetaHumanCharacterEditorSubsystem::Get()->UpdateLightRotation(MetaHumanCharacter, NewValue);
+											MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+										}
 									}
-								}
-							})
+								})
+								.OnValueCommitted_Lambda([WeakMetaHumanCharacterEditorViewport](float NewValue, ETextCommit::Type InType)
+								{
+									if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+									{
+										if (UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+										{
+											UMetaHumanCharacterEditorSubsystem::Get()->UpdateLightRotation(MetaHumanCharacter, NewValue);
+											MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+										}
+									}
+								})
+							]
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.HAlign(HAlign_Center)
+							.VAlign(VAlign_Center)
+							.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+							[
+								SNew(SResetToDefaultPropertyEditor, nullptr)
+								.CustomResetToDefault(FResetToDefaultOverride::Create(
+									TAttribute<bool>::CreateLambda([WeakMetaHumanCharacterEditorViewport]
+									{
+										if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+										{
+											TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+											const float DefaultLightRotation = GetDefault<UMetaHumanCharacter>()->ViewportSettings.LightRotation;
+											return !FMath::IsNearlyEqual(MetaHumanCharacter->ViewportSettings.LightRotation, DefaultLightRotation);
+										}
+										return false;
+									}),
+									FSimpleDelegate::CreateLambda([WeakMetaHumanCharacterEditorViewport]
+									{
+										if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+										{
+											TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+											const float DefaultLightRotation = GetDefault<UMetaHumanCharacter>()->ViewportSettings.LightRotation;
+											UMetaHumanCharacterEditorSubsystem::Get()->UpdateLightRotation(MetaHumanCharacter, DefaultLightRotation);
+											MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+										}
+									})))
+							]
 						]
 					]
 				]
