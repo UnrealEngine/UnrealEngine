@@ -105,6 +105,9 @@ struct FPCGSourceDataContainer
 	/** True if the storage is empty. */
 	PCG_API bool IsEmpty() const;
 
+	/** Report referenced UObjects from all stored shared structs to the GC. */
+	PCG_API void AddStructReferencedObjects(FReferenceCollector& Collector) const;
+
 	/** Get a const shared reference to stored data by type. Returns an empty FConstSharedStruct if key or type doesn't exist. */
 	template <CPCGSourceDataCompatibleType T>
 	FConstSharedStruct Get(const FPCGSourceDataStorageKey& DataKey) const;

@@ -13,6 +13,7 @@
 
 struct FPCGSourceDataContainer;
 class IPCGBaseSubsystem;
+class ITransactionObjectAnnotation;
 class UPCGNode;
 class FPCGGraphExecutionInspection;
 class IPCGGraphExecutionSource;
@@ -341,3 +342,18 @@ private:
 	mutable PCG::FLock Lock;
 	mutable TWeakInterfacePtr<IPCGGraphExecutionSource> CachedWeakPtr;
 };
+
+#if WITH_EDITOR
+// Source UObject must have RF_Transactional for the engine to invoke FactoryTransactionAnnotation/PostEditUndo on it.
+namespace PCG::Transaction
+{
+	/** Populated by Serialize on undo. */
+	PCG_API TSharedPtr<ITransactionObjectAnnotation> CreateAnnotation();
+
+	/** Snapshots for transactional undo/redo. Returns nullptr if Source has no container. */
+	PCG_API TSharedPtr<ITransactionObjectAnnotation> CreateAnnotation(const IPCGGraphExecutionSource& Source);
+
+	/** Restores Annotation's snapshot directly into the Source's container.  No-op if either is missing. */
+	PCG_API void RestoreFromAnnotation(IPCGGraphExecutionSource& Source, const TSharedPtr<ITransactionObjectAnnotation>& Annotation);
+} // namespace PCG::Transaction
+#endif // WITH_EDITOR
