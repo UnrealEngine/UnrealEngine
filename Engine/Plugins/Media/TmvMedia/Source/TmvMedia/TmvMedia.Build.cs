@@ -32,7 +32,7 @@ namespace UnrealBuildTool.Rules
 
 			// CQTest is a Developer module; only link it when developer/editor tools are being built
 			// so that it is never pulled into shipping or game-client binaries.
-			if (Target.bBuildDeveloperTools)
+			if (Target.bBuildEditor && Target.bBuildDeveloperTools)
 			{
 				PrivateDependencyModuleNames.Add("CQTest");
 			}
