@@ -2,6 +2,8 @@
 
 #include "NaniteEditor.h"
 
+#include "Algo/Sort.h"
+#include "Async/ParallelFor.h"
 #include "RHI.h"
 #include "SceneUtils.h"
 #include "ScenePrivate.h"
@@ -9,9 +11,19 @@
 #include "PixelShaderUtils.h"
 #include "ScreenPass.h"
 #include "SystemTextures.h"
+#include "InstanceDataSceneProxy.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
 
 DEFINE_GPU_STAT(NaniteEditor);
+
+#if WITH_EDITOR
+static TAutoConsoleVariable<bool> CVarNaniteEditorDrawListsAsyncUpdates(
+	TEXT("r.Nanite.Editor.DrawLists.AsyncUpdates"),
+	true,
+	TEXT("When true, the Nanite editor scene extension builds its draw lists on an async RDG setup task and accumulates primitives in parallel. Set to false to run inline on the render thread with a serial primitive iteration for debugging."),
+	ECVF_RenderThreadSafe
+);
+#endif
 
 BEGIN_SHADER_PARAMETER_STRUCT(FNaniteSelectionOutlineParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
@@ -140,20 +152,16 @@ void DrawHitProxies(
 #endif
 }
 
-FRDGBufferSRVRef GetEditorSelectedHitProxyIdsSRV(FRDGBuilder& GraphBuilder, const FViewInfo& View)
+FRDGBufferSRVRef GetEditorSelectedHitProxyIdsSRV(FRDGBuilder& GraphBuilder, TArrayView<const uint32> HitProxyIds)
 {
 	FRDGBufferRef HitProxyIdsBuffer = nullptr;
-
-#if WITH_EDITOR
-	TConstArrayView<uint32> HitProxyIds = View.EditorSelectedNaniteHitProxyIds;
-	uint32 BufferCount = HitProxyIds.Num();
+	const uint32 BufferCount = HitProxyIds.Num();
 	if (BufferCount > 0)
 	{
 		HitProxyIdsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateUploadDesc(sizeof(uint32), BufferCount), TEXT("EditorSelectedNaniteHitProxyIds"));
 		GraphBuilder.QueueBufferUpload(HitProxyIdsBuffer, HitProxyIds);
 	}
 	else
-#endif
 	{
 		HitProxyIdsBuffer = GSystemTextures.GetDefaultBuffer<uint32>(GraphBuilder);
 	}
@@ -161,9 +169,20 @@ FRDGBufferSRVRef GetEditorSelectedHitProxyIdsSRV(FRDGBuilder& GraphBuilder, cons
 	return GraphBuilder.CreateSRV(HitProxyIdsBuffer, PF_R32_UINT);
 }
 
+FRDGBufferSRVRef GetEditorSelectedHitProxyIdsSRV(FRDGBuilder& GraphBuilder, const FScene& Scene)
+{
 #if WITH_EDITOR
+	if (const FEditorSceneExtension* EditorExtension = Scene.GetExtensionPtr<FEditorSceneExtension>())
+	{
+		return GetEditorSelectedHitProxyIdsSRV(
+			GraphBuilder,
+			EditorExtension->GetSelectionGroup(FEditorSceneExtension::ESelectionGroup::Selected).HitProxyIds);
+	}
+#endif
+	return GetEditorSelectedHitProxyIdsSRV(GraphBuilder, TArrayView<const uint32>());
+}
 
-using FInstanceDrawList = TArray<FInstanceDraw, SceneRenderingAllocator>;
+#if WITH_EDITOR
 	
 static void GetEditorSelectionVisBuffer(
 	FRDGBuilder& GraphBuilder,
@@ -172,7 +191,7 @@ static void GetEditorSelectionVisBuffer(
 	const FViewInfo& EditorView,
 	FSceneUniformBuffer &SceneUniformBuffer,
 	const FRasterResults& NaniteRasterResults,
-	const FInstanceDrawList& DrawList,
+	const FEditorSceneExtension::FInstanceDrawList& DrawList,
 	FNaniteSelectionOutlineParameters& OutParameters
 )
 {
@@ -255,7 +274,8 @@ static void AddEditorSelectionDepthPass(
 	const FViewInfo& EditorView,
 	FSceneUniformBuffer &SceneUniformBuffer,
 	const FRasterResults& NaniteRasterResults,
-	const FInstanceDrawList& DrawList,
+	const FEditorSceneExtension::FInstanceDrawList& DrawList,
+	TArrayView<const uint32> HitProxyIds,
 	int32 StencilRefValue
 )
 {
@@ -314,8 +334,8 @@ static void AddEditorSelectionDepthPass(
 	if (OverlayTarget)
 	{
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(OverlayTarget, ERenderTargetLoadAction::ELoad);
-		PassParameters->EditorSelectedHitProxyIds = GetEditorSelectedHitProxyIdsSRV(GraphBuilder, EditorView);
-		PassParameters->NumEditorSelectedHitProxyIds = EditorView.EditorSelectedNaniteHitProxyIds.Num();
+		PassParameters->EditorSelectedHitProxyIds = GetEditorSelectedHitProxyIdsSRV(GraphBuilder, HitProxyIds);
+		PassParameters->NumEditorSelectedHitProxyIds = HitProxyIds.Num();
 		// Copy pass parameters to avoid running Nanite pipeline again
 		auto PassParameters2 = GraphBuilder.AllocParameters<FNaniteSelectionOutlineParameters>();
 		*PassParameters2 = *PassParameters;
@@ -341,24 +361,46 @@ void DrawEditorSelection(
 	const FRasterResults* NaniteRasterResults
 )
 {
-	if (NaniteRasterResults == nullptr || SceneView.EditorSelectedInstancesNanite.Num() == 0)
+	if (NaniteRasterResults == nullptr)
 	{
 		return;
 	}
 
+	const FEditorSceneExtension* EditorExtension = Scene.GetExtensionPtr<FEditorSceneExtension>();
+	if (EditorExtension == nullptr)
+	{
+		return;
+	}
+
+	// Ensure the extension's build task has finished before we read any of its draw lists.
+	EditorExtension->SyncOnDrawLists();
+
 	RDG_EVENT_SCOPE(GraphBuilder, "NaniteEditorSelection");
-	AddEditorSelectionDepthPass(
-		GraphBuilder,
-		DepthTarget,
-		OverlayTarget,
-		Scene,
-		SceneView,
-		EditorView,
-		SceneUniformBuffer,
-		*NaniteRasterResults,
-		SceneView.EditorSelectedInstancesNanite,
-		EEditorSelectionStencilValues::Nanite
-	);
+
+	// Each selection group must composite individually because each writes a different stencil value
+	for (uint32 Index = 0; Index < uint32(FEditorSceneExtension::ESelectionGroup::Num); ++Index)
+	{
+		const FEditorSceneExtension::FSelectionGroup& SelectionGroup =
+			EditorExtension->GetSelectionGroup(FEditorSceneExtension::ESelectionGroup(Index));
+		if (!SelectionGroup.DrawList.IsEmpty())
+		{
+			// Encode the selection group index in the high 3 bits of the stencil value to get the shader to draw it with that color
+			const int32 StencilValue = EEditorSelectionStencilValues::Nanite | int32(Index << 5);
+			AddEditorSelectionDepthPass(
+				GraphBuilder,
+				DepthTarget,
+				OverlayTarget,
+				Scene,
+				SceneView,
+				EditorView,
+				SceneUniformBuffer,
+				*NaniteRasterResults,
+				SelectionGroup.DrawList,
+				SelectionGroup.HitProxyIds,
+				StencilValue
+			);
+		}
+	}
 }
 
 void DrawEditorVisualizeLevelInstance(
@@ -371,7 +413,19 @@ void DrawEditorVisualizeLevelInstance(
 	const FRasterResults* NaniteRasterResults
 )
 {
-	if (NaniteRasterResults == nullptr || SceneView.EditorVisualizeLevelInstancesNanite.Num() == 0)
+	if (NaniteRasterResults == nullptr)
+	{
+		return;
+	}
+
+	const FEditorSceneExtension* EditorExtension = Scene.GetExtensionPtr<FEditorSceneExtension>();
+	if (EditorExtension == nullptr)
+	{
+		return;
+	}
+
+	const FEditorSceneExtension::FInstanceDrawList& DrawList = EditorExtension->GetVisualizeLevelInstancesDrawList();
+	if (DrawList.Num() == 0)
 	{
 		return;
 	}
@@ -386,8 +440,301 @@ void DrawEditorVisualizeLevelInstance(
 		EditorView,
 		SceneUniformBuffer,
 		*NaniteRasterResults,
-		SceneView.EditorVisualizeLevelInstancesNanite,
+		DrawList,
+		TConstArrayView<uint32>(),
 		EEditorSelectionStencilValues::VisualizeLevelInstances
+	);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// FEditorSceneExtension
+///////////////////////////////////////////////////////////////////////////////
+
+IMPLEMENT_SCENE_EXTENSION(FEditorSceneExtension);
+
+bool FEditorSceneExtension::ShouldCreateExtension(FScene& InScene)
+{
+	return DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true);
+}
+
+ISceneExtensionUpdater* FEditorSceneExtension::CreateUpdater()
+{
+	return new FUpdater(*this);
+}
+
+const FEditorSceneExtension::FSelectionGroup& FEditorSceneExtension::GetSelectionGroup(ESelectionGroup Group) const
+{
+	check(uint32(Group) < uint32(ESelectionGroup::Num));
+	SyncOnDrawLists();
+	return SelectionGroups[uint32(Group)];
+}
+
+const FEditorSceneExtension::FInstanceDrawList& FEditorSceneExtension::GetVisualizeLevelInstancesDrawList() const
+{
+	SyncOnDrawLists();
+	return VisualizeLevelInstancesDrawList;
+}
+
+void FEditorSceneExtension::SyncOnDrawLists() const
+{
+	TaskHandles[BuildDrawListsTask].Wait();
+}
+
+FEditorSceneExtension::FUpdater::FUpdater(FEditorSceneExtension& InSceneData)
+	: SceneData(&InSceneData)
+	, bEnableAsync(CVarNaniteEditorDrawListsAsyncUpdates.GetValueOnRenderThread())
+{
+}
+
+void FEditorSceneExtension::FUpdater::End()
+{
+	// Ensure the build task finishes before we fall out of scope, since its lambda captures `this`.
+	SceneData->SyncOnDrawLists();
+}
+
+namespace EditorSceneExtensionImpl
+{
+	static constexpr uint32 NumSelectionGroups = uint32(FEditorSceneExtension::ESelectionGroup::Num);
+
+	/** Per-parallel-task accumulation buffers. Merged into the scene extension after ParallelFor completes. */
+	struct FBuildContext
+	{
+		FEditorSceneExtension::FInstanceDrawList VisualizeLevelInstancesDrawList;
+		FEditorSceneExtension::FSelectionGroup   SelectionGroups[NumSelectionGroups];
+	};
+
+	/** Collect editor draw data from a single Nanite primitive into a context. */
+	static void AccumulatePrimitive(
+		FBuildContext& Context,
+		const FPrimitiveSceneInfo* PrimitiveSceneInfo,
+		bool bHasSelectedComponents)
+	{
+		check(PrimitiveSceneInfo);
+		check(PrimitiveSceneInfo->Proxy->IsNaniteMesh());
+		const auto* NaniteProxy = static_cast<const Nanite::FSceneProxyBase*>(PrimitiveSceneInfo->Proxy);
+
+		const bool bIsSelected = NaniteProxy->IsSelected();
+		const bool bWantsEditorEffects = NaniteProxy->WantsEditorEffects();
+		const bool bEditingLevelInstanceChild = NaniteProxy->IsEditingLevelInstanceChild();
+
+		// Early out for proxies that don't contribute to any editor draw list.		
+		if (!bIsSelected && !bWantsEditorEffects && !bEditingLevelInstanceChild)
+		{
+			return;
+		}
+
+		const int32 MaxInstances = PrimitiveSceneInfo->GetNumInstanceSceneDataEntries();
+		const int32 InstanceSceneDataOffset = PrimitiveSceneInfo->GetInstanceSceneDataOffset();
+
+		// Selection outline.
+		if (bIsSelected || bWantsEditorEffects)
+		{
+			const bool bParentOnlySelected = bIsSelected
+				&& bHasSelectedComponents
+				&& NaniteProxy->IsParentSelected()
+				&& !NaniteProxy->IsIndividuallySelected();
+			const FEditorSceneExtension::ESelectionGroup SelectionGroupId = bParentOnlySelected
+				? FEditorSceneExtension::ESelectionGroup::ParentOnlySelected
+				: FEditorSceneExtension::ESelectionGroup::Selected;
+			FEditorSceneExtension::FSelectionGroup& SelectionGroup = Context.SelectionGroups[uint32(SelectionGroupId)];
+
+			if (NaniteProxy->HasSelectedInstances())
+			{
+				// Collect instance draws and per-instance hit proxies for selected instances
+				const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = PrimitiveSceneInfo->GetInstanceSceneDataBuffers();
+				if (InstanceSceneDataBuffers != nullptr && !InstanceSceneDataBuffers->IsInstanceDataGPUOnly())
+				{
+					FInstanceSceneDataBuffers::FReadView ProxyData = InstanceSceneDataBuffers->GetReadView();
+					SelectionGroup.DrawList.Reserve(SelectionGroup.DrawList.Num() + MaxInstances);
+					SelectionGroup.HitProxyIds.Reserve(SelectionGroup.HitProxyIds.Num() + MaxInstances);
+					for (int32 Idx = 0; Idx < MaxInstances; ++Idx)
+					{
+						// If we have per-instance editor data, exclude instance draws of unselected instances
+						if (ProxyData.InstanceEditorData.IsValidIndex(Idx))
+						{
+							FColor HitProxyColor;
+							bool bInstanceSelected;
+							FInstanceEditorData::Unpack(ProxyData.InstanceEditorData[Idx], HitProxyColor, bInstanceSelected);
+							if (!bInstanceSelected)
+							{
+								continue;
+							}
+
+							const uint32 HitProxyID = HitProxyColor.ToPackedABGR();
+							SelectionGroup.HitProxyIds.Add(HitProxyID);
+							SelectionGroup.DrawList.Add(
+								Nanite::FInstanceDraw{ uint32(InstanceSceneDataOffset + Idx), 0u }
+							);
+						}
+					}
+				}
+			}
+			else
+			{
+				if (bIsSelected)
+				{
+					// Primitive is selected but not individual instances, so add the primitive's hit proxy IDs
+					TArrayView<const FHitProxyId> PrimitiveHitProxyIds = NaniteProxy->GetHitProxyIds();
+					SelectionGroup.HitProxyIds.Reserve(SelectionGroup.HitProxyIds.Num() + PrimitiveHitProxyIds.Num());
+					for (const FHitProxyId& HitProxyId : PrimitiveHitProxyIds)
+					{
+						const uint32 HitProxyID = HitProxyId.GetColor().ToPackedABGR();
+						SelectionGroup.HitProxyIds.Add(HitProxyID);
+					}
+				}
+
+				// Add all instances to the draw list, because all are either selected or want editor effects
+				// (Nanite meshes with editor effects are also handled in the selection outline rendering pass)
+				SelectionGroup.DrawList.Reserve(SelectionGroup.DrawList.Num() + MaxInstances);
+				for (int32 Idx = 0; Idx < MaxInstances; ++Idx)
+				{
+					SelectionGroup.DrawList.Add(
+						Nanite::FInstanceDraw{ uint32(InstanceSceneDataOffset + Idx), 0u }
+					);
+				}
+			}
+		}
+
+		// Level instance visualization draws.
+		if (bEditingLevelInstanceChild)
+		{
+			FEditorSceneExtension::FInstanceDrawList& DrawList = Context.VisualizeLevelInstancesDrawList;
+			DrawList.Reserve(DrawList.Num() + MaxInstances);
+			for (int32 Idx = 0; Idx < MaxInstances; ++Idx)
+			{
+				DrawList.Add(Nanite::FInstanceDraw{ uint32(InstanceSceneDataOffset + Idx), 0u });
+			}
+		}
+	}
+}
+
+void FEditorSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
+{
+	// Sync on any draw list task (shouldn't be necessary, but protects against re-entry)
+	SceneData->SyncOnDrawLists();
+
+	// Update whether or not we are enabled based on in Nanite is enabled
+	SceneData->bEnabled = UseNanite(GetFeatureLevelShaderPlatform(SceneData->Scene.GetFeatureLevel()));
+	if (!SceneData->bEnabled)
+	{
+		SceneData->RelevantPrimitives.Reset();
+		return;
+	}
+
+	// Remove primitive IDs from our list of relevant primitives
+	for (const auto& PersistentIndex : ChangeSet.RemovedPrimitiveIds)
+	{
+		SceneData->RelevantPrimitives.Remove(PersistentIndex);
+	}
+}
+
+void FEditorSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
+{
+	if (!SceneData->bEnabled)
+	{
+		return;
+	}
+
+	// JWH-TODO - HACK! `bHasSelectedComponents` comes from GEditor->GetSelectedComponentCount() and is therefore
+	// never actually per-view. Can't read GEditor from this module because of the direction of dependencies. This
+	// seems to work, but would be cleaner if this boolean were set from some logic at a higher, editor-only level.
+	bool bHasSelectedComponents = false;
+	if (const FSceneRendererBase* ActiveSceneRenderer = FSceneRendererBase::GetActiveInstance(GraphBuilder))
+	{
+		if (ActiveSceneRenderer->Views.Num() > 0)
+		{
+			bHasSelectedComponents = ActiveSceneRenderer->Views[0].bHasSelectedComponents;
+		}
+	}
+
+	SceneData->TaskHandles[BuildDrawListsTask] = GraphBuilder.AddSetupTask(
+		[this, bHasSelectedComponents, AddedList = ChangeSet.AddedPrimitiveSceneInfos]
+		{
+			using namespace EditorSceneExtensionImpl;
+
+			// Reset the draw lists and hit proxy ids, we'll fill them from merged contexts below.
+			SceneData->VisualizeLevelInstancesDrawList.Reset();
+			for (uint32 Index = 0; Index < uint32(ESelectionGroup::Num); ++Index)
+			{
+				SceneData->SelectionGroups[Index].DrawList.Reset();
+				SceneData->SelectionGroups[Index].HitProxyIds.Reset();
+			}
+
+			// First add all relevant new primitives to our relevant primitive list
+			// JWH-TODO: get this relevant list from the editor so as not to have to visit all Nanite primitives
+			for (const FPrimitiveSceneInfo* AddedPrimitive : AddedList)
+			{
+				if (AddedPrimitive->Proxy->IsNaniteMesh())
+				{
+					SceneData->RelevantPrimitives.Add(AddedPrimitive->GetPersistentIndex());
+				}				
+			}
+			
+			const FScene& Scene = SceneData->Scene;
+			const int32 NumPrimitives = SceneData->RelevantPrimitives.Num();
+			if (NumPrimitives == 0)
+			{
+				return;
+			}
+
+			// Get a flat array of relevant primitive infos
+			TArray<const FPrimitiveSceneInfo*, SceneRenderingAllocator> PrimitiveInfos;
+			PrimitiveInfos.Reserve(NumPrimitives);
+			for (FPersistentPrimitiveIndex PersistentIndex : SceneData->RelevantPrimitives)
+			{
+				PrimitiveInfos.Add(Scene.GetPrimitiveSceneInfo(PersistentIndex));
+			}
+				
+			TArray<FBuildContext, SceneRenderingAllocator> Contexts;
+			ParallelForWithTaskContext(
+				TEXT("Nanite::FEditorSceneExtension::BuildDrawLists"),
+				Contexts,
+				NumPrimitives,
+				10,
+				[this, &PrimitiveInfos, bHasSelectedComponents](FBuildContext& Context, int32 PrimitiveIndex)
+				{
+					AccumulatePrimitive(Context, PrimitiveInfos[PrimitiveIndex], bHasSelectedComponents);
+				},
+				bEnableAsync ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread
+			);
+
+			// Merge per-task contexts into the extension-owned arrays.
+			int32 TotalSelectionDraws[NumSelectionGroups] = {};
+			int32 TotalHitProxyIds[NumSelectionGroups] = {};
+			int32 TotalVisualizeLevelInstanceDraws = 0;
+			for (const FBuildContext& Context : Contexts)
+			{
+				TotalVisualizeLevelInstanceDraws += Context.VisualizeLevelInstancesDrawList.Num();
+				for (uint32 Index = 0; Index < NumSelectionGroups; ++Index)
+				{
+					TotalSelectionDraws[Index] += Context.SelectionGroups[Index].DrawList.Num();
+					TotalHitProxyIds[Index]    += Context.SelectionGroups[Index].HitProxyIds.Num();
+				}
+			}
+			SceneData->VisualizeLevelInstancesDrawList.Reserve(TotalVisualizeLevelInstanceDraws);
+			for (uint32 Index = 0; Index < NumSelectionGroups; ++Index)
+			{
+				SceneData->SelectionGroups[Index].DrawList.Reserve(TotalSelectionDraws[Index]);
+				SceneData->SelectionGroups[Index].HitProxyIds.Reserve(TotalHitProxyIds[Index]);
+			}
+			for (FBuildContext& Context : Contexts)
+			{
+				SceneData->VisualizeLevelInstancesDrawList.Append(MoveTemp(Context.VisualizeLevelInstancesDrawList));
+				for (uint32 Index = 0; Index < NumSelectionGroups; ++Index)
+				{
+					SceneData->SelectionGroups[Index].DrawList.Append(MoveTemp(Context.SelectionGroups[Index].DrawList));
+					SceneData->SelectionGroups[Index].HitProxyIds.Append(MoveTemp(Context.SelectionGroups[Index].HitProxyIds));
+				}
+			}
+
+			// Sort each selection group's hit proxy ID list so the shader's binary search works.
+			for (uint32 Index = 0; Index < NumSelectionGroups; ++Index)
+			{
+				Algo::Sort(SceneData->SelectionGroups[Index].HitProxyIds);
+			}
+		},
+		UE::Tasks::ETaskPriority::Normal,
+		bEnableAsync
 	);
 }
 

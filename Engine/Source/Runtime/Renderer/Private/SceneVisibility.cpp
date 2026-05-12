@@ -1405,13 +1405,6 @@ void FRelevancePacket::Finalize()
 
 	TaskConfig.Relevance.NumPrimitivesProcessed += Input.Prims.Num();
 
-#if WITH_EDITOR
-	WriteView.EditorVisualizeLevelInstancesNanite.Append(EditorVisualizeLevelInstancesNanite);
-	WriteView.EditorSelectedInstancesNanite.Append(EditorSelectedInstancesNanite);
-	WriteView.EditorSelectedInstancesNanite.Append(EditorOverlaidInstancesNanite);
-	WriteView.EditorSelectedNaniteHitProxyIds.Append(EditorSelectedNaniteHitProxyIds);
-#endif
-
 	WriteView.ShadingModelMaskInView |= CombinedShadingModelMask;
 	WriteView.bUsesGlobalDistanceField |= bUsesGlobalDistanceField;
 	WriteView.bUsesLightingChannels |= bUsesLightingChannels;
@@ -1597,8 +1590,6 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 		const bool bDynamicRelevance = ViewRelevance.bDynamicRelevance;
 		const bool bShadowRelevance = ViewRelevance.bShadowRelevance;
 		const bool bEditorRelevance = ViewRelevance.bEditorPrimitiveRelevance;
-		const bool bEditorVisualizeLevelInstanceRelevance = ViewRelevance.bEditorVisualizeLevelInstanceRelevance;
-		const bool bEditorSelectionRelevance = ViewRelevance.bEditorStaticSelectionRelevance;
 		const bool bTranslucentRelevance = ViewRelevance.HasTranslucency();
 		const bool bHairStrandsRelevance = bHairStrandsEnabled && ViewRelevance.bHairStrands;
 		// Filter out hair strands geometry, as custom depth is handled in a custom manner. This is only for hair strands, hair cards/meshes use the regular path. 
@@ -2018,96 +2009,9 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 			SceneCullingQuery->QueueVisiblePrimitive(BitIndex);
 		}
 
-#if WITH_EDITOR
-		auto CollectNaniteInstanceDraws = [](
-			const FPrimitiveSceneInfo& PrimitiveSceneInfo,
-			const FPrimitiveSceneProxy* PrimitiveSceneProxy,
-			TArray<Nanite::FInstanceDraw>& OutSelectedInstanceDraws,
-			TArray<Nanite::FInstanceDraw>* OutOverlaidInstanceDraws,
-			TArray<uint32>* OutSelectedInstanceHitProxyIDs,
-			bool bSelectedInstancesOnly
-		)
-		{
-			if (!PrimitiveSceneProxy->IsNaniteMesh())
-			{
-				return;
-			}
-
-			auto* NaniteProxy = static_cast<const Nanite::FSceneProxyBase*>(PrimitiveSceneProxy);
-
-			if (bSelectedInstancesOnly)
-			{
-				if (!NaniteProxy->IsSelected() && !NaniteProxy->WantsEditorEffects())
-				{
-					// We're only concerned with selected instances or those with editor effects
-					return;
-				}
-				if (NaniteProxy->IsSelected() && !NaniteProxy->HasSelectedInstances() && OutSelectedInstanceHitProxyIDs != nullptr)
-				{
-					// Primitive is selected but not individual instances, so just add the primitive's hit proxy IDs
-					for (auto& HitProxyId : NaniteProxy->GetHitProxyIds())
-					{
-						const uint32 HitProxyID = HitProxyId.GetColor().ToPackedABGR();
-						OutSelectedInstanceHitProxyIDs->Add(HitProxyID);
-					}
-				}
-			}
-
-			const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = PrimitiveSceneInfo.GetInstanceSceneDataBuffers();
-			const bool bCollectInstanceHitProxyIds = bSelectedInstancesOnly &&
-				NaniteProxy->HasSelectedInstances() &&
-				OutSelectedInstanceHitProxyIDs != nullptr &&
-				InstanceSceneDataBuffers != nullptr &&
-				!InstanceSceneDataBuffers->IsInstanceDataGPUOnly();
-			const bool bOverlaidDraws = OutOverlaidInstanceDraws &&
-				NaniteProxy->WantsEditorEffects() &&
-				!NaniteProxy->IsSelected();
-			
-			const int32 MaxInstances = PrimitiveSceneInfo.GetNumInstanceSceneDataEntries();
-			TArray<Nanite::FInstanceDraw>& OutDrawArray = bOverlaidDraws ? *OutOverlaidInstanceDraws : OutSelectedInstanceDraws;
-			OutDrawArray.Reserve(OutDrawArray.Num() + MaxInstances);
-
-			for (int32 Idx = 0; Idx < MaxInstances; ++Idx)
-			{
-				if (bCollectInstanceHitProxyIds)
-				{
-					FInstanceSceneDataBuffers::FReadView ProxyData = InstanceSceneDataBuffers->GetReadView();
-					// If we have per-instance editor data, exclude instance draws of unselected instances
-					// draws of unselected instances
-					if (ProxyData.InstanceEditorData.IsValidIndex(Idx))
-					{
-						FColor HitProxyColor;
-						bool bSelected;
-						FInstanceEditorData::Unpack(ProxyData.InstanceEditorData[Idx], HitProxyColor, bSelected);
-						if (!bSelected)
-						{
-							continue;
-						}
-							
-						const uint32 HitProxyID = HitProxyColor.ToPackedABGR();
-						OutSelectedInstanceHitProxyIDs->Add(HitProxyID);
-					}
-				}
-
-				OutDrawArray.Add(
-					Nanite::FInstanceDraw {
-						uint32(PrimitiveSceneInfo.GetInstanceSceneDataOffset() + Idx),
-						0u
-					}
-				);
-			}
-		};
-
-		if (bEditorVisualizeLevelInstanceRelevance)
-		{
-			CollectNaniteInstanceDraws(*PrimitiveSceneInfo, PrimitiveSceneProxy, EditorVisualizeLevelInstancesNanite, nullptr, nullptr, false);
-		}
-
-		if (bEditorSelectionRelevance)
-		{
-			CollectNaniteInstanceDraws(*PrimitiveSceneInfo, PrimitiveSceneProxy, EditorSelectedInstancesNanite, &EditorOverlaidInstancesNanite, &EditorSelectedNaniteHitProxyIds, true);
-		}
-#endif
+		// Note: Nanite editor draw lists (selection outline + visualize-level-instance) used to be populated
+		// here per-packet into FViewInfo::NaniteEditorDraws. That data has moved to Nanite::FEditorSceneExtension
+		// and is now built scene-wide by the extension's updater via an RDG setup task.
 
 		if (bEditorRelevance)
 		{
@@ -4867,27 +4771,8 @@ void FVisibilityTaskData::SetupMeshPasses(FExclusiveDepthStencil::Type BasePassD
 	{
 		FViewInfo& View = *Views[ViewIndex];
 
-	#if WITH_EDITOR
-		{
-			// Sort the selected Nanite hit proxy IDs
-			Algo::Sort(View.EditorSelectedNaniteHitProxyIds);
-
-			// Make sure it is power of 2 as it is searched in the shader with binary search that only works with power2 buffer sizes
-			int32 PreviousCount = View.EditorSelectedNaniteHitProxyIds.Num();
-			int32 NewCount = FMath::RoundUpToPowerOfTwo(PreviousCount);
-			
-			if (PreviousCount > 0)
-			{
-				const uint32 LastValue = View.EditorSelectedNaniteHitProxyIds.Last();
-				View.EditorSelectedNaniteHitProxyIds.SetNumUninitialized(NewCount);
-				// Pad the end with the last value to ensure still sorted
-				for (int32 Index = PreviousCount; Index < NewCount; ++Index)
-				{
-					View.EditorSelectedNaniteHitProxyIds[Index] = LastValue;
-				}
-			}
-		}
-	#endif
+		// Note: The per-view Nanite editor hit-proxy sort + power-of-two pad has moved to
+		// Nanite::FEditorSceneExtension::FUpdater's setup task (scene-wide, runs once per frame).
 
 	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		FSceneViewState* ViewState = static_cast<FSceneViewState*>(View.State);
