@@ -9,6 +9,7 @@
 #include "ColorGradingMixerObjectFilterRegistry.h"
 #include "Editor.h"
 #include "EngineUtils.h"
+#include "Filters/CustomClassFilterData.h"
 #include "HoldoutCompositeComponent.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "LevelEditor.h"
@@ -18,6 +19,8 @@
 #include "Components/CompositeViewProjectionComponent.h"
 #include "CompositeActor.h"
 #include "CompositeSkySphereActor.h"
+#include "CompositeDepthMeshActor.h"
+#include "CompositeMeshActor.h"
 #include "CompositeEditorCommands.h"
 #include "CompositeEditorStyle.h"
 #include "PropertyEditorModule.h"
@@ -118,6 +121,25 @@ void FCompositeEditorModule::OnPostEngineInit()
 	if (GEditor)
 	{
 		GEditor->OnLevelActorAdded().AddRaw(this, &FCompositeEditorModule::OnLevelActorAdded);
+	}
+
+	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
+	{
+		const TSharedRef<FFilterCategory> ComposureFilterCategory = MakeShared<FFilterCategory>(
+			LOCTEXT("ComposureFilterCategory", "Composure"), FText::GetEmpty());
+
+		UClass* const CompositeActorClasses[] = {
+			ACompositeActor::StaticClass(),
+			ACompositeSkySphereActor::StaticClass(),
+			ACompositeMeshActor::StaticClass(),
+			ACompositeDepthMeshActor::StaticClass(),
+		};
+
+		for (UClass* ActorClass : CompositeActorClasses)
+		{
+			LevelEditorModule->AddCustomClassFilterToOutliner(
+				MakeShared<FCustomClassFilterData>(ActorClass, ComposureFilterCategory, FLinearColor::White));
+		}
 	}
 }
 
