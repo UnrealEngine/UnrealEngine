@@ -10,6 +10,7 @@
 #include <windns.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <iphlpapi.h>
 #include "Windows/HideWindowsPlatformTypes.h"
 
 // ============================================================================
@@ -95,6 +96,48 @@ bool FNetworkServiceDiscoveryWindows::LoadDnsApi()
 static constexpr float ReBrowseIntervalSeconds = 5.0f;
 
 // ============================================================================
+//  Dynamic loading of iphlpapi.dll (for GetAdaptersAddresses)
+// ============================================================================
+
+// Same dynamic-load pattern as dnsapi.dll above - some Wine configurations may
+// ship without iphlpapi or without this specific export. Callers must tolerate
+// the load failing and fall back to system-default IPv4 selection.
+typedef ULONG (WINAPI* FnGetAdaptersAddresses)(ULONG, ULONG, PVOID, PIP_ADAPTER_ADDRESSES, PULONG);
+static FnGetAdaptersAddresses pGetAdaptersAddresses = nullptr;
+static bool bIpHlpApiLoaded = false;
+
+static bool LoadIpHlpApi()
+{
+	static bool bAttempted = false;
+	if (bAttempted)
+	{
+		return bIpHlpApiLoaded;
+	}
+	bAttempted = true;
+
+	HMODULE hIpHlpApi = LoadLibraryW(L"iphlpapi.dll");
+	if (!hIpHlpApi)
+	{
+		UE_LOGF(LogNetworkServiceDiscovery, Log, "Windows: Failed to load iphlpapi.dll - mDNS will use system-default IPv4");
+		return false;
+	}
+
+	PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+	pGetAdaptersAddresses = reinterpret_cast<FnGetAdaptersAddresses>(GetProcAddress(hIpHlpApi, "GetAdaptersAddresses"));
+	PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+	if (!pGetAdaptersAddresses)
+	{
+		UE_LOGF(LogNetworkServiceDiscovery, Log, "Windows: iphlpapi.dll missing 'GetAdaptersAddresses' - mDNS will use system-default IPv4");
+		FreeLibrary(hIpHlpApi);
+		return false;
+	}
+
+	// Intentionally never FreeLibrary - matches dnsapi.dll pattern above.
+	bIpHlpApiLoaded = true;
+	return true;
+}
+
+// ============================================================================
 //  Helpers
 // ============================================================================
 
@@ -105,15 +148,208 @@ static FString BuildInstanceName(const FString& ServiceName, const FString& Serv
 	return FString::Printf(TEXT("%s.%s.local"), *ServiceName, *CleanType);
 }
 
+/** True if AddressHostOrder is in 169.254.0.0/16 (APIPA / link-local). */
+static bool IsLinkLocalIPv4(uint32 AddressHostOrder)
+{
+	return ((AddressHostOrder >> 16) & 0xFFFFu) == 0xA9FEu;
+}
+
+/** True if the 16 IPv6 address bytes start with fe80::/10 (link-local).
+ *  Takes a raw byte pointer so it works for both IN6_ADDR (sin6_addr.u.Byte) and
+ *  IP6_ADDRESS (IP6Byte) without an overload. */
+static bool IsLinkLocalIPv6(const BYTE* AddressBytes16)
+{
+	return AddressBytes16[0] == 0xFE && (AddressBytes16[1] & 0xC0) == 0x80;
+}
+
+/** One LAN-publishable interface: its IfIndex, optional IPv4 and IPv6 to publish, plus a
+ *  human description. We register the mDNS service separately on each, bound to its own
+ *  IfIndex, so multi-NIC hosts (wired + Wi-Fi to different subnets, multi-VLAN dev boxes)
+ *  are reachable from any segment they're physically on. Selection mirrors
+ *  FSocketSubsystemWindows::GetLocalAdapterAddresses (physical LAN adapters with DNS-eligible
+ *  addresses) plus a link-local carve-out for both families so direct cable connections
+ *  (IPv4 APIPA / IPv6 fe80::/10) still publish. v4 subnet dedupe avoids mDNS conflict-rename
+ *  when two NICs share a physical LAN. */
+struct FPublishableAdapter
+{
+	ULONG       InterfaceIndex = 0;
+	IP4_ADDRESS Address4 = 0;          // network byte order; 0 = no IPv4 publish
+	IP6_ADDRESS Address6 = {};         // valid when bHasAddress6 is true
+	bool        bHasAddress6 = false;
+	FString     Description;
+};
+
+/** Returns the list of LAN-publishable adapters with their IPv4 and/or IPv6 addresses.
+ *  Empty if iphlpapi is unavailable, enumeration fails, or no usable adapter exists -
+ *  callers should fall back to a single registration with nullptr IPv4/IPv6 and
+ *  InterfaceIndex=0 (Windows system default) in that case. */
+static TArray<FPublishableAdapter> FindPublishableAdapters()
+{
+	TArray<FPublishableAdapter> Result;
+
+	if (!LoadIpHlpApi())
+	{
+		return Result;
+	}
+
+	ULONG BufLen = 16 * 1024;
+	TArray<uint8> Buffer;
+	DWORD GaaResult = ERROR_BUFFER_OVERFLOW;
+	PIP_ADAPTER_ADDRESSES Adapters = nullptr;
+	const ULONG Flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST
+	                  | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_SKIP_FRIENDLY_NAME;
+
+	for (int32 Attempt = 0; Attempt < 3 && GaaResult == ERROR_BUFFER_OVERFLOW; ++Attempt)
+	{
+		Buffer.SetNumUninitialized(BufLen);
+		Adapters = reinterpret_cast<PIP_ADAPTER_ADDRESSES>(Buffer.GetData());
+		GaaResult = pGetAdaptersAddresses(AF_UNSPEC, Flags, nullptr, Adapters, &BufLen);
+	}
+
+	if (GaaResult != ERROR_SUCCESS)
+	{
+		UE_LOGF(LogNetworkServiceDiscovery, Warning, "Windows: GetAdaptersAddresses failed with %u - mDNS will use system-default address", GaaResult);
+		return Result;
+	}
+
+	// Track IPv4 subnets we've already registered on so two NICs on the same physical LAN
+	// (wired + Wi-Fi to the same network) don't both announce and trigger mDNS conflict
+	// renaming. Key is host-order network address packed with the prefix length.
+	TSet<uint64> SeenIPv4Subnets;
+
+	for (PIP_ADAPTER_ADDRESSES Adapter = Adapters; Adapter != nullptr; Adapter = Adapter->Next)
+	{
+		// Engine-style adapter-type allowlist (matches FSocketSubsystemWindows::GetLocalAdapterAddresses):
+		// only physical wired and Wi-Fi adapters. This excludes IF_TYPE_TUNNEL (TwinGate, Tailscale,
+		// OpenVPN), IF_TYPE_PROP_VIRTUAL (Hyper-V vSwitch, Docker, VMware), IF_TYPE_PPP,
+		// IF_TYPE_SOFTWARE_LOOPBACK, cellular, etc. by adapter type rather than by address range -
+		// more robust than range checks since a VPN that uses a non-CGNAT IP (e.g. 10.x.x.x) is
+		// still filtered out as a tunnel.
+		if (Adapter->IfType != IF_TYPE_ETHERNET_CSMACD && Adapter->IfType != IF_TYPE_IEEE80211)
+		{
+			continue;
+		}
+		if (Adapter->OperStatus != IfOperStatusUp)
+		{
+			continue;
+		}
+
+		// Pre-scan: does this adapter have any DNS-eligible address per family? If yes for v4
+		// we'll prefer the routable one and ignore any stale APIPA sitting alongside (otherwise
+		// we'd publish both and trip mDNS conflict-rename to "MyService (2)"). The link-local
+		// carve-outs (APIPA for v4, fe80::/10 for v6) are only meaningful when the adapter has
+		// no routable address of that family.
+		bool bHasDnsEligibleV4 = false;
+		bool bHasDnsEligibleV6 = false;
+		for (PIP_ADAPTER_UNICAST_ADDRESS U = Adapter->FirstUnicastAddress; U != nullptr; U = U->Next)
+		{
+			if (U->Address.lpSockaddr == nullptr || (U->Flags & IP_ADAPTER_ADDRESS_DNS_ELIGIBLE) == 0)
+			{
+				continue;
+			}
+			if (U->Address.lpSockaddr->sa_family == AF_INET)
+			{
+				bHasDnsEligibleV4 = true;
+			}
+			else if (U->Address.lpSockaddr->sa_family == AF_INET6)
+			{
+				bHasDnsEligibleV6 = true;
+			}
+		}
+
+		FPublishableAdapter Entry;
+		Entry.InterfaceIndex = Adapter->IfIndex;
+		Entry.Description = Adapter->Description ? FString(Adapter->Description) : FString();
+		bool bPickedV4 = false;
+		bool bPickedV6 = false;
+
+		for (PIP_ADAPTER_UNICAST_ADDRESS U = Adapter->FirstUnicastAddress; U != nullptr; U = U->Next)
+		{
+			if (U->Address.lpSockaddr == nullptr)
+			{
+				continue;
+			}
+			const bool bDnsEligible = (U->Flags & IP_ADAPTER_ADDRESS_DNS_ELIGIBLE) != 0;
+
+			if (!bPickedV4 && U->Address.lpSockaddr->sa_family == AF_INET)
+			{
+				const SOCKADDR_IN* Sin = reinterpret_cast<const SOCKADDR_IN*>(U->Address.lpSockaddr);
+				const uint32 HostOrder = ntohl(Sin->sin_addr.S_un.S_addr);
+				const bool bLinkLocal = IsLinkLocalIPv4(HostOrder);
+
+				// Accept DNS-eligible, or APIPA when the adapter has no DNS-eligible v4 at all.
+				if (!bDnsEligible && !(bLinkLocal && !bHasDnsEligibleV4))
+				{
+					continue;
+				}
+
+				// Subnet dedupe across adapters: two physical NICs cabled into the same switch
+				// would otherwise both announce and trigger mDNS conflict-rename.
+				const uint8 PrefixLen = (U->OnLinkPrefixLength > 0 && U->OnLinkPrefixLength <= 32)
+					? U->OnLinkPrefixLength : 32;
+				const uint32 Mask = (PrefixLen == 32) ? 0xFFFFFFFFu : ~((1u << (32 - PrefixLen)) - 1u);
+				const uint64 SubnetKey = (static_cast<uint64>(HostOrder & Mask) << 8) | PrefixLen;
+				bool bAlreadySeen = false;
+				SeenIPv4Subnets.Add(SubnetKey, &bAlreadySeen);
+				if (bAlreadySeen)
+				{
+					IN_ADDR Addr;
+					Addr.S_un.S_addr = Sin->sin_addr.S_un.S_addr;
+					WCHAR AddrStr[INET_ADDRSTRLEN];
+					InetNtopW(AF_INET, &Addr, AddrStr, INET_ADDRSTRLEN);
+					UE_LOGF(LogNetworkServiceDiscovery, Log, "Windows: skipping IPv4 %ls on %ls - subnet already covered by another adapter",
+						AddrStr, Adapter->Description ? Adapter->Description : L"");
+					// Continue scanning - we may still pick up a v6 on this adapter.
+					continue;
+				}
+
+				Entry.Address4 = Sin->sin_addr.S_un.S_addr;
+				bPickedV4 = true;
+			}
+			else if (!bPickedV6 && U->Address.lpSockaddr->sa_family == AF_INET6)
+			{
+				const SOCKADDR_IN6* Sin6 = reinterpret_cast<const SOCKADDR_IN6*>(U->Address.lpSockaddr);
+				const bool bLinkLocal = IsLinkLocalIPv6(Sin6->sin6_addr.u.Byte);
+
+				// Accept DNS-eligible, or link-local when the adapter has no DNS-eligible v6 at all.
+				// Link-local scope is implicit via Request.InterfaceIndex when we register.
+				if (!bDnsEligible && !(bLinkLocal && !bHasDnsEligibleV6))
+				{
+					continue;
+				}
+
+				FMemory::Memcpy(Entry.Address6.IP6Byte, Sin6->sin6_addr.u.Byte, 16);
+				Entry.bHasAddress6 = true;
+				bPickedV6 = true;
+			}
+		}
+
+		// Only add the adapter if we have at least one address of either family to publish.
+		if (bPickedV4 || bPickedV6)
+		{
+			Result.Add(MoveTemp(Entry));
+		}
+	}
+
+	if (Result.Num() == 0)
+	{
+		UE_LOGF(LogNetworkServiceDiscovery, Warning, "Windows: No usable adapter found - mDNS will use system-default address");
+	}
+
+	return Result;
+}
+
 // ============================================================================
 //  Callback context structs
 // ============================================================================
 
 /** Context for register/deregister callbacks - captures the alive flag at call-site time.
- *  For register calls, ServiceName + Generation identify the registration so the callback
- *  can store the actual DNS_SERVICE_INSTANCE (which may have a different name due to mDNS
- *  conflict resolution). Stale callbacks (from a cancelled/replaced registration) are
- *  detected by generation mismatch and ignored.
+ *  For register calls, Generation (unique per FRegistration entry) identifies the specific
+ *  registration so the callback can store the actual DNS_SERVICE_INSTANCE (which may have
+ *  a different name due to mDNS conflict resolution). One service name can have multiple
+ *  entries (one per per-adapter address), so InterfaceIndex alone is not unique - the
+ *  match key must be Generation. Stale callbacks (from a cancelled/replaced registration)
+ *  are detected by generation mismatch and ignored.
  *  For deregister calls, ServiceInstanceToFree holds the DNS_SERVICE_INSTANCE* to free
  *  once the async deregistration completes (must not be freed before the callback). */
 struct FRegisterContext
@@ -122,6 +358,9 @@ struct FRegisterContext
 	TSharedPtr<TAtomic<bool>> AliveFlag;
 	FString ServiceName;
 	uint64 Generation = 0;
+	FString InterfaceName;       // Adapter description string
+	uint32  InterfaceIndex = 0;  // Adapter IfIndex bound at register time - surfaced in the broadcast so
+	                             // consumers can disambiguate multi-interface registrations.
 	PDNS_SERVICE_INSTANCE ServiceInstanceToFree = nullptr;
 	bool bIsDeregister = false;
 };
@@ -149,23 +388,28 @@ static void WINAPI NSD_RegisterCallback(DWORD Status, PVOID Context, PDNS_SERVIC
 	TSharedPtr<TAtomic<bool>> AliveFlag = Ctx->AliveFlag;
 	FString ServiceName = MoveTemp(Ctx->ServiceName);
 	uint64 Generation = Ctx->Generation;
+	FString InterfaceName = MoveTemp(Ctx->InterfaceName);
+	uint32 InterfaceIndex = Ctx->InterfaceIndex;
 
 	// For deregister calls, free the service instance now that deregistration is complete.
 	// This must be deferred until the callback because DnsServiceDeRegister is async -
 	// freeing the instance before deregistration completes leaves a ghost service on the
 	// network, causing name conflicts (e.g. "MyService (2)") on re-registration.
 	bool bIsDeregister = Ctx->bIsDeregister;
-	if (Ctx->ServiceInstanceToFree)
+	PDNS_SERVICE_INSTANCE FreedInstance = Ctx->ServiceInstanceToFree;
+	if (FreedInstance)
 	{
-		pDnsServiceFreeInstance(Ctx->ServiceInstanceToFree);
+		pDnsServiceFreeInstance(FreedInstance);
 	}
 	delete Ctx;
 
 	if (bIsDeregister)
 	{
 		// Deregister completion - the system may provide a pInstance copy, free it if present.
+		// Some Windows versions hand back the same pointer we passed in via pServiceInstance,
+		// in which case it has already been freed above - skip to avoid a double-free.
 		// Don't store it or broadcast OnServiceRegistered.
-		if (pInstance)
+		if (pInstance && pInstance != FreedInstance)
 		{
 			pDnsServiceFreeInstance(pInstance);
 		}
@@ -175,19 +419,31 @@ static void WINAPI NSD_RegisterCallback(DWORD Status, PVOID Context, PDNS_SERVIC
 	if (Status == ERROR_SUCCESS)
 	{
 		FNetworkServiceInfo Info;
-		if (pInstance && pInstance->pszInstanceName)
+		Info.bIsResolved = true;
+		if (pInstance)
 		{
-			Info.ServiceName = FString(pInstance->pszInstanceName);
+			if (pInstance->pszInstanceName)
+			{
+				Info.ServiceName = FString(pInstance->pszInstanceName);
+			}
 			Info.Port = pInstance->wPort;
 		}
-		Info.bIsResolved = true;
+		// Identify the registration by interface, not by address. A single interface can
+		// carry multiple addresses (dual-stack v4+v6, multi-subnet) and pInstance fields
+		// aren't reliably populated in the register-completion callback anyway. Address
+		// stays empty on register broadcasts, matching Android/Apple behaviour.
+		Info.InterfaceName = InterfaceName;
+		Info.InterfaceIndex = InterfaceIndex;
 
-		UE_LOGF(LogNetworkServiceDiscovery, Log, "Windows: Service registered '%ls'", *Info.ServiceName);
+		UE_LOGF(LogNetworkServiceDiscovery, Log, "Windows: Service registered '%ls' on %ls", *Info.ServiceName, *Info.InterfaceName);
 
 		// Store the callback's DNS_SERVICE_INSTANCE as ActualInstance - it has the real
 		// registered name (which may differ from what we requested due to mDNS conflict
 		// resolution). DnsServiceDeRegister needs this actual-name instance to work.
-		// Generation check prevents stale callbacks from overwriting a newer registration.
+		// Generation is unique per FRegistration entry so it alone identifies the right
+		// slot; this matters when one adapter contributes multiple entries (multiple IPv4
+		// addresses on different subnets). Matching on InterfaceIndex alone would land
+		// every callback on the first entry and leak the others.
 		// We own pInstance and must free it if we can't store it.
 		AsyncTask(ENamedThreads::GameThread, [Self, AliveFlag, ServiceName, Generation, Info, pInstance]()
 		{
@@ -196,23 +452,37 @@ static void WINAPI NSD_RegisterCallback(DWORD Status, PVOID Context, PDNS_SERVIC
 				bool bStored = false;
 				if (!ServiceName.IsEmpty())
 				{
-					auto* Reg = Self->Registrations.Find(ServiceName);
-					if (Reg && Reg->Generation == Generation)
+					TArray<FNetworkServiceDiscoveryWindows::FRegistration>* RegArray = Self->Registrations.Find(ServiceName);
+					if (RegArray)
 					{
-						// This callback matches the current registration - store the actual instance
-						if (Reg->OriginalInstance)
+						for (FNetworkServiceDiscoveryWindows::FRegistration& Reg : *RegArray)
 						{
-							pDnsServiceFreeInstance(static_cast<PDNS_SERVICE_INSTANCE>(Reg->OriginalInstance));
-							Reg->OriginalInstance = nullptr;
+							if (Reg.Generation == Generation)
+							{
+								// This callback matches the current registration entry
+								if (Reg.OriginalInstance)
+								{
+									pDnsServiceFreeInstance(static_cast<PDNS_SERVICE_INSTANCE>(Reg.OriginalInstance));
+									Reg.OriginalInstance = nullptr;
+								}
+								Reg.ActualInstance = pInstance;
+								bStored = true;
+								break;
+							}
 						}
-						Reg->ActualInstance = pInstance;
-						bStored = true;
 					}
 				}
-				if (!bStored && pInstance)
+				if (!bStored)
 				{
-					// Stale callback or registration already removed - free the instance
-					pDnsServiceFreeInstance(pInstance);
+					// Stale callback - the registration was unregistered or replaced before
+					// this completion fired. Free the orphaned instance and drop the broadcast,
+					// matching the error path's behaviour for the same race - otherwise consumers
+					// would see a phantom "registered" event for a service that's already gone.
+					if (pInstance)
+					{
+						pDnsServiceFreeInstance(pInstance);
+					}
+					return;
 				}
 				Self->OnServiceRegisteredDelegate.Broadcast(Info);
 			}
@@ -227,9 +497,39 @@ static void WINAPI NSD_RegisterCallback(DWORD Status, PVOID Context, PDNS_SERVIC
 		FString ErrorMsg = FString::Printf(TEXT("Windows: Registration failed with error %u"), Status);
 		UE_LOGF(LogNetworkServiceDiscovery, Error, "%ls", *ErrorMsg);
 
-		AsyncTask(ENamedThreads::GameThread, [Self, AliveFlag, ErrorMsg]()
+		// Drop the broadcast if this error belongs to a registration that has already been
+		// replaced or unregistered - otherwise UI/toast consumers see a phantom error against
+		// a service that is currently registered cleanly. Match on Generation alone since it
+		// is unique per FRegistration entry.
+		AsyncTask(ENamedThreads::GameThread, [Self, AliveFlag, ServiceName, Generation, ErrorMsg]()
 		{
-			if (AliveFlag->Load()) { Self->OnDiscoveryErrorDelegate.Broadcast(ErrorMsg); }
+			if (!AliveFlag->Load())
+			{
+				return;
+			}
+			const TArray<FNetworkServiceDiscoveryWindows::FRegistration>* RegArray = Self->Registrations.Find(ServiceName);
+			if (RegArray)
+			{
+				bool bStillCurrent = false;
+				for (const FNetworkServiceDiscoveryWindows::FRegistration& Reg : *RegArray)
+				{
+					if (Reg.Generation == Generation)
+					{
+						bStillCurrent = true;
+						break;
+					}
+				}
+				if (!bStillCurrent)
+				{
+					return;
+				}
+			}
+			else if (!ServiceName.IsEmpty())
+			{
+				// Map entry has been removed entirely - the registration is gone.
+				return;
+			}
+			Self->OnDiscoveryErrorDelegate.Broadcast(ErrorMsg);
 		});
 	}
 }
@@ -368,7 +668,19 @@ static void WINAPI NSD_ResolveCallback(DWORD Status, PVOID Context, PDNS_SERVICE
 	{
 		WCHAR AddrStr[INET6_ADDRSTRLEN];
 		InetNtopW(AF_INET6, pInstance->ip6Address, AddrStr, INET6_ADDRSTRLEN);
-		Info.Address = FString(AddrStr);
+
+		// IPv6 link-local addresses (fe80::/10) require a scope ID for the OS to route
+		// them; without it connect() returns "no route to host" because the kernel can't
+		// pick an interface. Append "%<ifindex>" so consumers get a usable string. Scoped
+		// addresses are standard form per RFC 4007.
+		if (IsLinkLocalIPv6(pInstance->ip6Address->IP6Byte) && pInstance->dwInterfaceIndex != 0)
+		{
+			Info.Address = FString::Printf(TEXT("%ls%%%u"), AddrStr, pInstance->dwInterfaceIndex);
+		}
+		else
+		{
+			Info.Address = FString(AddrStr);
+		}
 	}
 
 	for (DWORD i = 0; i < pInstance->dwPropertyCount; i++)
@@ -456,65 +768,135 @@ bool FNetworkServiceDiscoveryWindows::RegisterService(const FString& ServiceName
 		TxtValuePtrs.Add(*TxtValueStrings[i]);
 	}
 
-	PDNS_SERVICE_INSTANCE pInstance = pDnsServiceConstructInstance(
-		*InstanceName,
-		*HostName,
-		nullptr,    // IPv4 - let the system determine
-		nullptr,    // IPv6
-		(WORD)Port,
-		0,          // priority
-		0,          // weight
-		(DWORD)TxtKeyPtrs.Num(),
-		TxtKeyPtrs.GetData(),
-		TxtValuePtrs.GetData()
-	);
+	// Enumerate every LAN-publishable adapter and register the service on each, bound to
+	// its own InterfaceIndex with its own A and/or AAAA record. This way a multi-NIC host
+	// (wired + Wi-Fi to different subnets, multi-VLAN dev box, IPv6-only USB-ethernet, etc.)
+	// is reachable from any segment it's physically attached to. VPN tunnel adapters are
+	// filtered out by IfType so tunnels don't leak their address to LAN peers. Empty list
+	// (iphlpapi missing or no usable adapter) is handled by falling back to a single
+	// registration with nullptr v4/v6 and InterfaceIndex=0 (Windows system default) so we
+	// still publish something on Wine and similar setups.
+	TArray<FPublishableAdapter> Adapters = FindPublishableAdapters();
 
-	if (!pInstance)
+	TArray<FRegistration>& RegArray = Registrations.FindOrAdd(ServiceName);
+
+	auto TryRegisterOnAdapter = [&](PIP4_ADDRESS pIp4, PIP6_ADDRESS pIp6, ULONG InterfaceIndex, const TCHAR* AdapterDescription)
 	{
-		UE_LOGF(LogNetworkServiceDiscovery, Error, "Windows: DnsServiceConstructInstance failed");
+		// Generation increments per FRegistration entry (not per RegisterService call), giving
+		// each entry a unique identifier the callback can use to match itself back to a slot.
+		const uint64 ThisGeneration = ++RegistrationGeneration;
+
+		PDNS_SERVICE_INSTANCE pInstance = pDnsServiceConstructInstance(
+			*InstanceName,
+			*HostName,
+			pIp4,
+			pIp6,
+			(WORD)Port,
+			0, 0,
+			(DWORD)TxtKeyPtrs.Num(),
+			TxtKeyPtrs.GetData(),
+			TxtValuePtrs.GetData()
+		);
+		if (!pInstance)
+		{
+			UE_LOGF(LogNetworkServiceDiscovery, Error, "Windows: DnsServiceConstructInstance failed for adapter ifIndex=%u", InterfaceIndex);
+			return;
+		}
+
+		PDNS_SERVICE_CANCEL pCancel = new DNS_SERVICE_CANCEL;
+		FMemory::Memzero(pCancel, sizeof(DNS_SERVICE_CANCEL));
+
+		DNS_SERVICE_REGISTER_REQUEST Request;
+		FMemory::Memzero(&Request, sizeof(Request));
+		Request.Version = DNS_QUERY_REQUEST_VERSION1;
+		Request.InterfaceIndex = InterfaceIndex;
+		Request.pServiceInstance = pInstance;
+		Request.pRegisterCompletionCallback = &NSD_RegisterCallback;
+		Request.unicastEnabled = false;
+
+		FRegisterContext* RegCtx = new FRegisterContext;
+		RegCtx->Self = this;
+		RegCtx->AliveFlag = bIsAlive;
+		RegCtx->ServiceName = ServiceName;
+		RegCtx->Generation = ThisGeneration;
+		RegCtx->InterfaceName = AdapterDescription ? FString(AdapterDescription) : FString();
+		RegCtx->InterfaceIndex = InterfaceIndex;
+		Request.pQueryContext = RegCtx;
+
+		DWORD Result = pDnsServiceRegister(&Request, pCancel);
+		if (Result != DNS_REQUEST_PENDING && Result != ERROR_SUCCESS)
+		{
+			UE_LOGF(LogNetworkServiceDiscovery, Error, "Windows: DnsServiceRegister failed with error %u (adapter ifIndex=%u)", Result, InterfaceIndex);
+			pDnsServiceFreeInstance(pInstance);
+			delete pCancel;
+			delete RegCtx;
+			return;
+		}
+
+		FRegistration Reg;
+		Reg.OriginalInstance = pInstance;
+		Reg.ActualInstance = nullptr;
+		Reg.CancelHandle = pCancel;
+		Reg.Generation = ThisGeneration;
+		Reg.InterfaceIndex = InterfaceIndex;
+		RegArray.Add(MoveTemp(Reg));
+
+		// Build a single "addresses" string for the log so dual-stack adapters get one line
+		// like "192.168.0.53 + [2001:db8::1]". Either side may be absent (v4-only, v6-only,
+		// or system-default fallback).
+		FString AddressesStr;
+		if (pIp4)
+		{
+			IN_ADDR Addr;
+			Addr.S_un.S_addr = *pIp4;
+			WCHAR AddrStr[INET_ADDRSTRLEN];
+			InetNtopW(AF_INET, &Addr, AddrStr, INET_ADDRSTRLEN);
+			AddressesStr = FString(AddrStr);
+		}
+		if (pIp6)
+		{
+			IN6_ADDR Addr;
+			FMemory::Memcpy(Addr.u.Byte, pIp6->IP6Byte, 16);
+			WCHAR AddrStr[INET6_ADDRSTRLEN];
+			InetNtopW(AF_INET6, &Addr, AddrStr, INET6_ADDRSTRLEN);
+			if (!AddressesStr.IsEmpty())
+			{
+				AddressesStr += TEXT(" + ");
+			}
+			AddressesStr += FString::Printf(TEXT("[%ls]"), AddrStr);
+		}
+		if (AddressesStr.IsEmpty())
+		{
+			AddressesStr = TEXT("system-default");
+		}
+		UE_LOGF(LogNetworkServiceDiscovery, Log, "Windows: Registering '%ls' on %ls (%ls, ifIndex=%u) port %d",
+			*InstanceName, *AddressesStr, AdapterDescription ? AdapterDescription : L"", InterfaceIndex, Port);
+	};
+
+	if (Adapters.Num() == 0)
+	{
+		// No adapters enumerated - fall back to one registration with system-default selection.
+		TryRegisterOnAdapter(nullptr, nullptr, 0, nullptr);
+	}
+	else
+	{
+		for (const FPublishableAdapter& Adapter : Adapters)
+		{
+			IP4_ADDRESS Ip4Copy = Adapter.Address4;
+			IP6_ADDRESS Ip6Copy = Adapter.Address6;
+			PIP4_ADDRESS pIp4 = (Adapter.Address4 != 0) ? &Ip4Copy : nullptr;
+			PIP6_ADDRESS pIp6 = Adapter.bHasAddress6 ? &Ip6Copy : nullptr;
+			TryRegisterOnAdapter(pIp4, pIp6, Adapter.InterfaceIndex, *Adapter.Description);
+		}
+	}
+
+	if (RegArray.Num() == 0)
+	{
+		// Every per-adapter register call failed synchronously - clean up the empty map slot.
+		Registrations.Remove(ServiceName);
 		return false;
 	}
 
-	PDNS_SERVICE_CANCEL pCancel = new DNS_SERVICE_CANCEL;
-	FMemory::Memzero(pCancel, sizeof(DNS_SERVICE_CANCEL));
-
-	DNS_SERVICE_REGISTER_REQUEST Request;
-	FMemory::Memzero(&Request, sizeof(Request));
-	Request.Version = DNS_QUERY_REQUEST_VERSION1;
-	Request.InterfaceIndex = 0;
-	Request.pServiceInstance = pInstance;
-	Request.pRegisterCompletionCallback = &NSD_RegisterCallback;
-	Request.unicastEnabled = false;
-
-	++RegistrationGeneration;
-
-	FRegisterContext* RegCtx = new FRegisterContext;
-	RegCtx->Self = this;
-	RegCtx->AliveFlag = bIsAlive;
-	RegCtx->ServiceName = ServiceName;
-	RegCtx->Generation = RegistrationGeneration;
-	Request.pQueryContext = RegCtx;
-
-	DWORD Result = pDnsServiceRegister(&Request, pCancel);
-
-	if (Result != DNS_REQUEST_PENDING && Result != ERROR_SUCCESS)
-	{
-		UE_LOGF(LogNetworkServiceDiscovery, Error, "Windows: DnsServiceRegister failed with error %u", Result);
-		pDnsServiceFreeInstance(pInstance);
-		delete pCancel;
-		delete RegCtx;
-		return false;
-	}
-
-	FRegistration Reg;
-	Reg.OriginalInstance = pInstance;
-	Reg.ActualInstance = nullptr;
-	Reg.CancelHandle = pCancel;
-	Reg.ServiceName = ServiceName;
-	Reg.Generation = RegistrationGeneration;
-	Registrations.Add(ServiceName, Reg);
-
-	UE_LOGF(LogNetworkServiceDiscovery, Log, "Windows: Registering service '%ls' on port %d", *InstanceName, Port);
 	return true;
 }
 
@@ -527,10 +909,14 @@ void FNetworkServiceDiscoveryWindows::UnregisterService(const FString& ServiceNa
 			// Case A: Registration completed - deregister with the actual instance (correct name).
 			// DnsServiceDeRegister matches by instance name, so we must use the instance from
 			// the callback which has the real registered name (possibly renamed by conflict resolution).
+			// InterfaceIndex must mirror what was used at register time: when we bind a registration
+			// to a specific adapter, deregistering with InterfaceIndex=0 fails to match and the live
+			// service stays advertised - the next register then sees a name collision and Windows
+			// renames it to "MyService (2)", "(3)", etc.
 			DNS_SERVICE_REGISTER_REQUEST Request;
 			FMemory::Memzero(&Request, sizeof(Request));
 			Request.Version = DNS_QUERY_REQUEST_VERSION1;
-			Request.InterfaceIndex = 0;
+			Request.InterfaceIndex = Reg.InterfaceIndex;
 			Request.pServiceInstance = static_cast<PDNS_SERVICE_INSTANCE>(Reg.ActualInstance);
 			Request.pRegisterCompletionCallback = &NSD_RegisterCallback;
 
@@ -572,16 +958,22 @@ void FNetworkServiceDiscoveryWindows::UnregisterService(const FString& ServiceNa
 	{
 		for (auto& Pair : Registrations)
 		{
-			DeregisterOne(Pair.Value);
+			for (FRegistration& Reg : Pair.Value)
+			{
+				DeregisterOne(Reg);
+			}
 		}
 		Registrations.Empty();
 	}
 	else
 	{
-		FRegistration* Found = Registrations.Find(ServiceName);
+		TArray<FRegistration>* Found = Registrations.Find(ServiceName);
 		if (Found)
 		{
-			DeregisterOne(*Found);
+			for (FRegistration& Reg : *Found)
+			{
+				DeregisterOne(Reg);
+			}
 			Registrations.Remove(ServiceName);
 		}
 	}
@@ -591,9 +983,17 @@ bool FNetworkServiceDiscoveryWindows::IsServiceRegistered(const FString& Service
 {
 	if (ServiceName.IsEmpty())
 	{
-		return Registrations.Num() > 0;
+		for (const auto& Pair : Registrations)
+		{
+			if (Pair.Value.Num() > 0)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
-	return Registrations.Contains(ServiceName);
+	const TArray<FRegistration>* Found = Registrations.Find(ServiceName);
+	return Found != nullptr && Found->Num() > 0;
 }
 
 // ============================================================================

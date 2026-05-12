@@ -30,6 +30,18 @@ struct FNetworkServiceInfo
 	/** Whether this service has been resolved (Address and Port are valid) */
 	bool bIsResolved = false;
 
+	/** Human-readable description of the network interface this broadcast is for.
+	 *  Set on OnServiceRegistered broadcasts on platforms that publish per network
+	 *  interface (Windows). Empty on browse-side broadcasts and on platforms whose
+	 *  NSD APIs don't surface per-interface info (Android, Apple). */
+	FString InterfaceName;
+
+	/** Adapter index (Windows IfIndex / Unix ifindex) the registration is bound to.
+	 *  Set on OnServiceRegistered broadcasts on platforms that publish per network
+	 *  interface (Windows). Zero on browse-side broadcasts and on platforms that don't
+	 *  surface a per-interface registration. */
+	uint32 InterfaceIndex = 0;
+
 	bool operator==(const FNetworkServiceInfo& Other) const
 	{
 		return ServiceName == Other.ServiceName && ServiceType == Other.ServiceType;
